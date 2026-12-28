@@ -1474,7 +1474,6 @@ impl App {
                 m if m.starts_with("tech") => self.tech_scene(m.split_once(':').map_or("", |v| v.1)),
                 m if m.starts_with("foodkg") => self.food_kg_scene(m.rsplit(':').next().unwrap_or("")),
                 m if m.starts_with("foodkc") => self.food_kc_scene(m.rsplit(':').next().unwrap_or("")),
-                m if m.starts_with("foodbe") => self.food_be_scene(m.ends_with(":low")),
                 m if m.starts_with("food:") => self.food_scene(&m[5..]),
                 m if m.starts_with("texpacks") => self.packs_scene(m.split_once(':').map_or("", |x| x.1)),
                 // 第三人称骑着往前走，旁边一群会动的：--mods 里有 Better Animals Plus 时骑驯鹿，没有就骑上了鞍的猪。
@@ -2837,56 +2836,6 @@ impl App {
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = false;
         (c.game.player.y_rot, c.game.player.x_rot) = (0.0, 35.0);
-    }
-
-    /// 农夫乐事带东西的方块：点着的炉灶上六样、煎锅、两块砧板（平放 / 刻着工具）、厨锅、帆布告示牌、蛋糕。
-    fn food_be_scene(&mut self, low: bool) {
-        use glam::IVec3;
-        let r = world::blocks::reg();
-        let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
-        let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            let stove = IVec3::new(-4, 64, 3);
-            e.set(stove, r.with(r.with(id("stove"), "lit", "true"), "facing", "north"));
-            for (i, n) in ["beef", "porkchop", "cod", "potato", "mutton", "chicken"].iter().enumerate() {
-                e.entity(stove).items[i] = st(n, 1);
-            }
-            e.set(IVec3::new(-2, 64, 3), id("stove"));
-            e.set(IVec3::new(-2, 65, 3), r.with(id("skillet"), "facing", "north"));
-            e.entity(IVec3::new(-2, 65, 3)).items[0] = st("beef", 3);
-            e.set(IVec3::new(0, 64, 3), r.with(id("cutting_board"), "facing", "north"));
-            e.entity(IVec3::new(0, 64, 3)).items[0] = st("cabbage", 1);
-            e.set(IVec3::new(2, 64, 3), r.with(id("cutting_board"), "facing", "north"));
-            e.entity(IVec3::new(2, 64, 3)).items[0] = st("iron_pickaxe", 1);
-            e.entity(IVec3::new(2, 64, 3)).home().carved = true;
-            e.set(IVec3::new(4, 64, 3), id("stove"));
-            e.set(IVec3::new(4, 65, 3), id("cooking_pot"));
-            let words = |c: u8| {
-                let mut s = sim::level::Sign::default();
-                s.text[0] = ["Farmer's".into(), "Delight".into(), String::new(), "canvas".into()];
-                s.color = [c, c];
-                Some(Box::new(s))
-            };
-            e.set(IVec3::new(-2, 64, 1), r.with(id("canvas_sign"), "rotation", "8"));
-            e.entity(IVec3::new(-2, 64, 1)).sign = words(15);
-            e.set(IVec3::new(-3, 64, 1), r.with(id("black_canvas_sign"), "rotation", "8"));
-            e.entity(IVec3::new(-3, 64, 1)).sign = words(0);
-            e.set(IVec3::new(2, 66, 1), id("oak_planks"));
-            e.set(IVec3::new(2, 65, 1), r.with(id("yellow_hanging_canvas_sign"), "rotation", "8"));
-            e.entity(IVec3::new(2, 65, 1)).sign = words(15);
-            e.set(IVec3::new(-2, 64, 6), id("cake"));
-            e.set(IVec3::new(0, 64, 6), id("apple_pie"));
-            e.set(IVec3::new(2, 64, 6), id("rope"));
-            e.set(IVec3::new(4, 64, 6), id("tomatoes"));
-            e.set(IVec3::new(0, 66, -1), id("glass"));
-        });
-        let c = &mut self.camera;
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = true;
-        c.game.player.pos = if low { glam::DVec3::new(-0.5, 64.0, -2.0) } else { glam::DVec3::new(0.5, 67.0, -0.5) };
-        c.game.player.old_pos = c.game.player.pos;
-        (c.game.player.y_rot, c.game.player.x_rot) = if low { (0.0, 20.0) } else { (0.0, 50.0) };
     }
 
     /// 森罗厨房：炉灶上的炒锅、汤锅（下了料 / 炖好了）、油壶、搪瓷盆、桌上的菜。

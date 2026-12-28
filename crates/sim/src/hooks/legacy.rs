@@ -59,7 +59,7 @@ fn straw_hat(ev: &mut BlockDrops, ctx: &mut Ctx) {
     if !hat || a.player.mode == GameMode::Creative || reg().block(ev.state).name != "short_grass" {
         return;
     }
-    for n in ["canola_seeds", "sweet_potato", "onion"] {
+    for n in ["canola_seeds", "sweet_potato", "grilling_onion"] {
         if ctx.random() < 0.125
             && let Some(s) = Stack::named(n, 1)
         {

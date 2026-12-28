@@ -139,7 +139,6 @@ fn mod_name(ns: &str) -> &str {
         "mekanism" => "Mekanism",
         "mekanismgenerators" => "Mekanism: Generators",
         "computercraft" => "CC: Tweaked",
-        "farmersdelight" => "Farmer's Delight",
         "refurbished_furniture" => "MrCrayfish's Furniture Mod: Refurbished",
         "sophisticatedbackpacks" => "Sophisticated Backpacks",
         _ => ns,

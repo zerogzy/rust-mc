@@ -43,8 +43,8 @@ impl Player {
         walk(self);
 
         if !self.no_physics() {
-            // 站着不动的人不报位置，火、仙人掌、灶面照样每刻碰
-            self.step_on_stove(w);
+            // 站着不动的人不报位置，火、仙人掌、烫脚的方块照样每刻碰
+            self.step_on(w);
             if !self.flying {
                 if self.stuck_in(w).is_some() {
                     self.fall_distance = 0.0;

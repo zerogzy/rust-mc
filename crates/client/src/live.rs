@@ -8,7 +8,7 @@ use world::blocks::reg;
 use world::visual::{Look, qflag, visuals};
 
 use crate::blockitem::{self, Verts};
-use crate::gui::{Gui, canvas, sign::text_color};
+use crate::gui::{Gui, canvas, sign::{DIM, text_color}};
 use crate::replica::block_entity::BlockEntities;
 
 /// 告示牌的字、小物件最远画到多少格（原版方块实体 64 格）。
@@ -91,9 +91,9 @@ pub fn block_with(out: &mut Verts, id: BlockId, seed: IVec3, m: Mat4, light: [f3
 }
 
 /// 一面字（AbstractSignRenderer.submitSignText）。m = 文字空间（像素，y 向下）→ 相对相机。
-/// canvas = 农夫乐事帆布告示牌（CanvasSignRenderer：不发光的字没那么暗，立着的往下挪 1 像素）。
-fn text(out: &mut Verts, gui: &mut Gui, s: &Sign, side: usize, m: Mat4, step: f32, light: [f32; 2], near: bool, canvas: bool, drop: f32) {
-    let (color, outline) = text_color(s, side, canvas);
+/// `dim`：不发光的字调暗到几成；`drop`：往下挪几像素。
+fn text(out: &mut Verts, gui: &mut Gui, s: &Sign, side: usize, m: Mat4, step: f32, light: [f32; 2], near: bool, dim: f32, drop: f32) {
+    let (color, outline) = text_color(s, side, dim);
     let light = if s.glow[side] { [1.0, 1.0] } else { light };
     let normal = m.transform_vector3(Vec3::Z).normalize_or_zero().to_array();
     for (i, line) in s.text[side].iter().enumerate().filter(|l| !l.1.is_empty()) {
@@ -157,18 +157,19 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 let n = reg().block(id).name;
                 let lit = l(c);
                 let yaw = sign_yaw(id);
-                let canvas = n.contains("canvas");
+                let style = sim::behavior::sign_style(id);
+                let dim = style.map_or(DIM, |s| s.dim);
                 for side in 0..2 {
                     let back = if side == 1 { turn(180.0) } else { Mat4::IDENTITY };
                     if n.contains("hanging") {
-                        let k = if canvas { 0.0125 } else { 0.0140625 };
+                        let k = style.map_or(0.0140625, |s| s.hanging_scale);
                         let m = base * shift(0.5, 0.9375, 0.5) * turn(-yaw) * shift(0.0, -0.3125, 0.0) * back * shift(0.0, -0.32, 0.073) * Mat4::from_scale(Vec3::new(k, -k, k));
-                        text(out, gui, s, side, m, 9.0, lit, far < 256.0, canvas, 0.0);
+                        text(out, gui, s, side, m, 9.0, lit, far < 256.0, dim, 0.0);
                     } else {
                         let k = 0.010416667;
                         let wall = if n.contains("wall") { shift(0.0, -0.3125, -0.4375) } else { Mat4::IDENTITY };
                         let m = base * shift(0.5, 0.5, 0.5) * turn(-yaw) * wall * back * shift(0.0, 0.33333334, 0.046666667) * Mat4::from_scale(Vec3::new(k, -k, k));
-                        text(out, gui, s, side, m, 10.0, lit, far < 256.0, canvas, if canvas { 1.0 } else { 0.0 });
+                        text(out, gui, s, side, m, 10.0, lit, far < 256.0, dim, style.map_or(0.0, |s| s.drop));
                     }
                 }
             }
@@ -197,53 +198,6 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                         * shift(0.0, y, 0.0)
                         * item;
                     blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false);
-                }
-            }
-            // 农夫乐事炉灶（DefaultStoveRenderer）：六格平放在灶面上，0.375 倍，光取上面一格
-            Kind::FdStove => {
-                let lit = l(c + DVec3::Y);
-                let yaw = sign_yaw(id) + 180.0;
-                const AT: [(f32, f32); 6] = [(0.3, 0.2), (0.0, 0.2), (-0.3, 0.2), (0.3, -0.2), (0.0, -0.2), (-0.3, -0.2)];
-                for (i, s) in be.items.iter().enumerate().take(6) {
-                    let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
-                    let m = base * shift(0.5, 1.02, 0.5) * turn(-yaw) * Mat4::from_rotation_x(90f32.to_radians()) * shift(AT[i].0, AT[i].1, 0.0)
-                        * Mat4::from_scale(Vec3::splat(0.375))
-                        * blockitem::display(&look.fixed, false);
-                    blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false);
-                }
-            }
-            // 煎锅（SkilletRenderer）、砧板（CuttingBoardRenderer）：一摞按数量叠几层，随机小偏移
-            Kind::FdSkillet | Kind::FdBoard => {
-                let Some(s) = be.items[0] else { continue };
-                let Some(look) = visuals().item(s.id) else { continue };
-                let lit = l(c);
-                let skillet = kind(id) == Kind::FdSkillet;
-                let yaw = sign_yaw(id) + if skillet { 0.0 } else { 180.0 };
-                let max = s.max().max(1) as f32;
-                let n = if s.count > 1 { 1 + (s.count as f32 / max * 4.0).ceil() as usize } else { 1 };
-                let mut rng = s.id as u64 * 0x9E37_79B9_7F4A_7C15 + 187;
-                let mut next = || {
-                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    ((rng >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
-                };
-                let name = s.name();
-                let carved = !skillet && be.home.as_ref().is_some_and(|h| h.carved);
-                let block = look.side_light && !sim::food::itag(s.id, "farmersdelight:flat_on_cutting_board");
-                let fixed = blockitem::display(&look.fixed, false);
-                for i in 0..if carved { 1 } else { n } {
-                    let (dx, dz) = if n == 1 && !skillet { (0.0, 0.0) } else { (next() * 0.075, next() * 0.075) };
-                    let h = 0.03 * (i + 1) as f32;
-                    let m = if skillet {
-                        shift(0.5 + dx, 0.1 + h, 0.5 + dz) * turn(-yaw) * Mat4::from_rotation_x(90f32.to_radians()) * Mat4::from_scale(Vec3::splat(0.5))
-                    } else if carved {
-                        let pose = if name.ends_with("pickaxe") || name.ends_with("hoe") { 225f32 } else if name == "trident" { 135.0 } else { 180.0 };
-                        shift(0.5, 0.23, 0.5) * turn(-yaw + 180.0) * Mat4::from_rotation_z(pose.to_radians()) * Mat4::from_scale(Vec3::splat(0.6))
-                    } else if block {
-                        shift(0.5 + dx, 0.27 + h, 0.5 + dz) * turn(-yaw) * Mat4::from_scale(Vec3::splat(0.8))
-                    } else {
-                        shift(0.5 + dx, 0.08 + h, 0.5 + dz) * turn(-yaw) * Mat4::from_rotation_x(90f32.to_radians()) * Mat4::from_scale(Vec3::splat(0.6))
-                    };
-                    blockitem::emit(out, look, &(base * m * fixed), &Mat4::IDENTITY, lit, false);
                 }
             }
             // 森罗炒锅（PotBlockEntityRender）：料平摊在锅里，每样按随机角度转开；盛起来不用碗的菜只画成品

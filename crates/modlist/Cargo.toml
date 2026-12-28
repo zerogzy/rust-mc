@@ -35,6 +35,8 @@ pointblank = { path = "../../mods/pointblank" }
 butchercraft = { path = "../../mods/butchercraft" }
 kaleidoscope_tavern = { path = "../../mods/kaleidoscope_tavern" }
 refurbished_furniture = { path = "../../mods/refurbished_furniture" }
+farmersdelight = { path = "../../mods/farmersdelight" }
+corn_delight = { path = "../../mods/corn_delight" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

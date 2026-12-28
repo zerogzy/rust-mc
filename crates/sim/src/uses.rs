@@ -238,7 +238,6 @@ impl Edits<'_> {
             }
             Kind::Pot => self.use_pot(p, id, h),
             Kind::IeCatwalk | Kind::IeCatwalkStairs if self.catwalk_dye(p, id, h.name()) => Did::Done,
-            Kind::Cake | Kind::CandleCake if let Some(did) = self.knife_cake(p, id, h) => did,
             Kind::Cake => {
                 if num(id, "bites") == 0
                     && let Some(cake) = held.ends_with("candle").then(|| r.default_of(&format!("{held}_cake"))).flatten()
@@ -462,7 +461,7 @@ impl Edits<'_> {
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
             }
-            k if crate::food::is_food(k) => self.use_fd(p, id, u, h),
+            k if crate::food::is_food(k) => self.use_food(p, id, u, h),
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => Did::Open(Menu::Device(self.desk_use(p, id))),
             // CircuitTableMenu.instruction 只在界面里：每回打开都是空的
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::CircuitTable => {
@@ -669,7 +668,7 @@ impl Edits<'_> {
                 let be = self.entity(q);
                 be.viewers = if open { be.viewers + 1 } else { be.viewers.saturating_sub(1) };
                 let busy = be.viewers > 0;
-                if !matches!(kind(id), Kind::Barrel | Kind::FdCabinet | Kind::FdBasket) {
+                if kind(id) != Kind::Barrel {
                     self.lv.events.push(crate::level::Event::Lid { pos: q, open: busy });
                 }
                 let n = reg().block(id).name;
@@ -678,12 +677,6 @@ impl Edits<'_> {
                         self.set(q, withb(id, "open", open));
                         "block.barrel".into()
                     }
-                    Kind::FdCabinet => {
-                        self.set(q, withb(id, "open", busy));
-                        "fd.block.cabinet".into()
-                    }
-                    // 篮子开关没声音
-                    Kind::FdBasket => return,
                     Kind::Shulker => "block.shulker_box".into(),
                     _ if n.contains("copper_chest") => "block.copper_chest".into(),
                     _ => "block.chest".into(),
@@ -955,8 +948,6 @@ impl Edits<'_> {
                     self.set(p, world::DIRT);
                 } else if matches!(name, "grass_block" | "dirt_path" | "dirt") {
                     self.set(p, base("farmland"));
-                } else if name == "rich_soil" {
-                    self.set(p, base("rich_soil_farmland"));
                 } else {
                     return false;
                 }
@@ -1206,15 +1197,11 @@ pub fn bed_blocked(get: &dyn Fn(IVec3) -> BlockId, head: IVec3) -> bool {
     solid(head + IVec3::Y) || solid(head - vec(f) + IVec3::Y)
 }
 
-/// 新告示牌的字。农夫乐事深色帆布（gray/purple/blue/brown/green/red/black）默认白字：立着、贴墙的只正面，吊着的两面。
+/// 新告示牌的字：模组的牌子可以一开始就是别的颜色。
 fn new_sign(id: BlockId) -> Box<Sign> {
     let mut s = Box::<Sign>::default();
-    let n = reg().block(id).name;
-    if n.contains("canvas_sign") && ["gray_", "purple_", "blue_", "brown_", "green_", "red_", "black_"].iter().any(|d| n.starts_with(d) && !n.starts_with("light_")) {
-        s.color[0] = 0;
-        if n.contains("hanging") {
-            s.color[1] = 0;
-        }
+    if let Some(style) = crate::behavior::sign_style(id) {
+        s.color = style.color;
     }
     s
 }

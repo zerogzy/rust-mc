@@ -25,8 +25,6 @@ pub struct Device {
     pub slots: Vec<SlotRef>,
     /// 工作站做得出来的东西。
     pub out: Slot,
-    /// 厨锅现在配方要的容器。
-    vessel: String,
     /// 厨具架里的东西和过滤。
     rack: Vec<Slot>,
     /// 搅拌机正在配的格子。
@@ -72,7 +70,6 @@ impl Device {
             mek,
             slots: Vec::new(),
             out: None,
-            vessel: String::new(),
             rack: Vec::new(),
             busy: Vec::new(),
             cloche: [at(0), at(1)],
@@ -92,7 +89,6 @@ impl Device {
             (_, Some(Mb::Workbench)) => d.bp = at(0).as_ref().and_then(wb::category).map_or(0, |c| wb::recipes(c).len()),
             (_, Some(_)) => {}
             _ => match d.kind {
-                Kind::FdPot => d.vessel = e.lv.home_at(pos).vessel.clone(),
                 Kind::KgRack => {
                     d.rack = own.to_vec();
                     d.rack.resize(2 * sim::food::kg::RACK, None);
@@ -114,8 +110,6 @@ impl Device {
         }
         let Some(mb) = self.mb else {
             return match self.kind {
-                // CookingPotMenu：六格原料、盛好的饭、容器、出口
-                Kind::FdPot => boxes(0..9),
                 Kind::KgRack => boxes(0..sim::food::kg::RACK),
                 _ => boxes(0..2),
             };
@@ -165,7 +159,6 @@ impl Device {
         }
         let Some(mb) = self.mb else {
             return match self.kind {
-                Kind::FdPot => k < 6 || k == 7,
                 Kind::KgRack => sim::food::kg::rack_may(&self.rack, k, id),
                 _ => true,
             };
@@ -267,7 +260,6 @@ impl Device {
             return Some((first, self.slots.len()));
         }
         match self.kind {
-            Kind::FdPot => Some(if sim::item::name(id) == self.vessel { (7, 8) } else { (0, 6) }),
             Kind::KgRack => Some((0, sim::food::kg::RACK)),
             _ => self.may_place(0, id).then_some((0, 6)),
         }

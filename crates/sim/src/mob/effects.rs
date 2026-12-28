@@ -166,6 +166,8 @@ impl Mobs {
             match op {
                 Op::Hurt(d) => self.wound(v, m, Cause::Magic, d),
                 Op::Heal(d) => heal(m, d),
+                // 生物没有饥饿
+                Op::Exhaustion(_) => {}
             }
         }
         self.out.events.extend(cmds.into_iter().map(Event::Cmd));

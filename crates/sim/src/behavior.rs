@@ -102,6 +102,31 @@ impl BlockView<'_> {
         self.v.raining_at(p)
     }
 
+    /// 不算天黑的亮度（`getRawBrightness(pos, 0)`）。
+    pub fn raw_brightness(&self, p: IVec3) -> u8 {
+        self.v.raw_light(p)
+    }
+
+    /// 看得见天（`canSeeSky`）：天光是满的。
+    pub fn can_see_sky(&self, p: IVec3) -> bool {
+        self.v.world.light(p)[0] >= 15
+    }
+
+    /// 这一格的 `dir` 面撑不撑得住（`isFaceSturdy`）。
+    pub fn is_face_sturdy(&self, p: IVec3, dir: usize, support: world::blocks::Support) -> bool {
+        self.v.sturdy(p, dir, support)
+    }
+
+    /// 这个状态放在这一格站不站得住（`BlockState.canSurvive`）。
+    pub fn can_survive(&self, state: BlockId, p: IVec3) -> bool {
+        self.v.survives(state, p)
+    }
+
+    /// 世界最高那一格（`getMaxY`）。
+    pub fn max_y(&self) -> i32 {
+        self.v.height.max_y()
+    }
+
     /// 引擎里原版类的 `updateShape`（子类里的 `super.updateShape`，compat-bridge design.md D8）；`ModBlock` 原样返回 `state`。
     pub fn vanilla_update_shape(&self, state: BlockId, p: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
         if crate::level::kind(state) == crate::level::Kind::Mod { state } else { self.v.vanilla_shape(state, p, dir, neighbor) }
@@ -122,6 +147,8 @@ pub mod over {
     pub const AFTER_REMOVAL: u32 = 128;
     pub const RANDOM_TICK: u32 = 256;
     pub const TICK: u32 = 512;
+    pub const CAN_SURVIVE: u32 = 1024;
+    pub const FALL_ON: u32 = 2048;
 }
 
 /// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
@@ -133,8 +160,24 @@ pub struct DoorSet {
     pub by_hand: bool,
 }
 
-/// 按方块下标：类链是原版类（不是 `ModBlock`）的模组方块重写了哪些方法、开关用什么声音。别的方块是 0 和 None。
-static ENGINE: OnceLock<Vec<(u32, Option<DoorSet>)>> = OnceLock::new();
+/// 告示牌和原版不一样的地方（26.3 `AbstractSignRenderer`、`SignEditScreen` 的子类里改的）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SignStyle {
+    /// 写字界面的背景：`textures/gui/signs/<path>.png`，吊着的在 `gui/hanging_signs/` 里（`WoodType`）。
+    pub background: Identifier,
+    /// 不发光的字调暗到几成（`getDarkColor`，原版 0.4）。
+    pub dim: f32,
+    /// 吊着的字的大小（原版 0.0140625）。
+    pub hanging_scale: f32,
+    /// 立着、贴墙的字往下挪几像素。
+    pub drop: f32,
+    /// 新放下的字是什么颜色（染料编号，15 是黑的）：正面、背面。
+    pub color: [u8; 2],
+}
+
+/// 按方块下标：类链是原版类（不是 `ModBlock`）的模组方块重写了哪些方法、开关用什么声音、告示牌什么样。别的方块是 0 和 None。
+static ENGINE: OnceLock<Vec<Engine>> = OnceLock::new();
+type Engine = (u32, Option<DoorSet>, Option<SignStyle>);
 
 /// `state` 是类链为原版类的模组方块，而且重写了 `bits` 里的方法。`ModBlock` 不在这里（它们一律走 `Kind::Mod` 分支）。
 #[inline]
@@ -147,7 +190,12 @@ pub(crate) fn door_set(state: BlockId) -> Option<DoorSet> {
     if any() { engine(state)?.1 } else { None }
 }
 
-fn engine(state: BlockId) -> Option<&'static (u32, Option<DoorSet>)> {
+/// 模组的告示牌自己的样子；原版的是 None。
+pub fn sign_style(state: BlockId) -> Option<SignStyle> {
+    if any() { engine(state)?.2 } else { None }
+}
+
+fn engine(state: BlockId) -> Option<&'static Engine> {
     ENGINE.get()?.get(world::blocks::reg().state(state).block as usize)
 }
 
@@ -499,6 +547,12 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, pos, state);
     }
 
+    /// 放在这里站不站得住（`canSurvive`）：放方块时问，站不住放不下。邻居变了要不要拆由 [`update_shape`](Self::update_shape) 说了算，
+    /// 那里自己问 [`BlockView::can_survive`]。
+    fn can_survive(&self, c: &BlockView, state: BlockId, pos: IVec3) -> bool {
+        let _ = (c, state, pos);
+        true
+    }
     /// 邻居变了，这一格变成什么（`updateShape`）：`dir` 是邻居在哪边，`neighbor` 是邻居的新状态。返回空气就拆掉。
     fn update_shape(&self, c: &BlockView, state: BlockId, pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
         let _ = (c, pos, dir, neighbor);
@@ -530,6 +584,10 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos, distance);
     }
 
+    /// 踩在它上面的每一刻（`stepOn`），移动以后调；现在只有玩家。
+    fn step_on(&self, entity: &mut dyn crate::entity_inside::InsideEntity, state: BlockId, pos: IVec3) {
+        let _ = (entity, state, pos);
+    }
     /// 被扔出去的物品砸到（`onProjectileHit`），在物品自己的 `on_projectile_hit` 之前。
     fn on_projectile_hit(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, hit: &crate::thrown::ThrownHit) {
         let _ = (c, state, pos, hit);
@@ -616,6 +674,11 @@ pub trait BlockBehaviour: Send + Sync + 'static {
 
     /// 门、活板门、栅栏门：开关的声音、能不能手开。None = 引擎按方块名字算。
     fn door_set(&self) -> Option<DoorSet> {
+        None
+    }
+
+    /// 告示牌的背景、字的颜色和大小。None = 照原版。
+    fn sign_style(&self) -> Option<SignStyle> {
         None
     }
 
@@ -734,8 +797,8 @@ pub(crate) fn install(list: Vec<Option<Box<dyn BlockBehaviour>>>) -> Result<(), 
     let r = world::blocks::reg();
     if list.iter().zip(&r.blocks).any(|(b, d)| b.is_some() && !d.is("ModBlock")) {
         let table = list.iter().zip(&r.blocks).map(|(b, d)| match b {
-            Some(b) if !d.is("ModBlock") => (b.overrides(), b.door_set()),
-            _ => (0, None),
+            Some(b) if !d.is("ModBlock") => (b.overrides(), b.door_set(), b.sign_style()),
+            _ => (0, None, None),
         });
         let _ = ENGINE.set(table.collect());
     }
@@ -773,6 +836,15 @@ impl Edits<'_> {
             Some(b) => b.update_shape(&BlockView { v: &*self }, id, p, d, n),
             None => id,
         }
+    }
+
+    /// `Edits::survives` 的模组分支；没有重写的返回 None，接着走引擎里那个原版类的。
+    #[inline(never)]
+    pub(crate) fn mod_survives(&self, id: BlockId, p: IVec3) -> Option<bool> {
+        if crate::level::kind(id) != crate::level::Kind::Mod && !overridden(id, over::CAN_SURVIVE) {
+            return None;
+        }
+        Some(of_state(id)?.can_survive(&BlockView { v: self }, id, p))
     }
 
     /// 放置的模组分支（`BlockItem.getPlacementState` → `getStateForPlacement`）。`id` 是方块的默认状态。

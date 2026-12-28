@@ -533,11 +533,6 @@ impl<'a> Edits<'a> {
         if modded && !stays {
             return;
         }
-        // HangingTomatoBlock：吊着的番茄没了，绳子留下
-        if named(was, "tomatoes_on_rope") && !reg().same_block(was, id) && (id == AIR || reg().state(id).water()) {
-            let rope = self.rope_state(base("rope"), p, false);
-            self.put(p, rope);
-        }
         self.shapes(p, modded.then_some(id));
     }
 
@@ -832,8 +827,13 @@ impl<'a> Edits<'a> {
         let under = self.get(below);
         let back = |d: usize| p + vec(opposite(d));
         let solid = |q: BlockId| tag(q, "blocks_motion");
+        if crate::behavior::any()
+            && let Some(v) = self.mod_survives(id, p)
+        {
+            return v;
+        }
         for c in b.class.split('>') {
-            if let Some(v) = self.fd_survives(c, id, p) {
+            if let Some(v) = self.kc_survives(c, id, p) {
                 return v;
             }
             return match c {
@@ -1003,7 +1003,7 @@ impl<'a> Edits<'a> {
 
     /// 原版和老模块的 [`Self::update_shape`]；模组子类的 `super.updateShape` 也走这里。
     pub(crate) fn vanilla_shape(&self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
-        if let Some(s) = self.fd_shape(id, p, d, n) {
+        if let Some(s) = self.kc_shape(id, p, d, n) {
             return s;
         }
         // 杆子：连接属性按周围重算
@@ -1151,7 +1151,7 @@ impl<'a> Edits<'a> {
                 }
                 "BambooSaplingBlock" if d == UP && named(n, "bamboo") => return base("bamboo"),
                 "BambooStalkBlock" if d == UP && r.same_block(n, id) && num(n, "age") > num(id, "age") => return with(id, "age", "1"),
-                "FarmlandBlock" | "PathBlock" => return if d == UP && !self.survives(id, p) { crate::food::fd::soil(id) } else { id },
+                "FarmlandBlock" | "PathBlock" => return if d == UP && !self.survives(id, p) { world::DIRT } else { id },
                 // 门牌、火把、梯子、花草……：靠着的东西没了就掉。
                 "Block" => return if self.survives(id, p) { id } else { AIR },
                 _ => {}
@@ -1232,7 +1232,7 @@ impl<'a> Edits<'a> {
         // 放在水源里：能含水的就含水
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
-        if let Some(s) = self.fd_placement(id, c) {
+        if let Some(s) = self.kc_placement(id, c) {
             return s;
         }
         // 沉浸工程：PlacementLimitation 定朝向；变压器、电流表要上面有地方放占位格
@@ -1465,7 +1465,7 @@ impl<'a> Edits<'a> {
                     if self.survives(id, p) {
                         id
                     } else {
-                        crate::food::fd::soil(id)
+                        world::DIRT
                     }
                 }
                 "RedstoneWireBlock" => self.wire_state(Self::wire_cross(), p),
@@ -1719,31 +1719,15 @@ impl<'a> Edits<'a> {
                 }
             }
         }
-        // 农夫乐事的绳子（RopeItem.updatePlacementContext）：点在绳子上就接到最底下（潜行时往点的那面接）
-        if named(item, "rope") && named(self.get(u.pos), "rope") {
-            let d = if u.shift { u.face } else { DOWN };
-            let mut q = u.pos + vec(d);
-            loop {
-                if q.y < self.height.min_y() {
+        // 模组的方块物品改放的地方（BlockItem.updatePlacementContext）
+        if let Some(b) = crate::item_behavior::of(item) {
+            let hit = crate::behavior::Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
+            let (q, d) = b.update_placement_context(&crate::behavior::BlockView { v: &*self }, &hit, u.shift, (c.pos, u.face))?;
+            if q != c.pos {
+                if !self.height.contains(q.y) || !self.replaceable(self.get(q), &c) {
                     return None;
                 }
-                let s = self.get(q);
-                if !named(s, "rope") {
-                    let f = r.state(s).fluid;
-                    if f != 0 && !r.state(s).water() {
-                        return None;
-                    }
-                    if !self.replaceable(s, &c) {
-                        return None;
-                    }
-                    c.pos = q;
-                    c.u.face = d;
-                    break;
-                }
-                if d != DOWN {
-                    return None;
-                }
-                q += vec(d);
+                (c.pos, c.u.face, c.replace_clicked) = (q, d, true);
             }
         }
         // 精妙背包：背包不是方块物品，直接拿方块状态来放
@@ -2048,24 +2032,6 @@ mod tests {
         assert_eq!(s.prop([6, 10, 5], "shape"), "south_west", "{}", s.name([6, 10, 5]));
     }
 
-    /// 玉米乐事：长满的玉米下半截骨粉催出上半截；上半截站得住，下半截没了它也站不住。
-    #[test]
-    fn corn_grows_upper() {
-        let r = reg();
-        let mut s = Sim::new();
-        s.0.insert(IVec3::new(0, 10, 0), r.default_of("farmland").unwrap());
-        let corn = r.with(r.default_of("corn_crop").unwrap(), "age", "7");
-        s.0.insert(IVec3::new(0, 11, 0), corn);
-        assert!(s.edit(|e| e.survives(corn, IVec3::new(0, 11, 0))));
-        assert!(s.edit(|e| e.bone_meal_on(IVec3::new(0, 11, 0))));
-        let top = s.get(IVec3::new(0, 12, 0));
-        assert_eq!(r.block(top).name, "corn_crop", "{}", s.name([0, 12, 0]));
-        assert!(r.is(top, "upper", "true"));
-        assert!(s.edit(|e| e.survives(top, IVec3::new(0, 12, 0))));
-        s.0.insert(IVec3::new(0, 11, 0), AIR);
-        assert!(!s.edit(|e| e.survives(top, IVec3::new(0, 12, 0))));
-    }
-
     /// 每种物品都在平地、墙面、天花板上放一遍：不能崩，不能放出站不住的东西。
     #[test]
     fn every_item_places() {
@@ -2080,8 +2046,8 @@ mod tests {
                     let mut s = Sim::new();
                     s.0.insert(IVec3::new(0, y, 0), r.default_of(ground).unwrap());
                     let water = r.default_of("water").unwrap();
-                    // 水稻、野生稻种在水源里
-                    if ["kelp", "seagrass", "rice", "wild_rice", "rice_crop"].contains(&name) {
+                    // 稻子种在水源里
+                    if ["kelp", "seagrass", "rice_crop"].contains(&name) {
                         s.0.insert(IVec3::new(0, y + 1, 0), water);
                     }
                     if ["sugar_cane", "lily_pad", "frogspawn"].contains(&name) {

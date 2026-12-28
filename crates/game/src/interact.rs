@@ -867,7 +867,7 @@ impl Interact {
         if p.mode != GameMode::Creative
             && let Some(t) = tool.filter(|t| t.durability() > 0 && weapon(name) != (1.0, 4.0))
         {
-            let left = t.wear(if name.ends_with("_sword") { 1 } else { 2 });
+            let left = t.wear(if name.ends_with("_sword") || sim::item::own_weapon(name).is_some() { 1 } else { 2 });
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }

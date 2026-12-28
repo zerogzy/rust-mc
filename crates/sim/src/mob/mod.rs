@@ -990,17 +990,7 @@ impl Mobs {
         }
         let from = self.out.events.len();
         self.loot_table(m, by);
-        // 农夫乐事 scavenging_*：拿刀宰的牛多一块皮、鸡多一根毛、猪一半机会掉火腿
         let held = self.player(by).and_then(|p| p.held).and_then(|n| Stack::named(n, 1));
-        if is_player(by) && crate::food::knife(held) {
-            let pos = m.pos + DVec3::Y * 0.3;
-            match m.kind {
-                Kind::Cow => self.out.drop(pos, "leather", 1),
-                Kind::Chicken => self.out.drop(pos, "feather", 1),
-                Kind::Pig if self.f() < 0.5 => self.out.drop(pos, "ham", 1),
-                _ => {}
-            }
-        }
         // 森罗烧烤 KnifeDropHandler：拿厨刀宰的鸡多 1~2 个鸡翅、牛多 1~2 份生牛杂（没有抢夺；没有鱿鱼）
         if is_player(by)
             && held.is_some_and(|s| crate::food::itag(s.id, "kaleidoscope_cookery:kitchen_knife"))
@@ -1394,7 +1384,7 @@ impl Mobs {
     }
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
-    fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+    pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
         if damage <= 0.0 || !m.alive() {
             return;
         }
