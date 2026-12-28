@@ -201,7 +201,7 @@
 
 ### Requirement: 自然生成的登记
 
-模组 SHALL 能登记群系修改器的类型（照 NeoForge `BIOME_MODIFIER_SERIALIZERS`）和生成位置规则（照 `RegisterSpawnPlacementsEvent.register`）。启动时引擎读各模组 jar 的 `data/<命名空间>/neoforge/biome_modifier/*.json`，按 `type` 交给登记的类型，由它回答哪些气候带加哪些生成项（类型、权重、一群几只）。引擎没有群系，用五个气候带代替：寒冷带带群系标签 `c:is_snowy`、`c:is_cold`，五个带都带 `c:is_overworld`，别的标签哪个带都没有；群系标签文件从 jar 的 `data/<命名空间>/tags/worldgen/biome/` 读。加的生成项排在这个气候带原有名单的后面，生成时还要过登记的位置规则。`type` 没人登记的文件 SHALL 写一条警告后跳过。
+模组 SHALL 能登记群系修改器的类型（照 NeoForge `BIOME_MODIFIER_SERIALIZERS`）和生成位置规则（照 `RegisterSpawnPlacementsEvent.register`）。启动时引擎读各模组 jar 的 `data/<命名空间>/neoforge/biome_modifier/*.json`，按 `type` 交给登记的类型，由它回答哪些气候带加哪些生成项（类型、权重、一群几只）。有群系的世界（原版世界）里按真正的群系回答，见 `biome-spawns`；没有群系的世界用五个气候带代替，下面和本条的场景说的都是气候带：寒冷带带群系标签 `c:is_snowy`、`c:is_cold`，五个带都带 `c:is_overworld`，别的标签哪个带都没有；群系标签文件从 jar 的 `data/<命名空间>/tags/worldgen/biome/` 读。加的生成项排在这个气候带原有名单的后面，生成时还要过登记的位置规则。`type` 没人登记的文件 SHALL 写一条警告后跳过。
 
 #### Scenario: 修改器加的生成项进了名单
 
