@@ -486,6 +486,14 @@ impl Mob {
     /// 走 Goal 的模组类型换成小的、大的（`setBaby`）：怪物不会长大，一直是这样。
     pub fn set_baby(&mut self, baby: bool) {
         self.age = if baby { -24_000 } else { 0 };
+        let more = super::types::get(self.kind).map_or(0.0, |t| t.builder.class.baby_speed);
+        if more != 0.0 {
+            let id = Identifier::parse("minecraft:baby").expect("修饰符的 id");
+            self.remove_modifier(Attribute::MovementSpeed, id);
+            if baby {
+                self.add_modifier(Attribute::MovementSpeed, AttributeModifier { id, amount: more, operation: ModifierOperation::AddMultipliedBase }, true);
+            }
+        }
     }
 }
 

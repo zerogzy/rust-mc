@@ -330,14 +330,29 @@ impl Mob {
         self.ext_mut().attachments.set_any(key, value);
     }
 
+    /// 模组写的字段（`addAdditionalSaveData`）。
+    pub(crate) fn save_fields(&self) -> Map<String, Value> {
+        let save = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.save.as_ref());
+        let mut data = Map::new();
+        if let (Some(f), Some(fields)) = (save, self.ext.as_ref().and_then(|e| e.fields.as_ref())) {
+            f((**fields).as_any(), &mut data);
+        }
+        data
+    }
+
+    /// [`Self::save_fields`] 的反面（`readAdditionalSaveData`），没写的键由模组给默认值。
+    pub(crate) fn load_fields(&mut self, data: &Map<String, Value>) {
+        self.init_fields();
+        let read = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.read.as_ref());
+        if let (Some(f), Some(fields)) = (read, self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
+            f((**fields).as_any_mut(), data);
+        }
+    }
+
     /// 存档：附件、字段、改过的属性。
     pub fn save_ext(&self) -> SavedExt {
         let Some(e) = &self.ext else { return SavedExt::default() };
-        let save = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.save.as_ref());
-        let mut data = Map::new();
-        if let (Some(f), Some(fields)) = (save, &e.fields) {
-            f((**fields).as_any(), &mut data);
-        }
+        let data = self.save_fields();
         let SavedAttrs { bases, modifiers } = e.attrs.save();
         SavedExt {
             attachments: e.attachments.save(),
@@ -357,10 +372,7 @@ impl Mob {
             }
         }
         if let Some(data) = &s.mod_data {
-            let read = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.read.as_ref());
-            if let (Some(f), Some(fields)) = (read, self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
-                f((**fields).as_any_mut(), data);
-            }
+            self.load_fields(data);
         }
         // 不走 add_modifier：血量是存档里的，不在这里压
         let attrs = Attrs::load(&SavedAttrs { bases: s.bases.clone(), modifiers: s.modifiers.clone() });

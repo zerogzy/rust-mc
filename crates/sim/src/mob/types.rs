@@ -264,6 +264,8 @@ pub struct EntityClass {
     pub baby_size: Option<[f32; 2]>,
     /// 能有小的（`setBaby` 起作用）；没有的，刷怪蛋点在同类身上什么也不生。
     pub can_be_baby: bool,
+    /// 小的移动速度多加几成（`Zombie.SPEED_MODIFIER_BABY`），0 = 不加。
+    pub baby_speed: f64,
     /// 重写的 `finalizeSpawn`：自然生成、刷怪蛋、`/summon` 放下以后调一次（vanilla-extra-mobs design.md D5）。
     pub finalize_spawn: Option<fn(&mut SpawnFinish)>,
     /// 重写的 `tick`：每刻在想之前调，活着才调（design.md D13）。
@@ -327,6 +329,7 @@ impl EntityClass {
             wild: None,
             baby_size: None,
             can_be_baby: true,
+            baby_speed: 0.0,
             finalize_spawn: None,
             tick: None,
             hurt_server: None,
@@ -386,6 +389,11 @@ impl EntityClass {
     /// 幼体的宽、高、眼高（`EntityDimensions.scalable(width, height).withEyeHeight(eye_height)`）。
     pub fn baby_sized(mut self, width: f32, height: f32, eye_height: f32) -> Self {
         (self.baby_size, self.baby_eye_height) = (Some([width, height]), Some(eye_height));
+        self
+    }
+    /// 小的跑得快：移动速度多加 `more` 成（`ADD_MULTIPLIED_BASE`）。
+    pub fn baby_speed(mut self, more: f64) -> Self {
+        self.baby_speed = more;
         self
     }
     /// 没有小的。

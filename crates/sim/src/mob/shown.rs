@@ -44,10 +44,9 @@ pub mod item {
     pub const SPUR: usize = 20;
     /// 身上有火焰。
     pub const FIRE: usize = 21;
-    /// 主手、副手拿着什么物品，0 = 空着。
-    pub const MAIN_HAND: usize = 22;
-    pub const OFF_HAND: usize = 23;
-    pub const COUNT: usize = 24;
+    /// 手里、身上六格各是什么物品（次序照 `EquipmentSlot::ALL`），0 = 空着。
+    pub const GEAR: usize = 22;
+    pub const COUNT: usize = GEAR + 6;
 }
 
 pub type Items = [Datum; item::COUNT];
@@ -137,9 +136,9 @@ impl Mob {
         i[item::STILL] = Int((frozen || *still) as i32);
         i[item::SPUR] = Int(spur.1 as i32);
         i[item::FIRE] = Int(self.on_fire() as i32);
-        let held = |s| Int(self.item_by_slot(s).map_or(0, |s| s.id as i32));
-        i[item::MAIN_HAND] = held(EquipmentSlot::MainHand);
-        i[item::OFF_HAND] = held(EquipmentSlot::OffHand);
+        for (k, s) in self.gear().iter().enumerate() {
+            i[item::GEAR + k] = Int(s.map_or(0, |s| s.id as i32));
+        }
         i
     }
 
@@ -181,8 +180,8 @@ impl Mob {
         self.still = int(item::STILL) != 0;
         self.spur = (0, int(item::SPUR) as u16);
         self.fire = int(item::FIRE) as i16;
-        for (slot, k) in [(EquipmentSlot::MainHand, item::MAIN_HAND), (EquipmentSlot::OffHand, item::OFF_HAND)] {
-            let id = int(k) as world::BlockId;
+        for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
+            let id = int(item::GEAR + k) as world::BlockId;
             self.set_item_slot(slot, (id != world::AIR).then(|| Stack::new(id, 1)));
         }
     }

@@ -403,3 +403,40 @@ fn gear_changes_attributes() {
     m.set_item_slot(EquipmentSlot::Chest, None);
     assert_eq!(get(&g), [2.0, 3.0]);
 }
+// monsters / 手里的东西 / 客户端看得见
+#[test]
+fn gear_reaches_the_client() {
+    use sim::mob::Mob;
+    let (mut g, _rules) = scene(MIDNIGHT);
+    let id = put(&mut g, "zombie", 5.0);
+    let m = g.mobs.get_mut(id).unwrap();
+    let gear = ["iron_sword", "minecraft:bow", "minecraft:iron_boots", "minecraft:golden_leggings", "minecraft:diamond_chestplate", "minecraft:leather_helmet"];
+    for (slot, name) in EquipmentSlot::ALL.into_iter().zip(gear) {
+        m.set_item_slot(slot, Some(sim::item::Stack::named(name, 1).unwrap_or_else(|| panic!("没有 {name}"))));
+    }
+    let items = |m: &Mob| EquipmentSlot::ALL.map(|s| m.item_by_slot(s).map(|s| s.id));
+    let mut seen = Mob::replica(id, m.kind, m.pos, 0.0, 0.0, 0.0);
+    seen.show(&m.shown(false));
+    assert!(items(m).iter().all(Option::is_some), "前提：六格都有东西");
+    assert_eq!(items(&seen), items(m));
+    m.set_item_slot(EquipmentSlot::Head, None);
+    seen.show(&m.shown(false));
+    assert_eq!(items(&seen), items(m), "脱掉的也没有了");
+}
+
+// vanilla-extra / 存档 / 用命令摆出来
+#[test]
+fn commands_set_own_fields() {
+    setup();
+    let mut g = modtest::commandhost::CommandGame::new();
+    g.ok("summon minecraft:creeper 3 64 3 {powered:1b,ExplosionRadius:5b}");
+    g.ok("summon minecraft:zombie 5 64 5 {IsBaby:1b}");
+    g.ok("summon minecraft:zombie 7 64 7");
+    let boom = |g: &modtest::commandhost::CommandGame| g.host.game.mobs.list.iter().find_map(|m| m.data::<CreeperData>().map(|d| (d.powered, d.explosion_radius, d.max_swell))).expect("有苦力怕");
+    assert_eq!(boom(&g), (true, 5, 30), "没写的是默认值");
+    g.ok("data merge entity @e[type=minecraft:creeper,limit=1] {powered:0b}");
+    assert_eq!(boom(&g), (false, 5, 30), "别的留着");
+    let zombies: Vec<_> = g.host.game.mobs.list.iter().filter(|m| m.kind == kind("zombie")).map(|m| (m.baby(), m.attribute_value(Attribute::MovementSpeed))).collect();
+    assert_eq!((zombies[0].0, zombies[1].0), (true, false));
+    assert!((zombies[0].1 - zombies[1].1 * 1.5).abs() < 1e-9, "{zombies:?}");
+}

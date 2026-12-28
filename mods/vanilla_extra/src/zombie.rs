@@ -85,6 +85,7 @@ fn class() -> EntityClass {
         .step_sound("minecraft:entity.zombie.step")
         .sounds(SOUNDS)
         .baby_sized(0.49, 0.98, 0.775)
+        .baby_speed(0.5)
 }
 
 fn finalize_spawn(c: &mut SpawnFinish) {
@@ -99,11 +100,8 @@ fn finalize_spawn(c: &mut SpawnFinish) {
             is_baby
         }
     };
-    if is_baby {
+    if is_baby || c.mob().baby() {
         c.mob_mut().set_baby(true);
-    }
-    if c.mob().baby() {
-        c.add_permanent_modifier(Attribute::MovementSpeed, "minecraft:baby", 0.5, ModifierOperation::AddMultipliedBase);
     }
     let mut can_break_doors = c.random_float() < k * 0.1;
     populate_default_equipment_slots(c);
