@@ -5,6 +5,7 @@
 //! 朝向顺序全引擎统一：0 东 1 西 2 上 3 下 4 南 5 北。
 
 use crate::BlockId;
+use crate::fast::Map;
 use crate::id::Identifier;
 use std::collections::HashMap;
 
@@ -249,19 +250,20 @@ pub struct Registry {
     pub items: Vec<Item>,
     /// 建筑、染色、自然、功能、红石、工具、战斗、食物、原料。
     pub tabs: Vec<Vec<u16>>,
-    tags: HashMap<&'static str, u16>,
+    // 按名字查的表用 `fast::Map`：规则、标签每次挖放都按名字查，SipHash 太慢；键只有注册过的名字，不怕碰撞攻击
+    tags: Map<&'static str, u16>,
     /// `minecraft` 命名空间的标签按路径（`logs`）→ 下标：不写命名空间的查法直接查这张，不用拼 `minecraft:`。
-    short_tags: HashMap<&'static str, u16>,
+    short_tags: Map<&'static str, u16>,
     /// 短名 → 方块下标：原版是路径，老模块是改动前的名字，模组是完整 id（design.md D5）。
-    by_name: HashMap<&'static str, u16>,
+    by_name: Map<&'static str, u16>,
     /// 完整 id → 方块下标（原版的不在这里，按路径查短名表）。
-    by_id: HashMap<&'static str, u16>,
+    by_id: Map<&'static str, u16>,
     /// 方块的别名：完整 id → 完整 id（NeoForge `BaseMappedRegistry#addAlias`）。
-    block_alias: HashMap<&'static str, &'static str>,
+    block_alias: Map<&'static str, &'static str>,
     item_of: Vec<u16>,
-    item_names: HashMap<&'static str, u16>,
-    item_ids: HashMap<&'static str, u16>,
-    item_alias: HashMap<&'static str, &'static str>,
+    item_names: Map<&'static str, u16>,
+    item_ids: Map<&'static str, u16>,
+    item_alias: Map<&'static str, &'static str>,
     /// 模组注册的创造模式物品页。
     pub mod_tabs: Vec<ModTab>,
     /// ITEM_BASE 起的物品 → items 下标。
@@ -486,14 +488,14 @@ fn load() -> Registry {
     let own = |id: &Identifier| id.namespace() != crate::id::MINECRAFT;
     let by_id = blocks.iter().enumerate().filter(|(_, b)| own(&b.ident)).map(|(i, b)| (b.ident.as_str(), i as u16)).collect();
     let item_ids = items.iter().enumerate().filter(|(_, it)| own(&it.ident)).map(|(i, it)| (it.ident.as_str(), i as u16)).collect();
-    let old = |table: &HashMap<&'static str, Identifier>| -> HashMap<&'static str, &'static str> {
-        let mut m: HashMap<&'static str, &'static str> = table.iter().map(|(&o, id)| (Identifier::of(crate::id::MINECRAFT, o).expect("旧名字").as_str(), id.as_str())).collect();
+    let old = |table: &HashMap<&'static str, Identifier>| -> Map<&'static str, &'static str> {
+        let mut m: Map<&'static str, &'static str> =table.iter().map(|(&o, id)| (Identifier::of(crate::id::MINECRAFT, o).expect("旧名字").as_str(), id.as_str())).collect();
         m.extend(crate::legacy::MERGED.iter().copied());
         m
     };
     let (block_alias, item_alias) = (old(&legacy.blocks), old(&legacy.items));
     // 标签名换成完整 id（不带命名空间的是原版的）
-    let tags: HashMap<&'static str, u16> = tags.into_iter().map(|(t, i)| (crate::legacy::tag_ident(t).as_str(), i)).collect();
+    let tags: Map<&'static str, u16> = tags.into_iter().map(|(t, i)| (crate::legacy::tag_ident(t).as_str(), i)).collect();
     let short_tags = tags.iter().filter_map(|(&t, &i)| Some((t.strip_prefix("minecraft:")?, i))).collect();
     for s in &mut states {
         s.liquid = fluids::kind_of(s.fluid);

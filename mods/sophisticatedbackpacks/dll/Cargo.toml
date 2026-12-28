@@ -1,0 +1,17 @@
+[package]
+name = "sophisticatedbackpacks_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `sophisticatedbackpacks` 做成 sophisticatedbackpacks.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "sophisticatedbackpacks"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "sophisticatedbackpacks", path = ".." }

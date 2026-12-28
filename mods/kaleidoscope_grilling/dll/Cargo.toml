@@ -1,0 +1,19 @@
+[package]
+name = "kaleidoscope_grilling_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `kaleidoscope_grilling` 做成 kaleidoscope_grilling.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "kaleidoscope_grilling"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "kaleidoscope_grilling", path = ".." }
+# 它用到的代码从 kaleidoscope_cookery.dll 里来，不另带一份
+kaleidoscope_cookery_dll = { path = "../../kaleidoscope_cookery/dll" }

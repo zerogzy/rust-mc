@@ -15,4 +15,5 @@ modtest = { path = "../../crates/modtest" }
 world = { path = "../../crates/world" }
 # jar_carryon 照游戏启动的路装真实 jar、查语言文件
 modload = { path = "../../crates/modload" }
+modlist = { path = "../../crates/modlist" }
 assets = { workspace = true }

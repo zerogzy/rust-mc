@@ -14,8 +14,8 @@
 use crate::gui::Gui;
 use crate::gui::screen::stack_lines;
 use modtest::RulesDir;
-use modtest::mcwwindows::classes::Class;
-use modtest::mcwwindows::table::BLOCKS;
+use mcwwindows::classes::Class;
+use mcwwindows::table::BLOCKS;
 use sim::item::Stack;
 use sim::turn::{mirror_state, rotate_state};
 use world::BlockId;

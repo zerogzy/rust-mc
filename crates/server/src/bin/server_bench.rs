@@ -1,5 +1,8 @@
 //! 专用服务器的性能数字：从连上到进游戏多久、一刻多久。用法：`server_bench [每项几次，默认 10]`，约一分钟。
 
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）
+use engine as _;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;

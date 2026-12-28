@@ -20,6 +20,7 @@ zip = { workspace = true }
 assets = { path = "../assets" }
 modapi = { path = "../modapi" }
 modtest = { path = "../modtest" }
+mcwwindows = { path = "../../mods/mcwwindows" }
 # 场景测试 scenario_entity_types_builtin 只装 incontrol（mod-entities design.md D14）
 incontrol = { path = "../../mods/incontrol" }
 # 场景测试 tests/scenario/mod_worldgen.rs 用它的平地替身（earth-mod design.md D10）

@@ -28,7 +28,7 @@ use world::log::Capture;
 /// 装上带窗户模组的全局注册表（一个测试二进制只装一次）。装不上时 panic，写明原因。
 fn setup() {
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
-    if let Err(e) = DONE.get_or_init(|| modtest::install_mods(&[&modtest::mcwwindows::MOD])) {
+    if let Err(e) = DONE.get_or_init(|| modtest::install_mods(&[&mcwwindows::MOD])) {
         panic!("装不上带窗户模组的注册表：{e}");
     }
 }
@@ -416,7 +416,7 @@ fn falls_back_to_en_us() {
 fn missing_jar_block_still_registered() {
     // 模组列表里有 mcwwindows：建注册表（不装全局）
     let rules = modtest::RulesDir::new();
-    let built = modtest::sim::hooks::build_all(&[&modtest::mcwwindows::MOD], &modtest::sim::hooks::Env { rules_dir: rules.path().to_path_buf() })
+    let built = modtest::sim::hooks::build_all(&[&mcwwindows::MOD], &modtest::sim::hooks::Env { rules_dir: rules.path().to_path_buf() })
         .unwrap_or_else(|e| panic!("没放窗户的 jar 时应照常启动，结果报错：{e}"));
     let r = &built.registry;
     let b = r.find("mcwwindows:oak_window").expect("应能查到方块 mcwwindows:oak_window");
