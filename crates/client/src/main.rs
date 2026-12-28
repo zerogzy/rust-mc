@@ -2307,6 +2307,7 @@ impl App {
         let climate = self.streamer.climate(pos.x.floor() as i32, pos.z.floor() as i32);
         let screen = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
         let height = self.streamer.height();
+        let (sky_color, fog_color) = horizon::pack_colors(env);
         let mut s = gfx::pack::Scene {
             camera: pos,
             eye,
@@ -2324,8 +2325,8 @@ impl App {
             world_day: env.world_ticks.div_euclid(24000.0) as i32,
             rain: levels[0],
             thunder: levels[1],
-            sky_color: [a[0][0], a[0][1], a[0][2]],
-            fog_color: [a[1][0], a[1][1], a[1][2]],
+            sky_color,
+            fog_color,
             fog_start: a[9][0],
             fog_end: a[9][1],
             eye_light: light(eye),
