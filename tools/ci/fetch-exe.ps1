@@ -10,7 +10,8 @@
 # 只等 release 那个 job，不等测试：测试没过、没跑完时照样取，会说一声。全量测试过没过另外看。
 #
 # 取到 <Worktree>\target\ci-exe\<哈希前 12 位>\：
-#   - 工作区里所有 bin 的 exe（核对提交和 SHA256）；
+#   - 工作区里所有 bin 的 exe、engine.dll、标准库的 dll、全部模组的 dll（核对提交和 SHA256）；
+#     模组的 dll 在 exe 旁边，--mods 找得到；要按目录装的，自己从这里复制到 <游戏目录>\mods\
 #   - 这个提交的 shaders\、rules\ 和测试视图用的数据（从 git 里取，worktree 里没提交的改动不算）；
 #   - shaders\vanilla\，从 worktree 复制（不进 git）。
 # 客户端看到 exe 旁边有 shaders\、rules\ 就用旁边的（crates/client/src/paths.rs）；游戏目录默认是编译时的源码目录，CI 上的
@@ -70,8 +71,8 @@ function Get-Damage([string]$At) {
     if ($is -ne $Commit) { return "里面写的提交是 $is" }
     $want = @(Get-Content -LiteralPath "$At\sha256.txt" | Where-Object { $_ } | Sort-Object)
     if (-not $want.Count) { return 'sha256.txt 是空的' }
-    $have = @(Get-ChildItem -LiteralPath $At -Filter *.exe -File | ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash) $($_.Name)" } | Sort-Object)
-    if (($want -join "`n") -ne ($have -join "`n")) { return 'exe 和 sha256.txt 对不上' }
+    $have = @(Get-ChildItem -LiteralPath $At -File | Where-Object Extension -in '.exe', '.dll' | ForEach| ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash) $($_.Name)" } | Sort-Object)
+    if (($want -join "`n") -ne ($have -join "`n")) { return 'exe、dll 和 sha256.txt 对不上' }
     ''
 }
 
