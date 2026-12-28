@@ -32,3 +32,10 @@ Iris 交给包的就是原版的投影（`MixinLevelRenderer.iris$setupPipeline`
 ## 没有看到画面的
 
 相机钻在云里（只有单项测试）；云在动；雨雪和云叠在一起。
+
+## 跑过的
+
+- CI `52215707495`（`c09fb522`）：两半都过。变异检查 `52215718341`：南北两面的朝向判断反过来，只有 `only_faces_towards_the_camera` 败。
+- 视图 `shaderpack:clouds`：112 个有云的点、790 个没云的点，全对；之后把网格加密了一倍，那一版还没跑。
+- 截图 13 张，在 `rust-mc-wt\demo\shaderpack-clouds图\`，逐张看过。
+- 帧时间（CI 编的 exe，RTX 4060 Ti，1600×900，视距 12，五轮交替，各轮 p50 的中位数）：BSL 1.528 → 1.564 ms，Complementary 1.626 → 1.700 ms；显卡 1.532 → 1.570、1.631 → 1.705 ms。改前天上是空的，多出来的 0.04、0.07 ms 就是画云。
