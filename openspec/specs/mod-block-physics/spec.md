@@ -101,3 +101,12 @@
 
 - **WHEN** 模组方块在 `stepOn` 里让踩着的人受 1 点伤，玩家站上去
 - **THEN** 玩家少了 1 点血
+
+### Requirement: 身子在方块里
+
+模组 SHALL 能按标签登记身子碰着时每刻做什么而不去掉方块的碰撞（`BlockBehaviour.entityInside`），方块 SHALL 能让身子在里面时走得慢（`makeStuckInBlock`）。
+
+#### Scenario: 花椒叶
+
+- **WHEN** 玩家站在花椒叶里 45 刻
+- **THEN** 玩家受过伤

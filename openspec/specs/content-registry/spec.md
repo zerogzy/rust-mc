@@ -130,13 +130,13 @@
 
 #### Scenario: 被加过前缀的旧名字
 
-- **WHEN** 分别查物品 `cookery_tomato` 和方块 `ie_workbench`
-- **THEN** 查到的 id 分别是 `kaleidoscope_cookery:tomato` 和 `immersiveengineering:workbench`
+- **WHEN** 分别查物品 `ie_lantern` 和方块 `ie_workbench`
+- **THEN** 查到的 id 分别是 `immersiveengineering:lantern` 和 `immersiveengineering:workbench`
 
 #### Scenario: 没加前缀的旧名字
 
-- **WHEN** 查物品 `stockpot`
-- **THEN** 查到的 id 是 `kaleidoscope_cookery:stockpot`
+- **WHEN** 查物品 `osmium_ore`
+- **THEN** 查到的 id 是 `mekanism:osmium_ore`
 
 #### Scenario: 旧名字一个不少
 
@@ -163,8 +163,8 @@
 
 #### Scenario: 物品写全名
 
-- **WHEN** 玩家物品栏第 0 格是 3 个 `kaleidoscope_cookery:tomato`，保存
-- **THEN** 这个玩家的文件（`players/data/<uuid>.json`）里物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3
+- **WHEN** 玩家物品栏第 0 格是 3 个 `immersiveengineering:lantern`，保存
+- **THEN** 这个玩家的文件（`players/data/<uuid>.json`）里物品栏第 0 格的 id 是 `immersiveengineering:lantern`，数量 3
 
 #### Scenario: 写进去读回来一样
 
@@ -183,7 +183,7 @@
 #### Scenario: 读版本 2 的样本存档
 
 - **WHEN** 读测试数据里的版本 2 样本存档（见 design.md）
-- **THEN** 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格，和改动之前的程序读到的一样；其中属于没装的模组的物品（样本里是农夫乐事的番茄）照「认不得的名字」读成空的
+- **THEN** 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格，和改动之前的程序读到的一样；其中属于没装的模组的物品（样本里是农夫乐事和森罗厨房的番茄）照「认不得的名字」读成空的
 
 #### Scenario: 旧存档再保存
 
@@ -192,8 +192,8 @@
 
 #### Scenario: 旧设置里的物品名
 
-- **WHEN** 读 JEI 的设置文件 `jei.json`，书签里有物品 `cookery_tomato`
-- **THEN** 书签里是 `kaleidoscope_cookery:tomato`；再写出这份设置，书签写的是 `kaleidoscope_cookery:tomato`
+- **WHEN** 读 JEI 的设置文件 `jei.json`，书签里有物品 `ie_lantern`
+- **THEN** 书签里是 `immersiveengineering:lantern`；再写出这份设置，书签写的是 `immersiveengineering:lantern`
 
 ### Requirement: 认不得的名字
 
