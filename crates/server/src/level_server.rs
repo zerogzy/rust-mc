@@ -12,12 +12,13 @@ use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
 use crate::sync::{Seen, dialog, walk};
 use crate::sync::chunk::Chunks;
+use crate::sync::flight::Flight;
 use crate::sync::interest::MOB_EVERY;
 use game::access::EditWorld;
 use game::drops::Rng;
 use game::interact::Event;
 use game::show::Show;
-use game::{Action, Game, Round, Ticked};
+use game::{Action, Game, Out, Round, Ticked};
 use glam::IVec3;
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::chat::{ClientboundPlayerInfoRemove, ClientboundSystemChat};
@@ -110,6 +111,8 @@ pub struct Server {
     pub broadcast: Option<i32>,
     /// 刷屏、发包的上限（openspec 变更 server-limits），只有专用服务器设。
     pub limits: Limits,
+    /// 掉落物和飞着的，客户端会算成什么样。
+    flight: Flight,
 }
 
 /// 单人：都放行。
@@ -147,6 +150,7 @@ impl Server {
             guests: Default::default(),
             broadcast: None,
             limits: Limits::default(),
+            flight: Flight::default(),
         })
     }
 
@@ -375,7 +379,8 @@ impl Server {
                     // 不许飞的：下一次比出来不一样，发回去叫他落下来
                     game.as_player(who, |g| g.player.flying = on && g.player.may_fly());
                 }
-                (Request::Respawn | Request::Fly(_), None) => {}
+                (Request::GetUp, Some(who)) => _ = game.as_player(who, |g| g.wake(w)),
+                (Request::Respawn | Request::Fly(_) | Request::GetUp, None) => {}
                 (Request::Chat(message), _) => {
                     let said = Component::translatable_with("chat.type.text", [p.profile.name.clone(), message]);
                     if let Some(h) = &mut host {
@@ -433,8 +438,8 @@ impl Server {
             p.turn(game, |g| {
                 lines.append(&mut g.cmd.chat);
                 titles.append(&mut g.cmd.titles);
-                // 单人的由客户端自己取（`Controller::take_out`）；开、关界面走容器的包
-                if !p.connection.is_memory_connection() {
+                // 和客户端共用一个 `Game` 的由它自己取（`Controller::take_out`）；开、关界面走容器的包
+                if self.apart || !p.connection.is_memory_connection() {
                     hints.extend(std::mem::take(&mut g.out).iter().filter_map(chat::hint));
                     hints.extend(g.hands_on.note.take());
                 }
@@ -485,7 +490,16 @@ impl Server {
     /// 编号是 `id` 的人这一刻动手的声音、碎屑、裂纹和脚步，发给够近的人（openspec 变更 net-block-effects）。
     fn hands(&mut self, game: &mut Game, id: u32, events: &[Event], w: &impl Blocks) {
         let Some(p) = self.players.iter_mut().find(|p| p.id == Some(id)) else { return };
-        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng)) else { return };
+        // 和客户端共用一个 `Game` 的自己放了
+        let told = self.apart || !p.connection.is_memory_connection();
+        for e in events {
+            if let Event::Say(key, args) = e
+                && let Some(text) = chat::hint(&Out::Say(key, args.clone())).filter(|_| told)
+            {
+                let _ = p.connection.send(ClientboundSystemChat { content: chat::component(&text), overlay: true });
+            }
+        }
+        let Some(out) = game.as_player(id, |g| p.heard.tick(g, events, w, &mut self.rng, told)) else { return };
         for (out, all) in out {
             for p in self.players.iter().filter(|p| all || p.id != Some(id)) {
                 if p.turn(game, |g| g.player.pos).is_some_and(|ear| out.reaches(ear)) {
@@ -534,6 +548,17 @@ impl Server {
         }
     }
 
+    /// 一刻走完、[`Self::send`] 之前：照客户端的算法算一遍掉落物和飞着的东西该在哪，算对了的不用发
+    /// （openspec 变更 net-entity-pace）。`ran` = 这一刻世界动了没有。没调过的话动了就发。
+    pub fn foresee(&mut self, game: &mut Game, ran: bool, w: &impl Blocks) {
+        if self.players.iter().all(|p| p.connection.is_memory_connection()) {
+            self.flight = Flight::default();
+            return;
+        }
+        game.lv.name_objects();
+        self.flight.foresee(game, ran, w);
+    }
+
     /// 一刻走完：每个玩家看到的往前走一刻，和真的不一样的发出去。
     pub fn send(&mut self, game: &mut Game) {
         for p in &mut self.players {
@@ -569,7 +594,7 @@ impl Server {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked, range);
+                seen.send(g, &p.connection, ticked, range, &self.flight);
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     if ticked {

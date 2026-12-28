@@ -60,6 +60,27 @@ pub fn splash(p: &mut Player, effects: &[SplashEffect], scale: f64) {
     }
 }
 
+impl Thrown {
+    /// 走完一步以后的速度：阻力 0.99、往下掉。
+    fn slow(&mut self) {
+        self.vel *= 0.99;
+        self.vel.y -= self.gravity;
+    }
+
+    /// 副本自己走一刻，撞上了就停在那里等服务端说没了（openspec 变更 net-entity-pace）。
+    pub fn replay(&mut self, w: &impl crate::collide::Blocks, border: &crate::border::Bounds) {
+        self.old = self.pos;
+        if !crate::level::here(w, self.pos) {
+            return;
+        }
+        self.life += 1;
+        let to = self.pos + self.vel;
+        let block = crate::collide::cast(w, self.pos, to, |_, _| false).map_or(to, |h| h.point);
+        self.pos = border.clip(self.pos, block).unwrap_or(block);
+        self.slow();
+    }
+}
+
 impl Level {
     /// 扔出一个物品。`by` = 哪个玩家扔的（实体编号，0 = 不是人扔的）。
     pub fn throw_item(&mut self, pos: DVec3, vel: DVec3, item: Stack, gravity: f64, by: u32) {
@@ -100,8 +121,7 @@ impl Edits<'_> {
             return false;
         }
         t.pos = to;
-        t.vel *= 0.99;
-        t.vel.y -= t.gravity;
+        t.slow();
         t.life < 1200 && t.pos.y >= self.height.void()
     }
 

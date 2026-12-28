@@ -211,6 +211,10 @@ game_packet! {
         air: i32 = VAR_INT,
         frozen: i32 = VAR_INT,
         burning: bool = BOOL,
+        /// 滑翔时有几枚烟花推着；原版从烟花的实体数据知道。
+        rockets: i32 = VAR_INT,
+        /// 躺在哪张床上（床头），照实体数据的 `SLEEPING_POS_ID`。
+        bed: Option<BlockPos> = optional(BLOCK_POS),
     }
 }
 
@@ -693,7 +697,8 @@ pub(super) fn samples() -> Vec<Sample> {
             walking_speed: 0.1,
         }),
         s2c(ClientboundSetHeldSlot { slot: 8 }),
-        s2c(ClientboundPlayerBody { absorption: 4.0, air: -20, frozen: 140, burning: true }),
+        s2c(ClientboundPlayerBody { absorption: 4.0, air: -20, frozen: 140, burning: true, rockets: 2, bed: Some([-30_000_000, -64, 29_999_999]) }),
+        s2c(ClientboundPlayerBody { absorption: 0.0, air: 300, frozen: 0, burning: false, rockets: 0, bed: None }),
         s2c(ClientboundPlayerEffects {
             effects: vec![
                 PlayerEffect { name: "speed".into(), duration: -1, amplifier: 255, visible: false, show_icon: true },

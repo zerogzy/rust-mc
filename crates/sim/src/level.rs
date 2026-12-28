@@ -4,6 +4,7 @@
 //! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子排进 `updates` →
 //! `Edits::flush` 照原版的次序逐个处理到没有为止（见 updates.rs）。
 
+use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, on, vec, with, withb};
@@ -283,6 +284,70 @@ pub struct Tnt {
     pub key: u32,
 }
 
+/// 落沙和 TNT 在空中每刻剩多少速度。
+const DRAG: f64 = 0.98;
+
+/// 实体的简单移动，碰箱是 0.98 见方，撞到的那个方向速度清零。返回落地了没有。
+fn fall_move(w: &impl Blocks, border: &Bounds, pos: &mut DVec3, vel: &mut DVec3) -> bool {
+    let bb = Aabb::at_feet(*pos, 0.98, 0.98);
+    let mut boxes = Vec::new();
+    let reach = bb.expand_towards(*vel);
+    collect(w, &reach, Ctx::default(), &mut boxes);
+    border.walls(*pos, &reach, &mut boxes);
+    let m = collide_with_shapes(*vel, &bb, &boxes);
+    let ground = m.y != vel.y && vel.y < 0.0;
+    for a in 0..3 {
+        if m[a] != vel[a] {
+            vel[a] = 0.0;
+        }
+    }
+    *pos += m;
+    ground
+}
+
+/// 所在的列加载了没有，没加载的原地等着。
+pub(crate) fn here(w: &impl Blocks, pos: DVec3) -> bool {
+    w.column_loaded(pos.x.floor() as i32, pos.z.floor() as i32)
+}
+
+impl Falling {
+    /// 掉一步，还没算空气阻力。返回落地了没有。
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds) -> bool {
+        self.vel.y -= 0.04;
+        fall_move(w, border, &mut self.pos, &mut self.vel)
+    }
+
+    /// 副本自己走一刻（openspec 变更 net-entity-pace）。落地以后变成什么由服务端说。
+    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds) {
+        self.old = self.pos;
+        if here(w, self.pos) {
+            self.fly(w, border);
+            self.vel *= DRAG;
+        }
+    }
+}
+
+impl Tnt {
+    /// 掉一步，引线短一刻。
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds) {
+        self.vel.y -= 0.04;
+        let ground = fall_move(w, border, &mut self.pos, &mut self.vel);
+        self.vel *= DRAG;
+        if ground {
+            self.vel *= DVec3::new(0.7, -0.5, 0.7);
+        }
+        self.fuse -= 1;
+    }
+
+    /// 副本自己走一刻。炸不炸由服务端说。
+    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds) {
+        self.old = self.pos;
+        if here(w, self.pos) {
+            self.fly(w, border);
+        }
+    }
+}
+
 /// 正在被活塞推的一格（原版 PistonMovingBlockEntity）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Moving {
@@ -521,6 +586,8 @@ pub struct Level {
     pub vein_chunks: Set<(i32, i32)>,
     /// 世界种子（沉浸原油的油藏噪声用）。
     pub seed: u64,
+    /// 是不是超平坦（`ServerLevel.isFlat`）：主世界的生成器是 `minecraft:flat`。画面用，不存档，开世界时照地形设。
+    pub flat: bool,
     /// 沉浸原油的地下油藏，和已经扫过的区块（tech::reservoir）。
     pub reservoirs: Vec<crate::tech::reservoir::Reservoir>,
     pub res_chunks: Set<(i32, i32)>,
@@ -678,6 +745,7 @@ impl Level {
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
             seed,
+            flat: false,
             reservoirs: Vec::new(),
             res_chunks: Default::default(),
             res_noise: Default::default(),
@@ -1412,23 +1480,6 @@ impl Edits<'_> {
         self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0, key: 0 });
     }
 
-    /// 实体的简单移动：返回 (落地了, 实际移动后的位置)。
-    fn fall_move(&self, pos: DVec3, w: f64, vel: &mut DVec3) -> (bool, DVec3) {
-        let bb = Aabb::at_feet(pos, w, w);
-        let mut boxes = Vec::new();
-        let reach = bb.expand_towards(*vel);
-        collect(self, &reach, Ctx::default(), &mut boxes);
-        self.lv.border.bounds().walls(pos, &reach, &mut boxes);
-        let m = collide_with_shapes(*vel, &bb, &boxes);
-        let ground = m.y != vel.y && vel.y < 0.0;
-        for a in 0..3 {
-            if m[a] != vel[a] {
-                vel[a] = 0.0;
-            }
-        }
-        (ground, pos + m)
-    }
-
     fn tick_falling(&mut self) {
         if self.lv.falling.is_empty() {
             return;
@@ -1441,10 +1492,8 @@ impl Edits<'_> {
                 continue;
             }
             f.time += 1;
-            f.vel.y -= 0.04;
-            let (ground, pos) = self.fall_move(f.pos, 0.98, &mut f.vel);
-            f.fall += (f.pos.y - pos.y).max(0.0);
-            f.pos = pos;
+            let ground = f.fly(&*self, &self.lv.border.bounds());
+            f.fall += (f.old.y - f.pos.y).max(0.0);
             let cell = (f.pos + DVec3::new(0.0, 1e-4, 0.0)).floor().as_ivec3();
             let powder = kind(f.id) == Kind::ConcretePowder;
             let wet = powder && self.water_at(cell);
@@ -1503,7 +1552,7 @@ impl Edits<'_> {
                 }
                 continue;
             }
-            f.vel *= 0.98;
+            f.vel *= DRAG;
             self.lv.falling.push(f);
         }
     }
@@ -1546,14 +1595,7 @@ impl Edits<'_> {
             if t.pos.y < self.height.void() {
                 continue;
             }
-            t.vel.y -= 0.04;
-            let (ground, pos) = self.fall_move(t.pos, 0.98, &mut t.vel);
-            t.pos = pos;
-            t.vel *= 0.98;
-            if ground {
-                t.vel *= DVec3::new(0.7, -0.5, 0.7);
-            }
-            t.fuse -= 1;
+            t.fly(&*self, &self.lv.border.bounds());
             if t.barrel {
                 // GunpowderBarrelEntity.tick：fuse < 0 才炸，冒烟在 y + 0.5
                 if t.fuse < 0 {

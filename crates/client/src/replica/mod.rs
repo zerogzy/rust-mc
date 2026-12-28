@@ -26,16 +26,19 @@ pub mod waypoint;
 
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
+use crate::predict::blocks::Confirmed;
 use ::game::Action;
+use glam::DVec3;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
-use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::login::{ClientCommandAction, ClientboundLogin, ClientboundRespawn, ServerboundClientCommand};
 use protocol::game::misc::ClientboundSetCamera;
 use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received, RegistryAccess};
 use server::Server;
 use server::payloads::Down;
 use sim::commands::EntityId;
+use sim::firework::Rocket;
 use sim::uses::Menu;
 use std::sync::Arc;
 use world::chunks::{Change, ChunkStore};
@@ -120,6 +123,14 @@ impl Replica {
         }
     }
 
+    /// 世界在走的一刻，这一刻的包收完以后：掉落物和飞着的东西自己走（openspec 变更 net-entity-pace）。
+    /// 方块照服务器说的：照自己先挖掉的算，服务器不许的话，掉落物已经陷下去了，服务器那边却没动过，不会来纠正。
+    pub fn fly(&mut self) {
+        let (w, border) = (Confirmed(&self.chunk), self.level.border.bounds());
+        self.entities.fly(&w, &border);
+        self.objects.fly(&w, &border);
+    }
+
     /// 进了游戏阶段，配置阶段收到的是这些。
     pub fn joined(&mut self, registries: &RegistryAccess) {
         self.dialogs = dialog::Dialogs::new(server::sync::dialog::joined(registries));
@@ -130,11 +141,20 @@ impl Replica {
         self.chunk.height().is_some() && self.login.is_some() && !self.position.teleports.is_empty()
     }
 
+    /// 服务端说的世界是不是超平坦；世界就在这边、没有 `login` 的是 None。
+    pub fn flat(&self) -> Option<bool> {
+        self.login.as_ref().map(|l| l.common_player_spawn_info.is_flat)
+    }
+
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
         if self.chunk.fault.is_some() {
             return;
+        }
+        // 重生的包归 `own`，这里只记下它说的世界是什么样
+        if let (Some(r), Some(l)) = (p.get::<ClientboundRespawn>(), &mut self.login) {
+            l.common_player_spawn_info = r.common_player_spawn_info.clone();
         }
         self.block_entities.columns(p);
         match self.block_entities.packet(p, &self.chunk) {
@@ -299,6 +319,7 @@ impl Local {
         } else {
             self.server.chat(game);
             self.server.effects(game, Some(t), w);
+            self.server.foresee(game, t.ran, w);
             self.server.send(game);
             self.server.send_positions(game);
             self.payloads(game);
@@ -307,10 +328,14 @@ impl Local {
 
     fn heard(&mut self, game: &mut Game, t: &mut Ticked, to: &mut Replica) {
         to.tick();
+        let ran = to.level.tick_rate.runs();
         if self.remote {
-            t.ran = to.level.tick_rate.runs();
+            t.ran = ran;
         }
         deliver(&mut self.connection, to);
+        if ran {
+            to.fly();
+        }
         to.entities.settle(true);
         if self.remote {
             self.shadow(game, to);
@@ -331,6 +356,20 @@ impl Local {
         // 一刻多长照服务器的（`Controller::frame`）
         game.lv.tick.set_rate(to.level.tick_rate.rate());
         game.lv.border.clone_from(&to.level.border);
+        // 动画照刻数走，环境音、水下的明暗、能不能睡看天色
+        let day = to.level.clock.now();
+        (game.lv.time, game.lv.clock, game.lv.day) = (to.level.game_time.max(0) as u64, day.floor() as i64, day.rem_euclid(24000.0));
+        game.lv.weather.clone_from(&to.level.weather); // 权威的那一份在服务器上，影子照抄
+        game.world_spawn = to.level.spawn;
+        // 躺下、起来由服务器说；躺了多久自己数（`Game::sleep_tick`），黑屏照它画
+        let bed = to.own.bed();
+        if game.sleep.map(|s| s.0) != bed {
+            game.sleep = bed.map(|head| (head, 0));
+        }
+        // 推力数连在自己身上的烟花（`Game::body_tick`），影子里只有这几枚
+        let rocket = Rocket { pos: DVec3::ZERO, old: DVec3::ZERO, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 0, rider: game.id, angled: false };
+        game.lv.rockets.clear();
+        game.lv.rockets.resize(to.own.rockets(), rocket);
         if let Some(p) = to.own.report(&game.player) {
             let _ = self.connection.send(p);
         }
