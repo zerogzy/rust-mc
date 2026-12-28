@@ -47,6 +47,18 @@ impl Party {
         self.client("Alice").c.act(Act::Use, false);
     }
 
+    /// 服务器上 Alice 搬着什么：方块的名字，或者哪种生物。
+    fn load(&mut self) -> Option<String> {
+        self.there("Alice", |g| {
+            let k = g.lv.hooks.attachment::<carryon::Carry>("carryon:carry").expect("应登记过");
+            match g.player.attachments.get(k)? {
+                carryon::Carry::None => None,
+                carryon::Carry::Block(b) => Some(reg().block(b.state).name.to_string()),
+                carryon::Carry::Entity(m) => Some(format!("生物 {:?}", m.0.kind)),
+            }
+        })
+    }
+
     /// `viewer` 看见 Alice 搬着什么方块。
     fn shown(&mut self, viewer: &str) -> Option<&'static str> {
         self.seen(viewer, "Alice", |a, h| {
@@ -82,6 +94,9 @@ fn lifted() -> Party {
     // 快照发出去要存档的写法，和 `modconfig` 启动时一样
     server::world::save::install_codecs(&crate::hooks::shared());
     let mut p = Party::new(&[&carryon::MOD]);
+    // 种子是随机的，超平坦也会放动物：正好有一只站在箱子前面，搬起来的就是它
+    p.server.execute_console("gamerule spawn_mobs false");
+    p.server.game_mut().mobs.list.clear();
     p.enter("Alice", 0);
     p.enter("Bob", 4);
     p.wait("Bob 看得见她", |p| p.seen("Bob", "Alice", |_, _| ()).is_some());
@@ -93,6 +108,7 @@ fn lifted() -> Party {
     p.carry_key(true);
     p.click(CHEST.as_dvec3() + 0.5);
     p.wait("服务器上搬起来了", |p| p.carrying());
+    assert_eq!(p.load().as_deref(), Some("chest"), "搬起来的应是箱子");
     p.carry_key(false);
     p
 }
