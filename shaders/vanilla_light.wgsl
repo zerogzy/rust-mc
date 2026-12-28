@@ -57,8 +57,8 @@ fn vanilla_fog(mode: i32, scale: f32) -> VFog {
     let sky_fog_end = min(frame.env[9].z / 16.0, rd_chunks);
     let k = 1.0 - pow(0.25 + 0.75 * clamp(sky_fog_end / 32.0, 0.0, 1.0), 0.25);
     c = mix(c, frame.env[0].rgb * (vec3(1.0) - frame.env[0].w * vec3(0.5, 0.5, 0.4)) * (1.0 - frame.env[1].w * 0.5), k);
-    // 虚空变暗（世界最低 Y = 0，范围 32）。
-    let dark = clamp((32.0 - frame.cam_pos.y) / 32.0, 0.0, 1.0);
+    // 虚空变暗：从世界最低处往上多少格开始，客户端照世界算好（client 的 horizon.rs）。
+    let dark = frame.cam_pos.w;
     if dark > 0.0 {
         c *= (1.0 - dark) * (1.0 - dark);
     }

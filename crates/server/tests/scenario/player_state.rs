@@ -231,6 +231,12 @@ fn 重生() {
     assert_eq!(all::<ClientboundSetHealth>(&got)[0].health, s.g.player.vitals.health, "新身体的血量");
     let (r, h) = (got.iter().position(|p| p.get::<ClientboundRespawn>().is_some()), got.iter().position(|p| p.get::<ClientboundSetHealth>().is_some()));
     assert!(r < h, "先换身体再写血量");
+
+    // 重生的包里也说世界是不是超平坦，客户端的天空和雾要用
+    assert!(!all::<ClientboundRespawn>(&got)[0].common_player_spawn_info.is_flat);
+    s.g.lv.flat = true;
+    s.die("death.attack.drown");
+    assert!(all::<ClientboundRespawn>(&s.ask_respawn())[0].common_player_spawn_info.is_flat);
 }
 
 // player-state / 重生 / 立即重生

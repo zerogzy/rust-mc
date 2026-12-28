@@ -249,7 +249,7 @@ impl World {
         }
         let mode = level.game.body_of(PLAYER).map_or(GameMode::Survival, |p| p.mode);
         for p in &server.players {
-            let _ = p.connection.send(play::login(PLAYER, mode, false, MAX_PLAYERS as i32, level.view, level.game.sim_radius, false));
+            let _ = p.connection.send(play::login(PLAYER, mode, level.game.lv.flat, false, MAX_PLAYERS as i32, level.view, level.game.sim_radius, false));
         }
         let (extras, inlet) = channel();
         let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();

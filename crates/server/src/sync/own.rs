@@ -126,8 +126,8 @@ pub fn death_message(dead: &str, victim: &str) -> Component {
     Component::Translatable { key: Cow::Owned(key.to_string()), args }
 }
 
-/// `login`、`respawn` 里那几项，模式照 `p` 的。
-pub fn spawn_info(p: &Player) -> CommonPlayerSpawnInfo {
+/// `login`、`respawn` 里那几项，模式照 `p` 的。`flat` = 世界是不是超平坦。
+pub fn spawn_info(p: &Player, flat: bool) -> CommonPlayerSpawnInfo {
     let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
     CommonPlayerSpawnInfo {
         dimension_type: overworld,
@@ -136,7 +136,7 @@ pub fn spawn_info(p: &Player) -> CommonPlayerSpawnInfo {
         game_type: game_type(p.mode),
         previous_game_type: p.previous_mode.map(game_type),
         is_debug: false,
-        is_flat: false,
+        is_flat: flat,
         last_death_location: None,
         portal_cooldown: 0,
         sea_level: 63,
@@ -158,7 +158,7 @@ impl Seen {
         // 发不出去的已经断了，下一刻会收到他离开的事件；下同
         let dead = !p.alive();
         if self.dead == Some(true) && !dead {
-            let _ = to.send(ClientboundRespawn { common_player_spawn_info: spawn_info(p), data_to_keep: 0 });
+            let _ = to.send(ClientboundRespawn { common_player_spawn_info: spawn_info(p, game.lv.flat), data_to_keep: 0 });
             // 他那边是新的身体，全部重发；模式在重生的包里了
             *self = Seen { mode: Some(p.mode), immediate_respawn: self.immediate_respawn, ..Default::default() };
         }

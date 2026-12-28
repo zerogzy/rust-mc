@@ -183,6 +183,10 @@ pub struct Environment {
     pub cam_pos: [f64; 3],
     /// 竖直视野（弧度）。
     pub fov_y: f32,
+    /// 靠近世界最低处时雾色变暗多少（0 = 不变，1 = 全黑）。
+    pub void_darkness: f32,
+    /// 画不画地平线下的暗盘。
+    pub dark_disc: bool,
     /// 原版环境属性（时间线求值后），排列见 prelude.wgsl 的 Frame.env。
     pub attrs: [[f32; 4]; 12],
 }
@@ -996,8 +1000,8 @@ impl PostSystem {
         u[0..16].copy_from_slice(&view_proj.to_cols_array());
         u[16..32].copy_from_slice(&view_proj.inverse().to_cols_array());
         u[32..48].copy_from_slice(&prev.to_cols_array());
-        u[48..52].copy_from_slice(&[env.cam_pos[0] as f32, env.cam_pos[1] as f32, env.cam_pos[2] as f32, 0.0]);
-        u[52..56].copy_from_slice(&[env.sun_dir[0], env.sun_dir[1], env.sun_dir[2], 0.0]);
+        u[48..52].copy_from_slice(&[env.cam_pos[0] as f32, env.cam_pos[1] as f32, env.cam_pos[2] as f32, env.void_darkness]);
+        u[52..56].copy_from_slice(&[env.sun_dir[0], env.sun_dir[1], env.sun_dir[2], env.dark_disc as u8 as f32]);
         u[56..60].copy_from_slice(&[env.moon_dir[0], env.moon_dir[1], env.moon_dir[2], 0.0]);
         u[60..64].copy_from_slice(&[e.width as f32, e.height as f32, 1.0 / e.width as f32, 1.0 / e.height as f32]);
         u[64..68].copy_from_slice(&[(env.real_seconds % 100_000.0) as f32, env.day_fraction, (env.world_ticks % 1_000_000.0) as f32, (self.frame_count % 1_000_000) as f32]);

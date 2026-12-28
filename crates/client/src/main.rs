@@ -48,6 +48,7 @@ mod page;
 mod survey;
 mod projector;
 mod hooks;
+mod horizon;
 mod java_mods;
 mod modclient;
 mod modmodels;
@@ -2292,7 +2293,13 @@ impl App {
             let top = (0..64).take_while(|&k| sim::fluid::fluid_of(sim::Blocks::block(&view, c.x, c.y + 1 + k, c.z)).is_some()).count();
             attrs[11][2] = top as f32 + (eye_light[0] * sky).max(eye_light[1]).clamp(0.15, 0.95);
         }
+        // 世界最低处和地平线：虚空变暗看相机，暗盘看玩家的眼睛
+        let horizon = horizon::Horizon::new(self.streamer.height(), self.camera.replica.flat(), self.camera.game.lv.flat);
+        let me = &self.camera.game.player;
+        let my_eye = me.pos_at(pt as f64).y + me.eye_height_at(pt) as f64;
         let env = gfx::Environment {
+            void_darkness: horizon.void_darkness(cam_pos.y),
+            dark_disc: horizon.dark_disc(my_eye, me.eye_water),
             sun_dir: sun,
             moon_dir: moon,
             day_fraction: game::time::day_fraction(now_time),
