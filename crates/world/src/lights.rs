@@ -181,6 +181,8 @@ impl Lights {
                 }
             }
         }
+        // 换下来的、作废的：一份一两百 KB，放到池里去释放，不让主线程等堆的锁（openspec 变更 crowd-tick）
+        let mut stale = Vec::new();
         while let Ok((x, z, rev, light)) = self.rx.try_recv() {
             self.inflight -= 1;
             let near = self.near((x, z));
@@ -191,14 +193,18 @@ impl Lights {
             s.pending = false;
             if rev < s.dirty {
                 s.lit = false; // 算的时候方块被改了：重算
+                stale.push(Arc::new(light));
                 continue;
             }
             if near {
                 s.lit = true;
                 let light = Arc::new(light);
-                s.light = Some(light.clone());
+                stale.extend(s.light.replace(light.clone()));
                 self.out.push(Lit { col: (x, z), rev: s.seen, light });
             }
+        }
+        if !stale.is_empty() {
+            self.pools.fast.spawn(move || drop(stale));
         }
         // 几个中心轮着来，都先算近的
         'window: for i in 0..self.window.len() {
