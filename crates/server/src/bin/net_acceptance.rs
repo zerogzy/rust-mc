@@ -6,9 +6,11 @@
 //!
 //! `lan` 一轮没有服务器进程：一个客户端把单人世界对局域网开放，另一个连进来。
 //!
+//! `account` 一轮的服务器带着账号服务器、要验证账号，账号用命令行传给客户端（[`account`]）。
+//!
 //! `quic-bad`、`ws-bad` 两轮中间隔着一个中继，有延迟、会丢包（[`BAD`]）。
 //!
-//! 用法：`net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
+//! 用法：`net_acceptance [solo|lan|account|quic|ws|quic-bad|ws-bad|mods|mods-ws]`，不写就都走。旁边要有同一次编的 `server`、`client`：
 //! `cargo build --release -p server -p client`。
 //! CI 编的也行（`tools/ci/fetch-exe.ps1` 取下来）：编译时的源码目录本机没有，用环境变量 `RMC_GAME_DIR` 指着 worktree 的 `run`，
 //! 客户端用它当游戏目录，模组 jar 也从那里复制。
@@ -18,7 +20,6 @@
 //! 还没做到的项写在 [`PENDING`] 里，标着由哪个变更补上：它们不过不算失败，过了反而算，提醒把那一行删掉。
 
 use std::cell::Cell;
-use std::collections::VecDeque;
 use std::fmt::Display;
 use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
@@ -28,7 +29,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use account::{Api, Secret};
 use net::netsim::{Conditions, TcpRelay, UdpRelay};
+use protocol::Uuid;
 use serde_json::Value;
 
 /// 还没做到的：哪一项、哪个变更补上。做完的那个变更删掉自己的行。
@@ -52,8 +55,8 @@ struct Process {
     child: Child,
     input: ChildStdin,
     lines: Receiver<String>,
-    /// 最后说的几行，出错时给人看。
-    tail: Arc<Mutex<VecDeque<String>>>,
+    /// 说过的，不算 `@@` 的回答；出错时给人看最后几行。
+    said: Arc<Mutex<Vec<String>>>,
 }
 
 impl Process {
@@ -61,10 +64,10 @@ impl Process {
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{command:?} 起不来：{e}"))?;
         let input = child.stdin.take().expect("要了管道");
         let (tx, lines) = channel();
-        let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
+        let said: Arc<Mutex<Vec<String>>> = Arc::default();
         let outs: [Box<dyn std::io::Read + Send>; 2] = [Box::new(child.stdout.take().expect("要了管道")), Box::new(child.stderr.take().expect("要了管道"))];
         for out in outs {
-            let (tx, tail) = (tx.clone(), tail.clone());
+            let (tx, said) = (tx.clone(), said.clone());
             std::thread::spawn(move || {
                 let mut out = BufReader::new(out);
                 let mut line = Vec::new();
@@ -72,17 +75,13 @@ impl Process {
                     let s = String::from_utf8_lossy(&line).trim_end().to_string();
                     line.clear();
                     if !s.starts_with("@@") {
-                        let mut tail = tail.lock().expect("没有线程会带着锁出错");
-                        tail.push_back(s.clone());
-                        if tail.len() > 15 {
-                            tail.pop_front();
-                        }
+                        said.lock().expect("没有线程会带着锁出错").push(s.clone());
                     }
                     let _ = tx.send(s);
                 }
             });
         }
-        Ok(Process { child, input, lines, tail })
+        Ok(Process { child, input, lines, said })
     }
 
     fn write(&mut self, line: &str) -> Check {
@@ -107,7 +106,8 @@ impl Process {
 
     fn print_tail(&self, who: &str) {
         println!("  {who} 最后说的：");
-        for l in self.tail.lock().expect("没有线程会带着锁出错").iter() {
+        let said = self.said.lock().expect("没有线程会带着锁出错");
+        for l in &said[said.len().saturating_sub(15)..] {
             println!("    {l}");
         }
     }
@@ -149,6 +149,8 @@ struct Server {
     process: Process,
     /// `quic://…` 或者 `ws://…`；坏线路的是中继的。
     address: String,
+    /// 带着的账号服务器的网址。
+    accounts: Option<String>,
     _relay: Option<Relay>,
 }
 
@@ -177,6 +179,9 @@ impl Server {
             process.print_tail("服务器");
             return Err(format!("服务器{}装上 Java 模组", if mods { "没有" } else { "不该" }));
         }
+        // 开端口之前说的
+        let said = process.said.lock().expect("没有线程会带着锁出错").clone();
+        let accounts = said.iter().find_map(|l| Some(l.split_once("带着账号服务器，网页在 ")?.1.trim().to_string()));
         let mut at = SocketAddr::from(([127, 0, 0, 1], port));
         let relay = match (bad, ws) {
             (false, _) => None,
@@ -188,7 +193,7 @@ impl Server {
             Some(Relay::Tcp(r)) => at = r.addr(),
             None => {}
         }
-        Ok(Server { process, address: format!("{}://{at}", if ws { "ws" } else { "quic" }), _relay: relay })
+        Ok(Server { process, address: format!("{}://{at}", if ws { "ws" } else { "quic" }), accounts, _relay: relay })
     }
 
     fn console(&mut self, line: &str) -> Check {
@@ -209,6 +214,11 @@ struct Client {
 impl Client {
     /// `mods` = 装 `run/mods/` 里的 Java 模组。
     fn start(name: &'static str, mods: bool) -> Result<Client, String> {
+        Client::launch(name, mods, &game_dir()?, &[])
+    }
+
+    /// `game` = 游戏目录，`more` = 另加的参数。
+    fn launch(name: &'static str, mods: bool, game: &Path, more: &[String]) -> Result<Client, String> {
         let mut command = Command::new(beside("client")?);
         command.args(["--mods", &installed()]);
         if !mods {
@@ -216,7 +226,7 @@ impl Client {
         }
         command.args(["--offscreen","--size", "640x360", "--view", "4", "--lod", "0", "--preset", "上次", "--ui-test"]);
         command.arg(format!("accept:{name}"));
-        command.arg("--game-dir").arg(game_dir()?);
+        command.arg("--game-dir").arg(game).args(more);
         Ok(Client { process: Process::start(command)?, name })
     }
 
@@ -1017,6 +1027,104 @@ fn transferred(one: &mut Server, b: &mut Client, way: Way, round: &str) -> Check
     b.join(&one.address)
 }
 
+// ---------------- 启动器传来的账号（openspec 变更 launcher-account） ----------------
+
+/// 以前的客户端留下的账号文件：谁的都不是，也不该有人动它。
+const OLD_ACCOUNT: &str = r#"{"server":"http://127.0.0.1:9/","accessToken":"rmc-test-old","username":"old@example.com"}"#;
+
+/// 游戏目录里只有预设和以前留下的 `account.json`。
+fn old_game_dir(dir: &Path) -> Check {
+    std::fs::create_dir_all(dir.join("presets")).map_err(text)?;
+    let preset = Path::new("presets").join("上次.json");
+    std::fs::copy(game_dir()?.join(&preset), dir.join(&preset)).map_err(|e| format!("复制预设：{e}"))?;
+    std::fs::write(dir.join("account.json"), OLD_ACCOUNT).map_err(text)
+}
+
+/// 服务器带着账号服务器、要验证账号。扮启动器登录，把账号用命令行传给客户端。
+fn account() -> Result<u32, String> {
+    let mut report = Report { round: "account", wrong: 0 };
+    let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-account", std::process::id())));
+    let (home, game) = (dir.0.join("server"), dir.0.join("game"));
+    std::fs::create_dir_all(home.join("accounts")).map_err(text)?;
+    // 默认听固定的 8180，会和别的程序撞
+    std::fs::write(home.join("accounts/config.json"), r#"{"bind": "127.0.0.1:0"}"#).map_err(text)?;
+    old_game_dir(&game)?;
+    let mut server = Server::start(&home, Way::of("account"), "online-mode=true\nrmc-account-server=embedded\n")?;
+    let site = server.accounts.clone().ok_or("服务器没说账号服务器的网址")?;
+    let api = Api::discover(&site).map_err(|e| format!("账号服务器连不上：{e}"))?.0;
+    // 默认照名字算，和离线身份一样，看不出是哪来的
+    server.console("account option ygg_uuid_algorithm v4")?;
+    let mut sign_up = |mail: &str, name: &str| -> Result<(Uuid, String, Secret), String> {
+        server.console(&format!("account register {mail} {name}"))?;
+        let password = server.process.wait(PATIENCE, |l| l.split_once("密码：").map(|p| Secret::new(p.1.trim())))?;
+        let session = api.authenticate(mail, &password, None).map_err(|e| format!("{name} 登录不了：{e}"))?;
+        let role = session.selected.ok_or_else(|| format!("{name} 没有选好角色"))?;
+        let token = session.access_token.expose().to_string();
+        Ok((role.id, token, password))
+    };
+    let (alice, alice_token, _) = sign_up("alice@example.com", "Alice")?;
+    let (dave, dave_token, dave_password) = sign_up("dave@example.com", "Dave")?;
+    if alice == Uuid::offline_player("Alice") {
+        return Err("Alice 的 UUID 是照名字算的，分不出是不是账号的".into());
+    }
+
+    // 视图里报的名字故意和账号的不一样：有账号时以账号的为准
+    let launch = |view: &'static str, account: Option<(&str, Uuid, &str)>| {
+        let more = account.map(|(name, id, token)| {
+            ["--username", name, "--uuid", &id.to_string(), "--accessToken", token, "--yggdrasilRoot", api.root()].map(str::to_string).to_vec()
+        });
+        Client::launch(view, false, &game, &more.unwrap_or_default())
+    };
+    let mut a = launch("ViewA", Some(("Alice", alice, &alice_token)))?;
+    let mut b = launch("ViewB", Some(("Dave", dave, &dave_token)))?;
+    let mut c = launch("Carol", None)?;
+    for p in [&mut a, &mut b, &mut c] {
+        p.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| p.process.print_tail(p.name))?;
+    }
+
+    let address = server.address.clone();
+    let t = Instant::now();
+    let r = a.join(&address).and_then(|()| b.join(&address)).and_then(|()| {
+        server.console("list uuids")?;
+        let both = [("Alice", alice), ("Dave", dave)].map(|(name, id)| (name, id.to_string()));
+        server.process.wait(PATIENCE, |l| both.iter().all(|(name, id)| l.contains(name) && l.contains(id)).then_some(())).map_err(|e| format!("在线名单不对：{e}"))
+    });
+    report.note("两个有账号的都进来，名字和 UUID 是账号的", t, r);
+
+    let turned_away = |p: &mut Client, why: &str| {
+        p.act(&format!("join {address}"))?;
+        p.told_lost(&[why], PATIENCE)
+    };
+    let t = Instant::now();
+    let r = turned_away(&mut c, "disconnect.loginFailedInfo");
+    report.note("没有账号的进不来", t, r);
+
+    let t = Instant::now();
+    // 换个地方全部退出，Dave 手里的令牌就失效了
+    let r = b.act("exit").and_then(|()| api.signout("dave@example.com", &dave_password).map_err(text));
+    let r = r.and_then(|()| b.until("回到标题", [0; 3], PATIENCE, |v| v["page"] == "minecraft:menu/title" || v["page"] == "minecraft:menu/join_multiplayer"));
+    let r = r.and_then(|()| turned_away(&mut b, "disconnect.loginFailedInfo.invalidSession"));
+    report.note("令牌失效的进不来", t, r);
+
+    let t = Instant::now();
+    let now = std::fs::read_to_string(game.join("account.json")).map_err(text);
+    let r = now.and_then(|s| if s == OLD_ACCOUNT { Ok(()) } else { Err("内容变了".into()) });
+    report.note("以前的 account.json 没动", t, r);
+
+    let t = Instant::now();
+    let printed = |p: &Client, token: &str| p.process.said.lock().expect("没有线程会带着锁出错").iter().any(|l| l.contains(token));
+    let leaked = printed(&a, &alice_token) || printed(&b, &dave_token);
+    report.note("客户端没有打印令牌", t, if leaked { Err("输出里有令牌".into()) } else { Ok(()) });
+
+    if report.wrong > 0 {
+        server.process.print_tail("服务器");
+        for p in [&a, &b, &c] {
+            p.process.print_tail(p.name);
+        }
+    }
+    Ok(report.wrong)
+}
+
 // ---------------- 长时间在线（openspec 变更 net-acceptance-long） ----------------
 
 /// 至少在线多少分钟才算验收。
@@ -1495,7 +1603,8 @@ fn main() -> ExitCode {
         return if r == Ok(0) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     let rounds: Vec<&'static str> = match (args.next().as_deref(), args.next()) {
-        (None, _) => vec!["solo", "lan", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws"],
+        (None, _) => vec!["solo", "lan", "account", "quic", "ws", "quic-bad", "ws-bad", "mods", "mods-ws"],
+        (Some("account"), None) => vec!["account"],
         (Some("quic-bad"), None) => vec!["quic-bad"],
         (Some("ws-bad"), None) => vec!["ws-bad"],
         (Some("solo"), None) => vec!["solo"],
@@ -1505,7 +1614,7 @@ fn main() -> ExitCode {
         (Some("mods-ws"), None) => vec!["mods-ws"],
         (Some("ws"), None) => vec!["ws"],
         _ => {
-            eprintln!("用法：net_acceptance [solo|lan|quic|ws|quic-bad|ws-bad|mods|mods-ws]，或者 net_acceptance long|long-ws [分钟]");
+            eprintln!("用法：net_acceptance [solo|lan|account|quic|ws|quic-bad|ws-bad|mods|mods-ws]，或者 net_acceptance long|long-ws [分钟]");
             return ExitCode::from(2);
         }
     };
@@ -1515,6 +1624,7 @@ fn main() -> ExitCode {
         let result = match r {
             "solo" => solo(),
             "lan" => lan(),
+            "account" => account(),
             _ => online(r),
         };
         wrong += match result {
