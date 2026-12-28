@@ -11,7 +11,7 @@ pub static ALL: &[&ModDef] = &[
     &curios::MOD,
     &old::IMMERSIVEENGINEERING, &old::IMMERSIVEPETROLEUM, &old::MEKANISM, &old::MEKANISMGENERATORS, &old::CC_SYSTEM_DEVICES,
     &incontrol::MOD, &mcwwindows::MOD, &ls_spooky_foods::MOD, &mcwfurnitures::MOD, &appleskin::MOD, &mousetweaks::MOD, &waddles::MOD, &carryon::MOD, &trees::MOD, &real_earth::MOD, &passablefoliage::MOD, &betterdays::MOD, &ftbessentials::MOD, &polymorph::MOD, &realcamera::MOD, &parcool::MOD, &diorama::MOD,
-    &betteranimalmodels::MOD, &jei::MOD, &betteranimalsplus::MOD, &effortless::MOD, &farmers_dislikes::MOD, &sophisticatedbackpacks::MOD, &warbornrenewed::MOD, &pointblank::MOD, &refurbished_furniture::MOD, &butchercraft::MOD, &kaleidoscope_tavern::MOD, &kaleidoscope_cookery::MOD, &kaleidoscope_grilling::MOD, &farmersdelight::MOD, &corn_delight::MOD,
+    &betteranimalmodels::MOD, &jei::MOD, &betteranimalsplus::MOD, &effortless::MOD, &farmers_dislikes::MOD, &sophisticatedbackpacks::MOD, &warbornrenewed::MOD, &pointblank::MOD, &refurbished_furniture::MOD, &butchercraft::MOD, &kaleidoscope_tavern::MOD, &kaleidoscope_cookery::MOD, &kaleidoscope_grilling::MOD, &farmersdelight::MOD, &corn_delight::MOD, &physics_structures::MOD,
 ];
 
 /// 照 jar 移植的模组。和 [`OPTIONAL`] 一样默认不装：不带 `--mods` 启动就是原版（用户 2026-12-28 定）。
@@ -19,7 +19,7 @@ pub static PORTS: &[&str] = &["incontrol", "mcwwindows", "ls_spooky_foods", "mcw
 
 /// 从底层搬出来的模组，默认不装、写进 `--mods` 才装；不装时就是原版（`docs/总纲/计划.md`「原则」，用户 2026-12-26 定）。
 /// 还写在引擎里的（`world::old::ALL`）也一样，见 [`optional`]。
-pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank", "refurbished_furniture", "butchercraft", "kaleidoscope_tavern", "kaleidoscope_cookery", "kaleidoscope_grilling", "farmersdelight", "corn_delight"];
+pub static OPTIONAL: &[&str] = &["real_earth", "passablefoliage", "betterdays", "ftbessentials", "polymorph", "realcamera", "parcool", "diorama", "trees", "betteranimalmodels", "jei", "curios", "betteranimalsplus", "effortless", "farmers_dislikes", "sophisticatedbackpacks", "warbornrenewed", "pointblank", "refurbished_furniture", "butchercraft", "kaleidoscope_tavern", "kaleidoscope_cookery", "kaleidoscope_grilling", "farmersdelight", "corn_delight", "physics_structures"];
 
 /// `id` 是不是默认不装的。
 pub fn optional(id: &str) -> bool {

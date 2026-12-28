@@ -368,7 +368,6 @@ fn 默认() {
         crate::Args { test_walk: true, ..args() },
         crate::Args { test_edit: true, ..args() },
         crate::Args { fly: Some(30.0), ..args() },
-        crate::Args { phys_ships: Some(8), ..args() },
     ];
     assert!(old.iter().all(|a| !a.beside(&[])), "直接改手里的世界的那些");
     assert!(crate::Args { server_thread: Some(true), test_walk: true, ..args() }.beside(&[]), "写了的照写的");
