@@ -49,7 +49,7 @@ fn pile(count: u8, max: u8) -> usize {
 
 /// 一摞里每个歪一点，同一样东西总是歪得一样。
 fn jitter(id: BlockId) -> impl FnMut() -> f32 {
-    let mut rng = id as u64 * 0x9E37_79B9_7F4A_7C15 + 187;
+    let mut rng = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(187);
     move || {
         rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (((rng >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0) * 0.075
