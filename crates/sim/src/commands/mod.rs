@@ -394,6 +394,8 @@ pub struct Commands {
     listening: u32,
     /// 血条、秒表、后处理效果（commands-display）。
     display: display::Display,
+    /// 给定位栏看过几只生物，见 [`Commands::beacons_checked`]。
+    ranged: std::sync::atomic::AtomicU64,
 }
 
 fn err(key: &'static str, args: &[&str]) -> CommandError {
