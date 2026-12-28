@@ -201,8 +201,6 @@ impl Edits<'_> {
             Kind::KcBasin => (num(id, "oil_count") as f64 / 32.0 * 14.0) as u8 + (num(id, "oil_count") > 0) as u8,
             Kind::FdCompost => 8 - num(id, "composting") as u8,
             Kind::KgRack => be(p).map_or(0, |b| fullness(b.items.iter().take(crate::food::kg::RACK))),
-            // 森罗酒馆 PressingTubBlock.getAnalogOutputSignal：液体量（mB，比较器封顶 15）
-            Kind::KtTub => be(p).map_or(0, |b| b.data[0].min(15) as u8),
             Kind::Tech => self.ie_analog(p, id),
             Kind::IeMultiblock => self.mb_analog(p, id),
             Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_analog_output_signal(&crate::capability::ComparatorCtx { e: self }, id, p, dir).min(15)),
@@ -435,9 +433,6 @@ impl Edits<'_> {
             Kind::Hook => self.update_hook(p, id),
             Kind::KcSpit => self.kc_spit_signal(p, id),
             Kind::KcTrash => self.kc_trash_signal(p, id),
-            Kind::KtTap => self.kt_tap_signal(p, id),
-            Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar => self.kt_storage_signal(p, id),
-            Kind::KtIncense => self.kt_incense_signal(p, id),
             Kind::Tripwire => self.wire_to_hooks(p),
             Kind::ConcretePowder if self.touches_water(p) => self.set(p, crate::level::concrete(id)),
             Kind::Falling | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.lv.schedule(p, 2, 0, false),
@@ -525,7 +520,6 @@ impl Edits<'_> {
         match kind(id) {
             Kind::Mod => self.mod_tick(p, id, owner),
             Kind::KcTeapot => self.teapot_drip_fill(p),
-            Kind::KtTap => self.kt_tap_done(p, id),
             Kind::Torch | Kind::WallTorch => self.torch_tick(p, id),
             Kind::Repeater => {
                 if on(id, "locked") {
@@ -1211,19 +1205,6 @@ impl Edits<'_> {
         }
         if kind(self.get(p)) == Kind::KcBanner {
             return self.banner_unpack(p, s);
-        }
-        // 森罗酒馆 DrinkBlockItem.updateCustomBlockEntityTag：放下去的这一瓶（带等级）
-        if kind(self.get(p)) == Kind::KtDrink {
-            let b = self.entity(p);
-            b.items = vec![s.with(1), None, None, None];
-            return;
-        }
-        // SignatureCocktailBlock / ShakerBlock.setPlacedBy：物品里存的三样料（雪克杯还有摇出来的）
-        if matches!(kind(self.get(p)), Kind::KtSignature | Kind::KtShaker) {
-            let mut items = crate::food::kt::shaker_items(&self.lv.packs, s.tag);
-            items.truncate(if kind(self.get(p)) == Kind::KtShaker { 4 } else { 3 });
-            self.entity(p).items = items;
-            return;
         }
         // RecipeBlock.setPlacedBy：把这张菜谱贴上去
         if kind(self.get(p)) == Kind::KcRecipe {

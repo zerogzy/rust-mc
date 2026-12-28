@@ -33,6 +33,7 @@ sophisticatedbackpacks = { path = "../../mods/sophisticatedbackpacks" }
 warbornrenewed = { path = "../../mods/warbornrenewed" }
 pointblank = { path = "../../mods/pointblank" }
 butchercraft = { path = "../../mods/butchercraft" }
+kaleidoscope_tavern = { path = "../../mods/kaleidoscope_tavern" }
 refurbished_furniture = { path = "../../mods/refurbished_furniture" }
 
 [dev-dependencies]

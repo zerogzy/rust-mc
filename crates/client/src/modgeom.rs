@@ -12,10 +12,11 @@ use modapi::client::render::{ItemDisplayContext, Light, Mob, WorldGraphics};
 use modapi::{BlockId, Stack};
 use sim::player::Player;
 
-struct Geometry<'a> {
-    base: ModWorld<'a>,
+/// 带着字体的世界画图接口。
+pub struct Geometry<'a> {
+    pub base: ModWorld<'a>,
     /// 量字、排字用；没有界面时不画字。
-    gui: Option<&'a mut Gui>,
+    pub gui: Option<&'a mut Gui>,
 }
 
 /// 事件里给模组看的。
@@ -63,6 +64,9 @@ impl WorldGraphics for Geometry<'_> {
     fn standalone(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light) {
         self.base.standalone(m, pose, light);
     }
+    fn standalone_tinted(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light, tints: [u32; 2]) {
+        self.base.standalone_tinted(m, pose, light, tints);
+    }
 
     fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
         self.base.geo_model(m, bones, shown, light);
@@ -95,6 +99,10 @@ impl WorldGraphics for Geometry<'_> {
     }
 
     fn text(&mut self, s: &str, pose: Mat4, color: u32) {
+        self.text_lit(s, pose, color, [1.0, 1.0]);
+    }
+
+    fn text_lit(&mut self, s: &str, pose: Mat4, color: u32, light: Light) {
         let Some(gui) = self.gui.as_deref_mut() else { return };
         let w = gui.text_width(s);
         let mut cv = Canvas::new(1.0, gui.atlas.white);
@@ -105,7 +113,7 @@ impl WorldGraphics for Geometry<'_> {
             uv: [v.uv[0] / gfx::ATLAS[0] as f32, v.uv[1] / gfx::ATLAS[1] as f32],
             normal,
             color: v.color,
-            light: [1.0, 1.0],
+            light,
             info: [3, 0, 2, 0],
         }));
     }

@@ -60,8 +60,7 @@ impl Page {
 
     pub fn typing(&self) -> Option<[f32; 4]> {
         match self {
-            Page::Home(p) => p.typing(),
-            Page::Rack(_) | Page::Survey(_) => None,
+            Page::Home(_) | Page::Rack(_) | Page::Survey(_) => None,
             Page::Manual(m) => m.typing(),
             Page::Projector(p) => p.typing(),
         }

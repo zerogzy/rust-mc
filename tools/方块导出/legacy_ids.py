@@ -26,7 +26,6 @@ LIB = "C:/Users/12953/Documents/CraftSim/资源库"
 # 重名时加的前缀（tools/食物导出/导出.py、tools/科技导出/导出.py 的 MODS）
 PREFIX = {
     "farmersdelight": "fd", "corn_delight": "corn", "kaleidoscope_cookery": "cookery", "kaleidoscope_grilling": "grilling",
-    "kaleidoscope_tavern": "tavern", "butchercraft": "butcher",
     "immersiveengineering": "ie", "immersivepetroleum": "ip", "mekanism": "mek", "mekanismgenerators": "mekgen",
     "computercraft": "cc", "cc_system_devices": "ccs",
 }

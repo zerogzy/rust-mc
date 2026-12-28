@@ -1036,6 +1036,11 @@ pub enum Cmd {
     Eat { food: i32, saturation: f32 },
     /// 当场吃掉一个 `stack`（照 `ItemStack.finishUsingItem` 里吃的那部分：饥饿、饱和、效果、打嗝），不扣物品栏；不是食物时什么都不做。
     Consume(Stack),
+    /// 藏起来、现身：藏着时第三人称不画这个玩家，生物也找不到（`RenderPlayerEvent.Pre`、
+    /// `LivingChangeTargetEvent` 一起取消的效果）。玩家命令。
+    Hide(bool),
+    /// 照 `Player.causeFoodExhaustion`。玩家命令。
+    Exhaust(f32),
     /// 照 `Entity.clearFire`。
     ClearFire,
     /// 照 `LivingEntity.removeAllEffects`。

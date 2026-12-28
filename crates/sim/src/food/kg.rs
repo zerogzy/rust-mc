@@ -408,17 +408,17 @@ impl Edits<'_> {
             // SeasoningBottleBlock.getStateForPlacement：只能点在顶面上、下面要实心
             Kind::KgPress | Kind::KgRack => Some(face(id, opposite(c.facing()))),
             Kind::KgBottle => (c.u.face == UP && self.sturdy(p + vec(DOWN), UP, world::blocks::Support::Full)).then(|| face(id, opposite(c.facing()))),
-            _ => return self.kt_placement(id, c),
+            _ => return None,
         })
     }
 
-    pub(crate) fn kg_shape(&self, id: BlockId, p: IVec3, d: usize, _n: BlockId) -> Option<BlockId> {
+    pub(crate) fn kg_shape(&self, id: BlockId, p: IVec3, d: usize) -> Option<BlockId> {
         Some(match kind(id) {
             Kind::KgGrill if d == DOWN => withb(id, "legged", !self.sturdy(p + vec(DOWN), UP, world::blocks::Support::Full)),
             // SkewerRecipeBlock.updateShape：贴着的那面没了就掉
             Kind::KgRecipe if d == opposite(facing_of(id)) && !self.sturdy(p + vec(d), facing_of(id), world::blocks::Support::Full) => world::AIR,
             Kind::KgBottle if d == DOWN && !self.sturdy(p + vec(DOWN), UP, world::blocks::Support::Full) => world::AIR,
-            _ => return self.kt_shape(id, p, d, _n),
+            _ => return None,
         })
     }
 

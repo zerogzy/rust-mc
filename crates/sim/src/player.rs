@@ -105,7 +105,7 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 pub struct Player {
     /// 模组挂在玩家上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
-    /// 森罗酒馆草丛潜行藏住了（PlayerRenderEvent：第三人称不画；生物丢目标）。
+    /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
     /// 玩家名（`getName`）；不知道是谁时是空的。
     pub name: String,
@@ -206,10 +206,10 @@ pub struct Player {
     pub border: crate::border::Border,
     /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
     pub scoping: u8,
-    /// 摇着雪克杯（森罗酒馆 ShakerAnimation.SHAKING）：0 没有、1 右手、2 左手。
-    pub shaking: u8,
-    /// 举着燃烧瓶蓄力（ArmPose.THROW_SPEAR）：0 没有、1 右手、2 左手。
-    pub throwing: u8,
+    /// 按住用着模组的东西（`ItemUse::start_using`）：0 没有、1 右手、2 左手。
+    pub holding: u8,
+    /// 按住了几刻；不发给别人。
+    pub held_for: u32,
     pub boost: u32,
     /// 张着鞘翅飞了多少刻，0 = 没在飞。
     pub gliding: u32,
@@ -333,8 +333,8 @@ impl Player {
             world: Default::default(),
             border: Default::default(),
             scoping: 0,
-            shaking: 0,
-            throwing: 0,
+            holding: 0,
+            held_for: 0,
             boost: 0,
             gliding: 0,
             wing: WING_REST,
@@ -1457,10 +1457,9 @@ impl Player {
         result
     }
 
-    /// step_height 属性：0.6，森罗酒馆的高跟鞋 +0.5。
+    /// step_height 属性：0.6。
     pub fn step_height(&self) -> f32 {
-        let heels = if self.vitals.has(crate::vitals::Effect::HighHeels) { 0.5 } else { 0.0 };
-        self.vitals.attribute(attribute::STEP_HEIGHT, heels as f64, 1.0).map_or(STEP_HEIGHT + heels, |v| v as f32)
+        self.vitals.attribute(attribute::STEP_HEIGHT, 0.0, 1.0).map_or(STEP_HEIGHT, |v| v as f32)
     }
 
     /// 原版 Player.maybeBackOffFromEdge：潜行时不会从边缘掉下去。

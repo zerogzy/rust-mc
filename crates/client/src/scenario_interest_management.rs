@@ -616,8 +616,8 @@ fn 扔出去的蛋自己飞() {
 fn 扔出去的瓶子自己飞() {
     let mut f = Flying::new();
     let from = above(0.5, 35.0);
-    let bottle = Stack::named("molotov", 1).expect("前提：有燃烧瓶");
-    f.s.game.lv.throw_bottle(from, DVec3::new(0.6, 0.3, 0.1), bottle, 0);
+    let bottle = Stack::named("glass_bottle", 1).expect("前提：有玻璃瓶");
+    f.s.game.lv.throw_item(from, DVec3::new(0.6, 0.3, 0.1), bottle, 0.05, 0);
     let (mut before, mut sent) = (from, 0);
     for t in 0..=30u32 {
         let packets = f.step();

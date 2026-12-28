@@ -191,7 +191,7 @@ impl Edits<'_> {
                     self.set(p, set_num(id, "age", age + 1));
                 }
             }
-            _ => return self.kt_random_tick(p, id),
+            _ => return false,
         }
         true
     }
@@ -216,7 +216,7 @@ impl Edits<'_> {
                 self.set(p, set_num(id, "age", age + 1));
                 true
             }
-            _ => return self.kt_bone_meal(p, id),
+            _ => return None,
         })
     }
 
@@ -1497,7 +1497,7 @@ impl Edits<'_> {
                 let inside = (0..2).contains(&r.x) && (0..2).contains(&r.z);
                 if inside && !(same_block(n, id) && facing_of(n) == f) { AIR } else { return None }
             }
-            _ => return self.kg_shape(id, p, d, n),
+            _ => return self.kg_shape(id, p, d),
         })
     }
 

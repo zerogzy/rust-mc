@@ -248,13 +248,13 @@ fn 换手里的东西和护甲() {
     s.on(yi, |g, _| {
         g.inv.selected = 3;
         g.inv.offhand = st("torch");
-        g.inv.armor = [None, st("farmer_leggings"), st("string_lights_white"), None];
+        g.inv.armor = [None, st("farmer_leggings"), st("elytra"), None];
         g.inv.extra.hidden[0] = true;
     });
     s.tick();
     let p = s.copy(yi).unwrap();
     assert_eq!((p.inv.selected_stack(), p.inv.offhand), (st("poppy"), st("torch")));
-    assert_eq!(p.inv.armor, [None, st("farmer_leggings"), st("string_lights_white"), None]);
+    assert_eq!(p.inv.armor, [None, st("farmer_leggings"), st("elytra"), None]);
     assert_eq!(p.inv.extra.slots[0], None, "藏起来的看不见");
 }
 

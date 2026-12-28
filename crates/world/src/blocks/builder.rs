@@ -305,6 +305,8 @@ pub struct ItemProps {
     pub craft_remainder: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
     pub fuel: u16,
+    /// 堆肥的机会（`compostable`），百分之几，0 = 不能堆肥。
+    pub compost: u8,
     /// 护甲（`humanoidArmor`，warbornrenewed-mod D2）；None = 不是护甲。
     pub armor: Option<ArmorProps>,
     /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
@@ -383,7 +385,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common }
     }
 }
 
@@ -451,6 +453,12 @@ impl ItemProps {
     /// 当不当燃料只看这个组件（mod-item-actions design.md D6）。
     pub fn cooking_fuel(mut self, ticks: u16) -> Self {
         self.fuel = ticks;
+        self
+    }
+
+    /// 能堆肥，`chance` 是长一层的机会（NeoForge 数据表 `neoforge:compostables`）。
+    pub fn compostable(mut self, chance: f32) -> Self {
+        self.compost = (chance * 100.0).round() as u8;
         self
     }
 
@@ -930,7 +938,7 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)

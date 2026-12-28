@@ -15,8 +15,6 @@ pub struct Gear {
     pub back_item: Option<(sim::item::Stack, f32)>,
     /// 戴着森罗的草帽：Some(带花)。
     pub hat: Option<bool>,
-    /// 胸口挂着森罗酒馆的彩灯串（StringLightsLayer）。
-    pub lights: Option<BlockId>,
     /// 穿着胸甲（披风往外让一点）。
     pub chest: bool,
     /// 盔甲格里的（0 脚 1 腿 2 胸 3 头）和额外格子里露在外面的，给模组画。
@@ -38,7 +36,7 @@ impl Worn for Inventory {
     fn gear(&self) -> Gear {
         let c = &self.extra;
         let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), hat: self.armor[3].and_then(|s| ::game::wear::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| ::game::wear::string_lights(id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), hat: self.armor[3].and_then(|s| ::game::wear::straw_hat(s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
     }
 }
 
@@ -62,7 +60,7 @@ pub fn worn_layers(verts: &mut Verts, content: &modapi::client::render::RenderCo
     }
 }
 
-/// 画背上的背包、胸口的灯串。body = 身体部件 → 世界（相对相机）。
+/// 画背上的背包。body = 身体部件 → 世界（相对相机）。
 pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
     if let Some((s, z)) = gear.back_item
         && let Some(p) = crate::blockitem::paint_stack(&s, true, crate::blockitem::At::Gui)
@@ -70,12 +68,6 @@ pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
         // BackpackLayerRenderer.translateRotateAndScale：身体骨骼 → 转 Y180、Z180 → 平移 (0, −0.25, z)；WORN 摆法是原样，再挪到中心
         let m = *body * Mat4::from_rotation_x(std::f32::consts::PI) * Mat4::from_translation(Vec3::new(0.0, -0.25, z)) * Mat4::from_translation(Vec3::splat(-0.5));
         crate::blockitem::emit_paint(out, &p, &m, &Mat4::IDENTITY, light, false);
-    }
-    // StringLightsLayer：身体骨骼 → (0, −0.1875, −0.4375) → 转 Y180 → 缩放 (−0.625, −0.625, 0.625) → 物品的 head 摆法
-    if let Some(look) = gear.lights.and_then(|id| crate::blockitem::paint(id, 0, false)) {
-        let head = world::visual::Display { rot: [0.0, -180.0, 0.0], trans: [0.0, -12.25, -1.0], scale: [1.0; 3] };
-        let m = *body * Mat4::from_translation(Vec3::new(0.0, -0.1875, -0.4375)) * Mat4::from_rotation_y(std::f32::consts::PI) * Mat4::from_scale(Vec3::new(-0.625, -0.625, 0.625)) * crate::blockitem::display(&head, false);
-        crate::blockitem::emit_paint(out, &look, &m, &Mat4::IDENTITY, light, false);
     }
 }
 
