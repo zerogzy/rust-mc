@@ -326,9 +326,11 @@ fn queue_has_one_blocks_per_real_change() {
     assert!(!store.set_block(x, y, z, glass), "玻璃再改成玻璃不算改了");
 
     assert_eq!(store.out.len(), 1, "队列里应该只有一条，实际 {} 条", store.out.len());
-    let Change::Blocks { rev, cols, blocks } = &store.out[0] else { panic!("队列里那一条不是 Blocks") };
+    let Change::Blocks { rev, cols, blocks, relight } = &store.out[0] else { panic!("队列里那一条不是 Blocks") };
     assert_eq!(*rev, 1, "第一次改动的序号");
     assert_eq!(blocks, &vec![([x, y, z], glass)], "格子表");
+    // 玻璃要按能不能算 AO 暗格另看，这里只认它是表里的格子
+    assert!(relight.iter().all(|p| *p == [x, y, z]), "要重算光照的格子不在格子表里：{relight:?}");
     let col = cols.iter().find(|(k, _)| *k == (0, 0)).map(|(_, c)| c).expect("列表里没有这一格所在的列 (0,0)");
     assert_eq!(col.get(x as usize, y, z as usize), glass, "列表里 (0,0) 的数据里这一格不是玻璃");
 }
@@ -490,7 +492,7 @@ fn mesher_edits_without_column_shell() {
     let mut mesher = Mesher::new(h, 4, pools());
     mesher.apply(Change::Load((0, 0), col.clone()));
     assert_eq!(mesher.block(3, y, 5), Some(AIR), "收到 Load 以后网格器自己那一份里读不到这一格");
-    mesher.apply(Change::Blocks { rev: 1, cols: vec![], blocks: vec![([3, y, 5], glass)] });
+    mesher.apply(Change::Blocks { rev: 1, cols: vec![], blocks: vec![([3, y, 5], glass)], relight: vec![[3, y, 5]] });
 
     assert_eq!(mesher.block(3, y, 5), Some(glass), "只有格子表的 Blocks 没改到网格器自己那一份");
 }
@@ -521,6 +523,65 @@ fn lights_work_without_mesher() {
     assert_eq!(lights.light_at(x + 3, y, z).1, 11, "往旁边 3 格的方块光");
     assert_eq!(lights.light_at(x + 3, y, z).0, 15, "火把旁边露天的格子天空光");
     assert_eq!(lights.light_at(40, store.roof(40, 40), 40), (15, 0), "远处露天的格子");
+}
+
+/// 周围 9 列现在的光照，每格都读出来（往下往上各多看一段）。
+fn around(lights: &Lights, h: world::height::LevelHeight) -> Vec<u16> {
+    let mut out = Vec::new();
+    for (cx, cz) in (-1..=1).flat_map(|z| (-1..=1).map(move |x| (x, z))) {
+        let l = lights.column(cx, cz).expect("九列都算好了");
+        for y in h.ys() {
+            out.extend((0..256).map(|i| l.get(i & 15, y, i >> 4)));
+        }
+    }
+    out
+}
+
+// crowd-tick / 不影响光照的改动不重算光照：两个场景接着做
+#[test]
+fn edits_that_keep_the_light_are_not_relit() {
+    let pools = pools();
+    let terrain = Arc::new(Terrain::flat());
+    let h = terrain.height();
+    let mut lights = Lights::new(h, pools.clone());
+    let mut store = ChunkStore::new(terrain.clone(), 4, pools.clone());
+    settle_lights(&mut store, &mut lights, (0, 0));
+    let y = store.roof(3, 5) - 1;
+    // 先露出来：头一次挖开的地方可能带出矿
+    assert!(store.set_block(3, y, 5, id("dirt")));
+    feed(&mut store, &mut lights);
+    settle_lights(&mut store, &mut lights, (0, 0));
+    let (was, before) = (lights.computed, around(&lights, h));
+
+    // 泥土变成草方块
+    assert!(store.set_block(3, y, 5, id("grass_block")));
+    let rev = match &store.out[..] {
+        [Change::Blocks { rev, relight, .. }] => {
+            assert!(relight.is_empty(), "草方块和泥土的光照属性一样：{relight:?}");
+            *rev
+        }
+        other => panic!("队列里应该只有一条 Blocks，有 {} 条", other.len()),
+    };
+    lights.out.clear();
+    feed(&mut store, &mut lights);
+    let mut got: Vec<_> = lights.out.drain(..).map(|l| (l.col, l.rev)).collect();
+    got.sort();
+    let want: Vec<_> = (-1..=1).flat_map(|x| (-1..=1).map(move |z| ((x, z), rev))).collect();
+    assert_eq!(got, want, "周围 9 列各收到一份标着这次编号的");
+    settle_lights(&mut store, &mut lights, (0, 0));
+    assert_eq!(lights.computed, was, "一列都不该重算");
+    assert!(around(&lights, h) == before, "光照变了");
+    assert_eq!(lights.lit((0, 0)).map(|l| l.rev), Some(rev));
+
+    // 同一批里又有不影响的，又有放火把的
+    assert!(store.set_blocks(&[([3, y, 5], id("dirt")), ([9, y + 1, 9], id("torch"))]));
+    feed(&mut store, &mut lights);
+    settle_lights(&mut store, &mut lights, (0, 0));
+    assert_eq!(lights.computed, was + 9, "只有火把周围的 9 列重算");
+    assert_eq!(lights.light_at(9, y + 1, 9).1, 14, "火把那一格的方块光");
+    let mut fresh = Lights::new(h, pools);
+    settle_lights(&mut store, &mut fresh, (0, 0));
+    assert!(around(&lights, h) == around(&fresh, h), "和从头算的不一样");
 }
 
 // 场景：单人只算一遍

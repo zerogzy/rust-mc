@@ -188,7 +188,7 @@ impl Mesher {
                     self.events.push(Event::Unload([k.0, k.1], s.section_ys));
                 }
             }
-            Change::Blocks { rev, cols, blocks } => self.blocks(rev, cols, blocks),
+            Change::Blocks { rev, cols, blocks, .. } => self.blocks(rev, cols, blocks),
         }
     }
 

@@ -42,6 +42,8 @@ pub enum Change {
         cols: Vec<((i32, i32), Arc<Column>)>,
         /// 真的变了的格子和新方块。空的 = 只是邻居放了矿。
         blocks: Vec<([i32; 3], BlockId)>,
+        /// 其中光照属性也变了的（[`crate::light::differs`]），光照只为它们重算；不知道原来是什么的也算进来。
+        relight: Vec<[i32; 3]>,
     },
     /// 这一列卸了。
     Unload((i32, i32)),
@@ -565,8 +567,9 @@ impl ChunkStore {
     }
 
     /// 这一格改了：周围碰到的区段算挖开了，已经加载的列把矿放出来。放了矿的列记进 `cols`。
-    fn open_at(&mut self, p: [i32; 3], cols: &mut Vec<(i32, i32)>) {
+    fn open_at(&mut self, p: [i32; 3], cols: &mut Vec<(i32, i32)>) -> bool {
         let h = self.height();
+        let mut any = false;
         opened(h, p, |c, m| {
             let o = self.open.entry(c).or_default();
             let new = m & !*o;
@@ -577,6 +580,7 @@ impl ChunkStore {
             {
                 let done = unearth(&self.terrain, data, c, new);
                 if done != 0 {
+                    any = true;
                     s.growing.take();
                     let b = Arc::make_mut(base);
                     for i in (0..SECTIONS_PER_COLUMN).filter(|i| done >> i & 1 != 0) {
@@ -589,6 +593,7 @@ impl ChunkStore {
                 }
             }
         });
+        any
     }
 
     /// 一列第一次生成：结构造成的差别并进这一列的改动，已有的改动不动；结构带的生物排进 [`Self::spawned`]
@@ -610,7 +615,7 @@ impl ChunkStore {
                 self.open_at([key.0 * 16 + x as i32, y, key.1 * 16 + z as i32], &mut cols);
             }
             if !cols.is_empty() {
-                self.push_blocks(cols, Vec::new());
+                self.push_blocks(cols, Vec::new(), Vec::new());
             }
             self.dirty_regions.insert((key.0 >> 5, key.1 >> 5));
             self.touched.insert(key);
@@ -624,9 +629,9 @@ impl ChunkStore {
     }
 
     /// 往 [`Self::out`] 里放一条 [`Change::Blocks`]，带上这些列现在的数据。
-    fn push_blocks(&mut self, cols: Vec<(i32, i32)>, blocks: Vec<([i32; 3], BlockId)>) {
+    fn push_blocks(&mut self, cols: Vec<(i32, i32)>, blocks: Vec<([i32; 3], BlockId)>, relight: Vec<[i32; 3]>) {
         let cols = cols.into_iter().filter_map(|k| Some((k, self.cols.get(&k)?.data.clone()?))).collect();
-        self.out.push(Change::Blocks { rev: self.rev, cols, blocks });
+        self.out.push(Change::Blocks { rev: self.rev, cols, blocks, relight });
     }
 
     /// 改一个方块，返回是否真的改了。
@@ -641,7 +646,7 @@ impl ChunkStore {
         if self.receives {
             return false;
         }
-        let mut blocks = Vec::new();
+        let (mut blocks, mut relight) = (Vec::new(), Vec::new());
         let mut cols: Vec<(i32, i32)> = Vec::new();
         let h = self.height();
         for &([x, y, z], id) in list {
@@ -650,10 +655,11 @@ impl ChunkStore {
             }
             let key = (x >> 4, z >> 4);
             let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-            self.open_at([x, y, z], &mut cols);
+            let bared = self.open_at([x, y, z], &mut cols);
             let Some(col) = self.cols.get_mut(&key) else { continue };
             let Some(data) = col.data.as_mut() else { continue };
-            if data.get(lx, y, lz) == id {
+            let was = data.get(lx, y, lz);
+            if was == id {
                 continue;
             }
             let Some(i) = h.index(y >> 4) else { continue };
@@ -678,6 +684,10 @@ impl ChunkStore {
             self.touched.insert(key);
             self.changed.insert([key.0, y >> 4, key.1]);
             blocks.push(([x, y, z], id));
+            // 顺带露出来的矿也可能发光
+            if bared || crate::light::differs(was, id) {
+                relight.push([x, y, z]);
+            }
             if !cols.contains(&key) {
                 cols.push(key);
             }
@@ -689,7 +699,7 @@ impl ChunkStore {
         if hit {
             self.rev += 1;
         }
-        self.push_blocks(cols, blocks);
+        self.push_blocks(cols, blocks, relight);
         hit
     }
 

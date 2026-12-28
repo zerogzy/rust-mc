@@ -306,14 +306,16 @@ impl Chunks {
         match change {
             Change::Load(at, col) => Change::Load(*at, keep(*at, col)),
             Change::Unload(at) => Change::Unload(*at),
-            Change::Blocks { rev, cols, blocks } => {
+            Change::Blocks { rev, cols, blocks, .. } => {
                 let cols: Vec<_> = cols.iter().map(|(at, col)| (*at, keep(*at, col))).collect();
                 let now = |&([x, y, z], id): &([i32; 3], BlockId)| {
                     let col = cols.iter().find(|c| c.0 == (x >> 4, z >> 4));
                     ([x, y, z], col.map_or(id, |c| c.1.get((x & 15) as usize, y, (z & 15) as usize)))
                 };
-                let blocks = blocks.iter().map(now).collect();
-                Change::Blocks { rev: *rev, cols, blocks }
+                let blocks: Vec<_> = blocks.iter().map(now).collect();
+                // 他眼里原来是什么和服务端的不一定一样，都算光照也变了
+                let relight = blocks.iter().map(|b| b.0).collect();
+                Change::Blocks { rev: *rev, cols, blocks, relight }
             }
         }
     }
@@ -502,7 +504,9 @@ impl Chunks {
             self.rev += 1;
             self.rev
         });
-        self.out.push(Change::Blocks { rev, cols, blocks });
+        // 原来是什么没留着，都算光照也变了
+        let relight = blocks.iter().map(|b| b.0).collect();
+        self.out.push(Change::Blocks { rev, cols, blocks, relight });
     }
 }
 
