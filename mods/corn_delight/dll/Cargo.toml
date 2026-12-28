@@ -1,0 +1,19 @@
+[package]
+name = "corn_delight_dll"
+version.workspace = true
+edition.workspace = true
+build = "../../../crates/engine/shell.rs"
+
+# 把模组 `corn_delight` 做成 corn_delight.dll（openspec 变更 mod-dll，design.md D2）。代码都在上一层目录里。
+
+[lib]
+name = "corn_delight"
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+engine = { path = "../../../crates/engine" }
+code = { package = "corn_delight", path = ".." }
+# 它用到的代码从 farmersdelight.dll 里来，不另带一份
+farmersdelight_dll = { path = "../../farmersdelight/dll" }

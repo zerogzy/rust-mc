@@ -17,6 +17,10 @@
 //!   编译时加 `--features tracy` 可以用 Tracy 看函数级耗时。
 
 extern crate game;
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）。测试不连，模组静态连在测试程序里
+#[cfg(not(test))]
+use engine as _;
+
 mod border;
 mod bones;
 mod boxes;
@@ -6658,9 +6662,9 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     profile::init();
     // 目录要在读模组之前定下来
     paths::init()?;
-    // 模组（modlist::ALL）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
+    // 模组（modload）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
-    let only: Option<Vec<&str>> = match only.as_deref().map(modlist::parse_mods).transpose() {
+    let only: Option<Vec<&str>> = match only.as_deref().map(modload::parse_mods).transpose() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("模组加载失败：{e}");
@@ -6926,7 +6930,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
 
 #[cfg(test)]
 mod mods_arg_tests {
-    use modlist::parse_mods;
+    use modload::parse_mods;
 
     #[test]
     fn empty_list_is_an_error() {

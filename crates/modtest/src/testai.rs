@@ -1,5 +1,5 @@
 //! 测试模组 `rmc_test_ai`（openspec 变更 mod-entity-ai，design.md D12）：四种生物，只用 `modapi` 的接口写。
-//! 场景测试用 [`crate::install_test_mods_with`] 装它；client 的试玩视图 `--ui-test ai-play:*` 装带外观的 [`LOOK_MOD`]。
+//! 场景测试用 [`crate::install_test_mods_with`] 装它；client 的试玩视图 `--ui-test ai-play:*` 装带外观的那份（`ai_dll/`）。
 //!
 //! | 类型 | 是什么 |
 //! |---|---|
@@ -8,27 +8,11 @@
 //! | `brute` | 血 40、护甲 20、击退抗性 1，站着不动 |
 //! | `tinker` | 自己写的 Goal（[`Charge`]）、字段（[`TinkerData`]）和附件（`rmc_test_ai:mark`） |
 
-use modapi::client::entity::{AgeableMobRenderer, EntityRenderer, EntityRendererContext, EntityRenderersRegistrar};
 use modapi::{
     Attribute, AttributeSupplier, AttachmentType, EntityClass, EntityFields, EntityKey, EntityTypeBuilder, Flags, Goal, GoalBehaviour, GoalCtx, ItemProps, MobCategory, ModDef, Registrar, serde_json,
 };
 
 pub static MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &[], init };
-
-/// 同 [`MOD`]，四种生物另外登记了渲染器，外观借 Waddles 企鹅的模型层和贴图（所以要一起装 Waddles）。client 的
-/// 试玩视图装这个。
-pub static LOOK_MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &["waddles"], init: init_with_looks };
-
-fn init_with_looks(r: &mut Registrar) {
-    use waddles::client::{PenguinModel, get_texture_location, penguin_layer, penguin_layer_baby, textures};
-    for key in register(r) {
-        r.register_entity_renderer(key, |ctx: &mut EntityRendererContext| {
-            let adult = PenguinModel::new(ctx.bake_layer(&penguin_layer())?)?;
-            let baby = PenguinModel::new(ctx.bake_layer(&penguin_layer_baby())?)?;
-            Ok(Box::new(AgeableMobRenderer::new(adult, baby, 0.5, textures(), |s| get_texture_location(s, false))) as Box<dyn EntityRenderer>)
-        });
-    }
-}
 
 /// `tinker` 的字段：`charge` 随存档（键 `Charge`），`scratch` 不存。
 #[derive(Clone, Debug, PartialEq)]
@@ -96,7 +80,8 @@ pub fn init(r: &mut Registrar) {
     register(r);
 }
 
-fn register(r: &mut Registrar) -> [EntityKey; 4] {
+/// 登记四种生物，返回它们的键（`ai_dll` 另外给它们登记渲染器）。
+pub fn register(r: &mut Registrar) -> [EntityKey; 4] {
     r.attachment("mark", AttachmentType::builder(|| 0i32).serialize().build());
     let stalker = EntityClass::monster()
         .goal(0, Goal::Float)

@@ -1,6 +1,9 @@
 //! 专用服务器程序。用法：`server [目录] [--mods <id,id,…>]`，不给目录就用当前目录；配置、名单、世界都在那个目录里。
 //! 装哪些模组看 `<目录>/mods` 里的 jar 和开关文件，和客户端一样（`modload::pick`）；给了 `--mods` 就只装它列的。两边要装得一样。
 
+// 连 engine.dll：和装进来的模组用同一份引擎（openspec 变更 mod-dll，design.md D1）
+use engine as _;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

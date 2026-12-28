@@ -45,6 +45,8 @@ fn boot() -> &'static Boot {
         // 借 RulesDir 建两个临时目录：模组目录和规则目录
         let (mods, rules) = (RulesDir::new(), RulesDir::new());
         std::fs::copy(&jar, mods.path().join(JAR)).map_err(|e| format!("复制 {} 失败：{e}", jar.display()))?;
+        // 模组的代码静态连在测试程序里，不从模组文件装（openspec 变更 mod-dll，design.md D5）
+        modlist::link();
         let log = world::log::Capture::start();
         let hooks = modload::load(mods.path(), rules.path(), Some(&["carryon"]), &modload::Java::default(), &[]).map_err(|e| format!("启动失败：{e}"))?;
         Ok(Boot { hooks, log: log.lines() })
