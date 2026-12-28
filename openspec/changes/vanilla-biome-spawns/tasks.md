@@ -4,15 +4,14 @@
 
 ## 1. 名单和标签
 
-- [ ] 1.1 导出 NeoForge 的 `c:` 群系标签（`tools/生物导出/群系标签.py` → `crates/world/data/neoforge_biome_tags.json`）。验证：条数和参考里的文件数一样。
-- [ ] 1.2 `world::biome` 读名单、概率、`spawn_costs`；`View` 加 `biome_at`、`biome_data` 并转发。验证：`cargo check --workspace --all-targets`。
-- [ ] 1.3 `sim::mob::biome_spawns` 建名单、跑群系修改器。验证：场景「和官方 jar 一样」「没有怪物的群系」（本机，`scenario/biome_spawns_jar.rs`，加进 `tools/ci/test.ps1` 清单），「企鹅只在下雪的群系」「删掉一种」（CI）。
+- [x] 1.1 导出 NeoForge 的 `c:` 群系标签（`tools/生物导出/群系标签.py` → `crates/world/data/neoforge_biome_tags.json`）。验证：条数和参考里的文件数一样。
+- [x] 1.2 `world::biome` 读名单、概率、`spawn_costs`；`View` 加 `biome_at`、`biome_data` 并转发。验证：`cargo check --workspace --all-targets`。
+- [x] 1.3 `sim::mob::biome_spawns` 建名单、跑群系修改器。验证：场景「和官方 jar 一样」「没有怪物的群系」（本机，写在 `scenario/vanilla_biomes.rs`，它已经在 `tools/ci/test.ps1` 的清单里），「企鹅只在下雪的群系」「删掉一种」（CI）。
 
 ## 2. 生成
 
-- [ ] 2.1 区块生成时放的动物、每刻的自然生成（D4、D5）。验证：场景「抽中引擎没有的生物」「两个群系各生各的」「走开再回来」「动物的上限」「离玩家太近」（CI，`scenario/biome_spawns.rs`）。
-- [ ] 2.2 改断言了旧行为的测试：`scenario/vanilla_biomes.rs` 的「每个群系都有气候带」不再查 `kind::locals`。
-- [ ] 2.3 动了热路径：`bench_hooks` 加有群系的一项，改前改后各量一次，数字写进 `bench.md`。
+- [x] 2.1 区块生成时放的动物、每刻的自然生成（D4、D5）。验证：场景「抽中引擎没有的生物」「两个群系各生各的」「走开再回来」「动物的上限」「离玩家太近」（CI，`scenario/biome_spawns.rs`）。
+- [ ] 2.2 动了热路径：`bench_hooks` 加有群系的一项，改前改后各量一次，数字写进 `bench.md`。
 
 ## 3. 收尾
 

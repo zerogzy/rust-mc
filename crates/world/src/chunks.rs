@@ -770,6 +770,15 @@ impl ChunkStore {
         self.terrain.biomes(x, z)
     }
 
+    /// 这一格的群系。None = 这个世界按气候带，没有群系。
+    pub fn biome_at(&self, p: glam::IVec3) -> Option<levelgen::BiomeKey> {
+        self.terrain.biome(p.x, p.y, p.z)
+    }
+
+    pub fn biome_data(&self) -> Option<&Arc<crate::biome::Biomes>> {
+        self.terrain.biome_data()
+    }
+
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
         let data = self.terrain.biome_data()?;

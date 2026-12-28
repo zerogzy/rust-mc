@@ -22,6 +22,14 @@ pub trait EditWorld: Blocks {
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
     }
+    /// 这一格的群系（`LevelReader.getBiome`）。None = 这个世界按气候带，没有群系。
+    fn biome_at(&self, _p: IVec3) -> Option<world::BiomeKey> {
+        None
+    }
+    /// 这个世界的群系数据；没有群系的世界是 None。
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        None
+    }
     fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
         None
     }
@@ -89,6 +97,12 @@ impl<W: EditWorld> View for Sight<'_, W> {
     fn climate(&self, x: i32, z: i32) -> Climate {
         self.0.climate(x, z)
     }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }
@@ -142,6 +156,12 @@ impl EditWorld for Any<'_> {
     }
     fn climate(&self, x: i32, z: i32) -> Climate {
         self.0.climate(x, z)
+    }
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
     }
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)

@@ -272,6 +272,15 @@ impl Streamer {
         self.store.biomes(x, z)
     }
 
+    /// 见 [`crate::chunks::ChunkStore::biome_at`]。
+    pub fn biome_at(&self, p: glam::IVec3) -> Option<levelgen::BiomeKey> {
+        self.store.biome_at(p)
+    }
+
+    pub fn biome_data(&self) -> Option<&std::sync::Arc<crate::biome::Biomes>> {
+        self.store.biome_data()
+    }
+
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     pub fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
         self.store.is_biome(p, name)

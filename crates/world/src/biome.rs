@@ -26,6 +26,83 @@ enum GrassModifier {
     Swamp,
 }
 
+/// 名单里的一项（`MobSpawnSettings.SpawnerData` 加权重）。`kind` 是实体类型的全名，引擎有没有它这里不管。
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpawnEntry {
+    pub kind: String,
+    pub weight: u32,
+    /// 一群最少、最多几只。
+    pub count: [u32; 2],
+}
+
+/// 群系的自然生成（26.3 属性 `gameplay/natural_mob_spawns`、`gameplay/creature_world_gen_spawn_probability`）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spawns {
+    /// (分类的名字, 名单)，次序照文件。
+    pub lists: Vec<(String, Vec<SpawnEntry>)>,
+    /// (实体类型, `charge`, `energy_budget`)。
+    pub costs: Vec<(String, f64, f64)>,
+    /// 区块生成时接着再放一群动物的概率。
+    pub probability: f32,
+}
+
+impl Default for Spawns {
+    fn default() -> Self {
+        Self { lists: Vec::new(), costs: Vec::new(), probability: 0.1 }
+    }
+}
+
+impl Spawns {
+    fn parse(json: &Value) -> Result<Self, String> {
+        let a = &json["attributes"];
+        // 直接写值，或者 {"modifier", "argument"}；维度没有写这两个属性，修改器作用在默认值上
+        let of = |name: &str| match &a[name] {
+            Value::Null => Ok(None),
+            Value::Object(o) if o.contains_key("argument") => match o.get("modifier").and_then(Value::as_str) {
+                Some("overlay" | "override") | None => Ok(o.get("argument")),
+                Some(m) => Err(format!("{name} 的 modifier {m} 不认识")),
+            },
+            v => Ok(Some(v)),
+        };
+        let mut out = Self::default();
+        if let Some(p) = of("minecraft:gameplay/creature_world_gen_spawn_probability")? {
+            out.probability = p.as_f64().ok_or("放动物的概率不是数字")? as f32;
+        }
+        let Some(s) = of("minecraft:gameplay/natural_mob_spawns")? else { return Ok(out) };
+        for (category, list) in s["spawns_by_category"].as_object().ok_or("没有 spawns_by_category")? {
+            let list = list.as_array().ok_or_else(|| format!("{category} 的名单不是数组"))?;
+            out.lists.push((category.clone(), list.iter().map(SpawnEntry::parse).collect::<Result<_, _>>()?));
+        }
+        for (kind, c) in s["spawn_costs"].as_object().into_iter().flatten() {
+            let n = |k: &str| c[k].as_f64().ok_or_else(|| format!("spawn_costs 里 {kind} 没有 {k}"));
+            out.costs.push((full(kind), n("charge")?, n("energy_budget")?));
+        }
+        Ok(out)
+    }
+}
+
+impl SpawnEntry {
+    fn parse(v: &Value) -> Result<Self, String> {
+        let kind = full(v["type"].as_str().ok_or("生成项没有 type")?);
+        let int = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+        let c = &v["count"];
+        let count = match c["type"].as_str() {
+            None => int(c).map(|n| [n, n]),
+            Some("minecraft:constant") => int(&c["value"]).map(|n| [n, n]),
+            Some("minecraft:uniform") => int(&c["min_inclusive"]).zip(int(&c["max_inclusive"])).map(|(a, b)| [a, b]),
+            Some(_) => None,
+        };
+        let count = count.filter(|c| c[0] <= c[1]).ok_or_else(|| format!("生成项 {kind} 的 count {c} 不认识"))?;
+        let weight = int(&v["weight"]).ok_or_else(|| format!("生成项 {kind} 没有 weight"))?;
+        Ok(Self { kind, weight, count })
+    }
+}
+
+/// NeoForge 自带的 `c:` 群系标签（`tools/生物导出/群系标签.py` 从 NeoForge 26.3 导出）。
+pub fn neoforge_tags() -> Tags {
+    serde_json::from_str(include_str!("../data/neoforge_biome_tags.json")).expect("neoforge_biome_tags.json")
+}
+
 /// 一个群系的数据。颜色是 0xRRGGBB。
 #[derive(Clone, Debug)]
 pub struct Biome {
@@ -38,6 +115,7 @@ pub struct Biome {
     modifier: GrassModifier,
     /// 气温随位置的变化由 `levelgen` 算。
     climate: levelgen::Biome,
+    pub spawns: Spawns,
     /// 在哪些标签里（全名，不带 #，嵌套的已经展开）。
     tags: HashSet<String>,
 }
@@ -68,7 +146,7 @@ fn color(v: &Value) -> Option<u32> {
 }
 
 impl Biome {
-    fn parse(json: &Value, climate: levelgen::Biome) -> Option<Self> {
+    fn parse(json: &Value, climate: levelgen::Biome, spawns: Spawns) -> Option<Self> {
         let f = &json["effects"];
         let modifier = match f["grass_color_modifier"].as_str() {
             None | Some("none") => GrassModifier::None,
@@ -85,6 +163,7 @@ impl Biome {
             grass: color(&f["grass_color"]),
             modifier,
             climate,
+            spawns,
             tags: HashSet::new(),
         })
     }
@@ -132,7 +211,8 @@ impl Biomes {
             let id = |root: &str| Some(full(name.strip_prefix(root)?.strip_suffix(".json")?));
             if let Some(id) = id(BIOMES) {
                 let climate = data.biome(&id).map_err(|e| e.0)?;
-                map.insert(BiomeKey::of(&id), Biome::parse(&json, climate).ok_or_else(|| format!("{name} 里有不认识的写法"))?);
+                let spawns = Spawns::parse(&json).map_err(|e| format!("{name}：{e}"))?;
+                map.insert(BiomeKey::of(&id), Biome::parse(&json, climate, spawns).ok_or_else(|| format!("{name} 里有不认识的写法"))?);
             } else if let Some(id) = id(TAGS) {
                 let values = json["values"].as_array().into_iter().flatten().filter_map(|v| v.as_str().or_else(|| v["id"].as_str()));
                 tags.insert(id, values.map(str::to_owned).collect());
@@ -144,6 +224,23 @@ impl Biomes {
         for (k, v) in extra {
             tags.entry(k.clone()).or_default().extend(v.iter().cloned());
         }
+        Ok(Self::with_tags(map, tags, sea_level))
+    }
+
+    /// 不经过 jar，直接给群系（名字, json 文本）和标签，海平面 63。测试用。
+    pub fn from_json(biomes: &[(&str, &str)], tags: Tags) -> Result<Self, String> {
+        let files: Vec<(String, &str)> = biomes.iter().map(|(n, t)| (format!("biome/{}.json", n.trim_start_matches("minecraft:")), *t)).collect();
+        let data = WorldgenData::from_files(files.iter().map(|(p, t)| (p.as_str(), *t))).map_err(|e| e.0)?;
+        let mut map = HashMap::new();
+        for (name, text) in biomes {
+            let json: Value = serde_json::from_str(text).map_err(|e| format!("{name} 不是有效的 json：{e}"))?;
+            let b = Biome::parse(&json, data.biome(name).map_err(|e| e.0)?, Spawns::parse(&json)?);
+            map.insert(BiomeKey::of(&full(name)), b.ok_or_else(|| format!("{name} 里有不认识的写法"))?);
+        }
+        Ok(Self::with_tags(map, tags, 63))
+    }
+
+    fn with_tags(mut map: HashMap<BiomeKey, Biome>, tags: Tags, sea_level: i32) -> Self {
         for tag in tags.keys() {
             let mut members = HashSet::new();
             expand(tag, &tags, &mut HashSet::new(), &mut members);
@@ -153,7 +250,7 @@ impl Biomes {
                 }
             }
         }
-        Ok(Self { map, tags: tags.into_keys().collect(), sea_level })
+        Self { map, tags: tags.into_keys().collect(), sea_level }
     }
 
     pub fn keys(&self) -> impl Iterator<Item = BiomeKey> {

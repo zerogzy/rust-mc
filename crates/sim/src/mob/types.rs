@@ -35,6 +35,34 @@ pub enum MobCategory {
     Misc,
 }
 
+impl MobCategory {
+    pub const ALL: [Self; 8] =
+        [Self::Monster, Self::Creature, Self::Ambient, Self::Axolotls, Self::UndergroundWaterCreature, Self::WaterCreature, Self::WaterAmbient, Self::Misc];
+
+    /// 群系名单里写的名字（`getSerializedName`）。
+    pub fn named(name: &str) -> Option<Self> {
+        let names = ["monster", "creature", "ambient", "axolotls", "underground_water_creature", "water_creature", "water_ambient", "misc"];
+        names.iter().position(|n| *n == name).map(|i| Self::ALL[i])
+    }
+
+    /// `getMaxInstancesPerChunk`。
+    pub fn max(self) -> usize {
+        match self {
+            Self::Monster => 70,
+            Self::Creature => 10,
+            Self::Ambient => 15,
+            Self::Axolotls | Self::UndergroundWaterCreature | Self::WaterCreature => 5,
+            Self::WaterAmbient => 20,
+            Self::Misc => 0,
+        }
+    }
+
+    /// `getDespawnDistance`。
+    pub fn despawn_distance(self) -> f64 {
+        if self == Self::WaterAmbient { 64.0 } else { 128.0 }
+    }
+}
+
 /// `EntityType.Builder`。除了尺寸，别的登记了存着、引擎不用（design.md Non-Goals 8）。
 #[derive(Clone)]
 pub struct EntityTypeBuilder {
@@ -558,6 +586,8 @@ pub struct EntityType {
     pub eggs: Vec<Identifier>,
     /// 生成位置规则。
     pub placement: Option<SpawnRule>,
+    /// 和规则一起登记的放置类型、高度图，有群系的世界用（vanilla-biome-spawns design.md D5）。
+    pub placed: Option<(SpawnPlacementType, Heightmap)>,
 }
 
 static TABLE: OnceLock<Box<[EntityType]>> = OnceLock::new();

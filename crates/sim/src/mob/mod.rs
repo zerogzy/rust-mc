@@ -9,12 +9,14 @@ pub mod ai;
 pub mod animal;
 pub mod attributes;
 pub mod bee;
+pub mod biome_spawns;
 mod brain;
 mod effects;
 pub mod ext;
 mod harm;
 pub mod kind;
 pub mod leash;
+mod natural;
 pub mod shown;
 mod path;
 pub mod ridden;
@@ -609,6 +611,8 @@ pub struct Mobs {
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
     /// 自然生成慢约 1.5%（mod-registry 1.3，数字见那个变更的 bench.md）。
     hs: Box<HookState>,
+    /// 有群系的世界的自然生成。单独装箱，理由同 `hs`。
+    nature: Box<natural::Nature>,
 }
 
 pub(crate) const DYES: [&str; 16] =
@@ -652,6 +656,7 @@ impl Mobs {
                 snap: Vec::new(),
                 world: Default::default(),
             }),
+            nature: Default::default(),
         }
     }
 
@@ -1714,6 +1719,8 @@ impl Mobs {
         if self.tick % 100 == 1 {
             self.seen.retain(|&(x, z)| players.iter().map(at).any(|(px, pz)| (x - px).abs() <= r + 2 && (z - pz).abs() <= r + 2));
         }
+        // 有群系的世界照原版的名单和做法（vanilla-biome-spawns），没有的照气候带
+        let biomes = self.biome_spawns(v);
         for env in players {
             let (px, pz) = at(env);
             let mut left = 6;
@@ -1728,13 +1735,22 @@ impl Mobs {
                     // 规则 `spawn_mobs` 关着时不放新的
                     if !self.skip && self.world.spawn {
                         left -= 1;
-                        self.herd(v, c, env);
+                        match &biomes {
+                            Some(s) => self.spawn_original(v, c, s, players),
+                            None => self.herd(v, c, env),
+                        }
                     }
                 }
             }
         }
         if self.skip && self.tick == 200 {
             self.skip = false;
+        }
+        if let Some(s) = biomes {
+            if !self.skip && self.world.spawn {
+                self.spawn_natural(v, players, &s);
+            }
+            return;
         }
         // 一直待在一个地方：少了慢慢补，只在远处补。几个玩家时各数各周围的（LocalMobCapCalculator）
         if self.tick % 400 != 0 || self.skip || !self.world.spawn || r < 5 {

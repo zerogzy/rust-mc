@@ -40,6 +40,7 @@ pub(super) struct PendingType {
     pub(super) attributes: (u32, Option<AttributeSupplier>),
     pub(super) eggs: Vec<Identifier>,
     pub(super) placement: Option<SpawnRule>,
+    pub(super) placed: Option<(SpawnPlacementType, Heightmap)>,
 }
 
 impl Registrar<'_> {
@@ -58,7 +59,7 @@ impl Registrar<'_> {
         } else {
             Kind::from_index(BUILTIN + n)
         };
-        self.entities.types.push(PendingType { id, mod_id: self.mod_id, builder, attributes: (0, None), eggs: Vec::new(), placement: None });
+        self.entities.types.push(PendingType { id, mod_id: self.mod_id, builder, attributes: (0, None), eggs: Vec::new(), placement: None, placed: None });
         EntityKey { id, kind }
     }
 
@@ -120,11 +121,12 @@ impl Registrar<'_> {
         self.entities.modifiers.push((id, f));
     }
 
-    /// 登记类型的生成位置规则（`RegisterSpawnPlacementsEvent.register`）。放置类型、高度图只存着（design.md Non-Goals 16）；
+    /// 登记类型的生成位置规则（`RegisterSpawnPlacementsEvent.register`）。放置类型、高度图只有有群系的世界用；
     /// 模组类型没有原版的默认规则，`And` 和别的几种效果一样，都是只看这一条。
     pub fn spawn_placement(&mut self, ty: EntityKey, placement: SpawnPlacementType, heightmap: Heightmap, rule: SpawnRule, op: Operation) {
-        let _ = (placement, heightmap, op);
+        let _ = op;
         if let Some(t) = self.pending_type(ty) {
+            t.placed = Some((placement, heightmap));
             t.placement = Some(rule);
         }
     }
@@ -169,12 +171,7 @@ impl BiomeLookup for BandLookup<'_> {
     }
 
     fn entity(&self, id: &str) -> Option<EntityKey> {
-        let parsed = Identifier::parse(id).ok()?;
-        if let Some(t) = self.types.iter().find(|t| t.id == parsed) {
-            return Some(EntityKey { id: parsed, kind: t.kind });
-        }
-        let name = id.strip_prefix("minecraft:")?;
-        Kind::named(name).filter(|k| k.is_builtin()).map(|kind| EntityKey { id: parsed, kind })
+        crate::mob::biome_spawns::find_entity(self.types, id)
     }
 }
 
@@ -198,6 +195,21 @@ pub(super) fn read_tags(jars: &modjar::Jars, registry: &str) -> Tags {
         list.extend(values.map(str::to_string));
     }
     tags
+}
+
+/// 读 jar 里的群系修改器，留给有群系的世界逐个群系问（vanilla-biome-spawns design.md D1）。读不了的、没人登记的由
+/// [`spawn_table`] 写警告，这里不再写一遍。
+pub(super) fn spawn_modifiers(modifiers: &[(Identifier, BiomeModifierFn)], jars: &modjar::Jars) -> crate::mob::biome_spawns::SpawnModifiers {
+    let mut list = Vec::new();
+    for f in jars.data_files("neoforge/biome_modifier") {
+        let Ok(json) = serde_json::from_slice::<serde_json::Value>(modjar::strip_bom(&f.bytes)) else { continue };
+        let ty = json.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        let parse = modifiers.iter().find(|m| m.0.as_str() == ty).map(|m| m.1);
+        if parse.is_some() || matches!(ty, "neoforge:add_spawns" | "neoforge:remove_spawns") {
+            list.push((format!("data/{}/neoforge/biome_modifier/{}.json（{}）", f.namespace, f.path, f.jar), json, parse));
+        }
+    }
+    crate::mob::biome_spawns::SpawnModifiers { list, entity_tags: read_tags(jars, "entity_type") }
 }
 
 /// 读 jar 里的群系修改器和群系标签，建自然生成名单（`build_all` 调）。没有模组加、删生成项时是 None。
@@ -307,7 +319,7 @@ pub(super) fn finish(r: &mut Registrar) {
                 world::log::warn(format!("模组 {}：实体类型 {} 的 {} 要找的 {e} 引擎没有，找不到这种实体", t.mod_id, t.id, g.name()));
             }
         }
-        done.push(EntityType { id: t.id, kind, spec: Box::leak(Box::new(spec)), builder: t.builder, attributes, eggs: t.eggs, placement: t.placement });
+        done.push(EntityType { id: t.id, kind, spec: Box::leak(Box::new(spec)), builder: t.builder, attributes, eggs: t.eggs, placement: t.placement, placed: t.placed });
     }
     r.entities.done = done;
 }

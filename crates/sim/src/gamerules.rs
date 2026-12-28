@@ -364,6 +364,7 @@ impl Level {
             drops: r.on(Rule::MOB_DROPS),
             difficulty: self.difficulty,
         };
+        mobs.set_sky_darken(self.sky_darken());
         mobs.border = self.border.bounds();
         mobs.forceloads.clone_from(&self.forceloads);
     }

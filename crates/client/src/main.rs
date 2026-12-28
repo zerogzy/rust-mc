@@ -7388,6 +7388,14 @@ impl interact::EditWorld for WorldEdit<'_> {
         self.0.climate(x, z)
     }
 
+    fn biome_at(&self, p: glam::IVec3) -> Option<world::BiomeKey> {
+        self.0.biome_at(p)
+    }
+
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.0.biome_data()
+    }
+
     fn is_biome(&self, p: glam::IVec3, name: &str) -> Option<bool> {
         self.0.is_biome(p, name)
     }

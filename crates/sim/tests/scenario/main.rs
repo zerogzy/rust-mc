@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod advancements;
+mod biome_spawns;
 mod block_behavior;
 mod block_entity;
 mod chat_commands;

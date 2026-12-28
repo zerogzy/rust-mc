@@ -56,6 +56,14 @@ pub trait View {
     fn climate(&self, _x: i32, _z: i32) -> Climate {
         Climate::PLAINS
     }
+    /// 这一格的群系（`LevelReader.getBiome`）。None = 这个世界按气候带，没有群系。
+    fn biome_at(&self, _p: IVec3) -> Option<world::BiomeKey> {
+        None
+    }
+    /// 这个世界的群系数据；没有群系的世界是 None。
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        None
+    }
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）。None = 这个世界按气候带，没有群系。
     fn is_biome(&self, _p: IVec3, _name: &str) -> Option<bool> {
         None

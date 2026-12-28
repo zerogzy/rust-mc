@@ -147,6 +147,14 @@ impl EditWorld for StoreEdit {
         self.store.climate(x, z)
     }
 
+    fn biome_at(&self, p: IVec3) -> Option<world::BiomeKey> {
+        self.store.biome_at(p)
+    }
+
+    fn biome_data(&self) -> Option<&std::sync::Arc<world::biome::Biomes>> {
+        self.store.biome_data()
+    }
+
     fn is_biome(&self, p: IVec3, name: &str) -> Option<bool> {
         self.store.is_biome(p, name)
     }
