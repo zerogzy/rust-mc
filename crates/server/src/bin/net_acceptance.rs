@@ -1091,19 +1091,38 @@ fn account() -> Result<u32, String> {
     });
     report.note("两个有账号的都进来，名字和 UUID 是账号的", t, r);
 
-    let turned_away = |p: &mut Client, why: &str| {
+    let turned_away = |p: &mut Client, address: &str, why: &str| {
         p.act(&format!("join {address}"))?;
         p.told_lost(&[why], PATIENCE)
     };
     let t = Instant::now();
-    let r = turned_away(&mut c, "disconnect.loginFailedInfo");
+    let r = turned_away(&mut c, &address, "disconnect.loginFailedInfo");
     report.note("没有账号的进不来", t, r);
+
+    // 房主有账号，对局域网开放：来客也要有
+    let t = Instant::now();
+    let mut h = launch("solo", Some(("Alice", alice, &alice_token)))?;
+    h.until("进世界", [0; 3], START, |v| v["in_world"] == true).inspect_err(|_| h.process.print_tail("房主"))?;
+    let r = h.act("command publish true").and_then(|()| h.until("开放的端口", [0; 3], PATIENCE, |v| v["port"].is_u64()));
+    let r = r.and_then(|()| h.ask("state 0 0 0", PATIENCE)).and_then(|v| {
+        let lan = format!("quic://127.0.0.1:{}", v["port"]);
+        c.act("leave")?;
+        turned_away(&mut c, &lan, "disconnect.loginFailedInfo")?;
+        b.act("exit")?;
+        b.join(&lan)?;
+        h.hears("Dave")
+    });
+    let r = r.and_then(|()| h.act("command list uuids")).and_then(|()| [alice, dave].into_iter().try_for_each(|id| h.hears(&id.to_string())));
+    let r = r.and_then(|()| h.act("exit")).and_then(|()| b.told_lost(&["server_shutdown"], PATIENCE));
+    if !report.note("对局域网开放时来客也要有账号", t, r) {
+        h.process.print_tail("房主");
+    }
+    drop(h);
 
     let t = Instant::now();
     // 换个地方全部退出，Dave 手里的令牌就失效了
-    let r = b.act("exit").and_then(|()| api.signout("dave@example.com", &dave_password).map_err(text));
-    let r = r.and_then(|()| b.until("回到标题", [0; 3], PATIENCE, |v| v["page"] == "minecraft:menu/title" || v["page"] == "minecraft:menu/join_multiplayer"));
-    let r = r.and_then(|()| turned_away(&mut b, "disconnect.loginFailedInfo.invalidSession"));
+    let r = b.act("leave").and_then(|()| api.signout("dave@example.com", &dave_password).map_err(text));
+    let r = r.and_then(|()| turned_away(&mut b, &address, "disconnect.loginFailedInfo.invalidSession"));
     report.note("令牌失效的进不来", t, r);
 
     let t = Instant::now();
