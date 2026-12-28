@@ -146,6 +146,14 @@ impl Client {
     }
 }
 
+/// 房主的客户端照 `login` 里说的算地平线和虚空变暗。
+#[test]
+fn 告诉房主是超平坦() {
+    let r = Rig::new();
+    let login = r.c.packets.iter().find_map(|p| p.get::<ClientboundLogin>()).unwrap();
+    assert!(login.common_player_spawn_info.is_flat);
+}
+
 /// 先丢服务端（存完档）再丢目录。
 struct Rig {
     s: IntegratedServer,

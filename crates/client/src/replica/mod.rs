@@ -30,7 +30,7 @@ use crate::predict::blocks::Confirmed;
 use ::game::Action;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::ClientboundTransfer;
-use protocol::game::login::{ClientCommandAction, ClientboundLogin, ServerboundClientCommand};
+use protocol::game::login::{ClientCommandAction, ClientboundLogin, ClientboundRespawn, ServerboundClientCommand};
 use protocol::game::misc::ClientboundSetCamera;
 use protocol::game::motion::Poses;
 use protocol::{ClientConnection, ClientEvent, Component, GameProfile, PayloadContext, Received, RegistryAccess};
@@ -139,11 +139,20 @@ impl Replica {
         self.chunk.height().is_some() && self.login.is_some() && !self.position.teleports.is_empty()
     }
 
+    /// 服务端说的世界是不是超平坦；世界就在这边、没有 `login` 的是 None。
+    pub fn flat(&self) -> Option<bool> {
+        self.login.as_ref().map(|l| l.common_player_spawn_info.is_flat)
+    }
+
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
         if self.chunk.fault.is_some() {
             return;
+        }
+        // 重生的包归 `own`，这里只记下它说的世界是什么样
+        if let (Some(r), Some(l)) = (p.get::<ClientboundRespawn>(), &mut self.login) {
+            l.common_player_spawn_info = r.common_player_spawn_info.clone();
         }
         self.block_entities.columns(p);
         match self.block_entities.packet(p, &self.chunk) {

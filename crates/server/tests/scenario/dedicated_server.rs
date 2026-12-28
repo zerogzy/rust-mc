@@ -844,6 +844,9 @@ fn quic_and_websocket_share_one_server() {
         c.iter().all(|c| c.player_list() == ["Alice", "Bob"])
     });
     assert_ne!(alice.login().unwrap().player_id, bob.login().unwrap().player_id, "实体编号要不同");
+    for c in [&alice, &bob] {
+        assert!(c.login().unwrap().common_player_spawn_info.is_flat, "`level-type` 是超平坦，`login` 里要说");
+    }
 }
 
 /// 一条线路前面的中继。
