@@ -6,7 +6,7 @@
 
 pub use ::game::access::{EditWorld, Sight, edit, fluid_at};
 pub use ::game::body::Seat;
-pub use ::game::interact::{Beasts, Event, Interact as Hands, Look, SHAKE, pick};
+pub use ::game::interact::{Beasts, Event, Interact as Hands, Look, pick};
 
 use crate::inventory::Inventory;
 use ::game::interact::{ray, reach};
@@ -377,31 +377,6 @@ mod tests {
         w.apply(&[([0, 64, 1], world::STONE)]);
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv, true);
         assert!(load(&p).is_none());
-    }
-
-    /// 潜行按住左键对着方块：先把饭袋里的东西倒出来，这一格照样接着挖。
-    #[test]
-    fn lunch_bag_then_dig() {
-        let mut w = Flat::default();
-        let mut inv = Inventory::default();
-        let mut lv = Level::new(1);
-        let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        (p.x_rot, p.on_ground) = (90.0, true);
-        w.apply(&[([0, 63, 0], reg().default_of("dirt").unwrap())]);
-        let mut items = vec![None; sim::food::kc::lunch_items(&lv.packs, 0).len().max(1)];
-        items[0] = Stack::named("bread", 2);
-        let tag = lv.pack(items);
-        inv.items = [None; 36];
-        inv.items[0] = Stack::named("transmutation_lunch_bag", 1).map(|s| Stack { tag, ..s });
-        let mut it = Interact::default();
-        it.press_attack();
-        it.attack_down = true;
-        for _ in 0..40 {
-            it.tick(&mut p, true, &mut inv, &mut w, &mut lv, &mut nobody(&mut sim::mob::Mobs::new(1)));
-        }
-        assert_eq!(inv.items[0].unwrap().tag, 0, "袋子倒空了");
-        assert!(inv.items.iter().flatten().any(|s| s.name() == "bread" && s.count == 2));
-        assert_eq!(w.block(0, 63, 0), AIR, "按着没松，方块应挖掉");
     }
 
     #[test]

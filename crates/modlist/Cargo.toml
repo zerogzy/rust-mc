@@ -35,6 +35,8 @@ pointblank = { path = "../../mods/pointblank" }
 butchercraft = { path = "../../mods/butchercraft" }
 kaleidoscope_tavern = { path = "../../mods/kaleidoscope_tavern" }
 refurbished_furniture = { path = "../../mods/refurbished_furniture" }
+kaleidoscope_cookery = { path = "../../mods/kaleidoscope_cookery" }
+kaleidoscope_grilling = { path = "../../mods/kaleidoscope_grilling" }
 farmersdelight = { path = "../../mods/farmersdelight" }
 corn_delight = { path = "../../mods/corn_delight" }
 

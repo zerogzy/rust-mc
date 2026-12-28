@@ -1,19 +1,18 @@
-//! 老模组机器的界面：农夫乐事厨锅、森罗厨具架、沉浸工程（ie.rs）、通用机械（mek.rs）。格子照样归 gui/screen.rs 管，这里管格子以外的。
+//! 老模组机器的界面：沉浸工程（ie.rs）、通用机械（mek.rs）。格子照样归 gui/screen.rs 管，这里管格子以外的。
 //! 机器里的数据每帧从 Level 抄一份（sync）。
 
 use glam::IVec3;
-use sim::food::home::Home;
 use sim::level::{Kind, kind};
 use sim::place::Edits;
 use winit::keyboard::KeyCode;
 use world::BlockId;
 
-use super::{Do, inside};
+use super::Do;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::Edit;
-use crate::gui::screen::{SlotRef, stack_lines, tooltip};
-use crate::inventory::{Inventory, Slot};
+use crate::gui::screen::SlotRef;
+use crate::inventory::Inventory;
 
 const WHITE: u32 = 0xFFFF_FFFF;
 const DARK: u32 = 0xFF40_4040;
@@ -21,28 +20,17 @@ const DARK: u32 = 0xFF40_4040;
 pub struct Panel {
     pub kind: Kind,
     pub pos: IVec3,
-    home: Home,
-    /// 森罗烧烤厨具架：架子里的东西和过滤（每帧从 Level 抄）；鼠标上有没有拿着东西（点空格子清过滤要空手）。
-    rack: Vec<Slot>,
-    pub carrying: bool,
     /// 沉浸工程的机器界面。
     ie: Option<super::ie::IeGui>,
     /// 通用机械的界面。
     mek: Option<super::mek::MekGui>,
 }
 
-/// AdvancedRackMenu 的仓位：上排 5 格调料、下排 4 格厨具（相对界面左上角）。
-const RACK_SLOTS: [[f32; 2]; 9] = [[26.0, 29.0], [59.0, 29.0], [90.0, 29.0], [121.0, 29.0], [153.0, 29.0], [24.0, 110.0], [60.0, 110.0], [108.0, 110.0], [144.0, 110.0]];
-const DEPOSIT: [f32; 4] = [89.0, 65.0, 16.0, 16.0];
-
 impl Panel {
     pub fn new(pos: IVec3, id: BlockId) -> Self {
         Self {
             kind: kind(id),
             pos,
-            home: Home::default(),
-            rack: Vec::new(),
-            carrying: false,
             ie: (kind(id) == Kind::IeMultiblock || sim::tech::tk(id) == sim::tech::Tk::Desk || sim::tech::crates::is_crate(id) || matches!(sim::tech::tk(id), sim::tech::Tk::Sorter | sim::tech::Tk::FluidSorter | sim::tech::Tk::Batcher | sim::tech::Tk::LogicUnit | sim::tech::Tk::CircuitTable | sim::tech::Tk::Cloche | sim::tech::Tk::Toolbox | sim::tech::Tk::CraftTable)).then(|| super::ie::IeGui::new(pos, id)).flatten(),
             mek: super::mek::MekGui::new(pos, id),
         }
@@ -56,21 +44,7 @@ impl Panel {
         if let Some(ie) = &self.ie {
             return ie.layout();
         }
-        let row = |n: usize, w: usize, x: f32, y: f32, o: usize| (0..n).map(move |i| (SlotRef::Box(i + o), x + (i % w) as f32 * 18.0, y + (i / w) as f32 * 18.0));
-        match self.kind {
-            Kind::KgRack => (194.0, 235.0, RACK_SLOTS.iter().enumerate().map(|(i, &[x, y])| (SlotRef::Box(i), x, y)).collect(), [26.0, 153.0]),
-            _ => (176.0, 166.0, vec![(SlotRef::Box(0), 48.0, 35.0), (SlotRef::Box(1), 108.0, 35.0)], [8.0, 84.0]),
-        }
-    }
-
-    /// 快捷栏比背包低多少（原版 58；厨具架的界面是 57）。
-    pub fn hotbar_gap(&self) -> f32 {
-        if self.kind == Kind::KgRack { 57.0 } else { 58.0 }
-    }
-
-    /// 界面往左挪多少（AdvancedRackScreen.init：leftPos = width / 2 - 106）。
-    pub fn nudge(&self) -> f32 {
-        if self.kind == Kind::KgRack { -9.0 } else { 0.0 }
+        (176.0, 166.0, vec![(SlotRef::Box(0), 48.0, 35.0), (SlotRef::Box(1), 108.0, 35.0)], [8.0, 84.0])
     }
 
     /// 格子里东西的名字后面接的字（电弧炉的进度）。
@@ -87,11 +61,6 @@ impl Panel {
             ie.carrying = inv.carried.is_some();
             ie.carried = inv.carried;
             return ie.sync(e);
-        }
-        self.home = e.lv.home_at(self.pos).clone();
-        if self.kind == Kind::KgRack {
-            self.rack = e.lv.entities.get(&self.pos).map_or_else(Vec::new, |b| b.items.clone());
-            self.rack.resize(2 * sim::food::kg::RACK, None);
         }
     }
 
@@ -183,7 +152,6 @@ impl Panel {
 
     /// 左键点在 (x, y)（相对界面左上角）。返回 true = 点在控件上了。
     pub fn click(&mut self, g: &mut Gui, x: f32, y: f32, shift: bool, right: bool, out: &mut Vec<Do>) -> bool {
-        let at = [x, y];
         if let Some(m) = &mut self.mek {
             return m.click(g, x, y, shift, right, out);
         }
@@ -193,24 +161,7 @@ impl Panel {
         if let Some(ie) = &mut self.ie {
             return ie.click(x, y, shift, out);
         }
-        match self.kind {
-            // AdvancedRackScreen.mouseClicked：回收；AdvancedRackMenu.clicked：空手点空着、有过滤的格子 = 忘掉过滤
-            Kind::KgRack => {
-                if inside(DEPOSIT, at) {
-                    out.push(Do::RackDeposit(self.pos));
-                } else if let Some(k) = (0..sim::food::kg::RACK).find(|&k| inside([RACK_SLOTS[k][0] - 1.0, RACK_SLOTS[k][1] - 1.0, 18.0, 18.0], at))
-                    && !self.carrying
-                    && self.rack[k].is_none()
-                    && self.rack[sim::food::kg::RACK + k].is_some()
-                {
-                    out.push(Do::RackForget(self.pos, k));
-                } else {
-                    return false;
-                }
-            }
-            _ => return false,
-        }
-        true
+        false
     }
 
     // ---------------- 画 ----------------
@@ -224,42 +175,6 @@ impl Panel {
             ie.hover(mx - l, my - t);
             return ie.draw(g, cv, l, t);
         }
-        match self.kind {
-            Kind::KgRack => self.draw_rack(g, cv, l, t, [mx - l, my - t]),
-            _ => {}
-        }
-    }
-
-    /// 森罗烧烤高级厨具架（AdvancedRackScreen.renderBg）：底图、回收按钮、仓位底色、空格子上半透明的过滤。
-    fn draw_rack(&mut self, g: &mut Gui, cv: &mut Canvas, l: f32, t: f32, at: [f32; 2]) {
-        if let Some(tex) = g.tex("grilling/gui/advanced_rack_settings") {
-            cv.blit_sub(tex, l, t, 194.0, 235.0, 0.0, 0.0, 194.0, 235.0, WHITE);
-        }
-        let on = inside(DEPOSIT, at);
-        if let Some(r) = g.tex(if on { "grilling/gui/advanced_rack_deposit_selected" } else { "grilling/gui/advanced_rack_deposit" }) {
-            cv.blit(r, l + DEPOSIT[0], t + DEPOSIT[1], 16.0, 16.0);
-        }
-        for (k, &[x, y]) in RACK_SLOTS.iter().enumerate() {
-            let (x, y) = (l + x, t + y);
-            cv.fill(x, y, x + 16.0, y + 16.0, 0x8066_6666);
-            if self.rack[k].is_none()
-                && let Some(f) = self.rack[sim::food::kg::RACK + k]
-            {
-                g.item(cv, f, x, y, 0.0);
-                cv.fill(x, y, x + 16.0, y + 16.0, 0x6610_1418);
-            }
-        }
-    }
-
-    /// 厨具架的数量（AdvancedRackScreen.drawCount：一件也写 1）。
-    pub fn draw_rack_counts(&self, g: &mut Gui, cv: &mut Canvas, l: f32, t: f32) {
-        for (k, &[x, y]) in RACK_SLOTS.iter().enumerate() {
-            if let Some(s) = self.rack[k].filter(|s| s.count == 1) {
-                let n = s.count.to_string();
-                let w = g.text_width(&n);
-                g.text(cv, &n, l + x + 16.0 - w, t + y + 8.0, WHITE, true);
-            }
-        }
     }
 
     /// 鼠标停在控件上的说明。
@@ -271,22 +186,6 @@ impl Panel {
         if let Some(ie) = &self.ie {
             ie.tooltip(g, cv, l, t, (mx, my));
             return;
-        }
-        let at = [mx - l, my - t];
-        let mut v: Vec<(String, u32)> = Vec::new();
-        match self.kind {
-            // 空格子上显示过滤是什么；回收按钮
-            Kind::KgRack => {
-                if let Some(f) = (0..sim::food::kg::RACK).find(|&k| inside([RACK_SLOTS[k][0], RACK_SLOTS[k][1], 16.0, 16.0], at)).filter(|&k| self.rack[k].is_none()).and_then(|k| self.rack[sim::food::kg::RACK + k]) {
-                    let lines = stack_lines(g, &f);
-                    tooltip(g, cv, &lines, mx, my, true);
-                } else if inside(DEPOSIT, at) {
-                    v.push((g.tr("gui.kaleidoscope_grilling.rack_deposit"), WHITE));
-                    tooltip(g, cv, &v, mx, my, true);
-                }
-                return;
-            }
-            _ => {}
         }
     }
 }

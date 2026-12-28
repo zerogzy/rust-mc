@@ -281,11 +281,13 @@ pub fn modded() -> &'static [String] {
 /// 烘焙时 `tintindex` 0、1 用的记号色（烘好的四边形里存成 0xBBGGRR，这两个左右对称），画的时候换成那件物品自己的颜色。
 pub const MAIN_MARK: u32 = 0x01FE01;
 pub const ACCENT_MARK: u32 = 0x02FE02;
+/// 第三种往后的记号色：`tintindex` i 是 `TINT_MARK + i × 0x010001`（0xBBGGRR，i 加在红、蓝上，左右对称），到 15 为止。
+pub const TINT_MARK: u32 = 0x10FE10;
 
 /// alts 用的模型，按顺序。
 pub fn alt_models() -> Vec<String> {
     let frames = ["item_frame", "item_frame_map", "glow_item_frame", "glow_item_frame_map"].map(|n| format!("block/{n}"));
-    (0..32).map(|i| format!("item/compass_{i:02}")).chain((0..64).map(|i| format!("item/clock_{i:02}"))).chain(["item/elytra_broken".into()]).chain(frames).chain(modded().iter().cloned()).chain(crate::food::models()).chain(crate::tech::models().map(String::from)).collect()
+    (0..32).map(|i| format!("item/compass_{i:02}")).chain((0..64).map(|i| format!("item/clock_{i:02}"))).chain(["item/elytra_broken".into()]).chain(frames).chain(modded().iter().cloned()).chain(crate::tech::models().map(String::from)).collect()
 }
 
 /// 玩家看到的指南针、时钟现在是第几帧（客户端每刻更新）。

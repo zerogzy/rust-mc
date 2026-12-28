@@ -347,6 +347,10 @@ pub trait LocalPlayer {
 pub trait ClientLevel {
     /// 世界的时刻，第 0 刻是早上 6 点（`getDayTime`）。
     fn day_time(&self) -> f64;
+    /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。默认是 0（假世界用）。
+    fn game_time(&self) -> u64 {
+        0
+    }
     /// 世界出生点（`getSharedSpawnPos`）。
     fn shared_spawn_pos(&self) -> crate::DVec3;
     /// 一张地图物品的图（`MapItem.getSavedData`）；`id` 是 [`Stack::tag`](crate::Stack)。

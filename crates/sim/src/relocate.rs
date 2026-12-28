@@ -48,9 +48,6 @@ impl Edits<'_> {
             _ if has => _ = self.entity(p),
             _ => {}
         }
-        if crate::food::ticks(kind(state)) {
-            self.lv.schedule(p, 100, 0, false);
-        }
         if kind(state) == Kind::Beehive {
             self.lv.mob_cmds.push(Cmd::Homes { pos: p, state, hive });
         }

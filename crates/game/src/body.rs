@@ -355,9 +355,8 @@ impl Game {
         if s.entity.is_some() {
             return self.vehicle_sit(s, shift);
         }
-        use sim::level::{Kind, kind};
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
-        let there = matches!(kind(get(s.pos)), Kind::KcStool | Kind::KcBench | Kind::KcChair | Kind::KcTrash) || sim::behavior::of_state(get(s.pos)).is_some_and(|b| b.is_seat(get(s.pos)));
+        let there = sim::behavior::of_state(get(s.pos)).is_some_and(|b| b.is_seat(get(s.pos)));
         if there && !shift && self.player.alive() && self.sleep.is_none() && self.ride.is_none() {
             return;
         }

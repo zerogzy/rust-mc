@@ -1,0 +1,22 @@
+[package]
+name = "kaleidoscope_cookery"
+version.workspace = true
+edition.workspace = true
+
+# 森罗厨房（Kaleidoscope Cookery）的移植（openspec 变更 kaleidoscope-cookery-mod）。只依赖 modapi。
+# assets/、data/、tables/ 和 src/resources.in 由 tools/厨房导出/导出.py 从资源库写出来。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+glam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+world = { workspace = true }
+modtest = { path = "../../crates/modtest" }
+sim = { workspace = true }
+modjar = { workspace = true }
+game = { path = "../../crates/game" }
+server = { path = "../../crates/server", default-features = false }
+modlist = { path = "../../crates/modlist" }

@@ -1,10 +1,7 @@
-//! Java 代码写的盒子模型（ModelPart / CubeListBuilder）：食物模组的石磨、冷切火腿、茶壶、酒桶、动物头……
-//! 数据是 tools\食物导出 从各模组 createBodyLayer 抄出来的 data/food_boxes.json；画法照原版 ModelPart.Cube / Polygon。
+//! Java 代码写的盒子模型（ModelPart / CubeListBuilder）：沉浸工程、通用机械里几个代码画的模型。画法照原版 ModelPart.Cube / Polygon。
 
 use gfx::EntityVertex;
 use glam::{EulerRot, Mat4, Quat, Vec3};
-use std::collections::HashMap;
-use std::sync::LazyLock;
 
 pub struct Cube {
     uv: [f32; 2],
@@ -27,43 +24,6 @@ pub struct BoxModel {
     pub parts: Vec<Part>,
 }
 
-static MODELS: LazyLock<HashMap<String, BoxModel>> = LazyLock::new(|| {
-    let j: serde_json::Value = serde_json::from_str(include_str!("../data/food_boxes.json")).expect("food_boxes.json 坏了");
-    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
-    let v3 = |v: &serde_json::Value| Vec3::new(f(&v[0]), f(&v[1]), f(&v[2]));
-    j.as_object()
-        .unwrap()
-        .iter()
-        .map(|(k, m)| {
-            let mut names: Vec<String> = Vec::new();
-            let parts = m["parts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|p| {
-                    let name = p[0].as_str().unwrap_or("").to_string();
-                    let parent = p[1].as_str().filter(|s| !s.is_empty()).and_then(|s| names.iter().position(|n| n == s));
-                    names.push(name.clone());
-                    let cubes = p[4]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|c| Cube {
-                            uv: [f(&c[0]), f(&c[1])],
-                            from: Vec3::new(f(&c[2]), f(&c[3]), f(&c[4])),
-                            size: Vec3::new(f(&c[5]), f(&c[6]), f(&c[7])),
-                            grow: v3(&c[8]),
-                            mirror: c[9].as_bool().unwrap_or(false),
-                        })
-                        .collect();
-                    Part { name, parent, pivot: v3(&p[2]), rot: v3(&p[3]), cubes }
-                })
-                .collect();
-            (k.clone(), BoxModel { tex: [f(&m["tex"][0]), f(&m["tex"][1])], parts })
-        })
-        .collect()
-});
-
 impl BoxModel {
     /// 代码里现拼的盒子模型（每个部件：名字、父部件、轴心像素、旋转弧度、[(贴图偏移, 起点, 大小)]）。
     #[allow(clippy::type_complexity)]
@@ -82,32 +42,10 @@ impl BoxModel {
     }
 }
 
-pub fn model(name: &str) -> Option<&'static BoxModel> {
-    MODELS.get(name)
-}
-
-/// 整张贴图在贴图数组里：(EntityVertex.info 前两项, U 范围, V 范围)。从导出时配的 kc/extra/tex_… 平面模型里取。
-pub fn texture(name: &str) -> Option<([u32; 2], [f32; 2], [f32; 2])> {
-    let look = world::food::model_alt(&format!("tex_{name}")).and_then(|a| world::visual::visuals().alts.get(a))?;
-    let q = crate::blockitem::quads(look).next()?;
-    let (mut u, mut v) = ([f32::MAX, f32::MIN], [f32::MAX, f32::MIN]);
-    for t in q.uv {
-        u = [u[0].min(t[0]), u[1].max(t[0])];
-        v = [v[0].min(t[1]), v[1].max(t[1])];
-    }
-    Some((crate::blockitem::tex_info(q.layer), u, v))
-}
-
 impl BoxModel {
     /// 画出来。at = 模型原点（像素单位已经换成格之前的那一层，即 ModelPart 的根）→ 相对相机；
     /// pose(部件名) 给这一帧的旋转（弧度，替换默认值，和原版渲染器改 xRot/yRot/zRot 一样）；hide(部件名) = 不画（连子部件）。
     pub fn emit(&self, out: &mut Vec<EntityVertex>, at: Mat4, tex: ([u32; 2], [f32; 2], [f32; 2]), light: [f32; 2], pose: &dyn Fn(&str) -> Option<Vec3>, hide: &dyn Fn(&str) -> bool) {
-        self.emit_moved(out, at, tex, light, pose, &Pose::default(), hide);
-    }
-
-    /// 同 emit，再叠上关键帧动画（KeyframeAnimations：offsetPos 像素、offsetRotation 弧度，都是加在默认姿势上）。
-    #[allow(clippy::too_many_arguments)]
-    pub fn emit_moved(&self, out: &mut Vec<EntityVertex>, at: Mat4, tex: ([u32; 2], [f32; 2], [f32; 2]), light: [f32; 2], pose: &dyn Fn(&str) -> Option<Vec3>, moved: &Pose, hide: &dyn Fn(&str) -> bool) {
         let mut mats: Vec<Mat4> = Vec::with_capacity(self.parts.len());
         let mut hidden: Vec<bool> = Vec::with_capacity(self.parts.len());
         let ([arr, layer], us, vs) = tex;
@@ -116,10 +54,9 @@ impl BoxModel {
         for p in &self.parts {
             let parent = p.parent.map_or(at, |i| mats[i]);
             let off = p.parent.is_some_and(|i| hidden[i]) || hide(&p.name);
-            let [dr, dp] = moved.of(&p.name);
-            let r = pose(&p.name).unwrap_or(p.rot) + dr;
+            let r = pose(&p.name).unwrap_or(p.rot);
             // ModelPart.translateAndRotate：平移（像素 / 16），再 rotationZYX(z, y, x)
-            let m = parent * Mat4::from_translation((p.pivot + dp) / 16.0) * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, r.z, r.y, r.x));
+            let m = parent * Mat4::from_translation(p.pivot / 16.0) * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, r.z, r.y, r.x));
             mats.push(m);
             hidden.push(off);
             if off {
@@ -128,108 +65,6 @@ impl BoxModel {
             for c in &p.cubes {
                 cube(out, c, &m, light, info, &map);
             }
-        }
-    }
-}
-
-impl BoxModel {
-    /// HumanoidArmorLayer：顶层部件直接用身上对应部位的变换（copyPropertiesTo 抄位置和旋转），子部件照常挂在上面；
-    /// on(部件名) = 那个部位的矩阵（None = 不画）。
-    pub fn emit_on(&self, out: &mut Vec<EntityVertex>, on: &dyn Fn(&str) -> Option<Mat4>, tex: ([u32; 2], [f32; 2], [f32; 2]), light: [f32; 2]) {
-        let mut mats: Vec<Option<Mat4>> = Vec::with_capacity(self.parts.len());
-        let ([arr, layer], us, vs) = tex;
-        let info = [arr, layer, 1, 0];
-        let map = |u: f32, v: f32| [us[0] + u / self.tex[0] * (us[1] - us[0]), vs[0] + v / self.tex[1] * (vs[1] - vs[0])];
-        for p in &self.parts {
-            let m = match p.parent {
-                None => on(&p.name),
-                Some(i) => mats[i].map(|parent| parent * Mat4::from_translation(p.pivot / 16.0) * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, p.rot.z, p.rot.y, p.rot.x))),
-            };
-            mats.push(m);
-            let Some(m) = m else { continue };
-            for c in &p.cubes {
-                cube(out, c, &m, light, info, &map);
-            }
-        }
-    }
-}
-
-/// 一条关键帧动画（AnimationDefinition，数据是 tools\食物导出 抄出来的 data/food_anims.json）。
-pub struct Anim {
-    len: f32,
-    looping: bool,
-    /// 部件、0 = 旋转 1 = 位移、关键帧（时刻秒, 值, CATMULLROM?）。缩放没用到，导出时就丢了。
-    ch: Vec<(String, u8, Vec<(f32, Vec3, bool)>)>,
-}
-
-static ANIMS: LazyLock<HashMap<String, Anim>> = LazyLock::new(|| {
-    let j: serde_json::Value = serde_json::from_str(include_str!("../data/food_anims.json")).expect("food_anims.json 坏了");
-    let f = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
-    let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
-    j.as_object()
-        .unwrap()
-        .iter()
-        .map(|(k, a)| {
-            let ch = list(&a["ch"])
-                .iter()
-                .filter_map(|c| {
-                    let t = match c[1].as_str()? {
-                        "rotation" => 0,
-                        "position" => 1,
-                        _ => return None,
-                    };
-                    let keys = list(&c[2]).iter().map(|k| (f(&k[0]), Vec3::new(f(&k[1][0]), f(&k[1][1]), f(&k[1][2])), k[2].as_u64() == Some(1))).collect();
-                    Some((c[0].as_str()?.to_string(), t, keys))
-                })
-                .collect();
-            (k.clone(), Anim { len: f(&a["len"]), looping: a["loop"].as_bool().unwrap_or(false), ch })
-        })
-        .collect()
-});
-
-/// 动画名是 类名.字段名，比如 TrashCanAnimation.PUT。
-pub fn anim(name: &str) -> Option<&'static Anim> {
-    ANIMS.get(name)
-}
-
-/// 这一帧各部件叠加的 [旋转, 位移]。
-#[derive(Default)]
-pub struct Pose(Vec<(&'static str, [Vec3; 2])>);
-
-impl Pose {
-    /// 直接给某个部件加 [旋转, 位移]（不是动画来的：比如抄别的模型的姿势）。
-    pub fn set(&mut self, name: &'static str, rot: Vec3, pos: Vec3) {
-        self.0.push((name, [rot, pos]));
-    }
-
-    fn of(&self, name: &str) -> [Vec3; 2] {
-        self.0.iter().filter(|(n, _)| *n == name).fold([Vec3::ZERO; 2], |a, (_, d)| [a[0] + d[0], a[1] + d[1]])
-    }
-}
-
-impl Anim {
-    /// KeyframeAnimations.animate：放了 secs 秒；不循环的停在最后一帧。
-    pub fn apply(&'static self, secs: f32, pose: &mut Pose) {
-        let t = if self.looping { secs % self.len } else { secs };
-        for (part, target, kf) in &self.ch {
-            if kf.is_empty() {
-                continue;
-            }
-            let n = kf.len();
-            let i = kf.iter().position(|k| t <= k.0).unwrap_or(n).max(1) - 1;
-            let j = (i + 1).min(n - 1);
-            let a = if j != i { ((t - kf[i].0) / (kf[j].0 - kf[i].0)).clamp(0.0, 1.0) } else { 0.0 };
-            // 插值方式看后一帧（Keyframe b.interpolation()）
-            let v = if kf[j].2 {
-                let (p0, p1, p2, p3) = (kf[i.saturating_sub(1)].1, kf[i].1, kf[j].1, kf[(j + 1).min(n - 1)].1);
-                // Mth.catmullrom
-                0.5 * (2.0 * p1 + (p2 - p0) * a + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * a * a + (3.0 * p1 - p0 - 3.0 * p2 + p3) * a * a * a)
-            } else {
-                kf[i].1.lerp(kf[j].1, a)
-            };
-            let mut d = [Vec3::ZERO; 2];
-            d[*target as usize] = v;
-            pose.0.push((part.as_str(), d));
         }
     }
 }

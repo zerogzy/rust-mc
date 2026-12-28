@@ -2,22 +2,11 @@
 
 use crate::place::{Edits, base, named, tag, withb};
 use glam::IVec3;
-use world::blocks::reg;
 use world::{AIR, BlockId};
 
 impl Edits<'_> {
     /// 树苗长成树。长不下返回 false（树苗留着）。有模组接管的听模组的（[`crate::hooks::TreeRules`]），不然照原版。
     pub fn grow_tree(&mut self, p: IVec3) -> bool {
-        let id = self.get(p);
-        // PepperSaplingBlock.advanceTree：先拿掉树苗再长，长不出来放回去
-        if reg().block(id).name == "pepper_sapling" {
-            self.set(p, world::AIR);
-            if self.pepper_tree(p) {
-                return true;
-            }
-            self.set(p, id);
-            return false;
-        }
         let hooks = self.lv.hooks.clone();
         if let Some(done) = hooks.tree_rules().and_then(|t| t.sapling(self, p)) {
             return done;

@@ -7,7 +7,7 @@
 use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
 use crate::item::{Slot, Stack};
-use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, on, vec, with, withb};
+use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, num, on, vec, with, withb};
 use crate::gamerules::Rule;
 use crate::rules::{Loot, rules};
 use glam::{DVec3, IVec3};
@@ -109,8 +109,6 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    // 森罗物语
-    KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack,
     // 沉浸工程 / 沉浸原油：成形后的多方块
     IeMultiblock,
     /// 科技方块（种类细分见 tech::Tk）。
@@ -146,7 +144,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
         ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
         
-        ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
+        ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
     ];
     reg()
         .blocks
@@ -181,8 +179,6 @@ pub struct BlockEntity {
     pub title: u32,
     /// 有几个人开着。
     pub viewers: u8,
-    /// 食物模组：烤了几刻、装在什么里……（food::home::Home）。
-    pub home: Option<Box<crate::food::home::Home>>,
     /// 科技方块：电、各自的字段（tech::Tech）。
     pub tech: Option<Box<crate::tech::Tech>>,
     /// 模组挂在方块实体上的数据（design.md D7）；方块实体被移除时一起没了。
@@ -219,7 +215,7 @@ pub fn slots(k: Kind) -> usize {
         Kind::Hopper => 5,
         Kind::Campfire => 4,
         Kind::Furnace | Kind::Shelf => 3,
-        _ => crate::food::slots(k),
+        _ => 0,
     }
 }
 
@@ -248,7 +244,7 @@ pub fn slot_count(id: BlockId) -> usize {
 
 /// 有东西要存 / 每刻要动的方块。
 pub(crate) fn has_entity(k: Kind) -> bool {
-    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::Tech)
+    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Tech)
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
@@ -258,7 +254,7 @@ pub fn has_entity_at(id: BlockId) -> bool {
 }
 
 fn ticks(k: Kind) -> bool {
-    matches!(k, Kind::Furnace | Kind::Hopper | Kind::Campfire | Kind::Daylight | Kind::Tech | Kind::IeMultiblock) || crate::food::ticks(k)
+    matches!(k, Kind::Furnace | Kind::Hopper | Kind::Campfire | Kind::Daylight | Kind::Tech | Kind::IeMultiblock)
 }
 
 /// 这个方块状态的方块实体每刻要不要动：[`ticks`] 按类判断，模组方块看类型有没有每刻回调（mod-menus design.md D5）。
@@ -271,7 +267,7 @@ fn fresh(id: BlockId) -> BlockEntity {
     // 多方块的格子由 mb_prepare 在主方块上开
     let n = if k == Kind::IeMultiblock { 0 } else { slot_count(id) };
     let extra = if k == Kind::Mod { crate::block_entity::fresh_extra(id) } else { Default::default() };
-    BlockEntity { items: vec![None; n], home: crate::food::home::fresh(k), extra, ..Default::default() }
+    BlockEntity { items: vec![None; n], extra, ..Default::default() }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -800,7 +796,7 @@ impl Level {
 
     /// 时间和天气（事件上下文用）。
     pub fn world_info(&self) -> crate::hooks::World {
-        crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering() }
+        crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering(), time: self.time }
     }
 
     /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
@@ -921,11 +917,7 @@ impl Level {
     }
 
     /// 读档放回一个方块实体。
-    pub fn restore(&mut self, pos: IVec3, k: Kind, mut be: BlockEntity) {
-        match (be.home.is_some(), crate::food::home::fresh(k)) {
-            (true, Some(_)) => {}
-            (_, f) => be.home = f,
-        }
+    pub fn restore(&mut self, pos: IVec3, k: Kind, be: BlockEntity) {
         if ticks(k) {
             self.tickers.insert(pos);
         }
@@ -1059,7 +1051,8 @@ impl Blocks for Edits<'_> {
 }
 
 impl Edits<'_> {
-    pub(crate) fn int(&mut self, n: i32) -> i32 {
+    /// 0 到 n-1 里随机一个（`RandomSource.nextInt`）。
+    pub fn int(&mut self, n: i32) -> i32 {
         self.lv.int(n)
     }
 
@@ -1153,9 +1146,7 @@ impl Edits<'_> {
                     self.lv.loot_spill.push((p, t));
                 }
                 let mut items = be.items;
-                // 森罗的炒锅打了什么都不掉；汤锅掉锅盖，料只在还没炖的时候掉（StockpotBlock.getDrops）
                 match kind(was) {
-                    Kind::KcPot | Kind::KcTeapot => items.clear(),
                     // 工程师工作台：蓝图能做的那些格子只是显示
                     Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Desk => items.truncate(crate::tech::workbench::INPUTS),
                     // 电路台的产物格只是显示；逻辑单元的板记在掉的方块上
@@ -1167,13 +1158,6 @@ impl Edits<'_> {
                     Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Sorter => items.clear(),
                     Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Batcher => {
                         items.drain(..9.min(items.len()));
-                    }
-                    // ChoppingBoardBlock.getDrops：切过的不还；ShawarmaSpitBlock：没烤好掉生的，烤好了掉熟的
-                    Kind::KcBoard if be.data[0] != 0 => items.clear(),
-                    Kind::KcSpit => items = if items.first().copied().flatten().is_some() { items.into_iter().take(1).collect() } else { items.into_iter().skip(1).collect() },
-                    Kind::KcStockpot => {
-                        let keep = be.data[0] == 1;
-                        items = items.into_iter().enumerate().filter(|(i, _)| *i == 10 || *i < 9 && keep).map(|x| x.1).collect();
                     }
                     _ => {}
                 }
@@ -1292,15 +1276,6 @@ impl Edits<'_> {
             let tag = self.lv.pack(items);
             return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
         }
-        // RiceCropBlock.getDrops：三格的森罗水稻只有最下格掉东西
-        // 多格的菜只有一格掉东西（FoodBiteOneByTwoBlock / ThreeByThree.getDrops）
-        if kind(id) == Kind::KcBite2 && num(id, "position") == 0 || matches!(kind(id), Kind::KcBite9 | Kind::KcMill) && !reg().is(id, "part", "center") {
-            return Vec::new();
-        }
-        // MillstoneBlock.handleRemove：没有战利品表，掉一个石磨（磨盘里的东西跟着方块实体撒出来）
-        if kind(id) == Kind::KcMill {
-            return Stack::named("millstone", 1).into_iter().collect();
-        }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);
         }
@@ -1316,59 +1291,6 @@ impl Edits<'_> {
                 _ => Vec::new(),
             };
         }
-        if kind(id) == Kind::KcTeapot {
-            return self.teapot_drops(p);
-        }
-        if kind(id) == Kind::KcBanner {
-            return self.banner_drops(p);
-        }
-        if kind(id) == Kind::KgGrill {
-            return self.grill_drops(p);
-        }
-        // SkewerRecipeBlock.getDrops：挂着的串谱
-        if kind(id) == Kind::KgRecipe {
-            return self.lv.entities.get_mut(&p).and_then(|b| b.items.first_mut()?.take()).into_iter().collect();
-        }
-        // SkewerPlateBlock.getDrops：盘子连串一起（空盘子什么都不掉）
-        if kind(id) == Kind::KgPlate {
-            let items: Vec<Slot> = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().filter(|s| s.is_some()).collect();
-            if items.is_empty() {
-                return Vec::new();
-            }
-            let tag = self.lv.pack(items);
-            return Stack::named("skewer_plate", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
-        }
-        // AdvancedRackBlock.getDrops：架子连里面的东西、记住的过滤一起
-        if kind(id) == Kind::KgRack {
-            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let tag = if items.iter().any(|s| s.is_some()) { self.lv.pack(items) } else { 0 };
-            return Stack::named("advanced_rack", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
-        }
-        // OilPressBlock.getDrops：榨油机 + 放进去的油饼
-        if kind(id) == Kind::KgPress {
-            let cakes = self.lv.entities.get(&p).map_or(0, |b| b.data[0]);
-            return [Stack::named("oil_press", 1), Stack::named("oil_cake", cakes as u8)].into_iter().flatten().collect();
-        }
-        // BigVatBlock.getDrops：大缸连里面的东西一起
-        if kind(id) == Kind::KgVat {
-            let tag = self.lv.entities.get(&p).map_or(0, |b| b.data[0] as u32 | (b.data[1] as u32) << 16);
-            return Stack::named("big_vat", 1).map(|s| Stack { tag, ..s }).into_iter().collect();
-        }
-        // SeasoningBottleBlock.playerWillDestroy：瓶子一个个掉出来（空了的调料瓶有底料就成了待摇匀的）
-        if kind(id) == Kind::KgBottle {
-            return self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default().into_iter().flatten().map(|s| crate::food::kg::bottle_pickup(self.lv, s)).collect();
-        }
-        // RecipeBlock：战利品表是空的，只掉贴着的那张菜谱
-        if kind(id) == Kind::KcRecipe {
-            return self.lv.entities.get_mut(&p).and_then(|b| b.items.first_mut()?.take()).into_iter().collect();
-        }
-        // ShawarmaSpitBlock.getDrops：上半截不掉自己（串着的东西跟着方块实体撒）
-        if kind(id) == Kind::KcSpit && reg().is(id, "half", "upper") {
-            return Vec::new();
-        }
-        if kind(id) == Kind::KcRice && num(id, "location") != 0 {
-            return Vec::new();
-        }
         if let Some(b) = world::branch::of(id) {
             let luck = self.float();
             return crate::timber::drops(id, b, luck).into_iter().collect();
@@ -1377,32 +1299,12 @@ impl Edits<'_> {
         let radius = self.blast;
         let lv = &mut *self.lv;
         let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
-        crate::food::extra_drops(id, tool, &mut || lv.float() as f64, &mut out);
+        // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
+        if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
+            out.extend(Stack::named("seed", 1));
+        }
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
-        }
-        // SteamerBlockEntity.dropAsItem：一层一个蒸笼，各带着各的东西
-        if kind(id) == Kind::KcSteamer {
-            // 拿出来（不然拆方块时方块实体还会再撒一遍）
-            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let layer = |k: usize| -> Vec<crate::item::Slot> { (0..4).map(|i| items.get(k * 4 + i).copied().flatten()).collect() };
-            let n = if on(id, "half") { 1 } else { 2 };
-            return (0..n)
-                .filter_map(|k| {
-                    let tag = self.lv.pack(layer(k));
-                    Stack::named("steamer", 1).map(|s| Stack { tag, ..s })
-                })
-                .collect();
-        }
-        // FruitBasketBlock.getDrops：篮子带着里面的东西
-        if kind(id) == Kind::KcFruit {
-            let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let tag = if items.iter().any(|s| s.is_some()) { self.lv.pack(items) } else { 0 };
-            out.iter_mut().filter(|s| s.name() == "fruit_basket").for_each(|s| s.tag = tag);
-        }
-        if kind(id) == Kind::KcOilPot {
-            let tag = self.lv.entities.get(&p).map_or(0, |b| crate::food::kg::oil_tag(b.data[0], b.data[1] as u8));
-            out.iter_mut().filter(|s| s.name() == "oil_pot").for_each(|s| s.tag = tag);
         }
         out
     }
@@ -1797,7 +1699,6 @@ impl Edits<'_> {
                         self.daylight(p, id);
                     }
                 }
-                k if crate::food::ticks(k) => self.tick_food(p, id, k),
                 Kind::Tech => {
                     if !self.tick_tech(p, id) {
                         self.lv.tickers.remove(&p);
@@ -1969,39 +1870,29 @@ impl Edits<'_> {
         }
         cells.clear();
         self.lv.body_cells = cells;
-        self.kc_trash_suck();
         self.flush();
     }
 
     /// 实体从高处落到农田上踩坏（生物；掉 0.5 格以上按概率）。
-    /// 摔进森罗的垃圾桶会坐进去（返回 Did::Sit）。
+    /// 模组方块可以让人坐进去（返回 Did::Sit）。
     pub fn fall_on(&mut self, p: IVec3, distance: f64) -> Option<crate::uses::Did> {
         let id = self.get(p);
-        let sit = self.kc_trash_fall(p, id, distance);
         let own = crate::behavior::overridden(id, crate::behavior::over::FALL_ON);
         if (own || kind(id) == Kind::Mod)
             && let Some(b) = crate::behavior::of_state(id)
         {
+            self.fell = Some(None);
             b.fall_on(&mut crate::behavior::BlockCtx { e: self }, id, p, distance);
+            if let Some((at, yaw)) = self.fell.take().flatten() {
+                self.flush();
+                return Some(crate::uses::Did::Sit { pos: p, at, yaw });
+            }
         }
         if kind(id) == Kind::Farmland && !own && (self.float() as f64) < distance - 0.5 {
             self.set(p, world::DIRT);
         }
-        // StrawBlocks.fallOn：草垛摔上去沙沙响，掉 3 格以上按高度可能摔散（不掉自己，给稻穗和稻种）
-        if named(id, "straw_block") {
-            self.lv.sound(p, "block.grass.fall", 1.0, 1.0);
-            if distance >= 3.0 && (self.float() as f64) < (distance / 30.0).clamp(0.0, 1.0) {
-                self.destroy(p, id, None, false);
-                for (n, k) in [("cookery_rice_panicle", 5), ("cookery_rice", 4)] {
-                    if let Some(s) = crate::item::Stack::named(n, k) {
-                        self.pop(p, s);
-                    }
-                }
-                self.lv.puff("campfire", p.as_dvec3() + 0.5, glam::DVec3::splat(0.1), 10);
-            }
-        }
         self.flush();
-        sit
+        None
     }
 }
 

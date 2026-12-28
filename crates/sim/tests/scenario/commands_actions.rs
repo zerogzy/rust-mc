@@ -13,7 +13,7 @@ use sim::commands::{EntityId, ThingKind};
 use sim::level::Event;
 use sim::mob::{Kind, Mob, PLAYER};
 use sim::player::GameMode;
-use sim::vitals::{Effect, Guard};
+use sim::vitals::Guard;
 
 // ---------------- 辅助 ----------------
 
@@ -764,8 +764,6 @@ fn playsound_carries_its_category() {
 #[test]
 fn kill_is_not_falling_out_of_the_world() {
     let mut g = CommandGame::new();
-    // 森罗厨房的饱腹护盾不挡它（`SatiatedShieldEvent` 看 `bypasses_invulnerability`）
-    g.host.game.player.affect(Effect::SatiatedShield, 200, 0);
     assert_eq!(g.ok("kill @s"), 1);
     assert_eq!(g.host.game.player.vitals.dead.as_deref(), Some("death.attack.genericKill"));
 }

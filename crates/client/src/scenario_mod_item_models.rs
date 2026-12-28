@@ -17,7 +17,7 @@ impl ItemModel for Lamp {
         vec!["rmc_test_look:item/off".into(), "rmc_test_look:item/on".into()]
     }
     fn look(&self, s: &Stack, _: bool) -> ItemLook {
-        ItemLook { parts: vec![ModelPart::new(LEVEL.load(Relaxed), [s.tag, 0xFF_FFFF])], shown: None }
+        ItemLook { parts: vec![ModelPart::new(LEVEL.load(Relaxed), [s.tag, 0xFF_FFFF])], ..ItemLook::default() }
     }
 }
 

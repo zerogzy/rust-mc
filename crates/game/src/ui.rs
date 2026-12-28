@@ -3,7 +3,7 @@
 use crate::inventory::Inventory;
 use glam::{DVec3, IVec3};
 use serde::{Deserialize, Serialize};
-use sim::level::{Kind, kind};
+
 use sim::place::Edits;
 use sim::tech::machine::{Mb, mb_of};
 use sim::tech::{Tk, logic, mek, mif, tk};
@@ -13,11 +13,6 @@ use world::blocks::reg;
 /// 界面上点了什么，要对世界做的事。
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Do {
-    /// 森罗烧烤高级厨具架：回收按钮；忘掉空格子的过滤。
-    RackDeposit(IVec3),
-    RackForget(IVec3, usize),
-    /// 快捷界面上选了第几格：换到手上。
-    RackSwap(IVec3, usize),
     /// 沉浸工程螺丝刀界面：新的方块状态、探针的阈值。
     IeRs(IVec3, BlockId, Option<(usize, i32)>),
     /// 机器接口：第几条设置改成（None = 删掉）、换输入颜色。
@@ -59,7 +54,6 @@ impl Do {
     pub fn pos(&self) -> Option<IVec3> {
         use Do::*;
         Some(match *self {
-            RackDeposit(p) | RackForget(p, _) | RackSwap(p, _) => p,
             IeRs(p, ..) | IeMif(p, ..) | IeMifInput(p, _) | IeBoard(p, ..) | IeMixer(p, _) | IeArcDistribute(p) | IeAssembler(p, _) => p,
             IeBlueprint(p, ..) | IeCircuit(p, ..) | IeAutoWorkbench(p, _) | IeRadioFreq(p, _) | IeRadioSave(p, _) => p,
             IeSorterCfg(p, ..) | IeSorterTag(p, ..) | IeFluidFilter(p, ..) | IeBatcherMode(p, _) | IeBatcherColor(p, ..) => p,
@@ -77,10 +71,7 @@ const MAX_PICK: usize = 1024;
 /// 这个动作能不能对 `id` 这种方块做，里面的编号有没有越界。别人发来的先问它：下面各个函数原来只有
 /// 自己的界面调，不少不查（openspec 变更 net-screens D3）。
 pub fn fits(d: &Do, id: BlockId) -> bool {
-    let k = kind(id);
     match d {
-        Do::RackDeposit(_) => k == Kind::KgRack,
-        Do::RackForget(_, i) | Do::RackSwap(_, i) => k == Kind::KgRack && *i < sim::food::kg::RACK,
         Do::IeRs(_, to, _) => matches!(tk(id), Tk::Rs(_)) && (*to as usize) < reg().states.len(),
         Do::IeMif(_, i, _) => tk(id) == Tk::MachineInterface && *i < MAX_PICK,
         Do::IeMifInput(_, c) => tk(id) == Tk::MachineInterface && *c < mif::OUTS,
@@ -108,20 +99,9 @@ pub fn fits(d: &Do, id: BlockId) -> bool {
     }
 }
 
-/// 机器的界面上点了什么，照着做。`at` = 玩家在哪，`say` = 要显示的提示。
-pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3, say: &mut Option<&'static str>) {
+/// 机器的界面上点了什么，照着做。`at` = 玩家在哪。
+pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3) {
     match d {
-        Do::RackDeposit(p) => {
-            if !e.rack_deposit(p, &mut inv.items, &mut inv.rack) {
-                *say = Some("message.kaleidoscope_grilling.rack_nothing_to_deposit");
-            }
-        }
-        Do::RackForget(p, k) => e.rack_forget(p, k),
-        Do::RackSwap(p, k) => {
-            if !e.rack_swap(p, k, &mut inv.items, inv.selected, &mut inv.rack, at) {
-                *say = Some("message.kaleidoscope_grilling.rack_swap_failed");
-            }
-        }
         Do::IeRs(p, s, t) => e.ie_configure_rs(p, s, t),
         Do::IeMif(p, i, c) => e.mif_config(p, i, c.map(sim::tech::mif::Config::unpack)),
         Do::IeMifInput(p, c) => e.mif_input_color(p, c),

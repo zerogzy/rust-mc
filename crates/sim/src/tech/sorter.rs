@@ -53,7 +53,7 @@ fn end(first: bool) {
 pub fn mod_of(id: BlockId) -> &'static str {
     static TECH: LazyLock<HashMap<BlockId, &'static str>> = LazyLock::new(|| {
         let r = reg();
-        let base = world::food::FIRST_TAB + world::food::own_tab_count();
+        let base = world::tech::FIRST_TAB;
         let mut m = HashMap::new();
         for (k, t) in world::tech::tabs().iter().enumerate() {
             let ns = t.0.split(':').next().unwrap_or("");

@@ -93,8 +93,6 @@ pub struct Hands {
     pub eating: Option<(u32, u32)>,
     /// 正举着望远镜看（第一人称不画望远镜）。
     pub scoping: bool,
-    /// 森罗烧烤：右手正在摇调料瓶，摇了几刻（SeasoningFirstPersonAnimation）。
-    pub shake: Option<u32>,
 }
 
 impl Hands {
@@ -238,19 +236,6 @@ impl Hands {
                 }
             }
             Some(id) => {
-                // SeasoningFirstPersonAnimation：摇调料瓶，整个换掉原版的拿法
-                if let Some(used) = self.shake {
-                    let wave = ((used as f32 + pt) * 1.8).sin();
-                    let arc = 1.0;
-                    m *= Mat4::from_translation(Vec3::new(i * (0.5 + wave * 0.08), -0.41 + arc * 0.1, -0.82));
-                    m *= Mat4::from_rotation_x(deg(-28.0 + arc * 42.0));
-                    m *= Mat4::from_rotation_y(deg(180.0 + i * wave * 18.0));
-                    m *= Mat4::from_rotation_z(deg(i * (22.0 + wave * 25.0)));
-                    let Some(look) = self.paint(id) else { return };
-                    m *= crate::blockitem::display(&look.first[0], false);
-                    crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
-                    return;
-                }
                 if let Some((left, total)) = self.eating {
                     // applyEatTransform：送到嘴边，一上一下
                     let t = left as f32 - pt + 1.0;

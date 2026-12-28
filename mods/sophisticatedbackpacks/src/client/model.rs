@@ -65,7 +65,7 @@ impl ItemModel for Model {
                 * Mat4::from_rotation_z(rot as f32 * FRAC_PI_4);
             (s, at)
         });
-        ItemLook { parts, shown }
+        ItemLook { parts, shown: shown.into_iter().collect(), tints: Vec::new() }
     }
 }
 

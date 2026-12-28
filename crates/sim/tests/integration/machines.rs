@@ -271,35 +271,3 @@ fn every_state_survives_poking() {
         }
     }
 }
-
-#[test]
-fn grilling_pepper_and_houttuynia() {
-    let mut s = Sim::new();
-    for x in -3..4 {
-        for z in -3..4 {
-            s.set([x, 9, z], "grass_block");
-        }
-    }
-    // 花椒树苗：骨粉催两段，长成 3~4 格树干 + 花椒叶
-    s.set([0, 10, 0], "pepper_sapling");
-    for _ in 0..60 {
-        s.edit(|e| e.bone_meal(v([0, 10, 0]), 2));
-    }
-    assert_eq!(s.block([0, 10, 0]), "pepper_log");
-    let leaves: Vec<[i32; 3]> = (-1..2).flat_map(|x| (-1..2).flat_map(move |z| (10..16).map(move |y| [x, y, z]))).filter(|p| s.block(*p) == "pepper_leaves").collect();
-    assert!(leaves.len() >= 9, "{}", leaves.len());
-    // 挂着花椒的点一下摘下来
-    let p = leaves[0];
-    let id = reg().with(s.map.block(v(p)), "has_pepper", "true");
-    s.edit(|e| e.set(v(p), id));
-    s.lv.events.clear();
-    s.click(p);
-    assert_eq!(s.prop(p, "has_pepper"), "false");
-    assert!(s.lv.events.iter().any(|e| matches!(e, Event::Pop { stack, .. } if stack.name() == "sichuan_pepper")));
-    // 鱼腥草：红的长大还是红的（没有灵魂沙）
-    s.set([3, 9, 3], "farmland[moisture=7]");
-    s.set([3, 10, 3], "houttuynia_crop[red_variant=true]");
-    s.edit(|e| e.bone_meal(v([3, 10, 3]), 2));
-    assert_eq!(s.block([3, 10, 3]), "houttuynia_crop");
-    assert_eq!(s.prop([3, 10, 3], "red_variant"), "true");
-}

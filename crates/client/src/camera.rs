@@ -634,14 +634,14 @@ impl Controller {
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         let seen = &self.replica.block_entities;
         crate::flushed::tick(&mut fx.flushed);
-        crate::ambient::tick(&*w, &self.game.lv, seen, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
+        crate::ambient::tick(&*w, &self.game.lv, &self.replica.level.weather, &mut fx.world, &mut fx.sounds, self.game.player.pos.floor().as_ivec3());
         crate::ieanim::tick(&self.game.lv, seen, |p| w.block(p.x, p.y, p.z), &mut fx.world, &mut fx.sounds, eye);
     }
 
     /// 权威一侧走完一刻以后本地的事：声音、粒子、手的动画、模组的客户端每刻事件。
     fn ticked(&mut self, mut t: ::game::Ticked, w: &mut impl crate::interact::EditWorld, fx: &mut crate::fx::Fx) {
-        crate::gui::PULL.store(self.game.hands_on.pull, std::sync::atomic::Ordering::Relaxed);
-        crate::gui::BITE.store(self.game.hands_on.bite, std::sync::atomic::Ordering::Relaxed);
+        let using = self.game.hands_on.eating.as_ref().map_or(0, |e| (e.using().0 as u64) << 32 | (e.using().1 as u64 + 1));
+        crate::gui::USING.store(using, std::sync::atomic::Ordering::Relaxed);
         for e in std::mem::take(&mut t.events) {
             match e {
                 crate::interact::Event::Swing => self.hands.swing.start(),
@@ -656,9 +656,6 @@ impl Controller {
                 crate::interact::Event::Say(k, ref a) => (self.say, self.say_args) = (Some(k), a.clone()),
                 _ => {}
             }
-            if let crate::interact::Event::Happy = e {
-                fx.world.puff("happy", self.game.player.pos + glam::DVec3::Y, glam::DVec3::new(0.25, 0.35, 0.25), 12);
-            }
             if let crate::interact::Event::Crumbs { id, count } = e {
                 fx.world.crumbs(&self.game.player, id, count);
             }
@@ -672,9 +669,7 @@ impl Controller {
         fx.loops(&self.game.player);
         fx.after_move(&*w, &self.game.player, self.game.player.pos - t.before);
         fx.breaking(&*w);
-        let shaking = self.game.hands_on.eating.filter(|e| !e.off && e.total() == crate::interact::SHAKE);
-        self.hands.shake = shaking.map(|e| e.total() - e.left);
-        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.still() && shaking.is_none()).map(|e| (e.left, e.total()));
+        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.still()).map(|e| (e.left, e.total()));
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack());
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);

@@ -547,7 +547,7 @@ impl Container {
                 k < self.bag.len()
                     && match self.logic() {
                         Some(l) => self.index(k).is_some_and(|i| l.may_place(i, &s)),
-                        None => self.rule(k).and_then(|r| r.may_place).is_none_or(|f| f(&s)),
+                        None => self.rule(k).is_none_or(|r| r.may_place.is_none_or(|f| f(&s)) && r.can_place_item.is_none_or(|f| f(&s, &self.bag))),
                     }
             }
             SlotRef::Box(k) => match self.menu {
@@ -694,9 +694,8 @@ impl Container {
             if cur.is_some_and(|s| s.name() == "toolbox") && inv.carried.is_some() {
                 return self.toolbox_add(inv, lv, r);
             }
-            let bag = |s: Slot| s.is_some_and(|s| s.count == 1 && s.name() == "transmutation_lunch_bag");
-            if bag(inv.carried) || bag(cur) {
-                return self.lunch(inv, lv, r);
+            if self.stacked_on(inv, r) {
+                return;
             }
         }
         let max = |s: &Stack| self.max_for(r, s);
@@ -971,14 +970,6 @@ impl Container {
         inv.carried = c.with(have);
     }
 
-    /// 合并热食（FoodState.mergeHot）。
-    fn hot_merge(&mut self, inv: &mut Inventory, lv: &mut Level, r: SlotRef) {
-        let Some(mut s) = self.get_raw(inv, r) else { return };
-        if sim::food::kg::merge_hot(lv, &mut s, &mut inv.carried) > 0 {
-            self.set(inv, r, Some(s));
-        }
-    }
-
     /// ToolboxItem.overrideOtherStackedOnMe：手上的东西按类塞进工具箱。
     fn toolbox_add(&mut self, inv: &mut Inventory, lv: &mut Level, r: SlotRef) {
         let (Some(b), Some(c)) = (self.get_raw(inv, r), inv.carried) else { return };
@@ -992,55 +983,37 @@ impl Container {
         self.fx.push(Fx::Out(UiOut::Sound { name: "item.bundle.insert", volume: 0.8, vary: true }));
     }
 
-    /// 便当袋右键：手上是袋子就从格子装进去 / 往空格子倒出一组；格子里是袋子就装手上的 / 拿出一组到手上。
-    fn lunch(&mut self, inv: &mut Inventory, lv: &mut Level, r: SlotRef) {
-        use sim::food::kc::{lunch_add, lunch_items, lunch_take};
-        let is_bag = |s: Slot| s.is_some_and(|s| s.name() == "transmutation_lunch_bag");
+    /// 右键点格子先问模组物品（`AbstractContainerMenu.tryItemClickBehaviourOverride`）：先手上的，再格子里的。
+    /// 返回 true = 它自己办了，不再照平常拿放。
+    fn stacked_on(&mut self, inv: &mut Inventory, r: SlotRef) -> bool {
+        use sim::item_behavior::{StackClick, of};
         let cur = self.get_raw(inv, r);
-        if let Some(b) = inv.carried.filter(|_| is_bag(inv.carried)) {
-            let mut items = lunch_items(&lv.packs, b.tag);
-            match cur {
-                None => {
-                    let Some(t) = lunch_take(&mut items) else { return };
-                    let n = if self.may_place(r, t.id) { t.count.min(self.max_for(r, &t)) } else { 0 };
-                    if n == 0 {
-                        return;
-                    }
-                    self.set(inv, r, t.with(n));
-                    if t.count > n {
-                        sim::item::insert(&mut items, Stack { count: t.count - n, ..t });
-                    }
-                    self.sound("item.bundle.remove_one", 0.8);
-                }
-                Some(s) => {
-                    let n = lunch_add(&mut items, s);
-                    if n == 0 {
-                        return;
-                    }
-                    self.set(inv, r, s.with(s.count - n));
-                    self.sound("item.bundle.insert", 0.8);
-                }
+        if let Some(me) = inv.carried
+            && let Some(b) = of(me.id)
+        {
+            let room = |s: &Stack| if self.may_place(r, s.id) { self.max_for(r, s) } else { 0 };
+            let mut c = StackClick { me, other: cur, room: &room, sound: None };
+            if b.override_stacked_on_other(&mut c) {
+                let StackClick { me, other, sound, .. } = c;
+                inv.carried = Some(me);
+                self.set(inv, r, other);
+                sound.into_iter().for_each(|(n, v)| self.sound(n, v));
+                return true;
             }
-            inv.carried = Some(Stack { tag: lv.pack(items), ..b });
-        } else if let Some(b) = cur.filter(|_| is_bag(cur)) {
-            let mut items = lunch_items(&lv.packs, b.tag);
-            match inv.carried {
-                None => {
-                    let Some(t) = lunch_take(&mut items) else { return };
-                    inv.carried = Some(t);
-                    self.sound("item.bundle.remove_one", 0.8);
-                }
-                Some(c) => {
-                    let n = lunch_add(&mut items, c);
-                    if n == 0 {
-                        return;
-                    }
-                    inv.carried = c.with(c.count - n);
-                    self.sound("item.bundle.insert", 0.8);
-                }
-            }
-            self.set(inv, r, Some(Stack { tag: lv.pack(items), ..b }));
         }
+        if let Some(me) = cur
+            && let Some(b) = of(me.id)
+        {
+            let mut c = StackClick { me, other: inv.carried, room: &|s| s.max(), sound: None };
+            if b.override_other_stacked_on_me(&mut c) {
+                let StackClick { me, other, sound, .. } = c;
+                inv.carried = other;
+                self.set(inv, r, Some(me));
+                sound.into_iter().for_each(|(n, v)| self.sound(n, v));
+                return true;
+            }
+        }
+        false
     }
 
     /// 照配方把原料从物品栏挪进格子（ServerPlaceRecipe）。不够就让界面显示红色虚影。

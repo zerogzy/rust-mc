@@ -53,24 +53,35 @@ pub type EntityInsideFn = fn(&mut InsideCtx);
 /// 按方块下标的回调；没有模组登记时是空的。
 static HANDLERS: OnceLock<Vec<Option<EntityInsideFn>>> = OnceLock::new();
 
-/// 登记的（模组 id、标签、回调）→ 按方块下标的表，并给这些方块的状态加上 [`flag::PASSABLE`]。同一个方块后登记的说了算。
-pub(crate) fn table(list: &[(&'static str, String, EntityInsideFn)], r: &mut Registry) -> Result<Vec<Option<EntityInsideFn>>, String> {
+/// 一次登记。
+pub(crate) struct Entry {
+    pub mod_id: &'static str,
+    pub tag: String,
+    pub f: EntityInsideFn,
+    /// 连碰撞也去掉。
+    pub passable: bool,
+}
+
+/// 登记的 → 按方块下标的表，并给去掉碰撞的方块的状态加上 [`flag::PASSABLE`]。同一个方块后登记的说了算。
+pub(crate) fn table(list: &[Entry], r: &mut Registry) -> Result<Vec<Option<EntityInsideFn>>, String> {
     if list.is_empty() {
         return Ok(Vec::new());
     }
     let mut out = vec![None; r.blocks.len()];
-    for (id, tag, f) in list {
+    let mut open = vec![false; r.blocks.len()];
+    for Entry { mod_id: id, tag, f, passable } in list {
         if !r.has_tag(tag) {
             return Err(format!("模组 {id} 登记没有碰撞的方块：没有标签 {tag}"));
         }
         for (i, slot) in out.iter_mut().enumerate() {
             if r.tag(r.blocks[i].base, tag) {
                 *slot = Some(*f);
+                open[i] = *passable;
             }
         }
     }
     for s in &mut r.states {
-        if out[s.block as usize].is_some() {
+        if open[s.block as usize] {
             s.flags |= flag::PASSABLE;
         }
     }

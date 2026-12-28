@@ -300,7 +300,7 @@ impl ItemModel for Tinted {
     }
 
     fn look(&self, s: &Stack, _: bool) -> ItemLook {
-        ItemLook { parts: vec![ModelPart::new(0, [0xFF_FFFF, signature(&Mix::of(s)).1])], shown: None }
+        ItemLook { parts: vec![ModelPart::new(0, [0xFF_FFFF, signature(&Mix::of(s)).1])], ..Default::default() }
     }
 }
 

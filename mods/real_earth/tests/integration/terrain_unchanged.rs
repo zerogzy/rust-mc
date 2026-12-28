@@ -5,11 +5,11 @@ use real_earth::stub::{self, Stub};
 use world::terrain_gen::Terrain;
 use world::{BlockId, Column, GRASS, STONE};
 
-/// 记哈希那时候的编号：机械的炉子（`stove`）前面当时还有农夫琐事2 的 290 个方块状态、枪械的 8 个和家具的 5639 个，搬成模组以后后面的都往前移了这么多；
-/// 烧烤架前面还有屠宰工艺的 1092 个、森罗酒馆的 4004 个和玉米乐事的 59 个，厨房的炉灶前面还有农夫乐事的 2548 个，锇矿前面还有精妙背包的 40 个，也搬走了。
+/// 记哈希那时候的编号：机械的矿前面当时还有搬成模组的老内容，搬走以后都往前移了这么多：
+/// 农夫琐事2、枪械的 298 个方块状态，家具 5639，农夫乐事 2548，屠宰工艺 1092，森罗酒馆 4004，玉米乐事 59，精妙背包 40，森罗厨房和烧烤 7511。
 fn recorded(b: BlockId) -> BlockId {
-    let first = |name| world::blocks::reg().default_of(name).expect("测试里老模组都装着");
-    b + if b >= first("grill") { 1092 + 4004 + 59 } else { 0 } + if b >= first("cookery_stove") { 298 + 5639 + 2548 } else { 0 } + if b >= first("osmium_ore") { 40 } else { 0 }
+    let ore = world::blocks::reg().default_of("osmium_ore").expect("测试里老模组都装着");
+    if b >= ore { b + 298 + 5639 + 2548 + 1092 + 4004 + 59 + 40 + 7511 } else { b }
 }
 
 /// 从 y = 0 到 2047 逐格的 FNV-1a。

@@ -142,9 +142,6 @@ impl Edits<'_> {
             return self.weather(p, id);
         }
         let up = p + vec(UP);
-        if self.kc_random_tick(p, id) {
-            return;
-        }
         if crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
             return self.mod_random_tick(p, id);
         }
@@ -308,10 +305,6 @@ impl Edits<'_> {
             }
             Kind::Eyeblossom | Kind::Pot => self.eyeblossom(p, id),
             Kind::Leaves => {
-                // PepperLeavesBlock.randomTick：没挂花椒的 1/20 长出来
-                if b.name == "pepper_leaves" && !on(id, "has_pepper") && self.int(20) == 0 {
-                    self.set(p, withb(id, "has_pepper", true));
-                }
                 let id = self.get(p);
                 if kind(id) == Kind::Leaves && !on(id, "persistent") && num(id, "distance") == 7 {
                     for s in self.drops(p, id, None) {
@@ -370,7 +363,7 @@ impl Edits<'_> {
     /// 计划刻里轮到的、不归红石管的方块。
     pub(crate) fn grow_tick(&mut self, p: IVec3, id: BlockId) {
         match kind(id) {
-            Kind::Falling | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.start_falling(p),
+            Kind::Falling | Kind::ConcretePowder | Kind::Anvil => self.start_falling(p),
             Kind::Leaves => {
                 let d = self.leaf_distance(p);
                 if d != num(id, "distance") {
@@ -1156,9 +1149,6 @@ impl Edits<'_> {
         let id = self.get(p);
         let b = r.block(id);
         let up = p + vec(UP);
-        if let Some(v) = self.kc_bone_meal(p, id) {
-            return v;
-        }
         match kind(id) {
             Kind::Mod => {
                 let Some(b) = crate::behavior::of_state(id) else { return false };

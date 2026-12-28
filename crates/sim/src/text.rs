@@ -396,10 +396,10 @@ pub fn fill(s: String, args: &[impl AsRef<str>]) -> String {
         out.push_str(&rest[..i]);
         rest = &rest[i + 1..];
         let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s"));
+        let nth = rest[..digits].parse::<usize>().ok().filter(|_| rest[digits..].starts_with("$s") || rest[digits..].starts_with("$d"));
         let (arg, len) = if rest.starts_with('%') {
             (Some("%"), 1)
-        } else if rest.starts_with('s') {
+        } else if rest.starts_with(['s', 'd']) {
             next += 1;
             (args.get(next - 1).map(AsRef::as_ref), 1)
         } else if let Some(n) = nth {

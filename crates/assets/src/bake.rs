@@ -1438,17 +1438,15 @@ pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<Flui
         "grass" => colors.grass,
         _ => v["default"].as_i64().map_or(WHITE, from_argb),
     };
-    // 模组按内容选的模型：tintindex 0、1 先烘成记号色，画的时候换成那件物品自己的颜色
+    // 模组按内容选的模型：tintindex 先烘成记号色，画的时候换成那件物品自己的颜色
     let modded: HashSet<&String> = visual::modded().iter().collect();
     let marks = |m: &String| {
         if modded.contains(m) {
-            [visual::MAIN_MARK, visual::ACCENT_MARK].map(|c| serde_json::json!({ "type": "constant", "value": c })).to_vec()
+            let more = (2..16).map(|i| visual::TINT_MARK + i * 0x010001);
+            [visual::MAIN_MARK, visual::ACCENT_MARK].into_iter().chain(more).map(|c| serde_json::json!({ "type": "constant", "value": c })).collect()
         } else if m.starts_with("cc/item/pocket_computer_advanced_") {
             // CC 口袋电脑的灯（第三层）：没有升级时是 Colour.BLACK
             vec![serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": -1 }), serde_json::json!({ "type": "constant", "value": 0xFF11_1111u32 })]
-        } else if m.starts_with("grilling/item/seasoning_") {
-            // 森罗烧烤调料瓶：tintindex 0..15（每样调料两层）烘成记号色，画的时候换成那样调料的颜色
-            (0..16).map(|i| serde_json::json!({ "type": "constant", "value": world::food::SPICE_MARK + i * 0x010001 })).collect()
         } else {
             Vec::new()
         }

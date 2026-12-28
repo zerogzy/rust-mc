@@ -221,15 +221,12 @@ impl Table {
                     let all = Tab::all();
                     sc.tab = all[d.below(all.len())];
                 }
-                _ => {
-                    crate::kgrack::CAPS.store(shift, std::sync::atomic::Ordering::Relaxed);
-                }
+                _ => {}
             }
             let shown = sc.under(&self.g.inv, x, y);
             let result = sc.test_slot_of(SlotRef::Result).map(|i| sc.test_slot_center(i)).and_then(|(x, y)| sc.under(&self.g.inv, x, y));
             self.log(&format!("{name} {n} {what} {x},{y} {b} {shift}"), &format!("指着 {shown:?} 结果 {result:?}"));
         }
-        crate::kgrack::CAPS.store(false, std::sync::atomic::Ordering::Relaxed);
         sc.close(&mut Port::new(&mut self.g, &mut self.w));
         self.actions(sc);
         self.log(&format!("{name} 关"), "");
@@ -274,7 +271,7 @@ impl Table {
 fn pool() -> Vec<BlockId> {
     let all: Vec<BlockId> = Tab::all().into_iter().flat_map(|t| t.items()).collect();
     let common = [
-        "coal", "oak_log", "oak_planks", "stone", "iron_ore", "bucket", "water_bucket", "iron_ingot", "wheat_seeds", "beef", "apple", "elytra", "iron_pickaxe", "stick", "shulker_box", "transmutation_lunch_bag", "toolbox", "graphite_electrode", "blueprint",
+        "coal", "oak_log", "oak_planks", "stone", "iron_ore", "bucket", "water_bucket", "iron_ingot", "wheat_seeds", "beef", "apple", "elytra", "iron_pickaxe", "stick", "shulker_box", "toolbox", "graphite_electrode", "blueprint",
         "logic_circuit", "circuit_board", "electron_tube", "paper", "bowl", "copper_ingot", "sand", "diamond", "red_dye",
     ];
     let mut v: Vec<BlockId> = common.iter().filter_map(|n| reg().item(n)).collect();
@@ -399,11 +396,11 @@ fn 乱点自己的物品栏每步结果相同() {
     }
 }
 
-/// 右键能往里装的东西（便当袋、工具箱）对着箱子和物品栏乱点，还有 Caps Lock 并热食。
+/// 右键能往里装的东西（工具箱）对着箱子和物品栏乱点。
 fn bags() -> (Vec<String>, Seen, u32) {
     let mut t = Table::new(false);
     let mut d = Dice(7005);
-    let small: Vec<BlockId> = ["transmutation_lunch_bag", "transmutation_lunch_bag", "transmutation_lunch_bag", "toolbox", "toolbox", "bread", "apple", "cooked_beef", "iron_pickaxe", "copper_wire_coil", "torch"].iter().filter_map(|n| reg().item(n)).collect();
+    let small: Vec<BlockId> = ["toolbox", "toolbox", "toolbox", "toolbox", "toolbox", "bread", "apple", "cooked_beef", "iron_pickaxe", "copper_wire_coil", "torch"].iter().filter_map(|n| reg().item(n)).collect();
     assert!(small.len() > 8, "前提：要用的东西大多要有，只有 {}", small.len());
     let mut packed = 0;
     for name in ["chest", "barrel", "chest"] {
@@ -426,7 +423,7 @@ fn bags() -> (Vec<String>, Seen, u32) {
 #[test]
 fn 乱点装东西的物品每步结果相同() {
     let (a, seen, packed) = bags();
-    same(&a, &bags().0, "便当袋、工具箱");
+    same(&a, &bags().0, "工具箱");
     println!("{seen:?} 打过 {packed} 个包");
-    assert!(packed > 20 && seen.moved > 500, "前提：应往便当袋、工具箱里装过东西 {seen:?} {packed}");
+    assert!(packed > 20 && seen.moved > 500, "前提：应往工具箱里装过东西 {seen:?} {packed}");
 }

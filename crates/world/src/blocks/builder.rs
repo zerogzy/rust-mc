@@ -928,13 +928,12 @@ impl Builder {
             None => None,
         };
         let inv = match block {
-            Some(b) => {
-                if r.item_of[b as usize] == u16::MAX {
-                    r.item_of[b as usize] = k;
-                }
+            // 一种方块的第一样物品用方块的编号，再有别的（米和野生稻都种出水稻）各给一个自己的编号
+            Some(b) if r.item_of[b as usize] == u16::MAX => {
+                r.item_of[b as usize] = k;
                 r.blocks[b as usize].base
             }
-            None => {
+            _ => {
                 r.extra.push(k);
                 super::ITEM_BASE + r.extra.len() as BlockId - 1
             }
