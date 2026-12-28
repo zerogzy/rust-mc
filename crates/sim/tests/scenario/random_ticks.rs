@@ -387,3 +387,62 @@ fn columns_edited_before_the_pass_are_looked_at() {
     assert!((1..=3).contains(&melted), "前提：挑到的 3 格冰化了，化了 {melted} 格");
     assert!(fast == slow, "先看一位的没看到这一批里改过的格子");
 }
+
+// ---------------- 几个人一起 ----------------
+
+// crowd-tick / 随机刻的先后不变 / 几个人的范围叠着：期望值照定义自己走一遍，不经过 `columns`
+#[test]
+fn several_players_follow_the_definition() {
+    const SEED: u64 = 7;
+    const RADIUS: i32 = 2;
+    let (ice, water) = (id("ice"), id("water"));
+    let centers = [(0, 0), (2, -1), (40, -30)];
+    // 先走第一个人的方块范围，再走第二个里没走过的
+    let mut order: Vec<(i32, i32)> = Vec::new();
+    for (cx, cz) in centers {
+        for dz in -RADIUS..=RADIUS {
+            for dx in -RADIUS..=RADIUS {
+                if !order.contains(&(cx + dx, cz + dz)) {
+                    order.push((cx + dx, cz + dz));
+                }
+            }
+        }
+    }
+    assert_eq!(order.len(), 25 + 13 + 25, "前提：前两个人叠着 12 列，第三个在远处");
+    // 每列两段，各有一层冰：一段挑 3 格，多半一格也挑不中
+    let layers = [-24, 70];
+    let columns = order.iter().map(|&k| {
+        let mut c = Column::with_height(height());
+        layers.iter().for_each(|&y| (0..256usize).for_each(|i| c.set(i & 15, y, i >> 4, ice)));
+        (k, c)
+    });
+    let land = Land::new(columns.collect());
+
+    let mut dice = Level::new(SEED);
+    let (mut want, mut quiet): (Vec<Change>, usize) = (Vec::new(), 0);
+    for &(x, z) in &order {
+        let was = want.len();
+        for y in layers {
+            for _ in 0..3 {
+                let r = dice.random() as i32;
+                let p = [x * 16 + (r & 15), (y & !15) + (r >> 4 & 15), z * 16 + (r >> 8 & 15)];
+                if p[1] == y && !want.iter().any(|w| w.0 == p) {
+                    want.push((p, water));
+                }
+            }
+        }
+        quiet += (want.len() == was) as usize;
+    }
+    assert!(want.len() > 5 && quiet > 20, "前提：化了 {} 格，{quiet} 列一格也没挑中", want.len());
+    let next = dice.random();
+
+    let at: Vec<IVec3> = centers.iter().map(|&(x, z)| IVec3::new(x * 16 + 5, 64, z * 16 + 9)).collect();
+    for bits in [true, false] {
+        let (mut lv, asked) = (level(SEED, 3), Asked::default());
+        let view = Seen { land: &land, bits, asked: &asked };
+        let mut e = Edits::new(&view, &mut lv);
+        e.random_ticks(&at, RADIUS);
+        assert_eq!(e.finish(), want, "先看一位 = {bits}");
+        assert_eq!(lv.random(), next, "先看一位 = {bits}：用掉的随机数");
+    }
+}
