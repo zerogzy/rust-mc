@@ -531,6 +531,8 @@ pub struct Level {
     pub events: Vec<Event>,
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
+    /// [`Edits::bodies`] 用的，留着地方不用每刻重新要。
+    body_cells: Vec<(IVec3, usize)>,
     pub loose: Vec<Loose>,
     /// 排着的邻居更新。
     pub(crate) updates: crate::updates::Updates,
@@ -692,6 +694,7 @@ impl Level {
             notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
+            body_cells: Vec::new(),
             loose: Vec::new(),
             updates: Default::default(),
             block_events: VecDeque::new(),
@@ -1948,7 +1951,7 @@ impl Edits<'_> {
     // ---------------- 踩上去 ----------------
 
     fn bodies(&mut self) {
-        let mut cells: Vec<(IVec3, usize)> = Vec::new();
+        let mut cells = std::mem::take(&mut self.lv.body_cells);
         for (i, b) in self.lv.bodies.iter().enumerate() {
             let (lo, hi) = ((b.bbox.min + 1e-7).floor().as_ivec3(), (b.bbox.max - 1e-7).floor().as_ivec3());
             for x in lo.x..=hi.x {
@@ -1964,7 +1967,7 @@ impl Edits<'_> {
                 cells.push(((l.pos + DVec3::new(0.0, 0.01, 0.0)).floor().as_ivec3(), usize::MAX));
             }
         }
-        for (p, i) in cells {
+        for &(p, i) in &cells {
             let id = self.get(p);
             if id == AIR {
                 continue;
@@ -1979,6 +1982,8 @@ impl Edits<'_> {
                 _ => {}
             }
         }
+        cells.clear();
+        self.lv.body_cells = cells;
         self.kc_trash_suck();
         self.flush();
     }
