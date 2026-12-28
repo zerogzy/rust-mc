@@ -73,8 +73,8 @@ impl Seen {
     }
 
     /// 收的人是 `game.id`：有几个人时要先换上来（`Game::as_player`）。`ticked` = 刚走完一刻（不是两刻之间补发）。
-    /// `broadcast` = 跟踪范围打几折（百分比），None 是不限范围、每刻都发。
-    pub fn send(&mut self, game: &mut Game, to: &ConnectionHandle, ticked: bool, broadcast: Option<i32>, flight: &flight::Flight) {
+    /// `broadcast` = 跟踪范围打几折（百分比），None 是不限范围、每刻都发。`signals` = 这一刻谁在发定位栏的信号，两刻之间不发。
+    pub fn send(&mut self, game: &mut Game, to: &ConnectionHandle, ticked: bool, broadcast: Option<i32>, flight: &flight::Flight, signals: Option<&waypoint::Signals>) {
         self.dialog.send(game, to);
         let game = &*game;
         let near = interest::Interest::new(broadcast, game.player.pos, &self.chunk, flight);
@@ -88,8 +88,8 @@ impl Seen {
         self.scoreboard.send(game, to);
         // 在实体后面：附着的对象先到
         self.camera.send(game, to);
-        if ticked {
-            self.waypoint.send(game, to, &near);
+        if let Some(signals) = signals {
+            self.waypoint.send(game, to, &near, signals);
         }
     }
 }

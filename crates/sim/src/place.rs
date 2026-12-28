@@ -508,6 +508,11 @@ impl<'a> Edits<'a> {
         if self.map.is_empty() { None } else { self.map.get(&p).copied() }
     }
 
+    /// 这批里改过哪些格子，照头一次改的先后，只往后加。
+    pub(crate) fn touched(&self) -> &[IVec3] {
+        &self.order
+    }
+
     /// 要写回世界的全部改动。
     pub fn finish(&self) -> Vec<([i32; 3], BlockId)> {
         self.order.iter().map(|p| (p.to_array(), self.map[p])).collect()
