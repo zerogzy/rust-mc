@@ -1,0 +1,16 @@
+[package]
+name = "vanilla_extra"
+version.workspace = true
+edition.workspace = true
+
+# 原版扩展模组（openspec 变更 vanilla-extra-mobs）：底层不做的原版 26.3 内容，照反编译源码移植，注册到 minecraft 命名空间。只依赖 modapi。
+
+[dependencies]
+modapi = { path = "../../crates/modapi" }
+
+[dev-dependencies]
+modtest = { path = "../../crates/modtest" }
+world = { path = "../../crates/world" }
+modjar = { workspace = true }
+serde_json = { workspace = true }
+assets = { workspace = true }

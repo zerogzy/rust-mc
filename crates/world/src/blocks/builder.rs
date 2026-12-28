@@ -790,7 +790,7 @@ impl Builder {
         self.reg.states.extend(states);
         let s = props.sound.unwrap_or(SoundType::STONE);
         self.reg.blocks.push(Block {
-            name: id.as_str(),
+            name: id.short(),
             ident: id,
             class: if props.engine { props.extends } else if props.extends.is_empty() { "ModBlock" } else { Box::leak(format!("ModBlock>{}", props.extends).into_boxed_str()) },
             props: list,
@@ -815,7 +815,7 @@ impl Builder {
             resistance: props.resistance,
         });
         self.reg.item_of.push(u16::MAX);
-        self.reg.by_name.insert(id.as_str(), at);
+        self.reg.by_name.insert(id.short(), at);
         self.reg.by_id.insert(id.as_str(), at);
         Ok(base)
     }
@@ -946,8 +946,8 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon });
-        r.item_names.insert(id.as_str(), k);
+        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon });
+        r.item_names.insert(id.short(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
     }

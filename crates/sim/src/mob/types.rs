@@ -626,7 +626,7 @@ pub fn is_installed() -> bool {
     TABLE.get().is_some()
 }
 
-/// 刷怪蛋物品全名 → 种类（模组注册的蛋）。
+/// 刷怪蛋物品（注册表里的名字）→ 种类（模组注册的蛋）。
 pub fn of_egg(item: &str) -> Option<Kind> {
-    all().iter().find(|t| t.eggs.iter().any(|e| e.as_str() == item)).map(|t| t.kind)
+    all().iter().find(|t| t.eggs.iter().any(|e| e.short() == item)).map(|t| t.kind)
 }

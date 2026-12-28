@@ -33,6 +33,7 @@ pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &modload::Java) -> R
     // 流体的展示和试玩视图另外装测试流体（mod-fluids design.md D7），生物试玩视图装测试生物（mod-entity-ai design.md D12），
     // 平常启动没有
     let extra = [crate::fluid_play::test_mods(), crate::play_ai::test_mods()].concat();
+    modjar::set_official(crate::paths::jar());
     let hooks = modload::load(&crate::paths::mods(), rules, only, java, &extra)?;
     // 只在启动时调一次；再调（不会发生）就留着第一次的
     let _ = HOOKS.set(Arc::new(hooks));

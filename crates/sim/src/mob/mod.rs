@@ -1019,7 +1019,8 @@ impl Mobs {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
-        if m.baby() {
+        // 怪物小的也掉（`Monster.shouldDropLoot`）
+        if m.baby() && !monster(m.kind) {
             return;
         }
         // 模组类型按 jar 里的 entities/ 表掉；登记了不掉的不掉（mod-recipes-loot design.md D7）
@@ -1044,7 +1045,13 @@ impl Mobs {
 
     /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
-        let list = crate::rules::rules().mob_loot(id, base, is_player(by), &mut || self.f() as f64);
+        use crate::loot::{Deaths, Seen};
+        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: false };
+        let attacker = if is_player(by) { Some(Seen { id: "minecraft:player".into(), baby: false, fire: false }) } else { self.get(by).map(seen) };
+        let deaths = Deaths { this: Some(seen(m)), direct: attacker.clone(), attacker };
+        // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
+        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
         for stack in list {
             self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
         }

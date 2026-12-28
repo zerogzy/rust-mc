@@ -19,7 +19,7 @@ cargo test -p sim          # 测某个 crate
 往 mods 文件夹里放一个文件就装上，删掉它，下次启动就没有。文件夹是空的就是原版。客户端看 `run\mods\`（带 `--game-dir <目录>` 的是 `<目录>\mods\`），专用服务器看 `<目录>\mods\`，两边要放得一样。
 
 - **有原 jar 的放原 jar**，不管哪个版本。移植过的用编在程序里的移植版，没移植过的由兼容桥跑它的 Java。
-- **没有 jar 的放开关文件**：一个空文件，名字是 `<id>.rmcmod`。本项目自己的模组只能这样装：`trees.rmcmod`、`real_earth.rmcmod`（要和 `trees` 一起放）、`diorama.rmcmod`、`physics_structures.rmcmod`。别的模组手上没有 jar 时也能这样装，id 就是下面表里 `mods\` 后面的名字；但窗户、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`waddles`、`carryon` 的贴图和文字在 jar 里，没有 jar 会缺。
+- **没有 jar 的放开关文件**：一个空文件，名字是 `<id>.rmcmod`。本项目自己的模组只能这样装：`trees.rmcmod`、`real_earth.rmcmod`（要和 `trees` 一起放）、`diorama.rmcmod`、`physics_structures.rmcmod`、`vanilla_extra.rmcmod`。别的模组手上没有 jar 时也能这样装，id 就是下面表里 `mods\` 后面的名字；但窗户、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`waddles`、`carryon` 的贴图和文字在 jar 里，没有 jar 会缺。
 - **有的模组要和别的一起装**：`corn_delight` 要 `farmersdelight`，`kaleidoscope_grilling` 要 `kaleidoscope_cookery`，`warbornrenewed` 要 `curios`，`immersivepetroleum` 要 `immersiveengineering`，`mekanismgenerators` 要 `mekanism`。少了的时候游戏不启动，报错写着要补哪个文件。
 - 系统电脑（`cc_system_devices`）认 `cc_sable_control` 的 jar。
 
@@ -33,6 +33,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\` | 按统一接口写的模组：每个模组一个 crate，只依赖 `modapi`，测试用 `modtest`；列表在 `crates\modlist`，全都默认不装，怎么装见上面「装模组」 | 进 |
 | `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读；默认不装，同样照 jar 移植、默认不装的还有 `incontrol`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`mousetweaks`、`waddles`、`carryon`（`modlist::PORTS`） | 进 |
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算；默认不装，要和 `trees` 一起装（命令行 `--earth`、`--map-world` 也要装着它们） | 进 |
+| `mods\vanilla_extra` | 原版扩展模组：底层不做的原版内容，用原版的名字（`minecraft:zombie`）；先补底层没有的生物，掉落、贴图、声音从官方 jar 读；默认不装 | 进 |
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装 | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装，`real_earth` 要它一起装 | 进 |
 | `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装，不装时树叶照原版站得住人 | 进 |

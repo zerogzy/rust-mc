@@ -55,6 +55,7 @@ fn main() -> ExitCode {
 /// 和客户端走同一个函数：两端的方块、物品要对得上。jar 和开关文件在 `<目录>/mods`，规则在 `<目录>/rules`，配置在 `<目录>/config`，
 /// Java 从 `<目录>/run/` 找。
 fn mods(dir: &Path, only: Option<&[&str]>) -> Result<Arc<Hooks>, String> {
+    modjar::set_official(assets::find_jar(None));
     let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
     let hooks = Arc::new(modload::load(&dir.join("mods"), &dir.join("rules"), only, &java, &[])?);
     // 模组附件里的物品、方块、生物和存档里的写法一样
