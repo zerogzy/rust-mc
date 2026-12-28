@@ -72,6 +72,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-rustls",
+ "unicode-general-category",
  "ureq",
  "yaml-rust2",
 ]

@@ -75,3 +75,25 @@ fn game_client_uses_the_real_server() {
     let why = Component::translatable("disconnect.loginFailedInfo.invalidSession");
     assert_eq!(e, Component::translatable_with("disconnect.loginFailedInfo", [why]));
 }
+
+/// 能力 net-protocol / 需求「登录」 / 场景「中文名字」：中文和原版许的 ASCII 符号，登录、登记、查档案、按名字取的网址都认。
+#[test]
+fn names_with_any_symbol_work_everywhere() {
+    let s = TestServer::new();
+    for (i, name) in ["小明", "@\"'\\/:*?<>|", "../小明", "%2F&a=#+"].into_iter().enumerate() {
+        let email = format!("p{i}@example.com");
+        s.user(&email, Some(name));
+        let api = Api::discover(&s.page("")).expect("找到接口").0;
+        let session = api.authenticate(&email, &Secret::new(PASSWORD), None).expect("登录");
+        let role = session.selected.expect("只有一个角色");
+        assert_eq!(role.name, name);
+        let mut user = User::online(role.id, name, &s.page(""), session.access_token);
+        assert_eq!(user.game_profile().name, name);
+        user.joiner().expect("有账号").join("server-id").expect("登记");
+        let found = api.has_joined(name, "server-id", None).unwrap().map(|p| (p.id, p.name));
+        assert_eq!(found, Some((role.id, name.to_owned())));
+        let path: String = name.bytes().map(|b| format!("%{b:02X}")).collect();
+        assert_eq!(s.get_page(&format!("csl/{path}.json")).expect(200).json()["username"], name);
+        s.get_page(&format!("avatar/player/{path}")).expect(200);
+    }
+}

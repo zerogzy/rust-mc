@@ -101,6 +101,7 @@ general:
     hint: "php.ini 設定的最大上傳大小： :size"
   player_name_rule:
     title: 角色名規則
+    game: '允許中文等各種文字，不允許空白（預設）'
     official: 字元、數字和下劃綫（Mojang 官方角色名規則）
     cjk: 允許中日韓統一表意字元
     utf8: 允許所有有效的 UTF-8 字元（不包括空白）

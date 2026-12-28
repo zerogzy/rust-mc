@@ -1040,7 +1040,7 @@ fn old_game_dir(dir: &Path) -> Check {
     std::fs::write(dir.join("account.json"), OLD_ACCOUNT).map_err(text)
 }
 
-/// 服务器带着账号服务器、要验证账号。扮启动器登录，把账号用命令行传给客户端。
+/// 服务器带着账号服务器、要验证账号，两个人里一个是中文名字。扮启动器登录，把账号用命令行传给客户端。
 fn account() -> Result<u32, String> {
     let mut report = Report { round: "account", wrong: 0 };
     let dir = Dir(std::env::temp_dir().join(format!("rmc-test-net-acceptance-{}-account", std::process::id())));
@@ -1063,7 +1063,7 @@ fn account() -> Result<u32, String> {
         Ok((role.id, token, password))
     };
     let (alice, alice_token, _) = sign_up("alice@example.com", "Alice")?;
-    let (dave, dave_token, dave_password) = sign_up("dave@example.com", "Dave")?;
+    let (dave, dave_token, dave_password) = sign_up("dave@example.com", "小明")?;
     if alice == Uuid::offline_player("Alice") {
         return Err("Alice 的 UUID 是照名字算的，分不出是不是账号的".into());
     }
@@ -1076,7 +1076,7 @@ fn account() -> Result<u32, String> {
         Client::launch(view, false, &game, &more.unwrap_or_default())
     };
     let mut a = launch("ViewA", Some(("Alice", alice, &alice_token)))?;
-    let mut b = launch("ViewB", Some(("Dave", dave, &dave_token)))?;
+    let mut b = launch("ViewB", Some(("小明", dave, &dave_token)))?;
     let mut c = launch("Carol", None)?;
     for p in [&mut a, &mut b, &mut c] {
         p.until("标题画面", [0; 3], START, |v| v["page"] == "minecraft:menu/title").inspect_err(|_| p.process.print_tail(p.name))?;
@@ -1086,7 +1086,7 @@ fn account() -> Result<u32, String> {
     let t = Instant::now();
     let r = a.join(&address).and_then(|()| b.join(&address)).and_then(|()| {
         server.console("list uuids")?;
-        let both = [("Alice", alice), ("Dave", dave)].map(|(name, id)| (name, id.to_string()));
+        let both = [("Alice", alice), ("小明", dave)].map(|(name, id)| (name, id.to_string()));
         server.process.wait(PATIENCE, |l| both.iter().all(|(name, id)| l.contains(name) && l.contains(id)).then_some(())).map_err(|e| format!("在线名单不对：{e}"))
     });
     report.note("两个有账号的都进来，名字和 UUID 是账号的", t, r);
@@ -1110,7 +1110,7 @@ fn account() -> Result<u32, String> {
         turned_away(&mut c, &lan, "disconnect.loginFailedInfo")?;
         b.act("exit")?;
         b.join(&lan)?;
-        h.hears("Dave")
+        h.hears("小明")
     });
     let r = r.and_then(|()| h.act("command list uuids")).and_then(|()| [alice, dave].into_iter().try_for_each(|id| h.hears(&id.to_string())));
     let r = r.and_then(|()| h.act("exit")).and_then(|()| b.told_lost(&["server_shutdown"], PATIENCE));
@@ -1120,7 +1120,7 @@ fn account() -> Result<u32, String> {
     drop(h);
 
     let t = Instant::now();
-    // 换个地方全部退出，Dave 手里的令牌就失效了
+    // 换个地方全部退出，小明手里的令牌就失效了
     let r = b.act("leave").and_then(|()| api.signout("dave@example.com", &dave_password).map_err(text));
     let r = r.and_then(|()| turned_away(&mut b, &address, "disconnect.loginFailedInfo.invalidSession"));
     report.note("令牌失效的进不来", t, r);
