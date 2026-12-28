@@ -47,7 +47,6 @@ pub struct Someone {
     pub ui_out: Vec<crate::menu::UiOut>,
     pub who: String,
     pub shows: Vec<crate::Show>,
-    pub arms: crate::guns::Arms,
     pub gear: crate::gear::Gear,
     pub charge: u32,
     pub client: crate::step::Client,
@@ -95,7 +94,6 @@ impl Someone {
             ui_out: Vec::new(),
             who: me.name.clone(),
             shows: Vec::new(),
-            arms: Default::default(),
             gear: Default::default(),
             charge: 0,
             client: Default::default(),
@@ -142,7 +140,6 @@ impl Game {
             ui_out,
             who,
             shows,
-            arms,
             gear,
             charge,
             client,
@@ -182,8 +179,6 @@ impl Game {
         swap(&mut self.ui_out, ui_out);
         swap(&mut self.who, who);
         swap(&mut self.shows, shows);
-        swap(&mut self.arms, arms);
-        self.arms.keep_numbering(arms);
         swap(&mut self.gear, gear);
         swap(&mut self.charge, charge);
         swap(&mut self.client, client);

@@ -150,7 +150,7 @@ fn nothing_without_the_mod() {
 fn every_recipe_is_listed() {
     let t = recipe_table();
     let uids: Vec<_> = t.iter().map(|c| c.uid).collect();
-    assert_eq!(uids, ["crafting", "stonecutting", "smelting", "campfire", "compost", "smelting_fuel", "anvil", "freezer_solidifying", "microwave_heating", "toaster_heating", "oven_baking", "frying_pan_cooking", "grill_cooking", "cutting_board_slicing", "cutting_board_combining", "workbench_constructing", "printing"]); // 高炉、烟熏炉游戏里没有
+    assert_eq!(uids, ["crafting", "stonecutting", "smelting", "campfire", "compost", "smelting_fuel", "anvil", "freezer_solidifying", "microwave_heating", "toaster_heating", "oven_baking", "frying_pan_cooking", "grill_cooking", "cutting_board_slicing", "cutting_board_combining", "workbench_constructing"]); // 高炉、烟熏炉游戏里没有
     let id = |n: &str| Stack::named(n, 1).unwrap().id;
     let count = |n: &str, role: Role| t.iter().map(|c| c.list.iter().filter(|e| e.has(id(n), role)).count()).sum::<usize>();
     assert!(count("stick", Role::Out) >= 2 && count("oak_planks", Role::In) > 20 && count("glass", Role::Out) == 1);

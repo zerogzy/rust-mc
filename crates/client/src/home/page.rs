@@ -13,7 +13,7 @@ use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::menu::edit::{Edit, Reply};
 use crate::gui::screen::tooltip;
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::replica::block_entity::BlockEntities;
 
 const WHITE: u32 = 0xFFFF_FFFF;

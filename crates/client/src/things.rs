@@ -354,9 +354,9 @@ impl Scene<'_> {
         if crate::iedyn::frame_survey(out, gui, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
             return;
         }
-        if crate::guns::view::is_solid(item.id) {
-            let at = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * crate::guns::view::display(item.id, "fixed", false);
-            out.solids.push(blockitem::Solid { id: item.id, tag: item.tag, at, light: lit });
+        if crate::modmodels::is_solid(item.id) {
+            let at = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * crate::modmodels::display(&item, modapi::client::render::ItemDisplayContext::Fixed);
+            out.solids.push(blockitem::Solid { stack: item, at, light: lit });
             return;
         }
         let look = if item.name() == "compass" {

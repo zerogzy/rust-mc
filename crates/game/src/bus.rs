@@ -95,7 +95,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand, ticks: 6 }),
             // ftb-essentials-mod（design.md D2）：头三种要动整局游戏或者要翻译，放进 `asks` 由 `Game::answer` 当场做
-            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_)) => lv.asks.push(c),
+            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_) | Cmd::EditMobs(_)) => lv.asks.push(c),
             Cmd::SetHealth(h) => p.vitals.health = h.clamp(0.0, p.vitals.max_health()),
             Cmd::Eat { food, saturation } => {
                 let v = &mut p.vitals;
@@ -134,21 +134,13 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 apply(if done { then } else { or_else }, p, inv, w, lv, note);
             }
             Cmd::Edit(step) => {
-                let mut items = PlayerItems {
-                    armor: inv.armor,
-                    carried: inv.carried,
-                    extra: inv.extra.clone(),
-                    hands_busy: inv.hands.busy,
-                    ..PlayerItems::new(&inv.items, inv.offhand, inv.selected)
-                };
+                let mut items = items_of(inv);
                 let next = edit(w, lv, |edits| {
                     let mut cx = EditCx { edits, player: p, items: &mut items, cmds: Vec::new() };
                     step.run(&mut cx);
                     cx.cmds
                 });
-                inv.items.copy_from_slice(&items.slots[..36]);
-                inv.offhand = items.slots[PlayerItems::OFFHAND];
-                (inv.armor, inv.carried, inv.extra) = (items.armor, items.carried, items.extra);
+                put_items(inv, items);
                 apply(next, p, inv, w, lv, note);
             }
             _ => {}
@@ -158,6 +150,24 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
         edit(w, lv, |e| e.run(blocks));
     }
     inv.hands = lv.hooks.hands(&p.attachments);
+}
+
+/// 物品栏拿给模组改的那一份。
+pub fn items_of(inv: &Inventory) -> PlayerItems {
+    PlayerItems {
+        armor: inv.armor,
+        carried: inv.carried,
+        extra: inv.extra.clone(),
+        hands_busy: inv.hands.busy,
+        ..PlayerItems::new(&inv.items, inv.offhand, inv.selected)
+    }
+}
+
+/// 改完写回来。
+pub(crate) fn put_items(inv: &mut Inventory, items: PlayerItems) {
+    inv.items.copy_from_slice(&items.slots[..36]);
+    inv.offhand = items.slots[PlayerItems::OFFHAND];
+    (inv.armor, inv.carried, inv.extra) = (items.armor, items.carried, items.extra);
 }
 
 /// `SpawnAtPlayer` 最多拆成几个掉落物（每个最多 255 个）；规则里写了离谱的数量时不卡死（vanilla-parity design.md D4）。
@@ -315,6 +325,7 @@ impl crate::Game {
         if !cmds.is_empty() {
             apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
+        self.answer(w);
         self.lv.hooks.address_replies(sender);
     }
 }

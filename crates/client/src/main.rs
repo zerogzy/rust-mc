@@ -18,6 +18,7 @@
 
 extern crate game;
 mod border;
+mod bones;
 mod boxes;
 mod shaderpacks;
 mod skins;
@@ -43,11 +44,13 @@ mod painter;
 mod render_thread;
 mod uploads;
 mod manual;
+mod page;
 mod survey;
 mod projector;
 mod hooks;
 mod java_mods;
 mod modclient;
+mod modmodels;
 mod modconfig;
 mod modframe;
 mod modgeom;
@@ -187,6 +190,8 @@ mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
 #[cfg(test)]
+mod scenario_mod_models;
+#[cfg(test)]
 mod scenario_bridge_seat;
 #[cfg(test)]
 mod scenario_mod_block_entity;
@@ -251,8 +256,6 @@ mod scenario_game_tick_trace;
 #[cfg(test)]
 mod scenario_entity_sync_trace;
 #[cfg(test)]
-mod scenario_game_mods_trace;
-#[cfg(test)]
 mod scenario_game_tick;
 #[cfg(test)]
 mod scenario_global_state;
@@ -315,6 +318,8 @@ mod scenario_farmers_dislikes;
 #[cfg(test)]
 mod scenario_payloads_net;
 #[cfg(test)]
+mod scenario_pointblank;
+#[cfg(test)]
 mod scenario_net_screens;
 #[cfg(test)]
 mod scenario_net_computers;
@@ -326,6 +331,7 @@ mod modeswitch;
 mod modkey_play;
 mod modkeys;
 mod sound;
+use modapi::client::client_frame::HotbarInput;
 use game::inventory;
 mod curio;
 mod outfit;
@@ -397,7 +403,6 @@ mod scenario_camera_controller;
 mod scenario_player_extension;
 #[cfg(test)]
 mod scenario_mod_worn;
-mod guns;
 mod chat_commands;
 mod dialogs;
 #[cfg(test)]
@@ -629,7 +634,7 @@ struct App {
     packs_play: Option<packs_view::Play>,
     /// 皮肤大图；没有官方 jar 时没有。
     wardrobe: Option<skins::Wardrobe>,
-    /// 拿枪的手现在用的皮肤。
+    /// 模组画的手（拿枪时）现在用的皮肤。
     own_skin: Option<Arc<account::Image>>,
     /// 别的玩家这一帧的外观。
     looks: people::Looks,
@@ -1640,7 +1645,7 @@ impl App {
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
-            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(self.modkey_shot()).or(self.roofs_shot()).or(guns_shot(self.args.ui_test.as_deref())) { t } else if self.args.out.is_some() { 60 } else { 40 }
+            && self.camera.game.ticks >= if let Some(t) = shader_view::shot_after(self.args.ui_test.as_deref()).or(packs_view::shot_after(self.args.ui_test.as_deref())).or(self.commands_terrain_shot()).or(self.commands_shot()).or(self.modkey_shot()).or(self.roofs_shot()) { t } else if self.args.out.is_some() { 60 } else { 40 }
         {
             self.shot_asked = true;
             self.renderer.as_mut().unwrap().want_shot();
@@ -1741,12 +1746,6 @@ impl App {
                 el.exit();
             }
         }
-        if self.load_done.is_some()
-            && let Some(m) = self.args.ui_test.clone()
-            && let Some(m) = m.strip_prefix("guns:")
-        {
-            self.guns_scene(m);
-        }
         if self.camera.game.ticks >= 60
             && let Some(m) = self.home_open.take()
         {
@@ -1773,7 +1772,7 @@ impl App {
             g.mouse = if self.camera.game.ticks < 130 { (x + 30.0 + i as f32 * 46.0, y + 30.0) } else { (x + 128.0, y + 78.0) };
             let mut out = Vec::new();
             if (i == 0) == (self.camera.game.ticks >= 130) || self.camera.game.ticks == 120 {
-                p.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), guns::ui::In::Down(0, false), 0.0, &mut || None, &mut out);
+                p.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), page::In::Down(0, false), &mut || None, &mut out);
             }
             g.page = Some(p);
         }
@@ -1890,13 +1889,13 @@ impl App {
         if let Some(off) = self.camera.projector.take()
             && let Some(s) = *self.camera.game.inv.hand(off)
         {
-            self.open_page(guns::ui::Page::Projector(Box::new(projector::ProjectorPage::new(off, s))));
+            self.open_page(page::Page::Projector(Box::new(projector::ProjectorPage::new(off, s))));
         }
         if let Some(tag) = self.camera.survey.take()
             && let Some(sim::tech::ItemData::Survey(d)) = sim::tech::item_data(tag)
             && let Some(p) = survey::SurveyPage::new(d)
         {
-            self.open_page(guns::ui::Page::Survey(Box::new(p)));
+            self.open_page(page::Page::Survey(Box::new(p)));
         }
         // 权威一侧这几刻里开了随身界面、关了容器
         self.take_opened();
@@ -2082,22 +2081,21 @@ impl App {
             _ => [0.0; 2],
         };
         let aspect = self.renderer.as_ref().map_or(16.0 / 9.0, |r| r.extent().0 as f32 / r.extent().1.max(1) as f32);
-        // 枪：手里的、别人看到的、地上的、飞着的
-        let mut paint = guns::look::Paint::default();
-        paint.f.uploads = guns::look::uploads();
-        let hand_fov = if first_person { self.camera.guns.hand_fov().to_radians() } else { 70f32.to_radians() };
+        // 模组的骨骼模型：地上的、别人手里的、手里的
+        let mut paint = bones::Paint::default();
+        paint.f.uploads = bones::uploads();
+        let mut hand_fov = 70f32.to_radians();
         {
-            use guns::look::Layer;
-            let cam = guns::view::Cam { pos: cam_pos, view: camera.view, clip: camera.view_proj(aspect), fov: camera.fov_y, hand_fov, aspect, pt: self.camera.pt(), light: eye_light };
-            let g = &mut self.camera.guns;
+            use bones::Layer;
+            use modapi::client::models::{ModelCamera, ModelLayer, Models, RenderModels};
             for s in entities.solids.drain(..).filter(|s| s.at.w_axis.truncate().length_squared() < 4096.0) {
-                guns::view::solid(&mut paint, Layer::World, s.id, s.tag, &s.at, s.light);
+                modmodels::solid(&mut paint, ModelLayer::World, &s);
                 if shadow.is_some() {
-                    guns::view::solid(&mut paint, Layer::Shadow, s.id, s.tag, &s.at, s.light);
+                    modmodels::solid(&mut paint, ModelLayer::Shadow, &s);
                 }
             }
             for s in shadow_entities.solids.drain(..) {
-                guns::view::solid(&mut paint, Layer::Shadow, s.id, s.tag, &s.at, s.light);
+                modmodels::solid(&mut paint, ModelLayer::Shadow, &s);
             }
             // 身上的护甲（模组画的 GeckoLib 模型）
             let white = [1.0, 1.0, 1.0, 0.0];
@@ -2110,20 +2108,34 @@ impl App {
             for g in shadow_entities.geos.drain(..) {
                 paint.piece(Layer::Shadow, &g.look, g.look.texture, &glam::Mat4::IDENTITY, &g.mats, &g.show, g.light, white, false);
             }
-            if first_person && shown {
-                g.draw_first(&mut paint, &cam);
+            let clip = camera.view_proj(aspect);
+            let hooks = self.camera.game.lv.hooks.clone();
+            let bus = modapi::client::event::ClientBus::of(&hooks);
+            if bus.has::<RenderModels>() {
+                let st = &self.streamer;
+                let light_at = |p: glam::DVec3| {
+                    let (s, b) = st.light_at(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+                    [s as f32 / 15.0, b as f32 / 15.0]
+                };
+                let (w, h) = self.renderer.as_ref().map_or((16, 9), |r| r.extent());
+                let scale = self.gui.as_ref().map_or(1, |g| g.scale) as f32;
+                let mut ev = Models {
+                    player: &modclient::ClientPlayer::new(&self.camera.game.player, &self.camera.game.inv),
+                    partial_tick: self.camera.pt(),
+                    camera: ModelCamera { pos: cam_pos, view: camera.view, clip, fov: camera.fov_y, aspect, light: eye_light },
+                    first_person: first_person && shown,
+                    hands: hands.or(grip),
+                    body_seen: hands.is_some(),
+                    shadows: shadow.is_some(),
+                    hand_fov,
+                    gui: [w as f32 / scale, h as f32 / scale],
+                    light_at: &light_at,
+                    canvas: &mut paint,
+                };
+                bus.fire::<RenderModels>(&mut ev);
+                hand_fov = ev.hand_fov;
             }
-            if let Some(h) = hands {
-                g.draw_third(&mut paint, &cam, h, eye_light, shadow.is_some(), true);
-            } else if let Some(h) = grip {
-                g.draw_third(&mut paint, &cam, h, eye_light, true, false);
-            }
-            let st = &self.streamer;
-            g.draw_world(&mut paint, &cam, shadow.is_some(), |p| {
-                let (s, b) = st.light_at(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-                [s as f32 / 15.0, b as f32 / 15.0]
-            });
-            border::draw(&mut paint, &self.camera.game.lv.border, cam_pos, &cam.clip, cam.pt, (self.view * 16) as f64, START.elapsed().as_millis());
+            border::draw(&mut paint, &self.camera.game.lv.border, cam_pos, &clip, self.camera.pt(), (self.view * 16) as f64, START.elapsed().as_millis());
         }
         let mut glass = self.glass.collect(&camera, aspect);
         let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
@@ -2237,11 +2249,12 @@ impl App {
             }
             let mut wide = None;
             if first_person && !self.hide_gui && self.camera.game.player.mode != GameMode::Spectator {
-                if self.camera.guns.operable().is_some() {
-                    wide = self.camera.guns.crosshair().filter(|_| self.gui.as_ref().is_some_and(|g| g.page.is_none()));
-                    flags |= (wide.is_some() as u32) << 3;
-                } else {
-                    flags |= 2;
+                let mut ev = modapi::client::client_frame::Crosshair { player: &me, screen_open: self.gui.as_ref().is_some_and(|g| g.page.is_some()), hidden: false, spread: None };
+                modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks).fire::<modapi::client::client_frame::RenderCrosshair>(&mut ev);
+                match (ev.hidden, ev.spread) {
+                    (true, _) => {}
+                    (false, None) => flags |= 2,
+                    (false, s) => (wide, flags) = (s, flags | 1 << 3),
                 }
             }
             // 夜视（GameRenderer.getNightVisionScale）放在小数部分：最后 10 秒一闪一闪
@@ -2377,125 +2390,6 @@ impl App {
         s.held = self.packs.held.values(hands);
         shaderpacks::clock(&mut s);
         s
-    }
-
-    /// 枪：“枪名[,动作…]”，截图检查用。off=副手的枪、with=配件+配件；aim、fire、reload、inspect、walk、third、front、drop；shot=第几刻拍（默认 60，换弹、开界面都在那以后）。
-    fn guns_scene(&mut self, spec: &str) {
-        use guns::{Press, stack};
-        let mut words = spec.split(',');
-        let name = words.next().unwrap_or_default();
-        let words: Vec<_> = words.collect();
-        let of = |k: &str| words.iter().find_map(|w| w.strip_prefix(k));
-        let on = |k: &str| words.contains(&k);
-        let item = |n: &str| sim::item::Stack::named(n, 1).unwrap_or_else(|| panic!("没有 {n}"));
-        let c = &mut self.camera;
-        if self.edit_test.0 == 1 {
-            self.edit_test.0 = 2;
-            c.game.player.set_mode(GameMode::Creative);
-            c.game.player.flying = false;
-            let mut s = item(name);
-            if let Some(w) = of("with=") {
-                stack::change(&mut s, |b| {
-                    for n in w.split('+') {
-                        b.parts.push((*stack::fresh(item(n).id)).clone());
-                    }
-                    b.settle();
-                });
-            }
-            c.game.inv.items[1] = Some(s);
-            c.game.inv.offhand = of("off=").map(item);
-            if on("third") || on("front") {
-                c.cycle_camera();
-            }
-            if on("front") {
-                c.cycle_camera();
-            }
-            let p = c.game.player.pos.floor().as_ivec3();
-            let wall = world::reg().default_of("oak_planks").unwrap();
-            for x in -5..6 {
-                for y in 0..5 {
-                    self.streamer.set_block(p.x + x, p.y + y, p.z + 14, wall);
-                }
-            }
-            if on("cows") {
-                for x in -1..2 {
-                    c.game.mobs.spawn(sim::mob::Kind::Cow, c.game.player.pos + glam::DVec3::new(x as f64 * 1.6, 0.0, 6.0), false, false);
-                }
-            }
-            if on("drop") {
-                for (k, n) in [name, "ammo556", "grenade", "acog", "ak47", "printer"].into_iter().enumerate() {
-                    let at = c.game.player.pos + glam::DVec3::new(k as f64 * 0.9 - 2.2, 0.3, 2.4);
-                    c.game.drops.spawn_item(at, glam::DVec3::ZERO, item(n), 3000);
-                }
-            }
-            self.edit_test.3 = Some(Instant::now());
-        }
-        let t = self.edit_test.3.map_or(0.0, |t| t.elapsed().as_secs_f32());
-        let was = std::mem::replace(&mut self.edit_test.1, t);
-        let mut at = |s: f32, k: &str, p: Press| {
-            if on(k) && was < s && t >= s {
-                c.guns.press(p);
-            }
-        };
-        at(3.5, "aim", Press::Right(true));
-        at(3.5, "reload", Press::Reload);
-        at(3.5, "inspect", Press::Inspect);
-        at(4.5, "fire", Press::Left(true));
-        at(8.0, "late", Press::Left(true));
-        if on("walk") {
-            c.act(Act::Forward, t > 3.5);
-        }
-        // 改枪界面；打印机：print=第几条配方（创造也要材料，先给够）
-        let opened = self.gui.as_ref().is_some_and(|g| g.page.is_some());
-        if on("parts") && t > 3.5 && !opened {
-            for (k, n) in ["acog", "ak_suppressor", "m203launcher", "stubbygrip"].into_iter().enumerate() {
-                self.camera.game.inv.items[10 + k * 3] = sim::item::Stack::named(n, 1);
-            }
-            self.do_act(Act::Attachments);
-            if let Some(g) = self.gui.as_mut() {
-                let h = g.size.1 / 2.0;
-                g.mouse = (g.size.0 / 2.0 - 170.0, h - 125.0 + 37.0);
-            }
-        }
-        if let Some(k) = of("print=") {
-            let at = self.camera.game.player.pos.floor().as_ivec3() + glam::IVec3::new(-1, 0, 3);
-            if self.edit_test.0 == 2 {
-                self.edit_test.0 = 3;
-                for (i, n) in ["printer", "workstation"].into_iter().enumerate() {
-                    let id = world::reg().with(world::reg().default_of(n).unwrap(), "facing", "north");
-                    interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(at + glam::IVec3::X * 2 * i as i32, id));
-                }
-            }
-            if k != "no" && !opened && self.camera.guns.printers.at(at) == Some(guns::printer::At::Idle) {
-                for (i, (n, c)) in guns::data::data().prints[k.parse::<usize>().unwrap()].need.iter().enumerate() {
-                    self.camera.game.inv.items[10 + i] = guns::ui::choices(n)[0].with((*c).min(64) as u8);
-                }
-                self.open_block(sim::uses::Menu::Print(at));
-            }
-            if opened && let Some(g) = self.gui.as_mut() {
-                let [l, u] = [((g.size.0 - 312.0) / 2.0).floor(), ((g.size.1 - 151.0) / 2.0).floor()];
-                let k: usize = k.parse().unwrap();
-                // 靠后的配方先滚到看得见
-                let down = (k / 6).saturating_sub(6);
-                let mut click = |g: &mut gui::Gui, x: f32, y: f32, roll: usize| {
-                    g.mouse = (l + x, u + y);
-                    let mut page = g.page.take().unwrap();
-                    let mut out = Vec::new();
-                    for e in [guns::ui::In::Wheel(-(roll as f32)), guns::ui::In::Down(0, false)] {
-                        page.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, self.camera.guns.now, &mut || None, &mut out);
-                    }
-                    g.page = Some(page);
-                    out
-                };
-                let out = match self.edit_test.0 {
-                    3 => click(g, 12.0 + (k % 6) as f32 * 18.0, 22.0 + (k / 6 - down) as f32 * 18.0, down),
-                    4 if on("make") => click(g, 270.0, 125.0, 0),
-                    _ => Vec::new(),
-                };
-                self.edit_test.0 = (self.edit_test.0 + 1).min(9);
-                self.page_out(out);
-            }
-        }
     }
 
     /// 火把、蜡烛、箱盖、潜影盒、钟。
@@ -2640,7 +2534,6 @@ impl App {
         use inventory::Stack;
         let st = |n: &str| Stack::named(n, 1);
         let c = &mut self.camera;
-        let gun = |n: &str| st(n).map(|s| Stack { tag: guns::stack::tag(&guns::stack::fresh(s.id)), ..s });
         let mut paper = sim::map::Map::new(0.0, 0.0, 0);
         let edit = WorldEdit(&mut self.streamer, &self.lod);
         (0..16).for_each(|_| paper.update(&interact::Sight(&edit), c.game.player.pos));
@@ -2648,10 +2541,10 @@ impl App {
         let map = st("filled_map").map(|s| Stack { tag, ..s });
         // 要 `--mods curios`，没装时没有这些格子
         c.game.inv.extra.install(&sim::hooks::SlotTable::of(&hooks::shared()));
-        for (d, s) in c.game.inv.extra.slots.iter_mut().zip([if what == "wings" { st("elytra") } else { gun("ak47") }, gun("glock17"), map, st("compass"), st("clock")]) {
+        for (d, s) in c.game.inv.extra.slots.iter_mut().zip([if what == "wings" { st("elytra") } else { st("pointblank:ak47") }, st("pointblank:glock17"), map, st("compass"), st("clock")]) {
             *d = s;
         }
-        c.game.inv.items[..5].copy_from_slice(&[st("elytra"), gun("m1911a1"), gun("awm"), st("clock"), st("stone")]);
+        c.game.inv.items[..5].copy_from_slice(&[st("elytra"), st("pointblank:m1911a1"), st("pointblank:awm"), st("clock"), st("stone")]);
         c.game.player.set_mode(if what == "creative" { GameMode::Creative } else { GameMode::Survival });
         c.game.player.flying = false;
         c.game.inv.selected = 4;
@@ -4246,7 +4139,7 @@ impl App {
             && let Some(sim::tech::ItemData::Survey(d)) = sim::tech::item_data(tag)
             && let Some(p) = survey::SurveyPage::new(d)
         {
-            self.open_page(guns::ui::Page::Survey(Box::new(p)));
+            self.open_page(page::Page::Survey(Box::new(p)));
         }
         // 通用机械（只留终极线缆 / 管道 / 物流管道、终极能量立方、终极流体储罐、太阳能发电机）：
         // 立方 → 线缆 → 立方；储罐（装水）；管道一排；太阳能发电机；箱子 → 物流管道 → 箱子
@@ -4312,7 +4205,7 @@ impl App {
                 let s = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
                 self.camera.game.inv.items[self.camera.game.inv.selected] = s;
                 if let Some(s) = s {
-                    self.open_page(guns::ui::Page::Projector(Box::new(projector::ProjectorPage::new(false, s))));
+                    self.open_page(page::Page::Projector(Box::new(projector::ProjectorPage::new(false, s))));
                 }
             }
         }
@@ -4771,7 +4664,7 @@ impl App {
         let skin = w.skin(&me, login.server(), false);
         self.camera.hands.look = w.look(&skin, self.options.model_part(options::CAPE));
         if let Some(i) = w.body(&skin).filter(|i| self.own_skin.as_ref().is_none_or(|o| !Arc::ptr_eq(o, i))) {
-            guns::look::set_skin(&w.key(&skin), || gfx::ModelTexture { width: i.width, height: i.height, pixels: i.pixels.clone() });
+            bones::set_skin(&w.key(&skin), || gfx::ModelTexture { width: i.width, height: i.height, pixels: i.pixels.clone() });
             self.own_skin = Some(i);
         }
         let r = &self.camera.replica;
@@ -4841,17 +4734,10 @@ impl App {
         self.post_effects();
         self.page_frame(dt as f64);
         if let (Some((input, _)), Some(g), Some(r)) = (scene.as_mut(), self.gui.as_mut(), self.renderer.as_ref()) {
-            // 改枪、打印机界面里立体的枪，标枪的瞄准画面
+            // 模组界面里立体的东西
             let (w, h) = r.extent();
-            let size = (w as f32 / g.scale as f32, h as f32 / g.scale as f32);
-            let c = &self.camera;
-            let mut paint = guns::look::Paint { f: std::mem::take(&mut input.models) };
-            if let Some(mut p) = g.page.take() {
-                p.draw_model(g, &c.game.inv, &mut paint, size, c.guns.now);
-                g.page = Some(p);
-            } else if c.camera_type == camera::CameraType::FirstPerson {
-                guns::ui::scope(&c.guns, &mut paint, size, c.pt());
-            }
+            let mut paint = bones::Paint { f: std::mem::take(&mut input.models) };
+            self.ui.render_models(&mut paint, w as f32 / g.scale as f32, h as f32 / g.scale as f32);
             input.models = paint.f;
         }
 
@@ -4886,7 +4772,7 @@ impl App {
         }
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
-                let covered = self.hide_gui || g.page.is_some() || self.camera.camera_type == camera::CameraType::FirstPerson && guns::ui::through_scope(&self.camera.guns);
+                let covered = self.hide_gui || g.page.is_some();
                 if frame_event {
                     let mut l = frame_level!(g);
                     modframe::fire::<modapi::client::frame::RenderFramePre>(bus, l.as_mut().map(|l| l as _), dt, covered);
@@ -4907,16 +4793,13 @@ impl App {
                 let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.replica.level.clock.now()) * 64.0 + 0.5) as usize % 64 };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
-                    let scoped = first_person && guns::ui::through_scope(&self.camera.guns);
                     let state = gui::hudwalk::HudState {
                         player: p,
                         inv: &self.camera.game.inv,
                         level: Some(&level),
                         partial_tick: self.camera.pt(),
                         hidden: self.hide_gui,
-                        scoped,
                         first_person,
-                        no_hotbar: matches!(g.page, Some(guns::ui::Page::Parts(_))),
                         no_chat: g.screen.is_some() || g.page.is_some(),
                         ticks: self.camera.game.ticks,
                         sleep,
@@ -4945,8 +4828,7 @@ impl App {
                 }
                 g.shift = self.shift;
                 g.ctrl = self.ctrl;
-                let scoped = self.camera.camera_type == camera::CameraType::FirstPerson && guns::ui::through_scope(&self.camera.guns);
-                if self.in_world && !self.hide_gui && !scoped {
+                if self.in_world && !self.hide_gui {
                     if !walk {
                         let me = modclient::ClientPlayer { level: Some(&level), ..modclient::ClientPlayer::new(p, &self.camera.game.inv) };
                         g.draw_hud_layers(&mut cv, &me, content, self.camera.pt(), self.hide_gui);
@@ -4974,7 +4856,7 @@ impl App {
                             }
                         }
                     }
-                    if !walk && !matches!(g.page, Some(guns::ui::Page::Parts(_))) {
+                    if !walk {
                         g.contextual(&mut cv, p);
                         g.hud_boss_bars(&mut cv);
                         g.hud_sidebar(&mut cv);
@@ -4985,13 +4867,6 @@ impl App {
                         let mut chat = std::mem::take(&mut g.chat);
                         chat.draw(g, &mut cv, self.camera.game.ticks, self.camera.pt());
                         g.chat = chat;
-                    }
-                    if !spectator && g.page.is_none() {
-                        let view = WorldView(&self.streamer);
-                        let usable = |p: glam::IVec3| guns::ui::usable(sim::Blocks::block(&view, p.x, p.y, p.z));
-                        let aims = self.camera.guns.armed(&self.camera.game.inv) && g.screen.is_none() && self.camera.frame_hit(&view).is_some_and(|h| usable(h.pos));
-                        let key = aims.then(|| options::bind_name(self.options.bind(Act::Interact), &|k| g.tr(k)));
-                        guns::ui::hud(&self.camera.guns, g, &mut cv, &self.camera.game.inv, key.as_deref());
                     }
                 }
                 if self.in_world && !walk {
@@ -5015,11 +4890,7 @@ impl App {
                     g.sign = Some(s);
                 }
                 if let Some(mut s) = g.page.take() {
-                    let at = match &s {
-                        guns::ui::Page::Print(p) => self.camera.guns.printers.at(p.pos),
-                        _ => None,
-                    };
-                    s.draw(g, &mut cv, &self.camera.game.inv, self.camera.guns.now, at);
+                    s.draw(g, &mut cv, &self.camera.game.inv);
                     g.page = Some(s);
                 }
                 if let Some(mut sc) = g.screen.take() {
@@ -5997,10 +5868,17 @@ impl App {
         self.camera.game.act(a, &mut WorldEdit(&mut self.streamer, &self.lod));
     }
 
-    /// 换到快捷栏第几格（拿着枪的先收枪，收好才换）。
-    fn hotbar(&mut self, n: usize) {
-        if let Some(n) = self.camera.guns.select(&self.camera.game.inv, n) {
-            self.camera.game.act(::game::Action::SetCarriedItem { slot: n as i16 }, &mut WorldEdit(&mut self.streamer, &self.lod));
+    /// 换到快捷栏第几格。
+    fn hotbar(&mut self, input: HotbarInput) {
+        let c = &mut self.camera;
+        let selected = c.game.inv.selected;
+        let slot = match input {
+            HotbarInput::Slot(n) => n,
+            HotbarInput::Scroll(n) => (selected as i32 + n).rem_euclid(9) as usize,
+            HotbarInput::SwapHands => return,
+        };
+        if !c.hotbar_taken(input) {
+            modmodels::select_slot(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod), slot);
         }
     }
 
@@ -6021,28 +5899,11 @@ impl App {
                 let c = &mut self.camera;
                 let at = c.game.player.pos;
                 match Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)).look(|e, _| e.rack_nearest(at)) {
-                    Some(p) => self.open_page(guns::ui::Page::Rack(Box::new(kgrack::Shortcut::new(p, key)))),
+                    Some(p) => self.open_page(page::Page::Rack(Box::new(kgrack::Shortcut::new(p, key)))),
                     None => (c.say, c.say_args) = (Some("message.kaleidoscope_grilling.rack_not_found"), Vec::new()),
                 }
             }
-            Act::DrawBack | Act::DrawBelt | Act::Drop | Act::SwapHands if playing && self.camera.game.inv.hands.busy => {}
-            Act::DrawBack | Act::DrawBelt if playing => {
-                let c = &mut self.camera;
-                let slot = if a == Act::DrawBack { ::game::extra::BACK } else { ::game::extra::BELT };
-                let Some(k) = c.game.inv.extra.table().index(slot) else { return };
-                if c.guns.holster(&c.game.inv, k) {
-                    if c.game.inv.clone().draw(k) {
-                        c.local.gun(::game::guns::GunAct::Holster { slot: k }, &mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod));
-                    } else if let Some(g) = &mut self.gui {
-                        g.message = (g.tr("curios.full"), 60);
-                    }
-                }
-            }
-            Act::Attachments if playing => {
-                if self.camera.game.inv.selected_stack().is_some_and(|s| guns::ui::stands(&s)) {
-                    self.open_page(guns::ui::Page::Parts(guns::ui::Parts::new()));
-                }
-            }
+            Act::Drop | Act::SwapHands if playing && self.camera.game.inv.hands.busy => {}
             Act::Drop if playing => {
                 // 丢出手上的：Ctrl 整组，否则 1 个；挥手。丢出事件（mod-interaction-events D7）在权威一侧
                 if self.camera.game.inv.selected_stack().is_some() {
@@ -6052,10 +5913,7 @@ impl App {
             }
             Act::SwapHands if playing => {
                 // 主副手交换
-                let c = &mut self.camera;
-                if c.guns.operable().is_some() {
-                    c.guns.press(guns::Press::Swap);
-                } else if guns::off_ok(c.game.inv.selected_stack()) {
+                if !self.camera.hotbar_taken(HotbarInput::SwapHands) {
                     self.key_act(PlayerAct::SwapItemWithOffhand);
                 }
             }
@@ -6084,7 +5942,7 @@ impl App {
             Act::Stats => {} // 松开才切，见 `debug_key`
             _ => {
                 if let Some(n) = a.hotbar() {
-                    self.hotbar(n);
+                    self.hotbar(HotbarInput::Slot(n));
                 }
             }
         }
@@ -6174,14 +6032,6 @@ impl App {
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
-        if let sim::uses::Menu::Print(p) = m {
-            // 还没打开好：按了没反应（原版也是）
-            if self.camera.guns.printers.at(p) == Some(guns::printer::At::Idle) {
-                let page = guns::ui::Page::Print(Box::new(guns::ui::Print::new(p, g)));
-                self.open_page(page);
-            }
-            return;
-        }
         let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
         {
             use home::page::{HomePage, Name, Paint};
@@ -6205,7 +6055,7 @@ impl App {
                 _ => None,
             };
             if let Some(page) = page {
-                return self.open_page(guns::ui::Page::Home(Box::new(page)));
+                return self.open_page(page::Page::Home(Box::new(page)));
             }
         }
         if let sim::uses::Menu::Sign(p, back) = m {
@@ -6222,8 +6072,8 @@ impl App {
         self.update_cursor();
     }
 
-    /// 打开改枪、打印机的界面。
-    fn open_page(&mut self, page: guns::ui::Page) {
+    /// 打开整页的界面。
+    fn open_page(&mut self, page: page::Page) {
         let Some(g) = self.gui.as_mut() else { return };
         g.page = Some(page);
         self.camera.release_all();
@@ -6252,26 +6102,24 @@ impl App {
     fn open_manual(&mut self) {
         let mut m = self.manual.take().unwrap_or_else(|| Box::new(manual::Manual::new()));
         m.reopen();
-        self.open_page(guns::ui::Page::Manual(m));
+        self.open_page(page::Page::Manual(m));
     }
 
     fn close_page(&mut self) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
-        let mut out = Vec::new();
-        p.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), &mut out);
-        if let guns::ui::Page::Home(h) = &mut p
+        p.close(&mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)));
+        if let page::Page::Home(h) = &mut p
             && let home::page::HomePage::Cc(c) = &mut **h
         {
             c.release();
             cc_send(c, &mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod));
         }
-        if self.camera.remote() && matches!(p, guns::ui::Page::Home(_) | guns::ui::Page::Print(_)) {
+        if self.camera.remote() && matches!(p, page::Page::Home(_)) {
             self.key_ui(UiAct::ClosePage);
         }
-        if let guns::ui::Page::Manual(m) = p {
+        if let page::Page::Manual(m) = p {
             self.manual = Some(m);
         }
-        self.page_out(out);
         self.update_cursor();
         self.set_grab(true);
         self.hold_pressed();
@@ -6280,20 +6128,15 @@ impl App {
     fn page_frame(&mut self, dt: f64) {
         let Some(mut p) = self.gui.as_mut().and_then(|g| g.page.take()) else { return };
         let c = &mut self.camera;
-        let at = match &p {
-            guns::ui::Page::Print(p) => c.guns.printers.at(p.pos),
-            _ => None,
-        };
         let mut out = Vec::new();
-        if let guns::ui::Page::Rack(r) = &mut p {
+        if let page::Page::Rack(r) = &mut p {
             let q = r.pos;
             let here = sim::level::kind(sim::Blocks::block(&WorldView(&self.streamer), q.x, q.y, q.z)) == sim::level::Kind::KgRack;
             if !r.frame(&c.game.inv, &c.game.lv, here && (q.as_dvec3() + 0.5).distance_squared(c.game.player.pos) <= 64.0, dt) {
-                out.push(guns::ui::Out::Close);
+                out.push(page::Out::Close);
             }
         }
-        p.frame(&mut Port::new(&mut c.game, &mut WorldEdit(&mut self.streamer, &self.lod)), c.guns.now, dt, at, &mut out);
-        if let guns::ui::Page::Home(h) = &mut p {
+        if let page::Page::Home(h) = &mut p {
             let w = WorldView(&self.streamer);
             h.frame(&c.replica.block_entities, &|p| sim::Blocks::block(&w, p.x, p.y, p.z), c.replica.level.clock.now(), dt, &mut out);
             if let home::page::HomePage::Cc(q) = &mut **h {
@@ -6308,15 +6151,11 @@ impl App {
     }
 
     /// 界面要做的事。
-    fn page_out(&mut self, out: Vec<guns::ui::Out>) {
-        use guns::ui::Out;
+    fn page_out(&mut self, out: Vec<page::Out>) {
+        use page::Out;
         for o in out {
             match o {
                 Out::Sound(n) => self.fx.sounds.play(options::SND_PLAYER, n, None, 1.0, 1.0),
-                Out::Craft(p, on) => {
-                    let now = self.camera.guns.now;
-                    self.camera.guns.printers.craft(p, now, on);
-                }
                 Out::Copy(t) => {
                     if let Some(es) = self.egui_state.as_mut().filter(|_| !t.is_empty()) {
                         es.set_clipboard_text(t);
@@ -6357,9 +6196,9 @@ impl App {
         Some(d)
     }
 
-    /// 改枪、打印机界面的输入。返回 true = 用掉了。
+    /// 整页界面的输入。返回 true = 用掉了。
     fn page_input(&mut self, event: &WindowEvent) -> bool {
-        use guns::ui::{In, Page};
+        use page::{In, Page};
         let Some(g) = self.gui.as_mut() else { return false };
         let Some(mut page) = g.page.take() else { return false };
         let mut close = false;
@@ -6386,8 +6225,7 @@ impl App {
                         self.page_out(out);
                         return true;
                     }
-                    let shut = matches!(page, Page::Parts(_)) && !k.repeat && (acts.contains(&Act::Inventory) || acts.contains(&Act::Attachments));
-                    close = code == KeyCode::Escape || shut;
+                    close = code == KeyCode::Escape;
                     Some(if close { In::Move } else { In::Key(code, k.text.as_deref(), self.shift, self.ctrl) })
                 }
                 PhysicalKey::Code(code) if k.state == ElementState::Released => Some(In::Release(code)),
@@ -6401,7 +6239,7 @@ impl App {
         if let Some(e) = e {
             let es = &mut self.egui_state;
             let paste = &mut || es.as_mut().and_then(|s| s.clipboard_text());
-            page.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, self.camera.guns.now, paste, &mut out);
+            page.input(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)), e, paste, &mut out);
         }
         g.page = Some(page);
         self.page_out(out);
@@ -6411,17 +6249,11 @@ impl App {
         e.is_some()
     }
 
-    /// 不走容器的界面（打印机、口袋电脑、工作站页、告示牌）：方块拆了、走远了就关掉。
+    /// 不走容器的界面（口袋电脑、工作站页、告示牌）：方块拆了、走远了就关掉。
     fn check_screen(&mut self) {
         let Some(g) = self.gui.as_ref() else { return };
-        if let Some(guns::ui::Page::Print(q)) = &g.page {
-            if (q.pos.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
-                self.close_page();
-            }
-            return;
-        }
         // 口袋电脑：拿着的那台换了就关（PocketHolder.isValid）
-        if let Some(guns::ui::Page::Home(h)) = &g.page
+        if let Some(page::Page::Home(h)) = &g.page
             && let home::page::HomePage::Cc(c) = &**h
             && c.pocket
         {
@@ -6431,7 +6263,7 @@ impl App {
             }
             return;
         }
-        if let Some(guns::ui::Page::Home(h)) = &g.page {
+        if let Some(page::Page::Home(h)) = &g.page {
             let p = h.pos();
             let fits = h.fits(sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z));
             if !fits || (p.as_dvec3() + 0.5).distance(self.camera.game.player.pos) > 8.0 {
@@ -7171,8 +7003,9 @@ impl App {
                     (self.camera.say, self.camera.say_args) = (Some(k), Vec::new());
                     return;
                 }
-                let to = (self.camera.guns.heading(&self.camera.game.inv) as i32 - n.signum() as i32 * (n != 0.0) as i32).rem_euclid(9) as usize;
-                self.hotbar(to);
+                if n != 0.0 {
+                    self.hotbar(HotbarInput::Scroll(-n.signum() as i32));
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else { return };
@@ -7343,11 +7176,6 @@ impl sim::Blocks for WorldEdit<'_> {
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
         Some(self.1.ceiling(x, z)?.max(self.0.edit_top(x, z) + 1))
     }
-}
-
-/// `guns:` 视图里写的 shot=。
-fn guns_shot(m: Option<&str>) -> Option<u64> {
-    m?.strip_prefix("guns:")?.split(',').find_map(|w| w.strip_prefix("shot="))?.parse().ok()
 }
 
 impl interact::EditWorld for WorldEdit<'_> {

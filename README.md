@@ -36,6 +36,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\farmers_dislikes` | 农夫琐事2（Farmers Dislikes）：牛猪羊鸡要养熟、要喂，会饿会拉，饲料槽、鸡笼、镰刀、熟肥、牧羊、蜂箱口粮、分份的奶桶，老鼠、麻雀和稻草人；默认不装（`--mods` 里写上才装），不装时动物和种田照原版 | 进 |
 | `mods\sophisticatedbackpacks` | 精妙背包（Sophisticated Backpacks）：五档背包、四十八张升级卡、背包界面和存储设置；默认不装（`--mods` 里写上才装） | 进 |
 | `mods\warbornrenewed` | WarBorn Renewed：头盔、防弹衣、吉利服、夜视仪、望远镜、电子战背包；要和 `curios` 一起装，默认不装 | 进 |
+| `mods\pointblank` | Point Blank：61 把枪、配件、弹药、改枪界面、武器打印机；背上、腰上的格子要 `curios`；默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

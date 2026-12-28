@@ -81,7 +81,6 @@ impl Items {
                 PageKind::Name => Menu::Name,
                 PageKind::Text => Menu::Text,
                 PageKind::Config => Menu::Config,
-                PageKind::Print => Menu::Print,
                 PageKind::Computer => Menu::Computer,
             };
             self.pages.push(of(p.pos.into()));

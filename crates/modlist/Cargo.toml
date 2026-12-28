@@ -31,6 +31,7 @@ effortless = { path = "../../mods/effortless" }
 farmers_dislikes = { path = "../../mods/farmers_dislikes" }
 sophisticatedbackpacks = { path = "../../mods/sophisticatedbackpacks" }
 warbornrenewed = { path = "../../mods/warbornrenewed" }
+pointblank = { path = "../../mods/pointblank" }
 
 [dev-dependencies]
 modtest = { path = "../modtest" }

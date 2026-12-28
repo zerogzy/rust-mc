@@ -258,6 +258,11 @@ impl Remote {
         }
     }
 
+    /// 界面里做的一件事，下一帧发出去。
+    pub(crate) fn act(&mut self, a: ::game::Action) {
+        self.c.game.act(a, &mut WorldEdit(&mut self.st, &self.lod));
+    }
+
     pub(crate) fn pos(&self) -> DVec3 {
         self.c.game.player.pos
     }

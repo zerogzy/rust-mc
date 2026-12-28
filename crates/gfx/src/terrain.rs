@@ -201,7 +201,7 @@ pub struct FrameInput {
     pub entities: Vec<crate::entity::EntityVertex>,
     /// 动物。
     pub mobs: crate::mobs::MobFrame,
-    /// 枪、配件、打印机和它们的特效。
+    /// 骨骼模型（模组画的、物品边框里的）和它们的特效。
     pub models: crate::models::ModelFrame,
     /// 第一人称手的投影矩阵（手的顶点在相机空间里给出时用；原版画手用固定 70° 视野）。
     pub hand_proj: glam::Mat4,

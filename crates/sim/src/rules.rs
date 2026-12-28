@@ -106,12 +106,11 @@ pub fn rules() -> &'static Rules {
 /// 原版和老模块的规则（data/*.json 合在一起）。
 fn base() -> Value {
     let mut j: Value = serde_json::from_str(include_str!("../data/rules.json")).expect("rules.json 坏了");
-    // 枪械和别的老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
+    // 老模组带来的接在原版后面；老模组（world::old）没装的只要标签，别的文件里可能用到
     use world::old::{FOOD, TECH, any};
-    let files: [(&[&str], &str); 5] = [
+    let files: [(&[&str], &str); 4] = [
         // 后来补的原版配方（指南针、时钟、烟花……）
         (&["minecraft"], include_str!("../data/mob_rules.json")),
-        (&["pointblank"], include_str!("../data/gun_rules.json")),
         (&["refurbished_furniture"], include_str!("../data/furniture_rules.json")),
         (FOOD, include_str!("../data/food_rules.json")),
         (TECH, include_str!("../data/tech_rules.json")),

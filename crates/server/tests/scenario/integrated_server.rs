@@ -543,6 +543,7 @@ fn init_ping(r: &mut Registrar) {
         name: Identifier::AIR,
         version: "1".into(),
         optional: true,
+        at_once: false,
         flow: PayloadFlow::Both,
         encode: Arc::new(|_| Err("同进程的不该编码".into())),
         decode: Arc::new(|_| Err("同进程的不该解码".into())),
