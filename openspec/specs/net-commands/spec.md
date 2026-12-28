@@ -7,11 +7,15 @@
 ## Requirements
 
 ### Requirement: 聊天栏的一行走上行包
-聊天栏发出的一行 SHALL 变成上行包交给服务端：`/` 开头的是 `ServerboundChatCommand`，不带 `/`；别的是 `ServerboundChat`。单人时 SHALL 当场办完，不等下一刻。
+聊天栏发出的一行 SHALL 变成上行包交给服务端：`/` 开头的是 `ServerboundChatCommand`，不带 `/`；别的是 `ServerboundChat`。单人时 SHALL 不等下一刻就办；服务端和画面在同一条线程上时，发出的那次调用返回前 SHALL 办完。
 
 #### Scenario: 单人执行命令
-- **WHEN** 允许作弊的单人世界里，从聊天栏发 `/time set 1000`，不走刻
+- **WHEN** 服务端和画面在同一条线程上，允许作弊的单人世界里，从聊天栏发 `/time set 1000`，不走刻
 - **THEN** 世界时间是 1000，客户端收到一条系统消息，翻译键是 `commands.time.set.absolute`
+
+#### Scenario: 在自己的线程上执行命令
+- **WHEN** 服务端在自己的线程上，允许作弊的单人世界里，从聊天栏发 `/time set 1000`
+- **THEN** 服务端的世界时间从 1000 往后走，客户端收到同样的系统消息
 
 #### Scenario: 单人说话
 - **WHEN** 名叫 Alice 的玩家在单人世界里说 `hello`
@@ -83,7 +87,8 @@
 - **THEN** 他先收到没有 `ban`、`give` 的树，再收到两样都有的，再收到都没有的
 
 ### Requirement: 补全读收到的命令树
-客户端 SHALL 只用收到的命令树和玩家列表补全，不问本地的命令引擎。候选要看服务端状态的 SHALL 用 `ServerboundCommandSuggestion` 去问，回答到了更新候选。
+<!-- 「要问服务端的」用户 2026-12-27 23:0x 同意照 17:38 那几条同样改写（规划会话转达）：单人的服务端在自己的线程上时，候选约晚一帧。 -->
+客户端 SHALL 只用收到的命令树和玩家列表补全，不问本地的命令引擎。候选要看服务端状态的 SHALL 用 `ServerboundCommandSuggestion` 去问，回答到了更新候选。单人的服务端和画面在同一条线程上时 SHALL 在同一帧里得到回答；在自己的线程上时 SHALL 收到就办，不等下一刻。
 
 #### Scenario: 本地就知道的
 - **WHEN** 允许作弊，输入 `/gamemode `、`/execute as @s run ti`
@@ -94,8 +99,12 @@
 - **THEN** 候选里有 `Alice`、`Bob` 和 `@a`
 
 #### Scenario: 要问服务端的
-- **WHEN** 允许作弊，输入 `/datapack enable `
+- **WHEN** 服务端和画面在同一条线程上，允许作弊，输入 `/datapack enable `
 - **THEN** 客户端问一次服务端，同一帧里候选有没启用的数据包；接着打这个词的几个字不再问
+
+#### Scenario: 在自己的线程上问服务端
+- **WHEN** 服务端在自己的线程上，允许作弊，输入 `/datapack enable `
+- **THEN** 客户端问一次服务端，回答到了以后候选有没启用的数据包，不再问
 
 #### Scenario: 过时的回答
 - **WHEN** 问了一次还没回答，又改成问别的，然后先收到前一个的回答
