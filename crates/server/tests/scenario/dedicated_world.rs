@@ -1137,3 +1137,72 @@ fn 进度提示只告诉本人() {
     steps(&mut server, &mut [&mut alice, &mut bob], 10);
     assert_eq!((alice.toasts, bob.toasts), (vec!["头一个".to_string()], vec![]));
 }
+
+// ---------------------------------------------------------------- 很多人在线
+
+// crowd-tick / 定位栏的信号一刻只算一次 / 收的人多一倍
+#[test]
+fn locator_signals_are_worked_out_once_per_tick() {
+    use sim::attribute::{WAYPOINT_RECEIVE_RANGE, WAYPOINT_TRANSMIT_RANGE};
+    use sim::commands::EntityId;
+    use sim::commands::display::mob_ranges_computed;
+
+    let dir = TempDir::new("gamemode=creative");
+    let mut server = no_mobs(&dir);
+    let mut a = join(&mut server, &mut [], "Alice", 2);
+    let mut b = join(&mut server, &mut [&mut a], "Bob", 2);
+    on(&mut server, "Alice", |g| {
+        g.mobs.freeze = true;
+        let at = g.player.pos;
+        (0..40).for_each(|i| {
+            g.mobs.spawn(Kind::Cow, at + DVec3::new(i as f64 * 0.25, 0.0, 6.0), true, false);
+        });
+        assert_eq!(g.mobs.list.len(), 40);
+    });
+    // 一刻算了几次
+    let count = |server: &mut DedicatedServer, clients: &mut [&mut Client]| {
+        let was = mob_ranges_computed();
+        step(server, clients);
+        mob_ranges_computed() - was
+    };
+    steps(&mut server, &mut [&mut a, &mut b], 3);
+    let two = count(&mut server, &mut [&mut a, &mut b]);
+    assert!(two >= 40, "前提：40 只牛都看过一遍，看了 {two} 次");
+    let mut c = join(&mut server, &mut [&mut a, &mut b], "Carol", 2);
+    let mut d = join(&mut server, &mut [&mut a, &mut b, &mut c], "Dave", 2);
+    steps(&mut server, &mut [&mut a, &mut b, &mut c, &mut d], 3);
+    assert_eq!(count(&mut server, &mut [&mut a, &mut b, &mut c, &mut d]), two, "收的人多了一倍，算的次数也多了");
+
+    // 谁收得到谁的：一只牛发信号；Carol 旁观，Dave 骑着那只牛，Bob 收不远
+    let out = server.execute_console("attribute @e[type=cow,limit=1] minecraft:waypoint_transmit_range base set 1000");
+    let far = server.execute_console("attribute Bob minecraft:waypoint_receive_range base set 20");
+    let sending: Vec<_> = server.game().mobs.list.iter().filter(|m| m.attribute_value(WAYPOINT_TRANSMIT_RANGE) == 1000.0).map(|m| (m.id, m.pos)).collect();
+    let [cow] = sending[..] else { panic!("前提：正好一只牛发信号：{out:?}") };
+    on(&mut server, "Carol", |g| g.player.mode = GameMode::Spectator);
+    on(&mut server, "Dave", |g| g.ride = Some(cow.0));
+    on(&mut server, "Bob", |g| {
+        g.player.pos = cow.1 + DVec3::new(30.0, 0.0, 0.0);
+        assert_eq!(g.player.attribute_value(WAYPOINT_RECEIVE_RANGE), 20.0, "前提：{far:?}");
+    });
+    let ids: HashMap<u32, String> = server.game().people().map(|p| (p.id, p.me.name.clone())).collect();
+    let signals = server.game().signals();
+    let mut heard = |name: &str| {
+        let mut v: Vec<String> = on(&mut server, name, |g| {
+            let receive = g.player.attribute_value(WAYPOINT_RECEIVE_RANGE);
+            signals
+                .iter()
+                .filter(|s| g.hears(s, receive))
+                .map(|s| match s.who {
+                    EntityId::Player(n) => ids[&n].clone(),
+                    _ => "cow".into(),
+                })
+                .collect()
+        });
+        v.sort();
+        v
+    };
+    assert_eq!(heard("Alice"), ["Bob", "Dave", "cow"], "收不到旁观的人的");
+    assert_eq!(heard("Bob"), Vec::<String>::new(), "收不了那么远");
+    assert_eq!(heard("Carol"), ["Alice", "Bob", "Dave", "cow"], "旁观的人都看得到");
+    assert_eq!(heard("Dave"), ["Alice", "Bob"], "骑着的那只不显示");
+}

@@ -149,8 +149,18 @@ pub struct Waypoint {
     pub style: String,
 }
 
+thread_local! {
+    static RANGED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// 这个线程一共算过几次生物的信号传多远（测试数它）。
+pub fn mob_ranges_computed() -> u64 {
+    RANGED.get()
+}
+
 /// 生物的信号传多远；0 是不发。
 fn mob_range(m: &Mob) -> f64 {
+    RANGED.set(RANGED.get() + 1);
     // 隐身把范围乘 0（`MobEffects.INVISIBILITY`）
     if m.invisible() { 0.0 } else { m.attribute_value(WAYPOINT_TRANSMIT_RANGE) }
 }
@@ -189,22 +199,27 @@ impl Commands {
         }
     }
 
-    /// 玩家的定位栏上有哪些点（`WaypointTransmitter.doesSourceIgnoreReceiver`、`cloneAndAssignStyle`）；一个都没有时不画定位栏。
-    /// `ride` 是玩家骑着的生物，它的点不显示。
-    pub fn waypoints(&self, lv: &Level, p: &Player, mobs: &Mobs, ride: Option<u32>) -> Vec<Waypoint> {
+    /// 哪些生物在发信号：图标、在哪、传多远。和收的人无关，几个人收时算一次就够。
+    pub fn beacons(&self, lv: &Level, mobs: &Mobs) -> Vec<(Waypoint, DVec3, f64)> {
         if !lv.game_rules.on(crate::gamerules::Rule::LOCATOR_BAR) {
             return Vec::new();
         }
-        let receive = p.attribute_value(WAYPOINT_RECEIVE_RANGE);
-        let seen = |m: &&Mob| {
+        let sends = |m: &Mob| {
             let r = mob_range(m);
-            r > 0.0 && (p.mode == GameMode::Spectator || ride != Some(m.id) && m.pos.distance(p.pos) < r.min(receive))
+            (r > 0.0).then(|| {
+                let (color, style) = self.waypoint_icon(EntityId::Mob(m.id));
+                (Waypoint { mob: m.id, color, style }, m.pos, r)
+            })
         };
-        let point = |m: &Mob| {
-            let (color, style) = self.waypoint_icon(EntityId::Mob(m.id));
-            Waypoint { mob: m.id, color, style }
-        };
-        mobs.list.iter().filter(seen).map(point).collect()
+        mobs.list.iter().filter_map(sends).collect()
+    }
+
+    /// 玩家的定位栏上有哪些点（`WaypointTransmitter.doesSourceIgnoreReceiver`、`cloneAndAssignStyle`）；一个都没有时不画定位栏。
+    /// `ride` 是玩家骑着的生物，它的点不显示。
+    pub fn waypoints(&self, lv: &Level, p: &Player, mobs: &Mobs, ride: Option<u32>) -> Vec<Waypoint> {
+        let receive = p.attribute_value(WAYPOINT_RECEIVE_RANGE);
+        let seen = |w: &(Waypoint, DVec3, f64)| p.mode == GameMode::Spectator || ride != Some(w.0.mob) && w.1.distance(p.pos) < w.2.min(receive);
+        self.beacons(lv, mobs).into_iter().filter(seen).map(|w| w.0).collect()
     }
 
     /// 它在定位栏上的颜色（`0xRRGGBB`）和样式。

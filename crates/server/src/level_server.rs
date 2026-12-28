@@ -589,6 +589,7 @@ impl Server {
             game.past.record(&game.mobs);
         }
         let (mine, others, apart) = (self.range(true), self.range(false), self.apart);
+        let signals = ticked.then(|| crate::sync::waypoint::Signals::new(game));
         for p in self.players.iter_mut().filter(|p| !extra || p.connection.is_memory_connection()) {
             let range = if p.connection.is_memory_connection() { mine } else { others };
             let mut seen = std::mem::take(&mut p.seen);
@@ -596,7 +597,7 @@ impl Server {
                 seen.tick();
             }
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked, range);
+                seen.send(g, &p.connection, ticked, range, signals.as_ref());
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     if ticked {

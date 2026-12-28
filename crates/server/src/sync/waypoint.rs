@@ -10,6 +10,7 @@ use glam::DVec3;
 use protocol::codec::byte_buf_codecs::Either;
 use protocol::game::scoreboard::{ClientboundTrackedWaypoint, ClientboundWaypointMoves, WaypointIcon, WaypointMove, WaypointOperation, WaypointStep, WaypointTarget};
 use protocol::{ConnectionHandle, Uuid};
+use sim::attribute::WAYPOINT_RECEIVE_RANGE;
 use sim::commands::EntityId;
 use sim::commands::display::FAR;
 use std::collections::BTreeMap;
@@ -18,6 +19,19 @@ use world::Identifier;
 
 /// 只给方向的，转过这么多弧度才更新（半度）。
 const TURN: f32 = 0.008_726_646;
+
+/// 这一刻谁在发信号，按要发出去的样子备好。发给所有人之前算一次（openspec 变更 crowd-tick）。
+pub struct Signals(Vec<(Signal, u128, WaypointIcon)>);
+
+impl Signals {
+    pub fn new(game: &Game) -> Self {
+        let ready = |s: Signal| {
+            let (id, icon) = (uuid(&s), icon(&s));
+            (s, id, icon)
+        };
+        Self(game.signals().into_iter().map(ready).collect())
+    }
+}
 
 /// 发过的一个。
 struct Sent {
@@ -37,12 +51,13 @@ pub struct Seen {
 
 impl Seen {
     /// 收的人是 `game.id`。
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
-        let signals = game.signals();
-        if signals.is_empty() && self.sent.is_empty() {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest, signals: &Signals) {
+        if signals.0.is_empty() && self.sent.is_empty() {
             return;
         }
-        let now = signals.iter().map(|s| (uuid(game, s.who), icon(s), target(s, game.player.pos, near)));
+        let receive = game.player.attribute_value(WAYPOINT_RECEIVE_RANGE);
+        let his = signals.0.iter().filter(|s| game.hears(&s.0, receive));
+        let now = his.map(|(s, id, icon)| (*id, icon.clone(), target(s, game.player.pos, near)));
         let (whole, moves) = self.diff(now);
         for p in whole {
             let _ = to.send(p);
@@ -110,9 +125,9 @@ fn moved(was: &WaypointTarget, now: &WaypointTarget) -> bool {
 }
 
 /// 客户端知道它是哪个：和 `add_entity` 里给的一样。生物那里给的是线上编号。
-fn uuid(game: &Game, who: EntityId) -> u128 {
-    match who {
-        EntityId::Player(n) => game.people().find(|p| p.id == n).map_or(0, |p| p.me.id()),
+fn uuid(s: &Signal) -> u128 {
+    match s.who {
+        EntityId::Player(_) => s.uuid.unwrap_or(0),
         EntityId::Mob(n) => wire(Class::Mob, n) as u128,
         EntityId::Item(_) | EntityId::Thing(_) => unreachable!("只有活物发信号"),
     }
