@@ -197,7 +197,7 @@ impl Predictor {
         (r, sequence)
     }
 
-    /// 规则在空世界里留下的都不要；手的事件留下画面自己能做的。
+    /// 规则在空世界里留下的都不要；手的事件留下画面自己能做的，包括只看手上那件物品的界面（工程师手册、勘测结果、投影仪）。
     fn discard(&mut self) {
         let (hooks, border, time) = (self.scratch.hooks.clone(), self.scratch.border.clone(), self.scratch.time);
         if !self.scratch.events.is_empty() || !self.scratch.entities.is_empty() {
@@ -205,7 +205,8 @@ impl Predictor {
             (self.scratch.hooks, self.scratch.border, self.scratch.time) = (hooks, border, time);
         }
         self.events.extend(self.hands.events.drain(..).filter(|e| {
-            matches!(e, Event::Placed { .. } | Event::Hit { .. } | Event::Swing | Event::ItemUsed | Event::ResetSwap | Event::Crumbs { .. })
+            let pages = matches!(e, Event::Manual | Event::Survey(_) | Event::Projector(_));
+            pages || matches!(e, Event::Placed { .. } | Event::Hit { .. } | Event::Swing | Event::ItemUsed | Event::ResetSwap | Event::Crumbs { .. })
         }));
     }
 }

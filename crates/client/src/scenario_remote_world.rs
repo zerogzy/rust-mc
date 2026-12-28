@@ -267,6 +267,11 @@ impl Remote {
         self.c.game.player.pos
     }
 
+    /// 电压表指着那一格的读数。
+    pub(crate) fn volt(&mut self, p: glam::IVec3) -> crate::ieoverlay::Volt {
+        crate::ieoverlay::Volt::read(&mut WorldEdit(&mut self.st, &self.lod), &mut self.c.game.lv, &self.c.replica.block_entities, p)
+    }
+
     /// 镜头在哪。
     pub(crate) fn view(&self) -> DVec3 {
         self.c.camera(&crate::WorldView(&self.st)).0

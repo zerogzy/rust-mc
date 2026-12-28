@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sim::level::{BlockEntity, Level};
 use sim::place::Edits;
 use sim::player::GameMode;
-use sim::tech::toolbox::{self, HAND};
+use sim::tech::toolbox::{self, in_hand};
 use sim::uses::Menu;
 use world::BlockId;
 
@@ -151,10 +151,19 @@ impl Game {
         let held = slot.map_or(self.inv.offhand, |i| self.inv.items[i]);
         let (Some(s), Some(id)) = (held, world::id_of("toolbox_block")) else { return false };
         let items = toolbox::contents(&self.lv.packs, &s);
-        self.lv.entities.insert(HAND, BlockEntity { items, title: s.title, ..Default::default() });
-        self.open_menu(Menu::Device(HAND), id, w);
+        let at = toolbox::hand(self.id);
+        self.lv.entities.insert(at, BlockEntity { items, title: s.title, ..Default::default() });
+        self.open_menu(Menu::Device(at), id, w);
         (self.menu.viewed, self.menu.hand, self.menu.held) = (false, slot, Some(self.inv.selected));
         true
+    }
+
+    /// 开着的那只工具箱还在手上：里面的东西每次改完都写回物品，所以两边一样。丢掉了、换成了别的还接着拿的话，
+    /// 东西会变成两份。
+    pub(crate) fn toolbox_there(&self) -> bool {
+        let held = self.menu.hand.map_or(self.inv.offhand, |i| self.inv.items[i]).filter(|s| s.name() == "toolbox");
+        let open = self.lv.entities.get(&toolbox::hand(self.id));
+        held.zip(open).is_some_and(|(s, b)| toolbox::contents(&self.lv.packs, &s) == b.items)
     }
 
     /// 容器和界面的动作。
@@ -269,16 +278,20 @@ impl Game {
 
     /// 照现在的样子抄一份，动一动，把变了的格子写回去，再办要办的事。
     fn menu_do(&mut self, w: &mut impl EditWorld, f: impl FnOnce(&mut Container, &mut Inventory, &mut Level)) {
+        // 同一刻里先丢掉工具箱再点它的格子：还没轮到 `menu_fits` 关掉
+        if self.menu.menu.is_some_and(|m| in_hand(m.pos())) && !self.toolbox_there() {
+            return;
+        }
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
         let block = edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
-            c.menu.map_or(world::AIR, |m| if m.pos() == HAND { c.state } else { e.get(m.pos()) })
+            c.menu.map_or(world::AIR, |m| if in_hand(m.pos()) { c.state } else { e.get(m.pos()) })
         });
         let (was, mask) = (c.bag.clone(), c.data[0]);
         f(&mut c, &mut self.inv, &mut self.lv);
         let mut changed = c.store(&was, mask, &mut self.lv, block);
-        if changed.contains(&HAND) {
-            changed.retain(|&p| p != HAND);
+        if changed.iter().any(|&p| in_hand(p)) {
+            changed.retain(|&p| !in_hand(p));
             self.toolbox_writeback(c.hand);
         }
         if !changed.is_empty() {
@@ -310,7 +323,7 @@ impl Game {
 
     /// 手上工具箱界面里的东西写回物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）。
     fn toolbox_writeback(&mut self, hand: Option<usize>) {
-        let items = self.lv.entities.get(&HAND).map_or_else(Vec::new, |b| b.items.clone());
+        let items = self.lv.entities.get(&toolbox::hand(self.id)).map_or_else(Vec::new, |b| b.items.clone());
         let tag = self.lv.pack(items);
         let s = match hand {
             Some(i) => &mut self.inv.items[i],
@@ -331,8 +344,8 @@ impl Game {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
         self.menu.learned = c.learned.take();
         c.removed(&mut self.inv);
-        if c.menu.is_some_and(|m| m.pos() == HAND) {
-            self.lv.entities.remove(&HAND);
+        if let Some(m) = c.menu.filter(|m| in_hand(m.pos())) {
+            self.lv.entities.remove(&m.pos());
         } else if let Some(m) = c.menu.filter(|_| c.viewed) {
             edit(w, &mut self.lv, |e| e.view(&m, false));
         }

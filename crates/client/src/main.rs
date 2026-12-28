@@ -503,8 +503,12 @@ impl Args {
     /// `--test-walk`、`--test-edit`、`--fly` 直接改手里的 `Game` 和方块，不写就还在同一条线程上；
     /// 装着的模组 `mods` 里有联机时还缺功能的（[`beside::GAPS`]）也是。
     fn beside(&self, mods: &[&str]) -> bool {
+        self.beside_with(beside::GAPS, mods)
+    }
+
+    fn beside_with(&self, gaps: &[(&str, &str)], mods: &[&str]) -> bool {
         let old = self.ui_test.is_some() || self.test_walk || self.test_edit || self.fly.is_some();
-        self.server_thread.unwrap_or(!old && !beside::has_gap(mods))
+        self.server_thread.unwrap_or(!old && !beside::has_gap(gaps, mods))
     }
 }
 
@@ -4109,7 +4113,7 @@ impl App {
                             let lines = ieoverlay::block_lines(g, &self.camera.replica.block_entities, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
                             ieoverlay::draw(g, &mut cv, &lines);
                             if held.is_some_and(|s| s.name() == "voltmeter") {
-                                let v = interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| ieoverlay::Volt { energy: Some(e.fe_stored(h.pos)), redstone: e.voltmeter_redstone(h.pos) });
+                                let v = ieoverlay::Volt::read(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, &self.camera.replica.block_entities, h.pos);
                                 let lines = ieoverlay::volt_lines(g, &v);
                                 ieoverlay::draw(g, &mut cv, &lines);
                             }

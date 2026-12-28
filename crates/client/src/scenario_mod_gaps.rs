@@ -236,6 +236,103 @@ fn 扳手连线() {
     });
 }
 
+// integrated-server / 单人默认在自己的线程上 / 装着联机时还缺功能的模组：沉浸工程、沉浸石油只看手上物品的界面打得开
+#[test]
+fn 手册勘测结果投影仪() {
+    use sim::tech::reservoir::{SCAN_SIZE, Survey};
+    let mods = [&modlist::old::IMMERSIVEENGINEERING, &modlist::old::IMMERSIVEPETROLEUM];
+    joined(concat!(module_path!(), "::手册勘测结果投影仪"), &mods, |r, server, feet| {
+        let sky = feet.as_dvec3() + DVec3::Y * 50.0;
+        give(r, server, Stack::named("manual", 1).expect("有手册"));
+        click(r, sky);
+        r.wait(server, "翻开手册", |_, r| r.c.manual);
+
+        let scan = Survey::Scan { x: 7, z: -9, data: vec![3; SCAN_SIZE * SCAN_SIZE], found: vec![0; (SCAN_SIZE * SCAN_SIZE).div_ceil(64)] };
+        let tag = sim::tech::data_tag(&sim::tech::ItemData::Survey(scan.clone()));
+        give(r, server, Stack { tag, ..Stack::named("survey_result", 1).expect("有勘测结果") });
+        click(r, sky);
+        r.wait(server, "打开勘测结果", |_, r| r.c.survey.is_some());
+        assert_eq!(sim::tech::item_data(r.c.survey.unwrap()), Some(&sim::tech::ItemData::Survey(scan)));
+
+        give(r, server, Stack::named("projector", 1).expect("有投影仪"));
+        click(r, sky);
+        r.wait(server, "打开投影仪", |_, r| r.c.projector == Some(false));
+        let settings = sim::tech::projector::Settings { mb: Some("pumpjack".into()), mode: 1, ..Default::default() };
+        r.act(::game::Action::Ui(::game::menu::UiAct::Projector { off: false, settings: settings.clone() }));
+        r.wait(server, "选好的写回物品", |_, r| r.c.game.inv.items[0].is_some_and(|s| sim::tech::projector::Settings::of(s.tag) == settings));
+    });
+}
+
+// integrated-server / 单人默认在自己的线程上 / 装着联机时还缺功能的模组：沉浸工程的工具箱打得开，里面的东西拿得出来；
+// 几个人同时开着不串；开着时丢掉就关上，东西不会变成两份
+#[test]
+fn 工具箱() {
+    use ::game::menu::ContainerInput::QuickMove;
+    use ::game::{Action, PlayerAct, Someone};
+    joined(concat!(module_path!(), "::工具箱"), &[&modlist::old::IMMERSIVEENGINEERING], |r, server, feet| {
+        let sky = feet.as_dvec3() + DVec3::Y * 50.0;
+        let inside = Stack::named("diamond", 5).unwrap();
+        let full = |g: &mut ::game::Game, s: Stack| {
+            let mut items = vec![None; sim::tech::toolbox::SLOTS];
+            items[16] = Some(s);
+            Stack { tag: g.lv.pack(items), ..Stack::named("toolbox", 1).expect("有工具箱") }
+        };
+        let mine = person(server, |g| full(g, inside)).unwrap();
+        give(r, server, mine);
+        click(r, sky);
+        r.wait(server, "打开工具箱", |_, r| r.c.replica.inventory.menu.id != 0 && r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside)));
+
+        // 乙也开着他自己的
+        let g = server.game_mut();
+        let yi = g.join(Someone::new(sim::commands::Me::new("乙", 1), sim::player::GameMode::Survival));
+        let other = Stack::named("apple", 2).unwrap();
+        g.as_player(yi, |g| {
+            g.inv.items[0] = Some(full(g, other));
+            assert!(g.open_toolbox(Some(0), &mut crate::testkit::Flat::default()));
+        });
+        let id = r.c.replica.inventory.menu.id;
+        r.act(Action::ContainerClick { container_id: id, slot_num: 16, button_num: 0, input: QuickMove });
+        r.wait(server, "钻石挪到物品栏", |_, r| r.c.game.inv.items.iter().flatten().any(|s| s.id == inside.id && s.count == 5));
+        let left = person(server, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].unwrap())).unwrap();
+        assert!(left.iter().all(|s| s.is_none()), "写回了物品：{left:?}");
+        let his = server.game_mut().as_player(yi, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].unwrap())).unwrap();
+        assert_eq!(his[16], Some(other), "乙的没动");
+
+        // 重新装一箱，开着的时候丢掉，同一刻里再拿
+        r.act(Action::ContainerClose { container_id: id });
+        r.wait(server, "关上", |s, r| r.c.replica.inventory.menu.id == 0 && person(s, |g| g.menu.menu.is_none()).unwrap());
+        let again = person(server, |g| full(g, inside)).unwrap();
+        give(r, server, again);
+        click(r, sky);
+        r.wait(server, "又打开", |_, r| r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside)));
+        let id = r.c.replica.inventory.menu.id;
+        person(server, |g| {
+            let w = &mut crate::testkit::Flat::default();
+            g.act(Action::PlayerAction { action: PlayerAct::DropItem, pos: IVec3::ZERO, direction: IVec3::ZERO }, w);
+            assert!(g.inv.items[0].is_none(), "前提：丢掉了");
+            g.act(Action::ContainerClick { container_id: id, slot_num: 16, button_num: 0, input: QuickMove }, w);
+            assert!(g.inv.items.iter().all(|s| s.is_none()), "拿不到丢掉的那只里的：{:?}", g.inv.items);
+        });
+        r.wait(server, "界面关掉", |_, r| r.c.replica.inventory.menu.id == 0);
+    });
+}
+
+// integrated-server / 单人默认在自己的线程上 / 装着联机时还缺功能的模组：沉浸工程的电压表不缺读数了
+#[test]
+fn 电压表() {
+    joined(concat!(module_path!(), "::电压表"), &[&modlist::old::IMMERSIVEENGINEERING], |r, server, feet| {
+        let (cap, torch) = (feet + IVec3::Z * 2, feet + IVec3::X * 2);
+        put(r, server, cap, "immersiveengineering:capacitor_lv");
+        put(r, server, torch, "minecraft:redstone_torch");
+        person(server, |g| g.lv.entities.get_mut(&cap).expect("有方块实体").tech.get_or_insert_default().energy = 1234);
+        r.wait(server, "收到电容的数据", |_, r| r.c.replica.block_entities.get(cap).is_some_and(|b| b.tech.as_ref().is_some_and(|t| t.energy > 0)));
+        let (n, max) = r.volt(cap).energy.unwrap();
+        assert!(n == 1234 && max > n, "{n} / {max}");
+        assert!(!r.c.game.lv.entities.contains_key(&cap), "算完就拿走");
+        assert_eq!(r.volt(torch).redstone, Some(Ok(15)));
+    });
+}
+
 // cc-system-devices / 声音 / 扬声器：连着服务器也听得到
 #[test]
 fn 电脑的扬声器() {

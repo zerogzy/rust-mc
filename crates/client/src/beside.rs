@@ -26,19 +26,12 @@ use world::stream::Streamer;
 const LOGIN: Duration = Duration::from_secs(60);
 
 /// 联机时还缺功能的模组：（编号，缺什么）。装着其中任何一个，单人就还在同一条线程上走，谁都不丢功能。
-/// 补好一条就删一条；一个模组的几条都删了，装着它也走新路。细节在 `docs/待办.md`「模组联机时缺的」。
-pub const GAPS: &[(&str, &str)] = &[
-    // 工具箱、工程师手册、勘测结果右键打不开
-    ("immersiveengineering", "随身界面"),
-    // 电压表没有读数
-    ("immersiveengineering", "电压表"),
-    // 投影仪右键打不开
-    ("immersivepetroleum", "随身界面"),
-];
+/// 补好一条就删一条；一个模组的几条都删了，装着它也走新路。现在一条也没有。
+pub const GAPS: &[(&str, &str)] = &[];
 
-/// `mods` 里有没有联机时还缺功能的。
-pub fn has_gap(mods: &[&str]) -> bool {
-    GAPS.iter().any(|(id, _)| mods.contains(id))
+/// `mods` 里有没有 `gaps`（平常是 [`GAPS`]）里的。
+pub fn has_gap(gaps: &[(&str, &str)], mods: &[&str]) -> bool {
+    gaps.iter().any(|(id, _)| mods.contains(id))
 }
 
 /// 同进程、在自己线程上的服务端。丢掉时存盘、关掉。
