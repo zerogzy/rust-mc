@@ -71,7 +71,7 @@ function Get-Damage([string]$At) {
     if ($is -ne $Commit) { return "里面写的提交是 $is" }
     $want = @(Get-Content -LiteralPath "$At\sha256.txt" | Where-Object { $_ } | Sort-Object)
     if (-not $want.Count) { return 'sha256.txt 是空的' }
-    $have = @(Get-ChildItem -LiteralPath $At -File | Where-Object Extension -in '.exe', '.dll' | ForEach| ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash) $($_.Name)" } | Sort-Object)
+    $have = @(Get-ChildItem -LiteralPath $At -File | Where-Object Extension -in '.exe', '.dll' | ForEach-Object { "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash) $($_.Name)" } | Sort-Object)
     if (($want -join "`n") -ne ($have -join "`n")) { return 'exe、dll 和 sha256.txt 对不上' }
     ''
 }
