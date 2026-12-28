@@ -1,4 +1,4 @@
-//! 还写在引擎里的老模组（openspec 变更 old-mods-off）：这里只登记 id 和依赖，写进 `--mods` 才装。
+//! 还写在引擎里的老模组（openspec 变更 old-mods-off）：这里只登记 id 和依赖，和别的模组一样默认不装。
 //! 真正的开关是 `world::old`，[`crate::start_with`] 按选中的模组设一次。搬成 `mods/<id>` 的，从这里和 `world::old::ALL` 去掉。
 
 use modapi::{ModDef, Registrar};

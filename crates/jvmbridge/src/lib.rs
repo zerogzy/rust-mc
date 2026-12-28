@@ -81,8 +81,9 @@ pub fn load(jars: &mut Jars, ported: &[&str], o: &Options) -> Vec<&'static ModDe
     }
     let mut run = Vec::new();
     jars.jars.retain(|j| {
-        // 移植过的、自带资源的（没有文件）不归桥管
-        let Some(path) = j.path.clone().filter(|_| !ported.contains(&j.mod_id.as_str())) else { return true };
+        // 移植过的（写了几个 `[[mods]]` 的，有一个移植过就算）、自带资源的（没有文件）不归桥管
+        let has_port = j.mod_ids.iter().any(|id| ported.contains(&id.as_str()));
+        let Some(path) = j.path.clone().filter(|_| !has_port) else { return true };
         match select::pick(j) {
             select::Pick::NotJava => true,
             select::Pick::Mixin => {

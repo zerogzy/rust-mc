@@ -77,7 +77,15 @@ impl Tab {
     fn right(self) -> bool {
         matches!(self, Tab::Search | Tab::Inventory)
     }
+    /// 模组自己注册的页（`Builder::creative_tab`），排在 `world::tech` 的页后面，标题和图标在 `mod_tabs` 里。
+    fn own(self) -> Option<&'static world::blocks::ModTab> {
+        let Tab::Items(i) = self else { return None };
+        reg().mod_tabs.iter().find(|t| t.index == i)
+    }
     fn key(self) -> &'static str {
+        if let Some(t) = self.own() {
+            return &t.title;
+        }
         match self {
             Tab::Items(i) if i >= world::tech::FIRST_TAB => world::tech::tabs()[i - world::tech::FIRST_TAB].0,
             Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs"][i],
@@ -87,6 +95,9 @@ impl Tab {
     }
     /// 页签上画的物品（CreativeModeTabs）。
     fn icon(self) -> Option<BlockId> {
+        if let Some(t) = self.own() {
+            return Some(t.icon);
+        }
         let n = match self {
             Tab::Items(i) if i >= world::tech::FIRST_TAB => world::tech::tabs()[i - world::tech::FIRST_TAB].3,
             Tab::Items(i) => ["bricks", "cyan_wool", "grass_block", "oak_sign", "redstone", "diamond_pickaxe", "diamond_sword", "golden_apple", "iron_ingot", "pig_spawn_egg"][i],
@@ -2065,6 +2076,37 @@ mod tests {
 
     fn own() -> (Screen, Inventory) {
         (Screen::open(false, Tab::Inventory, (640.0, 360.0), &[[false; 2]; 4]), Inventory::default())
+    }
+
+    /// 装了带自己物品页的模组：翻到第 2 页、点开它那一页都画得出来，页名和图标是模组给的。
+    #[test]
+    fn mod_tab_opens_on_the_second_page() {
+        let m = modlist::ALL.iter().find(|m| m.id == "farmersdelight").expect("模组名单里有 farmersdelight");
+        crate::testkit::with_mods(concat!(module_path!(), "::mod_tab_opens_on_the_second_page"), &[m], || {
+            let mut game = ::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative);
+            let mut w = crate::testkit::Flat::default();
+            let mut gui = Gui::new(None, None, "zh_cn");
+            gui.size = (640.0, 360.0);
+            let mut sc = Screen::open(true, Tab::Inventory, gui.size, &[[false; 2]; 4]);
+            let tab = &reg().mod_tabs[0];
+            assert_eq!((Tab::pages(), tab.index >= PER_PAGE), (2, true), "前提：模组的页在第 2 页");
+            let draw = |sc: &mut Screen, gui: &mut Gui, game: &::game::Game| {
+                let mut cv = Canvas::new(1.0, gui.atlas.white);
+                sc.draw(gui, &mut cv, game, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            };
+            draw(&mut sc, &mut gui, &game);
+            let (l, t) = (sc.left, sc.top);
+            // 右上角的「>」，再点模组那一页的页签（测试的注册表里还有 world::tech 的几页，排在它前面）
+            for (x, y) in [(l + 185.0, t - 40.0), (l + Tab::Items(tab.index).tab_x() + 13.0, t - 14.0)] {
+                gui.mouse = (x, y);
+                let mut p = Port::new(&mut game, &mut w);
+                sc.mouse_down(&mut gui, &mut p, x, y, 0, false);
+                sc.mouse_up(&gui, &mut p, x, y, 0, false);
+                draw(&mut sc, &mut gui, &game);
+            }
+            assert_eq!((sc.page, sc.tab), (1, Tab::Items(tab.index)), "应翻到第 2 页、打开模组那一页");
+            assert_eq!((sc.tab.key(), sc.tab.icon()), (tab.title.as_str(), Some(tab.icon)), "页名和图标应是模组给的");
+        });
     }
 
     #[test]
