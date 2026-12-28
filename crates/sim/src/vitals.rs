@@ -176,7 +176,7 @@ impl Cause {
     }
 }
 
-/// 食物带来的效果（不做药水）。原版的照原版；后面是农夫乐事、森罗厨房的。
+/// 食物带来的效果（不做药水）。原版的照原版。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
     Regeneration,
@@ -196,42 +196,10 @@ pub enum Effect {
     MiningFatigue,
     Resistance,
     SlowFalling,
-    /// 森罗厨房：附近有火（点着的方块、火、岩浆、岩浆块）每秒回 1 血。
-    Warmth,
-    /// 森罗厨房：饱食度 ≥ 4 时伤害全挡，改扣饥饿。
-    SatiatedShield,
-    /// 森罗厨房：按潜行往上蹿（放屁）。
-    Flatulence,
-    /// 森罗厨房：疾跑不消耗饥饿。
-    Vigor,
-    /// 森罗厨房：苦力怕躲着走（游戏里没有怪物，不起作用）。
-    Mustard,
-    /// 森罗厨房：打死成年动物会冒出一只幼崽。
-    Vitality,
-    /// 森罗厨房：幻翼不追（游戏里没有幻翼，不起作用）。
-    Sulfur,
-    /// 森罗厨房：在雪和冰上走得快，能站在细雪上。
-    TundraStrider,
-    /// 森罗厨房（铁观音）：挖矿掉的东西直接烧好。
-    InstantSmelting,
-    /// 森罗厨房（碧螺春、酥油茶）：被弹射物打中就躲开（游戏里没有朝人射的东西，不起作用）。
-    ProjectileDodge,
-    /// 森罗厨房（樱吹雪）：打中的生物缓慢 II 5 秒。
-    Hinder,
     /// 原版：近战每级 +3。
     Strength,
     /// 原版：看得亮（光照贴图 NightVisionFactor）。
     NightVision,
-    /// 森罗烧烤：麻（准星绕圈晃）。
-    Numb,
-    /// 森罗烧烤：重金属，死的时候留 1 血（像不死图腾），换成重金属中毒 10 分钟。
-    HeavyMetal,
-    /// 森罗烧烤：重金属中毒，这期间重金属不起作用。
-    HeavyMetalPoisoning,
-    /// 森罗烧烤：龙血，生命上限 +6（II 级 +10）。
-    DragonBlood,
-    /// 森罗烧烤：无敌，什么伤害都不吃。
-    Invincible,
     /// 原版：不祥之兆（游戏里没有村庄袭击，只挂着）。
     BadOmen,
     /// 原版：缓慢（ADD_MULTIPLIED_TOTAL 每级 −15%）。
@@ -246,7 +214,7 @@ pub enum Effect {
 
 impl Effect {
     /// 引擎自带的（模组注册的在 [`crate::effect::all`]）。
-    pub const ALL: [(Effect, &'static str); 39] = [
+    pub const ALL: [(Effect, &'static str); 23] = [
         (Effect::Regeneration, "regeneration"),
         (Effect::Absorption, "absorption"),
         (Effect::Hunger, "hunger"),
@@ -264,24 +232,8 @@ impl Effect {
         (Effect::MiningFatigue, "mining_fatigue"),
         (Effect::Resistance, "resistance"),
         (Effect::SlowFalling, "slow_falling"),
-        (Effect::Warmth, "warmth"),
-        (Effect::SatiatedShield, "satiated_shield"),
-        (Effect::Flatulence, "flatulence"),
-        (Effect::Vigor, "vigor"),
-        (Effect::Mustard, "mustard"),
-        (Effect::Vitality, "vitality"),
-        (Effect::Sulfur, "sulfur"),
-        (Effect::TundraStrider, "tundra_strider"),
-        (Effect::InstantSmelting, "instant_smelting"),
-        (Effect::ProjectileDodge, "projectile_dodge"),
-        (Effect::Hinder, "hinder"),
         (Effect::Strength, "strength"),
         (Effect::NightVision, "night_vision"),
-        (Effect::Numb, "numb"),
-        (Effect::HeavyMetal, "heavy_metal"),
-        (Effect::HeavyMetalPoisoning, "heavy_metal_poisoning"),
-        (Effect::DragonBlood, "dragon_blood"),
-        (Effect::Invincible, "invincible"),
         (Effect::BadOmen, "bad_omen"),
         (Effect::Slowness, "slowness"),
         (Effect::Weakness, "weakness"),
@@ -302,31 +254,19 @@ impl Effect {
 
     /// 图标贴图（相对 textures/）；模组注册的是 `<命名空间>:mob_effect/<路径>`。
     pub fn icon(self) -> String {
-        use Effect::*;
-        if let Mod(n) = self {
+        if let Effect::Mod(n) = self {
             return crate::effect::get(n).map_or(String::new(), |t| format!("{}:mob_effect/{}", t.id.namespace(), t.id.path()));
         }
-        let ns = match self {
-            Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "cookery/",
-            Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "grilling/",
-            _ => "",
-        };
-        format!("{ns}mob_effect/{}", self.name())
+        format!("mob_effect/{}", self.name())
     }
 
     /// 名字的翻译键。
     pub fn key(self) -> String {
-        use Effect::*;
-        if let Mod(n) = self {
+        if let Effect::Mod(n) = self {
             // Util.makeDescriptionId
             return crate::effect::get(n).map_or(String::new(), |t| format!("effect.{}.{}", t.id.namespace(), t.id.path().replace('/', ".")));
         }
-        let ns = match self {
-            Warmth | SatiatedShield | Flatulence | Vigor | Mustard | Vitality | Sulfur | TundraStrider | InstantSmelting | ProjectileDodge | Hinder => "kaleidoscope_cookery",
-            Numb | HeavyMetal | HeavyMetalPoisoning | DragonBlood | Invincible => "kaleidoscope_grilling",
-            _ => "minecraft",
-        };
-        format!("effect.{ns}.{}", self.name())
+        format!("effect.minecraft.{}", self.name())
     }
 
     /// 有益（MobEffectCategory.BENEFICIAL）；中性的（幸运、发光）也算这一排。
@@ -342,10 +282,17 @@ impl Effect {
                 | Effect::Blindness
                 | Effect::Unluck
                 | Effect::MiningFatigue
-                | Effect::HeavyMetalPoisoning
                 | Effect::Slowness
                 | Effect::Weakness
         )
+    }
+
+    /// 喝牛奶解不解得掉（照 `MobEffect.fillEffectCures`）。
+    pub fn curable(self) -> bool {
+        match self {
+            Effect::Mod(n) => crate::effect::get(n).is_none_or(|t| t.behaviour.curable()),
+            _ => true,
+        }
     }
 
     /// 图标排在上面一排（`Hud` 按 `isBeneficial()` 分排）。模组的中性效果排下面；引擎自带的沿用 [`Self::good`]。
@@ -381,30 +328,6 @@ impl Food {
     }
 }
 
-/// 森罗摆在桌上一口口吃的菜（tools\食物导出 写的 food_bites.json：名字 → [营养, 饱和, 不饿也能吃, 效果]）。
-pub fn bite_food(name: &str) -> Option<Food> {
-    static T: std::sync::LazyLock<std::collections::HashMap<String, Food>> = std::sync::LazyLock::new(|| {
-        let j: serde_json::Value = serde_json::from_str(include_str!("../data/food_bites.json")).expect("food_bites.json 坏了");
-        j.as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| {
-                let nutrition = v[0].as_i64().unwrap_or(0) as i32;
-                let sat = v[1].as_f64().unwrap_or(0.0) as f32;
-                let effects: Vec<_> = v[3]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|e| Effect::parse(e[0].as_str()?).map(|x| (x, e[1].as_i64().unwrap_or(0) as i32, e[2].as_u64().unwrap_or(0) as u8, e[3].as_f64().unwrap_or(1.0) as f32)))
-                    .collect();
-                let modifier = if nutrition > 0 { sat / (nutrition as f32 * 2.0) } else { 0.0 };
-                (k.clone(), Food { always: v[2].as_bool().unwrap_or(false), effects: Box::leak(effects.into_boxed_slice()), ..Food::plain(nutrition, modifier) })
-            })
-            .collect()
-    });
-    T.get(name).copied()
-}
-
 /// Foods + Consumables。
 pub fn food(name: &str) -> Option<Food> {
     let f = |nutrition, modifier| Food { nutrition, modifier, always: false, ticks: 32, drink: false, left: None, effects: &[] };
@@ -437,45 +360,8 @@ pub fn food(name: &str) -> Option<Food> {
         "spider_eye" => Food { effects: &[(Effect::Poison, 100, 0, 1.0)], ..f(2, 0.8) },
         "pufferfish" => Food { effects: &[(Effect::Poison, 1200, 1, 1.0), (Effect::Hunger, 300, 2, 1.0)], ..f(1, 0.1) },
         // 固定表查不到再看物品自己带的食物数值（mod-item-blockentity design.md D1）
-        _ => return mod_food(name).or_else(|| crate::item_behavior::registered_food(name)),
+        _ => return crate::item_behavior::registered_food(name),
     })
-}
-
-/// 食物模组（tools\食物导出 写的 food_items.json）：名字 → [营养, 饱和, 不饿也能吃, 刻数, 剩下什么, 喝的, [[效果, 刻, 等级, 概率]]]。
-/// 1.21 的饱和是绝对值，这里折回系数。
-fn mod_food(name: &str) -> Option<Food> {
-    static T: std::sync::LazyLock<std::collections::HashMap<String, Food>> = std::sync::LazyLock::new(|| {
-        let j: serde_json::Value = serde_json::from_str(include_str!("../data/food_items.json")).expect("food_items.json 坏了");
-        let leak = |s: &str| -> &'static str { Box::leak(s.to_string().into_boxed_str()) };
-        j.as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| {
-                let nutrition = v[0].as_i64().unwrap_or(0) as i32;
-                let sat = v[1].as_f64().unwrap_or(0.0) as f32;
-                let effects: Vec<_> = v[6]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|e| {
-                        let (n, t, l, p) = (e[0].as_str()?, e[1].as_i64()? as i32, e[2].as_u64()? as u8, e[3].as_f64()? as f32);
-                        Effect::parse(n).map(|e| (e, t, l, p))
-                    })
-                    .collect();
-                let f = Food {
-                    nutrition,
-                    modifier: if nutrition > 0 { sat / (nutrition as f32 * 2.0) } else { 0.0 },
-                    always: v[2].as_bool().unwrap_or(false),
-                    ticks: v[3].as_u64().unwrap_or(32) as u32,
-                    drink: v[5].as_bool().unwrap_or(false),
-                    left: v[4].as_str().map(leak),
-                    effects: Box::leak(effects.into_boxed_slice()),
-                };
-                (k.clone(), f)
-            })
-            .collect()
-    });
-    T.get(name).copied()
 }
 
 /// 身上护甲加起来的数（每刻按穿着的东西算好放进来）。
@@ -544,8 +430,6 @@ pub struct Vitals {
     pub weapon: (f32, f32),
     /// 改过的属性。
     pub attrs: Attrs,
-    /// 龙血已经补过的血（dragon_blood_healed）。
-    pub dragon: f32,
 }
 
 impl Default for Vitals {
@@ -576,7 +460,6 @@ impl Default for Vitals {
             guard: Guard::default(),
             weapon: (1.0, 4.0),
             attrs: Attrs::default(),
-            dragon: 0.0,
         }
     }
 }
@@ -614,15 +497,9 @@ impl Vitals {
         }
     }
 
-    /// 生命上限：20，龙血另加，再照改过的属性。
+    /// 生命上限：20，再照改过的属性。
     pub fn max_health(&self) -> f32 {
-        let blood = self.blood_bonus();
-        self.attribute(Attribute::MaxHealth, blood as f64, 1.0).map_or(MAX_HEALTH + blood, |v| v as f32)
-    }
-
-    /// 龙血（AdvancedSeasoningHandler）给上限加的：I 级 +6、II 级 +10。
-    fn blood_bonus(&self) -> f32 {
-        self.amp(Effect::DragonBlood).map_or(0.0, |a| if a > 0 { 10.0 } else { 6.0 })
+        self.attribute(Attribute::MaxHealth, 0.0, 1.0).map_or(MAX_HEALTH, |v| v as f32)
     }
 
     /// 效果给攻击伤害加的：力量每级 +3，虚弱每级 −4。
@@ -672,21 +549,11 @@ impl Player {
 
     /// 吃下去一份（打嗝、饱食、效果）。
     pub fn consume(&mut self, name: &str, f: &Food) {
-        if name == "clay_pot_milk_tea" {
-            // ClayPotMilkTeaItem：只解掉有害的
-            self.vitals.effects.retain(|e| e.0.good());
-        } else if name.contains("milk_") {
-            // 重金属中毒解不掉（GrillingMobEffect curable = false）
-            self.vitals.effects.retain(|e| e.0 == Effect::HeavyMetalPoisoning);
+        if name.contains("milk_") {
+            self.vitals.effects.retain(|e| !e.0.curable());
             self.vitals.absorption = 0.0;
         }
         self.bite(f);
-        // ChiliItem：吃辣椒掉血（魔法伤害，红 2 青 1）
-        match name {
-            "red_chili" => _ = self.hurt(Cause::Magic, 2.0),
-            "green_chili" => _ = self.hurt(Cause::Magic, 1.0),
-            _ => {}
-        }
         if f.nutrition > 0 {
             self.sound("entity.player.burp", 0.5, 0.95, 0.05);
         }
@@ -759,19 +626,6 @@ impl Player {
         if self.vitals.has(Effect::FireResistance) && cause.is_fire() {
             return false;
         }
-        // 森罗烧烤 InvincibleHandler：无敌时什么都不吃（/kill 除外），挡一下响盾牌声
-        if self.vitals.has(Effect::Invincible) && !cause.bypasses_invulnerability() {
-            if self.vitals.cooldown <= 14 {
-                self.vitals.cooldown = 20;
-                self.sound("item.shield.block", 0.7, 1.25, 0.0);
-                // 身上半高处冒 8 颗电火花、4 颗末地烛光
-                let b = self.bbox();
-                let at = self.pos + DVec3::Y * ((b.max.y - b.min.y) * 0.55);
-                self.puffs.push(("spark", at, DVec3::new(0.35, 0.45, 0.35), 8));
-                self.puffs.push(("end_rod", at, DVec3::new(0.25, 0.35, 0.25), 4));
-            }
-            return false;
-        }
         // 扩展说躲着：不穿甲的伤害躲得掉
         let bypass = cause.bypasses_armor();
         if !bypass && self.ask_ext(false, |e| e.dodging()) {
@@ -808,14 +662,6 @@ impl Player {
         let soaked = left.min(v.absorption);
         v.absorption -= soaked;
         left -= soaked;
-        // 饱腹护盾（SatiatedShieldEvent，LivingDamageEvent.Pre）：饱食度 ≥ 4、身上没有饥饿，伤害全挡，
-        // 每挡 1 点扣 2 点消耗（凋零、魔法、窒息、冰冻、爆炸、闪电翻倍）；`bypasses_invulnerability` 的不挡
-        if left > 0.0 && !cause.bypasses_invulnerability() &&v.has(Effect::SatiatedShield) && !v.has(Effect::Hunger) && v.food >= 4 {
-            let weak = matches!(cause, Cause::Magic | Cause::InWall | Cause::Freeze | Cause::Explosion | Cause::Lightning | Cause::Firework);
-            let cost = (left.min(64.0) * 2.0).round() * if weak { 2.0 } else { 1.0 };
-            left = (left - 64.0).max(0.0);
-            self.tire(cost);
-        }
         let v = &mut self.vitals;
         if left > 0.0 {
             v.health = (v.health - left).max(0.0);
@@ -825,13 +671,6 @@ impl Player {
                 self.hurts.remove(0);
             }
             self.hurts.push((cause, left, original));
-        }
-        // 森罗烧烤 AdvancedSeasoningHandler.onDeath：重金属顶一次，留 1 血，换成重金属中毒 10 分钟（不死图腾的动画和声音）
-        if self.vitals.health <= 0.0 && self.vitals.has(Effect::HeavyMetal) && !self.vitals.has(Effect::HeavyMetalPoisoning) {
-            self.vitals.effects.retain(|e| e.0 != Effect::HeavyMetal);
-            self.vitals.health = 1.0;
-            self.affect(Effect::HeavyMetalPoisoning, 12000, 0);
-            self.sound("item.totem.use", 1.0, 1.0, 0.0);
         }
         if self.vitals.health <= 0.0 && !self.spared(view, cause) {
             self.die(cause);
@@ -959,12 +798,6 @@ impl Player {
             self.vitals.air = (self.vitals.air + 4).min(MAX_AIR);
         }
         self.touch_blocks(w);
-        // InvincibleHandler.onPlayerTick：无敌时每 10 刻身边绕一颗电火花
-        if self.tick_count % 10 == 0 && self.vitals.has(Effect::Invincible) {
-            let a = self.vitals.rand() as f64 * std::f64::consts::TAU;
-            let y = 0.3 + self.vitals.rand() as f64 * 1.4;
-            self.puffs.push(("spark", self.pos + DVec3::new(a.cos() * 0.45, y, a.sin() * 0.45), DVec3::ZERO, 1));
-        }
         // LivingEntity.aiStep：冰冻
         if self.vitals.frozen >= FREEZE && self.tick_count % 40 == 0 {
             self.harm(w, Cause::Freeze, 1.0);
@@ -1027,9 +860,6 @@ impl Player {
         let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
         let moved = (self.pos - self.old_pos).abs();
         let (mut snow, mut fire, mut extinguish) = (false, false, self.water > 0.0 || self.rained);
-        // PepperLeavesBlock.stepOn：踩在上面也扎
-        let feet = (self.pos - DVec3::Y * 0.2).floor().as_ivec3();
-        let mut sting = self.on_ground && reg().block(w.block(feet.x, feet.y, feet.z)).name == "pepper_leaves";
         for x in lo.x..=hi.x {
             for y in lo.y..=hi.y {
                 for z in lo.z..=hi.z {
@@ -1045,7 +875,6 @@ impl Player {
                         "sweet_berry_bush" if !reg().is(id, "age", "0") && (moved.x >= 0.003 || moved.z >= 0.003) => {
                             self.harm(w, Cause::BerryBush, 1.0);
                         }
-                        "pepper_leaves" => sting = true,
                         // FlarestackBlock.entityInside：上面那格（火口）烫脚
                         "flarestack" if reg().is(id, "slave", "true") => {
                             self.harm(w, Cause::HotFloor, 1.0);
@@ -1064,10 +893,6 @@ impl Player {
                     }
                 }
             }
-        }
-        // PepperLeavesBlock.sting：甜浆果丛的伤害 1 点，同一个人 20 刻最多扎一次
-        if sting && (self.sting == 0 || self.tick_count + 1 - self.sting >= 20) && self.harm(w, Cause::BerryBush, 1.0) {
-            self.sting = self.tick_count + 1;
         }
         let v = &mut self.vitals;
         v.frozen = if snow { (v.frozen + 1).min(FREEZE) } else { (v.frozen - 2).max(0) };
@@ -1103,18 +928,12 @@ impl Player {
             let mut keep = true;
             // Java 的 `n >> amp` 只取 amp 的低 5 位；wrapping_shr 一样，等级 ≥ 32 时 debug 构建也不 panic
             let every = |n: i32| n.wrapping_shr(amp as u32) <= 0 || left % n.wrapping_shr(amp as u32) == 0;
-            let v = &self.vitals;
-            let hurt = v.health < v.max_health();
             match e {
                 Effect::Regeneration if every(50) => self.vitals.heal(1.0),
                 Effect::Poison if every(25) && self.vitals.health > 1.0 => {
                     self.harm(w, Cause::Magic, 1.0);
                 }
                 Effect::Hunger => self.tire(0.005 * (amp as f32 + 1.0)),
-                // WarmthEffect：每 20 刻，周围 5×3×5 有点着的方块或火、岩浆、岩浆块
-                Effect::Warmth if left % 20 == 0 && hurt && self.near_heat(w) => self.vitals.heal(1.0),
-                // VigorEffect：疾跑时饥饿消耗清零
-                Effect::Vigor if self.sprinting => self.vitals.exhaustion = 0.0,
                 Effect::Mod(n) => keep = self.tick_mod_effect(n, left, amp),
                 _ => {}
             }
@@ -1132,27 +951,8 @@ impl Player {
             v.absorption = 0.0;
         }
         v.cap_absorption();
-        // 龙血（AdvancedSeasoningHandler.onEntityTick）：上限加了多少就补多少血，只补一次；去掉后血不超过上限
-        let bonus = v.blood_bonus();
-        if bonus > v.dragon {
-            v.heal(bonus - v.dragon);
-        }
-        v.dragon = bonus;
+        // 上限变小了，血不超过它
         v.health = v.health.min(v.max_health());
-    }
-
-    /// 温暖效果的热源（kaleidoscope_cookery:warmth_heat_source_blocks + 有 lit=true 的方块）。
-    fn near_heat(&self, w: &impl Blocks) -> bool {
-        let r = reg();
-        let p = self.pos.floor().as_ivec3();
-        (-2..=2).any(|x| {
-            (-1..=1).any(|y| {
-                (-2..=2).any(|z| {
-                    let id = w.block(p.x + x, p.y + y, p.z + z);
-                    r.is(id, "lit", "true") || matches!(r.block(id).name, "fire" | "soul_fire" | "lava" | "magma_block")
-                })
-            })
-        })
     }
 
     /// ServerPlayer.checkMovementStatistics。
@@ -1307,16 +1107,10 @@ mod tests {
         }
     }
 
-    /// 食物模组带来的效果：饱腹护盾、温暖、抗性、抗火、跳跃提升、挖掘倍数。
+    /// 抗性、抗火、跳跃提升、挖掘倍数。
     #[test]
     fn food_effects() {
         let w = Flat::default();
-        // 饱腹护盾：伤害全挡，扣 2 倍消耗
-        let mut p = at(64.0);
-        p.affect(Effect::SatiatedShield, 200, 0);
-        p.hurt(Cause::Cactus, 3.0);
-        assert_eq!(p.vitals.health, MAX_HEALTH);
-        assert!((p.vitals.exhaustion - 6.0 - Cause::Cactus.exhaustion()).abs() < 1e-4 || (p.vitals.exhaustion - 6.0).abs() < 1e-4);
         // 抗性提升 II：减 40%
         let mut p = at(64.0);
         p.affect(Effect::Resistance, 200, 1);
@@ -1326,14 +1120,6 @@ mod tests {
         let mut p = at(64.0);
         p.affect(Effect::FireResistance, 200, 0);
         assert!(!p.hurt(Cause::Lava, 4.0));
-        // 温暖：旁边有点着的营火，每 20 刻回 1 血
-        let w2 = with([1, 64, 0], "campfire");
-        let mut p = at(64.0);
-        p.vitals.health = 10.0;
-        p.vitals.saturation = 0.0;
-        p.affect(Effect::Warmth, 41, 0);
-        run(&mut p, &w2, Keys::default(), 41);
-        assert!(p.vitals.health >= 12.0, "{}", p.vitals.health);
         // 跳跃提升 I：多 0.1，挖掘：急迫 II ×1.4
         let mut p = at(64.0);
         run(&mut p, &w, Keys::default(), 5);

@@ -80,6 +80,24 @@ pub trait MobEffect: Send + Sync + 'static {
     fn can_always_eat(&self) -> bool {
         false
     }
+    /// 玩家脚下方块的速度系数换成多少（代替模组给 `LivingEntity.getBlockSpeedFactor` 写的 mixin）；`on` 查脚下是什么方块。
+    /// None = 照方块自己的。客户端预测和服务端都调，只看参数。
+    fn block_speed_factor(&self, on: &dyn Fn() -> world::BlockId) -> Option<f32> {
+        let _ = on;
+        None
+    }
+    /// 玩家刚按下潜行（代替模组在客户端听潜行键）。客户端预测和服务端都调，只改玩家自己。
+    fn on_shift_pressed(&self, p: &mut Player) {
+        let _ = p;
+    }
+    /// 这一级的属性修饰符加多少（照 `MobEffect.AttributeTemplate.create`）；`amount` 是登记时写的。
+    fn modifier_amount(&self, amount: f64, amplifier: u8) -> f64 {
+        amount * (amplifier as f64 + 1.0)
+    }
+    /// 喝牛奶解不解得掉（照 NeoForge `MobEffect.fillEffectCures`：默认解得掉）。
+    fn curable(&self) -> bool {
+        true
+    }
     /// 每次加都调，包括身上已经有的（照 `onEffectStarted`）。
     fn on_effect_started(&self, c: &mut EffectCtx, amplifier: u8) {
         let _ = (c, amplifier);
@@ -287,6 +305,14 @@ pub(crate) fn always_eats(e: Effect) -> bool {
     matches!(e, Effect::Mod(n) if get(n).is_some_and(|t| t.behaviour.can_always_eat()))
 }
 
+/// 身上模组效果的行为。
+pub(crate) fn behaviours(v: &crate::vitals::Vitals) -> impl Iterator<Item = &'static dyn MobEffect> + '_ {
+    v.effects.iter().filter_map(|e| match e.0 {
+        Effect::Mod(n) => get(n).map(|t| &*t.behaviour),
+        _ => None,
+    })
+}
+
 /// 编号对应的类型；没装、编号不对时是 None。
 pub fn get(n: u16) -> Option<&'static MobEffectType> {
     all().get(n as usize).map(|t| &**t)
@@ -403,7 +429,7 @@ impl Player {
             let Some(id) = t.props.modifiers[0].and_then(|_| Identifier::of(t.id.namespace(), &format!("effect.{}", t.id.path())).ok()) else { continue };
             let amp = self.vitals.amp(Effect::Mod(n as u16));
             for m in t.props.modifiers.iter().flatten() {
-                let want = amp.map(|a| m.amount * (a as f64 + 1.0));
+                let want = amp.map(|a| t.behaviour.modifier_amount(m.amount, a));
                 if want == self.vitals.attrs.modifier(m.attribute, id).map(|x| x.amount) {
                     continue;
                 }

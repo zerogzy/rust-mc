@@ -17,6 +17,8 @@ pub struct BlockEntityRenderCtx<'a> {
     pub state: BlockId,
     /// 格子里的东西。
     pub items: &'a [Slot],
+    /// `BlockEntity::data`：引擎给每个方块实体留的四个小数。
+    pub numbers: &'a [u16; 4],
     /// 世界走过的刻数。
     pub game_time: u64,
     /// 这一帧在这一刻里的进度，0..1。

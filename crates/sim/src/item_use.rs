@@ -286,6 +286,15 @@ impl FinishUse<'_, '_> {
         }
     }
 
+    /// 顺带吃掉别的一个物品（装在容器里的，`ItemStack.finishUsingItem`）：走它自己的结算，返回吃完换成的容器。
+    pub fn finish_other(&mut self, s: Stack) -> Slot {
+        let one = Stack { count: 1, ..s };
+        let (_, cmds) = finish(self.player, self.lv, one, self.eat);
+        self.cmds.extend(cmds);
+        self.cmds.extend(item_behavior::finish_using_item(self.player, s.id, self.lv));
+        crate::vitals::food(s.name()).and_then(|f| f.left).and_then(|n| Stack::named(n, 1))
+    }
+
     /// 手上这一叠现在的样子。
     pub fn stack(&self) -> Slot {
         self.stack
@@ -384,6 +393,8 @@ pub enum HoverArg {
     Key { before: String, key: String, after: String },
     /// 翻译键，填一个现成的参数。
     Nested(String, String),
+    /// 几段连成一个参数（`MutableComponent.append`）。
+    Joined(Vec<HoverArg>),
 }
 
 /// `append_hover_text` 往里加行。

@@ -182,19 +182,19 @@ fn 方块名表写全名() {
 }
 
 // content-registry / 存档写全名 / 物品写全名
-/// 玩家物品栏第 0 格是 3 个 `kaleidoscope_cookery:tomato`，保存后
-/// 这个玩家的文件里物品栏第 0 格的 id 是 `kaleidoscope_cookery:tomato`，数量 3；存档版本是 3。
+/// 玩家物品栏第 0 格是 3 个 `immersiveengineering:lantern`，保存后
+/// 这个玩家的文件里物品栏第 0 格的 id 是 `immersiveengineering:lantern`，数量 3；存档版本是 3。
 #[test]
 fn 物品写全名() {
     let root = Root::new("cr-items");
     let mut inv = Inventory::default();
-    inv.items[0] = Some(stack("kaleidoscope_cookery:tomato", 3, 0));
+    inv.items[0] = Some(stack("immersiveengineering:lantern", 3, 0));
     testkit::write(&root.0, "w", &std::collections::HashMap::new(), testkit::world(&inv, LevelData::default())).unwrap();
 
     let j = world_json(&root.0, "w");
     let host = testkit::host_json(&root.0, "w");
     let first = &host["items"][0];
-    assert_eq!(first["id"], "kaleidoscope_cookery:tomato", "玩家文件里物品栏第 0 格：{first}");
+    assert_eq!(first["id"], "immersiveengineering:lantern", "玩家文件里物品栏第 0 格：{first}");
     assert_eq!(first["count"], 3, "玩家文件里物品栏第 0 格：{first}");
     assert_eq!(j["version"], 3, "world.json 的存档版本应该是 3");
 }
@@ -216,19 +216,19 @@ fn 写进去读回来一样() {
 
     let mut lv = Level::new(7);
     let mut items: Vec<Slot> = vec![None; 27];
-    items[0] = Some(stack("kaleidoscope_cookery:tomato", 5, 0));
+    items[0] = Some(stack("immersiveengineering:lantern", 5, 0));
     items[4] = Some(stack("minecraft:stone", 1, 0));
     items[10] = Some(stack("minecraft:iron_pickaxe", 1, 7));
     items[26] = Some(stack("immersiveengineering:workbench", 2, 0));
     lv.restore(chest, sim::level::kind(block("minecraft:chest")), BlockEntity { items: items.clone(), ..Default::default() });
 
     let mut inv = Inventory::default();
-    inv.items[0] = Some(stack("kaleidoscope_cookery:tomato", 3, 0));
+    inv.items[0] = Some(stack("immersiveengineering:lantern", 3, 0));
     inv.items[1] = Some(stack("minecraft:stone", 64, 0));
     inv.items[2] = Some(stack("minecraft:iron_pickaxe", 1, 7));
     inv.items[3] = Some(stack("immersiveengineering:workbench", 2, 0));
-    inv.items[35] = Some(stack("kaleidoscope_grilling:grill", 10, 0));
-    inv.armor[0] = Some(stack("farmer_boots", 1, 0)); // 原版没有盔甲，借农夫靴（旧名字经别名查）
+    inv.items[35] = Some(stack("mekanism:osmium_ore", 10, 0));
+    inv.armor[0] = Some(stack("hazmat_boots", 1, 0)); // 原版没有盔甲，借防化靴（旧名字经别名查）
     inv.offhand = Some(stack("minecraft:oak_log", 16, 0));
 
     let before = Read { edits, inv, lv, seed: 7 };
@@ -297,8 +297,8 @@ fn expect_slots(list: &serde_json::Value, n: usize) -> Vec<Slot> {
 
 // content-registry / 旧存档能读 / 读版本 2 的样本存档
 /// 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格
-/// （以及下落方块），和改动之前的程序读到的（expect.json）一样；第 4 格的番茄是农夫乐事的，
-/// 这个测试不装它，照「认不得的名字」读成空的，日志里有警告。
+/// （以及下落方块），和改动之前的程序读到的（expect.json）一样；番茄是农夫乐事和森罗物语的，
+/// 这个测试不装它们，照「认不得的名字」读成空的，日志里有警告。
 #[test]
 fn 读版本2的样本存档() {
     let log = world::log::Capture::start();
@@ -315,17 +315,21 @@ fn 读版本2的样本存档() {
     let got = entity_items(&r.lv);
     let ents = e["block_entities"].as_array().unwrap();
     assert_eq!(got.len(), ents.len(), "方块实体的个数不对：{:?}", got.keys().collect::<Vec<_>>());
+    let mut tomatoes = 0;
     for be in ents {
         let p = pos3(&be["pos"]);
         let items = got.get(&p).unwrap_or_else(|| panic!("{p:?} 应该有方块实体"));
-        assert_eq!(*items, expect_slots(&be["items"], items.len()), "{p:?} 方块实体里的物品不对");
+        let (gone, kept): (Vec<_>, Vec<_>) = be["items"].as_array().unwrap().iter().cloned().partition(|i| i["id"] == "cookery_tomato");
+        tomatoes += gone.len();
+        assert_eq!(*items, expect_slots(&kept.into(), items.len()), "{p:?} 方块实体里的物品不对");
     }
 
-    assert!(reg().item("farmersdelight:tomato").is_none(), "前提：这个测试不装农夫乐事");
-    let (gone, kept): (Vec<_>, Vec<_>) = e["player_items"].as_array().unwrap().iter().cloned().partition(|i| i["id"] == "tomato");
-    assert_eq!(gone.iter().map(|i| i["slot"].clone()).collect::<Vec<_>>(), [4], "前提：样本里农夫乐事的番茄只在第 4 格");
+    assert!(["farmersdelight:tomato", "kaleidoscope_cookery:tomato"].iter().all(|n| reg().item(n).is_none()), "前提：这个测试不装农夫乐事、森罗物语");
+    assert_eq!(tomatoes, 1, "前提：箱子里有一格森罗物语的番茄");
+    let (gone, kept): (Vec<_>, Vec<_>) = e["player_items"].as_array().unwrap().iter().cloned().partition(|i| i["id"] == "tomato" || i["id"] == "cookery_tomato");
+    assert_eq!(gone.iter().map(|i| i["slot"].clone()).collect::<Vec<_>>(), [0, 4], "前提：样本里番茄在第 0 格（森罗物语）、第 4 格（农夫乐事）");
     assert_eq!(r.inv.items.to_vec(), expect_slots(&kept.into(), r.inv.items.len()), "玩家物品栏不对");
-    assert!(log.has("tomato"), "日志里应该有一条含 tomato 的警告：{:?}", log.lines());
+    assert!(log.has("cookery_tomato") && log.has("tomato"), "日志里应该有含 tomato 的警告：{:?}", log.lines());
 
     let want: Vec<([f64; 3], BlockId)> = e["falling"]
         .as_array()
@@ -406,15 +410,15 @@ fn 旧存档再保存() {
 }
 
 // content-registry / 旧存档能读 / 旧设置里的物品名
-/// JEI 的设置文件书签里有物品 `cookery_tomato`，读出来书签是
-/// `kaleidoscope_cookery:tomato`；再写出这份设置，书签写的是 `kaleidoscope_cookery:tomato`。
+/// JEI 的设置文件书签里有物品 `ie_lantern`，读出来书签是
+/// `immersiveengineering:lantern`；再写出这份设置，书签写的是 `immersiveengineering:lantern`。
 #[test]
 fn 旧设置里的物品名() {
-    let o = jei::Config::parse(br#"{"list":["cookery_tomato"]}"#).expect("设置应该能读");
-    assert_eq!(o.list, vec!["kaleidoscope_cookery:tomato".to_string()], "读出来的书签");
+    let o = jei::Config::parse(br#"{"list":["ie_lantern"]}"#).expect("设置应该能读");
+    assert_eq!(o.list, vec!["immersiveengineering:lantern".to_string()], "读出来的书签");
     let out = serde_json::to_string(&o).unwrap();
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["list"], serde_json::json!(["kaleidoscope_cookery:tomato"]), "写出来的书签：{out}");
+    assert_eq!(v["list"], serde_json::json!(["immersiveengineering:lantern"]), "写出来的书签：{out}");
 }
 
 // ---------------- 认不得的名字 ----------------

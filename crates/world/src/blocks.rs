@@ -434,10 +434,9 @@ fn load() -> Registry {
     let (branch_base, logs) = crate::branch::append(&mut blocks, &mut states, &mut shapes);
     // 没装的老模组（crate::old）不进表
     let legacy = crate::legacy::load();
-    let food = crate::food::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     let tech = crate::tech::append(&legacy, &mut blocks, &mut states, &mut shapes, &mut tags);
     assert!(states.len() < ITEM_BASE as usize);
-    let mut tabs: Vec<Vec<u16>> = (0..crate::food::FIRST_TAB + crate::food::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
+    let mut tabs: Vec<Vec<u16>> = (0..crate::tech::FIRST_TAB + crate::tech::tab_count()).map(|t| if t < 9 { (0..r.u16()).map(|_| r.u16()).collect() } else { Vec::new() }).collect();
     for &(name, max_stack, tab, ..) in crate::extra::ITEMS {
         if !crate::extra::hidden(name) {
             tabs[tab].push(items.len() as u16);
@@ -446,35 +445,10 @@ fn load() -> Registry {
         extra.push(items.len() as u16);
         items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
     }
-    // 食物模组：模组自己的页签；和原版同名合并掉的物品不在这里
-    let mut own = vec![false; crate::food::own_tab_count()];
-    for p in food {
-        own[p.tab as usize] |= crate::legacy::ident(&legacy.items, p.name).namespace() != crate::id::MINECRAFT;
-        let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
-        if let Some(k) = items.iter().position(|i| i.name == p.name) {
-            // 已经有的物品（模组的方块物品指向原版物品）：只加进页签
-            tabs[crate::food::FIRST_TAB + p.tab as usize].push(k as u16);
-            continue;
-        }
-        tabs[crate::food::FIRST_TAB + p.tab as usize].push(items.len() as u16);
-        let id = block.map_or_else(
-            || {
-                extra.push(items.len() as u16);
-                ITEM_BASE + extra.len() as BlockId - 1
-            },
-            |b| blocks[b as usize].base,
-        );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
-    }
-    // 没装的模组，页签里可能还剩几样借来的原版物品
-    for (tab, _) in own.iter().enumerate().filter(|o| !o.1) {
-        tabs[crate::food::FIRST_TAB + tab].clear();
-    }
-    // 科技模组：页签接在食物模组后面
-    let tech_tab = crate::food::FIRST_TAB + crate::food::own_tab_count();
+    // 科技模组：自己的页签
     for p in tech {
         let block = (!p.block.is_empty()).then(|| blocks.iter().position(|b| b.name == p.block).unwrap() as u16);
-        tabs[tech_tab + p.tab as usize].push(items.len() as u16);
+        tabs[crate::tech::FIRST_TAB + p.tab as usize].push(items.len() as u16);
         let id = block.map_or_else(
             || {
                 extra.push(items.len() as u16);
@@ -678,7 +652,7 @@ impl Registry {
 
     /// 背包里这个编号放下去是什么方块；不是方块返回 None。
     pub fn as_block(&self, id: BlockId) -> Option<&Block> {
-        (id < ITEM_BASE).then(|| self.block(id))
+        if id < ITEM_BASE { Some(self.block(id)) } else { self.item_of(id)?.block.map(|b| &self.blocks[b as usize]) }
     }
 
     /// 存档用的名字：方块写 `命名空间:路径[属性=值,…]`（只写和默认值不同的属性），不是方块的物品写物品的完整 id

@@ -102,6 +102,11 @@ impl BlockView<'_> {
         self.v.raining_at(p)
     }
 
+    /// 正上方有没有在滴的钟乳石（`PointedDripstoneBlock.findStalactiteTipAboveCauldron`）：Some(滴的是岩浆)。
+    pub fn drip_into(&self, p: IVec3) -> Option<bool> {
+        self.v.drip_into(p)
+    }
+
     /// 不算天黑的亮度（`getRawBrightness(pos, 0)`）。
     pub fn raw_brightness(&self, p: IVec3) -> u8 {
         self.v.raw_light(p)
@@ -212,6 +217,8 @@ pub(crate) struct Using {
     /// 当场吃掉的（`BlockCtx::eat`）、坐在哪（`BlockCtx::sit`）。
     pub meal: Option<Stack>,
     pub sit: Option<(DVec3, Option<f32>)>,
+    /// 这一下伤到右键的人（`BlockCtx::hurt`）。
+    pub hurt: Option<(crate::vitals::Cause, f32)>,
 }
 
 /// 放置时的信息（26.3 `BlockPlaceContext`）。
@@ -446,6 +453,10 @@ impl<'a> BlockCtx<'_, 'a> {
     /// 让右键的玩家坐在这一格上：`at` 是坐的位置，`yaw` 是脸朝哪（None = 不管）。方块要在 [`BlockBehaviour::is_seat`] 里认它，
     /// 不然下一刻就站起来。只在右键方块的处理里有用，别处返回 false。
     pub fn sit(&mut self, at: DVec3, yaw: Option<f32>) -> bool {
+        if let Some(seat) = &mut self.e.fell {
+            *seat = Some((at, yaw));
+            return true;
+        }
         let Some(u) = &mut self.e.using else { return false };
         u.sit = Some((at, yaw));
         true
@@ -464,6 +475,30 @@ impl<'a> BlockCtx<'_, 'a> {
             u.meal = Some(food);
         }
         ok
+    }
+
+    /// 右键的玩家还吃得下（`Player.canEat(false)`）；没有人在右键时是 false。
+    pub fn hungry(&self) -> bool {
+        self.e.using.as_ref().is_some_and(|u| u.hungry)
+    }
+
+    /// 伤到右键的玩家（`player.hurt(...)`）：从烫的锅里拿东西这类，只在右键方块的处理里有用。
+    pub fn hurt(&mut self, cause: crate::vitals::Cause, amount: f32) {
+        if let Some(u) = &mut self.e.using {
+            u.hurt = Some((cause, amount));
+        }
+    }
+
+    /// 从 `from` 沿 `dir` 看 `range` 格，先碰到的是流体源头就返回那一格
+    /// （`Item.getPlayerPOVHitResult(level, player, ClipContext.Fluid.SOURCE_ONLY)`）；先碰到方块是 None。
+    pub fn pick_fluid(&self, from: DVec3, dir: DVec3, range: f64) -> Option<IVec3> {
+        let hit = crate::collide::pick_fluid(&*self.e, from, dir, range, true)?;
+        crate::fluid::fluid_of(self.e.get(hit.pos)).filter(|f| f.source).map(|_| hit.pos)
+    }
+
+    /// 把这一格的流体舀走，返回装满的桶（`BucketPickup.pickupBlock`）。
+    pub fn pickup_block(&mut self, p: IVec3) -> Slot {
+        self.e.scoop(p)
     }
 
     /// 底下空着就掉下去（`FallingBlockEntity.fall`），落地还是这个状态。
@@ -584,6 +619,12 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         let _ = (c, state, pos, distance);
     }
 
+    /// 身子在这一格里时黏住，位移乘几（`makeStuckInBlock`）；None = 不黏。现在只有玩家。
+    fn stuck_multiplier(&self, state: BlockId) -> Option<DVec3> {
+        let _ = state;
+        None
+    }
+
     /// 踩在它上面的每一刻（`stepOn`），移动以后调；现在只有玩家。
     fn step_on(&self, entity: &mut dyn crate::entity_inside::InsideEntity, state: BlockId, pos: IVec3) {
         let _ = (entity, state, pos);
@@ -687,6 +728,13 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
         let _ = s;
         FluidState::Empty
+    }
+
+    /// 拿着物品 `item` 点它（`sneaking` = 潜行着），能不能就放在这一格里（`canBeReplaced(state, context)`）：叠起来的方块用。
+    /// 默认只看 [`flag::REPLACEABLE`](world::blocks::flag::REPLACEABLE)。
+    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> bool {
+        let _ = (state, item, sneaking);
+        false
     }
 
     /// 能坐的方块：坐在上面的人这一格还是它就接着坐（[`BlockCtx::sit`]）。
@@ -937,7 +985,7 @@ impl Edits<'_> {
         // 类链是原版类的，没重写的那个方法走原版类的行为（compat-bridge design.md D8）
         let engine = crate::level::kind(id) != crate::level::Kind::Mod;
         let calls = |bit| !engine || overridden(id, bit);
-        let using = Using { u: *u, held: *h.held, offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new(), seated: h.seated, hungry: h.hungry, meal: None, sit: None };
+        let using = Using { u: *u, held: *h.held, offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new(), seated: h.seated, hungry: h.hungry, meal: None, sit: None, hurt: None };
         let outer = self.using.replace(using);
         let mut c = BlockCtx { e: self };
         let mut r = if calls(over::USE_ITEM_ON) { b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit) } else { InteractionResult::TryEmptyHand };
@@ -952,6 +1000,9 @@ impl Edits<'_> {
             sit = done.sit;
             if done.meal.is_some() {
                 h.meal = done.meal;
+            }
+            if let Some(hurt) = done.hurt {
+                h.hurt = hurt;
             }
         }
         // 行为调了 ride（Entity.startRiding）、open_container、open_menu（Player.openMenu）

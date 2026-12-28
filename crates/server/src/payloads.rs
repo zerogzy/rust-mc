@@ -279,7 +279,7 @@ mod tests {
         use sim::tech::mek::{Trans, io::GuiAct};
         let p = IVec3::new(-30_000_000, -64, 7);
         let all = [
-            UiAct::Home(Do::RackDeposit(p)),
+            UiAct::Home(Do::IeMixer(p, true)),
             UiAct::Home(Do::IeSorterTag(p, 2, "给\"你\"\n§a".into())),
             UiAct::Home(Do::IeRs(p, 70_000, Some((3, -1)))),
             UiAct::Home(Do::IeCircuit(p, Some(Instr { op: 1, out: 2, ins: vec![3, 4] }), String::new())),
@@ -289,7 +289,6 @@ mod tests {
             UiAct::Projector { off: true, settings: Default::default() },
             UiAct::CreativeClear,
             UiAct::View { creative: false, worn: true },
-            UiAct::HotMerge(-999),
             UiAct::Cc { id: 3, input: CcInput::Paste(vec![1, 255]) },
             UiAct::Cc { id: u32::MAX, input: CcInput::Drag { button: 2, x: -1, y: i32::MAX } },
             UiAct::ClosePage,

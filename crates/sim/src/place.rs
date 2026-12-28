@@ -197,6 +197,8 @@ pub struct Edits<'a> {
     pub(crate) open_menu: Option<crate::uses::Menu>,
     /// 右键处理里要骑上的实体和它的位置（`BlockCtx::ride`），`mod_use` 取走。
     pub(crate) ride: Option<(i32, glam::DVec3)>,
+    /// 有人摔在模组方块上：里层是方块让他坐哪（`fall_on` 里的 `BlockCtx::sit`），外层 None 是没在摔。
+    pub(crate) fell: Option<Option<(glam::DVec3, Option<f32>)>>,
     /// 正在右键模组方块的那只手（compat-bridge）。
     pub(crate) using: Option<crate::behavior::Using>,
 }
@@ -391,7 +393,7 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, using: None }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None }
     }
 
     /// 执行事件处理器交出的命令（client 触发的事件用；那些事件在第 1 层）：方块命令当场做，玩家命令放进 `lv.events`。
@@ -407,6 +409,13 @@ impl<'a> Edits<'a> {
         }
         let (cmds, layer) = self.fire_slow::<E>(ev);
         self.exec(cmds, layer);
+    }
+
+    /// 同 [`Self::fire`]，给 `game` 用：手里还没放回物品栏时触发（准星指着方块、方块没理会时的 `UseItem`）。
+    /// 玩家命令放进 `lv.events`，等手放回去以后才做。返回事件是不是被取消了。
+    pub fn post<E: crate::hooks::Event>(&mut self, ev: &mut E::Of<'_>) -> bool {
+        self.fire::<E>(ev);
+        crate::hooks::Cancel::cancelled(ev)
     }
 
     /// 同 `fire`，但交出的命令先不执行，返回（命令, 层数），由调用方在动作做完以后交给 `exec`（design.md D6 的执行时机）。
@@ -842,9 +851,6 @@ impl<'a> Edits<'a> {
             return v;
         }
         for c in b.class.split('>') {
-            if let Some(v) = self.kc_survives(c, id, p) {
-                return v;
-            }
             return match c {
                 "AmethystClusterBlock" | "BaseCoralWallFanBlock" | "LadderBlock" | "ShelfMushroomBlock" | "WallTorchBlock" | "RedstoneWallTorchBlock" | "TripWireHookBlock" => {
                     let f = facing_of(id);
@@ -1012,9 +1018,6 @@ impl<'a> Edits<'a> {
 
     /// 原版和老模块的 [`Self::update_shape`]；模组子类的 `super.updateShape` 也走这里。
     pub(crate) fn vanilla_shape(&self, id: BlockId, p: IVec3, d: usize, n: BlockId) -> BlockId {
-        if let Some(s) = self.kc_shape(id, p, d, n) {
-            return s;
-        }
         // 杆子：连接属性按周围重算
         if crate::tech::posts::is_post(id) {
             let _ = n;
@@ -1191,8 +1194,6 @@ impl<'a> Edits<'a> {
             stack("segment_amount", 4)
         } else if b.is("ScaffoldingBlock") {
             return same;
-        } else if b.is("KcSteamerBlock") {
-            return same && on(id, "half");
         } else if b.is("MultifaceBlock") {
             return !same || (0..6).any(|d| r.is(id, DIR_NAMES[d], "false"));
         } else if b.is("SlabBlock") {
@@ -1215,7 +1216,7 @@ impl<'a> Edits<'a> {
         } else if b.is("VineBlock") && same {
             return (0..6).filter(|&d| on(id, DIR_NAMES[d])).count() < 5;
         } else {
-            false
+            crate::behavior::of_state(id).is_some_and(|b| b.can_be_replaced(id, c.item, c.u.shift))
         };
         more || r.state(id).flag(flag::REPLACEABLE) && !same
     }
@@ -1241,9 +1242,6 @@ impl<'a> Edits<'a> {
         // 放在水源里：能含水的就含水
         let wet = r.state(here).water() && r.state(here).fluid_amount() == 8;
         let id = withb(id, "waterlogged", wet);
-        if let Some(s) = self.kc_placement(id, c) {
-            return s;
-        }
         // 沉浸工程：PlacementLimitation 定朝向；变压器、电流表要上面有地方放占位格
         if let Some(s) = self.desk_placement(id, &c.u, p) {
             return s;
@@ -1510,10 +1508,6 @@ impl<'a> Edits<'a> {
                 _ => continue,
             });
         }
-        // 模组方块朝向：大多是 getHorizontalDirection().getOpposite()（面朝玩家）
-        if crate::food::modded(b.class) && b.props.iter().any(|q| q.name == "facing" && q.values.len() == 4) {
-            return Some(face(id, back));
-        }
         Some(id)
     }
 
@@ -1640,27 +1634,6 @@ impl<'a> Edits<'a> {
             self.set(q, s);
         } else if b.is("MossyCarpetBlock") {
             self.moss_topper(p);
-        } else if b.is("KcFoodBiteOneByTwoBlock") {
-            // FoodBiteOneByTwoBlock.setPlacedBy：顺时针那边放左半
-            self.set(p + vec(cw(facing_of(state))), with(state, "position", "0"));
-        } else if b.is("KcFoodBiteThreeByThreeBlock") || b.is("KcMillstoneBlock") {
-            for (i, j, part) in crate::food::kc::NINE {
-                if (i, j) != (0, 0) {
-                    self.set(p + IVec3::new(i, 0, j), with(state, "part", part));
-                }
-            }
-        } else if b.is("KcShawarmaSpitBlock") {
-            self.set(p + vec(UP), with(state, "half", "upper"));
-        } else if b.is("KcEightImmortalsTableBlock") {
-            self.place_eight(p, state);
-        } else if b.is("KcRiceCropBlock") {
-            // RiceCropBlock.setPlacedBy：一下种三格
-            self.set(p + vec(UP), with(b.base, "location", "1"));
-            self.set(p + vec(UP) * 2, with(b.base, "location", "2"));
-        } else if b.name == "houttuynia_crop" {
-            // HouttuyniaCropBlock.getStateForPlacement：30% 红（灵魂沙上必红那条：咱们没有灵魂沙）
-            let red = self.float() < 0.3;
-            self.set(p, withb(state, "red_variant", red));
         } else if b.is("BaseRailBlock") {
             Rail::at(self, p).place(self);
         } else if crate::level::kind(state) == crate::level::Kind::Tech {

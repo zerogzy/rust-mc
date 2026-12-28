@@ -11,8 +11,6 @@ use std::sync::OnceLock;
 
 /// 能选的老模组。搬走一个就从这里和 `modlist::old` 去掉一个。
 pub const ALL: &[&str] = &[
-    "kaleidoscope_cookery",
-    "kaleidoscope_grilling",
     "immersiveengineering",
     "immersivepetroleum",
     "mekanism",
@@ -20,9 +18,7 @@ pub const ALL: &[&str] = &[
     "cc_system_devices",
 ];
 
-/// 几个食物模组共用一份数据和代码。
-pub const FOOD: &[&str] = &["kaleidoscope_cookery", "kaleidoscope_grilling"];
-/// 几个科技模组也是。
+/// 几个科技模组共用一份数据和代码。
 pub const TECH: &[&str] = &["immersiveengineering", "immersivepetroleum", "mekanism", "mekanismgenerators", "cc_system_devices"];
 
 static ON: OnceLock<HashSet<&'static str>> = OnceLock::new();

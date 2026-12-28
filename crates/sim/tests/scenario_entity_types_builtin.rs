@@ -72,6 +72,7 @@ fn mob_env(pos: DVec3) -> sim::mob::Env {
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     }
 }
 

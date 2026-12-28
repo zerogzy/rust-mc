@@ -331,6 +331,7 @@ fn walk_builtin() -> Vec<([u64; 3], u32, u32)> {
         rain: false,
         thunder: false,
         clock: 6000,
+        time: 0,
     };
     for (k, x) in [(Kind::Cow, 5.5), (Kind::Wolf, -6.5), (Kind::Chicken, 9.5)] {
         mobs.spawn(k, DVec3::new(x, 64.0, 8.5), false, false);

@@ -18,6 +18,18 @@ use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::BlockId;
 
+/// 界面里两叠东西碰到一起（右键）。
+pub struct StackClick<'a> {
+    /// 自己这一叠。
+    pub me: Stack,
+    /// 对面那一叠：自己在光标上时是格子里的，自己在格子里时是光标上的。
+    pub other: Slot,
+    /// `other` 那边放得下几个这样的东西（放不进去是 0）。
+    pub room: &'a dyn Fn(&Stack) -> u8,
+    /// 响一声：声音事件、音量。
+    pub sound: Option<(&'static str, f32)>,
+}
+
 /// 胸甲那一格（脚、腿、胸、头从 0 数）。
 pub const CHEST: usize = 2;
 
@@ -77,6 +89,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         6000
     }
 
+    /// 照 1.21.1 `Item.getDrinkingSound`：喝的时候出什么声。
+    fn drinking_sound(&self) -> &'static str {
+        "entity.generic.drink"
+    }
+
     /// 照 NeoForge `IItemExtension.canEquip`：能不能穿在第几格盔甲（脚、腿、胸、头从 0 数）。默认不能。
     fn can_equip(&self, slot: usize) -> bool {
         let _ = slot;
@@ -114,6 +131,26 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     fn craft_special(&self, grid: &[Slot], w: usize) -> Slot {
         let _ = (grid, w);
         None
+    }
+
+    /// 合成格里有它时，合成一次以后每一格剩什么（代替模组自己写 `CustomRecipe` 的子类、改写 `getRemainingItems`）：
+    /// `grid` 是合成前的格子，返回一样长的一串；None = 不是自己的配方，照平常留空桶这些。
+    fn remaining_items(&self, grid: &[Slot]) -> Option<Vec<Slot>> {
+        let _ = grid;
+        None
+    }
+
+    /// 界面里光标上拿着它，在格子上点右键（`Item.overrideStackedOnOther`）。返回 true = 办完了，改过的 [`StackClick`] 写回去，
+    /// 不再照平常拿放。
+    fn override_stacked_on_other(&self, c: &mut StackClick) -> bool {
+        let _ = c;
+        false
+    }
+
+    /// 它在格子里，被光标上的东西（或者空着手）点了右键（`Item.overrideOtherStackedOnMe`）。返回值同上。
+    fn override_other_stacked_on_me(&self, c: &mut StackClick) -> bool {
+        let _ = c;
+        false
     }
 
     /// 照 26.3 `Item.appendHoverText`：提示框里物品名字下面加几行。默认没有。

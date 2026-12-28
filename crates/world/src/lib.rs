@@ -16,7 +16,6 @@ pub mod flat;
 pub mod generated;
 pub mod generator;
 pub mod height;
-pub mod food;
 pub mod tech;
 mod pack;
 pub mod growing;

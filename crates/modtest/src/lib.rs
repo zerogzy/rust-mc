@@ -332,6 +332,7 @@ impl Game {
             rain: self.lv.weather.is_raining(),
             thunder: self.lv.weather.is_thundering(),
             clock: self.lv.clock,
+            time: self.lv.time,
         }
     }
 

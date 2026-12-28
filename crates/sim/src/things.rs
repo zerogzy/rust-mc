@@ -76,9 +76,8 @@ fn gear_slot(s: &Stack) -> Option<usize> {
     if headgear(n) {
         return Some(HEAD);
     }
-    // 这里的盔甲架没有脚那格，靴子放不上；草帽一直放不上去
-    let hat = matches!(n, "straw_hat" | "straw_hat_flower");
-    crate::armor::armor(s.id).filter(|_| !hat).and_then(|a| [None, Some(LEGS), Some(CHEST), Some(HEAD)][a.slot])
+    // 这里的盔甲架没有脚那格，靴子放不上
+    crate::armor::armor(s.id).and_then(|a| [None, Some(LEGS), Some(CHEST), Some(HEAD)][a.slot])
 }
 
 /// 准星能指着的。

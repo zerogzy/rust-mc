@@ -67,8 +67,6 @@ pub enum Act {
     Occlusion,
     FreezeCull,
     ProjectorFlip,
-    // 森罗烧烤
-    KgRack,
 }
 
 pub struct KeyDef {
@@ -133,8 +131,6 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::GameMode, "key.debug.switchGameMode", DEBUG, KeyCode::F4),
     k(Act::Occlusion, "开关遮挡剔除", DEBUG, KeyCode::F8),
     k(Act::FreezeCull, "冻结剔除相机", DEBUG, KeyCode::F9),
-    // RackKeyHandler.KEY：GLFW 280 = Caps Lock
-    eff(Act::KgRack, "key.kaleidoscope_grilling.rack_swap", "key.categories.kaleidoscope_grilling", Bind::Key(KeyCode::CapsLock)),
 ];
 
 /// 有用的按键：老模组（`world::old`）没装时，它的按键不列出来，按了也没反应。
@@ -147,7 +143,6 @@ impl Act {
     fn owner(self) -> Option<&'static str> {
         Some(match self {
             Act::ProjectorFlip => "immersivepetroleum",
-            Act::KgRack => "kaleidoscope_grilling",
             _ => return None,
         })
     }
@@ -827,13 +822,13 @@ mod tests {
     #[test]
     fn keys_of_missing_mods_do_nothing() {
         let o = Options::default();
-        let caps = Bind::Key(KeyCode::CapsLock);
-        assert_eq!(o.acts(caps), [Act::KgRack], "对照：都装着时大写锁定是换架子");
+        let m = Bind::Key(KeyCode::KeyM);
+        assert_eq!(o.acts(m), [Act::ProjectorFlip], "对照：都装着时 M 是镜像投影");
         crate::testkit::in_child(concat!(module_path!(), "::keys_of_missing_mods_do_nothing"), || {
             world::old::choose(&[]).unwrap();
-            assert_eq!(o.acts(caps), []);
+            assert_eq!(o.acts(m), []);
             assert_eq!(o.acts(Bind::Key(KeyCode::KeyE)), [Act::Inventory], "原版的照旧");
-            assert!(keys().all(|k| k.act != Act::KgRack), "设置里也不列");
+            assert!(keys().all(|k| k.act != Act::ProjectorFlip), "设置里也不列");
         });
     }
 

@@ -7,7 +7,7 @@ fn start_installs_registry() {
     let rules = modtest::RulesDir::new();
     let env = modapi::Env { rules_dir: rules.path().to_path_buf() };
     let hooks = modlist::start(None, &env).unwrap_or_else(|e| panic!("启动失败：{e}"));
-    assert!(hooks.count::<modapi::BlockDrops>() > 0, "事件总线里有框架的遗留掉落处理器");
+    assert_eq!(hooks.count::<modapi::BlockDrops>(), 0, "什么模组都没装，事件总线里没有掉落处理器");
     assert!(modapi::reg().find("minecraft:stone").is_some());
     // 装过以后再启动一次：注册表已经冻结
     let e = modlist::start(None, &env).err().expect("第二次启动应失败");

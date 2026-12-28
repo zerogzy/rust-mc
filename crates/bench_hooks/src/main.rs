@@ -171,6 +171,7 @@ fn spawn_round() -> f64 {
             rain: false,
             thunder: false,
             clock: 6000,
+            time: 0,
         };
         m.tick(&v, &env);
         m.out = Default::default();
@@ -229,6 +230,7 @@ fn crowd_round(v: &impl View) -> [f64; 4] {
                 rain: false,
                 thunder: false,
                 clock: 6000,
+                time: 6000,
             }
         })
         .collect();

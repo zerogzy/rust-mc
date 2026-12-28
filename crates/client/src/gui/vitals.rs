@@ -203,10 +203,8 @@ impl Gui {
     pub(super) fn meters_back(&mut self, cv: &mut Canvas, p: &Player, rng: &mut Rng, right_height: f32) {
         let v = &p.vitals;
         let cx = (self.size.0 / 2.0).floor();
-        let (left, right, base) = (cx - 91.0, cx + 91.0, self.size.1 - 39.0);
+        let right = cx + 91.0;
         let tick = self.meters.tick;
-        let now = v.health.ceil() as i32;
-        let jump = if v.has(Effect::Regeneration) { (tick % 25) as i32 } else { -1 };
         let air_y = self.size.1 - right_height;
         // 氧气
         let a = v.air.clamp(0, MAX_AIR);

@@ -240,14 +240,14 @@ impl Gui {
         for &(name, _, _, zh, en) in world::extra::ITEMS.iter().filter(|i| !i.3.is_empty()) {
             lang.insert(format!("item.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for &(name, zh, en) in world::food::names().iter().chain(world::tech::names()) {
+        for &(name, zh, en) in world::tech::names() {
             let kind = if world::reg().find(name).is_some() || world::reg().item(name).is_some_and(|i| i < world::blocks::ITEM_BASE) { "block" } else { "item" };
             lang.insert(format!("{kind}.minecraft.{name}"), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for &(key, zh, en, _) in world::food::tabs().iter().chain(world::tech::tabs()) {
+        for &(key, zh, en, _) in world::tech::tabs() {
             lang.insert(key.into(), if code.starts_with("zh") { zh } else { en }.into());
         }
-        for (file, what) in [("food_lang.json", "食物模组"), ("tech_lang.json", "科技模组")] {
+        for (file, what) in [("tech_lang.json", "科技模组")] {
             let own: HashMap<String, [String; 2]> = serde_json::from_slice(assets::extra(file).unwrap_or(b"{}")).unwrap_or_else(|_| panic!("{what}的文字坏了"));
             lang.extend(own.into_iter().map(|(k, [zh, en])| (k, if code.starts_with("zh") { zh } else { en })));
         }
@@ -495,7 +495,7 @@ impl Gui {
     pub fn item(&mut self, cv: &mut Canvas, s: Stack, x: f32, y: f32, pop: f32) {
         let r = if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
-        } else if s.tag != 0 && (s.name() == "skewer_plate" || !crate::grilling::spice(s.id, s.tag).is_empty()) || s.name() == "signature_cocktail" || s.name() == "coresample" {
+        } else if s.name() == "coresample" {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
@@ -519,10 +519,9 @@ impl Gui {
         for f in modapi::client::item_decoration::ItemDecorations::of(&hooks, s.id) {
             f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
         }
-        // 耐久条（GuiGraphics.itemBar）；森罗烧烤特制调料按用了几次（SeasoningItem.isBarVisible：没用过、用完都不画）
-        let spice = (s.name() == "special_seasoning").then(|| kg_rec(s.tag).uses.min(16) as f32).filter(|&u| u > 0.0);
-        if s.damage > 0 || spice.is_some() {
-            let left = spice.map_or(1.0 - s.damage as f32 / s.durability().max(1) as f32, |u| 1.0 - u / 16.0);
+        // 耐久条（GuiGraphics.itemBar）
+        if s.damage > 0 {
+            let left = 1.0 - s.damage as f32 / s.durability().max(1) as f32;
             let w = (left * 13.0).round();
             // hsv(left / 3, 1, 1)：绿 → 黄 → 红
             let (r, g) = ((2.0 - left * 2.0).min(1.0), (left * 2.0).min(1.0));
@@ -679,60 +678,28 @@ impl Gui {
     }
 }
 
-/// 正在吃的串咬到第几口：物品编号 << 4 | 咬了几口（0 = 没在吃）。
-pub static BITE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// 自己正按住用的物品：物品编号 << 32 | 用了几刻 + 1（0 = 没在用）。
+pub static USING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 正在拉的面团画哪一张（0 = 没在拉）。
-pub static PULL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-/// 看 tag 换模型的物品：蘸了油的厨房铲（KitchenShovelItem has_oil）、记了菜的菜谱（RecipeItem has_recipe）。
-/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥、调料瓶按装的调料换模型和颜色用。
-/// 游戏时间（刻），给没有 Gui 的地方看热食凉没凉。
-pub static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
-
-/// 物品的烧烤数据（串、调料瓶、热菜）。
-pub fn kg_rec(tag: u32) -> sim::food::kg::Rec {
-    if tag == 0 {
-        return Default::default();
-    }
-    sim::food::kg::rec_of(&PACKS.read().unwrap(), tag)
+/// 这种物品自己正在用的话，用了几刻。
+pub fn using(s: &Stack) -> Option<u32> {
+    let v = USING.load(std::sync::atomic::Ordering::Relaxed);
+    (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }
 
+/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥用。
+pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
+
+/// 看 tag 换模型的物品。
 pub fn oily(s: Stack) -> Option<usize> {
     match s.name() {
-        "kitchen_shovel" if s.tag & 1 != 0 => world::food::model_alt("kitchen_shovel_has_oil"),
-        "recipe_item" if s.tag != 0 => world::food::model_alt("recipe_item_has_recipe"),
         // 通用机械：编过的合成公式
         "crafting_formula" if s.tag != 0 => world::tech::model_alt("mek/item/crafting_formula_encoded"),
-        // 森罗烧烤调料瓶：装了几样（seasoning_fill）、还剩几次 × 哪种瓶子（seasoning_remaining、seasoning_variant）
-        "empty_seasoning_bottle" | "pending_seasoning" => match kg_rec(s.tag).season.len().min(8) {
-            0 => None,
-            k => world::food::model_alt(&format!("seasoning_states/pending_{k}")),
-        },
-        "special_seasoning" => {
-            let r = kg_rec(s.tag);
-            match ((16 - r.uses.min(16) as usize + 1) / 2).min(8) {
-                0 => world::food::model_alt("seasoning_special_states/remaining_0"),
-                k => world::food::model_alt(&format!("seasoning_special_states/remaining_{k}_variant_{}", r.look.min(7))),
-            }
-        }
         // CC 口袋电脑：开着 / 光标在闪（computercraft:state）
         "system_pocket_computer" => match crate::home::cc::pocket_look(&s) {
             1 => world::tech::model_alt("cc/item/pocket_computer_advanced_on"),
             2 => world::tech::model_alt("cc/item/pocket_computer_advanced_blinking"),
             _ => None,
-        },
-        "transmutation_lunch_bag" if s.tag != 0 => world::food::model_alt("transmutation_lunch_bag_has_items"),
-        // 森罗烧烤：正在吃的串换成咬过的样子
-        _ if BITE.load(std::sync::atomic::Ordering::Relaxed) >> 4 == s.id as u32 && BITE.load(std::sync::atomic::Ordering::Relaxed) & 15 > 0 => {
-            crate::grilling::bite_model(s.name(), (BITE.load(std::sync::atomic::Ordering::Relaxed) & 15) as usize)
-        }
-        // 正在拉的面团（RawDoughItem pull：0.1 / 1 / 2 / 3 → 1..4）
-        "raw_dough" => match PULL.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
-            k => world::food::model_alt(&format!("raw_dough_{k}")),
         },
         _ => None,
     }

@@ -79,7 +79,7 @@ impl Tab {
     }
     fn key(self) -> &'static str {
         match self {
-            Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).0,
+            Tab::Items(i) if i >= world::tech::FIRST_TAB => world::tech::tabs()[i - world::tech::FIRST_TAB].0,
             Tab::Items(i) => ["itemGroup.buildingBlocks", "itemGroup.coloredBlocks", "itemGroup.natural", "itemGroup.functional", "itemGroup.redstone", "itemGroup.tools", "itemGroup.combat", "itemGroup.foodAndDrink", "itemGroup.ingredients", "itemGroup.spawnEggs"][i],
             Tab::Search => "itemGroup.search",
             Tab::Inventory => "itemGroup.inventory",
@@ -88,7 +88,7 @@ impl Tab {
     /// 页签上画的物品（CreativeModeTabs）。
     fn icon(self) -> Option<BlockId> {
         let n = match self {
-            Tab::Items(i) if i >= world::food::FIRST_TAB => world::food::mod_tab(i - world::food::FIRST_TAB).3,
+            Tab::Items(i) if i >= world::tech::FIRST_TAB => world::tech::tabs()[i - world::tech::FIRST_TAB].3,
             Tab::Items(i) => ["bricks", "cyan_wool", "grass_block", "oak_sign", "redstone", "diamond_pickaxe", "diamond_sword", "golden_apple", "iron_ingot", "pig_spawn_egg"][i],
             Tab::Search => return None,
             Tab::Inventory => "chest",
@@ -634,13 +634,12 @@ impl Screen {
                 }
             };
             (self.w, self.h) = (w, h);
-            let (nudge, gap) = self.panel.as_ref().map_or((0.0, 58.0), |p| (p.nudge(), p.hotbar_gap()));
-            (self.left, self.top) = (((gui.0 - w) / 2.0).floor() + nudge, ((gui.1 - h) / 2.0).floor());
+            (self.left, self.top) = (((gui.0 - w) / 2.0).floor(), ((gui.1 - h) / 2.0).floor());
             for k in 0..27 {
                 v.push((SlotRef::Inv(k + 9), x0 + (k % 9) as f32 * 18.0, y + (k / 9) as f32 * 18.0));
             }
             for k in 0..9 {
-                v.push((SlotRef::Inv(k), x0 + k as f32 * 18.0, y + gap));
+                v.push((SlotRef::Inv(k), x0 + k as f32 * 18.0, y + 58.0));
             }
             self.slots = v;
             return;
@@ -723,22 +722,6 @@ impl Screen {
         let SlotRef::Grid(k) = r else { return self.c.get(inv, r) };
         let row = (self.scroll * self.rows() as f32 + 0.5) as usize;
         self.grid.get(k + row * 9).copied()
-    }
-
-    /// RackKeyHandler.mousePressed / AbstractContainerScreenHotMergeMixin：按着 Caps Lock、手上拿着东西、
-    /// 这格（背包、箱子、木桶）里是能并上去的同一种（都热或都凉）、还没满。
-    fn hot_target(&self, game: &::game::Game, r: SlotRef) -> bool {
-        if !crate::kgrack::CAPS.load(std::sync::atomic::Ordering::Relaxed) {
-            return false;
-        }
-        let place = match (r, self.menu) {
-            (SlotRef::Inv(_), None) => true,
-            (SlotRef::Inv(_) | SlotRef::Box(_), Some(Menu::Chest(..))) => !self.c.shulker(),
-            _ => false,
-        };
-        let (lv, inv) = (&game.lv, &game.inv);
-        let (Some(c), Some(s)) = (inv.carried, self.get(inv, r)) else { return false };
-        place && s.count < s.max() && sim::food::kg::hot_same(&lv.packs, lv.time, &s, &c)
     }
 
     fn ghost(&self, r: SlotRef) -> bool {
@@ -903,12 +886,6 @@ impl Screen {
                 return self.sound("ui.button.click");
             }
         }
-        if button == 0 && self.hot_target(p.game(), r) {
-            if let Some(k) = self.num(i) {
-                self.ui(p, UiAct::HotMerge(k));
-            }
-            return;
-        }
         self.click(p, i, button, ContainerInput::Pickup);
     }
 
@@ -984,7 +961,6 @@ impl Screen {
             return;
         }
         if let Some(q) = self.panel.as_mut().filter(|q| button == 0 || button == 1 && q.right_clicks()) {
-            q.carrying = p.inv().carried.is_some();
             let mut todo = Vec::new();
             let hit = q.click(gui, mx - self.left, my - self.top, shift, button == 1, &mut todo);
             if hit {
@@ -1161,11 +1137,6 @@ impl Screen {
         if let Some(q) = self.quick.take()
             && !q.set.is_empty()
         {
-            if let ([i], 0) = (&q.set[..], q.kind)
-                && self.hot_target(port.game(), self.slots[*i].0)
-            {
-                return self.pickup(port, *i, 0);
-            }
             // 三段：开始、每一格、结束。低两位是哪一段，再高两位是哪个键
             let mut step = |sc: &mut Self, at: Option<usize>, phase: u8| {
                 let slot_num = match at {
@@ -1437,12 +1408,6 @@ impl Screen {
             match s {
                 Some(s) => {
                     gui.item(cv, s, px, py, 0.0);
-                    // 按着 Caps Lock 时能并上去的格子描个边（hot_food_merge_border）
-                    if self.hot_target(game, r)
-                        && let Some(b) = gui.tex("grilling/gui/hot_food_merge_border")
-                    {
-                        cv.blit(b, px, py, 16.0, 16.0);
-                    }
                 }
                 None => {
                     let icon = match r {
@@ -1467,9 +1432,6 @@ impl Screen {
             }
         }
         self.draw_mod_menu_above(gui, cv);
-        if let Some(p) = self.panel.as_ref().filter(|p| p.kind == sim::level::Kind::KgRack) {
-            p.draw_rack_counts(gui, cv, l, t);
-        }
         if let Some(p) = &mut self.panel {
             p.draw_over(gui, cv, l, t);
         }
@@ -1745,14 +1707,20 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             Literal(t) => t,
             Translatable(k, args) => gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>()),
             With(k, args) => {
-                let args: Vec<String> = args.iter().map(|a| match a {
-                    HoverArg::Key { before, key, after } => format!("{before}{}{after}", gui.tr(key)),
-                    HoverArg::Nested(key, arg) => gui.fill(key, &[arg]),
-                }).collect();
+                fn arg(gui: &Gui, a: &HoverArg) -> String {
+                    match a {
+                        HoverArg::Key { before, key, after } => format!("{before}{}{after}", gui.tr(key)),
+                        HoverArg::Nested(key, x) => gui.fill(key, &[x]),
+                        HoverArg::Joined(list) => list.iter().map(|a| arg(gui, a)).collect(),
+                    }
+                }
+                let args: Vec<String> = args.iter().map(|a| arg(gui, a)).collect();
                 gui.fill(&k, &args.iter().map(String::as_str).collect::<Vec<_>>())
             }
         };
-        lines.push((text, l.color));
+        // 一条翻译里换行的拆成几行，斜体接着用
+        let style = if text.starts_with("§o") { "§o" } else { "" };
+        lines.extend(text[style.len()..].split('\n').map(|t| (format!("{style}{t}"), l.color)));
     }
     for (text, color, italic) in sim::components::tooltip(s, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
@@ -1859,17 +1827,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         "firework_star" if s.tag != 0 => sim::item::firework(s.tag).bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         "filled_map" if s.tag != 0 => lines.push((format!("#{}", s.tag & !sim::rules::ZOOM), 0xFFAA_AAAA)),
-        // TransmutationLunchBagItem 的提示：袋里每组一行
-        "transmutation_lunch_bag" => {
-            let items = sim::food::kc::lunch_items(&crate::gui::PACKS.read().unwrap(), s.tag);
-            let n = items.iter().flatten().count();
-            for t in items.iter().flatten().take(8) {
-                lines.push((format!("{} ×{}", gui.item_name(t.id), t.count), 0xFFAA_AAAA));
-            }
-            if n > 8 {
-                lines.push((format!("… +{}", n - 8), 0xFFAA_AAAA));
-            }
-        }
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
         "toolbox" if s.tag != 0 => {
             let items = sim::tech::toolbox::contents(&crate::gui::PACKS.read().unwrap(), s);
@@ -1887,7 +1844,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         _ => {}
     }
-    crate::grilling::lines(gui, s, &mut lines);
     armor_lines(gui, s, &mut lines);
     let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
     if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {

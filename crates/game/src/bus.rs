@@ -78,6 +78,10 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 p.hurt_in(&Sight(&*w), sim::vitals::Cause::Magic, d);
                 settle_death(p, inv, lv);
             }
+            Cmd::Hurt { cause, amount } if amount > 0.0 => {
+                p.hurt_in(&Sight(&*w), cause, amount);
+                settle_death(p, inv, lv);
+            }
             Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
             Cmd::Message(m) => *note = Some(Text::Literal(m)),
@@ -97,6 +101,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             // ftb-essentials-mod（design.md D2）：头三种要动整局游戏或者要翻译，放进 `asks` 由 `Game::answer` 当场做
             c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_) | Cmd::EditMobs(_)) => lv.asks.push(c),
             Cmd::SetHealth(h) => p.vitals.health = h.clamp(0.0, p.vitals.max_health()),
+            Cmd::SetSaturation(s) => p.vitals.saturation = s.clamp(0.0, p.vitals.food as f32),
             Cmd::Eat { food, saturation } => {
                 let v = &mut p.vitals;
                 v.food = v.food.saturating_add(food).clamp(0, 20);

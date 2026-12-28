@@ -32,11 +32,15 @@ pub struct ClientWorld<'a> {
     pub maps: &'a crate::replica::maps::Pictures,
     pub home: glam::DVec3,
     pub now: f64,
+    pub time: u64,
 }
 
 impl ClientLevel for ClientWorld<'_> {
     fn day_time(&self) -> f64 {
         self.now
+    }
+    fn game_time(&self) -> u64 {
+        self.time
     }
     fn shared_spawn_pos(&self) -> glam::DVec3 {
         self.home

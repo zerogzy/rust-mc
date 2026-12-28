@@ -122,7 +122,7 @@ fn 进来和离开() {
 fn 同一个编号换了人() {
     let mut s = Stage::new();
     let yi = s.join("乙", DVec3::new(4.5, 64.0, 2.5));
-    s.on(yi, |g, _| g.inv.armor[3] = st("straw_hat"));
+    s.on(yi, |g, _| g.inv.armor[3] = st("carved_pumpkin"));
     s.tick();
     assert!(s.copy(yi).unwrap().inv.armor[3].is_some(), "前提：乙戴着头盔");
     s.g.leave(yi);
@@ -248,13 +248,13 @@ fn 换手里的东西和护甲() {
     s.on(yi, |g, _| {
         g.inv.selected = 3;
         g.inv.offhand = st("torch");
-        g.inv.armor = [None, st("farmer_leggings"), st("elytra"), None];
+        g.inv.armor = [st("hazmat_boots"), None, st("elytra"), None];
         g.inv.extra.hidden[0] = true;
     });
     s.tick();
     let p = s.copy(yi).unwrap();
     assert_eq!((p.inv.selected_stack(), p.inv.offhand), (st("poppy"), st("torch")));
-    assert_eq!(p.inv.armor, [None, st("farmer_leggings"), st("elytra"), None]);
+    assert_eq!(p.inv.armor, [st("hazmat_boots"), None, st("elytra"), None]);
     assert_eq!(p.inv.extra.slots[0], None, "藏起来的看不见");
 }
 

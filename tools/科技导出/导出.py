@@ -2083,7 +2083,7 @@ for ns, z in JARS.items():
 rules["fuel"] = fuel
 rules["remain"] = {NAME[i["id"]]: our(i["remainder"]) for i in items if i.get("remainder") and our(i["remainder"]) in all_items}
 old_tags = set()
-for f in ("rules", "mob_rules", "food_rules"):
+for f in ("rules", "mob_rules"):
     old_tags |= set(json.load(open(f"{ENG}/sim/data/{f}.json", encoding="utf8")).get("tags", {}))
 
 # 模组配方：物品 id 换成咱们的名字；标签留着（# 开头），用到的标签一起导出

@@ -263,7 +263,6 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
             (right_leg.x_rot, right_leg.y_rot, right_leg.z_rot) = (-1.413_716_7, pi / 10.0, 0.078_539_82);
             (left_leg.x_rot, left_leg.y_rot, left_leg.z_rot) = (-1.413_716_7, -pi / 10.0, -0.078_539_82);
         }
-        let swing = (right_arm.x_rot, left_arm.x_rot);
         // HumanoidModel.poseRightArm（ArmPose.ITEM）：拿着东西手往前抬
         if holding {
             right_arm.x_rot = right_arm.x_rot * 0.5 - pi / 10.0;
@@ -454,14 +453,6 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     let wearer = if gear.other { modapi::client::worn::Wearer::Other } else { modapi::client::worn::Wearer::Me };
     let ctx = modapi::client::worn::WornCtx { wearer, pose: root, model: &model, head: show != Show::Body, body: show_body, light, armor: gear.armor, extra: &gear.extra };
     crate::curio::worn_layers(verts, mods.content, cam_pos, ctx);
-    // 森罗草帽（getGenericArmorModel：StrawHatModel 的 head 抄玩家头的姿势）
-    if let Some(flower) = gear.hat.filter(|_| show != Show::Body)
-        && let (Some(m), Some(t)) = (crate::boxes::model("StrawHatModel"), crate::boxes::texture(if flower { "straw_hat_flower" } else { "straw_hat" }))
-    {
-        let mut pose = crate::boxes::Pose::default();
-        pose.set("head", Vec3::ZERO, Vec3::new(0.0, -24.0, 0.0));
-        m.emit_moved(&mut verts.solid, root * head.matrix(), t, light, &|n| (n == "head").then_some(Vec3::ZERO), &pose, &|_| false);
-    }
     let out = &mut verts.solid;
     if p.vitals.fire > 0 && show_body {
         flames(out, at + sink, p, cam_yaw);

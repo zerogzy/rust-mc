@@ -22,7 +22,6 @@ pub mod effect;
 pub mod entity_inside;
 pub mod experience;
 pub mod firework;
-pub mod food;
 pub mod fluid;
 pub mod gamerules;
 pub mod grow;

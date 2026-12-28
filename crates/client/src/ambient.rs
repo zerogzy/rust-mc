@@ -20,7 +20,7 @@ use crate::sound::Sounds;
 #[rustfmt::skip]
 enum A {
     None, Torch, WallTorch, RedTorch, RedWallTorch, Candle, Fire, Campfire, Furnace, EnderChest, EndRod, Firefly, Spore, Sponge,
-    Mycelium, Leaves, RedOre, Wire, Repeater, Lever, Sand, Gravel, DeadBush, DryGrass, HangingMoss, Eyeblossom, Dripstone, Sculk, Rod, Hive, KcStove, KgGrill, Mod,
+    Mycelium, Leaves, RedOre, Wire, Repeater, Lever, Sand, Gravel, DeadBush, DryGrass, HangingMoss, Eyeblossom, Dripstone, Sculk, Rod, Hive, Mod,
 }
 
 static TABLE: LazyLock<Vec<A>> = LazyLock::new(|| {
@@ -33,7 +33,7 @@ static TABLE: LazyLock<Vec<A>> = LazyLock::new(|| {
         ("LeavesBlock", Leaves), ("RedStoneOreBlock", RedOre), ("RedstoneWireBlock", Wire), ("RepeaterBlock", Repeater), ("LeverBlock", Lever),
         ("SandBlock", Sand), ("FallingBlock", Gravel), ("ShortDryGrassBlock", DryGrass), ("TallDryGrassBlock", DryGrass), ("DryVegetationBlock", DeadBush),
         ("HangingMossBlock", HangingMoss), ("EyeblossomBlock", Eyeblossom), ("PointedDripstoneBlock", Dripstone), ("SculkSensorBlock", Sculk), ("LightningRodBlock", Rod),
-        ("BeehiveBlock", Hive), ("KcStoveBlock", KcStove), ("KgGrillBlock", KgGrill),
+        ("BeehiveBlock", Hive),
     ];
     reg()
         .blocks
@@ -180,33 +180,6 @@ impl<W: EditWorld> Ctx<'_, W> {
                 let o = f * 0.52 + DVec3::new(f.z.abs(), 0.0, f.x.abs()) * ss + DVec3::Y * (self.r.d() * 6.0 / 16.0);
                 self.out.puff("smoke", at + o, DVec3::ZERO, 1);
                 self.out.spark(Kind::Flame, at + o, DVec3::ZERO, [1.0; 3]);
-            }
-            // 森罗 StoveBlock.animateTick：噼啪声、顶上冒烟、正面火苗
-            A::KcStove if r.is(id, "lit", "true") => {
-                if self.n(10) == 0 {
-                    let (v, pitch) = (0.5 + self.r.f(), self.r.f() * 0.7 + 0.6);
-                    self.sound(SND_BLOCK, "block.campfire.crackle", mid, v, pitch);
-                }
-                let sg = |r: &mut Self| if r.r.f() < 0.5 { 1.0 } else { -1.0 };
-                let (sx, sz) = (sg(self), sg(self));
-                let top = mid + DVec3::new(self.r.d() / 3.0 * sx, 0.5 + self.r.d() / 3.0, self.r.d() / 3.0 * sz);
-                self.out.puff("smoke", top, DVec3::ZERO, 1);
-                let at = b + DVec3::new(0.5, 0.0, 0.5);
-                let f = vec(facing_of(id)).as_dvec3();
-                let ss = self.r.d() * 0.6 - 0.3;
-                let o = f * 0.52 + DVec3::new(f.z.abs(), 0.0, f.x.abs()) * ss + DVec3::Y * (0.25 + self.r.d() * 6.0 / 16.0);
-                self.out.spark(Kind::Flame, at + o, DVec3::ZERO, [1.0; 3]);
-            }
-            // 森罗烧烤 GrillBlock.animateTick：烤架底下冒烟、偶尔一点火苗
-            A::KgGrill if r.is(id, "lit", "true") => {
-                if self.n(3) == 0 {
-                    let at = b + DVec3::new(0.25 + self.r.d() * 0.5, 0.22, 0.25 + self.r.d() * 0.5);
-                    self.out.puff("smoke", at, DVec3::ZERO, 1);
-                }
-                if self.n(8) == 0 {
-                    let at = b + DVec3::new(0.3 + self.r.d() * 0.4, 0.18, 0.3 + self.r.d() * 0.4);
-                    self.out.spark(Kind::Flame, at, DVec3::new(0.0, 0.01, 0.0), [1.0; 3]);
-                }
             }
             A::Mod => self.modded(p, id),
             A::EnderChest => {
@@ -550,7 +523,7 @@ impl<W: EditWorld> Ctx<'_, W> {
     }
 }
 
-pub fn tick(w: &impl EditWorld, lv: &Level, seen: &crate::replica::block_entity::BlockEntities, weather: &sim::weather::Weather, out: &mut World, snd: &mut Sounds, center: IVec3) {
+pub fn tick(w: &impl EditWorld, lv: &Level, weather: &sim::weather::Weather, out: &mut World, snd: &mut Sounds, center: IVec3) {
     let seed = ((out.rng.f() * 1e7) as u64 ^ lv.time << 24).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let thunder = (weather.is_thundering() && weather.is_raining()).then_some(lv.time);
     let mut c = Ctx { w, out, snd, r: Rng::new(seed), raining: weather.is_raining(), thunder };
@@ -564,15 +537,6 @@ pub fn tick(w: &impl EditWorld, lv: &Level, seen: &crate::replica::block_entity:
             let p = center + IVec3::new(o(), o(), o());
             c.block(p, dark);
         }
-    }
-    // GrillLoopSound：点着、架上有串就一直滋滋响（0.65 音量，声源在 y+0.35）
-    for (p, be) in seen.iter() {
-        let id = c.get(p);
-        if (p - center).abs().max_element() > 24 || sim::level::kind(id) != sim::level::Kind::KgGrill || !reg().is(id, "lit", "true") || be.items.iter().all(|s| s.is_none()) {
-            continue;
-        }
-        let key = 0x4B47_0000_0000_0000 ^ ((p.x as u64 & 0xFFFFF) << 28 | (p.z as u64 & 0xFFFFF) << 8 | (p.y as u64 & 0xFF));
-        c.snd.hold(key, SND_BLOCK, "grilling.grill_loop", Some((p.as_dvec3() + DVec3::new(0.5, 0.35, 0.5)).as_vec3()), 0.65, 1.0);
     }
     // 正在倒的树一路抖叶子
     for t in &lv.timber {

@@ -193,11 +193,6 @@ impl Edits<'_> {
             Kind::Crafter => be(p).map_or(0, |b| (0..9).filter(|&i| b.items[i].is_some() || b.data[0] >> i & 1 != 0).count() as u8),
             Kind::Shelf => be(p).map_or(0, |b| (0..3).map(|i| (b.items[i].is_some() as u8) << i).sum()),
             Kind::Statue => ["standing", "sitting", "running", "star"].iter().position(|q| reg().is(id, "copper_golem_pose", q)).unwrap_or(0) as u8 + 1,
-            // 油壶 256 份、搪瓷盆 32 份：有就至少 1
-            Kind::KcBite | Kind::KcBite2 | Kind::KcBite9 => (3u32.saturating_sub(num(id, "bites")) * 5) as u8,
-            Kind::KcOilPot => be(p).map_or(0, |b| (b.data[0] as f64 / 256.0 * 14.0) as u8 + (b.data[0] > 0) as u8),
-            Kind::KcBasin => (num(id, "oil_count") as f64 / 32.0 * 14.0) as u8 + (num(id, "oil_count") > 0) as u8,
-            Kind::KgRack => be(p).map_or(0, |b| fullness(b.items.iter().take(crate::food::kg::RACK))),
             Kind::Tech => self.ie_analog(p, id),
             Kind::IeMultiblock => self.mb_analog(p, id),
             Kind::Mod => crate::behavior::of_state(id).map_or(0, |b| b.get_analog_output_signal(&crate::capability::ComparatorCtx { e: self }, id, p, dir).min(15)),
@@ -428,11 +423,9 @@ impl Edits<'_> {
                 }
             }
             Kind::Hook => self.update_hook(p, id),
-            Kind::KcSpit => self.kc_spit_signal(p, id),
-            Kind::KcTrash => self.kc_trash_signal(p, id),
             Kind::Tripwire => self.wire_to_hooks(p),
             Kind::ConcretePowder if self.touches_water(p) => self.set(p, crate::level::concrete(id)),
-            Kind::Falling | Kind::ConcretePowder | Kind::Anvil | Kind::KcSteamer => self.lv.schedule(p, 2, 0, false),
+            Kind::Falling | Kind::ConcretePowder | Kind::Anvil => self.lv.schedule(p, 2, 0, false),
             Kind::Leaves => {
                 if num(id, "distance") != self.leaf_distance(p) {
                     self.lv.schedule(p, 1, 0, false);
@@ -516,7 +509,6 @@ impl Edits<'_> {
         }
         match kind(id) {
             Kind::Mod => self.mod_tick(p, id, owner),
-            Kind::KcTeapot => self.teapot_drip_fill(p),
             Kind::Torch | Kind::WallTorch => self.torch_tick(p, id),
             Kind::Repeater => {
                 if on(id, "locked") {
@@ -818,7 +810,6 @@ impl Edits<'_> {
                 (0..9).filter(|i| off >> i & 1 == 0).map(|i| (p, i)).collect()
             }
             Kind::Campfire => Vec::new(),
-            Kind::KgRack => (0..crate::food::kg::RACK).map(|i| (p, i)).collect(),
             Kind::IeMultiblock => self.mb_ports(p, side),
             Kind::Tech if crate::tech::crates::is_crate(id) => (0..crate::tech::crates::SLOTS).map(|i| (p, i)).collect(),
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Cloche => self.cloche_ports(p, id, side),
@@ -838,7 +829,6 @@ impl Edits<'_> {
             Kind::Furnace => slot == 0 || slot == 1 && (rules().fuel(s.id) > 0 || s.name() == "bucket"),
             Kind::Shulker => !s.name().ends_with("shulker_box"),
             Kind::Books => rules().tag("bookshelf_books").contains(&s.id),
-            Kind::KgRack => self.lv.entities.get(&p).is_some_and(|b| crate::food::kg::rack_may(&b.items, slot, s.id)),
             Kind::IeMultiblock => self.mb_slot_ok(p, slot, s, true),
             // IESlot / IEInventoryHandler：玻璃罩只往肥料格放肥料
             Kind::Tech if crate::tech::tk(self.get(p)) == crate::tech::Tk::Cloche => slot == 2 && crate::tech::cloche::fertilizer(s) > 0.0,
@@ -926,9 +916,6 @@ impl Edits<'_> {
         }
         if crate::tech::tk(id) == crate::tech::Tk::Batcher {
             self.batcher_changed(p);
-        }
-        if kind(id) == Kind::KgRack {
-            self.rack_sync(p);
         }
         if crate::tech::tk(id) == crate::tech::Tk::CraftTable {
             self.craft_table_update(p);
@@ -1193,43 +1180,6 @@ impl Edits<'_> {
         }
         if let Some(b) = crate::item_behavior::of(s.id) {
             b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
-        }
-        if kind(self.get(p)) == Kind::KcSteamer {
-            return self.steamer_unpack(p, s);
-        }
-        if kind(self.get(p)) == Kind::KcTeapot {
-            return self.teapot_unpack(p, s);
-        }
-        if kind(self.get(p)) == Kind::KcBanner {
-            return self.banner_unpack(p, s);
-        }
-        // RecipeBlock.setPlacedBy：把这张菜谱贴上去
-        if kind(self.get(p)) == Kind::KcRecipe {
-            self.entity(p).items = vec![s.with(1)];
-            return;
-        }
-        // 大缸：BLOCK_ENTITY_DATA 带着缸里的东西
-        if kind(self.get(p)) == Kind::KgVat {
-            let b = self.entity(p);
-            (b.data[0], b.data[1]) = ((s.tag as u16).min(8000), (s.tag >> 16) as u16);
-            return;
-        }
-        // AdvancedRackBlock.setPlacedBy：BLOCK_ENTITY_DATA 里的东西和过滤放回去
-        if kind(self.get(p)) == Kind::KgRack {
-            if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
-                self.entity(p).items = items;
-            }
-            return self.rack_sync(p);
-        }
-        // SeasoningBottleBlock.setPlacedBy：放下去的这一瓶就是第一个
-        if kind(self.get(p)) == Kind::KgBottle {
-            self.entity(p).items = vec![s.with(1), None, None, None];
-            return;
-        }
-        // 森罗烧烤 OilPotBlockMixin.setPlacedBy：连油的种类一起放下
-        if kind(self.get(p)) == Kind::KcOilPot {
-            self.set_oil_type(p, crate::food::kg::oil_type(s.tag));
-            return self.set_oil(p, crate::food::kg::oil_count(s.tag).min(256));
         }
         if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
             self.entity(p).title = s.title;
