@@ -7,6 +7,8 @@
 //!
 //! 一种生物一个文件；没有照到的写在各个文件头和变更的 `debt.md`。模型、贴图、声音、战利品表运行时从官方 jar 读。
 
+pub mod armor;
+pub mod client;
 pub mod creeper;
 pub mod items;
 pub mod skeleton;
@@ -23,11 +25,13 @@ pub const ID: &str = "vanilla_extra";
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         items::register(r);
+        armor::register(r);
         // 次序照 `EntityTypes`（按名字排）
-        creeper::register(r);
-        skeleton::register(r);
-        spider::register(r);
-        zombie::register(r);
+        let creeper = creeper::register(r);
+        let skeleton = skeleton::register(r);
+        let spider = spider::register(r);
+        let zombie = zombie::register(r);
+        client::register(r, &client::Keys { creeper, skeleton, spider, zombie });
     });
 }
 

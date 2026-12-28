@@ -234,3 +234,12 @@ fn 没有移植版的_jar_走桥() {
         assert!(log.has("no_port.jar") && log.has("Java 25"), "{:#?}", log.lines());
     });
 }
+
+// vanilla-extra / 开关 / 默认不装、放开关文件
+#[test]
+fn 原版扩展模组默认不装_放了开关文件才装() {
+    let t = Temp::new();
+    assert_eq!(picked(&t.0, None), [""; 0]);
+    t.write("vanilla_extra.rmcmod", b"");
+    assert_eq!(picked(&t.0, None), ["vanilla_extra"]);
+}

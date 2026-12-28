@@ -77,3 +77,69 @@ fn recent_player_hit_counts() {
     }
     assert!(eyes > 0, "60 只里应有掉蜘蛛眼的");
 }
+
+// vanilla-extra / 开关 / 名单认得它们
+#[test]
+fn biome_lists_know_them() {
+    use modtest::sim::mob::{biome_spawns::BiomeSpawns, types};
+    use world::generator::{GeneratorContext, Registry};
+    use world::generated::Generated;
+    let _ = game();
+    let jar = assets::find_jar(None).expect("这组测试要本机的官方 26.3 jar");
+    let r = Registry::builtin();
+    let p = r.preset("minecraft:normal").expect("预设 minecraft:normal");
+    let generated = Generated::default();
+    let ctx = GeneratorContext {
+        seed: 1,
+        settings: &p.overworld.settings,
+        dimension: &p.overworld.dimension,
+        jar: Some(jar.as_path()),
+        bare: &[],
+        generated: &generated,
+        table: None,
+        biome_tags: &r.biome_tags,
+        packs: &[],
+    };
+    let t = r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"));
+    let biomes = t.biome_data().expect("原版世界要有群系数据");
+    let s = BiomeSpawns::build(biomes, &Default::default(), types::all());
+    let mut unknown = std::collections::BTreeSet::new();
+    for key in biomes.keys() {
+        let lists = s.get(key).expect("每个群系都有名单");
+        for c in types::MobCategory::ALL {
+            unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
+        }
+    }
+    assert_eq!(unknown.len(), 42, "引擎不认识的：{unknown:?}");
+    let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
+    for name in ["zombie", "skeleton", "creeper", "spider"] {
+        let id = format!("minecraft:{name}");
+        assert_eq!(plains.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("平原没有 {name}")).kind, Some(kind(name)));
+    }
+}
+
+// vanilla-extra / 盔甲 / 合成得出来
+#[test]
+fn gear_is_craftable() {
+    use modtest::sim::item::Stack;
+    let _ = game();
+    let rules = modtest::sim::rules::rules();
+    let make = |pattern: [&str; 9]| {
+        let grid = pattern.map(|n| if n.is_empty() { None } else { Some(Stack::named(n, 1).unwrap_or_else(|| panic!("没有 {n}"))) });
+        rules.craft(&grid, 3).map(|s| (s.name(), s.count))
+    };
+    for (m, item) in [("leather", "leather"), ("copper", "copper_ingot"), ("iron", "iron_ingot"), ("golden", "gold_ingot"), ("diamond", "diamond")] {
+        let x = item;
+        for (piece, pattern) in [
+            ("helmet", [x, x, x, x, "", x, "", "", ""]),
+            ("chestplate", [x, "", x, x, x, x, x, x, x]),
+            ("leggings", [x, x, x, x, "", x, x, "", x]),
+            ("boots", [x, "", x, x, "", x, "", "", ""]),
+        ] {
+            let want = format!("{m}_{piece}");
+            assert_eq!(make(pattern), Some((want.as_str(), 1)));
+        }
+    }
+    assert_eq!(make(["", "stick", "string", "stick", "", "string", "", "stick", "string"]), Some(("bow", 1)));
+    assert_eq!(make(["flint", "", "", "stick", "", "", "feather", "", ""]), Some(("arrow", 4)));
+}
