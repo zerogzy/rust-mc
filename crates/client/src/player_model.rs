@@ -463,7 +463,6 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     }
     // 护甲照着身上各部分的姿势摆
     let b = crate::outfit::Body { root, parts: [head, body, right_arm, left_arm, right_leg, left_leg], head: show != Show::Body, body: show_body };
-    crate::outfit::butcher_worn(verts, &b, gear.butcher, light);
     let model = Pose::parts_to_humanoid(b.parts);
     let wearer = if gear.other { modapi::client::worn::Wearer::Other } else { modapi::client::worn::Wearer::Me };
     let ctx = modapi::client::worn::WornCtx { wearer, pose: root, model: &model, head: show != Show::Body, body: show_body, light, armor: gear.armor, extra: &gear.extra };

@@ -297,6 +297,8 @@ pub struct ItemProps {
     pub consume_seconds: f32,
     /// 喝的（`ItemUseAnimation.DRINK`）：喝的声音、没有碎屑；默认是吃的。
     pub drink: bool,
+    /// 用的时候手不动、没声音、没碎屑（`Consumable` 的 `ItemUseAnimation.NONE`、没有 `sound`、`hasConsumeParticles(false)`）。
+    pub still: bool,
     /// 吃完换成的物品（`usingConvertsTo`），完整 id；所有模组注册完以后解析，解析不到时启动失败。
     pub using_converts_to: Option<Identifier>,
     /// 合成时用掉它以后留在格子里的物品（`craftRemainder`），完整 id；和 `using_converts_to` 一样最后解析。
@@ -374,12 +376,14 @@ pub struct ItemFood {
     pub ticks: u32,
     /// 喝的。
     pub drink: bool,
+    /// 手不动、没声音、没碎屑。
+    pub still: bool,
     pub converts_to: Option<BlockId>,
 }
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
     }
 }
 
@@ -421,6 +425,13 @@ impl ItemProps {
     /// `Consumable.Builder.animation(ItemUseAnimation.DRINK)`：喝的。
     pub fn drink(mut self) -> Self {
         self.drink = true;
+        self
+    }
+
+    /// `Consumable.Builder.animation(ItemUseAnimation.NONE)`，也不出声、不掉碎屑：要动静的自己在
+    /// `ItemBehaviour::on_use_tick` 里做。
+    pub fn no_use_animation(mut self) -> Self {
+        self.still = true;
         self
     }
 
@@ -912,7 +923,7 @@ impl Builder {
             }
         };
         let class = if block.is_some() { "BlockItem" } else { "Item" };
-        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, converts_to: None });
+        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, still: props.still, converts_to: None });
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }

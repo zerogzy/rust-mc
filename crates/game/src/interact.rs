@@ -148,9 +148,9 @@ impl Eating {
         self.food.ticks
     }
 
-    /// 搓肥皂（UseAnim.CUSTOM：手不动）。
-    pub fn soap(&self) -> bool {
-        sim::item::name(self.id) == "soap"
+    /// 用的时候手不动、不出声（`ItemProps::no_use_animation`）。
+    pub fn still(&self) -> bool {
+        sim::item_behavior::still(self.id)
     }
 }
 
@@ -668,29 +668,6 @@ impl Interact {
             self.events.push(Event::Happy);
             return;
         }
-        // 屠宰工艺 SoapItem：搓着的时候每刻冒 10 个泡（BUBBLE 出了水马上没，只看得见 BUBBLE_POP），搓完洗掉身上的血、臭味、脏手
-        if inv.hand(e.off).is_some_and(|s| s.id == e.id && s.name() == "soap") {
-            if !self.use_down {
-                self.stop_eating(p);
-                return;
-            }
-            lv.puff("bubble_pop", p.pos + DVec3::Y, DVec3::new(0.5, 1.0, 0.5), 10);
-            if p.water > 0.0 {
-                lv.puff("bubble", p.pos + DVec3::Y, DVec3::new(0.5, 1.0, 0.5), 10);
-            }
-            if e.left > 1 {
-                e.left -= 1;
-                self.eating = Some(e);
-                return;
-            }
-            self.stop_eating(p);
-            p.vitals.effects.retain(|x| !sim::food::bc::soapable(x.0));
-            if p.mode != GameMode::Creative {
-                let s = inv.hand(e.off).unwrap();
-                *inv.hand(e.off) = s.wear(1);
-            }
-            return;
-        }
         // 森罗烧烤 MultiBiteSkewerItem.settleIfEligible：串吃够 25 刻就算，松手也吃完
         let used = e.total() - e.left;
         let settle = e.skewer && !self.use_down && used + 1 >= 25;
@@ -700,6 +677,9 @@ impl Interact {
         };
         let done = e.left <= 1 || settle;
         lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
+        if let Some(b) = sim::item_behavior::of(e.id) {
+            b.on_use_tick(&held, p, lv, e.left);
+        }
         if e.skewer {
             // 一口一口咬：到点掉渣，手里的串换成咬过的样子（skewer_bite_stage）
             let (_, bites) = sim::food::kg::profile(held.name(), e.total() == 90).unwrap_or((90, &[]));
@@ -709,7 +689,7 @@ impl Interact {
                 self.events.push(Event::Crumbs { id: e.id, count: 5 });
             }
             self.bite = (held.id as u32) << 4 | now as u32;
-        } else if done || e.total() - e.left > (e.total() as f32 * 0.21875) as u32 && e.left % 4 == 0 {
+        } else if !sim::item_behavior::still(e.id) && (done || e.total() - e.left > (e.total() as f32 * 0.21875) as u32 && e.left % 4 == 0) {
             let (a, b) = (p.vitals.rand(), p.vitals.rand());
             if !e.food.drink {
                 self.events.push(Event::Crumbs { id: e.id, count: if done { 16 } else { 5 } });
@@ -1864,14 +1844,6 @@ impl Interact {
                     meal = Some(Eating { off, id: s.id, left: SHAKER, food: f, skewer: false });
                     return Some(Did::Done);
                 }
-                // 屠宰工艺 SoapItem.use：冒一个泡，搓 32 刻
-                if s.name() == "soap" {
-                    e.lv.puff("bubble_pop", p.pos + DVec3::new(0.5, 1.0, 0.5), DVec3::new(0.25, 0.5, 0.25), 1);
-                    let t = sim::food::bc::SOAP_TICKS;
-                    let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: t, drink: false, left: None, effects: &[] };
-                    meal = Some(Eating { off, id: s.id, left: t, food: f, skewer: false });
-                    return Some(Did::Done);
-                }
                 if s.name() == "raw_dough" {
                     let f = sim::vitals::Food { nutrition: 0, modifier: 0.0, always: true, ticks: DOUGH, drink: false, left: None, effects: &[] };
                     meal = Some(Eating { off, id: s.id, left: DOUGH, food: f, skewer: false });
@@ -1917,14 +1889,6 @@ impl Interact {
             }
             for (e, t, a) in std::mem::take(&mut hand.effects) {
                 p.affect(e, t, a);
-            }
-            // 屠宰工艺 cancelEat：一身臭味（PungentReek）吃不下东西、喝不下药水和奶，反胃 5 秒
-            if let Some(m) = meal
-                && p.vitals.has(sim::vitals::Effect::PungentReek)
-                && (food(sim::item::name(m.id)).is_some() || sim::item::name(m.id).ends_with("potion"))
-            {
-                p.affect(sim::vitals::Effect::Nausea, 100, 0);
-                meal = None;
             }
             if meal.is_some() {
                 if modded {
@@ -2089,16 +2053,6 @@ fn eat_effects(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut
         let (hot, r) = (kg::is_hot(lv, &held), kg::rec(lv, held.tag));
         p.consume(held.name(), f);
         kg::after_eat(p, &before, &r, hot);
-        // 屠宰工艺 dirtyHands：脏手吃完东西，三选一往下落（中毒 + 缓慢 + 饥饿 / 缓慢 + 饥饿 / 饥饿），各 30 秒
-        if p.vitals.has(sim::vitals::Effect::DirtyHands) {
-            use sim::vitals::Effect as E;
-            let k = (p.vitals.rand() * 3.0) as u32;
-            for (i, e) in [E::Poison, E::Slowness, E::Hunger].into_iter().enumerate() {
-                if i as u32 >= k {
-                    p.affect(e, 600, 0);
-                }
-            }
-        }
         match held.name() {
             // SecretSkewerItem.finishFoodAndEffect：每块料的效果也吃进去（不算饱食），碗、瓶子还回来
             "secret_skewer" => {

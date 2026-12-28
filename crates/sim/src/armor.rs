@@ -14,9 +14,5 @@ pub fn armor(id: BlockId) -> Option<ArmorProps> {
     if matches!(name, "straw_hat" | "straw_hat_flower") {
         return Some(own(3, 3.0));
     }
-    // BCArmorMaterial：每件护甲 1、韧性 0
-    if let Some((k, ..)) = crate::food::bc::armor(id) {
-        return Some(own(k, 1.0));
-    }
     reg().item_of(id)?.armor
 }

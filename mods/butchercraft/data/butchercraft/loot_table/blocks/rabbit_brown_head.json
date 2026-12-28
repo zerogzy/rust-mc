@@ -1,0 +1,1 @@
+{"type":"minecraft:block","pools":[{"bonus_rolls":0.0,"entries":[{"type":"minecraft:item","name":"butchercraft:rabbit_brown_head_item"}],"rolls":1.0,"condition":{"type":"minecraft:survives_explosion"}}],"random_sequence":"butchercraft:blocks/rabbit_brown_head"}

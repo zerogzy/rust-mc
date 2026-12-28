@@ -716,7 +716,7 @@ impl Rules {
         self.block_loot(c, radius)
     }
 
-    /// 按名字掷一张掉落表（方块的是方块名；屠宰工艺的肉钩、屠宰台、屠宰刀是 butchercraft:meat_hook/skin_cow 这样）。
+    /// 按名字掷一张掉落表（方块的是方块名）。
     pub fn table(&self, name: &str, mut c: Loot) -> Vec<Stack> {
         let r = reg();
         let mut out = Vec::new();

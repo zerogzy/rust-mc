@@ -38,6 +38,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\warbornrenewed` | WarBorn Renewed：头盔、防弹衣、吉利服、夜视仪、望远镜、电子战背包；要和 `curios` 一起装，默认不装 | 进 |
 | `mods\pointblank` | Point Blank：61 把枪、配件、弹药、改枪界面、武器打印机；背上、腰上的格子要 `curios`；默认不装 | 进 |
 | `mods\refurbished_furniture` | 重制版家具：桌椅柜子、厨房电器、接线供电、电视、电脑、工作台、邮箱；默认不装 | 进 |
+| `mods\butchercraft` | 屠宰工艺：肉钩、屠宰台、绞肉机、尸体和各种肉、动物头、衣服、屠宰刀；默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |

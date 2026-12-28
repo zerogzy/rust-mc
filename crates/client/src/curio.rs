@@ -17,8 +17,6 @@ pub struct Gear {
     pub hat: Option<bool>,
     /// 胸口挂着森罗酒馆的彩灯串（StringLightsLayer）。
     pub lights: Option<BlockId>,
-    /// 穿着的屠宰工艺衣服（0 脚 1 腿 2 胸 3 头）。
-    pub butcher: [Option<BlockId>; 4],
     /// 穿着胸甲（披风往外让一点）。
     pub chest: bool,
     /// 盔甲格里的（0 脚 1 腿 2 胸 3 头）和额外格子里露在外面的，给模组画。
@@ -40,7 +38,7 @@ impl Worn for Inventory {
     fn gear(&self) -> Gear {
         let c = &self.extra;
         let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), hat: self.armor[3].and_then(|s| ::game::wear::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| ::game::wear::string_lights(id)), butcher: self.armor.map(|s| s.map(|s| s.id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), hat: self.armor[3].and_then(|s| ::game::wear::straw_hat(s.id)), lights: self.armor[2].map(|s| s.id).filter(|&id| ::game::wear::string_lights(id)), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
     }
 }
 

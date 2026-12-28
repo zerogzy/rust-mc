@@ -856,6 +856,11 @@ impl Rules {
         !self.jar_loot.modifiers.is_empty()
     }
 
+    /// 掷模组 jar 里的一张表 `id`（全名），不过修改器（照 `LootTable.getRandomItemsRaw`）。没有这张表时是空的。
+    pub fn roll_table(&self, id: &str, tool: Slot, random: &mut dyn FnMut() -> f64) -> Vec<Stack> {
+        LootCx { rules: self, table: id.to_string(), block: None, tool: Some(tool), by_player: true, radius: None, random, visiting: Vec::new() }.roll_table(id)
+    }
+
     /// 生物死了掉什么（表 `id`，全名）：`base` 是原有生物已经掷出来的；`None` 时掷 jar 里的表（没有就是空的）。再过修改器。
     pub(crate) fn mob_loot(&self, id: String, base: Option<Vec<Stack>>, by_player: bool, random: &mut dyn FnMut() -> f64) -> Vec<Stack> {
         let mut cx = LootCx { rules: self, table: id.clone(), block: None, tool: None, by_player, radius: None, random, visiting: Vec::new() };

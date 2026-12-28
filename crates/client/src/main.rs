@@ -1445,7 +1445,6 @@ impl App {
                 // 三个材质包：面前一片花草（Wild Vanilla），手里铁锭、地上一排矿物（Fresh Ores）；texpacks:back 第三人称
                 // 食物模组：food:<页签 0..7>[:<从第几个起>]，把那页能放的方块按默认状态摆 18 个（6 列）
                 m if m.starts_with("fooddeco") => self.food_deco_scene(m.split(':').nth(1).unwrap_or("")),
-                m if m.starts_with("foodbc") => self.food_bc_scene(m.split_once(':').map_or("", |v| v.1)),
                 // 科技模组：一排方块 + 按零件表拼好的多方块（破碎机、焦炉、柴油发电机）；tech:<x,y,z,yaw,pitch>
                 m if m.starts_with("tech") => self.tech_scene(m.split_once(':').map_or("", |v| v.1)),
                 m if m.starts_with("foodkt") => self.food_kt_scene(m.split_once(':').map_or("", |v| v.1)),
@@ -3095,83 +3094,6 @@ impl App {
         let v: Vec<f64> = view.split(',').filter_map(|t| t.parse().ok()).collect();
         let v = if v.len() == 5 { v } else if view == "text" { vec![-4.5, 64.0, 6.5, 0.0, 10.0] } else { vec![0.0, 66.0, -3.0, 0.0, 25.0] };
         // 测试时会落地：脚下垫一块玻璃
-        let under = glam::DVec3::new(v[0], v[1] - 0.5, v[2]).floor().as_ivec3();
-        interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(under, id("glass")));
-        let c = &mut self.camera;
-        c.game.player.pos = glam::DVec3::new(v[0], v[1], v[2]);
-        c.game.player.old_pos = c.game.player.pos;
-        (c.game.player.y_rot, c.game.player.x_rot) = (v[3] as f32, v[4] as f32);
-    }
-
-    /// 屠宰工艺：肉钩挂牛、屠宰台摆牛肉、绞肉机、动物头（地上 / 墙上）、兽皮地毯、标本、盔甲架穿衣服。
-    fn food_bc_scene(&mut self, view: &str) {
-        use glam::IVec3;
-        const Y: i32 = 120;
-        let r = world::blocks::reg();
-        let id = |n: &str| r.default_of(n).unwrap_or(world::STONE);
-        let st = |n: &str, k: u8| sim::item::Stack::named(n, k);
-        let w = &mut WorldEdit(&mut self.streamer, &self.lod);
-        interact::edit(w, &mut self.camera.game.lv, |e| {
-            let far = sim::Aabb::at_feet(glam::DVec3::new(0.0, 200.0, 0.0), 0.6, 1.8);
-            let put = |e: &mut sim::place::Edits, n: &str, p: IVec3| {
-                let u = sim::place::Use { pos: p - IVec3::Y, face: 2, point: glam::DVec3::new(p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift: false };
-                e.place(r.item(n).unwrap_or(world::STONE), u, &far);
-            };
-            // 场景悬在空中：铺一块石台
-            for x in -9..=9 {
-                for z in -3..=9 {
-                    e.set(IVec3::new(x, Y - 1, z), id("smooth_stone"));
-                }
-            }
-            // 肉钩：挂在石头下面，挂一头牛（第 0 步：放血，桶晃着）
-            let h = IVec3::new(-3, Y + 3, 4);
-            e.set(h + IVec3::Y, id("stone"));
-            let hook = r.with(r.with(id("meat_hook"), "facing", "north"), "waterlogged", "false");
-            e.set(h, hook);
-            e.set(h - IVec3::Y, r.with(hook, "dummy", "1"));
-            e.set(h - IVec3::Y * 2, r.with(hook, "dummy", "2"));
-            e.entity(h).items = vec![st("cow_carcass", 1)];
-            // 屠宰台摆牛肉（拿屠宰刀那步）
-            put(e, "butcher_block_block_item", IVec3::new(0, Y, 4));
-            let b = IVec3::new(0, Y, 4);
-            e.entity(b).items = vec![st("beef", 1)];
-            e.set(b + IVec3::Y, r.with(e.get(b), "dummy", "true"));
-            // 绞肉机：碎牛肉 4 块 + 绞肉刀头，摇了 2 下
-            put(e, "grinder_block_item", IVec3::new(2, Y, 4));
-            let g = IVec3::new(2, Y, 4);
-            e.entity(g).items = vec![st("beef_scraps", 4), st("grinder_tip", 1), None];
-            e.entity(g).data = [2, 4, 1, 0];
-            e.entity(g).total[0] = 1;
-            // 动物头：地上的牛头（转 45°）、墙上的猪头、羊头骨
-            e.set(IVec3::new(4, Y, 4), r.with(id("cow_head"), "rotation", "2"));
-            e.set(IVec3::new(5, Y, 4), id("sheep_skull_head"));
-            e.set(IVec3::new(6, Y + 1, 5), id("stone"));
-            e.set(IVec3::new(6, Y + 1, 4), r.with(id("pig_head_wall"), "facing", "north"));
-            e.set(IVec3::new(7, Y, 4), id("rabbit_gold_head"));
-            put(e, "cow_hide", IVec3::new(-5, Y, 3));
-            put(e, "taxidermy_cow_item_block", IVec3::new(-7, Y, 5));
-            // 盔甲架：牛头套、手套、围裙
-            if e.put_stand(IVec3::new(-1, Y, 7), 0.0)
-                && let Some(s) = e.lv.stands.last_mut()
-            {
-                s.gear[sim::things::HEAD] = st("cow_hood", 1);
-                s.gear[sim::things::CHEST] = st("gloves", 1);
-                s.gear[sim::things::LEGS] = st("apron", 1);
-            }
-            if e.put_stand(IVec3::new(1, Y, 7), 0.0)
-                && let Some(s) = e.lv.stands.last_mut()
-            {
-                s.gear[sim::things::HEAD] = st("white_bunny_ears", 1);
-                s.gear[sim::things::LEGS] = st("white_bunny_tail", 1);
-            }
-        });
-        let c = &mut self.camera;
-        c.game.inv.items[0] = sim::item::Stack::named("butcher_knife", 1);
-        c.game.inv.armor[3] = sim::item::Stack::named("pig_hood", 1);
-        c.game.player.set_mode(GameMode::Creative);
-        c.game.player.flying = true;
-        let v: Vec<f64> = view.split(',').filter_map(|t| t.parse().ok()).collect();
-        let v = if v.len() == 5 { v } else { vec![0.5, Y as f64, -1.0, 0.0, 15.0] };
         let under = glam::DVec3::new(v[0], v[1] - 0.5, v[2]).floor().as_ivec3();
         interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| e.set(under, id("glass")));
         let c = &mut self.camera;
