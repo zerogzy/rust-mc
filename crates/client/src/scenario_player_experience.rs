@@ -280,6 +280,7 @@ fn shares_the_place_with_the_locator_bar() {
         id: protocol::codec::byte_buf_codecs::Either::Left(protocol::Uuid(8)),
         icon: WaypointIcon { style: world::Identifier::parse("minecraft:default").unwrap(), color: Some(0) },
         target: WaypointTarget::Empty,
+        slot: None,
     };
     let mut replica = crate::replica::Replica::default();
     replica.waypoints.apply(&signal);
