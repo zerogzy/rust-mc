@@ -355,7 +355,9 @@ impl Ui {
             }
             Input::Key { code, text, repeat } => {
                 let key = KeyInput { key: code, mods, repeat };
-                if bus.fire::<KeyPressedPre>(&mut ScreenKey::new(screen, key)) {
+                let mut ev = ScreenKey::new(screen, key);
+                ev.clipboard = self.clipboard.as_deref();
+                if bus.fire::<KeyPressedPre>(&mut ev) {
                     return true;
                 }
                 if modal && !self.key(bus, g, &key) {
@@ -530,6 +532,13 @@ impl Ui {
 
     pub fn render_post(&self, bus: &ClientBus, g: &mut Gui, cv: &mut Canvas, pt: f32) {
         self.fire_render::<ScreenRenderPost>(bus, g, cv, pt);
+    }
+
+    /// 模组界面里立体的东西。
+    pub fn render_models(&mut self, g: &mut dyn modapi::client::models::ModelCanvas, width: f32, height: f32) {
+        if let Some(o) = self.stack.last_mut() {
+            o.screen.render_models(g, width, height);
+        }
     }
 
     /// 画模组界面（底纹、控件、它自己画的），或者内置界面上加的控件。

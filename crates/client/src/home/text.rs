@@ -10,7 +10,7 @@ use super::Do;
 use super::inside;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
-use crate::guns::ui::{In, Out};
+use crate::page::{In, Out};
 use crate::replica::block_entity::BlockEntities;
 
 const BOX_W: f32 = 256.0;

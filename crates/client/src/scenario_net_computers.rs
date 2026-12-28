@@ -1,4 +1,4 @@
-//! 场景测试：联机时的家具的电脑、CC 电脑（openspec 变更 net-computers，`specs/net-computers/spec.md`）。
+//! 场景测试：联机时的 CC 电脑（openspec 变更 net-computers，`specs/net-computers/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 场景名」写。服务器和客户端用 `scenario_net_screens` 的：一个线程里真的专用服务器，
 //! 接着真的 `Controller`，不开窗口。
@@ -9,45 +9,15 @@ use std::time::{Duration, Instant};
 
 use ::game::menu::cc::CcInput;
 use ::game::menu::{HERE, UiAct};
-use ::game::ui::Do;
 use glam::IVec3;
 use protocol::game::player::ServerboundUseItem;
 use protocol::game::types::{Direction, InteractionHand};
 use server::DedicatedServer;
-use sim::furniture::Home;
 use sim::item::Slot;
-use sim::level::BlockEntity;
 use sim::uses::Menu;
-use world::blocks::reg;
 
-use crate::scenario_net_screens::{ALICE, AT, Guest, NEXT, enabled, filled, person, place, st, start, two};
+use crate::scenario_net_screens::{ALICE, AT, Guest, filled, person, place, st, start, two};
 use crate::scenario_remote_world::{TempDir, nap};
-
-// ---------------------------------------------------------------- 家具的电脑
-
-/// 没接进电脑那张网的开关。
-const ALONE: IVec3 = IVec3::new(3, 64, 2);
-
-/// 开着的发电机、[`AT`] 的电脑、[`NEXT`] 的开关接成一张网，[`ALONE`] 的开关没接。等电脑通了电。
-#[track_caller]
-fn smart_home(server: &mut DedicatedServer, alice: &mut Guest) {
-    const SOURCE: IVec3 = IVec3::new(-2, 64, 3);
-    const SWITCH: &str = "light_lightswitch[enabled=false,face=floor,facing=north,powered=false]";
-    let wired = |name: &str, home: Home| BlockEntity { home: Some(Box::new(home)), ..filled(name, &[]) };
-    let links = |to: &[IVec3]| to.iter().map(|p| p.to_array()).collect::<Vec<_>>();
-    let running = Home { links: links(&[AT]), enabled: true, energy: 1_000_000, total: 1_000_000, ..Default::default() };
-    let generator = wired("light_electricity_generator", running);
-    place(server, SOURCE, "light_electricity_generator", generator);
-    // 正面朝着甲
-    let computer = "computer[facing=south,powered=false]";
-    place(server, AT, computer, wired(computer, Home { links: links(&[SOURCE, NEXT]), ..Default::default() }));
-    place(server, NEXT, SWITCH, wired(SWITCH, Home { links: links(&[AT]), ..Default::default() }));
-    place(server, ALONE, SWITCH, wired(SWITCH, Home::default()));
-    alice.wait(server, "电脑通了电", |s, _| s.block(AT.x, AT.y, AT.z).is_some_and(|b| reg().is(b, "powered", "true")));
-    let net = server.game().lv.devices(AT);
-    assert!(net.contains(&NEXT) && !net.contains(&ALONE), "前提：只有一个开关接在网里：{net:?}");
-    assert!(!enabled(server, NEXT) && !enabled(server, ALONE), "前提：都关着");
-}
 
 impl Guest {
     /// 对着空中右键手上的东西，看着正前方。
@@ -62,50 +32,6 @@ impl Guest {
         assert!(self.pages.is_empty(), "{} 打开了 {:?}", self.name, self.pages);
         assert_eq!(self.c.replica.inventory.menu.id, 0, "{} 没有开着容器", self.name);
     }
-}
-
-// net-computers / 开一台电器
-#[test]
-fn 开一台电器() {
-    let dir = TempDir::thick("");
-    let mut server = start(&dir);
-    let (mut alice, mut bob) = two(&mut server);
-    smart_home(&mut server, &mut alice);
-    alice.open_page(&mut server, AT, Menu::Computer(AT));
-    alice.ui(UiAct::Home(Do::Toggle(NEXT)));
-    alice.wait(&mut server, "服务端的开关开了", |s, _| enabled(s, NEXT));
-    let block = server.block(NEXT.x, NEXT.y, NEXT.z).unwrap();
-    assert!(reg().is(block, "enabled", "true"), "方块的样子也变了");
-    for g in [&mut alice, &mut bob] {
-        let what = format!("{} 看得到", g.name);
-        g.wait(&mut server, &what, |_, g| {
-            let home = g.seen(NEXT).and_then(|b| b.home).is_some_and(|h| h.enabled);
-            home && reg().is(g.c.replica.chunk.block(NEXT.to_array()), "enabled", "true")
-        });
-    }
-    bob.nothing_opened(&mut server);
-}
-
-// net-computers / 不在网里的
-#[test]
-fn 不在网里的() {
-    let dir = TempDir::thick("");
-    let mut server = start(&dir);
-    let mut alice = Guest::enter(&mut server, "Alice", ALICE);
-    smart_home(&mut server, &mut alice);
-    // 没打开电脑，网里的也不办
-    alice.forge(UiAct::Home(Do::Toggle(NEXT)));
-    alice.fence(&mut server);
-    assert!(!enabled(&server, NEXT), "没打开电脑");
-    alice.open_page(&mut server, AT, Menu::Computer(AT));
-    alice.forge(UiAct::Home(Do::Toggle(ALONE)));
-    alice.fence(&mut server);
-    assert!(!enabled(&server, ALONE), "没接进来的不办");
-    let block = server.block(ALONE.x, ALONE.y, ALONE.z).unwrap();
-    assert!(reg().is(block, "enabled", "false"), "方块也没变");
-    alice.forge(UiAct::Home(Do::Toggle(NEXT)));
-    alice.fence(&mut server);
-    assert!(enabled(&server, NEXT), "接在网里的照办：电脑一直开着");
 }
 
 // ---------------------------------------------------------------- CC 电脑

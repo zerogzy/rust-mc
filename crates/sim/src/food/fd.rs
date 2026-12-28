@@ -712,8 +712,6 @@ impl Edits<'_> {
             Kind::KtBarrel => self.use_kt_barrel(p, id, h),
             Kind::KtTub => self.use_kt_tub(p, h),
             Kind::KtTap => self.use_kt_tap(p, id, h),
-            Kind::BcHook | Kind::BcBlock => self.use_bc_station(p, id, h),
-            Kind::BcGrinder => self.use_bc_grinder(p, id, h),
             Kind::KtTrellis | Kind::KtVineTrellis | Kind::KtGrape | Kind::KtWildVine => self.use_kt_plant(p, id, h),
             Kind::KtHolder | Kind::KtTilted | Kind::KtCircular | Kind::KtCellar => self.use_kt_storage(p, id, u, h),
             Kind::KtBarCab => self.use_kt_bar_cabinet(p, id, u, h),

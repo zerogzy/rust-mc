@@ -110,6 +110,7 @@ extern "system" fn register<'a>(mut env: Env<'a>, _: Class<'a>, name: JString<'a
             name,
             version,
             optional: optional != 0,
+            at_once: false,
             flow,
             encode: Arc::new(|v| v.downcast_ref::<Message>().map(|m| m.bytes.clone()).ok_or_else(|| "内容的类型和登记的不一样".to_string())),
             decode: Arc::new(move |b| decode(kind, b)),

@@ -4,6 +4,7 @@
 //! 一次操作（放方块、拉拉杆、计划刻）内部：`Edits::set` 改方块并让形状跟着变 → 受影响的格子排进 `updates` →
 //! `Edits::flush` 照原版的次序逐个处理到没有为止（见 updates.rs）。
 
+use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, on, vec, with, withb};
@@ -87,13 +88,9 @@ pub enum Kind {
     Composter, Cauldron, Pot, Statue, RedstoneOre, Leaves, Falling, ConcretePowder, Fire, Sponge, Coral, Farmland,
     Crop, IeHemp, IePost, IeCatwalk, IeCatwalkStairs, IeSlope, Pitcher, Stem, Cane, Cactus, BambooSapling, Bamboo, Kelp, CaveVines, CaveVinesBody, Vine, Grass, Sapling, Propagule, Cocoa, Berry,
     Mushroom, Chorus, Budding, Eyeblossom, Snow, Ice, TurtleEgg, Dripstone, Lichen, Copper, Beehive, Pumpkin, Branch,
-    Printer,
-    // 重制版家具
-    Chair, Stool, Sofa, Toilet, Tank, Drawer, Cupboard, MailBox, PostBox, Dish, Jar, Trampoline, Fan, Light, Switch, Doorbell, Mat,
-    Generator, Workbench, Stove, Freezer, Microwave, Toaster, Pan, Grill, Board, Recycle, Tv, Computer,
     // 农夫乐事
     FdBudding, FdTomato, FdRice, FdColony, FdRichSoil, FdCompost, FdWild, FdWildRice, FdShrub, FdRope, FdNet, FdFeast, FdPie,
-    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack, KtDrink, KtBottle, KtGlass, KtBarrel, KtTub, KtTap, KtSignature, KtShaker, KtTrellis, KtVineTrellis, KtGrape, KtWildVine, KtWildVineBody, KtHolder, KtTilted, KtCircular, KtCellar, KtBarCab, KtGlassHolder, KtSofa, KtStool, KtChalk, KtTable, KtSandwich, KtLights, KtPainting, KtLamp, KtIncense, KtCounter, KtLadder, BcHook, BcBlock, BcGrinder, BcHide, BcHead, BcWallHead,
+    FdStove, FdPot, FdSkillet, FdBoard, FdBasket, FdCabinet, CdCorn, KcRice, KcTea, KcPot, KcStove, KcOilPot, KcBasin, KcBite, KcBite2, KcBite9, KcStockpot, KcSteamer, KcMill, KcRistra, KcStool, KcBench, KcChair, KcTable, KcEight, KcPlate, KcStack, KcCup, KcTeacup, KcMilkTea, KcBoard, KcTray, KcFruit, KcRacks, KcSpit, KcTeapot, KcTrash, KcBanner, KcRecipe, KgGrill, KgBottle, KgPress, KgVat, KgPlate, KgRecipe, KgRack, KtDrink, KtBottle, KtGlass, KtBarrel, KtTub, KtTap, KtSignature, KtShaker, KtTrellis, KtVineTrellis, KtGrape, KtWildVine, KtWildVineBody, KtHolder, KtTilted, KtCircular, KtCellar, KtBarCab, KtGlassHolder, KtSofa, KtStool, KtChalk, KtTable, KtSandwich, KtLights, KtPainting, KtLamp, KtIncense, KtCounter, KtLadder,
     // 沉浸工程 / 沉浸原油：成形后的多方块
     IeMultiblock,
     /// 科技方块（种类细分见 tech::Tk）。
@@ -128,20 +125,12 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ("BuddingAmethystBlock", Budding), ("EyeblossomBlock", Eyeblossom), ("SnowLayerBlock", Snow), ("IceBlock", Ice), ("TurtleEggBlock", TurtleEgg),
         ("PointedDripstoneBlock", Dripstone), ("GlowLichenBlock", Lichen), ("BeehiveBlock", Beehive), ("PumpkinBlock", Pumpkin),
         ("WeatheringCopperFullBlock", Copper), ("BranchBlock", Branch),
-        ("PrinterBlock", Printer), ("WorkstationBlock", Printer),
-        ("ChairBlock", Chair), ("StoolBlock", Stool), ("SofaBlock", Sofa), ("ToiletBlock", Toilet), ("KitchenSinkBlock", Tank), ("BasinBlock", Tank),
-        ("BathBlock", Tank), ("DrawerBlock", Drawer), ("KitchenDrawerBlock", Drawer), ("CoolerBlock", Drawer), ("StorageCabinetBlock", Cupboard),
-        ("CrateBlock", Cupboard), ("FreezerBlock", Freezer), ("FridgeBlock", Cupboard), ("MailboxBlock", MailBox), ("PostBoxBlock", PostBox),
-        ("PlateBlock", Dish), ("StorageJarBlock", Jar), ("TrampolineBlock", Trampoline), ("CeilingFanBlock", Fan), ("LampBlock", Light),
-        ("CeilingLightBlock", Light), ("RangeHoodBlock", Light), ("LightswitchBlock", Switch), ("DoorbellBlock", Doorbell), ("DoorMatBlock", Mat),
-        ("ElectricityGeneratorBlock", Generator), ("WorkbenchBlock", Workbench), ("StoveBlock", Stove), ("MicrowaveBlock", Microwave),
-        ("ToasterBlock", Toaster), ("FryingPanBlock", Pan), ("GrillBlock", Grill), ("CuttingBoardBlock", Board), ("RecycleBinBlock", Recycle),
-        ("TelevisionBlock", Tv), ("ComputerBlock", Computer),
+        
         ("FdBuddingBushBlock", FdBudding), ("FdTomatoBlock", FdTomato), ("FdRiceBlock", FdRice), ("FdMushroomColonyBlock", FdColony),
         ("FdRichSoilBlock", FdRichSoil), ("FdOrganicCompostBlock", FdCompost), ("FdWildCropBlock", FdWild), ("FdWildRiceBlock", FdWildRice),
         ("FdSandyShrubBlock", FdShrub), ("FdRopeBlock", FdRope), ("FdSafetyNetBlock", FdNet), ("FdFeastBlock", FdFeast), ("FdPieBlock", FdPie),
         ("FdStoveBlock", FdStove), ("FdCookingPotBlock", FdPot), ("FdSkilletBlock", FdSkillet), ("FdCuttingBoardBlock", FdBoard),
-        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("BcMeatHookBlock", BcHook), ("BcButcherBlockBlock", BcBlock), ("BcGrinderBlock", BcGrinder), ("BcHideBlock", BcHide), ("BcAnimalHeadBlock", BcHead), ("BcAnimalWallHeadBlock", BcWallHead), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
+        ("FdBasketBlock", FdBasket), ("FdCabinetBlock", FdCabinet), ("CdHighCropBlock", CdCorn), ("KcRiceCropBlock", KcRice), ("KcTeaTreeBlock", KcTea), ("KcPotBlock", KcPot), ("KcStoveBlock", KcStove), ("KcOilPotBlock", KcOilPot), ("KcEnamelBasinBlock", KcBasin), ("KcFoodBiteOneByTwoBlock", KcBite2), ("KcFoodBiteThreeByThreeBlock", KcBite9), ("KcFoodBiteBlock", KcBite), ("KcStockpotBlock", KcStockpot), ("KcSteamerBlock", KcSteamer), ("KcMillstoneBlock", KcMill), ("KcChiliRistraBlock", KcRistra), ("KcStrungMushroomsBlock", KcRistra), ("KcCookStoolBlock", KcStool), ("KcLongBenchBlock", KcBench), ("KcChairBlock", KcChair), ("KcTableBlock", KcTable), ("KcEightImmortalsTableBlock", KcEight), ("KcPlateBlock", KcPlate), ("KcStackableFoodBlock", KcStack), ("KcEmptyCupBlock", KcCup), ("KcTeacupBlock", KcTeacup), ("KcClayPotMilkTeaBlock", KcMilkTea), ("KcChoppingBoardBlock", KcBoard), ("KcBambooTrayBlock", KcTray), ("KcFruitBasketBlock", KcFruit), ("KcKitchenwareRacksBlock", KcRacks), ("KcShawarmaSpitBlock", KcSpit), ("KcTeapotBlock", KcTeapot), ("KcTrashCanBlock", KcTrash), ("KcTeaBannerBlock", KcBanner), ("KcRecipeBlock", KcRecipe), ("KgGrillBlock", KgGrill), ("KgSeasoningBottleBlock", KgBottle), ("KgOilPressBlock", KgPress), ("KgBigVatBlock", KgVat), ("KgSkewerPlateBlock", KgPlate), ("KgSkewerRecipeBlock", KgRecipe), ("KgAdvancedRackBlock", KgRack), ("KgPepperSaplingBlock", Sapling), ("KtDrinkBlock", KtDrink), ("KtBottleBlock", KtBottle), ("KtGlasswareBlock", KtGlass), ("KtBarrelBlock", KtBarrel), ("KtPressingTubBlock", KtTub), ("KtTapBlock", KtTap), ("KtSignatureCocktailBlock", KtSignature), ("KtShakerBlock", KtShaker), ("KtTrellisBlock", KtTrellis), ("KtGrapevineTrellisBlock", KtVineTrellis), ("KtGrapeCropBlock", KtGrape), ("KtWildGrapevineBlock", KtWildVine), ("KtWildGrapevinePlantBlock", KtWildVineBody), ("KtHolderBlock", KtHolder), ("KtTiltedRackBlock", KtTilted), ("KtCircularRackBlock", KtCircular), ("KtCellarCabinetBlock", KtCellar), ("KtBarCabinetBlock", KtBarCab), ("KtGlasswareHolderBlock", KtGlassHolder), ("KtSofaBlock", KtSofa), ("KtBarStoolBlock", KtStool), ("KtChalkboardBlock", KtChalk), ("KtTableBlock", KtTable), ("KtSandwichBoardBlock", KtSandwich), ("KtStringLightsBlock", KtLights), ("KtPaintingBlock", KtPainting), ("KtPendantLampBlock", KtLamp), ("KtIncenseBlock", KtIncense), ("KtBarCounterBlock", KtCounter), ("KtStepladderBlock", KtLadder), ("IeMultiblockPartBlock", IeMultiblock), ("ModBlock", Mod),
     ];
     reg()
         .blocks
@@ -176,8 +165,8 @@ pub struct BlockEntity {
     pub title: u32,
     /// 有几个人开着。
     pub viewers: u8,
-    /// 家具：电线、水、画……（furniture::Home）。
-    pub home: Option<Box<crate::furniture::Home>>,
+    /// 食物模组：烤了几刻、装在什么里……（food::home::Home）。
+    pub home: Option<Box<crate::food::home::Home>>,
     /// 科技方块：电、各自的字段（tech::Tech）。
     pub tech: Option<Box<crate::tech::Tech>>,
     /// 模组挂在方块实体上的数据（design.md D7）；方块实体被移除时一起没了。
@@ -214,7 +203,7 @@ pub fn slots(k: Kind) -> usize {
         Kind::Hopper => 5,
         Kind::Campfire => 4,
         Kind::Furnace | Kind::Shelf => 3,
-        _ => crate::furniture::slots(k),
+        _ => crate::food::slots(k),
     }
 }
 
@@ -243,7 +232,7 @@ pub fn slot_count(id: BlockId) -> usize {
 
 /// 有东西要存 / 每刻要动的方块。
 pub(crate) fn has_entity(k: Kind) -> bool {
-    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Printer | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::BcHead | Kind::BcWallHead | Kind::Tech) || crate::furniture::has_entity(k)
+    slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::KcOilPot | Kind::KcBite9 | Kind::KcBanner | Kind::KgPress | Kind::KgVat | Kind::KtTap | Kind::Tech)
 }
 
 /// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
@@ -253,7 +242,7 @@ pub fn has_entity_at(id: BlockId) -> bool {
 }
 
 fn ticks(k: Kind) -> bool {
-    matches!(k, Kind::Furnace | Kind::Hopper | Kind::Campfire | Kind::Daylight | Kind::Tech | Kind::IeMultiblock) || crate::furniture::ticks(k) || crate::food::ticks(k)
+    matches!(k, Kind::Furnace | Kind::Hopper | Kind::Campfire | Kind::Daylight | Kind::Tech | Kind::IeMultiblock) || crate::food::ticks(k)
 }
 
 /// 这个方块状态的方块实体每刻要不要动：[`ticks`] 按类判断，模组方块看类型有没有每刻回调（mod-menus design.md D5）。
@@ -266,7 +255,7 @@ fn fresh(id: BlockId) -> BlockEntity {
     // 多方块的格子由 mb_prepare 在主方块上开
     let n = if k == Kind::IeMultiblock { 0 } else { slot_count(id) };
     let extra = if k == Kind::Mod { crate::block_entity::fresh_extra(id) } else { Default::default() };
-    BlockEntity { items: vec![None; n], home: crate::furniture::fresh(k), extra, ..Default::default() }
+    BlockEntity { items: vec![None; n], home: crate::food::home::fresh(k), extra, ..Default::default() }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -293,6 +282,70 @@ pub struct Tnt {
     pub barrel: bool,
     /// 见 [`crate::object`]，新建时写 0。
     pub key: u32,
+}
+
+/// 落沙和 TNT 在空中每刻剩多少速度。
+const DRAG: f64 = 0.98;
+
+/// 实体的简单移动，碰箱是 0.98 见方，撞到的那个方向速度清零。返回落地了没有。
+fn fall_move(w: &impl Blocks, border: &Bounds, pos: &mut DVec3, vel: &mut DVec3) -> bool {
+    let bb = Aabb::at_feet(*pos, 0.98, 0.98);
+    let mut boxes = Vec::new();
+    let reach = bb.expand_towards(*vel);
+    collect(w, &reach, Ctx::default(), &mut boxes);
+    border.walls(*pos, &reach, &mut boxes);
+    let m = collide_with_shapes(*vel, &bb, &boxes);
+    let ground = m.y != vel.y && vel.y < 0.0;
+    for a in 0..3 {
+        if m[a] != vel[a] {
+            vel[a] = 0.0;
+        }
+    }
+    *pos += m;
+    ground
+}
+
+/// 所在的列加载了没有，没加载的原地等着。
+pub(crate) fn here(w: &impl Blocks, pos: DVec3) -> bool {
+    w.column_loaded(pos.x.floor() as i32, pos.z.floor() as i32)
+}
+
+impl Falling {
+    /// 掉一步，还没算空气阻力。返回落地了没有。
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds) -> bool {
+        self.vel.y -= 0.04;
+        fall_move(w, border, &mut self.pos, &mut self.vel)
+    }
+
+    /// 副本自己走一刻（openspec 变更 net-entity-pace）。落地以后变成什么由服务端说。
+    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds) {
+        self.old = self.pos;
+        if here(w, self.pos) {
+            self.fly(w, border);
+            self.vel *= DRAG;
+        }
+    }
+}
+
+impl Tnt {
+    /// 掉一步，引线短一刻。
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds) {
+        self.vel.y -= 0.04;
+        let ground = fall_move(w, border, &mut self.pos, &mut self.vel);
+        self.vel *= DRAG;
+        if ground {
+            self.vel *= DVec3::new(0.7, -0.5, 0.7);
+        }
+        self.fuse -= 1;
+    }
+
+    /// 副本自己走一刻。炸不炸由服务端说。
+    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds) {
+        self.old = self.pos;
+        if here(w, self.pos) {
+            self.fly(w, border);
+        }
+    }
 }
 
 /// 正在被活塞推的一格（原版 PistonMovingBlockEntity）。
@@ -396,13 +449,7 @@ pub enum Event {
     Note { key: &'static str, args: Vec<String> },
     /// 烟花炸到了第几个 Body。
     Burst { body: usize, damage: f32 },
-    /// 吊扇打到了第几个 Body。
-    Slice { body: usize, damage: f32 },
-    /// 锅铲给平底锅、烤架上第几个翻了个面。
-    Flip { pos: IVec3, i: u8 },
-    /// 水龙头开了一下（水存在这格）。
-    Tap { pos: IVec3 },
-    /// 马桶冲走这一块里的掉落物。
+    /// 冲走这一块里的掉落物（家具模组的马桶）。
     Swallow { min: DVec3, max: DVec3 },
     /// 扔出去的酒碎了（ThrownPotion.onHit）：效果按离多远打折；direct = 正砸在第几个 Body 身上。
     Splash { pos: DVec3, stack: Stack, direct: Option<usize> },
@@ -532,9 +579,6 @@ pub struct Level {
     /// 最近 60 刻里灭过的红石火把。
     pub(crate) toggles: Vec<(IVec3, u64)>,
     pub(crate) wires_off: bool,
-    /// 电线、开关、发电机变了，电网要重算；没加载所以还没改亮灭的电器。
-    pub power: bool,
-    pub(crate) unlit: Vec<IVec3>,
     /// 沉浸工程的电线（全世界一张）。
     pub wirenet: crate::tech::wire::Net,
     /// 沉浸工程的矿脉，和已经试过放矿脉的区块。
@@ -542,12 +586,16 @@ pub struct Level {
     pub vein_chunks: Set<(i32, i32)>,
     /// 世界种子（沉浸原油的油藏噪声用）。
     pub seed: u64,
+    /// 是不是超平坦（`ServerLevel.isFlat`）：主世界的生成器是 `minecraft:flat`。画面用，不存档，开世界时照地形设。
+    pub flat: bool,
     /// 沉浸原油的地下油藏，和已经扫过的区块（tech::reservoir）。
     pub reservoirs: Vec<crate::tech::reservoir::Reservoir>,
     pub res_chunks: Set<(i32, i32)>,
     pub(crate) res_noise: std::sync::OnceLock<crate::tech::mineral::Simplex>,
     /// 模组挂在世界上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
+    /// 连着服务器的客户端自己的那一份（`Level.isClientSide`）。
+    pub client_side: bool,
     /// 扫过了还是没有油藏的列（不存档）。
     pub(crate) res_none: Set<(i32, i32)>,
     /// 液体管道网：从某根管子能送到的接口（indirectConnections，管道一变就清空）。
@@ -689,8 +737,6 @@ impl Level {
             handling: false,
             toggles: Vec::new(),
             wires_off: false,
-            power: false,
-            unlit: Vec::new(),
             wirenet: Default::default(),
             veins: Vec::new(),
             pipe_nets: HashMap::new(),
@@ -701,10 +747,12 @@ impl Level {
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
             seed,
+            flat: false,
             reservoirs: Vec::new(),
             res_chunks: Default::default(),
             res_noise: Default::default(),
             attachments: Default::default(),
+            client_side: false,
             res_none: Default::default(),
             cc: None,
             cc_seen: Default::default(),
@@ -738,7 +786,7 @@ impl Level {
 
     /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
     pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
-        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None }
+        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None, client_side: self.client_side }
     }
 
     /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。
@@ -853,11 +901,10 @@ impl Level {
 
     /// 读档放回一个方块实体。
     pub fn restore(&mut self, pos: IVec3, k: Kind, mut be: BlockEntity) {
-        match (&mut be.home, crate::furniture::fresh(k)) {
-            (Some(h), Some(f)) => (h.node, h.letters) = (f.node, f.letters),
-            (h, f) => *h = f,
+        match (be.home.is_some(), crate::food::home::fresh(k)) {
+            (true, Some(_)) => {}
+            (_, f) => be.home = f,
         }
-        self.power |= be.home.as_ref().is_some_and(|h| h.node > 0);
         if ticks(k) {
             self.tickers.insert(pos);
         }
@@ -957,7 +1004,6 @@ impl Level {
         e.lv.handling = false;
         e.bodies();
         e.tick_bolts();
-        e.update_power();
         e.block_entities();
         e.tick_wires();
         e.tick_mek_nets();
@@ -1086,18 +1132,10 @@ impl Edits<'_> {
                     self.lv.loot_spill.push((p, t));
                 }
                 let mut items = be.items;
-                if let Some(h) = be.home {
-                    items.extend(h.queue.into_iter().map(Some));
-                    for l in h.links {
-                        self.lv.unlink(p, IVec3::from(l));
-                    }
-                }
                 // 森罗的炒锅打了什么都不掉；汤锅掉锅盖，料只在还没炖的时候掉（StockpotBlock.getDrops）
                 match kind(was) {
                     // 森罗酒馆 BarrelBlock.getDrops：只掉酒桶，桶里的原料、酒都没了
                     Kind::KcPot | Kind::KcTeapot | Kind::KtBarrel => items.clear(),
-                    // 屠宰工艺：肉钩、屠宰台打掉，挂着 / 摆着的东西没了（原版 onRemove 不撒）
-                    Kind::BcHook | Kind::BcBlock => items.clear(),
                     // 工程师工作台：蓝图能做的那些格子只是显示
                     Kind::Tech if crate::tech::tk(was) == crate::tech::Tk::Desk => items.truncate(crate::tech::workbench::INPUTS),
                     // 电路台的产物格只是显示；逻辑单元的板记在掉的方块上
@@ -1141,8 +1179,6 @@ impl Edits<'_> {
             if k == Kind::Rod {
                 self.lv.rods.insert(p);
             }
-            self.home_changed(p, was, id);
-            self.bc_removed(p, was);
             if kind(was) == Kind::IePost && kind(id) != Kind::IePost {
                 self.post_removed(p, was);
             }
@@ -1244,10 +1280,6 @@ impl Edits<'_> {
         // MillstoneBlock.handleRemove：没有战利品表，掉一个石磨（磨盘里的东西跟着方块实体撒出来）
         if kind(id) == Kind::KcMill {
             return Stack::named("millstone", 1).into_iter().collect();
-        }
-        // 屠宰工艺：肉钩、屠宰台的占位格什么都不掉（原版掉一个肉钩 / 屠宰台，能无限复制）
-        if kind(id) == Kind::BcHook && num(id, "dummy") != 0 || kind(id) == Kind::BcBlock && on(id, "dummy") {
-            return Vec::new();
         }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);
@@ -1371,11 +1403,12 @@ impl Edits<'_> {
             let tag = self.lv.entities.get(&p).map_or(0, |b| crate::food::kg::oil_tag(b.data[0], b.data[1] as u8));
             out.iter_mut().filter(|s| s.name() == "oil_pot").for_each(|s| s.tag = tag);
         }
-        if kind(id) == Kind::Mat {
-            let tag = self.mat_tag(p);
-            out.iter_mut().for_each(|s| s.tag = tag);
-        }
         out
+    }
+
+    /// 这一格方块实体自己的数据，抄一份。
+    pub(crate) fn extra_at(&self, p: IVec3) -> crate::block_entity::Extra {
+        self.lv.entities.get(&p).map(|b| b.extra.clone()).unwrap_or_default()
     }
 
     /// Level.destroyBlock：碎掉，按需要掉东西。
@@ -1391,7 +1424,7 @@ impl Edits<'_> {
         if drop || survival {
             let mut list = if drop { self.drops(p, id, tool) } else { Vec::new() };
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: who };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: who, block_entity: self.extra_at(p) };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
@@ -1470,23 +1503,6 @@ impl Edits<'_> {
         self.lv.falling.push(Falling { pos, old: pos, vel: DVec3::ZERO, id: withb(id, "waterlogged", false), time: 0, fall: 0.0, key: 0 });
     }
 
-    /// 实体的简单移动：返回 (落地了, 实际移动后的位置)。
-    fn fall_move(&self, pos: DVec3, w: f64, vel: &mut DVec3) -> (bool, DVec3) {
-        let bb = Aabb::at_feet(pos, w, w);
-        let mut boxes = Vec::new();
-        let reach = bb.expand_towards(*vel);
-        collect(self, &reach, Ctx::default(), &mut boxes);
-        self.lv.border.bounds().walls(pos, &reach, &mut boxes);
-        let m = collide_with_shapes(*vel, &bb, &boxes);
-        let ground = m.y != vel.y && vel.y < 0.0;
-        for a in 0..3 {
-            if m[a] != vel[a] {
-                vel[a] = 0.0;
-            }
-        }
-        (ground, pos + m)
-    }
-
     fn tick_falling(&mut self) {
         if self.lv.falling.is_empty() {
             return;
@@ -1499,10 +1515,8 @@ impl Edits<'_> {
                 continue;
             }
             f.time += 1;
-            f.vel.y -= 0.04;
-            let (ground, pos) = self.fall_move(f.pos, 0.98, &mut f.vel);
-            f.fall += (f.pos.y - pos.y).max(0.0);
-            f.pos = pos;
+            let ground = f.fly(&*self, &self.lv.border.bounds());
+            f.fall += (f.old.y - f.pos.y).max(0.0);
             let cell = (f.pos + DVec3::new(0.0, 1e-4, 0.0)).floor().as_ivec3();
             let powder = kind(f.id) == Kind::ConcretePowder;
             let wet = powder && self.water_at(cell);
@@ -1561,7 +1575,7 @@ impl Edits<'_> {
                 }
                 continue;
             }
-            f.vel *= 0.98;
+            f.vel *= DRAG;
             self.lv.falling.push(f);
         }
     }
@@ -1604,14 +1618,7 @@ impl Edits<'_> {
             if t.pos.y < self.height.void() {
                 continue;
             }
-            t.vel.y -= 0.04;
-            let (ground, pos) = self.fall_move(t.pos, 0.98, &mut t.vel);
-            t.pos = pos;
-            t.vel *= 0.98;
-            if ground {
-                t.vel *= DVec3::new(0.7, -0.5, 0.7);
-            }
-            t.fuse -= 1;
+            t.fly(&*self, &self.lv.border.bounds());
             if t.barrel {
                 // GunpowderBarrelEntity.tick：fuse < 0 才炸，冒烟在 y + 0.5
                 if t.fuse < 0 {
@@ -1736,7 +1743,7 @@ impl Edits<'_> {
             let mut list = self.drops(p, id, Stack::named("iron_pickaxe", 1));
             self.blast = None;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: None };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: None, block_entity: self.extra_at(p) };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
                 list = ev.drops;
             }
@@ -1789,15 +1796,6 @@ impl Edits<'_> {
                         self.daylight(p, id);
                     }
                 }
-                Kind::Generator => self.tick_generator(p, id),
-                Kind::Stove => self.tick_stove(p, id),
-                Kind::Freezer | Kind::Microwave => self.tick_processor(p, id),
-                Kind::Toaster => self.tick_toaster(p, id),
-                Kind::Grill => self.tick_grill(p),
-                Kind::Recycle => self.tick_recycle(p),
-                Kind::MailBox => self.tick_mail(p, id),
-                Kind::Tv => self.tick_tv(p, id),
-                Kind::Fan => self.tick_fan(p, id),
                 k if crate::food::ticks(k) => self.tick_food(p, id, k),
                 Kind::Tech => {
                     if !self.tick_tech(p, id) {

@@ -56,10 +56,8 @@ impl App {
         } else if self.camera.game.sleep.is_some() && self.in_world {
             one("minecraft:in_bed_chat")
         } else if let Some(p) = &g.page {
-            use crate::guns::ui::Page::*;
+            use crate::page::Page::*;
             one(match p {
-                Parts(_) => "rust_mc:gun_parts",
-                Print(_) => "rust_mc:gun_printer",
                 Home(_) => "rust_mc:home",
                 Rack(_) => "rust_mc:rack",
                 Manual(_) => "rust_mc:manual",
@@ -206,6 +204,21 @@ impl App {
                 Some(c) => self.fx.sounds.play(c, &name, pos.map(|p| p.as_vec3()), volume, pitch),
                 None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
             },
+            ClientAction::HoldSound { category, name, pos, volume, pitch } => match crate::options::SOUND_CATEGORIES.iter().position(|c| *c == category) {
+                Some(c) => {
+                    // 编号避开引擎自己的（蜜蜂那几个是小数字）
+                    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+                    let key = BuildHasherDefault::<DefaultHasher>::default().hash_one((&name, pos.map(|p| p.to_array().map(f64::to_bits)))) | 1 << 63;
+                    self.fx.sounds.hold(key, c, &name, pos.map(|p| p.as_vec3()), volume, pitch);
+                }
+                None => world::log::warn(format!("没有声音类别 {category}，不放 {name}")),
+            },
+            ClientAction::Particle { id, pos, vel } => {
+                let c = sim::particle::ParticleCmd { particle: id, color: None, scale: 1.0, thing: None, pos, count: 0, dist: vel, speed: 1.0 };
+                let p = &self.camera.game.player;
+                let eye = p.pos + glam::DVec3::Y * p.eye_height_target() as f64;
+                self.fx.world.put_particles(&c, eye);
+            }
             ClientAction::Swing => self.camera.hands.swing.start(),
         }
     }
@@ -227,8 +240,8 @@ impl App {
             crate::modkeys::sync(&self.options, modapi::client::ClientContent::of(&hooks));
         }
         let (mods, typing) = (self.mods(), self.typing());
-        // 剪贴板只在模组界面里按 Ctrl+V 时读（25 是 V 的键码）
-        if self.ui.modal() && mods.ctrl && matches!(input, Input::Key { code: 25, .. }) {
+        // 剪贴板只在模组界面里、正在打字时按 Ctrl+V 才读（25 是 V 的键码）
+        if (self.ui.modal() || typing) && mods.ctrl && matches!(input, Input::Key { code: 25, .. }) {
             self.ui.clipboard = self.egui_state.as_mut().and_then(|s| s.clipboard_text());
         }
         self.ui.inventory_key = match event {

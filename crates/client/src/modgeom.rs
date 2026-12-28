@@ -57,6 +57,12 @@ impl WorldGraphics for Geometry<'_> {
     fn entity(&mut self, mob: &Mob, pose: Mat4) {
         self.base.entity(mob, pose);
     }
+    fn face(&mut self, q: &modapi::client::baked::WorldQuad) {
+        self.base.face(q);
+    }
+    fn standalone(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light) {
+        self.base.standalone(m, pose, light);
+    }
 
     fn geo_model(&mut self, m: &modapi::client::geo_model::GeoModel, bones: &[Mat4], shown: &[bool], light: Light) {
         self.base.geo_model(m, bones, shown, light);

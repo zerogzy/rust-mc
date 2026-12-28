@@ -165,7 +165,7 @@ fn hand_frame(hands: &Hands, p: &Player, mods: &ModRender) -> Verts {
 /// 第三人称画一次玩家模型（README 里 `third_person.bin` 的参数）。
 fn third_frame(p: &Player, mods: &ModRender) -> Verts {
     let mut v = Verts::default();
-    player_model::build(&mut v, p, 1.0, BEHIND, Show::All, 0.0, None, None, Default::default(), LIGHT, p.y_rot, true, mods);
+    player_model::build(&mut v, p, 1.0, BEHIND, Show::All, 0.0, None, Default::default(), LIGHT, p.y_rot, true, mods);
     v
 }
 

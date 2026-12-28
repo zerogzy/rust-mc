@@ -6,7 +6,7 @@
 
 pub use ::game::access::{EditWorld, Sight, edit, fluid_at};
 pub use ::game::body::Seat;
-pub use ::game::interact::{Beasts, Event, Interact as Hands, Look, MOLOTOV, SHAKE, SHAKER, Wire, pick, wrench};
+pub use ::game::interact::{Beasts, Event, Interact as Hands, Look, MOLOTOV, SHAKE, SHAKER, pick};
 
 use crate::inventory::Inventory;
 use ::game::interact::{ray, reach};

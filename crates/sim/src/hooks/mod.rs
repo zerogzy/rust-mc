@@ -13,7 +13,7 @@ use crate::player::{GameMode, Player};
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
 use crate::behavior::BlockBehaviour;
-pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentType, Attachments, Holder, Shared, Sources};
+pub use crate::attach::{AnyKey, AttachData, AttachKey, AttachmentSyncHandler, AttachmentType, Attachments, Holder, Shared, Sources, SyncHolder, SyncPlayer};
 use std::path::{Path, PathBuf};
 use world::blocks::{BlockProps, Builder, CreativeTab, ItemProps, Registry};
 use world::{BlockId, Identifier};
@@ -24,7 +24,9 @@ mod farming;
 pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
 mod edit_step;
+mod mob_step;
 pub use edit_step::{EditCx, EditStep, PlayerItems};
+pub use mob_step::{LevelTick, LevelTickHandler, MobStep, MobsCx, Players};
 mod riders;
 pub use riders::Riders;
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
@@ -576,6 +578,8 @@ pub struct Hooks {
     payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
     payload_queue: payload::Queue,
+    /// 世界每刻末尾的处理器（pointblank-mod）。
+    level_ticks: Vec<LevelTickHandler>,
     /// 自己记着每个玩家的模组（兼容桥）。
     riders: Option<std::sync::Arc<dyn Riders>>,
 }
@@ -624,6 +628,12 @@ impl Hooks {
     pub fn attachment_type(&self, id: &str) -> Option<AnyKey> {
         let id = Identifier::parse(id).ok()?;
         self.attachments.iter().find(|m| m.id == id).map(|&m| AnyKey(m))
+    }
+
+    /// 要发给客户端的附件类型。
+    pub(crate) fn synced_attachment(&self, id: Identifier) -> Option<(&'static crate::attach::Meta, &'static dyn crate::attach::AnySync)> {
+        let &m = self.attachments.iter().find(|m| m.id == id)?;
+        Some((m, &**m.sync.as_ref()?))
     }
 
     /// 按完整 id 查注册过的附件类型，值的类型也要对上（测试、别的模组拿键用）。
@@ -837,6 +847,12 @@ impl<'w> Ctx<'w> {
         }
     }
 
+    /// 是连着服务器的客户端自己走的那一份（`Level.isClientSide`）：方块、生物、血量由服务器说了算，这里改了也要被盖掉。
+    /// 只该在服务端做的（NeoForge 的 `ServerTickEvent`）先问它。
+    pub fn is_client_side(&self) -> bool {
+        self.data.client_side
+    }
+
     /// 持有者上有没有这种附件（`hasData`）。
     pub fn has_data<T>(&self, holder: Holder, key: AttachKey<T>) -> bool {
         self.holder(holder).is_some_and(|a| a.has_data(key))
@@ -1024,6 +1040,8 @@ pub enum Cmd {
     Overlay(command::Text),
     /// 模组拿着能写的世界和玩家的物品栏自己做一批（effortless-mod design.md D4），用 [`Cmd::edit`] 建。玩家命令。
     Edit(EditStep),
+    /// 同 [`Cmd::Edit`]，还能动生物（pointblank-mod）。排在这一批别的命令后面做。
+    EditMobs(MobStep),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
@@ -1122,6 +1140,8 @@ pub struct BlockDrops<'a> {
     pub drops: Vec<Stack>,
     /// 玩家挖掉的才有。
     pub actor: Option<&'a Actor<'a>>,
+    /// 这一格方块实体自己的数据（NeoForge `BlockDropsEvent.getBlockEntity`），没有的是空的。
+    pub block_entity: crate::block_entity::Extra,
 }
 
 /// 方块被移除以后。不能取消。

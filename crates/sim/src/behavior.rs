@@ -158,6 +158,12 @@ pub(crate) struct Using {
     offhand: bool,
     creative: bool,
     give: Vec<Stack>,
+    /// 坐着、饿不饿（盘子上的东西坐着才能吃）。
+    pub seated: bool,
+    pub hungry: bool,
+    /// 当场吃掉的（`BlockCtx::eat`）、坐在哪（`BlockCtx::sit`）。
+    pub meal: Option<Stack>,
+    pub sit: Option<(DVec3, Option<f32>)>,
 }
 
 /// 放置时的信息（26.3 `BlockPlaceContext`）。
@@ -378,6 +384,34 @@ impl<'a> BlockCtx<'_, 'a> {
         self.e.using.is_some()
     }
 
+    /// 让右键的玩家坐在这一格上：`at` 是坐的位置，`yaw` 是脸朝哪（None = 不管）。方块要在 [`BlockBehaviour::is_seat`] 里认它，
+    /// 不然下一刻就站起来。只在右键方块的处理里有用，别处返回 false。
+    pub fn sit(&mut self, at: DVec3, yaw: Option<f32>) -> bool {
+        let Some(u) = &mut self.e.using else { return false };
+        u.sit = Some((at, yaw));
+        true
+    }
+
+    /// 右键的玩家坐着。
+    pub fn seated(&self) -> bool {
+        self.e.using.as_ref().is_some_and(|u| u.seated)
+    }
+
+    /// 右键的玩家当场吃掉一个 `food`（不扣手里的）；不饿、又不是随时能吃的，返回 false。
+    pub fn eat(&mut self, food: Stack) -> bool {
+        let Some(u) = &mut self.e.using else { return false };
+        let ok = crate::vitals::food(food.name()).is_some_and(|f| u.hungry || f.always);
+        if ok {
+            u.meal = Some(food);
+        }
+        ok
+    }
+
+    /// 底下空着就掉下去（`FallingBlockEntity.fall`），落地还是这个状态。
+    pub fn fall(&mut self, p: IVec3) {
+        self.e.start_falling(p);
+    }
+
     /// 右键的玩家是不是创造模式。
     pub fn creative(&self) -> bool {
         self.e.using.as_ref().is_some_and(|u| u.creative)
@@ -418,6 +452,18 @@ impl<'a> BlockCtx<'_, 'a> {
     }
 }
 
+/// 站着起跳、落下弹起的一下：多大劲，放什么声音和粒子（脚下，一个）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spring {
+    /// 起跳：跳跃力乘几；弹起：往上的速度。
+    pub power: f64,
+    /// 弹起时水平速度乘几。
+    pub sideways: f64,
+    /// (声音, 音量, 音调, 音调散开多少)。
+    pub sound: (&'static str, f32, f32, f32),
+    pub particle: Option<Identifier>,
+}
+
 /// 方块行为。方法名、参数、默认返回值照 26.3 `BlockBehaviour` / `Block`；方向是 `sim::place` 的方向编号。
 pub trait BlockBehaviour: Send + Sync + 'static {
     /// 拿着东西右键（`useItemOn`）。默认交给空手处理。
@@ -451,6 +497,11 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     /// 邻居变化（`neighborChanged`）：`from` 是变的那一格。
     fn neighbor_changed(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, from: IVec3) {
         let _ = (c, state, pos, from);
+    }
+
+    /// 玩家拆掉这一格之前（`playerWillDestroy`），`creative` = 他是创造模式（不掉东西）。
+    fn player_will_destroy(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, creative: bool) {
+        let _ = (c, state, pos, creative);
     }
 
     /// 写进世界以后（`onPlace`），`old` 是这一格原来的状态。
@@ -531,6 +582,30 @@ pub trait BlockBehaviour: Send + Sync + 'static {
     fn get_fluid_state(&self, s: &StateView) -> FluidState {
         let _ = s;
         FluidState::Empty
+    }
+
+    /// 能坐的方块：坐在上面的人这一格还是它就接着坐（[`BlockCtx::sit`]）。
+    fn is_seat(&self, state: BlockId) -> bool {
+        let _ = state;
+        false
+    }
+
+    /// 站在这一格里、或者踩着它起跳时，跳跃力乘几（`getBlockJumpFactor`）。None = 用 `BlockProps::jump_factor`。
+    fn jump_factor(&self, state: BlockId) -> Option<Spring> {
+        let _ = state;
+        None
+    }
+
+    /// 落在上面以后往上弹（`updateEntityMovementAfterFallOn`），`fall` 是落了多高；潜行时不调。None = 不弹。
+    fn bounce(&self, state: BlockId, fall: f64) -> Option<Spring> {
+        let _ = (state, fall);
+        None
+    }
+
+    /// 摔在上面的伤害乘几（`fallOn` 传给 `causeFallDamage` 的倍数）。
+    fn fall_damage(&self, state: BlockId) -> f64 {
+        let _ = state;
+        1.0
     }
 
     /// 转过去是哪个状态（`rotate`）。照 26.3 默认返回原状态：有 `facing` 也要自己写（mod-item-actions design.md D8）。
@@ -719,7 +794,7 @@ impl Edits<'_> {
         // 类链是原版类的，没重写的那个方法走原版类的行为（compat-bridge design.md D8）
         let engine = crate::level::kind(id) != crate::level::Kind::Mod;
         let calls = |bit| !engine || overridden(id, bit);
-        let using = Using { u: *u, held: *h.held, offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new() };
+        let using = Using { u: *u, held: *h.held, offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new(), seated: h.seated, hungry: h.hungry, meal: None, sit: None };
         let outer = self.using.replace(using);
         let mut c = BlockCtx { e: self };
         let mut r = if calls(over::USE_ITEM_ON) { b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit) } else { InteractionResult::TryEmptyHand };
@@ -727,12 +802,20 @@ impl Edits<'_> {
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
             r = if calls(over::USE_WITHOUT_ITEM) { b.use_without_item(&mut c, id, u.pos, &player, hit) } else { c.vanilla_use() };
         }
+        let mut sit = None;
         if let Some(done) = std::mem::replace(&mut self.using, outer) {
             *h.held = done.held;
             h.give.extend(done.give);
+            sit = done.sit;
+            if done.meal.is_some() {
+                h.meal = done.meal;
+            }
         }
         // 行为调了 ride（Entity.startRiding）、open_container、open_menu（Player.openMenu）
         let ride = self.ride.take();
+        if let Some((at, yaw)) = sit {
+            return Did::Sit { pos: u.pos, at, yaw };
+        }
         if let Some(m) = self.open_menu.take() {
             return Did::Open(m);
         }

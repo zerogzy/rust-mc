@@ -89,44 +89,6 @@ impl Game {
         }
     }
 
-    /// 屠宰工艺：身上带着尸体（CarcassItem.inventoryTick）每件每刻千分之一沾血——穿着屠夫靴 / 围裙就磨它们，没穿就上血迹 / 血溅；
-    /// 身上带着口罩、手套、靴子、围裙就去掉对应的效果；血迹、血溅往下滴血。
-    pub fn butcher_tick(&mut self) {
-        use sim::vitals::Effect as E;
-        let (p, inv) = (&mut self.player, &mut self.inv);
-        if !p.alive() {
-            return;
-        }
-        let creative = p.mode == GameMode::Creative;
-        let carried: Vec<&'static str> = inv.items.iter().chain(&inv.armor).chain([&inv.offhand]).flatten().map(|s| s.name()).collect();
-        for _ in carried.iter().filter(|n| n.ends_with("_carcass")) {
-            if p.vitals.rand() * 1000.0 >= 1.0 {
-                continue;
-            }
-            for (k, gear, e) in [(0, "boots", E::BloodTrail), (1, "apron", E::BloodSplatter)] {
-                match inv.armor[k] {
-                    Some(s) if s.name() == gear => {
-                        if !creative {
-                            inv.armor[k] = s.wear(1);
-                        }
-                    }
-                    _ => p.affect(e, 3600, 0),
-                }
-            }
-        }
-        for (gear, e) in [("mask", E::PungentReek), ("gloves", E::DirtyHands), ("boots", E::BloodTrail), ("apron", E::BloodSplatter)] {
-            if carried.contains(&gear) && p.vitals.has(e) {
-                p.vitals.effects.retain(|x| x.0 != e);
-            }
-        }
-        if p.vitals.has(E::BloodTrail) {
-            self.lv.puff("falling_lava", p.pos - DVec3::Y * 0.25, DVec3::new(0.25, 0.5, 0.25), 3);
-        }
-        if p.vitals.has(E::BloodSplatter) && p.vitals.rand() < 0.2 {
-            self.lv.puff("falling_lava", p.pos + DVec3::Y, DVec3::new(0.5, 0.5, 0.25), 1);
-        }
-    }
-
     /// 要说的话：从事件里挑出来。
     fn hear(&mut self, w: &mut impl EditWorld) {
         use sim::level::Event as E;
@@ -394,12 +356,11 @@ impl Game {
                 E::Zap { body } if body >= n && body - n < self.mobs.list.len() => {
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
-                E::Crush { body, damage } | E::Burst { body, damage } | E::Slice { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
+                E::Crush { body, damage } | E::Burst { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
                     // 原因和玩家那边一样（`fx.rs`）
                     let cause = match *e {
                         E::Crush { .. } => Cause::Anvil,
                         E::Burst { .. } => Cause::Firework,
-                        E::Slice { .. } => Cause::Fan,
                         E::Harm { cause, .. } => cause,
                         _ => Cause::Flarestack,
                     };

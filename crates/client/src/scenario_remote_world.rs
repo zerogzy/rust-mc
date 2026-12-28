@@ -166,7 +166,7 @@ impl Remote {
     }
 
     #[track_caller]
-    fn start(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
+    pub(crate) fn start(name: &str, server: &mut DedicatedServer, home: &TempDir, scheme: Scheme, hooks: Arc<Hooks>) -> Remote {
         let address = match scheme {
             Scheme::Quic => format!("quic://{}", server.quic_addr().expect("没有听 QUIC")),
             _ => format!("ws://{}/", server.ws_addr().expect("没有听 WebSocket")),
@@ -256,6 +256,11 @@ impl Remote {
             assert!(Instant::now() < end, "等不到：{what}\n客户端在 {}，服务器那边在 {there:?}\n服务器日志：{:#?}", self.pos(), server.log_lines());
             nap();
         }
+    }
+
+    /// 界面里做的一件事，下一帧发出去。
+    pub(crate) fn act(&mut self, a: ::game::Action) {
+        self.c.game.act(a, &mut WorldEdit(&mut self.st, &self.lod));
     }
 
     pub(crate) fn pos(&self) -> DVec3 {

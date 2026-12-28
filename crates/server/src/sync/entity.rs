@@ -7,6 +7,7 @@ use protocol::game::motion::{ClientboundEntityMove, Pose, is_near, pack};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use sim::attach::SyncPlayer;
 use sim::commands::EntityId;
 use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
@@ -193,7 +194,7 @@ impl Track {
     /// 网络上发 [`ClientboundEntityMove`]，和上次的差，按次序到（openspec 变更 net-compact D2），照原版取整，头也在里面
     /// （openspec 变更 net-vanilla-precision）；单人的不编码，发绝对的，一位不差。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
-        let stale = self.since >= RESYNC;
+        let stale = self.is_stale();
         let from = Pose { pos: self.pos.to_array(), turn: self.turn };
         let still = if to.is_memory_connection() {
             (self.pos, self.turn) == (pos, turn)
@@ -207,9 +208,44 @@ impl Track {
         if (self.path.len() as u32) < every && !hurry && !stale {
             return false;
         }
+        self.ship(id, pos, turn, on_ground, false, to);
+        true
+    }
+
+    /// 上次告诉他的就是这里。
+    pub(super) fn is_at(&self, pos: DVec3, on_ground: bool) -> bool {
+        (self.pos, self.on_ground) == (pos, on_ground)
+    }
+
+    /// 动得值得说，照 `ServerEntity.TOLERANCE_LEVEL_POSITION`：停下来以前每刻只挪一点点的不算。
+    pub(super) fn has_moved(&self, pos: DVec3, on_ground: bool) -> bool {
+        self.pos.distance_squared(pos) >= 7.6293945E-6 || self.on_ground != on_ground
+    }
+
+    /// 太久没说了。
+    pub(super) fn is_stale(&self) -> bool {
+        self.since >= RESYNC
+    }
+
+    /// 不管变没变都发，只发现在的，一位不差：客户端从这里自己往前算。
+    pub(super) fn put(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, to: &ConnectionHandle) {
+        self.path.clear();
+        self.path.push(PositionStep { position: pos.to_array(), tick_offset: 1 });
+        self.ship(id, pos, turn, on_ground, true, to);
+    }
+
+    /// 攒着的路发出去，最后一步就是 `pos`。`exact` = 不取整，头不带在里面。
+    fn ship(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, exact: bool, to: &ConnectionHandle) {
+        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
         let path = std::mem::take(&mut self.path);
-        let head = self.is_head_turned().then(|| pack(self.head[1]));
-        let short = if stale || to.is_memory_connection() { None } else { ClientboundEntityMove::near(id, from, &path, turn, head, on_ground) };
+        let head = (!exact && self.is_head_turned()).then(|| pack(self.head[1]));
+        let short = if self.is_stale() || to.is_memory_connection() {
+            None
+        } else if exact {
+            ClientboundEntityMove::between(id, from, &path, turn, on_ground)
+        } else {
+            ClientboundEntityMove::near(id, from, &path, turn, head, on_ground)
+        };
         let mut told = self.head[0];
         let _ = if let Some(short) = short {
             if head.is_some() {
@@ -222,7 +258,6 @@ impl Track {
             to.send(ClientboundEntityPositionSync { id, position, y_rot, x_rot, on_ground })
         };
         *self = Track { head: [told, self.head[1]], ..Track::new(pos, turn, on_ground) };
-        true
     }
 
     /// 轮到发了，移动的包里又没带上头的：返回头朝哪，写进状态（[`HEAD`]）。
@@ -280,7 +315,7 @@ impl Seen {
         }
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest) {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest, tick_count: u32) {
         self.stamp = self.stamp.wrapping_add(1);
         // 整群换掉了（测试视图摆场景）：编号从头数，和原来的不是同一只
         if game.mobs.tick_count() < self.ticks {
@@ -293,21 +328,22 @@ impl Seen {
         }
         // 两刻之间补发时说不出这一刻走没走：照上次的
         let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
+        let viewer = SyncPlayer { id: game.id, player: &game.player, tick_count };
         self.riders.clear();
         self.riders.extend(game.riders());
         for m in game.mobs.list.iter().filter(|m| near.sees(interest::mob(m.kind), m.pos)) {
-            self.mob(m, frozen, near.every(interest::MOB_EVERY), to);
+            self.mob(m, frozen, near.every(interest::MOB_EVERY), &viewer, to);
         }
         let stamp = self.stamp;
         remove(self.mobs.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
     }
 
-    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, to: &ConnectionHandle) {
+    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, viewer: &SyncPlayer, to: &ConnectionHandle) {
         let id = wire(Class::Mob, m.id);
         let mut items = m.shown(frozen.unwrap_or(false));
         let turn = [m.yaw, m.pitch];
         self.buf.clear();
-        m.mod_data(&mut self.buf);
+        m.mod_data(viewer, &mut self.buf);
         let stamp = self.stamp;
         let mut changed = Vec::new();
         let e = match self.mobs.entry(id) {

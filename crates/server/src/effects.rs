@@ -3,8 +3,6 @@
 
 use crate::stack;
 use game::drops::Rng;
-use game::guns::data::named;
-use game::guns::shoot::Flying;
 use game::show::{DESTROY_BLOCK, POTION_SPLASH, Particle, Show, Source};
 use glam::{DVec3, IVec3};
 use net::Bytes;
@@ -29,7 +27,7 @@ const PARTICLES: f64 = 512.0;
 const LOUD: f32 = 4.0;
 /// 我们自己的粒子的命名空间。
 const OURS: &str = "rust_mc";
-/// 一批里最多多少样（树砸下来的碎屑、飞着的东西）。
+/// 一批里最多多少样（树砸下来的碎屑）。
 const MAX_LIST: usize = 1 << 16;
 
 /// 一个要发的包：给多远以内的，None = 都给。
@@ -51,14 +49,6 @@ impl Out {
     fn all<T: std::any::Any + Send + Sync>(packet: T) -> Out {
         Out { packet: Arc::new(packet), near: None }
     }
-}
-
-/// 收到的一件。
-#[derive(Clone, Debug)]
-pub enum Effect {
-    Show(Show),
-    /// 飞着的榴弹、火箭、手雷现在的样子，换掉原来的。
-    Missiles(Vec<Flying>),
 }
 
 fn source(s: Source) -> Option<SoundSource> {
@@ -194,36 +184,14 @@ fn particles(c: ParticleCmd) -> Out {
     Out::near(packet, c.pos, PARTICLES)
 }
 
-/// 飞着的东西现在的样子。
-pub fn missiles(list: &[Flying]) -> Out {
-    let mut o = FriendlyByteBuf::new();
-    o.write_var_int(list.len() as i32);
-    list.iter().for_each(|m| put_flying(&mut o, m));
-    own(MISSILES, o, None)
-}
-
 // ---------- 自己的几种 ----------
 
 const SURVEY: u32 = 0;
 const CRASH: u32 = 1;
 const TRAIL: u32 = 2;
 const FIREWORK: u32 = 3;
-const FLIP: u32 = 4;
-const TAP: u32 = 5;
-const FLUSHED: u32 = 6;
-const BOUNCE: u32 = 7;
-const PARKOUR: u32 = 8;
-const GUN_HIT: u32 = 9;
-const BURST: u32 = 10;
-const SMOKE: u32 = 11;
-const RUMBLE: u32 = 12;
-const LAUNCH: u32 = 13;
-const MISSILES: u32 = 14;
-
-/// 枪的特效里客户端画得出来的（`client::guns::effects`），别的名字它本来就不画。
-const GUN_EFFECTS: [&str; 9] = ["laser", "tracer", "tracer_025", "tracerminigun", "explosion", "explosion_big", "debris", "blood", "blood_mist"];
-/// 烟，同上。
-static TRAILS: LazyLock<Vec<String>> = LazyLock::new(|| ["chem_trail", "grenade_trail", "javelin_trail"].map(String::from).to_vec());
+const FLUSHED: u32 = 4;
+const PARKOUR: u32 = 5;
 
 fn own(kind: u32, data: FriendlyByteBuf, near: Option<(DVec3, f64)>) -> Out {
     Out { packet: Arc::new(ClientboundShow { kind, data: data.into_vec().into() }), near }
@@ -258,24 +226,10 @@ fn write_own(show: Show) -> Out {
             put_stack(&mut o, &Stack { tag, ..rocket() });
             (FIREWORK, Some(pos))
         }
-        Show::Flip { pos, i } => {
-            put_block_pos(&mut o, pos);
-            o.write_byte(i);
-            (FLIP, Some(pos.as_dvec3()))
-        }
-        Show::Tap { pos } => {
-            put_block_pos(&mut o, pos);
-            (TAP, Some(pos.as_dvec3()))
-        }
         Show::Flushed { pos, stack } => {
             put_vec(&mut o, pos);
             put_stack(&mut o, &stack);
             (FLUSHED, Some(pos))
-        }
-        Show::Bounce { pos, high } => {
-            put_vec(&mut o, pos);
-            o.write_bool(high);
-            (BOUNCE, Some(pos))
         }
         Show::Ext(f) => {
             let at = match f {
@@ -302,35 +256,6 @@ fn write_own(show: Show) -> Out {
             };
             (PARKOUR, Some(at))
         }
-        Show::GunHit { off, muzzle, at, effects } => {
-            o.write_bool(off);
-            put_vec(&mut o, muzzle);
-            put_vec(&mut o, at);
-            put_names(&mut o, effects);
-            (GUN_HIT, None)
-        }
-        Show::Burst { name, pos, size } => {
-            put_names(&mut o, [name]);
-            put_vec(&mut o, pos);
-            o.write_float(size);
-            (BURST, None)
-        }
-        Show::Smoke { trails, from, to } => {
-            put_names(&mut o, trails);
-            for v in [from.0, from.1, to.0, to.1] {
-                put_vec(&mut o, v);
-            }
-            (SMOKE, None)
-        }
-        Show::Rumble { pos, power } => {
-            put_vec(&mut o, pos);
-            o.write_float(power);
-            (RUMBLE, None)
-        }
-        Show::Launch(m) => {
-            put_flying(&mut o, &m);
-            (LAUNCH, None)
-        }
         Show::LevelEvent { .. } | Show::Sound { .. } | Show::StopSound { .. } | Show::LevelParticles { .. } | Show::Particles(_) | Show::Explode { .. } | Show::Lid { .. } | Show::Ring { .. } => {
             unreachable!("有原版的包")
         }
@@ -346,15 +271,6 @@ fn put_block_pos(o: &mut FriendlyByteBuf, p: IVec3) {
     p.to_array().map(|n| o.write_int(n));
 }
 
-fn put_names<S: AsRef<str>>(o: &mut FriendlyByteBuf, names: impl IntoIterator<Item = S, IntoIter: ExactSizeIterator>) {
-    let names = names.into_iter();
-    o.write_var_int(names.len() as i32);
-    for n in names {
-        // 数据里的名字都很短，超了 32767 字节才会写不进去
-        let _ = o.write_utf(n.as_ref());
-    }
-}
-
 fn rocket() -> Stack {
     Stack::named("firework_rocket", 1).expect("有烟花火箭")
 }
@@ -362,15 +278,6 @@ fn rocket() -> Stack {
 /// 只给看个样子，不带里面的东西。
 fn put_stack(o: &mut FriendlyByteBuf, s: &Stack) {
     o.write_bytes(&stack::encode(&stack::plain(s)));
-}
-
-fn put_flying(o: &mut FriendlyByteBuf, m: &Flying) {
-    o.write_var_int(m.id as i32);
-    put_names(o, [m.item]);
-    for v in [m.pos[0], m.pos[1], m.vel] {
-        put_vec(o, v);
-    }
-    o.write_bool(m.burning);
 }
 
 // ---------- 读回来 ----------
@@ -404,25 +311,8 @@ fn get_block_pos(i: &mut ByteReader) -> Result<IVec3, CodecError> {
     Ok(IVec3::new(i.read_int()?, i.read_int()?, i.read_int()?))
 }
 
-fn get_names<'a>(i: &mut ByteReader<'a>) -> Result<Vec<&'a str>, CodecError> {
-    let n = i.read_count_max(64)?;
-    (0..n).map(|_| i.read_str(32767)).collect()
-}
-
-fn gun_effect(name: &str) -> Option<&'static str> {
-    GUN_EFFECTS.into_iter().find(|&n| n == name)
-}
-
-fn get_flying(i: &mut ByteReader) -> Result<Flying, CodecError> {
-    let id = i.read_var_int()? as u32;
-    let names = get_names(i)?;
-    let item = names.first().and_then(|n| named(n)).ok_or_else(|| bad(format!("没有 {names:?} 这种飞行物")))?;
-    let (old, now, vel) = (get_vec(i)?, get_vec(i)?, get_vec(i)?);
-    Ok(Flying { id, item: &item.name, pos: [old, now], vel, burning: i.read_bool()? })
-}
-
 /// 一个包是不是表现，是的话读回来。
-pub fn read(p: &Received) -> Option<Result<Effect, CodecError>> {
+pub fn read(p: &Received) -> Option<Result<Show, CodecError>> {
     let show = if let Some(p) = p.get::<ClientboundSound>() {
         read_sound(p)
     } else if let Some(p) = p.get::<ClientboundStopSound>() {
@@ -441,7 +331,7 @@ pub fn read(p: &Received) -> Option<Result<Effect, CodecError>> {
         let read = read_own(p.kind, &mut i);
         return Some(read.and_then(|e| if i.remaining() == 0 { Ok(e) } else { Err(bad(format!("第 {} 种后面多了 {} 字节", p.kind, i.remaining()))) }));
     };
-    Some(show.map(Effect::Show))
+    Some(show)
 }
 
 /// 原版的声音写回不带命名空间的样子。
@@ -501,12 +391,12 @@ fn read_block_event(p: &ClientboundBlockEvent) -> Result<Show, CodecError> {
     }
 }
 
-fn read_own(kind: u32, i: &mut ByteReader) -> Result<Effect, CodecError> {
+fn read_own(kind: u32, i: &mut ByteReader) -> Result<Show, CodecError> {
     let crumbs = |i: &mut ByteReader| -> Result<Vec<(DVec3, BlockId)>, CodecError> {
         let n = i.read_count_max(MAX_LIST)?;
         (0..n).map(|_| Ok((get_vec(i)?, block_id(i.read_var_int()?)?))).collect()
     };
-    Ok(Effect::Show(match kind {
+    Ok((match kind {
         SURVEY => Show::Survey { pos: get_block_pos(i)? },
         CRASH => Show::Crash { wood: crumbs(i)?, leaves: crumbs(i)? },
         TRAIL => Show::Trail { pos: get_vec(i)?, vel: get_vec(i)? },
@@ -517,37 +407,13 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Effect, CodecError> {
             }
             Show::Firework { pos, vel, tag: s.tag }
         }
-        FLIP => Show::Flip { pos: get_block_pos(i)?, i: i.read_byte()? },
-        TAP => Show::Tap { pos: get_block_pos(i)? },
         FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
-        BOUNCE => Show::Bounce { pos: get_vec(i)?, high: i.read_bool()? },
         PARKOUR => Show::Ext(match i.read_byte()? {
             0 => Fx::Dust { pos: get_vec(i)?, v: get_vec(i)?, id: block_id(i.read_var_int()?)?, at: get_block_pos(i)? },
             1 => Fx::EndRod { pos: get_vec(i)?, v: get_vec(i)? },
             2 => Fx::Destroy(get_block_pos(i)?, block_id(i.read_var_int()?)?),
             n => return Err(bad(format!("没有第 {n} 种跑酷的粒子"))),
         }),
-        GUN_HIT => {
-            let (off, muzzle, at) = (i.read_bool()?, get_vec(i)?, get_vec(i)?);
-            Show::GunHit { off, muzzle, at, effects: get_names(i)?.into_iter().filter_map(gun_effect).collect() }
-        }
-        BURST => {
-            let name = get_names(i)?.first().copied().and_then(gun_effect);
-            let (pos, size) = (get_vec(i)?, i.read_float()?);
-            Show::Burst { name: name.unwrap_or(""), pos, size }
-        }
-        SMOKE => {
-            let names = get_names(i)?;
-            // 有几个名字时画第一个画得出来的
-            let trails = names.iter().find_map(|n| TRAILS.iter().find(|t| t == n)).map_or(&[][..], std::slice::from_ref);
-            Show::Smoke { trails, from: (get_vec(i)?, get_vec(i)?), to: (get_vec(i)?, get_vec(i)?) }
-        }
-        RUMBLE => Show::Rumble { pos: get_vec(i)?, power: i.read_float()? },
-        LAUNCH => Show::Launch(get_flying(i)?),
-        MISSILES => {
-            let n = i.read_count_max(MAX_LIST)?;
-            return Ok(Effect::Missiles((0..n).map(|_| get_flying(i)).collect::<Result<_, _>>()?));
-        }
         n => return Err(bad(format!("没有第 {n} 种"))),
     }))
 }
@@ -575,31 +441,22 @@ mod tests {
         let firework = sim::item::firework_id(&sim::item::Firework { flight: 2, bursts: vec![star] });
         let (title, comps) = (sim::item::title_id("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
         assert!(title != 0 && comps != 0, "前提：登记得上");
-        let shot = game::guns::data::data().defs.iter().find(|d| d.shot.is_some()).expect("有会飞的");
         vec![
             Show::Survey { pos: at },
             Show::Crash { wood: vec![(a, id), (b, id)], leaves: vec![(b, id)] },
             Show::Trail { pos: a, vel: b },
             Show::Firework { pos: a, vel: b, tag: firework },
-            Show::Flip { pos: at, i: 3 },
-            Show::Tap { pos: at },
             Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
-            Show::Bounce { pos: a, high: true },
             Show::Ext(Fx::Dust { pos: a, v: b, id, at }),
             Show::Ext(Fx::EndRod { pos: a, v: b }),
             Show::Ext(Fx::Destroy(at, id)),
-            Show::GunHit { off: true, muzzle: a, at: b, effects: vec!["laser", "tracer"] },
-            Show::Burst { name: "blood_mist", pos: a, size: 1.5 },
-            Show::Smoke { trails: &TRAILS[1..2], from: (a, b), to: (b, a) },
-            Show::Rumble { pos: a, power: 3.0 },
-            Show::Launch(Flying { id: 4, item: &shot.name, pos: [a, b], vel: a, burning: true }),
         ]
     }
 
     #[test]
     fn 自己的几种写了再读一样() {
         for s in all() {
-            assert_eq!(round(s.clone()), format!("{:?}", Effect::Show(s)));
+            assert_eq!(round(s.clone()), format!("{s:?}"));
         }
     }
 

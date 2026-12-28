@@ -1,0 +1,1 @@
+{"pools":[{"bonus_rolls":0.0,"entries":[{"type":"minecraft:item","name":"butchercraft:cooked_pork_stewmeat"}],"rolls":1.0,"modifier":[{"type":"minecraft:set_count","add":false,"count":2.0}]}],"random_sequence":"butchercraft:butcherblock/cooked_pork_stew"}

@@ -1,7 +1,11 @@
 //! 时间、天气、刻速和边界。照 `ServerClockManager`、`ServerLevel.advanceWeatherCycle`、`ServerTickRateManager`。
 
 use game::Game;
+use glam::IVec3;
 use protocol::ConnectionHandle;
+use protocol::game::login::{ClientboundSetDefaultSpawnPosition, RespawnData};
+use protocol::game::types::GlobalPos;
+use world::id::Identifier;
 use protocol::game::commands::{ClientboundTickingState, ClientboundTickingStep};
 use protocol::game::level::{ClientboundGameEvent, ClientboundSetTime, ClockNetworkState, GameEventType};
 use sim::border::Border;
@@ -32,6 +36,8 @@ pub struct Seen {
     game_time: i64,
     /// 他那边的边界，None = 还没发过。
     border: Option<Border>,
+    /// 告诉过他的世界出生点。
+    spawn: Option<(IVec3, [f32; 2])>,
 }
 
 /// 包里的时刻拆成整数和小数两段。
@@ -62,6 +68,12 @@ impl Seen {
         self.time(game, to, ticked, stopped);
         self.weather(game, to);
         super::border::send(&mut self.border, &game.lv.border, to);
+        let spawn = game.world_spawn.map(|p| (p, game.world_spawn_angle));
+        if let Some((p, [yaw, pitch])) = spawn.filter(|_| spawn != self.spawn) {
+            self.spawn = spawn;
+            let dimension = Identifier::parse("minecraft:overworld").expect("写死的名字");
+            let _ = to.send(ClientboundSetDefaultSpawnPosition { respawn_data: RespawnData { global_pos: GlobalPos { dimension, pos: p.to_array() }, yaw, pitch } });
+        }
     }
 
     /// 返回世界是不是刚停下（冻结了，或者要走的几刻走完了）。

@@ -123,7 +123,7 @@ fn third_person(h: &Hooks, player: &FakePlayer, l: Mat4) -> Mat4 {
 /// 一个不平凡的起始姿势（各部位都有非 0 的值）。
 fn base_pose() -> HumanoidPose {
     let part = |k: f32| PartPose { x: k, y: k + 0.5, z: k - 0.25, x_rot: 0.1 * k, y_rot: -0.07 * k, z_rot: 0.03 * k };
-    HumanoidPose { head: part(1.0), body: part(2.0), right_arm: part(-5.0), left_arm: part(5.0), right_leg: part(-1.9), left_leg: part(1.9) }
+    HumanoidPose { head: part(1.0), body: part(2.0), right_arm: part(-5.0), left_arm: part(5.0), right_leg: part(-1.9), left_leg: part(1.9), ..Default::default() }
 }
 
 fn setup_anim(h: &Hooks, player: &FakePlayer, crouch: bool) -> HumanoidPose {

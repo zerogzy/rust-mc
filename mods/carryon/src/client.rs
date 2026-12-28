@@ -40,6 +40,11 @@ pub fn init(r: &mut Registrar, cfg: Client, d: Data) {
     let packet = r.payloads("1").play_to_server("carry_key", BOOL, move |down, _, ctx| {
         let s = ctx.data(Holder::Player, d.state);
         ctx.cmd(d.set_state(State { key_pressed: down, ..s }));
+        // 原件整份重设一遍，所以搬着的东西也重发：刚进来的人靠这一次看见（`CarrySync`）
+        let carry = ctx.data(Holder::Player, d.carry);
+        if !carry.is_none() {
+            ctx.cmd(d.set_carry(carry));
+        }
     });
     // 告诉过服务端的；离开世界就忘掉，下一个世界里的玩家是没按着的
     let told = AtomicBool::new(false);

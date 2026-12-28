@@ -35,6 +35,7 @@ $localModules = [ordered]@{
         'vanilla_biomes'        # sim：同上
         'vanilla_features'      # world：原版 jar 里的地形和地物
         'vanilla_features_far'  # world：同上
+        'spread_loading'        # world：同上
         'vanilla_spawn'         # game：原版 jar 里的地形和地物
         'vanilla_structures'    # world：原版 jar 里的地形，加仓库里的结构测试包
         'vanilla_structures_save' # world：同上

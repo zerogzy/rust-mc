@@ -1,5 +1,5 @@
 //! 原版主世界生成要多久。用法：`cargo run --release -p world --bin bench_worldgen -- <官方 jar 的路径>`；
-//! 再加 `features` 按群系比有没有地物，加 `threads` 按线程数量吞吐，加 `far` 量远景填满，加 `crowns` 打印远景用的树冠表。
+//! 再加 `spread <几个人>` 数散开的人各要多少活，加 `features` 按群系比有没有地物，加 `threads` 按线程数量吞吐，加 `far` 量远景填满，加 `crowns` 打印远景用的树冠表。
 //! 模组的地物让生成慢多少在 `mods/real_earth/examples/bench_features.rs`。
 
 use std::time::Instant;
@@ -238,6 +238,89 @@ fn far(jar: &std::path::Path) {
     }
 }
 
+/// 几个人散在各处时，每给出一列，各种中间结果要算几个（openspec 变更 spread-load）。数的是活不是时间，机器忙不忙都一样。
+/// 视距 10、两个人隔 1200 格，和 `crowd_bench` 一样；先一起传送过去等到齐，再一起往东走 12 列，每次等到齐再走下一列。
+fn spread(jar: &std::path::Path, players: i32) {
+    use world::chunks::{Center, Change, ChunkStore};
+    let pools = std::sync::Arc::new(jobs::build_pools(&jobs::topology()));
+    let terrain = std::sync::Arc::new(normal(jar, true));
+    let mut store = ChunkStore::new(terrain.clone(), 10, pools);
+    let (mut before, start) = (terrain.work(), Instant::now());
+    let mut run = |what: &str, steps: std::ops::Range<i32>| {
+        let (mut columns, mut busy, mut slowest, mut calls) = (0, 0.0, 0f64, 0);
+        let (mut most, begin) = (0, Instant::now());
+        for step in steps {
+            if start.elapsed().as_secs() > 60 {
+                break;
+            }
+            let at: Vec<Center> = (0..players).map(|i| Center { col: (i % 10 * 75 + step, i / 10 * 75), speed: (0.0, 0.0) }).collect();
+            loop {
+                let t = Instant::now();
+                store.update_all(&at);
+                let ms = t.elapsed().as_secs_f64() * 1e3;
+                (busy, slowest, calls) = (busy + ms, slowest.max(ms), calls + 1);
+                columns += store.out.drain(..).filter(|c| matches!(c, Change::Load(..))).count();
+                let full = |c: &Center| (-12..=12).all(|z: i32| (-12..=12).all(|x: i32| x * x + z * z > 144 || store.column(c.col.0 + x, c.col.1 + z).is_some()));
+                if at.iter().all(full) {
+                    break;
+                }
+                if start.elapsed().as_secs() > 60 {
+                    println!("  一分钟没到齐，停在这里");
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            most = most.max(terrain.work().iter().map(|w| w.bytes).sum());
+        }
+        let now = terrain.work();
+        println!("{players} 个人{what}：{columns} 列，{:.1} 秒；update_all 平均 {:.2} ms、最慢 {slowest:.2} ms；留着的最多 {:.0} MB", begin.elapsed().as_secs_f64(), busy / calls as f64, most as f64 / 1e6);
+        for (w, b) in now.iter().zip(&before) {
+            println!("  {:12} 每列算 {:.2} 个，现在留着 {} 个，每个 {:.1} KB", w.name, (w.made - b.made) as f64 / columns.max(1) as f64, w.held, w.bytes as f64 / 1e3 / w.held.max(1) as f64);
+        }
+        before = now;
+    };
+    run("传送过去", 0..1);
+    run("一起走", 1..13);
+}
+
+/// 很多人散在各处、每刻有一个人走到下一列时，主线程上补列、卸列和光照要多久（openspec 变更 spread-load）。平地，不读 jar。
+fn moving(players: i32) {
+    use world::chunks::{Center, ChunkStore};
+    let pools = std::sync::Arc::new(jobs::build_pools(&jobs::topology()));
+    let terrain = std::sync::Arc::new(Terrain::flat());
+    let mut lights = world::lights::Lights::new(terrain.height(), pools.clone());
+    let mut store = ChunkStore::new(terrain, 10, pools);
+    let mut at: Vec<(i32, i32)> = (0..players).map(|i| (i % 10 * 75, i / 10 * 75)).collect();
+    let mut tick = |at: &[(i32, i32)]| {
+        let t = Instant::now();
+        store.update_all(&at.iter().map(|&col| Center { col, speed: (0.0, 0.0) }).collect::<Vec<_>>());
+        let mid = Instant::now();
+        for c in std::mem::take(&mut store.out) {
+            lights.apply(&c, &store);
+        }
+        lights.update_all(at, &store);
+        lights.out.clear();
+        let done = store.columns().count() >= at.len() * 441 && lights.settled(&store);
+        ((mid - t).as_secs_f64() * 1e3, mid.elapsed().as_secs_f64() * 1e3, done)
+    };
+    while !tick(&at).2 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let (mut stores, mut lit): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+    for i in 0..300 {
+        let n = at.len();
+        at[i % n].0 += 1;
+        let (a, b, _) = tick(&at);
+        stores.push(a);
+        lit.push(b);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for (what, mut v) in [("补列、卸列", stores), ("光照", lit)] {
+        v.sort_by(f64::total_cmp);
+        println!("{players} 个人，每刻一个人换一列，{what}：中间值 {:.2} ms，九成 {:.2} ms", v[v.len() / 2], v[v.len() * 9 / 10]);
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some(jar) = args.first() {
@@ -248,7 +331,9 @@ fn main() {
             Some("features") => features(jar),
             Some("threads") => threads(jar),
             Some("far") => far(jar),
-            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features、threads、far"),
+            Some("spread") => spread(jar, args.get(2).and_then(|n| n.to_str()?.parse().ok()).expect("几个人")),
+            Some("moving") => moving(args.get(2).and_then(|n| n.to_str()?.parse().ok()).expect("几个人")),
+            Some(other) => panic!("不认识的参数 {other}：只有 crowns、features、threads、far、spread、moving"),
         };
     }
     panic!("要给官方 jar 的路径；模组地物的那一项在 `cargo run --release -p real_earth --example bench_features`");

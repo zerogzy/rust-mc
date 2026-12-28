@@ -297,8 +297,12 @@ pub struct ItemProps {
     pub consume_seconds: f32,
     /// 喝的（`ItemUseAnimation.DRINK`）：喝的声音、没有碎屑；默认是吃的。
     pub drink: bool,
+    /// 用的时候手不动、没声音、没碎屑（`Consumable` 的 `ItemUseAnimation.NONE`、没有 `sound`、`hasConsumeParticles(false)`）。
+    pub still: bool,
     /// 吃完换成的物品（`usingConvertsTo`），完整 id；所有模组注册完以后解析，解析不到时启动失败。
     pub using_converts_to: Option<Identifier>,
+    /// 合成时用掉它以后留在格子里的物品（`craftRemainder`），完整 id；和 `using_converts_to` 一样最后解析。
+    pub craft_remainder: Option<Identifier>,
     /// 当燃料烧多少刻（`cooking_fuel`），0 = 不当燃料。
     pub fuel: u16,
     /// 护甲（`humanoidArmor`，warbornrenewed-mod D2）；None = 不是护甲。
@@ -372,12 +376,14 @@ pub struct ItemFood {
     pub ticks: u32,
     /// 喝的。
     pub drink: bool,
+    /// 手不动、没声音、没碎屑。
+    pub still: bool,
     pub converts_to: Option<BlockId>,
 }
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, using_converts_to: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, armor: None, spyglass: false, rarity: Rarity::Common }
     }
 }
 
@@ -422,9 +428,22 @@ impl ItemProps {
         self
     }
 
+    /// `Consumable.Builder.animation(ItemUseAnimation.NONE)`，也不出声、不掉碎屑：要动静的自己在
+    /// `ItemBehaviour::on_use_tick` 里做。
+    pub fn no_use_animation(mut self) -> Self {
+        self.still = true;
+        self
+    }
+
     /// `usingConvertsTo`：完整 id（`minecraft:bowl`）。id 写法不对时 panic（模组代码里写死的常量）。
     pub fn using_converts_to(mut self, item: &str) -> Self {
         self.using_converts_to = Some(Identifier::parse(item).unwrap_or_else(|e| panic!("usingConvertsTo 的物品 id “{item}” 不合法：{}", e.0)));
+        self
+    }
+
+    /// `craftRemainder`：完整 id。id 写法不对时 panic（模组代码里写死的常量）。
+    pub fn craft_remainder(mut self, item: &str) -> Self {
+        self.craft_remainder = Some(Identifier::parse(item).unwrap_or_else(|e| panic!("craftRemainder 的物品 id “{item}” 不合法：{}", e.0)));
         self
     }
 
@@ -595,6 +614,8 @@ pub struct Builder {
     shape_index: Option<HashMap<Vec<[u32; 6]>, u16>>,
     /// 还没解析的 `usingConvertsTo`：(物品下标, 换成的物品 id)，[`Builder::finish`] 时解析。
     converts: Vec<(usize, Identifier)>,
+    /// 还没解析的 `craftRemainder`，同上。
+    remainders: Vec<(usize, Identifier)>,
     /// 登记过的流体类型（mod-fluids）。
     pub(super) fluid_types: Vec<(Identifier, super::fluids::FluidTypeProps)>,
 }
@@ -611,7 +632,7 @@ impl Builder {
             Some(r) => r.clone(),
             None => super::load(),
         };
-        Self { reg, shape_index: None, converts: Vec::new(), fluid_types: Vec::new() }
+        Self { reg, shape_index: None, converts: Vec::new(), remainders: Vec::new(), fluid_types: Vec::new() }
     }
 
     pub(super) fn registry_mut(&mut self) -> &mut Registry {
@@ -902,11 +923,14 @@ impl Builder {
             }
         };
         let class = if block.is_some() { "BlockItem" } else { "Item" };
-        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, converts_to: None });
+        let food = props.food.map(|food| ItemFood { food, ticks: (props.consume_seconds * 20.0) as u32, drink: props.drink, still: props.still, converts_to: None });
         if let Some(to) = props.using_converts_to {
             self.converts.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
+        if let Some(to) = props.craft_remainder {
+            self.remainders.push((r.items.len(), to));
+        }
+        r.items.push(Item { name: id.as_str(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity });
         r.item_names.insert(id.as_str(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
@@ -983,6 +1007,12 @@ impl Builder {
             if let Some(f) = self.reg.items[i].food.as_mut() {
                 f.converts_to = Some(inv);
             }
+        }
+        for (i, to) in std::mem::take(&mut self.remainders) {
+            let Some(inv) = self.reg.item(to.as_str()) else {
+                return Err(format!("物品 {} 合成时留下的物品 {to} 没有注册", self.reg.items[i].ident));
+            };
+            self.reg.items[i].craft_remainder = Some(inv);
         }
         Ok(self.reg)
     }

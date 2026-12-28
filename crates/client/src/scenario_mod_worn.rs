@@ -43,7 +43,7 @@ fn only_the_shown_bone_is_drawn() {
         assert_eq!(g.look.path.as_deref(), Some("rmc_test_geo:textures/hat.png"));
         // 句柄再建一次还是同一份
         let again = GeoModel::new("rmc_test_geo:geo/hat.json", None, "rmc_test_geo:textures/hat.png");
-        assert!(Arc::ptr_eq(&crate::guns::look::modded(&again).unwrap(), &g.look));
+        assert!(Arc::ptr_eq(&crate::bones::modded(&again).unwrap(), &g.look));
     });
 }
 
@@ -97,7 +97,7 @@ fn people_and_stands() {
     let mods = ModRender { content: RenderContent::of(&hooks), player: bare.player, layers: true };
     let mut v = Verts::default();
     let mut person = |g| {
-        player_model::build(&mut v, &p, 1.0, p.pos, Show::All, 0.0, None, None, g, [1.0, 0.0], 0.0, true, &mods);
+        player_model::build(&mut v, &p, 1.0, p.pos, Show::All, 0.0, None, g, [1.0, 0.0], 0.0, true, &mods);
     };
     person(gear(false));
     person(gear(true));
