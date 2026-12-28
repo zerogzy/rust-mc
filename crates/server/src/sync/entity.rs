@@ -7,6 +7,7 @@ use protocol::game::motion::{ClientboundEntityMove, Pose, is_near, pack};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
+use sim::attach::SyncPlayer;
 use sim::commands::EntityId;
 use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
@@ -314,7 +315,7 @@ impl Seen {
         }
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest) {
+    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest, tick_count: u32) {
         self.stamp = self.stamp.wrapping_add(1);
         // 整群换掉了（测试视图摆场景）：编号从头数，和原来的不是同一只
         if game.mobs.tick_count() < self.ticks {
@@ -327,21 +328,22 @@ impl Seen {
         }
         // 两刻之间补发时说不出这一刻走没走：照上次的
         let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
+        let viewer = SyncPlayer { id: game.id, player: &game.player, tick_count };
         self.riders.clear();
         self.riders.extend(game.riders());
         for m in game.mobs.list.iter().filter(|m| near.sees(interest::mob(m.kind), m.pos)) {
-            self.mob(m, frozen, near.every(interest::MOB_EVERY), to);
+            self.mob(m, frozen, near.every(interest::MOB_EVERY), &viewer, to);
         }
         let stamp = self.stamp;
         remove(self.mobs.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
     }
 
-    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, to: &ConnectionHandle) {
+    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, viewer: &SyncPlayer, to: &ConnectionHandle) {
         let id = wire(Class::Mob, m.id);
         let mut items = m.shown(frozen.unwrap_or(false));
         let turn = [m.yaw, m.pitch];
         self.buf.clear();
-        m.mod_data(&mut self.buf);
+        m.mod_data(viewer, &mut self.buf);
         let stamp = self.stamp;
         let mut changed = Vec::new();
         let e = match self.mobs.entry(id) {

@@ -104,6 +104,7 @@ impl Controller {
             self.game.set_me(sim::commands::Me::new(&me.name, me.id.0));
         }
         self.local.join(connection);
+        self.game.lv.client_side = true;
         (self.replica, self.watch) = (replica, None);
         self.game.hands_on.outbox = Some(Vec::new());
         self.predictor = Default::default();

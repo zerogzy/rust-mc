@@ -10,7 +10,7 @@ use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Seen, dialog, walk};
+use crate::sync::{Seen, attachment, dialog, walk};
 use crate::sync::chunk::Chunks;
 use crate::sync::flight::Flight;
 use crate::sync::interest::MOB_EVERY;
@@ -612,6 +612,10 @@ impl Server {
             p.seen = seen;
         }
         self.send_own(game, ticked);
+        // 补跑的一刻只发给同进程的，等下一个整的一刻一起发
+        if !extra {
+            attachment::send(game, &mut self.players, self.embedded && !self.apart, ticked);
+        }
         self.send_payloads(game);
     }
 

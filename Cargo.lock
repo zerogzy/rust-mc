@@ -644,6 +644,7 @@ dependencies = [
  "modload",
  "modtest",
  "serde",
+ "serde_json",
  "world",
 ]
 

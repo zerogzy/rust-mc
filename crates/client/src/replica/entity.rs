@@ -417,6 +417,10 @@ impl Entities {
             {
                 who.swing.start_for(p.animation.duration.max(1) as u32);
             }
+        } else if let Some(p) = p.get::<ClientboundSyncAttachments>() {
+            if let (Class::Player, id) = unwire(p.entity_id) {
+                self.people.attach(id, p);
+            }
         } else if let Some(p) = p.get::<ClientboundTakeItemEntity>() {
             if let (Class::Drop, id) = unwire(p.item_id)
                 && let Ok(i) = self.drops.find(id)
