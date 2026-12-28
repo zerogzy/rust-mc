@@ -286,7 +286,8 @@ for rid in INVISIBLE:
         files[f"blockstates/{NAME[rid]}.json"] = json.dumps(blank(st), separators=(",", ":")).encode()
 no_item_model = []
 for i in facts["items"]:
-    if i["id"] in MERGE: continue
+    # 合并过的名字：外观用农夫乐事的那份，厨房的同名物品不再写一遍
+    if i["id"] in MERGE and not i["id"].startswith("farmersdelight:"): continue
     ns, p = i["id"].split(":")
     raw = jread(ns, f"assets/{ns}/models/item/{p}.json")
     if raw is None: no_item_model.append(i["id"]); continue
