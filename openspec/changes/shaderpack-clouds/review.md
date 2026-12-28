@@ -22,7 +22,7 @@ iterationT 的水面反射改前改后不一样：水那一块约 10% 的像素�
 
 原因是远裁剪面从 768 变成 2048（D5）：它的屏幕空间反射按屏幕深度一步步走，步子跟着投影变。它写着 `clouds=off`，也不读 `cloudTime`，别的改动碰不到它。
 
-Iris 交给包的就是原版的投影（`MixinLevelRenderer.iris$setupPipeline`）；另改远裁剪面的 `MixinTweakFarPlane` 作者写明停用了，也没有登记。所以 2048 是对的，原来的 768 是我们少算了一半。这件事在留言板上写了要定，照保留做。
+Iris 交给包的就是原版的投影（`MixinLevelRenderer.iris$setupPipeline`）；另改远裁剪面的 `MixinTweakFarPlane` 作者写明停用了，也没有登记。所以 2048 是对的，原来的 768 是我们少算了一半。规划会话 2026-12-28 定了保留：光影包的事照 Iris。
 
 ## 和 Iris 有意不一样的
 
