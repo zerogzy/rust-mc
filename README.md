@@ -44,6 +44,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\kaleidoscope_grilling` | 森罗烧烤：烤架、串、调料、榨油机、大缸、厨具架、花椒和鱼腥草；要和森罗厨房一起装，默认不装 | 进 |
 | `mods\farmersdelight` | 农夫乐事：炉灶、厨锅、平底锅、砧板、作物、沃土、绳子、橱柜、派和宴席、帆布告示牌；默认不装 | 进 |
 | `mods\corn_delight` | 玉米乐事：两截高的玉米、玉米做的菜；要装农夫乐事，默认不装 | 进 |
+| `mods\physics_structures` | 物理结构：方块搭的船，会浮、会撞；物理内核在它的 `phys\`；现在只有测试视图会放，默认不装 | 进 |
 | `shaders\` | 光影着色器（运行时热重载；`vanilla\` 是首次运行从 jar 提取的原版天空贴图） | 进；`vanilla\` 不进 |
 | `rules\` | 刷怪、掉落等玩法规则 json（InControl） | 进 |
 | `target\` | 编译产物 | 不进 |
@@ -82,7 +83,6 @@ cargo test -p sim          # 测某个 crate
 | `protocol` | 联机的协议框架，在 `net` 上面：阶段、包表、登录、注册表同步、模组消息；还没接进游戏。基准：`cargo run --release -p protocol --bin protocol_bench` |
 | `gfx` | Vulkan 渲染和光影模块 |
 | `assets` | 从官方 jar 读取并烘焙贴图、模型 |
-| `phys` | 物理引擎（船、车、飞机这些方块搭的刚体），|
 | `geo` | GeckoLib 格式的模型和动画 |
 | `computer` | 电脑（cc_sable_control） |
 | `audio` / `jobs` / `profile` | 声音、线程池（分大小核）、性能统计 |

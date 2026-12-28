@@ -45,7 +45,7 @@ const CLIMATE_BYTES: u64 = (CLIMATE_SIZE * CLIMATE_SIZE * 12) as u64;
 /// 物体（船）：每帧一份变换，最多这么多个。区段元数据第 14 字 = 物体编号 + 1（0 = 地形），第 15 字 = 光照页 + 1。
 pub const MAX_BODIES: usize = 8192;
 const BODY_BYTES: u64 = 96;
-/// 船舱光照页：每页 20³ 格、两格一个 u32（phys::light 的格式）。
+/// 船舱光照页：每页 20³ 格、两格一个 u32（格式见 mods/physics_structures/phys 的 light.rs）。
 pub const PAGE_WORDS: u64 = 4000;
 pub const MAX_PAGES: u32 = 2048;
 /// 干格子表（每格一个字节，四格一个 u32）的总容量（u32）。

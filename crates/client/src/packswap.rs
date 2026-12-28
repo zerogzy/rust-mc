@@ -294,11 +294,11 @@ impl App {
             }
         }
         let hold = self.swap.ready.is_some();
-        (self.streamer.mesh.hold, self.lod.hold, self.ships.hold) = (hold, hold, hold);
+        (self.streamer.mesh.hold, self.lod.hold, self.sub_levels.hold) = (hold, hold, hold);
         if hold
             && self.streamer.mesh.idle()
             && self.lod.idle()
-            && self.ships.idle()
+            && self.sub_levels.idle()
             && let Some(l) = self.swap.ready.take()
         {
             self.put_on(l);
@@ -334,7 +334,7 @@ impl App {
         r.forget_effects();
         self.streamer.mesh.restart();
         self.lod.restart();
-        self.ships.restart();
+        self.sub_levels.restart();
         self.pending.clear_terrain();
         self.linger.clear();
         self.glass.clear();

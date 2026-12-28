@@ -22,7 +22,7 @@ mod bones;
 mod boxes;
 mod shaderpacks;
 mod skins;
-mod ships;
+mod sub_levels;
 mod cc_hand;
 mod cc_audio;
 mod bplines;
@@ -82,6 +82,8 @@ mod testkit;
 mod scenario_world_rules;
 #[cfg(test)]
 mod scenario_net_display;
+#[cfg(test)]
+mod scenario_sub_levels;
 #[cfg(test)]
 mod scenario_net_hud;
 #[cfg(test)]
@@ -483,9 +485,6 @@ struct Args {
     world: Option<String>,
     /// `--server-thread`、`--no-server-thread`：单人的服务端在不在自己的线程上；没写见 [`Args::beside`]。
     server_thread: Option<bool>,
-    /// 测试、基准：加载完后在相机周围放这么多艘随机船（phys）；phys_sea = 放在相机脚下的水面上，否则从空中落下。
-    phys_ships: Option<usize>,
-    phys_sea: bool,
     /// 用 run/shaderpacks/ 里的哪个光影包。
     shaderpack: Option<String>,
     /// `--datapack <目录、zip 或 jar>`（可以写几次）：除了模组 jar 和世界的 `datapacks` 目录，结构另外从这些包读。
@@ -503,10 +502,10 @@ impl Args {
     }
 
     /// 单人的服务端在不在自己的线程上：平常玩和跑分都在（openspec 变更 server-thread-default）。老的测试视图、
-    /// `--test-walk`、`--test-edit`、`--fly`、`--phys-ships` 直接改手里的 `Game` 和方块，不写就还在同一条线程上；
+    /// `--test-walk`、`--test-edit`、`--fly` 直接改手里的 `Game` 和方块，不写就还在同一条线程上；
     /// 装着的模组 `mods` 里有联机时还缺功能的（[`beside::GAPS`]）也是。
     fn beside(&self, mods: &[&str]) -> bool {
-        let old = self.ui_test.is_some() || self.test_walk || self.test_edit || self.fly.is_some() || self.phys_ships.is_some();
+        let old = self.ui_test.is_some() || self.test_walk || self.test_edit || self.fly.is_some();
         self.server_thread.unwrap_or(!old && !beside::has_gap(mods))
     }
 }
@@ -532,7 +531,7 @@ fn number(arg: &str, v: Option<String>, most: u64) -> u64 {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, phys_ships: None, phys_sea: false, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, shaderpack: None, datapacks: Vec::new() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -565,8 +564,6 @@ fn parse_args() -> Args {
             "--mods" | "--config" | "--game-dir" | "--log" => drop(it.next()),
             // 启动时 java_mods::options 已经读过
             "--no-java" => {}
-            "--phys-ships" => a.phys_ships = it.next().and_then(|s| s.parse().ok()),
-            "--phys-sea" => a.phys_sea = true,
             "--shaderpack" => a.shaderpack = it.next(),
             "--datapack" => a.datapacks.extend(it.next().map(PathBuf::from)),
             "--offscreen" => a.offscreen = true,
@@ -638,9 +635,9 @@ struct BenchReport {
     topology: jobs::Topology,
     summary: profile::Summary,
     turning: TurnStats,
-    /// 船（phys）：个数、物理每步耗时（毫秒）。
-    ships: usize,
-    phys_step_ms: f32,
+    /// 会动的方块：有几块、模组每步耗时（毫秒）。
+    sub_levels: usize,
+    sub_level_step_ms: f32,
     latency: latency::Report,
 }
 
@@ -734,9 +731,9 @@ struct App {
     /// 收到的鼠标位移加起来：`line.mouse` 里比它多的是还没轮到的，渲染线程录制前补上（render-thread D5）。
     moved: [f64; 2],
     /// 船（phys）：物理线程、网格、每帧变换。
-    ships: ships::Ships,
+    sub_levels: sub_levels::SubLevels,
     /// 放了船的基准：什么时候放的、几艘（都出好网格再开始测）。
-    ship_bench: Option<(Instant, usize)>,
+    bench_wait: bool,
     /// 卸载了但画面上还留着的列：剩下哪些区段。
     linger: world::fast::Map<(i32, i32), Vec<i32>>,
     last_col: (i32, i32),
@@ -1912,8 +1909,8 @@ impl App {
         }
 
             self.pump_world();
-            self.ships.update(&mut self.streamer, self.camera.column(), &self.pools);
-            self.pending.push(std::mem::take(&mut self.ships.removals), self.ships.meshes.drain(..).collect());
+            self.sub_levels.update(&self.camera.game.lv.hooks, &mut self.streamer, self.camera.column(), self.camera.game.player.pos, self.load_done.is_some(), &self.pools);
+            self.pending.push(std::mem::take(&mut self.sub_levels.removals), self.sub_levels.meshes.drain(..).collect());
         if self.save.is_some() && self.load_done.is_some() && self.last_save.elapsed().as_secs() >= AUTOSAVE_SECS {
             self.save_world();
         }
@@ -2129,7 +2126,7 @@ impl App {
             border::draw(&mut paint, &self.camera.game.lv.border, cam_pos, &clip, self.camera.pt(), (self.view * 16) as f64, START.elapsed().as_millis());
         }
         let mut glass = self.glass.collect(&camera, aspect);
-        let (bodies, dry_uploads, point_lights) = self.ships.frame(cam_pos, &mut glass);
+        let (bodies, dry_uploads, point_lights) = self.sub_levels.frame(cam_pos, &mut glass);
         let (glass_faces, glass_sections, glass_gen) = glass;
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
         let (view, pt) = (WorldView(&self.streamer), self.camera.pt());
@@ -4429,36 +4426,18 @@ impl App {
                 st.resident_faces as f64 / 1e6,
                 st.resident_faces as f64 * 8.0 / 1048576.0
             );
-            if let Some(n) = self.args.phys_ships {
-                // 船放在相机脚下的水面上，或者相机上方 20 格（落下来）。
-                let p = self.camera.game.player.pos;
-                let (x, z) = (p.x.floor() as i32, p.z.floor() as i32);
-                let water = self.streamer.height().ys().rev().find(|&y| self.streamer.block(x, y, z).is_some_and(|b| world::reg().state(b).water()));
-                let y = match water {
-                    Some(w) if self.args.phys_sea => w as f64 + 1.0,
-                    _ => p.y + 20.0,
-                };
-                self.ships.spawn_test(n, p, y);
-                self.ship_bench = Some((now, n));
-            } else if self.args.bench.is_some() {
-                self.bench = BenchPhase::Measuring(now);
-                self.stats.clear();
-                self.renderer.as_mut().unwrap().clear_stages();
-            }
+            self.bench_wait = self.args.bench.is_some();
         }
-        // 放了船的基准：所有船都出好网格、再过 5 秒（落定）才开始测。
-        if let Some((at, n)) = self.ship_bench
-            && self.ships.meshed() >= n
-            && now.duration_since(at).as_secs_f32() > 5.0
+        // 模组要摆东西的（会动的方块）等它摆好、落定才开始测；没有模组时当帧就开始
+        if self.bench_wait
+            && (self.args.ui_test.is_none() || self.edit_test.0 > 0)
+            && self.sub_levels.settled()
             && self.meshes_landed()
         {
-            self.ship_bench = None;
-            println!("船：{n} 艘都出好网格（{:.1} 秒）", now.duration_since(at).as_secs_f32());
-            if self.args.bench.is_some() {
-                self.bench = BenchPhase::Measuring(now);
-                self.stats.clear();
-                self.renderer.as_mut().unwrap().clear_stages();
-            }
+            self.bench_wait = false;
+            self.bench = BenchPhase::Measuring(now);
+            self.stats.clear();
+            self.renderer.as_mut().unwrap().clear_stages();
         }
 
         let measuring = matches!(self.bench, BenchPhase::Measuring(_)) || self.args.bench.is_none();
@@ -4567,13 +4546,15 @@ impl App {
                 avg_occluded: (a.3 / n) as f32,
                 max_phase2_draws: a.4,
             },
-            ships: self.ships.stats().0,
-            phys_step_ms: self.ships.stats().1,
+            sub_levels: self.sub_levels.stats().0,
+            sub_level_step_ms: self.sub_levels.stats().1,
             latency: self.latency.report(),
         };
         let l = &report.latency;
         println!("鼠标到提交 ms：{} 帧，中位数 {:.2}，p99 {:.2}；主线程每帧忙 ms：平均 {:.2}，p99 {:.2}", l.input.samples, l.input.p50, l.input.p99, l.main_busy.avg, l.main_busy.p99);
-        println!("船：{} 艘，物理每步 {:.2} ms", report.ships, report.phys_step_ms);
+        if report.sub_levels > 0 {
+            println!("会动的方块：{} 块，每步 {:.2} ms", report.sub_levels, report.sub_level_step_ms);
+        }
         let path = self.args.out.clone().unwrap_or_else(|| paths::bench().join(format!("{unix_time}.json")));
         println!("{summary}");
         println!(
@@ -4858,7 +4839,7 @@ impl App {
             r.clear_world();
         }
         self.glass.clear();
-        self.ships.reset();
+        self.sub_levels.reset();
         self.fx.reset();
         self.in_world = false;
         self.panel_open = false;
@@ -6890,7 +6871,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         panel: panel::PanelState { preset_name: "我的光影".into(), message: String::new() },
         app_start: Instant::now(),
         flicker: (0.0, i64::MIN, 0x9E37_79B9_7F4A_7C15),
-        rain_fog: 0.0, fells: Default::default(), tread: Default::default(), ships: Default::default(), ship_bench: None,
+        rain_fog: 0.0, fells: Default::default(), tread: Default::default(), sub_levels: Default::default(), bench_wait: false,
         edit_test: (0, 0.0, 0.0, None),
         eff_test: None,
         win_play: None,

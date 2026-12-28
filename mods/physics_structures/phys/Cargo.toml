@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 glam.workspace = true
-world = { path = "../world" }
+world = { path = "../../../crates/world" }
 rayon.workspace = true
 profile.workspace = true
 serde.workspace = true
