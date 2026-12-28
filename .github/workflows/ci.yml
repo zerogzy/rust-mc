@@ -46,6 +46,14 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # main 存缓存时 target 里已经有收集好的 exe，那个文件夹会跟着缓存回来，collect-exe.ps1 见它在就报错。
+      - name: 删掉缓存带回来的 ci-artifact
+        run: |
+          if (Test-Path target/ci-artifact) {
+            Get-ChildItem target/ci-artifact -Recurse | Select-Object -ExpandProperty FullName
+            Remove-Item target/ci-artifact -Recurse -Force
+          } else { '没有' }
+
       - name: 磁盘空间
         run: Get-PSDrive C, D -ErrorAction SilentlyContinue | Format-Table Name, @{ n = '空闲 GB'; e = { [int]($_.Free / 1GB) } }
 
