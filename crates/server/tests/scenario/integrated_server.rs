@@ -407,6 +407,8 @@ fn 停住再接着走() {
 #[test]
 fn 停的时候存盘() {
     let mut r = Rig::new();
+    // 新建的世界马上存一次，后台在写：这时抄，列出来的 `.tmp` 会改了名找不到。`world.json` 最后写，有了它就都写完了
+    r.wait("新建的世界存好", |r| r.dir.0.join("World").join("world.json").exists());
     assert_eq!(r.dir.saved(block("gold_block")), Ok(false), "前提：还没有");
     r.put([1, 70, 1], "gold_block");
     r.s.pause(true);
