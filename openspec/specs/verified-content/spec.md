@@ -18,7 +18,7 @@
 #### Scenario: 移植版的模组 id
 
 - **WHEN** 逐项看 `support` 和 `mod`
-- **THEN** `native` 的都有 `mod`，它在游戏的模组列表里；除了 `carryon` 都是默认就装的，`carryon` 默认不装；`bridge`、`data` 的都没有 `mod`
+- **THEN** `native` 的都有 `mod`，它在游戏的模组列表里；都是默认不装的；`bridge`、`data` 的都没有 `mod`
 
 #### Scenario: 不重复
 
