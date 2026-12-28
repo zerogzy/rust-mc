@@ -15,6 +15,8 @@ pub struct Growing {
     pub mask: u128,
     /// 有的那几段，从低到高。
     cells: Vec<Cells>,
+    /// 和 `cells` 一一对应：段里哪几层（y）有。一列的挨在一起，随机刻先看它，多半不用再去读那一层的格子。
+    layers: Vec<u16>,
 }
 
 impl Growing {
@@ -23,10 +25,16 @@ impl Growing {
         for (i, b) in col.sections.iter().enumerate() {
             if let Some(c) = cells_of(b) {
                 g.mask |= 1 << i;
+                g.layers.push(layers_of(&c));
                 g.cells.push(c);
             }
         }
         g
+    }
+
+    /// 从低到高：那一段哪几层有，和那一段。
+    pub fn by_layer(&self) -> impl Iterator<Item = (u16, &Cells)> {
+        self.layers.iter().copied().zip(&self.cells)
     }
 
     /// 从低到高：列里的下标，和那一段。
@@ -46,13 +54,20 @@ impl Growing {
             if !has {
                 self.mask |= 1 << i;
                 self.cells.insert(slot, [0; 64]);
+                self.layers.insert(slot, 0);
             }
             self.cells[slot][k >> 6] |= 1 << (k & 63);
+            self.layers[slot] |= 1 << (k >> 8);
         } else if has {
             self.cells[slot][k >> 6] &= !(1 << (k & 63));
-            if self.cells[slot] == [0; 64] {
+            let y = k >> 8;
+            if self.cells[slot][y * 4..y * 4 + 4] == [0; 4] {
+                self.layers[slot] &= !(1 << y);
+            }
+            if self.layers[slot] == 0 {
                 self.mask &= !(1 << i);
                 self.cells.remove(slot);
+                self.layers.remove(slot);
             }
         }
     }
@@ -63,9 +78,11 @@ impl Growing {
         if self.mask >> i & 1 != 0 {
             self.mask &= !(1 << i);
             self.cells.remove(slot);
+            self.layers.remove(slot);
         }
         if let Some(c) = cells_of(b) {
             self.mask |= 1 << i;
+            self.layers.insert(slot, layers_of(&c));
             self.cells.insert(slot, c);
         }
     }
@@ -80,6 +97,11 @@ impl Growing {
 #[inline]
 pub fn has(c: &Cells, k: usize) -> bool {
     c[k >> 6] >> (k & 63) & 1 != 0
+}
+
+/// 哪几层有。一层 256 格，占 4 个数（[`idx`] 里 y 在最高位）。
+fn layers_of(c: &Cells) -> u16 {
+    c.chunks_exact(4).enumerate().fold(0, |m, (y, l)| m | ((l != [0; 4]) as u16) << y)
 }
 
 fn ticks(id: BlockId) -> bool {

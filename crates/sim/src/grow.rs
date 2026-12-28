@@ -52,10 +52,10 @@ fn picked(r: u32) -> [usize; 3] {
 /// 从 `dice` 起把一列要挑的格子全掷一遍：一格会变的都没中，返回掷完的随机数状态；中了一格就是 None。
 fn misses(g: &world::growing::Growing, speed: i32, mut dice: u64) -> Option<u64> {
     let mut hit = false;
-    for (_, c) in g.sections() {
+    for (layers, c) in g.by_layer() {
         for _ in 0..speed {
             let [x, y, z] = picked(crate::level::roll(&mut dice));
-            hit |= world::growing::has(c, world::idx(x, y, z));
+            hit |= layers >> y & 1 != 0 && world::growing::has(c, world::idx(x, y, z));
         }
         if hit {
             return None;

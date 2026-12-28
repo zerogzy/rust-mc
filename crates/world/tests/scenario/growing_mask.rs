@@ -200,6 +200,10 @@ impl Scan {
             }
         }
         assert_eq!(left.next(), None, "{what}，列 {key:?} 少了一段");
+        // 每段哪几层有
+        let layers: Vec<u16> = g.by_layer().map(|l| l.0).collect();
+        let by_cell = |bits: &Bits| (0..4096usize).filter(|k| bits[k / 64] >> (k % 64) & 1 != 0).fold(0u16, |m, k| m | 1 << (k >> 8));
+        assert_eq!(layers, want.iter().map(|w| by_cell(&w.1)).collect::<Vec<_>>(), "{what}，列 {key:?}：每段哪几层有");
         mask
     }
 }
