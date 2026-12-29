@@ -25,6 +25,7 @@ pub mod screen;
 pub mod sidebar;
 pub mod sign;
 pub mod titles;
+pub mod effects;
 pub mod toasts;
 pub mod vitals;
 
