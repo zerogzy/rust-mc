@@ -2,7 +2,7 @@
 
 ## D1 烟熏炉、高炉就是引擎的熔炉
 
-用 `BlockProps::engine_class`，类链写 `SmokerBlock>AbstractFurnaceBlock>…`、`BlastFurnaceBlock>AbstractFurnaceBlock>…`。放置、走刻、界面、漏斗、比较器、存档、配方书全走引擎现有的 `Kind::Furnace`，不另写一份。
+用 `BlockProps::engine_class`，类链写 `SmokerBlock>AbstractFurnaceBlock>…`、`BlastFurnaceBlock>AbstractFurnaceBlock>…`。放置、走刻、界面、漏斗、比较器、存档、配方书全走引擎现有的 `Kind::Furnace`，不另写一份。比较器读不读得到是注册时写进状态表的，模组方块要自己标 `has_analog_output_signal`，读多少由引擎算。
 
 - 燃料：26.3 `ContextIntProviders.cooking`，方块在 `FAST_FURNACE` 里时燃烧时间除以 2（整数除法），`CookingFuel.speedMultiplier` 是 2。引擎的 `cook_in` 已经把烧炼时间减半，`tick_furnace` 的燃料没有减，补上（`Rules::fuel_in`）。
 - 能烧什么：`Rules::smelt_in` 按名字猜，26.3 的高炉配方还有马铠、鹦鹉螺铠（没有耐久），补上；盔甲在 `rules.json` 的烧炼表里没有（导出时引擎还没有盔甲），三条烧成粒的配方把材料写全，没有的物品读的时候略过，熔炉也跟着能烧了；用官方 jar 的 `recipe/` 逐条核对（本机测试）。
@@ -14,7 +14,7 @@
 照 26.3 各自的类写 `BlockBehaviour`。数值照 `Blocks.java`，燃料照 `Items.java`（木头的五种 300 刻），着火照 `FireBlock.bootStrap`（只有讲台 30、20）。
 
 - 砂轮的形状：`GrindstoneBlock.makeShapes` 的朝北贴墙一份，按 `Shapes.rotateAttachFace` 转。放在哪都站得住（`canSurvive` 恒真）。
-- 讲台：碰撞和轮廓不同；`powered` 时弱信号 15，朝下的强信号 15；拿着东西右键空讲台是 `CONSUME`；主手空着是 `PASS`，轮到副手（`LecternBlock.useItemOn`）。光照按形状挡（`useShapeForLightOcclusion`，`BlockBehaviour` 加这个方法）。
+- 讲台：碰撞和轮廓不同；`powered` 时弱信号 15，朝下的强信号 15；拿着东西右键空讲台是 `CONSUME`；主手空着是 `PASS`，轮到副手（`LecternBlock.useItemOn`）。光照按形状挡（`useShapeForLightOcclusion`，`BlockBehaviour` 加这个方法）。标成比较器可读，没有书时读到 0，不会读到它的弱信号。
 - 酿造台：发光 1，冒烟；没有瓶子。26.3 里它有方块实体，活塞推不动，这里用 `Push::Block` 达到同样效果，等做药水时再加方块实体。讲台同样。
 
 ## D3 掉落和标签
