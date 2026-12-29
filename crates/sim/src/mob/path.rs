@@ -244,7 +244,7 @@ impl Finder {
         let stand = |p| stand_by(w, &cell, p, s.tall, true, true);
         // WALKABLE_DOOR：走到跟前再开的
         let shut = |p: IVec3| is_door(id(p)) && !on(id(p), "open");
-        let far = |a: IVec3, b: IVec3| (a.as_vec3().distance(b.as_vec3()) * 10.0) as u32;
+        let far = |a: IVec3, b: IVec3| ((a - b).as_vec3().length() * 10.0) as u32;
         let near = |p: IVec3, t: IVec3| {
             let d = (p - t).abs();
             d.x + d.y + d.z
