@@ -4050,7 +4050,7 @@ impl App {
         self.options_play_frame(el);
         self.parity_play(el);
         self.beside_play();
-        self.script_play();
+        self.script_play(el);
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
