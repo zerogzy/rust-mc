@@ -349,6 +349,12 @@ impl Mob {
             (self.pos, self.on_ground) = (pos, on_ground);
             return;
         }
+        // 手里的东西用了几刻不发，自己数（`LivingEntity.updatingUsingItem`）
+        if self.has(flag::USING_ITEM) {
+            self.ext_mut().using += 1;
+        } else if let Some(e) = &mut self.ext {
+            e.using = 0;
+        }
         if self.on == 0 && self.alive() && self.kind.spec().egg.is_some() {
             self.wings();
         }
