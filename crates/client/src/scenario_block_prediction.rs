@@ -99,6 +99,7 @@ impl Duo {
     /// 按住右键 `n` 刻。
     pub(crate) fn press_and_hold(&mut self, n: usize) {
         self.it.press_use();
+        self.it.use_down = true;
         (0..n).for_each(|_| self.act());
     }
 
