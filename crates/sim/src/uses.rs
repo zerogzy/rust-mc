@@ -334,11 +334,17 @@ impl Edits<'_> {
                 Did::Done
             }
             Kind::Bell => {
-                if u.face / 2 == 1 || u.point.y - p.y as f64 > 0.8124 {
+                // 照抄 26.3 BellBlock.isProperHit
+                let along = crate::place::axis(facing_of(id)) == crate::place::axis(u.face);
+                let proper = match r.get(id, "attachment") {
+                    Some("floor") => along,
+                    Some("ceiling") => true,
+                    _ => !along,
+                };
+                if u.face / 2 == 1 || u.point.y - p.y as f64 > 0.8124 || !proper {
                     return Did::Pass;
                 }
-                self.lv.sound(p, "block.bell.use", 2.0, 1.0);
-                self.lv.events.push(crate::level::Event::Ring { pos: p, dir: u.face });
+                self.ring_bell(p, u.face, true);
                 Did::Done
             }
             Kind::Chest | Kind::TrappedChest => {
@@ -720,6 +726,16 @@ impl Edits<'_> {
         h.hotbar = Some(bar);
         self.lv.sound(p, "block.shelf.multi_swap", 1.0, 1.0);
         Did::Done
+    }
+
+    /// `p` 的钟响一下，往 `dir` 晃（`BellBlock.attemptToRing`）。
+    pub(crate) fn ring_bell(&mut self, p: IVec3, dir: usize, by_player: bool) {
+        self.lv.sound(p, "block.bell.use", 2.0, 1.0);
+        self.lv.events.push(crate::level::Event::Ring { pos: p, dir });
+        // 客户端预测时不发，等服务端那一次（原版 `attemptToRing` 也只在服务端响）
+        if !self.lv.client_side {
+            self.fire::<crate::hooks::BellRing>(&mut crate::hooks::BellRing { pos: p, dir, by_player });
+        }
     }
 
     /// `p` 那个堆满的堆肥桶出什么：骨粉，模组能换。

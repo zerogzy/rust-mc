@@ -1811,7 +1811,7 @@ impl Edits<'_> {
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
                 let fuel = be.items[1].unwrap();
-                let t = rules().fuel(fuel.id);
+                let t = rules().fuel_in(reg().block(id).name, fuel.id);
                 (be.data[0], be.data[1]) = (t, t);
                 if t > 0 {
                     dirty = true;
@@ -1848,7 +1848,8 @@ impl Edits<'_> {
         if dirty {
             self.analog_changed(p);
         }
-        if lit && self.int(200) == 0 {
+        // 高炉、烟熏炉的声音是它们自己的（`animate_tick`）
+        if lit && reg().block(id).name == "furnace" && self.int(200) == 0 {
             self.lv.sound(p, "block.furnace.fire_crackle", 1.0, 1.0);
         }
     }
