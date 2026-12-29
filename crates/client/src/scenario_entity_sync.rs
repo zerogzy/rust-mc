@@ -467,6 +467,30 @@ fn 两边的刻对不齐也走得匀() {
     assert!(behind < STEP.x * 2.5, "副本落后了 {behind} 格");
 }
 
+// embedded-server / 生物由包更新 / 走着的生物（服务端晚了两刻，三份一起到：一刻还是走一步；攒下的垫着，再晚一次不停）
+#[test]
+fn 服务端晚了两刻也不一下跳几步() {
+    let mut s = Apart::new();
+    let mut stood = Vec::new();
+    for t in 0..60 {
+        // 第 10、30 刻起各晚两刻
+        for _ in 0..[1, 0, 0, 3][(t % 20usize).saturating_sub(9).min(3) * usize::from(t % 20 < 13 && t < 40)] {
+            s.server_tick(STEP);
+            s.frame();
+        }
+        s.client_tick();
+        let m = s.copy();
+        let step = m.pos.distance(m.old);
+        assert!(step < STEP.x + 1e-6, "第 {t} 刻副本一下走了 {step}，最多一步 {}", STEP.x);
+        if step < 1e-6 {
+            stood.push(t);
+        }
+    }
+    assert_eq!(stood, [10, 11], "只有头一次晚的两刻没有路可走");
+    let behind = s.real().pos.distance(s.copy().pos);
+    assert!(behind < STEP.x * 3.5, "副本落后了 {behind} 格");
+}
+
 /// 整个文件可以直接读生物、掉落物的：存档、进出世界、命令、测试视图。
 const ALLOWED: &[&str] = &["save.rs", "session.rs", "vanilla_commands.rs", "play_ai.rs", "play_effects.rs"];
 

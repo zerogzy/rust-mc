@@ -42,6 +42,9 @@ pub(super) enum Beat {
     Apart,
 }
 
+/// 至少攒到这么多步才丢掉追上去。和原版客户端三刻的插值一样长。
+const CUSHION: usize = 3;
+
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
 pub(super) struct Body {
     pub(super) pos: DVec3,
@@ -123,8 +126,9 @@ impl Body {
         if self.fresh || (beat == Beat::Patch && self.span == 1) {
             self.finish();
         } else if beat == Beat::Tick {
-            // 落下两个间隔了，追到只剩一个
-            if self.path.len() > self.span * 2 {
+            // 落下两个间隔了，追到只剩一个。一份包一步的（单人），服务端晚两刻就会一起来三份：留着一刻走一步，
+            // 垫着下一次晚；不留就是停两刻再跳三步
+            if self.path.len() > (self.span * 2).max(CUSHION) {
                 self.path.drain(..self.path.len() - self.span);
             }
             self.walk();
