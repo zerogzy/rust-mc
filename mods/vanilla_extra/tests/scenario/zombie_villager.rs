@@ -58,6 +58,7 @@ fn dressed(g: &Game, biome: &'static str, natural: bool) -> &'static str {
     let id = m.spawn(kind("zombie_villager"), pos + DVec3::X * 6.0, false, false);
     if natural {
         m.finalize_spawn(id, Why::Natural, &mut None);
+        assert!(own(&m, id).profession.is_some(), "生成出来就有职业，不等第一刻");
     }
     m.tick(&land, &env);
     let d = own(&m, id);
@@ -97,6 +98,27 @@ fn professions_are_random_and_saved() {
     g.mob_ticks(1);
     let now = own(&g.mobs, copy);
     assert_eq!((now.ty, now.profession, now.level), (was.ty, was.profession, was.level));
+}
+
+// vanilla-extra-zombie-villager / 衣服和职业 / 用命令摆出来
+#[test]
+fn commands_dress_it() {
+    let _setup = scene(MIDNIGHT);
+    let mut g = modtest::commandhost::CommandGame::new();
+    g.ok(r#"summon minecraft:zombie_villager 5 64 5 {VillagerData:{type:"minecraft:desert",profession:"minecraft:farmer",level:3}}"#);
+    let id = g.host.game.mobs.list.iter().find(|m| m.kind == kind("zombie_villager")).expect("召唤出来了").id;
+    let look = |g: &modtest::commandhost::CommandGame| {
+        let v = own(&g.host.game.mobs, id);
+        (TYPES[v.ty as usize].0, PROFESSIONS[v.profession.expect("写了职业") as usize], v.level)
+    };
+    assert_eq!(look(&g), ("desert", "farmer", 3));
+    // 只改一项，别的留着；没写的项是默认值
+    g.ok(r#"data merge entity @e[type=minecraft:zombie_villager,limit=1] {VillagerData:{profession:"minecraft:cleric"}}"#);
+    assert_eq!(look(&g), ("desert", "cleric", 3));
+    g.ok(r#"summon minecraft:zombie_villager 9 64 9 {VillagerData:{type:"minecraft:snow"}}"#);
+    let other = g.host.game.mobs.list.iter().find(|m| m.kind == kind("zombie_villager") && m.id != id).expect("第二只").id;
+    let v = own(&g.host.game.mobs, other);
+    assert_eq!((TYPES[v.ty as usize].0, v.profession, v.level), ("snow", Some(0), 1));
 }
 
 // vanilla-extra-zombie-villager / 僵尸村民 / 和僵尸一样打人
