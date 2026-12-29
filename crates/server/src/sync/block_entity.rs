@@ -50,8 +50,8 @@ fn show(id: BlockId) -> Show {
     match kind(id) {
         Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker | Kind::Dispenser | Kind::Dropper | Kind::Crafter | Kind::Hopper | Kind::Furnace => Show::Nothing,
         Kind::Tech if matches!(tk(id), Tk::Crate { .. }) => Show::Outside,
-        Kind::Mod if !of_state(id).is_some_and(|t| t.ty.synced) => Show::Outside,
-        Kind::Mod if of_state(id).is_some_and(|t| t.ty.hide_items) => Show::Data,
+        Kind::Mod | Kind::Plain if !of_state(id).is_some_and(|t| t.ty.synced) => Show::Outside,
+        Kind::Mod | Kind::Plain if of_state(id).is_some_and(|t| t.ty.hide_items) => Show::Data,
         _ => Show::All,
     }
 }

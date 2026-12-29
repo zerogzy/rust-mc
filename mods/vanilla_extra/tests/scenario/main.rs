@@ -4,6 +4,8 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod banners;
+mod banners_jar;
 mod enderman;
 mod magma_cube;
 mod player_bow;

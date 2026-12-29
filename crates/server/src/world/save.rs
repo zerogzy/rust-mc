@@ -381,7 +381,7 @@ impl Inside {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         // 模组方块按方块实体类型的格子数（mod-item-blockentity design.md D6；存档格式不变）
         let n = match sim::level::kind(id) {
-            sim::level::Kind::Mod => sim::block_entity::slots_of(id),
+            sim::level::Kind::Mod | sim::level::Kind::Plain => sim::block_entity::slots_of(id),
             k => sim::level::slots(k),
         };
         items.resize(n, None);

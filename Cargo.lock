@@ -5319,6 +5319,7 @@ dependencies = [
  "modjar",
  "modtest",
  "serde_json",
+ "server",
  "world",
 ]
 
