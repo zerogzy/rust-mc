@@ -676,7 +676,8 @@ impl Controller {
 
     /// 生物每刻自己放的粒子（`aiStep` 里只在客户端做的那一段）。
     fn mob_particles(&self, fx: &mut crate::fx::Fx) {
-        let eye = self.game.player.eye();
+        let p = &self.game.player;
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         for m in self.replica.entities.mobs().iter().filter(|m| m.alive()) {
             let Some(f) = sim::mob::types::get(m.kind).and_then(|t| t.builder.class.client_tick) else { continue };
             let mut put = Vec::new();

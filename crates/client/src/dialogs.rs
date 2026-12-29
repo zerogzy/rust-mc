@@ -60,6 +60,18 @@ impl App {
         let Some(g) = self.gui.as_mut() else { return };
         let c = &self.camera;
         g.chat.start(text, &|b| crate::commands::hints(b, c));
+        self.chat_opened();
+    }
+
+    /// 按聊天键、指令键打开聊天框，有草稿就填回来。
+    pub(crate) fn open_chat_by_key(&mut self, command: bool) {
+        let Some(g) = self.gui.as_mut() else { return };
+        let c = &self.camera;
+        g.chat.start_by_key(command, &|b| crate::commands::hints(b, c));
+        self.chat_opened();
+    }
+
+    fn chat_opened(&mut self) {
         self.camera.release_all();
         self.set_grab(false);
         self.update_cursor();
