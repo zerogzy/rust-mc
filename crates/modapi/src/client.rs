@@ -317,6 +317,10 @@ pub trait LocalPlayer {
     fn position(&self) -> (crate::DVec3, f32) {
         Default::default()
     }
+    /// 主手是左手（`Player.getMainArm`）。默认是右手（假玩家用）。
+    fn left_handed(&self) -> bool {
+        false
+    }
     /// 四个盔甲格：0 脚、1 腿、2 胸、3 头（`getItemBySlot`）。默认是空的（假玩家用）。
     fn armor(&self) -> [Option<Stack>; 4] {
         [None; 4]

@@ -21,6 +21,8 @@ pub struct Swing {
     pub duration: u32,
     pub animation: f32,
     pub old: f32,
+    /// 挥的是副手。
+    pub off: bool,
 }
 
 const SWING_DURATION: u32 = 6;
@@ -28,19 +30,25 @@ const SWING_DURATION: u32 = 6;
 impl Swing {
     /// LivingEntity.swing → SwingState.startIfAble。
     pub fn start(&mut self) {
-        self.start_for(SWING_DURATION);
+        self.start_for(SWING_DURATION, false);
     }
 
-    /// 同上，挥 `ticks` 刻（`swing` 命令能改时长）。
-    pub fn start_for(&mut self, ticks: u32) {
+    /// 同上，挥副手。
+    pub fn start_off(&mut self) {
+        self.start_for(SWING_DURATION, true);
+    }
+
+    /// 同上，挥 `ticks` 刻（`swing` 命令能改时长），`off` = 挥副手。
+    pub fn start_for(&mut self, ticks: u32, off: bool) {
         if self.active && self.ticks > 0 && self.ticks <= self.duration / 2 {
             return;
         }
         // 和正在挥的不一样就从头画
-        if !self.active || self.duration != ticks {
+        if !self.active || (self.duration, self.off) != (ticks, off) {
             self.animation = 0.0;
             self.old = 0.0;
         }
+        self.off = off;
         self.active = true;
         self.duration = ticks;
         self.ticks = 0;
@@ -89,17 +97,24 @@ pub struct Hands {
     pub x_bob_o: f32,
     pub y_bob_o: f32,
     last_item: Option<BlockId>,
-    /// 右手正在吃：(还剩几刻, 一共几刻)。
-    pub eating: Option<(u32, u32)>,
-    /// 正举着望远镜看（第一人称不画望远镜）。
+    /// 正在吃：(副手的？, 还剩几刻, 一共几刻)。
+    pub eating: Option<(bool, u32, u32)>,
+    /// 正举着望远镜看（第一人称两只手都不画）。
     pub scoping: bool,
+    /// 副手的高度和画着的那一叠，同主手的 `height`、`shown`。
+    off_height: f32,
+    off_height_o: f32,
+    off_shown: Option<sim::item::Stack>,
 }
 
 impl Hands {
-    /// 手上那件画成什么样。`shown` 被直接改过（测试）时按没有附加内容的画。
-    fn paint(&self, id: BlockId) -> Option<crate::blockitem::Paint> {
-        let s = self.shown_stack.filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1));
-        crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand)
+    /// 这只手上画着的那一叠。`shown` 被直接改过（测试）时按没有附加内容的画。
+    fn drawn(&self, off: bool) -> Option<sim::item::Stack> {
+        if off {
+            return self.off_shown;
+        }
+        let id = self.shown?;
+        Some(self.shown_stack.filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1)))
     }
 
     /// 玩家换了不同种物品（Player.tick 里 !isSameItem）或挥空 / 停止挖掘：重置换物计时。
@@ -107,9 +122,20 @@ impl Hands {
         self.swap_ticker = 0;
     }
 
-    /// 放方块成功（player.itemUsed）。
-    pub fn item_used(&mut self) {
-        self.height = 0.0;
+    /// 手里的东西用成功了（player.itemUsed），`off` = 副手的。
+    pub fn item_used(&mut self, off: bool) {
+        *if off { &mut self.off_height } else { &mut self.height } = 0.0;
+    }
+
+    /// 每刻，副手的那一半：没有换物计时，换了东西才落下去。
+    pub fn tick_off(&mut self, stack: Option<sim::item::Stack>) {
+        self.off_height_o = self.off_height;
+        let same = self.off_shown.map(|s| s.id) == stack.map(|s| s.id);
+        let target = if same { 1.0 } else { 0.0 };
+        self.off_height += (target - self.off_height).clamp(-0.4, 0.4);
+        if same || self.off_height < 0.1 {
+            self.off_shown = stack;
+        }
     }
 
     /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。
@@ -153,13 +179,18 @@ impl Hands {
     ///
     /// 模组订阅了画手之前的事件时（mod-client-render D2），画主手之前、画副手那部分之前各触发一次
     /// （照 `ItemInHandRenderer.renderHandsWithItems` 对两只手各调 `ClientHooks.renderSpecificFirstPersonHand`）；
-    /// 取消了就不画这只手原来的东西。副手现在没有自己的画法，事件照样触发。
-    pub fn build(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, bob: Mat4, light: [f32; 2], map: Option<HeldMap>, mods: &crate::modworld::ModRender) {
+    /// 取消了就不画这只手原来的东西。
+    pub fn build(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, bob: Mat4, light: [f32; 2], mut map: Option<HeldMap>, mods: &crate::modworld::ModRender) {
         use modapi::client::render::{InteractionHand, RenderHand};
         let (m, to_world) = self.base(p, pt, bob);
         let content = mods.content;
+        // FirstPersonHandsAndItems.evaluateWhichHandsToRender：拉着弓、弩时只画那一只手
+        let using = (p.holding != 0).then_some(p.holding == 2);
+        let only = using.filter(|&off| self.drawn(off).is_some_and(|s| matches!(s.name(), "bow" | "crossbow")));
         if !content.has_render_hand() {
-            self.main_hand(verts, p, pt, m, to_world, light, map);
+            for off in [false, true].into_iter().filter(|&off| only.is_none_or(|o| o == off)) {
+                self.one_hand(off, verts, p, pt, m, to_world, light, &mut map);
+            }
             return;
         }
         let state = crate::modworld::render_state(p, pt, mods.player);
@@ -169,18 +200,29 @@ impl Hands {
             let mut ev = RenderHand::new(hand, m, pt, stack, light, &state);
             content.fire_render_hand(&mut ev, &mut crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Hand { to_world }, cam_pos })
         };
-        if !fire(verts, InteractionHand::MainHand) {
-            self.main_hand(verts, p, pt, m, to_world, light, map);
+        if only != Some(true) && !fire(verts, InteractionHand::MainHand) {
+            self.one_hand(false, verts, p, pt, m, to_world, light, &mut map);
         }
-        fire(verts, InteractionHand::OffHand);
+        if only != Some(false) && !fire(verts, InteractionHand::OffHand) {
+            self.one_hand(true, verts, p, pt, m, to_world, light, &mut map);
+        }
     }
 
-    /// 主手原来的画法（手臂、手持物品、两只手捧着的地图）。
+    /// 一只手原来的画法（`submitArmWithItem`）：手持物品、地图，主手空着时画手臂，副手空着时什么也不画。
     #[allow(clippy::too_many_arguments)]
-    fn main_hand(&self, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, mut m: Mat4, to_world: Mat4, light: [f32; 2], map: Option<HeldMap>) {
-        let a = if self.swing.active || self.swing.animation > 0.0 || self.swing.old > 0.0 { self.swing.get(pt) } else { 0.0 };
-        let inv_h = 1.0 - (self.height_o + (self.height - self.height_o) * pt);
-        let i = 1.0f32; // 右手
+    fn one_hand(&self, off: bool, verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, mut m: Mat4, to_world: Mat4, light: [f32; 2], map: &mut Option<HeldMap>) {
+        let shown = self.drawn(off);
+        // 举着望远镜看的时候两只手都不画
+        if self.scoping || off && shown.is_none() {
+            return;
+        }
+        let swinging = self.swing.off == off && (self.swing.active || self.swing.animation > 0.0 || self.swing.old > 0.0);
+        let a = if swinging { self.swing.get(pt) } else { 0.0 };
+        let eating = self.eating.filter(|e| e.0 == off);
+        let (old, new) = if off { (self.off_height_o, self.off_height) } else { (self.height_o, self.height) };
+        let inv_h = 1.0 - (old + (new - old) * pt);
+        let left = p.left_handed != off; // 这只手在左边
+        let i = if left { -1.0f32 } else { 1.0 };
         let pi = std::f32::consts::PI;
         let deg = |d: f32| d.to_radians();
         let out = &mut verts.solid;
@@ -205,12 +247,12 @@ impl Hands {
             }
             m
         };
-        match self.shown {
-            None => arm(out, &reach(m), 1.0, &to_world, light, &self.look),
-            Some(id) if let Some(h) = map.filter(|h| h.stack.id == id) => {
+        match shown {
+            None => arm(out, &reach(m), i, &to_world, light, &self.look),
+            Some(s) if let Some((h, held)) = map.as_mut().and_then(|h| h.held[off as usize].filter(|x| x.0.id == s.id).map(|x| (h, x))) => {
                 let s = a.sqrt();
                 let (xs, zs) = ((s * pi).sin(), (a * pi).sin());
-                if h.both {
+                if !off && self.off_shown.is_none() {
                     // renderTwoHandedMap：低头看得全，平视时放低
                     m *= Mat4::from_translation(Vec3::new(0.0, 0.1 * zs, -0.4 * xs));
                     let tilt = (1.0 - p.x_rot / 45.0 + 0.1).clamp(0.0, 1.0);
@@ -223,32 +265,32 @@ impl Hands {
                     }
                     m *= Mat4::from_rotation_x(deg(xs * 20.0)) * Mat4::from_scale(Vec3::splat(2.0));
                 } else {
-                    m *= Mat4::from_translation(Vec3::new(0.125, -0.125, 0.0));
-                    arm(out, &reach(m * Mat4::from_rotation_z(deg(10.0))), 1.0, &to_world, light, &self.look);
-                    m *= Mat4::from_translation(Vec3::new(0.51, -0.08 - 1.2 * inv_h, -0.75));
-                    m *= Mat4::from_translation(Vec3::new(-0.5 * xs, 0.4 * (s * pi * 2.0).sin() - 0.3 * xs, -0.3 * zs));
-                    m *= Mat4::from_rotation_x(deg(xs * -45.0)) * Mat4::from_rotation_y(deg(xs * -30.0));
+                    m *= Mat4::from_translation(Vec3::new(i * 0.125, -0.125, 0.0));
+                    arm(out, &reach(m * Mat4::from_rotation_z(deg(i * 10.0))), i, &to_world, light, &self.look);
+                    m *= Mat4::from_translation(Vec3::new(i * 0.51, -0.08 - 1.2 * inv_h, -0.75));
+                    m *= Mat4::from_translation(Vec3::new(i * -0.5 * xs, 0.4 * (s * pi * 2.0).sin() - 0.3 * xs, -0.3 * zs));
+                    m *= Mat4::from_rotation_x(deg(xs * -45.0)) * Mat4::from_rotation_y(deg(i * xs * -30.0));
                 }
-                match h.picture {
-                    Some(p) => h.maps.picture(out, h.gui, p, &h.stack, h.time, m, &to_world),
-                    None => h.maps.in_hand(out, h.gui, h.seen, h.stack.tag, m, &to_world, light),
+                match held {
+                    (s, Some(p)) => h.maps.picture(out, h.gui, p, &s, h.time, m, &to_world),
+                    (s, None) => h.maps.in_hand(out, h.gui, h.seen, s.tag, m, &to_world, light),
                 }
             }
-            Some(id) => {
-                if let Some((left, total)) = self.eating {
+            Some(stack) => {
+                if let Some((_, rest, total)) = eating {
                     // applyEatTransform：送到嘴边，一上一下
-                    let t = left as f32 - pt + 1.0;
+                    let t = rest as f32 - pt + 1.0;
                     let k = t / total as f32;
                     if k < 0.8 {
                         m *= Mat4::from_translation(Vec3::new(0.0, ((t / 4.0 * pi).cos() * 0.1).abs(), 0.0));
                     }
                     let j = 1.0 - k.powi(27);
-                    m *= Mat4::from_translation(Vec3::new(j * 0.6, j * -0.5, 0.0));
-                    m *= Mat4::from_rotation_y(deg(j * 90.0)) * Mat4::from_rotation_x(deg(j * 10.0)) * Mat4::from_rotation_z(deg(j * 30.0));
+                    m *= Mat4::from_translation(Vec3::new(i * j * 0.6, j * -0.5, 0.0));
+                    m *= Mat4::from_rotation_y(deg(i * j * 90.0)) * Mat4::from_rotation_x(deg(j * 10.0)) * Mat4::from_rotation_z(deg(i * j * 30.0));
                 }
                 // applyItemArmTransform
                 m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52 - 0.6 * inv_h, -0.72));
-                if self.swing.active && a > 0.0 && self.eating.is_none() {
+                if self.swing.active && a > 0.0 && eating.is_none() {
                     let s = a.sqrt();
                     // swingArm
                     m *= Mat4::from_translation(Vec3::new(i * (-0.4 * (s * pi).sin()), 0.2 * (s * pi * 2.0).sin(), -0.2 * (a * pi).sin()));
@@ -258,18 +300,15 @@ impl Hands {
                     m *= Mat4::from_rotation_x(deg((s * pi).sin() * -80.0));
                     m *= Mat4::from_rotation_y(deg(i * -45.0));
                 }
-                // 举着看的时候第一人称不画
-                if self.scoping && ::game::wear::is_spyglass(id) {
-                    return;
-                }
-                if crate::modmodels::is_solid(id) {
-                    let stack = sim::item::Stack::new(id, 1);
-                    let at = to_world * m * crate::modmodels::display(&stack, modapi::client::render::ItemDisplayContext::FirstPersonRightHand);
+                if crate::modmodels::is_solid(stack.id) {
+                    use modapi::client::render::ItemDisplayContext::{FirstPersonLeftHand, FirstPersonRightHand};
+                    let stack = sim::item::Stack::new(stack.id, 1);
+                    let at = to_world * m * crate::modmodels::display(&stack, if left { FirstPersonLeftHand } else { FirstPersonRightHand });
                     verts.solids.push(crate::blockitem::Solid { stack, at, light });
                     return;
                 }
-                let Some(look) = self.paint(id) else { return };
-                m *= crate::blockitem::display(&look.first[0], false);
+                let Some(look) = crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand) else { return };
+                m *= crate::blockitem::display(&look.first[left as usize], left);
                 crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
             }
         }
@@ -278,11 +317,8 @@ impl Hands {
 
 /// 手里拿着的地图（或者模组的、拿法一样的东西），画它要用的。
 pub struct HeldMap<'a> {
-    pub stack: sim::item::Stack,
-    /// 副手空着：两只手捧着。
-    pub both: bool,
-    /// 画面由模组给（[`modapi::client::map_like`]）。
-    pub picture: Option<&'a dyn modapi::client::map_like::MapLikeItem>,
+    /// 主手、副手的；画面由模组给的带着 [`modapi::client::map_like`]。
+    pub held: [Option<(sim::item::Stack, Option<&'a dyn modapi::client::map_like::MapLikeItem>)>; 2],
     pub time: u64,
     pub gui: &'a mut crate::gui::Gui,
     pub maps: &'a mut crate::things::Maps,

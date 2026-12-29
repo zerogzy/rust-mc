@@ -204,6 +204,33 @@ fn the_drawing_client_knows_it() {
     });
 }
 
+/// `evaluateWhichHandsToRender`：拉着弓时另一只手不画，不拉时两只都画；按着用别的东西不影响。
+#[test]
+fn drawing_a_bow_hides_the_other_hand() {
+    installed(here!("drawing_a_bow_hides_the_other_hand"), || {
+        crate::testkit::install_item_visuals();
+        let st = |name: &str| sim::item::Stack::named(name, 1).or_else(|| panic!("没有物品 {name}"));
+        let (bow, stone) = (st("minecraft:bow"), st("stone"));
+        let n = |main, off, used: u8| {
+            let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+            p.holding = used;
+            let mut h = crate::hand::Hands::default();
+            for _ in 0..20 {
+                h.tick(&p, main);
+                h.tick_off(off);
+            }
+            let mut v = Verts::default();
+            h.build(&mut v, &p, 1.0, Mat4::IDENTITY, [1.0, 0.0], None, &crate::modworld::ModRender::none());
+            v.solid.len()
+        };
+        for (main, off, used) in [(bow, stone, 1), (stone, bow, 2)] {
+            let (idle, drawing) = (n(main, off, 0), n(main, off, used));
+            assert_eq!(idle - drawing, 36, "只少了另一只手的石头");
+            assert_eq!(n(main, off, 3 - used), idle, "用着的是石头，不是弓");
+        }
+    });
+}
+
 // vanilla-extra / 存档 / 存了再读
 #[test]
 fn saved_mobs_come_back_the_same() {

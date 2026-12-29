@@ -51,9 +51,10 @@ fn first_person(ev: &mut RenderHand, g: &mut dyn WorldGraphics) {
     let off = ev.hand == InteractionHand::OffHand;
     let Some((_, used)) = ev.state.player.using_item().filter(|u| u.0 == off) else { return };
     let Some(stack) = ev.stack.filter(|s| is_bow(Some(*s))) else { return };
-    let i = if off { -1.0 } else { 1.0 };
+    let left = off != ev.state.player.left_handed();
+    let i = if left { -1.0 } else { 1.0 };
     let m = shift(i * 0.56, -0.52, -0.72) * pull(i, used as f32 + ev.partial_tick - 1.0);
-    let at = if off { ItemDisplayContext::FirstPersonLeftHand } else { ItemDisplayContext::FirstPersonRightHand };
+    let at = if left { ItemDisplayContext::FirstPersonLeftHand } else { ItemDisplayContext::FirstPersonRightHand };
     g.item(&stack, at, ev.pose * m, ev.light);
     ev.cancel();
 }
@@ -80,7 +81,7 @@ fn arms(p: &mut HumanoidPose, s: &HumanoidRenderState) {
         return;
     }
     let (y, x) = (p.head.y_rot, p.head.x_rot - FRAC_PI_2);
-    let (right, left) = if off { (-0.5, 0.1) } else { (-0.1, 0.5) };
+    let (right, left) = if off != s.player.left_handed() { (-0.5, 0.1) } else { (-0.1, 0.5) };
     (p.right_arm.y_rot, p.right_arm.x_rot) = (y + right, x);
     (p.left_arm.y_rot, p.left_arm.x_rot) = (y + left, x);
 }

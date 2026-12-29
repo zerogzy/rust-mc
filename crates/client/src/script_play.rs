@@ -1,0 +1,236 @@
+//! 照脚本走的试玩，`--ui-test script:<脚本.json>`：设置、命令、按键、拍照都写在文件里，换一种看法不用重新编译。
+//!
+//! 没写 `connect` 时开一个平地世界，服务端在自己的线程上（玩家默认的走法，同 `beside:*`）；写了就从标题画面连过去，
+//! 可以开两个客户端互相看。世界在临时目录（`rmc-test-` 开头），做完就删，不读也不写用户的设置。
+//!
+//! ```json
+//! { "options": {"mainHand": "left"}, "connect": "127.0.0.1:25565",
+//!   "steps": [{"say": "/time set noon"}, {"wait": 500}, "shot", {"film": [8, 200]}, {"hold": "Attack"}] }
+//! ```
+//!
+//! `options` 的写法同 `options.json`。拍的存成 `<--out 的文件名>-01.png`、`-02.png`……，走完再拍一张存到 `--out`。
+//! 脚本写错、哪一步做不了时以退出码 1 退出。
+
+use crate::gui::menu::{Menu, Page};
+use crate::options::{Act, Opt, Options};
+use crate::{App, Args};
+use serde::Deserialize;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+/// 最多等多久进到世界里。
+const LIMIT: Duration = Duration::from_secs(90);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    #[serde(default)]
+    options: serde_json::Map<String, serde_json::Value>,
+    /// 连哪个服务器（`主机:端口`）。
+    connect: Option<String>,
+    steps: VecDeque<Step>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(rename_all = "snake_case")]
+enum Step {
+    /// 在聊天栏里说一句，`/` 开头是命令。
+    Say(String),
+    /// 等多少毫秒。
+    Wait(u64),
+    Shot,
+    /// 连拍：几张、隔多少毫秒。
+    Film(u32, u64),
+    /// 按下再松开、按住、松开，名字是 [`Act`] 的。
+    Key(Act),
+    Hold(Act),
+    Release(Act),
+    /// 偏航、俯仰。
+    Look(f32, f32),
+    /// 在游戏里打开菜单的一页、关掉菜单。
+    Page(String),
+    Close,
+    /// 改几项设置，写法同 `options`，马上生效。
+    Options(serde_json::Map<String, serde_json::Value>),
+    /// 藏起抬头显示和手。
+    HideGui(bool),
+}
+
+pub(crate) struct ScriptPlay {
+    script: Script,
+    options: Options,
+    /// 什么时候走下一步。
+    next: Instant,
+    began: Instant,
+    /// 连拍还剩几张、隔多久。
+    film: (u32, Duration),
+    shots: u32,
+    asked: bool,
+    saving: Vec<std::thread::JoinHandle<Result<(), String>>>,
+    pub(crate) errors: u32,
+}
+
+impl ScriptPlay {
+    /// 要的那张还没拿到。
+    pub(crate) fn takes(&self) -> bool {
+        self.asked
+    }
+}
+
+fn path(a: &Args) -> Option<&str> {
+    a.ui_test.as_deref()?.strip_prefix("script:")
+}
+
+/// 在现在的设置上改几项。
+fn changed(o: &Options, map: &serde_json::Map<String, serde_json::Value>) -> Result<Options, String> {
+    let mut v = serde_json::to_value(o).map_err(|e| e.to_string())?;
+    let all = v.as_object_mut().ok_or("设置不是一张表")?;
+    for (k, x) in map {
+        if !all.contains_key(k) {
+            return Err(format!("设置里没有 {k}"));
+        }
+        all.insert(k.clone(), x.clone());
+    }
+    Options::parse(&v.to_string())
+}
+
+fn read(at: &str) -> Result<Script, String> {
+    let s = std::fs::read_to_string(at).map_err(|e| format!("{at}：{e}"))?;
+    serde_json::from_str(&s).map_err(|e| format!("{at}：{e}"))
+}
+
+/// 开窗口之前：读脚本、换设置。写错了当场退出。
+pub(crate) fn load(a: &Args, o: &mut Options) -> Option<ScriptPlay> {
+    let script = path(a).map(read)?;
+    let done = script.and_then(|s| Ok((changed(o, &s.options)?, s)));
+    let (options, script) = done.unwrap_or_else(|e| {
+        eprintln!("脚本试玩：{e}");
+        std::process::exit(1)
+    });
+    *o = options.clone();
+    let now = Instant::now();
+    Some(ScriptPlay { script, options, next: now, began: now, film: (0, Duration::ZERO), shots: 0, asked: false, saving: Vec::new(), errors: 0 })
+}
+
+/// 从标题画面开始的。
+pub(crate) fn connects(p: &Option<ScriptPlay>) -> bool {
+    p.as_ref().is_some_and(|p| p.script.connect.is_some())
+}
+
+impl App {
+    /// 每帧调：到时候了走一步。
+    pub(crate) fn script_play(&mut self) {
+        let Some(mut p) = self.script_play.take() else { return };
+        if self.renderer.is_some() && !self.shot_asked && !p.asked && p.errors == 0 && Instant::now() >= p.next {
+            if let Err(e) = self.script_step(&mut p) {
+                eprintln!("脚本试玩：{e}");
+                p.errors += 1;
+                self.script_end(&mut p);
+            }
+        }
+        self.script_play = Some(p);
+    }
+
+    fn script_end(&mut self, p: &mut ScriptPlay) {
+        for s in p.saving.drain(..) {
+            if let Err(e) = s.join().unwrap_or_else(|_| Err("存图的线程崩了".into())) {
+                eprintln!("脚本试玩：{e}");
+                p.errors += 1;
+            }
+        }
+        println!("脚本试玩做完，拍了 {} 张，出错 {} 处", p.shots, p.errors);
+        self.shot_asked = true;
+        if let Some(r) = self.renderer.as_mut() {
+            r.want_shot();
+        }
+    }
+
+    /// 中途拍的一张画好了。
+    pub(crate) fn script_shot(&mut self, s: gfx::Shot) {
+        let (Some(p), Some(out)) = (self.script_play.as_mut(), &self.args.out) else { return };
+        p.asked = false;
+        p.shots += 1;
+        let name = out.file_stem().unwrap_or_default().to_string_lossy();
+        let path = out.with_file_name(format!("{name}-{:02}.png", p.shots));
+        p.saving.push(std::thread::spawn(move || crate::write_shot(&path, &s).map_err(|e| format!("{} 没存上：{e}", path.display()))));
+    }
+
+    fn script_step(&mut self, p: &mut ScriptPlay) -> Result<(), String> {
+        if let Some(at) = p.script.connect.take_if(|_| self.menu.is_some()) {
+            let (host, port) = at.rsplit_once(':').and_then(|(h, n)| Some((h, n.parse().ok()?))).ok_or_else(|| format!("{at} 不是 主机:端口"))?;
+            let Some(g) = self.gui.as_mut() else { return Err("界面还没好".into()) };
+            Menu::transfer(g, &self.options, host, port);
+            self.menu = Some(Menu::left_server(g, &self.options));
+            return Ok(());
+        }
+        if !self.in_world || self.load_done.is_none() {
+            return if p.began.elapsed() > LIMIT { Err("一直没进到世界里".into()) } else { Ok(()) };
+        }
+        let now = Instant::now();
+        if p.film.0 > 0 {
+            p.film.0 -= 1;
+            p.next = now + p.film.1;
+            return self.script_ask(p);
+        }
+        match p.script.steps.pop_front() {
+            None => self.script_end(p),
+            Some(Step::Say(line)) => self.say_line(&line),
+            Some(Step::Wait(ms)) => p.next = now + Duration::from_millis(ms),
+            Some(Step::Shot) => return self.script_ask(p),
+            Some(Step::Film(n, ms)) => p.film = (n, Duration::from_millis(ms)),
+            Some(Step::Key(a)) => {
+                self.bind_event(self.options.bind(a), true, false);
+                self.bind_event(self.options.bind(a), false, false);
+            }
+            Some(Step::Hold(a)) => self.bind_event(self.options.bind(a), true, false),
+            Some(Step::Release(a)) => self.bind_event(self.options.bind(a), false, false),
+            Some(Step::Look(yaw, pitch)) => (self.camera.game.player.y_rot, self.camera.game.player.x_rot) = (yaw, pitch),
+            Some(Step::Page(name)) => {
+                let page = Page::parse(&name).ok_or_else(|| format!("没有 {name} 这一页"))?;
+                self.pause();
+                if let (Some(m), Some(g)) = (self.menu.as_mut(), self.gui.as_ref()) {
+                    m.open(page, g, &self.options);
+                }
+            }
+            Some(Step::Close) => self.menu = None,
+            Some(Step::HideGui(hide)) => self.hide_gui = hide,
+            Some(Step::Options(map)) => {
+                p.options = changed(&p.options, &map)?;
+                self.options = p.options.clone();
+                // 有后续动作的几项；别的下一帧自己照着新的画
+                for o in [Opt::RenderDistance, Opt::MipmapLevels, Opt::MainHand] {
+                    self.apply_option(o);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn script_ask(&mut self, p: &mut ScriptPlay) -> Result<(), String> {
+        if self.args.out.is_none() {
+            return Err("要拍照得写 --out".into());
+        }
+        p.asked = true;
+        if let Some(r) = self.renderer.as_mut() {
+            r.want_shot();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scripts_read_and_reject() {
+        let s: Script = serde_json::from_str(r#"{"steps": [{"say": "/seed"}, {"film": [8, 200]}, "shot", {"hold": "Attack"}, {"look": [0, 5.5]}, {"options": {"ao": false}}]}"#).unwrap();
+        assert_eq!(s.steps.len(), 6);
+        assert!(matches!(s.steps[1], Step::Film(8, 200)));
+        assert!(serde_json::from_str::<Script>(r#"{"steps": ["dance"]}"#).is_err());
+        assert!(serde_json::from_str::<Script>(r#"{"step": []}"#).is_err());
+        let o = changed(&Options::default(), &serde_json::from_str(r#"{"ao": false}"#).unwrap()).unwrap();
+        assert!(!o.smooth_lighting);
+        assert!(changed(&o, &serde_json::from_str(r#"{"smooth": false}"#).unwrap()).is_err(), "名字写错了要报");
+    }
+}

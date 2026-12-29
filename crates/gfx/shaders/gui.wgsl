@@ -53,5 +53,9 @@ fn fs_main(v: VOut) -> @location(0) vec4<f32> {
     if c.a <= 0.0 {
         discard;
     }
+    // 层号 −1：只加亮，不盖住下面的（`BlendFunction.ADDITIVE`）
+    if v.layer < -0.5 {
+        return vec4(c.rgb, 0.0);
+    }
     return vec4(c.rgb * c.a, c.a);
 }

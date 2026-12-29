@@ -19,7 +19,7 @@ pub fn update(first: bool, hooks: &modapi::Hooks, w: &impl Blocks, p: &Player, p
         return None;
     }
     let b = p.bbox();
-    let head = crate::player_model::pose(p, pt, attack, held[0].is_some(), false, &crate::modworld::ModRender::none()).head();
+    let head = crate::player_model::pose(p, pt, attack, held.map(|h| h.is_some()), false, &crate::modworld::ModRender::none()).head();
     c.update(&CameraScene {
         partial_tick: pt,
         tick_count: p.tick_count,

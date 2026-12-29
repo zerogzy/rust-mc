@@ -6,6 +6,7 @@ use winit::keyboard::KeyCode;
 
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
+use crate::gui::look::black;
 use crate::gui::menu::edit::{Edit, Reply};
 
 /// 原版的几种字色（ChatFormatting）。
@@ -244,6 +245,7 @@ impl Chat {
         let rows = if open { 20 } else { 10 };
         let base = (h - 40.0).floor();
         self.fold(width, &mut |s| g.wrap_coded(s, width));
+        let (high, up) = g.look.chat_line();
         for (i, (s, color, at)) in self.rows.iter().skip(self.scroll).take(rows).enumerate() {
             // ChatComponent.getTimeFactor
             let age = (now.saturating_sub(*at)) as f32 + pt;
@@ -251,14 +253,15 @@ impl Chat {
             if f <= 0.01 {
                 continue;
             }
-            let y = base - (i as f32 + 1.0) * 9.0;
-            cv.fill(0.0, y, width + 8.0, y + 9.0, ((f * 127.0) as u32) << 24);
-            let a = ((f * 255.0) as u32).max(4);
-            g.coded(cv, s, 4.0, y + 1.0, a << 24 | (color & 0xFF_FFFF), true);
+            let bottom = base - i as f32 * high;
+            cv.fill(0.0, bottom - high, width + 8.0, bottom, black(f * g.look.background));
+            let a = ((f * g.look.chat_text() * 255.0) as u32).max(4);
+            g.coded(cv, s, 4.0, bottom - up, a << 24 | (color & 0xFF_FFFF), true);
         }
         let Some(t) = &mut self.open else { return };
         // ChatScreen.render：底下一条半透明黑底，字是 E0E0E0
-        cv.fill(2.0, h - 14.0, w - 2.0, h - 2.0, 0x8000_0000);
+        let back = if g.look.chat_only { 0x8000_0000 } else { black(g.look.background) };
+        cv.fill(2.0, h - 14.0, w - 2.0, h - 2.0, back);
         t.edit.draw_bare(g, cv, [0.0, h - 14.0, w - 4.0, 12.0], true, "");
         if t.hints.is_empty() {
             return;

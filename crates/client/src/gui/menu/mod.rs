@@ -2354,6 +2354,40 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// 照原版补的几项各在原版那一页、照原版的先后（`VideoSettingsScreen`、`AccessibilityOptionsScreen`、`SkinCustomizationScreen`），
+    /// 点一下、拖一下报改动。
+    #[test]
+    fn vanilla_options_sit_where_vanilla_has_them() {
+        use Opt::*;
+        let (mut g, mut o, mut m) = setup();
+        g.max_scale = 1; // 全部选项都看得见
+        g.resize(1280, 720);
+        for (page, want) in [
+            (Page::Video, vec![RenderDistance, SimulationDistance, SmoothLighting, Clouds, Particles, MipmapLevels, EntityDistance, Blur, CloudRange, WeatherRadius]),
+            (
+                Page::Access,
+                vec![
+                    Blur, TextBackgroundOpacity, TextBackground, ChatOpacity, ChatLineSpacing, NotificationTime, BobView, ScreenEffect, FovEffect, DamageTilt, HideLightning,
+                    PanoramaSpeed, HideSplash,
+                ],
+            ),
+            (Page::Skin, vec![ModelPart(crate::options::CAPE), MainHand]),
+        ] {
+            m.open(page, &g, &o);
+            m.layout(&mut g, &o);
+            let on: Vec<Opt> = m.widgets.iter().filter_map(|w| if let Do::Opt(k) = w.id { Some(k) } else { None }).filter(|k| want.contains(k)).collect();
+            assert_eq!(on, want, "{page:?}");
+            for k in want {
+                m.cmds.clear();
+                // 滑块先放中间，点最右边才算改了
+                o.set_slider(k, 0.5);
+                click(&mut g, &mut o, &mut m, Do::Opt(k));
+                assert!(m.cmds.iter().any(|c| matches!(c, Cmd::Changed(x) if *x == k)), "{k:?} 点了没报改动");
+            }
+        }
+        assert_eq!(o.main_hand, crate::options::MainHand::Left);
+    }
+
     /// 规格 far-view：远景没开时调不了多远；点开关当场报改动。
     #[test]
     fn far_distance_needs_far_view() {

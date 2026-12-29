@@ -408,8 +408,8 @@ pub fn drop_held(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Play
     true
 }
 
-/// 挥手命令（mod-interaction-events design.md D10）：`lv.events` 里有没有处理器（或 `swing` 命令）交出的 `Event::Swing`，挥几刻。不取走事件。
+/// 挥手命令（mod-interaction-events design.md D10）：`lv.events` 里有没有处理器（或 `swing` 命令）交出的 `Event::Swing`：(挥几刻, 副手的？)。不取走事件。
 /// `Game::tick` 在 `Game::settle` 取走世界事件之前看一眼，有就让本地一侧的挥手动画从头开始（照 `LivingEntity.swing`）。
-pub fn swing(lv: &Level) -> Option<u32> {
-    lv.events.iter().find_map(|e| if let sim::level::Event::Swing { ticks, .. } = e { Some(*ticks) } else { None })
+pub fn swing(lv: &Level) -> Option<(u32, bool)> {
+    lv.events.iter().find_map(|e| if let sim::level::Event::Swing { ticks, offhand } = e { Some((*ticks, *offhand)) } else { None })
 }

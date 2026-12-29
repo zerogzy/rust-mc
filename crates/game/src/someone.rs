@@ -16,7 +16,7 @@ pub struct Person<'a> {
     pub player: &'a Player,
     pub inv: &'a crate::inventory::Inventory,
     /// 见 [`crate::interact::Interact::swings`]。
-    pub swings: (u32, u32),
+    pub swings: (u32, u32, bool),
 }
 
 /// 一个玩家的东西。字段和 [`Game`] 里同名的一一对应，意思写在那边。

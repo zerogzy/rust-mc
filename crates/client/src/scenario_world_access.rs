@@ -63,7 +63,7 @@ fn 原本不挥手的操作() {
         r.right_click();
         assert!(swing_events(&r).is_empty(), "没有处理器时空手右键石头，世界事件里不应有挥手：{:?}", swing_events(&r));
         assert!(
-            !r.it.hands.events.iter().any(|e| matches!(e, crate::interact::Event::Swing)),
+            !r.it.hands.events.iter().any(|e| matches!(e, crate::interact::Event::Swing | crate::interact::Event::SwingOff)),
             "没有处理器时空手右键石头原本不挥手，交互事件里不应有挥手：{:?}",
             r.it.hands.events
         );
