@@ -4316,6 +4316,16 @@ impl App {
         {
             p.take(s);
         }
+        if let Some(s) = &shot
+            && let Some(path) = self.accept_play.as_mut().and_then(|p| p.frame())
+        {
+            // 存好了才改成这个名字，看到文件就是完整的
+            let part = path.with_extension("part");
+            if let Err(e) = write_shot(&part, s).and_then(|()| Ok(std::fs::rename(&part, &path)?)) {
+                eprintln!("截图没存上：{e}");
+            }
+            shot = None;
+        }
         if let Some(shot) = shot {
             if self.args.ui_test.is_some()
                 && let Some(out) = &self.args.out

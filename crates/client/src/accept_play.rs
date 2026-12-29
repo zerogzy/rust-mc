@@ -9,16 +9,19 @@
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
-//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`、`sneak`，同时按几个用 `+` 连着写。
+//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`back`、`left`、`right`、`sprint`、`jump`、`attack`、`use`、`sneak`，同时按几个用 `+` 连着写。
 //! - `tap <键>`：按下马上松开，不管这一帧走了几刻都只算一下。`use` 要按住两刻，卡住的那一帧会连着右键几次。
+//! - `perspective`：换一次视角。`inventory`：打开物品栏。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
+//! - `film <目录> <张数> <隔几刻>`：从现在起连着截图，存成 `00.png`、`01.png`……；马上就回，拍的时候照样能走、能打。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
 //! - `quit`：退出。
 //!
 //! 回 `{"error": …}` 是没做成。除了 `look` 直接定朝向，都走玩家的输入那条路。
 
 use std::io::BufRead;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use glam::{DVec3, IVec3};
@@ -46,6 +49,32 @@ pub(crate) struct AcceptPlay {
     wait: u32,
     /// 按着的键，到第几刻松开。
     held: Option<(Vec<Act>, u64)>,
+    film: Option<Film>,
+}
+
+/// 正在连着截图。
+struct Film {
+    dir: PathBuf,
+    count: u64,
+    every: u64,
+    /// 第一张是第几刻。
+    from: u64,
+    /// 要了几张、存了几张。
+    asked: u64,
+    saved: u64,
+}
+
+impl AcceptPlay {
+    /// 刚截好的这一张归连拍的话，存到哪。
+    pub(crate) fn frame(&mut self) -> Option<PathBuf> {
+        let f = self.film.as_mut()?;
+        let path = f.dir.join(format!("{:02}.png", f.saved));
+        f.saved += 1;
+        if f.saved == f.count {
+            self.film = None;
+        }
+        Some(path)
+    }
 }
 
 /// 一条指令拆成的几步，一帧一步。
@@ -69,6 +98,9 @@ fn point<T: std::str::FromStr>(s: &str) -> Result<[T; 3], String> {
 fn key(name: &str) -> Result<Act, String> {
     Ok(match name {
         "forward" => Act::Forward,
+        "back" => Act::Back,
+        "left" => Act::Left,
+        "right" => Act::Right,
         "sprint" => Act::Sprint,
         "jump" => Act::Jump,
         "attack" => Act::Attack,
@@ -93,7 +125,7 @@ impl App {
                 }
             }
         });
-        self.accept_play = Some(AcceptPlay { lines, doing: None, wait: 0, held: None });
+        self.accept_play = Some(AcceptPlay { lines, doing: None, wait: 0, held: None, film: None });
     }
 
     /// 每帧调。
@@ -104,6 +136,14 @@ impl App {
             && mp.name.is_none()
         {
             mp.name = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix(PREFIX)).map(str::to_string);
+        }
+        if let Some(f) = &mut p.film
+            && f.asked == f.saved
+            && self.camera.game.ticks >= f.from + f.asked * f.every
+            && let Some(r) = &mut self.renderer
+        {
+            r.want_shot();
+            f.asked += 1;
         }
         if let Some((acts, until)) = &p.held {
             if self.camera.game.ticks >= *until {
@@ -173,6 +213,16 @@ impl App {
                 p.doing = Some((steps, 0));
                 return Ok(None);
             }
+            "film" => {
+                let mut words = rest.rsplitn(3, ' ');
+                let mut number = || words.next().and_then(|n| n.parse::<u64>().ok()).filter(|n| *n > 0).ok_or("要目录、张数、隔几刻");
+                let (every, count) = (number()?, number()?);
+                let dir = PathBuf::from(words.next().ok_or("要目录")?);
+                std::fs::create_dir_all(&dir).map_err(|e| format!("{} 建不了：{e}", dir.display()))?;
+                p.film = Some(Film { dir, count, every, from: self.camera.game.ticks, asked: 0, saved: 0 });
+            }
+            "perspective" => self.do_act(Act::Perspective),
+            "inventory" => self.do_act(Act::Inventory),
             "chat" => self.type_chat(rest),
             "command" => self.type_command(rest, true),
             "look" => {
