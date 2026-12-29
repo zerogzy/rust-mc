@@ -279,6 +279,55 @@ fn bees_make_honey_and_sting() {
     assert!(m.list.is_empty(), "还剩 {}", m.list.len());
 }
 
+/// 站着的牛一直朝 `look` 度看，每刻走完以后的 (头, 身体)，走 `n` 刻。牛自己会想起来走开，用头一个一直站着的种子。
+fn standing(head: f32, look: f32, n: usize) -> Vec<(f32, f32)> {
+    let e = env(at(0.5, 60.5));
+    (0..200)
+        .find_map(|seed| {
+            let mut m = Mobs::new(seed);
+            m.skip = true;
+            m.spawn(Kind::Cow, at(0.5, 0.5), false, false);
+            let c = &mut m.list[0];
+            (c.yaw, c.yaw_o, c.head, c.head_o) = (0.0, 0.0, head, head);
+            (c.gaze, c.look, c.look_left) = (2, look, 200);
+            let mut turns = Vec::new();
+            for _ in 0..n {
+                m.tick(&Flat::default(), &e);
+                let c = m.list.first()?;
+                if c.goal.is_some() || c.pos != c.old {
+                    return None;
+                }
+                turns.push((c.head, c.yaw));
+            }
+            Some(turns)
+        })
+        .expect("前提：有一直站着的牛")
+}
+
+// mod-entity-ai / Goal 选择器 / 原有生物不受影响（站着的牛身体跟着头转，照 `BodyRotationControl.clientTick`）
+#[test]
+fn standing_body_follows_the_head() {
+    // 第 0 刻是头转过去的那一刻
+    for (t, (head, yaw)) in standing(50.0, 50.0, 31).into_iter().enumerate() {
+        assert!((head - 50.0).abs() < 1e-3, "第 {t} 刻头应不动，在 {head}");
+        // 停了 10 刻以后，头能偏的度数从 75 每刻少 7.5
+        let off = if t <= 13 { 50.0 } else { (75.0 - 7.5 * (t as f32 - 10.0)).max(0.0) };
+        assert!((wrap(head - yaw) - off).abs() < 1e-3, "第 {t} 刻头离身体 {}，应是 {off}", wrap(head - yaw));
+    }
+}
+
+// mod-entity-ai / Goal 选择器 / 原有生物不受影响（站着的牛往身后看：身体被头带着转。
+// 头每转过 15 度才收一次身体，一刻转 10 度，所以两次之间头最多离开 75 + 10 度）
+#[test]
+fn standing_body_is_dragged_by_the_head() {
+    let turns = standing(0.0, 170.0, 50);
+    for (t, (head, yaw)) in turns.iter().enumerate() {
+        assert!(wrap(head - yaw).abs() <= 85.001, "第 {t} 刻头离身体 {}", wrap(head - yaw));
+    }
+    let (head, yaw) = turns[turns.len() - 1];
+    assert!(wrap(head - 170.0).abs() < 1e-3 && wrap(yaw - 170.0).abs() < 1e-3, "头和身体都转到了 170 度，实际 {head} {yaw}");
+}
+
 /// 走着的时候头离身体最多 75 度（`BodyRotationControl.rotateHeadIfNecessary`），身体朝着走的方向。
 #[test]
 fn head_stays_on_the_body_while_walking() {
