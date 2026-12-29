@@ -107,6 +107,9 @@ impl LocalPlayer for ClientPlayer<'_> {
     fn position(&self) -> (glam::DVec3, f32) {
         (self.player.pos, self.player.y_rot)
     }
+    fn left_handed(&self) -> bool {
+        self.player.left_handed
+    }
     fn armor(&self) -> [Option<Stack>; 4] {
         self.inv.armor
     }

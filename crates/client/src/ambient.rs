@@ -469,10 +469,12 @@ impl<W: EditWorld> Ctx<'_, W> {
     /// 雨点砸在地上的水花、雨声（ClientLevel.tickWeatherEffects）。cam = 眼睛。
     fn rain(&mut self, cam: IVec3, rain: f32) {
         let r = reg();
-        let n = (0.225 * 21.0 * 21.0 * rain * rain) as u32;
+        let (far, level) = (crate::drawopts::weather_radius(), crate::drawopts::particles());
+        let wide = 2 * far + 1;
+        let n = (0.225 * (wide * wide) as f32 * rain * rain) as u32 / if level == 1 { 2 } else { 1 };
         let mut heard = None;
         for _ in 0..n {
-            let p = cam + IVec3::new(self.n(21) as i32 - 10, 0, self.n(21) as i32 - 10);
+            let p = cam + IVec3::new(self.n(wide as u32) as i32 - far, 0, self.n(wide as u32) as i32 - far);
             let top = self.w.roof(p.x, p.z);
             let c = self.w.climate(p.x, p.z);
             if top <= self.w.height().min_y() || top >= self.w.height().end() || (top - cam.y).abs() > 10 || !c.rain || c.cold(top) {
@@ -480,6 +482,10 @@ impl<W: EditWorld> Ctx<'_, W> {
             }
             let below = IVec3::new(p.x, top - 1, p.z);
             heard = Some(below);
+            // 粒子最少时只出声
+            if level == 2 {
+                break;
+            }
             let id = self.get(below);
             let get = |q: IVec3| self.w.block(q.x, q.y, q.z);
             let high = r.collision(id).iter().map(|b| b[4]).fold(0.0f32, f32::max).max(sim::fluid::height(&get, below));

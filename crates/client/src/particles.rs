@@ -250,7 +250,7 @@ impl Particles {
             return None;
         };
         let k = &kinds.list[kind];
-        if !k.override_limiter && camera.distance_squared(pos) > FAR * FAR {
+        if !k.override_limiter && (camera.distance_squared(pos) > FAR * FAR || !crate::drawopts::lets(|| self.random.next_float())) {
             return None;
         }
         let p = k.provider.create_particle(&mut ParticleCtx { pos, vel, color, sprites: k.sprites.len(), random: &mut self.random });

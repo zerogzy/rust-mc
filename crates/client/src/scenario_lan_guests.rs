@@ -395,6 +395,21 @@ fn 来客改渲染距离() {
     }
 }
 
+// 设置页的主手（原版 `mainHand`）：来客选了左手，房主这边看到的他也是左手，改回来也一样
+#[test]
+fn 来客改主手() {
+    let mut r = Rig::new(Terrain::flat());
+    let id_ = r.guest.as_ref().unwrap().1;
+    let left = |r: &mut Rig| r.c.game.as_player(id_, |g| g.player.left_handed).unwrap();
+    assert!(!left(&mut r), "默认右手");
+    for main_hand in [0, 1] {
+        let g = r.guest_mut();
+        let information = protocol::ClientInformation { main_hand, ..g.connection.information().clone() };
+        g.connection.broadcast_client_information(information).expect("发得出去");
+        r.wait("房主看到他换了手", |r| r.c.game.as_player(id_, |g| g.player.left_handed) == Some(main_hand == 0));
+    }
+}
+
 // open-to-lan / 来客进房主的世界 / 来客挖和放（反过来，房主放的来客也看得到）
 #[test]
 fn 来客挖和放() {

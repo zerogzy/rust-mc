@@ -23,13 +23,15 @@ pub struct Client {
     pub language: String,
     /// 看多远（区块）。
     pub view_distance: i32,
+    /// 主手选了左手。
+    pub left_handed: bool,
     /// 自动跳、双击疾跑的窗口。
     pub opts: sim::player::Options,
 }
 
 impl Default for Client {
     fn default() -> Self {
-        Self { language: "zh_cn".into(), view_distance: 12, opts: Default::default() }
+        Self { language: "zh_cn".into(), view_distance: 12, left_handed: false, opts: Default::default() }
     }
 }
 
@@ -68,8 +70,8 @@ pub struct Ticked {
     pub shows: Vec<Show>,
     /// 这一刻世界动了没有（`tick freeze` 冻结着时不动，玩家照常）；没动时 `shows`、`swing`、`picked` 都是空的。
     pub ran: bool,
-    /// 处理器交出了挥手的命令。
-    pub swing: Option<u32>,
+    /// 处理器交出了挥手的命令：(挥几刻, 副手的？)。
+    pub swing: Option<(u32, bool)>,
     /// 身体那一步之前在哪。
     pub before: DVec3,
     /// 这一刻捡起来的掉落物在哪。
@@ -169,8 +171,8 @@ impl Game {
         laps.split("people: bodies", &mut since);
         if let Some((_, _, t)) = people.first_mut().filter(|p| self.present && p.0 == self.id) {
             t.swing = world.swing;
-            if let Some(ticks) = world.swing {
-                self.hands_on.swung(ticks);
+            if let Some((ticks, off)) = world.swing {
+                self.hands_on.swung(ticks, off);
             }
         }
         if ran {
@@ -216,8 +218,9 @@ impl Game {
             }
         }
         let events = std::mem::take(&mut self.hands_on.events);
-        if events.iter().any(|e| matches!(e, crate::interact::Event::Swing)) {
-            self.hands_on.swung(crate::interact::SWING_TICKS);
+        use crate::interact::Event::{Swing, SwingOff};
+        if let Some(e) = events.iter().find(|e| matches!(e, Swing | SwingOff)) {
+            self.hands_on.swung(crate::interact::SWING_TICKS, matches!(e, SwingOff));
         }
         for e in &events {
             self.hands_event(e, w);
@@ -271,6 +274,8 @@ impl Game {
     /// 一个人的第二段，在世界走之前：护甲、抱着的东西、骑、坐。
     /// 换护甲的事件只在权威一侧（`real`）触发。
     fn gear_part<W: EditWorld>(&mut self, w: &mut W, real: bool) {
+        // 重生会换一个新的玩家，所以每刻照设置写一遍
+        self.player.left_handed = self.client.left_handed;
         let changes = self.gear.tick(&mut self.player, &self.inv);
         if real {
             let who = crate::bus::actor(&self.player, &self.inv);

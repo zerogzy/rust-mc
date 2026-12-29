@@ -249,6 +249,11 @@ fn joining_tells_the_players_own_settings() {
     (ui.o.render_distance, ui.o.language) = (17, "ja_jp".into());
     let told = super::servers::client_options(&ui.g, &ui.o).information;
     assert_eq!((told.view_distance, told.language.as_str()), (17, "ja_jp"));
+    // `HumanoidArm`：0 左手，1 右手
+    assert_eq!((told.main_hand, told.particle_status), (1, 0));
+    (ui.o.main_hand, ui.o.particles) = (crate::options::MainHand::Left, 2);
+    let told = super::servers::client_options(&ui.g, &ui.o).information;
+    assert_eq!((told.main_hand, told.particle_status), (0, 2));
 }
 
 /// 要选中一行才能点的按钮。
