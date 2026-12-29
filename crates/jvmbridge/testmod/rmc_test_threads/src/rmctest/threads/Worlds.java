@@ -4,10 +4,12 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.util.Util;
@@ -37,6 +39,7 @@ final class Worlds {
     private static final DeferredBlock<Block> CHURN = BLOCKS.registerBlock("churn", Block::new);
     private static final DeferredBlock<Block> ORE = BLOCKS.registerBlock("ore", Block::new);
     private static final DeferredBlock<Block> STUCK = BLOCKS.registerBlock("stuck", Block::new);
+    private static final DeferredBlock<Block> FILL = BLOCKS.registerBlock("fill", Block::new);
     private static final DeferredBlock<Block> KEEP = BLOCKS.registerBlock("keep", Block::new);
     private static final DeferredBlock<Block> POOL = BLOCKS.registerBlock("pool", Block::new);
     private static final DeferredBlock<ShelfBlock> SHELF = BLOCKS.registerBlock("shelf", ShelfBlock::new);
@@ -59,13 +62,23 @@ final class Worlds {
             stuck(level, pos);
         } else if (b == POOL.get()) {
             pool();
+        } else if (b == FILL.get()) {
+            fill();
         } else if (b == KEEP.get()) {
             BlockPos above = pos.above();
-            LASTING.execute(() -> ThreadsMod.say("keep " + level.getBlockState(above).is(Blocks.GOLD_BLOCK)));
+            LASTING.execute(() -> {
+                String got;
+                try {
+                    got = "" + level.getBlockState(above).is(Blocks.GOLD_BLOCK);
+                } catch (IllegalStateException e) {
+                    got = e.getMessage();
+                }
+                ThreadsMod.say("keep " + got);
+            });
         }
     }
 
-    /** 换了世界还是同一条线程，KEEP 用它读上面那格是不是金块："keep true"。 */
+    /** 换了世界还是同一条线程，KEEP 用它读上面那格是不是金块："keep true"；抛了 IllegalStateException 说它的信息。 */
     private static final ExecutorService LASTING = Executors.newSingleThreadExecutor(task -> {
         Thread t = new Thread(task, "rmc-test-lasting");
         t.setDaemon(true);
@@ -162,6 +175,25 @@ final class Worlds {
         all[4 * n] = CompletableFuture.runAsync(() -> check("IO-Worker-", bad), Util.ioPool());
         CompletableFuture.allOf(all).whenComplete((v, e) ->
                 ThreadsMod.say("pool " + (seen.size() <= Math.max(n - 1, 1)) + " " + new TreeSet<>(bad) + (e == null ? "" : " " + e)));
+    }
+
+    /** 用不返回的任务占满 backgroundExecutor，每条线程都占住了说 "full"。 */
+    private static void fill() {
+        int threads = Math.max(Runtime.getRuntime().availableProcessors() - 1, 1);
+        CountDownLatch taken = new CountDownLatch(threads);
+        for (int i = 0; i < 4 * threads; i++) {
+            Util.backgroundExecutor().execute(() -> {
+                taken.countDown();
+                while (true) {
+                    LockSupport.park();
+                }
+            });
+        }
+        try {
+            ThreadsMod.say(taken.await(30, TimeUnit.SECONDS) ? "full" : "没有占满，还差 " + taken.getCount());
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void check(String prefix, Set<String> bad) {

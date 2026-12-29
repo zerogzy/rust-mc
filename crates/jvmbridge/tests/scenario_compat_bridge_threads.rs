@@ -12,12 +12,17 @@ use game::access::{EditWorld, Sight, edit};
 use game::{Action, Game, NoHost, PlayerAct};
 use glam::{DVec3, IVec3};
 use jvmbridge::{Role, set_role};
+use protocol::GameProfile;
+use server::integrated::Opening;
+use server::world::session::{Create, Place};
+use server::{IntegratedServer, WorldSetup};
 use sim::Blocks;
 use sim::collide::BlockHit;
 use sim::commands::Me;
 use sim::hooks::{LevelLoad, LevelUnload};
 use sim::player::GameMode;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
@@ -397,17 +402,57 @@ fn a_new_world_drops_the_old_sections() {
         if gold {
             set(&mut t, AT + IVec3::Y, "gold_block");
         }
-        let log = Capture::start();
-        t.ask("rmc_test_threads:keep");
-        // 一刻也不走，刻数就不会变
-        let end = Instant::now() + Duration::from_secs(60);
-        while said(&log.lines()).is_empty() {
-            assert!(Instant::now() < end, "60 秒没有答");
-            t.run(EARLY);
-            std::thread::yield_now();
-        }
-        assert_eq!(said(&log.lines()), [format!("keep {gold}")]);
+        assert_eq!(keep(&mut t), [format!("keep {gold}")]);
     }
+}
+
+/// 每次都用同一条线程读 [`AT`] 上面那格是不是金块。一刻也不走，刻数不变。
+fn keep(t: &mut Table) -> Vec<String> {
+    let log = Capture::start();
+    t.ask("rmc_test_threads:keep");
+    let end = Instant::now() + Duration::from_secs(60);
+    while said(&log.lines()).is_empty() {
+        assert!(Instant::now() < end, "60 秒没有答");
+        t.run(EARLY);
+        std::thread::yield_now();
+    }
+    said(&log.lines())
+}
+
+// 同上：引擎改的过一刻看得到，模组在服务端线程上改的马上看得到
+#[test]
+fn a_held_section_goes_stale() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let up = AT + IVec3::Y;
+    assert_eq!(keep(&mut t), ["keep false"]);
+    set(&mut t, up, "gold_block");
+    t.ticks(1);
+    assert_eq!(keep(&mut t), ["keep true"], "过了一刻");
+    // 花岗岩：任务里在上面放石头
+    t.ask("granite");
+    assert_eq!(t.run(EARLY), ["stone false true"]);
+    assert_eq!(keep(&mut t), ["keep false"], "同一刻里模组改过");
+}
+
+// compat-bridge-threads / 别的线程读写世界（没有单独的场景）：等着的时候世界关了，不能一直等下去
+#[test]
+fn closing_the_world_releases_a_waiting_thread() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("rmc_test_threads:keep");
+    let end = Instant::now() + Duration::from_secs(60);
+    while !s.hooks.tasks().expect("桥登记过").pending() {
+        assert!(Instant::now() < end, "60 秒没有交过来");
+        std::thread::yield_now();
+    }
+    drop(t);
+    while said(&log.lines()).is_empty() {
+        assert!(Instant::now() < end, "世界关了，那条线程还在等");
+        std::thread::yield_now();
+    }
+    assert_eq!(said(&log.lines()), ["keep 世界已经关了"]);
 }
 
 // compat-bridge-threads / 互相等住要说出来 / 回调里等后台线程
@@ -431,6 +476,73 @@ fn the_background_pools_look_like_vanilla() {
     let log = Capture::start();
     t.ask("rmc_test_threads:pool");
     assert_eq!(t.until(&log, "pool").0, "pool true []");
+}
+
+// compat-bridge-threads / 后台线程池 / 占满了
+//
+// 真的单人服务端，超平坦（原版地形要本机的官方 jar，CI 上没有）：新的列一样是引擎的后台线程编的。
+// 单独一个进程：占住的线程不会放。
+#[test]
+fn a_full_pool_does_not_stop_the_world() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    in_child("a_full_pool_does_not_stop_the_world", |dir| {
+        copy_test_jar(&subdir(dir, "mods"), MOD);
+        let s = start_with(dir, &options());
+        let open = Opening {
+            setup: WorldSetup { hooks: s.hooks.clone(), ..WorldSetup::plain() },
+            saves: None,
+            dir_name: "World".into(),
+            new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None },
+            extra_packs: Vec::new(),
+            debug: None,
+            place: Place::Last,
+            time: Some(6000.0),
+            view: 2,
+            sim_radius: 2,
+            far: 0,
+            me: GameProfile::offline("Player"),
+            client: server::payloads::client_registry(&s.hooks, |_, _| {}).expect("模组消息登记得上"),
+            lan: None,
+        };
+        let started = IntegratedServer::start(open).expect("世界开得了");
+        // 脚下那格：(x, z) 的列编好了时是方块，没编好是 None
+        let floor = |far: Option<f64>| {
+            let end = Instant::now() + Duration::from_secs(60);
+            loop {
+                let found = started.server.with(move |g, w| {
+                    let p = far.map_or(g.player.pos, |x| DVec3::new(x, g.player.pos.y, g.player.pos.z));
+                    let under = (p - DVec3::Y * 0.5).floor().as_ivec3();
+                    w.column_loaded(under.x, under.z).then(|| (under, w.block(under.x, under.y, under.z)))
+                });
+                if let Some(found) = found.expect("服务端还在") {
+                    return found;
+                }
+                assert!(Instant::now() < end, "60 秒没有编好");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let (under, _) = floor(None);
+        let log = Capture::start();
+        started.server.with(move |g, w| {
+            let at = under + IVec3::new(1, 1, 0);
+            let id = world::id_of("rmc_test_threads:fill").expect("模组的方块");
+            edit(w, &mut g.lv, |e| e.set(at, id));
+            let hit = BlockHit { pos: at, normal: IVec3::Y, point: at.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false };
+            g.act(Action::UseItemOn { hit }, w);
+        });
+        assert_eq!(said(&log.lines()), ["full"], "前提：后台线程池占满了");
+
+        let there = 5000.5;
+        let before = started.server.with(move |g, w| {
+            let loaded = w.column_loaded(5000, g.player.pos.z.floor() as i32);
+            g.player.pos.x = there;
+            loaded
+        });
+        assert_eq!(before, Some(false), "前提：那里还没有生成");
+        let (at, block) = floor(Some(there));
+        assert_ne!(block, AIR, "玩家脚下 {at} 有方块");
+        started.server.close();
+    });
 }
 
 // ---------------- 客户端的任务队列 ----------------
