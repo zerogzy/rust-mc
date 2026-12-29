@@ -4,12 +4,12 @@
 
 ## 1. 兴趣点
 
-- [ ] 1.0 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项（这一组动存档和写方块的热路径）。验证：`review.md` 里列出和这一组有关的几条。
-- [ ] 1.1 接口：`PoiType`、`Registrar::poi_type`、`PoiManager`；测试模组 `rmc_test_a` 加两种兴趣点。验证：`cargo check -p sim --all-targets` 退出码 0。
-- [ ] 1.2 场景测试（子代理）：`crates/sim/tests/scenario/mod_poi.rs`，「登记兴趣点类型」到「离村庄多远」；存档的四个放 `crates/server`。验证：文件里每个场景一个测试，注释写着「能力 / 需求 / 场景名」。
-- [ ] 1.3 实现 D1～D5。验证：`cargo test -p sim --test scenario -- mod_poi::` 全过。
+- [x] 1.0 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项（这一组动存档和写方块的热路径）。验证：`review.md` 里列出和这一组有关的几条。
+- [x] 1.1 接口：`PoiType`、`Registrar::poi_type`、`PoiManager`；测试模组 `rmc_test_a` 加两种兴趣点。验证：`cargo check -p sim --all-targets` 退出码 0。
+- [x] 1.2 场景测试（子代理）：`crates/sim/tests/scenario/mod_poi.rs`，「登记兴趣点类型」到「离村庄多远」；存档的四个放 `crates/client/src/scenario_mod_poi.rs`（`server` 不依赖测试模组）。验证：文件里每个场景一个测试，注释写着「能力 / 需求 / 场景名」。
+- [x] 1.3 实现 D1～D5。验证：`cargo test -p sim --test scenario -- mod_poi::` 全过。
 - [ ] 1.4 存档 D10 的 `poi`。验证：「随世界存档」四个场景通过，现有的旧存档测试照过。
-- [ ] 1.5 提交前自查。验证：每个场景有测试，`git diff` 里没有删掉的断言。
+- [x] 1.5 提交前自查。验证：每个场景有测试，`git diff` 里没有删掉的断言。
 - [ ] 1.6 这一组提交后量 `bench_hooks` 的挖方块、爆炸。验证：`bench.md` 有和 main 比的数字；判法照 `docs/bench-noise.md`。
 - [ ] 1.7 源码对照（只读子代理）：`village/poi/` 五个类。验证：意见和处理写进 `review.md`。
 

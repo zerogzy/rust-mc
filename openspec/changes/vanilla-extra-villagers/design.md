@@ -22,12 +22,14 @@
 
 ### D2 类型和查表
 
-`Registrar::poi_type(path, PoiType { states, max_tickets, valid_range })`，照 NeoForge `DeferredRegister<PoiType>`。`build` 时建一张"方块状态 → 类型"的表；一个状态属于两种类型时启动失败，报错带两个名字。类型标签（`#minecraft:village`、`#minecraft:acquirable_job_site`）从官方 jar 和数据包的 `tags/point_of_interest_type` 读，读法和别的标签一样。
+`Registrar::poi_type(path, PoiType)`，照 NeoForge `DeferredRegister<PoiType>`；`PoiType::new(max_tickets, valid_range)` 后面接 `.block(名字)` 或 `.block_state(名字, 属性)`。方块写名字，全部模组注册完才查，可以是别的模组的；没有这个方块时启动失败。`build` 时建"方块状态 → 类型"的表查重，一个状态属于两种类型时启动失败，报错带两个名字。
+
+类型标签（`#minecraft:village`、`#minecraft:acquirable_job_site`）的原版成员用 `locate poi` 已有的那张表（`commands/cmd/terrain.rs` 的 `POI_TAGS`，有测试和官方 jar 核对），搬到 `mob/poi.rs` 两边共用；模组 jar 的 `tags/point_of_interest_type` 加在后面，读法和别的标签一样；代码里也能用 `.tag(名字)` 给自己的类型加。
 
 ### D3 什么时候有记录
 
 - 方块变了：D1。
-- 区块第一次进入生物的范围：用 `EditWorld::column` 的调色板先问有没有登记过的状态，有才逐格看（`checkConsistencyWithBlocks`、`mayHavePoi`）。和存档里的记录对一遍：还在的留着占位数，没了的去掉，多出来的加上。
+- 区块进入生物的范围（`Mobs::populate`，和天然蜂巢同一处；走远了再回来算重新进入）：用 `View::blocks_in` 找登记过的状态，它先看调色板，有才逐格看（`checkConsistencyWithBlocks`、`mayHavePoi`）。和存档里的记录对一遍：还在的留着占位数，没了的去掉，多出来的加上。
 
 和原版不同：原版只在区段标了无效时才重对，这里每次载入都对一遍。引擎的世界生成、放结构不经过 `Edits::changed`，不对就会漏。结果只会更准。
 
@@ -46,10 +48,11 @@
 - `MemoryModuleType<T>` 是带类型的键，值存成 `Box<dyn Any + Send + Sync>`，每条带可选的剩余刻数。能存档的类型登记时给读写函数。
 - `Behavior` 接口：`required_memories`、`check_extra_start_conditions`、`start`、`can_still_use`、`tick`、`stop`、时长范围；`OneShot`、`GateBehavior`、`RunOne`、`TriggerGate`、`DoNothing` 照原版。
 - `BehaviorBuilder` 的函数式写法不搬，写成一个闭包加一份记忆条件，判断的先后照原版。
-- 生物引用存编号，用时查：不在了、死了等于没有这条记忆。原版存的是对象，死了的靠行为自己判断，所以取生物类记忆的接口分两个：`memory_entity`（死的也给）和 `memory_living`。
+- 生物引用存编号。单独记一只的，`Brain::tick` 一开始查一遍，不在世界里的清掉；死了还没消失的留着，和原版一样靠行为自己判断。列表里的由用的人查。
 - `EntityClass::brain(BrainProvider)`：登记了的在 `custom_server_ai_step` 之前调 `Brain::tick`，先后照原版：过期的记忆、感应器、开始没在跑的、走正在跑的。`GoalSelector` 照样可以同时有。
-- 行为要改别的生物的记忆（村民互相看着走过去）：`GoalCtx::with_brain(id, f)`。
-- `Brain` 在自己身上取下来再跑，跑完放回，行为里拿得到 `&mut Brain` 和 `&mut GoalCtx`。跑的中途要换一个（`refreshBrain`）的，记一个标记，这一刻走完再换；原版当场换，但旧的那个这一刻剩下的行为也会接着跑完。
+- 行为要看、要改别的生物的记忆（村民互相看着走过去）：`GoalCtx::brain_of`、`brain_of_mut`。
+- `Brain` 一直在生物身上（`Ext::mind`），走一刻时只把感应器和行为取下来，走完放回；行为拿着 `&mut GoalCtx`，用 `ctx.brain()`、`ctx.brain_mut()` 读写。跑的中途换了一个（`refreshBrain`）的，这一刻剩下的旧行为接着走完，走完不放回，和原版一样。
+- 时间用世界的游戏刻（`Level::time`，`brief_mobs` 抄给 `Mobs::game_time`）：`last_slept`、`last_worked_at_poi` 这些要存档，不能用生物自己的刻数。
 
 ### D7 作息
 
