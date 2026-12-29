@@ -39,10 +39,10 @@ fn it_jumps_high_and_slowly() {
     let (mut g, _rules) = scene(NOON);
     g.prey = false;
     let id = sized(&mut g, 4, 8.0);
-    g.mob_ticks(5);
     let ground = g.mobs.get(id).unwrap().pos.y;
     let (mut top, mut last, mut hops) = (0.0f64, None, 0);
-    for t in 0..600 {
+    // 等得最久的一跳：29 × 4 次，隔一刻数一次，加上在空中的二十来刻，不到 260 刻
+    for t in 0..1200 {
         let a = g.mobs.get(id).unwrap().clone();
         g.mob_ticks(1);
         let b = g.mobs.get(id).unwrap();
@@ -56,7 +56,13 @@ fn it_jumps_high_and_slowly() {
             hops += 1;
         }
     }
-    assert!(hops >= 3 && top > 2.5, "跳了 {hops} 下，最高 {top:.2}");
+    // 0.42 + 4 × 0.1 起跳，每刻先挪，再减 0.08、乘 0.98
+    let (mut v, mut high) = (0.82f64, 0.0);
+    while v > 0.0 {
+        high += v;
+        v = (v - 0.08) * 0.98;
+    }
+    assert!(hops >= 3 && (top - high).abs() < 1e-3, "跳了 {hops} 下，最高 {top:.4}，应是 {high:.4}");
 }
 
 // vanilla-extra-magma-cube / 岩浆怪碰着就打 / 小的也打人

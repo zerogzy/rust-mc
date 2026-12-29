@@ -839,6 +839,8 @@ impl Parse<'_> {
                 }
                 // 生物不骑生物；引擎没有附魔，要附魔的武器就是没有
                 "minecraft:vehicle" => never = true,
+                // 只有青蛙的花色用到，引擎没有青蛙
+                "minecraft:components" if x.as_object().is_some_and(|o| o.keys().all(|k| k == "minecraft:frog/variant")) => never = true,
                 "minecraft:equipment" if x.pointer("/mainhand/predicates/minecraft:enchantments").is_some() => never = true,
                 k => return Err(format!("（entity_properties 的 {k}）")),
             }
