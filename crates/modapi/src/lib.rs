@@ -178,7 +178,7 @@ pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, splash};
 pub use sim::attribute::Attribute as PlayerAttribute;
 pub use sim::turn::{Mirror, Rotation};
 // mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
-pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
+pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
 /// `EntitySpawnReason`、`Difficulty`（vanilla-extra-mobs design.md D4）
 pub use sim::hooks::Why as EntitySpawnReason;
 pub use sim::gamerules::Difficulty;

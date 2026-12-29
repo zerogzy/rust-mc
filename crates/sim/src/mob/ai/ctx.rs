@@ -392,13 +392,20 @@ impl GoalCtx<'_> {
         }
     }
 
-    /// `HurtByTargetGoal.alertOthers`：水平 `within`、上下 10 格里还没有目标的同类，目标都设成 `t`。
-    pub(super) fn alert_others(&mut self, within: f64, t: EntityRef) {
+    /// 碰撞箱往外扩 `grow` 的地方里有没有一只 `kind`、`pick` 说算的（`getEntitiesOfClass`），不算自己。
+    pub fn any_nearby(&self, kind: Kind, grow: DVec3, pick: impl Fn(&Mob) -> bool) -> bool {
+        let area = self.m.bbox().inflate(grow);
+        self.mobs.list.iter().any(|o| o.kind == kind && o.id != self.m.id && o.death == 0 && o.bbox().intersects(&area) && pick(o))
+    }
+
+    /// `HurtByTargetGoal.alertOthers`：水平跟踪距离、上下 10 格里还没有目标的同类，`pick` 说算的（重写的 `alertOther`）目标都设成 `t`。
+    pub fn alert_others_if(&mut self, t: EntityRef, pick: impl Fn(&Mob) -> bool) {
+        let within = self.attribute_value(Attribute::FollowRange);
         let (kind, me) = (self.m.kind, self.m.id);
         let area = Aabb { min: self.m.pos, max: self.m.pos + DVec3::ONE }.inflate(DVec3::new(within, 10.0, within));
         let teams = &self.mobs.teams;
         for o in &mut self.mobs.list {
-            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) && !teams.allied(o.id, t.id()) {
+            if o.kind == kind && o.id != me && o.id != t.id() && o.alive() && o.target == 0 && o.bbox().intersects(&area) && !teams.allied(o.id, t.id()) && pick(o) {
                 o.target = t.id();
             }
         }

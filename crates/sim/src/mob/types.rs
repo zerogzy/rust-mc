@@ -154,6 +154,11 @@ impl MobView<'_> {
     pub fn is_on_fire(&self) -> bool {
         self.mob.on_fire()
     }
+    /// 最近一次受伤的原因在伤害类型标签 `minecraft:panic_environmental_causes` 里。
+    pub fn burnt_by_surroundings(&self) -> bool {
+        let last = self.mob.ext.as_ref().and_then(|e| e.last_damage).map(|d| d.0);
+        matches!(last, Some(Cause::Cactus | Cause::Freeze | Cause::HotFloor | Cause::InFire | Cause::Lava | Cause::Lightning | Cause::OnFire))
+    }
     pub fn health(&self) -> f32 {
         self.mob.health
     }
@@ -302,6 +307,8 @@ pub struct EntityClass {
     pub step_sound: &'static str,
     /// 重写的 `mobInteract`：玩家右键它；返回 `Pass` 的照旧往下走。
     pub mob_interact: Option<fn(&mut Interaction) -> super::Used>,
+    /// `getWaterSlowDown`：水里水平方向每刻留多少。
+    pub water_slow_down: f64,
     /// 没有 `FloatGoal` 的：在水里不往上浮，照 `travelInWater` 沉下去。
     pub sinks: bool,
     /// 个头随自己的字段变（`getDefaultDimensions` 里的 `scale`，史莱姆）：宽、高、眼高都乘它。
@@ -433,7 +440,13 @@ impl EntityClass {
             travel: None,
             max_spawn_cluster: 4,
             can_be_leashed: true,
+            water_slow_down: 0.8,
         }
+    }
+    /// 重写 `getWaterSlowDown`。
+    pub fn water_slow_down(mut self, k: f64) -> Self {
+        self.water_slow_down = k;
+        self
     }
     /// 只在水里找路。
     pub fn water_bound(mut self) -> Self {

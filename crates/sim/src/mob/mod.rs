@@ -1781,7 +1781,7 @@ impl Mobs {
                     m.vel.y = m.vel.y.max(0.3);
                 }
             }
-            (drag, gravity) = (0.8, 0.02);
+            (drag, gravity) = (types::get(m.kind).map_or(0.8, |t| t.builder.class.water_slow_down), 0.02);
         } else if m.on_ground {
             let b = (m.pos - DVec3::Y * 0.500_001).floor().as_ivec3();
             let f = match reg().block(w.block(b.x, b.y, b.z)).friction as f64 {

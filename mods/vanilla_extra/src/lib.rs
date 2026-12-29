@@ -7,6 +7,8 @@
 //!
 //! 一种生物一个文件；没有照到的写在各个文件头和变更的 `debt.md`。模型、贴图、声音、战利品表运行时从官方 jar 读。
 
+pub mod anger;
+pub mod animal;
 pub mod armor;
 pub mod bat;
 pub mod cave_spider;
@@ -16,6 +18,7 @@ pub mod enderman;
 pub mod fish;
 pub mod husk;
 pub mod items;
+pub mod polar_bear;
 pub mod skeleton;
 pub mod skeletons;
 pub mod slime;
@@ -35,8 +38,9 @@ pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         let bow = items::register(r);
         armor::register(r);
-        // 怪物的次序照 `EntityTypes`（按名字排），水里的一起放在最前面
+        // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
+            polar_bear: polar_bear::register(r),
             fish: client::fish::Keys { cod: fish::cod(r), pufferfish: fish::pufferfish(r), salmon: fish::salmon(r), tropical_fish: fish::tropical_fish(r) },
             glow_squid: squid::glow_squid(r),
             squid: squid::squid(r),

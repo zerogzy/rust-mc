@@ -110,7 +110,7 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 26, "引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 25, "引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
@@ -209,6 +209,17 @@ fn magma_cube_drops() {
     assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
     let (mut g, _rules) = game();
     assert_eq!((cube_drops(&mut g, "magma_cube", 1, "magma_cream"), cube_drops(&mut g, "magma_cube", 2, "magma_cream")), (vec![0], vec![0, 1]), "大的才掉");
+}
+
+// vanilla-extra-polar-bear / 北极熊 / 掉落
+#[test]
+fn polar_bear_drops() {
+    let d = drops("polar_bear", true);
+    assert_eq!(d.keys().copied().collect::<Vec<_>>(), ["cod", "salmon"]);
+    let [(cod_max, cod), (salmon_max, salmon)] = [d["cod"], d["salmon"]];
+    assert_eq!((cod_max, salmon_max), (2, 2));
+    // 权重 3 比 1，每次 0 到 2 条：300 只里鳕鱼 225 ± 24、鲑鱼 75 ± 14
+    assert!((150..=300).contains(&cod) && (33..=117).contains(&salmon), "鳕鱼 {cod}，鲑鱼 {salmon}");
 }
 
 // vanilla-extra-enderman / 末影人 / 掉落

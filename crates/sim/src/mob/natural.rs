@@ -113,11 +113,12 @@ fn empty(k: Kind, id: BlockId) -> bool {
 }
 
 /// 脚下的方块能不能站着生成（`BlockState.isValidSpawn`）：默认是顶面结实、亮度小于 14，几种方块另有规定。
-pub(super) fn valid_floor(id: BlockId) -> bool {
+pub(super) fn valid_floor(k: Kind, id: BlockId) -> bool {
     let b = reg().block(id);
     match b.name {
         "soul_sand" | "carved_pumpkin" | "jack_o_lantern" => return true,
-        "bedrock" | "ice" | "frosted_ice" | "barrier" | "moving_piston" => return false,
+        "ice" | "frosted_ice" => return k.spec().name == "minecraft:polar_bear",
+        "bedrock" | "barrier" | "moving_piston" => return false,
         // 树叶只有豹猫和鹦鹉能站，引擎里没有这两种
         n if b.is("LeavesBlock") || b.is("TrapDoorBlock") || n.ends_with("glass") || n.ends_with("_grate") => return false,
         _ => {}
@@ -267,7 +268,7 @@ impl Mobs {
         match placement_type(kind) {
             SpawnPlacementType::NoRestrictions => true,
             _ if !self.border.has_block(p) => false,
-            SpawnPlacementType::OnGround => valid_floor(at(-1)) && empty(kind, at(0)) && empty(kind, at(1)),
+            SpawnPlacementType::OnGround => valid_floor(kind, at(-1)) && empty(kind, at(0)) && empty(kind, at(1)),
             SpawnPlacementType::InWater => reg().state(at(0)).fluid & fluid::WATER != 0 && !conductor(at(1)),
             SpawnPlacementType::InLava => reg().state(at(0)).lava(),
         }

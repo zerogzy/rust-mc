@@ -1,9 +1,9 @@
 //! 末影人。
 //!
-//! 照抄原版 26.3 net/minecraft/world/entity/monster/Enderman.java、world/entity/NeutralMob.java、
-//! world/entity/ai/goal/target/ResetUniversalAngerTargetGoal.java
-//! 改动：恼怒记还剩几刻，不记到哪一刻为止；没做的见变更的 debt.md。
+//! 照抄原版 26.3 net/minecraft/world/entity/monster/Enderman.java
+//! 没做的见变更的 debt.md。
 
+use crate::anger::{self, Anger, NeutralMob, ResetUniversalAnger};
 use modapi::{
     Attribute, AttributeModifier, AttributeSupplier, Cause, DVec3, EntityClass, EntityFields, EntityKey, EntityRef, EntityTypeBuilder, EntityView, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap, IVec3, Identifier, MeleeAttackGoal,
     MobCategory, ModifierOperation, NearestAttackableTargetGoal, Operation, Registrar, Sounds, SpawnPlacementType, Stack,
@@ -20,9 +20,7 @@ pub struct EndermanData {
     pub creepy: bool,
     /// 被人盯过（`hasBeenStaredAt`）。
     pub stared_at: bool,
-    /// 还要恼怒几刻，对谁（`persistentAngerEndTime`、`persistentAngerTarget`）。
-    pub anger: i32,
-    pub angry_at: Option<EntityRef>,
+    pub anger: Anger,
     target_change_time: u32,
     /// 下一次能响盯人声是第几刻（`lastStareSound + 400`）。
     next_stare_sound: u32,
@@ -62,46 +60,12 @@ fn on_set_target(c: &mut GoalCtx, target: Option<EntityRef>) {
     }
 }
 
-// ---- NeutralMob ----
-
-/// `isAngryAt`
-fn is_angry_at(c: &GoalCtx, e: EntityRef) -> bool {
-    let (anger, at) = get(c, |d| (d.anger, d.angry_at));
-    c.can_attack(e) && (at == Some(e) || e.is_player() && at.is_none() && anger > 0 && c.universal_anger())
-}
-
-/// `startPersistentAngerTimer`：20 到 39 秒。
-fn start_anger(c: &mut GoalCtx) {
-    let n = 400 + c.random_int(381);
-    data(c, |d| d.anger = n);
-}
-
-/// `stopBeingAngry`
-fn stop_being_angry(c: &mut GoalCtx) {
-    c.forget_last_hurt_by();
-    data(c, |d| (d.anger, d.angry_at) = (0, None));
-    c.set_target(None);
-}
-
-/// `updatePersistentAnger(level, true)`，在 `aiStep` 开头。
-fn tick(c: &mut GoalCtx) {
-    data(c, |d| d.anger = (d.anger - 1).max(0));
-    let was = get(c, |d| d.angry_at);
-    let target = c.target();
-    if let Some(e) = was
-        && !e.is_player()
-        && c.entity(e).is_none()
-    {
-        return stop_being_angry(c);
+impl NeutralMob for EndermanData {
+    fn anger(&self) -> &Anger {
+        &self.anger
     }
-    if let Some(t) = target {
-        data(c, |d| d.angry_at = Some(t));
-        start_anger(c);
-    }
-    let Some(e) = was else { return };
-    let calm = get(c, |d| d.anger) == 0 && target.is_none();
-    if calm || e.is_player() && c.entity(e).is_some() && !c.can_attack(e) {
-        stop_being_angry(c);
+    fn anger_mut(&mut self) -> &mut Anger {
+        &mut self.anger
     }
 }
 
@@ -281,7 +245,7 @@ impl Default for LookForPlayer {
 
 /// `isAngerInducing`
 fn is_anger_inducing(c: &GoalCtx, e: EntityRef) -> bool {
-    is_being_stared_by(c, e) || is_angry_at(c, e)
+    is_being_stared_by(c, e) || anger::is_angry_at::<EndermanData>(c, e)
 }
 
 impl GoalBehaviour for LookForPlayer {
@@ -340,21 +304,6 @@ impl GoalBehaviour for LookForPlayer {
     }
 }
 
-/// `ResetUniversalAngerTargetGoal(this, false)`：规则 `universal_anger` 开着时，被玩家打了就对所有玩家恼怒。
-#[derive(Default)]
-struct ResetUniversalAnger(Option<u32>);
-
-impl GoalBehaviour for ResetUniversalAnger {
-    fn can_use(&mut self, c: &mut GoalCtx) -> bool {
-        c.universal_anger() && c.last_hurt_by().is_some_and(|(e, at)| e.is_player() && self.0.is_none_or(|t| at > t))
-    }
-    fn start(&mut self, c: &mut GoalCtx) {
-        self.0 = c.last_hurt_by().map(|h| h.1);
-        stop_being_angry(c);
-        start_anger(c);
-    }
-}
-
 fn state_name(id: Option<modapi::BlockId>) -> Option<String> {
     id.map(|id| modapi::reg().full_id(id))
 }
@@ -408,18 +357,18 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         .goal(11, Goal::Custom { name: "EndermanTakeBlockGoal", new: || Box::new(TakeBlock) })
         .target_goal(1, Goal::Custom { name: "EndermanLookForPlayerGoal", new: || Box::new(LookForPlayer::default()) })
         .target_goal(2, Goal::HurtByTarget { ignore: &[], alert_others: false })
-        .target_goal(4, Goal::Custom { name: "ResetUniversalAngerTargetGoal", new: || Box::new(ResetUniversalAnger::default()) })
+        .target_goal(4, Goal::Custom { name: "ResetUniversalAngerTargetGoal", new: || Box::new(ResetUniversalAnger::<EndermanData>::default()) })
         .fields(
             EntityFields::of(EndermanData::default)
                 .save(|d, out| {
                     if let Some(id) = d.carried {
                         out.insert("carriedBlockState".into(), state_json(id));
                     }
-                    out.insert("AngerTime".into(), d.anger.into());
+                    d.anger.save(out);
                 })
                 .read(|d, input| {
                     d.carried = input.get("carriedBlockState").and_then(state_of_json);
-                    d.anger = input.get("AngerTime").and_then(Value::as_i64).unwrap_or(0) as i32;
+                    d.anger.read(input);
                 })
                 .sync(
                     |d, out| {
@@ -434,7 +383,8 @@ pub fn register(r: &mut Registrar) -> EntityKey {
                 ),
         )
         .walk_target_value(|_| 0.0)
-        .tick(tick)
+        // updatePersistentAnger 在 aiStep 开头
+        .tick(anger::update::<EndermanData>)
         .custom_server_ai_step(custom_server_ai_step)
         .on_set_target(on_set_target)
         .incoming_hurt(incoming_hurt)
