@@ -502,7 +502,7 @@ fn camera_view(mode: GameMode, look: Look, elytra: bool) -> Verts {
         assert!(c.game.inv.gear().wings, "前提：穿着鞘翅");
     }
     let mut v = Verts::default();
-    c.entity_vertices(FEET, &mut v, LIGHT, None, &mut crate::things::Maps::default());
+    c.entity_vertices(FEET, &mut v, |_, _, _| (15, 0), None, &mut crate::things::Maps::default());
     v
 }
 

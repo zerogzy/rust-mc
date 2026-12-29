@@ -180,7 +180,7 @@ fn controller(hooks: Hooks, camera: CameraType) -> Controller {
 /// 用控制器画一帧实体（含玩家模型、第一人称的手）。
 fn controller_frame(c: &Controller, cam_pos: DVec3) -> Verts {
     let mut v = Verts::default();
-    c.entity_vertices(cam_pos, &mut v, LIGHT, None, &mut crate::things::Maps::default());
+    c.entity_vertices(cam_pos, &mut v, |_, _, _| (15, 0), None, &mut crate::things::Maps::default());
     v
 }
 
