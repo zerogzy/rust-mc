@@ -108,6 +108,9 @@ public final class Native {
     /** Level.levelEvent：只做 2001（方块碎裂的声音和碎屑，data 是状态编号），别的类型什么都不做。 */
     public static native void levelEvent(int type, int x, int y, int z, int data);
 
+    /** 现在的回调是不是客户端先做一遍的预测，见 Sides。 */
+    static native boolean clientSide();
+
     public static native long gameTime();
 
     public static native int nextInt(int bound);
