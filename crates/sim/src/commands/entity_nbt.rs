@@ -220,7 +220,11 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 ("Fire".to_string(), Tag::Short(m.fire)),
             ]);
             let gear = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), Tag::Compound(super::item_nbt::write(&m.item_by_slot(s)?)))));
-            let gear: Compound = gear.collect();
+            let mut gear: Compound = gear.collect();
+            // 身体、鞍那两格只在这里记着
+            if let Some(Tag::Compound(more)) = c.get("equipment") {
+                gear.extend(more.clone());
+            }
             if !gear.is_empty() {
                 c.insert("equipment".into(), Tag::Compound(gear));
             }

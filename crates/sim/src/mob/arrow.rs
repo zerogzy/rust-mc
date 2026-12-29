@@ -1,11 +1,11 @@
 // 照抄原版 26.3 net/minecraft/world/entity/projectile/arrow/AbstractArrow.java（tick、stepMoveAndHit、onHitEntity、onHitBlock、
-// tickDespawn、startFalling、setBaseDamageFromMob），net/minecraft/world/entity/projectile/Projectile.java 的
+// tickDespawn、startFalling、setBaseDamageFromMob、tryPickup），net/minecraft/world/entity/projectile/Projectile.java 的
 // getMovementToShoot、checkLeftOwner、lerpRotation，ProjectileUtil.computeMargin
-// 改动：没有穿透、附魔、无重力和玩家捡箭（怪物射的原版也捡不起来）；打在玩家身上当成一定打得伤，创造模式的才弹开
+// 改动：没有穿透、附魔、无重力；打在玩家身上当成一定打得伤，创造模式的才弹开
 
 //! 射出去的箭（openspec 变更 vanilla-extra-mobs，design.md D8）。[`Shot`] 带上 [`Arrow`] 就是箭，飞的那一步两端都算。
 
-use super::{Land, Mob, Mobs, Shot, is_player, nearest};
+use super::{Kind, Land, Mob, Mobs, Shot, is_player, nearest};
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::level::View;
 use crate::vitals::Cause;
@@ -16,6 +16,17 @@ use world::blocks::reg;
 /// 扎着、落地以后多少刻消失。
 const LIFE: u16 = 1200;
 const GRAVITY: f64 = 0.05;
+/// 扎进去以后抖多少刻，抖完才捡得起来（`shakeTime`）。
+const SHAKE: u8 = 7;
+
+/// 谁捡得起来（`AbstractArrow.Pickup`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pickup {
+    #[default]
+    Disallowed,
+    Allowed,
+    CreativeOnly,
+}
 
 /// 箭比别的多出来的。
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +41,9 @@ pub struct Arrow {
     pub y_rot_o: f32,
     pub x_rot: f32,
     pub x_rot_o: f32,
-    /// 谁射的（生物编号，0 = 没有）。
+    pub pickup: Pickup,
+    shake: u8,
+    /// 谁射的（生物或者玩家的编号，0 = 没有）。
     owner: u32,
     left_owner: bool,
     /// 扎着的是什么方块（`lastState`）。
@@ -41,7 +54,7 @@ pub struct Arrow {
 impl Arrow {
     fn new(vel: DVec3, base_damage: f64, owner: u32) -> Self {
         let (y, x) = rotation(vel);
-        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, owner, left_owner: false, state: world::AIR, life: 0 }
+        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
     }
 }
 
@@ -107,7 +120,7 @@ impl Shot {
             a.state = w.block(c.x, c.y, c.z);
             self.pos -= back;
             self.vel = DVec3::ZERO;
-            (a.in_ground, a.crit) = (true, false);
+            (a.in_ground, a.crit, a.shake) = (true, false, SHAKE);
             return true;
         }
         if !wet {
@@ -138,9 +151,49 @@ impl Mobs {
         s.id
     }
 
+    /// 玩家射一支（`shootFromRotation`）：朝着看的方向，加上人自己的速度；基础伤害是箭的 2。返回箭的编号。
+    pub fn shoot_arrow_by_player(&mut self, who: u32, p: &crate::player::Player, item: BlockId, pow: f64, uncertainty: f64, crit: bool, pickup: Pickup) -> u32 {
+        let g = 0.017_227_5 * uncertainty;
+        let spread = DVec3::new(self.triangle(0.0, g), self.triangle(0.0, g), self.triangle(0.0, g));
+        let mut own = p.delta;
+        if p.on_ground {
+            own.y = 0.0;
+        }
+        let shot = (p.look_vector().as_dvec3().normalize_or_zero() + spread) * pow;
+        let from = p.pos + DVec3::Y * (p.eye_height_target() as f64 - 0.1);
+        // `kind` 只有怪物射的才看
+        self.launch(from, shot + own, item, Kind::Cow, false);
+        let s = self.shots.last_mut().unwrap();
+        // 朝向在加上人的速度以前就定了
+        s.arrow = Some(Arrow { crit, pickup, ..Arrow::new(shot, 2.0, who) });
+        s.id
+    }
+
+    /// `playerTouch`：玩家碰着的、捡得起来的箭。`take` 把箭放进物品栏，放不下返回 false。返回捡起来的在哪。
+    pub fn pick_arrows(&mut self, reach: &Aabb, creative: bool, mut take: impl FnMut(BlockId) -> bool) -> Vec<DVec3> {
+        let mut picked = Vec::new();
+        self.shots.retain(|s| {
+            let Some(a) = s.arrow.filter(|a| a.in_ground && a.shake == 0) else { return true };
+            // EntityType.ARROW：半格见方
+            let b = Aabb { min: s.pos - DVec3::new(0.25, 0.0, 0.25), max: s.pos + DVec3::new(0.25, 0.5, 0.25) };
+            let got = reach.intersects(&b)
+                && match a.pickup {
+                    Pickup::Disallowed => false,
+                    Pickup::Allowed => take(s.item),
+                    Pickup::CreativeOnly => creative,
+                };
+            if got {
+                picked.push(s.pos);
+            }
+            !got
+        });
+        picked
+    }
+
     /// 一支箭走一刻；返回 true = 没了。
     pub(super) fn tick_arrow(&mut self, w: &Land<impl View>, s: &mut Shot) -> bool {
         let Some(mut a) = s.arrow else { return true };
+        a.shake = a.shake.saturating_sub(1);
         if a.in_ground {
             s.old = s.pos;
             let c = s.pos.floor().as_ivec3();
@@ -157,7 +210,8 @@ impl Mobs {
         let vel = s.impact(w);
         let hit_wall = s.fly_arrow(&mut a, w, &self.border);
         if !a.left_owner {
-            let owner = self.get(a.owner).filter(|m| m.alive()).map(|m| m.bbox().inflate(DVec3::ONE));
+            let owner = if is_player(a.owner) { self.player(a.owner).map(|p| p.bbox) } else { self.get(a.owner).filter(|m| m.alive()).map(Mob::bbox) };
+            let owner = owner.map(|b| b.inflate(DVec3::ONE));
             a.left_owner = owner.is_none_or(|b| !b.intersects_segment(s.old, s.pos));
         }
         if let Some((at, struck)) = self.arrow_target(s, &a) {
@@ -165,19 +219,25 @@ impl Mobs {
             if a.crit {
                 damage += self.n(damage as u32 / 2 + 2) as f64;
             }
-            let cause = Cause::Arrow(s.kind);
+            let shot_by_player = is_player(a.owner);
+            let cause = if shot_by_player { Cause::PlayerArrow } else { Cause::Arrow(s.kind) };
             let hurt = match struck {
                 Struck::Mob(j) => {
-                    let by = if self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
+                    let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
                     let from = self.list[j].pos - vel;
                     self.hurt_from(w.0, j, damage as f32, cause, by, Some(from), 0.4)
                 }
                 Struck::Player(who) => {
                     let p = self.player(who).copied();
-                    let hurt = p.is_some_and(|p| self.can_hit(&p));
+                    // 玩家打玩家不看难度，看 `pvp`
+                    let hurt = p.is_some_and(|p| if shot_by_player { p.prey && self.world.pvp } else { self.can_hit(&p) });
                     if let Some(p) = p.filter(|_| hurt) {
-                        self.out.shot.push((cause, damage as f32, p.pos - vel, who));
-                        self.quarrel(who, a.owner);
+                        if shot_by_player {
+                            self.out.duel.push((damage as f32, p.pos - vel, who, a.owner));
+                        } else {
+                            self.out.shot.push((cause, damage as f32, p.pos - vel, who));
+                            self.quarrel(who, a.owner);
+                        }
                     }
                     hurt
                 }
@@ -190,6 +250,11 @@ impl Mobs {
             a.in_ground = false;
             (s.pos, s.vel) = (at, vel * -0.1);
             if s.vel.length_squared() < 1.0e-7 {
+                if a.pickup == Pickup::Allowed
+                    && let Some(stack) = crate::item::Stack::new(s.item, 1).with(1)
+                {
+                    self.out.events.push(crate::level::Event::Throw { pos: s.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack });
+                }
                 return true;
             }
             s.vel = s.vel * 0.99 - DVec3::Y * GRAVITY;
@@ -223,10 +288,9 @@ impl Mobs {
                 take(k, Struck::Mob(j));
             }
         });
-        if let Some((k, who)) = nearest(&self.players, s.old, |p| p.seen && hits(p.bbox).is_some()).and_then(|p| Some((hits(p.bbox)?, p.who))) {
+        if let Some((k, who)) = nearest(&self.players, s.old, |p| p.seen && (a.left_owner || p.who != a.owner) && hits(p.bbox).is_some()).and_then(|p| Some((hits(p.bbox)?, p.who))) {
             take(k, Struck::Player(who));
         }
-        debug_assert!(!is_player(a.owner));
         best.map(|(k, what)| (s.old.lerp(s.pos, k), what))
     }
 }

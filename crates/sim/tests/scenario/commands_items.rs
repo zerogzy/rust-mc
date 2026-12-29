@@ -299,9 +299,14 @@ fn mob_equipment_slot() {
     assert_eq!(g.ok("item replace entity @e[type=pig,limit=1] armor.head with stone"), 1);
     assert_eq!(g.feedback(read), [r#"commands.data.entity.query(entity.minecraft.pig, "minecraft:stone")"#]);
 
+    // 真的穿上了：画面、护甲、掉落看的都是它身上那份
+    let pig = |g: &CommandGame| g.host.game.mobs.list[0].item_by_slot(sim::mob::monster::EquipmentSlot::Head);
+    assert_eq!(pig(&g).map(|s| s.name()), Some("stone"));
+
     // 是同一份：换成玩家的一个空格子以后 `data` 也读不到
     assert_eq!(g.ok("item replace entity @e[type=pig,limit=1] armor.head from entity @s hotbar.8"), 1);
     assert_eq!(g.fail(read), "arguments.nbtpath.nothing_found");
+    assert_eq!(pig(&g), None);
     // 脚上只能穿能穿在脚上的（`LivingEntity.createEquipmentSlotAccess`）
     let e = error(&mut g, "item replace entity @e[type=pig,limit=1] armor.feet with stone");
     assert_eq!(key_args(&e), ("commands.item.target.failed.known_item", vec!["[minecraft:stone]"]));
