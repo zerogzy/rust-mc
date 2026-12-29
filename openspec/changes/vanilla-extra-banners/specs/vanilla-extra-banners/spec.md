@@ -73,7 +73,7 @@ SHALL 有 10 种旗帜图案物品，照 26.3 的堆叠上限 1、稀有度和 `
 
 ### Requirement: 在炼药锅里洗
 
-拿着有图案的旗帜右键有水的炼药锅，SHALL 去掉最上面一层、水少一级（`CauldronInteractions.bannerInteraction`）；没有图案时 SHALL 什么都不变。
+拿着有图案的旗帜右键有水的炼药锅，SHALL 去掉最上面一层、水少一级（`CauldronInteractions.bannerInteraction`）；没有图案时 SHALL 不动锅里的水，照平常放旗帜。
 
 #### Scenario: 洗掉一层
 
@@ -82,8 +82,8 @@ SHALL 有 10 种旗帜图案物品，照 26.3 的堆叠上限 1、稀有度和 `
 
 #### Scenario: 没有图案
 
-- **WHEN** 拿着空白旗帜右键 3 级的水锅
-- **THEN** 旗帜不变，水还是 3 级
+- **WHEN** 拿着空白的白旗右键 3 级水锅的顶面，锅上面是空的
+- **THEN** 水还是 3 级，没有别的旗帜进物品栏；能不能立在锅上照 `BannerBlock.canSurvive`
 
 ### Requirement: 旗面飘动
 
