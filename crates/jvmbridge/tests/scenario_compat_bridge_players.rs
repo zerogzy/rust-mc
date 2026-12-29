@@ -851,7 +851,7 @@ fn a_following_thread_does_not_tick_the_world_again() {
             },
             move |peer| {
                 peer.meet("服务端的世界开了");
-                jvmbridge::follows(true);
+                jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
                 let mut p = Party::new(s);
                 peer.meet("客户端的世界开了");
                 peer.meet("计数归零了");
@@ -894,7 +894,7 @@ fn a_following_thread_does_not_replace_the_players() {
                 vec![first[0].who.clone()]
             },
             move |peer| {
-                jvmbridge::follows(true);
+                jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
                 peer.meet("该客户端了");
                 // 触发载入世界，再走一刻：要换的话这时就换了
                 let mut p = Party::new(s);

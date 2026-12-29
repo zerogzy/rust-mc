@@ -40,14 +40,14 @@ struct Here {
     last: Option<(u32, u64)>,
     /// 现在这个人的每刻事件里要不要连世界的一起走。
     leads: bool,
-    /// 见 [`follows`]。
-    follows: bool,
+    /// 见 [`set_role`]。
+    role: Role,
     /// 见 [`predicting`]。
     predicting: bool,
 }
 
 thread_local! {
-    static HERE: RefCell<Here> = const { RefCell::new(Here { who: sim::mob::PLAYER, riding: Vec::new(), last: None, leads: true, follows: false, predicting: false }) };
+    static HERE: RefCell<Here> = const { RefCell::new(Here { who: sim::mob::PLAYER, riding: Vec::new(), last: None, leads: true, role: Role::Server, predicting: false }) };
 }
 
 fn people() -> MutexGuard<'static, People> {
@@ -58,14 +58,39 @@ fn here<R>(f: impl FnOnce(&mut Here) -> R) -> R {
     HERE.with_borrow_mut(f)
 }
 
-/// 这条线程是不是同一个进程里跟着服务端的客户端。是的话，它的每刻事件不带着走世界和模组的实体，
-/// 换世界、重生、走人也不作数：那些只听服务端那条线程的。一开始都不是；连着别的进程的服务器时也不是。
-pub fn follows(on: bool) {
-    here(|h| h.follows = on);
+/// 一条引擎线程在模组眼里是哪一种（openspec 变更 bridge-threading，design.md D1）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    /// 走世界的那一条：在 `SidedThreadGroups.SERVER` 里，每刻的事件、模组的实体都跟着它走。
+    Server,
+    /// 客户端：不发每刻的事件，不走模组的实体，不管服务端在哪。
+    ///
+    /// `beside` = 服务端在同一个进程的另一条线程上：换世界、重生、走人只听那一条的。不是的话这个进程里没有服务端，
+    /// 谁在场由客户端自己记，不然预测里的回调找不到玩家对象。
+    Client { beside: bool },
 }
 
+/// 说明这条线程是哪一种，不说的算服务端。要在它第一次进 Java 之前说：已经附着的线程换成另一种时重新附着，
+/// Java 那边会是一个新的 `Thread` 对象。不能在 Java 的回调里调。
+pub fn set_role(role: Role) {
+    let was = here(|h| std::mem::replace(&mut h.role, role));
+    if (was == Role::Server) != (role == Role::Server) {
+        crate::vm::reattach();
+    }
+}
+
+pub fn role() -> Role {
+    here(|h| h.role)
+}
+
+/// 每刻的事件和模组的实体归不归这条线程走。
+pub fn ticks_world() -> bool {
+    role() == Role::Server
+}
+
+/// 谁在场归同一个进程里的另一条线程记。
 pub fn following() -> bool {
-    here(|h| h.follows)
+    role() == Role::Client { beside: true }
 }
 
 /// 丢掉时预测结束。
@@ -99,7 +124,7 @@ impl sim::hooks::Riders for Bridge {
     fn turn(&self, who: u32, name: &str, at: DVec3) {
         let follows = here(|h| {
             h.who = who;
-            h.follows
+            h.role == Role::Client { beside: true }
         });
         let mut p = people();
         match p.names.iter_mut().find(|n| n.0 == who) {
@@ -118,7 +143,7 @@ impl sim::hooks::Riders for Bridge {
     fn left(&self, who: u32) {
         let follows = here(|h| {
             h.riding.retain(|r| r.0 != who);
-            h.follows
+            h.role == Role::Client { beside: true }
         });
         if follows {
             return;
@@ -177,7 +202,7 @@ pub fn replace_later(at: DVec3) {
 /// 引擎的玩家每刻事件每人一次，世界的一刻跟着这一刻里的头一个人走。
 pub fn tick(tick: u64) {
     here(|h| {
-        h.leads = !h.follows && h.last.is_none_or(|(who, t)| t != tick || who == h.who);
+        h.leads = h.role == Role::Server && h.last.is_none_or(|(who, t)| t != tick || who == h.who);
         if h.leads {
             h.last = Some((h.who, tick));
         }

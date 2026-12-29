@@ -172,6 +172,12 @@ extern "system" fn loader_resources<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, name
     r.ok().flatten().unwrap_or_else(|| JObjectArray::from(JObject::null()))
 }
 
+/// 线程的身份变了（[`crate::people::set_role`]）：附着着的先脱离，下次进 Java 时照新的身份附着。
+pub fn reattach() {
+    assert!(DEPTH.get() == 0, "Java 的回调里换不了线程的身份");
+    ATTACHED.with(|a| drop(a.borrow_mut().take()));
+}
+
 /// 让当前线程脱离 JVM。线程上不能还有 Java 的调用。
 fn detach(vm: *mut jni::sys::JavaVM) {
     // SAFETY：JVM 不销毁，指针一直有效；没附着的线程调它什么都不做
@@ -196,14 +202,18 @@ thread_local! {
 }
 
 impl Vm {
-    /// 把当前线程附着成守护线程，线程组是 `SidedThreadGroups.SERVER`（compat-bridge-2 design.md D9）：
-    /// MCreator 的模组靠线程组判断是不是服务端。jni 库的附着函数给不了线程组，所以直接调 JNI。
+    /// 把当前线程附着成守护线程，名字和线程组照它的身份（openspec 变更 bridge-threading，design.md D1）：服务端在
+    /// `SidedThreadGroups.SERVER` 里，MCreator 的模组靠它判断；客户端在主线程组里，和原版的渲染线程一样。
+    /// jni 库的附着函数给不了线程组，所以直接调 JNI。
     fn attach(&self) -> Result<JNIEnv<'_>, String> {
         let vm = self.vm.get_java_vm_pointer();
-        let group = self.group.get().map_or(std::ptr::null_mut(), |g| g.as_obj().as_raw());
-        let mut args = jni::sys::JavaVMAttachArgs { version: JNI_VERSION_10, name: std::ptr::null_mut(), group };
+        let server = crate::people::ticks_world();
+        // 线程组给 null 就是主线程组
+        let group = self.group.get().filter(|_| server).map_or(std::ptr::null_mut(), |g| g.as_obj().as_raw());
+        let name = if server { c"Server thread" } else { c"Render thread" };
+        let mut args = jni::sys::JavaVMAttachArgs { version: JNI_VERSION_10, name: name.as_ptr().cast_mut(), group };
         let mut env: *mut c_void = std::ptr::null_mut();
-        // SAFETY：指针来自建好的 JVM，参数照 jni.h，在调用期间都活着；group 是全局引用或 null
+        // SAFETY：指针来自建好的 JVM，参数照 jni.h，在调用期间都活着，名字只读；group 是全局引用或 null
         let code = unsafe {
             let f = (**vm).AttachCurrentThreadAsDaemon.ok_or("JVM 没有 AttachCurrentThreadAsDaemon")?;
             f(vm, &mut env, (&raw mut args).cast())
@@ -218,11 +228,16 @@ impl Vm {
         let set = (|| -> jni::errors::Result<()> {
             let t = env.call_static_method("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;", &[])?.l()?;
             env.call_method(&t, "setContextClassLoader", "(Ljava/lang/ClassLoader;)V", &[JValue::Object(self.loader.as_obj())])?;
+            if !server {
+                let c = self.class(&mut env, "rmc.bridge.Threads")?;
+                env.call_static_method(&c, "client", "(Ljava/lang/Thread;)V", &[JValue::Object(&t)])?;
+                env.delete_local_ref(c)?;
+            }
             env.delete_local_ref(t)
         })();
         if set.is_err() {
             let _ = env.exception_clear();
-            return Err("设不上线程的上下文类装载器".into());
+            return Err("线程附着以后设不上上下文类装载器或客户端线程".into());
         }
         Ok(env)
     }

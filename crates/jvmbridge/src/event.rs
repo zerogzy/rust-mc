@@ -65,7 +65,8 @@ const KINDS: [Kind; 19] = [
 /// `EventPriority` 的先后。
 const PRIOS: [Prio; 5] = [Prio::First, Prio::Early, Prio::Normal, Prio::Late, Prio::Last];
 
-/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6）。只在 Rust 这边，不进 JVM；第一个走桥的模组登记一次。
+/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6），打开世界时告诉 Java 哪条是服务端线程。除了最后这一件都只在 Rust 这边，
+/// 不进 JVM；第一个走桥的模组登记一次。
 fn bookkeeping(r: &mut Registrar) {
     r.riders(people::Bridge);
     r.on::<LevelLoad>(Prio::First, |ev, _| {
@@ -75,6 +76,9 @@ fn bookkeeping(r: &mut Registrar) {
         LAST_TICK.store(ev.level.time, Ordering::Relaxed);
         people::new_world();
         crate::seat::clear();
+        if people::ticks_world() {
+            server_here();
+        }
     });
     crate::seat::listen(r);
     r.on::<PlayerTick>(Prio::First, |ev, _| {
@@ -88,6 +92,18 @@ fn bookkeeping(r: &mut Registrar) {
             people::replace_later(ev.original_pos);
         }
     });
+}
+
+/// 以后走刻的就是这条线程：`MinecraftServer.getRunningThread()`。
+fn server_here() {
+    let Some(vm) = crate::vm::get() else { return };
+    let told = vm.run(|env| {
+        let c = vm.class(env, "rmc.bridge.Threads")?;
+        env.call_static_method(&c, "serverHere", "()V", &[])?.v()
+    });
+    if let Err(e) = told {
+        world::log::error(format!("兼容桥记不下服务端线程：{e}"));
+    }
 }
 
 // ---------------- 进 JVM ----------------
@@ -248,9 +264,9 @@ pub fn subscribe(r: &mut Registrar, id: &'static str, first: bool) -> Result<(),
 
 fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
     match s.kind {
-        // 桥里每个玩家只有服务端那一个对象，跟着的线程再发一次，模组一刻就收到两次
+        // 桥里每个玩家只有服务端那一个对象，客户端的线程再发一次，模组一刻就收到两次
         Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| {
-            if !people::following() {
+            if people::ticks_world() {
                 s.tick(ctx, ev.actor, ev.tick);
             }
         }),

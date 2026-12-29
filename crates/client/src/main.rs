@@ -6793,6 +6793,8 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
             std::process::exit(1);
         }
     };
+    // 走桥的模组从构造起就在客户端的线程上，和原版一样；世界也在这条线程上走的时候，打开世界时再换
+    jvmbridge::set_role(jvmbridge::Role::Client { beside: false });
     if let Err(e) = hooks::load(&paths::rules(), only.as_deref()).and_then(|()| modconfig::load()) {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);
