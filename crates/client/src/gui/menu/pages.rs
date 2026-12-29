@@ -707,6 +707,7 @@ impl Menu {
                 }
             }
             Page::Edit => {
+                let has_icon = self.selected.and_then(|i| self.icons.get(i)).is_some_and(Option::is_some);
                 let t = tr("selectWorld.edit.title");
                 b.text(t, cx, 15.0, WHITE, Align::Center);
                 let mut y = ((h - 234.0) / 2.0).floor() + 25.0;
@@ -715,13 +716,18 @@ impl Menu {
                 b.add(Do::Field(Field::Name), Kind::Edit(Field::Name), String::new(), cx - 100.0, y + 14.0, 200.0, 20.0);
                 y += 39.0;
                 for (id, k) in [
-                    (Do::None, "selectWorld.edit.resetIcon"),
+                    (Do::ResetIcon, "selectWorld.edit.resetIcon"),
                     (Do::OpenFolder, "selectWorld.edit.openFolder"),
                     (Do::Backup, "selectWorld.edit.backup"),
                     (Do::BackupFolder, "selectWorld.edit.backupFolder"),
                     (Do::None, "selectWorld.edit.optimize"),
                 ] {
-                    b.button(id, k, cx - 100.0, y, 200.0).active = id != Do::None;
+                    b.button(id, k, cx - 100.0, y, 200.0).active = match id {
+                        Do::None => false,
+                        // 有图标才能重置
+                        Do::ResetIcon => has_icon,
+                        _ => true,
+                    };
                     y += 25.0;
                 }
                 y += 25.0;

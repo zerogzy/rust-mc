@@ -375,6 +375,7 @@ mod live;
 mod loading;
 mod display_entities;
 mod lids;
+mod world_icon;
 mod home;
 mod mobs;
 mod modmobs;
@@ -752,6 +753,7 @@ struct App {
     shown_tick: u64,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
     light_window: i32,
+    world_icon: world_icon::Auto,
     stats: FrameStats,
     turn_acc: (f64, f64, f64, f64, u32, u32),
     last_frame: Option<Instant>,
@@ -4384,6 +4386,26 @@ impl App {
         true
     }
 
+    /// 世界还没有图标就截一张（`world_icon.rs`）。跑分时不截，免得占一帧。
+    fn keep_icon(&mut self, now: Instant, sections: u32) {
+        let complete = self.streamer.settled() && self.meshes_landed();
+        let world = self.save_dir.as_deref().filter(|_| self.args.bench.is_none());
+        let want = self.world_icon.wants(world, complete, sections, now);
+        let Some(r) = self.renderer.as_mut() else { return };
+        if want {
+            r.want_bare();
+        }
+        if let Some(s) = r.take_bare()
+            && let Some(dir) = self.world_icon.arrived()
+        {
+            std::thread::spawn(move || {
+                if let Err(e) = world_icon::write(&dir, &s) {
+                    world::log::warn(format!("世界的图标没存上：{e}"));
+                }
+            });
+        }
+    }
+
     /// 一帧提交了：启动、加载、跑分的计时和标题栏。返回假是该退出了。
     fn presented(&mut self, el: &Quit, done: painter::Done) -> bool {
         let (now, st) = (done.at, done.stats);
@@ -4405,6 +4427,7 @@ impl App {
             self.enter_ms = open_ms + (now - from).as_secs_f32() * 1000.0;
             println!("进世界：{:.1} ms（打开 {open_ms:.1} ms）", self.enter_ms);
         }
+        self.keep_icon(now, st.resident_sections);
         let from = *self.load_from.get_or_insert(now);
         if self.load_done.is_none() && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
             let ms = (now - from).as_secs_f32() * 1000.0;
@@ -4661,6 +4684,7 @@ impl App {
     /// 换成打开好的这个世界。
     fn enter_world(&mut self, o: session::Opened) -> Result<(), String> {
         self.light_window = 0;
+        self.world_icon = Default::default();
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
@@ -6816,6 +6840,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         far: far::Far::default(),
         shown_tick: u64::MAX,
         light_window: 0,
+        world_icon: Default::default(),
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),
         turn_acc: (0.0, 0.0, 0.0, 0.0, 0, 0),
         last_frame: None,

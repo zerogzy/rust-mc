@@ -37,6 +37,7 @@ struct Extra {
     blur: f32,
     skins: Vec<SkinPatch>,
     shot: bool,
+    bare: bool,
 }
 
 /// 显卡和驱动，建好以后不变。
@@ -85,6 +86,7 @@ struct Back {
     left: (usize, Vec<(u32, i32, i32)>),
     done: Vec<Done>,
     shot: Option<Shot>,
+    bare: Option<Shot>,
 }
 
 fn lock(b: &Mutex<Back>) -> MutexGuard<'_, Back> {
@@ -108,13 +110,16 @@ impl Canvas {
         let [sun_tilt, shadow_distance, taa_blend] = ["sun_tilt", "shadow_distance", "taa_blend"].map(|id| post.engine_param(id));
         let vanilla_light = post.modules.iter().any(|m| m.enabled && m.file == "vanilla_light.wgsl");
         let view = View { extent: self.r.extent(), pack: self.r.pack_name().map(str::to_string), sun_tilt, shadow_distance, taa_blend, vanilla_light };
-        let shot = self.r.take_shot();
+        let (shot, bare) = (self.r.take_shot(), self.r.take_bare());
         let left = (self.held.meshes.len(), self.held.waiting().collect());
         let mut b = lock(&self.back);
         (b.view, b.seq, b.left) = (view, self.seq, left);
         b.done.extend(done);
         if shot.is_some() {
             b.shot = shot;
+        }
+        if bare.is_some() {
+            b.bare = bare;
         }
     }
 }
@@ -130,6 +135,9 @@ impl Draw for Canvas {
         x.skins.into_iter().for_each(|s| self.r.put_skin(s));
         if x.shot {
             self.r.want_shot();
+        }
+        if x.bare {
+            self.r.want_bare();
         }
         if let Some(s) = x.pack_scene {
             self.r.set_pack_scene(s);
@@ -180,6 +188,7 @@ pub struct Painter {
     policy: PresentPolicy,
     pack_scene: Option<Scene>,
     skins: Vec<SkinPatch>,
+    bare: bool,
     shot: bool,
     map: bool,
     /// 开着哪些后处理效果，和菜单背景的模糊。
@@ -228,6 +237,7 @@ impl Painter {
             pack_scene: None,
             skins: Vec::new(),
             shot: false,
+            bare: false,
             map: false,
             effects: Vec::new(),
             blur: 0.0,
@@ -280,6 +290,7 @@ impl Painter {
             blur: self.blur,
             skins: std::mem::take(&mut self.skins),
             shot: std::mem::take(&mut self.shot),
+            bare: std::mem::take(&mut self.bare),
         };
         let _ = self.thread.send(Box::new((p, PacketExtra(x))));
     }
@@ -341,6 +352,15 @@ impl Painter {
 
     pub fn take_shot(&mut self) -> Option<Shot> {
         lock(&self.back).shot.take()
+    }
+
+    /// 同 [`Self::want_shot`]，只有世界、没有界面；用 [`Self::take_bare`] 取。
+    pub fn want_bare(&mut self) {
+        self.bare = true;
+    }
+
+    pub fn take_bare(&mut self) -> Option<Shot> {
+        lock(&self.back).bare.take()
     }
 
     pub fn set_panorama(&mut self, p: gfx::Panorama) -> Result<(), String> {

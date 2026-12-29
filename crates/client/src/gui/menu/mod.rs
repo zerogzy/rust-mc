@@ -216,6 +216,7 @@ pub enum Do {
     Preset(u8),
     Create,
     SaveName,
+    ResetIcon,
     OpenFolder,
     Backup,
     BackupFolder,
@@ -522,6 +523,8 @@ pub struct Menu {
     asking: Option<Asking>,
 
     worlds: Vec<save::Info>,
+    /// 和 `worlds` 一一对应的图标（PNG）；没有的画默认的。
+    icons: Vec<Option<Vec<u8>>>,
     selected: Option<usize>,
     search: Edit,
     name: Edit,
@@ -641,6 +644,7 @@ impl Menu {
             pack_search: Edit::new("", 32),
             asking: None,
             worlds: Vec::new(),
+            icons: Vec::new(),
             selected: None,
             search: Edit::new("", 100),
             name: Edit::new("", 32),
@@ -855,9 +859,14 @@ impl Menu {
         }
     }
 
+    fn list_worlds(&mut self, root: &Path) {
+        self.worlds = save::list(root);
+        self.icons = self.worlds.iter().map(|w| crate::world_icon::read(&root.join(&w.dir))).collect();
+    }
+
     fn reload_worlds(&mut self) {
         let keep = self.selected.and_then(|i| self.worlds.get(i)).map(|w| w.dir.clone());
-        self.worlds = save::list(&crate::paths::saves());
+        self.list_worlds(&crate::paths::saves());
         self.selected = keep.and_then(|d| self.worlds.iter().position(|w| w.dir == d));
     }
 
@@ -1026,7 +1035,7 @@ impl Menu {
     /// 测试用：打开世界列表，列的是 `root` 里的世界（不读用户的存档），选中目录名是 `dir` 的那个。
     #[cfg(test)]
     pub fn test_worlds(&mut self, root: &Path, dir: &str) {
-        self.worlds = save::list(root);
+        self.list_worlds(root);
         self.selected = Some(self.worlds.iter().position(|w| w.dir == dir).expect("列表里没有这个世界"));
         self.pages.push((Page::Worlds, 0.0));
         self.focus = None;
@@ -1854,6 +1863,13 @@ impl Menu {
                     }
                 }
             }
+            // 删掉，下次进这个世界再自动截（EditWorldScreen）
+            Do::ResetIcon => {
+                if let Some(dir) = chosen {
+                    let _ = std::fs::remove_file(crate::world_icon::path(&root.join(dir)));
+                    self.reload_worlds();
+                }
+            }
             Do::OpenFolder => {
                 if let Some(dir) = chosen {
                     open_folder(&root.join(dir));
@@ -2213,7 +2229,8 @@ impl Menu {
             outline(cv, r, focused);
         }
         let (cx, cy) = (x + 2.0, y + 2.0);
-        if let Some(s) = g.tex("misc/unknown_server") {
+        let icon = self.icons.get(i).and_then(|i| i.as_deref()).and_then(|png| g.server_icon(png));
+        if let Some(s) = icon.or_else(|| g.tex("misc/unknown_server")) {
             cv.blit(s, cx, cy, 32.0, 32.0);
         }
         let t = save::local_time(info.played);
@@ -2368,6 +2385,28 @@ mod tests {
             m.key(&mut g, &mut o, KeyCode::Escape, None, false, false, false, &mut || None);
         }
         assert_eq!(m.page(), Page::Title);
+    }
+
+    // world-icon / 列表里的图标 / 重置图标
+    #[test]
+    fn reset_icon_needs_an_icon() {
+        let root = std::env::temp_dir().join(format!("rmc-test-{}-icon-list", std::process::id()));
+        let world = root.join("w");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("world.json"), "{}").unwrap();
+        let shot = gfx::Shot { width: 100, height: 100, rgb: vec![9; 100 * 100 * 3] };
+        crate::world_icon::write(&world, &shot).unwrap();
+        for has in [true, false] {
+            let (mut g, o, mut m) = setup();
+            m.test_worlds(&root, "w");
+            assert_eq!(m.icons.iter().map(Option::is_some).collect::<Vec<_>>(), [has]);
+            m.pages.push((Page::Edit, 0.0));
+            m.layout(&mut g, &o);
+            let button = m.widgets.iter().find(|w| w.id == Do::ResetIcon).expect("编辑页应有重置图标");
+            assert_eq!(button.active, has);
+            let _ = std::fs::remove_file(crate::world_icon::path(&world));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// 规格 far-view：远景没开时调不了多远；点开关当场报改动。
