@@ -2,7 +2,7 @@
 //! 「不装就没有」在 sim 的场景测试 `vanilla_extra_workstations`；界面标题、存盘、贴图在 client 的 `scenario_vanilla_extra`。
 
 use crate::vanilla_extra::{game, setup};
-use modapi::{BellRing, DVec3, IVec3, ModDef, Prio};
+use modapi::{BellRing, Cmd, DVec3, IVec3, ModDef, Prio};
 use modtest::sim;
 use modtest::{Game, RulesDir, block, stack};
 use sim::level::{BlockEntity, Event, Kind, View, kind};
@@ -52,14 +52,15 @@ fn point(p: IVec3, face: usize, y: f64) -> DVec3 {
     (p.as_dvec3() + 0.5 + vec(face).as_dvec3() * 0.5).with_y(p.y as f64 + y)
 }
 
-/// 手里拿着 `held` 右键 `p` 的顶面，打开了什么界面。只走方块自己的反应，不放方块。
+/// 主手拿着 `held` 右键 `p` 的顶面，打开了什么界面。只走方块自己的反应，不放方块。
+/// `hotbar` 要给：是 None 时引擎当成副手，不调 `use_without_item`，永远开不了界面。
 fn opened(g: &mut Game, p: IVec3, held: Option<sim::item::Stack>) -> Option<Menu> {
     let u = Use { pos: p, face: UP, point: point(p, UP, 1.0), inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     let mut held = held;
     edit(g, |e| {
         #[rustfmt::skip]
         let mut hand = Hand {
-            held: &mut held, creative: false, hungry: true, ate: None, eye: DVec3::new(0.5, 65.62, 0.5), give: Vec::new(), hotbar: None, seated: false,
+            held: &mut held, creative: false, hungry: true, ate: None, eye: DVec3::new(0.5, 65.62, 0.5), give: Vec::new(), hotbar: Some([None; 9]), seated: false,
             meal: None, bag: None, shift: false, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new(),
         };
         match e.use_block(&u, &mut hand) {
@@ -195,6 +196,14 @@ fn grindstone_three_ways() {
         g.tick(3);
         assert_eq!(reg().block(g.world.block(p)).name, "grindstone", "俯仰 {pitch}：没有贴着的也站得住");
     }
+
+    // 点的面和看的方向对不上：先贴点到的那块（BlockPlaceContext.getNearestLookingDirections 把点到的面的反方向提到最前）
+    for (pitch, face, want) in [(0.0, UP, ("floor", "south")), (0.0, DOWN, ("ceiling", "south")), (0.0, E, ("wall", "east")), (80.0, N, ("wall", "north"))] {
+        let (mut g, _rules) = game();
+        let on = p - vec(face);
+        g.world.set(on, STONE);
+        assert_eq!(place_grindstone(&mut g, pitch, on, face, p), want, "俯仰 {pitch}，点石头的 {} 面", world::blocks::DIR_NAMES[face]);
+    }
 }
 
 /// 1/16 格的小方块 (x, y, z) 的中心在不在形状里。
@@ -290,6 +299,36 @@ fn twice_as_fast() {
         assert_eq!(prop(&g, AT, "lit"), Some("true"), "{name} 第 800 刻还烧着");
         g.tick(1);
         assert_eq!(prop(&g, AT, "lit"), Some("false"), "{name} 第 801 刻熄灭");
+    }
+}
+
+/// 重新放一个背面挨着 [`AT`] 的比较器，前面接一格红石粉，返回红石粉的 `power`（就是比较器的输出）。
+fn comparator_reads(g: &mut Game) -> &'static str {
+    let (comparator, wire) = (AT + vec(E), AT + vec(E) * 2);
+    edit(g, |e| {
+        e.set(comparator, AIR);
+        e.set(wire, AIR);
+        e.flush();
+        // 比较器的 facing 朝着它读的那一格
+        e.set(comparator, state("comparator", &[("facing", "west")]));
+        e.flush();
+        e.set(wire, block("redstone_wire"));
+    });
+    g.tick(4);
+    prop(g, wire, "power").expect("前提：红石粉还在")
+}
+
+// vanilla-extra-workstations / 烟熏炉和高炉 / 比较器
+#[test]
+fn comparator_reads_the_slots() {
+    for name in ["furnace", "smoker", "blast_furnace"] {
+        let (mut g, _rules) = game();
+        g.world.set(AT, state(name, &[]));
+        g.lv.restore(AT, Kind::Furnace, BlockEntity { items: vec![None, Some(stack("coal", 64)), None], ..Default::default() });
+        // 三格满了一格：floor(1/3 × 14) + 1（AbstractContainerMenu.getRedstoneSignalFromContainer）
+        assert_eq!(comparator_reads(&mut g), "5", "{name} 里有 64 块煤");
+        g.lv.entities.get_mut(&AT).expect("前提：炉子的内容还在").items[1] = None;
+        assert_eq!(comparator_reads(&mut g), "0", "{name} 空了");
     }
 }
 
@@ -441,6 +480,18 @@ fn lectern_signal() {
     }
 }
 
+// vanilla-extra-workstations / 讲台的状态 / 比较器读空讲台
+#[test]
+fn comparator_reads_nothing_from_an_empty_lectern() {
+    let (mut g, _rules) = game();
+    g.world.set(AT, block("redstone_block"));
+    assert_eq!(comparator_reads(&mut g), "15", "前提：比较器读得到背面那一格");
+    for on in ["true", "false"] {
+        g.world.set(AT, state("lectern", &[("powered", on)]));
+        assert_eq!(comparator_reads(&mut g), "0", "没有书，powered={on}");
+    }
+}
+
 // ---------------- 没有界面的工作方块 ----------------
 
 // vanilla-extra-workstations / 没有界面的工作方块 / 右键
@@ -473,12 +524,19 @@ fn rings() -> Vec<BellRing> {
     RINGS.with(|s| std::mem::take(&mut *s.borrow_mut()))
 }
 
+/// 一听到钟响就把钟换成空气。
+static WRECKER_MOD: ModDef = ModDef { id: "rmc_test_bell_wrecker", deps: &[], init: |r| r.on::<BellRing>(Prio::Normal, |e, ctx| ctx.cmd(Cmd::SetBlock(e.pos, AIR))) };
+
 /// 一局，记下钟响。
 fn bell_game() -> (Game, RulesDir) {
+    bell_game_with(&[&BELL_MOD])
+}
+
+fn bell_game_with(mods: &[&ModDef]) -> (Game, RulesDir) {
     setup();
     rings();
     let rules = RulesDir::new();
-    let g = Game::new(&[&BELL_MOD], rules.path()).expect("应通过启动检查");
+    let g = Game::new(mods, rules.path()).expect("应通过启动检查");
     (g, rules)
 }
 
@@ -540,4 +598,32 @@ fn redstone_rings_once() {
     assert_eq!(prop(&g, AT, "powered"), Some("false"), "前提：钟断了电");
     let got = rings();
     assert_eq!(got.iter().map(|r| (r.pos, r.by_player)).collect::<Vec<_>>(), [(AT, false)], "放上响一次，拿掉不响");
+}
+
+// vanilla-extra-workstations / 敲钟 / 客户端预测
+#[test]
+fn prediction_does_not_tell_the_mods() {
+    let (mut g, _rules) = bell_game();
+    g.world.set(AT, state("bell", &[("attachment", "floor"), ("facing", "north")]));
+    for client in [true, false] {
+        g.lv.client_side = client;
+        g.lv.events.clear();
+        g.right_click(AT, N, point(AT, N, 0.5));
+        assert_eq!(g.sounds().iter().filter(|s| s.0 == "block.bell.use").count(), 1, "客户端 {client}：声音");
+        assert_eq!(g.lv.events.iter().filter(|e| matches!(e, Event::Ring { pos, dir } if (*pos, *dir) == (AT, N))).count(), 1, "客户端 {client}：钟在晃");
+        // 服务端那一遍收得到，说明监听是好的
+        let want = if client { vec![] } else { vec![BellRing { pos: AT, dir: N, by_player: true }] };
+        assert_eq!(rings(), want, "客户端 {client}：BellRing");
+    }
+}
+
+// vanilla-extra-workstations / 敲钟 / 听的把钟拆了
+#[test]
+fn a_listener_may_remove_the_bell() {
+    let (mut g, _rules) = bell_game_with(&[&BELL_MOD, &WRECKER_MOD]);
+    g.world.set(AT, state("bell", &[("attachment", "floor"), ("facing", "north")]));
+    edit(&mut g, |e| e.set(AT + vec(E), block("redstone_block")));
+    g.tick(2);
+    assert_eq!(rings().iter().map(|r| (r.pos, r.by_player)).collect::<Vec<_>>(), [(AT, false)], "前提：红石敲响了一次");
+    assert_eq!(g.world.block(AT), AIR, "钟没有被写回来");
 }

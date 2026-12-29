@@ -66,6 +66,11 @@ enum Furnace {
 }
 
 impl BlockBehaviour for Furnace {
+    /// 读多少由引擎的熔炉算（按三格装了多满）。
+    fn has_analog_output_signal(&self, _: &StateView) -> bool {
+        true
+    }
+
     /// `litBlockEmission(13)`。
     fn get_light_emission(&self, s: &StateView) -> Option<u8> {
         Some(if s.bool("lit") { 13 } else { 0 })
@@ -265,6 +270,11 @@ impl BlockBehaviour for Lectern {
 
     fn occlusion_shape(&self, s: &StateView) -> Vec<Box6> {
         self.collision_shape(s)
+    }
+
+    /// 没有书时比较器读到 0（方法的默认值），不会去读弱信号。
+    fn has_analog_output_signal(&self, _: &StateView) -> bool {
+        true
     }
 
     fn is_signal_source(&self, _: &StateView) -> bool {
