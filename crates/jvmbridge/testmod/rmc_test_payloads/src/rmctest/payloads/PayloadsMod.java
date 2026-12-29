@@ -1,6 +1,8 @@
 package rmctest.payloads;
 
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -10,8 +12,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -123,6 +127,14 @@ public class PayloadsMod {
         }
     }
 
+    /** 最多等 10 秒。 */
+    private static void until(BooleanSupplier what) {
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (!what.getAsBoolean() && System.nanoTime() < end) {
+            LockSupport.parkNanos(1_000_000L);
+        }
+    }
+
     private static boolean onServer() {
         return MinecraftServer.INSTANCE.isSameThread();
     }
@@ -130,11 +142,36 @@ public class PayloadsMod {
     /**
      * 1～3：说 "wire <数> <是不是服务端线程> <EffectiveSide> <线程名>"，睡 200 毫秒，3 睡完再说 "wire end"。
      * 10：交任务放石头，任务说 "task <是不是服务端线程>"，做完说 "done"；再把 Main 交给它自己的处理器，最后回一条 20 和一条 Echo。
-     * 11：交一个抛异常的任务。
+     * 11：交一个抛异常的任务。30：等世界关了说 "gone"，等下一次的世界开了再交任务，说 "late <交的时候抛了什么>"。
+     * 40：把没登记过的包交给处理器，说 "still here"；等玩家重生，说 "again <换没换新的对象>"。
      */
     private static void wireAtServer(Wire p, IPayloadContext context) {
         say("wire " + p.n() + " " + onServer() + " " + EffectiveSide.get() + " " + Thread.currentThread().getName());
-        if (p.n() == 11) {
+        if (p.n() == 30) {
+            until(MinecraftServer.INSTANCE::isStopped);
+            say("gone");
+            until(() -> !MinecraftServer.INSTANCE.isStopped());
+            try {
+                context.enqueueWork(() -> say("不该执行"));
+                say("late ok");
+            } catch (RejectedExecutionException e) {
+                say("late " + e.getClass().getSimpleName());
+            }
+        } else if (p.n() == 40) {
+            CustomPacketPayload.Type<CustomPacketPayload> nobody = type("rmc_test_payloads", "nobody");
+            context.handle(() -> nobody);
+            say("still here");
+            Player before = context.player();
+            until(() -> context.player() != before);
+            say("again " + (context.player() != before));
+        } else if (p.n() == 50) {
+            // 启动以后才登记，桥会写一条带模组名字的警告
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, (PlayerInteractEvent.RightClickItem e) -> {});
+            context.enqueueWork(() -> {
+                NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, (PlayerInteractEvent.RightClickItem e) -> {});
+                say("listening");
+            });
+        } else if (p.n() == 11) {
             context.enqueueWork((Runnable) () -> {
                 throw new IllegalStateException("late");
             });
@@ -167,6 +204,7 @@ public class PayloadsMod {
         // pong 的客户端处理器在这里登记，登记时包已经在了
         modBus.addListener((RegisterClientPayloadHandlersEvent e) -> {
             say("stage client");
+            lateClient = e;
             e.register(Pong.TYPE, (p, context) -> say("pong " + p.n() + " " + context.flow()));
             e.register(Echo.TYPE, HandlerThread.NETWORK,
                     (p, context) -> say("echo " + Minecraft.getInstance().isSameThread() + " " + Thread.currentThread().getName()));
@@ -196,8 +234,31 @@ public class PayloadsMod {
                 ClientPacketDistributor.sendToServer(new Wire(1, above), new Wire(2, above), new Wire(3, above));
             } else if (e.getLevel().getBlockState(e.getPos()).is(Blocks.DIRT)) {
                 ClientPacketDistributor.sendToServer(new Wire(10, above), new Wire(11, above));
+            } else if (e.getLevel().getBlockState(e.getPos()).is(Blocks.SAND)) {
+                ClientPacketDistributor.sendToServer(new Wire(30, above), new Wire(31, above));
+            } else if (e.getLevel().getBlockState(e.getPos()).is(Blocks.GRAVEL)) {
+                ClientPacketDistributor.sendToServer(new Wire(40, above));
+            } else if (e.getLevel().getBlockState(e.getPos()).is(Blocks.OAK_PLANKS)) {
+                ClientPacketDistributor.sendToServer(new Wire(50, above));
+            } else if (e.getLevel().getBlockState(e.getPos()).is(Blocks.GLASS)) {
+                tooLate(() -> late.playToServer(PayloadsMod.<Boom>type("rmc_test_payloads", "late"), Boom.CODEC, (p, context) -> say("bad handler")));
+                tooLate(() -> lateClient.register(Pong.TYPE, (p, context) -> say("bad handler")));
             }
         });
+    }
+
+    /** 登记的阶段过了还拿着的。 */
+    private static PayloadRegistrar late;
+    private static RegisterClientPayloadHandlersEvent lateClient;
+
+    /** "too late <异常> <是不是说阶段过了>" */
+    private static void tooLate(Runnable register) {
+        try {
+            register.run();
+            say("too late 没有抛异常");
+        } catch (RuntimeException e) {
+            say("too late " + e.getClass().getSimpleName() + " " + e.getMessage().endsWith("after registration phase."));
+        }
     }
 
     private static void register(RegisterPayloadHandlersEvent e) {
@@ -226,6 +287,7 @@ public class PayloadsMod {
         // 换版本、改成可选的，线程不变
         r.executesOn(HandlerThread.NETWORK).versioned("3").optional()
                 .playBidirectional(Wire.TYPE, Wire.CODEC, PayloadsMod::wireAtServer, PayloadsMod::wireAtClient);
+        late = r;
         // executesOn 给的是新的一份，r 还在主线程上
         r.playToServer(Main.TYPE, Main.CODEC, (p, context) -> say("main " + onServer())).playToClient(Echo.TYPE, Echo.CODEC);
     }

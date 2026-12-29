@@ -64,8 +64,8 @@ public final class ModLoading {
     /** 正在构造的模组登记的 DeferredRegister；不在构造时是 null。 */
     private static List<DeferredRegister<?>> pending;
 
-    /** 正在跑哪个模组的代码：登记到游戏总线的监听算它的。 */
-    private static String current;
+    /** 这条线程正在跑哪个模组的代码：登记到游戏总线的监听算它的。 */
+    private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
 
     private static final Map<String, Commit> READY = new HashMap<>();
     private static final Map<String, Content> CONTENT = new HashMap<>();
@@ -74,13 +74,14 @@ public final class ModLoading {
 
     /** 正在跑的模组的 id；不在模组代码里是 "?"。 */
     public static String current() {
-        return current == null ? "?" : current;
+        String mod = CURRENT.get();
+        return mod == null ? "?" : mod;
     }
 
     /** 开始跑这个模组的代码，返回之前是哪个。 */
     public static String enter(String mod) {
-        String before = current;
-        current = mod;
+        String before = CURRENT.get();
+        CURRENT.set(mod);
         return before;
     }
 

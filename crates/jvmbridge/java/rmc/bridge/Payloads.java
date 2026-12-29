@@ -12,6 +12,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
@@ -105,10 +106,16 @@ public final class Payloads {
 
     // ---- 登记 ----
 
+    /** 登记的阶段过了。 */
+    private static boolean done;
+
     @SuppressWarnings("unchecked")
     public static <T extends CustomPacketPayload> void register(CustomPacketPayload.Type<T> type, StreamCodec<?, T> codec, HandlerThread thread,
             IPayloadHandler<T> server, IPayloadHandler<T> client, PacketFlow flow, String version, boolean optional) {
         Identifier id = type.id();
+        if (done) {
+            throw new UnsupportedOperationException("Cannot register payload " + id + " after registration phase.");
+        }
         if (version.isBlank()) {
             throw new UnsupportedOperationException("Cannot register payload " + id + " with a blank version.");
         }
@@ -128,6 +135,9 @@ public final class Payloads {
     }
 
     public static <T extends CustomPacketPayload> void registerClient(CustomPacketPayload.Type<T> type, HandlerThread thread, IPayloadHandler<T> handler) {
+        if (done) {
+            throw new UnsupportedOperationException("Cannot register client-side handler for payload " + type.id() + " after registration phase.");
+        }
         Integer kind = BY_NAME.get(type.id());
         if (kind == null) {
             throw new IllegalArgumentException("Cannot register client handler for unknown payload type " + type);
@@ -144,6 +154,7 @@ public final class Payloads {
 
     /** 登记完了：发往客户端却没有处理器的，NeoForge 不让启动；桥只写错误，收到时丢掉。 */
     static void done() {
+        done = true;
         for (Kind k : KINDS) {
             if (k.goes(PacketFlow.CLIENTBOUND) && k.client == null) {
                 Native.log(2, "模组 " + k.mod + " 的网络包 " + k.id + " 没有客户端的处理器，收到时丢掉");
@@ -200,18 +211,25 @@ public final class Payloads {
         String before = ModLoading.enter(k.mod);
         try {
             Player player = server ? Callbacks.player(yaw, pitch) : Player.rmcCurrent();
-            Context context = new Context(k, server, player, Thread.currentThread());
+            Context context = new Context(k, server, player.rmcPerson(), Thread.currentThread(), Threads.session());
             IPayloadHandler<CustomPacketPayload> h = server ? k.server : k.client;
             if (h == null || h instanceof OnMain) {
                 run(k, payload != null ? payload : decode(kind, bytes), context);
                 return;
             }
-            // 解码也留给网络线程，和 NeoForge 一样
+            // 进程里传的，解码也留给网络线程
             (server ? TO_SERVER : TO_CLIENT).execute(() -> {
+                // 轮到时连接已经断了，照 Connection.channelRead0 不处理
+                if (context.closed()) {
+                    return;
+                }
+                String was = ModLoading.enter(k.mod);
                 try {
                     run(k, payload != null ? payload : decode(kind, bytes), context);
                 } catch (Throwable t) {
                     failed(k, t);
+                } finally {
+                    ModLoading.enter(was);
                 }
             });
         } catch (Throwable t) {
@@ -233,11 +251,29 @@ public final class Payloads {
         }
     }
 
-    /** home：引擎把包交来的那条线程，就是这一边的主线程。 */
-    private record Context(Kind kind, boolean server, Player player, Thread home) implements IPayloadContext {
+    /** home：引擎把包交来的那条线程，就是这一边的主线程。session：收到时开着的那次世界。 */
+    private record Context(Kind kind, boolean server, People.Person who, Thread home, Object session) implements IPayloadContext {
+        /** 收到包的那次世界已经关了；客户端连着别处时看不出来。 */
+        private boolean over() {
+            return this.server && this.session != Threads.session();
+        }
+
+        boolean closed() {
+            return this.who.gone() || this.over();
+        }
+
+        /** 现问：他可能重生过了。 */
+        @Override
+        public Player player() {
+            return this.who.now();
+        }
+
         @Override
         public void reply(CustomPacketPayload payload) {
-            send(this.server ? PLAYER : SERVER, this.server ? this.player : null, 0, 0, 0, 0, payload);
+            // 上一次世界的人不收下一次的包
+            if (!this.closed()) {
+                send(this.server ? PLAYER : SERVER, this.server ? this.player() : null, 0, 0, 0, 0, payload);
+            }
         }
 
         @Override
@@ -258,6 +294,10 @@ public final class Payloads {
             if (Thread.currentThread() == this.home) {
                 // 抛的异常照 NeoForge 穿过处理器，由 handle 写日志
                 return CompletableFuture.completedFuture(task.get());
+            }
+            if (this.over()) {
+                // 照 PacketProcessor.scheduleIfPossible：不能排进下一次的世界
+                throw new RejectedExecutionException("Server already shutting down");
             }
             Supplier<T> named = () -> {
                 String before = ModLoading.enter(this.kind.mod);
@@ -284,9 +324,11 @@ public final class Payloads {
         public void handle(CustomPacketPayload payload) {
             Integer other = BY_NAME.get(payload.type().id());
             if (other == null || !KINDS.get(other).goes(this.flow())) {
-                throw new UnsupportedOperationException("Payload " + payload.type().id() + " may not be handled here");
+                // NeoForge 还会断开，这里做不到
+                Native.log(2, "模组 " + this.kind.mod + " 转交的网络包 " + payload.type().id() + " 没有登记过，丢掉");
+                return;
             }
-            run(KINDS.get(other), payload, new Context(KINDS.get(other), this.server, this.player, this.home));
+            run(KINDS.get(other), payload, new Context(KINDS.get(other), this.server, this.who, this.home, this.session));
         }
     }
 }

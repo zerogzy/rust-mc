@@ -285,6 +285,99 @@ fn work_from_the_network_runs_on_the_client_thread() {
     assert!(said(&log.lines()).contains(&"wire client false CLIENT Netty Local IO #0".to_string()), "{:#?}", log.lines());
 }
 
+/// 等一毫秒。
+fn nap() {
+    std::thread::sleep(Duration::from_millis(1));
+}
+
+/// 网络线程上说的 "wire n …"。
+fn wire(n: u32) -> String {
+    format!("wire {n} false SERVER Netty Local IO #0")
+}
+
+// compat-bridge-payloads / 收发（正文照 NeoForge：世界关了，上一次的处理器交不进下一次的世界，排在后面的包不处理）
+#[test]
+fn work_from_a_closed_world_stays_out_of_the_next() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("sand");
+    t.ticks(1);
+    wait_for(&log, &wire(30), nap);
+    drop(t);
+    wait_for(&log, "gone", nap);
+    let mut t = Table::new(s);
+    wait_for(&log, "late RejectedExecutionException", nap);
+    t.run(TICK);
+    // 排在 30 后面的 31 轮到过了：这一次的世界里发的都处理完了
+    t.ask("dirt");
+    t.ticks(1);
+    wait_for(&log, &wire(11), nap);
+    let got = said(&log.lines());
+    assert!(!got.contains(&wire(31)), "上一次世界的包不该再处理：{got:#?}");
+    assert!(!got.iter().any(|l| l == "不该执行"), "{got:#?}");
+}
+
+// compat-bridge-payloads / 收发（正文照 `Connection.channelRead0`：人走了，还排着的包不处理）
+#[test]
+fn packets_of_someone_who_left_are_dropped() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("stone");
+    t.ticks(1);
+    wait_for(&log, &wire(1), nap);
+    s.hooks.riders().expect("桥登记过").left(sim::mob::PLAYER);
+    // 走了的人 Java 那边下一次回调时才收掉
+    t.ask("dirt");
+    t.ticks(1);
+    wait_for(&log, &wire(11), nap);
+    let got = said(&log.lines());
+    assert!(!got.contains(&wire(2)) && !got.contains(&wire(3)), "{got:#?}");
+}
+
+// compat-bridge-payloads / 收发（正文照 `ServerPayloadContext`：`player()` 现问；转交没登记过的包写日志，不抛异常）
+#[test]
+fn the_context_follows_the_player() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("gravel");
+    t.ticks(1);
+    wait_for(&log, "still here", nap);
+    assert_eq!(count_lines(&log.lines(), &["rmc_test_payloads:nobody"]), 1, "{:#?}", log.lines());
+    t.g.respawn();
+    t.g.spawned = true;
+    t.g.respawning = false;
+    // 重生事件下一刻才触发，新的对象再下一次进模组的代码时换上；这个模组不听每刻的事件，点一下
+    t.ticks(1);
+    t.ask("cobblestone");
+    wait_for(&log, "again true", nap);
+}
+
+// 网络线程上的处理器、它交的任务，都算在自己的模组头上（tasks.md 5.5）
+#[test]
+fn work_from_the_network_belongs_to_its_mod() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("oak_planks");
+    t.ticks(1);
+    wait_for(&log, "listening", || _ = t.run(TICK));
+    for (what, priority) in [("处理器", "（LOWEST）"), ("任务", "（HIGHEST）")] {
+        assert_eq!(count_lines(&log.lines(), &["模组 rmc_test_payloads 在启动以后才监听", priority]), 1, "{what}：{:#?}", log.lines());
+    }
+}
+
+// compat-bridge-payloads / 登记网络包（正文照 NeoForge：登记的阶段过了再登记，抛异常）
+#[test]
+fn registering_after_the_phase_throws() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let want = "too late UnsupportedOperationException true";
+    assert_eq!(t.ask("glass"), [want, want]);
+}
+
 // compat-bridge-payloads / 包的内容 / 字节和原版一样
 #[test]
 fn bytes_are_the_same_as_vanilla() {

@@ -14,8 +14,9 @@ public final class People {
     public static final class Person {
         /** 引擎给的编号；走了以后会给别人用。 */
         final int id;
-        private boolean gone;
-        private Player now;
+        // 网络线程也看
+        private volatile boolean gone;
+        private volatile Player now;
         private Player previous;
 
         private Person(int id) {
@@ -24,6 +25,11 @@ public final class People {
 
         boolean gone() {
             return this.gone;
+        }
+
+        /** 他现在的玩家对象，重生以后是新的。 */
+        Player now() {
+            return this.now;
         }
     }
 
