@@ -5256,10 +5256,8 @@ impl App {
             return; // 手被模组占着，开不了背包（Carry On 关掉容器界面）
         }
         let Some(g) = self.gui.as_mut() else { return };
+        // 旁观也打得开，看得到、动不了（原版 Minecraft.handleKeybinds 不看模式，服务端不办旁观的点击）
         let mode = self.camera.game.player.mode;
-        if mode == GameMode::Spectator {
-            return;
-        }
         self.camera.game.open_own();
         g.screen = Some(gui::screen::Screen::open(mode == GameMode::Creative, g.creative_tab, g.size, &self.options.recipe_book));
         self.camera.release_all();
