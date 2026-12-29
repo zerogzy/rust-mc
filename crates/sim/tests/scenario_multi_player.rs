@@ -100,6 +100,7 @@ fn person(n: u16, pos: DVec3) -> Env {
         held: None,
         off: None,
         worn: [None; 4],
+        look: DVec3::Z,
         aim: None,
         day: 6000.0,
         radius: 8,
