@@ -25,3 +25,7 @@ mod 是 `mods/vanilla_extra/tests/scenario/polar_bear.rs`，jar 是同目录的 
 | 北极熊的样子 | 站着和趴着 | client `jar_polar_bears_have_a_look` |
 
 自查时改掉的一处：冻洋的冰上一只也刷不出来，引擎的冰谁都不许站着生成，26.3 单给北极熊开了口子。
+
+## 变异检查
+
+`polar_bear.rs` 里找玩家的目标去掉「八格内有小熊」这个条件：`alone_it_minds_its_own_business` 失败，其余 129 条照过。已改回。
