@@ -643,10 +643,13 @@ fn a_prediction_leaves_the_server_alone() {
     p.set(MIDDLE, "side");
     let click = |p: &mut Party| p.click(PLAYER, MIDDLE, Some("stick"));
     assert_eq!(sided(&mut p, true, click), ["add=false ride=false", "click client"]);
+    // 坐下要到下一刻才算
+    p.tick();
     assert_eq!((p.sent(), p.vehicle(PLAYER)), (vec![], None), "没有发包，没有坐下");
     assert_eq!(sided(&mut p, false, click), ["add=true ride=true", "click server"], "服务端照做");
+    p.tick();
     assert_eq!(p.sent().into_iter().map(|s| s.1).collect::<Vec<_>>(), [note(9)]);
-    assert!(p.vehicle(PLAYER).is_some());
+    assert!(p.vehicle(PLAYER).is_some(), "服务端那一遍坐下了");
 }
 
 // compat-bridge-players / 发给指定的玩家（没有单独的场景，需求里写着"sendToPlayersNear 的除外、sendToPlayersTrackingEntity 的不发给自己
