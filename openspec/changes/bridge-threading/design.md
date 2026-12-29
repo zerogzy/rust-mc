@@ -31,7 +31,14 @@
 
 一条引擎线程进 Java 之前说明自己是哪一种：`Role::Server`、`Role::Client`。没说明的算 `Server`，和现在一样。附着时按身份选线程组：`Server` 用 `SidedThreadGroups.SERVER`；`Client` 用主线程组，原版的渲染线程也不在 `SidedThreadGroups` 里，`EffectiveSide` 把不在里面的都算客户端。
 
-已经附着的线程再换身份：先脱开再附着，Java 那边会是一个新的 `Thread` 对象，所以身份在这条线程第一次进 Java 之前说。`follows(bool)` 并进 `Role::Client`。
+已经附着的线程再换身份：先脱开再附着，Java 那边会是一个新的 `Thread` 对象，所以身份在这条线程第一次进 Java 之前说。
+
+`follows(bool)` 现在一个开关管两件事，换成 `Role::Client { beside: bool }`，两件分开：
+
+- **每刻的事件和模组的实体**（`event.rs` 的 `Kind::Tick`、`people::tick` 里的 `leads`、`seat.rs`）：是客户端就不发、不走，不管连的是哪个服务端。现在连着别的进程的服务器时 `follows` 是 false，客户端进程自己也发服务端的每刻事件，原版不会。
+- **玩家名册**（记住谁在、换世界、重生、有人离开，`people.rs` 和 `event.rs` 的 `bookkeeping`）：看 `beside`。服务端在同一个进程里时以服务端那条线程为准，客户端不动它；连着别的进程时这个进程里没有服务端，名册由客户端自己记，不然预测里的回调找不到玩家对象。
+
+服务端和客户端在同一条线程上时（单人关掉「服务端在自己的线程上」）仍是 `Role::Server`。
 
 `MinecraftServer.getRunningThread()` 是打开世界时服务端线程的 `Thread` 对象。
 
