@@ -243,7 +243,7 @@ impl crate::App {
         let look = cam.view.transpose().transform_vector3(Vec3::NEG_Z).as_dvec3();
         let [status, forced] = c.local.beside.as_ref().map_or([None, None], |b| b.load().map(Some));
         let light = self.streamer.light_at(feet.x, feet.y, feet.z);
-        let rate = &c.game.lv.tick;
+        let rate = &c.replica.level.tick_rate;
         let f = Facts {
             fps: self.fps_shown,
             limit,
@@ -259,7 +259,8 @@ impl crate::App {
             memory,
             tick_ms: status.map(|n| n as f32 / 1e6),
             tick_target: rate.millis_per_tick(),
-            sprinting: rate.is_sprinting(),
+            // 冲刺副本不知道
+            sprinting: c.game.lv.tick.is_sprinting(),
             frozen: rate.is_frozen(),
             stepping: rate.is_stepping(),
             traffic,
@@ -274,7 +275,7 @@ impl crate::App {
                 crate::options::CloudStatus::Fancy => "fancy-clouds ",
             },
             filtering: "None",
-            day: (c.game.time.now() / 24000.0).floor() as i64,
+            day: (c.replica.level.clock.now() / 24000.0).floor() as i64,
             biome: self.streamer.biome_at(feet).map(|b| b.name().to_owned()),
             light,
             raw_light: light.0.max(light.1),
