@@ -33,7 +33,7 @@
 
 ## D4 图案表
 
-启动时从官方 jar 读 `banner_pattern/*.json`（`asset_id`、`translation_key`）和 `tags/banner_pattern/**`。规则层不依赖图案存不存在：层里存图案 id 和颜色名。读不到 jar 时表是空的，旗帜只画底色。
+世界里用的贴图要在启动时登记，那时还没读资源，所以图案的名字写成代码里的一张表，用读 jar 的测试对着 `banner_pattern/*.json` 核对（名字、`asset_id`、`translation_key`）。规则层不依赖图案存不存在：层里存图案 id 和颜色名。表里没有的图案（数据包加的）不画那一层，别的层照画，记进 `debt.md`。
 
 ## D5 地图标记
 
