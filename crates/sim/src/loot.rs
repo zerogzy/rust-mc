@@ -982,7 +982,11 @@ impl JarLoot {
 impl Rules {
     /// 挖掉、炸掉方块掉什么：jar 的表，没有时用原有的表，再过修改器（design.md D6、D8）。
     pub(crate) fn block_loot(&self, c: Loot, radius: Option<f32>) -> Vec<Stack> {
-        let name = reg().block(c.block).name;
+        let own_name = reg().block(c.block).name;
+        // 贴墙的（火把、告示牌、旗帜、头颅、珊瑚扇）用立着的那种的表（`Blocks.wallVariant`）
+        let has = |n: &str| self.loot.contains_key(n) || self.jar_loot.blocks.contains_key(n);
+        let standing = (own_name.contains("wall_") && !has(own_name)).then(|| own_name.replacen("wall_", "", 1)).filter(|n| has(n));
+        let name = standing.as_deref().unwrap_or(own_name);
         if self.jar_loot.is_empty() {
             return self.table(name, c);
         }
@@ -994,7 +998,7 @@ impl Rules {
         }
         let table = own.cloned().unwrap_or_else(|| {
             let id = reg().block_ident(block);
-            format!("{}:blocks/{}", id.namespace(), id.path())
+            format!("{}:blocks/{}", id.namespace(), standing.as_deref().unwrap_or(id.path()))
         });
         let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new(), deaths: Deaths::default() };
         let list = match own {

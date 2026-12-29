@@ -1337,9 +1337,13 @@ impl Edits<'_> {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
         }
         if may_have_type(kind(id))
-            && crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_components)
-            && let Some(full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
+            && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
+            && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
+            if let Some(include) = t.ty.drops_components {
+                let kept = crate::components::patch(full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.comps = crate::components::patch_id(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+            }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
         }
         out

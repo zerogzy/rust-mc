@@ -139,6 +139,31 @@ impl BlockEntityData for Banner {
     }
 }
 
+/// `BannerBlockEntity.saveAdditional` 和 `BlockEntity.saveWithFullMetadata` 的 `components`。
+fn save_nbt(e: &BlockEntity, out: &mut Compound) {
+    let Some(b) = e.extra.get::<Banner>() else { return };
+    if !b.layers.is_empty() {
+        out.insert("patterns".into(), Nbt::List(b.layers.iter().map(Layer::write).collect()));
+    }
+    let rest = components::to_nbt(components::load(&b.rest));
+    if !rest.is_empty() {
+        out.insert("components".into(), Nbt::Compound(rest));
+    }
+}
+
+/// `BannerBlockEntity.loadAdditional`：有一层读不懂的整个当没有。
+fn load_nbt(e: &mut BlockEntity, c: &Compound) {
+    let Some(b) = e.extra.get_mut::<Banner>() else { return };
+    b.layers = match c.get("patterns") {
+        Some(Nbt::List(l)) => l.iter().map(Layer::read).collect::<Option<_>>().unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    b.rest = c.get("components").and_then(Nbt::as_compound).map_or(String::new(), |c| components::save(components::from_nbt(c)));
+}
+
+/// 旗帜的战利品表里 `copy_components` 抄哪几种（`data/minecraft/loot_table/blocks/white_banner.json`）。
+const DROPPED: [&str; 5] = ["minecraft:custom_name", "minecraft:item_name", "minecraft:tooltip_display", PATTERNS, "minecraft:rarity"];
+
 /// 旗帜物品（`BannerItem`）。
 struct BannerItem;
 
@@ -313,7 +338,7 @@ pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
         items.push(item);
     }
     // 原版没有格子；引擎最少 9 格，不当容器就谁也碰不到（design.md D1）
-    r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item).renders_block());
+    r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item).drops_components(&DROPPED).nbt(save_nbt, load_nbt).renders_block());
     let map = r.existing_item("minecraft:filled_map");
     r.behave(map, MapItem);
     for (name, rarity) in PATTERN_ITEMS {

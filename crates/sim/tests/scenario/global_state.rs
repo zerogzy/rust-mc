@@ -48,6 +48,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("client/src/bones.rs", "SHOP", SCREEN),
     ("client/src/bones.rs", "SKIN", SCREEN),
     ("client/src/border.rs", "TEXTURE", START),
+    ("client/src/cloth.rs", "POOL", SCREEN),
     ("client/src/conveyor.rs", "CACHE", CACHE),
     ("client/src/drawopts.rs", "PARTICLES", SCREEN),
     ("client/src/drawopts.rs", "WEATHER_RADIUS", SCREEN),

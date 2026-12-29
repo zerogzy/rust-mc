@@ -77,6 +77,16 @@ pub fn save(id: u32) -> String {
     if id == 0 { String::new() } else { Tag::Compound(crate::commands::item_nbt::write_patch(patch(id))).to_string() }
 }
 
+/// 补丁写成 NBT（`DataComponentPatch.CODEC`）。
+pub fn to_nbt(id: u32) -> crate::commands::nbt::Compound {
+    crate::commands::item_nbt::write_patch(patch(id))
+}
+
+/// NBT → 编号；读不懂的组件丢掉。
+pub fn from_nbt(c: &crate::commands::nbt::Compound) -> u32 {
+    patch_id(crate::commands::item_nbt::patch(c))
+}
+
 /// 存档里的样子 → 编号；读不懂的当没有。
 pub fn load(s: &str) -> u32 {
     parse(s).map_or(0, |(p, _)| patch_id(p))

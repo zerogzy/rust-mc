@@ -235,11 +235,13 @@ impl Maps {
         let at = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z));
         let (u0, v0, u1, v1) = (r.x as f32 * k, r.y as f32 * kv, (r.x + r.w) as f32 * k, (r.y + r.h) as f32 * kv);
         quad(out, [at(0.0, 128.0, -0.01), at(128.0, 128.0, -0.01), at(128.0, 0.0, -0.01), at(0.0, 0.0, -0.01)], [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], normal, light, [1.0; 4], [3, 0, 2, hand]);
+        // 原版一个标记往前 0.001、名字全在 -0.025；这里深度没那么细，隔 0.1，多了就挤在一起，总共不超过 1
+        let step = 0.1f32.min(1.0 / map.marks.len().max(1) as f32);
         let mut z = -0.12;
         let mut mark = |name: &str, [x, y]: [f32; 2], turn: u32| {
             let Some((tex, s)) = sprite(name) else { return };
             let d = *m * shift(x + 64.0, y + 64.0, z) * Mat4::from_rotation_z(turn as f32 * std::f32::consts::TAU / 16.0) * Mat4::from_scale(Vec3::splat(4.0)) * shift(-0.125, 0.125, 0.0);
-            z -= 0.1;
+            z -= step;
             let p = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| d.transform_point3(Vec3::new(x, y, 0.0)));
             quad(out, p, [[0.0, 0.0], [s[0], 0.0], s, [0.0, s[1]]], normal, light, [1.0; 4], [tex[0], tex[1], 2, hand]);
         };
@@ -263,14 +265,14 @@ impl Maps {
             let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
             gui.text(&mut cv, &name, 0.0, 0.0, 0xFFFF_FFFF, false);
             verts.solid.extend(cv.verts.iter().map(|v| EntityVertex {
-                pos: at.transform_point3(Vec3::new(v.pos[0], v.pos[1], -0.05)).to_array(),
+                pos: at.transform_point3(Vec3::new(v.pos[0], v.pos[1], -step / 2.0)).to_array(),
                 uv: [v.uv[0] * k, v.uv[1] * kv],
                 normal: normal.to_array(),
                 color: v.color,
                 light,
                 info: [3, 0, 2, hand],
             }));
-            z -= 0.1;
+            z -= step;
         }
     }
 
@@ -456,7 +458,7 @@ impl Scene<'_> {
         };
         let Some(look) = look else { return };
         let m = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * blockitem::display(&look.fixed, false);
-        match blockitem::paint_stack(&item, false, blockitem::At::Gui).filter(|p| p.colors.is_some()) {
+        match blockitem::paint_stack(&item, false, blockitem::At::Gui).filter(|p| p.colors.is_some() || !p.own.is_empty()) {
             Some(p) => blockitem::emit_paint(out, &p, &m, &Mat4::IDENTITY, lit, false),
             None => blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false),
         }

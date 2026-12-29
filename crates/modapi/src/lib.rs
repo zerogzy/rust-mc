@@ -272,7 +272,8 @@ pub use sim::rules::Recipe as BookRecipe;
 pub mod components {
     pub use sim::commands::nbt::{Compound, Tag};
     /// `load`、`save`：补丁的编号和存档里的 SNBT 互换。
-    pub use sim::components::{Patch, apply, get, load, patch, save};
+    /// `to_nbt`、`from_nbt`：和命令的 NBT 互换。
+    pub use sim::components::{Patch, apply, from_nbt, get, load, patch, save, to_nbt};
 }
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

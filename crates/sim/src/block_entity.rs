@@ -59,7 +59,16 @@ pub struct BlockEntityType {
     pub clone_item: Option<CloneItemFn>,
     /// 方块不画烘好的模型，只由渲染器画（`RenderShape.INVISIBLE`）。
     pub renders_block: bool,
+    /// 见 [`Self::drops_components`]；None = 全留。
+    pub drops_components: Option<&'static [&'static str]>,
+    /// 见 [`Self::nbt`]；没写的命令看不到自己的数据。
+    pub nbt: Option<(SaveNbtFn, LoadNbtFn)>,
 }
+
+/// 把方块实体自己的数据写进命令的 NBT。
+pub type SaveNbtFn = fn(&crate::level::BlockEntity, &mut crate::commands::nbt::Compound);
+/// 从命令的 NBT 读回来；没写的键回到默认值。
+pub type LoadNbtFn = fn(&mut crate::level::BlockEntity, &crate::commands::nbt::Compound);
 
 /// 照方块实体拿一个物品（`Block.getCloneItemStack`）：方块状态、这一格的方块实体。
 pub type CloneItemFn = fn(BlockId, Option<&crate::level::BlockEntity>) -> crate::item::Slot;
@@ -70,12 +79,24 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None, clone_item: None, renders_block: false }
+        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None, clone_item: None, renders_block: false, drops_components: None, nbt: None }
     }
 
     /// 中键和挖掉时掉的方块物品由 `f` 给（`getCloneItemStack` 加战利品表的 `copy_components`）。
     pub fn clone_item(mut self, f: CloneItemFn) -> Self {
         (self.clone_item, self.copies_components) = (Some(f), true);
+        self
+    }
+
+    /// 挖掉时掉的物品上只留这几种组件（战利品表里 `copy_components` 的 `include`）；中键不管。
+    pub fn drops_components(mut self, include: &'static [&'static str]) -> Self {
+        self.drops_components = Some(include);
+        self
+    }
+
+    /// 自己的数据在命令的 NBT 里怎么写、怎么读（`saveAdditional`、`loadAdditional` 加 `components`）。
+    pub fn nbt(mut self, save: SaveNbtFn, load: LoadNbtFn) -> Self {
+        self.nbt = Some((save, load));
         self
     }
 

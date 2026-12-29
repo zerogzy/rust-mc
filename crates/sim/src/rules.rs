@@ -53,7 +53,7 @@ pub struct Rules {
     compost: HashMap<BlockId, u8>,
     remain: HashMap<BlockId, BlockId>,
     tags: HashMap<String, Vec<BlockId>>,
-    loot: HashMap<String, Value>,
+    pub(crate) loot: HashMap<String, Value>,
     /// 斧头右键：方块名 → (变成, 声音)。
     pub(crate) axe: HashMap<String, (String, String)>,
     /// 模组 jar 的烧炼配方：（炉子的方块短名，物品）→（产出，刻数）（mod-recipes-loot design.md D2）。
@@ -659,15 +659,23 @@ impl Rules {
         Some((out, grid.iter().map(|g| g.map(|g| Box::from([g.id]) as Ids)).collect()))
     }
 
+    /// 合成一次以后每格留下什么（`CraftingRecipe.getRemainingItems`），和格子一一对应。
+    pub fn remaining(&self, grid: &[Slot]) -> Vec<Slot> {
+        let own = grid.iter().flatten().find_map(|s| crate::item_behavior::of(s.id)?.remaining_items(grid));
+        let left = |(i, s): (usize, &Slot)| {
+            let g = (*s)?;
+            own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).copied().flatten())
+        };
+        grid.iter().enumerate().map(left).collect()
+    }
+
     /// 合成一次：每格吃掉一个，桶之类的留下空桶。放不回格子的返回出来。
     pub fn consume(&self, grid: &mut [Slot]) -> Vec<Stack> {
         let mut spill = Vec::new();
-        let items: Vec<Stack> = grid.iter().flatten().copied().collect();
-        let own = items.iter().find_map(|s| crate::item_behavior::of(s.id)?.remaining_items(grid));
-        for (i, s) in grid.iter_mut().enumerate() {
+        let left = self.remaining(grid);
+        for (s, left) in grid.iter_mut().zip(left) {
             let Some(g) = *s else { continue };
             *s = g.with(g.count - 1);
-            let left = own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).copied().flatten());
             if let Some(r) = left {
                 match s {
                     None => *s = Some(r),

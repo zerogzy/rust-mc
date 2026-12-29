@@ -168,6 +168,32 @@ impl BlockEntities {
         Ok(true)
     }
 
+    /// `p` 这一格现在是不是只由渲染器画的方块。
+    fn stands(&mut self, p: IVec3, yes: bool) {
+        let col = (p.x >> 4, p.z >> 4);
+        if yes {
+            let list = self.bare.entry(col).or_default();
+            if !list.contains(&p) {
+                list.push(p);
+            }
+        } else if let Some(list) = self.bare.get_mut(&col) {
+            list.retain(|q| *q != p);
+        }
+    }
+
+    /// 自己刚放下、服务端还没说的（原版客户端放下时就建好方块实体）：先照手里那件画，服务端发来的会换掉它，
+    /// 不认的话方块换回去，这一份就对不上、不画了。
+    pub fn foresee(&mut self, list: impl IntoIterator<Item = (IVec3, BlockEntity)>, block_at: impl Fn(IVec3) -> BlockId) {
+        for (p, data) in list {
+            let block = block_at(p);
+            // 已经有的是服务端说的：点它一下也会在预测里建一份空的
+            if sim::block_entity::renders_block(block) && self.get(p).is_none() {
+                self.map.insert(p, Held { block, data: Arc::new(data), fits: true });
+                self.mark(vec![p]);
+            }
+        }
+    }
+
     /// 方块改了：再看一遍那几格对不对得上。
     pub fn changed(&mut self, changes: &[Change], chunks: &impl Columns) {
         for change in changes {
@@ -187,8 +213,9 @@ impl BlockEntities {
                     continue;
                 }
             };
-            for (p, _) in blocks {
+            for (p, id) in blocks {
                 let p = IVec3::from(*p);
+                self.stands(p, sim::block_entity::renders_block(*id));
                 if let Some(h) = self.map.get_mut(&p) {
                     h.fits = fits(chunks, p, h.block);
                     self.mark(vec![p]);

@@ -215,8 +215,16 @@ pub fn layered(base: u32, layers: &[modapi::client::special_model::TintedLayer])
     if layers.is_empty() {
         return base;
     }
-    let list: Vec<(u32, u32)> = layers.iter().filter_map(|l| Some((sprite(l.texture)?, l.color))).collect();
-    crate::cloth::layered(base, &list)
+    crate::cloth::layered(base, &tinted(layers))
+}
+
+fn tinted(layers: &[modapi::client::special_model::TintedLayer]) -> Vec<(u32, u32)> {
+    layers.iter().filter_map(|l| Some((sprite(l.texture)?, l.color))).collect()
+}
+
+/// 物品上叠好图案的那张图，给画图标的用。
+pub fn layered_image(m: &modapi::client::special_model::SpecialModel) -> Option<Vec<u8>> {
+    crate::cloth::image(sprite(m.base)?, &tinted(&m.layers))
 }
 
 /// 一张图里的坐标换成它那一层里的：`size` 是图占这一层的几分之几（32×32 的图放在 64×64 的层里是一半）。

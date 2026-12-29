@@ -140,7 +140,7 @@ pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Pain
 pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
     let mut p = modded(s, worn).or_else(|| paint_base(s.id, s.tag, at))?;
     if let Some(m) = special_of(s) {
-        p.own = special_quads(&m);
+        p.own = special_quads(&m, |base| crate::modworld::layered(base, &m.layers));
     }
     Some(p)
 }
@@ -150,9 +150,10 @@ pub fn special_of(s: &sim::item::Stack) -> Option<modapi::client::special_model:
     modapi::client::special_model::SpecialModels::of(&crate::hooks::shared())?.get(s)
 }
 
-fn special_quads(m: &modapi::client::special_model::SpecialModel) -> Vec<Quad> {
+/// `full`：底图的编号 → 叠好图案的编号。
+pub fn special_quads(m: &modapi::client::special_model::SpecialModel, full: impl Fn(u32) -> u32) -> Vec<Quad> {
     let Some(base) = crate::modworld::sprite(m.base) else { return Vec::new() };
-    let full = crate::modworld::layered(base, &m.layers);
+    let full = full(base);
     // 明暗按面自己的朝向（SHADE = 6 以上）
     m.faces.iter().map(|f| Quad { pos: f.corners, uv: f.uv, layer: if f.layered { full } else { base }, flags: 7 << qflag::SHADE, tint: 0xFF_FFFF, pad: 0 }).collect()
 }

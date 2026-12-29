@@ -189,6 +189,8 @@ pub struct Visuals {
     pub looks: Vec<Look>,
     /// 状态 → looks 下标。
     pub of_state: Vec<u32>,
+    /// 不进区块网格的状态原来的 looks 下标（见 [`Self::hide`]）。
+    pub hidden: crate::fast::Map<BlockId, u32>,
     /// 状态 → 粒子贴图层（BIG 位同上）和染色。
     pub particle: Vec<(u32, u32)>,
     /// 和 registry().items 一一对应。
@@ -411,6 +413,7 @@ pub fn fallback() -> Visuals {
         models: Vec::new(),
         looks,
         of_state,
+        hidden: Default::default(),
         particle: vec![(0, 0xffffff); r.states.len()],
         items: vec![ItemLook::default(); r.items.len()],
         skip: skip_table(),
@@ -445,13 +448,16 @@ impl Visuals {
         self.leaf_tints[crate::reg().state(id).block as usize]
     }
 
-    /// 这些状态不画模型（`RenderShape.INVISIBLE`）；破坏粒子、物品的样子不变。
+    /// 这些状态不画模型（`RenderShape.INVISIBLE`）；破坏粒子、物品的样子不变。原来的样子记在 `hidden` 里。
     pub fn hide(&mut self, states: impl Iterator<Item = BlockId>) {
         let none = self.looks.iter().position(|l| matches!(l, Look::None)).unwrap_or_else(|| {
             self.looks.push(Look::None);
             self.looks.len() - 1
         });
-        states.for_each(|id| self.of_state[id as usize] = none as u32);
+        for id in states {
+            let was = std::mem::replace(&mut self.of_state[id as usize], none as u32);
+            self.hidden.entry(id).or_insert(was);
+        }
     }
 
     #[inline]

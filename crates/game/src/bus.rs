@@ -69,7 +69,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
         }
         match c {
             Cmd::Give(s) => {
-                let left = inv.add(s, false);
+                // Inventory.add：创造模式放不下的直接没了
+                let left = inv.add(s, p.mode == sim::player::GameMode::Creative);
                 if let Some(s) = s.with(left) {
                     lv.events.push(Ev::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }

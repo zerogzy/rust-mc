@@ -1518,6 +1518,7 @@ pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<Flui
         models: out.models,
         looks,
         of_state,
+        hidden: Default::default(),
         particle,
         items: item_looks,
         skip: visual::skip_table(),

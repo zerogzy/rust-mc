@@ -77,12 +77,10 @@ pub fn layered(base: u32, layers: &[(u32, u32)]) -> u32 {
     CLOTH | i as u32
 }
 
-/// 合好的那张图，给在 CPU 上画图标的用。
-pub fn pixels(layer: u32) -> Option<Arc<Vec<u8>>> {
-    if layer & BIG != 0 || layer & CLOTH == 0 {
-        return None;
-    }
-    pool().as_ref()?.slots.get((layer & !CLOTH) as usize).map(|s| s.px.clone())
+/// 同 [`layered`]，直接要图、不占格子：图标画好就存着了，不能赶上格子满就存成没有图案的。
+pub fn image(base: u32, layers: &[(u32, u32)]) -> Option<Vec<u8>> {
+    let big = pool().as_ref()?.big.clone();
+    compose(&big, &(base, layers[..layers.len().min(MAX_LAYERS)].to_vec()))
 }
 
 /// 贴图编号 → `EntityVertex.info` 的前两项，和四个角在那张贴图里的坐标。
@@ -115,7 +113,7 @@ pub fn begin(atlas: &mut Atlas) {
     let p = p.get_or_insert_default();
     p.frame += 1;
     if p.rects.is_empty() {
-        p.rects = (0..SLOTS).map(|_| atlas.add_raw(SIDE, SIDE, vec![0; (SIDE * SIDE * 4) as usize])).collect();
+        p.rects = (0..SLOTS).map(|_| atlas.reserve(SIDE, SIDE)).collect();
     }
 }
 
@@ -177,8 +175,8 @@ mod tests {
             p.slots.len() as u32 - 2
         };
         let uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
-        for i in [from, from + 1] {
-            let want = pixels(CLOTH | i).unwrap();
+        for (i, c) in [(from, 1), (from + 1, 2)] {
+            let want = Arc::new(flat([c, 0, 0, 255]));
             let (info, at) = place(CLOTH | i, uv);
             assert_eq!(info, [3, 0]);
             for t in [[0, 1, 2], [2, 3, 0]] {

@@ -108,10 +108,13 @@ impl Icons {
             (l.texture.0, l.color).hash(&mut h);
         }
         let s = *s;
-        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
-            Some(p) => me.render_look(&p, n),
-            None => Canvas::new(n, n).px,
-        })
+        let draw = |me: &Self, n| {
+            let p = blockitem::paint_stack(&s, false, blockitem::At::Gui)?;
+            // 不看世界里用的格子有没有空
+            let own = blockitem::special_quads(m, |_| crate::cloth::CLOTH);
+            Some(me.render_with(&blockitem::Paint { own, ..p }, n, crate::modworld::layered_image(m)))
+        };
+        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| draw(me, n).unwrap_or_else(|| Canvas::new(n, n).px))
     }
 
     /// 样子跟着 tag 走的物品（沉浸工程的岩芯样本）：由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
@@ -166,6 +169,11 @@ impl Icons {
     }
 
     fn render_look(&self, p: &blockitem::Paint, s: u32) -> Vec<u8> {
+        self.render_with(p, s, None)
+    }
+
+    /// `cloth`：叠好图案的那张图，不在贴图数组里。
+    fn render_with(&self, p: &blockitem::Paint, s: u32, cloth: Option<Vec<u8>>) -> Vec<u8> {
         let mut cv = Canvas::new(s, s);
         let look = p.look;
         let sf = s as f32;
@@ -189,8 +197,6 @@ impl Icons {
         mats.extend(p.shown.iter().map(|x| m * x.2));
         let nms: Vec<glam::Mat3> = mats.iter().map(|m| glam::Mat3::from_mat4(*m).inverse().transpose()).collect();
         let mut glass = Vec::new();
-        // 叠好的旗面不在贴图数组里
-        let cloth = p.own.iter().find_map(|q| crate::cloth::pixels(q.layer));
         let fluids: Vec<world::visual::Quad> = p.fluids.iter().flat_map(|&(f, r, t)| blockitem::quads(f).map(move |q| blockitem::fill(q, r, t))).collect();
         let shown = p.shown.iter().enumerate().flat_map(|(i, s)| blockitem::quads(s.0).map(move |q| (q, s.1, 1 + i)));
         let base: Vec<world::visual::Quad> = if !p.own.is_empty() { p.own.clone() } else { blockitem::quads(look).map(|q| if p.spice.is_empty() { *q } else { blockitem::marked(q, &p.spice) }).collect() };
