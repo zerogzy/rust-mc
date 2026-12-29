@@ -46,21 +46,36 @@
 
 ### Requirement: 来不及时任务往后放
 
-照 `MinecraftServer.shouldRun`。这一刻的时间已经用完时，排进来不到 3 刻的任务 SHALL 留到以后，超过 3 刻的 SHALL 执行，不让一直忙的服务器永远不办。
+照 `MinecraftServer.runServer`、`haveTime`、`shouldRun`。每走完一刻 SHALL 至少留一刻的时长办任务，已经晚了也一样；冲刺（`/tick sprint`）时不留。这段时间用完以后，排进来不到 3 刻的任务 SHALL 留到以后，超过 3 刻的 SHALL 执行。
 
 #### Scenario: 一直忙
 
 - **WHEN** 测试世界每一刻都超时，第 10 刻排进一个任务
-- **THEN** 任务在第 14 刻执行，前面几刻没有执行
+- **THEN** 任务在第 10 刻走完、第 11 刻之前执行
+
+#### Scenario: 冲刺着
+
+- **WHEN** 世界在冲刺，第 10 刻排进一个任务
+- **THEN** 任务在第 14 刻走完以后执行，前面几刻没有执行
 
 ### Requirement: 服务器停了以后交任务
 
-照 `MinecraftServer.scheduleExecutables`、`executeIfPossible`。服务器停了以后，`execute` SHALL 在调用的线程上当场执行；`executeIfPossible` SHALL 抛 `RejectedExecutionException`。
+照 `MinecraftServer.scheduleExecutables`、`executeIfPossible`。服务器停了以后，`execute` SHALL 在调用的线程上当场执行；`executeIfPossible` SHALL 抛 `RejectedExecutionException`。关世界时 SHALL 先办完这之前排着的，再算停了，然后才存盘；服务端出错停下的也算停了。
 
 #### Scenario: 停了以后
 
 - **WHEN** 世界关上以后，测试模组的线程调 `execute` 和 `executeIfPossible`
 - **THEN** 前一个在这条线程上执行了，后一个抛 `RejectedExecutionException`
+
+#### Scenario: 关之前排着的
+
+- **WHEN** 单人世界里排着 3 个任务时退出世界
+- **THEN** 3 个都在服务端线程上执行了，之后才存盘
+
+#### Scenario: 出错停下
+
+- **WHEN** 单人的服务端出错停下，测试模组的线程调 `server.submit(...)` 并等结果
+- **THEN** 当场在这条线程上执行，不会一直等
 
 ### Requirement: 任务里读写世界
 
