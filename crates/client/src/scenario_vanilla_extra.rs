@@ -192,6 +192,18 @@ fn drawn_bows_show_on_others() {
     });
 }
 
+// player-bow / 拉弓的样子 / 视野收窄：自己这边预测出来的那份也得知道在拉弓
+#[test]
+fn the_drawing_client_knows_it() {
+    installed(here!("the_drawing_client_knows_it"), || {
+        let mut d = super::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Creative, "minecraft:bow");
+        d.p.x_rot = -30.0; // 朝天，别点着地
+        d.press_and_hold(5);
+        assert_eq!((d.p.holding, d.p.drawing_bow), (1, true), "拉着");
+        assert!(d.p.held_for >= 3, "拉了 {} 刻", d.p.held_for);
+    });
+}
+
 // vanilla-extra / 存档 / 存了再读
 #[test]
 fn saved_mobs_come_back_the_same() {
