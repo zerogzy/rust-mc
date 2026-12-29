@@ -120,7 +120,12 @@ pub fn build_pools(topo: &Topology) -> Pools {
     let tick = rayon::ThreadPoolBuilder::new()
         .num_threads(fast_threads)
         .thread_name(|i| format!("tick-{i}"))
-        .start_handler(move |_| pin_current_thread(&t, &t.performance))
+        .start_handler(move |_| {
+            pin_current_thread(&t, &t.performance);
+            // 走刻的线程要等每条帮手都停下：机器忙的时候，帮手做到一半被别的程序换下去，一刻就要多等几十毫秒
+            #[cfg(windows)]
+            win::raise_priority();
+        })
         .build()
         .expect("创建 tick 线程池失败");
     Pools { tick, fast, background, fast_threads, background_threads }
@@ -130,7 +135,9 @@ pub fn build_pools(topo: &Topology) -> Pools {
 mod win {
     use super::Topology;
     use windows_sys::Win32::System::SystemInformation::{GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION};
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetThreadSelectedCpuSets};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentThread, SetThreadPriority, SetThreadSelectedCpuSets, THREAD_PRIORITY_ABOVE_NORMAL,
+    };
 
     pub fn topology() -> Option<Topology> {
         unsafe {
@@ -167,6 +174,14 @@ mod win {
             let performance = sets.iter().filter(|s| s.1 == top).map(|s| s.0).collect();
             let efficiency = sets.iter().filter(|s| s.1 != top).map(|s| s.0).collect();
             Some(Topology { performance, efficiency, detected: true })
+        }
+    }
+
+    /// 当前线程的优先级提一档。
+    pub fn raise_priority() {
+        // SAFETY: 句柄是当前线程的伪句柄。失败了只是照旧，不用管。
+        unsafe {
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
         }
     }
 
