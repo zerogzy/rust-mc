@@ -4311,20 +4311,13 @@ impl App {
         renderer.sync();
         let done = renderer.done();
         let mut shot = renderer.take_shot();
+        if shot.as_ref().is_some_and(|s| self.accept_shot(s)) {
+            shot = None;
+        }
         if let Some(p) = self.packs_play.as_mut().filter(|p| p.takes())
             && let Some(s) = shot.take()
         {
             p.take(s);
-        }
-        if let Some(s) = &shot
-            && let Some(path) = self.accept_play.as_mut().and_then(|p| p.frame())
-        {
-            // 存好了才改成这个名字，看到文件就是完整的
-            let part = path.with_extension("part");
-            if let Err(e) = write_shot(&part, s).and_then(|()| Ok(std::fs::rename(&part, &path)?)) {
-                eprintln!("截图没存上：{e}");
-            }
-            shot = None;
         }
         if let Some(shot) = shot {
             if self.args.ui_test.is_some()
