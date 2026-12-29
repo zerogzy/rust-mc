@@ -247,6 +247,48 @@ fn 模组的容器() {
     });
 }
 
+// block-entity-sync / 模组画的方块实体都给客户端 / 放在地上的背包
+#[test]
+fn 放在地上的背包() {
+    crate::testkit::with_mods(concat!(module_path!(), "::放在地上的背包"), &[&sophisticatedbackpacks::MOD], || {
+        use sophisticatedbackpacks::packs::{colors, with_colors};
+        let mut s = world();
+        let (at, name) = (IVec3::new(9, 40, 3), "sophisticatedbackpacks:iron_backpack");
+        let pack = with_colors(Stack::named(name, 1).expect("有这件背包"), [0xB02E26, 0xFED83D]);
+        assert_ne!(colors(&pack), colors(&Stack::named(name, 1).unwrap()), "前提：染过色");
+        let mut items = vec![None; 9];
+        items[0] = Some(pack);
+        let placed = BlockEntity { items, ..Default::default() };
+        put(&mut s, at, id(name), placed.clone());
+        join(&mut s);
+        assert_eq!(held(&s, at), Some(&placed), "渲染器照第一格画，空的就什么也看不见");
+    });
+}
+
+// block-entity-sync / 模组画的方块实体都给客户端 / 有渲染器的都登记了
+#[test]
+fn 有渲染器的都登记了() {
+    crate::testkit::in_child(concat!(module_path!(), "::有渲染器的都登记了"), || {
+        // 有的模组登记方块时就要读自带的标签：先装资源
+        let mut jars = modjar::Jars::empty();
+        for id in modlist::OPTIONAL {
+            if let Some(files) = modlist::resources(id) {
+                jars.add_bundled(id, files);
+            }
+        }
+        modjar::install(jars).expect("装得上自带的资源");
+        let mods = modlist::selected(Some(modlist::OPTIONAL)).expect("自带的模组都在名单里");
+        let rules = modtest::RulesDir::new();
+        let env = sim::hooks::Env { rules_dir: rules.path().to_path_buf() };
+        let hooks = sim::hooks::build_all(&mods, &env).and_then(|b| b.install()).unwrap_or_else(|e| panic!("装不上模组：{e}"));
+        let all = modapi::client::block_entity::BlockEntityRenderers::of(&hooks).expect("有登记渲染器的模组");
+        let ids: std::collections::BTreeSet<&str> = all.ids().collect();
+        assert!(ids.contains("sophisticatedbackpacks:backpack") && ids.contains("farmersdelight:stove"), "前提：模组装上了：{ids:?}");
+        let bad: Vec<_> = ids.into_iter().filter(|i| sim::block_entity::is_synced(i) != Some(true)).collect();
+        assert!(bad.is_empty(), "登记了渲染器，却没说要给客户端（`synced`），画出来是空的：{bad:?}");
+    });
+}
+
 // block-entity-sync / 对不上方块的不给画面 / 方块比数据晚到
 #[test]
 fn 方块比数据晚到() {
