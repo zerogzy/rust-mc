@@ -20,11 +20,11 @@
 
 ### D2 共用的表 `sim::enchantment`
 
-`Enchantments`：按 id 排好的一列（`Holder` 的编号就是下标，附魔台的提示要用）加标签。每一条留着原始的 json，和解析好的说明、最高等级、花费、权重、铁砧花费、能附的物品、互斥、格子。由 `Commands` 在读完数据包时建一次，放在 `Arc` 里；`Level` 和客户端各拿一份 `Arc`。
+`Enchantments`：排好的一列（`Holder` 的编号就是下标，附魔台的提示要用）加标签。每一条留着原始的 json，和解析好的说明、最高等级、花费、权重、铁砧花费、能附的物品、互斥、格子。由 `Commands` 在读完数据包时建一次，放在 `Arc` 里；`Level` 和客户端各拿一份 `Arc`。
 
 `commands/loot/ench.rs` 里的 `Enchantment` 挪过来，战利品、命令、以后的附魔台用同一个解析函数和同一个 `select`（`EnchantmentHelper.selectEnchantment`）。
 
-次序：原版是注册表的编号，数据包载入时按 id 的字典序登记（`RegistryDataLoader` 用的 `FileToIdConverter` 列出的是有序表），这里同样按完整 id 排。
+次序：原版是注册表的编号，数据包载入时按 `Identifier.compareTo` 登记（`ResourceManagerRegistryLoadTask.load` 里 `sorted(Entry.comparingByKey())`）：先比路径，再比命名空间，所以 `a:zap` 排在 `minecraft:sharpness` 后面。这里同样排；`enchant_randomly` 没写 `options` 时从全部里抽，也照这个次序。
 
 ### D3 同步
 
