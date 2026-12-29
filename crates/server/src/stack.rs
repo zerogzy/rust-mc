@@ -206,7 +206,8 @@ pub fn read(i: &ItemStack) -> Result<Read, CodecError> {
     Ok(out)
 }
 
-fn slot(r: &mut ByteReader) -> Result<Slot, CodecError> {
+/// 读 [`plain`] 写的一格，可以是空的；带着内容的不收。
+pub(crate) fn slot(r: &mut ByteReader) -> Result<Slot, CodecError> {
     let i = ITEM_STACK.decode(r)?;
     if i.is_empty() { Ok(None) } else { one(&i, None).map(Some) }
 }

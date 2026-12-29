@@ -3,7 +3,7 @@
 
 use super::monster::EquipmentSlot;
 use super::{Kind, Mob, Tie};
-use crate::item::Stack;
+use crate::item::Slot;
 use glam::{DVec3, IVec3};
 
 /// 一项状态的值。
@@ -12,6 +12,8 @@ pub enum Datum {
     Int(i32),
     Float(f32),
     Cell(Option<IVec3>),
+    /// 一件物品，连组件、磨损一起（头上的旗帜有图案）。
+    Item(Slot),
 }
 
 /// 每项的编号，也是线上的编号。
@@ -44,7 +46,7 @@ pub mod item {
     pub const SPUR: usize = 20;
     /// 身上有火焰。
     pub const FIRE: usize = 21;
-    /// 手里、身上六格各是什么物品（次序照 `EquipmentSlot::ALL`），0 = 空着。
+    /// 手里、身上六格各是什么物品（次序照 `EquipmentSlot::ALL`）。
     pub const GEAR: usize = 22;
     pub const COUNT: usize = GEAR + 6;
 }
@@ -60,6 +62,7 @@ pub fn blank() -> Items {
     for k in [item::POST] {
         i[k] = Datum::Cell(None);
     }
+    i[item::GEAR..].fill(Datum::Item(None));
     i
 }
 
@@ -137,7 +140,7 @@ impl Mob {
         i[item::SPUR] = Int(spur.1 as i32);
         i[item::FIRE] = Int(self.on_fire() as i32);
         for (k, s) in self.gear().iter().enumerate() {
-            i[item::GEAR + k] = Int(s.map_or(0, |s| s.id as i32));
+            i[item::GEAR + k] = Item(*s);
         }
         i
     }
@@ -181,8 +184,7 @@ impl Mob {
         self.spur = (0, int(item::SPUR) as u16);
         self.fire = int(item::FIRE) as i16;
         for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
-            let id = int(item::GEAR + k) as world::BlockId;
-            self.set_item_slot(slot, (id != world::AIR).then(|| Stack::new(id, 1)));
+            self.set_item_slot(slot, if let Datum::Item(s) = i[item::GEAR + k] { s } else { None });
         }
     }
 
