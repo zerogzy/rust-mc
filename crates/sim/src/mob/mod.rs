@@ -183,6 +183,8 @@ pub struct Mob {
     gaze: u8,
     look: f32,
     look_left: u8,
+    /// 头上次停在哪、停了几刻（[`Self::follow_head`]）。
+    steady: (f32, u8),
     /// 立起来的进度；扇翅膀。
     pub stand: f32,
     pub stand_o: f32,
@@ -364,9 +366,34 @@ impl Mob {
     /// 和原版一样两边都算）：身体一刻转 24 度，头只转 10 度，掉头时头会落在后面，嵌进身体。
     pub fn hold_head(&mut self) {
         let off = wrap(self.head - self.yaw);
-        if (self.pos - self.old).with_y(0.0).length_squared() > 2.500_000_3e-7 && off.abs() > MAX_HEAD_YAW {
+        if self.shifted() && off.abs() > MAX_HEAD_YAW {
             self.head = self.yaw + off.clamp(-MAX_HEAD_YAW, MAX_HEAD_YAW);
         }
+    }
+    /// 这一刻横着挪过（`BodyRotationControl.isMoving`）。
+    fn shifted(&self) -> bool {
+        (self.pos - self.old).with_y(0.0).length_squared() > 2.500_000_3e-7
+    }
+    /// 这一刻身体该朝哪，移动之后算（`BodyRotationControl.clientTick`）。走着的朝走的方向，头收在两侧；站着的跟着头：
+    /// 头转过 15 度就收到 75 度以内，停了 10 刻以后再用 10 刻转到和头对齐。只在服务端算，客户端照包里的朝向。
+    fn follow_head(&mut self) -> f32 {
+        if self.shifted() {
+            self.hold_head();
+            self.steady = (self.head, 0);
+            return self.yaw;
+        }
+        let most = if wrap(self.head - self.steady.0).abs() > 15.0 {
+            self.steady = (self.head, 0);
+            MAX_HEAD_YAW
+        } else {
+            self.steady.1 = self.steady.1.saturating_add(1);
+            if self.steady.1 <= 10 {
+                return self.yaw;
+            }
+            MAX_HEAD_YAW * (1.0 - ((self.steady.1 - 10) as f32 / 10.0).min(1.0))
+        };
+        let off = wrap(self.head - self.yaw);
+        if off.abs() <= most { self.yaw } else { self.head - off.clamp(-most, most) }
     }
     /// 副本走一刻的动作：先 [`Self::remember`]，挪到 pos，算出翅膀和腿。和 `Mobs::tick_one` 里的次序一样，
     /// 标志位、死没死、摞没摞着要先换成这一刻的（openspec 变更 entity-sync D3）。
@@ -1467,7 +1494,11 @@ impl Mobs {
         if turn % 10 == 0 {
             self.hazards(w, m);
         }
-        m.hold_head();
+        let yaw = m.follow_head();
+        // 头上摞着别的生物的不转（`notCarryingMobPassengers`）
+        if yaw != m.yaw && !self.list.iter().any(|o| o.on == m.id) {
+            m.yaw = yaw;
+        }
         let d = m.legs();
         m.moved += d * 0.6;
         if m.moved > m.next_step && m.on_ground {

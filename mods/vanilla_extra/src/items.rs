@@ -1,6 +1,6 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
-//! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`
+//! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`
 //! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
 
 use modapi::{BlockCtx, Cmd, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Registrar, ReleaseUse, Stack, bow_power_for_time};
@@ -62,5 +62,9 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     let arrow = r.item("arrow", ItemProps::of());
     r.combat_tab_accept(bow);
     r.combat_tab_accept(arrow);
+    // 只有物品，扔不出去（vanilla-extra-enderman debt.md）
+    let pearl = r.item("ender_pearl", ItemProps::of().stacks_to(16));
+    r.vanilla_tab_accept("tools_and_utilities", pearl);
+    r.vanilla_tab_accept("ingredients", pearl);
     bow
 }

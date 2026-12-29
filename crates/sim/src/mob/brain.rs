@@ -373,11 +373,8 @@ impl Mobs {
 
     pub(super) fn face(&mut self, m: &mut Mob, yaw: f32, pitch: f32, step: u16) {
         let k = step as f32;
-        // 站着时头扭过头了，身子跟着转
-        if m.goal.is_none() && !m.parked() && wrap(yaw - m.yaw).abs() > 45.0 {
-            m.yaw = turn(m.yaw, yaw, 8.0 * k);
-        }
-        let want = m.yaw + wrap(yaw - m.yaw).clamp(-75.0, 75.0);
+        // 有路要走才把头收在身体两侧（`LookControl.clampHeadRotationToBody`）；站着的身体跟着头转，见 `Mob::follow_head`
+        let want = if m.goal.is_some() { m.yaw + wrap(yaw - m.yaw).clamp(-75.0, 75.0) } else { yaw };
         m.head = turn(m.head, want, 10.0 * k);
         m.pitch += (pitch.clamp(-40.0, 40.0) - m.pitch).clamp(-10.0 * k, 10.0 * k);
     }

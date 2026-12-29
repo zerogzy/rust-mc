@@ -70,20 +70,21 @@ fn size_survives_a_save() {
 fn slimes_hop_to_the_player() {
     let (mut g, _rules) = scene(MIDNIGHT);
     let id = sized(&mut g, 2, 10.0);
-    let (mut hops, mut slid, mut up) = (0, 0.0f64, false);
+    let (mut hops, mut slid, mut up, mut down) = (0, 0.0f64, false, 0);
     for _ in 0..600 {
         let a = g.mobs.get(id).unwrap().clone();
         g.mob_ticks(1);
         let b = g.mobs.get(id).unwrap();
-        // 前后两刻都踩着地：站着等下一跳，不往前滑
-        if a.on_ground && b.on_ground {
-            slid += (b.pos - a.pos).with_y(0.0).length();
+        // 落地时还带着点冲劲，地面每刻留 0.546，6 刻以后就站定了：等下一跳的时候不往前走
+        down = if b.on_ground { down + 1 } else { 0 };
+        if down > 6 {
+            slid = slid.max((b.pos - a.pos).with_y(0.0).length());
         }
         hops += (a.on_ground && !b.on_ground) as u32;
         up |= b.pos.y > 64.5;
         if !g.struck.is_empty() {
             assert!(hops >= 3 && up, "跳了 {hops} 下");
-            assert!(slid < 0.5, "在地上滑了 {slid:.2} 格");
+            assert!(slid < 0.01, "站着等的时候一刻滑了 {slid:.3} 格");
             return;
         }
     }
@@ -92,7 +93,7 @@ fn slimes_hop_to_the_player() {
 
 // vanilla-extra-slime-bat / 史莱姆跳着走 / 摔下来
 #[test]
-fn slimes_do_not_break_their_legs() {
+fn slimes_take_fall_damage() {
     let (mut g, _rules) = scene(NOON);
     g.prey = false;
     let id = sized(&mut g, 4, 6.0);
@@ -100,7 +101,8 @@ fn slimes_do_not_break_their_legs() {
     (m.pos.y, m.old.y) = (m.pos.y + 10.0, m.pos.y + 10.0);
     g.mob_ticks(60);
     let m = g.mobs.get(id).unwrap();
-    assert!(m.pos.y < 66.0 && m.health == 16.0, "y {} 血 {}", m.pos.y, m.health);
+    // 标签 `fall_damage_immune` 里只有岩浆怪：10 格减 3 格，7 点
+    assert!(m.pos.y < 66.0 && m.health == 9.0, "y {} 血 {}", m.pos.y, m.health);
     assert!(heard(&g, "entity.slime.squish") > 0, "落地的声音");
 }
 

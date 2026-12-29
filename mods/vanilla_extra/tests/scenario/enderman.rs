@@ -85,6 +85,8 @@ fn arrows_never_land() {
     let mut moved = 0;
     for _ in 0..20 {
         let id = put(&mut g, "enderman", 8.0);
+        // 生物认得有哪些玩家要先走一刻
+        g.mob_ticks(1);
         let (i, from) = (g.mobs.find(id).unwrap(), g.mobs.get(id).unwrap().pos);
         assert!(!g.mobs.hurt_from(&g.world, i, 6.0, Cause::PlayerArrow, sim::mob::PLAYER, None, 0.0), "箭不算打中");
         let m = g.mobs.get(id).unwrap();
@@ -175,6 +177,8 @@ fn griefing_off_keeps_the_ground() {
     assert!(g.lv.game_rules.set(sim::gamerules::Rule::MOB_GRIEFING, 0));
     g.world.grass = true;
     let id = put(&mut g, "enderman", 8.0);
+    // 走远了也不消失
+    g.mobs.get_mut(id).unwrap().set(flag::KEEP, true);
     for _ in 0..2000 {
         step(&mut g);
     }
