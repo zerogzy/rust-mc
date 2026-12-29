@@ -53,7 +53,8 @@ pub fn block_with(out: &mut Verts, id: BlockId, seed: IVec3, m: Mat4, light: [f3
     let v = visuals();
     let mut quads: Vec<&world::visual::Quad> = Vec::new();
     // 摆在世界里只由渲染器画的（旗帜），单独画这个方块时还用烘好的（`BuiltInBlockModels`）
-    match v.hidden.get(&id).map_or_else(|| v.look(id), |&i| &v.looks[i as usize]) {
+    let look = v.baked_look(id);
+    match look {
         Look::None => return,
         Look::Cube(_) => {
             // 整块的方块没有四边形表，用物品模型（摆法一样）
@@ -68,7 +69,7 @@ pub fn block_with(out: &mut Verts, id: BlockId, seed: IVec3, m: Mat4, light: [f3
             (nb[b.axis() * 2], nb[b.axis() * 2 + 1]) = (id, id);
             world::branch::mesh(b, nb, [false; 6], v.branches, |q| quads.push(&v.quads[q as usize]), |_| {});
         }
-        Look::Parts { .. } => v.pick_models(id, seed.x, seed.y, seed.z, |k| quads.extend(v.models[k as usize].iter().map(|e| &v.quads[e.quad as usize]))),
+        Look::Parts { .. } => v.pick_models_of(look, id, seed.x, seed.y, seed.z, |k| quads.extend(v.models[k as usize].iter().map(|e| &v.quads[e.quad as usize]))),
     }
     for q in quads {
         let m = turn(q).map_or(m, |t| m * t);
