@@ -14,7 +14,7 @@
 # 现有的例外是找不到文件时直接返回、不报错的 reads_every_gun，在 CI 上跑等于空跑，所以也归本机。
 # 清单里的名字、包和当前代码对不上（改名、删掉、别的包里也有同名的）时脚本报错退出，免得有测试两半都没跑。
 #
-# -Ci 的 cargo 命令都带 --workspace；-Local 只点名清单里的包（-p），不编用不着的：本机那一半的时间几乎全是编译。
+# -Ci 的 cargo 命令都带 --workspace；-Local 只点名用得着的包（-p，见 Get-PackageArgs）：本机那一半的时间几乎全是编译。
 # 每步都带 --no-fail-fast，前面的测试程序失败也接着跑完，最后汇总；带 --locked，Cargo.lock 没提交时直接失败。
 
 #Requires -Version 7
@@ -88,8 +88,12 @@ function Invoke-Cargo([string]$Step, [string[]]$CargoArgs, [switch]$Must) {
         $failed.Add("$Step（退出码 $LASTEXITCODE）")
     }
 }
-# 拼 cargo 的 -p 参数。
-function Get-PackageArgs([string[]]$Packages) { foreach ($n in ($Packages | Sort-Object -Unique)) { '-p'; $n } }
+# 拼 -Local 的 -p 参数：有本机测试的包，加上 $featurePkgs。
+# cargo 按这次点名的包合并依赖的特性。只点有测试的包，几步各合并出一份，serde 这类底层库和依赖它们的全部 crate 每步都要重编。
+# $featurePkgs 是要到那些特性的包，每步都带上，合并出来就和 --workspace 一样，几步共用一份。漏了只会编得慢，不影响结果；
+# 核对办法：RUSTC_BOOTSTRAP=1 cargo test <参数> --unit-graph -Z unstable-options，和 --workspace 的比 features。
+$featurePkgs = 'account_server', 'bench_hooks', 'client', 'modtest', 'server', 'shaderpack'
+function Get-PackageArgs([string[]]$Packages) { foreach ($n in ($Packages + $featurePkgs | Sort-Object -Unique)) { '-p'; $n } }
 # 编出选中的测试程序，逐个列出测试名：每个测试一条，带包名（pkg）和测试名（name）。
 function Get-Tests([string]$Step, [string[]]$Select) {
     $built = Invoke-Cargo $Step (@('test', '--locked') + $Select + @('--no-run', '--message-format', 'json-render-diagnostics')) -Must
