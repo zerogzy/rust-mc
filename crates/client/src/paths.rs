@@ -83,11 +83,6 @@ impl Dirs {
         self.game.join("cache")
     }
 
-    /// 登录的账号（令牌在里面，不进 git）。
-    pub fn account(&self) -> PathBuf {
-        self.game.join("account.json")
-    }
-
     /// 服务器列表和认过的证书指纹放的目录（multiplayer-screens）。
     pub fn multiplayer(&self) -> PathBuf {
         self.game.clone()
@@ -196,10 +191,6 @@ pub fn shader_packs() -> PathBuf {
 
 pub fn cache() -> PathBuf {
     dirs().cache()
-}
-
-pub fn account() -> PathBuf {
-    dirs().account()
 }
 
 pub fn multiplayer() -> PathBuf {

@@ -237,8 +237,7 @@ fn offline_uuid_ignores_the_one_sent_by_client() {
 #[test]
 fn invalid_name_is_rejected() {
     let protocols = protocols();
-    // 空的、17 个字符、含空格、中文是场景写明的；其余照原版 StringUtil.isValidPlayerName（码点 ≤32 或 ≥127 都不行）。
-    let names = ["", "a2345678901234567", "a b", " ab", "a\tb", "a\u{7f}b", "石头"];
+    let names = ["", "a2345678901234567", "a b", " ab", "a\tb", "a\u{7f}b", "石\u{3000}头", "石\u{200b}头", "§c石头"];
     for kind in NETWORK {
         let mut server = server(kind, &protocols, 20);
         for name in names {
@@ -263,6 +262,20 @@ fn invalid_name_is_rejected() {
         wait_no_connections(&mut server);
         assert!(server.events.is_empty(), "{kind:?}");
         assert!(!client.joined(), "{kind:?}");
+    }
+}
+
+/// 能力 net-protocol / 需求「登录」 / 场景「中文名字」
+#[test]
+fn chinese_name_joins() {
+    let protocols = protocols();
+    for kind in ALL {
+        for name in ["小明", "一二三四五六七八九十一二三四五六", "@\"'\\/:*?<>|"] {
+            let mut server = server(kind, &protocols, 20);
+            let mut client = client(&server, kind, &protocols, name);
+            join(&mut server, &mut client);
+            assert_eq!(client.inner.profile(), Some(&GameProfile::offline(name)), "{kind:?}");
+        }
     }
 }
 

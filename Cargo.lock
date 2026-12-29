@@ -58,6 +58,7 @@ dependencies = [
  "hyper-util",
  "lettre",
  "png 0.17.16",
+ "protocol",
  "pulldown-cmark",
  "rcgen",
  "redb",
@@ -71,6 +72,7 @@ dependencies = [
  "time",
  "tokio",
  "tokio-rustls",
+ "unicode-general-category",
  "ureq",
  "yaml-rust2",
 ]
@@ -3816,6 +3818,7 @@ version = "0.1.0"
 dependencies = [
  "net",
  "ring",
+ "unicode-general-category",
  "world",
 ]
 
