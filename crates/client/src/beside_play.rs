@@ -9,22 +9,19 @@
 //! - `lan`：接着用命令对局域网开放，暂停菜单开着世界照走，截图。
 //! - `display`：接着召唤三种展示实体，改掉文字的那个，截图（openspec 变更 net-display）。
 //! - `posteffect`：再加上反色的后处理效果，截图。
-//! - `mobs`：几种动物背对着要去的地方放下，掉头横着走过去，走到面前时截图；逐刻打印步幅、头离身体多少度。
-//! - `mobs-turn`：同上，在它们掉头时截图。
+//! - `mobs`：接着放下几种动物，看它们掉头、走路，连拍（`herd_view.rs`）。
 //!
-//! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端（`mobs` 只在放动物时去一次）。世界在临时目录（`rmc-test-` 开头），做完就删。
+//! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
 //! 出过错时截完图以退出码 1 退出。
 
 use crate::App;
 use crate::options::Act;
-use glam::{DVec3, IVec3};
-use sim::mob::Kind;
+use glam::IVec3;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use world::AIR;
 
-const VIEWS: [&str; 10] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect", "mobs", "mobs-turn"];
+const VIEWS: [&str; 9] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect", "mobs"];
 const WORLD: &str = "rmc-test-beside";
 /// 一步最多等多久。
 const LIMIT: Duration = Duration::from_secs(60);
@@ -41,8 +38,6 @@ const SETTLE: Duration = Duration::from_secs(4);
 const FAR: IVec3 = IVec3::new(256, 64, -8);
 /// 站在哪一格上挖。
 const FLOOR: IVec3 = IVec3::new(0, 63, 0);
-/// `mobs` 放哪几种；没装模组的跳过。
-const HERD: [&str; 6] = ["cow", "sheep", "chicken", "wolf", "betteranimalsplus:deer", "betteranimalsplus:brownbear"];
 
 pub(crate) struct BesidePlay {
     what: String,
@@ -50,10 +45,6 @@ pub(crate) struct BesidePlay {
     since: Instant,
     /// 暂停菜单打开时副本里的世界时间。
     time: i64,
-    /// `mobs`：放下的动物，各自头离身体最多几度。
-    herd: Vec<(u32, f32)>,
-    /// 服务端放好一只说一只的编号。
-    told: Option<Receiver<u32>>,
     pub(crate) errors: u32,
 }
 
@@ -90,7 +81,7 @@ pub(crate) fn clean() {
 impl App {
     pub(crate) fn beside_play_start(&mut self) {
         let Some(what) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("beside:")) else { return };
-        let mut p = BesidePlay { what: what.into(), step: 0, since: Instant::now(), time: 0, herd: Vec::new(), told: None, errors: 0 };
+        let mut p = BesidePlay { what: what.into(), step: 0, since: Instant::now(), time: 0, errors: 0 };
         if !VIEWS.contains(&what) {
             eprintln!("线程试玩：没有 {what}，只有 {VIEWS:?}");
             p.errors = 1;
@@ -260,7 +251,20 @@ impl App {
                     false => Ok(Go::Again),
                 }
             }
-            (2, "mobs" | "mobs-turn") => self.beside_herd(p),
+            (2, "mobs") => {
+                self.say_line("/time set noon");
+                self.say_line("/tp @s 0.5 64 0.5 180 12");
+                Ok(Go::Next)
+            }
+            (3, "mobs") => {
+                if self.film.is_none() {
+                    let tell = self.herd_start();
+                    if let Some(b) = &self.camera.local.beside {
+                        b.post(move |g, _| crate::herd_view::place(g, 64.0, &tell));
+                    }
+                }
+                Ok(if self.herd_step()? { Go::Next } else { Go::Again })
+            }
             (2, "lan") => {
                 self.say_line("/publish");
                 Ok(Go::Next)
@@ -282,53 +286,5 @@ impl App {
             }
             _ => Ok(Go::Shot),
         }
-    }
-
-    /// `mobs`、`mobs-turn`：第一次放下动物，以后每刻看副本里的。
-    fn beside_herd(&mut self, p: &mut BesidePlay) -> Result<Go, String> {
-        let now = self.camera.replica.level.game_time;
-        if let Some(told) = &p.told {
-            // 放好了会说各是几号；画面这边不等它
-            p.herd.extend(told.try_iter().map(|id| (id, 0.0)));
-        } else {
-            for line in ["/time set noon", "/tp @s 0.5 64 0.5 180 12"] {
-                self.say_line(line);
-            }
-            let kinds: Vec<Kind> = HERD.iter().filter_map(|n| Kind::named(n)).collect();
-            let from = if p.what == "mobs-turn" { -1.5 } else { -4.5 };
-            let Some(b) = &self.camera.local.beside else { return Ok(Go::Again) };
-            let (tell, told) = channel();
-            b.post(move |g, _| {
-                let herd = &mut g.mobs;
-                for (i, k) in kinds.into_iter().enumerate() {
-                    let at = DVec3::new(from + (i % 2) as f64 * 1.5, 64.0, -3.5 - i as f64 * 1.3);
-                    let id = herd.spawn(k, at, false, false);
-                    let m = herd.list.last_mut().expect("刚放下的");
-                    // 要去东边，先朝西
-                    (m.yaw, m.yaw_o, m.head, m.head_o) = (90.0, 90.0, 90.0, 90.0);
-                    (m.goal, m.pace) = (Some(at + DVec3::X * 12.0), 1.0);
-                    let _ = tell.send(id);
-                }
-            });
-            p.told = Some(told);
-        }
-        if now == p.time || p.herd.is_empty() {
-            return Ok(Go::Again);
-        }
-        p.time = now;
-        let (mut line, mut arrived) = (format!("线程试玩：第 {now} 刻"), false);
-        for (i, (id, most)) in p.herd.iter_mut().enumerate() {
-            let Some(m) = self.camera.replica.entities.mob(*id) else { continue };
-            let off = ((m.head - m.yaw + 180.0).rem_euclid(360.0) - 180.0).abs();
-            *most = most.max(off);
-            line += &format!("；{} x {:.2} 这刻走 {:.3} 步幅 {:.2} 身体 {:.0} 头偏 {off:.0}", m.kind.spec().name, m.pos.x, m.pos.x - m.old.x, m.stride, m.yaw);
-            arrived |= i == 0 && if p.what == "mobs-turn" { (m.yaw - 90.0).abs() > 100.0 } else { m.pos.x > -0.5 };
-        }
-        println!("{line}");
-        if !arrived {
-            return Ok(Go::Again);
-        }
-        println!("线程试玩：头离身体最多（度）{:?}", p.herd.iter().map(|h| h.1.round()).collect::<Vec<_>>());
-        Ok(Go::Shot)
     }
 }
