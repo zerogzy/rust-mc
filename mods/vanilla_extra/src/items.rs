@@ -1,19 +1,66 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`
-//! 改动：玩家还不能拉弓（debt.md），弓只有耐久和当燃料的刻数。
+//! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
 
-use modapi::{ItemProps, Registrar};
+use modapi::{BlockCtx, Cmd, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
 /// 弓的物品名。
 pub const BOW: &str = "minecraft:bow";
 /// 箭的物品名。
 pub const ARROW: &str = "minecraft:arrow";
 
-pub fn register(r: &mut Registrar) {
+/// `ARROW_ONLY`。原版看标签 `#arrows`，引擎只有这一种箭。
+fn is_arrow(s: &Stack) -> bool {
+    s.name() == "arrow"
+}
+
+/// 照抄 net/minecraft/world/item/BowItem.java、ProjectileWeaponItem.java。
+struct BowItem;
+
+impl ItemBehaviour for BowItem {
+    fn use_item(&self, _: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
+        if !u.creative() && u.projectile(is_arrow).is_none() {
+            return InteractionResult::Fail;
+        }
+        u.start_using(72000)
+    }
+
+    fn release_using(&self, r: &mut ReleaseUse) {
+        let pow = bow_power_for_time(r.used() as i32);
+        if pow < 0.1 {
+            return;
+        }
+        let offhand = r.player().holding == 2;
+        let creative = r.creative();
+        r.cmd(Cmd::edit_mobs(move |cx| {
+            let at = cx.items.projectile(is_arrow);
+            if at.is_none() && !creative {
+                return;
+            }
+            let Some(arrow) = modapi::reg().item(ARROW) else { return };
+            if !creative && let Some(s) = at.and_then(|i| cx.items.slots.get_mut(i)) {
+                *s = s.and_then(|s| s.with(s.count - 1));
+            }
+            let pickup = if creative { Pickup::CreativeOnly } else { Pickup::Allowed };
+            cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
+            let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
+            if !creative {
+                cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| s.wear(1));
+            }
+            let pitch = 1.0 / (cx.edits.lv.float() * 0.4 + 1.2) + pow * 0.5;
+            cx.edits.lv.sound_at(cx.player.pos, "entity.arrow.shoot", 1.0, pitch);
+        }));
+    }
+}
+
+/// 返回弓。
+pub fn register(r: &mut Registrar) -> ItemKey {
     // Item.Properties().cookingFuel(COOKING_TIME_WOOD_ITEMS_SMALL).durability(384)
     let bow = r.item("bow", ItemProps::of().durability(384).cooking_fuel(300));
+    r.behave(bow, BowItem);
     let arrow = r.item("arrow", ItemProps::of());
     r.combat_tab_accept(bow);
     r.combat_tab_accept(arrow);
+    bow
 }

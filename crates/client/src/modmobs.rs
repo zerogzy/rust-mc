@@ -276,7 +276,7 @@ impl ModMobs {
         if let Some(eyes) = renderer.eyes_layer(&state) {
             put(renderer.model(&state), eyes, [1.0; 3], true);
         }
-        renderer.submit_custom(&state, verts, base, light);
+        crate::gui::held_by(m.using_item(), || renderer.submit_custom(&state, verts, base, light));
         count
     }
 

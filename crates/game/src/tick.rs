@@ -258,6 +258,9 @@ impl Game {
                 knock_back(p, from, 0.4);
             }
         }
+        for (damage, from, who, by) in out.duel {
+            crate::rivals::arrow(self, w, (damage, from), who, by);
+        }
         for (who, ticks) in out.ignite {
             if let Some(p) = self.body_of_mut(who) {
                 p.ignite(ticks);

@@ -35,6 +35,11 @@ impl PlayerItems {
         Self { slots, selected, armor: [None; 4], carried: None, extra: Default::default(), hands_busy: false }
     }
 
+    /// `Player.getProjectile`：先副手，再主手，再从第一格往后，第一叠 `supported` 的在哪一格。
+    pub fn projectile(&self, supported: impl Fn(&Stack) -> bool) -> Option<usize> {
+        [Self::OFFHAND, self.selected].into_iter().chain(0..36).find(|&i| self.slots.get(i).copied().flatten().is_some_and(|s| supported(&s)))
+    }
+
     /// 主手那一叠（`getSelectedItem`）。
     pub fn selected_stack(&self) -> Option<Stack> {
         self.slots[self.selected]
