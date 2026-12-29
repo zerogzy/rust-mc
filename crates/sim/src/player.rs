@@ -208,6 +208,8 @@ pub struct Player {
     pub holding: u8,
     /// 按住了几刻；不发给别人。
     pub held_for: u32,
+    /// 按住用着的是弓：视野跟着拉弓收窄（`AbstractClientPlayer.getFieldOfViewModifier`）；不发给别人。
+    pub drawing_bow: bool,
     pub boost: u32,
     /// 张着鞘翅飞了多少刻，0 = 没在飞。
     pub gliding: u32,
@@ -332,6 +334,7 @@ impl Player {
             scoping: 0,
             holding: 0,
             held_for: 0,
+            drawing_bow: false,
             boost: 0,
             gliding: 0,
             wing: WING_REST,
@@ -800,6 +803,9 @@ impl Player {
             target *= 1.1;
         }
         target *= (self.movement_speed_attribute() / WALKING_SPEED + 1.0) / 2.0;
+        if self.drawing_bow {
+            target *= 1.0 - (self.held_for as f32 / 20.0).min(1.0).powi(2) * 0.15;
+        }
         self.fov_modifier = (self.fov_modifier + (target - self.fov_modifier) * 0.5).clamp(0.1, 1.5);
     }
 

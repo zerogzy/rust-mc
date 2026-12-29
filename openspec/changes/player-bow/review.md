@@ -23,6 +23,7 @@ mod 是 `mods/vanilla_extra/tests/scenario/player_bow.rs`，client 是 `crates/c
 | | 创造模式射的 | mod `creative_arrows_are_for_creative` |
 | | 物品栏满了 | mod `full_inventory_leaves_it` |
 | 拉弓的样子 | 三张贴图 | `client/bow.rs` 里的 `frames_change_at_13_and_18` |
+| | 视野收窄 | mod `drawing_narrows_the_view` |
 | | 别人看得见、骷髅的弓 | client `drawn_bows_show_on_others`；两臂举弓看下面的截图 |
 
 规格之外多测的：打别的玩家、规则 `pvp` 关着打不伤（mod `hits_other_players`，sim `world_rules_table`）。
@@ -31,4 +32,4 @@ mod 是 `mods/vanilla_extra/tests/scenario/player_bow.rs`，client 是 `crates/c
 
 对过 26.3 的 `BowItem.use`、`releaseUsing`、`Player.getProjectile`、`ProjectileWeaponItem.shoot`、`AbstractArrow.tryPickup`、`playerTouch`、`FirstPersonHandsAndItemsRenderer` 的 `BOW`、`HumanoidModel` 的 `BOW_AND_ARROW`。对不上的写在 `debt.md`。
 
-原来打算记进 `debt.md` 的「骷髅、别人的弓不跟着拉」一眼就看得出，补上了。
+原来打算记进 `debt.md` 的「骷髅、别人的弓不跟着拉」一眼就看得出，补上了。看连拍时发现拉弓视野不收窄，也补上了。
