@@ -5306,6 +5306,7 @@ name = "vanilla_extra"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "game",
  "glam",
  "modapi",
  "modjar",

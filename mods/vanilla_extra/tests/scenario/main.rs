@@ -4,5 +4,6 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod player_bow;
 mod vanilla_extra;
 mod vanilla_extra_jar;
