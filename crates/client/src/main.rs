@@ -789,8 +789,8 @@ struct App {
     first_present: Option<Instant>,
     load_done: Option<f32>,
     bench: BenchPhase,
-    /// `--bench-view` 从哪一点开始。
-    bench_from: Option<glam::DVec3>,
+    /// `--bench-view` 开始时脚在哪、俯仰多少。
+    bench_from: Option<(glam::DVec3, f32)>,
     title_timer: Instant,
     title_frames: u32,
     startup_ms: f32,
@@ -4577,6 +4577,10 @@ impl App {
     }
 
     fn finish_bench(&mut self, secs: f32, st: gfx::TerrainStats) {
+        if !self.bench_view_held() {
+            eprintln!("跑分视角：镜头被挪走了，这次不算");
+            std::process::exit(1);
+        }
         let mut parts = std::collections::BTreeMap::new();
         if let Some(Ok((stages, modules))) = self.renderer.as_mut().map(|r| r.timings()) {
             parts.extend(gfx::STAGES.iter().map(|n| n.to_string()).zip(stages));

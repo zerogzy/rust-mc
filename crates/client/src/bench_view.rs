@@ -31,7 +31,7 @@ fn deep_enough(name: &str, depth: i32) -> bool {
 }
 
 /// 脚站在哪、朝哪看。
-fn find(t: &Terrain, view: &str) -> Result<(DVec3, f32, f32), String> {
+pub(crate) fn find(t: &Terrain, view: &str) -> Result<(DVec3, f32, f32), String> {
     let name = view.split('-').next().unwrap_or(view);
     let pitch = if view.ends_with("-down") { 90.0 } else { 0.0 };
     let half = STEP * N as i32 / 2;
@@ -66,17 +66,23 @@ impl App {
         let Some(view) = self.args.bench_view.clone() else { return Ok(()) };
         if self.args.start.is_none() {
             let (at, yaw, pitch) = find(self.streamer.terrain(), &view)?;
-            self.camera.game.place(at, yaw, pitch);
+            // 服务端在自己的线程上时，位置归它定，开世界时已经让它放好了（`beside::Plan::open`）
+            if !self.camera.remote() {
+                self.camera.game.place(at, yaw, pitch);
+            }
+            if self.camera.game.player.pos.distance(at) > 0.5 {
+                return Err(format!("该站在 {at}，却在 {}", self.camera.game.player.pos));
+            }
         }
         let p = &self.camera.game.player;
         println!("跑分视角 {view}：种子 {}，脚在 {:.1} {:.1} {:.1}，朝向 {} {}", self.seed, p.pos.x, p.pos.y, p.pos.z, p.y_rot, p.x_rot);
-        self.bench_from = Some(p.pos);
+        self.bench_from = Some((p.pos, p.x_rot));
         Ok(())
     }
 
     /// 测了 `t` 秒时镜头在哪、朝哪。
     pub(crate) fn bench_view_frame(&mut self, view: &str, t: f32) {
-        let from = self.bench_from.unwrap_or(self.camera.game.player.pos);
+        let Some((from, _)) = self.bench_from else { return };
         let p = &mut self.camera.game.player;
         match view {
             "sea-turn" => p.x_rot = 90.0 * swing(t),
@@ -86,6 +92,13 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// 不动的那几种，测完镜头还在不在原处：被挪走了，量的就是别的地方。
+    pub(crate) fn bench_view_held(&self) -> bool {
+        let (Some(view), Some((from, pitch))) = (&self.args.bench_view, self.bench_from) else { return true };
+        let p = &self.camera.game.player;
+        matches!(view.as_str(), "sea-turn" | "dive") || p.pos.distance(from) < 0.5 && (p.x_rot - pitch).abs() < 0.5
     }
 }
 
