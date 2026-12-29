@@ -1,8 +1,10 @@
 package net.minecraft.world.entity.player;
 
 import java.util.OptionalInt;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
@@ -60,23 +62,42 @@ public abstract class Player extends LivingEntity implements ContainerUser {
         return this == People.current();
     }
 
-    /** 服务端和客户端的预测共用这一个玩家对象，世界跟着现在是哪一边走。 */
-    @Override
-    public Level level() {
-        return Sides.level();
+    /** 客户端的玩家，或者在预测里（两边在同一条线程上时共用一个对象）。 */
+    private boolean client() {
+        return this.person.client() || Sides.client();
     }
 
-    /** 坐没坐着由服务端说，预测里不改两边共用的这一份。 */
+    @Override
+    public Level level() {
+        return this.client() ? ClientLevel.INSTANCE : ServerLevel.INSTANCE;
+    }
+
+    /** 坐没坐着由服务端说，客户端不改。 */
     @Override
     public boolean startRiding(Entity entityToRide, boolean force, boolean sendEventAndTriggers) {
-        return !Sides.client() && super.startRiding(entityToRide, force, sendEventAndTriggers);
+        return !this.client() && super.startRiding(entityToRide, force, sendEventAndTriggers);
     }
 
     @Override
     public void stopRiding() {
-        if (!Sides.client()) {
+        if (!this.client()) {
             super.stopRiding();
         }
+    }
+
+    /** 客户端的看服务端的他。 */
+    @Override
+    public Entity getVehicle() {
+        if (!this.person.client()) {
+            return super.getVehicle();
+        }
+        Player p = People.onServer(this);
+        return p == null ? null : p.getVehicle();
+    }
+
+    @Override
+    public boolean isPassenger() {
+        return this.getVehicle() != null;
     }
 
     @Extra

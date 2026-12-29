@@ -1079,6 +1079,7 @@ fn a_following_thread_does_not_replace_the_players() {
                 clones
             },
         );
-        assert_eq!(clones, [format!("clone {}", jia[0])], "前提：客户端那边真的触发了重生，甲还是原来的对象");
+        assert!(clones.len() == 1 && clones[0].starts_with("clone p"), "前提：客户端那边真的触发了重生：{clones:?}");
+        assert_ne!(clones[0], format!("clone {}", jia[0]), "客户端的甲是它自己的对象，不是服务端的（bridge-threading design.md D9）");
     });
 }

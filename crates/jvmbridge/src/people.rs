@@ -1,8 +1,8 @@
 //! 现在办的是谁的事（openspec 变更 bridge-players）。Java 那边每个玩家一份玩家对象、菜单（`rmc.bridge.People`），座位记在这里。
 //! 换人只在这边记一笔，下一次进 JVM 之前才告诉 Java（[`sync`]），没有回调就不为它进 JVM。
 //!
-//! 服务端和客户端可能各在一条线程上（openspec 变更 bridge-threads）：现在是谁每条线程各记各的，Java 那边只有一份，
-//! 所以从 [`sync`] 到这次调用结束别的线程等着。
+//! 服务端和客户端可能各在一条线程上（openspec 变更 bridge-threads、bridge-threading）：现在是谁每条线程各记各的，Java 那边
+//! 两边各有一份玩家对象和菜单。换世界、重生、走人只有服务端知道，两边各记一笔，各在自己下一次进 Java 之前照做。
 
 use crate::context::{self, World};
 use crate::vm::{self, Held};
@@ -49,19 +49,38 @@ pub fn nums(p: &Player) -> [f64; 12] {
 
 /// 全部线程共用的。
 struct People {
-    /// Java 那边现在是谁。拿着 [`Held`] 才改。
-    java: u32,
     /// 见过的人的名字，和他最近一次的样子。
     names: Vec<(u32, String, Option<Seen>)>,
-    /// 走了、Java 那边还没收掉的。
+    /// 服务端的、客户端的，见 [`side`]。
+    sides: [Side; 2],
+}
+
+/// Java 那边的一份（`rmc.bridge.Side`），和还没告诉它的事。
+struct Side {
+    /// 它现在是谁。拿着 [`Held`] 才改。
+    java: u32,
+    /// 它那里有谁的玩家对象。
+    met: Vec<u32>,
+    /// 走了、它还没收掉的。
     gone: Vec<u32>,
     /// 重生、进世界以后还没换的玩家对象：旧的停在哪。
     replace: Vec<(u32, DVec3)>,
-    /// 换了世界，Java 那边上一个世界的方块实体、菜单、实体还没清（compat-bridge-3 design.md D3）。
+    /// 换了世界，上一个世界的方块实体、菜单、实体还没清（compat-bridge-3 design.md D3）。
     new_world: bool,
 }
 
-static PEOPLE: Mutex<People> = Mutex::new(People { java: sim::mob::PLAYER, names: Vec::new(), gone: Vec::new(), replace: Vec::new(), new_world: false });
+impl Side {
+    const fn new() -> Self {
+        Self { java: sim::mob::PLAYER, met: Vec::new(), gone: Vec::new(), replace: Vec::new(), new_world: false }
+    }
+}
+
+static PEOPLE: Mutex<People> = Mutex::new(People { names: Vec::new(), sides: [Side::new(), Side::new()] });
+
+/// 这条线程用哪一份：服务端 0，客户端 1。
+pub fn side() -> usize {
+    !ticks_world() as usize
+}
 
 /// 这条线程自己的。
 struct Here {
@@ -195,9 +214,13 @@ impl sim::hooks::Riders for Bridge {
         }
         let mut p = people();
         p.names.retain(|n| n.0 != who);
-        p.replace.retain(|r| r.0 != who);
-        if !p.gone.contains(&who) {
-            p.gone.push(who);
+        for s in &mut p.sides {
+            s.replace.retain(|r| r.0 != who);
+            // 没有他的那一边不用说：专用服务器上客户端那边一直没有人来办
+            if let Some(at) = s.met.iter().position(|m| *m == who) {
+                s.met.swap_remove(at);
+                s.gone.push(who);
+            }
         }
     }
 
@@ -231,17 +254,19 @@ pub fn new_world() {
         h.riding.clear();
         h.who
     });
-    let mut p = people();
-    p.new_world = true;
-    p.replace = vec![(who, DVec3::ZERO)];
+    for s in &mut people().sides {
+        s.new_world = true;
+        s.replace = vec![(who, DVec3::ZERO)];
+    }
 }
 
 /// 现在这个人重生了，旧的玩家对象停在 `at`。
 pub fn replace_later(at: DVec3) {
     let who = here(|h| h.who);
-    let mut p = people();
-    p.replace.retain(|r| r.0 != who);
-    p.replace.push((who, at));
+    for s in &mut people().sides {
+        s.replace.retain(|r| r.0 != who);
+        s.replace.push((who, at));
+    }
 }
 
 /// 引擎的玩家每刻事件每人一次，世界的一刻跟着这一刻里的头一个人走。
@@ -277,16 +302,25 @@ pub fn look<R>(who: u32, live: impl FnOnce(&World) -> Option<R>, seen: impl FnOn
     Ok(people().names.iter().find(|n| n.0 == who).and_then(|n| n.2.as_ref()).map(seen))
 }
 
-/// 每次回调 Java 之前调，换成这条线程现在的那个人。返回的拿到调用结束，这之前别的线程换不了人。
+/// 每次回调 Java 之前调，换成这条线程现在的那个人。返回的拿到调用结束，这之前同一边的别的线程换不了人。
 pub fn sync(vm: &vm::Vm) -> Result<Held, String> {
     let held = vm::hold();
     let who = here(|h| h.who);
     let (new_world, gone, turn, replace) = {
         let mut p = people();
-        let at = p.replace.iter().position(|r| r.0 == who);
-        let replace = at.map(|k| p.replace.swap_remove(k).1);
-        let turn = (std::mem::replace(&mut p.java, who) != who).then_some(who);
-        (std::mem::take(&mut p.new_world), std::mem::take(&mut p.gone), turn, replace)
+        let s = &mut p.sides[side()];
+        let at = s.replace.iter().position(|r| r.0 == who);
+        let replace = at.map(|k| s.replace.swap_remove(k).1);
+        let was = std::mem::replace(&mut s.java, who);
+        let new_world = std::mem::take(&mut s.new_world);
+        if new_world {
+            // `People.newWorld` 只留下它现在的那个人
+            s.met = vec![was];
+        }
+        if !s.met.contains(&who) {
+            s.met.push(who);
+        }
+        (new_world, std::mem::take(&mut s.gone), (was != who).then_some(who), replace)
     };
     if !new_world && gone.is_empty() && turn.is_none() && replace.is_none() {
         return Ok(held);

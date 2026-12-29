@@ -49,7 +49,7 @@ pub fn listen(r: &mut Registrar) {
             call(Frame::level(cx), "moment", "(I)V", &[JValue::Int(bit)]);
         }
     });
-    // 桥里每个玩家只有服务端那一个对象，客户端的线程再发一次，模组一刻就收到两次
+    // 每刻的事件只在服务端发；客户端的线程再发一次，模组一刻就收到两次
     r.on::<PlayerTick>(Prio::Normal, |ev, ctx| {
         if people::ticks_world() && WANTED.load(Ordering::Relaxed) & (PLAYER_PRE | PLAYER_POST) != 0 {
             let look = [JValue::Float(ev.actor.player.y_rot), JValue::Float(ev.actor.player.x_rot)];

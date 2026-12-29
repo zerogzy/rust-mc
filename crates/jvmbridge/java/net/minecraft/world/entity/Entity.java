@@ -51,8 +51,9 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
     public boolean noPhysics;
     private float yRot;
     private float xRot;
-    private Entity vehicle;
-    private List<Entity> passengers = List.of();
+    /** 只有服务端改，客户端也看。 */
+    private volatile Entity vehicle;
+    private volatile List<Entity> passengers = List.of();
     private RemovalReason removalReason;
 
     /** 引擎里的玩家和生物。 */
