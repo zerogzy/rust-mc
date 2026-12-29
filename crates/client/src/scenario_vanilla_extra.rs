@@ -361,13 +361,15 @@ fn jar_slimes_and_bats_have_a_look() {
             m.data_mut::<vanilla_extra::bat::BatData>().expect("蝙蝠自己的字段").resting = resting;
             let a = shape(m, 3.0);
             let b = shape(m, 7.0);
-            (a.iter().zip(&b).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max), span(&a))
+            // 半秒一圈里最宽的时候（26.3 `BAT_FLYING`：0.076 秒翅膀摊平，0.15 秒翅尖已经折回来）
+            let wide = (0..20).map(|i| span(&shape(m, i as f32 * 0.5))).map(|(lo, hi)| hi.x - lo.x).fold(0.0f32, f32::max);
+            (a.iter().zip(&b).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max), wide)
         };
         let (still, hung) = moves(&mut m, true);
         let (flap, open) = moves(&mut m, false);
         assert!(still < 1e-4, "挂着的不动：{still}");
         assert!(flap > 0.1, "飞着的扇翅膀：{flap}");
-        assert!(open.1.x - open.0.x > (hung.1.x - hung.0.x) * 1.3, "挂着时翅膀合着");
+        assert!(open > hung * 1.3, "挂着时翅膀合着：{hung}，飞着最宽 {open}");
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
 }

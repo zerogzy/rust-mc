@@ -40,7 +40,7 @@ fn it_jumps_high_and_slowly() {
     g.prey = false;
     let id = sized(&mut g, 4, 8.0);
     let ground = g.mobs.get(id).unwrap().pos.y;
-    let (mut top, mut last, mut hops) = (0.0f64, None, 0);
+    let (mut top, mut rest, mut hops) = (0.0f64, 0, 0);
     // 等得最久的一跳：29 × 4 次，隔一刻数一次，加上在空中的二十来刻，不到 260 刻
     for t in 0..1200 {
         let a = g.mobs.get(id).unwrap().clone();
@@ -50,11 +50,11 @@ fn it_jumps_high_and_slowly() {
         if a.on_ground && !b.on_ground {
             let up = b.pos.y - a.pos.y;
             assert!((up - 0.82).abs() < 1e-4, "第 {t} 刻起跳往上 {up}");
-            if let Some(l) = last.replace(t) {
-                assert!(t - l >= 40, "隔了 {} 刻又跳", t - l);
-            }
+            // 间隔只在地上数，隔一刻数一次：岩浆怪至少 10 × 4 次，史莱姆最多 29 次（58 刻）
+            assert!(hops == 0 || rest >= 79, "第 {t} 刻：落地才 {rest} 刻又跳");
             hops += 1;
         }
+        rest = if b.on_ground { rest + 1 } else { 0 };
     }
     // 0.42 + 4 × 0.1 起跳，每刻先挪，再减 0.08、乘 0.98
     let (mut v, mut high) = (0.82f64, 0.0);
