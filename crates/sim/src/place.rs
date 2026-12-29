@@ -536,8 +536,15 @@ impl<'a> Edits<'a> {
         self.lv.random()
     }
 
-    /// 只写进去，不通知任何人。
+    /// 只写进去，不通知任何人；兴趣点照样跟着变（`Level.setBlock` 不管标志位都调 `updatePOIOnBlockStateChange`）。
     pub fn put(&mut self, p: IVec3, id: BlockId) {
+        // 客户端没有生物来取，不记
+        if let Some(t) = self.lv.poi.as_ref().filter(|_| !self.lv.client_side) {
+            let (old, new) = (t.of(self.get(p)), t.of(id));
+            if old != new {
+                self.lv.poi_changes.push((p, old, new));
+            }
+        }
         if self.map.insert(p, id).is_none() {
             self.order.push(p);
         }

@@ -670,7 +670,7 @@ pub struct Level {
     /// 事件总线（建好以后冻结；默认是空的）。
     pub hooks: std::sync::Arc<crate::hooks::Hooks>,
     /// 方块状态是哪种兴趣点；没有模组登记时是 None（vanilla-extra-villagers design.md D1）。
-    poi: Option<std::sync::Arc<crate::mob::poi::States>>,
+    pub(crate) poi: Option<std::sync::Arc<crate::mob::poi::States>>,
     /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
     pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
     /// 看世界时分给几条线程（openspec 变更 parallel-tick）。None = 都在走刻的这条线程上，结果一样。
@@ -1149,15 +1149,6 @@ impl Edits<'_> {
     /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
     pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
         self.put(p, id);
-        // ServerLevel.updatePOIOnBlockStateChange；客户端没有生物来取，不记
-        if let Some(t) = &self.lv.poi
-            && !self.lv.client_side
-        {
-            let (old, new) = (t.of(was), t.of(id));
-            if old != new {
-                self.lv.poi_changes.push((p, old, new));
-            }
-        }
         let r = reg();
         let (a, b) = (*r.state(was), *r.state(id));
         let same = a.block == b.block;

@@ -263,7 +263,7 @@ pub struct PoiManager {
     columns: HashMap<(i32, i32), Column>,
     /// 村庄中心的区段。
     centers: HashSet<IVec3>,
-    /// 区段离最近的中心隔几个，超过 6 的不记。
+    /// 区段离最近的中心隔几个，见 [`Self::sections_to_village`]；是 7 的不记。
     levels: HashMap<IVec3, u8>,
 }
 
@@ -275,9 +275,12 @@ fn section(p: IVec3) -> IVec3 {
     p >> 4
 }
 
-/// 离 `c` 不超过 6 个区段的那一圈。
+/// 距离实际传到几个区段：`DistanceTracker` 一共 7 级（0..=6），算出来是 6 的和没有的（7 夹成 6）一样，不写。
+const REACH: i32 = MAX_VILLAGE_DISTANCE - 1;
+
+/// 离 `c` 不超过 [`REACH`] 个区段的那一圈。
 fn around(c: IVec3) -> impl Iterator<Item = IVec3> {
-    let r = MAX_VILLAGE_DISTANCE;
+    let r = REACH;
     (-r..=r).flat_map(move |x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| c + IVec3::new(x, y, z))))
 }
 
@@ -394,6 +397,23 @@ impl PoiManager {
         l
     }
 
+    /// 随便一个 `filter` 点头的（`getRandom`）：先把范围里的打乱，再取头一个。`rand(n)` 是 `random.nextInt(n)`。
+    pub fn random(
+        &self,
+        want: impl Fn(PoiKey) -> bool,
+        filter: impl Fn(IVec3) -> bool,
+        occupancy: Occupancy,
+        center: IVec3,
+        radius: i32,
+        mut rand: impl FnMut(i32) -> i32,
+    ) -> Option<IVec3> {
+        let mut l: Vec<IVec3> = self.in_range(want, center, radius, occupancy).map(|r| r.pos).collect();
+        for i in (2..=l.len()).rev() {
+            l.swap(i - 1, rand(i as i32) as usize);
+        }
+        l.into_iter().find(|p| filter(*p))
+    }
+
     /// 占一个先找到的、有空位的（`take`），返回它的位置。
     pub fn take(&mut self, want: impl Fn(PoiKey) -> bool, filter: impl Fn(PoiKey, IVec3) -> bool, center: IVec3, radius: i32) -> Option<IVec3> {
         let p = self.in_range(want, center, radius, Occupancy::HasSpace).find(|r| filter(r.ty, r.pos))?.pos;
@@ -428,7 +448,7 @@ impl PoiManager {
 
     // ---------------- 村庄 ----------------
 
-    /// `p` 所在的区段离最近的村庄中心几个区段（`sectionsToVillage`）；超过 6 的是 7。
+    /// `p` 所在的区段离最近的村庄中心几个区段（`sectionsToVillage`）：0 到 5；再远是 7，这次进世界以后曾经在 5 以内的是 6。
     pub fn sections_to_village(&self, p: IVec3) -> i32 {
         self.section_level(section(p))
     }
@@ -463,12 +483,11 @@ impl PoiManager {
                 }
             }
         } else if self.centers.remove(&s) {
-            let near: Vec<IVec3> = self.centers.iter().copied().filter(|c| (*c - s).abs().max_element() <= 2 * MAX_VILLAGE_DISTANCE).collect();
+            let near: Vec<IVec3> = self.centers.iter().copied().filter(|c| (*c - s).abs().max_element() <= 2 * REACH).collect();
             for n in around(s) {
-                match near.iter().map(|c| (n - *c).abs().max_element()).min().filter(|d| *d <= MAX_VILLAGE_DISTANCE) {
-                    Some(d) => _ = self.levels.insert(n, d as u8),
-                    None => _ = self.levels.remove(&n),
-                }
+                let d = near.iter().map(|c| (n - *c).abs().max_element()).min().filter(|d| *d <= REACH);
+                // 曾经在圈里的，原版留下 6，不是忘掉（`DynamicGraphMinFixedPoint.runUpdates` 的 `setLevel(node, levelCount - 1)`）
+                self.levels.insert(n, d.unwrap_or(MAX_VILLAGE_DISTANCE) as u8);
             }
         }
     }
@@ -488,10 +507,12 @@ impl PoiManager {
         l
     }
 
-    /// 读档。认不得的类型每种写一条警告后跳过；剩余占位数超出范围的收回到范围里。
+    /// 读档。认不得的类型每种写一条警告后跳过；位置不可能有方块的跳过；剩余占位数超出范围的收回到范围里。
     pub fn unpack(&mut self, list: impl IntoIterator<Item = PackedPoi>) {
         let mut gone: BTreeMap<String, u32> = BTreeMap::new();
-        for r in list {
+        // 世界边界最远三千万格，维度的高度在 -2032..2032 里（`DimensionType`）
+        let sane = |p: IVec3| p.x.unsigned_abs() <= 30_000_000 && p.z.unsigned_abs() <= 30_000_000 && p.y.unsigned_abs() <= 2048;
+        for r in list.into_iter().filter(|r| sane(r.pos)) {
             let known = self.types().and_then(|t| t.named(&r.ty).and_then(|k| Some((k, t.get(k)?.max_tickets))));
             match known {
                 Some((ty, max)) => self.put(PoiRecord { pos: r.pos, ty, free_tickets: r.free_tickets.clamp(0, max as i32) as u32, max_tickets: max }),

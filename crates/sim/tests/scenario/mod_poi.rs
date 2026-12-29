@@ -1,6 +1,6 @@
 //! mod-poi 能力在 sim 层的场景测试（openspec 变更 vanilla-extra-villagers，规格 `specs/mod-poi/spec.md`）。
 //!
-//! 「随世界存档」的四个场景要经过存档，在 `crates/client/src/scenario_mod_poi.rs`。
+//! 「随世界存档」里要经过存档的四个场景在 `crates/client/src/scenario_mod_poi.rs`。
 //!
 //! 约定：
 //! - 用 `modtest::Game`（y < 64 是石头，其余空气）和测试模组 `rmc_test_a` 的兴趣点方块（`modtest::testpoi`）；
@@ -12,7 +12,7 @@ use modtest::testpoi::{BURROW, DESK};
 use modtest::{Game, RulesDir, TEST_A, block};
 use sim::hooks::{Env, ModDef, Registrar, build};
 use sim::level::View;
-use sim::mob::poi::{Occupancy, PoiKey, PoiType};
+use sim::mob::poi::{Occupancy, PackedPoi, PoiKey, PoiType};
 use sim::place::Edits;
 use world::{BlockId, STONE};
 
@@ -175,6 +175,24 @@ fn 世界里本来就有的() {
     assert_eq!(g.mobs.poi.free_tickets(p), 1, "应没有被占");
 }
 
+/// 能力 mod-poi / 需求「记录跟着方块走」 / 场景「被活塞推走」
+#[test]
+fn 被活塞推走() {
+    let (mut g, _r) = game();
+    let desk = key(&g, DESK);
+    let (from, to) = (P0 + IVec3::X, P0 + IVec3::X * 2);
+    placed(&mut g, from, DESK);
+    assert!(claim(&mut g, from), "前提：应占到");
+    put(&mut g, P0, world::blocks::reg().with(block("minecraft:piston"), "facing", "east"));
+    put(&mut g, P0 - IVec3::X, block("minecraft:redstone_block"));
+    g.tick(10);
+    assert_eq!(g.world.block(to), block(DESK), "前提：10 刻以后活塞应已把它推到新的一格");
+    g.mob_ticks(1);
+    assert_eq!(g.mobs.poi.type_at(from), None, "原来那一格应查不到");
+    assert_eq!(g.mobs.poi.type_at(to), Some(desk), "新的一格应查得到");
+    assert_eq!(g.mobs.poi.free_tickets(to), 1, "新的一格应没有被占");
+}
+
 // ---------------- 占位和放开 ----------------
 
 /// 能力 mod-poi / 需求「占位和放开」 / 场景「只有一个位的」
@@ -261,8 +279,8 @@ fn 占了才算() {
     let poi = &g.mobs.poi;
     assert_eq!(poi.sections_to_village(P0), 0, "占了以后这个区段的距离应是 0");
     assert_eq!(poi.sections_to_village(P0 + IVec3::splat(16)), 1, "斜着隔一个区段的应是 1");
-    assert_eq!(poi.sections_to_village(P0 + IVec3::X * 16 * 6), 6, "隔 6 个区段的应是 6");
-    assert_eq!(poi.sections_to_village(P0 + IVec3::X * 16 * 7), 7, "隔 7 个区段的应是 7");
+    assert_eq!(poi.sections_to_village(P0 + IVec3::X * 16 * 5), 5, "隔 5 个区段的应是 5");
+    assert_eq!(poi.sections_to_village(P0 + IVec3::X * 16 * 6), 7, "隔 6 个区段的应是 7");
     assert!(poi.is_village(P0) && poi.is_village(P0 + IVec3::splat(16)), "距离 0 和 1 的应算在村庄里");
     assert!(!poi.is_village(P0 + IVec3::X * 16 * 2), "距离 2 的不应算在村庄里");
 }
@@ -275,5 +293,21 @@ fn 放开就不算了() {
     assert!(claim(&mut g, P0), "前提：desk 应占得到");
     assert_eq!(g.mobs.poi.sections_to_village(P0), 0, "前提：占着时距离是 0");
     let _ = g.mobs.poi.release(P0);
-    assert_eq!(g.mobs.poi.sections_to_village(P0), 7, "放开以后这个区段的距离应又是 7");
+    assert!(!g.mobs.poi.is_village(P0), "放开以后不应算在村庄里");
+    assert_eq!(g.mobs.poi.sections_to_village(P0), 6, "放开以后这个区段的距离应是 6");
+    assert_eq!(g.mobs.poi.sections_to_village(P0 + IVec3::X * 16 * 6), 7, "从来不在 5 以内的应还是 7");
+}
+
+// ---------------- 随世界存档 ----------------
+
+/// 能力 mod-poi / 需求「随世界存档」 / 场景「位置坏了」
+#[test]
+fn 位置坏了() {
+    let (mut g, _r) = game();
+    let saved = |pos| PackedPoi { pos, ty: DESK.into(), free_tickets: 0 };
+    let broken = IVec3::new(0, i32::MAX, 0);
+    g.mobs.poi.unpack([saved(broken), saved(P0)]);
+    assert_eq!(g.mobs.poi.type_at(broken), None, "坏的那条不应在");
+    assert_eq!(g.mobs.poi.type_at(P0), Some(key(&g, DESK)), "好的那条应还在");
+    assert_eq!(g.mobs.poi.free_tickets(P0), 0, "好的那条应还是被占着");
 }
