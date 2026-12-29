@@ -301,6 +301,8 @@ mod scenario_net_maps;
 #[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
+mod scenario_net_enchantments;
+#[cfg(test)]
 mod scenario_player_state;
 #[cfg(test)]
 mod scenario_net_inventory;

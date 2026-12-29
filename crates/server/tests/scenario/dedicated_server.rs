@@ -28,6 +28,7 @@ use server::lists::{BanDetails, Date, IpBanListEntry, ServerOpListEntry, UserBan
 use server::properties::DedicatedServerProperties;
 use server::{DedicatedServer, Tuning, WorldSetup};
 
+mod enchantments;
 mod remote;
 mod resource_pack;
 

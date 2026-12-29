@@ -444,6 +444,30 @@ game_packet! {
     size(p) { 64 + p.entries.iter().map(|e| 64 + e.data.len()).sum::<usize>() + p.tags.iter().map(|t| 64 + t.members.len() * 5).sum::<usize>() }
 }
 
+wire_struct! {
+    EnchantmentEntry / enchantment_entry {
+        id: Identifier = IDENTIFIER,
+        data: Bytes = DATA,
+    }
+}
+
+wire_struct! {
+    EnchantmentTag / enchantment_tag {
+        id: Identifier = IDENTIFIER,
+        /// 在 [`ClientboundEnchantments::entries`] 里的第几个。
+        members: Vec<u32> = list(VAR_U32),
+    }
+}
+
+game_packet! {
+    /// 换掉整个 `enchantment` 注册表和它的标签（openspec 变更 vanilla-extra-enchantments design.md D3）。为什么要有同 [`ClientboundDialogs`]。
+    "rmc:enchantments" ClientboundEnchantments {
+        entries: Vec<EnchantmentEntry> = list(enchantment_entry()),
+        tags: Vec<EnchantmentTag> = list(enchantment_tag()),
+    }
+    size(p) { 64 + p.entries.iter().map(|e| 64 + e.data.len()).sum::<usize>() + p.tags.iter().map(|t| 64 + t.members.len() * 5).sum::<usize>() }
+}
+
 game_packet! {
     /// 点了文字或对话框里的自定义动作。
     "minecraft:custom_click_action" ServerboundCustomClickAction {
@@ -510,6 +534,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundShowDialog>(WORLD)
         .add::<ClientboundClearDialog>(WORLD)
         .add::<ClientboundDialogs>(WORLD.compress())
+        .add::<ClientboundEnchantments>(WORLD.compress())
         // 照原版 `isSkippable`：编不出来只丢这一条。
         .add::<ClientboundDisguisedChat>(CHAT.skippable())
         .add::<ClientboundPlayerChat>(CHAT.skippable())
@@ -601,6 +626,11 @@ pub(super) fn samples() -> Vec<Sample> {
             tags: vec![DialogTag { id: id("minecraft:quick_actions"), members: vec![1, 0] }],
         }),
         s2c(ClientboundDialogs { entries: vec![], tags: vec![] }),
+        s2c(ClientboundEnchantments {
+            entries: vec![EnchantmentEntry { id: id("rmc_test:a"), data: Bytes::from_static(b"{}") }, EnchantmentEntry { id: id("rmc_test:b"), data: Bytes::new() }],
+            tags: vec![EnchantmentTag { id: id("minecraft:curse"), members: vec![1, 0] }],
+        }),
+        s2c(ClientboundEnchantments { entries: vec![], tags: vec![] }),
         s2c(ClientboundDisguisedChat { message: Component::literal("你好"), chat_type: bound(None) }),
         chat("好".repeat(20), Some(Component::literal("改过的")), Some(Component::literal("爱丽丝"))),
         chat(String::new(), None, None),
