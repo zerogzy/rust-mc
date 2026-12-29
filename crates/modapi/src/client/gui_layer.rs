@@ -14,7 +14,7 @@ pub const VANILLA_LAYERS: [&str; 24] = [
     "minecraft:after_camera_decorations",
     HOTBAR,
     super::PLAYER_HEALTH,
-    "minecraft:armor_level",
+    ARMOR_LEVEL,
     super::FOOD_LEVEL,
     "minecraft:vehicle_health",
     AIR_LEVEL,
@@ -38,6 +38,7 @@ pub const VANILLA_LAYERS: [&str; 24] = [
 pub const CAMERA_OVERLAYS: &str = VANILLA_LAYERS[0];
 pub const CROSSHAIR: &str = "minecraft:crosshair";
 pub const HOTBAR: &str = "minecraft:hotbar";
+pub const ARMOR_LEVEL: &str = "minecraft:armor_level";
 pub const AIR_LEVEL: &str = "minecraft:air_level";
 pub const CONTEXTUAL_INFO_BAR_BACKGROUND: &str = "minecraft:contextual_info_bar_background";
 pub const EXPERIENCE_LEVEL: &str = "minecraft:experience_level";

@@ -7,7 +7,7 @@ use modapi::{BlockId, Env, ModDef, build};
 use sim::item::Stack;
 use sim::level::{Event, Level, View};
 use sim::place::Edits;
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::HashMap;
 use std::sync::Arc;
 use world::blocks::reg;
@@ -15,11 +15,11 @@ use world::{AIR, STONE};
 
 /// y < 10 是石头。
 #[derive(Default)]
-struct Map(RefCell<HashMap<IVec3, BlockId>>);
+struct Map(RwLock<HashMap<IVec3, BlockId>>);
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
-        self.0.borrow().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
+        self.0.read().unwrap().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
     }
 }
 
@@ -51,7 +51,7 @@ impl Sim {
         r
     }
     fn write(&self, l: Vec<([i32; 3], BlockId)>) {
-        self.map.0.borrow_mut().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+        self.map.0.write().unwrap().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
     }
     fn set(&mut self, p: [i32; 3], s: &str) {
         let id = reg().parse(s).unwrap_or_else(|| panic!("{s}"));
@@ -62,7 +62,7 @@ impl Sim {
         self.write(l);
     }
     fn count(&self, end: &str) -> usize {
-        self.map.0.borrow().iter().filter(|(p, id)| p.y >= 10 && reg().block(**id).name.ends_with(end)).count()
+        self.map.0.read().unwrap().iter().filter(|(p, id)| p.y >= 10 && reg().block(**id).name.ends_with(end)).count()
     }
 }
 

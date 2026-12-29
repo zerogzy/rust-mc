@@ -160,6 +160,10 @@ impl Mobs {
                 return;
             }
         }
+        if m.has(flag::NO_AI) {
+            m.ext_mut().brain = Some(brain); // 不跑 serverAiStep，去掉 NoAI 以后接着来
+            return;
+        }
         let mut c = GoalCtx { mobs: self, w: Land(&view), env, m, disabled: brain.disabled };
         if now <= 1 || (now as u64 + id as u64) % 2 == 0 {
             brain.targets.tick(&mut c);

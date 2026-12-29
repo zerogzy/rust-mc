@@ -141,6 +141,8 @@ pub struct DedicatedServer {
     progress: Arc<Progress>,
     /// 只有 [`Self::run`] 里才有。
     watchdog: Option<Watchdog>,
+    /// 上一刻各段花了多久，按做的先后（openspec 变更 parallel-tick 1.1）。
+    laps: profile::Laps,
     _net: Net,
 }
 
@@ -281,16 +283,20 @@ impl DedicatedServer {
             query,
             progress: Arc::default(),
             watchdog: None,
+            laps: Default::default(),
             _net: net,
         })
     }
 
     /// 一刻：连接和进出、命令、世界、发出去（openspec 变更 dedicated-world D4）。
     pub fn tick(&mut self) {
+        self.laps.clear();
+        let mut since = Instant::now();
         self.progress.stage("收玩家的包");
         self.receive();
         self.requests();
         self.remote();
+        self.laps.split("receive", &mut since);
         self.progress.stage("走世界的一刻");
         let pause = self.state.properties.pause_when_empty_seconds;
         if self.level.tick(pause, self.state.auto_save) == Step::Paused {
@@ -302,18 +308,23 @@ impl DedicatedServer {
             self.state.warn("世界没有存成，下次存盘再写".into());
         }
         self.state.save_failed = failed;
+        self.laps.split("game, chunks, light", &mut since);
 
         self.progress.stage("把变化发给客户端");
         let Level { game, edit, round, opened, view, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects_of(game, round, edit);
         self.server.foresee(game, round.ran, edit);
+        self.laps.split("send: effects", &mut since);
         self.server.send(game);
+        self.laps.split("send: entities and own", &mut since);
         self.server.send_positions(game);
+        self.laps.split("send: positions", &mut since);
         let (game, view) = (&*game, *view);
         self.server.send_chunks(&mut edit.store, |p| level::view_of(game, p.id?, view));
         self.server.send_block_entities(&game.lv, &edit.store);
         self.server.open_pages(game, std::mem::take(opened), |p| edit.store.block(p.x, p.y, p.z).unwrap_or(world::AIR));
+        self.laps.split("send: chunks", &mut since);
         self.log_said();
 
         self.state.tick();
@@ -450,6 +461,16 @@ impl DedicatedServer {
     /// 权威一侧的世界。
     pub fn game(&self) -> &Game {
         &self.level.game
+    }
+
+    /// 收生成好的区块、算光照各花了多久，算在 [`Self::laps`] 的 "game, chunks, light" 里。
+    pub fn world_laps(&self) -> &profile::Laps {
+        &self.level.edit.laps
+    }
+
+    /// 上一刻各段花了多久。
+    pub fn laps(&self) -> &profile::Laps {
+        &self.laps
     }
 
     pub fn game_mut(&mut self) -> &mut Game {

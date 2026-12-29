@@ -180,6 +180,11 @@ impl TickRate {
         self.ticks += 1;
     }
 
+    /// 上一刻世界部分的耗时；还没走过是 0。
+    pub fn last_nanos(&self) -> u64 {
+        self.ticks.checked_sub(1).map_or(0, |i| self.times[i % SAMPLES])
+    }
+
     /// 最近 100 刻耗时的平均（`getAverageTickTimeNanos`）。原版是滑动的总和除以 `min(100, 刻数)`。
     pub fn average_nanos(&self) -> u64 {
         let n = self.ticks.clamp(1, SAMPLES) as u64;

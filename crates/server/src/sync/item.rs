@@ -1,10 +1,10 @@
 //! 掉落物、飞着的东西（蛋、土块）。照 `ServerEntity`、`ItemEntity`（openspec 变更 entity-sync D5）。
 
+use super::Scene;
 use super::entity::{Class, Track, remove, wire};
 use super::flight::{self, Fly, Told};
 use super::interest::{self, Interest};
 use crate::stack;
-use game::Game;
 use game::drops::ItemEntity;
 use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
@@ -79,13 +79,13 @@ impl Seen {
         self.shots.values_mut().for_each(|(at, ..)| at.since += 1);
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest) {
+    pub fn send(&mut self, scene: &Scene, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
-        for d in game.drops.list.iter().filter(|d| near.sees(interest::DROP, d.pos)) {
-            self.item(d, &game.lv, to, ticked, near);
+        for d in scene.drops.iter().filter(|d| near.sees(interest::DROP, d.pos)) {
+            self.item(d, scene.lv, to, ticked, near);
         }
-        for s in game.mobs.shots.iter().filter(|s| near.sees(interest::SHOT, s.pos)) {
+        for s in scene.shots.iter().filter(|s| near.sees(interest::SHOT, s.pos)) {
             self.shot(s, to, near);
         }
         let mut gone: Vec<i32> = self.drops.extract_if(|_, e| e.stamp != stamp).filter(|(_, e)| !e.taken).map(|(id, _)| id).collect();
