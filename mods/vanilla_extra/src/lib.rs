@@ -8,10 +8,13 @@
 //! 一种生物一个文件；没有照到的写在各个文件头和变更的 `debt.md`。模型、贴图、声音、战利品表运行时从官方 jar 读。
 
 pub mod armor;
+pub mod cave_spider;
 pub mod client;
 pub mod creeper;
+pub mod husk;
 pub mod items;
 pub mod skeleton;
+pub mod skeletons;
 pub mod spider;
 pub mod zombie;
 
@@ -27,11 +30,18 @@ pub fn init(r: &mut Registrar) {
         let bow = items::register(r);
         armor::register(r);
         // 次序照 `EntityTypes`（按名字排）
-        let creeper = creeper::register(r);
-        let skeleton = skeleton::register(r);
-        let spider = spider::register(r);
-        let zombie = zombie::register(r);
-        client::register(r, bow, &client::Keys { creeper, skeleton, spider, zombie });
+        let keys = client::Keys {
+            bogged: skeletons::bogged(r),
+            cave_spider: cave_spider::register(r),
+            creeper: creeper::register(r),
+            husk: husk::register(r),
+            parched: skeletons::parched(r),
+            skeleton: skeleton::register(r),
+            spider: spider::register(r),
+            stray: skeletons::stray(r),
+            zombie: zombie::register(r),
+        };
+        client::register(r, bow, &keys);
     });
 }
 

@@ -250,19 +250,21 @@ impl Game {
         }
         // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
         let poison = self.lv.difficulty.bee_poison();
-        for (kind, damage, from, who) in out.hits {
+        for (n, (kind, damage, from, who)) in out.hits.into_iter().enumerate() {
             let Some(p) = self.body_of_mut(who) else { continue };
             if p.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
                 if kind == sim::mob::Kind::Bee && poison > 0 {
                     p.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
+                out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
             }
         }
-        for (cause, damage, from, who) in out.shot {
+        for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
             if let Some(p) = self.body_of_mut(who)
                 && p.hurt_in(&crate::access::Sight(&*w), cause, damage)
             {
+                out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
             }
         }

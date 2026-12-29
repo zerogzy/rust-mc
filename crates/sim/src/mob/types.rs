@@ -17,8 +17,9 @@
 use super::ai::{EntityRef, GoalBehaviour, GoalCtx, WalkTarget};
 use super::ext::EntityFields;
 use super::Mob;
+use super::convert::Interaction;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
-pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, DropChances};
+pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, check_surface_monsters_spawn_rules, DropChances};
 use crate::vitals::{Cause, Effect};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
@@ -82,12 +83,14 @@ pub struct EntityTypeBuilder {
     pub update_interval: i32,
     pub can_spawn_far_from_player: bool,
     pub fire_immune: bool,
+    /// 伤不到它的方块，方块标签（`EntityType.immuneTo`）。
+    pub immune_to: Option<&'static str>,
 }
 
 impl EntityTypeBuilder {
     /// `EntityType.Builder.of(factory, category)`。追踪范围 5、更新间隔 3 照原版 `Builder` 的默认值。
     pub fn of(class: EntityClass, category: MobCategory) -> Self {
-        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false }
+        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false, immune_to: None }
     }
     pub fn sized(mut self, width: f32, height: f32) -> Self {
         self.size = [width, height];
@@ -111,6 +114,10 @@ impl EntityTypeBuilder {
     }
     pub fn fire_immune(mut self) -> Self {
         self.fire_immune = true;
+        self
+    }
+    pub fn immune_to(mut self, tag: &'static str) -> Self {
+        self.immune_to = Some(tag);
         self
     }
 }
@@ -284,6 +291,10 @@ pub struct EntityClass {
     pub on_climbable: bool,
     /// `getStepSound`：脚步声的全名，空的是没有。
     pub step_sound: &'static str,
+    /// 重写的 `mobInteract`：玩家右键它；返回 `Pass` 的照旧往下走。
+    pub mob_interact: Option<fn(&mut Interaction) -> super::Used>,
+    /// 没有 `FloatGoal` 的：在水里不往上浮，照 `travelInWater` 沉下去。
+    pub sinks: bool,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -339,6 +350,8 @@ impl EntityClass {
             can_be_affected: None,
             on_climbable: false,
             step_sound: "",
+            mob_interact: None,
+            sinks: false,
         }
     }
     /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
@@ -379,6 +392,16 @@ impl EntityClass {
     /// 撞着墙就往上爬。
     pub fn climbs_walls(mut self) -> Self {
         self.on_climbable = true;
+        self
+    }
+    /// 原版没给它登记 `FloatGoal`：在水里沉下去。引擎默认都往上浮。
+    pub fn sinks(mut self) -> Self {
+        self.sinks = true;
+        self
+    }
+    /// 重写 `mobInteract`。
+    pub fn mob_interact(mut self, f: fn(&mut Interaction) -> super::Used) -> Self {
+        self.mob_interact = Some(f);
         self
     }
     /// `getStepSound`
@@ -678,6 +701,11 @@ impl<'a> SpawnCtx<'a> {
     pub fn light_at(&self, p: glam::IVec3) -> u8 {
         let [sky, block] = self.view.light(p);
         sky.max(block)
+    }
+
+    /// `Level.canSeeSky`
+    pub fn can_see_sky(&self, p: glam::IVec3) -> bool {
+        super::monster::can_see_sky(self.view, p)
     }
 
     /// 脚下的方块在不在方块标签 `tag`（不带 `#`）里。

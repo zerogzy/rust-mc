@@ -12,6 +12,7 @@ pub mod attributes;
 pub mod bee;
 pub mod biome_spawns;
 mod brain;
+pub mod convert;
 mod effects;
 pub mod ext;
 mod harm;
@@ -100,6 +101,8 @@ pub mod flag {
     pub const LEFT_HANDED: u32 = 1 << 21;
     /// 不想事、不动（`Mob.isNoAi`）：不走、不落、推不动、不打人，照样受伤、叫、长大。
     pub const NO_AI: u32 = 1 << 22;
+    /// 正在变成另一种（`isUnderWaterConverting`、`isFreezeConverting`）：画的时候发抖。
+    pub const CONVERTING: u32 = 1 << 23;
 }
 
 /// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
@@ -394,11 +397,30 @@ impl Mob {
     }
 }
 
-/// 脚在水面下多深；没在水里不大于 0。
+/// 再走一步、抬高 0.6 格的地方没有方块也没有液体（`Entity.isFree`）。
+fn can_leave_water(w: &Land<impl View>, m: &Mob) -> bool {
+    let b = m.bbox().offset(m.vel + DVec3::Y * 0.6);
+    let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3());
+    let dry = (lo.x..hi.x).all(|x| (lo.y..hi.y).all(|y| (lo.z..hi.z).all(|z| crate::fluid::fluid_of(w.block(x, y, z)).is_none())));
+    dry && collide::no_collision(w, &b, Ctx::default())
+}
+
+/// 水里往下沉的速度（`travelInWater` 的 0.8 倍加 `getFluidFallingAdjustedMovement`）：`moved` 是这一刻竖着走了多少，`gravity` 是陆地上的重力。
+fn sink(moved: f64, gravity: f64) -> f64 {
+    let (y, g) = (moved * 0.8, gravity / 16.0);
+    if moved <= 0.0 && (y - 0.005).abs() >= 0.003 && (y - g).abs() < 0.003 { -0.003 } else { y - g }
+}
+
+/// 脚在水面下多深，看到头顶为止（`getFluidHeight` 看整个身子）；没在水里不大于 0。
 fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
-    let c = m.pos.floor().as_ivec3();
+    let mut c = m.pos.floor().as_ivec3();
     let get = |q: IVec3| w.block(q.x, q.y, q.z);
-    crate::fluid::fluid_of(get(c)).map_or(0.0, |_| c.y as f64 + crate::fluid::height(&get, c) as f64 - m.pos.y)
+    let Some(own) = crate::fluid::fluid_of(get(c)) else { return 0.0 };
+    let head = m.pos.y + m.height();
+    while ((c.y + 1) as f64) < head && crate::fluid::fluid_of(get(c + IVec3::Y)).is_some_and(|f| f.kind == own.kind) {
+        c.y += 1;
+    }
+    c.y as f64 + crate::fluid::height(&get, c) as f64 - m.pos.y
 }
 
 /// 扔出来的东西：蛋、獾刨的土，射出来的箭。
@@ -549,8 +571,12 @@ pub struct Out {
     pub blocks: Vec<([i32; 3], BlockId)>,
     /// 打了玩家：(谁打的, 伤害, 从哪打来的, 打了哪个玩家)。
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
+    /// 上面第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
+    pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
     pub shot: Vec<(Cause, f32, DVec3, u32)>,
+    /// `shot` 里第几条打伤了，就给那个玩家加这个效果（`Arrow.doPostHurtEffects`）。
+    pub shot_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 谁射的)。
     pub duel: Vec<(f32, DVec3, u32, u32)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
@@ -1628,13 +1654,23 @@ impl Mobs {
                 // 缓慢 II：移动速度 −30%
                 let s = (speed * m.pace * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
+                let sunk = m.wet && types::get(m.kind).is_some_and(|t| t.builder.class.sinks);
+                if sunk {
+                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）。
+                    // 走直线时没有路点，顶着的东西高一格能站上去就算
+                    let near = to.y - m.pos.y > m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step) && d.length_squared() < m.width().max(1.0);
+                    let ledge = || m.path.is_empty() && m.has(flag::BUMP) && collide::no_collision(w, &m.bbox().offset(dir * 0.3 + DVec3::Y), Ctx::default());
+                    if near || ledge() {
+                        m.vel.y += 0.04;
+                    }
+                }
                 if m.has(flag::BUMP) && climbs_walls(m.kind) {
                     // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
                     m.set(flag::CLIMB, true);
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
-                    } else if m.on_ground {
+                    } else if m.on_ground && !sunk {
                         m.vel.y = 0.42;
                         m.on_ground = false;
                     }
@@ -1661,17 +1697,19 @@ impl Mobs {
         // 水
         let depth = depth(w, m);
         m.wet = depth > 0.0;
+        let sinks = types::get(m.kind).is_some_and(|t| t.builder.class.sinks);
         let (drag, gravity);
         if m.wet {
             m.fall = 0.0;
             // FloatGoal：水淹过小腿就往上浮
-            if depth > 0.4f64.min(m.height() * 0.5) {
+            if !sinks && depth > 0.4f64.min(m.height() * 0.5) {
                 m.vel.y += 0.04;
             }
             if push > 0.0 {
                 m.vel += dir * (push * 0.3 + 0.012).min(0.03);
-                if m.has(flag::BUMP) {
-                    m.vel.y = m.vel.y.max(0.3); // 上岸
+                // 上岸；沉底的要高处空着、没有水才上得去（`jumpOutOfFluid`）
+                if m.has(flag::BUMP) && (!sinks || can_leave_water(w, m)) {
+                    m.vel.y = m.vel.y.max(0.3);
                 }
             }
             (drag, gravity) = (0.8, 0.02);
@@ -1721,6 +1759,9 @@ impl Mobs {
         }
         m.on_ground = land;
         m.vel = DVec3::new(m.vel.x * drag, (m.vel.y - gravity) * if m.wet { 0.8 } else { 0.98 }, m.vel.z * drag);
+        if m.wet && sinks {
+            m.vel.y = sink(mv.y, gravity * 4.0);
+        }
         if leafy {
             let b = m.bbox();
             crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });

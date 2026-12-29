@@ -63,7 +63,8 @@ impl GoalBehaviour for SpiderTargetGoal {
     }
 }
 
-fn class() -> EntityClass {
+/// 蜘蛛一类共用的（`Spider.registerGoals`）；`finalizeSpawn` 各自登记。
+pub(crate) fn class() -> EntityClass {
     EntityClass::monster()
         .goal(1, Goal::Float)
         .goal(3, Goal::LeapAtTarget { yd: 0.4 })
@@ -73,7 +74,6 @@ fn class() -> EntityClass {
         .goal(6, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false })
         .target_goal(2, Goal::Custom { name: "SpiderTargetGoal", new: || Box::new(SpiderTargetGoal(NearestAttackableTargetGoal::new("minecraft:player", true))) })
-        .finalize_spawn(finalize_spawn)
         .can_be_affected(|e| e != Effect::Poison)
         .climbs_walls()
         .step_sound("minecraft:entity.spider.step")
@@ -105,12 +105,12 @@ fn finalize_spawn(c: &mut SpawnFinish) {
 }
 
 /// `Spider.createAttributes`。
-fn attributes() -> AttributeSupplier {
+pub(crate) fn attributes() -> AttributeSupplier {
     AttributeSupplier::monster().add(Attribute::MaxHealth, 16.0).add(Attribute::MovementSpeed, 0.3)
 }
 
 pub fn register(r: &mut Registrar) -> EntityKey {
-    let key = crate::mob(r, "spider", EntityTypeBuilder::of(class(), MobCategory::Monster).sized(1.4, 0.9).eye_height(0.65).client_tracking_range(8), attributes());
+    let key = crate::mob(r, "spider", EntityTypeBuilder::of(class().finalize_spawn(finalize_spawn), MobCategory::Monster).sized(1.4, 0.9).eye_height(0.65).client_tracking_range(8), attributes());
     r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_monster_spawn_rules, Operation::And);
     key
 }

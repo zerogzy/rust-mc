@@ -119,7 +119,7 @@ pub fn textures() -> Vec<Identifier> {
 pub struct ArmorModels([[super::humanoid::HumanoidModel; 4]; 2]);
 
 impl ArmorModels {
-    pub fn bake(ctx: &mut EntityRendererContext, style: super::humanoid::Style) -> Result<Self, String> {
+    pub fn bake(ctx: &mut EntityRendererContext, style: super::humanoid::Style, adult: &'static str) -> Result<Self, String> {
         let mut set = |part: &'static str| -> Result<[super::humanoid::HumanoidModel; 4], String> {
             let mut out = Vec::new();
             for slot in LAYERS {
@@ -127,7 +127,7 @@ impl ArmorModels {
             }
             Ok(out.try_into().ok().expect("四格"))
         };
-        Ok(Self([set("humanoid_armor")?, set("humanoid_baby_armor")?]))
+        Ok(Self([set(adult)?, set("humanoid_baby_armor")?]))
     }
 
     /// `HumanoidArmorLayer.submit`。
@@ -177,6 +177,8 @@ fn pose_all(root: &mut ModelPart, m: &HumanoidPose) {
 pub fn register(r: &mut Registrar) {
     for (slot, name) in LAYERS.iter().enumerate() {
         r.register_layer_definition(layer(&format!("humanoid_armor/{name}"), "main"), move || create_adult(slot));
+        // 尸壳大一圈，盔甲也大一圈；小的一样大
+        r.register_layer_definition(layer(&format!("husk_armor/{name}"), "main"), move || create_adult(slot).apply(&super::humanoid::HUSK_SCALE));
         r.register_layer_definition(layer(&format!("humanoid_baby_armor/{name}"), "main"), move || create_baby(slot));
     }
     let mut world = Vec::new();

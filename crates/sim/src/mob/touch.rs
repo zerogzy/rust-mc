@@ -58,6 +58,9 @@ impl Mobs {
             Used::Pass => {}
             u => return u,
         }
+        if let Some(u) = self.class_interact(i, held, env) {
+            return u;
+        }
         if let Some(u) = self.ask(&|p: IVec3| get(p), |x, herd| x.interact(herd, i, held, env)) {
             return u;
         }

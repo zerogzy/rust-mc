@@ -1,17 +1,17 @@
-//! 僵尸和骷髅的模型和渲染器。
+//! 僵尸、骷髅和它们的变种的模型和渲染器。
 //!
 //! 照抄原版 26.3 net/minecraft/client/model/HumanoidModel.java、AnimationUtils.java、monster/zombie/{ZombieModel,BabyZombieModel}.java、
-//! monster/skeleton/SkeletonModel.java，renderer/entity/{HumanoidMobRenderer,AbstractZombieRenderer,ZombieRenderer,
-//! AbstractSkeletonRenderer,SkeletonRenderer}.java、layers/ItemInHandLayer.java
-//! 改动：怪物用不到的姿势（潜行、滑翔、游泳、长矛、三叉戟……）没有；拉弓时弓的样子不变（debt.md）。
+//! monster/skeleton/{SkeletonModel,BoggedModel}.java，renderer/entity/{HumanoidMobRenderer,AbstractZombieRenderer,ZombieRenderer,
+//! AbstractSkeletonRenderer,SkeletonRenderer,HuskRenderer,StrayRenderer,BoggedRenderer,ParchedRenderer}.java、layers/{ItemInHandLayer,SkeletonClothingLayer}.java
+//! 改动：怪物用不到的姿势（潜行、滑翔、游泳、长矛、三叉戟……）没有。
 
 use super::{RAD, armor::ArmorModels, layer, mc};
 use modapi::client::entity::{EntityModel, EntityRenderer, EntityRendererContext, EntityRenderersRegistrar, LayerSubmit, LivingEntityRenderState};
 use glam::{EulerRot, Mat4, Quat, Vec3};
-use modapi::client::model::{CubeListBuilder, LayerDefinition, MeshDefinition, ModelPart, PartDefinition, PartPose, mth_cos, mth_sin};
+use modapi::client::model::{CubeListBuilder, LayerDefinition, MeshDefinition, MeshScaling, ModelPart, PartDefinition, PartPose, mth_cos, mth_sin};
 use modapi::client::render::{ItemDisplayContext, Light, WorldGraphics};
-use modapi::{EntityKey, EquipmentSlot, Identifier, Mob, Registrar, Stack, mob_flag};
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use modapi::{EquipmentSlot, Identifier, Mob, Registrar, Stack, mob_flag};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// 谁的动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,28 +30,31 @@ struct State {
     swing_animation: f32,
     is_aggressive: bool,
     is_holding_bow: bool,
+    /// 正在变成另一种，身子发抖（`isShaking`）。
+    is_shaking: bool,
+    is_sheared: bool,
 }
 
-/// `HumanoidModel.createMesh(CubeDeformation.NONE, 0)`；`limb` 是手脚的粗细和偏移照谁的。
-fn create_mesh(style: Style) -> MeshDefinition {
+/// `HumanoidModel.createMesh(new CubeDeformation(g), 0)`；`limb` 是手脚的粗细和偏移照谁的。
+fn create_mesh(style: Style, g: f32) -> MeshDefinition {
     let mut mesh = MeshDefinition::new();
     let root = mesh.get_root();
     let cube = |u, v, mirror| CubeListBuilder::create().tex_offs(u, v).mirror_if(mirror);
-    let head = root.add_or_replace_child("head", cube(0, 0, false).add_box(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0), PartPose::ZERO);
-    head.add_or_replace_child("hat", cube(32, 0, false).add_box_grown(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, 0.5), PartPose::ZERO);
-    root.add_or_replace_child("body", cube(16, 16, false).add_box(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0), PartPose::ZERO);
+    let head = root.add_or_replace_child("head", cube(0, 0, false).add_box_grown(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, g), PartPose::ZERO);
+    head.add_or_replace_child("hat", cube(32, 0, false).add_box_grown(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, g + 0.5), PartPose::ZERO);
+    root.add_or_replace_child("body", cube(16, 16, false).add_box_grown(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0, g), PartPose::ZERO);
     match style {
         Style::Zombie => {
-            root.add_or_replace_child("right_arm", cube(40, 16, false).add_box(-3.0, -2.0, -2.0, 4.0, 12.0, 4.0), PartPose::offset(-5.0, 2.0, 0.0));
-            root.add_or_replace_child("left_arm", cube(40, 16, true).add_box(-1.0, -2.0, -2.0, 4.0, 12.0, 4.0), PartPose::offset(5.0, 2.0, 0.0));
-            root.add_or_replace_child("right_leg", cube(0, 16, false).add_box(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0), PartPose::offset(-1.9, 12.0, 0.0));
-            root.add_or_replace_child("left_leg", cube(0, 16, true).add_box(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0), PartPose::offset(1.9, 12.0, 0.0));
+            root.add_or_replace_child("right_arm", cube(40, 16, false).add_box_grown(-3.0, -2.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(-5.0, 2.0, 0.0));
+            root.add_or_replace_child("left_arm", cube(40, 16, true).add_box_grown(-1.0, -2.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(5.0, 2.0, 0.0));
+            root.add_or_replace_child("right_leg", cube(0, 16, false).add_box_grown(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(-1.9, 12.0, 0.0));
+            root.add_or_replace_child("left_leg", cube(0, 16, true).add_box_grown(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(1.9, 12.0, 0.0));
         }
         Style::Skeleton => {
-            root.add_or_replace_child("right_arm", cube(40, 16, false).add_box(-1.0, -2.0, -1.0, 2.0, 12.0, 2.0), PartPose::offset(-5.0, 2.0, 0.0));
-            root.add_or_replace_child("left_arm", cube(40, 16, true).add_box(-1.0, -2.0, -1.0, 2.0, 12.0, 2.0), PartPose::offset(5.0, 2.0, 0.0));
-            root.add_or_replace_child("right_leg", cube(0, 16, false).add_box(-1.0, 0.0, -1.0, 2.0, 12.0, 2.0), PartPose::offset(-2.0, 12.0, 0.0));
-            root.add_or_replace_child("left_leg", cube(0, 16, true).add_box(-1.0, 0.0, -1.0, 2.0, 12.0, 2.0), PartPose::offset(2.0, 12.0, 0.0));
+            root.add_or_replace_child("right_arm", cube(40, 16, false).add_box_grown(-1.0, -2.0, -1.0, 2.0, 12.0, 2.0, g), PartPose::offset(-5.0, 2.0, 0.0));
+            root.add_or_replace_child("left_arm", cube(40, 16, true).add_box_grown(-1.0, -2.0, -1.0, 2.0, 12.0, 2.0, g), PartPose::offset(5.0, 2.0, 0.0));
+            root.add_or_replace_child("right_leg", cube(0, 16, false).add_box_grown(-1.0, 0.0, -1.0, 2.0, 12.0, 2.0, g), PartPose::offset(-2.0, 12.0, 0.0));
+            root.add_or_replace_child("left_leg", cube(0, 16, true).add_box_grown(-1.0, 0.0, -1.0, 2.0, 12.0, 2.0, g), PartPose::offset(2.0, 12.0, 0.0));
         }
     }
     mesh
@@ -59,7 +62,48 @@ fn create_mesh(style: Style) -> MeshDefinition {
 
 /// 僵尸 64×64（`LayerDefinitions` 的 `humanoidBase`），骷髅 64×32。
 pub fn create_body_layer(style: Style) -> LayerDefinition {
-    LayerDefinition::create(create_mesh(style), 64, if style == Style::Zombie { 64 } else { 32 })
+    LayerDefinition::create(create_mesh(style, 0.0), 64, if style == Style::Zombie { 64 } else { 32 })
+}
+
+/// 流浪者、沼骸套在外面的衣服（`SkeletonClothingLayer`）。
+fn create_clothes_layer(g: f32) -> LayerDefinition {
+    LayerDefinition::create(create_mesh(Style::Zombie, g), 64, 32)
+}
+
+/// `BoggedModel.createBodyLayer`：骷髅头上顶着两丛红蘑菇、两丛褐蘑菇。
+fn create_bogged_layer() -> LayerDefinition {
+    let mut mesh = create_mesh(Style::Skeleton, 0.0);
+    let head = mesh.get_root().get_child_mut("head").expect("刚建的");
+    let mushrooms = head.add_or_replace_child("mushrooms", CubeListBuilder::create(), PartPose::ZERO);
+    let list = [
+        ("red_mushroom_1", 16, -3.0, [3.0, -8.0, 3.0], [0.0, FRAC_PI_4, 0.0]),
+        ("red_mushroom_2", 16, -3.0, [3.0, -8.0, 3.0], [0.0, FRAC_PI_4 * 3.0, 0.0]),
+        ("brown_mushroom_1", 22, -3.0, [-3.0, -8.0, -3.0], [0.0, FRAC_PI_4, 0.0]),
+        ("brown_mushroom_2", 22, -3.0, [-3.0, -8.0, -3.0], [0.0, FRAC_PI_4 * 3.0, 0.0]),
+        ("brown_mushroom_3", 28, -4.0, [-2.0, -1.0, 4.0], [-FRAC_PI_2, 0.0, FRAC_PI_4]),
+        ("brown_mushroom_4", 28, -4.0, [-2.0, -1.0, 4.0], [-FRAC_PI_2, 0.0, FRAC_PI_4 * 3.0]),
+    ];
+    for (name, v, y, [px, py, pz], [rx, ry, rz]) in list {
+        mushrooms.add_or_replace_child(name, CubeListBuilder::create().tex_offs(50, v).add_box(-3.0, y, 0.0, 6.0, 4.0, 0.0), PartPose::offset_and_rotation(px, py, pz, rx, ry, rz));
+    }
+    LayerDefinition::create(mesh, 64, 32)
+}
+
+/// `SkeletonModel.createSingleModelDualBodyLayer`：焦骸的骨头和破布在一个模型里。
+fn create_parched_layer() -> LayerDefinition {
+    let mut mesh = MeshDefinition::new();
+    let root = mesh.get_root();
+    let cube = |u, v| CubeListBuilder::create().tex_offs(u, v);
+    let body = cube(16, 16).add_box(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0).tex_offs(28, 0).add_box(-4.0, 10.0, -2.0, 8.0, 1.0, 4.0).tex_offs(16, 48).add_box_grown(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0, 0.025);
+    root.add_or_replace_child("body", body, PartPose::ZERO);
+    let head = cube(0, 0).add_box(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0).tex_offs(0, 32).add_box_grown(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, 0.2);
+    root.add_or_replace_child("head", head, PartPose::ZERO).add_or_replace_child("hat", CubeListBuilder::create(), PartPose::ZERO);
+    let bone = |u, y| cube(u, 16).add_box(-1.0, y, -1.0, 2.0, 12.0, 2.0);
+    root.add_or_replace_child("right_arm", bone(40, -2.0).tex_offs(42, 33).add_box(-1.55, -2.025, -1.5, 3.0, 12.0, 3.0), PartPose::offset(-5.5, 2.0, 0.0));
+    root.add_or_replace_child("left_arm", bone(56, -2.0).tex_offs(40, 48).add_box(-1.45, -2.025, -1.5, 3.0, 12.0, 3.0), PartPose::offset(5.5, 2.0, 0.0));
+    root.add_or_replace_child("right_leg", bone(0, 0.0).tex_offs(0, 49).add_box(-1.5, 0.0, -1.5, 3.0, 12.0, 3.0), PartPose::offset(-2.0, 12.0, 0.0));
+    root.add_or_replace_child("left_leg", bone(0, 0.0).tex_offs(4, 49).add_box(-1.5, 0.0, -1.5, 3.0, 12.0, 3.0), PartPose::offset(2.0, 12.0, 0.0));
+    LayerDefinition::create(mesh, 64, 64)
 }
 
 /// `BabyZombieModel.createBodyLayer(CubeDeformation.NONE)`。
@@ -172,6 +216,10 @@ impl EntityModel for HumanoidModel {
             bob(&mut left_arm, s.age_in_ticks, -1.0);
         }
 
+        // BoggedModel：剪过的头上没有蘑菇
+        if let Ok(m) = head.get_child_mut("mushrooms") {
+            m.visible = !st.is_sheared;
+        }
         for (name, p) in [("head", head), ("body", body), ("right_arm", right_arm), ("left_arm", left_arm), ("right_leg", right_leg), ("left_leg", left_leg)] {
             if let Ok(c) = self.root.get_child_mut(name) {
                 *c = p;
@@ -180,21 +228,52 @@ impl EntityModel for HumanoidModel {
     }
 }
 
-struct HumanoidMobRenderer {
+/// 一种人形怪物长什么样。
+struct Look {
+    /// 模型的层，也是盔甲的层名的前半（尸壳的大一圈）。
+    name: &'static str,
     style: Style,
+    /// `textures/entity/` 下的成体、幼体贴图。
+    texture: &'static str,
+    baby: Option<&'static str>,
+    /// 套在外面的衣服。
+    clothes: Option<&'static str>,
+    armor: &'static str,
+}
+
+const ZOMBIE: Look = Look { name: "zombie", style: Style::Zombie, texture: "zombie/zombie", baby: Some("zombie/zombie_baby"), clothes: None, armor: "humanoid_armor" };
+const HUSK: Look = Look { name: "husk", style: Style::Zombie, texture: "zombie/husk", baby: Some("zombie/husk_baby"), clothes: None, armor: "husk_armor" };
+const SKELETON: Look = Look { name: "skeleton", style: Style::Skeleton, texture: "skeleton/skeleton", baby: None, clothes: None, armor: "humanoid_armor" };
+const STRAY: Look = Look { name: "stray", texture: "skeleton/stray", clothes: Some("skeleton/stray_overlay"), ..SKELETON };
+const BOGGED: Look = Look { name: "bogged", texture: "skeleton/bogged", clothes: Some("skeleton/bogged_overlay"), ..SKELETON };
+const PARCHED: Look = Look { name: "parched", texture: "skeleton/parched", ..SKELETON };
+
+/// `MeshTransformer.scaling(1.0625F)`
+pub const HUSK_SCALE: MeshScaling = MeshScaling(1.0625);
+
+fn png(path: &str) -> Identifier {
+    mc(&format!("textures/entity/{path}.png"))
+}
+
+struct HumanoidMobRenderer {
+    look: &'static Look,
     adult: HumanoidModel,
     /// 骷髅没有幼体。
     baby: Option<HumanoidModel>,
+    clothes: Option<HumanoidModel>,
     armor: ArmorModels,
 }
 
 impl HumanoidMobRenderer {
+    fn new(ctx: &mut EntityRendererContext, look: &'static Look) -> Result<Self, String> {
+        let mut model = |name: &str| Ok::<_, String>(HumanoidModel::new(ctx.bake_layer(&layer(name, "main"))?, look.style));
+        let adult = model(look.name)?;
+        let baby = look.baby.map(|_| model("zombie_baby")).transpose()?;
+        let clothes = look.clothes.map(|_| model(&format!("{}_outer", look.name))).transpose()?;
+        Ok(Self { look, adult, baby, clothes, armor: ArmorModels::bake(ctx, look.style, look.armor)? })
+    }
     fn texture(&self, baby: bool) -> Identifier {
-        match self.style {
-            Style::Zombie if baby => mc("textures/entity/zombie/zombie_baby.png"),
-            Style::Zombie => mc("textures/entity/zombie/zombie.png"),
-            Style::Skeleton => mc("textures/entity/skeleton/skeleton.png"),
-        }
+        png(self.look.baby.filter(|_| baby).unwrap_or(self.look.texture))
     }
     fn of(&mut self, baby: bool) -> &mut HumanoidModel {
         match &mut self.baby {
@@ -210,6 +289,7 @@ impl EntityRenderer for HumanoidMobRenderer {
         if self.baby.is_some() {
             out.push(self.texture(true));
         }
+        out.extend(self.look.clothes.map(png));
         out.extend(super::armor::textures());
         out
     }
@@ -225,6 +305,8 @@ impl EntityRenderer for HumanoidMobRenderer {
             swing_animation,
             is_aggressive: m.flags & mob_flag::AGGRESSIVE != 0,
             is_holding_bow: main_hand.is_some_and(|s| s.name().trim_start_matches("minecraft:") == "bow"),
+            is_shaking: m.flags & mob_flag::CONVERTING != 0,
+            is_sheared: m.flags & mob_flag::SHEARED != 0,
         });
     }
     fn get_texture_location(&self, s: &LivingEntityRenderState) -> Identifier {
@@ -236,9 +318,20 @@ impl EntityRenderer for HumanoidMobRenderer {
     fn shadow_radius(&self) -> f32 {
         0.5
     }
+    /// `isShaking`：身子左右一下一下地抖。
+    fn setup_rotations(&self, s: &LivingEntityRenderState) -> Mat4 {
+        if !s.data.get::<State>().is_some_and(|d| d.is_shaking) {
+            return Mat4::IDENTITY;
+        }
+        let shake = (s.age_in_ticks.floor() as f64 * 3.25).cos() as f32 * PI * 0.4;
+        Mat4::from_rotation_y(-shake * RAD)
+    }
     fn submit_layers(&mut self, s: &LivingEntityRenderState, submit: &mut LayerSubmit) {
         let armor = s.data.get::<State>().map_or([None; 4], |d| d.armor);
         self.armor.submit(s, &armor, submit);
+        if let (Some(m), Some(tex)) = (&mut self.clothes, self.look.clothes) {
+            submit(m as &mut dyn EntityModel, png(tex), [1.0; 3]);
+        }
     }
     /// `ItemInHandLayer`。
     fn submit_custom(&mut self, s: &LivingEntityRenderState, g: &mut dyn WorldGraphics, pose: Mat4, light: Light) {
@@ -246,7 +339,7 @@ impl EntityRenderer for HumanoidMobRenderer {
         if st.main_hand.is_none() && st.off_hand.is_none() {
             return;
         }
-        let (style, baby) = (self.style, s.is_baby);
+        let (style, baby) = (self.look.style, s.is_baby);
         let model = self.of(baby);
         model.root.reset_all();
         model.setup_anim(s);
@@ -270,21 +363,18 @@ impl EntityRenderer for HumanoidMobRenderer {
     }
 }
 
-pub fn register(r: &mut Registrar, zombie: EntityKey, skeleton: EntityKey) {
+pub fn register(r: &mut Registrar, k: &super::Keys) {
     r.register_layer_definition(layer("zombie", "main"), || create_body_layer(Style::Zombie));
     r.register_layer_definition(layer("zombie_baby", "main"), create_baby_zombie_layer);
+    r.register_layer_definition(layer("husk", "main"), || create_body_layer(Style::Zombie).apply(&HUSK_SCALE));
     r.register_layer_definition(layer("skeleton", "main"), || create_body_layer(Style::Skeleton));
-    r.register_entity_renderer(zombie, |ctx: &mut EntityRendererContext| {
-        let style = Style::Zombie;
-        Ok(Box::new(HumanoidMobRenderer {
-            style,
-            adult: HumanoidModel::new(ctx.bake_layer(&layer("zombie", "main"))?, style),
-            baby: Some(HumanoidModel::new(ctx.bake_layer(&layer("zombie_baby", "main"))?, style)),
-            armor: ArmorModels::bake(ctx, style)?,
-        }))
-    });
-    r.register_entity_renderer(skeleton, |ctx: &mut EntityRendererContext| {
-        let style = Style::Skeleton;
-        Ok(Box::new(HumanoidMobRenderer { style, adult: HumanoidModel::new(ctx.bake_layer(&layer("skeleton", "main"))?, style), baby: None, armor: ArmorModels::bake(ctx, style)? }))
-    });
+    r.register_layer_definition(layer("stray", "main"), || create_body_layer(Style::Skeleton));
+    r.register_layer_definition(layer("stray_outer", "main"), || create_clothes_layer(0.25));
+    r.register_layer_definition(layer("bogged", "main"), create_bogged_layer);
+    r.register_layer_definition(layer("bogged_outer", "main"), || create_clothes_layer(0.2));
+    r.register_layer_definition(layer("parched", "main"), create_parched_layer);
+    let looks = [(k.zombie, &ZOMBIE), (k.husk, &HUSK), (k.skeleton, &SKELETON), (k.stray, &STRAY), (k.bogged, &BOGGED), (k.parched, &PARCHED)];
+    for (key, look) in looks {
+        r.register_entity_renderer(key, move |ctx: &mut EntityRendererContext| Ok(Box::new(HumanoidMobRenderer::new(ctx, look)?)));
+    }
 }

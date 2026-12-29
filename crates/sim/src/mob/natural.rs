@@ -97,6 +97,9 @@ fn placement_type(k: Kind) -> SpawnPlacementType {
 /// 会伤到它的方块（`EntityType.isBlockDangerous`）。
 fn dangerous(k: Kind, id: BlockId) -> bool {
     let r = reg();
+    if types::get(k).and_then(|t| t.builder.immune_to).is_some_and(|tag| r.tag(id, tag)) {
+        return false;
+    }
     let immune = types::get(k).is_some_and(|t| t.builder.fire_immune);
     let name = r.block(id).name;
     let burning = || r.tag(id, "fire") || matches!(name, "lava" | "magma_block" | "lava_cauldron") || (r.tag(id, "campfires") && r.is(id, "lit", "true"));

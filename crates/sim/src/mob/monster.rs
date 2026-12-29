@@ -30,6 +30,11 @@ pub fn check_monster_spawn_rules(c: &SpawnCtx) -> bool {
     is_dark_enough_to_spawn(c)
 }
 
+/// `Monster.checkSurfaceMonstersSpawnRules`：还要看得见天。
+pub fn check_surface_monsters_spawn_rules(c: &SpawnCtx) -> bool {
+    check_monster_spawn_rules(c) && c.can_see_sky(c.pos)
+}
+
 /// `Monster.isDarkEnoughToSpawn`，数值是主世界的（`monster_spawn_block_light_limit` 0，`monster_spawn_light_level` 0 到 7 均匀）。
 fn is_dark_enough_to_spawn(c: &SpawnCtx) -> bool {
     if c.sky_light as i32 > c.random_int(32) || c.block_light > 0 {
@@ -96,6 +101,12 @@ pub struct SpawnFinish<'a> {
     /// `EntitySpawnReason`
     pub reason: Why,
     pub group: &'a mut GroupData,
+}
+
+impl<'a> SpawnFinish<'a> {
+    pub(super) fn new(mobs: &'a mut Mobs, mob: &'a mut Mob, difficulty: DifficultyInstance, reason: Why, group: &'a mut GroupData) -> Self {
+        Self { mobs, mob, difficulty, reason, group }
+    }
 }
 
 impl SpawnFinish<'_> {
