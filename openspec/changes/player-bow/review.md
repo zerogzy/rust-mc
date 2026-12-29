@@ -52,3 +52,7 @@ CI 编的 release 客户端，默认选项，`--preset 上次`。单人（服务
 ## 变异检查
 
 去掉 `predict/blocks.rs` 里抄回 `drawing_bow` 的那一处，`the_drawing_client_knows_it` 失败；恢复后通过。
+
+## 全局量名单
+
+画别人、骷髅手里的弓要知道他拉了多久，经 `gui::held_by` 放在本线程的 `HOLDER` 里，画完这一样就还原。它符合 `global_state` 名单里「本线程一次调用里用，不带到下一次」那一类，照规矩登记进去。
