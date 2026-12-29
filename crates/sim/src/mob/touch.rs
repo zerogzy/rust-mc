@@ -28,7 +28,7 @@ fn dye(item: &str) -> Option<u8> {
 }
 
 impl Mobs {
-    pub fn interact(&mut self, i: usize, held: Option<&'static str>, env: &Env, get: &dyn Fn(IVec3) -> BlockId) -> Used {
+    pub fn interact(&mut self, i: usize, held: Option<&'static str>, env: &Env, get: &(dyn Fn(IVec3) -> BlockId + Sync)) -> Used {
         let (r, r2) = (self.f(), self.f());
         let chew = 1.0 + (r - r2) * 0.2;
         let mine = self.owned_by(&self.list[i], env.who);

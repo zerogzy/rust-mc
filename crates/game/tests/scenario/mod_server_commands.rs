@@ -21,6 +21,7 @@ use sim::level::{BlockEntity, kind, slot_count};
 use sim::player::{GameMode, Keys};
 use sim::uses::Menu;
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::collections::HashMap;
 use std::sync::Arc;
 use world::generated::Generated;
@@ -122,13 +123,13 @@ struct Flat {
     over: HashMap<[i32; 3], BlockId>,
     terrain: Option<Terrain>,
     /// 读了几次没加载的列里的方块。
-    peeked: Cell<u32>,
+    peeked: AtomicU32,
 }
 
 impl Blocks for Flat {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
         if !self.column_loaded(x, z) {
-            self.peeked.set(self.peeked.get() + 1);
+            self.peeked.fetch_add(1, Relaxed);
             return AIR;
         }
         self.over.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
@@ -250,7 +251,7 @@ fn 读没加载的地面() {
     assert!(!w.column_loaded(FAR.0, FAR.1), "前提：那一列没加载");
     assert_eq!(run(&mut g, &mut w, "/rmctest ground"), line("Some(72)", WHITE));
     assert!(!w.column_loaded(FAR.0, FAR.1), "不应因此加载");
-    assert_eq!((w.peeked.get(), w.over.len()), (0, 0), "没加载的列里的方块不该去读，世界也不该变");
+    assert_eq!((w.peeked.load(Relaxed), w.over.len()), (0, 0), "没加载的列里的方块不该去读，世界也不该变");
 }
 
 // 补充（变异检查）：加载了的列里，水面算地面，树叶不算（MOTION_BLOCKING_NO_LEAVES）
