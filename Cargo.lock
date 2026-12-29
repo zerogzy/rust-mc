@@ -29,7 +29,7 @@ dependencies = [
 
 [[package]]
 name = "account"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "account",
  "base64 0.22.1",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "account_server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "account",
  "argon2",
@@ -153,7 +153,7 @@ checksum = "fc7eb209b1518d6bb87b283c20095f5228ecda460da70b44f0802523dea6da04"
 
 [[package]]
 name = "appleskin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "appleskin_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "appleskin",
  "engine",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "assets"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "mcwwindows",
@@ -315,7 +315,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "glam",
@@ -410,7 +410,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bench_hooks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "engine",
@@ -426,14 +426,14 @@ dependencies = [
 
 [[package]]
 name = "betteranimalmodels"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
 ]
 
 [[package]]
 name = "betteranimalmodels_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betteranimalmodels",
  "engine",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "betteranimalsplus"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "betteranimalsplus_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betteranimalsplus",
  "engine",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "betterdays"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "betterdays_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "betterdays",
  "engine",
@@ -572,7 +572,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "butchercraft"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "butchercraft_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "butchercraft",
  "engine",
@@ -679,7 +679,7 @@ dependencies = [
 
 [[package]]
 name = "carryon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "modapi",
@@ -693,7 +693,7 @@ dependencies = [
 
 [[package]]
 name = "carryon_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "carryon",
  "engine",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "cc_system_devices"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "computer",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "cc_system_devices_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cc_system_devices",
  "engine",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "account",
  "assets",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "computer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mlua",
  "windows-sys 0.61.2",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "corn_delight"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "farmersdelight",
  "game",
@@ -993,7 +993,7 @@ dependencies = [
 
 [[package]]
 name = "corn_delight_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "corn_delight",
  "engine",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "curios"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "curios_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "curios",
  "engine",
@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "diorama"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "modapi",
@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "diorama_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "diorama",
  "engine",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "earth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "image-webp",
@@ -1343,7 +1343,7 @@ dependencies = [
 
 [[package]]
 name = "effortless"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "modapi",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "effortless_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "effortless",
  "engine",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "modapi",
@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "farmers_dislikes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "farmers_dislikes_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "farmers_dislikes",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "farmersdelight"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -1581,7 +1581,7 @@ dependencies = [
 
 [[package]]
 name = "farmersdelight_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "farmersdelight",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "ftbessentials"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "carryon",
  "game",
@@ -1712,7 +1712,7 @@ dependencies = [
 
 [[package]]
 name = "ftbessentials_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "ftbessentials",
@@ -1751,7 +1751,7 @@ dependencies = [
 
 [[package]]
 name = "game"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "real_earth",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "geo"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "png 0.17.16",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "gfx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ash",
  "ash-window",
@@ -2153,7 +2153,7 @@ dependencies = [
 
 [[package]]
 name = "incontrol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -2162,7 +2162,7 @@ dependencies = [
 
 [[package]]
 name = "incontrol_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "incontrol",
@@ -2195,7 +2195,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jei"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -2205,7 +2205,7 @@ dependencies = [
 
 [[package]]
 name = "jei_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "jei",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "jobs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rayon",
  "serde",
@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "jvmbridge"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "kaleidoscope_cookery"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -2352,7 +2352,7 @@ dependencies = [
 
 [[package]]
 name = "kaleidoscope_cookery_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "kaleidoscope_cookery",
@@ -2360,7 +2360,7 @@ dependencies = [
 
 [[package]]
 name = "kaleidoscope_grilling"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -2378,7 +2378,7 @@ dependencies = [
 
 [[package]]
 name = "kaleidoscope_grilling_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "kaleidoscope_cookery_dll",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "kaleidoscope_tavern"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "kaleidoscope_tavern_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "kaleidoscope_tavern",
@@ -2453,7 +2453,7 @@ dependencies = [
 
 [[package]]
 name = "levelgen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "libm",
@@ -2543,7 +2543,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "ls_spooky_foods"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "modapi",
@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "ls_spooky_foods_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "ls_spooky_foods",
@@ -2614,7 +2614,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "mcwfurnitures"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "modapi",
@@ -2625,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "mcwfurnitures_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "mcwfurnitures",
@@ -2633,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "mcwwindows"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "modapi",
@@ -2644,7 +2644,7 @@ dependencies = [
 
 [[package]]
 name = "mcwwindows_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "mcwwindows",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "modapi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "geo",
  "glam",
@@ -2752,7 +2752,7 @@ dependencies = [
 
 [[package]]
 name = "modjar"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "mcwwindows",
  "modtest",
@@ -2762,7 +2762,7 @@ dependencies = [
 
 [[package]]
 name = "modlist"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "appleskin",
  "betteranimalmodels",
@@ -2809,7 +2809,7 @@ dependencies = [
 
 [[package]]
 name = "modload"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jvmbridge",
  "libloading",
@@ -2824,7 +2824,7 @@ dependencies = [
 
 [[package]]
 name = "modtest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "modapi",
@@ -2841,7 +2841,7 @@ dependencies = [
 
 [[package]]
 name = "mousetweaks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modlist",
@@ -2852,7 +2852,7 @@ dependencies = [
 
 [[package]]
 name = "mousetweaks_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "mousetweaks",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "net"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3447,7 +3447,7 @@ dependencies = [
 
 [[package]]
 name = "parcool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -3455,7 +3455,7 @@ dependencies = [
 
 [[package]]
 name = "parcool_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "parcool",
@@ -3486,7 +3486,7 @@ dependencies = [
 
 [[package]]
 name = "passablefoliage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -3498,7 +3498,7 @@ dependencies = [
 
 [[package]]
 name = "passablefoliage_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "passablefoliage",
@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "phys"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "profile",
@@ -3588,7 +3588,7 @@ dependencies = [
 
 [[package]]
 name = "physics_structures"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "modapi",
@@ -3599,7 +3599,7 @@ dependencies = [
 
 [[package]]
 name = "physics_structures_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "physics_structures",
@@ -3691,7 +3691,7 @@ dependencies = [
 
 [[package]]
 name = "pointblank"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "curios",
  "game",
@@ -3709,7 +3709,7 @@ dependencies = [
 
 [[package]]
 name = "pointblank_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "pointblank",
@@ -3740,14 +3740,14 @@ dependencies = [
 
 [[package]]
 name = "polymorph"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
 ]
 
 [[package]]
 name = "polymorph_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "polymorph",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "profile"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3812,7 +3812,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "net",
  "ring",
@@ -4026,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "real_earth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "earth",
@@ -4040,7 +4040,7 @@ dependencies = [
 
 [[package]]
 name = "real_earth_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "real_earth",
@@ -4048,7 +4048,7 @@ dependencies = [
 
 [[package]]
 name = "realcamera"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "modapi",
  "modtest",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "realcamera_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "realcamera",
@@ -4102,7 +4102,7 @@ dependencies = [
 
 [[package]]
 name = "refurbished_furniture"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "refurbished_furniture_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "refurbished_furniture",
@@ -4170,7 +4170,7 @@ dependencies = [
 
 [[package]]
 name = "rmc_test_ai_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "modtest",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "account",
  "account_server",
@@ -4496,7 +4496,7 @@ dependencies = [
 
 [[package]]
 name = "shaderpack"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "libloading",
@@ -4527,7 +4527,7 @@ dependencies = [
 
 [[package]]
 name = "sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "glam",
@@ -4672,7 +4672,7 @@ dependencies = [
 
 [[package]]
 name = "sophisticatedbackpacks"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "game",
  "glam",
@@ -4688,7 +4688,7 @@ dependencies = [
 
 [[package]]
 name = "sophisticatedbackpacks_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "sophisticatedbackpacks",
@@ -4733,7 +4733,7 @@ checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
 name = "structure"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "flate2",
@@ -5154,7 +5154,7 @@ dependencies = [
 
 [[package]]
 name = "trees"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "glam",
  "modapi",
@@ -5165,7 +5165,7 @@ dependencies = [
 
 [[package]]
 name = "trees_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "trees",
@@ -5331,7 +5331,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "waddles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "modapi",
@@ -5343,7 +5343,7 @@ dependencies = [
 
 [[package]]
 name = "waddles_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "waddles",
@@ -5361,7 +5361,7 @@ dependencies = [
 
 [[package]]
 name = "warbornrenewed"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "curios",
  "game",
@@ -5376,7 +5376,7 @@ dependencies = [
 
 [[package]]
 name = "warbornrenewed_dll"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "engine",
  "warbornrenewed",
@@ -6001,7 +6001,7 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 
 [[package]]
 name = "world"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assets",
  "glam",
