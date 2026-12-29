@@ -612,11 +612,12 @@ fn 抄给生物的规则和难度对得上() {
     lv.brief_mobs(&mut mobs);
     assert_eq!(mobs.world, on, "默认规则下抄出来的不对");
 
-    let flips: [(Rule, ForMobs); 4] = [
+    let flips: [(Rule, ForMobs); 5] = [
         (Rule::SPAWN_MOBS, ForMobs { spawn: false, ..on }),
         (Rule::SPAWN_MONSTERS, ForMobs { monsters: false, ..on }),
         (Rule::MOB_GRIEFING, ForMobs { griefing: false, ..on }),
         (Rule::MOB_DROPS, ForMobs { drops: false, ..on }),
+        (Rule::PVP, ForMobs { pvp: false, ..on }),
     ];
     for (r, want) in flips {
         let mut lv = level();
