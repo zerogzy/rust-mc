@@ -4,7 +4,7 @@
 
 ### Requirement: 记忆
 
-登记了 `Brain` 的生物 SHALL 有一份记忆（照 `Brain`、`MemoryModuleType`）：只有感应器、行为用到的类型才存得进去，别的写了没有效果；能带剩余刻数，到时自己没掉；空的列表等于没有。记着的生物不在世界里了 SHALL 等于没有这条记忆。
+登记了 `Brain` 的生物 SHALL 有一份记忆（照 `Brain`、`MemoryModuleType`）：只有感应器、行为用到的类型才存得进去，别的写了没有效果；能带剩余刻数，到时自己没掉；空的列表等于没有。记着的生物不在世界里了 SHALL 等于没有这条记忆；玩家走了，编号给了下一个人，SHALL NOT 算到那个人头上。
 
 #### Scenario: 到时间忘掉
 
@@ -24,6 +24,11 @@
 #### Scenario: 记着的生物没了
 
 - **WHEN** 一只生物记着另一只，另一只被移除，再走 1 刻
+- **THEN** 查这条记忆是没有
+
+#### Scenario: 编号给了别人
+
+- **WHEN** 一只生物记着一个玩家，玩家走了，生物走刻之前另一个人进来，编号和他一样
 - **THEN** 查这条记忆是没有
 
 ### Requirement: 感应器
@@ -138,7 +143,7 @@ SHALL 有照原版的 `MoveToTargetSink` 和 `LookAtTargetSink`：记忆 `walk_t
 
 ### Requirement: 随生物存档
 
-标了能存的记忆 SHALL 随生物存档，写法照原版的 `Brain` 标签，剩余刻数一起存；没标的不存。没有这一项的旧存档 SHALL 照常读。认不得的记忆类型 SHALL 跳过，别的记忆 SHALL NOT 丢。
+标了能存的记忆 SHALL 随生物存档，写法照原版的 `Brain` 标签，剩余刻数一起存；没标的不存。没有这一项的旧存档 SHALL 照常读。认不得的记忆类型、位置在世界外面的 SHALL 跳过，别的记忆 SHALL NOT 丢。
 
 #### Scenario: 存了再读
 
@@ -154,6 +159,11 @@ SHALL 有照原版的 `MoveToTargetSink` 和 `LookAtTargetSink`：记忆 `walk_t
 
 - **WHEN** 存档里一只生物的记忆除了认得的一条，还有一条类型认不得的，读档
 - **THEN** 认得的那条还在
+
+#### Scenario: 记着的位置坏了
+
+- **WHEN** 存档里记着的位置是 `[0, 2147483647, 0]`
+- **THEN** 当作读不出来，和认不得的一样跳过
 
 #### Scenario: 旧存档的生物
 

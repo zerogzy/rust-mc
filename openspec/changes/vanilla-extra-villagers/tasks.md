@@ -23,8 +23,8 @@
 
 ## 3. 会开门的寻路
 
-- [x] 3.1 场景测试（子代理）：`crates/sim/tests/scenario/mod_entity_ai_doors.rs`，五个场景。验证：每个场景一个测试。
-- [x] 3.2 实现 D8 和 `InteractWithDoor`。验证：五个场景通过；`cargo test -p sim` 全过。
+- [x] 3.1 场景测试（子代理）：`crates/sim/tests/scenario/mod_entity_ai_doors.rs`，八个场景。验证：每个场景一个测试。
+- [x] 3.2 实现 D8 和 `InteractWithDoor`。验证：八个场景通过；`cargo test -p sim` 全过。
 - [x] 3.3 提交前自查；源码对照 `WalkNodeEvaluator` 的门、`InteractWithDoor`。验证：写进 `review.md`。
 
 ## 4. 对着生物的菜单

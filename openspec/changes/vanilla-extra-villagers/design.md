@@ -64,7 +64,7 @@
 - `EntityClass::can_open_doors`、`required_path_length(n)`。能开门的把 `#minecraft:mob_interactable_doors` 里手能开的木门当成能走，过门那一格不许斜着走（`WALKABLE_DOOR`）。
 - 一次最多展开的格子数照原版：`max(跟随范围, required_path_length) × 16`，村民是 768。只对登记了 `Brain` 的生物这样算，别的照旧 220。
 - 每刻全部生物的总数原来是 600。带 `Brain` 的另有一份，4096；用完了这一刻找不成，下一刻再找。原版没有这个上限，这是有意的差别，免得一百个村民同一刻找床时卡住。
-- `GoalCtx::create_path(targets, reach)` 返回 `NavPath`：路点、目标、够不够得着；`move_along(path, speed)`。多个目标一次找，先到哪个算哪个。
+- `GoalCtx::create_path(to, reach)`、`create_path_any(targets, reach)` 返回 `NavPath`：路点、目标、够不够得着；`move_along(path, speed)`。多个目标一次找，先到哪个算哪个。
 - 哪里走得、加多少代价照 `PathType`（`path.rs` 的 `walk_cell`、`malus`），只给 `Finder::search` 用；引擎原来的 `find` 不变。
 - `PathNavigation` 的状态在 `Ext::nav`（`Nav`）：走不走得动照 `doStuckDetection`，引擎原来按撞墙次数算的那个对走着 `NavPath` 的不起作用。路点由 `Mobs` 移动那一步去数，和别的生物一样。
 - 路上的方块变了重新找路（`shouldRecomputePath`、`recomputePath`）：有带 `Brain` 的生物在走时（`Level::watch_shapes`），`Edits::put` 把碰撞箱变了的格子记下，下一刻开始时交给它们。没有这种生物时只多一次判断。

@@ -2,11 +2,11 @@
 
 ## 场景对照
 
-规格的 59 个场景各有一个同名的测试，函数上的注释写着「能力 / 需求 / 场景名」。
+规格的 64 个场景各有一个同名的测试，函数上的注释写着「能力 / 需求 / 场景名」。
 
 | 能力 / 需求 | 场景 | 测试文件 |
 |---|---|---|
-| mod-poi / 登记兴趣点类型 | 同名登记两次、没有的方块、一个状态两种类型 | `sim` 的 `mod_poi.rs` |
+| mod-poi / 登记兴趣点类型 | 同名登记两次、没有的方块、一个状态两种类型、位数太多 | `sim` 的 `mod_poi.rs` |
 | mod-poi / 记录跟着方块走 | 放下和挖掉、换状态不丢占位、世界里本来就有的、被活塞推走 | `sim` 的 `mod_poi.rs` |
 | mod-poi / 占位和放开 | 只有一个位的、多放开一次 | `sim` 的 `mod_poi.rs` |
 | mod-poi / 按范围查 | 范围的边上、由近到远 | `sim` 的 `mod_poi.rs` |
@@ -15,16 +15,16 @@
 | mod-poi / 随世界存档 | 位置坏了 | `sim` 的 `mod_poi.rs` |
 | mod-entity-ai / 会开门的寻路 | 穿过关着的木门、铁门过不去、不会开门的、后面还有同伴、找得够远 | `sim` 的 `mod_entity_ai_doors.rs` |
 | mod-entity-ai / 有 Brain 的生物哪里走得 | 不走上铁轨、绕开仙人掌、小的钻矮洞 | `sim` 的 `mod_entity_ai_doors.rs` |
-| mod-entity-brain / 记忆 | 到时间忘掉、没登记的类型、空的列表、记着的生物没了 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-brain / 记忆 | 到时间忘掉、没登记的类型、空的列表、记着的生物没了、编号给了别人 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 感应器 | 按间隔更新、隐身的玩家、先挨打后摔伤 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 行为 | 记忆条件不满足、时长到了、前面的先改了记忆、跑到一半重新建 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 一组行为 | 只跑一个、全部试一遍、按权重、停下时清记忆 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 活动和作息 | 作息表、要求不满足 | `sim` 的 `mod_entity_brain_jar.rs`（读官方 jar，在本机那一半） |
 | mod-entity-brain / 走向目标和看着目标 | 走到了、够不着、头转过去、走不动了、路上放了方块 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 随生物存档 | 存了再读、认不得的记忆、旧存档的生物 | `client` 的 `scenario_mod_entity_brain.rs` |
-| mod-entity-brain / 随生物存档 | 第一刻之前写记忆 | `sim` 的 `mod_entity_brain.rs` |
-| mod-menus / 对着生物的菜单 | 右键打开、放原料出结果、专用服务器上的玩家 | `client` 的 `scenario_entity_menu.rs` |
-| mod-menus / 对着生物的菜单什么时候关 | 生物死了、走远了 | `client` 的 `scenario_entity_menu.rs` |
+| mod-entity-brain / 随生物存档 | 第一刻之前写记忆、记着的位置坏了 | `sim` 的 `mod_entity_brain.rs` |
+| mod-menus / 对着生物的菜单 | 右键打开、放原料出结果、专用服务器上的玩家、菜单的标题 | `client` 的 `scenario_entity_menu.rs` |
+| mod-menus / 对着生物的菜单什么时候关 | 生物死了、走远了、换成别的界面 | `client` 的 `scenario_entity_menu.rs` |
 | mod-menus / 菜单多发的数据和按钮 | 数据变了、没开着就按 | `client` 的 `scenario_entity_menu.rs` |
 
 跑过的：CI 52618204296（`b75411fb1`，内容和 `485f2ea55` 只差 `brain_ai/mod.rs` 多导出的几个名字）release 编译和测试都过；读 jar 的两个在本机过。
@@ -104,3 +104,35 @@
 ### 断言了旧形状的测试（开工前列）
 
 `Menu`、`SlotAt` 只加新的一种，`write_menu` 的编号接着往后排，旧的都没变。断言它们的测试一处都不用改：`server` 的 `net_inventory.rs`（逐种写了再读、写坏的）、`client` 的 `scenario_net_inventory.rs`、`scenario_mod_menus.rs`、`scenario_mod_block_entity.rs`、`sim` 的 `mod_menus.rs`、`jvmbridge` 的 `scenario_compat_bridge_menus.rs`。
+
+## 统一审查
+
+### 第一轮（`39411130c`，两个只读子代理：功能、稳定和性能）
+
+采纳的：
+
+| 意见 | 处理 |
+|---|---|
+| 菜单的标题是纯文字时，客户端界面上不出现（发过来在 `title` 里，对着生物的只看 `label`） | `mod_menu_title` 两个都看；顺带发现标题在规则看到生物之前就问了，`entity_menu::open` 先 `refresh`；加场景「菜单的标题」 |
+| 谁隐身了是 `game` 告诉生物的，这一段没有测试 | 加 `scenario_mod_entity_brain` 的「隐身效果管用」，两个玩家轮流隐身 |
+| 玩家走了编号给下一个人，生物的记忆、`last_damage_by` 算到新的人头上 | `Mobs::forget` 把每只生物记着他的都忘掉；加场景「编号给了别人」 |
+| 没有玩家、生物停着时，交来的 `shape_changes` 一直攒着 | 这一刻不走也清掉，叫世界先别记；单元测试 |
+| 模组的命令换界面时，对着生物的菜单规则收不到 `closed`，原料留在格子里 | `Game::open_menu` 先关掉旧的；加场景「换成别的界面」 |
+| 占位数大于 `i32::MAX` 时读档崩 | 登记时报错；加场景「位数太多」 |
+| `Timed` 每刻都新建一份进入条件 | 装起来时问一次，存着 |
+| 存档里记着的位置没查范围 | 和兴趣点用同一个检查；加场景「记着的位置坏了」 |
+| `EntityMenu::button` 的编号是网络上来的、`may_place` 看到的是一个新的物品，注释没说 | 补注释 |
+| 找路的 `far` 先换成小数再减，离原点远了不准 | 先减再换 |
+| 文档和代码对不上：测试文件头、tasks 3.1 和 3.2 的场景数、design 里 `create_path` 的样子 | 改 |
+
+不采纳的：
+
+| 意见 | 理由 |
+|---|---|
+| 行为自己直接调 `create_path` 时不看份额 | 原版也不限；份额是 `MoveToTargetSink` 用的。注释里说明，村民的变更里量 20、100 只的耗时 |
+| 方块换了类型、同一刻它的区块才进范围时，这一刻里占的位下一刻会丢 | 只有一刻的空档；丢了的，占着的村民下一次核对时自己会放弃重找，不会错占 |
+| Shift 点、拖着分、数字键换这几种操作没有单独的测试 | 走的是所有菜单共用的代码，各自已有测试；村民交易界面的场景会再走一遍 |
+| 结果格 Shift 点、背包只放得下一部分时，多的掉在脚边，原版是没了 | 和现有工作台的做法一样，东西不丢；村民的交易界面写进它自己的审查 |
+| 给另一只还没走过一刻的生物写记忆会丢 | 引擎里 `Brain` 在第一刻才建；用到它的（村民生孩子）自己建好再写 |
+
+修正以后 CI（运行 52627411834）：编译通过，测试只有「地图传送到远处」一个失败，它在 main 上也时好时坏（规划会话 12-29 21:40 的名单），和这次的改动无关。
