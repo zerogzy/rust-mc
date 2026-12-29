@@ -33,12 +33,15 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> P: Params;
 @group(0) @binding(2) var g_albedo: texture_2d<f32>;   // 反照率（线性）
-@group(0) @binding(3) var g_normal: texture_2d<f32>;   // 法线 * 0.5 + 0.5，a = 1 表示有几何
+@group(0) @binding(3) var g_normal: texture_2d<f32>;   // 法线 * 0.5 + 0.5，a = 1 表示有几何，0.5 是世界里的字（时间抗锯齿不留历史）
 @group(0) @binding(4) var g_depth: texture_depth_2d;   // 反向 Z，0 = 天空
 @group(0) @binding(5) var hdr_in: texture_2d<f32>;     // 上一个模块的输出
 @group(0) @binding(6) var hdr_out: texture_storage_2d<rgba16float, write>;  // 本模块 main 必须写满每个像素
 @group(0) @binding(7) var g_light: texture_2d<f32>;    // r 天空光 0..1（=级别/15，已平滑），g 方块光，b 环境光遮蔽（原版平滑光照），a 几何类别：1 方块（远景每级 −0.03），0.5 按实体打光，0.25 粒子
 // 有半透明物体时，光照模块的 main 会用半透明那套 G-buffer 再跑一遍（见 glass.rs），不用为它做什么。
+// 想省时间的光照模块可以自己写一个 glass_over 入口，一遍做完还原底色、算光、盖到画面上（例子见 vanilla_light.wgsl）：
+// g_albedo 是叠加后的颜色（sRGB 数值，预乘透明度），g_normal、g_depth、g_light 是半透明物体的，hdr_in、hdr_out 照常。
+@group(0) @binding(8) var glass_lit_w: texture_storage_2d<rgba16float, write>; // 只有 glass_over 能写：算完光的半透明物体，头在水里时（env[11].x > 0.5）叠加层要读，每个像素都要写
 
 @group(1) @binding(0) var transmittance_lut: texture_2d<f32>;
 @group(1) @binding(1) var transmittance_lut_w: texture_storage_2d<rgba16float, write>;
