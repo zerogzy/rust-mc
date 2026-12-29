@@ -77,6 +77,7 @@ $localUnit = [ordered]@{
 $cargo = (Get-Command cargo -ErrorAction SilentlyContinue).Source
 if (-not $cargo) { $cargo = Join-Path ($env:CARGO_HOME ?? (Join-Path $env:USERPROFILE '.cargo')) 'bin\cargo.exe' }
 if (-not (Test-Path $cargo)) { throw "找不到 cargo（PATH 里没有，$cargo 也不存在）" }
+$rustc = Join-Path (Split-Path -Parent $cargo) 'rustc.exe'
 
 $failed = [System.Collections.Generic.List[string]]::new()
 function Invoke-Cargo([string]$Step, [string[]]$CargoArgs, [switch]$Must) {
@@ -92,15 +93,25 @@ function Get-PackageArgs([string[]]$Packages) { foreach ($n in ($Packages | Sort
 # 编出选中的测试程序，逐个列出测试名：每个测试一条，带包名（pkg）和测试名（name）。
 function Get-Tests([string]$Step, [string[]]$Select) {
     $built = Invoke-Cargo $Step (@('test', '--locked') + $Select + @('--no-run', '--message-format', 'json-render-diagnostics')) -Must
-    foreach ($line in $built) {
-        if (-not "$line".StartsWith('{"reason":"compiler-artifact"')) { continue }
-        $a = $line | ConvertFrom-Json
-        if (-not $a.executable -or -not $a.profile.test) { continue }
-        $owner = $pkgName[$a.package_id]
-        if (-not $owner) { throw "工作区里没有这个包：$($a.package_id)" }
-        $list = & $a.executable --list
-        if ($LASTEXITCODE -ne 0) { throw "列不出 $($a.executable) 的测试（退出码 $LASTEXITCODE）" }
-        foreach ($t in $list) { if ("$t" -match '^(.+): test$') { [pscustomobject]@{ pkg = $owner; name = $Matches[1] } } }
+    $artifacts = @($built | Where-Object { "$_".StartsWith('{"reason":"compiler-artifact"') } | ForEach-Object { $_ | ConvertFrom-Json })
+    # 有的程序连着 engine.dll 和标准库的 dll，不经过 cargo 直接跑时要自己把它们的目录放进 PATH。
+    $dirs = @(& $rustc --print target-libdir)
+    if ($LASTEXITCODE -ne 0) { throw 'rustc --print target-libdir 失败' }
+    $dirs += @($artifacts | Where-Object { @($_.target.kind) -contains 'dylib' } | ForEach-Object { $_.filenames } |
+            Where-Object { $_.EndsWith('.dll') } | ForEach-Object { Split-Path -Parent $_ } | Sort-Object -Unique)
+    $oldPath = $env:PATH
+    try {
+        $env:PATH = ($dirs + $oldPath) -join ';'
+        foreach ($a in $artifacts) {
+            if (-not $a.executable -or -not $a.profile.test) { continue }
+            $owner = $pkgName[$a.package_id]
+            if (-not $owner) { throw "工作区里没有这个包：$($a.package_id)" }
+            $list = & $a.executable --list
+            if ($LASTEXITCODE -ne 0) { throw "列不出 $($a.executable) 的测试（退出码 $LASTEXITCODE）" }
+            foreach ($t in $list) { if ("$t" -match '^(.+): test$') { [pscustomobject]@{ pkg = $owner; name = $Matches[1] } } }
+        }
+    } finally {
+        $env:PATH = $oldPath
     }
 }
 # 清单里写的包要和实际有它的包一样。

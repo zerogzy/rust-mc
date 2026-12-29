@@ -157,9 +157,13 @@ fn local_lists() -> BTreeMap<String, Vec<String>> {
     let mut lists: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut open: Option<String> = None;
     for line in script.lines().map(str::trim) {
-        if let Some(head) = line.strip_suffix("= @(") {
+        // `$localUnit` 里面按包又分了几份（`'client' = @(`），都算 `$localUnit` 的
+        if line.ends_with("= @(") {
+            continue;
+        }
+        if let Some(head) = line.strip_suffix("= [ordered]@{") {
             open = Some(head.trim().trim_matches('\'').to_string());
-        } else if line == ")" {
+        } else if line == "}" {
             open = None;
         } else if let (Some(list), Some(rest)) = (&open, line.strip_prefix('\'')) {
             let entry = rest.split('\'').next().unwrap_or_default();

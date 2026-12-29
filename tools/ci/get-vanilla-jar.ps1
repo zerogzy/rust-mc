@@ -26,7 +26,17 @@ function Get-Official([string]$Url, [string]$To) {
     $u = [uri]$Url
     if ($u.Scheme -ne 'https' -or -not $u.Host.EndsWith('.mojang.com')) { throw "不是 Mojang 官网的地址：$Url" }
     Write-Host "下载 $Url"
-    Invoke-WebRequest -Uri $u -OutFile $To -MaximumRetryCount 3 -RetryIntervalSec 5
+    # 连接断了、卡住不动也算失败，一共试 3 次
+    for ($i = 1; ; $i++) {
+        try {
+            Invoke-WebRequest -Uri $u -OutFile $To -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 60
+            return
+        } catch {
+            if ($i -ge 3) { throw }
+            Write-Host "第 $i 次没下成，5 秒后再试：$($_.Exception.Message)"
+            Start-Sleep -Seconds 5
+        }
+    }
 }
 
 if (Test-Path -LiteralPath $dest) {
