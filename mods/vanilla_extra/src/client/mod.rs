@@ -5,6 +5,7 @@ pub mod arrow;
 pub mod bat;
 pub mod bow;
 pub mod creeper;
+pub mod enderman;
 pub mod humanoid;
 pub mod slime;
 pub mod spider;
@@ -28,6 +29,7 @@ pub struct Keys {
     pub bogged: EntityKey,
     pub cave_spider: EntityKey,
     pub creeper: EntityKey,
+    pub enderman: EntityKey,
     pub husk: EntityKey,
     pub parched: EntityKey,
     pub skeleton: EntityKey,
@@ -43,6 +45,7 @@ pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     bat::register(r, k.bat);
     bow::register(r, bow);
     creeper::register(r, k.creeper);
+    enderman::register(r, k.enderman);
     humanoid::register(r, k);
     slime::register(r, k.slime);
     spider::register(r, k.spider, k.cave_spider);

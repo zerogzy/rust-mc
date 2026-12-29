@@ -18,16 +18,18 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 pub enum Style {
     Zombie,
     Skeleton,
+    /// 模型自己建、动作只用公共的那一段（`client::enderman`）。
+    Enderman,
 }
 
 /// `HumanoidRenderState` 里用得到的字段。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct State {
+pub(super) struct State {
     main_hand: Option<Stack>,
     off_hand: Option<Stack>,
     /// 0 脚、1 腿、2 胸、3 头。
     armor: [Option<Stack>; 4],
-    swing_animation: f32,
+    pub(super) swing_animation: f32,
     is_aggressive: bool,
     is_holding_bow: bool,
     /// 正在变成另一种，身子发抖（`isShaking`）。
@@ -44,7 +46,7 @@ fn create_mesh(style: Style, g: f32) -> MeshDefinition {
     head.add_or_replace_child("hat", cube(32, 0, false).add_box_grown(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, g + 0.5), PartPose::ZERO);
     root.add_or_replace_child("body", cube(16, 16, false).add_box_grown(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0, g), PartPose::ZERO);
     match style {
-        Style::Zombie => {
+        Style::Zombie | Style::Enderman => {
             root.add_or_replace_child("right_arm", cube(40, 16, false).add_box_grown(-3.0, -2.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(-5.0, 2.0, 0.0));
             root.add_or_replace_child("left_arm", cube(40, 16, true).add_box_grown(-1.0, -2.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(5.0, 2.0, 0.0));
             root.add_or_replace_child("right_leg", cube(0, 16, false).add_box_grown(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(-1.9, 12.0, 0.0));
@@ -228,6 +230,11 @@ impl EntityModel for HumanoidModel {
     }
 }
 
+/// `getAttackAnim`：打人时 `cooldown` 记成 6，一刻减一（`getCurrentSwingDuration` 是 6）。
+pub(super) fn swing_animation(m: &Mob, pt: f32) -> f32 {
+    if (1..=6).contains(&m.cooldown) { ((6 - m.cooldown) as f32 + pt) / 6.0 } else { 0.0 }
+}
+
 /// 一种人形怪物长什么样。
 struct Look {
     /// 模型的层，也是盔甲的层名的前半（尸壳的大一圈）。
@@ -296,13 +303,11 @@ impl EntityRenderer for HumanoidMobRenderer {
     fn extract_render_state(&mut self, m: &Mob, state: &mut LivingEntityRenderState, pt: f32) {
         let at = |s| m.item_by_slot(s);
         let main_hand = at(EquipmentSlot::MainHand);
-        // 打人时 `cooldown` 记成 6，一刻减一（`getCurrentSwingDuration` 是 6）
-        let swing_animation = if (1..=6).contains(&m.cooldown) { ((6 - m.cooldown) as f32 + pt) / 6.0 } else { 0.0 };
         state.data.set(State {
             main_hand,
             off_hand: at(EquipmentSlot::OffHand),
             armor: [EquipmentSlot::Feet, EquipmentSlot::Legs, EquipmentSlot::Chest, EquipmentSlot::Head].map(at),
-            swing_animation,
+            swing_animation: swing_animation(m, pt),
             is_aggressive: m.flags & mob_flag::AGGRESSIVE != 0,
             is_holding_bow: main_hand.is_some_and(|s| s.name().trim_start_matches("minecraft:") == "bow"),
             is_shaking: m.flags & mob_flag::CONVERTING != 0,

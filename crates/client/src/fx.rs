@@ -4,11 +4,11 @@ use glam::{DVec3, IVec3, Vec3};
 use sim::player::Player;
 use sim::player::steps::Steps;
 use sim::collide::Blocks;
-use world::{AIR, BlockId};
+use world::{AIR, BlockId, Identifier};
 use world::blocks::reg;
 
 use crate::entities::{Kind, World};
-use crate::game::show::{DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, FACES, POTION_SPLASH};
+use crate::game::show::{DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, FACES, POTION_SPLASH, TELEPORT_TRAIL};
 use crate::game::{Particle, Show, Source};
 use crate::interact::Event;
 use crate::options::{SND_BLOCK, SND_NEUTRAL, SND_PLAYER, SND_WEATHER};
@@ -102,6 +102,22 @@ impl Fx {
                     self.sounds.play(SND_NEUTRAL, "entity.splash_potion.break", Some(pos.as_vec3()), 1.0, pitch);
                     self.world.bits(pos, id, 8);
                     self.world.puff("effect", pos, DVec3::splat(0.5), 100);
+                }
+                // LevelEventHandler 2018：128 颗传送门粒子撒在两格之间
+                Show::LevelEvent { event: TELEPORT_TRAIL, pos, data } => {
+                    let from = pos.floor();
+                    let to = sim::mob::unpack_difference(from.as_ivec3(), data).as_dvec3();
+                    let portal = Identifier::parse("minecraft:portal").expect("原版的名字");
+                    for _ in 0..128 {
+                        let mut r = || self.sounds.rand() as f64;
+                        let k = r();
+                        let v = DVec3::new(r() - 0.5, r() - 0.5, r() - 0.5) * 0.2;
+                        // 末影人宽 0.6、高 2.9
+                        let at = to.lerp(from, k) + DVec3::new((r() - 0.5) * 1.2, r() * 2.9, (r() - 0.5) * 1.2);
+                        if let sim::hooks::Cmd::Particles(c) = sim::hooks::Cmd::add_particle(portal, at, v) {
+                            self.world.put_particles(&c, eye);
+                        }
+                    }
                 }
                 Show::LevelEvent { event: event @ (DESTROY_PROGRESS | DESTROY_PROGRESS_SOUND), pos, data } => {
                     let face = FACES[(data as usize).min(FACES.len() - 1)];

@@ -7,12 +7,14 @@
 //! - [`GoalSelector`]：按优先级和标志挑 Goal；
 //! - `goals.rs`：内置的那些 Goal。
 
+mod act;
 pub(super) mod ctx;
 mod goals;
 mod hunt;
 mod moves;
 mod selector;
 
+pub use act::{pack_difference, unpack_difference};
 pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
 /// 照登记的一条建一份跑起来的（包着内置 Goal 的自定义 Goal 用，compat-bridge-4 design.md D4）。
 pub use goals::build as build_goal;

@@ -602,13 +602,13 @@ fn 抄给玩家的规则和难度对得上() {
 /// `Level::brief_mobs`：同上，对 `Mobs::world`。
 #[test]
 fn 抄给生物的规则和难度对得上() {
-    let on = ForMobs { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, difficulty: Difficulty::Normal };
+    let on = ForMobs { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, universal_anger: false, difficulty: Difficulty::Normal };
     assert_eq!(ForMobs::default(), on, "ForMobs 的默认值该和规则的默认值一样");
 
     let lv = level();
     let mut mobs = Mobs::new(1);
     assert_eq!(mobs.world, on, "新的 Mobs 身上的那一份该是默认值");
-    mobs.world = ForMobs { spawn: false, monsters: false, griefing: false, drops: false, pvp: false, difficulty: Difficulty::Hard };
+    mobs.world = ForMobs { spawn: false, monsters: false, griefing: false, drops: false, pvp: false, universal_anger: true, difficulty: Difficulty::Hard };
     lv.brief_mobs(&mut mobs);
     assert_eq!(mobs.world, on, "默认规则下抄出来的不对");
 

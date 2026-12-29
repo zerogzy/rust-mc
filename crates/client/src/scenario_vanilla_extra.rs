@@ -354,3 +354,28 @@ fn jar_slimes_and_bats_have_a_look() {
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
 }
+
+// vanilla-extra-enderman / 末影人 / 样子
+#[test]
+fn jar_endermen_have_a_look() {
+    installed(here!("jar_endermen_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut m = one("enderman", false);
+        let (f, bare) = draw(&mut herd, &m);
+        let (lo, hi) = span(&points(&f, &models, 0));
+        assert!(lo.y.abs() < 0.1 && (2.7..3.0).contains(&hi.y), "站着：{lo} 到 {hi}");
+        let set = |m: &mut Mob, creepy: bool, carried: Option<&str>| {
+            let d = m.data_mut::<vanilla_extra::enderman::EndermanData>().expect("末影人自己的字段");
+            (d.creepy, d.carried) = (creepy, carried.map(|n| world::reg().default_of(n).unwrap()));
+        };
+        set(&mut m, true, None);
+        let open = span(&points(&draw(&mut herd, &m).0, &models, 0)).1;
+        assert!((open.y - hi.y - 5.0 / 16.0).abs() < 0.03, "张嘴头抬 5 像素：{} → {}", hi.y, open.y);
+        set(&mut m, false, Some("grass_block"));
+        let (_, held) = draw(&mut herd, &m);
+        assert!(held.solid.len() > bare.solid.len(), "抱着的方块多画几个面");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
