@@ -740,7 +740,7 @@ impl Renderer {
                 let jit = glam::Mat4::from_translation(glam::Vec3::new(input.jitter[0], input.jitter[1], 0.0));
                 let view_proj = jit * plain_view_proj;
                 let depth_range = vk::ImageSubresourceRange::default().aspect_mask(vk::ImageAspectFlags::DEPTH).level_count(1).layer_count(1);
-                let counts = self.entities.as_ref().map(|er| er.prepare(fi, view_proj, jit * input.hand_proj, &input.entities, &input.glass_entities)).unwrap_or_default();
+                let counts = self.entities.as_ref().map(|er| er.prepare(fi, view_proj, jit * input.hand_proj, input.jitter, &input.entities, &input.glass_entities)).unwrap_or_default();
                 if counts.0 > 0 || !input.mobs.draws.is_empty() || !input.models.world.is_empty() || !input.models.hands.is_empty() {
                     let b = [vk::ImageMemoryBarrier2::default()
                         .old_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)

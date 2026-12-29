@@ -154,7 +154,7 @@ fn text(out: &mut Verts, gui: &mut Gui, l: &Label, m: Mat4, lit: [f32; 2]) {
             normal,
             color: v.color,
             light: lit,
-            info: [3, 0, 2, 0],
+            info: [3, 0, 6, 0],
         };
         if i < split { out.glass.push(vert) } else { out.solid.push(vert) }
     }
@@ -163,6 +163,21 @@ fn text(out: &mut Verts, gui: &mut Gui, l: &Label, m: Mat4, lit: [f32; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // player-sync / 头顶的名字 / 走动时
+    #[test]
+    fn text_keeps_no_history() {
+        let mut gui = Gui::new(None, None, "en_us");
+        let label = Label { text: "hi".into(), color: None, line_width: 200, background: 0x4000_0000, opacity: 255, shadow: false, align: "center".into() };
+        let mut out = Verts::default();
+        text(&mut out, &mut gui, &label, Mat4::IDENTITY, [1.0, 0.0]);
+        assert!(!out.glass.is_empty(), "前提：有底色");
+        assert!(out.solid.iter().chain(&out.glass).all(|v| v.info[2] == 6), "字和底色都标成类别 6");
+        // 三处着色器认的是同一个标记
+        let (entity, taa) = (include_str!("../../gfx/shaders/entity.wgsl"), include_str!("../../../shaders/real_taa.wgsl"));
+        assert!(entity.contains("v.info.z == 6u") && entity.contains("o.normal.a = 0.5;"));
+        assert!(taa.contains("textureLoad(g_normal, q, 0).a - 0.5"));
+    }
 
     #[test]
     fn billboard_orientation() {

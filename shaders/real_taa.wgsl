@@ -51,7 +51,8 @@ fn history(uv: vec2<f32>) -> vec3<f32> {
     return max(a / w, vec3(0.0));
 }
 
-// 8×8 一组像素连同外面一圈只读一次：xyz 颜色，w 深度。
+// 8×8 一组像素连同外面一圈只读一次：xyz 颜色，w 深度；世界里的字（g_normal.a = 0.5）深度加 2。
+// 字跟着人走，没有运动数据，按静止的东西去找历史会把笔画盖掉：字和紧挨着它的一圈不用历史。
 var<workgroup> around: array<vec4<f32>, 100>;
 
 @compute @workgroup_size(8, 8)
@@ -59,7 +60,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) wid
     let org = vec2<i32>(wid.xy) * 8 - 1;
     for (var k = i32(li); k < 100; k += 64) {
         let q = clamp(org + vec2(k % 10, k / 10), vec2(0), vec2<i32>(frame.resolution.xy) - 1);
-        around[k] = vec4(to_ycc(squash(max(textureLoad(hdr_in, q, 0).rgb, vec3(0.0)))), textureLoad(g_depth, q, 0));
+        around[k] = vec4(to_ycc(squash(max(textureLoad(hdr_in, q, 0).rgb, vec3(0.0)))), textureLoad(g_depth, q, 0) + select(0.0, 2.0, abs(textureLoad(g_normal, q, 0).a - 0.5) < 0.25));
     }
     workgroupBarrier();
     let size = vec2<i32>(frame.resolution.xy);
@@ -111,7 +112,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) wid
         }
     }
     var out = cur;
-    if all(prev_uv >= vec2(0.0)) && all(prev_uv <= vec2(1.0)) {
+    if best_d < 2.0 && all(prev_uv >= vec2(0.0)) && all(prev_uv <= vec2(1.0)) {
         var h = to_ycc(squash(history(prev_uv)));
         // 历史颜色朝邻域均值方向夹进方差盒。
         let e = sd * P.clip_width + 1e-5;

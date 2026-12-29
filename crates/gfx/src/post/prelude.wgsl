@@ -33,7 +33,7 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> P: Params;
 @group(0) @binding(2) var g_albedo: texture_2d<f32>;   // 反照率（线性）
-@group(0) @binding(3) var g_normal: texture_2d<f32>;   // 法线 * 0.5 + 0.5，a = 1 表示有几何
+@group(0) @binding(3) var g_normal: texture_2d<f32>;   // 法线 * 0.5 + 0.5，a = 1 表示有几何，0.5 是世界里的字（时间抗锯齿不留历史）
 @group(0) @binding(4) var g_depth: texture_depth_2d;   // 反向 Z，0 = 天空
 @group(0) @binding(5) var hdr_in: texture_2d<f32>;     // 上一个模块的输出
 @group(0) @binding(6) var hdr_out: texture_storage_2d<rgba16float, write>;  // 本模块 main 必须写满每个像素
