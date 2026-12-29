@@ -346,6 +346,49 @@ fn 名字的距离() {
     assert!(shown_at(&mut s, yi, 65.0).is_empty(), "65 格外没有名字");
 }
 
+// player-sync / 头顶的名字 / 看得清
+#[test]
+fn 名字盖在画面上() {
+    use crate::gui::{Gui, canvas::Canvas};
+    let mut s = Stage::new();
+    let yi = s.join("乙", DVec3::new(4.5, 64.0, 0.5));
+    let mut gui = Gui::new(None, None, "en_us");
+    // 站在 FEET、朝 +x 看，视野竖直 90°
+    let view = glam::Mat4::look_to_rh(glam::Vec3::ZERO, glam::Vec3::X, glam::Vec3::Y);
+    let look = glam::Mat4::perspective_infinite_reverse_rh(90f32.to_radians(), 2.0, 0.05) * view;
+    let mut draw = |s: &Stage, m: glam::Mat4| {
+        let mut cv = Canvas::new(3.0, gui.atlas.white);
+        crate::people::overlay_names(&mut cv, &mut gui, &s.r, (FEET, m), glam::Vec2::new(800.0, 400.0), 1.0);
+        assert_eq!((cv.scale, cv.xf), (3.0, None), "画完还原");
+        cv.verts
+    };
+    let mut plate = |s: &mut Stage, far: f64| {
+        shown_at(s, yi, far);
+        let v = draw(s, look);
+        // 先是底板（四分之一黑），后面是字（一半透明的白）
+        assert!(v.len() > 6, "有底板也有字");
+        assert_eq!(v[0].color, [0.0, 0.0, 0.0, 63.0 / 255.0]);
+        assert!(v[6..].iter().all(|v| v.color == [1.0, 1.0, 1.0, 128.0 / 255.0]), "不受光的白字");
+        let (lo, hi) = v[..6].iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(a, b), v| (std::array::from_fn(|i| a[i].min(v.pos[i])), std::array::from_fn(|i| b[i].max(v.pos[i]))));
+        (lo, hi)
+    };
+    let (lo, hi) = plate(&mut s, 5.0);
+    // 1 格在 5 格外是 200 / 5 = 40 像素；底板高 10 个字像素 = 0.25 格
+    assert!((hi[1] - lo[1] - 10.0).abs() < 0.01, "高 {}", hi[1] - lo[1]);
+    // 底板的下沿在脚上面 1.8 + 0.5 - 0.225 格
+    assert!((hi[1] - (200.0 - 2.075 * 40.0)).abs() < 0.01, "下沿 {}", hi[1]);
+    assert!((lo[0] + hi[0]) / 2.0 > 398.0 && (lo[0] + hi[0]) / 2.0 < 402.0, "左右居中：{lo:?} {hi:?}");
+    let (lo, hi) = plate(&mut s, 10.0);
+    assert!((hi[1] - lo[1] - 5.0).abs() < 0.01, "远一倍小一半");
+    // 背后的不画
+    assert!(draw(&s, glam::Mat4::perspective_infinite_reverse_rh(90f32.to_radians(), 2.0, 0.05) * glam::Mat4::look_to_rh(glam::Vec3::ZERO, -glam::Vec3::X, glam::Vec3::Y)).is_empty());
+    // 潜行的只有世界里的那一份
+    s.press(yi, Keys { shift: true, ..Default::default() });
+    s.tick();
+    assert_eq!(shown_at(&mut s, yi, 5.0), ["乙"], "前提：看得见潜行的名字");
+    assert!(draw(&s, look).is_empty());
+}
+
 // player-sync / 头顶的名字 / 潜行
 #[test]
 fn 潜行的名字() {
