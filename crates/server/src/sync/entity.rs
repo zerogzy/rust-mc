@@ -169,6 +169,8 @@ pub(super) struct Track {
     pub(super) since: u32,
     /// 动了还没发的，一刻一步。
     path: Vec<PositionStep>,
+    /// 离上次看该不该发过了几刻，只有 [`Self::glide`] 用。
+    waited: u32,
     /// 头：告诉过他的、现在的。头不单独转的（玩家、东西）一直是 0。
     head: [f32; 2],
 }
@@ -176,7 +178,7 @@ pub(super) struct Track {
 impl Track {
     /// 刚用 `add_entity` 发过去的。
     pub(super) fn new(pos: DVec3, turn: [f32; 2], on_ground: bool) -> Track {
-        Track { pos, turn, on_ground, since: 0, path: Vec::new(), head: [0.0; 2] }
+        Track { pos, turn, on_ground, since: 0, path: Vec::new(), waited: 0, head: [0.0; 2] }
     }
 
     /// 头也另转的，刚发过去时朝 `head`。
@@ -195,13 +197,7 @@ impl Track {
     /// （openspec 变更 net-vanilla-precision）；单人的不编码，发绝对的，一位不差。
     pub(super) fn follow(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) -> bool {
         let stale = self.is_stale();
-        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
-        let still = if to.is_memory_connection() {
-            (self.pos, self.turn) == (pos, turn)
-        } else {
-            is_near(&from, &Pose { pos: pos.to_array(), turn }) && !self.is_head_turned()
-        };
-        if self.path.is_empty() && !stale && still && self.on_ground == on_ground {
+        if self.path.is_empty() && !stale && self.is_still(pos, turn, to) && self.on_ground == on_ground {
             return hurry || self.since.is_multiple_of(every);
         }
         self.path.push(PositionStep { position: pos.to_array(), tick_offset: self.path.len() as i32 + 1 });
@@ -210,6 +206,29 @@ impl Track {
         }
         self.ship(id, pos, turn, on_ground, false, to);
         true
+    }
+
+    /// 和告诉过他的比，没挪也没转。
+    fn is_still(&self, pos: DVec3, turn: [f32; 2], to: &ConnectionHandle) -> bool {
+        if to.is_memory_connection() {
+            return (self.pos, self.turn) == (pos, turn);
+        }
+        let from = Pose { pos: self.pos.to_array(), turn: self.turn };
+        is_near(&from, &Pose { pos: pos.to_array(), turn }) && !self.is_head_turned()
+    }
+
+    /// 自己报位置的（玩家），照 `SteppedInterpolationTracker`：每 `every` 刻看一次，只发那一刻在哪，中间几刻匀开。
+    /// 他报来的位置和服务端的刻对不齐，有的刻一份没有、下一刻两份，照实放别人看着就是一顿一跳。
+    pub(super) fn glide(&mut self, id: i32, pos: DVec3, turn: [f32; 2], on_ground: bool, (every, hurry): (u32, bool), to: &ConnectionHandle) {
+        self.waited += 1;
+        if self.waited < every && !hurry && !self.is_stale() {
+            return;
+        }
+        let (from, n) = (self.pos, std::mem::take(&mut self.waited));
+        if !self.is_still(pos, turn, to) {
+            self.path.extend((1..n).map(|i| PositionStep { position: from.lerp(pos, i as f64 / n as f64).to_array(), tick_offset: i as i32 }));
+        }
+        self.follow(id, pos, turn, on_ground, (every, true), to);
     }
 
     /// 上次告诉他的就是这里。
