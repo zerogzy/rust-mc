@@ -29,7 +29,7 @@ final class Tasks {
             late(server);
         } else if (b == Blocks.DIORITE) {
             stopped(server);
-        } else if (b == Blocks.QUARTZ_BLOCK) {
+        } else if (b == Blocks.OAK_PLANKS) {
             client();
         } else if (b == Blocks.ANDESITE) {
             noClient();

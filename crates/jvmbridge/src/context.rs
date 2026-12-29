@@ -302,6 +302,7 @@ pub fn with<R>(f: impl FnOnce(World) -> Result<R, String>) -> Result<R, String> 
         Frame::Finish(p) => World::Finish(unsafe { &mut *p }),
         Frame::Event(p) => World::Event(unsafe { &mut *p }),
         Frame::Compare(p) => World::Compare(unsafe { &*p }),
+        Frame::Level(p) => World::Level(unsafe { &mut *p }),
     })
 }
 

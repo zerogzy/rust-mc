@@ -136,7 +136,7 @@ fn each_thread_knows_what_it_is() {
     assert!(t.ask("gold_block")[0].starts_with("who server server=true running=true client=false"));
 }
 
-// compat-bridge-threads / 在哪条线程上 / 服务端线程不换（走刻的那一半；真的两种主循环在 scenario_compat_bridge_threads_server.rs）
+// compat-bridge-threads / 在哪条线程上 / 服务端线程不换（走刻的那一半；真的两种主循环在 crates/server/tests/scenario/compat_bridge_threads.rs）
 #[test]
 fn the_server_thread_stays_the_same() {
     let (s, _g) = shared(MOD);
@@ -289,7 +289,7 @@ fn an_empty_queue_stays_out_of_java() {
 fn the_server_hands_work_to_the_client() {
     let (s, _g) = shared(MOD);
     let mut t = Table::new(s);
-    assert_eq!(t.ask("quartz_block"), ["handed"], "没有等");
+    assert_eq!(t.ask("oak_planks"), ["handed"], "没有等");
     let ran = std::thread::spawn(|| {
         set_role(Role::Client { beside: true });
         let log = Capture::start();

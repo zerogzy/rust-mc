@@ -127,7 +127,7 @@ fn read<R>(p: IVec3, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R
                 c.data::<JavaData>(p).map(|d| f(d, &items))
             }
             World::Level(t) => {
-                let c = t.level();
+                let mut c = t.level();
                 let items = c.items(p).to_vec();
                 c.data::<JavaData>(p).map(|d| f(d, &items))
             }

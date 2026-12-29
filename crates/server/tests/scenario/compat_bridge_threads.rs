@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use protocol::GameProfile;
@@ -31,6 +32,9 @@ type Job = Box<dyn FnOnce(&mut TaskCx) + Send>;
 struct Queue {
     jobs: Mutex<VecDeque<Job>>,
     wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// 每刻末尾和每件任务各在哪条线程上。
+    ticked: Mutex<Vec<ThreadId>>,
+    worked: Mutex<Vec<ThreadId>>,
 }
 
 struct Handle(Arc<Queue>);
@@ -41,6 +45,7 @@ impl Tasks for Handle {
     }
     fn run_one(&self, cx: &mut TaskCx, _: Instant) -> bool {
         let Some(job) = self.0.jobs.lock().unwrap().pop_front() else { return false };
+        self.0.worked.lock().unwrap().push(std::thread::current().id());
         job(cx);
         true
     }
@@ -55,7 +60,10 @@ thread_local! {
 }
 
 fn init(r: &mut Registrar) {
-    r.tasks(Handle(NEW.take().expect("先放好队列")));
+    let q = NEW.take().expect("先放好队列");
+    let ticks = q.clone();
+    r.on_level_tick(move |_| ticks.ticked.lock().unwrap().push(std::thread::current().id()));
+    r.tasks(Handle(q));
 }
 
 static MOD: ModDef = ModDef { id: "rmc_test_tasks", deps: &[], init };
@@ -101,6 +109,24 @@ impl Queue {
     }
 }
 
+impl Queue {
+    /// 走 100 刻，中间一直交任务：每刻和每件任务都在同一条线程上，不是这条。
+    #[track_caller]
+    fn one_thread(&self) {
+        let end = Instant::now() + LONG;
+        while self.ticked.lock().unwrap().len() < 100 {
+            assert!(Instant::now() < end, "没有走完 100 刻");
+            self.submit(LONG);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (ticked, worked) = (self.ticked.lock().unwrap(), self.worked.lock().unwrap());
+        let server = ticked[0];
+        assert_ne!(server, std::thread::current().id());
+        assert!(ticked.iter().all(|t| *t == server), "走刻换过线程");
+        assert!(!worked.is_empty() && worked.iter().all(|t| *t == server), "任务不在走刻的线程上");
+    }
+}
+
 // ---------------------------------------------------------------- 单人
 
 /// 不读写存档的超平坦世界。
@@ -132,6 +158,14 @@ fn 单人等下一刻时来的() {
     let s = open(hooks);
     s.server.with(|g, _| g.lv.tick.set_rate(1.0)).expect("服务端的线程还在");
     q.between_ticks();
+}
+
+// compat-bridge-threads / 在哪条线程上 / 服务端线程不换（单人）
+#[test]
+fn 单人服务端线程不换() {
+    let (q, hooks) = hooks();
+    let _s = open(hooks);
+    q.one_thread();
 }
 
 // compat-bridge-threads / 服务端的任务队列 / 暂停着
@@ -194,9 +228,8 @@ impl Drop for StopOnDrop {
     }
 }
 
-// compat-bridge-threads / 服务端的任务队列 / 等下一刻时来的（专用服务器）
-#[test]
-fn 专用服务器等下一刻时来的() {
+/// 开一个没有人也接着走的专用服务器，一边跑主循环一边做 `f`，做完输入 `stop`。
+fn dedicated(rate: f32, f: impl FnOnce(&Queue)) {
     let dir = TempDir::new();
     // 没有人也接着走
     let text = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nlevel-type=minecraft:flat\nview-distance=2\npause-when-empty-seconds=-1\n";
@@ -209,11 +242,23 @@ fn 专用服务器等下一刻时来的() {
         let server = s.spawn(move || {
             let setup = WorldSetup { hooks, ..WorldSetup::plain() };
             let mut server = DedicatedServer::start(path, Tuning { log: false, ..Tuning::default() }, setup).unwrap_or_else(|e| panic!("服务器起不来：{e}"));
-            server.game_mut().lv.tick.set_rate(1.0);
+            server.game_mut().lv.tick.set_rate(rate);
             server.run(Some(Console::new(BufReader::new(Input(received)))))
         });
-        q.between_ticks();
+        f(&q);
         drop(stop);
         assert_eq!(server.join().expect("服务器线程出错了"), 0);
     });
+}
+
+// compat-bridge-threads / 服务端的任务队列 / 等下一刻时来的（专用服务器）
+#[test]
+fn 专用服务器等下一刻时来的() {
+    dedicated(1.0, Queue::between_ticks);
+}
+
+// compat-bridge-threads / 在哪条线程上 / 服务端线程不换（专用服务器）
+#[test]
+fn 专用服务器服务端线程不换() {
+    dedicated(20.0, Queue::one_thread);
 }
