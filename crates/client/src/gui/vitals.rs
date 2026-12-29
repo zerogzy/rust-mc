@@ -1,9 +1,11 @@
-//! 血条、饥饿、氧气、食物效果的图标，着火和冻住时盖在画面上的图（原版 Hud.extractPlayerHealth / extractFood / extractAirBubbles /
+//! 血条、护甲条、饥饿、氧气、食物效果的图标，着火和冻住时盖在画面上的图（原版 Hud.extractPlayerHealth / extractFood / extractAirBubbles /
 //! extractEffects、ScreenEffectRenderer）。
 
 use super::Gui;
 use super::canvas::Canvas;
 use crate::game::drops::Rng;
+use crate::inventory::Inventory;
+use sim::attribute::Attribute;
 use sim::player::Player;
 use sim::vitals::{Effect, MAX_AIR, Vitals};
 
@@ -21,6 +23,12 @@ pub struct Meters {
 /// Hud.getCurrentAirSupplyBubble。
 fn bubbles(air: i32, offset: i32) -> i32 {
     ((air + offset) as f32 * 10.0 / MAX_AIR as f32).ceil() as i32
+}
+
+/// 护甲值（`LivingEntity.getArmorValue`）：身上穿的加上改过的属性，往下取整。
+fn armor_value(p: &Player, inv: &Inventory) -> i32 {
+    let worn = game::gear::guard(inv).armor;
+    p.vitals.attribute(Attribute::Armor, worn as f64, 1.0).unwrap_or(worn as f64).floor() as i32
 }
 
 /// 氧气条：(满的, 正在破的, 空的)。
@@ -92,12 +100,13 @@ impl Gui {
     }
 
     /// 血、饥饿、氧气、效果（没有模组层时的画法；有 HUD 层顺序表的入口是 `hudlayers.rs` 的 `draw_hud_layers`，分段和这里一样）。
-    pub fn draw_meters(&mut self, cv: &mut Canvas, p: &Player) {
+    pub fn draw_meters(&mut self, cv: &mut Canvas, p: &Player, inv: &Inventory) {
         if !self.meters_front(cv, p) {
             return;
         }
         let mut rng = self.meters_rng();
-        self.meters_health(cv, p, &mut rng);
+        let left_height = 39 + self.meters_health(cv, p, &mut rng);
+        self.meters_armor(cv, p, inv, left_height);
         self.meters_food(cv, p, &mut rng);
         self.meters_back(cv, p, &mut rng, 49.0);
     }
@@ -170,6 +179,26 @@ impl Gui {
             }
         }
         (rows as i32 - 1) * row as i32 + 10
+    }
+
+    /// 护甲条（`Hud.extractArmor`，照 NeoForge 单独一层）：画在左边一摞上面，没有护甲不画。返回左边加的高度。
+    pub(super) fn meters_armor(&mut self, cv: &mut Canvas, p: &Player, inv: &Inventory, left_height: i32) -> i32 {
+        let armor = armor_value(p, inv);
+        if armor <= 0 {
+            return 0;
+        }
+        let (left, y) = ((self.size.0 / 2.0).floor() - 91.0, self.size.1 - left_height as f32);
+        for i in 0..10 {
+            let name = match (i * 2 + 1).cmp(&armor) {
+                std::cmp::Ordering::Less => "full",
+                std::cmp::Ordering::Equal => "half",
+                std::cmp::Ordering::Greater => "empty",
+            };
+            if let Some(r) = self.sprite(&format!("hud/armor_{name}")) {
+                cv.blit(r, left + i as f32 * 8.0, y, 9.0, 9.0);
+            }
+        }
+        10
     }
 
     /// 饥饿条（Hud.extractFood）。右边一摞加 10。
@@ -370,7 +399,6 @@ impl Gui {
 #[cfg(test)]
 mod split_tests {
     use super::*;
-    use crate::inventory::Inventory;
     use modapi::client::ClientContent;
     use sim::player::GameMode;
     use std::io::Write;
@@ -437,7 +465,7 @@ mod split_tests {
         let mut b = Canvas::new(2.0, g.atlas.white);
         g.draw_hud_layers(&mut b, &me,ClientContent::of(&modapi::Hooks::empty()), 0.0, false);
         let mut c = Canvas::new(2.0, g.atlas.white);
-        g.draw_meters(&mut c, &p);
+        g.draw_meters(&mut c, &p, &inv);
         // 有一个什么都不画的模组层：走按顺序表分段画的路径
         let hooks = modapi::build(&[&NOP_MOD], &modapi::Env::default()).unwrap();
         let mut d = Canvas::new(2.0, g.atlas.white);
