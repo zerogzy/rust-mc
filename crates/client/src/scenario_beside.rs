@@ -501,7 +501,9 @@ fn 开不了的退回菜单() {
     let mut o = crate::options::Options::default();
     let mut m = Menu::title(&mut g, &o, false);
     m.open(Page::Worlds, &g, &o);
-    let depth = m.depth();
+    // 一个世界都没有的机器上，打开世界列表直接到新建世界
+    let (under, depth) = (m.page(), m.depth());
+    assert!(matches!(under, Page::Worlds | Page::Create), "{under:?}");
     m.start_loading();
     assert_eq!((m.page(), m.page().id()), (Page::Loading, "minecraft:menu/level_loading"));
     m.key(&mut g, &mut o, winit::keyboard::KeyCode::Escape, None, false, false, false, &mut || None);
@@ -509,7 +511,7 @@ fn 开不了的退回菜单() {
     m.failed_loading("打不开".into(), why);
     assert_eq!((m.page(), m.depth()), (Page::Message, depth + 1), "加载画面换成说明");
     m.back();
-    assert_eq!(m.page(), Page::Worlds);
+    assert_eq!((m.page(), m.depth()), (under, depth), "回到开世界之前的那一页");
 }
 
 // integrated-server / 开世界时画面照走 / 开到一半退出
