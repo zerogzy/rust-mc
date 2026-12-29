@@ -400,7 +400,7 @@ impl App {
     /// 换到开好的世界。
     fn enter_beside(&mut self, ready: Ready) -> Result<(), String> {
         let Ready { server, connection, extras, terrain, replica, seed, name, lan, dir, .. } = ready;
-        let mut o = session::shadow(self.view, &self.pools, &self.options, hooks::shared());
+        let mut o = session::shadow(self.view, &self.pools, &self.options, hooks::shared(), true);
         (o.seed, o.name) = (seed, name);
         o.streamer = Streamer::beside(terrain.clone(), self.view, self.pools.clone());
         o.lod = LodStreamer::new(terrain.clone(), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());

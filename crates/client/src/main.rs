@@ -4714,7 +4714,7 @@ impl App {
     fn start_remote(&mut self, s: multiplayer::connect::RemoteSession) -> Result<(), String> {
         let height = s.replica.chunk.height().ok_or("服务器没说世界多高")?;
         let view = self.view.min(s.replica.chunk.radius.max(2));
-        let mut o = session::shadow(view, &self.pools, &self.options, hooks::shared());
+        let mut o = session::shadow(view, &self.pools, &self.options, hooks::shared(), false);
         o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
         o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
         let mut replica = s.replica;
