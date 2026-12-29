@@ -174,6 +174,37 @@ fn columns_edited_before_the_pass_are_looked_at_by_every_number_of_threads() {
     }
 }
 
+// 随机刻之前改的是一列的边上：看的时候没事的是旁边那几列（草没地方蔓延），铺上泥土以后它们也要重新看
+#[test]
+fn neighbours_of_edited_columns_are_looked_at_again() {
+    const Y: i32 = 4;
+    let grass = id("grass_block");
+    let land = Land::new((-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))).map(|k| {
+        let mut c = Column::with_height(height());
+        (0..256usize).for_each(|i| c.set(i & 15, Y, i >> 4, if k == (0, 0) { STONE } else { grass }));
+        (k, c)
+    }).collect());
+    let run = |threads: Option<Threads>| {
+        let view = Shared::new(&land, 0);
+        let mut lv = level(5, 4000);
+        lv.threads = threads;
+        let mut e = Edits::new(&view, &mut lv);
+        for i in 0..16 {
+            [(i, 0), (i, 15), (0, i), (15, i)].map(|(x, z)| e.put(IVec3::new(x, Y, z), DIRT));
+        }
+        e.random_ticks(&[IVec3::new(0, 64, 0)], 1);
+        e.finish()
+    };
+    let want = run(None);
+    let grown = |on: fn(&[i32; 3]) -> bool| want.iter().filter(|c| c.1 == grass && on(&c.0)).count();
+    for (side, n) in [("西", grown(|p| p[0] == 0)), ("东", grown(|p| p[0] == 15)), ("北", grown(|p| p[2] == 0)), ("南", grown(|p| p[2] == 15))] {
+        assert!(n > 0, "前提：{side}边的泥土上长了草");
+    }
+    for n in [1, 4, 15] {
+        assert!(run(Some(threads(n))) == want, "{n} 条线程");
+    }
+}
+
 // 红石和模组回调的次序不变 / 有模组听着
 #[test]
 fn handlers_stay_on_one_thread() {
