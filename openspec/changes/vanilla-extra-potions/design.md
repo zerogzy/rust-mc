@@ -1,0 +1,48 @@
+# 设计
+
+照的是 26.3：`world/item/alchemy/{Potion,Potions,PotionContents}.java`、`world/item/{PotionItem,BottleItem,TippedArrowItem}.java`、`world/effect/{MobEffects,HealOrHarmMobEffect,InstantaneousMobEffect}.java`、`core/cauldron/CauldronInteractions.java`、`world/level/storage/loot/functions/{SetPotionFunction,SetRandomPotionFunction}.java`。
+
+## D1 药水内容在引擎里，药水由模组登记
+
+新文件 `crates/sim/src/alchemy.rs`：
+
+- `Registrar::potion(path, name, effects) -> Potion`：id 是当前命名空间加 `path`，`name` 是翻译键的后半（`Potion.name()`，长效、强效的和普通的一样）。`install` 时冻结，同名登记两次、路径不合法时启动失败。
+- `PotionContents { potion, custom_color, custom_effects, custom_name }`，`PotionContents::of(&Stack)` 读组件，`put(&mut Stack)` 写组件。读过的按组件补丁的编号（`Stack::comps`）记住，补丁不会变，画图标、画手里的东西时不重复解析。
+- `get_color`、`all_effects`、`name_key(prefix)`、`tooltip(scale)` 逐条照原版的同名方法。
+
+放引擎里而不放模组里：战利品函数、`/give`、以后的药箭和生物扔药水都要读它；没有模组登记药水时表是空的，这些地方的行为和以前一样（`mod-loot` 的「不支持的函数」照旧）。
+
+## D2 组件统一写法
+
+`components::check` 遇到 `minecraft:potion_contents`：收 `"water"`、`"minecraft:water"` 和整个对象三种写法，存成对象，id 补全命名空间；没登记过的药水、写坏的颜色和效果报错。表是空的时照旧原样收下。读存档不走 `check`，存档里认不出的药水留着原来的数据，当成没有药水，不丢。
+
+## D3 瞬时效果
+
+`MobEffect` 加 `is_instantaneous()` 和 `apply_instantaneous_effect(c, amplifier, scale)`，默认不是瞬时的。`EffectCtx` 加 `inverted_heal_and_harm()`（实体标签 `inverted_healing_and_harm`，数据已经在 `vanilla_entity_tags.txt`；玩家总是假）。
+
+给玩家和生物加效果的两个入口（`Player::add_effect`、`Mobs::add_effect`）遇到瞬时效果当场作用一次，不放进身上的列表。原版 `/effect give` 是把它加到身上、下一刻作用；这里早一刻，看得见的结果一样，记进 debt.md。扣血的来源和归谁算（`indirectMagic`）在扔药水的变更里加。
+
+## D4 效果挂在 `minecraft` 名下
+
+`Registrar::mob_effect` 改成用当前命名空间（`in_namespace` 里是 `minecraft`），和方块、物品一样。`/effect` 找 `minecraft:` 的效果时，自带的找不到再找登记的。
+
+## D5 喝
+
+药水是普通的喝的东西（`Consumable`，32 刻，不看饿不饿）。`registered_food` 只认带冒号的名字，挂在 `minecraft:` 下的模组物品是短名，查不到；改成短名也查登记的数值，固定表照旧优先。喝完由 `finish_using_item` 照 `PotionContents.onConsume` 加效果，要拿到喝之前的那一叠，`ItemCtx` 加 `stack()`。换回玻璃瓶走现成的 `using_converts_to`。
+
+## D6 名字和物品栏
+
+`ItemBehaviour` 加两个方法：
+
+- `name(&Stack) -> Option<String>`：翻译键（`Item.getName(ItemStack)`），没有起名、没有 `item_name` 时用它。
+- `creative_stacks(item) -> Option<Vec<Stack>>`：创造模式物品栏里摆哪几样（`CreativeModeTabs.generatePotionEffectTypes`）。搜索页照旧按物品去重再展开。
+
+## D7 水瓶
+
+`sim::item::water_bottle()`：登记了药水 `minecraft:water` 就是装水的药水，没有时照旧是农夫琐事 2 的水瓶。认水瓶的地方改用 `is_water_bottle(&Stack)`，两种都认：农夫琐事 2、森罗酒馆、重制家具。这三个模组原来用的就是原版的水瓶，代用的那个是因为引擎没有药水。
+
+`BottleItem.turnBottleIntoItem`：空瓶少一个，满瓶进物品栏，放不下掉在脚边；走 `Hand::trade`，规则一样。
+
+## D8 测试放哪
+
+内容、颜色、名字、提示文字、`check` 是 `sim` 的单元测试和场景测试；喝、装水、炼药锅、浇土走 `game::Game`（`mods/vanilla_extra/tests/scenario/potions.rs`）。46 种药水的效果、时长、等级逐条对照从 `Potions.java` 抄出的表。贴图着色、物品栏里的样子放到端到端。
