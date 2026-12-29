@@ -42,11 +42,13 @@ pub struct Beside {
     server: IntegratedServer,
     extras: Receiver<Extras>,
     paused: bool,
+    /// 没给高度地传过去、服务端在找落脚的地方时先停在哪（[`Self::landing`]）。
+    aloft: Option<DVec3>,
 }
 
 impl Beside {
     pub fn new(server: IntegratedServer, extras: Receiver<Extras>) -> Beside {
-        Beside { server, extras, paused: false }
+        Beside { server, extras, paused: false, aloft: None }
     }
 
     /// 要不要停；变了才说。对局域网开放着的由服务端自己决定不停。
@@ -54,6 +56,17 @@ impl Beside {
         if std::mem::replace(&mut self.paused, on) != on {
             self.server.pause(on);
         }
+    }
+
+    /// 传送本人，由服务端挪。`y` 是 None 时落在地面上。
+    pub fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
+        self.aloft = y.is_none().then_some(DVec3::new(x, Game::LANDING_Y, z));
+        self.post(move |g, _| g.teleport(x, y, z));
+    }
+
+    /// `pos` 是传送以后临时停的地方，服务端还没找到落脚的地方：脚下是海时要找一会儿，这时不走刻，不然会往下掉。
+    pub fn landing(&self, pos: DVec3) -> bool {
+        self.aloft == Some(pos)
     }
 
     /// 服务端最近一刻平均花多少纳秒、强制加载着几个区块（F3 用），不用等它。

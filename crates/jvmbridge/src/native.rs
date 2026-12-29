@@ -151,6 +151,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("hasNeighborSignal", "(III)Z", has_neighbor_signal as *mut c_void),
         method("isRainingAt", "(III)Z", is_raining_at as *mut c_void),
         method("levelEvent", "(IIIII)V", level_event as *mut c_void),
+        method("clientSide", "()Z", client_side as *mut c_void),
         method("gameTime", "()J", game_time as *mut c_void),
         method("nextInt", "(I)I", next_int as *mut c_void),
         method("nextFloat", "()F", next_float as *mut c_void),
@@ -675,6 +676,10 @@ extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jin
             Ok(())
         })
     })
+}
+
+extern "system" fn client_side<'a>(_: Env<'a>, _: Class<'a>) -> jboolean {
+    crate::people::client_side() as jboolean
 }
 
 extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {

@@ -589,6 +589,69 @@ fn a_payload_goes_to_the_given_player() {
     assert_eq!(p.sent(), [(to("甲"), note(1))], "处理乙时发给甲，只有甲收到");
 }
 
+// ---------------- 客户端先做一遍 ----------------
+
+/// 甲做一次 `f`，模组说的话排好序；`client` = 当成客户端的预测。
+fn sided(p: &mut Party, client: bool, f: impl FnOnce(&mut Party)) -> Vec<String> {
+    let _side = client.then(jvmbridge::predicting);
+    let log = Capture::start();
+    f(p);
+    let mut said = said(&log.lines());
+    said.sort();
+    said
+}
+
+// compat-bridge-players / 客户端先做一遍时说自己是客户端 / 每个回调都知道是哪一边
+#[test]
+fn a_prediction_is_the_client_side() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let floor = MIDDLE - IVec3::Y;
+    let wand = |p: &mut Party| {
+        p.on(PLAYER, |g, w| {
+            let k = g.inv.selected;
+            g.inv.items[k] = stack("rmc_test_players:wand", 1);
+            g.act(Action::UseItem, w);
+        });
+    };
+    // 预测里说的是客户端，结束以后又是服务端
+    for client in [true, false, true, false] {
+        let on = |what: &str| format!("{what} {}", if client { "client" } else { "server" });
+        // 放下：onPlace 和放下的事件原版只在服务端有
+        let placed = sided(&mut p, client, |p| p.click(PLAYER, floor, Some("rmc_test_players:side")));
+        let mut want = vec![on("placedBy"), on("placement")];
+        if !client {
+            want.extend(["event place".to_string(), on("onPlace")]);
+        }
+        want.sort();
+        assert_eq!(placed, want, "放下，client={client}");
+
+        assert_eq!(sided(&mut p, client, |p| p.click(PLAYER, MIDDLE, None)), [on("click"), on("use")], "右键方块");
+        assert_eq!(sided(&mut p, client, |p| p.click(PLAYER, floor, Some("rmc_test_players:wand"))), [on("wandOn")], "拿物品右键方块");
+        assert_eq!(sided(&mut p, client, wand), [on("event use"), on("wand")], "对空右键");
+
+        let removed = sided(&mut p, client, |p| edit(&mut p.w, &mut p.g.lv, |e| e.set(MIDDLE, AIR)));
+        assert_eq!(removed, if client { vec![] } else { vec![on("removed")] }, "拿掉");
+    }
+}
+
+// compat-bridge-players / 客户端先做一遍时说自己是客户端 / 预测里不动服务端的东西
+#[test]
+fn a_prediction_leaves_the_server_alone() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    p.set(MIDDLE, "side");
+    let click = |p: &mut Party| p.click(PLAYER, MIDDLE, Some("stick"));
+    assert_eq!(sided(&mut p, true, click), ["add=false ride=false", "click client"]);
+    // 坐下要到下一刻才算
+    p.tick();
+    assert_eq!((p.sent(), p.vehicle(PLAYER)), (vec![], None), "没有发包，没有坐下");
+    assert_eq!(sided(&mut p, false, click), ["add=true ride=true", "click server"], "服务端照做");
+    p.tick();
+    assert_eq!(p.sent().into_iter().map(|s| s.1).collect::<Vec<_>>(), [note(9)]);
+    assert!(p.vehicle(PLAYER).is_some(), "服务端那一遍坐下了");
+}
+
 // compat-bridge-players / 发给指定的玩家（没有单独的场景，需求里写着"sendToPlayersNear 的除外、sendToPlayersTrackingEntity 的不发给自己
 // 也按给的那个对象"；「各是各的玩家对象」里写着"读别人的对象得到的 SHALL 是别人的位置（最多晚一刻）"）
 //
