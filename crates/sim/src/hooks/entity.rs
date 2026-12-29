@@ -122,13 +122,15 @@ impl Registrar<'_> {
         self.vanilla_tab_accept("combat", item);
     }
 
-    /// 同上，`tab` 是原版的页名（`CreativeModeTabs`）：`tools_and_utilities`、`combat`、`food_and_drinks`、`ingredients`。
+    /// 同上，`tab` 是原版的页名（`CreativeModeTabs`）：`functional_blocks`、`redstone_blocks`、`tools_and_utilities`、`combat`、`food_and_drinks`、`ingredients`。
     pub fn vanilla_tab_accept(&mut self, tab: &str, item: ItemKey) {
         if item == ItemKey::NONE {
             return; // 物品没注册成，错误已经记了
         }
         // 引擎的页号，和客户端 `Tab::Items` 的标题同一个次序
         let index = match tab {
+            "functional_blocks" => 3,
+            "redstone_blocks" => 4,
             "tools_and_utilities" => 5,
             "combat" => 6,
             "food_and_drinks" => 7,

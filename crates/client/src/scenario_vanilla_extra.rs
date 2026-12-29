@@ -576,6 +576,113 @@ fn jar_squid_have_a_look() {
     });
 }
 
+/// 村民的九种工作方块。
+const WORKSTATIONS: [&str; 9] = ["smoker", "blast_furnace", "cartography_table", "fletching_table", "smithing_table", "loom", "grindstone", "lectern", "brewing_stand"];
+
+// vanilla-extra-workstations / 看得见 / 贴图读得到
+#[test]
+fn jar_workstations_have_textures() {
+    use world::visual::Look;
+    installed(here!("jar_workstations_have_textures"), || {
+        let path = crate::paths::jar().expect("要本机的原版 jar");
+        let jar = assets::Jar::open(&path).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"));
+        let log = world::log::Capture::start();
+        let missing = assets::bake::MISSING;
+        let baked = assets::bake::bake(&jar, &[missing.to_string()]).unwrap_or_else(|e| panic!("烘焙失败：{e}"));
+        let missing = baked.extra[missing].0;
+        let (r, v) = (world::blocks::reg(), &baked.visuals);
+        for name in WORKSTATIONS {
+            let b = r.find(name).unwrap_or_else(|| panic!("没有方块 {name}"));
+            for s in b.base..b.base + b.count {
+                let what = world::name_of(s);
+                // 这个状态每个候选模型用到的贴图层
+                let models: Vec<Vec<u32>> = match v.look(s) {
+                    Look::Cube(c) => c.list.iter().map(|(_, m)| m.iter().map(|&m| v.materials[m as usize].base).collect()).collect(),
+                    Look::Parts { parts, .. } => parts.iter().flat_map(|c| &c.list).map(|(_, m)| v.models[*m as usize].iter().map(|e| v.quads[e.quad as usize].layer).collect()).collect(),
+                    _ => Vec::new(),
+                };
+                assert!(!models.is_empty() && models.iter().all(|m| !m.is_empty()), "{what} 应有面");
+                assert!(models.iter().flatten().all(|&l| l != missing), "{what} 用到了缺失贴图");
+                assert_ne!(v.particle[s as usize].0, missing, "{what} 的碎屑是缺失贴图");
+            }
+            let item = r.item(name).unwrap_or_else(|| panic!("没有物品 {name}"));
+            let look = v.item(item).unwrap_or_else(|| panic!("物品 {name} 没有外观"));
+            assert!(!look.quads.is_empty(), "物品 {name} 应有面");
+            assert!(look.quads.iter().all(|&q| v.quads[q as usize].layer != missing), "物品 {name} 用到了缺失贴图");
+        }
+        let bad: Vec<String> = log.lines().into_iter().filter(|l| WORKSTATIONS.iter().any(|n| l.contains(n))).collect();
+        assert!(bad.is_empty(), "不该有它们的警告：{bad:?}");
+    });
+}
+
+// vanilla-extra-workstations / 烟熏炉和高炉 / 右键开界面（标题；右键打开哪个界面在模组的场景测试里）
+#[test]
+fn jar_smoker_and_blast_furnace_titles() {
+    use crate::gui::{Gui, canvas::Canvas, screen::Screen};
+    installed(here!("jar_smoker_and_blast_furnace_titles"), || {
+        let path = crate::paths::jar().expect("要本机的原版 jar，字体和译名在里面");
+        let mut g = Gui::new(Some(assets::Jar::open(&path).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"))), None, "en_us");
+        g.size = (427.0, 240.0);
+        let at = glam::IVec3::new(0, 64, 0);
+        // 画出来的字：每个顶点取图集里的哪一点
+        let uvs = |cv: &Canvas| cv.verts.iter().map(|v| v.uv).collect::<Vec<_>>();
+        for (name, key) in [("smoker", "container.smoker"), ("blast_furnace", "container.blast_furnace")] {
+            let state = world::blocks::reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"));
+            let title = g.tr(key);
+            assert_ne!(title, key, "前提：原版语言文件里有 {key}");
+            let mut want = Canvas::new(1.0, g.atlas.white);
+            g.text(&mut want, &title, 0.0, 0.0, 0xFF40_4040, false);
+            let want = uvs(&want);
+            assert!(!want.is_empty(), "前提：标题画得出字");
+            let mut sc = Screen::block(sim::uses::Menu::Furnace(at), state, &sim::level::Level::new(1), g.size, &Default::default());
+            let mut cv = Canvas::new(1.0, g.atlas.white);
+            sc.draw(&mut g, &mut cv, &::game::Game::new(DVec3::ZERO, sim::player::GameMode::Survival), &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            assert!(uvs(&cv).windows(want.len()).any(|w| w == want), "{name} 的界面上应写着“{title}”");
+        }
+    });
+}
+
+// vanilla-extra-workstations / 烟熏炉和高炉 / 存了再读
+#[test]
+fn half_done_blast_furnace_survives_saving() {
+    use modtest::sim::level::{BlockEntity, Level};
+    use server::world::save::LevelData;
+    use std::{collections::HashMap, sync::Arc};
+    installed(here!("half_done_blast_furnace_survives_saving"), || {
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let r = world::blocks::reg();
+        let at = glam::IVec3::new(3, 64, 5);
+        let st = |name: &str, n: u8| sim::item::Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"));
+        let inside = |lv: &Level| {
+            let be = &lv.entities[&at];
+            ([0, 1, 2].map(|i| be.items[i].map(|s| (s.name(), s.count))), be.data)
+        };
+        let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
+        let state = r.default_of("blast_furnace").expect("没有方块 blast_furnace");
+        g.world.set(at, state);
+        g.lv.restore(at, sim::level::kind(state), BlockEntity { items: vec![Some(st("raw_iron", 3)), Some(st("coal", 2)), None], ..Default::default() });
+        g.tick(140);
+        let before = inside(&g.lv);
+        // 第 1 刻点着（800 刻），第 100 刻出了一个，第二个烧了 40 刻
+        assert_eq!(before.0, [Some(("raw_iron", 2)), Some(("coal", 1)), Some(("iron_ingot", 1))], "前提：烧到一半");
+        assert_eq!(before.1[..3], [661, 800, 40], "前提：剩余燃烧、这份燃料总共、进度");
+
+        let lit = sim::level::View::block(&g.world, at);
+        assert_eq!(r.get(lit, "lit"), Some("true"), "前提：点着");
+        let data: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap()).unwrap();
+        let mut back = modtest::Game::with_hooks(hooks, 1);
+        back.world.set(at, lit);
+        let column = HashMap::from([((at.x & 15) as u32 | ((at.z & 15) as u32) << 4 | (at.y as u32) << 8, lit)]);
+        data.restore(&mut back.lv, &HashMap::from([((at.x >> 4, at.z >> 4), Arc::new(column))]));
+        assert_eq!(inside(&back.lv), before, "读回来和存的时候一样");
+        back.tick(59);
+        assert_eq!(inside(&back.lv).0[2], Some(("iron_ingot", 1)), "还差一刻");
+        back.tick(1);
+        assert_eq!(inside(&back.lv).0, [Some(("raw_iron", 1)), Some(("coal", 1)), Some(("iron_ingot", 2))], "按时出铁锭");
+    });
+}
+
 // game-authority / 附近有怪物时睡不着 / 旁边有僵尸；离得够远、不是怪物、创造模式
 #[test]
 fn monsters_nearby_keep_you_awake() {
