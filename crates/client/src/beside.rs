@@ -365,7 +365,7 @@ impl App {
             saves: dir.map(|_| paths::saves()),
             dir_name: dir.unwrap_or_default().into(),
             new: new.map_or_else(
-                || server::world::session::Create { name: dir.unwrap_or_default().into(), seed: self.args.seed, mode, allow_commands: !bench, preset: preset.into(), settings },
+                || server::world::session::Create { name: dir.unwrap_or_default().into(), seed: self.args.seed, mode, allow_commands: !bench, difficulty: Default::default(), preset: preset.into(), settings },
                 session::create,
             ),
             extra_packs: session::EXTRA_PACKS.get().cloned().unwrap_or_default(),

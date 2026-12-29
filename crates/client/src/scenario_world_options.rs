@@ -380,7 +380,7 @@ impl Rig {
     /// 打开目录名是 `dir` 的世界；`new` 是新建一个不允许命令的超平坦生存世界。
     fn open(&mut self, dir: &str, new: bool) -> &mut Opened {
         assert!(self.o.is_none(), "已经有打开的世界");
-        let new = new.then(|| NewWorld { name: dir.into(), seed: 7, creative: false, allow_commands: false, preset: "minecraft:flat".into(), settings: None });
+        let new = new.then(|| NewWorld { name: dir.into(), seed: 7, creative: false, allow_commands: false, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None });
         if let Some(n) = &new {
             session::check_new(n).unwrap_or_else(|e| panic!("新世界的地形应建得出来：{e}"));
         }

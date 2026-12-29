@@ -28,7 +28,7 @@ use modapi::client::preset_editor::{EditScreen, EditWidget};
 use serde_json::Value;
 use sim::commands::Line;
 use sim::commands::dialog::{After, Dialogs};
-use sim::gamerules::Rule;
+use sim::gamerules::{Difficulty, Rule};
 use std::collections::HashMap;
 use std::sync::Arc;
 use ::game::world_options::WorldEdits;
@@ -210,6 +210,8 @@ pub enum Do {
     Tab(u8),
     GameMode,
     /// “允许作弊”开关。
+    /// 新世界的难度。
+    Difficulty,
     Cheats,
     MapType,
     /// 预设自己的选项里的按钮（编号由编辑器定，earth-mod D4）。
@@ -412,6 +414,7 @@ pub struct NewWorld {
     pub creative: bool,
     /// 允许作弊（`LevelSettings.allowCommands`）。
     pub allow_commands: bool,
+    pub difficulty: Difficulty,
     /// 世界预设的 id。
     pub preset: String,
     /// 生成器的设置（预设自己的选项填的，earth-mod D4）；None = 用预设里的。
@@ -534,7 +537,9 @@ pub struct Menu {
     /// 选过的预设自己的选项（有编辑器的才有）；换走再换回来，填的还在。
     forms: HashMap<usize, Form>,
     creative: bool,
-    /// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
+    /// 新世界的难度。
+    difficulty: Difficulty,
+/// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
     cheats: Option<bool>,
     tab: u8,
     langs: Vec<(String, String)>,
@@ -652,6 +657,7 @@ impl Menu {
             preset: 0,
             forms: HashMap::new(),
             creative: false,
+            difficulty: Difficulty::default(),
             cheats: None,
             tab: 0,
             langs: Vec::new(),
@@ -827,7 +833,7 @@ impl Menu {
         self.seed = Edit::new("", 32);
         self.preset = 0;
         self.forms.clear();
-        (self.creative, self.cheats) = (false, None);
+        (self.creative, self.cheats, self.difficulty) = (false, None, Difficulty::default());
         self.open(Page::Create, g, o);
     }
 
@@ -1809,6 +1815,7 @@ impl Menu {
                     self.seed = Edit::new(&w.seed.to_string(), 32);
                     self.creative = w.mode != "survival";
                     self.cheats = Some(w.allow_commands);
+                    self.difficulty = w.difficulty;
                     self.preset = world::generator::installed().presets().iter().position(|p| p.id.as_str() == w.preset).unwrap_or(0);
                     let settings = w.settings.clone();
                     self.forms.clear();
@@ -1833,6 +1840,8 @@ impl Menu {
                 self.focus = Some(id);
             }
             Do::GameMode => self.creative = !self.creative,
+            // 按着 Shift 往回换（CycleButton.onPress）
+            Do::Difficulty => self.difficulty = world_opts::step(&Difficulty::ALL, self.difficulty, shift),
             Do::Cheats => self.cheats = Some(!self.allow_commands()),
             Do::MapType => {
                 self.preset = (self.preset + 1) % world::generator::installed().presets().len();
@@ -1850,7 +1859,7 @@ impl Menu {
                 let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
                 let dir = save::free_dir(root, &name);
                 let settings = self.form().and_then(|f| f.screen.settings());
-                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), preset: self.preset().id.as_str().into(), settings }) });
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), difficulty: self.difficulty, preset: self.preset().id.as_str().into(), settings }) });
             }
             Do::SaveName => {
                 if let Some(dir) = chosen {

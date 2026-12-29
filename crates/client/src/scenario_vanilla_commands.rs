@@ -774,7 +774,7 @@ mod saved {
 
         /// 新建一个世界并打开（超平坦、生存模式、允许作弊）。
         fn create(&mut self) {
-            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: true, preset: "minecraft:flat".into(), settings: None }));
+            self.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None }));
         }
 
         /// 读档打开之前保存过的世界。

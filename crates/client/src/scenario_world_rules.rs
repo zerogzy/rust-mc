@@ -186,7 +186,7 @@ impl Rig {
 
     /// 新建一个超平坦世界并打开。
     fn create_with(&mut self, seed: i64, creative: bool, allow_commands: bool) {
-        self.open(Some(&NewWorld { name: WORLD.into(), seed, creative, allow_commands, preset: "rmc:thick_flat".into(), settings: None }));
+        self.open(Some(&NewWorld { name: WORLD.into(), seed, creative, allow_commands, difficulty: Default::default(), preset: "rmc:thick_flat".into(), settings: None }));
     }
 
     /// 新建一个超平坦世界并打开：生存模式，允许作弊。

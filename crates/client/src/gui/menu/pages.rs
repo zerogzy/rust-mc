@@ -669,7 +669,9 @@ impl Menu {
                 }
                 b.button(Do::Create, "selectWorld.create", cx - 154.0, h - 27.0, 150.0);
                 b.button(Do::Back, "gui.cancel", cx + 4.0, h - 27.0, 150.0);
-                let y = 24.0 + ((h - 57.0 - 61.0) / 6.0).max(0.0).floor();
+                // 放在中间那块的六分之一处（GridLayoutTab.doLayout）；游戏页的内容高 117
+                let content = if self.tab == 0 { 117.0 } else { 61.0 };
+                let y = 24.0 + ((h - 57.0 - content) / 6.0).max(0.0).floor();
                 if self.tab == 0 {
                     let t = tr("selectWorld.enterName");
                     b.text(t, cx - 104.0, y, WHITE, Align::Left);
@@ -677,9 +679,12 @@ impl Menu {
                     let m = if self.creative { "creative" } else { "survival" };
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.gameMode"), &tr(&format!("selectWorld.gameMode.{m}"))]);
                     b.add(Do::GameMode, Kind::Button, t, cx - 105.0, y + 41.0, 210.0, 20.0).tip = Some(tr(&format!("selectWorld.gameMode.{m}.info")));
+                    let d = self.difficulty.key();
+                    let t = format(&tr("options.generic_value"), &[&tr("options.difficulty"), &tr(d)]);
+                    b.add(Do::Difficulty, Kind::Button, t, cx - 105.0, y + 69.0, 210.0, 20.0).tip = Some(tr(&format!("{d}.info")));
                     let on = tr(if self.allow_commands() { "options.on" } else { "options.off" });
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.allowCommands"), &on]);
-                    b.add(Do::Cheats, Kind::Button, t, cx - 105.0, y + 69.0, 210.0, 20.0).tip = Some(tr("selectWorld.allowCommands.info"));
+                    b.add(Do::Cheats, Kind::Button, t, cx - 105.0, y + 97.0, 210.0, 20.0).tip = Some(tr("selectWorld.allowCommands.info"));
                 } else {
                     let kind = tr(&self.preset().name);
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.mapType"), &kind]);

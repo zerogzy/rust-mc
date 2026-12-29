@@ -180,7 +180,7 @@ fn opening(dir: &TempDir, ears: &UdpSocket) -> Opening {
         setup: WorldSetup::plain(),
         saves: Some(dir.0.clone()),
         dir_name: "World".into(),
-        new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, preset: "minecraft:flat".into(), settings: None },
+        new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None },
         extra_packs: Vec::new(),
         debug: None,
         place: Place::Last,

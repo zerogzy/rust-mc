@@ -514,7 +514,7 @@ fn edits() -> [([i32; 3], BlockId); 4] {
 fn singleplayer_world(root: &Path, name: &str, host: &GameProfile, time: f64) -> Vec<Animal> {
     let WorldSetup { hooks, pools, .. } = WorldSetup::plain();
     let cfg = Config { dir: Some(root.join(name)), jar: None, extra_packs: &[], hooks, debug: None };
-    let new = Create { name: "单人的世界".into(), seed: 7, mode: GameMode::Survival, allow_commands: false, preset: "minecraft:flat".into(), settings: None };
+    let new = Create { name: "单人的世界".into(), seed: 7, mode: GameMode::Survival, allow_commands: false, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None };
     let opened = save::open(root, name).unwrap_or_else(|e| panic!("建不了存档：{e}"));
     let prepared = session::prepare(&cfg, Some(opened), &new, name).unwrap_or_else(|e| panic!("建不了世界：{e}"));
     let mut w = StoreEdit::new(prepared.terrain.clone(), 2, pools);
