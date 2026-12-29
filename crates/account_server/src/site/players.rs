@@ -11,6 +11,7 @@ pub(crate) fn check_name(d: &Data, name: &str, except: u64) -> Result<(), Refusa
     let (min, max) = (d.opt_int("player_name_length_min"), d.opt_int("player_name_length_max"));
     if !follows_rule(d, name) {
         let key = match d.opt("player_name_rule") {
+            "game" => "user.player.player-name-rule.game",
             "official" => "user.player.player-name-rule.official",
             "cjk" => "user.player.player-name-rule.cjk",
             "utf8" => "user.player.player-name-rule.utf8",
@@ -38,6 +39,7 @@ fn follows_rule(d: &Data, name: &str) -> bool {
         return false;
     }
     match d.opt("player_name_rule") {
+        "game" => playable(name),
         "official" => name.chars().all(word),
         "cjk" => name.chars().all(|c| word(c) || c == '§' || ('\u{4e00}'..='\u{9fff}').contains(&c)),
         "utf8" => !name.contains(char::is_whitespace),
@@ -46,6 +48,16 @@ fn follows_rule(d: &Data, name: &str) -> bool {
             text => options::php_regex(text).is_some_and(|r| r.is_match(name)),
         },
     }
+}
+
+/// 进得了游戏的名字，和 `protocol::is_valid_player_name` 一样（测试逐字比过）。这个 crate 单独也能用，不为它依赖联机协议。
+fn playable(name: &str) -> bool {
+    use unicode_general_category::{GeneralCategory as G, get_general_category as kind};
+    let blank = |c: char| matches!(c, '\u{34f}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0100}'..='\u{e01ef}');
+    let hidden = |c: char| matches!(kind(c), G::Control | G::Format | G::Surrogate | G::PrivateUse | G::Unassigned | G::SpaceSeparator | G::LineSeparator | G::ParagraphSeparator);
+    // 附加符号要有前一个字才画得出来
+    let first = |c: char| !matches!(kind(c), G::NonspacingMark | G::SpacingMark | G::EnclosingMark);
+    (1..=16).contains(&name.encode_utf16().count()) && name.starts_with(first) && !name.chars().any(|c| c == '§' || blank(c) || hidden(c))
 }
 
 /// 照站点设置的算法给一个没人用的 UUID。
@@ -132,6 +144,14 @@ mod tests {
     fn name_rules() {
         let site = site();
         let ok = |name: &str| site.db.read(|d| check_name(d, name, 0)).is_ok();
+        for good in ["Steve_1", "小明", "一二三四五六七八九十一二三四五六", "a-b", "@小明", "a/b"] {
+            assert!(ok(good), "{good}");
+        }
+        for bad in ["abcdefghijklmnopq", "一二三四五六七八九十一二三四五六七", "小 明", "小\u{200b}明", "§c小明", ""] {
+            assert!(!ok(bad), "{bad}");
+        }
+        site.set_option("player_name_rule", "official").unwrap();
+        site.set_option("player_name_length_min", "3").unwrap();
         assert!(ok("Steve_1"));
         for bad in ["ab", "abcdefghijklmnopq", "史蒂夫", "a b c", "a-b", ""] {
             assert!(!ok(bad), "{bad}");
@@ -144,6 +164,22 @@ mod tests {
         assert!(ok("a b c"));
         site.set_option("custom_player_name_regexp", "/^x[a-z]+$/i").unwrap();
         assert!(ok("Xabc") && !ok("abc"));
+    }
+
+    /// 默认规则放行的，游戏里都进得去；反过来也一样。每个字符单独、放在后面各比一次。
+    #[test]
+    fn default_rule_is_the_games_rule() {
+        for c in (0..=char::MAX as u32).filter_map(char::from_u32) {
+            for name in [c.to_string(), format!("a{c}")] {
+                assert_eq!(playable(&name), protocol::is_valid_player_name(&name), "{name:?}");
+            }
+        }
+        for n in 0..20 {
+            for one in ["a", "明", "𠀀"] {
+                let name = one.repeat(n);
+                assert_eq!(playable(&name), protocol::is_valid_player_name(&name), "{name}");
+            }
+        }
     }
 
     #[test]

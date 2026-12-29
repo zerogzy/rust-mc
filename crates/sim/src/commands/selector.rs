@@ -130,7 +130,7 @@ pub(crate) fn read(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res
     };
     if r.peek() != Some('@') {
         let start = r.cursor;
-        let name = r.read_string()?;
+        let name = r.read_name()?;
         if let Some(u) = super::entities::parse_uuid(&name) {
             (s.entities, s.uuid) = (true, Some(u));
         } else if name.is_empty() || name.chars().count() > 16 {
@@ -279,7 +279,7 @@ impl Selector {
             }
             "name" => {
                 let not = flag(r, '!');
-                let name = r.read_string()?;
+                let name = r.read_name()?;
                 if !u.name.can(not) {
                     return Err(twice(r));
                 }

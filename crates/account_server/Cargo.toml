@@ -19,6 +19,7 @@ png.workspace = true
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 redb = "5"
 regex = "1"
+unicode-general-category = "1"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde.workspace = true
@@ -35,4 +36,5 @@ yaml-rust2 = { version = "0.13", default-features = false }
 [dev-dependencies]
 # 拿游戏客户端的那一半连一遍
 account = { path = "../account" }
+protocol = { path = "../protocol" }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

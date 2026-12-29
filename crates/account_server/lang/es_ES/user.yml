@@ -42,6 +42,7 @@ closet:
 player:
   login-notice: Ahora puede iniciar su sesión con los nombres de jugadores que posees en el lugar de una dirección de correo electrónico.
   player-name-rule:
+    game: 'El nombre del jugador puede contener letras de cualquier escritura, hasta 16 caracteres, sin espacios, caracteres invisibles ni §.'
     official: El nombre del jugador sólo puede contener letras, números y guiones bajos.
     cjk: El nombre del jugador puede contener letras, números, guiones bajos e ideógrafos unificados de CJK.
     utf8: El nombre del jugador debe ser una cadena UTF-8.
