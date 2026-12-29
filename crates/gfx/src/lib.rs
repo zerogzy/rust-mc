@@ -396,6 +396,14 @@ impl Renderer {
         Ok(())
     }
 
+    /// 方块贴图最远用到第几级 mip（0 = 不用）。
+    pub fn set_mip_levels(&mut self, levels: u32) -> Result<(), vk::Result> {
+        unsafe { self.gpu.device.device_wait_idle()? };
+        self.terrain.set_mip_levels(&self.gpu, levels)?;
+        self.shadow.set_cutout(&self.gpu.device, self.terrain.cutout_sources());
+        Ok(())
+    }
+
     /// 换资源包：换掉动物的模型和贴图。光影包先要关掉（它引用着旧的缓冲）。
     pub fn set_mobs(&mut self, m: &MobModels) -> Result<(), vk::Result> {
         debug_assert!(self.pack.is_none(), "换动物贴图前先关光影包");

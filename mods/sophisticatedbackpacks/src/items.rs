@@ -162,8 +162,8 @@ pub fn register(r: &mut Registrar, host: &Host) -> Vec<ItemKey> {
         blocks.push(r.block(name, p, Backpack(host.clone())));
         packs.push(r.item_with(name, ItemProps::of().stacks_to(1), BackpackItem(host.clone())));
     }
-    // 引擎的方块实体最少 9 格，只用第一格放那件背包；拆掉时它自己掉出来
-    r.block_entity("backpack", BlockEntityType::new(blocks, 9, "item.sophisticatedbackpacks.backpack").not_container());
+    // 引擎的方块实体最少 9 格，只用第一格放那件背包；拆掉时它自己掉出来。照它画，所以给客户端（`getUpdateTag`）
+    r.block_entity("backpack", BlockEntityType::new(blocks, 9, "item.sophisticatedbackpacks.backpack").not_container().synced());
 
     let mut all: Vec<BlockId> = packs.iter().map(|p| p.item).collect();
     for &(name, max) in UPGRADES {

@@ -170,6 +170,10 @@ pub struct FakePlayer {
     pub extra: Option<ExtraSlots>,
     /// 在哪、朝哪。
     pub position: (DVec3, f32),
+    /// 主手是左手。
+    pub left_handed: bool,
+    /// 按着用的是不是副手的、用了几刻（[`LocalPlayer::using_item`]）。
+    pub using: Option<(bool, u32)>,
     pub level: Option<FakeLevel>,
 }
 
@@ -202,6 +206,8 @@ impl Default for FakePlayer {
             attachments: FakeAttachments::default(),
             extra: None,
             position: Default::default(),
+            left_handed: false,
+            using: None,
             level: None,
         }
     }
@@ -256,6 +262,12 @@ impl LocalPlayer for FakePlayer {
     }
     fn position(&self) -> (DVec3, f32) {
         self.position
+    }
+    fn left_handed(&self) -> bool {
+        self.left_handed
+    }
+    fn using_item(&self) -> Option<(bool, u32)> {
+        self.using
     }
     fn level(&self) -> Option<&dyn ClientLevel> {
         self.level.as_ref().map(|l| l as _)
@@ -312,6 +324,32 @@ impl WorldGraphics for RecordedWorld {
     fn entity(&mut self, mob: &Mob, pose: Mat4) {
         self.draws.push(WorldDraw { kind: WorldDrawKind::Entity, block: None, item: None, display: None, mob: Some(mob.kind), pose, light: None });
     }
+}
+
+/// 按着用 `item` 时模组换的手：看的是拿着它的手在哪一边，不是主手还是副手。左撇子主手拿着和右撇子副手拿着画得一样，两边对称。
+pub fn assert_hands_follow_main_arm(hooks: &sim::hooks::Hooks, item: Stack) {
+    use modapi::client::render::{HumanoidPose, HumanoidRenderState, InteractionHand, RenderContent, RenderHand};
+    let content = RenderContent::of(hooks);
+    let seen = |left_handed: bool, off: bool| {
+        let held = Some(item);
+        let p = FakePlayer { left_handed, using: Some((off, 10)), main_hand: held.filter(|_| !off), off_hand: held.filter(|_| off), ..Default::default() };
+        let st = HumanoidRenderState { is_crouching: false, is_fall_flying: false, is_visually_swimming: false, swim_amount: 0.0, player: &p };
+        let mut g = RecordedWorld::default();
+        let hand = if off { InteractionHand::OffHand } else { InteractionHand::MainHand };
+        assert!(content.fire_render_hand(&mut RenderHand::new(hand, Mat4::IDENTITY, 0.5, held, [1.0, 0.0], &st), &mut g), "这只手归模组画");
+        assert_eq!(g.draws.len(), 1);
+        let mut pose = HumanoidPose::default();
+        content.fire_setup_anim(&mut pose, &st);
+        // 上下晃的（`x_rot`、上下位置）有的跟着真实时间走，两次不会一样，只看动没动
+        let arms = [pose.right_arm, pose.left_arm].map(|a| (a.x_rot != 0.0, a.y_rot, a.z_rot));
+        (g.draws[0].display, g.draws[0].pose.w_axis.x, arms)
+    };
+    let (right, left) = (seen(false, false), seen(false, true));
+    assert_eq!((right.0, left.0), (Some(ItemDisplayContext::FirstPersonRightHand), Some(ItemDisplayContext::FirstPersonLeftHand)));
+    assert!(right.1 > 0.0 && (right.1 + left.1).abs() < 1e-5, "两边对称：{} {}", right.1, left.1);
+    assert_ne!(right.2, left.2, "前提：胳膊的姿势分左右");
+    assert_eq!(seen(true, false), left, "左撇子的主手在左边");
+    assert_eq!(seen(true, true), right, "左撇子的副手在右边");
 }
 
 #[cfg(test)]

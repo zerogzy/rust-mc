@@ -20,8 +20,8 @@ const NAME_FAR: f64 = 64.0;
 const NAME_FAR_CROUCHING: f64 = 32.0;
 /// 名字的字高（格）：9 个像素。
 const NAME_TALL: f64 = 9.0 * 0.025;
-/// 名字的底板（`getBackgroundOpacity(0.25)`）。
-const NAME_PLATE: u32 = 0x3F00_0000;
+/// 名字的底板平常有多黑，设置里能改（`getBackgroundOpacity(0.25)`）。
+const NAME_PLATE: f32 = 0.25;
 
 /// 外观还没准备好的人用默认的。
 pub type Looks = HashMap<Uuid, Look>;
@@ -37,12 +37,21 @@ pub struct Eye {
     pub pt: f32,
 }
 
+/// 照在玩家身上和手上的 (天空, 方块) / 15：眼睛那一格的，着火时方块光是满的（`EntityRenderer.getPackedLightCoords`）。
+/// 和镜头在哪无关。
+pub fn light_of(p: &sim::player::Player, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> [f32; 2] {
+    let eye = (p.pos_at(pt as f64) + DVec3::Y * p.eye_height_target() as f64).floor().as_ivec3();
+    let (sky, block) = light(eye.x, eye.y, eye.z);
+    [sky as f32 / 15.0, if p.vitals.fire > 0 { 1.0 } else { block as f32 / 15.0 }]
+}
+
 /// `unseen` = 镜头在他脑袋里的那个人，不画。
 pub fn emit(out: &mut Verts, replica: &Replica, unseen: Option<u32>, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden && unseen != Some(p.id)) {
-        let head = (p.player.pos_at(eye.pt as f64) + DVec3::Y * p.player.eye_height_target() as f64).floor().as_ivec3();
-        let (sky, block) = light(head.x, head.y, head.z);
-        person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, [sky as f32 / 15.0, block as f32 / 15.0]);
+        if !crate::drawopts::sees_box(&p.player.bbox(), p.player.pos.distance_squared(eye.pos)) {
+            continue;
+        }
+        person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, light_of(&p.player, eye.pt, &light));
     }
 }
 
@@ -50,7 +59,7 @@ fn person(out: &mut Verts, p: &Person, game: &Game, look: Look, eye: Eye, light:
     use crate::curio::Worn;
     let show = if p.player.mode == GameMode::Spectator { Show::Head } else { Show::All };
     let held = p.inv.selected_stack();
-    let gear = crate::curio::Gear { look, other: true, ..p.inv.gear() };
+    let gear = crate::curio::Gear { look, other: true, swing_off: p.swing.off, ..p.inv.gear() };
     let seen = crate::modclient::ClientPlayer { other: true, ..crate::modclient::ClientPlayer::new(&p.player, &p.inv) };
     let mods = ModRender { content: modapi::client::render::RenderContent::of(&game.lv.hooks), player: &seen, layers: show == Show::All };
     let attack = if p.swing.active || p.swing.old > 0.0 { p.swing.get(eye.pt) } else { 0.0 };
@@ -79,6 +88,7 @@ pub fn emit_names(out: &mut Verts, replica: &Replica, gui: &mut crate::gui::Gui,
     // 展示实体的字往右偏 1 像素，名字没有
     let m = Mat4::from_quat(eye.turn) * Mat4::from_translation(glam::Vec3::X * -0.025);
     let (seen, sneaking): (Vec<_>, Vec<_>) = names(replica, eye.pos, eye.pt).into_iter().partition(|n| n.2 == 0xFF);
+    let plate = gui.look.back(NAME_PLATE);
     let mut draw = |list: Vec<(String, DVec3, u8)>, background: u32, least: u8| {
         let list: Vec<Shown> = (list.into_iter())
             .map(|(text, pos, opacity)| Shown { shape: Shape::Text(Label { text, color: None, line_width: i16::MAX as i32, background, opacity, shadow: false, align: "center".into() }), pos, m })
@@ -89,7 +99,7 @@ pub fn emit_names(out: &mut Verts, replica: &Replica, gui: &mut crate::gui::Gui,
         });
     };
     draw(seen, 0, 2);
-    draw(sneaking, NAME_PLATE, 0);
+    draw(sneaking, plate, 0);
 }
 
 /// 名字盖在画面上的那一份（`DisplayMode.SEE_THROUGH`）：四分之一黑的底板、一半透明的白字，不受光，隔着墙也看得见。潜行的没有。
@@ -112,7 +122,7 @@ pub fn overlay_names(cv: &mut crate::gui::canvas::Canvas, gui: &mut crate::gui::
         let spot = (Vec2::new(at.x, -at.y) / at.w + 1.0) * size / 2.0;
         let width = gui.text_width(&text);
         cv.xf = Some(Affine2::from_scale_angle_translation(Vec2::splat(k), 0.0, spot) * Affine2::from_translation(Vec2::new(-width / 2.0, -9.0)));
-        cv.fill(-1.0, -1.0, width, 9.0, NAME_PLATE);
+        cv.fill(-1.0, -1.0, width, 9.0, gui.look.back(NAME_PLATE));
         gui.text(cv, &text, 0.0, 0.0, 0x80FF_FFFF, false);
     }
     (cv.scale, cv.xf) = (scale, xf);

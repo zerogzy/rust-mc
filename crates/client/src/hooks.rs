@@ -206,9 +206,8 @@ mod tests {
 /// 不取走事件。整帧走的时候 `Game::tick` 在取走世界事件之前用同一个判断（`game::bus::swing`），结果经 `Ticked::swing` 交给 camera。
 #[cfg(test)]
 pub fn swing_cmds(lv: &Level, hands: &mut crate::hand::Hands) {
-    // 第一人称只有一套挥手动画（hand.rs），主手副手都让它从头开始
-    if let Some(ticks) = ::game::bus::swing(lv) {
-        hands.swing.start_for(ticks);
+    if let Some((ticks, off)) = ::game::bus::swing(lv) {
+        hands.swing.start_for(ticks, off);
     }
 }
 

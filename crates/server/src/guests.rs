@@ -121,7 +121,7 @@ impl Server {
             Ok(id) => id,
             Err(why) => return p.connection.disconnect(Component::literal(why)),
         };
-        let client = Client { language: information.language, view_distance: information.view_distance.into(), ..Default::default() };
+        let client = Client { language: information.language, view_distance: information.view_distance.into(), left_handed: information.main_hand == 0, ..Default::default() };
         game.as_player(id, |g| (g.op, g.client, g.walks) = (Some(PermissionLevel::All), client, Some(Default::default())));
         self.guests.here.push(Guest { connection: p.connection.clone(), id, name: name.clone(), uuid, rules: None });
         self.authorize(game);

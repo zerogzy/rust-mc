@@ -436,3 +436,11 @@ fn 摆酒和拿酒() {
     assert_eq!((short(&Some(got)), brew_level(&got)), (Some(("wine", 1)), 5));
     assert_eq!(r.at(p), AIR);
 }
+
+/// 主手选了左手：扔燃烧瓶、摇雪克杯的手都在左边。
+#[test]
+fn 左撇子换边() {
+    for name in ["molotov", "shaker"] {
+        modtest::client::assert_hands_follow_main_arm(install(), st(name, 1).unwrap());
+    }
+}

@@ -42,26 +42,34 @@ impl TextureArray {
         let white = vec![vec![255u8; chain as usize]];
         let layers: &[Vec<u8>] = if layers.is_empty() { &white } else { layers };
         let parts = layers.chunks(PART_LAYERS as usize).map(|c| Self::part(gpu, size, mips, c)).collect::<Result<Vec<_>, _>>()?;
-        unsafe {
-            // 原版地形采样器（LevelRenderer.chunkLayerSampler）：CLAMP_TO_EDGE、放大缩小都线性、mip 线性，
-            // 纹理过滤默认 NONE（不开各向异性）。像素风靠着色器里的 sampleNearest。
-            let sampler = gpu.device.create_sampler(
-                &vk::SamplerCreateInfo::default()
-                    .mag_filter(vk::Filter::LINEAR)
-                    .min_filter(vk::Filter::LINEAR)
-                    .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
-                    .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                    .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                    .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-                    .anisotropy_enable(false)
-                    .min_lod(0.0)
-                    .max_lod((mips - 1) as f32),
-                None,
-            )?;
-            assert!(parts.len() <= MAX_PARTS, "贴图有 {} 层，着色器只认 {MAX_PARTS} 张、共 {} 层", layers.len(), PART_LAYERS as usize * MAX_PARTS);
-            let views = std::array::from_fn(|i| parts[i.min(parts.len() - 1)].view);
-            Ok(Self { parts, views, sampler, size, mips, layers: layers.len() as u32 })
-        }
+        let sampler = Self::sampler(gpu, mips - 1)?;
+        assert!(parts.len() <= MAX_PARTS, "贴图有 {} 层，着色器只认 {MAX_PARTS} 张、共 {} 层", layers.len(), PART_LAYERS as usize * MAX_PARTS);
+        let views = std::array::from_fn(|i| parts[i.min(parts.len() - 1)].view);
+        Ok(Self { parts, views, sampler, size, mips, layers: layers.len() as u32 })
+    }
+
+    /// 最远用到第几级 mip（0 = 不用）。调用前 GPU 必须空闲；用着旧采样器的描述符由调用方重写。
+    pub fn limit_mips(&mut self, gpu: &Gpu, levels: u32) -> Result<(), vk::Result> {
+        let new = Self::sampler(gpu, levels.min(self.mips - 1))?;
+        let old = std::mem::replace(&mut self.sampler, new);
+        unsafe { gpu.device.destroy_sampler(old, None) };
+        Ok(())
+    }
+
+    /// 原版地形采样器（LevelRenderer.chunkLayerSampler）：CLAMP_TO_EDGE、放大缩小都线性、mip 线性，
+    /// 纹理过滤默认 NONE（不开各向异性）。像素风靠着色器里的 sampleNearest。
+    fn sampler(gpu: &Gpu, levels: u32) -> Result<vk::Sampler, vk::Result> {
+        let info = vk::SamplerCreateInfo::default()
+            .mag_filter(vk::Filter::LINEAR)
+            .min_filter(vk::Filter::LINEAR)
+            .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+            .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+            .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+            .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+            .anisotropy_enable(false)
+            .min_lod(0.0)
+            .max_lod(levels as f32);
+        unsafe { gpu.device.create_sampler(&info, None) }
     }
 
     fn part(gpu: &Gpu, size: u32, mips: u32, layers: &[Vec<u8>]) -> Result<Part, vk::Result> {

@@ -232,6 +232,11 @@ pub fn exists(id: &str) -> bool {
     named(id).is_some()
 }
 
+/// 类型 `id`（完整 id）说没说要给客户端（[`BlockEntityType::synced`]）；没有这种类型时是 None。
+pub fn is_synced(id: &str) -> Option<bool> {
+    named(id).map(|r| r.ty.synced)
+}
+
 /// 方块状态 `state` 的方块实体的每刻回调。
 pub(crate) fn ticker_of(state: BlockId) -> Option<TickerFn> {
     of_state(state)?.ty.ticker

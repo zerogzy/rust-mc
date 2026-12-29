@@ -254,8 +254,16 @@ fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
                 s.tick(ctx, ev.actor, ev.tick);
             }
         }),
-        Kind::Break => r.on::<BreakBlock>(prio, move |ev, ctx| ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)))),
+        // 挖掉、掉落、放下这三个 NeoForge 只在服务端触发
+        Kind::Break => r.on::<BreakBlock>(prio, move |ev, ctx| {
+            if !people::client_side() {
+                ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)));
+            }
+        }),
         Kind::Drops => r.on::<BlockDrops>(prio, move |ev, ctx| {
+            if people::client_side() {
+                return;
+            }
             let mut ints = at(ev.pos, ev.state);
             ints.push(ev.actor.is_some() as i32);
             ints.extend(ev.drops.iter().flat_map(stack));
@@ -263,7 +271,11 @@ fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
             // 引擎的这个事件不能取消；取消就是什么都不掉
             ev.drops = if v[0] != 0 { Vec::new() } else { drops(&ev.drops, &v[1..]) };
         }),
-        Kind::Place => r.on::<PlaceBlock>(prio, move |ev, ctx| ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)))),
+        Kind::Place => r.on::<PlaceBlock>(prio, move |ev, ctx| {
+            if !people::client_side() {
+                ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)));
+            }
+        }),
         Kind::LeftBlock => r.on::<LeftClickBlock>(prio, move |ev, ctx| ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(at(ev.pos, ev.state)))),
         Kind::RightBlock => r.on::<UseItemOn>(prio, move |ev, ctx| {
             let a = Args { ints: vec![ev.pos.x, ev.pos.y, ev.pos.z, face(ev.face), ev.inside as i32], nums: ev.point.to_array().to_vec(), text: "" };

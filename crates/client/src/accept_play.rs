@@ -13,6 +13,7 @@
 //! - `tap <键>`：按下马上松开，不管这一帧走了几刻都只算一下。`use` 要按住两刻，卡住的那一帧会连着右键几次。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
+//! - `mouse <left|right> <x> <y>`、`wheel <格数> <x> <y>`：鼠标移到界面上的那一点（界面像素），点一下、滚几格。
 //! - `view`：按一下换视角的键（第一人称、背面、正面轮着来）。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
 //! - `inventory`：打开物品栏。
@@ -262,6 +263,17 @@ impl App {
                     self.camera.act(a, true);
                 }
                 return Ok(None);
+            }
+            "mouse" | "wheel" => {
+                let (how, at) = rest.split_once(' ').ok_or("要按哪个键（或者滚几格）和位置")?;
+                let at: Vec<f32> = at.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                let [x, y] = at[..] else { return Err("位置要两个数".into()) };
+                match (what, how) {
+                    ("wheel", n) => self.wheel_at(el, n.parse().map_err(|_| "滚几格要是数")?, x, y),
+                    (_, "left") => self.click_at(el, x, y),
+                    (_, "right") => self.click_with(el, winit::event::MouseButton::Right, x, y),
+                    _ => return Err(format!("不认得鼠标键 {how}")),
+                }
             }
             "close" => self.close_screen(),
             "view" => self.do_act(Act::Perspective),

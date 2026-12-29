@@ -42,11 +42,13 @@ pub struct Beside {
     server: IntegratedServer,
     extras: Receiver<Extras>,
     paused: bool,
+    /// 没给高度地传过去、服务端在找落脚的地方时先停在哪（[`Self::landing`]）。
+    aloft: Option<DVec3>,
 }
 
 impl Beside {
     pub fn new(server: IntegratedServer, extras: Receiver<Extras>) -> Beside {
-        Beside { server, extras, paused: false }
+        Beside { server, extras, paused: false, aloft: None }
     }
 
     /// 要不要停；变了才说。对局域网开放着的由服务端自己决定不停。
@@ -54,6 +56,17 @@ impl Beside {
         if std::mem::replace(&mut self.paused, on) != on {
             self.server.pause(on);
         }
+    }
+
+    /// 传送本人，由服务端挪。`y` 是 None 时落在地面上。
+    pub fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
+        self.aloft = y.is_none().then_some(DVec3::new(x, Game::LANDING_Y, z));
+        self.post(move |g, _| g.teleport(x, y, z));
+    }
+
+    /// `pos` 是传送以后临时停的地方，服务端还没找到落脚的地方：脚下是海时要找一会儿，这时不走刻，不然会往下掉。
+    pub fn landing(&self, pos: DVec3) -> bool {
+        self.aloft == Some(pos)
     }
 
     /// 服务端最近一刻平均花多少纳秒、强制加载着几个区块（F3 用），不用等它。
@@ -71,8 +84,9 @@ impl Beside {
         self.extras.try_iter().collect()
     }
 
-    pub fn set_view(&self, view: i32, far: i32) {
-        self.server.set_view(view, sim_radius(view), far);
+    /// `sim` = 设置里的模拟距离。
+    pub fn set_view(&self, view: i32, sim: i32, far: i32) {
+        self.server.set_view(view, view.min(sim), far);
     }
 
     /// 在服务端的线程上跑一段，等结果。平常的一帧里不许调，`scenario_beside.rs` 扫源码守着。
@@ -142,10 +156,6 @@ impl PanelWorld {
             }
         })
     }
-}
-
-fn sim_radius(view: i32) -> i32 {
-    view.min(10)
 }
 
 /// 收包，等到知道自己是谁、在哪。
@@ -382,7 +392,7 @@ impl App {
             },
             time: self.args.time.or((created && new.is_none()).then_some(3000.0)),
             view: self.view,
-            sim_radius: sim_radius(self.view),
+            sim_radius: self.view.min(self.options.simulation_distance),
             // 不问 `lod_reach`：手里的 `lod` 还是上一个世界的
             far: if self.lod_levels == 0 { 0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) as i32 },
             me,
@@ -409,6 +419,8 @@ impl App {
         o.lod = LodStreamer::new(terrain.clone(), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());
         o.terrain = terrain;
         o.camera.join(connection, replica);
+        // 服务端开世界时不知道房主的设置，连上了告诉它：别人看得到他的主手
+        o.camera.apply_options(&self.options);
         // 界面和暂停看它现在开没开放
         o.camera.game.lan.host = Some(Box::new(lan));
         o.camera.local.beside = Some(Beside::new(server, extras));

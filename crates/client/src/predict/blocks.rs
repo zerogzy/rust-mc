@@ -90,11 +90,18 @@ pub struct Predictor {
     pub events: Vec<Event>,
 }
 
+/// 跑规则用的空世界，是客户端这边的。
+fn scratch() -> Level {
+    let mut lv = Level::new(0);
+    lv.client_side = true;
+    lv
+}
+
 impl Default for Predictor {
     fn default() -> Self {
         let mut hands = Hands::default();
         hands.record_digs();
-        Self { hands, scratch: Level::new(0), spent: Vec::new(), shift: false, seen: 0.0, out: Vec::new(), events: Vec::new() }
+        Self { hands, scratch: scratch(),spent: Vec::new(), shift: false, seen: 0.0, out: Vec::new(), events: Vec::new() }
     }
 }
 
@@ -102,6 +109,7 @@ impl Predictor {
     /// 一刻，在玩家走动之前：准星、点击、接着挖。`lv` 给准星和世界边界看，`b` 是画面上有的生物。
     #[allow(clippy::too_many_arguments)]
     pub fn tick(&mut self, it: &mut Interact, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut Chunks, lv: &mut Level, b: &mut Beasts) {
+        let _side = jvmbridge::predicting();
         self.settle(p, w);
         self.shift = shift;
         self.scratch.hooks = lv.hooks.clone();
@@ -201,12 +209,12 @@ impl Predictor {
     fn discard(&mut self) {
         let (hooks, border, time) = (self.scratch.hooks.clone(), self.scratch.border.clone(), self.scratch.time);
         if !self.scratch.events.is_empty() || !self.scratch.entities.is_empty() {
-            self.scratch = Level::new(0);
+            self.scratch = scratch();
             (self.scratch.hooks, self.scratch.border, self.scratch.time) = (hooks, border, time);
         }
         self.events.extend(self.hands.events.drain(..).filter(|e| {
             let pages = matches!(e, Event::Manual | Event::Survey(_) | Event::Projector(_));
-            pages || matches!(e, Event::Placed { .. } | Event::Hit { .. } | Event::Swing | Event::ItemUsed | Event::ResetSwap | Event::Crumbs { .. })
+            pages || matches!(e, Event::Placed { .. } | Event::Hit { .. } | Event::Swing | Event::SwingOff | Event::ItemUsed | Event::ItemUsedOff | Event::ResetSwap | Event::Crumbs { .. })
         }));
     }
 }

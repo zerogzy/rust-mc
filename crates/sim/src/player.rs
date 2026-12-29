@@ -202,9 +202,11 @@ pub struct Player {
     pub world: crate::gamerules::ForPlayer,
     /// 世界边界（`Level::brief` 每刻抄来）。
     pub border: crate::border::Border,
-    /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 右手、2 左手。
+    /// 主手是左手（`Player.getMainArm`，他在设置里选的）。
+    pub left_handed: bool,
+    /// 举着望远镜（WarBorn，UseAnim.SPYGLASS）：0 没有、1 主手、2 副手。
     pub scoping: u8,
-    /// 按住用着模组的东西（`ItemUse::start_using`）：0 没有、1 右手、2 左手。
+    /// 按住用着模组的东西（`ItemUse::start_using`）：0 没有、1 主手、2 副手。
     pub holding: u8,
     /// 按住了几刻；不发给别人。
     pub held_for: u32,
@@ -331,6 +333,7 @@ impl Player {
             speed_modifiers: Vec::new(),
             world: Default::default(),
             border: Default::default(),
+            left_handed: false,
             scoping: 0,
             holding: 0,
             held_for: 0,

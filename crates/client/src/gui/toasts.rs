@@ -34,11 +34,18 @@ struct Shown {
     portion: f32,
 }
 
-#[derive(Default)]
 pub struct Toasts {
     start: Option<Instant>,
     shown: Vec<Shown>,
     queued: VecDeque<Toast>,
+    /// 设置里的通知显示时间（几倍 [`STAY`]）。
+    time: f32,
+}
+
+impl Default for Toasts {
+    fn default() -> Self {
+        Self { start: None, shown: Vec::new(), queued: VecDeque::new(), time: 1.0 }
+    }
 }
 
 impl Toasts {
@@ -50,8 +57,9 @@ impl Toasts {
         (self.shown, self.queued) = Default::default();
     }
 
-    /// 每帧一次；返回要响的声音。
-    pub fn update(&mut self) -> Vec<&'static str> {
+    /// 每帧一次；返回要响的声音。`time` = 设置里的通知显示时间。
+    pub fn update(&mut self, time: f32) -> Vec<&'static str> {
+        self.time = time;
         if self.shown.is_empty() && self.queued.is_empty() {
             return Vec::new();
         }
@@ -74,7 +82,7 @@ impl Toasts {
             s.full = now - s.full_at;
             let k = ((now - s.since) as f32 / SLIDE as f32).clamp(0.0, 1.0);
             s.portion = if s.show { k * k } else { 1.0 - k * k };
-            let want = s.full < STAY;
+            let want = (s.full as f64) < STAY as f64 * self.time as f64;
             if want != s.show {
                 s.since = now - ((1.0 - s.portion) * SLIDE as f32) as i64;
                 s.show = want;
@@ -163,6 +171,20 @@ mod tests {
         assert_eq!(t.shown[0].portion, 0.75);
         t.step(7201);
         assert!(t.shown.is_empty(), "收回去以后没了");
+    }
+
+    /// 设置里的显示时间（`notificationDisplayTime`）：停留按倍数变，滑进滑出还是 600 毫秒
+    #[test]
+    fn display_time_stretches_the_stay() {
+        for (time, stay) in [(0.5, 2500), (2.0, 10000)] {
+            let mut t = Toasts { time, ..Toasts::default() };
+            t.add(vec![toast(Frame::Task)]);
+            t.step(0);
+            t.step(1000);
+            t.step(1600);
+            assert!(t.step(1600 + stay - 1).is_empty(), "{time} 倍：还停着");
+            assert_eq!(t.step(1600 + stay), ["ui.toast.out"], "{time} 倍");
+        }
     }
 
     /// 一次最多 5 条，多的等前面的收回去；挑战完成多响一声，几条一起来也只响一次
