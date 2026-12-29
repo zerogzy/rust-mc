@@ -258,6 +258,31 @@ fn 走着的牛() {
     assert_eq!(syncs.iter().sum::<usize>(), 60, "一刻一步，一步不少");
 }
 
+// interest-management / 隔几刻发一次位置 / 报得不齐的玩家
+#[test]
+fn 报得不齐的玩家() {
+    let mut s = stage(6);
+    let mut bob = Someone::new(Me::new("B", Uuid::offline_player("B").0), GameMode::Creative);
+    bob.player = Player::new(at(3.0), GameMode::Creative);
+    bob.spawned = true;
+    let bob = s.game.join(bob);
+    // 进来的那一刻状态全发，从那以后两刻看一次
+    tick(&mut s);
+    let copy = |s: &Stage| s.clients[0].replica.entities.people.list()[0].player.pos.x;
+    let mut shown = vec![copy(&s)];
+    let mut x = 3.0;
+    // 每刻到了几份，一份走 0.28 格
+    for n in [0, 2, 1, 1, 2, 0, 0, 2, 1, 1, 0, 2, 2, 0, 1, 1] {
+        x += n as f64 * 0.28;
+        s.game.as_player(bob, |g| g.player.pos = at(x)).expect("乙应在场");
+        tick(&mut s);
+        shown.push(copy(&s));
+    }
+    let steps: Vec<f64> = shown.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(steps[0], 0.0, "头一刻还没收到");
+    assert!(steps[1..].iter().all(|d| (d - 0.28).abs() < 5e-4), "每刻应走 0.28 格：{steps:?}");
+}
+
 // interest-management / 隔几刻发一次位置 / 几份一起到
 #[test]
 fn 几份一起到() {
