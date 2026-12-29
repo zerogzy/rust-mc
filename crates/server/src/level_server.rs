@@ -10,7 +10,7 @@ use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Seen, attachment, dialog, walk};
+use crate::sync::{Scene, Seen, Task, Viewer, attachment, dialog, walk};
 use crate::sync::chunk::Chunks;
 use crate::sync::flight::Flight;
 use crate::sync::interest::MOB_EVERY;
@@ -294,7 +294,8 @@ impl Server {
     /// 他在游戏里改了设置（`ServerPlayer.updateOptions`）。给他的区块每刻照 `Client::view_distance` 算，下次发的时候就跟着变。
     pub(crate) fn update_options(&self, game: &mut Game, connection: &ConnectionHandle, information: ClientInformation) {
         let Some(id) = self.players.iter().find(|p| p.connection == *connection).and_then(|p| p.id) else { return };
-        game.as_player(id, |g| (g.client.language, g.client.view_distance) = (information.language, information.view_distance.into()));
+        let left = information.main_hand == 0;
+        game.as_player(id, |g| (g.client.language, g.client.view_distance, g.client.left_handed) = (information.language, information.view_distance.into(), left));
     }
 
     /// 办收到的聊天、命令、补全和动作，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，
@@ -596,14 +597,18 @@ impl Server {
         }
         let (mine, others, apart) = (self.range(true), self.range(false), self.apart);
         let signals = ticked.then(|| crate::sync::waypoint::Signals::new(game));
-        for p in self.players.iter_mut().filter(|p| !extra || p.connection.is_memory_connection()) {
-            let range = if p.connection.is_memory_connection() { mine } else { others };
+        let range = |p: &ServerPlayer| if p.connection.is_memory_connection() { mine } else { others };
+        let his_turn = |p: &ServerPlayer| !extra || p.connection.is_memory_connection();
+        for p in self.players.iter_mut().filter(|p| his_turn(p)) {
             let mut seen = std::mem::take(&mut p.seen);
-            if ticked {
-                seen.tick();
-            }
+            p.turn(game, |g| seen.send_first(g, &p.connection, ticked));
+            p.seen = seen;
+        }
+        self.send_entities(game, ticked, range, his_turn);
+        for p in self.players.iter_mut().filter(|p| his_turn(p)) {
+            let mut seen = std::mem::take(&mut p.seen);
             p.turn(game, |g| {
-                seen.send(g, &p.connection, ticked, range, &self.flight, signals.as_ref());
+                seen.send_last(g, &p.connection, range(p), &self.flight, signals.as_ref());
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
                     if ticked {
@@ -625,6 +630,32 @@ impl Server {
             attachment::send(game, &mut self.players, self.embedded && !self.apart, ticked);
         }
         self.send_payloads(game);
+    }
+
+    /// 实体发给各人：每人只看世界、只改自己那一份，人多时分给几条线程，各人收到的和先后与一条线程时一样。
+    fn send_entities(&mut self, game: &Game, ticked: bool, range: impl Fn(&ServerPlayer) -> Option<i32>, his_turn: impl Fn(&ServerPlayer) -> bool) {
+        let (scene, flight) = (Scene::new(game), &self.flight);
+        let mut tasks = Vec::with_capacity(self.players.len());
+        for p in self.players.iter_mut().filter(|p| his_turn(p)) {
+            // 不在 `Game` 里的按房主算（[`ServerPlayer::turn`]）
+            let viewer = match p.id {
+                Some(id) => game.body_of(id).map(|player| Viewer { id, player }),
+                None => Some(Viewer { id: game.id, player: &game.player }),
+            };
+            let Some(viewer) = viewer else {
+                if ticked {
+                    p.seen.tick_entities();
+                }
+                continue;
+            };
+            let broadcast = range(p);
+            let mods = p.seen.ask_mods(&scene, viewer, broadcast, flight);
+            tasks.push(Task { seen: &mut p.seen, to: &p.connection, viewer, broadcast, mods });
+        }
+        match &game.lv.threads {
+            Some(t) if tasks.len() >= t.crowd => t.pools.tick_each(&mut tasks, |t| t.run(&scene, flight, ticked)),
+            _ => tasks.iter_mut().for_each(|t| t.run(&scene, flight, ticked)),
+        }
     }
 
     /// 模组攒着的消息发出去。对端没有这一种（可选的）就不发给他。

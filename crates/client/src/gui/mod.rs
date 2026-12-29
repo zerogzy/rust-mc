@@ -11,6 +11,7 @@ pub mod font;
 pub mod hudlayers;
 pub mod hudwalk;
 pub mod icons;
+pub mod look;
 pub mod menu;
 pub mod modes;
 pub mod modgfx;
@@ -151,6 +152,10 @@ pub struct Gui {
     pub scale: u32,
     /// 界面尺寸选项（0 = 自动）。
     pub max_scale: u32,
+    /// 设置里管字和抬头显示的几项。
+    pub look: look::HudLook,
+    /// 反胃有多强，0–1，每帧填。
+    pub nausea: f32,
     pub size: (f32, f32),
     /// 玩的是谁，启动器传来的；没传是离线身份。
     pub user: account::User,
@@ -217,6 +222,8 @@ impl Gui {
             pack_icons: HashMap::new(),
             lang: Default::default(),
             max_scale: 0,
+            look: Default::default(),
+            nausea: 0.0,
             tool_timer: 0,
             last_tool: None,
             message: (String::new(), 0),
@@ -512,7 +519,7 @@ impl Gui {
         let id = held.map(|s| (s.id, s.title));
         match id {
             None => self.tool_timer = 0,
-            Some(_) if id != self.last_tool => self.tool_timer = 40,
+            Some(_) if id != self.last_tool => self.tool_timer = (40.0 * self.look.display_time) as i32,
             Some(_) => {
                 if self.tool_timer > 0 {
                     self.tool_timer -= 1;
@@ -659,7 +666,9 @@ impl Gui {
             let s = self.message.0.clone();
             let w = self.text_width(&s);
             if a > 8 {
-                self.text(cv, &s, ((self.size.0 - w) / 2.0).floor(), self.size.1 - 72.0, a << 24 | 0xFF_FFFF, true);
+                let (x, y) = (((self.size.0 - w) / 2.0).floor(), self.size.1 - 72.0);
+                self.backdrop(cv, x, y, w, a);
+                self.text(cv, &s, x, y, a << 24 | 0xFF_FFFF, true);
             }
         }
     }
@@ -675,10 +684,12 @@ impl Gui {
             cv.blit(r, cx - 92.0 + inv.selected as f32 * 20.0, h - 23.0, 24.0, 23.0);
         }
         if let Some(off) = inv.offhand {
-            if let Some(r) = self.sprite("hud/hotbar_offhand_left") {
-                cv.blit(r, cx - 120.0, h - 23.0, 29.0, 24.0);
+            // 副手格在主手的另一边
+            let (name, x, item) = if self.look.left_handed { ("hud/hotbar_offhand_right", cx + 91.0, cx + 101.0) } else { ("hud/hotbar_offhand_left", cx - 120.0, cx - 117.0) };
+            if let Some(r) = self.sprite(name) {
+                cv.blit(r, x, h - 23.0, 29.0, 24.0);
             }
-            self.item(cv, off, cx - 117.0, h - 19.0, 0.0);
+            self.item(cv, off, item, h - 19.0, 0.0);
         }
         for i in 0..9 {
             if let Some(s) = inv.items[i] {
@@ -700,6 +711,7 @@ impl Gui {
                 let w = self.text_width(&name);
                 let x = ((self.size.0 - w) / 2.0).floor();
                 let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
+                self.backdrop(cv, x, y, w, alpha);
                 self.font.draw_as(cv, &mut self.atlas, &name, x, y, (alpha << 24) | 0xFF_FFFF, true, s.title != 0);
             }
         }
@@ -715,8 +727,24 @@ impl Gui {
 /// 自己正按住用的物品：物品编号 << 32 | 用了几刻 + 1（0 = 没在用）。
 pub static USING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 这种物品自己正在用的话，用了几刻。
+thread_local! {
+    /// 正在画别的活物手里的东西：它用了几刻（None = 没在用）。
+    static HOLDER: std::cell::Cell<Option<Option<u32>>> = const { std::cell::Cell::new(None) };
+}
+
+/// 画别的活物手里的东西：`f` 里面 [`using`] 答它用了几刻，不答自己的。
+pub fn held_by<T>(ticks: Option<u32>, f: impl FnOnce() -> T) -> T {
+    let old = HOLDER.replace(Some(ticks));
+    let t = f();
+    HOLDER.set(old);
+    t
+}
+
+/// 这种物品正在用的话，用了几刻：平时是自己，[`held_by`] 里面是正在画的那个。
 pub fn using(s: &Stack) -> Option<u32> {
+    if let Some(ticks) = HOLDER.get() {
+        return ticks;
+    }
     let v = USING.load(std::sync::atomic::Ordering::Relaxed);
     (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }

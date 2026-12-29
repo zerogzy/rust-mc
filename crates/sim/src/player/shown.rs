@@ -35,6 +35,8 @@ const POSE: i32 = 6;
 const MODE: i32 = 8;
 const SCOPE: i32 = 10;
 const HOLD: i32 = 12;
+/// 主手是左手（`Avatar.DATA_PLAYER_MAIN_HAND`）。
+const LEFT: i32 = 1 << 14;
 
 /// 两边自己往前走一刻。和真的对不上的那一刻服务端会重发。
 pub fn coast(items: &mut Items) {
@@ -54,6 +56,7 @@ impl Player {
             | on(self.swimming, SWIM)
             | on(self.riding, RIDE)
             | on(self.hidden, HIDDEN)
+            | on(self.left_handed, LEFT)
             | (self.pose as i32) << POSE
             | (self.mode as i32) << MODE
             | (self.scoping as i32 & 3) << SCOPE
@@ -75,6 +78,7 @@ impl Player {
         self.swimming = s & SWIM != 0;
         self.riding = s & RIDE != 0;
         self.hidden = s & HIDDEN != 0;
+        self.left_handed = s & LEFT != 0;
         self.pose = [Pose::Standing, Pose::Crouching, Pose::Crawling, Pose::Gliding][two(POSE) as usize];
         self.mode = match two(MODE) {
             0 => GameMode::Survival,
@@ -116,7 +120,10 @@ impl Player {
         self.pos = pos;
         self.delta = pos - self.old_pos;
         (self.y_rot, self.x_rot, self.on_ground) = (yaw, pitch, on_ground);
+        let was = self.holding;
         self.show(items);
+        // 手里的东西用了几刻不发，自己数（`LivingEntity.updatingUsingItem`）
+        self.held_for = if self.holding != 0 && self.holding == was { self.held_for + 1 } else { 0 };
         if self.riding {
             self.swim_amount = 0.0;
             self.walk.update(0.0, 0.4);

@@ -96,6 +96,13 @@ impl Duo {
         }
     }
 
+    /// 按住右键 `n` 刻。
+    pub(crate) fn press_and_hold(&mut self, n: usize) {
+        self.it.press_use();
+        self.it.use_down = true;
+        (0..n).for_each(|_| self.act());
+    }
+
     fn click_use(&mut self) {
         self.it.press_use();
         self.act();
@@ -211,6 +218,33 @@ fn 放方块不等服务端() {
         d.hear();
         assert_eq!(d.mine(at), STONE);
         d.agree(at);
+    }
+}
+
+// compat-bridge-players / 客户端先做一遍时说自己是客户端（真的预测那条路：处理器看到的是客户端，走桥的也是；服务端再做一遍时都不是）
+#[test]
+fn 预测时处理器看到的是客户端() {
+    use sim::hooks::{Env, ModDef, Prio, UseItemOn, build};
+    thread_local!(static SEEN: std::cell::RefCell<Vec<(bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) });
+    const MOD: ModDef = ModDef {
+        id: "rmc_test_side",
+        deps: &[],
+        init: |r| r.on::<UseItemOn>(Prio::Normal, |_, ctx| SEEN.with(|s| s.borrow_mut().push((ctx.is_client_side(), jvmbridge::client_side())))),
+    };
+    let rules = modtest::RulesDir::new();
+    let hooks = Arc::new(build(&[&MOD], &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}")));
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "stone");
+    d.lv.set_hooks(hooks.clone());
+    d.s.game.lv.set_hooks(hooks);
+    // 第二次的时候空世界已经换过
+    for n in 1..=2 {
+        d.click_use();
+        assert_eq!(SEEN.take(), [(true, true)], "第 {n} 次，客户端先做一遍");
+        assert!(!jvmbridge::client_side(), "预测完就不算了");
+        d.serve();
+        assert_eq!(SEEN.take(), [(false, false)], "第 {n} 次，服务端再做一遍");
+        d.hear();
+        (0..4).for_each(|_| d.act());
     }
 }
 

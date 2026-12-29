@@ -1,11 +1,11 @@
 //! 别的玩家的样子（openspec 变更 player-sync）。照 `ServerEntity`、`ServerPlayer.broadcastToPlayer`；
 //! 发给本人的血量、模式这些不在这里。位置和朝向同生物一样发，`y_rot` 是看的方向，身体朝哪由他那边算。
 
+use super::{Scene, Viewer};
 use super::entity::{Class, Track, remove, wire};
 use super::interest::{self, Interest};
 use super::inventory::MAX_EXTRA;
 use super::item::put_stack;
-use game::Game;
 use game::inventory::Inventory;
 use game::someone::Person;
 use protocol::game::entity::*;
@@ -112,14 +112,15 @@ impl Seen {
         }
     }
 
-    /// 收的人是 `game.id`。旁观的人只有旁观的看得见。
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
+    /// 旁观的人只有旁观的看得见。
+    pub fn send(&mut self, scene: &Scene, viewer: Viewer, to: &ConnectionHandle, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
-        let spectating = game.player.mode == GameMode::Spectator;
-        let seen: Vec<Person> = game
-            .people()
-            .filter(|p| p.id != game.id && (spectating || p.player.mode != GameMode::Spectator) && near.sees(interest::PLAYER, p.player.pos))
+        let spectating = viewer.player.mode == GameMode::Spectator;
+        let seen: Vec<&Person> = scene
+            .people
+            .iter()
+            .filter(|p| p.id != viewer.id && (spectating || p.player.mode != GameMode::Spectator) && near.sees(interest::PLAYER, p.player.pos))
             .collect();
         for p in &seen {
             if let Some(e) = self.people.get_mut(&wire(Class::Player, p.id))
@@ -131,7 +132,7 @@ impl Seen {
         // 走了的先去掉：新来的可能用他的编号
         remove(self.people.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
         for p in &seen {
-            self.person(p, &game.lv, near.every(interest::PLAYER_EVERY), to);
+            self.person(p, scene.lv, near.every(interest::PLAYER_EVERY), to);
         }
     }
 
@@ -170,7 +171,8 @@ impl Seen {
         if e.swings != p.swings.0 {
             e.swings = p.swings.0;
             let animation = SwingAnimation { ty: SwingAnimationType::Whack, duration: p.swings.1 as i32 };
-            let _ = to.send(ClientboundSwingAnimation { entity_id: id, hand: InteractionHand::MainHand, animation });
+            let hand = if p.swings.2 { InteractionHand::OffHand } else { InteractionHand::MainHand };
+            let _ = to.send(ClientboundSwingAnimation { entity_id: id, hand, animation });
         }
     }
 }

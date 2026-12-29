@@ -5,18 +5,18 @@ use sim::item::Stack;
 use sim::level::{Level, View};
 use sim::place::{Edits, Use};
 use sim::tech::multiblock::templates;
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::HashMap;
 use world::blocks::reg;
 use world::turn::{mirror_state, rotate_state};
 use world::{AIR, BlockId, STONE};
 
 #[derive(Default)]
-struct Map(RefCell<HashMap<IVec3, BlockId>>);
+struct Map(RwLock<HashMap<IVec3, BlockId>>);
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
-        self.0.borrow().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
+        self.0.read().unwrap().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
     }
     fn growing(&self, _: i32, _: i32) -> u128 {
         0
@@ -34,13 +34,13 @@ impl Sim {
         let r = f(&mut e);
         e.flush();
         let l = e.finish();
-        self.map.0.borrow_mut().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+        self.map.0.write().unwrap().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         r
     }
     fn tick(&mut self, n: usize) {
         for _ in 0..n {
             let ch = self.lv.tick(&self.map, IVec3::new(0, 20, 0), 2);
-            self.map.0.borrow_mut().extend(ch.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+            self.map.0.write().unwrap().extend(ch.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         }
     }
     fn hammer(&mut self, p: IVec3, face: usize) -> bool {
@@ -80,7 +80,7 @@ fn build_at(s: &mut Sim, i: usize, mirror: bool, q: i32, origin: IVec3) -> Vec<(
     for &(p, st) in &t.blocks {
         let at = origin + place(p, mirror, q);
         let st = rotate_state(if mirror { mirror_state(st, 0) } else { st }, q);
-        s.map.0.borrow_mut().insert(at, st);
+        s.map.0.write().unwrap().insert(at, st);
         out.push((at, st));
     }
     // 朝向 = 点的那面的反面；北 → 转 q 下
@@ -655,7 +655,7 @@ fn diesel_generator_burns_into_capacitor() {
     let id = s.map.block(m);
     let cap = s.edit(|e| e.mb_abs(m, id, IVec3::new(1, 2, 4))).unwrap();
     let r = reg();
-    s.map.0.borrow_mut().insert(cap, r.with(r.default_of("capacitor_lv").unwrap(), "down", "in"));
+    s.map.0.write().unwrap().insert(cap, r.with(r.default_of("capacitor_lv").unwrap(), "down", "in"));
     s.edit(|e| {
         e.tech(m).tanks = vec![sim::tech::fluid::Tank { fluid: sim::tech::fluid::fluid("immersiveengineering:biodiesel"), amount: 1000 }];
     });
@@ -679,7 +679,7 @@ fn lightning_rod_pushes_energy() {
     let side = s.edit(|e| e.mb_dir(m, id, IVec3::Z)).unwrap();
     let r = reg();
     let face = world::blocks::DIR_NAMES[side];
-    s.map.0.borrow_mut().insert(cap, r.with(r.default_of("capacitor_lv").unwrap(), face, "in"));
+    s.map.0.write().unwrap().insert(cap, r.with(r.default_of("capacitor_lv").unwrap(), face, "in"));
     // 端口（y=1、x+z 奇数）只出不进
     let port = s.edit(|e| e.mb_abs(m, id, IVec3::new(0, 1, 1))).unwrap();
     assert!(s.edit(|e| e.fe_cap(port, 0)).is_some_and(|c| c.extract && !c.receive));
@@ -808,7 +808,7 @@ fn excavator_digs_veins() {
     let center = origin + WHEEL_CENTER;
     let wo = center - place(wt.trigger, false, 3);
     for &(p, st) in &wt.blocks {
-        s.map.0.borrow_mut().insert(wo + place(p, false, 3), rotate_state(st, 3));
+        s.map.0.write().unwrap().insert(wo + place(p, false, 3), rotate_state(st, 3));
     }
     let cells = build_at(&mut s, index("excavator"), false, 0, origin);
     let m = find_master(&s, &cells);
@@ -823,7 +823,7 @@ fn excavator_digs_veins() {
     }
     s.lv.veins.push(sim::tech::mineral::Vein { x: center.x, z: center.z, mineral: "mineral/banded_iron".into(), radius: 30, depletion: 0 });
     let rock = origin + IVec3::new(1, -3, 1);
-    s.map.0.borrow_mut().insert(rock, world::STONE);
+    s.map.0.write().unwrap().insert(rock, world::STONE);
     let mut got: HashMap<&'static str, u32> = HashMap::new();
     for _ in 0..800 {
         s.edit(|e| e.tech(m).energy = 64000);
@@ -849,7 +849,7 @@ fn excavator_digs_veins() {
 fn sample_drill_takes_core() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 20, 0);
-    s.map.0.borrow_mut().insert(p - IVec3::Y, world::STONE);
+    s.map.0.write().unwrap().insert(p - IVec3::Y, world::STONE);
     let d = reg().with(reg().default_of("sample_drill").unwrap(), "facing", "north");
     s.edit(|e| {
         e.set(p, d);
@@ -914,7 +914,7 @@ fn energy(s: &Sim, p: IVec3) -> i64 {
 fn windmill_turns_dynamo() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let d = IVec3::new(0, 20, 0);
-    s.map.0.borrow_mut().insert(d - IVec3::Y, STONE);
+    s.map.0.write().unwrap().insert(d - IVec3::Y, STONE);
     // 站在北边朝南放：动能发电机朝北
     assert!(put(&mut s, "dynamo", d - IVec3::Y, 2, 0.0));
     assert_eq!(reg().get(s.map.block(d), "facing"), Some("north"));
@@ -925,7 +925,7 @@ fn windmill_turns_dynamo() {
     let mut sail = Stack::named("windmill_sail", 4);
     click_with(&mut s, w, &mut sail, false);
     assert_eq!(s.lv.entities[&w].tech.as_ref().unwrap().v[0], 1);
-    s.map.0.borrow_mut().insert(d + IVec3::X - IVec3::Y, STONE);
+    s.map.0.write().unwrap().insert(d + IVec3::X - IVec3::Y, STONE);
     assert!(put(&mut s, "furnace_heater", d + IVec3::X - IVec3::Y, 2, 0.0));
     s.tick(260);
     let t = s.lv.entities[&w].tech.as_ref().unwrap();
@@ -947,7 +947,7 @@ fn thermoelectric_from_lava_and_ice() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 20, 0);
     let g = reg().default_of("thermoelectric_generator").unwrap();
-    s.map.0.borrow_mut().insert(p - IVec3::Y, reg().default_of("lava").unwrap());
+    s.map.0.write().unwrap().insert(p - IVec3::Y, reg().default_of("lava").unwrap());
     s.edit(|e| {
         e.set(p, g);
         e.tech(p);
@@ -956,7 +956,7 @@ fn thermoelectric_from_lava_and_ice() {
     s.tick(1);
     // 岩浆 1300、冰 260
     assert_eq!(s.lv.entities[&p].tech.as_ref().unwrap().v[0], 16);
-    s.map.0.borrow_mut().insert(p + IVec3::X - IVec3::Y, STONE);
+    s.map.0.write().unwrap().insert(p + IVec3::X - IVec3::Y, STONE);
     assert!(put(&mut s, "furnace_heater", p + IVec3::X - IVec3::Y, 2, 0.0));
     s.tick(10);
     assert_eq!(energy(&s, p + IVec3::X), 160);
@@ -1015,7 +1015,7 @@ fn charger_fills_capacitor() {
 fn watermill_dummies() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 30, 0);
-    s.map.0.borrow_mut().insert(p + IVec3::Z, STONE);
+    s.map.0.write().unwrap().insert(p + IVec3::Z, STONE);
     // 点石头北面：朝北，轮子在 xy 平面
     assert!(put(&mut s, "watermill", p + IVec3::Z, 5, 0.0));
     let n = (-2..=2).flat_map(|y| (-2..=2).map(move |x| p + IVec3::new(x, y, 0))).filter(|&q| sim::tech::tk(s.map.block(q)) == sim::tech::Tk::Watermill).count();
@@ -1090,7 +1090,7 @@ fn conveyor_feeds_chest() {
     let item = reg().default_of("conveyor_basic").unwrap();
     assert!(s.edit(|e| e.place(item, u, &far)).is_some());
     assert_eq!(reg().get(s.map.block(p), "facing"), Some("east"));
-    s.map.0.borrow_mut().insert(p + IVec3::X, reg().default_of("chest").unwrap());
+    s.map.0.write().unwrap().insert(p + IVec3::X, reg().default_of("chest").unwrap());
     s.edit(|e| {
         e.entity(p + IVec3::X);
     });
@@ -1110,11 +1110,11 @@ fn extract_conveyor_pulls() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 10, 0);
     // 点西边箱子的东面 → 朝东（点侧面朝里 = opposite(face)）：先放箱子
-    s.map.0.borrow_mut().insert(p - IVec3::X, reg().default_of("chest").unwrap());
+    s.map.0.write().unwrap().insert(p - IVec3::X, reg().default_of("chest").unwrap());
     s.edit(|e| {
         e.entity(p - IVec3::X).items[0] = Stack::named("cobblestone", 20);
     });
-    s.map.0.borrow_mut().insert(p + IVec3::X, STONE);
+    s.map.0.write().unwrap().insert(p + IVec3::X, STONE);
     assert!(put(&mut s, "conveyor_extract", p + IVec3::X, 1, 0.0));
     assert_eq!(reg().get(s.map.block(p), "facing"), Some("east"));
     s.lv.events.clear();
@@ -1131,7 +1131,7 @@ fn extract_conveyor_pulls() {
     s.tick(21);
     assert_eq!(before - chest_count(&s, p - IVec3::X), 4);
     // 红石块挨着：停
-    s.map.0.borrow_mut().insert(p + IVec3::Z, reg().default_of("redstone_block").unwrap());
+    s.map.0.write().unwrap().insert(p + IVec3::Z, reg().default_of("redstone_block").unwrap());
     s.edit(|e| e.conveyor_neighbor(p));
     let before = chest_count(&s, p - IVec3::X);
     s.tick(45);
@@ -1143,7 +1143,7 @@ fn extract_conveyor_pulls() {
 fn splitter_alternates() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 10, 0);
-    s.map.0.borrow_mut().insert(p + IVec3::Z, STONE);
+    s.map.0.write().unwrap().insert(p + IVec3::Z, STONE);
     assert!(put(&mut s, "conveyor_splitter", p + IVec3::Z, 5, 0.0));
     assert_eq!(reg().get(s.map.block(p), "facing"), Some("south"));
     let mut d = [
@@ -1162,14 +1162,14 @@ fn splitter_alternates() {
 fn chute_feeds_down() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 11, 0);
-    s.map.0.borrow_mut().insert(p - IVec3::Y, reg().default_of("chest").unwrap());
+    s.map.0.write().unwrap().insert(p - IVec3::Y, reg().default_of("chest").unwrap());
     s.edit(|e| {
         e.entity(p - IVec3::Y);
     });
     assert!(put(&mut s, "chute_iron", p - IVec3::Y, 2, 0.0));
     assert_eq!(reg().get(s.map.block(p), "north"), Some("true"));
     // 东边一条朝西的传送带（站在东边朝西点它下面的方块）
-    s.map.0.borrow_mut().insert(p + IVec3::X - IVec3::Y, STONE);
+    s.map.0.write().unwrap().insert(p + IVec3::X - IVec3::Y, STONE);
     let u = Use { pos: p + IVec3::X - IVec3::Y, face: 2, point: DVec3::new(1.1, 11.0, 0.5), inside: false, yaw: 90.0, pitch: 0.0, shift: false };
     let far = sim::collide::Aabb::new(DVec3::new(100.0, 30.0, 100.0), DVec3::new(100.5, 31.0, 100.5));
     let item = reg().default_of("conveyor_basic").unwrap();
@@ -1238,7 +1238,7 @@ fn pump_moves_fluid() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let c = IVec3::new(0, 10, 0);
     assert!(put(&mut s, "metal_barrel", c - IVec3::Y, 2, 0.0));
-    s.map.0.borrow_mut().insert(c - IVec3::X, reg().default_of("redstone_block").unwrap());
+    s.map.0.write().unwrap().insert(c - IVec3::X, reg().default_of("redstone_block").unwrap());
     assert!(s.hammer(c, 2));
     assert_eq!(reg().get(s.map.block(c), "up"), Some("out"));
     assert!(put(&mut s, "fluid_pump", c, 2, 0.0));
@@ -1256,7 +1256,7 @@ fn pump_moves_fluid() {
     });
     s.tick(10);
     assert_eq!(tank_of(&s, d), 0, "没红石不动");
-    s.map.0.borrow_mut().insert(pump - IVec3::X, reg().default_of("redstone_block").unwrap());
+    s.map.0.write().unwrap().insert(pump - IVec3::X, reg().default_of("redstone_block").unwrap());
     s.edit(|e| e.lv.mark(pump));
     s.tick(10);
     assert!(tank_of(&s, d) >= 400, "{}", tank_of(&s, d));
@@ -1366,11 +1366,11 @@ fn turntable_rotates() {
 fn cagelamp_and_lantern() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let g = IVec3::new(0, 9, 0);
-    s.map.0.borrow_mut().insert(g, STONE);
-    s.map.0.borrow_mut().insert(g + IVec3::new(2, 0, 0), STONE);
+    s.map.0.write().unwrap().insert(g, STONE);
+    s.map.0.write().unwrap().insert(g + IVec3::new(2, 0, 0), STONE);
     assert!(put(&mut s, "ie_lantern", g + IVec3::new(2, 0, 0), 2, 0.0));
     assert_eq!(reg().get(s.map.block(g + IVec3::new(2, 1, 0)), "facing"), Some("up"));
-    s.map.0.borrow_mut().insert(g + IVec3::new(1, 1, 0), reg().default_of("redstone_block").unwrap());
+    s.map.0.write().unwrap().insert(g + IVec3::new(1, 1, 0), reg().default_of("redstone_block").unwrap());
     assert!(put(&mut s, "cagelamp", g, 2, 0.0));
     let c = g + IVec3::Y;
     assert_eq!(reg().get(s.map.block(c), "facing"), Some("up"));
@@ -1384,12 +1384,12 @@ fn cagelamp_and_lantern() {
 fn floodlight_places_fake_lights() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let g = IVec3::new(0, 9, 0);
-    s.map.0.borrow_mut().insert(g, STONE);
+    s.map.0.write().unwrap().insert(g, STONE);
     assert!(put(&mut s, "floodlight", g, 2, 0.0));
     let f = g + IVec3::Y;
     assert!(s.lv.entities.contains_key(&f));
-    s.map.0.borrow_mut().insert(f + IVec3::X, reg().default_of("redstone_block").unwrap());
-    let fakes = |s: &Sim| s.map.0.borrow().values().filter(|&&id| reg().block(id).name == "fake_light").count();
+    s.map.0.write().unwrap().insert(f + IVec3::X, reg().default_of("redstone_block").unwrap());
+    let fakes = |s: &Sim| s.map.0.read().unwrap().values().filter(|&&id| reg().block(id).name == "fake_light").count();
     for _ in 0..60 {
         s.edit(|e| e.tech(f).energy = 80);
         s.tick(1);
@@ -1397,7 +1397,7 @@ fn floodlight_places_fake_lights() {
     assert_eq!(reg().get(s.map.block(f), "active"), Some("true"));
     let n = fakes(&s);
     assert!(n > 5, "假光源只有 {n} 个");
-    s.map.0.borrow_mut().insert(f + IVec3::X, world::AIR);
+    s.map.0.write().unwrap().insert(f + IVec3::X, world::AIR);
     s.edit(|e| e.lv.mark(f));
     for _ in 0..80 {
         s.tick(1);
@@ -1411,7 +1411,7 @@ fn floodlight_places_fake_lights() {
 fn hemp_grows_two_tall() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let g = IVec3::new(0, 9, 0);
-    s.map.0.borrow_mut().insert(g, reg().default_of("farmland").unwrap());
+    s.map.0.write().unwrap().insert(g, reg().default_of("farmland").unwrap());
     assert!(put(&mut s, "seed", g, 2, 0.0));
     let h = g + IVec3::Y;
     assert_eq!(reg().block(s.map.block(h)).name, "hemp");
@@ -1433,7 +1433,7 @@ fn hemp_grows_two_tall() {
 fn hemp_in_pot() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 10, 0);
-    s.map.0.borrow_mut().insert(p, reg().default_of("flower_pot").unwrap());
+    s.map.0.write().unwrap().insert(p, reg().default_of("flower_pot").unwrap());
     let u = Use { pos: p, face: 2, point: p.as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     let mut held = Stack::named("seed", 1);
     s.edit(|e| {
@@ -1492,7 +1492,7 @@ fn post_arms_and_removal() {
 fn catwalk_railings_and_dye() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 10, 0);
-    s.map.0.borrow_mut().insert(p, reg().default_of("steel_catwalk").unwrap());
+    s.map.0.write().unwrap().insert(p, reg().default_of("steel_catwalk").unwrap());
     let click = |s: &mut Sim, at: DVec3| {
         let u = Use { pos: p, face: 2, point: at, inside: false, yaw: 0.0, pitch: 0.0, shift: true };
         let mut held = Stack::named("hammer", 1);
@@ -1516,7 +1516,7 @@ fn catwalk_railings_and_dye() {
     assert!(held.is_some());
     // 楼梯朝玩家面朝的方向（yaw 0 = 朝南）
     let g = IVec3::new(5, 9, 0);
-    s.map.0.borrow_mut().insert(g, STONE);
+    s.map.0.write().unwrap().insert(g, STONE);
     assert!(put(&mut s, "steel_catwalk_stairs", g, 2, 0.0));
     assert_eq!(reg().get(s.map.block(g + IVec3::Y), "facing"), Some("south"));
 }
@@ -1526,7 +1526,7 @@ fn catwalk_railings_and_dye() {
 fn slopes_join_and_split() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     for z in -3..=1 {
-        s.map.0.borrow_mut().insert(IVec3::new(0, 9, z), STONE);
+        s.map.0.write().unwrap().insert(IVec3::new(0, 9, z), STONE);
     }
     for z in [0, -1, -2] {
         assert!(put(&mut s, "steel_slope", IVec3::new(0, 9, z), 2, 180.0));
@@ -1603,7 +1603,7 @@ fn machine_interface_reads_squeezer() {
     }
     assert_ne!(s.lv.entities[&m].items[0].map(|x| x.count), Some(3), "没信号也不榨");
     // 拆了机器：设置清空
-    s.map.0.borrow_mut().insert(IVec3::new(2, 21, 2), STONE);
+    s.map.0.write().unwrap().insert(IVec3::new(2, 21, 2), STONE);
     s.tick(1);
     let t = s.lv.entities[&mi].tech.clone().unwrap();
     assert_eq!((t.v[4], t.ext.len()), (0, 16));
@@ -1614,7 +1614,7 @@ fn machine_interface_reads_squeezer() {
 fn cloche_grows_wheat() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 20, 0);
-    s.map.0.borrow_mut().insert(p - IVec3::Y, STONE);
+    s.map.0.write().unwrap().insert(p - IVec3::Y, STONE);
     assert!(put(&mut s, "cloche", p - IVec3::Y, 2, 0.0));
     for i in 0..3 {
         assert_eq!(reg().get(s.map.block(p + IVec3::Y * i), "part"), Some(&*i.to_string()), "第 {i} 格");
@@ -1622,7 +1622,7 @@ fn cloche_grows_wheat() {
     let f = sim::place::facing_of(s.map.block(p));
     // 后面上一格放个箱子
     let chest = p + IVec3::Y + sim::place::vec(world::blocks::opposite(f));
-    s.map.0.borrow_mut().insert(chest, reg().default_of("chest").unwrap());
+    s.map.0.write().unwrap().insert(chest, reg().default_of("chest").unwrap());
     s.edit(|e| {
         let be = e.entity(p);
         be.items = vec![Stack::named("dirt", 1), Stack::named("wheat_seeds", 1), Stack::named("bone_meal", 4), None, None, None, None];
@@ -1643,7 +1643,7 @@ fn cloche_grows_wheat() {
     assert_eq!(got + inside, 2, "小麦 {:?}", s.lv.entities[&p].items);
     assert!(got > 0, "箱子没收到");
     // 有红石信号就停
-    s.map.0.borrow_mut().insert(p + IVec3::X, reg().default_of("redstone_block").unwrap());
+    s.map.0.write().unwrap().insert(p + IVec3::X, reg().default_of("redstone_block").unwrap());
     let g0 = s.lv.entities[&p].tech.as_ref().unwrap().v[0];
     s.tick(10);
     assert_eq!(s.lv.entities[&p].tech.as_ref().unwrap().v[0], g0);
@@ -1748,7 +1748,7 @@ fn derrick_drills_well() {
     let cells = build_at(&mut s, index("derrick"), false, 0, origin);
     let m = find_master(&s, &cells);
     assert_eq!((m.x, m.z), (x, z));
-    s.map.0.borrow_mut().insert(IVec3::new(x, 0, z), world::BEDROCK);
+    s.map.0.write().unwrap().insert(IVec3::new(x, 0, z), world::BEDROCK);
     let full = s.lv.reservoirs[r].amount;
     s.tick(1);
     s.edit(|e| e.entity(m).items[0] = Stack::named("fluid_pipe", 64));
@@ -1812,7 +1812,7 @@ fn pumpjack_pumps() {
     // 东口外接一根管子，管子下面是桶（桶顶进）
     let pipe = origin + IVec3::new(3, 0, 2);
     let barrel = pipe - IVec3::Y;
-    s.map.0.borrow_mut().insert(barrel - IVec3::Y, world::STONE);
+    s.map.0.write().unwrap().insert(barrel - IVec3::Y, world::STONE);
     s.edit(|e| {
         e.set(barrel, reg().default_of("metal_barrel").unwrap());
         let pp = reg().default_of("fluid_pipe").unwrap();
@@ -1974,7 +1974,7 @@ fn oil_tank_ports() {
 fn flarestack_burns() {
     let mut s = Sim { map: Map::default(), lv: Level::new(1) };
     let p = IVec3::new(0, 20, 0);
-    s.map.0.borrow_mut().insert(p - IVec3::Y, STONE);
+    s.map.0.write().unwrap().insert(p - IVec3::Y, STONE);
     assert!(put(&mut s, "flarestack", p - IVec3::Y, 2, 0.0));
     assert!(reg().is(s.map.block(p + IVec3::Y), "slave", "true"));
     let naphtha = sim::tech::fluid::fluid("immersivepetroleum:naphtha");
@@ -2076,7 +2076,7 @@ fn projector_places_multiblock() {
                 h.shift = true;
                 assert_eq!(e.use_item_on(&u, &mut h), sim::uses::Did::Done);
             });
-            let cells: Vec<IVec3> = s.map.0.borrow().keys().copied().filter(|p| p.y >= 10).collect();
+            let cells: Vec<IVec3> = s.map.0.read().unwrap().keys().copied().filter(|p| p.y >= 10).collect();
             assert_eq!(cells.len(), templates()[index("crusher")].blocks.len());
             if q % 2 == 0 {
                 // 朝北看：结构的南边就在点的那格

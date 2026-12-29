@@ -212,9 +212,32 @@ pub enum Show {
     Body,
 }
 
-/// `attack` = 挥手进度（0 = 没在挥），`holding` = 右手拿着东西。
+/// 两只手在做什么。
+#[derive(Clone, Copy, Default)]
+pub struct Arms {
+    /// 主手、副手拿着东西。
+    pub holding: [bool; 2],
+    /// 正在挥的是副手。
+    pub swing_off: bool,
+}
+
+impl From<bool> for Arms {
+    /// 只说主手拿没拿东西。
+    fn from(main: bool) -> Self {
+        [main, false].into()
+    }
+}
+
+impl From<[bool; 2]> for Arms {
+    fn from(holding: [bool; 2]) -> Self {
+        Self { holding, swing_off: false }
+    }
+}
+
+/// `attack` = 挥手进度（0 = 没在挥）。
 /// `moves` = 做模组换的动作（第三人称）。
-pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &crate::modworld::ModRender) -> Pose {
+pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool, mods: &crate::modworld::ModRender) -> Pose {
+    let Arms { holding, swing_off } = arms.into();
     let crouch = p.is_crouching_pose();
     let body_rot = rot_lerp(pt, p.y_body_rot_o, p.y_body_rot);
     let head_rot = rot_lerp(pt, p.y_head_rot_o, p.y_head_rot);
@@ -263,21 +286,24 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
             (right_leg.x_rot, right_leg.y_rot, right_leg.z_rot) = (-1.413_716_7, pi / 10.0, 0.078_539_82);
             (left_leg.x_rot, left_leg.y_rot, left_leg.z_rot) = (-1.413_716_7, -pi / 10.0, -0.078_539_82);
         }
-        // HumanoidModel.poseRightArm（ArmPose.ITEM）：拿着东西手往前抬
-        if holding {
-            right_arm.x_rot = right_arm.x_rot * 0.5 - pi / 10.0;
-            right_arm.y_rot = 0.0;
+        // HumanoidModel.poseRightArm、poseLeftArm（ArmPose.ITEM）：拿着东西手往前抬
+        for (off, _) in [false, true].into_iter().zip(holding).filter(|h| h.1) {
+            let arm = if p.left_handed != off { &mut left_arm } else { &mut right_arm };
+            arm.x_rot = arm.x_rot * 0.5 - pi / 10.0;
+            arm.y_rot = 0.0;
         }
         // ArmPose.SPYGLASS：举着望远镜贴到眼睛上（WarBorn 的望远镜用的就是它）
         let up = (head.x_rot - 1.919_862_2 - if crouch { 0.261_799_4 } else { 0.0 }).clamp(-2.4, 3.3);
-        match p.scoping {
-            1 => (right_arm.x_rot, right_arm.y_rot) = (up, head.y_rot - 0.261_799_4),
-            2 => (left_arm.x_rot, left_arm.y_rot) = (up, head.y_rot + 0.261_799_4),
-            _ => {}
+        // 主手在左边时，主手举着的是左臂，副手举着的是右臂
+        match (p.scoping, p.left_handed) {
+            (0, _) => {}
+            (1, false) | (2, true) => (right_arm.x_rot, right_arm.y_rot) = (up, head.y_rot - 0.261_799_4),
+            _ => (left_arm.x_rot, left_arm.y_rot) = (up, head.y_rot + 0.261_799_4),
         }
-        // HumanoidModel.setupAttackAnimation（右手 WHACK）：在走路摆臂之后、潜行之前。
+        // HumanoidModel.setupAttackAnimation（WHACK）：在走路摆臂之后、潜行之前。
+        let left_swings = p.left_handed != swing_off;
         if attack > 0.0 {
-            body.y_rot = (attack.sqrt() * pi * 2.0).sin() * 0.2;
+            body.y_rot = (attack.sqrt() * pi * 2.0).sin() * if left_swings { -0.2 } else { 0.2 };
             right_arm.z = body.y_rot.sin() * 5.0;
             right_arm.x = -body.y_rot.cos() * 5.0;
             left_arm.z = -body.y_rot.sin() * 5.0;
@@ -288,9 +314,10 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
             let out_quart = 1.0 - (1.0 - attack).powi(4);
             let aa = (out_quart * pi).sin();
             let bb = (attack * pi).sin() * -(head.x_rot - 0.7) * 0.75;
-            right_arm.x_rot -= aa * 1.2 + bb;
-            right_arm.y_rot += body.y_rot * 2.0;
-            right_arm.z_rot += (attack * pi).sin() * -0.4;
+            let arm = if left_swings { &mut left_arm } else { &mut right_arm };
+            arm.x_rot -= aa * 1.2 + bb;
+            arm.y_rot += body.y_rot * 2.0;
+            arm.z_rot += (attack * pi).sin() * -0.4;
         }
         if crouch {
             body.x_rot = 0.5;
@@ -400,12 +427,13 @@ pub fn pose(p: &Player, pt: f32, attack: f32, holding: bool, moves: bool,mods: &
     Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg }
 }
 
-/// 生成玩家模型的顶点（相对相机坐标）。`held` = 右手拿的东西，`light` = (天空, 方块) / 15。
+/// 生成玩家模型的顶点（相对相机坐标）。`held` = 主手拿的东西，`light` = (天空, 方块) / 15。
 #[allow(clippy::too_many_arguments)]
 pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
-    let pose = pose(p, pt, attack, held.is_some(), moves, mods);
+    let arms = Arms { holding: [held.is_some(), gear.offhand.is_some()], swing_off: gear.swing_off };
+    let pose = pose(p, pt, attack, arms, moves, mods);
     let Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg } = pose;
     let at = (p.pos_at(pt as f64) - cam_pos).as_vec3();
     let root = Mat4::from_translation(at) * root;
@@ -466,12 +494,22 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_translation(Vec3::new(side / 16.0, 0.125, -0.625))
     });
-    if let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(*h), false))) {
+    // ItemInHandLayer：主手、副手各在自己那只胳膊上
+    for (off, held) in [(false, held), (true, gear.offhand)] {
+        let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(*h), false))) else { continue };
+        let left = p.left_handed != off;
+        let hand = hands[left as usize];
         if crate::modmodels::is_solid(s.id) {
-            let at = hands[0] * crate::modmodels::display(&s, modapi::client::render::ItemDisplayContext::ThirdPersonRightHand);
+            use modapi::client::render::ItemDisplayContext::{ThirdPersonLeftHand, ThirdPersonRightHand};
+            let at = hand * crate::modmodels::display(&s, if left { ThirdPersonLeftHand } else { ThirdPersonRightHand });
             verts.solids.push(crate::blockitem::Solid { stack: s, at, light });
-        } else if let Some(look) = crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand) {
-            let m = hands[0] * crate::blockitem::display(&look.third[0], false);
+        } else if let Some(look) = {
+            let paint = || crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand);
+            // 用着的是哪只手：别人的看它自己，自己的另一只手也不算在用
+            let this = off as u8 + 1;
+            if gear.other || p.holding != 0 && p.holding != this { crate::gui::held_by((p.holding == this).then_some(p.held_for), paint) } else { paint() }
+        } {
+            let m = hand * crate::blockitem::display(&look.third[left as usize], left);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
         }
     }

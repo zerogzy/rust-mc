@@ -149,6 +149,88 @@ fn zombies_reach_out() {
     });
 }
 
+// player-bow / 拉弓的样子 / 骷髅的弓；别人看得见
+#[test]
+fn drawn_bows_show_on_others() {
+    installed(here!("drawn_bows_show_on_others"), || {
+        // 弓的第 k 个模型有 k + 1 个面：数顶点就知道画的是哪一个
+        let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过弓").names().to_vec();
+        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2"].map(|n| format!("minecraft:item/{n}")));
+        world::visual::set_modded(names);
+        let mut v = world::visual::fallback();
+        let q = v.quads.len() as u32;
+        v.quads.push(world::visual::Quad { pos: [[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]], uv: [[0.0; 2]; 4], layer: 0, flags: 0, tint: 0xFF_FFFF, pad: 0 });
+        v.alts.resize_with(world::visual::MODDED_START, Default::default);
+        v.alts.extend((1..=4).map(|n| world::visual::ItemLook { quads: vec![q; n], ..Default::default() }));
+        world::visual::set(v);
+        let (mut herd, _) = Herd::load_shared();
+        let mut m = one("skeleton", false);
+        m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("minecraft:bow", 1));
+        let mut shown = |m: &Mob| draw(&mut herd, m).1.solid.len() / 6;
+        assert_eq!(shown(&m), 1, "没拉");
+        m.set(flag::USING_ITEM, true);
+        let (at, mut seen) = (m.pos, Vec::new());
+        for _ in 0..20 {
+            m.limbs(at, true);
+            seen.push(shown(&m));
+        }
+        assert_eq!([seen[0], seen[11], seen[12], seen[16], seen[17], seen[19]], [2, 2, 3, 3, 4, 4]);
+        m.set(flag::USING_ITEM, false);
+        m.limbs(at, true);
+        assert_eq!(shown(&m), 1, "松了");
+        // 别的玩家拉了几刻也是自己数
+        let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        p.holding = 1;
+        let mut other = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        for _ in 0..14 {
+            other.follow_shown(&p.shown(), DVec3::ZERO, [0.0; 3], true);
+        }
+        assert_eq!((other.holding, other.held_for), (1, 13));
+        p.holding = 0;
+        other.follow_shown(&p.shown(), DVec3::ZERO, [0.0; 3], true);
+        assert_eq!((other.holding, other.held_for), (0, 0));
+    });
+}
+
+// player-bow / 拉弓的样子 / 视野收窄：自己这边预测出来的那份也得知道在拉弓
+#[test]
+fn the_drawing_client_knows_it() {
+    installed(here!("the_drawing_client_knows_it"), || {
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Creative, "minecraft:bow");
+        d.p.x_rot = -30.0; // 朝天，别点着地
+        d.press_and_hold(5);
+        assert_eq!((d.p.holding, d.p.drawing_bow), (1, true), "拉着");
+        assert!(d.p.held_for >= 3, "拉了 {} 刻", d.p.held_for);
+    });
+}
+
+/// `evaluateWhichHandsToRender`：拉着弓时另一只手不画，不拉时两只都画；按着用别的东西不影响。
+#[test]
+fn drawing_a_bow_hides_the_other_hand() {
+    installed(here!("drawing_a_bow_hides_the_other_hand"), || {
+        crate::testkit::install_item_visuals();
+        let st = |name: &str| sim::item::Stack::named(name, 1).or_else(|| panic!("没有物品 {name}"));
+        let (bow, stone) = (st("minecraft:bow"), st("stone"));
+        let n = |main, off, used: u8| {
+            let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+            p.holding = used;
+            let mut h = crate::hand::Hands::default();
+            for _ in 0..20 {
+                h.tick(&p, main);
+                h.tick_off(off);
+            }
+            let mut v = Verts::default();
+            h.build(&mut v, &p, 1.0, Mat4::IDENTITY, [1.0, 0.0], None, &crate::modworld::ModRender::none());
+            v.solid.len()
+        };
+        for (main, off, used) in [(bow, stone, 1), (stone, bow, 2)] {
+            let (idle, drawing) = (n(main, off, 0), n(main, off, used));
+            assert_eq!(idle - drawing, 36, "只少了另一只手的石头");
+            assert_eq!(n(main, off, 3 - used), idle, "用着的是石头，不是弓");
+        }
+    });
+}
+
 // vanilla-extra / 存档 / 存了再读
 #[test]
 fn saved_mobs_come_back_the_same() {

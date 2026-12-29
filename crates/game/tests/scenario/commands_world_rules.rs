@@ -17,7 +17,7 @@ use sim::item::Stack;
 use sim::level::{BlockEntity, Event as Lv, kind, slot_count};
 use sim::mob::Kind;
 use sim::player::GameMode;
-use std::cell::RefCell;
+use std::sync::Mutex;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 use world::{AIR, BlockId, Column, LevelHeight, STONE, id_of, name_of, reg};
@@ -38,12 +38,12 @@ struct World {
     /// 只有这个区块里 y 64 到 79 那一段有会随机长的东西。
     growing: Option<(i32, i32)>,
     /// 当场生成过哪些列。
-    peeked: RefCell<Vec<(i32, i32)>>,
+    peeked: Mutex<Vec<(i32, i32)>>,
 }
 
 impl World {
     fn new(ground: fn(IVec3) -> BlockId) -> Self {
-        Self { over: HashMap::new(), ground, loaded: |_, _| true, growing: None, peeked: RefCell::default() }
+        Self { over: HashMap::new(), ground, loaded: |_, _| true, growing: None, peeked: Mutex::default() }
     }
 
     /// 只加载了原点周围 5×5 个区块（方块 -32 到 47）。
@@ -92,7 +92,7 @@ impl EditWorld for World {
         if self.growing == Some((cx, cz)) { 1 << ((64 - MIN_Y) >> 4) } else { 0 }
     }
     fn peek(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
-        self.peeked.borrow_mut().push((cx, cz));
+        self.peeked.lock().unwrap().push((cx, cz));
         let mut c = Column::with_height(self.height());
         for i in 0..256 {
             (PEEK_GROUND - 4..PEEK_GROUND).for_each(|y| c.set(i & 15, y, i >> 4, STONE));
@@ -803,7 +803,7 @@ fn spread_onto_unloaded_ground() {
         let near = |v: f64| (980.5..=1020.5).contains(&v);
         assert!(p.y == PEEK_GROUND as f64 && near(p.x) && near(p.z), "应在那边的地面上：{p}");
     }
-    let peeked = w.peeked.borrow();
+    let peeked = w.peeked.lock().unwrap();
     assert!(!peeked.is_empty());
     assert_eq!(peeked.iter().collect::<BTreeSet<_>>().len(), peeked.len(), "同一列只该生成一次：{peeked:?}");
 }

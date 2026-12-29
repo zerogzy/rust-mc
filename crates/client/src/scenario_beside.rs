@@ -77,6 +77,11 @@ impl Single {
         s
     }
 
+    /// 服务端那边几格区块以内在走。
+    fn walks(&self) -> i32 {
+        self.beside().on_server(|g, _| g.sim_radius).unwrap()
+    }
+
     fn beside(&self) -> &Beside {
         self.c.local.beside.as_ref().unwrap()
     }
@@ -158,6 +163,21 @@ fn 挖一格() {
     assert_eq!(s.st.block(p.x, p.y, p.z), Some(world::AIR), "不等服务端，当场就没了");
     s.wait("服务端办了、确认了", |s| s.there(at) == Some(world::AIR) && s.c.replica.chunk.pending.is_empty());
     assert_eq!(s.st.block(p.x, p.y, p.z), Some(world::AIR), "确认以后还是没有");
+}
+
+// 设置页的模拟距离（原版 `simulationDistance`）：服务端照它走，不超过渲染距离；主手也传得过去
+#[test]
+fn 模拟距离和主手() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    for (view, sim, walks) in [(12, 5, 5), (12, 12, 12), (4, 12, 4)] {
+        s.beside().set_view(view, sim, 0);
+        assert_eq!(s.walks(), walks, "渲染距离 {view}、模拟距离 {sim}");
+    }
+    for (main_hand, left) in [(crate::options::MainHand::Left, true), (crate::options::MainHand::Right, false)] {
+        s.c.apply_options(&crate::options::Options { main_hand, ..Default::default() });
+        s.wait("服务端知道换了手", |s| s.beside().on_server(|g, _| g.player.left_handed) == Some(left));
+    }
 }
 
 // integrated-server / 两刻之间办包 / 没确认的格子：同一列别处变了，自己刚改的还在；服务端说的记着
@@ -354,11 +374,29 @@ fn 方块实体() {
 // integrated-server / 占位的世界不读数据包 / 没读
 #[test]
 fn 占位的世界不读数据包() {
-    let o = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared());
+    let o = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared(), true);
     let engine = &o.camera.game.cmd.engine;
     assert!(engine.functions().is_empty() && engine.gaps().is_empty() && engine.failed().is_empty());
     assert!(engine.packs().jar().is_none(), "官方 jar 也没打开");
     assert!(o.save.is_none(), "不碰存档");
+}
+
+// compat-bridge-players / 同一个进程里跟着服务端的客户端（两个场景都要这条线程先说明过；真客户端里数次数的结果写在提交说明里）
+//
+// 每条线程各记各的，所以在新开的线程里看。
+#[test]
+fn 占位的世界跟着服务端() {
+    let shadow = |beside| _ = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared(), beside);
+    std::thread::spawn(move || {
+        assert!(!jvmbridge::following(), "没开过世界的线程");
+        shadow(true);
+        assert!(jvmbridge::following(), "服务端在同一个进程里");
+        assert!(!std::thread::spawn(jvmbridge::following).join().unwrap(), "别的线程（服务端）不受影响");
+        shadow(false);
+        assert!(!jvmbridge::following(), "换到别的进程的服务器");
+    })
+    .join()
+    .unwrap();
 }
 
 // integrated-server / 单人默认在自己的线程上 / 平常玩、跑分、老的测试视图

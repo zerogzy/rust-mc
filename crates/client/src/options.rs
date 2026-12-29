@@ -201,6 +201,30 @@ pub enum Opt {
     PanoramaSpeed,
     HideSplash,
     ModelPart(usize),
+    SimulationDistance,
+    SmoothLighting,
+    Particles,
+    MipmapLevels,
+    EntityDistance,
+    WeatherRadius,
+    MainHand,
+    TextBackgroundOpacity,
+    TextBackground,
+    ChatOpacity,
+    ChatLineSpacing,
+    NotificationTime,
+    ScreenEffect,
+    DamageTilt,
+    HideLightning,
+}
+
+/// 主手，存的名字照原版 `HumanoidArm`。
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MainHand {
+    #[serde(rename = "left")]
+    Left,
+    #[serde(rename = "right")]
+    Right,
 }
 
 /// 云的样式，存的名字照原版 `CloudStatus`。
@@ -274,6 +298,40 @@ pub struct Options {
     pub panorama_speed: f32,
     pub hide_splash: bool,
     pub model_parts: BTreeMap<String, bool>,
+    /// 多近以内的世界在走（区块）；没加载的地方走不了，真正用的不超过渲染距离。
+    /// 从这里到 `notification_time` 存的键名照原版 `options.txt`。
+    #[serde(rename = "simulationDistance")]
+    pub simulation_distance: i32,
+    /// 平滑光照（`ambientOcclusion`）。
+    #[serde(rename = "ao")]
+    pub smooth_lighting: bool,
+    /// `ParticleStatus`：0 全部，1 减少，2 最少。
+    pub particles: u8,
+    #[serde(rename = "mipmapLevels")]
+    pub mipmap_levels: i32,
+    #[serde(rename = "entityDistanceScaling")]
+    pub entity_distance: f32,
+    /// 雨雪画多远（格）。
+    #[serde(rename = "weatherRadius")]
+    pub weather_radius: i32,
+    #[serde(rename = "mainHand")]
+    pub main_hand: MainHand,
+    #[serde(rename = "textBackgroundOpacity")]
+    pub text_background: f32,
+    #[serde(rename = "backgroundForChatOnly")]
+    pub background_for_chat_only: bool,
+    #[serde(rename = "chatOpacity")]
+    pub chat_opacity: f32,
+    #[serde(rename = "chatLineSpacing")]
+    pub chat_line_spacing: f32,
+    #[serde(rename = "notificationDisplayTime")]
+    pub notification_time: f32,
+    #[serde(rename = "screenEffectScale")]
+    pub screen_effect: f32,
+    #[serde(rename = "damageTiltStrength")]
+    pub damage_tilt: f32,
+    #[serde(rename = "hideLightningFlashes")]
+    pub hide_lightning: bool,
     pub language: String,
     /// 只存改过的键位。读的时候跳过认不得的（以前有、后来去掉的操作），不让整份设置作废。
     #[serde(deserialize_with = "known_keys")]
@@ -304,7 +362,7 @@ impl Default for Options {
             inactivity_afk: true,
             gui_scale: 0,
             debug_gui_scale: 0,
-            fullscreen: true,
+            fullscreen: false,
             gamma: 0.5,
             render_distance: 12,
             far_view: false,
@@ -330,6 +388,21 @@ impl Default for Options {
             panorama_speed: 1.0,
             hide_splash: false,
             model_parts: BTreeMap::new(),
+            simulation_distance: 12,
+            smooth_lighting: true,
+            particles: 0,
+            mipmap_levels: 4,
+            entity_distance: 1.0,
+            weather_radius: 10,
+            main_hand: MainHand::Right,
+            text_background: 0.5,
+            background_for_chat_only: true,
+            chat_opacity: 1.0,
+            chat_line_spacing: 0.0,
+            notification_time: 1.0,
+            screen_effect: 1.0,
+            damage_tilt: 1.0,
+            hide_lightning: false,
             language: "zh_cn".into(),
             keys: BTreeMap::new(),
             mod_keys: BTreeMap::new(),
@@ -402,6 +475,11 @@ impl Options {
         }
     }
 
+    /// 报给服务器的主手（`HumanoidArm`：0 左手，1 右手）和粒子（`ParticleStatus`）。
+    pub fn told(&self) -> (u8, u8) {
+        ((self.main_hand == MainHand::Right) as u8, self.particles)
+    }
+
     /// 从 `options.json` 的内容读设置：超出范围的值收回范围里。
     pub fn parse(s: &str) -> Result<Self, String> {
         let mut o: Self = serde_json::from_str(s).map_err(|e| e.to_string())?;
@@ -416,6 +494,15 @@ impl Options {
         o.blur = o.blur.clamp(0, 10);
         o.cloud_range = o.cloud_range.clamp(2, 128);
         o.sprint_window = o.sprint_window.clamp(0, 10);
+        o.simulation_distance = o.simulation_distance.clamp(5, 32);
+        o.particles = o.particles.min(2);
+        o.mipmap_levels = o.mipmap_levels.clamp(0, 4);
+        o.entity_distance = o.entity_distance.clamp(0.5, 5.0);
+        o.weather_radius = o.weather_radius.clamp(3, 10);
+        o.notification_time = o.notification_time.clamp(0.5, 10.0);
+        for v in [&mut o.text_background, &mut o.chat_opacity, &mut o.chat_line_spacing, &mut o.screen_effect, &mut o.damage_tilt] {
+            *v = v.clamp(0.0, 1.0);
+        }
         Ok(o)
     }
 
@@ -494,6 +581,9 @@ impl Options {
             Opt::BobView => &mut self.bob_view,
             Opt::BuiltinShaders => &mut self.builtin_shaders,
             Opt::HideSplash => &mut self.hide_splash,
+            Opt::SmoothLighting => &mut self.smooth_lighting,
+            Opt::TextBackground => &mut self.background_for_chat_only,
+            Opt::HideLightning => &mut self.hide_lightning,
             Opt::ModelPart(i) => self.model_parts.entry(MODEL_PARTS[i].into()).or_insert(true),
             _ => return None,
         })
@@ -515,6 +605,16 @@ impl Options {
             Opt::SprintWindow => int_to_slider(self.sprint_window, 0, 10),
             Opt::FovEffect => self.fov_effect.max(0.0).sqrt(),
             Opt::PanoramaSpeed => self.panorama_speed,
+            Opt::SimulationDistance => int_to_slider(self.simulation_distance, 5, 32),
+            Opt::MipmapLevels => int_to_slider(self.mipmap_levels, 0, 4),
+            Opt::EntityDistance => int_to_slider((self.entity_distance * 4.0).round() as i32, 2, 20),
+            Opt::WeatherRadius => int_to_slider(self.weather_radius, 3, 10),
+            Opt::NotificationTime => int_to_slider((self.notification_time * 10.0).round() as i32, 5, 100),
+            Opt::TextBackgroundOpacity => self.text_background,
+            Opt::ChatOpacity => self.chat_opacity,
+            Opt::ChatLineSpacing => self.chat_line_spacing,
+            Opt::ScreenEffect => self.screen_effect,
+            Opt::DamageTilt => self.damage_tilt,
             _ => return None,
         })
     }
@@ -539,6 +639,16 @@ impl Options {
             Opt::SprintWindow => self.sprint_window = slider_to_int(s, 0, 10),
             Opt::FovEffect => self.fov_effect = s * s,
             Opt::PanoramaSpeed => self.panorama_speed = s,
+            Opt::SimulationDistance => self.simulation_distance = slider_to_int(s, 5, 32),
+            Opt::MipmapLevels => self.mipmap_levels = slider_to_int(s, 0, 4),
+            Opt::EntityDistance => self.entity_distance = slider_to_int(s, 2, 20) as f32 / 4.0,
+            Opt::WeatherRadius => self.weather_radius = slider_to_int(s, 3, 10),
+            Opt::NotificationTime => self.notification_time = slider_to_int(s, 5, 100) as f32 / 10.0,
+            Opt::TextBackgroundOpacity => self.text_background = s,
+            Opt::ChatOpacity => self.chat_opacity = s,
+            Opt::ChatLineSpacing => self.chat_line_spacing = s,
+            Opt::ScreenEffect => self.screen_effect = s,
+            Opt::DamageTilt => self.damage_tilt = s,
             _ => {}
         }
         self.slider(o) != before
@@ -555,6 +665,11 @@ impl Options {
             Opt::LodLevels => 1.0 / 7.0,
             Opt::CloudRange => 1.0 / 127.0,
             Opt::Blur | Opt::SprintWindow => 1.0 / 11.0,
+            Opt::SimulationDistance => 1.0 / 28.0,
+            Opt::MipmapLevels => 1.0 / 5.0,
+            Opt::EntityDistance => 1.0 / 19.0,
+            Opt::WeatherRadius => 1.0 / 8.0,
+            Opt::NotificationTime => 1.0 / 96.0,
             _ => 1.0 / (width - 8.0),
         };
         self.set_slider(o, s + step * dir as f32)
@@ -575,6 +690,8 @@ impl Options {
                 let all = [CloudStatus::Off, CloudStatus::Fast, CloudStatus::Fancy];
                 self.clouds = all[step(self.clouds as usize, all.len())];
             }
+            Opt::Particles => self.particles = step(self.particles.min(2) as usize, 3) as u8,
+            Opt::MainHand => self.main_hand = if self.main_hand == MainHand::Left { MainHand::Right } else { MainHand::Left },
             Opt::MusicFrequency => self.music_frequency = step(self.music_frequency.min(2) as usize, 3) as u8,
             Opt::ShaderPack => {
                 let cur = self.shader_pack.as_ref().and_then(|d| devices.iter().position(|x| x == d)).map_or(0, |i| i + 1);
@@ -668,6 +785,28 @@ impl Options {
             Opt::PanoramaSpeed => percent("options.accessibility.panorama_speed", self.panorama_speed),
             Opt::HideSplash => on("options.hideSplashTexts", self.hide_splash),
             Opt::ModelPart(i) => on(&format!("options.modelPart.{}", MODEL_PARTS[i]), self.model_part(i)),
+            Opt::SimulationDistance => value("options.simulationDistance", format(&tr("options.chunks"), &[&self.simulation_distance.to_string()])),
+            Opt::SmoothLighting => on("options.ao", self.smooth_lighting),
+            Opt::Particles => {
+                let v = ["options.particles.all", "options.particles.decreased", "options.particles.minimal"];
+                value("options.particles", tr(v[self.particles.min(2) as usize]))
+            }
+            Opt::MipmapLevels if self.mipmap_levels == 0 => value("options.mipmapLevels", tr("options.off")),
+            Opt::MipmapLevels => value("options.mipmapLevels", self.mipmap_levels.to_string()),
+            Opt::EntityDistance => percent("options.entityDistanceScaling", self.entity_distance),
+            Opt::WeatherRadius => value("options.weatherRadius", format(&tr("options.blocks"), &[&self.weather_radius.to_string()])),
+            Opt::MainHand => value("options.mainHand", tr(if self.main_hand == MainHand::Left { "options.mainHand.left" } else { "options.mainHand.right" })),
+            Opt::TextBackgroundOpacity => percent("options.accessibility.text_background_opacity", self.text_background),
+            Opt::TextBackground => {
+                let v = if self.background_for_chat_only { "options.accessibility.text_background.chat" } else { "options.accessibility.text_background.everywhere" };
+                value("options.accessibility.text_background", tr(v))
+            }
+            Opt::ChatOpacity => percent("options.chat.opacity", self.chat_opacity * 0.9 + 0.1),
+            Opt::ChatLineSpacing => percent("options.chat.line_spacing", self.chat_line_spacing),
+            Opt::NotificationTime => value("options.notifications.display_time", format(&tr("options.multiplier"), &[&format!("{:.1}", self.notification_time)])),
+            Opt::ScreenEffect => percent_off("options.screenEffectScale", self.screen_effect),
+            Opt::DamageTilt => percent_off("options.damageTiltStrength", self.damage_tilt),
+            Opt::HideLightning => on("options.hideLightningFlashes", self.hide_lightning),
         }
     }
 
@@ -688,6 +827,11 @@ impl Options {
             Opt::SprintWindow => "options.sprintWindow.tooltip",
             Opt::FovEffect => "options.fovEffectScale.tooltip",
             Opt::HideSplash => "options.hideSplashTexts.tooltip",
+            Opt::WeatherRadius => "options.weatherRadius.tooltip",
+            Opt::NotificationTime => "options.notifications.display_time.tooltip",
+            Opt::ScreenEffect => "options.screenEffectScale.tooltip",
+            Opt::DamageTilt => "options.damageTiltStrength.tooltip",
+            Opt::HideLightning => "options.hideLightningFlashes.tooltip",
             _ => return None,
         })
     }
@@ -775,6 +919,13 @@ mod tests {
         }
     }
 
+    /// 新的游戏目录开在窗口里（`Options.fullscreen` 默认 false）；写过的照旧。
+    #[test]
+    fn starts_in_a_window() {
+        assert!(!Options::parse("{}").unwrap().fullscreen);
+        assert!(Options::parse(r#"{"fullscreen": true}"#).unwrap().fullscreen);
+    }
+
     /// vanilla-clouds / 云的设置 / 默认值，和「存下来读回来」
     #[test]
     fn cloud_options_default_and_round_trip() {
@@ -793,6 +944,96 @@ mod tests {
         assert_eq!((o.clouds, o.cloud_range), (CloudStatus::Fast, 32));
         assert_eq!(Options::parse(r#"{"cloud_range": 1}"#).unwrap().cloud_range, 2);
         assert_eq!(Options::parse(r#"{"cloud_range": 500}"#).unwrap().cloud_range, 128);
+    }
+
+    /// 照原版补的 15 项：键名、默认值照 `Options.java`。
+    const VANILLA: &str = r#"{"simulationDistance":12,"ao":true,"particles":0,"mipmapLevels":4,"entityDistanceScaling":1.0,"weatherRadius":10,"mainHand":"right","textBackgroundOpacity":0.5,"backgroundForChatOnly":true,"chatOpacity":1.0,"chatLineSpacing":0.0,"notificationDisplayTime":1.0,"screenEffectScale":1.0,"damageTiltStrength":1.0,"hideLightningFlashes":false}"#;
+
+    #[test]
+    fn vanilla_options_keep_vanilla_names_and_defaults() {
+        let want: serde_json::Map<String, serde_json::Value> = serde_json::from_str(VANILLA).unwrap();
+        assert_eq!(want.len(), 15);
+        let saved = serde_json::to_value(Options::parse("{}").unwrap()).unwrap();
+        for (k, v) in &want {
+            assert_eq!(saved.get(k), Some(v), "{k}");
+        }
+    }
+
+    #[test]
+    fn vanilla_options_survive_saving_and_are_clamped() {
+        let changed = r#"{"simulationDistance":7,"ao":false,"particles":1,"mipmapLevels":2,"entityDistanceScaling":2.5,"weatherRadius":4,"mainHand":"left","textBackgroundOpacity":0.25,"backgroundForChatOnly":false,"chatOpacity":0.75,"chatLineSpacing":0.5,"notificationDisplayTime":3.0,"screenEffectScale":0.25,"damageTiltStrength":0.5,"hideLightningFlashes":true}"#;
+        let want: serde_json::Map<String, serde_json::Value> = serde_json::from_str(changed).unwrap();
+        let o = Options::parse(changed).unwrap();
+        let saved = serde_json::to_value(&o).unwrap();
+        for (k, v) in &want {
+            assert_eq!(saved.get(k), Some(v), "{k}");
+        }
+        assert_eq!((o.simulation_distance, o.main_hand, o.told()), (7, MainHand::Left, (0, 1)));
+        for (big, sim, mip, far, rain, time, k) in [(true, 32, 4, 5.0, 10, 10.0, 1.0), (false, 5, 0, 0.5, 3, 0.5, 0.0)] {
+            let v = if big { 99 } else { -9 };
+            let o = Options::parse(&format!(
+                r#"{{"simulationDistance":{v},"mipmapLevels":{v},"entityDistanceScaling":{v},"weatherRadius":{v},"notificationDisplayTime":{v},"chatOpacity":{v},"textBackgroundOpacity":{v},"chatLineSpacing":{v},"screenEffectScale":{v},"damageTiltStrength":{v}}}"#
+            ))
+            .unwrap();
+            assert_eq!((o.simulation_distance, o.mipmap_levels, o.entity_distance, o.weather_radius, o.notification_time), (sim, mip, far, rain, time));
+            assert_eq!([o.chat_opacity, o.text_background, o.chat_line_spacing, o.screen_effect, o.damage_tilt], [k; 5]);
+        }
+    }
+
+    /// 拖到两头、拖到每一档都停得住；写出来的字照原版。
+    #[test]
+    fn vanilla_sliders_and_labels() {
+        use Opt::*;
+        let tr = |k: &str| match k {
+            "options.generic_value" => "%s: %s",
+            "options.percent_value" => "%s: %s%%",
+            "options.chunks" => "%s 个区块",
+            "options.blocks" => "%s 格",
+            "options.multiplier" => "%sx",
+            k => k,
+        }
+        .to_string();
+        let mut o = Options::default();
+        for (opt, low, high) in [
+            (SimulationDistance, "options.simulationDistance: 5 个区块", "options.simulationDistance: 32 个区块"),
+            (MipmapLevels, "options.mipmapLevels: options.off", "options.mipmapLevels: 4"),
+            (EntityDistance, "options.entityDistanceScaling: 50%", "options.entityDistanceScaling: 500%"),
+            (WeatherRadius, "options.weatherRadius: 3 格", "options.weatherRadius: 10 格"),
+            (TextBackgroundOpacity, "options.accessibility.text_background_opacity: 0%", "options.accessibility.text_background_opacity: 100%"),
+            (ChatOpacity, "options.chat.opacity: 10%", "options.chat.opacity: 100%"),
+            (ChatLineSpacing, "options.chat.line_spacing: 0%", "options.chat.line_spacing: 100%"),
+            (NotificationTime, "options.notifications.display_time: 0.5x", "options.notifications.display_time: 10.0x"),
+            (ScreenEffect, "options.screenEffectScale: options.off", "options.screenEffectScale: 100%"),
+            (DamageTilt, "options.damageTiltStrength: options.off", "options.damageTiltStrength: 100%"),
+        ] {
+            for (at, want) in [(0.0, low), (1.0, high)] {
+                o.set_slider(opt, at);
+                assert_eq!(o.slider(opt), Some(at), "{opt:?}");
+                assert_eq!(o.label(opt, &tr), want);
+            }
+        }
+        for v in 5..=32 {
+            o.simulation_distance = v;
+            let s = o.slider(SimulationDistance).unwrap();
+            o.set_slider(SimulationDistance, s);
+            assert_eq!(o.simulation_distance, v);
+        }
+        for v in 2..=20 {
+            o.entity_distance = v as f32 / 4.0;
+            let s = o.slider(EntityDistance).unwrap();
+            o.set_slider(EntityDistance, s);
+            assert_eq!(o.entity_distance, v as f32 / 4.0);
+        }
+        let mut seen = [0; 3].map(|_| {
+            o.cycle(Particles, 1, 4, &[]);
+            o.particles
+        });
+        assert_eq!(seen, [1, 2, 0]);
+        seen.sort();
+        o.cycle(MainHand, 1, 4, &[]);
+        assert_eq!((o.main_hand, o.label(MainHand, &tr).as_str()), (super::MainHand::Left, "options.mainHand: options.mainHand.left"));
+        o.cycle(MainHand, 1, 4, &[]);
+        assert_eq!(o.main_hand, super::MainHand::Right);
     }
 
     /// vanilla-clouds / 云的设置 / 点一下换一档

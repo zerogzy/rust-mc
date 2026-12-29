@@ -299,11 +299,13 @@ impl Scene<'_> {
         let p = self.player;
         let at = p.pos_at(self.pt as f64);
         let rot = |v: Vec3, pitch: f32, yaw: f32| Quat::from_euler(EulerRot::YXZ, -yaw.to_radians(), pitch.to_radians(), 0.0) * v;
+        // 牵在主手里
+        let side = if p.left_handed { 1.0 } else { -1.0 };
         if self.first_person {
-            return at + DVec3::Y * p.eye_height_at(self.pt) as f64 + rot(Vec3::new(-0.39, -0.6, 0.3), p.x_rot, p.y_rot).as_dvec3();
+            return at + DVec3::Y * p.eye_height_at(self.pt) as f64 + rot(Vec3::new(0.39 * side, -0.6, 0.3), p.x_rot, p.y_rot).as_dvec3();
         }
         let y = p.bbox().max.y - p.bbox().min.y - 1.0;
-        at + rot(Vec3::new(-0.22, y.max(0.2) as f32, if p.is_crouching_pose() { -0.2 } else { 0.07 }), 0.0, p.y_body_rot).as_dvec3()
+        at + rot(Vec3::new(0.22 * side, y.max(0.2) as f32, if p.is_crouching_pose() { -0.2 } else { 0.07 }), 0.0, p.y_body_rot).as_dvec3()
     }
 
     pub fn emit(&self, out: &mut Verts, gui: &mut Gui, maps: &mut Maps, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
@@ -324,7 +326,7 @@ impl Scene<'_> {
         }
         let mut posts = Vec::new();
         for m in self.entities.mobs() {
-            if !self.sees(m.pos, FAR) {
+            if !self.sees(m.pos, f64::INFINITY) || !crate::drawopts::sees_box(&m.bbox(), m.pos.distance_squared(self.cam)) {
                 continue;
             }
             let p = m.at(self.pt as f64);

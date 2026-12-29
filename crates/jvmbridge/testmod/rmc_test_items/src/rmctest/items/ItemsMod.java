@@ -63,7 +63,9 @@ public class ItemsMod {
 
         @Override
         public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity eater) {
-            return this.finish.run(stack, (ServerLevel) level, eater, s -> super.finishUsingItem(s, level, eater));
+            return level instanceof ServerLevel server
+                    ? this.finish.run(stack, server, eater, s -> super.finishUsingItem(s, level, eater))
+                    : super.finishUsingItem(stack, level, eater);
         }
     }
 

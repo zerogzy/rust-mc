@@ -47,7 +47,7 @@ struct World<B, G> {
     ground: G,
 }
 
-impl<B: Fn(IVec3) -> &'static str, G: Fn(i32, i32) -> &'static str> View for World<B, G> {
+impl<B: Fn(IVec3) -> &'static str + Sync, G: Fn(i32, i32) -> &'static str + Sync> View for World<B, G> {
     fn block(&self, p: IVec3) -> BlockId {
         match p.y {
             64.. => AIR,

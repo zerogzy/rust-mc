@@ -21,6 +21,11 @@
 - **WHEN** 搜客户端里直接读权威一侧表现列表的地方
 - **THEN** 只有名单里写明的几处
 
+#### Scenario: 生物死后的白烟
+
+- **WHEN** 一头牛死了，过 20 刻
+- **THEN** 它消失的那一刻正好冒一次 20 颗 `minecraft:poof`，灰白的，散在左右各一个身宽、整个身高里（`LivingEntity.makePoofParticles`）
+
 ### Requirement: 只发给够近的玩家
 声音 SHALL 发给 `SoundEvent.getRange` 以内的玩家：音量大于 1 时是 16×音量格，否则 16 格。世界事件、爆炸、方块事件 SHALL 发给 64 格以内的。`playsound` 和 `stopsound` 的 SHALL 不看远近。
 

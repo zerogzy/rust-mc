@@ -375,6 +375,7 @@ pub(super) fn client_options(g: &Gui, o: &Options) -> protocol::ClientOptions {
     c.information.language = o.language.clone();
     // 服务器按它和自己的视距里小的那个给区块
     c.information.view_distance = o.render_distance as u8;
+    (c.information.main_hand, c.information.particle_status) = o.told();
     // 照原版设置 `allowServerListings` 的默认值
     c.information.allows_listing = true;
     c

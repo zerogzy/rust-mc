@@ -266,7 +266,10 @@ impl Menu {
                     Row::Header("options.video.display.header"),
                     Row::Small(&[FramerateLimit, Vsync, InactivityFps, GuiScale, Fullscreen, Gamma]),
                     Row::Header("options.video.quality.header"),
-                    Row::Small(&[RenderDistance, Clouds, Blur, CloudRange, FarView, LodLevels]),
+                    Row::Small(&[
+                        RenderDistance, SimulationDistance, SmoothLighting, Clouds, Particles, MipmapLevels, EntityDistance, Blur, CloudRange, WeatherRadius, FarView,
+                        LodLevels,
+                    ]),
                     Row::Header("options.video.preferences.header"),
                     Row::Small(&[BobView]),
                 ]);
@@ -394,12 +397,16 @@ impl Menu {
             Page::Access => {
                 b.frame("options.accessibility.title");
                 use Opt::*;
-                b.options(&[Row::Small(&[Blur, BobView, FovEffect, PanoramaSpeed, HideSplash])]);
+                b.options(&[Row::Small(&[
+                    Blur, TextBackgroundOpacity, TextBackground, ChatOpacity, ChatLineSpacing, NotificationTime, BobView, ScreenEffect, FovEffect, DamageTilt, HideLightning,
+                    PanoramaSpeed, HideSplash,
+                ])]);
             }
             Page::Skin => {
                 b.frame("options.skinCustomisation.title");
-                // 原版披风排第一
-                let parts: Vec<Opt> = std::iter::once(CAPE).chain((0..MODEL_PARTS.len()).filter(|&i| i != CAPE)).map(Opt::ModelPart).collect();
+                // 原版披风排第一，主手排最后
+                let parts = std::iter::once(CAPE).chain((0..MODEL_PARTS.len()).filter(|&i| i != CAPE)).map(Opt::ModelPart);
+                let parts: Vec<Opt> = parts.chain([Opt::MainHand]).collect();
                 b.options(&[Row::Small(&parts)]);
             }
             Page::Keys => {

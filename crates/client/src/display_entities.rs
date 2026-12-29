@@ -57,7 +57,7 @@ fn orientation(t: &Thing, cam: (f32, f32)) -> Quat {
 
 /// 命令实体里要画的那些：`marker`、`interaction` 不画；没有东西可画的（空气、没有物品）也不画。
 /// `pt`：两刻之间走到哪了，骑着东西的照它补。
-pub fn collect<'a>(things: impl IntoIterator<Item = &'a Thing>, cam: (f32, f32), pt: f32) -> Vec<Shown> {
+pub fn collect<'a>(things: impl IntoIterator<Item = &'a Thing>, cam: (f32, f32), pt: f32, back: u32) -> Vec<Shown> {
     things
         .into_iter()
         .filter_map(|t| {
@@ -70,8 +70,7 @@ pub fn collect<'a>(things: impl IntoIterator<Item = &'a Thing>, cam: (f32, f32),
                         text,
                         color,
                         line_width: t.int("line_width"),
-                        // default_background：原版用"文字背景不透明度"选项，默认 0.25：(int)(0.25 * 255) << 24
-                        background: if t.int("default_background") != 0 { 0x3F00_0000 } else { t.int("background") as u32 },
+                        background: if t.int("default_background") != 0 { back } else { t.int("background") as u32 },
                         opacity: t.int("text_opacity") as u8,
                         shadow: t.int("shadow") != 0,
                         align: t.str("alignment").to_string(),
@@ -173,15 +172,16 @@ mod tests {
         text(&mut out, &mut gui, &label, Mat4::IDENTITY, [1.0, 0.0]);
         assert!(!out.glass.is_empty(), "前提：有底色");
         assert!(out.solid.iter().chain(&out.glass).all(|v| v.info[2] == 6), "字和底色都标成类别 6");
-        // 三处着色器认的是同一个标记
+        // 四处着色器认的是同一个标记
         let (entity, taa) = (include_str!("../../gfx/shaders/entity.wgsl"), include_str!("../../../shaders/real_taa.wgsl"));
         assert!(entity.contains("v.info.z == 6u") && entity.contains("o.normal.a = 0.5;"));
         assert!(taa.contains("textureLoad(g_normal, q, 0).a - 0.5"));
+        assert!(include_str!("../../../shaders/real_light.wgsl").contains("textureLoad(g_normal, p, 0).a - 0.5"));
     }
 
     #[test]
     fn billboard_orientation() {
-        let line = |nbt: &str| collect(&[Thing::from_nbt(ThingKind::TextDisplay, DVec3::new(1.0, 2.0, 3.0), nbt)], (90.0, 30.0), 1.0).remove(0);
+        let line = |nbt: &str| collect(&[Thing::from_nbt(ThingKind::TextDisplay, DVec3::new(1.0, 2.0, 3.0), nbt)], (90.0, 30.0), 1.0, 0x3F00_0000).remove(0);
         // fixed：实体自己的朝向（这里是 0），矩阵就是 transformation
         let s = line(r#"{text:"hi"}"#);
         assert!(s.m.abs_diff_eq(Mat4::IDENTITY, 1e-6), "{:?}", s.m);
