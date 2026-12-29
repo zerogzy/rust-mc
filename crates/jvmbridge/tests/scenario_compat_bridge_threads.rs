@@ -423,14 +423,14 @@ fn a_full_pool_does_not_stop_the_world() {
             lan: None,
         };
         let started = IntegratedServer::start(open).expect("世界开得了");
-        // 脚下那格：(x, z) 的列编好了时是方块，没编好是 None
-        let floor = |far: Option<f64>| {
+        // 脚下那格：玩家落了地、(x, z) 的列编好了才有。没落地就挪他，落地时又会放回出生点
+        let floor =|far: Option<f64>| {
             let end = Instant::now() + Duration::from_secs(60);
             loop {
                 let found = started.server.with(move |g, w| {
                     let p = far.map_or(g.player.pos, |x| DVec3::new(x, g.player.pos.y, g.player.pos.z));
                     let under = (p - DVec3::Y * 0.5).floor().as_ivec3();
-                    w.column_loaded(under.x, under.z).then(|| (under, w.block(under.x, under.y, under.z)))
+                    (g.spawned && w.column_loaded(under.x, under.z)).then(|| (under, w.block(under.x, under.y, under.z)))
                 });
                 if let Some(found) = found.expect("服务端还在") {
                     return found;
