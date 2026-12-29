@@ -688,7 +688,9 @@ impl Game {
         }
         for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
-                m.update(&crate::access::Sight(w), self.player.pos);
+                let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
+                m.update(&sight, self.player.pos);
+                m.check_banners(&sight, self.player.pos, |p| sim::map::MapBanner::from_world(p, w.block(p.x, p.y, p.z), entities.get(&p)));
             }
         }
     }

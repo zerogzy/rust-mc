@@ -180,6 +180,20 @@ impl ItemBehaviour for BannerItem {
     }
 }
 
+/// 画好的地图右键旗帜（`MapItem.useOn`）。
+struct MapItem;
+
+impl ItemBehaviour for MapItem {
+    fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, hit: Hit) -> InteractionResult {
+        let state = c.get(hit.pos);
+        if !reg().block(state).name.ends_with("_banner") {
+            return InteractionResult::Pass;
+        }
+        let tag = u.stack().map_or(0, |s| s.tag);
+        if c.edits().lv.toggle_map_banner(tag, hit.pos, state) { InteractionResult::Success } else { InteractionResult::Fail }
+    }
+}
+
 /// `tooltip_display` 里说了不列图案。
 fn hidden(s: &Stack) -> bool {
     let Some(Nbt::Compound(c)) = components::get(s, "minecraft:tooltip_display") else { return false };
@@ -300,6 +314,8 @@ pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
     }
     // 原版没有格子；引擎最少 9 格，不当容器就谁也碰不到（design.md D1）
     r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item).renders_block());
+    let map = r.existing_item("minecraft:filled_map");
+    r.behave(map, MapItem);
     for (name, rarity) in PATTERN_ITEMS {
         let item = r.item(&format!("{name}_banner_pattern"), ItemProps::of().stacks_to(1).rarity(rarity));
         r.vanilla_tab_accept("ingredients", item);

@@ -7,7 +7,7 @@
 mod advancement;
 mod args;
 mod attribute_nbt;
-mod block_nbt;
+pub(crate) mod block_nbt;
 mod clock;
 mod cmd;
 mod component;
