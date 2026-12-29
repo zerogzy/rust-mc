@@ -53,13 +53,13 @@ pub struct Keys {
 pub fn register(r: &mut Registrar, bow: ItemKey, banners: &[ItemKey], k: &Keys) {
     armor::register(r);
     arrow::register(r);
-    banner::register(r, banners);
+    let on_head = banner::register(r, banners);
     bat::register(r, k.bat);
     bow::register(r, bow);
     creeper::register(r, k.creeper);
     enderman::register(r, k.enderman);
     fish::register(r, &k.fish);
-    humanoid::register(r, k);
+    humanoid::register(r, k, &on_head);
     polar_bear::register(r, k.polar_bear);
     slime::register(r, k.slime, k.magma_cube);
     spider::register(r, k.spider, k.cave_spider);

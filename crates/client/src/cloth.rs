@@ -95,6 +95,20 @@ pub fn place(layer: u32, uv: [[f32; 2]; 4]) -> ([u32; 2], [[f32; 2]; 4]) {
     ([3, 0], uv.map(|[u, v]| [(r.x as f32 + u * r.w as f32) / w, (r.y as f32 + v * r.h as f32) / h]))
 }
 
+/// [`place`] 反过来：图集坐标落在哪一格，返回那张图和格子里的坐标。给在 CPU 上画物品栏小人的用。
+pub fn locate(uv: [[f32; 2]; 3]) -> Option<(Arc<Vec<u8>>, [[f32; 2]; 3])> {
+    let [w, h] = gfx::ATLAS.map(|v| v as f32);
+    let at = uv.map(|[u, v]| [u * w, v * h]);
+    // 角可能正好在格子边上，拿中心找
+    let [cx, cy] = [0, 1].map(|k| (at[0][k] + at[1][k] + at[2][k]) / 3.0);
+    let p = pool();
+    let p = p.as_ref()?;
+    let inside = |r: &Rect| (r.x as f32..(r.x + r.w) as f32).contains(&cx) && (r.y as f32..(r.y + r.h) as f32).contains(&cy);
+    let i = p.rects.iter().position(inside)?;
+    let r = p.rects[i];
+    Some((p.slots.get(i)?.px.clone(), at.map(|[x, y]| [(x - r.x as f32) / r.w as f32, (y - r.y as f32) / r.h as f32])))
+}
+
 /// 每帧画东西之前：图集里的格子没要过的话要好。
 pub fn begin(atlas: &mut Atlas) {
     let mut p = pool();
@@ -147,6 +161,34 @@ mod tests {
         let px = compose(&big, &key).unwrap();
         // 红底上叠 191/255 的蓝：红 255×64/255，蓝 255×191/255
         assert_eq!(px[..4], [64, 0, 191, 255]);
+    }
+
+    /// 物品栏里的小人从图集坐标找回那一格：两个三角形的角都在格子边上。
+    #[test]
+    fn locate_undoes_place() {
+        let mut atlas = Atlas::new();
+        begin(&mut atlas);
+        let from = {
+            let mut p = pool();
+            let p = p.as_mut().unwrap();
+            for c in [1, 2] {
+                p.slots.push(Slot { key: None, used: 0, px: Arc::new(flat([c, 0, 0, 255])), fresh: false });
+            }
+            p.slots.len() as u32 - 2
+        };
+        let uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        for i in [from, from + 1] {
+            let want = pixels(CLOTH | i).unwrap();
+            let (info, at) = place(CLOTH | i, uv);
+            assert_eq!(info, [3, 0]);
+            for t in [[0, 1, 2], [2, 3, 0]] {
+                let (px, back) = locate(t.map(|k| at[k])).unwrap();
+                assert_eq!(px, want);
+                for (b, k) in back.iter().zip(t) {
+                    assert!((b[0] - uv[k][0]).abs() < 1e-3 && (b[1] - uv[k][1]).abs() < 1e-3, "{b:?} {:?}", uv[k]);
+                }
+            }
+        }
     }
 
     #[test]

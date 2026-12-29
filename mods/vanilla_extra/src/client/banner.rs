@@ -5,14 +5,16 @@
 //! 改动：图案层交给引擎叠成一张贴图，不是一层一层画（design.md D3）；背对相机的面不提交。
 
 use crate::banner::{Banner, COLORS, Layer, PATTERNS_IN_JAR, Pattern, TYPE, base_color, layers};
-use glam::{Mat4, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec3};
 use modapi::client::baked::{BakedRegistrar, WorldQuad, WorldTexture};
 use modapi::client::block_entity::BlockEntityRendererRegistrar;
 use modapi::client::model::{CubeListBuilder, cube_polygons, mth_cos};
 use modapi::client::render::{Light, WorldGraphics};
 use modapi::client::special_model::{SpecialFace, SpecialModel, SpecialModelRegistrar, TintedLayer};
-use modapi::{IVec3, ItemKey, Registrar, reg};
+use modapi::client::worn::WornRegistrar;
+use modapi::{IVec3, ItemKey, Registrar, Stack, reg};
 use std::f32::consts::PI;
+use std::sync::Arc;
 
 /// `DyeColor.getTextureDiffuseColor`，次序同 [`COLORS`]。
 pub const DIFFUSE: [u32; 16] = [
@@ -114,11 +116,35 @@ impl Textures {
     }
 }
 
-fn draw(g: &mut dyn WorldGraphics, model: &Model, x_rot: f32, pose: Mat4, light: Light, t: &Textures, layers: &[TintedLayer]) {
+/// 戴在头上的旗帜（`CustomHeadLayer`）。
+#[derive(Clone)]
+pub struct HeadBanner(Arc<(Model, Textures)>);
+
+impl HeadBanner {
+    /// `head` 是头那个部件的变换（单位是格）；不是旗帜的不画。
+    pub fn submit(&self, g: &mut dyn WorldGraphics, stack: &Stack, head: Mat4, light: Light) {
+        let Some(color) = base_color(stack) else { return };
+        let (model, t) = &*self.0;
+        // CustomHeadLayer.translateToHead
+        let at = head * Mat4::from_translation(Vec3::new(0.0, -0.25, 0.0)) * Mat4::from_rotation_y(PI) * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625));
+        // template_banner 的 display.head
+        let at = at * Mat4::from_translation(Vec3::new(0.0, 16.0, 7.0) / 16.0) * Mat4::from_rotation_y(PI) * Mat4::from_scale(Vec3::splat(1.5)) * Mat4::from_translation(Vec3::splat(-0.5));
+        // 物品栏里的小人不是从原点看的，背面也交
+        draw(g, model, flag_x_rot(0.0), at * transformation(0.0), light, t, &t.layers(color, &layers(stack)), false);
+    }
+}
+
+/// 部件自己的变换（`ModelPart.translateAndRotate`），像素换成格。
+pub fn part_transform(at: Vec3, x_rot: f32, y_rot: f32, z_rot: f32) -> Mat4 {
+    Mat4::from_translation(at / 16.0) * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, z_rot, y_rot, x_rot))
+}
+
+/// `cull`：背对原点（相机）的面不交。
+#[allow(clippy::too_many_arguments)]
+fn draw(g: &mut dyn WorldGraphics, model: &Model, x_rot: f32, pose: Mat4, light: Light, t: &Textures, layers: &[TintedLayer], cull: bool) {
     for (corners, uv, flag) in model.faces(x_rot) {
         let corners = corners.map(|c| pose.transform_point3(c));
-        // 相机在原点
-        if (corners[1] - corners[0]).cross(corners[2] - corners[0]).dot(corners[0]) >= 0.0 {
+        if cull && (corners[1] - corners[0]).cross(corners[2] - corners[0]).dot(corners[0]) >= 0.0 {
             continue;
         }
         let q = WorldQuad { corners, uv, texture: Some(t.base), color: [1.0; 4], light: Some(light), translucent: false };
@@ -126,7 +152,8 @@ fn draw(g: &mut dyn WorldGraphics, model: &Model, x_rot: f32, pose: Mat4, light:
     }
 }
 
-pub fn register(r: &mut Registrar, items: &[ItemKey]) {
+/// 返回画头上的旗帜用的，给生物的渲染器。
+pub fn register(r: &mut Registrar, items: &[ItemKey]) -> HeadBanner {
     let base = r.register_world_texture("entity/banner/banner_base");
     let patterns = PATTERNS_IN_JAR.iter().map(|p| r.register_world_texture(&format!("entity/banner/{p}"))).collect();
     let t = Textures { base, patterns };
@@ -136,7 +163,15 @@ pub fn register(r: &mut Registrar, items: &[ItemKey]) {
         let Some((color, standing, degrees)) = state_of(c.state) else { return };
         let layers = own.layers(color, c.data::<Banner>().map_or(&[], |b| &b.layers));
         let x_rot = flag_x_rot(phase(c.pos, c.game_time, c.partial_tick));
-        draw(g, &models[standing as usize], x_rot, c.pose * transformation(degrees), c.light, &own, &layers);
+        draw(g, &models[standing as usize], x_rot, c.pose * transformation(degrees), c.light, &own, &layers, true);
+    });
+    let on_head = HeadBanner(Arc::new((Model::new(true), t.clone())));
+    let worn = on_head.clone();
+    r.register_worn_layer(move |g, c| {
+        if let Some(s) = c.armor[3].as_ref().filter(|_| c.head) {
+            let h = &c.model.head;
+            worn.submit(g, s, c.pose * part_transform(Vec3::new(h.x, h.y, h.z), h.x_rot, h.y_rot, h.z_rot), c.light);
+        }
     });
     for &item in items {
         let t = t.clone();
@@ -147,4 +182,5 @@ pub fn register(r: &mut Registrar, items: &[ItemKey]) {
             Some(SpecialModel { faces, base: t.base, layers: t.layers(base_color(s)?, &layers(s)) })
         });
     }
+    on_head
 }
