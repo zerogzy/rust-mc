@@ -869,7 +869,8 @@ fn surface0(v: VOut) -> Surface {
     s.light = vec3(1.0, 0.0, 1.0);
     if level == 0u {
         let cubic = (flags & 256u) != 0u;
-        if (flags & 8u) != 0u {
+        // params.z 第 3 位：设置里关了平滑光照
+        if ((flags | frame.params.z) & 8u) != 0u {
             s.light = flat_light(block, dir, cubic);
         } else {
             s.light = smooth_light(block, dir, cubic, clamp(l - vec3<f32>(block - v.origin.xyz), vec3(0.0), vec3(1.0)));

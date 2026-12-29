@@ -42,6 +42,9 @@ pub struct Controller {
     invert: (bool, bool),
     /// 疾跑、飞行时视野变化的强度（0..1）。
     fov_effect: f32,
+    /// 原版选项 screenEffectScale、damageTiltStrength。
+    screen_effect: f32,
+    damage_tilt: f32,
     /// 反胃的画面扭曲：(上一刻强度, 这刻强度, 转了多少度, 这刻转速)（LocalPlayer.tickSpinningEffect）。
     nausea: (f32, f32, f32, f32),
     /// “切换”而不是“按住”的键：潜行、疾跑、趴下、攻击、使用。
@@ -224,6 +227,8 @@ impl Controller {
             sensitivity: 0.5,
             invert: (false, false),
             fov_effect: 1.0,
+            screen_effect: 1.0,
+            damage_tilt: 1.0,
             nausea: (0.0, 0.0, 0.0, 0.0),
             toggles: [false; 4],
             keys: Keys::default(),
@@ -260,11 +265,15 @@ impl Controller {
         self.bob_view = o.bob_view;
         self.invert = (o.invert_x, o.invert_y);
         self.fov_effect = o.fov_effect;
-        self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, left_handed: self.game.client.left_handed, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
+        (self.screen_effect, self.damage_tilt) = (o.screen_effect, o.damage_tilt);
+        let left_handed = o.main_hand == crate::options::MainHand::Left;
+        self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, left_handed, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
+        self.game.player.left_handed = left_handed;
         if self.remote() {
             // 照 `Options.broadcastOptions`；发不出去是断了，每帧收包时会报
             let c = &mut self.local.connection;
-            let told = protocol::ClientInformation { language: o.language.clone(), view_distance: o.render_distance as u8, ..c.information().clone() };
+            let (main_hand, particle_status) = o.told();
+            let told = protocol::ClientInformation { language: o.language.clone(), view_distance: o.render_distance as u8, main_hand, particle_status, ..c.information().clone() };
             let _ = c.broadcast_client_information(told);
         }
         let new = [o.toggle_sneak, o.toggle_sprint, o.toggle_attack, o.toggle_use];
@@ -819,10 +828,15 @@ impl Controller {
         n.2 += n.3;
     }
 
+    /// 反胃有多强，0–1。
+    pub fn nausea_at(&self, pt: f32) -> f32 {
+        self.nausea.0 + (self.nausea.1 - self.nausea.0) * pt
+    }
+
     /// GameRenderer.renderLevel 里的扭曲：绕 (0, √2/2, √2/2) 转、横向拉伸 1/skew、再转回来。
     fn nausea_warp(&self, pt: f32) -> Mat4 {
         let n = self.nausea;
-        let k = n.0 + (n.1 - n.0) * pt;
+        let k = self.nausea_at(pt) * self.screen_effect.powi(2);
         if k <= 0.0 {
             return Mat4::IDENTITY;
         }
@@ -842,7 +856,7 @@ impl Controller {
         let hurt = v.hurt_time as f32 - pt;
         if hurt >= 0.0 {
             let len = if v.hurt_len > 0 { v.hurt_len as f32 } else { 10.0 };
-            let a = (-((hurt / len).powi(4) * std::f32::consts::PI).sin() * 14.0).to_radians();
+            let a = (-((hurt / len).powi(4) * std::f32::consts::PI).sin() * 14.0 * self.damage_tilt).to_radians();
             m *= Mat4::from_rotation_y(-v.hurt_dir.to_radians()) * Mat4::from_rotation_z(a) * Mat4::from_rotation_y(v.hurt_dir.to_radians());
         }
         if self.bob_view { m * self.bob_matrix(pt) } else { m }
@@ -957,6 +971,26 @@ mod tests {
             self.0.extend(list.iter().copied());
             true
         }
+    }
+
+    /// 设置里的受伤晃动、画面扭曲：0 不动，中间按比例（扭曲按平方，`GameRenderer.bobHurt`、`renderLevel`）
+    #[test]
+    fn tilt_and_warp_follow_the_settings() {
+        let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        (c.game.player.vitals.hurt_time, c.game.player.vitals.hurt_len) = (8, 10);
+        c.nausea = (1.0, 1.0, 40.0, 0.0);
+        let mut set = |damage_tilt, screen_effect| {
+            c.apply_options(&crate::options::Options { damage_tilt, screen_effect, bob_view: false, ..Default::default() });
+            let turn = glam::Quat::from_mat4(&c.shake(0.0)).to_axis_angle().1;
+            (turn, c.nausea_warp(0.0))
+        };
+        let ((full, warp), (half, half_warp), none) = (set(1.0, 1.0), set(0.5, 0.5), set(0.0, 0.0));
+        assert!(full > 0.05 && (half * 2.0 - full).abs() < 1e-3, "{full} {half}");
+        assert!(none.0.abs() < 1e-6 && none.1 == Mat4::IDENTITY);
+        assert!(warp != Mat4::IDENTITY);
+        c.nausea = (0.25, 0.25, 40.0, 0.0);
+        c.screen_effect = 1.0;
+        assert!(half_warp.abs_diff_eq(c.nausea_warp(0.0), 1e-6), "一半等于反胃只有四分之一");
     }
 
     #[test]

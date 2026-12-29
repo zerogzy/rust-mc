@@ -329,8 +329,16 @@ impl World {
         Particle { kind: Kind::Block, pos, old: pos, delta: d, age: 0, lifetime, size, gravity: 1.0, color, layer, uo, vo, on_ground: false, bb_half: 0.1, roll: 0.0, spin: 0.0, stopped: false, fade: [0.0; 3], fx: 0 }
     }
 
+    /// 照设置里的粒子放不放下一个，见 [`crate::drawopts::lets`]。
+    fn lets(&mut self) -> bool {
+        crate::drawopts::lets(|| self.rng.f())
+    }
+
     /// 方块碎屑（BlockParticleOption 的 TerrainParticle），跑酷动作踩起来的灰。
     pub fn dust(&mut self, pos: DVec3, v: DVec3, id: BlockId) {
+        if !self.lets() {
+            return;
+        }
         let q = self.terrain_particle(pos, v.x, v.y, v.z, id);
         self.pending.push(q);
     }
@@ -357,6 +365,7 @@ impl World {
             match name {
                 "item" => self.item_crack(pos, v, id),
                 // TerrainParticle.CrumblingProvider：没有速度，寿命 1～10
+                "block_crumble" | "dust_pillar" if !self.lets() => {}
                 "block_crumble" => {
                     let mut q = self.terrain_particle(pos, v.x, v.y, v.z, id);
                     (q.delta, q.lifetime) = (DVec3::ZERO, (self.rng.f() * 10.0) as u32 + 1);
@@ -378,6 +387,10 @@ impl World {
 
     /// 一颗粒子（各粒子类的构造函数）。v = 传进去的速度。
     pub fn spark(&mut self, kind: Kind, pos: DVec3, v: DVec3, color: [f32; 3]) {
+        // 烟花的火星原版直接交给粒子引擎，不看设置
+        if kind != Kind::Star && !self.lets() {
+            return;
+        }
         let p = new_spark(&mut self.rng, kind, pos, v, color);
         self.pending.push(p);
     }
@@ -404,8 +417,10 @@ impl World {
 
     /// addParticle(SMOKE / LARGE_SMOKE, pos, v)：一颗烟，带初速度。
     pub fn smoke_at(&mut self, large: bool, pos: DVec3, v: DVec3) {
+        let n = self.pending.len();
         self.puff(if large { "large_smoke" } else { "smoke" }, pos, DVec3::ZERO, 1);
-        if let Some(q) = self.pending.last_mut() {
+        // 粒子调少时可能没放
+        if let Some(q) = self.pending.get_mut(n) {
             q.delta = q.delta * 0.1 + v;
         }
     }
@@ -417,8 +432,9 @@ impl World {
                 let r = &mut self.rng;
                 let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
                 let off = DVec3::new(gauss(), gauss(), gauss()) * spread;
+                let n = self.pending.len();
                 self.spark(Kind::Dust, pos + off, DVec3::ZERO, [1.0, 0.0, 0.0]);
-                if let Some(q) = self.pending.last_mut() {
+                if let Some(q) = self.pending.get_mut(n) {
                     q.size *= 0.5;
                 }
             }
@@ -429,7 +445,12 @@ impl World {
             (0..count).for_each(|_| self.spark(Kind::Splash, pos, DVec3::ZERO, [1.0; 3]));
             return;
         }
+        // `ParticleTypes` 里标了 overrideLimiter 的不看设置（`spark` 是 electric_spark，`blast` 是 explosion）
+        let always = matches!(name, "campfire" | "wax_on" | "wax_off" | "scrape" | "spark" | "sonic_boom" | "blast");
         for _ in 0..count.min(64) {
+            if !always && !self.lets() {
+                continue;
+            }
             let r = &mut self.rng;
             let mut g = || r.f() as f64 * 2.0 - 1.0;
             let off = DVec3::new(g(), g(), g()) * spread;
@@ -573,6 +594,9 @@ impl World {
         let turn = glam::DQuat::from_rotation_y(-(p.y_rot as f64).to_radians()) * glam::DQuat::from_rotation_x((p.x_rot as f64).to_radians());
         let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
         for _ in 0..count {
+            if !self.lets() {
+                continue;
+            }
             let r = &mut self.rng;
             let v = turn * DVec3::new((r.d() - 0.5) * 0.1, r.d() * 0.1 + 0.1, 0.0) + DVec3::Y * 0.05;
             let at = eye + turn * DVec3::new((r.d() - 0.5) * 0.3, -r.d() * 0.6 - 0.3, 0.6);
@@ -627,6 +651,9 @@ impl World {
     /// ItemParticleOption：东西的碎渣，照给的速度。
     pub fn item_crack(&mut self, pos: DVec3, v: DVec3, id: BlockId) {
         let Some((layer, color)) = visuals().item(id).and_then(|l| blockitem::quads(l).next()).map(|q| (q.layer, q.tint_rgb())) else { return };
+        if !self.lets() {
+            return;
+        }
         // BreakingItemParticle(…, xa, ya, za)：Particle 自带的随机速度 × 0.1 再加上给的
         let mut q = self.terrain_particle(pos, 0.0, 0.0, 0.0, world::STONE);
         (q.kind, q.layer, q.color, q.delta) = (Kind::Crumb, layer, color, q.delta * 0.1 + v);
@@ -638,6 +665,9 @@ impl World {
     pub fn bits(&mut self, pos: DVec3, id: BlockId, count: u32) {
         let Some((layer, color)) = visuals().item(id).and_then(|l| blockitem::quads(l).next()).map(|q| (q.layer, q.tint_rgb())) else { return };
         for _ in 0..count {
+            if !self.lets() {
+                continue;
+            }
             let mut q = self.terrain_particle(pos, 0.0, 0.0, 0.0, world::STONE);
             (q.kind, q.layer, q.color) = (Kind::Crumb, layer, color);
             q.size *= 0.5;
@@ -912,6 +942,10 @@ impl World {
             if let Some(life) = it.picked {
                 let t = ((life as f64 + pt as f64) / 3.0).powi(2);
                 pos = pos.lerp(pickup_target, t.min(1.0));
+            }
+            // 掉落物 0.25 见方
+            if !crate::drawopts::sees(0.25, 0.25, pos.distance_squared(cam_pos)) {
+                continue;
             }
             let l = lv(pos + DVec3::new(0.0, 0.2125, 0.0));
             let age = it.age as f32 + pt;

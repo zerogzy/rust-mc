@@ -76,6 +76,18 @@ impl Gui {
         {
             cv.blit_c(r, 0.0, 0.0, w, h, ((p.vitals.frost() * 255.0) as u32) << 24 | 0xFF_FFFF);
         }
+        // 画面扭曲调弱了，反胃用盖一层绿色补（`Hud.extractConfusionOverlay`）：越强越贴合屏幕
+        let sick = self.nausea * (1.0 - self.look.screen_effect);
+        if sick > 0.0
+            && !hidden
+            && let Some(r) = self.tex("misc/nausea")
+        {
+            let k = 2.0 - sick;
+            let [red, green, blue] = [0.2, 0.4, 0.2].map(|c: f32| (c * sick * 255.0) as u32);
+            let old = std::mem::replace(&mut cv.layer, -1.0);
+            cv.blit_c(r, w * (1.0 - k) / 2.0, h * (1.0 - k) / 2.0, w * k, h * k, 0xFF00_0000 | red << 16 | green << 8 | blue);
+            cv.layer = old;
+        }
         if p.vitals.fire > 0
             && first_person
             && let Some(r) = self.tex("block/fire_1")

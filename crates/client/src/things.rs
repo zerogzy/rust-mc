@@ -326,7 +326,7 @@ impl Scene<'_> {
         }
         let mut posts = Vec::new();
         for m in self.entities.mobs() {
-            if !self.sees(m.pos, FAR) {
+            if !self.sees(m.pos, f64::INFINITY) || !crate::drawopts::sees_box(&m.bbox(), m.pos.distance_squared(self.cam)) {
                 continue;
             }
             let p = m.at(self.pt as f64);

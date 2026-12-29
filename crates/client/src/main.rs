@@ -24,6 +24,7 @@ use engine as _;
 mod border;
 mod bones;
 mod boxes;
+mod drawopts;
 mod shaderpacks;
 mod skins;
 mod sub_levels;
@@ -281,9 +282,9 @@ mod scenario_gen_handshake;
 #[cfg(test)]
 mod scenario_interest_management;
 #[cfg(test)]
-mod scenario_hands;
-#[cfg(test)]
 mod scenario_player_sync;
+#[cfg(test)]
+mod scenario_hands;
 #[cfg(test)]
 mod scenario_player_attachments;
 #[cfg(test)]
@@ -1801,7 +1802,7 @@ impl App {
             self.open_block(m);
         }
         let ticks_before = self.camera.game.ticks;
-        self.camera.game.sim_radius = self.view.min(10);
+        self.camera.game.sim_radius = self.view.min(self.options.simulation_distance);
         {
             let [rain, thunder] = self.camera.replica.level.weather.levels(self.camera.pt());
             let t = self.app_start.elapsed().as_secs_f32();
@@ -1851,7 +1852,7 @@ impl App {
                 g.bars.set(self.camera.replica.hud.bars.iter());
             }
             g.toasts.add(std::mem::take(&mut self.camera.replica.hud.toasts));
-            for s in g.toasts.update() {
+            for s in g.toasts.update(self.options.notification_time) {
                 self.fx.sounds.play(options::SND_UI, s, None, 1.0, 1.0);
             }
         }
@@ -1976,8 +1977,8 @@ impl App {
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
                 let unseen = self.camera.unseen();
-                let things = self.camera.game.cmd.engine.things().iter().filter(|t| unseen != Some(sim::commands::EntityId::Thing(t.id)));
-                let shown = display_entities::collect(things,(p.y_rot, p.x_rot), pt);
+                let things = self.camera.game.cmd.engine.things().iter().filter(|t| unseen != Some(sim::commands::EntityId::Thing(t.id)) && drawopts::sees_display(t.float("view_range"), t.pos.distance_squared(cam_pos)));
+                let shown = display_entities::collect(things, (p.y_rot, p.x_rot), pt, g.look.back(0.25));
                 display_entities::emit(&mut entities, &shown, g, cam_pos, |x, y, z| st.light_at(x, y, z));
                 // 沉浸原油 ProjectorItem.ClientRenderHandler：快捷栏 / 副手上的投影仪
                 {
@@ -2024,7 +2025,9 @@ impl App {
             let to = levels[0] * ((eye_light[0] * 15.0 - 8.0) / 7.0).clamp(0.0, 1.0) * if c.rain { 1.0 } else { 0.5 };
             self.rain_fog += (to - self.rain_fog) * (dt * 4.0).min(1.0);
             weather::tint(&mut attrs, levels, self.rain_fog);
-            if w.flash > 0 {
+            // 设置里能关掉闪光（`hideLightningFlashes`），闪电本身照画
+            let flash = w.flash > 0 && !self.options.hide_lightning;
+            if flash {
                 // 闪电照亮天空
                 for (i, f) in [0.8, 0.8, 1.0].into_iter().enumerate() {
                     attrs[0][i] += (f - attrs[0][i]) * 0.22;
@@ -2033,7 +2036,7 @@ impl App {
             }
             (attrs[0][3], attrs[1][3]) = (levels[0], levels[1]);
             attrs[3][3] = if c.rain && !c.cold(cam_pos.y as i32) { w.wet } else { 0.0 };
-            attrs[4][3] = (w.flash > 0) as u8 as f32;
+            attrs[4][3] = flash as u8 as f32;
         }
         let foggy = fog::air(&attrs, self.view, camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z).x);
         // 失明（BlindnessFogEnvironment）：雾拉到 5 格，最后一秒慢慢散；天变黑。雾色的变暗在 fog.rs
@@ -2215,6 +2218,7 @@ impl App {
             lod_levels: self.far_levels(),
             cover: self.lod.cover(),
             gaps: self.lod.gaps(),
+            smooth_lighting: self.options.smooth_lighting,
             hand_proj: {
                 let (w, h) = self.renderer.as_ref().map(|r| r.extent()).unwrap_or((16, 9));
                 glam::Mat4::perspective_infinite_reverse_rh(hand_fov, w as f32 / h.max(1) as f32, 0.05)
@@ -4064,6 +4068,7 @@ impl App {
             let (yaw, pitch) = c.facing();
             let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: c.camera_feet() };
             g.bars.track(&c.replica, c.watching(), eye, c.pt() as f64);
+            g.nausea = c.nausea_at(c.pt());
         }
         let debug_lines = self.debug_lines();
         let gui_draw = match self.gui.as_mut() {
@@ -4947,13 +4952,13 @@ impl App {
     /// 一项设置改了，马上生效。
     fn apply_option(&mut self, o: Opt) {
         match o {
-            Opt::RenderDistance | Opt::FarView | Opt::LodLevels => {
+            Opt::RenderDistance | Opt::SimulationDistance | Opt::FarView | Opt::LodLevels => {
                 (self.view, self.lod_levels) = (self.options.render_distance, self.options.levels());
                 self.streamer.set_view(self.view);
                 self.lod.configure(((self.view - 1) * 16) as f32, self.far_levels());
                 self.packs.set_distant(self.lod_levels > 0);
                 if let Some(b) = &self.camera.local.beside {
-                    b.set_view(self.view, self.lod_reach() as i32);
+                    b.set_view(self.view, self.options.simulation_distance, self.lod_reach() as i32);
                 }
                 self.camera.apply_options(&self.options); // 连着的服务器照它给区块
             }
@@ -4982,7 +4987,21 @@ impl App {
             Opt::BuiltinShaders => self.switch_builtin_shaders(),
             Opt::ShaderPack => self.packs.choose(self.options.shader_pack.clone()),
             Opt::ModelPart(_) => player_model::OUTER_LAYERS.store(self.options.model_mask(), std::sync::atomic::Ordering::Relaxed),
+            Opt::MipmapLevels => {
+                if let Some(Err(e)) = self.renderer.as_mut().map(|r| r.set_mip_levels(self.options.mipmap_levels as u32)) {
+                    eprintln!("改不了 Mipmap 级别：{e}");
+                }
+            }
             _ => self.camera.apply_options(&self.options),
+        }
+        self.look_options();
+    }
+
+    /// 画面照着设置来的几项：进游戏时、改了设置以后。
+    fn look_options(&mut self) {
+        drawopts::apply(&self.options);
+        if let Some(g) = self.gui.as_mut() {
+            g.look = (&self.options).into();
         }
     }
 
@@ -6076,6 +6095,7 @@ impl App {
                 self.menu = Some(m);
             }
             self.gui = Some(g);
+            self.look_options();
         }
         let setup = painter::Setup {
             size: (size.width, size.height),
@@ -6091,6 +6111,9 @@ impl App {
                     g.icons.set_textures(assets.layers, assets.big);
                 }
                 println!("显卡：{}（驱动 {}），呈现模式 {}", r.info.gpu, r.info.driver, r.info.present_mode);
+                if let Err(e) = r.set_mip_levels(self.options.mipmap_levels as u32) {
+                    eprintln!("改不了 Mipmap 级别：{e}");
+                }
                 // 系统叠加层（选中框、准星）。
                 let (cw, ch, cpx) = CROSSHAIR.get().map(|c| (c.width, c.height, c.pixels.clone())).unwrap_or((0, 0, Vec::new()));
                 // 内置光影开着时读回上次退出时的设置。

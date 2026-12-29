@@ -38,6 +38,9 @@ pub struct Eye {
 /// `unseen` = 镜头在他脑袋里的那个人，不画。
 pub fn emit(out: &mut Verts, replica: &Replica, unseen: Option<u32>, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden && unseen != Some(p.id)) {
+        if !crate::drawopts::sees_box(&p.player.bbox(), p.player.pos.distance_squared(eye.pos)) {
+            continue;
+        }
         let head = (p.player.pos_at(eye.pt as f64) + DVec3::Y * p.player.eye_height_target() as f64).floor().as_ivec3();
         let (sky, block) = light(head.x, head.y, head.z);
         person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, [sky as f32 / 15.0, block as f32 / 15.0]);
@@ -72,10 +75,11 @@ pub fn names(replica: &Replica, eye: DVec3, pt: f32) -> Vec<(String, DVec3, u8)>
 }
 
 pub fn emit_names(out: &mut Verts, replica: &Replica, gui: &mut crate::gui::Gui, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    let background = gui.look.back(0.25);
     let list: Vec<Shown> = names(replica, eye.pos, eye.pt)
         .into_iter()
         .map(|(text, pos, opacity)| Shown {
-            shape: Shape::Text(Label { text, color: None, line_width: i16::MAX as i32, background: 0x3F00_0000, opacity, shadow: false, align: "center".into() }),
+            shape: Shape::Text(Label { text, color: None, line_width: i16::MAX as i32, background, opacity, shadow: false, align: "center".into() }),
             pos,
             m: Mat4::from_quat(eye.turn),
         })

@@ -144,7 +144,7 @@ fn run(c: &mut Controller, w: &mut Flat, line: &str) -> Vec<(bool, i32)> {
 
 /// 这一帧要画的展示实体，镜头朝 (0, 0)。
 fn shown(c: &Controller) -> Vec<Shown> {
-    collect(c.game.cmd.engine.things(), (0.0, 0.0), 1.0)
+    collect(c.game.cmd.engine.things(), (0.0, 0.0), 1.0, 0x3F00_0000)
 }
 
 fn near(got: Vec3, want: [f32; 3], what: &str) {

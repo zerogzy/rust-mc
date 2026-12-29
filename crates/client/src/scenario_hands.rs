@@ -4,9 +4,11 @@
 //! 画的测试用石头那个假的方块模型（`install_item_visuals`），一件 36 个顶点，主手的在前、副手的在后。
 
 use crate::blockitem::Verts;
+use crate::camera::Controller;
 use crate::curio::Gear;
 use crate::hand::Hands;
 use crate::modworld::ModRender;
+use crate::options::{MainHand, Options};
 use crate::player_model::{Arms, Show, build, pose};
 use crate::scenario_player_sync::Stage;
 use crate::testkit::{in_child, install_item_visuals};
@@ -182,5 +184,14 @@ fn others_see_the_main_hand_and_which_hand_swings() {
             s.tick();
         }
         assert!(!s.copy(yi).unwrap().swing.active, "前提：挥完了");
+    }
+}
+
+#[test]
+fn the_setting_reaches_the_player() {
+    let mut c = Controller::new(FEET, GameMode::Survival);
+    for (hand, left) in [(MainHand::Left, true), (MainHand::Right, false)] {
+        c.apply_options(&Options { main_hand: hand, ..Default::default() });
+        assert_eq!((c.game.client.left_handed, c.game.player.left_handed), (left, left));
     }
 }
