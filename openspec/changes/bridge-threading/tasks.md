@@ -40,7 +40,7 @@
 
 ## 5. 每刻事件、启动阶段、网络线程
 
-- [ ] 5.1 拿 26.3 的 FML 对一次 `DeferredWorkQueue`、`EffectiveSide`。验证：`review.md` 里写明版本和有没有出入；有出入先单独提交规格修改。
+- [x] 5.1 拿 26.3 的 FML 对一次 `DeferredWorkQueue`、`EffectiveSide`。验证：`review.md` 里写明版本和有没有出入；有出入先单独提交规格修改。
 - [ ] 5.2 派子代理写场景测试：`compat-bridge-events` 新加的三个场景、`compat-bridge-payloads` 新加的两个。验证：能编译，因为没有实现而失败。
 - [ ] 5.3 引擎加四个事件点，桥接上，去掉 `Events.tick()` 里一口气发六个的写法。验证：`compat-bridge-events` 的每刻场景通过，`cargo test -p game` 通过。
 - [ ] 5.4 启动阶段的 `enqueueWork` 排队，`executesOn(NETWORK)` 走网络线程。验证：`compat-bridge-events`、`compat-bridge-payloads` 的全部场景通过。

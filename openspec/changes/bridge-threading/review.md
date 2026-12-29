@@ -30,3 +30,9 @@
 ## 第 4 组：查出的别的问题
 
 区段只看刻数和改动的次数作废，换了世界、刻数正好一样时，同一条线程读到的是上一个世界。打开世界时也算一次改动；测试 `a_new_world_drops_the_old_sections` 改之前失败。
+
+第 4 组的变异检查，7 处：区段过一刻作废、改过作废、换世界作废、自己写的那一格换掉、世界关了放开、错误只写一条，6 处有测试发现。去掉「别的线程问方块实体得到 null」的没有：测试里那条线程先问，桥手里还没有这个方块实体，本来就是 null。改成服务端线程先问。
+
+## 第 5 组：FML 的版本（5.1）
+
+NeoForge 26.3（`4dfee609`）的 `gradle.properties` 写的是 FML 12.0.17。从 `maven.neoforged.net` 下载 `loader-12.0.17.jar`（SHA-1 `839a0248253c0799f3816070abf5e2949383b45a`，和官方给的一致；放在项目外，不进仓库），和设计时看的 1.21.1 的 4.0.42 逐条比字节码：`DeferredWorkQueue`、`EffectiveSide`、`SidedThreadGroup`、`ParallelDispatchEvent` 只有编译器起的 lambda 名字不同，做的事一样。规格不用改。
