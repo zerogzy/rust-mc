@@ -379,3 +379,24 @@ fn jar_endermen_have_a_look() {
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
 }
+
+// vanilla-extra-zombie-villager / 衣服和职业 / 样子
+#[test]
+fn jar_zombie_villagers_wear_their_job() {
+    installed(here!("jar_zombie_villagers_wear_their_job"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        // 身体、衣服、职业、几级的徽章；小的只有身体和衣服
+        for (baby, profession, tall, layers) in [(false, 0, 34.5, 2), (false, 5, 34.5, 4), (false, 11, 34.5, 3), (true, 5, 16.3, 2)] {
+            let mut m = one("zombie_villager", baby);
+            m.data_mut::<vanilla_extra::zombie::ZombieData>().expect("僵尸的字段").villager.profession = Some(profession);
+            let (f, _) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            assert!(lo.y > -0.15 && lo.y < 0.1, "幼体 {baby}：脚在 {}", lo.y);
+            assert!((hi.y * 16.0 - tall).abs() < 0.2, "幼体 {baby}：应高 {tall} 像素，是 {}", hi.y * 16.0);
+            assert_eq!(f.mobs.len(), layers, "幼体 {baby} 职业 {profession}");
+        }
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}

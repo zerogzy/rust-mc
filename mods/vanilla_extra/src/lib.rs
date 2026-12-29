@@ -20,6 +20,7 @@ pub mod skeletons;
 pub mod slime;
 pub mod spider;
 pub mod zombie;
+pub mod zombie_villager;
 
 use modapi::{AttributeSupplier, EntityKey, EntityTypeBuilder, ItemProps, ModDef, Registrar};
 
@@ -46,6 +47,7 @@ pub fn init(r: &mut Registrar) {
             spider: spider::register(r),
             stray: skeletons::stray(r),
             zombie: zombie::register(r),
+            zombie_villager: zombie_villager::register(r),
         };
         client::register(r, bow, &keys);
     });

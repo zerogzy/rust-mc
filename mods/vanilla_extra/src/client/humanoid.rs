@@ -5,7 +5,7 @@
 //! AbstractSkeletonRenderer,SkeletonRenderer,HuskRenderer,StrayRenderer,BoggedRenderer,ParchedRenderer}.java、layers/{ItemInHandLayer,SkeletonClothingLayer}.java
 //! 改动：怪物用不到的姿势（潜行、滑翔、游泳、长矛、三叉戟……）没有。
 
-use super::{RAD, armor::ArmorModels, layer, mc};
+use super::{RAD, armor::ArmorModels, layer, mc, zombie_villager};
 use modapi::client::entity::{EntityModel, EntityRenderer, EntityRendererContext, EntityRenderersRegistrar, LayerSubmit, LivingEntityRenderState};
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use modapi::client::model::{CubeListBuilder, LayerDefinition, MeshDefinition, MeshScaling, ModelPart, PartDefinition, PartPose, mth_cos, mth_sin};
@@ -250,6 +250,7 @@ struct Look {
 
 const ZOMBIE: Look = Look { name: "zombie", style: Style::Zombie, texture: "zombie/zombie", baby: Some("zombie/zombie_baby"), clothes: None, armor: "humanoid_armor" };
 const HUSK: Look = Look { name: "husk", style: Style::Zombie, texture: "zombie/husk", baby: Some("zombie/husk_baby"), clothes: None, armor: "husk_armor" };
+const ZOMBIE_VILLAGER: Look = Look { name: "zombie_villager", texture: "zombie_villager/zombie_villager", baby: Some("zombie_villager/zombie_villager_baby"), armor: "zombie_villager_armor", ..ZOMBIE };
 const SKELETON: Look = Look { name: "skeleton", style: Style::Skeleton, texture: "skeleton/skeleton", baby: None, clothes: None, armor: "humanoid_armor" };
 const STRAY: Look = Look { name: "stray", texture: "skeleton/stray", clothes: Some("skeleton/stray_overlay"), ..SKELETON };
 const BOGGED: Look = Look { name: "bogged", texture: "skeleton/bogged", clothes: Some("skeleton/bogged_overlay"), ..SKELETON };
@@ -258,7 +259,7 @@ const PARCHED: Look = Look { name: "parched", texture: "skeleton/parched", ..SKE
 /// `MeshTransformer.scaling(1.0625F)`
 pub const HUSK_SCALE: MeshScaling = MeshScaling(1.0625);
 
-fn png(path: &str) -> Identifier {
+pub(super) fn png(path: &str) -> Identifier {
     mc(&format!("textures/entity/{path}.png"))
 }
 
@@ -268,6 +269,8 @@ struct HumanoidMobRenderer {
     /// 骷髅没有幼体。
     baby: Option<HumanoidModel>,
     clothes: Option<HumanoidModel>,
+    /// 僵尸村民的衣服。
+    villager: Option<zombie_villager::Clothes>,
     armor: ArmorModels,
 }
 
@@ -275,9 +278,10 @@ impl HumanoidMobRenderer {
     fn new(ctx: &mut EntityRendererContext, look: &'static Look) -> Result<Self, String> {
         let mut model = |name: &str| Ok::<_, String>(HumanoidModel::new(ctx.bake_layer(&layer(name, "main"))?, look.style));
         let adult = model(look.name)?;
-        let baby = look.baby.map(|_| model("zombie_baby")).transpose()?;
+        let baby = look.baby.map(|_| model(if look.name == "zombie_villager" { "zombie_villager_baby" } else { "zombie_baby" })).transpose()?;
         let clothes = look.clothes.map(|_| model(&format!("{}_outer", look.name))).transpose()?;
-        Ok(Self { look, adult, baby, clothes, armor: ArmorModels::bake(ctx, look.style, look.armor)? })
+        let villager = (look.name == "zombie_villager").then(|| zombie_villager::Clothes::bake(ctx)).transpose()?;
+        Ok(Self { look, adult, baby, clothes, villager, armor: ArmorModels::bake(ctx, look.style, look.armor)? })
     }
     fn texture(&self, baby: bool) -> Identifier {
         png(self.look.baby.filter(|_| baby).unwrap_or(self.look.texture))
@@ -297,12 +301,18 @@ impl EntityRenderer for HumanoidMobRenderer {
             out.push(self.texture(true));
         }
         out.extend(self.look.clothes.map(png));
+        if self.villager.is_some() {
+            out.extend(zombie_villager::Clothes::textures());
+        }
         out.extend(super::armor::textures());
         out
     }
     fn extract_render_state(&mut self, m: &Mob, state: &mut LivingEntityRenderState, pt: f32) {
         let at = |s| m.item_by_slot(s);
         let main_hand = at(EquipmentSlot::MainHand);
+        if self.villager.is_some() {
+            zombie_villager::Clothes::extract(m, state);
+        }
         state.data.set(State {
             main_hand,
             off_hand: at(EquipmentSlot::OffHand),
@@ -334,6 +344,9 @@ impl EntityRenderer for HumanoidMobRenderer {
     fn submit_layers(&mut self, s: &LivingEntityRenderState, submit: &mut LayerSubmit) {
         let armor = s.data.get::<State>().map_or([None; 4], |d| d.armor);
         self.armor.submit(s, &armor, submit);
+        if let Some(v) = &mut self.villager {
+            v.submit(s, submit);
+        }
         if let (Some(m), Some(tex)) = (&mut self.clothes, self.look.clothes) {
             submit(m as &mut dyn EntityModel, png(tex), [1.0; 3]);
         }
@@ -371,6 +384,7 @@ impl EntityRenderer for HumanoidMobRenderer {
 pub fn register(r: &mut Registrar, k: &super::Keys) {
     r.register_layer_definition(layer("zombie", "main"), || create_body_layer(Style::Zombie));
     r.register_layer_definition(layer("zombie_baby", "main"), create_baby_zombie_layer);
+    zombie_villager::register(r);
     r.register_layer_definition(layer("husk", "main"), || create_body_layer(Style::Zombie).apply(&HUSK_SCALE));
     r.register_layer_definition(layer("skeleton", "main"), || create_body_layer(Style::Skeleton));
     r.register_layer_definition(layer("stray", "main"), || create_body_layer(Style::Skeleton));
@@ -378,7 +392,7 @@ pub fn register(r: &mut Registrar, k: &super::Keys) {
     r.register_layer_definition(layer("bogged", "main"), create_bogged_layer);
     r.register_layer_definition(layer("bogged_outer", "main"), || create_clothes_layer(0.2));
     r.register_layer_definition(layer("parched", "main"), create_parched_layer);
-    let looks = [(k.zombie, &ZOMBIE), (k.husk, &HUSK), (k.skeleton, &SKELETON), (k.stray, &STRAY), (k.bogged, &BOGGED), (k.parched, &PARCHED)];
+    let looks = [(k.zombie, &ZOMBIE), (k.husk, &HUSK), (k.zombie_villager, &ZOMBIE_VILLAGER), (k.skeleton, &SKELETON), (k.stray, &STRAY), (k.bogged, &BOGGED), (k.parched, &PARCHED)];
     for (key, look) in looks {
         r.register_entity_renderer(key, move |ctx: &mut EntityRendererContext| Ok(Box::new(HumanoidMobRenderer::new(ctx, look)?)));
     }
