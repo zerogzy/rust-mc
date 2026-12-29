@@ -129,6 +129,34 @@ pub fn install(kinds: Kinds) {
     KINDS.replace(Arc::new(kinds));
 }
 
+// ---------------- 看得见的 ----------------
+
+/// 多留几度：渲染线程录制前还会照最新的鼠标位移补一次视角（`late.rs`），快转时画面边上不能缺。
+const SPARE: f32 = 10.0;
+
+/// 画面里看得见哪些粒子。原版 `QuadParticleGroup.extractRenderState` 只画视锥里的；水里有几千个，不筛的话每帧都要全部算顶点、传给显卡。
+pub struct Sight {
+    view: glam::Mat4,
+    /// 左右、上下半个视角的正切（加了 [`SPARE`]），和把半径换算到侧面上的倍数。
+    tan: glam::Vec2,
+    k: glam::Vec2,
+}
+
+impl Sight {
+    pub fn new(cam: &gfx::Camera, aspect: f32) -> Self {
+        let half = (cam.fov_y * 0.5).tan();
+        let tan = glam::Vec2::new(half * aspect, half).map(|t| (t.atan() + SPARE.to_radians()).min(89f32.to_radians()).tan());
+        Self { view: cam.view, tan, k: tan.map(|t| (1.0 + t * t).sqrt()) }
+    }
+
+    /// `at`（相对相机）处边长一半是 `size` 的方片，有没有一点可能在画面里。
+    pub fn sees(&self, at: Vec3, size: f32) -> bool {
+        let (v, r) = (self.view.transform_vector3(at), size.abs() * std::f32::consts::SQRT_2);
+        let z = -v.z;
+        z >= -r && v.x.abs() <= z * self.tan.x + r * self.k.x && v.y.abs() <= z * self.tan.y + r * self.k.y
+    }
+}
+
 // ---------------- 世界里的粒子 ----------------
 
 struct Live {
@@ -254,17 +282,20 @@ impl Particles {
         self.list.iter().filter_map(|l| Some((self.kinds.as_ref()?.list[l.kind].id, &l.p)))
     }
 
-    /// 生成顶点（相对相机）。`light` 返回一个位置的 [天空光, 方块光]，0..1；`cam_q` 是相机的旋转。
-    pub fn emit(&self, out: &mut Verts, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, light: impl Fn(DVec3) -> [f32; 2]) {
+    /// 生成看得见的那些的顶点（相对相机）。`light` 返回一个位置的 [天空光, 方块光]，0..1；`cam_q` 是相机的旋转。
+    pub fn emit(&self, out: &mut Verts, sight: &Sight, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, light: impl Fn(DVec3) -> [f32; 2]) {
         let Some(kinds) = &self.kinds else { return };
         for Live { kind, p } in &self.list {
             let k = &kinds.list[*kind];
             if p.hidden || k.sprites.is_empty() {
                 continue;
             }
-            let (layer, [u, v]) = k.sprites[p.sprite_index(k.sprites.len())];
             let center = (p.old.lerp(p.pos, pt as f64) - cam_pos).as_vec3();
             let size = k.provider.quad_size(p, pt);
+            if !sight.sees(center, size) {
+                continue;
+            }
+            let (layer, [u, v]) = k.sprites[p.sprite_index(k.sprites.len())];
             let face = if k.provider.lies_flat() { glam::Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2) } else { cam_q };
             let normal = (face * Vec3::Z).to_array();
             let (sin, cos) = (p.o_roll + (p.roll - p.o_roll) * pt).sin_cos();
@@ -277,6 +308,66 @@ impl Particles {
             let q = [vert(corner(1.0, -1.0), [0.0, v]), vert(corner(1.0, 1.0), [0.0, 0.0]), vert(corner(-1.0, 1.0), [u, 0.0]), vert(corner(-1.0, -1.0), [u, v])];
             let list = if p.translucent || p.alpha < 1.0 { &mut out.glass } else { &mut out.solid };
             list.extend([0, 1, 2, 2, 3, 0].map(|i| q[i]));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entities::{Kind, World};
+    use crate::game::drops::Rng;
+
+    const ASPECT: f32 = 16.0 / 9.0;
+
+    /// 朝 (偏航, 俯仰) 看，上下视角 70 度。
+    fn camera(yaw: f32, pitch: f32) -> gfx::Camera {
+        let view = glam::Mat4::from_quat(crate::late::rotation(yaw, pitch, 0.0)).transpose();
+        gfx::Camera { block: IVec3::ZERO, frac: Vec3::ZERO, view, fov_y: 70f32.to_radians() }
+    }
+
+    /// 方片有一个角在画面里的，一个都不能少；镜头在录制前又转了几度也不能少。
+    #[test]
+    fn nothing_on_screen_is_skipped() {
+        let mut r = Rng::new(7);
+        let mut shown = 0;
+        for i in 0..200_000 {
+            let (yaw, pitch) = (r.f() * 360.0, r.f() * 180.0 - 90.0);
+            let cam = camera(yaw, pitch);
+            let sight = Sight::new(&cam, ASPECT);
+            let at = (Vec3::new(r.f(), r.f(), r.f()) * 2.0 - 1.0) * if i % 2 == 0 { 32.0 } else { 2.0 };
+            let size = r.f();
+            let late = camera(yaw + r.f() * 6.0 - 3.0, (pitch + r.f() * 6.0 - 3.0).clamp(-90.0, 90.0));
+            let q = glam::Quat::from_mat4(&cam.view).conjugate();
+            let on = [&cam, &late].iter().any(|c| {
+                let m = c.view_proj(ASPECT);
+                [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].iter().any(|&(x, y)| {
+                    let p = m * (at + q * Vec3::new(x, y, 0.0) * size).extend(1.0);
+                    p.w > 0.05 && p.x.abs() <= p.w && p.y.abs() <= p.w
+                })
+            });
+            shown += on as u32;
+            assert!(!on || sight.sees(at, size), "偏航 {yaw} 俯仰 {pitch}：{at} 大小 {size} 在画面里，却没画");
+        }
+        assert!(shown > 10_000, "前提：抽到的有不少在画面里，实际 {shown}");
+    }
+
+    /// 玩家四周 32 格里撒满（水里就是这样），只给看得见的那些算顶点。
+    #[test]
+    fn only_particles_in_view_are_built() {
+        let mut w = World::new();
+        let n = 4000;
+        for _ in 0..n {
+            let at = DVec3::new(w.rng.d(), w.rng.d(), w.rng.d()) * 64.0 - 32.0;
+            let p = w.make(Kind::Block, at, DVec3::ZERO, [1.0; 3]);
+            w.particles.push(p);
+        }
+        for pitch in [0.0, 90.0] {
+            let cam = camera(30.0, pitch);
+            let mut out = Verts::default();
+            w.emit(&[], &mut out, &Sight::new(&cam, ASPECT), DVec3::ZERO, 0.0, glam::Quat::IDENTITY, DVec3::ZERO, |_, _, _| (15, 0));
+            let built = out.solid.len() / 6;
+            assert!((n / 10..n * 35 / 100).contains(&built), "俯仰 {pitch}：{n} 个里算了 {built} 个");
         }
     }
 }

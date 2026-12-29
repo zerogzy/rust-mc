@@ -186,6 +186,8 @@ pub(crate) struct Plan {
     new: bool,
     /// 跑分没给位置：镜头离地面多高。
     eye: Option<f64>,
+    /// `--bench-view`：站到哪由它找（bench_view.rs）。
+    view: Option<String>,
     /// 面板上的倍速、停不停。
     pace: (f64, bool),
 }
@@ -208,12 +210,16 @@ impl Plan {
     #[cfg(test)]
     pub(crate) fn plain(opening: Opening) -> Plan {
         let lan = Lan::new(server::LanOptions::new(opening.me.clone(), String::new()));
-        Plan { opening, lan, dir: None, new: true, eye: None, pace: (1.0, false) }
+        Plan { opening, lan, dir: None, new: true, eye: None, view: None, pace: (1.0, false) }
     }
 
     /// 开世界，等到知道玩家在哪。大的世界要几秒。
     pub(crate) fn open(self) -> Result<Ready, String> {
-        let Plan { opening, lan, dir, new, eye, pace } = self;
+        let Plan { mut opening, lan, dir, new, eye, view, pace } = self;
+        if let Some(view) = view {
+            // 开世界以前就定好：开了再传送，要等那边的区块生成完客户端才知道，加载、跑分已经在老地方开始了
+            opening.place = Place::Bench(crate::bench_view::place(&opening, &view)?);
+        }
         let Started { server, mut connection, extras, terrain, seed, name } = IntegratedServer::start(opening)?;
         if let Some(eye) = eye {
             // 镜头放在地面上方
@@ -404,7 +410,8 @@ impl App {
             lan,
             dir: dir.map(str::to_string),
             new: new.is_some(),
-            eye: (bench && self.args.start.is_none()).then_some(self.args.eye),
+            eye: (bench && self.args.start.is_none() && self.args.bench_view.is_none()).then_some(self.args.eye),
+            view: self.args.bench_view.clone().filter(|_| self.args.start.is_none()),
             // 面板上的倍速换世界不变
             pace: (self.camera.game.time.speed, self.args.time.is_some()), // 权威的那一份
         })
