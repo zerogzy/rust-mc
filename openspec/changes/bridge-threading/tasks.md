@@ -4,7 +4,7 @@
 
 开工的前提：`parallel-tick` 已经合回 main（`dedicated.rs`、`step.rs` 改的是同一处）；现在客户端多走一遍每刻事件的 bug 已经在 `fix/` 分支上修掉。
 
-第 1～4 组的场景测试是主代理和实现一起写的，没有派子代理，也没有先看它们因为没有实现而失败；补救是在自查（1.5、2.5、3.4、4.4）里各做一遍变异检查。
+第 1～4 组的场景测试是主代理和实现一起写的，没有派子代理，也没有先看它们因为没有实现而失败；补救是在自查（1.5、2.5、3.4、4.4）里各做一遍变异检查。第 5 组也是主代理自己写的，先看它们因为没有实现而失败，再写实现，自查（5.5）里照样做变异检查。
 
 场景测试都不读本机的模组 jar，测试模组在 `crates/jvmbridge/testmod/` 里现编。
 
@@ -36,14 +36,14 @@
 - [x] 4.1 派子代理写场景测试：`别的线程读写世界` 三个、`别的线程大片地读`、`互相等住要说出来`、`后台线程池` 两个（「占满了」也放 jvmbridge：要装测试模组，用真的单人服务端；世界是超平坦，原版地形要本机的官方 jar，新的列一样由引擎的后台线程编）。验证：能编译，因为没有实现而失败。
 - [x] 4.2 实现 D4：先一格一等，通过前三个场景，再加区段副本。验证：「找矿」通过，`review.md` 里记下加副本前后的耗时。
 - [x] 4.3 实现 D8 和 D9 里看着的线程。验证：本组场景全部通过。
-- [ ] 4.4 自查。验证：问题已改掉。
+- [x] 4.4 自查。验证：问题已改掉。
 
 ## 5. 每刻事件、启动阶段、网络线程
 
 - [x] 5.1 拿 26.3 的 FML 对一次 `DeferredWorkQueue`、`EffectiveSide`。验证：`review.md` 里写明版本和有没有出入；有出入先单独提交规格修改。
-- [ ] 5.2 派子代理写场景测试：`compat-bridge-events` 新加的三个场景、`compat-bridge-payloads` 新加的两个。验证：能编译，因为没有实现而失败。
-- [ ] 5.3 引擎加四个事件点，桥接上，去掉 `Events.tick()` 里一口气发六个的写法。验证：`compat-bridge-events` 的每刻场景通过，`cargo test -p game` 通过。
-- [ ] 5.4 启动阶段的 `enqueueWork` 排队，`executesOn(NETWORK)` 走网络线程。验证：`compat-bridge-events`、`compat-bridge-payloads` 的全部场景通过。
+- [x] 5.2 派子代理写场景测试：`compat-bridge-events` 新加的三个场景、`compat-bridge-payloads` 新加的两个。验证：能编译，因为没有实现而失败。
+- [x] 5.3 引擎加四个事件点，桥接上，去掉 `Events.tick()` 里一口气发六个的写法。验证：`compat-bridge-events` 的每刻场景通过，`cargo test -p game` 通过。
+- [x] 5.4 启动阶段的 `enqueueWork` 排队，`executesOn(NETWORK)` 走网络线程。验证：`compat-bridge-events`、`compat-bridge-payloads` 的全部场景通过。
 - [ ] 5.5 自查，提交后派只读子代理对照 `PayloadRegistrar`、`MainThreadPayloadHandler`、`IPayloadContext`、`MinecraftServer.tickServer`、`tickChildren`。验证：`review.md` 里有对照意见和处理。
 
 ## 6. 两把锁，量代价
