@@ -83,12 +83,7 @@ fn bookkeeping(r: &mut Registrar) {
     });
     crate::ticks::listen(r);
     crate::seat::listen(r);
-    r.on::<PlayerTick>(Prio::First, |ev, _| {
-        if !people::following() {
-            LAST_TICK.store(ev.tick, Ordering::Relaxed);
-        }
-        people::tick(ev.tick);
-    });
+    r.on::<PlayerTick>(Prio::First, |ev, _| people::tick(ev.tick));
     r.on::<PlayerClone>(Prio::First, |ev, _| {
         if !people::following() {
             people::replace_later(ev.original_pos);

@@ -39,6 +39,8 @@ pub fn listen(r: &mut Registrar) {
         if !people::ticks_world() {
             return;
         }
+        // 事件里问不到世界，`getGameTime` 用它；世界走的时候才加 1
+        context::LAST_TICK.store(cx.edits.lv.time, Ordering::Relaxed);
         if at == Moment::ServerPre {
             COUNT.fetch_add(1, Ordering::Relaxed);
         }

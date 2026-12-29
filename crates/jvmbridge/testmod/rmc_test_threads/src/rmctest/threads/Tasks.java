@@ -38,6 +38,8 @@ final class Tasks {
             noClient();
         } else if (b == Blocks.SAND) {
             swallowed(server);
+        } else if (b == Blocks.GLASS) {
+            ThreadsMod.say("time " + server.overworld().getGameTime());
         }
     }
 

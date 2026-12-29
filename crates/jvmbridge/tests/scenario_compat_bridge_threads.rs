@@ -235,6 +235,17 @@ fn leaving_drops_the_clients_tasks() {
     });
     assert_eq!(ran.join().expect("客户端线程不该出错"), 3);
 }
+
+// 事件里问的 `getGameTime` 和世界的一样：读档以后不是从 0 数的（compat-bridge-events / 每刻和延后执行）
+#[test]
+fn events_see_the_worlds_time() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.g.lv.time = 100_000;
+    t.ticks(3);
+    assert_eq!(t.g.lv.time, 100_003, "前提：走了 3 刻");
+    assert_eq!(t.ask("glass"), ["time 100003"]);
+}
 // compat-bridge-threads / 服务器停了以后交任务 / 停了以后
 #[test]
 fn after_the_server_stops() {
