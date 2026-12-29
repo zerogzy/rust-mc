@@ -19,6 +19,8 @@ use world::blocks::{Builder, ItemProps};
 
 /// 引擎的刷怪蛋物品页（`world::blocks` 建页时把 `_spawn_egg` 结尾的放进第 9 页）。
 const SPAWN_EGG_TAB: usize = 9;
+/// 引擎的战斗用品页（图标是钻石剑的那一页）。
+const COMBAT_TAB: usize = 6;
 
 /// 这次初始化里注册的实体类型和相关登记，`build` 结束时检查、换算（`Registrar` 的字段）。
 #[derive(Default)]
@@ -50,6 +52,11 @@ impl Registrar<'_> {
         let Some(id) = self.own_id("实体类型", path) else { return EntityKey::NONE };
         if self.entities.types.iter().any(|t| t.id == id) {
             self.errors.push(format!("模组 {}：实体类型 {id} 注册了两次", self.mod_id));
+            return EntityKey::NONE;
+        }
+        // 指明 `minecraft` 时会撞上引擎原有的那几种（vanilla-extra-mobs design.md D2）
+        if id.namespace() == "minecraft" && Kind::named(id.path()).is_some_and(|k| k.is_builtin()) {
+            self.errors.push(format!("模组 {}：实体类型 {id} 引擎已经有了", self.mod_id));
             return EntityKey::NONE;
         }
         let n = self.entities.types.len();
@@ -109,6 +116,17 @@ impl Registrar<'_> {
             self.errors.push(format!("模组 {}：{e}", self.mod_id));
         }
         self.entities.tab_eggs.push(item);
+    }
+
+    /// 把原版的物品加到"战斗用品"页的末尾（`CreativeModeTabs.COMBAT`；补原版缺的内容用，vanilla-extra-mobs design.md D2）。
+    /// 模组自己的物品用 [`Self::creative_tab`]。
+    pub fn combat_tab_accept(&mut self, item: ItemKey) {
+        if item == ItemKey::NONE {
+            return; // 物品没注册成，错误已经记了
+        }
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).append_to_tab(COMBAT_TAB, item.item) {
+            self.errors.push(format!("模组 {}：{e}", self.mod_id));
+        }
     }
 
     /// 登记群系修改器类型 `<模组 id>:<path>`：修改器文件的 `type` 是它的，交给 `f`（design.md D11）。
@@ -381,7 +399,7 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier, find: &dyn
         // 叫声（design.md D12）：音量 1.0（`getSoundVolume` 的默认），没有脚步声；用引擎自带行为的照它填的
         voice: {
             let s = t.builder.class.sounds;
-            let v = if class.wild.is_some() { base.voice } else { Voice { step: "", volume: 1.0, ..base.voice } };
+            let v = if class.wild.is_some() { base.voice } else { Voice { step: class.step_sound, volume: 1.0, ..base.voice } };
             Voice { idle: s.ambient, hurt: s.hurt, death: s.death, baby_idle: s.baby_ambient, ..v }
         },
         ..base
@@ -415,7 +433,8 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier, find: &dyn
         }
     }
     // 按花色挑表的，表名跟着这一只变，这里看不出缺不缺
-    if class.wild.is_none_or(|w| w.loot.is_none()) && !has_loot_table(&t.id) {
+    // 注册到 `minecraft` 的从官方 jar 读，缺不缺由 `loot::official` 说
+    if t.id.namespace() != "minecraft" && class.wild.is_none_or(|w| w.loot.is_none()) && !has_loot_table(&t.id) {
         let warn = format!("模组 {}：实体类型 {} 登记了要掉落，但模组 jar 里没有它的战利品表 data/{}/loot_table/entities/{}.json，什么都不掉", t.mod_id, t.id, t.id.namespace(), t.id.path());
         match &class.drop_loot {
             DropLoot::Always(true) => world::log::warn(warn),

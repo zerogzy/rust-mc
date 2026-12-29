@@ -24,6 +24,7 @@ use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use sim::gamerules::Difficulty;
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
+use sim::mob::monster::EquipmentSlot;
 use sim::mob::{Mob, Tie, bee};
 use sim::things::{Frame, Stand};
 use std::collections::{HashMap, HashSet};
@@ -631,6 +632,9 @@ pub struct WorldData {
     mobs: Option<Vec<MobData>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hives: Vec<HiveData>,
+    /// 每个区块有人待过几刻（`InhabitedTime`），按区块坐标排；没有的是 0。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inhabited: Vec<([i32; 2], u64)>,
     /// 原版命令的数据：记分板、标签、存储、排期（`vanilla_commands::save`）；没有这一项的旧存档是空的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<serde_json::Value>,
@@ -767,6 +771,19 @@ struct MobData {
     /// 改过的属性基础值。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bases: Vec<(String, f64)>,
+    /// 还要烧几刻（原版的 `Fire`）。
+    #[serde(default, skip_serializing_if = "not_burning")]
+    fire: i16,
+    /// 手里、身上的东西：(哪一格, 东西)（原版的 `equipment`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    equipment: Vec<(String, Item)>,
+    /// 这几件死了掉出来的机会（原版的 `drop_chances`）：(哪一格, 机会)，和平常一样的不写。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    drop_chances: Vec<(String, f32)>,
+}
+
+fn not_burning(fire: &i16) -> bool {
+    *fire <= 0
 }
 
 impl PlayerData {
@@ -903,6 +920,8 @@ impl WorldData {
             .map(|(p, h)| HiveData::of(*p, h))
             .collect();
         hives.sort_by_key(|h| h.pos);
+        let mut inhabited: Vec<([i32; 2], u64)> = mobs.inhabited.iter().map(|(&(x, z), &n)| ([x, z], n)).collect();
+        inhabited.sort_unstable();
         let mobs = alive
             .iter()
             .map(|m| MobData { leash: m.leash.and_then(tie), on: (m.on != 0).then(|| alive.iter().position(|o| o.id == m.on)).flatten().map(|i| i as u32), ..MobData::of(m) })
@@ -915,7 +934,7 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, singleplayer_uuid: None, player: Some(player), drops, level, mobs: Some(mobs), hives, commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }
+        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, singleplayer_uuid: None, player: Some(player), drops, level, mobs: Some(mobs), hives, inhabited, commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }
     }
 
     /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。
@@ -960,6 +979,7 @@ impl WorldData {
 
     /// 放回生物、蜂箱。返回存档里每只生物现在的编号；种类没注册、丢掉的是 `u32::MAX`。
     pub fn restore_mobs(&self, mobs: &mut sim::mob::Mobs) -> Vec<u32> {
+        mobs.inhabited = self.inhabited.iter().map(|&([x, z], n)| ((x, z), n)).collect();
         for h in &self.hives {
             mobs.hives.insert(h.pos.into(), h.back());
         }
@@ -988,7 +1008,10 @@ impl MobData {
     fn of(m: &Mob) -> Self {
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
         let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases } = m.save_ext();
-        MobData { attachments, mod_data, modifiers, bases, effects, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
+        let plain = sim::mob::monster::DropChances::default();
+        let drop_chances = EquipmentSlot::ALL.into_iter().zip(m.drop_chances().0).zip(plain.0).filter(|((_, c), p)| c != p).map(|((s, c), _)| (s.name().to_string(), c)).collect();
+        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, effects, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1015,6 +1038,17 @@ impl MobData {
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
             m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone() }, hooks);
+            m.fire = d.fire;
+            for (slot, chance) in &d.drop_chances {
+                if let Some(s) = EquipmentSlot::named(slot) {
+                    m.set_drop_chance(s, *chance);
+                }
+            }
+            for (slot, item) in &d.equipment {
+                if let Some(s) = EquipmentSlot::named(slot) {
+                    m.set_item_slot(s, unpack(&Some(item.clone())));
+                }
+            }
             Some(m)
         }
     }
@@ -1764,6 +1798,42 @@ mod tests {
         copy_sample("save-unknown", &root, "u");
         assert_eq!(region_names(&root, "u").len(), 3);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    // monsters / 着火 / 存档读回；monsters / 手里的东西 / 存档读回
+    #[test]
+    fn mob_fire_and_gear_round_trip() {
+        use sim::mob::Kind;
+        let mut mobs = sim::mob::Mobs::new(1);
+        let id = mobs.spawn(Kind::Cow, glam::DVec3::new(0.5, 64.0, 0.5), false, false);
+        let plain = serde_json::to_value(MobData::of(mobs.get(id).unwrap())).unwrap();
+        assert!(plain.get("fire").is_none() && plain.get("equipment").is_none() && plain.get("drop_chances").is_none(), "平常的不写：{plain}");
+        let m = mobs.get_mut(id).unwrap();
+        m.ignite(100);
+        m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("iron_sword", 1));
+        m.set_drop_chance(EquipmentSlot::MainHand, 2.0);
+        let text = serde_json::to_string(&MobData::of(m)).unwrap();
+        let back = MobData::back(&serde_json::from_str(&text).unwrap(), mobs.hooks()).unwrap();
+        assert_eq!(back.fire, 100);
+        assert_eq!(back.item_by_slot(EquipmentSlot::MainHand).map(|s| s.name()), Some("iron_sword"));
+        assert_eq!(back.item_by_slot(EquipmentSlot::OffHand), None);
+        assert_eq!(back.drop_chances().0, mobs.get(id).unwrap().drop_chances().0);
+        assert_eq!(back.drop_chances().0[EquipmentSlot::MainHand as usize], 2.0);
+    }
+
+    // monsters / 区域难度 / 随存档
+    #[test]
+    fn inhabited_time_round_trip() {
+        let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        let save = |mobs: &sim::mob::Mobs| serde_json::to_value(WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), mobs)).unwrap();
+        let mut mobs = sim::mob::Mobs::new(1);
+        assert!(save(&mobs).get("inhabited").is_none(), "没人待过的不写");
+        mobs.inhabited = [((-3, 5), 3_600_000), ((0, 0), 7)].into();
+        let w: WorldData = serde_json::from_value(save(&mobs)).unwrap();
+        let mut back = sim::mob::Mobs::new(1);
+        back.inhabited.insert((9, 9), 1);
+        w.restore_mobs(&mut back);
+        assert_eq!(back.inhabited, mobs.inhabited);
     }
 
     #[test]

@@ -216,10 +216,25 @@ fn result(v: &Value) -> Result<(String, u64), Fail> {
     Ok((id.to_string(), count))
 }
 
+/// 注册到 `minecraft` 的模组物品的合成，从官方 jar 读和物品同名的那一条（vanilla-extra-mobs design.md D14）。
+fn official() -> Vec<(String, String, Vec<u8>)> {
+    let r = reg();
+    let names: Vec<&str> = r.items[r.vanilla_items..].iter().filter(|i| i.ident.namespace() == "minecraft").map(|i| i.ident.path()).collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let files: Vec<String> = names.iter().map(|n| format!("data/minecraft/recipe/{n}.json")).collect();
+    let Some(found) = modjar::read_official(&files) else {
+        warn(format!("读不到官方 jar，{} 种原版物品合成不了", names.len()));
+        return Vec::new();
+    };
+    names.iter().zip(found).filter_map(|(n, b)| Some((format!("minecraft:{n}"), "官方 jar".to_string(), b?))).collect()
+}
+
 fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Extra) {
-    for f in jars.data_files("recipe") {
-        let name = format!("{}:{}", f.namespace, f.path);
-        let Some(v) = parse(&f.bytes, &format!("配方 {name}"), &f.jar) else { continue };
+    let files = jars.data_files("recipe").into_iter().map(|f| (format!("{}:{}", f.namespace, f.path), f.jar, f.bytes));
+    for (name, jar, bytes) in official().into_iter().chain(files) {
+        let Some(v) = parse(&bytes, &format!("配方 {name}"), &jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
         if let Err(e) = no_conditions(&v) {
             warn(format!("配方 {name}（{ty}）用了不支持的 {e}，跳过"));

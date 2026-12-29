@@ -9,11 +9,14 @@
 
 pub(super) mod ctx;
 mod goals;
+mod hunt;
 mod selector;
 
 pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
 /// 照登记的一条建一份跑起来的（包着内置 Goal 的自定义 Goal 用，compat-bridge-4 design.md D4）。
 pub use goals::build as build_goal;
+pub use goals::{MeleeAttackGoal, NearestAttackableTargetGoal};
+pub use hunt::{RangedBowAttackGoal, bow_power_for_time};
 pub use selector::{GoalSelector, RunningGoal};
 
 use super::types::{self, EntityClass};
@@ -127,12 +130,19 @@ impl Mob {
 impl Mobs {
     /// 模组类型的一刻（`Mob.serverAiStep`）：目标选择器、行为选择器、转头。`m` 是拿出来单独算的那只，活着才调。
     pub(super) fn ai_step(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
+        // 怪物的小的不会长大（`Monster` 不是 `AgeableMob`）
+        let age = m.age;
         self.mature(m, 1);
+        if super::monster(m.kind) {
+            m.age = age;
+            self.monster_step(w, m);
+        }
         self.ambient(m, 1, d2);
         let Some(class) = types::get(m.kind).map(|t| &t.builder.class) else { return };
         let (id, near) = (m.id, self.players.iter().any(|p| p.seen && p.pos.distance_squared(m.pos) < 32.0 * 32.0));
         let e = m.ext_mut();
         e.tick_count += 1;
+        e.using += 1;
         // Mob.checkDespawn、serverAiStep
         e.no_action = if near { 0 } else { e.no_action.saturating_add(1) };
         let now = e.tick_count;
@@ -143,6 +153,12 @@ impl Mobs {
         }
         let mut brain = e.brain.take().unwrap_or_else(|| Box::new(Brain::new(class)));
         let view = Dyn(w.0);
+        if let Some(f) = class.tick {
+            f(&mut GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE });
+            if m.death != 0 {
+                return;
+            }
+        }
         let mut c = GoalCtx { mobs: self, w: Land(&view), env, m, disabled: brain.disabled };
         if now <= 1 || (now as u64 + id as u64) % 2 == 0 {
             brain.targets.tick(&mut c);
@@ -165,6 +181,24 @@ impl Mobs {
         e.look = look.filter(|l| l.1 > 1).map(|(p, n)| (p, n - 1));
         let (yaw, pitch) = look.map_or((m.yaw, 0.0), |(p, _)| super::brain::facing(p - ctx::eye_of(m)));
         self.face(m, yaw, pitch, 1);
+    }
+
+    /// 实体类重写的 `hurtServer`（vanilla-extra-mobs design.md D13）：第 `i` 只刚受了伤。
+    pub(super) fn class_hurt(&mut self, v: &dyn View, i: usize, cause: crate::vitals::Cause, by: u32) {
+        if types::get(self.list[i].kind).is_none_or(|t| t.builder.class.hurt_server.is_none()) {
+            return;
+        }
+        let mut m = self.take_shell(i);
+        self.class_hurt_taken(v, &mut m, cause, by);
+        self.list[i] = m;
+    }
+
+    /// 同上，`m` 已经从 `list` 里拿出来了。
+    pub(super) fn class_hurt_taken(&mut self, v: &dyn View, m: &mut Mob, cause: crate::vitals::Cause, by: u32) {
+        let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.hurt_server) else { return };
+        let Some(env) = self.players.first().copied() else { return };
+        let view = Dyn(v);
+        f(&mut GoalCtx { mobs: self, w: Land(&view), env: &env, m, disabled: Flags::NONE }, cause, hunt::attacker(by));
     }
 
     /// 实体类重写的 `aiStep`，这一刻走完以后调（design.md D6）。

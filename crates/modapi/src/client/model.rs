@@ -81,8 +81,8 @@ pub struct CubeDefinition {
     pub origin: [f32; 3],
     /// 宽、高、深（像素）。
     pub size: [f32; 3],
-    /// `CubeDeformation`：各方向往外长多少。
-    pub grow: f32,
+    /// `CubeDeformation(growX, growY, growZ)`：各方向往外长多少。
+    pub grow: [f32; 3],
     pub mirror: bool,
 }
 
@@ -116,7 +116,12 @@ impl CubeListBuilder {
     }
     /// `addBox(x0, y0, z0, w, h, d, new CubeDeformation(grow))`。
     #[allow(clippy::too_many_arguments)]
-    pub fn add_box_grown(mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, grow: f32) -> Self {
+    pub fn add_box_grown(self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, grow: f32) -> Self {
+        self.add_box_deformed(x, y, z, w, h, d, [grow; 3])
+    }
+    /// `addBox(x0, y0, z0, w, h, d, new CubeDeformation(growX, growY, growZ))`。
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_box_deformed(mut self, x: f32, y: f32, z: f32, w: f32, h: f32, d: f32, grow: [f32; 3]) -> Self {
         self.cubes.push(CubeDefinition { tex: self.tex, origin: [x, y, z], size: [w, h, d], grow, mirror: self.mirror });
         self
     }
@@ -314,14 +319,21 @@ fn bake_part(def: &PartDefinition, faces: &mut Vec<u8>, next: &mut usize) -> Mod
     ModelPart::new(def.pose, def.cubes.clone(), children)
 }
 
-/// `ModelPart.Cube` 的构造（6 个面都要，`visibleFaces` 是全部方向）：一个面 4 个顶点，各写坐标、UV（像素，不除贴图尺寸）、
-/// 法线（×127 取整）、骨头号。
-fn cube_faces(c: &CubeDefinition, bone: usize, out: &mut Vec<u8>) {
+/// 一个方块的六个面：四个顶点的坐标和 UV（都是像素，零件自己的坐标系），照 [`cube_faces`] 的顺序。
+pub fn cube_polygons(c: &CubeDefinition) -> [([[f32; 3]; 4], [[f32; 2]; 4]); 6] {
+    polygons(c).map(|(v, _)| (v.map(|p| p.0), v.map(|p| p.1)))
+}
+
+/// 六个面：四个顶点（坐标、UV）和法线。
+type Polygon = ([([f32; 3], [f32; 2]); 4], [i8; 3]);
+
+/// `ModelPart.Cube` 的构造（6 个面都要，`visibleFaces` 是全部方向）。
+fn polygons(c: &CubeDefinition) -> [Polygon; 6] {
     let [x, y, z] = c.origin;
     let [w, h, d] = c.size;
-    let g = c.grow;
-    let (mut x0, y0, z0) = (x - g, y - g, z - g);
-    let (mut x1, y1, z1) = (x + w + g, y + h + g, z + d + g);
+    let [gx, gy, gz] = c.grow;
+    let (mut x0, y0, z0) = (x - gx, y - gy, z - gz);
+    let (mut x1, y1, z1) = (x + w + gx, y + h + gy, z + d + gz);
     if c.mirror {
         std::mem::swap(&mut x0, &mut x1);
     }
@@ -353,13 +365,20 @@ fn cube_faces(c: &CubeDefinition, bone: usize, out: &mut Vec<u8>) {
         ([l1, t1, t2, l2], u2, v1, u3, v2, [1, 0, 0]),
         ([l0, l1, l2, l3], u3, v1, u4, v2, [0, 0, 1]),
     ];
-    for (p, pu0, pv0, pu1, pv1, n) in polys {
+    polys.map(|(p, pu0, pv0, pu1, pv1, n)| {
         // `Polygon`：镜像时 X 轴的朝向反过来，四个顶点倒序（UV 跟着顶点走）。
         let n = if c.mirror { [-n[0], n[1], n[2]] } else { n };
         let mut verts = [(p[0], [pu1, pv0]), (p[1], [pu0, pv0]), (p[2], [pu0, pv1]), (p[3], [pu1, pv1])];
         if c.mirror {
             verts.reverse();
         }
+        (verts, n)
+    })
+}
+
+/// 一个面 4 个顶点，各写坐标、UV（像素，不除贴图尺寸）、法线（×127 取整）、骨头号。
+fn cube_faces(c: &CubeDefinition, bone: usize, out: &mut Vec<u8>) {
+    for (verts, n) in polygons(c) {
         for (pos, uv) in verts {
             for k in pos.into_iter().chain(uv) {
                 out.extend_from_slice(&k.to_le_bytes());

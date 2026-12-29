@@ -44,6 +44,8 @@ pub enum Cause {
     WallSlide,
     /// 被动物打的。
     Mob(crate::mob::Kind),
+    /// 被哪种生物射的箭打中（arrow）。
+    Arrow(crate::mob::Kind),
     /// 碰到沉浸工程带电的裸线（immersiveengineering:wire_shock）。
     WireShock,
     /// 掉进沉浸工程的粉碎机（immersiveengineering:crushed）。
@@ -101,6 +103,7 @@ impl Cause {
             Cause::Fan => "refurbished_furniture.ceiling_fan",
             Cause::WallSlide => "parcool.wall_slide",
             Cause::Mob(_) => "mob",
+            Cause::Arrow(_) => "arrow",
             Cause::WireShock => "ieWireShock",
             Cause::Crushed => "ieCrushed",
             Cause::Sawmill => "ieSawmill",
@@ -141,6 +144,7 @@ impl Cause {
             Cause::WallSlide => "parcool:wall_slide",
             Cause::Mob(crate::mob::Kind::Bee) => "minecraft:sting",
             Cause::Mob(_) => "minecraft:mob_attack",
+            Cause::Arrow(_) => "minecraft:arrow",
             Cause::WireShock => "immersiveengineering:wire_shock",
             Cause::Crushed => "immersiveengineering:crushed",
             Cause::Sawmill => "immersiveengineering:sawmill",
@@ -158,7 +162,7 @@ impl Cause {
 
     fn exhaustion(self) -> f32 {
         match self {
-            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
+            Cause::Lava | Cause::InFire | Cause::Cactus | Cause::BerryBush | Cause::Anvil | Cause::Explosion | Cause::Lightning | Cause::Firework | Cause::Fan | Cause::Mob(_) | Cause::Arrow(_) | Cause::WireShock | Cause::Crushed | Cause::Sawmill | Cause::RazorWire | Cause::RazorShock | Cause::Flarestack | Cause::HotFloor | Cause::Fusion | Cause::PlayerAttack => 0.1,
             Cause::Typed(t) => t.ty.exhaustion,
             _ => 0.0,
         }
@@ -846,7 +850,8 @@ impl Player {
         self.hurt_in(view, Cause::Flarestack, damage);
     }
 
-    fn ignite(&mut self, ticks: i32) {
+    /// 点着：烧得更久才改。
+    pub fn ignite(&mut self, ticks: i32) {
         // LivingEntity.igniteForTicks
         let ticks = self.vitals.attribute(attribute::BURNING_TIME, 0.0, 1.0).map_or(ticks, |k| (ticks as f64 * k).ceil() as i32);
         self.vitals.fire = self.vitals.fire.max(ticks);

@@ -405,6 +405,10 @@ fn goal_text(g: Goal) -> (&'static str, String) {
         Goal::RandomStroll { speed } => ("RandomStroll", format!("速度 {}", f32_text(speed))),
         Goal::LookAtPlayer { distance } => ("LookAtPlayer", format!("多远 {}", f32_text(distance))),
         Goal::RandomLookAround => ("RandomLookAround", NONE.into()),
+        Goal::WaterAvoidingRandomStroll { speed } => ("WaterAvoidingRandomStroll", format!("速度 {}", f64_text(speed))),
+        Goal::RestrictSun => ("RestrictSun", NONE.into()),
+        Goal::FleeSun { speed } => ("FleeSun", format!("速度 {}", f64_text(speed))),
+        Goal::LeapAtTarget { yd } => ("LeapAtTarget", format!("往上 {}", f64_text(yd))),
         Goal::MeleeAttack { speed, follow_even_if_not_seen } => ("MeleeAttack", format!("速度 {}，看不见也追 {follow_even_if_not_seen}", f64_text(speed))),
         Goal::NearestAttackableTarget { target, must_see } => ("NearestAttackableTarget", format!("目标 {target}，要看得见 {must_see}")),
         Goal::HurtByTarget { ignore, alert_others } => ("HurtByTarget", format!("不理 {}，叫上同伴 {alert_others}", sorted(ignore))),
@@ -806,7 +810,7 @@ fn waddles_model_layers_match_port() {
                         c.tex[1],
                         c.origin.map(f32_text).join(","),
                         c.size.map(f32_text).join(","),
-                        f32_text(c.grow),
+                        c.grow.map(f32_text).join(","),
                         c.mirror
                     );
                     line(&mut out, &name, &format!("零件 {path} 的第 {i} 个方块"), &text);

@@ -52,7 +52,7 @@ static ALL: LazyLock<Vec<Source>> = LazyLock::new(|| {
             }
             "box" => {
                 let [u, v, x, y, z, w, h, d, grow, mirror] = nums(&w[1..]);
-                let c = CubeDefinition { tex: [u as i32, v as i32], origin: [x, y, z], size: [w, h, d], grow, mirror: mirror != 0.0 };
+                let c = CubeDefinition { tex: [u as i32, v as i32], origin: [x, y, z], size: [w, h, d], grow: [grow; 3], mirror: mirror != 0.0 };
                 s.parts.last_mut().expect("方块前面应有零件").cubes.push(c);
             }
             "pose" => s.poses.push((w[1], Vec::new())),

@@ -480,7 +480,11 @@ impl Entities {
             (Class::Mob, id) => self.mobs.put(Mob::replica(id, Kind::from_index(p.ty as usize), pos, p.y_rot, p.y_head_rot, p.x_rot), body, blank()),
             // 是什么物品跟着在 `set_entity_data` 里
             (Class::Drop, id) => self.drops.put(ItemEntity::replica(id, pos, sim::item::Stack::new(world::AIR, 0), 0), body, DropState::default()),
-            (Class::Shot, id) => self.shots.put(Shot::replica(id, pos, p.data as u32), body, Glide::default()),
+            (Class::Shot, id) => {
+                let item = p.data as u32;
+                let s = if p.ty == item::ARROW { Shot::arrow_replica(id, pos, item, p.y_rot, p.x_rot) } else { Shot::replica(id, pos, item) };
+                self.shots.put(s, body, Glide::default());
+            }
             (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
         }
@@ -521,7 +525,9 @@ impl Entities {
                 if v.id != item::SHOT_MOTION {
                     return Err(CodecError(format!("扔出去的没有第 {} 项状态", v.id)));
                 }
-                self.shots.of[i].vel = flight::read(v)?.0;
+                let (vel, stuck) = flight::read(v)?;
+                self.shots.of[i].vel = vel;
+                self.shots.of[i].stick(stuck != 0);
                 self.shots.states[i].on = true;
             }
             (Class::Object | Class::Knot | Class::Display, _) => {}

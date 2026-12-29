@@ -109,6 +109,32 @@ fn 路径不合法() {
     );
 }
 
+// content-registry / 模组的内容挂在自己的命名空间下 / 指明原版的命名空间
+#[test]
+fn 指明原版的命名空间() {
+    fn init(r: &mut Registrar) {
+        r.in_namespace("minecraft", |r| r.item("widget", ItemProps::of()));
+        r.item("gadget", ItemProps::of());
+    }
+    let b = built(&[&ModDef { id: "rmc_test_a", deps: &[], init }]);
+    let r = &b.registry;
+    let w = r.item("minecraft:widget").expect("应能按 minecraft:widget 查到物品");
+    assert_eq!((r.item("widget"), r.item_of(w).unwrap().name), (Some(w), "widget"), "和原版自带的物品一样是短名");
+    assert_eq!(r.item_ident(w).unwrap().as_str(), "minecraft:widget");
+    assert!(r.item("rmc_test_a:gadget").is_some(), "出来以后又是模组自己的命名空间");
+    assert!(r.item("rmc_test_a:widget").is_none());
+}
+
+// content-registry / 模组的内容挂在自己的命名空间下 / 和原版的物品重名
+#[test]
+fn 和原版的物品重名() {
+    fn init(r: &mut Registrar) {
+        r.in_namespace("minecraft", |r| r.item("diamond", ItemProps::of()));
+    }
+    let e = build_err(&[&ModDef { id: "rmc_test_a", deps: &[], init }]);
+    assert!(e.contains("rmc_test_a") && e.contains("minecraft:diamond"), "{e}");
+}
+
 // ---------------- 重复注册报错 ----------------
 
 fn init_widget_twice(r: &mut Registrar) {

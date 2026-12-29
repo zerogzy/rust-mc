@@ -369,3 +369,12 @@ fn 没放模组文件的_jar_走桥() {
         assert!(world::blocks::reg().find("farmersdelight:cooking_pot").is_none(), "没装");
     });
 }
+
+// vanilla-extra / 开关 / 默认不装、放模组文件
+#[test]
+fn 原版扩展模组默认不装_放了模组文件才装() {
+    let t = Temp::new();
+    assert_eq!(picked(&t.0, None), [""; 0]);
+    t.write("vanilla_extra.dll", &dll("vanilla_extra"));
+    assert_eq!(picked(&t.0, None), ["vanilla_extra"]);
+}

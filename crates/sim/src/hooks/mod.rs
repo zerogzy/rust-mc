@@ -98,6 +98,8 @@ pub struct Registrar<'e> {
     seq: u32,
     /// 正在初始化的模组 id，注册内容时当命名空间。
     mod_id: &'static str,
+    /// 在 [`Self::in_namespace`] 里时是那个命名空间。
+    namespace: Option<&'static str>,
     /// 注册表；第一次注册内容时才从原版加老模块建起来（只订阅事件的模组列表不用建）。
     content: Option<Builder>,
     /// 模组方块的行为：(方块下标, 行为)。
@@ -304,9 +306,18 @@ impl Registrar<'_> {
         self.block_entities.push((id, ty));
     }
 
-    /// `<模组 id>:<path>`；路径不合法时记下错误（带模组 id 和路径）。
+    /// `f` 里注册的东西挂在 `namespace` 下，不用模组 id（NeoForge `DeferredRegister.create(注册表, 命名空间)`，补原版缺的内容用
+    /// `minecraft`，vanilla-extra-mobs design.md D2）。和已有的全名重复时照常由 `build` 报错，报错里仍写模组 id。
+    pub fn in_namespace<R>(&mut self, namespace: &'static str, f: impl FnOnce(&mut Self) -> R) -> R {
+        let old = std::mem::replace(&mut self.namespace, Some(namespace));
+        let out = f(self);
+        self.namespace = old;
+        out
+    }
+
+    /// `<模组 id>:<path>`（在 [`Self::in_namespace`] 里是那个命名空间）；路径不合法时记下错误（带模组 id 和路径）。
     pub(crate) fn own_id(&mut self, what: &str, path: &str) -> Option<Identifier> {
-        match Identifier::of(self.mod_id, path) {
+        match Identifier::of(self.namespace.unwrap_or(self.mod_id), path) {
             Ok(id) => Some(id),
             Err(e) => {
                 self.errors.push(format!("模组 {} 注册{what} “{path}”：路径不合法（{}）", self.mod_id, e.0));
@@ -369,6 +380,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         module: -1,
         seq: 0,
         mod_id: "minecraft",
+        namespace: None,
         content: None,
         behaviors: Vec::new(),
         errors: Vec::new(),
@@ -1237,6 +1249,10 @@ pub enum Why {
     Egg,
     /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
     Summoned,
+    /// 挨打的僵尸叫来的（`REINFORCEMENT`）。
+    Reinforcement,
+    /// 骑着、被骑着一起来的（`JOCKEY`）。
+    Jockey,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

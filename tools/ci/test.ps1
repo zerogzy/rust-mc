@@ -43,6 +43,7 @@ $localModules = [ordered]@{
         'commands_terrain'      # sim：原版 jar 里的地形、群系、兴趣点标签
         'commands_terrain_edit' # sim：同上，加仓库里的结构测试包
         'vanilla_saplings'      # sim：原版 jar 里的树
+        'vanilla_extra_jar'     # vanilla_extra：原版 jar 里的战利品表
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
@@ -91,6 +92,7 @@ $localUnit = @(
     'scenario_mod_fluids::jar_'     # client：原版 jar 里的水贴图
     'scenario_waddles::jar_'       # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_animal_models::jar_' # client：原版 jar 里的动物贴图（读 jar 的测试都以 jar_ 开头）
+    'scenario_vanilla_extra::jar_' # client：原版 jar 里的怪物贴图（读 jar 的测试都以 jar_ 开头）
     'scenario_world_generator::jar_' # client：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）

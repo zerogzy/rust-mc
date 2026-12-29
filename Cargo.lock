@@ -420,9 +420,11 @@ dependencies = [
  "incontrol",
  "levelgen",
  "lz4_flex",
+ "modtest",
  "protocol",
  "ruzstd",
  "sim",
+ "vanilla_extra",
  "world",
 ]
 
@@ -815,6 +817,7 @@ dependencies = [
  "sim",
  "sophisticatedbackpacks",
  "ureq",
+ "vanilla_extra",
  "windows-sys 0.61.2",
  "winit",
  "world",
@@ -2804,6 +2807,7 @@ dependencies = [
  "serde_json",
  "sophisticatedbackpacks",
  "trees",
+ "vanilla_extra",
  "waddles",
  "warbornrenewed",
  "world",
@@ -4451,6 +4455,7 @@ dependencies = [
  "glam",
  "jobs",
  "levelgen",
+ "modjar",
  "modload",
  "net",
  "profile",
@@ -5298,6 +5303,27 @@ name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+
+[[package]]
+name = "vanilla_extra"
+version = "0.2.0"
+dependencies = [
+ "assets",
+ "glam",
+ "modapi",
+ "modjar",
+ "modtest",
+ "serde_json",
+ "world",
+]
+
+[[package]]
+name = "vanilla_extra_dll"
+version = "0.2.0"
+dependencies = [
+ "engine",
+ "vanilla_extra",
+]
 
 [[package]]
 name = "vello_common"
