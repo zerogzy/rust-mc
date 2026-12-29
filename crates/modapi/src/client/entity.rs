@@ -129,6 +129,13 @@ pub trait EntityRenderer: Send + 'static {
     fn setup_rotations(&self, _state: &LivingEntityRenderState) -> glam::Mat4 {
         glam::Mat4::IDENTITY
     }
+    /// `getWhiteOverlayProgress(state)`：整只往白里提多少（0..1，苦力怕快炸时一闪一闪）。
+    fn white_overlay_progress(&self, _state: &LivingEntityRenderState) -> f32 {
+        0.0
+    }
+    /// 不是整张模型再画一遍的层（`ItemInHandLayer`、`EnergySwirlLayer`）：用世界画图接口自己画。
+    /// `pose` 是模型的根（已经做过朝向、上下翻转、下移），相对相机。
+    fn submit_custom(&mut self, _state: &LivingEntityRenderState, _g: &mut dyn super::render::WorldGraphics, _pose: glam::Mat4, _light: super::render::Light) {}
 }
 
 /// `RenderLayer.coloredCutoutModelCopyLayerRender(model, texture, …, color)`：用这个模型、这张贴图、乘上这个颜色再画一遍。

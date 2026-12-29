@@ -2142,11 +2142,11 @@ impl App {
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
         let (view, pt) = (WorldView(&self.streamer), self.camera.pt());
         let st = &self.streamer;
-        mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
+        mobs::shots(&mut entities, &self.camera.game.lv.hooks, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(&mut entities, self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {

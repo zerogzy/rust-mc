@@ -37,6 +37,7 @@ cargo test -p sim          # 测某个 crate
 | `mods\` | 按统一接口写的模组：每个模组一个 crate，只依赖 `modapi`，测试用 `modtest`；它的 `dll\` 是编成 `<id>.dll` 的外壳。全都默认不装，怎么装见上面「装模组」 | 进 |
 | `mods\mcwwindows` | Macaw 的窗户：照 26.3 NeoForge 版 2.4.3 的 jar 移植的方块、物品、创造模式物品页和方块行为；贴图、模型、语言文件、配方从 `run\mods\` 里的 jar 读；默认不装，同样照 jar 移植、默认不装的还有 `incontrol`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`mousetweaks`、`waddles`、`carryon`（`modload::PORTS`） | 进 |
 | `mods\real_earth` | 真实地球地形：登记预设 `real_earth:earth`（老名字 `rmc:earth` 是它的别名），里面的 `earth\` 是地形数据的下载和换算；默认不装，要和 `trees` 一起装（命令行 `--earth`、`--map-world` 也要装着它们） | 进 |
+| `mods\vanilla_extra` | 原版扩展模组：底层不做的原版内容，用原版的名字（`minecraft:zombie`）；先补底层没有的生物，掉落、贴图、声音从官方 jar 读；默认不装 | 进 |
 | `mods\diorama` | 世界地图（M）、小地图、路标，和命令行出图 `--map-bake`、`--map-world`；默认不装 | 进 |
 | `mods\trees` | 圆枝干的树：树苗一段段长大、砍断整棵倒，和蓬松树叶、草随风摆、落叶堆在地上三种画法；默认不装，`real_earth` 要它一起装 | 进 |
 | `mods\passablefoliage` | 叶间穿行：树叶不挡人和生物，在里面走得慢、摔进去被托住；默认不装，不装时树叶照原版站得住人 | 进 |

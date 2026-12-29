@@ -17,7 +17,7 @@
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
 //! - `inventory`：打开物品栏。
 //! - `frames <文件开头> <张数> <隔几刻> [键]`：拍的时候一直按着这些键；连着截图存成 `<文件开头>-01.png`、`-02.png`……，看动作用；全存好了才回，带上每一张那一刻
-//!   画面里的生物（位置、朝向、步幅）、别的玩家和飞着的箭。
+//!   画面里的生物（位置、朝向、步幅、身上的东西）、别的玩家和飞着的箭。
 //! - `quit`：退出。
 //!
 //! 回 `{"error": …}` 是没做成。除了 `look` 直接定朝向，都走玩家的输入那条路。
@@ -384,9 +384,10 @@ impl App {
     fn accept_look(&self) -> Value {
         let e = &self.camera.replica.entities;
         let mobs = e.mobs().iter().map(|m| {
-            json!({ "id": m.id, "kind": m.kind.spec().name, "pos": m.pos.to_array(), "yaw": m.yaw, "head": m.head, "stride": m.stride, "health": m.health, "hurt": m.hurt, "death": m.death, "baby": m.baby(), "angry": m.target != 0 })
+            let gear = m.gear().map(|s| s.map(|s| s.name()));
+            json!({ "id": m.id, "kind": m.kind.spec().name, "pos": m.pos.to_array(), "yaw": m.yaw, "head": m.head, "stride": m.stride, "health": m.health, "hurt": m.hurt, "death": m.death, "baby": m.baby(), "fire": m.on_fire(), "gear": gear, "angry": m.target != 0 })
         });
-        let shots = e.shots().iter().map(|s| json!({ "id": s.id, "pos": s.pos.to_array() }));
+        let shots = e.shots().iter().map(|s| json!({ "id": s.id, "pos": s.pos.to_array(), "stuck": s.arrow.map(|a| a.in_ground) }));
         json!({ "tick": self.camera.game.ticks, "health": self.camera.game.player.vitals.health, "mobs": mobs.collect::<Vec<_>>(), "others": self.accept_others(), "shots": shots.collect::<Vec<_>>() })
     }
 

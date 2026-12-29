@@ -133,6 +133,29 @@ fn bad_path_fails() {
     assert!(err.contains("Bad Name"), "报错里应有 Bad Name，实际是：{err}");
 }
 
+// entity-types / 注册实体类型 / 注册到原版的命名空间
+#[test]
+fn registers_into_minecraft() {
+    fn init(r: &mut Registrar) {
+        let k = r.in_namespace("minecraft", |r| r.entity_type("critter", EntityTypeBuilder::of(EntityClass::animal(), MobCategory::Creature)));
+        r.entity_attributes(k, AttributeSupplier::animal());
+    }
+    let rules = RulesDir::new();
+    let b = build_all(&[&ModDef { id: "rmc_test_e", deps: &[], init }], &Env { rules_dir: rules.path().to_path_buf() }).expect("启动成功");
+    let [t] = &b.entities[..] else { panic!("应正好一种") };
+    assert_eq!((t.id.as_str(), t.spec.name), ("minecraft:critter", "minecraft:critter"), "全名和存档名");
+}
+
+// entity-types / 注册实体类型 / 和原有的种类重名
+#[test]
+fn clashes_with_builtin() {
+    fn init(r: &mut Registrar) {
+        let _ = r.in_namespace("minecraft", |r| r.entity_type("cow", EntityTypeBuilder::of(EntityClass::animal(), MobCategory::Creature)));
+    }
+    let err = build_err(init);
+    assert!(err.contains("rmc_test_e") && err.contains("minecraft:cow"), "{err}");
+}
+
 // ---------------- 默认属性 ----------------
 
 // entity-types / 默认属性 / 生成出来的血量和速度

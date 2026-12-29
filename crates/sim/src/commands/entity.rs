@@ -108,8 +108,7 @@ pub(crate) fn mob(m: &crate::mob::Mob) -> Entity {
         pos: m.pos,
         yaw: m.yaw,
         pitch: m.pitch,
-        // EntityDimensions：没写眼睛高度的种类是身高的 0.85
-        eye: m.height() * 0.85,
+        eye: m.eye_height(),
         bbox: m.bbox(),
         ty: EType::Mob(m.kind),
         mode: None,

@@ -64,10 +64,13 @@ impl Herd {
     }
 
     /// 这一帧要画的动物。
+    /// verts = 不是动物模型的东西（手里拿的、身上的火）画进哪。
     /// held = 模组经世界画图接口画的动物（`Verts::beasts`）：动物和进 `EntityRenderer.submit` 时的变换（代替"挪到位置"，身体朝向照样转）。
     #[allow(clippy::too_many_arguments)]
-    pub fn frame<'a>(&mut self, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
+    pub fn frame<'a>(&mut self, verts: &mut crate::blockitem::Verts, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
         let mut out = MobFrame::default();
+        let mut verts = crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Layer, cam_pos };
+        let back = cam.view.inverse().transform_vector3(Vec3::Z);
         let tan = (cam.fov_y * 0.5).tan();
         // 视锥侧面的法线长度，把半径换算到切线空间
         let (kx, ky) = ((1.0 + (tan * aspect).powi(2)).sqrt(), (1.0 + tan * tan).sqrt());
@@ -101,7 +104,10 @@ impl Herd {
             }
             // 发光（发光效果、森罗酒馆“洞察”）：没有描边，画成全亮的
             let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
-            total += self.modded.push(m, rel, place, pt, self.clock, near, light, &mut out.bones);
+            total += self.modded.push(m, rel, place, pt, self.clock, near, light, &mut out.bones, &mut verts);
+            if m.on_fire() && place.is_none() {
+                flames(&mut verts, m, rel, back.x.atan2(back.z), light[0]);
+            }
         }
         self.modded.flush(&mut out);
         out
@@ -155,12 +161,45 @@ fn sitter(kind: Kind, [xa, ya]: [f32; 2]) -> Mob {
     m
 }
 
+/// 身上着的火（FlameFeatureRenderer）：几层火苗叠上去，绕着竖直的轴朝向相机。
+fn flames(g: &mut crate::modworld::ModWorld, m: &Mob, rel: Vec3, yaw: f32, sky: f32) {
+    use modapi::client::baked::{WorldQuad, WorldTexture};
+    use modapi::client::render::WorldGraphics;
+    let s = m.width() as f32 * 1.4;
+    let mut h = m.height() as f32 / s;
+    let at = Mat4::from_translation(rel) * Mat4::from_scale(Vec3::splat(s)) * Mat4::from_rotation_y(yaw) * Mat4::from_translation(Vec3::Z * (0.3 - h.trunc() * 0.02));
+    let (mut r, mut y, mut z) = (0.5, 0.0, 0.0);
+    for i in 0.. {
+        if h <= 0.0 {
+            break;
+        }
+        let (u0, u1) = if i / 2 % 2 == 0 { (1.0, 0.0) } else { (0.0, 1.0) };
+        let corners = [Vec3::new(-r, y, z), Vec3::new(r, y, z), Vec3::new(r, 1.4 + y, z), Vec3::new(-r, 1.4 + y, z)].map(|p| at.transform_point3(p));
+        let texture = Some(WorldTexture(if i % 2 == 0 { "block/fire_0" } else { "block/fire_1" }));
+        g.face(&WorldQuad { corners, uv: [[u1, 1.0], [u0, 1.0], [u0, 0.0], [u1, 0.0]], texture, color: [1.0; 4], light: Some([sky, 1.0]), translucent: false });
+        h -= 0.45;
+        y += 0.45;
+        r *= 0.9;
+        z -= 0.03;
+    }
+}
+
 /// 扔在空中的蛋、土块（ThrownItemRenderer：朝着相机）。
-pub fn shots(out: &mut crate::blockitem::Verts, list: &[sim::mob::Shot], cam_pos: DVec3, cam_q: Quat, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+pub fn shots(out: &mut crate::blockitem::Verts, hooks: &modapi::Hooks, list: &[sim::mob::Shot], cam_pos: DVec3, cam_q: Quat, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    let own = modapi::client::thrown::ThrownRenderers::of(hooks);
     for s in list {
-        let Some(look) = world::visual::visuals().item(s.item) else { continue };
         let p = s.old.lerp(s.pos, pt as f64);
         let (a, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+        // 登记过的自己画（箭：ArrowRenderer）
+        let stack = sim::item::Stack::new(s.item, 1);
+        if let Some(f) = own.and_then(|o| o.get(stack.name())) {
+            let turn = |a: f32, b: f32| a + ((b - a + 180.0).rem_euclid(360.0) - 180.0) * pt;
+            let rot = s.arrow.as_ref().map_or([0.0; 2], |a| [turn(a.x_rot_o, a.x_rot), turn(a.y_rot_o, a.y_rot)]);
+            let ctx = modapi::client::thrown::ThrownRenderCtx { item: stack, age: pt, pose: Mat4::from_translation((p - cam_pos).as_vec3()), rot, light: [a as f32 / 15.0, b as f32 / 15.0] };
+            f(&mut crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos }, &ctx);
+            continue;
+        }
+        let Some(look) = world::visual::visuals().item(s.item) else { continue };
         let m = Mat4::from_translation((p - cam_pos).as_vec3()) * Mat4::from_quat(cam_q) * crate::blockitem::display(&look.ground, false);
         crate::blockitem::emit(out, look, &m, &Mat4::IDENTITY, [a as f32 / 15.0, b as f32 / 15.0], false);
     }

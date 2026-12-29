@@ -18,6 +18,7 @@ profile.workspace = true
 account = { path = "../account" }
 # 只有程序用：装模组、官方 jar 和语言文件在哪。库不认识具体模组
 assets.workspace = true
+modjar.workspace = true
 modload = { path = "../modload" }
 # 引擎的动态库，src/main.rs 和 src/bin/ 里连它（openspec 变更 mod-dll，design.md D1）
 engine = { path = "../engine" }
