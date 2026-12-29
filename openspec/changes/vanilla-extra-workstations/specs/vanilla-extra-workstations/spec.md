@@ -33,7 +33,7 @@
 #### Scenario: 砂轮的三种贴法
 
 - **WHEN** 玩家朝南，点石头的顶面、北面、底面各放一个；再对着浮空的矮草（直接替换）低头、平视、抬头各放一个
-- **THEN** 两回都依次是 `face=floor,facing=south`、`face=wall,facing=north`、`face=ceiling,facing=south`；拆掉它贴着的方块，砂轮还在
+- **THEN** 两回都依次是 `face=floor,facing=south`、`face=wall,facing=north`、`face=ceiling,facing=south`；平视着点顶面是 `face=floor,facing=south`，点到的面优先；拆掉它贴着的方块，砂轮还在
 
 #### Scenario: 形状
 
@@ -73,6 +73,11 @@
 - **WHEN** 烟熏炉里放生牛肉，高炉里放粗铁，燃料各一块煤，走 100 刻
 - **THEN** 第 100 刻各出一个熟牛肉、铁锭；煤的燃烧总时间是 800 刻；方块是 `lit=true`
 
+#### Scenario: 比较器
+
+- **WHEN** 烟熏炉、高炉、熔炉的燃料格各放 64 块煤，另外两格空着，后面放比较器
+- **THEN** 三种的比较器输出一样，不是 0；拿走煤以后都是 0
+
 #### Scenario: 不收的不烧
 
 - **WHEN** 烟熏炉里放粗铁，高炉里放生牛肉，各有煤，走 200 刻
@@ -100,7 +105,7 @@
 
 ### Requirement: 讲台的状态
 
-拿着东西右键空讲台 SHALL 不开界面，也不往上放方块；主手空着时 SHALL 轮到副手。`powered=true` 时四周弱信号 15、对下面的方块强信号 15，`false` 时都是 0。
+拿着东西右键空讲台 SHALL 不开界面，也不往上放方块；主手空着时 SHALL 轮到副手。`powered=true` 时四周弱信号 15、对下面的方块强信号 15，`false` 时都是 0。没有书的讲台，比较器 SHALL 读到 0，`powered` 是什么都一样。
 
 #### Scenario: 空讲台
 
@@ -117,6 +122,11 @@
 - **WHEN** 讲台是 `powered=true`，下面是石头，石头旁边是红石粉
 - **THEN** 红石粉的 `power` 是 15；讲台是 `powered=false` 时，重放的红石粉是 0
 
+#### Scenario: 比较器读空讲台
+
+- **WHEN** 比较器的背面挨着 `powered=true` 的讲台
+- **THEN** 比较器输出 0
+
 ### Requirement: 没有界面的工作方块
 
 制图台、锻造台、织布机、砂轮、酿造台右键 SHALL 不开界面、不往上放方块；制箭台右键和普通方块一样。
@@ -128,7 +138,7 @@
 
 ### Requirement: 敲钟
 
-右键钟 SHALL 照 26.3 `BellBlock.isProperHit`：点在离底 0.8124 格以上或者顶面、底面不响；落地的只有 `facing` 那条轴的两面响，贴墙的（单墙、双墙）只有另外两面响，吊着的四面都响。敲响、红石敲响都 SHALL 发一次 `BellRing` 事件。
+右键钟 SHALL 照 26.3 `BellBlock.isProperHit`：点在离底 0.8124 格以上或者顶面、底面不响；落地的只有 `facing` 那条轴的两面响，贴墙的（单墙、双墙）只有另外两面响，吊着的四面都响。敲响、红石敲响都 SHALL 在服务端发一次 `BellRing` 事件，客户端预测时 SHALL NOT 发。
 
 #### Scenario: 哪几面响
 
@@ -139,6 +149,16 @@
 
 - **WHEN** 钟旁边的红石块放上又拿掉
 - **THEN** `BellRing` 发了一次，不是玩家敲的
+
+#### Scenario: 客户端预测
+
+- **WHEN** 在客户端预测用的 `Level` 上右键钟
+- **THEN** 有声音和晃动，没有 `BellRing`
+
+#### Scenario: 听的把钟拆了
+
+- **WHEN** 模组收到 `BellRing` 就把钟换成空气，红石敲响这口钟
+- **THEN** 那一格还是空气
 
 ### Requirement: 钟的墙
 

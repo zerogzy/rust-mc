@@ -26,7 +26,7 @@
 
 - `Edits` 里右键的判断换成 `isProperHit`：落地的只有正反两面，单墙、双墙的只有两个侧面，吊着的四面都行。
 - 贴墙的钟，邻居变了照 `BellBlock.updateShape` 在单墙、双墙之间换；引擎原来只会整个掉下来。判断双墙那一边还在不在，原版看的是邻居背对钟的那一面，照搬。
-- 事件 `BellRing { pos, dir, by_player }`：玩家敲、红石敲都发。NeoForge 没有对应的事件，名字自己起，写在文档注释里。
+- 事件 `BellRing { pos, dir, by_player }`：玩家敲、红石敲都发，只在服务端发（`Level.client_side` 为假）。客户端预测时草稿 `Level` 上照样留下声音和晃动，`Predictor::discard` 会丢掉它们，玩家只听到服务端那一次，和原版一样。NeoForge 没有对应的事件，名字自己起，写在文档注释里。
 
 ## D5 没有界面的五种
 
