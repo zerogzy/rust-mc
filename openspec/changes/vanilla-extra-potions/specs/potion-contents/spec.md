@@ -59,12 +59,17 @@
 
 ### Requirement: 瞬时效果
 
-效果 SHALL 能是瞬时的（照 `MobEffect.isInstantaneous`）：加给玩家或生物时当场作用一次，SHALL NOT 留在身上。作用时给等级和强度（0 到 1）。回调里 SHALL 查得到目标是不是治疗和伤害反过来的（实体标签 `inverted_healing_and_harm`）。
+效果 SHALL 能是瞬时的（照 `MobEffect.isInstantaneous`）。喝药水这类直接作用的（`applyInstantaneousEffect`）SHALL 当场作用一次、不留在身上，作用时给等级和强度（0 到 1）。用 `/effect` 或者加效果的命令加到身上的（`LivingEntity.addEffect`）SHALL 照剩余刻数每刻作用一次（`InstantaneousMobEffect.shouldApplyEffectTickThisTick`）。`/effect give` 给瞬时效果时写的秒数 SHALL 当刻数用，没写是 1 刻。回调里 SHALL 查得到目标是不是治疗和伤害反过来的（实体标签 `inverted_healing_and_harm`）。
 
 #### Scenario: 当场作用、不留在身上
 
-- **WHEN** 血量 10 的玩家得到瞬间治疗等级 0
+- **WHEN** 对血量 10 的玩家直接作用瞬间治疗等级 0、强度 1
 - **THEN** 血量是 14，身上没有瞬间治疗
+
+#### Scenario: 加到身上的每刻作用
+
+- **WHEN** 给血量 2 的玩家加 3 刻的瞬间治疗等级 0，走 5 刻
+- **THEN** 作用了 3 次，血量是 14，身上没有瞬间治疗
 
 #### Scenario: 亡灵反过来
 
@@ -73,7 +78,7 @@
 
 #### Scenario: 命令给瞬时效果
 
-- **WHEN** 对血量 10 的玩家执行 `/effect give @s minecraft:instant_health 1 1`
+- **WHEN** 对血量 10 的玩家执行 `/effect give @s minecraft:instant_health 1 1`，走 1 刻
 - **THEN** 血量是 18，身上没有瞬间治疗
 
 ### Requirement: 战利品函数设药水
@@ -92,7 +97,7 @@
 
 ### Requirement: 物品按内容起名字和摆放
 
-物品行为 SHALL 能按一叠物品的内容给出名字的翻译键（照 `Item.getName(ItemStack)`）；玩家起过名、带 `item_name` 的照旧优先。物品行为 SHALL 能给出创造模式物品栏里摆哪几样；没给的照旧摆一个。
+物品行为 SHALL 能按一叠物品的内容给出名字的翻译键（照 `Item.getName(ItemStack)`）；玩家起过名的照旧优先，`item_name` 排在它后面（`PotionItem.getName` 不看 `item_name`）。物品行为 SHALL 能给出创造模式物品栏里摆哪几样；没给的照旧摆一个。
 
 #### Scenario: 名字的先后
 

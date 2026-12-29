@@ -20,7 +20,12 @@
 
 `MobEffect` 加 `is_instantaneous()` 和 `apply_instantaneous_effect(c, amplifier, scale)`，默认不是瞬时的。`EffectCtx` 加 `inverted_heal_and_harm()`（实体标签 `inverted_healing_and_harm`，数据已经在 `vanilla_entity_tags.txt`；玩家总是假）。
 
-给玩家和生物加效果的两个入口（`Player::add_effect`、`Mobs::add_effect`）遇到瞬时效果当场作用一次，不放进身上的列表。原版 `/effect give` 是把它加到身上、下一刻作用；这里早一刻，看得见的结果一样，记进 debt.md。扣血的来源和归谁算（`indirectMagic`）在扔药水的变更里加。
+照原版分两条路（源码对照时改的，原来是加到身上的也当场作用，`/effect give … 5` 会少作用 4 次）：
+
+- 加到身上（`Player::add_effect`、`Mobs::add_effect`）和别的效果一样存着，每刻作用一次：瞬时效果的 `should_apply_effect_tick_this_tick` 默认是剩余刻数大于 0，`apply_effect_tick` 默认照强度 1 作用。`/effect give` 的秒数对它是刻数。
+- 直接作用（`PotionContents.applyToLivingEntity`）走新命令 `Cmd::InstantEffect { effect, amplifier, scale }`，`PotionContents::consumed(scale)` 把一份药水内容变成命令。
+
+扣血的来源和归谁算（`indirectMagic`）在扔药水的变更里加。
 
 ## D4 效果挂在 `minecraft` 名下
 
