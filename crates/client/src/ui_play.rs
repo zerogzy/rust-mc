@@ -14,7 +14,7 @@ use modapi::client::gui_layer::{CROSSHAIR, GuiLayers, HOTBAR, LayerAt};
 use modapi::client::level_stage::{RenderLevelStage, Stage};
 use modapi::{ModDef, Prio, Registrar};
 use crate::front::Quit;
-use winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceId, ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 
 /// 界面试玩的进度。
 pub(crate) struct Play {
@@ -143,12 +143,26 @@ impl App {
 
     /// 鼠标移到 (x, y)（界面像素），按下松开左键，照窗口事件走。
     pub(crate) fn click_at(&mut self, el: &Quit, x: f32, y: f32) {
-        let k = self.gui.as_ref().map_or(1.0, |g| g.scale as f64);
-        let device_id = DeviceId::dummy();
-        self.window_event(el,WindowEvent::CursorMoved { device_id, position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
+        self.click_with(el, MouseButton::Left, x, y);
+    }
+
+    /// 同 [`Self::click_at`]，按哪个键自己说。
+    pub(crate) fn click_with(&mut self, el: &Quit, button: MouseButton, x: f32, y: f32) {
+        self.point_at(el, x, y);
         for state in [ElementState::Pressed, ElementState::Released] {
-            self.window_event(el,WindowEvent::MouseInput { device_id, state, button: MouseButton::Left });
+            self.window_event(el, WindowEvent::MouseInput { device_id: DeviceId::dummy(), state, button });
         }
+    }
+
+    /// 鼠标移到 (x, y)（界面像素），滚几格。
+    pub(crate) fn wheel_at(&mut self, el: &Quit, lines: f32, x: f32, y: f32) {
+        self.point_at(el, x, y);
+        self.window_event(el, WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, lines), phase: TouchPhase::Moved });
+    }
+
+    fn point_at(&mut self, el: &Quit, x: f32, y: f32) {
+        let k = self.gui.as_ref().map_or(1.0, |g| g.scale as f64);
+        self.window_event(el, WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
     }
 
     /// `--ui-test ui-demo`：往世界的事件总线上装演示模组。

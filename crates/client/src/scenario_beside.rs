@@ -58,8 +58,11 @@ impl Single {
     }
 
     fn with(dir: &TempDir, setup: WorldSetup, client: Arc<protocol::NetworkRegistry>) -> Single {
-        let hooks = setup.hooks.clone();
-        let opening = Single::opening(dir, setup, client);
+        Single::start(Single::opening(dir, setup, client))
+    }
+
+    fn start(opening: Opening) -> Single {
+        let hooks = opening.setup.hooks.clone();
         let Started { server, mut connection, extras, terrain, .. } = IntegratedServer::start(opening).unwrap_or_else(|e| panic!("开不了：{e}"));
         let mut replica = Replica { chunk: chunk::Chunks::beside(terrain.height()), ..Default::default() };
         wait_login(&server, &mut connection, &mut replica).unwrap();
@@ -591,4 +594,111 @@ fn 源码里没有() {
     // 名单里的那个文件只有世界选项页一处
     let own = include_str!("beside.rs");
     assert_eq!(own.matches(".on_server(").count(), 1, "beside.rs 里只有世界选项页问现值");
+}
+
+/// 地图上「传送到这里」走的那条路（`modframe::Level`）。
+fn map_teleport(c: &mut Controller, st: &mut Streamer, x: f64, y: Option<f64>, z: f64) {
+    use modapi::client::frame::ClientLevel;
+    let hooks = c.game.lv.hooks.clone();
+    let mut level = crate::modframe::Level { camera: c, streamer: st, hooks: &hooks, pools: &POOLS, textures: Default::default(), save_dir: None, loading: false, view: None };
+    level.teleport(x, y, z);
+}
+
+// integrated-server / 模组传送玩家 / 传到没加载的地方
+// 引入：单人的服务端搬到自己的线程上以后，地图的传送只挪了客户端的影子，服务端不知道，两边互相等
+#[test]
+fn 地图传送到远处() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let home = s.c.column();
+    // 近处、很远、更远、再回来；最后一次给了高度
+    for (x, y, z) in [(40.5, None, 8.5), (339_797.5, None, -260_944.5), (-1_200_000.5, None, 900_000.5), (8.5, None, 8.5), (5_000.5, Some(-50.0), 5_000.5)] {
+        map_teleport(&mut s.c, &mut s.st, x, y, z);
+        s.wait("到了那里，站在地面上", |s| {
+            let p = &s.c.game.player;
+            (p.pos.x, p.pos.z) == (x, z) && (p.pos.y + 60.0).abs() < 1e-6 && p.on_ground
+        });
+        // 往下掉是客户端自己先算、再报给服务端的，服务端晚几刻才落地
+        s.wait("服务端也在那里", |s| s.beside().on_server(|g, _| g.player.pos).unwrap().distance(s.c.game.player.pos) < 0.1);
+        let (cx, cz) = s.c.column();
+        s.wait("周围的区块都到了", |s| (-VIEW..=VIEW).flat_map(|dx| (-VIEW..=VIEW).map(move |dz| (dx, dz))).filter(|(dx, dz)| dx * dx + dz * dz <= VIEW * VIEW).all(|(dx, dz)| s.st.store.column_loaded((cx + dx) * 16, (cz + dz) * 16)));
+        if (cx - home.0).abs() > 2 * VIEW + 8 {
+            assert!(!s.st.store.column_loaded(home.0 * 16, home.1 * 16), "原来的地方卸掉了");
+        }
+    }
+    // 命令走的是另一条路
+    s.c.send_line("/tp @s 700000.5 -50 700000.5");
+    s.wait("用命令也到得了", |s| {
+        let p = &s.c.game.player;
+        (p.pos.x, p.pos.z) == (700_000.5, 700_000.5) && p.on_ground
+    });
+}
+
+// integrated-server / 模组传送玩家 / 传到海上
+#[test]
+fn 地图传送到海上() {
+    let dir = TempDir::new();
+    let mut opening = Single::opening(&dir, WorldSetup::plain(), Default::default());
+    // 到处是 4 格深的水，最上面一层是 y = -60；找不到旱地
+    let layers = serde_json::json!([{ "block": "minecraft:bedrock", "height": 1 }, { "block": "minecraft:water", "height": 4 }]);
+    opening.new.settings = Some(serde_json::json!({ "settings": { "layers": layers } }));
+    // 创造的人飞着，出生时才停得住
+    let mut s = Single::start(opening);
+    // 第二次让服务端以为他看得比实际远（服务器把视距改小了就是这样）：等不到的列只等几秒，这几秒里停着
+    for (x, view) in [(300_000, None), (600_000, Some(32))] {
+        if let Some(v) = view {
+            s.beside().on_server(move |g, _| g.client.view_distance = v).unwrap();
+        }
+        map_teleport(&mut s.c, &mut s.st, x as f64 + 0.5, None, 8.5);
+        let mut held = 0;
+        s.wait("放到水面上", |s| {
+            let p = s.c.game.player.pos;
+            if (p.x, p.z) != (x as f64 + 0.5, 8.5) {
+                return false;
+            }
+            if p.y > 0.0 {
+                assert_eq!(p.y, game::Game::LANDING_Y, "找落脚的地方时往下掉了");
+                held += s.st.store.column_loaded(x, 8) as u32;
+                return false;
+            }
+            true
+        });
+        assert!(view.is_none() || held > 0, "前提：区块到了以后还找了一会儿");
+    }
+    let there = s.beside().on_server(|g, _| (g.spawned, g.player.pos)).unwrap();
+    assert!(there.0 && there.1.y > -62.0, "服务端放下来了，不在海底：{there:?}");
+}
+
+// integrated-server / 模组传送玩家 / 连着传
+#[test]
+fn 地图连着传送() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    for i in 0..6 {
+        let far = if i % 2 == 0 { 339_797.5 } else { 8.5 };
+        map_teleport(&mut s.c, &mut s.st, far, None, 8.5);
+        // 不等加载好就传下一次
+        s.frame();
+    }
+    map_teleport(&mut s.c, &mut s.st, -250_000.5, None, 70_000.5);
+    s.wait("停在最后一次的地方", |s| {
+        let p = &s.c.game.player;
+        (p.pos.x, p.pos.z) == (-250_000.5, 70_000.5) && p.on_ground
+    });
+}
+
+// player-movement / 服务端挪他 / 传到没加载的地方：区块还没好，先告诉他新位置
+#[test]
+fn 先告诉新位置() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let before = s.c.replica.position.last_teleport();
+    // 那里的列一直生成不出来也要先知道自己在哪，所以在服务端的同一次里看
+    let out = s.beside().on_server(|g, _| {
+        g.teleport(700_000.5, None, 8.5);
+        g.walks.as_ref().map(|w| w.out.iter().map(|p| p.pos.x).collect::<Vec<_>>())
+    });
+    assert_eq!(out.flatten(), Some(vec![700_000.5]), "当场排好了要告诉他的");
+    s.wait("客户端到了", |s| s.c.game.player.pos.x == 700_000.5);
+    assert!(s.c.replica.position.last_teleport() > before);
 }
