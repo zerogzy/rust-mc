@@ -171,7 +171,7 @@ enum FuncKind {
     Sequence(Vec<Func>),
     /// `binomial_with_bonus_count`，没有附魔时还掷 `extra` 次。
     Binomial(i64, f64),
-    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`）。
+    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`），和官方表里的 `set_potion`。
     Nothing,
 }
 
@@ -558,16 +558,16 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
     all
 }
 
-/// 注册到 `minecraft` 的模组生物的表，从官方 jar 读（vanilla-extra-mobs design.md D3）；模组 jar 里有同名的用模组的。
+/// 注册到 `minecraft` 的模组生物的表（掉落，有的还有剪下来的），从官方 jar 读（vanilla-extra-mobs design.md D3）；模组 jar 里有同名的用模组的。
 fn official(j: &Value, all: &mut JarLoot) {
-    let ids: Vec<String> =
-        crate::mob::types::all().iter().filter(|t| t.id.namespace() == "minecraft").map(|t| format!("minecraft:entities/{}", t.id.path())).filter(|id| !all.tables.contains_key(id)).collect();
+    let own = crate::mob::types::all().iter().filter(|t| t.id.namespace() == "minecraft");
+    let ids: Vec<String> = own.flat_map(|t| ["entities", "shearing"].map(|d| format!("minecraft:{d}/{}", t.id.path()))).filter(|id| !all.tables.contains_key(id)).collect();
     if ids.is_empty() {
         return;
     }
     let names: Vec<String> = ids.iter().map(|id| format!("data/minecraft/loot_table/{}.json", &id["minecraft:".len()..])).collect();
     let Some(files) = modjar::read_official(&names) else {
-        warn(format!("读不到官方 jar，{} 种原版生物什么都不掉", ids.len()));
+        warn(format!("读不到官方 jar，{} 种原版生物什么都不掉", ids.iter().filter(|id| id.starts_with("minecraft:entities/")).count()));
         return;
     };
     for (id, bytes) in ids.into_iter().zip(files) {
@@ -739,6 +739,8 @@ impl Parse<'_> {
                 f => return Err(format!("（apply_bonus 的 formula {f}）")),
             },
             "minecraft:enchanted_count_increase" => FuncKind::Nothing,
+            // 会带药水的物品引擎都没有，那一项已经空了
+            "minecraft:set_potion" if self.official => FuncKind::Nothing,
             _ => return Err(ty),
         };
         Ok(Func { kind, cond: self.cond_of(v)? })

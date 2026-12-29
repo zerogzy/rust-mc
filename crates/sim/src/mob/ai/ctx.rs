@@ -179,11 +179,11 @@ pub(super) fn eye_of(m: &Mob) -> DVec3 {
 
 /// Goal 每个方法拿到的上下文：这只生物，加上它看得见的世界。
 pub struct GoalCtx<'a> {
-    pub(super) mobs: &'a mut Mobs,
-    pub(super) w: Land<'a, Dyn<'a>>,
-    pub(super) env: &'a Env,
-    pub(super) m: &'a mut Mob,
-    pub(super) disabled: Flags,
+    pub(in crate::mob) mobs: &'a mut Mobs,
+    pub(in crate::mob) w: Land<'a, Dyn<'a>>,
+    pub(in crate::mob) env: &'a Env,
+    pub(in crate::mob) m: &'a mut Mob,
+    pub(in crate::mob) disabled: Flags,
 }
 
 impl GoalCtx<'_> {

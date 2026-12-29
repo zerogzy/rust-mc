@@ -42,13 +42,15 @@ pub use sim::vitals::{Food, food};
 pub use sim::mob::types::{
     Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
-    DropChances, DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules,
+    DropChances, DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, check_surface_monsters_spawn_rules,
 };
 /// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
 pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};
 /// 给原有动物加行为（farmers-dislikes-mod design.md D1）：`Registrar::animal_ext`。
 pub use sim::mob::animal::{AnimalExt, Brain, Herd, Moment, Struck};
 pub use sim::mob::{Act, Env as Watcher, Used};
+/// 一种变成另一种、右键生物时实体类自己做的事（vanilla-extra-variants design.md D2、D3）。
+pub use sim::mob::convert::{ConversionTracker, Interaction};
 /// 服务端的世界（[`AnimalExt::survey`] 里只读）。
 pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。

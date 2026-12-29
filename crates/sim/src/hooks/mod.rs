@@ -1253,6 +1253,8 @@ pub enum Why {
     Reinforcement,
     /// 骑着、被骑着一起来的（`JOCKEY`）。
     Jockey,
+    /// 一种变成另一种（`CONVERSION`）。
+    Conversion,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。
