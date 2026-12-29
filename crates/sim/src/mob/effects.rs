@@ -1,6 +1,6 @@
 //! 生物身上的状态效果，和生成生物、给生物加去效果的命令（openspec 变更 mod-effects-particles，design.md D5、D7、D11）。
 
-use super::{Env, Kind, Mob, Mobs, flag, world_of};
+use super::{Env, Kind, Mob, Mobs, flag, types, world_of};
 use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff};
 use crate::hooks::{Cmd, Holder, MobSpawn, Why};
 use crate::level::{Event, Level, View};
@@ -109,17 +109,18 @@ impl Mobs {
         };
         self.hs.world = world_of(env);
         let pos = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: true, near: None, cancel: false };
+        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: !super::monster(kind), near: None, cancel: false };
         self.fire::<MobSpawn>(v, &mut ev, true);
         if ev.cancel {
             return;
         }
         let id = self.spawn(kind, pos, false, false);
+        self.finalize_spawn(id, Why::Summoned, &mut None);
         let hooked = self.hs.hooks.has::<MobSpawn>();
         if let Some(i) = self.find(id) {
             let m = &mut self.list[i];
             m.set(flag::KEEP, ev.keep);
-            if hooked {
+            if hooked && ev.health != kind.spec().hp {
                 m.health = ev.health;
             }
             // Mob.playAmbientSound
@@ -133,6 +134,9 @@ impl Mobs {
         if let Effect::Mod(n) = new.effect
             && get(n).is_none()
         {
+            return;
+        }
+        if types::get(m.kind).and_then(|t| t.builder.class.can_be_affected).is_some_and(|f| !f(new.effect)) {
             return;
         }
         let fresh = match m.effects.iter_mut().find(|x| x.effect == new.effect) {
@@ -179,12 +183,15 @@ impl Mobs {
         let mut i = 0;
         while i < m.effects.len() {
             let MobEffectInstance { effect, duration, amplifier, .. } = m.effects[i];
+            // -1 是不会完的（`MobEffectInstance.INFINITE_DURATION`），按实体走了几刻算
+            let endless = duration == -1;
+            let clock = if endless { self.tick_count() as i32 } else { duration };
             // RegenerationMobEffect、PoisonMobEffect：n >> 等级，Java 的移位只看低 5 位
             let every = |n: i32| {
                 let n = n.wrapping_shr(amplifier as u32);
-                n <= 0 || duration % n == 0
+                n <= 0 || clock % n == 0
             };
-            let keep = duration > 0
+            let keep = (duration > 0 || endless)
                 && match effect {
                     Effect::Regeneration if every(50) => {
                         heal(m, 1.0);
@@ -201,8 +208,8 @@ impl Mobs {
                     },
                     _ => true,
                 };
-            if keep && duration > 1 {
-                m.effects[i].duration -= 1;
+            if keep && (duration > 1 || endless) {
+                m.effects[i].duration -= !endless as i32;
                 i += 1;
             } else {
                 m.effects.remove(i);

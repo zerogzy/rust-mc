@@ -183,7 +183,7 @@ impl Cause {
     /// 打玩家时随难度变。
     pub(crate) fn scales(self) -> bool {
         match self {
-            Cause::Mob(_) | Cause::Explosion => true,
+            Cause::Mob(_) | Cause::Arrow(_) | Cause::Explosion => true,
             Cause::Typed(t) => t.scales(),
             _ => false,
         }
@@ -192,7 +192,7 @@ impl Cause {
     /// 是哪种生物打的。
     pub fn mob(self) -> Option<Kind> {
         match self {
-            Cause::Mob(k) | Cause::Typed(Typed { by: By::Mob(k), .. }) => Some(k),
+            Cause::Mob(k) | Cause::Arrow(k) | Cause::Typed(Typed { by: By::Mob(k), .. }) => Some(k),
             _ => None,
         }
     }

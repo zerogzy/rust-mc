@@ -34,6 +34,25 @@ pub struct LootCx<'a> {
     pub(crate) random: &'a mut dyn FnMut() -> f64,
     /// 正在掷的表，防止绕回来。
     pub(crate) visiting: Vec<String>,
+    /// 生物的战利品：死的和打死它的（`entity_properties` 用）；方块的是空的。
+    pub(crate) deaths: Deaths,
+}
+
+/// 战利品上下文里的几个实体（`LootContextParams.THIS_ENTITY`、`ATTACKING_ENTITY`、`DIRECT_ATTACKING_ENTITY`）。
+#[derive(Clone, Default)]
+pub(crate) struct Deaths {
+    pub this: Option<Seen>,
+    pub attacker: Option<Seen>,
+    pub direct: Option<Seen>,
+}
+
+/// 条件看得到的一个实体。
+#[derive(Clone)]
+pub(crate) struct Seen {
+    /// 类型全名。
+    pub id: String,
+    pub baby: bool,
+    pub fire: bool,
 }
 
 impl LootCx<'_> {
@@ -167,6 +186,17 @@ enum Cond {
     Tool(Option<Vec<&'static str>>),
     Explosion,
     TableId(String),
+    /// `entity_properties`：看哪个实体、类型（`None` = 没写）、着没着火、是不是幼体；`never` = 写了引擎里不会成立的
+    /// （坐骑：生物不骑生物；武器的附魔：没有附魔）。
+    Entity { who: Who, ids: Option<Vec<String>>, fire: Option<bool>, baby: Option<bool>, never: bool },
+}
+
+/// `LootContext.EntityTarget`。
+#[derive(Clone, Copy)]
+enum Who {
+    This,
+    Attacker,
+    Direct,
 }
 
 /// `StatePropertiesPredicate.ValueMatcher`。
@@ -270,6 +300,14 @@ impl Cond {
                 Some(r) => cx.random() <= 1.0 / r as f64,
             },
             Cond::TableId(id) => cx.table == *id,
+            Cond::Entity { who, ids, fire, baby, never } => {
+                let e = match who {
+                    Who::This => &cx.deaths.this,
+                    Who::Attacker => &cx.deaths.attacker,
+                    Who::Direct => &cx.deaths.direct,
+                };
+                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby))
+            }
         }
     }
 }
@@ -477,7 +515,7 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
         let id = format!("{}:{}", f.namespace, f.path);
         let Some(v) = jar::parse(&f.bytes, &format!("战利品表 {id}"), &f.jar) else { continue };
         let block = f.path.strip_prefix("blocks/");
-        let table = (Parse { j, block: block.is_some() }).table(&v).unwrap_or_else(|e| {
+        let table = (Parse { j, block: block.is_some(), official: false }).table(&v).unwrap_or_else(|e| {
             warn(format!("战利品表 {id} 用了不支持的写法 {e}，这张表不掉东西"));
             Table::default()
         });
@@ -487,6 +525,7 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
         }
         all.tables.insert(id, table);
     }
+    official(j, &mut all);
     let cx = RecipeCx::new(j);
     // 同一个 id 后面的 jar 盖掉前面的（资源包的规矩）
     let mut mods: HashMap<String, Modifier> = HashMap::new();
@@ -505,7 +544,7 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
         let made = made.and_then(|run| {
             jar::no_conditions(&v)?;
             let priority = v.get("priority").map_or(Ok(1000), |p| p.as_i64().ok_or(format!("priority {p}")))?;
-            Ok(Modifier { id: id.clone(), priority, cond: Parse { j, block: false }.cond_of(&v)?, run })
+            Ok(Modifier { id: id.clone(), priority, cond: Parse { j, block: false, official: false }.cond_of(&v)?, run })
         });
         match made {
             Ok(m) => {
@@ -519,11 +558,57 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
     all
 }
 
+/// 注册到 `minecraft` 的模组生物的表，从官方 jar 读（vanilla-extra-mobs design.md D3）；模组 jar 里有同名的用模组的。
+fn official(j: &Value, all: &mut JarLoot) {
+    let ids: Vec<String> =
+        crate::mob::types::all().iter().filter(|t| t.id.namespace() == "minecraft").map(|t| format!("minecraft:entities/{}", t.id.path())).filter(|id| !all.tables.contains_key(id)).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let names: Vec<String> = ids.iter().map(|id| format!("data/minecraft/loot_table/{}.json", &id["minecraft:".len()..])).collect();
+    let Some(files) = modjar::read_official(&names) else {
+        warn(format!("读不到官方 jar，{} 种原版生物什么都不掉", ids.len()));
+        return;
+    };
+    for (id, bytes) in ids.into_iter().zip(files) {
+        let Some(v) = bytes.and_then(|b| jar::parse(&b, &format!("战利品表 {id}"), "官方 jar")) else { continue };
+        match (Parse { j, block: false, official: true }).table(&v) {
+            Ok(t) => {
+                all.tables.insert(id, t);
+            }
+            Err(e) => warn(format!("官方 jar 的战利品表 {id} 用了不支持的写法 {e}，这张表不掉东西")),
+        }
+    }
+}
+
+/// 官方 jar 里实体类型标签 `tag`（不带 `#`）的成员，标签套标签的展开。读不到是 None。
+pub(crate) fn official_entity_tag(tag: &str) -> Option<Vec<String>> {
+    let (mut out, mut todo, mut seen) = (Vec::new(), vec![full(tag)], Vec::new());
+    while let Some(t) = todo.pop() {
+        if seen.contains(&t) {
+            continue;
+        }
+        let path = t.strip_prefix("minecraft:")?;
+        let b = modjar::read_official(&[format!("data/minecraft/tags/entity_type/{path}.json")])?.pop()??;
+        let v: Value = serde_json::from_slice(&b).ok()?;
+        for e in v["values"].as_array()?.iter().filter_map(Value::as_str) {
+            match e.strip_prefix('#') {
+                Some(t) => todo.push(full(t)),
+                None => out.push(full(e)),
+            }
+        }
+        seen.push(t);
+    }
+    Some(out)
+}
+
 /// 解析用的。出错时返回那个不支持的写法。
 struct Parse<'a> {
     j: &'a Value,
     /// 方块的表：旧键里只有点名的几种忽略，`random_chance` 不支持（design.md D3）。
     block: bool,
+    /// 官方 jar 里的表：引擎没有的物品、标签只空掉那一项，不让整张表作废。
+    official: bool,
 }
 
 /// 带种类的对象的种类，补上 `minecraft:`；引用注册表的写法（字符串）不支持。
@@ -580,8 +665,22 @@ impl Parse<'_> {
         };
         let kind = match ty.as_str() {
             "minecraft:empty" => Kind::Empty,
-            "minecraft:item" => Kind::Item([item(&v["name"])?]),
-            "minecraft:tag" => Kind::Tag(jar::item_ids(self.j, &v["items"])?, flag(v, "expand", false)?),
+            "minecraft:item" => match item(&v["name"]) {
+                Ok(i) => Kind::Item([i]),
+                Err(e) if self.official => {
+                    warn(format!("官方 jar 的战利品表里{e}，这一项不掉"));
+                    Kind::Empty
+                }
+                Err(e) => return Err(e),
+            },
+            "minecraft:tag" => match jar::item_ids(self.j, &v["items"]) {
+                Ok(l) => Kind::Tag(l, flag(v, "expand", false)?),
+                Err(e) if self.official => {
+                    warn(format!("官方 jar 的战利品表里{e}，这一项不掉"));
+                    Kind::Empty
+                }
+                Err(e) => return Err(e),
+            },
             "minecraft:loot_table" => {
                 let one = |t: &Value| match t {
                     Value::String(s) if s.starts_with('#') => Err(format!("（战利品表的标签 {s}）")),
@@ -674,6 +773,7 @@ impl Parse<'_> {
             "minecraft:survives_explosion" => Cond::Explosion,
             "minecraft:match_tool" => self.tool(v)?,
             "minecraft:match_block" => self.block_cond(v)?,
+            "minecraft:entity_properties" => self.entity_cond(v)?,
             "neoforge:loot_table_id" => Cond::TableId(full(v["loot_table_id"].as_str().ok_or("（没有 loot_table_id）")?)),
             _ => return Err(ty),
         })
@@ -688,6 +788,44 @@ impl Parse<'_> {
         }
         let names = |l: Vec<BlockId>| l.into_iter().filter_map(|i| reg().item_of(i)).map(|i| i.name).collect();
         Ok(Cond::Tool(p.get("items").map(|x| jar::item_ids(self.j, x)).transpose()?.map(names)))
+    }
+
+    /// `entity_properties`（`LootItemEntityPropertyCondition`、`EntityPredicate`）：只认生物的表用到的几样。
+    fn entity_cond(&self, v: &Value) -> Result<Cond, String> {
+        let who = match v["entity"].as_str().unwrap_or("") {
+            "this" => Who::This,
+            "attacker" => Who::Attacker,
+            "direct_attacker" => Who::Direct,
+            e => return Err(format!("（entity_properties 的 entity {e}）")),
+        };
+        let (mut ids, mut fire, mut baby, mut never) = (None, None, None, false);
+        for (k, x) in v.get("predicate").and_then(Value::as_object).into_iter().flatten() {
+            match full(k).as_str() {
+                "minecraft:entity_type" => {
+                    let one = |s: &str| match s.strip_prefix('#') {
+                        Some(t) => official_entity_tag(t).ok_or_else(|| format!("（实体标签 {s} 读不到）")),
+                        None => Ok(vec![full(s)]),
+                    };
+                    let names: Vec<&str> = x.as_array().map_or_else(|| x.as_str().into_iter().collect(), |l| l.iter().filter_map(Value::as_str).collect());
+                    ids = Some(names.into_iter().map(one).collect::<Result<Vec<_>, _>>()?.concat());
+                }
+                "minecraft:flags" => {
+                    for (f, on) in x.as_object().ok_or("（flags 不是对象）")? {
+                        let on = on.as_bool().ok_or_else(|| format!("（flags 的 {f}）"))?;
+                        match f.as_str() {
+                            "is_on_fire" => fire = Some(on),
+                            "is_baby" => baby = Some(on),
+                            _ => return Err(format!("（flags 的 {f}）")),
+                        }
+                    }
+                }
+                // 生物不骑生物；引擎没有附魔，要附魔的武器就是没有
+                "minecraft:vehicle" => never = true,
+                "minecraft:equipment" if x.pointer("/mainhand/predicates/minecraft:enchantments").is_some() => never = true,
+                k => return Err(format!("（entity_properties 的 {k}）")),
+            }
+        }
+        Ok(Cond::Entity { who, ids, fire, baby, never })
     }
 
     /// `match_block`（`BlockPredicate`）：`blocks`、`state`。
@@ -838,7 +976,7 @@ impl Rules {
             let id = reg().block_ident(block);
             format!("{}:blocks/{}", id.namespace(), id.path())
         });
-        let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new() };
+        let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new(), deaths: Deaths::default() };
         let list = match own {
             Some(id) => cx.roll_table(id),
             None => base,
@@ -858,12 +996,12 @@ impl Rules {
 
     /// 掷模组 jar 里的一张表 `id`（全名），不过修改器（照 `LootTable.getRandomItemsRaw`）。没有这张表时是空的。
     pub fn roll_table(&self, id: &str, tool: Slot, random: &mut dyn FnMut() -> f64) -> Vec<Stack> {
-        LootCx { rules: self, table: id.to_string(), block: None, tool: Some(tool), by_player: true, radius: None, random, visiting: Vec::new() }.roll_table(id)
+        LootCx { rules: self, table: id.to_string(), block: None, tool: Some(tool), by_player: true, radius: None, random, visiting: Vec::new(), deaths: Deaths::default() }.roll_table(id)
     }
 
     /// 生物死了掉什么（表 `id`，全名）：`base` 是原有生物已经掷出来的；`None` 时掷 jar 里的表（没有就是空的）。再过修改器。
-    pub(crate) fn mob_loot(&self, id: String, base: Option<Vec<Stack>>, by_player: bool, random: &mut dyn FnMut() -> f64) -> Vec<Stack> {
-        let mut cx = LootCx { rules: self, table: id.clone(), block: None, tool: None, by_player, radius: None, random, visiting: Vec::new() };
+    pub(crate) fn mob_loot(&self, id: String, base: Option<Vec<Stack>>, by_player: bool, deaths: Deaths, random: &mut dyn FnMut() -> f64) -> Vec<Stack> {
+        let mut cx = LootCx { rules: self, table: id.clone(), block: None, tool: None, by_player, radius: None, random, visiting: Vec::new(), deaths };
         let list = match base {
             Some(l) => l,
             None if self.jar_loot.tables.contains_key(&id) => cx.roll_table(&id),
@@ -879,13 +1017,48 @@ mod tests {
     use serde_json::json;
 
     fn parse(v: Value) -> Result<Table, String> {
-        Parse { j: &json!({ "tags": {} }), block: true }.table(&v)
+        Parse { j: &json!({ "tags": {} }), block: true, official: false }.table(&v)
+    }
+
+    // monsters / 原版的战利品表 / 表里有引擎没有的物品
+    #[test]
+    fn official_table_skips_missing_items() {
+        let v = json!({ "pools": [
+            { "rolls": 1, "entries": [{ "type": "minecraft:item", "name": "minecraft:rmc_test_nothing" }] },
+            { "rolls": 1, "entries": [{ "type": "minecraft:tag", "items": "#minecraft:rmc_test_nothing", "expand": true }] },
+            { "rolls": 1, "entries": [{ "type": "minecraft:item", "name": "minecraft:bone" }] },
+        ] });
+        let j = json!({ "tags": {} });
+        assert!(Parse { j: &j, block: false, official: false }.table(&v).is_err(), "模组的表照旧整张不用");
+        assert_eq!(roll(&Parse { j: &j, block: false, official: true }.table(&v).unwrap(), 0.5), [("bone", 1)]);
+    }
+
+    /// `entity_properties` 只看写了的几样；坐骑、附魔武器在引擎里不会成立。
+    #[test]
+    fn entity_conditions() {
+        let j = json!({ "tags": {} });
+        let p = Parse { j: &j, block: false, official: true };
+        let deaths = Deaths { this: Some(Seen { id: "minecraft:zombie".into(), baby: true, fire: false }), attacker: Some(Seen { id: "minecraft:skeleton".into(), baby: false, fire: false }), direct: None };
+        for (who, predicate, want) in [
+            ("this", json!({ "minecraft:flags": { "is_baby": true } }), true),
+            ("this", json!({ "minecraft:flags": { "is_on_fire": true } }), false),
+            ("this", json!({ "minecraft:flags": { "is_baby": true }, "minecraft:vehicle": { "minecraft:entity_type": "minecraft:chicken" } }), false),
+            ("attacker", json!({ "minecraft:entity_type": "minecraft:skeleton" }), true),
+            ("attacker", json!({ "minecraft:entity_type": ["minecraft:stray", "minecraft:zombie"] }), false),
+            ("direct_attacker", json!({}), false),
+        ] {
+            let c = p.cond(&json!({ "type": "minecraft:entity_properties", "entity": who, "predicate": predicate })).unwrap();
+            let mut random = || 0.5;
+            let mut cx = LootCx { rules: crate::rules::rules(), table: "minecraft:entities/zombie".into(), block: None, tool: None, by_player: false, radius: None, random: &mut random, visiting: Vec::new(), deaths: deaths.clone() };
+            assert_eq!(c.test(&mut cx), want, "{who} {predicate}");
+        }
+        assert!(p.cond(&json!({ "type": "minecraft:entity_properties", "entity": "this", "predicate": { "minecraft:nbt": "{}" } })).is_err());
     }
 
     /// 掷一次，随机数总是 `r`。
     fn roll(t: &Table, r: f64) -> Vec<(&'static str, u8)> {
         let mut random = || r;
-        let mut cx = LootCx { rules: crate::rules::rules(), table: "minecraft:blocks/dirt".into(), block: None, tool: Some(None), by_player: false, radius: None, random: &mut random, visiting: Vec::new() };
+        let mut cx = LootCx { rules: crate::rules::rules(), table: "minecraft:blocks/dirt".into(), block: None, tool: Some(None), by_player: false, radius: None, random: &mut random, visiting: Vec::new(), deaths: Deaths::default() };
         let mut out = Vec::new();
         t.roll(&mut cx, &mut out);
         split(out).iter().map(|s| (s.name(), s.count)).collect()
@@ -973,7 +1146,7 @@ mod tests {
         assert_eq!(parse(pool("conditions", json!([{ "condition": "minecraft:random_chance", "chance": 1.0 }]))).err().as_deref(), Some("minecraft:random_chance"));
         assert_eq!(parse(pool("condition", json!({ "type": "minecraft:random_chance", "chance": 1.0 }))).err().as_deref(), Some("minecraft:random_chance"));
         assert_eq!(parse(pool("functions", json!([{ "function": "minecraft:set_potion" }]))).err().as_deref(), Some("minecraft:set_potion"));
-        let other = Parse { j: &json!({ "tags": {} }), block: false };
+        let other = Parse { j: &json!({ "tags": {} }), block: false, official: false };
         assert_eq!(roll(&other.table(&pool("condition", json!({ "type": "minecraft:random_chance", "chance": 0.3 }))).unwrap(), 0.5), []);
         assert_eq!(roll(&other.table(&pool("functions", json!([{ "function": "minecraft:set_potion" }]))).unwrap(), 0.5), [("dirt", 1)]);
     }

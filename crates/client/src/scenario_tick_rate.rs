@@ -486,7 +486,7 @@ mod saved {
     #[test]
     fn 刻速不存档() {
         let mut g = Game::new("tick-rate-save");
-        g.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: true, preset: "minecraft:flat".into(), settings: None }));
+        g.open(Some(&NewWorld { name: NAME.into(), seed: 7, creative: false, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None }));
         assert_eq!(g.rate(), (20.0, false), "前提：新世界刻速 20，没有冻结");
         g.ok("tick rate 40");
         g.ok("tick freeze");

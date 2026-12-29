@@ -334,6 +334,7 @@ mod scenario_pointblank;
 mod scenario_net_screens;
 #[cfg(test)]
 mod scenario_net_id_tables;
+mod f3;
 mod modeswitch;
 mod modkey_play;
 mod modkeys;
@@ -374,8 +375,10 @@ mod hand;
 mod flushed;
 mod fog;
 mod live;
+mod loading;
 mod display_entities;
 mod lids;
+mod world_icon;
 mod home;
 mod mobs;
 mod modmobs;
@@ -707,6 +710,8 @@ struct App {
     ime_on: bool,
     /// 从哪一刻开始算加载耗时。
     load_from: Option<Instant>,
+    /// 正在从菜单打开单人的世界，加载画面开着。
+    loading: Option<beside::Loading>,
     process_start: Instant,
     topo: jobs::Topology,
     streamer: Streamer,
@@ -756,6 +761,7 @@ struct App {
     shown_tick: u64,
     /// 显卡上的光照从哪个高度起（往上 256 格）。
     light_window: i32,
+    world_icon: world_icon::Auto,
     stats: FrameStats,
     turn_acc: (f64, f64, f64, f64, u32, u32),
     last_frame: Option<Instant>,
@@ -849,8 +855,8 @@ struct App {
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 食物、科技的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
-    /// F3：左上角显示帧率。
-    show_fps: bool,
+    /// F3 里的内存、收发条数。
+    f3_meter: f3::Meter,
     /// 按着 F3 用过别的键：松开时不切帧率显示。
     debug_used: bool,
     /// `--ui-test modkey:…` 在第几刻按下去的。
@@ -1646,7 +1652,11 @@ impl App {
                 },
             }
         }
-        self.show_fps |= self.args.ui_test.as_deref() == Some("fps");
+        if self.args.ui_test.as_deref() == Some("fps")
+            && let Some(g) = self.gui.as_mut()
+        {
+            g.f3.overlay = true;
+        }
         // 轻松建造自测：点下第一格 10 刻以后转一下头，好看到一片预览
         if self.eff_test.is_some_and(|t| self.camera.game.ticks >= t + 10) {
             self.eff_test = None;
@@ -2142,11 +2152,11 @@ impl App {
         let hit = self.camera.frame_hit(&WorldView(&self.streamer)).filter(|_| !self.hide_gui);
         let (view, pt) = (WorldView(&self.streamer), self.camera.pt());
         let st = &self.streamer;
-        mobs::shots(&mut entities, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
+        mobs::shots(&mut entities, &self.camera.game.lv.hooks, self.camera.replica.entities.shots(), cam_pos, glam::Quat::from_mat4(&camera.view).conjugate(), pt, |x, y, z| st.light_at(x, y, z));
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(&mut entities, self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -2247,7 +2257,9 @@ impl App {
                 flags |= mode << 8 | (i as u32) << 11;
             }
             let mut wide = None;
-            if first_person && !self.hide_gui && self.camera.game.player.mode != GameMode::Spectator {
+            // F3 时换成三色准星
+            let axes = self.gui.as_ref().is_some_and(|g| g.f3.on(f3::CROSSHAIR));
+            if first_person && !self.hide_gui && !axes && self.camera.game.player.mode != GameMode::Spectator {
                 let mut ev = modapi::client::client_frame::Crosshair { player: &me, screen_open: self.gui.as_ref().is_some_and(|g| g.page.is_some()), hidden: false, spread: None };
                 modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks).fire::<modapi::client::client_frame::RenderCrosshair>(&mut ev);
                 match (ev.hidden, ev.spread) {
@@ -3976,6 +3988,7 @@ impl App {
             self.walk_max_dt = self.walk_max_dt.max(dt);
         }
         self.last_sim = Some(now);
+        self.loading_frame(dt);
         self.packs_play_frame(el);
         self.server_pack_frame();
         self.packs_frame();
@@ -4050,6 +4063,7 @@ impl App {
             let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: c.camera_feet() };
             g.bars.track(&c.replica, c.watching(), eye, c.pt() as f64);
         }
+        let debug_lines = self.debug_lines();
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
                 let covered = self.hide_gui || g.page.is_some();
@@ -4058,6 +4072,10 @@ impl App {
                     modframe::fire::<modapi::client::frame::RenderFramePre>(bus, l.as_mut().map(|l| l as _), dt, covered);
                 }
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
+                if self.in_world && !self.hide_gui && self.camera.camera_type == camera::CameraType::FirstPerson && g.f3.on(f3::CROSSHAIR) {
+                    let (y_rot, x_rot) = self.camera.facing();
+                    f3::crosshair(&mut cv, g.size, g.scale, y_rot, x_rot, 70.0);
+                }
                 g.icons.frame();
                 if let Some(mut sc) = g.screen.take() {
                     sc.update(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)));
@@ -4070,7 +4088,7 @@ impl App {
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
                 let level = modclient::ClientWorld { maps: &self.camera.replica.maps, home: self.camera.game.home(), now: self.camera.replica.level.clock.now(), time: self.camera.game.lv.time };
-                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.replica.level.clock.now()) * 64.0 + 0.5) as usize % 64 };
+                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
                     let state = gui::hudwalk::HudState {
@@ -4199,13 +4217,22 @@ impl App {
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
                 let mut out = gfx::GuiDraw::default();
+                let loading = self.loading.is_some();
+                if loading {
+                    // 世界已经在画了，加载画面盖着全景图，抬头显示不能露出来
+                    cv.verts.clear();
+                }
+                // 在界面下面，跟着变模糊
+                if let Some(l) = &debug_lines {
+                    f3::draw(g, &mut cv, l, self.options.debug_gui_scale);
+                }
                 if let Some(m) = self.menu.as_mut() {
                     m.draw_behind(g, &mut cv);
                 }
                 if modal || self.menu.is_some() {
                     out.behind = cv.verts.len() as u32;
                     out.backdrop = Some(gfx::Backdrop {
-                        panorama: (!self.in_world).then_some([10.0, -self.spin]),
+                        panorama: (!self.in_world || loading).then_some([10.0, -self.spin]),
                         blur: if modal || self.menu.as_ref().is_some_and(|m| m.blurred()) { self.options.blur as f32 } else { 0.0 },
                     });
                     if !self.ui.render_pre(bus, g, &mut cv, pt) {
@@ -4226,13 +4253,6 @@ impl App {
                     let half = (g.text_width(t) / 2.0).ceil();
                     cv.fill(x - half - 3.0, y - 3.0, x + half + 3.0, y + 11.0, 0xC000_0000);
                     g.text(&mut cv, t, x - half, y, 0xFFFF_FFFF, true);
-                }
-                if self.show_fps && self.in_world {
-                    // 原版 F3 的样子：灰底、浅色字、不带阴影
-                    let t = format!("{:.0} fps   显卡 {:.1} 毫秒", self.fps_shown, self.gpu_shown);
-                    let w = g.text_width(&t);
-                    cv.fill(1.0, 1.0, w + 3.0, 10.0 + 1.0, 0x9050_5050);
-                    g.text(&mut cv, &t, 2.0, 2.0, 0xFFE0_E0E0, false);
                 }
                 if frame_event {
                     let mut l = frame_level!(g);
@@ -4373,8 +4393,11 @@ impl App {
                 return false;
             }
             let (path, name) = new_shot_path();
-            if let Some(g) = &mut self.gui {
-                g.message = (g.tr("screenshot.success").replace("%s", &name), 60);
+            // 写在聊天栏里（Minecraft.showDebugChat）
+            let now = self.camera.game.ticks;
+            if let Some(g) = self.gui.as_mut().filter(|_| self.in_world) {
+                let said = g.tr("screenshot.success").replace("%s", &format!("§n{name}"));
+                g.chat.add(said, 0xFFFF_FFFF, now);
             }
             std::thread::spawn(move || {
                 if let Err(e) = write_shot(&path, &shot) {
@@ -4388,6 +4411,26 @@ impl App {
             }
         }
         true
+    }
+
+    /// 世界还没有图标就截一张（`world_icon.rs`）。跑分时不截，免得占一帧。
+    fn keep_icon(&mut self, now: Instant, sections: u32) {
+        let complete = self.streamer.settled() && self.meshes_landed();
+        let world = self.save_dir.as_deref().filter(|_| self.args.bench.is_none());
+        let want = self.world_icon.wants(world, complete, sections, now);
+        let Some(r) = self.renderer.as_mut() else { return };
+        if want {
+            r.want_bare();
+        }
+        if let Some(s) = r.take_bare()
+            && let Some(dir) = self.world_icon.arrived()
+        {
+            std::thread::spawn(move || {
+                if let Err(e) = world_icon::write(&dir, &s) {
+                    world::log::warn(format!("世界的图标没存上：{e}"));
+                }
+            });
+        }
     }
 
     /// 一帧提交了：启动、加载、跑分的计时和标题栏。返回假是该退出了。
@@ -4411,6 +4454,7 @@ impl App {
             self.enter_ms = open_ms + (now - from).as_secs_f32() * 1000.0;
             println!("进世界：{:.1} ms（打开 {open_ms:.1} ms）", self.enter_ms);
         }
+        self.keep_icon(now, st.resident_sections);
         let from = *self.load_from.get_or_insert(now);
         if self.load_done.is_none() && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
             let ms = (now - from).as_secs_f32() * 1000.0;
@@ -4667,6 +4711,7 @@ impl App {
     /// 换成打开好的这个世界。
     fn enter_world(&mut self, o: session::Opened) -> Result<(), String> {
         self.light_window = 0;
+        self.world_icon = Default::default();
         self.maps.forget();
         if let Some(g) = self.gui.as_mut() {
             g.forget_tips();
@@ -4783,13 +4828,17 @@ impl App {
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
         let t = Instant::now();
-        let ready = new.as_ref().map_or(Ok(()), session::check_new);
-        let opened = if self.args.beside(hooks::shared().mod_ids()) {
-            ready.and_then(|_| self.start_beside(new.as_ref(), Some(dir)))
+        // 地形建不建得出来由服务端那边问（`Level::host`）
+        let beside = self.args.beside(hooks::shared().mod_ids());
+        let opened = if beside {
+            self.open_beside(new.as_ref(), dir)
         } else {
+            let ready = new.as_ref().map_or(Ok(()), session::check_new);
             ready.and_then(|_| save::open(&paths::saves(), dir)).and_then(|l| self.start_world(Some(l), new, dir))
         };
         match opened {
+            // 接着由 `loading_frame` 走
+            Ok(()) if beside => {}
             Ok(()) => {
                 self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
                 self.set_grab(true);
@@ -4812,6 +4861,9 @@ impl App {
 
     /// 关闭世界里不依赖窗口的部分：最后一次保存，等后台写完（回到标题和退出游戏都走这里）。
     fn end_session(&mut self) {
+        if let Some(beside::Loading::Opening { coming, .. }) = self.loading.take() {
+            coming.abandon();
+        }
         if !self.in_world {
             return;
         }
@@ -5189,7 +5241,8 @@ impl App {
                     None => Some(self.camera.camera(&WorldView(&self.streamer)).1),
                 }
             }
-            Act::Stats => {} // 松开才切，见 `debug_key`
+            // 见 `debug_key`、`debug_options`
+            Act::Stats | Act::DebugOptions => {}
             _ => {
                 if let Some(n) = a.hotbar() {
                     self.hotbar(HotbarInput::Slot(n));
@@ -5234,10 +5287,8 @@ impl App {
             return; // 手被模组占着，开不了背包（Carry On 关掉容器界面）
         }
         let Some(g) = self.gui.as_mut() else { return };
+        // 旁观也打得开，看得到、动不了（原版 Minecraft.handleKeybinds 不看模式，服务端不办旁观的点击）
         let mode = self.camera.game.player.mode;
-        if mode == GameMode::Spectator {
-            return;
-        }
         self.camera.game.open_own();
         g.screen = Some(gui::screen::Screen::open(mode == GameMode::Creative, g.creative_tab, g.size, &self.options.recipe_book));
         self.camera.release_all();
@@ -6004,6 +6055,7 @@ impl App {
             let jar = jar_path.as_deref().and_then(|p| assets::Jar::open(p).ok());
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
+            g.f3 = f3::Entries::load(Some(if self.automated { test_file("debug-profile.json") } else { paths::game().join("debug-profile.json") }));
             g.user = std::mem::replace(&mut self.user, user::LaunchUser::default().start());
             let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
             if !self.automated {
@@ -6110,11 +6162,14 @@ impl App {
                 if b == self.options.bind(Act::Stats) {
                     self.debug_key(down);
                 }
+                if down && !k.repeat && b == self.options.bind(Act::DebugOptions) && self.debug_options() {
+                    return;
+                }
                 // 全屏在哪都能按；正在打字、正在等绑定的键时不抢
                 let busy = self.menu.as_ref().is_some_and(|m| m.capturing() || m.typing()) && !matches!(code, KeyCode::F1 | KeyCode::F11);
                 let capturing = self.menu.as_ref().is_some_and(|m| m.capturing());
-                // 截图也是
-                if down && !k.repeat && !busy && !capturing && self.options.acts(b).contains(&Act::Screenshot) {
+                // 截图也是，正在打字也照截（Minecraft.handleGlobalKeyPress）
+                if down && !k.repeat && !capturing && self.options.acts(b).contains(&Act::Screenshot) {
                     if let Some(r) = &mut self.renderer {
                         r.want_shot();
                     }
@@ -6792,6 +6847,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         cursor: Default::default(),
         ime_on: false,
         load_from: None,
+        loading: None,
         process_start,
         topo,
         streamer,
@@ -6825,6 +6881,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         far: far::Far::default(),
         shown_tick: u64::MAX,
         light_window: 0,
+        world_icon: Default::default(),
         stats: FrameStats::with_capacity(if bench { 200_000 } else { 0 }),
         turn_acc: (0.0, 0.0, 0.0, 0.0, 0, 0),
         last_frame: None,
@@ -6881,7 +6938,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         shift: false,
         ctrl: false,
         alt: false,
-        show_fps: false,
+        f3_meter: Default::default(),
         debug_used: false,
         modkey_at: None,
         save_dir: None,

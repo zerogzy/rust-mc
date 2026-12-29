@@ -15,7 +15,7 @@ pub struct EntityVertex {
     pub color: [f32; 4],
     /// 天空光、方块光（等级 / 15）。
     pub light: [f32; 2],
-    /// x 贴图（0 皮肤，1 方块贴图数组，2 大图数组，3 界面图集），y 数组层，z 类别（1 实体光照，2 粒子不做明暗，3 方块明暗），w 1 = 第一人称手。
+    /// x 贴图（0 皮肤，1 方块贴图数组，2 大图数组，3 界面图集），y 数组层，z 类别（1 实体光照，2 粒子不做明暗，3 方块明暗，6 世界里会动的字：不做明暗，时间抗锯齿不留历史），w 1 = 第一人称手。
     pub info: [u32; 4],
 }
 
@@ -262,7 +262,7 @@ impl EntityRenderer {
     }
 
     /// 写这一帧的顶点（不透明的在前，半透明的在后）和参数。返回 (不透明顶点数, 半透明顶点数)。
-    pub fn prepare(&self, frame: usize, view_proj: Mat4, hand_proj: Mat4, verts: &[EntityVertex], glass: &[EntityVertex]) -> (u32, u32) {
+    pub fn prepare(&self, frame: usize, view_proj: Mat4, hand_proj: Mat4, jitter: [f32; 2], verts: &[EntityVertex], glass: &[EntityVertex]) -> (u32, u32) {
         let g = (glass.len() as u64).min(MAX_VERTICES / 4) / 3 * 3;
         let n = (verts.len() as u64).min(MAX_VERTICES - g) / 3 * 3;
         let bytes = |v: &[EntityVertex], n: u64| unsafe { std::slice::from_raw_parts(v.as_ptr().cast::<u8>(), (n * VERTEX_BYTES) as usize) };
@@ -278,6 +278,7 @@ impl EntityRenderer {
         u[16..32].copy_from_slice(&hand_proj.to_cols_array());
         u[32..35].copy_from_slice(&l0.to_array());
         u[36..39].copy_from_slice(&l1.to_array());
+        (u[35], u[39]) = (jitter[0], jitter[1]);
         let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), 160) };
         self.uniforms.write(frame as u64 * UNIFORM_STRIDE, ub);
         (n as u32, g as u32)

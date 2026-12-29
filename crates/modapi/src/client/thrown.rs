@@ -10,6 +10,8 @@ pub struct ThrownRenderCtx {
     pub age: f32,
     /// 原点在它现在的位置。
     pub pose: Mat4,
+    /// 俯仰、朝向（度，照 `xRot`、`yRot`）；没有朝向的是 0。
+    pub rot: [f32; 2],
     pub light: Light,
 }
 

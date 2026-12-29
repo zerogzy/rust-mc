@@ -4,7 +4,7 @@
 struct Mob {
     root: array<vec4<f32>, 3>,   // 模型空间（格）→ 相对相机
     uv_light: vec4<f32>,         // xy 皮肤在图集里的左上角（像素），zw 天空光、方块光
-    tint: vec4<f32>,             // rgb 乘的颜色（sRGB 数值），w = 受伤变红多少
+    tint: vec4<f32>,             // rgb 乘的颜色（sRGB 数值），w = 受伤变红多少，负的是变白多少
     info: vec4<u32>,             // x 第一根骨头，y 1 = 自己发光（夜里的眼睛），z 镜筒的洞（两个矩阵在 bones 里的位置 + 1），w 1 = 洞是椭圆
 }
 struct Bone { m: array<vec4<f32>, 3> }
@@ -88,7 +88,7 @@ fn fs_main(v: VOut) -> GOut {
         }
     }
     var o: GOut;
-    o.albedo = vec4(to_linear(mix(to_srgb(c.rgb) * v.tint.rgb, vec3(1.0, 0.0, 0.0), v.tint.w)), 1.0);
+    o.albedo = vec4(to_linear(mix(to_srgb(c.rgb) * v.tint.rgb, select(vec3(1.0, 0.0, 0.0), vec3(1.0), v.tint.w < 0.0), abs(v.tint.w))), 1.0);
     o.normal = vec4(normalize(v.normal) * 0.5 + 0.5, 1.0);
     o.light = vec4(v.light, 1.0, select(0.5, 0.1, v.glow == 1u));
     return o;

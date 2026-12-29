@@ -22,6 +22,7 @@ __pycache__/
 /run/saves/
 /run/backups/
 /run/options.json
+/run/debug-profile.json
 /run/account.json
 /run/account.json.tmp
 /run/servers.json*

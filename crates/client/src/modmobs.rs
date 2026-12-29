@@ -37,6 +37,9 @@ mod scenario_better_animal_models;
 #[cfg(test)]
 #[path = "scenario_better_animals_plus.rs"]
 mod scenario_better_animals_plus;
+#[cfg(test)]
+#[path = "scenario_vanilla_extra.rs"]
+mod scenario_vanilla_extra;
 
 /// 一个层最多多少个零件（含根）：顶点里骨头号只占一个字节。
 pub const MAX_JOINTS: usize = 256;
@@ -167,7 +170,10 @@ impl ModMobs {
     /// 单独摆一只（界面里的小像），只要身体那一层。两帧之间调：借用桶，用完清空。没有渲染器时是 None。
     pub fn still(&mut self, m: &Mob, clock: f32) -> Option<Still> {
         let mut bones = Vec::new();
-        self.push(m, Vec3::ZERO, Some(Mat4::IDENTITY), 0.0, clock, false, [1.0; 2], &mut bones);
+        // 界面里的只要模型
+        let mut verts = Default::default();
+        let mut world = crate::modworld::ModWorld { verts: &mut verts, mode: crate::modworld::Mode::Layer, cam_pos: glam::DVec3::ZERO };
+        self.push(m, Vec3::ZERO, Some(Mat4::IDENTITY), 0.0, clock, false, [1.0; 2], &mut bones, &mut world);
         let mat = |r: &gfx::mobs::Rows| Mat4::from_cols_array_2d(&[r[0], r[1], r[2], [0.0, 0.0, 0.0, 1.0]]).transpose();
         let mut out = None;
         for l in &mut self.layers {
@@ -206,9 +212,9 @@ impl ModMobs {
 
     /// 画一只模组生物：填渲染状态 → 选模型 → 还原 → `setup_anim` → 零件矩阵写进 `bones` → 实例进这个层的桶。
     /// `rel` 是它相对相机的位置，`place` 是被抱着时的摆放矩阵（代替挪到位置、转身体），`near` 是要不要投影子，
-    /// `light` 是天空光、方块光（0..1）。返回放了几个实例（没有渲染器、模型对不上层时是 0）。
+    /// `light` 是天空光、方块光（0..1）；不是整张模型的层（手里的东西）画进 `verts`。返回放了几个实例（没有渲染器、模型对不上层时是 0）。
     #[allow(clippy::too_many_arguments)]
-    pub fn push(&mut self, m: &Mob, rel: glam::Vec3, place: Option<Mat4>, pt: f32, clock: f32, near: bool, light: [f32; 2], bones: &mut Vec<gfx::mobs::Rows>) -> usize {
+    pub fn push(&mut self, m: &Mob, rel: glam::Vec3, place: Option<Mat4>, pt: f32, clock: f32, near: bool, light: [f32; 2], bones: &mut Vec<gfx::mobs::Rows>, verts: &mut crate::modworld::ModWorld) -> usize {
         let Some(&Some(ei)) = self.by_kind.get(m.kind.index()) else { return 0 };
         let Self { layers, entries, textures, missing, warned, mats, .. } = self;
         let e = &mut entries[ei];
@@ -225,8 +231,11 @@ impl ModMobs {
             }
             e.textures.first().copied().unwrap_or(tex)
         };
-        let red = if state.has_red_overlay { 0.3 } else { 0.0 };
-        let whole = rows(&(setup_matrix(m, &state, rel, place) * e.renderer.setup_rotations(&state) * flip_matrix()));
+        // OverlayTexture：红的那半张不管白的；白分 15 级，最多盖住四分之三。负的是变白
+        let white = (e.renderer.white_overlay_progress(&state).clamp(0.0, 1.0) * 15.0).floor() / 15.0 * 0.75;
+        let red = if state.has_red_overlay { 0.3 } else { -white };
+        let base = setup_matrix(m, &state, rel, place) * e.renderer.setup_rotations(&state) * flip_matrix();
+        let whole = rows(&base);
         let Entry { entity, renderer, models, .. } = e;
         let mut count = 0;
         // 画一遍：摆姿势、写骨头、实例进这个层的桶。身体和外加的层（羊毛、项圈）都走这里
@@ -267,6 +276,7 @@ impl ModMobs {
         if let Some(eyes) = renderer.eyes_layer(&state) {
             put(renderer.model(&state), eyes, [1.0; 3], true);
         }
+        renderer.submit_custom(&state, verts, base, light);
         count
     }
 

@@ -1,7 +1,7 @@
 //! 阴影贴图：4 级，2048²，都以相机为中心（转头不用重画），半径按比例放大。
 //!
 //! - 要不要画、画多远由光影模块的参数决定（`shadow_distance`）；没有模块要阴影时整个跳过。
-//! - 四级分别每 1、2、4、8 帧画一次（错开，单帧最多画 2 级）；矩阵记着“画的时候相机在哪”，用的时候换算到当前相机。
+//! - 四级分别每 1、2、8、16 帧画一次（错开，单帧最多画 2 级，见 [`due`]）；矩阵记着“画的时候相机在哪”，用的时候换算到当前相机。
 //! - 剔除在显卡上做：每级一次计算着色器，只留落在范围里的区段、只画朝光的面。
 
 use crate::context::Gpu;
@@ -54,6 +54,29 @@ struct Uniform {
     params: [u32; 4],
     radii: [[f32; 4]; 2],
     wind: [f32; 4],
+}
+
+/// 第 `level` 级这一帧要不要重画。最近一级每帧都画：走动的人和生物的影子晚一帧，就会落在自己背上。
+/// 单数帧带上第 1 级，双数帧轮流带上远的。
+fn due(frame: u64, level: usize) -> bool {
+    let (period, phase) = [(1u64, 0u64), (2, 1), (8, 2), (16, 4)][level];
+    frame % period == phase
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // builtin-shaders / 走动时身上的影子 / 每帧重画
+    #[test]
+    fn nearest_level_is_never_stale() {
+        let drawn: Vec<Vec<usize>> = (0..16).map(|f| (0..CASCADES).filter(|&i| due(f, i)).collect()).collect();
+        assert!(drawn.iter().all(|d| d.contains(&0)), "最近一级每帧都画：{drawn:?}");
+        assert!(drawn.iter().all(|d| d.len() <= 2), "一帧最多两级：{drawn:?}");
+        for i in 1..CASCADES {
+            assert!(drawn.iter().any(|d| d.contains(&i)), "第 {i} 级轮得到");
+        }
+    }
 }
 
 pub struct ShadowMap {
@@ -305,10 +328,7 @@ impl ShadowMap {
         // 最近一级 16 格，最远一级 = 阴影距离，中间等比。
         let radius: [f32; CASCADES] = std::array::from_fn(|i| 16.0 * (far / 16.0).powf(i as f32 / (CASCADES - 1) as f32));
         let cam = cam_pos(camera);
-        // 单数帧画第 1 级，双数帧画第 0 级，再轮流带上远的
-        let period = [2u64, 2, 8, 16];
-        let phase = [0u64, 1, 2, 4];
-        let todo: Vec<usize> = (0..CASCADES).filter(|&i| self.last[i].is_none() || self.frame_no % period[i] == phase[i]).collect();
+        let todo: Vec<usize> = (0..CASCADES).filter(|&i| self.last[i].is_none() || due(self.frame_no, i)).collect();
 
         let vb = std::mem::size_of::<EntityVertex>() as u64;
         let ne = (entities.len() as u64).min(MAX_ENTITY_VERTS) / 3 * 3;

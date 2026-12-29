@@ -99,6 +99,11 @@ impl Identifier {
         self.full
     }
 
+    /// 注册表里方块、物品的名字：原版的（`minecraft`）只写路径，别的写全。
+    pub fn short(&self) -> &'static str {
+        if self.namespace() == "minecraft" { self.path() } else { self.full }
+    }
+
     /// 已经检查过的命名空间和路径 → 驻留的名字。先在栈上拼出 `ns:path` 去查，第一次见到的名字才分配、驻留。
     fn intern(ns: &str, path: &str) -> Identifier {
         let colon = u16::try_from(ns.len()).expect("命名空间太长");

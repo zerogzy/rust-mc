@@ -26,6 +26,9 @@ const MAP_FAR: f64 = 128.0;
 /// 要烘焙进贴图数组的模型贴图（都放进 64×64 的大图）。
 pub fn textures() -> Vec<String> {
     [
+        // 着了火的生物（mobs.rs 的 flames）
+        "block/fire_0",
+        "block/fire_1",
         "entity/equipment/wings/elytra",
         "entity/armorstand/armorstand",
         "entity/lead_knot/lead_knot",

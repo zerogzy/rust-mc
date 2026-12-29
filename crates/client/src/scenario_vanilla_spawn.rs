@@ -47,7 +47,7 @@ impl Rig {
             options: Options::default(),
             root: temp_root(tag),
         };
-        g.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, preset: preset.unwrap_or("minecraft:flat").into(), settings: None }));
+        g.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, difficulty: Default::default(), preset: preset.unwrap_or("minecraft:flat").into(), settings: None }));
         g
     }
 

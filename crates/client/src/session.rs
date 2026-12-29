@@ -70,7 +70,7 @@ impl Stored for crate::WorldEdit<'_> {
 
 pub(crate) fn create(n: &NewWorld) -> Create {
     let mode = if n.creative { GameMode::Creative } else { GameMode::Survival };
-    Create { name: n.name.clone(), seed: n.seed, mode, allow_commands: n.allow_commands, preset: n.preset.clone(), settings: n.settings.clone() }
+    Create { name: n.name.clone(), seed: n.seed, mode, allow_commands: n.allow_commands, difficulty: n.difficulty, preset: n.preset.clone(), settings: n.settings.clone() }
 }
 
 /// 打开一个世界：建地形、`Level`（先装事件总线再读档）、生物、玩家、掉落物。
@@ -84,7 +84,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
         debug: Some(crate::paths::debug()),
     };
     // 不是新建又没有存档的自测世界：创造，允许命令；跑分是旁观，不允许
-    let of_args = || Create { name: dir.into(), seed: cfg.seed, mode: GameMode::Creative, allow_commands: !cfg.bench, preset: cfg.preset.into(), settings: cfg.settings.clone() };
+    let of_args = || Create { name: dir.into(), seed: cfg.seed, mode: GameMode::Creative, allow_commands: !cfg.bench, difficulty: Default::default(), preset: cfg.preset.into(), settings: cfg.settings.clone() };
     let mut p = half::prepare(&half_cfg, loaded, &new.map_or_else(of_args, create), dir)?;
     let terrain = p.terrain.clone();
     if cfg.bench {

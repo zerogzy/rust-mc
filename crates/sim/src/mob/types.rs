@@ -14,9 +14,12 @@
 //!
 //! 类型表和方块注册表一样，一个进程装一次（[`install`]），装好以后按种类编号查（编号从 8 起）。
 
-use super::ai::{GoalBehaviour, GoalCtx, WalkTarget};
+use super::ai::{EntityRef, GoalBehaviour, GoalCtx, WalkTarget};
 use super::ext::EntityFields;
+use super::Mob;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
+pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, DropChances};
+use crate::vitals::{Cause, Effect};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
 
@@ -135,9 +138,8 @@ impl MobView<'_> {
     pub fn is_baby(&self) -> bool {
         self.mob.baby()
     }
-    /// 引擎的生物不会着火，永远是 false（design.md Non-Goals 11）。
     pub fn is_on_fire(&self) -> bool {
-        false
+        self.mob.on_fire()
     }
     pub fn health(&self) -> f32 {
         self.mob.health
@@ -169,6 +171,14 @@ pub enum Goal {
     LookAtPlayer { distance: f32 },
     /// `RandomLookAroundGoal`。
     RandomLookAround,
+    /// `WaterAvoidingRandomStrollGoal(speedModifier)`。
+    WaterAvoidingRandomStroll { speed: f64 },
+    /// `RestrictSunGoal`。
+    RestrictSun,
+    /// `FleeSunGoal(speedModifier)`。
+    FleeSun { speed: f64 },
+    /// `LeapAtTargetGoal(yd)`。
+    LeapAtTarget { yd: f64 },
     /// `MeleeAttackGoal(speedModifier, followingTargetEvenIfNotSeen)`。
     MeleeAttack { speed: f64, follow_even_if_not_seen: bool },
     /// `NearestAttackableTargetGoal(targetType, mustSee)`，登记到目标选择器。
@@ -196,6 +206,10 @@ impl Goal {
             Goal::RandomStroll { .. } => "RandomStrollGoal",
             Goal::LookAtPlayer { .. } => "LookAtPlayerGoal",
             Goal::RandomLookAround => "RandomLookAroundGoal",
+            Goal::WaterAvoidingRandomStroll { .. } => "WaterAvoidingRandomStrollGoal",
+            Goal::RestrictSun => "RestrictSunGoal",
+            Goal::FleeSun { .. } => "FleeSunGoal",
+            Goal::LeapAtTarget { .. } => "LeapAtTargetGoal",
             Goal::MeleeAttack { .. } => "MeleeAttackGoal",
             Goal::NearestAttackableTarget { .. } => "NearestAttackableTargetGoal",
             Goal::HurtByTarget { .. } => "HurtByTargetGoal",
@@ -246,6 +260,30 @@ pub struct EntityClass {
     pub walk_target_value: Option<fn(&WalkTarget) -> f32>,
     /// 走引擎自带的动物行为，不跑 Goal（better-animals-plus-mod design.md D1）。
     pub wild: Option<Wild>,
+    /// 幼体的宽、高直接写死的（`BABY_DIMENSIONS = EntityDimensions.scalable(…)`），盖过 `baby_scale`。
+    pub baby_size: Option<[f32; 2]>,
+    /// 能有小的（`setBaby` 起作用）；没有的，刷怪蛋点在同类身上什么也不生。
+    pub can_be_baby: bool,
+    /// 小的移动速度多加几成（`Zombie.SPEED_MODIFIER_BABY`），0 = 不加。
+    pub baby_speed: f64,
+    /// 重写的 `finalizeSpawn`：自然生成、刷怪蛋、`/summon` 放下以后调一次（vanilla-extra-mobs design.md D5）。
+    pub finalize_spawn: Option<fn(&mut SpawnFinish)>,
+    /// 重写的 `tick`：每刻在想之前调，活着才调（design.md D13）。
+    pub tick: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `hurtServer`：受了伤以后调，参数是原因和谁打的。
+    pub hurt_server: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
+    /// 重写的 `doHurtTarget`；里面用 `GoalCtx::super_do_hurt_target` 打那一下。
+    pub do_hurt_target: Option<fn(&mut GoalCtx, EntityRef) -> bool>,
+    /// 重写的 `causeFallDamage`：落地以后调，参数是掉了多高。
+    pub cause_fall_damage: Option<fn(&mut Mob, f32)>,
+    /// 重写的 `thunderHit`：被雷劈了调。
+    pub thunder_hit: Option<fn(&mut Mob)>,
+    /// 重写的 `canBeAffected`：这种药水效果上不上得了身。
+    pub can_be_affected: Option<fn(Effect) -> bool>,
+    /// 重写的 `onClimbable`：撞着墙就往上爬（`Spider`）。
+    pub on_climbable: bool,
+    /// `getStepSound`：脚步声的全名，空的是没有。
+    pub step_sound: &'static str,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -289,7 +327,79 @@ impl EntityClass {
             ai_step: None,
             walk_target_value: None,
             wild: None,
+            baby_size: None,
+            can_be_baby: true,
+            baby_speed: 0.0,
+            finalize_spawn: None,
+            tick: None,
+            hurt_server: None,
+            do_hurt_target: None,
+            cause_fall_damage: None,
+            thunder_hit: None,
+            can_be_affected: None,
+            on_climbable: false,
+            step_sound: "",
         }
+    }
+    /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
+    pub fn finalize_spawn(mut self, f: fn(&mut SpawnFinish)) -> Self {
+        self.finalize_spawn = Some(f);
+        self
+    }
+    /// 重写 `tick`。
+    pub fn tick(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.tick = Some(f);
+        self
+    }
+    /// 重写 `hurtServer`，在真的受了伤以后。
+    pub fn hurt_server(mut self, f: fn(&mut GoalCtx, Cause, Option<EntityRef>)) -> Self {
+        self.hurt_server = Some(f);
+        self
+    }
+    /// 重写 `doHurtTarget`。
+    pub fn do_hurt_target(mut self, f: fn(&mut GoalCtx, EntityRef) -> bool) -> Self {
+        self.do_hurt_target = Some(f);
+        self
+    }
+    /// 重写 `causeFallDamage`，在算完摔伤以后。
+    pub fn cause_fall_damage(mut self, f: fn(&mut Mob, f32)) -> Self {
+        self.cause_fall_damage = Some(f);
+        self
+    }
+    /// 重写 `thunderHit`。
+    pub fn thunder_hit(mut self, f: fn(&mut Mob)) -> Self {
+        self.thunder_hit = Some(f);
+        self
+    }
+    /// 重写 `canBeAffected`。
+    pub fn can_be_affected(mut self, f: fn(Effect) -> bool) -> Self {
+        self.can_be_affected = Some(f);
+        self
+    }
+    /// 撞着墙就往上爬。
+    pub fn climbs_walls(mut self) -> Self {
+        self.on_climbable = true;
+        self
+    }
+    /// `getStepSound`
+    pub fn step_sound(mut self, name: &'static str) -> Self {
+        self.step_sound = name;
+        self
+    }
+    /// 幼体的宽、高、眼高（`EntityDimensions.scalable(width, height).withEyeHeight(eye_height)`）。
+    pub fn baby_sized(mut self, width: f32, height: f32, eye_height: f32) -> Self {
+        (self.baby_size, self.baby_eye_height) = (Some([width, height]), Some(eye_height));
+        self
+    }
+    /// 小的跑得快：移动速度多加 `more` 成（`ADD_MULTIPLIED_BASE`）。
+    pub fn baby_speed(mut self, more: f64) -> Self {
+        self.baby_speed = more;
+        self
+    }
+    /// 没有小的。
+    pub fn never_baby(mut self) -> Self {
+        self.can_be_baby = false;
+        self
     }
     /// 用引擎自带的那套动物行为（狼、狐狸、猫用的）：怕人、打猎、成群还手、认主人、骑，都由 `w` 里的数值定。登记的 Goal 不跑。
     pub fn wild(mut self, w: Wild) -> Self {
@@ -521,14 +631,42 @@ pub struct SpawnCtx<'a> {
     pub kind: Kind,
     /// 要站的那一格。
     pub pos: glam::IVec3,
+    /// 这一格的天空光、方块光。
+    pub sky_light: u8,
+    pub block_light: u8,
+    /// 天黑了多少（`Level.getSkyDarken`）。
+    pub sky_darken: u8,
+    pub thundering: bool,
     pub(crate) view: &'a dyn crate::level::View,
+    /// 规则自己的随机数，和引擎的分开：规则掷不掷、掷几次不影响别的生物。
+    rng: std::cell::Cell<u64>,
 }
 
 impl<'a> SpawnCtx<'a> {
     /// 这一格的生成位置规则看到的东西：脚下的方块和这一格的亮度从 `view` 取，当成白天。
     pub fn new(kind: Kind, pos: glam::IVec3, view: &'a dyn crate::level::View) -> Self {
-        let [sky, block] = view.light(pos);
-        Self { below: view.block(pos - glam::IVec3::Y), light: sky.max(block), night: false, kind, pos, view }
+        let [sky_light, block_light] = view.light(pos);
+        let below = view.block(pos - glam::IVec3::Y);
+        Self { below, light: sky_light.max(block_light), night: false, kind, pos, sky_light, block_light, sky_darken: 0, thundering: false, view, rng: 1.into() }.seeded(0)
+    }
+
+    /// 换上随机数的种子（再和位置混在一起）。
+    pub(crate) fn seeded(self, seed: u64) -> Self {
+        let p = self.pos;
+        let mut h = seed ^ (p.x as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (p.y as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (p.z as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+        h = (h ^ h >> 31).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+        self.rng.set((h ^ h >> 32) | 1);
+        self
+    }
+
+    /// `random.nextInt(n)`：0..n。
+    pub fn random_int(&self, n: i32) -> i32 {
+        let mut x = self.rng.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng.set(x);
+        ((x >> 33) % n.max(1) as u64) as i32
     }
 
     /// 读一格方块（`LevelReader.getBlockState`）。
@@ -626,7 +764,7 @@ pub fn is_installed() -> bool {
     TABLE.get().is_some()
 }
 
-/// 刷怪蛋物品全名 → 种类（模组注册的蛋）。
+/// 刷怪蛋物品（注册表里的名字）→ 种类（模组注册的蛋）。
 pub fn of_egg(item: &str) -> Option<Kind> {
-    all().iter().find(|t| t.eggs.iter().any(|e| e.as_str() == item)).map(|t| t.kind)
+    all().iter().find(|t| t.eggs.iter().any(|e| e.short() == item)).map(|t| t.kind)
 }

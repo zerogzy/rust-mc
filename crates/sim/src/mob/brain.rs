@@ -273,7 +273,7 @@ impl Mobs {
 
     /// 看得见 p 吗。
     pub(super) fn sees(&self, w: &Land<impl View>, m: &Mob, p: DVec3) -> bool {
-        collide::raycast(w, m.pos + DVec3::Y * m.height() * 0.85, p).is_none()
+        collide::raycast(w, m.eye(), p).is_none()
     }
 
     /// 去 p：直着能走就直走，不行且 must 时才找路。
@@ -284,12 +284,23 @@ impl Mobs {
             return;
         }
         let (a, b) = (m.cell(), (p + DVec3::Y * 0.1).floor().as_ivec3());
-        if m.wet || path::line(w, m.kind, a, b, true).is_some_and(|y| (y - b.y).abs() <= 2) {
+        // 躲着太阳走的（`GroundPathNavigation.trimPath`）：自己在荫里时，路走到见天的地方为止
+        let shade = m.ext.as_ref().is_some_and(|e| e.avoid_sun) && !super::monster::can_see_sky(w.0, (m.pos + DVec3::Y * 0.5).floor().as_ivec3());
+        if m.wet || !shade && path::line(w, m.kind, a, b, true).is_some_and(|y| (y - b.y).abs() <= 2) {
             m.path.clear();
             m.goal = Some(p);
         } else if must && self.finder.budget > 60 && ((self.tick + m.id as u64) % 10 == 0 || m.goal.is_none()) {
             let mut path = std::mem::take(&mut m.path);
-            if self.finder.find(w, m.kind, a, b, &mut path) {
+            let found = self.finder.find(w, m.kind, a, b, &mut path);
+            if shade {
+                // `path` 倒着放，最后一格先走
+                let dark = path.iter().rev().take_while(|p| !super::monster::can_see_sky(w.0, **p)).count();
+                path.drain(..path.len() - dark);
+            }
+            if found && super::climbs_walls(m.kind) {
+                // WallClimberNavigation：路走完了直直朝目标去，撞着墙就爬
+                m.goal = Some(p);
+            } else if found && !path.is_empty() {
                 m.goal = Some(path[0].as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
             } else {
                 m.goal = None;
@@ -343,7 +354,7 @@ impl Mobs {
             }
         }
         m.look_left = m.look_left.saturating_sub(step as u8);
-        let eye = m.pos + DVec3::Y * m.height() * 0.85;
+        let eye = m.eye();
         let (yaw, pitch) = match m.gaze {
             1 if env.seen => facing(env.eye - eye),
             2 if m.goal.is_none() => (m.look, 0.0),

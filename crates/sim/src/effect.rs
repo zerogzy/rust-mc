@@ -353,6 +353,14 @@ fn vanilla_color(e: Effect) -> Option<u32> {
     })
 }
 
+/// 效果的颜色 0xRRGGBB（`MobEffect.getColor`）；没有颜色数据的是 None。
+pub fn color(e: Effect) -> Option<u32> {
+    match e {
+        Effect::Mod(n) => get(n).map(|t| t.props.color),
+        e => vanilla_color(e),
+    }
+}
+
 /// 身上的效果冒的一个粒子：(粒子, 颜色)；没有颜色数据的效果是 None（design.md D11）。
 pub(crate) fn particle_of(e: Effect) -> Option<(Identifier, Option<u32>)> {
     let color = match e {

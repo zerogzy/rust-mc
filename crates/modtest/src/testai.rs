@@ -1,4 +1,4 @@
-//! 测试模组 `rmc_test_ai`（openspec 变更 mod-entity-ai，design.md D12）：四种生物，只用 `modapi` 的接口写。
+//! 测试模组 `rmc_test_ai`（openspec 变更 mod-entity-ai，design.md D12）：五种生物，只用 `modapi` 的接口写。
 //! 场景测试用 [`crate::install_test_mods_with`] 装它；client 的试玩视图 `--ui-test ai-play:*` 装带外观的那份（`ai_dll/`）。
 //!
 //! | 类型 | 是什么 |
@@ -7,9 +7,11 @@
 //! | `coward` | 躲 `stalker`：8 格、走 1.0、近了跑 1.4 |
 //! | `brute` | 血 40、护甲 20、击退抗性 1，站着不动 |
 //! | `tinker` | 自己写的 Goal（[`Charge`]）、字段（[`TinkerData`]）和附件（`rmc_test_ai:mark`） |
+//! | `lurker` | 怪物：血 20，站着不动，暗处生成（规格 monsters 用） |
 
 use modapi::{
     Attribute, AttributeSupplier, AttachmentType, EntityClass, EntityFields, EntityKey, EntityTypeBuilder, Flags, Goal, GoalBehaviour, GoalCtx, ItemProps, MobCategory, ModDef, Registrar, serde_json,
+    Heightmap, Operation, SpawnPlacementType, check_monster_spawn_rules,
 };
 
 pub static MOD: ModDef = ModDef { id: "rmc_test_ai", deps: &[], init };
@@ -63,11 +65,12 @@ impl GoalBehaviour for Charge {
     }
 }
 
-/// 注册的四种类型的全名（`Kind::named`、`mob::kind_of` 能查）。
+/// 注册的五种类型的全名（`Kind::named`、`mob::kind_of` 能查）。
 pub const STALKER: &str = "rmc_test_ai:stalker";
 pub const COWARD: &str = "rmc_test_ai:coward";
 pub const BRUTE: &str = "rmc_test_ai:brute";
 pub const TINKER: &str = "rmc_test_ai:tinker";
+pub const LURKER: &str = "rmc_test_ai:lurker";
 
 fn mob(r: &mut Registrar, path: &str, class: EntityClass, category: MobCategory, attributes: AttributeSupplier) -> EntityKey {
     let key = r.entity_type(path, EntityTypeBuilder::of(class.should_drop_loot(false), category).sized(0.6, 1.8));
@@ -80,8 +83,8 @@ pub fn init(r: &mut Registrar) {
     register(r);
 }
 
-/// 登记四种生物，返回它们的键（`ai_dll` 另外给它们登记渲染器）。
-pub fn register(r: &mut Registrar) -> [EntityKey; 4] {
+/// 登记五种生物，返回它们的键（`ai_dll` 另外给它们登记渲染器）。
+pub fn register(r: &mut Registrar) -> [EntityKey; 5] {
     r.attachment("mark", AttachmentType::builder(|| 0i32).serialize().build());
     let stalker = EntityClass::monster()
         .goal(0, Goal::Float)
@@ -123,5 +126,9 @@ pub fn register(r: &mut Registrar) -> [EntityKey; 4] {
             }
         });
     let tinker = mob(r, "tinker", tinker, MobCategory::Creature, AttributeSupplier::animal().add(Attribute::MovementSpeed, 0.25));
-    [stalker, coward, brute, tinker]
+
+    let lurker = AttributeSupplier::monster().add(Attribute::MaxHealth, 20.0).add(Attribute::FollowRange, 35.0);
+    let lurker = mob(r, "lurker", EntityClass::monster().finalize_spawn(|_| {}), MobCategory::Monster, lurker);
+    r.spawn_placement(lurker, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_monster_spawn_rules, Operation::And);
+    [stalker, coward, brute, tinker, lurker]
 }

@@ -1,7 +1,9 @@
 //! 一只生物在客户端看得见的样子（openspec 变更 entity-sync D3、D4）：服务端拿它和上次发的比，客户端照它还原出副本。
 //! 画面、声音只许读这里发过去的，和 [`Mob::limbs`] 算出来的。
 
+use super::monster::EquipmentSlot;
 use super::{Kind, Mob, Tie};
+use crate::item::Stack;
 use glam::{DVec3, IVec3};
 
 /// 一项状态的值。
@@ -40,7 +42,11 @@ pub mod item {
     pub const STILL: usize = 19;
     /// 猪听着胡萝卜钓竿快跑，一共跑几刻；跑了几刻由骑手的客户端自己数。
     pub const SPUR: usize = 20;
-    pub const COUNT: usize = 21;
+    /// 身上有火焰。
+    pub const FIRE: usize = 21;
+    /// 手里、身上六格各是什么物品（次序照 `EquipmentSlot::ALL`），0 = 空着。
+    pub const GEAR: usize = 22;
+    pub const COUNT: usize = GEAR + 6;
 }
 
 pub type Items = [Datum; item::COUNT];
@@ -90,12 +96,12 @@ impl Mob {
         #[rustfmt::skip]
         let Mob {
             // 要发的
-            flags, variant, color, health, hurt, death, age, love, eat, peck, target, glow, cooldown, chew, on, leash, wet, still, spur,
+            flags, variant, color, health, hurt, death, age, love, eat, peck, target, glow, cooldown, chew, on, leash, wet, still, spur, fire: _,
             // 走移动的包
             id: _, kind: _, pos: _, yaw: _, head: _, pitch: _, on_ground, vel,
             // 客户端自己算（[`Mob::limbs`]），刚出现时发一次起点（[`Mob::start`]）
             old: _, yaw_o: _, head_o: _, pitch_o: _, walk: _, stride: _, stride_o: _, stand: _, stand_o: _, flap: _, flap_o: _, spread: _, spread_o: _, beat: _,
-            // 模组的字段单独一项（[`Mob::mod_data`]）
+            // 手里的东西在里面；模组的字段单独一项（[`Mob::mod_data`]）
             ext: _,
             // 不发：画面和声音用不到（驯服了没有看 `flags`）
             owner: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _, steady: _,
@@ -129,6 +135,10 @@ impl Mob {
         i[item::RISE] = Float(if *on_ground { 0.0 } else { vel.y as f32 });
         i[item::STILL] = Int((frozen || *still) as i32);
         i[item::SPUR] = Int(spur.1 as i32);
+        i[item::FIRE] = Int(self.on_fire() as i32);
+        for (k, s) in self.gear().iter().enumerate() {
+            i[item::GEAR + k] = Int(s.map_or(0, |s| s.id as i32));
+        }
         i
     }
 
@@ -169,6 +179,11 @@ impl Mob {
         self.vel = DVec3::Y * float(item::RISE) as f64;
         self.still = int(item::STILL) != 0;
         self.spur = (0, int(item::SPUR) as u16);
+        self.fire = int(item::FIRE) as i16;
+        for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
+            let id = int(item::GEAR + k) as world::BlockId;
+            self.set_item_slot(slot, (id != world::AIR).then(|| Stack::new(id, 1)));
+        }
     }
 
     /// 动作现在到哪了。
