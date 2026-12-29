@@ -19,3 +19,5 @@
 ## D5 样子
 
 贴图用 `ItemModel::look_using`，第一人称用 `on_render_hand`，第三人称用 `on_humanoid_setup_anim`，都是现成的接口。
+
+骷髅和别的玩家拉了几刻不发给客户端，客户端看到「在用」的标志后自己数（原版 `LivingEntity.updatingUsingItem` 也是客户端自己数）。物品的模型按 `gui::using` 选，画别的活物手里的东西时由 `gui::held_by` 换成它的刻数。
