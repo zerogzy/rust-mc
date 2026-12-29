@@ -34,7 +34,11 @@
 - **THEN** 副本里有这头牛，每刻更新
 
 ### Requirement: 隔几刻发一次位置
-联机时，实体的位置 SHALL 按这类实体的更新间隔发，中间几刻的位置一起带上；客户端 SHALL 按刻放出来。几份一起到、攒多了的，SHALL 照 26.3 `SteppedInterpolationHandler` 放快一点追上，不跳过中间的位置。
+联机时，实体的位置 SHALL 按这类实体的更新间隔发，中间几刻的位置一起带上；客户端 SHALL 按刻放出来。几份一起到、攒多了的，SHALL 照 26.3 `SteppedInterpolationHandler` 放快一点追上，不跳过中间的位置。玩家的位置由他的客户端报，和服务端的刻对不齐，SHALL 照 26.3 `SteppedInterpolationTracker` 只发轮到那一刻的，中间几刻匀开。
+
+#### Scenario: 报得不齐的玩家
+- **WHEN** 一个玩家匀速疾跑，他报的位置有的刻一份没到、下一刻到两份
+- **THEN** 别人的副本里他每刻走得一样远
 
 #### Scenario: 几份一起到
 - **WHEN** 一头站着的牛走了 9 刻，三份包一起到
