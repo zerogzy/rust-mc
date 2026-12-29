@@ -297,3 +297,20 @@ fn full_inventory_leaves_it() {
     walk_over(&mut g, &mut w);
     assert_eq!(arrows(&g).len(), 1);
 }
+
+// player-bow / 拉弓的样子 / 视野收窄
+#[test]
+fn drawing_narrows_the_view() {
+    let (mut g, mut w) = archer(GameMode::Survival, 5);
+    ticks(&mut g, &mut w, 20);
+    assert_eq!(g.player.fov_modifier, 1.0);
+    g.act(Action::UseItem, &mut w);
+    ticks(&mut g, &mut w, 10);
+    let half = g.player.fov_modifier;
+    assert!((0.96..0.99).contains(&half), "拉到一半只收一点：{half}");
+    ticks(&mut g, &mut w, 30);
+    assert!((g.player.fov_modifier - 0.85).abs() < 1e-3, "拉满收到 0.85：{}", g.player.fov_modifier);
+    release(&mut g, &mut w);
+    ticks(&mut g, &mut w, 20);
+    assert!((g.player.fov_modifier - 1.0).abs() < 1e-3, "松了回来：{}", g.player.fov_modifier);
+}

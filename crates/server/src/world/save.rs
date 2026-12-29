@@ -22,6 +22,7 @@ use ::game::Drops;
 use ::game::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
+use sim::gamerules::Difficulty;
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::mob::monster::EquipmentSlot;
 use sim::mob::{Mob, Tie, bee};
@@ -1310,6 +1311,7 @@ pub struct Info {
     pub settings: Option<serde_json::Value>,
     pub mode: String,
     pub allow_commands: bool,
+    pub difficulty: Difficulty,
     pub played: std::time::SystemTime,
     /// 读不了的原因。
     pub broken: Option<String>,
@@ -1347,9 +1349,10 @@ pub fn list(root: &Path) -> Vec<Info> {
                 let settings = (g.preset != generator::flat_id().as_str()).then(|| g.settings());
                 // 别名换成登记的名字，“重新创建”按它选预设
                 let preset = generator::installed().preset(&g.preset).map_or(g.preset, |p| p.id.as_str().into());
-                Info { allow_commands: w.allows_commands(), name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, preset, settings, mode: w.player.map(|p| p.mode).unwrap_or_default(), played, broken: None }
+                let difficulty = w.game_rules.as_ref().and_then(|r| Difficulty::by_name(r.get("difficulty")?.as_str()?)).unwrap_or_default();
+                Info { allow_commands: w.allows_commands(), difficulty, name: if w.name.is_empty() { dir.clone() } else { w.name }, dir, seed: w.seed, preset, settings, mode: w.player.map(|p| p.mode).unwrap_or_default(), played, broken: None }
             }
-            Err(e) => Info { name: dir.clone(), dir, seed: 0, preset: String::new(), settings: None, mode: String::new(), allow_commands: false, played, broken: Some(e) },
+            Err(e) => Info { name: dir.clone(), dir, seed: 0, preset: String::new(), settings: None, mode: String::new(), allow_commands: false, difficulty: Difficulty::default(), played, broken: Some(e) },
         });
     }
     out.sort_by(|a, b| b.played.cmp(&a.played));

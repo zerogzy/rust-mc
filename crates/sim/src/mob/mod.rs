@@ -103,6 +103,9 @@ pub mod flag {
     pub const CONVERTING: u32 = 1 << 22;
 }
 
+/// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
+const MAX_HEAD_YAW: f32 = 75.0;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Act {
     #[default]
@@ -332,6 +335,14 @@ impl Mob {
         self.walk += self.stride * if self.baby() { 3.0 } else { 1.0 };
         d
     }
+    /// 这一刻挪过的，头离身体最多 [`MAX_HEAD_YAW`]，在移动之后（`BodyRotationControl.clientTick` 的 `rotateHeadIfNecessary`，
+    /// 和原版一样两边都算）：身体一刻转 24 度，头只转 10 度，掉头时头会落在后面，嵌进身体。
+    pub fn hold_head(&mut self) {
+        let off = wrap(self.head - self.yaw);
+        if (self.pos - self.old).with_y(0.0).length_squared() > 2.500_000_3e-7 && off.abs() > MAX_HEAD_YAW {
+            self.head = self.yaw + off.clamp(-MAX_HEAD_YAW, MAX_HEAD_YAW);
+        }
+    }
     /// 副本走一刻的动作：先 [`Self::remember`]，挪到 pos，算出翅膀和腿。和 `Mobs::tick_one` 里的次序一样，
     /// 标志位、死没死、摞没摞着要先换成这一刻的（openspec 变更 entity-sync D3）。
     pub fn limbs(&mut self, pos: DVec3, on_ground: bool) {
@@ -340,6 +351,12 @@ impl Mob {
         if self.still {
             (self.pos, self.on_ground) = (pos, on_ground);
             return;
+        }
+        // 手里的东西用了几刻不发，自己数（`LivingEntity.updatingUsingItem`）
+        if self.has(flag::USING_ITEM) {
+            self.ext_mut().using += 1;
+        } else if let Some(e) = &mut self.ext {
+            e.using = 0;
         }
         if self.on == 0 && self.alive() && self.kind.spec().egg.is_some() {
             self.wings();
@@ -1400,6 +1417,7 @@ impl Mobs {
         if turn % 10 == 0 {
             self.hazards(w, m);
         }
+        m.hold_head();
         let d = m.legs();
         m.moved += d * 0.6;
         if m.moved > m.next_step && m.on_ground {

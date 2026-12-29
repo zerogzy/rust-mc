@@ -495,6 +495,7 @@ impl Interact {
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
         p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
         p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
+        p.drawing_bow = p.holding != 0 && self.eating.is_some_and(|e| Stack::named("minecraft:bow", 1).is_some_and(|b| b.id == e.id));
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
             p.vitals.using = true;

@@ -193,6 +193,49 @@ fn zombies_reach_out() {
     });
 }
 
+// player-bow / 拉弓的样子 / 骷髅的弓；别人看得见
+#[test]
+fn drawn_bows_show_on_others() {
+    installed(here!("drawn_bows_show_on_others"), || {
+        // 弓的第 k 个模型有 k + 1 个面：数顶点就知道画的是哪一个
+        let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过弓").names().to_vec();
+        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2"].map(|n| format!("minecraft:item/{n}")));
+        world::visual::set_modded(names);
+        let mut v = world::visual::fallback();
+        let q = v.quads.len() as u32;
+        v.quads.push(world::visual::Quad { pos: [[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]], uv: [[0.0; 2]; 4], layer: 0, flags: 0, tint: 0xFF_FFFF, pad: 0 });
+        v.alts.resize_with(world::visual::MODDED_START, Default::default);
+        v.alts.extend((1..=4).map(|n| world::visual::ItemLook { quads: vec![q; n], ..Default::default() }));
+        world::visual::set(v);
+        let (mut herd, _) = Herd::load_shared();
+        let mut m = one("skeleton", false);
+        m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("minecraft:bow", 1));
+        let mut shown = |m: &Mob| draw(&mut herd, m).1.solid.len() / 6;
+        assert_eq!(shown(&m), 1, "没拉");
+        m.set(flag::USING_ITEM, true);
+        let (at, mut seen) = (m.pos, Vec::new());
+        for _ in 0..20 {
+            m.limbs(at, true);
+            seen.push(shown(&m));
+        }
+        assert_eq!([seen[0], seen[11], seen[12], seen[16], seen[17], seen[19]], [2, 2, 3, 3, 4, 4]);
+        m.set(flag::USING_ITEM, false);
+        m.limbs(at, true);
+        assert_eq!(shown(&m), 1, "松了");
+        // 别的玩家拉了几刻也是自己数
+        let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        p.holding = 1;
+        let mut other = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        for _ in 0..14 {
+            other.follow_shown(&p.shown(), DVec3::ZERO, [0.0; 3], true);
+        }
+        assert_eq!((other.holding, other.held_for), (1, 13));
+        p.holding = 0;
+        other.follow_shown(&p.shown(), DVec3::ZERO, [0.0; 3], true);
+        assert_eq!((other.holding, other.held_for), (0, 0));
+    });
+}
+
 // vanilla-extra / 存档 / 存了再读
 #[test]
 fn saved_mobs_come_back_the_same() {

@@ -21,6 +21,7 @@ use world::biome_edits::BiomeEdits;
 use world::chunks::ChunkStore;
 use world::generated::Generated;
 use world::stream::ColumnEdits;
+use sim::gamerules::Difficulty;
 use world::terrain_gen::Terrain;
 
 /// 新建的世界。
@@ -31,6 +32,7 @@ pub struct Create {
     pub mode: GameMode,
     /// 允许作弊（`LevelSettings.allowCommands`）。
     pub allow_commands: bool,
+    pub difficulty: Difficulty,
     /// 世界预设的 id。
     pub preset: String,
     /// 生成器的设置；None = 用预设里的。
@@ -76,6 +78,8 @@ pub struct Prepared {
     pub mode: GameMode,
     saved: Option<WorldData>,
     allow_commands: bool,
+    /// 新世界的；存过的读存档。
+    difficulty: Difficulty,
     edits: std::collections::HashMap<(i32, i32), Arc<ColumnEdits>>,
     old_regions: Vec<(i32, i32)>,
     generated: Generated,
@@ -129,6 +133,7 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         terrain,
         mode,
         allow_commands: saved.as_ref().map_or(new.allow_commands, |w| w.allows_commands()),
+        difficulty: if saved.is_none() { new.difficulty } else { Difficulty::default() },
         saved,
         edits,
         old_regions,
@@ -159,7 +164,7 @@ impl Prepared {
     /// 把存档放进 `store` 和 `g`：先装事件总线再读档，然后是生物、玩家、掉落物、命令的数据。`g` 是刚建的，
     /// 0 号位的模式照 [`Self::mode`]。之后还要调 [`fire_load`]。
     pub fn restore(self, cfg: &Config, place: Place, time: Option<f64>, store: &mut ChunkStore, g: &mut Game) -> Opened {
-        let Prepared { mut save, seed, name, bare, terrain, mut saved, edits, old_regions, generated, mode, allow_commands, packs, recipe } = self;
+        let Prepared { mut save, seed, name, bare, terrain, mut saved, edits, old_regions, generated, mode, allow_commands, difficulty, packs, recipe } = self;
         let bench = matches!(place, Place::Bench(_));
         let host = saved.as_ref().and_then(|w| w.singleplayer_uuid).map(|u| u.0);
         if place == Place::Nobody {
@@ -200,7 +205,7 @@ impl Prepared {
         }
         g.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
         // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
-        g.lv.default_mode = mode;
+        (g.lv.default_mode, g.lv.difficulty) = (mode, difficulty);
         if let Some(w) = &saved {
             g.spawn_forced = w.spawn_forced.filter(|_| g.spawn.is_some());
             g.world_spawn_angle = w.world_spawn_angle.unwrap_or_default();

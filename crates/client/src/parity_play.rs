@@ -155,6 +155,7 @@ impl App {
             }
             ("seed-text", _) => return Ok(Go::Shot),
             (_, 3) => self.click_do(el, Do::Create)?,
+            (_, 4) if self.loading.is_some() => return Ok(Go::Again),
             (_, 4) => {
                 if !self.in_world {
                     return Err("世界没打开".into());

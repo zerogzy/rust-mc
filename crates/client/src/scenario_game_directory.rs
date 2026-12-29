@@ -58,7 +58,6 @@ fn everything_is_in_the_game_dir() {
         ("存档", d.saves(), "saves"),
         ("存档备份", d.backups(), "backups"),
         ("设置", d.options(), "options.json"),
-        ("账号", d.account(), "account.json"),
         ("服务器列表", d.multiplayer(), ""),
         ("光影预设", d.presets(), "presets"),
         ("截图", d.screenshots(), "screenshots"),

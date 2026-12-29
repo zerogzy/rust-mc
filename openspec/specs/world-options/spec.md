@@ -63,6 +63,21 @@
 - **WHEN** 不允许命令的生存世界里，打开「允许命令」，把个人游戏模式点成创造，应用
 - **THEN** 允许命令，玩家是创造
 
+### Requirement: 新建世界的难度
+新建世界界面的游戏页 SHALL 在游戏模式和“允许作弊”中间有难度按钮，照 26.3 `CreateWorldScreen`：刚打开时是普通，点一次依次换成困难、和平、简单，按着 Shift 点换成上一个，提示是 `options.difficulty.<难度>.info`。新世界 SHALL 是选的难度。重新创建世界时 SHALL 带上原来那个世界的难度。
+
+#### Scenario: 依次换
+- **WHEN** 打开新建世界界面，点四次难度
+- **THEN** 依次是普通、困难、和平、简单、普通；按钮在游戏模式下面、“允许作弊”上面
+
+#### Scenario: 建出来的世界
+- **WHEN** 难度点成困难，点“创建新的世界”，存了再打开
+- **THEN** 两次世界的难度都是困难
+
+#### Scenario: 重新创建
+- **WHEN** 选中一个困难的世界，点“重新创建”
+- **THEN** 难度是困难
+
 ### Requirement: 难度锁
 世界 SHALL 记着难度锁了没有，随存档；没有这一项的存档是没锁。难度按钮旁边 SHALL 有锁的按钮。改了锁再点「应用更改」时 SHALL 先弹窗问 `difficulty.lock.question`，点「是」才应用。锁上以后，难度按钮和锁 SHALL 是灰的，难度按钮的提示是 `options.worldOptions.difficulty.disabled.locked.tooltip`，改难度的请求 SHALL 不理。`/difficulty` SHALL 不看锁。
 

@@ -99,3 +99,14 @@
 
 - **WHEN** 联机时另一个玩家在拉弓
 - **THEN** 他两臂举着弓
+- **AND** 弓的贴图跟着他拉的刻数换
+
+#### Scenario: 骷髅的弓
+
+- **WHEN** 骷髅拉弓 1、13、18 刻
+- **THEN** 它手里的弓画的是 `bow_pulling_0`、`bow_pulling_1`、`bow_pulling_2`；射出去后回到 `bow`
+
+#### Scenario: 视野收窄
+
+- **WHEN** 玩家拉弓拉满
+- **THEN** 他的视野收到原来的 0.85 倍（照 `getFieldOfViewModifier`，乘选项里的视场角效果）；松手后回来

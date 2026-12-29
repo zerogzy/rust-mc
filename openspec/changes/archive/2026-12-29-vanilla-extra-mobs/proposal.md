@@ -28,5 +28,5 @@
 
 - `crates/sim`（`mob/`、`hooks/`、`loot.rs`）、`crates/game`、`crates/server`（存档、同步）、`crates/client`（箭、手里的东西、着火）、`crates/modapi`、`crates/modjar`、`crates/modlist`、新 crate `mods/vanilla_extra`。
 - 不装这个模组时，玩起来和现在一样。
-- 存档里的生物多几个可以不写的字段，旧存档照读。联机协议版本不变，生物的状态多一项。
+- 存档里的生物多几个可以不写的字段，旧存档照读。联机协议版本从 46 改成 47：生物的状态多了穿戴、着火，多了箭。
 - 别的 42 种放在后面几个变更里，次序见 `design.md` D10。

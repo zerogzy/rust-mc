@@ -25,6 +25,7 @@ pub mod screen;
 pub mod sidebar;
 pub mod sign;
 pub mod titles;
+pub mod effects;
 pub mod toasts;
 pub mod vitals;
 
@@ -132,6 +133,8 @@ pub struct Gui {
     pub death: Option<death::Death>,
     /// 切模式的界面（F3 + F4）。
     pub modes: Option<modes::Modes>,
+    /// F3 里各项开没开。
+    pub f3: crate::f3::Entries,
     /// 正在写的告示牌。
     pub sign: Option<sign::SignEdit>,
     pub chat: chat::Chat,
@@ -149,8 +152,8 @@ pub struct Gui {
     /// 界面尺寸选项（0 = 自动）。
     pub max_scale: u32,
     pub size: (f32, f32),
-    /// 账号；测试里没有。
-    pub login: Option<account::Login>,
+    /// 玩的是谁，启动器传来的；没传是离线身份。
+    pub user: account::User,
     /// 多人游戏；测试里没有，自己要的自己放。
     pub multiplayer: Option<crate::multiplayer::Multiplayer>,
     pub preview: Option<preview::Preview>,
@@ -225,6 +228,7 @@ impl Gui {
             meters: Default::default(),
             death: None,
             modes: None,
+            f3: crate::f3::Entries::load(None),
             sign: None,
             chat: Default::default(),
             page: None,
@@ -235,7 +239,7 @@ impl Gui {
             partial: 0.0,
             scale: 1,
             size: (0.0, 0.0),
-            login: None,
+            user: crate::user::LaunchUser::default().start(),
             multiplayer: None,
             preview: Some(preview::Preview::new()),
             hen: None,
@@ -711,8 +715,24 @@ impl Gui {
 /// 自己正按住用的物品：物品编号 << 32 | 用了几刻 + 1（0 = 没在用）。
 pub static USING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 这种物品自己正在用的话，用了几刻。
+thread_local! {
+    /// 正在画别的活物手里的东西：它用了几刻（None = 没在用）。
+    static HOLDER: std::cell::Cell<Option<Option<u32>>> = const { std::cell::Cell::new(None) };
+}
+
+/// 画别的活物手里的东西：`f` 里面 [`using`] 答它用了几刻，不答自己的。
+pub fn held_by<T>(ticks: Option<u32>, f: impl FnOnce() -> T) -> T {
+    let old = HOLDER.replace(Some(ticks));
+    let t = f();
+    HOLDER.set(old);
+    t
+}
+
+/// 这种物品正在用的话，用了几刻：平时是自己，[`held_by`] 里面是正在画的那个。
 pub fn using(s: &Stack) -> Option<u32> {
+    if let Some(ticks) = HOLDER.get() {
+        return ticks;
+    }
     let v = USING.load(std::sync::atomic::Ordering::Relaxed);
     (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }

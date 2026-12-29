@@ -747,9 +747,19 @@ impl Client {
     }
 }
 
-/// 照 `StringUtil.isValidPlayerName`；另外不许空名字。
+/// 玩家名能不能用：1 到 16 个字（和原版一样按 UTF-16 算），都看得见。
+///
+/// 有意和原版不同（用户 2026-12-29 定）：`StringUtil.isValidPlayerName` 只许 ASCII，这里中文等别的文字也行。
+/// 原版许的都许，包括 `@`、引号、`/`：名字不能直接拿去拼路径。`§` 原版也不许。
+/// 账号服务器的「游戏能用的名字」是同一条规则（`account_server` 的 `site/players.rs`），要一起改。
 pub fn is_valid_player_name(name: &str) -> bool {
-    (1..=16).contains(&name.len()) && name.bytes().all(|c| (33..127).contains(&c))
+    use unicode_general_category::{GeneralCategory as G, get_general_category as kind};
+    // 算可打印、其实看不见的：空白的字母、变体选择符
+    let blank = |c: char| matches!(c, '\u{34f}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0100}'..='\u{e01ef}');
+    let hidden = |c: char| matches!(kind(c), G::Control | G::Format | G::Surrogate | G::PrivateUse | G::Unassigned | G::SpaceSeparator | G::LineSeparator | G::ParagraphSeparator);
+    // 附加符号要有前一个字才画得出来
+    let first = |c: char| !matches!(kind(c), G::NonspacingMark | G::SpacingMark | G::EnclosingMark);
+    (1..=16).contains(&name.encode_utf16().count()) && name.starts_with(first) && !name.chars().any(|c| c == '§' || blank(c) || hidden(c))
 }
 
 fn configuration_error(reason: String) -> Component {
@@ -883,10 +893,15 @@ mod tests {
 
     #[test]
     fn player_names() {
-        for ok in ["a", "Notch", "jeb_", "0123456789abcdef", "~!"] {
+        for ok in ["a", "Notch", "jeb_", "0123456789abcdef", "~!", "@a", "\"q\"", "it's", "a\\b", "../x", "C:*?<>|", "石头", "石/头", "一二三四五六七八九十一二三四五六", "ひろ", "Zoë", "Ни-на", "สมชายที่"] {
             assert!(is_valid_player_name(ok), "{ok}");
         }
-        for bad in ["", "a b", "0123456789abcdefg", "石头", "a\u{7f}", "a\n"] {
+        for bad in [
+            "", "a b", "0123456789abcdefg", "a\u{7f}", "a\n", "一二三四五六七八九十一二三四五六七", "石\u{3000}头", "石\u{200b}头", "石\u{202e}头",
+            "石\u{fe0f}头", "\u{3164}", "\u{301}a", "\u{e000}", "§c石头",
+            // 一个字占两个 UTF-16 单位的，九个就超过 16
+            "𠀀𠀀𠀀𠀀𠀀𠀀𠀀𠀀𠀀",
+        ] {
             assert!(!is_valid_player_name(bad), "{bad:?}");
         }
     }

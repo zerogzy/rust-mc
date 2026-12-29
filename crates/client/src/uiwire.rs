@@ -307,7 +307,8 @@ impl App {
     pub(crate) fn frozen(&self) -> bool {
         // 服务器的世界不等人；对局域网开放着的也不停（`Minecraft.isPaused` 看 `isPublished`）
         let theirs = self.camera.remote() && self.camera.local.beside.is_none();
-        !(self.in_world && (theirs || self.camera.game.lan.port().is_some())) && (self.menu.is_some() || self.ui.pauses())
+        // 加载画面不停世界（`LevelLoadingScreen.isPauseScreen`）
+        self.loading.is_none() && !(self.in_world && (theirs || self.camera.game.lan.port().is_some())) && (self.menu.is_some() || self.ui.pauses())
     }
 }
 

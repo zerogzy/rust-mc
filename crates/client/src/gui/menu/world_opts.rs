@@ -136,7 +136,7 @@ fn category_key(c: &str) -> String {
 }
 
 /// 下一个值；`back` 是上一个（`CycleButton.cycleValue`）。
-fn step<T: Copy + PartialEq>(all: &[T], v: T, back: bool) -> T {
+pub(super) fn step<T: Copy + PartialEq>(all: &[T], v: T, back: bool) -> T {
     let n = all.len();
     let i = all.iter().position(|x| *x == v).unwrap_or(0);
     all[(i + if back { n - 1 } else { 1 }) % n]

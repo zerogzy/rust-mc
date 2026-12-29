@@ -20,6 +20,9 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 use world::Identifier;
 
+/// 每个区块几刻记一次待了多久。
+const INHABIT_EVERY: u64 = 20;
+
 // ---------------- 生成 ----------------
 
 /// `Monster.checkMonsterSpawnRules`：够暗才行。和平难度、规则 `spawn_monsters` 引擎先看过了，脚下能不能站由放置类型管。
@@ -211,16 +214,18 @@ impl Mobs {
         }
     }
 
-    /// 离玩家不到 128 格的已加载区块各记一刻（`LevelChunk.incrementInhabitedTime`，design.md D11）。
+    /// 离玩家不到 128 格的已加载区块记它待了多久（`LevelChunk.incrementInhabitedTime`，design.md D11）：
+    /// 每个区块 [`INHABIT_EVERY`] 刻看一次，按 x 错开。
     pub(super) fn inhabit(&mut self, v: &impl View, players: &[Env]) {
+        let turn = (self.tick % INHABIT_EVERY) as i32;
+        // 几个玩家都够得着的只记一次
+        let mut done = HashSet::new();
         for p in players {
             let c = [p.pos.x, p.pos.z].map(|x| (x.floor() as i32) >> 4);
-            for x in c[0] - 8..=c[0] + 8 {
+            for x in (c[0] - 8..=c[0] + 8).filter(|x| x.rem_euclid(INHABIT_EVERY as i32) == turn) {
                 for z in c[1] - 8..=c[1] + 8 {
-                    // 几个玩家都够得着的只记一次
-                    let first = players.iter().find(|p| super::natural::close(p, (x, z))).is_some_and(|q| q.who == p.who);
-                    if first && v.loaded(x, z) {
-                        *self.inhabited.entry((x, z)).or_default() += 1;
+                    if super::natural::close(p, (x, z)) && done.insert((x, z)) && v.loaded(x, z) {
+                        *self.inhabited.entry((x, z)).or_default() += INHABIT_EVERY;
                     }
                 }
             }
