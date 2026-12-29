@@ -1,4 +1,4 @@
-//! 四种怪物的模型和渲染器、穿着的盔甲、飞着的箭。贴图都从官方 jar 读。
+//! 怪物的模型和渲染器、穿着的盔甲、飞着的箭。贴图都从官方 jar 读。
 
 pub mod armor;
 pub mod arrow;
@@ -20,11 +20,16 @@ fn layer(name: &str, part: &'static str) -> ModelLayerLocation {
     ModelLayerLocation::new(mc(name), part)
 }
 
-/// 四种的实体类型。
+/// 各种的实体类型。
 pub struct Keys {
+    pub bogged: EntityKey,
+    pub cave_spider: EntityKey,
     pub creeper: EntityKey,
+    pub husk: EntityKey,
+    pub parched: EntityKey,
     pub skeleton: EntityKey,
     pub spider: EntityKey,
+    pub stray: EntityKey,
     pub zombie: EntityKey,
 }
 
@@ -33,6 +38,6 @@ pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     arrow::register(r);
     bow::register(r, bow);
     creeper::register(r, k.creeper);
-    humanoid::register(r, k.zombie, k.skeleton);
-    spider::register(r, k.spider);
+    humanoid::register(r, k);
+    spider::register(r, k.spider, k.cave_spider);
 }

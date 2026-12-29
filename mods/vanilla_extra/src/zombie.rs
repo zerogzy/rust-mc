@@ -1,10 +1,10 @@
 //! 僵尸。
 //!
 //! 照抄原版 26.3 net/minecraft/world/entity/monster/zombie/Zombie.java、ai/goal/ZombieAttackGoal.java
-//! 改动：没做的见变更的 debt.md（骑鸡、破门、踩海龟蛋、用矛、淹成溺尸、村庄和村民）。
+//! 改动：没做的见变更的 debt.md（骑鸡、破门、踩海龟蛋、用矛、淹成溺尸（溺尸那一批补）、村庄和村民）。
 
 use modapi::{
-    Attribute, AttributeModifier, AttributeSupplier, Cause, Difficulty, EntityClass, EntityFields, EntityKey, EntityRef, EntitySpawnReason, EntityTypeBuilder, EquipmentSlot, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap,
+    Attribute, AttributeModifier, AttributeSupplier, Cause, ConversionTracker, Difficulty, EntityClass, EntityFields, EntityKey, EntityRef, EntitySpawnReason, EntityTypeBuilder, EquipmentSlot, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap,
     IVec3, Identifier, MeleeAttackGoal, MobCategory, ModifierOperation, Operation, Registrar, Sounds, SpawnFinish, SpawnPlacementType, check_monster_spawn_rules, serde_json::Value,
 };
 
@@ -22,6 +22,8 @@ const CALLEE_CHARGE_ID: &str = "minecraft:reinforcement_callee_charge";
 pub struct ZombieData {
     pub can_break_doors: bool,
     pub can_pick_up_loot: bool,
+    /// 泡在水里多久了（`drowningTracker`）；会变的才走。
+    pub drowning: ConversionTracker,
 }
 
 /// `Zombie.ZombieGroupData`
@@ -64,8 +66,10 @@ impl GoalBehaviour for ZombieAttackGoal {
     }
 }
 
-fn class() -> EntityClass {
+/// 僵尸一类共用的 Goal、字段（`Zombie.registerGoals`）。
+pub(crate) fn class() -> EntityClass {
     EntityClass::monster()
+        .sinks()
         .goal(3, Goal::Custom { name: "ZombieAttackGoal", new: || Box::new(ZombieAttackGoal { melee: MeleeAttackGoal::new(1.0, false), raise_arm_ticks: 0 }) })
         .goal(7, Goal::WaterAvoidingRandomStroll { speed: 1.0 })
         .goal(8, Goal::LookAtPlayer { distance: 8.0 })
@@ -75,9 +79,13 @@ fn class() -> EntityClass {
         .fields(EntityFields::of(ZombieData::default).save(|d, out| {
             out.insert("CanBreakDoors".into(), d.can_break_doors.into());
             out.insert("CanPickUpLoot".into(), d.can_pick_up_loot.into());
+            out.insert("InWaterTime".into(), d.drowning.affliction_time.into());
+            out.insert("DrownedConversionTime".into(), d.drowning.conversion_time.unwrap_or(-1).into());
         }).read(|d, input| {
             let on = |k: &str| input.get(k).and_then(Value::as_bool).unwrap_or(false);
-            *d = ZombieData { can_break_doors: on("CanBreakDoors"), can_pick_up_loot: on("CanPickUpLoot") };
+            let int = |k: &str, or: i64| input.get(k).and_then(Value::as_i64).unwrap_or(or) as i32;
+            let drowning = ConversionTracker { affliction_time: int("InWaterTime", 0), conversion_time: Some(int("DrownedConversionTime", -1)).filter(|&t| t != -1) };
+            *d = ZombieData { can_break_doors: on("CanBreakDoors"), can_pick_up_loot: on("CanPickUpLoot"), drowning };
         }))
         .finalize_spawn(finalize_spawn)
         .do_hurt_target(do_hurt_target)
@@ -88,7 +96,7 @@ fn class() -> EntityClass {
         .baby_speed(0.5)
 }
 
-fn finalize_spawn(c: &mut SpawnFinish) {
+pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
     let k = c.difficulty.special_multiplier();
     let can_pick_up_loot = c.random_float() < 0.55 * k;
     // 一群的第一只定整群大小
@@ -105,7 +113,14 @@ fn finalize_spawn(c: &mut SpawnFinish) {
     }
     let mut can_break_doors = c.random_float() < k * 0.1;
     populate_default_equipment_slots(c);
-    // handleAttributes
+    can_break_doors |= handle_attributes(c, k);
+    if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
+        (d.can_break_doors, d.can_pick_up_loot) = (can_break_doors, can_pick_up_loot);
+    }
+}
+
+/// `handleAttributes`：返回 true = 是带头的，会破门。变过来的不回满血。
+pub(crate) fn handle_attributes(c: &mut SpawnFinish, k: f32) -> bool {
     let chance = c.random_float() as f64 * 0.1;
     c.mob_mut().set_attribute_base(SPAWN_REINFORCEMENTS_CHANCE, Some(chance));
     let knockback = c.random_float() as f64 * 0.05;
@@ -114,18 +129,18 @@ fn finalize_spawn(c: &mut SpawnFinish) {
     if follow > 1.0 {
         c.add_permanent_modifier(Attribute::FollowRange, "minecraft:zombie_random_spawn_bonus", follow, ModifierOperation::AddMultipliedTotal);
     }
-    if c.random_float() < k * 0.05 {
-        let more = c.random_float() as f64 * 0.25 + 0.5;
-        c.add_permanent_modifier(SPAWN_REINFORCEMENTS_CHANCE, LEADER_ZOMBIE_BONUS_ID, more, ModifierOperation::AddValue);
-        let health = c.random_float() as f64 * 3.0 + 1.0;
-        c.add_permanent_modifier(Attribute::MaxHealth, LEADER_ZOMBIE_BONUS_ID, health, ModifierOperation::AddMultipliedTotal);
+    if c.random_float() >= k * 0.05 {
+        return false;
+    }
+    let more = c.random_float() as f64 * 0.25 + 0.5;
+    c.add_permanent_modifier(SPAWN_REINFORCEMENTS_CHANCE, LEADER_ZOMBIE_BONUS_ID, more, ModifierOperation::AddValue);
+    let health = c.random_float() as f64 * 3.0 + 1.0;
+    c.add_permanent_modifier(Attribute::MaxHealth, LEADER_ZOMBIE_BONUS_ID, health, ModifierOperation::AddMultipliedTotal);
+    if c.reason != EntitySpawnReason::Conversion {
         let m = c.mob_mut();
         m.health = m.attribute_value(Attribute::MaxHealth) as f32;
-        can_break_doors = true;
     }
-    if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
-        *d = ZombieData { can_break_doors, can_pick_up_loot };
-    }
+    true
 }
 
 fn populate_default_equipment_slots(c: &mut SpawnFinish) {
@@ -140,7 +155,7 @@ fn populate_default_equipment_slots(c: &mut SpawnFinish) {
     }
 }
 
-fn do_hurt_target(c: &mut GoalCtx, e: EntityRef) -> bool {
+pub(crate) fn do_hurt_target(c: &mut GoalCtx, e: EntityRef) -> bool {
     let hit = c.super_do_hurt_target(e);
     if hit {
         let k = c.current_difficulty().effective_difficulty();
@@ -175,7 +190,7 @@ fn hurt_server(c: &mut GoalCtx, _cause: Cause, by: Option<EntityRef>) {
 }
 
 /// `Zombie.createAttributes`。
-fn attributes() -> AttributeSupplier {
+pub(crate) fn attributes() -> AttributeSupplier {
     AttributeSupplier::monster()
         .add(Attribute::FollowRange, 35.0)
         .add(Attribute::MovementSpeed, 0.23)

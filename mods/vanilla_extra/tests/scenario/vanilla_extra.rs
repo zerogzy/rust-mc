@@ -55,7 +55,7 @@ const MIDNIGHT: i64 = 18_000;
 const NOON: i64 = 6_000;
 
 /// 一局：露天的平地，定在 `clock` 这个时刻，普通难度，玩家打得着。
-fn scene(clock: i64) -> (Game, RulesDir) {
+pub fn scene(clock: i64) -> (Game, RulesDir) {
     let (mut g, rules) = game();
     g.prey = true;
     g.lv.difficulty = Difficulty::Normal;
@@ -66,13 +66,13 @@ fn scene(clock: i64) -> (Game, RulesDir) {
 }
 
 /// 离玩家 `d` 格放一只，不经过 `finalizeSpawn`。
-fn put(g: &mut Game, name: &str, d: f64) -> u32 {
+pub fn put(g: &mut Game, name: &str, d: f64) -> u32 {
     let at = g.player.pos + DVec3::new(d, 0.0, 0.0);
     g.mobs.spawn(kind(name), at, false, false)
 }
 
 /// 照自然生成的放一只。
-fn finalized(g: &mut Game, name: &str, d: f64) -> u32 {
+pub fn finalized(g: &mut Game, name: &str, d: f64) -> u32 {
     let id = put(g, name, d);
     g.mobs.finalize_spawn(id, Why::Natural, &mut None);
     id

@@ -69,6 +69,50 @@ fn jar_every_mob_has_a_look() {
     });
 }
 
+// vanilla-extra-variants / 外观和掉落 / 画得出来
+#[test]
+fn jar_every_variant_has_a_look() {
+    installed(here!("jar_every_variant_has_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        // 高（像素）照 26.3 的模型算：尸壳大 1.0625 倍，小的不放大；沼骸的蘑菇比头高 3，剪了就是骷髅；洞穴蜘蛛是蜘蛛的 0.7
+        let variants = [
+            ("husk", false, false, 32.5 * 1.0625, 1),
+            ("husk", true, false, 15.15, 1),
+            ("stray", false, false, 32.5, 2),
+            ("bogged", false, false, 35.0, 2),
+            ("bogged", false, true, 32.5, 2),
+            ("parched", false, false, 32.2, 1),
+            ("cave_spider", false, false, 13.0 * 0.7, 2),
+        ];
+        for (name, baby, sheared, tall, layers) in variants {
+            let mut m = one(name, baby);
+            m.set(flag::SHEARED, sheared);
+            let (f, _) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            assert!(lo.y > -0.15 && lo.y < 0.1, "{name} 幼体 {baby}：脚应踩在地上，在 {}", lo.y);
+            assert!((hi.y * 16.0 - tall).abs() < 0.2, "{name} 幼体 {baby} 剪过 {sheared}：应高 {tall} 像素，是 {}", hi.y * 16.0);
+            assert_eq!(f.mobs.len(), layers, "{name}：流浪者、沼骸外面多一层衣服，蜘蛛多一层发亮的眼睛");
+        }
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-variants / 骷髅变流浪者：发抖的左右一下一下地转
+#[test]
+fn converting_mobs_shake() {
+    installed(here!("converting_mobs_shake"), || {
+        let (mut herd, _) = Herd::load_shared();
+        let mut root = |converting: bool| {
+            let mut m = one("skeleton", false);
+            m.set(flag::CONVERTING, converting);
+            draw(&mut herd, &m).0.mobs[0].root
+        };
+        assert_ne!(root(true), root(false));
+    });
+}
+
 // vanilla-extra / 外观和声音 / 穿着的画在身上
 #[test]
 fn worn_armour_is_drawn() {
@@ -186,5 +230,35 @@ fn saved_mobs_come_back_the_same() {
         assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), mobs.list.iter().map(look).collect::<Vec<_>>());
         assert_eq!(look(&back.list[0]).5, Some((true, 20, 5)));
         assert!(back.list[3].baby());
+    });
+}
+
+// vanilla-extra-variants / 骷髅变流浪者 / 冻到一半存档；剪沼骸 / 剪一次（随存档）
+#[test]
+fn saved_variants_come_back_the_same() {
+    installed(here!("saved_variants_come_back_the_same"), || {
+        use server::world::save::{LevelData, PlayerData, WorldData};
+        use vanilla_extra::skeleton::SkeletonData;
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let mut mobs = Mobs::new(1);
+        mobs.set_hooks(hooks.clone());
+        for (n, name) in ["skeleton", "bogged"].into_iter().enumerate() {
+            let id = mobs.spawn(kind(name), DVec3::new(n as f64 * 3.0, 64.0, 0.5), false, false);
+            let d = mobs.get_mut(id).unwrap().data_mut::<SkeletonData>().unwrap();
+            if name == "skeleton" {
+                (d.freezing.affliction_time, d.freezing.conversion_time) = (140, Some(77));
+            } else {
+                d.sheared = true;
+            }
+        }
+        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
+        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let mut back = Mobs::new(1);
+        back.set_hooks(hooks);
+        w.restore_mobs(&mut back);
+        let look = |m: &Mob| m.data::<SkeletonData>().map(|d| (d.freezing.affliction_time, d.freezing.conversion_time, d.sheared));
+        assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), [Some((140, Some(77), false)), Some((0, None, true))]);
     });
 }

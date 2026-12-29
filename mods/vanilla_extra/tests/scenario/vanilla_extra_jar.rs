@@ -110,12 +110,15 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 42, "引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 37, "引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
         assert_eq!(plains.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("平原没有 {name}")).kind, Some(kind(name)));
     }
+    // vanilla-extra-variants / 自然生成 / 名单认得它们
+    let desert = s.get(world::BiomeKey::of("minecraft:desert")).unwrap().of(types::MobCategory::Monster);
+    assert_eq!(desert.iter().find(|e| e.id == "minecraft:husk").expect("沙漠有尸壳").kind, Some(kind("husk")));
 }
 
 // vanilla-extra / 盔甲 / 合成得出来
@@ -142,4 +145,38 @@ fn gear_is_craftable() {
     }
     assert_eq!(make(["", "stick", "string", "stick", "", "string", "", "stick", "string"]), Some(("bow", 1)));
     assert_eq!(make(["flint", "", "", "stick", "", "", "feather", "", ""]), Some(("arrow", 4)));
+}
+
+// vanilla-extra-variants / 外观和掉落 / 掉落
+#[test]
+fn variant_drops() {
+    for (name, want) in [("stray", ["arrow", "bone"]), ("bogged", ["arrow", "bone"]), ("parched", ["arrow", "bone"]), ("cave_spider", ["spider_eye", "string"])] {
+        let d = drops(name, true);
+        assert_eq!(d.keys().copied().collect::<Vec<_>>(), want, "{name}");
+    }
+    let d = drops("husk", true);
+    assert_eq!(d["rotten_flesh"].0, 2, "{d:?}");
+    assert!(!d.contains_key("rabbit_foot"), "骑着骆驼尸壳的才掉：{d:?}");
+}
+
+// vanilla-extra-variants / 剪沼骸 / 剪一次
+#[test]
+fn shearing_drops_two_mushrooms() {
+    use modtest::sim::level::{Event, View};
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    let id = g.mobs.spawn(kind("bogged"), DVec3::new(3.5, 64.0, 3.5), false, false);
+    let (i, env) = (g.mobs.find(id).unwrap(), g.env());
+    let mut n = [0, 0];
+    for k in 0..2 {
+        g.mobs.out.events.clear();
+        g.mobs.interact(i, Some("shears"), &env, &|p| View::block(&g.world, p));
+        for e in &g.mobs.out.events {
+            if let Event::Throw { stack, .. } = e {
+                assert!(["red_mushroom", "brown_mushroom"].contains(&stack.name()), "{}", stack.name());
+                n[k] += stack.count;
+            }
+        }
+    }
+    assert_eq!(n, [2, 0]);
 }
