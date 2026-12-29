@@ -236,6 +236,18 @@ fn drawn_bows_show_on_others() {
     });
 }
 
+// player-bow / 拉弓的样子 / 视野收窄：自己这边预测出来的那份也得知道在拉弓
+#[test]
+fn the_drawing_client_knows_it() {
+    installed(here!("the_drawing_client_knows_it"), || {
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Creative, "minecraft:bow");
+        d.p.x_rot = -30.0; // 朝天，别点着地
+        d.press_and_hold(5);
+        assert_eq!((d.p.holding, d.p.drawing_bow), (1, true), "拉着");
+        assert!(d.p.held_for >= 3, "拉了 {} 刻", d.p.held_for);
+    });
+}
+
 // vanilla-extra / 存档 / 存了再读
 #[test]
 fn saved_mobs_come_back_the_same() {
@@ -378,4 +390,55 @@ fn jar_endermen_have_a_look() {
         assert!(held.solid.len() > bare.solid.len(), "抱着的方块多画几个面");
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
+}
+
+// game-authority / 附近有怪物时睡不着 / 旁边有僵尸；离得够远、不是怪物、创造模式
+#[test]
+fn monsters_nearby_keep_you_awake() {
+    use game::{Game, Out};
+    use sim::player::GameMode;
+    installed(here!("monsters_nearby_keep_you_awake"), || {
+        let r = world::blocks::reg();
+        let head = r.with(r.with(r.default_of("red_bed").unwrap(), "facing", "north"), "part", "head");
+        let bed = glam::IVec3::new(0, 64, 0);
+        let w = Beds(head, r.with(head, "part", "foot"));
+        // 床头底面中心在 (0.5, 64, 0.5)；僵尸宽 0.6、高 1.95
+        for (kind, at, mode, sleeps) in [
+            (kind("zombie"), [8.7, 64.0, 0.5], GameMode::Survival, false),
+            (kind("zombie"), [8.9, 64.0, 0.5], GameMode::Survival, true),
+            (kind("zombie"), [0.5, 68.9, 0.5], GameMode::Survival, false),
+            (kind("zombie"), [0.5, 69.1, 0.5], GameMode::Survival, true),
+            (kind("zombie"), [0.5, 57.1, 0.5], GameMode::Survival, false),
+            (kind("zombie"), [0.5, 57.0, 0.5], GameMode::Survival, true),
+            (kind("zombie"), [2.5, 64.0, 0.5], GameMode::Creative, true),
+            (Kind::Cow, [2.5, 64.0, 0.5], GameMode::Survival, true),
+        ] {
+            let what = format!("{} 在 {at:?}，{mode:?}", kind.spec().name);
+            let mut g = Game::new(DVec3::new(2.5, 64.0, 0.5), mode);
+            g.lv.day = 15000.0;
+            assert!(g.lv.is_night(), "前提：夜里");
+            g.mobs.spawn(kind, DVec3::from(at), false, false);
+            g.lie_down(bed, &w);
+            assert_eq!(g.sleep.is_some(), sleeps, "{what}");
+            assert_eq!(g.out.iter().any(|o| matches!(o, Out::Say("block.minecraft.bed.not_safe", _))), !sleeps, "{what}");
+            assert_eq!(g.spawn.map(|s| s.0), Some(bed), "{what}：重生点照样改");
+        }
+    });
+}
+
+/// 平地上一张朝北的床：床头、床尾。
+struct Beds(world::BlockId, world::BlockId);
+
+impl sim::Blocks for Beds {
+    fn block(&self, x: i32, y: i32, z: i32) -> world::BlockId {
+        match (x, y, z) {
+            (0, 64, 0) => self.0,
+            (0, 64, 1) => self.1,
+            _ if y < 64 => world::STONE,
+            _ => world::AIR,
+        }
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
 }

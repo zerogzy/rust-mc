@@ -104,7 +104,7 @@ impl Mob {
             // 手里的东西在里面；模组的字段单独一项（[`Mob::mod_data`]）
             ext: _,
             // 不发：画面和声音用不到（驯服了没有看 `flags`）
-            owner: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _,
+            owner: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _, steady: _,
             moved: _, next_step: _, ride: _, led: _, mating: _, bee: _, order: _, effects: _,
             // 只有副本有
             seen_max: _,
