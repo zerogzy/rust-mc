@@ -4172,6 +4172,9 @@ impl App {
                     g.text(&mut cv, &t, ((w - tw) / 2.0).floor(), (h / 2.0 - 20.0).floor(), 0xFFFF_FFFF, true);
                 }
                 g.shift = self.shift;
+                if !Arc::ptr_eq(&g.enchantments, &self.camera.replica.enchantments) {
+                    g.enchantments = self.camera.replica.enchantments.clone();
+                }
                 g.ctrl = self.ctrl;
                 if self.in_world && !self.hide_gui {
                     if !walk {

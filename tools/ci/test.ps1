@@ -94,6 +94,8 @@ $localUnit = @(
     'scenario_waddles::jar_'       # client：Waddles jar 里的企鹅贴图（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_animal_models::jar_' # client：原版 jar 里的动物贴图（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_extra::jar_' # client：原版 jar 里的怪物贴图（读 jar 的测试都以 jar_ 开头）
+    'scenario_enchantments::jar_'  # client：原版 jar 里的附魔和英文（读 jar 的测试都以 jar_ 开头）
+    'scenario_net_enchantments::jar_' # client：原版 jar 里的附魔，专用服务器发给客户端（读 jar 的测试都以 jar_ 开头）
     'scenario_world_generator::jar_' # client：原版 jar 里的世界生成数据（读 jar 的测试都以 jar_ 开头）
     'scenario_world_seed::jar_'     # client：原版 jar 里的世界生成数据，超出 32 位的种子（读 jar 的测试都以 jar_ 开头）
     'scenario_vanilla_features::jar_' # client：原版 jar 里的地形和地物（读 jar 的测试都以 jar_ 开头）
