@@ -12,6 +12,7 @@
 mod common;
 
 use common::*;
+use game::step::Budget;
 use glam::{DVec3, IVec3};
 use common::table::Table;
 use modtest::Game;
@@ -23,6 +24,7 @@ use sim::mob::{Kind, Mob, PLAYER};
 use sim::place::{E, UP};
 use sim::vitals::{Cause, Effect};
 use std::path::Path;
+use std::time::Duration;
 use world::blocks::reg;
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
@@ -545,6 +547,26 @@ fn ticks_fire_with_nobody_there() {
         let counts: Vec<i64> = said_with(&log, "tick server.post ").iter().map(|l| l.split(' ').nth(2).unwrap().parse().unwrap()).collect();
         assert!(counts.windows(2).all(|w| w[1] == w[0] + 1), "getTickCount 应每次加 1：{counts:?}");
     });
+}
+
+// compat-bridge-events / 每刻和延后执行（正文：世界每走一刻各一次；补跑的刻和冻结着的刻也是，刻数每次打开世界从头数）
+#[test]
+fn catch_up_ticks_fire_the_world_events() {
+    let (s, _g) = shared(EVENTS);
+    // 上一次的世界走过几刻，刻数不接着数
+    Table::new(s).ticks(3);
+    let mut t = Table::new(s);
+    t.g.lv.tick.set_rate(100.0);
+    let budget = Budget::new(Duration::from_secs(30));
+    for (n, frozen) in [(1, false), (2, true)] {
+        t.g.lv.tick.set_frozen(frozen);
+        let before = t.g.lv.time;
+        let log = Capture::start();
+        assert!(t.g.extra_tick(&mut t.w, &mut 1.0, &budget).is_some(), "前提：要补跑一刻");
+        assert_eq!(t.g.lv.time, before + u64::from(!frozen), "前提：冻结着时世界不走");
+        let want = ["tick server.pre".into(), "tick level.pre".into(), "tick level.post".into(), format!("tick server.post {n} true")];
+        assert_eq!(said_with(&log, "tick "), want, "frozen={frozen}");
+    }
 }
 
 // compat-bridge-events / 每刻和延后执行 / 延后执行
