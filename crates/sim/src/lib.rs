@@ -45,6 +45,7 @@ pub mod recipes;
 pub mod redstone;
 mod relocate;
 pub mod rules;
+pub mod sweep;
 pub mod tech;
 pub mod things;
 pub mod tickrate;

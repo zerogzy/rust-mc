@@ -5,18 +5,18 @@ use sim::item::Stack;
 use sim::level::{Event, Level, View};
 use sim::place::{Edits, Use};
 use sim::tech::multiblock::templates;
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::{HashMap, HashSet};
 use world::blocks::reg;
 use world::turn::{mirror_state, rotate_state};
 use world::{AIR, BlockId, STONE};
 
 #[derive(Default)]
-struct Map(RefCell<HashMap<IVec3, BlockId>>);
+struct Map(RwLock<HashMap<IVec3, BlockId>>);
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
-        self.0.borrow().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
+        self.0.read().unwrap().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
     }
     fn growing(&self, _: i32, _: i32) -> u128 {
         0
@@ -34,7 +34,7 @@ impl Sim {
         let r = f(&mut e);
         e.flush();
         let l = e.finish();
-        self.map.0.borrow_mut().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+        self.map.0.write().unwrap().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         r
     }
     fn hammer(&mut self, p: IVec3, face: usize) -> bool {
@@ -65,7 +65,7 @@ fn build(s: &mut Sim, i: usize, mirror: bool, q: i32) -> Vec<(IVec3, BlockId)> {
     for &(p, st) in &t.blocks {
         let at = origin + place(p, mirror, q);
         let st = rotate_state(if mirror { mirror_state(st, 0) } else { st }, q);
-        s.map.0.borrow_mut().insert(at, st);
+        s.map.0.write().unwrap().insert(at, st);
         out.push((at, st));
     }
     // 朝向 = 点的那面的反面；北 → 转 q 下
@@ -134,7 +134,7 @@ fn tank_remembers_sheetmetal() {
     let mut swapped = Vec::new();
     for &(p, st) in &t.blocks {
         let st = if st == iron && p.y == 2 { swapped.push(origin + p); alu } else { st };
-        s.map.0.borrow_mut().insert(origin + p, st);
+        s.map.0.write().unwrap().insert(origin + p, st);
     }
     assert!(!swapped.is_empty());
     assert!(s.hammer(origin + t.trigger, 4));

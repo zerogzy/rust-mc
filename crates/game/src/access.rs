@@ -7,8 +7,8 @@ use sim::place::Edits;
 use world::BlockId;
 use world::climate::Climate;
 
-/// 能改方块的世界。
-pub trait EditWorld: Blocks {
+/// 能改方块的世界。读的那一半几条线程会同时用，见 [`View`]。
+pub trait EditWorld: Blocks + Sync {
     /// 一次写一批。返回有没有真的改。
     fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool;
     /// (天空光, 方块光)。

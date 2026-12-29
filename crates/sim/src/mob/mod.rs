@@ -695,6 +695,8 @@ pub struct Mobs {
     /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
     /// 调 [`Self::tick_all`] 之前填，走完清空。
     pub watchers: Vec<DVec3>,
+    /// 上一次 [`Self::tick_all`] 各段花了多久（openspec 变更 parallel-tick 1.1）。没走的那一刻是空的。
+    pub laps: profile::Laps,
     /// 模组给动物加的行为（farmers-dislikes-mod design.md D1）。
     exts: Vec<Box<dyn animal::AnimalExt>>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
@@ -736,6 +738,7 @@ impl Mobs {
             freeze: false,
             players: Vec::new(),
             watchers: Vec::new(),
+            laps: Default::default(),
             exts: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
@@ -1281,20 +1284,34 @@ impl Mobs {
     pub fn tick_all(&mut self, v: &impl View, players: &[Env]) {
         self.players.clear();
         self.players.extend_from_slice(players);
+        self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
         let Some(world) = players.first() else { return };
         self.hs.world = world_of(world);
         if self.freeze {
             return;
         }
-        let w = Land(v);
+        let mut laps = std::mem::take(&mut self.laps);
+        let radius = (world.radius.min(RANGE) * 16) as f64;
+        profile::lap!(laps, "mobs: prepare", self.prepare(v, players));
+        profile::lap!(laps, "mobs: think and move", self.tick_each(v, players, radius));
+        profile::lap!(laps, "mobs: rest", self.wrap_up(v, players, radius));
+        self.laps = laps;
+    }
+
+    /// 每只生物走之前：生成、网格、模组的。
+    fn prepare(&mut self, v: &impl View, players: &[Env]) {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
-        let radius = (world.radius.min(RANGE) * 16) as f64;
         self.inhabit(v, players);
         self.populate(v, players);
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
+    }
+
+    /// 一只一只地想和走。
+    fn tick_each(&mut self, v: &impl View, players: &[Env], radius: f64) {
+        let w = Land(v);
         for i in 0..self.list.len() {
             if self.check_despawn(i) {
                 self.list[i].death = GONE;
@@ -1325,6 +1342,11 @@ impl Mobs {
             self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
             self.list[i] = m;
         }
+    }
+
+    /// 都走完以后：牵着的、箭、蜂巢，走远的、死了的拿掉。
+    fn wrap_up(&mut self, v: &impl View, players: &[Env], radius: f64) {
+        let w = Land(v);
         self.follow();
         self.tick_shots(&w);
         self.tick_hives(&w, players, radius);

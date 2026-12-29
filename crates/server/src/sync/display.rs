@@ -66,17 +66,16 @@ impl Seen {
         self.things.values_mut().for_each(|e| e.at.since += 1);
     }
 
-    /// 发不出去的已经断了，下一刻会收到他离开的事件。
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
+    /// 他身上的后处理效果，收的人是 `game.id`。发不出去的已经断了，下一刻会收到他离开的事件。
+    pub fn send_effects(&mut self, game: &Game, to: &ConnectionHandle) {
         let engine = &game.cmd.engine;
-        self.things(engine.things(), to, near);
         if self.effects != engine.post_effects() {
             self.effects = engine.post_effects().to_vec();
             let _ = to.send(ClientboundPostEffects { post_effects: self.effects.iter().filter_map(|e| Identifier::try_parse(e)).collect() });
         }
     }
 
-    fn things(&mut self, now: &[Thing], to: &ConnectionHandle, near: &Interest) {
+    pub fn send(&mut self, now: &[Thing], to: &ConnectionHandle, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
         // `Marker` 的 `clientTrackingRange` 是 0
         for t in now.iter().filter(|t| t.kind != ThingKind::Marker && near.sees(RANGE, t.pos)) {
