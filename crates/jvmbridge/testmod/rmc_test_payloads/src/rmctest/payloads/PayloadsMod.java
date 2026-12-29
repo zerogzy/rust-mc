@@ -151,6 +151,7 @@ public class PayloadsMod {
             until(MinecraftServer.INSTANCE::isStopped);
             say("gone");
             until(() -> !MinecraftServer.INSTANCE.isStopped());
+            context.reply(new Echo(31));
             try {
                 context.enqueueWork(() -> say("不该执行"));
                 say("late ok");

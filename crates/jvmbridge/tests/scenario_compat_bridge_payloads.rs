@@ -308,6 +308,7 @@ fn work_from_a_closed_world_stays_out_of_the_next() {
     wait_for(&log, "gone", nap);
     let mut t = Table::new(s);
     wait_for(&log, "late RejectedExecutionException", nap);
+    assert!(s.hooks.take_payloads_to_client().is_empty(), "上一次世界的回话不该发给下一次的人");
     t.run(TICK);
     // 排在 30 后面的 31 轮到过了：这一次的世界里发的都处理完了
     t.ask("dirt");
