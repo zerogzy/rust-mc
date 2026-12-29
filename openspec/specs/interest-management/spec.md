@@ -34,7 +34,11 @@
 - **THEN** 副本里有这头牛，每刻更新
 
 ### Requirement: 隔几刻发一次位置
-联机时，实体的位置 SHALL 按这类实体的更新间隔发，中间几刻的位置一起带上；客户端 SHALL 按刻放出来。
+联机时，实体的位置 SHALL 按这类实体的更新间隔发，中间几刻的位置一起带上；客户端 SHALL 按刻放出来。几份一起到、攒多了的，SHALL 照 26.3 `SteppedInterpolationHandler` 放快一点追上，不跳过中间的位置。
+
+#### Scenario: 几份一起到
+- **WHEN** 一头站着的牛走了 9 刻，三份包一起到
+- **THEN** 副本每刻走到的地方和 26.3 的 `SteppedInterpolationHandler` 一样（六刻走到第 1、2.67、4.59、6.48、8.13、9 步），不一下跳几步
 
 #### Scenario: 走着的牛
 - **WHEN** 一头牛走 60 刻
