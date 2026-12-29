@@ -8,6 +8,7 @@ pub mod creeper;
 pub mod enderman;
 pub mod fish;
 pub mod humanoid;
+pub mod polar_bear;
 pub mod slime;
 pub mod spider;
 pub mod squid;
@@ -38,6 +39,7 @@ pub struct Keys {
     pub husk: EntityKey,
     pub magma_cube: EntityKey,
     pub parched: EntityKey,
+    pub polar_bear: EntityKey,
     pub skeleton: EntityKey,
     pub slime: EntityKey,
     pub spider: EntityKey,
@@ -56,6 +58,7 @@ pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     enderman::register(r, k.enderman);
     fish::register(r, &k.fish);
     humanoid::register(r, k);
+    polar_bear::register(r, k.polar_bear);
     slime::register(r, k.slime, k.magma_cube);
     spider::register(r, k.spider, k.cave_spider);
     squid::register(r, k.squid, k.glow_squid);

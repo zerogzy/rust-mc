@@ -403,6 +403,31 @@ fn jar_magma_cubes_have_a_look() {
     });
 }
 
+// vanilla-extra-polar-bear / 北极熊的样子 / 站着和趴着
+#[test]
+fn jar_polar_bears_have_a_look() {
+    installed(here!("jar_polar_bears_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut shape = |m: &Mob| points(&draw(&mut herd, m).0, &models, 0);
+        let mut m = one("polar_bear", false);
+        let four = shape(&m);
+        let (lo, hi) = span(&four);
+        assert!(lo.y.abs() < 0.1 && (1.3..1.8).contains(&hi.y), "四脚着地：{lo} 到 {hi}");
+        m.data_mut::<vanilla_extra::polar_bear::PolarBearData>().expect("北极熊自己的字段").stand = [6, 6];
+        let tall = span(&shape(&m)).1.y;
+        assert!(tall > hi.y + 1.0, "站起来：{tall}，四脚着地：{}", hi.y);
+        let mut m = one("polar_bear", false);
+        (m.walk, m.stride, m.stride_o) = (2.0, 1.0, 1.0);
+        let swing = shape(&m).iter().zip(&four).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max);
+        assert!(swing > 0.2, "走着时腿在摆：{swing}");
+        let cub = span(&shape(&one("polar_bear", true)));
+        assert!(cub.0.y.abs() < 0.1 && cub.1.y < hi.y * 0.5, "小的：{} 到 {}", cub.0, cub.1);
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
 // vanilla-extra-enderman / 末影人 / 样子
 #[test]
 fn jar_endermen_have_a_look() {
