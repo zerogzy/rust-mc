@@ -916,6 +916,30 @@ fn the_client_has_its_own_menu() {
     assert_eq!(said(&log.lines()), ["bin close"], "服务端的到这时才关");
 }
 
+// compat-bridge-threads / 两条线程不互相挡（design.md D9：客户端预测里改了方块实体不写回引擎）
+#[test]
+fn a_predicted_change_to_a_block_entity_is_not_written_back() {
+    let (s, _l) = shared(MOD);
+    // 拿着碗右键：模组从第 0 格取 2 个放进第 8 格，不看是哪一边
+    let click = |client: bool| {
+        let mut g = Play::new(s);
+        set(&mut g, P, ours("bin"));
+        put(&mut g, P, 0, cobble(3));
+        let _side = client.then(jvmbridge::predicting);
+        use_block(&mut g, P, Some(stack("minecraft:bowl", 1)));
+        items(&g, P)
+    };
+    let there = std::thread::scope(|scope| {
+        let t = scope.spawn(|| {
+            jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
+            click(true)
+        });
+        t.join().expect("客户端线程不该出错")
+    });
+    assert_eq!(there, only(9, &[(0, cobble(3))]), "客户端的不动引擎里的格子");
+    assert_eq!(click(false), only(9, &[(0, cobble(1)), (8, cobble(2))]), "前提：服务端那一遍真的搬了");
+}
+
 // compat-bridge-menus / 界面由 Java 画 / 透明的文字不画
 // compat-bridge-menus / 界面由 Java 画 / 没接的画法
 //
