@@ -6,6 +6,7 @@
 use crate::gui::atlas::{Atlas, Rect};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 use world::visual::BIG;
 
 /// 四边形的贴图编号里的记号：低位是第几格。
@@ -14,6 +15,8 @@ pub const CLOTH: u32 = 1 << 30;
 const MAX_LAYERS: usize = 17;
 const SLOTS: usize = 256;
 const SIDE: u32 = 64;
+/// 一帧里合图最多花多久，剩下的先画底图，下一帧接着合（一下子看见几百面不同的旗、换资源包）。
+const BUDGET: Duration = Duration::from_millis(3);
 
 /// 底图和各层的 (大图编号, 0xRRGGBB)。
 type Key = (u32, Vec<(u32, u32)>);
@@ -30,10 +33,13 @@ struct Slot {
 struct Pool {
     big: Arc<Vec<Vec<u8>>>,
     slots: Vec<Slot>,
-    /// 每格在图集里的位置，第一次用到时一次要齐。
+    /// 每格在图集里的位置，有人用过以后一次要齐：没有旗帜的游戏不占图集。
     rects: Vec<Rect>,
+    wanted: bool,
     find: HashMap<Key, usize>,
     frame: u64,
+    /// 这一帧合图花了多久。
+    spent: Duration,
 }
 
 static POOL: Mutex<Option<Pool>> = Mutex::new(None);
@@ -51,30 +57,66 @@ pub fn set_textures(big: Arc<Vec<Vec<u8>>>) {
     p.slots.iter_mut().for_each(|s| (s.key, s.used) = (None, 0));
 }
 
-/// `base` 上叠 `layers`（大图编号带着 [`BIG`]）以后的贴图编号。这一帧的格子都占着时只给底图。
+/// `base` 上叠 `layers`（大图编号带着 [`BIG`]）以后的贴图编号。这一帧的格子都占着、时间用完了时只给底图。
 pub fn layered(base: u32, layers: &[(u32, u32)]) -> u32 {
-    let mut p = pool();
-    let p = p.get_or_insert_default();
-    let key = (base, layers[..layers.len().min(MAX_LAYERS)].to_vec());
-    if let Some(&i) = p.find.get(&key) {
-        p.slots[i].used = p.frame;
-        return CLOTH | i as u32;
-    }
-    let Some(px) = compose(&p.big, &key) else { return base };
-    let slot = Slot { key: Some(key.clone()), used: p.frame, px: Arc::new(px), fresh: true };
-    let i = if p.slots.len() < SLOTS {
-        p.slots.push(slot);
-        p.slots.len() - 1
-    } else {
-        let now = p.frame;
-        let Some((i, old)) = p.slots.iter_mut().enumerate().filter(|(_, s)| s.key.is_none() || s.used < now).min_by_key(|(_, s)| s.used) else { return base };
-        if let Some(k) = std::mem::replace(old, slot).key {
-            p.find.remove(&k);
+    pool().get_or_insert_default().layered(base, layers)
+}
+
+impl Pool {
+    fn layered(&mut self, base: u32, layers: &[(u32, u32)]) -> u32 {
+        // 地方下一帧要（[`begin`]）；图集满了要不到的一直画底图
+        self.wanted = true;
+        if self.rects.first().is_none_or(|r| r.w == 0) {
+            return base;
         }
-        i
-    };
-    p.find.insert(key, i);
-    CLOTH | i as u32
+        let key = (base, layers[..layers.len().min(MAX_LAYERS)].to_vec());
+        if let Some(&i) = self.find.get(&key) {
+            self.slots[i].used = self.frame;
+            return CLOTH | i as u32;
+        }
+        // 先看有没有地方、这一帧还有没有时间，再合：合好了又扔掉的话每帧都要重来
+        if self.spent > BUDGET {
+            return base;
+        }
+        let i = if self.slots.len() < SLOTS {
+            self.slots.len()
+        } else {
+            let now = self.frame;
+            let free = self.slots.iter().enumerate().filter(|(_, s)| s.key.is_none() || s.used < now).min_by_key(|(_, s)| s.used);
+            let Some((i, _)) = free else { return base };
+            i
+        };
+        let began = std::time::Instant::now();
+        let Some(px) = compose(&self.big, &key) else { return base };
+        self.spent += began.elapsed();
+        let slot = Slot { key: Some(key.clone()), used: self.frame, px: Arc::new(px), fresh: true };
+        if i == self.slots.len() {
+            self.slots.push(slot);
+        } else if let Some(k) = std::mem::replace(&mut self.slots[i], slot).key {
+            self.find.remove(&k);
+        }
+        self.find.insert(key, i);
+        CLOTH | i as u32
+    }
+
+    fn begin(&mut self, atlas: &mut Atlas) {
+        self.frame += 1;
+        self.spent = Duration::ZERO;
+        if self.wanted && self.rects.is_empty() {
+            self.rects = (0..SLOTS).map(|_| atlas.reserve(SIDE, SIDE)).collect();
+        }
+    }
+
+    fn flush(&mut self, atlas: &mut Atlas) {
+        let mut room = gfx::GUI_UPLOAD_BYTES.saturating_sub(atlas.uploads.iter().map(|u| (u.rgba.len() as u64).next_multiple_of(16)).sum());
+        for (s, r) in self.slots.iter_mut().zip(&self.rects).filter(|(s, r)| s.fresh && r.w > 0) {
+            // 超过的那边直接不传，留到下一帧
+            let Some(left) = room.checked_sub(s.px.len() as u64) else { break };
+            room = left;
+            s.fresh = false;
+            atlas.update(*r, s.px.to_vec());
+        }
+    }
 }
 
 /// 同 [`layered`]，直接要图、不占格子：图标画好就存着了，不能赶上格子满就存成没有图案的。
@@ -107,23 +149,15 @@ pub fn locate(uv: [[f32; 2]; 3]) -> Option<(Arc<Vec<u8>>, [[f32; 2]; 3])> {
     Some((p.slots.get(i)?.px.clone(), at.map(|[x, y]| [(x - r.x as f32) / r.w as f32, (y - r.y as f32) / r.h as f32])))
 }
 
-/// 每帧画东西之前：图集里的格子没要过的话要好。
+/// 每帧画东西之前：用得着、还没要过图集里的格子的话要好。
 pub fn begin(atlas: &mut Atlas) {
-    let mut p = pool();
-    let p = p.get_or_insert_default();
-    p.frame += 1;
-    if p.rects.is_empty() {
-        p.rects = (0..SLOTS).map(|_| atlas.reserve(SIDE, SIDE)).collect();
-    }
+    pool().get_or_insert_default().begin(atlas);
 }
 
 /// 每帧画完：新合的传上去。
 pub fn flush(atlas: &mut Atlas) {
-    let mut p = pool();
-    let Some(p) = p.as_mut() else { return };
-    for (s, r) in p.slots.iter_mut().zip(&p.rects).filter(|(s, r)| s.fresh && r.w > 0) {
-        s.fresh = false;
-        atlas.update(*r, s.px.to_vec());
+    if let Some(p) = pool().as_mut() {
+        p.flush(atlas);
     }
 }
 
@@ -161,10 +195,81 @@ mod tests {
         assert_eq!(px[..4], [64, 0, 191, 255]);
     }
 
+    /// 有一张底图、要好了格子的。
+    fn ready(atlas: &mut Atlas) -> Pool {
+        let mut p = Pool { big: Arc::new(vec![flat([200, 200, 200, 255]), flat([255; 4])]), wanted: true, ..Pool::default() };
+        p.begin(atlas);
+        p
+    }
+
+    /// 第几种旗。
+    fn kind(n: usize) -> [(u32, u32); 1] {
+        [(BIG | 1, n as u32)]
+    }
+
+    #[test]
+    fn atlas_space_is_taken_only_when_used() {
+        let mut atlas = Atlas::new();
+        let mut p = Pool { big: Arc::new(vec![flat([255; 4]), flat([255; 4])]), ..Pool::default() };
+        p.begin(&mut atlas);
+        assert!(p.rects.is_empty());
+        assert_eq!(p.layered(BIG, &kind(1)), BIG, "还没有地方");
+        p.begin(&mut atlas);
+        assert_eq!(p.rects.len(), SLOTS);
+        assert_eq!(p.layered(BIG, &kind(1)), CLOTH);
+    }
+
+    /// 格子都占着时不合图：合了也没处放，每帧白做。
+    #[test]
+    fn a_full_pool_does_not_compose() {
+        let mut p = ready(&mut Atlas::new());
+        for n in 0..SLOTS {
+            p.spent = Duration::ZERO;
+            assert_eq!(p.layered(BIG, &kind(n)), CLOTH | n as u32);
+        }
+        p.spent = Duration::ZERO;
+        assert_eq!(p.layered(BIG, &kind(SLOTS)), BIG);
+        assert_eq!(p.spent, Duration::ZERO);
+        // 下一帧只看得见一部分：没用到的让出来
+        p.begin(&mut Atlas::new());
+        for n in 1..SLOTS {
+            p.layered(BIG, &kind(n));
+        }
+        assert_eq!(p.layered(BIG, &kind(SLOTS)), CLOTH);
+    }
+
+    #[test]
+    fn composing_stops_at_the_budget_and_goes_on_next_frame() {
+        let mut atlas = Atlas::new();
+        let mut p = ready(&mut atlas);
+        assert_eq!(p.layered(BIG, &kind(0)), CLOTH);
+        p.spent = BUDGET * 2;
+        assert_eq!(p.layered(BIG, &kind(0)), CLOTH, "合好的照样用");
+        assert_eq!(p.layered(BIG, &kind(1)), BIG);
+        p.begin(&mut atlas);
+        assert_eq!(p.layered(BIG, &kind(1)), CLOTH | 1);
+    }
+
+    /// 一帧传不下的留到下一帧，不能当成传过了。
+    #[test]
+    fn uploads_over_the_limit_wait() {
+        let mut atlas = Atlas::new();
+        let mut p = ready(&mut atlas);
+        (p.layered(BIG, &kind(0)), p.layered(BIG, &kind(1)));
+        let _ = atlas.take_uploads();
+        atlas.add_raw(1, 1, vec![0; gfx::GUI_UPLOAD_BYTES as usize - (SIDE * SIDE * 4) as usize]);
+        p.flush(&mut atlas);
+        assert_eq!(atlas.take_uploads().len(), 2);
+        assert_eq!(p.slots.iter().map(|s| s.fresh).collect::<Vec<_>>(), [false, true]);
+        p.flush(&mut atlas);
+        assert_eq!(atlas.take_uploads().len(), 1);
+    }
+
     /// 物品栏里的小人从图集坐标找回那一格：两个三角形的角都在格子边上。
     #[test]
     fn locate_undoes_place() {
         let mut atlas = Atlas::new();
+        pool().get_or_insert_default().wanted = true;
         begin(&mut atlas);
         let from = {
             let mut p = pool();
