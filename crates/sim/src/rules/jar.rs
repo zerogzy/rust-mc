@@ -247,7 +247,7 @@ fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Ex
             "minecraft:crafting_shapeless" => shapeless(j, &v).map(|(key, out, n)| ("loose", json!([key, out, n, page, group]))),
             "minecraft:crafting_transmute" => transmute(j, &v).map(|(from, with, out)| ("transmute", json!([from, with, out, page, group]))),
             _ => {
-                // 没有这种炉子的方块（高炉、烟熏炉没有收进来）：照旧跳过、写警告
+                // 没有这种炉子的方块（高炉、烟熏炉装了 vanilla_extra 才有）：照旧跳过、写警告
                 let station = match ty {
                     "minecraft:smelting" => Some("furnace"),
                     "minecraft:blasting" => Some("blast_furnace"),
