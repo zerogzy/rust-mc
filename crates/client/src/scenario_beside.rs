@@ -16,7 +16,8 @@ use world::lod::LodStreamer;
 use world::stream::Streamer;
 
 use crate::WorldEdit;
-use crate::beside::{Beside, PanelWorld, wait_login};
+use crate::beside::{Beside, Coming, PanelWorld, Plan, Ready, wait_login};
+use crate::gui::menu::{Menu, Page};
 use crate::camera::Controller;
 use crate::options::Act;
 use crate::replica::{Replica, chunk};
@@ -37,13 +38,12 @@ impl Single {
         Single::with(dir, WorldSetup::plain(), Default::default())
     }
 
-    fn with(dir: &TempDir, setup: WorldSetup, client: Arc<protocol::NetworkRegistry>) -> Single {
-        let hooks = setup.hooks.clone();
-        let opening = Opening {
+    fn opening(dir: &TempDir, setup: WorldSetup, client: Arc<protocol::NetworkRegistry>) -> Opening {
+        Opening {
             setup,
             saves: Some(dir.0.clone()),
             dir_name: "World".into(),
-            new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, preset: "minecraft:flat".into(), settings: None },
+            new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None },
             extra_packs: Vec::new(),
             debug: None,
             place: Place::Last,
@@ -54,7 +54,12 @@ impl Single {
             me: protocol::GameProfile::offline("Alice"),
             client,
             lan: None,
-        };
+        }
+    }
+
+    fn with(dir: &TempDir, setup: WorldSetup, client: Arc<protocol::NetworkRegistry>) -> Single {
+        let hooks = setup.hooks.clone();
+        let opening = Single::opening(dir, setup, client);
         let Started { server, mut connection, extras, terrain, .. } = IntegratedServer::start(opening).unwrap_or_else(|e| panic!("开不了：{e}"));
         let mut replica = Replica { chunk: chunk::Chunks::beside(terrain.height()), ..Default::default() };
         wait_login(&server, &mut connection, &mut replica).unwrap();
@@ -445,6 +450,80 @@ fn 装着搬运模组() {
         key.release();
         s.c.act(Act::Sneak, false);
     });
+}
+
+fn plan(dir: &TempDir) -> Plan {
+    Plan::plain(Single::opening(dir, WorldSetup::plain(), Default::default()))
+}
+
+/// 一毫秒问一次，等到开好或者开不了；返回问了几次。
+#[track_caller]
+fn come(coming: &Coming) -> (u32, Result<Ready, String>) {
+    let end = Instant::now() + LONG;
+    let mut asked = 1;
+    loop {
+        if let Some(r) = coming.poll() {
+            return (asked, r);
+        }
+        assert!(Instant::now() < end, "一直没开好");
+        asked += 1;
+        nap();
+    }
+}
+
+// integrated-server / 开世界时画面照走 / 点下去马上返回
+#[test]
+fn 点下去马上返回() {
+    let dir = TempDir::new();
+    let from = Instant::now();
+    let coming = plan(&dir).spawn().unwrap();
+    let took = from.elapsed();
+    assert!(took < Duration::from_millis(50), "画面停了 {took:?}");
+    assert!(coming.poll().is_none(), "前提：这时还没开好，不是同步开的");
+    let (asked, ready) = come(&coming);
+    assert!(asked > 1);
+    assert!(ready.is_ok_and(|r| r.new), "开好了，记着是新建的");
+    assert!(dir.0.join("World").join("world.json").exists(), "新建的当场存了");
+}
+
+// integrated-server / 开世界时画面照走 / 开不了的退回菜单
+#[test]
+fn 开不了的退回菜单() {
+    let dir = TempDir::new();
+    std::fs::create_dir_all(dir.0.join("World")).unwrap();
+    std::fs::write(dir.0.join("World").join("world.json"), "不是 JSON").unwrap();
+    let coming = plan(&dir).spawn().unwrap();
+    let why = come(&coming).1.err().expect("存档是坏的，应该开不了");
+    assert!(!why.is_empty());
+
+    let mut g = crate::gui::Gui::new(None, None, "zh_cn");
+    g.resize(1280, 720);
+    let mut o = crate::options::Options::default();
+    let mut m = Menu::title(&mut g, &o, false);
+    m.open(Page::Worlds, &g, &o);
+    // 一个世界都没有的机器上，打开世界列表直接到新建世界
+    let (under, depth) = (m.page(), m.depth());
+    assert!(matches!(under, Page::Worlds | Page::Create), "{under:?}");
+    m.start_loading();
+    assert_eq!((m.page(), m.page().id()), (Page::Loading, "minecraft:menu/level_loading"));
+    m.key(&mut g, &mut o, winit::keyboard::KeyCode::Escape, None, false, false, false, &mut || None);
+    assert_eq!(m.page(), Page::Loading, "Esc 关不掉");
+    m.failed_loading("打不开".into(), why);
+    assert_eq!((m.page(), m.depth()), (Page::Message, depth + 1), "加载画面换成说明");
+    m.back();
+    assert_eq!((m.page(), m.depth()), (under, depth), "回到开世界之前的那一页");
+}
+
+// integrated-server / 开世界时画面照走 / 开到一半退出
+#[test]
+fn 开到一半退出() {
+    let dir = TempDir::new();
+    let coming = plan(&dir).spawn().unwrap();
+    assert!(coming.poll().is_none(), "前提：还没开好");
+    coming.abandon();
+    assert!(dir.0.join("World").join("world.json").exists(), "存好了");
+    // 存档的锁放开了，读得了
+    drop(Single::open(&dir));
 }
 
 // integrated-server / 平常的一帧不进服务端线程 / 源码里没有

@@ -61,7 +61,7 @@
 
 #### Scenario: 床用不了
 - **WHEN** 白天，专用服务器上的玩家右键一张床
-- **THEN** 他收到 `overlay` 的 `block.minecraft.bed.no_sleep`，别人收不到
+- **THEN** 他收到 `overlay` 的 `block.minecraft.bed.no_sleep`，第一次点时聊天栏里还有 `block.minecraft.set_spawn`，别人都收不到
 
 #### Scenario: 模组的提示
 - **WHEN** 联机的玩家执行模组指令，它要显示一行快捷栏上方的字

@@ -126,6 +126,12 @@ fn said(g: &Game, key: &str) -> bool {
     g.out.iter().any(|o| matches!(o, Out::Say(k, _) if *k == key))
 }
 
+/// 聊天栏里有没有这句话。重生点的两句在聊天栏里，不在快捷栏上方。
+fn told(g: &Game, key: &str) -> bool {
+    assert!(!said(g, key), "{key} 应在聊天栏里，不在快捷栏上方");
+    g.cmd.chat.contains(&sim::text::Text::key(key.to_string()))
+}
+
 /// 玩家当场死掉（掉出世界）。
 fn kill(g: &mut Game) {
     g.player.hurt(Cause::Void, 99.0);
@@ -502,7 +508,7 @@ fn 强制的重生点不用是床() {
     die_and_respawn(&mut g, &w);
     assert_eq!(g.player.pos, DVec3::new(50.5, 64.0 + 0.1, 50.5), "应重生在 (x+0.5, y+0.1, z+0.5)");
     assert_eq!((g.player.y_rot, g.player.x_rot), (90.0, 0.0), "朝向用存的偏航和俯仰");
-    assert!(!said(&g, "block.minecraft.spawn.not_valid"), "站得进人，不该提示重生点没了");
+    assert!(!told(&g, "block.minecraft.spawn.not_valid"), "站得进人，不该提示重生点没了");
     assert_eq!((g.spawn, g.spawn_forced), (Some((POINT, 90.0)), Some(0.0)), "重生点还在，还是强制的");
 
     // 再死一次还在这里
@@ -531,7 +537,7 @@ fn 不是强制的重生点没有床就没了() {
     assert_eq!(g.spawn_forced, None, "默认不是强制的");
     g.spawn = Some((POINT, 90.0));
     die_and_respawn(&mut g, &w);
-    assert!(said(&g, "block.minecraft.spawn.not_valid"), "那里没有床，应提示重生点没了");
+    assert!(told(&g, "block.minecraft.spawn.not_valid"), "那里没有床，应提示重生点没了");
     assert!(off_world_spawn(g.player.pos) <= 10, "应回世界出生点周围，现在在 {}", g.player.pos);
     assert_eq!(g.spawn, None, "重生点应清掉");
 }
@@ -552,7 +558,7 @@ fn 强制的重生点被堵住() {
             w.0.insert([POINT.x, POINT.y + dy, POINT.z], STONE);
         }
         die_and_respawn(&mut g, &w);
-        assert!(said(&g, "block.minecraft.spawn.not_valid"), "{what}被石头填上：应提示 block.minecraft.spawn.not_valid");
+        assert!(told(&g, "block.minecraft.spawn.not_valid"), "{what}被石头填上：应提示 block.minecraft.spawn.not_valid");
         assert!(off_world_spawn(g.player.pos) <= 10 && g.player.pos.y == 64.0, "{what}被石头填上：应重生在世界出生点周围，现在在 {}", g.player.pos);
         assert_eq!((g.spawn, g.spawn_forced), (None, None), "{what}被石头填上：重生点应清掉");
 
@@ -571,7 +577,7 @@ fn 强制的重生点是床就站到床边() {
     (g.spawn, g.spawn_forced) = (Some((BED, 90.0)), Some(20.0));
     die_and_respawn(&mut g, &w);
     let p = g.player.pos;
-    assert!(!said(&g, "block.minecraft.spawn.not_valid"), "床还在，不该提示重生点没了");
+    assert!(!told(&g, "block.minecraft.spawn.not_valid"), "床还在，不该提示重生点没了");
     assert!(p.y == 64.0 && (p - DVec3::new(0.5, 64.0, 0.5)).length() < 2.5, "应站在床边的地上，现在在 {p}");
     assert!(p.floor().as_ivec3() != BED && p.floor().as_ivec3() != BED + IVec3::Z, "不该站在床里：{p}");
     // RespawnPosAngle.of(p, pos, 0.0F)：面朝床，俯仰 0，不用存的俯仰
@@ -590,7 +596,7 @@ fn 睡床以后不再是强制的() {
     g.lv.day = 6000.0;
     assert!(!g.lv.is_night(), "前提：白天");
     g.lie_down(BED, &w);
-    assert!(said(&g, "block.minecraft.set_spawn"), "点了床，应提示重生点已设置");
+    assert!(told(&g, "block.minecraft.set_spawn"), "点了床，应提示重生点已设置");
     assert_eq!(g.spawn.map(|s| s.0), Some(BED), "重生点改到床上");
     assert_eq!(g.spawn_forced, None, "点床设的重生点不是强制的");
 
@@ -598,7 +604,7 @@ fn 睡床以后不再是强制的() {
     w.0.clear();
     g.out.clear();
     die_and_respawn(&mut g, &w);
-    assert!(said(&g, "block.minecraft.spawn.not_valid"), "床没了，应提示重生点没了");
+    assert!(told(&g, "block.minecraft.spawn.not_valid"), "床没了，应提示重生点没了");
     assert!(off_world_spawn(g.player.pos) <= 10, "应回世界出生点周围，现在在 {}", g.player.pos);
     assert_eq!((g.spawn, g.spawn_forced), (None, None), "重生点应清掉");
 }
@@ -614,14 +620,14 @@ fn 睡床以后不再是强制的_重生点本来就在这张床上() {
     (g.spawn, g.spawn_forced) = (Some((BED, 90.0)), Some(0.0));
     g.lv.day = 6000.0;
     g.lie_down(BED, &w);
-    assert!(!said(&g, "block.minecraft.set_spawn"), "位置没变，不提示重生点已设置");
+    assert!(!told(&g, "block.minecraft.set_spawn"), "位置没变，不提示重生点已设置");
     assert_eq!(g.spawn.map(|s| s.0), Some(BED), "重生点还在床上");
     assert_eq!(g.spawn_forced, None, "点过床，重生点不再是强制的");
 
     w.0.clear();
     g.out.clear();
     die_and_respawn(&mut g, &w);
-    assert!(said(&g, "block.minecraft.spawn.not_valid"), "床没了，应提示重生点没了");
+    assert!(told(&g, "block.minecraft.spawn.not_valid"), "床没了，应提示重生点没了");
     assert!(off_world_spawn(g.player.pos) <= 10, "应回世界出生点周围，现在在 {}", g.player.pos);
 }
 
@@ -634,7 +640,7 @@ fn 强制的重生点床没了还能用() {
     w.0.clear();
     die_and_respawn(&mut g, &w);
     assert_eq!(g.player.pos, DVec3::new(0.5, 64.0 + 0.1, 0.5), "床没了，那一格站得进人，强制的重生点重生在那一格");
-    assert!(!said(&g, "block.minecraft.spawn.not_valid"));
+    assert!(!told(&g, "block.minecraft.spawn.not_valid"));
 }
 
 // ---------------- players_sleeping_percentage ----------------

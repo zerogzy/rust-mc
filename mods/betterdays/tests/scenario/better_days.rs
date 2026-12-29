@@ -121,6 +121,30 @@ fn slower_nights() {
     assert_eq!(steps, [[1.0; 10], [0.5; 10]].concat());
 }
 
+/// 照 `config` 改过几行的配置，画一次 `screen` 这个界面，画了哪些物品。
+fn drawn(screen: &str, config: &[(&str, &str)]) -> Vec<String> {
+    use modapi::client::event::{ClientBus, ScreenInfo, ScreenRender, ScreenRenderPost};
+    let (g, _) = game(15000.0, config);
+    let mut rec = modtest::client::Recorded::new(427, 240);
+    let info = ScreenInfo { id: screen, width: 427, height: 240 };
+    ClientBus::of(&g.lv.hooks).fire::<ScreenRenderPost>(&mut ScreenRender::new(info, &mut rec, 0, 0, 0.0));
+    rec.calls.iter().map(|d| d.name.clone()).collect()
+}
+
+// better-days / 床上的钟 / 躺着时
+#[test]
+fn clock_in_bed() {
+    assert_eq!(drawn("minecraft:in_bed_chat", &[]), ["clock"]);
+}
+
+// better-days / 床上的钟 / 别的界面和关掉以后
+#[test]
+fn no_clock_elsewhere() {
+    assert!(drawn("minecraft:chat", &[]).is_empty(), "只有床上的界面有");
+    assert!(drawn("minecraft:in_bed_chat", &[("displayBedClock = true", "displayBedClock = false")]).is_empty());
+    assert!(drawn("minecraft:in_bed_chat", &[("enableSleepFeature = true", "enableSleepFeature = false")]).is_empty());
+}
+
 /// 关掉 `enableSleepFeature` 就是原版的睡觉。
 #[test]
 fn sleep_feature_off() {

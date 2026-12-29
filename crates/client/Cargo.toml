@@ -55,8 +55,8 @@ modtest = { path = "../modtest" }
 vanilla_extra = { path = "../../mods/vanilla_extra" }
 
 [target.'cfg(windows)'.dependencies]
-# 光影设置导入导出的选文件窗口（openspec 变更 shader-option-files）；--log 换标准输出的句柄
-windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_UI_Controls_Dialogs"] }
+# 光影设置导入导出的选文件窗口（openspec 变更 shader-option-files）；--log 换标准输出的句柄；F3 里的内存
+windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_System_ProcessStatus","Win32_UI_Controls_Dialogs"] }
 
 [dev-dependencies]
 # 测试用的假账号服务器

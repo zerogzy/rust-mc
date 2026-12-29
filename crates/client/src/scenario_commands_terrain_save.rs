@@ -79,7 +79,7 @@ impl Rig {
 
     /// 新建原版世界并打开。
     fn create(&mut self) {
-        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, preset: "minecraft:normal".into(), settings: None }));
+        self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, difficulty: Default::default(), preset: "minecraft:normal".into(), settings: None }));
     }
 
     /// 读档打开。

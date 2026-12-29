@@ -83,7 +83,7 @@ impl Rig {
 
     /// 新建一个超平坦世界并打开，目录名和世界名都是 [`WORLD`]。
     fn create_flat(&mut self, seed: i64) -> &Opened {
-        self.open(WORLD, Some(&NewWorld { name: WORLD.into(), seed, creative: true, allow_commands: true, preset: "minecraft:flat".into(), settings: None }))
+        self.open(WORLD, Some(&NewWorld { name: WORLD.into(), seed, creative: true, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None }))
     }
 
     /// 保存并关闭，等写完。

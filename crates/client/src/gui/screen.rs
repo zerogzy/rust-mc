@@ -204,6 +204,8 @@ pub struct Screen {
     books: [bool; 2],
     /// 开着的是模组的菜单（`Menu::Mod`）：格子和界面（mod-menus design.md D3）。
     mod_menu: Option<Box<modmenu::ModMenu>>,
+    /// 旁边列着的状态效果最右到哪（上次画的时候）；没列是 None。
+    effects_right: Option<f32>,
 }
 
 mod modmenu;
@@ -250,6 +252,7 @@ impl Screen {
             spare: None,
             books: books[0],
             mod_menu: None,
+            effects_right: None,
         };
         s.layout(gui_size);
         s
@@ -495,7 +498,9 @@ impl Screen {
 
     /// 界面左右边到哪（连同配方书）：两边空出来的地方给盖在上面的那几层。
     pub fn bounds(&self) -> (f32, f32) {
-        let (l, r) = (self.left, self.left + self.w + if self.panel.is_some() { 25.0 } else { 0.0 });
+        let r = self.left + self.w + if self.panel.is_some() { 25.0 } else { 0.0 };
+        // 状态效果占的地方也让开（JEI 的 InventoryEffectRendererGuiHandler）
+        let (l, r) = (self.left, self.effects_right.map_or(r, |e| r.max(e)));
         match &self.book {
             Some(b) if b.open => {
                 let x = Book::origin(self.gui).0;
@@ -1284,6 +1289,11 @@ impl Screen {
 
     // ---------------- 画 ----------------
 
+    /// 旁边列不列状态效果：背包和创造物品栏，右边放得下时（`showsActiveEffects`）。
+    pub fn shows_effects(&self) -> bool {
+        self.menu.is_none() && super::effects::fits(self.left + self.w + 2.0, self.gui.0)
+    }
+
     pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
         let inv = &game.inv;
         let (gw, gh) = gui.size;
@@ -1291,6 +1301,11 @@ impl Screen {
         self.layout((gw, gh));
         self.refresh_grid(gui);
         cv.gradient(0.0, 0.0, gw, gh, 0xC010_1010, 0xD010_1010);
+        let effects = match self.shows_effects() {
+            true => super::effects::rows(gui, &game.player.vitals.effects, self.left + self.w + 2.0, self.top, game.lv.tick.rate()),
+            false => Vec::new(),
+        };
+        self.effects_right = super::effects::right(&effects);
         // 盖在上面的几层（jei-mod D1）：先画，鼠标的说明最后画；整个盖住时容器界面不用画
         let overlays = modapi::client::ClientContent::of(&game.lv.hooks).overlays();
         let at = super::overlay::Pointer { mouse: (mx, my), shift: gui.shift, ctrl: gui.ctrl };
@@ -1304,6 +1319,7 @@ impl Screen {
                 return;
             }
         }
+        super::effects::draw(gui, cv, &effects);
         let (l, t) = (self.left, self.top);
         if self.creative {
             // 没选中的页签在背景下面
@@ -1528,6 +1544,9 @@ impl Screen {
         } else if let Some(tab) = self.tab_at(mx, my) {
             let s = gui.tr(tab.key());
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, false);
+        }
+        if let Some(lines) = super::effects::tip(&effects, (mx, my)) {
+            tooltip(gui, cv, &lines, mx, my, true);
         }
         for mut o in overlays.iter() {
             o.render_tooltip(&mut super::modgfx::ModGfx::new(gui, cv), &view);
