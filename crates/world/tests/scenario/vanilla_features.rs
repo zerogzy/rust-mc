@@ -177,6 +177,16 @@ fn upper(s: State) -> Option<bool> {
     }
 }
 
+/// 树干：原木，巨型蘑菇的柄。
+fn is_trunk(s: State) -> bool {
+    s.block().name().ends_with("_log") || s.block().name() == "minecraft:mushroom_stem"
+}
+
+/// 长不了树干的地方：不是空气、不可替换、不在 `#minecraft:replaceable_by_trees` 里、也不是原木。
+fn stops_trunk(s: State) -> bool {
+    !s.is_air() && !s.can_be_replaced() && !BY_TREES.has(s) && !s.block().name().ends_with("_log")
+}
+
 /// `b` 是 `a` 的另一半。
 fn other_half(a: State, b: State) -> bool {
     upper(a).is_some() && a.block() == b.block() && upper(b) == upper(a).map(|u| !u)
@@ -308,10 +318,12 @@ impl Direct {
 
     /// 区块 `a` 的清单里每棵树该不该整棵不写，下标是树的编号减一。
     /// 规格「边界上的树不长在邻居的树冠底下」：树干底在自己区块里、离某个排在前面的邻居的共同边界不超过 8 格，
-    /// 而且那个邻居的清单（不管它自己的树去没去掉）在树干底这一列、不低于树干底的地方写了挡 `OCEAN_FLOOR` 高度图的方块。
+    /// 而且那个邻居的清单（不管它自己的树去没去掉）在树干底这一列、不低于树干底的地方写了挡 `OCEAN_FLOOR` 高度图的方块，
+    /// 或者在这棵树落在自己区块里的树干上写了树顶不掉的方块。
     /// `a` 和它排在前面的四个邻居的清单要已经算好。
     fn dropped(&self, a: At) -> Vec<bool> {
-        let gone = |p: &BlockPos| {
+        let list = self.list(a);
+        let gone = |(k, p): (usize, &BlockPos)| {
             if (p.x >> 4, p.z >> 4) != a {
                 return false;
             }
@@ -319,10 +331,16 @@ impl Direct {
             BEFORE.iter().any(|&(dx, dz)| {
                 // 邻居在西边看离西边界，在东边看离东边界，在北边看离北边界；斜的两条都要
                 let close = (dx != -1 || x < 8) && (dx != 1 || x >= 8) && (dz != -1 || z < 8);
-                close && self.list((a.0 + dx, a.1 + dz)).cover.get(&(p.x, p.z)).is_some_and(|&top| top >= p.y)
+                let covered = |b: &Listing| b.cover.get(&(p.x, p.z)).is_some_and(|&top| top >= p.y);
+                let stopped = |b: &Listing| {
+                    let trunk = list.changes.iter().filter(|c| c.plant as usize == k + 1 && is_trunk(c.state) && (c.pos.x >> 4, c.pos.z >> 4) == a);
+                    trunk.filter_map(|c| b.change(c.pos.x, c.pos.y, c.pos.z)).any(|o| stops_trunk(o.state))
+                };
+                let neighbor = || self.list((a.0 + dx, a.1 + dz));
+                close && (covered(neighbor()) || stopped(neighbor()))
             })
         };
-        self.list(a).plants.iter().map(gone).collect()
+        list.plants.iter().enumerate().map(gone).collect()
     }
 }
 
@@ -772,6 +790,61 @@ fn no_trees_under_earlier_canopies() {
         assert!(shared * 10 <= kept + shared, "{what}这一片里不该去掉的树跳过了 {shared} 棵，超过一成（查了 {kept} 棵）");
         assert!(same * 10 <= removed, "{what}这一片里该去掉的树有 {same} 棵没法查，超过一成（一共 {removed} 棵）");
     }
+}
+
+/// 花多树也多的群系：找树干缺口的地方。
+const FLOWERY: [&str; 6] = ["minecraft:birch_forest", "minecraft:flower_forest", "minecraft:meadow", "minecraft:plains", "minecraft:cherry_grove", "minecraft:forest"];
+
+/// vanilla-features / 边界上的树不长在邻居的树冠底下 / 树干没有缺口
+#[test]
+fn trunks_have_no_gaps() {
+    let mut broken: BTreeMap<String, usize> = BTreeMap::new();
+    let mut shown = Vec::new();
+    for biome in FLOWERY {
+        // 离原点最近的 24 处，各看 3×3 个区块
+        let mut area: Vec<At> = near(biome).chain(beyond(biome)).take(24).flat_map(|(x, z)| (0..9).map(move |i| (x + i % 3 - 1, z + i / 3 - 1))).collect();
+        assert_eq!(area.len(), 216, "前提：找不到 24 处 {biome}");
+        area.sort();
+        area.dedup();
+        let mut direct = Direct::default();
+        direct.prepare(area.iter().flat_map(|&(x, z)| (0..9).map(move |i| (x + i % 3 - 1, z + i / 3 - 1))));
+        let (mut trees, mut gaps) = (0usize, 0usize);
+        for (&c, col) in area.iter().zip(columns(&TERRAIN, &area)) {
+            let list = direct.list(c);
+            for (k, base) in list.plants.iter().enumerate().filter(|(_, p)| (p.x >> 4, p.z >> 4) == c) {
+                // 这棵树自己的、落在这个区块里的树干
+                let own = list.changes.iter().filter(|w| w.plant as usize == k + 1 && is_trunk(w.state) && (w.pos.x >> 4, w.pos.z >> 4) == c);
+                let got = |w: &Change| col.get((w.pos.x & 15) as usize, w.pos.y, (w.pos.z & 15) as usize);
+                let (there, missing): (Vec<&Change>, Vec<&Change>) = own.partition(|w| matches(w.state, got(w)));
+                // 别的清单在这一格也写了一样的原木，有它不说明这棵树在
+                let around = |w: &Change| (0..9).map(|i| (c.0 + i % 3 - 1, c.1 + i / 3 - 1)).filter(|&b| b != c).any(|b| direct.list(b).change(w.pos.x, w.pos.y, w.pos.z).is_some_and(|o| o.state == w.state));
+                if there.iter().all(|w| around(w)) {
+                    continue; // 整棵没写
+                }
+                trees += 1;
+                // 换成了别的树的原木的不算缺口：原版的树也能从别的树的原木里长过去
+                let missing: Vec<&Change> = missing.into_iter().filter(|w| !is_log(got(w))).collect();
+                gaps += !missing.is_empty() as usize;
+                for w in missing {
+                    let writer = (0..9)
+                        .map(|i| (i % 3 - 1, i / 3 - 1))
+                        .filter(|&d| d != (0, 0))
+                        .find_map(|(dx, dz)| {
+                            let other = direct.list((c.0 + dx, c.1 + dz)).change(w.pos.x, w.pos.y, w.pos.z).filter(|o| matches(o.state, got(w)))?;
+                            Some(format!("{}面邻居第 {} 步写的", if BEFORE.contains(&(dx, dz)) { "前" } else { "后" }, other.step))
+                        });
+                    let what = format!("{}（{}，树在第 {} 步）", ident(got(w)), writer.unwrap_or("不知道谁写的".into()), w.step);
+                    if shown.len() < 8 {
+                        shown.push(format!("{biome} 树干底 {base:?} 的 {:?} 应该是 {}，却是 {what}", w.pos, w.state.name()));
+                    }
+                    *broken.entry(what).or_default() += 1;
+                }
+            }
+        }
+        println!("{biome}：{trees} 棵树，{gaps} 棵树干有缺口");
+        assert!(trees >= 10, "前提：{biome} 这些区块里只有 {trees} 棵树");
+    }
+    assert!(broken.is_empty(), "树干有缺口：{broken:#?}\n{shown:#?}");
 }
 
 // ---------------- 地物的结果确定 ----------------

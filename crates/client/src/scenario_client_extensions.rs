@@ -220,6 +220,7 @@ fn player(mode: GameMode) -> Player {
 fn hud_gui(tmp: &Temp) -> Gui {
     let solid = |c: [u8; 4]| png_rgba(9, 9, move |_, _| c);
     let (fe, ff, hc, hf) = (solid([40, 20, 0, 255]), solid([200, 120, 0, 255]), solid([30, 30, 30, 255]), solid([220, 0, 0, 255]));
+    let (af, ah, ae) = (solid([200, 200, 200, 255]), solid([120, 120, 200, 255]), solid([60, 60, 60, 255]));
     let jar = fake_vanilla(
         tmp.path(),
         &[
@@ -227,6 +228,9 @@ fn hud_gui(tmp: &Temp) -> Gui {
             ("assets/minecraft/textures/gui/sprites/hud/food_full.png", &ff),
             ("assets/minecraft/textures/gui/sprites/hud/heart/container.png", &hc),
             ("assets/minecraft/textures/gui/sprites/hud/heart/full.png", &hf),
+            ("assets/minecraft/textures/gui/sprites/hud/armor_full.png", &af),
+            ("assets/minecraft/textures/gui/sprites/hud/armor_half.png", &ah),
+            ("assets/minecraft/textures/gui/sprites/hud/armor_empty.png", &ae),
         ],
     );
     let mut gui = Gui::new(Some(jar), None, "en_us");
@@ -403,6 +407,73 @@ fn layer_heights() {
     assert_eq!((p.vitals.max_health(), p.vitals.absorption), (20.0, 0.0), "前提：血量上限 20、没有伤害吸收");
     draw_frame(&mut gui, &p, ClientContent::of(&hooks), false);
     assert_eq!(*HEIGHTS.lock().unwrap(), [("血条下面", 39, 39), ("饥饿条下面", 49, 39), ("饥饿条上面", 49, 49)], "（层, 左, 右）");
+}
+
+static ARMOR_HEIGHTS: Mutex<Vec<(&'static str, i32, i32)>> = Mutex::new(Vec::new());
+
+fn init_armor_heights(r: &mut modapi::Registrar) {
+    use modapi::client::ClientRegistrar;
+    r.register_layer_above(modapi::client::PLAYER_HEALTH, "rmc_test_a:above_health", |_g, c| ARMOR_HEIGHTS.lock().unwrap().push(("血条上面", c.left_height, c.right_height)));
+    r.register_layer_above(modapi::client::FOOD_LEVEL, "rmc_test_a:above_food", |_g, c| ARMOR_HEIGHTS.lock().unwrap().push(("饥饿条上面", c.left_height, c.right_height)));
+}
+static ARMOR_HEIGHTS_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_armor_heights };
+
+fn init_new_layer(r: &mut modapi::Registrar) {
+    use modapi::client::gui_layer::{GuiLayers, LayerAt};
+    r.add_gui_layer(LayerAt::AboveAll, "rmc_test_a:top", |_, _| {});
+}
+static NEW_LAYER_MOD: modapi::ModDef = modapi::ModDef { id: "rmc_test_a", deps: &[], init: init_new_layer };
+
+/// client-extensions / 护甲条 / 四件盔甲、没有护甲、两行心
+///
+/// 三条画法（没有模组层、旧方法的层、照完整的层顺序）画出来的一样。
+#[test]
+fn armor_bar() {
+    // 盔甲的护甲值在 vanilla_extra 里登记，在子进程里装上它
+    let armor = modlist::ALL.iter().copied().find(|m| m.id == "vanilla_extra").expect("模组列表里应有它");
+    crate::testkit::with_mods(concat!(module_path!(), "::armor_bar"), &[armor], || {
+        use crate::gui::hudwalk::{HudState, Sleep};
+        let tmp = Temp::new("armor_bar");
+        let mut gui = hud_gui(&tmp);
+        let (none, old, new) = (modapi::Hooks::empty(), hooks_of(&ARMOR_HEIGHTS_MOD), hooks_of(&NEW_LAYER_MOD));
+        // 从左到右每一格：(x, y, 哪张图)
+        let mut bars = |p: &Player, inv: &Inventory| {
+            let mut out = Vec::new();
+            for k in 0..3 {
+                let mut cv = Canvas::new(1.0, gui.atlas.white);
+                if k < 2 {
+                    let content = ClientContent::of(if k == 0 { &none } else { &old });
+                    gui.draw_hud_layers(&mut cv, &crate::modclient::ClientPlayer::new(p, inv), content, 0.5, false);
+                } else {
+                    let s = HudState { player: p, inv, level: None, partial_tick: 0.5, hidden: false, first_person: true, no_chat: true, ticks: 0, sleep: Sleep::default() };
+                    gui.walk_hud(&mut cv, ClientContent::of(&new), modapi::client::event::ClientBus::of(&new), &s);
+                }
+                let kinds = ["full", "half", "empty"].map(|n| (n, gui.sprite(&format!("hud/armor_{n}")).expect("假的原版 jar 里有护甲条的图")));
+                let bar: Vec<(i32, i32, &str)> = (cv.verts.chunks(6))
+                    .filter_map(|q| kinds.iter().find(|(_, r)| uv_in(q, *r)).map(|(n, _)| (bounds(q).0[0] as i32, bounds(q).0[1] as i32, *n)))
+                    .collect();
+                out.push(bar);
+            }
+            assert_eq!(out[0], out[1], "旧方法插了层");
+            assert_eq!(out[0], out[2], "照完整的层顺序");
+            out.remove(0)
+        };
+        // 铁头盔 2、铁胸甲 6、钻石护腿 6、金靴子 1 = 15
+        let mut inv = Inventory::default();
+        for (k, name) in ["golden_boots", "diamond_leggings", "iron_chestplate", "iron_helmet"].iter().enumerate() {
+            inv.armor[k] = Some(sim::item::Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")));
+        }
+        let mut p = player(GameMode::Survival);
+        let want = |y: i32| (0..10).map(|i| (69 + i * 8, y, if i < 7 { "full" } else if i == 7 { "half" } else { "empty" })).collect::<Vec<_>>();
+        assert_eq!(bars(&p, &inv), want(240 - 49), "7 个满的、1 个半的、2 个空的，在心上面 10 像素");
+        assert_eq!(*ARMOR_HEIGHTS.lock().unwrap(), [("血条上面", 49, 39), ("饥饿条上面", 59, 49)], "（层, 左, 右）");
+        assert!(bars(&p, &Inventory::default()).is_empty(), "没有护甲不画");
+        // 伤害吸收多出一行心，护甲条跟着往上
+        p.vitals.absorption = 4.0;
+        assert_eq!(bars(&p, &inv), want(240 - 59));
+        p.mode = GameMode::Creative;
+        assert!(bars(&p, &inv).is_empty(), "创造模式不画");
+    });
 }
 
 static CREATIVE_HEIGHTS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
