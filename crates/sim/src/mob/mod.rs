@@ -1754,7 +1754,8 @@ impl Mobs {
             m.vel += dir * push * 0.216 / (f * f * f);
             (drag, gravity) = (f * 0.91, 0.08);
         } else {
-            m.vel += dir * drift.unwrap_or(push * 0.2);
+            // 乘的先后别换：换了末几位就不一样，原有生物走的路要和以前一模一样
+            m.vel += drift.map_or_else(|| dir * push * 0.2, |d| dir * d);
             (drag, gravity) = (0.91, 0.08);
         }
         // 改过重力的照比例来（水里原来就是四分之一）

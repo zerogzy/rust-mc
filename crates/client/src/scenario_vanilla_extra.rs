@@ -338,14 +338,18 @@ fn jar_slimes_and_bats_have_a_look() {
             let ends = verts.glass.iter().map(|v| v.pos[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
             assert!(ends.0.abs() < 0.01 && (ends.1 - 0.5 * n).abs() < 0.01, "大小 {size}：外层从 {} 到 {}", ends.0, ends.1);
         }
-        // 压扁：矮了，宽了
+        // 26.3 AbstractCubeMob.tick：落地 targetSquish = -0.5，压扁，矮了宽了；起跳是 1.0，拉长，高了窄了
         let mut m = one("slime", false);
         let tall = |m: &Mob, herd: &mut Herd| span(&points(&draw(herd, m).0, &models, 0)).1;
         let calm = tall(&m, &mut herd);
-        let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("史莱姆自己的字段");
-        (d.old_squish, d.squish) = (0.5, 0.5);
-        let flat = tall(&m, &mut herd);
+        let mut squished = |by: f32| {
+            let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("史莱姆自己的字段");
+            (d.old_squish, d.squish) = (by, by);
+            tall(&m, &mut herd)
+        };
+        let (flat, long) = (squished(-0.5), squished(1.0));
         assert!(flat.y < calm.y * 0.8 && flat.x > calm.x * 1.2, "{calm} → {flat}");
+        assert!(long.y > calm.y * 1.2 && long.x < calm.x * 0.8, "{calm} → {long}");
         // 蝙蝠
         let mut m = one("bat", false);
         let mut shape = |m: &Mob, clock: f32| {
