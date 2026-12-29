@@ -4,9 +4,8 @@
 //! `<--out 的文件名>-01.png`、`-02.png`……。每刻看副本里的（画面画的就是它），不对的记下来，视图以退出码 1 退出：
 //!
 //! - 挪着的，腿在迈（步幅不是 0）；
-//! - 头离身体不超过 75 度（原版 `Mob.getMaxHeadYRot`）；
-//! - 走稳了以后身体朝着走的方向；
-//! - 不一下跳几步。
+//! - 头离身体不超过 75 度（原版 `Mob.getMaxHeadYRot`）；站着转头时身体隔一刻才跟上，再放一刻的 10 度；
+//! - 走稳了以后身体朝着走的方向，不一下跳几步。打起来的（挨了打、在追打）会被打飞、会逃，这两条往后不看它。
 
 use crate::App;
 use glam::DVec3;
@@ -28,6 +27,8 @@ struct Seen {
     pos: Option<DVec3>,
     /// 连着挪了几刻。
     moving: u32,
+    /// 打过架。
+    fought: bool,
     /// 头离身体最多几度、步幅最大多少。
     off: f32,
     stride: f32,
@@ -99,7 +100,7 @@ impl App {
         // 客户端自己的刻：世界时间会被服务端的对时拨前拨后，一帧也可能补走几刻
         let now = self.camera.game.ticks as i64;
         let Some(f) = &mut self.film else { return Err("没有开始".into()) };
-        f.herd.extend(f.told.try_iter().map(|id| Seen { id, pos: None, moving: 0, off: 0.0, stride: 0.0 }));
+        f.herd.extend(f.told.try_iter().map(|id| Seen { id, pos: None, moving: 0, fought: false, off: 0.0, stride: 0.0 }));
         if f.asked || now == f.last {
             return Ok(false);
         }
@@ -114,19 +115,22 @@ impl App {
             s.moving = if step.length() / ticks > 0.03 { s.moving + 1 } else { 0 };
             (s.off, s.stride) = (s.off.max(off), s.stride.max(m.stride));
             line += &format!("；{name} 走 {:.3} 步幅 {:.2} 身体 {:.0} 头偏 {off:.0}", step.length(), m.stride, wrap(m.yaw));
+            if (m.hurt > 0 || m.target != 0) && !std::mem::replace(&mut s.fought, true) {
+                println!("第 {now} 刻：{name} 打起来了，往后不看它的朝向和一刻走多远");
+            }
             if s.moving > 0 {
                 f.began.get_or_insert(now);
             }
             if s.moving > 3 && m.stride < 0.05 {
                 wrong.push(format!("{name} 挪着，腿没有迈"));
             }
-            if off > MAX_HEAD {
+            if off > if s.moving > 0 { MAX_HEAD } else { MAX_HEAD + 10.0 } {
                 wrong.push(format!("{name} 的头离身体 {off:.0} 度"));
             }
-            if s.moving > 20 && wrap(m.yaw - (-step.x).atan2(step.z).to_degrees() as f32).abs() > 45.0 {
+            if s.moving > 20 && !s.fought && wrap(m.yaw - (-step.x).atan2(step.z).to_degrees() as f32).abs() > 45.0 {
                 wrong.push(format!("{name} 的身体没有朝着走的方向"));
             }
-            if step.length() / ticks > JUMP {
+            if step.length() / ticks > JUMP && !s.fought {
                 wrong.push(format!("{name} 一刻跳了 {:.2} 格", step.length() / ticks));
             }
         }

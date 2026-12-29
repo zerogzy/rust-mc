@@ -84,7 +84,13 @@ fn kept_ones_eat() {
     f.set(p, world::AIR);
     f.run(6000 * 5);
     assert!(!f.alive(cow) || f.care(cow).food < 10);
-    f.run(6000 * 12);
+    // 人跟着它：离人 128 格外的冻住，不会再饿
+    for _ in 0..12 {
+        if f.alive(cow) {
+            f.g.player.pos = f.mob(cow).pos + DVec3::X * 20.0;
+        }
+        f.run(6000);
+    }
     assert!(!f.alive(cow), "应饿死了，{:?}", f.care(cow));
 }
 

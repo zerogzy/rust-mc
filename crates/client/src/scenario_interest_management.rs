@@ -258,6 +258,86 @@ fn 走着的牛() {
     assert_eq!(syncs.iter().sum::<usize>(), 60, "一刻一步，一步不少");
 }
 
+// interest-management / 隔几刻发一次位置 / 报得不齐的玩家
+#[test]
+fn 报得不齐的玩家() {
+    let mut s = stage(6);
+    let mut bob = Someone::new(Me::new("B", Uuid::offline_player("B").0), GameMode::Creative);
+    bob.player = Player::new(at(3.0), GameMode::Creative);
+    bob.spawned = true;
+    let bob = s.game.join(bob);
+    // 进来的那一刻状态全发，从那以后两刻看一次
+    tick(&mut s);
+    let copy = |s: &Stage| s.clients[0].replica.entities.people.list()[0].player.pos.x;
+    let mut shown = vec![copy(&s)];
+    let mut x = 3.0;
+    // 每刻到了几份，一份走 0.28 格
+    for n in [0, 2, 1, 1, 2, 0, 0, 2, 1, 1, 0, 2, 2, 0, 1, 1] {
+        x += n as f64 * 0.28;
+        s.game.as_player(bob, |g| g.player.pos = at(x)).expect("乙应在场");
+        tick(&mut s);
+        shown.push(copy(&s));
+    }
+    let steps: Vec<f64> = shown.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(steps[0], 0.0, "头一刻还没收到");
+    assert!(steps[1..].iter().all(|d| (d - 0.28).abs() < 5e-4), "每刻应走 0.28 格：{steps:?}");
+}
+
+// interest-management / 隔几刻发一次位置 / 几份一起到
+#[test]
+fn 几份一起到() {
+    let mut s = stage(6);
+    let id = cow(&mut s, 3.0);
+    tick(&mut s);
+    // 服务端走 9 刻，这边一刻也没走
+    for t in 1..=9 {
+        real(&mut s, id).pos = at(3.0 + t as f64 * 0.1);
+        s.server.send(&mut s.game);
+    }
+    // 照 `SteppedInterpolationHandler` 的式子另算的，每刻放到第几步：剩下的（留一刻不算）除以间隔是要的快慢，每刻靠近它三分之一
+    for (t, step) in [1.0, 2.5556, 4.3086, 5.9986, 7.4588, 8.7655, 9.0].into_iter().enumerate() {
+        tick(&mut s);
+        let x = s.clients[0].replica.entities.mob(id).unwrap().pos.x;
+        assert!((x - 3.0 - step * 0.1).abs() < 2e-4, "第 {t} 刻走到第 {} 步，应是 {step}", (x - 3.0) * 10.0);
+    }
+}
+
+// interest-management / 隔几刻发一次位置 / 晚过一次以后不再停
+#[test]
+fn 晚过一次以后不再停() {
+    let mut s = stage(6);
+    let id = cow(&mut s, 3.0);
+    tick(&mut s);
+    let mut x = 3.0;
+    let walk = |s: &mut Stage, x: &mut f64| {
+        *x += 0.1;
+        real(s, id).pos = at(*x);
+        s.server.send(&mut s.game);
+        s.fence();
+    };
+    let show = |s: &mut Stage| {
+        let c = &mut s.clients[0].replica;
+        c.tick();
+        c.entities.settle(true);
+        c.entities.mob(id).unwrap().pos.x
+    };
+    let mut shown = Vec::new();
+    for t in 0..60 {
+        // 第 20 刻服务端晚了，这边先走；第 21 刻补上
+        if t != 20 {
+            walk(&mut s, &mut x);
+        }
+        if t == 21 {
+            walk(&mut s, &mut x);
+        }
+        shown.push(show(&mut s));
+    }
+    let steps: Vec<f64> = shown.windows(2).map(|w| w[1] - w[0]).collect();
+    let still = steps[5..].iter().filter(|d| **d < 1e-6).count();
+    assert!(still <= 1, "最多停一刻：{steps:?}");
+    assert!(steps[25..].iter().all(|d| (d - 0.1).abs() < 5e-4), "以后每刻一步：{steps:?}");
+}
+
 // interest-management / 隔几刻发一次位置 / 挨打马上看见
 #[test]
 fn 挨打马上看见() {
