@@ -473,8 +473,15 @@ impl P<'_> {
                     e.c.host.mobs().get(n).is_some_and(|m| m.kind == MobKind::Sheep && sheared.is_none_or(|v| v == m.has(flag::SHEARED)))
                 })
             }
+            "type_specific/cube_mob" => {
+                let size = opt_ints(map(t)?, "size")?;
+                Arc::new(move |e, who, _| {
+                    let EntityId::Mob(n) = who else { return false };
+                    e.c.host.mobs().get(n).and_then(crate::mob::Mob::cube_size).is_some_and(|v| size.has(v))
+                })
+            }
             // 引擎没有这些实体
-            "type_specific/lightning" | "type_specific/fishing_hook" | "type_specific/cube_mob" | "type_specific/raider" => {
+            "type_specific/lightning" | "type_specific/fishing_hook" | "type_specific/raider" => {
                 map(t)?;
                 Arc::new(|_, _, _| false)
             }

@@ -325,6 +325,7 @@ fn walk_builtin() -> Vec<([u64; 3], u32, u32)> {
         held: None,
         off: None,
         worn: [None; 4],
+        look: DVec3::Z,
         aim: None,
         day: 6000.0,
         radius: 4,

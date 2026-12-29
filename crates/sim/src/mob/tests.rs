@@ -15,7 +15,7 @@ impl View for Flat {
 }
 
 fn env(pos: DVec3) -> Env {
-    Env { who: PLAYER, pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], aim: None, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000, time: 0 }
+    Env { who: PLAYER, pos, eye: pos + DVec3::Y * 1.62, bbox: Aabb::at_feet(pos, 0.6, 1.8), seen: true, prey: true, sneaking: false, held: None, off: None, worn: [None; 4], look: DVec3::Z, aim: None, day: 6000.0, radius: 8, rain: false, thunder: false, clock: 6000, time: 0 }
 }
 
 fn none(_: IVec3) -> BlockId {

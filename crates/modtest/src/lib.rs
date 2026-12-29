@@ -327,6 +327,7 @@ impl Game {
             held: name(self.held),
             off: name(self.offhand),
             worn: self.armor.map(name),
+            look: self.player.look_vector().as_dvec3(),
             aim: None,
             day: self.lv.clock.rem_euclid(24000) as f64,
             radius: 4,
@@ -387,12 +388,19 @@ impl Game {
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
             // 像 client 的 Camera：打中玩家的在这里结算
-            for hit in std::mem::take(&mut self.mobs.out.hits) {
-                self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1);
+            let [hit_effects, shot_effects] = [std::mem::take(&mut self.mobs.out.hit_effects), std::mem::take(&mut self.mobs.out.shot_effects)];
+            let mut hit_sounds = std::mem::take(&mut self.mobs.out.hit_sounds);
+            for (n, hit) in std::mem::take(&mut self.mobs.out.hits).into_iter().enumerate() {
+                if self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1) {
+                    hit_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));
+                    self.mobs.out.events.extend(hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
+                }
                 self.struck.push((hit.0, hit.1, hit.2));
             }
-            for (cause, damage, from, _) in std::mem::take(&mut self.mobs.out.shot) {
-                self.hurt_player(cause, damage);
+            for (n, (cause, damage, from, _)) in std::mem::take(&mut self.mobs.out.shot).into_iter().enumerate() {
+                if self.hurt_player(cause, damage) {
+                    shot_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));
+                }
                 self.shot.push((cause, damage, from));
             }
             for (_, ticks) in std::mem::take(&mut self.mobs.out.ignite) {

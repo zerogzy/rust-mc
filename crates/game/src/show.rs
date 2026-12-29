@@ -34,6 +34,8 @@ pub enum Particle {
 pub const DESTROY_BLOCK: u32 = 2001;
 /// LevelEvent.PARTICLES_SPELL_POTION_SPLASH。
 pub const POTION_SPLASH: u32 = 2002;
+/// LevelEvent 2018：末影人传送留下的一路粒子；data 是到哪一格（`sim::mob::pack_difference`）。
+pub const TELEPORT_TRAIL: u32 = 2018;
 /// LevelEvent.PARTICLES_DESTROY_PROGRESS：挖掘中的碎屑。
 pub const DESTROY_PROGRESS: u32 = 2019;
 /// LevelEvent.PARTICLES_AND_SOUND_DESTROY_PROGRESS：加上敲击声。
@@ -139,6 +141,7 @@ impl Game {
                     }
                     out.push(Show::Survey { pos });
                 }
+                Lv::TeleportTrail { from, to } => out.push(Show::LevelEvent { event: TELEPORT_TRAIL, pos: from.as_dvec3() + 0.5, data: sim::mob::pack_difference(from, to) }),
                 // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
                 Lv::Splash { pos, stack, effects, direct } => {
                     let direct = direct.and_then(index);

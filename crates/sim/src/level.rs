@@ -475,6 +475,8 @@ pub enum Event {
     Burst { body: usize, damage: f32 },
     /// 冲走这一块里的掉落物（家具模组的马桶）。
     Swallow { min: DVec3, max: DVec3 },
+    /// 末影人传送走了（`levelEvent(2018)`）：从哪一格到哪一格撒一路粒子。
+    TeleportTrail { from: IVec3, to: IVec3 },
     /// 喷溅的药水碎了（[`Level::splash`]）：效果按离多远打折；direct = 正砸在哪个实体身上。
     Splash { pos: DVec3, stack: Stack, effects: Vec<crate::thrown::SplashEffect>, direct: Option<u32> },
     /// 焚油烟囱烧到了第几个 Body（点着 15 刻 + 伤害）。

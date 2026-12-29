@@ -113,6 +113,11 @@ fn kinds(hooks: &Hooks, n: usize) -> Kinds {
     Kinds::new(hooks, ids.map(|id| (id, uv.clone())).collect())
 }
 
+/// 站在 `AT` 朝 -Z 看，左右上下都是 90 度。
+fn ahead() -> particles::Sight {
+    particles::Sight::new(&gfx::Camera { block: glam::IVec3::ZERO, frac: glam::Vec3::ZERO, view: glam::Mat4::IDENTITY, fov_y: 90f32.to_radians() }, 1.0)
+}
+
 /// 只有原版粒子的一份，每种 `n` 张图。
 fn vanilla_fx(n: usize) -> Particles {
     Particles::with_kinds(kinds(&Hooks::shared_empty(), n))
@@ -639,7 +644,7 @@ fn 按年龄换图() {
             let p = only(&fx);
             assert_eq!(p.age, age);
             let mut v = crate::blockitem::Verts::default();
-            fx.emit(&mut v, AT, 0.0, glam::Quat::IDENTITY, |_| [1.0, 0.0]);
+            fx.emit(&mut v, &ahead(), AT, 0.0, glam::Quat::IDENTITY, |_| [1.0, 0.0]);
             let layers: HashSet<u32> = v.solid.iter().chain(&v.glass).map(|v| v.info[1]).collect();
             assert_eq!(layers.len(), 1, "一个粒子只用一张图");
             let layer = *layers.iter().next().unwrap();
@@ -686,7 +691,7 @@ fn 换掉每刻的逻辑和大小() {
         // 画出来的方片有多宽（大小是边长的一半）
         let width = |fx: &Particles| {
             let mut v = crate::blockitem::Verts::default();
-            fx.emit(&mut v, AT, 0.0, glam::Quat::IDENTITY, |_| [1.0, 0.0]);
+            fx.emit(&mut v, &ahead(), AT, 0.0, glam::Quat::IDENTITY, |_| [1.0, 0.0]);
             // riser 是第一个放的，前 6 个顶点是它的
             let x: Vec<f32> = v.solid[..6].iter().map(|v| v.pos[0]).collect();
             x.iter().fold(f32::MIN, |a, &b| a.max(b)) - x.iter().fold(f32::MAX, |a, &b| a.min(b))

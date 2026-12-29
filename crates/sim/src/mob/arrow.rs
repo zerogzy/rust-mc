@@ -9,6 +9,7 @@ use super::{Kind, Land, Mob, Mobs, Shot, is_player, nearest};
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::level::View;
 use crate::vitals::Cause;
+use crate::effect::MobEffectInstance;
 use glam::{DVec3, IVec3};
 use world::BlockId;
 use world::blocks::reg;
@@ -42,6 +43,8 @@ pub struct Arrow {
     pub x_rot: f32,
     pub x_rot_o: f32,
     pub pickup: Pickup,
+    /// 射中了加的效果（`Arrow.addEffect`）。
+    pub effect: Option<MobEffectInstance>,
     shake: u8,
     /// 谁射的（生物或者玩家的编号，0 = 没有）。
     owner: u32,
@@ -54,7 +57,7 @@ pub struct Arrow {
 impl Arrow {
     fn new(vel: DVec3, base_damage: f64, owner: u32) -> Self {
         let (y, x) = rotation(vel);
-        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
+        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, effect: None, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
     }
 }
 
@@ -203,6 +206,10 @@ impl Mobs {
                 (a.in_ground, a.life) = (false, 0);
             } else {
                 a.life += 1;
+                // 扎着够久，药效没了
+                if a.life >= 600 {
+                    a.effect = None;
+                }
             }
             s.arrow = Some(a);
             return a.life >= LIFE;
@@ -225,7 +232,11 @@ impl Mobs {
                 Struck::Mob(j) => {
                     let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
                     let from = self.list[j].pos - vel;
-                    self.hurt_from(w.0, j, damage as f32, cause, by, Some(from), 0.4)
+                    let hurt = self.hurt_from(w.0, j, damage as f32, cause, by, Some(from), 0.4);
+                    if let Some(e) = a.effect.filter(|_| hurt) {
+                        self.give_effect(w.0, self.list[j].id, e);
+                    }
+                    hurt
                 }
                 Struck::Player(who) => {
                     let p = self.player(who).copied();
@@ -235,6 +246,7 @@ impl Mobs {
                         if shot_by_player {
                             self.out.duel.push((damage as f32, p.pos - vel, who, a.owner));
                         } else {
+                            self.out.shot_effects.extend(a.effect.map(|e| (self.out.shot.len(), e)));
                             self.out.shot.push((cause, damage as f32, p.pos - vel, who));
                             self.quarrel(who, a.owner);
                         }

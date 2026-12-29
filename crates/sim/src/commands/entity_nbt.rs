@@ -9,7 +9,7 @@ use super::attribute_nbt;
 use super::{ALL_SLOTS, ARMOR_SLOT, Commands, Host, MAIN_SLOTS, OFFHAND_SLOT};
 use crate::effect::MobEffectInstance;
 use crate::mob::monster::EquipmentSlot;
-use crate::mob::{Kind, flag, monster};
+use crate::mob::{Kind, flag, goes_away};
 use crate::player::GameMode;
 use crate::vitals::Effect;
 use glam::DVec3;
@@ -45,7 +45,7 @@ fn byte(v: bool) -> Tag {
     Tag::Byte(v as i8)
 }
 
-/// 模组字段的值写成 NBT；读的时候照现在这个值的类型认（NBT 的 `1b` 既是真也是 1）。对象和数组没有。
+/// 模组字段的值写成 NBT；读的时候照现在这个值的类型认（NBT 的 `1b` 既是真也是 1）。对象一项一项地认，数组没有。
 fn field_tag(v: &Value) -> Option<Tag> {
     Some(match v {
         Value::Bool(b) => byte(*b),
@@ -54,6 +54,7 @@ fn field_tag(v: &Value) -> Option<Tag> {
             None => Tag::Double(n.as_f64()?),
         },
         Value::String(s) => Tag::String(s.clone()),
+        Value::Object(o) => Tag::Compound(o.iter().filter_map(|(k, v)| Some((k.clone(), field_tag(v)?))).collect()),
         _ => return None,
     })
 }
@@ -64,8 +65,23 @@ fn field_value(like: &Value, t: &Tag) -> Option<Value> {
         Value::Number(n) if n.is_f64() => t.as_f64().map(Value::from),
         Value::Number(_) => t.as_f64().map(|v| Value::from(v as i64)),
         Value::String(_) => t.as_str().map(Value::from),
+        // 没写的项不补，由模组给默认值
+        Value::Object(o) => {
+            let c = t.as_compound()?;
+            Some(Value::Object(c.iter().filter_map(|(k, t)| Some((k.clone(), o.get(k).map_or_else(|| plain_value(t), |v| field_value(v, t))?))).collect()))
+        }
         _ => None,
     }
+}
+
+/// 现在没存着、不知道该是什么类型的项（空着手的末影人没有 `carriedBlockState`）：照 NBT 自己的类型，数字就是数字。
+fn plain_value(t: &Tag) -> Option<Value> {
+    Some(match t {
+        Tag::Compound(c) => Value::Object(c.iter().filter_map(|(k, t)| Some((k.clone(), plain_value(t)?))).collect()),
+        Tag::String(s) => Value::from(s.as_str()),
+        Tag::Float(_) | Tag::Double(_) => Value::from(t.as_f64()?),
+        _ => Value::from(t.as_f64()? as i64),
+    })
 }
 
 /// 效果的完整 id：语言键 `effect.<命名空间>.<路径>` 反过来。
@@ -232,7 +248,7 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 c.insert("equipment".into(), Tag::Compound(gear));
             }
             // 怪物不是 `AgeableMob`：没有年纪，小不小是 `IsBaby`
-            if monster(m.kind) {
+            if goes_away(m.kind) {
                 ["Age", "ForcedAge", "InLove"].iter().for_each(|k| drop(c.remove(*k)));
                 if crate::mob::types::get(m.kind).is_some_and(|t| t.builder.class.can_be_baby) {
                     c.insert("IsBaby".into(), byte(m.baby()));
@@ -360,6 +376,17 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 if let Some(f) = fall {
                     m.fall = f as f32;
                 }
+                // 自己的字段先读：个头这些会换属性的基础值，再由写着的属性盖过去
+                let fields = m.save_fields();
+                if !fields.is_empty() {
+                    let mut new: serde_json::Map<String, Value> = fields.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, &rest.remove(k)?)?))).collect();
+                    // 现在没存着的也给模组看一眼；它认了的（读完会存出来）就不再当成多余的键
+                    new.extend(rest.iter().filter(|(k, _)| !fields.contains_key(k.as_str())).filter_map(|(k, t)| Some((k.clone(), plain_value(t)?))));
+                    m.load_fields(&new);
+                    m.save_fields().keys().for_each(|k| {
+                        rest.remove(k);
+                    });
+                }
                 // 先套属性：血的上限看它
                 if let Some(t) = &attributes {
                     attribute_nbt::apply(t, m);
@@ -368,15 +395,10 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 m.health = health.map_or(m.max_hp(), |h| (h as f32).clamp(0.0, m.max_hp()));
                 m.hurt = hurt.unwrap_or(0.0).clamp(0.0, 255.0) as u8;
                 m.death = death.unwrap_or(0.0).clamp(0.0, 255.0) as u8;
-                if monster(m.kind) {
+                if goes_away(m.kind) {
                     m.set_baby(baby);
                 } else {
                     m.age = age.unwrap_or(0.0) as i32;
-                }
-                let fields = m.save_fields();
-                if !fields.is_empty() {
-                    let new = fields.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, &rest.remove(k)?)?))).collect();
-                    m.load_fields(&new);
                 }
                 m.love = love.unwrap_or(0.0).clamp(0.0, u16::MAX as f64) as u16;
                 if let Some(v) = keep {
@@ -533,7 +555,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
                 id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
                 if let Some(i) = mobs.find(id) {
                     // 原版召唤的不标 `PersistenceRequired`：怪物照样走远消失
-                    mobs.list[i].set(flag::KEEP, !crate::mob::monster(kind));
+                    mobs.list[i].set(flag::KEEP, !crate::mob::goes_away(kind));
                 }
             });
             EntityId::Mob(id)

@@ -1,12 +1,12 @@
 //! 蜘蛛的模型和渲染器。
 //!
-//! 照抄原版 26.3 net/minecraft/client/model/monster/spider/SpiderModel.java、renderer/entity/SpiderRenderer.java、
+//! 照抄原版 26.3 net/minecraft/client/model/monster/spider/SpiderModel.java、renderer/entity/{SpiderRenderer,CaveSpiderRenderer}.java、
 //! layers/SpiderEyesLayer.java
 
 use super::{RAD, layer, mc};
 use modapi::client::entity::{EntityModel, EntityRenderer, EntityRenderersRegistrar, LivingEntityRenderState};
 use glam::Mat4;
-use modapi::client::model::{CubeListBuilder, LayerDefinition, MeshDefinition, ModelPart, PartPose, mth_cos, mth_sin};
+use modapi::client::model::{CubeListBuilder, LayerDefinition, MeshDefinition, MeshScaling, ModelPart, PartPose, mth_cos, mth_sin};
 use modapi::{EntityKey, Identifier, Registrar};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI};
 
@@ -59,20 +59,25 @@ impl EntityModel for SpiderModel {
     }
 }
 
-struct SpiderRenderer(SpiderModel);
+/// 洞穴蜘蛛是缩到七成的蜘蛛。
+struct SpiderRenderer {
+    model: SpiderModel,
+    texture: &'static str,
+    shadow: f32,
+}
 
 impl EntityRenderer for SpiderRenderer {
     fn textures(&self) -> Vec<Identifier> {
-        vec![mc("textures/entity/spider/spider.png"), mc("textures/entity/spider/spider_eyes.png")]
+        vec![mc(self.texture), mc("textures/entity/spider/spider_eyes.png")]
     }
     fn get_texture_location(&self, _: &LivingEntityRenderState) -> Identifier {
-        mc("textures/entity/spider/spider.png")
+        mc(self.texture)
     }
     fn model(&mut self, _: &LivingEntityRenderState) -> &mut dyn EntityModel {
-        &mut self.0
+        &mut self.model
     }
     fn shadow_radius(&self) -> f32 {
-        0.8
+        self.shadow
     }
     fn eyes_layer(&self, _: &LivingEntityRenderState) -> Option<Identifier> {
         Some(mc("textures/entity/spider/spider_eyes.png"))
@@ -84,7 +89,10 @@ impl EntityRenderer for SpiderRenderer {
     }
 }
 
-pub fn register(r: &mut Registrar, key: EntityKey) {
+pub fn register(r: &mut Registrar, spider: EntityKey, cave: EntityKey) {
     r.register_layer_definition(layer("spider", "main"), create_spider_body_layer);
-    r.register_entity_renderer(key, |ctx| Ok(Box::new(SpiderRenderer(SpiderModel(ctx.bake_layer(&layer("spider", "main"))?)))));
+    r.register_layer_definition(layer("cave_spider", "main"), || create_spider_body_layer().apply(&MeshScaling(0.7)));
+    for (key, name, texture, shadow) in [(spider, "spider", "textures/entity/spider/spider.png", 0.8), (cave, "cave_spider", "textures/entity/spider/cave_spider.png", 0.56)] {
+        r.register_entity_renderer(key, move |ctx| Ok(Box::new(SpiderRenderer { model: SpiderModel(ctx.bake_layer(&layer(name, "main"))?), texture, shadow })));
+    }
 }

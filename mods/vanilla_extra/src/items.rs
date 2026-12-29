@@ -1,9 +1,9 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
-//! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`
+//! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`
 //! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
 
-use modapi::{BlockCtx, Cmd, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Registrar, ReleaseUse, Stack, bow_power_for_time};
+use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
 /// 弓的物品名。
 pub const BOW: &str = "minecraft:bow";
@@ -62,5 +62,17 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     let arrow = r.item("arrow", ItemProps::of());
     r.combat_tab_accept(bow);
     r.combat_tab_accept(arrow);
+    // 只有物品，扔不出去（vanilla-extra-enderman debt.md）
+    let pearl = r.item("ender_pearl", ItemProps::of().stacks_to(16));
+    r.vanilla_tab_accept("tools_and_utilities", pearl);
+    r.vanilla_tab_accept("ingredients", pearl);
+    // 吃了多少、中什么毒在引擎的食物表里（`sim::vitals::food`）
+    let tropical = r.item("tropical_fish", ItemProps::of().food(FoodProps::of(1, 0.1)));
+    let puffer = r.item("pufferfish", ItemProps::of().food(FoodProps::of(1, 0.1)));
+    r.vanilla_tab_accept("food_and_drinks", tropical);
+    r.vanilla_tab_accept("food_and_drinks", puffer);
+    r.vanilla_tab_accept("ingredients", puffer);
+    let cream = r.item("magma_cream", ItemProps::of());
+    r.vanilla_tab_accept("ingredients", cream);
     bow
 }

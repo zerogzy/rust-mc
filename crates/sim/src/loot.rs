@@ -52,6 +52,8 @@ pub(crate) struct Seen {
     /// 类型全名。
     pub id: String,
     pub baby: bool,
+    /// 个头（`AbstractCubeMob.getSize`）；没有这回事的是 None。
+    pub size: Option<i64>,
     pub fire: bool,
 }
 
@@ -171,7 +173,7 @@ enum FuncKind {
     Sequence(Vec<Func>),
     /// `binomial_with_bonus_count`，没有附魔时还掷 `extra` 次。
     Binomial(i64, f64),
-    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`）。
+    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`），和官方表里的 `set_potion`。
     Nothing,
 }
 
@@ -188,7 +190,7 @@ enum Cond {
     TableId(String),
     /// `entity_properties`：看哪个实体、类型（`None` = 没写）、着没着火、是不是幼体；`never` = 写了引擎里不会成立的
     /// （坐骑：生物不骑生物；武器的附魔：没有附魔）。
-    Entity { who: Who, ids: Option<Vec<String>>, fire: Option<bool>, baby: Option<bool>, never: bool },
+    Entity { who: Who, ids: Option<Vec<String>>, fire: Option<bool>, baby: Option<bool>, size: Option<[i64; 2]>, never: bool },
 }
 
 /// `LootContext.EntityTarget`。
@@ -300,13 +302,14 @@ impl Cond {
                 Some(r) => cx.random() <= 1.0 / r as f64,
             },
             Cond::TableId(id) => cx.table == *id,
-            Cond::Entity { who, ids, fire, baby, never } => {
+            Cond::Entity { who, ids, fire, baby, size, never } => {
                 let e = match who {
                     Who::This => &cx.deaths.this,
                     Who::Attacker => &cx.deaths.attacker,
                     Who::Direct => &cx.deaths.direct,
                 };
-                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby))
+                let sized = |e: &Seen| size.is_none_or(|[lo, hi]| e.size.is_some_and(|n| (lo..=hi).contains(&n)));
+                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby) && sized(e))
             }
         }
     }
@@ -558,16 +561,16 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
     all
 }
 
-/// 注册到 `minecraft` 的模组生物的表，从官方 jar 读（vanilla-extra-mobs design.md D3）；模组 jar 里有同名的用模组的。
+/// 注册到 `minecraft` 的模组生物的表（掉落，有的还有剪下来的），从官方 jar 读（vanilla-extra-mobs design.md D3）；模组 jar 里有同名的用模组的。
 fn official(j: &Value, all: &mut JarLoot) {
-    let ids: Vec<String> =
-        crate::mob::types::all().iter().filter(|t| t.id.namespace() == "minecraft").map(|t| format!("minecraft:entities/{}", t.id.path())).filter(|id| !all.tables.contains_key(id)).collect();
+    let own = crate::mob::types::all().iter().filter(|t| t.id.namespace() == "minecraft");
+    let ids: Vec<String> = own.flat_map(|t| ["entities", "shearing"].map(|d| format!("minecraft:{d}/{}", t.id.path()))).filter(|id| !all.tables.contains_key(id)).collect();
     if ids.is_empty() {
         return;
     }
     let names: Vec<String> = ids.iter().map(|id| format!("data/minecraft/loot_table/{}.json", &id["minecraft:".len()..])).collect();
     let Some(files) = modjar::read_official(&names) else {
-        warn(format!("读不到官方 jar，{} 种原版生物什么都不掉", ids.len()));
+        warn(format!("读不到官方 jar，{} 种原版生物什么都不掉", ids.iter().filter(|id| id.starts_with("minecraft:entities/")).count()));
         return;
     };
     for (id, bytes) in ids.into_iter().zip(files) {
@@ -739,6 +742,8 @@ impl Parse<'_> {
                 f => return Err(format!("（apply_bonus 的 formula {f}）")),
             },
             "minecraft:enchanted_count_increase" => FuncKind::Nothing,
+            // 会带药水的物品引擎都没有，那一项已经空了
+            "minecraft:set_potion" if self.official => FuncKind::Nothing,
             _ => return Err(ty),
         };
         Ok(Func { kind, cond: self.cond_of(v)? })
@@ -774,6 +779,11 @@ impl Parse<'_> {
             "minecraft:match_tool" => self.tool(v)?,
             "minecraft:match_block" => self.block_cond(v)?,
             "minecraft:entity_properties" => self.entity_cond(v)?,
+            // `DamageSourcePredicate`：只认打死它的是谁
+            "minecraft:damage_source_properties" => match v["predicate"].as_object().filter(|p| p.keys().all(|k| k == "source_entity")) {
+                Some(p) => self.entity_cond(&serde_json::json!({ "entity": "attacker", "predicate": p.get("source_entity") }))?,
+                None => return Err("（damage_source_properties 的写法）".into()),
+            },
             "neoforge:loot_table_id" => Cond::TableId(full(v["loot_table_id"].as_str().ok_or("（没有 loot_table_id）")?)),
             _ => return Err(ty),
         })
@@ -798,7 +808,7 @@ impl Parse<'_> {
             "direct_attacker" => Who::Direct,
             e => return Err(format!("（entity_properties 的 entity {e}）")),
         };
-        let (mut ids, mut fire, mut baby, mut never) = (None, None, None, false);
+        let (mut ids, mut fire, mut baby, mut size, mut never) = (None, None, None, None, false);
         for (k, x) in v.get("predicate").and_then(Value::as_object).into_iter().flatten() {
             match full(k).as_str() {
                 "minecraft:entity_type" => {
@@ -819,13 +829,23 @@ impl Parse<'_> {
                         }
                     }
                 }
+                // `CubeMobPredicate`
+                "minecraft:type_specific/cube_mob" => {
+                    size = match x.get("size") {
+                        None => Some([1, i64::MAX]),
+                        Some(Value::Object(o)) => Some([o.get("min").and_then(Value::as_i64).unwrap_or(i64::MIN), o.get("max").and_then(Value::as_i64).unwrap_or(i64::MAX)]),
+                        Some(n) => Some([n.as_i64().ok_or("（cube_mob 的 size 写法）")?; 2]),
+                    }
+                }
                 // 生物不骑生物；引擎没有附魔，要附魔的武器就是没有
                 "minecraft:vehicle" => never = true,
+                // 只有青蛙的花色用到，引擎没有青蛙
+                "minecraft:components" if x.as_object().is_some_and(|o| o.keys().all(|k| k == "minecraft:frog/variant")) => never = true,
                 "minecraft:equipment" if x.pointer("/mainhand/predicates/minecraft:enchantments").is_some() => never = true,
                 k => return Err(format!("（entity_properties 的 {k}）")),
             }
         }
-        Ok(Cond::Entity { who, ids, fire, baby, never })
+        Ok(Cond::Entity { who, ids, fire, baby, size, never })
     }
 
     /// `match_block`（`BlockPredicate`）：`blocks`、`state`。
@@ -1038,7 +1058,7 @@ mod tests {
     fn entity_conditions() {
         let j = json!({ "tags": {} });
         let p = Parse { j: &j, block: false, official: true };
-        let deaths = Deaths { this: Some(Seen { id: "minecraft:zombie".into(), baby: true, fire: false }), attacker: Some(Seen { id: "minecraft:skeleton".into(), baby: false, fire: false }), direct: None };
+        let deaths = Deaths { this: Some(Seen { id: "minecraft:zombie".into(), baby: true, fire: false, size: None }), attacker: Some(Seen { id: "minecraft:skeleton".into(), baby: false, fire: false, size: None }), direct: None };
         for (who, predicate, want) in [
             ("this", json!({ "minecraft:flags": { "is_baby": true } }), true),
             ("this", json!({ "minecraft:flags": { "is_on_fire": true } }), false),

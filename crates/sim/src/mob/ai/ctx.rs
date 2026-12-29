@@ -2,7 +2,7 @@
 
 use super::super::attributes::AttributeModifier;
 use super::super::types::{self, Attribute};
-use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, nearest, path};
+use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, nearest};
 use super::Flags;
 use crate::attach::{AttachData, AttachKey};
 use crate::collide::Aabb;
@@ -179,11 +179,11 @@ pub(super) fn eye_of(m: &Mob) -> DVec3 {
 
 /// Goal 每个方法拿到的上下文：这只生物，加上它看得见的世界。
 pub struct GoalCtx<'a> {
-    pub(super) mobs: &'a mut Mobs,
-    pub(super) w: Land<'a, Dyn<'a>>,
-    pub(super) env: &'a Env,
-    pub(super) m: &'a mut Mob,
-    pub(super) disabled: Flags,
+    pub(in crate::mob) mobs: &'a mut Mobs,
+    pub(in crate::mob) w: Land<'a, Dyn<'a>>,
+    pub(in crate::mob) env: &'a Env,
+    pub(in crate::mob) m: &'a mut Mob,
+    pub(in crate::mob) disabled: Flags,
 }
 
 impl GoalCtx<'_> {
@@ -387,6 +387,9 @@ impl GoalCtx<'_> {
 
     pub fn set_target(&mut self, t: Option<EntityRef>) {
         self.m.target = t.map_or(0, EntityRef::id);
+        if let Some(f) = types::get(self.m.kind).and_then(|k| k.builder.class.on_set_target) {
+            f(self, t);
+        }
     }
 
     /// `HurtByTargetGoal.alertOthers`：水平 `within`、上下 10 格里还没有目标的同类，目标都设成 `t`。
@@ -419,6 +422,11 @@ impl GoalCtx<'_> {
     /// `Mob.doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
     pub fn super_do_hurt_target(&mut self, e: EntityRef) -> bool {
         let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
+        self.hurt_entity(e, damage)
+    }
+
+    /// `hurtServer(level, damageSources().mobAttack(this), damage)`
+    pub fn hurt_entity(&mut self, e: EntityRef, damage: f32) -> bool {
         match e {
             EntityRef::Human(id) => {
                 if !self.can_attack(e) {
@@ -471,6 +479,11 @@ impl GoalCtx<'_> {
         }
     }
 
+    /// 有没有自己的主意（`isEffectiveAi`）：`NoAI` 的没有。
+    pub fn is_effective_ai(&self) -> bool {
+        !self.m.has(super::flag::NO_AI)
+    }
+
     /// 在水里（`isInWater`）。
     pub fn in_water(&self) -> bool {
         self.m.wet
@@ -508,7 +521,7 @@ impl GoalCtx<'_> {
             let z = if away.is_none() { (self.random_int(2 * horizontal + 1) - horizontal) as f64 } else { z };
             // BlockPos.containing(方向取整 + 生物的坐标)
             let p = (self.m.pos + DVec3::new(x.floor(), y, z.floor())).floor().as_ivec3();
-            if !self.w.0.loaded(p.x >> 4, p.z >> 4) || !path::stands(&self.w, self.m.kind, p) {
+            if !self.w.0.loaded(p.x >> 4, p.z >> 4) || !self.stable(p) {
                 continue;
             }
             let v = self.walk_target_value(p);
