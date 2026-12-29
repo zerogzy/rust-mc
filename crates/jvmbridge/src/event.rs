@@ -68,12 +68,6 @@ const PRIOS: [Prio; 5] = [Prio::First, Prio::Early, Prio::Normal, Prio::Late, Pr
 fn bookkeeping(r: &mut Registrar) {
     r.riders(people::Bridge);
     r.tasks(crate::task::Queue);
-    // 世界关了：以后交给服务端的任务在交的那条线程上当场执行（`MinecraftServer.isStopped`）
-    r.on::<LevelUnload>(Prio::Last, |_, _| {
-        if people::ticks_world() {
-            tell_threads("serverGone");
-        }
-    });
     r.on::<LevelLoad>(Prio::First, |ev, _| {
         if people::following() {
             return;

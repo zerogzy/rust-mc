@@ -246,9 +246,27 @@ impl Game {
     /// 两刻之间办模组排着的事，照 `MinecraftServer.waitUntilNextTick` 里的 `runAllTasks`：一件一件办，到 `deadline` 为止；
     /// 排得太久的过了也办。返回办了没有。没有排着的时候只问一个标志。
     pub fn run_mod_tasks(&mut self, w: &mut impl EditWorld, deadline: std::time::Instant) -> bool {
+        self.run_some_tasks(w, deadline, usize::MAX)
+    }
+
+    /// 刚走完一刻，排着的事办到什么时候：再忙也留一刻的时长，下一刻的点 `next` 更晚就到那时；冲刺时不留
+    /// （`MinecraftServer.delayedTasksMaxNextTickTimeNanos`）。
+    pub fn tasks_until(&self, next: std::time::Instant) -> std::time::Instant {
+        let (now, rate) = (std::time::Instant::now(), &self.lv.tick);
+        if rate.is_sprinting() { now } else { next.max(now + std::time::Duration::from_secs_f32(1.0 / rate.rate())) }
+    }
+
+    /// 要关世界了：办完这时候排着的，办的时候新排的不管（`IntegratedServer.halt` 的 `executeBlocking` 排在它们后面）。
+    pub fn finish_mod_tasks(&mut self, w: &mut impl EditWorld) {
+        let waiting = self.lv.hooks.tasks().map_or(0, |t| t.waiting());
+        self.run_some_tasks(w, std::time::Instant::now() + std::time::Duration::from_secs(3600), waiting);
+    }
+
+    fn run_some_tasks(&mut self, w: &mut impl EditWorld, deadline: std::time::Instant, most: usize) -> bool {
         let Some(tasks) = self.lv.hooks.tasks().cloned() else { return false };
-        let mut any = false;
-        while tasks.pending() {
+        let (mut any, mut left) = (false, most);
+        while left > 0 && tasks.pending() {
+            left -= 1;
             // 前一件可能刚改过谁
             self.show_people();
             let mobs = &mut self.mobs;

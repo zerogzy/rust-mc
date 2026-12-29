@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub use menu::show_menu;
 pub use mob::{flush_dropped, wrapped_goal};
 pub use people::{Predicting, Role, client_side, predicting, riding, role, set_riding, set_role};
-pub use task::run_client_tasks;
+pub use task::{drop_client_tasks, run_client_tasks};
 pub use vm::Info;
 
 /// [`load`] 的选项。

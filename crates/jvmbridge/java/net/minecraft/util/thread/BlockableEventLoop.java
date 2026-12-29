@@ -15,7 +15,7 @@ import org.slf4j.Logger;
  * 一条线程的任务队列，行为照 26.3 的同名类（openspec 变更 bridge-threading，design.md D2）。
  * 没有的：性能采样、delayCrash 那几个（引擎没有崩溃报告）。
  */
-public abstract class BlockableEventLoop<R extends Runnable> implements Executor {
+public abstract class BlockableEventLoop<R extends Runnable> implements Executor, TaskScheduler<R> {
     public static final long BLOCK_TIME_NANOS = 100000L;
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -26,8 +26,6 @@ public abstract class BlockableEventLoop<R extends Runnable> implements Executor
     protected BlockableEventLoop(String name, boolean propagatesCrashes) {
         this.name = name;
     }
-
-    public abstract R wrapRunnable(Runnable runnable);
 
     protected abstract boolean shouldRun(R task);
 
@@ -49,6 +47,7 @@ public abstract class BlockableEventLoop<R extends Runnable> implements Executor
         return this.pendingRunnables.size();
     }
 
+    @Override
     public String name() {
         return this.name;
     }
@@ -57,11 +56,15 @@ public abstract class BlockableEventLoop<R extends Runnable> implements Executor
         return this.scheduleExecutables() ? CompletableFuture.supplyAsync(supplier, this) : CompletableFuture.completedFuture(supplier.get());
     }
 
-    private CompletableFuture<Void> submitAsync(Runnable runnable) {
-        return CompletableFuture.supplyAsync(() -> {
+    /** 公开、出错写日志是 NeoForge 加的：这个结果常常没有人看。 */
+    public CompletableFuture<Void> submitAsync(Runnable runnable) {
+        return CompletableFuture.<Void>supplyAsync(() -> {
             runnable.run();
             return null;
-        }, this);
+        }, this).exceptionallyCompose(e -> {
+            LOGGER.error("Error executing task on {}", this.name(), e);
+            return CompletableFuture.failedStage(e);
+        });
     }
 
     public CompletableFuture<Void> submit(Runnable runnable) {
@@ -80,6 +83,7 @@ public abstract class BlockableEventLoop<R extends Runnable> implements Executor
         }
     }
 
+    @Override
     public void schedule(R r) {
         this.pendingRunnables.add(r);
         // 先排进去再说，不然引擎可能醒来看到的是空的

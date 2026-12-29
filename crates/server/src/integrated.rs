@@ -330,9 +330,10 @@ impl World {
                     next = now;
                 }
             }
+            let mut ticked = false;
             if !self.paused && now >= next {
                 self.tick();
-                between = false;
+                (between, ticked) = (false, true);
                 next += Duration::from_secs_f64(self.level.game.lv.tick.seconds_per_tick());
                 let now = Instant::now();
                 if now > next + MAX_BEHIND {
@@ -341,7 +342,11 @@ impl World {
                 }
             }
             // 模组排着的事，停着也办；停着的时候没有下一刻要赶
-            let deadline = if self.paused { Instant::now() + IDLE } else { next };
+            let deadline = match (self.paused, ticked) {
+                (true, _) => Instant::now() + IDLE,
+                (false, true) => self.level.game.tasks_until(next),
+                (false, false) => next,
+            };
             between |= self.level.game.run_mod_tasks(&mut self.level.edit, deadline);
             if between {
                 self.between();
@@ -456,8 +461,9 @@ impl World {
         });
     }
 
-    /// 来客先走（写好各自的存档），再存盘，等写完。
+    /// 模组排着的事先办完；来客先走（写好各自的存档），再存盘，等写完。
     fn finish(&mut self) {
+        self.level.game.finish_mod_tasks(&mut self.level.edit);
         self.level.game.unpublish();
         self.server.receive_embedded(&mut self.level.game);
         self.level.admit(&mut self.server);

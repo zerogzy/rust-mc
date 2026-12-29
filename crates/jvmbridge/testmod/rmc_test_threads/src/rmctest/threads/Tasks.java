@@ -36,7 +36,19 @@ final class Tasks {
             client();
         } else if (b == Blocks.ANDESITE) {
             noClient();
+        } else if (b == Blocks.SAND) {
+            swallowed(server);
         }
+    }
+
+    /** 交一个抛异常的，不看结果；再按 26.3 的 TaskScheduler 交一个，说 "scheduled <结果>"。 */
+    private static void swallowed(MinecraftServer server) {
+        own(() -> {
+            server.submit((Runnable) () -> {
+                throw new IllegalStateException("rmc-test-swallowed");
+            });
+            server.<String>scheduleWithResult(f -> f.complete("ok")).thenAccept(r -> ThreadsMod.say("scheduled " + r));
+        });
     }
 
     /** 在自己的线程上做，做完才返回。 */

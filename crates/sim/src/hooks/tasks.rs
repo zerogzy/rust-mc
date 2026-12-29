@@ -32,6 +32,10 @@ pub trait Tasks: Send + Sync {
     fn pending(&self) -> bool;
     /// 办排在最前面的一件，返回办了没有：没有了、`deadline` 过了又还能再等的不办。
     fn run_one(&self, cx: &mut TaskCx, deadline: Instant) -> bool;
+    /// 排着几件。
+    fn waiting(&self) -> usize;
+    /// 服务端停了（`MinecraftServer.stopped`）：以后没有人来办，等着结果的线程要放开。会调不止一次。
+    fn stopped(&self);
     /// 排进来一件时调 `f` 叫醒服务端线程，在交任务的那条线程上调。换世界时换成新的。
     fn on_wake(&self, f: Box<dyn Fn() + Send + Sync>);
 }

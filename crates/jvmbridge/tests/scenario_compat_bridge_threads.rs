@@ -10,6 +10,7 @@ mod common;
 use common::table::{AT, Table};
 use common::{Started, TURN, copy_test_jar, count_lines, in_child, options, said, shared, start_with, subdir};
 use game::access::{EditWorld, edit};
+use game::step::Budget;
 use game::{Action, PlayerAct};
 use glam::{DVec3, IVec3};
 use jvmbridge::{Role, set_role};
@@ -138,9 +139,24 @@ fn a_queued_task_wakes_the_server() {
     assert_eq!(t.run(EARLY), ["stone false true"]);
 }
 
-// compat-bridge-threads / 来不及时任务往后放 / 一直忙
+// compat-bridge-threads / 来不及时任务往后放 / 一直忙（留的那段时间；真的两种主循环在 crates/server/tests/scenario/compat_bridge_threads.rs）
 #[test]
 fn a_busy_server_still_gets_to_it() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.ticks(10);
+    assert!(t.ask("redstone_block").is_empty());
+    // 下一刻的点早就过了
+    let long_ago = Instant::now() - Duration::from_secs(1);
+    let log = Capture::start();
+    let until = t.g.tasks_until(long_ago);
+    t.g.run_mod_tasks(&mut t.w, until);
+    assert_eq!(said(&log.lines()), ["late 0"]);
+}
+
+// compat-bridge-threads / 来不及时任务往后放（正文：留的时间用完以后，不到 3 刻的留着，超过 3 刻的办）
+#[test]
+fn without_time_a_task_waits_three_ticks() {
     let (s, _g) = shared(MOD);
     let mut t = Table::new(s);
     t.ticks(10);
@@ -152,6 +168,73 @@ fn a_busy_server_still_gets_to_it() {
     assert_eq!(t.run(Duration::ZERO), ["late 4"]);
 }
 
+// compat-bridge-threads / 来不及时任务往后放 / 冲刺着
+#[test]
+fn a_sprinting_server_waits_three_ticks() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.ticks(10);
+    assert!(t.ask("redstone_block").is_empty());
+    t.g.lv.tick.request_sprint(100);
+    let log = Capture::start();
+    let (mut owed, budget) = (0.0, Budget::new(EARLY));
+    let mut extra = 0;
+    while said(&log.lines()).is_empty() {
+        assert!(t.g.extra_tick(&mut t.w, &mut owed, &budget).is_some(), "补跑了 {extra} 刻，还没有办");
+        extra += 1;
+    }
+    // 第 14 刻走完、第 15 刻之前办；补跑的第 5 刻开头就是那时候
+    assert_eq!((said(&log.lines()), extra), (vec!["late 4".to_string()], 5));
+}
+
+// compat-bridge-threads / 服务端的任务队列（正文：两刻之间执行；刻速高于 20 时补跑的刻之间也是）
+#[test]
+fn tasks_run_between_catch_up_ticks() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.g.lv.tick.set_rate(100.0);
+    t.ticks(1);
+    assert!(t.ask("redstone_block").is_empty());
+    let log = Capture::start();
+    assert!(t.g.extra_tick(&mut t.w, &mut 4.0, &Budget::new(EARLY)).is_some(), "前提：要补跑");
+    assert_eq!(said(&log.lines()), ["late 0"], "补跑的这一刻之前就办了");
+}
+
+// compat-bridge-threads / 任务里读写世界（正文：任务抛的异常写进日志；用 submit 交、没有人看结果的也写）
+#[test]
+fn a_swallowed_failure_is_logged() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("sand");
+    assert_eq!(t.run(EARLY), ["scheduled ok"]);
+    assert_eq!(count_lines(&log.lines(), &["Error executing task on Server", "rmc-test-swallowed"]), 1, "{:#?}", log.lines());
+}
+
+// compat-bridge-threads / 客户端的任务队列（正文照 `Minecraft`：断开时丢掉还没办的）
+#[test]
+fn leaving_drops_the_clients_tasks() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    assert_eq!(t.ask("oak_planks"), ["handed"]);
+    let ran = std::thread::spawn(|| {
+        set_role(Role::Client { beside: true });
+        let log = Capture::start();
+        jvmbridge::drop_client_tasks();
+        jvmbridge::run_client_tasks();
+        said(&log.lines())
+    });
+    assert_eq!(ran.join().expect("客户端线程不该出错"), [""; 0]);
+    // 以后交的照办
+    assert_eq!(t.ask("oak_planks"), ["handed"]);
+    let ran = std::thread::spawn(|| {
+        set_role(Role::Client { beside: true });
+        let log = Capture::start();
+        jvmbridge::run_client_tasks();
+        said(&log.lines()).len()
+    });
+    assert_eq!(ran.join().expect("客户端线程不该出错"), 3);
+}
 // compat-bridge-threads / 服务器停了以后交任务 / 停了以后
 #[test]
 fn after_the_server_stops() {

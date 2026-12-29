@@ -95,6 +95,10 @@ impl Table {
 impl Drop for Table {
     fn drop(&mut self) {
         if !std::thread::panicking() {
+            // 先后照 `session::close`
+            if let Some(t) = self.g.lv.hooks.tasks() {
+                t.stopped();
+            }
             self.g.lv.fire_world::<LevelUnload>(&Sight(&self.w), |level| LevelUnload { level });
             self.g.lv.hooks.clear_payloads();
             // 甲也走，桥才不再记着这个名字：别的测试的世界里那个编号没有名字。`Game::leave` 会留一个同编号的空位子，不用它

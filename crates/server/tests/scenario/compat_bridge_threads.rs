@@ -18,7 +18,7 @@ use server::console::Console;
 use server::integrated::{Opening, Started};
 use server::world::session::{Create, Place};
 use server::{DedicatedServer, IntegratedServer, Tuning, WorldSetup};
-use sim::hooks::{Env, Hooks, ModDef, Registrar, TaskCx, Tasks, build};
+use sim::hooks::{Env, Hooks, LevelUnload, ModDef, Prio, Registrar, TaskCx, Tasks, build};
 use sim::player::GameMode;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
@@ -35,6 +35,10 @@ struct Queue {
     /// 每刻末尾和每件任务各在哪条线程上。
     ticked: Mutex<Vec<ThreadId>>,
     worked: Mutex<Vec<ThreadId>>,
+    /// 关世界时先后发生了什么。
+    happened: Mutex<Vec<&'static str>>,
+    /// 每刻故意走多久，毫秒。
+    slow: AtomicU32,
 }
 
 struct Handle(Arc<Queue>);
@@ -43,11 +47,21 @@ impl Tasks for Handle {
     fn pending(&self) -> bool {
         !self.0.jobs.lock().unwrap().is_empty()
     }
-    fn run_one(&self, cx: &mut TaskCx, _: Instant) -> bool {
+    /// 没有「超过 3 刻」那一条：过了时间就不办，看得出主循环给了多少时间。
+    fn run_one(&self, cx: &mut TaskCx, deadline: Instant) -> bool {
+        if Instant::now() >= deadline {
+            return false;
+        }
         let Some(job) = self.0.jobs.lock().unwrap().pop_front() else { return false };
         self.0.worked.lock().unwrap().push(std::thread::current().id());
         job(cx);
         true
+    }
+    fn waiting(&self) -> usize {
+        self.0.jobs.lock().unwrap().len()
+    }
+    fn stopped(&self) {
+        self.0.happened.lock().unwrap().push("stopped");
     }
     fn on_wake(&self, f: Box<dyn Fn() + Send + Sync>) {
         *self.0.wake.lock().unwrap() = Some(f);
@@ -62,7 +76,12 @@ thread_local! {
 fn init(r: &mut Registrar) {
     let q = NEW.take().expect("先放好队列");
     let ticks = q.clone();
-    r.on_level_tick(move |_| ticks.ticked.lock().unwrap().push(std::thread::current().id()));
+    r.on_level_tick(move |_| {
+        ticks.ticked.lock().unwrap().push(std::thread::current().id());
+        std::thread::sleep(Duration::from_millis(ticks.slow.load(Ordering::Relaxed) as u64));
+    });
+    let closing = q.clone();
+    r.on::<LevelUnload>(Prio::Normal, move |_, _| closing.happened.lock().unwrap().push("unload"));
     r.tasks(Handle(q));
 }
 
@@ -127,6 +146,34 @@ impl Queue {
     }
 }
 
+impl Queue {
+    /// 每一刻都走 80 毫秒（该是 50）：交的任务最多等手上这一刻和下一刻走完。
+    #[track_caller]
+    fn always_late(&self) {
+        self.next_tick();
+        self.slow.store(80, Ordering::Relaxed);
+        // 欠下的够多，下一刻的点总在过去
+        let end = Instant::now() + LONG;
+        let from = self.ticked.lock().unwrap().len();
+        while self.ticked.lock().unwrap().len() < from + 5 {
+            assert!(Instant::now() < end, "世界不走了");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..5 {
+            let before = self.ticked.lock().unwrap().len();
+            self.submit(LONG);
+            let after = self.ticked.lock().unwrap().len();
+            assert!(after <= before + 2, "过了 {} 刻才办", after - before);
+        }
+    }
+
+    /// 排一件，办的时候记下 `what`；不等。
+    fn note(&self, q: &Arc<Queue>, what: &'static str) {
+        let q = q.clone();
+        self.jobs.lock().unwrap().push_back(Box::new(move |_| q.happened.lock().unwrap().push(what)));
+    }
+}
+
 // ---------------------------------------------------------------- 单人
 
 /// 不读写存档的超平坦世界。
@@ -179,6 +226,55 @@ fn 暂停着() {
     let stopped = s.server.with(|g, _| g.lv.time).expect("服务端的线程还在");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(q.submit(Duration::from_secs(1)), stopped, "停着，刻数不变");
+}
+
+// compat-bridge-threads / 来不及时任务往后放 / 一直忙（单人）
+#[test]
+fn 单人一直忙() {
+    let (q, hooks) = hooks();
+    let _s = open(hooks);
+    q.always_late();
+}
+
+// compat-bridge-threads / 服务器停了以后交任务 / 关之前排着的
+#[test]
+fn 关之前排着的() {
+    let (q, hooks) = hooks();
+    let s = open(hooks);
+    q.next_tick();
+    // 一件办的时候又排一件：不会一直办下去
+    fn again(q: &Arc<Queue>) -> Job {
+        let q = q.clone();
+        Box::new(move |_| {
+            let next = again(&q);
+            q.jobs.lock().unwrap().push_back(next);
+        })
+    }
+    // 在服务端线程上一次排好，紧接着就停：不然平常的那一次先办掉了
+    let own = q.clone();
+    s.server.post(move |_, _| {
+        std::thread::sleep(Duration::from_millis(200));
+        own.note(&own, "one");
+        let next = again(&own);
+        own.jobs.lock().unwrap().push_back(next);
+        own.note(&own, "two");
+    });
+    s.server.close();
+    assert_eq!(*q.happened.lock().unwrap(), ["one", "two", "stopped", "unload"]);
+    let worked = q.worked.lock().unwrap();
+    let server = q.ticked.lock().unwrap()[0];
+    assert!(worked.iter().all(|t| *t == server), "都在服务端线程上办");
+}
+
+// compat-bridge-threads / 服务器停了以后交任务 / 出错停下
+#[test]
+fn 出错停下() {
+    let (q, hooks) = hooks();
+    let s = open(hooks);
+    q.next_tick();
+    assert_eq!(s.server.with(|_, _| panic!("rmc-test-boom")), None::<()>, "前提：服务端出错了");
+    s.server.close();
+    assert_eq!(*q.happened.lock().unwrap(), ["stopped"], "算停了，没有存盘");
 }
 
 // ---------------------------------------------------------------- 专用服务器
@@ -261,4 +357,10 @@ fn 专用服务器等下一刻时来的() {
 #[test]
 fn 专用服务器服务端线程不换() {
     dedicated(20.0, Queue::one_thread);
+}
+
+// compat-bridge-threads / 来不及时任务往后放 / 一直忙（专用服务器）
+#[test]
+fn 专用服务器一直忙() {
+    dedicated(20.0, Queue::always_late);
 }

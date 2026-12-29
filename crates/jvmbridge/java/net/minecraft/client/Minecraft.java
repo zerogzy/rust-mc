@@ -17,7 +17,7 @@ public class Minecraft extends ReentrantBlockableEventLoop<Runnable> {
     }
 
     @Override
-    protected Thread getRunningThread() {
+    public Thread getRunningThread() {
         return Threads.client();
     }
 
@@ -37,7 +37,13 @@ public class Minecraft extends ReentrantBlockableEventLoop<Runnable> {
         Threads.queued(true);
     }
 
-    /** 引擎每帧开头调。 */
+    /** 照 disconnect。 */
+    @Extra
+    public void rmcDropTasks() {
+        this.dropAllTasks();
+    }
+
+    /** 引擎每帧收完包以后调。 */
     @Extra
     public void rmcRunTasks() {
         this.runAllTasks();

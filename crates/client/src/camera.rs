@@ -426,6 +426,8 @@ impl Controller {
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
         self.news();
+        // 收完包、走刻之前办模组交给客户端的任务，照 `Minecraft.runTick` 的先后
+        jvmbridge::run_client_tasks();
         if !ready {
             if guests {
                 self.without_me(dt, w, fx);

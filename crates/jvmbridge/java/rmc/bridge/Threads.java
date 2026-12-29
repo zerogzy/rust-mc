@@ -24,19 +24,40 @@ public final class Threads {
         Native.queued(client);
     }
 
+    /** 开着的是哪一次的世界，开、关都换一个：原版每次是一个新的服务器对象，桥只有一个，靠它认出上一次留下的事。 */
+    private static volatile Object session = new Object();
+
+    static Object session() {
+        return session;
+    }
+
     // ---- 引擎调的 ----
 
     /** 这条线程上打开了世界，以后走刻的就是它。 */
     static void serverHere() {
+        session = new Object();
         MinecraftServer.INSTANCE.rmcRunOn(Thread.currentThread());
         // 上一个世界的刻数可能正好一样，别的线程手里的区段要作废
         Far.changed();
     }
 
-    /** 世界关了。 */
-    static void serverGone() {
+    /** 服务端停了，存盘之前就说：以后交给它的任务在交的那条线程上当场执行。 */
+    static int serverGone() {
+        session = new Object();
         MinecraftServer.INSTANCE.rmcStop();
         Far.stopped();
+        return 0;
+    }
+
+    /** 服务端排着几件。 */
+    static int waiting() {
+        return MinecraftServer.INSTANCE.getPendingTasksCount();
+    }
+
+    /** 客户端断开了。 */
+    static int dropClient() {
+        Minecraft.getInstance().rmcDropTasks();
+        return 0;
     }
 
     /** 办服务端排在最前面的一件，离下一刻还有 left 纳秒。返回：1 办了，2 还有排着的，可以都有。 */

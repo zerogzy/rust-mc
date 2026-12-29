@@ -52,6 +52,29 @@ impl Tasks for Queue {
         }
     }
 
+    fn waiting(&self) -> usize {
+        if !self.pending() {
+            return 0;
+        }
+        call("waiting", "()I", &[]).map_or_else(
+            |e| {
+                world::log::error(format!("兼容桥：问不到服务端排着几件任务：{e}"));
+                0
+            },
+            |n| n as usize,
+        )
+    }
+
+    fn stopped(&self) {
+        // 客户端那边关的不是服务端的世界
+        if !crate::people::ticks_world() {
+            return;
+        }
+        if let Err(e) = call("serverGone", "()I", &[]) {
+            world::log::error(format!("兼容桥：没有告诉模组服务端停了：{e}"));
+        }
+    }
+
     fn on_wake(&self, f: Wake) {
         *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
@@ -75,6 +98,15 @@ pub fn run_client_tasks() {
     if let Err(e) = call("runClient", "()I", &[]) {
         world::log::error(format!("兼容桥：客户端的任务出错：{e}"));
         CLIENT.store(true, Ordering::Release);
+    }
+}
+
+/// 断开了：排给客户端、还没办的不要了。
+pub fn drop_client_tasks() {
+    if CLIENT.swap(false, Ordering::AcqRel)
+        && let Err(e) = call("dropClient", "()I", &[])
+    {
+        world::log::error(format!("兼容桥：丢不掉客户端的任务：{e}"));
     }
 }
 

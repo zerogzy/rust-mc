@@ -440,8 +440,10 @@ impl DedicatedServer {
 
     /// 等下一刻，等的时候模组排进来的事当场办（`MinecraftServer.waitUntilNextTick`）。已经晚了也办一次。
     fn wait(&mut self, next: Instant, inbox: &Receiver<()>) {
+        let mut until = self.level.game.tasks_until(next);
         loop {
-            self.level.game.run_mod_tasks(&mut self.level.edit, next);
+            self.level.game.run_mod_tasks(&mut self.level.edit, until);
+            until = next;
             let left = next.saturating_duration_since(Instant::now());
             if left.is_zero() || inbox.recv_timeout(left).is_err() {
                 return;
@@ -461,6 +463,10 @@ impl DedicatedServer {
         }
         // 最后存盘可以慢慢存（`ServerWatchdog.run` 只在 `isRunning` 时看）
         self.watchdog = None;
+        // 断开人之前就算停了，排着的在最后一刻以后办过了
+        if let Some(t) = self.level.game.lv.hooks.tasks() {
+            t.stopped();
+        }
         // 上一刻以后命令弄出来的死亡和话，原版当场就记了，不能等下一刻
         self.server.chat(&mut self.level.game);
         self.server.send(&mut self.level.game);

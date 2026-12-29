@@ -333,7 +333,6 @@ impl Game {
         if budget.began.elapsed() >= budget.limit {
             return None;
         }
-        let began = Instant::now();
         let rate = &mut self.lv.tick;
         let mut counted = false;
         if rate.is_sprinting() {
@@ -349,6 +348,10 @@ impl Game {
         } else {
             return None;
         }
+        // 前一刻和这一刻之间也办模组排着的事，和不补跑时一样
+        let until = self.tasks_until(Instant::now());
+        self.run_mod_tasks(w, until);
+        let began = Instant::now();
         self.moment(Moment::ServerPre, w);
         let rate = &mut self.lv.tick;
         rate.tick();
