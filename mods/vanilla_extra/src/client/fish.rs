@@ -15,8 +15,13 @@ fn cube(u: i32, v: i32) -> CubeListBuilder {
     CubeListBuilder::create().tex_offs(u, v)
 }
 
-const at: fn(f32, f32, f32) -> PartPose = PartPose::offset;
-const turned: fn(f32, f32, f32, f32, f32, f32) -> PartPose = PartPose::offset_and_rotation;
+fn at(x: f32, y: f32, z: f32) -> PartPose {
+    PartPose::offset(x, y, z)
+}
+
+fn turned(x: f32, y: f32, z: f32, x_rot: f32, y_rot: f32, z_rot: f32) -> PartPose {
+    PartPose::offset_and_rotation(x, y, z, x_rot, y_rot, z_rot)
+}
 
 pub fn cod_layer() -> LayerDefinition {
     let mut mesh = MeshDefinition::new();

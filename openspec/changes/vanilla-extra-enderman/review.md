@@ -16,6 +16,7 @@ mod 是 `mods/vanilla_extra/tests/scenario/enderman.rs`，jar 是同目录的 `v
 | 传送 | 射它 | mod `arrows_never_land` |
 | | 淋雨 | mod `water_hurts_it` |
 | 搬方块 | 拿起来再放下 | mod `it_carries_blocks_around` |
+| | 用命令给它方块 | mod `commands_hand_it_a_block` |
 | | 关了 mob_griefing | mod `griefing_off_keeps_the_ground` |
 
 `universal_anger` 抄给生物：sim `world_rules_table::抄给生物的规则和难度对得上`，翻过去、翻回来各查一次。
