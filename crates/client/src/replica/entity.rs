@@ -107,8 +107,10 @@ impl Body {
         self.head = (y, self.span);
     }
 
-    /// 走一刻（`SteppedInterpolationHandler.doInterpolate`）。攒着的不超过一个间隔时一刻正好一步；服务端的包晚到、几份一起来，
+    /// 走一刻（`SteppedInterpolationHandler.doInterpolate`）。攒着的不多时一刻正好一步；服务端的包晚到、几份一起来，
     /// 就放快一点追上，不跳过中间的位置。
+    /// 有意和原版不同的一处（用户 2026-12-29 同意）：几刻一份包的，多留一刻（50 毫秒）不追。原版追到一刻不剩，包再晚一点就停一下、又追，停停走走；
+    /// 不拍图量过，匀速疾跑的人有两成多的刻走得不一样远。
     fn walk(&mut self) {
         if !self.path.is_empty() {
             while self.along >= 1.0
@@ -126,8 +128,9 @@ impl Body {
                 (self.turn[0], self.turn[2]) = (y0 + wrap(y - y0) * self.along, x0 + (x - x0) * self.along);
             }
             // `InterpolationData.advance`
-            let (left, every) = (self.path.len() as f32 + 1.0 - self.along, if self.span == 1 { CUSHION } else { self.span } as f32);
-            self.speed += ((left / every).max(1.0) - self.speed) / every;
+            let left = self.path.len() as f32 + 1.0 - self.along;
+            let (every, spare) = if self.span == 1 { (CUSHION as f32, 0.0) } else { (self.span as f32, 1.0) };
+            self.speed += (((left - spare) / every).max(1.0) - self.speed) / every;
             if self.speed >= left {
                 self.speed = 1.0;
                 self.along += left;

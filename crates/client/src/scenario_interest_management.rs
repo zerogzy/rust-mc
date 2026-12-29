@@ -294,12 +294,48 @@ fn 几份一起到() {
         real(&mut s, id).pos = at(3.0 + t as f64 * 0.1);
         s.server.send(&mut s.game);
     }
-    // `SteppedInterpolationHandler` 每刻放到第几步：剩下的除以间隔是要的快慢，每刻靠近它三分之一
-    for (t, step) in [1.0, 2.6667, 4.5926, 6.4774, 8.1253, 9.0, 9.0].into_iter().enumerate() {
+    // 照 `SteppedInterpolationHandler` 的式子另算的，每刻放到第几步：剩下的（留一刻不算）除以间隔是要的快慢，每刻靠近它三分之一
+    for (t, step) in [1.0, 2.5556, 4.3086, 5.9986, 7.4588, 8.7655, 9.0].into_iter().enumerate() {
         tick(&mut s);
         let x = s.clients[0].replica.entities.mob(id).unwrap().pos.x;
         assert!((x - 3.0 - step * 0.1).abs() < 2e-4, "第 {t} 刻走到第 {} 步，应是 {step}", (x - 3.0) * 10.0);
     }
+}
+
+// interest-management / 隔几刻发一次位置 / 晚过一次以后不再停
+#[test]
+fn 晚过一次以后不再停() {
+    let mut s = stage(6);
+    let id = cow(&mut s, 3.0);
+    tick(&mut s);
+    let mut x = 3.0;
+    let walk = |s: &mut Stage, x: &mut f64| {
+        *x += 0.1;
+        real(s, id).pos = at(*x);
+        s.server.send(&mut s.game);
+        s.fence();
+    };
+    let show = |s: &mut Stage| {
+        let c = &mut s.clients[0].replica;
+        c.tick();
+        c.entities.settle(true);
+        c.entities.mob(id).unwrap().pos.x
+    };
+    let mut shown = Vec::new();
+    for t in 0..60 {
+        // 第 20 刻服务端晚了，这边先走；第 21 刻补上
+        if t != 20 {
+            walk(&mut s, &mut x);
+        }
+        if t == 21 {
+            walk(&mut s, &mut x);
+        }
+        shown.push(show(&mut s));
+    }
+    let steps: Vec<f64> = shown.windows(2).map(|w| w[1] - w[0]).collect();
+    let still = steps[5..].iter().filter(|d| **d < 1e-6).count();
+    assert!(still <= 1, "最多停一刻：{steps:?}");
+    assert!(steps[25..].iter().all(|d| (d - 0.1).abs() < 5e-4), "以后每刻一步：{steps:?}");
 }
 
 // interest-management / 隔几刻发一次位置 / 挨打马上看见
