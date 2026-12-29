@@ -224,7 +224,7 @@ mod structures {
 
         /// 新建原版世界并打开（允许作弊）。
         fn create(&mut self) {
-            self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, preset: "minecraft:normal".into(), settings: None }));
+            self.open(Some(&NewWorld { name: WORLD.into(), seed: SEED, creative: true, allow_commands: true, difficulty: Default::default(), preset: "minecraft:normal".into(), settings: None }));
         }
 
         /// 保存关闭（等写盘线程写完），再读档打开。

@@ -366,7 +366,7 @@ struct Pen {
 impl Pen {
     fn put(&mut self, id: Do, kind: Kind, lines: Vec<Line>, r: [f32; 4]) -> &mut Widget {
         let label = lines.iter().map(Line::to_string).collect::<Vec<_>>().join("\n");
-        self.out.push(Widget { id, kind, label, lines, aux: String::new(), r, active: true, tip: None, list: self.list, value: 0.0 });
+        self.out.push(Widget { id, kind, label, lines, aux: String::new(), r, active: true, tip: None, list: self.list, value: 0.0, ink: None });
         self.out.last_mut().expect("刚放进去的")
     }
 

@@ -233,6 +233,10 @@ impl Gui {
 
     /// 右上角的效果图标：好的一排，坏的在下面一排；快没了会闪。
     fn draw_effects(&mut self, cv: &mut Canvas, v: &Vitals) {
+        // 物品栏旁边已经列着了（Hud.extractEffects 问 showsActiveEffects）
+        if self.screen.as_ref().is_some_and(|s| s.shows_effects()) {
+            return;
+        }
         let mut n = [0.0f32; 2];
         for &(e, left, _) in &v.effects {
             // 关了图标的不画、不占位置（MobEffectInstance.showIcon，mod-effects-particles D4）

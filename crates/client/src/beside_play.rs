@@ -130,7 +130,8 @@ impl App {
     }
 
     fn beside_step(&mut self, p: &mut BesidePlay) -> Result<Go, String> {
-        if self.camera.local.beside.is_none() {
+        // 重新打开时，后台开世界的那几秒还没有
+        if self.camera.local.beside.is_none() && self.loading.is_none() {
             return Err("服务端不在自己的线程上".into());
         }
         let ready = |app: &App| app.seen(CHEST) == "chest" && app.seen(LAMP) == "jack_o_lantern" && app.seen(TOP) == "stone";
@@ -196,11 +197,10 @@ impl App {
             (2, "reopen") => {
                 self.close_world();
                 self.open_world(WORLD, None);
-                if !self.in_world {
-                    return Err("存档打不开".into());
-                }
                 Ok(Go::Next)
             }
+            (3, "reopen") if self.loading.is_some() => Ok(Go::Again),
+            (3, "reopen") if !self.in_world => Err("存档打不开".into()),
             (3, "reopen") => match ready(self) {
                 true => Ok(Go::Next),
                 false => Ok(Go::Again),

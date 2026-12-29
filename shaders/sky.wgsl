@@ -279,8 +279,10 @@ fn to_local(d: vec3<f32>) -> vec3<f32> {
     return vec3(dot(d.xz, sh), d.y, dot(d.xz, perp));
 }
 
+// 地平线以下用地平线的颜色（和 real_fog 一样）：表的下半是星球的地面，世界边缘外面会露出一条深灰的带子。
 fn sky_radiance(d: vec3<f32>) -> vec3<f32> {
-    let uv = skyview_uv(to_local(d), cam_r());
+    var uv = skyview_uv(to_local(d), cam_r());
+    uv.y = min(uv.y, 0.5 - 0.5 / f32(textureDimensions(skyview_lut).y));
     return textureSampleLevel(skyview_lut, samp_clamp, uv, 0.0).rgb;
 }
 
@@ -426,6 +428,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // 星星 + 夜空底色（白天被天空亮度盖过）
     let night = smoothstep(0.15, -0.15, frame.sun_dir.y);
-    c += (vec3(stars(d) * P.star_bright * (1.0 - overcast())) + P.night_color * P.night_sky) * night * view_t;
+    let base_t = sample_trans(r, max(d.y, cos(horizon_angles(r).x)));
+    c += (vec3(stars(d) * P.star_bright * (1.0 - overcast())) * view_t + P.night_color * P.night_sky * base_t) * night;
     textureStore(hdr_out, p, vec4(c, 1.0));
 }

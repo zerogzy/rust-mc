@@ -7,6 +7,7 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -122,7 +123,11 @@ enum Order {
 pub struct IntegratedServer {
     orders: Sender<Order>,
     thread: Option<JoinHandle<()>>,
+    load: Load,
 }
+
+/// 每刻记一次：最近一刻平均花多少纳秒、强制加载着几个区块。
+type Load = Arc<[AtomicU64; 2]>;
 
 impl IntegratedServer {
     /// 在新的线程上开世界，等它开好。开不了时返回原因，线程已经结束。
@@ -147,7 +152,7 @@ impl IntegratedServer {
             .map_err(|e| format!("服务端的线程起不来：{e}"))?;
         let first = opened.recv().unwrap_or_else(|_| Err("开世界时出错了，见日志".into()));
         match first {
-            Ok(First { connection, extras, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread) }, connection, extras, terrain, seed, name }),
+            Ok(First { connection, extras, load, terrain, seed, name }) => Ok(Started { server: IntegratedServer { orders, thread: Some(thread), load }, connection, extras, terrain, seed, name }),
             Err(why) => {
                 let _ = thread.join();
                 Err(why)
@@ -163,6 +168,11 @@ impl IntegratedServer {
     /// 本地玩家发了包，叫它马上办，不等下一刻。每帧发完一次调一次就够。
     pub fn wake(&self) {
         self.order(Order::Wake);
+    }
+
+    /// 最近一刻平均花多少纳秒、强制加载着几个区块。不等服务端，一帧里随便调。
+    pub fn load(&self) -> [u64; 2] {
+        [0, 1].map(|i| self.load[i].load(Ordering::Relaxed))
     }
 
     /// 菜单开着，停不停。对局域网开放着的不停。
@@ -214,12 +224,14 @@ impl Drop for IntegratedServer {
 struct First {
     connection: ClientConnection,
     extras: Receiver<Extras>,
+    load: Load,
     terrain: Arc<Terrain>,
     seed: i64,
     name: String,
 }
 
 struct World {
+    load: Load,
     level: Level,
     server: Server,
     extras: Sender<Extras>,
@@ -254,8 +266,9 @@ impl World {
         let (extras, inlet) = channel();
         let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();
         let _ = extras.send(Extras { edits, ..Default::default() });
-        let first = First { connection, extras: inlet, terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
-        Ok((World { level, server, extras, window: None, edits_at: Instant::now(), wires: 0, asked: false, paused: false, save_failed: false }, first))
+        let load = Load::default();
+        let first = First { connection, extras: inlet, load: load.clone(), terrain: level.edit.store.terrain().clone(), seed: level.seed(), name: level.name().into() };
+        Ok((World { load, level, server, extras, window: None, edits_at: Instant::now(), wires: 0, asked: false, paused: false, save_failed: false }, first))
     }
 
     /// 跑到叫停或者出错。
@@ -351,6 +364,9 @@ impl World {
     fn tick(&mut self) {
         self.arrive();
         self.level.tick(0, true);
+        let lv = &self.level.game.lv;
+        self.load[0].store(lv.tick.average_nanos(), Ordering::Relaxed);
+        self.load[1].store(lv.forceloads.len() as u64, Ordering::Relaxed);
         // 冲刺完了说结果（`ServerTickRateManager.finishTickSprint`）
         if let Some((per_second, per_tick)) = self.level.game.lv.tick.report.take() {
             let args = vec![Text::Literal(per_second.to_string()), Text::Literal(per_tick)];

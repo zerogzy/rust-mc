@@ -180,7 +180,7 @@ impl Rig {
 
     /// 新建一个超平坦世界并打开：默认模式是生存，房主是甲。
     fn create(&mut self) {
-        self.open(Some(&NewWorld { name: WORLD.into(), seed: 7, creative: false, allow_commands: true, preset: "minecraft:flat".into(), settings: None }), JIA);
+        self.open(Some(&NewWorld { name: WORLD.into(), seed: 7, creative: false, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None }), JIA);
         assert_eq!(self.game().lv.default_mode, GameMode::Survival, "前提：默认模式是生存");
     }
 

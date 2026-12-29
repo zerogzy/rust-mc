@@ -91,6 +91,58 @@ struct Blit {
     menu: vk::Pipeline,
 }
 
+impl Blit {
+    /// 把第 `src` 个来源拷满 `view`（交换链的图），再在同一遍里画 `more`。
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn record(&self, dev: &ash::Device, cmd: vk::CommandBuffer, view: vk::ImageView, extent: vk::Extent2D, src: usize, pipeline: vk::Pipeline, more: &mut dyn FnMut()) {
+        let area = vk::Rect2D { offset: vk::Offset2D::default(), extent };
+        let c = [vk::RenderingAttachmentInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .load_op(vk::AttachmentLoadOp::DONT_CARE)
+            .store_op(vk::AttachmentStoreOp::STORE)];
+        unsafe {
+            dev.cmd_begin_rendering(cmd, &vk::RenderingInfo::default().render_area(area).layer_count(1).color_attachments(&c));
+            dev.cmd_set_viewport(cmd, 0, &[vk::Viewport { x: 0.0, y: 0.0, width: extent.width as f32, height: extent.height as f32, min_depth: 0.0, max_depth: 1.0 }]);
+            dev.cmd_set_scissor(cmd, 0, &[area]);
+            dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
+            dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.sets[src]], &[]);
+            dev.cmd_draw(cmd, 3, 1, 0, 0);
+            more();
+            dev.cmd_end_rendering(cmd);
+        }
+    }
+}
+
+/// 录制：把交换链的图抄到主存。`last` 是它现在的状态，抄完换成新的。
+unsafe fn copy_out(
+    gpu: &Gpu,
+    cmd: vk::CommandBuffer,
+    image: vk::Image,
+    extent: vk::Extent2D,
+    frame: usize,
+    last: &mut (vk::ImageLayout, vk::PipelineStageFlags2, vk::AccessFlags2),
+) -> Result<PendingShot, vk::Result> {
+    let dev = &gpu.device;
+    let buffer = mem::Buffer::new(gpu, (extent.width * extent.height * 4) as u64, vk::BufferUsageFlags::TRANSFER_DST, mem::Location::Readback)?;
+    let src = (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, vk::PipelineStageFlags2::TRANSFER, vk::AccessFlags2::TRANSFER_READ);
+    unsafe {
+        image_barrier(dev, cmd, image, *last, src);
+        *last = src;
+        let region = vk::BufferImageCopy::default()
+            .image_subresource(vk::ImageSubresourceLayers { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: 0, base_array_layer: 0, layer_count: 1 })
+            .image_extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 });
+        dev.cmd_copy_image_to_buffer(cmd, image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL, buffer.handle, &[region]);
+        let host = [vk::MemoryBarrier2::default()
+            .src_stage_mask(vk::PipelineStageFlags2::TRANSFER)
+            .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+            .dst_stage_mask(vk::PipelineStageFlags2::HOST)
+            .dst_access_mask(vk::AccessFlags2::HOST_READ)];
+        dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&host));
+    }
+    Ok(PendingShot { buffer, frame, size: (extent.width, extent.height) })
+}
+
 /// 一张截图：RGB，一行挨一行。
 pub struct Shot {
     pub width: u32,
@@ -104,14 +156,22 @@ struct PendingShot {
     size: (u32, u32),
 }
 
+/// 一种截图：下一帧要截；抄出来等 GPU 画完；抄好了。
+#[derive(Default)]
+struct Grab {
+    wanted: bool,
+    pending: Option<PendingShot>,
+    done: Option<Shot>,
+}
+
 pub struct Renderer {
     /// 各段平均毫秒数的累计和次数（STAGES）。
     stage_sum: ([f64; STAGES.len()], u32),
     swapchain: Swapchain,
-    /// 下一帧要截图；抄出来等 GPU 画完；抄好了。
-    shot_wanted: bool,
-    shot_pending: Option<PendingShot>,
-    shot_done: Option<Shot>,
+    /// 连界面一起的。
+    shot: Grab,
+    /// 只有世界、没有界面的。
+    bare: Grab,
     frames: Vec<Frame>,
     frame_index: usize,
     terrain: Terrain,
@@ -210,9 +270,8 @@ impl Renderer {
                 gpu,
                 swapchain,
                 stage_sum: Default::default(),
-                shot_wanted: false,
-                shot_pending: None,
-                shot_done: None,
+                shot: Default::default(),
+                bare: Default::default(),
                 frames,
                 frame_index: 0,
                 terrain,
@@ -249,6 +308,28 @@ impl Renderer {
 
     pub fn gpu_name(&self) -> &str {
         &self.gpu.name
+    }
+
+    pub fn gpu_vendor(&self) -> &'static str {
+        match self.gpu.props.vendor_id {
+            0x10DE => "NVIDIA",
+            0x1002 | 0x1022 => "AMD",
+            0x8086 => "Intel",
+            0x13B5 => "ARM",
+            0x5143 => "Qualcomm",
+            _ => "<unknown>",
+        }
+    }
+
+    /// 26.3 F3 里显卡名后面的那一截。
+    pub fn gpu_kind(&self) -> &'static str {
+        match self.gpu.props.device_type {
+            vk::PhysicalDeviceType::DISCRETE_GPU => " (dGPU)",
+            vk::PhysicalDeviceType::INTEGRATED_GPU => " (iGPU)",
+            vk::PhysicalDeviceType::VIRTUAL_GPU => " (vGPU)",
+            vk::PhysicalDeviceType::CPU => " (software)",
+            _ => "",
+        }
     }
 
     pub fn driver(&self) -> &str {
@@ -455,22 +536,33 @@ impl Renderer {
 
     /// 下一帧连界面一起截下来，过两帧用 take_shot 取。
     pub fn want_shot(&mut self) {
-        self.shot_wanted = true;
+        self.shot.wanted = true;
     }
 
     pub fn take_shot(&mut self) -> Option<Shot> {
-        self.shot_done.take()
+        self.shot.done.take()
+    }
+
+    /// 下一个画世界的帧里，趁界面还没叠上去截下来；屏幕上看不出来。过两帧用 [`Self::take_bare`] 取。
+    pub fn want_bare(&mut self) {
+        self.bare.wanted = true;
+    }
+
+    pub fn take_bare(&mut self) -> Option<Shot> {
+        self.bare.done.take()
     }
 
     /// 那一帧画完了：把像素拿出来。
     fn finish_shot(&mut self, fi: usize) {
-        if let Some(p) = self.shot_pending.take_if(|p| p.frame == fi) {
-            let (w, h) = p.size;
-            let px = unsafe { std::slice::from_raw_parts(p.buffer.mapped, (w * h * 4) as usize) };
-            let bgr = matches!(self.swapchain.format, vk::Format::B8G8R8A8_SRGB | vk::Format::B8G8R8A8_UNORM);
-            let rgb = px.chunks_exact(4).flat_map(|c| if bgr { [c[2], c[1], c[0]] } else { [c[0], c[1], c[2]] }).collect();
-            p.buffer.destroy(&self.gpu);
-            self.shot_done = Some(Shot { width: w, height: h, rgb });
+        for g in [&mut self.shot, &mut self.bare] {
+            if let Some(p) = g.pending.take_if(|p| p.frame == fi) {
+                let (w, h) = p.size;
+                let px = unsafe { std::slice::from_raw_parts(p.buffer.mapped, (w * h * 4) as usize) };
+                let bgr = matches!(self.swapchain.format, vk::Format::B8G8R8A8_SRGB | vk::Format::B8G8R8A8_UNORM);
+                let rgb = px.chunks_exact(4).flat_map(|c| if bgr { [c[2], c[1], c[0]] } else { [c[0], c[1], c[2]] }).collect();
+                p.buffer.destroy(&self.gpu);
+                g.done = Some(Shot { width: w, height: h, rgb });
+            }
         }
     }
 
@@ -622,7 +714,7 @@ impl Renderer {
                 self.models.prepare(&self.gpu, cmd, fi, &input.models)?;
                 let mut casters = Vec::new();
                 if input.shadow.is_some() {
-                    casters.extend(input.entities.iter().filter(|v| v.info[3] == 0 && !matches!(v.info[2], 2 | 5)).copied());
+                    casters.extend(input.entities.iter().filter(|v| v.info[3] == 0 && !matches!(v.info[2], 2 | 5 | 6)).copied());
                     casters.extend_from_slice(&input.shadow_entities);
                 }
                 let shadow = self.shadow.record(
@@ -648,7 +740,7 @@ impl Renderer {
                 let jit = glam::Mat4::from_translation(glam::Vec3::new(input.jitter[0], input.jitter[1], 0.0));
                 let view_proj = jit * plain_view_proj;
                 let depth_range = vk::ImageSubresourceRange::default().aspect_mask(vk::ImageAspectFlags::DEPTH).level_count(1).layer_count(1);
-                let counts = self.entities.as_ref().map(|er| er.prepare(fi, view_proj, jit * input.hand_proj, &input.entities, &input.glass_entities)).unwrap_or_default();
+                let counts = self.entities.as_ref().map(|er| er.prepare(fi, view_proj, jit * input.hand_proj, input.jitter, &input.entities, &input.glass_entities)).unwrap_or_default();
                 if counts.0 > 0 || !input.mobs.draws.is_empty() || !input.models.world.is_empty() || !input.models.hands.is_empty() {
                     let b = [vk::ImageMemoryBarrier2::default()
                         .old_layout(vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL)
@@ -727,6 +819,17 @@ impl Renderer {
             let mut pipeline = self.blit.pipeline;
             let total = gui.verts.len() as u32;
             self.gui.prepare(&dev, cmd, fi, extent, gui);
+            // 交换链的图里现在是什么（布局、阶段、访问）；还没画过。
+            let mut held = (vk::ImageLayout::UNDEFINED, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::NONE);
+            if world.is_some() && std::mem::take(&mut self.bare.wanted) && self.bare.pending.is_none() {
+                // 界面层先清空、只拷世界，抄出来以后下面照常再画一遍
+                self.gui.record(&dev, cmd, fi, extent, 0, 0);
+                let drawing = (vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE);
+                image_barrier(&dev, cmd, image, held, drawing);
+                held = drawing;
+                self.blit.record(&dev, cmd, view, extent, src, pipeline, &mut || ());
+                self.bare.pending = Some(copy_out(&self.gpu, cmd, image, extent, fi, &mut held)?);
+            }
             let behind = if let Some(b) = &gui.backdrop {
                 self.backdrop.record(&dev, cmd, fi, extent, b, src, &self.gui, gui.behind);
                 (src, pipeline) = (3, self.blit.menu);
@@ -741,43 +844,19 @@ impl Renderer {
                 &dev,
                 cmd,
                 image,
-                (vk::ImageLayout::UNDEFINED, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::NONE),
+                held,
                 (vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE),
             );
-            let area = vk::Rect2D { offset: vk::Offset2D::default(), extent };
-            let c = [vk::RenderingAttachmentInfo::default()
-                .image_view(view)
-                .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
-                .load_op(vk::AttachmentLoadOp::DONT_CARE)
-                .store_op(vk::AttachmentStoreOp::STORE)];
-            dev.cmd_begin_rendering(cmd, &vk::RenderingInfo::default().render_area(area).layer_count(1).color_attachments(&c));
-            dev.cmd_set_viewport(cmd, 0, &[vk::Viewport { x: 0.0, y: 0.0, width: extent.width as f32, height: extent.height as f32, min_depth: 0.0, max_depth: 1.0 }]);
-            dev.cmd_set_scissor(cmd, 0, &[area]);
-            dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
-            dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, self.blit.layout, 0, &[self.blit.sets[src]], &[]);
-            dev.cmd_draw(cmd, 3, 1, 0, 0);
-            if let Some(u) = &ui {
-                let _ = self.ui.cmd_draw(cmd, extent, u.pixels_per_point, &u.primitives);
-            }
-            dev.cmd_end_rendering(cmd);
+            let panel = &mut self.ui;
+            self.blit.record(&dev, cmd, view, extent, src, pipeline, &mut || {
+                if let Some(u) = &ui {
+                    let _ = panel.cmd_draw(cmd, extent, u.pixels_per_point, &u.primitives);
+                }
+            });
 
             let mut last = (vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE);
-            if std::mem::take(&mut self.shot_wanted) && self.shot_pending.is_none() {
-                let buffer = mem::Buffer::new(&self.gpu, (extent.width * extent.height * 4) as u64, vk::BufferUsageFlags::TRANSFER_DST, mem::Location::Readback)?;
-                let src = (vk::ImageLayout::TRANSFER_SRC_OPTIMAL, vk::PipelineStageFlags2::TRANSFER, vk::AccessFlags2::TRANSFER_READ);
-                image_barrier(&dev, cmd, image, last, src);
-                last = src;
-                let region = vk::BufferImageCopy::default()
-                    .image_subresource(vk::ImageSubresourceLayers { aspect_mask: vk::ImageAspectFlags::COLOR, mip_level: 0, base_array_layer: 0, layer_count: 1 })
-                    .image_extent(vk::Extent3D { width: extent.width, height: extent.height, depth: 1 });
-                dev.cmd_copy_image_to_buffer(cmd, image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL, buffer.handle, &[region]);
-                let host = [vk::MemoryBarrier2::default()
-                    .src_stage_mask(vk::PipelineStageFlags2::TRANSFER)
-                    .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-                    .dst_stage_mask(vk::PipelineStageFlags2::HOST)
-                    .dst_access_mask(vk::AccessFlags2::HOST_READ)];
-                dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&host));
-                self.shot_pending = Some(PendingShot { buffer, frame: fi, size: (extent.width, extent.height) });
+            if std::mem::take(&mut self.shot.wanted) && self.shot.pending.is_none() {
+                self.shot.pending = Some(copy_out(&self.gpu, cmd, image, extent, fi, &mut last)?);
             }
             image_barrier(
                 &dev,
@@ -874,7 +953,7 @@ impl Drop for Renderer {
         }
         self.mobs.destroy(&self.gpu);
         self.models.destroy(&self.gpu);
-        if let Some(p) = self.shot_pending.take() {
+        for p in [self.shot.pending.take(), self.bare.pending.take()].into_iter().flatten() {
             p.buffer.destroy(&self.gpu);
         }
         self.swapchain.destroy(&self.gpu);

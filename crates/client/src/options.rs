@@ -64,7 +64,8 @@ pub enum Act {
     Hotbar9,
     ShaderPanel,
     Stats,
-    Occlusion,
+    DebugOptions,
+Occlusion,
     FreezeCull,
     ProjectorFlip,
 }
@@ -126,7 +127,9 @@ pub static KEYS: &[KeyDef] = &[
     k(Act::Hotbar7, "key.hotbar.7", INV, KeyCode::Digit7),
     k(Act::Hotbar8, "key.hotbar.8", INV, KeyCode::Digit8),
     k(Act::Hotbar9, "key.hotbar.9", INV, KeyCode::Digit9),
-    k(Act::Stats, "显示帧率", DEBUG, KeyCode::F3),
+    k(Act::Stats, "key.debug.overlay", DEBUG, KeyCode::F3),
+    // 按着 F3 才算
+    k(Act::DebugOptions, "key.debug.debugOptions", DEBUG, KeyCode::F6),
     // 按着 F3 才算（原版 keyDebugSwitchGameMode）
     k(Act::GameMode, "key.debug.switchGameMode", DEBUG, KeyCode::F4),
     k(Act::Occlusion, "开关遮挡剔除", DEBUG, KeyCode::F8),
@@ -173,6 +176,7 @@ pub enum Opt {
     Vsync,
     InactivityFps,
     GuiScale,
+    DebugGuiScale,
     Fullscreen,
     Gamma,
     RenderDistance,
@@ -229,6 +233,8 @@ pub struct Options {
     pub inactivity_afk: bool,
     /// 0 = 自动。
     pub gui_scale: u32,
+    /// F3 的字多大：-1 和界面一样，0 = 最大的一半。
+    pub debug_gui_scale: i32,
     pub fullscreen: bool,
     pub gamma: f32,
     /// 多近以内真的加载方块（区块）；再远的只画简化的地表和树。换过名字：旧设置里的 32 + 6 级不再沿用。
@@ -297,6 +303,7 @@ impl Default for Options {
             vsync: false,
             inactivity_afk: true,
             gui_scale: 0,
+            debug_gui_scale: 0,
             fullscreen: true,
             gamma: 0.5,
             render_distance: 12,
@@ -563,6 +570,7 @@ impl Options {
         let step = |i: usize, n: usize| (i as i32 + dir).rem_euclid(n as i32) as usize;
         match o {
             Opt::GuiScale => self.gui_scale = step(self.gui_scale.min(max_scale) as usize, max_scale as usize + 1) as u32,
+            Opt::DebugGuiScale => self.debug_gui_scale = step((self.debug_gui_scale + 1).clamp(0, max_scale as i32 + 1) as usize, max_scale as usize + 2) as i32 - 1,
             Opt::Clouds => {
                 let all = [CloudStatus::Off, CloudStatus::Fast, CloudStatus::Fancy];
                 self.clouds = all[step(self.clouds as usize, all.len())];
@@ -609,6 +617,14 @@ impl Options {
                 value("options.inactivityFpsLimit", tr(v))
             }
             Opt::GuiScale => value("options.guiScale", if self.gui_scale == 0 { tr("options.guiScale.auto") } else { self.gui_scale.to_string() }),
+            Opt::DebugGuiScale => {
+                let v = match self.debug_gui_scale {
+                    -1 => tr("options.debugGuiScale.unchanged"),
+                    0 => tr("options.guiScale.auto"),
+                    n => n.to_string(),
+                };
+                value("options.guiScale", v)
+            }
             Opt::Fullscreen => on("options.fullscreen", self.fullscreen),
             Opt::Gamma => {
                 let v = match (self.gamma * 100.0) as i32 {
@@ -659,6 +675,7 @@ impl Options {
     pub fn tooltip(&self, o: Opt) -> Option<&'static str> {
         Some(match o {
             Opt::CursorChanges => "options.allowCursorChanges.tooltip",
+            Opt::DebugGuiScale => "options.debugGuiScale.tooltip",
             Opt::InactivityFps if self.inactivity_afk => "options.inactivityFpsLimit.afk.tooltip",
             Opt::InactivityFps => "options.inactivityFpsLimit.minimized.tooltip",
             Opt::FarView => "渲染距离以外也画出低精度的地形，雾跟着放远。原版没有，关掉就是原版的样子。",

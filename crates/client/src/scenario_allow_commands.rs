@@ -21,6 +21,7 @@ use crate::session::{self, Config, Info, Opened};
 use crate::testkit::{Flat, hints, in_child};
 use glam::DVec3;
 use sim::Blocks;
+use sim::gamerules::Difficulty;
 use sim::hooks::command::{PermissionLevel, Text, literal};
 use sim::hooks::{Env, ModDef, Registrar, build};
 use sim::player::GameMode;
@@ -121,7 +122,7 @@ impl Rig {
 
     /// 新建一个超平坦世界并打开，目录名和世界名都是 `name`。
     fn create(&mut self, name: &str, creative: bool, allow_commands: bool) -> &mut Opened {
-        let o = self.open(name, Some(&NewWorld { name: name.into(), seed: 7, creative, allow_commands, preset: "minecraft:flat".into(), settings: None }));
+        let o = self.open(name, Some(&NewWorld { name: name.into(), seed: 7, creative, allow_commands, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None }));
         assert_eq!(o.camera.game.player.mode, mode(creative), "前提：{name} 的游戏模式");
         o
     }
@@ -454,6 +455,46 @@ fn recreate_keeps_switch() {
         ui.click("World(0)");
         ui.click("Recreate");
         assert_eq!(ui.shown(), [CREATIVE, OFF], "重新创建的界面应带上原来的游戏模式和开关");
+    });
+}
+
+// world-options / 新建世界的难度 / 依次换
+#[test]
+fn difficulty_button_cycles() {
+    let mut ui = Ui::new("create");
+    let mut seen = vec![ui.label("Difficulty")];
+    for _ in 0..4 {
+        ui.click("Difficulty");
+        seen.push(ui.label("Difficulty"));
+    }
+    let want = ["normal", "hard", "peaceful", "easy", "normal"].map(|d| format!("options.difficulty: options.difficulty.{d}"));
+    assert_eq!(seen, want, "刚打开时是普通，点一次换一个");
+    let [mode, difficulty, cheats] = ["GameMode", "Difficulty", "Cheats"].map(|id| ui.m.test_center(&mut ui.g, &ui.o, id).1);
+    assert_eq!((difficulty - mode, cheats - difficulty), (28.0, 28.0), "三个按钮从上到下，隔 8 像素");
+}
+
+// world-options / 新建世界的难度 / 建出来的世界
+// world-options / 新建世界的难度 / 重新创建
+#[test]
+fn created_world_keeps_difficulty() {
+    in_child(concat!(module_path!(), "::created_world_keeps_difficulty"), || {
+        let mut g = Rig::new("allow-commands-difficulty");
+        use_saves(&g);
+        let mut ui = Ui::new("create");
+        ui.click("Difficulty");
+        ui.click("Tab(1)");
+        ui.click("MapType");
+        let (dir, new) = ui.create();
+        assert_eq!((new.preset.as_str(), new.difficulty), ("minecraft:flat", Difficulty::Hard), "前提：超平坦、困难");
+        assert_eq!(g.open(&dir, Some(&new)).camera.game.lv.difficulty, Difficulty::Hard, "新世界应是困难");
+        g.close();
+        assert_eq!(g.open(&dir, None).camera.game.lv.difficulty, Difficulty::Hard, "存了再读还是困难");
+        g.close();
+
+        let mut ui = Ui::new("worlds");
+        ui.click("World(0)");
+        ui.click("Recreate");
+        assert_eq!(ui.label("Difficulty"), "options.difficulty: options.difficulty.hard", "重新创建的界面应带上原来的难度");
     });
 }
 
