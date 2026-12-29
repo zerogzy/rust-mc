@@ -78,7 +78,7 @@
 
 ### Requirement: 提示框里的附魔
 
-提示框 SHALL 在物品名下面、说明（lore）上面写出附魔，一种一行：先按标签 `minecraft:tooltip_order` 的先后，不在标签里的排在后面；诅咒是红的，别的是灰的；等级是 1 而且最高只有 1 级的不写等级，其余写 `enchantment.level.<等级>`。`minecraft:tooltip_display` 的 `hidden_components` 里写了这个组件的 SHALL 不写。客户端不认得的附魔不写。说明自己写了样式的 SHALL 照它的，只有没写颜色的地方用红、灰（`Enchantment.getFullname`）。附了魔的物品，名字 SHALL 按高一档的稀有度上色（`ItemStack.getRarity`），提示框和快捷栏上方的名字一样。
+提示框 SHALL 在物品名下面、说明（lore）上面写出附魔，一种一行：先按标签 `minecraft:tooltip_order` 的先后，不在标签里的排在后面；诅咒是红的，别的是灰的；等级是 1 而且最高只有 1 级的不写等级，其余写 `enchantment.level.<等级>`。`minecraft:tooltip_display` 的 `hidden_components` 里写了这个组件的 SHALL 不写。客户端不认得的附魔不写。说明自己写了样式的 SHALL 照它的，只有没写颜色的地方用红、灰（`Enchantment.getFullname`）。附了魔的物品，名字 SHALL 按提高了的稀有度上色：普通、少见变稀有，稀有变史诗（`ItemStack.getRarity`），提示框和快捷栏上方的名字一样。
 
 #### Scenario: 名字的颜色
 

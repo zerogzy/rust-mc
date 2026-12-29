@@ -2,7 +2,7 @@
 
 ### Requirement: enchant 命令
 
-`enchant <目标> <附魔> [等级]` SHALL 有原版的语法树和权限。能用的是登记了的附魔（能力 `enchantments`）：没装打开原版附魔的模组时注册表里没有原版的，任何原版附魔名 SHALL 报 `argument.resource.not_found`。登记了的 SHALL 照 `EnchantCommand` 判断等级、手里有没有东西、合不合适，补全 SHALL 列出它们。反馈里写的物品 SHALL 是稀有度的颜色，附了魔的高一档（`ItemStack.getDisplayName`）。
+`enchant <目标> <附魔> [等级]` SHALL 有原版的语法树和权限。能用的是登记了的附魔（能力 `enchantments`）：没装打开原版附魔的模组时注册表里没有原版的，任何原版附魔名 SHALL 报 `argument.resource.not_found`。登记了的 SHALL 照 `EnchantCommand` 判断等级、手里有没有东西、合不合适，补全 SHALL 列出它们。反馈里写的物品 SHALL 是稀有度的颜色，附了魔的照 `ItemStack.getRarity`：普通、少见变稀有，稀有变史诗（`ItemStack.getDisplayName`）。
 
 #### Scenario: 没有这个附魔
 
