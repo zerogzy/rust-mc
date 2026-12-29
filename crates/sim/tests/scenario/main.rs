@@ -48,6 +48,7 @@ mod mod_worldgen_spawns;
 mod parallel_tick;
 mod monsters;
 mod player_experience;
+mod potion_contents;
 mod random_ticks;
 mod vanilla_biomes;
 mod vanilla_redstone;

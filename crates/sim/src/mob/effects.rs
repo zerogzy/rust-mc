@@ -201,7 +201,7 @@ impl Mobs {
                         true
                     }
                     Effect::Mod(n) => match get(n) {
-                        Some(t) if t.behaviour.should_apply_effect_tick_this_tick(duration, amplifier) => self.effect_call(v, m, n, |b, c| b.apply_effect_tick(c, amplifier)),
+                        Some(t) if t.behaviour.should_apply_effect_tick_this_tick(clock, amplifier) => self.effect_call(v, m, n, |b, c| b.apply_effect_tick(c, amplifier)),
                         Some(_) => true,
                         None => false,
                     },

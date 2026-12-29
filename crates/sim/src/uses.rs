@@ -760,6 +760,19 @@ impl Edits<'_> {
                 "powder_snow_cauldron" if level == 3 => (base("cauldron"), "powder_snow_bucket", "item.bucket.fill_powder_snow"),
                 _ => return Did::Pass,
             },
+            // 装水、倒水：空炼药锅只收水瓶，有水的只收水瓶、没满才收（CauldronInteractions）
+            "glass_bottle" if n == "water_cauldron" => {
+                let Some(full) = crate::item::water_bottle() else { return Did::Pass };
+                h.trade(Some(full));
+                self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+                self.lv.sound(p, "item.bottle.fill", 1.0, 1.0);
+                return Did::Done;
+            }
+            _ if h.held.is_some_and(|s| crate::item::is_water_bottle(&s)) => match n {
+                "cauldron" => (with(base("water_cauldron"), "level", "1"), "glass_bottle", "item.bottle.empty"),
+                "water_cauldron" if level < 3 => (with(id, "level", &(level + 1).to_string()), "glass_bottle", "item.bottle.empty"),
+                _ => return Did::Pass,
+            },
             _ => {
                 // 洗掉潜影盒的颜色
                 if n == "water_cauldron"
@@ -928,9 +941,10 @@ impl Edits<'_> {
             }
             // 玻璃瓶从水里装一瓶（水不会少）
             "glass_bottle" => {
-                // 原版的药水还没有：装着农夫琐事2 时给它的水瓶，没装时瓶子留着
-                let full = Stack::named(crate::item::WATER_BOTTLE, 1);
-                let ok = full.is_some() && kind(self.get(hit)) == Kind::Liquid && self.water_at(hit);
+                // 没有药水、也没装农夫琐事2 时瓶子留着
+                let full = crate::item::water_bottle();
+                // 含水方块也行（BottleItem 看的是流体）
+                let ok = full.is_some() && self.water_at(hit);
                 if ok {
                     h.trade(full);
                     self.lv.sound(hit, "item.bottle.fill", 1.0, 1.0);

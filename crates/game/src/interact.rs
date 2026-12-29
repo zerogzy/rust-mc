@@ -595,7 +595,7 @@ impl Interact {
             {
                 lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
             }
-            cmds.extend(sim::item_behavior::finish_using_item(p, held.id, lv));
+            cmds.extend(sim::item_behavior::finish_using_stack(p, &held, lv));
             lv.events.extend(cmds.into_iter().map(sim::level::Event::Cmd));
             let hand = *inv.hand(e.off);
             *inv.hand(e.off) = crate::bus::use_item_finish(lv, &*w, p, inv, held, hand);

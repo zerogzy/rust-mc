@@ -170,10 +170,13 @@ enum FuncKind {
     Smelt(bool),
     Discard,
     SetItem(BlockId),
+    SetPotion(crate::alchemy::Potion),
+    /// `set_random_potion`：从这些里抽一种。
+    RandomPotion(Vec<crate::alchemy::Potion>),
     Sequence(Vec<Func>),
     /// `binomial_with_bonus_count`，没有附魔时还掷 `extra` 次。
     Binomial(i64, f64),
-    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`），和官方表里的 `set_potion`。
+    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`），和没有药水时官方表里的 `set_potion`。
     Nothing,
 }
 
@@ -233,6 +236,7 @@ const MOST: i64 = 10_000;
 struct Pile {
     id: BlockId,
     n: i64,
+    potion: Option<crate::alchemy::Potion>,
 }
 
 impl Num {
@@ -337,11 +341,14 @@ impl Func {
                     && let Some((out, _)) = cx.rules.cook_in("furnace", p.id)
                 {
                     let n = if *input { p.n } else { 1 } * out.count as i64;
-                    *p = Pile { id: out.id, n: n.min(max_stack(out.id) as i64) };
+                    *p = Pile { id: out.id, n: n.min(max_stack(out.id) as i64), potion: None };
                 }
             }
             FuncKind::Discard => p.n = 0,
             FuncKind::SetItem(id) => p.id = *id,
+            FuncKind::SetPotion(potion) => p.potion = Some(*potion),
+            FuncKind::RandomPotion(l) if l.is_empty() => {}
+            FuncKind::RandomPotion(l) => p.potion = l.get((cx.random() * l.len() as f64) as usize).copied().or(p.potion),
             FuncKind::Sequence(l) => l.iter().for_each(|f| f.apply(p, cx)),
             FuncKind::Binomial(extra, chance) => {
                 if cx.tool.is_some() {
@@ -438,7 +445,7 @@ impl Table {
                         }).expect("k 小于总权重")
                     }
                 };
-                let mut got: Vec<Pile> = pick.items.iter().map(|&id| Pile { id, n: 1 }).collect();
+                let mut got: Vec<Pile> = pick.items.iter().map(|&id| Pile { id, n: 1, potion: None }).collect();
                 for t in pick.tables {
                     match t {
                         TableRef::Id(id) => roll_id(id, cx, &mut got),
@@ -479,7 +486,7 @@ fn split(l: Vec<Pile>) -> Vec<Stack> {
         let max = max_stack(p.id).max(1);
         while p.n > 0 {
             let n = p.n.min(max as i64);
-            out.push(Stack::new(p.id, n as u8));
+            out.push(p.potion.map_or_else(|| Stack::new(p.id, n as u8), |x| x.stack(p.id, n as u8)));
             p.n -= n;
         }
     }
@@ -742,8 +749,24 @@ impl Parse<'_> {
                 f => return Err(format!("（apply_bonus 的 formula {f}）")),
             },
             "minecraft:enchanted_count_increase" => FuncKind::Nothing,
-            // 会带药水的物品引擎都没有，那一项已经空了
-            "minecraft:set_potion" if self.official => FuncKind::Nothing,
+            // 没有模组登记药水时官方表里会带药水的物品也没有，那一项已经空了
+            "minecraft:set_potion" if self.official && !crate::alchemy::any() => FuncKind::Nothing,
+            "minecraft:set_potion" if crate::alchemy::any() => {
+                let id = full(v["id"].as_str().ok_or("（set_potion 的 id）")?);
+                FuncKind::SetPotion(crate::alchemy::Potion::parse(&id).ok_or_else(|| format!("（set_potion 的药水 {id}）"))?)
+            }
+            // options 不写是全部，写成一个或者一串 id；标签还不认（debt.md）
+            "minecraft:set_random_potion" if crate::alchemy::any() => {
+                let one = |v: &Value| {
+                    let id = full(v.as_str().ok_or("（set_random_potion 的 options）")?);
+                    crate::alchemy::Potion::parse(&id).ok_or_else(|| format!("（set_random_potion 的药水 {id}）"))
+                };
+                FuncKind::RandomPotion(match v.get("options") {
+                    None => crate::alchemy::all().collect(),
+                    Some(Value::Array(l)) => l.iter().map(one).collect::<Result<_, _>>()?,
+                    Some(v) => vec![one(v)?],
+                })
+            }
             _ => return Err(ty),
         };
         Ok(Func { kind, cond: self.cond_of(v)? })

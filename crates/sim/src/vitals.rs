@@ -344,6 +344,11 @@ impl Food {
     }
 }
 
+/// 有没有 `food` 组件。[`food`] 是「能吃能喝」（`consumable`）；药水能喝，可不是食物。
+pub fn is_food(name: &str) -> bool {
+    name != "potion" && food(name).is_some()
+}
+
 /// Foods + Consumables。
 pub fn food(name: &str) -> Option<Food> {
     let f = |nutrition, modifier| Food { nutrition, modifier, always: false, ticks: 32, drink: false, left: None, effects: &[] };

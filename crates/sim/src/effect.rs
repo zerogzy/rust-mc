@@ -66,14 +66,16 @@ impl MobEffectProps {
 
 /// 效果的行为。
 pub trait MobEffect: Send + Sync + 'static {
-    /// 这一刻要不要作用；`tick_count` 是剩余刻数（照 `shouldApplyEffectTickThisTick`）。
+    /// 这一刻要不要作用；`tick_count` 是剩余刻数（照 `shouldApplyEffectTickThisTick`）。默认只有瞬时的每刻都作用。
     fn should_apply_effect_tick_this_tick(&self, tick_count: i32, amplifier: u8) -> bool {
-        let _ = (tick_count, amplifier);
-        false
+        let _ = amplifier;
+        self.is_instantaneous() && tick_count >= 1
     }
-    /// 作用一次（照 `applyEffectTick`）。返回 false：效果当场去掉。
+    /// 作用一次（照 `applyEffectTick`）。返回 false：效果当场去掉。瞬时的默认照强度 1 作用。
     fn apply_effect_tick(&self, c: &mut EffectCtx, amplifier: u8) -> bool {
-        let _ = (c, amplifier);
+        if self.is_instantaneous() {
+            self.apply_instantaneous_effect(c, amplifier, 1.0);
+        }
         true
     }
     /// 身上有它时随时能吃东西（代替模组自己给 `Player.canEat` 写的 mixin）。
@@ -97,6 +99,14 @@ pub trait MobEffect: Send + Sync + 'static {
     /// 喝牛奶解不解得掉（照 NeoForge `MobEffect.fillEffectCures`：默认解得掉）。
     fn curable(&self) -> bool {
         true
+    }
+    /// 瞬时的（照 `isInstantaneous`）：喝药水这类用 [`Cmd::InstantEffect`] 当场作用一次；加到身上的照剩余刻数每刻作用一次。
+    fn is_instantaneous(&self) -> bool {
+        false
+    }
+    /// 瞬时效果作用一次（照 `applyInstantaneousEffect`）；`scale` 是强度，0 到 1，喷溅按远近、药水云减半。
+    fn apply_instantaneous_effect(&self, c: &mut EffectCtx, amplifier: u8, scale: f64) {
+        let _ = (c, amplifier, scale);
     }
     /// 每次加都调，包括身上已经有的（照 `onEffectStarted`）。
     fn on_effect_started(&self, c: &mut EffectCtx, amplifier: u8) {
@@ -219,6 +229,11 @@ impl<'a> EffectCtx<'a> {
         }
     }
 
+    /// 治疗和伤害反过来（`LivingEntity.isInvertedHealAndHarm`，实体标签 `inverted_healing_and_harm`）；玩家不反。
+    pub fn inverted_heal_and_harm(&self) -> bool {
+        matches!(self.target, EffectTarget::Mob(m) if crate::commands::kind_in_vanilla_tag(m.kind, "inverted_healing_and_harm"))
+    }
+
     /// 随机小数 0..1。
     pub fn random_float(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
@@ -269,13 +284,7 @@ impl Registrar<'_> {
     /// 注册状态效果 `<模组 id>:<path>`（`DeferredRegister<MobEffect>`）。同一个 id 注册两次、路径不合法时 `build` 报错。
     pub fn mob_effect(&mut self, path: &str, props: MobEffectProps, behaviour: impl MobEffect) -> Effect {
         let m = self.mod_id();
-        let id = match Identifier::of(m, path) {
-            Ok(id) => id,
-            Err(e) => {
-                self.error(format!("模组 {m} 注册状态效果 “{path}”：路径不合法（{}）", e.0));
-                return Effect::Mod(u16::MAX);
-            }
-        };
+        let Some(id) = self.own_id("状态效果", path) else { return Effect::Mod(u16::MAX) };
         let list = &mut self.ext::<Pending>().0;
         if list.iter().any(|t| t.id == id) {
             self.error(format!("模组 {m} 注册状态效果 {id}：这个 id 已经注册过了"));
@@ -311,6 +320,11 @@ pub(crate) fn behaviours(v: &crate::vitals::Vitals) -> impl Iterator<Item = &'st
         Effect::Mod(n) => get(n).map(|t| &*t.behaviour),
         _ => None,
     })
+}
+
+/// 是不是瞬时的（`MobEffect.isInstantaneous`）；引擎自带的都不是。
+pub fn is_instantaneous(e: Effect) -> bool {
+    matches!(e, Effect::Mod(n) if get(n).is_some_and(|t| t.behaviour.is_instantaneous()))
 }
 
 /// 编号对应的类型；没装、编号不对时是 None。
@@ -427,6 +441,13 @@ impl Player {
                 }
                 b.on_effect_started(c, new.amplifier);
             });
+        }
+    }
+
+    /// 瞬时效果当场作用一次（`MobEffect.applyInstantaneousEffect`）；不是瞬时的什么都不做。
+    pub fn apply_instant(&mut self, e: Effect, amplifier: u8, scale: f64) {
+        if let (Effect::Mod(n), true) = (e, is_instantaneous(e)) {
+            self.effect_call(n, |b, c| b.apply_instantaneous_effect(c, amplifier, scale));
         }
     }
 

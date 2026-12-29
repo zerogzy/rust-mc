@@ -127,7 +127,7 @@ impl Tab {
                 if sim::item::name(id) == "blueprint" {
                     sim::tech::workbench::categories().into_iter().filter_map(sim::tech::workbench::blueprint).collect()
                 } else {
-                    vec![Stack::new(id, 1)]
+                    sim::item_behavior::of(id).and_then(|b| b.creative_stacks(id)).unwrap_or_else(|| vec![Stack::new(id, 1)])
                 }
             })
             .collect()
@@ -323,7 +323,7 @@ impl Screen {
             let s = p.inv().craft[0];
             if self.name_for != s {
                 self.name_for = s;
-                self.plain = s.map_or(String::new(), |s| gui.item_name(s.id));
+                self.plain = s.map_or(String::new(), |s| gui.stack_name(&sim::components::unnamed(&s)));
                 self.name = Edit::new(&s.map_or(String::new(), |s| gui.stack_name(&s)), 50);
             }
             // AnvilScreen.onNameChanged：没起过名的和原来的名字一样就算没起
@@ -730,7 +730,9 @@ impl Screen {
         self.grid = self.tab.stacks();
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
-            self.grid.retain(|&Stack { id, .. }| gui.item_name(id).to_lowercase().contains(&q) || reg().item_of(id).is_some_and(|i| i.name.contains(&q)));
+            // 按内容起名字的（药水）看它的名字和提示文字（SessionSearchTrees.updateCreativeTooltips）
+            let lines = |s: &Stack| sim::item_behavior::name(s).is_some() && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
+            self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
     }
@@ -1744,6 +1746,10 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             With(k, args) => {
                 fn arg(gui: &Gui, a: &HoverArg) -> String {
                     match a {
+                        HoverArg::With(key, list) => {
+                            let list: Vec<String> = list.iter().map(|a| arg(gui, a)).collect();
+                            gui.fill(key, &list.iter().map(String::as_str).collect::<Vec<_>>())
+                        }
                         HoverArg::Key { before, key, after } => format!("{before}{}{after}", gui.tr(key)),
                         HoverArg::Nested(key, x) => gui.fill(key, &[x]),
                         HoverArg::Joined(list) => list.iter().map(|a| arg(gui, a)).collect(),

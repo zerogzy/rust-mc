@@ -257,6 +257,12 @@ fn vanilla_entity_tags() -> &'static HashMap<&'static str, Vec<&'static str>> {
     })
 }
 
+/// 这种生物在不在原版自带的实体标签 `minecraft:<tag>` 里（数据包改过的不看）。
+pub(crate) fn kind_in_vanilla_tag(kind: crate::mob::Kind, tag: &str) -> bool {
+    let id = super::entity::kind_id(kind);
+    id.strip_prefix("minecraft:").is_some_and(|n| vanilla_entity_tags().get(tag).is_some_and(|l| l.contains(&n)))
+}
+
 impl TagBook {
     pub fn block(&self, id: &str) -> Option<Members> {
         if let Some(s) = self.block.get(id) {

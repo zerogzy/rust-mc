@@ -506,6 +506,7 @@ impl Built {
         crate::block_entity::install(self.block_entities)?;
         crate::entity_inside::install(self.entity_inside)?;
         crate::effect::install(&self.hooks)?;
+        crate::alchemy::install(&self.hooks)?;
         data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
@@ -1037,6 +1038,8 @@ pub enum Cmd {
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),
+    /// 瞬时效果当场作用在玩家身上一次，`scale` 是强度（照 `MobEffect.applyInstantaneousEffect`）；不是瞬时的什么都不做。玩家命令。
+    InstantEffect { effect: Effect, amplifier: u8, scale: f64 },
     /// 把玩家的冻结刻数设成这个（照 `Entity.setTicksFrozen`）。玩家命令。
     Freeze(i32),
     /// 给编号是这个的生物加效果；不在、死了时什么都不做。世界命令，最迟在下一刻的生物更新之前生效。
