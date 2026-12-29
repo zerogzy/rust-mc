@@ -12,6 +12,7 @@ pub mod bat;
 pub mod cave_spider;
 pub mod client;
 pub mod creeper;
+pub mod enderman;
 pub mod husk;
 pub mod items;
 pub mod skeleton;
@@ -37,6 +38,7 @@ pub fn init(r: &mut Registrar) {
             bogged: skeletons::bogged(r),
             cave_spider: cave_spider::register(r),
             creeper: creeper::register(r),
+            enderman: enderman::register(r),
             husk: husk::register(r),
             parched: skeletons::parched(r),
             skeleton: skeleton::register(r),

@@ -4,6 +4,7 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod enderman;
 mod player_bow;
 mod slime_bat;
 mod variants;

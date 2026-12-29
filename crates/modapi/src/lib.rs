@@ -40,7 +40,7 @@ pub use sim::vitals::{Food, food};
 
 /// 实体类型（mod-entities design.md D3）：`EntityType.Builder`、属性、实体类（Goal、食物、幼体、掉落、叫声）、自然生成。
 pub use sim::mob::types::{
-    Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
+    Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, ClientTick, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
     DropChances, DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_mob_spawn_rules, check_monster_spawn_rules, check_surface_monsters_spawn_rules,
 };

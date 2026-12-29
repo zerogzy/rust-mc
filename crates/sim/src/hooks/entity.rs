@@ -19,8 +19,6 @@ use world::blocks::{Builder, ItemProps};
 
 /// 引擎的刷怪蛋物品页（`world::blocks` 建页时把 `_spawn_egg` 结尾的放进第 9 页）。
 const SPAWN_EGG_TAB: usize = 9;
-/// 引擎的战斗用品页（图标是钻石剑的那一页）。
-const COMBAT_TAB: usize = 6;
 
 /// 这次初始化里注册的实体类型和相关登记，`build` 结束时检查、换算（`Registrar` 的字段）。
 #[derive(Default)]
@@ -121,10 +119,23 @@ impl Registrar<'_> {
     /// 把原版的物品加到"战斗用品"页的末尾（`CreativeModeTabs.COMBAT`；补原版缺的内容用，vanilla-extra-mobs design.md D2）。
     /// 模组自己的物品用 [`Self::creative_tab`]。
     pub fn combat_tab_accept(&mut self, item: ItemKey) {
+        self.vanilla_tab_accept("combat", item);
+    }
+
+    /// 同上，`tab` 是原版的页名（`CreativeModeTabs`）：`tools_and_utilities`、`combat`、`food_and_drinks`、`ingredients`。
+    pub fn vanilla_tab_accept(&mut self, tab: &str, item: ItemKey) {
         if item == ItemKey::NONE {
             return; // 物品没注册成，错误已经记了
         }
-        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).append_to_tab(COMBAT_TAB, item.item) {
+        // 引擎的页号，和客户端 `Tab::Items` 的标题同一个次序
+        let index = match tab {
+            "tools_and_utilities" => 5,
+            "combat" => 6,
+            "food_and_drinks" => 7,
+            "ingredients" => 8,
+            _ => return self.errors.push(format!("模组 {}：原版物品页 {tab} 不认识", self.mod_id)),
+        };
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).append_to_tab(index, item.item) {
             self.errors.push(format!("模组 {}：{e}", self.mod_id));
         }
     }

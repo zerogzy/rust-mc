@@ -70,7 +70,12 @@ pub fn stands(w: &Land<impl View>, kind: Kind, p: IVec3) -> bool {
 }
 
 fn tall(kind: Kind) -> i32 {
-    if kind.spec().size[1] > 1.0 { 2 } else { 1 }
+    // `Mth.floor(getBbHeight() + 1)`，矮的照引擎原来的算法
+    match kind.spec().size[1] {
+        h if h > 2.0 => 3,
+        h if h > 1.0 => 2,
+        _ => 1,
+    }
 }
 
 /// 从 a 直着走到 b 行不行；行就返回到了以后脚在哪一格。

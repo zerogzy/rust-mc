@@ -387,6 +387,9 @@ impl GoalCtx<'_> {
 
     pub fn set_target(&mut self, t: Option<EntityRef>) {
         self.m.target = t.map_or(0, EntityRef::id);
+        if let Some(f) = types::get(self.m.kind).and_then(|k| k.builder.class.on_set_target) {
+            f(self, t);
+        }
     }
 
     /// `HurtByTargetGoal.alertOthers`：水平 `within`、上下 10 格里还没有目标的同类，目标都设成 `t`。

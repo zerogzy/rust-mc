@@ -32,6 +32,7 @@ use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
+pub use ai::{pack_difference, unpack_difference};
 pub use arrow::{Arrow, Pickup};
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
@@ -1013,6 +1014,17 @@ impl Mobs {
             self.list[i] = m;
             return false;
         }
+        if !self.class_incoming_at(v, i, cause) {
+            return false;
+        }
+        let hit = self.hurt_taken(v, i, damage, cause, by, from, knock);
+        self.class_after_hurt_at(v, i, cause, by);
+        hit
+    }
+
+    /// [`Self::hurt_from`] 的后一半：真的受这一下。
+    #[allow(clippy::too_many_arguments)]
+    fn hurt_taken(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
         let (original, mut invul) = (damage, 20);
         let mut damage = damage;
         if self.hs.hooks.has::<crate::hooks::LivingIncomingDamage>() {
@@ -1415,7 +1427,7 @@ impl Mobs {
         let far = radius + 40.0;
         let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
         let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
-        let gone = |m: &Mob| !m.has(flag::KEEP) && !near(m.pos) && !kept(&forced, m.pos);
+        let gone = |m: &Mob| !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
@@ -1452,6 +1464,9 @@ impl Mobs {
         m.chew = m.chew.saturating_sub(1);
         if m.alive() && m.fire > 0 {
             self.burn(w, m);
+        }
+        if m.alive() && types::get(m.kind).is_some_and(|t| t.builder.class.sensitive_to_water) && self.wet_or_rained(w, m) {
+            self.wound(w.0, m, Cause::Drown, 1.0);
         }
         if m.alive() && !m.effects.is_empty() {
             self.tick_effects(w.0, m);
@@ -1584,6 +1599,14 @@ impl Mobs {
         if let Some(f) = m.kind.struck() {
             return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, 0, cause);
         }
+        if self.class_incoming(v, m, cause) {
+            self.wound_taken(v, m, cause, damage);
+            self.class_after_hurt(v, m, cause, 0);
+        }
+    }
+
+    /// [`Self::wound`] 的后一半：真的受这一下。
+    fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
         let original = damage;
         let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
         let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
@@ -2089,6 +2112,11 @@ impl Mobs {
 /// 这种生物是不是怪物分类（`MobCategory.MONSTER`）；内置的种类都不是。
 pub fn monster(kind: Kind) -> bool {
     types::get(kind).is_some_and(|t| matches!(t.builder.category, types::MobCategory::Monster))
+}
+
+/// 不消失的：留下的（`isPersistenceRequired`），或者实体类自己说的（`requiresCustomPersistence`）。
+fn persists(m: &Mob) -> bool {
+    m.has(flag::KEEP) || types::get(m.kind).and_then(|t| t.builder.class.custom_persistence).is_some_and(|f| f(m))
 }
 
 /// 离人远了会消失的（`removeWhenFarAway`）：怪物和蝙蝠。

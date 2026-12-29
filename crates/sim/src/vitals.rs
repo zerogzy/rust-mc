@@ -81,6 +81,16 @@ impl Cause {
         matches!(self, Cause::Fall | Cause::Stalagmite | Cause::OnFire | Cause::Drown | Cause::InWall | Cause::Starve | Cause::Freeze | Cause::Void | Cause::Magic | Cause::Wall | Cause::Generic | Cause::OutsideBorder)
     }
 
+    /// damage_type 标签 is_projectile。
+    pub fn is_projectile(self) -> bool {
+        if let Cause::Typed(t) = self {
+            // 官方 jar 的 tags/damage_type/is_projectile.json
+            let own = ["arrow", "trident", "mob_projectile", "unattributed_fireball", "fireball", "wither_skull", "thrown", "wind_charge"];
+            return t.ty.id.strip_prefix("minecraft:").is_some_and(|n| own.contains(&n));
+        }
+        matches!(self, Cause::Arrow(_) | Cause::PlayerArrow)
+    }
+
     /// 原版 `DamageType` 的 message id。
     pub fn id(self) -> &'static str {
         match self {

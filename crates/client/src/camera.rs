@@ -679,12 +679,25 @@ impl Controller {
         // 副手的由模组画的，引擎不画它
         self.hands.tick_off(self.game.inv.offhand.filter(|s| !crate::modmodels::owns_hand(Some(*s), true)));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
+        self.mob_particles(fx);
         // 联机时影子不捡东西，照收到的包放
         let taken = std::mem::take(&mut self.replica.entities.taken);
         fx.picked(if self.local.remote { taken } else { t.picked });
         self.tick_nausea();
         self.mod_tick::<modapi::client::event::ClientTickPost>(&*w);
         self.take_out();
+    }
+
+    /// 生物每刻自己放的粒子（`aiStep` 里只在客户端做的那一段）。
+    fn mob_particles(&self, fx: &mut crate::fx::Fx) {
+        let p = &self.game.player;
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
+        for m in self.replica.entities.mobs().iter().filter(|m| m.alive()) {
+            let Some(f) = sim::mob::types::get(m.kind).and_then(|t| t.builder.class.client_tick) else { continue };
+            let mut put = Vec::new();
+            f(m, &mut || fx.sounds.rand() as f64, &mut |c| put.push(c));
+            put.iter().for_each(|c| fx.world.put_particles(c, eye));
+        }
     }
 
     /// 模组的每刻事件。

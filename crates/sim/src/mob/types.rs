@@ -251,6 +251,9 @@ pub struct Sounds {
     pub death: &'static str,
 }
 
+/// 客户端每刻放粒子：这只、`random.nextDouble()`、放一颗（`Level.addParticle`）。
+pub type ClientTick = fn(&Mob, &mut dyn FnMut() -> f64, &mut dyn FnMut(crate::particle::ParticleCmd));
+
 /// 实体类（Java 里继承 `Animal` 的那个类）登记的东西。
 #[derive(Clone, Debug)]
 pub struct EntityClass {
@@ -323,6 +326,18 @@ pub struct EntityClass {
     pub no_fall_damage: bool,
     /// 不是 `PathfinderMob`（直接继承 `Mob` 的）：生成时不挑亮暗。
     pub no_pathfinder: bool,
+    /// 重写的 `hurtServer` 在 `super` 之前的那一段：返回 false 是这一下不算（末影人躲箭）。
+    pub incoming_hurt: Option<fn(&mut GoalCtx, Cause) -> bool>,
+    /// 重写的 `hurtServer` 里 `super` 之后的那一段：这一下没伤到（还在无敌时间里）也调。
+    pub after_hurt: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
+    /// 重写的 `setTarget` 在 `super` 之后的那一段。
+    pub on_set_target: Option<fn(&mut GoalCtx, Option<EntityRef>)>,
+    /// `isSensitiveToWater`：泡水、淋雨每刻受 1 点（溺水）。
+    pub sensitive_to_water: bool,
+    /// 重写的 `requiresCustomPersistence`：是真的时候离人多远也不消失。
+    pub custom_persistence: Option<fn(&Mob) -> bool>,
+    /// `aiStep` 里只在客户端做的那一段：每刻放的粒子。
+    pub client_tick: Option<ClientTick>,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -391,6 +406,12 @@ impl EntityClass {
             not_pushable: false,
             no_fall_damage: false,
             no_pathfinder: false,
+            incoming_hurt: None,
+            after_hurt: None,
+            on_set_target: None,
+            sensitive_to_water: false,
+            custom_persistence: None,
+            client_tick: None,
         }
     }
     /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
@@ -486,6 +507,36 @@ impl EntityClass {
     /// 不是 `PathfinderMob`。
     pub fn not_pathfinder(mut self) -> Self {
         self.no_pathfinder = true;
+        self
+    }
+    /// 重写 `hurtServer` 里 `super` 之前的那一段。
+    pub fn incoming_hurt(mut self, f: fn(&mut GoalCtx, Cause) -> bool) -> Self {
+        self.incoming_hurt = Some(f);
+        self
+    }
+    /// 重写 `hurtServer` 里 `super` 之后的那一段。
+    pub fn after_hurt(mut self, f: fn(&mut GoalCtx, Cause, Option<EntityRef>)) -> Self {
+        self.after_hurt = Some(f);
+        self
+    }
+    /// 重写 `setTarget`。
+    pub fn on_set_target(mut self, f: fn(&mut GoalCtx, Option<EntityRef>)) -> Self {
+        self.on_set_target = Some(f);
+        self
+    }
+    /// 重写 `isSensitiveToWater`。
+    pub fn sensitive_to_water(mut self) -> Self {
+        self.sensitive_to_water = true;
+        self
+    }
+    /// 重写 `requiresCustomPersistence`。
+    pub fn custom_persistence(mut self, f: fn(&Mob) -> bool) -> Self {
+        self.custom_persistence = Some(f);
+        self
+    }
+    /// 客户端每刻放的粒子。
+    pub fn client_tick(mut self, f: ClientTick) -> Self {
+        self.client_tick = Some(f);
         self
     }
     /// 重写 `checkFallDamage`。

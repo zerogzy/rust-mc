@@ -521,6 +521,16 @@ impl NearestAttackableTargetGoal {
         self.selector = Some(f);
         self
     }
+    /// 跟踪距离以内最近的一个：打得着、`must_see` 时看得见、`pick` 说算的。
+    pub fn find_nearest(&self, c: &GoalCtx, must_see: bool, pick: fn(&GoalCtx, &EntityView) -> bool) -> Option<EntityRef> {
+        let range = c.attribute_value(Attribute::FollowRange);
+        c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see) && pick(c, v)).map(|v| v.entity)
+    }
+    /// `this.target = …; super.start()`
+    pub fn start_with(&mut self, c: &mut GoalCtx, t: EntityRef) {
+        self.found = Some(t);
+        self.start(c);
+    }
 }
 
 impl GoalBehaviour for NearestAttackableTargetGoal {

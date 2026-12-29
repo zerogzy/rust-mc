@@ -255,7 +255,7 @@ impl Mobs {
     /// 事件处理器要留着的（`KEEP`）不消失。
     pub(super) fn check_despawn(&mut self, i: usize) -> bool {
         let m = &self.list[i];
-        if !m.alive() || m.has(flag::KEEP) || !super::goes_away(m.kind) {
+        if !m.alive() || super::persists(m) || !super::goes_away(m.kind) {
             return false;
         }
         let d2 = self.reach2(m.pos);
