@@ -31,7 +31,7 @@ use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
-pub use arrow::Arrow;
+pub use arrow::{Arrow, Pickup};
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
 pub use kind::{Kind, Spec};
@@ -376,6 +376,12 @@ impl Mob {
             (self.pos, self.on_ground) = (pos, on_ground);
             return;
         }
+        // 手里的东西用了几刻不发，自己数（`LivingEntity.updatingUsingItem`）
+        if self.has(flag::USING_ITEM) {
+            self.ext_mut().using += 1;
+        } else if let Some(e) = &mut self.ext {
+            e.using = 0;
+        }
         if self.on == 0 && self.alive() && self.kind.spec().egg.is_some() {
             self.wings();
         }
@@ -543,6 +549,8 @@ pub struct Out {
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
     /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
     pub shot: Vec<(Cause, f32, DVec3, u32)>,
+    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 谁射的)。
+    pub duel: Vec<(f32, DVec3, u32, u32)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
     pub ignite: Vec<(u32, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。

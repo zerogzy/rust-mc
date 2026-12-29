@@ -301,7 +301,10 @@ impl Game {
         if self.player.mode == GameMode::Spectator || !self.player.alive() {
             return Vec::new();
         }
-        let picked = self.drops.pick_up(&*w, &self.player, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+        let mut picked = self.drops.pick_up(&*w, &self.player, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+        let creative = self.player.mode == GameMode::Creative;
+        let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
+        picked.extend(self.mobs.pick_arrows(&reach, creative, |item| sim::item::Stack::new(item, 1).with(1).is_some_and(|s| inv.add(s, creative) == 0)));
         self.own_events(w);
         picked
     }

@@ -18,6 +18,8 @@ pub struct ItemUse<'a> {
     stack: Slot,
     offhand: bool,
     sneaking: bool,
+    /// 物品栏 36 格和副手，没给就是空的。
+    items: Option<&'a crate::hooks::PlayerItems>,
     transform: Option<Slot>,
     eat: bool,
     hold: Option<u32>,
@@ -28,12 +30,17 @@ pub struct ItemUse<'a> {
 impl<'a> ItemUse<'a> {
     /// 测试和派发函数用。
     pub fn new(player: &'a Player, stack: Slot, offhand: bool, sneaking: bool) -> Self {
-        Self { player, stack, offhand, sneaking, transform: None, eat: false, hold: None, broken: false, cmds: Vec::new() }
+        Self { player, stack, offhand, sneaking, items: None, transform: None, eat: false, hold: None, broken: false, cmds: Vec::new() }
     }
 
     /// 使用物品的玩家。
     pub fn player(&self) -> &'a Player {
         self.player
+    }
+
+    /// `Player.getProjectile`：能当弹药的（`supported`）在哪一格，次序照原版。创造模式找不到时原版给一支箭，这里照样是 None。
+    pub fn projectile(&self, supported: impl Fn(&Stack) -> bool) -> Option<usize> {
+        self.items?.projectile(supported)
     }
 
     /// 创造模式（`hasInfiniteMaterials`）。
@@ -210,8 +217,14 @@ impl Edits<'_> {
 
     /// 对空使用（26.3 `ItemStack.use` 加 `ServerPlayerGameMode.useItem`，D2）。
     pub fn mod_item_use(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool) -> Option<Used> {
+        self.mod_item_use_with(held, who, offhand, sneaking, None)
+    }
+
+    /// 同上，行为还看得到物品栏（找弹药）。
+    pub fn mod_item_use_with(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool, items: Option<&crate::hooks::PlayerItems>) -> Option<Used> {
         let b = item_behavior::of((*held)?.id)?;
-        Some(self.use_mod_item(held, ItemUse::new(who, *held, offhand, sneaking), Way::Air, |c, x| b.use_item(c, x)))
+        let x = ItemUse { items, ..ItemUse::new(who, *held, offhand, sneaking) };
+        Some(self.use_mod_item(held, x, Way::Air, |c, x| b.use_item(c, x)))
     }
 
     /// 右键生物（26.3 `ItemStack.interactLivingEntity` 加 `Player.interactOn`，D3）。

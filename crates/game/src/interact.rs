@@ -495,6 +495,7 @@ impl Interact {
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
         p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
         p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
+        p.drawing_bow = p.holding != 0 && self.eating.is_some_and(|e| Stack::named("minecraft:bow", 1).is_some_and(|b| b.id == e.id));
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
             p.vitals.using = true;
@@ -1205,6 +1206,7 @@ impl Interact {
             let (mut modded, mut swing) = (false, true);
             // 放置事件在 Edits::place_as 里触发
             let who = crate::bus::actor(p, inv);
+            let items = crate::bus::items_of(inv);
             let mut route = Route::Item;
             let did = edit(w, lv, |e| {
                 if let Some(h) = hit {
@@ -1285,7 +1287,7 @@ impl Interact {
                     return Some(Did::Done);
                 }
                 // 模组物品的 use：带行为的不再往下按名字找；没有结果时轮到另一只手
-                if let Some(x) = e.mod_item_use(hand.held, p, off, shift) {
+                if let Some(x) = e.mod_item_use_with(hand.held, p, off, shift, Some(&items)) {
                     (modded, swing) = (true, x.result != InteractionResult::Consume);
                     if x.eat {
                         meal = eat_mod(*hand.held, off);
