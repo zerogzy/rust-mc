@@ -4063,7 +4063,7 @@ impl App {
                 let content = modapi::client::ClientContent::of(&hooks);
                 let walk = self.in_world && gui::hudwalk::wanted(content, bus);
                 let level = modclient::ClientWorld { maps: &self.camera.replica.maps, home: self.camera.game.home(), now: self.camera.replica.level.clock.now(), time: self.camera.game.lv.time };
-                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer, clock: (game::time::celestial_angle(self.camera.replica.level.clock.now()) * 64.0 + 0.5) as usize % 64 };
+                let sleep = gui::hudwalk::Sleep { in_bed: self.camera.game.sleep.is_some(), timer: self.camera.game.sleep_timer };
                 if walk {
                     let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
                     let state = gui::hudwalk::HudState {
