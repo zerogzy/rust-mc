@@ -1,7 +1,8 @@
 //! name: 界面叠加（系统）
 //! kind: generic
 //!
-//! 光影模块链之后跑，只跑有东西的那一块（P._unused.xy = 左上角像素）：
+//! 光影模块链之后跑，只跑有东西的那一块（P._unused.xy = 左上角像素，z = 有没有半透明物体：0 没有，
+//! 1 有，2 有而且盖上去以后别的模块没再改过颜色）：
 //! 1. 方块选中框：照原版 LevelRenderer.submitBlockOutline + rendertype_lines.vsh —— 方块轮廓形状的每条棱，
 //!    黑色 alpha 102/255，线宽 max(2.5, 屏幕宽/1920 × 2.5) 像素，整体往相机缩 1/256（防止和方块面打架），做深度测试。
 //! 2. 准星：照原版 Hud.extractCrosshair —— gui/sprites/hud/crosshair.png（15×15）放在 GUI 缩放后的屏幕正中，
@@ -92,7 +93,24 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
             fog *= max(fract(info.z), 0.1);
         }
         if depth < 0.9 {
-            c = mix(c, fog, clamp((d - near) / (far - near), 0.0, 1.0));
+            let far_fog = clamp((d - near) / (far - near), 0.0, 1.0);
+            // 半透明物体不在 g_depth 里，按它自己的远近算雾，背景按背景的（原版每个面各算各的）。几层叠着的都按最近那层算。
+            // 这时 g_albedo 绑的是它的底色（a = 覆盖率），g_normal 是算完光的它，g_light 是它的深度。
+            var a = 0.0;
+            var near_fog = far_fog;
+            var own = c;
+            if P._unused.z > 0.5 {
+                let z = textureLoad(g_light, p, 0).r;
+                if z > 0.0 {
+                    a = textureLoad(g_albedo, p, 0).a;
+                    near_fog = min(far_fog, clamp((length(rel_pos(pixel_uv(id.xy), z)) - near) / (far - near), 0.0, 1.0));
+                }
+                // 盖上去以后颜色没再变过，画面里属于它的那一份就是它自己的颜色；不然拿画面的颜色代替
+                if P._unused.z > 1.5 && (flags & 4u) == 0u {
+                    own = to_srgb(textureLoad(g_normal, p, 0).rgb);
+                }
+            }
+            c = max(c * (1.0 - far_fog) + own * a * (far_fog - near_fog) + fog * mix(far_fog, near_fog, a), vec3(0.0));
         }
     }
 
