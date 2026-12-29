@@ -100,6 +100,13 @@ impl Mob {
         (self.goal == Some(p.goal())).then_some(p)
     }
 
+    /// 正走着的路下一次走刻时重新找。
+    pub(in crate::mob) fn recompute_later(&mut self) {
+        if self.following().is_some() {
+            self.nav_mut().delayed = true;
+        }
+    }
+
     fn nav_mut(&mut self) -> &mut Nav {
         self.ext_mut().nav.get_or_insert_default()
     }

@@ -1399,6 +1399,10 @@ impl Mobs {
 
     /// 这一刻不走：交来的格子没有谁看，下一刻起先不记（`Level::watch_shapes`）。
     fn skip_tick(&mut self) {
+        if self.minds {
+            // 正走着路的，再走起来时重新找：这段时间变了哪些格子没人记
+            self.list.iter_mut().for_each(Mob::recompute_later);
+        }
         self.shape_changes.clear();
         self.minds = false;
     }

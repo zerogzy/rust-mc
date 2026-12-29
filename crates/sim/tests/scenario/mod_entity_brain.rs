@@ -520,16 +520,8 @@ fn 走不动了() {
     assert!(stopped.is_some_and(|t| t > 100), "应在第 101 到 120 刻停下，实际 {stopped:?}");
 }
 
-/// 能力 mod-entity-brain / 需求「走向目标和看着目标」 / 场景「路上放了方块」
-#[test]
-fn 路上放了方块() {
-    let (mut g, _r) = game();
-    let id = spawn(&mut g, THINKER, AT);
-    let to = IVec3::new(14, 64, 0);
-    walk_to(&mut g, id, to, 1);
-    steps(&mut g, 5);
-    let blocked = |g: &Game| brain(g, id).memory(&PATH).is_some_and(|p| p.nodes().iter().any(|n| n.x == 8 && n.z.abs() <= 2));
-    assert!(blocked(&g), "前提：原来的路应从墙的位置过去");
+/// 在 x = 8 放一堵石墙，拦在去 (14, 64, 0) 的路上。
+fn wall(g: &mut Game) {
     let mut e = Edits::new(&g.world, &mut g.lv);
     for z in -2..=2 {
         for y in 64..=65 {
@@ -542,9 +534,43 @@ fn 路上放了方块() {
     for (p, b) in l {
         g.world.set(IVec3::from(p), b);
     }
+}
+
+/// 能力 mod-entity-brain / 需求「走向目标和看着目标」 / 场景「路上放了方块」
+#[test]
+fn 路上放了方块() {
+    let (mut g, _r) = game();
+    let id = spawn(&mut g, THINKER, AT);
+    let to = IVec3::new(14, 64, 0);
+    walk_to(&mut g, id, to, 1);
+    steps(&mut g, 5);
+    let blocked = |g: &Game| brain(g, id).memory(&PATH).is_some_and(|p| p.nodes().iter().any(|n| n.x == 8 && n.z.abs() <= 2));
+    assert!(blocked(&g), "前提：原来的路应从墙的位置过去");
+    wall(&mut g);
     steps(&mut g, 30);
     assert!(mob(&g, id).pos.x < 7.0, "前提：还没走到墙跟前，实际在 {}", mob(&g, id).pos);
     assert!(brain(&g, id).has_memory(&PATH) && !blocked(&g), "路应换成绕过墙的");
     steps(&mut g, 200);
     assert!(far_from(&g, id, to) <= 1, "应走到目标，现在在 {}", mob(&g, id).pos);
+}
+
+/// 能力 mod-entity-brain / 需求「走向目标和看着目标」 / 场景「停着时放了方块」
+#[test]
+fn 停着时放了方块() {
+    let (mut g, _r) = game();
+    let id = spawn(&mut g, THINKER, AT);
+    let to = IVec3::new(14, 64, 0);
+    walk_to(&mut g, id, to, 1);
+    steps(&mut g, 5);
+    let blocked = |g: &Game| brain(g, id).memory(&PATH).is_some_and(|p| p.nodes().iter().any(|n| n.x == 8 && n.z.abs() <= 2));
+    assert!(blocked(&g), "前提：原来的路应从墙的位置过去");
+    // 没有玩家的那几刻也是这样：生物一刻不走，世界照样在变
+    g.mobs.freeze = true;
+    step(&mut g);
+    wall(&mut g);
+    steps(&mut g, 3);
+    g.mobs.freeze = false;
+    steps(&mut g, 30);
+    assert!(mob(&g, id).pos.x < 7.0, "前提：还没走到墙跟前，实际在 {}", mob(&g, id).pos);
+    assert!(brain(&g, id).has_memory(&PATH) && !blocked(&g), "路应换成绕过墙的");
 }
