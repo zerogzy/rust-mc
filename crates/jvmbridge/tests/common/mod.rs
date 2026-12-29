@@ -4,6 +4,8 @@
 //! 一个测试程序里只能共用一种装法。
 #![allow(dead_code)]
 
+pub mod table;
+
 use modjar::Jars;
 use modtest::Game;
 use sim::hooks::{Env, Hooks, ModDef};

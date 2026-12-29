@@ -13,19 +13,15 @@ mod common;
 
 use common::*;
 use glam::{DVec3, IVec3};
-use game::NoHost;
-use game::access::{EditWorld, Sight, edit};
+use common::table::Table;
 use modtest::Game;
 use server::{DedicatedServer, Tuning, WorldSetup};
-use sim::commands::Me;
 use sim::hooks::{Actor, AttackEntity, BreakSpeed, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, LevelLoad, LevelSave, LevelUnload, TriState};
 use sim::item::Stack;
 use sim::level::View;
 use sim::mob::{Kind, Mob, PLAYER};
 use sim::place::{E, UP};
-use sim::player::GameMode;
 use sim::vitals::{Cause, Effect};
-use std::collections::HashMap;
 use std::path::Path;
 use world::blocks::reg;
 use world::log::Capture;
@@ -497,26 +493,6 @@ fn ticks_fire_once_each() {
     assert_eq!(said_with(&log, "tick server.post ").len(), 2, "玩家死着时 server.post 应照常");
 }
 
-/// y < 64 是石头，改过的格子记在表里。真的 `game::Game` 用它当世界。
-#[derive(Default)]
-struct Flat(HashMap<[i32; 3], BlockId>);
-
-impl sim::Blocks for Flat {
-    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
-        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
-    }
-    fn column_loaded(&self, _: i32, _: i32) -> bool {
-        true
-    }
-}
-
-impl EditWorld for Flat {
-    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
-        self.0.extend(list.iter().copied());
-        !list.is_empty()
-    }
-}
-
 // compat-bridge-events / 每刻和延后执行 / 世界走之前和之后
 #[test]
 fn world_moves_between_pre_and_post() {
@@ -524,21 +500,13 @@ fn world_moves_between_pre_and_post() {
         copy_test_jar(&subdir(dir, "mods"), "rmc_test_early");
         let s = start_with(dir, EVENTS);
         // 四个事件点在 `Game::tick_all` 里的位置要用真的 Game 看
-        let mut g = game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        g.lv.set_hooks(s.hooks.clone());
-        g.mobs.set_hooks(s.hooks.clone());
-        g.player.on_ground = true;
-        g.spawned = true;
-        g.set_me(Me::new("甲", 1));
-        let mut w = Flat::default();
-        g.lv.fire_world::<LevelLoad>(&Sight(&w), |level| LevelLoad { level });
-        edit(&mut w, &mut g.lv, |e| e.set(P, state("rmc_test_early:flipper")));
-        let above = |w: &Flat| sim::Blocks::block(w, P.x, P.y + 1, P.z);
-        assert_eq!(above(&w), AIR, "前提：上面一格先是空的");
+        let mut t = Table::new(&s);
+        t.put(P, "rmc_test_early:flipper");
+        assert_eq!(t.block(P + IVec3::Y), AIR, "前提：上面一格先是空的");
 
         let log = Capture::start();
-        g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
-        assert_eq!(above(&w), STONE, "前提：这一刻换过了");
+        t.ticks(1);
+        assert_eq!(t.block(P + IVec3::Y), STONE, "前提：这一刻换过了");
         assert_eq!(
             said_with(&log, "around "),
             [

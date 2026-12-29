@@ -7,9 +7,10 @@
 
 mod common;
 
+use common::table::{AT, Table};
 use common::{Started, TURN, copy_test_jar, count_lines, in_child, options, said, shared, start_with, subdir};
-use game::access::{EditWorld, Sight, edit};
-use game::{Action, Game, NoHost, PlayerAct};
+use game::access::{EditWorld, edit};
+use game::{Action, PlayerAct};
 use glam::{DVec3, IVec3};
 use jvmbridge::{Role, set_role};
 use protocol::GameProfile;
@@ -18,95 +19,13 @@ use server::world::session::{Create, Place};
 use server::{IntegratedServer, WorldSetup};
 use sim::Blocks;
 use sim::collide::BlockHit;
-use sim::commands::Me;
-use sim::hooks::{LevelLoad, LevelUnload};
 use sim::player::GameMode;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use world::log::Capture;
-use world::{AIR, BlockId, STONE};
+use world::{AIR, STONE};
 
 const MOD: &str = "rmc_test_threads";
-const AT: IVec3 = IVec3::new(2, 64, 2);
-
-// ---------------- 世界 ----------------
-
-/// y < 64 是石头，改过的格子记在表里。
-#[derive(Default)]
-struct Flat(HashMap<[i32; 3], BlockId>);
-
-impl Blocks for Flat {
-    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
-        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
-    }
-    fn column_loaded(&self, _: i32, _: i32) -> bool {
-        true
-    }
-}
-
-impl EditWorld for Flat {
-    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
-        self.0.extend(list.iter().copied());
-        !list.is_empty()
-    }
-}
-
-/// 一局游戏，只有甲。建的时候触发世界打开，丢掉时触发世界关闭。
-struct Table {
-    g: Game,
-    w: Flat,
-}
-
-impl Table {
-    fn new(s: &Started) -> Self {
-        s.hooks.clear_payloads();
-        let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        g.lv.set_hooks(s.hooks.clone());
-        g.mobs.set_hooks(s.hooks.clone());
-        g.player.on_ground = true;
-        g.spawned = true;
-        g.inv = Default::default();
-        g.set_me(Me::new("甲", 1));
-        let w = Flat::default();
-        g.lv.fire_world::<LevelLoad>(&Sight(&w), |level| LevelLoad { level });
-        Self { g, w }
-    }
-
-    fn ticks(&mut self, n: u32) {
-        for _ in 0..n {
-            self.g.tick_all(&mut self.w, &mut [] as &mut [(u32, NoHost)]);
-        }
-    }
-
-    /// 在 [`AT`] 放 `block`，空手右键它一次，返回模组说的话。
-    fn ask(&mut self, block: &str) -> Vec<String> {
-        let id = world::id_of(block).unwrap_or_else(|| panic!("应有 {block}"));
-        // 照真的放：带方块实体的才会有
-        edit(&mut self.w, &mut self.g.lv, |e| e.set(AT, id));
-        assert_eq!(self.w.block(AT.x, AT.y, AT.z), id, "前提：放上了 {block}");
-        let log = Capture::start();
-        let hit = BlockHit { pos: AT, normal: IVec3::Y, point: AT.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false };
-        self.g.act(Action::UseItemOn { hit }, &mut self.w);
-        said(&log.lines())
-    }
-}
-
-impl Drop for Table {
-    fn drop(&mut self) {
-        if !std::thread::panicking() {
-            self.g.lv.fire_world::<LevelUnload>(&Sight(&self.w), |level| LevelUnload { level });
-        }
-    }
-}
-
-impl Table {
-    /// 办排着的任务，离下一刻还有 `left`；返回模组说的话。
-    fn run(&mut self, left: Duration) -> Vec<String> {
-        let log = Capture::start();
-        self.g.run_mod_tasks(&mut self.w, Instant::now() + left);
-        said(&log.lines())
-    }
-}
 
 /// 离下一刻还早。
 const EARLY: Duration = Duration::from_secs(30);
