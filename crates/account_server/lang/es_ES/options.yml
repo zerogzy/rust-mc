@@ -101,6 +101,7 @@ general:
     hint: "Límite especificado en php.ini: :size"
   player_name_rule:
     title: Regla de nombre de jugador
+    game: 'Permitir letras de cualquier escritura, sin espacios (predeterminado)'
     official: Letras, números y guiones bajos (regla oficial de Mojang)
     cjk: Permitir Ideografías unificadas CJK
     utf8: Permitir todos los caracteres UTF-8 válidos (excluyendo espacios en blanco)

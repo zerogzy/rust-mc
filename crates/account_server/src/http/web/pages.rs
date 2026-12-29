@@ -433,6 +433,7 @@ const GENERAL: &[Form] = &[
         ("max_upload_file_size", Fill::Number),
         ("max_texture_width", Fill::Number),
         ("player_name_rule", Fill::Select(&[
+            ("game", "options.general.player_name_rule.game"),
             ("official", "options.general.player_name_rule.official"),
             ("cjk", "options.general.player_name_rule.cjk"),
             ("utf8", "options.general.player_name_rule.utf8"),

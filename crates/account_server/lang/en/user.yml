@@ -48,6 +48,7 @@ player:
   login-notice: Now you can log in with player names you owned instead email address.
 
   player-name-rule:
+    game: 'Player name may contain letters of any script, up to 16 characters, without spaces, invisible characters and §.'
     official: Player name may only contains letters, numbers and underscores.
     cjk: Player name may contains letters, numbers, underscores and CJK Unified Ideographs.
     utf8: Player name must be a UTF-8 string.

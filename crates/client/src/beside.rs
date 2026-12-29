@@ -7,7 +7,7 @@ use crate::camera::Controller;
 use crate::gui::menu::NewWorld;
 use crate::loading::{self, Cell};
 use crate::replica::{Replica, chunk, deliver, down};
-use crate::{App, hooks, paths, session, who};
+use crate::{App, hooks, paths, session};
 use ::game::Game;
 use ::game::access::Any;
 use glam::DVec3;
@@ -356,10 +356,9 @@ impl App {
         (around, cells)
     }
 
-    fn plan_beside(&self, new: Option<&NewWorld>, dir: Option<&str>) -> Result<Plan, String> {
+    fn plan_beside(&mut self, new: Option<&NewWorld>, dir: Option<&str>) -> Result<Plan, String> {
         let hooks = hooks::shared();
-        let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
-        let me = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
+        let me = self.me();
         let lan = Lan::new(self.lan_options());
         let (preset, settings) = self.args.world();
         let bench = self.args.bench.is_some();

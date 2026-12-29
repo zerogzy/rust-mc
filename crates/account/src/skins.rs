@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use protocol::{GameProfile, Uuid};
 
-use crate::login::Server;
+use crate::user::Server;
 use crate::textures::{SignatureState, SkinModel, Texture, Textures};
 
 /// 一张贴图的文件最多多大。

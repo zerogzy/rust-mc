@@ -278,3 +278,31 @@ fn bees_make_honey_and_sting() {
     }
     assert!(m.list.is_empty(), "还剩 {}", m.list.len());
 }
+
+/// 走着的时候头离身体最多 75 度（`BodyRotationControl.rotateHeadIfNecessary`），身体朝着走的方向。
+#[test]
+fn head_stays_on_the_body_while_walking() {
+    for k in [Kind::Cow, Kind::Sheep, Kind::Pig, Kind::Chicken, Kind::Wolf, Kind::Cat] {
+        let (v, mut m) = (Flat::default(), empty());
+        let e = env(at(0.5, 60.5));
+        m.spawn(k, at(0.5, 0.5), false, false);
+        // 背对着要去的地方（正西是 90 度）
+        let c = &mut m.list[0];
+        (c.yaw, c.yaw_o, c.head, c.head_o) = (-90.0, -90.0, -90.0, -90.0);
+        (c.goal, c.pace) = (Some(at(-9.5, 0.5)), 1.0);
+        let (mut turned, mut faced) = (0.0f32, false);
+        for t in 0..60 {
+            m.tick(&v, &e);
+            let c = &m.list[0];
+            let (step, off) = ((c.pos - c.old).with_y(0.0), wrap(c.head - c.yaw).abs());
+            if step.length() < 0.02 {
+                continue;
+            }
+            assert!(off <= 75.001, "{k:?} 第 {t} 刻头离身体 {off} 度");
+            turned = turned.max(wrap(c.yaw + 90.0).abs());
+            faced |= wrap(c.yaw - (-step.x).atan2(step.z).to_degrees() as f32).abs() < 5.0;
+        }
+        assert!(turned > 150.0, "前提：{k:?} 掉了头，只转了 {turned} 度");
+        assert!(faced, "{k:?} 的身体没有朝着走的方向");
+    }
+}

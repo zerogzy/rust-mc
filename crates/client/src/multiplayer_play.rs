@@ -8,6 +8,7 @@
 //! - `joined`：直接连接开着的服务器，进了它的世界、画出来了，截图。
 //! - `closed`：接着服务器关掉，截断开页。
 //! - `hud`（openspec 变更 net-scoreboard）：进了世界以后，服务器控制台设好侧边栏、血条、十几格宽的世界边界，截图。
+//! - `mobs`：进了世界以后，服务器放下几种动物，看它们掉头、走路，连拍（`herd_view.rs`）。
 //! - `pack`（openspec 变更 server-resource-pack）：直接连接要装资源包的服务器，截确认页。
 //! - `packed`：接着答应，下载、换上、进世界，地面是红的，截图。
 //! - `edit`：在列表页打开添加页，把「服务器资源包」换到启用，截图。
@@ -37,7 +38,7 @@ use crate::gui::menu::dialog::Answer;
 use crate::gui::menu::{Do, Field, Page};
 use crate::multiplayer::{Link, ListenLan};
 
-const VIEWS: [&str; 15] = ["pack", "packed", "edit", "add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud"];
+const VIEWS: [&str; 16] = ["mobs","pack", "packed", "edit", "add", "list", "delete", "direct", "connecting", "joined", "closed", "refused", "far", "sketch", "lan", "hud"];
 /// 看远处的两个：服务器给种子的，和不给的。
 const FAR: [&str; 2] = ["far", "sketch"];
 /// `hud` 视图里服务器控制台做的。
@@ -148,6 +149,8 @@ pub(crate) fn red_pack() -> Vec<u8> {
     z.finish().expect("写在内存里").into_inner()
 }
 
+type Job = Box<dyn FnOnce(&mut ::game::Game) + Send>;
+
 /// 在自己的线程上跑的专用服务器，和一个收了不回的端口。
 struct Host {
     dir: PathBuf,
@@ -156,6 +159,8 @@ struct Host {
     thread: Option<JoinHandle<()>>,
     /// 在服务器控制台打一行。
     console: Sender<String>,
+    /// 在服务器的线程上改它的世界，控制台做不到的用。
+    jobs: Sender<Job>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
     /// 放资源包的。
@@ -180,7 +185,7 @@ impl Host {
             "level-type=minecraft:flat".into()
         };
         // 两边装的东西一样，才给得了种子
-        let setup = if far { WorldSetup { hooks: crate::hooks::shared(), jar: crate::paths::jar(), ..WorldSetup::plain() } } else { WorldSetup::plain() };
+        let setup = if far || what == "mobs" { WorldSetup { hooks: crate::hooks::shared(), jar: crate::paths::jar(), ..WorldSetup::plain() } } else { WorldSetup::plain() };
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
         std::fs::create_dir_all(&dir).map_err(|e| error(&e))?;
@@ -197,19 +202,25 @@ impl Host {
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
+        let paced = what == "mobs";
+        let mut next = std::time::Instant::now();
         let (console, lines) = channel::<String>();
+        let (jobs, orders) = channel::<Job>();
         let thread = std::thread::spawn(move || {
             while !asked.load(Ordering::Relaxed) {
                 for line in lines.try_iter() {
                     println!("控制台 {line}：{}", server.execute_console(&line).join("；"));
                 }
+                orders.try_iter().for_each(|f| f(server.game_mut()));
                 server.tick();
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                // 看走路的要和真的一样一秒 20 刻，快了客户端一直在追
+                next = (next + Duration::from_millis(50)).max(std::time::Instant::now());
+                std::thread::sleep(if paced { next.saturating_duration_since(std::time::Instant::now()) } else { Duration::from_millis(20) });
             }
             server.halt();
         });
         let silent = UdpSocket::bind("127.0.0.1:0").map_err(|e| error(&e))?;
-        Ok(Host { dir, address, stop, thread: Some(thread), console, silent, announcer: None, _web: web })
+        Ok(Host { dir, address, stop, thread: Some(thread), console, jobs, silent, announcer: None, _web: web })
     }
 
     fn halt(&mut self) {
@@ -422,6 +433,25 @@ impl App {
             5 if view == "hud" => {
                 for line in HUD {
                     host.console.send(line.into()).map_err(|_| "服务器没了")?;
+                }
+            }
+            5 if view == "mobs" => {
+                for line in ["time set noon", "difficulty peaceful", "execute as @a at @s run tp @s 0.5 ~ 0.5 180 12"] {
+                    host.console.send(line.into()).map_err(|_| "服务器停了")?;
+                }
+            }
+            6 if view == "mobs" => {
+                let me = &self.camera.game.player;
+                if !me.on_ground || (me.pos.x - 0.5).abs() > 0.1 || (me.pos.z - 0.5).abs() > 0.1 || (me.x_rot - 12.0).abs() > 0.1 {
+                    return self.wait_link(|_| false);
+                }
+                let y = me.pos.y.round();
+                let tell = self.herd_start();
+                host.jobs.send(Box::new(move |g| crate::herd_view::place(g, y, &tell))).map_err(|_| "服务器停了")?;
+            }
+            7 if view == "mobs" => {
+                if !self.herd_step()? {
+                    return self.wait_link(|_| false);
                 }
             }
             // 走不同的通道，不保证先后，都到了才截

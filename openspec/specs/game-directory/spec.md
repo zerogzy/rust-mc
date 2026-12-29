@@ -2,7 +2,7 @@
 
 ## Purpose
 
-客户端从哪个目录读写玩家的东西、从哪里找程序自带的数据，让启动器能把程序和游戏目录放在任意位置，并把登录好的账号交给客户端。
+客户端从哪个目录读写玩家的东西、从哪里找程序自带的数据，让启动器能把程序和游戏目录放在任意位置，几份游戏目录可以共用一个程序。
 
 ## Requirements
 
@@ -13,7 +13,7 @@
 #### Scenario: 各种文件都在游戏目录里
 
 - **WHEN** 命令行带 `--game-dir <临时目录>`
-- **THEN** 存档、存档备份、设置、账号、服务器列表、光影预设、截图、调试文件、跑分报告、缓存、`mods`、`config`、`resourcepacks`、`shaderpacks` 的路径都在这个临时目录下，仓库的 `run` 下没有一处
+- **THEN** 存档、存档备份、设置、服务器列表、光影预设、截图、调试文件、跑分报告、缓存、`mods`、`config`、`resourcepacks`、`shaderpacks` 的路径都在这个临时目录下，仓库的 `run` 下没有一处
 
 #### Scenario: 不给参数
 
@@ -89,22 +89,3 @@ exe 所在目录里 `shaders` 和 `rules` 两个目录都有时，着色器和�
 
 - **WHEN** 命令行最后一个参数是 `--log`，或者它后面跟的是另一个以 `--` 开头的参数
 - **THEN** 解析返回错误，里面含有 `--log`
-
-### Requirement: 启动器交账号
-
-客户端启动时 SHALL 认启动器写在游戏目录里的 `account.json`。必须有的字段是 `server`、`serverName`、`username`、`accessToken`、`clientToken`、`skinDomains`（字符串数组）和 `profile`（`id`、`name`）；`skinKey`、`address`、`profile.textures`、`profile.signature` 可以没有。`profile.id` 带不带连字符都认。
-
-#### Scenario: 只有必须的字段
-
-- **WHEN** `account.json` 里只有必须的字段，`skinDomains` 是空数组，账号服务器认这个令牌
-- **THEN** 启动后是已登录，角色名和 UUID 是文件里的，进服务器时用文件里的令牌登记
-
-#### Scenario: 令牌换过
-
-- **WHEN** 文件里的令牌已经过期、还能刷新
-- **THEN** 客户端刷新后把新的 `accessToken` 写回 `account.json`，`clientToken` 不变，启动器下次能读到
-
-#### Scenario: 没有账号
-
-- **WHEN** 游戏目录里没有 `account.json`
-- **THEN** 启动后是没登录，没有报错，单人游戏能进

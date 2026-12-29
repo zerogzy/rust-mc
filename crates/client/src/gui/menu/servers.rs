@@ -362,16 +362,16 @@ pub(super) fn row_left(w: f32) -> f32 {
     (w / 2.0).floor() - (ROW / 2.0).floor()
 }
 
-/// 报给服务器的名字和设置；登录了账号的带上账号。
+/// 报给服务器的名字和设置；有账号的带上账号。
 pub(super) fn client_options(g: &Gui, o: &Options) -> protocol::ClientOptions {
-    let me = g.login.as_ref().map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), crate::who);
-    let signed_in = g.login.as_ref().is_some_and(|l| l.account().is_some());
-    let given = g.multiplayer.as_ref().and_then(|mp| mp.name.as_ref()).filter(|_| !signed_in);
+    let me = g.user.profile();
+    // 测试视图用别的名字联机
+    let given = g.multiplayer.as_ref().and_then(|mp| mp.name.as_ref()).filter(|_| !g.user.is_online());
     let mut c = protocol::ClientOptions::new(given.unwrap_or(&me.name));
-    if signed_in {
+    if given.is_none() {
         c.id = me.id;
     }
-    c.joiner = g.login.as_ref().and_then(|l| l.joiner()).map(|j| std::sync::Arc::new(j) as _);
+    c.joiner = g.user.joiner();
     c.information.language = o.language.clone();
     // 服务器按它和自己的视距里小的那个给区块
     c.information.view_distance = o.render_distance as u8;

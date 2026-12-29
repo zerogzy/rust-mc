@@ -67,8 +67,6 @@ pub enum Page {
     ResourcePacks,
     /// 问一句，是或否（ConfirmScreen）。
     Confirm,
-    /// 登录、选角色、退出（account-client）。
-    Account,
     /// 多人游戏的几页（multiplayer-screens）。
     Servers,
     Direct,
@@ -131,7 +129,6 @@ impl Page {
             PackOptions => "minecraft:menu/shaderpack_options",
             ResourcePacks => "minecraft:menu/resource_packs",
             Confirm => "minecraft:menu/confirm",
-            Account => "minecraft:menu/account",
             Servers => "minecraft:menu/join_multiplayer",
             Direct => "minecraft:menu/direct_join_server",
             AddServer | EditServer => "minecraft:menu/manage_server",
@@ -152,7 +149,7 @@ impl Page {
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
         let all = [
-            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account, Servers,
+            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Servers,
             Direct, AddServer, Debug,
         ];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
@@ -170,12 +167,8 @@ pub enum Field {
     /// 游戏规则页的搜索框、一条整数规则的框。
     RuleSearch,
     DebugSearch,
-Rule(Rule),
+    Rule(Rule),
     PackSearch,
-    /// 登录页的三个框。
-    Address,
-    Email,
-    Password,
     /// 服务器的名字、地址。
     ServerName,
     ServerIp,
@@ -251,14 +244,6 @@ pub enum Do {
     PackFolder,
     /// 确认界面的"是"。
     Yes,
-    SignIn,
-    /// 不等了。
-    CancelSignIn,
-    /// 选第几个角色。
-    Profile(usize),
-    SignOut,
-    /// 用浏览器打开账号站。
-    AccountSite,
     /// 对话框的第几个按钮、输入、正文里的文字和物品；标题旁边的提醒按钮。
     Dialog(u16),
     DialogInput(u16),
@@ -500,10 +485,6 @@ enum Drag {
     DialogArea(u16),
 }
 
-/// 账号服务器的地址、密码最长多少字。
-const ADDRESS_MAX: usize = 256;
-const PASSWORD_MAX: usize = 256;
-
 pub struct Menu {
     pub in_world: bool,
     pages: Vec<(Page, f32)>,
@@ -556,9 +537,6 @@ pub struct Menu {
     lang: usize,
     lang_search: Edit,
     debug_search: Edit,
-    address: Edit,
-    email: Edit,
-    password: Edit,
     server_name: Edit,
     server_ip: Edit,
     /// 添加、编辑页上选的。
@@ -675,9 +653,6 @@ impl Menu {
             lang: 0,
             lang_search: Edit::new("", 50),
             debug_search: Edit::new("", 32),
-            address: Edit::new("", ADDRESS_MAX),
-            email: Edit::new("", 100),
-            password: Edit::secret(PASSWORD_MAX),
             server_name: Edit::new("", servers::SERVER_NAME_MAX),
             server_ip: Edit::new("", servers::IP_MAX),
             server_packs: Default::default(),
@@ -811,12 +786,6 @@ impl Menu {
             }
             Page::Sound => self.devices = audio::Audio::devices(),
             Page::Servers | Page::Direct | Page::AddServer | Page::EditServer => self.opening = Some(p),
-            Page::Account => {
-                let (address, email) = g.login.as_ref().map_or(("", ""), |l| (l.address.as_str(), l.username.as_str()));
-                (self.address, self.email) = (Edit::new(address, ADDRESS_MAX), Edit::new(email, 100));
-                self.password = Edit::secret(PASSWORD_MAX);
-                self.focus = Some(Do::Field(if address.is_empty() { Field::Address } else { Field::Password }));
-            }
             Page::Language => {
                 self.langs = g.languages();
                 self.lang = self.langs.iter().position(|l| l.0 == o.language).unwrap_or(0);
@@ -826,18 +795,6 @@ impl Menu {
             }
             _ => {}
         }
-    }
-
-    /// 账号站的网页：登录着的是它自己说的首页，没登录是填的地址。只认网址，别的不交给系统打开。
-    fn account_site(&self, g: &Gui) -> Option<String> {
-        let l = g.login.as_ref()?;
-        let typed = || account::Api::at_root(&self.address.text()).ok().map(|a| a.root().to_owned());
-        let site = match l.server().filter(|_| l.account().is_some()) {
-            Some(s) => s.1.homepage.clone().unwrap_or_else(|| s.0.root().to_owned()),
-            None => l.account().map(|a| a.root().to_owned()).or_else(typed)?,
-        };
-        let known = site.starts_with("https://") || site.starts_with("http://");
-        (known && !site.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')).then_some(site)
     }
 
     fn new_world(&mut self, g: &Gui, o: &Options) {
@@ -966,9 +923,6 @@ impl Menu {
             Field::RuleSearch => &mut self.rules.as_mut().expect("规则页开着").search,
             Field::Rule(r) => self.rules.as_mut().and_then(|p| p.edit(r)).expect("每条整数规则都有框"),
             Field::PackSearch => &mut self.pack_search,
-            Field::Address => &mut self.address,
-            Field::Email => &mut self.email,
-            Field::Password => &mut self.password,
             Field::ServerName => &mut self.server_name,
             Field::ServerIp => &mut self.server_ip,
             Field::Port => &mut self.port,
@@ -1563,11 +1517,6 @@ impl Menu {
                     // 搜索框里按回车没事做；起名字时回车 = 确定
                     Kind::Edit(Field::Name) if self.page() == Page::Create => self.press(g, o, Do::Create),
                     Kind::Edit(Field::Name) if !self.name.text().trim().is_empty() => self.press(g, o, Do::SaveName),
-                    Kind::Edit(Field::Address | Field::Email | Field::Password) => {
-                        if self.widgets.iter().any(|w| w.id == Do::SignIn && w.active) {
-                            self.press(g, o, Do::SignIn);
-                        }
-                    }
                     Kind::Edit(Field::ServerIp) => {
                         if let Some(id) = self.server_enter() {
                             self.press(g, o, id);
@@ -1682,7 +1631,6 @@ impl Menu {
                         }
                     }
                     Page::Confirm => self.asking = None,
-                    Page::Account => self.password = Edit::secret(PASSWORD_MAX),
                     _ => {}
                 }
                 self.pages.pop();
@@ -1749,34 +1697,6 @@ impl Menu {
                 }
             }
             Do::Yes => self.agreed(g),
-            Do::SignIn => {
-                let password = account::Secret::new(self.password.text());
-                if let Some(l) = &mut g.login {
-                    l.sign_in(&self.address.text(), &self.email.text(), password);
-                }
-            }
-            Do::CancelSignIn => {
-                if let Some(l) = &mut g.login {
-                    l.cancel();
-                }
-            }
-            Do::Profile(i) => {
-                if let Some(l) = &mut g.login {
-                    l.choose(i);
-                }
-            }
-            Do::SignOut => {
-                if let Some(l) = &mut g.login {
-                    l.sign_out();
-                }
-                (self.address, self.email) = (Edit::new("", ADDRESS_MAX), Edit::new("", 100));
-                self.focus = Some(Do::Field(Field::Address));
-            }
-            Do::AccountSite => {
-                if let Some(url) = self.account_site(g) {
-                    self.cmds.push(Cmd::OpenUrl(url));
-                }
-            }
             Do::Server(_)
             | Do::Lan(_)
             | Do::JoinServer
