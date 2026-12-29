@@ -37,6 +37,13 @@ pub(super) struct State {
     is_sheared: bool,
 }
 
+impl State {
+    /// 空着手、没穿东西的，只有挥手。
+    pub(super) fn bare(m: &Mob, pt: f32) -> Self {
+        Self { swing_animation: swing_animation(m, pt), ..Self::default() }
+    }
+}
+
 /// `HumanoidModel.createMesh(new CubeDeformation(g), 0)`；`limb` 是手脚的粗细和偏移照谁的。
 fn create_mesh(style: Style, g: f32) -> MeshDefinition {
     let mut mesh = MeshDefinition::new();
