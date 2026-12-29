@@ -92,6 +92,12 @@ public final class Native {
     // ---- 世界（只在回调里） ----
     public static native int getBlock(int x, int y, int z);
 
+    /** 一个区段的 4096 格，下标是 y*256 + z*16 + x；坐标是区段的。 */
+    static native int[] section(int x, int y, int z);
+
+    /** 这条线程现在是不是在引擎的回调里。哪条线程都可以问。 */
+    static native boolean inside();
+
     /** Level.setBlock。只读的回调（updateShape、getStateForPlacement）里返回 false，写一条警告。 */
     public static native boolean setBlock(int x, int y, int z, int state, int flags);
 

@@ -47,6 +47,7 @@ public class ThreadsMod {
     }
 
     public ThreadsMod(IEventBus modBus) {
+        Worlds.register(modBus);
         modBus.addListener((RegisterPayloadHandlersEvent e) -> e.registrar("1").playToClient(Ask.TYPE, Ask.CODEC));
         modBus.addListener((RegisterClientPayloadHandlersEvent e) -> e.register(Ask.TYPE, (p, context) -> who("client")));
         IEventBus bus = NeoForge.EVENT_BUS;
@@ -67,6 +68,7 @@ public class ThreadsMod {
             sayTicks();
         } else {
             Tasks.click(b, e.getPos(), e.getEntity());
+            Worlds.click(b, e.getLevel(), e.getPos());
         }
     }
 

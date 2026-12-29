@@ -152,6 +152,8 @@ pub fn methods() -> Vec<NativeMethod> {
         method("isRainingAt", "(III)Z", is_raining_at as *mut c_void),
         method("levelEvent", "(IIIII)V", level_event as *mut c_void),
         method("clientSide", "()Z", client_side as *mut c_void),
+        method("section", "(III)[I", section as *mut c_void),
+        method("inside", "()Z", inside as *mut c_void),
         method("gameTime", "()J", game_time as *mut c_void),
         method("nextInt", "(I)I", next_int as *mut c_void),
         method("nextFloat", "()F", next_float as *mut c_void),
@@ -476,6 +478,20 @@ extern "system" fn get_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jin
             None => context::with(|w| w.get(p).map(|s| s as jint)),
         }
     })
+}
+
+/// 一个区段的 4096 格，给模组自己的线程成片地读（openspec 变更 bridge-threading，design.md D4）。
+extern "system" fn section<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> JIntArray<'a> {
+    guard_obj(&mut env, |env| {
+        let base = IVec3::new(x, y, z) * 16;
+        let cells = context::with(|w| (0..4096).map(|i| w.get(base + IVec3::new(i & 15, i >> 8, i >> 4 & 15)).map(|s| s as i32)).collect::<Result<Vec<_>, _>>())?;
+        int_array(env, &cells)
+    })
+}
+
+/// 这条线程现在是不是在引擎的回调里。
+extern "system" fn inside<'a>(_: Env<'a>, _: Class<'a>) -> jboolean {
+    (context::active() || crate::mob::active()) as jboolean
 }
 
 extern "system" fn set_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, flags: jint) -> jboolean {

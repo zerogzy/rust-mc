@@ -29,11 +29,14 @@ public final class Threads {
     /** 这条线程上打开了世界，以后走刻的就是它。 */
     static void serverHere() {
         MinecraftServer.INSTANCE.rmcRunOn(Thread.currentThread());
+        // 上一个世界的刻数可能正好一样，别的线程手里的区段要作废
+        Far.changed();
     }
 
     /** 世界关了。 */
     static void serverGone() {
         MinecraftServer.INSTANCE.rmcStop();
+        Far.stopped();
     }
 
     /** 办服务端排在最前面的一件，离下一刻还有 left 纳秒。返回：1 办了，2 还有排着的，可以都有。 */

@@ -8,8 +8,8 @@
 mod common;
 
 use common::{Started, TURN, copy_test_jar, count_lines, in_child, options, said, shared, start_with, subdir};
-use game::access::{EditWorld, Sight};
-use game::{Action, Game, NoHost};
+use game::access::{EditWorld, Sight, edit};
+use game::{Action, Game, NoHost, PlayerAct};
 use glam::{DVec3, IVec3};
 use jvmbridge::{Role, set_role};
 use sim::Blocks;
@@ -17,7 +17,7 @@ use sim::collide::BlockHit;
 use sim::commands::Me;
 use sim::hooks::{LevelLoad, LevelUnload};
 use sim::player::GameMode;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
@@ -77,7 +77,9 @@ impl Table {
     /// 在 [`AT`] 放 `block`，空手右键它一次，返回模组说的话。
     fn ask(&mut self, block: &str) -> Vec<String> {
         let id = world::id_of(block).unwrap_or_else(|| panic!("应有 {block}"));
-        self.w.apply(&[(AT.to_array(), id)]);
+        // 照真的放：带方块实体的才会有
+        edit(&mut self.w, &mut self.g.lv, |e| e.set(AT, id));
+        assert_eq!(self.w.block(AT.x, AT.y, AT.z), id, "前提：放上了 {block}");
         let log = Capture::start();
         let hit = BlockHit { pos: AT, normal: IVec3::Y, point: AT.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false };
         self.g.act(Action::UseItemOn { hit }, &mut self.w);
@@ -286,6 +288,149 @@ fn an_empty_queue_stays_out_of_java() {
     let before = jvmbridge::upcalls();
     assert_eq!(t.run(EARLY), ["stone false true"]);
     assert!(jvmbridge::upcalls() > before);
+}
+
+// ---------------- 别的线程碰世界 ----------------
+
+impl Table {
+    /// 像主循环那样走：走一刻，两刻之间办任务，到模组说了一句以 `head` 开头的话为止。返回那句话和走了几刻。
+    /// 一刻 50 毫秒，和真的一样。
+    fn until(&mut self, log: &Capture, head: &str) -> (String, u32) {
+        let end = Instant::now() + Duration::from_secs(60);
+        for n in 1.. {
+            let next = Instant::now() + Duration::from_millis(50);
+            self.ticks(1);
+            while Instant::now() < next {
+                self.g.run_mod_tasks(&mut self.w, next);
+                std::thread::yield_now();
+            }
+            if let Some(s) = said(&log.lines()).into_iter().find(|s| s.starts_with(head)) {
+                return (s, n);
+            }
+            assert!(Instant::now() < end, "60 秒还没说 {head}：{:#?}", log.lines());
+        }
+        unreachable!()
+    }
+}
+
+fn set(t: &mut Table, p: IVec3, block: &str) {
+    let id = world::id_of(block).unwrap_or_else(|| panic!("应有 {block}"));
+    t.w.apply(&[(p.to_array(), id)]);
+}
+
+// compat-bridge-threads / 别的线程读写世界 / 后台线程读方块
+#[test]
+fn a_background_thread_reads_a_block() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    set(&mut t, AT + IVec3::Y, "gold_block");
+    let log = Capture::start();
+    t.ask("rmc_test_threads:read");
+    let (got, ticks) = t.until(&log, "read");
+    assert_eq!(got, "read true");
+    assert!(ticks <= 3, "用了 {ticks} 刻");
+}
+
+// compat-bridge-threads / 别的线程读写世界 / 后台线程问方块实体
+#[test]
+fn a_mod_thread_gets_no_block_entity() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    assert_eq!(t.ask("rmc_test_threads:shelf"), ["shelf own=null here=Shelf"]);
+}
+
+// compat-bridge-threads / 别的线程读写世界 / 边走刻边读写
+#[test]
+fn mod_threads_write_while_the_world_ticks() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("rmc_test_threads:churn");
+    // 玩家在旁边挖：创造模式一下一格
+    t.g.player.mode = GameMode::Creative;
+    let dug: Vec<IVec3> = (0..3).map(|i| IVec3::new(i, 63, 1)).collect();
+    for &pos in &dug {
+        t.g.act(Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction: IVec3::Y }, &mut t.w);
+        t.g.act(Action::PlayerAction { action: PlayerAct::AbortDestroyBlock, pos, direction: IVec3::Y }, &mut t.w);
+        t.ticks(6);
+        t.run(Duration::from_millis(1));
+    }
+    assert_eq!(t.until(&log, "churn").0, "churn 1000 0 0");
+    for column in [4, 8, 12, 16] {
+        for up in 1..=10 {
+            let p = AT + IVec3::new(column, up, 0);
+            assert_eq!(t.w.block(p.x, p.y, p.z), AIR, "{p}");
+        }
+    }
+    for p in dug {
+        assert_eq!(t.w.block(p.x, p.y, p.z), AIR, "玩家挖的 {p}");
+    }
+}
+
+// compat-bridge-threads / 别的线程大片地读 / 找矿
+#[test]
+fn a_mod_thread_scans_for_ore() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let from = AT + IVec3::new(16, 0, 16);
+    let gold: HashSet<IVec3> = (0..100).map(|i| from + IVec3::new(i * 37 % 64, i * 23 % 64, (i * 11 + i / 64) % 64)).collect();
+    assert_eq!(gold.len(), 100, "前提：100 格各不相同");
+    for &p in &gold {
+        set(&mut t, p, "gold_block");
+    }
+    let log = Capture::start();
+    let start = Instant::now();
+    t.ask("rmc_test_threads:ore");
+    let (got, ticks) = t.until(&log, "ore");
+    println!("找矿用了 {ticks} 刻，{:?}", start.elapsed());
+    assert_eq!(got, "ore 100");
+    assert!(ticks <= 100, "用了 {ticks} 刻");
+}
+
+// compat-bridge-threads / 别的线程大片地读（没有单独的场景，需求里写着"读到的 SHALL 是这一刻或上一刻世界里的样子"）：
+// 换了世界，刻数正好一样，同一条线程也不能还拿着上一个世界的区段
+#[test]
+fn a_new_world_drops_the_old_sections() {
+    let (s, _g) = shared(MOD);
+    for gold in [true, false] {
+        let mut t = Table::new(s);
+        if gold {
+            set(&mut t, AT + IVec3::Y, "gold_block");
+        }
+        let log = Capture::start();
+        t.ask("rmc_test_threads:keep");
+        // 一刻也不走，刻数就不会变
+        let end = Instant::now() + Duration::from_secs(60);
+        while said(&log.lines()).is_empty() {
+            assert!(Instant::now() < end, "60 秒没有答");
+            t.run(EARLY);
+            std::thread::yield_now();
+        }
+        assert_eq!(said(&log.lines()), [format!("keep {gold}")]);
+    }
+}
+
+// compat-bridge-threads / 互相等住要说出来 / 回调里等后台线程
+#[test]
+fn waiting_for_each_other_is_reported() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    assert_eq!(t.ask("rmc_test_threads:stuck"), ["stuck TimeoutException"]);
+    assert_eq!(count_lines(&log.lines(), &["等了 5 秒", "Worker-Main-", "rmctest.threads.Worlds"]), 1, "{:#?}", log.lines());
+    assert_eq!(t.until(&log, "later").0, "later true", "世界接着走，后台线程也等到了");
+}
+
+// ---------------- 后台线程池 ----------------
+
+// compat-bridge-threads / 后台线程池 / 名字和个数
+#[test]
+fn the_background_pools_look_like_vanilla() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("rmc_test_threads:pool");
+    assert_eq!(t.until(&log, "pool").0, "pool true []");
 }
 
 // ---------------- 客户端的任务队列 ----------------
