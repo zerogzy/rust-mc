@@ -199,7 +199,7 @@ fn drawn_bows_show_on_others() {
     installed(here!("drawn_bows_show_on_others"), || {
         // 弓的第 k 个模型有 k + 1 个面：数顶点就知道画的是哪一个
         let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过弓").names().to_vec();
-        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2"].map(|n| format!("minecraft:item/{n}")));
+        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2", "potion", "splash_potion", "lingering_potion", "tipped_arrow"].map(|n| format!("minecraft:item/{n}")));
         world::visual::set_modded(names);
         let mut v = world::visual::fallback();
         let q = v.quads.len() as u32;
@@ -607,6 +607,142 @@ fn monsters_nearby_keep_you_awake() {
             assert_eq!(g.out.iter().any(|o| matches!(o, Out::Say("block.minecraft.bed.not_safe", _))), !sleeps, "{what}");
             assert_eq!(g.spawn.map(|s| s.0), Some(bed), "{what}：重生点照样改");
         }
+    });
+}
+
+/// 装着这种药水的一个物品。
+fn filled(item: &str, potion: &str) -> sim::item::Stack {
+    let id = world::blocks::reg().item(item).unwrap_or_else(|| panic!("没有物品 {item}"));
+    modapi::Potion::parse(&format!("minecraft:{potion}")).unwrap_or_else(|| panic!("没有药水 {potion}")).stack(id, 1)
+}
+
+/// 界面里物品那 45 格从头滚到尾，一共摆了哪些。
+fn creative_page(tab: usize) -> Vec<sim::item::Stack> {
+    creative_grid(crate::gui::screen::Tab::Items(tab), "")
+}
+
+/// 这一页（搜索页带着搜索词）从头滚到尾摆了哪些。
+fn creative_grid(tab: crate::gui::screen::Tab, search: &str) -> Vec<sim::item::Stack> {
+    use crate::gui::Gui;
+    use crate::gui::canvas::Canvas;
+    use crate::gui::screen::{Screen, SlotRef};
+    let game = game::Game::new(DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative);
+    let mut gui = Gui::new(None, None, "zh_cn");
+    gui.size = (640.0, 360.0);
+    let mut sc = Screen::open(true, tab, gui.size, &[[false; 2]; 4]);
+    sc.search = search.into();
+    let mut cv = Canvas::new(1.0, gui.atlas.white);
+    sc.draw(&mut gui, &mut cv, &game, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+    let shown = |sc: &Screen| -> Vec<Option<sim::item::Stack>> {
+        (0..45)
+            .map(|k| {
+                let (x, y) = sc.center_of(SlotRef::Grid(k)).expect("物品页有 45 格");
+                sc.under(&game.inv, x, y)
+            })
+            .collect()
+    };
+    let mut now = shown(&sc);
+    let mut all = now.clone();
+    // 滚一格正好下移一行，每次只多出最后一行；滚到底就不动了
+    for _ in 0..1000 {
+        sc.wheel(0.0, 0.0, -1.0);
+        let next = shown(&sc);
+        if next == now {
+            return all.into_iter().flatten().collect();
+        }
+        assert_eq!(next[..36], now[9..], "前提：滚一格下移一行");
+        all.extend(&next[36..]);
+        now = next;
+    }
+    panic!("滚不到底");
+}
+
+// vanilla-extra-potions / 药水和物品 / 创造模式物品栏
+#[test]
+fn creative_screen_shows_every_potion() {
+    installed(here!("creative_screen_shows_every_potion"), || {
+        let potions: Vec<_> = modapi::alchemy::all().collect();
+        assert_eq!(potions.len(), 46, "前提：登记了 46 种");
+        // 食物与饮品是第 7 页，战斗用品是第 6 页
+        for (tab, items) in [(7, &["potion", "splash_potion", "lingering_potion"][..]), (6, &["tipped_arrow"])] {
+            let page = creative_page(tab);
+            let got: Vec<_> = page.iter().filter(|s| modapi::PotionContents::of(s).is_some()).map(|s| (s.name(), modapi::PotionContents::of(s).and_then(|c| c.potion))).collect();
+            let want: Vec<_> = items.iter().flat_map(|&i| potions.iter().map(move |&p| (i, Some(p)))).collect();
+            assert_eq!(got.len(), 46 * items.len(), "第 {tab} 页摆了几样");
+            assert_eq!(got, want, "第 {tab} 页的次序");
+        }
+        // 搜索看每一叠自己的名字和提示文字；没有语言文件时名字就是键：长效的和普通的都叫 …effect.leaping
+        let found = creative_grid(crate::gui::screen::Tab::Search, "effect.leaping");
+        let of = |i: &str| found.iter().filter(|s| s.name() == i).filter_map(|s| modapi::PotionContents::of(s)?.potion).map(|p| p.get().id.as_str().to_owned()).collect::<Vec<_>>();
+        for i in ["potion", "splash_potion", "lingering_potion", "tipped_arrow"] {
+            assert_eq!(of(i), ["minecraft:leaping", "minecraft:long_leaping", "minecraft:strong_leaping"], "{i}");
+        }
+        assert_eq!(found.len(), 12, "没有别的：{:?}", found.iter().map(|s| s.name()).collect::<Vec<_>>());
+    });
+}
+
+// vanilla-extra-potions / 药水随存档和联机 / 存了再读
+#[test]
+fn saved_potions_come_back_the_same() {
+    installed(here!("saved_potions_come_back_the_same"), || {
+        use game::inventory::Inventory;
+        use modapi::{MobEffectInstance, PotionContents};
+        use server::world::save::PlayerData;
+        use sim::vitals::Effect;
+        let plain = filled("potion", "long_night_vision");
+        let want = PotionContents {
+            potion: modapi::Potion::parse("minecraft:healing"),
+            custom_color: Some(0x12_3456),
+            custom_effects: vec![
+                MobEffectInstance::new(Effect::Speed, 200, 1),
+                MobEffectInstance::new(Effect::parse("minecraft:oozing").expect("有渗浆"), 300, 0).visible(false).show_icon(false),
+            ],
+            custom_name: None,
+        };
+        let mut custom = filled("potion", "water");
+        want.put(&mut custom);
+        let mut inv = Inventory { items: [None; 36], ..Default::default() };
+        (inv.items[3], inv.items[20]) = (Some(plain), Some(custom));
+        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        let text = serde_json::to_string(&PlayerData::capture(&p, &inv)).unwrap();
+        // 存的是写法，不是这次开游戏的编号
+        assert!(text.contains("minecraft:long_night_vision") && text.contains("minecraft:oozing"), "{text}");
+        let mut back = Inventory { items: [None; 36], ..Default::default() };
+        let rest = serde_json::from_str::<PlayerData>(&text).unwrap().restore(&mut back);
+        assert!(rest.is_empty());
+        assert_eq!(back.items, inv.items);
+        let of = |k: usize| PotionContents::of(&back.items[k].expect("还在")).expect("有药水内容").clone();
+        assert_eq!(of(3), PotionContents { potion: modapi::Potion::parse("minecraft:long_night_vision"), ..Default::default() });
+        assert_eq!(of(20), want);
+    });
+}
+
+// vanilla-extra-potions / 药水随存档和联机 / 联机（手里的；需求正文：地上的、颜色一样）
+#[test]
+fn others_see_the_same_potion() {
+    use crate::scenario_player_attachments::Party;
+    installed(here!("others_see_the_same_potion"), || {
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let held = filled("potion", "healing");
+        let mut p = Party::new(&[m]);
+        p.enter("Alice", 0);
+        p.enter("Bob", 4);
+        p.there("Alice", |g| {
+            g.inv.items = [None; 36];
+            (g.inv.items[0], g.inv.selected) = (Some(held), 0);
+        });
+        let same = |s: &sim::item::Stack| {
+            s.name() == "potion" && modapi::PotionContents::of(s).is_some_and(|c| c.is("minecraft:healing") && c.color() == 0xF8_2423)
+        };
+        let alice = protocol::Uuid::offline_player("Alice");
+        p.wait("Bob 看见 Alice 手里的治疗药水", |p| {
+            let people = p.client("Bob").c.replica.entities.people.list();
+            people.iter().find(|x| x.uuid == alice).and_then(|x| x.inv.selected_stack()).is_some_and(|s| same(&s))
+        });
+        // 等 Alice 自己也拿着，再丢到地上
+        p.wait("Alice 手里有了", |p| p.client("Alice").c.game.inv.selected_stack().is_some_and(|s| same(&s)));
+        p.client("Alice").act(game::Action::PlayerAction { action: game::PlayerAct::DropItem, pos: glam::IVec3::ZERO, direction: glam::IVec3::ZERO });
+        p.wait("Bob 看见地上的治疗药水", |p| p.client("Bob").c.replica.entities.drops().iter().any(|d| same(&d.stack)));
     });
 }
 

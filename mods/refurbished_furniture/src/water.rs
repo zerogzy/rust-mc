@@ -83,11 +83,11 @@ pub fn use_tank(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: Hit) -> Interactio
         }
     }
     let room = |f: u8| fluid == 0 || fluid == f;
-    // 原版的药水还没有，装着农夫琐事2 时用它的水瓶
-    let water_bottle = "farmers_dislikes:water_bottle";
+    // 给出去的空名字是水瓶（有没有药水不一样，见 `modapi::water_bottle`）
+    let water_bottle = "";
     let swap = match held(c).map_or("", |s| s.name()) {
         "glass_bottle" if fluid == WATER && amount >= BUCKET => Some((WATER, amount - BUCKET, water_bottle, "item.bottle.fill")),
-        n if n == water_bottle && room(WATER) && amount < max => Some((WATER, (amount + BUCKET).min(max), "glass_bottle", "item.bottle.empty")),
+        _ if held(c).is_some_and(|s| modapi::is_water_bottle(&s)) && room(WATER) && amount < max => Some((WATER, (amount + BUCKET).min(max), "glass_bottle", "item.bottle.empty")),
         "water_bucket" if room(WATER) && max - amount >= BUCKET => Some((WATER, amount + BUCKET, "bucket", "item.bucket.empty")),
         "lava_bucket" if room(LAVA) && max - amount >= BUCKET => Some((LAVA, amount + BUCKET, "bucket", "item.bucket.empty_lava")),
         "bucket" if amount >= BUCKET && fluid == WATER => Some((WATER, amount - BUCKET, "water_bucket", "item.bucket.fill")),
@@ -97,7 +97,7 @@ pub fn use_tank(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: Hit) -> Interactio
     };
     if let Some((fluid, amount, give, sound)) = swap {
         fill(c, tank, fluid, amount);
-        trade(c, Stack::named(give, 1));
+        trade(c, if give == water_bottle { modapi::water_bottle() } else { Stack::named(give, 1) });
         c.edits().lv.sound(p, sound, 1.0, 1.0);
         return done;
     }

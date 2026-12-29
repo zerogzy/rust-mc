@@ -107,9 +107,9 @@ fn contents(c: &mut BlockCtx, p: IVec3, id: BlockId) -> Vec<Stack> {
     }
 }
 
-/// 水瓶：引擎里用的是这一个。
+/// 水瓶：装着原版扩展模组时是原版的，没装时是农夫琐事2 的。
 pub fn water_bottle() -> Slot {
-    Stack::named("farmers_dislikes:water_bottle", 1)
+    modapi::water_bottle()
 }
 
 /// DrinkBlockItem.useOn → tryIncreaseCount：点同一种酒、还没摆满就加一瓶。

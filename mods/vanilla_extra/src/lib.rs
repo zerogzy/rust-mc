@@ -19,6 +19,7 @@ pub mod fish;
 pub mod husk;
 pub mod items;
 pub mod polar_bear;
+pub mod potions;
 pub mod skeleton;
 pub mod skeletons;
 pub mod slime;
@@ -37,7 +38,10 @@ pub const ID: &str = "vanilla_extra";
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         let bow = items::register(r);
+        let potions = potions::register(r);
         armor::register(r);
+        // 战斗用品页的末尾是药箭（CreativeModeTabs）
+        r.combat_tab_accept(potions.tipped_arrow);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
             polar_bear: polar_bear::register(r),
@@ -60,6 +64,7 @@ pub fn init(r: &mut Registrar) {
             zombie_villager: zombie_villager::register(r),
         };
         client::register(r, bow, &keys);
+        client::potion::register(r, &potions);
     });
 }
 

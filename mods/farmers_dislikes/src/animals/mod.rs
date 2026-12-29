@@ -17,7 +17,7 @@ mod spawn;
 use crate::util::*;
 use crate::{blocks, tips};
 use modapi::{
-    Act, AnimalExt, AttachKey, AttachmentType, BlockId, Cmd, DVec3, EntityKey, Herd, IVec3, Kind, Level, Mob, MobSnap, Moment, Registrar, Stack, Used, Watcher as Env, food, mob_flag as flag, reg,
+    Act, AnimalExt, AttachKey, AttachmentType, BlockId, Cmd, DVec3, EntityKey, Herd, IVec3, Kind, Level, Mob, MobSnap, Moment, Registrar, Stack, Used, Watcher as Env, is_food, mob_flag as flag, reg,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -239,7 +239,7 @@ pub fn freed(pos: DVec3, food: u16, health: f32) -> Cmd {
 
 /// 老鼠吃的：能吃的东西，还有皮革、马鞍、书本纸张这些。
 fn rat_food(name: &str) -> bool {
-    food(name).is_some() && !name.contains("_bucket") && name != "farmers_dislikes:water_bottle"
+    is_food(name) && !name.contains("_bucket") && name != "farmers_dislikes:water_bottle"
         || matches!(name, "leather" | "rabbit_hide" | "saddle" | "item_frame" | "glow_item_frame" | "paper" | "book" | "writable_book" | "written_book")
 }
 
