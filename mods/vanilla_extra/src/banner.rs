@@ -299,7 +299,7 @@ pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
         items.push(item);
     }
     // 原版没有格子；引擎最少 9 格，不当容器就谁也碰不到（design.md D1）
-    r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item));
+    r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item).renders_block());
     for (name, rarity) in PATTERN_ITEMS {
         let item = r.item(&format!("{name}_banner_pattern"), ItemProps::of().stacks_to(1).rarity(rarity));
         r.vanilla_tab_accept("ingredients", item);

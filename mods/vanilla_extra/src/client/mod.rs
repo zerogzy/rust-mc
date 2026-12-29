@@ -2,6 +2,7 @@
 
 pub mod armor;
 pub mod arrow;
+pub mod banner;
 pub mod bat;
 pub mod bow;
 pub mod creeper;
@@ -49,9 +50,10 @@ pub struct Keys {
     pub zombie_villager: EntityKey,
 }
 
-pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
+pub fn register(r: &mut Registrar, bow: ItemKey, banners: &[ItemKey], k: &Keys) {
     armor::register(r);
     arrow::register(r);
+    banner::register(r, banners);
     bat::register(r, k.bat);
     bow::register(r, bow);
     creeper::register(r, k.creeper);

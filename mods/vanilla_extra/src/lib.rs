@@ -39,7 +39,7 @@ pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         let bow = items::register(r);
         armor::register(r);
-        banner::register(r);
+        let banners = banner::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
             polar_bear: polar_bear::register(r),
@@ -61,7 +61,7 @@ pub fn init(r: &mut Registrar) {
             zombie: zombie::register(r),
             zombie_villager: zombie_villager::register(r),
         };
-        client::register(r, bow, &keys);
+        client::register(r, bow, &banners, &keys);
     });
 }
 

@@ -40,6 +40,7 @@ mod script_play;
 mod herd_view;
 mod camera;
 mod far;
+mod cloth;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -1976,6 +1977,9 @@ impl App {
             *r = world::lod::radius(base, l as u32);
         }
         let (cam_pos, camera) = self.camera.camera(&WorldView(&self.streamer));
+        if let Some(g) = self.gui.as_mut() {
+            cloth::begin(&mut g.atlas);
+        }
         let mut entities = blockitem::Verts::default();
         let eye_light = {
             let (s, b) = self.streamer.light_at(cam_pos.x.floor() as i32, cam_pos.y.floor() as i32, cam_pos.z.floor() as i32);
@@ -2004,7 +2008,7 @@ impl App {
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
-                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.drawn(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
                 let unseen = self.camera.unseen();
@@ -4303,6 +4307,7 @@ impl App {
                     let mut l = frame_level!(g);
                     out.map = modframe::fire::<modapi::client::frame::RenderFramePost>(bus, l.as_mut().map(|l| l as _), dt, covered);
                 }
+                cloth::flush(&mut g.atlas);
                 (out.verts, out.uploads) = (cv.verts, g.atlas.take_uploads());
                 out
             }

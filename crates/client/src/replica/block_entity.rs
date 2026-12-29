@@ -30,6 +30,26 @@ pub struct BlockEntities {
     shown: Option<Set<IVec3>>,
     /// 抄过以后又变了的。没抄着时不记。
     dirty: Set<IVec3>,
+    /// 每列里只由渲染器画的方块（旗帜）在哪，列到的时候找一遍：生成的结构里的没有数据，服务端不发，
+    /// 照默认的画（vanilla-extra-banners design.md D2）。
+    bare: Map<(i32, i32), Vec<IVec3>>,
+}
+
+/// 没有数据的方块实体。
+static BLANK: std::sync::LazyLock<BlockEntity> = std::sync::LazyLock::new(BlockEntity::default);
+
+/// 这一列里只由渲染器画的方块。先看每个区段的调色板，绝大多数区段看到这就完了。
+fn drawn_by_renderer((cx, cz): (i32, i32), c: &world::Column) -> Vec<IVec3> {
+    let mut out = Vec::new();
+    for (i, s) in c.sections.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))) {
+        if !s.palette().iter().any(|&id| sim::block_entity::renders_block(id)) {
+            continue;
+        }
+        let low = IVec3::new(cx * 16, c.height.min_y() + i as i32 * 16, cz * 16);
+        let at = |i: usize| low + IVec3::new((i & 15) as i32, (i >> 8) as i32, (i >> 4 & 15) as i32);
+        out.extend(s.iter().enumerate().filter(|(_, id)| sim::block_entity::renders_block(**id)).map(|(i, _)| at(i)));
+    }
+    out
 }
 
 fn fits(chunks: &impl Columns, p: IVec3, block: BlockId) -> bool {
@@ -46,9 +66,16 @@ impl BlockEntities {
         self.map.iter().filter(|(_, h)| h.fits).map(|(p, h)| (*p, &*h.data))
     }
 
+    /// 要画的：[`Self::iter`] 的，加上没有数据、只由渲染器画的。后一种那格可能已经换了方块，画的时候照现在的方块看。
+    pub fn drawn(&self) -> impl Iterator<Item = (IVec3, &BlockEntity)> {
+        let bare = self.bare.values().flatten().filter(|p| self.get(**p).is_none());
+        self.iter().chain(bare.map(|p| (*p, &*BLANK)))
+    }
+
     pub fn clear(&mut self) {
         self.mark(self.map.keys().copied().collect());
         self.map.clear();
+        self.bare.clear();
         self.reader = Reader::default();
     }
 
@@ -116,6 +143,7 @@ impl BlockEntities {
             self.map.remove(p);
         }
         self.mark(list);
+        self.bare.retain(|c, _| !gone(*c));
         self.reader.forget(gone);
     }
 
@@ -146,13 +174,18 @@ impl BlockEntities {
             let blocks = match change {
                 Change::Blocks { blocks, .. } => blocks,
                 // 自己生成的列到得比它的方块实体晚（openspec 变更 gen-delta）
-                Change::Load(c, _) => {
+                Change::Load(c, column) => {
+                    let bare = drawn_by_renderer(*c, column);
+                    if bare.is_empty() { self.bare.remove(c) } else { self.bare.insert(*c, bare) };
                     for (p, h) in self.map.iter_mut().filter(|(p, _)| (p.x >> 4, p.z >> 4) == *c) {
                         h.fits = fits(chunks, *p, h.block);
                     }
                     continue;
                 }
-                Change::Unload(_) => continue,
+                Change::Unload(c) => {
+                    self.bare.remove(c);
+                    continue;
+                }
             };
             for (p, _) in blocks {
                 let p = IVec3::from(*p);

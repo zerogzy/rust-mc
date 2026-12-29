@@ -445,6 +445,15 @@ impl Visuals {
         self.leaf_tints[crate::reg().state(id).block as usize]
     }
 
+    /// 这些状态不画模型（`RenderShape.INVISIBLE`）；破坏粒子、物品的样子不变。
+    pub fn hide(&mut self, states: impl Iterator<Item = BlockId>) {
+        let none = self.looks.iter().position(|l| matches!(l, Look::None)).unwrap_or_else(|| {
+            self.looks.push(Look::None);
+            self.looks.len() - 1
+        });
+        states.for_each(|id| self.of_state[id as usize] = none as u32);
+    }
+
     #[inline]
     pub fn look(&self, id: BlockId) -> &Look {
         &self.looks[self.of_state[id as usize] as usize]

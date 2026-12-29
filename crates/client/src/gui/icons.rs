@@ -49,6 +49,7 @@ impl Icons {
     /// 贴图换了：画过的图标都要重画，格子留着用（图集只进不出）。
     pub fn set_textures(&mut self, layers: Vec<Vec<u8>>, big: Vec<Vec<u8>>) {
         (self.layers, self.big) = (layers.into(), big.into());
+        crate::cloth::set_textures(self.big.clone());
         for x in self.slots.values_mut().flatten() {
             (x.key, x.used) = (FREE, 0);
         }
@@ -90,6 +91,21 @@ impl Icons {
         look.tints.hash(&mut h);
         for (s, m) in &look.shown {
             (s.id, s.tag, s.comps, m.to_cols_array().map(f32::to_bits)).hash(&mut h);
+        }
+        let s = *s;
+        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
+            Some(p) => me.render_look(&p, n),
+            None => Canvas::new(n, n).px,
+        })
+    }
+
+    /// 模组按内容现拼四边形的（旗帜的图案）：按画出来的东西单独存一格。
+    pub fn special(&mut self, s: &Stack, m: &modapi::client::special_model::SpecialModel, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (s.id, m.base.0).hash(&mut h);
+        for l in &m.layers {
+            (l.texture.0, l.color).hash(&mut h);
         }
         let s = *s;
         self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
@@ -173,6 +189,8 @@ impl Icons {
         mats.extend(p.shown.iter().map(|x| m * x.2));
         let nms: Vec<glam::Mat3> = mats.iter().map(|m| glam::Mat3::from_mat4(*m).inverse().transpose()).collect();
         let mut glass = Vec::new();
+        // 叠好的旗面不在贴图数组里
+        let cloth = p.own.iter().find_map(|q| crate::cloth::pixels(q.layer));
         let fluids: Vec<world::visual::Quad> = p.fluids.iter().flat_map(|&(f, r, t)| blockitem::quads(f).map(move |q| blockitem::fill(q, r, t))).collect();
         let shown = p.shown.iter().enumerate().flat_map(|(i, s)| blockitem::quads(s.0).map(move |q| (q, s.1, 1 + i)));
         let base: Vec<world::visual::Quad> = if !p.own.is_empty() { p.own.clone() } else { blockitem::quads(look).map(|q| if p.spice.is_empty() { *q } else { blockitem::marked(q, &p.spice) }).collect() };
@@ -183,7 +201,8 @@ impl Icons {
             if facing.z <= 1e-4 {
                 continue;
             }
-            let Some(t) = self.texture(q.layer) else { continue };
+            let cloth = cloth.as_ref().filter(|_| q.layer & (BIG | crate::cloth::CLOTH) == crate::cloth::CLOTH);
+            let Some(t) = cloth.map(|px| Texture { w: 64, h: 64, px }).or_else(|| self.texture(q.layer)) else { continue };
             let n = (nm * Vec3::from(q.shade_normal())).normalize_or_zero();
             let b = if look.side_light { ((L0.dot(n).max(0.0) + L1.dot(n).max(0.0)) * 0.6 + 0.4).min(1.0) } else { 1.0 };
             let c = blockitem::recolor(q, colors).map(|v| v * b);

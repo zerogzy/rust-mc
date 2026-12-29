@@ -152,6 +152,16 @@ impl WorldGraphics for ModWorld<'_> {
         out.extend([0, 1, 2, 2, 3, 0].map(|i| gfx::EntityVertex { pos: q.corners[i].to_array(), uv: uv[i], normal, color: q.color, light: q.light.unwrap_or([1.0, 1.0]), info }));
     }
 
+    fn face_layered(&mut self, q: &modapi::client::baked::WorldQuad, layers: &[modapi::client::special_model::TintedLayer]) {
+        let Mode::Layer = self.mode else { return };
+        let Some(base) = q.texture.and_then(sprite) else { return };
+        let ([kind, layer], uv) = crate::cloth::place(layered(base, layers), q.uv);
+        let normal = (q.corners[1] - q.corners[0]).cross(q.corners[2] - q.corners[0]).normalize_or(glam::Vec3::Y).to_array();
+        let light = q.light.unwrap_or([1.0, 1.0]);
+        // 明暗照实体的（原版的方块实体用实体的着色器）
+        self.verts.solid.extend([0, 1, 2, 2, 3, 0].map(|i| gfx::EntityVertex { pos: q.corners[i].to_array(), uv: uv[i], normal, color: q.color, light, info: [kind, layer, 1, 0] }));
+    }
+
     fn standalone(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light) {
         let Mode::Layer = self.mode else { return };
         let Some(look) = world::visual::visuals().alts.get(world::visual::MODDED_START + m.0) else { return };
@@ -193,6 +203,20 @@ impl WorldGraphics for ModWorld<'_> {
         (m.pos, m.old) = (at, at);
         self.verts.beasts.push((m, place));
     }
+}
+
+/// 登记过的贴图在贴图数组里的编号。
+pub fn sprite(t: modapi::client::baked::WorldTexture) -> Option<u32> {
+    crate::entities::SPRITES.get()?.get(t.0).map(|s| s.0)
+}
+
+/// `base` 上叠好 `layers` 的贴图编号；没有层时就是底图。没烘出来的层跳过。
+pub fn layered(base: u32, layers: &[modapi::client::special_model::TintedLayer]) -> u32 {
+    if layers.is_empty() {
+        return base;
+    }
+    let list: Vec<(u32, u32)> = layers.iter().filter_map(|l| Some((sprite(l.texture)?, l.color))).collect();
+    crate::cloth::layered(base, &list)
 }
 
 /// 一张图里的坐标换成它那一层里的：`size` 是图占这一层的几分之几（32×32 的图放在 64×64 的层里是一半）。
