@@ -36,3 +36,45 @@
 ## 第 5 组：FML 的版本（5.1）
 
 NeoForge 26.3（`4dfee609`）的 `gradle.properties` 写的是 FML 12.0.17。从 `maven.neoforged.net` 下载 `loader-12.0.17.jar`（SHA-1 `839a0248253c0799f3816070abf5e2949383b45a`，和官方给的一致；放在项目外，不进仓库），和设计时看的 1.21.1 的 4.0.42 逐条比字节码：`DeferredWorkQueue`、`EffectiveSide`、`SidedThreadGroup`、`ParallelDispatchEvent` 只有编译器起的 lambda 名字不同，做的事一样。规格不用改。
+
+## 任务队列的对照（2.5）
+
+只读子代理拿 26.3 的 `BlockableEventLoop`、`MinecraftServer`、`IntegratedServer`、`Minecraft` 和 NeoForge 的补丁对照，提了 11 条看得出的出入。
+
+| 出入 | 处理 |
+| --- | --- |
+| 走完一刻以后的时限漏了「至少留一刻的时长」，服务器一直忙时任务要等 3 刻 | 改。规格的「一直忙」写错了，照原版改正，另加「冲刺着」 |
+| 关世界时还排着的任务丢了 | 改：先办完这时候排着的 |
+| 存完盘才算停了 | 改：存盘之前就算 |
+| 服务端出错停下时不算停，等结果的线程永远等下去 | 改 |
+| `submit` 的任务抛异常不写日志，`submitAsync` 不是公开的 | 改，照 NeoForge |
+| 补跑的两刻之间不办任务 | 改 |
+| 客户端断开时不丢掉排着的；收包之前就办任务；`Minecraft.getRunningThread` 不公开 | 改 |
+| 没有 `TaskScheduler` | 补 |
+| 换世界以后还是同一个 `MinecraftServer` 对象 | 记欠账 |
+| 任务里抛 `Error` 时原版让游戏崩溃，桥只写日志 | 记欠账 |
+| 在回调里用 `managedBlock` 办的任务，看到的是那次回调的世界 | 记欠账 |
+
+## 每刻事件和网络包的对照（5.5）
+
+只读子代理对照 `PayloadRegistrar`、`NetworkRegistry`、`MainThreadPayloadHandler`、`IPayloadContext`、`MinecraftServer.tickServer`、`tickChildren`，提了 17 条。
+
+| 出入 | 处理 |
+| --- | --- |
+| 各个每刻事件里问的 `getGameTime` 不一样，读档以后差得更多 | 改：都用世界自己的刻数 |
+| 世界关了以后，上一次的处理器还能把任务交进下一次的世界，排着的包也还处理 | 改：交任务抛 `RejectedExecutionException`，包丢掉 |
+| 人走了，还排着的包照样处理 | 改：丢掉 |
+| `context.player()` 是收到时的对象，重生以后是旧的 | 改：现问 |
+| 用 `context.handle` 转交没登记过的包时抛异常 | 改成写日志；原版还会断开，桥做不到 |
+| 登记的阶段过了还能登记 | 改：抛 `UnsupportedOperationException` |
+| 「正在跑哪个模组的代码」所有线程共用一个 | 改成每条线程一个，网络线程上也记 |
+| 模组的生物跟着玩家的每刻事件走，不在世界的一刻里 | 记欠账 |
+| 补跑的刻没有 `PlayerTickEvent`；地形没到时也没有 | 记欠账 |
+| 玩家的 `Pre`、`Post` 挨着发，中间没有东西 | 记欠账 |
+| `hasTime()` 总是 true | 记欠账 |
+| 自动存盘在 `ServerTickEvent.Post` 以后 | 记欠账 |
+| 暂停时不处理包 | 记欠账 |
+| 单人时包在 `ServerTickEvent.Pre` 以后处理 | 记欠账 |
+| 网络线程交的任务和主线程的包，先后可能和原版不同 | 记欠账 |
+| 发往客户端的包没有处理器时不拦启动 | 早就这么定的，记欠账 |
+| 一个方向一条网络线程，所有玩家共用 | 记欠账 |
