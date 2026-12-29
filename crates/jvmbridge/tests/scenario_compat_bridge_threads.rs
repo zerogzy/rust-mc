@@ -409,19 +409,60 @@ fn mod_threads_write_while_the_world_ticks() {
 fn a_mod_thread_scans_for_ore() {
     let (s, _g) = shared(MOD);
     let mut t = Table::new(s);
+    // 每办 40 件走一刻，不看钟：照 50 毫秒一刻走的话，刻数量的是机器忙不忙，一格一等反而过得了（review.md 第 4 组）
+    let (got, ticks, asked) = scan(&mut t, Some(40));
+    println!("找矿等了 {asked} 次，走了 {ticks} 刻");
+    assert_eq!(got, "ore 100");
+    assert!(ticks >= 1, "前提：读到一半时走过刻");
+    assert!(ticks <= 100, "用了 {ticks} 刻，等了 {asked} 次");
+}
+
+// compat-bridge-threads / 别的线程大片地读 / 一刻里不反复等
+//
+// 这些格子分在 5×5×4 = 100 个区段里；一条线程最多留 64 个，有几个要再拿一次。
+#[test]
+fn a_scan_within_one_tick_asks_once_per_section() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let (got, ticks, asked) = scan(&mut t, None);
+    println!("一刻里找矿等了 {asked} 次");
+    assert_eq!((got.as_str(), ticks), ("ore 100", 0));
+    assert!((100..=200).contains(&asked), "等了 {asked} 次");
+}
+
+/// 散着放 100 块金块，叫模组自己的线程去数。它一次等一件，这里一件一件办，办满 `per_tick` 件走一刻，没有就一刻也不走。
+/// 返回它说的话、走了几刻、办了几件。
+fn scan(t: &mut Table, per_tick: Option<u64>) -> (String, u32, u64) {
     let from = AT + IVec3::new(16, 0, 16);
     let gold: HashSet<IVec3> = (0..100).map(|i| from + IVec3::new(i * 37 % 64, i * 23 % 64, (i * 11 + i / 64) % 64)).collect();
     assert_eq!(gold.len(), 100, "前提：100 格各不相同");
     for &p in &gold {
-        set(&mut t, p, "gold_block");
+        set(t, p, "gold_block");
     }
     let log = Capture::start();
-    let start = Instant::now();
     t.ask("rmc_test_threads:ore");
-    let (got, ticks) = t.until(&log, "ore");
-    println!("找矿用了 {ticks} 刻，{:?}", start.elapsed());
-    assert_eq!(got, "ore 100");
-    assert!(ticks <= 100, "用了 {ticks} 刻");
+    let end = Instant::now() + Duration::from_secs(60);
+    let (mut ticks, mut asked, mut since) = (0, 0, 0);
+    loop {
+        // 有排着的时，问几件进一次 Java，办一件进一次
+        let before = jvmbridge::upcalls();
+        t.g.finish_mod_tasks(&mut t.w);
+        let did = (jvmbridge::upcalls() - before).saturating_sub(1);
+        asked += did;
+        since += did;
+        if per_tick.is_some_and(|n| since >= n) {
+            t.ticks(1);
+            ticks += 1;
+            since = 0;
+        }
+        if did == 0 {
+            if let Some(got) = said(&log.lines()).into_iter().find(|l| l.starts_with("ore")) {
+                return (got, ticks, asked);
+            }
+            std::thread::yield_now();
+        }
+        assert!(Instant::now() < end, "60 秒还没数完：走了 {ticks} 刻，等了 {asked} 次");
+    }
 }
 
 // compat-bridge-threads / 别的线程大片地读（没有单独的场景，需求里写着"读到的 SHALL 是这一刻或上一刻世界里的样子"）：
