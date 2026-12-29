@@ -81,7 +81,13 @@
 - 全量基准测试：`cargo build --release --workspace` 和 `cargo test --workspace` 都通过。当前 OpenSpec 变更的任务全部完成后跑，有失败就返工。分两半跑，两半都过才算通过：
   - CI 那一半：把分支推到 GitHub（`git push -u origin <分支>`），CI（`.github/workflows/ci.yml`）分两个 job 同时跑：`release` 编 release，`test` 跑清单以外的全部测试（`tools/ci/test.ps1 -Ci`），两个都过这次运行才是 success。本机不再跑这一半，把 CPU 让给别的 worktree 和项目。按刚推的提交找运行：`gh run list --branch <分支> --commit <完整哈希> --limit 1 --json databaseId,status,conclusion`（完整哈希用 `git rev-parse HEAD` 取，短哈希查不到）；推完一分钟左右才查得到，查不到就隔半分钟再查，不拿这个分支更早的运行代替；5 分钟还查不到，看推送有没有成功、分支名在不在 `ci.yml` 的触发范围（main、`change/**`、`fix/**`）、提交说明里有没有 `[skip ci]`，再用 `gh run list --branch <分支> --limit 3` 看最近几次运行，查不出原因就报告用户。在后台跑 `gh run watch <编号> --exit-status --interval 60` 等结果，失败时先看是哪个 job 失败（`gh run view <编号>`），再用 `gh run view <编号> --log-failed` 看日志。
   - 本机那一半：`pwsh tools/ci/test.ps1 -Local`，只跑清单里的测试。它们要读本机的文件（原版客户端 jar、`run/mods/` 里的模组 jar、本机资源库），这些文件不进仓库，CI 上没有。worktree 里没有 `run/mods/` 的，先从主工作区复制过去。等 CI 的时候就可以跑这一半，只要不改代码、不提交；别的 worktree 在跑端到端或 sim 基准时不跑（这一半要编所有包的单元测试程序）。
-  - 两半在同一个提交上跑。之后又有了新提交（merge main、返工），两半都重跑。
+  - 两半在同一个提交上跑。全量在某个提交 H 上过了以后，又有了新提交（返工、merge main），只重跑受影响的测试，跑过了、改动又不涉及的不再跑（用户 2026-12-29 定）：
+    - 先列出 H 以后改了哪些文件：`git diff --name-only H HEAD`。merge main 的，再加上 main 从分叉点以来改的文件。
+    - 重跑这几类测试：改到的 crate 的测试，依赖它们的 crate 的测试（`cargo tree -i <crate>` 查），以及碰到的能力的场景测试。本机那一半只跑这些 crate 里在清单上的测试。
+    - 只改了文档、`openspec/`、测试视图或验收脚本的，不重跑。`crates/computer/rom/` 下的 `.md` 会编进程序，不算文档。
+    - merge main 没有冲突，main 改的 crate 和分支改的不重合时，编一遍工作区（CI 的 release 编译或 `cargo build --workspace`），再跑两边都改过的 crate 的测试。有冲突或改的 crate 重合时，按上面重跑重合的 crate 和依赖它们的 crate。
+    - 合回 main 的那个提交，CI 的 release 编译必须过。受影响的测试已经在本机重跑过、或者包含在更早一次通过的运行里，就不用等 CI 的 `test` job。
+    - 合并提交里写明：全量是在哪个提交上过的，之后重跑了哪些测试，其余的为什么不用重跑。
   - 清单在 `tools/ci/test.ps1` 开头，合成的程序按模块写，单独的程序按程序名写。新写的测试要读本机文件的，同一个提交里加进清单；这类测试找不到文件时要直接失败、不静默跳过，漏进清单的就会让 CI 变红。现有的例外是找不到文件就直接返回的 `bake_everything`、`reads_every_gun`，已经在清单里。清单里的名字在代码里找不到时，脚本报错退出。
   - GitHub 不可用时，在本机跑 `cargo build --release --workspace` 和 `cargo test --workspace` 代替，提交说明里写明。
 - 全量测试失败时，先拿 main 跑一次对照，按单个测试比：main 上也失败的测试，不是本次变更引入的，按范围外的问题处理，告诉用户，不在本次修；只在分支上失败的，是本次引入的，要返工，返工同样要过单项测试和审查；返工 3 轮后仍有本次引入的失败，停下来报告用户。CI 那一半的失败，先看合进分支的那个 main 提交的 CI 结果（`gh run list --branch main --commit <那个提交的完整哈希> --limit 1`）做对照，不用在本机编 main；那个提交没有 CI 结果时（比如它是还没推过的纯文档提交），可以拿它最近一个有 CI 结果的祖先对照，前提是两者之间只改了文档（`git diff --name-only <祖先> <那个提交>` 里只有 `docs/`、`openspec/` 下的文件和仓库根目录的 `*.md`；`crates/computer/rom/` 下的 `.md` 会编进程序，不算文档）；不满足就按下面在本机对照。对照用的运行要已经跑完、结论是 success 或 failure，被取消的不算。本机对照时用固定的一份 main worktree：`..\rust-mc-wt\main`（分离头指针检出，没有就 `git worktree add --detach ..\rust-mc-wt\main main` 建一份），用前 `git -C ..\rust-mc-wt\main checkout --detach main` 更新到最新，用完不删，下次增量编译，省掉每次从零编的十来分钟。它有自己的 `target\`，不和主工作区抢；跑客户端对照时照踩坑记录把预设复制过去。不在当前工作区来回切分支。
