@@ -32,7 +32,7 @@ pub fn check_monster_spawn_rules(c: &SpawnCtx) -> bool {
 
 /// `Mob.checkMobSpawnRules`：脚下的方块站得住。
 pub fn check_mob_spawn_rules(c: &SpawnCtx) -> bool {
-    super::natural::valid_floor(c.below)
+    super::natural::valid_floor(c.kind, c.below)
 }
 
 /// `Monster.checkSurfaceMonstersSpawnRules`：还要看得见天。
