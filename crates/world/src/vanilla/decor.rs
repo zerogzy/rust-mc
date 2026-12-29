@@ -111,6 +111,15 @@ pub(super) struct Lists {
     pub bases: Vec<IVec3>,
     /// 落在排在后面的四个邻居（`by_chunk` 的下标 5..9）里的格子，每列最高的挡高度图的 y；没有的列是 `i16::MIN`。
     cover: [Option<Box<[i16; 256]>>; 4],
+    /// 树干底在这个区块里的树，落在这个区块里的树干：(哪棵树, 列内的位置)，按树排。
+    trunks: Vec<(u16, u32)>,
+}
+
+/// 别的地物写了 `id` 的地方长不了树干：不是空气、不可替换、不在 `#minecraft:replaceable_by_trees` 里、也不是原木
+/// （`TrunkPlacer.isFree`）。
+fn stops_trunk(id: BlockId) -> bool {
+    let r = reg();
+    id != AIR && !r.state(id).flag(flag::REPLACEABLE) && !r.tag(id, "replaceable_by_trees") && !r.tag(id, "logs")
 }
 
 impl Lists {
@@ -135,7 +144,7 @@ impl Lists {
         for (i, on) in follow {
             entries[i].plant = on;
         }
-        let mut out = Self { by_chunk: Default::default(), bases, cover: Default::default() };
+        let mut out = Self { by_chunk: Default::default(), bases, cover: Default::default(), trunks: Vec::new() };
         // 留得多、留得久：先数好，不多占
         let slot = |e: &Entry| (((e.pos.x >> 4) - cx + 1) + ((e.pos.z >> 4) - cz + 1) * 3) as usize;
         let mut sizes = [0; 9];
@@ -143,24 +152,43 @@ impl Lists {
         for (list, n) in out.by_chunk.iter_mut().zip(sizes) {
             list.reserve_exact(n);
         }
+        let logs = r.tag_index("logs");
+        let is_trunk = |id: BlockId| logs.is_some_and(|t| r.block(id).tags.contains(&t)) || r.block(id).name == "mushroom_stem";
+        let home = |p: IVec3| (p.x >> 4, p.z >> 4) == (cx, cz);
         for e in entries {
             let i = slot(&e);
             out.by_chunk[i].push(Listed { cell: cell(e.pos.x, e.pos.y, e.pos.z), block: e.block, step: e.step, plant: e.plant });
+            if i == 4 && e.plant != 0 && home(out.bases[e.plant as usize - 1]) && is_trunk(e.block) {
+                out.trunks.push((e.plant, cell(e.pos.x, e.pos.y, e.pos.z)));
+            }
             if e.blocks && i >= 5 {
                 let top = &mut out.cover[i - 5].get_or_insert_with(|| Box::new([i16::MIN; 256]))[((e.pos.x & 15) + (e.pos.z & 15) * 16) as usize];
                 *top = (*top).max(e.pos.y as i16);
             }
         }
+        out.trunks.sort_unstable();
+        out.trunks.shrink_to_fit();
         out
+    }
+
+    /// 这张清单在相对区块 `slot`（[`Lists::by_chunk`] 的下标）的 `at` 这一格写的方块。
+    fn block_at(&self, slot: usize, at: u32) -> Option<BlockId> {
+        let key = |c: u32| {
+            let (x, y, z) = uncell(c);
+            (x, z, y)
+        };
+        let list = &self.by_chunk[slot];
+        list.binary_search_by_key(&key(at), |e| key(e.cell)).ok().map(|i| list[i].block)
     }
 
     /// 占多少内存。
     pub fn bytes(&self) -> usize {
         let listed: usize = self.by_chunk.iter().map(Vec::capacity).sum();
-        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.cover.iter().flatten().count() * 512
+        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.trunks.capacity() * size_of::<(u16, u32)>() + self.cover.iter().flatten().count() * 512
     }
 
-    /// 区块 `at` 的这张清单里第 `k` 棵树该不该整棵不写：树干底上方有排在前面的邻居的清单写的、挡高度图的方块。
+    /// 区块 `at` 的这张清单里第 `k` 棵树该不该整棵不写：树干底上方有排在前面的邻居的清单写的、挡高度图的方块，
+    /// 或者那个邻居在它的树干上写了树顶不掉的方块（野花簇这种不挡高度图的，不然树干会缺一格）。
     /// `lists` 给邻居的清单，没有地物的给 `None`；只在树干底离共同边界不到 [`REACH`] 格时才去要。
     fn dropped(&self, at: (i32, i32), k: usize, lists: &dyn Fn(i32, i32) -> Option<Arc<Lists>>) -> bool {
         let p = self.bases[k];
@@ -168,11 +196,16 @@ impl Lists {
             return false;
         }
         let (x, z) = (p.x & 15, p.z & 15);
+        let plant = k as u16 + 1;
+        let own = &self.trunks[self.trunks.partition_point(|t| t.0 < plant)..self.trunks.partition_point(|t| t.0 <= plant)];
         BEFORE.iter().any(|&(dx, dz)| {
             let near = (dx != -1 || x < REACH) && (dx != 1 || x >= 16 - REACH) && (dz != -1 || z < REACH);
             // 从邻居看，这个区块在 (−dx, −dz)
-            let slot = ((1 - dx) + (1 - dz) * 3 - 5) as usize;
-            near && lists(at.0 + dx, at.1 + dz).is_some_and(|b| b.cover[slot].as_ref().is_some_and(|c| c[(x + z * 16) as usize] as i32 >= p.y))
+            let slot = ((1 - dx) + (1 - dz) * 3) as usize;
+            near && lists(at.0 + dx, at.1 + dz).is_some_and(|b| {
+                let covered = b.cover[slot - 5].as_ref().is_some_and(|c| c[(x + z * 16) as usize] as i32 >= p.y);
+                covered || own.iter().any(|t| b.block_at(slot, t.1).is_some_and(stops_trunk))
+            })
         })
     }
 }

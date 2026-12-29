@@ -1,7 +1,7 @@
 //! 天气：什么时候下雨打雷、积雪、结冰、接雨水、闪电（原版 ServerLevel.advanceWeatherCycle / tickPrecipitation / tickThunder、LightningBolt）。
 
 use crate::gamerules::Rule;
-use crate::level::{Event, Kind, Level, kind};
+use crate::level::{Event, Kind, Level, View, kind, roll, roll_int};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, named, num, vec, withb, with};
 use crate::rules::rules;
 use glam::{DVec3, IVec3};
@@ -138,6 +138,40 @@ pub fn rained(weather: &Weather, climate: world::climate::Climate, roof: i32, y:
     weather.is_raining() && roof <= y && climate.rain && !climate.cold(y)
 }
 
+/// 降水只读世界就能说准的那些（[`Edits::sweep`] 看的那一步用）。
+struct Sky<'a> {
+    world: &'a dyn View,
+    height: world::LevelHeight,
+    raining: bool,
+    /// 雪最多几层。
+    max: u32,
+}
+
+impl Sky<'_> {
+    /// [`Edits::precipitate`] 在这里肯定什么也不做，也不用随机数。水、炼药锅、能积雪的一律说不准，交给它。
+    fn still(&self, at: IVec3) -> bool {
+        let top = at.with_y(self.world.roof(at.x, at.z));
+        if top.y <= self.height.min_y() || top.y >= self.height.end() {
+            return true;
+        }
+        let below = top + vec(DOWN);
+        let c = self.world.climate(at.x, at.z);
+        let falls = self.raining && c.rain;
+        if !c.cold(below.y) && !falls {
+            return true;
+        }
+        let k = kind(self.world.block(below));
+        if c.cold(below.y) && k == Kind::Liquid || falls && k == Kind::Cauldron {
+            return false;
+        }
+        if !falls || self.max == 0 || !c.cold(top.y) {
+            return true;
+        }
+        let now = self.world.block(top);
+        now != AIR && !(named(now, "snow") && num(now, "layers") < self.max)
+    }
+}
+
 impl Edits<'_> {
     pub(crate) fn raining_at(&self, p: IVec3) -> bool {
         self.lv.weather.is_raining() && rained(&self.lv.weather, self.world.climate(p.x, p.z), self.world.roof(p.x, p.z), p.y)
@@ -152,22 +186,37 @@ impl Edits<'_> {
     pub(crate) fn precipitation(&mut self, centers: &[IVec3], radius: i32) {
         let thunder = self.lv.weather.is_thundering() && self.lv.weather.is_raining();
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
-        for (x, z) in crate::grow::columns(centers, radius).chain(self.far_forceloads(centers, radius)) {
-            let r = self.lv.random();
+        // 这一列挑哪一格、结冰积雪几次
+        let pick = move |(x, z): (i32, i32), dice: &mut u64| {
+            let r = roll(dice);
             let at = IVec3::new(x * 16 + (r & 15) as i32, 0, z * 16 + (r >> 4 & 15) as i32);
             // 原版一刻 `random_tick_speed` 次、每次 1/48；默认的 3 次合成一次 1/16
-            let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| self.int(48) == 0).count() };
-            if hits > 0 && self.world.loaded(x, z) {
-                (0..hits).for_each(|_| self.precipitate(at));
+            let hits = if speed == 3 { (r >> 8 & 15 == 0) as usize } else { (0..speed).filter(|_| roll_int(dice, 48) == 0).count() };
+            (at, hits)
+        };
+        let sky = Sky { world: self.world, height: self.height, raining: self.lv.weather.is_raining(), max: self.snow_limit() };
+        let idle = |k, _: (), mut dice: u64, deep: bool| {
+            let (at, hits) = pick(k, &mut dice);
+            (hits == 0 || deep && sky.still(at)) && !(thunder && roll_int(&mut dice, 100_000) == 0)
+        };
+        self.sweep(&self.route(centers, radius), |_| Some(()), idle, |e, k, _| {
+            let (at, hits) = pick(k, e.lv.dice());
+            let loaded = e.world.loaded(k.0, k.1);
+            if loaded {
+                (0..hits).for_each(|_| e.precipitate(at));
             }
-            if thunder && self.int(100_000) == 0 && self.world.loaded(x, z) {
-                let p = self.lightning_target(at);
-                if self.raining_at(p) {
-                    self.lv.strike(p);
+            if thunder && e.int(100_000) == 0 && loaded {
+                let p = e.lightning_target(at);
+                if e.raining_at(p) {
+                    e.lv.strike(p);
                 }
             }
-        }
-        self.flush();
+        });
+    }
+
+    /// 规则 `max_snow_accumulation_height`：0 不积雪，大于 1 时雪一层层加到这么高。
+    fn snow_limit(&self) -> u32 {
+        self.lv.game_rules.get(Rule::MAX_SNOW_ACCUMULATION_HEIGHT).min(8) as u32
     }
 
     fn precipitate(&mut self, at: IVec3) {
@@ -192,9 +241,8 @@ impl Edits<'_> {
         if !self.lv.weather.is_raining() || !c.rain {
             return;
         }
-        // 规则 `max_snow_accumulation_height`：0 不积雪，大于 1 时雪一层层加到这么高
         let snow = base("snow");
-        let max = self.lv.game_rules.get(Rule::MAX_SNOW_ACCUMULATION_HEIGHT).min(8) as u32;
+        let max = self.snow_limit();
         let now = self.get(top);
         if max > 0 && c.cold(top.y) && self.world.light(top)[1] < 10 {
             if named(now, "snow") {
@@ -374,15 +422,15 @@ impl Level {
 mod tests {
     use super::*;
     use crate::level::{Level, View};
-    use std::cell::Cell;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     use world::climate::Climate;
 
     /// 平地，数查过几次方块。
-    struct Counted(Climate, Cell<usize>);
+    struct Counted(Climate, AtomicUsize);
 
     impl View for Counted {
         fn block(&self, p: IVec3) -> BlockId {
-            self.1.set(self.1.get() + 1);
+            self.1.fetch_add(1, Relaxed);
             if p.y < 64 { world::STONE } else { AIR }
         }
         fn roof(&self, _x: i32, _z: i32) -> i32 {
@@ -397,16 +445,72 @@ mod tests {
     #[test]
     fn dry_warm_columns_read_nothing() {
         let reads = |c: Climate| {
-            let w = Counted(c, Cell::new(0));
+            let w = Counted(c, AtomicUsize::new(0));
             let mut lv = Level::new(3);
             (0..20).for_each(|_| {
                 let mut e = Edits::new(&w, &mut lv);
                 e.precipitation(&[IVec3::ZERO], 8);
                 assert!(e.finish().is_empty());
             });
-            w.1.get()
+            w.1.load(Relaxed)
         };
         assert_eq!(reads(Climate::PLAINS), 0);
         assert!(reads(Climate { temp: 0.0, ..Climate::PLAINS }) > 0);
+    }
+
+    /// 一片一片冷热不同的地：地上有水、炼药锅、雪、石头，还有几列没加载。
+    struct Patches;
+
+    impl View for Patches {
+        fn block(&self, p: IVec3) -> BlockId {
+            let on_top = p.x.rem_euclid(5);
+            match p.y {
+                63 if on_top == 0 => base("water"),
+                63 if on_top == 1 => base("cauldron"),
+                64 if on_top == 2 => with(base("snow"), "layers", if p.z & 1 == 0 { "1" } else { "8" }),
+                ..=63 => world::STONE,
+                _ => AIR,
+            }
+        }
+        fn roof(&self, _x: i32, _z: i32) -> i32 {
+            64
+        }
+        fn climate(&self, x: i32, z: i32) -> Climate {
+            Climate { temp: if (x >> 4) & 1 == 0 { 0.0 } else { 0.8 }, rain: (z >> 4) & 1 == 0, ..Climate::PLAINS }
+        }
+        fn loaded(&self, cx: i32, cz: i32) -> bool {
+            (cx, cz) != (3, 3)
+        }
+    }
+
+    // parallel-tick / 结果和线程数无关：几条线程时跳过的列更多，结冰、积雪、接水、劈下来的闪电都一样
+    #[test]
+    fn any_number_of_threads_gives_the_same_weather() {
+        for (raining, thunder) in [(false, false), (true, false), (true, true)] {
+            for speed in [3, 40] {
+                let run = |threads: Option<usize>| {
+                    let mut lv = Level::new(3);
+                    assert!(lv.game_rules.set(Rule::RANDOM_TICK_SPEED, speed) && lv.game_rules.set(Rule::MAX_SNOW_ACCUMULATION_HEIGHT, 4));
+                    (lv.weather.rain, lv.weather.thunder) = (raining as u8 as f32, thunder as u8 as f32);
+                    lv.threads = threads.map(|n| crate::sweep::Threads { pools: std::sync::Arc::new(jobs::pools_of(n)), alone: 0, batch: 7, crowd: 0 });
+                    let mut log: Vec<_> = Vec::new();
+                    // 一列一刻劈一次的机会是十万分之一
+                    for _ in 0..if thunder { 4000 } else { 300 } {
+                        let mut e = Edits::new(&Patches, &mut lv);
+                        e.precipitation(&[IVec3::ZERO], 8);
+                        log.push(e.finish());
+                    }
+                    let bolts: Vec<_> = lv.bolts.iter().map(|b| (b.pos, b.seed)).collect();
+                    (log, bolts, lv.random())
+                };
+                let want = run(None);
+                assert_eq!(!want.1.is_empty(), thunder, "前提：打雷时劈下来过，不打雷时没有");
+                let names: std::collections::BTreeSet<_> = want.0.iter().flatten().map(|c| reg().block(c.1).name).collect();
+                assert!(names.contains("ice") && names.contains("snow") == raining && names.contains("water_cauldron") == raining, "前提：该有的都有：{names:?}");
+                for n in [1, 4, 15] {
+                    assert!(run(Some(n)) == want, "下雨 {raining}、打雷 {thunder}、速度 {speed}、{n} 条线程");
+                }
+            }
+        }
     }
 }

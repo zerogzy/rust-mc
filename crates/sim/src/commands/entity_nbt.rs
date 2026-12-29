@@ -68,10 +68,20 @@ fn field_value(like: &Value, t: &Tag) -> Option<Value> {
         // 没写的项不补，由模组给默认值
         Value::Object(o) => {
             let c = t.as_compound()?;
-            Some(Value::Object(o.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, c.get(k)?)?))).collect()))
+            Some(Value::Object(c.iter().filter_map(|(k, t)| Some((k.clone(), o.get(k).map_or_else(|| plain_value(t), |v| field_value(v, t))?))).collect()))
         }
         _ => None,
     }
+}
+
+/// 现在没存着、不知道该是什么类型的项（空着手的末影人没有 `carriedBlockState`）：照 NBT 自己的类型，数字就是数字。
+fn plain_value(t: &Tag) -> Option<Value> {
+    Some(match t {
+        Tag::Compound(c) => Value::Object(c.iter().filter_map(|(k, t)| Some((k.clone(), plain_value(t)?))).collect()),
+        Tag::String(s) => Value::from(s.as_str()),
+        Tag::Float(_) | Tag::Double(_) => Value::from(t.as_f64()?),
+        _ => Value::from(t.as_f64()? as i64),
+    })
 }
 
 /// 效果的完整 id：语言键 `effect.<命名空间>.<路径>` 反过来。
@@ -225,6 +235,9 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 ("LeftHanded".to_string(), byte(m.has(flag::LEFT_HANDED))),
                 ("Fire".to_string(), Tag::Short(m.fire)),
             ]);
+            if m.has(flag::NO_AI) {
+                c.insert("NoAI".into(), byte(true)); // 没设就不写（`Mob.addAdditionalSaveData`）
+            }
             let gear = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), Tag::Compound(super::item_nbt::write(&m.item_by_slot(s)?)))));
             let mut gear: Compound = gear.collect();
             // 身体、鞍那两格只在这里记着
@@ -332,6 +345,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
             let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
             let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(bool_of));
+            let no_ai = take("NoAI").as_ref().and_then(bool_of).unwrap_or(false);
             let equipment = take("equipment");
             let worn = |s: EquipmentSlot| super::item_nbt::read(equipment.as_ref()?.as_compound()?.get(s.name())?.as_compound()?);
             let gear = EquipmentSlot::ALL.map(worn);
@@ -365,8 +379,13 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 // 自己的字段先读：个头这些会换属性的基础值，再由写着的属性盖过去
                 let fields = m.save_fields();
                 if !fields.is_empty() {
-                    let new = fields.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, &rest.remove(k)?)?))).collect();
+                    let mut new: serde_json::Map<String, Value> = fields.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, &rest.remove(k)?)?))).collect();
+                    // 现在没存着的也给模组看一眼；它认了的（读完会存出来）就不再当成多余的键
+                    new.extend(rest.iter().filter(|(k, _)| !fields.contains_key(k.as_str())).filter_map(|(k, t)| Some((k.clone(), plain_value(t)?))));
                     m.load_fields(&new);
+                    m.save_fields().keys().for_each(|k| {
+                        rest.remove(k);
+                    });
                 }
                 // 先套属性：血的上限看它
                 if let Some(t) = &attributes {
@@ -387,6 +406,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 }
                 m.fire = fire.unwrap_or(0.0).clamp(0.0, i16::MAX as f64) as i16;
                 m.set(flag::LEFT_HANDED, left.unwrap_or(false));
+                m.set(flag::NO_AI, no_ai);
                 for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear) {
                     m.set_item_slot(s, item);
                 }

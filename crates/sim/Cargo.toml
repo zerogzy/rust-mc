@@ -6,8 +6,10 @@ edition.workspace = true
 [dependencies]
 glam.workspace = true
 world = { path = "../world" }
+jobs.workspace = true
 levelgen = { path = "../levelgen" }
 modjar = { path = "../modjar" }
+profile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # 读模组的 toml 配置文件（只解析；写出照 night-config 的格式自己写，见 src/hooks/config/toml.rs）

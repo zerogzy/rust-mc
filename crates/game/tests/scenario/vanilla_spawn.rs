@@ -13,7 +13,7 @@ use real_earth::stub::{self, Stub};
 use sim::Blocks;
 use sim::collide::{Aabb, no_collision, solid_boxes};
 use sim::player::GameMode;
-use std::cell::Cell;
+use std::sync::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -173,19 +173,19 @@ fn jar_世界出生点不在水里() {
 /// 每一格按坐标算的世界，高度同原版主世界；`loaded` 说哪些列加载了。
 struct Fake<F> {
     at: F,
-    loaded: Cell<fn(i32, i32) -> bool>,
+    loaded: Mutex<fn(i32, i32) -> bool>,
 }
 
-fn fake<F: Fn(i32, i32, i32) -> BlockId>(at: F) -> Fake<F> {
-    Fake { at, loaded: Cell::new(|_, _| true) }
+fn fake<F: Fn(i32, i32, i32) -> BlockId + Sync>(at: F) -> Fake<F> {
+    Fake { at, loaded: Mutex::new(|_, _| true) }
 }
 
-impl<F: Fn(i32, i32, i32) -> BlockId> Blocks for Fake<F> {
+impl<F: Fn(i32, i32, i32) -> BlockId + Sync> Blocks for Fake<F> {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
         if self.height().contains(y) && self.column_loaded(x, z) { (self.at)(x, y, z) } else { AIR }
     }
     fn column_loaded(&self, x: i32, z: i32) -> bool {
-        self.loaded.get()(x, z)
+        (*self.loaded.lock().unwrap())(x, z)
     }
     fn height(&self) -> LevelHeight {
         LevelHeight::new(-64, 384).unwrap()
@@ -412,17 +412,17 @@ fn 没加载就等() {
     // x >= 300 是水，先只加载这一半
     let water = water();
     let w = fake(|x, y, z| if y == 63 && x >= SPAWN.x { water } else { flat(x, y, z) });
-    w.loaded.set(|x, _| x >= SPAWN.x);
+    *w.loaded.lock().unwrap() = |x, _| x >= SPAWN.x;
     // 第 10 个候选 x = 300，在水里；下一个是第 27 个，x = 296，没加载
     let mut s = Search::new(SPAWN, 10);
     for _ in 0..3 {
         assert_eq!(s.run(&w), None, "要看的列没加载，应该等");
     }
-    w.loaded.set(|_, _| true);
+    *w.loaded.lock().unwrap() = |_, _| true;
     assert_eq!(s.run(&w), Some(candidate(27)), "加载以后接着找");
 
     let w = fake(flat);
-    w.loaded.set(|_, _| false);
+    *w.loaded.lock().unwrap() = |_, _| false;
     let mut g = game(0);
     die_far_away(&mut g);
     for _ in 0..3 {
@@ -431,7 +431,7 @@ fn 没加载就等() {
         let d = g.player.pos - SPAWN.as_dvec3();
         assert!(d.x.abs() <= 11.0 && d.z.abs() <= 11.0, "等的时候在 {}", g.player.pos);
     }
-    w.loaded.set(|_, _| true);
+    *w.loaded.lock().unwrap() = |_, _| true;
     let at = land(&mut g, &w);
     assert_standing(&w, at);
 }

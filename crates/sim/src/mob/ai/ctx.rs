@@ -479,6 +479,11 @@ impl GoalCtx<'_> {
         }
     }
 
+    /// 有没有自己的主意（`isEffectiveAi`）：`NoAI` 的没有。
+    pub fn is_effective_ai(&self) -> bool {
+        !self.m.has(super::flag::NO_AI)
+    }
+
     /// 在水里（`isInWater`）。
     pub fn in_water(&self) -> bool {
         self.m.wet

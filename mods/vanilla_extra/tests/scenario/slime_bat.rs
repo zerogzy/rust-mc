@@ -118,6 +118,16 @@ fn only_big_slimes_hurt() {
     }
 }
 
+// vanilla-extra-slime-bat / 史莱姆碰着就打 / 没有 AI 的
+#[test]
+fn slimes_without_ai_do_not_hurt() {
+    let (mut g, _rules) = scene(MIDNIGHT);
+    let id = sized(&mut g, 4, 0.5);
+    g.mobs.get_mut(id).unwrap().set(sim::mob::flag::NO_AI, true);
+    g.mob_ticks(40);
+    assert!(g.struck.is_empty(), "{:?}", g.struck.first().map(|h| h.1));
+}
+
 /// 打死一只，走到它从表里没了为止；返回剩下的。
 fn burst(g: &mut Game, id: u32) -> Vec<Mob> {
     g.kill(id, true);
