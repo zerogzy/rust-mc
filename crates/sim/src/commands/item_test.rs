@@ -68,7 +68,7 @@ fn item_id(r: &mut Reader, start: usize, missing: &mut Vec<String>) -> Res<Optio
 }
 
 /// `ItemParser.parse`；引擎没有这种物品是 None。
-pub(crate) fn read_item(r: &mut Reader, missing: &mut Missing) -> Res<Option<ItemInput>> {
+pub(crate) fn read_item(r: &mut Reader, tags: &TagBook, missing: &mut Missing) -> Res<Option<ItemInput>> {
     let start = r.cursor;
     // 引擎的物品表里没有 `air`，不算缺
     let air = read_id(r).is_ok_and(|id| id == "minecraft:air");
@@ -78,12 +78,12 @@ pub(crate) fn read_item(r: &mut Reader, missing: &mut Missing) -> Res<Option<Ite
         r.cursor = start;
         item_id(r, start, &mut missing.fatal)?
     };
-    let patch = read_components(r)?;
+    let patch = read_components(r, tags)?;
     Ok(id.map(|id| ItemInput { id, patch }))
 }
 
 /// `ItemParser.State.readComponents`：`[名字=值,!名字]`。
-fn read_components(r: &mut Reader) -> Res<Patch> {
+fn read_components(r: &mut Reader, tags: &TagBook) -> Res<Patch> {
     let mut out = Patch::new();
     if r.peek() != Some('[') {
         return Ok(out);
@@ -114,7 +114,7 @@ fn read_components(r: &mut Reader) -> Res<Patch> {
             r.skip_whitespace();
             let at = r.cursor;
             let v = snbt::read_tag(r)?;
-            value = Some(components::check(&id, v).map_err(|why| r.error_at(at, "arguments.item.component.malformed", &[&id, &why]))?);
+            value = Some(tags.check(&id, v).map_err(|why| r.error_at(at, "arguments.item.component.malformed", &[&id, &why]))?);
             r.skip_whitespace();
         }
         out.insert(id, value);
@@ -262,7 +262,7 @@ fn check(r: &mut Reader, tags: &TagBook) -> Res<Check> {
     let made = if count {
         bounds(&v).map(Check::Count)
     } else if op == '=' {
-        components::check(&id, v).map(|v| Check::Equal(id.clone(), v))
+        tags.check(&id, v).map(|v| Check::Equal(id.clone(), v))
     } else {
         Pred::read(&id, &v, tags).map(Check::Pred)
     };
@@ -398,7 +398,7 @@ impl Pred {
                 let one = |t: &Tag| {
                     let c = map(t)?;
                     let which = c.get("enchantments").map(ids).transpose()?;
-                    if let Some(bad) = which.iter().flatten().find(|i| !i.starts_with('#') && !components::is_enchantment(i)) {
+                    if let Some(bad) = which.iter().flatten().find(|i| !i.starts_with('#') && !tags.knows_enchantment(i)) {
                         return Err(format!("Failed to get element {bad}"));
                     }
                     Ok(Enchantment { ids: which, levels: opt_bounds(c, "levels")? })
@@ -481,7 +481,7 @@ impl ItemPredicate {
             if !components::is_component(&id) {
                 return Err(format!("Unknown registry key in minecraft:data_component_type: {id}"));
             }
-            let v = components::check(&id, v.clone())?;
+            let v = tags.check(&id, v.clone())?;
             Ok((id, v))
         };
         let partial = |(k, v): (&String, &Tag)| {

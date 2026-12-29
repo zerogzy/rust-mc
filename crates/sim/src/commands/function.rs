@@ -261,6 +261,16 @@ fn vanilla_entity_tags() -> &'static HashMap<&'static str, Vec<&'static str>> {
 }
 
 impl TagBook {
+    /// 认得的附魔（全名）：原版的，和这个世界的数据包、模组里的。只认名字，不管登没登记。
+    pub fn knows_enchantment(&self, id: &str) -> bool {
+        crate::components::is_vanilla_enchantment(id) || self.loot.has(super::loot::Kind::Enchantment, id)
+    }
+
+    /// 同 `components::check`，附魔照这个世界的。
+    pub fn check(&self, key: &str, v: Tag) -> Result<Tag, String> {
+        crate::components::check_with(key, v, &|id| self.knows_enchantment(id))
+    }
+
     pub fn block(&self, id: &str) -> Option<Members> {
         if let Some(s) = self.block.get(id) {
             return Some(Members::Pack(s.clone()));

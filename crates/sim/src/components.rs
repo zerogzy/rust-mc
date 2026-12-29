@@ -91,7 +91,7 @@ pub fn try_load(s: &str) -> Option<u32> {
 /// 补丁，和是不是每一个组件都读懂了。
 fn parse(s: &str) -> Option<(Patch, bool)> {
     let Ok(Tag::Compound(c)) = crate::commands::snbt::parse(s) else { return None };
-    let p = crate::commands::item_nbt::patch_with(&c, check_kept);
+    let p = crate::commands::item_nbt::patch(&c);
     let whole = p.len() == c.iter().count();
     Some((p, whole))
 }
@@ -177,20 +177,9 @@ pub fn is_predicate(id: &str) -> bool {
     known(&VANILLA.predicates, id)
 }
 
-/// 模组、数据包里的附魔（全名）。只加不减：换了数据包以后旧名字还认，附魔有没有登记另外看 [`crate::enchantment::Enchantments`]。
-static MORE_ENCHANTMENTS: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(RwLock::default);
-
-/// 读数据包时叫一次，命令里才写得出原版以外的附魔。
-pub(crate) fn add_enchantments<'a>(ids: impl Iterator<Item = &'a str>) {
-    let more: Vec<&str> = ids.filter(|id| !is_enchantment(id)).collect();
-    if !more.is_empty() {
-        MORE_ENCHANTMENTS.write().unwrap_or_else(|e| e.into_inner()).extend(more.into_iter().map(str::to_string));
-    }
-}
-
-/// 认得的附魔（全名）：原版的，和读到过的。只认名字，不管登没登记。
-pub fn is_enchantment(id: &str) -> bool {
-    known(&VANILLA.enchantments, id) || MORE_ENCHANTMENTS.read().unwrap_or_else(|e| e.into_inner()).contains(id)
+/// 原版的附魔（全名）。只认名字，不管登没登记；数据包里的看 `TagBook::knows_enchantment`。
+pub fn is_vanilla_enchantment(id: &str) -> bool {
+    known(&VANILLA.enchantments, id)
 }
 
 /// 这种物品默认的某个组件（`Item.components`）。引擎和模组的物品只有每种都有的那些，和堆叠数、耐久、穿在哪一格。
@@ -423,16 +412,17 @@ pub fn equal(a: &Tag, b: &Tag) -> bool {
 // ---------------- 检查写法 ----------------
 
 /// 查组件的值，返回统一了写法的值（design.md D3：只查起作用的和战利品表要看的，别的原样收下）。
+/// 附魔只认原版的；命令和数据包里写的用 `TagBook::check`，这个世界的数据包里的也认。
 pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
-    check_with(key, v, &is_enchantment)
+    check_with(key, v, &is_vanilla_enchantment)
 }
 
-/// 同 [`check`]，查存档里的、网络上来的：不认得的附魔也留着，只要名字合格。这时候数据包可能还没读，扔掉就再也没有了。
-fn check_kept(key: &str, v: Tag) -> Result<Tag, String> {
+/// 同 [`check`]，查存档里的、NBT 里的、网络上来的：不认得的附魔也留着，只要名字合格。这时候数据包可能还没读，扔掉就再也没有了。
+pub(crate) fn check_kept(key: &str, v: Tag) -> Result<Tag, String> {
     check_with(key, v, &|id| world::Identifier::try_parse(id).is_some())
 }
 
-fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) -> Result<Tag, String> {
+pub(crate) fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) -> Result<Tag, String> {
     let int = |lo: i64, hi: i64| {
         let n = v.as_f64().ok_or_else(|| format!("Not a number: {v}"))? as i64;
         if (lo..=hi).contains(&n) { Ok(Tag::Int(n as i32)) } else { Err(format!("Value must be within range [{lo};{hi}]: {n}")) }
@@ -568,8 +558,7 @@ mod tests {
         // 对照：名字不合格的不要，命令里写的照旧要认得
         assert!(try_load(r#"{"minecraft:enchantments":{"Bad Name":2}}"#).is_none());
         assert!(check("minecraft:enchantments", have.clone()).is_err());
-        add_enchantments(["rmc_test:known"].into_iter());
-        assert!(check("minecraft:enchantments", Tag::Compound(Compound::from([("rmc_test:known".into(), Tag::Int(1))]))).is_ok());
+        assert!(check_with("minecraft:enchantments", have, &|id| id == "rmc_nopack:zap" || is_vanilla_enchantment(id)).is_ok());
     }
 
     #[test]

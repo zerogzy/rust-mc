@@ -190,7 +190,6 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        crate::components::add_enchantments(enchants.keys().map(String::as_str));
         Self { vanilla, packs, files, enchants, official_enchantments, ..Self::default() }
     }
 

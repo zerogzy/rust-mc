@@ -154,6 +154,18 @@ fn reload_leaves_the_definitions() {
     assert_eq!((max(&g, "minecraft:sharpness"), max(&g, "t:zap"), max(&g, "minecraft:smite")), (Some(7), Some(1), None), "重开世界才换");
 }
 
+/// 能力 enchantments / 登记原版的附魔 / 别的世界的附魔
+#[test]
+fn other_worlds_do_not_know_it() {
+    const GIVE: &str = r#"give @s iron_sword[enchantments={"rmc_only:zap":1}]"#;
+    let mut with = game(None);
+    with.write("data/rmc_only/enchantment/zap.json", &json(1, "minecraft:iron_sword", ""));
+    with.reopen();
+    with.ok(GIVE);
+    let mut without = game(None);
+    assert_eq!(without.fail(GIVE), "arguments.item.component.malformed");
+}
+
 /// 能力 enchantments / 登记原版的附魔 / 重读数据包换标签：能附在什么上跟着标签变；标签没有了，还用上一次的
 #[test]
 fn reload_changes_what_the_tags_say() {
