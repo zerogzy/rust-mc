@@ -25,6 +25,7 @@ mod mod_pickup;
 mod mod_server_commands;
 mod multi_player;
 mod open_to_lan;
+mod parallel_tick;
 mod player_attributes;
 mod player_data;
 mod net_mounts;

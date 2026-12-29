@@ -6,7 +6,7 @@ use glam::IVec3;
 use modtest::block;
 use sim::level::{Level, View};
 use sim::place::Edits;
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -26,7 +26,7 @@ const AT: IVec3 = IVec3::new(0, 10, 0);
 
 /// y = 9 是草地，下面是泥土。
 #[derive(Default)]
-struct Map(RefCell<HashMap<IVec3, BlockId>>);
+struct Map(RwLock<HashMap<IVec3, BlockId>>);
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
@@ -35,7 +35,7 @@ impl View for Map {
             9 => GRASS,
             _ => DIRT,
         };
-        self.0.borrow().get(&p).copied().unwrap_or(ground)
+        self.0.read().unwrap().get(&p).copied().unwrap_or(ground)
     }
 }
 
@@ -57,7 +57,7 @@ impl Sim {
         let r = f(&mut e);
         e.flush();
         let l = e.finish();
-        self.map.0.borrow_mut().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+        self.map.0.write().unwrap().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         r
     }
     fn set(&mut self, p: IVec3, name: &str) {
@@ -71,7 +71,7 @@ impl Sim {
         reg().block(self.map.block(p)).name
     }
     fn count(&self, end: &str) -> usize {
-        self.map.0.borrow().values().filter(|id| reg().block(**id).name.ends_with(end)).count()
+        self.map.0.read().unwrap().values().filter(|id| reg().block(**id).name.ends_with(end)).count()
     }
 }
 

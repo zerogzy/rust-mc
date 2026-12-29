@@ -100,8 +100,10 @@ pub mod flag {
     pub const AGGRESSIVE: u32 = 1 << 19;
     pub const USING_ITEM: u32 = 1 << 20;
     pub const LEFT_HANDED: u32 = 1 << 21;
+    /// 不想事、不动（`Mob.isNoAi`）：不走、不落、推不动、不打人，照样受伤、叫、长大。
+    pub const NO_AI: u32 = 1 << 22;
     /// 正在变成另一种（`isUnderWaterConverting`、`isFreezeConverting`）：画的时候发抖。
-    pub const CONVERTING: u32 = 1 << 22;
+    pub const CONVERTING: u32 = 1 << 23;
 }
 
 /// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
@@ -750,6 +752,8 @@ pub struct Mobs {
     /// 旁观者各在哪：动物不理他们、不因为他们生成（`EntitySelector.NO_SPECTATORS`），只是身边的照样动、不消失。
     /// 调 [`Self::tick_all`] 之前填，走完清空。
     pub watchers: Vec<DVec3>,
+    /// 上一次 [`Self::tick_all`] 各段花了多久（openspec 变更 parallel-tick 1.1）。没走的那一刻是空的。
+    pub laps: profile::Laps,
     /// 模组给动物加的行为（farmers-dislikes-mod design.md D1）。
     exts: Vec<Box<dyn animal::AnimalExt>>,
     /// 事件用的状态。单独装箱：只在有处理器时才用，放在 `Mobs` 里会把热字段的布局挤散，
@@ -791,6 +795,7 @@ impl Mobs {
             freeze: false,
             players: Vec::new(),
             watchers: Vec::new(),
+            laps: Default::default(),
             exts: Vec::new(),
             hs: Box::new(HookState {
                 hooks: crate::hooks::Hooks::shared_empty(),
@@ -1353,20 +1358,34 @@ impl Mobs {
     pub fn tick_all(&mut self, v: &impl View, players: &[Env]) {
         self.players.clear();
         self.players.extend_from_slice(players);
+        self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
         let Some(world) = players.first() else { return };
         self.hs.world = world_of(world);
         if self.freeze {
             return;
         }
-        let w = Land(v);
+        let mut laps = std::mem::take(&mut self.laps);
+        let radius = (world.radius.min(RANGE) * 16) as f64;
+        profile::lap!(laps, "mobs: prepare", self.prepare(v, players));
+        profile::lap!(laps, "mobs: think and move", self.tick_each(v, players, radius));
+        profile::lap!(laps, "mobs: rest", self.wrap_up(v, players, radius));
+        self.laps = laps;
+    }
+
+    /// 每只生物走之前：生成、网格、模组的。
+    fn prepare(&mut self, v: &impl View, players: &[Env]) {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
-        let radius = (world.radius.min(RANGE) * 16) as f64;
         self.inhabit(v, players);
         self.populate(v, players);
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
+    }
+
+    /// 一只一只地想和走。
+    fn tick_each(&mut self, v: &impl View, players: &[Env], radius: f64) {
+        let w = Land(v);
         for i in 0..self.list.len() {
             if self.check_despawn(i) {
                 self.list[i].death = GONE;
@@ -1397,6 +1416,11 @@ impl Mobs {
             self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
             self.list[i] = m;
         }
+    }
+
+    /// 都走完以后：牵着的、箭、蜂巢，走远的、死了的拿掉。
+    fn wrap_up(&mut self, v: &impl View, players: &[Env], radius: f64) {
+        let w = Land(v);
         self.follow();
         self.tick_shots(&w);
         self.tick_hives(&w, players, radius);
@@ -1452,7 +1476,9 @@ impl Mobs {
             m.death += 1;
             if m.death == GONE {
                 self.class_removed(w, env, m);
-                self.out.puff("smoke", m, 20);
+                // LivingEntity.makePoofParticles：左右各一个身宽、整个身高里冒白烟，客户端在这个范围里均匀地放
+                let (w, h) = (m.width(), m.height());
+                self.out.events.push(Event::Puff { kind: "poof", pos: m.pos + DVec3::Y * h * 0.5, spread: DVec3::new(w, h * 0.5, w), count: 20 });
             }
         } else {
             // 近的每刻想，远的少想
@@ -1483,6 +1509,9 @@ impl Mobs {
         self.pull(w, m);
         if led.is_some() {
             self.led_tick(w, m);
+        } else if m.has(flag::NO_AI) && m.ride.is_none() {
+            // LivingEntity.aiStep：不是 isEffectiveAi 就不 travel，只和别的互相挤
+            self.jostle(m, false);
         } else if m.kind == Kind::Bee || m.has(flag::FLY) {
             self.fly(w, m);
         } else {
@@ -1616,13 +1645,18 @@ impl Mobs {
         self.class_hurt_taken(v, m, cause, 0);
     }
 
+    /// 和挤着它的互相推（`LivingEntity.pushEntities`），隔一刻一次。
+    fn jostle(&mut self, m: &mut Mob, ridden: bool) {
+        if m.alive() && !m.has(flag::SLEEP) && (self.tick + m.id as u64) % 2 == 0 && m.kind.pushable() {
+            self.crowd(m, ridden);
+        }
+    }
+
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
     fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
-        if m.alive() && !m.has(flag::SLEEP) && turn_of % 2 == 0 && m.kind.pushable() {
-            self.crowd(m, ride.is_some());
-        }
+        self.jostle(m, ride.is_some());
         m.tick_spur();
         let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none() && e.travel.is_none_or(|t| t == [0.0; 2])) && m.vel.x == 0.0 && m.vel.y <= 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {

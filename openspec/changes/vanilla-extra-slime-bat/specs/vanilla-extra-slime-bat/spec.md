@@ -30,12 +30,17 @@
 
 ### Requirement: 史莱姆碰着就打
 
-大小大于 1 的史莱姆 SHALL 每刻打碰着它、看得见的玩家，伤害是它的攻击，伤到了放 `entity.slime.attack`；大小 1 的 SHALL 不打人。
+大小大于 1 的史莱姆 SHALL 每刻打碰着它、看得见的玩家，伤害是它的攻击，伤到了放 `entity.slime.attack`；大小 1 的、没有 AI（`NoAI`）的 SHALL 不打人。
 
 #### Scenario: 大的小的
 
 - **WHEN** 普通难度，大小 4 和大小 1 的各贴着玩家站 40 刻
 - **THEN** 大小 4 的打掉 4 点血，大小 1 的一点不打
+
+#### Scenario: 没有 AI 的
+
+- **WHEN** 大小 4、带 `NoAI` 的贴着玩家 40 刻
+- **THEN** 一点不打
 
 ### Requirement: 裂开
 
