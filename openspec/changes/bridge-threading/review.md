@@ -37,6 +37,42 @@
 
 NeoForge 26.3（`4dfee609`）的 `gradle.properties` 写的是 FML 12.0.17。从 `maven.neoforged.net` 下载 `loader-12.0.17.jar`（SHA-1 `839a0248253c0799f3816070abf5e2949383b45a`，和官方给的一致；放在项目外，不进仓库），和设计时看的 1.21.1 的 4.0.42 逐条比字节码：`DeferredWorkQueue`、`EffectiveSide`、`SidedThreadGroup`、`ParallelDispatchEvent` 只有编译器起的 lambda 名字不同，做的事一样。规格不用改。
 
+## 第 5 组的变异检查
+
+第一轮 25 处，17 处有测试发现，8 处没有：网络线程交的任务、启动阶段排的任务算在谁头上，补跑的刻的 `ServerPre`、`LevelPre`，冻结着的刻的 `LevelPre`，打开世界时刻数清零，没人听的事件不进 JVM，监听的优先级。都补了测试。对照意见改的那些另做一轮，和这 8 处一起验。
+
+## 静态量哪边碰（6.1）
+
+客户端线程进 Java 的入口：右键和放方块的预测（`use`、`placement`、`placedBy`、`updateShape`、`itemInteract`）、物品提示、菜单和界面、画模型、发往客户端的包、客户端的任务。别的都只有服务端线程进。启动时写好、之后只读的不用管：两条线程都在那以后才起。
+
+| 静态量 | 哪边碰 | 处理 |
+| --- | --- | --- |
+| `People` 的 `ALL`、`person`、`current` | 两边 | 各边一份 |
+| `Menus` 的 `menu`、`title`、`pos`、`shown`、`screen`、`counter`、`moving`、`OTHERS` | 两边 | 各边一份，客户端另造菜单 |
+| `BlockEntities` 的 `CACHE`、`TOUCHED`、`depth`、`limit` | 两边：预测里 `getBlockEntity`、`setBlock` | 各边一份 |
+| `BlockEntities.FAILED` | 两边 | 并发的 |
+| `Callbacks.using` | 两边 | 各边一份 |
+| `Entities.ALL` | 两边：预测里 `getEntitiesOfClass`、`addFreshEntity` | 并发的；走刻、清掉只有服务端 |
+| `Entities.next` | 任何线程，造实体就取 | `AtomicInteger` |
+| `Ids` 的 `bindings`、`states` | 两边 | 已经是 `volatile` 加 `synchronized` |
+| `Ids` 的 `ITEMS`、`ITEM_IDS` | 两边，头一次用到时写 | 已经加锁 |
+| `Ids.SHAPES` | 两边，头一次用到时写 | 并发的 |
+| `Ids.SHELLS` | 只在 `make` 里，它是 `synchronized` | 不用 |
+| `Mobs` 的 `DEFS`、`BY_TYPE`、`pending` | 启动时写 | 不用 |
+| `Mobs` 的 `COPIES`、`NEXT` | 两边 | 表已经是并发的；里面的 `Mob` 对象服务端在改、`Renders.frame` 在读，每只一把锁，客户端拿不到就用上一次的样子 |
+| `ModConfigSpec.testing`、`Mobs.pendingMod` | 启动时 | 不用 |
+| `Renders.SLOTS` | 引擎来要模型 | 已经加锁 |
+| `Renders` 的 `LAYERS`、`BUILT`、`PROVIDERS` | 启动时写，客户端建模型时读 | 已经加锁 |
+| `Renders` 的 `NEW_LAYERS`、`NEW_RENDERERS` | 启动时 | 不用 |
+| `Events` 的 `WANTED`、`SEALED`、`WARNED` | 任何线程登记监听 | 已经加锁 |
+| `ModLoading` 的 `CURRENT` | 每条线程一个 | 不用 |
+| `ModLoading` 的 `pending`、`READY`、`CONTENT`、`MODS` | 启动时 | 不用 |
+| `Payloads` 的 `KINDS`、`BY_NAME`、`done` | 启动时写，之后只读 | 不用 |
+| `BiomeModifiers`、`Far`、`Threads` | 任何线程 | 已经是并发的或每条线程一个 |
+| `MenuScreens.SCREENS` | 启动时写 | 不用 |
+
+Rust 一侧：`people.rs` 的 `PEOPLE` 两边碰，没办的事（换人、走人、重生、换世界）和 `java` 各边一份，名册共用。`HERE`、`STACK`、`OPS`、`GFX`、`CONSUMED` 每条线程一个。`menu.rs` 的 `OPEN` 两边碰，只为写日志，改成带在菜单上。`context.rs` 的 `LAST_TICK`、`ticks.rs` 的 `COUNT` 只有服务端写。`KEYS`、`KINDS`、`MODS`、`READERS`、`TYPES` 启动时写。各处的 `SAID` 是只写一次的日志，自己有锁。拿着这些锁时会不会再进 Java，在 6.3 里逐处看。
+
 ## 任务队列的对照（2.5）
 
 只读子代理拿 26.3 的 `BlockableEventLoop`、`MinecraftServer`、`IntegratedServer`、`Minecraft` 和 NeoForge 的补丁对照，提了 11 条看得出的出入。
