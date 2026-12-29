@@ -42,14 +42,14 @@ fn carried(inv: &Inventory) -> impl Iterator<Item = u32> {
     all.flatten().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| s.tag & !ZOOM)
 }
 
-/// `game.id` 看到的标记：带着它的人，然后是挂着它的展示框、加上去的旗帜。
+/// `game.id` 看到的标记：加上去的旗帜、挂着它的展示框，然后是带着它的人。后面的画在上面，照原版读档、重新拿起以后的次序。
 fn marks(game: &Game, id: u32, m: &Map) -> Vec<(Mark, u32)> {
     let hidden = |inv: &Inventory| inv.armor.iter().flatten().any(|s| s.name() == HIDES);
     let people = game.people().filter(|p| carried(p.inv).any(|i| i == id) && (p.id == game.id || !hidden(p.inv)));
     let people = people.filter_map(|p| m.player_mark(p.player.pos, p.player.y_rot));
     let frames = game.lv.frames.iter().filter(|f| f.map() == Some(id)).filter_map(|f| m.frame_mark(f.pos, f.dir));
     let banners = m.banners.iter().filter_map(|b| m.banner_mark(b));
-    people.chain(frames).map(|m| (m, 0)).chain(banners).take(MAX_MAP_DECORATIONS).collect()
+    banners.chain(frames.chain(people).map(|m| (m, 0))).take(MAX_MAP_DECORATIONS).collect()
 }
 
 /// 改过的那一块；没改是 None。

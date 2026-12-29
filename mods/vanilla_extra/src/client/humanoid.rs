@@ -371,6 +371,9 @@ impl EntityRenderer for HumanoidMobRenderer {
         let model = self.of(baby);
         model.root.reset_all();
         model.setup_anim(s);
+        // 尸壳整个放大一点（`root().translateAndRotate`）
+        let r = &model.root;
+        let pose = pose * super::banner::part_transform(Vec3::new(r.x, r.y, r.z), r.x_rot, r.y_rot, r.z_rot) * Mat4::from_scale(Vec3::new(r.x_scale, r.y_scale, r.z_scale));
         if let (Some(stack), Some(b), Ok(h)) = (on_head, banner, model.root.get_child("head")) {
             b.submit(g, &stack, pose * super::banner::part_transform(Vec3::new(h.x, h.y, h.z), h.x_rot, h.y_rot, h.z_rot), light);
         }

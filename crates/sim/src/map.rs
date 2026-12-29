@@ -238,6 +238,11 @@ impl Map {
         });
     }
 
+    /// 接下来画的是第几刻的（`HoldingPlayer.step`）：几个人拿着同一张图时，每个人都要 16 刻轮完所有列，不能你一刻我一刻地分。
+    pub fn at_tick(&mut self, time: u64) {
+        self.step = time as u32;
+    }
+
     /// 画一刻：人周围 128 格里的几列像素。
     pub fn update(&mut self, v: &impl View, at: DVec3) {
         let scale = 1i32 << self.scale;

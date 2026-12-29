@@ -2,10 +2,11 @@
 //! 右键、挖、拿着地图走都经过 `game::Game`；坐标和标记的数照 26.3 `MapItemSavedData` 手算。
 
 use crate::banners::{Flat, SPOT, at, game, save_edit_open, stack, tick, use_on};
-use game::{Action, Game, PlayerAct};
+use game::{Action, Game, PlayerAct, someone::Someone};
 use glam::{DVec3, IVec3};
 use modtest::sim;
 use server::world::save::LevelData;
+use sim::commands::Me;
 use sim::item::{Slot, Stack, title_id, title_text};
 use sim::map::{Map, MapBanner, Mark, MarkKind};
 use sim::player::GameMode;
@@ -152,6 +153,35 @@ fn mark_goes_when_the_spot_is_redrawn() {
     }
     let left: Vec<_> = marks(&g, map).iter().map(|b| (b.pos, COLORS[b.color as usize], title_text(b.name))).collect();
     assert_eq!(left, [(other, "blue", "井")]);
+}
+
+// vanilla-extra-banners / 地图上的旗帜 / 旗帜没了：两个人拿着同一张图，一个在很远的地方
+#[test]
+fn mark_goes_while_someone_far_away_holds_a_copy() {
+    let (mut g, mut w) = game(GameMode::Creative);
+    let map = new_map(&mut g, 0.5, 0.5, 0);
+    // 挨着的两列，一单一双
+    let spots = [SPOT, SPOT + IVec3::X];
+    for (pos, color) in spots.into_iter().zip(["red", "blue"]) {
+        stand(&mut g, &mut w, pos, named(color, ""));
+        click(&mut g, &mut w, map, pos);
+    }
+    assert_eq!(marks(&g, map).len(), 2, "前提：两个标记");
+    let mut far = Someone::new(Me::new("乙", 2), GameMode::Survival);
+    far.player.pos = DVec3::new(5000.5, 64.0, 0.5);
+    (far.player.on_ground, far.spawned) = (true, true);
+    far.inv.items[0] = held(map);
+    g.join(far);
+
+    go(&mut g, SPOT);
+    for pos in spots {
+        g.act(Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos, direction: IVec3::Y }, &mut w);
+        assert_eq!(at(&w, pos), AIR, "前提：创造模式一下就掉");
+    }
+    for n in 0..16 {
+        stroll(&mut g, &mut w, n);
+    }
+    assert_eq!(marks(&g, map), [], "每个拿着图的人 16 刻都画完一整轮");
 }
 
 // vanilla-extra-banners / 地图上的旗帜 / 图外的
