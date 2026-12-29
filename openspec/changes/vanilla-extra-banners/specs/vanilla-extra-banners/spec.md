@@ -14,6 +14,26 @@
 - **WHEN** 同一面旗放在墙的侧面，再用中键取
 - **THEN** 方块是 `white_wall_banner`，取到的白旗带着同样的两层
 
+#### Scenario: 贴墙的挖掉
+
+- **WHEN** 生存模式把同一面贴墙的旗挖掉
+- **THEN** 掉一面白旗，图案和名字都在；贴墙的火把、告示牌挖掉也各掉一个
+
+#### Scenario: 挖掉时只留战利品表列的组件
+
+- **WHEN** 一面带两层图案、又带 `minecraft:lore` 的白旗，放下再挖掉
+- **THEN** 掉的白旗有那两层，没有 `minecraft:lore`；创造模式中键取到的两样都有
+
+#### Scenario: 创造模式中键选取
+
+- **WHEN** 背包里有一面空白的白旗，创造模式中键一面有图案的白旗
+- **THEN** 手里是有图案的那面，空白的还在原来那格
+
+#### Scenario: 命令
+
+- **WHEN** 执行 `/setblock ~ ~ ~ white_banner{patterns:[{pattern:"minecraft:creeper",color:"red"}]}`
+- **THEN** 方块实体里有这一层；`/data get block` 的 `id` 是 `minecraft:banner`、`patterns` 里有这一层；`execute if block` 写同样的 `patterns` 时成立。再对这一格执行 `/setblock ~ ~ ~ red_banner strict`，图案是空的
+
 #### Scenario: 存档
 
 - **WHEN** 放下带两层的旗帜，存档，再读回来
@@ -65,6 +85,11 @@ SHALL 有 10 种旗帜图案物品，照 26.3 的堆叠上限 1、稀有度和 `
 
 - **WHEN** 放一面 3 层的白旗和一面空白的白旗，取走产物
 - **THEN** 产物是 1 面 3 层的白旗，格子里剩下那面 3 层的，空白的没了
+
+#### Scenario: 用合成器复制
+
+- **WHEN** 合成器里放一面 3 层的白旗和一面空白的白旗，给一次红石信号
+- **THEN** 一共吐出 2 面 3 层的白旗，合成器里空了
 
 #### Scenario: 合不出来
 
