@@ -545,7 +545,8 @@ impl Meter {
         if past.is_none_or(|p| p >= Duration::from_millis(500)) {
             let mut m = measure();
             if let Some(p) = past {
-                m.rate = ((m.used as f64 - self.memory.used as f64) / p.as_secs_f64()) as i64;
+                // 还了内存的这一段不算，照旧写上一次的（原版在垃圾回收过的那一段也这样）
+                m.rate = rate(self.memory, m.used, p);
                 // 换了连接会变小
                 self.traffic = [0, 1].map(|i| messages[i].saturating_sub(self.messages[i]) as f32 / p.as_secs_f32());
             }
@@ -553,6 +554,10 @@ impl Meter {
         }
         (self.memory, self.traffic)
     }
+}
+
+fn rate(last: Memory, used: u64, past: Duration) -> i64 {
+    used.checked_sub(last.used).map_or(last.rate, |more| (more as f64 / past.as_secs_f64()) as i64)
 }
 
 #[cfg(windows)]
@@ -710,7 +715,15 @@ mod tests {
         assert!(l.iter().any(|l| l == "waterlogged: §cfalse"), "{l:?}");
     }
 
-    // debug-overlay / 选哪些项 / 存起来
+    // 补充：还了内存以后不写负的
+    #[test]
+    fn allocation_rate_is_never_negative() {
+        let last = Memory { used: 100 << 20, rate: 7 << 20, ..Memory::default() };
+        assert_eq!(rate(last, 110 << 20, Duration::from_millis(500)), 20 << 20, "半秒多要 10 MiB");
+        assert_eq!(rate(last, 100 << 20, Duration::from_millis(500)), 0);
+        assert_eq!(rate(last, 60 << 20, Duration::from_millis(500)), 7 << 20, "还了内存，写上一次的");
+    }
+
     // § 码换颜色、加下划线，不画出来也不占宽
     #[test]
     fn codes_are_not_drawn() {
@@ -728,6 +741,7 @@ mod tests {
         assert!(line.0.len() > plain.0.len() && line.0[..6] == plain.0[..6], "多一条下划线，底一样宽");
     }
 
+    // debug-overlay / 选哪些项 / 存起来
     #[test]
     fn statuses_are_saved() {
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-f3", std::process::id()));
