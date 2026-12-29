@@ -1,16 +1,38 @@
 //! F3 当修饰键，F3 + F4 切模式（原版 `KeyboardHandler.keyPress`、`GameModeSwitcherScreen`）。画面在 `gui/modes.rs`。
 
+use crate::gui::menu::{Menu, Page};
 use crate::gui::{chat::WHITE, modes};
 use crate::options::{Act, Bind, bind_name};
 use winit::event::{ElementState, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
 impl crate::App {
-    /// F3 按下、松开，不管现在谁在用输入：松开时才切帧率显示，按着它用过别的键就不切。
+    /// F3 按下、松开，不管现在谁在用输入：松开时才开关调试画面，按着它用过别的键就不动。
     pub(crate) fn debug_key(&mut self, down: bool) {
-        if !down && !std::mem::take(&mut self.debug_used) && self.in_world {
-            self.show_fps = !self.show_fps;
+        if !down
+            && !std::mem::take(&mut self.debug_used)
+            && self.in_world
+            && let Some(g) = self.gui.as_mut()
+        {
+            g.f3.overlay = !g.f3.overlay;
         }
+    }
+
+    /// 按着 F3 按 F6：打开、关掉选 F3 里有哪些项的界面（`KeyboardHandler.handleDebugKeys`）。返回 true = 用掉了。
+    pub(crate) fn debug_options(&mut self) -> bool {
+        if !self.in_world || !self.pressed.contains(&self.options.bind(Act::Stats)) {
+            return false;
+        }
+        match self.menu.as_ref().map(|m| m.page()) {
+            Some(Page::Debug) => self.menu.as_mut().expect("刚看过").back(),
+            None if !self.screen_open() && !self.panel_open && self.gui.as_ref().is_some_and(|g| g.chat.open.is_none()) => {
+                self.pause();
+                self.menu = Some(Menu::debug_options());
+            }
+            _ => return false,
+        }
+        self.debug_used = true;
+        true
     }
 
     /// 世界里按了切模式的键：按着 F3 才算，要有 `gamemode` 命令的权限。
@@ -101,7 +123,7 @@ impl crate::App {
             self.pressed.remove(&f3);
             self.debug_key(false);
             self.modes_key(f3k, false);
-            assert!(!self.show_fps, "按着 F3 用过别的键，松开不切帧率显示");
+            assert!(!self.gui.as_ref().is_some_and(|g| g.f3.overlay), "按着 F3 用过别的键，松开不开调试画面");
         }
     }
 

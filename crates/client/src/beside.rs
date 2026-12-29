@@ -56,6 +56,11 @@ impl Beside {
         }
     }
 
+    /// 服务端最近一刻平均花多少纳秒、强制加载着几个区块（F3 用），不用等它。
+    pub fn load(&self) -> [u64; 2] {
+        self.server.load()
+    }
+
     /// 这一帧的包都发了，叫它办。
     pub fn wake(&self) {
         self.server.wake();

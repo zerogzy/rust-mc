@@ -310,6 +310,28 @@ impl Renderer {
         &self.gpu.name
     }
 
+    pub fn gpu_vendor(&self) -> &'static str {
+        match self.gpu.props.vendor_id {
+            0x10DE => "NVIDIA",
+            0x1002 | 0x1022 => "AMD",
+            0x8086 => "Intel",
+            0x13B5 => "ARM",
+            0x5143 => "Qualcomm",
+            _ => "<unknown>",
+        }
+    }
+
+    /// 26.3 F3 里显卡名后面的那一截。
+    pub fn gpu_kind(&self) -> &'static str {
+        match self.gpu.props.device_type {
+            vk::PhysicalDeviceType::DISCRETE_GPU => " (dGPU)",
+            vk::PhysicalDeviceType::INTEGRATED_GPU => " (iGPU)",
+            vk::PhysicalDeviceType::VIRTUAL_GPU => " (vGPU)",
+            vk::PhysicalDeviceType::CPU => " (software)",
+            _ => "",
+        }
+    }
+
     pub fn driver(&self) -> &str {
         &self.gpu.driver
     }

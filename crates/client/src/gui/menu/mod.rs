@@ -4,6 +4,7 @@
 //! 菜单自己只改 Options 和自己的输入框，其余的事（开世界、换窗口模式、放声音）以 Cmd 交给 main。
 
 pub mod area;
+mod debug;
 pub mod dialog;
 pub mod edit;
 pub mod packs;
@@ -81,6 +82,8 @@ pub enum Page {
     Joined,
     /// 正在打开单人的世界（见 `loading.rs`）。
     Loading,
+    /// F3 + F6（见 `debug.rs`）。
+    Debug,
     Disconnected,
     /// 对话框、它的提醒、要先问一句的、等回应的（开了多少刻），见 `dialog.rs`。
     Dialog,
@@ -135,6 +138,7 @@ impl Page {
             DeleteServer => "minecraft:menu/delete_server",
             Connecting | Joined => "minecraft:menu/connect",
             Loading => "minecraft:menu/level_loading",
+            Debug => "minecraft:menu/debug_options",
             ServerPack => "minecraft:menu/server_resource_pack",
             Disconnected => "minecraft:menu/disconnected",
             Dialog => "minecraft:menu/dialog",
@@ -149,7 +153,7 @@ impl Page {
         use Page::*;
         let all = [
             Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account, Servers,
-            Direct, AddServer,
+            Direct, AddServer, Debug,
         ];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
@@ -165,7 +169,8 @@ pub enum Field {
     LangSearch,
     /// 游戏规则页的搜索框、一条整数规则的框。
     RuleSearch,
-    Rule(Rule),
+    DebugSearch,
+Rule(Rule),
     PackSearch,
     /// 登录页的三个框。
     Address,
@@ -209,9 +214,9 @@ pub enum Do {
     Delete,
     Tab(u8),
     GameMode,
-    /// “允许作弊”开关。
     /// 新世界的难度。
     Difficulty,
+    /// “允许作弊”开关。
     Cheats,
     MapType,
     /// 预设自己的选项里的按钮（编号由编辑器定，earth-mod D4）。
@@ -280,6 +285,9 @@ pub enum Do {
     /// 取消连接、断开、看完断开的原因。
     LeaveServer,
     ForgetCertificate,
+    /// F3 里的一项换成什么；换成现成的一套。
+    DebugEntry(&'static str, crate::f3::Status),
+    DebugProfile(crate::f3::Profile),
 }
 
 /// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
@@ -360,6 +368,8 @@ struct Widget {
     list: bool,
     /// 滑块位置。
     value: f32,
+    /// 按钮上的字换个颜色；None 照平常的（能点白、不能点灰）。
+    ink: Option<u32>,
 }
 
 /// 测试里看一个控件（[`Menu::test_detail`]）。
@@ -545,6 +555,7 @@ pub struct Menu {
     langs: Vec<(String, String)>,
     lang: usize,
     lang_search: Edit,
+    debug_search: Edit,
     address: Edit,
     email: Edit,
     password: Edit,
@@ -663,6 +674,7 @@ impl Menu {
             langs: Vec::new(),
             lang: 0,
             lang_search: Edit::new("", 50),
+            debug_search: Edit::new("", 32),
             address: Edit::new("", ADDRESS_MAX),
             email: Edit::new("", 100),
             password: Edit::secret(PASSWORD_MAX),
@@ -950,6 +962,7 @@ impl Menu {
                 boxes.and_then(|b| b.iter_mut().find(|b| b.0 == id)).map(|b| &mut b.1).expect("这个输入框是按编辑器的控件摆的")
             }
             Field::LangSearch => &mut self.lang_search,
+            Field::DebugSearch => &mut self.debug_search,
             Field::RuleSearch => &mut self.rules.as_mut().expect("规则页开着").search,
             Field::Rule(r) => self.rules.as_mut().and_then(|p| p.edit(r)).expect("每条整数规则都有框"),
             Field::PackSearch => &mut self.pack_search,
@@ -1373,7 +1386,7 @@ impl Menu {
 
     /// 输入框内容变了。
     fn edited(&mut self, f: Field) {
-        if matches!(f, Field::Search | Field::LangSearch | Field::RuleSearch) {
+        if matches!(f, Field::Search | Field::LangSearch | Field::RuleSearch | Field::DebugSearch) {
             self.set_scroll(0.0);
         }
         match (f, &mut self.rules) {
@@ -1649,7 +1662,8 @@ impl Menu {
         match self.page() {
             // 这几页 Esc 关不掉，照原版的 `shouldCloseOnEsc`；它们照连接的状态自己换页
             Page::Title | Page::Connecting | Page::ServerPack | Page::Joined | Page::Loading | Page::Disconnected => {}
-            Page::Pause => self.cmds.push(Cmd::Resume),
+            // F3 + F6 是从游戏里直接打开的
+            Page::Pause | Page::Debug => self.cmds.push(Cmd::Resume),
             // 有没交的改动先问要不要丢（InWorldGameRulesScreen.onClose）
             Page::GameRules if self.rules_changed() => {
                 self.pages.push((Page::DiscardRules, 0.0));
@@ -1783,6 +1797,8 @@ impl Menu {
                 self.cmds.push(Cmd::Changed(op));
                 self.cmds.push(Cmd::Save);
             }
+            Do::DebugEntry(e, s) => g.f3.set(e, s),
+            Do::DebugProfile(p) => g.f3.choose(p),
             Do::Bind(a) => self.capture = Some(a),
             Do::ResetBind(a) => self.bind(o, a, a.def().default),
             Do::BindMod(i) => (self.capture_mod, self.capture_held) = (Some(i), None),
@@ -2070,7 +2086,7 @@ impl Menu {
         let focused = self.focus == Some(wd.id) && wd.id != Do::None;
         let lit = hover || focused;
         let ty = y + ((h - 9.0) / 2.0).floor() + 1.0;
-        let color = if wd.active { 0xFFFF_FFFF } else { 0xFFA0_A0A0 };
+        let color = wd.ink.unwrap_or(if wd.active { 0xFFFF_FFFF } else { 0xFFA0_A0A0 });
         let button = |g: &mut Gui, cv: &mut Canvas| {
             let n = match (wd.active, lit) {
                 (false, _) => "widget/button_disabled",
@@ -2356,7 +2372,7 @@ mod scenario_resource_packs;
 mod tests {
     use super::*;
 
-    fn setup() -> (Gui, Options, Menu) {
+    pub(super) fn setup() -> (Gui, Options, Menu) {
         let mut g = Gui::new(None, None, "zh_cn");
         g.resize(1280, 720);
         let o = Options::default();

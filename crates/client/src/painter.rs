@@ -44,6 +44,9 @@ struct Extra {
 #[derive(Clone, Default)]
 pub struct Info {
     pub gpu: String,
+    /// 哪家的；` (dGPU)` 这样的哪一类（F3 用）。
+    pub vendor: &'static str,
+    pub kind: &'static str,
     pub driver: String,
     pub present_mode: String,
     pub geometry: bool,
@@ -243,7 +246,7 @@ impl Painter {
             blur: 0.0,
         };
         let (info, assets) = p.call(|c| {
-            let info = Info { gpu: c.r.gpu_name().into(), driver: c.r.driver().into(), present_mode: c.r.present_mode(), geometry: c.r.geometry_shader(), storage: c.r.storage_writes() };
+            let info = Info { gpu: c.r.gpu_name().into(), vendor: c.r.gpu_vendor(), kind: c.r.gpu_kind(), driver: c.r.driver().into(), present_mode: c.r.present_mode(), geometry: c.r.geometry_shader(), storage: c.r.storage_writes() };
             (info, c.assets.take().unwrap_or_default())
         })?;
         p.info = info;

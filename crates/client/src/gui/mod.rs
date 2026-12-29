@@ -132,6 +132,8 @@ pub struct Gui {
     pub death: Option<death::Death>,
     /// 切模式的界面（F3 + F4）。
     pub modes: Option<modes::Modes>,
+    /// F3 里各项开没开。
+    pub f3: crate::f3::Entries,
     /// 正在写的告示牌。
     pub sign: Option<sign::SignEdit>,
     pub chat: chat::Chat,
@@ -225,6 +227,7 @@ impl Gui {
             meters: Default::default(),
             death: None,
             modes: None,
+            f3: crate::f3::Entries::load(None),
             sign: None,
             chat: Default::default(),
             page: None,

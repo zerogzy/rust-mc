@@ -332,6 +332,7 @@ mod scenario_pointblank;
 mod scenario_net_screens;
 #[cfg(test)]
 mod scenario_net_id_tables;
+mod f3;
 mod modeswitch;
 mod modkey_play;
 mod modkeys;
@@ -845,8 +846,8 @@ struct App {
     bridge_play: Option<bridge_play::BridgePlay>,
     /// 食物、科技的测试场景：过一会儿打开哪个界面。
     home_open: Option<sim::uses::Menu>,
-    /// F3：左上角显示帧率。
-    show_fps: bool,
+    /// F3 里的内存、收发条数。
+    f3_meter: f3::Meter,
     /// 按着 F3 用过别的键：松开时不切帧率显示。
     debug_used: bool,
     /// `--ui-test modkey:…` 在第几刻按下去的。
@@ -1642,7 +1643,11 @@ impl App {
                 },
             }
         }
-        self.show_fps |= self.args.ui_test.as_deref() == Some("fps");
+        if self.args.ui_test.as_deref() == Some("fps")
+            && let Some(g) = self.gui.as_mut()
+        {
+            g.f3.overlay = true;
+        }
         // 轻松建造自测：点下第一格 10 刻以后转一下头，好看到一片预览
         if self.eff_test.is_some_and(|t| self.camera.game.ticks >= t + 10) {
             self.eff_test = None;
@@ -2243,7 +2248,9 @@ impl App {
                 flags |= mode << 8 | (i as u32) << 11;
             }
             let mut wide = None;
-            if first_person && !self.hide_gui && self.camera.game.player.mode != GameMode::Spectator {
+            // F3 时换成三色准星
+            let axes = self.gui.as_ref().is_some_and(|g| g.f3.on(f3::CROSSHAIR));
+            if first_person && !self.hide_gui && !axes && self.camera.game.player.mode != GameMode::Spectator {
                 let mut ev = modapi::client::client_frame::Crosshair { player: &me, screen_open: self.gui.as_ref().is_some_and(|g| g.page.is_some()), hidden: false, spread: None };
                 modapi::client::event::ClientBus::of(&self.camera.game.lv.hooks).fire::<modapi::client::client_frame::RenderCrosshair>(&mut ev);
                 match (ev.hidden, ev.spread) {
@@ -4049,6 +4056,7 @@ impl App {
             let eye = gui::bars::Eye { pos: cam.block.as_dvec3() + cam.frac.as_dvec3(), yaw, pitch, fov: cam.fov_y.to_degrees(), body: c.camera_feet() };
             g.bars.track(&c.replica, c.watching(), eye, c.pt() as f64);
         }
+        let debug_lines = self.debug_lines();
         let gui_draw = match self.gui.as_mut() {
             Some(g) => {
                 let covered = self.hide_gui || g.page.is_some();
@@ -4057,6 +4065,10 @@ impl App {
                     modframe::fire::<modapi::client::frame::RenderFramePre>(bus, l.as_mut().map(|l| l as _), dt, covered);
                 }
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
+                if self.in_world && !self.hide_gui && self.camera.camera_type == camera::CameraType::FirstPerson && g.f3.on(f3::CROSSHAIR) {
+                    let (y_rot, x_rot) = self.camera.facing();
+                    f3::crosshair(&mut cv, g.size, g.scale, y_rot, x_rot, 70.0);
+                }
                 g.icons.frame();
                 if let Some(mut sc) = g.screen.take() {
                     sc.update(g, &mut Port::new(&mut self.camera.game, &mut WorldEdit(&mut self.streamer, &self.lod)));
@@ -4203,6 +4215,10 @@ impl App {
                     // 世界已经在画了，加载画面盖着全景图，抬头显示不能露出来
                     cv.verts.clear();
                 }
+                // 在界面下面，跟着变模糊
+                if let Some(l) = &debug_lines {
+                    f3::draw(g, &mut cv, l, self.options.debug_gui_scale);
+                }
                 if let Some(m) = self.menu.as_mut() {
                     m.draw_behind(g, &mut cv);
                 }
@@ -4230,13 +4246,6 @@ impl App {
                     let half = (g.text_width(t) / 2.0).ceil();
                     cv.fill(x - half - 3.0, y - 3.0, x + half + 3.0, y + 11.0, 0xC000_0000);
                     g.text(&mut cv, t, x - half, y, 0xFFFF_FFFF, true);
-                }
-                if self.show_fps && self.in_world {
-                    // 原版 F3 的样子：灰底、浅色字、不带阴影
-                    let t = format!("{:.0} fps   显卡 {:.1} 毫秒", self.fps_shown, self.gpu_shown);
-                    let w = g.text_width(&t);
-                    cv.fill(1.0, 1.0, w + 3.0, 10.0 + 1.0, 0x9050_5050);
-                    g.text(&mut cv, &t, 2.0, 2.0, 0xFFE0_E0E0, false);
                 }
                 if frame_event {
                     let mut l = frame_level!(g);
@@ -5201,7 +5210,8 @@ impl App {
                     None => Some(self.camera.camera(&WorldView(&self.streamer)).1),
                 }
             }
-            Act::Stats => {} // 松开才切，见 `debug_key`
+            // 见 `debug_key`、`debug_options`
+            Act::Stats | Act::DebugOptions => {}
             _ => {
                 if let Some(n) = a.hotbar() {
                     self.hotbar(HotbarInput::Slot(n));
@@ -6016,6 +6026,7 @@ impl App {
             let jar = jar_path.as_deref().and_then(|p| assets::Jar::open(p).ok());
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
+            g.f3 = f3::Entries::load(Some(if self.automated { test_file("debug-profile.json") } else { paths::game().join("debug-profile.json") }));
             g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
             let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
             if !self.automated {
@@ -6121,6 +6132,9 @@ impl App {
                 }
                 if b == self.options.bind(Act::Stats) {
                     self.debug_key(down);
+                }
+                if down && !k.repeat && b == self.options.bind(Act::DebugOptions) && self.debug_options() {
+                    return;
                 }
                 // 全屏在哪都能按；正在打字、正在等绑定的键时不抢
                 let busy = self.menu.as_ref().is_some_and(|m| m.capturing() || m.typing()) && !matches!(code, KeyCode::F1 | KeyCode::F11);
@@ -6896,7 +6910,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         shift: false,
         ctrl: false,
         alt: false,
-        show_fps: false,
+        f3_meter: Default::default(),
         debug_used: false,
         modkey_at: None,
         save_dir: None,

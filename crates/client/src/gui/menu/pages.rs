@@ -23,7 +23,7 @@ const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
     pub(super) fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
-        self.out.push(Widget { id, kind, label, lines: Vec::new(), r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
+        self.out.push(Widget { id, kind, label, lines: Vec::new(), r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new(), ink: None });
         self.out.last_mut().unwrap()
     }
 
@@ -396,6 +396,7 @@ impl Menu {
                 b.list = list;
             }
             Page::GameRules => self.rules_page(&mut b),
+            Page::Debug => self.debug_page(&mut b, &g_ref.f3),
             Page::Restrictions => self.restrictions_page(&mut b),
             Page::Sound => {
                 b.frame("options.sounds.title");
