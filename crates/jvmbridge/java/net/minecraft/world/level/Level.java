@@ -23,7 +23,7 @@ import rmc.bridge.Entities;
 import rmc.bridge.Ids;
 import rmc.bridge.Native;
 
-/** 没有自己的状态，全部转给引擎。单机里只有这一份世界，按服务端那边算。 */
+/** 没有自己的状态，全部转给引擎正在处理的那个世界。服务端的是 ServerLevel，客户端预测时是 ClientLevel。 */
 public abstract class Level implements LevelAccessor {
     private final DamageSources damageSources = new DamageSources();
 

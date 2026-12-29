@@ -70,8 +70,20 @@ impl ClientLevel for Level<'_> {
     fn may_teleport(&self) -> bool {
         self.camera.game.player.mode == GameMode::Creative
     }
+    /// 人在哪由服务端说了算：手里的 `Game` 是影子时只挪它的话，服务端不知道，近的被拉回来，远的两边互相等
+    /// （服务端不加载那里，客户端等不到区块就不走刻、不报位置）。
     fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
-        self.camera.game.teleport(x, y, z);
+        if let Some(b) = &mut self.camera.local.beside {
+            b.teleport(x, y, z);
+        } else if self.camera.remote() {
+            // 联机只有命令能传送，行不行看那边的权限。算不出地面的高度不变
+            let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+            let y = y.or_else(|| self.streamer.terrain().grounds(bx, bz, 1, 1).map(|g| g[0].top.max(g[0].water) as f64 + 1.0));
+            let y = y.map_or("~".to_string(), |y| y.to_string());
+            self.camera.send_line(&format!("/tp @s {x} {y} {z}"));
+        } else {
+            self.camera.game.teleport(x, y, z);
+        }
     }
     fn camera(&self) -> Option<(DVec3, Mat4)> {
         self.view

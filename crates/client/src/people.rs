@@ -37,15 +37,21 @@ pub struct Eye {
     pub pt: f32,
 }
 
+/// 照在玩家身上和手上的 (天空, 方块) / 15：眼睛那一格的，着火时方块光是满的（`EntityRenderer.getPackedLightCoords`）。
+/// 和镜头在哪无关。
+pub fn light_of(p: &sim::player::Player, pt: f32, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> [f32; 2] {
+    let eye = (p.pos_at(pt as f64) + DVec3::Y * p.eye_height_target() as f64).floor().as_ivec3();
+    let (sky, block) = light(eye.x, eye.y, eye.z);
+    [sky as f32 / 15.0, if p.vitals.fire > 0 { 1.0 } else { block as f32 / 15.0 }]
+}
+
 /// `unseen` = 镜头在他脑袋里的那个人，不画。
 pub fn emit(out: &mut Verts, replica: &Replica, unseen: Option<u32>, game: &Game, looks: &Looks, eye: Eye, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
     for p in replica.entities.people.list().iter().filter(|p| !p.player.hidden && unseen != Some(p.id)) {
         if !crate::drawopts::sees_box(&p.player.bbox(), p.player.pos.distance_squared(eye.pos)) {
             continue;
         }
-        let head = (p.player.pos_at(eye.pt as f64) + DVec3::Y * p.player.eye_height_target() as f64).floor().as_ivec3();
-        let (sky, block) = light(head.x, head.y, head.z);
-        person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, [sky as f32 / 15.0, block as f32 / 15.0]);
+        person(out, p, game, looks.get(&p.uuid).copied().unwrap_or_default(), eye, light_of(&p.player, eye.pt, &light));
     }
 }
 

@@ -126,6 +126,10 @@ extern "system" fn register<'a>(mut env: Env<'a>, _: Class<'a>, name: JString<'a
 #[allow(clippy::too_many_arguments)]
 extern "system" fn send<'a>(mut env: Env<'a>, _: Class<'a>, kind: jint, to: jint, who: jint, bytes: JByteArray<'a>, x: jdouble, y: jdouble, z: jdouble, r: jdouble) {
     guard(&mut env, |env| {
+        // 客户端的预测里玩家对象还是 ServerPlayer，模组可能照着发；发给客户端的只有服务端能发，它还会再做一遍
+        if crate::people::client_side() && to & 7 != 0 {
+            return Ok(());
+        }
         let bytes = env.convert_byte_array(&bytes).map_err(err)?;
         let p = usize::try_from(kind).ok().and_then(|k| kinds().get(k).cloned()).ok_or_else(|| format!("没有编号是 {kind} 的网络包"))?;
         let m = Message { bytes, object: None };

@@ -788,19 +788,19 @@ impl Player {
             self.harm(w, Cause::OutsideBorder, n);
         }
         let eye = DVec3::new(self.pos.x, self.pos.y + self.eye_height_target() as f64, self.pos.z).floor().as_ivec3();
-        if self.eye_water && reg().block(w.block(eye.x, eye.y, eye.z)).name != "bubble_column" {
-            if self.mortal() && !self.vitals.has(Effect::WaterBreathing) {
-                // decreaseAirSupply：氧气加成越大越可能这一刻不扣
-                let bonus = self.vitals.attribute(attribute::OXYGEN_BONUS, 0.0, 1.0).unwrap_or(0.0);
-                let spared = bonus > 0.0 && self.vitals.rand() as f64 >= 1.0 / (bonus + 1.0);
-                self.vitals.air -= !spared as i32;
-                if self.vitals.air <= -20 {
-                    self.vitals.air = 0;
-                    self.vitals.bubbles = true;
-                    self.harm(w, Cause::Drown, 2.0);
-                }
+        let under = self.eye_water && reg().block(w.block(eye.x, eye.y, eye.z)).name != "bubble_column";
+        if under && self.mortal() && !self.vitals.has(Effect::WaterBreathing) {
+            // decreaseAirSupply：氧气加成越大越可能这一刻不扣
+            let bonus = self.vitals.attribute(attribute::OXYGEN_BONUS, 0.0, 1.0).unwrap_or(0.0);
+            let spared = bonus > 0.0 && self.vitals.rand() as f64 >= 1.0 / (bonus + 1.0);
+            self.vitals.air -= !spared as i32;
+            if self.vitals.air <= -20 {
+                self.vitals.air = 0;
+                self.vitals.bubbles = true;
+                self.harm(w, Cause::Drown, 2.0);
             }
-        } else if !(self.eye_water && self.vitals.has(Effect::WaterBreathing)) {
+        } else {
+            // 在水里但不会溺水的（水下呼吸、创造模式）也回
             self.vitals.air = (self.vitals.air + 4).min(MAX_AIR);
         }
         self.touch_blocks(w);

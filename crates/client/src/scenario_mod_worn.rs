@@ -179,6 +179,26 @@ fn armor_only_fits_its_slot() {
     });
 }
 
+// mod-armor / 物品能登记成护甲 / 用命令穿上
+#[test]
+fn commands_put_armor_on() {
+    armory(concat!(module_path!(), "::commands_put_armor_on"), |mut g, mut w| {
+        g.allow_commands = true;
+        g.run_line("item replace entity @s armor.chest with rmc_test_armory:plate", &mut w);
+        assert_eq!(g.inv.armor[2], own("plate"), "胸甲放得进胸甲格");
+        g.run_line("item replace entity @s armor.legs with rmc_test_armory:plate", &mut w);
+        assert_eq!(g.inv.armor[1], None, "护腿格不收胸甲");
+        // 命令看组件，手里穿看登记的护甲：装着的每一件都要一样
+        let reg = world::blocks::reg();
+        for name in ["plate", "vest", "cap"].map(|n| format!("rmc_test_armory:{n}")) {
+            let id = reg.item(&name).unwrap();
+            let slot = sim::components::default_of(id, "minecraft:equippable").and_then(|t| t.as_compound()?.get("slot")?.as_str().map(str::to_string));
+            let by_hand = ::game::wear::armor_slot(id).map(|k| ["feet", "legs", "chest", "head"][k].to_string());
+            assert_eq!(slot, by_hand, "{name}");
+        }
+    });
+}
+
 // mod-armor / 换护甲的事件 / 换上脱下各一次
 #[test]
 fn putting_on_and_off_fires_twice() {

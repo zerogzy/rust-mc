@@ -91,7 +91,7 @@ pub struct ModelCamera {
     /// 竖直视野（弧度）。
     pub fov: f32,
     pub aspect: f32,
-    /// 眼睛那里的光。
+    /// 照在玩家手上的光：玩家眼睛那一格的，不是镜头那一格的。
     pub light: Light,
 }
 

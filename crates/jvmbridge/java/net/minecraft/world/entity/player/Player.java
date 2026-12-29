@@ -7,6 +7,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.ContainerUser;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,6 +15,7 @@ import net.minecraft.world.food.FoodData;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.ContainerOpenersCounter;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -22,6 +24,7 @@ import rmc.bridge.Ids;
 import rmc.bridge.Menus;
 import rmc.bridge.Native;
 import rmc.bridge.People;
+import rmc.bridge.Sides;
 
 /**
  * 玩家。手里的东西、模式、潜行、位置每次现问；朝向由回调的入口先设好。重生、进世界时换一个新对象，旧的作废：
@@ -54,6 +57,25 @@ public abstract class Player extends LivingEntity implements ContainerUser {
     /** 引擎现在办的就是他的事，而且他没有换过新对象：只有这时读得到、改得动。 */
     private boolean live() {
         return this == People.current();
+    }
+
+    /** 服务端和客户端的预测共用这一个玩家对象，世界跟着现在是哪一边走。 */
+    @Override
+    public Level level() {
+        return Sides.level();
+    }
+
+    /** 坐没坐着由服务端说，预测里不改两边共用的这一份。 */
+    @Override
+    public boolean startRiding(Entity entityToRide, boolean force, boolean sendEventAndTriggers) {
+        return !Sides.client() && super.startRiding(entityToRide, force, sendEventAndTriggers);
+    }
+
+    @Override
+    public void stopRiding() {
+        if (!Sides.client()) {
+            super.stopRiding();
+        }
     }
 
     @Extra
@@ -176,9 +198,9 @@ public abstract class Player extends LivingEntity implements ContainerUser {
 
     // ---- 菜单（compat-bridge-3 design.md D5） ----
 
-    /** 打不开时是空的。 */
+    /** 打不开时是空的；客户端那边原版也什么都不做。 */
     public OptionalInt openMenu(MenuProvider provider) {
-        return provider == null || !this.live() ? OptionalInt.empty() : Menus.open(this, provider);
+        return provider == null || Sides.client() || !this.live() ? OptionalInt.empty() : Menus.open(this, provider);
     }
 
     public boolean hasContainerOpen() {

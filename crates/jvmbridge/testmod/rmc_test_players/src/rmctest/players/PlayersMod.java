@@ -26,6 +26,7 @@ import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -33,8 +34,11 @@ import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -53,6 +57,8 @@ import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlers
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -73,6 +79,7 @@ public class PlayersMod {
     static final String ID = "rmc_test_players";
     static final Logger LOG = LogManager.getLogger(ID);
     static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
+    static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
     static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, ID);
     static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, ID);
     static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, ID);
@@ -109,6 +116,12 @@ public class PlayersMod {
     static final DeferredBlock<StoolBlock> STOOL = block("stool", StoolBlock::new);
     static final DeferredBlock<CabinetBlock> CABINET = block("cabinet", CabinetBlock::new);
     static final DeferredBlock<CabinetBlock> PANTRY = block("pantry", CabinetBlock::new);
+    static final DeferredBlock<SideBlock> SIDE = block("side", SideBlock::new);
+
+    static {
+        ITEMS.registerSimpleBlockItem("side", SIDE);
+        ITEMS.registerItem("wand", Wand::new);
+    }
 
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Cabinet>> CABINET_BE =
             BLOCK_ENTITIES.register("cabinet", () -> new BlockEntityType<>(Cabinet::new, Set.of(CABINET.get(), PANTRY.get())));
@@ -119,6 +132,7 @@ public class PlayersMod {
 
     public PlayersMod(IEventBus modBus) {
         BLOCKS.register(modBus);
+        ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         MENUS.register(modBus);
         ENTITIES.register(modBus);
@@ -128,6 +142,22 @@ public class PlayersMod {
 
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener(PlayersMod::clicked);
+        // 只听 side：放下说 "event place"，挖掉说 "event break"，对空右键说 "event use …"
+        bus.addListener((BlockEvent.EntityPlaceEvent e) -> {
+            if (e.getPlacedBlock().is(SIDE.get())) {
+                say("event place");
+            }
+        });
+        bus.addListener((BreakBlockEvent e) -> {
+            if (e.getState().is(SIDE.get())) {
+                say("event break");
+            }
+        });
+        bus.addListener((PlayerInteractEvent.RightClickItem e) -> {
+            if (e.getEntity().getMainHandItem().getItem() instanceof Wand) {
+                side("event use", e.getLevel(), e.getEntity());
+            }
+        });
         // 重生时说 "clone p1"
         bus.addListener((PlayerEvent.Clone e) -> say("clone " + who(e.getEntity())));
         bus.addListener((ServerTickEvent.Pre e) -> Ticks.serverPre++);
@@ -150,8 +180,10 @@ public class PlayersMod {
         if (state.is(MARKER.get())) {
             say("click " + who(p) + " " + p.getX() + " " + p.getY() + " " + p.getZ() + " " + p.getMainHandItem().getItem()
                     + " riding=" + p.isPassenger() + " menu=" + p.hasContainerOpen());
-        } else if (state.is(BELL.get()) && p instanceof ServerPlayer player) {
-            ring(player, (ServerLevel) e.getLevel(), e.getPos());
+        } else if (state.is(BELL.get()) && p instanceof ServerPlayer player && e.getLevel() instanceof ServerLevel level) {
+            ring(player, level, e.getPos());
+        } else if (state.is(SIDE.get())) {
+            side("click", e.getLevel(), p);
         } else if (state.is(LENS.get())) {
             String first = look(p);
             linger();
@@ -216,6 +248,84 @@ public class PlayersMod {
         protected InteractionResult useItemOn(
                 ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
             say("block " + who(player) + " " + player.getMainHandItem().getItem());
+            return InteractionResult.SUCCESS;
+        }
+    }
+
+    // ---- 哪一边 ----
+
+    /** 说 "use client"、"use server"；isClientSide()、是不是 ServerLevel、玩家的世界几样对不上时说 "use mixed"。 */
+    static void side(String what, Level level, Player p) {
+        boolean client = level.isClientSide();
+        boolean same = client != level instanceof ServerLevel && (p == null || p.level() == level);
+        say(what + (!same ? " mixed" : client ? " client" : " server"));
+    }
+
+    /**
+     * 每个回调说一句自己和哪一边。空手右键说 "use …"；手拿木棍右键什么都不看是哪一边，放一个 Probe、坐上去、给点的人发 note 9、
+     * 开柜子的菜单，说 "add=true ride=true"。
+     */
+    static class SideBlock extends Block {
+        SideBlock(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected InteractionResult useItemOn(
+                ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!held.is(Items.STICK)) {
+                return InteractionResult.TRY_WITH_EMPTY_HAND;
+            }
+            Probe e = new Probe(PROBE.get(), level);
+            e.setPos(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5);
+            say("add=" + level.addFreshEntity(e) + " ride=" + player.startRiding(e));
+            PacketDistributor.sendToPlayer((ServerPlayer) player, new Note(9));
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            side("use", level, player);
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        public BlockState getStateForPlacement(BlockPlaceContext context) {
+            side("placement", context.getLevel(), context.getPlayer());
+            return super.getStateForPlacement(context);
+        }
+
+        @Override
+        public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity by, ItemStack stack) {
+            side("placedBy", level, (Player) by);
+        }
+
+        @Override
+        protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+            side("onPlace", level, null);
+        }
+
+        @Override
+        protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
+            side("removed", level, null);
+        }
+    }
+
+    /** 对空、对方块右键，说 "wand …"、"wandOn …"。 */
+    static class Wand extends Item {
+        Wand(Properties p) {
+            super(p);
+        }
+
+        @Override
+        public InteractionResult use(Level level, Player player, InteractionHand hand) {
+            side("wand", level, player);
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        public InteractionResult useOn(UseOnContext context) {
+            side("wandOn", context.getLevel(), context.getPlayer());
             return InteractionResult.SUCCESS;
         }
     }
@@ -320,8 +430,11 @@ public class PlayersMod {
         @Override
         protected InteractionResult useItemOn(
                 ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!(level instanceof ServerLevel server)) {
+                return InteractionResult.SUCCESS;
+            }
             if (held.is(Items.STICK)) {
-                Probe e = PROBE.get().create((ServerLevel) level, null);
+                Probe e = PROBE.get().create(server, null);
                 e.setPos(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5);
                 say("probe " + level.addFreshEntity(e));
             } else if (held.is(Items.BOWL)) {
@@ -377,8 +490,8 @@ public class PlayersMod {
 
         @Override
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-            if (seats(level, pos).isEmpty()) {
-                Seat e = SEAT.get().create((ServerLevel) level, null);
+            if (level instanceof ServerLevel server && seats(level, pos).isEmpty()) {
+                Seat e = SEAT.get().create(server, null);
                 e.setPos(pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5);
                 if (level.addFreshEntity(e)) {
                     player.startRiding(e);

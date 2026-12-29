@@ -718,3 +718,31 @@ fn 边界挡住自己() {
     assert!(alice.c.game.lv.border.bounds().has(at.x, at.z), "还在里面：{at}");
     assert_eq!(alice.c.replica.position.teleport, told, "没有被拉回");
 }
+
+// remote-world / 自己走路 / 地图上传送：连着别的服务器时发 `tp` 命令，由服务器挪
+#[test]
+fn 地图上传送() {
+    use modapi::client::frame::ClientLevel;
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let from = alice.settle(&mut server);
+    let go = |r: &mut Remote| {
+        let hooks = r.c.game.lv.hooks.clone();
+        let mut level = crate::modframe::Level { camera: &mut r.c, streamer: &mut r.st, hooks: &hooks, pools: &POOLS, textures: Default::default(), save_dir: None, loading: false, view: None };
+        level.teleport(300_000.5, Some(-50.0), -200_000.5);
+    };
+    // 没有权限：留在原处，说一声。进服时说的先清掉
+    alice.c.take_lines(&|k, _| k.to_string());
+    go(&mut alice);
+    alice.wait(&mut server, "聊天栏里说了不行", |_, r| !r.c.replica.chat.lines.is_empty());
+    let said = alice.c.take_lines(&|k, _| k.to_string());
+    assert!(said.iter().any(|l| l.0.contains("command.")), "说的是命令不行：{said:?}");
+    assert!(alice.pos().distance(from) < CLOSE, "没有权限的不动：{}", alice.pos());
+    server.execute_console("op Alice");
+    go(&mut alice);
+    let ground = DVec3::new(300_000.5, -60.0, -200_000.5);
+    alice.wait(&mut server, "到了那里的地面上", |_, r| r.pos().distance(ground) < CLOSE);
+    alice.settle(&mut server);
+    assert!(there(&mut server).distance(ground) < CLOSE);
+}

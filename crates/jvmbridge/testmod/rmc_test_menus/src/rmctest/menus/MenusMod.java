@@ -745,8 +745,8 @@ public class MenusMod {
 
         @Override
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-            if (seats(level, pos).isEmpty()) {
-                Entity e = this.type.get().create((ServerLevel) level, null);
+            if (level instanceof ServerLevel server && seats(level, pos).isEmpty()) {
+                Entity e = this.type.get().create(server, null);
                 e.setPos(pos.getX() + 0.5, pos.getY() + 0.7, pos.getZ() + 0.5);
                 if (level.addFreshEntity(e)) {
                     player.startRiding(e);
