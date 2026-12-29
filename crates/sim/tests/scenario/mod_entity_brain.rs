@@ -1,6 +1,6 @@
 //! mod-entity-brain 能力在 sim 层的场景测试（openspec 变更 vanilla-extra-villagers，规格 `specs/mod-entity-brain/spec.md`）。
 //!
-//! 不在这里的：「随生物存档」的两个场景在 `crates/client/src/scenario_mod_entity_brain.rs`；「活动和作息」的两个场景要读官方
+//! 不在这里的：「随生物存档」的存了再读、旧存档的生物、认不得的在 `crates/client/src/scenario_mod_entity_brain.rs`；「活动和作息」的两个场景要读官方
 //! jar，在 `mod_entity_brain_jar.rs`（归本机跑）。
 //!
 //! 约定：
@@ -16,7 +16,7 @@ use modtest::testbrain::{A, ACTOR, ActorData, B, GO_ALL, GO_DICE, GO_FIRST, GO_G
 use modtest::{Game, RulesDir, testai};
 use sim::mob::ai::EntityRef;
 use sim::mob::brain_ai::memory::{CANT_REACH_WALK_TARGET_SINCE, DOORS_TO_CLOSE, HURT_BY, HURT_BY_ENTITY, LOOK_TARGET, NEAREST_PLAYERS, NEAREST_VISIBLE_PLAYER, PATH, WALK_TARGET};
-use sim::mob::brain_ai::{Brain, GlobalPos, PositionTracker, WalkTarget};
+use sim::mob::brain_ai::{Brain, GlobalPos, PositionTracker, SavedMemory, WalkTarget};
 use sim::mob::{Kind, Mob, PLAYER};
 use sim::place::Edits;
 use sim::vitals::Cause;
@@ -207,6 +207,29 @@ fn 记着的生物没了() {
     for id in who {
         assert_eq!(brain(&g, id).memory(&HURT_BY_ENTITY), None, "记着的生物移除以后走 1 刻，应没有这条记忆");
     }
+}
+
+/// 能力 mod-entity-brain / 需求「记忆」 / 场景「编号给了别人」
+#[test]
+fn 编号给了别人() {
+    let (mut g, _r) = game();
+    let id = spawn(&mut g, THINKER, DVec3::new(0.5, 64.0, 0.5));
+    brain_mut(&mut g, id).set_memory(&HURT_BY_ENTITY, EntityRef::Human(PLAYER));
+    step(&mut g);
+    assert_eq!(brain(&g, id).memory(&HURT_BY_ENTITY), Some(&EntityRef::Human(PLAYER)), "前提：玩家在的时候应一直记着");
+    // 玩家走了，生物一刻没走，下一个人用同一个编号进来
+    g.mobs.forget(PLAYER);
+    step(&mut g);
+    assert_eq!(brain(&g, id).memory(&HURT_BY_ENTITY), None, "记的是走了的那个人，不应算到用同一个编号的人头上");
+}
+
+/// 能力 mod-entity-brain / 需求「随生物存档」 / 场景「记着的位置坏了」
+#[test]
+fn 记着的位置坏了() {
+    let broken = serde_json::json!({ "dimension": "minecraft:overworld", "pos": [0, i32::MAX, 0] });
+    assert_eq!(GlobalPos::load(&broken), None, "世界外面的位置应当作读不出来");
+    let good = serde_json::json!({ "dimension": "minecraft:overworld", "pos": [-30_000_000, -64, 30_000_000] });
+    assert_eq!(GlobalPos::load(&good), Some(GlobalPos([-30_000_000, -64, 30_000_000])), "世界边上的位置应读得出来");
 }
 
 // ---------------- 感应器 ----------------

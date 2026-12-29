@@ -272,6 +272,19 @@ fn empty() -> &'static Brain {
 }
 
 impl Mob {
+    /// 这个玩家走了，编号会给下一个进来的人：记着他的都忘掉（原版记的是实体本身，不会认错人）。
+    /// 看得见谁（`VisibleEntities`）那几条不管，感应器一秒重看一次。
+    pub(super) fn forget_player(&mut self, who: u32) {
+        let who = EntityRef::Human(who);
+        let Some(e) = self.ext.as_mut() else { return };
+        if e.last_damage_by == Some(who) {
+            e.last_damage_by = None;
+        }
+        if let Some(b) = &mut e.mind {
+            b.memories.forget(who);
+        }
+    }
+
     /// 这只生物的 `Brain`；还没想过一次的、没登记的是 None。
     pub fn brain(&self) -> Option<&Brain> {
         self.ext.as_ref()?.mind.as_deref()

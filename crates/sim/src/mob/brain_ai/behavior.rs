@@ -37,7 +37,7 @@ pub type BoxedBehavior = Box<dyn BehaviorControl>;
 
 /// 有时长、能一刻一刻走的行为（`Behavior`）。装进活动时用 [`boxed`]。
 pub trait Behavior: Send + Sync + 'static {
-    /// `entryCondition`
+    /// `entryCondition`，装起来时问一次。
     fn entry_condition(&self) -> Conditions;
     /// 最短、最长跑几刻。
     fn duration(&self) -> (i32, i32) {
@@ -60,13 +60,15 @@ pub trait Behavior: Send + Sync + 'static {
 
 struct Timed<B> {
     b: B,
+    /// `entryCondition`，建的时候问一次：没在跑的每刻都要看。
+    conditions: Conditions,
     running: bool,
     end: i64,
 }
 
 /// 把一个 [`Behavior`] 装起来。
 pub fn boxed(b: impl Behavior) -> BoxedBehavior {
-    Box::new(Timed { b, running: false, end: 0 })
+    Box::new(Timed { conditions: b.entry_condition(), b, running: false, end: 0 })
 }
 
 impl<B: Behavior> BehaviorControl for Timed<B> {
@@ -74,10 +76,10 @@ impl<B: Behavior> BehaviorControl for Timed<B> {
         self.running
     }
     fn required_memories(&self) -> Vec<MemoryKey> {
-        keys(&self.b.entry_condition())
+        keys(&self.conditions)
     }
     fn try_start(&mut self, c: &mut GoalCtx, now: i64) -> bool {
-        if !met(c, &self.b.entry_condition()) || !self.b.check_extra_start_conditions(c) {
+        if !met(c, &self.conditions) || !self.b.check_extra_start_conditions(c) {
             return false;
         }
         self.running = true;

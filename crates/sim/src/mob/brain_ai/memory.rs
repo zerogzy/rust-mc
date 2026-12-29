@@ -182,6 +182,15 @@ impl Memories {
         }
     }
 
+    /// 记着这个生物的都忘掉。
+    pub(super) fn forget(&mut self, who: EntityRef) {
+        for s in &mut self.slots {
+            if s.value.as_ref().is_some_and(|v| (s.key.entity)(&**v) == Some(who)) {
+                s.clear();
+            }
+        }
+    }
+
     /// `Brain.pack`：能存的那些，`{"memories": {全名: {"value": …, "ttl": …}}}`；一条也没有是 None。
     pub(super) fn pack(&self) -> Option<Value> {
         let mut out = serde_json::Map::new();
@@ -246,7 +255,7 @@ impl SavedMemory for GlobalPos {
         if v.get("dimension")?.as_str()? != OVERWORLD {
             return None;
         }
-        serde_json::from_value(v.get("pos")?.clone()).ok().map(Self)
+        serde_json::from_value(v.get("pos")?.clone()).ok().map(Self).filter(|p| crate::mob::poi::sane(p.pos()))
     }
 }
 

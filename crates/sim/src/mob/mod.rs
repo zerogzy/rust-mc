@@ -1352,6 +1352,10 @@ impl Mobs {
     pub fn forget(&mut self, who: u32) {
         self.foes.retain(|f| f.0 != who && f.1 != who);
         self.slain.retain(|s| s.0 != who);
+        // 走不到的、停着的生物不会自己发现他走了
+        for m in &mut self.list {
+            m.forget_player(who);
+        }
     }
 
     /// 编号是 id 的玩家这一刻的样子。
@@ -1378,10 +1382,10 @@ impl Mobs {
         self.players.extend_from_slice(players);
         self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
-        let Some(world) = players.first() else { return };
+        let Some(world) = players.first() else { return self.skip_tick() };
         self.hs.world = world_of(world);
         if self.freeze {
-            return;
+            return self.skip_tick();
         }
         let mut laps = std::mem::take(&mut self.laps);
         let radius = (world.radius.min(RANGE) * 16) as f64;
@@ -1391,6 +1395,12 @@ impl Mobs {
         // 用完才清：交来不止一次的（测试里世界和生物各交一次）都看得到
         self.shape_changes.clear();
         self.laps = laps;
+    }
+
+    /// 这一刻不走：交来的格子没有谁看，下一刻起先不记（`Level::watch_shapes`）。
+    fn skip_tick(&mut self) {
+        self.shape_changes.clear();
+        self.minds = false;
     }
 
     /// 每只生物走之前：生成、网格、模组的。

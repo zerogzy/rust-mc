@@ -84,10 +84,15 @@ fn no_block(r: &mut Registrar) {
     r.poi_type("poi_a", PoiType::new(1, 1).block("rmc_test_none:nothing"));
 }
 
+fn too_many(r: &mut Registrar) {
+    r.poi_type("poi_a", PoiType::new(u32::MAX, 1).block(BENCH));
+}
+
 const ONE_TYPE: ModDef = ModDef { id: "rmc_test_poi_one", deps: &[], init: one_type };
 const TWO_TYPES: ModDef = ModDef { id: "rmc_test_poi_two", deps: &[], init: two_types };
 const SAME_NAME: ModDef = ModDef { id: "rmc_test_poi_same", deps: &[], init: same_name };
 const NO_BLOCK: ModDef = ModDef { id: "rmc_test_poi_none", deps: &[], init: no_block };
+const TOO_MANY: ModDef = ModDef { id: "rmc_test_poi_many", deps: &[], init: too_many };
 
 /// 只装 `m` 启动，应当失败，返回报错信息。
 fn refused(m: &ModDef) -> String {
@@ -111,6 +116,13 @@ fn 同名登记两次() {
 fn 没有的方块() {
     let e = refused(&NO_BLOCK);
     assert!(e.contains("poi_a") && e.contains("rmc_test_none:nothing"), "报错信息里应含有类型和方块的名字，实际：{e}");
+}
+
+/// 能力 mod-poi / 需求「登记兴趣点类型」 / 场景「位数太多」
+#[test]
+fn 位数太多() {
+    let e = refused(&TOO_MANY);
+    assert!(e.contains("poi_a"), "报错信息里应含有 poi_a，实际：{e}");
 }
 
 /// 能力 mod-poi / 需求「登记兴趣点类型」 / 场景「一个状态两种类型」

@@ -109,6 +109,9 @@ impl PoiTypes {
         if self.list.len() >= PoiKey::NONE.0 as usize {
             return Err(format!("兴趣点类型 {id}：太多了"));
         }
+        if ty.max_tickets > i32::MAX as u32 {
+            return Err(format!("兴趣点类型 {id}：最多 {} 个位，写的是 {}", i32::MAX, ty.max_tickets));
+        }
         self.list.push((id, ty));
         Ok(PoiKey(self.list.len() as u16 - 1))
     }
@@ -273,6 +276,11 @@ fn chunk(p: IVec3) -> (i32, i32) {
 
 fn section(p: IVec3) -> IVec3 {
     p >> 4
+}
+
+/// 可能有方块的位置：世界边界最远三千万格，维度的高度在 -2032..2032 里（`DimensionType`）。存档里读来的先过它。
+pub(super) fn sane(p: IVec3) -> bool {
+    p.x.unsigned_abs() <= 30_000_000 && p.z.unsigned_abs() <= 30_000_000 && p.y.unsigned_abs() <= 2048
 }
 
 /// 距离实际传到几个区段：`DistanceTracker` 一共 7 级（0..=6），算出来是 6 的和没有的（7 夹成 6）一样，不写。
@@ -510,8 +518,6 @@ impl PoiManager {
     /// 读档。认不得的类型每种写一条警告后跳过；位置不可能有方块的跳过；剩余占位数超出范围的收回到范围里。
     pub fn unpack(&mut self, list: impl IntoIterator<Item = PackedPoi>) {
         let mut gone: BTreeMap<String, u32> = BTreeMap::new();
-        // 世界边界最远三千万格，维度的高度在 -2032..2032 里（`DimensionType`）
-        let sane = |p: IVec3| p.x.unsigned_abs() <= 30_000_000 && p.z.unsigned_abs() <= 30_000_000 && p.y.unsigned_abs() <= 2048;
         for r in list.into_iter().filter(|r| sane(r.pos)) {
             let known = self.types().and_then(|t| t.named(&r.ty).and_then(|k| Some((k, t.get(k)?.max_tickets))));
             match known {

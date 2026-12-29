@@ -207,6 +207,7 @@ impl GoalCtx<'_> {
     /// `PathNavigation.createPath(BlockPos, reachRange)`：离目标 `reach` 格（曼哈顿距离）以内算走得到。
     /// 目标悬空的落到下面的地上，在实心方块里的升到上面。目标的区块没加载、身子不在地上也不在水里时是 None。
     /// 正走着去同一个目标的路时，给的就是那一条。
+    /// 不看这一刻的份额（[`Self::can_path`]），原版也不限；一刻里可能有许多只要找的，自己先问。
     pub fn create_path(&mut self, to: IVec3, reach: i32) -> Option<NavPath> {
         if !self.w.0.loaded(to.x >> 4, to.z >> 4) {
             return None;

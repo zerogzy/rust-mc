@@ -355,3 +355,17 @@ fn head_stays_on_the_body_while_walking() {
         assert!(faced, "{k:?} 的身体没有朝着走的方向");
     }
 }
+
+/// 这一刻不走的（没有玩家、停着），交来的碰撞箱变了的格子不留着，也叫世界别再记。
+#[test]
+fn drops_shape_changes_when_nobody_ticks() {
+    let v = Flat::default();
+    for (freeze, players) in [(false, vec![]), (true, vec![env(at(0.5, 0.5))])] {
+        let mut m = empty();
+        m.freeze = freeze;
+        m.minds = true;
+        m.shape_changes.push(IVec3::ZERO);
+        m.tick_all(&v, &players);
+        assert!(m.shape_changes.is_empty() && !m.minds, "停着 {freeze}");
+    }
+}

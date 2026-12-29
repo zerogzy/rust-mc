@@ -1,5 +1,5 @@
 //! mod-entity-brain 能力里「随生物存档」的场景测试（openspec 变更 vanilla-extra-villagers，规格 `specs/mod-entity-brain/spec.md`）。
-//! 其余需求在 `crates/sim/tests/scenario/mod_entity_brain.rs`、`mod_entity_brain_jar.rs`。
+//! 还有「隐身的玩家」经过一局游戏的那一半。其余需求在 `crates/sim/tests/scenario/mod_entity_brain.rs`、`mod_entity_brain_jar.rs`。
 //!
 //! 约定：
 //! - 测试本体用 `testkit::with_test_mods` 在子进程里跑，生物是 `rmc_test_ai` 的 `actor`（`modtest::testbrain`）：记忆 `A` 随存档，
@@ -11,12 +11,18 @@
 
 use crate::inventory::Inventory;
 use crate::save::{self, LevelData, PlayerData, WorldData};
-use crate::testkit::with_test_mods;
+use crate::camera::Controller;
+use crate::testkit::{Flat, with_mods, with_test_mods};
+use ::game::someone::Someone;
 use glam::DVec3;
-use modtest::testbrain::{A, ACTOR, B};
+use modtest::testbrain::{A, ACTOR, B, THINKER};
 use modtest::{Game, RulesDir, testai};
+use sim::commands::Me;
+use sim::mob::ai::EntityRef;
+use sim::mob::brain_ai::memory::{NEAREST_PLAYERS, NEAREST_VISIBLE_PLAYER};
 use sim::mob::{Kind, Mob};
 use sim::player::{GameMode, Player};
+use sim::vitals::Effect;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -153,5 +159,45 @@ fn 旧存档的生物() {
         step(&mut g);
         let b = only(&g).brain().expect("走过一刻应有 Brain");
         assert_eq!((b.memory(&A), b.memory(&B)), (None, None), "记忆应是空的");
+    });
+}
+
+// ---------------- 感应器 ----------------
+
+/// 能力 mod-entity-brain / 需求「感应器」 / 场景「隐身的玩家」：谁隐身了由一局游戏告诉生物，不止它自己的那个玩家。
+/// （只走生物的那一半在 `crates/sim/tests/scenario/mod_entity_brain.rs`。）
+#[test]
+fn 隐身效果管用() {
+    with_mods(concat!(module_path!(), "::隐身效果管用"), &[&testai::MOD], || {
+        let hooks = crate::hooks::shared();
+        let at = DVec3::new(0.5, 64.0, 0.5);
+        let mut c = Controller::new(at, GameMode::Survival);
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks);
+        c.game.place(at, 0.0, 0.0);
+        c.game.time.set(6000.0);
+        let first = c.game.ids()[0];
+        let second = c.game.join(Someone::new(Me::new("乙", 2), GameMode::Survival));
+        let there = at + DVec3::new(2.0, 0.0, 0.0);
+        c.game.as_player(second, |g| g.place(there, 0.0, 0.0)).expect("前提：第二个玩家在");
+        let mob = c.game.mobs.spawn(Kind::named(THINKER).expect("前提：有 thinker"), DVec3::new(1.5, 64.0, 12.5), false, false);
+        let (mut w, mut fx) = (Flat::default(), crate::fx::Fx::new(crate::sound::Sounds::without_device(None)));
+        let mut seen = |c: &mut Controller| {
+            // 感应器 20 刻一次
+            for _ in 0..25 {
+                c.frame(0.05, &mut w, &mut fx);
+            }
+            let b = c.game.mobs.get(mob).and_then(|m| m.brain()).expect("前提：它在，有 Brain");
+            assert_eq!(b.memory(&NEAREST_PLAYERS).map(Vec::len), Some(2), "前提：两个玩家都在附近");
+            b.memory(&NEAREST_VISIBLE_PLAYER).copied()
+        };
+        let hide = |c: &mut Controller, who: u32| {
+            c.game.as_player(who, |g| g.player.vitals.effects.push((Effect::Invisibility, 6000, 0))).expect("前提：玩家在");
+        };
+        assert!(seen(&mut c).is_some(), "前提：都没隐身时看得见");
+        hide(&mut c, first);
+        assert_eq!(seen(&mut c), Some(EntityRef::Human(second)), "第一个隐身了，应只看得见第二个");
+        hide(&mut c, second);
+        assert_eq!(seen(&mut c), None, "都隐身了，应谁也看不见");
     });
 }
