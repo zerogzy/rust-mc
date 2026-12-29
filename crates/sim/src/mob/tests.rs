@@ -388,3 +388,21 @@ fn forgets_a_player_who_left() {
     let other = Some(ai::EntityRef::Human(PLAYER - 1));
     assert_eq!(left(&m.list[1]), (PLAYER - 1, other, other), "还在的那个");
 }
+
+/// 离原点两千万格找出来的路和原点附近的一样：f32 在那里分不清相邻的两格。
+#[test]
+fn finds_the_same_path_far_from_the_origin() {
+    let v = Flat::default();
+    let find = |x: i32, to: IVec3| {
+        let from = IVec3::new(x, 64, 0);
+        let to = [from + to];
+        let s = path::Search { tall: 2, from, to: &to, reach: 0, length: 12.0, nodes: 400, doors: false };
+        let (nodes, _, reached) = path::Finder::default().search(&Land(&v), &s);
+        (nodes.into_iter().map(|p| p - from).collect::<Vec<_>>(), reached)
+    };
+    for to in [IVec3::new(5, 0, 0), IVec3::new(7, 0, 3), IVec3::new(-6, 0, 4), IVec3::new(11, 0, 0)] {
+        let near = find(1, to);
+        assert!(near.1, "前提：原点附近走得到 {to}");
+        assert_eq!(find(20_000_001, to), near, "去 {to}");
+    }
+}
