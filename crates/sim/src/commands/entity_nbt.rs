@@ -9,7 +9,7 @@ use super::attribute_nbt;
 use super::{ALL_SLOTS, ARMOR_SLOT, Commands, Host, MAIN_SLOTS, OFFHAND_SLOT};
 use crate::effect::MobEffectInstance;
 use crate::mob::monster::EquipmentSlot;
-use crate::mob::{Kind, flag, monster};
+use crate::mob::{Kind, flag, goes_away};
 use crate::player::GameMode;
 use crate::vitals::Effect;
 use glam::DVec3;
@@ -232,7 +232,7 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 c.insert("equipment".into(), Tag::Compound(gear));
             }
             // 怪物不是 `AgeableMob`：没有年纪，小不小是 `IsBaby`
-            if monster(m.kind) {
+            if goes_away(m.kind) {
                 ["Age", "ForcedAge", "InLove"].iter().for_each(|k| drop(c.remove(*k)));
                 if crate::mob::types::get(m.kind).is_some_and(|t| t.builder.class.can_be_baby) {
                     c.insert("IsBaby".into(), byte(m.baby()));
@@ -360,6 +360,12 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 if let Some(f) = fall {
                     m.fall = f as f32;
                 }
+                // 自己的字段先读：个头这些会换属性的基础值，再由写着的属性盖过去
+                let fields = m.save_fields();
+                if !fields.is_empty() {
+                    let new = fields.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, &rest.remove(k)?)?))).collect();
+                    m.load_fields(&new);
+                }
                 // 先套属性：血的上限看它
                 if let Some(t) = &attributes {
                     attribute_nbt::apply(t, m);
@@ -368,15 +374,10 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 m.health = health.map_or(m.max_hp(), |h| (h as f32).clamp(0.0, m.max_hp()));
                 m.hurt = hurt.unwrap_or(0.0).clamp(0.0, 255.0) as u8;
                 m.death = death.unwrap_or(0.0).clamp(0.0, 255.0) as u8;
-                if monster(m.kind) {
+                if goes_away(m.kind) {
                     m.set_baby(baby);
                 } else {
                     m.age = age.unwrap_or(0.0) as i32;
-                }
-                let fields = m.save_fields();
-                if !fields.is_empty() {
-                    let new = fields.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, &rest.remove(k)?)?))).collect();
-                    m.load_fields(&new);
                 }
                 m.love = love.unwrap_or(0.0).clamp(0.0, u16::MAX as f64) as u16;
                 if let Some(v) = keep {
@@ -533,7 +534,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
                 id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
                 if let Some(i) = mobs.find(id) {
                     // 原版召唤的不标 `PersistenceRequired`：怪物照样走远消失
-                    mobs.list[i].set(flag::KEEP, !crate::mob::monster(kind));
+                    mobs.list[i].set(flag::KEEP, !crate::mob::goes_away(kind));
                 }
             });
             EntityId::Mob(id)

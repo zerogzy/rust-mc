@@ -2,7 +2,7 @@
 //! `ai/goal/target/` 下的同名类，数值都是那边的。
 
 use super::hunt::{FleeSun, LeapAtTarget, RestrictSun, WaterAvoidingRandomStroll};
-use super::{Act, EntityRef, Flags, GoalBehaviour, GoalCtx, TargetType, reduced_tick_delay};
+use super::{Act, EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, TargetType, reduced_tick_delay};
 use crate::mob::Env;
 use crate::mob::types::{Attribute, Goal, PanicWhen};
 use crate::vitals::Cause;
@@ -508,12 +508,18 @@ pub struct NearestAttackableTargetGoal {
     what: TargetType,
     base: TargetGoal,
     found: Option<EntityRef>,
+    /// `TargetingConditions.Selector`：这个不算的跳过。
+    selector: Option<fn(&GoalCtx, &EntityView) -> bool>,
 }
 
 impl NearestAttackableTargetGoal {
     /// `target` 是实体类型的全名。
     pub fn new(target: &str, must_see: bool) -> Self {
-        Self { what: TargetType::named(target), base: TargetGoal::new(must_see), found: None }
+        Self { what: TargetType::named(target), base: TargetGoal::new(must_see), found: None, selector: None }
+    }
+    pub fn selector(mut self, f: fn(&GoalCtx, &EntityView) -> bool) -> Self {
+        self.selector = Some(f);
+        self
     }
 }
 
@@ -526,7 +532,8 @@ impl GoalBehaviour for NearestAttackableTargetGoal {
             return false;
         }
         let (range, must_see) = (c.attribute_value(Attribute::FollowRange), self.base.must_see);
-        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see)).map(|v| v.entity);
+        let pick = self.selector;
+        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see) && pick.is_none_or(|f| f(c, v))).map(|v| v.entity);
         self.found.is_some()
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {

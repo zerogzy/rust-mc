@@ -2,9 +2,11 @@
 
 pub mod armor;
 pub mod arrow;
+pub mod bat;
 pub mod bow;
 pub mod creeper;
 pub mod humanoid;
+pub mod slime;
 pub mod spider;
 
 use modapi::client::model::ModelLayerLocation;
@@ -22,12 +24,14 @@ fn layer(name: &str, part: &'static str) -> ModelLayerLocation {
 
 /// 各种的实体类型。
 pub struct Keys {
+    pub bat: EntityKey,
     pub bogged: EntityKey,
     pub cave_spider: EntityKey,
     pub creeper: EntityKey,
     pub husk: EntityKey,
     pub parched: EntityKey,
     pub skeleton: EntityKey,
+    pub slime: EntityKey,
     pub spider: EntityKey,
     pub stray: EntityKey,
     pub zombie: EntityKey,
@@ -36,8 +40,10 @@ pub struct Keys {
 pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     armor::register(r);
     arrow::register(r);
+    bat::register(r, k.bat);
     bow::register(r, bow);
     creeper::register(r, k.creeper);
     humanoid::register(r, k);
+    slime::register(r, k.slime);
     spider::register(r, k.spider, k.cave_spider);
 }

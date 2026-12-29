@@ -17,8 +17,8 @@ const NAMES: [&str; 4] = ["creeper", "skeleton", "spider", "zombie"];
 fn installed(test: &str, body: impl FnOnce()) {
     let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
     with_mods(test, &[m], || {
-        // 火和带电的光圈的贴图：只要登记在册，放在哪一层不要紧
-        let sprites = ["block/fire_0", "block/fire_1", "entity/creeper/creeper_armor"].map(|n| (n.to_string(), (7, [1.0; 2])));
+        // 火、带电的光圈、史莱姆外壳的贴图：只要登记在册，放在哪一层不要紧
+        let sprites = ["block/fire_0", "block/fire_1", "entity/creeper/creeper_armor", "entity/slime/slime"].map(|n| (n.to_string(), (7, [1.0; 2])));
         crate::entities::SPRITES.first(sprites.into_iter().collect());
         body();
     });
@@ -342,6 +342,62 @@ fn saved_variants_come_back_the_same() {
         w.restore_mobs(&mut back);
         let look = |m: &Mob| m.data::<SkeletonData>().map(|d| (d.freezing.affliction_time, d.freezing.conversion_time, d.sheared));
         assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), [Some((140, Some(77), false)), Some((0, None, true))]);
+    });
+}
+
+// vanilla-extra-slime-bat / 样子
+#[test]
+fn jar_slimes_and_bats_have_a_look() {
+    installed(here!("jar_slimes_and_bats_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        for size in [1, 2, 4] {
+            let mut m = one("slime", false);
+            vanilla_extra::slime::set_size(&mut m, size);
+            let (f, verts) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            let n = size as f32;
+            // 里层 6 × 6 × 6，离地 1 像素
+            assert!((lo.y * 16.0 - n).abs() < 0.1 && (hi.y * 16.0 - 7.0 * n).abs() < 0.1 && (hi.x * 16.0 - 3.25 * n).abs() < 0.1, "大小 {size}：{lo} 到 {hi}");
+            // 外层一个 8 × 8 × 8 的半透明方块
+            assert_eq!(verts.glass.len(), 36, "大小 {size}");
+            let ends = verts.glass.iter().map(|v| v.pos[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+            assert!(ends.0.abs() < 0.01 && (ends.1 - 0.5 * n).abs() < 0.01, "大小 {size}：外层从 {} 到 {}", ends.0, ends.1);
+        }
+        // 26.3 AbstractCubeMob.tick：落地 targetSquish = -0.5，压扁，矮了宽了；起跳是 1.0，拉长，高了窄了
+        let mut m = one("slime", false);
+        let tall = |m: &Mob, herd: &mut Herd| span(&points(&draw(herd, m).0, &models, 0)).1;
+        let calm = tall(&m, &mut herd);
+        let mut squished = |by: f32| {
+            let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("史莱姆自己的字段");
+            (d.old_squish, d.squish) = (by, by);
+            tall(&m, &mut herd)
+        };
+        let (flat, long) = (squished(-0.5), squished(1.0));
+        assert!(flat.y < calm.y * 0.8 && flat.x > calm.x * 1.2, "{calm} → {flat}");
+        assert!(long.y > calm.y * 1.2 && long.x < calm.x * 0.8, "{calm} → {long}");
+        // 蝙蝠
+        let mut m = one("bat", false);
+        let mut shape = |m: &Mob, clock: f32| {
+            let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
+            herd.clock = clock;
+            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0)), &models, 0)
+        };
+        let mut moves = |m: &mut Mob, resting: bool| {
+            m.data_mut::<vanilla_extra::bat::BatData>().expect("蝙蝠自己的字段").resting = resting;
+            let a = shape(m, 3.0);
+            let b = shape(m, 7.0);
+            // 半秒一圈里最宽的时候（26.3 `BAT_FLYING`：0.076 秒翅膀摊平，0.15 秒翅尖已经折回来）
+            let wide = (0..20).map(|i| span(&shape(m, i as f32 * 0.5))).map(|(lo, hi)| hi.x - lo.x).fold(0.0f32, f32::max);
+            (a.iter().zip(&b).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max), wide)
+        };
+        let (still, hung) = moves(&mut m, true);
+        let (flap, open) = moves(&mut m, false);
+        assert!(still < 1e-4, "挂着的不动：{still}");
+        assert!(flap > 0.1, "飞着的扇翅膀：{flap}");
+        assert!(open > hung * 1.3, "挂着时翅膀合着：{hung}，飞着最宽 {open}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
 }
 

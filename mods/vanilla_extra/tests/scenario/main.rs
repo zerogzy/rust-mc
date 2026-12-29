@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod player_bow;
+mod slime_bat;
 mod variants;
 mod vanilla_extra;
 mod vanilla_extra_jar;

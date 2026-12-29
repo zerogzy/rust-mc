@@ -113,7 +113,7 @@ fn empty(k: Kind, id: BlockId) -> bool {
 }
 
 /// 脚下的方块能不能站着生成（`BlockState.isValidSpawn`）：默认是顶面结实、亮度小于 14，几种方块另有规定。
-fn valid_floor(id: BlockId) -> bool {
+pub(super) fn valid_floor(id: BlockId) -> bool {
     let b = reg().block(id);
     match b.name {
         "soul_sand" | "carved_pumpkin" | "jack_o_lantern" => return true,
@@ -285,6 +285,7 @@ impl Mobs {
             Some(t) => t.placement.is_none_or(|rule| {
                 let mut c = types::SpawnCtx::new(kind, p, v).seeded(self.rng);
                 c.sky_darken = self.nature.dark;
+                (c.seed, c.clock) = (self.seed as i64, self.hs.world.clock);
                 (c.night, c.thundering) = players.first().map_or((false, false), |e| (e.night(), e.thunder));
                 rule(&c)
             }),
@@ -301,6 +302,10 @@ impl Mobs {
     /// `PathfinderMob.checkSpawnRules`：`getWalkTargetValue` 不小于 0。动物在草方块上总是行，别处看现在多亮；怪物反过来；
     /// 别的分类是 0。`dark` 是天黑了多少。
     fn wants(&self, v: &impl View, kind: Kind, p: IVec3, dark: u8) -> bool {
+        // `Mob.checkSpawnRules`：不是 `PathfinderMob` 的不挑
+        if super::types::get(kind).is_some_and(|t| t.builder.class.no_pathfinder) {
+            return true;
+        }
         let below = v.block(p - IVec3::Y);
         let [sky, block] = v.light(p);
         let now = sky.saturating_sub(dark).max(block) as f32 / 15.0;
@@ -314,7 +319,7 @@ impl Mobs {
 
     /// `level.noCollision(type.getSpawnAABB(…))`。
     pub(super) fn fits(&self, v: &impl View, kind: Kind, at: DVec3) -> bool {
-        let [w, h] = kind.spec().size;
+        let [w, h] = kind.spec().size.map(|s| s * super::types::get(kind).map_or(1.0, |t| t.builder.spawn_dimensions_scale));
         collide::no_collision(&Land(v), &Aabb::at_feet(at, w, h), Ctx::default())
     }
 

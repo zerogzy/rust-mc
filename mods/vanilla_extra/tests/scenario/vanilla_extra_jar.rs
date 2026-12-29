@@ -110,7 +110,7 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 37, "引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 35, "引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
@@ -179,4 +179,24 @@ fn shearing_drops_two_mushrooms() {
         }
     }
     assert_eq!(n, [2, 0]);
+}
+
+// vanilla-extra-slime-bat / 裂开 / 掉落
+#[test]
+fn slime_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    let mut seen = |size: i32| {
+        let mut counts = std::collections::BTreeSet::new();
+        for _ in 0..300 {
+            let id = g.mobs.spawn(kind("slime"), DVec3::new(3.5, 64.0, 3.5), false, false);
+            vanilla_extra::slime::set_size(g.mobs.get_mut(id).unwrap(), size);
+            let drops = g.kill(id, true);
+            assert!(drops.iter().all(|s| s.name() == "slime_ball"), "{drops:?}");
+            counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
+        }
+        counts.into_iter().collect::<Vec<_>>()
+    };
+    assert_eq!((seen(1), seen(2)), (vec![0, 1, 2], vec![0]), "只有最小的掉");
+    assert!(drops("bat", true).is_empty(), "蝙蝠什么都不掉");
 }

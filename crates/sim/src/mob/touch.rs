@@ -45,7 +45,7 @@ impl Mobs {
             if super::types::get(kind).is_some_and(|t| !t.builder.class.can_be_baby) {
                 return Used::Pass;
             }
-            let keep = !super::monster(kind);
+            let keep = !super::goes_away(kind);
             m.set(flag::KEEP, keep || m.has(flag::KEEP));
             let (v, c) = (m.variant, m.color);
             self.spawn(kind, pos, true, false);

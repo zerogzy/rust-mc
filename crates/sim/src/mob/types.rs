@@ -19,7 +19,7 @@ use super::ext::EntityFields;
 use super::Mob;
 use super::convert::Interaction;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
-pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, check_surface_monsters_spawn_rules, DropChances};
+pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_mob_spawn_rules, check_monster_spawn_rules, check_surface_monsters_spawn_rules, DropChances};
 use crate::vitals::{Cause, Effect};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
@@ -80,6 +80,8 @@ pub struct EntityTypeBuilder {
     /// 眼高；不写是 None（原版是高度的 0.85）。
     pub eye_height: Option<f32>,
     pub client_tracking_range: i32,
+    /// `spawnDimensionsScale`：生成时照几倍大看放不放得下。
+    pub spawn_dimensions_scale: f64,
     pub update_interval: i32,
     pub can_spawn_far_from_player: bool,
     pub fire_immune: bool,
@@ -90,7 +92,7 @@ pub struct EntityTypeBuilder {
 impl EntityTypeBuilder {
     /// `EntityType.Builder.of(factory, category)`。追踪范围 5、更新间隔 3 照原版 `Builder` 的默认值。
     pub fn of(class: EntityClass, category: MobCategory) -> Self {
-        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false, immune_to: None }
+        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, spawn_dimensions_scale: 1.0, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false, immune_to: None }
     }
     pub fn sized(mut self, width: f32, height: f32) -> Self {
         self.size = [width, height];
@@ -102,6 +104,10 @@ impl EntityTypeBuilder {
     }
     pub fn client_tracking_range(mut self, r: i32) -> Self {
         self.client_tracking_range = r;
+        self
+    }
+    pub fn spawn_dimensions_scale(mut self, n: f64) -> Self {
+        self.spawn_dimensions_scale = n;
         self
     }
     pub fn update_interval(mut self, n: i32) -> Self {
@@ -295,6 +301,28 @@ pub struct EntityClass {
     pub mob_interact: Option<fn(&mut Interaction) -> super::Used>,
     /// 没有 `FloatGoal` 的：在水里不往上浮，照 `travelInWater` 沉下去。
     pub sinks: bool,
+    /// 个头随自己的字段变（`getDefaultDimensions` 里的 `scale`，史莱姆）：宽、高、眼高都乘它。
+    pub dimensions_scale: Option<fn(&Mob) -> f64>,
+    /// 重写的 `customServerAiStep`：Goal 都跑完、还没走的时候调。
+    pub custom_server_ai_step: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `remove`：死透了、正要没的那一刻调。
+    pub on_removed: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `readAdditionalSaveData` 里读完字段以后做的事。
+    pub loaded: Option<fn(&mut Mob)>,
+    /// 重写的 `getHurtSound`、`getDeathSound`：看自己的样子挑。
+    pub sounds_by: Option<fn(&Mob) -> Sounds>,
+    /// 重写的 `getAmbientSound`：第二个参数是 `random.nextInt(n)`，空的是这回不叫。
+    pub ambient_sound: Option<fn(&Mob, &mut dyn FnMut(i32) -> i32) -> &'static str>,
+    /// 重写的 `getSoundVolume`。
+    pub sound_volume: Option<fn(&Mob) -> f32>,
+    /// 重写的 `getVoicePitch` 在原来的上面乘多少。
+    pub voice_pitch: f32,
+    /// 重写的 `isPushable`、`doPush`：谁也推不动它，它也不推别人。
+    pub not_pushable: bool,
+    /// 重写的 `checkFallDamage`：不记摔了多高。
+    pub no_fall_damage: bool,
+    /// 不是 `PathfinderMob`（直接继承 `Mob` 的）：生成时不挑亮暗。
+    pub no_pathfinder: bool,
 }
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
@@ -352,6 +380,17 @@ impl EntityClass {
             step_sound: "",
             mob_interact: None,
             sinks: false,
+            dimensions_scale: None,
+            custom_server_ai_step: None,
+            on_removed: None,
+            loaded: None,
+            sounds_by: None,
+            ambient_sound: None,
+            sound_volume: None,
+            voice_pitch: 1.0,
+            not_pushable: false,
+            no_fall_damage: false,
+            no_pathfinder: false,
         }
     }
     /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
@@ -397,6 +436,61 @@ impl EntityClass {
     /// 原版没给它登记 `FloatGoal`：在水里沉下去。引擎默认都往上浮。
     pub fn sinks(mut self) -> Self {
         self.sinks = true;
+        self
+    }
+    /// 个头随自己的字段变：宽、高、眼高都乘 `f`。
+    pub fn dimensions_scale(mut self, f: fn(&Mob) -> f64) -> Self {
+        self.dimensions_scale = Some(f);
+        self
+    }
+    /// 重写 `customServerAiStep`。
+    pub fn custom_server_ai_step(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.custom_server_ai_step = Some(f);
+        self
+    }
+    /// 重写 `remove`，只在死透了的时候调。
+    pub fn on_removed(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.on_removed = Some(f);
+        self
+    }
+    /// 读完存档里的字段以后做的事（`readAdditionalSaveData` 里的 `setSize`）；血随后照存档里的来。
+    pub fn loaded(mut self, f: fn(&mut Mob)) -> Self {
+        self.loaded = Some(f);
+        self
+    }
+    /// 重写 `getHurtSound`、`getDeathSound`。
+    pub fn sounds_by(mut self, f: fn(&Mob) -> Sounds) -> Self {
+        self.sounds_by = Some(f);
+        self
+    }
+    /// 重写 `getAmbientSound`。
+    pub fn ambient_sound(mut self, f: fn(&Mob, &mut dyn FnMut(i32) -> i32) -> &'static str) -> Self {
+        self.ambient_sound = Some(f);
+        self
+    }
+    /// 重写 `getSoundVolume`。
+    pub fn sound_volume(mut self, f: fn(&Mob) -> f32) -> Self {
+        self.sound_volume = Some(f);
+        self
+    }
+    /// 重写 `getVoicePitch`：原来的乘 `k`。
+    pub fn voice_pitch(mut self, k: f32) -> Self {
+        self.voice_pitch = k;
+        self
+    }
+    /// 重写 `isPushable`、`doPush`。
+    pub fn not_pushable(mut self) -> Self {
+        self.not_pushable = true;
+        self
+    }
+    /// 不是 `PathfinderMob`。
+    pub fn not_pathfinder(mut self) -> Self {
+        self.no_pathfinder = true;
+        self
+    }
+    /// 重写 `checkFallDamage`。
+    pub fn no_fall_damage(mut self) -> Self {
+        self.no_fall_damage = true;
         self
     }
     /// 重写 `mobInteract`。
@@ -660,6 +754,10 @@ pub struct SpawnCtx<'a> {
     /// 天黑了多少（`Level.getSkyDarken`）。
     pub sky_darken: u8,
     pub thundering: bool,
+    /// 世界种子（`WorldGenLevel.getSeed`）。
+    pub seed: i64,
+    /// 累计的时刻，月相看它。
+    pub clock: i64,
     pub(crate) view: &'a dyn crate::level::View,
     /// 规则自己的随机数，和引擎的分开：规则掷不掷、掷几次不影响别的生物。
     rng: std::cell::Cell<u64>,
@@ -670,7 +768,7 @@ impl<'a> SpawnCtx<'a> {
     pub fn new(kind: Kind, pos: glam::IVec3, view: &'a dyn crate::level::View) -> Self {
         let [sky_light, block_light] = view.light(pos);
         let below = view.block(pos - glam::IVec3::Y);
-        Self { below, light: sky_light.max(block_light), night: false, kind, pos, sky_light, block_light, sky_darken: 0, thundering: false, view, rng: 1.into() }.seeded(0)
+        Self { below, light: sky_light.max(block_light), night: false, kind, pos, sky_light, block_light, sky_darken: 0, thundering: false, seed: 0, clock: 0, view, rng: 1.into() }.seeded(0)
     }
 
     /// 换上随机数的种子（再和位置混在一起）。
@@ -690,6 +788,27 @@ impl<'a> SpawnCtx<'a> {
         x ^= x << 17;
         self.rng.set(x);
         ((x >> 33) % n.max(1) as u64) as i32
+    }
+
+    /// `random.nextFloat()`：0..1。
+    pub fn random_float(&self) -> f32 {
+        self.random_int(1 << 24) as f32 / (1 << 24) as f32
+    }
+
+    /// `getMaxLocalRawBrightness(pos)`：现在多亮，天黑、下雨都算。
+    pub fn max_local_raw_brightness(&self) -> i32 {
+        self.sky_light.saturating_sub(self.sky_darken).max(self.block_light) as i32
+    }
+
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）；没有群系的世界都不是。
+    pub fn biome_is(&self, name: &str) -> bool {
+        self.view.is_biome(self.pos, name) == Some(true)
+    }
+
+    /// `getHeight(WORLD_SURFACE, x, z)`：这一列最高的不是空气的方块上面一格。
+    pub fn world_surface(&self) -> i32 {
+        let [x, z] = [self.pos.x, self.pos.z];
+        self.view.height().ys().rev().find(|&y| self.view.block(glam::IVec3::new(x, y, z)) != world::AIR).map_or(self.view.height().min_y(), |y| y + 1)
     }
 
     /// 读一格方块（`LevelReader.getBlockState`）。
