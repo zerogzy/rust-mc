@@ -15,8 +15,9 @@
 //! - `close`：关掉容器。
 //! - `view`：按一下换视角的键（第一人称、背面、正面轮着来）。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
-//! - `frames <文件开头> <张数> <隔几刻>`：连着截图存成 `<文件开头>-01.png`、`-02.png`……，看动作用；全存好了才回，带上每一张那一刻
-//!   画面里的生物（位置、朝向、步幅、身上的东西）和飞着的箭。
+//! - `inventory`：打开物品栏。
+//! - `frames <文件开头> <张数> <隔几刻> [键]`：拍的时候一直按着这些键；连着截图存成 `<文件开头>-01.png`、`-02.png`……，看动作用；全存好了才回，带上每一张那一刻
+//!   画面里的生物（位置、朝向、步幅、身上的东西）、别的玩家和飞着的箭。
 //! - `quit`：退出。
 //!
 //! 回 `{"error": …}` 是没做成。除了 `look` 直接定朝向，都走玩家的输入那条路。
@@ -63,6 +64,8 @@ struct Frames {
     asked: bool,
     /// 每一张那一刻看见了什么。
     seen: Vec<Value>,
+    /// 拍的时候按着的键。
+    held: Vec<Act>,
 }
 
 /// 一条指令拆成的几步，一帧一步。
@@ -250,13 +253,19 @@ impl App {
                 self.shift = false;
             }
             "frames" => {
-                let [prefix, count, every] = rest.split_whitespace().collect::<Vec<_>>().try_into().map_err(|_| "要文件开头、张数、隔几刻")?;
+                let words: Vec<_> = rest.split_whitespace().collect();
+                let ([prefix, count, every] | [prefix, count, every, _]) = words[..] else { return Err("要文件开头、张数、隔几刻".into()) };
+                let held = words.get(3).map_or(Ok(Vec::new()), |k| k.split('+').map(key).collect::<Result<Vec<_>, _>>())?;
                 let n = |s: &str| s.parse::<u64>().ok().filter(|n| *n > 0).ok_or("张数和刻数要是正整数");
-                p.frames = Some(Frames { prefix: prefix.into(), count: n(count)? as usize, every: n(every)?, next: self.camera.game.ticks, asked: false, seen: Vec::new() });
+                p.frames = Some(Frames { prefix: prefix.into(), count: n(count)? as usize, every: n(every)?, next: self.camera.game.ticks, asked: false, seen: Vec::new(), held: held.clone() });
+                for a in held {
+                    self.camera.act(a, true);
+                }
                 return Ok(None);
             }
             "close" => self.close_screen(),
             "view" => self.do_act(Act::Perspective),
+            "inventory" => self.do_act(Act::Inventory),
             _ => return Err(format!("不认得 {line}")),
         }
         done
@@ -356,6 +365,10 @@ impl App {
         let Some(p) = self.accept_play.as_mut() else { return false };
         let Some(f) = p.frames.as_mut().filter(|f| f.asked) else { return false };
         f.asked = false;
+        let held = if f.seen.len() == f.count { std::mem::take(&mut f.held) } else { Vec::new() };
+        for a in held {
+            self.camera.act(a, false);
+        }
         let path = format!("{}-{:02}.png", f.prefix, f.seen.len());
         if let Err(e) = crate::write_shot(std::path::Path::new(&path), shot) {
             p.frames = None;
@@ -372,10 +385,10 @@ impl App {
         let e = &self.camera.replica.entities;
         let mobs = e.mobs().iter().map(|m| {
             let gear = m.gear().map(|s| s.map(|s| s.name()));
-            json!({ "id": m.id, "kind": m.kind.spec().name, "pos": m.pos.to_array(), "yaw": m.yaw, "head": m.head, "stride": m.stride, "health": m.health, "hurt": m.hurt, "death": m.death, "baby": m.baby(), "fire": m.on_fire(), "angry": m.target != 0, "gear": gear })
+            json!({ "id": m.id, "kind": m.kind.spec().name, "pos": m.pos.to_array(), "yaw": m.yaw, "head": m.head, "stride": m.stride, "health": m.health, "hurt": m.hurt, "death": m.death, "baby": m.baby(), "fire": m.on_fire(), "gear": gear, "angry": m.target != 0 })
         });
         let shots = e.shots().iter().map(|s| json!({ "id": s.id, "pos": s.pos.to_array(), "stuck": s.arrow.map(|a| a.in_ground) }));
-        json!({ "tick": self.camera.game.ticks, "health": self.camera.game.player.vitals.health, "mobs": mobs.collect::<Vec<_>>(), "shots": shots.collect::<Vec<_>>() })
+        json!({ "tick": self.camera.game.ticks, "health": self.camera.game.player.vitals.health, "mobs": mobs.collect::<Vec<_>>(), "others": self.accept_others(), "shots": shots.collect::<Vec<_>>() })
     }
 
     /// 画面里别的玩家：名字、位置、骑着哪只。
