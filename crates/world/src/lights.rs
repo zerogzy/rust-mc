@@ -20,6 +20,9 @@ pub fn in_light_window(center: (i32, i32), c: (i32, i32)) -> bool {
     dx >= -h && dx < h && dz >= -h && dz < h
 }
 
+/// 这么多个中心起，哪些列还没算分给几条线程查。
+const CROWD: usize = 8;
+
 /// 一列算好的光照。
 #[derive(Clone)]
 pub struct Lit {
@@ -208,19 +211,29 @@ impl Lights {
             self.pools.fast.spawn(move || drop(stale));
         }
         // 几个中心轮着来，都先算近的
-        'window: for i in 0..self.window.len() {
-            for center in centers {
+        if self.inflight < self.limit {
+            for (i, n) in self.unlit(centers) {
                 if self.inflight >= self.limit {
-                    break 'window;
+                    break;
                 }
-                let key = (center.0 + self.window[i].0, center.1 + self.window[i].1);
-                if self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
-                    continue;
-                }
-                self.spawn(key, src);
+                // 前面的中心刚派出去的，[`Self::spawn`] 不会再派
+                let (d, center) = (self.window[i], centers[n]);
+                self.spawn((center.0 + d.0, center.1 + d.1), src);
             }
         }
         self.relighting &= self.inflight > 0;
+    }
+
+    /// 各个窗口里还没算、也没在算的：(窗口里第几列, 第几个中心)，照先后。每刻每人要查两百多列，人多时几条线程一起查。
+    fn unlit(&self, centers: &[(i32, i32)]) -> Vec<(usize, usize)> {
+        let of = |(n, c): (usize, &(i32, i32))| {
+            let dark = |d: &(i32, i32)| !self.cols.get(&(c.0 + d.0, c.1 + d.1)).is_some_and(|s| s.lit || s.pending);
+            self.window.iter().enumerate().filter(|(_, d)| dark(d)).map(|(i, _)| (i, n)).collect::<Vec<_>>()
+        };
+        let all: Vec<_> = centers.iter().enumerate().collect();
+        let mut out = if all.len() >= CROWD { self.pools.tick_map(&all, 1, |c| of(c[0])).concat() } else { all.into_iter().flat_map(of).collect() };
+        out.sort_unstable();
+        out
     }
 
     fn spawn(&mut self, key: (i32, i32), src: &impl Columns) {
@@ -264,5 +277,38 @@ impl Lights {
     pub fn settled(&self, src: &impl Columns) -> bool {
         let done = |k: (i32, i32)| self.cols.get(&k).is_some_and(|s| s.lit) || neighborhood(src, k).is_none();
         self.inflight == 0 && self.centers.iter().all(|c| self.window.iter().all(|&(dx, dz)| done((c.0 + dx, c.1 + dz))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // parallel-tick / 结果和线程数无关：几条线程查出来的，和一个窗口一个窗口、一列一列查的先后一样
+    #[test]
+    fn unlit_columns_come_in_the_same_order() {
+        let mut lights = Lights::new(LevelHeight::TALL, Arc::new(jobs::pools_of(4)));
+        // 有的叠着，有的离得远，够分给几条线程的
+        let centers: Vec<(i32, i32)> = (0..CROWD as i32 + 3).map(|i| if i % 3 == 0 { (i * 100, -i * 50) } else { (i, i * 2) }).collect();
+        for (i, &(cx, cz)) in centers.iter().enumerate() {
+            for (j, &(dx, dz)) in lights.window.iter().enumerate() {
+                let s = lights.cols.entry((cx + dx, cz + dz)).or_default();
+                match (i * 7 + j) % 5 {
+                    0 => s.lit = true,
+                    1 => s.pending = true,
+                    _ => {}
+                }
+            }
+        }
+        let mut want = Vec::new();
+        for (i, d) in lights.window.iter().enumerate() {
+            for (n, c) in centers.iter().enumerate() {
+                if !lights.cols.get(&(c.0 + d.0, c.1 + d.1)).is_some_and(|s| s.lit || s.pending) {
+                    want.push((i, n));
+                }
+            }
+        }
+        assert!(!want.is_empty() && want.len() < lights.window.len() * centers.len(), "前提：有的算过、有的没有");
+        assert_eq!(lights.unlit(&centers), want);
     }
 }

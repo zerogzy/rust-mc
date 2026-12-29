@@ -1754,6 +1754,7 @@ name = "game"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "jobs",
  "profile",
  "real_earth",
  "serde",
