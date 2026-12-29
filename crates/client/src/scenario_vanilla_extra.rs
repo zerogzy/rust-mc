@@ -196,7 +196,7 @@ fn drawn_bows_show_on_others() {
 #[test]
 fn the_drawing_client_knows_it() {
     installed(here!("the_drawing_client_knows_it"), || {
-        let mut d = super::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Creative, "minecraft:bow");
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Creative, "minecraft:bow");
         d.p.x_rot = -30.0; // 朝天，别点着地
         d.press_and_hold(5);
         assert_eq!((d.p.holding, d.p.drawing_bow), (1, true), "拉着");
