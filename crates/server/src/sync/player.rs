@@ -163,7 +163,7 @@ impl Seen {
         e.worn.resize(worn.len(), None);
         changed.extend(worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_worn(k, a, lv)));
         (e.items, e.worn) = (items, worn);
-        e.at.follow(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);
+        e.at.glide(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
         }
