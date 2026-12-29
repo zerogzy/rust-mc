@@ -33,6 +33,7 @@ mod ieanim;
 mod ieoverlay;
 mod beside;
 mod beside_play;
+mod herd_view;
 mod camera;
 mod far;
 mod conveyor;
@@ -819,6 +820,8 @@ struct App {
     terrain_play: Option<terrain_play::TerrainPlay>,
     /// 单人的服务端在自己的线程上时的试玩（`--ui-test beside:<哪一个>`，见 `beside_play.rs`）。
     beside_play: Option<beside_play::BesidePlay>,
+    /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
+    film: Option<herd_view::Film>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -4319,6 +4322,11 @@ impl App {
         {
             p.take(s);
         }
+        if self.film.as_ref().is_some_and(|f| f.takes())
+            && let Some(s) = shot.take()
+        {
+            self.herd_shot(s);
+        }
         if let Some(shot) = shot {
             if self.args.ui_test.is_some()
                 && let Some(out) = &self.args.out
@@ -6852,6 +6860,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         worldgen_play: None,
         terrain_play: None,
         beside_play: None,
+        film: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,

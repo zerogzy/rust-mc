@@ -9,6 +9,7 @@
 //! - `lan`：接着用命令对局域网开放，暂停菜单开着世界照走，截图。
 //! - `display`：接着召唤三种展示实体，改掉文字的那个，截图（openspec 变更 net-display）。
 //! - `posteffect`：再加上反色的后处理效果，截图。
+//! - `mobs`：接着放下几种动物，看它们掉头、走路，连拍（`herd_view.rs`）。
 //!
 //! 命令和点击都走玩家的那条路，只看画面这边有的，不去问服务端。世界在临时目录（`rmc-test-` 开头），做完就删。
 //! 出过错时截完图以退出码 1 退出。
@@ -20,7 +21,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use world::AIR;
 
-const VIEWS: [&str; 8] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect"];
+const VIEWS: [&str; 9] = ["world", "chest", "dig", "reopen", "far", "lan", "display", "posteffect", "mobs"];
 const WORLD: &str = "rmc-test-beside";
 /// 一步最多等多久。
 const LIMIT: Duration = Duration::from_secs(60);
@@ -249,6 +250,20 @@ impl App {
                     true => Ok(Go::Next),
                     false => Ok(Go::Again),
                 }
+            }
+            (2, "mobs") => {
+                self.say_line("/time set noon");
+                self.say_line("/tp @s 0.5 64 0.5 180 12");
+                Ok(Go::Next)
+            }
+            (3, "mobs") => {
+                if self.film.is_none() {
+                    let tell = self.herd_start();
+                    if let Some(b) = &self.camera.local.beside {
+                        b.post(move |g, _| crate::herd_view::place(g, 64.0, &tell));
+                    }
+                }
+                Ok(if self.herd_step()? { Go::Next } else { Go::Again })
             }
             (2, "lan") => {
                 self.say_line("/publish");
