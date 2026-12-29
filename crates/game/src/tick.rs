@@ -80,6 +80,7 @@ impl Game {
             held: inv.selected_stack().map(|s| s.name()),
             off: inv.offhand.map(|s| s.name()),
             worn: inv.armor.map(|s| s.map(|s| s.name())),
+            look: p.look_vector().as_dvec3(),
             aim: p.aim.filter(|_| here),
             day: day.rem_euclid(24000.0),
             radius: self.sim_radius,
@@ -205,7 +206,7 @@ impl Game {
                 self.mobs.hurt_from(&crate::access::Sight(&*w), i, d, c, 0, None, 0.0);
             }
         }
-        let out = std::mem::take(&mut self.mobs.out);
+        let mut out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
         for (t, d) in out.done {
             self.lv.notes.add(t, || d);
@@ -250,6 +251,7 @@ impl Game {
                 }
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
+                self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {

@@ -248,17 +248,41 @@ impl Mob {
             types::get(self.kind).map_or(0.5, |t| t.builder.class.baby_scale as f64)
         }
     }
+    /// 现在的叫声：种类登记的，实体类重写了的照它（`getHurtSound`、`getDeathSound`、`getSoundVolume`）。
+    pub(super) fn voice(&self) -> kind::Voice {
+        let mut v = self.kind.spec().voice;
+        if let Some(class) = types::get(self.kind).map(|t| &t.builder.class) {
+            if let Some(s) = class.sounds_by.map(|f| f(self)) {
+                (v.hurt, v.death) = (s.hurt, s.death);
+            }
+            v.volume = class.sound_volume.map_or(v.volume, |f| f(self));
+        }
+        v
+    }
+    /// 音调另外乘多少（重写的 `getVoicePitch`）。
+    fn tone(&self) -> f32 {
+        types::get(self.kind).map_or(1.0, |t| t.builder.class.voice_pitch)
+    }
+    /// 个头随自己的字段变的那几种乘多少（`EntityClass::dimensions_scale`）。
+    #[inline]
+    pub(super) fn grown(&self) -> f64 {
+        if self.ext.is_none() { 1.0 } else { types::get(self.kind).and_then(|t| t.builder.class.dimensions_scale).map_or(1.0, |f| f(self)) }
+    }
+    /// 史莱姆一类的个头（`AbstractCubeMob.getSize`）；别的是 None。
+    pub fn cube_size(&self) -> Option<i32> {
+        types::get(self.kind).and_then(|t| t.builder.class.dimensions_scale).map(|f| f(self) as i32)
+    }
     /// 幼体的宽高写死了的（`BABY_DIMENSIONS`）。
     fn baby_size(&self) -> Option<[f32; 2]> {
         if self.baby() { types::get(self.kind)?.builder.class.baby_size } else { None }
     }
     #[inline]
     pub fn width(&self) -> f64 {
-        self.baby_size().map_or_else(|| self.kind.spec().size[0] * self.scale(), |s| s[0] as f64)
+        self.baby_size().map_or_else(|| self.kind.spec().size[0] * self.scale() * self.grown(), |s| s[0] as f64)
     }
     #[inline]
     pub fn height(&self) -> f64 {
-        self.baby_size().map_or_else(|| self.kind.spec().size[1] * self.scale(), |s| s[1] as f64)
+        self.baby_size().map_or_else(|| self.kind.spec().size[1] * self.scale() * self.grown(), |s| s[1] as f64)
     }
     #[inline]
     pub fn bbox(&self) -> Aabb {
@@ -454,6 +478,8 @@ pub struct Env {
     pub off: Option<&'static str>,
     /// 盔甲格穿着什么（脚、腿、胸、头）。
     pub worn: [Option<&'static str>; 4],
+    /// 往哪看（`getViewVector`）。
+    pub look: DVec3,
     /// 准星指着哪一格。
     pub aim: Option<IVec3>,
     /// 一天里的时刻 0..24000。
@@ -544,6 +570,8 @@ pub struct Out {
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
     /// 上面第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
+    /// `hits` 里第几条打伤了，才放的声音。
+    pub hit_sounds: Vec<(usize, Event)>,
     /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
     pub shot: Vec<(Cause, f32, DVec3, u32)>,
     /// `shot` 里第几条打伤了，就给那个玩家加这个效果（`Arrow.doPostHurtEffects`）。
@@ -773,7 +801,7 @@ impl Mobs {
     /// 放出来的不会消失，怪物照样会（原版不调 `setPersistenceRequired`）。cold = 雪地里。
     pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
         self.hs.world = world_of(env);
-        let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: !monster(kind), near: Some(who.who()), cancel: false };
+        let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: !goes_away(kind), near: Some(who.who()), cancel: false };
         self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
         if ev.cancel {
             return None;
@@ -1006,7 +1034,8 @@ impl Mobs {
             m.on_ground = false;
         }
         let (kind, id, pos, spec, baby) = (m.kind, m.id, m.pos, m.kind.spec(), m.baby());
-        if is_player(by) && !monster(kind) {
+        let (voice, tone) = (m.voice(), m.tone());
+        if is_player(by) && !goes_away(kind) {
             m.set(flag::KEEP, true);
         }
         self.tell_exts(v, |x, h| x.hurt(h, i, by));
@@ -1015,8 +1044,8 @@ impl Mobs {
             m.death = 1;
             m.stop();
             let m = m.clone();
-            let pitch = self.pitch(baby);
-            self.out.cry(pos, spec.voice.death, spec.voice.volume, pitch);
+            let pitch = self.pitch(baby) * tone;
+            self.out.cry(pos, voice.death, voice.volume, pitch);
             let fate = self.fate(v, &m, by);
             match fate {
                 harm::Fate::Die => self.loot(v, &m, by),
@@ -1052,8 +1081,8 @@ impl Mobs {
                 }
             });
         }
-        let pitch = self.pitch(baby);
-        self.out.cry(pos, spec.voice.hurt, spec.voice.volume, pitch);
+        let pitch = self.pitch(baby) * tone;
+        self.out.cry(pos, voice.hurt, voice.volume, pitch);
     }
 
     /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧。
@@ -1064,6 +1093,11 @@ impl Mobs {
             m.invul = old;
         }
         hit
+    }
+
+    /// `getVoicePitch`
+    pub(super) fn voice_pitch(&mut self, m: &Mob) -> f32 {
+        self.pitch(m.baby()) * m.tone()
     }
 
     pub(crate) fn pitch(&mut self, baby: bool) -> f32 {
@@ -1135,8 +1169,8 @@ impl Mobs {
     /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
         use crate::loot::{Deaths, Seen};
-        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire() };
-        let attacker = if is_player(by) { Some(Seen { id: "minecraft:player".into(), baby: false, fire: false }) } else { self.get(by).map(seen) };
+        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from) };
+        let attacker = if is_player(by) { Some(Seen { id: "minecraft:player".into(), baby: false, fire: false, size: None }) } else { self.get(by).map(seen) };
         let deaths = Deaths { this: Some(seen(m)), direct: attacker.clone(), attacker };
         // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
@@ -1375,6 +1409,7 @@ impl Mobs {
         if m.death > 0 {
             m.death += 1;
             if m.death == GONE {
+                self.class_removed(w, env, m);
                 self.out.puff("smoke", m, 20);
             }
         } else {
@@ -1500,7 +1535,7 @@ impl Mobs {
         m.wake();
         m.health -= damage;
         m.remember_hurt(cause, 0);
-        let voice = &m.kind.spec().voice;
+        let voice = &m.voice();
         self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
         if m.health <= 0.0 {
             m.death = 1;
@@ -1535,7 +1570,7 @@ impl Mobs {
             self.crowd(m, ride.is_some());
         }
         m.tick_spur();
-        let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none()) && m.vel.x == 0.0 && m.vel.z == 0.0;
+        let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none() && e.travel.is_none_or(|t| t == [0.0; 2])) && m.vel.x == 0.0 && m.vel.y <= 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
             return;
         }
@@ -1544,6 +1579,9 @@ impl Mobs {
         let mut push = 0.0f64;
         let mut dir = DVec3::ZERO;
         let strafe = m.ext.as_mut().and_then(|e| e.strafe.take());
+        // 自己写移动控制的：速度乘输入；空中、水里和速度无关，固定推这么多（`getFlyingSpeed`、`travelInWater` 的 0.02）
+        let travel = m.ext.as_mut().and_then(|e| e.travel.take()).filter(|_| m.alive());
+        let mut drift = None;
         if let Some([side, forward, jump]) = ride {
             let a = m.yaw.to_radians() as f64;
             let f = DVec3::new(-a.sin(), 0.0, a.cos());
@@ -1562,6 +1600,11 @@ impl Mobs {
                 }
                 self.out.cry(m.pos, "entity.horse.jump", 0.4, 1.0);
             }
+        } else if let Some([speed, forward]) = travel {
+            let a = m.yaw.to_radians() as f64;
+            dir = DVec3::new(-a.sin(), 0.0, a.cos());
+            push = (speed * m.effect_speed()) as f64 * forward as f64 * 0.98;
+            drift = Some(0.02 * forward as f64 * 0.98);
         } else if let Some([side, forward]) = strafe.filter(|_| m.alive()) {
             // MoveControl.strafe：四分之一速度，输入就是给的那两个数
             let a = m.yaw.to_radians() as f64;
@@ -1641,7 +1684,7 @@ impl Mobs {
                 m.vel.y += 0.04;
             }
             if push > 0.0 {
-                m.vel += dir * (push * 0.3 + 0.012).min(0.03);
+                m.vel += dir * drift.unwrap_or((push * 0.3 + 0.012).min(0.03));
                 // 上岸；沉底的要高处空着、没有水才上得去（`jumpOutOfFluid`）
                 if m.has(flag::BUMP) && (!sinks || can_leave_water(w, m)) {
                     m.vel.y = m.vel.y.max(0.3);
@@ -1657,7 +1700,7 @@ impl Mobs {
             m.vel += dir * push * 0.216 / (f * f * f);
             (drag, gravity) = (f * 0.91, 0.08);
         } else {
-            m.vel += dir * push * 0.2;
+            m.vel += dir * drift.unwrap_or(push * 0.2);
             (drag, gravity) = (0.91, 0.08);
         }
         // 改过重力的照比例来（水里原来就是四分之一）
@@ -1689,7 +1732,7 @@ impl Mobs {
                 f(m, m.fall);
             }
             m.fall = 0.0;
-        } else if mv.y < 0.0 {
+        } else if mv.y < 0.0 && types::get(m.kind).is_none_or(|t| !t.builder.class.no_fall_damage) {
             m.fall -= mv.y as f32;
         }
         m.on_ground = land;
@@ -1944,6 +1987,7 @@ impl Mobs {
             if let Some(rule) = rule {
                 let mut c = types::SpawnCtx::new(kind, IVec3::new(x, y, z), v).seeded(self.rng);
                 (c.night, c.sky_darken, c.thundering) = (env.night(), self.sky_darken(), env.thunder);
+                (c.seed, c.clock) = (self.seed as i64, env.clock);
                 if !rule(&c) {
                     continue;
                 }
@@ -1979,6 +2023,11 @@ impl Mobs {
 /// 这种生物是不是怪物分类（`MobCategory.MONSTER`）；内置的种类都不是。
 pub fn monster(kind: Kind) -> bool {
     types::get(kind).is_some_and(|t| matches!(t.builder.category, types::MobCategory::Monster))
+}
+
+/// 离人远了会消失的（`removeWhenFarAway`）：怪物和蝙蝠。
+pub fn goes_away(kind: Kind) -> bool {
+    types::get(kind).is_some_and(|t| matches!(t.builder.category, types::MobCategory::Monster | types::MobCategory::Ambient))
 }
 
 /// 实体类自己写了 `finalizeSpawn`。

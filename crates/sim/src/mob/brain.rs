@@ -54,7 +54,12 @@ impl Mobs {
 
     /// 叫一声，照它现在的样子挑哪种。
     pub(super) fn say(&mut self, m: &Mob) {
-        let v = &m.kind.spec().voice;
+        if let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.ambient_sound) {
+            let name = f(m, &mut |n| self.n(n.max(1) as u32) as i32);
+            let (volume, pitch) = (m.voice().volume, self.voice_pitch(m));
+            return self.out.cry(m.pos, name, volume, pitch);
+        }
+        let v = &m.voice();
         let tame = m.has(flag::TAME);
         // 空着的那几种和平常一样
         let name = if m.target != 0 && !v.angry.is_empty() {
@@ -68,7 +73,7 @@ impl Mobs {
         } else {
             v.idle
         };
-        let pitch = self.pitch(m.baby());
+        let pitch = self.voice_pitch(m);
         self.out.cry(m.pos, name, v.volume, pitch);
     }
 

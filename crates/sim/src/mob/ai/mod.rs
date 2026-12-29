@@ -10,6 +10,7 @@
 pub(super) mod ctx;
 mod goals;
 mod hunt;
+mod moves;
 mod selector;
 
 pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
@@ -133,7 +134,7 @@ impl Mobs {
         // 怪物的小的不会长大（`Monster` 不是 `AgeableMob`）
         let age = m.age;
         self.mature(m, 1);
-        if super::monster(m.kind) {
+        if super::goes_away(m.kind) {
             m.age = age;
             self.monster_step(w, m);
         }
@@ -176,6 +177,8 @@ impl Mobs {
         m.set(flag::RUN, m.goal.is_some() && matches!(m.act, Act::Flee | Act::Fight));
         let e = m.ext_mut();
         e.brain = Some(brain);
+        self.class_custom_step(w, env, m);
+        let e = m.ext_mut();
         // LookControl.tick：有要看的点就转过去，没有就转回身子的方向
         let look = e.look.take();
         e.look = look.filter(|l| l.1 > 1).map(|(p, n)| (p, n - 1));

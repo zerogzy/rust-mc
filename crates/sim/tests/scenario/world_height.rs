@@ -332,6 +332,7 @@ fn void_hurts_then_kills_pig() {
         held: None,
         off: None,
         worn: [None; 4],
+        look: DVec3::Z,
         aim: None,
         day: 6000.0,
         radius: 4,

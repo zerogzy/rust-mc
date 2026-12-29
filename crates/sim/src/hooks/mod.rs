@@ -1255,6 +1255,8 @@ pub enum Why {
     Jockey,
     /// 一种变成另一种（`CONVERSION`）。
     Conversion,
+    /// 别的事引起的，比如史莱姆死了裂开（`TRIGGERED`）。
+    Triggered,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

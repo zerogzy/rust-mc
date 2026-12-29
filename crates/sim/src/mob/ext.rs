@@ -136,6 +136,8 @@ pub struct Ext {
     pub(super) using: u32,
     /// 这一刻往哪挪：左右、前后（`MoveControl.strafe`）。
     pub(super) strafe: Option<[f32; 2]>,
+    /// 这一刻的速度和往前的输入（`setSpeed`、`zza`），自己写移动控制的用。
+    pub(super) travel: Option<[f32; 2]>,
     /// 走路躲着太阳（`GroundPathNavigation.setAvoidSun`）。
     pub(super) avoid_sun: bool,
     /// 要看的点和还看几刻（`LookControl`）。
@@ -155,6 +157,7 @@ impl Clone for Ext {
             drop_chances: self.drop_chances,
             using: self.using,
             strafe: self.strafe,
+            travel: self.travel,
             avoid_sun: self.avoid_sun,
             brain: None,
             tick_count: self.tick_count,
@@ -351,6 +354,9 @@ impl Mob {
         let read = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.read.as_ref());
         if let (Some(f), Some(fields)) = (read, self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
             f((**fields).as_any_mut(), data);
+        }
+        if let Some(f) = types::get(self.kind).and_then(|t| t.builder.class.loaded) {
+            f(self);
         }
     }
 

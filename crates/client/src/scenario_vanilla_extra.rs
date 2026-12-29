@@ -305,3 +305,52 @@ fn saved_variants_come_back_the_same() {
         assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), [Some((140, Some(77), false)), Some((0, None, true))]);
     });
 }
+
+// vanilla-extra-slime-bat / 样子
+#[test]
+fn jar_slimes_and_bats_have_a_look() {
+    installed(here!("jar_slimes_and_bats_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        for size in [1, 2, 4] {
+            let mut m = one("slime", false);
+            vanilla_extra::slime::set_size(&mut m, size);
+            let (f, verts) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            let n = size as f32;
+            // 里层 6 × 6 × 6，离地 1 像素
+            assert!((lo.y * 16.0 - n).abs() < 0.1 && (hi.y * 16.0 - 7.0 * n).abs() < 0.1 && (hi.x * 16.0 - 3.25 * n).abs() < 0.1, "大小 {size}：{lo} 到 {hi}");
+            // 外层一个 8 × 8 × 8 的半透明方块
+            assert_eq!(verts.glass.len(), 36, "大小 {size}");
+            let ends = verts.glass.iter().map(|v| v.pos[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+            assert!(ends.0.abs() < 0.01 && (ends.1 - 0.5 * n).abs() < 0.01, "大小 {size}：外层从 {} 到 {}", ends.0, ends.1);
+        }
+        // 压扁：矮了，宽了
+        let mut m = one("slime", false);
+        let tall = |m: &Mob, herd: &mut Herd| span(&points(&draw(herd, m).0, &models, 0)).1;
+        let calm = tall(&m, &mut herd);
+        let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("史莱姆自己的字段");
+        (d.old_squish, d.squish) = (0.5, 0.5);
+        let flat = tall(&m, &mut herd);
+        assert!(flat.y < calm.y * 0.8 && flat.x > calm.x * 1.2, "{calm} → {flat}");
+        // 蝙蝠
+        let mut m = one("bat", false);
+        let mut shape = |m: &Mob, clock: f32| {
+            let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
+            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, clock, true, |_, _, _| (15, 0)), &models, 0)
+        };
+        let mut moves = |m: &mut Mob, resting: bool| {
+            m.data_mut::<vanilla_extra::bat::BatData>().expect("蝙蝠自己的字段").resting = resting;
+            let a = shape(m, 3.0);
+            let b = shape(m, 7.0);
+            (a.iter().zip(&b).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max), span(&a))
+        };
+        let (still, hung) = moves(&mut m, true);
+        let (flap, open) = moves(&mut m, false);
+        assert!(still < 1e-4, "挂着的不动：{still}");
+        assert!(flap > 0.1, "飞着的扇翅膀：{flap}");
+        assert!(open.1.x - open.0.x > (hung.1.x - hung.0.x) * 1.3, "挂着时翅膀合着");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}

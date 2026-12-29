@@ -109,7 +109,7 @@ impl Mobs {
         };
         self.hs.world = world_of(env);
         let pos = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: !super::monster(kind), near: None, cancel: false };
+        let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: !super::goes_away(kind), near: None, cancel: false };
         self.fire::<MobSpawn>(v, &mut ev, true);
         if ev.cancel {
             return;
@@ -124,9 +124,8 @@ impl Mobs {
                 m.health = ev.health;
             }
             // Mob.playAmbientSound
-            let voice = &kind.spec().voice;
-            let pitch = self.pitch(false);
-            self.out.cry(pos, voice.idle, voice.volume, pitch);
+            let m = self.list[i].clone();
+            self.say(&m);
         }
     }
 
