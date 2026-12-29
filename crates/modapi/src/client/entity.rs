@@ -129,6 +129,14 @@ pub trait EntityRenderer: Send + 'static {
     fn setup_rotations(&self, _state: &LivingEntityRenderState) -> glam::Mat4 {
         glam::Mat4::IDENTITY
     }
+    /// `getModelTint(state)`：身体乘上的颜色（热带鱼的底色）；外加的层自己给颜色。
+    fn model_tint(&self, _state: &LivingEntityRenderState) -> [f32; 3] {
+        [1.0; 3]
+    }
+    /// `getBlockLightLevel(entity, pos)`：这只当成方块光有多亮（0～15），`block` 是它站的地方的（发光鱿鱼）。
+    fn block_light_level(&self, _state: &LivingEntityRenderState, block: f32) -> f32 {
+        block
+    }
     /// `getWhiteOverlayProgress(state)`：整只往白里提多少（0..1，苦力怕快炸时一闪一闪）。
     fn white_overlay_progress(&self, _state: &LivingEntityRenderState) -> f32 {
         0.0

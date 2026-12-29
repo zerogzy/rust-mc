@@ -337,6 +337,11 @@ impl Biomes {
         Self { map, tags: tags.into_keys().collect(), sea_level }
     }
 
+    /// 海平面有多高（`getSeaLevel`）。
+    pub fn sea_level(&self) -> i32 {
+        self.sea_level
+    }
+
     pub fn keys(&self) -> impl Iterator<Item = BiomeKey> {
         self.map.keys().copied()
     }

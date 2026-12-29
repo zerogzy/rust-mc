@@ -327,9 +327,12 @@ impl Mobs {
     pub(super) fn unobstructed(&self, v: &impl View, kind: Kind, at: DVec3) -> bool {
         let [w, h] = kind.spec().size;
         let b = Aabb::at_feet(at, w, h);
+        if placement_type(kind) == SpawnPlacementType::InWater {
+            return super::ai::swim::free(&self.list, &self.players, &b);
+        }
         let (lo, hi) = (b.min.floor().as_ivec3(), b.max.ceil().as_ivec3());
         let wet = (lo.x..hi.x).any(|x| (lo.y..hi.y).any(|y| (lo.z..hi.z).any(|z| reg().state(v.block(IVec3::new(x, y, z))).fluid != 0)));
-        !wet && !self.list.iter().any(|m| m.alive() && m.bbox().intersects(&b)) && !self.players.iter().any(|p| p.bbox.intersects(&b))
+        !wet && super::ai::swim::free(&self.list, &self.players, &b)
     }
 
     /// 真的放一只（`finalizeSpawn`、`addFreshEntityWithPassengers`），先问生物生成事件。
@@ -512,7 +515,7 @@ impl Mobs {
                 charges.extend(cost.filter(|c| c.0 != 0.0).map(|c| (p, c.0)));
                 cluster += 1;
                 // getMaxSpawnClusterSize
-                if cluster >= if mob == Kind::Wolf { 8 } else { 4 } {
+                if cluster >= if mob == Kind::Wolf { 8 } else { types::get(mob).map_or(4, |t| t.builder.class.max_spawn_cluster) } {
                     return;
                 }
             }

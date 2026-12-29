@@ -140,7 +140,8 @@ impl Mobs {
             return Used::Done;
         }
         // 别人牵着的抢不过来
-        if h == "lead" && self.list[i].target == 0 && !matches!(leash, Some(Tie::Hand(_))) {
+        let ties = super::types::get(self.list[i].kind).is_none_or(|t| t.builder.class.can_be_leashed);
+        if h == "lead" && ties && self.list[i].target == 0 && !matches!(leash, Some(Tie::Hand(_))) {
             if leash.is_some() {
                 self.untie(i, true, "item.lead.untied");
             }

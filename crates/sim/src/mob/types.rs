@@ -338,7 +338,20 @@ pub struct EntityClass {
     pub custom_persistence: Option<fn(&Mob) -> bool>,
     /// `aiStep` 里只在客户端做的那一段：每刻放的粒子。
     pub client_tick: Option<ClientTick>,
+    /// `createNavigation` 给 `WaterBoundPathNavigation`：只在水里找路。
+    pub water_bound: bool,
+    /// 自己的 `MoveControl.tick`：参数是下一个路点和速度倍数，没有要去的地方是 None。
+    pub move_control: Option<MoveControlFn>,
+    /// 重写的 `travel`：自己挪；返回 false 的这一刻照引擎的走。
+    pub travel: Option<fn(&mut GoalCtx) -> bool>,
+    /// `getMaxSpawnClusterSize`
+    pub max_spawn_cluster: i32,
+    /// `canBeLeashed`
+    pub can_be_leashed: bool,
 }
+
+/// 见 [`EntityClass::move_control`]。
+pub type MoveControlFn = fn(&mut GoalCtx, Option<(glam::DVec3, f64)>);
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
 #[derive(Clone)]
@@ -412,7 +425,37 @@ impl EntityClass {
             sensitive_to_water: false,
             custom_persistence: None,
             client_tick: None,
+            water_bound: false,
+            move_control: None,
+            travel: None,
+            max_spawn_cluster: 4,
+            can_be_leashed: true,
         }
+    }
+    /// 只在水里找路。
+    pub fn water_bound(mut self) -> Self {
+        self.water_bound = true;
+        self
+    }
+    /// 自己的移动控制。
+    pub fn move_control(mut self, f: MoveControlFn) -> Self {
+        self.move_control = Some(f);
+        self
+    }
+    /// 重写 `travel`。
+    pub fn travel(mut self, f: fn(&mut GoalCtx) -> bool) -> Self {
+        self.travel = Some(f);
+        self
+    }
+    /// 重写 `getMaxSpawnClusterSize`。
+    pub fn max_spawn_cluster(mut self, n: i32) -> Self {
+        self.max_spawn_cluster = n;
+        self
+    }
+    /// 重写 `canBeLeashed`：拴不住。
+    pub fn not_leashable(mut self) -> Self {
+        self.can_be_leashed = false;
+        self
     }
     /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
     pub fn finalize_spawn(mut self, f: fn(&mut SpawnFinish)) -> Self {
@@ -854,6 +897,11 @@ impl<'a> SpawnCtx<'a> {
     /// 这一格的群系是不是 `name`（群系名或 `#标签`）；没有群系的世界都不是。
     pub fn biome_is(&self, name: &str) -> bool {
         self.view.is_biome(self.pos, name) == Some(true)
+    }
+
+    /// `getSeaLevel`；没有群系的世界是 63。
+    pub fn sea_level(&self) -> i32 {
+        self.view.biome_data().map_or(63, |b| b.sea_level())
     }
 
     /// `getHeight(WORLD_SURFACE, x, z)`：这一列最高的不是空气的方块上面一格。

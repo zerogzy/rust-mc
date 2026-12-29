@@ -123,6 +123,11 @@ impl SpawnFinish<'_> {
         self.mob
     }
 
+    /// 一群里的另一只（`SpawnGroupData` 里记着编号的）。
+    pub fn other_mut(&mut self, id: u32) -> Option<&mut Mob> {
+        self.mobs.get_mut(id)
+    }
+
     /// `random.nextFloat()`
     pub fn random_float(&mut self) -> f32 {
         self.mobs.f()

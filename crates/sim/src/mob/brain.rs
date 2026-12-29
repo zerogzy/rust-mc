@@ -288,6 +288,9 @@ impl Mobs {
         if m.goal.is_some_and(|g| g.distance_squared(p) < 1.0) {
             return;
         }
+        if super::ai::swim::water_bound(m.kind) {
+            return self.swim_to(w, m, p);
+        }
         let (a, b) = (m.cell(), (p + DVec3::Y * 0.1).floor().as_ivec3());
         // 躲着太阳走的（`GroundPathNavigation.trimPath`）：自己在荫里时，路走到见天的地方为止
         let shade = m.ext.as_ref().is_some_and(|e| e.avoid_sun) && !super::monster::can_see_sky(w.0, (m.pos + DVec3::Y * 0.5).floor().as_ivec3());

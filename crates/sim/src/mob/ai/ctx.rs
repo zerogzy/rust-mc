@@ -2,7 +2,7 @@
 
 use super::super::attributes::AttributeModifier;
 use super::super::types::{self, Attribute};
-use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, nearest, path};
+use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, nearest};
 use super::Flags;
 use crate::attach::{AttachData, AttachKey};
 use crate::collide::Aabb;
@@ -422,6 +422,11 @@ impl GoalCtx<'_> {
     /// `Mob.doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
     pub fn super_do_hurt_target(&mut self, e: EntityRef) -> bool {
         let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
+        self.hurt_entity(e, damage)
+    }
+
+    /// `hurtServer(level, damageSources().mobAttack(this), damage)`
+    pub fn hurt_entity(&mut self, e: EntityRef, damage: f32) -> bool {
         match e {
             EntityRef::Human(id) => {
                 if !self.can_attack(e) {
@@ -511,7 +516,7 @@ impl GoalCtx<'_> {
             let z = if away.is_none() { (self.random_int(2 * horizontal + 1) - horizontal) as f64 } else { z };
             // BlockPos.containing(方向取整 + 生物的坐标)
             let p = (self.m.pos + DVec3::new(x.floor(), y, z.floor())).floor().as_ivec3();
-            if !self.w.0.loaded(p.x >> 4, p.z >> 4) || !path::stands(&self.w, self.m.kind, p) {
+            if !self.w.0.loaded(p.x >> 4, p.z >> 4) || !self.stable(p) {
                 continue;
             }
             let v = self.walk_target_value(p);
