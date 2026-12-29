@@ -12,6 +12,7 @@ pub mod attributes;
 pub mod bee;
 pub mod biome_spawns;
 mod brain;
+pub mod brain_ai;
 pub mod convert;
 mod effects;
 pub mod ext;
@@ -731,11 +732,19 @@ pub struct Mobs {
     skip: bool,
     /// 在场玩家的编号和 UUID，拿着整局游戏的一方每刻写。
     pub people: Vec<(u32, [i32; 4])>,
+    /// 隐身的玩家，拿着整局游戏的一方每刻写。
+    pub invisible_players: Vec<u32>,
+    /// 上一刻碰撞箱变了的格子；没有带 `Brain` 的生物时是空的（`Level::brief_mobs` 每刻交来）。
+    pub(crate) shape_changes: Vec<IVec3>,
+    /// 这一刻有带 `Brain` 的生物走过。
+    pub(crate) minds: bool,
     /// (玩家, 他最近打的、最近打他的, 哪一刻)：狗帮主人。
     foes: Vec<(u32, u32, u64)>,
     pub out: Out,
     /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForMobs,
+    /// 世界的游戏刻（`Level::brief_mobs` 每刻抄来）。
+    pub game_time: i64,
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
     pub border: crate::border::Bounds,
     pub forceloads: std::collections::BTreeSet<(i32, i32)>,
@@ -786,9 +795,13 @@ impl Mobs {
             seen: HashSet::new(),
             skip: false,
             people: Vec::new(),
+            invisible_players: Vec::new(),
+            shape_changes: Vec::new(),
+            minds: false,
             foes: Vec::new(),
             out: Out::default(),
             world: Default::default(),
+            game_time: 0,
             border: Default::default(),
             forceloads: Default::default(),
             seed,
@@ -1375,6 +1388,8 @@ impl Mobs {
         profile::lap!(laps, "mobs: prepare", self.prepare(v, players));
         profile::lap!(laps, "mobs: think and move", self.tick_each(v, players, radius));
         profile::lap!(laps, "mobs: rest", self.wrap_up(v, players, radius));
+        // 用完才清：交来不止一次的（测试里世界和生物各交一次）都看得到
+        self.shape_changes.clear();
         self.laps = laps;
     }
 
@@ -1382,6 +1397,8 @@ impl Mobs {
     fn prepare(&mut self, v: &impl View, players: &[Env]) {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
+        self.finder.brain_budget = path::BRAIN_BUDGET;
+        self.minds = false;
         self.inhabit(v, players);
         self.populate(v, players);
         self.grid.build(&self.list);
@@ -1748,13 +1765,13 @@ impl Mobs {
                         m.vel.y = 0.42;
                         m.on_ground = false;
                     }
-                    m.stuck += 2;
+                    m.stuck = m.stuck.saturating_add(2);
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
                 }
-                if m.stuck > 24 {
-                    // 顶着墙走不动：换个地方
+                // 顶着墙走不动：换个地方。走着自己的 NavPath 的照原版另外判断（`Nav`）
+                if m.stuck > 24 && m.following().is_none() {
                     m.stuck = 0;
                     m.stop();
                 }

@@ -138,6 +138,8 @@ impl Game {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
+        let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
+        self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
         self.brief_all();
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);

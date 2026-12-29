@@ -673,6 +673,9 @@ pub struct Level {
     pub(crate) poi: Option<std::sync::Arc<crate::mob::poi::States>>,
     /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
     pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
+    /// 有带 `Brain` 的生物时，记下碰撞箱变了的格子给它们重新找路（`ServerLevel.sendBlockUpdated`）。
+    pub(crate) watch_shapes: bool,
+    pub(crate) shape_changes: Vec<IVec3>,
     /// 看世界时分给几条线程（openspec 变更 parallel-tick）。None = 都在走刻的这条线程上，结果一样。
     pub threads: Option<crate::sweep::Threads>,
     /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
@@ -815,6 +818,8 @@ impl Level {
             client_side: false,
             poi: None,
             poi_changes: Vec::new(),
+            watch_shapes: false,
+            shape_changes: Vec::new(),
             res_none: Default::default(),
             save_dir: None,
             clock: 6000,

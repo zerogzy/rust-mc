@@ -545,6 +545,9 @@ impl<'a> Edits<'a> {
                 self.lv.poi_changes.push((p, old, new));
             }
         }
+        if self.lv.watch_shapes && reg().collision(self.get(p)) != reg().collision(id) {
+            self.lv.shape_changes.push(p);
+        }
         if self.map.insert(p, id).is_none() {
             self.order.push(p);
         }

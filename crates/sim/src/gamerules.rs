@@ -363,6 +363,9 @@ impl Level {
         for (p, was, now) in self.poi_changes.drain(..) {
             mobs.poi.block_changed(p, was, now);
         }
+        mobs.shape_changes.append(&mut self.shape_changes);
+        self.watch_shapes = mobs.minds;
+        mobs.game_time = self.time as i64;
         let r = &self.game_rules;
         mobs.world = ForMobs {
             spawn: r.on(Rule::SPAWN_MOBS),

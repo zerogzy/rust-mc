@@ -184,6 +184,9 @@ impl Mobs {
         m.set(flag::RUN, m.goal.is_some() && matches!(m.act, Act::Flee | Act::Fight));
         let e = m.ext_mut();
         e.brain = Some(brain);
+        if class.brain.is_some() {
+            GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE }.tick_brain();
+        }
         self.class_custom_step(w, env, m);
         let e = m.ext_mut();
         // LookControl.tick：有要看的点就转过去，没有就转回身子的方向

@@ -46,6 +46,7 @@ pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
 pub mod testai;
+pub mod testbrain;
 pub mod testfluid;
 pub mod testgen;
 pub mod testpoi;

@@ -160,6 +160,9 @@ pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
 // vanilla-extra-villagers：兴趣点（design.md D1～D5）
 pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTypes};
+/// 原版的 `Brain`：记忆、感应器、行为、活动、作息（design.md D6～D8），登记用 `EntityClass::brain`。
+/// 单独一个模块：这里的 `Brain`、`WalkTarget` 和上面引擎自己的重名。
+pub use sim::mob::brain_ai as brain;
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;

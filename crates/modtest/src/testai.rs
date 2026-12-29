@@ -81,6 +81,7 @@ fn mob(r: &mut Registrar, path: &str, class: EntityClass, category: MobCategory,
 
 pub fn init(r: &mut Registrar) {
     register(r);
+    crate::testbrain::register(r);
 }
 
 /// 登记五种生物，返回它们的键（`ai_dll` 另外给它们登记渲染器）。

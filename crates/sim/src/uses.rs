@@ -165,9 +165,30 @@ fn hit_cell(u: &Use, id: BlockId, cols: i32, rows: i32) -> Option<usize> {
     Some((c + r * cols) as usize)
 }
 
+/// 门、活板门能不能用手开（`BlockSetType.canOpenByHand`）。
+pub(crate) fn opens_by_hand(id: BlockId) -> bool {
+    crate::behavior::door_set(id).map_or_else(|| !reg().block(id).name.starts_with("iron_"), |d| d.by_hand)
+}
+
 impl Edits<'_> {
     fn pitch(&mut self) -> f32 {
         self.float() * 0.1 + 0.9
+    }
+
+    /// 开、关这一格的门或活板门，带声音。
+    fn swing(&mut self, p: IVec3, id: BlockId, open: bool) {
+        let pitch = self.pitch();
+        self.set(p, withb(id, "open", open));
+        self.lv.sound(p, swing_sound(id, open), 1.0, pitch);
+    }
+
+    /// `DoorBlock.setOpen`：生物开、关一扇门；已经是这样、不是门的什么也不做。
+    pub(crate) fn set_door(&mut self, p: IVec3, open: bool) {
+        let id = self.get(p);
+        if kind(id) == Kind::Door && on(id, "open") != open {
+            self.swing(p, id, open);
+            self.flush();
+        }
     }
 
     /// 方块自己的反应。`off` = 副手。
@@ -196,13 +217,10 @@ impl Edits<'_> {
         match kind(id) {
             Kind::Mod => self.mod_use(u, h, id),
             Kind::Door | Kind::Trapdoor => {
-                if !crate::behavior::door_set(id).map_or(!b.name.starts_with("iron_"), |d| d.by_hand) {
+                if !opens_by_hand(id) {
                     return Did::Pass;
                 }
-                let now = !on(id, "open");
-                let pitch = self.pitch();
-                self.set(p, withb(id, "open", now));
-                self.lv.sound(p, swing_sound(id, now), 1.0, pitch);
+                self.swing(p, id, !on(id, "open"));
                 Did::Done
             }
             Kind::Gate => {

@@ -357,6 +357,8 @@ pub struct EntityClass {
     pub max_spawn_cluster: i32,
     /// `canBeLeashed`
     pub can_be_leashed: bool,
+    /// `brainProvider`：有原版那种 `Brain` 的，在 `custom_server_ai_step` 之前走一刻（vanilla-extra-villagers design.md D6）。
+    pub brain: Option<super::brain_ai::BrainProvider>,
 }
 
 /// 见 [`EntityClass::move_control`]。
@@ -440,6 +442,7 @@ impl EntityClass {
             travel: None,
             max_spawn_cluster: 4,
             can_be_leashed: true,
+            brain: None,
             water_slow_down: 0.8,
         }
     }
