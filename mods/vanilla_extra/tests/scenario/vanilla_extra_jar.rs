@@ -110,7 +110,7 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 27,"引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 26, "引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
@@ -186,19 +186,29 @@ fn shearing_drops_two_mushrooms() {
 fn slime_drops() {
     assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
     let (mut g, _rules) = game();
-    let mut seen = |size: i32| {
-        let mut counts = std::collections::BTreeSet::new();
-        for _ in 0..300 {
-            let id = g.mobs.spawn(kind("slime"), DVec3::new(3.5, 64.0, 3.5), false, false);
-            vanilla_extra::slime::set_size(g.mobs.get_mut(id).unwrap(), size);
-            let drops = g.kill(id, true);
-            assert!(drops.iter().all(|s| s.name() == "slime_ball"), "{drops:?}");
-            counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
-        }
-        counts.into_iter().collect::<Vec<_>>()
-    };
-    assert_eq!((seen(1), seen(2)), (vec![0, 1, 2], vec![0]), "只有最小的掉");
+    assert_eq!((cube_drops(&mut g, "slime", 1, "slime_ball"), cube_drops(&mut g, "slime", 2, "slime_ball")), (vec![0, 1, 2], vec![0]), "只有最小的掉");
     assert!(drops("bat", true).is_empty(), "蝙蝠什么都不掉");
+}
+
+/// 玩家打死 300 只这么大的，只许掉 `item`，掉过几个。
+fn cube_drops(g: &mut modtest::Game, name: &str, size: i32, item: &str) -> Vec<u32> {
+    let mut counts = std::collections::BTreeSet::new();
+    for _ in 0..300 {
+        let id = g.mobs.spawn(kind(name), DVec3::new(3.5, 64.0, 3.5), false, false);
+        vanilla_extra::slime::set_size(g.mobs.get_mut(id).unwrap(), size);
+        let drops = g.kill(id, true);
+        assert!(drops.iter().all(|s| s.name() == item), "{drops:?}");
+        counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
+    }
+    counts.into_iter().collect()
+}
+
+// vanilla-extra-magma-cube / 岩浆怪 / 掉落
+#[test]
+fn magma_cube_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    assert_eq!((cube_drops(&mut g, "magma_cube", 1, "magma_cream"), cube_drops(&mut g, "magma_cube", 2, "magma_cream")), (vec![0], vec![0, 1]), "大的才掉");
 }
 
 // vanilla-extra-enderman / 末影人 / 掉落

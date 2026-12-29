@@ -72,5 +72,7 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     r.vanilla_tab_accept("food_and_drinks", tropical);
     r.vanilla_tab_accept("food_and_drinks", puffer);
     r.vanilla_tab_accept("ingredients", puffer);
+    let cream = r.item("magma_cream", ItemProps::of());
+    r.vanilla_tab_accept("ingredients", cream);
     bow
 }

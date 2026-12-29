@@ -36,6 +36,7 @@ pub struct Keys {
     pub fish: fish::Keys,
     pub glow_squid: EntityKey,
     pub husk: EntityKey,
+    pub magma_cube: EntityKey,
     pub parched: EntityKey,
     pub skeleton: EntityKey,
     pub slime: EntityKey,
@@ -55,7 +56,7 @@ pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     enderman::register(r, k.enderman);
     fish::register(r, &k.fish);
     humanoid::register(r, k);
-    slime::register(r, k.slime);
+    slime::register(r, k.slime, k.magma_cube);
     spider::register(r, k.spider, k.cave_spider);
     squid::register(r, k.squid, k.glow_squid);
 }

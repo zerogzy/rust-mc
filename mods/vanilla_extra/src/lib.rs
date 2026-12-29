@@ -46,6 +46,7 @@ pub fn init(r: &mut Registrar) {
             creeper: creeper::register(r),
             enderman: enderman::register(r),
             husk: husk::register(r),
+            magma_cube: slime::magma_cube(r),
             parched: skeletons::parched(r),
             skeleton: skeleton::register(r),
             slime: slime::register(r),

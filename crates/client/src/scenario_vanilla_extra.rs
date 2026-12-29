@@ -371,6 +371,35 @@ fn jar_slimes_and_bats_have_a_look() {
     });
 }
 
+// vanilla-extra-magma-cube / 样子 / 分开的八片
+#[test]
+fn jar_magma_cubes_have_a_look() {
+    installed(here!("jar_magma_cubes_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut m = one("magma_cube", false);
+        let mut at = |squish: f32| {
+            let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("岩浆怪自己的字段");
+            (d.old_squish, d.squish) = (squish, squish);
+            let p = points(&draw(&mut herd, &m).0, &models, 0);
+            let mut ys: Vec<f32> = p.iter().map(|v| v.y * 16.0).collect();
+            ys.sort_by(f32::total_cmp);
+            ys
+        };
+        let calm = at(0.0);
+        assert!(calm[0].abs() < 0.1 && (calm[calm.len() - 1] - 8.0).abs() < 0.1, "{} 到 {}", calm[0], calm[calm.len() - 1]);
+        // MagmaCubeModel.setupAnim：第 i 片往上挪 (4 - i) × 1.7 像素，再整个拉长 5/3 倍（大小 1、程度 1）
+        let long = at(1.0);
+        let (lo, hi) = (-3.0 * 1.7 * 5.0 / 3.0, (8.0 + 4.0 * 1.7) * 5.0 / 3.0);
+        assert!((long[0] - lo).abs() < 0.1 && (long[long.len() - 1] - hi).abs() < 0.1, "{} 到 {}，应是 {lo} 到 {hi}", long[0], long[long.len() - 1]);
+        // 片厚 1 像素，缝 1.7 像素；最上面两片之间没有芯
+        let gap = long.iter().copied().filter(|y| *y < hi - 5.0 / 3.0 - 0.1).fold(f32::MIN, f32::max);
+        assert!((hi - 5.0 / 3.0 - gap - 1.7 * 5.0 / 3.0).abs() < 0.1, "最上面那道缝下沿在 {gap}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
 // vanilla-extra-enderman / 末影人 / 样子
 #[test]
 fn jar_endermen_have_a_look() {
