@@ -160,7 +160,7 @@ impl App {
         match k.id {
             "minecraft:chat" => {
                 if let Some(g) = self.gui.as_mut() {
-                    g.chat.open = None;
+                    g.chat.interrupt();
                 }
                 self.set_grab(true);
                 self.hold_pressed();
