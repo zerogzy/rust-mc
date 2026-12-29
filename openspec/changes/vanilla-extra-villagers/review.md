@@ -1,5 +1,34 @@
 # 审查记录
 
+## 场景对照
+
+规格的 59 个场景各有一个同名的测试，函数上的注释写着「能力 / 需求 / 场景名」。
+
+| 能力 / 需求 | 场景 | 测试文件 |
+|---|---|---|
+| mod-poi / 登记兴趣点类型 | 同名登记两次、没有的方块、一个状态两种类型 | `sim` 的 `mod_poi.rs` |
+| mod-poi / 记录跟着方块走 | 放下和挖掉、换状态不丢占位、世界里本来就有的、被活塞推走 | `sim` 的 `mod_poi.rs` |
+| mod-poi / 占位和放开 | 只有一个位的、多放开一次 | `sim` 的 `mod_poi.rs` |
+| mod-poi / 按范围查 | 范围的边上、由近到远 | `sim` 的 `mod_poi.rs` |
+| mod-poi / 离村庄多远 | 占了才算、放开就不算了 | `sim` 的 `mod_poi.rs` |
+| mod-poi / 随世界存档 | 占位存了再读、存档时方块已经不在、旧存档、认不得的类型 | `client` 的 `scenario_mod_poi.rs` |
+| mod-poi / 随世界存档 | 位置坏了 | `sim` 的 `mod_poi.rs` |
+| mod-entity-ai / 会开门的寻路 | 穿过关着的木门、铁门过不去、不会开门的、后面还有同伴、找得够远 | `sim` 的 `mod_entity_ai_doors.rs` |
+| mod-entity-ai / 有 Brain 的生物哪里走得 | 不走上铁轨、绕开仙人掌、小的钻矮洞 | `sim` 的 `mod_entity_ai_doors.rs` |
+| mod-entity-brain / 记忆 | 到时间忘掉、没登记的类型、空的列表、记着的生物没了 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-brain / 感应器 | 按间隔更新、隐身的玩家、先挨打后摔伤 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-brain / 行为 | 记忆条件不满足、时长到了、前面的先改了记忆、跑到一半重新建 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-brain / 一组行为 | 只跑一个、全部试一遍、按权重、停下时清记忆 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-brain / 活动和作息 | 作息表、要求不满足 | `sim` 的 `mod_entity_brain_jar.rs`（读官方 jar，在本机那一半） |
+| mod-entity-brain / 走向目标和看着目标 | 走到了、够不着、头转过去、走不动了、路上放了方块 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-brain / 随生物存档 | 存了再读、认不得的记忆、旧存档的生物 | `client` 的 `scenario_mod_entity_brain.rs` |
+| mod-entity-brain / 随生物存档 | 第一刻之前写记忆 | `sim` 的 `mod_entity_brain.rs` |
+| mod-menus / 对着生物的菜单 | 右键打开、放原料出结果、专用服务器上的玩家 | `client` 的 `scenario_entity_menu.rs` |
+| mod-menus / 对着生物的菜单什么时候关 | 生物死了、走远了 | `client` 的 `scenario_entity_menu.rs` |
+| mod-menus / 菜单多发的数据和按钮 | 数据变了、没开着就按 | `client` 的 `scenario_entity_menu.rs` |
+
+跑过的：CI 52618204296（`b75411fb1`，内容和 `485f2ea55` 只差 `brain_ai/mod.rs` 多导出的几个名字）release 编译和测试都过；读 jar 的两个在本机过。
+
 ## 第 1 组：兴趣点
 
 ### 必查项（开工前列）
