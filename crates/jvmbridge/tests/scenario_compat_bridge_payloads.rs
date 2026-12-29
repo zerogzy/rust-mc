@@ -319,6 +319,26 @@ fn work_from_a_closed_world_stays_out_of_the_next() {
     assert!(!got.iter().any(|l| l == "不该执行"), "{got:#?}");
 }
 
+// 同上，客户端那边：断开以后才回的话不能进下一次的世界
+#[test]
+fn a_late_client_reply_stays_out_of_the_next_world() {
+    let (s, _g) = shared(PAYLOADS);
+    let t = Table::new(s);
+    let log = Capture::start();
+    let (kind, echo) = s.hooks.payload_types().iter().enumerate().find(|(_, t)| t.name.to_string() == "rmc_test_payloads:echo").expect("消息表里应有 echo");
+    s.hooks.handle_client_payload(kind, &(echo.decode)(&[32]).expect("一个字节的变长整数"));
+    drop(t);
+    wait_for(&log, "left", nap);
+    let mut t = Table::new(s);
+    wait_for(&log, "replied", nap);
+    // 排在它后面的都处理完了
+    t.ask("dirt");
+    t.ticks(1);
+    wait_for(&log, &wire(11), nap);
+    let got = said(&log.lines());
+    assert!(!got.contains(&wire(7)), "上一次世界的回话不该进这一次：{got:#?}");
+}
+
 // compat-bridge-payloads / 收发（正文照 `Connection.channelRead0`：人走了，还排着的包不处理）
 #[test]
 fn packets_of_someone_who_left_are_dropped() {

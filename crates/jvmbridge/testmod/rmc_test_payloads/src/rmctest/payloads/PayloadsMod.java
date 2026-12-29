@@ -116,7 +116,10 @@ public class PayloadsMod {
         }
     }
 
-    /** 发往客户端，处理器在 RegisterClientPayloadHandlersEvent 里登记在网络线程上：说 "echo <是不是客户端线程> <线程名>"。 */
+    /**
+     * 发往客户端，处理器在 RegisterClientPayloadHandlersEvent 里登记在网络线程上：说 "echo <是不是客户端线程> <线程名>"。
+     * 32：再等世界关了说 "left"，等下一次的世界开了回一条 Wire 7，说 "replied"。
+     */
     public record Echo(int n) implements CustomPacketPayload {
         static final CustomPacketPayload.Type<Echo> TYPE = PayloadsMod.type("rmc_test_payloads", "echo");
         static final StreamCodec<RegistryFriendlyByteBuf, Echo> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Echo::n, Echo::new);
@@ -207,8 +210,16 @@ public class PayloadsMod {
             say("stage client");
             lateClient = e;
             e.register(Pong.TYPE, (p, context) -> say("pong " + p.n() + " " + context.flow()));
-            e.register(Echo.TYPE, HandlerThread.NETWORK,
-                    (p, context) -> say("echo " + Minecraft.getInstance().isSameThread() + " " + Thread.currentThread().getName()));
+            e.register(Echo.TYPE, HandlerThread.NETWORK, (p, context) -> {
+                say("echo " + Minecraft.getInstance().isSameThread() + " " + Thread.currentThread().getName());
+                if (p.n() == 32) {
+                    until(MinecraftServer.INSTANCE::isStopped);
+                    say("left");
+                    until(() -> !MinecraftServer.INSTANCE.isStopped());
+                    context.reply(new Wire(7, new BlockPos(0, 64, 0)));
+                    say("replied");
+                }
+            });
         });
         modBus.addListener((FMLCommonSetupEvent e) -> Codecs.run());
 
