@@ -5234,7 +5234,7 @@ impl App {
         let playing = self.camera.game.player.mode != GameMode::Spectator;
         match a {
             Act::Inventory => self.open_inventory(),
-            Act::Chat | Act::Command => self.open_chat(if a == Act::Command { "/" } else { "" }),
+            Act::Chat | Act::Command => self.open_chat_by_key(a == Act::Command),
             Act::QuickActions => {
                 if let Some(d) = self.camera.replica.dialogs.library.quick_actions() {
                     self.show_dialog(d);
@@ -5588,6 +5588,7 @@ impl App {
         self.center_mouse();
         let score = self.camera.game.player.xp.score;
         if let Some(g) = self.gui.as_mut() {
+            g.chat.interrupt();
             g.death = Some(gui::death::Death::new(text, score));
         }
     }

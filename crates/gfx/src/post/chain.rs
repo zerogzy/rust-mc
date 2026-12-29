@@ -207,6 +207,11 @@ impl PostChain {
     }
 
     /// 资源换了：下次 [`set`](Self::set) 重新读。
+    /// 这一帧有没有效果要跑。
+    pub fn idle(&self) -> bool {
+        self.effects.is_empty()
+    }
+
     pub fn forget(&mut self) {
         // 空的一串本来就不读资源
         self.ids.iter_mut().for_each(String::clear);

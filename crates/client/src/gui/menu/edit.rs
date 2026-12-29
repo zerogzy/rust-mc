@@ -17,6 +17,8 @@ pub struct Edit {
     focused_at: Instant,
     pub preedit: String,
     pub color: u32,
+    /// 填回来的草稿：画成灰色斜体（`ChatScreen.formatChat`）。
+    pub draft: bool,
 }
 
 pub enum Reply {
@@ -51,7 +53,7 @@ pub(super) fn allowed(c: char) -> bool {
 impl Edit {
     pub fn new(text: &str, max: usize) -> Self {
         let text = cut(text.chars(), max);
-        Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new(), color: 0xFFE0_E0E0 }
+        Self { cursor: text.len(), anchor: text.len(), text, first: 0, max, focused_at: Instant::now(), preedit: String::new(), color: 0xFFE0_E0E0, draft: false }
     }
 
     fn part(&self, a: usize, b: usize) -> String {
@@ -236,7 +238,12 @@ impl Edit {
             return;
         }
         let old = cv.clip(x + 1.0, y, x + w - 1.0, y + h);
-        g.text(cv, &self.part(self.first, self.text.len()), tx, ty, self.color, true);
+        let shown = self.part(self.first, self.text.len());
+        if self.draft {
+            g.coded(cv, &format!("§7§o{shown}"), tx, ty, self.color, true);
+        } else {
+            g.text(cv, &shown, tx, ty, self.color, true);
+        }
         let (a, b) = self.selection();
         if focused && a != b {
             let x0 = tx + self.width(g, self.first, a.max(self.first));

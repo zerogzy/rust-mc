@@ -247,6 +247,8 @@ pub struct PostSystem {
     glass_resolve_sets: [vk::DescriptorSet; 2],
     glass_light_sets: [vk::DescriptorSet; 2],
     glass_over_sets: [[vk::DescriptorSet; 2]; 2],
+    /// 这一帧有半透明物体时系统叠加层用的 [帧][方向]：多了半透明物体的底色、算完光的颜色、深度
+    overlay_glass_sets: [[vk::DescriptorSet; 2]; 2],
     glass_resolve: Vec<Entry>,
     glass_over: Vec<Entry>,
     /// 模组的整屏效果（编不过的是空的，不跑），见 [`Self::set_effects`]。
@@ -476,9 +478,9 @@ impl PostSystem {
             let set_layout1 = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&b1), None)?;
             let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout0, set_layout1]), None)?;
             let pool = dev.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default().max_sets(16).pool_sizes(&[
-                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER, descriptor_count: 16 },
-                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 16 },
+                &vk::DescriptorPoolCreateInfo::default().max_sets(20).pool_sizes(&[
+                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER, descriptor_count: 20 },
+                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 20 },
                     vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 160 },
                     vk::DescriptorPoolSize { ty: T::STORAGE_IMAGE, descriptor_count: 96 },
                     vk::DescriptorPoolSize { ty: T::STORAGE_BUFFER, descriptor_count: 4 },
@@ -486,15 +488,15 @@ impl PostSystem {
                 ]),
                 None,
             )?;
-            let s0 = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout0; 12]))?;
+            let s0 = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout0; 16]))?;
             let s1 = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout1; 2]))?;
             let sets0 = [[s0[0], s0[1]], [s0[2], s0[3]]];
             let sets1 = [s1[0], s1[1]];
 
             // 第 0 组里和屏幕无关的部分。
             for f in 0..2 {
-                // s0 里的排列：[帧][方向]、还原 [帧]、算光 [帧]、盖上 [帧][方向]。
-                for set in [s0[f * 2], s0[f * 2 + 1], s0[4 + f], s0[6 + f], s0[8 + f * 2], s0[9 + f * 2]] {
+                // s0 里的排列：[帧][方向]、还原 [帧]、算光 [帧]、盖上 [帧][方向]、叠加层 [帧][方向]。
+                for set in [s0[f * 2], s0[f * 2 + 1], s0[4 + f], s0[6 + f], s0[8 + f * 2], s0[9 + f * 2], s0[12 + f * 2], s0[13 + f * 2]] {
                     let fb = [vk::DescriptorBufferInfo { buffer: frame_buf.handle, offset: f as u64 * FRAME_UNIFORM, range: FRAME_UNIFORM }];
                     let pb = [vk::DescriptorBufferInfo { buffer: params_buf.handle, offset: f as u64 * PARAMS_PER_FRAME, range: 4096 }];
                     dev.update_descriptor_sets(
@@ -527,6 +529,7 @@ impl PostSystem {
                 glass_resolve_sets: [s0[4], s0[5]],
                 glass_light_sets: [s0[6], s0[7]],
                 glass_over_sets: [[s0[8], s0[9]], [s0[10], s0[11]]],
+                overlay_glass_sets: [[s0[12], s0[13]], [s0[14], s0[15]]],
                 glass_resolve: Vec::new(),
                 glass_over: Vec::new(),
                 effects: Vec::new(),
@@ -735,12 +738,7 @@ impl PostSystem {
         let words: Vec<String> = cross.chunks_exact(4).map(|p| format!("{}u", u32::from_le_bytes([p[0], p[1], p[2], p[3]]))).collect();
         let n = words.len().max(1);
         let data = if words.is_empty() { "0u".to_string() } else { words.join(",") };
-        let src = include_str!("overlay.wgsl")
-            .replace("__CROSS_W__", &format!("{cross_w}u"))
-            .replace("__CROSS_H__", &format!("{cross_h}u"))
-            .replace("__CROSS_N__", &n.to_string())
-            .replace("__CROSS_DATA__", &data);
-        let (_, entries) = self.compile(&src)?;
+        let (_, entries) = self.compile(&overlay_source(cross_w, cross_h, n, &data))?;
         for e in std::mem::replace(&mut self.overlay, entries) {
             self.retired.push((self.frame_count + 3, e.pipeline));
         }
@@ -871,6 +869,11 @@ impl PostSystem {
                 for d in 0..2 {
                     fill(self.sets0[f][d], (t.albedo, ro), (t.normal, ro), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
                     fill(self.glass_over_sets[f][d], (gl.albedo, g), (gl.lit, g), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
+                    let set = self.overlay_glass_sets[f][d];
+                    fill(set, (gl.albedo, g), (gl.lit, g), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
+                    // 叠加层只拿光照图的 a 认远景是第几级（深度图的 a 读出来是 1，当近景算），那一格换成半透明物体的深度
+                    let z = img(gl.depth, dro);
+                    self.device.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(7).descriptor_type(T::SAMPLED_IMAGE).image_info(&z)], &[]);
                 }
             }
             let sh = &self.shared;
@@ -1164,20 +1167,25 @@ impl PostSystem {
             return None;
         }
         // 模组的整屏效果：env[11].w 第 8..10 位是第几种（0 不开），第 11..13 位是哪一个；准星画在它上面
+        let mut plain = self.chain.idle() && self.ran.last().copied() == over_at;
         let flags = env.attrs[11][3] as u32;
         if flags >> 8 & 7 != 0
             && let Some(e) = self.effects.get((flags >> 11 & 7) as usize).filter(|e| !e.is_empty())
         {
             self.run_full(cmd, e, self.sets0[frame][dir], parity, 0);
             dir = 1 - dir;
+            plain = false;
         }
         self.chain.record(&dev, cmd, dir);
-        // 系统叠加层（参数只有左上角，参数区放在所有模块后面）。
+        // 系统叠加层（参数是左上角和有没有半透明物体，参数区放在所有模块后面）。
         if !self.overlay.is_empty()
             && cursor + 16 <= PARAMS_PER_FRAME
             && let Some([x0, y0, x1, y1]) = self.overlay_area(env, (n > 0).then_some(bounds))
         {
-            let at: Vec<u8> = [x0 as f32, y0 as f32, 0.0, 0.0].iter().flat_map(|f: &f32| f.to_le_bytes()).collect();
+            // 半透明物体真盖上去了才让叠加层看它那套图
+            let glass = if over_at.is_none() { 0.0 } else if plain { 2.0 } else { 1.0 };
+            let sets = if over_at.is_none() { &self.sets0 } else { &self.overlay_glass_sets };
+            let at: Vec<u8> = [x0 as f32, y0 as f32, glass, 0.0].iter().flat_map(|f: &f32| f.to_le_bytes()).collect();
             self.params_buf.write(frame as u64 * PARAMS_PER_FRAME + cursor, &at);
             // 把那一块拷到另一张图，再从那边读、写回原处：别的地方不用动。
             unsafe {
@@ -1196,7 +1204,7 @@ impl PostSystem {
                 let region = [vk::ImageCopy { src_subresource: layer, src_offset: off, dst_subresource: layer, dst_offset: off, extent: vk::Extent3D { width: w, height: h, depth: 1 } }];
                 dev.cmd_copy_image(cmd, self.hdr_images[dir], vk::ImageLayout::GENERAL, self.hdr_images[1 - dir], vk::ImageLayout::GENERAL, &region);
                 barrier(copy, shade);
-                dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, self.layout, 0, &[self.sets0[frame][1 - dir], self.sets1[parity]], &[cursor as u32]);
+                dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, self.layout, 0, &[sets[frame][1 - dir], self.sets1[parity]], &[cursor as u32]);
                 for en in &self.overlay {
                     dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, en.pipeline);
                     dev.cmd_dispatch(cmd, w.div_ceil(8), h.div_ceil(8), 1);
@@ -1336,6 +1344,15 @@ impl PostSystem {
     }
 }
 
+/// 填好准星的 overlay.wgsl。
+fn overlay_source(cross_w: u32, cross_h: u32, n: usize, data: &str) -> String {
+    include_str!("overlay.wgsl")
+        .replace("__CROSS_W__", &format!("{cross_w}u"))
+        .replace("__CROSS_H__", &format!("{cross_h}u"))
+        .replace("__CROSS_N__", &n.to_string())
+        .replace("__CROSS_DATA__", data)
+}
+
 /// WGSL（模块源码 + 参数结构体 + 系统声明）→ SPIR-V。
 pub fn build_spirv(src: &str) -> Result<(Header, naga::Module, Vec<u32>), String> {
     let header = params::parse_header(src)?;
@@ -1359,7 +1376,8 @@ mod tests {
     #[test]
     fn builtin_modules_compile() {
         let mut bad = Vec::new();
-        for (name, src) in super::BUILTIN.iter().copied().chain([("glass_resolve", super::GLASS_RESOLVE), ("glass_over", super::GLASS_OVER)]) {
+        let overlay = super::overlay_source(0, 0, 1, "0u");
+        for (name, src) in super::BUILTIN.iter().copied().chain([("glass_resolve", super::GLASS_RESOLVE), ("glass_over", super::GLASS_OVER), ("overlay", overlay.as_str())]) {
             match super::build_spirv(src) {
                 Ok((h, m, _)) => println!("{name}: {} 个参数，入口 {:?}", h.params.len(), m.entry_points.iter().map(|e| e.name.clone()).collect::<Vec<_>>()),
                 Err(e) => bad.push(format!("{name}:\n{e}")),
