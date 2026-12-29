@@ -16,6 +16,11 @@
 - **WHEN** 往一只生物里写它的感应器和行为都没用到的记忆类型
 - **THEN** 查不到这条记忆
 
+#### Scenario: 空的列表
+
+- **WHEN** 一条记忆是有一项的列表，再写进空的列表
+- **THEN** 查这条记忆是没有
+
 #### Scenario: 记着的生物没了
 
 - **WHEN** 一只生物记着另一只，另一只被移除，再走 1 刻
@@ -29,6 +34,16 @@
 
 - **WHEN** 一只生物带一个间隔 20 刻的感应器，走 200 刻
 - **THEN** 它更新了 10 次，相邻两次都隔 20 刻
+
+#### Scenario: 隐身的玩家
+
+- **WHEN** 跟随范围 16 的生物看得见 12 格外的玩家，玩家隐身了、身上什么也没穿，走 20 刻
+- **THEN** 记忆 `nearest_visible_player` 没有了，`nearest_players` 里还有他
+
+#### Scenario: 先挨打后摔伤
+
+- **WHEN** 一只生物被另一只打了，感应器还没更新又受到不是谁打的伤害，走 20 刻
+- **THEN** 记忆 `hurt_by` 是后一次，`hurt_by_entity` 没有
 
 ### Requirement: 行为
 
@@ -49,6 +64,11 @@
 - **WHEN** 优先级 0 的行为开始时写记忆 A，优先级 1 的行为要求 A 没有
 - **THEN** 同一刻里后一个不开始
 
+#### Scenario: 跑到一半重新建
+
+- **WHEN** 一个行为正在跑，另一个行为里把整个 `Brain` 重新建了（照 `Villager.refreshBrain`）
+- **THEN** 同一刻里正在跑的停了，能存的记忆还在
+
 ### Requirement: 一组行为
 
 SHALL 能把几个行为组成一组（照 `GateBehavior`、`RunOne`、`TriggerGate`）：按次序或者按权重打乱，只开始一个或者全部试一遍；组停下时能清掉指定的记忆。
@@ -57,6 +77,11 @@ SHALL 能把几个行为组成一组（照 `GateBehavior`、`RunOne`、`TriggerG
 
 - **WHEN** 一组"按次序、只跑一个"里第一个不能开始，第二、第三个能
 - **THEN** 只有第二个在跑
+
+#### Scenario: 全部试一遍
+
+- **WHEN** 一组"按次序、全部试一遍"里第二个不能开始，第一、第三个能
+- **THEN** 第一、第三个都在跑
 
 #### Scenario: 按权重
 
@@ -96,6 +121,21 @@ SHALL 有照原版的 `MoveToTargetSink` 和 `LookAtTargetSink`：记忆 `walk_t
 - **WHEN** 目标在四面围死的石头屋子里
 - **THEN** 记下了 `cant_reach_walk_target_since`
 
+#### Scenario: 头转过去
+
+- **WHEN** 一只生物朝向离正东 60 度，给它记下正东 10 格外的 `look_target`，走 20 刻
+- **THEN** 它的头朝着正东，差不到 1 度
+
+#### Scenario: 走不动了
+
+- **WHEN** 一只生物正走向 10 格外，每一刻都被放回原处
+- **THEN** 走了 100 刻时还在走，120 刻以内停下，记忆 `walk_target` 清掉了
+
+#### Scenario: 路上放了方块
+
+- **WHEN** 一只生物正走向 14 格外，走了 5 刻时一堵墙横在路上，两头绕得过去
+- **THEN** 30 刻以内记忆 `path` 换成绕过墙的，它走到了目标
+
 ### Requirement: 随生物存档
 
 标了能存的记忆 SHALL 随生物存档，写法照原版的 `Brain` 标签，剩余刻数一起存；没标的不存。没有这一项的旧存档 SHALL 照常读。认不得的记忆类型 SHALL 跳过，别的记忆 SHALL NOT 丢。
@@ -104,6 +144,16 @@ SHALL 有照原版的 `MoveToTargetSink` 和 `LookAtTargetSink`：记忆 `walk_t
 
 - **WHEN** 一只生物有一条能存的记忆（剩余 100 刻）、一条不能存的，存档再读档
 - **THEN** 前一条还在，剩余 100 刻；后一条没有了
+
+#### Scenario: 第一刻之前写记忆
+
+- **WHEN** 带着能存的记忆的生物刚放进世界，第一刻之前挨了打，挨打时写了另一条记忆
+- **THEN** 走 1 刻以后两条都在
+
+#### Scenario: 认不得的记忆
+
+- **WHEN** 存档里一只生物的记忆除了认得的一条，还有一条类型认不得的，读档
+- **THEN** 认得的那条还在
 
 #### Scenario: 旧存档的生物
 

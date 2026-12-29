@@ -16,7 +16,7 @@
 ## 2. Brain
 
 - [ ] 2.1 接口：`MemoryModuleType`、`Sensor`、`Behavior`、`BrainProvider`、`EntityClass::brain`；测试模组加一只带 `Brain` 的生物。验证：`cargo check -p sim --all-targets` 退出码 0。
-- [ ] 2.2 场景测试（子代理）：`crates/sim/tests/scenario/mod_entity_brain.rs`；存档的两个放 `crates/server`，读官方 jar 的「作息表」进 `tools/ci/test.ps1` 的清单。验证：每个场景一个测试。
+- [ ] 2.2 场景测试（子代理）：`crates/sim/tests/scenario/mod_entity_brain.rs`；存档的放 `crates/client/src/scenario_mod_entity_brain.rs`（`server` 不依赖测试模组），读官方 jar 的「作息表」进 `tools/ci/test.ps1` 的清单。验证：每个场景一个测试。
 - [ ] 2.3 实现 D6、D7 和 D10 的 `Brain`。验证：`cargo test -p sim --test scenario -- mod_entity_brain::` 全过。
 - [ ] 2.4 提交前自查。验证：同 1.5。
 - [ ] 2.5 源码对照（只读子代理）：`Brain`、`Behavior`、`GateBehavior`、`ShufflingList`、`Sensor`、`MoveToTargetSink`、`LookAtTargetSink`。验证：写进 `review.md`。
@@ -31,7 +31,7 @@
 
 - [ ] 4.1 先 grep 出断言了 `Menu` 和 `write_menu` 旧形状的测试，列进 `review.md`，和实现一起改。验证：清单在 `review.md` 里。
 - [ ] 4.2 接口：`Menu::Entity`、`Used::Open`、`EntityMenu`；测试模组加一只带菜单的生物。验证：`cargo check --workspace --all-targets` 退出码 0。
-- [ ] 4.3 场景测试（子代理）：规则的放 `crates/game`，专用服务器和多发数据的放 `crates/client` 的 `scenario_entity_menu.rs`。验证：每个场景一个测试。
+- [ ] 4.3 场景测试（子代理）：都放 `crates/client` 的 `scenario_entity_menu.rs`（`game` 不依赖测试模组）。验证：每个场景一个测试。
 - [ ] 4.4 实现 D9。验证：七个场景通过；`cargo test -p game`、`-p server`、`-p client` 全过。
 - [ ] 4.5 提交前自查。验证：同 1.5。
 
