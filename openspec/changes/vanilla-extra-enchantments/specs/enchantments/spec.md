@@ -33,6 +33,11 @@
 - **WHEN** `t:zap` 的 `supported_items` 是标签 `#t:zappable`，标签从铁剑改成铁镐，执行 `reload`
 - **THEN** `t:zap` 附得上铁镐，附不上铁剑；再删掉这个标签、执行 `reload`，还是这样
 
+#### Scenario: 别的世界的附魔
+
+- **WHEN** 先打开的世界有数据包加的附魔 `rmc_only:zap`，再打开一个没有这个数据包的世界，在里面执行 `give @s iron_sword[enchantments={"rmc_only:zap":1}]`
+- **THEN** 报错，第二个世界不认得它
+
 #### Scenario: 没有官方 jar
 
 - **WHEN** 装着 `vanilla_extra`，没有给官方 jar
