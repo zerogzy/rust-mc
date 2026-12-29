@@ -31,11 +31,18 @@ pub enum Menu {
     Config(IVec3),
     /// 模组注册的菜单（mod-menus design.md D2）。
     Mod(IVec3, crate::menu::MenuKey),
+    /// 对着一只生物的菜单（vanilla-extra-villagers design.md D9）：它的编号，哪一种。
+    Entity(u32, crate::menu::MenuKey),
 }
 
+/// 不对着方块的界面（指令开的 /crafting、对着生物的）没有位置，记成这个。
+pub const HERE: IVec3 = IVec3::new(i32::MIN, i32::MIN, i32::MIN);
+
 impl Menu {
+    /// 对着哪个方块；不对着方块的是 [`HERE`]。
     pub fn pos(&self) -> IVec3 {
         match *self {
+            Menu::Entity(..) => HERE,
             Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) => p,
         }
     }

@@ -157,7 +157,7 @@ pub fn opened(game: &mut Game, w: &mut impl EditWorld, round: &Round) -> Vec<(u3
             };
             all.push((*id, *menu));
             let p = menu.pos();
-            let state = w.block(p.x, p.y, p.z);
+            let state = if matches!(menu, Menu::Entity(..)) { world::AIR } else { w.block(p.x, p.y, p.z) };
             if write_menu(menu, state, &[]).is_some() {
                 game.as_player(*id, |g| {
                     leave(g, w);

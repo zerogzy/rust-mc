@@ -8,7 +8,7 @@ use crate::gui::modgfx::ModGfx;
 use crate::inventory::Inventory;
 use glam::IVec3;
 use modapi::client::GuiGraphics;
-use modapi::client::menu::{MenuPainter, MenuPart, MenuScreen, MenuScreens, MenuView};
+use modapi::client::menu::{EntityMenuView, MenuClick, MenuPainter, MenuPart, MenuScreen, MenuScreens, MenuView};
 use sim::level::{BlockEntity, Level};
 use ::game::menu::Container;
 use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
@@ -38,7 +38,7 @@ impl ModMenu {
 
     pub(super) fn of_menu(menu: Menu, c: &Container) -> Option<Box<Self>> {
         match menu {
-            Menu::Mod(_, key) => Self::of(key, c).map(Box::new),
+            Menu::Mod(_, key) | Menu::Entity(_, key) => Self::of(key, c).map(Box::new),
             _ => None,
         }
     }
@@ -53,6 +53,8 @@ impl ModMenu {
                 let r = match s.at {
                     SlotAt::Container(k) => SlotRef::Box(k as usize),
                     SlotAt::Player(k) => SlotRef::Inv(k as usize),
+                    SlotAt::Input(k) => SlotRef::Craft(k as usize),
+                    SlotAt::Result => SlotRef::Result,
                 };
                 (r, s.x as f32, s.y as f32)
             })
@@ -66,12 +68,18 @@ impl Screen {
     /// 打开方块的界面。模组菜单没有注册界面时不打开，写一条警告（26.3 `MenuScreens.create`）；界面自己说打不开的也不打开，
     /// 警告由它写。
     pub fn try_block(menu: Menu, block: BlockId, lv: &Level, gui_size: (f32, f32), books: &[[bool; 2]; 4]) -> Option<Self> {
-        let Menu::Mod(p, key) = menu else { return Some(Self::block(menu, block, lv, gui_size, books)) };
+        let (Menu::Mod(_, key) | Menu::Entity(_, key)) = menu else { return Some(Self::block(menu, block, lv, gui_size, books)) };
         let hooks = crate::hooks::shared();
         if MenuTypes::of(&hooks).get(key).is_none() || MenuScreens::get(&hooks, key).is_none() {
             let id = MenuTypes::of(&hooks).id(key).map_or_else(String::new, |i| i.as_str().to_owned());
-            let IVec3 { x, y, z } = p;
-            world::log::warn(format!("菜单 {id} 没有注册界面，({x},{y},{z}) 的方块不打开"));
+            let on = match menu {
+                Menu::Entity(id, _) => format!("编号 {id} 的生物"),
+                m => {
+                    let IVec3 { x, y, z } = m.pos();
+                    format!("({x},{y},{z}) 的方块")
+                }
+            };
+            world::log::warn(format!("菜单 {id} 没有注册界面，{on}不打开"));
             return None;
         }
         Some(Self::block(menu, block, lv, gui_size, books)).filter(|s| s.mod_menu.is_some())
@@ -102,8 +110,18 @@ impl Screen {
         (e.show)(&view).then_some(([l + x, t + y, l + x + w, t + y + h], e.kind, e.size as f32))
     }
 
-    /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
+    /// 问自己画的界面怎么处理这一次鼠标按下。
+    pub(super) fn mod_menu_clicked(&self, mx: f32, my: f32, button: u8) -> MenuClick {
+        self.painter().map_or(MenuClick::Pass, |p| p.mouse_clicked((mx as i32, my as i32), button))
+    }
+
+    /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的：规则给的标题，没有就是
+    /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
+        if let Some(Menu::Entity(_, key)) = self.menu {
+            let own = || MenuTypes::of(&crate::hooks::shared()).id(key).map_or_else(String::new, |i| gui.tr(&format!("container.{}.{}", i.namespace(), i.path())));
+            return self.given_title(&|key, args| crate::commands::fill(gui.tr(key), args)).unwrap_or_else(own);
+        }
         match self.c.title {
             0 => self.mod_title().map_or_else(String::new, |k| gui.tr(k)),
             t => sim::item::title_text(t).to_string(),
@@ -146,6 +164,10 @@ impl Screen {
         if let Some(p) = &look.painter {
             if let (Some(b), Some(at)) = (&m.seen, self.mod_menu_at()) {
                 p.see(at, &MenuView { left: self.left as i32, top: self.top as i32, items: &b.items, extra: &b.extra }, &inv.items);
+            }
+            if let Some(Menu::Entity(entity, _)) = self.menu {
+                let inputs = &inv.craft[..m.ty.inputs()];
+                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);

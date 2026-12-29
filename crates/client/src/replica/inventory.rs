@@ -205,6 +205,7 @@ impl Items {
             let (from, to) = (&self.menu, &mut game.menu);
             to.bag.clone_from(&from.bag);
             (to.data, to.result) = (from.data, from.result);
+            to.payload.clone_from(&from.payload);
             if from.id != 0 {
                 to.slots.clone_from(&from.slots);
             } else if (to.creative, to.worn) != (from.creative, from.worn) {

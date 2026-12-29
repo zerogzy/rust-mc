@@ -203,6 +203,8 @@ mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
 #[cfg(test)]
+mod scenario_entity_menu;
+#[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
 mod scenario_bridge_seat;
@@ -5412,7 +5414,7 @@ impl App {
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
-        let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
+        let id = if matches!(m, sim::uses::Menu::Entity(..)) { world::AIR } else { sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z) };
         {
             use home::page::HomePage;
             let page = match m {
@@ -5429,8 +5431,12 @@ impl App {
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
             let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
-            g.screen = Some(sc);
             self.camera.game.open_menu(m, id, &mut WorldEdit(&mut self.streamer, &self.lod));
+            // 对着的生物这一刻没了：没打开，界面也不摆出来
+            if matches!(m, sim::uses::Menu::Entity(..)) && self.camera.game.menu.menu != Some(m) {
+                return;
+            }
+            g.screen = Some(sc);
         }
         self.camera.release_all();
         self.set_grab(false);
