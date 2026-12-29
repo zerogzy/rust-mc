@@ -354,11 +354,29 @@ fn 方块实体() {
 // integrated-server / 占位的世界不读数据包 / 没读
 #[test]
 fn 占位的世界不读数据包() {
-    let o = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared());
+    let o = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared(), true);
     let engine = &o.camera.game.cmd.engine;
     assert!(engine.functions().is_empty() && engine.gaps().is_empty() && engine.failed().is_empty());
     assert!(engine.packs().jar().is_none(), "官方 jar 也没打开");
     assert!(o.save.is_none(), "不碰存档");
+}
+
+// compat-bridge-players / 同一个进程里跟着服务端的客户端（两个场景都要这条线程先说明过；真客户端里数次数的结果写在提交说明里）
+//
+// 每条线程各记各的，所以在新开的线程里看。
+#[test]
+fn 占位的世界跟着服务端() {
+    let shadow = |beside| _ = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared(), beside);
+    std::thread::spawn(move || {
+        assert!(!jvmbridge::following(), "没开过世界的线程");
+        shadow(true);
+        assert!(jvmbridge::following(), "服务端在同一个进程里");
+        assert!(!std::thread::spawn(jvmbridge::following).join().unwrap(), "别的线程（服务端）不受影响");
+        shadow(false);
+        assert!(!jvmbridge::following(), "换到别的进程的服务器");
+    })
+    .join()
+    .unwrap();
 }
 
 // integrated-server / 单人默认在自己的线程上 / 平常玩、跑分、老的测试视图
