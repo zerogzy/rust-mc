@@ -4307,6 +4307,9 @@ impl App {
         renderer.sync();
         let done = renderer.done();
         let mut shot = renderer.take_shot();
+        if shot.as_ref().is_some_and(|s| self.accept_shot(s)) {
+            shot = None;
+        }
         if let Some(p) = self.packs_play.as_mut().filter(|p| p.takes())
             && let Some(s) = shot.take()
         {

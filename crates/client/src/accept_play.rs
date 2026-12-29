@@ -9,11 +9,14 @@
 //! - `chat <话>`、`command <命令>`：打开聊天栏逐个字打进去，回车。
 //! - `look <x> <y> <z>`：看向那一点。
 //! - `slot <0..8>`、`attack`、`use`：换手里的，按一下左键、右键。
-//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`sprint`、`jump`、`attack`、`reload`、`sneak`，同时按几个用 `+` 连着写。
+//! - `press <键> <刻数>`：按住几刻再松开。键是 `forward`、`back`、`left`、`right`、`sprint`、`jump`、`attack`、`reload`、`sneak`，同时按几个用 `+` 连着写。
 //! - `tap <键>`：按下马上松开，不管这一帧走了几刻都只算一下。`use` 要按住两刻，卡住的那一帧会连着右键几次。
 //! - `store <0..8>`：开着容器时按住 Shift 点快捷栏那一格。
 //! - `close`：关掉容器。
+//! - `view`：按一下换视角的键（第一人称、背面、正面轮着来）。
 //! - `state <x> <y> <z>`：现在怎样，带上那一格是什么方块。
+//! - `frames <文件开头> <张数> <隔几刻>`：连着截图存成 `<文件开头>-01.png`、`-02.png`……，看动作用；全存好了才回，带上每一张那一刻
+//!   画面里的生物（位置、朝向、步幅、身上的东西）和飞着的箭。
 //! - `quit`：退出。
 //!
 //! 回 `{"error": …}` 是没做成。除了 `look` 直接定朝向，都走玩家的输入那条路。
@@ -46,6 +49,20 @@ pub(crate) struct AcceptPlay {
     wait: u32,
     /// 按着的键，到第几刻松开。
     held: Option<(Vec<Act>, u64)>,
+    frames: Option<Frames>,
+}
+
+/// 正在连着截的图。
+struct Frames {
+    prefix: String,
+    count: usize,
+    every: u64,
+    /// 到第几刻截下一张。
+    next: u64,
+    /// 要了还没拿到的。
+    asked: bool,
+    /// 每一张那一刻看见了什么。
+    seen: Vec<Value>,
 }
 
 /// 一条指令拆成的几步，一帧一步。
@@ -69,6 +86,9 @@ fn point<T: std::str::FromStr>(s: &str) -> Result<[T; 3], String> {
 fn key(name: &str) -> Result<Act, String> {
     Ok(match name {
         "forward" => Act::Forward,
+        "back" => Act::Back,
+        "left" => Act::Left,
+        "right" => Act::Right,
         "sprint" => Act::Sprint,
         "jump" => Act::Jump,
         "attack" => Act::Attack,
@@ -93,7 +113,7 @@ impl App {
                 }
             }
         });
-        self.accept_play = Some(AcceptPlay { lines, doing: None, wait: 0, held: None });
+        self.accept_play = Some(AcceptPlay { lines, doing: None, wait: 0, held: None, frames: None });
     }
 
     /// 每帧调。
@@ -105,7 +125,13 @@ impl App {
         {
             mp.name = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix(PREFIX)).map(str::to_string);
         }
-        if let Some((acts, until)) = &p.held {
+        if let Some(f) = &mut p.frames {
+            if !f.asked && self.camera.game.ticks >= f.next {
+                (f.asked, f.next) = (true, self.camera.game.ticks + f.every);
+                f.seen.push(self.accept_look());
+                self.renderer.as_mut().expect("上面看过").want_shot();
+            }
+        } else if let Some((acts, until)) = &p.held {
             if self.camera.game.ticks >= *until {
                 for a in acts {
                     self.camera.act(*a, false);
@@ -223,7 +249,14 @@ impl App {
                 self.click_at(el, at.0, at.1);
                 self.shift = false;
             }
+            "frames" => {
+                let [prefix, count, every] = rest.split_whitespace().collect::<Vec<_>>().try_into().map_err(|_| "要文件开头、张数、隔几刻")?;
+                let n = |s: &str| s.parse::<u64>().ok().filter(|n| *n > 0).ok_or("张数和刻数要是正整数");
+                p.frames = Some(Frames { prefix: prefix.into(), count: n(count)? as usize, every: n(every)?, next: self.camera.game.ticks, asked: false, seen: Vec::new() });
+                return Ok(None);
+            }
             "close" => self.close_screen(),
+            "view" => self.do_act(Act::Perspective),
             _ => return Err(format!("不认得 {line}")),
         }
         done
@@ -316,6 +349,33 @@ impl App {
         });
         v.as_object_mut().expect("上面写的").extend(world.as_object().expect("上面写的").clone());
         v
+    }
+
+    /// 画面拿到一张图：`frames` 要的就存下，最后一张存好才回话。返回 false = 不是它要的。
+    pub(crate) fn accept_shot(&mut self, shot: &gfx::Shot) -> bool {
+        let Some(p) = self.accept_play.as_mut() else { return false };
+        let Some(f) = p.frames.as_mut().filter(|f| f.asked) else { return false };
+        f.asked = false;
+        let path = format!("{}-{:02}.png", f.prefix, f.seen.len());
+        if let Err(e) = crate::write_shot(std::path::Path::new(&path), shot) {
+            p.frames = None;
+            reply(Err(format!("{path} 没存上：{e}")));
+        } else if f.seen.len() == f.count {
+            let seen = p.frames.take().expect("上面看过").seen;
+            reply(Ok(json!({ "frames": seen })));
+        }
+        true
+    }
+
+    /// 这一刻画面里的生物和箭。
+    fn accept_look(&self) -> Value {
+        let e = &self.camera.replica.entities;
+        let mobs = e.mobs().iter().map(|m| {
+            let gear = m.gear().map(|s| s.map(|s| s.name()));
+            json!({ "id": m.id, "kind": m.kind.spec().name, "pos": m.pos.to_array(), "yaw": m.yaw, "head": m.head, "stride": m.stride, "health": m.health, "hurt": m.hurt, "death": m.death, "baby": m.baby(), "fire": m.on_fire(), "angry": m.target != 0, "gear": gear })
+        });
+        let shots = e.shots().iter().map(|s| json!({ "id": s.id, "pos": s.pos.to_array(), "stuck": s.arrow.map(|a| a.in_ground) }));
+        json!({ "tick": self.camera.game.ticks, "health": self.camera.game.player.vitals.health, "mobs": mobs.collect::<Vec<_>>(), "shots": shots.collect::<Vec<_>>() })
     }
 
     /// 画面里别的玩家：名字、位置、骑着哪只。
