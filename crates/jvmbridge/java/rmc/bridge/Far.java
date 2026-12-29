@@ -44,13 +44,17 @@ public final class Far {
     private static final ThreadLocal<Sections> MINE = ThreadLocal.withInitial(Sections::new);
 
     /**
-     * 现在是不是要绕一道：开着世界，这条线程不是走刻的那条，也不在引擎的回调里。
-     * 客户端线程的任务里还不行（照旧报错）：它拿着桥的锁，等服务端线程会互相等住；锁分成两把以后（D9）去掉。
+     * 现在是不是要绕一道：开着世界，这条线程不是走刻的那条，也不在引擎的回调里。客户端线程也一样：它拿的是自己那把锁（D9）。
+     * 只有它画生物的时候不行（照旧报错）：那时拿着生物的锁，等服务端线程会互相等住。
      */
     public static boolean away() {
         MinecraftServer server = MinecraftServer.INSTANCE;
-        return !server.isSameThread() && server.getRunningThread() != null && !server.isStopped()
-                && Thread.currentThread() != Threads.client() && !Native.inside();
+        return !server.isSameThread() && server.getRunningThread() != null && !server.isStopped() && !Native.inside() && !sharing();
+    }
+
+    private static boolean sharing() {
+        Side side = Side.now();
+        return side.client() && side.sharing;
     }
 
     /** 服务端线程上改了方块，或者打开了世界。 */

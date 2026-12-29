@@ -62,7 +62,7 @@ NeoForge 26.3（`4dfee609`）的 `gradle.properties` 写的是 FML 12.0.17。从
 | `Entities.next` | 任何线程，造实体就取 | `AtomicInteger` |
 | `Ids` 的 `bindings`、`states` | 两边 | 已经是 `volatile` 加 `synchronized` |
 | `Ids` 的 `ITEMS`、`ITEM_IDS` | 两边，头一次用到时写 | 已经加锁 |
-| `Ids.SHAPES` | 两边，头一次用到时写 | 并发的 |
+| `Ids.SHAPES` | 两边，头一次用到时写 | 已经加锁：只在 `synchronized` 的 `shape()` 里碰 |
 | `Ids.SHELLS` | 只在 `make` 里，它是 `synchronized` | 不用 |
 | `Mobs` 的 `DEFS`、`BY_TYPE`、`pending` | 启动时写 | 不用 |
 | `Mobs` 的 `COPIES`、`NEXT` | 两边 | 表已经是并发的；里面的 `Mob` 对象服务端在改、`Renders.frame` 在读，每只一把锁，客户端拿不到就用上一次的样子 |
@@ -78,6 +78,12 @@ NeoForge 26.3（`4dfee609`）的 `gradle.properties` 写的是 FML 12.0.17。从
 | `MenuScreens.SCREENS` | 启动时写 | 不用 |
 
 Rust 一侧：`people.rs` 的 `PEOPLE` 两边碰，没办的事（换人、走人、重生、换世界）和 `java` 各边一份，名册共用。`HERE`、`STACK`、`OPS`、`GFX`、`CONSUMED` 每条线程一个。`menu.rs` 的 `OPEN` 两边碰，只为写日志，改成带在菜单上。`context.rs` 的 `LAST_TICK`、`ticks.rs` 的 `COUNT` 只有服务端写。`KEYS`、`KINDS`、`MODS`、`READERS`、`TYPES` 启动时写。各处的 `SAID` 是只写一次的日志，自己有锁。拿着这些锁时会不会再进 Java，在 6.3 里逐处看。
+
+逐处看的结果（6.3）：
+
+- 拿着再进 Java 的只有 `mob.rs` 的 `Handle.saved`（建副本时一直拿着，免得建出两个）。客户端画的时候改成试一下，服务端正在建就这一帧不画。
+- 找类、找方法的 `OnceLock` 也在里面进 Java，但进之前先拿自己那一边的锁，另一边等它时它不用等另一边，不会互相等。
+- 反过来还有一处：客户端画生物时拿着这只的锁，模组的渲染器这时读 `ServerLevel` 的话会去等服务端，服务端可能正等这把锁。所以客户端画生物、造副本的时候不等服务端，和分锁以前一样报错（`Side.sharing`）。
 
 ## 任务队列的对照（2.5）
 

@@ -30,15 +30,16 @@ pub fn get() -> Option<&'static Vm> {
     VM.get()
 }
 
-/// 谁在 Java 里。桥在 Java 那边的静态量（现在的玩家、菜单、实体表）只有一份，两条线程轮着用（openspec 变更 bridge-threads）。
-static JAVA: Mutex<()> = Mutex::new(());
+/// 谁在 Java 里，服务端、客户端各一把（[`crate::people::side`]；openspec 变更 bridge-threading，design.md D9）：Java 那边说「现在」的
+/// 那些两边各有一份，同一边的线程轮着用。
+static JAVA: [Mutex<()>; 2] = [Mutex::new(()), Mutex::new(())];
 
 thread_local! {
     /// 这条线程拿了几层：Java 调回来、再进去的不再等。
     static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
-/// 拿着的时候别的线程进不了 Java。拿着它不能等别的线程。
+/// 拿着的时候同一边的别的线程进不了 Java。拿着它可以等另一边，不能等同一边的。
 pub struct Held {
     _lock: Option<MutexGuard<'static, ()>>,
 }
@@ -49,10 +50,11 @@ impl Drop for Held {
     }
 }
 
-/// 等别的线程出来。要看 `OnceLock` 里的类、方法的，先拿它再看，不然会和正在找类的线程互相等。
+/// 等同一边的别的线程出来。要看 `OnceLock` 里的类、方法的，先拿它再看，不然会和正在找类的线程互相等。
 pub fn hold() -> Held {
     let first = DEPTH.get() == 0;
-    let lock = first.then(|| JAVA.lock().unwrap_or_else(|e| e.into_inner()));
+    // 拿着的时候换不了身份（见 `reattach`），所以套着的几层是同一把
+    let lock = first.then(|| JAVA[crate::people::side()].lock().unwrap_or_else(|e| e.into_inner()));
     DEPTH.set(DEPTH.get() + 1);
     Held { _lock: lock }
 }

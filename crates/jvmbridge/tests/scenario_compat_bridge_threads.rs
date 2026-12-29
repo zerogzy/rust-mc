@@ -31,18 +31,38 @@ const MOD: &str = "rmc_test_threads";
 /// 离下一刻还早。
 const EARLY: Duration = Duration::from_secs(30);
 
-/// 在一条说明了是客户端的线程上，把发往客户端的 `ask` 交给模组的处理器，返回它说的话。
-fn ask_client(s: &'static Started) -> Vec<String> {
+/// 把发往客户端的 `ask` 交给模组的处理器，在客户端线程上调。`n` 是叫它做什么：0 见 `ThreadsMod.who`，别的见 `Locks.client`。
+fn send(s: &Started, n: u8) {
+    let (kind, t) = s.hooks.payload_types().iter().enumerate().find(|(_, t)| t.name.to_string() == "rmc_test_threads:ask").expect("模组登记过 ask");
+    s.hooks.handle_client_payload(kind, &(t.decode)(&[n]).expect("一个字节的变长整数"));
+}
+
+/// 开一条说明了是客户端的线程。
+fn client<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> std::thread::JoinHandle<R> {
     std::thread::spawn(move || {
         set_role(Role::Client { beside: true });
-        let (kind, t) = s.hooks.payload_types().iter().enumerate().find(|(_, t)| t.name.to_string() == "rmc_test_threads:ask").expect("模组登记过 ask");
-        let value = (t.decode)(&[1]).expect("一个字节的变长整数");
+        f()
+    })
+}
+
+/// 在客户端线程上叫模组的处理器答一遍，返回它说的话。
+fn ask_client(s: &'static Started) -> Vec<String> {
+    client(move || {
         let log = Capture::start();
-        s.hooks.handle_client_payload(kind, &value);
+        send(s, 0);
         said(&log.lines())
     })
     .join()
     .expect("客户端线程不该出错")
+}
+
+/// 等到日志里有人说了 `what`。
+fn wait_said(log: &Capture, what: &str) {
+    let end = Instant::now() + EARLY;
+    while !said(&log.lines()).iter().any(|l| l == what) {
+        assert!(Instant::now() < end, "30 秒还没说 {what}：{:#?}", log.lines());
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 // ---------------- 在哪条线程上 ----------------
@@ -633,6 +653,115 @@ fn the_server_hands_work_to_the_client() {
         said(&log.lines())
     });
     assert_eq!(ran.join().expect("客户端线程不该出错"), ["client 1 true", "client 2 true", "client 3 true"]);
+}
+
+// ---------------- 两条线程不互相挡 ----------------
+
+/// 一边睡着时另一边做了 20 次，先后应该是这样。
+fn slept(who: &str) -> Vec<String> {
+    let mut v = vec![format!("{who} asleep")];
+    v.extend(std::iter::repeat_n("quick".to_string(), 20));
+    v.push(format!("{who} awake"));
+    v
+}
+
+// compat-bridge-threads / 两条线程不互相挡 / 服务端回调很慢
+#[test]
+fn a_slow_server_callback_does_not_hold_up_the_client() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    let quick = client(move || {
+        wait_said(&Capture::start(), "server asleep");
+        for _ in 0..20 {
+            send(s, 1);
+        }
+    });
+    // 那边先开始听，再右键
+    std::thread::sleep(Duration::from_millis(100));
+    t.ask("pumpkin");
+    quick.join().expect("客户端线程不该出错");
+    assert_eq!(said(&log.lines()), slept("server"));
+}
+
+// compat-bridge-threads / 两条线程不互相挡（正文：反过来也一样）
+#[test]
+fn a_slow_client_callback_does_not_hold_up_the_server() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    let slow = client(move || send(s, 2));
+    wait_said(&log, "client asleep");
+    let before = jvmbridge::upcalls();
+    t.ticks(20);
+    assert!(jvmbridge::upcalls() >= before + 20, "前提：每刻进一次 Java");
+    let lines = said(&log.lines());
+    slow.join().expect("客户端线程不该出错");
+    assert_eq!(lines, ["client asleep"], "20 刻走完时那边还没醒");
+}
+
+// compat-bridge-threads / 两条线程不互相挡 / 服务端等客户端
+#[test]
+fn the_server_can_wait_for_the_client() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    let frames = client(move || {
+        let log = Capture::start();
+        let end = Instant::now() + EARLY;
+        while said(&log.lines()).is_empty() && Instant::now() < end {
+            jvmbridge::run_client_tasks();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        send(s, 1);
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    t.ask("melon");
+    frames.join().expect("客户端线程不该出错");
+    assert_eq!(said(&log.lines()), ["got client true", "quick"], "拿到结果以后客户端照常");
+    let later = t.ask("glass");
+    assert!(later.len() == 1 && later[0].starts_with("time "), "服务端照常：{later:?}");
+}
+
+// compat-bridge-threads / 别的线程读写世界（客户端线程读服务端的世界也交给服务端办，design.md D9）
+#[test]
+fn the_client_reads_the_servers_world() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    set(&mut t, AT + IVec3::Y, "gold_block");
+    t.ask("terracotta");
+    let log = Capture::start();
+    let read = client(move || send(s, 4));
+    assert_eq!(t.until(&log, "above").0, "above true");
+    read.join().expect("客户端线程不该出错");
+}
+
+// 两条线程一起进出 20 秒（tasks.md 6.2）：各看各的玩家，谁也不等死，没有出错的日志
+#[test]
+fn both_sides_run_together_for_twenty_seconds() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.ask("terracotta");
+    let log = Capture::start();
+    let end = Instant::now() + Duration::from_secs(20);
+    let other = client(move || {
+        while Instant::now() < end {
+            send(s, 3);
+            jvmbridge::run_client_tasks();
+        }
+    });
+    while Instant::now() < end {
+        t.ask("hay_block");
+        t.ask("oak_planks");
+        t.ticks(1);
+        t.run(Duration::from_millis(1));
+    }
+    other.join().expect("客户端线程不该出错");
+    let lines = log.lines();
+    let odd: Vec<_> = lines.iter().filter(|l| !l.contains("@@ handed") && !l.contains("@@ client ")).take(20).collect();
+    assert!(odd.is_empty(), "{odd:#?}");
+    assert_eq!(t.ask("terracotta"), ["steady true true"], "前提：两边各做了 100 次以上");
+    client(jvmbridge::drop_client_tasks).join().expect("客户端线程不该出错");
 }
 
 // compat-bridge-threads / 客户端的任务队列 / 专用服务器上没有

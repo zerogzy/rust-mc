@@ -57,6 +57,15 @@ public class Hopper extends Animal {
         if (MobsMod.throwAiStep) {
             throw new IllegalStateException("开关 throw_ai_step 开着");
         }
+        if (MobsMod.slowAiStep) {
+            MobsMod.say("aiStep asleep");
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            MobsMod.say("aiStep awake");
+        }
         this.hops++;
         int data = this.entityData.get(DATA) + 1;
         this.entityData.set(DATA, data);

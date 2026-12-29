@@ -58,6 +58,7 @@ public class MobsMod {
     // ---- 开关 ----
 
     static boolean throwAiStep;
+    static boolean slowAiStep;
     static boolean throwCanUse;
     static boolean throwSetupAnim;
 
@@ -96,6 +97,7 @@ public class MobsMod {
 
     static {
         ITEMS.registerItem("throw_ai_step", p -> new Switch(p, "throw_ai_step"));
+        ITEMS.registerItem("slow_ai_step", p -> new Switch(p, "slow_ai_step"));
         ITEMS.registerItem("throw_can_use", p -> new Switch(p, "throw_can_use"));
         ITEMS.registerItem("throw_setup_anim", p -> new Switch(p, "throw_setup_anim"));
         ITEMS.registerItem("report", p -> new Switch(p, "report"));
@@ -115,6 +117,7 @@ public class MobsMod {
         public InteractionResult use(Level level, Player player, InteractionHand hand) {
             switch (this.name) {
                 case "throw_ai_step" -> say("switch throw_ai_step=" + (throwAiStep = !throwAiStep));
+                case "slow_ai_step" -> say("switch slow_ai_step=" + (slowAiStep = !slowAiStep));
                 case "throw_can_use" -> say("switch throw_can_use=" + (throwCanUse = !throwCanUse));
                 case "throw_setup_anim" -> say("switch throw_setup_anim=" + (throwSetupAnim = !throwSetupAnim));
                 default -> say("copies=" + rmc.bridge.Mobs.copies());

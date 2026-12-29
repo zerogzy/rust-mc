@@ -36,7 +36,7 @@ public class ThreadsMod {
         LOG.warn("@@ " + text);
     }
 
-    /** 发往客户端：叫客户端的处理器答一遍 {@link #who}。 */
+    /** 发往客户端：0 叫客户端的处理器答一遍 {@link #who}，别的见 {@link Locks#client}。 */
     public record Ask(int n) implements CustomPacketPayload {
         static final CustomPacketPayload.Type<Ask> TYPE = new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath("rmc_test_threads", "ask"));
         static final StreamCodec<RegistryFriendlyByteBuf, Ask> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Ask::n, Ask::new);
@@ -50,7 +50,13 @@ public class ThreadsMod {
     public ThreadsMod(IEventBus modBus) {
         Worlds.register(modBus);
         modBus.addListener((RegisterPayloadHandlersEvent e) -> e.registrar("1").playToClient(Ask.TYPE, Ask.CODEC));
-        modBus.addListener((RegisterClientPayloadHandlersEvent e) -> e.register(Ask.TYPE, (p, context) -> who("client")));
+        modBus.addListener((RegisterClientPayloadHandlersEvent e) -> e.register(Ask.TYPE, (p, context) -> {
+            if (p.n() == 0) {
+                who("client");
+            } else {
+                Locks.client(p.n(), context.player());
+            }
+        }));
         IEventBus bus = NeoForge.EVENT_BUS;
         bus.addListener(ThreadsMod::click);
         bus.addListener(ThreadsMod::tick);
@@ -76,6 +82,7 @@ public class ThreadsMod {
         } else if (b == Blocks.GRAVEL) {
             say("order " + order);
         } else {
+            Locks.click(b, e.getPos(), e.getEntity());
             Tasks.click(b, e.getPos(), e.getEntity());
             Worlds.click(b, e.getLevel(), e.getPos());
         }

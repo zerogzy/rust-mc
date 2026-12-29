@@ -437,6 +437,36 @@ fn textures_by_age() {
     assert_eq!(frame.texture.as_str(), TEX_BABY, "幼年那一帧应用 hopper_baby.png");
 }
 
+// compat-bridge-threads / 两条线程不互相挡（design.md D9：服务端正在碰的生物，客户端照上一次的样子画，不等）
+#[test]
+fn a_busy_mob_is_drawn_as_it_was() {
+    let (s, _lock) = shared(MOD);
+    let (mut g, hopper, _) = walked(s, false, 1);
+    let seen = mob(&g, hopper).clone();
+    let slow = Switch::on(s, "slow_ai_step");
+    let log = Capture::start();
+    let drawing = std::thread::spawn(move || {
+        jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
+        let mut r = renderer(s);
+        let log = Capture::start();
+        let first = draw(&mut *r, &seen, |_| {}).drawn();
+        world::log::warn(format!("[{MOD}] @@ ready"));
+        while !said(&log.lines()).iter().any(|l| l == "aiStep asleep") {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let drawn = (0..20).filter(|_| draw(&mut *r, &seen, |_| {}).drawn()).count();
+        (first, drawn, said(&log.lines()).iter().any(|l| l == "aiStep awake"))
+    });
+    while !said(&log.lines()).iter().any(|l| l == "ready") {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(!drawing.is_finished(), "客户端线程出错了：{:#?}", log.lines());
+    }
+    g.mob_ticks(1);
+    let got = drawing.join().expect("客户端线程不该出错");
+    drop(slow);
+    assert_eq!(got, (true, 20, false), "（先画出来一帧，睡着时画出来几帧，画完时醒了没有）");
+}
+
 // compat-bridge-mob-render / 每帧 / 渲染回调抛异常
 #[test]
 fn setup_anim_throws() {
