@@ -1368,7 +1368,9 @@ impl Mobs {
         if m.death > 0 {
             m.death += 1;
             if m.death == GONE {
-                self.out.puff("smoke", m, 20);
+                // LivingEntity.makePoofParticles：左右各一个身宽、整个身高里冒白烟，客户端在这个范围里均匀地放
+                let (w, h) = (m.width(), m.height());
+                self.out.events.push(Event::Puff { kind: "poof", pos: m.pos + DVec3::Y * h * 0.5, spread: DVec3::new(w, h * 0.5, w), count: 20 });
             }
         } else {
             // 近的每刻想，远的少想

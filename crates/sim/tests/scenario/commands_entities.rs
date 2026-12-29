@@ -642,6 +642,27 @@ fn unknown_keys_are_kept() {
     assert_eq!(g.ok("data get entity @e[type=marker,limit=1] data.a.b"), 5);
 }
 
+/// 能力 net-effects / 世界的表现走下行包 / 生物死后的白烟（服务端这一侧，`LivingEntity.makePoofParticles`）
+#[test]
+fn death_puff_is_poof() {
+    use sim::level::Event;
+    let mut g = CommandGame::new();
+    let id = g.mob(Kind::Cow, DVec3::new(3.5, 64.0, 0.5));
+    let (w, h) = (mob(&g, id).width(), mob(&g, id).height());
+    g.ok("kill @e[type=cow]");
+    let mut puffs = Vec::new();
+    for _ in 0..25 {
+        g.host.game.mob_ticks(1);
+        let mut all = g.events();
+        all.append(&mut g.host.game.mobs.out.events);
+        puffs.extend(all.into_iter().filter_map(|e| if let Event::Puff { kind, pos, spread, count } = e { Some((kind, pos, spread, count)) } else { None }));
+    }
+    assert!(g.host.game.mobs.get(id).is_none(), "前提：牛没了");
+    let [(kind, pos, spread, count)] = puffs[..] else { panic!("应正好冒一次：{puffs:?}") };
+    assert_eq!((kind, count, spread), ("poof", 20, DVec3::new(w, h * 0.5, w)));
+    assert!((pos.y - (64.0 + h * 0.5)).abs() < 1e-9, "身子正中：{pos}");
+}
+
 /// 能力 commands-entities / 实体的 NBT / nbt 条件
 #[test]
 fn nbt_selector_option() {
