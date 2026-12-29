@@ -367,7 +367,7 @@ pub fn of_stack(s: &Stack) -> Patch {
     p
 }
 
-/// `ItemStack.getRarity`：附了魔的高一档，附魔书存着的不算。
+/// `ItemStack.getRarity`：附了魔的，普通、少见变稀有，稀有变史诗；附魔书存着的不算。
 pub fn rarity(s: &Stack) -> Rarity {
     const KEY: &str = "minecraft:rarity";
     let own = reg().item_of(s.id).map_or(Rarity::Common, |i| i.rarity);
