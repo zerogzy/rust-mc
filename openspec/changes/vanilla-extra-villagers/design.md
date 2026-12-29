@@ -1,0 +1,81 @@
+# 设计
+
+## Context
+
+模组生物在 `Mobs::tick_each` 里一只一只地想，手里是 `&mut Mobs` 和只读的世界（`View`）。写方块都经过 `Edits::changed`，它手里是 `&mut Level`，碰不到 `Mobs`。生物的一刻之前，`Level::brief_mobs` 把规则、难度抄给 `Mobs`。引擎只有主世界一个维度。
+
+照的 26.3 源码：`world/entity/ai/village/poi/`、`world/entity/ai/Brain.java`、`ai/behavior/{Behavior,OneShot,GateBehavior,RunOne,ShufflingList,TriggerGate,DoNothing,InteractWithDoor,MoveToTargetSink,LookAtTargetSink}.java`、`ai/memory/`、`ai/sensing/Sensor.java`、`ai/navigation/PathNavigation.java`、`level/pathfinder/WalkNodeEvaluator.java`、`server/level/{ServerLevel,SectionTracker}.java`、`world/entity/player/Player.java`（`openMenu`）。
+
+## 目标和不做的
+
+目标：后面的村民能逐个类照搬原版的行为。不做的见 proposal。
+
+## Decisions
+
+### D1 兴趣点放在 `Mobs` 里
+
+`Mobs::poi: PoiManager`，和 `hives` 放在一起。原因：占位要当场生效，同一刻后面那只村民就不能再占；生物是一只一只算的，不用加锁。
+
+写方块时 `Edits::changed` 比较新旧状态的兴趣点类型，不同才往 `Level::poi_changes` 推一条，`brief_mobs` 时按先后应用。原版也是排到这一刻以后再做（`updatePOIOnBlockStateChange` 里的 `execute`）。没有登记类型时这一步只是一次空表判断。
+
+不选放进 `Level`：生物想的时候拿不到 `&mut Level`，占位只能推迟，会有两只占到同一格。
+
+### D2 类型和查表
+
+`Registrar::poi_type(path, PoiType { states, max_tickets, valid_range })`，照 NeoForge `DeferredRegister<PoiType>`。`build` 时建一张"方块状态 → 类型"的表；一个状态属于两种类型时启动失败，报错带两个名字。类型标签（`#minecraft:village`、`#minecraft:acquirable_job_site`）从官方 jar 和数据包的 `tags/point_of_interest_type` 读，读法和别的标签一样。
+
+### D3 什么时候有记录
+
+- 方块变了：D1。
+- 区块第一次进入生物的范围：用 `EditWorld::column` 的调色板先问有没有登记过的状态，有才逐格看（`checkConsistencyWithBlocks`、`mayHavePoi`）。和存档里的记录对一遍：还在的留着占位数，没了的去掉，多出来的加上。
+
+和原版不同：原版只在区段标了无效时才重对，这里每次载入都对一遍。引擎的世界生成、放结构不经过 `Edits::changed`，不对就会漏。结果只会更准。
+
+### D4 查询的先后
+
+原版 `getInRange` 按区块（`ChunkPos.rangeClosed`）、区段从低到高给，同一区段里是哈希表的顺序，不固定。这里区块和区段的先后照原版，同一区段里按位置排，结果固定。距离用格子中心对格子中心（`distSqr`）。
+
+### D5 离村庄几个区段
+
+`sections_to_village`：最近的、有"属于 `#minecraft:village` 而且被占了"的记录的区段，按 26 个方向数，最多数到 6，再远是 7；`is_village` 是不超过 1。原版用增量的 `SectionTracker`；这里在占位变化时把那一圈（13×13×13）重算进一张表，查的时候只查表。
+
+### D6 `Brain`
+
+新文件夹 `crates/sim/src/mob/brain_ai/`（`brain.rs` 已经是原有动物的）。
+
+- `MemoryModuleType<T>` 是带类型的键，值存成 `Box<dyn Any + Send + Sync>`，每条带可选的剩余刻数。能存档的类型登记时给读写函数。
+- `Behavior` 接口：`required_memories`、`check_extra_start_conditions`、`start`、`can_still_use`、`tick`、`stop`、时长范围；`OneShot`、`GateBehavior`、`RunOne`、`TriggerGate`、`DoNothing` 照原版。
+- `BehaviorBuilder` 的函数式写法不搬，写成一个闭包加一份记忆条件，判断的先后照原版。
+- 生物引用存编号，用时查：不在了、死了等于没有这条记忆。原版存的是对象，死了的靠行为自己判断，所以取生物类记忆的接口分两个：`memory_entity`（死的也给）和 `memory_living`。
+- `EntityClass::brain(BrainProvider)`：登记了的在 `custom_server_ai_step` 之前调 `Brain::tick`，先后照原版：过期的记忆、感应器、开始没在跑的、走正在跑的。`GoalSelector` 照样可以同时有。
+- 行为要改别的生物的记忆（村民互相看着走过去）：`GoalCtx::with_brain(id, f)`。
+- `Brain` 在自己身上取下来再跑，跑完放回，行为里拿得到 `&mut Brain` 和 `&mut GoalCtx`。跑的中途要换一个（`refreshBrain`）的，记一个标记，这一刻走完再换；原版当场换，但旧的那个这一刻剩下的行为也会接着跑完。
+
+### D7 作息
+
+原版的作息是环境属性 `minecraft:gameplay/villager_activity`，值来自 `data/minecraft/timeline/villager_schedule.json`。这里启动时从官方 jar 读这个文件的两条轨道，`Schedule::named(id)` 给出某一刻的活动。`Brain::update_activity_from_schedule` 照原版每 20 刻最多看一次。没有官方 jar 时一直是 `idle`，写一条警告。
+
+### D8 寻路
+
+- `EntityClass::can_open_doors`、`required_path_length(n)`。能开门的把 `#minecraft:mob_interactable_doors` 里手能开的木门当成能走，过门那一格不许斜着走（`WALKABLE_DOOR`）。
+- 一次最多展开的格子数照原版：`max(跟随范围, required_path_length) × 16`，村民是 768。只对登记了 `Brain` 的生物这样算，别的照旧 220。
+- 每刻全部生物的总数原来是 600。带 `Brain` 的另有一份，4096；用完了这一刻找不成，下一刻再找。原版没有这个上限，这是有意的差别，免得一百个村民同一刻找床时卡住。
+- `GoalCtx::create_path(targets, reach)` 返回 `Path`：路点、目标、够不够得着；`move_along(path, speed)`。多个目标一次找，先到哪个算哪个。
+
+### D9 对着生物的菜单
+
+- `sim::uses::Menu` 加 `Entity(u32, MenuKey)`；`pos()` 对它返回 `HERE`，用到位置的地方逐个看过。
+- `Used` 加 `Open(MenuKey)`，`Interaction::open_menu(key)` 设它。
+- 格子的东西不在方块实体里：`EntityMenu` 接口，`EntityClass::menu(key, fn() -> Box<dyn EntityMenu>)`，给格子、放得进什么、结果怎么算、拿走结果时做什么、关掉时东西还给谁、收到按钮怎么办、多发给客户端的数据（`extra() -> Vec<u8>`，变了才发）。商人菜单的报价走最后这条。
+- 还能不能开着：生物活着、`EntityMenu::still_valid` 说行、离玩家不超过交互距离加 4（`isWithinEntityInteractionRange(entity, 4.0)`）。
+- 同步：`write_menu` 多一种，写生物的网络编号。客户端照菜单类型打开登记的界面。
+- 按钮：现成的模组界面动作只认方块位置，加一种认生物编号的，照样只办开着的那个菜单。
+
+### D10 存档
+
+世界的 json 加 `poi`：每条是位置、类型全名、剩余占位数（`free_tickets`），没有记录时不写。生物加 `Brain`，写法照原版 `{"memories": {"minecraft:home": {"value": …, "ttl": …}}}`，位置带 `dimension: "minecraft:overworld"`。认不得的类型、记忆写一条警告后跳过，不丢别的。
+
+## Risks
+
+- `Menu` 是到处 `match` 的枚举，加一种要改很多处：编译器会指出漏的，另外 grep `menu.pos()`。
+- 每刻的开销：没登记时 `bench_hooks` 要在线内；登记了的由下一个变更量 20 个和 100 个村民。
