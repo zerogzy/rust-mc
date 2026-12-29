@@ -46,6 +46,7 @@ mod mod_payloads;
 mod mod_worldgen;
 mod mod_worldgen_spawns;
 mod parallel_tick;
+mod monsters;
 mod player_experience;
 mod random_ticks;
 mod vanilla_biomes;

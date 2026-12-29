@@ -335,7 +335,7 @@ fn create(p: &DedicatedServerProperties, warnings: &mut Vec<String>) -> Create {
             warnings.push(format!("server.properties 里 generator-settings 不是 JSON：{e}，用预设里的"));
             None
         });
-    Create { name: p.level_name.clone(), seed: save::seed_of(&p.level_seed), mode: mode(p.gamemode), allow_commands: false, preset, settings }
+    Create { name: p.level_name.clone(), seed: save::seed_of(&p.level_seed), mode: mode(p.gamemode), allow_commands: false, difficulty: Difficulty::default(), preset, settings }
 }
 
 #[cfg(test)]

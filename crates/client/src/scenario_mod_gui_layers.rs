@@ -33,7 +33,7 @@ impl Drop for Temp {
 }
 
 /// 假的原版 jar 里有的贴图（`textures/` 下），各一张 9×9 的纯色图。
-const TEXTURES: [&str; 13] = [
+const TEXTURES: [&str; 11] = [
     "gui/sprites/hud/hotbar",
     "gui/sprites/hud/hotbar_selection",
     "gui/sprites/hud/hotbar_offhand_left",
@@ -43,8 +43,6 @@ const TEXTURES: [&str; 13] = [
     "gui/sprites/hud/food_full",
     "gui/sprites/widget/button",
     "gui/sprites/widget/button_highlighted",
-    "item/clock_00",
-    "item/clock_05",
     "misc/powder_snow_outline",
     "block/fire_1",
 ];
@@ -498,7 +496,8 @@ fn item_name_before(g: &mut Gui, cv: &mut Canvas, inv: &Inventory, creative: boo
     }
 }
 
-/// 拆出来之前睡觉遮罩的画法，照抄 5678848 的 `main.rs`。改动：状态从 `Sleep` 取。
+/// 拆出来之前睡觉遮罩的画法，照抄 5678848 的 `main.rs`。改动：状态从 `Sleep` 取；去掉右上角的钟，那是更好的日子的，
+/// 挪进了那个模组（原版 `InBedChatScreen` 没有）。
 fn sleep_before(g: &mut Gui, cv: &mut Canvas, s: Sleep) {
     if s.timer > 0 {
         let t = s.timer as f32;
@@ -506,10 +505,6 @@ fn sleep_before(g: &mut Gui, cv: &mut Canvas, s: Sleep) {
         let (w, h) = g.size;
         cv.fill(0.0, 0.0, w, h, ((220.0 * a) as u32) << 24 | 0x10_1020);
         if s.in_bed {
-            let k = s.clock;
-            if let Some(r) = g.tex(&format!("item/clock_{k:02}")) {
-                cv.blit(r, w - 80.0, 16.0, 64.0, 64.0);
-            }
             let s = g.tr("multiplayer.stopSleeping");
             g.button(cv, &s, [(w / 2.0).floor() - 100.0, h - 40.0, 200.0, 20.0]);
         }
@@ -625,7 +620,7 @@ fn nobody_subscribed_same_vertices() {
     // 睡觉遮罩也从 main.rs 挪进了 Gui
     for in_bed in [false, true] {
         for timer in [0, 40, 100, 105] {
-            let s = Sleep { in_bed, timer, clock: 5 };
+            let s = Sleep { in_bed, timer };
             let mut old = Canvas::new(SCALE, g.atlas.white);
             sleep_before(&mut g, &mut old, s);
             let mut new = Canvas::new(SCALE, g.atlas.white);

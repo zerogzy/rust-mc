@@ -22,7 +22,7 @@
 - worktree 有自己的 `target/`（几十 GB），变更合回或丢弃后连同 worktree 一起删。客户端按编译时的源码目录找 `run\`、`shaders\`，新 worktree 要跑客户端的，先把不进 git 的运行文件（`run/presets/上次.json`、`run/mods/`、`shaders/vanilla/`、`run/java-home.txt`）复制过去，只复制不改原件；`run/java-home.txt` 要在第一次编译之前放好，否则编出来的客户端不带兼容桥的 Java 那一半（编译只给一条警告），编完才放的先 `cargo clean -p jvmbridge` 再编。参考资料照旧读主工作区的 `reference/`。
 - 端到端测试（截图自测、跑分）和 sim 基准同一时间只跑一个，跑的时候别的 worktree 不编译，否则抢 CPU 和 GPU，数字没法比。
 - 和变更相关的设计修改（`docs/总纲/计划.md`、design.md、specs）留在变更分支上，不直接提交到 main。
-- 最后一次跑全量测试之前，先用 merge（不用 rebase）把最新的 main 合进分支，保证合回 main 的结果是测过的。一次只合一个变更回 main：跑完全量测试后 main 又有了新提交，就再 merge 一次 main、重跑全量测试，再合回。
+- 最后一次跑全量测试之前，先用 merge（不用 rebase）把最新的 main 合进分支，保证合回 main 的结果是测过的。一次只合一个变更回 main：跑完全量测试后 main 又有了新提交，就再 merge 一次 main，只重跑受这次合并影响的测试，再合回（怎么认定受影响，见 `docs/review-and-testing.md`「什么时候跑什么」）。
 - 全量测试通过、用户确认后才合回 main（main 本身有失败时的例外，见 `docs/review-and-testing.md`「什么时候跑什么」里拿 main 对照的规定）。合并用 `git merge --no-ff`，保留分支上的小步提交；整个变更要撤掉时，回退这一个合并提交即可。合并后推 main，删除分支。
 - 变更做砸了就整个丢弃分支，不合回 main。
 - 不属于 OpenSpec 变更的改动：纯文档的可以直接提交到 main（改本文件要先经用户同意）；要改代码的（比如修试玩时发现的 bug），开 `fix/<名称>` 分支，同样要过单项测试、审查和全量测试，用户确认后再合回 main。
@@ -61,7 +61,7 @@
 实施时按 tasks.md 做。不读那份文件时，也必须守住这几条：
 
 - 不许为了让测试通过而削弱测试：不改断言迁就实现，不加 `#[ignore]`，不删测试，不靠放宽容差、加大超时或加重试。
-- 开发中只跑单项测试：改代码时点名测试程序，跑 `cargo test -p <改动的 crate> --lib` 和 `cargo test -p <改动的 crate> --test scenario -- <能力>::` 两条（不合成一条：过滤串对单元测试也生效，单元测试会一条都不跑），一组提交前跑 `cargo test -p <改动的 crate>`；全量测试在变更的任务全部完成后跑，分两半：把分支推到 GitHub，由 CI 跑 release 编译和不依赖本机文件的测试；本机只跑要读本机文件（原版 jar、`run/mods/` 里的模组 jar、本机资源库）的测试（清单和命令见 `docs/review-and-testing.md`）。两半都过才算全量通过。端到端（release 客户端 `--offscreen` 截图自测和跑分）按 tasks.md 跑；试玩由主代理用测试视图走真实输入自己做、自己看截图，符合规格就通过，不等用户检查。
+- 开发中只跑单项测试：改代码时点名测试程序，跑 `cargo test -p <改动的 crate> --lib` 和 `cargo test -p <改动的 crate> --test scenario -- <能力>::` 两条（不合成一条：过滤串对单元测试也生效，单元测试会一条都不跑），一组提交前跑 `cargo test -p <改动的 crate>`；全量测试在变更的任务全部完成后跑，分两半：把分支推到 GitHub，由 CI 跑 release 编译和不依赖本机文件的测试；本机只跑要读本机文件（原版 jar、`run/mods/` 里的模组 jar、本机资源库）的测试（清单和命令见 `docs/review-and-testing.md`）。两半都过才算全量通过。全量过了以后又改了（返工、合新 main），只重跑受影响的测试，跑过了、改动又不涉及的不再跑。端到端（release 客户端 `--offscreen` 截图自测和跑分）按 tasks.md 跑；试玩由主代理用测试视图走真实输入自己做、自己看截图，符合规格就通过，不等用户检查。
 - 测试只结束自己启动的进程（按 PID），不按进程名结束 `client.exe`（用户可能开着游戏）；不碰用户的存档和 `run/options.json`，测试世界和临时目录一律用 `rmc-test-` 前缀，测完自己删。
 - 原版对照数据从原版导出（`tools/`、`research/参考数据/`），不凭空编。
 - 审查子代理只读；返工 3 轮后第 4 次审查仍有采纳的、要改实现的意见，停下报告用户。

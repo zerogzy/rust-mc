@@ -7,6 +7,7 @@
 
 pub mod ai;
 pub mod animal;
+mod arrow;
 pub mod attributes;
 pub mod bee;
 pub mod biome_spawns;
@@ -16,6 +17,7 @@ pub mod ext;
 mod harm;
 pub mod kind;
 pub mod leash;
+pub mod monster;
 mod natural;
 pub mod shown;
 mod path;
@@ -29,6 +31,7 @@ use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
+pub use arrow::Arrow;
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
 pub use kind::{Kind, Spec};
@@ -55,6 +58,8 @@ pub const fn is_player(id: u32) -> bool {
 
 /// 动物的活动半径最多几个区块。
 const RANGE: i32 = 8;
+/// 倒下多少刻以后去掉（`LivingEntity.tickDeath`）。
+pub(crate) const GONE: u8 = 20;
 /// 野生动物少于这么多就在远处慢慢补。
 const FEW: usize = 24;
 
@@ -89,7 +94,14 @@ pub mod flag {
     pub const GRUMM: u32 = 1 << 17;
     /// 夜里才打人的（`Hostile::Night`）天黑了、还没认主人：画成凶相。
     pub const PROWL: u32 = 1 << 18;
+    /// 盯着目标、举着手（`Mob.isAggressive`）；正拉着弓（`LivingEntity.isUsingItem`）；左撇子（`Mob.isLeftHanded`）。
+    pub const AGGRESSIVE: u32 = 1 << 19;
+    pub const USING_ITEM: u32 = 1 << 20;
+    pub const LEFT_HANDED: u32 = 1 << 21;
 }
+
+/// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
+const MAX_HEAD_YAW: f32 = 75.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Act {
@@ -136,6 +148,8 @@ pub struct Mob {
     pub love: u16,
     pub on_ground: bool,
     pub wet: bool,
+    /// 还要烧几刻（`remainingFireTicks`），0 = 没着火。
+    pub fire: i16,
     pub fall: f32,
     pub act: Act,
     /// 要去哪、多快（speed 的倍数）；路点倒着放。
@@ -231,13 +245,17 @@ impl Mob {
             types::get(self.kind).map_or(0.5, |t| t.builder.class.baby_scale as f64)
         }
     }
+    /// 幼体的宽高写死了的（`BABY_DIMENSIONS`）。
+    fn baby_size(&self) -> Option<[f32; 2]> {
+        if self.baby() { types::get(self.kind)?.builder.class.baby_size } else { None }
+    }
     #[inline]
     pub fn width(&self) -> f64 {
-        self.kind.spec().size[0] * self.scale()
+        self.baby_size().map_or_else(|| self.kind.spec().size[0] * self.scale(), |s| s[0] as f64)
     }
     #[inline]
     pub fn height(&self) -> f64 {
-        self.kind.spec().size[1] * self.scale()
+        self.baby_size().map_or_else(|| self.kind.spec().size[1] * self.scale(), |s| s[1] as f64)
     }
     #[inline]
     pub fn bbox(&self) -> Aabb {
@@ -261,7 +279,7 @@ impl Mob {
     }
     /// 画面上这一帧眼睛在哪（`Entity.getEyePosition(partialTick)`）。
     pub fn eye_at(&self, pt: f64) -> DVec3 {
-        self.at(pt) + DVec3::Y * self.height() * 0.85
+        self.at(pt) + DVec3::Y * self.eye_height()
     }
     /// 脚在哪一格。
     pub fn cell(&self) -> IVec3 {
@@ -314,6 +332,14 @@ impl Mob {
         self.walk += self.stride * if self.baby() { 3.0 } else { 1.0 };
         d
     }
+    /// 这一刻挪过的，头离身体最多 [`MAX_HEAD_YAW`]，在移动之后（`BodyRotationControl.clientTick` 的 `rotateHeadIfNecessary`，
+    /// 和原版一样两边都算）：身体一刻转 24 度，头只转 10 度，掉头时头会落在后面，嵌进身体。
+    pub fn hold_head(&mut self) {
+        let off = wrap(self.head - self.yaw);
+        if (self.pos - self.old).with_y(0.0).length_squared() > 2.500_000_3e-7 && off.abs() > MAX_HEAD_YAW {
+            self.head = self.yaw + off.clamp(-MAX_HEAD_YAW, MAX_HEAD_YAW);
+        }
+    }
     /// 副本走一刻的动作：先 [`Self::remember`]，挪到 pos，算出翅膀和腿。和 `Mobs::tick_one` 里的次序一样，
     /// 标志位、死没死、摞没摞着要先换成这一刻的（openspec 变更 entity-sync D3）。
     pub fn limbs(&mut self, pos: DVec3, on_ground: bool) {
@@ -340,7 +366,7 @@ fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
     crate::fluid::fluid_of(get(c)).map_or(0.0, |_| c.y as f64 + crate::fluid::height(&get, c) as f64 - m.pos.y)
 }
 
-/// 扔出来的东西：蛋、獾刨的土。
+/// 扔出来的东西：蛋、獾刨的土，射出来的箭。
 #[derive(Clone, Copy, Debug)]
 pub struct Shot {
     /// 从 1 数，一次运行里不重复。
@@ -355,16 +381,23 @@ pub struct Shot {
     /// 是蛋，不是打人的土块。
     hatch: bool,
     age: u16,
+    /// 是箭（vanilla-extra-mobs design.md D8）。
+    pub arrow: Option<Arrow>,
 }
 
 impl Shot {
     /// 客户端的副本：画它只要位置和样子。
     pub fn replica(id: u32, pos: DVec3, item: BlockId) -> Shot {
-        Shot { id, pos, old: pos, vel: DVec3::ZERO, item, kind: Kind::Cow, hatch: true, age: 0 }
+        Shot { id, pos, old: pos, vel: DVec3::ZERO, item, kind: Kind::Cow, hatch: true, age: 0, arrow: None }
     }
 
     /// 飞一步，两端都用。返回撞上方块或世界边界没有。
     pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
+        if let Some(mut a) = self.arrow {
+            let hit = self.fly_arrow(&mut a, w, border);
+            self.arrow = Some(a);
+            return hit;
+        }
         self.old = self.pos;
         let to = self.pos + self.vel;
         let wall = collide::raycast(w, self.pos, to);
@@ -481,6 +514,10 @@ pub struct Out {
     pub blocks: Vec<([i32; 3], BlockId)>,
     /// 打了玩家：(谁打的, 伤害, 从哪打来的, 打了哪个玩家)。
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
+    /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
+    pub shot: Vec<(Cause, f32, DVec3, u32)>,
+    /// 点着了玩家：(哪个玩家, 烧几刻)。
+    pub ignite: Vec<(u32, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。
     pub push: Vec<(u32, DVec3)>,
     /// 吃掉了地上的哪件东西（各一个）。
@@ -612,6 +649,8 @@ pub struct Mobs {
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
+    /// 每个区块有人待过几刻（`InhabitedTime`，design.md D11）。
+    pub inhabited: HashMap<(i32, i32), u64>,
     /// 上次有蜜蜂四处看花是哪一刻。
     sniffed: u64,
     /// 全部定住（截图检查用）。
@@ -659,6 +698,7 @@ impl Mobs {
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
+            inhabited: HashMap::new(),
             sniffed: 0,
             freeze: false,
             players: Vec::new(),
@@ -699,20 +739,21 @@ impl Mobs {
     }
 
     /// 玩家用刷怪蛋放一只：先触发生物生成事件（原因是刷怪蛋），被取消返回 None（client 不扣刷怪蛋）。
-    /// 放出来的不会消失。cold = 雪地里。
+    /// 放出来的不会消失，怪物照样会（原版不调 `setPersistenceRequired`）。cold = 雪地里。
     pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
         self.hs.world = world_of(env);
-        let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: true, near: Some(who.who()), cancel: false };
+        let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: !monster(kind), near: Some(who.who()), cancel: false };
         self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
         if ev.cancel {
             return None;
         }
         let id = self.spawn(kind, pos, false, cold);
+        self.finalize_spawn(id, crate::hooks::Why::Egg, &mut None);
         let hooked = self.hs.hooks.has::<crate::hooks::MobSpawn>();
         if let Some(i) = self.find(id) {
             let m = &mut self.list[i];
             m.set(flag::KEEP, ev.keep);
-            if hooked {
+            if hooked && ev.health != kind.spec().hp {
                 m.health = ev.health;
             }
         }
@@ -901,6 +942,7 @@ impl Mobs {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
         self.strike(v, i, damage, invul, cause, by, from, knock);
+        self.class_hurt(v, i, cause, by);
         if is_player(by) {
             self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
         }
@@ -933,7 +975,7 @@ impl Mobs {
             m.on_ground = false;
         }
         let (kind, id, pos, spec, baby) = (m.kind, m.id, m.pos, m.kind.spec(), m.baby());
-        if is_player(by) {
+        if is_player(by) && !monster(kind) {
             m.set(flag::KEEP, true);
         }
         self.tell_exts(v, |x, h| x.hurt(h, i, by));
@@ -1006,6 +1048,8 @@ impl Mobs {
         }
         let from = self.out.events.len();
         self.loot_table(m, by);
+        // 掉落表以后（`dropAllDeathLoot`）
+        self.drop_gear(m, by);
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -1033,7 +1077,8 @@ impl Mobs {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
-        if m.baby() {
+        // 怪物小的也掉（`Monster.shouldDropLoot`）
+        if m.baby() && !monster(m.kind) {
             return;
         }
         // 模组类型按 jar 里的 entities/ 表掉；登记了不掉的不掉（mod-recipes-loot design.md D7）
@@ -1058,7 +1103,13 @@ impl Mobs {
 
     /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
-        let list = crate::rules::rules().mob_loot(id, base, is_player(by), &mut || self.f() as f64);
+        use crate::loot::{Deaths, Seen};
+        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire() };
+        let attacker = if is_player(by) { Some(Seen { id: "minecraft:player".into(), baby: false, fire: false }) } else { self.get(by).map(seen) };
+        let deaths = Deaths { this: Some(seen(m)), direct: attacker.clone(), attacker };
+        // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
+        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
         for stack in list {
             self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
         }
@@ -1066,6 +1117,8 @@ impl Mobs {
 
     fn builtin_loot(&mut self, m: &Mob) {
         let pos = m.pos + DVec3::Y * 0.3;
+        // 表里的 `furnace_smelt`：着着火死的掉熟的
+        let hot = m.on_fire();
         let mut give = |n: &str, a: u32, b: u32| {
             let k = self.between(a, b);
             self.out.drop(pos, n, k);
@@ -1073,18 +1126,18 @@ impl Mobs {
         match m.kind {
             Kind::Cow => {
                 give("leather", 0, 2);
-                give("beef", 1, 3);
+                give(if hot { "cooked_beef" } else { "beef" }, 1, 3);
             }
-            Kind::Pig => give("porkchop", 1, 3),
+            Kind::Pig => give(if hot { "cooked_porkchop" } else { "porkchop" }, 1, 3),
             Kind::Sheep => {
-                give("mutton", 1, 2);
+                give(if hot { "cooked_mutton" } else { "mutton" }, 1, 2);
                 if !m.has(flag::SHEARED) {
                     give(&format!("{}_wool", DYES[m.color as usize & 15]), 1, 1);
                 }
             }
             Kind::Chicken => {
                 give("feather", 0, 2);
-                give("chicken", 1, 1);
+                give(if hot { "cooked_chicken" } else { "chicken" }, 1, 1);
             }
             // 别的不掉；模组类型在上面就返回了
             _ => {}
@@ -1128,7 +1181,7 @@ impl Mobs {
 
     /// `kind`、`hatch` 见 [`Shot`]。
     fn launch(&mut self, pos: DVec3, vel: DVec3, item: BlockId, kind: Kind, hatch: bool) {
-        self.shots.push(Shot { id: self.next_shot, pos, old: pos, vel, item, kind, hatch, age: 0 });
+        self.shots.push(Shot { id: self.next_shot, pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
         self.next_shot += 1;
     }
 
@@ -1215,6 +1268,7 @@ impl Mobs {
     fn prepare(&mut self, v: &impl View, players: &[Env]) {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
+        self.inhabit(v, players);
         self.populate(v, players);
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
@@ -1224,6 +1278,10 @@ impl Mobs {
     fn tick_each(&mut self, v: &impl View, players: &[Env], radius: f64) {
         let w = Land(v);
         for i in 0..self.list.len() {
+            if self.check_despawn(i) {
+                self.list[i].death = GONE;
+                continue;
+            }
             let m = &mut self.list[i];
             let d2 = flat2(players, m.pos);
             let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
@@ -1278,7 +1336,7 @@ impl Mobs {
         }
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
-        self.list.retain(|m| m.death < 20 && !gone(m) && !(peaceful && monster(m.kind)));
+        self.list.retain(|m| m.death < GONE &&!gone(m) && !(peaceful && monster(m.kind)));
         self.forceloads = forced;
     }
 
@@ -1295,13 +1353,16 @@ impl Mobs {
         m.glow = m.glow.saturating_sub(1);
         m.cooldown = m.cooldown.saturating_sub(1);
         m.chew = m.chew.saturating_sub(1);
+        if m.alive() && m.fire > 0 {
+            self.burn(w, m);
+        }
         if m.alive() && !m.effects.is_empty() {
             self.tick_effects(w.0, m);
         }
         let turn = self.tick + m.id as u64;
         if m.death > 0 {
             m.death += 1;
-            if m.death == 20 {
+            if m.death == GONE {
                 self.out.puff("smoke", m, 20);
             }
         } else {
@@ -1344,6 +1405,7 @@ impl Mobs {
         if turn % 10 == 0 {
             self.hazards(w, m);
         }
+        m.hold_head();
         let d = m.legs();
         m.moved += d * 0.6;
         if m.moved > m.next_step && m.on_ground {
@@ -1389,11 +1451,17 @@ impl Mobs {
             return;
         }
         let r = reg();
+        // 点着多久：岩浆 15 秒（`Entity.lavaIgnite`），火 8 秒（`BaseFireBlock.entityInside`）
         let (cause, damage) = if r.state(id).lava() {
+            m.ignite(300);
             (Cause::Lava, 4.0)
         } else {
             match r.block(id).name {
-                "fire" | "soul_fire" => (Cause::InFire, 1.0),
+                n @ ("fire" | "soul_fire") => {
+                    m.ignite(160);
+                    // `SoulFireBlock` 的伤害是 2
+                    (Cause::InFire, if n == "fire" { 1.0 } else { 2.0 })
+                }
                 "cactus" => (Cause::Cactus, 1.0),
                 _ => return,
             }
@@ -1444,6 +1512,7 @@ impl Mobs {
         if damage > 0.0 {
             self.damage_post(v, m, cause, original, damage);
         }
+        self.class_hurt_taken(v, m, cause, 0);
     }
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
@@ -1454,7 +1523,7 @@ impl Mobs {
             self.crowd(m, ride.is_some());
         }
         m.tick_spur();
-        let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.vel.x == 0.0 && m.vel.z == 0.0;
+        let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none()) && m.vel.x == 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
             return;
         }
@@ -1462,6 +1531,7 @@ impl Mobs {
         let speed = m.move_speed();
         let mut push = 0.0f64;
         let mut dir = DVec3::ZERO;
+        let strafe = m.ext.as_mut().and_then(|e| e.strafe.take());
         if let Some([side, forward, jump]) = ride {
             let a = m.yaw.to_radians() as f64;
             let f = DVec3::new(-a.sin(), 0.0, a.cos());
@@ -1480,6 +1550,11 @@ impl Mobs {
                 }
                 self.out.cry(m.pos, "entity.horse.jump", 0.4, 1.0);
             }
+        } else if let Some([side, forward]) = strafe.filter(|_| m.alive()) {
+            // MoveControl.strafe：四分之一速度，输入就是给的那两个数
+            let a = m.yaw.to_radians() as f64;
+            dir = DVec3::new(-a.sin(), 0.0, a.cos()) * forward as f64 + DVec3::new(a.cos(), 0.0, a.sin()) * side as f64;
+            push = 0.25 * (speed * m.effect_speed()) as f64 * 0.98;
         } else if let Some(goal) = m.goal.filter(|_| m.alive()) {
             let mut to = goal;
             while let Some(&p) = m.path.last() {
@@ -1502,7 +1577,10 @@ impl Mobs {
                 // 缓慢 II：移动速度 −30%
                 let s = (speed * m.pace * m.effect_speed()) as f64;
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
-                if m.has(flag::BUMP) && (m.on_ground || m.wet) {
+                if m.has(flag::BUMP) && climbs_walls(m.kind) {
+                    // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
+                    m.set(flag::CLIMB, true);
+                } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
                     } else if m.on_ground {
@@ -1580,6 +1658,11 @@ impl Mobs {
             if m.fall > m.safe_fall() {
                 let d = m.fall;
                 self.fall_damage(w.0, m, d, m.kind.spec().fall);
+            }
+            if m.fall > 0.0
+                && let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.cause_fall_damage)
+            {
+                f(m, m.fall);
             }
             m.fall = 0.0;
         } else if mv.y < 0.0 {
@@ -1660,6 +1743,15 @@ impl Mobs {
         while k < self.shots.len() {
             let mut s = self.shots[k];
             s.age += 1;
+            if s.arrow.is_some() {
+                if self.tick_arrow(w, &mut s) {
+                    self.shots.swap_remove(k);
+                } else {
+                    self.shots[k] = s;
+                    k += 1;
+                }
+                continue;
+            }
             let wall = s.fly(w, &self.border);
             let mut gone = wall || s.age > 400 || s.old.y < w.height().void();
             let mut struck = None;
@@ -1809,6 +1901,7 @@ impl Mobs {
         let rule = types::get(kind).and_then(|t| t.placement);
         let n = self.between(herd[0] as u32, herd[1] as u32);
         let variant = self.n(5) as u8;
+        let mut group = None;
         for i in 0..n {
             let (x, z) = (x + self.n(11) as i32 - 5, z + self.n(11) as i32 - 5);
             // 要整个区块都在世界边界里（`ServerLevel.canSpawnEntitiesInChunk`）
@@ -1822,12 +1915,13 @@ impl Mobs {
                 continue;
             }
             if let Some(rule) = rule {
-                let [sky, block] = v.light(IVec3::new(x, y, z));
-                if !rule(&types::SpawnCtx { below: ground, light: sky.max(block), night: env.night(), kind, pos: IVec3::new(x, y, z), view: v }) {
+                let mut c = types::SpawnCtx::new(kind, IVec3::new(x, y, z), v).seeded(self.rng);
+                (c.night, c.sky_darken, c.thundering) = (env.night(), self.sky_darken(), env.thunder);
+                if !rule(&c) {
                     continue;
                 }
             }
-            let baby = i > 0 && self.f() < if kind.spec().rears { 0.6 } else { 0.1 };
+            let baby = i > 0 && !finalizes(kind) &&self.f() < if kind.spec().rears { 0.6 } else { 0.1 };
             let pos = DVec3::new(x as f64 + 0.5, y as f64, z as f64 + 0.5);
             let near = Some(who_of(env));
             let mut ev = crate::hooks::MobSpawn { kind, pos, baby, why: crate::hooks::Why::Natural, health: kind.spec().hp, keep: false, near, cancel: false };
@@ -1837,13 +1931,14 @@ impl Mobs {
             }
             let hooked = self.hs.hooks.has::<crate::hooks::MobSpawn>();
             let id = self.spawn(kind, pos, baby, climate.cold(y));
+            self.finalize_spawn(id, crate::hooks::Why::Natural, &mut group);
             if let Some(k) = self.find(id) {
                 let m = &mut self.list[k];
-                if hooked {
+                if hooked && ev.health != kind.spec().hp {
                     m.health = ev.health;
-                    if ev.keep {
-                        m.set(flag::KEEP, true);
-                    }
+                }
+                if hooked && ev.keep {
+                    m.set(flag::KEEP, true);
                 }
             }
             // 有的一群是同一种（瞪羚）；别的各长各的
@@ -1857,6 +1952,11 @@ impl Mobs {
 /// 这种生物是不是怪物分类（`MobCategory.MONSTER`）；内置的种类都不是。
 pub fn monster(kind: Kind) -> bool {
     types::get(kind).is_some_and(|t| matches!(t.builder.category, types::MobCategory::Monster))
+}
+
+/// 实体类自己写了 `finalizeSpawn`。
+fn finalizes(kind: Kind) -> bool {
+    types::get(kind).is_some_and(|t| t.builder.class.finalize_spawn.is_some())
 }
 
 /// `Mobs` 里事件用的状态（见 `Mobs::hs`）。
@@ -1891,6 +1991,11 @@ fn world_of(env: &Env) -> crate::hooks::World {
 }
 
 /// 面前是不是树干。
+/// 会爬墙的模组类型（`EntityClass::on_climbable`）。
+fn climbs_walls(k: Kind) -> bool {
+    types::get(k).is_some_and(|t| t.builder.class.on_climbable)
+}
+
 fn trunk(w: &Land<impl View>, m: &Mob) -> bool {
     let a = m.yaw.to_radians() as f64;
     let p = (m.pos + DVec3::new(-a.sin() * 0.6, 0.2, a.cos() * 0.6)).floor().as_ivec3();

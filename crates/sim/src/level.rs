@@ -1653,7 +1653,9 @@ impl Edits<'_> {
                 }
             }
         }
-        let seen = self.lv.bodies.iter().take_while(|b| b.is_player()).map(|b| self.seen_percent(c, &b.bbox)).collect();
+        // 玩家在前、生物在后，和 `bodies` 一样排；生物炸不到的不算，都是 0
+        let near = |b: &Body| b.is_player() || b.living && DVec3::new((b.bbox.min.x + b.bbox.max.x) * 0.5, b.bbox.min.y, (b.bbox.min.z + b.bbox.max.z) * 0.5).distance(c) <= power as f64 * 2.0;
+        let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
         self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by });
         self.blast_things(c, power as f64 * 1.5);
         let mut hit: Vec<IVec3> = hit.into_iter().collect();

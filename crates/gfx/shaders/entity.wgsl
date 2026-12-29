@@ -6,8 +6,8 @@
 struct EntityFrame {
     view_proj: mat4x4<f32>,
     hand_proj: mat4x4<f32>,
-    light0: vec4<f32>,
-    light1: vec4<f32>,
+    light0: vec4<f32>, // w = 这一帧抖动的 x（裁剪空间）
+    light1: vec4<f32>, // w = 抖动的 y
 }
 
 @group(0) @binding(0) var<uniform> frame: EntityFrame;
@@ -57,6 +57,10 @@ fn vs_main(
         if info.w >= 2u {
             o.pos.z = o.pos.w * 0.9 + o.pos.z * 0.1;
         }
+    }
+    // 世界里的字（类别 6）不跟着画面抖：时间抗锯齿不给它留历史，抖了会一直闪
+    if info.z == 6u {
+        o.pos = vec4(o.pos.xy - vec2(frame.light0.w, frame.light1.w) * o.pos.w, o.pos.zw);
     }
     o.uv = uv;
     o.normal = normal;
@@ -121,6 +125,10 @@ fn shade(v: VOut) -> GOut {
     }
     if v.info.z == 5u {
         kind = 0.2;
+    }
+    if v.info.z == 6u {
+        kind = 0.25;
+        o.normal.a = 0.5;
     }
     o.light = vec4(v.light, 1.0, kind);
     return o;

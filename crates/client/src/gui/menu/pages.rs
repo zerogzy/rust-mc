@@ -1,7 +1,6 @@
 //! 每个页面摆什么、摆在哪（坐标照原版各 Screen 类，见 reference/原版源码-26.3/net/minecraft/client/gui/screens）。
 
 use super::*;
-use account::Status;
 
 use super::servers::{ROW, row_left, valid};
 use crate::multiplayer::Link;
@@ -23,7 +22,7 @@ const GRAY: u32 = 0xFFA0_A0A0;
 
 impl B<'_> {
     pub(super) fn add(&mut self, id: Do, kind: Kind, label: String, x: f32, y: f32, w: f32, h: f32) -> &mut Widget {
-        self.out.push(Widget { id, kind, label, lines: Vec::new(), r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new() });
+        self.out.push(Widget { id, kind, label, lines: Vec::new(), r: [x.floor(), y.floor(), w, h], active: true, tip: None, list: self.list.is_some(), value: 0.0, aux: String::new(), ink: None });
         self.out.last_mut().unwrap()
     }
 
@@ -174,26 +173,6 @@ impl Menu {
             c.search = self.pack_search.text();
         }
         let body = if body.is_empty() { Vec::new() } else { g.wrap(&body, w - 50.0) };
-        // 登录页：红字，和两个按钮能不能点
-        let (mut notes, mut ready, mut site) = (Vec::new(), false, false);
-        if page == Page::Account {
-            if g.login.as_ref().is_some_and(|l| l.account().is_some()) {
-                self.password = Edit::secret(PASSWORD_MAX);
-            }
-            ready = [&self.address, &self.email, &self.password].iter().all(|e| !e.text().trim().is_empty());
-            site = self.account_site(g).is_some();
-            let mut say = Vec::new();
-            if account::Api::at_root(&self.address.text()).is_ok_and(|a| a.is_insecure()) {
-                let warn = if o.language.starts_with("zh") { "这个地址不加密，密码会明文发出去" } else { "This address is not encrypted: your password will be sent in plain text" };
-                say.push((warn.to_owned(), 0xFFFF_AA00));
-            }
-            if let Some(p) = g.login.as_ref().and_then(|l| l.problem.as_ref()) {
-                say.push((p.to_string(), 0xFFFF_5555));
-            }
-            for (s, color) in say {
-                notes.extend(g.wrap(&s, w - 50.0).into_iter().map(|l| (l, color)));
-            }
-        }
         let g_ref: &Gui = g;
         let tr = |k: &str| g_ref.tr(k);
         // 原版没有的文字
@@ -215,10 +194,6 @@ impl Menu {
                 b.button(Do::Open(Page::Options), "menu.options", cx - 100.0, iy + 24.0, 98.0);
                 b.button(Do::Quit, "menu.quit", cx + 2.0, iy + 24.0, 98.0);
                 b.text(format!("引擎 {}", env!("CARGO_PKG_VERSION")), 2.0, h - 10.0, WHITE, Align::Left);
-                if let Some(l) = &g_ref.login {
-                    let name = l.account().map_or_else(|| both("登录账号", "Log in").to_owned(), |a| a.profile.name.clone());
-                    b.add(Do::Open(Page::Account), Kind::Button, name, w - 104.0, 4.0, 100.0, 20.0).tip = Some(both("账号", "Account").into());
-                }
             }
             Page::Pause => {
                 let t = tr("menu.game");
@@ -396,6 +371,7 @@ impl Menu {
                 b.list = list;
             }
             Page::GameRules => self.rules_page(&mut b),
+            Page::Debug => self.debug_page(&mut b, &g_ref.f3),
             Page::Restrictions => self.restrictions_page(&mut b),
             Page::Sound => {
                 b.frame("options.sounds.title");
@@ -419,60 +395,6 @@ impl Menu {
                 b.frame("options.accessibility.title");
                 use Opt::*;
                 b.options(&[Row::Small(&[Blur, BobView, FovEffect, PanoramaSpeed, HideSplash])]);
-            }
-            Page::Account => {
-                b.text(both("账号", "Account").into(), cx, 12.0, WHITE, Align::Center);
-                let status = g_ref.login.as_ref().map_or(Status::SignedOut, |l| l.status());
-                let x = cx - 100.0;
-                match &status {
-                    Status::SignedIn => {
-                        let a = g_ref.login.as_ref().and_then(|l| l.account()).expect("登录着");
-                        b.text(a.profile.name.clone(), cx, 60.0, WHITE, Align::Center);
-                        let server = if a.server_name.is_empty() { a.root() } else { &a.server_name };
-                        b.text(server.to_owned(), cx, 74.0, GRAY, Align::Center);
-                        b.add(Do::AccountSite, Kind::Button, both("打开账号站", "Open account site").into(), x, 96.0, 200.0, 20.0);
-                        b.add(Do::SignOut, Kind::Button, both("退出登录", "Log out").into(), x, 120.0, 200.0, 20.0);
-                        b.button(Do::Back, "gui.done", x, h - 27.0, 200.0);
-                    }
-                    Status::Choosing(list) => {
-                        b.button(Do::CancelSignIn, "gui.cancel", x, h - 27.0, 200.0);
-                        b.begin_list(33.0, 33.0, 200.0, 12.0);
-                        b.add(Do::None, Kind::Header, both("选择角色", "Choose a profile").into(), cx, 37.0, 0.0, 9.0);
-                        let mut y = 53.0;
-                        for (i, p) in list.iter().enumerate() {
-                            b.add(Do::Profile(i), Kind::Button, p.name.clone(), x, y, 200.0, 20.0);
-                            y += 24.0;
-                        }
-                        b.end_list(y);
-                    }
-                    Status::SignedOut | Status::Busy => {
-                        let busy = status == Status::Busy;
-                        let fields = [
-                            (Field::Address, both("账号服务器地址", "Account server address")),
-                            (Field::Email, both("邮箱", "Email")),
-                            (Field::Password, both("密码", "Password")),
-                        ];
-                        let mut y = 32.0;
-                        for (f, name) in fields {
-                            b.text(name.into(), x, y, GRAY, Align::Left);
-                            b.add(Do::Field(f), Kind::Edit(f), String::new(), x, y + 11.0, 200.0, 20.0).active = !busy;
-                            y += 36.0;
-                        }
-                        y += 2.0;
-                        for (line, color) in &notes {
-                            b.text(line.clone(), cx, y, *color, Align::Center);
-                            y += 10.0;
-                        }
-                        let label = if busy { both("正在登录……", "Logging in...") } else { both("登录", "Log in") };
-                        b.add(Do::SignIn, Kind::Button, label.into(), x, h - 51.0, 98.0, 20.0).active = !busy && ready;
-                        b.add(Do::AccountSite, Kind::Button, both("打开账号站", "Open account site").into(), cx + 2.0, h - 51.0, 98.0, 20.0).active = site;
-                        if busy {
-                            b.button(Do::CancelSignIn, "gui.cancel", x, h - 27.0, 200.0);
-                        } else {
-                            b.button(Do::Back, "gui.done", x, h - 27.0, 200.0);
-                        }
-                    }
-                }
             }
             Page::Skin => {
                 b.frame("options.skinCustomisation.title");
@@ -636,6 +558,8 @@ impl Menu {
                 }
                 b.button(Do::LeaveServer, "gui.cancel", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
             }
+            // 没有控件，画在 `loading.rs`
+            Page::Loading => {}
             Page::Joined => {
                 let y = (h / 2.0).floor() - 50.0;
                 b.text(tr("multiplayer.downloadingTerrain"), cx, y, WHITE, Align::Center);
@@ -667,7 +591,9 @@ impl Menu {
                 }
                 b.button(Do::Create, "selectWorld.create", cx - 154.0, h - 27.0, 150.0);
                 b.button(Do::Back, "gui.cancel", cx + 4.0, h - 27.0, 150.0);
-                let y = 24.0 + ((h - 57.0 - 61.0) / 6.0).max(0.0).floor();
+                // 放在中间那块的六分之一处（GridLayoutTab.doLayout）；游戏页的内容高 117
+                let content = if self.tab == 0 { 117.0 } else { 61.0 };
+                let y = 24.0 + ((h - 57.0 - content) / 6.0).max(0.0).floor();
                 if self.tab == 0 {
                     let t = tr("selectWorld.enterName");
                     b.text(t, cx - 104.0, y, WHITE, Align::Left);
@@ -675,9 +601,12 @@ impl Menu {
                     let m = if self.creative { "creative" } else { "survival" };
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.gameMode"), &tr(&format!("selectWorld.gameMode.{m}"))]);
                     b.add(Do::GameMode, Kind::Button, t, cx - 105.0, y + 41.0, 210.0, 20.0).tip = Some(tr(&format!("selectWorld.gameMode.{m}.info")));
+                    let d = self.difficulty.key();
+                    let t = format(&tr("options.generic_value"), &[&tr("options.difficulty"), &tr(d)]);
+                    b.add(Do::Difficulty, Kind::Button, t, cx - 105.0, y + 69.0, 210.0, 20.0).tip = Some(tr(&format!("{d}.info")));
                     let on = tr(if self.allow_commands() { "options.on" } else { "options.off" });
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.allowCommands"), &on]);
-                    b.add(Do::Cheats, Kind::Button, t, cx - 105.0, y + 69.0, 210.0, 20.0).tip = Some(tr("selectWorld.allowCommands.info"));
+                    b.add(Do::Cheats, Kind::Button, t, cx - 105.0, y + 97.0, 210.0, 20.0).tip = Some(tr("selectWorld.allowCommands.info"));
                 } else {
                     let kind = tr(&self.preset().name);
                     let t = format(&tr("options.generic_value"), &[&tr("selectWorld.mapType"), &kind]);
@@ -705,6 +634,7 @@ impl Menu {
                 }
             }
             Page::Edit => {
+                let has_icon = self.selected.and_then(|i| self.icons.get(i)).is_some_and(Option::is_some);
                 let t = tr("selectWorld.edit.title");
                 b.text(t, cx, 15.0, WHITE, Align::Center);
                 let mut y = ((h - 234.0) / 2.0).floor() + 25.0;
@@ -713,13 +643,18 @@ impl Menu {
                 b.add(Do::Field(Field::Name), Kind::Edit(Field::Name), String::new(), cx - 100.0, y + 14.0, 200.0, 20.0);
                 y += 39.0;
                 for (id, k) in [
-                    (Do::None, "selectWorld.edit.resetIcon"),
+                    (Do::ResetIcon, "selectWorld.edit.resetIcon"),
                     (Do::OpenFolder, "selectWorld.edit.openFolder"),
                     (Do::Backup, "selectWorld.edit.backup"),
                     (Do::BackupFolder, "selectWorld.edit.backupFolder"),
                     (Do::None, "selectWorld.edit.optimize"),
                 ] {
-                    b.button(id, k, cx - 100.0, y, 200.0).active = id != Do::None;
+                    b.button(id, k, cx - 100.0, y, 200.0).active = match id {
+                        Do::None => false,
+                        // 有图标才能重置
+                        Do::ResetIcon => has_icon,
+                        _ => true,
+                    };
                     y += 25.0;
                 }
                 y += 25.0;

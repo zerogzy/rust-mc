@@ -341,8 +341,10 @@ fn 白天点床当场设重生点_提示给本地() {
     g.lie_down(BED, &w);
     assert_eq!(g.spawn.map(|s| s.0), Some(BED), "重生点应当场改好");
     assert!(g.sleep.is_none(), "白天睡不着");
-    assert_eq!(g.out.len(), 1, "应正好有一条提示");
-    assert!(matches!(g.out[0], Out::Say("block.minecraft.set_spawn", _)), "应是「重生点已设置」");
+    // 照 26.3 `ServerPlayer.startSleepInBed`：两句话，重生点那句在聊天栏里，睡不了的原因在快捷栏上方
+    assert_eq!(g.cmd.chat, [sim::text::Text::key("block.minecraft.set_spawn")], "聊天栏里应是「重生点已设置」");
+    assert_eq!(g.out.len(), 1, "快捷栏上方应正好有一条提示");
+    assert!(matches!(g.out[0], Out::Say("block.minecraft.bed.no_sleep", _)), "应是「你只能在夜间或雷暴中入眠」");
 
     // 从真的右键走一遍：提示到了本地一侧
     let mut p = Play::new(bed_world(), BESIDE, 6000.0);
@@ -355,8 +357,13 @@ fn 白天点床当场设重生点_提示给本地() {
     p.tick();
     p.c.act(Act::Use, false);
     assert_eq!(p.c.game.spawn.map(|s| s.0), Some(BED), "点了床，重生点应改在权威状态里");
-    assert_eq!(p.c.say, Some("block.minecraft.set_spawn"), "本地一侧应收到「重生点已设置」");
+    assert_eq!(p.c.say, Some("block.minecraft.bed.no_sleep"), "本地一侧应收到睡不了的原因");
     assert!(p.c.game.out.is_empty(), "提示应已被本地一侧取走");
+    // 聊天栏的话由服务端发过来，下一刻收到
+    p.tick();
+    let lines: Vec<String> = p.c.replica.chat.lines.iter().map(|l| l.to_string()).collect();
+    assert_eq!(lines.len(), 1, "聊天栏里应正好收到一条：{lines:?}");
+    assert!(lines[0].contains("block.minecraft.set_spawn"), "应是「重生点已设置」：{lines:?}");
 }
 
 // ---------------- 世界时间按刻推进 ----------------

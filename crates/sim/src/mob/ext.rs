@@ -117,7 +117,11 @@ pub struct Ext {
     pub(super) attachments: Attachments,
     /// 改过的属性。
     pub(crate) attrs: Attrs,
-    // ---- 下面的不进存档，进世界时清空 ----
+    /// 手里、身上的东西，按 `EquipmentSlot::ALL`（vanilla-extra-mobs design.md D8）。
+    pub(super) gear: super::monster::Gear,
+    /// 死了每格掉出来的机会（`DropChances`）。
+    pub(super) drop_chances: super::monster::DropChances,
+    // ----下面的不进存档，进世界时清空 ----
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
     /// 进世界以后过了几刻（`Entity.tickCount`）。
@@ -128,6 +132,12 @@ pub struct Ext {
     pub(super) last_hurt_by: Option<(ai::EntityRef, u32)>,
     /// 最近一次受伤的原因和第几刻（`lastDamageSource`、`lastDamageStamp`）。
     pub(super) last_damage: Option<(Cause, u32)>,
+    /// 手里的东西用了几刻（`getTicksUsingItem`）。
+    pub(super) using: u32,
+    /// 这一刻往哪挪：左右、前后（`MoveControl.strafe`）。
+    pub(super) strafe: Option<[f32; 2]>,
+    /// 走路躲着太阳（`GroundPathNavigation.setAvoidSun`）。
+    pub(super) avoid_sun: bool,
     /// 要看的点和还看几刻（`LookControl`）。
     pub(super) look: Option<(DVec3, u8)>,
     /// 副本：服务端发来的附件（id、内容）。
@@ -141,6 +151,11 @@ impl Clone for Ext {
             fields: self.fields.as_ref().map(|f| (**f).clone_box()),
             attachments: self.attachments.clone(),
             attrs: self.attrs.clone(),
+            gear: self.gear,
+            drop_chances: self.drop_chances,
+            using: self.using,
+            strafe: self.strafe,
+            avoid_sun: self.avoid_sun,
             brain: None,
             tick_count: self.tick_count,
             no_action: self.no_action,
@@ -188,6 +203,7 @@ impl Mob {
             return;
         }
         self.init_fields();
+        self.set(super::flag::AGGRESSIVE | super::flag::USING_ITEM, false);
         let e = self.ext_mut();
         (e.brain, e.tick_count, e.no_action, e.last_hurt_by, e.last_damage, e.look) = (None, 0, 0, None, None, None);
     }
@@ -319,14 +335,29 @@ impl Mob {
         self.ext_mut().attachments.set_any(key, value);
     }
 
+    /// 模组写的字段（`addAdditionalSaveData`）。
+    pub(crate) fn save_fields(&self) -> Map<String, Value> {
+        let save = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.save.as_ref());
+        let mut data = Map::new();
+        if let (Some(f), Some(fields)) = (save, self.ext.as_ref().and_then(|e| e.fields.as_ref())) {
+            f((**fields).as_any(), &mut data);
+        }
+        data
+    }
+
+    /// [`Self::save_fields`] 的反面（`readAdditionalSaveData`），没写的键由模组给默认值。
+    pub(crate) fn load_fields(&mut self, data: &Map<String, Value>) {
+        self.init_fields();
+        let read = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.read.as_ref());
+        if let (Some(f), Some(fields)) = (read, self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
+            f((**fields).as_any_mut(), data);
+        }
+    }
+
     /// 存档：附件、字段、改过的属性。
     pub fn save_ext(&self) -> SavedExt {
         let Some(e) = &self.ext else { return SavedExt::default() };
-        let save = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.save.as_ref());
-        let mut data = Map::new();
-        if let (Some(f), Some(fields)) = (save, &e.fields) {
-            f((**fields).as_any(), &mut data);
-        }
+        let data = self.save_fields();
         let SavedAttrs { bases, modifiers } = e.attrs.save();
         SavedExt {
             attachments: e.attachments.save(),
@@ -346,10 +377,7 @@ impl Mob {
             }
         }
         if let Some(data) = &s.mod_data {
-            let read = types::get(self.kind).and_then(|t| t.builder.class.fields.as_ref()).and_then(|f| f.read.as_ref());
-            if let (Some(f), Some(fields)) = (read, self.ext.as_mut().and_then(|e| e.fields.as_mut())) {
-                f((**fields).as_any_mut(), data);
-            }
+            self.load_fields(data);
         }
         // 不走 add_modifier：血量是存档里的，不在这里压
         let attrs = Attrs::load(&SavedAttrs { bases: s.bases.clone(), modifiers: s.modifiers.clone() });

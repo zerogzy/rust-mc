@@ -1,0 +1,145 @@
+//! 场景测试：vanilla-extra（openspec 变更 vanilla-extra-mobs，specs/vanilla-extra/spec.md）里要读官方 26.3 jar 的。
+//! 归本机跑（`tools/ci/test.ps1` 的清单），找不到 jar 就失败。
+
+use crate::vanilla_extra::{game, kind};
+use modapi::DVec3;
+use std::collections::BTreeMap;
+
+/// 每种杀 300 只，返回 物品名 → 每只掉的个数的 (最多, 总数)。
+fn drops(name: &str, by_player: bool) -> BTreeMap<&'static str, (u32, u32)> {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    let k = kind(name);
+    let mut out: BTreeMap<&'static str, (u32, u32)> = BTreeMap::new();
+    for _ in 0..300 {
+        let id = g.mobs.spawn(k, DVec3::new(3.5, 64.0, 3.5), false, false);
+        let mut one: BTreeMap<&'static str, u32> = BTreeMap::new();
+        for s in g.kill(id, by_player) {
+            *one.entry(s.name()).or_default() += s.count as u32;
+        }
+        for (n, c) in one {
+            let e = out.entry(n).or_default();
+            *e = (e.0.max(c), e.1 + c);
+        }
+    }
+    out
+}
+
+// vanilla-extra / 僵尸 / 掉落
+#[test]
+fn zombie_drops() {
+    let d = drops("zombie", true);
+    assert_eq!(d["rotten_flesh"].0, 2, "{d:?}");
+    // 平均 1 个
+    assert!((240..=360).contains(&d["rotten_flesh"].1), "{d:?}");
+    let rare: u32 = ["iron_ingot", "carrot", "potato"].iter().filter_map(|n| d.get(n)).map(|c| c.1).sum();
+    assert!((1..=24).contains(&rare), "2.5%：{d:?}");
+    let d = drops("zombie", false);
+    assert_eq!(d.keys().copied().collect::<Vec<_>>(), ["rotten_flesh"], "不是玩家打死的只有腐肉");
+}
+
+// vanilla-extra / 骷髅 / 掉落
+#[test]
+fn skeleton_drops() {
+    let d = drops("skeleton", false);
+    assert_eq!((d["arrow"].0, d["bone"].0), (2, 2), "{d:?}");
+    assert_eq!(d.len(), 2, "{d:?}");
+}
+
+// vanilla-extra / 蜘蛛 / 掉落
+#[test]
+fn spider_drops() {
+    let d = drops("spider", true);
+    assert_eq!((d["string"].0, d["spider_eye"].0), (2, 1), "{d:?}");
+    // 个数是 -1..1 取整，三分之一
+    assert!((70..=130).contains(&d["spider_eye"].1), "{d:?}");
+    assert!(!drops("spider", false).contains_key("spider_eye"), "蜘蛛眼要玩家打死");
+}
+
+#[test]
+fn creeper_drops() {
+    let d = drops("creeper", true);
+    assert_eq!((d.len(), d["gunpowder"].0), (1, 2), "{d:?}");
+}
+
+// 条件 `killed_by_player` 看的是 `lastHurtByPlayerMemoryTime`：玩家打过、100 刻以内别的原因死的也算
+#[test]
+fn recent_player_hit_counts() {
+    let (mut g, _rules) = game();
+    let k = kind("spider");
+    let mut eyes = 0;
+    for _ in 0..60 {
+        let id = g.mobs.spawn(k, DVec3::new(3.5, 64.0, 3.5), false, false);
+        let i = g.mobs.find(id).unwrap();
+        g.mobs.shoot(&g.world, i, 1.0, DVec3::ZERO);
+        g.mobs.get_mut(id).unwrap().invul = 0;
+        eyes += g.kill(id, false).iter().filter(|s| s.name() == "spider_eye").count();
+    }
+    assert!(eyes > 0, "60 只里应有掉蜘蛛眼的");
+}
+
+// vanilla-extra / 开关 / 名单认得它们
+#[test]
+fn biome_lists_know_them() {
+    use modtest::sim::mob::{biome_spawns::BiomeSpawns, types};
+    use world::generator::{GeneratorContext, Registry};
+    use world::generated::Generated;
+    let _ = game();
+    let jar = assets::find_jar(None).expect("这组测试要本机的官方 26.3 jar");
+    let r = Registry::builtin();
+    let p = r.preset("minecraft:normal").expect("预设 minecraft:normal");
+    let generated = Generated::default();
+    let ctx = GeneratorContext {
+        seed: 1,
+        settings: &p.overworld.settings,
+        dimension: &p.overworld.dimension,
+        jar: Some(jar.as_path()),
+        bare: &[],
+        generated: &generated,
+        table: None,
+        biome_tags: &r.biome_tags,
+        packs: &[],
+    };
+    let t = r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"));
+    let biomes = t.biome_data().expect("原版世界要有群系数据");
+    let s = BiomeSpawns::build(biomes, &Default::default(), types::all());
+    let mut unknown = std::collections::BTreeSet::new();
+    for key in biomes.keys() {
+        let lists = s.get(key).expect("每个群系都有名单");
+        for c in types::MobCategory::ALL {
+            unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
+        }
+    }
+    assert_eq!(unknown.len(), 42, "引擎不认识的：{unknown:?}");
+    let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
+    for name in ["zombie", "skeleton", "creeper", "spider"] {
+        let id = format!("minecraft:{name}");
+        assert_eq!(plains.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("平原没有 {name}")).kind, Some(kind(name)));
+    }
+}
+
+// vanilla-extra / 盔甲 / 合成得出来
+#[test]
+fn gear_is_craftable() {
+    use modtest::sim::item::Stack;
+    let _ = game();
+    let rules = modtest::sim::rules::rules();
+    let make = |pattern: [&str; 9]| {
+        let grid = pattern.map(|n| if n.is_empty() { None } else { Some(Stack::named(n, 1).unwrap_or_else(|| panic!("没有 {n}"))) });
+        rules.craft(&grid, 3).map(|s| (s.name(), s.count))
+    };
+    for (m, item) in [("leather", "leather"), ("copper", "copper_ingot"), ("iron", "iron_ingot"), ("golden", "gold_ingot"), ("diamond", "diamond")] {
+        let x = item;
+        for (piece, pattern) in [
+            ("helmet", [x, x, x, x, "", x, "", "", ""]),
+            ("chestplate", [x, "", x, x, x, x, x, x, x]),
+            ("leggings", [x, x, x, x, "", x, x, "", x]),
+            ("boots", [x, "", x, x, "", x, "", "", ""]),
+        ] {
+            let want = format!("{m}_{piece}");
+            assert_eq!(make(pattern), Some((want.as_str(), 1)));
+        }
+    }
+    assert_eq!(make(["", "stick", "string", "stick", "", "string", "", "stick", "string"]), Some(("bow", 1)));
+    assert_eq!(make(["flint", "", "", "stick", "", "", "feather", "", ""]), Some(("arrow", 4)));
+}

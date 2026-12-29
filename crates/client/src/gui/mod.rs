@@ -25,6 +25,7 @@ pub mod screen;
 pub mod sidebar;
 pub mod sign;
 pub mod titles;
+pub mod effects;
 pub mod toasts;
 pub mod vitals;
 
@@ -132,6 +133,8 @@ pub struct Gui {
     pub death: Option<death::Death>,
     /// 切模式的界面（F3 + F4）。
     pub modes: Option<modes::Modes>,
+    /// F3 里各项开没开。
+    pub f3: crate::f3::Entries,
     /// 正在写的告示牌。
     pub sign: Option<sign::SignEdit>,
     pub chat: chat::Chat,
@@ -149,8 +152,8 @@ pub struct Gui {
     /// 界面尺寸选项（0 = 自动）。
     pub max_scale: u32,
     pub size: (f32, f32),
-    /// 账号；测试里没有。
-    pub login: Option<account::Login>,
+    /// 玩的是谁，启动器传来的；没传是离线身份。
+    pub user: account::User,
     /// 多人游戏；测试里没有，自己要的自己放。
     pub multiplayer: Option<crate::multiplayer::Multiplayer>,
     pub preview: Option<preview::Preview>,
@@ -225,6 +228,7 @@ impl Gui {
             meters: Default::default(),
             death: None,
             modes: None,
+            f3: crate::f3::Entries::load(None),
             sign: None,
             chat: Default::default(),
             page: None,
@@ -235,7 +239,7 @@ impl Gui {
             partial: 0.0,
             scale: 1,
             size: (0.0, 0.0),
-            login: None,
+            user: crate::user::LaunchUser::default().start(),
             multiplayer: None,
             preview: Some(preview::Preview::new()),
             hen: None,

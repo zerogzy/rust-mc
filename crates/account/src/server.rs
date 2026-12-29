@@ -41,7 +41,7 @@ impl SessionVerifier for AccountServer {
     }
 }
 
-/// 用登录好的角色去登记。
+/// 用一个角色去登记。
 #[derive(Clone, Debug)]
 pub struct Joiner {
     pub api: Api,
@@ -49,15 +49,17 @@ pub struct Joiner {
     pub profile: Uuid,
 }
 
+/// 登记不成时给玩家看的原因，照 `ClientHandshakePacketListenerImpl.authenticateServer`。
+pub(crate) fn refused(e: Error) -> Component {
+    let why = match e {
+        Error::Rejected { .. } => Component::translatable("disconnect.loginFailedInfo.invalidSession"),
+        _ => Component::translatable("disconnect.loginFailedInfo.serversUnavailable"),
+    };
+    Component::translatable_with("disconnect.loginFailedInfo", [why])
+}
+
 impl SessionJoiner for Joiner {
-    /// 照 `ClientHandshakePacketListenerImpl.authenticateServer`。
     fn join(&self, server_hash: &str) -> Result<(), Component> {
-        self.api.join(&self.access_token, self.profile, server_hash).map_err(|e| {
-            let why = match e {
-                Error::Rejected { .. } => Component::translatable("disconnect.loginFailedInfo.invalidSession"),
-                _ => Component::translatable("disconnect.loginFailedInfo.serversUnavailable"),
-            };
-            Component::translatable_with("disconnect.loginFailedInfo", [why])
-        })
+        self.api.join(&self.access_token, self.profile, server_hash).map_err(refused)
     }
 }

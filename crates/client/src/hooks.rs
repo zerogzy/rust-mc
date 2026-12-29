@@ -32,6 +32,7 @@ pub fn load_with(rules: &Path, only: Option<&[&str]>, java: &modload::Java) -> R
     // 测试程序里没有模组文件，模组静态连在里面
     #[cfg(test)]
     modlist::link();
+    modjar::set_official(crate::paths::jar());
     // 流体的展示和试玩视图另外装测试流体（mod-fluids design.md D7），平常启动没有
     let hooks = modload::load(&crate::paths::mods(), rules, only, java, crate::fluid_play::test_mods())?;
     // 只在启动时调一次；再调（不会发生）就留着第一次的

@@ -7,7 +7,7 @@
 
 use game::access::EditWorld;
 use game::spawn::{RADIUS, Search, world_spawn};
-use game::{Game, Out};
+use game::Game;
 use glam::{DVec3, IVec3};
 use real_earth::stub::{self, Stub};
 use sim::Blocks;
@@ -344,7 +344,8 @@ fn 床没了重生() {
     let at = land(&mut g, &w);
     assert_standing(&w, at);
     assert!(g.spawn.is_none(), "没了的床不该还是重生点");
-    assert!(g.out.iter().any(|o| matches!(o, Out::Say("block.minecraft.spawn.not_valid", _))), "应提示床没了");
+    assert_eq!(g.cmd.chat, [sim::text::Text::key("block.minecraft.spawn.not_valid")], "聊天栏里应提示床没了");
+    assert!(g.out.is_empty(), "不在快捷栏上方");
 }
 
 // vanilla-terrain / 玩家在世界出生点附近落地 / 出生点盖了房子

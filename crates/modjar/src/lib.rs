@@ -342,6 +342,29 @@ pub fn strip_bom(b: &[u8]) -> &[u8] {
     b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b)
 }
 
+static OFFICIAL: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+
+/// 记下官方 jar 在哪，启动时在装模组之前给一次，后面给的不算。模组补的原版内容（vanilla-extra-mobs design.md D3）从里面读数据。
+pub fn set_official(jar: Option<std::path::PathBuf>) {
+    let _ = OFFICIAL.set(jar);
+}
+
+/// 官方 jar 里的这几个文件，次序和 `names` 一样，没有的是 None。没有官方 jar、打不开时整个是 None。
+pub fn read_official(names: &[String]) -> Option<Vec<Option<Vec<u8>>>> {
+    let path = OFFICIAL.get()?.as_ref()?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
+    Some(
+        names
+            .iter()
+            .map(|n| {
+                let mut b = Vec::new();
+                z.by_name(n).ok()?.take(MAX_ENTRY + 1).read_to_end(&mut b).ok()?;
+                (b.len() as u64 <= MAX_ENTRY).then_some(b)
+            })
+            .collect(),
+    )
+}
+
 static GLOBAL: std::sync::OnceLock<Jars> = std::sync::OnceLock::new();
 
 /// 装上全局的模组 jar 表，只能一次；第二次返回错误。

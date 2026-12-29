@@ -180,7 +180,7 @@ fn opening(dir: &TempDir, ears: &UdpSocket) -> Opening {
         setup: WorldSetup::plain(),
         saves: Some(dir.0.clone()),
         dir_name: "World".into(),
-        new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, preset: "minecraft:flat".into(), settings: None },
+        new: Create { name: "World".into(), seed: 42, mode: GameMode::Creative, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None },
         extra_packs: Vec::new(),
         debug: None,
         place: Place::Last,
@@ -605,10 +605,10 @@ fn facing(r: &Rig, name: &'static str, held: Stack) -> [i32; 3] {
 fn 提示() {
     let mut r = Rig::new();
     r.with(|g, _| {
-        g.out.push(Out::Say("block.minecraft.set_spawn", Vec::new()));
+        g.out.push(Out::Say("block.minecraft.bed.no_sleep", Vec::new()));
         g.hands_on.note = Some(Text::translatable("rmc.test", &[]));
     });
-    r.wait("引擎的和模组的都到了", |r| ["block.minecraft.set_spawn", "rmc.test"].iter().all(|k| overlays(r).contains(&k.to_string())));
+    r.wait("引擎的和模组的都到了", |r| ["block.minecraft.bed.no_sleep", "rmc.test"].iter().all(|k| overlays(r).contains(&k.to_string())));
 
     // 手里的东西自己说的话
     r.with(|g, _| assert!(g.lv.game_rules.set(sim::gamerules::Rule::TNT_EXPLODES, 0)));

@@ -4,6 +4,7 @@
 //! 菜单自己只改 Options 和自己的输入框，其余的事（开世界、换窗口模式、放声音）以 Cmd 交给 main。
 
 pub mod area;
+mod debug;
 pub mod dialog;
 pub mod edit;
 pub mod packs;
@@ -28,7 +29,7 @@ use modapi::client::preset_editor::{EditScreen, EditWidget};
 use serde_json::Value;
 use sim::commands::Line;
 use sim::commands::dialog::{After, Dialogs};
-use sim::gamerules::Rule;
+use sim::gamerules::{Difficulty, Rule};
 use std::collections::HashMap;
 use std::sync::Arc;
 use ::game::world_options::WorldEdits;
@@ -66,8 +67,6 @@ pub enum Page {
     ResourcePacks,
     /// 问一句，是或否（ConfirmScreen）。
     Confirm,
-    /// 登录、选角色、退出（account-client）。
-    Account,
     /// 多人游戏的几页（multiplayer-screens）。
     Servers,
     Direct,
@@ -79,6 +78,10 @@ pub enum Page {
     ServerPack,
     /// 连上了，还没有接上世界。
     Joined,
+    /// 正在打开单人的世界（见 `loading.rs`）。
+    Loading,
+    /// F3 + F6（见 `debug.rs`）。
+    Debug,
     Disconnected,
     /// 对话框、它的提醒、要先问一句的、等回应的（开了多少刻），见 `dialog.rs`。
     Dialog,
@@ -126,12 +129,13 @@ impl Page {
             PackOptions => "minecraft:menu/shaderpack_options",
             ResourcePacks => "minecraft:menu/resource_packs",
             Confirm => "minecraft:menu/confirm",
-            Account => "minecraft:menu/account",
             Servers => "minecraft:menu/join_multiplayer",
             Direct => "minecraft:menu/direct_join_server",
             AddServer | EditServer => "minecraft:menu/manage_server",
             DeleteServer => "minecraft:menu/delete_server",
             Connecting | Joined => "minecraft:menu/connect",
+            Loading => "minecraft:menu/level_loading",
+            Debug => "minecraft:menu/debug_options",
             ServerPack => "minecraft:menu/server_resource_pack",
             Disconnected => "minecraft:menu/disconnected",
             Dialog => "minecraft:menu/dialog",
@@ -145,8 +149,8 @@ impl Page {
     pub fn parse(s: &str) -> Option<Self> {
         use Page::*;
         let all = [
-            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Account, Servers,
-            Direct, AddServer,
+            Title, Pause, Options, Video, Sound, Controls, Mouse, Keys, Access, Language, Skin, World, GameRules, Restrictions, Worlds, Create, Edit, Delete, Mods, PackOptions, ResourcePacks, Servers,
+            Direct, AddServer, Debug,
         ];
         all.into_iter().find(|p| format!("{p:?}").eq_ignore_ascii_case(s))
     }
@@ -162,12 +166,9 @@ pub enum Field {
     LangSearch,
     /// 游戏规则页的搜索框、一条整数规则的框。
     RuleSearch,
+    DebugSearch,
     Rule(Rule),
     PackSearch,
-    /// 登录页的三个框。
-    Address,
-    Email,
-    Password,
     /// 服务器的名字、地址。
     ServerName,
     ServerIp,
@@ -206,6 +207,8 @@ pub enum Do {
     Delete,
     Tab(u8),
     GameMode,
+    /// 新世界的难度。
+    Difficulty,
     /// “允许作弊”开关。
     Cheats,
     MapType,
@@ -213,6 +216,7 @@ pub enum Do {
     Preset(u8),
     Create,
     SaveName,
+    ResetIcon,
     OpenFolder,
     Backup,
     BackupFolder,
@@ -240,14 +244,6 @@ pub enum Do {
     PackFolder,
     /// 确认界面的"是"。
     Yes,
-    SignIn,
-    /// 不等了。
-    CancelSignIn,
-    /// 选第几个角色。
-    Profile(usize),
-    SignOut,
-    /// 用浏览器打开账号站。
-    AccountSite,
     /// 对话框的第几个按钮、输入、正文里的文字和物品；标题旁边的提醒按钮。
     Dialog(u16),
     DialogInput(u16),
@@ -274,6 +270,9 @@ pub enum Do {
     /// 取消连接、断开、看完断开的原因。
     LeaveServer,
     ForgetCertificate,
+    /// F3 里的一项换成什么；换成现成的一套。
+    DebugEntry(&'static str, crate::f3::Status),
+    DebugProfile(crate::f3::Profile),
 }
 
 /// 光影包选项的一格怎么画（Iris BaseOptionElementWidget、LinkElementWidget）。
@@ -354,6 +353,8 @@ struct Widget {
     list: bool,
     /// 滑块位置。
     value: f32,
+    /// 按钮上的字换个颜色；None 照平常的（能点白、不能点灰）。
+    ink: Option<u32>,
 }
 
 /// 测试里看一个控件（[`Menu::test_detail`]）。
@@ -408,6 +409,7 @@ pub struct NewWorld {
     pub creative: bool,
     /// 允许作弊（`LevelSettings.allowCommands`）。
     pub allow_commands: bool,
+    pub difficulty: Difficulty,
     /// 世界预设的 id。
     pub preset: String,
     /// 生成器的设置（预设自己的选项填的，earth-mod D4）；None = 用预设里的。
@@ -483,10 +485,6 @@ enum Drag {
     DialogArea(u16),
 }
 
-/// 账号服务器的地址、密码最长多少字。
-const ADDRESS_MAX: usize = 256;
-const PASSWORD_MAX: usize = 256;
-
 pub struct Menu {
     pub in_world: bool,
     pages: Vec<(Page, f32)>,
@@ -519,6 +517,8 @@ pub struct Menu {
     asking: Option<Asking>,
 
     worlds: Vec<save::Info>,
+    /// 和 `worlds` 一一对应的图标（PNG）；没有的画默认的。
+    icons: Vec<Option<Vec<u8>>>,
     selected: Option<usize>,
     search: Edit,
     name: Edit,
@@ -528,15 +528,15 @@ pub struct Menu {
     /// 选过的预设自己的选项（有编辑器的才有）；换走再换回来，填的还在。
     forms: HashMap<usize, Form>,
     creative: bool,
-    /// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
+    /// 新世界的难度。
+    difficulty: Difficulty,
+/// “允许作弊”开关；None = 没动过，跟着游戏模式（`WorldCreationUiState.isAllowCommands`）。
     cheats: Option<bool>,
     tab: u8,
     langs: Vec<(String, String)>,
     lang: usize,
     lang_search: Edit,
-    address: Edit,
-    email: Edit,
-    password: Edit,
+    debug_search: Edit,
     server_name: Edit,
     server_ip: Edit,
     /// 添加、编辑页上选的。
@@ -557,6 +557,8 @@ pub struct Menu {
     logo: String,
 
     /// 世界现在的样子，处理输入前由 main 填；不在世界里是 None。
+    /// 加载画面上的东西，main 每帧换。
+    pub loading: crate::loading::Screen,
     pub world: Option<::game::world_options::WorldOptions>,
     /// 世界选项页上攒着的改动。
     edits: Option<WorldEdits>,
@@ -636,6 +638,7 @@ impl Menu {
             pack_search: Edit::new("", 32),
             asking: None,
             worlds: Vec::new(),
+            icons: Vec::new(),
             selected: None,
             search: Edit::new("", 100),
             name: Edit::new("", 32),
@@ -643,14 +646,13 @@ impl Menu {
             preset: 0,
             forms: HashMap::new(),
             creative: false,
+            difficulty: Difficulty::default(),
             cheats: None,
             tab: 0,
             langs: Vec::new(),
             lang: 0,
             lang_search: Edit::new("", 50),
-            address: Edit::new("", ADDRESS_MAX),
-            email: Edit::new("", 100),
-            password: Edit::secret(PASSWORD_MAX),
+            debug_search: Edit::new("", 32),
             server_name: Edit::new("", servers::SERVER_NAME_MAX),
             server_ip: Edit::new("", servers::IP_MAX),
             server_packs: Default::default(),
@@ -662,6 +664,7 @@ impl Menu {
             message: Default::default(),
             splash: String::new(),
             logo: String::new(),
+            loading: Default::default(),
             world: None,
             edits: None,
             rules: None,
@@ -783,12 +786,6 @@ impl Menu {
             }
             Page::Sound => self.devices = audio::Audio::devices(),
             Page::Servers | Page::Direct | Page::AddServer | Page::EditServer => self.opening = Some(p),
-            Page::Account => {
-                let (address, email) = g.login.as_ref().map_or(("", ""), |l| (l.address.as_str(), l.username.as_str()));
-                (self.address, self.email) = (Edit::new(address, ADDRESS_MAX), Edit::new(email, 100));
-                self.password = Edit::secret(PASSWORD_MAX);
-                self.focus = Some(Do::Field(if address.is_empty() { Field::Address } else { Field::Password }));
-            }
             Page::Language => {
                 self.langs = g.languages();
                 self.lang = self.langs.iter().position(|l| l.0 == o.language).unwrap_or(0);
@@ -800,24 +797,12 @@ impl Menu {
         }
     }
 
-    /// 账号站的网页：登录着的是它自己说的首页，没登录是填的地址。只认网址，别的不交给系统打开。
-    fn account_site(&self, g: &Gui) -> Option<String> {
-        let l = g.login.as_ref()?;
-        let typed = || account::Api::at_root(&self.address.text()).ok().map(|a| a.root().to_owned());
-        let site = match l.server().filter(|_| l.account().is_some()) {
-            Some(s) => s.1.homepage.clone().unwrap_or_else(|| s.0.root().to_owned()),
-            None => l.account().map(|a| a.root().to_owned()).or_else(typed)?,
-        };
-        let known = site.starts_with("https://") || site.starts_with("http://");
-        (known && !site.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')).then_some(site)
-    }
-
     fn new_world(&mut self, g: &Gui, o: &Options) {
         self.name = Edit::new("", 32);
         self.seed = Edit::new("", 32);
         self.preset = 0;
         self.forms.clear();
-        (self.creative, self.cheats) = (false, None);
+        (self.creative, self.cheats, self.difficulty) = (false, None, Difficulty::default());
         self.open(Page::Create, g, o);
     }
 
@@ -849,9 +834,14 @@ impl Menu {
         }
     }
 
+    fn list_worlds(&mut self, root: &Path) {
+        self.worlds = save::list(root);
+        self.icons = self.worlds.iter().map(|w| crate::world_icon::read(&root.join(&w.dir))).collect();
+    }
+
     fn reload_worlds(&mut self) {
         let keep = self.selected.and_then(|i| self.worlds.get(i)).map(|w| w.dir.clone());
-        self.worlds = save::list(&crate::paths::saves());
+        self.list_worlds(&crate::paths::saves());
         self.selected = keep.and_then(|d| self.worlds.iter().position(|w| w.dir == d));
     }
 
@@ -860,6 +850,19 @@ impl Menu {
         if let Some(p) = self.pages.last_mut() {
             p.1 = (i as f32 * row + row / 2.0 - view / 2.0).max(0.0);
         }
+    }
+
+    /// 换成加载画面。
+    pub fn start_loading(&mut self) {
+        self.loading = Default::default();
+        self.pages.push((Page::Loading, 0.0));
+        (self.focus, self.drag) = (None, None);
+    }
+
+    /// 世界打不开：从加载画面退回原来那一页，说明原因。
+    pub fn failed_loading(&mut self, title: String, body: String) {
+        self.pages.retain(|p| p.0 != Page::Loading);
+        self.say(title, body);
     }
 
     /// 弹一页提示（打不开世界之类）。
@@ -916,12 +919,10 @@ impl Menu {
                 boxes.and_then(|b| b.iter_mut().find(|b| b.0 == id)).map(|b| &mut b.1).expect("这个输入框是按编辑器的控件摆的")
             }
             Field::LangSearch => &mut self.lang_search,
+            Field::DebugSearch => &mut self.debug_search,
             Field::RuleSearch => &mut self.rules.as_mut().expect("规则页开着").search,
             Field::Rule(r) => self.rules.as_mut().and_then(|p| p.edit(r)).expect("每条整数规则都有框"),
             Field::PackSearch => &mut self.pack_search,
-            Field::Address => &mut self.address,
-            Field::Email => &mut self.email,
-            Field::Password => &mut self.password,
             Field::ServerName => &mut self.server_name,
             Field::ServerIp => &mut self.server_ip,
             Field::Port => &mut self.port,
@@ -1007,7 +1008,7 @@ impl Menu {
     /// 测试用：打开世界列表，列的是 `root` 里的世界（不读用户的存档），选中目录名是 `dir` 的那个。
     #[cfg(test)]
     pub fn test_worlds(&mut self, root: &Path, dir: &str) {
-        self.worlds = save::list(root);
+        self.list_worlds(root);
         self.selected = Some(self.worlds.iter().position(|w| w.dir == dir).expect("列表里没有这个世界"));
         self.pages.push((Page::Worlds, 0.0));
         self.focus = None;
@@ -1339,7 +1340,7 @@ impl Menu {
 
     /// 输入框内容变了。
     fn edited(&mut self, f: Field) {
-        if matches!(f, Field::Search | Field::LangSearch | Field::RuleSearch) {
+        if matches!(f, Field::Search | Field::LangSearch | Field::RuleSearch | Field::DebugSearch) {
             self.set_scroll(0.0);
         }
         match (f, &mut self.rules) {
@@ -1516,11 +1517,6 @@ impl Menu {
                     // 搜索框里按回车没事做；起名字时回车 = 确定
                     Kind::Edit(Field::Name) if self.page() == Page::Create => self.press(g, o, Do::Create),
                     Kind::Edit(Field::Name) if !self.name.text().trim().is_empty() => self.press(g, o, Do::SaveName),
-                    Kind::Edit(Field::Address | Field::Email | Field::Password) => {
-                        if self.widgets.iter().any(|w| w.id == Do::SignIn && w.active) {
-                            self.press(g, o, Do::SignIn);
-                        }
-                    }
                     Kind::Edit(Field::ServerIp) => {
                         if let Some(id) = self.server_enter() {
                             self.press(g, o, id);
@@ -1614,8 +1610,9 @@ impl Menu {
         self.capture_mod = None;
         match self.page() {
             // 这几页 Esc 关不掉，照原版的 `shouldCloseOnEsc`；它们照连接的状态自己换页
-            Page::Title | Page::Connecting | Page::ServerPack | Page::Joined | Page::Disconnected => {}
-            Page::Pause => self.cmds.push(Cmd::Resume),
+            Page::Title | Page::Connecting | Page::ServerPack | Page::Joined | Page::Loading | Page::Disconnected => {}
+            // F3 + F6 是从游戏里直接打开的
+            Page::Pause | Page::Debug => self.cmds.push(Cmd::Resume),
             // 有没交的改动先问要不要丢（InWorldGameRulesScreen.onClose）
             Page::GameRules if self.rules_changed() => {
                 self.pages.push((Page::DiscardRules, 0.0));
@@ -1634,7 +1631,6 @@ impl Menu {
                         }
                     }
                     Page::Confirm => self.asking = None,
-                    Page::Account => self.password = Edit::secret(PASSWORD_MAX),
                     _ => {}
                 }
                 self.pages.pop();
@@ -1701,34 +1697,6 @@ impl Menu {
                 }
             }
             Do::Yes => self.agreed(g),
-            Do::SignIn => {
-                let password = account::Secret::new(self.password.text());
-                if let Some(l) = &mut g.login {
-                    l.sign_in(&self.address.text(), &self.email.text(), password);
-                }
-            }
-            Do::CancelSignIn => {
-                if let Some(l) = &mut g.login {
-                    l.cancel();
-                }
-            }
-            Do::Profile(i) => {
-                if let Some(l) = &mut g.login {
-                    l.choose(i);
-                }
-            }
-            Do::SignOut => {
-                if let Some(l) = &mut g.login {
-                    l.sign_out();
-                }
-                (self.address, self.email) = (Edit::new("", ADDRESS_MAX), Edit::new("", 100));
-                self.focus = Some(Do::Field(Field::Address));
-            }
-            Do::AccountSite => {
-                if let Some(url) = self.account_site(g) {
-                    self.cmds.push(Cmd::OpenUrl(url));
-                }
-            }
             Do::Server(_)
             | Do::Lan(_)
             | Do::JoinServer
@@ -1749,6 +1717,8 @@ impl Menu {
                 self.cmds.push(Cmd::Changed(op));
                 self.cmds.push(Cmd::Save);
             }
+            Do::DebugEntry(e, s) => g.f3.set(e, s),
+            Do::DebugProfile(p) => g.f3.choose(p),
             Do::Bind(a) => self.capture = Some(a),
             Do::ResetBind(a) => self.bind(o, a, a.def().default),
             Do::BindMod(i) => (self.capture_mod, self.capture_held) = (Some(i), None),
@@ -1781,6 +1751,7 @@ impl Menu {
                     self.seed = Edit::new(&w.seed.to_string(), 32);
                     self.creative = w.mode != "survival";
                     self.cheats = Some(w.allow_commands);
+                    self.difficulty = w.difficulty;
                     self.preset = world::generator::installed().presets().iter().position(|p| p.id.as_str() == w.preset).unwrap_or(0);
                     let settings = w.settings.clone();
                     self.forms.clear();
@@ -1805,6 +1776,8 @@ impl Menu {
                 self.focus = Some(id);
             }
             Do::GameMode => self.creative = !self.creative,
+            // 按着 Shift 往回换（CycleButton.onPress）
+            Do::Difficulty => self.difficulty = world_opts::step(&Difficulty::ALL, self.difficulty, shift),
             Do::Cheats => self.cheats = Some(!self.allow_commands()),
             Do::MapType => {
                 self.preset = (self.preset + 1) % world::generator::installed().presets().len();
@@ -1822,7 +1795,7 @@ impl Menu {
                 let name = if typed.is_empty() { g.tr("selectWorld.newWorld") } else { typed };
                 let dir = save::free_dir(root, &name);
                 let settings = self.form().and_then(|f| f.screen.settings());
-                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), preset: self.preset().id.as_str().into(), settings }) });
+                self.cmds.push(Cmd::Open { dir, new: Some(NewWorld { name, seed: save::seed_of(&self.seed.text()), creative: self.creative, allow_commands: self.allow_commands(), difficulty: self.difficulty, preset: self.preset().id.as_str().into(), settings }) });
             }
             Do::SaveName => {
                 if let Some(dir) = chosen {
@@ -1833,6 +1806,13 @@ impl Menu {
                     if let Err(e) = r {
                         self.say("改名失败".into(), e);
                     }
+                }
+            }
+            // 删掉，下次进这个世界再自动截（EditWorldScreen）
+            Do::ResetIcon => {
+                if let Some(dir) = chosen {
+                    let _ = std::fs::remove_file(crate::world_icon::path(&root.join(dir)));
+                    self.reload_worlds();
                 }
             }
             Do::OpenFolder => {
@@ -1889,6 +1869,9 @@ impl Menu {
             cv.alpha = ((ms - 0.5) * 2.0).clamp(0.0, 1.0);
         } else if let Some(r) = self.tex(g, "menu_background") {
             cv.tile(r, 0.0, 0.0, w, h, 32.0, 32.0, 0.0);
+        }
+        if page == Page::Loading {
+            self.loading.draw(g, cv);
         }
         if page == Page::Create {
             self.draw_tab_bar(g, cv);
@@ -2023,7 +2006,7 @@ impl Menu {
         let focused = self.focus == Some(wd.id) && wd.id != Do::None;
         let lit = hover || focused;
         let ty = y + ((h - 9.0) / 2.0).floor() + 1.0;
-        let color = if wd.active { 0xFFFF_FFFF } else { 0xFFA0_A0A0 };
+        let color = wd.ink.unwrap_or(if wd.active { 0xFFFF_FFFF } else { 0xFFA0_A0A0 });
         let button = |g: &mut Gui, cv: &mut Canvas| {
             let n = match (wd.active, lit) {
                 (false, _) => "widget/button_disabled",
@@ -2191,7 +2174,8 @@ impl Menu {
             outline(cv, r, focused);
         }
         let (cx, cy) = (x + 2.0, y + 2.0);
-        if let Some(s) = g.tex("misc/unknown_server") {
+        let icon = self.icons.get(i).and_then(|i| i.as_deref()).and_then(|png| g.server_icon(png));
+        if let Some(s) = icon.or_else(|| g.tex("misc/unknown_server")) {
             cv.blit(s, cx, cy, 32.0, 32.0);
         }
         let t = save::local_time(info.played);
@@ -2308,7 +2292,7 @@ mod scenario_resource_packs;
 mod tests {
     use super::*;
 
-    fn setup() -> (Gui, Options, Menu) {
+    pub(super) fn setup() -> (Gui, Options, Menu) {
         let mut g = Gui::new(None, None, "zh_cn");
         g.resize(1280, 720);
         let o = Options::default();
@@ -2346,6 +2330,28 @@ mod tests {
             m.key(&mut g, &mut o, KeyCode::Escape, None, false, false, false, &mut || None);
         }
         assert_eq!(m.page(), Page::Title);
+    }
+
+    // world-icon / 列表里的图标 / 重置图标
+    #[test]
+    fn reset_icon_needs_an_icon() {
+        let root = std::env::temp_dir().join(format!("rmc-test-{}-icon-list", std::process::id()));
+        let world = root.join("w");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("world.json"), "{}").unwrap();
+        let shot = gfx::Shot { width: 100, height: 100, rgb: vec![9; 100 * 100 * 3] };
+        crate::world_icon::write(&world, &shot).unwrap();
+        for has in [true, false] {
+            let (mut g, o, mut m) = setup();
+            m.test_worlds(&root, "w");
+            assert_eq!(m.icons.iter().map(Option::is_some).collect::<Vec<_>>(), [has]);
+            m.pages.push((Page::Edit, 0.0));
+            m.layout(&mut g, &o);
+            let button = m.widgets.iter().find(|w| w.id == Do::ResetIcon).expect("编辑页应有重置图标");
+            assert_eq!(button.active, has);
+            let _ = std::fs::remove_file(crate::world_icon::path(&world));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// 规格 far-view：远景没开时调不了多远；点开关当场报改动。

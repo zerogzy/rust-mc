@@ -204,7 +204,7 @@ impl Rig {
         let dir = TempDir::new();
         let WorldSetup { hooks, pools, .. } = WorldSetup::plain();
         let cfg = Config { dir: Some(dir.0.join("World")), jar: None, extra_packs: &[], hooks, debug: None };
-        let new = Create { name: "World".into(), seed: 42, mode, allow_commands: true, preset: "minecraft:flat".into(), settings: None };
+        let new = Create { name: "World".into(), seed: 42, mode, allow_commands: true, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None };
         let loaded = save::open(&dir.0, "World").unwrap_or_else(|e| panic!("打不开存档：{e}"));
         let prepared = session::prepare(&cfg, Some(loaded), &new, "World").unwrap_or_else(|e| panic!("建不了世界：{e}"));
         let mut w = StoreEdit::new(prepared.terrain.clone(), LOADED, pools);

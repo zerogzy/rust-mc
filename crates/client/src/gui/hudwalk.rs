@@ -37,8 +37,6 @@ pub struct Sleep {
     pub in_bed: bool,
     /// 躺了几刻，0 是没有遮罩。
     pub timer: u32,
-    /// 右上角的钟画第几张。
-    pub clock: usize,
 }
 
 /// 要不要照完整的层顺序画。
@@ -113,7 +111,7 @@ impl Gui {
         crosshair
     }
 
-    /// 睡着慢慢变黑，醒来 10 刻淡出（Hud.extractSleepOverlay）；躺着时还有钟和“起床”按钮。
+    /// 睡着慢慢变黑，醒来 10 刻淡出（Hud.extractSleepOverlay）；躺着时还有“起床”按钮。
     pub fn sleep_overlay(&mut self, cv: &mut Canvas, s: Sleep) {
         if s.timer == 0 {
             return;
@@ -123,10 +121,6 @@ impl Gui {
         let (w, h) = self.size;
         cv.fill(0.0, 0.0, w, h, ((220.0 * a) as u32) << 24 | 0x10_1020);
         if s.in_bed {
-            // 右上角的大钟（SleepGui）
-            if let Some(r) = self.tex(&format!("item/clock_{:02}", s.clock)) {
-                cv.blit(r, w - 80.0, 16.0, 64.0, 64.0);
-            }
             let s = self.tr("multiplayer.stopSleeping");
             self.button(cv, &s, [(w / 2.0).floor() - 100.0, h - 40.0, 200.0, 20.0]);
         }

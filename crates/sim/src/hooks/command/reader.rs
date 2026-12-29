@@ -64,6 +64,15 @@ impl Reader<'_> {
         }
     }
 
+    /// 玩家的名字，不用引号也能有中文等 ASCII 以外的字；ASCII 的照 [`Reader::read_string`]。
+    /// 原版不加引号时只认 ASCII，这里有意不同（用户 2026-12-29 定：名字可以有中文）。
+    pub fn read_name(&mut self) -> Result<String, CommandError> {
+        match self.peek() {
+            Some('"' | '\'') => self.read_string(),
+            _ => Ok(self.take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+') || !c.is_ascii() && !c.is_whitespace() && !c.is_control())),
+        }
+    }
+
     /// `readStringUntil`
     fn read_until(&mut self, end: char) -> Result<String, CommandError> {
         let mut out = String::new();

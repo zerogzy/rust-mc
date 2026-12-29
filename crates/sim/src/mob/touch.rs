@@ -41,12 +41,17 @@ impl Mobs {
         let h = held.unwrap_or("");
         // 刷怪蛋点在同类身上：生一只小的
         if Kind::of_spawn_egg(h) == Some(kind) {
-            m.set(flag::KEEP, true);
+            // `SpawnEggItem.spawnOffspringFromSpawnEgg`：没有小的的种类什么也不生
+            if super::types::get(kind).is_some_and(|t| !t.builder.class.can_be_baby) {
+                return Used::Pass;
+            }
+            let keep = !super::monster(kind);
+            m.set(flag::KEEP, keep || m.has(flag::KEEP));
             let (v, c) = (m.variant, m.color);
             self.spawn(kind, pos, true, false);
             let b = self.list.last_mut().unwrap();
             (b.variant, b.color) = (v, c);
-            b.set(flag::KEEP, true);
+            b.set(flag::KEEP, keep);
             return Used::Spend;
         }
         match self.touch_leash(i, h, env) {

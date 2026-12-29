@@ -248,6 +248,8 @@ pub struct Registry {
     covers: Vec<bool>,
     pub specials: Vec<Vec<SpecialQuad>>,
     pub items: Vec<Item>,
+    /// 前面这么多样是引擎自己的，后面的是模组注册的。
+    pub vanilla_items: usize,
     /// 建筑、染色、自然、功能、红石、工具、战斗、食物、原料。
     pub tabs: Vec<Vec<u16>>,
     // 按名字查的表用 `fast::Map`：规则、标签每次挖放都按名字查，SipHash 太慢；键只有注册过的名字，不怕碰撞攻击
@@ -512,6 +514,7 @@ fn load() -> Registry {
         only_first,
         covers,
         specials,
+        vanilla_items: items.len(),
         items,
         tabs,
         tags,

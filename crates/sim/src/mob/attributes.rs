@@ -161,7 +161,7 @@ impl Mob {
     /// 属性现在的值（`getAttributeValue`）。
     pub fn attribute_value(&self, a: Attribute) -> f64 {
         match self.attrs() {
-            Some(t) => t.value(a, self.default_base(a), 0.0, 1.0),
+            Some(t) => t.value(a, self.default_base(a), self.gear_bonus(a), 1.0),
             None => calculate_value(a, self.default_base(a), std::iter::empty()),
         }
     }
@@ -204,6 +204,11 @@ impl Mob {
     pub fn set_attribute_base(&mut self, a: Attribute, v: Option<f64>) {
         self.ext_mut().attrs.set_base(a, v);
         self.attribute_updated(a);
+    }
+
+    /// `AttributeInstance.getModifier`
+    pub fn get_modifier(&self, attribute: Attribute, id: Identifier) -> Option<AttributeModifier> {
+        self.ext.as_ref()?.attrs.modifier(attribute, id)
     }
 
     /// 加修饰符，同一个 id 的换掉（`addOrUpdateTransientModifier`、`addOrReplacePermanentModifier`）。

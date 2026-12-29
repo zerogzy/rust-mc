@@ -615,16 +615,17 @@ fn 床用不了() {
     assert!(!server.game().lv.is_night(), "前提：是白天");
     assert!(alice.overlays().is_empty() && bob.overlays().is_empty(), "前提：还没有提示");
 
-    // 第一次点是定重生点，提示的是另一句；再点才说睡不了
-    for key in ["block.minecraft.set_spawn", "block.minecraft.bed.no_sleep"] {
+    // 每次点都在快捷栏上方说睡不了；第一次点还定了重生点，那句进聊天栏，再点就不说了
+    for chat in [vec![Some("block.minecraft.set_spawn")], vec![]] {
         alice.c.replica.chat.titles.clear();
         alice.click(head);
-        alice.wait(&mut server, key, |_, g| !g.overlays().is_empty());
+        alice.wait(&mut server, "睡不了的提示", |_, g| !g.overlays().is_empty());
         let got = alice.overlays();
-        assert_eq!(got.iter().map(Component::key).collect::<Vec<_>>(), [Some(key)], "{got:?}");
+        assert_eq!(got.iter().map(Component::key).collect::<Vec<_>>(), [Some("block.minecraft.bed.no_sleep")], "{got:?}");
+        let [a, b] = fence(&mut server, &mut alice, &mut bob);
+        assert_eq!(a.iter().map(Component::key).collect::<Vec<_>>(), chat, "聊天栏：{a:?}");
+        assert!(b.is_empty(), "别人的聊天栏里没有：{b:?}");
     }
-    let [a, _] = fence(&mut server, &mut alice, &mut bob);
-    assert!(a.is_empty(), "不进聊天栏：{a:?}");
     assert_eq!(bob.overlays(), [], "别人收不到");
 }
 
