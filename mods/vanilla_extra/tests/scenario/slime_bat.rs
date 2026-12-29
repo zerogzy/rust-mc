@@ -1,7 +1,7 @@
 //! 场景测试：vanilla-extra-slime-bat（specs/vanilla-extra-slime-bat/spec.md），不读官方 jar 的。
 
 use crate::vanilla_extra::{finalized, kind, put, scene};
-use modapi::{Attribute, DVec3, Difficulty, Effect, IVec3};
+use modapi::{Attribute, DVec3, Difficulty, Effect, IVec3, MobEffectInstance};
 use modtest::sim;
 use modtest::{Game, RulesDir};
 use sim::level::View;
@@ -133,7 +133,7 @@ fn big_slimes_split() {
     for i in 0..60 {
         let id = sized(&mut g, 4, 8.0);
         if i == 0 {
-            g.mobs.get_mut(id).unwrap().add_effect(Effect::Speed, 1000, 1);
+            g.mobs.get_mut(id).unwrap().effects.push(MobEffectInstance::new(Effect::Speed, 1000, 1));
         }
         let small = burst(&mut g, id);
         for m in &small {
@@ -226,7 +226,6 @@ fn born(name: &str, category: &str, clock: i64, swamp: bool, n: u32, land: impl 
     m.use_biome_spawns(Arc::new(BiomeSpawns::build(&biomes, &SpawnModifiers::default(), types::all())));
     m.set_sky_darken(11);
     m.world.difficulty = Difficulty::Normal;
-    m.world.clock = clock;
     for _ in 0..n {
         m.tick(&w, &env);
     }
