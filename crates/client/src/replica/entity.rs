@@ -42,7 +42,7 @@ pub(super) enum Beat {
     Apart,
 }
 
-/// 至少攒到这么多步才丢掉追上去。和原版客户端三刻的插值一样长。
+/// 一份包一步的（单人），攒到这么多步才放快。和原版生物的更新间隔一样长。
 const CUSHION: usize = 3;
 
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
@@ -55,6 +55,11 @@ pub(super) struct Body {
     pub(super) fresh: bool,
     /// 收到了还没放的，一刻放一步：服务端隔几刻才发一次，动作要照每一刻的位置算（openspec 变更 interest-management D2）。
     path: VecDeque<(DVec3, [f32; 2], bool)>,
+    /// `path` 的头一步从哪走起、下一刻走到它的几分之几（超过 1 的走进后面几步），一刻走几步
+    /// （`SteppedInterpolationHandler` 的 `lastStepPosRot`、`currentStepTicks`、`interpolationSpeed`）。
+    from: (DVec3, [f32; 2]),
+    along: f32,
+    speed: f32,
     /// 一个包最多带过几步，就是服务端隔几刻发一次。
     span: usize,
     /// 头往哪转、还要几刻转到（`LivingEntity.lerpHeadTo`）。
@@ -63,7 +68,7 @@ pub(super) struct Body {
 
 impl Body {
     fn new(pos: DVec3, turn: [f32; 3], on_ground: bool) -> Body {
-        Body { pos, turn, on_ground, fresh: true, path: VecDeque::new(), span: 1, head: (turn[1], 0) }
+        Body { pos, turn, on_ground, fresh: true, path: VecDeque::new(), from: (pos, [turn[0], turn[2]]), along: 1.0, speed: 1.0, span: 1, head: (turn[1], 0) }
     }
 
     /// 收到一段路。朝向只有走完时的，中间几步匀着转。
@@ -77,6 +82,9 @@ impl Body {
             PositionPath::Stepped(s) => s,
         };
         self.span = self.span.max(steps.len());
+        if self.path.is_empty() {
+            (self.from, self.along, self.speed) = ((self.pos, [self.turn[0], self.turn[2]]), 1.0, 1.0);
+        }
         let [y, x] = self.path.back().map_or([self.turn[0], self.turn[2]], |s| s.1);
         for (i, s) in steps.iter().enumerate() {
             // 最后一步用原数，不留舍入误差
@@ -99,9 +107,33 @@ impl Body {
         self.head = (y, self.span);
     }
 
+    /// 走一刻（`SteppedInterpolationHandler.doInterpolate`）。攒着的不超过一个间隔时一刻正好一步；服务端的包晚到、几份一起来，
+    /// 就放快一点追上，不跳过中间的位置。
     fn walk(&mut self) {
-        if let Some((pos, [y, x], on_ground)) = self.path.pop_front() {
-            (self.pos, self.turn[0], self.turn[2], self.on_ground) = (pos, y, x, on_ground);
+        if !self.path.is_empty() {
+            while self.along >= 1.0
+                && let Some((pos, turn, on_ground)) = self.path.pop_front()
+            {
+                self.along -= 1.0;
+                self.from = (pos, turn);
+                (self.pos, [self.turn[0], self.turn[2]], self.on_ground) = (pos, turn, on_ground);
+            }
+            if self.along > 0.0
+                && let Some((pos, [y, x], _)) = self.path.front()
+            {
+                let (at, [y0, x0]) = self.from;
+                self.pos = at.lerp(*pos, self.along as f64);
+                (self.turn[0], self.turn[2]) = (y0 + wrap(y - y0) * self.along, x0 + (x - x0) * self.along);
+            }
+            // `InterpolationData.advance`
+            let (left, every) = (self.path.len() as f32 + 1.0 - self.along, if self.span == 1 { CUSHION } else { self.span } as f32);
+            self.speed += ((left / every).max(1.0) - self.speed) / every;
+            if self.speed >= left {
+                self.speed = 1.0;
+                self.along += left;
+            } else {
+                self.along += self.speed;
+            }
         }
         let (to, left) = &mut self.head;
         match *left {
@@ -126,11 +158,6 @@ impl Body {
         if self.fresh || (beat == Beat::Patch && self.span == 1) {
             self.finish();
         } else if beat == Beat::Tick {
-            // 落下两个间隔了，追到只剩一个。一份包一步的（单人），服务端晚两刻就会一起来三份：留着一刻走一步，
-            // 垫着下一次晚；不留就是停两刻再跳三步
-            if self.path.len() > (self.span * 2).max(CUSHION) {
-                self.path.drain(..self.path.len() - self.span);
-            }
             self.walk();
         }
     }

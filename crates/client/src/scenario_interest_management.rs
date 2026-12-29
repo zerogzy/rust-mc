@@ -258,6 +258,25 @@ fn 走着的牛() {
     assert_eq!(syncs.iter().sum::<usize>(), 60, "一刻一步，一步不少");
 }
 
+// interest-management / 隔几刻发一次位置 / 几份一起到
+#[test]
+fn 几份一起到() {
+    let mut s = stage(6);
+    let id = cow(&mut s, 3.0);
+    tick(&mut s);
+    // 服务端走 9 刻，这边一刻也没走
+    for t in 1..=9 {
+        real(&mut s, id).pos = at(3.0 + t as f64 * 0.1);
+        s.server.send(&mut s.game);
+    }
+    // `SteppedInterpolationHandler` 每刻放到第几步：剩下的除以间隔是要的快慢，每刻靠近它三分之一
+    for (t, step) in [1.0, 2.6667, 4.5926, 6.4774, 8.1253, 9.0, 9.0].into_iter().enumerate() {
+        tick(&mut s);
+        let x = s.clients[0].replica.entities.mob(id).unwrap().pos.x;
+        assert!((x - 3.0 - step * 0.1).abs() < 2e-4, "第 {t} 刻走到第 {} 步，应是 {step}", (x - 3.0) * 10.0);
+    }
+}
+
 // interest-management / 隔几刻发一次位置 / 挨打马上看见
 #[test]
 fn 挨打马上看见() {
