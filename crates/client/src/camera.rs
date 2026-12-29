@@ -406,7 +406,8 @@ impl Controller {
         let ready = if self.local.remote {
             self.news();
             self.place();
-            self.replica.position.placed && w.open(self.game.player.pos)
+            let pos = self.game.player.pos;
+            self.replica.position.placed && w.open(pos) && !self.local.beside.as_ref().is_some_and(|b| b.landing(pos))
         } else {
             self.game.ready(w)
         };
