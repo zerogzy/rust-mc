@@ -104,7 +104,9 @@ fn centered(g: &mut Gui, cv: &mut Canvas, (s, color): &(String, Option<u32>), k:
     }
     let scale = cv.scale;
     cv.scale = scale * k;
-    let x = at[0] / k - (g.coded_width(s) / 2.0).floor();
+    let w = g.coded_width(s);
+    let x = at[0] / k - (w / 2.0).floor();
+    g.backdrop(cv, x, at[1] / k + y, w, a);
     g.coded(cv, s, x, at[1] / k + y, a << 24 | color.unwrap_or(0xFF_FFFF), true);
     cv.scale = scale;
 }

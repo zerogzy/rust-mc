@@ -80,6 +80,11 @@ impl Single {
         s
     }
 
+    /// 服务端那边几格区块以内在走。
+    fn walks(&self) -> i32 {
+        self.beside().on_server(|g, _| g.sim_radius).unwrap()
+    }
+
     fn beside(&self) -> &Beside {
         self.c.local.beside.as_ref().unwrap()
     }
@@ -161,6 +166,21 @@ fn 挖一格() {
     assert_eq!(s.st.block(p.x, p.y, p.z), Some(world::AIR), "不等服务端，当场就没了");
     s.wait("服务端办了、确认了", |s| s.there(at) == Some(world::AIR) && s.c.replica.chunk.pending.is_empty());
     assert_eq!(s.st.block(p.x, p.y, p.z), Some(world::AIR), "确认以后还是没有");
+}
+
+// 设置页的模拟距离（原版 `simulationDistance`）：服务端照它走，不超过渲染距离；主手也传得过去
+#[test]
+fn 模拟距离和主手() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    for (view, sim, walks) in [(12, 5, 5), (12, 12, 12), (4, 12, 4)] {
+        s.beside().set_view(view, sim, 0);
+        assert_eq!(s.walks(), walks, "渲染距离 {view}、模拟距离 {sim}");
+    }
+    for (main_hand, left) in [(crate::options::MainHand::Left, true), (crate::options::MainHand::Right, false)] {
+        s.c.apply_options(&crate::options::Options { main_hand, ..Default::default() });
+        s.wait("服务端知道换了手", |s| s.beside().on_server(|g, _| g.player.left_handed) == Some(left));
+    }
 }
 
 // integrated-server / 两刻之间办包 / 没确认的格子：同一列别处变了，自己刚改的还在；服务端说的记着

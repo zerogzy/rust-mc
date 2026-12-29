@@ -84,8 +84,9 @@ impl Beside {
         self.extras.try_iter().collect()
     }
 
-    pub fn set_view(&self, view: i32, far: i32) {
-        self.server.set_view(view, sim_radius(view), far);
+    /// `sim` = 设置里的模拟距离。
+    pub fn set_view(&self, view: i32, sim: i32, far: i32) {
+        self.server.set_view(view, view.min(sim), far);
     }
 
     /// 在服务端的线程上跑一段，等结果。平常的一帧里不许调，`scenario_beside.rs` 扫源码守着。
@@ -155,10 +156,6 @@ impl PanelWorld {
             }
         })
     }
-}
-
-fn sim_radius(view: i32) -> i32 {
-    view.min(10)
 }
 
 /// 收包，等到知道自己是谁、在哪。
@@ -395,7 +392,7 @@ impl App {
             },
             time: self.args.time.or((created && new.is_none()).then_some(3000.0)),
             view: self.view,
-            sim_radius: sim_radius(self.view),
+            sim_radius: self.view.min(self.options.simulation_distance),
             // 不问 `lod_reach`：手里的 `lod` 还是上一个世界的
             far: if self.lod_levels == 0 { 0 } else { world::lod::radius(((self.view - 1) * 16) as f32, self.lod_levels) as i32 },
             me,
@@ -422,6 +419,8 @@ impl App {
         o.lod = LodStreamer::new(terrain.clone(), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());
         o.terrain = terrain;
         o.camera.join(connection, replica);
+        // 服务端开世界时不知道房主的设置，连上了告诉它：别人看得到他的主手
+        o.camera.apply_options(&self.options);
         // 界面和暂停看它现在开没开放
         o.camera.game.lan.host = Some(Box::new(lan));
         o.camera.local.beside = Some(Beside::new(server, extras));

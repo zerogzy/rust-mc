@@ -76,7 +76,7 @@ fn aim_sky(r: &mut Rig) {
 
 /// 到现在为止挥了几次手（界面事件里的，加上命令交出的）。
 fn swings(r: &Rig) -> usize {
-    r.it.hands.events.iter().filter(|e| matches!(e, Ui::Swing)).count() + r.lv.events.iter().filter(|e| matches!(e, Ev::Swing { .. })).count()
+    r.it.hands.events.iter().filter(|e| matches!(e, Ui::Swing | Ui::SwingOff)).count() + r.lv.events.iter().filter(|e| matches!(e, Ev::Swing { .. })).count()
 }
 
 /// 到现在为止世界里响过的 `entity.item.break`，各在哪。
@@ -248,6 +248,8 @@ fn pass_goes_to_offhand() {
         assert_eq!(action_calls(), ["shrugger.use_item"], "shrugger 的 use_item 应被调一次");
         assert_eq!(what(r.inv.offhand), Some(("stick", 1)), "副手应变成木棍");
         assert_eq!(what(hand(&r)), Some(("rmc_test_a:shrugger", 1)), "主手不应变");
+        let moved: Vec<&Ui> = r.it.hands.events.iter().filter(|e| matches!(e, Ui::Swing | Ui::SwingOff | Ui::ItemUsed | Ui::ItemUsedOff)).collect();
+        assert!(matches!(moved[..], [Ui::SwingOff, Ui::ItemUsedOff]), "动的是副手：{moved:?}");
     });
 }
 

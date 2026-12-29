@@ -171,7 +171,8 @@ impl Seen {
         if e.swings != p.swings.0 {
             e.swings = p.swings.0;
             let animation = SwingAnimation { ty: SwingAnimationType::Whack, duration: p.swings.1 as i32 };
-            let _ = to.send(ClientboundSwingAnimation { entity_id: id, hand: InteractionHand::MainHand, animation });
+            let hand = if p.swings.2 { InteractionHand::OffHand } else { InteractionHand::MainHand };
+            let _ = to.send(ClientboundSwingAnimation { entity_id: id, hand, animation });
         }
     }
 }

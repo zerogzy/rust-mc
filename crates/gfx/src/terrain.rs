@@ -197,6 +197,8 @@ pub struct FrameInput {
     pub cover: (std::sync::Arc<Vec<u32>>, u64),
     /// 有的地方该画的那级还没到，要查 cover。
     pub gaps: bool,
+    /// 平滑光照；关掉时每个面一个亮度，没有环境光遮蔽。
+    pub smooth_lighting: bool,
     /// 实体顶点（相对相机）。
     pub entities: Vec<crate::entity::EntityVertex>,
     /// 动物。
@@ -376,6 +378,8 @@ pub struct Terrain {
     clear: bool,
     /// 下一帧先删掉全部网格，光照留着（换资源包）。
     clear_meshes: bool,
+    /// 方块贴图最远用到第几级 mip（设置里的）。
+    mip_levels: u32,
 }
 
 fn spirv(bytes: &[u8]) -> Vec<u32> {
@@ -652,13 +656,27 @@ impl Terrain {
                 stats: TerrainStats::default(),
                 clear: false,
                 clear_meshes: false,
+                mip_levels: u32::MAX,
             })
         }
     }
 
+    /// 方块贴图最远用到第几级 mip，换资源包以后也照它。调用前 GPU 必须空闲。
+    pub fn set_mip_levels(&mut self, gpu: &Gpu, levels: u32) -> Result<(), vk::Result> {
+        self.textures.limit_mips(gpu, levels)?;
+        self.mip_levels = levels;
+        let si = [vk::DescriptorImageInfo { sampler: self.textures.sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
+        for set in self.sets.into_iter().chain(self.glass_sets) {
+            let w = vk::WriteDescriptorSet::default().dst_set(set).dst_binding(9).descriptor_type(vk::DescriptorType::SAMPLER).image_info(&si);
+            unsafe { gpu.device.update_descriptor_sets(&[w], &[]) };
+        }
+        Ok(())
+    }
+
     /// 换资源包：换掉贴图、材质、四边形，删掉全部网格（里面记的是旧编号），光照留着。调用前 GPU 必须空闲。
     pub fn set_assets(&mut self, gpu: &Gpu, assets: &TerrainAssets) -> Result<(), vk::Result> {
-        let new = Surfaces::new(gpu, &self.staging, assets)?;
+        let mut new = Surfaces::new(gpu, &self.staging, assets)?;
+        new.textures.limit_mips(gpu, self.mip_levels)?;
         let old = Surfaces {
             materials: std::mem::replace(&mut self.materials, new.materials),
             quads: std::mem::replace(&mut self.quads, new.quads),
@@ -1284,7 +1302,7 @@ impl Terrain {
             cull_block: cull_cam.block.extend(0).to_array(),
             cull_frac: cull_cam.frac.extend(0.0).to_array(),
             hiz_size: [size.hiz.extent.width as f32, size.hiz.extent.height as f32, size.hiz.mips as f32, 0.0],
-            params: [self.slot_high, MAX_DRAWS, occlusion as u32 | (input.gaps as u32) << 1 | (swap.is_some() as u32) << 2, input.lod_levels],
+            params: [self.slot_high, MAX_DRAWS, occlusion as u32 | (input.gaps as u32) << 1 | (swap.is_some() as u32) << 2 | (!input.smooth_lighting as u32) << 3, input.lod_levels],
             sky: [input.sky[0], input.sky[1], input.sky[2], 0.0],
             radii: [
                 [input.lod_radii[0], input.lod_radii[1], input.lod_radii[2], input.lod_radii[3]],
