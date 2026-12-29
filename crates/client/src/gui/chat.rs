@@ -28,6 +28,8 @@ pub struct Chat {
     /// 发过的（上下键翻）。
     sent: Vec<String>,
     pub open: Option<Typing>,
+    /// 打到一半被别的界面顶掉的那句（`latestDraft`）。
+    draft: Option<String>,
     /// 聊天栏往上翻了几行（滚轮）。
     scroll: usize,
 }
@@ -102,6 +104,23 @@ impl Chat {
         self.scroll = 0;
     }
 
+    /// 按聊天键、指令键打开：有草稿就填回来，指令键只要 `/` 开头的（`ChatComponent.createScreen`）。
+    pub fn start_by_key(&mut self, command: bool, names: &dyn Fn(&str) -> Vec<String>) {
+        let draft = self.draft.clone().filter(|d| !command || d.starts_with('/'));
+        self.start(draft.as_deref().unwrap_or(if command { "/" } else { "" }), names);
+        if let Some(t) = &mut self.open {
+            t.edit.draft = draft.is_some();
+        }
+    }
+
+    /// 被别的界面顶掉：没发出去的留作草稿（`ChatScreen.removed`，INTERRUPTED）。返回原来开没开着。
+    pub fn interrupt(&mut self) -> bool {
+        let Some(t) = self.open.take() else { return false };
+        self.draft = Some(t.edit.text()).filter(|s| !s.trim().is_empty());
+        self.scroll = 0;
+        true
+    }
+
     /// 服务端回答了补全：重算候选。正用 Tab 换着的不动。
     pub fn refresh(&mut self, names: &dyn Fn(&str) -> Vec<String>) {
         if let Some(t) = self.open.as_mut().filter(|t| !t.cycling) {
@@ -114,12 +133,19 @@ impl Chat {
         let Some(t) = &mut self.open else { return Said::Nothing };
         match code {
             KeyCode::Escape => {
-                self.open = None;
+                (self.open, self.draft) = (None, None);
                 return Said::Close;
+            }
+            KeyCode::Backspace if t.edit.draft => {
+                t.edit = Edit::new("", 256);
+                t.edit.focus();
+                t.cycling = false;
+                hint(t, names);
+                return Said::Nothing;
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 let s = t.edit.text().trim().to_string();
-                self.open = None;
+                (self.open, self.draft) = (None, None);
                 if s.is_empty() {
                     return Said::Close;
                 }
@@ -178,7 +204,7 @@ impl Chat {
         }
         let r = t.edit.key(code, text, shift, ctrl, paste);
         if matches!(r, Reply::Changed | Reply::Cut(_)) {
-            t.cycling = false;
+            (t.cycling, t.edit.draft) = (false, false);
             hint(t, names);
         }
         match r {
@@ -191,7 +217,7 @@ impl Chat {
         if let Some(t) = &mut self.open {
             t.edit.preedit.clear();
             t.edit.insert(s);
-            t.cycling = false;
+            (t.cycling, t.edit.draft) = (false, false);
             hint(t, names);
         }
     }
@@ -308,6 +334,65 @@ mod tests {
         c.clear();
         c.fold(5.0, &mut every(5));
         assert!(c.rows.is_empty());
+    }
+
+    fn press(c: &mut Chat, code: KeyCode, text: Option<&str>) -> Said {
+        c.key(code, text, false, false, &mut || None, &|_| Vec::new())
+    }
+
+    /// 打了 `text` 以后被死亡界面顶掉。
+    fn interrupted(text: &str) -> Chat {
+        let mut c = Chat::default();
+        c.start_by_key(false, &|_| Vec::new());
+        c.ime(text, &|_| Vec::new());
+        assert!(c.interrupt() && c.open.is_none(), "应关掉");
+        assert!(!c.interrupt(), "已经关了");
+        c
+    }
+
+    /// 按键打开以后框里的字，和是不是草稿的样子。
+    fn reopened(c: &mut Chat, command: bool) -> (String, bool) {
+        c.start_by_key(command, &|_| Vec::new());
+        let e = &c.open.as_ref().unwrap().edit;
+        (e.text(), e.draft)
+    }
+
+    // commands-chat / 死的时候聊天框让给死亡界面 / 打字时死了（留草稿那半）；指令键只要指令草稿
+    #[test]
+    fn an_interrupted_line_comes_back() {
+        let mut c = interrupted("hello");
+        assert_eq!(reopened(&mut c, true), ("/".into(), false));
+        let mut c = interrupted("hello");
+        assert_eq!(reopened(&mut c, false), ("hello".into(), true));
+        // 没动过又被顶掉，还在
+        assert!(c.interrupt());
+        assert_eq!(reopened(&mut c, false), ("hello".into(), true));
+        // 移光标不算改；打一个字就不是草稿的样子了
+        press(&mut c, KeyCode::ArrowLeft, None);
+        assert!(c.open.as_ref().unwrap().edit.draft);
+        press(&mut c, KeyCode::KeyA, Some("a"));
+        let e = &c.open.as_ref().unwrap().edit;
+        assert_eq!((e.text(), e.draft), ("hellao".into(), false));
+
+        let mut c = interrupted("/time set");
+        assert_eq!(reopened(&mut c, true), ("/time set".into(), true));
+        press(&mut c, KeyCode::Backspace, None);
+        let e = &c.open.as_ref().unwrap().edit;
+        assert_eq!((e.text(), e.draft), (String::new(), false), "退格清掉整句");
+
+        assert_eq!(reopened(&mut interrupted("  "), false), (String::new(), false), "空白的不留");
+    }
+
+    // commands-chat / 死的时候聊天框让给死亡界面 / 草稿什么时候没了
+    #[test]
+    fn closing_or_sending_drops_the_draft() {
+        for code in [KeyCode::Escape, KeyCode::Enter] {
+            let mut c = interrupted("hello");
+            assert_eq!(reopened(&mut c, false).0, "hello");
+            let said = press(&mut c, code, None);
+            assert!(matches!(said, Said::Close) == (code == KeyCode::Escape));
+            assert_eq!(reopened(&mut c, false), (String::new(), false), "{code:?}");
+        }
     }
 
     // 补充：折完最多留 100 行，留新的
