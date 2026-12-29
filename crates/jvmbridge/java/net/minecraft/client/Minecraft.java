@@ -31,6 +31,7 @@ public class Minecraft extends ReentrantBlockableEventLoop<Runnable> {
         return true;
     }
 
+    @Extra
     @Override
     protected void rmcQueued() {
         Threads.queued(true);

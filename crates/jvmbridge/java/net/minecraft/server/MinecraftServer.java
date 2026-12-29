@@ -76,6 +76,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     @Override
     public void executeIfPossible(Runnable command) {
         if (this.isStopped()) {
+    @Extra
             throw new RejectedExecutionException("Server already shutting down");
         }
         super.executeIfPossible(command);
