@@ -31,6 +31,20 @@ pub struct Gaze {
     pub turn: (f32, f32),
 }
 
+/// 一批包收完是在什么时候。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Beat {
+    /// 走完了一刻。
+    Tick,
+    /// 两刻之间，服务端和这边在同一条线程上：是补发的，当场放。
+    Patch,
+    /// 两刻之间，服务端按自己的钟走：到的就是它走的一刻，留到这边下一刻放，动作才算得出来。
+    Apart,
+}
+
+/// 至少攒到这么多步才丢掉追上去。和原版客户端三刻的插值一样长。
+const CUSHION: usize = 3;
+
 /// 收到的、还没放进实体里的位置。一刻的包收齐了再放（[`Entities::settle`]）：动作要照这一刻的全部状态算。
 pub(super) struct Body {
     pub(super) pos: DVec3,
@@ -107,13 +121,14 @@ impl Body {
         }
     }
 
-    /// 一批包收完，放出这一刻该在的地方。两刻之间补发的当场放，隔几刻发一次的等下一刻。
-    pub(super) fn settle(&mut self, ticked: bool) {
-        if self.fresh || (!ticked && self.span == 1) {
+    /// 一批包收完，放出这一刻该在的地方。两刻之间补发的当场放（[`Beat::Patch`]），别的等下一刻。
+    pub(super) fn settle(&mut self, beat: Beat) {
+        if self.fresh || (beat == Beat::Patch && self.span == 1) {
             self.finish();
-        } else if ticked {
-            // 落下两个间隔了，追到只剩一个
-            if self.path.len() > self.span * 2 {
+        } else if beat == Beat::Tick {
+            // 落下两个间隔了，追到只剩一个。一份包一步的（单人），服务端晚两刻就会一起来三份：留着一刻走一步，
+            // 垫着下一次晚；不留就是停两刻再跳三步
+            if self.path.len() > (self.span * 2).max(CUSHION) {
                 self.path.drain(..self.path.len() - self.span);
             }
             self.walk();
@@ -301,13 +316,23 @@ impl Entities {
 
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
-        self.people.settle(ticked);
+        self.place(if ticked { Beat::Tick } else { Beat::Patch });
+    }
+
+    /// 两刻之间一批包收完，服务端按自己的钟走（在自己的线程上，或者在网络那头）。
+    pub fn settle_apart(&mut self) {
+        self.place(Beat::Apart);
+    }
+
+    fn place(&mut self, beat: Beat) {
+        let ticked = beat == Beat::Tick;
+        self.people.settle(beat);
         // 一刻里可能没收到新的，也可能一下收到两刻。头一次收到、换了一群从头数时没有上一刻
         let from = if ticked { self.span[1] } else { self.span[0] };
         self.span = [if from == 0 || from > self.tick { self.tick } else { from }, self.tick];
         for ((m, b), items) in self.mobs.of.iter_mut().zip(&mut self.mobs.bodies).zip(&self.mobs.states) {
             m.show(items);
-            b.settle(ticked);
+            b.settle(beat);
             // 自己驾驶的照自己算的
             let own = self.mounts.driving.as_ref().filter(|d| d.id == m.id);
             let (pos, on_ground) = own.map_or((b.pos, b.on_ground), |d| (d.pos, d.on_ground));
@@ -320,6 +345,9 @@ impl Entities {
                 m.old = m.pos;
             }
             [m.yaw, m.head, m.pitch] = own.map_or(b.turn, |d| [d.yaw, d.head, b.turn[2]]);
+            if ticked {
+                m.hold_head();
+            }
             b.fresh = false;
         }
         // 骑着的跟着坐骑，不照自己收到的位置，两者插值才不错开
@@ -334,7 +362,7 @@ impl Entities {
             if s.glide.on && !b.waiting() {
                 s.glide.rest(ticked, d.pos, &mut d.old);
             } else {
-                (d.old, d.pos) = step(d.old, d.pos, b, ticked);
+                (d.old, d.pos) = step(d.old, d.pos, b, beat);
                 d.on_ground = b.on_ground;
             }
         }
@@ -342,7 +370,7 @@ impl Entities {
             if glide.on && !b.waiting() {
                 glide.rest(ticked, s.pos, &mut s.old);
             } else {
-                (s.old, s.pos) = step(s.old, s.pos, b, ticked);
+                (s.old, s.pos) = step(s.old, s.pos, b, beat);
             }
         }
     }
@@ -510,9 +538,9 @@ impl Entities {
 }
 
 /// 掉落物、飞着的东西走一刻：(上一刻, 现在) 的位置。
-fn step(old: DVec3, pos: DVec3, b: &mut Body, ticked: bool) -> (DVec3, DVec3) {
-    b.settle(ticked);
-    match (std::mem::take(&mut b.fresh), ticked) {
+fn step(old: DVec3, pos: DVec3, b: &mut Body, beat: Beat) -> (DVec3, DVec3) {
+    b.settle(beat);
+    match (std::mem::take(&mut b.fresh), beat == Beat::Tick) {
         (true, _) => (b.pos, b.pos),
         (_, true) => (pos, b.pos),
         (_, false) => (old, b.pos),
