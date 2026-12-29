@@ -6,7 +6,8 @@
 
 use modapi::{
     Attribute, AttributeModifier, AttributeSupplier, Cause, DVec3, EntityClass, EntityFields, EntityKey, EntityRef, EntityTypeBuilder, EntityView, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap, IVec3, Identifier, MeleeAttackGoal,
-    MobCategory, ModifierOperation, NearestAttackableTargetGoal, Operation, Registrar, Sounds, SpawnPlacementType, Stack, serde_json::Value,
+    MobCategory, ModifierOperation, NearestAttackableTargetGoal, Operation, Registrar, Sounds, SpawnPlacementType, Stack,
+    serde_json::{self, Value},
 };
 
 const SOUNDS: Sounds = Sounds { ambient: "minecraft:entity.enderman.ambient", baby_ambient: "", hurt: "minecraft:entity.enderman.hurt", death: "minecraft:entity.enderman.death" };
@@ -362,6 +363,27 @@ fn state_of(name: &str) -> Option<modapi::BlockId> {
     modapi::reg().parse(name).filter(|&id| id != modapi::AIR && modapi::reg().as_block(id).is_some())
 }
 
+/// `BlockState.CODEC`：`{Name, Properties}`，属性只写和默认值不同的。
+fn state_json(id: modapi::BlockId) -> Value {
+    let full = modapi::reg().full_id(id);
+    let (name, props) = full.split_once('[').unwrap_or((&full, ""));
+    let props: serde_json::Map<String, Value> = props.trim_end_matches(']').split(',').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_string(), v.into())).collect();
+    let mut out = serde_json::Map::new();
+    out.insert("Name".into(), name.into());
+    if !props.is_empty() {
+        out.insert("Properties".into(), props.into());
+    }
+    out.into()
+}
+
+fn state_of_json(v: &Value) -> Option<modapi::BlockId> {
+    let name = v.get("Name")?.as_str()?;
+    let mut props = v.get("Properties").and_then(Value::as_object).into_iter().flatten().filter_map(|(k, v)| Some(format!("{k}={}", v.as_str()?))).collect::<Vec<_>>();
+    // 这种方块没有的属性不算（`/data merge` 换方块时会留下原来那块的）
+    props.retain(|p| state_of(&format!("{name}[{p}]")).is_some());
+    if props.is_empty() { state_of(name) } else { state_of(&format!("{name}[{}]", props.join(","))) }
+}
+
 /// 客户端每刻两颗传送门粒子（`aiStep`）。
 fn client_tick(m: &modapi::Mob, random: &mut dyn FnMut() -> f64, put: &mut dyn FnMut(modapi::ParticleCmd)) {
     let portal = Identifier::of("minecraft", "portal").expect("原版的名字");
@@ -390,13 +412,13 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         .fields(
             EntityFields::of(EndermanData::default)
                 .save(|d, out| {
-                    if let Some(name) = state_name(d.carried) {
-                        out.insert("carriedBlockState".into(), name.into());
+                    if let Some(id) = d.carried {
+                        out.insert("carriedBlockState".into(), state_json(id));
                     }
                     out.insert("AngerTime".into(), d.anger.into());
                 })
                 .read(|d, input| {
-                    d.carried = input.get("carriedBlockState").and_then(Value::as_str).and_then(state_of);
+                    d.carried = input.get("carriedBlockState").and_then(state_of_json);
                     d.anger = input.get("AngerTime").and_then(Value::as_i64).unwrap_or(0) as i32;
                 })
                 .sync(
