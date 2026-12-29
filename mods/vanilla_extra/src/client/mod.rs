@@ -6,9 +6,11 @@ pub mod bat;
 pub mod bow;
 pub mod creeper;
 pub mod enderman;
+pub mod fish;
 pub mod humanoid;
 pub mod slime;
 pub mod spider;
+pub mod squid;
 pub mod zombie_villager;
 
 use modapi::client::model::ModelLayerLocation;
@@ -31,11 +33,14 @@ pub struct Keys {
     pub cave_spider: EntityKey,
     pub creeper: EntityKey,
     pub enderman: EntityKey,
+    pub fish: fish::Keys,
+    pub glow_squid: EntityKey,
     pub husk: EntityKey,
     pub parched: EntityKey,
     pub skeleton: EntityKey,
     pub slime: EntityKey,
     pub spider: EntityKey,
+    pub squid: EntityKey,
     pub stray: EntityKey,
     pub zombie: EntityKey,
     pub zombie_villager: EntityKey,
@@ -48,7 +53,9 @@ pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     bow::register(r, bow);
     creeper::register(r, k.creeper);
     enderman::register(r, k.enderman);
+    fish::register(r, &k.fish);
     humanoid::register(r, k);
     slime::register(r, k.slime);
     spider::register(r, k.spider, k.cave_spider);
+    squid::register(r, k.squid, k.glow_squid);
 }

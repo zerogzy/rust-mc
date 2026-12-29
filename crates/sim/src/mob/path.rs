@@ -155,11 +155,56 @@ impl Finder {
                 }
             }
         }
-        let mut p = best.1;
+        self.trace(from, best.1, out)
+    }
+
+    /// 从 `to` 倒着数回 `from`；一步也没有是 false。
+    fn trace(&self, from: IVec3, to: IVec3, out: &mut Vec<IVec3>) -> bool {
+        let mut p = to;
         while p != from {
             out.push(p);
             p = self.seen[&p].0;
         }
         !out.is_empty()
+    }
+
+    /// 在水里找路（`SwimNodeEvaluator`）：上下左右前后都能走，同一层里两边都通的能斜着走。`size` 是占几格宽、几格高。
+    pub fn swim(&mut self, w: &Land<impl View>, size: [i32; 2], from: IVec3, to: IVec3, out: &mut Vec<IVec3>) -> bool {
+        const STEPS: [IVec3; 6] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z, IVec3::Y, IVec3::NEG_Y];
+        out.clear();
+        let dist = |a: IVec3| {
+            let d = (a - to).abs();
+            (d.x.max(d.z) * 10 + d.x.min(d.z) * 4 + d.y * 10) as u32
+        };
+        self.open.clear();
+        self.seen.clear();
+        self.open.push(Reverse((dist(from), 0, from.to_array())));
+        self.seen.insert(from, (from, 0));
+        let (mut best, mut left) = ((dist(from), from), NODES.min(self.budget));
+        while let Some(Reverse((_, g, p))) = self.open.pop() {
+            let p = IVec3::from_array(p);
+            if self.seen[&p].1 < g {
+                continue;
+            }
+            if dist(p) < best.0 {
+                best = (dist(p), p);
+            }
+            if dist(p) == 0 || left == 0 {
+                break;
+            }
+            left -= 1;
+            self.budget -= 1;
+            let ok = STEPS.map(|d| super::ai::swim::swims(w, p + d, size));
+            let straight = (0..6).filter(|&k| ok[k]).map(|k| (STEPS[k], 10));
+            let corners = [(0, 2), (0, 3), (1, 2), (1, 3)].into_iter().filter(|&(a, b)| ok[a] && ok[b]).map(|(a, b)| (STEPS[a] + STEPS[b], 14));
+            for (d, cost) in straight.chain(corners.filter(|c| super::ai::swim::swims(w, p + c.0, size))) {
+                let (q, g2) = (p + d, g + cost);
+                if self.seen.get(&q).is_none_or(|s| g2 < s.1) {
+                    self.seen.insert(q, (p, g2));
+                    self.open.push(Reverse((g2 + dist(q), g2, q.to_array())));
+                }
+            }
+        }
+        self.trace(from, best.1, out)
     }
 }

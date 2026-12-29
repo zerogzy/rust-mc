@@ -12,6 +12,7 @@ pub(super) mod ctx;
 mod goals;
 mod hunt;
 mod moves;
+pub(super) mod swim;
 mod selector;
 
 pub use act::{pack_difference, unpack_difference};

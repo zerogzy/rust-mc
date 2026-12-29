@@ -275,7 +275,7 @@ impl Mob {
     }
     /// 史莱姆一类的个头（`AbstractCubeMob.getSize`）；别的是 None。
     pub fn cube_size(&self) -> Option<i32> {
-        types::get(self.kind).and_then(|t| t.builder.class.dimensions_scale).map(|f| f(self) as i32)
+        types::get(self.kind).filter(|t| t.builder.class.cube_mob).and_then(|t| t.builder.class.dimensions_scale).map(|f| f(self) as i32)
     }
     /// 幼体的宽高写死了的（`BABY_DIMENSIONS`）。
     fn baby_size(&self) -> Option<[f32; 2]> {
@@ -1658,6 +1658,9 @@ impl Mobs {
         let ride = m.ride.take();
         self.jostle(m, ride.is_some());
         m.tick_spur();
+        if ride.is_none() && self.class_travel(w, m) {
+            return;
+        }
         let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none() && e.travel.is_none_or(|t| t == [0.0; 2])) && m.vel.x == 0.0 && m.vel.y <= 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
             return;
@@ -2121,7 +2124,8 @@ fn persists(m: &Mob) -> bool {
 
 /// 离人远了会消失的（`removeWhenFarAway`）：怪物和蝙蝠。
 pub fn goes_away(kind: Kind) -> bool {
-    types::get(kind).is_some_and(|t| matches!(t.builder.category, types::MobCategory::Monster | types::MobCategory::Ambient))
+    use types::MobCategory::{Ambient, Monster, UndergroundWaterCreature, WaterAmbient, WaterCreature};
+    types::get(kind).is_some_and(|t| matches!(t.builder.category, Monster | Ambient | WaterAmbient | WaterCreature | UndergroundWaterCreature))
 }
 
 /// 实体类自己写了 `finalizeSpawn`。

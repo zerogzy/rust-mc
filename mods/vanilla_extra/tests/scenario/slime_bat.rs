@@ -181,7 +181,7 @@ fn slime_chunks_match_java() {
     }
 }
 
-const LAND: &str = "minecraft:test_land";
+pub const LAND: &str = "minecraft:test_land";
 
 /// 平地，`y` 以下都是 `floor`；`dark` 的地方上面盖着顶。
 struct Flat {
@@ -219,20 +219,20 @@ impl View for Flat {
     }
 }
 
-/// 名单里只有这一种，走 `n` 刻，生成了几只。`swamp`：群系带着 `allows_surface_slime_spawns`。
-fn born(name: &str, category: &str, clock: i64, swamp: bool, n: u32, land: impl FnOnce(Arc<Biomes>) -> Flat) -> usize {
+/// 名单里只有这一种，玩家站在 `y`，走 `n` 刻，生成了哪些。`tag`：群系带着的标签。
+pub fn born<W: View>(name: &str, category: &str, clock: i64, tag: Option<&str>, n: u32, y: i32, land: impl FnOnce(Arc<Biomes>) -> W) -> Vec<Mob> {
     let (g, _rules) = scene(clock);
     let json = format!(
         r##"{{"temperature": 0.8, "downfall": 0.9, "has_precipitation": true, "effects": {{"water_color": "#3f76e4"}}, "attributes": {{"minecraft:gameplay/natural_mob_spawns":
         {{"modifier": "overlay", "argument": {{"spawn_costs": {{}}, "spawns_by_category": {{"{category}": [{{"type": "minecraft:{name}", "weight": 100, "count": 4}}]}}}}}}}}}}"##
     );
     let mut tags = Tags::new();
-    if swamp {
-        tags.insert("minecraft:allows_surface_slime_spawns".into(), vec![LAND.into()]);
+    if let Some(tag) = tag {
+        tags.insert(tag.into(), vec![LAND.into()]);
     }
     let biomes = Arc::new(Biomes::from_json(&[(LAND, json.as_str())], tags).expect("假群系"));
     let w = land(biomes.clone());
-    let pos = DVec3::new(0.5, w.y as f64, 0.5);
+    let pos = DVec3::new(0.5, y as f64, 0.5);
     let env = Env { pos, eye: pos + DVec3::Y * 1.62, bbox: sim::Aabb::at_feet(pos, 0.6, 1.8), radius: 8, clock, day: clock as f64, ..g.env() };
     let mut m = Mobs::new(12345);
     m.use_biome_spawns(Arc::new(BiomeSpawns::build(&biomes, &SpawnModifiers::default(), types::all())));
@@ -242,13 +242,16 @@ fn born(name: &str, category: &str, clock: i64, swamp: bool, n: u32, land: impl 
         m.tick(&w, &env);
     }
     assert!(m.list.iter().all(|a| a.kind == kind(name)));
-    m.list.len()
+    m.list
 }
 
 // vanilla-extra-slime-bat / 史莱姆在哪生成 / 沼泽和月相
 #[test]
 fn swamp_slimes_follow_the_moon() {
-    let night = |phase: i64, swamp: bool| born("slime", "monster", phase * 24_000 + MIDNIGHT, swamp, 1500, |biomes| Flat { biomes, floor: modtest::block("grass_block"), y: 64, roof: -100, light: [15, 0] });
+    let night = |phase: i64, swamp: bool| {
+        let tag = swamp.then_some("minecraft:allows_surface_slime_spawns");
+        born("slime", "monster", phase * 24_000 + MIDNIGHT, tag, 1500, 64, |biomes| Flat { biomes, floor: modtest::block("grass_block"), y: 64, roof: -100, light: [15, 0] }).len()
+    };
     assert!(night(0, true) > 0, "满月的沼泽");
     assert_eq!(night(4, true), 0, "新月的沼泽");
     assert_eq!(night(0, false), 0, "平原");
@@ -257,7 +260,7 @@ fn swamp_slimes_follow_the_moon() {
 // vanilla-extra-slime-bat / 蝙蝠 / 在哪生成
 #[test]
 fn bats_spawn_in_caves() {
-    let at = |floor: BlockId, roof: i32| born("bat", "ambient", NOON, false, 1500, |biomes| Flat { biomes, floor, y: 20, roof, light: [0, 0] });
+    let at = |floor: BlockId, roof: i32| born("bat", "ambient", NOON, None, 1500, 20, |biomes| Flat { biomes, floor, y: 20, roof, light: [0, 0] }).len();
     assert!(at(STONE, 24) > 0, "洞里的石头上");
     assert_eq!(at(modtest::block("grass_block"), 24), 0, "草方块上");
     assert_eq!(at(STONE, -100), 0, "地面上");
