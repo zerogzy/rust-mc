@@ -211,6 +211,10 @@ impl Game {
             self.out.push(Out::Say("block.minecraft.bed.no_sleep", Vec::new()));
             return;
         }
+        if self.player.mode != GameMode::Creative && self.monster_near(head) {
+            self.out.push(Out::Say("block.minecraft.bed.not_safe", Vec::new()));
+            return;
+        }
         self.sleep = Some((head, 0));
         self.sleep_timer = 0;
         self.player.flying = false;
@@ -218,6 +222,15 @@ impl Game {
         self.player.pos = head.as_dvec3() + DVec3::new(0.5, 0.6875, 0.5);
         self.player.old_pos = self.player.pos;
         self.player.fall_distance = 0.0;
+    }
+
+    /// 床边有没有不让人睡的怪物（`Monster.isPreventingPlayerRest`）。
+    /// （不同：原版按 `Monster` 这个类找，这里按怪物分类；现有的怪物两种算法一样。）
+    fn monster_near(&self, head: IVec3) -> bool {
+        let center = head.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let range = DVec3::new(8.0, 5.0, 8.0);
+        let area = sim::collide::Aabb::new(center - range, center + range);
+        self.mobs.list.iter().any(|m| sim::mob::monster(m.kind) && m.bbox().intersects(&area))
     }
 
     pub fn sleep_tick(&mut self, w: &mut impl EditWorld) {
