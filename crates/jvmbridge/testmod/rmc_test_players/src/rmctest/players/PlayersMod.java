@@ -332,7 +332,8 @@ public class PlayersMod {
 
     /**
      * 预测里都不该响的：邻居变了说 "neighbor"，计划刻说 "tick"，随机刻说 "random"，挖掉说 "event break"，掉东西说 "event drops"。
-     * 右键什么都不看是哪一边：拿木棍排一个 1 刻以后的计划刻；空手让点的人下来，说 "off riding=false"（下来以后还坐没坐着）。
+     * 右键什么都不看是哪一边：拿木棍排一个 1 刻以后的计划刻；拿碗开一个 {@link Loose}，说 "menu false"（开没开成）；
+     * 空手让点的人下来，说 "off riding=false"（下来以后还坐没坐着）。
      */
     static class HushBlock extends Block {
         HushBlock(Properties p) {
@@ -342,6 +343,10 @@ public class PlayersMod {
         @Override
         protected InteractionResult useItemOn(
                 ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (held.is(Items.BOWL)) {
+                say("menu " + player.openMenu(new Loose()).isPresent());
+                return InteractionResult.SUCCESS;
+            }
             if (!held.is(Items.STICK)) {
                 return InteractionResult.TRY_WITH_EMPTY_HAND;
             }
@@ -722,6 +727,20 @@ public class PlayersMod {
         public void removed(Player player) {
             super.removed(player);
             say("removed m" + this.number + " " + who(player));
+        }
+    }
+
+    /** 不靠方块实体的菜单：预测里没有方块实体，cabinet 走不到 openMenu。要它造的时候说 "made"，不给（桥只开对着方块实体的）。 */
+    static class Loose implements MenuProvider {
+        @Override
+        public Component getDisplayName() {
+            return Component.literal("loose");
+        }
+
+        @Override
+        public AbstractContainerMenu createMenu(int id, Inventory inventory, Player player) {
+            say("made");
+            return null;
         }
     }
 

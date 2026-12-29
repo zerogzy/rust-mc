@@ -802,6 +802,17 @@ fn a_prediction_neither_stands_up_nor_opens_a_menu() {
     assert!(matches!(&opened[..], [one] if one.starts_with("open m")), "服务端造了一个：{opened:?}");
 }
 
+// 同上。预测里没有方块实体，柜子走不到 openMenu；这个菜单不靠方块实体，看的是有没有叫模组造菜单
+#[test]
+fn a_prediction_never_asks_for_a_menu() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    p.set(MIDDLE, "hush");
+    let open = |p: &mut Party| p.click(PLAYER, MIDDLE, Some("bowl"));
+    assert_eq!(sided(&mut p, true, open), ["menu false"], "预测里不造");
+    assert_eq!(sided(&mut p, false, open), ["made", "menu false"], "服务端叫它造了");
+}
+
 // compat-bridge-players / 发给指定的玩家（没有单独的场景，需求里写着"sendToPlayersNear 的除外、sendToPlayersTrackingEntity 的不发给自己
 // 也按给的那个对象"；「各是各的玩家对象」里写着"读别人的对象得到的 SHALL 是别人的位置（最多晚一刻）"）
 //

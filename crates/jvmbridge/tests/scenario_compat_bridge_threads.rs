@@ -281,6 +281,11 @@ fn an_empty_queue_stays_out_of_java() {
         jvmbridge::run_client_tasks();
     }
     assert_eq!(jvmbridge::upcalls(), before);
+    // 办任务是数得到的
+    t.ask("granite");
+    let before = jvmbridge::upcalls();
+    assert_eq!(t.run(EARLY), ["stone false true"]);
+    assert!(jvmbridge::upcalls() > before);
 }
 
 // ---------------- 客户端的任务队列 ----------------
