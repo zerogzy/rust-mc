@@ -320,7 +320,11 @@ impl Seen {
     }
 }
 
-/// 容器自己起的名字；没起的发空的，客户端照方块的名字写。
+/// 容器自己起的名字，或者打开它的模组指令给的标题；都没有的发空的，客户端照方块的名字写。
 fn title(c: &Container) -> Component {
-    Component::literal(if c.title != 0 { title_text(c.title).to_owned() } else { String::new() })
+    match &c.label {
+        _ if c.title != 0 => Component::literal(title_text(c.title).to_owned()),
+        Some(t) => crate::chat::component(t),
+        None => Component::literal(""),
+    }
 }

@@ -228,6 +228,39 @@ fn water_puts_it_out() {
     assert!(!g.mobs.get(id).unwrap().on_fire());
 }
 
+// monsters / 着火 / 出了岩浆还在烧
+#[test]
+fn keeps_burning_after_lava() {
+    let (mut g, _rules) = game();
+    let at = off(&g, 5.0).floor() + DVec3::new(0.5, 0.0, 0.5);
+    let id = put(&mut g, at);
+    let c = at.floor().as_ivec3();
+    let fill = |g: &mut modtest::Game, block| {
+        for x in -2..=2 {
+            for z in -2..=2 {
+                g.world.set(c + IVec3::new(x, 0, z), block);
+            }
+        }
+    };
+    fill(&mut g, modtest::block("lava"));
+    // 碰着什么每 10 刻看一次（`Mobs::hazards`），轮到哪一刻看编号
+    for _ in 0..10 {
+        g.mob_ticks(1);
+        if g.mobs.get(id).unwrap().on_fire() {
+            break;
+        }
+    }
+    let m = g.mobs.get(id).unwrap();
+    assert_eq!((m.health, m.on_fire()), (16.0, true), "前提：岩浆烫了一下，点着了");
+    fill(&mut g, world::AIR);
+    g.mob_ticks(299);
+    assert!(g.mobs.get(id).unwrap().on_fire(), "15 秒是 300 刻");
+    g.mob_ticks(1);
+    let m = g.mobs.get(id).unwrap();
+    // 第一下（还剩 300 刻时）在岩浆那一下的无敌时间里，不扣
+    assert_eq!((m.health, m.on_fire()), (2.0, false));
+}
+
 const SWORD: &str = "iron_sword";
 
 // monsters / 手里的东西 / 被玩家打死才掉

@@ -275,8 +275,8 @@ impl Mobs {
 
     /// 身子在水里，或者淋着雨（`Entity.isInWaterOrRain`）。
     pub(super) fn wet_or_rained(&self, w: &Land<impl View>, m: &Mob) -> bool {
-        // 站着不动的隔几刻才看一次水（`walk`），这里自己量
-        if m.wet || super::depth(w, m) > 0.0 {
+        // 站着不动的隔几刻才看一次水（`walk`），这里自己量；`Mob::wet` 连岩浆也算，不能用
+        if world::blocks::reg().state(w.0.block(m.cell())).water() && super::depth(w, m) > 0.0 {
             return true;
         }
         if !self.hs.world.rain {
