@@ -111,7 +111,7 @@ fn only_big_slimes_hurt() {
         let (mut g, _rules) = scene(MIDNIGHT);
         sized(&mut g, size, 0.5);
         g.mob_ticks(40);
-        assert_eq!(g.struck.first().map(|h| h.damage), want, "大小 {size}");
+        assert_eq!(g.struck.first().map(|h| h.1), want, "大小 {size}");
         assert_eq!(heard(&g, "entity.slime.attack") > 0, want.is_some(), "大小 {size} 的声音");
     }
 }
@@ -198,6 +198,9 @@ impl View for Flat {
     }
     fn biome_at(&self, _: IVec3) -> Option<BiomeKey> {
         Some(BiomeKey::of(LAND))
+    }
+    fn is_biome(&self, _: IVec3, name: &str) -> Option<bool> {
+        Some(self.biomes.is(BiomeKey::of(LAND), name))
     }
     fn biome_data(&self) -> Option<&Arc<Biomes>> {
         Some(&self.biomes)
