@@ -5,7 +5,7 @@
 用 `BlockProps::engine_class`，类链写 `SmokerBlock>AbstractFurnaceBlock>…`、`BlastFurnaceBlock>AbstractFurnaceBlock>…`。放置、走刻、界面、漏斗、比较器、存档、配方书全走引擎现有的 `Kind::Furnace`，不另写一份。
 
 - 燃料：26.3 `ContextIntProviders.cooking`，方块在 `FAST_FURNACE` 里时燃烧时间除以 2（整数除法），`CookingFuel.speedMultiplier` 是 2。引擎的 `cook_in` 已经把烧炼时间减半，`tick_furnace` 的燃料没有减，补上（`Rules::fuel_in`）。
-- 能烧什么：`Rules::smelt_in` 按名字猜，26.3 的高炉配方还有铁、金、铜的马铠，补上；用官方 jar 的 `recipe/` 逐条核对（本机测试）。
+- 能烧什么：`Rules::smelt_in` 按名字猜，26.3 的高炉配方还有马铠、鹦鹉螺铠（没有耐久），补上；盔甲在 `rules.json` 的烧炼表里没有（导出时引擎还没有盔甲），三条烧成粒的配方把材料写全，没有的物品读的时候略过，熔炉也跟着能烧了；用官方 jar 的 `recipe/` 逐条核对（本机测试）。
 - 冒烟和声音：模组写 `animate_tick`，照 `SmokerBlock`、`BlastFurnaceBlock`。`tick_furnace` 里服务端放的 `block.furnace.fire_crackle` 只给熔炉。
 - 发光：`get_light_emission`，点着 13。
 
@@ -14,7 +14,7 @@
 照 26.3 各自的类写 `BlockBehaviour`。数值照 `Blocks.java`，燃料照 `Items.java`（木头的五种 300 刻），着火照 `FireBlock.bootStrap`（只有讲台 30、20）。
 
 - 砂轮的形状：`GrindstoneBlock.makeShapes` 的朝北贴墙一份，按 `Shapes.rotateAttachFace` 转。放在哪都站得住（`canSurvive` 恒真）。
-- 讲台：碰撞和轮廓不同；`powered` 时弱信号 15，朝下的强信号 15；空手和拿别的东西右键空讲台是 `CONSUME`。
+- 讲台：碰撞和轮廓不同；`powered` 时弱信号 15，朝下的强信号 15；拿着东西右键空讲台是 `CONSUME`；主手空着是 `PASS`，轮到副手（`LecternBlock.useItemOn`）。光照按形状挡（`useShapeForLightOcclusion`，`BlockBehaviour` 加这个方法）。
 - 酿造台：发光 1，冒烟；没有瓶子。26.3 里它有方块实体，活塞推不动，这里用 `Push::Block` 达到同样效果，等做药水时再加方块实体。讲台同样。
 
 ## D3 掉落和标签
@@ -25,6 +25,7 @@
 ## D4 钟
 
 - `Edits` 里右键的判断换成 `isProperHit`：落地的只有正反两面，单墙、双墙的只有两个侧面，吊着的四面都行。
+- 贴墙的钟，邻居变了照 `BellBlock.updateShape` 在单墙、双墙之间换；引擎原来只会整个掉下来。判断双墙那一边还在不在，原版看的是邻居背对钟的那一面，照搬。
 - 事件 `BellRing { pos, dir, by_player }`：玩家敲、红石敲都发。NeoForge 没有对应的事件，名字自己起，写在文档注释里。
 
 ## D5 没有界面的五种
@@ -39,4 +40,4 @@
 
 - 场景测试在 `mods/vanilla_extra/tests/scenario/workstations.rs`；要官方 jar 的在 `workstations_jar.rs`，加进 `tools/ci/test.ps1` 的清单。
 - 贴图、模型读得到：`crates/client/src/scenario_vanilla_extra.rs` 加 `jar_` 开头的。
-- 端到端：测试视图 `workstations`，九种摆一排，点着和没点着的炉子各一个，砂轮三种贴法，讲台四个朝向，白天夜里、远近各拍；炉子的冒烟连拍 8 张。
+- 端到端：用现成的 `--ui-test script:`（单人，服务端在自己的线程上），脚本是本目录的 `workstations.json`，不加测试视图。九种都摆上，点着和没点着的炉子各一个，砂轮三种贴法，讲台四个朝向，白天夜里、远近各拍；炉子的冒烟连拍 8 张。

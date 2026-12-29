@@ -32,8 +32,8 @@
 
 #### Scenario: 砂轮的三种贴法
 
-- **WHEN** 玩家朝南低头放、朝南平视放、朝南抬头放，周围没有能贴的方块也一样
-- **THEN** 依次是 `face=floor,facing=south`、`face=wall,facing=north`、`face=ceiling,facing=south`；拆掉它贴着的方块，砂轮还在
+- **WHEN** 玩家朝南，点石头的顶面、北面、底面各放一个；再对着浮空的矮草（直接替换）低头、平视、抬头各放一个
+- **THEN** 两回都依次是 `face=floor,facing=south`、`face=wall,facing=north`、`face=ceiling,facing=south`；拆掉它贴着的方块，砂轮还在
 
 #### Scenario: 形状
 
@@ -81,7 +81,7 @@
 #### Scenario: 和原版的配方一致
 
 - **WHEN** 本机有官方 jar，逐条读 `smoking`、`blasting` 的配方，材料和产出引擎都有的
-- **THEN** 每条的每样材料都烧得出那个产出，时间 100 刻；配方里没有的物品一样也烧不了
+- **THEN** 每条的每样材料都烧得出那个产出，时间 100 刻；配方里没有的原版物品一样也烧不了
 
 #### Scenario: 右键开界面
 
@@ -100,17 +100,22 @@
 
 ### Requirement: 讲台的状态
 
-空讲台右键 SHALL 不开界面，也不往上放方块。`powered=true` 时四周弱信号 15、对下面的方块强信号 15，`false` 时都是 0。
+拿着东西右键空讲台 SHALL 不开界面，也不往上放方块；主手空着时 SHALL 轮到副手。`powered=true` 时四周弱信号 15、对下面的方块强信号 15，`false` 时都是 0。
 
 #### Scenario: 空讲台
 
 - **WHEN** 手里拿着石头右键空讲台，再潜行着右键
 - **THEN** 第一次没有放下石头，第二次放下了
 
+#### Scenario: 主手空着
+
+- **WHEN** 主手空着、副手拿着石头，右键空讲台
+- **THEN** 副手的石头放在讲台上面，少一块
+
 #### Scenario: 信号
 
 - **WHEN** 讲台是 `powered=true`，下面是石头，石头旁边是红石粉
-- **THEN** 红石粉的 `power` 是 15；换成 `powered=false` 以后是 0
+- **THEN** 红石粉的 `power` 是 15；讲台是 `powered=false` 时，重放的红石粉是 0
 
 ### Requirement: 没有界面的工作方块
 
@@ -128,12 +133,21 @@
 #### Scenario: 哪几面响
 
 - **WHEN** `facing=north` 的落地、单墙、双墙、吊着的钟，各从东南西北四面离底 0.5 格处右键
-- **THEN** 落地的南北响，单墙、双墙的东西响，吊着的四面都响；响的放 `block.bell.use`，发 `BellRing`，位置是钟的位置
+- **THEN** 落地的南北响，单墙、双墙的东西响，吊着的四面都响；响的放 `block.bell.use`，发 `BellRing`，位置是钟的位置，方向是点到的面
 
 #### Scenario: 红石敲
 
 - **WHEN** 钟旁边的红石块放上又拿掉
 - **THEN** `BellRing` 发了一次，不是玩家敲的
+
+### Requirement: 钟的墙
+
+贴墙的钟 SHALL 照 26.3 `BellBlock.updateShape`：双墙的少了一边，变成贴在剩下那边的单墙；单墙的对面放上撑得住的方块，变成双墙；单墙的靠着的那边没了，掉下来。
+
+#### Scenario: 少一边、多一边
+
+- **WHEN** 南北两块石头中间有 `facing=north` 的双墙钟，依次拿掉北边的石头、放回去、拿掉南边的、再拿掉北边的
+- **THEN** 依次是 `single_wall,facing=south`、`double_wall,facing=south`、`single_wall,facing=north`、空气
 
 ### Requirement: 看得见
 
@@ -146,5 +160,5 @@
 
 #### Scenario: 截图
 
-- **WHEN** 离屏跑测试视图 `workstations`（端到端，主代理看图）
-- **THEN** 退出码 0；九种的样子和原版一样，点着的炉子正面亮、冒烟，砂轮三种贴法、讲台四个朝向都对，手里和物品栏里的图标是立体的方块
+- **WHEN** 离屏跑脚本 `workstations.json`（端到端，主代理看图）
+- **THEN** 退出码 0；九种的样子和原版一样，点着的炉子正面亮、冒烟，砂轮三种贴法、讲台四个朝向都对，物品栏里的图标除了酿造台（原版是平的贴图）都是立体的方块
