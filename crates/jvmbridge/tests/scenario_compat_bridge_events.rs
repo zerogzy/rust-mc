@@ -462,6 +462,8 @@ fn enqueued_work_waits_for_every_mod() {
             ]
         );
         assert_eq!(count_lines(&s.log, &["rmc_test_early", "FMLCommonSetupEvent", "测试用的任务错误"]), 1, "抛的异常应写一条：{:#?}", s.log);
+        // 任务算在它自己的模组头上。引擎的订阅在这之前就定了，这时才登记的监听收不到（compat-bridge-2 的欠账），警告里要是它的名字
+        assert_eq!(count_lines(&s.log, &["模组 rmc_test_early 在启动以后才监听", "LevelEvent$Load"]), 1, "{:#?}", s.log);
     });
 }
 

@@ -17,6 +17,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -54,7 +55,11 @@ public class EarlyMod {
                 LOG.warn("@@ first task");
                 throw new IllegalStateException("测试用的任务错误");
             });
-            answer = e.enqueueWork(() -> "早");
+            answer = e.enqueueWork(() -> {
+                // 桥来不及替它订阅，会写一条带模组名字的警告
+                NeoForge.EVENT_BUS.addListener((LevelEvent.Load l) -> {});
+                return "早";
+            });
             LOG.warn("@@ first queued " + broken.isDone() + " " + answer.isDone());
         });
         bus.addListener((FMLClientSetupEvent e) -> LOG.warn("@@ first client " + broken.isCompletedExceptionally() + " " + answer.join()));
