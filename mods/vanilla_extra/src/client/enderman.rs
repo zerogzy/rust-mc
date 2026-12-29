@@ -3,7 +3,7 @@
 //! 照抄原版 26.3 net/minecraft/client/model/monster/enderman/EndermanModel.java、
 //! renderer/entity/EndermanRenderer.java、layers/{EnderEyesLayer,CarriedBlockLayer}.java
 
-use super::humanoid::{HumanoidModel, State as HumanoidState, Style, swing_animation};
+use super::humanoid::{HumanoidModel, State as HumanoidState, Style};
 use super::{RAD, layer, mc};
 use crate::enderman::EndermanData;
 use glam::{Mat4, Vec3};
@@ -111,7 +111,7 @@ impl EntityRenderer for EndermanRenderer {
         vec![mc(TEXTURE), mc(EYES)]
     }
     fn extract_render_state(&mut self, m: &Mob, state: &mut LivingEntityRenderState, pt: f32) {
-        state.data.set(HumanoidState { swing_animation: swing_animation(m, pt), ..HumanoidState::default() });
+        state.data.set(HumanoidState::bare(m, pt));
         let own = m.data::<EndermanData>().map_or(State::default(), |d| State { is_creepy: d.creepy, carried_block: d.carried });
         state.data.set(own);
     }
