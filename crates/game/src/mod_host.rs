@@ -176,6 +176,7 @@ impl Game {
                     };
                     let Some(state) = world::id_of(block) else { continue };
                     self.open_menu(menu, state, w);
+                    self.menu.label.clone_from(&title);
                     self.out.push(Out::Open { menu, state, label: title });
                 }
                 Cmd::Overlay(t) => self.hands_on.note = Some(t),

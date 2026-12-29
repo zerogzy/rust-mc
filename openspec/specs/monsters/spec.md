@@ -70,7 +70,7 @@
 
 ### Requirement: 着火
 
-生物 SHALL 能着火，照 `Entity.baseTick`：每 20 刻受 1 点着火伤害，进水或淋雨就灭，不怕火的类型不着。着火还剩多少刻 SHALL 随存档，画面上 SHALL 有火焰。
+生物 SHALL 能着火，照 `Entity.baseTick`：每 20 刻受 1 点着火伤害，进水或淋雨就灭，不怕火的类型不着。岩浆 SHALL 点着 15 秒（`Entity.lavaIgnite`），岩浆不算水，出来以后接着烧。着火还剩多少刻 SHALL 随存档，画面上 SHALL 有火焰。
 
 #### Scenario: 烧到时间
 
@@ -81,6 +81,11 @@
 
 - **WHEN** 着火的生物走进水里
 - **THEN** 下一刻不再着火
+
+#### Scenario: 出了岩浆还在烧
+
+- **WHEN** 一只血 20 的测试怪物被岩浆点着，当刻离开岩浆
+- **THEN** 再过 299 刻还着着火，第 300 刻灭，路上照常受着火伤害
 
 #### Scenario: 存档读回
 

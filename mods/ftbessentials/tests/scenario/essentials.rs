@@ -754,6 +754,7 @@ fn 垃圾桶() {
     g.inv.items[0] = st("stone");
     opens(&mut g, &mut w, "/trashcan", Menu::Chest(HERE, None));
     assert_eq!(g.menu.slots.iter().filter(|s| matches!(s, SlotRef::Box(_))).count(), 36, "四行");
+    assert_eq!(g.menu.label, Some(Text::translatable("sidebar_button.ftbessentials.trash_can", &[])), "标题写垃圾桶，不写箱子");
     click(&mut g, &mut w, SlotRef::Inv(0));
     click(&mut g, &mut w, SlotRef::Box(0));
     assert_eq!((g.menu.bag[0], g.inv.carried), (st("stone"), None), "前提：石头放进去了");
