@@ -51,7 +51,7 @@ fn on_set_target(c: &mut GoalCtx, target: Option<EntityRef>) {
     let (now, was) = (c.tick_count(), get(c, |d| d.creepy));
     data(c, |d| (d.target_change_time, d.creepy) = (now, true));
     if !was {
-        c.add_modifier(Attribute::MovementSpeed, AttributeModifier::new(attacking(), 0.15f32 as f64, ModifierOperation::AddValue), false);
+        c.add_modifier(Attribute::MovementSpeed, AttributeModifier { id: attacking(), amount: 0.15f32 as f64, operation: ModifierOperation::AddValue }, false);
         // onSyncedDataUpdated(DATA_CREEPY)：被盯出来的才响，400 刻一次
         if get(c, |d| d.stared_at && now >= d.next_stare_sound) {
             data(c, |d| d.next_stare_sound = now + 400);
