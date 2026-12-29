@@ -69,7 +69,7 @@ fn data(c: &mut GoalCtx, f: impl FnOnce(&mut SlimeData)) {
 
 /// `canDealDamage`
 fn can_deal_damage(c: &GoalCtx) -> bool {
-    size(c.mob()) > 1
+    size(c.mob()) > 1 && c.is_effective_ai()
 }
 
 /// `CubeMobFloatGoal`

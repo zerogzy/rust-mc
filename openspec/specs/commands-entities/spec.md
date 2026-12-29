@@ -98,6 +98,15 @@
 - **WHEN** 召唤 `block_display`，`block_state` 分别写 `{id:"oak_log",properties:{axis:"x"}}`、旧版本的 `{Name:"minecraft:stone"}`，再读 `block_state`
 - **THEN** 第一个是横着的橡木原木，读出来带 `id` 和 `properties.axis` 是 `"x"`；第二个照 26.3 不认，读出来是 `"minecraft:air"`
 
+### Requirement: 没有 AI 的生物
+
+NBT 的 `NoAI` 是真的生物 SHALL 照 `Mob.isEffectiveAi`：不想事、不走、不落、推不动、不打人，照样受伤、叫、长大；是假时 SHALL NOT 写这个键。
+
+#### Scenario: NoAI 的生物不动
+
+- **WHEN** 执行 `summon pig 3 70 0 {NoAI:1b}`，给它一个目的地和一个速度，过 60 刻；再对它执行 `data merge entity … {NoAI:0b}`，过 60 刻
+- **THEN** 前 60 刻停在 (3.5, 70, 0.5)，`damage` 照样扣它的血；之后落到地上，`NoAI` 读不到了。有 `NoAI` 的僵尸在玩家旁边 200 刻不打人，去掉以后打
+
 ### Requirement: 方块的 NBT
 
 `data get|merge|modify|remove block`、`execute if|unless data block`、`execute store … block` SHALL 照 `BlockDataAccessor` 读写方块实体的 NBT（认得的键见 `commands-entity-data` 的 design.md D5），读出来带 `id`、`x`、`y`、`z`。那一格没有方块实体 SHALL 报 `commands.data.block.invalid`。`setblock`、`fill` 带的 NBT SHALL 载入放下的方块，换掉的方块不带 `destroy` 不掉里面的东西；`execute if block`、`fill … replace` 的方块条件里写的 NBT SHALL 照 `NbtUtils.compareNbt` 比。原版能带战利品表的容器 SHALL 认 `LootTable`、`LootTableSeed`：玩家打开、漏斗吸、被破坏、`item` 和 `loot` 碰到时照表装好，键去掉；`data get` 不装。

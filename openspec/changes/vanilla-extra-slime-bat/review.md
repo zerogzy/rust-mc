@@ -13,6 +13,7 @@ mod 是 `mods/vanilla_extra/tests/scenario/slime_bat.rs`，jar 是同目录的 `
 | 史莱姆跳着走 | 追人 | mod `slimes_hop_to_the_player` |
 | | 摔下来 | mod `slimes_take_fall_damage` |
 | 史莱姆碰着就打 | 大的小的 | mod `only_big_slimes_hurt` |
+| | 没有 AI 的 | mod `slimes_without_ai_do_not_hurt` |
 | 裂开 | 打死大的 | mod `big_slimes_split` |
 | | 打死小的 | mod `small_slimes_just_die` |
 | | 掉落 | jar `slime_drops` |
