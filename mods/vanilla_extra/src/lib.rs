@@ -36,6 +36,7 @@ pub const ID: &str = "vanilla_extra";
 
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
+        r.vanilla_enchantments();
         let bow = items::register(r);
         armor::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面

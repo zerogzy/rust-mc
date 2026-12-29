@@ -11,6 +11,7 @@ use super::nbt::{Compound, Tag};
 use super::numbers::Numbers;
 use super::tree::Parsed;
 use super::{Commands, err, tree};
+use crate::enchantment::Enchantments;
 use crate::hooks::command::{CommandError, PermissionLevel, Text};
 use modjar::pack::Pack;
 use std::cell::RefCell;
@@ -223,6 +224,8 @@ pub(crate) struct TagBook {
     /// 战利品表、谓词、修饰器、附魔、配方。
     pub loot: Arc<Loot>,
     pub dialogs: Arc<Dialogs>,
+    /// 登记了的附魔。
+    pub enchantments: Arc<Enchantments>,
 }
 
 /// 原版有的方块标签名。
@@ -302,6 +305,7 @@ impl TagBook {
             numbers: Numbers::load(jar, packs),
             loot: Arc::default(),
             dialogs: Arc::new(Dialogs::load(jar, packs, |all| listed(packs, "dialog", |id| all.contains_key(id)))),
+            enchantments: Arc::default(),
         }
     }
 }
@@ -416,11 +420,13 @@ impl Default for Setup {
 
 impl Library {
     /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
-    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup) -> Self {
+    /// `enchants`：官方 jar 里的附魔算不算登记；`before` 是重读之前的，附魔的定义接着用它的，None 是刚打开世界。
+    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup, enchants: bool, before: Option<&Library>) -> Self {
         let mut book = TagBook::load(jar, &packs, particles);
         let packs = Arc::new(packs);
-        book.loot = Arc::new(Loot::new(vanilla, packs.clone()));
+        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| b.book.loot.definitions())));
         book.loot.check(&book);
+        book.enchantments = Arc::new(book.loot.enchantments(&book));
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
         let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();

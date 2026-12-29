@@ -29,12 +29,17 @@ pub(crate) fn read(c: &Compound) -> Option<Stack> {
 
 /// `DataComponentPatch.CODEC`：`{组件: 值, "!组件": {}}`。
 pub(crate) fn patch(c: &Compound) -> Patch {
+    patch_with(c, components::check)
+}
+
+/// 同 [`patch`]，值由 `check` 查。
+pub(crate) fn patch_with(c: &Compound, check: fn(&str, Tag) -> Result<Tag, String>) -> Patch {
     let one = |(k, v): (&String, &Tag)| {
         let (id, value) = match k.strip_prefix('!') {
             Some(k) => (super::full_id(k), None),
             None => {
                 let id = super::full_id(k);
-                let v = components::check(&id, v.clone()).ok()?;
+                let v = check(&id, v.clone()).ok()?;
                 (id, Some(v))
             }
         };

@@ -44,6 +44,7 @@ $localModules = [ordered]@{
         'commands_terrain_edit' # sim：同上，加仓库里的结构测试包
         'vanilla_saplings'      # sim：原版 jar 里的树
         'vanilla_extra_jar'     # vanilla_extra：原版 jar 里的战利品表
+        'enchantments_jar'      # vanilla_extra：原版 jar 里的附魔、战利品表
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar

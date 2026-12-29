@@ -10,7 +10,7 @@ use super::ids::{Registry, vanilla};
 use super::item_nbt;
 use super::nbt::{Compound, Tag};
 use super::tree::Missing;
-use super::{Host, err, full_id, snbt, stack_name};
+use super::{Host, display_name, err, full_id, snbt};
 use crate::components::{self, Patch};
 use crate::hooks::command::{CommandError, Text};
 use crate::hooks::command::reader::Reader;
@@ -50,8 +50,7 @@ impl ItemInput {
 
     /// 反馈里的名字（`ItemStack.getDisplayName`）。
     pub fn shown(&self, host: &dyn Host) -> Text {
-        let name = if self.id == AIR { Text::key("block.minecraft.air") } else { stack_name(host, &self.stack(1)) };
-        name.bracketed()
+        if self.id == AIR { Text::key("block.minecraft.air").bracketed() } else { display_name(host, &self.stack(1)) }
     }
 }
 

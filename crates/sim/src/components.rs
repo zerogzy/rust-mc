@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::sync::{LazyLock, RwLock};
-use world::blocks::reg;
+use world::blocks::{Rarity, reg};
 
 /// `DataComponentPatch`：组件 → 值，`None` = 去掉默认的。
 pub type Patch = BTreeMap<String, Option<Tag>>;
@@ -91,7 +91,7 @@ pub fn try_load(s: &str) -> Option<u32> {
 /// 补丁，和是不是每一个组件都读懂了。
 fn parse(s: &str) -> Option<(Patch, bool)> {
     let Ok(Tag::Compound(c)) = crate::commands::snbt::parse(s) else { return None };
-    let p = crate::commands::item_nbt::patch(&c);
+    let p = crate::commands::item_nbt::patch_with(&c, check_kept);
     let whole = p.len() == c.iter().count();
     Some((p, whole))
 }
@@ -177,9 +177,20 @@ pub fn is_predicate(id: &str) -> bool {
     known(&VANILLA.predicates, id)
 }
 
-/// 原版的附魔（全名）。引擎没有附魔，这里只认名字。
+/// 模组、数据包里的附魔（全名）。只加不减：换了数据包以后旧名字还认，附魔有没有登记另外看 [`crate::enchantment::Enchantments`]。
+static MORE_ENCHANTMENTS: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(RwLock::default);
+
+/// 读数据包时叫一次，命令里才写得出原版以外的附魔。
+pub(crate) fn add_enchantments<'a>(ids: impl Iterator<Item = &'a str>) {
+    let more: Vec<&str> = ids.filter(|id| !is_enchantment(id)).collect();
+    if !more.is_empty() {
+        MORE_ENCHANTMENTS.write().unwrap_or_else(|e| e.into_inner()).extend(more.into_iter().map(str::to_string));
+    }
+}
+
+/// 认得的附魔（全名）：原版的，和读到过的。只认名字，不管登没登记。
 pub fn is_enchantment(id: &str) -> bool {
-    known(&VANILLA.enchantments, id)
+    known(&VANILLA.enchantments, id) || MORE_ENCHANTMENTS.read().unwrap_or_else(|e| e.into_inner()).contains(id)
 }
 
 /// 这种物品默认的某个组件（`Item.components`）。引擎和模组的物品只有每种都有的那些，和堆叠数、耐久、穿在哪一格。
@@ -356,7 +367,28 @@ pub fn of_stack(s: &Stack) -> Patch {
     p
 }
 
-/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`unbreakable`）：(字, 颜色, 斜不斜)。
+/// `ItemStack.getRarity`：附了魔的高一档，附魔书存着的不算。
+pub fn rarity(s: &Stack) -> Rarity {
+    const KEY: &str = "minecraft:rarity";
+    let own = reg().item_of(s.id).map_or(Rarity::Common, |i| i.rarity);
+    let base = if own != Rarity::Common && !patch(s.comps).contains_key(KEY) {
+        own
+    } else {
+        match get(s, KEY).as_ref().and_then(Tag::as_str) {
+            Some("uncommon") => Rarity::Uncommon,
+            Some("rare") => Rarity::Rare,
+            Some("epic") => Rarity::Epic,
+            _ => Rarity::Common,
+        }
+    };
+    match base {
+        _ if crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS).is_empty() => base,
+        Rarity::Common | Rarity::Uncommon => Rarity::Rare,
+        Rarity::Rare | Rarity::Epic => Rarity::Epic,
+    }
+}
+
+/// 提示框里 `lore`、`unbreakable` 那几行（`ItemStack.addDetailsToTooltip`）：(字, 颜色, 斜不斜)。附魔的在 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
     if s.comps == 0 {
@@ -392,6 +424,15 @@ pub fn equal(a: &Tag, b: &Tag) -> bool {
 
 /// 查组件的值，返回统一了写法的值（design.md D3：只查起作用的和战利品表要看的，别的原样收下）。
 pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
+    check_with(key, v, &is_enchantment)
+}
+
+/// 同 [`check`]，查存档里的、网络上来的：不认得的附魔也留着，只要名字合格。这时候数据包可能还没读，扔掉就再也没有了。
+fn check_kept(key: &str, v: Tag) -> Result<Tag, String> {
+    check_with(key, v, &|id| world::Identifier::try_parse(id).is_some())
+}
+
+fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) -> Result<Tag, String> {
     let int = |lo: i64, hi: i64| {
         let n = v.as_f64().ok_or_else(|| format!("Not a number: {v}"))? as i64;
         if (lo..=hi).contains(&n) { Ok(Tag::Int(n as i32)) } else { Err(format!("Value must be within range [{lo};{hi}]: {n}")) }
@@ -420,7 +461,7 @@ pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
             let mut out = Compound::new();
             for (k, l) in v.as_compound().ok_or_else(|| format!("Not a map: {v}"))? {
                 let id = crate::commands::full_id(k);
-                if !is_enchantment(&id) {
+                if !enchantment(&id) {
                     return Err(format!("Failed to get element {id}"));
                 }
                 let l = l.as_f64().ok_or_else(|| format!("Not a number: {l}"))? as i64;
@@ -515,6 +556,20 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn saved_enchantments_survive_without_their_pack() {
+        let text = r#"{"minecraft:enchantments":{"rmc_nopack:zap":2,"minecraft:sharpness":5}}"#;
+        let id = try_load(text).expect("每一个组件都读懂了");
+        assert_eq!(try_load(&save(id)), Some(id), "再存一次还是它");
+        let have = patch(id)["minecraft:enchantments"].clone().unwrap();
+        assert_eq!(have, Tag::Compound(Compound::from([("rmc_nopack:zap".into(), Tag::Int(2)), ("minecraft:sharpness".into(), Tag::Int(5))])));
+        // 对照：名字不合格的不要，命令里写的照旧要认得
+        assert!(try_load(r#"{"minecraft:enchantments":{"Bad Name":2}}"#).is_none());
+        assert!(check("minecraft:enchantments", have.clone()).is_err());
+        add_enchantments(["rmc_test:known"].into_iter());
+        assert!(check("minecraft:enchantments", Tag::Compound(Compound::from([("rmc_test:known".into(), Tag::Int(1))]))).is_ok());
     }
 
     #[test]
