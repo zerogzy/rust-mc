@@ -19,6 +19,8 @@ const KINDS: [&str; 7] = ["cow", "sheep", "chicken", "wolf", "betteranimalsplus:
 const FRAMES: [i64; 14] = [1, 3, 5, 7, 9, 11, 15, 19, 23, 27, 31, 35, 39, 43];
 /// 一刻最多走多远；走得最快的也不到它的一半。
 const JUMP: f64 = 0.6;
+/// 头最多离身体多少度：原版 75，加上包里角度的一格（一圈分 256 格，头和身体各自取整）。
+const MAX_HEAD: f32 = 75.0 + 360.0 / 256.0 + 0.1;
 
 /// 一只，上一次看见时的样子。
 struct Seen {
@@ -42,6 +44,8 @@ pub(crate) struct Film {
     asked: bool,
     /// 不对的有几处。
     wrong: usize,
+    /// 还在存的图。
+    saving: Vec<std::thread::JoinHandle<Result<(), String>>>,
 }
 
 fn wrap(a: f32) -> f32 {
@@ -72,23 +76,28 @@ impl App {
     /// 开始等动物出现，返回的那头交给 [`place`]。
     pub(crate) fn herd_start(&mut self) -> Sender<u32> {
         let (tell, told) = channel();
-        self.film = Some(Film { told, herd: Vec::new(), last: 0, began: None, shots: 0, asked: false, wrong: 0 });
+        // 聊天栏和手会挡住腿
+        self.hide_gui = true;
+        self.film = Some(Film { told, herd: Vec::new(), last: self.camera.game.ticks as i64, began: None, shots: 0, asked: false, wrong: 0, saving: Vec::new() });
         tell
     }
 
     /// 连拍的一张画好了。
-    pub(crate) fn herd_shot(&mut self, s: &gfx::Shot) -> Result<(), String> {
-        let (Some(f), Some(out)) = (self.film.as_mut(), &self.args.out) else { return Ok(()) };
+    pub(crate) fn herd_shot(&mut self, s: gfx::Shot) {
+        let (Some(f), Some(out)) = (self.film.as_mut(), &self.args.out) else { return };
         f.asked = false;
         f.shots += 1;
         let name = out.file_stem().unwrap_or_default().to_string_lossy();
-        crate::write_shot(&out.with_file_name(format!("{name}-{:02}.png", f.shots)), s).map_err(|e| format!("连拍第 {} 张没存上：{e}", f.shots))
+        let path = out.with_file_name(format!("{name}-{:02}.png", f.shots));
+        // 压一张图要几十毫秒，在这条线程上做会把后面的帧拖住，拍到的就是自己弄出来的顿
+        f.saving.push(std::thread::spawn(move || crate::write_shot(&path, &s).map_err(|e| format!("连拍的 {} 没存上：{e}", path.display()))));
     }
 
     /// 每帧调：拍完了是真。看见不对的当场返回。
     pub(crate) fn herd_step(&mut self) -> Result<bool, String> {
         let replica = &self.camera.replica;
-        let now = replica.level.game_time;
+        // 客户端自己的刻：世界时间会被服务端的对时拨前拨后，一帧也可能补走几刻
+        let now = self.camera.game.ticks as i64;
         let Some(f) = &mut self.film else { return Err("没有开始".into()) };
         f.herd.extend(f.told.try_iter().map(|id| Seen { id, pos: None, moving: 0, off: 0.0, stride: 0.0 }));
         if f.asked || now == f.last {
@@ -111,7 +120,7 @@ impl App {
             if s.moving > 3 && m.stride < 0.05 {
                 wrong.push(format!("{name} 挪着，腿没有迈"));
             }
-            if off > 75.5 {
+            if off > MAX_HEAD {
                 wrong.push(format!("{name} 的头离身体 {off:.0} 度"));
             }
             if s.moving > 20 && wrap(m.yaw - (-step.x).atan2(step.z).to_degrees() as f32).abs() > 45.0 {
@@ -135,6 +144,9 @@ impl App {
         }
         if f.shots < FRAMES.len() {
             return Ok(false);
+        }
+        for t in f.saving.drain(..) {
+            t.join().map_err(|_| "存图的线程崩了")??;
         }
         for s in &f.herd {
             println!("{} 号：头离身体最多 {:.0} 度，步幅最大 {:.2}", s.id, s.off, s.stride);

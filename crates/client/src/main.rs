@@ -4317,10 +4317,8 @@ impl App {
         }
         if self.film.as_ref().is_some_and(|f| f.takes())
             && let Some(s) = shot.take()
-            && let Err(e) = self.herd_shot(&s)
         {
-            eprintln!("{e}");
-            std::process::exit(1);
+            self.herd_shot(s);
         }
         if let Some(shot) = shot {
             if self.args.ui_test.is_some()

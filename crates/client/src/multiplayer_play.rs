@@ -202,6 +202,8 @@ impl Host {
         let address = format!("quic://{}", server.quic_addr().ok_or("没有听 QUIC")?);
         let stop = Arc::new(AtomicBool::new(false));
         let asked = stop.clone();
+        let paced = what == "mobs";
+        let mut next = std::time::Instant::now();
         let (console, lines) = channel::<String>();
         let (jobs, orders) = channel::<Job>();
         let thread = std::thread::spawn(move || {
@@ -211,7 +213,9 @@ impl Host {
                 }
                 orders.try_iter().for_each(|f| f(server.game_mut()));
                 server.tick();
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                // 看走路的要和真的一样一秒 20 刻，快了客户端一直在追
+                next = (next + Duration::from_millis(50)).max(std::time::Instant::now());
+                std::thread::sleep(if paced { next.saturating_duration_since(std::time::Instant::now()) } else { Duration::from_millis(20) });
             }
             server.halt();
         });
