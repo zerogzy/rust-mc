@@ -11,7 +11,7 @@ use crate::text::Text;
 
 /// 一种对着生物的菜单的规则。
 pub trait EntityMenu: Send + Sync {
-    /// 照生物现在的样子抄一份：打开时、每刻末尾、每次点之前各一次。
+    /// 照生物现在的样子抄一份：打开时、每刻末尾、每次点之前都会叫，多叫几次结果要一样。
     fn refresh(&mut self, m: &Mob);
     /// 生物活着、离得够近以外，还能不能开着。`player` 是开着它的玩家的实体编号。
     fn still_valid(&self, _m: &Mob, _player: u32) -> bool {

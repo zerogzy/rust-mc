@@ -369,3 +369,22 @@ fn drops_shape_changes_when_nobody_ticks() {
         assert!(m.shape_changes.is_empty() && !m.minds, "停着 {freeze}");
     }
 }
+
+/// 玩家走了，编号会给下一个人：在打他的、挨过他打的都不记着他。
+#[test]
+fn forgets_a_player_who_left() {
+    let mut m = empty();
+    m.spawn(Kind::Cow, at(0.5, 0.5), false, false);
+    m.spawn(Kind::Cow, at(3.5, 0.5), false, false);
+    for (i, who) in [PLAYER, PLAYER - 1].into_iter().enumerate() {
+        let c = &mut m.list[i];
+        c.target = who;
+        let e = c.ext_mut();
+        (e.last_damage_by, e.last_hurt_by) = (Some(ai::EntityRef::Human(who)), Some((ai::EntityRef::Human(who), 5)));
+    }
+    m.forget(PLAYER);
+    let left = |c: &Mob| (c.target, c.ext.as_ref().and_then(|e| e.last_damage_by), c.ext.as_ref().and_then(|e| e.last_hurt_by.map(|h| h.0)));
+    assert_eq!(left(&m.list[0]), (0, None, None), "走了的那个");
+    let other = Some(ai::EntityRef::Human(PLAYER - 1));
+    assert_eq!(left(&m.list[1]), (PLAYER - 1, other, other), "还在的那个");
+}
