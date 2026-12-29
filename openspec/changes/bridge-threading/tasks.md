@@ -13,8 +13,8 @@
 - [x] 1.1 写接口：`Role`、说明身份的函数，Java 的 `MinecraftServer.isSameThread`、`getRunningThread`，`Minecraft`、`RenderSystem`、`EffectiveSide` 的空壳。验证：`cargo check -p jvmbridge` 通过。
 - [x] 1.2 派子代理写场景测试：`compat-bridge-threads / 在哪条线程上` 两个场景、`compat-bridge-events / 每刻和延后执行` 里线程组的部分。放 `crates/jvmbridge/tests/scenario_compat_bridge_threads.rs`（单独成一个程序：装的测试模组是 `rmc_test_threads`），照 `scenario_compat_bridge_players.rs` 的 `both`、`in_child`。验证：能编译，因为没有实现而失败。
 - [x] 1.3 实现 D1；`follows` 并进 `Role::Client`，先 `grep` 出断言了「线程组是 SERVER」的测试一起改。验证：1.2 的测试和 `scenario_compat_bridge_players` 全部通过。
-- [ ] 1.4 客户端线程在第一次进 Java 之前说明身份。派子代理写 `compat-bridge-players / 同一个进程里跟着服务端的客户端 / 真的单人世界` 的测试视图。验证：`--offscreen` 跑出来 40 刻是 40 次。
-- [ ] 1.5 提交前自查：场景都有测试，没有改弱断言。验证：问题已改掉。
+- [x] 1.4 客户端线程在第一次进 Java 之前说明身份。派子代理写 `compat-bridge-players / 同一个进程里跟着服务端的客户端 / 真的单人世界` 的测试视图。验证：`--offscreen` 跑出来 40 刻是 40 次。
+- [x] 1.5 提交前自查：场景都有测试，没有改弱断言。验证：问题已改掉。
 
 ## 2. 任务队列
 
