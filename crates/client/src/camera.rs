@@ -967,8 +967,11 @@ mod tests {
         c.game.lv.day = 4000.0;
         c.lie_down(bed, &w);
         assert!(c.game.sleep.is_none() && c.game.spawn.unwrap().0 == bed);
+        assert_eq!(c.say.take(), Some("block.minecraft.bed.no_sleep"));
         c.lie_down(bed, &w);
         assert_eq!(c.say, Some("block.minecraft.bed.no_sleep"));
+        // 重生点只设了一次，也只说一次
+        assert_eq!(c.game.cmd.chat, [sim::text::Text::key("block.minecraft.set_spawn")]);
         // 太远
         c.game.player.pos.x = 9.5;
         c.lie_down(bed, &w);

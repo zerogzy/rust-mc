@@ -3,6 +3,7 @@
 use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
 use sim::player::{GameMode, Keys, Player};
+use sim::text::Text;
 
 use crate::{Game, Out};
 use crate::access::EditWorld;
@@ -164,7 +165,8 @@ impl Game {
                 (None, None) => {
                     self.spawn = None;
                     self.spawn_forced = None;
-                    self.out.push(Out::Say("block.minecraft.spawn.not_valid", Vec::new()));
+                    // 在聊天栏里（`ClientPacketListener.handleGameEvent` 的 NO_RESPAWN_BLOCK_AVAILABLE）
+                    self.cmd.chat.push(Text::key("block.minecraft.spawn.not_valid"));
                     self.go_to_spawn();
                 }
             }
@@ -202,12 +204,11 @@ impl Game {
             self.spawn_forced = None;
         }
         if set {
-            self.out.push(Out::Say("block.minecraft.set_spawn", Vec::new()));
+            // 在聊天栏里，和快捷栏上方睡不了的原因是两句话
+            self.cmd.chat.push(Text::key("block.minecraft.set_spawn"));
         }
         if !self.lv.is_night() {
-            if !set {
-                self.out.push(Out::Say("block.minecraft.bed.no_sleep", Vec::new()));
-            }
+            self.out.push(Out::Say("block.minecraft.bed.no_sleep", Vec::new()));
             return;
         }
         self.sleep = Some((head, 0));

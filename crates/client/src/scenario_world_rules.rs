@@ -117,9 +117,10 @@ fn die_and_respawn(c: &mut Controller, w: &Flat) {
     assert!(c.game.spawned, "重生后应已落脚");
 }
 
-/// 权威一侧有没有交出快捷栏上方的这句提示。
-fn said(c: &Controller, key: &str) -> bool {
-    c.game.out.iter().any(|o| matches!(o, ::game::Out::Say(k, _) if *k == key))
+/// 权威一侧有没有在聊天栏里说这句话。快捷栏上方不该有。
+fn told(c: &Controller, key: &str) -> bool {
+    assert!(!c.game.out.iter().any(|o| matches!(o, ::game::Out::Say(k, _) if *k == key)), "{key} 应在聊天栏里，不在快捷栏上方");
+    c.game.cmd.chat.contains(&sim::text::Text::key(key.to_string()))
 }
 
 /// 离 (x, z) 这一格的中心水平各差多少。
@@ -590,7 +591,7 @@ fn spawnpoint_on_open_ground() {
         let p = &c.game.player;
         assert_eq!(p.pos, DVec3::new(50.5, 64.1, 50.5), "第 {i} 次：应重生在重生点那一格");
         assert_eq!((p.y_rot, p.x_rot), (90.0, 0.0), "第 {i} 次：重生后的朝向");
-        assert!(!said(&c, "block.minecraft.spawn.not_valid"), "第 {i} 次：不应提示重生点没了");
+        assert!(!told(&c, "block.minecraft.spawn.not_valid"), "第 {i} 次：不应提示重生点没了");
         assert_eq!(c.game.spawn, Some((IVec3::new(50, 64, 50), 90.0)), "第 {i} 次：重生点还在");
     }
 }
@@ -631,12 +632,12 @@ fn blocked_spawnpoint_falls_back_to_world_spawn() {
         // 对照：没堵时重生在重生点
         die_and_respawn(&mut c, &w);
         assert_eq!(c.game.player.pos, DVec3::new(50.5, 64.1, 50.5), "对照：没堵时重生在重生点");
-        assert!(!said(&c, "block.minecraft.spawn.not_valid"), "对照：没堵时不提示");
+        assert!(!told(&c, "block.minecraft.spawn.not_valid"), "对照：没堵时不提示");
 
         ok(&mut c, &mut w, &format!("setblock {} {} {} stone", blocked[0], blocked[1], blocked[2]));
         assert_eq!(w.block(blocked[0], blocked[1], blocked[2]), world::STONE, "前提：{what}填上了石头");
         die_and_respawn(&mut c, &w);
-        assert!(said(&c, "block.minecraft.spawn.not_valid"), "堵住{what}：应提示 block.minecraft.spawn.not_valid，交出的提示：{:?}", c.game.out);
+        assert!(told(&c, "block.minecraft.spawn.not_valid"), "堵住{what}：应提示 block.minecraft.spawn.not_valid，交出的提示：{:?}", c.game.out);
         let p = &c.game.player;
         let (dx, dz) = off(p.pos, 200, 200);
         assert!(dx <= 10.0 && dz <= 10.0, "堵住{what}：应重生在世界出生点 (200, 200) 周围，却在 {}", p.pos);
@@ -707,7 +708,7 @@ fn bed_spawn_is_not_forced() {
     // 不是强制的：床没了就提示、回出生点，不因为那一格是空的就站过去
     w.apply(&[(bed.to_array(), world::AIR), ([0, 64, 1], world::AIR)]);
     die_and_respawn(&mut c, &w);
-    assert!(said(&c, "block.minecraft.spawn.not_valid"), "床没了应提示 block.minecraft.spawn.not_valid：{:?}", c.game.out);
+    assert!(told(&c, "block.minecraft.spawn.not_valid"), "床没了应提示 block.minecraft.spawn.not_valid：{:?}", c.game.out);
     assert_eq!(c.game.spawn, None, "床没了重生点应被清掉");
 }
 
