@@ -1,5 +1,5 @@
-//! 官方 jar 里的进度（openspec 变更 advancements，任务 4.1）。读本机的官方 jar，缺了直接失败，
-//! 所以在 `tools/ci/test.ps1` 的本机清单里。
+//! 官方 jar 里的进度（openspec 变更 advancements，任务 4.1）。读官方 jar，缺了直接失败；
+//! CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
 use modtest::commandhost::CommandGame;
 use std::time::Instant;

@@ -1,8 +1,8 @@
 //! 对照用：同一串操作（加载、改方块、藏方块、挪中心、改视距）走完以后，把留下来的东西各算一个哈希打出来。
 //! 改区块流式加载的结构（streamer-split 这类）之前之后各跑一遍，逐行比；不断言具体的值。
 //!
-//! `cargo test -p world --test integration -- streamer_trace:: --nocapture`。超平坦哪里都能跑；本机有官方 jar 时再跑一遍原版地形
-//! （带地物，挖下去会放矿）。
+//! `cargo test -p world --test integration -- streamer_trace:: --nocapture`。超平坦跑一遍，原版地形（带地物，挖下去会放矿）
+//! 再跑一遍；后者要官方 jar，没有就失败。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
