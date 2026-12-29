@@ -209,7 +209,7 @@ final class Worlds {
         }
     }
 
-    /** 右键：自己的线程和这个回调各问一次方块实体，"shelf own=null here=Shelf"。 */
+    /** 右键：这个回调和自己的线程先后各问一次方块实体，"shelf own=null here=Shelf"。 */
     static class ShelfBlock extends Block implements EntityBlock {
         ShelfBlock(Properties p) {
             super(p);
@@ -222,11 +222,12 @@ final class Worlds {
 
         @Override
         protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            // 这边先问：桥手里已经有这个方块实体了，别的线程还是要得到 null
+            BlockEntity here = level.getBlockEntity(pos);
             String[] own = {"没有答"};
             Thread t = new Thread(() -> own[0] = "" + level.getBlockEntity(pos), "rmc-test-own");
             t.start();
             ThreadsMod.join(t);
-            BlockEntity here = level.getBlockEntity(pos);
             ThreadsMod.say("shelf own=" + own[0] + " here=" + (here == null ? null : here.getClass().getSimpleName()));
             return InteractionResult.SUCCESS;
         }
