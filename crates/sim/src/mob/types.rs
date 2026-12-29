@@ -306,6 +306,8 @@ pub struct EntityClass {
     pub sinks: bool,
     /// 个头随自己的字段变（`getDefaultDimensions` 里的 `scale`，史莱姆）：宽、高、眼高都乘它。
     pub dimensions_scale: Option<fn(&Mob) -> f64>,
+    /// `AbstractCubeMob`：上面那个数就是它的个头，掉落表里问得到。
+    pub cube_mob: bool,
     /// 重写的 `customServerAiStep`：Goal 都跑完、还没走的时候调。
     pub custom_server_ai_step: Option<fn(&mut GoalCtx)>,
     /// 重写的 `remove`：死透了、正要没的那一刻调。
@@ -409,6 +411,7 @@ impl EntityClass {
             mob_interact: None,
             sinks: false,
             dimensions_scale: None,
+            cube_mob: false,
             custom_server_ai_step: None,
             on_removed: None,
             loaded: None,
@@ -505,6 +508,11 @@ impl EntityClass {
     /// 个头随自己的字段变：宽、高、眼高都乘 `f`。
     pub fn dimensions_scale(mut self, f: fn(&Mob) -> f64) -> Self {
         self.dimensions_scale = Some(f);
+        self
+    }
+    /// 是 `AbstractCubeMob`：`dimensions_scale` 就是个头。
+    pub fn cube_mob(mut self) -> Self {
+        self.cube_mob = true;
         self
     }
     /// 重写 `customServerAiStep`。

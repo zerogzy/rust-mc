@@ -400,3 +400,76 @@ fn jar_zombie_villagers_wear_their_job() {
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
 }
+
+// vanilla-extra-water-mobs / 样子 / 鱼
+#[test]
+fn jar_fish_have_a_look() {
+    use vanilla_extra::fish::{FishData, PATTERNS, pack_variant};
+    installed(here!("jar_fish_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut look = |name: &str, wet: bool, set: &dyn Fn(&mut FishData)| {
+            let mut m = one(name, false);
+            m.wet = wet;
+            set(m.data_mut::<FishData>().expect("鱼自己的字段"));
+            let (f, _) = draw(&mut herd, &m);
+            let hi = span(&points(&f, &models, 0)).1;
+            (hi.y * 16.0, f)
+        };
+        // 最高的那片鳍离脚多少像素，照 26.3 的模型算；河豚一上一下地漂，第 0 刻在最高，抬 1.28
+        let table = [("cod", 0, 0, 5.0), ("salmon", 0, 0, 4.25), ("salmon", 1, 0, 8.5), ("salmon", 2, 0, 12.75), ("tropical_fish", 0, 0, 6.5), ("tropical_fish", 1, 0, 12.0), ("pufferfish", 0, 0, 5.28), ("pufferfish", 0, 1, 8.99), ("pufferfish", 0, 2, 12.28)];
+        for (name, variant, puff, tall) in table {
+            let (hi, _) = look(name, true, &|d| (d.variant, d.puff) = (variant, puff));
+            assert!((hi - tall).abs() < 0.2, "{name} {variant} {puff}：应高 {tall} 像素，是 {hi}");
+        }
+        // 离了水侧躺着
+        assert!(look("salmon", false, &|_| ()).0 < 6.0);
+        // 热带鱼：底色一层，花纹一层，各染各的
+        for (_, p) in PATTERNS {
+            let (_, f) = look("tropical_fish", true, &|d| d.variant = pack_variant((p, 1, 7)));
+            assert_eq!(f.mobs.len(), 2);
+            for (i, dye) in [1, 7].into_iter().enumerate() {
+                assert_eq!(f.mobs[i].tint[..3], modapi::client::entity::dye_color(dye)[..], "第 {i} 层");
+            }
+        }
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-water-mobs / 样子 / 鱿鱼
+#[test]
+fn jar_squid_have_a_look() {
+    use vanilla_extra::squid::SquidData;
+    installed(here!("jar_squid_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        for name in ["squid", "glow_squid"] {
+            for (baby, tall) in [(false, 12.8), (true, 6.4)] {
+                let mut m = one(name, baby);
+                let (f, _) = draw(&mut herd, &m);
+                let (_, hi) = span(&points(&f, &models, 0));
+                assert!((hi.y * 16.0 - tall).abs() < 0.2, "{name} 幼体 {baby}：应高 {tall} 像素，是 {}", hi.y * 16.0);
+                // 横过来：身子朝前伸
+                m.data_mut::<SquidData>().expect("鱿鱼自己的字段").x_body_rot = [-90.0; 2];
+                let flat = span(&points(&draw(&mut herd, &m).0, &models, 0));
+                assert!(flat.1.z - flat.0.z > flat.1.y - flat.0.y, "横着游：{flat:?}");
+                // 触手张开：更宽
+                let d = m.data_mut::<SquidData>().unwrap();
+                (d.x_body_rot, d.tentacle_angle) = ([0.0; 2], [0.7; 2]);
+                let wide = span(&points(&draw(&mut herd, &m).0, &models, 0)).1.x;
+                assert!(wide > hi.x * 1.5, "{} → {wide}", hi.x);
+            }
+        }
+        // 发光的自己有光，刚挨了打没有
+        let mut m = one("glow_squid", false);
+        let mut lit = |dark: i32| {
+            m.data_mut::<SquidData>().unwrap().dark_ticks = dark;
+            draw(&mut herd, &m).0.mobs[0].light[1]
+        };
+        assert_eq!((lit(0), lit(100)), (1.0, 0.0));
+        assert!((lit(5) - 7.0 / 15.0).abs() < 1e-6, "快亮回来的时候半亮");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}

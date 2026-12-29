@@ -271,7 +271,7 @@ impl Mob {
     }
     /// 史莱姆一类的个头（`AbstractCubeMob.getSize`）；别的是 None。
     pub fn cube_size(&self) -> Option<i32> {
-        types::get(self.kind).and_then(|t| t.builder.class.dimensions_scale).map(|f| f(self) as i32)
+        types::get(self.kind).filter(|t| t.builder.class.cube_mob).and_then(|t| t.builder.class.dimensions_scale).map(|f| f(self) as i32)
     }
     /// 幼体的宽高写死了的（`BABY_DIMENSIONS`）。
     fn baby_size(&self) -> Option<[f32; 2]> {

@@ -395,7 +395,7 @@ fn finalize_tropical(c: &mut SpawnFinish) {
         None if (c.random_float() as f64) < 0.9 => {
             let v = pack_variant(COMMON_VARIANTS[c.random_int(COMMON_VARIANTS.len() as i32) as usize]);
             if let Some(g) = c.group.as_mut().and_then(|g| g.downcast_mut::<SchoolGroup>()) {
-                *g = SchoolGroup { leader: c.mob().id, variant: Some(v) };
+                g.variant = Some(v);
             }
             v
         }

@@ -110,7 +110,7 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 33, "引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 27,"引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
@@ -214,6 +214,25 @@ fn enderman_drops() {
         counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
     }
     assert_eq!(counts.into_iter().collect::<Vec<_>>(), [0, 1]);
+}
+
+// vanilla-extra-water-mobs / 水里的生物 / 掉落
+#[test]
+fn water_mob_drops() {
+    for name in ["cod", "salmon", "tropical_fish", "pufferfish"] {
+        let d = drops(name, true);
+        assert_eq!(d.get(name), Some(&(1, 300)), "{name} 每条掉一条：{d:?}");
+        let bones = d.get("bone_meal").copied().unwrap_or_default();
+        // 5%
+        assert!(bones.0 == 1 && (3..40).contains(&bones.1), "{name}：{d:?}");
+        assert_eq!(d.len(), 2, "{name}：{d:?}");
+    }
+    for (name, sac) in [("squid", "ink_sac"), ("glow_squid", "glow_ink_sac")] {
+        let d = drops(name, true);
+        assert_eq!(d.len(), 1, "{d:?}");
+        let (most, all) = d[sac];
+        assert!(most == 3 && (500..700).contains(&all), "{name} 掉 1～3 个：{d:?}");
+    }
 }
 
 // vanilla-extra-zombie-villager / 僵尸村民 / 掉落

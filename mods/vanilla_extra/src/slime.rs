@@ -370,6 +370,7 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         )
         .loaded(apply_size)
         .dimensions_scale(|m| size(m) as f64)
+        .cube_mob()
         .tick(tick)
         .custom_server_ai_step(move_control)
         .ai_step(after_tick)
