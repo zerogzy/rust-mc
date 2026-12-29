@@ -247,6 +247,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(workgroup_id) wid
     light += P.block_color * P.block_strength * bf * mix(ao, 1.0, b);
 
     var c = albedo * light;
+    // 世界里的字（法线 a = 0.5）：照得和白墙一样亮就糊在背景里，读不出来。按同样的光加亮，暗处照样暗，在底板上总是白的
+    if abs(textureLoad(g_normal, p, 0).a - 0.5) < 0.25 {
+        c *= 4.0;
+    }
     if wet > 0.0 {
         let f = pow(1.0 - clamp(dot(n, -normalize(rel)), 0.0, 1.0), 5.0);
         c += side * P.sky_strength * (0.02 + 0.5 * f) * wet * ao;

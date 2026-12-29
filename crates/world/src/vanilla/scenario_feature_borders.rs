@@ -357,3 +357,51 @@ fn base_outside_own_chunk_is_never_dropped() {
     assert_gone(&map, &t, "树干底在自己区块里，被西边的树冠盖住");
     assert_eq!(at(&map, over), other, "西边那片树叶在");
 }
+
+/// 场景「树干被前面邻居的花挡住的整棵不写」：邻居在树干那一格写了树顶不掉的方块（野花簇、粉红色花簇、甜浆果丛都不挡高度图）时
+/// 整棵没有；写的是树顶得掉的（小花、草）时整棵都在，那一格是树干。
+#[test]
+fn trunk_blocked_by_an_earlier_neighbor_is_dropped_whole() {
+    let base = IVec3::new(1, 70, 5);
+    let cases = [
+        ("minecraft:wildflowers", true),
+        ("minecraft:pink_petals", true),
+        ("minecraft:sweet_berry_bush", true),
+        ("minecraft:poppy", false),
+        ("minecraft:short_grass", false),
+        ("minecraft:oak_log", false),
+    ];
+    for (name, dropped) in cases {
+        let block = block_for(name);
+        assert_eq!(reg().block_ident(block).as_str(), name, "前提：引擎里有 {name}");
+        // 树干底那一格，和树干中间的一格
+        for up in [0, 1] {
+            let over = base + IVec3::new(0, up, 0);
+            let (map, t) = covered(base, (-1, 0), Entry { pos: over, block, step: TREE_STEP, plant: 0, blocks: false });
+            let why = format!("西边在树干底上方 {up} 格写了 {name}");
+            if dropped {
+                let rest: Vec<Entry> = t.iter().copied().filter(|e| e.pos != over).collect();
+                assert_gone(&map, &rest, &why);
+                assert_eq!(at(&map, over), block, "{why}：它自己在");
+            } else {
+                let rest: Vec<Entry> = t.iter().copied().filter(|e| e.pos != over).collect();
+                assert_whole(&map, &rest, &why);
+                assert!(reg().tag(at(&map, over), "minecraft:logs"), "{why}：那一格是树干");
+            }
+        }
+        // 树叶那一格不算
+        let leaf = base + IVec3::new(1, 2, 0);
+        let (map, t) = covered(base, (-1, 0), Entry { pos: leaf, block, step: TREE_STEP, plant: 0, blocks: false });
+        let logs: Vec<Entry> = t.iter().copied().filter(|e| e.block == blocks().log).collect();
+        assert_whole(&map, &logs, &format!("西边在树叶那一格写了 {name}"));
+    }
+}
+
+/// 同上：排在后面的邻居写的花不算，树整棵都在，花让给树干。
+#[test]
+fn trunk_beats_flowers_of_a_later_neighbor() {
+    let flower = block_for("minecraft:wildflowers");
+    let base = IVec3::new(14, 70, 5);
+    let (map, t) = covered(base, (1, 0), Entry { pos: base, block: flower, step: TREE_STEP, plant: 0, blocks: false });
+    assert_whole(&map, &t, "东边在树干底写了野花簇");
+}

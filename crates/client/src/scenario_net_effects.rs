@@ -371,6 +371,27 @@ fn 三颗星隔两刻炸一颗() {
     assert!(s.fx.world.shows.is_empty(), "放完了");
 }
 
+// ---------------- 生物死后的白烟 ----------------
+
+// net-effects / 世界的表现走下行包 / 生物死后的白烟
+#[test]
+fn 死后冒白烟() {
+    let mut s = Stage::new(GameMode::Creative);
+    let (pos, spread) = (FEET + DVec3::new(4.0, 0.7, 0.0), DVec3::new(0.9, 0.7, 0.9));
+    let list = s.show(vec![Show::LevelParticles { particle: Particle::Named("poof"), pos, dist: spread, count: 20 }]);
+    s.fx.show(list, FEET);
+    s.known();
+    assert!(s.fx.world.queued().is_empty(), "不走旧的那条路（那里不认识的都画成黑烟）");
+    let got: Vec<_> = s.fx.world.fx.iter().collect();
+    assert_eq!(got.len(), 20);
+    for (id, p) in got {
+        assert_eq!(id.as_str(), "minecraft:poof");
+        assert!(p.color[0] >= 0.7 && p.color.iter().all(|&c| c == p.color[0]), "灰白的：{:?}", p.color);
+        // 位置往回退了 10 倍速度（正态分布乘 0.02，几乎都在 5 倍以内）
+        assert!(((p.pos - pos).abs() - spread).max_element() < 1.0, "在身子周围：{}", p.pos - pos);
+    }
+}
+
 // ---------------- 坏的包不影响游戏 ----------------
 
 fn ding() -> ClientboundSound {
