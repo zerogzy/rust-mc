@@ -484,6 +484,7 @@ fn jar_squid_have_a_look() {
         assert!((lit(5) - 7.0 / 15.0).abs() < 1e-6, "快亮回来的时候半亮");
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
     });
+}
 
 // game-authority / 附近有怪物时睡不着 / 旁边有僵尸；离得够远、不是怪物、创造模式
 #[test]

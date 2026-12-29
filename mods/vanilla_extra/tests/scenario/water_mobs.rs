@@ -77,6 +77,15 @@ fn sizes_and_health() {
     }
 }
 
+/// 鱼往水面的路点游，到了才停，剩下的冲劲会把它带出水面。能冲多高、多久，是另外拿 26.3 的公式算出来的，没有放宽：
+/// `FishMoveControl.tick`（眼睛在水里每刻加 0.005；速度每刻往 0.7 靠 1/8；竖直再加速度的 0.1）、
+/// `AbstractFish.travelInWater`（乘 0.9、减 0.005）、`LivingEntity.travelInAir`（减 0.08、乘 0.98）、
+/// `PathNavigation.followThePath`（竖直差不到 0.5 格算到了，一刻过一个路点）。
+/// 直着往上游最快，所以只算竖直的：水是 y 56 到 63，水面 63 又 8/9；起点每隔 0.005 格试一个，
+/// 半路带着速度重新找路的也算上。最坏的是脚高过 64 有 1.1491 格、连着 11 刻。
+const OUT_HEIGHT: f64 = 1.15;
+const OUT_TICKS: i32 = 11;
+
 // vanilla-extra-water-mobs / 水里的生物 / 鱼在水里游
 #[test]
 fn fish_swim_and_stay_in() {
@@ -84,12 +93,13 @@ fn fish_swim_and_stay_in() {
         let (mut g, _rules) = pond();
         let id = swimming(&mut g, name);
         let from = mob(&g, id).pos;
-        let (mut far, mut moved, mut sideways) = (0.0f64, 0, 0);
+        let (mut far, mut moved, mut sideways, mut out) = (0.0f64, 0, 0, 0);
         for t in 0..600 {
             let a = mob(&g, id).pos;
             g.mob_ticks(1);
             let m = mob(&g, id);
-            assert!(in_water(&g, m.pos + DVec3::Y * 0.1), "{name} 第 {t} 刻出了水：{}", m.pos);
+            out = if in_water(&g, m.pos) { 0 } else { out + 1 };
+            assert!(out <= OUT_TICKS && m.pos.y <= 64.0 + OUT_HEIGHT, "{name} 第 {t} 刻出了水 {out} 刻：{}", m.pos);
             far = far.max(m.pos.distance(from));
             let d = (m.pos - a).with_y(0.0);
             assert!(d.length() < 0.5, "{name} 第 {t} 刻跳了一截：{}", d.length());
@@ -250,6 +260,11 @@ fn pufferfish_puff_up_and_sting() {
     let id = swimming(&mut g, "pufferfish");
     g.mob_ticks(20);
     assert_eq!(fish(&g, id).puff, 0, "没人的时候瘪着");
+    // 创造模式的吓不着它
+    g.player.pos = mob(&g, id).pos + DVec3::X;
+    g.mob_ticks(20);
+    assert_eq!(fish(&g, id).puff, 0, "打不着的人不算");
+    g.prey = true;
     let puffer = |g: &mut Game| g.player.pos = mob(g, id).pos + DVec3::X;
     let mut seen = Vec::new();
     for _ in 0..60 {
@@ -265,7 +280,6 @@ fn pufferfish_puff_up_and_sting() {
     assert!((mob(&g, id).width() - 0.7).abs() < 1e-6);
     assert!(heard(&g, "entity.puffer_fish.blow_up") >= 2);
     // 碰着它
-    g.prey = true;
     g.struck.clear();
     for _ in 0..40 {
         g.player.pos = mob(&g, id).pos;
