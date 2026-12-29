@@ -116,7 +116,10 @@ impl Player {
         self.pos = pos;
         self.delta = pos - self.old_pos;
         (self.y_rot, self.x_rot, self.on_ground) = (yaw, pitch, on_ground);
+        let was = self.holding;
         self.show(items);
+        // 手里的东西用了几刻不发，自己数（`LivingEntity.updatingUsingItem`）
+        self.held_for = if self.holding != 0 && self.holding == was { self.held_for + 1 } else { 0 };
         if self.riding {
             self.swim_amount = 0.0;
             self.walk.update(0.0, 0.4);

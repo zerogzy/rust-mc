@@ -23,6 +23,7 @@ mod net_inventory;
 mod net_maps;
 mod net_view;
 mod open_to_lan;
+mod parallel_tick;
 mod player_state;
 mod player_sync;
 mod remote_world;

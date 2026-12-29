@@ -2,12 +2,13 @@
 
 pub mod armor;
 pub mod arrow;
+pub mod bow;
 pub mod creeper;
 pub mod humanoid;
 pub mod spider;
 
 use modapi::client::model::ModelLayerLocation;
-use modapi::{EntityKey, Identifier, Registrar};
+use modapi::{EntityKey, Identifier, ItemKey, Registrar};
 
 const RAD: f32 = std::f32::consts::PI / 180.0;
 
@@ -27,9 +28,10 @@ pub struct Keys {
     pub zombie: EntityKey,
 }
 
-pub fn register(r: &mut Registrar, k: &Keys) {
+pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {
     armor::register(r);
     arrow::register(r);
+    bow::register(r, bow);
     creeper::register(r, k.creeper);
     humanoid::register(r, k.zombie, k.skeleton);
     spider::register(r, k.spider);

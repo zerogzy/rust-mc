@@ -2,7 +2,7 @@
 //!
 //! 前段（效果图标）在最前，后段（老模块的叠加、氧气）在最后，位置不变；轮到 `minecraft:player_health` 画血条，
 //! 轮到 `minecraft:food_level` 画饥饿条，轮到模组的层就调它。左右高度照 NeoForge `Hud.leftHeight`、`rightHeight`：
-//! 每帧从 39 开始，血条画完左边加 (行数 − 1) × 行高 + 10，饥饿条画完右边加 10；玩家不会受伤时两条都不画、都不加。
+//! 每帧从 39 开始，血条画完左边加 (行数 − 1) × 行高 + 10，护甲条（有护甲时）再加 10，饥饿条画完右边加 10；玩家不会受伤时两条都不画、都不加。
 
 use super::Gui;
 use super::canvas::Canvas;
@@ -19,7 +19,7 @@ impl Gui {
         }
         if !content.has_mod_layers() {
             // 没有模组层：顺序表只有原版两项，和原来的画法一样
-            self.draw_meters(cv, p);
+            self.draw_meters(cv, p, player.inv);
             return;
         }
         let mortal = self.meters_front(cv, p);
@@ -31,6 +31,8 @@ impl Gui {
                 None if !mortal => {}
                 None if l.id == PLAYER_HEALTH => ctx.left_height += self.meters_health(cv, p, &mut rng),
                 None if l.id == FOOD_LEVEL => {
+                    // 护甲条在这张表里没有自己的位置（NeoForge 在血条和饥饿条之间）
+                    ctx.left_height += self.meters_armor(cv, p, player.inv, ctx.left_height);
                     self.meters_food(cv, p, &mut rng);
                     ctx.right_height += 10;
                 }

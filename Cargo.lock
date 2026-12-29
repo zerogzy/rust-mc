@@ -1759,6 +1759,8 @@ name = "game"
 version = "0.1.2"
 dependencies = [
  "glam",
+ "jobs",
+ "profile",
  "real_earth",
  "serde",
  "serde_json",
@@ -4540,11 +4542,13 @@ dependencies = [
  "assets",
  "glam",
  "incontrol",
+ "jobs",
  "levelgen",
  "mcwwindows",
  "modapi",
  "modjar",
  "modtest",
+ "profile",
  "real_earth",
  "serde",
  "serde_json",
@@ -5309,6 +5313,7 @@ name = "vanilla_extra"
 version = "0.1.2"
 dependencies = [
  "assets",
+ "game",
  "glam",
  "modapi",
  "modjar",

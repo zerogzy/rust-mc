@@ -197,6 +197,11 @@ impl Mob {
         self.ext.get_or_insert_default()
     }
 
+    /// 正在用手里的东西的话，用了几刻（`isUsingItem`、`getTicksUsingItem`）。
+    pub fn using_item(&self) -> Option<u32> {
+        self.has(super::flag::USING_ITEM).then(|| self.ext.as_ref().map_or(0, |e| e.using))
+    }
+
     /// 进世界：模组类型的字段建好（渲染第一帧就读得到）、运行状态清空。
     pub(super) fn enter_world(&mut self) {
         if self.ext.is_none() && self.kind.is_builtin() {
@@ -240,6 +245,11 @@ impl Mob {
 
     fn synced(&self) -> Option<&'static (SyncFn, ReadSyncFn)> {
         types::get(self.kind)?.builder.class.fields.as_ref()?.sync.as_ref()
+    }
+
+    /// [`Self::mod_data`] 会不会写出东西来；说会的不一定有。
+    pub fn has_mod_data(&self) -> bool {
+        self.ext.is_some()
     }
 
     /// 模组要发给客户端的，写在 `out` 后面：先是实体类声明的字段，再是一个个要同步的附件（id、内容），各带长度。

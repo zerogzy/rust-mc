@@ -715,8 +715,24 @@ impl Gui {
 /// 自己正按住用的物品：物品编号 << 32 | 用了几刻 + 1（0 = 没在用）。
 pub static USING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// 这种物品自己正在用的话，用了几刻。
+thread_local! {
+    /// 正在画别的活物手里的东西：它用了几刻（None = 没在用）。
+    static HOLDER: std::cell::Cell<Option<Option<u32>>> = const { std::cell::Cell::new(None) };
+}
+
+/// 画别的活物手里的东西：`f` 里面 [`using`] 答它用了几刻，不答自己的。
+pub fn held_by<T>(ticks: Option<u32>, f: impl FnOnce() -> T) -> T {
+    let old = HOLDER.replace(Some(ticks));
+    let t = f();
+    HOLDER.set(old);
+    t
+}
+
+/// 这种物品正在用的话，用了几刻：平时是自己，[`held_by`] 里面是正在画的那个。
 pub fn using(s: &Stack) -> Option<u32> {
+    if let Some(ticks) = HOLDER.get() {
+        return ticks;
+    }
     let v = USING.load(std::sync::atomic::Ordering::Relaxed);
     (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }

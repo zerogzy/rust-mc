@@ -24,7 +24,7 @@ impl Rivals<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn hurt(&mut self, id: u32, v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, damage: f32, knock: f64) -> bool {
         let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
-        hurt(&mut o.player, id, (self.me, self.name), v, lv, mobs, from, damage, knock)
+        hurt(&mut o.player, id, (self.me, self.name), Cause::PlayerAttack, v, lv, mobs, from, damage, knock)
     }
 }
 
@@ -79,14 +79,16 @@ fn all(others: &[Someone]) -> impl Iterator<Item = (u32, &Player)> {
 
 /// 玩家 `by`（编号、名字）打中 `id` 一下。规则 `pvp` 关着、对方创造时伤不到（`ServerPlayer.canHarmPlayer`）。
 #[allow(clippy::too_many_arguments)]
-fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, damage: f32, knock: f64) -> bool {
-    if !lv.game_rules.on(sim::gamerules::Rule::PVP) || !p.hurt_in(v, Cause::PlayerAttack, damage) {
+fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), cause: Cause, v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, damage: f32, knock: f64) -> bool {
+    if !lv.game_rules.on(sim::gamerules::Rule::PVP) || !p.hurt_in(v, cause, damage) {
         return false;
     }
     crate::tick::knock_back(p, from, knock);
     // 两边的狗各帮各的主人
-    mobs.quarrel(by, id);
-    mobs.quarrel(id, by);
+    if by != id {
+        mobs.quarrel(by, id);
+        mobs.quarrel(id, by);
+    }
     // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
     if let Some(key) = p.vitals.dead.as_mut().filter(|k| !k.contains(':') && !name.is_empty()) {
         key.push_str(":@");
@@ -95,10 +97,19 @@ fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), v: &dyn View, lv: &Lev
     true
 }
 
+/// 玩家 `by` 的箭射中了玩家 `id`（也可能是他自己）。
+pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, by: u32) {
+    let name = if by == g.id { g.cmd.me.name.clone() } else { g.others.iter().find(|o| o.present && o.id == by).map(|o| o.me.name.clone()).unwrap_or_default() };
+    let p = if id == g.id { Some(&mut g.player) } else { g.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player) };
+    if let Some(p) = p {
+        hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4);
+    }
+}
+
 /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧（`HurtingItem.hurtEntity`）。
 fn shoot(p: &mut Player, id: u32, by: (u32, &str), edits: &Edits, mobs: &mut Mobs, from: DVec3, damage: f32) -> bool {
     let old = std::mem::take(&mut p.vitals.cooldown);
-    let hit = hurt(p, id, by, edits, &*edits.lv, mobs, from, damage, 0.4);
+    let hit = hurt(p, id, by, Cause::PlayerAttack, edits, &*edits.lv, mobs, from, damage, 0.4);
     p.vitals.cooldown = old;
     hit
 }
