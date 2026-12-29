@@ -236,6 +236,26 @@ fn leaving_drops_the_clients_tasks() {
     assert_eq!(ran.join().expect("客户端线程不该出错"), 3);
 }
 
+// compat-bridge-events / 每刻和延后执行（正文：监听照优先级轮到）
+#[test]
+fn tick_listeners_run_by_priority() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.ticks(1);
+    assert_eq!(t.ask("gravel"), ["order HIGHEST NORMAL LOWEST"]);
+}
+
+// 没有监听的每刻事件不进 JVM（tasks.md 5.3）：这个模组只听 ServerTickEvent.Post
+#[test]
+fn unheard_ticks_stay_out_of_java() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.ticks(1);
+    let before = jvmbridge::upcalls();
+    t.ticks(10);
+    assert_eq!(jvmbridge::upcalls() - before, 10, "每刻只进去一次");
+}
+
 // 事件里问的 `getGameTime` 和世界的一样：读档以后不是从 0 数的（compat-bridge-events / 每刻和延后执行）
 #[test]
 fn events_see_the_worlds_time() {

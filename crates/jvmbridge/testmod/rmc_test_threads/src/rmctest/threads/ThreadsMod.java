@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.util.thread.EffectiveSide;
@@ -54,7 +55,13 @@ public class ThreadsMod {
         bus.addListener(ThreadsMod::click);
         bus.addListener(ThreadsMod::tick);
         bus.addListener(ThreadsMod::late);
+        // 登记的先后和优先级反着来
+        bus.addListener(EventPriority.LOWEST, (ServerTickEvent.Post e) -> order += " LOWEST");
+        bus.addListener(EventPriority.HIGHEST, (ServerTickEvent.Post e) -> order = "HIGHEST");
     }
+
+    /** 这一刻的 ServerTickEvent.Post 先后轮到了谁。 */
+    private static String order = "";
 
     /** 右键金块：在监听里和自己开的线程里各答一遍；右键钻石块：说见过几条走刻的线程。 */
     private static void click(PlayerInteractEvent.RightClickBlock e) {
@@ -66,6 +73,8 @@ public class ThreadsMod {
             join(t);
         } else if (b == Blocks.DIAMOND_BLOCK) {
             sayTicks();
+        } else if (b == Blocks.GRAVEL) {
+            say("order " + order);
         } else {
             Tasks.click(b, e.getPos(), e.getEntity());
             Worlds.click(b, e.getLevel(), e.getPos());
@@ -106,6 +115,7 @@ public class ThreadsMod {
     private static void tick(ServerTickEvent.Post e) {
         SEEN.add(Thread.currentThread());
         ticks++;
+        order += " NORMAL";
     }
 
     /** 第 50 刻起才记的另一个监听。 */
