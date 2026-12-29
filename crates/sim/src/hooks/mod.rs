@@ -29,7 +29,7 @@ pub use mob_step::{LevelTick, LevelTickHandler, MobStep, MobsCx, Players};
 mod riders;
 pub use riders::Riders;
 mod tasks;
-pub use tasks::{TaskCx, Tasks};
+pub use tasks::{Moment, MomentHandler, TaskCx, Tasks};
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
@@ -617,6 +617,8 @@ pub struct Hooks {
     riders: Option<std::sync::Arc<dyn Riders>>,
     /// 模组交给服务端线程、两刻之间办的事（兼容桥）。
     tasks: Option<std::sync::Arc<dyn Tasks>>,
+    /// 每刻四个点的处理器（兼容桥）。
+    moments: Vec<MomentHandler>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时

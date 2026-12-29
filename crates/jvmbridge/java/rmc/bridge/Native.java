@@ -16,6 +16,13 @@ public final class Native {
     /** 有任务排进了客户端或服务端的队列。哪条线程都能调。 */
     static native void queued(boolean client);
 
+    // ---- 每刻（openspec 变更 bridge-threading） ----
+    /** 每刻事件里的这一个有监听了，编号见 Events.TICKS。 */
+    static native void tickWanted(int bit);
+
+    /** 服务端走到第几刻，打开世界时是 0。哪条线程都能调。 */
+    public static native int serverTicks();
+
     // ---- 网络包（openspec 变更 bridge-payloads） ----
     /** flow：0 发往服务端，1 发往客户端，2 两个方向。返回编号，从 0 起挨着排。 */
     static native int registerPayload(String name, String version, boolean optional, int flow);

@@ -36,14 +36,45 @@ pub trait Tasks: Send + Sync {
     fn on_wake(&self, f: Box<dyn Fn() + Send + Sync>);
 }
 
+/// 一个游戏刻里的四个点，照 NeoForge 的 `ServerTickEvent`、`LevelTickEvent`。世界停着（`tick freeze`）、没有人在场时也有。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// 这一刻别的事之前。
+    ServerPre,
+    /// 世界走之前。
+    LevelPre,
+    /// 方块、生物、掉落物都走完以后。
+    LevelPost,
+    /// 这一刻的最后。
+    ServerPost,
+}
+
+pub type MomentHandler = Box<dyn Fn(Moment, &mut TaskCx) + Send + Sync>;
+
 impl Registrar<'_> {
     /// 整个游戏只有一个，后登记的盖掉前面的。
     pub fn tasks(&mut self, t: impl Tasks + 'static) {
         self.hooks.tasks = Some(Arc::new(t));
     }
+
+    /// 每刻的四个点（[`Moment`]）都调，只在服务端。
+    pub fn on_moment(&mut self, f: impl Fn(Moment, &mut TaskCx) + Send + Sync + 'static) {
+        self.hooks.moments.push(Box::new(f));
+    }
 }
 
 impl super::Hooks {
+    pub fn has_moments(&self) -> bool {
+        !self.moments.is_empty()
+    }
+
+    /// 按登记的先后调一遍。
+    pub fn fire_moment(&self, at: Moment, cx: &mut TaskCx) {
+        for f in &self.moments {
+            f(at, cx);
+        }
+    }
+
     pub fn tasks(&self) -> Option<&Arc<dyn Tasks>> {
         self.tasks.as_ref()
     }

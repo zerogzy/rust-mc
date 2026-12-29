@@ -4,14 +4,14 @@ import java.util.concurrent.RejectedExecutionException;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.thread.ReentrantBlockableEventLoop;
 import net.rmc.Extra;
+import rmc.bridge.Native;
 import rmc.bridge.Threads;
 
-/** 一个进程里只有一个，刻数由每刻事件带来。任务队列照 26.3，什么时候办由引擎定（openspec 变更 bridge-threading，design.md D2）。 */
+/** 一个进程里只有一个，刻数由引擎数。任务队列照 26.3，什么时候办由引擎定（openspec 变更 bridge-threading，design.md D2）。 */
 public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTask> {
     @Extra
     public static final MinecraftServer INSTANCE = new MinecraftServer() {};
 
-    private volatile int tickCount;
     /** 打开世界的那条线程，引擎就在它上面走刻；还没有世界时是 null。 */
     private volatile Thread serverThread;
     /** 没有开着的世界。 */
@@ -25,12 +25,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     }
 
     public int getTickCount() {
-        return this.tickCount;
-    }
-
-    @Extra
-    public void rmcTick(int tick) {
-        this.tickCount = tick;
+        return Native.serverTicks();
     }
 
     @Extra
@@ -60,12 +55,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
 
     @Override
     public TickTask wrapRunnable(Runnable runnable) {
-        return new TickTask(this.tickCount, runnable);
+        return new TickTask(this.getTickCount(), runnable);
     }
 
     @Override
     protected boolean shouldRun(TickTask task) {
-        return task.getTick() + 3 < this.tickCount || this.haveTime();
+        return task.getTick() + 3 < this.getTickCount() || this.haveTime();
     }
 
     @Override
@@ -76,12 +71,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     @Override
     public void executeIfPossible(Runnable command) {
         if (this.isStopped()) {
-    @Extra
             throw new RejectedExecutionException("Server already shutting down");
         }
         super.executeIfPossible(command);
     }
 
+    @Extra
     @Override
     protected void rmcQueued() {
         Threads.queued(false);

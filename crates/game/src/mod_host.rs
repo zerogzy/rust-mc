@@ -223,6 +223,26 @@ impl Game {
         });
     }
 
+    /// 走到一刻里的 `at`：告诉听着的模组，它们对玩家做的事马上执行。
+    pub(crate) fn moment(&mut self, at: sim::hooks::Moment, w: &mut impl EditWorld) {
+        if !self.lv.hooks.has_moments() {
+            return;
+        }
+        self.show_people();
+        let hooks = self.lv.hooks.clone();
+        let mobs = &mut self.mobs;
+        let mut players = crate::rivals::Everyone { me: self.present.then_some((self.id, self.cmd.me.name.as_str(), &mut self.player)), others: &mut self.others };
+        let cmds = edit(w, &mut self.lv, |edits| {
+            let mut cx = sim::hooks::TaskCx { edits, mobs, players: &mut players, cmds: Vec::new() };
+            hooks.fire_moment(at, &mut cx);
+            cx.cmds
+        });
+        for (who, c) in cmds {
+            // 已经走了的人不作用
+            self.as_player(who, |g| g.run_cmds(vec![c], w));
+        }
+    }
+
     /// 两刻之间办模组排着的事，照 `MinecraftServer.waitUntilNextTick` 里的 `runAllTasks`：一件一件办，到 `deadline` 为止；
     /// 排得太久的过了也办。返回办了没有。没有排着的时候只问一个标志。
     pub fn run_mod_tasks(&mut self, w: &mut impl EditWorld, deadline: std::time::Instant) -> bool {

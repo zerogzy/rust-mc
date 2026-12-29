@@ -5,7 +5,7 @@ use crate::access::{EditWorld, Sight};
 use crate::interact::Event;
 use crate::{Game, Show};
 use glam::DVec3;
-use sim::hooks::EquipmentChange;
+use sim::hooks::{EquipmentChange, Moment};
 use sim::player::GameMode;
 use std::time::Instant;
 
@@ -121,6 +121,7 @@ impl Game {
         let mut laps = std::mem::take(&mut self.laps);
         laps.clear();
         let mut since = began;
+        self.moment(Moment::ServerPre, w);
         let rate = &mut self.lv.tick;
         let counted = rate.is_sprinting() && rate.sprint_this_tick();
         rate.tick();
@@ -156,6 +157,7 @@ impl Game {
         }
         laps.split("commands and gear", &mut since);
         let mut world = Ticked::default();
+        self.moment(Moment::LevelPre, w);
         if ran {
             self.world_part(w, &mut world);
         }
@@ -184,12 +186,14 @@ impl Game {
             self.machine_items(w);
         }
         self.ride_tick(w);
+        self.moment(Moment::LevelPost, w);
         for (id, ..) in &people {
             self.as_player(*id, |g| g.last_part(w));
         }
         self.ticks += 1;
         self.announce_sleep();
         self.pass_time();
+        self.moment(Moment::ServerPost, w);
         laps.split("drops, riding, menus", &mut since);
         self.laps = laps;
         let spent = began.elapsed().as_nanos() as u64;
@@ -345,14 +349,19 @@ impl Game {
         } else {
             return None;
         }
+        self.moment(Moment::ServerPre, w);
+        let rate = &mut self.lv.tick;
         rate.tick();
         let t = if rate.runs() {
             self.world_only_tick(w)
         } else {
             // 冻结着函数照跑，也照刻速跑（`MinecraftServer.tickChildren`）
             self.command_tick(w);
+            self.moment(Moment::LevelPre, w);
+            self.moment(Moment::LevelPost, w);
             Ticked::default()
         };
+        self.moment(Moment::ServerPost, w);
         let spent = began.elapsed().as_nanos() as u64;
         self.lv.tick.record(spent);
         if counted {
@@ -367,6 +376,7 @@ impl Game {
         self.lv.clock = self.time.now().floor() as i64;
         self.command_tick(w);
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
+        self.moment(Moment::LevelPre, w);
         self.world_part(w, &mut t);
         self.drops.drift(&*w, &self.lv.border.bounds());
         for id in self.ids() {
@@ -381,6 +391,7 @@ impl Game {
         self.drops.sweep(&self.lv);
         self.machine_items(w);
         self.ride_tick(w);
+        self.moment(Moment::LevelPost, w);
         for id in self.ids() {
             self.as_player(id, |g| crate::bus::settle_death(&g.player, &mut g.inv, &mut g.lv));
         }

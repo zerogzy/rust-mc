@@ -26,6 +26,7 @@ mod seat;
 mod select;
 mod spawn;
 mod task;
+mod ticks;
 mod vm;
 
 use modjar::Jars;

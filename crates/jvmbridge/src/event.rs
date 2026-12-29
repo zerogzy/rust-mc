@@ -15,11 +15,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use world::BlockId;
 
-/// 事件的编号，和 `rmc.bridge.Events` 一一对应。
+/// 事件的编号，和 `rmc.bridge.Events` 一一对应。每刻的在 [`crate::ticks`]。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 enum Kind {
-    Tick,
     Break,
     Drops,
     Place,
@@ -40,8 +39,7 @@ enum Kind {
     Unload,
 }
 
-const KINDS: [Kind; 19] = [
-    Kind::Tick,
+const KINDS: [Kind; 18] = [
     Kind::Break,
     Kind::Drops,
     Kind::Place,
@@ -84,10 +82,12 @@ fn bookkeeping(r: &mut Registrar) {
         people::new_world();
         crate::seat::clear();
         if people::ticks_world() {
+            crate::ticks::new_world();
             // 以后走刻的就是这条线程：`MinecraftServer.getRunningThread()`
             tell_threads("serverHere");
         }
     });
+    crate::ticks::listen(r);
     crate::seat::listen(r);
     r.on::<PlayerTick>(Prio::First, |ev, _| {
         if !people::following() {
@@ -200,14 +200,6 @@ impl Sub {
     fn cancels(&self, ctx: &mut Ctx, actor: Option<&Actor>, a: Args) -> bool {
         self.fire(ctx, actor, a).is_some_and(|v| v[0] != 0)
     }
-
-    fn tick(&self, ctx: &mut Ctx, actor: &Actor, tick: u64) {
-        self.enter(ctx, Some(actor), |env, c, look| {
-            let args = [JValue::Object(self.name.as_obj()), JValue::Int(tick as i32), JValue::Bool(people::leads() as u8), JValue::Float(look[0]), JValue::Float(look[1])];
-            env.call_static_method(c, "tick", "(Ljava/lang/String;IZFF)V", &args)?;
-            Ok(())
-        });
-    }
 }
 
 // ---------------- 引擎的事件 → 数字 ----------------
@@ -272,12 +264,6 @@ pub fn subscribe(r: &mut Registrar, id: &'static str, first: bool) -> Result<(),
 
 fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
     match s.kind {
-        // 桥里每个玩家只有服务端那一个对象，客户端的线程再发一次，模组一刻就收到两次
-        Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| {
-            if people::ticks_world() {
-                s.tick(ctx, ev.actor, ev.tick);
-            }
-        }),
         // 挖掉、掉落、放下这三个 NeoForge 只在服务端触发
         Kind::Break => r.on::<BreakBlock>(prio, move |ev, ctx| {
             if !people::client_side() {
