@@ -6,7 +6,7 @@
 use crate::camera::Controller;
 use crate::gui::menu::NewWorld;
 use crate::replica::{Replica, chunk, deliver, down};
-use crate::{App, hooks, paths, session, who};
+use crate::{App, hooks, paths, session};
 use ::game::Game;
 use ::game::access::Any;
 use glam::DVec3;
@@ -163,8 +163,7 @@ impl App {
     /// 开一个单人的世界，服务端在自己的线程上。`dir` = 存档的目录名，None 是不读写存档。
     pub(crate) fn start_beside(&mut self, new: Option<&NewWorld>, dir: Option<&str>) -> Result<(), String> {
         let hooks = hooks::shared();
-        let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
-        let me = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
+        let me = self.me();
         let lan = Lan::new(self.lan_options());
         let (preset, settings) = self.args.world();
         let bench = self.args.bench.is_some();

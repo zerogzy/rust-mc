@@ -7,4 +7,6 @@ edition.workspace = true
 net = { path = "../net" }
 # 登录验证的 SHA-1 和随机数，已经由 net 带进工作区
 ring = "0.17"
+# 名字里哪些字看得见
+unicode-general-category = "1"
 world.workspace = true

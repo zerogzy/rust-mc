@@ -65,13 +65,16 @@ struct Guest {
 
 impl Guest {
     fn connect(port: u16) -> Guest {
+        Guest::connect_as(port, ClientOptions::new("Guest"))
+    }
+
+    fn connect_as(port: u16, mut options: ClientOptions) -> Guest {
         let address = Address { scheme: Scheme::Quic, host: "127.0.0.1".into(), port, path: "".into() };
         let mut config = ClientConfig::new(HANDSHAKE_VERSION);
         config.quic_timeout = WAIT;
         let mut pending = NET.connect(vec![Target { address, auth: ServerAuth::Insecure }], config);
         // 比客户端自己的时限多留一点，让它先报出原因
         let connection = pending.wait_timeout(WAIT + Duration::from_secs(5)).expect("连接一直没有结果").unwrap_or_else(|e| panic!("来客连不上：{e}"));
-        let mut options = ClientOptions::new("Guest");
         options.timeouts.read = Duration::from_secs(600);
         // 要得比房主给的多，照房主给的
         options.information.view_distance = 12;
@@ -148,6 +151,21 @@ impl Rig {
     /// 创造的世界，对局域网开放着，来客站在 [`NEAR`]。
     #[track_caller]
     fn new(terrain: Terrain) -> Rig {
+        let mut r = Rig::closed(terrain, GameProfile::offline(sim::hooks::command::PLAYER_NAME), None);
+        let port = r.c.game.publish(0).expect("应能开放");
+        r.guest = Some((Guest::connect(port), PLAYER));
+        r.wait("来客进到世界里", |r| r.c.game.ids().len() == 2 && r.guest().replica.position.placed);
+        let id = r.c.game.ids()[1];
+        assert_ne!(id, PLAYER);
+        r.guest.as_mut().unwrap().1 = id;
+        r.put(NEAR);
+        r.wait("来客站到房主旁边", |r| r.there().distance(NEAR) < 1e-3 && r.guest().me.pos.distance(NEAR) < 1e-3 && r.guest().block([4, 63, 0]).is_some());
+        r
+    }
+
+    /// 同上，还没有开放，也没有来客。
+    #[track_caller]
+    fn closed(terrain: Terrain, owner: GameProfile, verifier: Option<Arc<dyn protocol::SessionVerifier>>) -> Rig {
         let mut st = Streamer::new(Arc::new(terrain), DRAW, POOLS.clone());
         st.wired = true;
         let lod = LodStreamer::new(Arc::new(Terrain::flat()), ((DRAW - 1) * 16) as f32, 0, POOLS.clone());
@@ -159,22 +177,15 @@ impl Rig {
         (c.game.time.speed, c.game.time.paused) = (1.0, false);
         c.game.place(HOST, 0.0, 0.0);
         let ears = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let mut options = LanOptions::new(GameProfile::offline(sim::hooks::command::PLAYER_NAME), "World".into());
+        c.set_me(owner.clone()).expect("应能换成房主的角色");
+        let mut options = LanOptions::new(owner, "World".into());
+        options.verifier = verifier;
         (options.ip, options.announce) = (Ipv4Addr::LOCALHOST.into(), ears.local_addr().unwrap());
         c.set_lan(options, Recipe::new(SEED, st.terrain(), Here::default()));
         let fx = crate::fx::Fx::new(crate::sound::Sounds::without_device(None));
         let mut r = Rig { c, st, lod, fx, drawn: Meshes::default(), forced: HashSet::new(), guest: None, frames: 0, _ears: ears };
         r.wait("房主的世界加载好、开始走刻", |r| r.c.game.ticks > 0);
         assert!(r.c.game.lan.port().is_none() && r.st.near().is_none(), "前提：还没有开放");
-
-        let port = r.c.game.publish(0).expect("应能开放");
-        r.guest = Some((Guest::connect(port), PLAYER));
-        r.wait("来客进到世界里", |r| r.c.game.ids().len() == 2 && r.guest().replica.position.placed);
-        let id = r.c.game.ids()[1];
-        assert_ne!(id, PLAYER);
-        r.guest.as_mut().unwrap().1 = id;
-        r.put(NEAR);
-        r.wait("来客站到房主旁边", |r| r.there().distance(NEAR) < 1e-3 && r.guest().me.pos.distance(NEAR) < 1e-3 && r.guest().block([4, 63, 0]).is_some());
         r
     }
 
@@ -302,6 +313,47 @@ impl Drop for Rig {
         // 断开来客，放掉端口
         self.c.game.unpublish();
     }
+}
+
+// ---------------------------------------------------------------- 房主用启动器传来的账号
+
+// account-auth / 用传来的账号联机 / 对局域网开放
+#[test]
+fn 房主有账号时来客也要有() {
+    use account::fake::{FakeProfile, FakeServer};
+    let (alice, bob) = (protocol::Uuid(0xA11CE), protocol::Uuid(0xB0B));
+    let fake = FakeServer::start();
+    let user = |mail: &str, id, name: &str| {
+        fake.add_user(mail, "right-password", vec![FakeProfile::new(id, name)]);
+        let api = account::Api::at_root(&fake.root()).unwrap();
+        let token = api.authenticate(mail, &account::Secret::new("right-password"), None).expect("启动器登录").access_token;
+        crate::user::LaunchUser { name: name.into(), id, account: Some((fake.root(), token)) }.start()
+    };
+    let mut host = user("alice@example.test", alice, "Alice");
+    let bobs = user("bob@example.test", bob, "Bob");
+
+    let mut r = Rig::closed(Terrain::flat(), host.game_profile(), crate::user::verifier(&host));
+    let port = r.c.game.publish(0).expect("应能开放");
+
+    // 没有账号的：连得上，过不了验证
+    let mut stranger = Guest::connect(port);
+    let end = Instant::now() + WAIT;
+    while stranger.replica.lost.is_none() {
+        r.frame();
+        stranger.step();
+        assert!(Instant::now() < end, "没有账号的一直没被拒绝");
+        nap();
+    }
+    assert_eq!(r.c.game.ids().len(), 1, "没有账号的进来了");
+
+    let mut options = ClientOptions::new("Bob");
+    options.joiner = bobs.joiner();
+    r.guest = Some((Guest::connect_as(port, options), PLAYER));
+    r.wait("有账号的进到世界里", |r| r.c.game.ids().len() == 2 && r.guest().replica.position.placed);
+    let people: Vec<_> = r.c.local.server.players.iter().map(|p| (p.profile.name.clone(), p.profile.id)).collect();
+    assert_eq!(people, [("Alice".to_string(), alice), ("Bob".to_string(), bob)]);
+    // 对照：房主离线时不验证
+    assert!(crate::user::verifier(&crate::user::LaunchUser::default().start()).is_none());
 }
 
 // ---------------------------------------------------------------- 来客的命令和模式

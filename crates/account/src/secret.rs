@@ -11,7 +11,7 @@ impl Secret {
         Secret(s.into())
     }
 
-    /// 真的内容。只交给账号服务器，或者写进自己的令牌文件。
+    /// 真的内容。只交给账号服务器。
     pub fn expose(&self) -> &str {
         &self.0
     }

@@ -48,9 +48,10 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // 插件 `disable-registration` 做的事
     ("allow_registration", "true"),
     ("regs_per_ip", "3"),
-    ("player_name_rule", "official"),
+    ("player_name_rule", "game"),
     ("custom_player_name_regexp", ""),
-    ("player_name_length_min", "3"),
+    // 原来是 3，两个字的中文名建不了
+    ("player_name_length_min", "1"),
     ("player_name_length_max", "16"),
     ("user_initial_score", "1000"),
     ("score_per_storage", "1"),
@@ -178,7 +179,7 @@ fn check(name: &str, value: &str) -> Result<String, Refusal> {
     }
     match name {
         "ygg_uuid_algorithm" if !matches!(value, "v3" | "v4") => bad("validation.in"),
-        "player_name_rule" if !matches!(value, "official" | "cjk" | "utf8" | "custom") => bad("validation.in"),
+        "player_name_rule" if !matches!(value, "game" | "official" | "cjk" | "utf8" | "custom") => bad("validation.in"),
         "status_code_for_private" if !matches!(value, "403" | "404") => bad("validation.in"),
         "sign_score" => match sign_range(value) {
             Some((min, max)) => Ok(format!("{min},{max}")),
