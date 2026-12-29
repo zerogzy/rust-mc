@@ -714,7 +714,7 @@ impl Renderer {
                 self.models.prepare(&self.gpu, cmd, fi, &input.models)?;
                 let mut casters = Vec::new();
                 if input.shadow.is_some() {
-                    casters.extend(input.entities.iter().filter(|v| v.info[3] == 0 && !matches!(v.info[2], 2 | 5)).copied());
+                    casters.extend(input.entities.iter().filter(|v| v.info[3] == 0 && !matches!(v.info[2], 2 | 5 | 6)).copied());
                     casters.extend_from_slice(&input.shadow_entities);
                 }
                 let shadow = self.shadow.record(
