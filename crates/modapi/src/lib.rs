@@ -75,6 +75,7 @@ pub use sim::hooks::{BlockSnapshot, Hands};
 pub use sim::hooks::{ExtraSlots, SlotTable, SlotType};
 // effortless-mod：模组自己做一批改动（design.md D4）
 pub use sim::hooks::{EditCx, PlayerItems};
+pub use sim::mob::Pickup;
 pub use sim::hooks::{LevelTick, MobsCx};
 /// 在 [`Cmd::Edit`]、每刻事件的预演里照玩家的样子选点、放、挖、用方块用得着的（effortless-mod design.md D4）：
 /// 模块的分法照引擎里的，用的时候 `use modapi::building::{sim, world}`。

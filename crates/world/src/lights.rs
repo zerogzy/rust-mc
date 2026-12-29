@@ -8,7 +8,7 @@ use crate::chunks::{Change, Columns};
 use crate::light::ColumnLight;
 use crate::mesh::Neighborhood;
 use crate::*;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// 光照窗口：以中心所在列为准，x、z 各取 [c-8, c+7]，共 16×16 列（和显卡上的环形 3D 贴图对应）。
@@ -19,6 +19,9 @@ pub fn in_light_window(center: (i32, i32), c: (i32, i32)) -> bool {
     let (dx, dz) = (c.0.wrapping_sub(center.0), c.1.wrapping_sub(center.1));
     dx >= -h && dx < h && dz >= -h && dz < h
 }
+
+/// 这么多个中心起，哪些列还没算分给几条线程查。
+const CROWD: usize = 8;
 
 /// 一列算好的光照。
 #[derive(Clone)]
@@ -61,7 +64,8 @@ pub struct Lights {
     inflight: usize,
     limit: usize,
     tx: Sender<(i32, i32, u64, ColumnLight)>,
-    rx: Receiver<(i32, i32, u64, ColumnLight)>,
+    /// 同 `ChunkStore` 的：收的只有一条线程。
+    rx: Mutex<Receiver<(i32, i32, u64, ColumnLight)>>,
     pools: Arc<jobs::Pools>,
     /// 算好的光照，按先后；网格那一半每帧取走。
     pub out: Vec<Lit>,
@@ -89,7 +93,7 @@ impl Lights {
         let h = LIGHT_WINDOW / 2;
         let mut window: Vec<(i32, i32)> = (-h..h).flat_map(|z| (-h..h).map(move |x| (x, z))).collect();
         window.sort_by_key(|&(x, z)| x * x + z * z);
-        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx, pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
+        Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx: Mutex::new(rx), pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
     }
 
     /// 改过方块以后重算的还没都回来。
@@ -183,7 +187,7 @@ impl Lights {
         }
         // 换下来的、作废的：一份一两百 KB，放到池里去释放，不让主线程等堆的锁（openspec 变更 crowd-tick）
         let mut stale = Vec::new();
-        while let Ok((x, z, rev, light)) = self.rx.try_recv() {
+        while let Ok((x, z, rev, light)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             self.inflight -= 1;
             let near = self.near((x, z));
             let Some(s) = self.cols.get_mut(&(x, z)) else { continue };
@@ -207,19 +211,29 @@ impl Lights {
             self.pools.fast.spawn(move || drop(stale));
         }
         // 几个中心轮着来，都先算近的
-        'window: for i in 0..self.window.len() {
-            for center in centers {
+        if self.inflight < self.limit {
+            for (i, n) in self.unlit(centers) {
                 if self.inflight >= self.limit {
-                    break 'window;
+                    break;
                 }
-                let key = (center.0 + self.window[i].0, center.1 + self.window[i].1);
-                if self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
-                    continue;
-                }
-                self.spawn(key, src);
+                // 前面的中心刚派出去的，[`Self::spawn`] 不会再派
+                let (d, center) = (self.window[i], centers[n]);
+                self.spawn((center.0 + d.0, center.1 + d.1), src);
             }
         }
         self.relighting &= self.inflight > 0;
+    }
+
+    /// 各个窗口里还没算、也没在算的：(窗口里第几列, 第几个中心)，照先后。每刻每人要查两百多列，人多时几条线程一起查。
+    fn unlit(&self, centers: &[(i32, i32)]) -> Vec<(usize, usize)> {
+        let of = |(n, c): (usize, &(i32, i32))| {
+            let dark = |d: &(i32, i32)| !self.cols.get(&(c.0 + d.0, c.1 + d.1)).is_some_and(|s| s.lit || s.pending);
+            self.window.iter().enumerate().filter(|(_, d)| dark(d)).map(|(i, _)| (i, n)).collect::<Vec<_>>()
+        };
+        let all: Vec<_> = centers.iter().enumerate().collect();
+        let mut out = if all.len() >= CROWD { self.pools.tick_map(&all, 1, |c| of(c[0])).concat() } else { all.into_iter().flat_map(of).collect() };
+        out.sort_unstable();
+        out
     }
 
     fn spawn(&mut self, key: (i32, i32), src: &impl Columns) {
@@ -263,5 +277,38 @@ impl Lights {
     pub fn settled(&self, src: &impl Columns) -> bool {
         let done = |k: (i32, i32)| self.cols.get(&k).is_some_and(|s| s.lit) || neighborhood(src, k).is_none();
         self.inflight == 0 && self.centers.iter().all(|c| self.window.iter().all(|&(dx, dz)| done((c.0 + dx, c.1 + dz))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // parallel-tick / 结果和线程数无关：几条线程查出来的，和一个窗口一个窗口、一列一列查的先后一样
+    #[test]
+    fn unlit_columns_come_in_the_same_order() {
+        let mut lights = Lights::new(LevelHeight::TALL, Arc::new(jobs::pools_of(4)));
+        // 有的叠着，有的离得远，够分给几条线程的
+        let centers: Vec<(i32, i32)> = (0..CROWD as i32 + 3).map(|i| if i % 3 == 0 { (i * 100, -i * 50) } else { (i, i * 2) }).collect();
+        for (i, &(cx, cz)) in centers.iter().enumerate() {
+            for (j, &(dx, dz)) in lights.window.iter().enumerate() {
+                let s = lights.cols.entry((cx + dx, cz + dz)).or_default();
+                match (i * 7 + j) % 5 {
+                    0 => s.lit = true,
+                    1 => s.pending = true,
+                    _ => {}
+                }
+            }
+        }
+        let mut want = Vec::new();
+        for (i, d) in lights.window.iter().enumerate() {
+            for (n, c) in centers.iter().enumerate() {
+                if !lights.cols.get(&(c.0 + d.0, c.1 + d.1)).is_some_and(|s| s.lit || s.pending) {
+                    want.push((i, n));
+                }
+            }
+        }
+        assert!(!want.is_empty() && want.len() < lights.window.len() * centers.len(), "前提：有的算过、有的没有");
+        assert_eq!(lights.unlit(&centers), want);
     }
 }

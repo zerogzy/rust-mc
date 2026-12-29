@@ -13,6 +13,7 @@ use super::nbt::{Compound, Tag};
 use super::{ARMOR_SLOT, MAIN_SLOTS, OFFHAND_SLOT};
 use crate::components;
 use crate::item::Slot;
+use crate::mob::monster::EquipmentSlot;
 use glam::IVec3;
 use std::sync::Arc;
 
@@ -105,7 +106,10 @@ pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
         }),
         EntityId::Mob(n) => {
             let key = worn(i)?;
-            c.host.mobs().get(n)?;
+            let m = c.host.mobs().get(n)?;
+            if let Some(at) = EquipmentSlot::named(key) {
+                return Some(m.item_by_slot(at));
+            }
             let t = c.cmds.extra.get(&who).and_then(|e| e.get("equipment")?.as_compound()?.get(key)?.as_compound().cloned());
             Some(t.and_then(|t| item_nbt::read(&t)))
         }
@@ -138,6 +142,15 @@ fn set_entity_item(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
             let Some(key) = worn(i).filter(|_| wearable(i, &s)) else { return false };
             if c.host.mobs().get(n).is_none() {
                 return false;
+            }
+            // 手里、身上的在它自己那里（画面、护甲、掉落都看那份）；别的格子没有用处，只记着
+            if let Some(at) = EquipmentSlot::named(key) {
+                c.host.with_mobs(&mut |mobs, _| {
+                    if let Some(m) = mobs.get_mut(n) {
+                        m.set_item_slot(at, s);
+                    }
+                });
+                return true;
             }
             let extra = c.cmds.extra.entry(who).or_default();
             let mut all = extra.get("equipment").and_then(Tag::as_compound).cloned().unwrap_or_default();

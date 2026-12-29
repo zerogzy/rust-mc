@@ -148,6 +148,7 @@ impl Game {
             self.mobs.survey(&self.lv, &items, &envs);
         }
         self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
+        let traps = std::time::Instant::now();
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
             for i in 0..self.mobs.list.len() {
@@ -177,14 +178,20 @@ impl Game {
                 }
             }
         }
-        for i in 0..self.mobs.list.len() {
+        // 每只身子碰到的方块都要看，生物多时几条线程一起看；下面都不挪生物，看一遍就够
+        let look = |mobs: &[sim::mob::Mob]| mobs.iter().map(|m| touches(&*w, &m.bbox())).collect::<Vec<_>>();
+        let touched = match &self.lv.threads {
+            Some(t) if self.mobs.list.len() >= MANY => t.pools.tick_map(&self.mobs.list, 32, look).concat(),
+            _ => look(&self.mobs.list),
+        };
+        for i in 0..touched.len() {
             let m = &self.mobs.list[i];
             if !m.alive() {
                 continue;
             }
             let body = m.bbox();
             let shocked = shocks.iter().any(|a| a.intersects(&body));
-            if touches_razor(&*w, &body) {
+            if touched[i].0 {
                 let m = &mut self.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
@@ -195,9 +202,9 @@ impl Game {
             }
         }
         // 沉浸工程：动物掉进粉碎机
-        for i in 0..self.mobs.list.len() {
+        for i in 0..touched.len() {
             let m = &self.mobs.list[i];
-            if !m.alive() || !touches_machine(&*w, &m.bbox()) {
+            if !m.alive() || !touched[i].1 {
                 continue;
             }
             let body = m.bbox();
@@ -205,6 +212,7 @@ impl Game {
                 self.mobs.hurt_from(&crate::access::Sight(&*w), i, d, c, 0, None, 0.0);
             }
         }
+        self.mobs.laps.push("mobs: wires, wire mesh, crushers", traps.elapsed());
         let out = std::mem::take(&mut self.mobs.out);
         self.lv.events.extend(out.events);
         for (t, d) in out.done {
@@ -258,6 +266,9 @@ impl Game {
                 knock_back(p, from, 0.4);
             }
         }
+        for (damage, from, who, by) in out.duel {
+            crate::rivals::arrow(self, w, (damage, from), who, by);
+        }
         for (who, ticks) in out.ignite {
             if let Some(p) = self.body_of_mut(who) {
                 p.ignite(ticks);
@@ -299,9 +310,12 @@ impl Game {
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let (lv, items) = (&mut self.lv, &mut self.drops.list);
         let list = lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
+        let writing = std::time::Instant::now();
         if !list.is_empty() {
             w.apply(&list);
         }
+        self.lv.laps.push("write changes back", writing.elapsed());
+        let lv = &mut self.lv;
         let mut k = 0;
         items.retain_mut(|i| {
             let l = lv.loose[k];
@@ -686,14 +700,21 @@ fn is_machine(id: world::BlockId) -> bool {
     sim::level::kind(id) == sim::level::Kind::IeMultiblock
 }
 
-/// 碰箱压到沉浸工程多方块没有（先粗筛，再开编辑）。
-/// 身子碰到刀片刺网的格子没有（RazorWireBlockEntity.onEntityCollision）。
-fn touches_razor(w: &impl sim::collide::Blocks, bb: &sim::collide::Aabb) -> bool {
+/// 这么多只生物起，碰没碰到刺网、机器分给几条线程看。
+const MANY: usize = 256;
+
+/// 身子碰到 (刀片刺网, 沉浸工程多方块) 的格子没有。前一个见 RazorWireBlockEntity.onEntityCollision，后一个是先粗筛，再开编辑。
+fn touches(w: &impl sim::collide::Blocks, bb: &sim::collide::Aabb) -> (bool, bool) {
     let b = bb.deflate(1.0e-5);
     let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
-    (lo.x..=hi.x).any(|x| (lo.y..=hi.y).any(|y| (lo.z..=hi.z).any(|z| sim::tech::tk(w.block(x, y, z)) == sim::tech::Tk::RazorWire)))
+    let cells = (lo.x..=hi.x).flat_map(|x| (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).map(move |z| (x, y, z))));
+    cells.fold((false, false), |(razor, machine), (x, y, z)| {
+        let id = w.block(x, y, z);
+        (razor || sim::tech::tk(id) == sim::tech::Tk::RazorWire, machine || is_machine(id))
+    })
 }
 
+/// 碰箱压到沉浸工程多方块没有（先粗筛，再开编辑）。
 fn touches_machine(w: &impl sim::collide::Blocks, bb: &sim::collide::Aabb) -> bool {
     let b = bb.deflate(1.0e-5);
     let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());

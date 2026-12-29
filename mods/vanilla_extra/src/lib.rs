@@ -24,14 +24,14 @@ pub const ID: &str = "vanilla_extra";
 
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
-        items::register(r);
+        let bow = items::register(r);
         armor::register(r);
         // 次序照 `EntityTypes`（按名字排）
         let creeper = creeper::register(r);
         let skeleton = skeleton::register(r);
         let spider = spider::register(r);
         let zombie = zombie::register(r);
-        client::register(r, &client::Keys { creeper, skeleton, spider, zombie });
+        client::register(r, bow, &client::Keys { creeper, skeleton, spider, zombie });
     });
 }
 

@@ -1,11 +1,13 @@
 //! 会随时间变的：作物生长、草蔓延、树叶凋落、铜生锈、火烧、冰雪融化；骨粉。全部照原版各方块类的 randomTick / performBonemeal。
 
 use crate::gamerules::Rule;
-use crate::level::{Kind, kind};
+use crate::level::{Kind, View, kind, roll, roll_float, roll_int};
 use crate::place::{DOWN, E, Edits, HORIZONTAL, N, S, UP, W, base, ccw, cw, dir_named, face, facing_of, named, num, on, tag, vec, with, withb};
 use crate::rules::rules;
+use crate::sweep::Route;
 use glam::IVec3;
-use world::blocks::{DIR_NAMES, Support, flag, opposite, reg};
+use world::blocks::{DIR_NAMES, Support, flag, fluid, opposite, reg};
+use world::growing::Growing;
 use world::{AIR, BlockId, DIRT};
 
 fn set_num(id: BlockId, p: &str, v: u32) -> BlockId {
@@ -27,48 +29,108 @@ pub(crate) fn max_age(id: BlockId) -> u32 {
     }
 }
 
-/// 几个中心（格子）周围 `radius` 个区块的并集，每个区块一次：先走第一个中心的方块范围，再走第二个里没走过的。
-pub(crate) fn columns(centers: &[IVec3], radius: i32) -> impl Iterator<Item = (i32, i32)> + '_ {
-    let column = |c: &IVec3| (c.x >> 4, c.z >> 4);
-    let within = |a: (i32, i32), b: (i32, i32), r: i32| (a.0 - b.0).abs() <= r && (a.1 - b.1).abs() <= r;
-    centers.iter().enumerate().flat_map(move |(n, c)| {
-        let c = column(c);
-        // 只有范围和他叠着的才要逐列比，人散开时一个都没有
-        let before: Vec<(i32, i32)> = centers[..n].iter().map(column).filter(|&o| within(o, c, radius * 2)).collect();
-        let square = (-radius..=radius).flat_map(move |dz| (-radius..=radius).map(move |dx| (c.0 + dx, c.1 + dz)));
-        square.filter(move |&k| !before.iter().any(|&o| within(o, k, radius)))
-    })
-}
-
-/// 随机刻一次先查好几列。哈希表一次一次等内存，几十次一起查就不用排队。
-const AHEAD: usize = 64;
-
 /// 掷出来的数挑中区段里的哪一格。
 #[inline]
 fn picked(r: u32) -> [usize; 3] {
     [r & 15, r >> 4 & 15, r >> 8 & 15].map(|v| v as usize)
 }
 
-/// 从 `dice` 起把一列要挑的格子全掷一遍：一格会变的都没中，返回掷完的随机数状态；中了一格就是 None。
-fn misses(g: &world::growing::Growing, speed: i32, mut dice: u64) -> Option<u64> {
-    let mut hit = false;
-    for (layers, c) in g.by_layer() {
-        for _ in 0..speed {
-            let [x, y, z] = picked(crate::level::roll(&mut dice));
-            hit |= layers >> y & 1 != 0 && world::growing::has(c, world::idx(x, y, z));
+/// 海带、洞穴藤蔓挑中一次长一节的机会。
+const KELP_ODDS: f32 = 0.14;
+const CAVE_VINES_ODDS: f32 = 0.1;
+
+/// 随机刻只读世界就能说准的那些（[`Edits::sweep`] 看的那一步用）。
+struct Growth<'a> {
+    world: &'a dyn View,
+    height: world::LevelHeight,
+    speed: i32,
+    /// 天黑了多少。
+    dark: u8,
+    /// 规则 `spread_vines`：关着时藤蔓连随机数都不掷。
+    vines: bool,
+}
+
+impl Growth<'_> {
+    fn get(&self, p: IVec3) -> BlockId {
+        if self.height.contains(p.y) { self.world.block(p) } else { AIR }
+    }
+
+    /// 这一列这一刻肯定什么也不会变：照 [`Edits::tick_column`] 同样的随机数，挑中的格子都不会变，或者 [`Self::rests`]。
+    fn idle(&self, (x, z): (i32, i32), cells: Option<&Growing>, mut dice: u64, deep: bool) -> bool {
+        // 没有每格一位的那份，要一格一格问
+        let Some(g) = cells else { return !self.world.loaded(x, z) };
+        for ((i, c), (layers, _)) in g.sections().zip(g.by_layer()) {
+            for _ in 0..self.speed {
+                let [lx, ly, lz] = picked(roll(&mut dice));
+                if layers >> ly & 1 == 0 || !world::growing::has(c, world::idx(lx, ly, lz)) {
+                    continue;
+                }
+                let p = IVec3::new(x * 16 + lx as i32, self.height.section_y(i) * 16 + ly as i32, z * 16 + lz as i32);
+                if !(deep && self.rests(p, &mut dice)) {
+                    // 没加载的列不走
+                    return !self.world.loaded(x, z);
+                }
+            }
         }
-        if hit {
-            return None;
+        true
+    }
+
+    /// 挑中了也没事：四周长满了的草、不会掉的树叶、晒不化的雪和冰、这一次没轮到长的藤蔓这些，野外挑中的绝大多数是这几样。
+    /// 用掉的随机数和 [`Edits::random_tick`] 一样多；最多往旁边看一格。别的一律说有事，交给 [`Edits::random_tick`]。
+    fn rests(&self, p: IVec3, dice: &mut u64) -> bool {
+        let id = self.get(p);
+        if crate::behavior::overridden(id, crate::behavior::over::RANDOM_TICK) {
+            return false;
+        }
+        match kind(id) {
+            Kind::Grass => self.grass_rests(p, dice),
+            Kind::Leaves => on(id, "persistent") || num(id, "distance") != 7,
+            Kind::Snow => self.world.light(p)[1] <= 11,
+            Kind::Ice => self.world.light(p)[1] as i32 <= 11 - reg().state(id).dampen as i32,
+            Kind::Vine => !self.vines || roll_int(dice, 4) != 0,
+            Kind::Kelp => num(id, "age") >= 25 || roll_float(dice) >= KELP_ODDS,
+            Kind::CaveVines => num(id, "age") >= 25 || roll_float(dice) >= CAVE_VINES_ODDS,
+            Kind::Bamboo => num(id, "stage") != 0 || roll_int(dice, 3) != 0,
+            _ => false,
         }
     }
-    Some(dice)
+
+    fn grass_rests(&self, p: IVec3, dice: &mut u64) -> bool {
+        let get = |q: IVec3| self.get(q);
+        if !grass_lives(&get, p) {
+            return false;
+        }
+        let [sky, block] = self.world.light(p + vec(UP));
+        if sky.saturating_sub(self.dark).max(block) < 9 {
+            return true;
+        }
+        let mut int = |n: i32| roll_int(dice, n);
+        (0..4).all(|_| {
+            let q = p + IVec3::new(int(3) - 1, int(5) - 3, int(3) - 1);
+            get(q) != DIRT || !grass_lives(&get, q) || reg().state(get(q + vec(UP))).fluid & fluid::WATER != 0
+        })
+    }
+}
+
+/// SpreadingSnowyBlock.canStayAlive：上面盖没盖住。
+fn grass_lives(get: &impl Fn(IVec3) -> BlockId, p: IVec3) -> bool {
+    let r = reg();
+    let n = get(p + vec(UP));
+    if n == AIR || named(n, "snow") && num(n, "layers") == 1 {
+        return true;
+    }
+    let s = r.state(n);
+    if s.fluid_amount() == 8 {
+        return false;
+    }
+    // 草方块自己的形状不算（原版 useShapeForLightOcclusion = false），只看上面那个盖没盖满
+    s.dampen < 15 && !r.cover_full(r.state(AIR).occ[UP], s.occ[DOWN])
 }
 
 impl Edits<'_> {
-    /// `/forceload` 的区块里不在各个玩家周围的（[`columns`] 走不到的）。
-    pub(crate) fn far_forceloads(&self, centers: &[IVec3], radius: i32) -> Vec<(i32, i32)> {
-        let near = |c: &IVec3, x: i32, z: i32| ((c.x >> 4) - x).abs() <= radius && ((c.z >> 4) - z).abs() <= radius;
-        self.lv.forceloads.iter().copied().filter(|&(x, z)| !centers.iter().any(|c| near(c, x, z))).collect()
+    /// 这一刻随机刻、降水要走的列：`centers` 周围的，和别处 `/forceload` 的。
+    pub(crate) fn route(&self, centers: &[IVec3], radius: i32) -> Route {
+        Route::new(centers, radius, self.lv.forceloads.iter().copied())
     }
 
     fn air(&self, p: IVec3) -> bool {
@@ -80,38 +142,21 @@ impl Edits<'_> {
         // 规则 `random_tick_speed`：每个区段每刻挑几格
         let speed = self.lv.game_rules.get(Rule::RANDOM_TICK_SPEED);
         let world = self.world;
-        let mut walk = columns(centers, radius).chain(self.far_forceloads(centers, radius)).filter_map(|(x, z)| {
+        let growth = Growth { world, height: self.height, speed, dark: self.lv.sky_darken(), vines: self.lv.game_rules.on(Rule::SPREAD_VINES) };
+        let look = |(x, z)| {
             let cells = world.growing_cells(x, z);
-            let mask = cells.map_or_else(|| world.growing(x, z), |g| g.mask);
-            (mask != 0 && world.loaded(x, z)).then_some((x, z, mask, cells))
-        });
-        let mut next = Vec::with_capacity(AHEAD);
-        // 这批里改过格子的列，和 `touched` 看到第几个了
-        let (mut edited, mut seen) = (world::fast::Set::default(), 0);
-        loop {
-            next.clear();
-            next.extend(walk.by_ref().take(AHEAD));
-            if next.is_empty() {
-                break;
-            }
-            for &(x, z, mask, cells) in &next {
-                edited.extend(self.touched()[seen..].iter().map(|p| (p.x >> 4, p.z >> 4)));
-                seen = self.touched().len();
-                // 绝大多数列一格都挑不中：先照现在的随机数把这一列的全掷一遍，都没中就算数
-                if let Some(g) = cells.filter(|_| !edited.contains(&(x, z)))
-                    && let Some(dice) = misses(g, speed, *self.lv.dice())
-                {
-                    *self.lv.dice() = dice;
-                    continue;
-                }
-                self.tick_column((x, z), mask, cells, speed);
-            }
-        }
-        self.flush();
+            (cells.map_or_else(|| world.growing(x, z), |g| g.mask) != 0).then_some(cells)
+        };
+        self.sweep(&self.route(centers, radius), look, |k, cells, dice, deep| growth.idle(k, cells, dice, deep), |e, k, cells| e.tick_column(k, cells, speed));
     }
 
     /// 一列里每段挑 `speed` 格。
-    fn tick_column(&mut self, (x, z): (i32, i32), mask: u128, cells: Option<&world::growing::Growing>, speed: i32) {
+    fn tick_column(&mut self, (x, z): (i32, i32), cells: Option<&Growing>, speed: i32) {
+        let world = self.world;
+        let mask = cells.map_or_else(|| world.growing(x, z), |g| g.mask);
+        if !world.loaded(x, z) {
+            return;
+        }
         let mut cells = cells.map(|g| g.sections());
         for i in 0..self.height.sections() {
             if mask >> i & 1 == 0 {
@@ -232,7 +277,7 @@ impl Edits<'_> {
             }
             Kind::Kelp | Kind::CaveVines => {
                 let d = if kind(id) == Kind::Kelp { UP } else { DOWN };
-                let odds = if d == UP { 0.14 } else { 0.1 };
+                let odds = if d == UP { KELP_ODDS } else { CAVE_VINES_ODDS };
                 if num(id, "age") < 25 && self.float() < odds {
                     self.grow_head(p, id, d);
                 }
@@ -632,17 +677,7 @@ impl Edits<'_> {
     }
 
     fn grass_lives(&self, p: IVec3) -> bool {
-        let r = reg();
-        let n = self.get(p + vec(UP));
-        if n == AIR || named(n, "snow") && num(n, "layers") == 1 {
-            return true;
-        }
-        let s = r.state(n);
-        if s.fluid_amount() == 8 {
-            return false;
-        }
-        // 草方块自己的形状不算（原版 useShapeForLightOcclusion = false），只看上面那个盖没盖满
-        s.dampen < 15 && !r.cover_full(r.state(AIR).occ[UP], s.occ[DOWN])
+        grass_lives(&|q| self.get(q), p)
     }
 
     fn spread_mushroom(&mut self, p: IVec3, id: BlockId) {
@@ -1543,30 +1578,4 @@ impl Edits<'_> {
 /// 这个区段里有没有会随机变化的方块（给 View::growing 用）。
 pub fn grows(ids: &[BlockId]) -> bool {
     ids.iter().any(|&id| id != AIR && reg().state(id).flag(flag::RANDOM_TICK))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // crowd-tick / 随机刻的先后不变：几个人的范围叠着、只挨着、离得远，走的列和先后都照定义
-    #[test]
-    fn columns_follow_the_definition() {
-        let radius = 3;
-        let at = |x: i32, z: i32| IVec3::new(x * 16 + 5, 64, z * 16 + 9);
-        // 叠着、同一列、刚好叠一列（隔 6）、刚好不叠（隔 7）、远处、负的
-        let centers = [at(0, 0), at(2, -1), at(2, -1), at(-6, 0), at(0, 7), at(500, -300), at(-3, -4)];
-        let mut want: Vec<(i32, i32)> = Vec::new();
-        for c in &centers {
-            for dz in -radius..=radius {
-                for dx in -radius..=radius {
-                    let k = ((c.x >> 4) + dx, (c.z >> 4) + dz);
-                    if !want.contains(&k) {
-                        want.push(k);
-                    }
-                }
-            }
-        }
-        assert_eq!(columns(&centers, radius).collect::<Vec<_>>(), want);
-    }
 }

@@ -7,7 +7,7 @@ use glam::DVec3;
 use protocol::game::block::{ClientboundBlockChangedAck, ClientboundBlockUpdate, ClientboundSectionBlocksUpdate};
 use protocol::game::chunk::*;
 use super::generator::Generator;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 use world::chunks::{Change, Columns, Learned};
@@ -54,7 +54,7 @@ pub struct Chunks {
     making: Map<Col, Making>,
     serial: u64,
     tx: Sender<Made>,
-    rx: Receiver<Made>,
+    rx: Mutex<Receiver<Made>>,
     /// 自己生成的和服务器的不一样，要整列的。
     pub wanted: Vec<ServerboundLevelChunkWanted>,
     /// 得知哪里和自己生成的不同，按先后；有了地形才记（openspec 变更 remote-far）。要在 [`Self::out`] 前面交给 `ChunkStore`。
@@ -95,7 +95,7 @@ impl Default for Chunks {
             making: Default::default(),
             serial: 0,
             tx,
-            rx,
+            rx: Mutex::new(rx),
             wanted: Vec::new(),
             learned: Vec::new(),
             far: None,
@@ -393,7 +393,7 @@ impl Chunks {
 
     /// 自己生成好的放进来；和服务器的不一样的记进 [`Self::wanted`]。
     pub fn collect(&mut self) {
-        while let Ok((at, serial, made)) = self.rx.try_recv() {
+        while let Ok((at, serial, made)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             if self.making.get(&at).is_none_or(|m| m.serial != serial) {
                 continue;
             }

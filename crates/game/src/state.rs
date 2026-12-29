@@ -115,6 +115,8 @@ pub struct Game {
     pub walks: Option<crate::walk::Walk>,
     /// 生物前几刻在哪，联机时打它们用。`server::Server` 每刻记。
     pub past: crate::past::Past,
+    /// 上一刻各段花了多久，按做的先后（openspec 变更 parallel-tick 1.1）；世界里面的另记在 `lv.laps`、`mobs.laps`。
+    pub laps: profile::Laps,
 }
 
 impl Game {
@@ -161,6 +163,7 @@ impl Game {
             ui_out: Vec::new(),
             shows: Vec::new(),
             past: Default::default(),
+            laps: Default::default(),
             gear: Default::default(),
             charge: 0,
             op: None,
