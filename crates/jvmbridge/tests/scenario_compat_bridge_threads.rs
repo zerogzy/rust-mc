@@ -22,7 +22,6 @@ use sim::commands::Me;
 use sim::hooks::{LevelLoad, LevelUnload};
 use sim::player::GameMode;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
