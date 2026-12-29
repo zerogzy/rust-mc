@@ -5,8 +5,7 @@ use gfx::{MobFrame, MobModels};
 use glam::{DVec3, Mat4, Quat, Vec3};
 use sim::mob::{Kind, Mob};
 
-/// 画多远、影子画多远（格）。
-const FAR: f32 = 160.0;
+/// 影子画多远（格）。
 const SHADOW: f32 = 48.0;
 /// 一只最多几根骨头。
 const MAX_JOINTS: usize = 40;
@@ -85,7 +84,7 @@ impl Herd {
             let pos = m.at(pt as f64);
             let rel = (pos - cam_pos).as_vec3();
             let d2 = rel.length_squared();
-            if d2 > FAR * FAR || total + 3 > gfx::MAX_MOBS || out.bones.len() + MAX_JOINTS > gfx::MAX_BONES {
+            if !crate::drawopts::sees_box(&m.bbox(), d2 as f64) || total + 3 > gfx::MAX_MOBS || out.bones.len() + MAX_JOINTS > gfx::MAX_BONES {
                 continue;
             }
             let near = shadow && d2 < SHADOW * SHADOW;

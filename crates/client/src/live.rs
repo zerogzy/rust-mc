@@ -208,14 +208,16 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
         let id = get(p);
         block_with(out, id, p, place(p.as_dvec3()), l(p.as_dvec3() + 0.5), 0.0, lid.turn(id, pt));
     }
-    for f in &lv.falling {
+    // 落着的方块、TNT 都是 0.98 见方
+    let seen = |p: DVec3| crate::drawopts::sees(0.98, 0.98, p.distance_squared(cam));
+    for f in lv.falling.iter().filter(|f| seen(f.pos)) {
         let p = f.old.lerp(f.pos, pt as f64);
         block(out, f.id, p.floor().as_ivec3(), place(p - DVec3::new(0.5, 0.0, 0.5)), l(p + DVec3::Y * 0.5), 0.0);
     }
     if let Some(tnt) = (!lv.tnt.is_empty()).then(|| reg().default_of("tnt")).flatten() {
         // IEExplosiveRenderer：火药桶一样胀、一样闪，画的是桶
         let barrel = reg().default_of("gunpowder_barrel").unwrap_or(tnt);
-        for t in &lv.tnt {
+        for t in lv.tnt.iter().filter(|t| seen(t.pos)) {
             let tnt = if t.barrel { barrel } else { tnt };
             let p = t.old.lerp(t.pos, pt as f64);
             // TntRenderer：最后 10 刻胀大；每 5 刻闪一次白

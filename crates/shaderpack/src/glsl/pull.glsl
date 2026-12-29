@@ -401,7 +401,7 @@ void rmc_fetch() {
         uint l0 = rmc_light_raw(b);
         uint l1 = rmc_light_raw(b + ivec3(0, 1, 0));
         light = vec3(float(max(l0 & 15u, l1 & 15u)) / 15.0, float(max((l0 >> 4u) & 15u, (l1 >> 4u) & 15u)) / 15.0, 1.0);
-    } else if (flat_light) {
+    } else if (flat_light || (rmc_frame.params.z & 8u) != 0u) { // 第 3 位：设置里关了平滑光照
         uint r = rmc_light_raw(cubic ? block + rmc_dir(light_dir) : block);
         light = vec3(float(r & 15u) / 15.0, float((r >> 4u) & 15u) / 15.0, 1.0);
     } else {

@@ -314,3 +314,10 @@ fn drawing_narrows_the_view() {
     ticks(&mut g, &mut w, 20);
     assert!((g.player.fov_modifier - 1.0).abs() < 1e-3, "松了回来：{}", g.player.fov_modifier);
 }
+
+// player-bow / 拉弓的样子：主手选了左手，弓和两只胳膊都换边
+#[test]
+fn left_handers_draw_on_the_left() {
+    let (g, _rules) = crate::vanilla_extra::game();
+    modtest::client::assert_hands_follow_main_arm(&g.lv.hooks, st("bow", 1).unwrap());
+}
