@@ -106,7 +106,7 @@
 
 ### D7 网络线程
 
-`executesOn(NETWORK)` 的处理器交给桥自己的线程，名字照原版（`Netty Server IO #0`、`Netty Client IO #0`），两个方向各一条，先后不变。引擎的传输层不变：包还是由走刻的线程收下、解开，再转交。`MAIN` 的照旧。NETWORK 的 `enqueueWork` 进 D2 的队列；`MAIN` 里当场执行，现在就是对的。
+`executesOn(NETWORK)` 的处理器交给桥自己的线程，两个方向各一条，先后不变。名字照 26.3 单人时的 `Netty Local IO #0`（`EventLoopGroupHolder` 按连接的种类起名，两边一样；专用服务器上原版是 `Netty NIO IO #<几>`，这里不分）；分哪一边看线程组：发往服务端的那条在 `SidedThreadGroups.SERVER` 里（NeoForge 的 `serverEventLoopGroup`），另一条不在。引擎的传输层不变：包还是由走刻的线程收下、解开，再转交。`MAIN` 的照旧。NETWORK 的 `enqueueWork` 进 D2 的队列；`MAIN` 里当场执行，现在就是对的。
 
 ### D8 后台线程池用 Java 自己的
 
