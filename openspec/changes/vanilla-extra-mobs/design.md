@@ -77,7 +77,7 @@ id 是 `vanilla_extra`，照现行规则（mod-dll）放 `vanilla_extra.dll` 才
 
 ### D11 区域难度
 
-`ServerLevel.getCurrentDifficultyAt`：世界难度、累计时刻、这个区块有人待过多久（`InhabitedTime`）、月相。前后两样引擎都有，缺的是有人待过多久：`Mobs` 里按区块记一个数，每刻给离某个玩家不到 128 格、已加载的区块加 1（`ServerChunkCache.tickSpawningChunk`，关了 `spawn_mobs` 也加，`/tick freeze` 时不加），随世界存档（`inhabited`，没有就不写）。模组从 `SpawnFinish::difficulty`、`GoalCtx::current_difficulty` 读。
+`ServerLevel.getCurrentDifficultyAt`：世界难度、累计时刻、这个区块有人待过多久（`InhabitedTime`）、月相。前后两样引擎都有，缺的是有人待过多久：`Mobs` 里按区块记一个数，给离某个玩家不到 128 格、已加载的区块计数（`ServerChunkCache.tickSpawningChunk`，关了 `spawn_mobs` 也计，`/tick freeze` 时不计）。原版每个区块每刻加 1；一个玩家周围有近 200 个区块，100 个玩家时光这一样每刻就要 0.6 ms（跑分量到的），所以每个区块 20 刻看一次、一次加 20，按区块的 x 错开。总数和原版一样，只在玩家进出范围时差最多 20 刻，区域难度按 3600000 刻算，看不出来。计数随世界存档（`inhabited`，没有就不写）。模组从 `SpawnFinish::difficulty`、`GoalCtx::current_difficulty` 读。
 
 ### D12 盔甲
 

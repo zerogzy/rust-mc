@@ -2,7 +2,7 @@
 
 ### Requirement: 区域难度
 
-引擎 SHALL 照 26.3 `DifficultyInstance` 算一处的区域难度，看世界难度、累计时刻、月相和这个区块有人待过多久。离玩家不到 128 格的已加载区块每刻 SHALL 记 1，随世界存档。模组 SHALL 能在放下生物时和 Goal 里读到。
+引擎 SHALL 照 26.3 `DifficultyInstance` 算一处的区域难度，看世界难度、累计时刻、月相和这个区块有人待过多久。离玩家不到 128 格的已加载区块每待一刻 SHALL 记 1（可以每 20 刻合着记 20），随世界存档。模组 SHALL 能在放下生物时和 Goal 里读到。
 
 #### Scenario: 待得越久越难
 
