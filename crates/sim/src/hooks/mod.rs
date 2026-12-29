@@ -20,7 +20,7 @@ use world::{BlockId, Identifier};
 
 mod interaction;
 mod farming;
-pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
+pub use farming::{BellRing, BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
 mod edit_step;
 mod mob_step;
@@ -608,6 +608,7 @@ pub struct Hooks {
     /// 注册过的消息，按注册顺序（design.md D12）。
     payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
+    bell_ring: Vec<Entry<BellRing>>,
     payload_queue: payload::Queue,
     /// 世界每刻末尾的处理器（pointblank-mod）。
     level_ticks: Vec<LevelTickHandler>,
@@ -748,6 +749,7 @@ impl Hooks {
     }
 }
 
+        sort::<BellRing>(self);
 /// 事件名：类型名的最后一段（`BreakBlock`、`PlaceBlock`……）。
 fn event_name<E: Event>() -> &'static str {
     let full = std::any::type_name::<E>();
@@ -820,6 +822,7 @@ event!(composter_extract, ComposterExtract);
 
 // ---------------- 事件上下文和命令 ----------------
 
+event!(bell_ring, BellRing);
 /// 处理器那一路随机数的初始状态：由世界种子派生，`salt` 区分 `Level` 和 `Mobs` 两路。
 pub fn rng_seed(seed: u64, salt: u64) -> u64 {
     let mut h = seed ^ salt;

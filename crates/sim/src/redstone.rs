@@ -441,8 +441,7 @@ impl Edits<'_> {
                 let v = self.powered(p);
                 if v != on(id, "powered") {
                     if v {
-                        self.lv.sound(p, "block.bell.use", 2.0, 1.0);
-                        self.lv.events.push(crate::level::Event::Ring { pos: p, dir: facing_of(id) });
+                        self.ring_bell(p, facing_of(id), false);
                     }
                     self.set(p, withb(id, "powered", v));
                 }

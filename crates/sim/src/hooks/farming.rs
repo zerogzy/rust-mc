@@ -44,6 +44,18 @@ pub struct ComposterExtract {
     pub result: Stack,
 }
 
+/// 钟响了：玩家右键敲的、红石敲的都发，在 [`crate::level::Event::Ring`] 之后（openspec 变更 vanilla-extra-workstations，
+/// design.md D4）。NeoForge 没有这个事件（原版写在 `BellBlock.attemptToRing`、`BellBlockEntity.onHit` 里）。不能取消。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BellRing {
+    /// 钟在哪。
+    pub pos: IVec3,
+    /// 往哪边晃（`sim::place` 的方向编号）。
+    pub dir: usize,
+    /// 玩家右键敲的；红石敲的是 false。
+    pub by_player: bool,
+}
+
 impl Cancel for BonemealEvent {
     fn cancelled(&self) -> bool {
         self.cancel
@@ -51,3 +63,4 @@ impl Cancel for BonemealEvent {
 }
 impl Cancel for FarmlandRandomTick {}
 impl Cancel for ComposterExtract {}
+impl Cancel for BellRing {}
