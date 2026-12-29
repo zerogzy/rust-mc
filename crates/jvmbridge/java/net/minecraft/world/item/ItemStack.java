@@ -22,6 +22,7 @@ import net.rmc.Extra;
 import net.rmc.Todo;
 import rmc.bridge.Ids;
 import rmc.bridge.Native;
+import rmc.bridge.People;
 
 /**
  * 一叠物品。从玩家手里拿来的带着是哪只手，减数量、磨损都写回引擎；copy() 和自己新建的只改自己。
@@ -108,7 +109,8 @@ public final class ItemStack implements TypedInstance<Item> {
     /** 引擎改过手里这一叠以后，把数量和磨损读回来。 */
     @Extra
     public void rmcRefresh() {
-        int[] now = Native.held(this.hand);
+        // 连着手的只有正在处理的那个人的（Player.getItemInHand）
+        int[] now = Native.held(People.current().rmcTarget(), this.hand);
         this.count = now[0] < 0 ? 0 : now[1];
         this.damage = now[2];
     }

@@ -3,8 +3,8 @@ package rmc.bridge;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.Vec3;
 
 /** 在场的玩家，每人一份（openspec 变更 bridge-players）。引擎一次只办一个人的事，换到谁，{@link #current} 就是谁的对象。 */
 public final class People {
@@ -54,11 +54,10 @@ public final class People {
         return person;
     }
 
-    /** 没轮到的人在哪；作废的对象、走了的人是 null。 */
-    public static Vec3 at(Player player) {
+    /** 引擎里他的实体编号；作废的对象、走了的人是 {@link Entity#NO_TARGET}。 */
+    public static int target(Player player) {
         Person p = player.rmcPerson();
-        double[] at = p.gone || p.now != player ? null : Native.playerAt(p.id);
-        return at == null ? null : new Vec3(at[0], at[1], at[2]);
+        return p.gone || p.now != player ? Entity.NO_TARGET : p.id;
     }
 
     /** 在场的每个人现在的对象。 */

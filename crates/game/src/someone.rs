@@ -262,6 +262,7 @@ impl Game {
     pub(crate) fn exchange(&mut self, k: usize) {
         // 他的事里模组发给"正在处理的玩家"的，换人之前写上是他
         self.lv.hooks.address_replies(&self.cmd.me.name);
+        self.show_me();
         let mut others = std::mem::take(&mut self.others);
         self.trade(&mut others[k]);
         self.others = others;

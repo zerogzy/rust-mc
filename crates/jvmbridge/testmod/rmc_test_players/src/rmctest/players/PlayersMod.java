@@ -1,5 +1,6 @@
 package rmctest.players;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +20,14 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -48,6 +52,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.bus.api.IEventBus;
@@ -57,6 +62,7 @@ import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlers
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -117,6 +123,7 @@ public class PlayersMod {
     static final DeferredBlock<CabinetBlock> CABINET = block("cabinet", CabinetBlock::new);
     static final DeferredBlock<CabinetBlock> PANTRY = block("pantry", CabinetBlock::new);
     static final DeferredBlock<SideBlock> SIDE = block("side", SideBlock::new);
+    static final DeferredBlock<HushBlock> HUSH = block("hush", p -> new HushBlock(p.randomTicks()));
 
     static {
         ITEMS.registerSimpleBlockItem("side", SIDE);
@@ -162,6 +169,18 @@ public class PlayersMod {
         bus.addListener((PlayerEvent.Clone e) -> say("clone " + who(e.getEntity())));
         bus.addListener((ServerTickEvent.Pre e) -> Ticks.serverPre++);
         bus.addListener((ServerTickEvent.Post e) -> Ticks.serverPost++);
+        bus.addListener((ServerTickEvent.Post e) -> Later.tick());
+        // 只听 hush，见 HushBlock
+        bus.addListener((BreakBlockEvent e) -> {
+            if (e.getState().is(HUSH.get())) {
+                say("event break");
+            }
+        });
+        bus.addListener((BlockDropsEvent e) -> {
+            if (e.getState().is(HUSH.get())) {
+                say("event drops");
+            }
+        });
         bus.addListener((LevelTickEvent.Pre e) -> Ticks.levelPre++);
         bus.addListener((LevelTickEvent.Post e) -> Ticks.levelPost++);
         bus.addListener((PlayerTickEvent.Pre e) -> Ticks.of(e.getEntity())[0]++);
@@ -311,6 +330,48 @@ public class PlayersMod {
         }
     }
 
+    /**
+     * 预测里都不该响的：邻居变了说 "neighbor"，计划刻说 "tick"，随机刻说 "random"，挖掉说 "event break"，掉东西说 "event drops"。
+     * 右键什么都不看是哪一边：拿木棍排一个 1 刻以后的计划刻；空手让点的人下来，说 "off riding=false"（下来以后还坐没坐着）。
+     */
+    static class HushBlock extends Block {
+        HushBlock(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected InteractionResult useItemOn(
+                ItemStack held, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+            if (!held.is(Items.STICK)) {
+                return InteractionResult.TRY_WITH_EMPTY_HAND;
+            }
+            level.scheduleTick(pos, this, 1);
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+            player.stopRiding();
+            say("off riding=" + player.isPassenger());
+            return InteractionResult.SUCCESS;
+        }
+
+        @Override
+        protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, Orientation orientation, boolean movedByPiston) {
+            say("neighbor");
+        }
+
+        @Override
+        protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+            say("tick");
+        }
+
+        @Override
+        protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+            say("random");
+        }
+    }
+
     /** 对空、对方块右键，说 "wand …"、"wandOn …"。 */
     static class Wand extends Item {
         Wand(Properties p) {
@@ -372,7 +433,11 @@ public class PlayersMod {
      * 右键 bell 的监听。主手拿着木棍：记下点的人，说 "remember p1"。
      * 碗：sendToPlayer 给记下的人 note 1；
      * 钻石：sendToPlayersNear，方块的角为圆心、32 格、除了记下的人，note 2；
-     * 金锭：sendToPlayersTrackingEntity，记下的人，note 3。
+     * 金锭：sendToPlayersTrackingEntity，记下的人，note 3；
+     * 桶：自己开一条线程 sendToPlayer 给记下的人 note 4，等它发完；
+     * 三文鱼：读记下的人，说 "read p2 8.5 64.0 0.5 minecraft:bowl health=20.0 speed=false"；
+     * 剪刀：改记下的人：扣 3 点血、给两个碗、冻结 40 刻、加速度，说 "change true true true"（扣血、给东西、加效果返回的）；
+     * 鳕鱼：排一个 5 刻以后给点的人加速度的任务，到时候说 "later p1 true"（addEffect 返回的）。
      */
     private static void ring(ServerPlayer player, ServerLevel level, BlockPos pos) {
         ItemStack held = player.getMainHandItem();
@@ -386,6 +451,52 @@ public class PlayersMod {
             PacketDistributor.sendToPlayersNear(level, remembered, pos.getX(), pos.getY(), pos.getZ(), 32.0, new Note(2));
         } else if (held.is(Items.GOLD_INGOT)) {
             PacketDistributor.sendToPlayersTrackingEntity(remembered, new Note(3));
+        } else if (held.is(Items.BUCKET)) {
+            Thread t = new Thread(() -> PacketDistributor.sendToPlayer(remembered, new Note(4)), "rmc-test-own");
+            t.start();
+            try {
+                t.join(5000);
+            } catch (InterruptedException ex) {
+                throw new IllegalStateException(ex);
+            }
+        } else if (held.is(Items.SALMON)) {
+            ServerPlayer p = remembered;
+            say("read " + who(p) + " " + p.getX() + " " + p.getY() + " " + p.getZ() + " " + p.getMainHandItem().getItem()
+                    + " health=" + p.getHealth() + " speed=" + p.hasEffect(MobEffects.SPEED));
+        } else if (held.is(Items.SHEARS)) {
+            ServerPlayer p = remembered;
+            boolean hurt = p.hurtServer(level, level.damageSources().generic(), 3.0F);
+            boolean add = p.addItem(new ItemStack(Items.BOWL, 2));
+            p.setTicksFrozen(40);
+            say("change " + hurt + " " + add + " " + speed(p));
+        } else if (held.is(Items.COD)) {
+            LATER.add(new Later(player));
+        }
+    }
+
+    static boolean speed(Player p) {
+        return p.addEffect(new MobEffectInstance(MobEffects.SPEED, 200, 0));
+    }
+
+    private static final List<Later> LATER = new ArrayList<>();
+
+    /** 等 5 刻的一个任务，照 MCreator 模组的 queueServerWork：在 ServerTickEvent.Post 里数。 */
+    static final class Later {
+        private final Player who;
+        private int left = 5;
+
+        Later(Player who) {
+            this.who = who;
+        }
+
+        static void tick() {
+            LATER.removeIf(l -> {
+                if (--l.left > 0) {
+                    return false;
+                }
+                say("later " + who(l.who) + " " + speed(l.who));
+                return true;
+            });
         }
     }
 

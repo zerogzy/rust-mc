@@ -66,7 +66,7 @@ public class ThreadsMod {
         } else if (b == Blocks.DIAMOND_BLOCK) {
             sayTicks();
         } else {
-            Tasks.click(b, e.getPos());
+            Tasks.click(b, e.getPos(), e.getEntity());
         }
     }
 

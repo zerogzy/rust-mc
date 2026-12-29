@@ -4,22 +4,55 @@
 //! 服务端和客户端可能各在一条线程上（openspec 变更 bridge-threads）：现在是谁每条线程各记各的，Java 那边只有一份，
 //! 所以从 [`sync`] 到这次调用结束别的线程等着。
 
-use crate::native::{Class, Env, err, guard_obj};
-use crate::vm::{self, Held, method};
+use crate::context::{self, World};
+use crate::vm::{self, Held};
 use glam::DVec3;
-use jni::NativeMethod;
-use jni::objects::{JDoubleArray, JObject, JValue};
-use jni::sys::jint;
+use jni::objects::JValue;
+use sim::hooks::Actor;
+use sim::item::Slot;
+use sim::player::Player;
+use sim::vitals::Effect;
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
+
+/// 一个人的样子：办别人的事、办任务时读他用（openspec 变更 bridge-threading，design.md D5），见 [`look`]。
+#[derive(Clone)]
+pub struct Seen {
+    /// 见 [`nums`]。
+    pub nums: [f64; 12],
+    /// 主手、副手。
+    pub held: [Slot; 2],
+    pub creative: bool,
+    pub sneaking: bool,
+    /// (效果, 剩几刻, 等级)
+    pub effects: Vec<(Effect, i32, u8)>,
+}
+
+/// 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上]，和 `Native.playerNums` 一致。
+pub fn nums(p: &Player) -> [f64; 12] {
+    let v = &p.vitals;
+    [
+        p.pos.x,
+        p.pos.y,
+        p.pos.z,
+        v.health as f64,
+        v.absorption as f64,
+        v.food as f64,
+        v.saturation as f64,
+        p.y_rot as f64,
+        p.x_rot as f64,
+        v.fire as f64,
+        v.frozen as f64,
+        p.on_ground as u8 as f64,
+    ]
+}
 
 /// 全部线程共用的。
 struct People {
     /// Java 那边现在是谁。拿着 [`Held`] 才改。
     java: u32,
-    /// 见过的人的名字，和最近一次轮到他时他在哪。
-    names: Vec<(u32, String, DVec3)>,
+    /// 见过的人的名字，和他最近一次的样子。
+    names: Vec<(u32, String, Option<Seen>)>,
     /// 走了、Java 那边还没收掉的。
     gone: Vec<u32>,
     /// 重生、进世界以后还没换的玩家对象：旧的停在哪。
@@ -126,23 +159,30 @@ pub fn client_side() -> bool {
 pub struct Bridge;
 
 impl sim::hooks::Riders for Bridge {
-    fn turn(&self, who: u32, name: &str, at: DVec3) {
+    fn turn(&self, who: u32, name: &str, _: DVec3) {
         let follows = here(|h| {
             h.who = who;
             h.role == Role::Client { beside: true }
         });
         let mut p = people();
         match p.names.iter_mut().find(|n| n.0 == who) {
-            // 客户端的位置是预测的
-            Some(_) if follows => {}
-            Some(n) => {
-                if n.1 != name {
-                    n.1 = name.to_owned();
-                }
-                n.2 = at;
-            }
-            None => p.names.push((who, name.to_owned(), at)),
+            Some(n) if !follows && n.1 != name => n.1 = name.to_owned(),
+            Some(_) => {}
+            None => p.names.push((who, name.to_owned(), None)),
         }
+    }
+
+    fn seen(&self, who: u32, now: &Actor) {
+        // 客户端的是预测的
+        if following() {
+            return;
+        }
+        let mut p = people();
+        let Some(n) = p.names.iter_mut().find(|n| n.0 == who) else { return };
+        // 每刻都来，效果那张表的地方接着用
+        let mut effects = n.2.take().map_or_else(Vec::new, |s| s.effects);
+        effects.clone_from(&now.player.vitals.effects);
+        n.2 = Some(Seen { nums: nums(now.player), held: [now.held, now.offhand], creative: now.creative(), sneaking: now.player.crouching, effects });
     }
 
     fn left(&self, who: u32) {
@@ -219,27 +259,22 @@ pub fn leads() -> bool {
     here(|h| h.leads)
 }
 
-/// 收件人：现在这个人是 `Ok(None)`，别人是他的名字，不在场的是 `Err`。
+/// 收件人的名字，不在场的是 `Err`。引擎没说过名字、又正在办他的事时是 `Ok(None)`：发给正在处理的那个人。
+/// 模组自己的线程上没有"正在处理的人"，那里只认名字。
 pub fn name_of(who: u32) -> Result<Option<String>, ()> {
-    if who == here(|h| h.who) {
-        return Ok(None);
+    if let Some(n) = people().names.iter().find(|n| n.0 == who) {
+        return Ok(Some(n.1.clone()));
     }
-    people().names.iter().find(|n| n.0 == who).map(|n| Some(n.1.clone())).ok_or(())
+    if context::active() && who == here(|h| h.who) { Ok(None) } else { Err(()) }
 }
 
-pub fn methods() -> Vec<NativeMethod> {
-    vec![method("playerAt", "(I)[D", player_at as *mut c_void)]
-}
-
-/// 别人在哪；不在场的是 null。
-extern "system" fn player_at<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> JDoubleArray<'a> {
-    guard_obj(&mut env, |env| {
-        let at = people().names.iter().find(|n| n.0 == who as u32).map(|n| n.2);
-        let Some(at) = at else { return Ok(JObject::null().into()) };
-        let a = env.new_double_array(3).map_err(err)?;
-        env.set_double_array_region(&a, 0, &at.to_array()).map_err(err)?;
-        Ok(a)
-    })
+/// 读 `who` 的样子：正在办他的事时用 `live` 现问（这种回调里问不到时是 None），别的时候用 `seen` 从最近一次的样子里取
+/// （不在场、还没见过样子时是 None）。
+pub fn look<R>(who: u32, live: impl FnOnce(&World) -> Option<R>, seen: impl FnOnce(&Seen) -> R) -> Result<Option<R>, String> {
+    if who == here(|h| h.who) && context::active() && !context::in_task() {
+        return context::with(|w| Ok(live(&w)));
+    }
+    Ok(people().names.iter().find(|n| n.0 == who).and_then(|n| n.2.as_ref()).map(seen))
 }
 
 /// 每次回调 Java 之前调，换成这条线程现在的那个人。返回的拿到调用结束，这之前别的线程换不了人。

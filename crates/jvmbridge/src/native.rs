@@ -2,7 +2,7 @@
 
 use crate::block::{FROM_JAVA, code};
 use crate::context::{self, World};
-use crate::register;
+use crate::{people, register};
 use crate::vm::{method, strings};
 use glam::{DVec3, IVec3};
 use jni::objects::{JClass, JFloatArray, JIntArray, JObject, JObjectArray, JString};
@@ -115,7 +115,6 @@ pub fn methods() -> Vec<NativeMethod> {
     all.extend(crate::spawn::methods());
     all.extend(crate::render::methods());
     all.extend(crate::payload::methods());
-    all.extend(crate::people::methods());
     all.extend(crate::task::methods());
     all.extend([
         method("registerSpawnEgg", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_spawn_egg as *mut c_void),
@@ -156,13 +155,13 @@ pub fn methods() -> Vec<NativeMethod> {
         method("gameTime", "()J", game_time as *mut c_void),
         method("nextInt", "(I)I", next_int as *mut c_void),
         method("nextFloat", "()F", next_float as *mut c_void),
-        method("held", "(I)[I", held as *mut c_void),
+        method("held", "(II)[I", held as *mut c_void),
         method("setHeld", "(IIII)V", set_held as *mut c_void),
         method("shrinkHeld", "(II)V", shrink_held as *mut c_void),
         method("hurtHeld", "(II)V", hurt_held as *mut c_void),
-        method("give", "(II)V", give as *mut c_void),
-        method("creative", "()Z", creative as *mut c_void),
-        method("sneaking", "()Z", sneaking as *mut c_void),
+        method("give", "(III)V", give as *mut c_void),
+        method("creative", "(I)Z", creative as *mut c_void),
+        method("sneaking", "(I)Z", sneaking as *mut c_void),
         method("superUse", "(IIIIZ)I", super_use as *mut c_void),
         method("superPlacement", "(I)I", super_placement as *mut c_void),
         method("superUpdateShape", "(IIIIII)I", super_update_shape as *mut c_void),
@@ -605,9 +604,9 @@ extern "system" fn next_float<'a>(mut env: Env<'a>, _: Class<'a>) -> jfloat {
 
 // ---------------- 玩家 ----------------
 
-extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint) -> JIntArray<'a> {
+extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
-        let s = context::with(|w| Ok(w.held(hand == 1)))?;
+        let s = people::look(who as u32, |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize])?.flatten();
         int_array(env, &s.map_or([-1, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32]))
     })
 }
@@ -661,16 +660,17 @@ extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amo
     })
 }
 
-extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint) {
+extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, id: jint, count: jint) {
     guard(&mut env, |_| {
         item(id)?;
+        let who = who as u32;
         context::with(|mut w| {
             for s in piles(id, count) {
                 match &mut w {
                     // 方块的右键走引擎原来的那条路
-                    World::Edit(c) => c.give(s),
+                    World::Edit(c) if who == people::who() => c.give(s),
                     w => {
-                        if !w.cmd(Cmd::Give(s)) {
+                        if !w.cmd_to(who, Cmd::Give(s)) {
                             read_only("placeItemBackInInventory");
                         }
                     }
@@ -685,12 +685,12 @@ extern "system" fn client_side<'a>(_: Env<'a>, _: Class<'a>) -> jboolean {
     crate::people::client_side() as jboolean
 }
 
-extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
-    guard(&mut env, |_| context::with(|w| Ok(w.creative() as jboolean)))
+extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
+    guard(&mut env, |_| Ok(people::look(who as u32, |w| Some(w.creative()), |s| s.creative)?.unwrap_or(false) as jboolean))
 }
 
-extern "system" fn sneaking<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
-    guard(&mut env, |_| context::with(|w| Ok(w.sneaking() as jboolean)))
+extern "system" fn sneaking<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
+    guard(&mut env, |_| Ok(people::look(who as u32, |w| Some(w.sneaking()), |s| s.sneaking)?.unwrap_or(false) as jboolean))
 }
 
 // ---------------- super（design.md D8） ----------------

@@ -4,6 +4,7 @@
 use crate::block::code;
 use crate::context::{self, World};
 use crate::native::{Class, Env, err, guard, guard_obj, guard_or, item, read_only, text};
+use crate::people;
 use crate::vm::method;
 use glam::{DVec3, IVec3};
 use jni::NativeMethod;
@@ -22,17 +23,17 @@ pub fn methods() -> Vec<NativeMethod> {
     vec![
         method("addEffect", "(ILjava/lang/String;IIZZ)Z", add_effect as *mut c_void),
         method("removeEffect", "(ILjava/lang/String;)Z", remove_effect as *mut c_void),
-        method("clearEffects", "()Z", clear_effects as *mut c_void),
-        method("effect", "(Ljava/lang/String;)[I", effect_of as *mut c_void),
-        method("fire", "(I)V", fire as *mut c_void),
-        method("freeze", "(I)V", freeze as *mut c_void),
-        method("damage", "(F)V", damage as *mut c_void),
-        method("message", "(Ljava/lang/String;)V", message as *mut c_void),
+        method("clearEffects", "(I)Z", clear_effects as *mut c_void),
+        method("effect", "(ILjava/lang/String;)[I", effect_of as *mut c_void),
+        method("fire", "(II)V", fire as *mut c_void),
+        method("freeze", "(II)V", freeze as *mut c_void),
+        method("damage", "(IF)V", damage as *mut c_void),
+        method("message", "(ILjava/lang/String;)V", message as *mut c_void),
         method("explode", "(DDDFI)V", explode as *mut c_void),
         method("particles", "(Ljava/lang/String;IDDDIDDDD)V", particles as *mut c_void),
         method("spawnMob", "(Ljava/lang/String;III)V", spawn_mob as *mut c_void),
         method("removeMob", "(I)V", remove_mob as *mut c_void),
-        method("playerNums", "()[D", player_nums as *mut c_void),
+        method("playerNums", "(I)[D", player_nums as *mut c_void),
         method("superFinish", "()Z", super_finish as *mut c_void),
         method("superUseItem", "()I", super_use_item as *mut c_void),
         method("transformHeld", "(III)V", transform_held as *mut c_void),
@@ -43,6 +44,17 @@ pub fn methods() -> Vec<NativeMethod> {
 fn send(what: &str, c: Cmd) -> Result<bool, String> {
     context::with(|mut w| {
         let ok = w.cmd(c);
+        if !ok {
+            read_only(what);
+        }
+        Ok(ok)
+    })
+}
+
+/// 同 [`send`]，对玩家 `who` 做。
+fn send_to(who: jint, what: &str, c: Cmd) -> Result<bool, String> {
+    context::with(|mut w| {
+        let ok = w.cmd_to(who as u32, c);
         if !ok {
             read_only(what);
         }
@@ -63,7 +75,7 @@ fn effect(id: &str) -> Option<Effect> {
     e
 }
 
-/// `target`：-1 是做这件事的玩家，别的是生物的编号。
+/// `target`：负数是玩家，别的是生物，都是实体编号。
 extern "system" fn add_effect<'a>(
     mut env: Env<'a>,
     _: Class<'a>,
@@ -78,35 +90,40 @@ extern "system" fn add_effect<'a>(
         let Some(e) = effect(&text(env, &id)?) else { return Ok(0) };
         // MobEffectInstance 的构造函数把等级夹在 0..255
         let i = MobEffectInstance::new(e, duration, amplifier.clamp(0, 255) as u8).visible(visible != 0).show_icon(icon != 0);
-        let c = if target < 0 { Cmd::AddEffect(i) } else { Cmd::AddMobEffect { mob: target as u32, effect: i } };
-        Ok(send("addEffect", c)? as jboolean)
+        let sent = if target < 0 { send_to(target, "addEffect", Cmd::AddEffect(i)) } else { send("addEffect", Cmd::AddMobEffect { mob: target as u32, effect: i }) };
+        Ok(sent? as jboolean)
     })
 }
 
 extern "system" fn remove_effect<'a>(mut env: Env<'a>, _: Class<'a>, target: jint, id: JString<'a>) -> jboolean {
     guard(&mut env, |env| {
         let Some(e) = effect(&text(env, &id)?) else { return Ok(0) };
-        let c = if target < 0 { Cmd::RemoveEffect(e) } else { Cmd::RemoveMobEffect { mob: target as u32, effect: e } };
-        Ok(send("removeEffect", c)? as jboolean)
+        let sent = if target < 0 { send_to(target, "removeEffect", Cmd::RemoveEffect(e)) } else { send("removeEffect", Cmd::RemoveMobEffect { mob: target as u32, effect: e }) };
+        Ok(sent? as jboolean)
     })
 }
 
+/// 玩家 `who` 身上的效果：(效果, 剩几刻, 等级)。
+fn effects(who: jint) -> Result<Vec<(Effect, i32, u8)>, String> {
+    Ok(people::look(who as u32, |w| w.player().map(|p| p.vitals.effects.clone()), |s| s.effects.clone())?.unwrap_or_default())
+}
+
 /// `LivingEntity.removeAllEffects`：玩家身上每种效果各交一条去掉的命令。
-extern "system" fn clear_effects<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
+extern "system" fn clear_effects<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
     guard(&mut env, |_| {
-        let all = context::with(|w| Ok(w.player().map_or(Vec::new(), |p| p.vitals.effects.iter().map(|e| e.0).collect::<Vec<_>>())))?;
-        for &e in &all {
-            send("removeAllEffects", Cmd::RemoveEffect(e))?;
+        let all = effects(who)?;
+        for e in &all {
+            send_to(who, "removeAllEffects", Cmd::RemoveEffect(e.0))?;
         }
         Ok(!all.is_empty() as jboolean)
     })
 }
 
 /// 玩家身上这种效果的 [剩几刻, 等级]，没有是 null。
-extern "system" fn effect_of<'a>(mut env: Env<'a>, _: Class<'a>, id: JString<'a>) -> JIntArray<'a> {
+extern "system" fn effect_of<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, id: JString<'a>) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
         let Some(e) = effect(&text(env, &id)?) else { return Ok(JObject::null().into()) };
-        let found = context::with(|w| Ok(w.player().and_then(|p| p.vitals.effects.iter().find(|x| x.0 == e).map(|x| [x.1, x.2 as i32]))))?;
+        let found = effects(who)?.iter().find(|x| x.0 == e).map(|x| [x.1, x.2 as i32]);
         let Some(v) = found else { return Ok(JObject::null().into()) };
         let a = env.new_int_array(2).map_err(err)?;
         env.set_int_array_region(&a, 0, &v).map_err(err)?;
@@ -114,22 +131,22 @@ extern "system" fn effect_of<'a>(mut env: Env<'a>, _: Class<'a>, id: JString<'a>
     })
 }
 
-extern "system" fn fire<'a>(mut env: Env<'a>, _: Class<'a>, seconds: jint) {
-    guard(&mut env, |_| send("igniteForSeconds", Cmd::Fire(seconds)).map(drop))
+extern "system" fn fire<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, seconds: jint) {
+    guard(&mut env, |_| send_to(who, "igniteForSeconds", Cmd::Fire(seconds)).map(drop))
 }
 
-extern "system" fn freeze<'a>(mut env: Env<'a>, _: Class<'a>, ticks: jint) {
-    guard(&mut env, |_| send("setTicksFrozen", Cmd::Freeze(ticks)).map(drop))
+extern "system" fn freeze<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, ticks: jint) {
+    guard(&mut env, |_| send_to(who, "setTicksFrozen", Cmd::Freeze(ticks)).map(drop))
 }
 
-extern "system" fn damage<'a>(mut env: Env<'a>, _: Class<'a>, amount: jfloat) {
-    guard(&mut env, |_| send("hurt", Cmd::Damage(amount)).map(drop))
+extern "system" fn damage<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, amount: jfloat) {
+    guard(&mut env, |_| send_to(who, "hurt", Cmd::Damage(amount)).map(drop))
 }
 
-extern "system" fn message<'a>(mut env: Env<'a>, _: Class<'a>, s: JString<'a>) {
+extern "system" fn message<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, s: JString<'a>) {
     guard(&mut env, |env| {
         let s = text(env, &s)?;
-        send("sendSystemMessage", Cmd::Message(s)).map(drop)
+        send_to(who, "sendSystemMessage", Cmd::Message(s)).map(drop)
     })
 }
 
@@ -184,28 +201,10 @@ extern "system" fn remove_mob<'a>(mut env: Env<'a>, _: Class<'a>, id: jint) {
     guard(&mut env, |_| send("discard", Cmd::RemoveMob(id as u32)).map(drop))
 }
 
-/// 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上]；方块的回调里拿不到玩家，是 null。
-extern "system" fn player_nums<'a>(mut env: Env<'a>, _: Class<'a>) -> JDoubleArray<'a> {
+/// 见 [`people::nums`]；方块的回调里拿不到正在处理的玩家，是 null。
+extern "system" fn player_nums<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> JDoubleArray<'a> {
     guard_obj(&mut env, |env| {
-        let v = context::with(|w| {
-            Ok(w.player().map(|p| {
-                let v = &p.vitals;
-                [
-                    p.pos.x,
-                    p.pos.y,
-                    p.pos.z,
-                    v.health as f64,
-                    v.absorption as f64,
-                    v.food as f64,
-                    v.saturation as f64,
-                    p.y_rot as f64,
-                    p.x_rot as f64,
-                    v.fire as f64,
-                    v.frozen as f64,
-                    p.on_ground as u8 as f64,
-                ]
-            }))
-        })?;
+        let v = people::look(who as u32, |w| w.player().map(people::nums), |s| s.nums)?;
         let Some(v) = v else { return Ok(JObject::null().into()) };
         let a = env.new_double_array(v.len() as i32).map_err(err)?;
         env.set_double_array_region(&a, 0, &v).map_err(err)?;

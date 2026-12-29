@@ -8,6 +8,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
@@ -15,7 +18,7 @@ import net.minecraft.world.level.block.Blocks;
 final class Tasks {
     private Tasks() {}
 
-    static void click(Block b, BlockPos pos) {
+    static void click(Block b, BlockPos pos, Player player) {
         MinecraftServer server = ServerLevel.INSTANCE.getServer();
         if (b == Blocks.IRON_BLOCK) {
             order(server);
@@ -24,7 +27,7 @@ final class Tasks {
         } else if (b == Blocks.BRICKS) {
             fails(server);
         } else if (b == Blocks.GRANITE) {
-            stone(server, pos.above());
+            stone(server, pos.above(), player);
         } else if (b == Blocks.REDSTONE_BLOCK) {
             late(server);
         } else if (b == Blocks.DIORITE) {
@@ -80,13 +83,14 @@ final class Tasks {
         });
     }
 
-    /** 任务里在 pos 放石头，马上读："stone <放之前> <放之后>"。 */
-    private static void stone(MinecraftServer server, BlockPos pos) {
+    /** 任务里在 pos 放石头，马上读："stone <放之前> <放之后>"，再给点的人加速度。 */
+    private static void stone(MinecraftServer server, BlockPos pos, Player player) {
         own(() -> server.execute(() -> {
             ServerLevel level = server.overworld();
             boolean before = level.getBlockState(pos).is(Blocks.STONE);
             level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
             ThreadsMod.say("stone " + before + " " + level.getBlockState(pos).is(Blocks.STONE));
+            player.addEffect(new MobEffectInstance(MobEffects.SPEED, 200, 0));
         }));
     }
 

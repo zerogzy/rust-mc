@@ -159,6 +159,8 @@ impl Game {
         if ran {
             self.world_part(w, &mut world);
         }
+        // 世界里的事改得到任何一个人
+        self.show_people();
         laps.split("world", &mut since);
         for (id, alive, t) in &mut people {
             self.as_player(*id, |g| {

@@ -214,6 +214,16 @@ impl World<'_> {
         true
     }
 
+    /// 交一条对玩家 `who` 做的命令，同 [`Self::cmd`]：不是正在处理的那个时写上是谁，这次回调一完就办。
+    pub fn cmd_to(&mut self, who: u32, c: Cmd) -> bool {
+        match self {
+            World::Level(t) => t.cmds.push((who, c)),
+            _ if who == crate::people::who() => return self.cmd(c),
+            _ => return self.cmd(Cmd::To(who, Box::new(c))),
+        }
+        true
+    }
+
     /// 做这件事的玩家；方块的回调里拿不到。
     pub fn player(&self) -> Option<&Player> {
         match self {
@@ -287,6 +297,11 @@ pub fn enter(frame: Frame) -> Leave {
 /// 在不在回调里。
 pub fn active() -> bool {
     STACK.with(|s| !s.borrow().is_empty())
+}
+
+/// 是不是在办两刻之间的任务：那里没有"做这件事的玩家"。
+pub fn in_task() -> bool {
+    STACK.with(|s| matches!(s.borrow().last(), Some(Frame::Level(_))))
 }
 
 /// 用栈顶的世界做一件事。`f` 里可以再引出回调（换方块引出别的方块的 `onPlace`），那时压的是新的一项。

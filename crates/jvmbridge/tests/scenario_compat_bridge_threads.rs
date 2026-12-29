@@ -243,7 +243,7 @@ fn after_the_server_stops() {
     assert_eq!(said(&log.lines()), ["stopped true RejectedExecutionException"]);
 }
 
-// compat-bridge-threads / 任务里读写世界 / 放一块石头（给玩家加效果的那一半在第 3 组）
+// compat-bridge-threads / 任务里读写世界 / 放一块石头
 #[test]
 fn a_task_writes_the_world() {
     let (s, _g) = shared(MOD);
@@ -254,6 +254,7 @@ fn a_task_writes_the_world() {
     assert_eq!(t.run(EARLY), ["stone false true"]);
     t.ticks(1);
     assert_eq!(t.w.block(up.x, up.y, up.z), STONE);
+    assert!(t.g.player.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Speed), "记下的玩家加上了速度");
 }
 
 // compat-bridge-threads / 任务里读写世界 / 任务抛异常

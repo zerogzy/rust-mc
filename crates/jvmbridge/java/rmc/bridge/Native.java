@@ -121,10 +121,11 @@ public final class Native {
 
     public static native float nextFloat();
 
-    // ---- 做这件事的玩家（右键的两个回调里） ----
+    // ---- 玩家。who 是他的实体编号（负数）：正在处理的那个现问，别人的是他最近一次的样子，最多晚一刻 ----
     /** [物品编号或 -1, 数量, 已经磨损多少]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0]。 */
-    public static native int[] held(int hand);
+    public static native int[] held(int who, int hand);
 
+    // 下面三个只对做这件事的玩家，在右键的两个回调里
     /** Player.setItemInHand。item 是 -1 或 count 是 0 时清空。 */
     public static native void setHeld(int hand, int item, int count, int damage);
 
@@ -135,11 +136,11 @@ public final class Native {
     public static native void hurtHeld(int hand, int amount);
 
     /** Inventory.placeItemBackInInventory。 */
-    public static native void give(int item, int count);
+    public static native void give(int who, int item, int count);
 
-    public static native boolean creative();
+    public static native boolean creative(int who);
 
-    public static native boolean sneaking();
+    public static native boolean sneaking(int who);
 
     // ---- 方块实体（compat-bridge-3 design.md D3），只有能写世界的回调里行 ----
     /**
@@ -198,28 +199,29 @@ public final class Native {
     static native void entityAdded();
 
     // ---- 命令（compat-bridge-2 design.md D8），引擎在回调做完以后按先后执行 ----
-    /** LivingEntity.addEffect。target：-1 是玩家，别的是生物的编号。引擎没有这个效果时返回 false。 */
+    // who、target 是实体编号：负数是玩家，别的是生物
+    /** LivingEntity.addEffect。引擎没有这个效果时返回 false。 */
     public static native boolean addEffect(int target, String effect, int duration, int amplifier, boolean visible, boolean icon);
 
     public static native boolean removeEffect(int target, String effect);
 
     /** 去掉玩家身上全部的效果；本来就没有时返回 false。 */
-    public static native boolean clearEffects();
+    public static native boolean clearEffects(int who);
 
     /** 玩家身上这种效果的 [剩几刻, 等级]，没有是 null。 */
-    public static native int[] effect(String effect);
+    public static native int[] effect(int who, String effect);
 
     /** 玩家着火几秒。 */
-    public static native void fire(int seconds);
+    public static native void fire(int who, int seconds);
 
     /** 玩家的冻结刻数。 */
-    public static native void freeze(int ticks);
+    public static native void freeze(int who, int ticks);
 
     /** 扣玩家的血。 */
-    public static native void damage(float amount);
+    public static native void damage(int who, float amount);
 
     /** 快捷栏上方的提示。 */
-    public static native void message(String text);
+    public static native void message(int who, String text);
 
     /** Level.explode。interaction 是 Level.ExplosionInteraction 的序号。 */
     public static native void explode(double x, double y, double z, float power, int interaction);
@@ -234,11 +236,11 @@ public final class Native {
     /** 从世界里拿走一只生物。 */
     public static native void removeMob(int id);
 
-    /** 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里是 null。 */
-    public static native double[] playerNums();
-
-    /** 编号是 who 的玩家的 [x, y, z]，最多晚一刻；不在场的是 null。 */
-    static native double[] playerAt(int who);
+    /**
+     * 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里正在处理的玩家、不在场的、
+     * 刚进来还没轮到过的是 null。
+     */
+    public static native double[] playerNums(int who);
 
     // ---- 配置（compat-bridge-2 design.md D4） ----
     /** 注册时依次重放一份声明：注释、进分类、退分类、一项，最后 configDone。 */

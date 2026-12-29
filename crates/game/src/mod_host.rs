@@ -180,6 +180,9 @@ impl Game {
                 }
                 Cmd::Overlay(t) => self.hands_on.note = Some(t),
                 Cmd::EditMobs(step) => self.edit_mobs(&step, w),
+                Cmd::To(who, c) => {
+                    self.as_player(who, |g| g.run_cmds(vec![*c], w));
+                }
                 _ => {}
             }
         }
@@ -226,6 +229,8 @@ impl Game {
         let Some(tasks) = self.lv.hooks.tasks().cloned() else { return false };
         let mut any = false;
         while tasks.pending() {
+            // 前一件可能刚改过谁
+            self.show_people();
             let mobs = &mut self.mobs;
             let mut players = crate::rivals::Everyone { me: self.present.then_some((self.id, self.cmd.me.name.as_str(), &mut self.player)), others: &mut self.others };
             let (ran, cmds) = edit(w, &mut self.lv, |edits| {

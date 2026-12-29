@@ -23,18 +23,16 @@ import net.rmc.Extra;
 import net.rmc.Todo;
 import rmc.bridge.Entities;
 import rmc.bridge.Native;
+import rmc.bridge.People;
 
 /**
  * 三种：做这件事的玩家（数字现问引擎）；事件、生成得到的生物（一份快照，改动按编号交命令）；模组自己的实体，只在 Java
  * 这边有（{@link Entities}）。
  */
 public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
-    /** {@link #rmcTarget()}：玩家。 */
-    @Extra
-    public static final int PLAYER_TARGET = -1;
     /** 引擎里没有对应的（重生以前的玩家、刚下令生成的生物、模组自己的实体），改动什么都不做。 */
     @Extra
-    public static final int NO_TARGET = -2;
+    public static final int NO_TARGET = Integer.MIN_VALUE;
 
     /** 引擎里的玩家和生物（快照）是 null。 */
     protected final SynchedEntityData entityData;
@@ -74,10 +72,17 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
         this.entityData = data.build();
     }
 
-    /** 命令作用在谁身上：生物的编号，或者上面两个。 */
+    /** 命令作用在谁身上：引擎里的实体编号（生物从 1 往上，玩家从 -1 往下），或者 {@link #NO_TARGET}。 */
     @Extra
     public int rmcTarget() {
         return NO_TARGET;
+    }
+
+    /** 是引擎里在场的玩家，不管现在在不在处理他的事。 */
+    @Extra
+    public final boolean rmcPresent() {
+        int target = this.rmcTarget();
+        return target < 0 && target != NO_TARGET;
     }
 
     public EntityType<?> getType() {
@@ -166,7 +171,7 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
         return this.position().z;
     }
 
-    /** 玩家是 -1；生物是引擎里的编号；模组自己的实体从 0x40000000 起。 */
+    /** 玩家和生物是引擎里的编号，玩家的是负数；模组自己的实体从 0x40000000 起。 */
     public int getId() {
         return this.ownId != 0 ? this.ownId : this.rmcTarget();
     }
@@ -282,7 +287,7 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
         if (entityToRide == this.vehicle) {
             return false;
         }
-        if (this.rmcTarget() != PLAYER_TARGET || entityToRide.type == null) {
+        if (this != People.current() || entityToRide.type == null) {
             Todo.once("玩家坐模组实体以外的骑乘（Entity.startRiding）");
             return false;
         }
@@ -395,14 +400,14 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
             return;
         }
         if (numberOfTicks > 0) {
-            Native.fire((numberOfTicks + 19) / 20);
+            Native.fire(this.rmcTarget(), (numberOfTicks + 19) / 20);
         }
-        Native.freeze(0);
+        Native.freeze(this.rmcTarget(), 0);
     }
 
     public void setTicksFrozen(int ticks) {
         if (this.player("Entity.setTicksFrozen")) {
-            Native.freeze(ticks);
+            Native.freeze(this.rmcTarget(), ticks);
         }
     }
 
@@ -419,15 +424,15 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
         if (!this.player("Entity.hurt")) {
             return false;
         }
-        Native.damage(damage);
+        Native.damage(this.rmcTarget(), damage);
         return true;
     }
 
-    /** 是现在的玩家；是生物时写一次"还没有对应的功能"。 */
+    /** 是在场的玩家；是生物时写一次"还没有对应的功能"。 */
     private boolean player(String what) {
         if (this.rmcTarget() >= 0) {
             Todo.once("对生物的 " + what);
         }
-        return this.rmcTarget() == PLAYER_TARGET;
+        return this.rmcPresent();
     }
 }

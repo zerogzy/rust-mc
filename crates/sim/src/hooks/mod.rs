@@ -1093,6 +1093,9 @@ pub enum Cmd {
     Edit(EditStep),
     /// 同 [`Cmd::Edit`]，还能动生物（pointblank-mod）。排在这一批别的命令后面做。
     EditMobs(MobStep),
+    /// 里面那条玩家命令对编号是这个的玩家做，不管现在在办谁的事（openspec 变更 bridge-threading，design.md D5）；
+    /// 不在场时什么都不做。排在这一批别的命令后面做。
+    To(u32, Box<Cmd>),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。
