@@ -23,3 +23,14 @@
 #### Scenario: 夜里慢一半
 - **WHEN** `nightSpeed` 是 0.5，从 12490 走 20 刻
 - **THEN** 前 10 刻每刻走 1，后 10 刻每刻走 0.5
+
+### Requirement: 床上的钟
+装着更好的日子时，躺在床上的界面 SHALL 画一个 64 像素大的钟，离屏幕右上角的两条边各 16 像素。位置、大小、边距写在 `betterdays-client.toml` 的 `clockAlignment`、`clockScale`、`clockMargin`。`betterdays-common.toml` 的 `displayBedClock` 或 `enableSleepFeature` 关掉时不画。没装这个模组时 MUST NOT 画。
+
+#### Scenario: 躺着时
+- **WHEN** 装着更好的日子，画床上的界面
+- **THEN** 画了一个钟
+
+#### Scenario: 别的界面和关掉以后
+- **WHEN** 画聊天的界面；或者 `displayBedClock`、`enableSleepFeature` 有一项是 false，画床上的界面
+- **THEN** 没有钟
