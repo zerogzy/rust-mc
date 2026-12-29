@@ -46,6 +46,7 @@ pub struct ComposterExtract {
 
 /// 钟响了：玩家右键敲的、红石敲的都发，在 [`crate::level::Event::Ring`] 之后（openspec 变更 vanilla-extra-workstations，
 /// design.md D4）。NeoForge 没有这个事件（原版写在 `BellBlock.attemptToRing`、`BellBlockEntity.onHit` 里）。不能取消。
+/// 只在服务端发，客户端预测时不发。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BellRing {
     /// 钟在哪。

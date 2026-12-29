@@ -707,7 +707,10 @@ impl Edits<'_> {
     pub(crate) fn ring_bell(&mut self, p: IVec3, dir: usize, by_player: bool) {
         self.lv.sound(p, "block.bell.use", 2.0, 1.0);
         self.lv.events.push(crate::level::Event::Ring { pos: p, dir });
-        self.fire::<crate::hooks::BellRing>(&mut crate::hooks::BellRing { pos: p, dir, by_player });
+        // 客户端预测时不发，等服务端那一次（原版 `attemptToRing` 也只在服务端响）
+        if !self.lv.client_side {
+            self.fire::<crate::hooks::BellRing>(&mut crate::hooks::BellRing { pos: p, dir, by_player });
+        }
     }
 
     /// `p` 那个堆满的堆肥桶出什么：骨粉，模组能换。

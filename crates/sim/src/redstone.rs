@@ -442,6 +442,10 @@ impl Edits<'_> {
                 if v != on(id, "powered") {
                     if v {
                         self.ring_bell(p, facing_of(id), false);
+                        // 听钟响的模组可能把钟换掉了，不写回去
+                        if self.get(p) != id {
+                            return;
+                        }
                     }
                     self.set(p, withb(id, "powered", v));
                 }
