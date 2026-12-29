@@ -1992,7 +1992,8 @@ impl App {
             if let Some(g) = self.gui.as_mut().filter(|_| !self.hide_gui) {
                 people::emit_names(&mut entities, &self.camera.replica, g, eye, |x, y, z| st.light_at(x, y, z));
             }
-            self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            let sight = particles::Sight::new(&camera, self.renderer.as_ref().map_or(16.0 / 9.0, |r| r.extent().0 as f32 / r.extent().1.max(1) as f32));
+            self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, &sight, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));

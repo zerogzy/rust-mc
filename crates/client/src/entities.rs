@@ -906,9 +906,9 @@ pub fn rendered_amount(count: u8) -> u32 {
 }
 
 impl World {
-    /// 生成掉落物和粒子的顶点（相对相机）。`light(x, y, z)` 返回那一格的 (天空, 方块) 等级；
+    /// 生成掉落物和看得见的粒子的顶点（相对相机）。`light(x, y, z)` 返回那一格的 (天空, 方块) 等级；
     /// `cam_q` = 相机旋转（原版 Camera.rotation，粒子朝向用）；`pickup_target` = 玩家 (x, (y+眼高)/2, z)（插值后）。
-    pub fn emit(&self, items: &[ItemEntity], out: &mut Verts, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, pickup_target: DVec3, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
+    pub fn emit(&self, items: &[ItemEntity], out: &mut Verts, sight: &crate::particles::Sight, cam_pos: DVec3, pt: f32, cam_q: glam::Quat, pickup_target: DVec3, light: impl Fn(i32, i32, i32) -> (u8, u8)) {
         use glam::Mat4;
         let lv = |p: DVec3| {
             let (s, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
@@ -918,7 +918,7 @@ impl World {
         for l in &self.falling {
             l.emit(out, cam_pos, pt, cam_q, lv(l.pos));
         }
-        self.fx.emit(out, cam_pos, pt, cam_q, lv);
+        self.fx.emit(out, sight, cam_pos, pt, cam_q, lv);
         // 掉落物（ItemEntityRenderer）
         for it in items {
             let mut pos = it.pos_at(pt as f64);
@@ -936,6 +936,10 @@ impl World {
         for p in &self.particles {
             let c = p.old.lerp(p.pos, pt as f64);
             let center = (c - cam_pos).as_vec3();
+            let size = p.size_at(pt);
+            if !sight.sees(center, size) {
+                continue;
+            }
             let l = lv(p.pos);
             let (layer, [u0, u1, v0, v1], l) = match p.kind {
                 Kind::Block | Kind::Crumb => (p.layer, [(p.uo + 1.0) / 4.0, p.uo / 4.0, p.vo / 4.0, (p.vo + 1.0) / 4.0], l),
@@ -945,7 +949,6 @@ impl World {
                 }
             };
             let (sin, cos) = (p.roll + p.spin * pt).sin_cos();
-            let size = p.size_at(pt);
             let corner = |nx: f32, ny: f32| center + cam_q * Vec3::new(nx * cos - ny * sin, nx * sin + ny * cos, 0.0) * size;
             let n = (cam_q * Vec3::Z).to_array();
             let flash = p.kind == Kind::Flash;
