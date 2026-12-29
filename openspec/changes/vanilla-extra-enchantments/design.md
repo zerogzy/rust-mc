@@ -30,7 +30,9 @@
 
 照对话框：配置阶段放进注册表 `minecraft:enchantment`（`SYNCHRONIZED_REGISTRIES` 里已经有它的位置）。原版发的是 `Enchantment.DIRECT_CODEC` 编出来的 NBT；这边内容对框架不透明，发 json 的字节，标签随注册表走。能附的物品、互斥已经展开成 id 再发，客户端不用查物品标签。
 
-重新读数据包：每个玩家记着给过的那一份，`Arc` 换了才比内容，内容变了才发 `ClientboundEnchantments`（整个换掉）。单人（服务端自己一条线程）走同一条路。
+重新读数据包以后标签可能变了（原版发 `ClientboundUpdateTagsPacket`）：每个玩家记着给过的那一份，`Arc` 换了才比内容，内容变了才发 `ClientboundEnchantments`（整个换掉）。单人（服务端自己一条线程）走同一条路。
+
+什么时候读：照原版，附魔属于 `RegistryDataLoader.WORLD_REGISTRIES`，只在打开世界时读，`reload` 不换（规划会话按「一切以原版为准」定的）。标签是另一回事：`reload` 重读，`HolderSet.Named` 重绑到新的成员，没有了的标签还留着原来的成员。所以 `Loot` 留的是打开世界时各个文件的内容（`Definitions`），每次重读照新的标签重新解析，解析不了的用上一次的。对话框、伤害种类在原版里同样不重读，引擎现在会重读；那两样由规划会话另排修复，这里不动。
 
 各端手里有什么、怎么查、失败怎样：
 
@@ -41,7 +43,11 @@
 
 ### D4 提示框
 
-`sim::components::tooltip` 多收一个 `&Enchantments`，附魔写在 lore 前面（26.3 `ItemStack.addDetailsToTooltip`：`STORED_ENCHANTMENTS`、`ENCHANTMENTS`、`DYED_COLOR`、`LORE`）。名字照 `Enchantment.getFullname`：说明自己写了颜色的照自己的（`mergeStyles` 只补没写的）。不在 `tooltip_order` 里的，原版按哈希表的次序，这边按 id 排：有意的偏差，原版那个次序本来就不固定。
+`sim::enchantment::tooltip` 给出附魔的几行，写在 `sim::components::tooltip` 的 lore 前面（26.3 `ItemStack.addDetailsToTooltip`：`STORED_ENCHANTMENTS`、`ENCHANTMENTS`、`DYED_COLOR`、`LORE`）。名字照 `Enchantment.getFullname`：说明自己写了颜色的照自己的（`mergeStyles` 只补没写的）。不在 `tooltip_order` 里的，原版按哈希表的次序，这边按 id 排：有意的偏差，原版那个次序本来就不固定。
+
+名字拼成 `Text`（`Enchantments::full_name`），提示框和 `enchant` 的反馈用同一个：等级接在说明里面，所以跟着说明最外面的样式，说明里一段一段自己的颜色不动。提示框一行里只有整行的斜体画得出来，粗体、下划线、随机字不画：画提示框的地方本来就不认。
+
+名字的颜色走 `components::rarity`（`ItemStack.getRarity`）：提示框、快捷栏上方的名字、命令反馈里的 `[物品]` 都用它。
 
 ### D5 附魔书
 
@@ -56,5 +62,4 @@
 ## Risks / Trade-offs
 
 - [两端的附魔表不一样时，提示框会少写] → 客户端只用服务端给的，不混用自己的 jar。
-- [`tooltip` 的签名变了，别的调用方编译不过] → 同一组里改完全部调用方。
 - [别的线也在改 `vanilla_extra/src/lib.rs`] → 只加一行登记，附魔的代码放自己的文件。

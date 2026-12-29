@@ -6,7 +6,7 @@
 
 ### Requirement: 登记原版的附魔
 
-官方 jar 里的附魔 SHALL 只在有模组打开时才算登记；`vanilla_extra` SHALL 打开它。登记的内容（说明、最高等级、花费、权重、铁砧花费、能附在什么上、互斥、作用的格子）SHALL 从 jar 的 `data/minecraft/enchantment/` 和标签读，数据包能盖掉。模组 jar 和数据包自己的附魔不受开关影响。
+官方 jar 里的附魔 SHALL 只在有模组打开时才算登记；`vanilla_extra` SHALL 打开它。登记的内容（说明、最高等级、花费、权重、铁砧花费、能附在什么上、互斥、作用的格子）SHALL 从 jar 的 `data/minecraft/enchantment/` 和标签读，数据包能盖掉。附魔 SHALL 只在打开世界时读，`reload` MUST NOT 换掉、增减它们；标签照旧重读，附魔里引用的标签跟着变（`RegistryDataLoader.WORLD_REGISTRIES`、`MappedRegistry.prepareTagReload`）。模组 jar 和数据包自己的附魔不受开关影响。
 
 #### Scenario: 装着模组
 
@@ -23,14 +23,29 @@
 - **WHEN** 装着 `vanilla_extra`，数据包里有 `data/minecraft/enchantment/sharpness.json`，最高等级写 7
 - **THEN** `enchant @s sharpness 7` 附得上
 
+#### Scenario: 重读数据包不换附魔
+
+- **WHEN** 世界开着时，数据包把锋利的最高等级从 5 改成 7、加了 `t:zap`、删了亡灵杀手，执行 `reload`
+- **THEN** 锋利最高还是 5 级，没有 `t:zap`，亡灵杀手还在；重开世界以后锋利最高 7 级，有 `t:zap`，没有亡灵杀手
+
+#### Scenario: 重读数据包换标签
+
+- **WHEN** `t:zap` 的 `supported_items` 是标签 `#t:zappable`，标签从铁剑改成铁镐，执行 `reload`
+- **THEN** `t:zap` 附得上铁镐，附不上铁剑；再删掉这个标签、执行 `reload`，还是这样
+
 #### Scenario: 没有官方 jar
 
 - **WHEN** 装着 `vanilla_extra`，没有给官方 jar
 - **THEN** 一种都没登记，不报错、不崩
 
+#### Scenario: 写了没有的附魔
+
+- **WHEN** 装着 `vanilla_extra`，读官方 jar；数据包往标签 `minecraft:curse` 里加必需的 `foo:nope`，另有一张表的 `enchant_randomly` 的 `options` 写了 `["minecraft:sharpness","foo:nope"]`
+- **THEN** 标签 `minecraft:curse` 没有了，那张表读不出来；`foo:nope` 写成 `required: false` 时标签照旧
+
 ### Requirement: 同步给客户端
 
-服务端 SHALL 在玩家进来之前把登记了的附魔和 `minecraft:curse`、`minecraft:tooltip_order` 等附魔标签告诉客户端，`reload` 以后内容变了 SHALL 再告诉在线的每个人一次，没变 MUST NOT 发。客户端 SHALL 用服务端给的，MUST NOT 用自己的 jar 代替。读不懂的那一条 SHALL 跳过并写日志，别的照用。
+服务端 SHALL 在玩家进来之前把登记了的附魔和 `minecraft:curse`、`minecraft:tooltip_order` 等附魔标签告诉客户端，`reload` 以后标签变了 SHALL 再告诉在线的每个人一次，没变 MUST NOT 发。客户端 SHALL 用服务端给的，MUST NOT 用自己的 jar 代替。读不懂的那一条 SHALL 跳过并写日志，别的照用。
 
 #### Scenario: 进服务器
 
@@ -39,8 +54,8 @@
 
 #### Scenario: 重新读数据包
 
-- **WHEN** 玩家在线时数据包加了一种附魔 `t:zap`，服务端执行 `reload`，然后再执行一次
-- **THEN** 第一次以后客户端认得 `t:zap`；第二次不发附魔的包
+- **WHEN** 玩家在线时数据包把标签 `minecraft:curse` 换成只有锋利，又加了一种附魔 `t:zap`，服务端执行 `reload`，然后再执行一次
+- **THEN** 第一次以后客户端的诅咒只有锋利，没有 `t:zap`；第二次不发附魔的包
 
 #### Scenario: 坏的一条
 
@@ -63,7 +78,17 @@
 
 ### Requirement: 提示框里的附魔
 
-提示框 SHALL 在物品名下面、说明（lore）上面写出附魔，一种一行：先按标签 `minecraft:tooltip_order` 的先后，不在标签里的排在后面；诅咒是红的，别的是灰的；等级是 1 而且最高只有 1 级的不写等级，其余写 `enchantment.level.<等级>`。`minecraft:tooltip_display` 的 `hidden_components` 里写了这个组件的 SHALL 不写。客户端不认得的附魔不写。
+提示框 SHALL 在物品名下面、说明（lore）上面写出附魔，一种一行：先按标签 `minecraft:tooltip_order` 的先后，不在标签里的排在后面；诅咒是红的，别的是灰的；等级是 1 而且最高只有 1 级的不写等级，其余写 `enchantment.level.<等级>`。`minecraft:tooltip_display` 的 `hidden_components` 里写了这个组件的 SHALL 不写。客户端不认得的附魔不写。说明自己写了样式的 SHALL 照它的，只有没写颜色的地方用红、灰（`Enchantment.getFullname`）。附了魔的物品，名字 SHALL 按高一档的稀有度上色（`ItemStack.getRarity`），提示框和快捷栏上方的名字一样。
+
+#### Scenario: 名字的颜色
+
+- **WHEN** 看锋利 5 的铁剑的名字，`minecraft:rarity` 依次是普通、罕见、稀有、史诗
+- **THEN** 依次是 0x55FFFF、0x55FFFF、0xFF55FF、0xFF55FF；没附魔的普通铁剑是 0xFFFFFF
+
+#### Scenario: 说明自己写了样式
+
+- **WHEN** 附魔的说明是 `{"text":"Fire","extra":[{"text":"!","color":"red"}]}`，等级 3
+- **THEN** 一行里依次是灰的「Fire」、红的「!」、灰的「 III」
 
 #### Scenario: 先后、颜色、等级
 
