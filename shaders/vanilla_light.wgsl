@@ -115,20 +115,10 @@ fn sample_lightmap(blk240: f32, sky240: f32) -> vec3<f32> {
     return mix(a, b, fy);
 }
 
-@compute @workgroup_size(8, 8)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    let size = vec2<u32>(frame.resolution.xy);
-    if id.x >= size.x || id.y >= size.y {
-        return;
-    }
-    let p = vec2<i32>(id.xy);
-    let depth = textureLoad(g_depth, p, 0);
-    if depth <= 0.0 {
-        textureStore(hdr_out, p, vec4(0.0));
-        return;
-    }
-    let uv = pixel_uv(id.xy);
-    let albedo = linear_to_srgb(textureLoad(g_albedo, p, 0).rgb);
+// 一个像素算完光和雾的颜色（线性）。albedo 是 sRGB 数值，depth 不能是 0（天空）。
+fn shade_pixel(id: vec2<u32>, depth: f32, albedo: vec3<f32>) -> vec3<f32> {
+    let p = vec2<i32>(id);
+    let uv = pixel_uv(id);
     let n = textureLoad(g_normal, p, 0).xyz * 2.0 - 1.0;
     let lt = textureLoad(g_light, p, 0);
 
@@ -167,5 +157,60 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let v = max(linear_fog_value(sph, f.env_start, f.env_end), linear_fog_value(cyl, f.rd_start, f.rd_end));
         c = mix(c, f.color, v);
     }
-    textureStore(hdr_out, p, vec4(srgb_to_linear(clamp(c, vec3(0.0), vec3(1.0))), 1.0));
+    return srgb_to_linear(clamp(c, vec3(0.0), vec3(1.0)));
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = vec2<u32>(frame.resolution.xy);
+    if id.x >= size.x || id.y >= size.y {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    let depth = textureLoad(g_depth, p, 0);
+    if depth <= 0.0 {
+        textureStore(hdr_out, p, vec4(0.0));
+        return;
+    }
+    let albedo = linear_to_srgb(textureLoad(g_albedo, p, 0).rgb);
+    textureStore(hdr_out, p, vec4(shade_pixel(id.xy, depth, albedo), 1.0));
+}
+
+// 存进半精度图再读出来的值：显卡写图时直接截掉低位（NVIDIA 实测；quantizeToF16 是四舍五入，约 15% 的水面像素会差一级）。
+fn half3(c: vec3<f32>) -> vec3<f32> {
+    return bitcast<vec3<f32>>(bitcast<vec3<u32>>(c) & vec3(0xffffe000u));
+}
+
+// 半透明物体（水、玻璃）一遍做完：还原底色、算光、盖到画面上（在 sRGB 数值上混合，原版的方式）。
+// 和 glass_resolve.wgsl → main → glass_over.wgsl 三遍算出来的一样，half3 就是那三遍中间存进半精度图的那一下。
+@compute @workgroup_size(8, 8)
+fn glass_over(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = vec2<u32>(frame.resolution.xy);
+    if id.x >= size.x || id.y >= size.y {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    let src = textureLoad(hdr_in, p, 0);
+    let g = textureLoad(g_albedo, p, 0);
+    // 头在水里、岩浆里、细雪里：叠加层按半透明物体自己的颜色算雾。没有半透明物体的像素也要写（写 0）：
+    // 只写一部分的图显卡压缩不了，叠加层读它要慢一倍，省下的又赔回去
+    let keep = frame.env[11].x > 0.5;
+    if g.a <= 0.0 {
+        if keep {
+            textureStore(glass_lit_w, p, vec4(0.0));
+        }
+        textureStore(hdr_out, p, src);
+        return;
+    }
+    let depth = textureLoad(g_depth, p, 0);
+    var lit = vec3(0.0);
+    if depth > 0.0 {
+        let albedo = linear_to_srgb(half3(srgb_to_linear(g.rgb / g.a)));
+        lit = half3(shade_pixel(id.xy, depth, albedo));
+    }
+    if keep {
+        textureStore(glass_lit_w, p, vec4(lit, 1.0));
+    }
+    let c = mix(linear_to_srgb(src.rgb), linear_to_srgb(lit), half3(vec3(g.a)));
+    textureStore(hdr_out, p, vec4(srgb_to_linear(c), src.a));
 }
