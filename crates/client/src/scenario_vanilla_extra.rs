@@ -17,8 +17,8 @@ const NAMES: [&str; 4] = ["creeper", "skeleton", "spider", "zombie"];
 fn installed(test: &str, body: impl FnOnce()) {
     let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
     with_mods(test, &[m], || {
-        // 火和带电的光圈的贴图：只要登记在册，放在哪一层不要紧
-        let sprites = ["block/fire_0", "block/fire_1", "entity/creeper/creeper_armor"].map(|n| (n.to_string(), (7, [1.0; 2])));
+        // 火、带电的光圈、史莱姆外壳的贴图：只要登记在册，放在哪一层不要紧
+        let sprites = ["block/fire_0", "block/fire_1", "entity/creeper/creeper_armor", "entity/slime/slime"].map(|n| (n.to_string(), (7, [1.0; 2])));
         crate::entities::SPRITES.first(sprites.into_iter().collect());
         body();
     });
