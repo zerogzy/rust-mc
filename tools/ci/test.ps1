@@ -201,8 +201,17 @@ try {
     $unitFilters = @($localUnit.Values | ForEach-Object { $_ })
 
     if ($Ci) {
+        # 读原版 jar 的单元测试大多要现场生成地形，很占 CPU，放在别的跑完以后单独跑一遍，不和看每刻做多少事的测试
+        # （比如 scenario_gen_delta::一直在改）抢。程序是同一份，不多编；两遍的过滤串一样，合起来不多不少。
+        $jarUnit = @('::jar_', 'scenario_commands_terrain_save::')
+        foreach ($u in $jarUnit) {
+            if (-not @($tests | Where-Object { $_.name.Contains($u) }).Count) { throw "单独跑的单元测试过滤串 $u 一个测试都对不上（改名了就同步改）" }
+        }
+        $unit = @('test', '--workspace', '--locked', '--no-fail-fast', '--lib', '--bins', '--')
         $skip = @(); foreach ($u in $unitFilters) { $skip += @('--skip', $u) }
-        Invoke-Cargo '单元测试' (@('test', '--workspace', '--locked', '--no-fail-fast', '--lib', '--bins', '--') + $skip)
+        $skipJar = @(); foreach ($u in $jarUnit) { $skipJar += @('--skip', $u) }
+        Invoke-Cargo '单元测试' ($unit + $skip + $skipJar)
+        Invoke-Cargo '单元测试（读原版 jar 的）' ($unit + $skip + $jarUnit)
         foreach ($p in $merged) {
             $skip = @(); if ($localModules.Contains($p)) { foreach ($m in $localModules[$p].Keys) { $skip += @('--skip', "${m}::") } }
             Invoke-Cargo "集成测试 $p" (@('test', '--workspace', '--locked', '--no-fail-fast', '--test', $p, '--') + $skip)
