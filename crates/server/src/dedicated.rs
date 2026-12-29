@@ -379,7 +379,7 @@ impl DedicatedServer {
     fn joined(&mut self, connection: ConnectionHandle, profile: GameProfile, information: ClientInformation) {
         let p = &self.state.properties;
         let forced = p.force_gamemode.then(|| level::mode(p.gamemode));
-        let client = Client { language: information.language, view_distance: information.view_distance.into(), ..Default::default() };
+        let client = Client { language: information.language, view_distance: information.view_distance.into(), left_handed: information.main_hand == 0, ..Default::default() };
         let id = match self.level.join(Me::new(&profile.name, profile.id.0), self.state.permission_of(&profile), client, forced) {
             Ok(id) => id,
             Err(why) => {

@@ -81,6 +81,7 @@ impl Gui {
                 _ if hidden => {}
                 (_, HOTBAR) if !spectator => self.hud_hotbar(cv, s.inv, pt),
                 (_, PLAYER_HEALTH) if mortal => ctx.left_height += self.meters_health(cv, p, &mut rng),
+                (_, ARMOR_LEVEL) if mortal => ctx.left_height += self.meters_armor(cv, p, s.inv, ctx.left_height),
                 (_, FOOD_LEVEL) if mortal => {
                     self.meters_food(cv, p, &mut rng);
                     ctx.right_height += 10;

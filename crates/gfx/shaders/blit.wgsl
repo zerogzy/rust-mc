@@ -25,7 +25,8 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<i32>(pos.xy);
     let c = textureLoad(src, p, 0).rgb;
     let u = textureLoad(ui, p, 0);
-    if u.a <= 0.0 {
+    // 只加亮的（反胃的绿）alpha 是 0，颜色不是
+    if all(u <= vec4(0.0)) {
         return vec4(c, 1.0);
     }
     return vec4(to_linear(u.rgb + to_srgb(c) * (1.0 - u.a)), 1.0);

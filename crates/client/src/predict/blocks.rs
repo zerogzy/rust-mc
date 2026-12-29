@@ -214,7 +214,7 @@ impl Predictor {
         }
         self.events.extend(self.hands.events.drain(..).filter(|e| {
             let pages = matches!(e, Event::Manual | Event::Survey(_) | Event::Projector(_));
-            pages || matches!(e, Event::Placed { .. } | Event::Hit { .. } | Event::Swing | Event::ItemUsed | Event::ResetSwap | Event::Crumbs { .. })
+            pages || matches!(e, Event::Placed { .. } | Event::Hit { .. } | Event::Swing | Event::SwingOff | Event::ItemUsed | Event::ItemUsedOff | Event::ResetSwap | Event::Crumbs { .. })
         }));
     }
 }

@@ -25,7 +25,7 @@ pub struct GuiVertex {
     pub uv: [f32; 2],
     /// 乘到贴图上的颜色（sRGB 数值，0..1）。
     pub color: [f32; 4],
-    /// 0 = 图集；n = 第 n−1 块地图图块（uv 也是纹素）。
+    /// 0 = 图集；n = 第 n−1 块地图图块（uv 也是纹素）；−1 = 图集，画的时候只加亮。
     pub layer: f32,
 }
 

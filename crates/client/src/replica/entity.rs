@@ -6,6 +6,7 @@ use super::items::Items as Stacks;
 use crate::game::drops::ItemEntity;
 use glam::DVec3;
 use protocol::game::entity::*;
+use protocol::game::types::InteractionHand;
 use protocol::{CodecError, Received};
 use server::sync::entity::{Class, Value, read, unwire};
 use server::sync::flight::{self, Fly};
@@ -473,7 +474,7 @@ impl Entities {
             if let (Class::Player, id) = unwire(p.entity_id)
                 && let Some(who) = self.people.get(id)
             {
-                who.swing.start_for(p.animation.duration.max(1) as u32);
+                who.swing.start_for(p.animation.duration.max(1) as u32, p.hand == InteractionHand::OffHand);
             }
         } else if let Some(p) = p.get::<ClientboundSyncAttachments>() {
             if let (Class::Player, id) = unwire(p.entity_id) {

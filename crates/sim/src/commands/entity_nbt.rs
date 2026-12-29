@@ -219,6 +219,9 @@ fn save_here(cmds: &mut Commands, host: &mut dyn Host, id: EntityId) -> Option<C
                 ("LeftHanded".to_string(), byte(m.has(flag::LEFT_HANDED))),
                 ("Fire".to_string(), Tag::Short(m.fire)),
             ]);
+            if m.has(flag::NO_AI) {
+                c.insert("NoAI".into(), byte(true)); // 没设就不写（`Mob.addAdditionalSaveData`）
+            }
             let gear = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), Tag::Compound(super::item_nbt::write(&m.item_by_slot(s)?)))));
             let mut gear: Compound = gear.collect();
             // 身体、鞍那两格只在这里记着
@@ -326,6 +329,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
             let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
             let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(bool_of));
+            let no_ai = take("NoAI").as_ref().and_then(bool_of).unwrap_or(false);
             let equipment = take("equipment");
             let worn = |s: EquipmentSlot| super::item_nbt::read(equipment.as_ref()?.as_compound()?.get(s.name())?.as_compound()?);
             let gear = EquipmentSlot::ALL.map(worn);
@@ -380,6 +384,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 }
                 m.fire = fire.unwrap_or(0.0).clamp(0.0, i16::MAX as f64) as i16;
                 m.set(flag::LEFT_HANDED, left.unwrap_or(false));
+                m.set(flag::NO_AI, no_ai);
                 for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear) {
                     m.set_item_slot(s, item);
                 }

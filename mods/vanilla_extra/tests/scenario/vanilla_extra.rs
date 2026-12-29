@@ -183,6 +183,23 @@ fn zombie_chases_and_hits() {
     assert!(g.struck.iter().all(|h| h.0 == kind("zombie") && h.1 == 3.0), "{:?}", g.struck);
 }
 
+// commands-entities / 没有 AI 的生物 / NoAI 的生物不动（怪物不追、不打）
+#[test]
+fn zombie_without_ai_does_nothing() {
+    let (mut g, _rules) = scene(MIDNIGHT);
+    let id = put(&mut g, "zombie", 1.0);
+    g.mobs.get_mut(id).unwrap().set(sim::mob::flag::NO_AI, true);
+    let at = g.mobs.get(id).unwrap().pos;
+    g.mob_ticks(200);
+    assert!(g.struck.is_empty(), "{:?}", g.struck);
+    let m = g.mobs.get(id).unwrap();
+    assert_eq!((m.pos, m.target), (at, 0));
+    // 去掉以后照样打人
+    g.mobs.get_mut(id).unwrap().set(sim::mob::flag::NO_AI, false);
+    g.mob_ticks(200);
+    assert!(!g.struck.is_empty());
+}
+
 // vanilla-extra / 僵尸 / 小僵尸
 #[test]
 fn some_zombies_are_babies() {

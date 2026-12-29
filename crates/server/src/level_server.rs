@@ -294,7 +294,8 @@ impl Server {
     /// 他在游戏里改了设置（`ServerPlayer.updateOptions`）。给他的区块每刻照 `Client::view_distance` 算，下次发的时候就跟着变。
     pub(crate) fn update_options(&self, game: &mut Game, connection: &ConnectionHandle, information: ClientInformation) {
         let Some(id) = self.players.iter().find(|p| p.connection == *connection).and_then(|p| p.id) else { return };
-        game.as_player(id, |g| (g.client.language, g.client.view_distance) = (information.language, information.view_distance.into()));
+        let left = information.main_hand == 0;
+        game.as_player(id, |g| (g.client.language, g.client.view_distance, g.client.left_handed) = (information.language, information.view_distance.into(), left));
     }
 
     /// 办收到的聊天、命令、补全和动作，在 [`Self::receive`] 之后调。不只在一刻开头：两刻之间收到的也当场办，

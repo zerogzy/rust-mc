@@ -18,6 +18,10 @@ pub struct Gear {
     /// 盔甲格里的（0 脚 1 腿 2 胸 3 头）和额外格子里露在外面的，给模组画。
     pub armor: [Option<sim::item::Stack>; 4],
     pub extra: Vec<(String, sim::item::Stack)>,
+    /// 副手拿的。
+    pub offhand: Option<sim::item::Stack>,
+    /// 正在挥的是副手。
+    pub swing_off: bool,
     /// 联机时的别人。
     pub other: bool,
     /// 皮肤、披风。
@@ -34,7 +38,7 @@ impl Worn for Inventory {
     fn gear(&self) -> Gear {
         let c = &self.extra;
         let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), other: false, look: Default::default() }
+        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), offhand: self.offhand, swing_off: false, other: false, look: Default::default() }
     }
 }
 
