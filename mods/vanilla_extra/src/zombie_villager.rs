@@ -38,7 +38,7 @@ const PLAINS: u8 = 2;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VillagerData {
     pub ty: u8,
-    /// 还没抽是 `None`（原版一造出来就抽，这里第一刻补上）。
+    /// 还没抽是 `None`（原版一造出来就抽；这里生成时抽，不走生成的第一刻补上）。
     pub profession: Option<u8>,
     pub level: u8,
     /// `VillagerDataFinalized`：样子定了，不再照群系换。
@@ -93,8 +93,11 @@ fn fields() -> EntityFields {
 }
 
 fn finalize_spawn(c: &mut SpawnFinish) {
+    // 职业这时就抽好：等到第一刻，客户端会先看到一眼没穿衣服的
+    let profession = c.random_int(PROFESSIONS.len() as i32) as u8;
     if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
         d.villager.pending = !d.villager.finalized;
+        d.villager.profession.get_or_insert(profession);
     }
     zombie::finalize_spawn(c);
 }

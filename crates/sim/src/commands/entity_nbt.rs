@@ -45,7 +45,7 @@ fn byte(v: bool) -> Tag {
     Tag::Byte(v as i8)
 }
 
-/// 模组字段的值写成 NBT；读的时候照现在这个值的类型认（NBT 的 `1b` 既是真也是 1）。对象和数组没有。
+/// 模组字段的值写成 NBT；读的时候照现在这个值的类型认（NBT 的 `1b` 既是真也是 1）。对象一项一项地认，数组没有。
 fn field_tag(v: &Value) -> Option<Tag> {
     Some(match v {
         Value::Bool(b) => byte(*b),
@@ -54,6 +54,7 @@ fn field_tag(v: &Value) -> Option<Tag> {
             None => Tag::Double(n.as_f64()?),
         },
         Value::String(s) => Tag::String(s.clone()),
+        Value::Object(o) => Tag::Compound(o.iter().filter_map(|(k, v)| Some((k.clone(), field_tag(v)?))).collect()),
         _ => return None,
     })
 }
@@ -64,6 +65,11 @@ fn field_value(like: &Value, t: &Tag) -> Option<Value> {
         Value::Number(n) if n.is_f64() => t.as_f64().map(Value::from),
         Value::Number(_) => t.as_f64().map(|v| Value::from(v as i64)),
         Value::String(_) => t.as_str().map(Value::from),
+        // 没写的项不补，由模组给默认值
+        Value::Object(o) => {
+            let c = t.as_compound()?;
+            Some(Value::Object(o.iter().filter_map(|(k, v)| Some((k.clone(), field_value(v, c.get(k)?)?))).collect()))
+        }
         _ => None,
     }
 }
