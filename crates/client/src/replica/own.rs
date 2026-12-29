@@ -191,7 +191,7 @@ impl Own {
     pub fn apply(&mut self, p: &mut Player, hooks: &Hooks) {
         if std::mem::take(&mut self.new_body) {
             let mut new = Player::new(p.pos, p.mode);
-            (new.y_rot, new.x_rot, new.previous_mode) = (p.y_rot, p.x_rot, p.previous_mode);
+            (new.y_rot, new.x_rot, new.previous_mode, new.left_handed) = (p.y_rot, p.x_rot, p.previous_mode, p.left_handed);
             *p = new;
         }
         self.attachments.drain(..).for_each(|a| super::player::attach(p, &a, hooks));

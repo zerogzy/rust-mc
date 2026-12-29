@@ -235,7 +235,7 @@ fn facing_interaction(z: f64, extra: &str) -> (Controller, Flat) {
 fn click(c: &mut Controller, w: &mut Flat, a: Action) -> usize {
     c.game.hands_on.events.clear();
     c.game.act(a, w);
-    c.game.hands_on.events.iter().filter(|e| matches!(e, Event::Swing)).count()
+    c.game.hands_on.events.iter().filter(|e| matches!(e, Event::Swing | Event::SwingOff)).count()
 }
 
 /// 世界里那个 `interaction` 记着的 (`interaction`, `attack`)。

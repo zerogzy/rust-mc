@@ -260,7 +260,7 @@ impl Controller {
         self.bob_view = o.bob_view;
         self.invert = (o.invert_x, o.invert_y);
         self.fov_effect = o.fov_effect;
-        self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
+        self.game.client = ::game::Client { language: o.language.clone(), view_distance: o.render_distance as i32, left_handed: self.game.client.left_handed, opts: Options { auto_jump: o.auto_jump, sprint_window: o.sprint_window } };
         if self.remote() {
             // 照 `Options.broadcastOptions`；发不出去是断了，每帧收包时会报
             let c = &mut self.local.connection;
@@ -616,9 +616,9 @@ impl Controller {
         if !t.ran {
             return;
         }
-        // 处理器交出的挥手命令（mod-interaction-events D10）：第一人称只有一套挥手动画，主手副手都让它从头开始
-        if let Some(ticks) = t.swing {
-            self.hands.swing.start_for(ticks);
+        // 处理器交出的挥手命令（mod-interaction-events D10）
+        if let Some((ticks, off)) = t.swing {
+            self.hands.swing.start_for(ticks, off);
         }
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
@@ -638,7 +638,9 @@ impl Controller {
         for e in std::mem::take(&mut t.events) {
             match e {
                 crate::interact::Event::Swing => self.hands.swing.start(),
-                crate::interact::Event::ItemUsed => self.hands.item_used(),
+                crate::interact::Event::SwingOff => self.hands.swing.start_off(),
+                crate::interact::Event::ItemUsed => self.hands.item_used(false),
+                crate::interact::Event::ItemUsedOff => self.hands.item_used(true),
                 crate::interact::Event::ResetSwap => self.hands.reset_swap(),
                 crate::interact::Event::Open(m) => self.open = Some(m),
                 crate::interact::Event::Toolbox(w) => self.toolbox = Some(w),
@@ -661,9 +663,11 @@ impl Controller {
         fx.loops(&self.game.player);
         fx.after_move(&*w, &self.game.player, self.game.player.pos - t.before);
         fx.breaking(&*w);
-        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.off && !e.still()).map(|e| (e.left, e.total()));
+        self.hands.eating = self.game.hands_on.eating.filter(|e| !e.still()).map(|e| (e.off, e.left, e.total()));
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack());
+        // 副手的由模组画的，引擎不画它
+        self.hands.tick_off(self.game.inv.offhand.filter(|s| !crate::modmodels::owns_hand(Some(*s), true)));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
         // 联机时影子不捡东西，照收到的包放
         let taken = std::mem::take(&mut self.replica.entities.taken);
@@ -882,8 +886,8 @@ impl Controller {
             let taken = own(self.game.inv.selected_stack()) || held.is_none() && own(self.game.inv.offhand);
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
                 let picture = |s: &sim::item::Stack| modapi::client::render::RenderContent::of(&self.game.lv.hooks).map_like(s);
-                let map = self.game.inv.selected_stack().filter(|s| s.name() == "filled_map" || picture(s).is_some()).zip(gui);
-                let map = map.map(|(s, gui)| crate::hand::HeldMap { stack: s, both: self.game.inv.offhand.is_none(), picture: picture(&s), time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
+                let held = [self.game.inv.selected_stack(), self.game.inv.offhand].map(|s| s.map(|s| (s, picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
+                let map = gui.filter(|_| held.iter().any(Option::is_some)).map(|gui| crate::hand::HeldMap { held, time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
             return None;
@@ -927,7 +931,7 @@ impl Controller {
     /// 背上看得见的：鞘翅、枪。
     pub fn gear(&self) -> crate::curio::Gear {
         let mut g = self.game.inv.gear();
-        g.look = self.hands.look;
+        (g.look, g.swing_off) = (self.hands.look, self.hands.swing.off);
         g
     }
 }

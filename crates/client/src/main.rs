@@ -281,6 +281,8 @@ mod scenario_gen_handshake;
 #[cfg(test)]
 mod scenario_interest_management;
 #[cfg(test)]
+mod scenario_hands;
+#[cfg(test)]
 mod scenario_player_sync;
 #[cfg(test)]
 mod scenario_player_attachments;
