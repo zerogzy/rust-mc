@@ -10,7 +10,7 @@ use sim::mob::{Env, Mob, Mobs, types};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use vanilla_extra::bat::BatData;
-use vanilla_extra::slime::{self, slime_cmap(|h| h.1)unk};
+use vanilla_extra::slime::{self, slime_chunk};
 use world::biome::{Biomes, Tags};
 use world::climate::Climate;
 use world::{AIR, BiomeKey, BlockId, LevelHeight, STONE};
