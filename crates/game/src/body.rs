@@ -41,6 +41,9 @@ impl Game {
         p.old_pos = p.pos;
         (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (y.is_some(), y.is_some());
+        if let Some(walk) = &mut self.walks {
+            walk.moved(&self.player);
+        }
     }
 
     /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
@@ -48,7 +51,7 @@ impl Game {
         (self.ride, self.seat, self.sleep, self.search, self.seek) = (None, None, None, None, None);
         (self.spawned, self.settle) = (true, false);
         if let Some(walk) = &mut self.walks {
-            walk.moved();
+            walk.moved(&self.player);
         }
     }
 
