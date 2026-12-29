@@ -4378,8 +4378,11 @@ impl App {
                 return false;
             }
             let (path, name) = new_shot_path();
-            if let Some(g) = &mut self.gui {
-                g.message = (g.tr("screenshot.success").replace("%s", &name), 60);
+            // 写在聊天栏里（Minecraft.showDebugChat）
+            let now = self.camera.game.ticks;
+            if let Some(g) = self.gui.as_mut().filter(|_| self.in_world) {
+                let said = g.tr("screenshot.success").replace("%s", &format!("§n{name}"));
+                g.chat.add(said, 0xFFFF_FFFF, now);
             }
             std::thread::spawn(move || {
                 if let Err(e) = write_shot(&path, &shot) {
@@ -6137,8 +6140,8 @@ impl App {
                 // 全屏在哪都能按；正在打字、正在等绑定的键时不抢
                 let busy = self.menu.as_ref().is_some_and(|m| m.capturing() || m.typing()) && !matches!(code, KeyCode::F1 | KeyCode::F11);
                 let capturing = self.menu.as_ref().is_some_and(|m| m.capturing());
-                // 截图也是
-                if down && !k.repeat && !busy && !capturing && self.options.acts(b).contains(&Act::Screenshot) {
+                // 截图也是，正在打字也照截（Minecraft.handleGlobalKeyPress）
+                if down && !k.repeat && !capturing && self.options.acts(b).contains(&Act::Screenshot) {
                     if let Some(r) = &mut self.renderer {
                         r.want_shot();
                     }
