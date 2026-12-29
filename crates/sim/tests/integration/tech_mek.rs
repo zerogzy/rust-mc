@@ -4,17 +4,17 @@ use glam::{DVec3, IVec3};
 use sim::item::Stack;
 use sim::level::{Level, View};
 use sim::place::{Edits, Use};
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::HashMap;
 use world::blocks::reg;
 use world::{AIR, BlockId, STONE};
 
 #[derive(Default)]
-struct Map(RefCell<HashMap<IVec3, BlockId>>);
+struct Map(RwLock<HashMap<IVec3, BlockId>>);
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
-        self.0.borrow().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
+        self.0.read().unwrap().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
     }
     fn growing(&self, _: i32, _: i32) -> u128 {
         0
@@ -45,7 +45,7 @@ impl Sim {
         let r = f(&mut e);
         e.flush();
         let l = e.finish();
-        self.map.0.borrow_mut().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+        self.map.0.write().unwrap().extend(l.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         r
     }
     fn put(&mut self, p: IVec3, s: &str) {
@@ -64,7 +64,7 @@ impl Sim {
     fn tick(&mut self, n: usize) {
         for _ in 0..n {
             let ch = self.lv.tick(&self.map, IVec3::new(0, 10, 0), 2);
-            self.map.0.borrow_mut().extend(ch.into_iter().map(|(p, id)| (IVec3::from(p), id)));
+            self.map.0.write().unwrap().extend(ch.into_iter().map(|(p, id)| (IVec3::from(p), id)));
         }
     }
     fn lv_block(&self, p: IVec3) -> BlockId {

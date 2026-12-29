@@ -27,6 +27,7 @@ use sim::mob::{Kind, Mobs};
 use sim::place::{Edits, UP, Use};
 use sim::player::{GameMode, Player};
 use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use world::blocks::{BlockProps, ItemProps, reg};
@@ -76,24 +77,24 @@ enum Ground {
 /// 测试世界：地面加上改过的格子，其余空气。
 struct Map {
     ground: Ground,
-    over: RefCell<HashMap<IVec3, BlockId>>,
+    over: RwLock<HashMap<IVec3, BlockId>>,
 }
 
 impl Map {
     fn stone() -> Self {
-        Self { ground: Ground::Stone, over: RefCell::default() }
+        Self { ground: Ground::Stone, over: RwLock::default() }
     }
     fn air() -> Self {
-        Self { ground: Ground::Air, over: RefCell::default() }
+        Self { ground: Ground::Air, over: RwLock::default() }
     }
     fn grass() -> Self {
-        Self { ground: Ground::Grass, over: RefCell::default() }
+        Self { ground: Ground::Grass, over: RwLock::default() }
     }
     fn put(&self, p: IVec3, b: BlockId) {
-        self.over.borrow_mut().insert(p, b);
+        self.over.write().unwrap().insert(p, b);
     }
     fn write(&self, l: Vec<([i32; 3], BlockId)>) {
-        self.over.borrow_mut().extend(l.into_iter().map(|(p, b)| (IVec3::from(p), b)));
+        self.over.write().unwrap().extend(l.into_iter().map(|(p, b)| (IVec3::from(p), b)));
     }
     fn name(&self, p: IVec3) -> &'static str {
         reg().block(self.block(p)).name
@@ -102,7 +103,7 @@ impl Map {
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
-        if let Some(&b) = self.over.borrow().get(&p) {
+        if let Some(&b) = self.over.read().unwrap().get(&p) {
             return b;
         }
         match self.ground {
@@ -116,7 +117,7 @@ impl View for Map {
         // 地面上面一格（全空气的世界当作 -64），改过的格子更高就取它上面一格。
         // 测试里只挖地面以上的方块，地面本身被挖掉不往下细算。
         let base = if self.ground == Ground::Air { -64 } else { 64 };
-        let over = self.over.borrow();
+        let over = self.over.read().unwrap();
         let top = over.iter().filter(|(p, b)| p.x == x && p.z == z && **b != AIR).map(|(p, _)| p.y + 1).max();
         top.map_or(base, |t| t.max(base))
     }

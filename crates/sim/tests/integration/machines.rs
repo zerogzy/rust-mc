@@ -4,17 +4,17 @@ use glam::{DVec3, IVec3};
 use sim::item::Stack;
 use sim::level::{Event, Level, View, kind};
 use sim::place::{Edits, Use};
-use std::cell::RefCell;
+use std::sync::RwLock;
 use std::collections::HashMap;
 use world::blocks::reg;
 use world::{AIR, BlockId, STONE};
 
 #[derive(Default)]
-struct Map(RefCell<HashMap<IVec3, BlockId>>);
+struct Map(RwLock<HashMap<IVec3, BlockId>>);
 
 impl View for Map {
     fn block(&self, p: IVec3) -> BlockId {
-        self.0.borrow().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
+        self.0.read().unwrap().get(&p).copied().unwrap_or(if p.y < 10 { STONE } else { AIR })
     }
     fn growing(&self, x: i32, z: i32) -> u128 {
         if x == 0 && z == 0 { 0xFFFF } else { 0 }
@@ -43,7 +43,7 @@ impl Sim {
         r
     }
     fn write(&mut self, l: Vec<([i32; 3], BlockId)>) {
-        self.map.0.borrow_mut().extend(l.into_iter().map(|(p, id)| (v(p), id)));
+        self.map.0.write().unwrap().extend(l.into_iter().map(|(p, id)| (v(p), id)));
     }
     fn set(&mut self, p: [i32; 3], s: &str) {
         let id = reg().parse(s).unwrap_or_else(|| panic!("{s}"));

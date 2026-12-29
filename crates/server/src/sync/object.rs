@@ -5,7 +5,6 @@ use super::entity::{Class, Track, remove, wire};
 use super::flight::{self, Fly, Told};
 use super::interest::{self, Interest};
 use crate::stack;
-use game::Game;
 use glam::{DVec3, IVec3};
 use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
@@ -246,9 +245,9 @@ impl Seen {
         self.of.values_mut().for_each(|e| e.at.since += 1);
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, near: &Interest) {
+    pub fn send(&mut self, lv: &Level, to: &ConnectionHandle, near: &Interest) {
         self.stamp = self.stamp.wrapping_add(1);
-        let (stamp, lv) = (self.stamp, &game.lv);
+        let stamp = self.stamp;
         for (key, thing) in list(lv).filter(|(_, t)| near.sees(t.range(), t.pos())) {
             // 两次编号之间新来的，下一次再发
             if key == 0 {

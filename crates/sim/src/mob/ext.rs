@@ -247,6 +247,11 @@ impl Mob {
         types::get(self.kind)?.builder.class.fields.as_ref()?.sync.as_ref()
     }
 
+    /// [`Self::mod_data`] 会不会写出东西来；说会的不一定有。
+    pub fn has_mod_data(&self) -> bool {
+        self.ext.is_some()
+    }
+
     /// 模组要发给客户端的，写在 `out` 后面：先是实体类声明的字段，再是一个个要同步的附件（id、内容），各带长度。
     /// 一样也没有时什么都不写。`to` = 发给谁，处理器说不发给他的不写。
     pub fn mod_data(&self, to: &SyncPlayer, out: &mut Vec<u8>) {
