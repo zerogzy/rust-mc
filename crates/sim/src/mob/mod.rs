@@ -1005,7 +1005,7 @@ impl Mobs {
     /// 同 [`Self::hurt`]，写明伤害的原因（mod-entity-ai design.md D9）。`by` 那只正拿出来单独算的时候必须用这个。
     #[allow(clippy::too_many_arguments)]
     pub fn hurt_from(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
-        if !self.list[i].alive() || damage <= 0.0 {
+        if !self.list[i].alive() || damage <= 0.0 || self.list[i].is_invulnerable_to(cause) {
             return false;
         }
         if let Some(f) = self.list[i].kind.struck() {
@@ -1593,7 +1593,7 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
-        if damage <= 0.0 || !m.alive() {
+        if damage <= 0.0 || !m.alive() || m.is_invulnerable_to(cause) {
             return;
         }
         if let Some(f) = m.kind.struck() {

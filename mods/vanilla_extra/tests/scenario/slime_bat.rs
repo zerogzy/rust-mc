@@ -184,12 +184,12 @@ fn slime_chunks_match_java() {
 pub const LAND: &str = "minecraft:test_land";
 
 /// 平地，`y` 以下都是 `floor`；`dark` 的地方上面盖着顶。
-struct Flat {
-    biomes: Arc<Biomes>,
-    floor: BlockId,
-    y: i32,
-    roof: i32,
-    light: [u8; 2],
+pub struct Flat {
+    pub biomes: Arc<Biomes>,
+    pub floor: BlockId,
+    pub y: i32,
+    pub roof: i32,
+    pub light: [u8; 2],
 }
 
 impl View for Flat {
@@ -219,8 +219,14 @@ impl View for Flat {
     }
 }
 
-/// 名单里只有这一种，玩家站在 `y`，走 `n` 刻，生成了哪些。`tag`：群系带着的标签。
+/// 名单里只有这一种，普通难度，玩家站在 `y`，走 `n` 刻，生成了哪些。`tag`：群系带着的标签。
 pub fn born<W: View>(name: &str, category: &str, clock: i64, tag: Option<&str>, n: u32, y: i32, land: impl FnOnce(Arc<Biomes>) -> W) -> Vec<Mob> {
+    born_on(Difficulty::Normal, name, category, clock, tag, n, y, land)
+}
+
+/// 同上，难度自己给。
+#[allow(clippy::too_many_arguments)]
+pub fn born_on<W: View>(difficulty: Difficulty, name: &str, category: &str, clock: i64, tag: Option<&str>, n: u32, y: i32, land: impl FnOnce(Arc<Biomes>) -> W) -> Vec<Mob> {
     let (g, _rules) = scene(clock);
     let json = format!(
         r##"{{"temperature": 0.8, "downfall": 0.9, "has_precipitation": true, "effects": {{"water_color": "#3f76e4"}}, "attributes": {{"minecraft:gameplay/natural_mob_spawns":
@@ -237,7 +243,7 @@ pub fn born<W: View>(name: &str, category: &str, clock: i64, tag: Option<&str>, 
     let mut m = Mobs::new(12345);
     m.use_biome_spawns(Arc::new(BiomeSpawns::build(&biomes, &SpawnModifiers::default(), types::all())));
     m.set_sky_darken(11);
-    m.world.difficulty = Difficulty::Normal;
+    m.world.difficulty = difficulty;
     for _ in 0..n {
         m.tick(&w, &env);
     }

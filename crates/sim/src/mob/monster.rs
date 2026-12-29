@@ -482,6 +482,11 @@ impl Mob {
         types::get(self.kind).is_some_and(|t| t.builder.fire_immune)
     }
 
+    /// `isInvulnerableToBase` 里不怕火的那一条。
+    pub fn is_invulnerable_to(&self, cause: Cause) -> bool {
+        cause.rule_fire() && self.fire_immune()
+    }
+
     /// `isOnFire`
     pub fn on_fire(&self) -> bool {
         self.fire > 0 && !self.fire_immune()

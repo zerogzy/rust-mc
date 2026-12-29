@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod enderman;
+mod magma_cube;
 mod player_bow;
 mod slime_bat;
 mod variants;

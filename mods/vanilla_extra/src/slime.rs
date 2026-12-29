@@ -1,10 +1,10 @@
-//! 史莱姆。
+//! 史莱姆、岩浆怪。
 //!
-//! 照抄原版 26.3 net/minecraft/world/entity/monster/cubemob/{AbstractCubeMob,Slime}.java
-//! 改动：移动控制（`CubeMobMoveControl`）的字段并进 `SlimeData`；没做的见变更的 debt.md。
+//! 照抄原版 26.3 net/minecraft/world/entity/monster/cubemob/{AbstractCubeMob,Slime,MagmaCube}.java
+//! 改动：移动控制（`CubeMobMoveControl`）的字段并进 `SlimeData`；岩浆怪重写的那几处按 `SlimeData::magma` 分；没做的见变更的 debt.md。
 
 use modapi::{
-    Attribute, AttributeSupplier, Cmd, EntityClass, EntityFields, EntityKey, EntityRef, EntityTypeBuilder, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap, Identifier, Mob, MobCategory, Operation, ParticleCmd, Registrar, Sounds, SpawnCtx,
+    Attribute, AttributeSupplier, Cmd, DVec3, EntityClass, EntityFields, EntityKey, EntityRef, EntityTypeBuilder, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap, Identifier, Mob, MobCategory, Operation, ParticleCmd, Registrar, Sounds, SpawnCtx,
     SpawnFinish, SpawnPlacementType, reduced_tick_delay, serde_json::Value,
 };
 use std::f32::consts::PI;
@@ -12,6 +12,8 @@ use std::f32::consts::PI;
 /// `AbstractCubeMob` 的字段，后半是 `CubeMobMoveControl` 的。
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlimeData {
+    /// 是岩浆怪（`MagmaCube`）；照种类定，不存也不发。
+    magma: bool,
     /// `ID_SIZE`
     pub size: i32,
     pub target_squish: f32,
@@ -27,11 +29,19 @@ pub struct SlimeData {
 
 impl Default for SlimeData {
     fn default() -> Self {
-        Self { size: 1, target_squish: 0.0, squish: 0.0, old_squish: 0.0, was_on_ground: false, y_rot: 0.0, jump_delay: 0, aggressive: false, wanted: None }
+        Self { magma: false, size: 1, target_squish: 0.0, squish: 0.0, old_squish: 0.0, was_on_ground: false, y_rot: 0.0, jump_delay: 0, aggressive: false, wanted: None }
     }
 }
 
+fn magma(m: &Mob) -> bool {
+    m.data::<SlimeData>().is_some_and(|d| d.magma)
+}
+
 impl SlimeData {
+    fn magma_cube() -> Self {
+        Self { magma: true, ..Self::default() }
+    }
+
     /// `Mth.lerp(partialTick, oSquish, squish)`
     pub fn squish_at(&self, partial: f32) -> f32 {
         self.old_squish + (self.squish - self.old_squish) * partial
@@ -59,6 +69,9 @@ fn apply_size(m: &mut Mob) {
     m.set_base_value(Attribute::MovementSpeed, (0.2f32 + 0.1 * size as f32) as f64);
     m.set_base_value(Attribute::MaxHealth, n * n);
     m.set_base_value(Attribute::AttackDamage, n);
+    if magma(m) {
+        m.set_base_value(Attribute::Armor, n * 3.0);
+    }
 }
 
 fn data(c: &mut GoalCtx, f: impl FnOnce(&mut SlimeData)) {
@@ -67,9 +80,14 @@ fn data(c: &mut GoalCtx, f: impl FnOnce(&mut SlimeData)) {
     }
 }
 
-/// `canDealDamage`
+/// `canDealDamage`：岩浆怪再小也打人。
 fn can_deal_damage(c: &GoalCtx) -> bool {
-    size(c.mob()) > 1 && c.is_effective_ai()
+    (magma(c.mob()) || size(c.mob()) > 1) && c.is_effective_ai()
+}
+
+fn set_up_speed(c: &mut GoalCtx, y: f32) {
+    let v = c.delta_movement();
+    c.set_delta_movement(DVec3::new(v.x, y as f64, v.z));
 }
 
 /// `CubeMobFloatGoal`
@@ -87,7 +105,14 @@ impl GoalBehaviour for FloatGoal {
     }
     fn tick(&mut self, c: &mut GoalCtx) {
         if c.random_float() < 0.8 {
-            c.jump_in_liquid();
+            let at = c.position().floor().as_ivec3();
+            if magma(c.mob()) && modapi::reg().state(c.block(at)).lava() {
+                // MagmaCube.jumpInLiquid
+                let y = 0.22 + size(c.mob()) as f32 * 0.05;
+                set_up_speed(c, y);
+            } else {
+                c.jump_in_liquid();
+            }
         }
         data(c, |d| d.wanted = Some(1.2));
     }
@@ -190,9 +215,22 @@ fn spread(c: &mut GoalCtx) -> f32 {
     c.random_float() - c.random_float()
 }
 
-/// 小的和大的声音不一样。
-fn pick(c: &GoalCtx, small: &'static str, big: &'static str) -> &'static str {
-    if size(c.mob()) <= 1 { small } else { big }
+/// 小的和大的声音不一样，岩浆怪另有一套；跳的声音岩浆怪不分大小。
+fn squish_sound(m: &Mob) -> &'static str {
+    match (magma(m), size(m) <= 1) {
+        (false, true) => "minecraft:entity.slime.squish_small",
+        (false, false) => "minecraft:entity.slime.squish",
+        (true, true) => "minecraft:entity.magma_cube.squish_small",
+        (true, false) => "minecraft:entity.magma_cube.squish",
+    }
+}
+
+fn jump_sound(m: &Mob) -> &'static str {
+    match (magma(m), size(m) <= 1) {
+        (false, true) => "minecraft:entity.slime.jump_small",
+        (false, false) => "minecraft:entity.slime.jump",
+        (true, _) => "minecraft:entity.magma_cube.jump",
+    }
 }
 
 /// `getSoundVolume`
@@ -216,14 +254,19 @@ fn move_control(c: &mut GoalCtx) {
         data(c, |d| d.jump_delay = delay - 1);
         return c.set_travel(0.0, 0.0);
     }
-    // getJumpDelay
-    let next = c.random_int(20) + 10;
+    // getJumpDelay：岩浆怪慢四倍
+    let hot = magma(c.mob());
+    let next = (c.random_int(20) + 10) * if hot { 4 } else { 1 };
     data(c, |d| d.jump_delay = if angry { next / 3 } else { next });
     c.set_travel(speed, speed);
     c.jump_from_ground();
+    if hot {
+        // MagmaCube.jumpFromGround：越大跳得越高
+        let y = c.delta_movement().y as f32 + size(c.mob()) as f32 * 0.1;
+        set_up_speed(c, y);
+    }
     let pitch = (spread(c) * 0.2 + 1.0) * if size(c.mob()) <= 1 { 1.4 } else { 0.8 };
-    let sound = pick(c, "minecraft:entity.slime.jump_small", "minecraft:entity.slime.jump");
-    c.play_sound(sound, volume(c.mob()), pitch);
+    c.play_sound(jump_sound(c.mob()), volume(c.mob()), pitch);
 }
 
 /// `tick` 里 `super.tick()` 前面的一行。
@@ -241,16 +284,17 @@ fn after_tick(c: &mut GoalCtx) {
     if on_ground && !was {
         let wide = c.mob().width() as f32 * 2.0;
         let at = c.position();
-        let (particle, ball) = (Identifier::of("minecraft", "item").expect("原版的名字"), modapi::reg().item("slime_ball"));
+        // getParticleType：史莱姆溅黏液球的碎屑，岩浆怪冒火苗
+        let (name, thing) = if magma(c.mob()) { ("flame", None) } else { ("item", modapi::reg().item("slime_ball")) };
+        let particle = Identifier::of("minecraft", name).expect("原版的名字");
         for _ in 0..(wide * 16.0).ceil() as i32 {
             let (dir, d) = (c.random_float() * PI * 2.0, c.random_float() * 0.5 + 0.5);
             let r = wide / 2.0 * d;
             let at = at + glam::DVec3::new((dir.sin() * r) as f64, 0.0, (dir.cos() * r) as f64);
-            c.cmd(Cmd::Particles(ParticleCmd { particle, color: None, scale: 1.0, thing: ball, pos: at, count: 0, dist: glam::DVec3::ZERO, speed: 1.0 }));
+            c.cmd(Cmd::Particles(ParticleCmd { particle, color: None, scale: 1.0, thing, pos: at, count: 0, dist: glam::DVec3::ZERO, speed: 1.0 }));
         }
         let pitch = (spread(c) * 0.2 + 1.0) / 0.8;
-        let sound = pick(c, "minecraft:entity.slime.squish_small", "minecraft:entity.slime.squish");
-        c.play_sound(sound, volume(c.mob()), pitch);
+        c.play_sound(squish_sound(c.mob()), volume(c.mob()), pitch);
     }
     data(c, |d| {
         if on_ground && !was {
@@ -260,7 +304,7 @@ fn after_tick(c: &mut GoalCtx) {
         }
         d.was_on_ground = on_ground;
         // decreaseSquish
-        d.target_squish *= 0.6;
+        d.target_squish *= if d.magma { 0.9 } else { 0.6 };
     });
     if can_deal_damage(c) {
         for p in c.touching_players() {
@@ -269,9 +313,10 @@ fn after_tick(c: &mut GoalCtx) {
     }
 }
 
-/// `dealDamage`
+/// `dealDamage`；`getAttackDamage`：岩浆怪多 2 点。
 fn deal_damage(c: &mut GoalCtx, target: EntityRef) {
-    if c.mob().alive() && c.within_melee_range(target) && c.has_line_of_sight(target) && c.super_do_hurt_target(target) {
+    let damage = c.attribute_value(Attribute::AttackDamage) as f32 + if magma(c.mob()) { 2.0 } else { 0.0 };
+    if c.mob().alive() && c.within_melee_range(target) && c.has_line_of_sight(target) && c.hurt_entity(target, damage) {
         let pitch = spread(c) * 0.2 + 1.0;
         c.play_sound_if_hurt(target, "minecraft:entity.slime.attack", 1.0, pitch);
     }
@@ -340,14 +385,34 @@ fn check_slime_spawn_rules(c: &SpawnCtx) -> bool {
 }
 
 pub fn register(r: &mut Registrar) -> EntityKey {
-    let class = EntityClass::monster()
+    let class = cube(SlimeData::default).sounds_by(|m| if size(m) <= 1 { SMALL } else { BIG });
+    let key = crate::mob(r, "slime", sized(class).client_tracking_range(10), AttributeSupplier::monster());
+    r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_slime_spawn_rules, Operation::And);
+    key
+}
+
+/// 岩浆怪：摔不伤、烧不着；只要不是和平难度，在哪都能生成（`checkMagmaCubeSpawnRules`，和平难度引擎不放怪物）。
+pub fn magma_cube(r: &mut Registrar) -> EntityKey {
+    let class = cube(SlimeData::magma_cube).sounds_by(|m| if size(m) <= 1 { MAGMA_SMALL } else { MAGMA_BIG }).no_fall_damage();
+    let key = crate::mob(r, "magma_cube", sized(class).fire_immune().client_tracking_range(8), AttributeSupplier::monster().add(Attribute::MovementSpeed, 0.2));
+    r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, |_| true, Operation::And);
+    key
+}
+
+fn sized(class: EntityClass) -> EntityTypeBuilder {
+    EntityTypeBuilder::of(class, MobCategory::Monster).sized(0.52, 0.52).eye_height(0.325).spawn_dimensions_scale(4.0)
+}
+
+/// `AbstractCubeMob`
+fn cube(fields: fn() -> SlimeData) -> EntityClass {
+    EntityClass::monster()
         .goal(1, Goal::Custom { name: "CubeMobFloatGoal", new: || Box::new(FloatGoal) })
         .goal(2, Goal::Custom { name: "CubeMobAttackGoal", new: || Box::new(AttackGoal(0)) })
         .goal(4, Goal::Custom { name: "CubeMobRandomDirectionGoal", new: || Box::new(RandomDirectionGoal::default()) })
         .goal(5, Goal::Custom { name: "CubeMobKeepOnJumpingGoal", new: || Box::new(KeepOnJumpingGoal) })
         .target_goal(1, Goal::Custom { name: "NearestAttackableTargetGoal", new: || Box::new(TargetGoal(modapi::NearestAttackableTargetGoal::new("minecraft:player", true).selector(|c, v| (v.pos.y - c.position().y).abs() <= 4.0))) })
         .fields(
-            EntityFields::of(SlimeData::default)
+            EntityFields::of(fields)
                 .save(|d, out| {
                     out.insert("Size".into(), (d.size - 1).into());
                     out.insert("wasOnGround".into(), d.was_on_ground.into());
@@ -376,16 +441,14 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         .ai_step(after_tick)
         .on_removed(split)
         .finalize_spawn(finalize_spawn)
-        .sounds_by(|m| if size(m) <= 1 { SMALL } else { BIG })
         .sound_volume(volume)
         // 自己的 FloatGoal 管往上跳，引擎的那份不要
         .sinks()
         .not_pathfinder()
-        .never_baby();
-    let key = crate::mob(r, "slime", EntityTypeBuilder::of(class, MobCategory::Monster).sized(0.52, 0.52).eye_height(0.325).spawn_dimensions_scale(4.0).client_tracking_range(10), AttributeSupplier::monster());
-    r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_slime_spawn_rules, Operation::And);
-    key
+        .never_baby()
 }
 
 const SMALL: Sounds = Sounds { ambient: "", baby_ambient: "", hurt: "minecraft:entity.slime.hurt_small", death: "minecraft:entity.slime.death_small" };
 const BIG: Sounds = Sounds { ambient: "", baby_ambient: "", hurt: "minecraft:entity.slime.hurt", death: "minecraft:entity.slime.death" };
+const MAGMA_SMALL: Sounds = Sounds { ambient: "", baby_ambient: "", hurt: "minecraft:entity.magma_cube.hurt_small", death: "minecraft:entity.magma_cube.death_small" };
+const MAGMA_BIG: Sounds = Sounds { ambient: "", baby_ambient: "", hurt: "minecraft:entity.magma_cube.hurt", death: "minecraft:entity.magma_cube.death" };
