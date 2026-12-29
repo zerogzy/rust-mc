@@ -18,6 +18,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -27,6 +28,7 @@ import net.rmc.MobShell;
 final class Callbacks {
     private Callbacks() {}
 
+    /** 只在服务端调的那几个用；客户端预测也会调的用 Sides.level()。 */
     private static final ServerLevel LEVEL = ServerLevel.INSTANCE;
 
     /** 现在的玩家，朝向设成这次的。 */
@@ -97,8 +99,9 @@ final class Callbacks {
         Player player = player(yaw, pitch);
         BlockState s = Ids.state(state);
         BlockHitResult hit = hit(x, y, z, face, px, py, pz, inside);
+        Level level = Sides.level();
         return use(() -> code(
-                withItem ? s.useItemOn(player.getItemInHand(hand(hand)), LEVEL, player, hand(hand), hit) : s.useWithoutItem(LEVEL, player, hit)));
+                withItem ? s.useItemOn(player.getItemInHand(hand(hand)), level, player, hand(hand), hit) : s.useWithoutItem(level, player, hit)));
     }
 
     /** x y z 是要放进去的格子，cx cy cz 是点到的格子。放不了是 -1。 */
@@ -113,13 +116,14 @@ final class Callbacks {
 
     static void placedBy(int state, int x, int y, int z, float yaw, float pitch) {
         BlockState s = Ids.state(state);
-        run(() -> s.getBlock().setPlacedBy(LEVEL, new BlockPos(x, y, z), s, player(yaw, pitch), new ItemStack(s.getBlock().asItem())));
+        run(() -> s.getBlock().setPlacedBy(Sides.level(),new BlockPos(x, y, z), s, player(yaw, pitch), new ItemStack(s.getBlock().asItem())));
     }
 
     static int updateShape(int state, int x, int y, int z, int dir, int neighbor) {
         BlockPos pos = new BlockPos(x, y, z);
         Direction d = Direction.from3DDataValue(dir);
-        return Ids.id(Ids.state(state).updateShape(LEVEL, LEVEL, pos, d, pos.relative(d), Ids.state(neighbor), LEVEL.getRandom()));
+        Level level = Sides.level();
+        return Ids.id(Ids.state(state).updateShape(level, level, pos, d, pos.relative(d), Ids.state(neighbor), level.getRandom()));
     }
 
     static void neighborChanged(int state, int x, int y, int z, int from) {
@@ -219,7 +223,7 @@ final class Callbacks {
     static void itemFinish(float yaw, float pitch) {
         Player player = player(yaw, pitch);
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
-        ItemStack left = held.getItem().finishUsingItem(held, LEVEL, player);
+        ItemStack left = held.getItem().finishUsingItem(held, Sides.level(), player);
         if (left != held) {
             Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue());
         }
@@ -227,7 +231,7 @@ final class Callbacks {
 
     static int itemUse(int hand, float yaw, float pitch) {
         Player player = player(yaw, pitch);
-        return use(() -> itemCode(player.getItemInHand(hand(hand)).getItem().use(LEVEL, player, hand(hand))));
+        return use(() -> itemCode(player.getItemInHand(hand(hand)).getItem().use(Sides.level(), player, hand(hand))));
     }
 
     static int itemUseOn(int hand, int x, int y, int z, int face, double px, double py, double pz, boolean inside, float yaw, float pitch) {
