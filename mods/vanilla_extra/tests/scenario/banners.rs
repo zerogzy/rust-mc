@@ -5,6 +5,7 @@ use crate::vanilla_extra::setup;
 use game::access::EditWorld;
 use game::{Action, Game, NoHost, PlayerAct};
 use glam::{DVec3, IVec3};
+use modtest::commandhost::CommandGame;
 use modtest::sim;
 use server::world::save::{self, LevelData, testkit};
 use sim::Blocks;
@@ -21,15 +22,16 @@ use sim::level::{BlockEntity, Level};
 use sim::player::GameMode;
 use sim::rules::rules;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vanilla_extra::banner::{Banner, COLORS, Layer, Pattern, layers, ominous_banner, set_layers};
+use world::blocks::flag;
 use world::{AIR, BlockId, STONE, reg};
 
 const PATTERNS: &str = "minecraft:banner_patterns";
 
 /// y < 64 是石头，改过的格子记在表里。
 #[derive(Default)]
-struct Flat(HashMap<[i32; 3], BlockId>);
+pub struct Flat(pub HashMap<[i32; 3], BlockId>);
 
 impl Blocks for Flat {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
@@ -45,10 +47,15 @@ impl EditWorld for Flat {
         self.0.extend(list.iter().copied());
         !list.is_empty()
     }
+    /// 画地图从这里往下看；不给的话从世界顶上一格一格找，很慢。
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        let blocks = self.0.iter().filter(|(p, id)| p[0] == x && p[2] == z && reg().state(**id).flag(flag::BLOCKS_MOTION));
+        blocks.map(|(p, _)| p[1] + 1).max().unwrap_or(64).max(64)
+    }
 }
 
 /// 站在石头地上，物品栏是空的，不生成生物。
-fn game(mode: GameMode) -> (Game, Flat) {
+pub fn game(mode: GameMode) -> (Game, Flat) {
     setup();
     let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), mode);
     (g.player.on_ground, g.player.flying, g.spawned) = (true, false, true);
@@ -58,11 +65,11 @@ fn game(mode: GameMode) -> (Game, Flat) {
     (g, Flat::default())
 }
 
-fn tick(g: &mut Game, w: &mut Flat) {
+pub fn tick(g: &mut Game, w: &mut Flat) {
     g.tick_all(w, &mut [] as &mut [(u32, NoHost)]);
 }
 
-fn at(w: &Flat, p: IVec3) -> BlockId {
+pub fn at(w: &Flat, p: IVec3) -> BlockId {
     w.block(p.x, p.y, p.z)
 }
 
@@ -72,7 +79,7 @@ fn block(name: &str) -> BlockId {
 }
 
 /// 对着 `pos` 朝 `normal` 的那一面的正中右键。
-fn use_on(g: &mut Game, w: &mut Flat, pos: IVec3, normal: IVec3) {
+pub fn use_on(g: &mut Game, w: &mut Flat, pos: IVec3, normal: IVec3) {
     let point = pos.as_dvec3() + 0.5 + normal.as_dvec3() * 0.5;
     g.act(Action::UseItemOn { hit: BlockHit { pos, normal, point, inside: false } }, w);
 }
@@ -133,7 +140,7 @@ fn placed(be: Option<&BlockEntity>) -> &[Layer] {
 }
 
 /// 旗放在这一格；下面的地面、后面的墙都够得着，掉出来的东西离人两格多，捡不到。
-const SPOT: IVec3 = IVec3::new(0, 64, 3);
+pub const SPOT: IVec3 = IVec3::new(0, 64, 3);
 
 /// 把 [`home`] 放在 [`SPOT`] 的地上。
 fn put_home(mode: GameMode) -> (Game, Flat) {
@@ -150,18 +157,146 @@ fn put_home(mode: GameMode) -> (Game, Flat) {
 fn mined_banner_keeps_patterns_and_name() {
     let (mut g, mut w) = put_home(GameMode::Survival);
     assert_eq!(g.inv.items[0], None, "手里的放下去了");
-    g.act(Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos: SPOT, direction: IVec3::Y }, &mut w);
+    assert_home(&dig(&mut g, &mut w));
+    assert!(!g.lv.entities.contains_key(&SPOT), "方块实体跟着没了");
+}
+
+/// 把 [`SPOT`] 那一格挖掉，要正好掉一件。拿着斧头挖：空手要多走二十几刻，掉的一样。
+#[track_caller]
+fn dig(g: &mut Game, w: &mut Flat) -> Stack {
+    g.inv.items[0] = Some(stack("diamond_axe", 1));
+    g.act(Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos: SPOT, direction: IVec3::Y }, w);
     let mut n = 0;
-    while at(&w, SPOT) != AIR {
-        tick(&mut g, &mut w);
+    while at(w, SPOT) != AIR {
+        tick(g, w);
         n += 1;
         assert!(n < 200, "挖了 200 刻还没挖掉");
     }
     // 掉落物最迟下一刻出现
-    tick(&mut g, &mut w);
+    tick(g, w);
     let [drop] = &g.drops.list[..] else { panic!("应正好掉一件，有 {} 件", g.drops.list.len()) };
-    assert_home(&drop.stack);
-    assert!(!g.lv.entities.contains_key(&SPOT), "方块实体跟着没了");
+    drop.stack
+}
+
+/// 生存模式，把 `held` 贴在 [`SPOT`] 后面的墙上，变成 `placed`，再挖掉，得到掉的那件。
+#[track_caller]
+fn dig_off_wall(held: Stack, placed: &str) -> Stack {
+    let (mut g, mut w) = game(GameMode::Survival);
+    let wall = SPOT + IVec3::Z;
+    w.0.insert(wall.to_array(), STONE);
+    g.inv.items[0] = Some(held);
+    use_on(&mut g, &mut w, wall, -IVec3::Z);
+    assert_eq!(reg().block(at(&w, SPOT)).name, placed, "前提：贴在墙上");
+    assert_eq!(g.inv.items[0], None, "手里的放上去了");
+    dig(&mut g, &mut w)
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 贴墙的挖掉
+#[test]
+fn mined_wall_banner_drops_itself() {
+    setup();
+    assert_home(&dig_off_wall(home(), "white_wall_banner"));
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 贴墙的挖掉（贴墙的火把）
+#[test]
+fn mined_wall_torch_drops_itself() {
+    assert_eq!(dig_off_wall(stack("torch", 1), "wall_torch"), stack("torch", 1));
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 贴墙的挖掉（贴墙的告示牌）
+#[test]
+fn mined_wall_sign_drops_itself() {
+    assert_eq!(dig_off_wall(stack("oak_sign", 1), "oak_wall_sign"), stack("oak_sign", 1));
+}
+
+const LORE: &str = "minecraft:lore";
+
+/// [`home`] 再带一行 `minecraft:lore`，立在 [`SPOT`]。
+fn put_lore(mode: GameMode) -> (Game, Flat) {
+    let (mut g, mut w) = game(mode);
+    let mut s = home();
+    let lore = snbt::parse(r#"["旧"]"#).expect("写法是对的");
+    components::apply(&mut s, &[(LORE.to_string(), Some(lore))].into());
+    assert_home(&s);
+    assert_lore(&s);
+    g.inv.items[0] = Some(s);
+    use_on(&mut g, &mut w, SPOT - IVec3::Y, IVec3::Y);
+    assert_eq!(reg().block(at(&w, SPOT)).name, "white_banner", "应放下了");
+    (g, w)
+}
+
+#[track_caller]
+fn assert_lore(s: &Stack) {
+    let (got, want) = (components::get(s, LORE).expect("应有 lore"), snbt::parse(r#"["旧"]"#).expect("写法是对的"));
+    assert!(components::equal(&got, &want), "{got}");
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 挖掉时只留战利品表列的组件
+#[test]
+fn mined_banner_loses_its_lore() {
+    let (mut g, mut w) = put_lore(GameMode::Survival);
+    let s = dig(&mut g, &mut w);
+    assert_home(&s);
+    // 组件全在这里：掉的和没带过 lore 的那面一样
+    assert_eq!(components::of_stack(&s), components::of_stack(&home()));
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 挖掉时只留战利品表列的组件（创造模式中键）
+#[test]
+fn picked_banner_keeps_its_lore() {
+    let (mut g, mut w) = put_lore(GameMode::Creative);
+    g.inv = Default::default();
+    g.act(Action::PickItemFromBlock { pos: SPOT }, &mut w);
+    let got: Vec<Stack> = g.inv.items.iter().flatten().copied().collect();
+    let [s] = got[..] else { panic!("应正好取到一叠：{got:?}") };
+    assert_home(&s);
+    assert_lore(&s);
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 创造模式中键选取
+#[test]
+fn picking_does_not_settle_for_a_blank_banner() {
+    let blank = banner("white", 0, 1);
+    // 空白的在手里、在快捷栏别的格、在背包里
+    for slot in [0, 3, 12] {
+        let (mut g, mut w) = put_home(GameMode::Creative);
+        g.inv = Default::default();
+        g.inv.items[slot] = Some(blank);
+        g.act(Action::PickItemFromBlock { pos: SPOT }, &mut w);
+        assert_home(&g.inv.items[g.inv.selected].expect("手里应有东西"));
+        assert_eq!(g.inv.items[slot], Some(blank), "空白的还在第 {slot} 格");
+        assert_eq!(g.inv.items.iter().flatten().count(), 2, "只多了一面");
+    }
+}
+
+// vanilla-extra-banners / 旗帜存着图案 / 命令
+#[test]
+fn commands_read_and_write_patterns() {
+    const CREEPER: &str = r#"[{pattern:"minecraft:creeper",color:"red"}]"#;
+    setup();
+    let mut c = CommandGame::new();
+    // 玩家站在这一格
+    let here = IVec3::new(0, 64, 0);
+    c.ok(&format!("setblock ~ ~ ~ white_banner{{patterns:{CREEPER}}}"));
+    assert!(c.is(0, 64, 0, "white_banner"));
+    assert!(placed(c.host.game.lv.entities.get(&here)) == some_layers(1), "方块实体里有这一层");
+
+    assert_eq!(c.feedback("data get block ~ ~ ~ id"), [r#"commands.data.block.query(0, 64, 0, "minecraft:banner")"#]);
+    assert_eq!(c.ok("data get block ~ ~ ~ patterns"), 1, "正好一层");
+    // 抄进存储里再比，不管各项的次序
+    c.ok("data modify storage t:t p set from block ~ ~ ~ patterns");
+    let got = snbt::parse(&c.storage("t:t").expect("应抄进去了")).expect("应是 SNBT");
+    let want = snbt::parse(&format!("{{p:{CREEPER}}}")).expect("写法是对的");
+    assert!(components::equal(&got, &want), "{got}");
+
+    assert_eq!(c.ok(&format!("execute if block ~ ~ ~ white_banner{{patterns:{CREEPER}}}")), 1);
+    let blue = CREEPER.replace("red", "blue");
+    assert_eq!(c.fail(&format!("execute if block ~ ~ ~ white_banner{{patterns:{blue}}}")), "commands.execute.conditional.fail", "图案不一样时不成立");
+
+    c.ok("setblock ~ ~ ~ red_banner strict");
+    assert!(c.is(0, 64, 0, "red_banner"));
+    assert!(placed(c.host.game.lv.entities.get(&here)).is_empty(), "换成红旗以后图案是空的");
 }
 
 // vanilla-extra-banners / 旗帜存着图案 / 贴墙的也带
@@ -194,12 +329,18 @@ type Edits = HashMap<(i32, i32), std::sync::Arc<world::chunks::ColumnEdits>>;
 
 /// 写进存档文件，再打开，读到一个新的 `Level` 里。返回它和读回来的方块。
 fn save_and_open(level: LevelData, blocks: &HashMap<[i32; 3], BlockId>) -> (Level, Edits) {
+    save_edit_open(level, blocks, |_| ())
+}
+
+/// 同 [`save_and_open`]，打开之前先用 `edit` 改世界的目录。
+pub fn save_edit_open(level: LevelData, blocks: &HashMap<[i32; 3], BlockId>, edit: impl FnOnce(&Path)) -> (Level, Edits) {
     let root = Root(testkit::temp_root("banners"));
     let mut edits = Edits::new();
     for (&p, &id) in blocks {
         testkit::put(&mut edits, p.into(), id);
     }
     testkit::write(&root.0, "w", &edits, testkit::world(&Default::default(), level)).expect("写得成");
+    edit(&root.0.join("w"));
     let l = save::open(&root.0, "w").expect("打得开");
     let mut lv = Level::new(1);
     l.world.as_ref().expect("应有 world.json").level.restore(&mut lv, &l.edits);
@@ -322,6 +463,40 @@ fn copying_keeps_the_original() {
             assert_eq!((g, spill), (kept, vec![]), "只剩有图案的那面，还在原来那格");
         }
     }
+}
+
+// vanilla-extra-banners / 复制旗帜 / 用合成器复制
+#[test]
+fn crafter_ejects_both_banners() {
+    let (mut g, mut w) = game(GameMode::Survival);
+    // 口朝南，背对玩家
+    w.0.insert(SPOT.to_array(), block("crafter[orientation=south_up]"));
+    let items = grid(banner("white", 3, 1), banner("white", 0, 1)).to_vec();
+    g.lv.entities.insert(SPOT, BlockEntity { items, ..Default::default() });
+    // 旁边放一块红石块：通电一次，一直亮着
+    g.inv.items[0] = Some(stack("redstone_block", 1));
+    use_on(&mut g, &mut w, SPOT + IVec3::X - IVec3::Y, IVec3::Y);
+    assert_eq!(at(&w, SPOT + IVec3::X), block("redstone_block"), "前提：红石块放下了");
+
+    let left = |g: &Game| g.lv.entities[&SPOT].items.iter().flatten().count();
+    let mut n = 0;
+    while left(&g) > 0 {
+        tick(&mut g, &mut w);
+        n += 1;
+        assert!(n < 40, "通电 40 刻了，合成器里还有 {} 格东西", left(&g));
+    }
+    // 再走一会儿，看还吐不吐
+    for _ in 0..20 {
+        tick(&mut g, &mut w);
+    }
+    // 地上的、被捡走的都算
+    let out: Vec<Stack> = g.drops.list.iter().map(|d| d.stack).chain(g.inv.items.iter().flatten().copied()).collect();
+    for s in &out {
+        assert_eq!(s.name(), "white_banner", "{out:?}");
+        assert!(layers(s) == some_layers(3), "吐出来的都是同样的 3 层");
+    }
+    assert_eq!(out.iter().map(|s| s.count as u32).sum::<u32>(), 2, "一共 2 面");
+    assert_eq!(left(&g), 0, "合成器里空了");
 }
 
 // vanilla-extra-banners / 复制旗帜 / 合不出来
