@@ -438,6 +438,29 @@ fn startup_events_in_order() {
     });
 }
 
+// compat-bridge-events / 启动阶段的事件 / 两个模组的任务
+#[test]
+fn enqueued_work_waits_for_every_mod() {
+    in_child("enqueued_work_waits_for_every_mod", |dir| {
+        copy_test_jar(&subdir(dir, "mods"), "rmc_test_early");
+        let s = start_with(dir, EVENTS);
+        let got: Vec<String> = said(&s.log).into_iter().filter(|l| ["first ", "life FMLCommon", "enqueued", "life FMLClient"].iter().any(|p| l.starts_with(p))).collect();
+        assert_eq!(
+            got,
+            [
+                "first setup",
+                "first queued false false",
+                "life FMLCommonSetupEvent",
+                "first task",
+                "enqueued",
+                "first client true 早",
+                "life FMLClientSetupEvent",
+            ]
+        );
+        assert_eq!(count_lines(&s.log, &["rmc_test_early", "FMLCommonSetupEvent", "测试用的任务错误"]), 1, "抛的异常应写一条：{:#?}", s.log);
+    });
+}
+
 // ---------------- 每刻和延后执行 ----------------
 
 // compat-bridge-events / 每刻和延后执行 / 每刻一次

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import net.minecraft.client.gui.screens.MenuScreens;
 import net.minecraft.resources.Identifier;
@@ -26,6 +27,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.DeferredWorkQueue;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.javafmlmod.FMLModContainer;
@@ -76,7 +78,7 @@ public final class ModLoading {
     }
 
     /** 开始跑这个模组的代码，返回之前是哪个。 */
-    static String enter(String mod) {
+    public static String enter(String mod) {
         String before = current;
         current = mod;
         return before;
@@ -285,9 +287,16 @@ public final class ModLoading {
             fire(MODS.get(c.getModId()), new ModConfigEvent.Loading(c));
         }
         stage(m -> new RegisterMenuScreensEvent(MenuScreens.rmcScreens()));
-        stage(FMLCommonSetupEvent::new);
-        stage(FMLClientSetupEvent::new);
-        stage(FMLLoadCompleteEvent::new);
+        parallel("FMLCommonSetupEvent", FMLCommonSetupEvent::new);
+        parallel("FMLClientSetupEvent", FMLClientSetupEvent::new);
+        parallel("FMLLoadCompleteEvent", FMLLoadCompleteEvent::new);
+    }
+
+    /** 能排任务的阶段：全部模组的监听跑完，再做排的任务（FML ModLoader.dispatchParallelEvent）。 */
+    private static void parallel(String name, BiFunction<ModContainer, DeferredWorkQueue, Event> event) {
+        DeferredWorkQueue work = new DeferredWorkQueue(name);
+        stage(m -> event.apply(m, work));
+        work.runTasks();
     }
 
     private static void stage(Function<ModContainer, Event> event) {
