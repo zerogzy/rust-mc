@@ -1,33 +1,30 @@
-//! 账号试玩视图（openspec 变更 account-client 第 4 组），`--ui-test account:<哪一个>`，要用 `testmods` 特性编的 client：
+//! 账号试玩视图（openspec 变更 launcher-account），`--ui-test account:<哪一个>`，要用 `testmods` 特性编的 client：
 //!
-//! - `form`：标题画面点进账号页，填好地址、邮箱、密码，截图（密码是星号）。
-//! - `choose`：接着登录，停在选角色，截图。
-//! - `done`：接着选第二个角色，截登录好的账号页。
+//! - `title`：有账号时的标题画面，截图。
 //! - `skin`：接着建一个超平坦世界，等皮肤下载好，第三人称从背后看皮肤和披风，截图。看光影包里的加 `--shaderpack <包>`。
 //! - `front`：同上，从前面看。
 //! - `hand`：同上，空着手，第一人称看手。
 //! - `bag`：同上，打开物品栏看小人。
 //!
-//! 账号服务器是假的，在本机自己起。存档、账号文件、皮肤缓存都在临时目录（`rmc-test-` 开头），做完就删。
-//! 出过错时截完图以退出码 1 退出。
+//! 账号服务器是假的，在本机自己起；视图扮启动器登录、选角色，把账号填进命令行参数里。
+//! 存档、皮肤缓存都在临时目录（`rmc-test-` 开头），做完就删。出过错时截完图以退出码 1 退出。
 
 use crate::App;
 use crate::camera::CameraType;
-use crate::gui::menu::{Do, Field, Page};
+use crate::gui::menu::{Do, Page};
 use crate::options::Act;
-use account::Status;
+use crate::user::LaunchUser;
 use std::any::Any;
 use std::path::PathBuf;
 use crate::front::Quit;
-use winit::event::{Ime, WindowEvent};
 
-const VIEWS: [&str; 7] = ["form", "choose", "done", "skin", "front", "hand", "bag"];
+const VIEWS: [&str; 5] = ["title", "skin", "front", "hand", "bag"];
 /// 两步之间等几帧。
 const WAIT: u32 = 15;
 /// 一步最多试多少帧。
 const LIMIT: u32 = 60_000;
-const EMAIL: &str = "player@example.com";
-const PASSWORD: &str = "test-password";
+/// 用哪个角色。
+const ROLE: &str = "TestTwo";
 
 pub(crate) struct AccountPlay {
     what: String,
@@ -35,7 +32,7 @@ pub(crate) struct AccountPlay {
     wait: u32,
     tried: u32,
     /// 假账号服务器，留着它才一直开着。
-    server: Option<(String, Box<dyn Any>)>,
+    _server: Option<Box<dyn Any>>,
     pub(crate) errors: u32,
 }
 
@@ -54,10 +51,13 @@ pub(crate) fn prepare(a: &crate::Args) {
     }
 }
 
+/// 起账号服务器，像启动器那样登录、选角色。
 #[cfg(feature = "testmods")]
-fn start_server() -> Result<(String, Box<dyn Any>), String> {
-    use account::SkinModel;
+fn sign_in() -> Result<(LaunchUser, Box<dyn Any>), String> {
     use account::fake::{FakeProfile, FakeServer};
+    use account::{Api, Secret, SkinModel};
+    const EMAIL: &str = "player@example.com";
+    const PASSWORD: &str = "test-password";
     let png = |w: u32, h: u32, color: &dyn Fn(u32, u32) -> [u8; 4]| -> Result<Vec<u8>, String> {
         let pixels: Vec<u8> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).flat_map(|(x, y)| color(x, y)).collect();
         let mut out = Vec::new();
@@ -83,24 +83,30 @@ fn start_server() -> Result<(String, Box<dyn Any>), String> {
     })?;
     let cape = png(64, 32, &|x, y| if (x + y) % 8 < 4 { [170, 30, 160, 255] } else { [250, 210, 60, 255] })?;
     let one = FakeProfile::new(protocol::Uuid(1), "TestOne");
-    let two = FakeProfile { model: SkinModel::Slim, skin: Some(skin), cape: Some(cape), ..FakeProfile::new(protocol::Uuid(2), "TestTwo") };
+    let two = FakeProfile { model: SkinModel::Slim, skin: Some(skin), cape: Some(cape), ..FakeProfile::new(protocol::Uuid(2), ROLE) };
+    let role = two.name();
     let s = FakeServer::start();
     s.add_user(EMAIL, PASSWORD, vec![one, two]);
-    Ok((s.root(), Box::new(s)))
+    let api = Api::at_root(&s.root()).map_err(|e| e.to_string())?;
+    let session = api.authenticate(EMAIL, &Secret::new(PASSWORD), None).map_err(|e| e.to_string())?;
+    let session = api.refresh(&session.access_token, &session.client_token, Some(&role)).map_err(|e| e.to_string())?;
+    let user = LaunchUser { name: role.name, id: role.id, account: Some((s.root(), session.access_token)) };
+    Ok((user, Box::new(s)))
 }
 
 #[cfg(not(feature = "testmods"))]
-fn start_server() -> Result<(String, Box<dyn Any>), String> {
+fn sign_in() -> Result<(LaunchUser, Box<dyn Any>), String> {
     Err("没有假账号服务器，要用 testmods 特性编".into())
 }
 
 impl App {
+    /// 在建界面之前调，账号才来得及用上。
     pub(crate) fn account_play_start(&mut self) {
         let Some(what) = self.args.ui_test.as_deref().and_then(|m| m.strip_prefix("account:")) else { return };
-        let mut p = AccountPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, server: None, errors: 0 };
-        let ready = if VIEWS.contains(&what) { start_server() } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
+        let mut p = AccountPlay { what: what.into(), step: 0, wait: WAIT, tried: 0, _server: None, errors: 0 };
+        let ready = if VIEWS.contains(&what) { sign_in() } else { Err(format!("没有 {what}，只有 {VIEWS:?}")) };
         match ready {
-            Ok(s) => p.server = Some(s),
+            Ok((user, server)) => (self.user, p._server) = (user.start(), Some(server)),
             Err(e) => {
                 eprintln!("账号试玩：{e}");
                 (p.what, p.errors) = (String::new(), 1);
@@ -155,42 +161,25 @@ impl App {
         }
     }
 
-    fn login_status(&self) -> Option<Status> {
-        Some(self.gui.as_ref()?.login.as_ref()?.status())
-    }
-
     fn account_step(&mut self, el: &Quit, p: &AccountPlay) -> Result<Go, String> {
-        let Some((address, _)) = &p.server else { return Ok(Go::Shot) };
+        if p.errors > 0 {
+            return Ok(Go::Shot);
+        }
         let view = p.what.as_str();
         match p.step {
-            0 => self.click_do(el, Do::Open(Page::Account))?,
-            step @ 1..=3 => {
-                let (field, text) = [(Field::Address, address.as_str()), (Field::Email, EMAIL), (Field::Password, PASSWORD)][step as usize - 1];
-                self.expect(Page::Account.id())?;
-                self.click_do(el, Do::Field(field))?;
-                self.window_event(el,WindowEvent::Ime(Ime::Commit(text.into())));
+            // 皮肤查到、下完了再走，不然删了临时目录又写回来
+            0 => {
+                let found = self.gui.as_ref().is_some_and(|g| g.user.server().is_some());
+                if !found || self.wardrobe.as_ref().is_none_or(|w| w.busy()) {
+                    return Ok(Go::Again);
+                }
             }
-            4 if view == "form" => return Ok(Go::Shot),
-            4 => self.click_do(el, Do::SignIn)?,
-            5 => match self.login_status() {
-                Some(Status::Busy) => return Ok(Go::Again),
-                Some(Status::Choosing(list)) if list.len() == 2 => {}
-                s => return Err(format!("应该停在选角色，现在 {s:?}")),
-            },
-            6 if view == "choose" => return Ok(Go::Shot),
-            6 => self.click_do(el, Do::Profile(1))?,
-            7 => match self.login_status() {
-                Some(Status::Busy) => return Ok(Go::Again),
-                Some(Status::SignedIn) => {}
-                s => return Err(format!("应该登录好了，现在 {s:?}")),
-            },
-            // 皮肤下完了再截，不然删了临时目录又写回来
-            8 if view == "done" => return Ok(if self.wardrobe.as_ref().is_some_and(|w| w.busy()) { Go::Again } else { Go::Shot }),
-            8 => self.click_do(el, Do::Back)?,
+            1 => self.expect(Page::Title.id())?,
+            2 if view == "title" => return Ok(Go::Shot),
             // 临时目录里一个世界都没有，直接到新建世界
-            9 => self.click_do(el, Do::Open(Page::Worlds))?,
-            10 => self.click_do(el, Do::Tab(1))?,
-            11 => {
+            2 => self.click_do(el, Do::Open(Page::Worlds))?,
+            3 => self.click_do(el, Do::Tab(1))?,
+            4 => {
                 if self.menu.as_ref().is_some_and(|m| m.preset().id.as_str() != "minecraft:flat") {
                     if p.tried > 20 {
                         return Err("没有超平坦".into());
@@ -199,13 +188,13 @@ impl App {
                     return Ok(Go::Again);
                 }
             }
-            12 => self.click_do(el, Do::Create)?,
-            13 => {
+            5 => self.click_do(el, Do::Create)?,
+            6 => {
                 if !self.in_world {
                     return Err("世界没打开".into());
                 }
                 let g = &mut self.camera.game;
-                if g.cmd.me.name != "TestTwo" {
+                if g.cmd.me.name != ROLE {
                     return Err(format!("世界里的玩家叫 {}", g.cmd.me.name));
                 }
                 (g.player.y_rot, g.player.x_rot) = (150.0, 10.0);
@@ -221,7 +210,7 @@ impl App {
                     self.bind_event(self.options.bind(Act::Inventory), true, false);
                 }
             }
-            14 => {
+            7 => {
                 if self.wardrobe.as_ref().is_none_or(|w| w.busy()) {
                     return Ok(Go::Again);
                 }
@@ -231,7 +220,7 @@ impl App {
                 }
             }
             // 披风慢慢落下来
-            15 if p.tried < 200 => return Ok(Go::Again),
+            8 if p.tried < 200 => return Ok(Go::Again),
             _ => return Ok(Go::Shot),
         }
         Ok(Go::Next)

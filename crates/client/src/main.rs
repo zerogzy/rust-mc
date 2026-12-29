@@ -33,6 +33,7 @@ mod ieanim;
 mod ieoverlay;
 mod beside;
 mod beside_play;
+mod herd_view;
 mod camera;
 mod far;
 mod conveyor;
@@ -64,6 +65,7 @@ mod account_play;
 mod accept_play;
 mod multiplayer_play;
 mod uiwire;
+mod user;
 mod commands;
 mod component;
 mod tick_rate;
@@ -305,7 +307,7 @@ mod scenario_block_entity_sync;
 #[cfg(test)]
 mod scenario_menu_actions;
 #[cfg(test)]
-mod scenario_account_screen;
+mod scenario_launch_account;
 #[cfg(test)]
 mod scenario_player_experience;
 #[cfg(test)]
@@ -446,6 +448,8 @@ const SKY: [f32; 3] = [0.52, 0.68, 0.92];
 
 #[derive(Default)]
 struct Args {
+    /// 启动器说玩的是谁。
+    user: user::LaunchUser,
     vsync: bool,
     bench: Option<f32>,
     out: Option<PathBuf>,
@@ -536,9 +540,10 @@ fn number(arg: &str, v: Option<String>, most: u64) -> u64 {
     })
 }
 
-fn parse_args() -> Args {
-    let mut a = Args { fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, shaderpack: None, datapacks: Vec::new() };
-    let mut it = std::env::args().skip(1);
+/// `words` 是挑走账号以后剩下的参数。
+fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
+    let mut a = Args { user, fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, shaderpack: None, datapacks: Vec::new() };
+    let mut it = words.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--vsync" => a.vsync = true,
@@ -656,6 +661,8 @@ enum BenchPhase {
 
 struct App {
     args: Args,
+    /// 玩的是谁。界面建好就归界面管（`Gui::user`）；命令行直接开的世界比界面早，那时用这个。
+    user: account::User,
     options: Options,
     /// 基准、自测、屏幕外运行：不读写设置和存档、不限帧、不自动暂停。
     automated: bool,
@@ -813,6 +820,8 @@ struct App {
     terrain_play: Option<terrain_play::TerrainPlay>,
     /// 单人的服务端在自己的线程上时的试玩（`--ui-test beside:<哪一个>`，见 `beside_play.rs`）。
     beside_play: Option<beside_play::BesidePlay>,
+    /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
+    film: Option<herd_view::Film>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -1535,7 +1544,7 @@ impl App {
                 m if m.starts_with("ui-play:") => {}
                 // 五处照原版对齐的试玩（vanilla-parity-2）：在 parity_play.rs 里每帧走
                 m if m.starts_with("parity:") => {}
-                // 账号试玩（account-client）：在 account_play.rs 里每帧走
+                // 账号试玩（launcher-account）：在 account_play.rs 里每帧走
                 m if m.starts_with("account:") => {}
                 // 多人界面试玩（multiplayer-screens）：在 multiplayer_play.rs 里每帧走
                 m if m.starts_with("multiplayer:") => {}
@@ -3917,7 +3926,7 @@ impl App {
         });
     }
 
-    /// 收登录和皮肤的后台结果，算出自己这一帧的外观。
+    /// 收账号和皮肤的后台结果，算出自己这一帧的外观。
     fn dress(&mut self) {
         if let Some(g) = self.gui.as_mut()
             && let Some(mp) = g.multiplayer.as_mut()
@@ -3930,11 +3939,9 @@ impl App {
             }
         }
         let (Some(g), Some(w)) = (self.gui.as_mut(), self.wardrobe.as_mut()) else { return };
-        let Some(login) = g.login.as_mut() else { return };
-        login.poll();
+        g.user.poll();
         w.poll();
-        let me = who(login);
-        let skin = w.skin(&me, login.server(), false);
+        let skin = w.skin(g.user.profile(), g.user.server(), false);
         self.camera.hands.look = w.look(&skin, self.options.model_part(options::CAPE));
         if let Some(i) = w.body(&skin).filter(|i| self.own_skin.as_ref().is_none_or(|o| !Arc::ptr_eq(o, i))) {
             bones::set_skin(&w.key(&skin), || gfx::ModelTexture { width: i.width, height: i.height, pixels: i.pixels.clone() });
@@ -3944,7 +3951,7 @@ impl App {
         // 他们开没开着披风还没有发过来，当成开着
         self.looks.clear();
         for o in r.entities.people.list().iter().filter_map(|p| r.chat.profiles.get(&p.uuid)) {
-            let skin = w.skin(o, login.server(), true);
+            let skin = w.skin(o, g.user.server(), true);
             self.looks.insert(o.id, w.look(&skin, true));
         }
         for p in w.take_uploads() {
@@ -4315,6 +4322,11 @@ impl App {
         {
             p.take(s);
         }
+        if self.film.as_ref().is_some_and(|f| f.takes())
+            && let Some(s) = shot.take()
+        {
+            self.herd_shot(s);
+        }
         if let Some(shot) = shot {
             if self.args.ui_test.is_some()
                 && let Some(out) = &self.args.out
@@ -4670,10 +4682,13 @@ impl App {
         let speed = self.camera.game.time.speed; // 权威的那一份
         self.camera = o.camera;
         if !self.camera.remote() {
-            if let Some(login) = self.gui.as_ref().and_then(|g| g.login.as_ref()).filter(|l| l.account().is_some()) {
-                self.camera.set_me(who(login))?;
+            let me = self.me();
+            // 建好时就是这个身份
+            if me != protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME) {
+                self.camera.set_me(me)?;
             }
-            self.camera.set_lan(self.lan_options(), o.recipe);
+            let lan = self.lan_options();
+            self.camera.set_lan(lan, o.recipe);
         }
         (self.camera.game.time.speed, self.camera.game.time.paused) = (speed, self.args.time.is_some()); // 权威的那一份
         if let Some(g) = self.gui.as_mut() {
@@ -4741,13 +4756,23 @@ impl App {
         self.close_world();
     }
 
-    /// 这个世界对局域网开放时用的。房主登录了账号，来客也要在同一个账号服务器登录过。
-    pub(crate) fn lan_options(&self) -> server::LanOptions {
-        let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
-        let owner = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
-        let mut o = server::LanOptions::new(owner, self.world_name.clone());
+    /// 本地玩家的档案，开世界时用：等自己的皮肤查完，别人进来才看得见。
+    pub(crate) fn me(&mut self) -> protocol::GameProfile {
+        self.user().game_profile()
+    }
+
+    fn user(&mut self) -> &mut account::User {
+        match &mut self.gui {
+            Some(g) => &mut g.user,
+            None => &mut self.user,
+        }
+    }
+
+    /// 这个世界对局域网开放时用的。
+    pub(crate) fn lan_options(&mut self) -> server::LanOptions {
+        let mut o = server::LanOptions::new(self.me(), self.world_name.clone());
         o.mods = hooks::shared();
-        o.verifier = login.and_then(|l| l.account()).map(|a| Arc::new(account::AccountServer::new(a.root())) as _);
+        o.verifier = user::verifier(self.user());
         if self.automated {
             // 自动跑的不往局域网上发，也不开给别的机器；9 号端口照惯例没人听
             (o.ip, o.announce) = (std::net::Ipv4Addr::LOCALHOST.into(), (std::net::Ipv4Addr::LOCALHOST, 9).into());
@@ -5979,7 +6004,7 @@ impl App {
             let jar = jar_path.as_deref().and_then(|p| assets::Jar::open(p).ok());
             let mut g = gui::Gui::new(jar, index.as_ref(), &self.options.language);
             g.max_scale = self.options.gui_scale;
-            g.login = Some(account::Login::load(if self.automated { test_file("account.json") } else { paths::account() }));
+            g.user = std::mem::replace(&mut self.user, user::LaunchUser::default().start());
             let mut mp = multiplayer::Multiplayer::new(if self.automated { test_file("multiplayer") } else { paths::multiplayer() });
             if !self.automated {
                 mp.listen_lan = Some(Box::new(server::lan_ping::Detector::multicast));
@@ -5988,7 +6013,7 @@ impl App {
             let sz = window.inner_size();
             g.resize(sz.width.max(1), sz.height.max(1));
             if !self.in_world {
-                let mut m = Menu::title(&mut g, &self.options, true);
+                let mut m = Menu::title(&mut g, &self.options, !self.automated); // 自动截图不等淡入，不然按钮还没显出来
                 // 截图检查用：直接停在某一页
                 if let Some(p) = self.args.ui_test.as_deref().and_then(Page::parse).filter(|&p| p != Page::Title) {
                     m.open(p, &g, &self.options);
@@ -6466,12 +6491,7 @@ fn celestial_dir(angle_deg: f32) -> [f32; 3] {
     [-a.sin(), a.cos(), 0.0]
 }
 
-/// 本地玩家的档案：登录了是账号的角色，没登录是离线的。
-fn who(login: &account::Login) -> protocol::GameProfile {
-    login.account().map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), |a| a.profile.clone())
-}
-
-/// 自动测试不碰用户的账号和皮肤缓存，用临时目录里的。
+/// 自动测试不碰用户的服务器列表和皮肤缓存，用临时目录里的。
 fn test_file(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("rmc-test-client-{}", std::process::id())).join(name)
 }
@@ -6665,6 +6685,9 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     profile::init();
     // 目录要在读模组之前定下来
     paths::init()?;
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    // 账号先挑走，后面的人看不到令牌
+    let (user, words) = user::split(&words)?;
     // 模组（modload）：初始化、建注册表并冻结，必须是第一件碰注册表的事（design.md D3）；模组列表有错就不启动
     let only = mods_arg();
     let only: Option<Vec<&str>> = match only.as_deref().map(modload::parse_mods).transpose() {
@@ -6679,7 +6702,6 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         std::process::exit(1);
     }
     // 模组的命令行工具
-    let words: Vec<String> = std::env::args().skip(1).collect();
     let tool = modframe::run_cli(&words, || {
         let a = load_assets(None).terrain;
         [a.layers.into(), a.big.into()]
@@ -6692,7 +6714,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         Some(Ok(())) => return Ok(()),
         None => {}
     }
-    let args = parse_args();
+    let args = parse_args(user, words);
     paths::set_jar(args.jar.clone());
     let asset_index = assets::find_jar(args.jar.as_deref()).and_then(|j| assets::AssetIndex::find(&j));
 
@@ -6738,6 +6760,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     let bench = args.bench.is_some();
     let seed = args.seed;
     let mut app = App {
+        user: args.user.start(),
         args,
         options,
         automated,
@@ -6837,6 +6860,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         worldgen_play: None,
         terrain_play: None,
         beside_play: None,
+        film: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,

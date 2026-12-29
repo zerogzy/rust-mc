@@ -81,12 +81,24 @@
 - 全量基准测试：`cargo build --release --workspace` 和 `cargo test --workspace` 都通过。当前 OpenSpec 变更的任务全部完成后跑，有失败就返工。分两半跑，两半都过才算通过：
   - CI 那一半：把分支推到 GitHub（`git push -u origin <分支>`），CI（`.github/workflows/ci.yml`）分两个 job 同时跑：`release` 编 release，`test` 跑清单以外的全部测试（`tools/ci/test.ps1 -Ci`），两个都过这次运行才是 success。本机不再跑这一半，把 CPU 让给别的 worktree 和项目。按刚推的提交找运行：`gh run list --branch <分支> --commit <完整哈希> --limit 1 --json databaseId,status,conclusion`（完整哈希用 `git rev-parse HEAD` 取，短哈希查不到）；推完一分钟左右才查得到，查不到就隔半分钟再查，不拿这个分支更早的运行代替；5 分钟还查不到，看推送有没有成功、分支名在不在 `ci.yml` 的触发范围（main、`change/**`、`fix/**`）、提交说明里有没有 `[skip ci]`，再用 `gh run list --branch <分支> --limit 3` 看最近几次运行，查不出原因就报告用户。在后台跑 `gh run watch <编号> --exit-status --interval 60` 等结果，失败时先看是哪个 job 失败（`gh run view <编号>`），再用 `gh run view <编号> --log-failed` 看日志。
   - 本机那一半：`pwsh tools/ci/test.ps1 -Local`，只跑清单里的测试。它们要读本机的文件（原版客户端 jar、`run/mods/` 里的模组 jar、本机资源库），这些文件不进仓库，CI 上没有。worktree 里没有 `run/mods/` 的，先从主工作区复制过去。等 CI 的时候就可以跑这一半，只要不改代码、不提交；别的 worktree 在跑端到端或 sim 基准时不跑（这一半要编所有包的单元测试程序）。
-  - 两半在同一个提交上跑。之后又有了新提交（merge main、返工），两半都重跑。
+  - 两半在同一个提交上跑。全量在某个提交 H 上过了以后，又有了新提交（返工、merge main），只重跑受影响的测试，跑过了、改动又不涉及的不再跑（用户 2026-12-29 定）：
+    - 先列出 H 以后改了哪些文件：`git diff --name-only H HEAD`。merge main 的，再加上 main 从分叉点以来改的文件。
+    - 重跑这几类测试：改到的 crate 的测试，依赖它们的 crate 的测试（`cargo tree -i <crate>` 查），以及碰到的能力的场景测试。本机那一半只跑这些 crate 里在清单上的测试。
+    - 只改了文档、`openspec/`、测试视图或验收脚本的，不重跑。`crates/computer/rom/` 下的 `.md` 会编进程序，不算文档。
+    - merge main 没有冲突，main 改的 crate 和分支改的不重合时，编一遍工作区（CI 的 release 编译或 `cargo build --workspace`），再跑两边都改过的 crate 的测试。有冲突或改的 crate 重合时，按上面重跑重合的 crate 和依赖它们的 crate。
+    - 合回 main 的那个提交，CI 的 release 编译必须过。受影响的测试已经在本机重跑过、或者包含在更早一次通过的运行里，就不用等 CI 的 `test` job。
+    - 合并提交里写明：全量是在哪个提交上过的，之后重跑了哪些测试，其余的为什么不用重跑。
   - 清单在 `tools/ci/test.ps1` 开头，合成的程序按模块写，单独的程序按程序名写。新写的测试要读本机文件的，同一个提交里加进清单；这类测试找不到文件时要直接失败、不静默跳过，漏进清单的就会让 CI 变红。现有的例外是找不到文件就直接返回的 `bake_everything`、`reads_every_gun`，已经在清单里。清单里的名字在代码里找不到时，脚本报错退出。
   - GitHub 不可用时，在本机跑 `cargo build --release --workspace` 和 `cargo test --workspace` 代替，提交说明里写明。
 - 全量测试失败时，先拿 main 跑一次对照，按单个测试比：main 上也失败的测试，不是本次变更引入的，按范围外的问题处理，告诉用户，不在本次修；只在分支上失败的，是本次引入的，要返工，返工同样要过单项测试和审查；返工 3 轮后仍有本次引入的失败，停下来报告用户。CI 那一半的失败，先看合进分支的那个 main 提交的 CI 结果（`gh run list --branch main --commit <那个提交的完整哈希> --limit 1`）做对照，不用在本机编 main；那个提交没有 CI 结果时（比如它是还没推过的纯文档提交），可以拿它最近一个有 CI 结果的祖先对照，前提是两者之间只改了文档（`git diff --name-only <祖先> <那个提交>` 里只有 `docs/`、`openspec/` 下的文件和仓库根目录的 `*.md`；`crates/computer/rom/` 下的 `.md` 会编进程序，不算文档）；不满足就按下面在本机对照。对照用的运行要已经跑完、结论是 success 或 failure，被取消的不算。本机对照时用固定的一份 main worktree：`..\rust-mc-wt\main`（分离头指针检出，没有就 `git worktree add --detach ..\rust-mc-wt\main main` 建一份），用前 `git -C ..\rust-mc-wt\main checkout --detach main` 更新到最新，用完不删，下次增量编译，省掉每次从零编的十来分钟。它有自己的 `target\`，不和主工作区抢；跑客户端对照时照踩坑记录把预设复制过去。不在当前工作区来回切分支。
 - main 必须一直保持全量测试通过。如果分支上的失败和 main 完全一样、没有新增失败，报告用户，由用户决定先修 main，还是带着这些失败合并。用户同意带着合并的，把这些失败列进 `docs/known-failures.md`，之后不再重复问；"main 保持全量通过"不含这份清单里的测试。
 - 端到端测试：单独一档，按 tasks.md 跑，在每个阶段（M0、M1……）收尾时必须跑。要真实 GPU、真实窗口的测试都归这一档，不进全量基准测试。截图自测和跑分主代理自己跑。试玩也由主代理自己做，不请用户上手、也不请用户看截图：用测试视图走真实输入（例如 `--ui-test windows-play:<步骤>`，经 `Controller::act` 按键，不直接改世界），把规格里玩家会做的操作逐个做一遍，每步截图；主代理对照规格看截图和输出，操作出错时客户端要以非 0 退出。截图符合规格、退出码为 0 就算通过，不再等用户确认；结果和截图路径写进收尾报告。
+  - 截图自测和试玩要看全，不能漏掉玩家一眼就看得出的毛病（用户 2026-12-29 定）。v0.1.0 发出去以后，用户一上手就看出生物走起来像平移、头嵌进身体，测试和截图都没发现；怪物的盔甲没发到客户端，也是到截图才发现。所以：
+    1. 会动的东西（生物走路、转身、攻击，箭，门，物品，玩家自己）不只看一张图：1～2 秒里连拍 6～8 帧，每一帧都看，查腿有没有摆、身体是不是朝着走的方向、头在不在身体上，有没有滑着走、跳变、抖动、穿模。
+    2. 测玩家默认的跑法：单人游戏用默认选项（服务端在自己的线程上）。动到联机或实体的，专用服务器也测一遍。只测了测试专用的路子不算数。
+    3. 服务端该发给客户端的，在客户端画面里逐样核对：装备、手里拿的、盔甲、名字、效果。
+    4. 认定一张截图对之前，先写下原版 26.3（或原模组）在这里该显示什么，再逐条核对。正常视距和近景各看一遍，跟白天黑夜有关的两种都看。
+    5. 收尾报告里写明看了哪些视图、每个拍了几帧、核对了哪几条。
 - 测试按位置分层：`#[cfg(test)]` 单元；`crates/<crate>/tests/integration/*.rs` 集成；场景测试是 `crates/<crate>/tests/scenario/<能力>.rs`；端到端是 release 客户端的 `--offscreen` 运行（截图脚本放 `tools/`，跑分报告在 `run/bench-results/`）。很慢的基准不写成 `cargo test`，写成 `src/bin/` 里的程序或客户端的 `--bench`，由端到端这一档跑。
 - 测试放在哪：`tests/` 顶层的每个 `.rs` 都单独链接成一个几十 MB 的程序，所以一个 crate 的场景测试合成一个程序、别的集成测试合成一个程序：
   - 场景测试放 `tests/scenario/<能力>.rs`，别的放 `tests/integration/<名字>.rs`，各在同目录的 `main.rs` 里加一行 `mod <名字>;`。共用的辅助（`tests/common/`）在 `main.rs` 里声明一次，各模块用 `crate::common`。`mods/<模组>/tests/` 一样。

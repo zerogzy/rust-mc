@@ -117,6 +117,7 @@ general:
     hint: Maximum width of uploaded textures, must be an integer multiple of 64
   player_name_rule:
     title: Player Name Rule
+    game: 'Allow letters of any script, without spaces (default)'
     official: Letters, numbers and underscores (Mojang's official rule)
     cjk: Allow CJK Unified Ideographs
     utf8: Allow all valid UTF-8 characters (excluding whitespaces)

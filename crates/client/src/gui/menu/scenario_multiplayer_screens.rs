@@ -9,6 +9,7 @@ use crate::multiplayer::connect::Step;
 use crate::multiplayer::list::{ServerData, ServerList};
 use crate::multiplayer::pinger::Pinged;
 use crate::multiplayer::{Link, Multiplayer};
+use protocol::Component;
 use server::{DedicatedServer, Tuning, WorldSetup};
 use std::net::UdpSocket;
 use std::path::PathBuf;
@@ -821,4 +822,73 @@ fn transfer_to_a_bad_address_shows_the_failure_at_once() {
     let mut ui = Ui::new(&dir);
     ui.transfer(BAD, 25565);
     ui.check_transfer_failed();
+}
+
+// ---------------------------------------------------------------- 启动器传来的账号
+
+const ALICE: protocol::Uuid = protocol::Uuid(0x1111_2222_3333_4444_8555_6666_7777_8888);
+
+/// 有一个角色 Alice 的假账号服务器，验证账号的服务器的目录，启动器会传来的账号。
+fn accounts() -> (account::fake::FakeServer, TempDir, crate::user::LaunchUser) {
+    use account::fake::{FakeProfile, FakeServer};
+    let (mail, password) = ("alice@example.test", "right-password");
+    let fake = FakeServer::start();
+    fake.add_user(mail, password, vec![FakeProfile::new(ALICE, "Alice")]);
+    let home = TempDir::server(0, false);
+    let file = home.0.join("server.properties");
+    let text = std::fs::read_to_string(&file).unwrap().replace("online-mode=false", "online-mode=true");
+    std::fs::write(&file, format!("{text}rmc-account-server={}\n", fake.root())).unwrap();
+    let session = account::Api::at_root(&fake.root()).unwrap().authenticate(mail, &account::Secret::new(password), None).expect("启动器登录");
+    let user = crate::user::LaunchUser { name: "Alice".into(), id: ALICE, account: Some((fake.root(), session.access_token)) };
+    (fake, home, user)
+}
+
+/// 用 `user` 启动，直接连接 `server`，走到有结果。
+fn join_as(server: &mut DedicatedServer, user: &crate::user::LaunchUser, want: Page) -> (Ui, TempDir) {
+    let dir = TempDir::new();
+    let mut ui = Ui::at_list(&dir);
+    ui.g.user = user.start();
+    ui.connect(&address(server));
+    ui.until(server, want);
+    (ui, dir)
+}
+
+/// 能力 account-auth / 需求「用传来的账号联机」 / 场景「进服务器」
+#[test]
+fn launched_account_joins_an_online_server() {
+    let (_fake, home, user) = accounts();
+    let mut server = home.start();
+    let (mut ui, _dir) = join_as(&mut server, &user, Page::Joined);
+    wait("服务器的在线名单里有这个人", || {
+        server.tick();
+        ui.frame();
+        !server.online().is_empty()
+    });
+    let list: Vec<_> = server.online().into_iter().map(|p| (p.name, p.id)).collect();
+    assert_eq!(list, [("Alice".to_string(), ALICE)]);
+}
+
+/// 能力 account-auth / 需求「用传来的账号联机」 / 场景「令牌失效」
+#[test]
+fn dead_token_is_turned_away() {
+    let (fake, home, user) = accounts();
+    fake.expire_tokens();
+    let mut server = home.start();
+    let (ui, _dir) = join_as(&mut server, &user, Page::Disconnected);
+    let Link::Failed(why) = &ui.mp().link else { panic!("没有失败：{}", ui.text()) };
+    let invalid = Component::translatable("disconnect.loginFailedInfo.invalidSession");
+    assert_eq!(why.reason, Component::translatable_with("disconnect.loginFailedInfo", [invalid]));
+    assert!(online(&server).is_empty());
+    let asked = fake.requests();
+    assert!(asked.iter().any(|r| r.ends_with("/join")), "对照：登记过：{asked:?}");
+    assert!(!asked.iter().any(|r| ["/refresh", "/invalidate", "/signout"].iter().any(|e| r.ends_with(e))), "{asked:?}");
+}
+
+/// 能力 account-auth / 需求「用传来的账号联机」 / 场景「离线的人」
+#[test]
+fn offline_player_is_turned_away_from_an_online_server() {
+    let (_fake, home, _) = accounts();
+    let mut server = home.start();
+    let (_ui, _dir) = join_as(&mut server, &crate::user::LaunchUser::default(), Page::Disconnected);
+    assert!(online(&server).is_empty());
 }
