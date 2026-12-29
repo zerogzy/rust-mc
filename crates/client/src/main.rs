@@ -1958,7 +1958,8 @@ impl App {
         let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
         let body = self.camera.shows_body();
         let shown = !(self.hide_gui && first_person);
-        let hands = if shown || body { self.camera.entity_vertices(cam_pos, &mut entities, eye_light, self.gui.as_mut(), &mut self.maps) } else { None };
+        let st = &self.streamer;
+        let hands = if shown || body { self.camera.entity_vertices(cam_pos, &mut entities, |x, y, z| st.light_at(x, y, z), self.gui.as_mut(), &mut self.maps) } else { None };
         {
             let p = &self.camera.game.player;
             let pt = self.camera.pt();
@@ -2139,7 +2140,7 @@ impl App {
                 let mut ev = Models {
                     player: &modclient::ClientPlayer::new(&self.camera.game.player, &self.camera.game.inv),
                     partial_tick: self.camera.pt(),
-                    camera: ModelCamera { pos: cam_pos, view: camera.view, clip, fov: camera.fov_y, aspect, light: eye_light },
+                    camera: ModelCamera { pos: cam_pos, view: camera.view, clip, fov: camera.fov_y, aspect, light: people::light_of(&self.camera.game.player, self.camera.pt(), |x, y, z| st.light_at(x, y, z)) },
                     first_person: first_person && shown,
                     hands: hands.or(grip),
                     body_seen: hands.is_some(),

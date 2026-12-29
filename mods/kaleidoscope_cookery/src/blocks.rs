@@ -535,8 +535,8 @@ pub fn register(r: &mut Registrar) -> Vec<(&'static str, BlockKey)> {
     r.block_entity("trash_can", kitchen(K::Trash, 9));
     r.block_entity("tea_banner", kitchen(K::Banner, 9));
     r.block_entity("recipe_block", kitchen(K::Recipe, 9));
-    // 只为了画
-    r.block_entity("cold_cut_ham_slices", BlockEntityType::new(of(K::Bite9), 9, "").not_container());
+    // 只为了画，照方块状态画，没有放东西
+    r.block_entity("cold_cut_ham_slices", BlockEntityType::new(of(K::Bite9), 9, "").not_container().synced());
 
     r.item_handler_block_entity("kaleidoscope_cookery:teapot", |_, _| Some(&teapot::Hopper));
     r.item_handler_block_entity("kaleidoscope_cookery:millstone", |_, side| (side == Some(UP)).then_some(&mill::Hopper as &dyn ItemHandler));

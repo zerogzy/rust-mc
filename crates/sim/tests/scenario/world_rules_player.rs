@@ -158,6 +158,36 @@ fn 溺水伤害的开关() {
     assert_eq!(drown(&mut g), 10.0, "别的三条规则关了，溺水照样掉血");
 }
 
+/// player-state / 氧气的增减 / 水下呼吸在水里回氧气、创造模式在水里回氧气、效果没了又开始少（`LivingEntity.baseTick`）
+#[test]
+fn 水里回氧气() {
+    use sim::vitals::Effect;
+    let down = Keys { shift: true, ..Default::default() };
+    let mut g = game();
+    fill(&g, "water", 8);
+    no_regen(&mut g);
+    while g.player.vitals.air > 100 {
+        step(&mut g, down);
+    }
+    assert!(g.player.eye_water && g.player.vitals.air == 100, "前提：眼睛在水里，氧气用到 100：{}", g.player.vitals.air);
+
+    g.player.vitals.effects.push((Effect::WaterBreathing, 1000, 0));
+    run(&mut g, down, 10);
+    assert_eq!(g.player.vitals.air, 140, "有水下呼吸，每刻加 4");
+    run(&mut g, down, 60);
+    assert!(g.player.eye_water, "一直在水里");
+    assert_eq!(g.player.vitals.air, MAX_AIR, "加满为止");
+    g.player.vitals.effects.clear();
+    run(&mut g, down, 10);
+    assert_eq!(g.player.vitals.air, MAX_AIR - 10, "没有效果了又每刻少 1");
+
+    g.player.vitals.air = 100;
+    g.player.set_mode(GameMode::Creative);
+    run(&mut g, down, 10);
+    assert!(g.player.eye_water, "创造模式也还在水里");
+    assert_eq!(g.player.vitals.air, 140, "创造模式每刻加 4");
+}
+
 // ───────────────────────── fire_damage ─────────────────────────
 
 /// 场景「关掉火的伤害」和「默认值下四种伤害照旧」的岩浆那一条：生存模式的玩家站在岩浆里 40 刻。

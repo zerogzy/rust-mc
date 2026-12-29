@@ -182,7 +182,7 @@ pub fn is_enchantment(id: &str) -> bool {
     known(&VANILLA.enchantments, id)
 }
 
-/// 这种物品默认的某个组件（`Item.components`）。引擎自己的物品只有每种都有的那些，和堆叠数、耐久。
+/// 这种物品默认的某个组件（`Item.components`）。引擎和模组的物品只有每种都有的那些，和堆叠数、耐久、穿在哪一格。
 pub fn default_of(id: world::BlockId, key: &str) -> Option<Tag> {
     let item = reg().item_of(id)?;
     let own = item.ident.as_str().strip_prefix("minecraft:").and_then(|n| VANILLA.items.get(n));
@@ -197,6 +197,15 @@ pub fn default_of(id: world::BlockId, key: &str) -> Option<Tag> {
             return Some(Tag::Compound(Compound::from([("translate".to_string(), Tag::String(key))])));
         }
         _ => {}
+    }
+    if key == "minecraft:equippable"
+        && own.is_none()
+        && let Some(a) = &item.armor
+    {
+        // `ArmorMaterial.humanoidProperties` 给护甲都加上这个组件；和手里穿上看的是同一个格子
+        let slot = ["feet", "legs", "chest", "head"].get(a.slot)?;
+        let sound = a.equip_sound.map(|s| ("equip_sound".to_string(), Tag::String(if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") })));
+        return Some(Tag::Compound(std::iter::once(("slot".to_string(), Tag::String(slot.to_string()))).chain(sound).collect()));
     }
     own.and_then(|c| c.get(key)).or_else(|| VANILLA.common.get(key)).cloned()
 }
