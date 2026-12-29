@@ -37,7 +37,7 @@ impl EditWorld for Flat {
     }
 }
 
-/// 一局游戏，只有甲。建的时候触发世界打开，丢掉时触发世界关闭。
+/// 一局游戏，只有甲。建的时候触发世界打开，丢掉时触发世界关闭，甲也走。
 pub struct Table {
     pub g: Game,
     pub w: Flat,
@@ -96,6 +96,11 @@ impl Drop for Table {
     fn drop(&mut self) {
         if !std::thread::panicking() {
             self.g.lv.fire_world::<LevelUnload>(&Sight(&self.w), |level| LevelUnload { level });
+            self.g.lv.hooks.clear_payloads();
+            // 甲也走，桥才不再记着这个名字：别的测试的世界里那个编号没有名字。`Game::leave` 会留一个同编号的空位子，不用它
+            if let Some(r) = self.g.lv.hooks.riders() {
+                r.left(sim::mob::PLAYER);
+            }
         }
     }
 }

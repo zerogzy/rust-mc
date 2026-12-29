@@ -103,9 +103,9 @@ fn wrong_registrations_throw_and_leave_the_rest() {
     // 异常的种类照 NeoForge 26.3 `NetworkRegistry.register`
     let want = ["minecraft UnsupportedOperationException", "blank UnsupportedOperationException", "again UnsupportedOperationException", "no-handler IllegalArgumentException"];
     assert_eq!(at_start(s, "bad "), want);
-    // 前面登记的还在，后面登记的（boom、wire、main）照常，登记错的一个也没有
+    // 前面登记的还在，后面登记的（boom、wire、main、echo）照常，登记错的一个也没有
     let names: Vec<String> = s.hooks.payload_types().iter().map(|t| t.name.to_string()).collect();
-    let want = ["rmc_test_payloads:ping", "rmc_test_payloads:pong", "other_space:both", "rmc_test_payloads:boom", "rmc_test_payloads:wire", "rmc_test_payloads:main"];
+    let want = ["rmc_test_payloads:ping", "rmc_test_payloads:pong", "other_space:both", "rmc_test_payloads:boom", "rmc_test_payloads:wire", "rmc_test_payloads:main", "rmc_test_payloads:echo"];
     assert_eq!(names, want);
 }
 
@@ -264,20 +264,22 @@ fn work_from_the_network_runs_on_the_client_thread() {
     let log = Capture::start();
     t.ask("dirt");
     t.ticks(1);
-    // 服务端的处理器在网络线程上回的一条
+    // 服务端的处理器在网络线程上回的两条
     let end = Instant::now() + Duration::from_secs(10);
-    let (kind, value) = loop {
-        if let Some((kind, _, value)) = s.hooks.take_payloads_to_client().pop() {
-            break (kind, value);
-        }
-        assert!(Instant::now() < end, "10 秒没有等到回的包：{:#?}", log.lines());
+    let mut replies = Vec::new();
+    while replies.len() < 2 {
+        assert!(Instant::now() < end, "10 秒没有等到回的两条：{:#?}", log.lines());
         std::thread::sleep(Duration::from_millis(1));
-    };
+        replies.extend(s.hooks.take_payloads_to_client());
+    }
     std::thread::scope(|scope| {
         scope.spawn(|| {
             set_role(Role::Client { beside: true });
-            s.hooks.handle_client_payload(kind, &value);
+            for (kind, _, value) in &replies {
+                s.hooks.handle_client_payload(*kind, value);
+            }
             wait_for(&log, "client task true", jvmbridge::run_client_tasks);
+            wait_for(&log, "echo false Netty Local IO #0", || std::thread::sleep(Duration::from_millis(1)));
         });
     });
     assert!(said(&log.lines()).contains(&"wire client false CLIENT Netty Local IO #0".to_string()), "{:#?}", log.lines());

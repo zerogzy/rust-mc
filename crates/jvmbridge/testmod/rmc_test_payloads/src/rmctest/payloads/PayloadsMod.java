@@ -112,13 +112,24 @@ public class PayloadsMod {
         }
     }
 
+    /** 发往客户端，处理器在 RegisterClientPayloadHandlersEvent 里登记在网络线程上：说 "echo <是不是客户端线程> <线程名>"。 */
+    public record Echo(int n) implements CustomPacketPayload {
+        static final CustomPacketPayload.Type<Echo> TYPE = PayloadsMod.type("rmc_test_payloads", "echo");
+        static final StreamCodec<RegistryFriendlyByteBuf, Echo> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Echo::n, Echo::new);
+
+        @Override
+        public CustomPacketPayload.Type<Echo> type() {
+            return TYPE;
+        }
+    }
+
     private static boolean onServer() {
         return MinecraftServer.INSTANCE.isSameThread();
     }
 
     /**
      * 1～3：说 "wire <数> <是不是服务端线程> <EffectiveSide> <线程名>"，睡 200 毫秒，3 睡完再说 "wire end"。
-     * 10：交任务放石头，任务说 "task <是不是服务端线程>"，做完说 "done"；再把 Main 交给它自己的处理器，最后回一条 20。
+     * 10：交任务放石头，任务说 "task <是不是服务端线程>"，做完说 "done"；再把 Main 交给它自己的处理器，最后回一条 20 和一条 Echo。
      * 11：交一个抛异常的任务。
      */
     private static void wireAtServer(Wire p, IPayloadContext context) {
@@ -134,6 +145,7 @@ public class PayloadsMod {
             }).thenRun(() -> say("done"));
             context.handle(new Main(1));
             context.reply(new Wire(20, p.pos()));
+            context.reply(new Echo(21));
         } else {
             LockSupport.parkNanos(200_000_000L);
             if (p.n() == 3) {
@@ -156,6 +168,8 @@ public class PayloadsMod {
         modBus.addListener((RegisterClientPayloadHandlersEvent e) -> {
             say("stage client");
             e.register(Pong.TYPE, (p, context) -> say("pong " + p.n() + " " + context.flow()));
+            e.register(Echo.TYPE, HandlerThread.NETWORK,
+                    (p, context) -> say("echo " + Minecraft.getInstance().isSameThread() + " " + Thread.currentThread().getName()));
         });
         modBus.addListener((FMLCommonSetupEvent e) -> Codecs.run());
 
@@ -209,9 +223,11 @@ public class PayloadsMod {
             }
             say("boom " + p.n());
         });
-        r.executesOn(HandlerThread.NETWORK).playBidirectional(Wire.TYPE, Wire.CODEC, PayloadsMod::wireAtServer, PayloadsMod::wireAtClient);
+        // 换版本、改成可选的，线程不变
+        r.executesOn(HandlerThread.NETWORK).versioned("3").optional()
+                .playBidirectional(Wire.TYPE, Wire.CODEC, PayloadsMod::wireAtServer, PayloadsMod::wireAtClient);
         // executesOn 给的是新的一份，r 还在主线程上
-        r.playToServer(Main.TYPE, Main.CODEC, (p, context) -> say("main " + onServer()));
+        r.playToServer(Main.TYPE, Main.CODEC, (p, context) -> say("main " + onServer())).playToClient(Echo.TYPE, Echo.CODEC);
     }
 
     private static void bad(String what, Runnable register) {
