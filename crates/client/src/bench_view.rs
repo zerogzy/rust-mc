@@ -6,6 +6,7 @@
 
 use crate::App;
 use glam::DVec3;
+use server::world::save::GeneratorData;
 use world::terrain_gen::Terrain;
 
 pub const NAMES: [&str; 10] = ["land", "land-down", "sea", "sea-down", "shallow", "shallow-down", "under", "under-down", "sea-turn", "dive"];
@@ -31,7 +32,7 @@ fn deep_enough(name: &str, depth: i32) -> bool {
 }
 
 /// 脚站在哪、朝哪看。
-pub(crate) fn find(t: &Terrain, view: &str) -> Result<(DVec3, f32, f32), String> {
+fn find(t: &Terrain, view: &str) -> Result<(DVec3, f32, f32), String> {
     let name = view.split('-').next().unwrap_or(view);
     let pitch = if view.ends_with("-down") { 90.0 } else { 0.0 };
     let half = STEP * N as i32 / 2;
@@ -61,12 +62,19 @@ pub(crate) fn find(t: &Terrain, view: &str) -> Result<(DVec3, f32, f32), String>
 
 const EYE: f64 = 1.62;
 
+/// 照要开的世界的设置把地形建出来，找好位置：x、y、z、偏航、俯仰。
+pub(crate) fn place(o: &server::integrated::Opening, view: &str) -> Result<[f64; 5], String> {
+    let t = GeneratorData::of_preset(&o.new.preset, o.new.settings.as_ref())?.terrain(o.new.seed, &[], &Default::default(), &o.extra_packs, o.setup.jar.as_deref())?;
+    let (at, yaw, pitch) = find(&t, view)?;
+    Ok([at.x, at.y, at.z, yaw as f64, pitch as f64])
+}
+
 impl App {
     pub(crate) fn bench_view_start(&mut self) -> Result<(), String> {
         let Some(view) = self.args.bench_view.clone() else { return Ok(()) };
         if self.args.start.is_none() {
             let (at, yaw, pitch) = find(self.streamer.terrain(), &view)?;
-            // 服务端在自己的线程上时，位置归它定，开世界时已经让它放好了（`beside::Plan::open`）
+            // 服务端在自己的线程上时，位置归它定，开世界时已经定好了（`beside::Plan::open`）
             if !self.camera.remote() {
                 self.camera.game.place(at, yaw, pitch);
             }

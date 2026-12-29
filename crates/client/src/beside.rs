@@ -205,12 +205,13 @@ impl Plan {
 
     /// 开世界，等到知道玩家在哪。大的世界要几秒。
     pub(crate) fn open(self) -> Result<Ready, String> {
-        let Plan { opening, lan, dir, new, eye, view, pace } = self;
-        let Started { server, mut connection, extras, terrain, seed, name } = IntegratedServer::start(opening)?;
+        let Plan { mut opening, lan, dir, new, eye, view, pace } = self;
         if let Some(view) = view {
-            let (at, yaw, pitch) = crate::bench_view::find(&terrain, &view)?;
-            server.post(move |g, _| g.place(at, yaw, pitch));
-        } else if let Some(eye) = eye {
+            // 开世界以前就定好：开了再传送，要等那边的区块生成完客户端才知道，加载、跑分已经在老地方开始了
+            opening.place = Place::Bench(crate::bench_view::place(&opening, &view)?);
+        }
+        let Started { server, mut connection, extras, terrain, seed, name } = IntegratedServer::start(opening)?;
+        if let Some(eye) = eye {
             // 镜头放在地面上方
             let y = loop {
                 match terrain.grounds(0, 0, 1, 1) {
@@ -399,7 +400,7 @@ impl App {
             lan,
             dir: dir.map(str::to_string),
             new: new.is_some(),
-            eye: (bench && self.args.start.is_none()).then_some(self.args.eye),
+            eye: (bench && self.args.start.is_none() && self.args.bench_view.is_none()).then_some(self.args.eye),
             view: self.args.bench_view.clone().filter(|_| self.args.start.is_none()),
             // 面板上的倍速换世界不变
             pace: (self.camera.game.time.speed, self.args.time.is_some()), // 权威的那一份
