@@ -12,6 +12,10 @@ public final class Native {
     /** level：0 信息，1 警告，2 错误。 */
     public static native void log(int level, String message);
 
+    // ---- 任务（openspec 变更 bridge-threading） ----
+    /** 有任务排进了客户端或服务端的队列。哪条线程都能调。 */
+    static native void queued(boolean client);
+
     // ---- 网络包（openspec 变更 bridge-payloads） ----
     /** flow：0 发往服务端，1 发往客户端，2 两个方向。返回编号，从 0 起挨着排。 */
     static native int registerPayload(String name, String version, boolean optional, int flow);

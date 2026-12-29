@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod commands_admin;
+mod compat_bridge_threads;
 mod dedicated_server;
 mod dedicated_server_accounts;
 mod dedicated_world;

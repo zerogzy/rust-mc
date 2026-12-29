@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{BufReader, Cursor, Read};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use zip::ZipArchive;
 
 /// `build.rs` 编好的桥的 Java 那一半；编的时候没有 JDK 25 时是空的。
@@ -32,8 +33,20 @@ pub fn add_jar(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 专用服务器上没有的类。只有这两个：桥自己也用别的 `net.minecraft.client` 类登记界面和渲染器，那些两端都要有。
+const CLIENT_ONLY: [&str; 2] = ["net.minecraft.client.Minecraft", "com.mojang.blaze3d.systems.RenderSystem"];
+static DEDICATED: AtomicBool = AtomicBool::new(false);
+
+/// 是专用服务器。装类之前说。
+pub fn set_dedicated(on: bool) {
+    DEDICATED.store(on, Ordering::Relaxed);
+}
+
 /// 类 `name`（点分隔）的字节。
 pub fn bytes(name: &str) -> Option<Vec<u8>> {
+    if DEDICATED.load(Ordering::Relaxed) && CLIENT_ONLY.contains(&name) {
+        return None;
+    }
     let path = format!("{}.class", name.replace('.', "/"));
     let mut s = SOURCE.lock().unwrap_or_else(|e| e.into_inner());
     if s.bridge.is_none() && embedded() {

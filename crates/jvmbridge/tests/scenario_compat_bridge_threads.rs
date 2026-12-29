@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::{Started, said, shared};
+use common::{Started, TURN, copy_test_jar, count_lines, in_child, options, said, shared, start_with, subdir};
 use game::access::{EditWorld, Sight};
 use game::{Action, Game, NoHost};
 use glam::{DVec3, IVec3};
@@ -18,6 +18,7 @@ use sim::commands::Me;
 use sim::hooks::{LevelLoad, LevelUnload};
 use sim::player::GameMode;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
 
@@ -92,6 +93,18 @@ impl Drop for Table {
     }
 }
 
+impl Table {
+    /// 办排着的任务，离下一刻还有 `left`；返回模组说的话。
+    fn run(&mut self, left: Duration) -> Vec<String> {
+        let log = Capture::start();
+        self.g.run_mod_tasks(&mut self.w, Instant::now() + left);
+        said(&log.lines())
+    }
+}
+
+/// 离下一刻还早。
+const EARLY: Duration = Duration::from_secs(30);
+
 /// 在一条说明了是客户端的线程上，把发往客户端的 `ask` 交给模组的处理器，返回它说的话。
 fn ask_client(s: &'static Started) -> Vec<String> {
     std::thread::spawn(move || {
@@ -162,4 +175,137 @@ fn a_thread_can_change_sides() {
     })
     .join()
     .expect("不该出错");
+}
+
+// ---------------- 服务端的任务队列 ----------------
+
+// compat-bridge-threads / 服务端的任务队列 / 当场和排队
+#[test]
+fn a_task_in_a_task_waits_its_turn() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    assert_eq!(t.ask("iron_block"), ["a", "a2", "after"]);
+    assert_eq!(t.run(EARLY), ["b"], "这一刻以后、下一刻之前");
+}
+
+// compat-bridge-threads / 服务端的任务队列 / 别的线程交来的
+#[test]
+fn tasks_from_another_thread_run_in_order() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    assert_eq!(t.ask("emerald_block"), ["handed 0"], "交的时候一个也不执行");
+    assert_eq!(t.run(EARLY), ["hundred 100 true"]);
+    assert!(t.run(EARLY).is_empty(), "每个只执行一次");
+}
+
+// compat-bridge-threads / 服务端的任务队列 / 等下一刻时来的（排进来时叫醒；叫醒以后马上办的那一半用真的主循环测，在
+// crates/server/tests/scenario/compat_bridge_threads.rs）
+#[test]
+fn a_queued_task_wakes_the_server() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let (wake, woken) = std::sync::mpsc::channel();
+    s.hooks.tasks().expect("桥登记过").on_wake(Box::new(move || _ = wake.send(std::thread::current().id())));
+    t.ask("granite");
+    let from = woken.try_recv().expect("交的时候就叫");
+    assert_ne!(from, std::thread::current().id(), "在交任务的线程上叫");
+    assert!(woken.try_recv().is_err(), "一件叫一次");
+    assert_eq!(t.run(EARLY), ["stone false true"]);
+}
+
+// compat-bridge-threads / 来不及时任务往后放 / 一直忙
+#[test]
+fn a_busy_server_still_gets_to_it() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.ticks(10);
+    assert!(t.ask("redstone_block").is_empty());
+    for after in 0..4 {
+        assert!(t.run(Duration::ZERO).is_empty(), "过了 {after} 刻，没有时间，还能等");
+        t.ticks(1);
+    }
+    assert_eq!(t.run(Duration::ZERO), ["late 4"]);
+}
+
+// compat-bridge-threads / 服务器停了以后交任务 / 停了以后
+#[test]
+fn after_the_server_stops() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("diorite");
+    assert!(said(&log.lines()).is_empty(), "世界还开着，应在等");
+    drop(t);
+    let end = Instant::now() + EARLY;
+    while said(&log.lines()).is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(said(&log.lines()), ["stopped true RejectedExecutionException"]);
+}
+
+// compat-bridge-threads / 任务里读写世界 / 放一块石头（给玩家加效果的那一半在第 3 组）
+#[test]
+fn a_task_writes_the_world() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    assert!(t.ask("granite").is_empty());
+    let up = AT + IVec3::Y;
+    assert_eq!(t.w.block(up.x, up.y, up.z), AIR, "前提：还没有放");
+    assert_eq!(t.run(EARLY), ["stone false true"]);
+    t.ticks(1);
+    assert_eq!(t.w.block(up.x, up.y, up.z), STONE);
+}
+
+// compat-bridge-threads / 任务里读写世界 / 任务抛异常
+#[test]
+fn a_task_that_throws_does_not_stop_the_next() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("bricks");
+    assert_eq!(t.run(EARLY), ["next"]);
+    assert_eq!(count_lines(&log.lines(), &["Error executing task on Server", "rmc-test-boom"]), 1, "{:#?}", log.lines());
+}
+
+// 队列空着时不进 JVM（tasks.md 2.4）
+#[test]
+fn an_empty_queue_stays_out_of_java() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    t.run(EARLY);
+    jvmbridge::run_client_tasks();
+    let before = jvmbridge::upcalls();
+    for _ in 0..100 {
+        assert!(!t.g.run_mod_tasks(&mut t.w, Instant::now() + EARLY));
+        jvmbridge::run_client_tasks();
+    }
+    assert_eq!(jvmbridge::upcalls(), before);
+}
+
+// ---------------- 客户端的任务队列 ----------------
+
+// compat-bridge-threads / 客户端的任务队列 / 服务端线程交给客户端
+#[test]
+fn the_server_hands_work_to_the_client() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    assert_eq!(t.ask("quartz_block"), ["handed"], "没有等");
+    let ran = std::thread::spawn(|| {
+        set_role(Role::Client { beside: true });
+        let log = Capture::start();
+        jvmbridge::run_client_tasks();
+        said(&log.lines())
+    });
+    assert_eq!(ran.join().expect("客户端线程不该出错"), ["client 1 true", "client 2 true", "client 3 true"]);
+}
+
+// compat-bridge-threads / 客户端的任务队列 / 专用服务器上没有
+#[test]
+fn a_dedicated_server_has_no_minecraft() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    in_child("a_dedicated_server_has_no_minecraft", |dir| {
+        copy_test_jar(&subdir(dir, "mods"), MOD);
+        let s = start_with(dir, &jvmbridge::Options { dedicated: true, ..options() });
+        assert_eq!(Table::new(&s).ask("andesite"), ["minecraft NoClassDefFoundError"]);
+    });
 }

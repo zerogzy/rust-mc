@@ -126,6 +126,11 @@ fn read<R>(p: IVec3, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R
                 let items = c.items(p).to_vec();
                 c.data::<JavaData>(p).map(|d| f(d, &items))
             }
+            World::Level(t) => {
+                let c = t.level();
+                let items = c.items(p).to_vec();
+                c.data::<JavaData>(p).map(|d| f(d, &items))
+            }
             World::Compare(c) => c.data::<JavaData>(p).map(|d| f(d, c.items(p))),
             World::View(_) | World::Place(_) | World::Finish(_) | World::Event(_) => {
                 no_world();
@@ -147,6 +152,7 @@ fn write(what: &str, f: impl FnOnce(&mut BlockCtx)) -> Result<(), String> {
     context::with(|w| {
         match w {
             World::Edit(c) | World::Use(c, _) => f(c),
+            World::Level(t) => f(&mut t.level()),
             _ => read_only(what),
         }
         Ok(())

@@ -116,6 +116,7 @@ pub fn methods() -> Vec<NativeMethod> {
     all.extend(crate::render::methods());
     all.extend(crate::payload::methods());
     all.extend(crate::people::methods());
+    all.extend(crate::task::methods());
     all.extend([
         method("registerSpawnEgg", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_spawn_egg as *mut c_void),
         method("tabAccept", "(Ljava/lang/String;[I)V", tab_accept as *mut c_void),
@@ -438,6 +439,7 @@ fn not_here(what: &str) {
 fn edit<R: Default>(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx) -> R) -> Result<R, String> {
     context::with(|w| match w {
         World::Edit(c) | World::Use(c, _) => Ok(f(c)),
+        World::Level(t) => Ok(f(&mut t.level())),
         World::View(_) | World::Place(_) | World::Compare(_) => {
             read_only(what);
             Ok(R::default())
@@ -454,6 +456,7 @@ fn edit_or(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx), cmds: impl 
     context::with(|mut w| {
         match &mut w {
             World::Edit(c) | World::Use(c, _) => f(c),
+            World::Level(t) => f(&mut t.level()),
             World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
             World::Finish(_) | World::Event(_) => {
                 for c in cmds() {
@@ -614,7 +617,7 @@ fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(
     context::with(|mut w| {
         match w {
             World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
-            World::Event(_) => not_here(what),
+            World::Event(_) | World::Level(_) => not_here(what),
             _ => {
                 let s = w.held(hand == 1);
                 w.set_held(hand == 1, f(s));
@@ -651,7 +654,7 @@ extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amo
                 }
                 World::Edit(_) | World::Use(..) => {}
                 World::View(_) | World::Place(_) | World::Compare(_) => read_only("hurtAndBreak"),
-                World::Finish(_) | World::Event(_) => not_here("hurtAndBreak"),
+                World::Finish(_) | World::Event(_) | World::Level(_) => not_here("hurtAndBreak"),
             }
             Ok(())
         })
@@ -719,6 +722,7 @@ extern "system" fn super_update_shape<'a>(mut env: Env<'a>, _: Class<'a>, id: ji
                 World::Edit(c) | World::Use(c, _) => c.view().vanilla_update_shape(id, p, d, n),
                 World::View(v) => v.vanilla_update_shape(id, p, d, n),
                 World::Place(c) => c.view.vanilla_update_shape(id, p, d, n),
+                World::Level(t) => t.view().vanilla_update_shape(id, p, d, n),
                 World::Finish(_) | World::Event(_) | World::Compare(_) => return Err("super.updateShape 只能在方块的回调里调".into()),
             } as jint)
         })

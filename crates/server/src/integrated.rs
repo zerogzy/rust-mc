@@ -134,6 +134,7 @@ impl IntegratedServer {
     pub fn start(opening: Opening) -> Result<Started, String> {
         let (orders, inbox) = channel();
         let (tell, opened) = channel();
+        let wake = orders.clone();
         let thread = std::thread::Builder::new()
             .name("server".into())
             .spawn(move || {
@@ -144,6 +145,9 @@ impl IntegratedServer {
                         return;
                     }
                 };
+                if let Some(t) = world.level.game.lv.hooks.tasks() {
+                    t.on_wake(Box::new(move || _ = wake.send(Order::Wake)));
+                }
                 // 等的人不在了就不用跑
                 if tell.send(Ok(first)).is_ok() {
                     world.run(&inbox);
@@ -336,6 +340,9 @@ impl World {
                     next = now;
                 }
             }
+            // 模组排着的事，停着也办；停着的时候没有下一刻要赶
+            let deadline = if self.paused { Instant::now() + IDLE } else { next };
+            between |= self.level.game.run_mod_tasks(&mut self.level.edit, deadline);
             if between {
                 self.between();
             }

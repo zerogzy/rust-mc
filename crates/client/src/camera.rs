@@ -475,6 +475,9 @@ impl Controller {
         }
         if !self.local.remote {
             self.rate_frame(dt, n.min(10), w, fx);
+            // 世界就在这条线程上：模组交给服务端的任务在两刻之间办
+            let left = std::time::Duration::from_secs_f64((tick - self.acc).max(0.0));
+            self.game.run_mod_tasks(w, std::time::Instant::now() + left);
         }
         self.pt = (self.acc / tick) as f32;
         self.compute_fov();

@@ -65,10 +65,17 @@ const KINDS: [Kind; 19] = [
 /// `EventPriority` 的先后。
 const PRIOS: [Prio; 5] = [Prio::First, Prio::Early, Prio::Normal, Prio::Late, Prio::Last];
 
-/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6），打开世界时告诉 Java 哪条是服务端线程。除了最后这一件都只在 Rust 这边，
-/// 不进 JVM；第一个走桥的模组登记一次。
+/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6），世界开了、关了时告诉 Java 服务端线程是哪条。除了最后这一件都只在 Rust
+/// 这边，不进 JVM；第一个走桥的模组登记一次。
 fn bookkeeping(r: &mut Registrar) {
     r.riders(people::Bridge);
+    r.tasks(crate::task::Queue);
+    // 世界关了：以后交给服务端的任务在交的那条线程上当场执行（`MinecraftServer.isStopped`）
+    r.on::<LevelUnload>(Prio::Last, |_, _| {
+        if people::ticks_world() {
+            tell_threads("serverGone");
+        }
+    });
     r.on::<LevelLoad>(Prio::First, |ev, _| {
         if people::following() {
             return;
@@ -77,7 +84,8 @@ fn bookkeeping(r: &mut Registrar) {
         people::new_world();
         crate::seat::clear();
         if people::ticks_world() {
-            server_here();
+            // 以后走刻的就是这条线程：`MinecraftServer.getRunningThread()`
+            tell_threads("serverHere");
         }
     });
     crate::seat::listen(r);
@@ -94,15 +102,15 @@ fn bookkeeping(r: &mut Registrar) {
     });
 }
 
-/// 以后走刻的就是这条线程：`MinecraftServer.getRunningThread()`。
-fn server_here() {
-    let Some(vm) = crate::vm::get() else { return };
+/// 调 `Threads` 里没有参数的 `what`：服务端线程开了、关了世界。
+fn tell_threads(what: &str) {
+    let Some(vm) = vm::get() else { return };
     let told = vm.run(|env| {
         let c = vm.class(env, "rmc.bridge.Threads")?;
-        env.call_static_method(&c, "serverHere", "()V", &[])?.v()
+        env.call_static_method(&c, what, "()V", &[])?.v()
     });
     if let Err(e) = told {
-        world::log::error(format!("兼容桥记不下服务端线程：{e}"));
+        world::log::error(format!("兼容桥记不下服务端线程（{what}）：{e}"));
     }
 }
 

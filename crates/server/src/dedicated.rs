@@ -409,6 +409,12 @@ impl DedicatedServer {
             let dir = self.state.dir.clone();
             self.watchdog = Some(Watchdog::start(self.progress.clone(), Duration::from_millis(max), move |report| watchdog::crash(&dir, &report)));
         }
+        // 没有走桥的模组时照旧睡到点，刻的节奏不变
+        let tasks = self.level.game.lv.hooks.tasks().map(|t| {
+            let (wake, inbox) = channel();
+            t.on_wake(Box::new(move || _ = wake.send(())));
+            inbox
+        });
         while self.running {
             self.progress.due(next);
             while let Some(line) = console.as_ref().and_then(Console::next_line) {
@@ -424,9 +430,24 @@ impl DedicatedServer {
                 self.state.warn(format!("跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis()));
                 next = now;
             }
-            std::thread::sleep(next.saturating_duration_since(now));
+            match &tasks {
+                None => std::thread::sleep(next.saturating_duration_since(now)),
+                Some(inbox) => self.wait(next, inbox),
+            }
         }
         0
+    }
+
+    /// 等下一刻，等的时候模组排进来的事当场办（`MinecraftServer.waitUntilNextTick`）。已经晚了也办一次。
+    fn wait(&mut self, next: Instant, inbox: &Receiver<()>) {
+        loop {
+            self.level.game.run_mod_tasks(&mut self.level.edit, next);
+            let left = next.saturating_duration_since(Instant::now());
+            if left.is_zero() || inbox.recv_timeout(left).is_err() {
+                return;
+            }
+            while inbox.try_recv().is_ok() {}
+        }
     }
 
     pub fn running(&self) -> bool {

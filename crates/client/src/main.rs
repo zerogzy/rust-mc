@@ -3997,6 +3997,8 @@ impl App {
             self.walk_max_dt = self.walk_max_dt.max(dt);
         }
         self.last_sim = Some(now);
+        // 模组交给客户端的任务（`Minecraft.runTick` 开头的 `runAllTasks`）
+        jvmbridge::run_client_tasks();
         self.loading_frame(dt);
         self.packs_play_frame(el);
         self.server_pack_frame();

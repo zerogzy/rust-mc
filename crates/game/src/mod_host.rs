@@ -220,6 +220,31 @@ impl Game {
         });
     }
 
+    /// 两刻之间办模组排着的事，照 `MinecraftServer.waitUntilNextTick` 里的 `runAllTasks`：一件一件办，到 `deadline` 为止；
+    /// 排得太久的过了也办。返回办了没有。没有排着的时候只问一个标志。
+    pub fn run_mod_tasks(&mut self, w: &mut impl EditWorld, deadline: std::time::Instant) -> bool {
+        let Some(tasks) = self.lv.hooks.tasks().cloned() else { return false };
+        let mut any = false;
+        while tasks.pending() {
+            let mobs = &mut self.mobs;
+            let mut players = crate::rivals::Everyone { me: self.present.then_some((self.id, self.cmd.me.name.as_str(), &mut self.player)), others: &mut self.others };
+            let (ran, cmds) = edit(w, &mut self.lv, |edits| {
+                let mut cx = sim::hooks::TaskCx { edits, mobs, players: &mut players, cmds: Vec::new() };
+                let ran = tasks.run_one(&mut cx, deadline);
+                (ran, cx.cmds)
+            });
+            if !ran {
+                break;
+            }
+            any = true;
+            for (who, c) in cmds {
+                // 已经走了的人不作用
+                self.as_player(who, |g| g.run_cmds(vec![c], w));
+            }
+        }
+        any
+    }
+
     /// 输入一行指令时，模组指令的候选。
     pub fn suggest_mod(&self, input: &str) -> Vec<String> {
         self.with_mod_source(|d, source| d.suggest(input, source)).unwrap_or_default()

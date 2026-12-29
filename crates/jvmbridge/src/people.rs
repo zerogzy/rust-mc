@@ -83,6 +83,11 @@ pub fn role() -> Role {
     here(|h| h.role)
 }
 
+/// 这条线程现在办的是谁的事。
+pub fn who() -> u32 {
+    here(|h| h.who)
+}
+
 /// 每刻的事件和模组的实体归不归这条线程走。
 pub fn ticks_world() -> bool {
     role() == Role::Server
