@@ -400,3 +400,38 @@ fn 潜行的名字() {
     assert!(shown_at(&mut s, yi, 40.0).is_empty(), "潜行的 40 格外看不见");
     assert_eq!(shown_at(&mut s, yi, 30.0), ["乙"]);
 }
+
+// player-sync / 玩家照自己眼睛那里的光 / 镜头在暗处、着火
+#[test]
+fn 照自己眼睛那里的光() {
+    use crate::camera::{CameraType, Controller};
+    // 只有眼睛那一格亮，镜头那里全黑（贴着墙时镜头的那一格在墙边，光照还没算好也是黑的）
+    let light = |x: i32, y: i32, z: i32| if (x, y, z) == (0, 65, 0) { (15, 3) } else { (0, 0) };
+    let cam = FEET + DVec3::new(0.0, 2.0, 4.0);
+    let lit = |v: &crate::blockitem::Verts| {
+        assert!(!v.solid.is_empty(), "前提：画了东西");
+        v.solid.iter().map(|v| v.light.map(|l| (l * 15.0).round() as u8)).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>()
+    };
+    let mut c = Controller::new(FEET, GameMode::Survival);
+    for camera in [CameraType::ThirdBack, CameraType::ThirdFront, CameraType::FirstPerson] {
+        for (fire, want) in [(0, [15, 3]), (100, [15, 15])] {
+            c.camera_type = camera;
+            c.game.player.vitals.fire = fire;
+            let mut v = crate::blockitem::Verts::default();
+            c.entity_vertices(cam, &mut v, light, None, &mut crate::things::Maps::default());
+            assert_eq!(lit(&v), [want], "自己，{camera:?}，火 {fire}");
+        }
+    }
+    // 别人的也一样
+    let mut s = Stage::new();
+    let yi = s.join("乙", FEET);
+    for (fire, want) in [(0, [15, 3]), (100, [15, 15])] {
+        s.on(yi, |g, _| g.player.vitals.fire = fire);
+        s.tick();
+        assert_eq!(s.copy(yi).unwrap().player.vitals.fire > 0, fire > 0, "前提：副本里着没着火");
+        let mut v = crate::blockitem::Verts::default();
+        let eye = crate::people::Eye { pos: cam, turn: glam::Quat::IDENTITY, yaw: 0.0, pt: 1.0 };
+        crate::people::emit(&mut v, &s.r, None, &s.g, &Default::default(), eye, light);
+        assert_eq!(lit(&v), [want], "别人，火 {fire}");
+    }
+}

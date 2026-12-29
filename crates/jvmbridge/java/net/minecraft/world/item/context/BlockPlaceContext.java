@@ -2,12 +2,12 @@ package net.minecraft.world.item.context;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.rmc.Extra;
+import rmc.bridge.Sides;
 
 public class BlockPlaceContext extends UseOnContext {
     private final BlockPos placePos;
@@ -18,7 +18,7 @@ public class BlockPlaceContext extends UseOnContext {
     @Extra
     public BlockPlaceContext(
             BlockHitResult hit, BlockPos pos, boolean replaceClicked, float yaw, float pitch, boolean sneaking, ItemStack stack) {
-        super(ServerLevel.INSTANCE, Player.rmcCurrent(), stack.rmcHand() == 1 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, stack, hit);
+        super(Sides.level(), Player.rmcCurrent(), stack.rmcHand() == 1 ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, stack, hit);
         this.placePos = pos;
         this.replaceClicked = replaceClicked;
         this.sneaking = sneaking;

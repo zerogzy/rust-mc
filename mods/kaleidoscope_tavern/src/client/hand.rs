@@ -35,7 +35,9 @@ fn first_person(ev: &mut RenderHand, g: &mut dyn WorldGraphics) {
     let off = ev.hand == InteractionHand::OffHand;
     let Some((_, used)) = ev.state.player.using_item().filter(|u| u.0 == off) else { return };
     let (Some(pose), Some(stack)) = (pose_of(ev.stack), ev.stack) else { return };
-    let i = if off { -1.0 } else { 1.0 };
+    // 这只手在左边
+    let left = off != ev.state.player.left_handed();
+    let i = if left { -1.0 } else { 1.0 };
     let t = used as f32 + ev.partial_tick;
     let m = match pose {
         Pose::Spear => {
@@ -57,19 +59,20 @@ fn first_person(ev: &mut RenderHand, g: &mut dyn WorldGraphics) {
             shift(i * 0.56, -0.52 - o * 0.6, -0.72) * Mat4::from_rotation_x(15f32.to_radians())
         }
     };
-    let at = if off { ItemDisplayContext::FirstPersonLeftHand } else { ItemDisplayContext::FirstPersonRightHand };
+    let at = if left { ItemDisplayContext::FirstPersonLeftHand } else { ItemDisplayContext::FirstPersonRightHand };
     g.item(&stack, at, ev.pose * m, ev.light);
     ev.cancel();
 }
 
 fn arms(p: &mut HumanoidPose, s: &HumanoidRenderState) {
     let Some((off, _)) = s.player.using_item() else { return };
-    let arm = if off { &mut p.left_arm } else { &mut p.right_arm };
+    let left = off != s.player.left_handed();
+    let arm = if left { &mut p.left_arm } else { &mut p.right_arm };
     match pose_of(if off { s.player.off_hand() } else { s.player.main_hand() }) {
         Some(Pose::Spear) => (arm.x_rot, arm.y_rot) = (arm.x_rot * 0.5 - PI, 0.0),
         Some(Pose::Shake) => {
             let r = PI * (super::clock() * 1.5).sin() * 0.25;
-            (arm.x_rot, arm.z_rot) = if off { (1.375 * PI + r, PI * 0.05) } else { (1.375 * PI - r, -PI * 0.05) };
+            (arm.x_rot, arm.z_rot) = if left { (1.375 * PI + r, PI * 0.05) } else { (1.375 * PI - r, -PI * 0.05) };
         }
         None => {}
     }

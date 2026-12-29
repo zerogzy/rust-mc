@@ -83,10 +83,14 @@ pub enum Event {
     Placed { pos: IVec3, id: BlockId },
     /// 生存挖掘中每刻一次（敲击粒子；destroy_ticks 用来每 4 刻放一次敲击声）。
     Hit { pos: IVec3, id: BlockId, face: IVec3, destroy_ticks: u32 },
-    /// 挥手（LivingEntity.swing）。
+    /// 挥主手（LivingEntity.swing）。
     Swing,
+    /// 挥副手。
+    SwingOff,
     /// 手里的东西用成功了（player.itemUsed）：手落下再升起。
     ItemUsed,
+    /// 同上，副手的。
+    ItemUsedOff,
     /// 自己手上的声音（工具坏了）。
     Sound(&'static str),
     /// resetAttackStrengthTicker（挥空、停止挖掘）：换物计时清零。
@@ -195,8 +199,8 @@ pub struct Interact {
     progress: f32,
     destroy_ticks: u32,
     pub events: Vec<Event>,
-    /// 一共挥过几次手、最近一次挥几刻：别的玩家的画面照它挥（openspec 变更 player-sync）。
-    pub swings: (u32, u32),
+    /// 一共挥过几次手、最近一次挥几刻、挥的是不是副手：别的玩家的画面照它挥（openspec 变更 player-sync）。
+    pub swings: (u32, u32, bool),
     pub eating: Option<Eating>,
     /// 举着望远镜（哪只手：true = 副手）。
     pub scoping: Option<bool>,
@@ -231,8 +235,13 @@ pub struct Interact {
 pub const SWING_TICKS: u32 = 6;
 
 impl Interact {
-    pub(crate) fn swung(&mut self, ticks: u32) {
-        self.swings = (self.swings.0.wrapping_add(1), ticks);
+    pub(crate) fn swung(&mut self, ticks: u32, off: bool) {
+        self.swings = (self.swings.0.wrapping_add(1), ticks, off);
+    }
+
+    /// 挥用了东西的那只手。
+    fn swing(&mut self, off: bool) {
+        self.events.push(if off { Event::SwingOff } else { Event::Swing });
     }
 }
 
@@ -257,7 +266,7 @@ impl Default for Interact {
             progress: 0.0,
             destroy_ticks: 0,
             events: Vec::new(),
-            swings: (0, 0),
+            swings: (0, 0, false),
             eating: None,
             scoping: None,
             tired: 0.0,
@@ -640,7 +649,7 @@ impl Interact {
                 _ => false,
             };
             if used {
-                self.events.push(Event::Swing);
+                self.swing(off);
                 return true;
             }
         }
@@ -783,7 +792,7 @@ impl Interact {
                 // 骑上、让坐下这些没用到手里东西的算空手（InteractionResult.withoutItem）
                 use sim::mob::Used;
                 note(lv, held.filter(|_| matches!(used, Used::Spend | Used::Wear | Used::Trade(_))));
-                self.events.push(Event::Swing);
+                self.swing(off);
                 return true;
             }
             // 模组物品的 interactLivingEntity（mod-item-actions design.md D3）
@@ -793,7 +802,7 @@ impl Interact {
                 if x.result.consumes_action() {
                     note(lv, held);
                     if x.result == InteractionResult::Success {
-                        self.events.push(Event::Swing);
+                        self.swing(off);
                     }
                     if let Some(m) = x.open {
                         self.events.push(Event::Open(m));
@@ -827,7 +836,7 @@ impl Interact {
             if old.is_some() || p.mode != GameMode::Creative {
                 *inv.hand(off) = old;
             }
-            self.events.push(Event::Swing);
+            self.swing(off);
             return true;
         } else if crate::wear::is_spyglass(s.id) {
             // SpyglassItem.use：startUsingItem，按住右键一直举着（UseAnim.SPYGLASS），不挥手
@@ -838,7 +847,7 @@ impl Interact {
             let old = inv.wear_wings(s);
             *inv.hand(off) = old;
             p.sound("item.armor.equip_elytra", 1.0, 1.0, 0.0);
-            self.events.push(Event::Swing);
+            self.swing(off);
             return true;
         } else if s.name() == "firework_rocket" {
             if p.gliding > 0 {
@@ -875,7 +884,7 @@ impl Interact {
             {
                 lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: m });
             }
-            self.events.push(Event::Swing);
+            self.swing(off);
             return true;
         } else if s.name() == "carrot_on_a_stick" {
             if !b.ride.is_some_and(|id| b.mobs.spur(id)) {
@@ -887,7 +896,7 @@ impl Interact {
                     self.events.push(Event::Sound("entity.item.break"));
                 }
             }
-            self.events.push(Event::Swing);
+            self.swing(off);
             return true;
         } else {
             let eye = p.pos + DVec3::new(0.0, p.eye_height_target() as f64, 0.0);
@@ -898,10 +907,8 @@ impl Interact {
         if p.mode != GameMode::Creative {
             inv.take(off, 1);
         }
-        self.events.push(Event::Swing);
-        if !off {
-            self.events.push(Event::ItemUsed);
-        }
+        self.swing(off);
+        self.events.push(if off { Event::ItemUsedOff } else { Event::ItemUsed });
         true
     }
 
@@ -1470,10 +1477,10 @@ impl Interact {
                 }
             }
             if swing {
-                self.events.push(Event::Swing);
+                self.swing(off);
             }
-            if !off && before.is_some() && (placed.is_some() || before != held) {
-                self.events.push(Event::ItemUsed);
+            if before.is_some() && (placed.is_some() || before != held) {
+                self.events.push(if off { Event::ItemUsedOff } else { Event::ItemUsed });
             }
             return;
         }

@@ -42,10 +42,12 @@ struct Here {
     leads: bool,
     /// 见 [`follows`]。
     follows: bool,
+    /// 见 [`predicting`]。
+    predicting: bool,
 }
 
 thread_local! {
-    static HERE: RefCell<Here> = const { RefCell::new(Here { who: sim::mob::PLAYER, riding: Vec::new(), last: None, leads: true, follows: false }) };
+    static HERE: RefCell<Here> = const { RefCell::new(Here { who: sim::mob::PLAYER, riding: Vec::new(), last: None, leads: true, follows: false, predicting: false }) };
 }
 
 fn people() -> MutexGuard<'static, People> {
@@ -64,6 +66,30 @@ pub fn follows(on: bool) {
 
 pub fn following() -> bool {
     here(|h| h.follows)
+}
+
+/// 丢掉时预测结束。
+pub struct Predicting {
+    before: bool,
+    /// 说的是这条线程，不能拿到别的线程去丢。
+    _here: std::marker::PhantomData<*const ()>,
+}
+
+impl Drop for Predicting {
+    fn drop(&mut self) {
+        here(|h| h.predicting = self.before);
+    }
+}
+
+/// 从现在到返回值丢掉，这条线程的回调是客户端先做一遍的预测：模组拿到的世界是 `ClientLevel`，`isClientSide()` 是 true，
+/// 原版只在服务端调的不调。服务端还会再做一遍，算数的是那一遍。
+#[must_use]
+pub fn predicting() -> Predicting {
+    Predicting { before: here(|h| std::mem::replace(&mut h.predicting, true)), _here: std::marker::PhantomData }
+}
+
+pub fn client_side() -> bool {
+    here(|h| h.predicting)
 }
 
 /// 告诉引擎的那一个。

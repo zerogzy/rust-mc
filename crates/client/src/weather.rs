@@ -10,8 +10,6 @@ use crate::blockitem::Verts;
 use crate::entities::SPRITES;
 use crate::game::drops::Rng;
 
-/// 雨柱画到多远（格）。
-const RADIUS: i32 = 10;
 /// entity.wgsl 的贴图编号：纯白、竖着切成 4 层的雨雪。
 const TEX_WHITE: u32 = 4;
 const TEX_COLUMN: u32 = 5;
@@ -41,17 +39,19 @@ fn columns(out: &mut Verts, lv: &Level, weather: &sim::weather::Weather, st: &St
     if rain <= 0.0 {
         return;
     }
+    // 雨柱画到多远（格）
+    let far = crate::drawopts::weather_radius();
     let c = cam.floor().as_ivec3();
     let ticks = lv.time as i64;
     let mut list = Vec::new();
-    for z in c.z - RADIUS..=c.z + RADIUS {
-        for x in c.x - RADIUS..=c.x + RADIUS {
+    for z in c.z - far..=c.z + far {
+        for x in c.x - far..=c.x + far {
             let climate = st.climate(x, z);
             if !climate.rain {
                 continue;
             }
             let roof = st.roof(x, z);
-            let (y0, y1) = ((c.y - RADIUS).max(roof), (c.y + RADIUS).max(roof));
+            let (y0, y1) = ((c.y - far).max(roof), (c.y + far).max(roof));
             if y0 >= y1 {
                 continue;
             }
@@ -78,7 +78,7 @@ fn columns(out: &mut Verts, lv: &Level, weather: &sim::weather::Weather, st: &St
             let speed = 3.0 + r.f();
             (wet, u, -((t as f32 + pt) / 32.0 * speed).rem_euclid(32.0), most)
         };
-        let near = (d2 / (RADIUS * RADIUS) as f32).min(1.0);
+        let near = (d2 / (far * far) as f32).min(1.0);
         let color = [1.0, 1.0, 1.0, (most + (0.5 - most) * near) * rain];
         let side = glam::Vec2::new(-d.y, d.x).normalize_or_zero() * 0.5;
         let normal = Vec3::new(-d.x, 0.0, -d.y).normalize_or(Vec3::Z).to_array();

@@ -34,13 +34,19 @@ impl Game {
         }
     }
 
+    /// 没给高度的传送，找到落脚的地方以前先停在多高。落下来的脚总在整数高度上，不会和它一样。
+    pub const LANDING_Y: f64 = 150.5;
+
     /// 传送。y = None：等那里的地形下载好，落在地面上（下面是水就找最近的陆地）。
     pub fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
         let p = &mut self.player;
-        (p.pos, p.delta, p.fall_distance) = (DVec3::new(x, y.unwrap_or(150.0), z), DVec3::ZERO, 0.0);
+        (p.pos, p.delta, p.fall_distance) = (DVec3::new(x, y.unwrap_or(Self::LANDING_Y), z), DVec3::ZERO, 0.0);
         p.old_pos = p.pos;
         (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (y.is_some(), y.is_some());
+        if let Some(walk) = &mut self.walks {
+            walk.moved(&self.player);
+        }
     }
 
     /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
@@ -48,7 +54,7 @@ impl Game {
         (self.ride, self.seat, self.sleep, self.search, self.seek) = (None, None, None, None, None);
         (self.spawned, self.settle) = (true, false);
         if let Some(walk) = &mut self.walks {
-            walk.moved();
+            walk.moved(&self.player);
         }
     }
 
@@ -70,6 +76,7 @@ impl Game {
             let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
             let top = |x, z| w.height().ys().rev().find(|&y| w.solid(x, y, z)).unwrap_or(64);
             // 脚下是水就一圈圈往外找最近的陆地；300 格内都没有就落在水里
+            let home = (x, z);
             let mut at = None;
             'find: for r in 0..38i32 {
                 for k in 0..(8 * r).max(1) {
@@ -82,11 +89,14 @@ impl Game {
                     };
                     let (x, z) = (x + dx * 8, z + dz * 8);
                     if !w.column_loaded(x, z) {
-                        // 视距小的话外圈永远不会加载，等几秒就不等了
-                        if r < 12 || self.search.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() < 8 {
-                            return false;
+                        // 视距外面的永远不会加载，不等；视距可能被服务器改小，别的也只等几秒。脚下那一列一定要等到
+                        let (cx, cz) = ((x >> 4) - (home.0 >> 4), (z >> 4) - (home.1 >> 4));
+                        let view = self.client.view_distance;
+                        let mut late = || self.search.get_or_insert_with(std::time::Instant::now).elapsed().as_secs() >= 8;
+                        if r > 0 && (cx * cx + cz * cz > view * view || late()) {
+                            break 'find;
                         }
-                        break 'find;
+                        return false;
                     }
                     let y = top(x, z);
                     if world::reg().state(w.block(x, y + 1, z)).fluid == 0 {

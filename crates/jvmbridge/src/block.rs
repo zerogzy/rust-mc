@@ -1,6 +1,7 @@
 //! 走桥的方块：[`JavaBlock`] 把引擎的回调转给 Java 的 `rmc.bridge.Callbacks`（design.md D8、D9）。
 
 use crate::context::{self, Frame};
+use crate::people::client_side;
 use crate::vm::{self, Vm};
 use glam::IVec3;
 use jni::objects::{GlobalRef, JClass, JStaticMethodID, JValue};
@@ -279,7 +280,8 @@ impl BlockBehaviour for JavaBlock {
     }
 
     fn neighbor_changed(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, from: IVec3) {
-        if !self.has(over::NEIGHBOR_CHANGED) {
+        // 这一个和下面四个原版只在服务端调
+        if client_side() || !self.has(over::NEIGHBOR_CHANGED) {
             return;
         }
         let from = c.get(from);
@@ -291,7 +293,7 @@ impl BlockBehaviour for JavaBlock {
     }
 
     fn on_place(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, old: BlockId) {
-        if !self.has(over::ON_PLACE) {
+        if client_side() || !self.has(over::ON_PLACE) {
             return;
         }
         let [a, b, d, e] = at(state, pos);
@@ -300,7 +302,7 @@ impl BlockBehaviour for JavaBlock {
     }
 
     fn affect_neighbors_after_removal(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
-        if !self.has(over::AFTER_REMOVAL) {
+        if client_side() || !self.has(over::AFTER_REMOVAL) {
             return;
         }
         let r = call(Call::AfterRemoval, Frame::edit(c), &at(state, pos));
@@ -308,7 +310,7 @@ impl BlockBehaviour for JavaBlock {
     }
 
     fn random_tick(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
-        if !self.has(over::RANDOM_TICK) {
+        if client_side() || !self.has(over::RANDOM_TICK) {
             return;
         }
         let [a, b, d, e] = at(state, pos);
@@ -317,7 +319,7 @@ impl BlockBehaviour for JavaBlock {
     }
 
     fn tick(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
-        if !self.has(over::TICK) {
+        if client_side() || !self.has(over::TICK) {
             return;
         }
         let [a, b, d, e] = at(state, pos);

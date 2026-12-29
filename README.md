@@ -20,7 +20,7 @@ cargo test -p sim          # 测某个 crate
 
 - **移植好的模组和本项目自己的模组放 `<id>.dll`**，id 就是下面表里 `mods\` 后面的名字。`cargo build --release --workspace` 以后在 `target\release\` 里，发布的版本里单独给。
 - **dll 只能配同一次编译出来的游戏**：换了游戏的版本，dll 也要换成那个版本的。对不上的不装，日志里写着是哪个文件。
-- **六个模组还要把原 jar 也放进来**：`mcwwindows`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`waddles`、`carryon` 的贴图和文字在 jar 里，只放 dll 会缺。`cc_system_devices` 读 `cc_sable_control` 的 jar。
+- **六个模组还要把原 jar 也放进来**：`mcwwindows`、`ls_spooky_foods`、`mcwfurnitures`、`appleskin`、`waddles`、`carryon` 的贴图和文字在 jar 里，只放 dll 会缺。别的移植好的模组什么都在 dll 里，不用放 jar：`cc_system_devices` 也是，放了 `cc_sable_control` 的 jar 也只装 dll 这一份。
 - **没移植过的模组放原 jar**，由兼容桥跑它的 Java。移植过的只放 jar、不放 dll，也交给兼容桥；桥跑不了就不装，日志里写着要放哪个 dll。
 - **四个科技模组还在程序里**（`immersiveengineering`、`immersivepetroleum`、`mekanism`、`mekanismgenerators`）：放原 jar，或者放一个名字是 `<id>.rmcmod` 的空文件。别的模组不认 `.rmcmod`。
 - **有的模组要和别的一起装**：`corn_delight` 要 `farmersdelight`，`kaleidoscope_grilling` 要 `kaleidoscope_cookery`，`warbornrenewed` 要 `curios`，`real_earth` 要 `trees`，`immersivepetroleum` 要 `immersiveengineering`，`mekanismgenerators` 要 `mekanism`。少了的时候游戏不启动，报错写着要补哪个文件。

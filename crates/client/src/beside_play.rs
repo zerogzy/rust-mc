@@ -59,7 +59,8 @@ fn saves() -> PathBuf {
 }
 
 pub(crate) fn prepare(a: &mut crate::Args) {
-    if a.ui_test.as_deref().is_some_and(|m| m.starts_with("beside:")) {
+    // 脚本试玩用同一个临时世界（`script_play.rs`）
+    if a.ui_test.as_deref().is_some_and(|m| m.starts_with("beside:") || m.starts_with("script:")) {
         a.world = Some(WORLD.into());
         a.server_thread = Some(true);
         if a.ui_test.as_deref() == Some("beside:far") {

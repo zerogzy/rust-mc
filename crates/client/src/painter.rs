@@ -386,6 +386,11 @@ impl Painter {
         })?
     }
 
+    /// 方块贴图最远用到第几级 mip（0 = 不用）。
+    pub fn set_mip_levels(&mut self, levels: u32) -> Result<(), String> {
+        self.call(move |c| c.r.set_mip_levels(levels).map_err(|e| e.to_string()))?
+    }
+
     /// 换动物的模型和贴图。
     pub fn set_mobs(&mut self, models: gfx::MobModels) -> Result<(), String> {
         self.call(move |c| c.r.set_mobs(&models).map_err(|e| e.to_string()))?

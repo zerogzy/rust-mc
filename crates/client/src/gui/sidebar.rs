@@ -9,9 +9,9 @@ use sim::text::Text;
 
 /// 一行的高。
 const ROW: f32 = 9.0;
-/// `options.getBackgroundColor(0.4F)`、`(0.3F)`
-const HEADER: u32 = 0x6600_0000;
-const BACK: u32 = 0x4C00_0000;
+/// 标题、下面几行的底色默认多不透明。
+const HEADER: f32 = 0.4;
+const BACK: f32 = 0.3;
 
 /// 侧边栏摆在哪（`w`、`h` 是界面的大小，`widest` 是最宽的一行，`rows` 不算标题）。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,8 +68,8 @@ impl Gui {
         let widths: Vec<[f32; 2]> = lines.iter().map(|(name, score)| [self.coded_width(&name.0), self.coded_width(&score.0)]).collect();
         let widest = widths.iter().map(|[n, s]| n + if *s > 0.0 { spacer + s } else { 0.0 }).fold(title_width, f32::max);
         let p = place([self.size.0, self.size.1], widest, lines.len());
-        cv.fill(p.left - 2.0, p.top - ROW - 1.0, p.right, p.top - 1.0, HEADER);
-        cv.fill(p.left - 2.0, p.top - 1.0, p.right, p.bottom, BACK);
+        cv.fill(p.left - 2.0, p.top - ROW - 1.0, p.right, p.top - 1.0, self.look.back(HEADER));
+        cv.fill(p.left - 2.0, p.top - 1.0, p.right, p.bottom, self.look.back(BACK));
         self.coded(cv, &title.0, p.left + (widest / 2.0).floor() - (title_width / 2.0).floor(), p.top - ROW, title.1, false);
         for (i, ((name, score), [_, w])) in lines.iter().zip(widths).enumerate() {
             let y = p.top + i as f32 * ROW;
