@@ -18,6 +18,11 @@ use glam::{DVec3, IVec3};
 use world::BlockId;
 
 impl GoalCtx<'_> {
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）；没有群系的世界都不是。
+    pub fn biome_is(&self, p: IVec3, name: &str) -> bool {
+        self.w.0.is_biome(p, name) == Some(true)
+    }
+
     /// 规则 `mob_griefing`。
     pub fn mob_griefing(&self) -> bool {
         self.mobs.world.griefing

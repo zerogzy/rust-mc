@@ -24,6 +24,8 @@ pub struct ZombieData {
     pub can_pick_up_loot: bool,
     /// 泡在水里多久了（`drowningTracker`）；会变的才走。
     pub drowning: ConversionTracker,
+    /// 只有僵尸村民用。
+    pub villager: crate::zombie_villager::VillagerData,
 }
 
 /// `Zombie.ZombieGroupData`
@@ -66,6 +68,22 @@ impl GoalBehaviour for ZombieAttackGoal {
     }
 }
 
+type Fields = modapi::serde_json::Map<String, Value>;
+
+pub(crate) fn save(d: &ZombieData, out: &mut Fields) {
+    out.insert("CanBreakDoors".into(), d.can_break_doors.into());
+    out.insert("CanPickUpLoot".into(), d.can_pick_up_loot.into());
+    out.insert("InWaterTime".into(), d.drowning.affliction_time.into());
+    out.insert("DrownedConversionTime".into(), d.drowning.conversion_time.unwrap_or(-1).into());
+}
+
+pub(crate) fn read(d: &mut ZombieData, input: &Fields) {
+    let on = |k: &str| input.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let int = |k: &str, or: i64| input.get(k).and_then(Value::as_i64).unwrap_or(or) as i32;
+    d.drowning = ConversionTracker { affliction_time: int("InWaterTime", 0), conversion_time: Some(int("DrownedConversionTime", -1)).filter(|&t| t != -1) };
+    (d.can_break_doors, d.can_pick_up_loot) = (on("CanBreakDoors"), on("CanPickUpLoot"));
+}
+
 /// 僵尸一类共用的 Goal、字段（`Zombie.registerGoals`）。
 pub(crate) fn class() -> EntityClass {
     EntityClass::monster()
@@ -76,17 +94,7 @@ pub(crate) fn class() -> EntityClass {
         .goal(8, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: true })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true })
-        .fields(EntityFields::of(ZombieData::default).save(|d, out| {
-            out.insert("CanBreakDoors".into(), d.can_break_doors.into());
-            out.insert("CanPickUpLoot".into(), d.can_pick_up_loot.into());
-            out.insert("InWaterTime".into(), d.drowning.affliction_time.into());
-            out.insert("DrownedConversionTime".into(), d.drowning.conversion_time.unwrap_or(-1).into());
-        }).read(|d, input| {
-            let on = |k: &str| input.get(k).and_then(Value::as_bool).unwrap_or(false);
-            let int = |k: &str, or: i64| input.get(k).and_then(Value::as_i64).unwrap_or(or) as i32;
-            let drowning = ConversionTracker { affliction_time: int("InWaterTime", 0), conversion_time: Some(int("DrownedConversionTime", -1)).filter(|&t| t != -1) };
-            *d = ZombieData { can_break_doors: on("CanBreakDoors"), can_pick_up_loot: on("CanPickUpLoot"), drowning };
-        }))
+        .fields(EntityFields::of(ZombieData::default).save(save).read(read))
         .finalize_spawn(finalize_spawn)
         .do_hurt_target(do_hurt_target)
         .hurt_server(hurt_server)

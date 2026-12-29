@@ -32,7 +32,8 @@ fn extend(g: [f32; 3], by: f32) -> [f32; 3] {
 }
 
 /// `createMesh(g, 0)`，腿用 `createBaseArmorMesh` 的（再缩 0.1）；只留这一格要的零件的方块（`retainExactParts`）。
-pub fn create_adult(slot: usize) -> LayerDefinition {
+/// `villager`：僵尸村民的（`ZombieVillagerModel.createBaseArmorMesh`），头高两像素，身子和腿大 0.1。
+pub fn create_adult(slot: usize, villager: bool) -> LayerDefinition {
     let g = if slot == 1 { INNER } else { OUTER };
     let keep: &[&str] = match slot {
         0 => &["right_leg", "left_leg"],
@@ -46,13 +47,14 @@ pub fn create_adult(slot: usize) -> LayerDefinition {
         let c = CubeListBuilder::create().tex_offs(u, v).mirror_if(mirror);
         move |x, y, z, w, h, d, g| if keep.contains(&name) { c.add_box_deformed(x, y, z, w, h, d, g) } else { CubeListBuilder::create() }
     };
-    let head = root.add_or_replace_child("head", cube("head", 0, 0, false)(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, g), PartPose::ZERO);
+    let head = root.add_or_replace_child("head", cube("head", 0, 0, false)(-4.0, if villager { -10.0 } else { -8.0 }, -4.0, 8.0, 8.0, 8.0, g), PartPose::ZERO);
     head.add_or_replace_child("hat", cube("head", 32, 0, false)(-4.0, -8.0, -4.0, 8.0, 8.0, 8.0, extend(g, 0.5)), PartPose::ZERO);
-    root.add_or_replace_child("body", cube("body", 16, 16, false)(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0, g), PartPose::ZERO);
+    root.add_or_replace_child("body", cube("body", 16, 16, false)(-4.0, 0.0, -2.0, 8.0, 12.0, 4.0, extend(g, if villager { 0.1 } else { 0.0 })), PartPose::ZERO);
     root.add_or_replace_child("right_arm", cube("right_arm", 40, 16, false)(-3.0, -2.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(-5.0, 2.0, 0.0));
     root.add_or_replace_child("left_arm", cube("left_arm", 40, 16, true)(-1.0, -2.0, -2.0, 4.0, 12.0, 4.0, g), PartPose::offset(5.0, 2.0, 0.0));
-    root.add_or_replace_child("right_leg", cube("right_leg", 0, 16, false)(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, extend(g, -0.1)), PartPose::offset(-1.9, 12.0, 0.0));
-    root.add_or_replace_child("left_leg", cube("left_leg", 0, 16, true)(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, extend(g, -0.1)), PartPose::offset(1.9, 12.0, 0.0));
+    let (x, leg) = if villager { (2.0, 0.1) } else { (1.9, -0.1) };
+    root.add_or_replace_child("right_leg", cube("right_leg", 0, 16, false)(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, extend(g, leg)), PartPose::offset(-x, 12.0, 0.0));
+    root.add_or_replace_child("left_leg", cube("left_leg", 0, 16, true)(-2.0, 0.0, -2.0, 4.0, 12.0, 4.0, extend(g, leg)), PartPose::offset(x, 12.0, 0.0));
     LayerDefinition::create(mesh, 64, 32)
 }
 
@@ -176,9 +178,10 @@ fn pose_all(root: &mut ModelPart, m: &HumanoidPose) {
 
 pub fn register(r: &mut Registrar) {
     for (slot, name) in LAYERS.iter().enumerate() {
-        r.register_layer_definition(layer(&format!("humanoid_armor/{name}"), "main"), move || create_adult(slot));
+        r.register_layer_definition(layer(&format!("humanoid_armor/{name}"), "main"), move || create_adult(slot, false));
+        r.register_layer_definition(layer(&format!("zombie_villager_armor/{name}"), "main"), move || create_adult(slot, true));
         // 尸壳大一圈，盔甲也大一圈；小的一样大
-        r.register_layer_definition(layer(&format!("husk_armor/{name}"), "main"), move || create_adult(slot).apply(&super::humanoid::HUSK_SCALE));
+        r.register_layer_definition(layer(&format!("husk_armor/{name}"), "main"), move || create_adult(slot, false).apply(&super::humanoid::HUSK_SCALE));
         r.register_layer_definition(layer(&format!("humanoid_baby_armor/{name}"), "main"), move || create_baby(slot));
     }
     let mut world = Vec::new();
@@ -187,7 +190,7 @@ pub fn register(r: &mut Registrar) {
             world.push(((kind, name), r.register_world_texture(&format!("entity/equipment/{kind}/{name}"))));
         }
     }
-    let models: [ModelPart; 4] = std::array::from_fn(|slot| create_adult(slot).bake_root());
+    let models: [ModelPart; 4] = std::array::from_fn(|slot| create_adult(slot, false).bake_root());
     r.register_worn_layer(move |g, ctx| {
         for slot in ORDER {
             if !(if slot == 3 { ctx.head } else { ctx.body }) {

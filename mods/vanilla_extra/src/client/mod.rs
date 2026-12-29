@@ -9,6 +9,7 @@ pub mod enderman;
 pub mod humanoid;
 pub mod slime;
 pub mod spider;
+pub mod zombie_villager;
 
 use modapi::client::model::ModelLayerLocation;
 use modapi::{EntityKey, Identifier, ItemKey, Registrar};
@@ -37,6 +38,7 @@ pub struct Keys {
     pub spider: EntityKey,
     pub stray: EntityKey,
     pub zombie: EntityKey,
+    pub zombie_villager: EntityKey,
 }
 
 pub fn register(r: &mut Registrar, bow: ItemKey, k: &Keys) {

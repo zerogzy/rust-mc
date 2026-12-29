@@ -10,3 +10,4 @@ mod slime_bat;
 mod variants;
 mod vanilla_extra;
 mod vanilla_extra_jar;
+mod zombie_villager;

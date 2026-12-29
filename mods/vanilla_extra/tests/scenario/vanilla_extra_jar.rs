@@ -110,7 +110,7 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 34, "引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 33, "引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
@@ -214,4 +214,16 @@ fn enderman_drops() {
         counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
     }
     assert_eq!(counts.into_iter().collect::<Vec<_>>(), [0, 1]);
+}
+
+// vanilla-extra-zombie-villager / 僵尸村民 / 掉落
+#[test]
+fn zombie_villager_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..20 {
+        seen.extend(drops("zombie_villager", true).into_keys());
+    }
+    assert!(seen.contains("rotten_flesh"), "{seen:?}");
+    assert!(seen.iter().all(|n| ["rotten_flesh", "iron_ingot", "carrot", "potato"].contains(n)), "{seen:?}");
 }
