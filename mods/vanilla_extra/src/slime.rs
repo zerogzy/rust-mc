@@ -82,7 +82,7 @@ fn data(c: &mut GoalCtx, f: impl FnOnce(&mut SlimeData)) {
 
 /// `canDealDamage`：岩浆怪再小也打人。
 fn can_deal_damage(c: &GoalCtx) -> bool {
-    magma(c.mob()) || size(c.mob()) > 1
+    (magma(c.mob()) || size(c.mob()) > 1) && c.is_effective_ai()
 }
 
 fn set_up_speed(c: &mut GoalCtx, y: f32) {
