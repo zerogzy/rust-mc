@@ -98,6 +98,8 @@ pub mod flag {
     pub const AGGRESSIVE: u32 = 1 << 19;
     pub const USING_ITEM: u32 = 1 << 20;
     pub const LEFT_HANDED: u32 = 1 << 21;
+    /// 不想事、不动（`Mob.isNoAi`）：不走、不落、推不动、不打人，照样受伤、叫、长大。
+    pub const NO_AI: u32 = 1 << 22;
 }
 
 /// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
@@ -1401,6 +1403,9 @@ impl Mobs {
         self.pull(w, m);
         if led.is_some() {
             self.led_tick(w, m);
+        } else if m.has(flag::NO_AI) && m.ride.is_none() {
+            // LivingEntity.aiStep：不是 isEffectiveAi 就不 travel，只和别的互相挤
+            self.jostle(m, false);
         } else if m.kind == Kind::Bee || m.has(flag::FLY) {
             self.fly(w, m);
         } else {
@@ -1526,13 +1531,18 @@ impl Mobs {
         self.class_hurt_taken(v, m, cause, 0);
     }
 
+    /// 和挤着它的互相推（`LivingEntity.pushEntities`），隔一刻一次。
+    fn jostle(&mut self, m: &mut Mob, ridden: bool) {
+        if m.alive() && !m.has(flag::SLEEP) && (self.tick + m.id as u64) % 2 == 0 && m.kind.pushable() {
+            self.crowd(m, ridden);
+        }
+    }
+
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
     fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
-        if m.alive() && !m.has(flag::SLEEP) && turn_of % 2 == 0 && m.kind.pushable() {
-            self.crowd(m, ride.is_some());
-        }
+        self.jostle(m, ride.is_some());
         m.tick_spur();
         let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none()) && m.vel.x == 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
