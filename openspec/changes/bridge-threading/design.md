@@ -110,7 +110,7 @@
 
 ### D8 后台线程池用 Java 自己的
 
-`backgroundExecutor()` 换成 `ForkJoinPool`，`ioPool()` 用缓存线程池，个数和名字照 `Util`，优先级比引擎的低一档。
+`backgroundExecutor()` 换成 `ForkJoinPool`，`ioPool()` 用缓存线程池，个数和名字照 `Util`，优先级也照它：不设。原来写的是低一档，在 Windows 上那是「低于正常」，电脑忙的时候模组的后台任务几秒到一分钟轮不到（对照见 `review.md`）。
 
 不选：接到引擎的 `jobs` 池上。模组的任务会在里面等锁、等网络、等服务端线程（D4），占住几条，编区块和算光照就停了；引擎的线程也要挨个附着进 JVM。分开以后最坏是抢 CPU，不会卡死。
 
