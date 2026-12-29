@@ -470,7 +470,10 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
         if crate::modmodels::is_solid(s.id) {
             let at = hands[0] * crate::modmodels::display(&s, modapi::client::render::ItemDisplayContext::ThirdPersonRightHand);
             verts.solids.push(crate::blockitem::Solid { stack: s, at, light });
-        } else if let Some(look) = crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand) {
+        } else if let Some(look) = {
+            let paint = || crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand);
+            if gear.other { crate::gui::held_by((p.holding == 1).then_some(p.held_for), paint) } else { paint() }
+        } {
             let m = hands[0] * crate::blockitem::display(&look.third[0], false);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
         }

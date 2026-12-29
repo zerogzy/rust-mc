@@ -4,8 +4,7 @@
 
 use glam::{DVec3, IVec3};
 use sim::collide::{self, Aabb, Blocks};
-use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use world::blocks::{flag, reg};
 use world::terrain_gen::Terrain;
 use world::{AIR, BlockId, Column, LevelHeight};
@@ -20,7 +19,7 @@ const MAX_ATTEMPTS: i32 = 1024;
 /// 刚生成、还没人动过的地形，一次看一列。
 struct Fresh<'a> {
     terrain: &'a Terrain,
-    last: RefCell<Option<((i32, i32), Arc<Column>)>>,
+    last: Mutex<Option<((i32, i32), Arc<Column>)>>,
 }
 
 impl Blocks for Fresh<'_> {
@@ -29,7 +28,7 @@ impl Blocks for Fresh<'_> {
             return AIR;
         }
         let c = (x >> 4, z >> 4);
-        let mut last = self.last.borrow_mut();
+        let mut last = self.last.lock().expect("只有这里用");
         if last.as_ref().is_none_or(|l| l.0 != c) {
             let col = loop {
                 match self.terrain.column(c.0, c.1, 0) {
@@ -54,7 +53,7 @@ impl Blocks for Fresh<'_> {
 /// 新世界的世界出生点。None = 这种世界没有，玩家从原点往外找干地。
 pub fn world_spawn(terrain: &Terrain) -> Option<IVec3> {
     let (ox, oz) = terrain.origin()?;
-    let w = Fresh { terrain, last: RefCell::new(None) };
+    let w = Fresh { terrain, last: Mutex::new(None) };
     let (mut x, mut z, mut dx, mut dz) = (0, 0, 0, -1);
     for _ in 0..11 * 11 {
         if (-5..=5).contains(&x) && (-5..=5).contains(&z) {

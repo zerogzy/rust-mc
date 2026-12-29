@@ -5,7 +5,7 @@ use world::blocks::{Box6, flag, reg};
 use world::{AIR, BlockId, LevelHeight};
 
 /// 世界方块查询。没加载的位置当作空气（原版也是这样）。
-pub trait Blocks {
+pub trait Blocks: Sync {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId;
     /// 这一列（区块）是否已加载。
     fn column_loaded(&self, x: i32, z: i32) -> bool;

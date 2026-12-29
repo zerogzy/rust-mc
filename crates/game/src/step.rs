@@ -116,6 +116,9 @@ impl Game {
     pub fn tick_all<W: EditWorld, H: Host<W>>(&mut self, w: &mut W, hosts: &mut [(u32, H)]) -> Round {
         // 刻速走一步（commands-rules D5）。冲刺当中这一刻也是冲刺的一刻，要算进去（`MinecraftServer.runServer`：每个服务端刻之前问一次）
         let began = Instant::now();
+        let mut laps = std::mem::take(&mut self.laps);
+        laps.clear();
+        let mut since = began;
         let rate = &mut self.lv.tick;
         let counted = rate.is_sprinting() && rate.sprint_this_tick();
         rate.tick();
@@ -143,15 +146,18 @@ impl Game {
                 self.as_player(id, |g| g.lv.hooks.address_replies(&g.cmd.me.name));
             }
         }
+        laps.split("people: hands", &mut since);
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
         for (id, ..) in &people {
             self.as_player(*id, |g| g.gear_part(w, true));
         }
+        laps.split("commands and gear", &mut since);
         let mut world = Ticked::default();
         if ran {
             self.world_part(w, &mut world);
         }
+        laps.split("world", &mut since);
         for (id, alive, t) in &mut people {
             self.as_player(*id, |g| {
                 if ran {
@@ -160,6 +166,7 @@ impl Game {
                 g.body_part(w, *alive, t);
             });
         }
+        laps.split("people: bodies", &mut since);
         if let Some((_, _, t)) = people.first_mut().filter(|p| self.present && p.0 == self.id) {
             t.swing = world.swing;
             if let Some(ticks) = world.swing {
@@ -181,6 +188,8 @@ impl Game {
         self.ticks += 1;
         self.announce_sleep();
         self.pass_time();
+        laps.split("drops, riding, menus", &mut since);
+        self.laps = laps;
         let spent = began.elapsed().as_nanos() as u64;
         self.lv.tick.record(spent);
         if counted {
@@ -292,7 +301,10 @@ impl Game {
         if self.player.mode == GameMode::Spectator || !self.player.alive() {
             return Vec::new();
         }
-        let picked = self.drops.pick_up(&*w, &self.player, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+        let mut picked = self.drops.pick_up(&*w, &self.player, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
+        let creative = self.player.mode == GameMode::Creative;
+        let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
+        picked.extend(self.mobs.pick_arrows(&reach, creative, |item| sim::item::Stack::new(item, 1).with(1).is_some_and(|s| inv.add(s, creative) == 0)));
         self.own_events(w);
         picked
     }

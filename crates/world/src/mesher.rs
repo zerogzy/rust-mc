@@ -13,7 +13,7 @@ use crate::lights::{Lit, in_light_window};
 use crate::mesh::{Neighborhood, SectionMesh, mesh_column, mesh_section_of};
 use crate::*;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
@@ -80,7 +80,7 @@ pub struct Mesher {
     mesh_inflight: usize,
     mesh_limit: usize,
     tx: Sender<(i32, i32, u64, Vec<SectionMesh>)>,
-    rx: Receiver<(i32, i32, u64, Vec<SectionMesh>)>,
+    rx: Mutex<Receiver<(i32, i32, u64, Vec<SectionMesh>)>>,
     pools: Arc<jobs::Pools>,
     pub events: Vec<Event>,
     /// 改方块产生的事件：渲染端要插到队首、本帧就传。
@@ -115,7 +115,7 @@ impl Mesher {
             mesh_inflight: 0,
             mesh_limit: pools.fast_threads * 12,
             tx,
-            rx,
+            rx: Mutex::new(rx),
             pools,
             events: Vec::new(),
             urgent: Vec::new(),
@@ -270,7 +270,7 @@ impl Mesher {
         self.center = cam_col;
 
         // 收结果（不阻塞）。
-        while let Ok((x, z, epoch, meshes)) = self.rx.try_recv() {
+        while let Ok((x, z, epoch, meshes)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             self.mesh_inflight -= 1;
             let Some(s) = self.cols.get_mut(&(x, z)) else { continue };
             if !s.mesh_pending {

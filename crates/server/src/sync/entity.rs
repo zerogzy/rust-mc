@@ -1,13 +1,12 @@
 //! 生物，和各类实体共用的编号、移动。照 `ServerEntity`、`ChunkMap.TrackedEntity`（openspec 变更 entity-sync D1～D4）。
 
+use super::Scene;
 use super::interest::{self, Interest};
-use game::Game;
 use protocol::game::entity::*;
 use protocol::game::motion::{ClientboundEntityMove, Pose, is_near, pack};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
-use sim::attach::SyncPlayer;
 use sim::commands::EntityId;
 use sim::mob::shown::{Datum, Items, Start, blank, coast, item};
 use sim::mob::{Kind, Mob, PLAYER, Tie};
@@ -320,10 +319,6 @@ pub struct Seen {
     stamp: u32,
     /// 上次发的时候生物走过几刻。
     ticks: u64,
-    /// 装模组字段用，省得每只都分配。
-    buf: Vec<u8>,
-    /// 这一次谁骑着谁，见 [`Game::riders`]。
-    riders: Vec<(u32, u32)>,
 }
 
 impl Seen {
@@ -334,35 +329,33 @@ impl Seen {
         }
     }
 
-    pub fn send(&mut self, game: &Game, to: &ConnectionHandle, ticked: bool, near: &Interest, tick_count: u32) {
+    /// `mods` 见 `sync::Task::mods`。
+    pub fn send(&mut self, scene: &Scene, to: &ConnectionHandle, ticked: bool, near: &Interest, mods: &[(usize, Vec<u8>)]) {
         self.stamp = self.stamp.wrapping_add(1);
         // 整群换掉了（测试视图摆场景）：编号从头数，和原来的不是同一只
-        if game.mobs.tick_count() < self.ticks {
-            self.ticks = game.mobs.tick_count();
+        if scene.mob_ticks < self.ticks {
+            self.ticks = scene.mob_ticks;
             remove(self.mobs.drain().map(|(id, _)| id).collect(), to);
         }
         // 在这一刻的位置前面：客户端打生物时要说画面上是第几刻（openspec 变更 lag-compensation）
-        if ticked && !to.is_memory_connection() && self.ticks != game.mobs.tick_count() {
-            let _ = to.send(ClientboundMobTick { tick: game.mobs.tick_count() as u32 });
+        if ticked && !to.is_memory_connection() && self.ticks != scene.mob_ticks {
+            let _ = to.send(ClientboundMobTick { tick: scene.mob_ticks as u32 });
         }
         // 两刻之间补发时说不出这一刻走没走：照上次的
-        let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, game.mobs.tick_count()) == game.mobs.tick_count() || game.mobs.freeze);
-        let viewer = SyncPlayer { id: game.id, player: &game.player, tick_count };
-        self.riders.clear();
-        self.riders.extend(game.riders());
-        for m in game.mobs.list.iter().filter(|m| near.sees(interest::mob(m.kind), m.pos)) {
-            self.mob(m, frozen, near.every(interest::MOB_EVERY), &viewer, to);
+        let frozen = ticked.then(|| std::mem::replace(&mut self.ticks, scene.mob_ticks) == scene.mob_ticks || scene.freeze);
+        let mut mods = mods.iter().peekable();
+        for (i, m) in scene.mobs.iter().enumerate().filter(|(_, m)| near.sees(interest::mob(m.kind), m.pos)) {
+            let data = mods.next_if(|d| d.0 == i).map_or(&[][..], |d| &d.1);
+            self.mob(m, frozen, near.every(interest::MOB_EVERY), data, &scene.riders, to);
         }
         let stamp = self.stamp;
         remove(self.mobs.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
     }
 
-    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, viewer: &SyncPlayer, to: &ConnectionHandle) {
+    fn mob(&mut self, m: &Mob, frozen: Option<bool>, every: u32, data: &[u8], riders: &[(u32, u32)], to: &ConnectionHandle) {
         let id = wire(Class::Mob, m.id);
         let mut items = m.shown(frozen.unwrap_or(false));
         let turn = [m.yaw, m.pitch];
-        self.buf.clear();
-        m.mod_data(viewer, &mut self.buf);
         let stamp = self.stamp;
         let mut changed = Vec::new();
         let e = match self.mobs.entry(id) {
@@ -408,9 +401,9 @@ impl Seen {
 
         changed.extend(items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put(k, a)));
         e.items = items;
-        if e.data != self.buf {
-            e.data.clone_from(&self.buf);
-            changed.push(DataValue { id: MOD_DATA, serializer: serializer::BYTES, value: self.buf.clone().into() });
+        if e.data != data {
+            e.data = data.to_vec();
+            changed.push(DataValue { id: MOD_DATA, serializer: serializer::BYTES, value: data.to_vec().into() });
         }
         // 转头不算状态变了，跟着位置的间隔发
         e.at.head[1] = m.head;
@@ -424,7 +417,7 @@ impl Seen {
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
         }
-        let riders = self.riders.iter().filter(|r| r.1 == m.id).map(|r| wire(Class::Player, r.0));
+        let riders = riders.iter().filter(|r| r.1 == m.id).map(|r| wire(Class::Player, r.0));
         if !riders.clone().eq(e.riders.iter().copied()) {
             e.riders = riders.collect();
             let _ = to.send(ClientboundSetPassengers { vehicle: id, passengers: e.riders.clone() });

@@ -12,7 +12,7 @@ use crate::stream::RETRY;
 use crate::terrain_gen::{Ground, Terrain};
 use crate::*;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
@@ -248,7 +248,7 @@ pub struct LodStreamer {
     fast_inflight: usize,
     limit: usize,
     tx: Sender<Reply>,
-    rx: Receiver<Reply>,
+    rx: Mutex<Receiver<Reply>>,
     pools: Arc<jobs::Pools>,
     pub events: Vec<LodEvent>,
     overrides: Arc<TopOverrides>,
@@ -292,7 +292,7 @@ impl LodStreamer {
             fast_inflight: 0,
             limit: pools.background_threads * 24,
             tx,
-            rx,
+            rx: Mutex::new(rx),
             pools,
             events: Vec::new(),
             overrides: Arc::new(HashMap::new()),
@@ -516,7 +516,7 @@ impl LodStreamer {
     pub fn update(&mut self, cam: (f64, f64), speed: (f64, f64)) {
         profile::zone!("lod_update");
         self.cam = cam;
-        while let Ok(r) = self.rx.try_recv() {
+        while let Ok(r) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             if r.fast { self.fast_inflight -= 1 } else { self.inflight -= 1 }
             let key = r.key;
             let Some(t) = self.tiles[key.0 as usize].get_mut(&(key.1, key.2)) else { continue };

@@ -28,12 +28,14 @@ pub struct StoreEdit {
     /// 有同进程的画面要看算好的光照、地表变化和改过的列（单人），留着等它取走。
     pub screen: bool,
     centers: Vec<Center>,
+    /// 上一次 [`Self::update`] 各段花了多久。
+    pub laps: profile::Laps,
 }
 
 impl StoreEdit {
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> StoreEdit {
         let height = terrain.height();
-        StoreEdit { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools), screen: false, centers: Vec::new() }
+        StoreEdit { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools), screen: false, centers: Vec::new(), laps: Default::default() }
     }
 
     pub fn lights(&self) -> &Lights {
@@ -57,12 +59,16 @@ impl StoreEdit {
     /// 每刻一次：收生成好的列，补没有的，卸远的，光照跟上。之后 `store.out` 是这一刻的变化，由
     /// [`crate::Server::send_chunks`] 取走。
     pub fn update(&mut self, centers: &[Center]) {
+        let mut since = std::time::Instant::now();
+        self.laps.clear();
         self.store.update_all(centers);
+        self.laps.split("chunks", &mut since);
         for change in &self.store.out {
             self.lights.apply(change, &self.store);
         }
         let at: Vec<_> = centers.iter().map(|c| c.col).collect();
         self.lights.update_all(&at, &self.store);
+        self.laps.split("light", &mut since);
         centers.clone_into(&mut self.centers);
         // 物理在客户端，看它自己收到的
         self.store.changed.clear();
