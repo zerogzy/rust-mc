@@ -79,6 +79,8 @@ pub enum Page {
     ServerPack,
     /// 连上了，还没有接上世界。
     Joined,
+    /// 正在打开单人的世界（见 `loading.rs`）。
+    Loading,
     Disconnected,
     /// 对话框、它的提醒、要先问一句的、等回应的（开了多少刻），见 `dialog.rs`。
     Dialog,
@@ -132,6 +134,7 @@ impl Page {
             AddServer | EditServer => "minecraft:menu/manage_server",
             DeleteServer => "minecraft:menu/delete_server",
             Connecting | Joined => "minecraft:menu/connect",
+            Loading => "minecraft:menu/level_loading",
             ServerPack => "minecraft:menu/server_resource_pack",
             Disconnected => "minecraft:menu/disconnected",
             Dialog => "minecraft:menu/dialog",
@@ -557,6 +560,8 @@ pub struct Menu {
     logo: String,
 
     /// 世界现在的样子，处理输入前由 main 填；不在世界里是 None。
+    /// 加载画面上的东西，main 每帧换。
+    pub loading: crate::loading::Screen,
     pub world: Option<::game::world_options::WorldOptions>,
     /// 世界选项页上攒着的改动。
     edits: Option<WorldEdits>,
@@ -662,6 +667,7 @@ impl Menu {
             message: Default::default(),
             splash: String::new(),
             logo: String::new(),
+            loading: Default::default(),
             world: None,
             edits: None,
             rules: None,
@@ -860,6 +866,19 @@ impl Menu {
         if let Some(p) = self.pages.last_mut() {
             p.1 = (i as f32 * row + row / 2.0 - view / 2.0).max(0.0);
         }
+    }
+
+    /// 换成加载画面。
+    pub fn start_loading(&mut self) {
+        self.loading = Default::default();
+        self.pages.push((Page::Loading, 0.0));
+        (self.focus, self.drag) = (None, None);
+    }
+
+    /// 世界打不开：从加载画面退回原来那一页，说明原因。
+    pub fn failed_loading(&mut self, title: String, body: String) {
+        self.pages.retain(|p| p.0 != Page::Loading);
+        self.say(title, body);
     }
 
     /// 弹一页提示（打不开世界之类）。
@@ -1614,7 +1633,7 @@ impl Menu {
         self.capture_mod = None;
         match self.page() {
             // 这几页 Esc 关不掉，照原版的 `shouldCloseOnEsc`；它们照连接的状态自己换页
-            Page::Title | Page::Connecting | Page::ServerPack | Page::Joined | Page::Disconnected => {}
+            Page::Title | Page::Connecting | Page::ServerPack | Page::Joined | Page::Loading | Page::Disconnected => {}
             Page::Pause => self.cmds.push(Cmd::Resume),
             // 有没交的改动先问要不要丢（InWorldGameRulesScreen.onClose）
             Page::GameRules if self.rules_changed() => {
@@ -1889,6 +1908,9 @@ impl Menu {
             cv.alpha = ((ms - 0.5) * 2.0).clamp(0.0, 1.0);
         } else if let Some(r) = self.tex(g, "menu_background") {
             cv.tile(r, 0.0, 0.0, w, h, 32.0, 32.0, 0.0);
+        }
+        if page == Page::Loading {
+            self.loading.draw(g, cv);
         }
         if page == Page::Create {
             self.draw_tab_bar(g, cv);

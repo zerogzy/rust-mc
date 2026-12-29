@@ -636,6 +636,8 @@ impl Menu {
                 }
                 b.button(Do::LeaveServer, "gui.cancel", cx - 100.0, (h / 4.0).floor() + 132.0, 200.0);
             }
+            // 没有控件，画在 `loading.rs`
+            Page::Loading => {}
             Page::Joined => {
                 let y = (h / 2.0).floor() - 50.0;
                 b.text(tr("multiplayer.downloadingTerrain"), cx, y, WHITE, Align::Center);

@@ -200,6 +200,7 @@ impl App {
                 }
             }
             12 => self.click_do(el, Do::Create)?,
+            13 if self.loading.is_some() => return Ok(Go::Again),
             13 => {
                 if !self.in_world {
                     return Err("世界没打开".into());

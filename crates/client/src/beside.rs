@@ -5,6 +5,7 @@
 
 use crate::camera::Controller;
 use crate::gui::menu::NewWorld;
+use crate::loading::{self, Cell};
 use crate::replica::{Replica, chunk, deliver, down};
 use crate::{App, hooks, paths, session, who};
 use ::game::Game;
@@ -17,10 +18,12 @@ use server::world::session::Place;
 use server::{IntegratedServer, Lan, WorldSetup};
 use sim::player::GameMode;
 use sim::weather::Weather;
-use std::sync::mpsc::Receiver;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use world::lod::LodStreamer;
 use world::stream::Streamer;
+use world::terrain_gen::Terrain;
 
 /// 服务端开好以后，等它说自己是谁、在哪，最多多久。只是防止卡死。
 const LOGIN: Duration = Duration::from_secs(60);
@@ -159,9 +162,196 @@ pub(crate) fn wait_login(server: &IntegratedServer, connection: &mut ClientConne
     }
 }
 
+/// 开单人世界要的，从 `App` 里取好了；[`Plan::open`] 不碰 `App`，在哪条线程上跑都行。
+pub(crate) struct Plan {
+    opening: Opening,
+    lan: Lan,
+    dir: Option<String>,
+    /// 刚新建的世界。
+    new: bool,
+    /// 跑分没给位置：镜头离地面多高。
+    eye: Option<f64>,
+    /// 面板上的倍速、停不停。
+    pace: (f64, bool),
+}
+
+/// 开好了，玩家也进去了，等 `App` 换过去。没人要就丢掉的话世界照样存好、关掉。
+pub(crate) struct Ready {
+    server: IntegratedServer,
+    connection: ClientConnection,
+    extras: Receiver<Extras>,
+    terrain: Arc<Terrain>,
+    replica: Replica,
+    seed: i64,
+    name: String,
+    lan: Lan,
+    dir: Option<String>,
+    pub(crate) new: bool,
+}
+
+impl Plan {
+    #[cfg(test)]
+    pub(crate) fn plain(opening: Opening) -> Plan {
+        let lan = Lan::new(server::LanOptions::new(opening.me.clone(), String::new()));
+        Plan { opening, lan, dir: None, new: true, eye: None, pace: (1.0, false) }
+    }
+
+    /// 开世界，等到知道玩家在哪。大的世界要几秒。
+    pub(crate) fn open(self) -> Result<Ready, String> {
+        let Plan { opening, lan, dir, new, eye, pace } = self;
+        let Started { server, mut connection, extras, terrain, seed, name } = IntegratedServer::start(opening)?;
+        if let Some(eye) = eye {
+            // 镜头放在地面上方
+            let y = loop {
+                match terrain.grounds(0, 0, 1, 1) {
+                    Some(g) => break g[0].top.max(g[0].water) as f64 + eye,
+                    None => std::thread::sleep(Duration::from_millis(50)),
+                }
+            };
+            server.post(move |g, _| g.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0));
+        }
+        server.post(move |g, _| (g.time.speed, g.time.paused) = pace);
+        if new {
+            server.save(); // 马上落盘，世界列表里才看得到
+        }
+        let mut replica = Replica { chunk: chunk::Chunks::beside(terrain.height()), ..Default::default() };
+        wait_login(&server, &mut connection, &mut replica)?;
+        Ok(Ready { server, connection, extras, terrain, replica, seed, name, lan, dir, new })
+    }
+
+    /// 在另一条线程上开，马上返回。
+    pub(crate) fn spawn(self) -> Result<Coming, String> {
+        let (tell, inbox) = channel();
+        std::thread::Builder::new()
+            .name("open world".into())
+            .spawn(move || _ = tell.send(self.open()))
+            .map_err(|e| format!("开世界的线程起不来：{e}"))?;
+        Ok(Coming(inbox))
+    }
+}
+
+/// 正在另一条线程上开的世界。
+pub(crate) struct Coming(Receiver<Result<Ready, String>>);
+
+impl Coming {
+    /// 开好了没有，不等；没好是 None。
+    pub(crate) fn poll(&self) -> Option<Result<Ready, String>> {
+        match self.0.try_recv() {
+            Ok(r) => Some(r),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("开世界时出错了，见日志".into())),
+        }
+    }
+
+    /// 不要了（退出游戏）：等它开完，存好、关掉。
+    pub(crate) fn abandon(self) {
+        if let Ok(Ok(r)) = self.0.recv() {
+            r.server.close();
+        }
+    }
+}
+
+/// 从点开世界到放人进去（`loading.rs`）。
+pub(crate) enum Loading {
+    Opening { from: Instant, coming: Coming },
+    Waiting(crate::loading::Wait),
+}
+
 impl App {
-    /// 开一个单人的世界，服务端在自己的线程上。`dir` = 存档的目录名，None 是不读写存档。
+    /// 开一个单人的世界，服务端在自己的线程上；等它开好。`dir` = 存档的目录名，None 是不读写存档。
     pub(crate) fn start_beside(&mut self, new: Option<&NewWorld>, dir: Option<&str>) -> Result<(), String> {
+        let ready = self.plan_beside(new, dir)?.open()?;
+        self.enter_beside(ready)
+    }
+
+    /// 从菜单开：换成加载画面，世界在后台开，每帧由 [`Self::loading_frame`] 接着走。
+    pub(crate) fn open_beside(&mut self, new: Option<&NewWorld>, dir: &str) -> Result<(), String> {
+        let from = Instant::now();
+        let coming = self.plan_beside(new, Some(dir))?.spawn()?;
+        self.loading = Some(Loading::Opening { from, coming });
+        if let Some(m) = self.menu.as_mut() {
+            m.start_loading();
+        }
+        Ok(())
+    }
+
+    /// 加载画面开着时每帧走一次。
+    pub(crate) fn loading_frame(&mut self, dt: f32) {
+        let now = Instant::now();
+        match self.loading.take() {
+            None => return,
+            Some(Loading::Opening { from, coming }) => match coming.poll() {
+                None => self.loading = Some(Loading::Opening { from, coming }),
+                Some(opened) => {
+                    let entering = Instant::now();
+                    let new = opened.as_ref().is_ok_and(|r| r.new);
+                    // `enter_world` 会关掉菜单，加载画面还要留着
+                    let menu = self.menu.take();
+                    let entered = opened.and_then(|r| self.enter_beside(r));
+                    self.menu = menu;
+                    match entered {
+                        Ok(()) => {
+                            self.enter = Some((from.elapsed().as_secs_f32() * 1000.0, Instant::now()));
+                            println!("换到开好的世界：{:.1} ms", entering.elapsed().as_secs_f32() * 1000.0);
+                            self.loading = Some(Loading::Waiting(crate::loading::Wait::new(new, now)));
+                        }
+                        Err(e) => {
+                            let t = self.gui.as_ref().map(|g| g.tr("selectWorld.unable_to_load")).unwrap_or_default();
+                            if let Some(m) = self.menu.as_mut() {
+                                m.failed_loading(t, e);
+                            }
+                            return;
+                        }
+                    }
+                }
+            },
+            Some(Loading::Waiting(mut wait)) => {
+                let drawable = self.feet_drawable();
+                if wait.done(drawable, now) || self.camera.replica.lost.is_some() {
+                    self.close_menu();
+                    return;
+                }
+                self.loading = Some(Loading::Waiting(wait));
+            }
+        }
+        let opened = matches!(self.loading, Some(Loading::Waiting(_)));
+        let (around, cells) = if opened { self.loaded_map() } else { Default::default() };
+        if let Some(m) = self.menu.as_mut() {
+            m.loading.set(opened, around, cells);
+            m.loading.advance(dt);
+        }
+    }
+
+    /// 脚下那一列能画了没有，照 `LevelLoadTracker.WaitingForPlayerChunk.isReady`：旁观、死了、在世界高度以外的不等。
+    fn feet_drawable(&self) -> bool {
+        if !self.camera.replica.position.placed {
+            return false;
+        }
+        let p = &self.camera.game.player;
+        let h = self.streamer.height();
+        let y = (p.pos.y + p.eye_height_target() as f64).floor() as i32;
+        let (cx, cz) = self.camera.column();
+        p.mode == GameMode::Spectator || p.vitals.health <= 0.0 || !h.contains(y) || self.streamer.meshed(cx, cz)
+    }
+
+    /// 加载画面上的小地图，和玩家周围 7×7 里到了几列。
+    fn loaded_map(&self) -> (usize, Vec<Cell>) {
+        let (cx, cz) = self.camera.column();
+        let r = loading::RADIUS;
+        let mut around = 0;
+        let mut cells = Vec::with_capacity(((r * 2 + 1) * (r * 2 + 1)) as usize);
+        for x in -r..=r {
+            for z in -r..=r {
+                let there = self.streamer.store.column_loaded((cx + x) * 16, (cz + z) * 16);
+                let lit = there && self.streamer.lights.column(cx + x, cz + z).is_some();
+                around += (there && x.abs().max(z.abs()) <= loading::AROUND) as usize;
+                cells.push(if lit { Cell::Full } else if there { Cell::Built } else { Cell::Missing });
+            }
+        }
+        (around, cells)
+    }
+
+    fn plan_beside(&self, new: Option<&NewWorld>, dir: Option<&str>) -> Result<Plan, String> {
         let hooks = hooks::shared();
         let login = self.gui.as_ref().and_then(|g| g.login.as_ref());
         let me = login.map_or_else(|| protocol::GameProfile::offline(sim::hooks::command::PLAYER_NAME), who);
@@ -195,27 +385,21 @@ impl App {
             client: server::payloads::client_registry(&hooks, down)?,
             lan: Some(lan.clone()),
         };
-        let Started { server, mut connection, extras, terrain, seed, name } = IntegratedServer::start(opening)?;
-        if bench && self.args.start.is_none() {
-            // 镜头放在地面上方
-            let y = loop {
-                match terrain.grounds(0, 0, 1, 1) {
-                    Some(g) => break g[0].top.max(g[0].water) as f64 + self.args.eye,
-                    None => std::thread::sleep(Duration::from_millis(50)),
-                }
-            };
-            server.post(move |g, _| g.place(DVec3::new(0.5, y, 0.5), 0.0, 20.0));
-        }
-        // 面板上的倍速换世界不变
-        let (speed, still) = (self.camera.game.time.speed, self.args.time.is_some()); // 权威的那一份
-        server.post(move |g, _| (g.time.speed, g.time.paused) = (speed, still));
-        if new.is_some() {
-            server.save(); // 马上落盘，世界列表里才看得到
-        }
-        let mut replica = Replica { chunk: chunk::Chunks::beside(terrain.height()), ..Default::default() };
-        wait_login(&server, &mut connection, &mut replica)?;
+        Ok(Plan {
+            opening,
+            lan,
+            dir: dir.map(str::to_string),
+            new: new.is_some(),
+            eye: (bench && self.args.start.is_none()).then_some(self.args.eye),
+            // 面板上的倍速换世界不变
+            pace: (self.camera.game.time.speed, self.args.time.is_some()), // 权威的那一份
+        })
+    }
 
-        let mut o = session::shadow(self.view, &self.pools, &self.options, hooks);
+    /// 换到开好的世界。
+    fn enter_beside(&mut self, ready: Ready) -> Result<(), String> {
+        let Ready { server, connection, extras, terrain, replica, seed, name, lan, dir, .. } = ready;
+        let mut o = session::shadow(self.view, &self.pools, &self.options, hooks::shared());
         (o.seed, o.name) = (seed, name);
         o.streamer = Streamer::beside(terrain.clone(), self.view, self.pools.clone());
         o.lod = LodStreamer::new(terrain.clone(), ((self.view - 1) * 16) as f32, self.lod_levels, self.pools.clone());

@@ -372,6 +372,7 @@ mod hand;
 mod flushed;
 mod fog;
 mod live;
+mod loading;
 mod display_entities;
 mod lids;
 mod home;
@@ -700,6 +701,8 @@ struct App {
     ime_on: bool,
     /// 从哪一刻开始算加载耗时。
     load_from: Option<Instant>,
+    /// 正在从菜单打开单人的世界，加载画面开着。
+    loading: Option<beside::Loading>,
     process_start: Instant,
     topo: jobs::Topology,
     streamer: Streamer,
@@ -3969,6 +3972,7 @@ impl App {
             self.walk_max_dt = self.walk_max_dt.max(dt);
         }
         self.last_sim = Some(now);
+        self.loading_frame(dt);
         self.packs_play_frame(el);
         self.server_pack_frame();
         self.packs_frame();
@@ -4192,13 +4196,18 @@ impl App {
                     self.ui.render_post(bus, g, &mut cv, pt);
                 }
                 let mut out = gfx::GuiDraw::default();
+                let loading = self.loading.is_some();
+                if loading {
+                    // 世界已经在画了，加载画面盖着全景图，抬头显示不能露出来
+                    cv.verts.clear();
+                }
                 if let Some(m) = self.menu.as_mut() {
                     m.draw_behind(g, &mut cv);
                 }
                 if modal || self.menu.is_some() {
                     out.behind = cv.verts.len() as u32;
                     out.backdrop = Some(gfx::Backdrop {
-                        panorama: (!self.in_world).then_some([10.0, -self.spin]),
+                        panorama: (!self.in_world || loading).then_some([10.0, -self.spin]),
                         blur: if modal || self.menu.as_ref().is_some_and(|m| m.blurred()) { self.options.blur as f32 } else { 0.0 },
                     });
                     if !self.ui.render_pre(bus, g, &mut cv, pt) {
@@ -4755,13 +4764,17 @@ impl App {
     /// 从菜单打开 saves 里的世界。打不开就说明原因，留在菜单。
     fn open_world(&mut self, dir: &str, new: Option<NewWorld>) {
         let t = Instant::now();
-        let ready = new.as_ref().map_or(Ok(()), session::check_new);
-        let opened = if self.args.beside(hooks::shared().mod_ids()) {
-            ready.and_then(|_| self.start_beside(new.as_ref(), Some(dir)))
+        // 地形建不建得出来由服务端那边问（`Level::host`）
+        let beside = self.args.beside(hooks::shared().mod_ids());
+        let opened = if beside {
+            self.open_beside(new.as_ref(), dir)
         } else {
+            let ready = new.as_ref().map_or(Ok(()), session::check_new);
             ready.and_then(|_| save::open(&paths::saves(), dir)).and_then(|l| self.start_world(Some(l), new, dir))
         };
         match opened {
+            // 接着由 `loading_frame` 走
+            Ok(()) if beside => {}
             Ok(()) => {
                 self.enter = Some((t.elapsed().as_secs_f32() * 1000.0, Instant::now()));
                 self.set_grab(true);
@@ -4784,6 +4797,9 @@ impl App {
 
     /// 关闭世界里不依赖窗口的部分：最后一次保存，等后台写完（回到标题和退出游戏都走这里）。
     fn end_session(&mut self) {
+        if let Some(beside::Loading::Opening { coming, .. }) = self.loading.take() {
+            coming.abandon();
+        }
         if !self.in_world {
             return;
         }
@@ -6766,6 +6782,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         cursor: Default::default(),
         ime_on: false,
         load_from: None,
+        loading: None,
         process_start,
         topo,
         streamer,
