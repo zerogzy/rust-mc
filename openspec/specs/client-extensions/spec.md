@@ -141,6 +141,25 @@
 - **WHEN** 创造模式画一帧，`minecraft:food_level` 上面的层记下拿到的高度
 - **THEN** 左右都是 39
 
+### Requirement: 护甲条
+
+玩家会受伤、护甲值（`LivingEntity.getArmorValue`：身上穿的加上改过的属性，往下取整）大于 0 时，客户端 SHALL 照 `Hud.extractArmor` 在最上面一行心的上面 10 像素画 10 格 `hud/armor_full`、`armor_half`、`armor_empty`，画完以后左边一摞加 10（照 NeoForge 的 `minecraft:armor_level` 层，在血条之后、饥饿条之前）。护甲值是 0 时 SHALL 不画、不加。
+
+#### Scenario: 四件盔甲
+
+- **WHEN** 生存模式，穿着铁头盔、铁胸甲、钻石护腿、金靴子（护甲值 15），画一帧
+- **THEN** 从左到右是 7 个满的、1 个半的、2 个空的；`minecraft:food_level` 上面的层拿到左 59、右 49
+
+#### Scenario: 没有护甲
+
+- **WHEN** 生存模式什么都不穿，或者创造模式穿着这四件，画一帧
+- **THEN** 一格都不画
+
+#### Scenario: 两行心
+
+- **WHEN** 有 4 点伤害吸收、心排成两行，穿着这四件，画一帧
+- **THEN** 护甲条在第二行心的上面
+
 ### Requirement: 画图接口
 
 层和提示框组件 SHALL 通过同一个画图接口画：贴图文件的一块（照 26.3 `GuiGraphicsExtractor.blit`：贴图名、屏幕位置、贴图里的 u 和 v、宽高、贴图总宽高、颜色）、GUI 精灵、文字、色块；能查文字宽度和界面的宽高。坐标是界面缩放以后的像素。贴图 SHALL 按命名空间找：`minecraft` 从原版 jar，别的从对应模组 jar 的 `assets/<命名空间>/`。找不到的贴图 SHALL 不画，写一条警告（同一个名字只写一次），不崩。
