@@ -49,12 +49,17 @@
 
 ### Requirement: 搬方块
 
-规则 `mob_griefing` 开着时，末影人 SHALL 随手拿起身边 `#minecraft:enderman_holdable` 的方块，过一阵放到别处。抱着方块的 MUST NOT 因为离人远而消失，死了 SHALL 掉出那块方块，存盘再读还抱着。
+规则 `mob_griefing` 开着时，末影人 SHALL 随手拿起身边 `#minecraft:enderman_holdable` 的方块，过一阵放到别处。抱着方块的 MUST NOT 因为离人远而消失，死了 SHALL 掉出那块方块，存盘再读还抱着。`/summon`、`/data` 用 26.3 的写法（`carriedBlockState:{Name, Properties}`）SHALL 能给它、换掉、拿走方块，这种方块没有的属性不算。
 
 #### Scenario: 拿起来再放下
 
 - **WHEN** 周围有一圈南瓜
 - **THEN** 它拿走一个，那一格空了；存盘再读还抱着；打死掉一个南瓜；不打它，过一阵会放下
+
+#### Scenario: 用命令给它方块
+
+- **WHEN** 召唤一只抱着横放的橡木原木的，再用 `/data merge` 换成南瓜，再用 `/data remove` 去掉
+- **THEN** 手里先是横放的原木，再是南瓜，最后空着
 
 #### Scenario: 关了 mob_griefing
 

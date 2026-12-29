@@ -169,6 +169,22 @@ fn it_carries_blocks_around() {
     }
 }
 
+// vanilla-extra-enderman / 搬方块 / 用命令给它方块
+#[test]
+fn commands_hand_it_a_block() {
+    let _setup = scene(MIDNIGHT);
+    let mut g = modtest::commandhost::CommandGame::new();
+    g.ok(r#"summon minecraft:enderman 5 64 5 {carriedBlockState:{Name:"minecraft:oak_log",Properties:{axis:"x"}}}"#);
+    let carried = |g: &modtest::commandhost::CommandGame| g.host.game.mobs.list.iter().find(|m| m.kind == kind("enderman")).expect("召唤出来了").data::<EndermanData>().unwrap().carried;
+    let log = world::reg().parse("minecraft:oak_log[axis=x]").expect("横着的橡木原木");
+    assert_eq!(carried(&g), Some(log));
+    // 换一块；再拿走
+    g.ok(r#"data merge entity @e[type=minecraft:enderman,limit=1] {carriedBlockState:{Name:"minecraft:pumpkin"}}"#);
+    assert_eq!(carried(&g).map(|b| world::reg().block(b).name), Some("pumpkin"));
+    g.ok("data remove entity @e[type=minecraft:enderman,limit=1] carriedBlockState");
+    assert_eq!(carried(&g), None);
+}
+
 // vanilla-extra-enderman / 搬方块 / 关了 mob_griefing
 #[test]
 fn griefing_off_keeps_the_ground() {

@@ -7,4 +7,3 @@
 - 恼怒的对象不存盘：存的是还剩几刻（`AngerTime`），原版存到哪一刻为止（`anger_end_time`）和对谁（`angry_at`，按 UUID）。引擎的生物没有跨存档的编号，读档以后没有目标，要再盯一次。
 - 规则 `forgive_dead_players` 不起作用：打死的玩家一律算了，和这条规则默认开着时一样。
 - 放下方块、拿走方块不触发 `gameEvent`：引擎没有幽匿感测体。
-- 抱着的方块存名字和属性的写法（`minecraft:oak_log[axis=x]`），原版是 `{Name, Properties}`。
