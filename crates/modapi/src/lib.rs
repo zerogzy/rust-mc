@@ -158,6 +158,8 @@ pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, Q
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
+// vanilla-extra-villagers：兴趣点（design.md D1～D5）
+pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTypes};
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;

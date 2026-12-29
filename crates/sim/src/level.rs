@@ -81,6 +81,30 @@ pub trait View: Sync {
     fn nests(&self, _cx: i32, _cz: i32) -> Vec<IVec3> {
         Vec::new()
     }
+    /// 这一列里 `want` 要的方块状态和它们在哪（兴趣点和方块对一遍用，vanilla-extra-villagers design.md D3）。
+    fn blocks_in(&self, _cx: i32, _cz: i32, _want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        Vec::new()
+    }
+}
+
+/// [`View::blocks_in`] 对一列方块的做法：调色板里没有的区段整段跳过（`PoiManager.mayHavePoi`）。
+pub fn blocks_in_column(col: &world::Column, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+    let mut out = Vec::new();
+    for (i, s) in col.sections.iter().enumerate() {
+        let Some(s) = s.as_ref().filter(|s| s.palette().iter().any(|&id| want(id))) else { continue };
+        let y0 = col.height.section_y(i) * 16;
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let id = s[world::idx(x, y, z)];
+                    if want(id) {
+                        out.push((IVec3::new(cx * 16 + x as i32, y0 + y as i32, cz * 16 + z as i32), id));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 impl<F: Fn(IVec3) -> BlockId + Sync> View for F {
@@ -645,6 +669,10 @@ pub struct Level {
     pub clock_rate: f64,
     /// 事件总线（建好以后冻结；默认是空的）。
     pub hooks: std::sync::Arc<crate::hooks::Hooks>,
+    /// 方块状态是哪种兴趣点；没有模组登记时是 None（vanilla-extra-villagers design.md D1）。
+    poi: Option<std::sync::Arc<crate::mob::poi::States>>,
+    /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
+    pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
     /// 看世界时分给几条线程（openspec 变更 parallel-tick）。None = 都在走刻的这条线程上，结果一样。
     pub threads: Option<crate::sweep::Threads>,
     /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
@@ -785,6 +813,8 @@ impl Level {
             res_noise: Default::default(),
             attachments: Default::default(),
             client_side: false,
+            poi: None,
+            poi_changes: Vec::new(),
             res_none: Default::default(),
             save_dir: None,
             clock: 6000,
@@ -809,6 +839,7 @@ impl Level {
 
     /// 换上建好的事件总线。
     pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
+        self.poi = hooks.poi_types().and_then(|t| t.states()).cloned();
         self.hooks = hooks;
     }
 
@@ -1118,6 +1149,15 @@ impl Edits<'_> {
     /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
     pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
         self.put(p, id);
+        // ServerLevel.updatePOIOnBlockStateChange；客户端没有生物来取，不记
+        if let Some(t) = &self.lv.poi
+            && !self.lv.client_side
+        {
+            let (old, new) = (t.of(was), t.of(id));
+            if old != new {
+                self.lv.poi_changes.push((p, old, new));
+            }
+        }
         let r = reg();
         let (a, b) = (*r.state(was), *r.state(id));
         let same = a.block == b.block;

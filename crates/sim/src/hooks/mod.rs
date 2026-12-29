@@ -43,6 +43,7 @@ pub use time::{TimeCtx, TimeService};
 mod trees;
 pub use trees::TreeRules;
 mod menus;
+mod poi;
 mod generator;
 mod worldgen;
 pub(crate) use worldgen::holder_ids;
@@ -411,6 +412,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         }
     }
     menus::check(&mut r);
+    poi::check(&mut r);
     r.errors.extend(r.generators.check());
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
@@ -452,6 +454,9 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
 /// 同 [`build_all`]，数据文件（方块标签、群系修改器、群系标签）从给定的 jar 表读。
 pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<Built, String> {
     let mut r = run(mods, env)?;
+    if r.hooks.poi_types().is_some() {
+        r.ext::<crate::mob::poi::PoiTypes>().add_tags(entity::read_tags(jars, "point_of_interest_type"));
+    }
     let entities = std::mem::take(&mut r.entities.done);
     let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
     let spawn_modifiers = entity::spawn_modifiers(&r.entities.modifiers, jars);

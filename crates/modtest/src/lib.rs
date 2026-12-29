@@ -48,6 +48,7 @@ pub mod testaction;
 pub mod testai;
 pub mod testfluid;
 pub mod testgen;
+pub mod testpoi;
 pub mod testwild;
 
 use glam::{DVec3, IVec3};
@@ -124,6 +125,7 @@ fn init_a(r: &mut Registrar) {
     testmenu::register(r);
     testcap::register(r);
     testaction::register(r);
+    testpoi::register(r);
 }
 
 fn init_b(r: &mut Registrar) {
@@ -222,6 +224,9 @@ impl View for Flat {
         let over = self.over.read().unwrap();
         let top = over.iter().filter(|(p, b)| p.x == x && p.z == z && **b != AIR).map(|(p, _)| p.y + 1).max();
         top.map_or(64, |t| t.max(64))
+    }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        self.over.read().unwrap().iter().filter(|(p, b)| (p.x >> 4, p.z >> 4) == (cx, cz) && want(**b)).map(|(p, b)| (*p, *b)).collect()
     }
 }
 

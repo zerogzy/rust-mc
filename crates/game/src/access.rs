@@ -119,6 +119,9 @@ impl<W: EditWorld> View for Sight<'_, W> {
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
         self.0.nests(cx, cz)
     }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        self.0.column(cx, cz).map_or_else(Vec::new, |c| sim::level::blocks_in_column(&c, cx, cz, want))
+    }
 }
 
 /// 不管是哪一种世界，一律转发（界面拿着的口子用）。`Blocks`、`EditWorld` 加方法时这里也要加。

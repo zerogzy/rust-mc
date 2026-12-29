@@ -22,6 +22,7 @@ pub mod monster;
 mod natural;
 pub mod shown;
 mod path;
+pub mod poi;
 pub mod ridden;
 pub mod teams;
 mod touch;
@@ -741,6 +742,8 @@ pub struct Mobs {
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
+    /// 兴趣点（vanilla-extra-villagers design.md D1）。单独装箱，理由同 `hs`。
+    pub poi: Box<poi::PoiManager>,
     /// 每个区块有人待过几刻（`InhabitedTime`，design.md D11）。
     pub inhabited: HashMap<(i32, i32), u64>,
     /// 上次有蜜蜂四处看花是哪一刻。
@@ -790,6 +793,7 @@ impl Mobs {
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
+            poi: Default::default(),
             inhabited: HashMap::new(),
             sniffed: 0,
             freeze: false,
@@ -811,6 +815,7 @@ impl Mobs {
     /// 换上建好的事件总线。
     pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
         self.exts = Self::new_exts(&hooks);
+        self.poi.set_hooks(&hooks);
         self.hs.hooks = hooks;
     }
 
@@ -1971,6 +1976,7 @@ impl Mobs {
                     }
                     self.seen.insert(c);
                     self.settle_nests(v, c);
+                    self.poi.check_consistency(v, c);
                     self.note_boxes(v, c);
                     // 规则 `spawn_mobs` 关着时不放新的
                     if !self.skip && self.world.spawn {

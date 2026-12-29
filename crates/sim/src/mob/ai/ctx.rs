@@ -55,6 +55,9 @@ impl View for Dyn<'_> {
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
         self.0.nests(cx, cz)
     }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        self.0.blocks_in(cx, cz, want)
+    }
 }
 
 /// 指着一个实体。

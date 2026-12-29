@@ -192,6 +192,8 @@ mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_entity_ai;
 #[cfg(test)]
+mod scenario_mod_poi;
+#[cfg(test)]
 mod scenario_carryon_hit;
 #[cfg(test)]
 mod scenario_mod_particles;
