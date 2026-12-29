@@ -375,6 +375,122 @@ fn 同步花多久() {
     println!("同步 {mobs} 只生物、{drops} 个掉落物：中位 {:.0} 微秒，99% {:.0} 微秒", spent[spent.len() / 2], spent[spent.len() * 99 / 100]);
 }
 
+/// 单人的服务端在自己的线程上时那样来往：世界在 `real` 里走，客户端每帧收一次包，自己的刻另外走。
+struct Apart {
+    real: crate::game::Game,
+    shadow: crate::game::Game,
+    local: crate::replica::Local,
+    replica: crate::replica::Replica,
+    w: Flat,
+    cow: u32,
+}
+
+impl Apart {
+    fn new() -> Self {
+        let game = || crate::game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative);
+        let (mut real, shadow) = (game(), game());
+        let cow = real.mobs.spawn(Kind::Cow, DVec3::new(4.5, 64.0, 4.5), false, false);
+        let mut local = crate::replica::Local::new(protocol::GameProfile::offline("Alice")).expect("应建得起来");
+        local.remote = true;
+        let mut s = Self { real, shadow, local, replica: Default::default(), w: Flat::default(), cow };
+        s.server_tick(DVec3::ZERO);
+        s.frame();
+        s.client_tick();
+        s
+    }
+
+    /// 服务端走一刻：牛挪 `by`，动作照 `Mobs::tick_one` 算，发出去。
+    fn server_tick(&mut self, by: DVec3) {
+        let i = self.real.mobs.find(self.cow).expect("前提：牛还在");
+        let m = &mut self.real.mobs.list[i];
+        let to = m.pos + by;
+        m.limbs(to, true);
+        self.local.server.receive(&mut self.real, &mut server::EmbeddedHooks);
+        self.local.server.send(&mut self.real);
+    }
+
+    /// 两刻之间的一帧（`Controller::news`）。
+    fn frame(&mut self) {
+        self.local.sync(&mut self.shadow, &mut self.replica);
+    }
+
+    fn client_tick(&mut self) {
+        self.local.ticked(&mut self.shadow, &mut Default::default(), &self.w, &mut self.replica);
+    }
+
+    fn real(&self) -> &Mob {
+        &self.real.mobs.list[self.real.mobs.find(self.cow).unwrap()]
+    }
+
+    fn copy(&self) -> &Mob {
+        self.replica.entities.mob(self.cow).expect("副本里应有这头牛")
+    }
+}
+
+/// 一刻走多远。
+const STEP: DVec3 = DVec3::new(0.1, 0.0, 0.0);
+
+// embedded-server / 生物由包更新 / 走着的生物（服务端在自己的线程上：包在两刻之间到，腿照样迈）
+#[test]
+fn 两刻之间到的位置照样迈腿() {
+    let mut s = Apart::new();
+    for t in 0..40 {
+        s.server_tick(STEP);
+        s.frame();
+        s.frame();
+        s.client_tick();
+        let (a, b) = (s.real(), s.copy());
+        assert!((b.pos - b.old).distance(STEP) < 1e-6, "第 {t} 刻副本这一刻走了 {}", b.pos - b.old);
+        assert!((a.stride - b.stride).abs() < 1e-4 && (a.walk - b.walk).abs() < 1e-3, "第 {t} 刻的步幅、走了多少：真的 {} {}，副本 {} {}", a.stride, a.walk, b.stride, b.walk);
+    }
+    assert!(s.copy().stride > 0.39, "走稳了步幅是 0.4，实际 {}", s.copy().stride);
+}
+
+// embedded-server / 生物由包更新 / 走着的生物（两边的刻对不齐：一刻没到、下一刻到两份，不停顿也不一下跳两步）
+#[test]
+fn 两边的刻对不齐也走得匀() {
+    let mut s = Apart::new();
+    for t in 0..60 {
+        for _ in 0..[1, 0, 2][t % 3] {
+            s.server_tick(STEP);
+            s.frame();
+        }
+        s.client_tick();
+        // 头几刻还没攒下一步
+        if t >= 6 {
+            let m = s.copy();
+            assert!((m.pos - m.old).distance(STEP) < 1e-6, "第 {t} 刻副本走了 {}，应是一步 {STEP}", m.pos - m.old);
+            assert!(m.stride > 0.3, "第 {t} 刻腿停了：{}", m.stride);
+        }
+    }
+    let behind = s.real().pos.distance(s.copy().pos);
+    assert!(behind < STEP.x * 2.5, "副本落后了 {behind} 格");
+}
+
+// embedded-server / 生物由包更新 / 走着的生物（服务端晚了两刻，三份一起到：一刻还是走一步；攒下的垫着，再晚一次不停）
+#[test]
+fn 服务端晚了两刻也不一下跳几步() {
+    let mut s = Apart::new();
+    let mut stood = Vec::new();
+    for t in 0..60 {
+        // 第 10、30 刻起各晚两刻
+        for _ in 0..[1, 0, 0, 3][(t % 20usize).saturating_sub(9).min(3) * usize::from(t % 20 < 13 && t < 40)] {
+            s.server_tick(STEP);
+            s.frame();
+        }
+        s.client_tick();
+        let m = s.copy();
+        let step = m.pos.distance(m.old);
+        assert!(step < STEP.x + 1e-6, "第 {t} 刻副本一下走了 {step}，最多一步 {}", STEP.x);
+        if step < 1e-6 {
+            stood.push(t);
+        }
+    }
+    assert_eq!(stood, [10, 11], "只有头一次晚的两刻没有路可走");
+    let behind = s.real().pos.distance(s.copy().pos);
+    assert!(behind < STEP.x * 3.5, "副本落后了 {behind} 格");
+}
+
 /// 整个文件可以直接读生物、掉落物的：存档、进出世界、命令、测试视图。
 const ALLOWED: &[&str] = &["save.rs", "session.rs", "vanilla_commands.rs", "play_ai.rs", "play_effects.rs"];
 
