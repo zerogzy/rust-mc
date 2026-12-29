@@ -4482,7 +4482,9 @@ impl App {
         }
         self.keep_icon(now, st.resident_sections);
         let from = *self.load_from.get_or_insert(now);
-        if self.load_done.is_none() && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
+        // 服务端在自己的线程上时，头几帧人还没站到该站的地方，旁边加载完了不算
+        let stood = (!self.camera.remote() || self.camera.replica.position.placed) && self.last_col == self.camera.column();
+        if self.load_done.is_none() && stood && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
             let ms = (now - from).as_secs_f32() * 1000.0;
             self.load_done = Some(ms);
             println!(

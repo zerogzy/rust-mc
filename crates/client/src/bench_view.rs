@@ -72,19 +72,16 @@ pub(crate) fn place(o: &server::integrated::Opening, view: &str) -> Result<[f64;
 impl App {
     pub(crate) fn bench_view_start(&mut self) -> Result<(), String> {
         let Some(view) = self.args.bench_view.clone() else { return Ok(()) };
-        if self.args.start.is_none() {
-            let (at, yaw, pitch) = find(self.streamer.terrain(), &view)?;
-            // 服务端在自己的线程上时，位置归它定，开世界时已经定好了（`beside::Plan::open`）
-            if !self.camera.remote() {
-                self.camera.game.place(at, yaw, pitch);
-            }
-            if self.camera.game.player.pos.distance(at) > 0.5 {
-                return Err(format!("该站在 {at}，却在 {}", self.camera.game.player.pos));
-            }
+        let (at, yaw, pitch) = match self.args.start {
+            Some([x, y, z, yaw, pitch]) => (DVec3::new(x, y, z), yaw as f32, pitch as f32),
+            None => find(self.streamer.terrain(), &view)?,
+        };
+        // 服务端在自己的线程上时，位置归它定，开世界时已经定好了（`beside::Plan::open`），走第一刻时人才站过去
+        if !self.camera.remote() {
+            self.camera.game.place(at, yaw, pitch);
         }
-        let p = &self.camera.game.player;
-        println!("跑分视角 {view}：种子 {}，脚在 {:.1} {:.1} {:.1}，朝向 {} {}", self.seed, p.pos.x, p.pos.y, p.pos.z, p.y_rot, p.x_rot);
-        self.bench_from = Some((p.pos, p.x_rot));
+        println!("跑分视角 {view}：种子 {}，脚在 {:.1} {:.1} {:.1}，朝向 {yaw} {pitch}", self.seed, at.x, at.y, at.z);
+        self.bench_from = Some((at, pitch));
         Ok(())
     }
 
@@ -102,7 +99,7 @@ impl App {
         }
     }
 
-    /// 不动的那几种，测完镜头还在不在原处：被挪走了，量的就是别的地方。
+    /// 不动的那几种，测完时镜头在不在该在的地方：被挪走了，量的就是别的地方。
     pub(crate) fn bench_view_held(&self) -> bool {
         let (Some(view), Some((from, pitch))) = (&self.args.bench_view, self.bench_from) else { return true };
         let p = &self.camera.game.player;
