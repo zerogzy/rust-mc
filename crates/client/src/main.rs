@@ -34,6 +34,7 @@ mod ieanim;
 mod ieoverlay;
 mod beside;
 mod beside_play;
+mod script_play;
 mod herd_view;
 mod camera;
 mod far;
@@ -827,6 +828,8 @@ struct App {
     worldgen_play: Option<worldgen_play::WorldgenPlay>,
     /// 原版地形试玩（`--ui-test terrain-play:vanilla`，见 `terrain_play.rs`）走到哪一步。
     terrain_play: Option<terrain_play::TerrainPlay>,
+    /// 照脚本走的试玩（`--ui-test script:<文件>`，见 `script_play.rs`）。
+    script_play: Option<script_play::ScriptPlay>,
     /// 单人的服务端在自己的线程上时的试玩（`--ui-test beside:<哪一个>`，见 `beside_play.rs`）。
     beside_play: Option<beside_play::BesidePlay>,
     /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
@@ -1171,7 +1174,7 @@ impl App {
             self.camera.game.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
         }
         // 界面自测：加载完以后塞些东西、打开界面（给截图检查用）。
-        if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none() && !m.starts_with("beside:"))
+        if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none() && !m.starts_with("beside:") && !m.starts_with("script:"))
             && self.load_done.is_some()
             && self.edit_test.0 == 0
         {
@@ -1691,7 +1694,7 @@ impl App {
         // --ui-test 配 --out：第 60 刻自己截一张存到 --out 然后退出（显示器休眠时窗口截图是黑的）；窗户试玩、企鹅试玩、吃东西试玩、柜台试玩、交互试玩除外。
         // 加载拖过第 60 刻时，加载完就截（只截一次）
         if (self.args.ui_test.as_deref() == Some("shot")
-            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none() && self.beside_play.is_none())
+            || self.args.ui_test.is_some() && self.args.out.is_some() && self.win_play.is_none() && self.ent_play.is_none() && self.eat_play.is_none() && self.effects_play.is_none() && self.be_play.is_none() && self.fluid_play.is_none() && self.action_play.is_none() && self.ai_play.is_none() && self.inter_play.is_none() && self.cmd_play.is_none() && self.ui_play.is_none() && self.parity_play.is_none() && self.account_play.is_none() && self.multiplayer_play.is_none() && self.bridge_play.is_none() && self.worldgen_play.is_none() && self.terrain_play.is_none() && self.beside_play.is_none() && self.script_play.is_none())
             && self.load_done.is_some()
             && !self.shot_asked
             && self.modes_shot_ready()
@@ -4019,6 +4022,7 @@ impl App {
         self.options_play_frame(el);
         self.parity_play(el);
         self.beside_play();
+        self.script_play();
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
@@ -4354,6 +4358,11 @@ impl App {
         {
             self.herd_shot(s);
         }
+        if self.script_play.as_ref().is_some_and(|p| p.takes())
+            && let Some(s) = shot.take()
+        {
+            self.script_shot(s);
+        }
         if let Some(shot) = shot {
             if self.args.ui_test.is_some()
                 && let Some(out) = &self.args.out
@@ -4362,7 +4371,7 @@ impl App {
                     eprintln!("截图没存上：{e}");
                     std::process::exit(1);
                 }
-                if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) {
+                if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) || self.script_play.as_ref().is_some_and(|p| p.errors > 0) {
                     self.end_session();
                     beside_play::clean();
                     std::process::exit(1);
@@ -6814,6 +6823,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     // 基准、自测、屏幕外运行默认不碰存档和设置，直接进世界（--ui-test 菜单页面除外）。
     let automated = args.bench.is_some() || args.test_walk || args.test_edit || args.ui_test.is_some() || (args.offscreen && !args.normal);
     let mut options = if automated { Options::default() } else { Options::load() };
+    let script_play = script_play::load(&args, &mut options);
     packs_view::prepare(&args, &mut options);
     if packswap::at_start(&mut options) && !automated {
         options.save();
@@ -6828,7 +6838,8 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
     }
     let (view, lod_levels) = (args.view.unwrap_or(options.render_distance).max(2), args.lod.unwrap_or(options.levels()));
     player_model::OUTER_LAYERS.store(options.model_mask(), std::sync::atomic::Ordering::Relaxed);
-    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)) || accept_play::is_menu_view(Some(m)));
+    let menu_test = args.ui_test.as_deref().is_some_and(|m| Page::parse(m).is_some() || m == "ui-play:config" || parity_play::from_title(Some(m)) || account_play::is_view(Some(m)) || multiplayer_play::is_view(Some(m)) || accept_play::is_menu_view(Some(m)))
+        || script_play::connects(&script_play);
     let direct = !menu_test && (automated || args.world.is_some() || args.start.is_some());
     let (ptx, panorama) = std::sync::mpsc::channel();
     if !direct || !automated {
@@ -6848,6 +6859,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         packs: Default::default(),
         swap: Default::default(),
         packs_play: None,
+        script_play,
         wardrobe: None,
         own_skin: None,
         looks: Default::default(),
