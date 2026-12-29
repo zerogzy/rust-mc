@@ -8,7 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -17,9 +22,12 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.fml.util.thread.SidedThreadGroups;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.handling.IPayloadHandler;
+import net.neoforged.neoforge.network.registration.HandlerThread;
 import net.rmc.Todo;
 
 /**
@@ -66,8 +74,39 @@ public final class Payloads {
     private static final Map<Identifier, Integer> BY_NAME = new HashMap<>();
     private static final RegistryAccess REGISTRIES = RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY);
 
+    // ---- 网络线程（openspec 变更 bridge-threading，design.md D7） ----
+
+    /** 登记在主线程上的，照 MainThreadPayloadHandler：在网络线程上碰到时排过去。没包这一层的就是登记在网络线程上的。 */
+    private record OnMain(IPayloadHandler<CustomPacketPayload> handler) implements IPayloadHandler<CustomPacketPayload> {
+        @Override
+        public void handle(CustomPacketPayload payload, IPayloadContext context) {
+            context.enqueueWork(() -> this.handler.handle(payload, context));
+        }
+    }
+
     @SuppressWarnings("unchecked")
-    public static <T extends CustomPacketPayload> void register(CustomPacketPayload.Type<T> type, StreamCodec<?, T> codec,
+    private static IPayloadHandler<CustomPacketPayload> on(HandlerThread thread, IPayloadHandler<?> handler) {
+        IPayloadHandler<CustomPacketPayload> h = (IPayloadHandler<CustomPacketPayload>) handler;
+        return h != null && thread == HandlerThread.MAIN ? new OnMain(h) : h;
+    }
+
+    /** 两个方向各一条，先后就是收到的先后。 */
+    private static final ExecutorService TO_SERVER = network(SidedThreadGroups.SERVER);
+    // 不在两个分边的组里，NeoForge 只把服务端的放进 SERVER
+    private static final ExecutorService TO_CLIENT = network(SidedThreadGroups.SERVER.getParent());
+
+    private static ExecutorService network(ThreadGroup group) {
+        return Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(group, r, "Netty Local IO #0");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    // ---- 登记 ----
+
+    @SuppressWarnings("unchecked")
+    public static <T extends CustomPacketPayload> void register(CustomPacketPayload.Type<T> type, StreamCodec<?, T> codec, HandlerThread thread,
             IPayloadHandler<T> server, IPayloadHandler<T> client, PacketFlow flow, String version, boolean optional) {
         Identifier id = type.id();
         if (version.isBlank()) {
@@ -84,12 +123,11 @@ public final class Payloads {
         }
         int kind = Native.registerPayload(id.toString(), version.strip(),optional, flow == null ? 2 : flow.ordinal());
         KINDS.add(new Kind(id, (StreamCodec<RegistryFriendlyByteBuf, CustomPacketPayload>) (StreamCodec<?, ?>) codec, flow,
-                (IPayloadHandler<CustomPacketPayload>) server, (IPayloadHandler<CustomPacketPayload>) client));
+                on(thread, server), on(thread, client)));
         BY_NAME.put(id, kind);
     }
 
-    @SuppressWarnings("unchecked")
-    public static <T extends CustomPacketPayload> void registerClient(CustomPacketPayload.Type<T> type, IPayloadHandler<T> handler) {
+    public static <T extends CustomPacketPayload> void registerClient(CustomPacketPayload.Type<T> type, HandlerThread thread, IPayloadHandler<T> handler) {
         Integer kind = BY_NAME.get(type.id());
         if (kind == null) {
             throw new IllegalArgumentException("Cannot register client handler for unknown payload type " + type);
@@ -101,7 +139,7 @@ public final class Payloads {
         if (k.client != null) {
             throw new UnsupportedOperationException("Duplicate clientbound handler registration for payload " + type.id());
         }
-        k.client = (IPayloadHandler<CustomPacketPayload>) handler;
+        k.client = on(thread, handler);
     }
 
     /** 登记完了：发往客户端却没有处理器的，NeoForge 不让启动；桥只写错误，收到时丢掉。 */
@@ -162,12 +200,29 @@ public final class Payloads {
         String before = ModLoading.enter(k.mod);
         try {
             Player player = server ? Callbacks.player(yaw, pitch) : Player.rmcCurrent();
-            run(k, payload != null ? payload : decode(kind, bytes), new Context(k, server, player));
+            Context context = new Context(k, server, player, Thread.currentThread());
+            IPayloadHandler<CustomPacketPayload> h = server ? k.server : k.client;
+            if (h == null || h instanceof OnMain) {
+                run(k, payload != null ? payload : decode(kind, bytes), context);
+                return;
+            }
+            // 解码也留给网络线程，和 NeoForge 一样
+            (server ? TO_SERVER : TO_CLIENT).execute(() -> {
+                try {
+                    run(k, payload != null ? payload : decode(kind, bytes), context);
+                } catch (Throwable t) {
+                    failed(k, t);
+                }
+            });
         } catch (Throwable t) {
-            Native.log(2, "模组 " + k.mod + " 处理网络包 " + k.id + " 时出错：" + Errors.text(t));
+            failed(k, t);
         } finally {
             ModLoading.enter(before);
         }
+    }
+
+    private static void failed(Kind k, Throwable t) {
+        Native.log(2, "模组 " + k.mod + " 处理网络包 " + k.id + " 时出错：" + Errors.text(t));
     }
 
     private static void run(Kind k, CustomPacketPayload payload, Context context) {
@@ -178,7 +233,8 @@ public final class Payloads {
         }
     }
 
-    private record Context(Kind kind, boolean server, Player player) implements IPayloadContext {
+    /** home：引擎把包交来的那条线程，就是这一边的主线程。 */
+    private record Context(Kind kind, boolean server, Player player, Thread home) implements IPayloadContext {
         @Override
         public void reply(CustomPacketPayload payload) {
             send(this.server ? PLAYER : SERVER, this.server ? this.player : null, 0, 0, 0, 0, payload);
@@ -199,12 +255,24 @@ public final class Payloads {
 
         @Override
         public <T> CompletableFuture<T> enqueueWork(Supplier<T> task) {
-            try {
+            if (Thread.currentThread() == this.home) {
+                // 抛的异常照 NeoForge 穿过处理器，由 handle 写日志
                 return CompletableFuture.completedFuture(task.get());
-            } catch (Throwable t) {
-                Native.log(2, "模组 " + this.kind.mod + " 处理网络包 " + this.kind.id + " 时出错：" + Errors.text(t));
-                return CompletableFuture.failedFuture(t);
             }
+            Supplier<T> named = () -> {
+                String before = ModLoading.enter(this.kind.mod);
+                try {
+                    return task.get();
+                } finally {
+                    ModLoading.enter(before);
+                }
+            };
+            Executor main = this.server ? MinecraftServer.INSTANCE::executeIfPossible : Minecraft.getInstance()::executeIfPossible;
+            // 照 NetworkRegistry.guard：写了日志就算做完
+            return CompletableFuture.supplyAsync(named, main).exceptionally(t -> {
+                failed(this.kind, t instanceof CompletionException && t.getCause() != null ? t.getCause() : t);
+                return null;
+            });
         }
 
         @Override
@@ -218,7 +286,7 @@ public final class Payloads {
             if (other == null || !KINDS.get(other).goes(this.flow())) {
                 throw new UnsupportedOperationException("Payload " + payload.type().id() + " may not be handled here");
             }
-            run(KINDS.get(other), payload, new Context(KINDS.get(other), this.server, this.player));
+            run(KINDS.get(other), payload, new Context(KINDS.get(other), this.server, this.player, this.home));
         }
     }
 }

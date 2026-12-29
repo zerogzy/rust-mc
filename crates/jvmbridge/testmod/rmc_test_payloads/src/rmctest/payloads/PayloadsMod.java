@@ -1,17 +1,21 @@
 package rmctest.payloads;
 
+import java.util.concurrent.locks.LockSupport;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.util.thread.EffectiveSide;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -19,6 +23,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.HandlerThread;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -84,6 +89,65 @@ public class PayloadsMod {
         }
     }
 
+    /** 两个方向，处理器都登记在网络线程上，见 {@link #wireAtServer}、{@link #wireAtClient}。 */
+    public record Wire(int n, BlockPos pos) implements CustomPacketPayload {
+        static final CustomPacketPayload.Type<Wire> TYPE = PayloadsMod.type("rmc_test_payloads", "wire");
+        static final StreamCodec<RegistryFriendlyByteBuf, Wire> CODEC =
+                StreamCodec.composite(ByteBufCodecs.VAR_INT, Wire::n, BlockPos.STREAM_CODEC, Wire::pos, Wire::new);
+
+        @Override
+        public CustomPacketPayload.Type<Wire> type() {
+            return TYPE;
+        }
+    }
+
+    /** 发往服务端，处理器登记在主线程上：说 "main <是不是服务端线程>"。 */
+    public record Main(int n) implements CustomPacketPayload {
+        static final CustomPacketPayload.Type<Main> TYPE = PayloadsMod.type("rmc_test_payloads", "main");
+        static final StreamCodec<RegistryFriendlyByteBuf, Main> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Main::n, Main::new);
+
+        @Override
+        public CustomPacketPayload.Type<Main> type() {
+            return TYPE;
+        }
+    }
+
+    private static boolean onServer() {
+        return MinecraftServer.INSTANCE.isSameThread();
+    }
+
+    /**
+     * 1～3：说 "wire <数> <是不是服务端线程> <EffectiveSide> <线程名>"，睡 200 毫秒，3 睡完再说 "wire end"。
+     * 10：交任务放石头，任务说 "task <是不是服务端线程>"，做完说 "done"；再把 Main 交给它自己的处理器，最后回一条 20。
+     * 11：交一个抛异常的任务。
+     */
+    private static void wireAtServer(Wire p, IPayloadContext context) {
+        say("wire " + p.n() + " " + onServer() + " " + EffectiveSide.get() + " " + Thread.currentThread().getName());
+        if (p.n() == 11) {
+            context.enqueueWork((Runnable) () -> {
+                throw new IllegalStateException("late");
+            });
+        } else if (p.n() == 10) {
+            context.enqueueWork(() -> {
+                say("task " + onServer());
+                context.player().level().setBlockAndUpdate(p.pos(), Blocks.STONE.defaultBlockState());
+            }).thenRun(() -> say("done"));
+            context.handle(new Main(1));
+            context.reply(new Wire(20, p.pos()));
+        } else {
+            LockSupport.parkNanos(200_000_000L);
+            if (p.n() == 3) {
+                say("wire end");
+            }
+        }
+    }
+
+    /** 说 "wire client <是不是客户端线程> <EffectiveSide> <线程名>"，交的任务说 "client task <是不是客户端线程>"。 */
+    private static void wireAtClient(Wire p, IPayloadContext context) {
+        say("wire client " + Minecraft.getInstance().isSameThread() + " " + EffectiveSide.get() + " " + Thread.currentThread().getName());
+        context.enqueueWork(() -> say("client task " + Minecraft.getInstance().isSameThread()));
+    }
+
     // ---- 登记 ----
 
     public PayloadsMod(IEventBus modBus) {
@@ -111,6 +175,15 @@ public class PayloadsMod {
                 PacketDistributor.sendToPlayer(player, new Pong(7));
             }
         });
+        // 右键石头：连发三个 wire；右键泥土：发 10（位置是上面一格）和 11
+        bus.addListener((PlayerInteractEvent.RightClickBlock e) -> {
+            BlockPos above = e.getPos().above();
+            if (e.getLevel().getBlockState(e.getPos()).is(Blocks.STONE)) {
+                ClientPacketDistributor.sendToServer(new Wire(1, above), new Wire(2, above), new Wire(3, above));
+            } else if (e.getLevel().getBlockState(e.getPos()).is(Blocks.DIRT)) {
+                ClientPacketDistributor.sendToServer(new Wire(10, above), new Wire(11, above));
+            }
+        });
     }
 
     private static void register(RegisterPayloadHandlersEvent e) {
@@ -136,6 +209,9 @@ public class PayloadsMod {
             }
             say("boom " + p.n());
         });
+        r.executesOn(HandlerThread.NETWORK).playBidirectional(Wire.TYPE, Wire.CODEC, PayloadsMod::wireAtServer, PayloadsMod::wireAtClient);
+        // executesOn 给的是新的一份，r 还在主线程上
+        r.playToServer(Main.TYPE, Main.CODEC, (p, context) -> say("main " + onServer()));
     }
 
     private static void bad(String what, Runnable register) {

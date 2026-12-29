@@ -10,12 +10,15 @@
 
 mod common;
 
+use common::table::{AT, Table};
 use common::*;
 use glam::IVec3;
+use jvmbridge::{Role, set_role};
 use modtest::Game;
 use sim::hooks::{Actor, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload};
 use sim::level::View;
 use sim::place::UP;
+use std::time::{Duration, Instant};
 use world::blocks::reg;
 use world::log::Capture;
 use world::{AIR, BlockId, STONE};
@@ -100,9 +103,10 @@ fn wrong_registrations_throw_and_leave_the_rest() {
     // 异常的种类照 NeoForge 26.3 `NetworkRegistry.register`
     let want = ["minecraft UnsupportedOperationException", "blank UnsupportedOperationException", "again UnsupportedOperationException", "no-handler IllegalArgumentException"];
     assert_eq!(at_start(s, "bad "), want);
-    // 前面登记的还在，后面登记的（boom）照常，登记错的一个也没有
+    // 前面登记的还在，后面登记的（boom、wire、main）照常，登记错的一个也没有
     let names: Vec<String> = s.hooks.payload_types().iter().map(|t| t.name.to_string()).collect();
-    assert_eq!(names, ["rmc_test_payloads:ping", "rmc_test_payloads:pong", "other_space:both", "rmc_test_payloads:boom"]);
+    let want = ["rmc_test_payloads:ping", "rmc_test_payloads:pong", "other_space:both", "rmc_test_payloads:boom", "rmc_test_payloads:wire", "rmc_test_payloads:main"];
+    assert_eq!(names, want);
 }
 
 // ---------------- 收发 ----------------
@@ -187,6 +191,97 @@ fn a_throwing_handler_is_logged_and_the_next_one_runs() {
 }
 
 // ---------------- 包的内容 ----------------
+
+// ---------------- 网络线程 ----------------
+
+/// 一刻多长。
+const TICK: Duration = Duration::from_millis(50);
+
+/// 等日志里说了 `what`，每等一小会做一次 `f`；10 秒还没有就失败。
+fn wait_for(log: &Capture, what: &str, mut f: impl FnMut()) {
+    let end = Instant::now() + Duration::from_secs(10);
+    while !said(&log.lines()).iter().any(|l| l == what) {
+        assert!(Instant::now() < end, "10 秒没有等到「{what}」：{:#?}", log.lines());
+        f();
+    }
+}
+
+// compat-bridge-payloads / 在哪条线程上处理 / 登记在网络线程上
+#[test]
+fn network_handlers_do_not_hold_the_world() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("stone");
+    let mut ticks = 0;
+    wait_for(&log, "wire end", || {
+        let began = Instant::now();
+        t.ticks(1);
+        ticks += 1;
+        std::thread::sleep(TICK.saturating_sub(began.elapsed()));
+    });
+    let got = said(&log.lines());
+    let got: Vec<&str> = got.iter().map(|l| l.as_str()).collect();
+    let wire = |n: u32| format!("wire {n} false SERVER Netty Local IO #0");
+    assert_eq!(got, [&*wire(1), &*wire(2), &*wire(3), "wire end"]);
+    assert!(ticks >= 8, "处理器睡着的 600 毫秒里世界只走了 {ticks} 刻");
+}
+
+// compat-bridge-payloads / 收发 / 网络线程上交任务
+#[test]
+fn work_from_the_network_runs_on_the_server_thread() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let above = AT + IVec3::Y;
+    let log = Capture::start();
+    t.ask("dirt");
+    t.ticks(1);
+    // 网络线程把三件事都交过来以后再办，办完再走一刻
+    let queued = "wire 11 false SERVER Netty Local IO #0";
+    wait_for(&log, queued, || std::thread::sleep(Duration::from_millis(1)));
+    assert_eq!(t.block(above), AIR, "前提：任务还没办");
+    wait_for(&log, "done", || _ = t.run(TICK));
+    wait_for(&log, "main true", || _ = t.run(TICK));
+    t.ticks(1);
+    assert_eq!(t.block(above), STONE);
+    let got = said(&log.lines());
+    let place = |what: &str| got.iter().position(|l| l == what).unwrap_or_else(|| panic!("没说「{what}」：{got:#?}"));
+    assert!(place("task true") < place("done") && place("done") < place("main true"), "任务、thenRun、转给主线程的包按交的先后：{got:#?}");
+    assert_eq!(got.iter().filter(|l| *l == "done").count(), 1);
+    // 任务抛的异常写进日志，带包的名字
+    let end = Instant::now() + Duration::from_secs(10);
+    while count_lines(&log.lines(), &["rmc_test_payloads:wire", "IllegalStateException", "late"]) == 0 {
+        assert!(Instant::now() < end, "抛异常的任务没有写日志：{:#?}", log.lines());
+        t.run(TICK);
+    }
+}
+
+// compat-bridge-payloads / 收发 / 网络线程上交任务（发往客户端的）
+#[test]
+fn work_from_the_network_runs_on_the_client_thread() {
+    let (s, _g) = shared(PAYLOADS);
+    let mut t = Table::new(s);
+    let log = Capture::start();
+    t.ask("dirt");
+    t.ticks(1);
+    // 服务端的处理器在网络线程上回的一条
+    let end = Instant::now() + Duration::from_secs(10);
+    let (kind, value) = loop {
+        if let Some((kind, _, value)) = s.hooks.take_payloads_to_client().pop() {
+            break (kind, value);
+        }
+        assert!(Instant::now() < end, "10 秒没有等到回的包：{:#?}", log.lines());
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            set_role(Role::Client { beside: true });
+            s.hooks.handle_client_payload(kind, &value);
+            wait_for(&log, "client task true", jvmbridge::run_client_tasks);
+        });
+    });
+    assert!(said(&log.lines()).contains(&"wire client false CLIENT Netty Local IO #0".to_string()), "{:#?}", log.lines());
+}
 
 // compat-bridge-payloads / 包的内容 / 字节和原版一样
 #[test]
