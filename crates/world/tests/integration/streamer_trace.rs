@@ -278,8 +278,6 @@ fn trace_flat() {
 
 #[test]
 fn trace_vanilla() {
-    match assets::find_jar(None) {
-        Some(jar) => trace("原版", vanilla(&jar)),
-        None => println!("TRACE 原版 没有官方 jar，没跑"),
-    }
+    let jar = assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这个测试必须有它");
+    trace("原版", vanilla(&jar));
 }
