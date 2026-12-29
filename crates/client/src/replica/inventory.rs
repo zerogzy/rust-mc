@@ -150,10 +150,10 @@ impl Items {
         let boxes = slots.iter().filter_map(|r| if let SlotRef::Box(k) = r { Some(k + 1) } else { None }).max().unwrap_or(0);
         self.menu.bag.resize(boxes, None);
         self.menu.slots = slots;
-        if let Component::Literal(s) = &p.title
-            && !s.is_empty()
-        {
-            self.menu.title = sim::item::title_id(s);
+        match &p.title {
+            Component::Literal(s) if s.is_empty() => {}
+            Component::Literal(s) => self.menu.title = sim::item::title_id(s),
+            t => self.menu.label = Some(server::chat::text(t)),
         }
     }
 

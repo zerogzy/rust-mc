@@ -97,6 +97,8 @@ pub struct Container {
     pub powered: bool,
     /// 容器自己的名字（Stack::title）。
     pub title: u32,
+    /// 打开它的模组指令给的标题（`SimpleMenuProvider`），画的一方翻译。
+    pub label: Option<sim::text::Text>,
     /// 机器面板的格子规则。
     pub device: Option<Device>,
     /// 模组注册的菜单。
@@ -156,6 +158,7 @@ impl Container {
             data: [0; 4],
             powered: false,
             title: 0,
+            label: None,
             device: None,
             ty: None,
             result: None,
