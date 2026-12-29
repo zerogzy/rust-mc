@@ -29,6 +29,7 @@ use sim::item::{Slot, Stack};
 use sim::menu::{MenuKey, MenuTypes};
 use sim::mob::{Kind, Mob};
 use sim::player::GameMode;
+use sim::text::Text;
 use sim::uses::Menu;
 
 use crate::camera::Controller;
@@ -342,6 +343,23 @@ fn 放不下的掉在玩家那里() {
     });
 }
 
+/// 能力 mod-menus / 需求「对着生物的菜单什么时候关」 / 场景「换成别的界面」
+#[test]
+fn 换成别的界面() {
+    use sim::hooks::{Cmd, server::VanillaMenu};
+    solo(concat!(module_path!(), "::换成别的界面"), |mut s| {
+        s.open_with_input();
+        let shut = |s: &Solo| data(s.mob()).closed;
+        let before = shut(&s);
+        s.c.game.lv.asks.push(Cmd::OpenMenu { menu: VanillaMenu::Crafting, title: None });
+        s.tick();
+        assert!(matches!(s.c.game.menu.menu, Some(Menu::Craft(_))), "前提：应换成了工作台的界面，现在是 {:?}", s.c.game.menu.menu);
+        assert_eq!(shut(&s), before + 1, "菜单的规则应知道关掉了一次");
+        assert_eq!(s.c.game.inv.craft[0], None, "原来的原料不应跑进工作台的格子");
+        assert_eq!(bag(&s.c.game), [st("cobblestone", 5)], "5 个圆石应回到玩家的物品栏");
+    });
+}
+
 /// 能力 mod-menus / 需求「对着生物的菜单什么时候关」 / 场景「走远了」
 #[test]
 fn 走远了() {
@@ -509,6 +527,33 @@ fn 数据变了() {
         assert_eq!(person(&mut server, "Alice", |g| g.menu.id), id, "前提：菜单一直开着");
         assert_eq!(alice.got(), [(id, "1".to_owned()), (id, "2".to_owned())], "应先后收到 1 和 2，各一次");
         assert_eq!(alice.s.replica.inventory.menu.payload, b"2", "界面读的那份是最新的");
+    });
+}
+
+/// 能力 mod-menus / 需求「对着生物的菜单」 / 场景「菜单的标题」
+#[test]
+fn 菜单的标题() {
+    with_mods(concat!(module_path!(), "::菜单的标题"), &[&testai::MOD], || {
+        let dir = TempDir::thick("");
+        let mut server = dir.start_with(crate::hooks::shared());
+        let mut alice = Guest::enter(&mut server, "Alice", ALICE);
+        let mob = server.game_mut().mobs.spawn(kind(), SPOT, false, false);
+        let gui = gui();
+        let key = "container.rmc_test_ai.trade";
+        let cases = [(Some(Text::literal("老王")), "老王".to_owned()), (Some(Text::translatable("container.crafting", &[])), gui.tr("container.crafting").to_owned()), (None, gui.tr(key).to_owned())];
+        for (title, want) in cases {
+            fields(&mut server, mob).title = title.clone();
+            let id = alice.open(&mut server, mob);
+            alice.wait(&mut server, "客户端开着它的菜单", |_, g| g.s.replica.inventory.menu.id == id);
+            // 照 App::remote_screen 打开界面
+            let menu = alice.s.replica.inventory.menu.clone();
+            let lv = &server.game_mut().lv;
+            let mut sc = Screen::try_block(Menu::Entity(mob, trade()), menu.state, lv, GUI, &BOOKS).expect("trade 登记了界面，应打开");
+            sc.c.clone_from(&menu);
+            assert_eq!(sc.mod_menu_title(&gui), want, "规则给的标题是 {title:?}");
+            alice.s.connection.send(ServerboundContainerClose { container_id: id }).unwrap_or_else(|e| panic!("包发不出去：{e:?}"));
+            alice.fence(&mut server);
+        }
     });
 }
 

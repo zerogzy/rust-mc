@@ -122,6 +122,10 @@ impl Game {
 
     /// 打开方块的界面（ServerPlayer.openMenu）。`state` = 那个方块；随身界面（位置是 [`HERE`]）= 它像哪个方块。
     pub fn open_menu(&mut self, menu: Menu, state: BlockId, w: &mut impl EditWorld) {
+        // 模组的命令换界面时旧的还开着：对着生物的要让规则知道关了（`ServerPlayer.openMenu` 先 `closeContainer`）
+        if matches!(self.menu.menu, Some(Menu::Entity(..))) {
+            self.close_menu(w);
+        }
         self.menu_id = self.menu_id % 100 + 1;
         // 第一次打开战利品箱：先掷表（`RandomizableContainerBlockEntity.createMenu`）
         let boxes = if let Menu::Chest(a, b) = menu { [Some(a), b] } else { [Some(menu.pos()), None] };

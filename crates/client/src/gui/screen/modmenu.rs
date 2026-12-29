@@ -115,11 +115,14 @@ impl Screen {
         self.painter().map_or(MenuClick::Pass, |p| p.mouse_clicked((mx as i32, my as i32), button))
     }
 
-    /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的：规则给的标题，没有就是
+    /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的：规则给的标题（纯文字的发过来在 `title` 里），没有就是
     /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
         if let Some(Menu::Entity(_, key)) = self.menu {
             let own = || MenuTypes::of(&crate::hooks::shared()).id(key).map_or_else(String::new, |i| gui.tr(&format!("container.{}.{}", i.namespace(), i.path())));
+            if self.c.title != 0 {
+                return sim::item::title_text(self.c.title).to_string();
+            }
             return self.given_title(&|key, args| crate::commands::fill(gui.tr(key), args)).unwrap_or_else(own);
         }
         match self.c.title {

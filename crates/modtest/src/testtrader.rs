@@ -5,12 +5,12 @@
 //! - 菜单 `trade`：格子 0 是原料格、1 是结果格，2 到 28 是背包，29 到 37 是快捷栏。原料格只收圆石和泥土；1 个圆石换 1 个泥土。
 //!   Shift 点前两个格子倒着搬进玩家的 36 格，点玩家的格子试原料格。双击不收东西。
 //! - 多发的数据是 [`TraderData::number`] 的十进制写法；换成一次 [`TraderData::trades`] 加一；按钮的编号记进
-//!   [`TraderData::buttons`]；[`TraderData::closed`] 是关掉过几次；[`TraderData::shut`] 为真时菜单开不住。
+//!   [`TraderData::buttons`]；[`TraderData::closed`] 是关掉过几次；[`TraderData::shut`] 为真时菜单开不住；[`TraderData::title`] 是标题。
 //! - 界面自己画：左上角 (4, 4) 到 (20, 20) 是一个按钮，按下发编号 [`BUTTON`]。
 
 use modapi::client::menu::{EntityMenuView, MenuClick, MenuPainter, MenuPart, MenuScreen, MenuScreenRegistrar};
 use modapi::client::GuiGraphics;
-use modapi::{Attribute, AttributeSupplier, EntityClass, EntityFields, EntityMenu, EntityMenuCtx, EntityTypeBuilder, MenuItems, MenuSlot, MenuType, Mob, MobCategory, MoveTo, Registrar, Slot, Stack, Used};
+use modapi::{Attribute, AttributeSupplier, EntityClass, EntityFields, EntityMenu, EntityMenuCtx, EntityTypeBuilder, MenuItems, MenuSlot, MenuType, Mob, MobCategory, MoveTo, Registrar, Slot, Stack, Text, Used};
 use std::sync::{Arc, Mutex};
 
 pub const TRADER: &str = "rmc_test_ai:trader";
@@ -26,6 +26,8 @@ pub struct TraderData {
     pub buttons: Vec<i32>,
     pub closed: i32,
     pub shut: bool,
+    /// 菜单的标题。
+    pub title: Option<Text>,
 }
 
 #[derive(Default)]
@@ -66,6 +68,9 @@ impl EntityMenu for Trade {
         if let Some(d) = c.mob_mut().and_then(|m| m.data_mut::<TraderData>()) {
             d.closed += 1;
         }
+    }
+    fn title(&self) -> Option<Text> {
+        self.seen.title.clone()
     }
     fn extra(&self) -> Vec<u8> {
         self.seen.number.to_string().into_bytes()

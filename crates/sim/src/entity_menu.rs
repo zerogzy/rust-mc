@@ -17,7 +17,7 @@ pub trait EntityMenu: Send + Sync {
     fn still_valid(&self, _m: &Mob, _player: u32) -> bool {
         true
     }
-    /// 原料格第 `input` 格收不收。
+    /// 原料格第 `input` 格收不收。只看是什么物品：`stack` 是一个新的，没有数量、名字、附魔。
     fn may_place(&self, _input: usize, _stack: &Stack) -> bool {
         true
     }
@@ -25,7 +25,7 @@ pub trait EntityMenu: Send + Sync {
     fn result(&mut self, inputs: &[Slot]) -> Slot;
     /// 拿走了一份结果：用掉原料（`MerchantResultSlot.onTake`）。
     fn take(&mut self, inputs: &mut [Slot]);
-    /// 界面发来的按钮。
+    /// 界面发来的按钮。`id` 是网络上来的，什么数都可能，用它当下标前先查。
     fn button(&mut self, _id: i32, _items: &mut MenuItems) {}
     /// 点完、按完以后，把这一次做的事办到生物身上。
     fn commit(&mut self, _c: &mut EntityMenuCtx) {}
@@ -107,7 +107,9 @@ impl EntityMenuCtx<'_> {
 /// 这种生物登记的菜单 `key` 的规则，造一份；没登记是 None。
 pub fn open(m: &Mob, key: MenuKey) -> Option<Box<dyn EntityMenu>> {
     let class = &crate::mob::types::get(m.kind)?.builder.class;
-    class.menus.iter().find(|e| e.0 == key).map(|e| (e.1)())
+    let mut rule = (class.menus.iter().find(|e| e.0 == key)?.1)();
+    rule.refresh(m);
+    Some(rule)
 }
 
 #[cfg(test)]
