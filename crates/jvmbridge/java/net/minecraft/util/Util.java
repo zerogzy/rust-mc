@@ -10,12 +10,11 @@ import net.minecraft.TracingExecutor;
 import org.slf4j.Logger;
 
 /**
- * 原版的工具类，只有模组用到的两个线程池。个数和名字照 26.3，和引擎自己的后台线程分开、优先级低一档
- * （openspec 变更 bridge-threading，design.md D8）；没有读 max.bg.threads。
+ * 原版的工具类，只有模组用到的两个线程池。个数和名字照 26.3，也和它一样不设优先级；和引擎自己的后台线程分开
+ * （openspec 变更 bridge-threading，design.md D8）。没有读 max.bg.threads。
  */
 public class Util {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final int PRIORITY = Thread.NORM_PRIORITY - 1;
 
     /** 用到时才建。 */
     private static final class Background {
@@ -26,7 +25,6 @@ public class Util {
             return new TracingExecutor(new ForkJoinPool(maxAllowedExecutorThreads(), pool -> {
                 ForkJoinWorkerThread thread = new ForkJoinWorkerThread(pool) {};
                 thread.setName("Worker-Main-" + count.getAndIncrement());
-                thread.setPriority(PRIORITY);
                 return thread;
             }, Util::onThreadException, true));
         }
@@ -41,7 +39,6 @@ public class Util {
             return new TracingExecutor(Executors.newCachedThreadPool(task -> {
                 Thread thread = new Thread(task, "IO-Worker-" + count.getAndIncrement());
                 thread.setDaemon(true);
-                thread.setPriority(PRIORITY);
                 thread.setUncaughtExceptionHandler(Util::onThreadException);
                 return thread;
             }));
