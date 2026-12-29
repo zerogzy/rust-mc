@@ -77,6 +77,9 @@ impl Mobs {
         let spec = m.kind.spec();
         let d2 = env.flat2(m.pos);
         self.mature(m, step);
+        if m.has(flag::NO_AI) {
+            return self.ambient(m, step, d2);
+        }
         if m.kind == Kind::Bee {
             return self.buzz(w, env, m, step);
         }

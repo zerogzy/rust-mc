@@ -425,6 +425,19 @@ impl World {
         }
     }
 
+    /// 生物死后冒的白烟（`LivingEntity.makePoofParticles`）：`pos` 往各个方向 `spread` 以内均匀地放，往外飘。
+    pub fn poof(&mut self, pos: DVec3, spread: DVec3, count: u32, eye: DVec3) {
+        let id = crate::particles::vanilla_id("poof");
+        for _ in 0..count {
+            let r = &mut self.rng;
+            let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
+            let v = DVec3::new(gauss(), gauss(), gauss()) * 0.02;
+            let mut side = || r.d() * 2.0 - 1.0;
+            let off = DVec3::new(side(), side(), side()) * spread;
+            self.fx.add(id, None, pos + off - v * 10.0, v, eye);
+        }
+    }
+
     pub fn puff(&mut self, name: &str, pos: DVec3, spread: DVec3, count: u32) {
         // 沉浸工程状态单元：DustParticleOptions(红, 0.5)，sendParticles 的偏移按正态分布
         if name == "ie_rs_dust" {

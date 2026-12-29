@@ -4083,6 +4083,12 @@ impl App {
                     modframe::fire::<modapi::client::frame::RenderFramePre>(bus, l.as_mut().map(|l| l as _), dt, covered);
                 }
                 let mut cv = gui::canvas::Canvas::new(g.scale as f32, g.atlas.white);
+                // 菜单后面的画面是糊的，名字留世界里的那一份
+                if let Some((input, _)) = scene.as_ref().filter(|_| !self.hide_gui && g.page.is_none() && self.menu.is_none()) {
+                    let (c, size) = (&input.camera, glam::Vec2::new(g.size.0, g.size.1) * g.scale as f32);
+                    let cam = (c.block.as_dvec3() + c.frac.as_dvec3(), c.view_proj(size.x / size.y.max(1.0)));
+                    people::overlay_names(&mut cv, g, &self.camera.replica, cam, size, self.camera.pt());
+                }
                 if self.in_world && !self.hide_gui && self.camera.camera_type == camera::CameraType::FirstPerson && g.f3.on(f3::CROSSHAIR) {
                     let (y_rot, x_rot) = self.camera.facing();
                     f3::crosshair(&mut cv, g.size, g.scale, y_rot, x_rot, 70.0);

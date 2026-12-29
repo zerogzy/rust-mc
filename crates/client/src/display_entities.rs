@@ -172,10 +172,11 @@ mod tests {
         text(&mut out, &mut gui, &label, Mat4::IDENTITY, [1.0, 0.0]);
         assert!(!out.glass.is_empty(), "前提：有底色");
         assert!(out.solid.iter().chain(&out.glass).all(|v| v.info[2] == 6), "字和底色都标成类别 6");
-        // 三处着色器认的是同一个标记
+        // 四处着色器认的是同一个标记
         let (entity, taa) = (include_str!("../../gfx/shaders/entity.wgsl"), include_str!("../../../shaders/real_taa.wgsl"));
         assert!(entity.contains("v.info.z == 6u") && entity.contains("o.normal.a = 0.5;"));
         assert!(taa.contains("textureLoad(g_normal, q, 0).a - 0.5"));
+        assert!(include_str!("../../../shaders/real_light.wgsl").contains("textureLoad(g_normal, p, 0).a - 0.5"));
     }
 
     #[test]

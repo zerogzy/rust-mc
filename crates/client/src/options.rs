@@ -362,7 +362,7 @@ impl Default for Options {
             inactivity_afk: true,
             gui_scale: 0,
             debug_gui_scale: 0,
-            fullscreen: true,
+            fullscreen: false,
             gamma: 0.5,
             render_distance: 12,
             far_view: false,
@@ -917,6 +917,13 @@ mod tests {
             o.set_slider(Opt::RenderDistance, s);
             assert_eq!(o.render_distance, v);
         }
+    }
+
+    /// 新的游戏目录开在窗口里（`Options.fullscreen` 默认 false）；写过的照旧。
+    #[test]
+    fn starts_in_a_window() {
+        assert!(!Options::parse("{}").unwrap().fullscreen);
+        assert!(Options::parse(r#"{"fullscreen": true}"#).unwrap().fullscreen);
     }
 
     /// vanilla-clouds / 云的设置 / 默认值，和「存下来读回来」
