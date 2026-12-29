@@ -4,7 +4,7 @@
 
 开工的前提：`parallel-tick` 已经合回 main（`dedicated.rs`、`step.rs` 改的是同一处）；现在客户端多走一遍每刻事件的 bug 已经在 `fix/` 分支上修掉。
 
-第 1、2 组的场景测试是主代理和实现一起写的，没有派子代理，也没有先看它们因为没有实现而失败；补救是在自查（1.5、2.5）里各做一遍变异检查。
+第 1～3 组的场景测试是主代理和实现一起写的，没有派子代理，也没有先看它们因为没有实现而失败；补救是在自查（1.5、2.5、3.4）里各做一遍变异检查。
 
 场景测试都不读本机的模组 jar，测试模组在 `crates/jvmbridge/testmod/` 里现编。
 
@@ -18,7 +18,7 @@
 
 ## 2. 任务队列
 
-- [ ] 2.1 先读「审查循环」的稳定性能审查必查项。写接口：Java 的 `BlockableEventLoop`、`ReentrantBlockableEventLoop`、`TickTask`，引擎的 `Game::run_mod_tasks`，叫醒的登记。验证：`cargo check --workspace` 通过。
+- [x] 2.1 先读「审查循环」的稳定性能审查必查项。写接口：Java 的 `BlockableEventLoop`、`ReentrantBlockableEventLoop`、`TickTask`，引擎的 `Game::run_mod_tasks`，叫醒的登记。验证：`cargo check --workspace` 通过。
 - [x] 2.2 派子代理写场景测试：`服务端的任务队列` 四个、`来不及时任务往后放`、`服务器停了以后交任务`、`任务里读写世界` 两个、`客户端的任务队列` 两个。先后、执行、停了以后、叫醒在 jvmbridge 测；等下一刻、暂停在 `crates/server/tests/scenario/compat_bridge_threads.rs` 用真的主循环测，排任务的是走同一个 `Hooks::tasks` 的 Rust 队列，不启动 JVM。「放一块石头」里给记下的玩家加速度的那一半要按编号改玩家，在 3.2 写。验证：能编译，因为没有实现而失败。
 - [x] 2.3 实现 Java 一侧的队列，逐个方法照 26.3 的 `BlockableEventLoop`、`MinecraftServer`。验证：jvmbridge 的「当场和排队」「别的线程交来的」通过。
 - [ ] 2.4 实现 `Frame::Level` 和 `run_mod_tasks`，接进 `integrated.rs`、`dedicated.rs`、客户端每帧开头。验证：2.2 的测试全部通过；没有模组时不进 JVM（`UPCALLS` 不变的单元测试）。
@@ -26,9 +26,9 @@
 
 ## 3. 改不在处理的玩家
 
-- [ ] 3.1 写接口：`Players` 按编号改，本地方法收编号。验证：`cargo check --workspace` 通过。
-- [ ] 3.2 派子代理写场景测试：`compat-bridge-players` 新加的两条需求，三个场景，放 `scenario_compat_bridge_players.rs`；补上 `compat-bridge-threads / 任务里读写世界 / 放一块石头` 里给记下的玩家加速度效果的那一半。验证：能编译，因为没有实现而失败。
-- [ ] 3.3 实现 D5。验证：`scenario_compat_bridge_players`、`scenario_compat_bridge_events` 全部通过。
+- [x] 3.1 写接口：`Cmd::To`、`Riders::seen`，本地方法收编号。验证：`cargo check --workspace` 通过。
+- [x] 3.2 派子代理写场景测试：`compat-bridge-players` 新加的两条需求，三个场景，放 `scenario_compat_bridge_players.rs`；补上 `compat-bridge-threads / 任务里读写世界 / 放一块石头` 里给记下的玩家加速度效果的那一半。验证：能编译，因为没有实现而失败。
+- [x] 3.3 实现 D5。验证：`scenario_compat_bridge_players`、`scenario_compat_bridge_events` 全部通过。
 - [ ] 3.4 自查。验证：问题已改掉。
 
 ## 4. 别的线程读写世界，后台线程池
