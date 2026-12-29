@@ -477,7 +477,7 @@ pub fn draw(g: &mut Gui, cv: &mut Canvas, sides: &[Vec<String>; 2], scale: i32) 
     let mut rows = Vec::new();
     for (right, side) in [false, true].into_iter().zip(sides) {
         for (i, l) in side.iter().enumerate().filter(|l| !l.1.is_empty()) {
-            let tw = g.text_width(l);
+            let tw = g.font.width_fmt(l, &mut g.atlas, false);
             let x = if right { width - 2.0 - tw } else { 2.0 };
             rows.push((l, x, 2.0 + 9.0 * i as f32, tw));
         }
@@ -486,7 +486,7 @@ pub fn draw(g: &mut Gui, cv: &mut Canvas, sides: &[Vec<String>; 2], scale: i32) 
         cv.fill(x - 1.0, y - 1.0, x + tw + 1.0, y + 8.0, 0x9050_5050);
     }
     for (l, x, y, _) in rows {
-        g.text(cv, l, x, y, 0xFFE0_E0E0, false);
+        g.font.draw_fmt(cv, &mut g.atlas, l, x, y, 0xFFE0_E0E0, false, false);
     }
     cv.xf = old;
 }
@@ -711,6 +711,23 @@ mod tests {
     }
 
     // debug-overlay / 选哪些项 / 存起来
+    // § 码换颜色、加下划线，不画出来也不占宽
+    #[test]
+    fn codes_are_not_drawn() {
+        let mut g = Gui::new(None, None, "en_us");
+        g.size = (320.0, 240.0);
+        let mut drawn = |l: &str| {
+            let mut cv = Canvas::new(1.0, g.atlas.white);
+            draw(&mut g, &mut cv, &[vec![], vec![l.into()]], -1);
+            (cv.verts.iter().map(|v| v.pos).collect::<Vec<_>>(), cv.verts.iter().map(|v| v.color).collect::<Vec<_>>())
+        };
+        let (plain, red, line) = (drawn("false"), drawn("§cfalse"), drawn("§nfalse"));
+        assert!(!plain.0.is_empty(), "前提：画出了字");
+        assert_eq!(red.0, plain.0, "位置和宽都一样");
+        assert_ne!(red.1, plain.1, "颜色换了");
+        assert!(line.0.len() > plain.0.len() && line.0[..6] == plain.0[..6], "多一条下划线，底一样宽");
+    }
+
     #[test]
     fn statuses_are_saved() {
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-f3", std::process::id()));
