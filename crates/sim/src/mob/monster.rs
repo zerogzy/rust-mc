@@ -281,13 +281,17 @@ impl Mobs {
         if world::blocks::reg().state(w.0.block(m.cell())).water() && super::depth(w, m) > 0.0 {
             return true;
         }
+        self.rained(w, m.pos, m.height())
+    }
+
+    /// `Entity.isInRain`：脚那一格，或者头顶那一格。
+    pub(super) fn rained(&self, w: &Land<impl View>, at: DVec3, height: f64) -> bool {
         if !self.hs.world.rain {
             return false;
         }
-        // isInRain：脚那一格，或者头顶那一格
-        let (x, z) = (m.pos.x.floor() as i32, m.pos.z.floor() as i32);
+        let (x, z) = (at.x.floor() as i32, at.z.floor() as i32);
         let (roof, c) = (w.0.roof(x, z), w.0.climate(x, z));
-        [m.pos.y, m.pos.y + m.height()].iter().any(|y| {
+        [at.y, at.y + height].iter().any(|y| {
             let y = y.floor() as i32;
             roof <= y && c.rain && !c.cold(y)
         })

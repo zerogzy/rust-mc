@@ -102,12 +102,25 @@ pub(crate) fn blame(p: &mut Player, name: &str) {
 }
 
 /// 玩家 `by` 的箭射中了玩家 `id`（也可能是他自己）。
-pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, by: u32) {
-    let name = if by == g.id { g.cmd.me.name.clone() } else { g.others.iter().find(|o| o.present && o.id == by).map(|o| o.me.name.clone()).unwrap_or_default() };
+pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, dart: &sim::mob::Dart) {
+    let (by, name) = (dart.owner, name_of(g, dart.owner));
     let p = if id == g.id { Some(&mut g.player) } else { g.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player) };
     if let Some(p) = p {
-        hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4);
+        let burning = p.vitals.fire;
+        if dart.on_fire {
+            p.ignite(sim::mob::Dart::BURN);
+        }
+        if hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4) {
+            crate::aftermath::shot(g, &crate::access::Sight(w), id, Cause::PlayerArrow, dart);
+        } else {
+            p.vitals.fire = burning;
+        }
     }
+}
+
+/// 玩家的名字；已经走了的是空的。
+pub(crate) fn name_of(g: &crate::Game, id: u32) -> String {
+    if id == g.id { g.cmd.me.name.clone() } else { g.others.iter().find(|o| o.present && o.id == id).map(|o| o.me.name.clone()).unwrap_or_default() }
 }
 
 /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧（`HurtingItem.hurtEntity`）。

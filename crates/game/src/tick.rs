@@ -272,15 +272,24 @@ impl Game {
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
-            if let Some(p) = self.body_of_mut(who)
-                && p.hurt_in(&crate::access::Sight(&*w), cause, damage)
-            {
+            let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1);
+            let Some(p) = self.body_of_mut(who) else { continue };
+            let burning = p.vitals.fire;
+            if dart.is_some_and(|d| d.on_fire) {
+                p.ignite(sim::mob::Dart::BURN);
+            }
+            if p.hurt_in(&crate::access::Sight(&*w), cause, damage) {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
+                if let Some(d) = dart {
+                    crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
+                }
+            } else {
+                p.vitals.fire = burning;
             }
         }
-        for (damage, from, who, by) in out.duel {
-            crate::rivals::arrow(self, w, (damage, from), who, by);
+        for (damage, from, who, dart) in out.duel {
+            crate::rivals::arrow(self, w, (damage, from), who, &dart);
         }
         for (who, ticks) in out.ignite {
             if let Some(p) = self.body_of_mut(who) {

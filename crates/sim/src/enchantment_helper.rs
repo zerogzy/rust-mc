@@ -184,6 +184,11 @@ impl Source {
         Source { cause, attacker: Some(attacker), direct: Some(attacker) }
     }
 
+    /// 射中的：直接碰到的是箭。
+    pub fn shot(cause: Cause, attacker: Option<Being>) -> Self {
+        Source { cause, attacker, direct: Some(Being::plain(EType::Arrow)) }
+    }
+
     /// 只知道伤害的种类：打人的是什么种类能说出来就说。
     pub fn of(cause: Cause) -> Self {
         let by = match cause {
@@ -217,6 +222,31 @@ pub fn after_protection(list: &[Held], this: Being, by: &Source, random: Random,
     let points = change(list, Value::DamageProtection, this, by, random, 0.0);
     // CombatRules.getDamageAfterMagicAbsorb
     if points > 0.0 { damage * (1.0 - points.clamp(0.0, 20.0) / 25.0) } else { damage }
+}
+
+/// `EnchantmentHelper.processAmmoUse`：射一次用掉几个 `ammo`。
+pub fn ammo_use(weapon: &Stack, all: &Enchantments, ammo: &Stack, random: Random, n: u16) -> u16 {
+    let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(ammo), active: None };
+    on_item(weapon, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::AmmoUse, &of(h.level), random, v)) as u16
+}
+
+/// `EnchantmentHelper.onProjectileSpawned`：刚射出去的箭着火几刻。
+pub fn projectile_spawned(weapon: &[Held], random: Random) -> i32 {
+    fn ticks(a: &Act, level: i32) -> i32 {
+        match a {
+            Act::All(l) => l.iter().map(|a| ticks(a, level)).max().unwrap_or(0),
+            Act::Ignite(seconds) => (seconds(level) * 20.0).floor() as i32,
+            _ => 0,
+        }
+    }
+    let of = |level| Scene { level, this: Some(Being::plain(EType::Arrow)), attacker: None, direct: None, is_direct: false, damage: None, tool: None, active: None };
+    let mut fire = 0;
+    for h in weapon {
+        for w in h.enchantment.works.projectile_spawned.iter().filter(|w| w.fits(&of(h.level), random)) {
+            fire = fire.max(ticks(&w.effect, h.level));
+        }
+    }
+    fire
 }
 
 /// 打中以后的一件事。

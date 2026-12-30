@@ -3,11 +3,11 @@
 
 use crate::inventory::Inventory;
 use sim::damage_type::By;
-use sim::enchantment::{Being, Target};
-use sim::enchantment_helper::{After, Held, Owner, Source, post_attack};
+use sim::enchantment::{Being, Target, Value};
+use sim::enchantment_helper::{After, Held, Owner, Source, change, in_slot, on_item, post_attack};
 use sim::gamerules::Rule;
 use sim::level::{Event, Level, View};
-use sim::mob::{Mob, Mobs, monster::EquipmentSlot};
+use sim::mob::{Dart, Mob, Mobs, is_player, monster::EquipmentSlot};
 use sim::player::{GameMode, Player};
 use sim::particle::ParticleCmd;
 use sim::vitals::Cause;
@@ -101,5 +101,45 @@ pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v
     for f in post_attack(&worn, &weapon, this, &src, &mut || p.vitals.rand()) {
         let by = if f.owner == Target::Victim { &mine } else { &theirs };
         if lands_on_victim(&f) { suffer(p, inv, v, &f.after, by) } else { mobs.suffer(v, mob, &f.after, by) }
+    }
+}
+
+/// 玩家 `who` 被 `dart` 这支箭射伤了以后（`AbstractArrow.doKnockback` 和打中以后的附魔）。
+pub(crate) fn shot(g: &mut crate::Game, v: &dyn View, who: u32, cause: Cause, dart: &Dart) {
+    let all = g.lv.enchantments.clone();
+    let bow = |of: fn(&sim::item::Stack, &sim::enchantment::Enchantments, EquipmentSlot) -> Vec<Held>| dart.weapon.map_or_else(Vec::new, |s| of(&s, &all, EquipmentSlot::MainHand));
+    let shooter = g.mobs.get(dart.owner).map(|m| (Being::mob(m), mob_owner(m)));
+    let by_player = is_player(dart.owner);
+    let src = Source::shot(cause, if by_player { Some(Being::some_player()) } else { shooter.map(|s| s.0) });
+    let Some((mine, back)) = g.as_player(who, |g| {
+        let p = &mut g.player;
+        let this = Being::player(p);
+        let power = change(&bow(on_item), Value::Knockback, this, &src, &mut || p.vitals.rand(), 0.0);
+        let push = Dart::push(dart.vel, power as f64, 1.0 - p.vitals.guard_now().knockback as f64);
+        if push != glam::DVec3::ZERO {
+            p.knocked(p.delta + push);
+        }
+        let mine = owner(who, p);
+        let theirs = shooter.map_or(Owner { by: By::Player, id: dart.owner, pos: p.pos - dart.vel }, |s| s.1);
+        let list = post_attack(&worn(p, &g.lv), &bow(in_slot), this, &src, &mut || p.vitals.rand());
+        let (on_me, back): (Vec<_>, Vec<_>) = list.into_iter().partition(lands_on_victim);
+        for f in on_me {
+            suffer(p, &mut g.inv, v, &f.after, if f.owner == Target::Victim { &mine } else { &theirs });
+        }
+        (mine, back)
+    }) else {
+        return;
+    };
+    let name = crate::rivals::name_of(g, who);
+    // 附在弓上的掉耐久不算：箭只带着弓那时的样子
+    for f in back.into_iter().filter(|f| !matches!(f.after, After::Wear(..))) {
+        if by_player {
+            g.as_player(dart.owner, |g| {
+                suffer(&mut g.player, &mut g.inv, v, &f.after, &mine);
+                crate::rivals::blame(&mut g.player, &name);
+            });
+        } else {
+            g.mobs.suffer(v, dart.owner, &f.after, &mine);
+        }
     }
 }

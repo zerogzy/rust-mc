@@ -889,6 +889,11 @@ impl Level {
         roll_int(&mut self.rng, n)
     }
 
+    /// 拿 `weapon` 射一次用掉几个 `ammo`；0 = 不用（无限）。
+    pub fn ammo_use(&mut self, weapon: &Stack, ammo: &Stack) -> u16 {
+        crate::enchantment_helper::ammo_use(weapon, &self.enchantments, ammo, &mut || roll_float(&mut self.rng), 1)
+    }
+
     /// 掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；用坏了是 None。创造模式的不掉，由调用方管。
     pub fn wear(&mut self, s: Stack, n: u16) -> Slot {
         s.wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))

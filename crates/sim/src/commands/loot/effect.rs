@@ -455,11 +455,18 @@ impl P<'_> {
             all.push(match full.strip_prefix("minecraft:").unwrap_or(&full) {
                 "entity_type" => {
                     let mut set = Vec::new();
+                    let mut ids = Vec::new();
                     for id in super::read::ids(t)? {
                         match id.strip_prefix('#') {
-                            Some(tag) => set.extend(self.book.kinds(tag).ok_or_else(|| format!("Missing tag: '{tag}' in 'minecraft:entity_type'"))?.0),
-                            None => set.extend(EType::parse(&id).map_err(|()| format!("Failed to get element {id}"))?),
+                            Some(tag) => ids.extend(self.book.kind_ids(tag).ok_or_else(|| format!("Missing tag: '{tag}' in 'minecraft:entity_type'"))?),
+                            None => {
+                                EType::parse(&id).map_err(|()| format!("Failed to get element {id}"))?;
+                                ids.push(id);
+                            }
                         }
+                    }
+                    for id in ids {
+                        set.extend(if id == "minecraft:arrow" { Some(EType::Arrow) } else { EType::parse(&id).ok().flatten() });
                     }
                     Arc::new(move |b| set.contains(&b.ty))
                 }

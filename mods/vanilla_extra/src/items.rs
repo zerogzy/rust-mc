@@ -1,7 +1,7 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`
-//! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
+//! 改动：没有药水箭和光灵箭（player-bow debt.md）。
 
 use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
@@ -39,12 +39,21 @@ impl ItemBehaviour for BowItem {
                 return;
             }
             let Some(arrow) = modapi::reg().item(ARROW) else { return };
-            if !creative && let Some(s) = at.and_then(|i| cx.items.slots.get_mut(i)) {
-                *s = s.and_then(|s| s.with(s.count - 1));
-            }
-            let pickup = if creative { Pickup::CreativeOnly } else { Pickup::Allowed };
-            cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
             let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
+            let bow = cx.items.slots[hand];
+            // useAmmo：无限的不用箭，射出去的捡不起来
+            let mut free = creative;
+            if !creative && let Some(s) = at.and_then(|i| cx.items.slots.get_mut(i)) {
+                let n = s.map_or(0, |ammo| bow.map_or(1, |b| cx.edits.lv.ammo_use(&b, &ammo)));
+                if s.is_none_or(|s| n > s.count as u16) {
+                    return;
+                }
+                free = n == 0;
+                *s = s.and_then(|s| s.with(s.count - n as u8));
+            }
+            let pickup = if free { Pickup::CreativeOnly } else { Pickup::Allowed };
+            let id = cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
+            cx.mobs.fired_from(id, bow);
             if !creative {
                 cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| cx.edits.lv.wear(s, 1));
             }

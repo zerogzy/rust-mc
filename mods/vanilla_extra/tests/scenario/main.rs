@@ -4,6 +4,7 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod enchantment_bow_jar;
 mod enchantment_effects_jar;
 mod enchantment_wear_jar;
 mod enchantments;

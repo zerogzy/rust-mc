@@ -52,7 +52,7 @@ impl EditWorld for Flat {
     }
 }
 
-const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
+pub const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 /// 玩家正前方（+z）2 格。
 pub const AHEAD: DVec3 = DVec3::new(0.5, 64.0, 2.5);
 /// 上面那格旁边 1 格，横扫够得着。
@@ -165,7 +165,7 @@ impl Play {
     }
 
     /// 站着不动的一只，血是 [`HEALTH`]。
-    fn mob(&mut self, kind: Kind, at: DVec3) -> u32 {
+    pub fn mob(&mut self, kind: Kind, at: DVec3) -> u32 {
         let id = self.g.mobs.spawn(kind, at, false, false);
         let m = self.g.mobs.get_mut(id).unwrap();
         (m.health, m.vel, m.on_ground) = (HEALTH, DVec3::ZERO, true);
