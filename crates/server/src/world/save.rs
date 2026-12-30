@@ -245,7 +245,7 @@ impl CloudData {
     fn of(c: &Cloud) -> Option<Self> {
         Some(Self {
             pos: c.pos.to_array(),
-            item: pack(Some(c.item))?,
+            item: pack(Some(c.item.clone()))?,
             age: c.age,
             duration: c.duration,
             wait_time: c.wait_time,
@@ -422,7 +422,7 @@ impl Inside {
     fn of(p: IVec3, b: &BlockEntity) -> Self {
         Inside {
             pos: p.to_array(),
-            items: b.items.iter().map(|&s| pack(s)).collect(),
+            items: b.items.iter().map(|s| pack(s.clone())).collect(),
             data: b.data,
             total: b.total,
             sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
@@ -463,7 +463,7 @@ fn no_data(v: &[u16; 4]) -> bool {
 
 impl LevelData {
     pub fn capture(lv: &Level, spawn: Option<(IVec3, f32)>) -> Self {
-        let items = |v: &[Slot]| v.iter().map(|&s| pack(s)).collect::<Vec<_>>();
+        let items = |v: &[Slot]| v.iter().map(|s| pack(s.clone())).collect::<Vec<_>>();
         let waiting = lv.waiting();
         let mut blocks: Vec<Inside> = lv
             .entities
@@ -496,8 +496,8 @@ impl LevelData {
                 let w = &lv.weather;
                 WeatherData { raining: w.raining, thundering: w.thundering, rain_time: w.rain_time, thunder_time: w.thunder_time }
             },
-            frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item), f.rot)).collect(),
-            stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|&g| pack(g)).collect())).collect(),
+            frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item.clone()), f.rot)).collect(),
+            stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|g| pack(g.clone())).collect())).collect(),
             maps: lv.maps.iter().map(|m| MapData {
                 center: m.center,
                 scale: m.scale,
@@ -893,14 +893,14 @@ impl PlayerData {
             .into(),
             flying: p.flying,
             selected: inv.selected,
-            items: inv.items.iter().map(|&s| pack(s)).collect(),
-            armor: inv.armor.iter().map(|&s| pack(s)).collect(),
-            offhand: pack(inv.offhand),
+            items: inv.items.iter().map(|s| pack(s.clone())).collect(),
+            armor: inv.armor.iter().map(|s| pack(s.clone())).collect(),
+            offhand: pack(inv.offhand.clone()),
             extra: {
                 let at = inv.extra.table().slots().iter().zip(&inv.extra.slots).zip(&inv.extra.hidden);
-                at.filter(|((_, s), h)| s.is_some() || **h).map(|((a, &s), &hidden)| ExtraData { slot: a.id.to_string(), nth: a.nth, item: pack(s), hidden }).collect()
+                at.filter(|((_, s), h)| s.is_some() || **h).map(|((a, s), &hidden)| ExtraData { slot: a.id.to_string(), nth: a.nth, item: pack(s.clone()), hidden }).collect()
             },
-            loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
+            loose: std::iter::once(inv.carried.clone()).chain(inv.craft.clone()).filter_map(pack).collect(),
             // 要看世界里的生物，由 `PlayerData::of` 填
             root_vehicle: None,
             vitals: Some({
@@ -985,7 +985,7 @@ impl PlayerData {
         let mut rest = Vec::new();
         for i in &self.loose {
             if let Some(s) = unpack(&Some(i.clone())) {
-                let left = inv.add(s, false);
+                let left = inv.add(s.clone(), false);
                 if left > 0 {
                     rest.push(Stack { count: left, ..s });
                 }
@@ -1025,7 +1025,7 @@ impl WorldData {
             .iter()
             .filter(|i| i.picked.is_none())
             .filter_map(|i| {
-                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
+                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack.clone()))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
         Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, singleplayer_uuid: None, player: Some(player), drops, level, mobs: Some(mobs), hives, inhabited, poi, commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }

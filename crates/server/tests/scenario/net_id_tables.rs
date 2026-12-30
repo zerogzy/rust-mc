@@ -218,13 +218,13 @@ fn 同一个进程() {
     assert!(reg().items.len() > 1000, "前提：物品表是满的");
     for it in &reg().items {
         let s = Stack::new(it.id, it.max_stack.max(1));
-        assert_eq!(sent(&s, &lv).stack, Some(s), "{}", it.name);
+        assert_eq!(sent(&s, &lv).stack, Some(s.clone()), "{}", it.name);
         // 每一种物品都可能磨损、起名字、带补丁
         let s = Stack { damage: 3, title: Name::new("甲"), comps: components::load(r#"{"minecraft:max_stack_size":7}"#), ..s };
         assert_eq!(sent(&s, &lv).stack, Some(s), "{}", it.name);
     }
     for (s, _) in specials() {
-        assert_eq!(sent(&s, &lv).stack, Some(s), "{}", s.name());
+        assert_eq!(sent(&s, &lv).stack, Some(s.clone()), "{}", s.name());
     }
     let tag = lv.pack(vec![Some(named("diamond"))]);
     let s = Stack { tag, ..named("shulker_box") };
@@ -260,7 +260,7 @@ fn 潜影盒带着里面的东西() {
     assert_eq!((*n, items), (tag, &slots));
     let list: Vec<_> = items.iter().flatten().map(|s| (s.name(), s.count)).collect();
     assert_eq!(list, [("stone", 64), ("diamond", 3), ("firework_star", 1)]);
-    check_token(&items[26].expect("星"));
+    check_token(&items[26].clone().expect("星"));
 }
 
 // net-id-tables / 装着东西的物品带着内容：通用机械的方块物品，包号在科技数据里（design.md D2）
@@ -282,7 +282,7 @@ fn 盒子里的盒子() {
     let small = lv.pack(tools.clone());
     let toolbox = Stack { tag: small, ..named("toolbox") };
     // 放两个一样的工具箱，里面的那份也只该写一次
-    let boxes = vec![Some(toolbox), None, Some(toolbox)];
+    let boxes = vec![Some(toolbox.clone()), None, Some(toolbox)];
     let big = lv.pack(boxes.clone());
     let s = Stack { tag: big, ..named("crate") };
     let r = sent(&s, &lv);

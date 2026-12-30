@@ -78,7 +78,7 @@ pub fn write(s: &Stack, lv: &Level) -> ItemStack {
                 o.write_var_int(i as i32);
                 o.write_count(items.len())?;
                 for s in items {
-                    ITEM_STACK.encode(o, &s.map_or(ItemStack::EMPTY, |s| plain(&s)))?;
+                    ITEM_STACK.encode(o, &s.clone().map_or(ItemStack::EMPTY, |s| plain(&s)))?;
                 }
             }
             Ok(())
@@ -335,7 +335,7 @@ mod tests {
     fn 每一种写了再读一样() {
         let lv = Level::new(1);
         for s in samples() {
-            assert_eq!(read(&write(&s, &lv)).unwrap().stack, Some(s), "{}", s.name());
+            assert_eq!(read(&write(&s, &lv)).unwrap().stack, Some(s.clone()), "{}", s.name());
         }
         assert!(write(&samples()[0], &lv).components.is_empty(), "普通物品不带组件");
         assert_eq!(read(&ItemStack::EMPTY).unwrap(), Read::default());
@@ -413,7 +413,7 @@ mod tests {
         let mut lv = Level::new(1);
         let small = lv.pack(vec![Some(named("diamond")), None]);
         let tool = Stack { tag: small, ..named("toolbox") };
-        let big = lv.pack(vec![Some(tool), Some(tool)]);
+        let big = lv.pack(vec![Some(tool.clone()), Some(tool)]);
         let s = Stack { tag: big, ..named("toolbox") };
         let r = read(&write(&s, &lv)).unwrap();
         assert_eq!((r.stack, r.inside), (Some(s), vec![(big, lv.packs[big as usize - 1].clone()), (small, lv.packs[small as usize - 1].clone())]));

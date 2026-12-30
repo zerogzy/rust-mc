@@ -243,7 +243,7 @@ fn 标记的次序() {
     let mut r = Rig::new();
     r.give(0);
     r.ticks(5);
-    let item = r.on(0, |g| g.inv.items[0]);
+    let item = r.on(0, |g| g.inv.items[0].clone());
     let (pos, dir) = (IVec3::new(3, 65, 5), 1);
     r.w.apply(&[((pos - sim::place::vec(dir)).to_array(), STONE)]);
     r.g.lv.frames.push(Frame { pos, dir, glow: false, item, rot: 0 });

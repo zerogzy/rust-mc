@@ -101,7 +101,7 @@ impl Seen {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
             changed.extend([put_stack(&d.stack, lv), put_int(AGE, d.age)]);
             changed.extend(flies.map(|_| flight::put(MOTION, &m)));
-            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
+            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
         });
         e.stamp = self.stamp;
         if e.taken {
@@ -120,7 +120,7 @@ impl Seen {
             return;
         }
         if e.stack != d.stack {
-            e.stack = d.stack;
+            e.stack = d.stack.clone();
             changed.push(put_stack(&d.stack, lv));
         }
         if ticked {

@@ -37,10 +37,10 @@ fn own_of(r: SlotRef) -> Option<usize> {
 
 fn own(inv: &Inventory, k: usize) -> Slot {
     match k {
-        0..36 => inv.items[k],
-        36..40 => inv.armor[k - 36],
-        40 => inv.offhand,
-        _ => inv.extra.slots[k - OWN],
+        0..36 => inv.items[k].clone(),
+        36..40 => inv.armor[k - 36].clone(),
+        40 => inv.offhand.clone(),
+        _ => inv.extra.slots[k - OWN].clone(),
     }
 }
 
@@ -308,7 +308,7 @@ impl Seen {
             }
         }
         self.slots.clone_from(&items);
-        self.carried = wire(inv.carried, lv);
+        self.carried = wire(inv.carried.clone(), lv);
         let state_id = self.next();
         let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item: self.carried.clone() });
     }
@@ -326,7 +326,7 @@ impl Seen {
                 let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack: now });
             }
         }
-        let carried = wire(inv.carried, lv);
+        let carried = wire(inv.carried.clone(), lv);
         if self.carried != carried {
             self.carried = carried.clone();
             let _ = to.send(ClientboundSetCursorItem { contents: carried });

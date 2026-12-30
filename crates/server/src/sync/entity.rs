@@ -398,7 +398,7 @@ impl Seen {
         };
         e.stamp = stamp;
         if frozen.is_none() {
-            items[item::STILL] = e.items[item::STILL];
+            items[item::STILL] = e.items[item::STILL].clone();
         }
         // 冻住的他不自己算动作，变了（测试视图摆姿势）就告诉他
         if items[item::STILL] != Datum::Int(0) && e.start != m.start() {
@@ -451,8 +451,8 @@ mod tests {
         let hat = Stack { comps, ..Stack::named("white_banner", 1).unwrap() };
         let sword = Stack { damage: 9, ..Stack::named("iron_sword", 1).unwrap() };
         let mut m = Mob::replica(1, Kind::from_index(0), DVec3::ZERO, 0.0, 0.0, 0.0);
-        m.set_item_slot(EquipmentSlot::Head, Some(hat));
-        m.set_item_slot(EquipmentSlot::MainHand, Some(sword));
+        m.set_item_slot(EquipmentSlot::Head, Some(hat.clone()));
+        m.set_item_slot(EquipmentSlot::MainHand, Some(sword.clone()));
 
         // 照 `send` 发的：只发和上次不一样的
         let arrive = |now: &Items, last: &mut Items| {
@@ -466,7 +466,7 @@ mod tests {
         arrive(&m.shown(false), &mut there);
         let mut copy = Mob::replica(1, Kind::from_index(0), DVec3::ZERO, 0.0, 0.0, 0.0);
         copy.show(&there);
-        assert_eq!(copy.item_by_slot(EquipmentSlot::Head), Some(hat));
+        assert_eq!(copy.item_by_slot(EquipmentSlot::Head), Some(hat.clone()));
         assert_eq!(copy.item_by_slot(EquipmentSlot::MainHand), Some(sword));
         assert_eq!(copy.item_by_slot(EquipmentSlot::Chest), None);
 

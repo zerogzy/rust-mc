@@ -48,15 +48,15 @@ pub enum Thing {
 /// 世界里现在有的，连同编号。先调 [`Level::name_objects`]。
 pub fn list(lv: &Level) -> impl Iterator<Item = (u32, Thing)> {
     let k = &lv.objects;
-    let frames = lv.frames.iter().map(|f| (lv.frame_key(f), Thing::Frame(*f)));
-    let stands = lv.stands.iter().map(|s| (s.key, Thing::Stand(*s)));
+    let frames = lv.frames.iter().map(|f| (lv.frame_key(f), Thing::Frame(f.clone())));
+    let stands = lv.stands.iter().map(|s| (s.key, Thing::Stand(s.clone())));
     let falling = lv.falling.iter().map(|f| (f.key, Thing::Falling(f.clone())));
     let tnt = lv.tnt.iter().map(|t| (t.key, Thing::Tnt(t.clone())));
-    let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(*t)));
+    let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(t.clone())));
     let bolts = lv.bolts.iter().map(|b| (k.get(Ident::Bolt(b.seed)), Thing::Bolt(b.clone())));
     let timber = lv.timber.iter().map(|t| (k.get(Ident::Timber(t.id)), Thing::Timber(t.clone())));
     let moving = lv.moving.iter().map(|(&p, m)| (k.get(Ident::Moving(p)), Thing::Moving(p, *m)));
-    let clouds = lv.clouds.iter().map(|c| (c.key, Thing::Cloud(Cloud { victims: Vec::new(), ..*c })));
+    let clouds = lv.clouds.iter().map(|c| (c.key, Thing::Cloud(Cloud { victims: Vec::new(), ..c.clone() })));
     frames.chain(stands).chain(clouds).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving)
 }
 
@@ -111,10 +111,10 @@ impl Thing {
     pub fn same(&self, o: &Thing) -> bool {
         match (self, o) {
             (Thing::Frame(a), Thing::Frame(b)) => a == b,
-            (Thing::Stand(a), Thing::Stand(b)) => (a.yaw, a.gear) == (b.yaw, b.gear),
+            (Thing::Stand(a), Thing::Stand(b)) => (a.yaw, a.gear.clone()) == (b.yaw, b.gear.clone()),
             (Thing::Falling(a), Thing::Falling(b)) => a.id == b.id,
             (Thing::Tnt(a), Thing::Tnt(b)) => (a.fuse, a.barrel) == (b.fuse, b.barrel),
-            (Thing::Thrown(a), Thing::Thrown(b)) => (a.item, a.life) == (b.item, b.life),
+            (Thing::Thrown(a), Thing::Thrown(b)) => (a.item.clone(), a.life) == (b.item.clone(), b.life),
             (Thing::Bolt(a), Thing::Bolt(b)) => a.seed == b.seed,
             (Thing::Timber(a), Thing::Timber(b)) => a.angle == b.angle && a.id == b.id,
             (Thing::Moving(p, a), Thing::Moving(q, b)) => (p, a) == (q, b),
@@ -150,7 +150,7 @@ impl Thing {
             Thing::Thrown(t) => {
                 o.write_var_int(t.life as i32);
                 o.write_double(t.gravity);
-                slot(&mut o, &Some(t.item));
+                slot(&mut o, &Some(t.item.clone()));
             }
             Thing::Bolt(b) => o.write_var_long(b.seed as i64),
             Thing::Timber(t) => {
@@ -166,7 +166,7 @@ impl Thing {
             Thing::Cloud(c) => {
                 [c.age, c.wait_time, c.duration].into_iter().for_each(|n| o.write_int(n));
                 [c.radius, c.radius_per_tick].into_iter().for_each(|x| o.write_float(x));
-                slot(&mut o, &Some(c.item));
+                slot(&mut o, &Some(c.item.clone()));
             }
             Thing::Moving(p, m) => {
                 p.to_array().into_iter().for_each(|x| o.write_var_int(x));
@@ -196,7 +196,7 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
         0 => Thing::Frame(Frame { pos: cell(i)?, dir: dir(i)?, glow: i.read_bool()?, rot: i.read_byte()? % 8, item: item(&ITEM_STACK.decode(i)?)? }),
         1 => {
             let yaw = i.read_float()?;
-            let mut gear = [None; 3];
+            let mut gear = [const { None }; 3];
             for s in &mut gear {
                 *s = item(&ITEM_STACK.decode(i)?)?;
             }
