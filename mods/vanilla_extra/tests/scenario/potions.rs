@@ -369,13 +369,23 @@ fn four_items() {
 #[test]
 fn ingredients() {
     setup();
-    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的
-    let names = ["turtle_scute", "ender_pearl", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream"];
+    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的，烈焰棒、旋风棒、龙息、发酵蛛眼、烈焰粉、恶魂之泪、海龟壳、
+    // 幻翼膜是 vanilla-extra-brewing 加的
+    #[rustfmt::skip]
+    let names = [
+        "turtle_scute", "blaze_rod", "breeze_rod", "ender_pearl", "nether_wart", "glowstone_dust", "dragon_breath", "fermented_spider_eye", "blaze_powder",
+        "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream", "ghast_tear", "turtle_helmet", "phantom_membrane",
+    ];
     // 原材料是第 8 页
     let page: Vec<&str> = reg().tabs[8].iter().map(|&k| reg().items[k as usize].name).collect();
     assert_eq!(page.iter().copied().filter(|n| names.contains(n)).collect::<Vec<_>>(), names, "各一样，次序照原版");
-    for name in ["turtle_scute", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice"] {
-        assert_eq!(sim::item::max_stack(item(name)), 64, "{name}");
+    for name in names {
+        let max = match name {
+            "ender_pearl" => 16,
+            "turtle_helmet" => 1,
+            _ => 64,
+        };
+        assert_eq!(sim::item::max_stack(item(name)), max, "{name}");
     }
 }
 

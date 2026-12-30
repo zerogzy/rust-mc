@@ -4,12 +4,15 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod brewing;
 mod clouds;
 mod effect_behaviour;
 mod enchantments;
 mod enchantments_jar;
 mod enderman;
 mod magma_cube;
+mod nether_wart;
+mod official_recipe_folders;
 mod player_bow;
 mod polar_bear;
 mod potions;

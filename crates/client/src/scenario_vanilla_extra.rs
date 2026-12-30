@@ -1213,3 +1213,210 @@ fn jar_potion_tooltip_reads_like_vanilla() {
         assert_eq!(text("turtle_master"), ["Potion of the Turtle Master", "Slowness IV (00:20)", "Resistance III (00:20)", "", "When Applied:", "-60% Speed"]);
     });
 }
+
+// ---------------- 酿造台（openspec 变更 vanilla-extra-brewing，specs/vanilla-extra-brewing/spec.md） ----------------
+
+/// 同 [`installed`]，酿造配方也读进来：它们在官方 jar 里，规则表头一次用到时才读，所以在那之前给。
+fn brewing(test: &str, body: impl FnOnce()) {
+    installed(test, || {
+        modjar::set_official(Some(crate::paths::jar().expect("要本机的原版 jar，酿造配方在里面")));
+        body();
+    });
+}
+
+fn some(name: &str, n: u8) -> sim::item::Stack {
+    sim::item::Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"))
+}
+
+/// 在 `at` 放一个里面有 `items` 的酿造台。
+fn stand_with(g: &mut modtest::Game, at: glam::IVec3, items: &[(usize, sim::item::Stack)]) {
+    let state = world::blocks::reg().default_of("brewing_stand").expect("有酿造台");
+    let mut e = sim::place::Edits::new(&g.world, &mut g.lv);
+    e.set(at, state);
+    for &(i, s) in items {
+        e.entity(at).items[i] = Some(s);
+    }
+    e.flush();
+    let changed = e.finish();
+    drop(e);
+    for (p, s) in changed {
+        g.world.set(p.into(), s);
+    }
+}
+
+/// 还剩几刻、还剩几次燃料。
+fn brewed(lv: &sim::level::Level, at: glam::IVec3) -> (i32, i32) {
+    let s = lv.entities.get(&at).and_then(|b| b.extra.get::<vanilla_extra::brewing::Stand>()).expect("酿造台有自己的数据");
+    (s.brew_time, s.fuel)
+}
+
+// vanilla-extra-brewing / 酿造台的界面 / 酿到一半（数照 26.3 `BrewingStandScreen`）；需求正文：标题居中、起过名字的显示名字、空格子有图标
+#[test]
+fn jar_brewing_stand_screen() {
+    use crate::gui::{Gui, canvas::Canvas, screen::Screen};
+    brewing(here!("jar_brewing_stand_screen"), || {
+        let jar = assets::Jar::open(&crate::paths::jar().expect("要本机的原版 jar")).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"));
+        let mut gui = Gui::new(Some(jar), None, "en_us");
+        gui.size = (427.0, 240.0);
+        // 176×166 的界面居中，左上角在这
+        let (left, top) = (125.0, 37.0);
+        let at = glam::IVec3::new(4, 65, 4);
+        let hooks = crate::hooks::shared();
+        let menu = sim::uses::Menu::Mod(at, sim::menu::MenuTypes::of(&hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单"));
+        let show = |lv: &sim::level::Level, gui: &mut Gui| {
+            let state = world::blocks::reg().default_of("brewing_stand").expect("有酿造台");
+            let mut sc = Screen::try_block(menu, state, lv, gui.size, &Default::default()).expect("应打得开");
+            sc.watch(lv.entities.get(&at).cloned());
+            let mut cv = Canvas::new(1.0, gui.atlas.white);
+            sc.draw(gui, &mut cv, &::game::Game::new(DVec3::ZERO, sim::player::GameMode::Survival), &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            cv
+        };
+        // 精灵 `name` 画了哪几块：[界面里的 x、y、宽、高、取的是第几行起]
+        let parts = |gui: &mut Gui, cv: &Canvas, name: &str| -> Vec<[f32; 5]> {
+            let r = gui.sprite(&format!("container/{name}")).unwrap_or_else(|| panic!("前提：原版有精灵 {name}"));
+            let [x0, y0, x1, y1] = [r.x, r.y, r.x + r.w, r.y + r.h].map(|v| v as f32);
+            let inside = |uv: [f32; 2]| (x0..=x1).contains(&uv[0]) && (y0..=y1).contains(&uv[1]);
+            // 一个四边形六个顶点，第一个是左上角，第三个是右下角
+            let quads = cv.verts.chunks(6).filter(|q| inside(q[0].uv) && inside(q[2].uv));
+            quads.map(|q| [q[0].pos[0] - left, q[0].pos[1] - top, q[2].pos[0] - q[0].pos[0], q[2].pos[1] - q[0].pos[1], q[0].uv[1] - y0]).collect()
+        };
+
+        let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
+        stand_with(&mut g, at, &[]);
+        let cv = show(&g.lv, &mut gui);
+        assert_eq!(parts(&mut gui, &cv, "slot/potion"), [[56.0, 51.0, 16.0, 16.0, 0.0], [79.0, 58.0, 16.0, 16.0, 0.0], [102.0, 51.0, 16.0, 16.0, 0.0]], "空着的瓶子格");
+        assert_eq!(parts(&mut gui, &cv, "slot/brewing_fuel"), [[17.0, 17.0, 16.0, 16.0, 0.0]], "空着的燃料格");
+        for name in ["fuel_length", "brew_progress", "bubbles"] {
+            assert_eq!(parts(&mut gui, &cv, &format!("brewing_stand/{name}")), Vec::<[f32; 5]>::new(), "没在酿，不画 {name}");
+        }
+
+        stand_with(&mut g, at, &[(1, filled("potion", "water")), (3, some("nether_wart", 1)), (4, some("blaze_powder", 2))]);
+        g.tick(201);
+        assert_eq!(brewed(&g.lv, at), (200, 19), "前提：酿到第 200 刻");
+        let cv = show(&g.lv, &mut gui);
+        assert_eq!(parts(&mut gui, &cv, "slot/potion").len(), 2, "有瓶子的那格不画图标");
+        assert_eq!(parts(&mut gui, &cv, "slot/brewing_fuel").len(), 0);
+        assert_eq!(parts(&mut gui, &cv, "brewing_stand/brew_progress"), [[97.0, 16.0, 9.0, 14.0, 0.0]], "箭头高 28，画上面一半");
+        // ⌈18 × 19 ÷ 20⌉ = 18，条长 18
+        assert_eq!(parts(&mut gui, &cv, "brewing_stand/fuel_length"), [[60.0, 44.0, 18.0, 4.0, 0.0]]);
+        // 剩 200、198……188 刻时的高：`BUBBLELENGTHS[剩余 / 2 % 7]`；从底下 (63, 43) 往上长，是 0 时不画
+        for h in [20.0, 24.0, 29.0, 0.0, 6.0, 11.0, 16.0] {
+            let cv = show(&g.lv, &mut gui);
+            let want: &[[f32; 5]] = if h > 0.0 { &[[63.0, 43.0 - h, 12.0, h, 29.0 - h]] } else { &[] };
+            assert_eq!(parts(&mut gui, &cv, "brewing_stand/bubbles"), want, "剩 {} 刻的气泡", brewed(&g.lv, at).0);
+            g.tick(2);
+        }
+
+        // 标题在 ((176 − 宽) / 2, 6)
+        for name in ["", "Potion Shop"] {
+            g.lv.entities.get_mut(&at).unwrap().title = if name.is_empty() { 0 } else { sim::item::title_id(name) };
+            let title = if name.is_empty() { gui.tr("container.brewing") } else { name.to_string() };
+            assert_ne!(title, "container.brewing", "前提：语言文件里有");
+            let cv = show(&g.lv, &mut gui);
+            let x = ((176 - gui.text_width(&title) as i32) / 2) as f32;
+            let mut want = Canvas::new(1.0, gui.atlas.white);
+            gui.text(&mut want, &title, left + x, top + 6.0, 0xFF40_4040, false);
+            let look = |cv: &Canvas| cv.verts.iter().map(|v| (v.pos, v.uv)).collect::<Vec<_>>();
+            let want = look(&want);
+            assert!(!want.is_empty() && look(&cv).windows(want.len()).any(|w| w == want), "“{title}”应居中写着");
+        }
+    });
+}
+
+// vanilla-extra-brewing / 酿造台存档 / 酿到一半存档
+#[test]
+fn half_done_brewing_survives_saving() {
+    use server::world::save::LevelData;
+    use std::{collections::HashMap, sync::Arc};
+    brewing(here!("half_done_brewing_survives_saving"), || {
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let at = glam::IVec3::new(3, 64, 5);
+        let water = filled("potion", "water");
+        let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
+        stand_with(&mut g, at, &[(0, water), (2, water), (3, some("nether_wart", 2)), (4, some("blaze_powder", 3))]);
+        g.tick(151);
+        assert_eq!(brewed(&g.lv, at), (250, 19), "前提：酿到第 150 刻");
+        let before = g.lv.entities[&at].items.clone();
+
+        let state = sim::level::View::block(&g.world, at);
+        let data: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap()).unwrap();
+        let mut back = modtest::Game::with_hooks(hooks, 1);
+        back.world.set(at, state);
+        let column = HashMap::from([((at.x & 15) as u32 | ((at.z & 15) as u32) << 4 | (at.y as u32) << 8, state)]);
+        data.restore(&mut back.lv, &HashMap::from([((at.x >> 4, at.z >> 4), Arc::new(column))]));
+        assert_eq!((brewed(&back.lv, at), &back.lv.entities[&at].items), ((250, 19), &before), "读回来和存的时候一样");
+
+        back.tick(249);
+        assert_eq!((brewed(&back.lv, at), &back.lv.entities[&at].items), ((1, 19), &before), "还差一刻");
+        back.tick(1);
+        let awkward = Some(filled("potion", "awkward"));
+        assert_eq!(brewed(&back.lv, at), (0, 19), "没有多用燃料");
+        assert_eq!(back.lv.entities[&at].items, [awkward, None, awkward, Some(some("nether_wart", 1)), Some(some("blaze_powder", 2))]);
+    });
+}
+
+// vanilla-extra-brewing / 酿造台的界面 / 两个人同时看
+#[test]
+fn two_players_watch_the_same_stand() {
+    use crate::scenario_player_attachments::Party;
+    use game::menu::{ContainerInput, SlotRef};
+    use game::{Action, Show};
+    const BOTH: [&str; 2] = ["Alice", "Bob"];
+    brewing(here!("two_players_watch_the_same_stand"), || {
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let mut p = Party::new(&[m]);
+        p.enter("Alice", 0);
+        p.enter("Bob", 4);
+        let at = glam::IVec3::new(2, -60, 2);
+        p.server.execute_console("setblock 2 -60 2 minecraft:brewing_stand");
+        p.run(5);
+        let hit = sim::collide::BlockHit { pos: at, normal: glam::IVec3::Y, point: at.as_dvec3() + DVec3::new(0.5, 0.875, 0.5), inside: false };
+        for who in BOTH {
+            p.client(who).act(Action::UseItemOn { hit });
+        }
+        p.wait("两个人都打开了", |p| BOTH.iter().all(|w| p.client(w).c.replica.inventory.menu.id != 0));
+
+        // Alice 从物品栏里 Shift 点进去：水瓶、地狱疣、烈焰粉
+        let things = [(9, filled("potion", "water"), 0), (10, some("nether_wart", 1), 3), (11, some("blaze_powder", 1), 4)];
+        p.there("Alice", |g| things.iter().for_each(|&(k, s, _)| g.inv.items[k] = Some(s)));
+        p.wait("Alice 收到了东西", |p| p.client("Alice").c.game.inv.items[11].is_some());
+        for (k, s, to) in things {
+            let a = p.client("Alice");
+            let menu = &a.c.replica.inventory.menu;
+            let slot_num = menu.slots.iter().position(|&r| r == SlotRef::Inv(k)).expect("菜单里有物品栏") as i16;
+            let container_id = menu.id;
+            a.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::QuickMove });
+            // 烈焰粉马上烧掉，燃料格又空了
+            if to != 4 {
+                p.wait("Bob 看见放进来了", |p| p.client("Bob").c.replica.inventory.menu.bag.get(to) == Some(&Some(s)));
+            }
+        }
+        for who in BOTH {
+            p.wait("看见开始酿了，燃料剩 19 次", |p| matches!(p.client(who).c.replica.block_entities.get(at).and_then(|b| b.extra.get::<vanilla_extra::brewing::Stand>()), Some(s) if s.fuel == 19 && s.brew_time > 0));
+        }
+        let left = |p: &mut Party, who: &str| p.client(who).c.replica.block_entities.get(at).and_then(|b| b.extra.get::<vanilla_extra::brewing::Stand>()).map(|s| s.brew_time).expect("看得见进度");
+        let was = BOTH.map(|w| left(&mut p, w));
+        p.run(40);
+        for (who, was) in BOTH.into_iter().zip(was) {
+            assert!(left(&mut p, who) < was, "{who} 看见的进度应往前走");
+        }
+
+        // 快酿好时不再走客户端的帧（帧里会把声音放掉），直接收包，看两边各收到什么
+        p.wait("快酿好了", |p| brewed(&p.server.game_mut().lv, at).0 <= 20);
+        let mut heard = [0, 0];
+        for _ in 0..200 {
+            p.server.tick();
+            for (who, n) in BOTH.into_iter().zip(&mut heard) {
+                let c = &mut p.client(who).c;
+                crate::replica::deliver(&mut c.local.connection, &mut c.replica);
+                *n += c.replica.effects.take().iter().filter(|s| matches!(s, Show::LevelEvent { event: 1035, pos, .. } if pos.floor().as_ivec3() == at)).count();
+            }
+            crate::scenario_remote_world::nap();
+        }
+        assert_eq!(heard, [1, 1], "两个人各听到一声");
+        for who in BOTH {
+            assert_eq!(p.client(who).c.replica.inventory.menu.bag[0], Some(filled("potion", "awkward")), "{who} 看见酿好了");
+        }
+    });
+}
