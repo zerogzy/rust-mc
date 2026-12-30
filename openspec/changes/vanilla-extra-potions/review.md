@@ -132,3 +132,13 @@
 | 5 | 精妙背包的 `.replace("%d", …)` 多余了，名字里带 `%d` 的背包会被改 | 采纳，去掉 |
 | 6 | 太长的补丁先占了编号再拒绝 | 采纳。`try_load` 量过长短再编号 |
 | 7 | `Native.held` 的说明还是三个数 | 采纳 |
+
+## 统一审查第 3 轮（第 2 轮的修改和合 main，`b3d20f800..4910f019b`，一个只读子代理）
+
+| # | 意见 | 处理 |
+|---|---|---|
+| 1 | 手里的药水原地换成另一种时停下重喝；原版 `updatingUsingItem` 只比 `isSameItem`，接着喝，喝下的是现在这瓶。联机换手还会多喝一个来回 | 采纳。去掉比组件，测试改成照原版 |
+| 2 | 去掉 `Controller` 里那次 `sending` 调用，没有测试会失败 | 采纳。测试改走 `Controller::remote_menus` |
+| 3 | 模组当场要发消息时绕过了 `sending` | 采纳。`sending` 挪进大家都走的 `camera::send_actions` |
+| 4 | 换手不放下望远镜 | 采纳。`stop_eating` 一起停，测试 `swapping_hands_lowers_the_spyglass` |
+| 5～9 | 溢出的治疗怎么死、生物那一支没测试、桥里的名字、地狱疣在自然方块页 | 记进 debt.md |
