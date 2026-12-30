@@ -177,6 +177,32 @@ fn 右键不换到副手() {
     }
 }
 
+// vanilla-extra-shields / 举盾挡伤害（正文：按住右键举着，松手放下；空着的主手轮到副手，对着地面也举）
+#[test]
+fn 按住右键举起来() {
+    setup();
+    let s = Stack::named("shield", 1).expect("应有盾牌");
+    for (main, off, holding) in [(Some(s), None, 1), (None, Some(s), 2), (Stack::named("iron_sword", 1), Some(s), 2), (Some(s), Some(s), 1)] {
+        for ground in [false, true] {
+            let why = format!("主手 {main:?}，副手 {off:?}，对着地面 {ground}");
+            let (mut g, mut w) = game(GameMode::Survival);
+            (g.inv.items[0], g.inv.offhand) = (main, off);
+            if ground {
+                use_on(&mut g, &mut w, IVec3::new(0, 63, 2), IVec3::Y);
+            } else {
+                g.act(Action::UseItem, &mut w);
+            }
+            for _ in 0..200 {
+                tick(&mut g, &mut w);
+                assert_eq!(g.player.holding, holding, "一直举着：{why}");
+            }
+            g.act(Action::PlayerAction { action: PlayerAct::ReleaseUseItem, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
+            tick(&mut g, &mut w);
+            assert_eq!(g.player.holding, 0, "松手放下：{why}");
+        }
+    }
+}
+
 // ---------------- 给盾牌装饰 ----------------
 
 /// 三乘三的合成格，东西依次放在不相邻的几格。

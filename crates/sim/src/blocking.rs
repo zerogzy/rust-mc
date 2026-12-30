@@ -5,6 +5,9 @@ use crate::item::Stack;
 /// 组件名。
 pub const KEY: &str = "minecraft:blocks_attacks";
 
+/// 最多举多少刻（`Item.getUseDuration`）。
+pub const USE_DURATION: u32 = 72000;
+
 /// 按住右键是举起来挡（`Item.getUseAnimation` 是 `BLOCK`）。能吃的先当吃的（`Item.use` 先看 `consumable`）。
 pub fn raises(s: &Stack) -> bool {
     crate::vitals::food(s.name()).is_none() && crate::components::get(s, KEY).is_some()

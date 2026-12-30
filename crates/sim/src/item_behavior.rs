@@ -50,10 +50,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         InteractionResult::Pass
     }
 
-    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]）。
+    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]），带
+    /// `blocks_attacks` 的举起来挡。
     fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
         let _ = c;
-        u.start_consuming()
+        if u.stack().is_some_and(|s| crate::blocking::raises(&s)) { u.start_using(crate::blocking::USE_DURATION) } else { u.start_consuming() }
     }
 
     /// 照 26.3 `Item.interactLivingEntity`：拿着它右键一只生物，生物自己没有反应时调。默认 `Pass`。

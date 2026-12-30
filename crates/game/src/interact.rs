@@ -1376,9 +1376,9 @@ impl Interact {
                     meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, slot: 0, hold: false });
                     return Some(Did::Done);
                 }
-                // Item.use：带 `blocks_attacks` 的举起来，松手才放下
+                // Item.use：带 `blocks_attacks` 的举起来，松手才放下（有行为的物品在 `ItemBehaviour::use_item` 里）
                 if sim::blocking::raises(&s) {
-                    meal = hold_mod(*hand.held, off, 72000);
+                    meal = hold_mod(*hand.held, off, sim::blocking::USE_DURATION);
                     return Some(Did::Done);
                 }
                 let source = match s.name() {

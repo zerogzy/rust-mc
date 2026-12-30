@@ -278,6 +278,18 @@ fn the_drawing_client_knows_it() {
     });
 }
 
+// vanilla-extra-shields / 盾牌的样子：自己这边预测出来的那份也得知道举着
+#[test]
+fn the_blocking_client_knows_it() {
+    installed(here!("the_blocking_client_knows_it"), || {
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Survival, "minecraft:shield");
+        d.p.x_rot = -30.0; // 朝天，别点着地
+        d.press_and_hold(5);
+        assert_eq!((d.p.holding, d.p.drawing_bow), (1, false), "举着");
+        assert!(d.p.held_for >= 3, "举了 {} 刻", d.p.held_for);
+    });
+}
+
 /// `evaluateWhichHandsToRender`：拉着弓时另一只手不画，不拉时两只都画；按着用别的东西不影响。
 #[test]
 fn drawing_a_bow_hides_the_other_hand() {
