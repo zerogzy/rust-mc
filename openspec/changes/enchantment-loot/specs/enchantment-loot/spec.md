@@ -119,6 +119,16 @@
 - **WHEN** 打死一只头盔上有保护 II 的僵尸，头盔掉了
 - **THEN** 掉的头盔上还是保护 II，存盘重开以后也在
 
+#### Scenario: 数据包改了提供器
+
+- **WHEN** 数据包把 `minecraft:mob_spawn_equipment` 换成固定给耐久 II 的，打开世界，区域难度的系数是 1，放下穿着整套铁甲、拿着弓的骷髅
+- **THEN** 装备上的附魔只有耐久 II
+
+#### Scenario: 没有打开原版附魔
+
+- **WHEN** 没有登记附魔，区域难度的系数是 1，放下穿着整套铁甲、拿着弓的骷髅
+- **THEN** 装备都没有附魔
+
 #### Scenario: 和原版一样的挑法
 
 - **WHEN** 用从原版导出的种子、物品、难度，照 `minecraft:mob_spawn_equipment` 附魔
