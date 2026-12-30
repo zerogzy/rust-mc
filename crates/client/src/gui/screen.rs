@@ -170,8 +170,8 @@ pub struct Screen {
     pub tab: Tab,
     w: f32,
     h: f32,
-    left: f32,
-    top: f32,
+    pub(crate) left: f32,
+    pub(crate) top: f32,
     slots: Vec<(SlotRef, f32, f32)>,
     scroll: f32,
     pub search: String,
@@ -199,6 +199,8 @@ pub struct Screen {
     name: Edit,
     name_for: Slot,
     plain: String,
+    /// 上一次发出去的名字（铁砧、木箱）：连着别的服务器时自己这份容器里没有，只能自己记。
+    renamed: Option<String>,
     /// 指令开的随身界面的标题。
     label: String,
     /// 配方书：背包、工作台、熔炉类才有。
@@ -255,6 +257,7 @@ impl Screen {
             name: Edit::new("", 50),
             name_for: None,
             plain: String::new(),
+            renamed: None,
             label: String::new(),
             book: (!creative).then(|| Book::new(0, 2, books[0])),
             panel: None,
@@ -352,17 +355,17 @@ impl Screen {
                 self.plain = s.map_or(String::new(), |s| gui.stack_name(&sim::components::unnamed(&s)));
                 self.name = Edit::new(&s.map_or(String::new(), |s| gui.stack_name(&s)), 50);
             }
-            // AnvilScreen.onNameChanged：没起过名的和原来的名字一样就算没起
-            let mut name = self.name.text();
-            if s.is_none_or(|s| s.title == 0 && name == self.plain) {
-                name.clear();
-            }
-            if name != self.c.name {
-                self.send(p, Act::RenameItem { name });
+            // AnvilScreen.onNameChanged：空着的不发；没起过名的和原来的名字一样就算没起
+            if let Some(s) = s {
+                let mut name = self.name.text();
+                if s.title == 0 && name == self.plain {
+                    name.clear();
+                }
+                self.rename(p, name);
             }
         }
-        if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()).filter(|n| sim::item::title_id(n) != self.c.title) {
-            self.send(p, Act::RenameItem { name });
+        if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()) {
+            self.rename(p, name);
         }
         let n = self.c.grid_size();
         if let Some(b) = &mut self.book {
@@ -380,6 +383,14 @@ impl Screen {
                 q.sync(e, inv);
             }
         });
+    }
+
+    /// 名字和上次发的不一样才发（`AnvilMenu.setItemName`）。
+    fn rename(&mut self, p: &mut Port, name: String) {
+        if self.renamed.as_ref() != Some(&name) {
+            self.renamed = Some(name.clone());
+            self.send(p, Act::RenameItem { name });
+        }
     }
 
     /// 发一个动作，把结果抄回来：当场就看得到。
@@ -785,8 +796,8 @@ impl Screen {
     }
 
     /// 能不能往这一格放（Slot.mayPlace）。
-    fn may_place(&self, r: SlotRef, id: BlockId) -> bool {
-        self.c.may_place(r, id)
+    fn may_place(&self, r: SlotRef, s: &Stack) -> bool {
+        self.c.may_place(r, s)
     }
 
     /// 一格的中心（界面像素），试玩时照它点。
@@ -1505,6 +1516,10 @@ impl Screen {
                     {
                         side.render_slot_icon(&mut super::modgfx::ModGfx::new(gui, cv), &inv.extra, k, px as i32, py as i32);
                     }
+                    if let Some(n) = self.mod_slot_icon(r) {
+                        use modapi::client::GuiGraphics;
+                        super::modgfx::ModGfx::new(gui, cv).blit_sprite(n, px as i32, py as i32, 16, 16, 0xFFFF_FFFF);
+                    }
                     if let Some(n) = icon
                         && let Some(rr) = gui.sprite(n)
                     {
@@ -1637,7 +1652,7 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) | Menu::Entity(..) => return,
+            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) | Menu::Entity(..) | Menu::Block(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {
@@ -1910,7 +1925,16 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             f.bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines));
         }
         "firework_star" if s.tag != 0 => sim::item::firework(s.tag).bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
-        "filled_map" if s.tag != 0 => lines.push((format!("#{}", s.tag & !sim::rules::ZOOM), 0xFFAA_AAAA)),
+        // MapId.addToTooltip：结果格里还没建新图的不写编号
+        "filled_map" if s.tag != 0 => {
+            let id = sim::rules::map_id(s.tag);
+            if !s.pending_map() {
+                lines.push((format!("#{id}"), 0xFFAA_AAAA));
+            }
+            if s.tag & sim::rules::LOCK != 0 || gui.locked_maps.contains(&id) {
+                lines.push((gui.tr("filled_map.locked"), 0xFFAA_AAAA));
+            }
+        }
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
         "toolbox" if s.tag != 0 => {
             let items = sim::tech::toolbox::contents(&crate::gui::PACKS.read().unwrap(), s);
@@ -1982,8 +2006,8 @@ impl Screen {
         self.slots.get(i).map_or(0, |r| self.max_for(r.0, s))
     }
 
-    pub(super) fn slot_may_place(&self, i: usize, id: BlockId) -> bool {
-        self.slots.get(i).is_some_and(|s| self.may_place(s.0, id))
+    pub(super) fn slot_may_place(&self, i: usize, s: &Stack) -> bool {
+        self.slots.get(i).is_some_and(|r| self.may_place(r.0, s))
     }
 
     /// 模组不该碰的格子：创造模式的物品网格、摧毁格；还有原版没有的只看不能拿的格子（合成器的结果、

@@ -212,6 +212,95 @@ fn 空手拉拉杆() {
     assert!(!p.done("item"), "没用物品");
 }
 
+// ---------------- 拿走酿好的药水 ----------------
+
+/// 子进程的标记。
+const CHILD: &str = "RMC_TEST_BREWED_POTION_CHILD";
+
+/// 药水和酿造台是 `vanilla_extra` 的，注册表一个进程只装一次，所以在装了它的子进程里跑 `body`；`test` 是调它的测试函数的名字。
+fn with_brewing(test: &str, body: fn()) {
+    if std::env::var_os(CHILD).is_some() {
+        modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+        return body();
+    }
+    let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
+        .args([format!("advancement_triggers::{test}").as_str(), "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .output()
+        .expect("跑不起子进程");
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    print!("{stdout}");
+    eprint!("{stderr}");
+    assert!(stdout.contains("1 passed") || stdout.contains("1 failed"), "子进程里没有跑到测试 {test}");
+    assert!(out.status.success(), "测试 {test} 在子进程里失败了（输出见上）");
+}
+
+// advancements / 起作用的触发器（vanilla-extra-brewing 加的 `brewed_potion`：`BrewedPotionTrigger`、`PotionsPredicate`）
+#[test]
+fn brewed_potion_checks_which_potion() {
+    with_brewing("brewed_potion_checks_which_potion", || {
+        use sim::hooks::{Env, build};
+        use sim::uses::Menu;
+        let list = [
+            ("any", "brewed_potion", "{}"),
+            ("open", "brewed_potion", r#"{"potion":{}}"#),
+            ("one", "brewed_potion", r#"{"potion":{"potions":"minecraft:strength"}}"#),
+            ("some", "brewed_potion", r#"{"potion":{"potions":["minecraft:strength","minecraft:swiftness"]}}"#),
+        ];
+        let rules = modtest::RulesDir::new();
+        // 从酿造台里拿走一瓶 `potion`，完成了哪几个
+        let take = |potion: &str| -> Vec<&str> {
+            let mut p = Play::new(&list);
+            // 数据包自己的药水标签
+            p.packs.write("data/t/tags/potion/quick.json", r#"{"values":["minecraft:swiftness","minecraft:long_swiftness"]}"#);
+            p.packs.write("data/t/advancement/tag.json", r##"{"criteria":{"x":{"trigger":"minecraft:brewed_potion","conditions":{"potion":{"potions":"#t:quick"}}}}}"##);
+            p.load();
+            p.g.lv.set_hooks(std::sync::Arc::new(build(&[&vanilla_extra::MOD], &Env { rules_dir: rules.path().to_path_buf() }).unwrap_or_else(|e| panic!("应通过启动检查：{e}"))));
+            let bottle = sim::alchemy::Potion::parse(&format!("minecraft:{potion}")).unwrap_or_else(|| panic!("没有药水 {potion}")).stack(world::reg().item("potion").expect("有药水瓶"), 1);
+            let (at, stand) = (IVec3::new(0, 64, 2), id("brewing_stand"));
+            game::access::edit(&mut p.w, &mut p.g.lv, |e| {
+                e.set(at, stand);
+                e.entity(at).items[0] = Some(bottle);
+            });
+            let key = sim::menu::MenuTypes::of(&p.g.lv.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单");
+            p.g.open_menu(Menu::Mod(at, key), stand, &mut p.w);
+            p.click(SlotRef::Box(0), 0);
+            assert_eq!(p.g.inv.carried, Some(bottle), "前提：拿到手上了");
+            p.tick(1);
+            list.iter().map(|l| l.0).chain(["tag"]).filter(|id| p.done(id)).collect()
+        };
+        assert_eq!(take("strength"), ["any", "open", "one", "some"]);
+        assert_eq!(take("swiftness"), ["any", "open", "some", "tag"]);
+        assert_eq!(take("long_strength"), ["any", "open"], "加长的是另一种药水");
+    });
+}
+
+// advancements / 读进度文件（`PotionsPredicate.CODEC`：只收 `{potions: …}`，药水要认得）
+#[test]
+fn brewed_potion_rejects_malformed_conditions() {
+    with_brewing("brewed_potion_rejects_malformed_conditions", || {
+        let mut p = Play::new(&[]);
+        for (id, potion) in [
+            ("good", r#"{"potions":"minecraft:strength"}"#),
+            ("bare", r#""minecraft:strength""#),
+            ("unknown", r#"{"potions":"minecraft:nosuch"}"#),
+            ("unknown_in_list", r#"{"potions":["minecraft:strength","minecraft:nosuch"]}"#),
+        ] {
+            p.packs.write(&format!("data/t/advancement/{id}.json"), &format!(r#"{{"criteria":{{"x":{{"trigger":"minecraft:brewed_potion","conditions":{{"potion":{potion}}}}}}}}}"#));
+        }
+        p.g.cmd.engine = Commands::new(Some(p.packs.0.clone()), &p.g.lv.hooks.clone());
+        let engine = &p.g.cmd.engine;
+        assert_eq!(engine.advancement_done("t:good"), Some(false), "写得对的读进来了：{:?}", engine.failed());
+        assert_eq!(engine.failed().len(), 3, "{:?}", engine.failed());
+        for id in ["bare", "unknown", "unknown_in_list"] {
+            assert_eq!(engine.advancement_done(&format!("t:{id}")), None, "{id} 不该读进来");
+        }
+        for (id, why) in engine.failed().iter().filter(|f| f.0.contains("unknown")) {
+            assert!(why.contains("minecraft:nosuch"), "{id} 的原因应说是哪个药水：{why}");
+        }
+    });
+}
+
 // ---------------- 吃 ----------------
 
 // advancements / 起作用的触发器 / 吃东西

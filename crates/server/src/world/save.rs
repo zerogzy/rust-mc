@@ -349,6 +349,8 @@ struct MapData {
     /// 旗帜标记：位置、颜色名、起的名字。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     banners: Vec<([i32; 3], String, String)>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
 }
 
 fn squeeze(px: &[u8]) -> String {
@@ -507,6 +509,7 @@ impl LevelData {
                 scale: m.scale,
                 pixels: squeeze(&m.pixels),
                 banners: m.banners.iter().map(|b| (b.pos.into(), sim::map::COLORS16[b.color as usize & 15].to_string(), sim::item::title_text(b.name).to_string())).collect(),
+                locked: m.locked,
             }).collect(),
             wires: lv.wirenet.save(),
             veins: lv.veins.clone(),
@@ -588,7 +591,7 @@ impl LevelData {
         }
         for m in &self.maps {
             let mut x = sim::map::Map::at(m.center, m.scale);
-            x.pixels = stretch(&m.pixels);
+            (x.pixels, x.locked) = (stretch(&m.pixels), m.locked);
             // 颜色认不出的当白的（`DyeColor.CODEC.lenientOptionalFieldOf`）
             let color = |c: &str| sim::map::COLORS16.iter().position(|n| *n == c).unwrap_or(0) as u8;
             x.banners = m.banners.iter().map(|(p, c, name)| sim::map::MapBanner { pos: (*p).into(), color: color(c), name: sim::item::title_id(name) }).collect();

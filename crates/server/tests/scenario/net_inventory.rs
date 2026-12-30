@@ -574,6 +574,7 @@ fn 容器没了() {
 #[test]
 fn 打开时带的数据读写一样() {
     let q = AT + IVec3::X;
+    let state = world::id_of("chest").unwrap();
     let menus = [
         Menu::Chest(AT, None),
         Menu::Chest(AT, Some(q)),
@@ -589,10 +590,11 @@ fn 打开时带的数据读写一样() {
         Menu::Device(IVec3::new(-30_000_000, -64, 29_999_999)),
         Menu::Mod(AT, MenuKey::from_index(300)),
         Menu::Entity(70_000, MenuKey::from_index(300)),
+        // 点到的方块就是包里的那个
+        Menu::Block(AT, MenuKey::from_index(300), state),
     ];
     use SlotRef::*;
     let slots = [Inv(0), Inv(35), Armor(3), Offhand, Craft(8), Result, Box(0), Box(500), Show, Extra(MAX_EXTRA - 1)];
-    let state = world::id_of("chest").unwrap();
     for menu in menus {
         for slots in [&slots[..], &[]] {
             let data = write_menu(&menu, state, slots).unwrap_or_else(|| panic!("{menu:?} 应是容器"));
@@ -620,7 +622,8 @@ fn 打开时带的数据读写一样() {
         read_menu(&data)
     };
     assert!(changed(&|_| ()).is_ok(), "前提：不改就读得懂");
-    assert!(changed(&|d| d[0] = 12).is_err(), "没有这种容器");
+    assert!(changed(&|d| d[0] = 12).is_ok(), "前提：12 是最后一种");
+    assert!(changed(&|d| d[0] = 13).is_err(), "没有这种容器");
     assert!(changed(&|d| d[n - 2] = 8).is_err(), "没有这种格子");
     assert!(changed(&|d| d.splice(n - 1.., [0xFF, 0xFF, 0xFF, 0xFF, 0x0F]).for_each(drop)).is_err(), "第 -1 格");
     let many = vec![Inv(0); MAX_CONTAINER_SLOTS + 1];
@@ -883,6 +886,25 @@ fn 铁砧里太长的名字不理() {
     assert_eq!(name("😀".repeat(26)), full, "26 个表情是 52 个");
     assert_eq!(name("😀".repeat(25)), "😀".repeat(25));
     assert_eq!(name(format!("§{}\n", "c".repeat(50))), "c".repeat(50), "先去掉再数");
+    r.stays();
+}
+
+/// 铁砧里的东西拿出来又放回去，起的名字还在（`AnvilMenu.itemName` 只有改名包能改）：客户端没看见空过，不会再发一次。
+#[test]
+fn 铁砧里换了东西名字还在() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "anvil", &[]);
+    r.g.inv.items[0] = st("iron_pickaxe", 1);
+    r.open(A, Menu::Anvil(AT));
+    let num = |r: &Room, s: SlotRef| r.g.menu.slots.iter().position(|&t| t == s).expect("铁砧有这一格") as i16;
+    let (bag, cell) = (num(&r, SlotRef::Inv(0)), num(&r, SlotRef::Craft(0)));
+    [bag, cell].map(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+    r.send(A, ServerboundRenameItem { name: "老伙计".into() });
+    [cell, cell].map(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+    r.pump();
+    assert_eq!(r.g.inv.craft[0], st("iron_pickaxe", 1), "前提：又放回去了");
+    assert_eq!(r.g.menu.name, "老伙计");
+    assert_eq!(r.g.menu.result.map(|s| sim::item::title_text(s.title)), Some("老伙计"));
     r.stays();
 }
 
