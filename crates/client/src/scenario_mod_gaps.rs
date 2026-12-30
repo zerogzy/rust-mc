@@ -287,6 +287,8 @@ fn 工具箱() {
         let yi = g.join(Someone::new(sim::commands::Me::new("乙", 1), sim::player::GameMode::Survival));
         let other = Stack::named("apple", 2).unwrap();
         g.as_player(yi, |g| {
+            // 站到一边：默认落下来的地方可能正好在 Alice 的准星前面，下面那一下右键就点到乙身上
+            g.place(feet.as_dvec3() - DVec3::X * 12.0, 0.0, 0.0);
             g.inv.items[0] = Some(full(g, other));
             assert!(g.open_toolbox(Some(0), &mut crate::testkit::Flat::default()));
         });
