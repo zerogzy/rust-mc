@@ -1,0 +1,42 @@
+# 没做的
+
+前两节是给以后的引擎变更的清单：引擎没有回调，桥接不了。「拿来做什么」说的是模组通常的用法，不是在哪个 jar 里查到的；查到了的写明 jar。
+
+## 引擎没有的回调
+
+| Java | 拿来做什么 |
+|---|---|
+| 方块 `attack` | 左键点一下就有反应的方块（音符盒、龙蛋那种） |
+| 方块 `skipRendering` | 同种方块贴着时不画中间的面（玻璃、冰） |
+| 物品 `inventoryTick` | 放在身上每刻起作用的：磁铁、充电的工具、护符 |
+| 物品 `hurtEnemy`、`postHurtEnemy` | 武器打中时加效果、扣耐久 |
+| 物品 `mineBlock` | 工具挖完方块扣耐久、连锁挖掘 |
+| 物品 `getDestroySpeed`、`isCorrectToolForDrops` | 自己写的工具挖得多快、掉不掉东西 |
+| 物品 `canAttackBlock`、`canDestroyBlock` | 创造模式拿着剑不拆方块 |
+| 物品 `isFoil` | 不带附魔也发光 |
+| 物品 `isBarVisible`、`getBarWidth`、`getBarColor` | 图标下面的电量、容量条 |
+| 物品 `getUseAnimation` | 按住时的姿势：拉弓、举盾、举矛 |
+| 物品 `onCraftedBy` | 合成时写进数据、给成就 |
+| 生物 `getBreedOffspring`、`canMate` | 生下来的是哪种、随父母的花色 |
+| 生物 `getBaseExperienceReward` | 打死给多少经验 |
+| 生物 `die`、`dropCustomDeathLoot` | 死时放东西、掉装备 |
+| 生物 `hurtServer` | 免疫、反击、按伤害的数改；引擎分成三段，不带数 |
+| 生物 `checkDespawn`、`removeWhenFarAway` | 离远了消不消失 |
+| 生物 `getAmbientSoundInterval` | 多久叫一次 |
+| `RightClickBlock` 的 `setUseBlock`、`setUseItem` | 只拦方块的反应、照样用手里的物品，或者反过来 |
+| 跨模组的 `receiveCanceled` | 别的模组取消了的事件也要收到（统计、保护类模组） |
+
+## 引擎的回调给得比原版少
+
+- `canBeReplaced`：没有位置、点的面和点到的地方。
+- `stepOn`、`fallOn`：只有玩家，生物踩上去、摔上去不调；`stepOn` 里读不到世界；`fallOn` 不调 `super` 免不了摔伤，引擎已经按另一处算过了。
+- `playerWillDestroy`、`getSignal`、`getDirectSignal`：门、活板门、栅栏、栅栏门、楼梯、台阶、墙、铁栏杆的子类引擎不调；`playerWillDestroy` 返回的状态不用。
+- `animateTick`：里面读不到世界。
+- `onUseTick`：不能改方块。
+- `mobInteract`：手里的物品只有名字，没有组件和数量。
+
+## 和原版不一样的先后
+
+- 按住使用用满了，`finishUsingItem` 比原版晚一刻。
+- 生物的 `tick` 里写在 `super.tick()` 前面的代码，在移动以后才跑。
+- `getVoicePitch`、`playStepSound` 只在注册时问一次，随生物的样子变的不起作用。
