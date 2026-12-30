@@ -12,6 +12,7 @@
 - 狗打死的不算主人打死的；玩家打过以后又被别的生物打的，玩家那 100 刻的功劳没了（`LivingEntity.resolvePlayerResponsibleForDamage`）。所以少掉稀有物品和装备。
 - 进度触发器 `bee_nest_destroyed` 没有触发过，搬蜂巢拿不到「举巢搬迁」。
 - 概率大于 1 的装备（捡来的）26.3 不要求玩家打死、不随机磨损。
+- `/summon`、`/data` 写的 `drop_chances` 不认（`Mob.readAdditionalSaveData`），这样召唤的装备还按 8.5% 掉。
 - `/damage … by <箭> from <人>` 不记直接碰到的是箭，火焰附加会当成人手里的剑打的。
 - 万圣节僵尸、骷髅头上的南瓜。
 - 下界里没有精准采集挖冰也会留下水；26.3 `IceBlock.playerDestroy` 在水会蒸发的维度什么也不留。
