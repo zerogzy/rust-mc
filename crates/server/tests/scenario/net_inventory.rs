@@ -904,7 +904,7 @@ fn 铁砧里换了东西名字还在() {
     r.pump();
     assert_eq!(r.g.inv.craft[0], st("iron_pickaxe", 1), "前提：又放回去了");
     assert_eq!(r.g.menu.name, "老伙计");
-    assert_eq!(r.g.menu.result.as_ref().map(|s| s.title.as_str()), Some("老伙计"));
+    assert_eq!(r.g.menu.result.as_ref().map(|s| s.title().as_str()), Some("老伙计"));
     r.stays();
 }
 

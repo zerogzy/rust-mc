@@ -202,10 +202,10 @@ mod tests {
     #[test]
     fn only_what_carries_the_component() {
         let (plain, food) = (Stack::named("stick", 1).unwrap(), Stack::named("bread", 1).unwrap());
-        let with = |s: Stack| Stack { comps: crate::components::load(r#"{"minecraft:blocks_attacks":{}}"#), ..s };
+        let with = |s: Stack| s.with_comps(crate::components::load(r#"{"minecraft:blocks_attacks":{}}"#));
         assert!(!raises(&plain) && raises(&with(plain)));
         assert!(!raises(&food) && !raises(&with(food)), "能吃的还是吃");
-        let also = |more: &str| Stack { comps: crate::components::load(&format!(r#"{{"minecraft:blocks_attacks":{{}},{more}}}"#)), ..plain };
+        let also = |more: &str| plain.with_comps(crate::components::load(&format!(r#"{{"minecraft:blocks_attacks":{{}},{more}}}"#)));
         assert!(!raises(&also(r#""minecraft:consumable":{}"#)), "带 consumable 的也是吃");
         assert!(!raises(&also(r#""minecraft:equippable":{"slot":"head"}"#)), "能穿的先穿");
         assert!(raises(&also(r#""minecraft:equippable":{"slot":"offhand","swappable":false}"#)), "右键不能换的照样举");

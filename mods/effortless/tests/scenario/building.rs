@@ -128,7 +128,7 @@ fn 挖一片时工具照自己的掉耐久() {
     let cell = |i| FROM + IVec3::X * i;
     for (comps, each) in [("", 1), (r#"{"minecraft:tool":{rules:[],damage_per_block:5}}"#, 5)] {
         let mut r = Rig::server(GameMode::Survival);
-        r.items.slots[0] = Some(modapi::Stack { comps: modtest::sim::components::load(comps), ..modtest::stack("iron_pickaxe", 1) });
+        r.items.slots[0] = Some(modtest::stack("iron_pickaxe", 1).with_comps(modtest::sim::components::load(comps)));
         for (i, b) in ["stone", "stone", "torch"].into_iter().enumerate() {
             r.g.world.set(cell(i as i32), modtest::block(b));
         }

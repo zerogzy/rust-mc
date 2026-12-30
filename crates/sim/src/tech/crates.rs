@@ -199,7 +199,7 @@ impl Edits<'_> {
         } else {
             0
         };
-        Some(vec![Stack { tag, title, ..item }])
+        Some(vec![Stack { tag, ..item }.with_title(title)])
     }
 
     /// 放下：物品里的东西装回来（RandomizableContainerBlockEntity 读 CONTAINER），没封。
@@ -207,7 +207,7 @@ impl Edits<'_> {
         let items = contents(&self.lv.packs, &s);
         let be = self.entity(p);
         be.items = items;
-        be.title = s.title.clone();
+        be.title = s.title().clone();
     }
 
     // ---------------- 货架 ----------------

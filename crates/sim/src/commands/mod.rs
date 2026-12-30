@@ -434,7 +434,7 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
 
 /// 反馈里的一叠东西（`ItemStack.getDisplayName`）：方括号括着，稀有度的颜色，起过名的斜着。
 pub(crate) fn display_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
-    let italic = crate::text::Style { italic: (!s.title.is_empty()).then_some(true), ..Default::default() };
+    let italic = crate::text::Style { italic: (!s.title().is_empty()).then_some(true), ..Default::default() };
     stack_name(host, s).styled(italic).bracketed().tinted(Some(crate::components::rarity(s).color() & 0xFF_FFFF))
 }
 

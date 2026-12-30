@@ -54,7 +54,7 @@ impl BlockEntityData for JavaData {
 }
 
 pub fn numbers(s: &Slot) -> [i32; PER_SLOT] {
-    s.clone().map_or([-1, 0, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, s.title.number() as i32, s.comps.number() as i32])
+    s.clone().map_or([-1, 0, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, s.title().number() as i32, s.comps().number() as i32])
 }
 
 /// 反过来；物品编号不存在时报错，数量夹在 1..=255。
@@ -65,7 +65,8 @@ pub fn stack(n: &[i32]) -> Result<Slot, String> {
     }
     item(id)?;
     let damage = damage.clamp(0, u16::MAX as i32) as u16;
-    Ok(Some(Stack { id: id as BlockId, count: count.min(255) as u8, damage, tag: tag as u32, title: Name::of_number(title as u32), comps: Comps::of_number(comps as u32) }))
+    let s = Stack { damage, tag: tag as u32, ..Stack::new(id as BlockId, count.min(255) as u8) };
+    Ok(Some(s.with_title(Name::of_number(title as u32)).with_comps(Comps::of_number(comps as u32))))
 }
 
 // ---------------- 引擎 → Java ----------------

@@ -449,7 +449,7 @@ mod tests {
             Show::Crash { wood: vec![(a, id), (b, id)], leaves: vec![(b, id)] },
             Show::Trail { pos: a, vel: b },
             Show::Firework { pos: a, vel: b, firework },
-            Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
+            Show::Flushed { pos: a, stack: Stack { damage: 6, tag: 7, ..Stack::new(item, 5) }.with_title(title).with_comps(comps) },
             Show::Ext(Fx::Dust { pos: a, v: b, id, at }),
             Show::Ext(Fx::EndRod { pos: a, v: b }),
             Show::Ext(Fx::Destroy(at, id)),

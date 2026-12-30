@@ -16,7 +16,7 @@ use world::{AIR, STONE, reg};
 
 /// 叫 `name` 的 `color` 色旗帜；空的是没起名。
 fn named(color: &str, name: &str) -> Stack {
-    Stack { title: Name::new(name), ..stack(&format!("{color}_banner"), 1) }
+    stack(&format!("{color}_banner"), 1).with_title(Name::new(name))
 }
 
 /// 新建一张中心在 (x, z) 那一片的地图，返回编号。

@@ -358,7 +358,7 @@ impl Screen {
             // AnvilScreen.onNameChanged：空着的不发；没起过名的和原来的名字一样就算没起
             if let Some(s) = s {
                 let mut name = self.name.text();
-                if s.title.is_empty() && name == self.plain {
+                if s.title().is_empty() && name == self.plain {
                     name.clear();
                 }
                 self.rename(p, name);
@@ -770,7 +770,7 @@ impl Screen {
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
             // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`）：带组件的（附魔书）和按内容起名字的（药水）在这里看它的每一行
-            let lines = |s: &Stack| (!s.comps.is_empty() || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
+            let lines = |s: &Stack| (!s.comps().is_empty() || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
             self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
@@ -1778,13 +1778,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let own = sim::components::name(s, &words);
     let color = gui.name_color(s);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
-    let mut lines = vec![(if s.title.is_empty() { name } else { format!("§o{name}") }, color)];
+    let mut lines = vec![(if s.title().is_empty() { name } else { format!("§o{name}") }, color)];
     // SurveyResultItem.getName：金色
-    if s.name() == "survey_result" && s.title.is_empty() {
+    if s.name() == "survey_result" && s.title().is_empty() {
         lines[0].1 = 0xFFFF_AA00;
     }
     // ProjectorItem.getName：金色；选了多方块是“投影仪：名字”
-    if s.name() == "projector" && s.title.is_empty() {
+    if s.name() == "projector" && s.title().is_empty() {
         if let Some(n) = crate::projector::name(gui, s) {
             lines[0].0 = n;
         }
@@ -2349,7 +2349,7 @@ mod tests {
         };
         for (hide, more) in [(true, false), (false, true)] {
             let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{{hide_tooltip:{hide}}}}}"));
-            game.inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
+            game.inv.items[0] = Stack::named("stone", 1).map(|s| s.with_comps(comps));
             verts(&game, true);
             let (over, beside) = (verts(&game, true), verts(&game, false));
             assert_eq!(over > beside, more, "hide_tooltip:{hide}：指着它 {over}，指着旁边 {beside}");
@@ -2364,7 +2364,7 @@ mod tests {
         for (display, hidden) in [("{hide_tooltip:true}", true), ("{hide_tooltip:false}", false), (r#"{hidden_components:["lore"]}"#, false)] {
             let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{display}}}"));
             assert!(!comps.is_empty(), "前提：{display} 读得懂");
-            inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
+            inv.items[0] = Stack::named("stone", 1).map(|s| s.with_comps(comps));
             assert_eq!(sc.untold(&inv, i), hidden, "{display}");
         }
         inv.items[0] = None;
@@ -2376,7 +2376,7 @@ mod tests {
         let pick = Stack::named("iron_pickaxe", 1).unwrap();
         assert_eq!(forge(Some(pick.clone()), None, "铁镐", "铁镐").0, None); // 没改
         let named = forge(Some(pick.clone()), None, "老伙计", "铁镐").0.unwrap();
-        assert_eq!(named.title.as_str(), "老伙计");
+        assert_eq!(named.title().as_str(), "老伙计");
         assert_eq!(forge(Some(named.clone()), None, "老伙计", "铁镐").0, None);
         assert_eq!(forge(Some(named), None, "", "铁镐").0, Some(pick.clone())); // 清空 = 去掉名字
         let worn = Stack { damage: 200, ..pick.clone() };

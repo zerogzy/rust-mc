@@ -131,7 +131,7 @@ impl Edits<'_> {
         let s = Stack::named("toolbox", 1)?;
         let (items, title) = self.lv.entities.get_mut(&p).map_or_else(Default::default, |b| (std::mem::take(&mut b.items), b.title.clone()));
         let tag = self.lv.pack(items);
-        Some(Stack { tag, title, ..s })
+        Some(Stack { tag, ..s }.with_title(title))
     }
 
     pub(crate) fn toolbox_drop(&mut self, p: IVec3) -> Option<Vec<Stack>> {
@@ -143,7 +143,7 @@ impl Edits<'_> {
         let items = contents(&self.lv.packs, &s);
         let be = self.entity(p);
         be.items = items;
-        be.title = s.title.clone();
+        be.title = s.title().clone();
     }
 
     /// ToolboxItem.useOn 潜行：点的那格能替换就放那格，不然放旁边（不看有没有挡着人，setBlockAndUpdate）；

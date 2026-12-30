@@ -176,7 +176,7 @@ const DATA: &str = "minecraft:custom_data";
 const IMAGE: &str = "refurbished_furniture:door_mat";
 
 fn read(s: &Stack, key: &str) -> Option<String> {
-    match patch(&s.comps).get(DATA)?.as_ref()?.as_compound()?.get(key)? {
+    match patch(s.comps()).get(DATA)?.as_ref()?.as_compound()?.get(key)? {
         Nbt::String(v) => Some(v.clone()),
         _ => None,
     }
@@ -184,7 +184,7 @@ fn read(s: &Stack, key: &str) -> Option<String> {
 
 /// 写在物品上；`custom_data` 里别人的不动。
 fn write(s: &mut Stack, key: &str, value: String) {
-    let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut data = patch(s.comps()).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     data.insert(key.into(), Nbt::String(value));
     let more: Patch = [(DATA.to_string(), Some(Nbt::Compound(data)))].into();
     apply(s, &more);

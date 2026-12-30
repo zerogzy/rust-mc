@@ -136,12 +136,12 @@ fn next_tier_keeps_everything() {
     let mut old = with_colors(own("backpack").unwrap(), [RED, YELLOW]);
     let store = Store::default();
     let i = store.lock().pack_of(&mut old).unwrap();
-    old.title = sim::item::Name::new("七");
+    old.set_title(sim::item::Name::new("七"));
     let c = st("copper_ingot", 1);
     let made = sim::rules::rules().craft(&[c.clone(), c.clone(), c.clone(), c.clone(), Some(old.clone()), c.clone(), c.clone(), c.clone(), c], 3).expect("合得出铜背包");
     assert_eq!(made.id, own("copper_backpack").unwrap().id);
-    assert_eq!((made.title.clone(), colors(&made), made.tag), (old.title, [RED, YELLOW], old.tag));
-    assert_eq!(made.title.as_str(), "七");
+    assert_eq!((made.title(), colors(&made), made.tag), (old.title(), [RED, YELLOW], old.tag));
+    assert_eq!(made.title().as_str(), "七");
     assert_eq!(store.lock().pack_of(&mut { made }), Some(i), "还是同一份内容");
 }
 

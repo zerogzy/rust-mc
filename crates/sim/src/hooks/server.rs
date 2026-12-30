@@ -235,13 +235,13 @@ pub fn set_stack_codec(c: StackCodec) {
 }
 
 const PLAIN: StackCodec = (
-    |s| Some(serde_json::json!({ "id": s.name(), "count": s.count, "damage": s.damage, "tag": s.tag, "title": s.title.as_str(), "components": crate::components::save(&s.comps) })),
+    |s| Some(serde_json::json!({ "id": s.name(), "count": s.count, "damage": s.damage, "tag": s.tag, "title": s.title().as_str(), "components": crate::components::save(s.comps()) })),
     |v| {
         let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0);
         let mut s = Stack::named(v.get("id")?.as_str()?, u8::try_from(n("count")).ok().filter(|n| *n > 0)?)?;
         (s.damage, s.tag) = (n("damage") as u16, n("tag") as u32);
-        s.title = crate::item::Name::new(v.get("title").and_then(|t| t.as_str()).unwrap_or(""));
-        s.comps = crate::components::load(v.get("components").and_then(|t| t.as_str()).unwrap_or(""));
+        s.set_title(crate::item::Name::new(v.get("title").and_then(|t| t.as_str()).unwrap_or("")));
+        s.set_comps(crate::components::load(v.get("components").and_then(|t| t.as_str()).unwrap_or("")));
         Some(s)
     },
 );

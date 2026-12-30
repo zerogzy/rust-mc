@@ -141,11 +141,11 @@ pub fn plain(s: &Stack) -> ItemStack {
             Ok(())
         });
     }
-    if !s.title.is_empty() {
-        put(out_, n.title, |o| o.write_utf_max(s.title.as_str(), MAX_TEXT));
+    if !s.title().is_empty() {
+        put(out_, n.title, |o| o.write_utf_max(s.title().as_str(), MAX_TEXT));
     }
-    if !s.comps.is_empty() {
-        put(out_, n.patch, |o| o.write_utf_max(&components::save(&s.comps), MAX_TEXT));
+    if !s.comps().is_empty() {
+        put(out_, n.patch, |o| o.write_utf_max(&components::save(s.comps()), MAX_TEXT));
     }
     if s.tag == 0 {
         return out;
@@ -245,13 +245,13 @@ fn one(i: &ItemStack, mut extra: Option<Extra>, keep: bool) -> Result<Stack, Cod
             x if x == n.title => {
                 let text = r.read_str(MAX_TEXT)?;
                 if keep {
-                    s.title = Name::new(text);
+                    s.set_title(Name::new(text));
                 }
             }
             x if x == n.patch => {
                 let text = r.read_str(MAX_TEXT)?;
                 let patch = if keep { components::try_load(text, MAX_TEXT) } else { components::readable(text, MAX_TEXT).then(Default::default) };
-                s.comps = patch.ok_or_else(|| bad("组件补丁读不懂，或者太长"))?;
+                s.set_comps(patch.ok_or_else(|| bad("组件补丁读不懂，或者太长"))?);
             }
             x if x == n.firework && kind == TagKind::Firework => {
                 let f = read_firework(r)?;
@@ -323,8 +323,8 @@ mod tests {
         let star = Burst { shape: 2, colors: vec![0xFF0000, 0x00FF00], fade: vec![0xFF], trail: true, twinkle: false };
         vec![
             Stack { count: 64, ..named("stone") },
-            Stack { damage: 300, title: Name::new("老伙计"), ..named("diamond_pickaxe") },
-            Stack { comps: components::load("{\"minecraft:max_stack_size\":7}"), ..named("stick") },
+            Stack { damage: 300, ..named("diamond_pickaxe") }.with_title(Name::new("老伙计")),
+            named("stick").with_comps(components::load("{\"minecraft:max_stack_size\":7}")),
             named("firework_rocket").with_firework(&Firework { flight: 3, bursts: vec![star; 2] }),
             named("energy_tablet").with_tech(ItemData::Joules(1234)),
             Stack { tag: 41, ..named("filled_map") },
@@ -377,7 +377,7 @@ mod tests {
         for s in samples() {
             let got = decode(&write(&s, &lv), false).unwrap().stack.unwrap();
             let tag = if kind(&s) == TagKind::Number { s.tag } else { 0 };
-            assert_eq!(got, Stack { title: Default::default(), comps: Default::default(), tag, ..s }, "{}", s.name());
+            assert_eq!(got, Stack { tag, ..s }.with_title(Default::default()).with_comps(Default::default()), "{}", s.name());
         }
     }
 

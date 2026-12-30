@@ -218,7 +218,7 @@ impl Game {
         }
         let items = toolbox::contents(&self.lv.packs, &s);
         let at = toolbox::hand(self.id);
-        self.lv.entities.insert(at, BlockEntity { items, title: s.title, ..Default::default() });
+        self.lv.entities.insert(at, BlockEntity { items, title: s.title().clone(), ..Default::default() });
         self.open_menu(Menu::Device(at), id, w);
         (self.menu.viewed, self.menu.hand, self.menu.held) = (false, slot, Some(self.inv.selected));
         true

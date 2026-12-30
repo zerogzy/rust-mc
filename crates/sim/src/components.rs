@@ -316,7 +316,7 @@ pub fn get(s: &Stack, key: &str) -> Option<Tag> {
         "minecraft:custom_name" => return custom_name(s),
         _ => {}
     }
-    match patch(&s.comps).get(key) {
+    match patch(s.comps()).get(key) {
         Some(v) => v.clone(),
         None => default_of(s.id, key),
     }
@@ -324,11 +324,11 @@ pub fn get(s: &Stack, key: &str) -> Option<Tag> {
 
 /// 起的名字：纯文字以 `title` 为准（铁砧改的是它），文字没变时用补丁里带颜色的那份。
 fn custom_name(s: &Stack) -> Option<Tag> {
-    if s.title.is_empty() {
+    if s.title().is_empty() {
         return None;
     }
-    let text = s.title.as_str();
-    let rich = patch(&s.comps).get("minecraft:custom_name").and_then(Option::as_ref);
+    let text = s.title().as_str();
+    let rich = patch(s.comps()).get("minecraft:custom_name").and_then(Option::as_ref);
     Some(rich.filter(|t| plain(t) == text).cloned().unwrap_or_else(|| Tag::String(text.to_string())))
 }
 
@@ -367,24 +367,24 @@ pub fn show(t: &Tag, tr: &dyn Fn(&str, &[String]) -> String) -> (String, Option<
 pub fn name_text(s: &Stack) -> Option<crate::text::Text> {
     use crate::text::Text;
     let by_item = || crate::item_behavior::name(s).map(Text::key);
-    if s.title.is_empty() && s.comps.is_empty() {
+    if s.title().is_empty() && s.comps().is_empty() {
         return by_item();
     }
     if let Some(t) = custom_name(s) {
         return Some(Text::of_tag(&t));
     }
-    let own = patch(&s.comps);
+    let own = patch(s.comps());
     let title = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?));
     title.map(Text::from).or_else(by_item).or_else(|| own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, Text::of_tag)))
 }
 
 /// 去掉玩家起的名字的样子，别的不变（铁砧比「改没改名」用）。
 pub fn unnamed(s: &Stack) -> Stack {
-    let mut s = Stack { title: Name::default(), ..s.clone() };
-    if patch(&s.comps).contains_key("minecraft:custom_name") {
-        let mut p = patch(&s.comps).clone();
+    let mut s = s.clone().with_title(Name::default());
+    if patch(s.comps()).contains_key("minecraft:custom_name") {
+        let mut p = patch(s.comps()).clone();
         p.remove("minecraft:custom_name");
-        s.comps = Comps::new(p);
+        s.set_comps(Comps::new(p));
     }
     s
 }
@@ -400,7 +400,7 @@ pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String
     if let Some(t) = custom_name(s) {
         return Some(show(&t, tr));
     }
-    let own = patch(&s.comps);
+    let own = patch(s.comps());
     if let Some(t) = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?)) {
         return Some((t.to_string(), None));
     }
@@ -413,7 +413,7 @@ pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String
 
 /// 照 `ItemStack.applyComponents` 把 `more` 加到物品上。和默认一样的不留在补丁里。
 pub fn apply(s: &mut Stack, more: &Patch) {
-    let mut now = patch(&s.comps).clone();
+    let mut now = patch(s.comps()).clone();
     for (k, v) in more {
         match (k.as_str(), v) {
             ("minecraft:damage", Some(v)) => {
@@ -423,7 +423,7 @@ pub fn apply(s: &mut Stack, more: &Patch) {
             }
             ("minecraft:damage", None) => s.damage = 0,
             ("minecraft:custom_name", v) => {
-                s.title = v.as_ref().map_or(Name::default(), |t| Name::new(&plain(t)));
+                s.set_title(v.as_ref().map_or(Name::default(), |t| Name::new(&plain(t))));
                 now.remove(k);
                 // 纯文字的 `title` 里已经有了；去掉名字就是没有名字
                 if let Some(t) = v.as_ref().filter(|t| !matches!(t, Tag::String(_))) {
@@ -445,12 +445,12 @@ pub fn apply(s: &mut Stack, more: &Patch) {
             now.insert(k.clone(), v.clone());
         }
     }
-    s.comps = Comps::new(now);
+    s.set_comps(Comps::new(now));
 }
 
 /// 物品身上和默认不一样的全部组件（`ItemStack.getComponentsPatch`），耐久和名字也在里面。
 pub fn of_stack(s: &Stack) -> Patch {
-    let mut p = patch(&s.comps).clone();
+    let mut p = patch(s.comps()).clone();
     if s.damage > 0 {
         p.insert("minecraft:damage".into(), Some(Tag::Int(s.damage as i32)));
     }
@@ -465,7 +465,7 @@ pub fn of_stack(s: &Stack) -> Patch {
 pub fn rarity(s: &Stack) -> Rarity {
     const KEY: &str = "minecraft:rarity";
     let own = reg().item_of(s.id).map_or(Rarity::Common, |i| i.rarity);
-    let base = if own != Rarity::Common && !patch(&s.comps).contains_key(KEY) {
+    let base = if own != Rarity::Common && !patch(s.comps()).contains_key(KEY) {
         own
     } else {
         match get(s, KEY).as_ref().and_then(Tag::as_str) {
@@ -498,7 +498,7 @@ pub(crate) fn shown(s: &Stack, component: &str) -> bool {
 /// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度。附魔的在这几行前面，见 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
-    if !s.comps.is_empty()
+    if !s.comps().is_empty()
         && shown(s, "minecraft:lore")
         && let Some(Tag::List(l)) = get(s, "minecraft:lore")
     {
@@ -510,7 +510,7 @@ pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> Strin
         }
     }
     out.extend(crate::item_modifiers::lines(s, base_speed, tr).into_iter().map(|(text, color)| (text, color, false)));
-    if entry(&s.comps).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
+    if entry(s.comps()).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
     }
     out
@@ -622,13 +622,13 @@ mod tests {
     fn patches_are_interned_without_defaults() {
         let (mut a, mut b) = (stack("stone"), stack("stone"));
         set(&mut a, "max_stack_size", Some(Tag::Int(64)));
-        assert_eq!(a.comps, Comps::default());
+        assert_eq!(*a.comps(), Comps::default());
         set(&mut a, "rarity", Some(Tag::String("epic".into())));
         assert!(!a.same(&b));
         set(&mut b, "rarity", Some(Tag::String("epic".into())));
         assert!(a.same(&b));
         set(&mut a, "rarity", Some(Tag::String("common".into())));
-        assert_eq!(a.comps, Comps::default());
+        assert_eq!(*a.comps(), Comps::default());
     }
 
     #[test]
@@ -656,11 +656,11 @@ mod tests {
         let rich = Tag::Compound(Compound::from([("text".into(), Tag::String("x".into())), ("color".into(), Tag::String("red".into()))]));
         let mut s = stack("stone");
         set(&mut s, "custom_name", Some(rich.clone()));
-        assert_eq!((s.title.as_str(), get(&s, "minecraft:custom_name")), ("x", Some(rich)));
-        s.title = Name::new("y");
+        assert_eq!((s.title().as_str(), get(&s, "minecraft:custom_name")), ("x", Some(rich)));
+        s.set_title(Name::new("y"));
         assert_eq!(get(&s, "minecraft:custom_name"), Some(Tag::String("y".into())));
         set(&mut s, "custom_name", None);
-        assert_eq!((s.title, s.comps), (Name::default(), Comps::default()));
+        assert_eq!((s.title(), s.comps()), (&Name::default(), &Comps::default()));
     }
 
     /// 导出的默认值和引擎自己的堆叠数、耐久对得上，不然条件和实际不一致。

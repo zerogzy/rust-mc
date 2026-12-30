@@ -92,7 +92,7 @@ mod tests {
     #[test]
     fn a_new_offhand_piece_is_heard() {
         let mut held = Stack::named("diamond_pickaxe", 1).unwrap();
-        held.comps = sim::components::load(r#"{"minecraft:equippable":{"slot":"offhand","swappable":false}}"#);
+        held.set_comps(sim::components::load(r#"{"minecraft:equippable":{"slot":"offhand","swappable":false}}"#));
         let (mut g, mut inv, mut p) = (Gear::default(), Inventory::default(), sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival));
         let mut heard = |inv: &Inventory, n: u32| {
             p.sounds.clear();

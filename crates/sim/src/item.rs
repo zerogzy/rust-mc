@@ -16,10 +16,16 @@ pub struct Stack {
     /// 看是什么东西：潜影盒 = 里面装的（Level::packs 的编号），已填地图 = 哪张地图（Level::maps 的编号），
     /// 烟花 = 配方（用 [`Stack::firework`]），科技物品 = 带的数据（用 [`Stack::tech`]）。0 = 没有。
     pub tag: u32,
-    /// 铁砧起的名字。
-    pub title: Name,
+    /// 名字、组件。用方法读写（[`Stack::title`]、[`Stack::comps`]），要整份搬时才直接用它。
+    pub data: Data,
+}
+
+/// 物品带的数据（openspec 变更 item-data-ownership，design.md D1）：默认是没有。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Data {
+    title: Name,
     /// 和默认不一样的组件（openspec 变更 commands-items design.md D1）。
-    pub comps: Comps,
+    comps: Comps,
 }
 
 /// 铁砧起的名字；默认是没起名。
@@ -200,7 +206,35 @@ pub fn name(id: BlockId) -> &'static str {
 
 impl Stack {
     pub fn new(id: BlockId, count: u8) -> Self {
-        Self { id, count, damage: 0, tag: 0, title: Name::default(), comps: Comps::default() }
+        Self { id, count, damage: 0, tag: 0, data: Data::default() }
+    }
+
+    /// 铁砧起的名字。
+    pub fn title(&self) -> &Name {
+        &self.data.title
+    }
+
+    pub fn set_title(&mut self, t: Name) {
+        self.data.title = t;
+    }
+
+    pub fn with_title(mut self, t: Name) -> Self {
+        self.set_title(t);
+        self
+    }
+
+    /// 和默认不一样的组件。
+    pub fn comps(&self) -> &Comps {
+        &self.data.comps
+    }
+
+    pub fn set_comps(&mut self, c: Comps) {
+        self.data.comps = c;
+    }
+
+    pub fn with_comps(mut self, c: Comps) -> Self {
+        self.set_comps(c);
+        self
     }
 
     /// 烟花、烟火之星的配方；没写的是最普通的。别的物品不要问，它们的 `tag` 是别的意思。
@@ -245,7 +279,7 @@ impl Stack {
 
     /// 能不能叠在一起。
     pub fn same(&self, o: &Stack) -> bool {
-        self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.title == o.title && self.comps == o.comps
+        self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.data == o.data
     }
 
     pub fn name(&self) -> &'static str {
@@ -253,12 +287,12 @@ impl Stack {
     }
 
     pub fn max(&self) -> u8 {
-        crate::components::max_stack(&self.comps).unwrap_or_else(|| max_stack(self.id))
+        crate::components::max_stack(self.comps()).unwrap_or_else(|| max_stack(self.id))
     }
 
     /// 耐久，0 = 用不坏。
     pub fn durability(&self) -> u16 {
-        crate::components::durability(&self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
+        crate::components::durability(self.comps(), reg().item_of(self.id).map_or(0, |i| i.durability))
     }
 
     /// 掉过耐久（`ItemStack.isDamaged`）：没有耐久的物品不算，有的模组拿 `damage` 记别的东西（酒的等级）。
@@ -359,7 +393,7 @@ pub fn damage_per_block(s: &Stack, id: BlockId) -> u16 {
 
 /// 有这个组件就照它，没写数的是 1；补丁里去掉了的是 0。原版物品的默认组件是导出的，别的物品照 `own`。
 fn component_wear(s: &Stack, component: &str, field: &str, own: fn(&world::blocks::Item) -> u8) -> u16 {
-    let patched = crate::components::patch(&s.comps).get(component);
+    let patched = crate::components::patch(s.comps()).get(component);
     match crate::components::get(s, component) {
         Some(v) => v.as_compound().and_then(|c| c.get(field)).map_or(1, |n| n.as_i64().clamp(0, u16::MAX as i64) as u16),
         None if patched.is_some() => 0,
@@ -474,7 +508,7 @@ mod tests {
     #[test]
     fn wear_by_component() {
         let of = |name: &str, comps: &str| {
-            let s = Stack { comps: crate::components::load(comps), ..Stack::named(name, 1).unwrap() };
+            let s = Stack::named(name, 1).unwrap().with_comps(crate::components::load(comps));
             (damage_per_attack(&s), damage_per_block(&s, world::STONE))
         };
         assert_eq!(of("iron_sword", ""), (1, 2));

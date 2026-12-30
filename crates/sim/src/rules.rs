@@ -368,7 +368,7 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
 /// 这一叠能不能当这样原料。写着农夫琐事2 的水瓶（代替原版水瓶的）时，原版的水瓶也算。
 fn takes(want: &Ids, s: &Stack) -> bool {
     // 每个配方的每一格都问，便宜的先问
-    want.contains(&s.id) || !s.comps.is_empty() && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
+    want.contains(&s.id) || !s.comps().is_empty() && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
 }
 
 /// 无序配方逐个配对；原料最多 9 个，简单回溯就够。
@@ -636,7 +636,7 @@ impl Rules {
             let max = a.durability();
             if max > 0 && a.id == b.id && a.count == 1 && b.count == 1 {
                 let left = (max - a.damage) + (max - b.damage) + max / 20;
-                f(Stack { damage: max.saturating_sub(left), title: Default::default(), ..a.clone() });
+                f(Stack { damage: max.saturating_sub(left), ..a.clone() }.with_title(Default::default()));
             }
         }
     }

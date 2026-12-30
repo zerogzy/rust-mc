@@ -334,7 +334,7 @@ mod tests {
         g.mod_hooks = Some(sim::hooks::Hooks::shared_empty());
         for (hide, drawn) in [(true, false), (false, true)] {
             let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{{hide_tooltip:{hide}}}}}"));
-            let stack = sim::item::Stack { comps, ..sim::item::Stack::named("bread", 1).unwrap() };
+            let stack = sim::item::Stack::named("bread", 1).unwrap().with_comps(comps);
             let mut cv = Canvas::new(1.0, g.atlas.white);
             let r = super::super::screen::item_tooltip(&mut g, &mut cv, &stack, &[("Bread".to_string(), 0xFFFF_FFFF)], 100.0, 100.0);
             assert_eq!((r.is_some(), !cv.verts.is_empty()), (drawn, drawn), "hide_tooltip:{hide}");

@@ -120,7 +120,7 @@ fn banner(color: &str, n: usize, count: u8) -> Stack {
 
 /// 叫"家"的白旗，两层：红色苦力怕、黑色边框。
 fn home() -> Stack {
-    Stack { title: Name::new("家"), ..banner("white", 2, 1) }
+    banner("white", 2, 1).with_title(Name::new("家"))
 }
 
 /// 名字和两层都和 [`home`] 一样，组件照原版的写法比。

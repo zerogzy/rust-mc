@@ -472,16 +472,16 @@ fn named_item_keeps_its_name_when_moved() {
     let (s, _l) = shared(MOD);
     let mut g = Play::new(s);
     set(&mut g, P, ours("bin"));
-    let sword = Stack { damage: 7, title: Name::new("小刀"), ..stack("minecraft:iron_sword", 1) };
+    let sword = Stack { damage: 7, ..stack("minecraft:iron_sword", 1) }.with_title(Name::new("小刀"));
     // 没动过的格子也要原样不变，包括名字
-    let other = Stack { title: Name::new("别动"), ..cobble(6) };
+    let other = cobble(6).with_title(Name::new("别动"));
     put(&mut g, P, 0, sword.clone());
     put(&mut g, P, 5, other.clone());
     use_block(&mut g, P, Some(stack("minecraft:diamond", 1)));
     let now = items(&g, P);
     assert_eq!(now, only(9, &[(1, sword), (5, other)]));
     let moved = now[1].clone().expect("第 1 格应有东西");
-    assert_eq!((moved.name(), moved.title.as_str(), moved.damage), ("iron_sword", "小刀", 7));
+    assert_eq!((moved.name(), moved.title().as_str(), moved.damage), ("iron_sword", "小刀", 7));
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 先撒东西再拆方块不会多出来

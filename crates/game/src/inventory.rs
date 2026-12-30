@@ -137,7 +137,7 @@ impl Inventory {
     /// 原版 addAndPickItem（创造模式中键选取）。
     /// 带数据的（电脑的编号、标签）要整个一样才算有（ItemStack.isSameItemSameComponents）。
     pub fn add_and_pick(&mut self, s: Stack) {
-        let same = |x: &Stack| x.id == s.id && x.tag == s.tag && x.title == s.title && x.comps == s.comps;
+        let same = |x: &Stack| x.id == s.id && x.tag == s.tag && x.title() == s.title() && x.comps() == s.comps();
         if let Some(i) = (0..36).find(|&i| self.items[i].clone().is_some_and(|x| same(&x))) {
             if i < 9 {
                 self.selected = i;

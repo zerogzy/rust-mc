@@ -122,7 +122,7 @@ static EMPTY: PotionContents = PotionContents { potion: None, custom_color: None
 impl PotionContents {
     /// 这一叠的药水内容；这种物品没有这个组件（或者被去掉了）是 None。
     pub fn of(s: &Stack) -> Option<&PotionContents> {
-        components::potion(&s.comps).unwrap_or_else(|| components::default_of(s.id, POTION_CONTENTS).map(|_| &EMPTY))
+        components::potion(s.comps()).unwrap_or_else(|| components::default_of(s.id, POTION_CONTENTS).map(|_| &EMPTY))
     }
 
     /// 读组件的值；认不出的部分当成没有（存档里可能是别的模组的药水）。

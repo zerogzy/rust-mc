@@ -411,7 +411,7 @@ fn circuit_table_assembles() {
         e.table_set(m, Some(i.clone()), "门");
     });
     let o = out(&s).expect("有电该出板");
-    assert_eq!(o.title.as_str(), "门");
+    assert_eq!(o.title().as_str(), "门");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(sim::tech::logic::instr_of(&got), Some(&i));
     let be = s.lv.entities.get(&m).unwrap();
@@ -436,7 +436,7 @@ fn circuit_table_edits() {
     });
     let o = s.lv.entities.get(&m).and_then(|b| b.items[TABLE_OUT].clone()).expect("改写不要料");
     assert_eq!(instr_of(&o), Some(&i));
-    assert_eq!(o.title.as_str(), "旧");
+    assert_eq!(o.title().as_str(), "旧");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(instr_of(&got), Some(&i));
     assert!(s.lv.entities.get(&m).unwrap().items[3].is_none(), "旧板用掉");

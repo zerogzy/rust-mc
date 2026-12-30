@@ -47,12 +47,12 @@ fn star() -> Firework {
 
 /// 起过名字的烟火之星：编号有两个，都是运行时登记的。
 fn token() -> Stack {
-    Stack { title: Name::new("老伙计"), ..named("firework_star").with_firework(&star()) }
+    named("firework_star").with_firework(&star()).with_title(Name::new("老伙计"))
 }
 
 /// 是 [`token`] 那颗，只看内容，不看编号。
 fn check_token(s: &Stack) {
-    assert_eq!((s.name(), s.count, s.title.as_str()), ("firework_star", 1, "老伙计"));
+    assert_eq!((s.name(), s.count, s.title().as_str()), ("firework_star", 1, "老伙计"));
     assert_eq!(s.firework(), &star());
 }
 
@@ -63,8 +63,8 @@ fn specials() -> Vec<(Stack, Vec<&'static str>)> {
         (named("firework_star").with_firework(&star()), vec!["firework"]),
         (token(), vec!["title", "firework"]),
         (named("energy_tablet").with_tech(ItemData::Joules(1234)), vec!["tech"]),
-        (Stack { comps: components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#), ..named("stick") }, vec!["patch"]),
-        (Stack { damage: 300, title: Name::new("旧镐"), ..named("diamond_pickaxe") }, vec!["damage", "title"]),
+        (named("stick").with_comps(components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#)), vec!["patch"]),
+        (Stack { damage: 300, ..named("diamond_pickaxe") }.with_title(Name::new("旧镐")), vec!["damage", "title"]),
         (Stack { tag: 41, ..named("filled_map") }, vec!["tag"]),
     ]
 }
@@ -148,7 +148,7 @@ fn 两个进程的表不一样() {
         let (token, fire) = (next(), next());
         check_token(&token);
         assert_eq!((fire.name(), fire.count, fire.firework()), ("firework_rocket", 5, &rocket()));
-        println!("{DONE} {} {} {}", token.tag, token.title.number(), fire.tag);
+        println!("{DONE} {} {} {}", token.tag, token.title().number(), fire.tag);
         return;
     }
 
@@ -163,14 +163,14 @@ fn 两个进程的表不一样() {
     let out = Command::new(std::env::current_exe().expect("找不到测试程序"))
         .args([format!("{module}::两个进程的表不一样").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, hex)
-        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title.number(), fire.tag))
+        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title().number(), fire.tag))
         .output()
         .expect("起不了子进程");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "子进程失败了：\n{stdout}\n{stderr}");
     let (_, rest) = stdout.split_once(DONE).unwrap_or_else(|| panic!("子进程没有真的跑：\n{stdout}\n{stderr}"));
     let theirs: Vec<u32> = rest.lines().next().unwrap_or_default().split_whitespace().map(|n| n.parse().expect("编号")).collect();
-    let ours = [token.tag, token.title.number(), fire.tag];
+    let ours = [token.tag, token.title().number(), fire.tag];
     assert_eq!(theirs.len(), 3, "{rest}");
     for (what, (a, b)) in ["星", "名字", "烟花"].iter().zip(ours.iter().zip(&theirs)) {
         assert_ne!(a, b, "前提：{what} 在两个进程里的编号不一样，否则这个测试什么也没测到");
@@ -194,8 +194,8 @@ fn 每一种内容都到() {
     check_token(&titled);
     assert_eq!((tablet.name(), tablet.tech()), ("energy_tablet", Some(&ItemData::Joules(1234))));
     assert_eq!((stick.name(), stick.max()), ("stick", 7));
-    assert!(matches!(components::patch(&stick.comps).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(&stick.comps));
-    assert_eq!((pickaxe.name(), pickaxe.damage, pickaxe.title.as_str()), ("diamond_pickaxe", 300, "旧镐"));
+    assert!(matches!(components::patch(stick.comps()).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(stick.comps()));
+    assert_eq!((pickaxe.name(), pickaxe.damage, pickaxe.title().as_str()), ("diamond_pickaxe", 300, "旧镐"));
     assert_eq!((map.name(), map.tag), ("filled_map", 41));
 }
 
@@ -220,7 +220,7 @@ fn 同一个进程() {
         let s = Stack::new(it.id, it.max_stack.max(1));
         assert_eq!(sent(&s, &lv).stack, Some(s.clone()), "{}", it.name);
         // 每一种物品都可能磨损、起名字、带补丁
-        let s = Stack { damage: 3, title: Name::new("甲"), comps: components::load(r#"{"minecraft:max_stack_size":7}"#), ..s };
+        let s = Stack { damage: 3, ..s }.with_title(Name::new("甲")).with_comps(components::load(r#"{"minecraft:max_stack_size":7}"#));
         assert_eq!(sent(&s, &lv).stack, Some(s), "{}", it.name);
     }
     for (s, _) in specials() {

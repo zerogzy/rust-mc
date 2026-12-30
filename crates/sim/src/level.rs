@@ -1451,7 +1451,7 @@ impl Edits<'_> {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
             let tag = self.lv.pack(items);
-            return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
+            return reg().item_id(id).map(|i| Stack { tag, ..Stack::new(i, 1) }.with_title(title)).into_iter().collect();
         }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);
@@ -1481,15 +1481,15 @@ impl Edits<'_> {
             out.extend(Stack::named("seed", 1));
         }
         if !title.is_empty() {
-            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.set_title(title.clone()));
         }
         if may_have_type(kind(id))
             && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
             && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
             if let Some(include) = t.ty.drops_components {
-                let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
-                full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                let kept = crate::components::patch(full.comps()).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.set_comps(crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect()));
             }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full.clone() });
         }

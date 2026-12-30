@@ -392,7 +392,7 @@ fn rifle() -> Stack {
         b.load(17);
         b.settle();
     });
-    Stack { title: sim::item::Name::new("老伙计"), ..s }
+    s.with_title(sim::item::Name::new("老伙计"))
 }
 
 // pointblank / 枪的样子跟着物品走 / 存下再读
@@ -417,7 +417,7 @@ fn builds_survive_text_and_the_wire() {
     for d in data().defs.iter().filter(|d| d.gun.is_some()) {
         let mut s = Stack::new(d.id, 1);
         stack::change(&mut s, |b| b.load(1));
-        guns += !s.comps.is_empty() as u32;
+        guns += !s.comps().is_empty() as u32;
         assert_eq!(server::stack::read(&server::stack::write(&s, &lv)).expect("读得出来").stack, Some(s), "{}", d.name);
     }
     assert!(guns > 10, "前提：有枪装上了子弹");
@@ -431,6 +431,6 @@ fn builds_survive_text_and_the_wire() {
     assert_eq!(stack::read("m16a1{no_such_part{|||}|||}"), stack::read("m16a1{|||}"));
     let wrong = sim::components::load(r#"{"minecraft:custom_data":{"pointblank_build":"ak47{||:9||}"}}"#);
     assert!(!wrong.is_empty(), "前提：登记得上");
-    let s = Stack { comps: wrong, ..own("m16a1").unwrap() };
+    let s = own("m16a1").unwrap().with_comps(wrong);
     assert_eq!(stack::build(&s), stack::fresh(s.id));
 }

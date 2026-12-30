@@ -42,7 +42,7 @@ const COLORS: [(&str, u32); 2] = [("main_color", wb::MAIN), ("accent_color", wb:
 
 fn custom(s: &Stack) -> Compound {
     match components::get(s, DATA) {
-        Some(components::Tag::Compound(c)) if !s.comps.is_empty() => c,
+        Some(components::Tag::Compound(c)) if !s.comps().is_empty() => c,
         _ => Compound::new(),
     }
 }
@@ -257,7 +257,7 @@ impl Filter<Stack> {
             1 => origin(s.id) == origin(f.id),
             _ => s.id == f.id,
         };
-        same && (!self.durability || s.damage == f.damage) && (!self.components || (s.tag == f.tag && s.title == f.title))
+        same && (!self.durability || s.damage == f.damage) && (!self.components || (s.tag == f.tag && s.title() == f.title()))
     }
 
     fn tag_match(&self, s: &Stack) -> bool {
@@ -600,7 +600,7 @@ impl Pack<Stack> {
 
     /// 记住的格子只放记住的那种（MemorySettingsCategory.matchesFilter）。
     pub fn slot_accepts(&self, slot: usize, s: &Stack) -> bool {
-        self.memorized(slot).is_none_or(|m| m.id == s.id && (!self.memory_nbt || m.tag == s.tag && m.title == s.title && m.damage == s.damage))
+        self.memorized(slot).is_none_or(|m| m.id == s.id && (!self.memory_nbt || m.tag == s.tag && m.title() == s.title() && m.damage == s.damage))
     }
 
     /// BackpackInventoryHandler.isAllowed：背包里放背包要有递归升级，而且放进去的那个自己不能有递归升级。
@@ -1521,10 +1521,10 @@ mod tests {
         use modapi::building::sim::item::Name;
         install();
         let c = Stack::named("copper_ingot", 1);
-        let b = with_colors(Stack { tag: 7, title: Name::new("二"), ..own("backpack").unwrap() }, [0xB02E26, 0x3C44AA]);
+        let b = with_colors(Stack { tag: 7, ..own("backpack").unwrap() }.with_title(Name::new("二")), [0xB02E26, 0x3C44AA]);
         let grid = [c.clone(), c.clone(), c.clone(), c.clone(), Some(b), c.clone(), c.clone(), c.clone(), c];
         let out = rules().craft(&grid, 3).unwrap();
-        assert_eq!((short(out.id), out.tag, out.title.clone(), colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
+        assert_eq!((short(out.id), out.tag, out.title().clone(), colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
         let s = Stack::named("string", 1);
         let l = Stack::named("leather", 1);
         let grid = [s.clone(), l.clone(), s.clone(), s.clone(), Stack::named("chest", 1), s, l.clone(), l.clone(), l];

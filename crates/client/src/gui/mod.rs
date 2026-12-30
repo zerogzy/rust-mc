@@ -589,7 +589,7 @@ impl Gui {
 
     /// 每游戏刻（Hud.tick 的物品名计时）。
     pub fn tick(&mut self, held: Option<Stack>) {
-        let id = held.map(|s| (s.id, s.title));
+        let id = held.map(|s| (s.id, s.title().clone()));
         match id {
             None => self.tool_timer = 0,
             Some(_) if id != self.last_tool => self.tool_timer = (40.0 * self.look.display_time) as i32,
@@ -794,7 +794,7 @@ impl Gui {
                 let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
                 let color = (alpha << 24) | (self.name_color(&s) & 0xFF_FFFF);
                 self.backdrop(cv, x, y, w, alpha);
-                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, !s.title.is_empty());
+                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, !s.title().is_empty());
             }
         }
     }

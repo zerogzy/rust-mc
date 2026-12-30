@@ -53,11 +53,11 @@ pub fn fresh(id: BlockId) -> Arc<Build> {
 
 /// 物品格子里那件东西的样子；没写、写坏了的当刚做出来的。
 pub fn build(s: &Stack) -> Arc<Build> {
-    if s.comps.is_empty() {
+    if s.comps().is_empty() {
         return fresh(s.id);
     }
-    seen(s.id, s.comps.clone(), || {
-        let data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()?.get(KEY));
+    seen(s.id, s.comps().clone(), || {
+        let data = patch(s.comps()).get(DATA).and_then(|t| t.as_ref()?.as_compound()?.get(KEY));
         let b = if let Some(Tag::String(t)) = data { read(t) } else { None };
         b.filter(|b| b.id == s.id).unwrap_or_else(|| (*fresh(s.id)).clone())
     })
@@ -65,7 +65,7 @@ pub fn build(s: &Stack) -> Arc<Build> {
 
 /// 把样子写到这件东西上；`custom_data` 里别人的不动。
 pub fn put(s: &mut Stack, b: &Build) {
-    let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut data = patch(s.comps()).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     if *fresh(b.id) == *b {
         data.remove(KEY);
     } else {
@@ -390,7 +390,7 @@ mod tests {
         for d in super::super::data::data().defs.iter().filter(|d| d.gun.is_some()) {
             let b = fresh(d.id);
             assert!(b.mode().is_some() && !b.rounds().is_empty(), "{}", d.name);
-            assert!(stack(&b).comps.is_empty());
+            assert!(stack(&b).comps().is_empty());
         }
         let mut b = (*fresh(named("m16a1").unwrap().id)).clone();
         assert_eq!(b.scope, "/");
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!((b.capacity(), b.rounds()), (1, vec!["grenade40mm"]));
         b.load(1);
         let s = stack(&b);
-        assert!(!s.comps.is_empty() && stack(&b).comps == s.comps);
+        assert!(!s.comps().is_empty() && stack(&b).comps() == s.comps());
         assert_eq!(*build(&s), b);
         assert_eq!(read(&write(&b)), Some(b.clone()));
         assert_eq!(b.fire_sound(), Some(("mgl_shoot", 6.0)));
@@ -432,10 +432,10 @@ mod tests {
         apply(&mut s, &data(KEY, &deep));
         assert_eq!(build(&s), fresh(id));
         apply(&mut s, &data("someone", "else"));
-        let old = s.comps.clone();
+        let old = s.comps().clone();
         change(&mut s, |b| b.load(3));
         assert_eq!(build(&s).loaded(), 3);
         change(&mut s, |b| b.load(0));
-        assert_eq!(s.comps, old);
+        assert_eq!(*s.comps(), old);
     }
 }

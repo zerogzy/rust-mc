@@ -519,7 +519,7 @@ fn 铁砧改名每一刻相同() {
     s.left(SlotRef::Craft(0));
     assert_eq!(s.got(SlotRef::Result), None, "前提：没改名就没有结果");
     s.act(Action::RenameItem { name: "老伙计".into() });
-    let named = Some(Stack { title: Name::new("老伙计"), ..st("diamond_pickaxe", 1).unwrap() });
+    let named = Some(st("diamond_pickaxe", 1).unwrap().with_title(Name::new("老伙计")));
     assert_eq!(s.got(SlotRef::Result), named, "当场就有改了名的结果");
     s.tick("改名以后");
     s.left(SlotRef::Result);

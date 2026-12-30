@@ -8,7 +8,7 @@ use world::BlockId;
 
 /// 能当原料的：没用过、没起名、没装东西的（StackedContents.accountSimpleStack）。
 pub fn plain(s: &Stack) -> bool {
-    s.damage == 0 && s.tag == 0 && s.title.is_empty()
+    s.damage == 0 && s.tag == 0 && s.title().is_empty()
 }
 
 /// 每种原料都拿 n 个，够不够；够的话返回每格用哪种（空格子是 None）。

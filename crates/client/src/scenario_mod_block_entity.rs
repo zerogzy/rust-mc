@@ -81,7 +81,7 @@ fn place_bin(g: &mut Game, s: Stack) {
 
 /// 改名为 `零件` 的 `bin`。
 fn named_bin() -> Stack {
-    Stack { title: Name::new("零件"), ..stack(BIN, 1) }
+    stack(BIN, 1).with_title(Name::new("零件"))
 }
 
 /// `P0` 的方块实体自己的数据。

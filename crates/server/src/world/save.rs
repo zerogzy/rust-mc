@@ -164,7 +164,7 @@ pub fn pack(s: Slot) -> Option<Item> {
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: s.title.as_str().into(), firework, tech, components: sim::components::save(&s.comps) }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: s.title().as_str().into(), firework, tech, components: sim::components::save(s.comps()) }
     })
 }
 
@@ -204,7 +204,7 @@ pub fn unpack(i: &Option<Item>) -> Slot {
         return None;
     }
     let id = item_named(&i.id)?;
-    let s = Stack { damage: i.damage as u16, title: sim::item::Name::new(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) };
+    let s = Stack { damage: i.damage as u16, ..Stack::new(id, i.count) }.with_title(sim::item::Name::new(&i.title)).with_comps(sim::components::load(&i.components));
     Some(match (sim::tech::data_from_text(&i.tech), &i.firework) {
         (Some(d), _) => s.with_tech(d),
         // 写了科技数据但读不懂

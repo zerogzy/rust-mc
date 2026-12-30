@@ -119,7 +119,7 @@ impl BlockEntityData for Banner {
     fn load_additional(&mut self, input: &Tag) {
         if let Some(s) = input.get("patterns").and_then(|v| v.as_str()) {
             let mut probe = Stack::new(modapi::AIR, 1);
-            probe.comps = components::load(s);
+            probe.set_comps(components::load(s));
             self.layers = layers(&probe);
         }
         if let Some(s) = input.get("components").and_then(|v| v.as_str()) {
@@ -131,7 +131,7 @@ impl BlockEntityData for Banner {
         if !self.layers.is_empty() {
             let mut probe = Stack::new(modapi::AIR, 1);
             set_layers(&mut probe, &self.layers);
-            output.insert("patterns".into(), components::save(&probe.comps).into());
+            output.insert("patterns".into(), components::save(probe.comps()).into());
         }
         if !self.rest.is_empty() {
             output.insert("components".into(), self.rest.clone().into());
@@ -175,7 +175,7 @@ impl ItemBehaviour for BannerItem {
         components::apply(&mut rest, &Patch::from([(PATTERNS.to_string(), Some(Nbt::List(Vec::new()))), ("minecraft:custom_name".to_string(), None)]));
         c.edits().entity(pos);
         if let Some(b) = c.data::<Banner>(pos) {
-            *b = Banner { layers: layers(stack), rest: components::save(&rest.comps) };
+            *b = Banner { layers: layers(stack), rest: components::save(rest.comps()) };
         }
     }
 
@@ -286,10 +286,10 @@ fn clone_item(state: BlockId, entity: Option<&BlockEntity>) -> Slot {
     let mut s = Stack::new(reg().item_id(state)?, 1);
     let Some(e) = entity else { return Some(s) };
     if let Some(b) = e.extra.get::<Banner>() {
-        s.comps = components::load(&b.rest);
+        s.set_comps(components::load(&b.rest));
         set_layers(&mut s, &b.layers);
     }
-    s.title = e.title.clone();
+    s.set_title(e.title.clone());
     Some(s)
 }
 
