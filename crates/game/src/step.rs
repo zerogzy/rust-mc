@@ -151,6 +151,7 @@ impl Game {
         laps.split("people: hands", &mut since);
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
+        self.settle_beds(w);
         for (id, ..) in &people {
             self.as_player(*id, |g| g.gear_part(w, true));
         }
@@ -225,6 +226,7 @@ impl Game {
         for e in &events {
             self.hands_event(e, w);
         }
+        self.settle_beds(w);
         self.after_hands(w, false);
         (alive, Ticked { events, ran, ..Default::default() })
     }

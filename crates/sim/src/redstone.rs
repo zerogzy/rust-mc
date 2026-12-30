@@ -995,6 +995,16 @@ impl Edits<'_> {
 
     fn hopper_push(&mut self, p: IVec3, f: usize) -> bool {
         let q = p + vec(f);
+        if kind(self.get(q)) == Kind::Composter {
+            for i in 0..5 {
+                let Some(s) = self.entity(p).items[i] else { continue };
+                if self.push_compost(q, opposite(f), &s) {
+                    self.entity(p).items[i] = s.with(s.count - 1);
+                    return true;
+                }
+            }
+            return false;
+        }
         if !self.is_container(q) {
             return self.hopper_into_handler(p, q, opposite(f));
         }
@@ -1074,10 +1084,11 @@ impl Edits<'_> {
         if let Some(h) = self.handler_above(q) {
             return self.hopper_from_handler(p, q, h);
         }
-        if self.pull_compost(p, q) {
-            return true;
-        }
         let above = self.get(q);
+        // 堆肥桶什么等级都算容器，没熟的拿不到东西，也不吸桶里的掉落物
+        if kind(above) == Kind::Composter {
+            return self.pull_compost(p, q);
+        }
         if reg().state(above).flag(flag::COLLISION_FULL) && !reg().tag(above, "does_not_block_hoppers") {
             return false;
         }
@@ -1126,6 +1137,13 @@ impl Edits<'_> {
         let one = Stack { count: 1, ..s };
         let rest = s.with(s.count - 1);
         let q = p + vec(f);
+        if kind(id) == Kind::Dropper && kind(self.get(q)) == Kind::Composter {
+            if self.push_compost(q, opposite(f), &one) {
+                self.entity(p).items[i] = rest;
+                self.analog_changed(p);
+            }
+            return;
+        }
         if kind(id) == Kind::Dropper && self.is_container(q) {
             if self.put_into(q, opposite(f), one).is_none() {
                 self.entity(p).items[i] = rest;
