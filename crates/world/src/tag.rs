@@ -4,11 +4,12 @@
 //!   `id` 去掉 `#` 后要是合法的名字（`ExtraCodecs.TAG_OR_ELEMENT_ID`，没写命名空间的当 `minecraft`）；`replace` 可选、布尔。
 //!   不合格时整个文件解析失败（26.3 `TagLoader.load` 写 "Couldn't read tag list" 跳过这一个文件，同名标签别处的条目照样建）。
 //! - 展开照 26.3 `TagLoader.build`：引用的标签先建；`required: false` 的条目找不到就跳过；必需的条目找不到时整个标签不加载；
-//!   成环的引用当作找不到。
+//!   成环的引用在环上断开一处，断开的那一条当作找不到，断在哪和原版一样（见 [`order`]）。
 
 use crate::id::{MINECRAFT, valid_namespace, valid_path};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 
 /// 标签里的一个条目（26.3 `TagEntry`）：完整 id，或者 `#标签`（`tag` 为真，`id` 是标签的完整 id）。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,62 +89,103 @@ pub fn parse(json: &Value) -> Result<File, String> {
 
 /// 展开全部标签（26.3 `TagLoader.build`）：`builders` 是每个标签合并好的条目，`resolve` 把元素的完整 id 换成成员（找不到是
 /// None）。结果里每个标签是成员列表（按加进去的顺序、不重复），不加载的是 None；不加载的写一条含 `what`、标签名和缺的条目的
-/// 警告。按标签名的顺序展开，结果和 `HashMap` 的遍历顺序无关。
+/// 警告。先后照 [`order`]，结果和 `builders` 的遍历顺序无关。
 pub fn build<K: Copy + PartialEq>(builders: &HashMap<String, Vec<Entry>>, resolve: impl Fn(&str) -> Option<K>, what: &str) -> HashMap<String, Option<Vec<K>>> {
-    let mut built = HashMap::new();
-    let mut names: Vec<&String> = builders.keys().collect();
-    names.sort();
-    for n in names {
-        expand(n, builders, &resolve, what, &mut built, &mut Vec::new());
+    let mut built: HashMap<String, Option<Vec<K>>> = HashMap::with_capacity(builders.len());
+    for name in order(builders) {
+        let mut out: Vec<K> = Vec::new();
+        let mut missing: Vec<String> = Vec::new();
+        for e in &builders[name] {
+            let one;
+            let got = if e.tag {
+                built.get(&e.id).and_then(|b| b.as_deref())
+            } else {
+                one = resolve(&e.id);
+                one.as_ref().map(std::slice::from_ref)
+            };
+            match got {
+                Some(v) => {
+                    for &k in v {
+                        if !out.contains(&k) {
+                            out.push(k);
+                        }
+                    }
+                }
+                None if e.required => missing.push(e.to_string()),
+                None => {}
+            }
+        }
+        if !missing.is_empty() {
+            crate::log::warn(format!("{what} {name} 不加载：缺了这些条目：{}", missing.join(", ")));
+        }
+        built.insert(name.to_string(), missing.is_empty().then_some(out));
     }
     built
 }
 
-fn expand<K: Copy + PartialEq>(
-    name: &str,
-    builders: &HashMap<String, Vec<Entry>>,
-    resolve: &impl Fn(&str) -> Option<K>,
-    what: &str,
-    built: &mut HashMap<String, Option<Vec<K>>>,
-    stack: &mut Vec<String>,
-) -> Option<Vec<K>> {
-    if let Some(b) = built.get(name) {
-        return b.clone();
-    }
-    if stack.iter().any(|s| s == name) {
-        return None;
-    }
-    let list = builders.get(name)?;
-    stack.push(name.to_string());
-    let mut out: Vec<K> = Vec::new();
-    let mut missing: Vec<String> = Vec::new();
-    for e in list {
-        let got = if e.tag {
-            if builders.contains_key(&e.id) { expand(&e.id, builders, resolve, what, built, stack) } else { None }
-        } else {
-            resolve(&e.id).map(|k| vec![k])
-        };
-        match got {
-            Some(v) => {
-                for k in v {
-                    if !out.contains(&k) {
-                        out.push(k);
+/// 标签按什么先后建（`DependencySorter.orderByDependencies`）：先连必需的引用，再连不是必需的，会连成环的那一条不连；
+/// 每个标签等它连上的都建完了再建。没连上的引用，建的时候那个标签还没有，就是找不到。
+fn order(builders: &HashMap<String, Vec<Entry>>) -> Vec<&str> {
+    let names = hash_order(builders);
+    let mut uses: HashMap<&str, Vec<&str>> = HashMap::new();
+    for required in [true, false] {
+        for &name in &names {
+            for e in builders[name].iter().filter(|e| e.tag && e.required == required && builders.contains_key(&e.id)) {
+                if !reaches(&uses, &e.id, name) {
+                    let list = uses.entry(name).or_default();
+                    if !list.contains(&e.id.as_str()) {
+                        list.push(&e.id);
                     }
                 }
             }
-            None if e.required => missing.push(e.to_string()),
-            None => {}
         }
     }
-    stack.pop();
-    let res = if missing.is_empty() {
-        Some(out)
-    } else {
-        crate::log::warn(format!("{what} {name} 不加载：缺了这些条目：{}", missing.join(", ")));
-        None
-    };
-    built.insert(name.to_string(), res.clone());
-    res
+    let (mut out, mut seen) = (Vec::with_capacity(names.len()), HashSet::new());
+    // 第二项：它用到的都建完了
+    let mut stack: Vec<(&str, bool)> = names.iter().rev().map(|&n| (n, false)).collect();
+    while let Some((name, ready)) = stack.pop() {
+        if ready {
+            out.push(name);
+        } else if seen.insert(name) {
+            stack.push((name, true));
+            stack.extend(uses.get(name).into_iter().flatten().map(|&u| (u, false)));
+        }
+    }
+    out
+}
+
+/// 从 `from` 顺着引用走不走得到 `to`；就是同一个也算。
+fn reaches<'a>(uses: &HashMap<&'a str, Vec<&'a str>>, from: &'a str, to: &str) -> bool {
+    let (mut todo, mut seen) = (vec![from], HashSet::new());
+    while let Some(n) = todo.pop() {
+        if n == to {
+            return true;
+        }
+        if seen.insert(n) {
+            todo.extend(uses.get(n).into_iter().flatten());
+        }
+    }
+    false
+}
+
+/// 原版遍历全部标签的先后，成了环断在哪一处由它定。原版把标签放在 Java 的 `HashMap` 里：按 `Identifier.hashCode` 分桶；
+/// 同一个桶里后读的在前（`TagLoader.load` 用的 `computeIfAbsent` 从桶头插），读的先后是文件路径的先后（`Identifier.compareTo`）。
+/// 一个桶里挤了 8 个以上、变成树的不管。
+fn hash_order(builders: &HashMap<String, Vec<Entry>>) -> Vec<&str> {
+    // 装到 3/4 以上就翻倍
+    let mut cap = 16usize;
+    while builders.len() > cap / 4 * 3 {
+        cap *= 2;
+    }
+    // `String.hashCode`（名字都是 ASCII）
+    let hash = |s: &str| s.bytes().fold(0i32, |h, b| h.wrapping_mul(31).wrapping_add(b as i32));
+    let mut names: Vec<&str> = builders.keys().map(String::as_str).collect();
+    names.sort_by_cached_key(|n| {
+        let (space, path) = n.split_once(':').unwrap_or((MINECRAFT, n));
+        let h = hash(space).wrapping_mul(31).wrapping_add(hash(path)) as u32;
+        ((h ^ h >> 16) as usize & (cap - 1), Reverse((format!("{path}.json"), space)))
+    });
+    names
 }
 
 #[cfg(test)]
@@ -200,5 +242,27 @@ mod tests {
         assert_eq!(r["t:d"], None);
         assert_eq!(r["t:e"], Some(vec![1]));
         assert_eq!(r["t:loop"], None);
+    }
+
+    /// 互相引用、成环的标签最后各有什么，和原版 `TagLoader` 算出来的一样（`tools/命令导出/标签.sh` 导出）。
+    #[test]
+    fn cycles_break_like_vanilla() {
+        let (mut cases, mut cut) = (0, 0);
+        for (n, line) in include_str!("../tests/data/tag_order.jsonl").lines().enumerate() {
+            let v: Value = serde_json::from_str(line).unwrap();
+            let builders: HashMap<String, Vec<Entry>> =
+                v["tags"].as_object().unwrap().iter().map(|(k, list)| (k.clone(), parse(&json!({ "values": list })).unwrap().values)).collect();
+            // 成员就用编号
+            let ids: Vec<&str> = builders.values().flatten().filter(|e| !e.tag).map(|e| e.id.as_str()).collect();
+            let built = build(&builders, |s| ids.iter().position(|&i| i == s), "标签");
+            for (name, got) in &built {
+                let got = got.as_ref().map(|l| l.iter().map(|&i| ids[i]).collect::<Vec<_>>());
+                let want = v["built"].get(name).map(|l| l.as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect::<Vec<_>>());
+                assert_eq!(got, want, "第 {} 组的 {name}", n + 1);
+                cut += builders[name].iter().filter(|e| e.tag && !e.required && built[&e.id].is_some() && !got.iter().flatten().any(|m| *m == format!("e:{}", e.id.replace(':', "/")))).count();
+            }
+            cases += 1;
+        }
+        assert!(cases == 52 && cut > 50, "前提：{cases} 组，断开了 {cut} 处");
     }
 }
