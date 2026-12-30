@@ -34,6 +34,10 @@ impl modapi::client::MapData for Picture {
     fn decorations(&self) -> Vec<modapi::client::MapDecoration> {
         self.marks.iter().map(|d| modapi::client::MapDecoration { ty: d.ty, x: d.x, y: d.y, rot: d.rot }).collect()
     }
+    fn decoration_name(&self, index: usize) -> Option<String> {
+        // 名字是玩家起的，没有要翻译的
+        self.marks.get(index)?.name.as_ref().map(|n| crate::multiplayer::text(n, &|k| k.to_owned()))
+    }
 }
 
 /// 编号 → 图。不再带着的留着最后的样子。
@@ -77,6 +81,11 @@ impl Pictures {
     /// 收到过的全部，总验收核对用。
     pub fn all(&self) -> impl Iterator<Item = &Picture> {
         self.of.values().map(|m| &**m)
+    }
+
+    /// 锁住的那些的编号，提示框用。
+    pub fn locked(&self) -> impl Iterator<Item = u32> {
+        self.of.iter().filter(|m| m.1.locked).map(|m| *m.0)
     }
 
     pub fn clear(&mut self) {
