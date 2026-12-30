@@ -394,12 +394,13 @@ fn 占位的世界不读数据包() {
 fn 占位的世界跟着服务端() {
     let shadow = |beside| _ = crate::session::shadow(VIEW, &POOLS, &Default::default(), crate::hooks::shared(), beside);
     std::thread::spawn(move || {
-        assert!(!jvmbridge::following(), "没开过世界的线程");
+        use jvmbridge::{Role, role};
+        assert_eq!(role(), Role::Server, "没开过世界的线程");
         shadow(true);
-        assert!(jvmbridge::following(), "服务端在同一个进程里");
-        assert!(!std::thread::spawn(jvmbridge::following).join().unwrap(), "别的线程（服务端）不受影响");
+        assert_eq!(role(), Role::Client { beside: true }, "服务端在同一个进程里");
+        assert_eq!(std::thread::spawn(role).join().unwrap(), Role::Server, "别的线程（服务端）不受影响");
         shadow(false);
-        assert!(!jvmbridge::following(), "换到别的进程的服务器");
+        assert_eq!(role(), Role::Client { beside: false }, "换到别的进程的服务器");
     })
     .join()
     .unwrap();

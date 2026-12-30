@@ -25,7 +25,7 @@ pub fn clear() {
 pub fn listen(r: &mut Registrar) {
     r.on::<PlayerTick>(Prio::Last, |ev, ctx| {
         // 坐没坐着由服务端说了算，引擎给了哪个就还是哪个
-        if people::following() {
+        if !people::ticks_world() {
             return;
         }
         if !ANY.load(Ordering::Relaxed) {
