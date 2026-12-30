@@ -373,3 +373,13 @@ fn left_handers_draw_on_the_left() {
     let (g, _rules) = crate::vanilla_extra::game();
     modtest::client::assert_hands_follow_main_arm(&g.lv.hooks, st("bow", 1).unwrap());
 }
+
+// 回归：登记写的是全名，物品的名字不带 `minecraft:`，对不上时射出去的箭画成一张朝着相机的图标
+#[test]
+fn arrows_in_flight_have_their_own_renderer() {
+    let (g, _rules) = crate::vanilla_extra::game();
+    let own = modapi::client::thrown::ThrownRenderers::of(&g.hooks).expect("登记过");
+    for name in ["arrow", "tipped_arrow"] {
+        assert!(own.get(crate::potions::stack(name, 1).name()).is_some(), "{name}");
+    }
+}

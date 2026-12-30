@@ -19,7 +19,7 @@ pub struct ThrownRenderCtx {
 
 type RenderFn = Box<dyn Fn(&mut dyn WorldGraphics, &ThrownRenderCtx) + Send + Sync>;
 
-/// 按物品的名字。
+/// 按物品的名字（`Stack::name`：原版的不带 `minecraft:`）。
 #[derive(Default)]
 pub struct ThrownRenderers(Vec<(String, RenderFn)>);
 
@@ -41,6 +41,6 @@ pub trait ThrownRendererRegistrar {
 
 impl ThrownRendererRegistrar for Registrar<'_> {
     fn register_thrown_item_renderer(&mut self, item: &str, f: impl Fn(&mut dyn WorldGraphics, &ThrownRenderCtx) + Send + Sync + 'static) {
-        self.ext::<ThrownRenderers>().0.push((item.to_owned(), Box::new(f)));
+        self.ext::<ThrownRenderers>().0.push((item.strip_prefix("minecraft:").unwrap_or(item).to_owned(), Box::new(f)));
     }
 }
