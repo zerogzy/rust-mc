@@ -75,16 +75,16 @@ mod tests {
         inv.items[3] = Some(diamonds(3));
         inv.armor[0] = Some(diamonds(1));
         inv.extra.slots[0] = Some(diamonds(2));
-        settle_death(&p, &mut inv, &mut lv);
+        settle_death(&mut p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 0, "活着不掉");
         p.hurt(sim::vitals::Cause::Magic, f32::MAX);
         assert!(!p.alive());
-        settle_death(&p, &mut inv, &mut lv);
+        settle_death(&mut p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 6, "主栏、盔甲、饰品格都掉");
         assert!(inv.death_dropped && inv.items[3].is_none() && inv.armor[0].is_none() && inv.extra.slots[0].is_none());
         // 死着时又给了东西：不再掉（重生时清掉）
         inv.items[0] = Some(diamonds(1));
-        settle_death(&p, &mut inv, &mut lv);
+        settle_death(&mut p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 6);
         assert!(inv.items[0].is_some());
         // 起点是死的那一刻眼睛下 0.3
@@ -101,7 +101,7 @@ mod tests {
         let mut inv = Inventory::default();
         inv.items[0] = Some(diamonds(1));
         let mut lv = Level::new(1);
-        settle_death(&p, &mut inv, &mut lv);
+        settle_death(&mut p, &mut inv, &mut lv);
         assert_eq!(scattered(&lv), 0);
         assert!(inv.items[0].is_some());
     }
@@ -160,7 +160,7 @@ mod tests {
         inv.items[35] = Some(diamonds(3));
         inv.items[0] = Some(diamonds(2));
         let mut lv = Level::new(1);
-        settle_death(&p, &mut inv, &mut lv);
+        settle_death(&mut p, &mut inv, &mut lv);
         let order: Vec<u8> = lv.events.iter().filter_map(|e| if let Ev::Scatter { stack, .. } = e { Some(stack.count) } else { None }).collect();
         assert_eq!(order, [2, 3, 4, 5, 6, 7, 8, 9]);
     }
@@ -174,7 +174,7 @@ mod tests {
         c.game.inv.armor[1] = Some(diamonds(1));
         c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
         c.game.player.mode = GameMode::Spectator;
-        settle_death(&c.game.player, &mut c.game.inv, &mut c.game.lv);
+        settle_death(&mut c.game.player, &mut c.game.inv, &mut c.game.lv);
         c.respawn();
         assert!(c.game.inv.items[2].is_some() && c.game.inv.armor[1].is_some());
         assert_eq!(c.game.inv.selected, 4);
@@ -187,7 +187,7 @@ mod tests {
         let mut c = crate::camera::Controller::new(glam::DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         c.game.inv.selected = 4;
         c.game.player.hurt(sim::vitals::Cause::Magic, f32::MAX);
-        settle_death(&c.game.player, &mut c.game.inv, &mut c.game.lv);
+        settle_death(&mut c.game.player, &mut c.game.inv, &mut c.game.lv);
         c.game.inv.items[2] = Some(diamonds(1));
         c.game.inv.offhand = Some(diamonds(1));
         c.game.inv.carried = Some(diamonds(1));

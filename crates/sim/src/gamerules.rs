@@ -6,6 +6,7 @@
 use crate::level::Level;
 use crate::player::GameMode;
 use serde_json::{Map, Value, json};
+use std::sync::Arc;
 
 /// 规则的类型（`GameRuleType`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,6 +379,9 @@ impl Level {
         };
         mobs.set_sky_darken(self.sky_darken());
         mobs.border = self.border.bounds();
+        if !Arc::ptr_eq(&mobs.enchantments, &self.enchantments) {
+            mobs.enchantments = self.enchantments.clone();
+        }
         mobs.forceloads.clone_from(&self.forceloads);
     }
 }

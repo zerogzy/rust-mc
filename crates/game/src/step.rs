@@ -269,6 +269,8 @@ impl Game {
         let mut t = Ticked { events, ran: true, ..Default::default() };
         self.gear_part(w, false);
         self.body_part(w, alive, &mut t);
+        // 盔甲掉多少耐久由服务器说了算
+        self.player.vitals.worn.forget_wear();
         self.inv.tick();
         t.shows = self.settle(&Sight(&*w));
         self.ticks += 1;
@@ -282,12 +284,15 @@ impl Game {
     fn gear_part<W: EditWorld>(&mut self, w: &mut W, real: bool) {
         // 重生会换一个新的玩家，所以每刻照设置写一遍
         self.player.left_handed = self.client.left_handed;
-        let changes = self.gear.tick(&mut self.player, &self.inv);
+        self.brief_enchantments();
+        self.player.vitals.worn.settle(&mut self.inv.armor);
+        let changes = self.gear.tick(&mut self.player, &self.inv, &self.lv.enchantments);
         if real {
             let who = crate::bus::actor(&self.player, &self.inv);
             for (slot, from, to, age) in changes {
                 crate::bus::fire::<EquipmentChange>(&mut self.lv, w, &mut EquipmentChange { actor: &who, slot, from, to, age });
             }
+            self.ground_part(w);
         }
         // 联机时按一下潜行就松开的，两个包会挤在一刻里；要在 `steer_tick` 之前看，它会清掉
         let shift = self.hands_on.keys.shift || self.walks.as_ref().is_some_and(|w| w.off);
@@ -324,9 +329,17 @@ impl Game {
     fn last_part<W: EditWorld>(&mut self, w: &mut W) {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
-        crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
+        crate::bus::settle_death(&mut self.player, &mut self.inv, &mut self.lv);
+        self.player.vitals.worn.settle(&mut self.inv.armor);
         self.check_menu(w);
         self.own_events(w);
+    }
+
+    /// 登记了的附魔抄给世界。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
+    fn brief_enchantments(&mut self) {
+        if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
+            self.lv.enchantments = self.cmd.engine.enchantments().clone();
+        }
     }
 
     /// 刻速超过 20 或在冲刺时补跑一刻只有世界的；`owed` = 还欠世界几刻。None = 不用补了，或者时间花完了。
@@ -399,7 +412,7 @@ impl Game {
         self.ride_tick(w);
         self.moment(Moment::LevelPost, w);
         for id in self.ids() {
-            self.as_player(id, |g| crate::bus::settle_death(&g.player, &mut g.inv, &mut g.lv));
+            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &mut g.lv));
         }
         self.pass_time();
         t
@@ -407,6 +420,7 @@ impl Game {
 
     /// 世界这一步：生物、方块走一刻，再结算。
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
+        self.brief_enchantments();
         let shift = self.hands_on.keys.shift;
         self.world_tick(w, shift);
         self.mod_level_tick(w);

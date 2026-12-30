@@ -101,6 +101,8 @@ pub struct BlockProps {
     pub map_color: u8,
     pub occlusion: bool,
     pub collision: bool,
+    /// 碰撞是整格的传不传红石；不写的照默认，传（26.3 `isRedstoneConductor`）。
+    pub conductor: bool,
     pub requires_correct_tool: bool,
     pub random_ticks: bool,
     pub push: Push,
@@ -117,8 +119,6 @@ pub struct BlockProps {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
-    /// 传不传红石信号（`isRedstoneConductor`）；默认是碰撞箱整格的传。
-    pub redstone_conductor: bool,
     pub full_support: bool,
     /// 发光等级，每个状态一样（26.3 `lightLevel` 按状态给的写法，模组要用时再加）。
     pub light: u8,
@@ -140,6 +140,7 @@ impl Default for BlockProps {
             map_color: 0,
             occlusion: true,
             collision: true,
+            conductor: true,
             requires_correct_tool: false,
             random_ticks: false,
             push: Push::Normal,
@@ -152,7 +153,6 @@ impl Default for BlockProps {
             friction: 0.6,
             speed_factor: 1.0,
             jump_factor: 1.0,
-            redstone_conductor: true,
             full_support: false,
             light: 0,
             extends: "",
@@ -213,6 +213,12 @@ impl BlockProps {
     /// `noOcclusion()`：不挡视线、不当完整方块渲染。
     pub fn no_occlusion(mut self) -> Self {
         self.occlusion = false;
+        self
+    }
+
+    /// `isRedstoneConductor(Blocks::never)`：碰撞是整格也不传红石，压在箱子上也开得了。
+    pub fn never_conducts(mut self) -> Self {
+        self.conductor = false;
         self
     }
 
@@ -284,12 +290,6 @@ impl BlockProps {
 
     pub fn jump_factor(mut self, f: f32) -> Self {
         self.jump_factor = f;
-        self
-    }
-
-    /// `isRedstoneConductor(Blocks::never)`。
-    pub fn not_redstone_conductor(mut self) -> Self {
-        self.redstone_conductor = false;
         self
     }
 
@@ -778,10 +778,7 @@ impl Builder {
             let solid = is_full(occlusion);
             if collision_full {
                 // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
-                flags |= flag::COLLISION_FULL | flag::SHADE;
-                if props.redstone_conductor {
-                    flags |= flag::CONDUCTOR;
-                }
+                flags |= flag::COLLISION_FULL | flag::SHADE | if props.conductor { flag::CONDUCTOR } else { 0 };
             }
             if props.full_support {
                 flags |= flag::SHADE | flag::CONDUCTOR | flag::SUFFOCATING | flag::BLOCKS_MOTION;
