@@ -170,7 +170,7 @@ fn 合成() {
     assert_eq!((g.inv.carried, g.inv.craft[0]), (st("oak_planks", 4), None));
 }
 
-// 在工作台的结果格上按丢弃键：不按 Ctrl 丢一份，按着 Ctrl 一直丢到原料不够
+// 在工作台的结果格上按丢弃键：不按 Ctrl 丢一份，按着 Ctrl 一直丢到出不来同一种东西
 //（26.3 `AbstractContainerMenu.doClick` 的 THROW：`buttonNum` 是 1 时，结果还是同一种就接着拿、接着丢）
 #[test]
 fn 从工作台的结果格丢() {
@@ -188,7 +188,8 @@ fn 从工作台的结果格丢() {
         click(&mut g, &mut w, out, ctrl, ContainerInput::Throw);
         assert_eq!(g.drops.list.iter().map(|d| Some(d.stack)).collect::<Vec<_>>(), fell, "按键 {ctrl}：丢出去的");
         assert_eq!([g.inv.craft[0], g.inv.craft[3]], left, "按键 {ctrl}：剩下的原料");
-        assert_eq!(g.menu.result, if ctrl == 0 { st("stick", 4) } else { None }, "按键 {ctrl}：结果格");
+        // 剩下的一块木板能做 1 个按钮：结果换成了另一种，不接着丢（上面丢出去的只有木棍）
+        assert_eq!(g.menu.result, if ctrl == 0 { st("stick", 4) } else { st("oak_button", 1) }, "按键 {ctrl}：结果格");
         assert_eq!((g.inv.carried, bag(&g)), (None, vec![]), "按键 {ctrl}：没有进物品栏");
     }
 }
