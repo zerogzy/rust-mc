@@ -125,8 +125,8 @@ impl Edits<'_> {
 
     /// ItemFrame.interact：放东西进去、转一格。返回有没有反应；放进去了要扣手里的。
     pub fn use_frame(&mut self, i: usize, held: Slot) -> (bool, bool) {
-        let f = self.lv.frames[i];
-        match (f.item, held) {
+        let f = self.lv.frames[i].clone();
+        match (&f.item, held) {
             (None, None) => (false, false),
             (None, Some(s)) => {
                 let now = Frame { item: s.with(1), rot: 0, ..f };
@@ -198,21 +198,21 @@ impl Edits<'_> {
     pub fn use_stand(&mut self, i: usize, held: Slot, point: DVec3) -> Option<Slot> {
         let s = &mut self.lv.stands[i];
         let y = point.y - s.pos.y;
-        let k = match held {
-            Some(h) => gear_slot(&h)?,
+        let k = match &held {
+            Some(h) => gear_slot(h)?,
             // ArmorStand.getClickedSlot：胸 0.9..1.6、腿 0.4..1.2、头 1.6 以上
             None if (0.9..1.6).contains(&y) && s.gear[CHEST].is_some() => CHEST,
             None if (0.4..1.2).contains(&y) && s.gear[LEGS].is_some() => LEGS,
             None if y >= 1.6 && s.gear[HEAD].is_some() => HEAD,
             None => return None,
         };
-        let was = s.gear[k];
-        if held.is_none() && was.is_none() || held.is_some_and(|h| h.count > 1) && was.is_some() {
+        let was = s.gear[k].clone();
+        if held.is_none() && was.is_none() || held.as_ref().is_some_and(|h| h.count > 1) && was.is_some() {
             return None;
         }
-        s.gear[k] = held.and_then(|h| h.with(1));
+        s.gear[k] = held.as_ref().and_then(|h| h.with(1));
         let at = s.pos;
-        self.lv.events.push(Event::Sound { pos: at, name: match held {
+        self.lv.events.push(Event::Sound { pos: at, name: match &held {
                 Some(h) if h.name() == "elytra" => "item.armor.equip_elytra",
                 Some(h) => crate::armor::armor(h.id).and_then(|a| a.equip_sound).unwrap_or("item.armor.equip_generic"),
                 None => "item.armor.equip_generic",
