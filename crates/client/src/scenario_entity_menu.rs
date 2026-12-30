@@ -1,4 +1,4 @@
-//! 场景测试：对着生物的菜单（openspec 变更 vanilla-extra-villagers，`specs/mod-menus/spec.md`，8 个场景）。
+//! 场景测试：对着生物的菜单（openspec 变更 vanilla-extra-villagers，`specs/mod-menus/spec.md`，10 个场景）。
 //!
 //! 约定：
 //! - 测试本体用 `testkit::with_mods` 在子进程里跑，只装 `rmc_test_ai`；生物是它的 `trader`（`modtest::testtrader`）：
@@ -552,7 +552,10 @@ fn 数据比界面先到() {
 
         // 换开 2 号，1 号晚到的不能盖掉 2 号的
         open(&mut items, 2);
-        assert_eq!(items.menu.payload, b"", "留着的只给 1 号，用过就没了");
+        assert_eq!(items.menu.payload, b"", "留着的只给 1 号");
+        open(&mut items, 1);
+        assert_eq!(items.menu.payload, b"", "用过就没了，编号再轮到时不应还有");
+        open(&mut items, 2);
         items.menu_extra(2, b"2".to_vec());
         items.menu_extra(1, b"3".to_vec());
         assert_eq!(items.menu.payload, b"2", "别的容器的数据应不动开着的");
