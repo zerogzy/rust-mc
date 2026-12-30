@@ -657,7 +657,9 @@ impl Game {
                 self.player.hurt_in(&crate::access::Sight(&*w), c, d);
             }
         }
-        if self.sleep.is_some() && self.player.vitals.hurt_time == 10 {
+        // 挨了打、死了、成了旁观者都不再躺着（`hurtServer`、`die`、`LivingEntity.tick` 看的 `canInteractWithLevel`）
+        let roused = std::mem::take(&mut self.player.vitals.roused);
+        if roused || !self.player.alive() || self.player.mode == GameMode::Spectator {
             self.wake(w);
         }
         if let Some((at, d)) = self.player.landed.take() {

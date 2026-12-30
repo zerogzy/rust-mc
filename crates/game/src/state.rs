@@ -68,6 +68,8 @@ pub struct Game {
     pub spawn_forced: Option<f32>,
     /// 床上躺着：(床头, 躺了几刻)。
     pub sleep: Option<(IVec3, u32)>,
+    /// 有人躺下、起来了，还没写进世界的床：(床头, 有没有人)，由 [`Self::settle_beds`] 写（openspec 变更 village-blocks D1）。
+    pub beds: Vec<(IVec3, bool)>,
     /// 画面黑到哪了（Player.sleepCounter：醒来后 100..110 淡出）。
     pub sleep_timer: u32,
     /// 睡够了，该跳到早上。
@@ -145,6 +147,7 @@ impl Game {
             spawn: None,
             spawn_forced: None,
             sleep: None,
+            beds: Vec::new(),
             sleep_timer: 0,
             morning: false,
             ride: None,

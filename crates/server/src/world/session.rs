@@ -391,6 +391,7 @@ pub fn join(sv: Option<&Save>, g: &mut Game, me: sim::commands::Me) -> Result<u3
 pub fn leave(sv: Option<&mut Save>, g: &mut Game, id: u32, w: &mut impl EditWorld) {
     let Some((who, file, ride)) = g.as_player(id, |g| {
         g.close_container(w);
+        g.wake(w); // 照 ServerPlayer.disconnect，不然床一直算有人
         (uuid(g), PlayerFile::of(g), g.ride.take())
     }) else {
         return;
@@ -406,6 +407,14 @@ pub fn leave(sv: Option<&mut Save>, g: &mut Game, id: u32, w: &mut impl EditWorl
 
 /// 关闭世界：最后保存一次（有存档时），等后台线程写完。
 pub fn close<W: Stored>(sv: &mut Option<Save>, g: &mut Game, w: &mut W, info: Info) {
+    // 关掉开着的容器、还躺着的先起来再存，同 [`leave`]；刚离开床、还没写的也写掉
+    for id in g.ids() {
+        g.as_player(id, |g| {
+            g.close_container(w);
+            g.wake(w);
+        });
+    }
+    g.settle_beds(w);
     if let Some(s) = sv.as_mut() {
         save(s, g, w, info);
     }

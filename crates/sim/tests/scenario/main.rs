@@ -57,6 +57,7 @@ mod vanilla_biomes;
 mod vanilla_extra_workstations;
 mod vanilla_redstone;
 mod vanilla_saplings;
+mod village_blocks;
 mod world_access;
 mod world_generator;
 mod world_height;

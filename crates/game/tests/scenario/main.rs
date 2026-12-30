@@ -32,6 +32,7 @@ mod net_mounts;
 mod player_movement;
 mod player_experience;
 mod vanilla_spawn;
+mod village_blocks;
 mod world_border;
 mod world_options;
 mod world_rules_damage;
