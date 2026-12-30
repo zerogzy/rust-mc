@@ -715,7 +715,8 @@ fn 自己世界里的箭() {
     let at = s.c.game.player.pos + DVec3::new(2.0, 2.0, 2.0);
     let item = id("stone");
     let shoot = move |g: &mut game::Game| {
-        let mut shot = sim::mob::Shot::arrow_replica(9_000, at, item, 0.0, 45.0);
+        // 抛的角度是 76 度。朝向是慢慢跟过去的，开头比它陡，才会从头到尾只往下低
+        let mut shot = sim::mob::Shot::arrow_replica(9_000, at, item, 0.0, 80.0);
         // 抛高一点，飞 2 秒左右：机器卡一下也看得到它落地
         shot.vel = DVec3::new(0.0, 0.8, 0.2);
         g.mobs.shots = vec![shot];
