@@ -775,11 +775,11 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         FluidState::Empty
     }
 
-    /// 拿着物品 `item` 点它（`sneaking` = 潜行着），能不能就放在这一格里（`canBeReplaced(state, context)`）：叠起来的方块用。
-    /// 默认只看 [`flag::REPLACEABLE`](world::blocks::flag::REPLACEABLE)。
-    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> bool {
+    /// 拿着物品 `item` 点它（`sneaking` = 潜行着），能不能就放在这一格里（`canBeReplaced(state, context)`）。`Some` 的说了算；
+    /// `None` = 没重写，看 [`flag::REPLACEABLE`](world::blocks::flag::REPLACEABLE)，拿着同一种的不行。
+    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> Option<bool> {
         let _ = (state, item, sneaking);
-        false
+        None
     }
 
     /// 能坐的方块：坐在上面的人这一格还是它就接着坐（[`BlockCtx::sit`]）。

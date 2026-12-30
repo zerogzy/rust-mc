@@ -392,13 +392,13 @@ impl BlockBehaviour for JavaBlock {
         self.ok(over::CAN_SURVIVE, "canSurvive", r).is_none_or(|v| v != 0)
     }
 
-    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> bool {
+    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> Option<bool> {
         if !self.has(CAN_BE_REPLACED) {
-            return false;
+            return None;
         }
         let (yaw, pitch) = people::facing();
         let args = [JValue::Int(state as i32), JValue::Int(item as i32), JValue::Bool(sneaking as u8), JValue::Float(yaw), JValue::Float(pitch)];
-        self.ok(CAN_BE_REPLACED, "canBeReplaced", call(Call::CanBeReplaced, Frame::Blank, &args)).is_some_and(|v| v != 0)
+        self.ok(CAN_BE_REPLACED, "canBeReplaced", call(Call::CanBeReplaced, Frame::Blank, &args)).map(|v| v != 0)
     }
 
     fn player_will_destroy(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, creative: bool) {

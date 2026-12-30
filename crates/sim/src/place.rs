@@ -1220,6 +1220,9 @@ impl<'a> Edits<'a> {
         }
         let r = reg();
         let b = r.block(id);
+        if let Some(yes) = crate::behavior::of_state(id).and_then(|b| b.can_be_replaced(id, c.item, c.u.shift)) {
+            return yes;
+        }
         let same = r.item_id(id) == Some(c.item);
         let stack = |p: &str, max: u32| !c.u.shift && same && num(id, p) < max;
         let more = if b.is("CandleBlock") {
@@ -1256,7 +1259,7 @@ impl<'a> Edits<'a> {
         } else if b.is("VineBlock") && same {
             return (0..6).filter(|&d| on(id, DIR_NAMES[d])).count() < 5;
         } else {
-            crate::behavior::of_state(id).is_some_and(|b| b.can_be_replaced(id, c.item, c.u.shift))
+            false
         };
         more || r.state(id).flag(flag::REPLACEABLE) && !same
     }

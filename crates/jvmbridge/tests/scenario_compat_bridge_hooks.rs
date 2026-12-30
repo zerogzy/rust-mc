@@ -302,6 +302,19 @@ fn layers_stack_only_with_themselves() {
     assert!(is_block(s, &g, above, &layers), "潜行时应放在旁边一格，是 {}", show(&g, above));
 }
 
+/// compat-bridge-hooks / 能不能被顶掉（需求正文：重写的说了算，方块本来能被顶掉也一样）
+#[test]
+fn override_wins_over_replaceable() {
+    let (s, _g) = shared(MOD);
+    let mut g = game(s);
+    put(s, &mut g, &own("stubborn"), P);
+    assert!(world::blocks::reg().state(g.world.block(P)).flag(world::blocks::flag::REPLACEABLE), "前提：它本来能被顶掉");
+    g.held = Some(stack(s, "minecraft:stone", 3));
+    click(&mut g, P, UP);
+    assert!(is_block(s, &g, P, &own("stubborn")), "它说不能顶掉，应还在，是 {}", show(&g, P));
+    assert_eq!(g.world.block(P + IVec3::Y), STONE, "石头应放在旁边一格");
+}
+
 /// compat-bridge-hooks / 能不能被顶掉（`Properties.replaceable()`，没重写 `canBeReplaced` 的）
 #[test]
 fn replaceable_property_reaches_the_engine() {
