@@ -1204,6 +1204,8 @@ impl<'a> Edits<'a> {
                 "BambooSaplingBlock" if d == UP && named(n, "bamboo") => return base("bamboo"),
                 "BambooStalkBlock" if d == UP && r.same_block(n, id) && num(n, "age") > num(id, "age") => return with(id, "age", "1"),
                 "FarmlandBlock" | "PathBlock" => return if d == UP && !self.survives(id, p) { world::DIRT } else { id },
+                // 原版这两类的 `updateShape` 不问能不能待着（模组的子类重写了 `canSurvive` 也一样）
+                "TrapDoorBlock" | "SlabBlock" => return id,
                 // 门牌、火把、梯子、花草……：靠着的东西没了就掉。
                 "Block" => return if self.survives(id, p) { id } else { AIR },
                 _ => {}
