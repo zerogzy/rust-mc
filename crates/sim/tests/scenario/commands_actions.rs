@@ -358,6 +358,11 @@ fn tags_naming_missing_entries() {
         assert_eq!(g.commands.dialogs().tagged("minecraft:quick_actions").len(), whole as usize, "{text}");
         g.host.game.player.vitals.health = 20.0;
     }
+    // 重读时就写警告，不等到有人受伤。标签名只有这里用，别的测试的警告混不进来
+    g.write("data/t/tags/damage_type/warned_at_reload.json", r#"{"values":["t:none"]}"#);
+    let log = world::log::Capture::start();
+    g.reload();
+    assert!(log.has("伤害种类标签 t:warned_at_reload 不加载"), "{:?}", log.lines());
     // 只有伤害种类的：提到引擎不看的原版标签、换掉原版的、提到写坏了的种类
     for (text, laser, magic) in [
         (r##"{"values":["t:laser","#minecraft:is_lightning"]}"##, true, true),

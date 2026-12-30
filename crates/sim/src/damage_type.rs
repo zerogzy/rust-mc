@@ -123,7 +123,8 @@ pub fn vanilla() -> &'static [DamageType] {
     })
 }
 
-/// 原版的全部伤害种类标签（不只 [`TAGS`]），完整的名字 → 成员的完整 id，嵌套的已经展开。
+/// 原版的全部伤害种类标签（不只 [`TAGS`]），完整的名字 → 成员的完整 id。导出的表里嵌套的已经展开，
+/// 所以没有官方 jar 时，数据包改了 `bypasses_armor` 这类标签，套着它的 `bypasses_shield` 不跟着变。
 pub fn vanilla_tags() -> HashMap<String, Vec<String>> {
     // 导出的表里没有没成员的标签：26.3 只有 `bypasses_cooldown`，它在 [`TAGS`] 里
     let mut all: HashMap<String, Vec<String>> = TAGS.iter().map(|t| (format!("minecraft:{t}"), Vec::new())).collect();
