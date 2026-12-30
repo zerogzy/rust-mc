@@ -3,7 +3,7 @@
 //! 照 NeoForge 26.3 `RegisterMenuScreensEvent.register`、原版 `MenuScreens`、`AbstractContainerScreen`（`imageWidth`、`imageHeight`、
 //! `titleLabelX`、`titleLabelY`、`inventoryLabelX`、`inventoryLabelY`）。格子的位置在菜单类型里（[`crate::MenuType`]）。
 
-use super::GuiGraphics;
+use super::{GuiGraphics, MapData};
 use crate::{Hooks, IVec3, Kind, MenuKey, MenuTypes, Registrar, Slot};
 use sim::block_entity::BlockEntityData;
 use std::sync::Arc;
@@ -28,6 +28,8 @@ pub trait MenuPainter: Send + Sync {
     /// 对着生物的菜单（vanilla-extra-villagers design.md D9）：每帧画 `Below` 之前给它看规则多发的数据
     /// （`EntityMenu::extra`）、几个原料格和结果格、玩家物品栏的 36 格。默认不看。
     fn see_entity(&self, _view: &EntityMenuView, _inventory: &[Slot]) {}
+    /// 对着方块的合成菜单（[`crate::BlockMenu`]）：同上。默认不看。
+    fn see_block(&self, _view: &BlockMenuView, _inventory: &[Slot]) {}
     /// 鼠标按下（界面缩放以后的像素；`button` 0 左 1 右 2 中），在格子之前问。默认不管。
     fn mouse_clicked(&self, _mouse: (i32, i32), _button: u8) -> MenuClick {
         MenuClick::Pass
@@ -50,7 +52,7 @@ pub enum MenuClick {
     Pass,
     /// 自己处理了。
     Handled,
-    /// 把按钮编号发给服务端的菜单规则（`EntityMenu::button`，26.3 `ServerboundContainerButtonClickPacket`），响一下按钮声。
+    /// 把按钮编号发给服务端的菜单规则（`EntityMenu::button`、`BlockMenu::button`，26.3 `ServerboundContainerButtonClickPacket`），响一下按钮声。
     Button(i32),
 }
 
@@ -62,6 +64,21 @@ pub struct EntityMenuView<'a> {
     pub extra: &'a [u8],
     /// 原料格里的东西。
     pub inputs: &'a [Slot],
+    pub result: Slot,
+    pub left: i32,
+    pub top: i32,
+}
+
+/// 对着方块的合成菜单，界面能看的。
+pub struct BlockMenuView<'a> {
+    /// 对着哪一格。
+    pub pos: IVec3,
+    /// 规则多发的数据（`BlockMenu::extra`）。
+    pub extra: &'a [u8],
+    /// 原料格里的东西。
+    pub inputs: &'a [Slot],
+    /// 和 `inputs` 一一对应：放的是已填的地图时，它的图（`MapItem.getSavedData`）；没收到过的是 None。
+    pub maps: &'a [Option<Arc<dyn MapData>>],
     pub result: Slot,
     pub left: i32,
     pub top: i32,
