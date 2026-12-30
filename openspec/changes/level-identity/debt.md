@@ -1,5 +1,6 @@
 # 留到以后的
 
+- `level-set`：旧格式的世界要干净地拒绝：在世界列表或日志里说明这个世界是旧格式的，不能崩，也不能读一半（规划会话 2026-12-30 定）。规格里要有一条场景。
 - `level-set`：`login`、`respawn` 里的 `is_flat` 要看主世界的生成器，不看玩家所在的世界（26.3 `ServerLevel.isFlat`，值在 `WorldDimensions` 里算）。
 - `level-set`：电脑的目录用的是第一个用到电脑的世界的 `save_dir`（`host.rs` 的 `Store::machines`）。每个世界的 `save_dir` 都要是服务器那一个，不能是维度自己的目录，也不能空着（空着是临时目录，关掉就删）。
 - `level-set`：世界停走或卸载时，那里的电脑要关掉：过时卸载、拿走 `Machines::waiting` 里的事和声音都等它自己的世界走刻，不走就一直留着，声音越积越多。
