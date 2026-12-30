@@ -2,7 +2,8 @@
 //! 「探险地图指向结构」「同一座结构只给一次」「水陆的轮廓」。
 //!
 //! - 战利品函数 `exploration_map` 都经 `/item modify`、`/loot give` 走到，不直接调里面的函数。
-//! - 世界是 `villages_jar::WITH`（种子 12345，启用村庄），全部测试共用；只有固定的水陆图另建一个，因为要改它的群系。
+//! - 世界是 `villages_jar::WITH`（种子 12345，启用村庄），全部测试共用；另建世界的有两处：固定的水陆图
+//!   要改群系，「没选中的也记上」要两个结构集，装上仓库里的测试数据包 `structures-pack`。
 //!   找不到官方 26.3 jar 就失败。
 //! - 期望的村庄在这里照 26.3 `ChunkGenerator.findNearestMapStructure`、`getNearestGeneratedStructure` 的次序用
 //!   `structure_starts` 自己找：从里往外一圈一圈，一圈里先 x 后 z，碰到的头一座就是。所以同一圈里后找到的可能更近，
@@ -11,7 +12,7 @@
 
 use crate::banners::{game as world_with_player, save_edit_open, stack, tick};
 use crate::vanilla_extra::setup;
-use crate::villages_jar::{JAR, WITH, build, spread};
+use crate::villages_jar::{JAR, WITH, build, build_with, spread};
 use glam::DVec3;
 use modtest::commandhost::{CommandGame, text};
 use modtest::sim;
@@ -24,7 +25,7 @@ use sim::level::Level;
 use sim::map::{Map, SIZE};
 use sim::player::GameMode;
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use world::BiomeKey;
 use world::generator::installed;
@@ -270,7 +271,7 @@ fn shipwreck_chest_without_treasure() {
 // ---------------- 同一座结构只给一次 ----------------
 
 // vanilla-extra-maps / 同一座结构只给一次 / 连着两次
-// 规格写的"第二座不比第一座近"和 26.3 不一致（同一圈里先碰到的不一定更近），这里照原版的次序比，见文件头
+// 同一圈里先碰到的不一定更近，所以比的是圈，不比直线距离，见文件头
 #[test]
 fn twice_gives_two_villages() {
     let mut g = game();
@@ -308,6 +309,68 @@ fn not_the_village_you_are_in() {
     assert_ne!(target(&s), here.pos(), "不是脚下这一座");
     assert_eq!(target(&s), other.pos());
     assert_eq!(g.host.game.lv.claimed_structures, BTreeSet::from([here.claim(), other.claim()]), "脚下的也记上");
+}
+
+/// 测试数据包 `structures-pack` 里 `#ws:houses` 的两种结构，次序同标签。各在一个结构集里，盐不同，
+/// spacing 24、separation 12，哪种群系都有：24×24 区块的每一格里两种各有一座（`说明.md`「结构集」）。
+const HOUSES: [&str; 2] = ["ws:thin", "ws:box"];
+const HOUSE_SPACING: i32 = 24;
+
+/// 24×24 区块的这一格里，[`HOUSES`] 的两座起点在哪个区块。
+#[track_caller]
+fn houses_in(terrain: &Terrain, region: Chunk) -> [Chunk; 2] {
+    // spacing − separation = 12：起点只在前 12×12 个区块里
+    let chunks: Vec<Chunk> = (0..12).flat_map(|z| (0..12).map(move |x| (region.0 * HOUSE_SPACING + x, region.1 * HOUSE_SPACING + z))).collect();
+    let starts = spread(&chunks, |&(x, z)| terrain.structure_starts(x, z)).concat();
+    HOUSES.map(|name| {
+        let of: Vec<Chunk> = starts.iter().filter(|s| &*s.structure == name).map(|s| (s.chunk.x, s.chunk.z)).collect();
+        let [one] = of[..] else { panic!("前提：格子 {region:?} 里应正好一座 {name}：{of:?}") };
+        one
+    })
+}
+
+// vanilla-extra-maps / 同一座结构只给一次 / 没选中的也记上
+//
+// 26.3 `getStructureGeneratingAt` 边找边 `tryAddReference`：一圈里每个结构集都找到头一座、记上，最后才比哪座近
+#[test]
+fn the_farther_set_is_claimed_too() {
+    let pack = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/world/tests/data/structures-pack"));
+    assert!(pack.join("pack.mcmeta").is_file(), "前提：测试数据包在 {pack:?}");
+    setup();
+    let terrain = build_with(&installed(), &[pack]);
+    let sets = terrain.structure_sets();
+    assert!(HOUSES.iter().all(|n| sets.iter().any(|s| s == *n)), "前提：两个结构集都启用了：{sets:?}");
+
+    let claims = |at: [Chunk; 2]| [0, 1].map(|i| (HOUSES[i].to_string(), at[i]));
+    // 第 0 圈就是玩家所在的那一格，两种各有一座。先扫到的近、后扫到的近，两种都要试
+    for near in [0, 1] {
+        // 站在 `near` 那一座报的位置的正上方：离它最近。房子都在地面上，y = 300 不在哪座里，不会先记上脚下的
+        let here = houses_in(&terrain, (0, 0));
+        let (a, b) = (here[near], here[1 - near]);
+        let (x, z) = (a.0 * 16, a.1 * 16);
+        let far = |c: Chunk| (c.0 * 16 - x).pow(2) + (c.1 * 16 - z).pow(2);
+        assert!(far(a) < far(b), "前提：{} 近", HOUSES[near]);
+
+        let mut g = game();
+        g.host.terrain = Some(terrain.clone());
+        g.host.game.player.pos = DVec3::new(x as f64 + 0.5, 300.0, z as f64 + 0.5);
+        let first = process_for(&mut g, "#ws:houses", SMALL_SAME);
+        assert_eq!(target(&first), (a.0 * 16, a.1 * 16), "对照：不跳时指着近的");
+        assert!(g.host.game.lv.claimed_structures.is_empty(), "对照：不跳时不记");
+
+        let one = process_for(&mut g, "#ws:houses", SMALL);
+        assert_eq!(target(&one), (a.0 * 16, a.1 * 16), "指着近的那座");
+        assert_eq!(g.host.game.lv.claimed_structures, BTreeSet::from(claims(here)), "两座都记上");
+
+        // 所以第二张不会指着刚才没选中的那座，要到外面一圈去找：先 x 后 z，头一格就两种都有
+        let next = houses_in(&terrain, (-1, -1));
+        assert_ne!(far(next[0]), far(next[1]), "前提：分得出远近");
+        let want = if far(next[0]) < far(next[1]) { next[0] } else { next[1] };
+        let two = process_for(&mut g, "#ws:houses", SMALL);
+        assert_eq!(target(&two), (want.0 * 16, want.1 * 16), "第二张指着外面一圈的");
+        let all: BTreeSet<_> = claims(here).into_iter().chain(claims(next)).collect();
+        assert_eq!(g.host.game.lv.claimed_structures, all, "又记上两座");
+    }
 }
 
 // vanilla-extra-maps / 同一座结构只给一次 / 为假

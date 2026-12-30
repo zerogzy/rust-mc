@@ -321,7 +321,7 @@ fn empty_map_copies() {
     assert_eq!(t.g.lv.maps.len(), 1, "复制的还是那一张图");
 }
 
-// vanilla-extra-maps / 探险地图的物品 / 制图台（openspec 变更 vanilla-extra-maps）
+// vanilla-extra-maps / 复制、锁住探险地图 / 制图台（openspec 变更 vanilla-extra-maps）
 //
 // 26.3 `CartographyTableMenu`：地图格收带 `map_id` 的；加纸要物品在标签 `extendable_maps` 里（官方 jar 里只有已填地图）；
 // 锁住、复制对哪种地图都行，结果是同一种物品，组件照搬
@@ -357,7 +357,7 @@ fn explorer_maps_copy_and_lock_but_do_not_zoom() {
     assert_eq!((new.center, new.scale, new.unlimited), (was.center, 2, true), "中心、比例、不限距离都一样");
 }
 
-// vanilla-extra-maps / 探险地图的物品 / 制图台：按住 Shift 点背包里的，也进地图格
+// vanilla-extra-maps / 复制、锁住探险地图 / 制图台：按住 Shift 点背包里的，也进地图格
 #[test]
 fn explorer_maps_shift_into_the_map_slot() {
     let mut t = Table::new();

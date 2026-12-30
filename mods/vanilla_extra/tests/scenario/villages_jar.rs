@@ -23,6 +23,11 @@ type Chunk = (i32, i32);
 pub static JAR: LazyLock<PathBuf> = LazyLock::new(|| assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这组测试必须有它"));
 
 pub fn build(r: &Registry) -> Arc<Terrain> {
+    build_with(r, &[])
+}
+
+/// 同 [`build`]，再装上这几个数据包。
+pub fn build_with(r: &Registry, packs: &[PathBuf]) -> Arc<Terrain> {
     let p = r.preset("minecraft:normal").expect("没有预设 minecraft:normal");
     let generated = Generated::default();
     let ctx = GeneratorContext {
@@ -34,7 +39,7 @@ pub fn build(r: &Registry) -> Arc<Terrain> {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs: &[],
+        packs,
     };
     Arc::new(r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}")))
 }

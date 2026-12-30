@@ -448,6 +448,66 @@ fn 第一人称手里展开探险地图() {
     });
 }
 
+/// 给 `names` 这几种物品各配同一个模型：一个朝人的面。样子只能设一次，要在子进程里最先调。
+fn same_model(names: &[&str]) {
+    let mut v = world::visual::fallback();
+    let quad = v.quads.len() as u32;
+    let pos = [[0.0, 1.0, 0.5], [0.0, 0.0, 0.5], [1.0, 0.0, 0.5], [1.0, 1.0, 0.5]];
+    v.quads.push(world::visual::Quad { pos, uv: [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]], layer: 0, flags: 0, tint: 0xFF_FFFF, pad: 0 });
+    let r = world::blocks::reg();
+    let ids: Vec<BlockId> = names.iter().map(|n| numbered(n, 0).id).collect();
+    for id in &ids {
+        let it = r.item_of(*id).expect("应是物品");
+        let i = r.items.iter().position(|x| std::ptr::eq(x, it)).expect("应在物品表里");
+        v.items[i].quads = vec![quad];
+    }
+    world::visual::set(v);
+    for (id, name) in ids.iter().zip(names) {
+        assert_eq!(world::visual::visuals().item(*id).map(|l| l.quads.len()), Some(1), "前提：{name} 有模型");
+    }
+}
+
+// vanilla-extra-maps / 探险地图的物品 / 没有编号的
+//
+// 26.3 `FirstPersonHandsAndItemsRenderer`：有 `MAP_ID` 才展开。展开的画手臂、不画物品的模型；普通物品反过来
+#[test]
+fn 没有编号的地图在手里不展开() {
+    with_mods(concat!(module_path!(), "::没有编号的地图在手里不展开"), &[&vanilla_extra::MOD], || {
+        same_model(&["stone", "filled_map", EXPLORER]);
+        // 第一人称画出来的全部顶点：(位置, 贴图那几项)
+        let draw = |name: &str, tag: u32, off: bool| {
+            let mut s = Stage::new();
+            let item = Some(numbered(name, tag));
+            let inv = &mut s.c.game.inv;
+            inv.selected = 0;
+            if off { inv.offhand = item } else { inv.items[0] = item }
+            for _ in 0..20 {
+                s.c.frame(0.05, &mut Ground, &mut s.fx);
+            }
+            let inv = &s.c.game.inv;
+            assert_eq!(if off { inv.offhand } else { inv.items[0] }, item, "前提：手里还是这一件，编号没变");
+            received(&mut s);
+            let (mut gui, mut maps, mut v) = (Gui::new(None, None, "zh_cn"), Maps::default(), Verts::default());
+            s.c.entity_vertices(s.c.game.player.pos, &mut v, |_, _, _| (15, 0), Some(&mut gui), &mut maps);
+            assert!(v.glass.is_empty(), "前提：没有半透明的");
+            v.solid.iter().map(|v| (v.pos, v.info)).collect::<Vec<_>>()
+        };
+        // 图面（`Maps::draw`）、手臂（皮肤）、物品的模型各有几个顶点
+        let count = |v: &[([f32; 3], [u32; 4])]| [[3, 0, 2, 1], [0, 0, 1, 1], [1, 0, 1, 1]].map(|info| v.iter().filter(|v| v.1 == info).count());
+        for off in [false, true] {
+            let stone = draw("stone", 0, off);
+            let [picture, arms, model] = count(&stone);
+            assert_eq!((picture, model), (0, 6), "前提：普通物品画的是模型，副手 {off}");
+            for name in [EXPLORER, "filled_map"] {
+                assert_eq!(draw(name, 0, off), stone, "没有编号的 {name} 和普通物品画得一样，副手 {off}");
+                let [open, more, model] = count(&draw(name, 1, off));
+                assert_eq!((open, model), (6, 0), "对照：有编号的 {name} 画图面，不画模型，副手 {off}");
+                assert!(more > arms, "对照：有编号的 {name} 多画了手臂，副手 {off}");
+            }
+        }
+    });
+}
+
 // vanilla-extra-maps / 探险地图的物品 / 展示框
 #[test]
 fn 展示框里的探险地图占满一格() {
@@ -495,7 +555,7 @@ fn 探险地图的提示框() {
     });
 }
 
-// vanilla-extra-maps / 探险地图的物品 / 制图台：地图格里的图交给界面（26.3 `CartographyTableScreen` 按 `map_id` 找图，不看是哪种物品）
+// vanilla-extra-maps / 复制、锁住探险地图 / 制图台：地图格里的图交给界面（26.3 `CartographyTableScreen` 按 `map_id` 找图，不看是哪种物品）
 #[test]
 fn 原料格里探险地图的图交给界面() {
     with_mods(concat!(module_path!(), "::原料格里探险地图的图交给界面"), &[&testai::MOD, &vanilla_extra::MOD], || {
