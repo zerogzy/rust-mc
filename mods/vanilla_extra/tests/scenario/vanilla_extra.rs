@@ -11,10 +11,10 @@ use vanilla_extra::zombie::SPAWN_REINFORCEMENTS_CHANCE;
 /// 四种怪物。
 const MOBS: [&str; 4] = ["creeper", "skeleton", "spider", "zombie"];
 
-/// 装上 `vanilla_extra`（一个进程只装一次）。官方 jar 的路径也在这里给，有没有都行：读它的测试在 `vanilla_extra_jar`。
+/// 装上 `vanilla_extra` 和会扔药水的测试生物（一个进程只装一次）。官方 jar 的路径也在这里给，有没有都行：读它的测试在 `vanilla_extra_jar`。
 pub fn setup() {
     modjar::set_official(assets::find_jar(None));
-    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD, &crate::thrown_potions::THROWER]);
 }
 
 pub fn kind(name: &str) -> Kind {
@@ -82,7 +82,7 @@ pub fn finalized(g: &mut Game, name: &str, d: f64) -> u32 {
 fn step(g: &mut Game) -> Vec<(f32, f32)> {
     g.mob_ticks(1);
     // 像 `Game::world_tick`：爆炸要知道玩家在哪
-    g.lv.bodies = vec![Body { id: sim::mob::PLAYER, bbox: g.player.bbox(), living: true, shift: false, on_ground: g.player.on_ground }];
+    g.lv.bodies = vec![Body { id: sim::mob::PLAYER, bbox: g.player.bbox(), living: true, shift: false, on_ground: g.player.on_ground, kind: None }];
     let cmds = g.take_cmds();
     g.apply(cmds);
     let mut out = Vec::new();
@@ -392,15 +392,16 @@ fn spider_climbs_walls() {
     assert!(top >= 68.0, "{top}");
 }
 
-// vanilla-extra / 蜘蛛：不怕毒
+// vanilla-extra / 蜘蛛：不怕毒；僵尸是亡灵，也不怕（标签 `ignores_poison_and_regen`，`LivingEntity.canBeAffected`）
 #[test]
 fn spider_ignores_poison() {
     let (mut g, _rules) = scene(MIDNIGHT);
-    for (name, n) in [("spider", 0), ("zombie", 1)] {
-        let id = put(&mut g, name, 5.0);
+    for (k, n) in [(kind("spider"), 0), (kind("zombie"), 0), (sim::mob::Kind::Cow, 1)] {
+        let at = g.player.pos + DVec3::X * 5.0;
+        let id = g.mobs.spawn(k, at, false, false);
         g.apply(vec![modapi::Cmd::AddMobEffect { mob: id, effect: modapi::MobEffectInstance::new(modapi::Effect::Poison, 100, 0) }]);
         g.mob_ticks(1);
-        assert_eq!(g.mobs.get(id).unwrap().effects.len(), n, "{name}");
+        assert_eq!(g.mobs.get(id).unwrap().effects.len(), n, "{}", k.spec().name);
     }
 }
 

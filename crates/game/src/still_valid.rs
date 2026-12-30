@@ -14,6 +14,9 @@ impl Game {
     /// 开着的方块容器现在还开得住吗。自己的物品栏、指令开的随身界面一直算能，手上的工具箱要还在手上。
     pub fn menu_fits(&mut self, w: &mut impl EditWorld) -> bool {
         let Some(m) = self.menu.menu else { return true };
+        if let Menu::Entity(id, _) = m {
+            return self.mob_menu_fits(id);
+        }
         let p = m.pos();
         if p == HERE {
             return true;
@@ -21,10 +24,13 @@ impl Game {
         if sim::tech::toolbox::in_hand(p) {
             return self.toolbox_there();
         }
+        // 拆了又放一个，哪怕是同一种，也不是原来那个了
+        if self.menu.kept(&self.lv) != [true; 2] {
+            return false;
+        }
         let id = w.block(p.x, p.y, p.z);
         let k = kind(id);
-        // 换成了另一种容器就不算原来那个了（`Container.stillValidBlockEntity` 要同一个方块实体）：格子数对不上，放进去的会丢。
-        // 只比种类和格子数：炉子点着、铜箱子生锈换了方块状态，还是同一个
+        // 方块实体没跟着方块换掉的，种类和格子数也要对得上，不然放进去的会丢。炉子点着、铜箱子生锈换了方块状态，还是同一个
         let open = self.menu.state;
         let same = |q| kind(q) == kind(open) && slot_count(q) == slot_count(open);
         let ok = match m {
@@ -52,7 +58,8 @@ impl Game {
             self.close_container(w);
             self.out.push(Out::Close);
         } else if self.menu.menu.is_some() {
-            let Self { menu, inv, lv, .. } = self;
+            let Self { menu, inv, lv, mobs, .. } = self;
+            Self::look_at_mob(mobs, menu);
             edit(w, lv, |e| menu.refresh(e, inv));
         }
     }

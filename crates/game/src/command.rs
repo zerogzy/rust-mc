@@ -91,6 +91,9 @@ impl<W: EditWorld> View for World<'_, W> {
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
         Sight(&*self.0).nests(cx, cz)
     }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(world::BlockId) -> bool) -> Vec<(IVec3, world::BlockId)> {
+        Sight(&*self.0).blocks_in(cx, cz, want)
+    }
 }
 
 /// 命令看到的这局游戏。

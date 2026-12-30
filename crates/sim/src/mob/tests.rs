@@ -355,3 +355,54 @@ fn head_stays_on_the_body_while_walking() {
         assert!(faced, "{k:?} 的身体没有朝着走的方向");
     }
 }
+
+/// 这一刻不走的（没有玩家、停着），交来的碰撞箱变了的格子不留着，也叫世界别再记。
+#[test]
+fn drops_shape_changes_when_nobody_ticks() {
+    let v = Flat::default();
+    for (freeze, players) in [(false, vec![]), (true, vec![env(at(0.5, 0.5))])] {
+        let mut m = empty();
+        m.freeze = freeze;
+        m.minds = true;
+        m.shape_changes.push(IVec3::ZERO);
+        m.tick_all(&v, &players);
+        assert!(m.shape_changes.is_empty() && !m.minds, "停着 {freeze}");
+    }
+}
+
+/// 玩家走了，编号会给下一个人：在打他的、挨过他打的都不记着他。
+#[test]
+fn forgets_a_player_who_left() {
+    let mut m = empty();
+    m.spawn(Kind::Cow, at(0.5, 0.5), false, false);
+    m.spawn(Kind::Cow, at(3.5, 0.5), false, false);
+    for (i, who) in [PLAYER, PLAYER - 1].into_iter().enumerate() {
+        let c = &mut m.list[i];
+        (c.target, c.attacker) = (who, who);
+        let e = c.ext_mut();
+        (e.last_damage_by, e.last_hurt_by) = (Some(ai::EntityRef::Human(who)), Some((ai::EntityRef::Human(who), 5)));
+    }
+    m.forget(PLAYER);
+    let left = |c: &Mob| (c.target, c.attacker, c.ext.as_ref().and_then(|e| e.last_damage_by), c.ext.as_ref().and_then(|e| e.last_hurt_by.map(|h| h.0)));
+    assert_eq!(left(&m.list[0]), (0, 0, None, None), "走了的那个");
+    let other = Some(ai::EntityRef::Human(PLAYER - 1));
+    assert_eq!(left(&m.list[1]), (PLAYER - 1, PLAYER - 1, other, other), "还在的那个");
+}
+
+/// 离原点两千万格找出来的路和原点附近的一样：f32 在那里分不清相邻的两格。
+#[test]
+fn finds_the_same_path_far_from_the_origin() {
+    let v = Flat::default();
+    let find = |x: i32, to: IVec3| {
+        let from = IVec3::new(x, 64, 0);
+        let to = [from + to];
+        let s = path::Search { tall: 2, from, to: &to, reach: 0, length: 12.0, nodes: 400, doors: false };
+        let (nodes, _, reached) = path::Finder::default().search(&Land(&v), &s);
+        (nodes.into_iter().map(|p| p - from).collect::<Vec<_>>(), reached)
+    };
+    for to in [IVec3::new(5, 0, 0), IVec3::new(7, 0, 3), IVec3::new(-6, 0, 4), IVec3::new(11, 0, 0)] {
+        let near = find(1, to);
+        assert!(near.1, "前提：原点附近走得到 {to}");
+        assert_eq!(find(20_000_001, to), near, "去 {to}");
+    }
+}

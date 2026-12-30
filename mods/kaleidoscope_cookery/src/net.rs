@@ -48,7 +48,8 @@ pub fn serve(a: Ask, cx: &mut MobsCx) {
             // Projectile.shootFromRotation：速度 1.5，偏一点，加上人自己的速度
             let mut off = || (lv.float() - lv.float()) as f64 * 0.0172275;
             let dir = p.look_vector().as_dvec3() + DVec3::new(off(), off(), off());
-            let own = DVec3::new(p.delta.x, if p.on_ground { 0.0 } else { p.delta.y }, p.delta.z);
+            let own = p.known_movement();
+            let own = DVec3::new(own.x, if p.on_ground { 0.0 } else { own.y }, own.z);
             let from = p.pos + DVec3::Y * (p.eye_height as f64 - 0.1);
             lv.throw_item(from, dir * 1.5 + own, s, 0.03, cx.id);
             cx.items.slots[i] = s.with(s.count - 1);

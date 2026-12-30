@@ -22,7 +22,7 @@ use glam::IVec3;
 use levelgen::BiomeKey;
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -251,7 +251,24 @@ pub struct Baked {
     /// 和没结构的那一列不一样的格子：列内的位置（[`crate::height::cell`]）和有结构时的方块。
     pub blocks: Vec<(u32, crate::BlockId)>,
     pub mobs: Vec<Mob>,
+    /// 模板里的方块实体的数据，照写的先后；位置都在 `blocks` 里。
+    pub entities: Vec<BlockData>,
 }
+
+/// 结构模板里一个方块实体的数据（openspec 变更 vanilla-extra-villages，design.md D3）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockData {
+    /// 世界坐标。
+    pub pos: [i32; 3],
+    /// 模板里写的，原样带着。
+    pub nbt: Arc<Compound>,
+    /// 能记战利品表的容器（`RandomizableContainer`）的 `LootTableSeed`，盖掉 `nbt` 里的；别的方块是 `None`。
+    /// `/place structure`、`/place jigsaw` 的（[`Placed`]）是 0，由放的人换成世界的随机数。
+    pub loot_seed: Option<i64>,
+}
+
+/// 结构模板里的 NBT。
+pub use structure::nbt::{Compound, Tag as NbtTag};
 
 /// 命令要放进世界的一个结构（[`ChunkGenerator::place_structure`] 等）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -262,6 +279,8 @@ pub struct Placed {
     /// 世界坐标，照放的先后（后面的盖前面的）。
     pub blocks: Vec<([i32; 3], crate::BlockId)>,
     pub mobs: Vec<Mob>,
+    /// 方块实体的数据，照写的先后。
+    pub entities: Vec<BlockData>,
 }
 
 /// 结构模板里的一个实体。
@@ -321,8 +340,8 @@ pub struct GeneratorContext<'a> {
     pub packs: &'a [std::path::PathBuf],
 }
 
-/// 造一个生成器。失败时说明原因，世界就打不开。
-pub type GeneratorFactory = fn(&GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String>;
+/// 造一个生成器，第二个参数是它登记在的登记处。失败时说明原因，世界就打不开。
+pub type GeneratorFactory = fn(&GeneratorContext, &Registry) -> Result<Box<dyn ChunkGenerator>, String>;
 
 fn vanilla(path: &str) -> Identifier {
     Identifier::of("minecraft", path).expect("自带的名字")
@@ -361,6 +380,8 @@ pub struct Registry {
     preset_aliases: Aliases,
     /// 模组 jar 里的群系标签，原版世界的群系要加上它们。
     pub biome_tags: Tags,
+    /// 模组点名启用的官方结构集（[`Self::enable_structure_set`]）。
+    structure_sets: BTreeSet<Identifier>,
 }
 
 /// 别名 → 名字。规矩照 NeoForge `BaseMappedRegistry` 的 `addAlias`、`resolve`（openspec 变更 earth-mod，design.md D2）。
@@ -402,6 +423,7 @@ impl Registry {
             generator_aliases: Default::default(),
             preset_aliases: Default::default(),
             biome_tags: Tags::new(),
+            structure_sets: BTreeSet::new(),
             generators: vec![(flat_id(), crate::flat::factory), (vanilla("noise"), crate::vanilla::factory)],
             hidden: vec![preset(thick_flat_id(), "generator.minecraft.flat", DimensionType::tall(), flat_id(), json!({}))],
             presets: vec![
@@ -435,6 +457,17 @@ impl Registry {
         }
         self.presets.push(p);
         Ok(())
+    }
+
+    /// 启用官方 jar 里的一个结构集（openspec 变更 vanilla-extra-villages，design.md D1）。没点名的官方结构集不生成；
+    /// 数据包和模组 jar 里的一直启用，不用点名。几个模组点同一个只算一次。
+    pub fn enable_structure_set(&mut self, id: Identifier) {
+        self.structure_sets.insert(id);
+    }
+
+    /// 点名启用的官方结构集。
+    pub fn structure_sets(&self) -> &BTreeSet<Identifier> {
+        &self.structure_sets
     }
 
     /// 给生成器类型登记别名，`from` 能是任何命名空间。已经指向别的名字、绕成圈时报错。
@@ -488,7 +521,7 @@ impl Registry {
     pub fn create(&self, preset: Identifier, stem: LevelStem, ctx: &GeneratorContext) -> Result<Terrain, String> {
         let stem = LevelStem { generator: self.resolve_generator(stem.generator), ..stem };
         let Some((_, f)) = self.generators.iter().find(|g| g.0 == stem.generator) else { return Err(missing(stem.generator)) };
-        let g = f(&GeneratorContext { settings: &stem.settings, dimension: &stem.dimension, table: ctx.table.clone(), biome_tags: &self.biome_tags, ..*ctx })?;
+        let g = f(&GeneratorContext { settings: &stem.settings, dimension: &stem.dimension, table: ctx.table.clone(), biome_tags: &self.biome_tags, ..*ctx }, self)?;
         Ok(Terrain::new(self.resolve_preset(preset), stem, g))
     }
 }

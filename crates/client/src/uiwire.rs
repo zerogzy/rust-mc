@@ -64,7 +64,7 @@ impl App {
                 Projector(_) => "rust_mc:projector",
             })
         } else if let Some(s) = &g.screen {
-            Some(Key { id: "minecraft:container", n: s.menu.map_or(0, |m| at(m.pos()) | 1) })
+            Some(Key { id: "minecraft:container", n: s.menu.map_or(0, |m| if let sim::uses::Menu::Entity(id, _) = m { (id as u64) << 1 | 1 } else { at(m.pos()) | 1 }) })
         } else {
             None
         }

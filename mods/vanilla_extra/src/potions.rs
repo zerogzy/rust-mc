@@ -2,12 +2,15 @@
 //!
 //! 照抄原版 26.3 net/minecraft/world/item/alchemy/Potions.java、net/minecraft/world/effect/{MobEffects,HealOrHarmMobEffect}.java、
 //! net/minecraft/world/item/{PotionItem,SplashPotionItem,LingeringPotionItem,TippedArrowItem,Items}.java
-//! 改动：喷溅、滞留的还扔不出去，药箭射不出药效，蓄风、编织、渗浆、寄生死的时候、挨打的时候做的事还没有（变更的 debt.md，后面几个变更做）。
+//! 改动：扔出去的在 `thrown.rs`；死的时候起作用的效果在 `removed.rs`；药箭射不出药效，寄生挨打的时候不冒蠹虫（变更的 debt.md，后面几个变更做）。
 
 use modapi::{
-    BlockCtx, Cmd, Effect, EffectCtx, FoodProps, Hit, HoverText, InteractionResult, ItemBehaviour, ItemCtx, ItemKey, ItemProps, ItemUse, MobEffect, MobEffectCategory, MobEffectInstance,
-    MobEffectProps, PotionContents, Registrar, Stack, alchemy,
+    BlockCtx, Cmd, DispenseConfig, Effect, EffectCtx, FoodProps, Hit, HoverText, Identifier, InteractionResult, ItemBehaviour, ItemCtx, ItemKey, ItemProps, ItemUse, MobEffect, MobEffectCategory, MobEffectInstance,
+    MobEffectProps, PotionContents, Registrar, Stack, ThrownHit, alchemy,
 };
+
+use crate::removed::{Oozing, Weaving, WindCharged};
+use crate::thrown;
 
 // ---------------- 效果 ----------------
 
@@ -45,6 +48,10 @@ struct Plain;
 
 impl MobEffect for Plain {}
 
+fn vanilla(path: &str) -> Identifier {
+    Identifier::of("minecraft", path).expect("原版的名字")
+}
+
 struct Effects {
     health: Effect,
     damage: Effect,
@@ -59,10 +66,10 @@ fn effects(r: &mut Registrar) -> Effects {
     Effects {
         health: r.mob_effect("instant_health", MobEffectProps::of(Beneficial, 16262179), HealOrHarm { harm: false }),
         damage: r.mob_effect("instant_damage", MobEffectProps::of(Harmful, 11101546), HealOrHarm { harm: true }),
-        wind_charged: r.mob_effect("wind_charged", MobEffectProps::of(Harmful, 12438015), Plain),
-        weaving: r.mob_effect("weaving", MobEffectProps::of(Harmful, 7891290), Plain),
-        oozing: r.mob_effect("oozing", MobEffectProps::of(Harmful, 10092451), Plain),
-        infested: r.mob_effect("infested", MobEffectProps::of(Harmful, 9214860), Plain),
+        wind_charged: r.mob_effect("wind_charged", MobEffectProps::of(Harmful, 12438015).particle(vanilla("small_gust")), WindCharged),
+        weaving: r.mob_effect("weaving", MobEffectProps::of(Harmful, 7891290).particle(vanilla("item_cobweb")), Weaving),
+        oozing: r.mob_effect("oozing", MobEffectProps::of(Harmful, 10092451).particle(vanilla("item_slime")), Oozing),
+        infested: r.mob_effect("infested", MobEffectProps::of(Harmful, 9214860).particle(vanilla("infested")), Plain),
     }
 }
 
@@ -133,8 +140,14 @@ fn potions(r: &mut Registrar, x: &Effects) {
 struct Holder {
     /// 名字的前半（`descriptionId` 加 `.effect.`）。
     prefix: &'static str,
-    /// 能喝的那一种。
-    drink: bool,
+    kind: Use,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    Drink,
+    Throw { lingering: bool },
+    Arrow,
 }
 
 impl ItemBehaviour for Holder {
@@ -152,14 +165,29 @@ impl ItemBehaviour for Holder {
         Some(alchemy::all().map(|p| p.stack(item, 1)).collect())
     }
 
-    /// 喷溅、滞留的和药箭对空右键什么都不做。
-    fn use_item(&self, _: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
-        if self.drink { u.start_consuming() } else { InteractionResult::Pass }
+    /// 喷溅、滞留的扔出去；药箭对空右键什么都不做。
+    fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
+        match self.kind {
+            Use::Drink => u.start_consuming(),
+            Use::Throw { .. } => thrown::throw(c, u, self.kind == Use::Throw { lingering: true }),
+            Use::Arrow => InteractionResult::Pass,
+        }
+    }
+
+    /// `ThrowablePotionItem.createDispenseConfig`
+    fn create_dispense_config(&self) -> Option<DispenseConfig> {
+        matches!(self.kind, Use::Throw { .. }).then_some(DispenseConfig { power: 1.1 * 1.25, uncertainty: 6.0 * 0.5, gravity: thrown::GRAVITY })
+    }
+
+    fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
+        if let Use::Throw { lingering } = self.kind {
+            thrown::on_hit(c, hit, lingering);
+        }
     }
 
     /// `PotionItem.useOn`：水瓶把土浇成泥巴。喷溅、滞留的也是 `PotionItem`，一样能浇。
     fn use_on(&self, c: &mut BlockCtx, u: &mut ItemUse, hit: Hit) -> InteractionResult {
-        let water = self.prefix != ARROW && u.stack().is_some_and(|s| PotionContents::of(&s).is_some_and(|c| c.is("minecraft:water")));
+        let water = self.kind != Use::Arrow && u.stack().is_some_and(|s| PotionContents::of(&s).is_some_and(|c| c.is("minecraft:water")));
         if !water || hit.face == DOWN || !modapi::reg().tag(c.get(hit.pos), "minecraft:convertible_to_mud") {
             return InteractionResult::Pass;
         }
@@ -192,8 +220,6 @@ impl ItemBehaviour for Holder {
     }
 }
 
-const ARROW: &str = "item.minecraft.tipped_arrow.effect.";
-
 /// 点到底面（方向编号 E W UP DOWN S N）。
 const DOWN: usize = 3;
 
@@ -218,11 +244,11 @@ pub fn register(r: &mut Registrar) -> Items {
     // Consumables.DEFAULT_DRINK（1.6 秒，不饿也能喝）、usingConvertsTo(GLASS_BOTTLE)
     let sip = ItemProps::of().stacks_to(1).food(FoodProps::of(0, 0.0).always_edible()).drink().using_converts_to("minecraft:glass_bottle");
     // 滞留药水、药箭的时长折扣（1/4、1/8）是物品的默认组件，在 vanilla_components.txt 里
-    let potion = r.item_with("potion", sip, Holder { prefix: "item.minecraft.potion.effect.", drink: true });
-    let bottle = |r: &mut Registrar, name, prefix| r.item_with(name, ItemProps::of().stacks_to(1), Holder { prefix, drink: false });
-    let splash_potion = bottle(r, "splash_potion", "item.minecraft.splash_potion.effect.");
-    let lingering_potion = bottle(r, "lingering_potion", "item.minecraft.lingering_potion.effect.");
-    let tipped_arrow = r.item_with("tipped_arrow", ItemProps::of(), Holder { prefix: ARROW, drink: false });
+    let potion = r.item_with("potion", sip, Holder { prefix: "item.minecraft.potion.effect.", kind: Use::Drink });
+    let bottle = |r: &mut Registrar, name, prefix, lingering| r.item_with(name, ItemProps::of().stacks_to(1), Holder { prefix, kind: Use::Throw { lingering } });
+    let splash_potion = bottle(r, "splash_potion", "item.minecraft.splash_potion.effect.", false);
+    let lingering_potion = bottle(r, "lingering_potion", "item.minecraft.lingering_potion.effect.", true);
+    let tipped_arrow = r.item_with("tipped_arrow", ItemProps::of(), Holder { prefix: "item.minecraft.tipped_arrow.effect.", kind: Use::Arrow });
     // CreativeModeTabs：食物与饮品页末尾依次是三种药水；药箭在战斗用品页末尾，等盔甲都放好了由 `init` 放
     for i in [potion, splash_potion, lingering_potion] {
         r.vanilla_tab_accept("food_and_drinks", i);

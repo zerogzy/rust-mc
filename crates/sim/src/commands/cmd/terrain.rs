@@ -159,21 +159,7 @@ const POI: [(&str, &[&str]); 21] = [
     ("lightning_rod", &[]),
 ];
 
-/// 原版 jar 里 `tags/point_of_interest_type` 的三个标签，成员展开了。
-const POI_TAGS: [(&str, &[&str]); 3] = [
-    (
-        "minecraft:acquirable_job_site",
-        &["armorer", "butcher", "cartographer", "cleric", "farmer", "fisherman", "fletcher", "leatherworker", "librarian", "mason", "shepherd", "toolsmith", "weaponsmith"],
-    ),
-    ("minecraft:bee_home", &["beehive", "bee_nest"]),
-    (
-        "minecraft:village",
-        &[
-            "armorer", "butcher", "cartographer", "cleric", "farmer", "fisherman", "fletcher", "leatherworker", "librarian", "mason", "shepherd", "toolsmith", "weaponsmith", "home",
-            "meeting",
-        ],
-    ),
-];
+use crate::mob::poi::VANILLA_TAGS as POI_TAGS;
 
 /// 兴趣点标签和成员（测试拿它和原版 jar 核对）。
 pub fn poi_tags() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {

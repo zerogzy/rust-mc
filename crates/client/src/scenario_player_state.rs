@@ -59,7 +59,7 @@ fn 影子和服务端一样() {
     (p.vitals.health, p.vitals.food, p.vitals.absorption, p.vitals.air, p.vitals.frozen) = (6.5, 11, 4.0, 120, 30);
     (p.vitals.hurt_time, p.vitals.hurt_dir) = (10, 45.0);
     p.vitals.effects = vec![(Effect::Speed, 100, 1)];
-    p.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true })];
+    p.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true, ambient: false })];
     p.knocked(DVec3::new(0.4, 0.4, -0.2));
     p.give_xp(30);
     r.tick();
