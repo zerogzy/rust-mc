@@ -65,10 +65,10 @@ fn item(name: &str) -> Stack {
 fn 穿一串牛肉() {
     let (stick, beef, chili) = (st("stick", 5).unwrap(), item("beef_chunks"), item("red_chili"));
     let a = thread(&stick, &beef, 4, "").expect("木棍穿牛肉块");
-    assert_eq!(short(&Some(a)), Some(("unfinished_skewer", 1)));
+    assert_eq!(short(&Some(a.clone())), Some(("unfinished_skewer", 1)));
     let b = thread(&a, &chili, 5, "").unwrap();
     let c = thread(&b, &beef, 6, "").unwrap();
-    assert_eq!(short(&Some(c)), Some(("raw_beef_skewer", 1)));
+    assert_eq!(short(&Some(c.clone())), Some(("raw_beef_skewer", 1)));
     assert_eq!(rec(&c).ings.len(), 3);
     assert!(is_raw(&c));
     assert_eq!(cooked_of(c.name()), Some("kaleidoscope_grilling:grilled_beef_skewer"));
@@ -79,7 +79,7 @@ fn 穿一串牛肉() {
     let d = thread(&stick, &chili, 4, "").unwrap();
     let d = thread(&d, &chili, 4, "").unwrap();
     let d = thread(&d, &chili, 4, "Player").unwrap();
-    assert_eq!(short(&Some(d)), Some(("secret_skewer", 1)));
+    assert_eq!(short(&Some(d.clone())), Some(("secret_skewer", 1)));
     assert_eq!(rec(&d).maker, "Player");
     // 热的：按 100 刻往下取整
     let mut e = item("grilled_beef_skewer");
@@ -335,7 +335,7 @@ fn 热菜并到一起() {
     r.g.inv.items[3] = hot(1, 2000);
     r.g.inv.carried = hot(3, 6000);
     r.ask(Ask::Merge(3));
-    let s = r.g.inv.items[3].unwrap();
+    let s = r.g.inv.items[3].clone().unwrap();
     // (1000×1 + 5000×3) / 4 = 4000
     assert_eq!((s.count, rec(&s).hot), (4, 5000));
     assert_eq!(r.g.inv.carried, None);
@@ -490,8 +490,8 @@ fn 凉拌折耳根() {
     assert_eq!(short(&r.g.menu.result), Some(("cold_houttuynia", 1)));
     r.slot_click(SlotRef::Result, 0);
     assert_eq!(short(&r.g.inv.carried), Some(("cold_houttuynia", 1)));
-    assert_eq!(r.g.inv.craft[..3], [None; 3]);
-    assert_eq!(r.g.inv.craft[3].map(|s| oil_of(&s)), Some((3, 3)));
+    assert_eq!(r.g.inv.craft[..3], [const { None }; 3]);
+    assert_eq!(r.g.inv.craft[3].clone().map(|s| oil_of(&s)), Some((3, 3)));
 }
 
 /// 场景「在叶子里走不快」（mod-block-physics）：花椒叶绊脚、扎人。

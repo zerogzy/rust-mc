@@ -87,7 +87,7 @@ fn output(g: Grill, k: &crate::kit::Kit, now: u64, input: &Stack) -> Stack {
     }
     let r = rec(input);
     let mut out = if own(input) == "secret_skewer" {
-        put(Stack { count: 1, ..*input }, &Rec { cooked: true, ..r })
+        put(Stack { count: 1, ..input.clone() }, &Rec { cooked: true, ..r })
     } else if let Some(s) = cooked_of(input.name()).and_then(|n| Stack::named(n, 1)) {
         put(s, &Rec { ings: r.ings, var: r.var, ..Rec::default() })
     } else {
@@ -106,7 +106,7 @@ pub fn use_grill(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     const DONE: InteractionResult = InteractionResult::Success;
     let h = held(c);
     let lit = on(id, "lit");
-    if name_of(h) == "flint_and_steel" {
+    if name_of(h.clone()) == "flint_and_steel" {
         if lit {
             return InteractionResult::Consume;
         }
@@ -116,7 +116,7 @@ pub fn use_grill(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         c.hurt_held(1);
         return DONE;
     }
-    if lit && is(h, "kaleidoscope_cookery:extinguish_stove") {
+    if lit && is(h.clone(), "kaleidoscope_cookery:extinguish_stove") {
         c.set(p, withb(id, "lit", false));
         let pitch = 2.6 + spread(c) * 0.8;
         sound(c, p, "block.fire.extinguish", 0.5, pitch);
@@ -228,7 +228,7 @@ pub fn use_grill(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
 pub fn drops(d: &[u16; 4], k: &crate::kit::Kit, now: u64, items: &[Slot]) -> Vec<Stack> {
     let g = Grill::of(d[0]);
     let one = |s: &Stack| match g.phase {
-        0 => *s,
+        0 => s.clone(),
         2 if g.seasoned => output(g, k, now, s),
         3 => output(g, k, now, s),
         _ => failed("mysterious_skewer", s),

@@ -168,32 +168,21 @@ pub fn pack(s: Slot) -> Option<Item> {
     s.map(|s| {
         // 哪种物品的 tag 指着哪张表：和网络上的写法共用一个判断
         let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
-        let f = is(TagKind::Firework).then(|| sim::item::firework(s.tag));
+        let f = is(TagKind::Firework).then(|| s.firework());
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let tech = if is(TagKind::Tech) { sim::tech::data_text(s.tag) } else { String::new() };
+        let tech = if is(TagKind::Tech) { sim::tech::data_text(&s) } else { String::new() };
         let tag = if f.is_some() || !tech.is_empty() {
             0
         } else {
             s.tag
         };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: sim::item::title_text(s.title).into(), firework, tech, components: sim::components::save(s.comps) }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: s.title.as_str().into(), firework, tech, components: sim::components::save(&s.comps) }
     })
 }
 
-fn firework_tag(f: &FireworkData) -> u32 {
+fn firework_of(f: &FireworkData) -> sim::item::Firework {
     let bursts = f.bursts.iter().cloned().map(|(shape, colors, fade, trail, twinkle)| sim::item::Burst { shape, colors, fade, trail, twinkle }).collect();
-    sim::item::firework_id(&sim::item::Firework { flight: f.flight, bursts })
-}
-
-/// 存档里的内容 → 这次开游戏的编号。
-fn tag_of(i: &Item) -> u32 {
-    if !i.tech.is_empty() {
-        return sim::tech::data_from_text(&i.tech);
-    }
-    if let Some(f) = &i.firework {
-        return firework_tag(f);
-    }
-    i.tag
+    sim::item::Firework { flight: f.flight, bursts }
 }
 
 /// 存档里的方块名 → 编号：完整 id 或旧名字（按别名找，design.md D5）。认不得的写一条警告，返回 None。
@@ -227,7 +216,14 @@ pub fn unpack(i: &Option<Item>) -> Slot {
         return None;
     }
     let id = item_named(&i.id)?;
-    Some(Stack { damage: i.damage as u16, tag: tag_of(i), title: sim::item::title_id(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) })
+    let s = Stack { damage: i.damage as u16, title: sim::item::Name::new(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) };
+    Some(match (sim::tech::data_from_text(&i.tech), &i.firework) {
+        (Some(d), _) => s.with_tech(d),
+        // 写了科技数据但读不懂
+        _ if !i.tech.is_empty() => s,
+        (_, Some(f)) => s.with_firework(&firework_of(f)),
+        _ => Stack { tag: i.tag, ..s },
+    })
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -261,7 +257,7 @@ impl CloudData {
     fn of(c: &Cloud) -> Option<Self> {
         Some(Self {
             pos: c.pos.to_array(),
-            item: pack(Some(c.item))?,
+            item: pack(Some(c.item.clone()))?,
             age: c.age,
             duration: c.duration,
             wait_time: c.wait_time,
@@ -445,11 +441,11 @@ impl Inside {
     fn of(p: IVec3, b: &BlockEntity) -> Self {
         Inside {
             pos: p.to_array(),
-            items: b.items.iter().map(|&s| pack(s)).collect(),
+            items: b.items.iter().map(|s| pack(s.clone())).collect(),
             data: b.data,
             total: b.total,
             sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
-            title: sim::item::title_text(b.title).into(),
+            title: b.title.as_str().into(),
             tech: b.tech.clone().filter(|t| t.worth()),
             attachments: b.attachments.save(),
             extra: b.extra.save(),
@@ -472,7 +468,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::title_id(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 
@@ -490,14 +486,14 @@ fn no_data(v: &[u16; 4]) -> bool {
 
 impl LevelData {
     pub fn capture(lv: &Level, spawn: Option<(IVec3, f32)>) -> Self {
-        let items = |v: &[Slot]| v.iter().map(|&s| pack(s)).collect::<Vec<_>>();
+        let items = |v: &[Slot]| v.iter().map(|s| pack(s.clone())).collect::<Vec<_>>();
         let waiting = lv.waiting();
         let mut blocks: Vec<Inside> = lv
             .entities
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| !sim::tech::toolbox::in_hand(**p))
-            .filter(|(_, b)| b.sign.is_some() || b.title != 0 || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -523,13 +519,13 @@ impl LevelData {
                 let w = &lv.weather;
                 WeatherData { raining: w.raining, thundering: w.thundering, rain_time: w.rain_time, thunder_time: w.thunder_time }
             },
-            frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item), f.rot)).collect(),
-            stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|&g| pack(g)).collect())).collect(),
+            frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item.clone()), f.rot)).collect(),
+            stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|g| pack(g.clone())).collect())).collect(),
             maps: lv.maps.iter().map(|m| MapData {
                 center: m.center,
                 scale: m.scale,
                 pixels: squeeze(&m.pixels),
-                banners: m.banners.iter().map(|b| (b.pos.into(), sim::map::COLORS16[b.color as usize & 15].to_string(), sim::item::title_text(b.name).to_string())).collect(),
+                banners: m.banners.iter().map(|b| (b.pos.into(), sim::map::COLORS16[b.color as usize & 15].to_string(), b.name.as_str().to_string())).collect(),
                 locked: m.locked,
             }).collect(),
             wires: lv.wirenet.save(),
@@ -615,7 +611,7 @@ impl LevelData {
             (x.pixels, x.locked) = (stretch(&m.pixels), m.locked);
             // 颜色认不出的当白的（`DyeColor.CODEC.lenientOptionalFieldOf`）
             let color = |c: &str| sim::map::COLORS16.iter().position(|n| *n == c).unwrap_or(0) as u8;
-            x.banners = m.banners.iter().map(|(p, c, name)| sim::map::MapBanner { pos: (*p).into(), color: color(c), name: sim::item::title_id(name) }).collect();
+            x.banners = m.banners.iter().map(|(p, c, name)| sim::map::MapBanner { pos: (*p).into(), color: color(c), name: sim::item::Name::new(name) }).collect();
             lv.add_map(x);
         }
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
@@ -841,7 +837,7 @@ impl DimensionData {
             .iter()
             .filter(|i| i.picked.is_none())
             .filter_map(|i| {
-                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
+                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack.clone()))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
         Self { drops, level, mobs, hives, inhabited, poi, ..Self::default() }
@@ -1009,14 +1005,14 @@ impl PlayerData {
             .into(),
             flying: p.flying,
             selected: inv.selected,
-            items: inv.items.iter().map(|&s| pack(s)).collect(),
-            armor: inv.armor.iter().map(|&s| pack(s)).collect(),
-            offhand: pack(inv.offhand),
+            items: inv.items.iter().map(|s| pack(s.clone())).collect(),
+            armor: inv.armor.iter().map(|s| pack(s.clone())).collect(),
+            offhand: pack(inv.offhand.clone()),
             extra: {
                 let at = inv.extra.table().slots().iter().zip(&inv.extra.slots).zip(&inv.extra.hidden);
-                at.filter(|((_, s), h)| s.is_some() || **h).map(|((a, &s), &hidden)| ExtraData { slot: a.id.to_string(), nth: a.nth, item: pack(s), hidden }).collect()
+                at.filter(|((_, s), h)| s.is_some() || **h).map(|((a, s), &hidden)| ExtraData { slot: a.id.to_string(), nth: a.nth, item: pack(s.clone()), hidden }).collect()
             },
-            loose: std::iter::once(inv.carried).chain(inv.craft).filter_map(pack).collect(),
+            loose: std::iter::once(inv.carried.clone()).chain(inv.craft.clone()).filter_map(pack).collect(),
             // 要看世界里的生物，由 `PlayerData::of` 填
             root_vehicle: None,
             vitals: Some({
@@ -1101,7 +1097,7 @@ impl PlayerData {
         let mut rest = Vec::new();
         for i in &self.loose {
             if let Some(s) = unpack(&Some(i.clone())) {
-                let left = inv.add(s, false);
+                let left = inv.add(s.clone(), false);
                 if left > 0 {
                     rest.push(Stack { count: left, ..s });
                 }
@@ -2293,12 +2289,12 @@ mod tests {
     /// 烟花、地图、展示框、盔甲架、拴绳、蜂巢。
     #[test]
     fn things_round_trip() {
-        use sim::item::{Burst, Firework, firework, firework_id};
+        use sim::item::{Burst, Firework};
         let f = Firework { flight: 3, bursts: vec![Burst { shape: 2, colors: vec![0xff0000], fade: vec![1, 2], trail: true, twinkle: false }] };
-        let rocket = Stack { tag: firework_id(&f), ..Stack::named("firework_rocket", 5).unwrap() };
+        let rocket = Stack::named("firework_rocket", 5).unwrap().with_firework(&f);
         let i = pack(Some(rocket));
         let i: Option<Item> = serde_json::from_str(&serde_json::to_string(&i).unwrap()).unwrap();
-        assert_eq!((i.as_ref().unwrap().tag, firework(unpack(&i).unwrap().tag)), (0, &f));
+        assert_eq!((i.as_ref().unwrap().tag, unpack(&i).unwrap().firework()), (0, &f));
         let mut lv = Level::new(1);
         let mut m = sim::map::Map::new(300.0, -20.0, 2);
         (m.pixels[0], m.pixels[5000], m.pixels[16383]) = (7, 200, 9);

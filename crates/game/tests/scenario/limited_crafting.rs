@@ -47,7 +47,7 @@ fn run(g: &mut Game, line: &str) {
 fn made(g: &mut Game) -> Option<(&'static str, u8)> {
     g.command_tick(&mut Flat);
     g.menu.calc(&g.inv);
-    g.menu.result.map(|s| (s.name(), s.count))
+    g.menu.result.clone().map(|s| (s.name(), s.count))
 }
 
 /// 能力 commands-items / recipe 命令 / 只能合成学会的

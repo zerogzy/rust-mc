@@ -29,18 +29,18 @@ fn stage(what: &str, cx: &mut EditCx, o: IVec3) -> Option<(DVec3, f32)> {
     let e = &mut *cx.edits;
     let g = at(-6, 0, 4);
     e.set(g, withb(b("grill"), "lit", true));
-    e.entity(g).items[..3].fill(Some(beef));
+    e.entity(g).items[..3].fill(Some(beef.clone()));
     e.entity(g).data[0] = Grill { phase: 1, seasoned: false, flips: 2 }.bits();
     let p = at(-4, 0, 4);
     e.set(p, set_num(b("seasoning_bottle"), "count", 3));
-    e.entity(p).items[..3].copy_from_slice(&[spice("empty_seasoning_bottle", 2, 0, 0), spice("pending_seasoning", 4, 0, 0), spice("special_seasoning", 5, 3, 6)]);
+    e.entity(p).items[..3].clone_from_slice(&[spice("empty_seasoning_bottle", 2, 0, 0), spice("pending_seasoning", 4, 0, 0), spice("special_seasoning", 5, 3, 6)]);
     let p = at(-2, 0, 4);
     e.set(p, set_num(set_num(b("oil_press"), "cake_count", 4), "press_stage", 2));
     e.entity(p).data = [4, 6, 0, 0];
     e.set(at(0, 0, 4), b("big_vat"));
     e.entity(at(0, 0, 4)).data = [6000, 2, 0, 0];
     e.set(at(2, 0, 4), b("skewer_plate"));
-    e.entity(at(2, 0, 4)).items[..3].copy_from_slice(&["grilled_beef_skewer", "grilled_lamb_skewer", "grilled_mushroom_skewer"].map(|n| Some(make(n, 1))));
+    e.entity(at(2, 0, 4)).items[..3].clone_from_slice(&["grilled_beef_skewer", "grilled_lamb_skewer", "grilled_mushroom_skewer"].map(|n| Some(make(n, 1))));
     // 墙上的串谱、厨具架
     for x in 4..=8 {
         for y in 0..3 {
@@ -54,7 +54,7 @@ fn stage(what: &str, cx: &mut EditCx, o: IVec3) -> Option<(DVec3, f32)> {
     let items = &mut e.entity(k).items;
     items.resize(18, None);
     let named = |n: &str| Stack::named(n, 1);
-    items[..8].copy_from_slice(&[pot(40, 1), Stack::named("kaleidoscope_grilling:empty_seasoning_bottle", 2), spice("special_seasoning", 4, 2, 3), None, None, named("kaleidoscope_cookery:iron_kitchen_knife"), named("kaleidoscope_cookery:kitchen_shovel"), named("flint_and_steel")]);
+    items[..8].clone_from_slice(&[pot(40, 1), Stack::named("kaleidoscope_grilling:empty_seasoning_bottle", 2), spice("special_seasoning", 4, 2, 3), None, None, named("kaleidoscope_cookery:iron_kitchen_knife"), named("kaleidoscope_cookery:kitchen_shovel"), named("flint_and_steel")]);
     items[9 + 3] = Some(make("pending_seasoning", 1));
     // 花椒树、树苗、红绿折耳根、熟了的三种作物
     let grass: BlockId = base_vanilla("grass_block");
@@ -71,7 +71,7 @@ fn stage(what: &str, cx: &mut EditCx, o: IVec3) -> Option<(DVec3, f32)> {
         e.set(at(x, 0, 9), set_num(id, "age", max_num(id, "age")));
     }
     let hand = [spice("special_seasoning", 5, 5, 10), spice("pending_seasoning", 3, 0, 0), Some(plate::packed_with(make("skewer_plate", 1), &[make("grilled_beef_skewer", 1), make("grilled_fish_skewer", 1)])), pot(40, 1), Some(book::written(&beef)), Some(beef)];
-    cx.items.slots[..6].copy_from_slice(&hand);
+    cx.items.slots[..6].clone_from_slice(&hand);
     Some(if what == "rack" { (DVec3::new(6.5, 1.0, 1.5), 5.0) } else { (DVec3::new(0.5, 4.0, -1.5), 30.0) })
 }
 

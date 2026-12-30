@@ -720,7 +720,7 @@ const DEATH: DVec3 = DVec3::new(40.5, 64.0, 40.5);
 /// 物品栏的每一格：主栏、盔甲、副手。
 fn slots(c: &Controller) -> Vec<Slot> {
     let inv = &c.game.inv;
-    inv.items.iter().chain(&inv.armor).chain([&inv.offhand]).copied().collect()
+    inv.items.iter().chain(&inv.armor).chain([&inv.offhand]).cloned().collect()
 }
 
 /// 站在 [`DEATH`]、物品栏里有三叠东西的生存玩家，世界已经走过一刻。

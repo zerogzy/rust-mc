@@ -15,7 +15,7 @@ pub fn items(s: &Stack) -> Vec<Stack> {
 }
 
 pub fn packed_with(s: Stack, list: &[Stack]) -> Stack {
-    pack(s, &list.iter().copied().map(Some).collect::<Vec<_>>())
+    pack(s, &list.iter().cloned().map(Some).collect::<Vec<_>>())
 }
 
 /// 碰撞是整格的，或者是森罗的桌子。

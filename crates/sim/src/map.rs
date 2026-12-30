@@ -37,8 +37,8 @@ pub struct MapBanner {
     pub pos: IVec3,
     /// `DyeColor` 的编号。
     pub color: u8,
-    /// 起的名字（[`crate::item::title_text`]），0 是没有。
-    pub name: u32,
+    /// 起的名字，空的是没有。
+    pub name: crate::item::Name,
 }
 
 impl MapBanner {
@@ -47,7 +47,7 @@ impl MapBanner {
         let name = reg().block(state).name;
         let color = name.strip_suffix("_wall_banner").or_else(|| name.strip_suffix("_banner"))?;
         let color = crate::commands::block_nbt::DYES.iter().position(|c| *c == color)? as u8;
-        crate::level::has_entity_at(state).then(|| Self { pos, color, name: entity.map_or(0, |e| e.title) })
+        crate::level::has_entity_at(state).then(|| Self { pos, color, name: entity.map_or_else(Default::default, |e| e.title.clone()) })
     }
 }
 
@@ -197,9 +197,9 @@ impl Map {
     }
 
     /// 一面旗帜的标记和名字，图里才有。
-    pub fn banner_mark(&self, b: &MapBanner) -> Option<(Mark, u32)> {
+    pub fn banner_mark(&self, b: &MapBanner) -> Option<(Mark, crate::item::Name)> {
         let [x, y] = self.spot(b.pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
-        inside(x, y).then(|| (Mark { kind: MarkKind::BANNERS[b.color as usize & 15], x: clamp(x), y: clamp(y), rot: rotation(180.0) }, b.name))
+        inside(x, y).then(|| (Mark { kind: MarkKind::BANNERS[b.color as usize & 15], x: clamp(x), y: clamp(y), rot: rotation(180.0) }, b.name.clone()))
     }
 
     /// 拿着图右键一面旗帜（`toggleBanner`）：已经有一样的去掉，没有的加上；什么都没变是假。
@@ -236,7 +236,7 @@ impl Map {
         self.banners.retain(|b| {
             let [ix, iy] = pixel(b.pos.x, b.pos.z);
             let drawn = ix & 15 == step && ix > px - radius && ix < px + radius && iy >= py - radius - 1 && iy < py + radius;
-            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(*b)
+            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(b.clone())
         });
     }
 
@@ -413,7 +413,7 @@ mod tests {
         assert_eq!(m.frame_mark(IVec3::new(64, 70, 5), 1), None);
         let mut s = Stack::named("filled_map", 1).map(|s| Stack { tag: id | ZOOM, ..s });
         lv.settle_map(&mut s);
-        let big = lv.map(s.unwrap().tag).unwrap();
+        let big = lv.map(s.clone().unwrap().tag).unwrap();
         assert_eq!((s.unwrap().tag, big.scale, big.center), (2, 1, [64, 64]));
         for _ in 0..16 {
             lv.maps[1].update(&w, at);

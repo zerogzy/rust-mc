@@ -359,6 +359,6 @@ fn device(level: &dyn modapi::client::client_frame::FrameAccess, p: IVec3) -> Op
         K::Switch => "lightswitch",
         _ => return None,
     };
-    let name = if b.title != 0 { modapi::building::sim::item::title_text(b.title).to_string() } else { h.name.clone() };
+    let name = if b.title.is_empty() { h.name.clone() } else { b.title.as_str().to_string() };
     Some(Device { pos: p, name, key, on: h.enabled })
 }

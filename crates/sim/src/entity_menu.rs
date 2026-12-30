@@ -67,7 +67,7 @@ impl MenuItems<'_> {
         }
         let mut left = stack.count;
         for &k in &order {
-            if let Some(s) = self.inventory[k].filter(|s| s.same(&stack)) {
+            if let Some(s) = self.inventory[k].clone().filter(|s| s.same(&stack)) {
                 let n = left.min(s.max().saturating_sub(s.count));
                 self.inventory[k] = s.with(s.count + n);
                 left -= n;
@@ -124,7 +124,7 @@ mod tests {
         let mut items = MenuItems { inputs: &mut [], inventory: &mut inventory };
         assert_eq!(items.move_to_inventory(dirt(10).unwrap(), true), None);
         // 倒着：快捷栏先补满 4 个，背包补 1 个，剩 5 个放最后一个空格
-        assert_eq!((inventory[0], inventory[9], inventory[8]), (dirt(64), dirt(64), dirt(5)));
+        assert_eq!((inventory[0].clone(), inventory[9].clone(), inventory[8].clone()), (dirt(64), dirt(64), dirt(5)));
     }
 
     #[test]
@@ -132,6 +132,6 @@ mod tests {
         let mut inventory = vec![Stack::named("stone", 64); 36];
         let dirt = Stack::named("dirt", 3);
         let mut items = MenuItems { inputs: &mut [], inventory: &mut inventory };
-        assert_eq!(items.move_to_inventory(dirt.unwrap(), false), dirt);
+        assert_eq!(items.move_to_inventory(dirt.clone().unwrap(), false), dirt);
     }
 }

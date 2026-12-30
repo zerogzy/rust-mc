@@ -191,7 +191,7 @@ fn summon_and_select_item() {
     assert!(g.host.drops.is_empty());
     assert_eq!(g.ok(r#"summon item ~ ~1 ~ {Item:{id:"minecraft:stone",count:3},Tags:["d"]}"#), 1);
     assert_eq!(g.host.drops.len(), 1, "{:?}", g.host.drops);
-    let d = g.host.drops[0];
+    let d = g.host.drops[0].clone();
     assert_eq!(d.stack, stack("stone", 3));
     assert!(near(d.pos, DVec3::new(0.5, 65.0, 0.5)), "掉落物在 {}", d.pos);
     assert!(has_tag(&g, EntityId::Item(d.id), "d"));
@@ -231,7 +231,7 @@ fn existing_items_are_entities() {
     g.save_and_load();
     assert_eq!(g.ok("execute if entity @e[type=item,tag=near,scores={obj=3}]"), 1);
     assert_eq!(g.ok("kill @e[type=item,tag=near]"), 1);
-    assert_eq!(g.host.drops.iter().map(|d| d.stack).collect::<Vec<_>>(), [stack("stone", 4)]);
+    assert_eq!(g.host.drops.iter().map(|d| d.stack.clone()).collect::<Vec<_>>(), [stack("stone", 4)]);
 }
 
 /// 能力 commands-entities / 掉落物和命令实体 / 标记实体
@@ -934,7 +934,7 @@ fn setblock_chest_with_items() {
     // 方块一样、里面的东西不一样：算改了
     assert_eq!(g.ok(r#"setblock 2 70 2 chest{Items:[{Slot:0b,id:"minecraft:dirt",count:1}]}"#), 1);
     let s = slots(&g, CHEST);
-    assert_eq!((s[0], s[3]), (Some(stack("dirt", 1)), None));
+    assert_eq!((s[0].clone(), s[3].clone()), (Some(stack("dirt", 1)), None));
 
     // fill 也带 NBT
     assert_eq!(g.ok(r#"fill 6 70 2 6 71 2 barrel{Items:[{Slot:1b,id:"minecraft:stone",count:4}]}"#), 2);
@@ -956,7 +956,7 @@ fn modify_block_nbt() {
     // merge：Items 整个换掉（列表不逐项合并）
     assert_eq!(g.ok(r#"data merge block 2 70 2 {Items:[{Slot:0b,id:"minecraft:dirt",count:1},{Slot:26b,id:"minecraft:stone",count:9}]}"#), 1);
     let s = slots(&g, CHEST);
-    assert_eq!((s[0], s[3], s[26]), (Some(stack("dirt", 1)), None, Some(stack("stone", 9))));
+    assert_eq!((s[0].clone(), s[3].clone(), s[26].clone()), (Some(stack("dirt", 1)), None, Some(stack("stone", 9))));
     // append
     assert_eq!(g.ok(r#"data modify block 2 70 2 Items append value {Slot:5b,id:"minecraft:stone",count:1}"#), 1);
     assert_eq!(slots(&g, CHEST)[5], Some(stack("stone", 1)));
@@ -1295,7 +1295,7 @@ fn on_vehicle_passengers_controller() {
     g.host.game.mobs.list.iter_mut().find(|m| m.id == pig).unwrap().set(flag::SADDLE, true);
     g.host.riding = Some(pig);
     g.host.items[0] = Some(stack("carrot_on_a_stick", 1));
-    g.host.game.held = g.host.items[0];
+    g.host.game.held = g.host.items[0].clone();
 
     assert_eq!(g.ok("execute on vehicle run tag @s add v"), 1);
     assert!(has_tag(&g, EntityId::Mob(pig), "v"));

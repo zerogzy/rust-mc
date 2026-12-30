@@ -26,7 +26,7 @@ use glam::{DVec3, IVec3};
 use modtest::testcap::BinData;
 use modtest::{Game, RulesDir, TEST_A, stack};
 use sim::hooks::{Env, build};
-use sim::item::{Slot, Stack, title_id, title_text};
+use sim::item::{Name, Slot, Stack};
 use sim::level::{Level, View};
 use sim::menu::MenuTypes;
 use sim::place::{Edits, Use};
@@ -81,7 +81,7 @@ fn place_bin(g: &mut Game, s: Stack) {
 
 /// 改名为 `零件` 的 `bin`。
 fn named_bin() -> Stack {
-    Stack { title: title_id("零件"), ..stack(BIN, 1) }
+    Stack { title: Name::new("零件"), ..stack(BIN, 1) }
 }
 
 /// `P0` 的方块实体自己的数据。
@@ -128,7 +128,7 @@ fn open(g: &mut Game) -> Screen {
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: Some([None; 9]),
+        hotbar: Some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -227,7 +227,7 @@ fn 旧存档没有数据() {
 
         load_game(&mut g, &root.0, "w");
         let be = &g.lv.entities[&P0];
-        assert_eq!(be.items.first().copied().flatten().map(|s| (s.name(), s.count)), Some((stack("minecraft:cobblestone", 1).name(), 5)), "读档后格子 0");
+        assert_eq!(be.items.first().cloned().flatten().map(|s| (s.name(), s.count)), Some((stack("minecraft:cobblestone", 1).name(), 5)), "读档后格子 0");
         assert_eq!(data(&g.lv).label, "", "读档后 label 应是空串");
     });
 }
@@ -252,12 +252,12 @@ fn 名字随存档() {
     with_test_mods(concat!(module_path!(), "::名字随存档"), || {
         let (mut g, _rules) = game();
         place_bin(&mut g, named_bin());
-        assert_eq!(title_text(g.lv.entities[&P0].title), "零件", "前提：存档前方块实体的名字");
+        assert_eq!(g.lv.entities[&P0].title.as_str(), "零件", "前提：存档前方块实体的名字");
 
         let root = Root(temp_root("mbe-name"));
         save_game(&g, &root.0, "w");
         load_game(&mut g, &root.0, "w");
         let be = g.lv.entities.get(&P0).expect("读档后 (0,64,0) 应有方块实体");
-        assert_eq!(title_text(be.title), "零件", "读档后方块实体的名字");
+        assert_eq!(be.title.as_str(), "零件", "读档后方块实体的名字");
     });
 }

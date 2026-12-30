@@ -10,7 +10,7 @@ use game::menu::{ContainerInput, SlotRef};
 use game::{Action, Game, NoHost, Out, PlayerAct, Pointed, Round, Someone};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
-use sim::commands::Me;
+use sim::commands::{Me, Turn};
 use sim::gamerules::Rule;
 use sim::hooks::command::PermissionLevel;
 use sim::item::{Slot, Stack};
@@ -143,7 +143,7 @@ fn 进来和离开() {
     assert_eq!(has(&mut g, yi, "diamond"), 3, "前提：乙带着钻石");
 
     let gone = g.leave(yi).expect("乙应在场");
-    assert_eq!((gone.me.name.as_str(), gone.inv.items[0]), ("乙", st("diamond", 3)), "走的时候交回乙自己的东西");
+    assert_eq!((gone.me.name.as_str(), gone.inv.items[0].clone()), ("乙", st("diamond", 3)), "走的时候交回乙自己的东西");
     assert!(g.body_of(yi).is_none(), "乙走了");
     tick(&mut g, &mut w);
 
@@ -188,7 +188,7 @@ fn shot(g: &mut Game, w: &Flat) -> Shot {
     on(g, PLAYER, |g| Shot {
         pos: g.player.pos,
         health: g.player.vitals.health,
-        bag: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect(),
+        bag: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, s))).collect(),
         blocks: w.cells.iter().map(|(k, v)| (*k, *v)).collect(),
         mobs: g.mobs.list.iter().map(|m| (m.id, m.kind, m.pos, m.yaw, m.health)).collect(),
     })
@@ -380,7 +380,7 @@ fn 两个人开同一个箱子() {
     let click = |g: &mut Game, w: &mut Flat| {
         let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Box(0)).expect("箱子第 0 格") as i16;
         g.act(Action::ContainerClick { container_id: g.menu.id, slot_num, button_num: 0, input: ContainerInput::Pickup }, w);
-        g.inv.carried
+        g.inv.carried.clone()
     };
     assert_eq!(on(&mut g, PLAYER, |g| click(g, &mut w)), st("stone", 10), "甲拿起来");
     assert_eq!(on(&mut g, yi, |g| click(g, &mut w)), None, "乙再点那一格，什么也没拿到");
@@ -602,6 +602,32 @@ fn 一半就够() {
     }
 }
 
+// player-movement / 服务端挪他 / 传送时说了朝向：躺下、起床的朝向和服务端以为的一样也说绝对的
+#[test]
+fn 躺下起床朝向总要说() {
+    let (mut g, mut w, ids) = night(&[GameMode::Survival; 2], 100);
+    (g.walks, g.spawned) = (Some(Default::default()), true);
+    let beside = g.player.pos;
+    let said = |g: &mut Game, w: &mut Flat| {
+        ticks(g, w, 2);
+        std::mem::take(&mut g.walks.as_mut().unwrap().out).into_iter().map(|p| p.turn).collect::<Vec<_>>()
+    };
+    said(&mut g, &mut w);
+    // 头一遍看起床以后朝哪，第二遍躺下以前就朝那边：服务端看来一直没有转过
+    let mut up = [0.0; 2];
+    for round in 0..2 {
+        (g.player.pos, g.player.y_rot, g.player.x_rot) = (beside, up[0], up[1]);
+        said(&mut g, &mut w);
+        lie(&mut g, &w, ids[0], 0);
+        assert_eq!(said(&mut g, &mut w), [Turn::to(up)], "第 {round} 遍躺下");
+        g.wake(&mut w);
+        let now = [g.player.y_rot, g.player.x_rot];
+        assert!(round == 0 || now == up, "前提：第二遍起床没有转");
+        up = now;
+        assert_eq!(said(&mut g, &mut w), [Turn::to(up)], "第 {round} 遍起床");
+    }
+}
+
 // multi-player / 睡觉按人数跳夜（一张床一个人，BedBlock.useWithoutItem）
 #[test]
 fn 床上有人就躺不上去() {
@@ -658,7 +684,7 @@ fn 打中() {
     let before = pos(&g, yi);
     attack(&mut g, &mut w, yi);
     assert_eq!(health(&g, yi), 14.0, "铁剑 6 点");
-    assert_eq!(g.inv.items[0].map(|s| s.damage), Some(1), "甲的剑磨损 1");
+    assert_eq!(g.inv.items[0].clone().map(|s| s.damage), Some(1), "甲的剑磨损 1");
     ticks(&mut g, &mut w, 5);
     assert!(pos(&g, yi).z - before.z > 0.3, "乙应往后（+z）退，从 {before} 到 {}", pos(&g, yi));
     assert_eq!((health(&g, PLAYER), pos(&g, PLAYER)), (20.0, FEET), "甲自己没事");
@@ -673,7 +699,7 @@ fn 锄头打人也磨损() {
         g.inv.items[0] = st(name, 1);
         attack(&mut g, &mut w, yi);
         assert!(health(&g, yi) < 20.0, "前提：{name} 打中了");
-        assert_eq!(g.inv.items[0].map(|s| s.damage), Some(worn), "{name}");
+        assert_eq!(g.inv.items[0].clone().map(|s| s.damage), Some(worn), "{name}");
     }
 }
 
@@ -785,11 +811,11 @@ fn 零号位走了下一个补上() {
     }
     tick(&mut g, &mut w);
     let gone = g.leave(PLAYER).expect("甲应在场");
-    assert_eq!((gone.me.name.as_str(), gone.inv.items[0], gone.player.pos), ("甲", st("diamond", 1), FEET), "交回来的是甲的");
+    assert_eq!((gone.me.name.as_str(), gone.inv.items[0].clone(), gone.player.pos), ("甲", st("diamond", 1), FEET), "交回来的是甲的");
     assert_eq!((g.present, g.id, g.ids()), (true, yi, vec![yi, bing]), "乙补上，编号不变");
     ticks(&mut g, &mut w, 10);
     for (id, name, item, at) in [(yi, "乙", "stone", at[1]), (bing, "丙", "dirt", at[2])] {
-        let got = on(&mut g, id, |g| (g.cmd.me.name.clone(), g.inv.items[0], g.player.pos));
+        let got = on(&mut g, id, |g| (g.cmd.me.name.clone(), g.inv.items[0].clone(), g.player.pos));
         assert_eq!(got, (name.to_string(), st(item, 1), at));
     }
     // 甲的编号空出来了，再来的人用它

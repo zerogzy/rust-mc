@@ -38,7 +38,7 @@ impl App {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.drops.list.clear();
         for (i, n) in ["mcwwindows:oak_window", "mcwwindows:hammer"].into_iter().enumerate() {
@@ -97,7 +97,7 @@ impl App {
                     && let Some(sc) = g.screen.as_ref()
                 {
                     let under = sc.under(&self.camera.game.inv, g.mouse.0, g.mouse.1);
-                    println!("物品使用试玩 鼠标停在 {}", under.map_or("空格", |s| s.name()));
+                    println!("物品使用试玩 鼠标停在 {}", under.clone().map_or("空格", |s| s.name()));
                     if under.is_none_or(|s| s.name() != "mcwwindows:hammer") {
                         eprintln!("物品使用试玩：鼠标没停在锤子上，截图里不会有提示");
                         p.errors += 1;

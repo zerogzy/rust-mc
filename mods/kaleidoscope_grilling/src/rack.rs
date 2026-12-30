@@ -53,7 +53,7 @@ fn share(a: &Stack, b: &Stack) -> bool {
 
 /// canPlaceItem：这格放得进（没有过滤，或者同一类）。
 pub fn may(items: &[Slot], slot: usize, s: &Stack) -> bool {
-    can(slot, s) && items.get(RACK + slot).copied().flatten().is_none_or(|f| share(&f, s))
+    can(slot, s) && items.get(RACK + slot).cloned().flatten().is_none_or(|f| share(&f, s))
 }
 
 /// setItem：放进去的东西没过滤就记成过滤；不够 18 格补上。
@@ -61,7 +61,7 @@ fn record(items: &mut Vec<Slot>) {
     items.resize(RACK * 2, None);
     for i in 0..RACK {
         if items[RACK + i].is_none() {
-            items[RACK + i] = items[i].and_then(|s| s.with(1));
+            items[RACK + i] = items[i].clone().and_then(|s| s.with(1));
         }
     }
 }
@@ -77,9 +77,9 @@ fn room(x: Slot, s: &Stack) -> u8 {
 
 /// 往一格里放，返回放进去几件。
 fn put(x: &mut Slot, s: Stack) -> u8 {
-    let n = s.count.min(room(*x, &s));
+    let n = s.count.min(room(x.clone(), &s));
     if n > 0 {
-        *x = s.with(x.map_or(0, |x| x.count) + n);
+        *x = s.with(x.clone().map_or(0, |x| x.count) + n);
     }
     n
 }
@@ -89,10 +89,10 @@ pub fn deposit(items: &mut Vec<Slot>, at: IVec3, bag: &mut [Slot], mem: &mut Mem
     record(items);
     let mut changed = false;
     for h in 0..9 {
-        let (Some(s), Some((_, k))) = (bag[h], mem.0[h].filter(|m| m.0 == at.to_array())) else { continue };
+        let (Some(s), Some((_, k))) = (bag[h].clone(), mem.0[h].filter(|m| m.0 == at.to_array())) else { continue };
         let k = k as usize;
         if may(items, k, &s) {
-            let n = put(&mut items[k], s);
+            let n = put(&mut items[k], s.clone());
             if n > 0 {
                 bag[h] = s.with(s.count - n);
                 mem.0[h] = None;
@@ -101,9 +101,9 @@ pub fn deposit(items: &mut Vec<Slot>, at: IVec3, bag: &mut [Slot], mem: &mut Mem
         }
     }
     for i in 0..36 {
-        let Some(s) = bag[i].filter(|_| i >= 9 || mem.0[i].is_none()) else { continue };
-        let Some(k) = (0..RACK).find(|&k| items[RACK + k].is_some() && may(items, k, &s) && room(items[k], &s) > 0) else { continue };
-        let n = put(&mut items[k], s);
+        let Some(s) = bag[i].clone().filter(|_| i >= 9 || mem.0[i].is_none()) else { continue };
+        let Some(k) = (0..RACK).find(|&k| items[RACK + k].is_some() && may(items, k, &s) && room(items[k].clone(), &s) > 0) else { continue };
+        let n = put(&mut items[k], s.clone());
         bag[i] = s.with(s.count - n);
         changed = true;
     }
@@ -113,7 +113,7 @@ pub fn deposit(items: &mut Vec<Slot>, at: IVec3, bag: &mut [Slot], mem: &mut Mem
 
 /// canFitInInventory：除了 `skip` 那格，背包里放得下 `s`。
 fn fits(bag: &[Slot], skip: usize, s: &Stack) -> bool {
-    let left: u32 = (0..36).filter(|&i| i != skip).map(|i| room(bag[i], s) as u32).sum();
+    let left: u32 = (0..36).filter(|&i| i != skip).map(|i| room(bag[i].clone(), s) as u32).sum();
     left >= s.count as u32
 }
 
@@ -124,7 +124,7 @@ fn store(bag: &mut [Slot], skip: usize, mut s: Stack) {
             if bag[i].is_none() != empty {
                 continue;
             }
-            let n = put(&mut bag[i], s);
+            let n = put(&mut bag[i], s.clone());
             match s.with(s.count - n) {
                 Some(r) => s = r,
                 None => return,
@@ -169,7 +169,7 @@ fn near(c: &BlockCtx, p: IVec3, at: DVec3) -> bool {
 fn takes(c: &mut BlockCtx, p: IVec3, k: usize, s: &Stack) -> bool {
     let items = &mut be(c, p).items;
     record(items);
-    k < RACK && may(items, k, s) && room(items[k], s) >= s.count
+    k < RACK && may(items, k, s) && room(items[k].clone(), s) >= s.count
 }
 
 fn fail(cx: &mut EditCx, key: &'static str) {
@@ -191,7 +191,7 @@ pub fn forget(cx: &mut EditCx, p: IVec3, k: usize) {
 
 /// 回收按钮（depositMatching）。
 pub fn deposit_all(cx: &mut EditCx, p: IVec3) {
-    let (at, mut mem, mut bag) = (cx.player.pos, memory(cx.player), cx.items.slots);
+    let (at, mut mem, mut bag) = (cx.player.pos, memory(cx.player), cx.items.slots.clone());
     let c = &mut cx.level();
     if !near(c, p, at) {
         return fail(cx, msg!("rack_not_found"));
@@ -208,7 +208,7 @@ pub fn deposit_all(cx: &mut EditCx, p: IVec3) {
 /// swapWithHotbar：把第 `k` 格拿到手上（快捷栏选中那格）；手上原来的先还回上次拿它的架子 / 这个架子里同类的空位，
 /// 都不行就塞进背包。
 pub fn swap(cx: &mut EditCx, p: IVec3, k: usize) {
-    let (at, sel, mut mem, mut bag) = (cx.player.pos, cx.items.selected, memory(cx.player), cx.items.slots);
+    let (at, sel, mut mem, mut bag) = (cx.player.pos, cx.items.selected, memory(cx.player), cx.items.slots.clone());
     let c = &mut cx.level();
     if !near(c, p, at) {
         return fail(cx, msg!("rack_not_found"));
@@ -225,10 +225,10 @@ fn swapped(c: &mut BlockCtx, p: IVec3, k: usize, sel: usize, bag: &mut [Slot], m
         return false;
     }
     record(&mut be(c, p).items);
-    let Some(want) = be(c, p).items[k] else { return false };
+    let Some(want) = be(c, p).items[k].clone() else { return false };
     let taken = |c: &mut BlockCtx| sound(c, p, "entity.item_frame.remove_item", 1.0, 1.0);
-    let held = bag[sel];
-    if let Some(h) = held.filter(|h| h.same(&want)) {
+    let held = bag[sel].clone();
+    if let Some(h) = held.clone().filter(|h| h.same(&want)) {
         let n = want.count.min(max_stack(h.id).saturating_sub(h.count));
         if n > 0 {
             bag[sel] = h.with(h.count + n);
@@ -240,17 +240,17 @@ fn swapped(c: &mut BlockCtx, p: IVec3, k: usize, sel: usize, bag: &mut [Slot], m
         return true;
     }
     let mut back = None;
-    if let (Some(h), Some((q, j))) = (held, mem.0[sel]) {
+    if let (Some(h), Some((q, j))) = (held.clone(), mem.0[sel]) {
         let (q, j) = (IVec3::from(q), j as usize);
         if near(c, q, at) && (q != p || j != k) && takes(c, q, j, &h) {
             back = Some((q, j));
         }
     }
     // findReturnSlot：这个架子里别的、有过滤、收得下的格子
-    if let (Some(h), None) = (held, back) {
+    if let (Some(h), None) = (held.clone(), back) {
         back = (0..RACK).find(|&j| j != k && be(c, p).items[RACK + j].is_some() && takes(c, p, j, &h)).map(|j| (p, j));
     }
-    if held.is_some_and(|h| back.is_none() && !fits(bag, sel, &h)) {
+    if held.clone().is_some_and(|h| back.is_none() && !fits(bag, sel, &h)) {
         return false;
     }
     be(c, p).items[k] = None;
@@ -337,7 +337,7 @@ mod tests {
         let mut items = vec![st("kaleidoscope_cookery:oil_pot", 1), None, None, None, None, st("flint_and_steel", 1), None, None, None];
         record(&mut items);
         assert_eq!(items.len(), 2 * RACK);
-        assert_eq!(items[RACK].map(|s| s.name()), Some("kaleidoscope_cookery:oil_pot"));
+        assert_eq!(items[RACK].clone().map(|s| s.name()), Some("kaleidoscope_cookery:oil_pot"));
         // 前 5 格只收调料，后 4 格只收厨具；有过滤的格子只收同类
         assert!(may(&items, 1, &st(&g("pending_seasoning"), 1).unwrap()));
         assert!(!may(&items, 1, &st("flint_and_steel", 1).unwrap()));
@@ -348,15 +348,15 @@ mod tests {
         // 拿走以后过滤还在：回收时背包里同类的放回去，快捷栏记着的放回原格
         items[1] = None;
         items[5] = None;
-        let mut bag: [Slot; 36] = [None; 36];
+        let mut bag: [Slot; 36] = [const { None }; 36];
         bag[0] = st("flint_and_steel", 1);
         bag[20] = st(&g("pending_seasoning"), 1);
         bag[21] = st("stone", 10);
         let mut mem = Memory::default();
         mem.0[0] = Some((AT.to_array(), 5));
         assert!(deposit(&mut items, AT, &mut bag, &mut mem));
-        assert_eq!(items[5].map(|s| s.name()), Some("flint_and_steel"));
-        assert_eq!(items[1].map(|s| s.name().to_string()), Some(g("pending_seasoning")));
+        assert_eq!(items[5].clone().map(|s| s.name()), Some("flint_and_steel"));
+        assert_eq!(items[1].clone().map(|s| s.name().to_string()), Some(g("pending_seasoning")));
         assert!(bag[0].is_none() && bag[20].is_none() && bag[21].is_some() && mem.0[0].is_none());
         assert!(!deposit(&mut items, AT, &mut bag, &mut mem));
     }

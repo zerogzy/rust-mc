@@ -18,7 +18,7 @@ const DONE: InteractionResult = InteractionResult::Success;
 pub fn use_stove(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let Some(s) = held(c) else { return InteractionResult::TryEmptyHand };
     let lit = on(id, "lit");
-    if !lit && is(Some(s), "kaleidoscope_cookery:lit_stove") {
+    if !lit && is(Some(s.clone()), "kaleidoscope_cookery:lit_stove") {
         c.set(p, withb(id, "lit", true));
         let pitch = c.random_float() * 0.4 + 0.8;
         if s.name() == "fire_charge" {
@@ -30,7 +30,7 @@ pub fn use_stove(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         }
         return DONE;
     }
-    if lit && is(Some(s), "kaleidoscope_cookery:extinguish_stove") {
+    if lit && is(Some(s.clone()), "kaleidoscope_cookery:extinguish_stove") {
         if oily(&s) {
             c.set_held(Some(oil_shovel(s, false)));
         }
@@ -184,7 +184,7 @@ impl ItemHandler for OilHopper {
 pub fn use_basin(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let oil = num(id, "oil_count");
     let h = held(c);
-    if name_of(h) == "stick" {
+    if name_of(h.clone()) == "stick" {
         let pitch = 0.6 + c.random_float() * 0.2;
         sound(c, p, "block.lantern.break", 2.0, pitch);
         return DONE;
@@ -281,7 +281,7 @@ pub fn has_ingredients(c: &mut BlockCtx, p: IVec3) -> bool {
 
 /// 锅里的料，按格子的次序。
 pub fn ingredients(c: &mut BlockCtx, p: IVec3) -> Vec<Stack> {
-    be(c, p).items[..INS].iter().flatten().copied().collect()
+    be(c, p).items[..INS].iter().flatten().cloned().collect()
 }
 
 pub fn suspicious() -> Stack {
@@ -387,11 +387,11 @@ pub fn tick_pot(c: &mut BlockCtx, p: IVec3, id: BlockId) {
 /// 从锅里拿回最后放的一样料：要容器的得拿着容器。Some(拿到了没有)，锅是空的返回 None。
 pub fn take_back(c: &mut BlockCtx, p: IVec3) -> Option<bool> {
     let h = held(c);
-    if h.is_some() && !is(h, "kaleidoscope_cookery:ingredient_container") {
+    if h.is_some() && !is(h.clone(), "kaleidoscope_cookery:ingredient_container") {
         return None;
     }
     let i = be(c, p).items[..INS].iter().rposition(Option::is_some)?;
-    let s = be(c, p).items[i]?;
+    let s = be(c, p).items[i].clone()?;
     match rules().remainder(s.id) {
         Some(need) if h.is_some_and(|x| x.id == need.id) => spend(c, 1),
         Some(need) => {
@@ -407,7 +407,7 @@ pub fn take_back(c: &mut BlockCtx, p: IVec3) -> Option<bool> {
 
 /// 往锅里放一样料，放不下返回 false。
 pub fn put_in(c: &mut BlockCtx, p: IVec3, s: Stack) -> bool {
-    if is(Some(s), "kaleidoscope_cookery:ingredient_blocklist") {
+    if is(Some(s.clone()), "kaleidoscope_cookery:ingredient_blocklist") {
         return false;
     }
     let Some(i) = be(c, p).items[..INS].iter().position(Option::is_none) else { return false };
@@ -425,7 +425,7 @@ pub fn use_pot(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         return r;
     }
     let h = held(c);
-    let shovel = is(h, "kaleidoscope_cookery:kitchen_shovel");
+    let shovel = is(h.clone(), "kaleidoscope_cookery:kitchen_shovel");
     let hot = hot(&c.view(), p);
     let status = be(c, p).data[0];
     // 取料：空手，或拿着碗、桶、瓶子
@@ -468,7 +468,7 @@ pub fn use_pot(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         return DONE;
     }
     match h {
-        Some(s) if status == 0 && put_in(c, p, s) => {
+        Some(s) if status == 0 && put_in(c, p, s.clone()) => {
             sound(c, p, "block.lantern.place", 1.0, 0.5);
             DONE
         }
@@ -482,7 +482,7 @@ pub fn scoop(c: &mut BlockCtx, p: IVec3) -> Option<Stack> {
     if kind(c.get(p)) != K::Pot || be(c, p).data[0] != 2 || !home(c, p).vessel.is_empty() {
         return None;
     }
-    let mut out = be(c, p).items[INS]?;
+    let mut out = be(c, p).items[INS].clone()?;
     let oil = be(c, p).data[3];
     if let Some(a) = addon() {
         out = (a.serve)(c, p, out, Some(oil as u8));
@@ -493,7 +493,7 @@ pub fn scoop(c: &mut BlockCtx, p: IVec3) -> Option<Stack> {
 
 /// 盛菜，盛出来了返回 true。
 fn serve(c: &mut BlockCtx, p: IVec3, good: bool, shovel: bool, hot: bool) -> bool {
-    let out = if good { be(c, p).items[INS] } else { st("dark_cuisine", 1) };
+    let out = if good { be(c, p).items[INS].clone() } else { st("dark_cuisine", 1) };
     let Some(mut out) = out else { return false };
     let oil = be(c, p).data[3];
     if good && let Some(a) = addon() {
@@ -541,7 +541,7 @@ fn pour_oil(c: &mut BlockCtx, p: IVec3, id: BlockId) -> bool {
     let Some(s) = held(c) else { return false };
     let (n, kind) = if s.name() == "kaleidoscope_cookery:oil_pot" { oil_of(&s) } else { (0, 0) };
     let mut ty = 0;
-    if is(Some(s), "kaleidoscope_cookery:oil") {
+    if is(Some(s.clone()), "kaleidoscope_cookery:oil") {
         spend(c, 1);
     } else if oily(&s) {
         c.set_held(Some(oil_shovel(s, false)));

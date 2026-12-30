@@ -2,7 +2,7 @@
 //! 不存档，原版也不存。
 
 use super::entity::{self, EntityId};
-use super::{Commands, Host};
+use super::{Commands, Host, Turn};
 use crate::player::GameMode;
 use glam::DVec3;
 
@@ -31,7 +31,9 @@ impl Commands {
         self.dismount(host, self.myself(), false);
         let p = host.player_mut();
         (p.pos, p.old_pos, p.delta) = (e.pos, e.pos, DVec3::ZERO);
-        host.teleported();
+        // 原版这里写了朝向（`ServerPlayer.setCamera`）
+        let turn = [host.player().y_rot, host.player().x_rot];
+        host.teleported(Turn::to(turn));
         self.watching = Some(Watching { target: t });
     }
 

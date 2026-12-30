@@ -126,9 +126,9 @@ pub fn recipes() -> &'static Recipes {
 
 /// 这样东西放进去变成什么、要几刻。
 pub fn bake(list: &[Bake], id: BlockId) -> Option<(Stack, u16)> {
-    list.iter().find(|r| r.0.contains(&id)).map(|r| (r.1, r.2))
+    list.iter().find(|r| r.0.contains(&id)).map(|r| (r.1.clone(), r.2))
 }
 
 pub fn slice(id: BlockId) -> Option<Stack> {
-    recipes().slice.iter().find(|r| r.0.contains(&id)).map(|r| r.1)
+    recipes().slice.iter().find(|r| r.0.contains(&id)).map(|r| r.1.clone())
 }

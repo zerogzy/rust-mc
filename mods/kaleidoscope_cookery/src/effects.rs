@@ -99,7 +99,7 @@ fn tick(fx: Fx, ev: &PlayerTick, ctx: &mut Ctx, log: &Log) {
     // ArmorEffectEvent：四件都是农夫的，泡在水里有海豚的恩惠（引擎有了这种效果才给）
     if ev.tick % 20 == 0
         && p.water > 0.0
-        && ev.actor.armor.iter().all(|s| is(*s, "kaleidoscope_cookery:farmer_armor"))
+        && ev.actor.armor.iter().all(|s| is(s.clone(), "kaleidoscope_cookery:farmer_armor"))
         && let Some(grace) = Effect::parse("dolphins_grace")
     {
         ctx.cmd(Cmd::AddEffect(MobEffectInstance::new(grace, 25, 0).show_icon(false)));

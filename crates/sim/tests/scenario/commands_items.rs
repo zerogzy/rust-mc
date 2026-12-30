@@ -14,7 +14,7 @@ use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use sim::components::{get, of_stack};
 use sim::hooks::command::{CommandError, PLAYER_NAME, PermissionLevel};
-use sim::item::{Stack, title_text};
+use sim::item::Stack;
 use sim::mob::Kind;
 
 // ---------------- 辅助 ----------------
@@ -25,7 +25,7 @@ fn tag(s: &str) -> Tag {
 
 /// 主栏里有东西的格子：(第几格, 东西)。
 fn filled(g: &CommandGame) -> Vec<(usize, Stack)> {
-    g.host.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect()
+    g.host.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, s))).collect()
 }
 
 /// 主栏里有东西的格子：(第几格, 个数)。
@@ -67,8 +67,8 @@ fn holds_not(g: &mut CommandGame, test: &str) {
 fn give_with_components() {
     let mut g = CommandGame::new();
     g.ok(r#"give @s stone[custom_name="x",lore=["a","b"],custom_data={k:1}] 2"#);
-    let [(0, held)] = filled(&g)[..] else { panic!("应该只有手里那一格：{:?}", filled(&g)) };
-    assert_eq!((held.name(), held.count, title_text(held.title)), ("stone", 2, "x"));
+    let [(0, held)] = &filled(&g)[..] else { panic!("应该只有手里那一格：{:?}", filled(&g)) };
+    assert_eq!((held.name(), held.count, held.title.as_str()), ("stone", 2, "x"));
 
     // 正好三项，值和写的一样
     let want = r#"{"minecraft:custom_data": {k: 1}, "minecraft:custom_name": "x", "minecraft:lore": ["a", "b"]}"#;
@@ -112,17 +112,17 @@ fn unbreakable_does_not_wear() {
     let held = |line: &str| {
         let mut g = CommandGame::new();
         g.ok(line);
-        g.host.items[0].expect("手里没有东西")
+        g.host.items[0].clone().expect("手里没有东西")
     };
     let hard = held("give @s iron_pickaxe[unbreakable={}]");
     assert_eq!(hard.name(), "iron_pickaxe");
     assert_eq!(hard.damage, 0);
-    assert_eq!(hard.wear(1), Some(hard));
-    assert_eq!(hard.wear(1000), Some(hard));
+    assert_eq!(hard.clone().wear(1), Some(hard.clone()));
+    assert_eq!(hard.clone().wear(1000), Some(hard));
 
     // 对照：普通铁镐（耐久 250）会磨损、会坏
     let plain = held("give @s iron_pickaxe");
-    assert_eq!(plain.wear(1), Some(Stack { damage: 1, ..plain }));
+    assert_eq!(plain.clone().wear(1), Some(Stack { damage: 1, ..plain.clone() }));
     assert_eq!(plain.wear(250), None);
 }
 
@@ -255,14 +255,14 @@ fn said(g: &mut CommandGame, line: &str) -> (i32, Vec<String>) {
 
 /// 快捷栏前 `n` 格放上金块：看得出哪几格被碰过。
 fn gold(g: &mut CommandGame, n: usize) {
-    g.host.items = [None; sim::commands::MAIN_SLOTS];
+    g.host.items = [const { None }; sim::commands::MAIN_SLOTS];
     g.host.items[..n].fill(Some(stack("gold_block", 1)));
 }
 
 /// (2, 70, 2) 的箱子里有东西的格子。
 fn chest(g: &CommandGame) -> Vec<(usize, Stack)> {
     let b = g.host.game.lv.entities.get(&IVec3::new(2, 70, 2)).expect("(2, 70, 2) 没有方块实体");
-    b.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect()
+    b.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, s))).collect()
 }
 
 /// 数据包有表 `t:a`：一定掉 3 个石头。
@@ -280,7 +280,7 @@ const TABLE_A: &str = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item
 fn ender_chest_slot() {
     let mut g = CommandGame::new();
     assert_eq!(g.ok("item replace entity @s enderchest.3 with stone 2"), 1);
-    let ender: Vec<_> = g.host.game.lv.ender.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s))).collect();
+    let ender: Vec<_> = g.host.game.lv.ender.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, s))).collect();
     assert_eq!(ender, [(3, stack("stone", 2))]);
     assert!(filled(&g).is_empty(), "不该放进主栏：{:?}", filled(&g));
 
@@ -407,8 +407,8 @@ fn functions_write_components() {
     );
     g.reload();
     assert_eq!(g.ok("loot give @s loot t:named"), 1);
-    let [(0, held)] = filled(&g)[..] else { panic!("应该只有手里那一格：{:?}", filled(&g)) };
-    assert_eq!((held.name(), held.count, title_text(held.title)), ("stone", 1, "n"));
+    let [(0, held)] = &filled(&g)[..] else { panic!("应该只有手里那一格：{:?}", filled(&g)) };
+    assert_eq!((held.name(), held.count, held.title.as_str()), ("stone", 1, "n"));
     assert_eq!(get(&held, "minecraft:lore"), Some(tag(r#"["l"]"#)));
     assert_eq!(get(&held, "minecraft:custom_data"), Some(tag("{k:1}")));
     // 正好这三样
@@ -468,7 +468,7 @@ fn item_replace_with() {
     assert_eq!(key_args(&e), ("commands.item.target.failed.known_item", vec!["[minecraft:stone]"]));
     let e = error(&mut g, "item replace entity @s armor.feet from entity @s hotbar.0");
     assert_eq!(key_args(&e), ("commands.item.target.failed", vec![]));
-    assert_eq!(g.host.game.armor, [None; 4]);
+    assert_eq!(g.host.game.armor, [const { None }; 4]);
 }
 
 /// 能力 commands-items / item 命令 / 放进槽（`with air` 是清空：`minecraft:air` 是原版的物品，造出来的一叠是空的）
@@ -490,7 +490,7 @@ fn item_copy_from_chest() {
     let mut g = CommandGame::new();
     g.ok(r#"setblock 2 70 2 chest{Items:[{Slot:0b,id:"minecraft:stone",count:2},{Slot:1b,id:"minecraft:dirt",count:1}]}"#);
     let (stone, dirt) = (stack("stone", 2), stack("dirt", 1));
-    let inside = [(0, stone), (1, dirt)];
+    let inside = [(0, stone.clone()), (1, dirt.clone())];
     assert_eq!(chest(&g), inside);
 
     // `container.*` 是 27 格，空的也是来源（`SlotCollection.itemCopies`），够填满快捷栏：三种结果一样
@@ -498,7 +498,7 @@ fn item_copy_from_chest() {
         gold(&mut g, 10);
         let want = format!("commands.item.entity.replace.success.single(9, {PLAYER_NAME})");
         assert_eq!(said(&mut g, &format!("item {how} entity @s hotbar.* from block 2 70 2 container.*")), (9, vec![want]), "{how}");
-        assert_eq!(filled(&g), [(0, stone), (1, dirt), (9, stack("gold_block", 1))], "{how}");
+        assert_eq!(filled(&g), [(0, stone.clone()), (1, dirt.clone()), (9, stack("gold_block", 1))], "{how}");
         assert_eq!(chest(&g), inside, "{how} 改了箱子");
     }
 
@@ -512,14 +512,14 @@ fn item_copy_from_chest() {
     };
     // 用完就停：后面的不动
     let mut want = vec![Some(stack("gold_block", 1)); 9];
-    want[..2].copy_from_slice(&[Some(stone), Some(dirt)]);
+    want[..2].clone_from_slice(&[Some(stone.clone()), Some(dirt.clone())]);
     assert_eq!(hotbar("replace", 2), want);
     // 从头再来
-    let want: Vec<_> = (0..9).map(|i| Some(if i % 2 == 0 { stone } else { dirt })).collect();
+    let want: Vec<_> = (0..9).map(|i| Some(if i % 2 == 0 { stone.clone() } else { dirt.clone() })).collect();
     assert_eq!(hotbar("fill", 9), want);
     // 用完的放空
     let mut want = vec![None; 9];
-    want[..2].copy_from_slice(&[Some(stone), Some(dirt)]);
+    want[..2].clone_from_slice(&[Some(stone), Some(dirt)]);
     assert_eq!(hotbar("override", 9), want);
 }
 
@@ -589,9 +589,9 @@ fn item_no_such_slot() {
 fn loot_spawn() {
     let mut g = with_table_a();
     assert_eq!(said(&mut g, "loot spawn 0 70 0 loot t:a"), (1, vec!["commands.drop.success.single(3, [minecraft:stone])".to_string()]));
-    let [d] = g.host.drops[..] else { panic!("应该正好多一个掉落物：{:?}", g.host.drops) };
+    let [d] = &g.host.drops[..] else { panic!("应该正好多一个掉落物：{:?}", g.host.drops) };
     // 整数的 x、z 是格子中间（`Vec3Argument.vec3()`）
-    assert_eq!((d.stack, d.pos), (stack("stone", 3), DVec3::new(0.5, 70.0, 0.5)));
+    assert_eq!((d.stack.clone(), d.pos), (stack("stone", 3), DVec3::new(0.5, 70.0, 0.5)));
     assert_eq!(d.pickup_delay, 10, "`setDefaultPickUpDelay`");
     assert!(filled(&g).is_empty(), "{:?}", filled(&g));
 }
@@ -694,7 +694,7 @@ fn enchant_registered() {
 
     g.host.items[0] = Some(stack("iron_sword", 1));
     assert_eq!(g.ok("enchant @s t:zap 2"), 1);
-    let held = g.host.items[0].expect("手里没有东西");
+    let held = g.host.items[0].clone().expect("手里没有东西");
     assert_eq!(get(&held, "minecraft:enchantments"), Some(tag(r#"{"t:zap":2}"#)));
 }
 

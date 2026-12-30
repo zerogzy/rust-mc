@@ -77,7 +77,7 @@ fn hopper(g: &mut Game, p: IVec3, s: Slot) {
 /// 直接改 `p` 的方块实体第 `i` 格，再像界面那样通知“里面的东西变了”。
 fn put(g: &mut Game, p: IVec3, i: usize, s: Slot) {
     edit(g, |e| {
-        e.entity(p).items[i] = s;
+        e.entity(p).items[i] = s.clone();
         e.inventory_changed(p);
     });
     assert_eq!(items(g, p)[i], s, "前提：{p} 第 {i} 格应已放好");
@@ -87,7 +87,7 @@ fn put(g: &mut Game, p: IVec3, i: usize, s: Slot) {
 fn fill_with_stone(g: &mut Game, p: IVec3) {
     let s = Some(stack("minecraft:stone", 64));
     edit(g, |e| {
-        e.entity(p).items.fill(s);
+        e.entity(p).items.fill(s.clone());
         e.inventory_changed(p);
     });
     assert!(items(g, p).iter().all(|x| *x == s), "前提：{p} 应塞满石头");

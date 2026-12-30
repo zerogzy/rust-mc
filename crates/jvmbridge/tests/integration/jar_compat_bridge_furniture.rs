@@ -347,7 +347,7 @@ fn game(s: &Started) -> Game {
 
 /// 开一批改动，做完写回测试世界。
 fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut e = Edits::new(&g.world, &mut g.lv);
     let r = f(&mut e, &who);
     e.flush();
@@ -369,7 +369,7 @@ fn set(g: &mut Game, p: IVec3, id: BlockId) {
 fn place(g: &mut Game, name: &str, at: IVec3, yaw: f32, dx: f64, dz: f64) -> BlockId {
     let it = stack(name, 1);
     let u = Use { pos: at - IVec3::Y, face: UP, point: at.as_dvec3() + DVec3::new(dx, 0.0, dz), inside: false, yaw, pitch: 30.0, shift: false };
-    let keep = g.held.replace(it);
+    let keep = g.held.replace(it.clone());
     let r = edit(g, |e, who| e.place_as(it.id, u, who));
     g.held = keep;
     let (p, _) = r.unwrap_or_else(|| panic!("在 {at} 放 {name} 没放下"));
@@ -382,7 +382,7 @@ fn place(g: &mut Game, name: &str, at: IVec3, yaw: f32, dx: f64, dz: f64) -> Blo
 fn right_click(g: &mut Game, pos: IVec3) -> Did {
     let u = Use { pos, face: N, point: pos.as_dvec3() + DVec3::new(0.5, 0.5, 0.0), inside: false, yaw: g.player.y_rot, pitch: g.player.x_rot, shift: false };
     let eye = g.player.pos + DVec3::new(0.0, 1.62, 0.0);
-    let mut held = g.held;
+    let mut held = g.held.clone();
     let did = edit(g, |e, who| {
         let mut h = Hand {
             held: &mut held,
@@ -391,7 +391,7 @@ fn right_click(g: &mut Game, pos: IVec3) -> Did {
             ate: None,
             eye,
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,
@@ -405,7 +405,7 @@ fn right_click(g: &mut Game, pos: IVec3) -> Did {
         if did != Did::Pass {
             return did;
         }
-        if let Some(s) = *h.held
+        if let Some(s) = h.held.clone()
             && e.use_item_on(&u, &mut h) == Did::Pass
             && reg().as_block(s.id).is_some()
             && e.place_as(s.id, u, who).is_some()
@@ -433,7 +433,7 @@ fn take_sounds(g: &mut Game) -> String {
 /// `p` 这一格方块实体里的东西：第几格和里面是什么，空格子不写；开头是格子数。
 fn contents(g: &Game, p: IVec3) -> String {
     let Some(be) = g.lv.entities.get(&p) else { return "没有方块实体".into() };
-    let v: Vec<String> = be.items.iter().enumerate().filter(|(_, s)| s.is_some()).map(|(i, s)| format!("{i} {}", slot(*s))).collect();
+    let v: Vec<String> = be.items.iter().enumerate().filter(|(_, s)| s.is_some()).map(|(i, s)| format!("{i} {}", slot(s.clone()))).collect();
     format!("{} 格：{}", be.items.len(), v.join("、"))
 }
 
@@ -441,7 +441,7 @@ fn contents(g: &Game, p: IVec3) -> String {
 fn fill(g: &mut Game, p: IVec3, items: &[(usize, Stack)]) {
     edit(g, |e, _| {
         let be = e.entity(p);
-        for &(i, s) in items {
+        for (i, s) in items.iter().cloned() {
             be.items[i] = Some(s);
         }
     });
@@ -574,11 +574,11 @@ fn furniture_counter_use_matches_port() {
             let ty = block_entity::of_state(placed);
             line(&mut out, &name, "方块实体", &ty.map_or("没有".into(), |t| format!("{} {} 格 标题 {}", t.id.as_str(), t.ty.slots, t.ty.title)));
             for (what, held) in [("空手", None), ("拿石头", Some(stack("minecraft:stone", 16))), ("拿自己", Some(stack(&name, 3)))] {
-                g.held = held;
+                g.held = held.clone();
                 g.lv.events.clear();
                 let did = right_click(&mut g, P0);
                 line(&mut out, &name, &format!("{what} 右键"), &format!("{did:?}"));
-                line(&mut out, &name, &format!("{what} 旁边和手里"), &format!("{} {}", state_text(g.world.block(beside)), slot(g.held)));
+                line(&mut out, &name, &format!("{what} 旁边和手里"), &format!("{} {}", state_text(g.world.block(beside)), slot(g.held.clone())));
                 if let Did::Open(m) = did {
                     view(&mut g, m, true);
                     line(&mut out, &name, &format!("{what} 打开的声音"), &take_sounds(&mut g));
@@ -605,13 +605,13 @@ fn furniture_counter_use_matches_port() {
             let (above, below) = (P_HOPPER + IVec3::Y, P_HOPPER - IVec3::Y);
             set(&mut g, P_HOPPER, default_state(&name));
             set(&mut g, above, hopper);
-            fill(&mut g, above, &[(0, cobble)]);
+            fill(&mut g, above, &[(0, cobble.clone())]);
             g.tick(40);
             line(&mut out, &name, "漏斗放进去", &format!("柜台 {}；漏斗 {}", contents(&g, P_HOPPER), contents(&g, above)));
             clear(&mut g, &[above, P_HOPPER]);
 
             set(&mut g, P_HOPPER, default_state(&name));
-            fill(&mut g, P_HOPPER, &[(0, cobble)]);
+            fill(&mut g, P_HOPPER, &[(0, cobble.clone())]);
             set(&mut g, below, hopper);
             g.tick(40);
             line(&mut out, &name, "漏斗抽出来", &format!("柜台 {}；漏斗 {}", contents(&g, P_HOPPER), contents(&g, below)));
@@ -681,7 +681,7 @@ fn saved_counters() -> [(String, IVec3); 3] {
 /// 方块实体自己的数据按 `Extra::save`。编号不能写进去：两边的注册表不一样大，编号对不上。
 fn save_cell(g: &Game, p: IVec3) -> Value {
     let be = g.lv.entities.get(&p).unwrap_or_else(|| panic!("{p} 应有方块实体"));
-    let items: Vec<Value> = be.items.iter().map(|s| s.map_or(Value::Null, |s| json!({ "id": item_id(s.id), "count": s.count, "damage": s.damage }))).collect();
+    let items: Vec<Value> = be.items.iter().map(|s| s.clone().map_or(Value::Null, |s| json!({ "id": item_id(s.id), "count": s.count, "damage": s.damage }))).collect();
     json!({ "pos": p.to_array(), "block": reg().full_id(g.world.block(p)), "items": items, "extra": be.extra.save() })
 }
 

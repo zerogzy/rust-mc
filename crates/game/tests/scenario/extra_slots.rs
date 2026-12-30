@@ -82,10 +82,10 @@ fn 加了放得进的东西() {
     let at = num(&g, 1);
     g.inv.carried = st("dirt", 1);
     click(&mut g, &mut w, at);
-    assert_eq!((g.inv.carried, g.inv.extra.slots[1]), (st("dirt", 1), None), "没有声明过的放不进去");
+    assert_eq!((g.inv.carried, g.inv.extra.slots[1].clone()), (st("dirt", 1), None), "没有声明过的放不进去");
     g.inv.carried = st("stone", 1);
     click(&mut g, &mut w, at);
-    assert_eq!((g.inv.carried, g.inv.extra.slots[1]), (None, st("stone", 1)));
+    assert_eq!((g.inv.carried, g.inv.extra.slots[1].clone()), (None, st("stone", 1)));
 }
 
 // player-extra-slots / 额外格子里的东西跟着玩家走 / 死亡掉落
@@ -98,9 +98,9 @@ fn 死亡掉落() {
         g.player.hurt(Cause::Void, 99.0);
         assert!(!g.player.alive(), "前提：玩家死了");
         game::bus::settle_death(&mut g.player, &mut g.inv, &mut g.lv);
-        let out: Vec<Stack> = g.lv.events.iter().filter_map(|e| if let Event::Scatter { stack, .. } = e { Some(*stack) } else { None }).collect();
+        let out: Vec<Stack> = g.lv.events.iter().filter_map(|e| if let Event::Scatter { stack, .. } = e { Some(stack.clone()) } else { None }).collect();
         let (kept, thrown) = if keep { (st("stone", 3), vec![]) } else { (None, vec![st("stone", 3).unwrap()]) };
-        assert_eq!((g.inv.extra.slots[1], out), (kept, thrown), "死亡不掉落 = {keep}");
+        assert_eq!((g.inv.extra.slots[1].clone(), out), (kept, thrown), "死亡不掉落 = {keep}");
     }
 }
 
@@ -110,7 +110,7 @@ fn 格号超出登记的格子() {
     let (mut g, mut w) = game(&[&RINGS, &STONES]);
     g.inv.carried = st("stone", 2);
     g.inv.extra.slots[0] = st("stone", 1);
-    let was = (g.inv.items, g.inv.armor, g.inv.carried, g.inv.extra.slots.clone(), g.inv.extra.hidden.clone());
+    let was = (g.inv.items.clone(), g.inv.armor.clone(), g.inv.carried.clone(), g.inv.extra.slots.clone(), g.inv.extra.hidden.clone());
     let past = g.menu.slots.len() as i16;
     for n in [past, past + 7, i16::MAX, -7] {
         click(&mut g, &mut w, n);

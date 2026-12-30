@@ -13,7 +13,7 @@ fn scoping(p: &dyn LocalPlayer) -> bool {
 
 /// 屏幕效果（vision.wgsl）：夜视仪放下了 1..3（VisionShaderRegistry 先登记的夜视仪优先），举着望远镜 4。
 fn vision(p: &dyn LocalPlayer) -> u32 {
-    let nvg = p.armor()[3].filter(|s| s.tag & 1 != 0).and_then(|s| piece(s.id)).map_or(0, |p| p.vision as u32);
+    let nvg = p.armor()[3].clone().filter(|s| s.tag & 1 != 0).and_then(|s| piece(s.id)).map_or(0, |p| p.vision as u32);
     match nvg {
         0 if scoping(p) => 4,
         n => n,

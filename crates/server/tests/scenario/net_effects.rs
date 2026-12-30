@@ -178,7 +178,7 @@ fn own() -> Vec<Show> {
         Show::Survey { pos: at },
         Show::Crash { wood: vec![(a, STONE)], leaves: vec![(a, STONE)] },
         Show::Trail { pos: a, vel: b },
-        Show::Firework { pos: a, vel: b, tag: 0 },
+        Show::Firework { pos: a, vel: b, firework: Default::default() },
         Show::Flushed { pos: a, stack: Stack::named("diamond", 2).expect("应有钻石") },
         Show::Ext(Fx::EndRod { pos: a, v: b }),
     ]

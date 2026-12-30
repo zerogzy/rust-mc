@@ -18,7 +18,7 @@ impl RecipeSource for Fake {
             let id = |n: &str| Stack::named(n, 1).unwrap().id;
             BookRecipe { w: 0, h: 0, key: vec![vec![id("furnace")].into(), vec![id("iron_ingot")].into()], out: Stack::named("cauldron", 1).unwrap(), cook: 0, page: "misc".into(), group: String::new(), station: None }
         });
-        vec![(&MADE, vec![MADE.out])]
+        vec![(&MADE, vec![MADE.out.clone()])]
     }
     fn anvil(&self) -> Vec<(Stack, Vec<Stack>, Stack)> {
         vec![]

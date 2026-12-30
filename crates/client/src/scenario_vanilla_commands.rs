@@ -451,7 +451,7 @@ fn commands_reach_real_drops() {
     run(&mut c, &mut w, r#"summon item 2.5 70 2.5 {Item:{id:"minecraft:stone",count:3},Motion:[0.0d,0.25d,0.0d],PickupDelay:7}"#);
     assert_eq!(c.game.drops.list.len(), 2);
     let i = &c.game.drops.list[1];
-    assert_eq!((i.pos, i.delta, i.stack, i.pickup_delay), (DVec3::new(2.5, 70.0, 2.5), DVec3::new(0.0, 0.25, 0.0), Stack::named("stone", 3).expect("应有石头"), 7));
+    assert_eq!((i.pos, i.delta, i.stack.clone(), i.pickup_delay), (DVec3::new(2.5, 70.0, 2.5), DVec3::new(0.0, 0.25, 0.0), Stack::named("stone", 3).expect("应有石头"), 7));
 
     assert_eq!(run(&mut c, &mut w, "data merge entity @e[type=item,limit=1] {PickupDelay:100}"), [(true, 1)]);
     assert_eq!(c.game.drops.list[1].pickup_delay, 100);
@@ -584,7 +584,7 @@ fn with_loot_pack() -> (Controller, Flat, TempDir) {
 
 /// 这一格的方块实体里有什么：(名字, 一共几个)，全是同一种东西；空的是 None。
 fn inside(c: &Controller, at: IVec3) -> Option<(&'static str, u32)> {
-    let items: Vec<Stack> = c.game.lv.entities[&at].items.iter().flatten().copied().collect();
+    let items: Vec<Stack> = c.game.lv.entities[&at].items.iter().flatten().cloned().collect();
     let first = items.first()?.name();
     assert!(items.iter().all(|s| s.name() == first), "应只有一种东西：{items:?}");
     Some((first, items.iter().map(|s| s.count as u32).sum()))
@@ -679,7 +679,7 @@ fn limited_crafting_needs_the_recipe() {
             assert!(c.game.inv.craft.iter().all(|s| s.is_none()), "前提：{name}里是空的");
             c.game.inv.carried = Stack::named("oak_planks", 2);
             cells.iter().for_each(|&i| click_slot(c, w, i, 1));
-            assert_eq!((c.game.inv.carried, c.game.inv.craft.iter().flatten().count()), (None, 2), "前提：{name}里摆了两块木板");
+            assert_eq!((c.game.inv.carried.clone(), c.game.inv.craft.iter().flatten().count()), (None, 2), "前提：{name}里摆了两块木板");
         };
 
         c.game.command_tick(&mut w);
@@ -689,14 +689,14 @@ fn limited_crafting_needs_the_recipe() {
         run(&mut c, &mut w, "gamerule limited_crafting true");
         c.game.command_tick(&mut w);
         click_slot(&mut c, &mut w, 0, 0);
-        assert_eq!((c.game.menu.result, c.game.inv.carried), (None, None), "{name}：没学会，出不来、拿不走");
+        assert_eq!((c.game.menu.result.clone(), c.game.inv.carried.clone()), (None, None), "{name}：没学会，出不来、拿不走");
         assert_eq!(c.game.inv.craft.iter().flatten().count(), 2, "{name}：木板没用掉");
 
         // 学会别的没用
         assert_eq!(run(&mut c, &mut w, "recipe give @s chest"), [(true, 1)]);
         c.game.command_tick(&mut w);
         click_slot(&mut c, &mut w, 0, 0);
-        assert_eq!((c.game.menu.result, c.game.inv.carried), (None, None), "{name}：只学会了箱子");
+        assert_eq!((c.game.menu.result.clone(), c.game.inv.carried.clone()), (None, None), "{name}：只学会了箱子");
 
         assert_eq!(run(&mut c, &mut w, "recipe give @s stick"), [(true, 1)]);
         c.game.command_tick(&mut w);
@@ -809,7 +809,7 @@ mod saved {
 
         /// 物品栏里的石头，照格子的次序。
         fn stones(&mut self) -> Vec<Stack> {
-            self.camera().game.inv.items.iter().flatten().filter(|s| s.name() == "stone").copied().collect()
+            self.camera().game.inv.items.iter().flatten().filter(|s| s.name() == "stone").cloned().collect()
         }
 
         /// 玩家执行一行，不许报错。
@@ -1053,9 +1053,9 @@ mod saved {
         // 箱子里的
         let items = g.camera().game.lv.entities[&at].items.clone();
         assert_eq!(items, boxed, "箱子里的应和存之前一样");
-        let (tagged, plain) = (items[3].expect("第 3 格应有石头"), items[4].expect("第 4 格应有石头"));
+        let (tagged, plain) = (items[3].clone().expect("第 3 格应有石头"), items[4].clone().expect("第 4 格应有石头"));
         assert_eq!(comp(&tagged, "minecraft:custom_data").as_deref(), Some("{a:1}"));
-        assert_eq!(comp(&tagged, "minecraft:custom_name"), comp(&boxed[3].expect("存之前就有"), "minecraft:custom_name"));
+        assert_eq!(comp(&tagged, "minecraft:custom_name"), comp(&boxed[3].clone().expect("存之前就有"), "minecraft:custom_name"));
         assert!(comp(&tagged, "minecraft:custom_name").is_some_and(|t| t.contains("red")), "名字的颜色还在");
         assert!(!tagged.same(&plain), "和普通的叠不到一起");
 
@@ -1077,7 +1077,7 @@ mod saved {
         g.load(2, 2);
         let at = IVec3::new(2, 70, 2);
         g.ok(r#"setblock 2 70 2 chest{Items:[{Slot:3b,id:"minecraft:iron_sword",count:1,components:{"minecraft:enchantments":{"minecraft:sharpness":5,"minecraft:unbreaking":3}}}]}"#);
-        let sword = g.camera().game.lv.entities[&at].items[3].expect("前提：第 3 格有铁剑");
+        let sword = g.camera().game.lv.entities[&at].items[3].clone().expect("前提：第 3 格有铁剑");
         assert_eq!((sword.name(), sim::components::get(&sword, "minecraft:enchantments")), ("iron_sword", Some(want.clone())), "前提：存之前附着魔");
 
         g.close();
@@ -1086,7 +1086,7 @@ mod saved {
 
         let items = g.camera().game.lv.entities[&at].items.clone();
         assert_eq!(items.iter().flatten().count(), 1, "箱子里只有这一叠");
-        let back = items[3].expect("第 3 格应有铁剑");
+        let back = items[3].clone().expect("第 3 格应有铁剑");
         assert_eq!((back.name(), back.count), ("iron_sword", 1));
         assert_eq!(sim::components::get(&back, "minecraft:enchantments"), Some(want));
     }

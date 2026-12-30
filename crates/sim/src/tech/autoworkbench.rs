@@ -35,8 +35,8 @@ impl Edits<'_> {
         }
         let items = &self.lv.entities[&m].items;
         let Some(cat) = items[0].as_ref().and_then(wb::category) else { return };
-        let sel = self.tech(m).v[1] - 1;
         let rs = wb::recipes(cat);
+        let sel = self.tech(m).v[1] - 1;
         let Some(&r) = usize::try_from(sel).ok().and_then(|s| rs.get(s)) else { return };
         let bp = &BLUEPRINT[r];
         let mut query: Vec<Slot> = self.lv.entities[&m].items[1..SLOTS].to_vec();
@@ -45,7 +45,7 @@ impl Edits<'_> {
         }
         let used = wb::consume(bp, &mut query, 1);
         self.proc_add(m, k, Proc::in_world(r as i32, used), false, false);
-        self.entity(m).items[1..SLOTS].copy_from_slice(&query);
+        self.entity(m).items[1..SLOTS].clone_from_slice(&query);
         self.lv.mark(m);
     }
 

@@ -39,11 +39,11 @@ fn 装上() {
     }
     effect("nourishment");
     effect("comfort");
-    let pot = |list: &[&str]| cooking(&list.iter().map(|n| st(n, 1)).collect::<Vec<_>>()).map(|r| short(&Some(r.out)).unwrap());
+    let pot = |list: &[&str]| cooking(&list.iter().map(|n| st(n, 1)).collect::<Vec<_>>()).map(|r| short(&Some(r.out.clone())).unwrap());
     assert_eq!(pot(&["tomato", "tomato"]), Some(("tomato_sauce", 1)));
     assert_eq!(pot(&["rice"]), Some(("cooked_rice", 1)));
     assert_eq!(pot(&["dirt"]), None);
-    let cut = |a: &str, b: &str| cutting(st(a, 1).unwrap(), st(b, 1).unwrap()).map(|r| short(&Some(r.out[0].0)).unwrap());
+    let cut = |a: &str, b: &str| cutting(st(a, 1).unwrap(), st(b, 1).unwrap()).map(|r| short(&Some(r.out[0].0.clone())).unwrap());
     assert_eq!(cut("cabbage", "iron_knife"), Some(("cabbage_leaf", 2)));
     assert_eq!(cut("cabbage", "iron_pickaxe"), None);
 }

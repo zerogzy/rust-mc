@@ -188,7 +188,7 @@ impl Screen {
         for i in 0..p.active() {
             let ok = settings
                 || terms.is_empty()
-                || p.items[i].is_some_and(|(s, _)| {
+                || p.items[i].clone().is_some_and(|(s, _)| {
                     terms.iter().all(|t| {
                         if let Some(m) = t.strip_prefix('@') {
                             origin(s.id).contains(m)
@@ -408,7 +408,7 @@ impl Screen {
                     let k = (maxs / (height - barh).max(1.0)).max(1.0);
                     self.scroll = (s0 + (my - y0) * k).clamp(0.0, maxs);
                 }
-                if let (Some((b, slots)), Some(c)) = (self.drag.as_ref(), p.inv.carried)
+                if let (Some((b, slots)), Some(c)) = (self.drag.as_ref(), p.inv.carried.clone())
                     && let Some(h) = self.hit(&p.lv, mx, my)
                     && !slots.contains(&h)
                     && (c.count as usize > slots.len() || *b == 2)
@@ -503,7 +503,7 @@ impl Screen {
             let mut names = Vec::new();
             for (i, (s, _)) in p.lv.backpacks[self.pack].items.iter().enumerate().filter_map(|(i, c)| Some((i, c.as_ref()?))) {
                 if !seen.iter().any(|n| n.same(s)) {
-                    seen.push(*s);
+                    seen.push(s.clone());
                     names.push((i as u16, g.stack_name(s)));
                 }
             }
@@ -567,7 +567,7 @@ impl Screen {
         {
             return self.quick_move(p, h, out);
         }
-        let carried = p.inv.carried;
+        let carried = p.inv.carried.clone();
         match carried {
             Some(_) if matches!(h, Hit::Pack(_) | Hit::Inv(_)) && b <= 1 || b == 2 && self.creative && carried.is_some() => {
                 self.drag = Some((b, vec![h]));
@@ -633,7 +633,7 @@ impl Screen {
         let (inv, lv) = (&p.inv, &p.lv);
         self.layout(g, lv);
         if self.settings.is_some() {
-            return super::settings::draw(self, g, cv, inv, lv, p.item);
+            return super::settings::draw(self, g, cv, inv, lv, p.item.clone());
         }
         let (mx, my) = g.mouse;
         let p = &lv.backpacks[self.pack];
@@ -675,7 +675,7 @@ impl Screen {
         let mut hover: Option<Hit> = None;
         for k in 0..ups {
             let (x, y) = self.up_pos(k);
-            match p.upgrades[k] {
+            match p.upgrades[k].clone() {
                 Some(s) => g.item(cv, s, x, y),
                 None => cv.blit(EMPTY_UPGRADE, x, y, 16.0, 16.0, 0.0, 0.0, 0xFFFF_FFFF),
             }
@@ -688,9 +688,9 @@ impl Screen {
         let dragging = self.drag.as_ref().filter(|d| d.1.len() > 1).cloned();
         for (v, &i) in self.cells.iter().enumerate() {
             let Some((x, y)) = self.cell_pos(v) else { continue };
-            let mut cell = p.items[i];
+            let mut cell = p.items[i].clone();
             let mut yellow = None;
-            if let (Some((b, slots)), Some(c)) = (&dragging, inv.carried)
+            if let (Some((b, slots)), Some(c)) = (&dragging, inv.carried.clone())
                 && slots.contains(&Hit::Pack(i))
             {
                 let have = cell.map_or(0, |c| c.1);
@@ -728,8 +728,8 @@ impl Screen {
         // 玩家物品栏
         for i in 0..36 {
             let (x, y) = self.inv_pos(i);
-            let mut s = inv.slots[i];
-            if let (Some((b, slots)), Some(c)) = (&dragging, inv.carried)
+            let mut s = inv.slots[i].clone();
+            if let (Some((b, slots)), Some(c)) = (&dragging, inv.carried.clone())
                 && slots.contains(&Hit::Inv(i))
             {
                 let have = s.map_or(0, |s| s.count as u32);
@@ -769,7 +769,7 @@ impl Screen {
             let (x, y) = (l - 22.0, t + 8.0 + k as f32 * 16.0);
             let u = if over(mx, my, x, y, 6.0, 12.0) { 71.0 } else { 65.0 };
             cv.blit(CTL, x, y, 6.0, 12.0, u, 0.0, 0xFFFF_FFFF);
-            let on = p.upgrades[k].and_then(|s| lv.upgrade(&s)).is_none_or(|u| !u.off);
+            let on = p.upgrades[k].clone().and_then(|s| lv.upgrade(&s)).is_none_or(|u| !u.off);
             cv.blit(ICONS, x + 1.0, y + 1.0, 4.0, 10.0, if on { 4.0 } else { 0.0 }, 128.0, 0xFFFF_FFFF);
         }
         // 搜索框
@@ -840,7 +840,7 @@ impl Screen {
             }
         }
         // 手上拿着的
-        if let Some(c) = inv.carried {
+        if let Some(c) = inv.carried.clone() {
             let mut c = c;
             if let Some((_, slots)) = &dragging {
                 let used: u32 = slots.len() as u32;
@@ -958,7 +958,7 @@ impl Screen {
         let p = &lv.backpacks[self.pack];
         if inv.carried.is_none() {
             let lines = match hover {
-                Some(Hit::Pack(i)) => p.items[i].map(|(s, n)| {
+                Some(Hit::Pack(i)) => p.items[i].clone().map(|(s, n)| {
                     let mut l = g.lines(&s);
                     let limit = p.stack_limit(s.id);
                     if limit != max_stack(s.id) as u32 {
@@ -967,8 +967,8 @@ impl Screen {
                     }
                     l
                 }),
-                Some(Hit::Inv(i)) => inv.slots[i].map(|s| g.lines(&s)),
-                Some(Hit::Up(k)) => p.upgrades[k].map(|s| g.lines(&s)),
+                Some(Hit::Inv(i)) => inv.slots[i].clone().map(|s| g.lines(&s)),
+                Some(Hit::Up(k)) => p.upgrades[k].clone().map(|s| g.lines(&s)),
                 _ => None,
             };
             if let Some(l) = lines {
@@ -999,7 +999,7 @@ impl Screen {
             }
             for k in self.switches(p) {
                 if over(mx, my, self.left - 22.0, self.top + 8.0 + k as f32 * 16.0, 6.0, 12.0) {
-                    let on = p.upgrades[k].and_then(|s| lv.upgrade(&s)).is_none_or(|u| !u.off);
+                    let on = p.upgrades[k].clone().and_then(|s| lv.upgrade(&s)).is_none_or(|u| !u.off);
                     let (k2, c) = if on { ("upgrade_switch_enabled", 0xFF55_FF55) } else { ("upgrade_switch_disabled", 0xFFFF_5555) };
                     lines.push((g.tr(&key(k2)), c));
                 }

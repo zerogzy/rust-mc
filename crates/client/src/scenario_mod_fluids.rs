@@ -89,7 +89,7 @@ fn rig(mode: GameMode, held: &str) -> Rig {
 
 /// 手里的东西：名字和个数。
 fn hand(g: &Rig) -> Option<(&'static str, u8)> {
-    g.inv.items[g.inv.selected].map(|s| (s.name(), s.count))
+    g.inv.items[g.inv.selected].clone().map(|s| (s.name(), s.count))
 }
 
 fn at(g: &Rig, p: IVec3) -> String {

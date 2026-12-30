@@ -218,12 +218,12 @@ impl Party {
 
     /// 柜子 `p` 里的东西。
     fn cabinet(&self, p: IVec3) -> Vec<Stack> {
-        self.g.lv.entities.get(&p).unwrap_or_else(|| panic!("{p} 应有方块实体")).items.iter().flatten().copied().collect()
+        self.g.lv.entities.get(&p).unwrap_or_else(|| panic!("{p} 应有方块实体")).items.iter().flatten().cloned().collect()
     }
 
     /// 他物品栏里的东西。
     fn bag(&mut self, id: u32) -> Vec<Stack> {
-        self.on(id, |g, _| g.inv.items.iter().flatten().copied().collect())
+        self.on(id, |g, _| g.inv.items.iter().flatten().cloned().collect())
     }
 
     /// 取走发往客户端的：给谁，客户端的处理器说了什么。

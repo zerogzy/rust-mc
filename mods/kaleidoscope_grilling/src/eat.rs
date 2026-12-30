@@ -222,7 +222,7 @@ fn tick(ev: &mut PlayerTick, ctx: &mut modapi::Ctx) {
             settle(p, &m, season).into_iter().for_each(|c| ctx.cmd(c));
             ctx.cmd(note(Meal::default()));
         }
-    } else if hot_in(ev.actor.held, now) || hot_in(ev.actor.offhand, now) {
+    } else if hot_in(ev.actor.held.clone(), now) || hot_in(ev.actor.offhand.clone(), now) {
         let effects = p.vitals.effects.iter().map(|e| (e.0.key(), e.1)).collect();
         let next = Meal { saturation: p.vitals.saturation, effects, ..m.clone() };
         if next != m {

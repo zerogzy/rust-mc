@@ -662,7 +662,7 @@ fn person(server: &mut DedicatedServer, name: &str) -> Person {
     on(server, name, |g| Person {
         pos: g.player.pos,
         mode: g.player.mode,
-        items: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, save::item_name(s.id), s.count))).collect(),
+        items: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, save::item_name(s.id), s.count))).collect(),
         selected: g.inv.selected,
     })
 }

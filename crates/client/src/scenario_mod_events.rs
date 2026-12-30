@@ -162,7 +162,7 @@ fn throws(events: &[Event]) -> BTreeMap<&'static str, u32> {
 
 /// 物品栏 36 格的样子：(名字, 个数)。
 fn snapshot(inv: &Inventory) -> Vec<Option<(&'static str, u8)>> {
-    inv.items.iter().map(|s| s.map(|s| (s.name(), s.count))).collect()
+    inv.items.iter().map(|s| s.clone().map(|s| (s.name(), s.count))).collect()
 }
 
 // ---------------- 取消 ----------------
@@ -274,7 +274,7 @@ fn no_mods_dig_stone() {
     assert_eq!(g.w.block(0, 63, 0), AIR, "200 刻内应挖掉石头（挖了 {n} 刻）");
     assert_eq!(pops(&g.lv.events), BTreeMap::from([("cobblestone", 1)]), "应掉出 1 个圆石");
     assert!(throws(&g.lv.events).is_empty(), "不应扔出别的：{:?}", throws(&g.lv.events));
-    let pick = g.inv.items[0].expect("木镐应还在");
+    let pick = g.inv.items[0].clone().expect("木镐应还在");
     assert_eq!((pick.name(), pick.damage), ("wooden_pickaxe", 1), "木镐耐久减 1");
 }
 
@@ -309,7 +309,7 @@ fn cancel_dig() {
     assert!(count("break") >= 1, "200 刻内应挖完（破坏方块事件触发）");
     assert_eq!(g.w.block(0, 63, 0), STONE, "石头应还在");
     assert!(pops(&g.lv.events).is_empty() && throws(&g.lv.events).is_empty(), "不应有掉落：{:?}", pops(&g.lv.events));
-    let pick = g.inv.items[0].expect("铁镐应还在");
+    let pick = g.inv.items[0].clone().expect("铁镐应还在");
     assert_eq!((pick.name(), pick.damage), ("iron_pickaxe", 0), "铁镐耐久不变");
     // 规格：玩家不因此消耗饥饿
     assert_eq!(g.p.vitals.exhaustion, tired, "取消挖掘不应加疲劳");
@@ -337,7 +337,7 @@ fn cancel_place() {
     g.right_click();
     assert_eq!(PLACED_AT.with(|l| l.borrow().clone()), vec![IVec3::new(0, 64, 0)], "放置事件应在 (0,64,0) 触发一次");
     assert_eq!(g.w.block(0, 64, 0), AIR, "(0,64,0) 应还是空气");
-    let s = g.inv.items[0].expect("手里应还有泥土");
+    let s = g.inv.items[0].clone().expect("手里应还有泥土");
     assert_eq!((s.name(), s.count), ("dirt", 64), "手里应还是 64 个泥土");
 }
 
@@ -516,7 +516,7 @@ fn sneak_lift_chest(mods: &[&ModDef]) -> bool {
     let mut g = Rig::on_stone(&[&[carryon()], mods].concat());
     g.chest_at(IVec3::new(0, 64, 1));
     g.p.x_rot = 48.0;
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.inv.offhand = None;
     g.sneak_right_click();
     crate::testkit::carried(&g.p, &g.lv.hooks).is_some()
@@ -561,7 +561,7 @@ fn use_on_fires_when_lift_fails() {
     let mut g = Rig::on_stone(&[carryon(), &USE_ON_REC]);
     g.w.apply(&[([0, 65, 1], STONE)]);
     g.aim(DVec3::new(0.5, 64.0 + g.p.eye_height_target() as f64, 1.0));
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.inv.offhand = None;
     g.sneak_right_click();
     assert!(crate::testkit::carried(&g.p, &g.lv.hooks).is_none(), "前提：石头抱不起来");
@@ -577,7 +577,7 @@ fn use_on_not_fired_when_carry_on_lifts() {
     let pos = IVec3::new(0, 64, 1);
     g.chest_at(pos);
     g.p.x_rot = 48.0;
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.inv.offhand = None;
     g.sneak_right_click();
     assert_eq!(g.w.block(pos.x, pos.y, pos.z), AIR, "箱子原来那一格应是空气");
@@ -609,7 +609,7 @@ fn use_item_cancel_no_eat() {
     g.right_click();
     assert!(count("use") >= 1, "使用物品事件应触发");
     assert!(g.it.hands.eating.is_none() && !g.p.vitals.using, "玩家不应开始吃");
-    let s = g.inv.items[0].expect("苹果应还在");
+    let s = g.inv.items[0].clone().expect("苹果应还在");
     assert_eq!((s.name(), s.count), ("apple", 3), "手里的苹果数量不变");
 }
 
@@ -654,7 +654,7 @@ fn cancel_spawn_egg() {
     g.right_click();
     assert_eq!(count("spawn"), 1, "生物生成事件应触发一次");
     assert_eq!(g.mobs.list.len(), before, "世界里不应多出牛");
-    let s = g.inv.items[0].expect("刷怪蛋应还在");
+    let s = g.inv.items[0].clone().expect("刷怪蛋应还在");
     assert_eq!((s.name(), s.count), ("cow_spawn_egg", 1), "手里应还是 1 个牛刷怪蛋");
 }
 
@@ -730,11 +730,11 @@ const SPEED: ModDef = ModDef { id: "speedtick", deps: &[], init: speed_each_tick
 fn controller(mods: &[&ModDef]) -> crate::camera::Controller {
     let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     c.game.lv.set_hooks(hooks_of(mods));
-    c.game.inv.items = [None; 36];
-    c.game.inv.armor = [None; 4];
+    c.game.inv.items = [const { None }; 36];
+    c.game.inv.armor = [const { None }; 4];
     c.game.inv.offhand = None;
     c.game.inv.carried = None;
-    c.game.inv.craft = [None; 9];
+    c.game.inv.craft = [const { None }; 9];
     c
 }
 
@@ -867,7 +867,7 @@ fn run_add(g: &mut Rig) -> Vec<Event> {
 /// 生存模式玩家站在 (0.5,64,0.5)，物品栏 36 格和副手清空。
 fn empty_rig(mods: &[&ModDef]) -> Rig {
     let mut g = Rig::on_stone(mods);
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.inv.offhand = None;
     g
 }
@@ -952,7 +952,7 @@ fn spawn_at_player_drops() {
     let mut g = Rig::on_stone(&[&SPAWN_3]);
     assert_eq!(g.p.pos, DVec3::new(0.5, 64.0, 0.5), "前提：玩家站在 (0.5,64,0.5)");
     let log = run_add(&mut g);
-    let thrown: Vec<_> = log.iter().filter_map(|e| if let Event::Throw { pos, vel, stack } = e { Some((*pos, *vel, *stack)) } else { None }).collect();
+    let thrown: Vec<_> = log.iter().filter_map(|e| if let Event::Throw { pos, vel, stack } = e { Some((*pos, *vel, stack.clone())) } else { None }).collect();
     assert_eq!(throws(&log), BTreeMap::from([("diamond", 3)]), "应掉出 3 个钻石，别的不掉：{thrown:?}");
     assert_eq!(on_ground(&log, "diamond"), 3, "地上的钻石应正好 3 个");
     for (pos, vel, _) in &thrown {

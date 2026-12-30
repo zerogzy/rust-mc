@@ -65,7 +65,7 @@ fn level(g: &Game, p: IVec3) -> &'static str {
 /// 放一个容器，前几格装上东西。
 fn put_with(g: &mut Game, p: IVec3, id: BlockId, items: &[Slot]) {
     put(g, p, id);
-    edit(g, |e| e.entity(p).items[..items.len()].copy_from_slice(items));
+    edit(g, |e| e.entity(p).items[..items.len()].clone_from_slice(items));
 }
 
 /// 容器里有什么：(名字, 几个)，空格不算。
@@ -194,8 +194,8 @@ fn 合成器() {
     let mut g = game();
     let crafter = BIN + IVec3::Y;
     let hay = Some(stack("hay_block", 1));
-    let mut grid = [None; 9];
-    grid[0] = hay;
+    let mut grid = [const { None }; 9];
+    grid[0] = hay.clone();
     // 干草捆拆成 9 个小麦
     let out = sim::rules::rules().craft(&grid, 3).expect("前提：有干草捆拆小麦的配方");
     assert_eq!((out.name(), out.count), ("wheat", 9), "前提：合成出一堆");
@@ -225,7 +225,7 @@ fn 客户端右键不改桶() {
     let mut g = game();
     put(&mut g, BIN, bin(0));
     g.held = seed().map(|s| Stack { count: 5, ..s });
-    let held = |g: &Game| g.held.map(|s| (s.name(), s.count));
+    let held = |g: &Game| g.held.clone().map(|s| (s.name(), s.count));
     let top = BIN.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
     g.lv.client_side = true;
     for _ in 0..5 {
@@ -274,7 +274,7 @@ fn 不吸桶里的掉落物() {
     // 桶底 2/16 厚，躺在桶底上
     let pos = BIN.as_dvec3() + DVec3::new(0.5, 0.125, 0.5);
     g.lv.loose = vec![Loose { pos, stack: Some(stack("dirt", 1)) }];
-    let lying = |g: &Game| g.lv.loose.iter().filter_map(|l| l.stack).map(|s| (s.name(), s.count)).collect::<Vec<_>>();
+    let lying = |g: &Game| g.lv.loose.iter().filter_map(|l| l.stack.clone()).map(|s| (s.name(), s.count)).collect::<Vec<_>>();
     g.tick(40);
     assert_eq!(inside(&mut g, hopper), [], "漏斗还是空的");
     assert_eq!(lying(&g), [("dirt", 1)], "掉落物还在");
@@ -348,7 +348,7 @@ fn place(name: &str, on: IVec3, face: usize, yaw: f32, pitch: f32) -> BlockId {
     g.world.set(on, STONE);
     (g.player.y_rot, g.player.x_rot) = (yaw, pitch);
     let u = Use { pos: on, face, point: on.as_dvec3() + 0.5 + vec(face).as_dvec3() * 0.5, inside: false, yaw, pitch, shift: false };
-    let who = Actor { player: &g.player, held: Some(stack(name, 1)), offhand: None, armor: [None; 4] };
+    let who = Actor { player: &g.player, held: Some(stack(name, 1)), offhand: None, armor: [const { None }; 4] };
     let mut e = Edits::new(&g.world, &mut g.lv);
     let (p, id) = e.place_as(block(name), u, &who).unwrap_or_else(|| panic!("前提：{name} 放得下"));
     assert_eq!(p, on + vec(face), "前提：{name} 贴着点的那一面放");

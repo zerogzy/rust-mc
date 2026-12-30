@@ -382,7 +382,7 @@ impl Edits<'_> {
     /// interact：空手潜行拿下盖板；拿着染料染色（不消耗）；拿着脚手架盖上。
     pub(crate) fn pipe_use(&mut self, p: IVec3, h: &mut Hand) -> bool {
         let cover = self.pv(p)[3];
-        match *h.held {
+        match h.held.clone() {
             None if h.shift && cover != 0 => {
                 if let Some(s) = Some(Stack::new(cover as BlockId, 1)) {
                     h.give.push(s);

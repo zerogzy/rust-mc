@@ -18,7 +18,7 @@ pub fn gather(cfg: &Config, ev: &mut GatherTooltip) {
     if !should_show_tooltip(cfg, ev.shift) {
         return;
     }
-    let Some(q) = food::query(Some(ev.stack)) else { return };
+    let Some(q) = food::query(Some(ev.stack.clone())) else { return };
     let t = FoodTooltip::new(q);
     if t.hunger_bars > 0 {
         ev.add(Box::new(t));

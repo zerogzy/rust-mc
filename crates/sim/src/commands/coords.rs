@@ -83,6 +83,21 @@ impl Coords {
     }
 }
 
+/// 传送时怎么说朝向，先偏航后俯仰，每个是 (相对不相对, 数)。相对的由客户端加在自己的朝向上：他在传送到之前转的头不会被转回去
+/// （`Relative.Y_ROT`、`X_ROT`）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn(pub [(bool, f32); 2]);
+
+impl Turn {
+    /// 保持他自己的（`Relative.ROTATION`）。
+    pub const KEEP: Turn = Turn([(true, 0.0); 2]);
+
+    /// 就朝这边。
+    pub fn to([y_rot, x_rot]: [f32; 2]) -> Self {
+        Turn([(false, y_rot), (false, x_rot)])
+    }
+}
+
 /// `WorldCoordinate.parseDouble`、`parseInt`
 fn axis(r: &mut Reader, int: bool, center: bool) -> Res<(bool, f64)> {
     match r.peek() {

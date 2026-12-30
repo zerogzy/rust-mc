@@ -135,7 +135,7 @@ fn 只有附件的方块实体也保存() {
         on_entity(&mut g, P0, |a| a.set_data(k, 7));
         let be = g.lv.entities.get(&P0).expect("前提：箱子有方块实体");
         assert!(be.items.iter().all(|s| s.is_none()), "前提：箱子是空的");
-        assert_eq!(be.title, 0, "前提：箱子没改过名字");
+        assert!(be.title.is_empty(), "前提：箱子没改过名字");
 
         let root = Root(temp_root("att-only"));
         save_game(&g, &root.0, "w");
