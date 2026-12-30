@@ -260,7 +260,7 @@ fn drawing_a_bow_hides_the_other_hand() {
             p.holding = used;
             let mut h = crate::hand::Hands::default();
             for _ in 0..20 {
-                h.tick(&p, main);
+                h.tick(&p, 0, main);
                 h.tick_off(off);
             }
             let mut v = Verts::default();
