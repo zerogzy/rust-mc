@@ -239,8 +239,8 @@ impl Stack {
     }
 
     /// 同一种东西，换个数量；0 个就是空格子。
-    pub fn with(self, count: u8) -> Slot {
-        (count > 0).then_some(Self { count, ..self })
+    pub fn with(&self, count: u8) -> Slot {
+        (count > 0).then(|| Self { count, ..self.clone() })
     }
 
     /// 能不能叠在一起。
