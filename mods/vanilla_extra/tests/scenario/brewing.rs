@@ -626,7 +626,7 @@ fn a_stand_from_the_terrain_takes_items_at_once() {
     let (mut g, _rules) = game();
     g.world.set(AT, state("brewing_stand"));
     assert!(!g.lv.entities.contains_key(&AT), "前提：还没有方块实体");
-    let n = edit(&mut g, |e| e.handler_insert(AT, Some(2), &stack("blaze_powder", 1)));
+    let n = edit(&mut g, |e| e.handler_insert(AT, Some(sim::place::E), &stack("blaze_powder", 1)));
     assert_eq!((n, slot(&g, FUEL)), (1, Some(stack("blaze_powder", 1))));
     g.tick(1);
     assert_eq!(progress(&g).1, 20, "也开始走每刻了");

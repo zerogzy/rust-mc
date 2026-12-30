@@ -514,10 +514,12 @@ fn right_click_without_a_screen() {
 // vanilla-extra-brewing / 酿造台的菜单（需求正文：右键打开菜单；手里拿着方块也是，不放下去）
 #[test]
 fn right_click_opens_the_brewing_stand() {
-    let (mut g, _rules) = game();
+    let (mut g, rules) = game();
     let s = state("brewing_stand", &[]);
     edit(&mut g, |e| e.set(AT, s));
-    let menu = Menu::Mod(AT, sim::menu::MenuTypes::of(&g.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单"));
+    // 方块登记在整个进程那一份里，菜单的编号要按同样的模组次序数（`install_test_mods_with`）
+    let all = Game::new(&[&modtest::TEST_A, &modtest::TEST_B, &vanilla_extra::MOD], rules.path()).expect("启动成功");
+    let menu = Menu::Mod(AT, sim::menu::MenuTypes::of(&all.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单"));
     for held in [Some(stack("stone", 5)), None] {
         assert_eq!(opened(&mut g, AT, held), Some(menu), "拿着 {held:?}");
     }
