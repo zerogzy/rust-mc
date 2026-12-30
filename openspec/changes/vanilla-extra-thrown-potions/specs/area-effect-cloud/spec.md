@@ -16,7 +16,7 @@
 
 ### Requirement: 云起作用
 
-等完以后云 SHALL 每 5 刻看一次谁在圈里，给圈里的玩家和生物效果（时长乘药水的 `potion_duration_scale`，滞留药水是四分之一；瞬时的强度 0.5），同一个 20 刻内不再给；每给一个半径少 0.5。已经有更强的同种效果、不能再加的 SHALL NOT 算用掉。
+等完以后云 SHALL 每 5 刻看一次谁在圈里，给圈里的玩家和生物效果（时长乘药水的 `potion_duration_scale`，滞留药水是四分之一；瞬时的强度 0.5），同一个 20 刻内不再给；每给一个半径少 0.5。药水里的效果一样都加不上的（亡灵和中毒、再生，`LivingEntity.canBeAffected`）SHALL NOT 算用掉。
 
 #### Scenario: 等的时候不起作用
 
@@ -40,7 +40,7 @@
 
 ### Requirement: 云随存档和联机
 
-云 SHALL 用原版的键存进存档，读回来接着走。看得见它的客户端 SHALL 每刻照 `AreaEffectCloud.clientTick` 冒药水颜色的粒子，半径和服务端的差不超过 0.05。
+云 SHALL 随存档，读回来接着走。看得见它的客户端 SHALL 每刻照 `AreaEffectCloud.clientTick` 冒药水颜色的粒子，半径和服务端的差不超过 0.05。
 
 #### Scenario: 存了再读
 

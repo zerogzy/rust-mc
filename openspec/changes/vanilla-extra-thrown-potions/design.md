@@ -4,7 +4,7 @@
 
 ## 目标和不做的
 
-目标见 proposal.md。不做的除了那里写的，还有：命令和数据包造的云的 `custom_particle`（引擎没有粒子参数的通用编码，读到时原样存着，按药水的颜色画）。
+目标见 proposal.md。不做的除了那里写的，还有云的 `custom_particle`：只有命令造的云才带，引擎的命令还造不出云。
 
 ## 决定
 
@@ -16,7 +16,11 @@
 
 ### D2 撞上时知道什么
 
-`ThrownHit` 加 `by`（扔的人）、`face`（砸到方块的哪一面）、`age`（飞了几刻，算 `computeMargin`）。灭火要 `face`：灭那一面外的一格、撞到的那一格、外面那格的四邻。没有行为读它们的模组不用改。砸到实体时撞上的点原来是这一步的终点，改成线段进到盒子的那一点，几个都碰到时取最近的（`ProjectileUtil.getEntityHitResult`）；番茄、酒瓶跟着变准。伤害是 `indirect_magic`，凶手是扔的人。
+`ThrownHit` 加 `by`（扔的人）、`face`（砸到方块的哪一面）、`age`（飞了几刻，算 `computeMargin`）。灭火要 `face`：灭那一面外的一格、撞到的那一格、外面那格的四邻。没有行为读它们的模组不用改。砸到实体时撞上的点原来是这一步的终点，改成线段进到盒子的那一点，几个都碰到时取最近的（`ProjectileUtil.getEntityHitResult`）；番茄、酒瓶跟着变准。伤害是 `indirect_magic`，凶手是扔的人。碰人的盒子外扩多少也换成 `computeMargin`（头两刻不外扩，慢慢到 0.3），原来固定 0.125，贴脸扔的会被当成隔着 0.125 格。
+
+`ThrowableProjectile.tick` 先加重力、再乘阻力、然后走；引擎原来反过来，先走再减速，番茄、酒瓶、雪球这类落点都差一点，一起照原版改，客户端自己算的那份（`Thrown::replay`）跟着改。
+
+末影人被扔出来的药水伤到时，只有水伤得了，别的伤害药水不掉血，两种都会连着试 64 次传送（`EnderMan.hurtServer`）：实体类加 `potion_hurt`。药水云伤得了它。
 
 ### D3 碎裂的声音和粒子
 
@@ -24,13 +28,13 @@
 
 ### D4 云放哪
 
-`Level::clouds: Vec<Cloud>`，和 `thrown` 一样编号、一样走 `sync/object.rs`，类型 8。客户端只拿到半径、颜色、等不等，每刻自己冒粒子（`clientTick`），不占带宽；半径每刻都在变，服务端不每刻发：发出现时的半径、每刻变多少和这时的刻数，客户端自己减，被用掉一次（半径跳了）才再发。
+`Level::clouds: Vec<Cloud>`，和 `thrown` 一样编号、一样走 `sync/object.rs`，类型 8。客户端拿到那瓶药水（算颜色）、半径、刻数，每刻自己冒粒子（`clientTick`），不占带宽；半径每刻都在变，服务端不每刻发：发出现时的半径、每刻变多少和这时的刻数，客户端自己减，被用掉一次（半径跳了）才再发。
 
 每 5 刻查一次云里有谁，只看 `bodies` 里和云的盒子相交的；没人的云只做一次盒子比较。
 
 ### D5 存档
 
-云存进维度的存档，键照原版（`Age`、`Duration`、`WaitTime`、`ReapplicationDelay`、`DurationOnUse`、`RadiusOnUse`、`RadiusPerTick`、`Radius`、`Owner`、`potion_contents`、`potion_duration_scale`、`custom_particle`）。已经起过作用的名单不存，原版也不存。飞着的药水不存，和引擎里别的扔出去的东西一样，记进 debt.md。
+云存进世界的存档，和 TNT、落沙放在一起。`Age`、`Duration`、`WaitTime`、`ReapplicationDelay`、`DurationOnUse`、`RadiusOnUse`、`RadiusPerTick`、`Radius`、`Owner` 照原版的键；药水内容和时长折扣存那一瓶药水（物品本来就会存，两样都在它的组件里）。扔的人是玩家时记 UUID，读回来他在场就还算他的；是生物时读回来没有主人，生物的编号不随存档。已经起过作用的名单不存，原版也不存。飞着的药水不存，和引擎里别的扔出去的东西一样，记进 debt.md。
 
 ### D6 身上的粒子
 
@@ -47,6 +51,8 @@
 ### D8 死的时候
 
 照 `WeavingMobEffect`、`OozingMobEffect`、`WindChargedMobEffect` 的 `onMobRemoved`（只在被杀时）。渗浆的史莱姆、蓄风的风爆由装着的模组决定有没有；没有对应生物或爆炸时什么都不做。
+
+`MobEffect::on_mob_removed` 由引擎在身体拿走时调：生物是死后第 20 刻，玩家是死后第 20 刻或者没等到就重生时，效果当场清掉，所以只有一次。风爆是引擎的 `Edits::wind_burst`：不伤人，照露出几成推人，射线打到的木门、活板门、栅栏门、按钮、拉杆、钟、点着的蜡烛拨一下（各方块的 `onExplosionHit`）；以后的风弹、旋风人用同一个。蜘蛛网里的速度由效果的 `cobweb_speed` 说，客户端预测也用它。
 
 ## 风险
 
