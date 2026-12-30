@@ -864,6 +864,27 @@ fn 创造模式放装着没有的流体的物品() {
     }
 }
 
+/// 铁砧改名（`AnvilMenu.setItemName`、`validateName`）：去掉不许有的字符，还超过 50 个的不理，名字还是上一次的。
+#[test]
+fn 铁砧里太长的名字不理() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "anvil", &[]);
+    r.open(A, Menu::Anvil(AT));
+    let mut name = |s: String| {
+        r.send(A, ServerboundRenameItem { name: s });
+        r.pump();
+        r.g.menu.name.clone()
+    };
+    let full = "a".repeat(50);
+    assert_eq!(name(full.clone()), full);
+    assert_eq!(name("b".repeat(51)), full, "51 个的不理");
+    // 一个占两个 UTF-16 单位
+    assert_eq!(name("😀".repeat(26)), full, "26 个表情是 52 个");
+    assert_eq!(name("😀".repeat(25)), "😀".repeat(25));
+    assert_eq!(name(format!("§{}\n", "c".repeat(50))), "c".repeat(50), "先去掉再数");
+    r.stays();
+}
+
 /// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
 /// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
 #[test]

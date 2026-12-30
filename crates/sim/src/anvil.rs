@@ -5,6 +5,12 @@ use crate::rules::rules;
 use world::BlockId;
 use world::blocks::reg;
 
+/// 发来的名字（`AnvilMenu.validateName`）：去掉不许有的字符；还超过 50 个 UTF-16 单位的不要，铁砧上的名字不变。
+pub fn typed_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|&c| crate::text::is_allowed_chat_character(c)).collect();
+    (name.encode_utf16().count() <= 50).then_some(name)
+}
+
 /// 铁砧：修、改名，或者一起（AnvilMenu.createResult；没有经验，所以不花钱）。typed 空着 = 去掉名字。
 pub fn forge(a: Slot, b: Slot, typed: &str, plain: &str) -> (Slot, u8) {
     let Some(s) = a else { return (None, 0) };

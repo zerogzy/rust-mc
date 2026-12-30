@@ -197,17 +197,18 @@ impl Game {
                 self.menu_do(w, |c, inv, _| c.place_recipe(inv, recipe, use_max_items, creative));
             }
             Action::RenameItem { name } => {
-                let name: String = name.chars().take(50).collect();
                 if let Some(Menu::Device(p)) = self.menu.menu.filter(|_| sim::tech::crates::is_crate(self.menu.state)) {
                     // 木箱改名（CrateMenu.receiveMessageFromScreen）
-                    let t = sim::item::title_id(&name);
+                    let t = sim::item::title_id(&name.chars().take(50).collect::<String>());
                     if let Some(b) = self.lv.entities.get_mut(&p).filter(|b| b.title != t) {
                         b.title = t;
                         edit(w, &mut self.lv, |e| e.inventory_changed(p));
                     }
                 }
                 self.menu_do(w, |c, _, _| {
-                    if matches!(c.menu, Some(Menu::Anvil(_))) {
+                    if matches!(c.menu, Some(Menu::Anvil(_)))
+                        && let Some(name) = sim::anvil::typed_name(&name)
+                    {
                         c.name = name;
                     }
                 });
