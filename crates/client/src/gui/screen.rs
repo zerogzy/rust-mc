@@ -1089,6 +1089,7 @@ impl Screen {
         {
             b.forget();
         }
+        self.skip_release = false;
         let now = Instant::now();
         self.double = self.last_click.is_some_and(|(t, s, b)| now.duration_since(t).as_millis() < 250 && s == slot && b == button);
         self.last_click = Some((now, slot, button));
@@ -1119,7 +1120,8 @@ impl Screen {
                 _ if self.creative => 2,
                 _ => 9,
             };
-            if kind != 9 {
+            // 正拖着时按别的键不重新开始，等它松开时取消
+            if kind != 9 && self.quick.is_none() {
                 self.quick = Some(Quick { button, kind, set: Vec::new() });
             }
         }
@@ -1177,7 +1179,8 @@ impl Screen {
         if let Some(q) = &self.quick
             && q.button != button
         {
-            self.quick = None;
+            // 不拖了，原来那个键松开时也不算
+            (self.quick, self.skip_release) = (None, true);
             return;
         }
         if self.skip_release {
@@ -2188,6 +2191,51 @@ mod tests {
         let mut sc = Screen::block(Menu::Craft(glam::IVec3::ZERO), table, &sim::level::Level::new(1), gui.size, &[[false; 2]; 4]);
         sc.follow_mode(true);
         assert!(!sc.creative && sc.menu.is_some());
+    }
+
+    /// 开着一个箱子的界面，按着顺序按下、松开鼠标键（第几格，键，按下没有），返回箱子前三格和手上的。
+    fn in_a_chest(mode: sim::player::GameMode, carried: Slot, does: &[(usize, u8, bool)]) -> ([Slot; 3], Slot) {
+        use ::game::access::EditWorld;
+        let at = glam::IVec3::new(0, 64, 2);
+        let mut game = ::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), mode);
+        let mut w = crate::testkit::Flat::default();
+        let mut gui = Gui::new(None, None, "zh_cn");
+        gui.size = (640.0, 360.0);
+        let id = reg().default_of("chest").unwrap();
+        w.apply(&[(at.to_array(), id)]);
+        let mut items = vec![None; 27];
+        items[0] = Stack::named("stone", 5);
+        game.lv.restore(at, sim::level::Kind::Chest, sim::level::BlockEntity { items, ..Default::default() });
+        let menu = Menu::Chest(at, None);
+        game.open_menu(menu, id, &mut w);
+        game.inv.carried = carried;
+        let mut sc = Screen::block(menu, id, &game.lv, gui.size, &[[false; 2]; 4]);
+        for &(slot, button, down) in does {
+            let mut p = Port::new(&mut game, &mut w);
+            sc.update(&gui, &mut p);
+            let i = sc.slots.iter().position(|s| s.0 == SlotRef::Box(slot)).expect("箱子的格子");
+            let (x, y) = (sc.left + sc.slots[i].1 + 8.0, sc.top + sc.slots[i].2 + 8.0);
+            sc.mouse_move(&mut p, x, y, false);
+            if down { sc.mouse_down(&mut gui, &mut p, x, y, button, false) } else { sc.mouse_up(&gui, &mut p, x, y, button, false) }
+            // 按下以后动一下，拖着的就算经过这一格
+            sc.mouse_move(&mut p, x, y, false);
+        }
+        let b = &game.lv.entities[&at].items;
+        ([b[0], b[1], b[2]], game.inv.carried)
+    }
+
+    /// 左键拖到一半按一下右键：不拖了，哪一格也不放，松开左键也不算（`mouseReleased` 的 `quickCraftingButton`）。
+    #[test]
+    fn another_button_cancels_the_drag() {
+        use sim::player::GameMode::Survival;
+        let st = |n| Stack::named("stone", n);
+        let drag = [(1, 0, true), (2, 0, false)];
+        assert_eq!(in_a_chest(Survival, st(4), &drag), ([st(5), st(2), st(2)], None), "前提：不打断时平分");
+        let cut = [(1, 0, true), (2, 1, true), (2, 1, false), (2, 0, false)];
+        assert_eq!(in_a_chest(Survival, st(4), &cut), ([st(5), None, None], st(4)));
+        // 打断以后照常点
+        let again: Vec<_> = cut.into_iter().chain([(1, 0, true), (1, 0, false)]).collect();
+        assert_eq!(in_a_chest(Survival, st(4), &again), ([st(5), st(4), None], None));
     }
 
     #[test]

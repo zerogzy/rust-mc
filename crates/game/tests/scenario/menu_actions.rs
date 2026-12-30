@@ -125,6 +125,52 @@ fn 拖着平分() {
     assert_eq!(g.inv.carried, st("stone", 1));
 }
 
+/// 正拖着的时候点别的，只是不拖了，那一下不算（`AbstractContainerMenu.doClick` 里 `quickcraftStatus != 0`）。
+#[test]
+fn 拖着时点别的只取消() {
+    use ContainerInput::*;
+    for (what, slot, button, input) in [("左键", 2, 0, Pickup), ("右键", 2, 1, Pickup), ("点窗外", OUTSIDE, 0, Pickup), ("Shift", 2, 0, QuickMove), ("数字键", 2, 0, Swap), ("丢弃键", 2, 1, Throw), ("双击", 2, 0, PickupAll)] {
+        let (mut g, mut w) = chest(&[(2, st("dirt", 3))]);
+        g.inv.carried = st("stone", 10);
+        click(&mut g, &mut w, OUTSIDE, 0, QuickCraft);
+        click(&mut g, &mut w, 0, 1, QuickCraft);
+        click(&mut g, &mut w, 1, 1, QuickCraft);
+        let same = |g: &Game| boxed(g)[..3] == [None, None, st("dirt", 3)] && g.inv.carried == st("stone", 10) && bag(g).is_empty();
+        click(&mut g, &mut w, slot, button, input);
+        assert!(same(&g), "{what}：这一下不算");
+        // 已经不拖了：松手什么也不放
+        click(&mut g, &mut w, OUTSIDE, 2, QuickCraft);
+        assert!(same(&g), "{what}：松手也不算");
+        // 再点一下就算了
+        click(&mut g, &mut w, 0, 0, Pickup);
+        assert_eq!((boxed(&g)[0], g.inv.carried), (st("stone", 10), None), "{what}：以后照常");
+    }
+}
+
+/// 拖到一半又来一个开头：两个都不算（`doClick` 里 `expectedStatus != quickcraftStatus`）。
+#[test]
+fn 拖着时又开始拖() {
+    let (mut g, mut w) = chest(&[]);
+    g.inv.carried = st("stone", 10);
+    for (slot, step) in [(OUTSIDE, 0), (0, 1), (OUTSIDE, 0), (1, 1), (OUTSIDE, 2)] {
+        click(&mut g, &mut w, slot, step, ContainerInput::QuickCraft);
+    }
+    assert!(boxed(&g).iter().all(Option::is_none));
+    assert_eq!(g.inv.carried, st("stone", 10));
+}
+
+/// 只拖了一格、松手时手上已经空了：不把那一格拿起来（`doClick` 里先看 `getCarried().isEmpty()`）。
+#[test]
+fn 空着手松开只拖了一格的() {
+    let (mut g, mut w) = chest(&[(0, st("stone", 5))]);
+    g.inv.carried = st("stone", 1);
+    click(&mut g, &mut w, OUTSIDE, 0, ContainerInput::QuickCraft);
+    click(&mut g, &mut w, 0, 1, ContainerInput::QuickCraft);
+    g.inv.carried = None;
+    click(&mut g, &mut w, OUTSIDE, 2, ContainerInput::QuickCraft);
+    assert_eq!((boxed(&g)[0], g.inv.carried), (st("stone", 5), None));
+}
+
 // game-authority / 容器的点击由动作驱动 / 编号对不上
 #[test]
 fn 编号对不上() {

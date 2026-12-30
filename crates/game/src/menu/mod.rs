@@ -576,10 +576,15 @@ impl Container {
     /// 不看 `self.creative`，那是画面说自己开着哪一种物品栏。
     fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
-        if input != ContainerInput::QuickCraft {
-            self.quick = None;
-        }
         if at.is_none() && slot != OUTSIDE {
+            return;
+        }
+        // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西，也碰不到正拖着的
+        if let Some(r) = at.map(|i| self.slots[i]).filter(|&r| self.ghost(r) && self.bp_out(r).is_none()) {
+            return self.ghost_click(inv, r, button);
+        }
+        // 正拖着时点别的：只是不拖了，这一下不算
+        if input != ContainerInput::QuickCraft && self.quick.take().is_some() {
             return;
         }
         if let Some(i) = at
@@ -590,10 +595,6 @@ impl Container {
                 self.fx.push(Fx::Do(crate::ui::Do::IeBlueprint(d.pos, n, input == ContainerInput::QuickMove)));
                 return;
             }
-        }
-        // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西
-        if let Some(r) = at.map(|i| self.slots[i]).filter(|&r| self.ghost(r) && self.bp_out(r).is_none()) {
-            return self.ghost_click(inv, r, button);
         }
         match (input, at) {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
@@ -633,7 +634,14 @@ impl Container {
 
     fn quick_craft(&mut self, inv: &mut Inventory, lv: &mut Level, at: Option<usize>, button: u8, infinite: bool) {
         let kind = button >> 2 & 3;
+        // 手上空了就不拖了，哪一段都一样
+        if inv.carried.is_none() {
+            self.quick = None;
+            return;
+        }
         match (button & 3, at) {
+            // 拖到一半又来一个开头：两个都不算
+            (0, _) if self.quick.is_some() => self.quick = None,
             (0, _) if kind < 2 || kind == 2 && infinite => self.quick = Some((kind, Vec::new())),
             (1, Some(i)) => {
                 let Some((kind, set)) = &self.quick else { return };
