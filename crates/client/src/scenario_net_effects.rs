@@ -277,7 +277,7 @@ fn 渲染代码不直接读() {
 /// 10 格外一次威力 3 的爆炸。返回客户端拿到的里面和爆炸有关的，和照着放以后冒了几团烟。
 fn explode(loud: f32) -> (Vec<Show>, usize) {
     let mut s = Stage::new(GameMode::Creative);
-    s.c.game.lv.events.push(Event::Explode { pos: FEET + DVec3::X * 10.0, power: 3.0, seen: vec![0.0], loud, by: 0 });
+    s.c.game.lv.events.push(Event::Explode { pos: FEET + DVec3::X * 10.0, power: 3.0, seen: vec![0.0], loud, by: 0, own: true });
     let list = s.step();
     let p = &s.c.game.player;
     let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;

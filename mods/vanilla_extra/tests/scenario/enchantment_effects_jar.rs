@@ -758,7 +758,7 @@ fn 打死了穿荆棘的不反伤() {
             let m = p.g.mobs.get_mut(id).unwrap();
             (m.health, m.invul) = (HEALTH, 0);
             assert!(p.g.player.vitals.worn.list.len() == 1, "前提：荆棘还穿在身上");
-            p.g.mobs.out.hit(kind("zombie"), id, 1000.0, AHEAD, PLAYER);
+            p.g.mobs.out.hit(kind("zombie"), id, 1000.0, AHEAD, PLAYER, true);
             p.g.world_tick(&mut p.w, false);
             assert!(!p.g.player.alive(), "前提：打死了");
             back += (p.lost(id) > 0.0) as usize;
