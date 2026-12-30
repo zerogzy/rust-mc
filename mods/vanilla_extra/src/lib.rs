@@ -21,6 +21,7 @@ pub mod husk;
 pub mod items;
 pub mod polar_bear;
 pub mod potions;
+pub mod shield;
 pub mod skeleton;
 pub mod skeletons;
 pub mod slime;
@@ -40,6 +41,7 @@ pub const ID: &str = "vanilla_extra";
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         r.vanilla_enchantments();
+        shield::register(r);
         let bow = items::register(r);
         let potions = potions::register(r);
         armor::register(r);

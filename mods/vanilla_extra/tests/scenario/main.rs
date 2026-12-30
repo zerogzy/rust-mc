@@ -15,6 +15,8 @@ mod magma_cube;
 mod player_bow;
 mod polar_bear;
 mod potions;
+mod shields;
+mod shields_jar;
 mod slime_bat;
 mod variants;
 mod vanilla_extra;
