@@ -225,7 +225,9 @@ impl Saved {
         let prepared = session::prepare(&cfg, Some(loaded), &new, WORLD).unwrap_or_else(|e| panic!("建不了世界：{e}"));
         let mut w = StoreEdit::new(prepared.terrain.clone(), 2, pools);
         let mut g = Game::new(DVec3::new(2.5, -60.0, 0.5), prepared.mode);
-        let session::Opened { save, seed, name, bare, .. } = prepared.restore(&cfg, Place::At([2.5, -60.0, 0.5, 0.0, 0.0]), None, &mut w.store, &mut g);
+        // 存过的照平常那样回到上次的地方：跳到指定位置的不恢复血量、饥饿
+        let place = if prepared.created() { Place::At([2.5, -60.0, 0.5, 0.0, 0.0]) } else { Place::Last };
+        let session::Opened { save, seed, name, bare, .. } = prepared.restore(&cfg, place, None, &mut w.store, &mut g);
         assert!(save.is_some(), "前提：这个世界读写存档");
         session::fire_load(&mut g, &mut w);
         g.set_me(Me::new("甲", 1));

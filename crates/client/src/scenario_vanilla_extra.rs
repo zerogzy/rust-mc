@@ -199,7 +199,7 @@ fn drawn_bows_show_on_others() {
     installed(here!("drawn_bows_show_on_others"), || {
         // 弓的第 k 个模型有 k + 1 个面：数顶点就知道画的是哪一个
         let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过弓").names().to_vec();
-        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2", "potion", "splash_potion", "lingering_potion", "tipped_arrow"].map(|n| format!("minecraft:item/{n}")));
+        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2", "potion", "splash_potion", "lingering_potion", "tipped_arrow", "shield", "shield_blocking"].map(|n| format!("minecraft:item/{n}")));
         world::visual::set_modded(names);
         let mut v = world::visual::fallback();
         let q = v.quads.len() as u32;
@@ -233,6 +233,36 @@ fn drawn_bows_show_on_others() {
         p.holding = 0;
         other.follow_shown(&p.shown(), DVec3::ZERO, [0.0; 3], true);
         assert_eq!((other.holding, other.held_for), (0, 0));
+    });
+}
+
+// vanilla-extra-shields / 盾牌的样子：平时和举着各用一套摆法，四边形都是板子加把手；图案换成叠好的贴图
+#[test]
+fn raised_shields_use_the_blocking_display() {
+    installed(here!("raised_shields_use_the_blocking_display"), || {
+        let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过模型").names().to_vec();
+        let at = |n: &str| names.iter().position(|m| *m == format!("minecraft:item/{n}")).unwrap_or_else(|| panic!("没登记 {n}"));
+        let (idle, raised) = (at("shield"), at("shield_blocking"));
+        world::visual::set_modded(names.clone());
+        let mut v = world::visual::fallback();
+        v.alts.resize_with(world::visual::MODDED_START, Default::default);
+        // 拿摆法里的平移认是哪一套
+        v.alts.extend((0..names.len()).map(|n| world::visual::ItemLook { gui: world::visual::Display { trans: [n as f32, 0.0, 0.0], ..Default::default() }, ..Default::default() }));
+        world::visual::set(v);
+        let shield = sim::item::Stack::named("minecraft:shield", 1).expect("应有盾牌");
+        let paint = |s: &sim::item::Stack, used| crate::gui::held_by(used, || crate::blockitem::paint_stack(s, false, crate::blockitem::At::Hand)).expect("画得出来");
+        for (used, model) in [(None, idle), (Some(0), raised), (Some(40), raised)] {
+            assert_eq!(paint(&shield, used).look.gui.trans[0], model as f32, "用了 {used:?} 刻");
+        }
+        let special = |s: &sim::item::Stack| crate::blockitem::special_of(s).expect("盾牌自己给四边形");
+        let mut red = shield;
+        sim::components::apply(&mut red, &[("minecraft:base_color".to_string(), Some(sim::commands::nbt::Tag::String("red".into())))].into());
+        let (plain, red) = (special(&shield), special(&red));
+        assert_eq!((plain.faces.len(), red.faces.len()), (12, 12));
+        assert!(plain.faces.iter().all(|f| !f.layered) && plain.layers.is_empty(), "没装饰过的只有底图");
+        assert!(red.faces.iter().all(|f| f.layered), "装饰过的整个都叠图案");
+        assert_eq!(red.layers.iter().map(|l| l.color).collect::<Vec<_>>(), [0xB0_2E26], "只有底色一层");
+        assert_ne!(plain.base, red.base, "底图不一样");
     });
 }
 

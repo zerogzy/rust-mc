@@ -89,6 +89,13 @@ impl Rig {
         self.g.hands_on.eating.map(|e| e.off)
     }
 
+    /// 松开右键；下一刻才放下（`Interact::eat`）。
+    fn let_go(&mut self) {
+        self.hand(PlayerAct::ReleaseUseItem);
+        self.tick();
+        assert!(self.g.hands_on.eating.is_none(), "前提：松手就停下");
+    }
+
     fn hand(&mut self, action: PlayerAct) {
         self.g.act(Action::PlayerAction { action, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut self.w);
     }
@@ -125,8 +132,7 @@ fn 冷却中用不了() {
     for (main, off, hand) in [(bread, bread, false), (bread, None, false), (None, bread, true)] {
         let mut r = Rig::new(main, off);
         assert_eq!(r.press(), Some(hand), "前提：没有冷却时能用");
-        r.hand(PlayerAct::ReleaseUseItem);
-        assert!(r.g.hands_on.eating.is_none(), "前提：松手就停下");
+        r.let_go();
         r.cool("bread");
         r.blocked_until_the_end(hand);
         assert_eq!((r.g.inv.items[0], r.g.inv.offhand), (main, off), "一个都没少");
@@ -238,7 +244,7 @@ fn 换成另一组还在冷却() {
     // 换到别的物品上能用，说明换格子以后右键是有反应的
     r.g.act(Action::SetCarriedItem { slot: 2 }, &mut r.w);
     assert_eq!(r.press(), Some(false), "前提：苹果能用");
-    r.hand(PlayerAct::ReleaseUseItem);
+    r.let_go();
     r.g.act(Action::SetCarriedItem { slot: 1 }, &mut r.w);
     assert_eq!(r.g.inv.selected_stack(), named, "前提：手里换成了另一组");
     r.blocked_until_the_end(false);
