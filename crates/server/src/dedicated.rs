@@ -117,6 +117,8 @@ struct State {
     /// 命令要停服务器，到这时候停。
     stop_at: Option<Instant>,
     data: Arc<ServerData>,
+    /// `data` 里的注册表是照哪一份对话框、附魔做的。
+    given: (Arc<sim::commands::dialog::Dialogs>, Arc<sim::enchantment::Enchantments>),
     favicon: Option<Bytes>,
     /// 按进来的先后。
     online: Vec<Online>,
@@ -206,7 +208,8 @@ impl DedicatedServer {
         let (resource_pack, pack_warnings) = resource_pack::info(&properties);
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::dialog::registries(level.game.cmd.engine.dialogs()), resource_pack, ..Default::default() }),
+            given: (level.game.cmd.engine.dialogs().clone(), level.game.cmd.engine.enchantments().clone()),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::registries(&level.game.cmd.engine), resource_pack, ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -339,7 +342,19 @@ impl DedicatedServer {
         }
     }
 
+    /// 重读过数据包的，后面进来的人在配置阶段就拿到新的。
+    fn refresh_registries(&mut self) {
+        let engine = &self.level.game.cmd.engine;
+        let (dialogs, enchantments) = &self.state.given;
+        if Arc::ptr_eq(dialogs, engine.dialogs()) && Arc::ptr_eq(enchantments, engine.enchantments()) {
+            return;
+        }
+        self.state.given = (engine.dialogs().clone(), engine.enchantments().clone());
+        self.state.data = Arc::new(ServerData { registries: crate::sync::registries(engine), ..(*self.state.data).clone() });
+    }
+
     fn receive(&mut self) {
+        self.refresh_registries();
         for event in self.server.receive(&mut self.level.game, &mut self.state) {
             match event {
                 ServerEvent::PlayerJoined { connection, profile, information, .. } => self.joined(connection, profile, information),

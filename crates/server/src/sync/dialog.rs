@@ -63,7 +63,7 @@ fn bytes(d: &Dialog) -> Bytes {
     d.to_bytes().into()
 }
 
-fn registry(all: &Dialogs) -> Registry {
+pub(super) fn registry(all: &Dialogs) -> Registry {
     let entries: Vec<RegistryEntry> = all.iter().filter_map(|(id, d)| Some(RegistryEntry { id: Identifier::try_parse(id)?, data: bytes(d), known_pack: None })).collect();
     let index: HashMap<Identifier, u32> = entries.iter().zip(0..).map(|(e, i)| (e.id, i)).collect();
     let mut b = RegistryAccess::builder().dynamic(key(), entries);
@@ -72,11 +72,6 @@ fn registry(all: &Dialogs) -> Registry {
         b = b.tag(key(), tag, members.iter().filter_map(|m| index.get(&Identifier::try_parse(m)?).copied()).collect());
     }
     b.build().expect("名字是表的键，不会重复").registry(key()).expect("刚放进去").clone()
-}
-
-/// 本机的方块、物品，加上这些对话框：专用服务器配置阶段给的。
-pub fn registries(all: &Dialogs) -> Arc<RegistryAccess> {
-    Arc::new((*protocol::content::registries()).clone().with(registry(all)))
 }
 
 fn whole(r: &Registry) -> ClientboundDialogs {

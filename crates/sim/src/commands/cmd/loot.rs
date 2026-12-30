@@ -11,7 +11,7 @@ use crate::commands::loot::{Kind, Params};
 use crate::commands::slots::{MAIN_HAND, OFF_HAND, Place, entity_item};
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
-use crate::commands::{Done, Trigger, err, err_with, stack_name};
+use crate::commands::{Done, Trigger, display_name, err, err_with};
 use crate::text::{Text, item_key};
 use crate::item::{Slot, Stack};
 use crate::level;
@@ -58,7 +58,7 @@ fn run(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let (drops, table) = roll(c, s, a)?;
     let mut used = Used::default();
     place(c, s, a, &drops, &mut used)?;
-    let item = used.last.as_ref().map_or_else(|| Text::key("block.minecraft.air"), |i| stack_name(c.host, i)).bracketed();
+    let item = used.last.as_ref().map_or_else(|| Text::key("block.minecraft.air").bracketed(), |i| display_name(c.host, i));
     let count = i32::from(used.last.map_or(0, |i| i.count));
     let keys = match table {
         None => ["commands.drop.success.single", "commands.drop.success.multiple"],
