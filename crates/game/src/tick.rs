@@ -150,6 +150,7 @@ impl Game {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
+        self.mobs.gear = self.ids().into_iter().filter_map(|id| Some((id, *self.body_of(id)?.vitals.worn.gear()))).collect();
         let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
         self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
         self.brief_all();

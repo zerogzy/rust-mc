@@ -34,6 +34,7 @@ impl crate::hooks::Registrar<'_> {
     /// （《内容取舍》），所以要有模组打开。
     pub fn vanilla_enchantments(&mut self) {
         self.ext::<Official>().0 = true;
+        self.ext::<crate::hooks::DataTypes>().enchantments = true;
     }
 }
 

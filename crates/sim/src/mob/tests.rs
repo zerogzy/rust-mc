@@ -424,7 +424,8 @@ fn plain_animal_drops_stay_the_same() {
             assert_eq!(dead.on_fire(), fire > 0, "前提：着没着火");
             for _ in 0..200 {
                 m.out.events.clear();
-                m.builtin_loot(&dead);
+                let nobody = m.killer(0, Cause::Generic);
+                m.builtin_loot(&dead, &nobody);
                 for e in &m.out.events {
                     let Event::Throw { stack, .. } = e else { continue };
                     add(stack.name().as_bytes());

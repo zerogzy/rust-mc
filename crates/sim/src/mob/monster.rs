@@ -359,13 +359,17 @@ impl Mobs {
     // ---------------- 掉手里的东西 ----------------
 
     /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%。
-    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32) {
+    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32, killer: &super::Killer) {
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
         if !credit {
             return;
         }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
-        for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+        let worn = if killer.by.attacker.is_some() { self.worn(m) } else { Vec::new() };
+        for (s, mut chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+            if chance != 0.0 && !(worn.is_empty() && killer.worn.is_empty()) {
+                chance = crate::enchantment_helper::equipment_drop_chance(&worn, &killer.worn, crate::enchantment::Being::mob(m), &killer.by, &mut || self.f(), chance);
+            }
             // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
             let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
             if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
