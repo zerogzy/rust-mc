@@ -406,3 +406,34 @@ fn finds_the_same_path_far_from_the_origin() {
         assert_eq!(find(20_000_001, to), near, "去 {to}");
     }
 }
+
+// enchantment-loot / 抢夺、火焰附加烤熟掉落（没有附魔时不变）
+/// 牛、猪、羊、鸡各掷 200 次，着火的、没着火的，掉的东西合成一个数，和加抢夺之前（`43c50c59d`）的一样。
+#[test]
+fn plain_animal_drops_stay_the_same() {
+    // FNV-1a
+    let mut sum = 0xcbf2_9ce4_8422_2325_u64;
+    let mut add = |b: &[u8]| b.iter().for_each(|x| sum = (sum ^ u64::from(*x)).wrapping_mul(0x100_0000_01b3));
+    let mut piles = 0;
+    for kind in [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken] {
+        for fire in [0, 100] {
+            let mut m = empty();
+            m.spawn(kind, at(0.5, 0.5), false, false);
+            m.list[0].fire = fire;
+            let dead = m.list[0].clone();
+            assert_eq!(dead.on_fire(), fire > 0, "前提：着没着火");
+            for _ in 0..200 {
+                m.out.events.clear();
+                m.builtin_loot(&dead);
+                for e in &m.out.events {
+                    let Event::Throw { stack, .. } = e else { continue };
+                    add(stack.name().as_bytes());
+                    add(&[stack.count]);
+                    piles += 1;
+                }
+                add(&[0xFF]);
+            }
+        }
+    }
+    assert_eq!((piles, sum), (2504, 7_131_881_942_206_152_849), "掉了几堆、掉落");
+}
