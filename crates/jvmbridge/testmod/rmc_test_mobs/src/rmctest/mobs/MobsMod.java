@@ -61,6 +61,7 @@ public class MobsMod {
     static boolean slowAiStep;
     static boolean throwCanUse;
     static boolean throwSetupAnim;
+    static boolean peekWorld;
 
     static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, ID);
     static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
@@ -100,6 +101,7 @@ public class MobsMod {
         ITEMS.registerItem("slow_ai_step", p -> new Switch(p, "slow_ai_step"));
         ITEMS.registerItem("throw_can_use", p -> new Switch(p, "throw_can_use"));
         ITEMS.registerItem("throw_setup_anim", p -> new Switch(p, "throw_setup_anim"));
+        ITEMS.registerItem("peek_world", p -> new Switch(p, "peek_world"));
         ITEMS.registerItem("report", p -> new Switch(p, "report"));
         MODIFIERS.register("add_spawn", () -> AddSpawn.CODEC);
     }
@@ -120,6 +122,7 @@ public class MobsMod {
                 case "slow_ai_step" -> say("switch slow_ai_step=" + (slowAiStep = !slowAiStep));
                 case "throw_can_use" -> say("switch throw_can_use=" + (throwCanUse = !throwCanUse));
                 case "throw_setup_anim" -> say("switch throw_setup_anim=" + (throwSetupAnim = !throwSetupAnim));
+                case "peek_world" -> say("switch peek_world=" + (peekWorld = !peekWorld));
                 default -> say("copies=" + rmc.bridge.Mobs.copies());
             }
             return InteractionResult.SUCCESS;

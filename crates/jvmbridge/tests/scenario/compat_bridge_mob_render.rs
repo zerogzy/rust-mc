@@ -19,6 +19,7 @@ use glam::{DVec3, IVec3};
 use modapi::client::entity::{EntityRenderContent, EntityRenderer, EntityRendererContext, LivingEntityRenderState};
 use modapi::client::model::{BabyModelTransform, CubeDefinition, LayerDefinition, ModelLayerLocation, ModelPart, PartPose};
 use modtest::Game;
+use sim::hooks::{LevelLoad, LevelUnload};
 use sim::item::{Slot, Stack};
 use sim::mob::{Kind, Mob};
 use sim::place::Edits;
@@ -465,6 +466,47 @@ fn a_busy_mob_is_drawn_as_it_was() {
     let got = drawing.join().expect("客户端线程不该出错");
     drop(slow);
     assert_eq!(got, (true, 20, false), "（先画出来一帧，睡着时画出来几帧，画完时醒了没有）");
+}
+
+/// 开着的世界；丢掉时关上。
+struct Open(Game);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let Game { world, lv, .. } = &mut self.0;
+        lv.fire_world::<LevelUnload>(&*world, |level| LevelUnload { level });
+    }
+}
+
+// compat-bridge-threads / 两条线程不互相挡（design.md D9：画的时候拿着这只的锁，渲染器读服务端的世界当场报错，不去等服务端线程）
+#[test]
+fn a_renderer_reading_the_world_does_not_wait_for_the_server() {
+    let (s, _lock) = shared(MOD);
+    let (mut g, hopper, _) = walked(s, false, 1);
+    let seen = mob(&g, hopper).clone();
+    let peek = Switch::on(s, "peek_world");
+    let Game { world, lv, .. } = &mut g;
+    lv.fire_world::<LevelLoad>(&*world, |level| LevelLoad { level });
+    let open = Open(g);
+    let log = Capture::start();
+    let drawing = std::thread::spawn(move || {
+        jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
+        draw(&mut *renderer(s), &seen, |_| {}).drawn()
+    });
+    // 服务端线程这段时间什么也不办，去等它的话画不完
+    let start = std::time::Instant::now();
+    while !drawing.is_finished() && start.elapsed().as_secs() < 5 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let finished = drawing.is_finished();
+    // 关了世界，等着的也就放开了
+    drop(open);
+    let drawn = drawing.join().expect("客户端线程不该出错");
+    drop(peek);
+    assert!(finished, "画这一帧在等服务端线程");
+    assert!(drawn, "渲染器接住了错误，这一帧照画");
+    let peeked: Vec<String> = said(&log.lines()).into_iter().filter(|l| l.starts_with("peek ")).collect();
+    assert_eq!(peeked, ["peek 只能在世界的回调里读写世界"]);
 }
 
 // compat-bridge-mob-render / 每帧 / 渲染回调抛异常
