@@ -3,6 +3,7 @@
 //!
 //! 和原版不同：箱子开着时护甲、副手这些容器没列出来的格子变了，当场用 `set_player_inventory` 发，原版要等关掉。
 
+use super::entity::{Class, unwire, wire as wire_id};
 use crate::stack;
 use game::Game;
 use game::inventory::{Inventory, Slot};
@@ -79,6 +80,7 @@ pub fn write_menu(menu: &Menu, state: BlockId, slots: &[SlotRef]) -> Option<Vec<
         Menu::Anvil(_) => (8, None, 0),
         Menu::Device(_) => (9, None, 0),
         Menu::Mod(_, key) => (10, None, key.index()),
+        Menu::Entity(_, key) => (11, None, key.index()),
         _ => return None,
     };
     let mut o = FriendlyByteBuf::new();
@@ -86,7 +88,8 @@ pub fn write_menu(menu: &Menu, state: BlockId, slots: &[SlotRef]) -> Option<Vec<
     o.write_var_int(state as i32);
     // 随身界面的位置是 `i32::MIN`，方块位置的压缩写法放不下
     let put = |o: &mut FriendlyByteBuf, p: IVec3| p.to_array().into_iter().for_each(|n| o.write_int(n));
-    put(&mut o, menu.pos());
+    // 对着生物的写它的网络编号
+    put(&mut o, if let Menu::Entity(id, _) = *menu { IVec3::new(wire_id(Class::Mob, id), 0, 0) } else { menu.pos() });
     o.write_bool(second.is_some());
     if let Some(p) = second {
         put(&mut o, p);
@@ -136,6 +139,10 @@ pub fn read_menu(data: &[u8]) -> Result<(Menu, BlockId, Vec<SlotRef>), CodecErro
         8 => Menu::Anvil(p),
         9 => Menu::Device(p),
         10 => Menu::Mod(p, MenuKey::from_index(key)),
+        11 => match unwire(p.x) {
+            (Class::Mob, id) => Menu::Entity(id, MenuKey::from_index(key)),
+            _ => return Err(CodecError::new("打开的容器对着的不是生物")),
+        },
         n => return Err(CodecError::new(format!("没有第 {n} 种容器"))),
     };
     let n = i.read_count_max(MAX_CONTAINER_SLOTS)?;
@@ -179,6 +186,8 @@ pub struct Seen {
     selected: usize,
     /// 模组加的格子藏不藏起来，最多 [`MAX_EXTRA`] 个。
     hidden: Vec<bool>,
+    /// 对着生物的菜单多发的数据，和 `id` 是同一个容器的；还没发过是 None。
+    payload: Option<Vec<u8>>,
     /// 不管变没变都整份重发。
     full: bool,
     /// 两刻之间办过他的动作，马上就比，不等这一刻走完。
@@ -197,6 +206,7 @@ impl Default for Seen {
             own: vec![ItemStack::EMPTY; OWN],
             selected: 0,
             hidden: Vec::new(),
+            payload: None,
             full: true,
             touched: false,
         }
@@ -249,6 +259,7 @@ impl Seen {
                 let _ = to.send(ClientboundAdvancedOpenScreen { container_id: c.id, title: title(c), data: data.into() });
             }
             (self.id, self.full) = (c.id, true);
+            self.payload = None;
             self.layout.clone_from(&c.slots);
         }
         if self.full {
@@ -271,6 +282,10 @@ impl Seen {
             }
         }
         self.data = c.data;
+        if matches!(c.menu, Some(Menu::Entity(..))) && self.payload.as_ref() != Some(&c.payload) {
+            crate::payloads::send_menu_extra(to, c.id, c.payload.clone());
+            self.payload = Some(c.payload.clone());
+        }
         let hidden = &inv.extra.hidden[..inv.extra.hidden.len().min(MAX_EXTRA)];
         // 一开始两边都是全露着
         self.hidden.resize(hidden.len(), false);

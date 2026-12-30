@@ -37,7 +37,7 @@ impl ChunkGenerator for Slab {
     }
 }
 
-fn slab(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+fn slab(c: &GeneratorContext, _: &Registry) -> Result<Box<dyn ChunkGenerator>, String> {
     Ok(Box::new(Slab { height: c.dimension.height }))
 }
 

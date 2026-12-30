@@ -21,13 +21,13 @@ use world::terrain_gen::Terrain;
 use world::vanilla::{STRUCTURE_SET, block_for};
 use world::{BlockId, Column, SAND, STONE};
 
-type At = (i32, i32);
-type Edits = HashMap<At, Arc<ColumnEdits>>;
+pub(super) type At = (i32, i32);
+pub(super) type Edits = HashMap<At, Arc<ColumnEdits>>;
 
 const SEED: i64 = 12345;
 /// 视距（列）。`Streamer` 生成到 视距 + 2。
 const VIEW: i32 = 1;
-const RADIUS: i32 = VIEW + 2;
+pub(super) const RADIUS: i32 = VIEW + 2;
 /// 等一片列生成最多等这么久。
 const LIMIT: Duration = Duration::from_secs(300);
 
@@ -106,7 +106,7 @@ fn hut_col(s: &StructureStart) -> At {
 }
 
 /// 相机在 `center` 时 `Streamer` 会生成的列。
-fn around(center: At) -> Vec<At> {
+pub(super) fn around(center: At) -> Vec<At> {
     let r = RADIUS;
     (-r..=r).flat_map(|dz| (-r..=r).map(move |dx| (dx, dz))).filter(|(dx, dz)| dx * dx + dz * dz <= r * r).map(|(dx, dz)| (center.0 + dx, center.1 + dz)).collect()
 }
@@ -117,7 +117,7 @@ fn covers(b: &BoundingBox, (cx, cz): At) -> bool {
 }
 
 /// 同客户端 `session::open`：读进改动和生成记录；`track` = 新生成的列记进现在这份名单。
-fn open(t: Arc<Terrain>, edits: Edits, mut generated: Generated, track: bool) -> Streamer {
+pub(super) fn open(t: Arc<Terrain>, edits: Edits, mut generated: Generated, track: bool) -> Streamer {
     if track {
         generated.set_current(t.feature_set());
     }
@@ -129,7 +129,7 @@ fn open(t: Arc<Terrain>, edits: Edits, mut generated: Generated, track: bool) ->
 
 /// 相机放在 `center`，一圈一圈 `update` 到周围的列都有方块数据为止；每圈把 `spawned` 取走加进 `mobs`。
 /// 结构的差别是在收到一列的同一圈里并进去的，所以列都有数据时方块就是最后的样子（网格、光照不等）。
-fn drive(s: &mut Streamer, center: At, mobs: &mut Vec<Mob>) {
+pub(super) fn drive(s: &mut Streamer, center: At, mobs: &mut Vec<Mob>) {
     let (start, want) = (Instant::now(), around(center));
     loop {
         s.update(center, (0.0, 0.0));
@@ -147,12 +147,12 @@ fn drive(s: &mut Streamer, center: At, mobs: &mut Vec<Mob>) {
 }
 
 /// `center` 周围每一列现在的方块。
-fn snapshot(s: &Streamer, center: At) -> HashMap<At, Arc<Column>> {
+pub(super) fn snapshot(s: &Streamer, center: At) -> HashMap<At, Arc<Column>> {
     around(center).into_iter().map(|c| (c, s.column(c.0, c.1).unwrap_or_else(|| panic!("列 {c:?} 没加载")))).collect()
 }
 
 /// 两列第一处不一样的地方；逐方块相同是 None。
-fn differ(a: &Column, b: &Column) -> Option<String> {
+pub(super) fn differ(a: &Column, b: &Column) -> Option<String> {
     assert_eq!(a.height, b.height, "两列的世界高度不一样");
     for y in a.height.ys() {
         for z in 0..16 {
@@ -168,7 +168,7 @@ fn differ(a: &Column, b: &Column) -> Option<String> {
 }
 
 /// `old` 里的每一列现在逐方块和原来相同。
-fn assert_unchanged(old: &HashMap<At, Arc<Column>>, s: &Streamer, what: &str) {
+pub(super) fn assert_unchanged(old: &HashMap<At, Arc<Column>>, s: &Streamer, what: &str) {
     for (c, was) in old {
         let now = s.column(c.0, c.1).unwrap_or_else(|| panic!("{what}：列 {c:?} 没加载"));
         if let Some(d) = differ(was, &now) {
@@ -188,7 +188,7 @@ fn has_hut(col: &Column, c: At) -> bool {
 }
 
 /// 「存盘」：取出改动和生成记录；记录照存档那样写出来再读回，核对读回来的和原来的一样。
-fn save(s: &Streamer, visited: &[At]) -> (Edits, Generated) {
+pub(super) fn save(s: &Streamer, visited: &[At]) -> (Edits, Generated) {
     let back = Generated::decode(&s.store.generated.encode()).expect("生成记录写出来读不回去");
     assert_eq!(back.sets(), s.store.generated.sets(), "读回来的名单变了");
     for &c in visited {

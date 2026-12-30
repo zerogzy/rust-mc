@@ -50,6 +50,8 @@ pub enum Vanilla {
     Gust { scale: f32 },
     Explosion,
     ExplosionEmitter,
+    /// `GustSeedParticle(scale, lifetime, tickDelayInBetween)`
+    GustEmitter { scale: f64, life: u32, every: u32 },
     SonicBoom,
     BubblePop,
     /// `DustParticle`；大小的倍数由放的那边乘。
@@ -59,7 +61,7 @@ pub enum Vanilla {
 use Vanilla as V;
 
 /// (名字, 远处也显示, 样子)。
-pub const ALL: [(&str, bool, Vanilla); 54] = [
+pub const ALL: [(&str, bool, Vanilla); 56] = [
     ("dust", false, V::Dust),
     ("angry_villager", false, V::Heart { angry: true }),
     ("heart", false, V::Heart { angry: false }),
@@ -110,6 +112,8 @@ pub const ALL: [(&str, bool, Vanilla); 54] = [
     ("sweep_attack", true, V::SweepAttack),
     ("gust", true, V::Gust { scale: 1.0 }),
     ("small_gust", false, V::Gust { scale: 0.15 }),
+    ("gust_emitter_large", true, V::GustEmitter { scale: 3.0, life: 7, every: 1 }),
+    ("gust_emitter_small", true, V::GustEmitter { scale: 1.0, life: 3, every: 3 }),
     ("explosion", true, V::Explosion),
     ("explosion_emitter", true, V::ExplosionEmitter),
     ("sonic_boom", true, V::SonicBoom),
@@ -530,6 +534,12 @@ impl ParticleProvider for Vanilla {
                 p.hidden = true;
                 p
             }
+            V::GustEmitter { life, .. } => {
+                let mut p = SpriteParticle::new(c);
+                p.lifetime = life as _;
+                p.hidden = true;
+                p
+            }
             V::BubblePop => {
                 let mut p = SpriteParticle::new(c);
                 p.lifetime = 4;
@@ -618,6 +628,17 @@ impl ParticleProvider for Vanilla {
                 }
             }
             V::SweepAttack | V::Explosion | V::SonicBoom | V::Gust { .. } => _ = p.grow_older(),
+            V::GustEmitter { scale, every, .. } => {
+                if p.age as u32 % every == 0 {
+                    for _ in 0..3 {
+                        let r = &mut p.random;
+                        let o = DVec3::from_array(std::array::from_fn(|_| (r.next_double() - r.next_double()) * scale));
+                        t.add_particle(super::vanilla_id("gust"), p.pos + o, DVec3::X * (p.age as f64 / p.lifetime as f64));
+                    }
+                }
+                p.removed = p.age == p.lifetime;
+                p.age += 1;
+            }
             V::ExplosionEmitter => {
                 for _ in 0..6 {
                     let r = &mut p.random;
@@ -655,7 +676,7 @@ impl ParticleProvider for Vanilla {
         // LightCoordsUtil.addSmoothBlockEmission：方块光加上这么多，最多满
         let add = |k: f32| [sky, (block + k.clamp(0.0, 1.0)).min(1.0)];
         match *self {
-            V::Explosion | V::SonicBoom | V::SweepAttack | V::Gust { .. } | V::EndRod | V::Totem | V::SquidInk { .. } => [1.0, 1.0],
+            V::Explosion | V::SonicBoom | V::SweepAttack | V::Gust { .. } | V::GustEmitter { .. } | V::EndRod | V::Totem | V::SquidInk { .. } => [1.0, 1.0],
             V::Flame { .. } | V::Glow | V::WaxOn | V::WaxOff | V::ElectricSpark | V::Scrape => add(s),
             V::Soul { glowing: true } | V::Lava => [sky, 1.0],
             V::Portal | V::ReversePortal => add((p.age as f32 / p.lifetime.max(1) as f32).powi(4)),

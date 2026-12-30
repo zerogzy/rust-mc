@@ -25,6 +25,13 @@ pub trait MenuPainter: Send + Sync {
     fn draw(&self, g: &mut dyn GuiGraphics, part: MenuPart);
     /// 每帧画 `Below` 之前给它看对着哪一格、那一格的方块实体和玩家物品栏的 36 格。默认不看。
     fn see(&self, _pos: IVec3, _view: &MenuView, _inventory: &[Slot]) {}
+    /// 对着生物的菜单（vanilla-extra-villagers design.md D9）：每帧画 `Below` 之前给它看规则多发的数据
+    /// （`EntityMenu::extra`）、几个原料格和结果格、玩家物品栏的 36 格。默认不看。
+    fn see_entity(&self, _view: &EntityMenuView, _inventory: &[Slot]) {}
+    /// 鼠标按下（界面缩放以后的像素；`button` 0 左 1 右 2 中），在格子之前问。默认不管。
+    fn mouse_clicked(&self, _mouse: (i32, i32), _button: u8) -> MenuClick {
+        MenuClick::Pass
+    }
     /// 界面里的输入框正在打字时在哪（x、y、宽、高，界面缩放以后的像素）：打出来的字不当快捷键用，输入法的候选框摆在旁边。
     /// 键和字从 `KeyPressedPre`、`CharTypedPre` 收。默认没有。
     fn typing(&self) -> Option<[i32; 4]> {
@@ -34,6 +41,30 @@ pub trait MenuPainter: Send + Sync {
     fn preedit(&self, _text: &str) {}
     /// 界面关上了（`Screen.removed`）。
     fn close(&self);
+}
+
+/// 界面怎么处理一次鼠标按下。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuClick {
+    /// 不管，照平常点格子。
+    Pass,
+    /// 自己处理了。
+    Handled,
+    /// 把按钮编号发给服务端的菜单规则（`EntityMenu::button`，26.3 `ServerboundContainerButtonClickPacket`），响一下按钮声。
+    Button(i32),
+}
+
+/// 对着生物的菜单，界面能看的。
+pub struct EntityMenuView<'a> {
+    /// 对着的生物的编号。
+    pub entity: u32,
+    /// 规则多发的数据。
+    pub extra: &'a [u8],
+    /// 原料格里的东西。
+    pub inputs: &'a [Slot],
+    pub result: Slot,
+    pub left: i32,
+    pub top: i32,
 }
 
 impl std::fmt::Debug for dyn MenuPainter {

@@ -129,27 +129,27 @@ const ITEMS: [(&str, u8); 4] = [("potion", 1), ("splash_potion", 1), ("lingering
 // ---------------- 辅助 ----------------
 
 /// `minecraft:` 下的效果，引擎自带的和模组登记的都找。
-fn effect(name: &str) -> Effect {
+pub(crate) fn effect(name: &str) -> Effect {
     setup();
     Effect::parse(name).or_else(|| Effect::parse(&format!("minecraft:{name}"))).unwrap_or_else(|| panic!("找不到效果 {name}"))
 }
 
-fn inst(name: &str, ticks: i32, amp: u8) -> MobEffectInstance {
+pub(crate) fn inst(name: &str, ticks: i32, amp: u8) -> MobEffectInstance {
     MobEffectInstance::new(effect(name), ticks, amp)
 }
 
-fn potion(name: &str) -> Potion {
+pub(crate) fn potion(name: &str) -> Potion {
     setup();
     Potion::parse(&format!("minecraft:{name}")).unwrap_or_else(|| panic!("找不到药水 {name}"))
 }
 
-fn item(name: &str) -> BlockId {
+pub(crate) fn item(name: &str) -> BlockId {
     setup();
     reg().item(name).unwrap_or_else(|| panic!("没有物品 {name}"))
 }
 
 /// 装着这种药水的一个物品。
-fn filled(item_name: &str, potion_name: &str) -> Stack {
+pub(crate) fn filled(item_name: &str, potion_name: &str) -> Stack {
     potion(potion_name).stack(item(item_name), 1)
 }
 
@@ -164,7 +164,7 @@ fn holds(s: &Stack) -> Option<&'static str> {
 
 /// y < 64 是石头。
 #[derive(Default)]
-struct Flat(HashMap<[i32; 3], BlockId>);
+pub(crate) struct Flat(pub(crate) HashMap<[i32; 3], BlockId>);
 
 impl Blocks for Flat {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
@@ -183,7 +183,7 @@ impl EditWorld for Flat {
 }
 
 /// 站在平地上、朝南平视，主手（第 0 格）拿着 `held`。不饿，不自然回血。
-fn holding(mode: GameMode, held: Stack) -> (Game, Flat) {
+pub(crate) fn holding(mode: GameMode, held: Stack) -> (Game, Flat) {
     setup();
     let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), mode);
     (g.player.on_ground, g.player.flying, g.spawned) = (true, false, true);
@@ -217,7 +217,7 @@ fn drink(g: &mut Game, w: &mut Flat) {
     ticks(g, w, 2);
 }
 
-fn hand(g: &Game) -> Stack {
+pub(crate) fn hand(g: &Game) -> Stack {
     g.inv.items[0].expect("手上应有东西")
 }
 
@@ -228,13 +228,13 @@ fn assert_empty_bottle(g: &Game) {
 }
 
 /// 身上的这个效果：(剩几刻, 等级)。
-fn on_me(g: &Game, name: &str) -> Option<(i32, u8)> {
+pub(crate) fn on_me(g: &Game, name: &str) -> Option<(i32, u8)> {
     let e = effect(name);
     g.player.vitals.effects.iter().find(|x| x.0 == e).map(|x| (x.1, x.2))
 }
 
 /// 身上有这个效果：等级一样，剩的刻数比给的最多少 3 刻。
-fn assert_on_me(g: &Game, name: &str, ticks: i32, amp: u8) {
+pub(crate) fn assert_on_me(g: &Game, name: &str, ticks: i32, amp: u8) {
     let got = on_me(g, name).unwrap_or_else(|| panic!("身上应有 {name}：{:?}", g.player.vitals.effects));
     assert_eq!(got.1, amp, "{name} 的等级");
     assert!((ticks - 3..=ticks).contains(&got.0), "{name} 应剩 {ticks} 刻左右，是 {}", got.0);
@@ -261,7 +261,7 @@ fn set_front(w: &mut Flat, id: BlockId) {
     w.0.insert(FRONT.to_array(), id);
 }
 
-fn state(name: &str) -> BlockId {
+pub(crate) fn state(name: &str) -> BlockId {
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 

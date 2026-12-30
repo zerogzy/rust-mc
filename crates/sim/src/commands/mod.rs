@@ -47,6 +47,7 @@ mod tree;
 mod usage;
 
 pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
+pub use block_nbt::load_structure_data;
 pub use cmd::poi_tags;
 pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;

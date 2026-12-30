@@ -650,7 +650,8 @@ impl Edits<'_> {
         let lo = p.as_dvec3() + DVec3::new(0.0625, 0.0, 0.0625);
         let bb = crate::Aabb::new(lo, lo + DVec3::new(0.875, 0.25, 0.875));
         let stone = reg().block(id).name.contains("stone");
-        let mut n = self.lv.bodies.iter().filter(|b| (b.living || !stone) && b.bbox.intersects(&bb)).count();
+        // 刚死、还没拿走的也压着
+        let mut n = self.lv.bodies.iter().filter(|b| b.bbox.intersects(&bb)).count();
         if !stone {
             n += self.lv.loose.iter().filter(|l| l.stack.is_some() && crate::Aabb::at_feet(l.pos, 0.25, 0.25).intersects(&bb)).count();
         }
@@ -1183,6 +1184,12 @@ impl Edits<'_> {
                 true
             }
         };
+        if ok && kind(id) != Kind::Dropper && crate::item_behavior::of(one.id).is_some_and(|b| b.create_dispense_config().is_some()) {
+            // `ProjectileDispenseBehavior`：levelEvent 1002
+            self.lv.sound(p, "block.dispenser.launch", 1.0, 1.2);
+            self.analog_changed(p);
+            return;
+        }
         self.lv.sound(p, if ok { "block.dispenser.dispense" } else { "block.dispenser.fail" }, 1.0, if ok { 1.0 } else { 1.2 });
         self.analog_changed(p);
     }
@@ -1221,7 +1228,15 @@ impl Edits<'_> {
                 self.unpack(q, s);
                 Some(Ok(None))
             }
-            _ => None,
+            _ => {
+                // `ProjectileDispenseBehavior.execute`，位置照 `DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0))`
+                let cfg = crate::item_behavior::of(s.id)?.create_dispense_config()?;
+                let v = vec(f).as_dvec3();
+                let vel = self.lv.shoot(v, cfg.power, cfg.uncertainty);
+                self.lv.throw_item(p.as_dvec3() + 0.5 + v * 0.7 + DVec3::Y * 0.1, vel, s, cfg.gravity, 0);
+                self.lv.puff("smoke", p.as_dvec3() + 0.5 + v * 0.6, DVec3::splat(0.1), 6);
+                Some(Ok(None))
+            }
         }
     }
 

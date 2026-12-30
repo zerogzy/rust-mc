@@ -333,7 +333,7 @@ fn read_effect(t: &Tag) -> Option<MobEffectInstance> {
     let visible = num("show_particles", 1) != 0;
     // 128 往上的等级存成负的字节
     let e = MobEffectInstance::new(effect_named(&full_id(c.get("id")?.as_str()?))?, num("duration", 0) as i32, num("amplifier", 0) as u8);
-    Some(e.visible(visible).show_icon(num("show_icon", visible as i64) != 0))
+    Some(e.visible(visible).show_icon(num("show_icon", visible as i64) != 0).ambient(num("ambient", 0) != 0))
 }
 
 fn write_effect(e: &MobEffectInstance) -> Tag {
@@ -346,6 +346,9 @@ fn write_effect(e: &MobEffectInstance) -> Tag {
     }
     if e.duration != 0 {
         c.insert("duration".into(), Tag::Int(e.duration));
+    }
+    if e.ambient {
+        c.insert("ambient".into(), Tag::Byte(1));
     }
     if !e.visible {
         c.insert("show_particles".into(), Tag::Byte(0));
