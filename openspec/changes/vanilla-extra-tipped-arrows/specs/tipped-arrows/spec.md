@@ -2,7 +2,7 @@
 
 ### Requirement: 合成药箭
 
-八支箭围着一瓶滞留药水 SHALL 在工作台合成八支药箭（官方 jar 的 `tipped_arrow` 配方，类型 `minecraft:crafting_imbue`），药水的内容 SHALL 原样跟过去。九格 SHALL 都有东西、中间那格是滞留药水。数据包和模组 jar 里这一类配方 SHALL 一样能用。
+八支箭围着一瓶滞留药水 SHALL 在工作台合成八支药箭（官方 jar 的 `tipped_arrow` 配方，类型 `minecraft:crafting_imbue`），药水的内容（`potion_contents`）SHALL 原样跟过去，瓶子上别的数据（铁砧起的名字）不跟。九格 SHALL 都有东西、中间那格是滞留药水。模组 jar 里这一类配方 SHALL 一样能用。
 
 #### Scenario: 迅捷之箭
 
@@ -13,6 +13,11 @@
 
 - **WHEN** 滞留药水不在正中间，或者少一支箭，或者中间是喷溅型的
 - **THEN** 没有产出
+
+#### Scenario: 模组 jar 里的
+
+- **WHEN** 模组 jar 带一条 `minecraft:crafting_imbue`，和几条缺项、产出不认识的
+- **THEN** 好的那条合得出来，坏的各写一条带配方 id 的警告、不加载
 
 #### Scenario: 自定义的药水
 
