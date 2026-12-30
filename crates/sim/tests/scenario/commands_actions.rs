@@ -329,6 +329,36 @@ fn reload_keeps_damage_types() {
     assert_eq!(g.host.game.player.vitals.dead.as_deref(), Some("death.attack.changed"));
 }
 
+// commands-entities / 伤害种类 / 重读数据包（`TagLoader.tryBuildTag`：缺了必需条目的标签整个不要，对话框的也一样）
+#[test]
+fn tags_naming_missing_entries() {
+    let mut g = CommandGame::new();
+    g.write("data/t/damage_type/laser.json", r#"{"message_id":"laser","exhaustion":0.0,"scaling":"never"}"#);
+    g.write("data/t/dialog/a.json", r#"{"type":"notice","title":"a"}"#);
+    g.reopen();
+    diamond(&mut g);
+    // 重读时新写的种类还没有，提到它的标签就载入不了
+    g.write("data/t/damage_type/none.json", r#"{"message_id":"none","exhaustion":0.0,"scaling":"never"}"#);
+    g.write("data/t/dialog/none.json", r#"{"type":"notice","title":"none"}"#);
+    let missing = r#"{"values":["ID","t:none"]}"#;
+    let optional = r##"{"values":["ID",{"id":"t:none","required":false}]}"##;
+    let nested = r##"{"values":["ID","#t:broken"]}"##;
+    for (text, whole) in [(optional, true), (missing, false), (nested, false), (optional, true)] {
+        let write = |g: &mut CommandGame, dir: &str, tag: &str, id: &str| {
+            g.write(&format!("data/t/tags/{dir}/broken.json"), &missing.replace("ID", id));
+            g.write(&format!("data/minecraft/tags/{dir}/{tag}.json"), &text.replace("ID", id));
+        };
+        write(&mut g, "damage_type", "bypasses_armor", "t:laser");
+        write(&mut g, "dialog", "quick_actions", "t:a");
+        g.reload();
+        let through = |g: &mut CommandGame, id: &str| lose(g, &format!("damage @s 5 {id}")) > 4.9;
+        assert_eq!(through(&mut g, "t:laser"), whole, "{text}");
+        assert_eq!(through(&mut g, "minecraft:magic"), whole, "原版的成员也跟着没了：{text}");
+        assert_eq!(g.commands.dialogs().tagged("minecraft:quick_actions").len(), whole as usize, "{text}");
+        g.host.game.player.vitals.health = 20.0;
+    }
+}
+
 // commands-display / 对话框命令 / 重读数据包（`RegistryDataLoader.WORLD_REGISTRIES`：只在打开世界时读，标签照旧重读）
 #[test]
 fn reload_keeps_dialogs() {

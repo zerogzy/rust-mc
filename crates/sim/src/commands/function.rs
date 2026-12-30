@@ -310,6 +310,11 @@ impl TagBook {
 fn listed(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap<String, Vec<String>> {
     let mut all = HashMap::new();
     tag_files(packs, kind, &mut all);
+    members(&all, known, &format!("数据包的 {kind} 标签"))
+}
+
+/// 合并好的标签展开成 id。缺了必需条目的整个标签都没有（`TagLoader.tryBuildTag`），`what` 写在警告里。
+pub(super) fn members(all: &HashMap<String, Vec<Entry>>, known: impl Fn(&str) -> bool, what: &str) -> HashMap<String, Vec<String>> {
     let names: RefCell<Vec<String>> = RefCell::default();
     let index = |id: &str| {
         let mut names = names.borrow_mut();
@@ -320,7 +325,7 @@ fn listed(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap<S
             })
         })
     };
-    let built = world::tag::build(&all, index, &format!("数据包的 {kind} 标签"));
+    let built = world::tag::build(all, index, what);
     let names = names.into_inner();
     built.into_iter().filter_map(|(n, v)| Some((n, v?.into_iter().map(|i| names[i].clone()).collect()))).collect()
 }
@@ -361,7 +366,7 @@ fn contents(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap
 }
 
 /// 把各个包的 `tags/<kind>/**.json` 合并进 `all`，返回写了哪些标签（`TagLoader.load`）。
-fn tag_files(packs: &[Pack], kind: &str, all: &mut HashMap<String, Vec<Entry>>) -> HashSet<String> {
+pub(super) fn tag_files(packs: &[Pack], kind: &str, all: &mut HashMap<String, Vec<Entry>>) -> HashSet<String> {
     let mut own = HashSet::new();
     for p in packs {
         for (id, file) in p.data(&format!("tags/{kind}"), ".json") {

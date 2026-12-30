@@ -25,7 +25,7 @@ use super::advancement::Advancement;
 use super::entity::EntityId;
 use super::exec::Ctx;
 use super::full_id;
-use super::function::TagBook;
+use super::function::{TagBook, members, tag_files};
 use super::slots::{Place, SlotSource};
 use crate::components;
 use crate::damage_type::{self, DamageType};
@@ -37,6 +37,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use world::BlockId;
 use world::log::warn;
+use world::tag::Entry;
 
 /// 数据文件的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,6 +103,8 @@ pub(crate) struct Loot {
     recipes: OnceLock<BTreeMap<String, i32>>,
     /// 打开世界时读到的伤害种类，不在 `files` 里。
     damages: Arc<Damages>,
+    /// 伤害种类的标签，展开了的。
+    damage_tags: OnceLock<HashMap<String, Arc<Vec<String>>>>,
 }
 
 /// 文件里的伤害种类，标签没填；写错了的是 None。
@@ -292,12 +295,26 @@ impl Loot {
             Some(t) => t.clone()?,
             None => known?.clone(),
         };
-        let listed = |tag: &str| {
-            let file = self.tag(DAMAGE_TYPE, &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
-            file || !self.official() && known.is_some_and(|k| k.is(tag))
-        };
+        let listed = |tag: &str| self.tag(DAMAGE_TYPE, &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
         t.tags = damage_type::TAGS.into_iter().filter(|tag| listed(tag)).collect();
         Some(damage_type::intern(t))
+    }
+
+    /// 伤害种类的标签照 `TagLoader` 展开：成员只能是打开世界时读到的。没有官方 jar 时原版的那些用导出的表。
+    fn damage_tags(&self) -> &HashMap<String, Arc<Vec<String>>> {
+        self.damage_tags.get_or_init(|| {
+            let mut all = HashMap::new();
+            match &self.vanilla {
+                Some(p) => _ = tag_files(std::slice::from_ref(&**p), DAMAGE_TYPE, &mut all),
+                None => {
+                    let of = |tag| damage_type::vanilla().iter().filter(move |t| t.is(tag)).map(|t| Entry { id: t.id.clone(), tag: false, required: true });
+                    all.extend(damage_type::TAGS.map(|tag| (format!("minecraft:{tag}"), of(tag).collect())));
+                }
+            }
+            tag_files(&self.packs, DAMAGE_TYPE, &mut all);
+            let known = |id: &str| self.damages.get(id).map_or_else(|| damage_type::vanilla().iter().any(|t| t.id == id), Option::is_some);
+            members(&all, known, "伤害种类标签").into_iter().map(|(n, l)| (n, Arc::new(l))).collect()
+        })
     }
 
     /// 有哪些伤害种类（补全用）。
@@ -311,6 +328,9 @@ impl Loot {
 
     /// 标签 `tags/<dir>/` 里的 id，展开了、按写的次序；没有这个标签是 None。
     pub fn tag(&self, dir: &str, id: &str) -> Option<Arc<Vec<String>>> {
+        if dir == DAMAGE_TYPE {
+            return self.damage_tags().get(id).cloned();
+        }
         let key = (dir.to_string(), id.to_string());
         if let Some(t) = lock(&self.tags).get(&key) {
             return t.clone();
