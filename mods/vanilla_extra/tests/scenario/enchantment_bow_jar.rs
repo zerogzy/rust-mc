@@ -267,7 +267,7 @@ fn 末影人身后的营火() {
     let s = arrows(&p)[0];
     let a = s.arrow.unwrap();
     assert!(!a.in_ground && a.crit && s.vel.z > 2.0 && !lit(&p), "还没碰到营火：{} {}", s.pos, s.vel);
-    // 它没躲开的话会再挨一次，挪走
+    // 躲开了的不在这里；没躲开的见下一个测试
     p.g.mobs.get_mut(id).unwrap().pos = COW + DVec3::X * 20.0;
     for _ in 0..3 {
         p.tick();
@@ -275,8 +275,27 @@ fn 末影人身后的营火() {
     assert!(lit(&p));
 }
 
+// 审查 4.3 第 3 轮：躲不开的（传送失败）留在原地，箭从它身上穿过去，不停在半空
+#[test]
+fn 箭穿过躲不开的末影人() {
+    let mut p = Play::new();
+    bow(&mut p, &[("flame", 1)], 1);
+    let id = p.mob(kind("enderman"), COW);
+    shoot(&mut p, FULL, 2.0);
+    let mut touched = false;
+    for _ in 0..6 {
+        let m = p.g.mobs.get_mut(id).unwrap();
+        touched |= m.fire > 0;
+        (m.pos, m.vel, m.fire) = (COW, DVec3::ZERO, 0);
+        p.tick();
+    }
+    assert!(touched, "前提：碰着了");
+    let z = arrows(&p)[0].pos.z;
+    assert!(z > COW.z + 5.0, "箭在 {z}");
+}
+
 // 以前就有（`7a5ee7359`）：牛贴着墙站，满弓的暴击照算（`AbstractArrow.onHitBlock` 才去掉 `isCritArrow`）。
-// 速度约 3、基础 2 是 6 点，暴击再加 0 到 4 点：30 箭都不超过 6 的机会是 0.2^30
+// 速度约 3、基础 2 是 6 点，散布大时 7 点；暴击再加 0 到 4 点：30 箭都不超过 7 的机会不到 0.4^30
 #[test]
 fn 墙前面的牛也挨暴击() {
     let mut p = Play::new();
@@ -291,7 +310,7 @@ fn 墙前面的牛也挨暴击() {
         hit(&mut p, id);
         most = most.max(p.lost(id));
     }
-    assert!(most > 6.0, "最多一箭 {most}");
+    assert!(most > 7.0, "最多一箭 {most}");
 }
 
 // `TntBlock`、`CampfireBlock`、`AbstractCandleBlock` 的 `onProjectileHit`：着火的箭点着它们，没着火的不点

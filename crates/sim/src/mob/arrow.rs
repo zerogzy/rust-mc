@@ -308,7 +308,8 @@ impl Mobs {
                     if !hurt {
                         // 末影人这种：不弹开，火也留着，箭下一刻从碰着的地方接着飞
                         if types::get(self.list[j].kind).is_some_and(|t| t.builder.class.shrugs_off_arrows) {
-                            let drag = if in_water(w, s.old) { 0.6 } else { 0.99 };
+                            // 水里的 0.6 已经在 `vel` 里了
+                            let drag = if in_water(w, s.old) { 1.0 } else { 0.99 };
                             (s.pos, s.vel) = (at, vel * drag - DVec3::Y * GRAVITY);
                             s.arrow = Some(a);
                             return false;
@@ -404,7 +405,10 @@ impl Mobs {
     fn arrow_target(&self, s: &Shot, a: &Arrow) -> Option<(DVec3, Struck)> {
         // computeMargin
         let margin = DVec3::splat(((s.age as f64 - 2.0) / 20.0).clamp(0.0, 0.3));
-        let hits = |b: Aabb| b.inflate(margin).ray(s.old, s.pos);
+        // 先看身子，擦边的才看放宽的；从里面往外飞的不算碰着（`AABB.clip` 只认往里进的那一面，`getManyEntityHitResult` 的 `includeFromEntity` 是 false）；
+        // 留一点余量，正好停在面上的不因为舍入又碰一次
+        let enters = |b: Aabb| b.ray(s.old, s.pos).filter(|k| *k > 1.0e-9);
+        let hits = |b: Aabb| enters(b).or_else(|| enters(b.inflate(margin)));
         let mut best: Option<(f64, Struck)> = None;
         let mut take = |k: f64, what: Struck| {
             if best.as_ref().is_none_or(|b| k < b.0) {
