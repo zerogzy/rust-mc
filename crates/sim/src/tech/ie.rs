@@ -503,7 +503,7 @@ impl Edits<'_> {
             cut = true;
         }
         if cut && !h.creative {
-            h.wear();
+            h.wear(self.lv);
         }
         Some(true)
     }

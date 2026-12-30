@@ -23,6 +23,8 @@ pub mod components;
 pub mod damage_type;
 pub mod effect;
 pub mod enchantment;
+pub mod enchantment_ground;
+pub mod enchantment_helper;
 pub mod entity_inside;
 pub mod entity_menu;
 pub mod experience;

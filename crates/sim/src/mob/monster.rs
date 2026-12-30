@@ -6,8 +6,12 @@
 //! 怪物用的框架：暗处生成、放下来时的随机、走远消失、着火和日晒、手里的东西（openspec 变更 vanilla-extra-mobs，design.md D4～D8）。
 
 use super::attributes::{AttributeModifier, ModifierOperation};
+use super::ext::Ext;
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use crate::attribute::BURNING_TIME;
+use crate::enchantment::Enchantments;
+use crate::enchantment_helper::After;
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
 use crate::item::{Slot, Stack};
@@ -17,7 +21,7 @@ use crate::vitals::{Cause, Effect};
 use glam::{DVec3, IVec3};
 use std::any::Any;
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use world::Identifier;
 
 /// 每个区块几刻记一次待了多久。
@@ -279,13 +283,17 @@ impl Mobs {
         if world::blocks::reg().state(w.0.block(m.cell())).water() && super::depth(w, m) > 0.0 {
             return true;
         }
+        self.rained(w, m.pos, m.height())
+    }
+
+    /// `Entity.isInRain`：脚那一格，或者头顶那一格。
+    pub(super) fn rained(&self, w: &Land<impl View>, at: DVec3, height: f64) -> bool {
         if !self.hs.world.rain {
             return false;
         }
-        // isInRain：脚那一格，或者头顶那一格
-        let (x, z) = (m.pos.x.floor() as i32, m.pos.z.floor() as i32);
+        let (x, z) = (at.x.floor() as i32, at.z.floor() as i32);
         let (roof, c) = (w.0.roof(x, z), w.0.climate(x, z));
-        [m.pos.y, m.pos.y + m.height()].iter().any(|y| {
+        [at.y, at.y + height].iter().any(|y| {
             let y = y.floor() as i32;
             roof <= y && c.rain && !c.cold(y)
         })
@@ -358,7 +366,9 @@ impl Mobs {
         }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
         for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
-            if self.f() >= chance {
+            // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
+            let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
+            if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
                 continue;
             }
             let max = s.durability() as u32;
@@ -440,6 +450,63 @@ impl Mob {
         self.ext.as_ref().and_then(|e| e.gear[s as usize].clone())
     }
 
+    /// 六个装备格；一件都没有是 None。
+    pub(super) fn equipped(&self) -> Option<&[Slot; 6]> {
+        self.ext.as_ref().map(|e| &e.gear).filter(|g| g.iter().any(Option::is_some))
+    }
+
+    /// `LivingEntity.knockback`：往 `dir` 推，击退抗性照减。`grounded` = 挨打之前在不在地上：原版被推了，落地的标记这一刻不变。
+    pub(super) fn pushed(&mut self, power: f64, dir: DVec3, grounded: bool) {
+        let power = power * self.knockback_left();
+        // 数据包能写出无穷大（`Entity.setDeltaMovement` 不收）
+        if power > 0.0 && power.is_finite() {
+            let d = dir.with_y(0.0).normalize_or(DVec3::X) * power;
+            self.vel = DVec3::new(self.vel.x / 2.0 + d.x, if grounded { (self.vel.y / 2.0 + power).min(0.4) } else { self.vel.y }, self.vel.z / 2.0 + d.z);
+            self.on_ground = false;
+        }
+    }
+
+    /// 身子朝的水平方向。
+    pub fn facing(&self) -> DVec3 {
+        let yaw = self.yaw.to_radians() as f64;
+        DVec3::new(-yaw.sin(), 0.0, yaw.cos())
+    }
+
+    /// 多推了别人一下，自己慢下来（`causeExtraKnockback`）。
+    pub fn recoil(&mut self) {
+        self.vel *= DVec3::new(0.6, 1.0, 0.6);
+    }
+
+    /// 装备换过以后，把附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
+    pub(super) fn gear_attributes(&mut self, all: &Arc<Enchantments>) {
+        // 重新读了数据包，附魔也要换成新的
+        let stale = |e: &Ext| e.gear != e.geared || !e.held.is_empty() && !e.geared_by.as_ref().is_some_and(|x| Arc::ptr_eq(x, all));
+        let Some(e) = self.ext.as_mut().filter(|e| stale(e)) else { return };
+        (e.geared, e.geared_by) = (e.gear, Some(all.clone()));
+        e.held = crate::enchantment_helper::worn(&e.gear, all);
+        let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&e.held));
+        for (a, id) in old {
+            self.remove_modifier(a, id);
+        }
+        for (a, m) in new {
+            self.ext_mut().from_gear.push((a, m.id));
+            self.add_modifier(a, m, false);
+        }
+    }
+
+    /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。
+    pub(super) fn mark(&mut self, after: &After, all: &crate::enchantment::Enchantments, random: crate::commands::loot::effect::Random) {
+        match *after {
+            After::Ignite(ticks) => self.ignite(ticks.clamp(0, i16::MAX as i32) as i16),
+            After::Wear(slot, n) => {
+                if let Some(s) = self.item_by_slot(slot).filter(|s| s.durability() > 0) {
+                    self.set_item_slot(slot, s.wear(crate::enchantment_helper::durability_change(&s, all, random, n)));
+                }
+            }
+            After::Hurt { .. } | After::Give(_) => {}
+        }
+    }
+
     /// `setItemSlot`
     pub fn set_item_slot(&mut self, s: EquipmentSlot, item: Slot) {
         if item.is_some() || self.ext.is_some() {
@@ -494,6 +561,8 @@ impl Mob {
 
     /// `igniteForTicks`：烧得更久才改。
     pub fn ignite(&mut self, ticks: i16) {
+        // LivingEntity.igniteForTicks
+        let ticks = if self.ext.is_some() { (ticks as f64 * self.attribute_value(BURNING_TIME)).ceil() as i16 } else { ticks };
         self.fire = self.fire.max(ticks);
     }
 

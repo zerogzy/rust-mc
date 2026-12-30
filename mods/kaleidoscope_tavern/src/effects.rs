@@ -177,7 +177,7 @@ fn ram(cx: &mut EditCx, bumps: &Bumps) {
     }
     let k = worn[cx.edits.lv.int(worn.len() as i32) as usize];
     if let Some(a) = cx.items.armor[k].clone().filter(|a| a.durability() > 0) {
-        cx.items.armor[k] = a.wear(1);
+        cx.items.armor[k] = cx.edits.lv.wear(a, 1);
         if cx.items.armor[k].is_none() {
             cx.edits.lv.sound_at(cx.player.pos, "entity.item.break", 1.0, 1.0);
         }

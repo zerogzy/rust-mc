@@ -76,7 +76,7 @@ fn stain(fx: Fx, ctx: &mut Ctx) {
             match cx.items.armor[k].clone() {
                 Some(s) if is_own(Some(s.clone()), gear) => {
                     if !creative {
-                        cx.items.armor[k] = s.wear(1);
+                        cx.items.armor[k] = cx.edits.lv.wear(s, 1);
                     }
                 }
                 _ => cx.cmds.push(Cmd::Potion(e, 3600, 0)),
