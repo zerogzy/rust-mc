@@ -11,6 +11,7 @@ pub mod fish;
 pub mod humanoid;
 pub mod polar_bear;
 pub mod potion;
+pub mod shield;
 pub mod slime;
 pub mod spider;
 pub mod squid;

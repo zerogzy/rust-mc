@@ -234,6 +234,32 @@ impl From<[bool; 2]> for Arms {
     }
 }
 
+/// `HumanoidModel.poseBlockingArm`：举着挡的那只胳膊的 (x_rot, y_rot)。`x_rot` 是只有走路摆动时的。
+fn blocking_arm(x_rot: f32, head: &PartPose, right: bool) -> (f32, f32) {
+    use std::f32::consts::{FRAC_PI_6, PI};
+    let side = if right { -FRAC_PI_6 } else { FRAC_PI_6 };
+    (x_rot * 0.5 - 0.942_477_9 + head.x_rot.clamp(-PI * 4.0 / 9.0, 0.436_332_32), side + head.y_rot.clamp(-FRAC_PI_6, FRAC_PI_6))
+}
+
+#[cfg(test)]
+mod blocking_arm_tests {
+    use super::*;
+
+    fn close(a: (f32, f32), b: (f32, f32)) {
+        assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5, "{a:?} 应是 {b:?}");
+    }
+
+    // vanilla-extra-shields / 盾牌的样子：手臂跟着头转，转到头为止
+    #[test]
+    fn follows_the_head_within_limits() {
+        let look = |x: f32, y: f32| PartPose { x_rot: x, y_rot: y, ..PartPose::offset(0.0, 0.0, 0.0) };
+        close(blocking_arm(0.0, &look(0.0, 0.0), true), (-0.942_478, -0.523_599));
+        close(blocking_arm(0.4, &look(0.1, 0.2), false), (-0.642_478, 0.723_599));
+        close(blocking_arm(0.0, &look(1.5, 1.5), true), (-0.506_146, 0.0));
+        close(blocking_arm(0.0, &look(-1.5, -1.5), true), (-2.338_741, -1.047_198));
+    }
+}
+
 /// `attack` = 挥手进度（0 = 没在挥）。
 /// `moves` = 做模组换的动作（第三人称）。
 pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool, mods: &crate::modworld::ModRender) -> Pose {
@@ -289,6 +315,10 @@ pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool
         // HumanoidModel.poseRightArm、poseLeftArm（ArmPose.ITEM）：拿着东西手往前抬
         for (off, _) in [false, true].into_iter().zip(holding).filter(|h| h.1) {
             let arm = if p.left_handed != off { &mut left_arm } else { &mut right_arm };
+            if p.holding == off as u8 + 1 && if off { mods.player.off_hand() } else { mods.player.main_hand() }.is_some_and(|s| sim::blocking::raises(&s)) {
+                (arm.x_rot, arm.y_rot) = blocking_arm(arm.x_rot, &head, p.left_handed == off);
+                continue;
+            }
             arm.x_rot = arm.x_rot * 0.5 - pi / 10.0;
             arm.y_rot = 0.0;
         }
@@ -352,7 +382,9 @@ pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool
             let q = |x: f32| -65.0 * x + x * x;
             head.x_rot = rot_lerp_rad(swim, head.x_rot, -pi / 4.0);
             let sp = walk_pos % 26.0;
-            if sp < 14.0 {
+            if p.holding != 0 {
+                // 用着东西的手不划水（state.isUsingItem）
+            } else if sp < 14.0 {
                 left_arm.x_rot = rot_lerp_rad(swim, left_arm.x_rot, 0.0);
                 right_arm.x_rot = lerp(swim, right_arm.x_rot, 0.0);
                 left_arm.y_rot = rot_lerp_rad(swim, left_arm.y_rot, pi);

@@ -1376,6 +1376,11 @@ impl Interact {
                     meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, slot: 0, hold: false });
                     return Some(Did::Done);
                 }
+                // Item.use：带 `blocks_attacks` 的举起来，松手才放下
+                if sim::blocking::raises(&s) {
+                    meal = hold_mod(*hand.held, off, 72000);
+                    return Some(Did::Done);
+                }
                 let source = match s.name() {
                     "bucket" | "glass_bottle" | "lily_pad" | "frogspawn" => {
                         let (from, dir, range) = ray(p, 1.0, reach(p), look);
