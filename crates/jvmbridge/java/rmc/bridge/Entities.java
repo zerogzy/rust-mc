@@ -1,7 +1,8 @@
 package rmc.bridge;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -16,12 +17,13 @@ import net.rmc.Todo;
 public final class Entities {
     private Entities() {}
 
-    private static final List<Entity> ALL = new ArrayList<>();
+    /** 服务端的；客户端的回调也会来找。 */
+    private static final List<Entity> ALL = new CopyOnWriteArrayList<>();
     /** 引擎的生物从 0 往上编，这里从大数起，不会撞。 */
-    private static int next = 0x40000000;
+    private static final AtomicInteger NEXT = new AtomicInteger(0x40000000);
 
     public static int newId() {
-        return next++;
+        return NEXT.getAndIncrement();
     }
 
     /** Level.addFreshEntity。 */

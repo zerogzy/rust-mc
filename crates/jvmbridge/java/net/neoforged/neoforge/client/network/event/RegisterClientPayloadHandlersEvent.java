@@ -16,6 +16,6 @@ public class RegisterClientPayloadHandlersEvent extends Event implements IModBus
     }
 
     public <T extends CustomPacketPayload> void register(CustomPacketPayload.Type<T> type, HandlerThread thread, IPayloadHandler<T> handler) {
-        Payloads.registerClient(type, handler);
+        Payloads.registerClient(type, thread, handler);
     }
 }

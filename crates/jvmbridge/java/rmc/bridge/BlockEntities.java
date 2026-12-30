@@ -2,10 +2,11 @@ package rmc.bridge;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -23,9 +24,16 @@ import net.rmc.Json;
 /**
  * 方块实体的 Java 副本（compat-bridge-3 design.md D3）：引擎是主，一次回调里第一次碰到时抄进来，最外层的回调结束时
  * 把变了的写回去。
+ *
+ * 两边各有一份（openspec 变更 bridge-threading，design.md D9）。客户端的只在预测时有：每次回调都整个重抄，改了不写回，和原版一样
+ * 只是自己看看。
  */
 public final class BlockEntities {
-    private BlockEntities() {}
+    private final Side side;
+
+    BlockEntities(Side side) {
+        this.side = side;
+    }
 
     /** beRead 开头的编号，后面每格几个数。 */
     private static final int HEAD = 1;
@@ -45,32 +53,35 @@ public final class BlockEntities {
         }
     }
 
-    private static final Map<BlockPos, Entry> CACHE = new HashMap<>();
+    private final Map<BlockPos, Entry> cache = new HashMap<>();
     /** 这次回调里碰过的。 */
-    private static final List<Entry> TOUCHED = new ArrayList<>();
-    private static int depth;
-    private static int limit = 4096;
+    private final List<Entry> touched = new ArrayList<>();
+    private int depth;
+    private int limit = 4096;
 
     // ---- 一次回调 ----
 
     /** 能写世界的回调开始；要和 leave 成对，放在 try/finally 里。 */
-    static void enter() {
-        depth++;
+    void enter() {
+        this.depth++;
     }
 
-    static void leave() {
+    void leave() {
         try {
-            if (depth == 1 && !TOUCHED.isEmpty()) {
+            if (this.depth == 1 && !this.touched.isEmpty()) {
                 try {
                     flush();
                 } finally {
                     // 模组的 getItem 抛了异常也要清：还算碰过的话，下一次回调拿到的是旧格子
-                    TOUCHED.forEach(e -> e.touched = false);
-                    TOUCHED.clear();
+                    this.touched.forEach(e -> e.touched = false);
+                    this.touched.clear();
+                    if (this.side.client()) {
+                        this.cache.clear();
+                    }
                 }
             }
         } finally {
-            depth--;
+            this.depth--;
         }
     }
 
@@ -78,12 +89,15 @@ public final class BlockEntities {
      * 变了的写回引擎。写回会通知比较器，可能嵌套着跑到别的 Java 方块、又碰到同一个方块实体；所以写完再比一遍，
      * 到没有差别为止，期间一直算碰过的，不会从引擎重抄。
      */
-    private static void flush() {
+    private void flush() {
+        if (this.side.client()) {
+            return;
+        }
         for (int pass = 0; pass < 8; pass++) {
             boolean wrote = false;
             // 边写边可能多出新碰到的，按下标走
-            for (int i = 0; i < TOUCHED.size(); i++) {
-                wrote |= flush(TOUCHED.get(i));
+            for (int i = 0; i < this.touched.size(); i++) {
+                wrote |= flush(this.touched.get(i));
             }
             if (!wrote) {
                 return;
@@ -130,19 +144,24 @@ public final class BlockEntities {
 
     /** Java 里换方块之前：先把改动写回去，不然引擎拆方块时会把没清掉的格子再撒一遍。 */
     public static void beforeChange() {
-        if (!TOUCHED.isEmpty()) {
-            flush();
+        BlockEntities here = Side.now().blockEntities;
+        if (!here.touched.isEmpty()) {
+            here.flush();
         }
     }
 
     /** 换完方块以后：拆掉了的作废，还在的再和引擎对一次。 */
     public static void afterChange() {
-        for (Entry e : List.copyOf(TOUCHED)) {
+        Side.now().blockEntities.changedBlock();
+    }
+
+    private void changedBlock() {
+        for (Entry e : List.copyOf(this.touched)) {
             BlockPos p = e.be.getBlockPos();
             int[] now = Native.beRead(p.getX(), p.getY(), p.getZ());
             if (now == null || now[0] != e.number) {
                 drop(e);
-                TOUCHED.remove(e);
+                this.touched.remove(e);
             } else {
                 read(e, now);
             }
@@ -151,13 +170,29 @@ public final class BlockEntities {
 
     // ---- 取 ----
 
+    private Level level() {
+        return this.side.client() ? ClientLevel.INSTANCE : ServerLevel.INSTANCE;
+    }
+
     /** Level.getBlockEntity。没有、不是走桥的方块、这种回调里读不了时是 null。 */
     public static BlockEntity get(BlockPos where) {
-        Entry e = CACHE.get(where);
+        return Side.now().blockEntities.find(where);
+    }
+
+    /** ClientLevel.getBlockEntity。两边在同一条线程上时没有客户端自己的那一份，是 null。 */
+    public static BlockEntity onClient(BlockPos where) {
+        Side side = Side.now();
+        return side.client() ? side.blockEntities.find(where) : null;
+    }
+
+    private BlockEntity find(BlockPos where) {
+        Entry e = this.cache.get(where);
         if (e != null && e.touched) {
             return e.be;
         }
-        if (depth == 0 && e != null && Menus.moving()) {
+        if (this.side.client()) {
+            e = null;
+        } else if (this.depth == 0 && e != null && this.side.menus.moving()) {
             // Shift 点击时没有世界，格子已经由菜单抄进来了
             return e.be;
         }
@@ -175,15 +210,15 @@ public final class BlockEntities {
             }
         }
         read(e, now);
-        if (depth > 0) {
+        if (this.depth > 0) {
             e.touched = true;
-            TOUCHED.add(e);
+            this.touched.add(e);
         }
         return e.be;
     }
 
-    private static Entry create(BlockPos pos, int number) {
-        BlockState state = ServerLevel.INSTANCE.getBlockState(pos);
+    private Entry create(BlockPos pos, int number) {
+        BlockState state = this.level().getBlockState(pos);
         BlockEntity be = state.getBlock() instanceof EntityBlock b ? b.newBlockEntity(pos, state) : null;
         if (be == null) {
             return null;
@@ -199,36 +234,36 @@ public final class BlockEntities {
                 return null;
             }
         }
-        be.setLevel(ServerLevel.INSTANCE);
-        if (CACHE.size() >= limit) {
+        be.setLevel(this.level());
+        if (this.cache.size() >= this.limit) {
             sweep();
         }
         Entry e = new Entry(be, number);
-        CACHE.put(pos, e);
+        this.cache.put(pos, e);
         return e;
     }
 
     /** 引擎那边已经没有了的清掉。 */
-    private static void sweep() {
-        for (Entry e : List.copyOf(CACHE.values())) {
+    private void sweep() {
+        for (Entry e : List.copyOf(this.cache.values())) {
             BlockPos p = e.be.getBlockPos();
             int[] now = e.touched ? null : Native.beRead(p.getX(), p.getY(), p.getZ());
             if (!e.touched && (now == null || now[0] != e.number)) {
                 drop(e);
             }
         }
-        limit = Math.max(4096, CACHE.size() * 2);
+        this.limit = Math.max(4096, this.cache.size() * 2);
     }
 
-    private static void drop(Entry e) {
+    private void drop(Entry e) {
         e.be.setRemoved();
-        CACHE.remove(e.be.getBlockPos(), e);
+        this.cache.remove(e.be.getBlockPos(), e);
     }
 
     /** 引擎的格子抄进来。没变的那几格不动，模组手里拿着的 ItemStack 还是同一个。 */
-    private static void read(Entry e, int[] now) {
+    private void read(Entry e, int[] now) {
         BlockPos p = e.be.getBlockPos();
-        BlockState state = ServerLevel.INSTANCE.getBlockState(p);
+        BlockState state = this.level().getBlockState(p);
         if (state != e.be.getBlockState()) {
             e.be.setBlockState(state);
         }
@@ -260,7 +295,7 @@ public final class BlockEntities {
         return true;
     }
 
-    private static final Set<String> FAILED = new HashSet<>();
+    private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
 
     /** 同一种方块的同一个方法只写一次。 */
     private static void failed(BlockState state, String method, Throwable t) {
@@ -271,8 +306,8 @@ public final class BlockEntities {
     }
 
     /** 下次碰到时格子全部从引擎重抄。 */
-    static void reread(BlockPos pos) {
-        Entry e = CACHE.get(pos);
+    void reread(BlockPos pos) {
+        Entry e = this.cache.get(pos);
         if (e != null) {
             e.seen = null;
         }
@@ -280,7 +315,7 @@ public final class BlockEntities {
 
     /** BlockEntity.setChanged。Shift 点击时没有世界，留到下一次能写的时候。 */
     public static void changed(BlockEntity be) {
-        Entry e = CACHE.get(be.getBlockPos());
+        Entry e = Side.now().blockEntities.cache.get(be.getBlockPos());
         if (e != null && e.be == be) {
             e.dirty = true;
         }
@@ -305,10 +340,10 @@ public final class BlockEntities {
     }
 
     /** 换世界。 */
-    static void clear() {
-        CACHE.values().forEach(e -> e.be.setRemoved());
-        CACHE.clear();
-        TOUCHED.clear();
+    void clear() {
+        this.cache.values().forEach(e -> e.be.setRemoved());
+        this.cache.clear();
+        this.touched.clear();
     }
 
     /** RegisterCapabilitiesEvent.registerBlockEntity（design.md D4）。 */

@@ -13,32 +13,34 @@ import rmc.bridge.Payloads;
 public class PayloadRegistrar {
     private final String version;
     private final boolean optional;
+    private final HandlerThread thread;
 
     public PayloadRegistrar(String version) {
-        this(version, false);
+        this(version, false, HandlerThread.MAIN);
     }
 
-    private PayloadRegistrar(String version, boolean optional) {
+    private PayloadRegistrar(String version, boolean optional, HandlerThread thread) {
         this.version = version;
         this.optional = optional;
+        this.thread = thread;
     }
 
     public PayloadRegistrar versioned(String version) {
-        return new PayloadRegistrar(version, this.optional);
+        return new PayloadRegistrar(version, this.optional, this.thread);
     }
 
     public PayloadRegistrar optional() {
-        return new PayloadRegistrar(this.version, true);
+        return new PayloadRegistrar(this.version, true, this.thread);
     }
 
     public PayloadRegistrar executesOn(HandlerThread thread) {
-        return this;
+        return new PayloadRegistrar(this.version, this.optional, thread);
     }
 
     /** flow 是 null 时两个方向都行。 */
     private <T extends CustomPacketPayload> PayloadRegistrar add(
             CustomPacketPayload.Type<T> type, StreamCodec<?, T> codec, IPayloadHandler<T> server, IPayloadHandler<T> client, PacketFlow flow) {
-        Payloads.register(type, codec, server, client, flow, this.version, this.optional);
+        Payloads.register(type, codec, this.thread, server, client, flow, this.version, this.optional);
         return this;
     }
 
