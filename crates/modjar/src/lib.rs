@@ -365,6 +365,15 @@ pub fn read_official(names: &[String]) -> Option<Vec<Option<Vec<u8>>>> {
     )
 }
 
+/// 官方 jar 里以 `prefix` 开头的文件，按路径排。没有官方 jar、打不开时是 None。
+pub fn list_official(prefix: &str) -> Option<Vec<String>> {
+    let path = OFFICIAL.get()?.as_ref()?;
+    let z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
+    let mut v: Vec<String> = z.file_names().filter(|n| n.starts_with(prefix) && !n.ends_with('/')).map(str::to_string).collect();
+    v.sort();
+    Some(v)
+}
+
 static GLOBAL: std::sync::OnceLock<Jars> = std::sync::OnceLock::new();
 
 /// 装上全局的模组 jar 表，只能一次；第二次返回错误。

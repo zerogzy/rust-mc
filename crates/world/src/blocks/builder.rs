@@ -68,6 +68,10 @@ pub struct SoundType {
 impl SoundType {
     /// 26.3 `SoundType.STONE`（`Properties.of()` 的默认声音）。
     pub const STONE: SoundType = SoundType { break_sound: "block.stone.break", step: "block.stone.step", place: "block.stone.place", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.NETHER_WART`。
+    pub const NETHER_WART: SoundType = SoundType { break_sound: "block.nether_wart.break", step: "block.stone.step", place: "item.nether_wart.plant", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.SOUL_SAND`。
+    pub const SOUL_SAND: SoundType = SoundType { break_sound: "block.soul_sand.break", step: "block.soul_sand.step", place: "block.soul_sand.place", hit: "block.soul_sand.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.WOOD`。
     pub const WOOD: SoundType = SoundType { break_sound: "block.wood.break", step: "block.wood.step", place: "block.wood.place", hit: "block.wood.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.METAL`。
@@ -113,6 +117,7 @@ pub struct BlockProps {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+    pub full_support: bool,
     /// 发光等级，每个状态一样（26.3 `lightLevel` 按状态给的写法，模组要用时再加）。
     pub light: u8,
     /// 模组的类继承的原版类链（`StainedGlassPaneBlock>IronBarsBlock>…`），接在 `ModBlock` 后面；空的是直接继承 `Block`。
@@ -145,6 +150,7 @@ impl Default for BlockProps {
             friction: 0.6,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            full_support: false,
             light: 0,
             extends: "",
             engine: false,
@@ -278,6 +284,13 @@ impl BlockProps {
         self
     }
 
+    /// 碰撞箱不是整格，但六面都撑得住东西、导红石信号、画阴影、闷人、挡水（灵魂沙：`getBlockSupportShape` 是整格、`isRedstoneConductor`
+    /// 和 `isSuffocating` 恒真、`getShadeBrightness` 0.2）。
+    pub fn full_support(mut self) -> Self {
+        self.full_support = true;
+        self
+    }
+
     pub fn light_level(mut self, l: u8) -> Self {
         self.light = l;
         self
@@ -316,6 +329,9 @@ pub struct ItemProps {
     pub rarity: Rarity,
     /// 拿在主手里打一下多疼、每秒能打几下（`attributes` 里的攻击伤害、攻击速度，加好了空手的 1 和 4）；None = 和空手一样。
     pub weapon: Option<(f32, f32)>,
+    /// 挖掉一个方块、打中一下各掉几点耐久。
+    pub damage_per_block: u8,
+    pub damage_per_attack: u8,
 }
 
 /// 照 26.3 `Rarity`。
@@ -388,7 +404,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
     }
 }
 
@@ -477,8 +493,20 @@ impl ItemProps {
         self
     }
 
+    /// 有 `tool` 组件，挖掉一个方块掉几点耐久（`Tool.damagePerBlock`）。没说的挖方块不掉。
+    pub fn damage_per_block(mut self, n: u8) -> Self {
+        self.damage_per_block = n;
+        self
+    }
+
+    /// 有 `weapon` 组件，打中一下掉几点耐久（`Weapon.itemDamagePerAttack`）。没说的打人不掉。
+    pub fn damage_per_attack(mut self, n: u8) -> Self {
+        self.damage_per_attack = n;
+        self
+    }
+
     /// `attributes`（26.3 `ItemAttributeModifiers` 里主手的两条 `ADD_VALUE`）：攻击伤害加 `damage`、攻击速度加 `speed`，加在空手的 1、4 上。
-    /// 打中一下磨损 1（`Weapon` 的 `itemDamagePerAttack`）。
+    /// 打人掉不掉耐久另外说，见 [`ItemProps::damage_per_attack`]。
     pub fn attributes(mut self, damage: f32, speed: f32) -> Self {
         self.weapon = Some((1.0 + damage, 4.0 + speed));
         self
@@ -743,6 +771,9 @@ impl Builder {
                 // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
                 flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
             }
+            if props.full_support {
+                flags |= flag::SHADE | flag::CONDUCTOR | flag::SUFFOCATING | flag::BLOCKS_MOTION;
+            }
             if solid {
                 flags |= flag::SOLID_RENDER;
             }
@@ -762,7 +793,7 @@ impl Builder {
             // isFaceSturdy：支撑形状（默认就是碰撞形状）的面，FULL 整面、CENTER 中间那一小块、RIGID 边上一圈
             let mut sturdy = 0u32;
             for d in 0..6 {
-                let f = face(collision, d);
+                let f = face(if props.full_support { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { collision }, d);
                 let ok = |cell: &dyn Fn(usize, usize) -> bool| (0..16).all(|u| (0..16).all(|v| !cell(u, v) || f[u][v]));
                 let full = ok(&|_, _| true);
                 let center = ok(&|u, v| if d == 2 || d == 3 { (7..9).contains(&u) && (7..9).contains(&v) } else { (7..9).contains(&u) && v < 10 });
@@ -947,7 +978,7 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon });
+        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
         r.item_names.insert(id.short(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)

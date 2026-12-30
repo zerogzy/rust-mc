@@ -239,6 +239,45 @@ pub fn own_weapon(name: &str) -> Option<(f32, f32)> {
     reg().item(name).and_then(|id| reg().item_of(id)).and_then(|i| i.weapon)
 }
 
+/// 打中一个活的掉几点耐久（`Weapon.itemDamagePerAttack`）。没有 `weapon` 组件的不掉。
+pub fn damage_per_attack(s: &Stack) -> u16 {
+    component_wear(s, "minecraft:weapon", "item_damage_per_attack", |i| match i.name {
+        // 沉浸工程的 `IETools`
+        "sword_steel" => 1,
+        "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => 2,
+        _ => i.damage_per_attack,
+    })
+}
+
+/// 挖掉方块 `id` 掉几点耐久（`Item.mineBlock`、`Tool.damagePerBlock`）。没有 `tool` 组件的（弓、盔甲、鞘翅……）不掉。
+pub fn damage_per_block(s: &Stack, id: BlockId) -> u16 {
+    let block = reg().block(id);
+    match s.name() {
+        // `WirecutterItem.mineBlock`：什么方块都是 1
+        "wirecutter" => return 1,
+        // `ShearsItem.mineBlock`：不看硬度，只有 `BlockTags.FIRE` 不算
+        "shears" if matches!(block.name, "fire" | "soul_fire") => return 0,
+        "shears" => {}
+        _ if block.hardness == 0.0 => return 0,
+        _ => {}
+    }
+    component_wear(s, "minecraft:tool", "damage_per_block", |i| match i.name {
+        "sword_steel" => 2,
+        "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => 1,
+        _ => i.damage_per_block,
+    })
+}
+
+/// 有这个组件就照它，没写数的是 1；补丁里去掉了的是 0。原版物品的默认组件是导出的，别的物品照 `own`。
+fn component_wear(s: &Stack, component: &str, field: &str, own: fn(&world::blocks::Item) -> u8) -> u16 {
+    let patched = crate::components::patch(s.comps).get(component);
+    match crate::components::get(s, component) {
+        Some(v) => v.as_compound().and_then(|c| c.get(field)).map_or(1, |n| n.as_i64().clamp(0, u16::MAX as i64) as u16),
+        None if patched.is_some() => 0,
+        None => reg().item_of(s.id).map_or(0, |i| own(i) as u16),
+    }
+}
+
 /// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
 pub fn weapon(name: &str) -> (f32, f32) {
     weapon_of(name).unwrap_or((1.0, 4.0))
@@ -305,4 +344,54 @@ pub fn origin(id: BlockId) -> &'static str {
 /// 物品带的标签（rules 里的物品标签）。
 pub fn item_tags(id: BlockId) -> Vec<&'static str> {
     crate::rules::rules().tags().filter(|(_, v)| v.contains(&id)).map(|(k, _)| k).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版和引擎自己的物品里，有耐久的各掉几点（打一下，挖一块）：`ToolMaterial.applyToolProperties`、
+    /// `applySwordProperties`、`ShearsItem.createToolProperties`，沉浸工程的 `IETools`、`WirecutterItem.mineBlock`。
+    #[test]
+    fn wear_by_item() {
+        let mut worn = 0;
+        for i in reg().items.iter().filter(|i| i.durability > 0 && !i.name.contains(':')) {
+            let s = Stack::new(i.id, 1);
+            let want = match i.name {
+                n if n.ends_with("_sword") || n == "sword_steel" => (1, 2),
+                n if ["_axe", "_pickaxe", "_shovel", "_hoe"].iter().any(|t| n.ends_with(t)) => (2, 1),
+                "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => (2, 1),
+                "shears" | "wirecutter" => (0, 1),
+                "trident" | "mace" => (1, 2),
+                // 打火石、鞘翅、弓、盔甲、锤子、锯片……：没有这两个组件
+                _ => (0, 0),
+            };
+            worn += (want != (0, 0)) as usize;
+            assert_eq!((damage_per_attack(&s), damage_per_block(&s, world::STONE)), want, "{}", i.name);
+        }
+        assert!(worn >= 35, "前提：工具都在，有 {worn} 件");
+    }
+
+    /// 挖硬度是 0 的（`Item.mineBlock`）只有剪刀、剪线钳掉；剪刀灭火不掉（`ShearsItem.mineBlock`）。
+    #[test]
+    fn wear_by_block() {
+        for (name, want) in [("iron_sword", [2, 0, 0]), ("iron_pickaxe", [1, 0, 0]), ("shears", [1, 1, 0]), ("wirecutter", [1, 1, 1])] {
+            let s = Stack::named(name, 1).unwrap();
+            assert_eq!(["stone", "short_grass", "fire"].map(|b| damage_per_block(&s, world::id_of(b).unwrap())), want, "{name}");
+        }
+    }
+
+    /// 命令写的 `weapon`、`tool` 组件盖过物品自己的。
+    #[test]
+    fn wear_by_component() {
+        let of = |name: &str, comps: &str| {
+            let s = Stack { comps: crate::components::load(comps), ..Stack::named(name, 1).unwrap() };
+            (damage_per_attack(&s), damage_per_block(&s, world::STONE))
+        };
+        assert_eq!(of("iron_sword", ""), (1, 2));
+        assert_eq!(of("iron_sword", r#"{"minecraft:weapon":{item_damage_per_attack:7},"minecraft:tool":{rules:[],damage_per_block:0}}"#), (7, 0));
+        assert_eq!(of("iron_pickaxe", r#"{"!minecraft:weapon":{},"!minecraft:tool":{}}"#), (0, 0));
+        // 没写数的是 1
+        assert_eq!(of("elytra", r#"{"minecraft:weapon":{},"minecraft:tool":{rules:[]}}"#), (1, 1));
+    }
 }
