@@ -2,12 +2,13 @@
 //!
 //! `cargo run --release -p bench_hooks`
 //!
-//! 测五项，每项先预热一轮，再跑 5 轮取中位数：
+//! 测六项，每项先预热一轮，再跑 5 轮取中位数：
 //! 1. 填满石头的测试世界里用 `Edits::dig` 挖 10 万格，每格耗时；
 //! 2. 爆炸 1000 次，每次耗时；
 //! 3. 自然生成（`Mobs::tick`，玩家一直往前走、不停进新区块）跑 1000 刻，每刻耗时；
 //! 4. 生物数量快照（`Mobs::take_census`，300 只生物）每刻耗时；
-//! 5. 随机刻（`Edits::random_ticks`，草方块和小麦相间的超平坦农田，半径 8 个区块）跑 1000 刻，每刻耗时（mod-registry design.md D12）。
+//! 5. 随机刻（`Edits::random_ticks`，草方块和小麦相间的超平坦农田，半径 8 个区块）跑 1000 刻，每刻耗时（mod-registry design.md D12）；
+//! 6. 玩家打生物、生物打玩家各 10 万下，每下耗时（enchantment-effects）。
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
@@ -77,6 +78,7 @@ const BLASTS: usize = 1000;
 const TICKS: usize = 1000;
 const ROUNDS: usize = 5;
 const CENSUS: usize = 100_000;
+const HITS: usize = 100_000;
 
 /// 10 条规则：都不挡挖石头、爆炸和生成，但每次都要一条条看过去。
 const TEN: [(&str, &str); 7] = [
@@ -388,6 +390,36 @@ fn census_round() -> f64 {
     ns
 }
 
+/// 玩家打一头牛 10 万下（血加回去、受伤冷却清掉），返回每下的纳秒数。
+fn hit_round() -> f64 {
+    let v = Stone::default();
+    let mut m = mobs();
+    m.spawn(sim::mob::Kind::Cow, DVec3::new(0.5, 64.0, 2.5), false, false);
+    let from = DVec3::new(0.5, 64.0, 0.5);
+    let start = Instant::now();
+    for _ in 0..HITS {
+        (m.list[0].health, m.list[0].invul) = (10.0, 0);
+        assert!(m.hurt(&v, 0, 7.0, sim::mob::PLAYER, Some(from), 0.4));
+        m.out = Default::default();
+    }
+    start.elapsed().as_nanos() as f64 / HITS as f64
+}
+
+/// 狼打穿着护甲的玩家 10 万下，返回每下的纳秒数。
+fn hurt_round() -> f64 {
+    let v = Stone::default();
+    let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    p.vitals.guard.armor = 15.0;
+    let start = Instant::now();
+    for _ in 0..HITS {
+        (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
+        assert!(p.hurt_in(&v, sim::vitals::Cause::Mob(sim::mob::Kind::Wolf), 7.0));
+        p.sounds.clear();
+        p.hurts.clear();
+    }
+    start.elapsed().as_nanos() as f64 / HITS as f64
+}
+
 fn median(f: fn() -> f64) -> f64 {
     f();
     let mut v: Vec<f64> = (0..ROUNDS).map(|_| f()).collect();
@@ -448,10 +480,13 @@ fn main() {
     let spawn = median(spawn_round);
     let census = median(census_round);
     let random_tick = median(random_tick_round);
+    let (hit, hurt) = (median(hit_round), median(hurt_round));
     println!("== {case} ==");
     println!("dig      {:>10.0} ns/格   （{DIGS} 格，{ROUNDS} 轮中位数）", dig);
     println!("explode  {:>10.0} ns/次   （{BLASTS} 次，{ROUNDS} 轮中位数）", blast);
     println!("spawn    {:>10.0} ns/刻   （{TICKS} 刻，{ROUNDS} 轮中位数）", spawn);
     println!("census   {:>10.1} ns/刻   （{CENSUS} 次，300 只，{ROUNDS} 轮中位数）", census);
     println!("randtick {:>10.0} ns/刻   （{TICKS} 刻，半径 8 区块，{ROUNDS} 轮中位数）", random_tick);
+    println!("hit      {:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数）", hit);
+    println!("hurt     {:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数）", hurt);
 }
