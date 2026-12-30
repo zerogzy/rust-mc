@@ -1,5 +1,32 @@
 # 审查记录
 
+## 场景对照
+
+`block_menu` 是 `crates/client/src/scenario_block_menu.rs`，`net_maps` 是 `crates/server/tests/scenario/net_maps.rs`，`client net_maps` 是 `crates/client/src/scenario_net_maps.rs`，`carto`、`screen` 是 `mods/vanilla_extra/tests/scenario/` 下的 `cartography.rs`、`cartography_screen.rs`。
+
+| 规格 | 场景 | 测试 |
+|---|---|---|
+| mod-menus | 放原料出结果、两个人各开各的、按钮、专用服务器上的玩家、方块被挖了、走远了、退出时 | `block_menu` 里同名的七个；另有 `规则不收的放不进去`、`放不下的掉在玩家那里`、`走远的界线`、`换成别的界面` |
+| map-sync | 锁住以后不画、原来那张照画 | `net_maps` 里同名的两个；另有 `锁住的旗帜不检查展示框照常` |
+| map-sync | 存盘再开 | `client net_maps::锁没锁随存档` |
+| map-sync | 提示框 | `client net_maps::提示框里写着锁没锁` |
+| vanilla-extra-cartography | 格子收什么 | `carto::what_the_slots_accept` |
+| | 关上还东西 | `carto::closing_gives_the_inputs_back` |
+| | Shift 点击 | `carto::shift_clicks` |
+| | Shift 一次拿好几张 | `carto::shift_takes_a_new_map_each_time` |
+| | 放大、放大到头 | `carto::paper_zooms_out`、`level_four_is_the_end` |
+| | 锁住、锁住的只能复制 | `carto::glass_pane_locks`、`locked_maps_can_only_be_copied` |
+| | 复制 | `carto::empty_map_copies` |
+| | 放着不拿 | `carto::looking_at_the_result_makes_no_map` |
+| | 直接从结果格丢出去 | `carto::thrown_results_are_already_new` |
+| | 按着 Ctrl 丢结果 | `carto::ctrl_drop_throws_until_the_inputs_run_out`；工作台是 `crates/game/tests/scenario/menu_actions.rs` 的 `从工作台的结果格丢` |
+| | 专用服务器 | `crates/client/src/scenario_cartography.rs` 的 `专用服务器` |
+| | 四种样子、画叉 | `screen::four_looks`、`error_cross` |
+| | 需求里的其他话 | `carto::opens_with_a_block_in_hand`、`every_way_of_taking_makes_the_new_map_at_once`、`sounds_once_per_tick`，`screen::background_and_labels` |
+| vanilla-extra-workstations | 右键 | `workstations.rs` 的 `right_click_without_a_screen` |
+
+没有实现的提交 `aff499566` 上（CI 52713411304）失败的正好是这些新测试（34 个，Ctrl 那两个当时还没写），原因都是菜单没登记、打不开、没锁上；别的测试全过。`right_click_without_a_screen` 本来就该过。
+
 ## 源码对照（任务 2.5）
 
 只读子代理对照 design.md 列的 26.3 类，只看源码，没有运行。核心行为（拿结果的各种点法、关闭、锁住的地图、声音、画面的位置和大小）一致。不一样的：
