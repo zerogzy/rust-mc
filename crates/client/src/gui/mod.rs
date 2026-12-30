@@ -103,6 +103,59 @@ mod item_bar_tests {
     }
 }
 
+/// NeoForge 自己的那几句话里引擎会说的：进不去服务器的原因（`crates/protocol` 用它的键）。
+/// 摘自 NeoForge 26.3（commit 4dfee609）src/main/resources/assets/neoforge/lang/，由 `tools/模组接口/neoforge_lang.py` 导出。
+fn neoforge_words(code: &str) -> HashMap<String, String> {
+    type All = HashMap<String, HashMap<String, String>>;
+    let mut all: All = serde_json::from_str(include_str!("../../data/neoforge_lang.json")).expect("neoforge_lang.json 坏了");
+    all.remove(code).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod neoforge_words_tests {
+    use super::*;
+
+    /// `crates/protocol` 里用到的键每一个都有话说：选的语言有就用它，没有这种语言的用英文。
+    #[test]
+    fn every_refusal_has_words() {
+        const KEYS: [&str; 12] = [
+            "feature_flags.entry_mismatch",
+            "registries.sync.missing",
+            "registries.sync.server-with-unknown-keys",
+            "registries.sync.failed",
+            "negotiation.failure.mod",
+            "negotiation.failure.missing.client.server",
+            "negotiation.failure.missing.server.client",
+            "negotiation.failure.flow.client.missing",
+            "negotiation.failure.flow.server.missing",
+            "negotiation.failure.flow.client.mismatch",
+            "negotiation.failure.flow.server.mismatch",
+            "negotiation.failure.version.mismatch",
+        ];
+        for code in ["en_us", "zh_cn", "lol_us"] {
+            let g = Gui::new(None, None, code);
+            for k in KEYS {
+                let key = format!("neoforge.network.{k}");
+                assert_ne!(g.tr(&key), key, "{code}");
+            }
+        }
+        let say = |code: &str| {
+            use protocol::Component;
+            let g = Gui::new(None, None, code);
+            let inner = Component::translatable("neoforge.network.negotiation.failure.missing.client.server");
+            let of = |c: Component| crate::multiplayer::text(&c, &|k| g.tr(k));
+            [
+                of(Component::translatable_with("neoforge.network.registries.sync.server-with-unknown-keys", [Component::literal("a:b, a:c")])),
+                of(Component::translatable_with("neoforge.network.negotiation.failure.mod", [Component::literal("Waddles"), inner])),
+            ]
+        };
+        let en = ["The server sent registries with unknown keys: a:b, a:c", "Channel of mod \"Waddles\" failed to connect: This channel is missing on the server side, but required on the client!"];
+        assert_eq!(say("en_us"), en);
+        assert_eq!(say("lol_us"), en);
+        assert_eq!(say("zh_cn"), ["服务器发送含有未知键的注册表：a:b, a:c", "模组的网络通道 \"Waddles\" 连接失败：服务端缺少此客户端需要的网络通道！"]);
+    }
+}
+
 pub struct Gui {
     pub atlas: Atlas,
     pub font: font::Font,
@@ -279,6 +332,7 @@ impl Gui {
             {
                 lang.extend(m);
             }
+            lang.extend(neoforge_words(c));
             lang.extend(hooks.language(c).map(|(k, v)| (k.to_string(), v.to_string())));
             lang.extend(assets::resource::mod_lang(modjar::get(), c));
             assets::packs::active().lang(c, modjar::get(), &mut lang);
