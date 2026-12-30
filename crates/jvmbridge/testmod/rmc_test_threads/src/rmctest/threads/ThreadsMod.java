@@ -81,7 +81,7 @@ public class ThreadsMod {
             sayTicks();
         } else if (b == Blocks.GRAVEL) {
             say("order " + order);
-        } else {
+        } else if (!e.getLevel().isClientSide()) {
             Locks.click(b, e.getPos(), e.getEntity());
             Tasks.click(b, e.getPos(), e.getEntity());
             Worlds.click(b, e.getLevel(), e.getPos());
