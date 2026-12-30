@@ -766,6 +766,26 @@ fn 不是创造模式时不登记组件() {
     }
 }
 
+/// 写坏的物品：创造模式的断开，同一批里后面的不办；不是创造模式的读都不读，不理。
+#[test]
+fn 创造模式放写坏的物品() {
+    for mode in [GameMode::Survival, GameMode::Creative] {
+        let mut r = Room::new(mode);
+        let name = world::Identifier::parse("rust_mc:patch").unwrap();
+        // 说有 5 个字节，一个也没有
+        let bad = ItemStack { components: vec![(name, vec![5].into())], ..item("stone", 1) };
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: bad });
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 37, item_stack: item("stone", 1) });
+        // 不用 `pump`：它看见断开就算失败
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.requests(&mut r.g, &mut r.w);
+        r.people[A].c.tick(&mut ());
+        assert_eq!(r.people[A].c.closed().is_some(), mode == GameMode::Creative, "{mode:?}：创造模式的断开");
+        assert_eq!(r.g.inv.items[0], None, "{mode:?}");
+        assert_eq!(r.g.inv.items[1], None, "{mode:?}：坏的后面那一个也不办");
+    }
+}
+
 // net-inventory / 点击由服务端结算 / 放得太多
 #[test]
 fn 放得太多() {

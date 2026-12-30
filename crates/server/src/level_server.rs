@@ -314,8 +314,9 @@ impl Server {
                 Incoming::Creative(c) | Incoming::Payload(Got::Creative(c)) => {
                     if let Some(who) = p.id {
                         let done = game.as_player(who, |g| action::creative(c, || p.load.drop_item(), g, w, &mut p.page, &mut p.seen.inventory));
-                        // 照原版解不开包时断开
+                        // 照原版解不开包时断开，他后面的也不办了
                         if let Some(Err(e)) = done {
+                            p.load.kicked = true;
                             p.connection.disconnect(Component::translatable_with("disconnect.genericReason", [e.0]));
                         }
                     }
