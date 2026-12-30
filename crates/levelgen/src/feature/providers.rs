@@ -9,7 +9,7 @@ use super::random::WorldgenRandom;
 use crate::Error;
 
 /// 带权重的一张表。
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Weighted<T> {
     entries: Vec<(T, i32)>,
     total: i32,
@@ -46,10 +46,10 @@ impl<T> Weighted<T> {
 }
 
 /// 整数提供器（`IntProvider`）。
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IntProvider(Int);
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum Int {
     Constant(i32),
     Uniform(i32, i32),
@@ -64,6 +64,17 @@ enum Int {
 impl IntProvider {
     pub(crate) fn constant(v: i32) -> Self {
         Self(Int::Constant(v))
+    }
+
+    /// `min` 到 `max` 均匀取，两头都含。
+    pub fn uniform(min: i32, max: i32) -> Self {
+        assert!(min <= max, "{min} 比 {max} 大");
+        Self(Int::Uniform(min, max))
+    }
+
+    /// 读一份 JSON，取出来的数要在 `min` 到 `max` 之间（`IntProviders.codec`）。`path` 写在报错的开头。
+    pub fn from_json(value: &Value, path: &str, min: i32, max: i32) -> Result<Self, Error> {
+        Self::parse_in(Node { value, path }, min, max)
     }
 
     pub(crate) fn parse(node: Node) -> Result<Self, Error> {
@@ -90,7 +101,8 @@ impl IntProvider {
             }
             "trapezoid" => {
                 let ((min, max), plateau) = (range("min", "max")?, node.field("plateau")?.int()?);
-                if plateau > max - min {
+                // 差得超出 i32 的也不收，原版绕回负数以后一样报错
+                if max.checked_sub(min).is_none_or(|range| plateau > range) {
                     return Err(node.error("plateau 比整个范围还宽"));
                 }
                 Int::Trapezoid { min, max, plateau }

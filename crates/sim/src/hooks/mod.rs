@@ -871,8 +871,8 @@ pub fn rng_seed(seed: u64, salt: u64) -> u64 {
     (h ^ h >> 33) | 1
 }
 
-/// 世界的时间和天气（design.md D9）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// 世界的时间和天气（design.md D9），是哪个维度。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct World {
     /// 累计的时刻（不取余的 dayTime）。
     pub clock: i64,
@@ -880,6 +880,14 @@ pub struct World {
     pub thunder: bool,
     /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
     pub time: u64,
+    /// 默认是主世界。
+    pub dimension: Identifier,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self { clock: 0, rain: false, thunder: false, time: 0, dimension: ::world::dimension::overworld() }
+    }
 }
 
 /// 处理器能用的东西：只读的世界、时间天气、生物数量、随机数，以及交命令的地方。
@@ -916,6 +924,7 @@ impl<'w> Ctx<'w> {
 
     fn holder(&self, h: Holder) -> Option<&'w Attachments> {
         match h {
+            Holder::Server => self.data.server,
             Holder::Level => self.data.level,
             Holder::Player => self.data.player,
             Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
@@ -952,6 +961,11 @@ impl<'w> Ctx<'w> {
     /// 这一格能不能看见天空。
     pub fn sees_sky(&self, p: IVec3) -> bool {
         p.y >= self.view.roof(p.x, p.z)
+    }
+
+    /// 事情发生在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> Identifier {
+        self.world.dimension
     }
 
     /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
@@ -1167,7 +1181,7 @@ impl PartialEq for MobSnap {
 impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
-        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Server | Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
             && !matches!(self, Cmd::Homes { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
