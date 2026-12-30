@@ -122,8 +122,8 @@ pub struct Container {
     pub learned: Option<Arc<BTreeSet<String>>>,
     pub outs: Vec<Stack>,
     pub chosen: Option<BlockId>,
-    /// 正拖着平分：哪个键、经过了哪几格。
-    quick: Option<(u8, Vec<usize>)>,
+    /// 正拖着平分：哪个键、经过了哪几格。记格子本身不记第几个：松手前格子的多少、先后会变。
+    quick: Option<(u8, Vec<SlotRef>)>,
     /// 模组加的格子：几格、放得进什么。
     extra: Arc<SlotTable>,
     fx: Vec<Fx>,
@@ -595,12 +595,17 @@ impl Container {
 
     /// 拖着平分时能不能算上这一格（canItemQuickReplace、canDragTo，还要够分）。`n` = 已经经过几格。
     pub fn drags(&self, inv: &Inventory, r: SlotRef, kind: u8, n: usize) -> bool {
-        let Some(c) = inv.carried else { return false };
-        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(&c) && s.count <= self.max_for(r, &c)) && (kind == 2 || c.count as usize > n)
+        inv.carried.is_some_and(|c| self.takes(inv, r, &c) && (kind == 2 || c.count as usize > n))
     }
 
-    /// 点一下（AbstractContainerMenu.clicked）。
-    fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput) {
+    /// 拖着平分时这一格收不收 `c`。
+    fn takes(&self, inv: &Inventory, r: SlotRef, c: &Stack) -> bool {
+        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(c) && s.count <= self.max_for(r, c))
+    }
+
+    /// 点一下（AbstractContainerMenu.clicked）。`infinite` = 玩家现在是创造模式（`hasInfiniteMaterials`）：能不能凭空复制看它，
+    /// 不看 `self.creative`，那是画面说自己开着哪一种物品栏。
+    fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
         if input != ContainerInput::QuickCraft {
             self.quick = None;
@@ -616,30 +621,33 @@ impl Container {
                 self.fx.push(Fx::Do(crate::ui::Do::IeBlueprint(d.pos, n, input == ContainerInput::QuickMove)));
                 return;
             }
-            if self.ghost(r) {
-                return self.ghost_click(inv, r, if input == ContainerInput::Clone { 2 } else { button });
-            }
+        }
+        // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西
+        if let Some(r) = at.map(|i| self.slots[i]).filter(|&r| self.ghost(r) && self.bp_out(r).is_none()) {
+            return self.ghost_click(inv, r, button);
         }
         match (input, at) {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
             (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, i),
             (ContainerInput::Swap, Some(i)) if button < 9 || button == 40 => self.swap(inv, i, button as usize),
-            (ContainerInput::Clone, Some(i)) if self.creative && inv.carried.is_none() => {
+            (ContainerInput::Clone, Some(i)) if infinite && inv.carried.is_none() => {
                 inv.carried = self.get(inv, self.slots[i]).and_then(|s| s.with(s.max()));
             }
             (ContainerInput::Throw, Some(i)) => self.throw(inv, i, button == 1),
             (ContainerInput::PickupAll, Some(i)) => self.pickup_all(inv, i, button),
-            (ContainerInput::QuickCraft, _) => self.quick_craft(inv, lv, at, button),
+            (ContainerInput::QuickCraft, _) => self.quick_craft(inv, lv, at, button, infinite),
             _ => {}
         }
     }
 
     /// IEContainerMenu.clicked 的幽灵格：左键记手上那么多（右键 1 个），同样的往上加，空手点 / 中键 = 清掉；不超过格子上限。
+    /// 5 = 右键拖着经过：空着的才记手上那么多。左键拖着经过是 1，和右键点一样。
     fn ghost_click(&mut self, inv: &mut Inventory, r: SlotRef, button: u8) {
         let cur = self.get_raw(inv, r);
         let new = match (button, cur, inv.carried) {
             (2, _, _) => None,
             (0 | 1, Some(_), None) => None,
+            (5, None, Some(h)) => h.with(h.count.min(self.max_for(r, &h).max(1))),
             (0 | 1, c, Some(h)) => {
                 let max = self.max_for(r, &h).max(1);
                 let n = if button == 1 { 1 } else { h.count.min(max) };
@@ -654,14 +662,15 @@ impl Container {
         self.set(inv, r, new);
     }
 
-    fn quick_craft(&mut self, inv: &mut Inventory, lv: &mut Level, at: Option<usize>, button: u8) {
+    fn quick_craft(&mut self, inv: &mut Inventory, lv: &mut Level, at: Option<usize>, button: u8, infinite: bool) {
         let kind = button >> 2 & 3;
         match (button & 3, at) {
-            (0, _) if kind < 2 || kind == 2 && self.creative => self.quick = Some((kind, Vec::new())),
+            (0, _) if kind < 2 || kind == 2 && infinite => self.quick = Some((kind, Vec::new())),
             (1, Some(i)) => {
                 let Some((kind, set)) = &self.quick else { return };
-                if !set.contains(&i) && self.drags(inv, self.slots[i], *kind, set.len()) {
-                    self.quick.as_mut().unwrap().1.push(i);
+                let r = self.slots[i];
+                if !set.contains(&r) && self.drags(inv, r, *kind, set.len()) {
+                    self.quick.as_mut().unwrap().1.push(r);
                 }
             }
             (2, _) => {
@@ -672,10 +681,10 @@ impl Container {
         }
     }
 
-    /// 拖完松手：分到经过的那几格里。
-    fn spread(&mut self, inv: &mut Inventory, lv: &mut Level, kind: u8, set: &[usize]) {
-        if let [i] = *set {
-            if kind < 2 {
+    /// 拖完松手：分到经过的那几格里，已经没有的格子跳过。
+    fn spread(&mut self, inv: &mut Inventory, lv: &mut Level, kind: u8, set: &[SlotRef]) {
+        if let [r] = *set {
+            if kind < 2 && let Some(i) = self.slots.iter().position(|s| *s == r) {
                 self.pickup(inv, lv, Some(i), kind);
             }
             return;
@@ -687,8 +696,11 @@ impl Container {
             _ => c.max(),
         };
         let mut left = c.count as i32;
-        for &k in set {
-            let r = self.slots[k];
+        for &r in set {
+            // 经过以后里面可能换了东西
+            if !self.slots.contains(&r) || !self.takes(inv, r, &c) {
+                continue;
+            }
             let have = self.get_raw(inv, r).map_or(0, |s| s.count);
             let new = (per as u32 + have as u32).min(self.max_for(r, &c) as u32) as u8;
             left -= new as i32 - have as i32;
@@ -929,12 +941,16 @@ impl Container {
         let own = if key == 40 { SlotRef::Offhand } else { SlotRef::Inv(key) };
         let src = self.get_raw(inv, own);
         if r == SlotRef::Result {
-            if src.is_none() && let Some(o) = self.take_result(inv) {
-                self.set(inv, own, Some(o));
+            // 先占住那一格再扣料：退回来的瓶子、桶会往空格子里放（原版也是先 `setItem` 再 `onTake`）
+            if src.is_none() && self.result.is_some() {
+                self.set(inv, own, self.result);
+                self.take_result(inv);
             }
             return;
         }
         match (src, self.get_raw(inv, r)) {
+            // 里面有东西就要先拿得出来
+            (_, Some(_)) if self.locked(r) => {}
             (None, Some(t)) => {
                 self.set(inv, own, Some(t));
                 self.set(inv, r, None);
@@ -948,8 +964,15 @@ impl Container {
             }
             (Some(s), Some(t)) => {
                 if self.may_place(r, s.id) {
-                    self.set(inv, r, Some(s));
-                    self.set(inv, own, Some(t));
+                    let n = s.count.min(self.max_for(r, &s));
+                    self.set(inv, r, s.with(n));
+                    // 放不完的留在原处，换出来的另找地方放，放不下就丢出去
+                    if n < s.count {
+                        self.set(inv, own, s.with(s.count - n));
+                        self.give(inv, t);
+                    } else {
+                        self.set(inv, own, Some(t));
+                    }
                 }
             }
             (None, None) => {}
@@ -961,7 +984,7 @@ impl Container {
             return;
         }
         let r = self.slots[i];
-        if r == SlotRef::Show {
+        if r == SlotRef::Show || self.locked(r) {
             return;
         }
         if r == SlotRef::Result {
@@ -979,7 +1002,7 @@ impl Container {
     fn pickup_all(&mut self, inv: &mut Inventory, i: usize, button: u8) {
         let Some(c) = inv.carried else { return };
         let r = self.slots[i];
-        if self.ty.as_ref().is_some_and(|t| !t.pickup_all) || self.get_raw(inv, r).is_some() && r != SlotRef::Result {
+        if self.ty.as_ref().is_some_and(|t| !t.pickup_all) || self.get_raw(inv, r).is_some() && r != SlotRef::Result && !self.locked(r) {
             return;
         }
         let order: Vec<usize> = if button == 0 { (0..self.slots.len()).collect() } else { (0..self.slots.len()).rev().collect() };
@@ -991,7 +1014,7 @@ impl Container {
                     break;
                 }
                 let rr = self.slots[k];
-                if matches!(rr, SlotRef::Result | SlotRef::Show) || self.ghost(rr) {
+                if matches!(rr, SlotRef::Result | SlotRef::Show) || self.locked(rr) {
                     continue;
                 }
                 if let Some(s) = self.get_raw(inv, rr)
@@ -1235,5 +1258,81 @@ mod tests {
         inv.items[1] = None;
         c.quick_move(&mut inv, 3);
         assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
+    }
+
+    // 数字键往有东西的格子里换：超过格子上限（第 0 格 5 个）的留在快捷栏，换出来的另找地方，没地方就丢出去
+    #[test]
+    fn 数字键换东西不超过格子上限() {
+        let stone = |n| Some(Stack::new(world::STONE, n));
+        let dirt = Stack::named("dirt", 3);
+        // 快捷栏有几个石头、背包满不满，换完格子里、快捷栏、背包第 1 格各有什么，丢出去几份
+        for (n, full, want, thrown) in [
+            (7, false, [stone(5), stone(2), dirt], 0),
+            (7, true, [stone(5), stone(2), stone(64)], 1),
+            (5, false, [stone(5), dirt, None], 0),
+        ] {
+            let (mut c, mut inv) = (open(1, 3), Inventory::default());
+            assert_eq!(c.max_for(SlotRef::Box(0), &stone(1).unwrap()), 5, "前提");
+            if full {
+                inv.items.fill(stone(64));
+            }
+            (c.bag[0], inv.items[0]) = (dirt, stone(n));
+            c.swap(&mut inv, 0, 0);
+            assert_eq!([c.bag[0], inv.items[0], inv.items[1]], want, "{n} 个，满 {full}");
+            let out: Vec<Stack> = c.fx.iter().filter_map(|f| if let Fx::Throw(s) = f { Some(*s) } else { None }).collect();
+            assert_eq!(out, vec![dirt.unwrap(); thrown], "{n} 个，满 {full}");
+        }
+    }
+
+    // 拖到一半格子少了 27 个：记的是格子本身，不是第几个（原版的 `quickcraftSlots` 装的是 `Slot`），不越界，东西不多不少
+    #[test]
+    fn 拖到一半格子变少() {
+        let two = Some(Stack::new(world::STONE, 2));
+        let one = Some(Stack::new(world::STONE, 1));
+        // 经过箱子界面里的哪几格、松手后快捷栏第 8、9 格和手上各有什么
+        for (slots, want) in [(&[61, 62][..], [one, one, None]), (&[62], [None, two, None]), (&[0, 1], [None, None, two]), (&[0], [None, None, two])] {
+            let mut c = Container::own(false, &SlotTable::empty());
+            (c.menu, c.bag) = (Some(Menu::Chest(IVec3::ZERO, None)), vec![None; 27]);
+            c.slots = c.list();
+            let (mut inv, mut lv) = (Inventory { carried: two, ..Default::default() }, Level::new(1));
+            c.clicked(&mut inv, &mut lv, OUTSIDE, 0, ContainerInput::QuickCraft, false);
+            slots.iter().for_each(|&s| c.clicked(&mut inv, &mut lv, s, 1, ContainerInput::QuickCraft, false));
+            c.bag.clear();
+            c.slots = c.list();
+            assert_eq!(c.slots.len(), 36, "前提：格子少了");
+            c.clicked(&mut inv, &mut lv, OUTSIDE, 2, ContainerInput::QuickCraft, false);
+            assert_eq!([inv.items[7], inv.items[8], inv.carried], want, "{slots:?}");
+        }
+    }
+
+    // 模组说只能看的格子（`Slot.mayPickup`）：按键、丢弃、双击收拢都拿不出来，别的格子照常
+    #[test]
+    fn 只能看的格子拿不出来() {
+        let stone = Some(Stack::new(world::STONE, 7));
+        for locked in [true, false] {
+            let fresh = || {
+                let mut c = open(1, 3);
+                c.ty.as_mut().unwrap().slots[1].may_pickup = !locked;
+                c.bag[1] = stone;
+                assert_eq!(c.locked(c.slots[1]), locked, "前提");
+                (c, Inventory::default())
+            };
+            let left = if locked { stone } else { None };
+            let (mut c, mut inv) = fresh();
+            c.swap(&mut inv, 1, 4);
+            assert_eq!((c.bag[1], inv.items[4]), (left, if locked { None } else { stone }), "数字键");
+            let (mut c, mut inv) = fresh();
+            c.throw(&mut inv, 1, true);
+            assert_eq!((c.bag[1], c.fx.len()), (left, !locked as usize), "丢");
+            let (mut c, mut inv) = fresh();
+            inv.carried = Some(Stack::new(world::STONE, 1));
+            c.pickup_all(&mut inv, 2, 0);
+            assert_eq!((c.bag[1], inv.carried), (left, Some(Stack::new(world::STONE, if locked { 1 } else { 8 }))), "双击");
+            // 双击的那一格有东西、又拿不出来，照样收拢别处的
+            let (mut c, mut inv) = fresh();
+            (inv.carried, inv.items[5]) = (Some(Stack::new(world::STONE, 1)), stone);
+            c.pickup_all(&mut inv, 1, 0);
+            assert_eq!((c.bag[1], inv.carried), (stone, Some(Stack::new(world::STONE, if locked { 8 } else { 1 }))), "双击它自己");
+        }
     }
 }

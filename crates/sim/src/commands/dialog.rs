@@ -578,8 +578,20 @@ fn vanilla(jar: &Path) -> Files {
 }
 
 impl Dialogs {
+    /// `before` 是重读之前的：对话框只在打开世界时读（`RegistryDataLoader.WORLD_REGISTRIES`），重读时接着用它的，只重读标签。
     /// `tags` 是合并好的标签：名字 → 成员。
-    pub(super) fn load(jar: Option<&Path>, packs: &[Pack], tags: impl FnOnce(&BTreeMap<String, Arc<Dialog>>) -> HashMap<String, Vec<String>>) -> Self {
+    pub(super) fn load(
+        jar: Option<&Path>,
+        packs: &[Pack],
+        before: Option<&Self>,
+        tags: impl FnOnce(&BTreeMap<String, Arc<Dialog>>) -> HashMap<String, Vec<String>>,
+    ) -> Self {
+        let all = before.map_or_else(|| Self::open(jar, packs), |b| b.all.clone());
+        let tags = tags(&all);
+        Self { all, tags }
+    }
+
+    fn open(jar: Option<&Path>, packs: &[Pack]) -> BTreeMap<String, Arc<Dialog>> {
         let mut raw: BTreeMap<String, Vec<u8>> = jar.map(vanilla).unwrap_or_default().iter().cloned().collect();
         for p in packs {
             raw.extend(files_of(p));
@@ -605,8 +617,7 @@ impl Dialogs {
                 all.remove(&id);
             }
         }
-        let tags = tags(&all);
-        Self { all, tags }
+        all
     }
 
     /// 客户端照服务端给的拼一份：名字和内容、标签。

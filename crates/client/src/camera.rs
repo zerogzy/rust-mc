@@ -162,6 +162,8 @@ impl Controller {
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
         self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        let chunk = &self.replica.chunk;
+        self.replica.block_entities.foresee(self.predictor.placed.drain(..), |p| chunk.block(p.to_array()));
         if let Some(was) = &self.replica.entities.mounts.driving
             && let Some(m) = g.mobs.get_mut(was.id)
         {

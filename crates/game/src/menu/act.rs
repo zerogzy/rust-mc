@@ -220,7 +220,7 @@ impl Game {
         let id = self.menu.id;
         match a {
             Action::ContainerClick { container_id, slot_num, button_num, input } if container_id == id => {
-                self.menu_do(w, |c, inv, lv| c.clicked(inv, lv, slot_num, button_num, input));
+                self.menu_do(w, |c, inv, lv| c.clicked(inv, lv, slot_num, button_num, input, creative));
             }
             Action::ContainerClose { container_id } if container_id == id => self.close_menu(w),
             Action::ContainerButtonClick { container_id, button_id } if container_id == id => self.menu_do(w, |c, inv, _| match c.menu {

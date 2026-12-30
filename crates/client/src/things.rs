@@ -47,9 +47,31 @@ pub fn textures() -> Vec<String> {
         "map/decorations/player_off_map",
         "map/decorations/frame",
     ]
-    .map(String::from)
-    .to_vec()
+    .iter()
+    .chain(&BANNER_MARKS)
+    .map(|s| s.to_string())
+    .collect()
 }
+
+/// 各色旗帜的标记，次序同 [`sim::map::MarkKind::BANNERS`]。
+const BANNER_MARKS: [&str; 16] = [
+    "map/decorations/white_banner",
+    "map/decorations/orange_banner",
+    "map/decorations/magenta_banner",
+    "map/decorations/light_blue_banner",
+    "map/decorations/yellow_banner",
+    "map/decorations/lime_banner",
+    "map/decorations/pink_banner",
+    "map/decorations/gray_banner",
+    "map/decorations/light_gray_banner",
+    "map/decorations/cyan_banner",
+    "map/decorations/purple_banner",
+    "map/decorations/blue_banner",
+    "map/decorations/brown_banner",
+    "map/decorations/green_banner",
+    "map/decorations/red_banner",
+    "map/decorations/black_banner",
+];
 
 /// 一张贴图在哪个数组第几层、占左上角多大。
 fn sprite(name: &str) -> Option<([u32; 2], [f32; 2])> {
@@ -121,7 +143,8 @@ pub fn mark_sprite(ty: u32, framed: bool) -> Option<&'static str> {
         PLAYER if !framed => Some("map/decorations/player"),
         OFF_MAP if !framed => Some("map/decorations/player_off_map"),
         FRAME => Some("map/decorations/frame"),
-        _ => None,
+        // 旗帜在展示框里也画
+        _ => BANNER_MARKS.get(ty.checked_sub(sim::map::MarkKind::WhiteBanner as u32)? as usize).copied(),
     }
 }
 
@@ -204,18 +227,21 @@ impl Maps {
 
     /// 画一张地图（MapRenderer）：m = 图的空间（0..128，y 向下，z 朝里）。hand = 1 是拿在手里的，0 是展示框里的（只画展示框的标记）。
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, seen: &Pictures, tag: u32, m: &Mat4, normal: Vec3, light: [f32; 2], hand: u32) {
+    pub fn draw(&mut self, verts: &mut Verts, gui: &mut Gui, seen: &Pictures, tag: u32, m: &Mat4, normal: Vec3, light: [f32; 2], hand: u32) {
+        let out = &mut verts.solid;
         let Some(map) = seen.get(tag) else { return };
         let Some(r) = self.rect(gui, tag, map) else { return };
         let [k, kv] = gfx::ATLAS.map(|n| 1.0 / n as f32);
         let at = |x: f32, y: f32, z: f32| m.transform_point3(Vec3::new(x, y, z));
         let (u0, v0, u1, v1) = (r.x as f32 * k, r.y as f32 * kv, (r.x + r.w) as f32 * k, (r.y + r.h) as f32 * kv);
         quad(out, [at(0.0, 128.0, -0.01), at(128.0, 128.0, -0.01), at(128.0, 0.0, -0.01), at(0.0, 0.0, -0.01)], [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], normal, light, [1.0; 4], [3, 0, 2, hand]);
+        // 原版一个标记往前 0.001、名字全在 -0.025；这里深度没那么细，隔 0.1，多了就挤在一起，总共不超过 1
+        let step = 0.1f32.min(1.0 / map.marks.len().max(1) as f32);
         let mut z = -0.12;
         let mut mark = |name: &str, [x, y]: [f32; 2], turn: u32| {
             let Some((tex, s)) = sprite(name) else { return };
             let d = *m * shift(x + 64.0, y + 64.0, z) * Mat4::from_rotation_z(turn as f32 * std::f32::consts::TAU / 16.0) * Mat4::from_scale(Vec3::splat(4.0)) * shift(-0.125, 0.125, 0.0);
-            z -= 0.1;
+            z -= step;
             let p = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].map(|(x, y)| d.transform_point3(Vec3::new(x, y, 0.0)));
             quad(out, p, [[0.0, 0.0], [s[0], 0.0], s, [0.0, s[1]]], normal, light, [1.0; 4], [tex[0], tex[1], 2, hand]);
         };
@@ -223,11 +249,36 @@ impl Maps {
             let Some(name) = mark_sprite(d.ty, hand == 0) else { continue };
             mark(name, [d.x, d.y].map(|v| v as f32 / 2.0), d.rot as u32);
         }
+        // 名字在标记下面居中，半透明的黑底；一律叠在全部标记前面（`submitNodeCollector.order(1)`）
+        z -= 0.1;
+        for d in map.marks.iter().filter(|d| mark_sprite(d.ty, hand == 0).is_some()) {
+            let Some(name) = &d.name else { continue };
+            let name = crate::multiplayer::text(name, &|k| gui.tr(k));
+            let w = gui.text_width(&name);
+            if w <= 0.0 {
+                continue;
+            }
+            let s = (25.0 / w).clamp(0.0, 6.0 / 9.0);
+            let at = *m * shift(d.x as f32 / 2.0 + 64.0 - w * s / 2.0, d.y as f32 / 2.0 + 68.0, z) * Mat4::from_scale(Vec3::new(s, s, 1.0));
+            let p = [(-1.0, 9.0), (w, 9.0), (w, -1.0), (-1.0, -1.0)].map(|(x, y)| at.transform_point3(Vec3::new(x, y, 0.0)));
+            quad(&mut verts.glass, p, [[0.0; 2]; 4], normal, light, [0.0, 0.0, 0.0, 128.0 / 255.0], [4, 0, 2, hand]);
+            let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
+            gui.text(&mut cv, &name, 0.0, 0.0, 0xFFFF_FFFF, false);
+            verts.solid.extend(cv.verts.iter().map(|v| EntityVertex {
+                pos: at.transform_point3(Vec3::new(v.pos[0], v.pos[1], -step / 2.0)).to_array(),
+                uv: [v.uv[0] * k, v.uv[1] * kv],
+                normal: normal.to_array(),
+                color: v.color,
+                light,
+                info: [3, 0, 2, hand],
+            }));
+            z -= step;
+        }
     }
 
     /// 拿在手里的地图（renderMap）。m = 手里的位置；to_world 把相机空间的法线转回世界。
     #[allow(clippy::too_many_arguments)]
-    pub fn in_hand(&mut self, out: &mut Vec<EntityVertex>, gui: &mut Gui, seen: &Pictures, tag: u32, m: Mat4, to_world: &Mat4, light: [f32; 2]) {
+    pub fn in_hand(&mut self, out: &mut Verts, gui: &mut Gui, seen: &Pictures, tag: u32, m: Mat4, to_world: &Mat4, light: [f32; 2]) {
         let m = m
             * Mat4::from_rotation_y(std::f32::consts::PI)
             * Mat4::from_rotation_z(std::f32::consts::PI)
@@ -238,7 +289,7 @@ impl Maps {
         let known = seen.get(tag).is_some();
         if let Some((tex, s)) = sprite(if known { "map/map_background_checkerboard" } else { "map/map_background" }) {
             let c = [(-7.0, 135.0), (135.0, 135.0), (135.0, -7.0), (-7.0, -7.0)].map(|(x, y)| m.transform_point3(Vec3::new(x, y, 0.0)));
-            quad(out, c, [[0.0, s[1]], s, [s[0], 0.0], [0.0, 0.0]], n, light, [1.0; 4], [tex[0], tex[1], 2, 1]);
+            quad(&mut out.solid, c, [[0.0, s[1]], s, [s[0], 0.0], [0.0, 0.0]], n, light, [1.0; 4], [tex[0], tex[1], 2, 1]);
         }
         // 手的深度压扁过，叠着的几层要离开一点
         self.draw(out, gui, seen, tag, &(m * Mat4::from_scale(Vec3::new(1.0, 1.0, 8.0))), n, light, 1);
@@ -383,7 +434,7 @@ impl Scene<'_> {
         let m = m * shift(0.0, 0.0, 0.4375);
         if let Some(tag) = map {
             let m = m * Mat4::from_rotation_z((f.rot % 4) as f32 * std::f32::consts::FRAC_PI_2 + std::f32::consts::PI) * Mat4::from_scale(Vec3::splat(1.0 / 128.0)) * shift(-64.0, -64.0, -1.0);
-            maps.draw(&mut out.solid, gui, self.maps, tag, &m, sim::place::vec(f.dir).as_vec3(), lit, 0);
+            maps.draw(out, gui, self.maps, tag, &m, sim::place::vec(f.dir).as_vec3(), lit, 0);
             return;
         }
         if crate::iedyn::frame_blueprint(out, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
@@ -407,7 +458,7 @@ impl Scene<'_> {
         };
         let Some(look) = look else { return };
         let m = m * Mat4::from_rotation_z((f.rot as f32 * 45.0).to_radians()) * Mat4::from_scale(Vec3::splat(0.5)) * blockitem::display(&look.fixed, false);
-        match blockitem::paint_stack(&item, false, blockitem::At::Gui).filter(|p| p.colors.is_some()) {
+        match blockitem::paint_stack(&item, false, blockitem::At::Gui).filter(|p| p.colors.is_some() || !p.own.is_empty()) {
             Some(p) => blockitem::emit_paint(out, &p, &m, &Mat4::IDENTITY, lit, false),
             None => blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false),
         }

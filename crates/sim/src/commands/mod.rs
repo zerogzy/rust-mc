@@ -7,7 +7,7 @@
 mod advancement;
 mod args;
 mod attribute_nbt;
-mod block_nbt;
+pub(crate) mod block_nbt;
 mod clock;
 mod cmd;
 mod component;
@@ -561,7 +561,7 @@ impl Commands {
         }
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         let enchants = hooks.ext::<crate::enchantment::Official>().is_some_and(|o| o.0);
-        // 读过一次就是重读：附魔的定义要重开世界才换
+        // 读过一次就是重读：对话框、伤害种类、附魔的定义要重开世界才换
         let before = (self.loads > 0).then_some(&self.lib);
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup, enchants, before);
         self.fresh = true;

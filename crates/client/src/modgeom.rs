@@ -61,6 +61,9 @@ impl WorldGraphics for Geometry<'_> {
     fn face(&mut self, q: &modapi::client::baked::WorldQuad) {
         self.base.face(q);
     }
+    fn face_layered(&mut self, q: &modapi::client::baked::WorldQuad, layers: &[modapi::client::special_model::TintedLayer]) {
+        self.base.face_layered(q, layers);
+    }
     fn standalone(&mut self, m: modapi::client::baked::StandaloneModel, pose: Mat4, light: Light) {
         self.base.standalone(m, pose, light);
     }

@@ -215,6 +215,31 @@ impl Registrar<'_> {
         self.add_item(block.id, &props, Some(block.default))
     }
 
+    /// 已经注册过的方块（原版的、排在前面的模组的），按完整 id 取，给它挂方块实体用（vanilla-extra-banners design.md D1）。
+    /// 没有这个方块时启动失败，报错带 id。引擎自己带方块实体的方块（箱子、熔炉……）挂了也不生效。
+    /// 挂在底层方块上的类型，`ticker` 和 `pre_remove_side_effects` 现在不会被调用。
+    pub fn existing_block(&mut self, id: &str) -> BlockKey {
+        let reg = self.content.get_or_insert_with(Builder::vanilla).registry();
+        let found = Identifier::parse(id).ok().and_then(|id| {
+            let default = reg.default_of(id.as_str())?;
+            Some(BlockKey { id, block: reg.state(default).block, default })
+        });
+        found.unwrap_or_else(|| {
+            self.errors.push(format!("模组 {}：没有方块 {id}", self.mod_id));
+            BlockKey::NONE
+        })
+    }
+
+    /// 已经注册过的物品，按完整 id 取，给它加行为、模型用。没有时同 [`Self::existing_block`]。
+    pub fn existing_item(&mut self, id: &str) -> ItemKey {
+        let reg = self.content.get_or_insert_with(Builder::vanilla).registry();
+        let found = Identifier::parse(id).ok().and_then(|id| Some(ItemKey { id, item: reg.item(id.as_str())? }));
+        found.unwrap_or_else(|| {
+            self.errors.push(format!("模组 {}：没有物品 {id}", self.mod_id));
+            ItemKey::NONE
+        })
+    }
+
     fn add_item(&mut self, id: Identifier, props: &ItemProps, block: Option<BlockId>) -> ItemKey {
         match self.content.get_or_insert_with(Builder::vanilla).item(id, props, block) {
             Ok(item) => ItemKey { id, item },

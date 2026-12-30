@@ -287,6 +287,9 @@ struct MapData {
     scale: u8,
     /// 每个像素两位十六进制，连续重复的合成 "颜色*次数"，空格隔开。
     pixels: String,
+    /// 旗帜标记：位置、颜色名、起的名字。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    banners: Vec<([i32; 3], String, String)>,
 }
 
 fn squeeze(px: &[u8]) -> String {
@@ -382,7 +385,7 @@ impl Inside {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         // 模组方块按方块实体类型的格子数（mod-item-blockentity design.md D6；存档格式不变）
         let n = match sim::level::kind(id) {
-            sim::level::Kind::Mod => sim::block_entity::slots_of(id),
+            sim::level::Kind::Mod | sim::level::Kind::Plain => sim::block_entity::slots_of(id),
             k => sim::level::slots(k),
         };
         items.resize(n, None);
@@ -439,7 +442,12 @@ impl LevelData {
             },
             frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item), f.rot)).collect(),
             stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|&g| pack(g)).collect())).collect(),
-            maps: lv.maps.iter().map(|m| MapData { center: m.center, scale: m.scale, pixels: squeeze(&m.pixels) }).collect(),
+            maps: lv.maps.iter().map(|m| MapData {
+                center: m.center,
+                scale: m.scale,
+                pixels: squeeze(&m.pixels),
+                banners: m.banners.iter().map(|b| (b.pos.into(), sim::map::COLORS16[b.color as usize & 15].to_string(), sim::item::title_text(b.name).to_string())).collect(),
+            }).collect(),
             wires: lv.wirenet.save(),
             veins: lv.veins.clone(),
             vein_chunks: { let mut v: Vec<[i32; 2]> = lv.vein_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
@@ -521,6 +529,9 @@ impl LevelData {
         for m in &self.maps {
             let mut x = sim::map::Map::at(m.center, m.scale);
             x.pixels = stretch(&m.pixels);
+            // 颜色认不出的当白的（`DyeColor.CODEC.lenientOptionalFieldOf`）
+            let color = |c: &str| sim::map::COLORS16.iter().position(|n| *n == c).unwrap_or(0) as u8;
+            x.banners = m.banners.iter().map(|(p, c, name)| sim::map::MapBanner { pos: (*p).into(), color: color(c), name: sim::item::title_id(name) }).collect();
             lv.add_map(x);
         }
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {

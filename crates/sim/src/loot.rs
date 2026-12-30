@@ -1017,7 +1017,8 @@ impl JarLoot {
 impl Rules {
     /// 挖掉、炸掉方块掉什么：jar 的表，没有时用原有的表，再过修改器（design.md D6、D8）。
     pub(crate) fn block_loot(&self, c: Loot, radius: Option<f32>) -> Vec<Stack> {
-        let name = reg().block(c.block).name;
+        let standing = self.standing_table(c.block);
+        let name = standing.as_deref().unwrap_or(reg().block(c.block).name);
         if self.jar_loot.is_empty() {
             return self.table(name, c);
         }
@@ -1029,7 +1030,7 @@ impl Rules {
         }
         let table = own.cloned().unwrap_or_else(|| {
             let id = reg().block_ident(block);
-            format!("{}:blocks/{}", id.namespace(), id.path())
+            format!("{}:blocks/{}", id.namespace(), standing.as_deref().unwrap_or(id.path()))
         });
         let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new(), deaths: Deaths::default() };
         let list = match own {
@@ -1039,9 +1040,16 @@ impl Rules {
         self.jar_loot.modify(list, &mut cx)
     }
 
+    /// 贴墙的（火把、告示牌、旗帜、头颅、珊瑚扇）自己没有表时，用立着的那种的（`Blocks.wallVariant`）。
+    fn standing_table(&self, block: BlockId) -> Option<String> {
+        let own = reg().block(block).name;
+        let has = |n: &str| self.loot.contains_key(n) || self.jar_loot.blocks.contains_key(n);
+        (own.contains("wall_") && !has(own)).then(|| own.replacen("wall_", "", 1)).filter(|n| has(n))
+    }
+
     /// 这个方块的掉落是不是按 jar 的表掷的。
     pub(crate) fn has_jar_block_loot(&self, block: BlockId) -> bool {
-        self.jar_loot.blocks.contains_key(reg().block(block).name)
+        !self.jar_loot.is_empty() && self.jar_loot.blocks.contains_key(self.standing_table(block).as_deref().unwrap_or(reg().block(block).name))
     }
 
     /// 有没有全局修改器。

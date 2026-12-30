@@ -1,7 +1,7 @@
 //! 权威一侧对外的样子：管连接和在线的玩家，一刻里收上行包、比出这一刻变了什么、发下行包
 //! （openspec 变更 embedded-server D1）。单人和专用服务器用同一个，差别只在监听和 [`ServerHooks`]。
 
-use crate::action::{self, Page, Upstream};
+use crate::action::{self, Creative, Page, Upstream};
 use crate::chat::{self, Request};
 use crate::effects;
 use crate::hands::Heard;
@@ -84,6 +84,7 @@ impl ServerPlayer {
 enum Incoming {
     Say(Request),
     Act(Upstream),
+    Creative(Creative),
     Payload(Got),
 }
 
@@ -268,17 +269,9 @@ impl Server {
                         }
                         continue;
                     }
-                    match action::read(packet) {
-                        Some(Ok(up)) => {
-                            self.inbox.push((connection.clone(), Incoming::Act(up)));
-                            continue;
-                        }
-                        // 照原版解不开包时断开
-                        Some(Err(e)) => {
-                            connection.disconnect(Component::translatable_with("disconnect.genericReason", [e.0]));
-                            continue;
-                        }
-                        None => {}
+                    if let Some(i) = Creative::of(packet).map(Incoming::Creative).or_else(|| action::read(packet).map(Incoming::Act)) {
+                        self.inbox.push((connection.clone(), i));
+                        continue;
                     }
                     match play::read(packet).or_else(|| Request::read(packet).map(|r| r.map(|r| vec![r]))) {
                         Some(Ok(list)) => self.inbox.extend(list.into_iter().map(|r| (connection.clone(), Incoming::Say(r)))),
@@ -318,11 +311,18 @@ impl Server {
             let Some(p) = self.players.iter_mut().find(|p| p.connection == from).filter(|p| !p.load.kicked) else { continue };
             let request = match incoming {
                 Incoming::Say(request) => request,
-                Incoming::Act(up) => {
-                    // 往外丢得太快的不理（`handleSetCreativeModeSlot`）
-                    if matches!(up.action, Action::SetCreativeModeSlot { slot_num: ..0, item: Some(_) }) && !p.load.drop_item() {
-                        continue;
+                Incoming::Creative(c) | Incoming::Payload(Got::Creative(c)) => {
+                    if let Some(who) = p.id {
+                        let done = game.as_player(who, |g| action::creative(c, || p.load.drop_item(), g, w, &mut p.page, &mut p.seen.inventory));
+                        // 照原版解不开包时断开，他后面的也不办了
+                        if let Some(Err(e)) = done {
+                            p.load.kicked = true;
+                            p.connection.disconnect(Component::translatable_with("disconnect.genericReason", [e.0]));
+                        }
                     }
+                    continue;
+                }
+                Incoming::Act(up) => {
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match up.action {
                             Action::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
@@ -336,6 +336,8 @@ impl Server {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),
                             Got::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
+                            // 上面办了
+                            Got::Creative(_) => {}
                         });
                     }
                     continue;

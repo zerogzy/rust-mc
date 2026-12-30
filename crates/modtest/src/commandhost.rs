@@ -208,7 +208,7 @@ impl CommandGame {
         self.commands.reload(&self.host.game.hooks);
     }
 
-    /// 重开世界时那样从头读数据包：附魔的定义只在这时候读。命令引擎的别的数据都是新的，世界不动。
+    /// 重开世界时那样从头读数据包：对话框、伤害种类、附魔的定义只在这时候读。命令引擎的别的数据都是新的，世界不动。
     pub fn reopen(&mut self) {
         let jar = self.commands.packs().jar().map(std::path::Path::to_path_buf);
         self.commands = Commands::with_packs(Packs::open(Some(self.datapacks.clone()), None).with_jar(jar), &self.host.game.hooks);
