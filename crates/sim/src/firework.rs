@@ -100,7 +100,7 @@ impl Edits<'_> {
             });
             if seen {
                 let damage = if own { power } else { power * ((5.0 - d) / 5.0).sqrt() as f32 };
-                self.lv.events.push(Event::Burst { body, damage });
+                self.lv.events.push(Event::Burst { body, damage, at });
             }
         }
         false

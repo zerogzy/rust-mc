@@ -199,7 +199,7 @@ fn drawn_bows_show_on_others() {
     installed(here!("drawn_bows_show_on_others"), || {
         // 弓的第 k 个模型有 k + 1 个面：数顶点就知道画的是哪一个
         let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过弓").names().to_vec();
-        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2", "potion", "splash_potion", "lingering_potion", "tipped_arrow"].map(|n| format!("minecraft:item/{n}")));
+        assert_eq!(names, ["bow", "bow_pulling_0", "bow_pulling_1", "bow_pulling_2", "potion", "splash_potion", "lingering_potion", "tipped_arrow", "shield", "shield_blocking"].map(|n| format!("minecraft:item/{n}")));
         world::visual::set_modded(names);
         let mut v = world::visual::fallback();
         let q = v.quads.len() as u32;
@@ -236,6 +236,44 @@ fn drawn_bows_show_on_others() {
     });
 }
 
+// vanilla-extra-shields / 盾牌的样子：平时和举着各用一套摆法，四边形都是板子加把手；图案换成叠好的贴图
+#[test]
+fn raised_shields_use_the_blocking_display() {
+    installed(here!("raised_shields_use_the_blocking_display"), || {
+        let names = modapi::client::item_model::ItemModels::of(&crate::hooks::shared()).expect("登记过模型").names().to_vec();
+        let at = |n: &str| names.iter().position(|m| *m == format!("minecraft:item/{n}")).unwrap_or_else(|| panic!("没登记 {n}"));
+        let (idle, raised) = (at("shield"), at("shield_blocking"));
+        world::visual::set_modded(names.clone());
+        let mut v = world::visual::fallback();
+        v.alts.resize_with(world::visual::MODDED_START, Default::default);
+        // 拿摆法里的平移认是哪一套
+        v.alts.extend((0..names.len()).map(|n| world::visual::ItemLook { gui: world::visual::Display { trans: [n as f32, 0.0, 0.0], ..Default::default() }, ..Default::default() }));
+        world::visual::set(v);
+        let shield = sim::item::Stack::named("minecraft:shield", 1).expect("应有盾牌");
+        let paint = |s: &sim::item::Stack, used| crate::gui::held_by(used, || crate::blockitem::paint_stack(s, false, crate::blockitem::At::Hand)).expect("画得出来");
+        for (used, model) in [(None, idle), (Some(0), raised), (Some(40), raised)] {
+            assert_eq!(paint(&shield, used).look.gui.trans[0], model as f32, "用了 {used:?} 刻");
+        }
+        // 自己举着的时候，掉在地上的、挂在展示框里的、另一只手里的都不跟着变
+        crate::gui::USING.store((shield.id as u64) << 32 | 1, std::sync::atomic::Ordering::Relaxed);
+        for at in [crate::blockitem::At::Ground, crate::blockitem::At::Gui] {
+            assert_eq!(crate::blockitem::paint_stack(&shield, false, at).expect("画得出来").look.gui.trans[0], idle as f32, "没人拿着的");
+        }
+        let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        (p.holding, p.held_for) = (1, 7);
+        assert_eq!([false, true].map(|off| crate::gui::in_hand(&p, false, off, &shield)), [Some(7), None], "只有举着的那只手");
+        let special = |s: &sim::item::Stack| crate::blockitem::special_of(s).expect("盾牌自己给四边形");
+        let mut red = shield;
+        sim::components::apply(&mut red, &[("minecraft:base_color".to_string(), Some(sim::commands::nbt::Tag::String("red".into())))].into());
+        let (plain, red) = (special(&shield), special(&red));
+        assert_eq!((plain.faces.len(), red.faces.len()), (12, 12));
+        assert!(plain.faces.iter().all(|f| !f.layered) && plain.layers.is_empty(), "没装饰过的只有底图");
+        assert!(red.faces.iter().all(|f| f.layered), "装饰过的整个都叠图案");
+        assert_eq!(red.layers.iter().map(|l| l.color).collect::<Vec<_>>(), [0xB0_2E26], "只有底色一层");
+        assert_ne!(plain.base, red.base, "底图不一样");
+    });
+}
+
 // player-bow / 拉弓的样子 / 视野收窄：自己这边预测出来的那份也得知道在拉弓
 #[test]
 fn the_drawing_client_knows_it() {
@@ -245,6 +283,84 @@ fn the_drawing_client_knows_it() {
         d.press_and_hold(5);
         assert_eq!((d.p.holding, d.p.drawing_bow), (1, true), "拉着");
         assert!(d.p.held_for >= 3, "拉了 {} 刻", d.p.held_for);
+    });
+}
+
+// vanilla-extra-shields / 盾牌的样子：自己这边预测出来的那份也得知道举着
+#[test]
+fn the_blocking_client_knows_it() {
+    installed(here!("the_blocking_client_knows_it"), || {
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Survival, "minecraft:shield");
+        d.p.x_rot = -30.0; // 朝天，别点着地
+        d.press_and_hold(5);
+        assert_eq!((d.p.holding, d.p.drawing_bow), (1, false), "举着");
+        assert!(d.p.held_for >= 3, "举了 {} 刻", d.p.held_for);
+        let dips = d.hand.events.iter().filter(|e| matches!(e, crate::interact::Event::ItemUsed)).count();
+        assert_eq!(dips, 1, "举起来的那一下手先落下去");
+    });
+}
+
+// vanilla-extra-shields / 盾牌物品 / 对着人和生物举
+#[test]
+fn a_shield_goes_up_in_front_of_players_and_mobs() {
+    installed(here!("a_shield_goes_up_in_front_of_players_and_mobs"), || {
+        use crate::interact::Event;
+        use sim::player::GameMode;
+        let duo = |held| {
+            let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, GameMode::Survival, held);
+            d.p.x_rot = 0.0;
+            d
+        };
+        // 前面 1.5 格放一只，两边都有
+        let face = |held, kind, tame: bool| {
+            let mut d = duo(held);
+            let id = d.s.game.mobs.spawn(kind, d.p.pos + DVec3::Z * 1.5, false, false);
+            let i = d.s.game.mobs.find(id).unwrap();
+            d.s.game.mobs.list[i].set(flag::TAME, tame);
+            d.mobs.list.push(d.s.game.mobs.list[i].clone());
+            // 矮的要低头才指得着
+            d.p.x_rot = if kind.spec().size[1] < 1.6 { 38.0 } else { 0.0 };
+            d
+        };
+        let swings = |d: &crate::scenario_block_prediction::Duo| d.hand.events.iter().filter(|e| matches!(e, Event::Swing)).count();
+        let mut person = duo("minecraft:shield");
+        person.it.people.push((9, sim::Aabb::at_feet(person.p.pos + DVec3::Z * 1.5, 0.6, 1.8)));
+        for (what, mut d) in [("玩家", person), ("僵尸", face("minecraft:shield", kind("zombie"), false))] {
+            d.press_and_hold(3);
+            assert!(d.it.tick_hit.is_none(), "前提：没指着方块");
+            assert_eq!(d.p.holding, 1, "对着{what}：自己这边当场举着");
+            assert_eq!(swings(&d), 0, "对着{what}：不挥手");
+            assert_eq!(d.hand.events.iter().filter(|e| matches!(e, Event::ItemUsed)).count(), 1, "对着{what}：手落一下");
+            (0..2).for_each(|_| d.serve());
+            assert_eq!(d.s.game.player.holding, 1, "对着{what}：服务端也举着");
+        }
+        // 理人的只挥手；东西少没少等服务端
+        let mut cow = face("wheat", Kind::Cow, false);
+        cow.press_and_hold(1);
+        assert_eq!((swings(&cow), cow.p.holding, cow.mobs.list.len()), (1, 0, 1), "喂牛");
+        assert_eq!(cow.mobs.list[0].love, 0, "牛有没有吃是服务端的事");
+        // 驯服了的猜不出它理不理
+        let mut wolf = face("minecraft:shield", Kind::Wolf, true);
+        wolf.press_and_hold(2);
+        assert_eq!(wolf.p.holding, 0, "驯服了的狼");
+        assert!(swings(&wolf) > 0);
+    });
+}
+
+// vanilla-extra-shields / 斧头停用盾牌 / 联机：客户端看到冷却就放下，一直按着也不再举
+#[test]
+fn a_disabled_shield_goes_down_on_the_client() {
+    installed(here!("a_disabled_shield_goes_down_on_the_client"), || {
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Survival, "minecraft:shield");
+        d.p.x_rot = -60.0;
+        d.press_and_hold(8);
+        assert_eq!(d.p.holding, 1, "前提：举着");
+        let shield = sim::item::Stack::named("minecraft:shield", 1).unwrap();
+        d.p.cooldowns.add(&shield, 100);
+        d.press_and_hold(1);
+        assert_eq!(d.p.holding, 0, "当场放下");
+        d.press_and_hold(20);
+        assert_eq!(d.p.holding, 0, "冷却里一直按着");
     });
 }
 

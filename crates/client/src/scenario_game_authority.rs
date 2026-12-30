@@ -671,7 +671,7 @@ fn 爆炸扣血推开_表里一条() {
         g.player.flying = flying;
         let (damage, push) = want(center, power as f64, seen as f64);
         assert!(damage > 1.0 && damage < 19.0, "前提：不致死：{damage}");
-        let shows = settle(&mut g, vec![Event::Explode { pos: center, power, seen: vec![seen], loud, by: 0 }]);
+        let shows = settle(&mut g, vec![Event::Explode { pos: center, power, seen: vec![seen], loud, by: 0, own: true }]);
 
         let lost = 20.0 - g.player.vitals.health as f64;
         assert!((lost - damage).abs() < 1e-4, "应扣 {damage}，实际扣了 {lost}");
@@ -689,7 +689,7 @@ fn 爆炸扣血推开_表里一条() {
     // 够不着：不受伤、不动，表里照样有
     let mut g = game();
     let before = body(&g.player);
-    let shows = settle(&mut g, vec![Event::Explode { pos: DVec3::new(20.5, 64.0, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0, by: 0 }]);
+    let shows = settle(&mut g, vec![Event::Explode { pos: DVec3::new(20.5, 64.0, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0, by: 0, own: true }]);
     assert_eq!(body(&g.player), before, "离得远不应受影响");
     assert!(matches!(shows[..], [Show::Explode { .. }]), "表里应只有一条爆炸：{shows:?}");
 }
@@ -793,7 +793,7 @@ fn 伤害动物不影响玩家() {
             Event::Harm { body, cause: Cause::Fusion, damage: 6.0 },
             Event::Zap { body },
             Event::Crush { body, damage: 3.0 },
-            Event::Burst { body, damage: 3.0 },
+            Event::Burst { body, damage: 3.0, at: DVec3::ZERO },
             Event::Flare { body, damage: 3.0 },
             Event::Push { body, delta: DVec3::new(0.5, 0.0, 0.0), launch: None },
         ]

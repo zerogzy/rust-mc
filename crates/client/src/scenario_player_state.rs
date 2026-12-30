@@ -192,6 +192,22 @@ fn 影子重生() {
     r.same();
 }
 
+// vanilla-extra-shields / 举盾挡伤害 / 死了就放下：自己这边只从血量知道死了
+#[test]
+fn 影子死了就放下() {
+    let mut r = Remote::new();
+    let p = &mut r.shadow.player;
+    (p.holding, p.held_for, p.guarding, p.drawing_bow) = (1, 10, true, true);
+    r.tick();
+    assert_eq!(r.shadow.player.holding, 1, "前提：活着时不动");
+    r.game.player.vitals.health = 0.0;
+    r.game.player.vitals.dead = Some("death.attack.generic".into());
+    r.tick();
+    let p = &r.shadow.player;
+    assert!(!p.alive(), "前提：死了");
+    assert_eq!((p.holding, p.held_for, p.guarding, p.drawing_bow), (0, 0, false, false));
+}
+
 // player-state / 死亡 / 被僵尸打死；重生 / 点重生（单人，走 `Controller::frame`）
 #[test]
 fn 单人死了再重生() {
