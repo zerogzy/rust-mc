@@ -119,7 +119,8 @@ impl Hive {
             if crate::commands::full_id(bee.get("id")?.as_str()?) != "minecraft:bee" {
                 return None;
             }
-            let ticks = |k: &str, or: u32| c.get(k).and_then(Tag::as_f64).map_or(or, |v| v as u32);
+            // 原版是 int；太大的不能让每刻加一时溢出
+            let ticks = |k: &str, or: u32| c.get(k).and_then(Tag::as_f64).map_or(or, |v| (v as u32).min(i32::MAX as u32));
             let flower = match bee.get("flower_pos") {
                 Some(Tag::IntArray(p)) if p.len() == 3 => Some(IVec3::new(p[0], p[1], p[2])),
                 _ => None,
@@ -129,7 +130,8 @@ impl Hive {
                 min: ticks("min_ticks_in_hive", 600),
                 nectar: bee.get("HasNectar").and_then(Tag::as_f64).is_some_and(|v| v != 0.0),
                 age: bee.get("Age").and_then(Tag::as_f64).map_or(0, |v| v as i32),
-                health: bee.get("Health").and_then(Tag::as_f64).map_or(10.0, |v| v as f32),
+                // `LivingEntity.setHealth` 夹在 0 和上限之间；无穷大、NaN 写进存档会读不回来
+                health: bee.get("Health").and_then(Tag::as_f64).filter(|v| !v.is_nan()).map_or(10.0, |v| v.clamp(0.0, 10.0) as f32),
                 flower,
             })
         };
@@ -594,4 +596,20 @@ impl Mobs {
 /// BEE_ATTRACTIVE：花（两格高的只认上半截）。
 fn blooming(id: world::BlockId) -> bool {
     id != world::AIR && reg().tag(id, "bee_attractive") && reg().get(id, "half") != Some("lower")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bees_on_an_item_stay_in_range() {
+        let one = |health: f64, ticks: i64| {
+            let bee = Compound::from([("id".to_string(), Tag::String("bee".into())), ("Health".into(), Tag::Double(health))]);
+            Tag::Compound(Compound::from([("entity_data".to_string(), Tag::Compound(bee)), ("ticks_in_hive".into(), Tag::Long(ticks))]))
+        };
+        let hive = Hive::from_tag(&Tag::List(vec![one(1e300, i64::MAX), one(-5.0, -1), one(f64::NAN, 7), one(4.0, 8)]));
+        let got: Vec<_> = hive.bees.iter().map(|g| (g.health, g.ticks)).collect();
+        assert_eq!(got, [(10.0, i32::MAX as u32), (0.0, 0), (10.0, 7), (4.0, 8)]);
+    }
 }
