@@ -438,6 +438,8 @@ pub struct Vitals {
     pub using: bool,
     /// 躺在床上（不算卡在墙里）。
     pub asleep: bool,
+    /// 挨了打，睡着的要醒（`LivingEntity.hurtServer` 里的 `stopSleeping`）；`Game::body_tick` 取走。
+    pub roused: bool,
     /// 溺水时冒一串泡泡。
     pub bubbles: bool,
     pub rng: u64,
@@ -471,6 +473,7 @@ impl Default for Vitals {
             death_time: 0,
             using: false,
             asleep: false,
+            roused: false,
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
@@ -642,6 +645,8 @@ impl Player {
         if self.vitals.has(Effect::FireResistance) && cause.is_fire() {
             return false;
         }
+        // 免疫的都过了：不管后面挡没挡住、是不是还在无敌时间里，睡着的都醒
+        self.vitals.roused = true;
         // 扩展说躲着：不穿甲的伤害躲得掉
         let bypass = cause.bypasses_armor();
         if !bypass && self.ask_ext(false, |e| e.dodging()) {

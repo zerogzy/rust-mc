@@ -368,6 +368,7 @@ impl Game {
     pub fn world_only_tick<W: EditWorld>(&mut self, w: &mut W) -> Ticked {
         self.lv.clock = self.time.now().floor() as i64;
         self.command_tick(w);
+        self.settle_beds(w);
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
         self.world_part(w, &mut t);
         self.drops.drift(&*w, &self.lv.border.bounds());

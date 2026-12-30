@@ -621,7 +621,7 @@ impl Edits<'_> {
             }
             return;
         }
-        let (p, b) = match *m {
+        let (mut p, b) = match *m {
             Menu::Chest(a, b) => (a, b),
             Menu::Ender(p) => (p, None),
             _ => return,
@@ -640,7 +640,10 @@ impl Edits<'_> {
             for q in [Some(p), b].into_iter().flatten() {
                 let id = self.get(q);
                 if crate::level::slots(kind(id)) == 0 {
-                    return; // 已经拆了
+                    continue; // 这一半已经拆了，剩下的一半照样少一个人
+                }
+                if !turned {
+                    p = q; // 从还在的那一半出声
                 }
                 let busy = self.count_viewer(q, open, &mut turned);
                 if kind(id) != Kind::Barrel {
@@ -818,8 +821,9 @@ impl Edits<'_> {
             return Did::Done;
         }
         let Some(s) = h.held.filter(|s| rules().compost(s.id).is_some()) else { return Did::Pass };
-        // 7 级的还没熟，放不进去，也算点过了
+        // 7 级的还没熟，放不进去，也算点过了。升不升级看运气，客户端不猜，等服务端（`level instanceof ServerLevel`）
         if num(id, "level") < 7
+            && !self.lv.client_side
             && let Some(up) = self.add_compost(p, s.id)
         {
             h.spend();

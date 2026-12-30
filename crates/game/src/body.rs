@@ -196,6 +196,10 @@ impl Game {
             self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
             return;
         }
+        // 已经躺着、死了的躺不下（ServerPlayer.startSleepInBed）：同一刻点了两张床，只算头一张
+        if self.sleep.is_some() || !self.player.alive() {
+            return;
+        }
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
         let id = get(head);
         let r = world::blocks::reg();
@@ -263,9 +267,18 @@ impl Game {
         let r = world::blocks::reg();
         for (head, occupied) in std::mem::take(&mut self.beds) {
             let id = w.block(head.x, head.y, head.z);
-            if sim::level::kind(id) == sim::level::Kind::Bed && r.get(id, "occupied").is_some() {
-                crate::access::edit(w, &mut self.lv, |e| e.set(head, r.with_bool(id, "occupied", occupied)));
+            if sim::level::kind(id) != sim::level::Kind::Bed {
+                continue;
             }
+            // 草床只能睡一次，怎么离开的都算（StrawBedBlock.onStopSleeping）
+            let used_up = !occupied && r.block(id).name == "straw_bed";
+            crate::access::edit(w, &mut self.lv, |e| {
+                if used_up {
+                    e.destroy(head, id, None, false);
+                } else if r.get(id, "occupied").is_some() {
+                    e.set(head, r.with_bool(id, "occupied", occupied));
+                }
+            });
         }
     }
 
@@ -316,18 +329,13 @@ impl Game {
     /// 起床：站到床边，面朝床。
     pub fn wake(&mut self, w: &mut impl EditWorld) {
         let Some((head, _)) = self.sleep else { return };
+        // 站哪要看床的朝向，草床一离开就没了，先算好
+        let bed = sim::level::kind(w.block(head.x, head.y, head.z)) == sim::level::Kind::Bed;
+        let out = bed.then(|| bed_side(w, head, self.player.y_rot).unwrap_or(head.as_dvec3() + DVec3::new(0.5, 1.1, 0.5)));
         self.leave_bed();
         self.settle_beds(w);
-        let get = |p: IVec3| w.block(p.x, p.y, p.z);
-        let id = get(head);
-        if sim::level::kind(id) != sim::level::Kind::Bed {
-            return;
-        }
-        let out = bed_side(w, head, self.player.y_rot).unwrap_or(head.as_dvec3() + DVec3::new(0.5, 1.1, 0.5));
-        self.stand_by(head, out);
-        // 草床只能睡一次
-        if world::blocks::reg().block(id).name == "straw_bed" {
-            crate::access::edit(w, &mut self.lv, |e| e.destroy(head, id, None, false));
+        if let Some(out) = out {
+            self.stand_by(head, out);
         }
     }
 

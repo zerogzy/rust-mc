@@ -1260,7 +1260,14 @@ impl Edits<'_> {
         self.lv.schedule(p, 6, 0, false);
         let q = p + vec(f);
         for s in all {
-            let left = if self.is_container(q) { self.put_into(q, opposite(f), s) } else { Some(s) };
+            let left = if kind(self.get(q)) == Kind::Composter {
+                // 一堆里只进得去一个：`InputContainer` 收过一次就不再收
+                if self.push_compost(q, opposite(f), &s) { s.with(s.count - 1) } else { Some(s) }
+            } else if self.is_container(q) {
+                self.put_into(q, opposite(f), s)
+            } else {
+                Some(s)
+            };
             if let Some(s) = left {
                 self.spit(p, f, s);
             }
