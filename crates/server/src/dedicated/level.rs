@@ -200,6 +200,9 @@ impl Level {
 
     /// 出错了：不再存，已经交给后台的等它写完。
     pub fn abandon(&mut self) {
+        if let Some(t) = self.game.lv.hooks.tasks() {
+            t.stopped();
+        }
         if let Some(mut s) = self.save.take() {
             s.finish();
         }
