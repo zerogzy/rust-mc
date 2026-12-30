@@ -929,8 +929,15 @@ impl Container {
             }
             (Some(s), Some(t)) => {
                 if self.may_place(r, s.id) {
-                    self.set(inv, r, Some(s));
-                    self.set(inv, own, Some(t));
+                    let n = s.count.min(self.max_for(r, &s));
+                    self.set(inv, r, s.with(n));
+                    // 放不完的留在原处，换出来的另找地方放，放不下就丢出去
+                    if n < s.count {
+                        self.set(inv, own, s.with(s.count - n));
+                        self.give(inv, t);
+                    } else {
+                        self.set(inv, own, Some(t));
+                    }
                 }
             }
             (None, None) => {}
@@ -1216,6 +1223,30 @@ mod tests {
         inv.items[1] = None;
         c.quick_move(&mut inv, 3);
         assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
+    }
+
+    // 数字键往有东西的格子里换：超过格子上限（第 0 格 5 个）的留在快捷栏，换出来的另找地方，没地方就丢出去
+    #[test]
+    fn 数字键换东西不超过格子上限() {
+        let stone = |n| Some(Stack::new(world::STONE, n));
+        let dirt = Stack::named("dirt", 3);
+        // 快捷栏有几个石头、背包满不满，换完格子里、快捷栏、背包第 1 格各有什么，丢出去几份
+        for (n, full, want, thrown) in [
+            (7, false, [stone(5), stone(2), dirt], 0),
+            (7, true, [stone(5), stone(2), stone(64)], 1),
+            (5, false, [stone(5), dirt, None], 0),
+        ] {
+            let (mut c, mut inv) = (open(1, 3), Inventory::default());
+            assert_eq!(c.max_for(SlotRef::Box(0), &stone(1).unwrap()), 5, "前提");
+            if full {
+                inv.items.fill(stone(64));
+            }
+            (c.bag[0], inv.items[0]) = (dirt, stone(n));
+            c.swap(&mut inv, 0, 0);
+            assert_eq!([c.bag[0], inv.items[0], inv.items[1]], want, "{n} 个，满 {full}");
+            let out: Vec<Stack> = c.fx.iter().filter_map(|f| if let Fx::Throw(s) = f { Some(*s) } else { None }).collect();
+            assert_eq!(out, vec![dirt.unwrap(); thrown], "{n} 个，满 {full}");
+        }
     }
 
     // 拖到一半格子少了 27 个：记的是格子本身，不是第几个（原版的 `quickcraftSlots` 装的是 `Slot`），不越界，东西不多不少
