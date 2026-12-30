@@ -664,7 +664,7 @@ impl Controller {
                 crate::interact::Event::Open(m) => self.open = Some(m),
                 crate::interact::Event::Toolbox(w) => self.toolbox = Some(w),
                 crate::interact::Event::Manual => self.manual = true,
-                crate::interact::Event::Survey(s) => self.survey = Some(s),
+                crate::interact::Event::Survey(ref s) => self.survey = Some(s.clone()),
                 crate::interact::Event::Projector(off) => self.projector = Some(off),
                 crate::interact::Event::Say(k, ref a) => (self.say, self.say_args) = (Some(k), a.clone()),
                 _ => {}

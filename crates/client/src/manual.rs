@@ -1988,8 +1988,8 @@ impl Manual {
                 }
             }
         }
-        if let Some(s) = hl {
-            let mut lines = stack_lines(g, &s);
+        if let Some(s) = &hl {
+            let mut lines = stack_lines(g, s);
             if let Some(l) = self.links.get(s.name()).cloned() {
                 let t = self.link_tip(g, &Some(l));
                 lines.push((t, 0xFFFF_FFFF));
