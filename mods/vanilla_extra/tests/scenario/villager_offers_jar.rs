@@ -12,9 +12,7 @@ use vanilla_extra::villager::Villager;
 use vanilla_extra::zombie_villager::TYPES;
 
 /// 还没有的物品，和哪条线做。那条线合进来以后这里去掉它，不然「还没有」那句就失败。
-const WAITING: [(&str, &str); 11] = [
-    // 旗帜和盾牌
-    ("shield", "旗帜"),
+const WAITING: [(&str, &str); 10] = [
     // 村庄（探险地图）
     ("plains_village_map", "村庄"),
     ("desert_village_map", "村庄"),
