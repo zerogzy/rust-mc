@@ -15,6 +15,7 @@ pub mod bat;
 pub mod cave_spider;
 pub mod client;
 pub mod creeper;
+pub mod curing;
 pub mod enderman;
 pub mod fish;
 pub mod husk;
@@ -30,6 +31,7 @@ pub mod spider;
 pub mod squid;
 pub mod thrown;
 pub mod trade_items;
+pub mod village_night;
 pub mod villager;
 pub mod workstations;
 pub mod zombie;
@@ -76,6 +78,7 @@ pub fn init(r: &mut Registrar) {
             zombie: zombie::register(r),
             zombie_villager: zombie_villager::register(r),
         };
+        village_night::register(r);
         client::register(r, bow, &banners, &keys);
         client::potion::register(r, &potions);
     });

@@ -323,7 +323,9 @@ fn monsters() {
 /// 平地上 20 只、100 只村民散开（4 格一只，各有一张床、一个堆肥桶，中间一口钟），和同样多的僵尸比
 /// （vanilla-extra-villager-mob design.md D10）。先走 1200 刻占好床和工作，再量 400 刻。僵尸追不到玩家，只闲逛；
 /// 村民按住在一种活动里：作息表在官方 jar 里，这里不读。
+/// 「僵尸穿村」是夜里，床、堆肥桶、钟都算有人占着（`MoveThroughVillageGoal`，vanilla-extra-curing design.md D8）。
 fn villagers() {
+    const CROSSING: &str = "僵尸穿村";
     use sim::mob::brain_ai::Activity;
     modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
     println!("== villagers：每刻平均 / 最慢一刻（µs）、每只（µs） ==");
@@ -333,6 +335,7 @@ fn villagers() {
     for count in [20usize, 100] {
         for (what, name, activity) in [
             ("僵尸闲逛", "minecraft:zombie", None),
+            (CROSSING, "minecraft:zombie", None),
             ("铁傀儡闲逛", "minecraft:iron_golem", None),
             ("村民闲逛", "minecraft:villager", Some(Activity::IDLE)),
             ("村民干活", "minecraft:villager", Some(Activity::WORK)),
@@ -359,6 +362,12 @@ fn villagers() {
             if activity.is_none() {
                 // 夜里：白天的僵尸晒着太阳，没量完就烧光了
                 (g.lv.clock, g.lv.day) = (18_000, 18_000.0);
+            }
+            if what == CROSSING {
+                // 放下的方块走一刻才登记成兴趣点
+                g.mob_ticks(1);
+                while g.mobs.poi.take(|_| true, |_, _| true, IVec3::new(0, 64, 0), 64).is_some() {}
+                assert!(g.mobs.poi.is_village(IVec3::new(0, 64, 0)), "前提：是个村子");
             }
             let mut tick = |a: Option<Activity>| {
                 g.lv.time += 1;

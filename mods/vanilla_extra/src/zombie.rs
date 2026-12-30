@@ -1,7 +1,7 @@
 //! 僵尸。
 //!
 //! 照抄原版 26.3 net/minecraft/world/entity/monster/zombie/Zombie.java、ai/goal/ZombieAttackGoal.java
-//! 改动：没做的见变更的 debt.md（骑鸡、破门、踩海龟蛋、用矛、淹成溺尸（溺尸那一批补）、村庄和村民）。
+//! 改动：没做的见变更的 debt.md（骑鸡、破门、踩海龟蛋、用矛、淹成溺尸（溺尸那一批补））。
 
 use modapi::{
     Attribute, AttributeModifier, AttributeSupplier, Cause, ConversionTracker, Difficulty, EntityClass, EntityFields, EntityKey, EntityRef, EntitySpawnReason, EntityTypeBuilder, EquipmentSlot, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap,
@@ -26,11 +26,13 @@ pub struct ZombieData {
     pub drowning: ConversionTracker,
     /// 只有僵尸村民用。
     pub villager: crate::zombie_villager::VillagerData,
+    /// 同上：替村民带着的、治到哪了。
+    pub carried: Option<Box<crate::curing::Carried>>,
 }
 
 /// `Zombie.ZombieGroupData`
-struct ZombieGroupData {
-    is_baby: bool,
+pub(crate) struct ZombieGroupData {
+    pub(crate) is_baby: bool,
 }
 
 /// `ZombieAttackGoal`：快打到的时候举起手。
@@ -89,16 +91,19 @@ pub(crate) fn class() -> EntityClass {
     EntityClass::monster()
         .sinks()
         .goal(3, Goal::Custom { name: "ZombieAttackGoal", new: || Box::new(ZombieAttackGoal { melee: MeleeAttackGoal::new(1.0, false), raise_arm_ticks: 0 }) })
+        .goal(6, Goal::Custom { name: "MoveThroughVillageGoal", new: || Box::new(crate::village_night::MoveThroughVillageGoal::new(1.0, true, 4)) })
         .goal(7, Goal::WaterAvoidingRandomStroll { speed: 1.0 })
         .goal(8, Goal::LookAtPlayer { distance: 8.0 })
         .goal(8, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: true })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true })
+        .target_goal(3, Goal::NearestAttackableTarget { target: "minecraft:villager", must_see: false })
         .target_goal(3, Goal::NearestAttackableTarget { target: crate::iron_golem::NAME, must_see: true })
         .fields(EntityFields::of(ZombieData::default).save(save).read(read))
         .finalize_spawn(finalize_spawn)
         .do_hurt_target(do_hurt_target)
         .hurt_server(hurt_server)
+        .killed_entity(crate::curing::killed_entity)
         .step_sound("minecraft:entity.zombie.step")
         .sounds(SOUNDS)
         .baby_sized(0.49, 0.98, 0.775)
@@ -107,7 +112,9 @@ pub(crate) fn class() -> EntityClass {
 
 pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
     let k = c.difficulty.special_multiplier();
-    let can_pick_up_loot = c.random_float() < 0.55 * k;
+    // 变过来的照带原来的，也不换装备
+    let conversion = c.reason == EntitySpawnReason::Conversion;
+    let can_pick_up_loot = !conversion && c.random_float() < 0.55 * k;
     // 一群的第一只定整群大小
     let is_baby = match c.group.as_ref().and_then(|g| g.downcast_ref::<ZombieGroupData>()) {
         Some(g) => g.is_baby,
@@ -121,10 +128,15 @@ pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
         c.mob_mut().set_baby(true);
     }
     let mut can_break_doors = c.random_float() < k * 0.1;
-    populate_default_equipment_slots(c);
+    if !conversion {
+        populate_default_equipment_slots(c);
+    }
     can_break_doors |= handle_attributes(c, k);
     if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
-        (d.can_break_doors, d.can_pick_up_loot) = (can_break_doors, can_pick_up_loot);
+        d.can_break_doors = can_break_doors;
+        if !conversion {
+            d.can_pick_up_loot = can_pick_up_loot;
+        }
     }
 }
 

@@ -5321,6 +5321,7 @@ dependencies = [
  "modapi",
  "modjar",
  "modtest",
+ "serde",
  "serde_json",
  "server",
  "world",
