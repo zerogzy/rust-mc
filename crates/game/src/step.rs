@@ -287,7 +287,7 @@ impl Game {
         // 重生会换一个新的玩家，所以每刻照设置写一遍
         self.player.left_handed = self.client.left_handed;
         self.brief_enchantments();
-        self.player.vitals.worn.settle(&mut self.inv.armor);
+        crate::gear::settle(&mut self.player, &mut self.inv);
         let changes = self.gear.tick(&mut self.player, &self.inv, &self.lv.enchantments);
         if real {
             let who = crate::bus::actor(&self.player, &self.inv);
@@ -332,7 +332,7 @@ impl Game {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&mut self.player, &mut self.inv, &mut self.lv);
-        self.player.vitals.worn.settle(&mut self.inv.armor);
+        crate::gear::settle(&mut self.player, &mut self.inv);
         self.check_menu(w);
         self.own_events(w);
     }

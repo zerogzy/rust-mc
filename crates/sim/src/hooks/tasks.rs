@@ -25,6 +25,11 @@ impl<'a> TaskCx<'_, 'a> {
     pub fn view(&self) -> BlockView<'_> {
         BlockView { v: &*self.edits }
     }
+
+    /// 在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> world::Identifier {
+        self.edits.lv.dimension
+    }
 }
 
 pub trait Tasks: Send + Sync {

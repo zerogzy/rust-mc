@@ -133,6 +133,8 @@ mod scenario_block_behavior;
 #[cfg(test)]
 mod scenario_mod_attachments;
 #[cfg(test)]
+mod scenario_mod_server_data;
+#[cfg(test)]
 mod scenario_mod_resources;
 #[cfg(test)]
 mod scenario_mcwwindows;
@@ -144,6 +146,8 @@ mod scenario_item_actions_eat;
 mod scenario_item_actions_pilots;
 #[cfg(test)]
 mod scenario_item_actions_use;
+#[cfg(test)]
+mod scenario_item_cooldowns;
 #[cfg(test)]
 mod scenario_ls_spooky_foods;
 mod play_eat;
@@ -4197,6 +4201,7 @@ impl App {
                     g.enchantments = self.camera.replica.enchantments.clone();
                 }
                 g.ctrl = self.ctrl;
+                g.cooldowns = (p.cooldowns.clone(), self.camera.pt());
                 g.attack_speed = p.vitals.attrs.base(sim::attribute::ATTACK_SPEED).unwrap_or(4.0);
                 if self.in_world && !self.hide_gui {
                     if !walk {

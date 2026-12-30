@@ -485,6 +485,9 @@ impl<'a> Edits<'a> {
                     }
                 }
                 Cmd::Drop(p, stack) => self.lv.events.push(crate::level::Event::Throw { pos: p.as_dvec3() + 0.5, vel: glam::DVec3::new(0.0, 0.2, 0.0), stack }),
+                Cmd::SetData { holder: crate::hooks::Holder::Server, key, value } => {
+                    self.lv.shared.attachments.set_any(key, &*value.0);
+                }
                 Cmd::SetData { holder: crate::hooks::Holder::Level, key, value } => {
                     self.lv.attachments.set_any(key, &*value.0);
                 }
@@ -502,7 +505,7 @@ impl<'a> Edits<'a> {
                 c @ (Cmd::Homes { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::SpawnMob { .. } | Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: crate::hooks::Holder::Entity(_), .. }) => self.lv.mob_cmds.push(c),
                 // mod-effects-particles D6、D8、D9
                 Cmd::After { ticks, cmds } => self.lv.run_later(ticks, cmds),
-                Cmd::Explode { pos, power, interaction } => self.explode_with(pos, power, 4.0, interaction, 0),
+                Cmd::Explode { pos, power, interaction } => self.explode_with(pos, power, 4.0, interaction, 0, false),
                 Cmd::Particles(p) => self.lv.events.push(crate::level::Event::Particles(p)),
                 // 整格拿走、摆放（D9）
                 Cmd::RemoveBlock(p) => self.remove_block(p),

@@ -13,6 +13,7 @@ use super::{Actor, AttachData, AttachKey, Attachments, Ctx, Hooks, Registrar};
 use crate::commands::entities::{offline_uuid, parse_uuid, uuid_text};
 use crate::commands::share::{SharedArg, SharedNode, SharedTree};
 use reader::Reader;
+use world::Identifier;
 
 /// `PermissionLevel`：0～4 级。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -35,6 +36,10 @@ pub struct CommandSource<'a> {
     pub server: &'a dyn ServerView,
     /// 世界上的附件：只有补全时给，执行时用 [`Ctx::data`]。
     pub level_data: Option<&'a Attachments>,
+    /// 服务器上的附件，同上。
+    pub server_data: Option<&'a Attachments>,
+    /// 在哪个维度（`getLevel().dimension()`）。
+    pub dimension: Identifier,
 }
 
 /// 单人游戏里玩家的名字。
@@ -44,9 +49,9 @@ pub const PLAYER_NAME: &str = "Player";
 pub const CONSOLE_NAME: &str = "Server";
 
 impl<'a> CommandSource<'a> {
-    /// 单人游戏里的玩家，没有服务端视图。
+    /// 单人游戏里的玩家，在主世界，没有服务端视图。
     pub fn new(actor: &'a Actor<'a>, level: PermissionLevel) -> Self {
-        Self { actor: Some(actor), name: PLAYER_NAME, level, server: &NoServer, level_data: None }
+        Self { actor: Some(actor), name: PLAYER_NAME, level, server: &NoServer, level_data: None, server_data: None, dimension: world::dimension::overworld() }
     }
 
     /// `getPlayerOrException`：控制台发的报错，用 `?` 传出去。
@@ -57,6 +62,15 @@ impl<'a> CommandSource<'a> {
     /// 补全时读世界上的附件；没有是默认值。
     pub fn level_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
         self.level_data.and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    /// 补全时读服务器上的附件；没有是默认值。
+    pub fn server_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
+        self.server_data.and_then(|a| a.get(key)).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    pub fn dimension(&self) -> Identifier {
+        self.dimension
     }
 
     /// 玩家身上的附件；没有是默认值。

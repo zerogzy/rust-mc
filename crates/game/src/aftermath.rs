@@ -2,6 +2,7 @@
 //! 算哪些事在 sim/src/enchantment_helper.rs，落在生物身上的是 `Mobs::suffer`。
 
 use crate::inventory::Inventory;
+use sim::blocking::Hit;
 use sim::damage_type::By;
 use sim::enchantment::{Being, Target, Value};
 use sim::enchantment_helper::{After, Held, Owner, Source, change, in_slot, on_item, post_attack};
@@ -42,7 +43,7 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
             let (cause, from) = owner.cause(ty);
             // 受伤冷却里补差额的不推（`hurtServer` 的 `tookFullDamage`）
             let full = p.vitals.cooldown <= 10 || cause.bypasses_cooldown();
-            if p.hurt_in(v, cause, damage)
+            if p.hurt_by(v, Hit::new(cause, damage).from(owner.pos)).hit
                 && let Some(from) = from.filter(|_| full)
             {
                 crate::tick::knock_back(p, from, 0.4);

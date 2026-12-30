@@ -137,6 +137,14 @@ impl Hive {
     }
 }
 
+impl Mob {
+    /// 刺伤了（`Bee.doHurtTarget`）：刺没了，不再追。
+    pub(super) fn lose_sting(&mut self) {
+        self.set(flag::STUNG, true);
+        (self.target, self.goal) = (0, None);
+    }
+}
+
 impl Mobs {
     /// 把人 `who` 附近的蜂巢里有谁抄给 `Level`：精准采集挖下来的要装进物品（enchantment-loot design.md D6）。
     /// 每刻生物走完以后调。没抄到的照没有精准采集算，蜜蜂出来，不会丢。
@@ -311,18 +319,19 @@ impl Mobs {
                 let at = pos + DVec3::Y * height * 0.6;
                 m.goal = Some(at);
                 let d = at - m.pos;
-                if d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
+                if m.cooldown == 0 && d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
+                    m.cooldown = 20;
                     if m.target == env.who {
-                        self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who);
+                        // 打没打伤要等他那边算完（[`Mobs::landed`]）
+                        self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who, true);
                     } else if let Some(j) = self.find(m.target) {
                         // `Bee.doHurtTarget` 自己写了一份，没有 `causeExtraKnockback`
                         if self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2) {
                             self.after_bite(w.0, m, j);
+                            self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
+                            m.lose_sting();
                         }
                     }
-                    self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
-                    m.set(flag::STUNG, true);
-                    (m.target, m.goal) = (0, None);
                 }
                 return;
             }

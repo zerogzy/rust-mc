@@ -36,12 +36,13 @@ use crate::attribute::ATTACK_KNOCKBACK;
 use crate::enchantment::{Being, Enchantments, Target, Value};
 use crate::enchantment_ground::Did;
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
+use crate::ids::Ids;
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
 pub use ai::{pack_difference, unpack_difference};
 pub(crate) use arrow::in_water;
-pub use arrow::{Arrow, Dart, Pickup};
+pub use arrow::{Arrow, Dart, Pickup, Rebound};
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
 pub use kind::{Kind, Spec};
@@ -632,7 +633,7 @@ pub struct Out {
     /// 打了玩家：(谁打的, 伤害, 从哪打来的, 打了哪个玩家)。
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
     /// `hits` 里第几条是哪一只打的（实体编号）；不是近身打的没有。
-    pub hit_by: Vec<(usize, u32)>,
+    pub hit_by: Vec<(usize, u32, bool)>,
     /// `hits` 里第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// `hits` 里第几条打伤了，才放的声音。
@@ -643,12 +644,14 @@ pub struct Out {
     pub shot_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// `shot` 里第几条是哪支箭；荆棘反伤这类没有。
     pub shot_by: Vec<(usize, Dart)>,
-    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 箭)。
-    pub duel: Vec<(f32, DVec3, u32, Dart)>,
+    /// `shot` 里第几条没打伤的话，箭弹回去的样子。
+    pub shot_back: Vec<(usize, Rebound)>,
+    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 箭, 没打伤时弹回去的样子)。
+    pub duel: Vec<(f32, DVec3, u32, Dart, Rebound)>,
     /// 玩家的箭射中以后落回他自己身上的事（荆棘）：(哪个玩家, 什么事, 附魔的主人)。
     pub back: Vec<(u32, After, Owner)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
-    pub ignite: Vec<(u32, i32)>,
+    pub ignite: Vec<(usize, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。
     pub push: Vec<(u32, DVec3)>,
     /// 吃掉了地上的哪件东西（各一个）。
@@ -662,9 +665,9 @@ pub struct Out {
 }
 
 impl Out {
-    /// 第 `by` 只（种类 `kind`，站在 `from`）近身打了玩家 `who`。
-    pub fn hit(&mut self, kind: Kind, by: u32, damage: f32, from: DVec3, who: u32) {
-        self.hit_by.push((self.hits.len(), by));
+    /// 第 `by` 只（种类 `kind`，站在 `from`）近身打了玩家 `who`。`effects` = 打伤了接着算附魔的事。
+    pub fn hit(&mut self, kind: Kind, by: u32, damage: f32, from: DVec3, who: u32, effects: bool) {
+        self.hit_by.push((self.hits.len(), by, effects));
         self.hits.push((kind, damage, from, who));
     }
 
@@ -758,8 +761,8 @@ impl Grid {
 pub struct Mobs {
     pub list: Vec<Mob>,
     pub shots: Vec<Shot>,
-    next_shot: u32,
-    next_id: u32,
+    shot_ids: Ids,
+    ids: Ids,
     rng: u64,
     tick: u64,
     grid: Grid,
@@ -797,6 +800,8 @@ pub struct Mobs {
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
     pub border: crate::border::Bounds,
     pub forceloads: std::collections::BTreeSet<(i32, i32)>,
+    /// 在哪个维度，事件上下文用（同上，每刻抄来；默认主世界）。
+    pub dimension: world::Identifier,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
@@ -832,8 +837,8 @@ impl Mobs {
         Self {
             list: Vec::new(),
             shots: Vec::new(),
-            next_shot: 1,
-            next_id: 1,
+            shot_ids: Ids::default(),
+            ids: Ids::default(),
             rng: seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1,
             tick: 0,
             grid: Grid::default(),
@@ -852,6 +857,7 @@ impl Mobs {
             world: Default::default(),
             game_time: 0,
             border: Default::default(),
+            dimension: world::dimension::overworld(),
             enchantments: Arc::default(),
             gear: HashMap::new(),
             striking: None,
@@ -903,7 +909,7 @@ impl Mobs {
     /// 玩家用刷怪蛋放一只：先触发生物生成事件（原因是刷怪蛋），被取消返回 None（client 不扣刷怪蛋）。
     /// 放出来的不会消失，怪物照样会（原版不调 `setPersistenceRequired`）。cold = 雪地里。
     pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
-        self.hs.world = world_of(env);
+        self.hs.world = world_of(env, self.dimension);
         let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: !goes_away(kind), near: Some(who.who()), cancel: false };
         self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
         if ev.cancel {
@@ -948,11 +954,21 @@ impl Mobs {
         self.out.events.extend(cmds.into_iter().map(Event::Cmd));
     }
 
+    /// 在哪个维度。事件上下文里的也马上换：没有玩家的世界不走 `tick_all` 里抄时间、天气的那一步，生物照样会受伤。
+    pub(crate) fn set_dimension(&mut self, dimension: world::Identifier) {
+        (self.dimension, self.hs.world.dimension) = (dimension, dimension);
+    }
+
+    /// 生物、投射物和 `other` 里的不重号。放东西进来之前调。
+    pub fn share_ids(&mut self, other: &Mobs) {
+        (self.ids, self.shot_ids) = (other.ids.share(), other.shot_ids.share());
+    }
+
     /// 从存档放回来。
     pub fn restore(&mut self, list: Vec<Mob>) {
         self.skip = true;
-        // 存的时候 Tie::Mob 写的是第几只
-        let base = self.next_id;
+        // 存的时候 Tie::Mob 写的是第几只。世界一个接一个读，这一批的编号是连着的
+        let base = self.ids.last() + 1;
         for mut m in list {
             if let Some(Tie::Mob(k)) = &mut m.leash {
                 *k += base;
@@ -985,8 +1001,8 @@ impl Mobs {
     }
 
     pub(crate) fn add(&mut self, mut m: Mob) -> u32 {
-        m.id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.next();
+        m.id = id;
         m.enter_world();
         if m.health <= 0.0 {
             m.health = m.max_hp();
@@ -996,17 +1012,17 @@ impl Mobs {
         m.egg = self.between(6000, 12000) as u16;
         m.full = self.n(6000) as u16;
         self.list.push(m);
-        self.next_id - 1
+        id
     }
 
     /// 原样放进一只（ServerLevel.addFreshEntity，`Cmd::AddMob` 用，mod-interaction-events D11）：只换一个新编号，
     /// 别的数据（计时、朝向）照给的，不动随机数。返回新编号。
     pub(crate) fn add_fresh(&mut self, mut m: Mob) -> u32 {
-        m.id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.next();
+        m.id = id;
         m.enter_world();
         self.list.push(m);
-        self.next_id - 1
+        id
     }
 
     /// 放一只。cold = 雪地里（皮毛不一样）。
@@ -1536,8 +1552,7 @@ impl Mobs {
 
     /// `kind`、`hatch` 见 [`Shot`]。
     fn launch(&mut self, pos: DVec3, vel: DVec3, item: BlockId, kind: Kind, hatch: bool) {
-        self.shots.push(Shot { id: self.next_shot, pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
-        self.next_shot += 1;
+        self.shots.push(Shot { id: self.shot_ids.next(), pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
     }
 
     /// 扔一个蛋（`Spec::egg` 是它的那一种的；装着农夫琐事2 时鸡蛋只有摆在干草块上才孵得出来，见 tick_shots）。
@@ -1576,6 +1591,17 @@ impl Mobs {
         }
     }
 
+    /// 生物 `id` 近身打伤了玩家 `who`（全挡住的不算）：狗来帮主人，蜜蜂丢了刺。
+    pub fn landed(&mut self, who: u32, id: u32) {
+        self.quarrel(who, id);
+        if let Some(i) = self.find(id).filter(|&i| self.list[i].kind == Kind::Bee) {
+            let m = &mut self.list[i];
+            m.lose_sting();
+            let at = m.pos;
+            self.out.cry(at, "entity.bee.sting", 1.0, 1.0);
+        }
+    }
+
     /// 玩家走了：编号会给下一个进来的人用，别把旧账算到他头上。
     pub fn forget(&mut self, who: u32) {
         self.foes.retain(|f| f.0 != who && f.1 != who);
@@ -1611,7 +1637,7 @@ impl Mobs {
         self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
         let Some(world) = players.first() else { return self.skip_tick() };
-        self.hs.world = world_of(world);
+        self.hs.world = world_of(world, self.dimension);
         if self.freeze {
             return self.skip_tick();
         }
@@ -2440,8 +2466,8 @@ fn who_of(env: &Env) -> crate::hooks::Who {
     crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: env.worn }
 }
 
-fn world_of(env: &Env) -> crate::hooks::World {
-    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time }
+fn world_of(env: &Env, dimension: world::Identifier) -> crate::hooks::World {
+    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time, dimension }
 }
 
 /// 面前是不是树干。

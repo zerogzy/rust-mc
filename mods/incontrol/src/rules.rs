@@ -836,7 +836,7 @@ mod tests {
         let acts = parse(&serde_json::from_str::<Value>(json).unwrap()).unwrap().acts;
         let w = modtest::Flat::default();
         let c = census(0, 0);
-        let mut ctx = Ctx::new(&w, World { clock: 6000, rain: false, thunder: false, time: 0 }, &c, 7, 1);
+        let mut ctx = Ctx::new(&w, World { clock: 6000, rain: false, thunder: false, time: 0, ..Default::default() }, &c, 7, 1);
         commands(&acts, IVec3::new(1, 2, 3), &mut ctx);
         ctx.finish()
     }
@@ -907,7 +907,7 @@ mod tests {
         let rules: Vec<Rule> = rules.into_iter().take(3).map(Result::unwrap).collect();
         let w = modtest::Flat::default();
         w.set(IVec3::new(0, 63, 0), reg().default_of("oak_log").unwrap());
-        let day = World { clock: 24000 * 5 + 6000, rain: false, thunder: false, time: 0 };
+        let day = World { clock: 24000 * 5 + 6000, rain: false, thunder: false, time: 0, ..Default::default() };
         let (many, few) = (census(5, 5), census(1, 9));
         let mut ctx = Ctx::new(&w, day, &many, 1, 1);
         // maxcount：少于 3 只才对上
@@ -918,7 +918,7 @@ mod tests {
         assert!(!rules[1].matches(&mut ask(IVec3::new(0, 64, 0), Some("iron_axe"), &mut ctx)));
         assert_eq!(rules[1].acts.message.as_deref(), Some("不许砍"));
         assert!(rules[2].matches(&mut ask(IVec3::new(0, 64, 0), None, &mut ctx)));
-        let mut ctx = Ctx::new(&w, World { clock: 13500, rain: false, thunder: false, time: 0 }, &few, 1, 1);
+        let mut ctx = Ctx::new(&w, World { clock: 13500, rain: false, thunder: false, time: 0, ..Default::default() }, &few, 1, 1);
         assert!(!rules[2].matches(&mut ask(IVec3::new(0, 64, 0), None, &mut ctx)));
     }
 }

@@ -18,6 +18,8 @@ mod game_authority;
 mod game_mods;
 mod game_tick;
 mod global_state;
+mod item_cooldowns;
+mod levels;
 mod limited_crafting;
 mod menu_actions;
 mod time_service;
