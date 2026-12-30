@@ -889,6 +889,11 @@ impl Level {
         roll_int(&mut self.rng, n)
     }
 
+    /// 掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；用坏了是 None。创造模式的不掉，由调用方管。
+    pub fn wear(&mut self, s: Stack, n: u16) -> Slot {
+        s.wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
+    }
+
     /// 天黑了多少（Level.getSkyDarken）。
     pub fn sky_darken(&self) -> u8 {
         let t = (self.day / 24000.0 - 0.25).rem_euclid(1.0);

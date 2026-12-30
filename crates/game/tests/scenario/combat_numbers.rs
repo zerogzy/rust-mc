@@ -13,7 +13,7 @@ use sim::hooks::command::PermissionLevel;
 use sim::item::Stack;
 use sim::mob::{Kind, PLAYER};
 use sim::player::GameMode;
-use sim::vitals::Effect;
+use sim::vitals::{Cause, Effect};
 use std::collections::HashMap;
 use world::{AIR, BlockId, STONE};
 
@@ -315,7 +315,7 @@ fn 抗性提升二级挨打() {
 fn 抗性提升减不了饿() {
     let mut p = Play::new();
     p.g.player.affect(Effect::Resistance, 200, 1);
-    assert!(p.g.player.hurt(sim::vitals::Cause::Starve, 1.0));
+    assert!(p.g.player.hurt(Cause::Starve, 1.0));
     assert_eq!(p.g.player.vitals.health, 19.0);
 }
 
@@ -349,10 +349,10 @@ fn 创造模式不掉耐久() {
     }
 }
 
-// 现在挨打不掉盔甲的耐久。这个变更的任务 3.2 会改：每件掉 max(1, 伤害 / 4)，8 点伤害是每件 2，到时候改这里的期望。
+// 挨打每件掉 max(1, 伤害 / 4)，8 点伤害是每件 2（`LivingEntity.doHurtEquipment`）；`damage_on_hurt` 是否的不掉，标了不怕火的不怕岩浆。
 // 底层没有盔甲物品，用写了 `equippable` 的铁剑代替：有耐久，能穿，没有护甲值
 #[test]
-fn 挨打不掉盔甲的耐久() {
+fn 挨打掉盔甲的耐久() {
     let mut p = Play::new();
     for slot in ["feet", "legs", "chest", "head"] {
         p.ok(&format!("item replace entity @s armor.{slot} with iron_sword[equippable={{slot:\"{slot}\"}}]"));
@@ -363,5 +363,34 @@ fn 挨打不掉盔甲的耐久() {
     assert_eq!(worn(&p), [Some(("iron_sword", 250, 0)); 4], "前提：四格都穿着有耐久的");
     assert_eq!(p.bitten(8.0), 8.0, "前提：挨了 8 点");
     p.tick();
-    assert_eq!(worn(&p), [Some(("iron_sword", 250, 0)); 4]);
+    assert_eq!(worn(&p), [Some(("iron_sword", 250, 2)); 4]);
+
+    p.ok("item replace entity @s armor.feet with iron_sword[equippable={slot:\"feet\",damage_on_hurt:false}]");
+    p.ok("item replace entity @s armor.legs with iron_sword[equippable={slot:\"legs\"},damage_resistant={types:\"#minecraft:is_fire\"}]");
+    p.tick();
+    let v = &mut p.g.player.vitals;
+    (v.health, v.cooldown) = (20.0, 0);
+    assert!(p.g.player.hurt(Cause::Lava, 4.0));
+    p.tick();
+    assert_eq!(p.g.inv.armor.map(|s| s.unwrap().damage), [0, 0, 3, 3], "岩浆 4 点");
+}
+
+// `LivingEntity.hurtServer`：铁砧砸在头上，先按 8 点磨头盔（2），剩 6 点再磨一次四件（1）
+#[test]
+fn 铁砧砸头盔() {
+    let mut p = Play::new();
+    for (helmet, lost, worn) in [(false, 8.0, [Some(2), None]), (true, 6.0, [Some(1), Some(3)])] {
+        p.ok("item replace entity @s armor.chest with iron_sword[equippable={slot:\"chest\"}]");
+        if helmet {
+            p.ok("item replace entity @s armor.head with iron_sword[equippable={slot:\"head\"}]");
+        }
+        p.tick();
+        let v = &mut p.g.player.vitals;
+        (v.health, v.cooldown) = (20.0, 0);
+        assert!(p.g.player.hurt(Cause::Anvil, 8.0));
+        assert_eq!(p.g.player.vitals.health, 20.0 - lost, "戴头盔：{helmet}");
+        p.tick();
+        let a = p.g.inv.armor;
+        assert_eq!([a[2], a[3]].map(|s| s.map(|s| s.damage)), worn, "戴头盔：{helmet}");
+    }
 }

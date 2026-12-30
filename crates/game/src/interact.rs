@@ -806,7 +806,7 @@ impl Interact {
         if p.mode != GameMode::Creative
             && let Some(t) = tool.filter(|t| t.durability() > 0 && weapon(name) != (1.0, 4.0))
         {
-            let left = t.wear(if name.ends_with("_sword") || sim::item::own_weapon(name).is_some() { 1 } else { 2 });
+            let left = p.wear(t, if name.ends_with("_sword") || sim::item::own_weapon(name).is_some() { 1 } else { 2 });
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }
@@ -826,7 +826,7 @@ impl Interact {
                 None
             }
             Used::Wear if !creative => {
-                *inv.hand(off) = held.and_then(|t| t.wear(1));
+                *inv.hand(off) = held.and_then(|t| lv.wear(t, 1));
                 None
             }
             Used::Spend | Used::Wear | Used::Done => None,
@@ -967,7 +967,7 @@ impl Interact {
                 return false;
             }
             if p.mode != GameMode::Creative {
-                *inv.hand(off) = s.wear(7);
+                *inv.hand(off) = p.wear(s, 7);
                 if inv.hand(off).is_none() {
                     self.events.push(Event::Sound("entity.item.break"));
                 }
@@ -1100,7 +1100,7 @@ impl Interact {
             && reg().block(id).hardness != 0.0
             && let Some(t) = tool.filter(|t| t.durability() > 0)
         {
-            let left = t.wear(if t.name().ends_with("_sword") { 2 } else { 1 });
+            let left = lv.wear(t, if t.name().ends_with("_sword") { 2 } else { 1 });
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }
@@ -1427,7 +1427,7 @@ impl Interact {
                     if let Some(c) = e.ie_cut_looked(hand.eye, p.look_vector().as_dvec3(), reach, creative) {
                         hand.give.push(c);
                         if !creative {
-                            hand.wear();
+                            hand.wear(e.lv);
                         }
                     }
                     return Some(Did::Done);
@@ -1610,6 +1610,8 @@ fn eat_effects(p: &mut Player, w: &impl EditWorld, held: &Stack, f: &Food) {
 impl crate::Game {
     /// 收到玩家的一个动作。任何时候都能调，不用等到一刻的开头。
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
+        // 别人刚打的：换盔甲之前先写回去
+        self.player.vitals.worn.settle(&mut self.inv.armor);
         if let Some(out) = &mut self.hands_on.outbox
             && !matches!(a, Action::PlayerInput { .. })
         {

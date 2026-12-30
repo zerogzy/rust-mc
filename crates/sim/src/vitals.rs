@@ -75,6 +75,14 @@ pub enum Cause {
 }
 
 impl Cause {
+    /// 砸在头盔上（damage_type 标签 damages_helmet）。
+    pub fn damages_helmet(self) -> bool {
+        match self {
+            Cause::Typed(t) => t.ty.is("damages_helmet"),
+            _ => self == Cause::Anvil,
+        }
+    }
+
     /// 护甲减不了（damage_type 标签 bypasses_armor）。
     pub fn bypasses_armor(self) -> bool {
         if let Cause::Typed(t) = self {
@@ -667,6 +675,13 @@ impl Player {
         if !bypass && self.ask_ext(false, |e| e.dodging()) {
             return false;
         }
+        // LivingEntity.hurtServer：砸在头上的先磨头盔，伤害剩四分之三
+        let damage = if cause.damages_helmet() && self.vitals.worn.armor()[3].is_some() {
+            self.hurt_armor(cause, damage, 3..4);
+            damage * 0.75
+        } else {
+            damage
+        };
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
@@ -687,8 +702,11 @@ impl Player {
         v.last_hurt = damage;
         // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签）
         if !bypass {
-            left = v.guard_now().absorb(left);
+            // 先掉耐久再减：这一下打坏的那件不算
+            self.hurt_armor(cause, left, 0..4);
+            left = self.vitals.guard_now().absorb(left);
         }
+        let v = &mut self.vitals;
         // 抗性提升（getDamageAfterMagicAbsorb）：每级减 20%，虚空不减
         if let Some(a) = v.amp(Effect::Resistance)
             && !cause.bypasses_resistance()
@@ -724,6 +742,27 @@ impl Player {
             self.sound(s, 1.0, 1.0, 0.2);
         }
         true
+    }
+
+    fn hurt_armor(&mut self, cause: Cause, damage: f32, slots: std::ops::Range<usize>) {
+        let v = &mut self.vitals;
+        let rng = &mut v.rng;
+        let broken = v.worn.hurt_armor(cause, damage, slots, &mut || roll(rng));
+        if broken > 0 {
+            v.guard = crate::armor::guard(v.worn.armor());
+        }
+        for _ in 0..broken {
+            self.sound("entity.item.break", 1.0, 1.0, 0.0);
+        }
+    }
+
+    /// 手里、身上的东西掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；创造模式的不掉。用坏了是 None。
+    pub fn wear(&mut self, s: crate::item::Stack, n: u16) -> crate::item::Slot {
+        if self.mode == GameMode::Creative {
+            return Some(s);
+        }
+        let rng = &mut self.vitals.rng;
+        self.vitals.worn.wear(s, n, &mut || roll(rng))
     }
 
     fn die(&mut self, cause: Cause) {

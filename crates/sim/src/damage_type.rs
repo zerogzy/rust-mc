@@ -7,9 +7,10 @@ use crate::vitals::Cause;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// 引擎看的标签（不带 `minecraft:`）。
-pub const TAGS: [&str; 14] = [
+pub const TAGS: [&str; 15] = [
     "burn_from_stepping",
     "bypasses_armor",
+    "damages_helmet",
     "bypasses_cooldown",
     "bypasses_effects",
     "bypasses_enchantments",

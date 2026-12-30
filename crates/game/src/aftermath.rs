@@ -57,7 +57,7 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
                 s => &mut inv.armor[s as usize - EquipmentSlot::Feet as usize],
             };
             if let Some(s) = slot.filter(|s| s.durability() > 0) {
-                *slot = s.wear(n);
+                *slot = p.wear(s, n);
                 if slot.is_none() {
                     p.sound("entity.item.break", 1.0, 1.0, 0.0);
                 }

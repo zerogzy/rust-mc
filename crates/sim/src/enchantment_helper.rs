@@ -3,6 +3,7 @@
 
 use crate::commands::entity::EType;
 use crate::commands::loot::effect::Random;
+use crate::components;
 use crate::damage_type::{By, DamageType, Typed};
 use crate::effect::MobEffectInstance;
 use crate::enchantment::{Act, Being, ENCHANTMENTS, Enchantment, Enchantments, Scene, Target, Value, read};
@@ -55,6 +56,10 @@ pub struct Worn {
     gear: [Slot; 6],
     all: Arc<Enchantments>,
     pub list: Vec<Held>,
+    /// 挨打掉的耐久，还没写回物品栏的（脚、腿、胸、头）；`gear` 里的已经掉过了。
+    pending: [u16; 4],
+    /// 有一件挨打时坏了：下次 [`Self::update`] 一定算变了。
+    broke: bool,
 }
 
 impl Worn {
@@ -64,10 +69,72 @@ impl Worn {
             return false;
         }
         (self.gear, self.all) = (gear, all.clone());
+        let broke = std::mem::take(&mut self.broke);
         let was = std::mem::replace(&mut self.list, worn(&gear, all));
         let key = |h: &Held| (Arc::as_ptr(&h.enchantment), h.level, h.slot);
-        !was.iter().map(key).eq(self.list.iter().map(key))
+        broke || !was.iter().map(key).eq(self.list.iter().map(key))
     }
+
+    /// 四件盔甲（脚、腿、胸、头）。
+    pub fn armor(&self) -> &[Slot] {
+        &self.gear[2..]
+    }
+
+    /// `LivingEntity.doHurtEquipment`：`slots` 里的盔甲挨了减护甲之前的 `damage` 点。返回坏了几件。
+    /// 物品栏不在手边，先记着，由 [`Self::settle`] 写回去。
+    pub fn hurt_armor(&mut self, cause: Cause, damage: f32, slots: std::ops::Range<usize>, random: Random) -> usize {
+        let n = (damage / 4.0).max(1.0) as u16;
+        let mut broken = 0;
+        for k in slots {
+            let Some(s) = self.gear[k + 2].filter(|s| s.durability() > 0 && wears_when_hurt(s, cause)) else { continue };
+            let n = durability_change(&s, &self.all, random, n);
+            self.pending[k] = self.pending[k].saturating_add(n);
+            self.gear[k + 2] = s.wear(n);
+            if self.gear[k + 2].is_none() {
+                self.list.retain(|h| h.slot != EquipmentSlot::ALL[k + 2]);
+                (self.broke, broken) = (true, broken + 1);
+            }
+        }
+        broken
+    }
+
+    /// 把挨打掉的耐久写回物品栏的盔甲格。这一格已经换了别的就算了。
+    pub fn settle(&mut self, armor: &mut [Slot; 4]) {
+        for (k, n) in std::mem::take(&mut self.pending).into_iter().enumerate().filter(|x| x.1 > 0) {
+            // 坏了的 `gear` 里已经空了
+            if self.gear[k + 2].is_none_or(|g| armor[k].is_some_and(|s| s.id == g.id)) {
+                armor[k] = armor[k].and_then(|s| s.wear(n));
+            }
+        }
+    }
+
+    /// 自己算着玩的（客户端预测）：掉的耐久不算数。
+    pub fn forget_wear(&mut self) {
+        self.pending = [0; 4];
+    }
+
+    /// 玩家手里、身上的东西掉 `n` 点耐久（`ItemStack.hurtAndBreak`）。
+    pub fn wear(&self, s: Stack, n: u16, random: Random) -> Slot {
+        s.wear(durability_change(&s, &self.all, random, n))
+    }
+}
+
+/// 穿着挨打掉不掉耐久：`Equippable.damageOnHurt`（鞘翅是否），`ItemStack.canBeHurtBy`（下界合金的不怕火）。
+fn wears_when_hurt(s: &Stack, cause: Cause) -> bool {
+    let field = |component, key| components::get(s, component).and_then(|t| t.as_compound()?.get(key).cloned());
+    components::get(s, "minecraft:equippable").is_some()
+        && field("minecraft:equippable", "damage_on_hurt").is_none_or(|t| t.as_i64() != 0)
+        && !(cause.is_fire() && field("minecraft:damage_resistant", "types").is_some_and(|t| t.as_str() == Some("#minecraft:is_fire")))
+}
+
+/// `EnchantmentHelper.processDurabilityChange`：该掉 `n` 点，附魔（耐久）改过以后掉几点。
+pub fn durability_change(s: &Stack, all: &Enchantments, random: Random, n: u16) -> u16 {
+    if n == 0 || s.durability() == 0 {
+        return n;
+    }
+    let held = on_item(s, all, EquipmentSlot::MainHand);
+    let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(s), active: None };
+    held.iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::ItemDamage, &of(h.level), random, v)) as u16
 }
 
 /// 见 [`Worn`]，生物用：现算。

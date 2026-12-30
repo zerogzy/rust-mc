@@ -1178,7 +1178,10 @@ impl Mobs {
                 self.hurt_from(v, i, damage, cause, owner.id, from, 0.4);
             }
             After::Give(e) => self.give_effect(v, id, e),
-            _ => self.list[i].mark(after),
+            _ => {
+                let (all, mut seed) = (self.enchantments.clone(), self.u64());
+                self.list[i].mark(after, &all, &mut || crate::level::roll_float(&mut seed));
+            }
         }
     }
 
@@ -1197,7 +1200,10 @@ impl Mobs {
                 }
             }
             After::Give(e) => self.add_effect(v, m, e),
-            _ => m.mark(after),
+            _ => {
+                let (all, mut seed) = (self.enchantments.clone(), self.u64());
+                m.mark(after, &all, &mut || crate::level::roll_float(&mut seed));
+            }
         }
     }
 

@@ -458,12 +458,12 @@ impl Mob {
     }
 
     /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。
-    pub(super) fn mark(&mut self, after: &After) {
+    pub(super) fn mark(&mut self, after: &After, all: &crate::enchantment::Enchantments, random: crate::commands::loot::effect::Random) {
         match *after {
             After::Ignite(ticks) => self.ignite(ticks.min(i16::MAX as i32) as i16),
             After::Wear(slot, n) => {
                 if let Some(s) = self.item_by_slot(slot).filter(|s| s.durability() > 0) {
-                    self.set_item_slot(slot, s.wear(n));
+                    self.set_item_slot(slot, s.wear(crate::enchantment_helper::durability_change(&s, all, random, n)));
                 }
             }
             After::Hurt { .. } | After::Give(_) => {}

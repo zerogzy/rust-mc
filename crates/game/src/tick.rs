@@ -681,8 +681,9 @@ impl Game {
         }
         // 飞一秒磨损一点
         if self.player.gliding > 0 && self.player.gliding % 20 == 0 && self.player.mortal() {
+            let me = &mut self.player;
             let worn = self.inv.wings().is_some_and(|w| {
-                *w = w.and_then(|s| s.wear(1));
+                *w = w.and_then(|s| me.wear(s, 1));
                 w.is_some_and(|s| s.broken())
             });
             if worn {

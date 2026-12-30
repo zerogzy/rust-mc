@@ -43,7 +43,8 @@
 
 ### D6 掉耐久只有一个入口
 
-加一个带随机源和附魔注册表的函数，照 `processDurabilityChange`；现有调用 `Stack::wear` 的地方逐个换过去，换不了的（没有玩家也没有生物的）写明原因。盔甲挨打每件掉 `max(1, 伤害/4)` 取整，用护甲减伤之前的伤害，标了 `bypasses_armor` 的不掉，`equippable` 的 `damage_on_hurt` 是否的不掉。
+加一个带随机源和附魔注册表的函数，照 `processDurabilityChange`；现有调用 `Stack::wear` 的地方逐个换过去，换不了的（没有玩家也没有生物的）写明原因。盔甲挨打每件掉 `max(1, 伤害/4)` 取整，用护甲减伤之前的伤害，标了 `bypasses_armor` 的不掉，`equippable` 的 `damage_on_hurt` 是否的不掉。只有玩家的盔甲磨（`LivingEntity.hurtArmor` 是空的，玩家的才有）；标了 `damages_helmet` 的先多磨一次头盔，伤害剩四分之三。
+扣血的地方拿不到物品栏，所以先掉在 `Vitals` 里那份装备上（坏了的当场不算护甲和附魔），记下掉了几点，在收动作、算装备、死亡结算之前写回物品栏。客户端预测的不写回。
 客户端挖方块时会预测耐久：预测仍按每次都掉，服务端的结果回来以后以它为准。
 
 ### D7 装备的属性

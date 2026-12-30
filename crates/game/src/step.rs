@@ -265,6 +265,8 @@ impl Game {
         let mut t = Ticked { events, ran: true, ..Default::default() };
         self.gear_part(w, false);
         self.body_part(w, alive, &mut t);
+        // 盔甲掉多少耐久由服务器说了算
+        self.player.vitals.worn.forget_wear();
         self.inv.tick();
         t.shows = self.settle(&Sight(&*w));
         self.ticks += 1;
@@ -281,6 +283,7 @@ impl Game {
         if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
             self.lv.enchantments = self.cmd.engine.enchantments().clone();
         }
+        self.player.vitals.worn.settle(&mut self.inv.armor);
         let changes = self.gear.tick(&mut self.player, &self.inv, &self.lv.enchantments);
         if real {
             let who = crate::bus::actor(&self.player, &self.inv);
@@ -323,6 +326,7 @@ impl Game {
     fn last_part<W: EditWorld>(&mut self, w: &mut W) {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
+        self.player.vitals.worn.settle(&mut self.inv.armor);
         crate::bus::settle_death(&self.player, &mut self.inv, &mut self.lv);
         self.check_menu(w);
         self.own_events(w);

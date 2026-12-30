@@ -182,7 +182,7 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
             && r.block(world).hardness != 0.0
             && let Some(s) = store.slots[i]
         {
-            store.slots[i] = s.wear(1);
+            store.slots[i] = e.lv.wear(s, 1);
             *broke_tool |= store.slots[i].is_none();
         }
     }

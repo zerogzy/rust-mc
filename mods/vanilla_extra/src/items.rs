@@ -46,7 +46,7 @@ impl ItemBehaviour for BowItem {
             cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
             let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
             if !creative {
-                cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| s.wear(1));
+                cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| cx.edits.lv.wear(s, 1));
             }
             let pitch = 1.0 / (cx.edits.lv.float() * 0.4 + 1.2) + pow * 0.5;
             cx.edits.lv.sound_at(cx.player.pos, "entity.arrow.shoot", 1.0, pitch);

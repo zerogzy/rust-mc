@@ -24,3 +24,19 @@
 | 16 | 注释挂错了地方 | 改 |
 
 CI 在 `fbecca436` 上失败一个：`official_effects_are_understood`，灵魂疾行的条件（走多快、每几刻）快照里没有，补上了；引雷、风爆的效果本来就不做，它们的条件不再算漏。
+
+## 3.2 掉耐久的地方
+
+三个入口：`Player::wear`（玩家手里、身上的，创造模式不掉）、`Level::wear`（方块、模组命令里的，创造模式由调用方管）、`Worn::hurt_armor`（挨打的盔甲）。都先过 `durability_change`，再用 `Stack::wear` 扣。
+
+| 谁 | 用哪个 |
+|---|---|
+| 打人的武器、钓着猪跑的胡萝卜钓竿、滑翔的鞘翅、荆棘多磨的盔甲、模组的 `FinishUse::hurt_and_break` | `Player::wear` |
+| 挖方块的工具、右键生物和方块的（`Used::Wear`、`Hand::wear`、`BlockCtx::hurt_held`）、发射器里的打火石和剪刀 | `Level::wear` |
+| 屠宰工艺的靴子和围裙、Effortless 的工具、森罗的作物工具和酒馆的盔甲、弓 | `Level::wear` |
+| 玩家挨打的盔甲 | `Worn::hurt_armor` |
+| 荆棘多磨的生物盔甲 | `Mob::mark` 里直接用 `durability_change` |
+
+不过附魔的两处：
+- 白天晒着的僵尸、骷髅的头盔：原版 `Mob.burnUndead` 直接改耐久，不看耐久附魔。
+- 电弧炉的电极：扩展的机器自己扣的，没有拿着它的人。
