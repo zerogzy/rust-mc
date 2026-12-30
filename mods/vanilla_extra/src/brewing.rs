@@ -31,16 +31,21 @@ pub struct Brewing {
     output: Stack,
 }
 
+/// 瓶子里是哪种药水。要查表，一个瓶子只查一次。
+fn potion_in(bottle: &Stack) -> Option<Potion> {
+    PotionContents::of(bottle)?.potion
+}
+
 impl Brewing {
-    fn takes(&self, bottle: &Stack) -> bool {
-        self.inputs.contains(&bottle.id) && (self.potions.is_empty() || PotionContents::of(bottle).and_then(|c| c.potion).is_some_and(|p| self.potions.contains(&p)))
+    fn takes(&self, bottle: &Stack, potion: Option<Potion>) -> bool {
+        self.inputs.contains(&bottle.id) && (self.potions.is_empty() || potion.is_some_and(|p| self.potions.contains(&p)))
     }
 }
 
 impl Recipe for Brewing {
     /// 两格：瓶子、材料。
     fn matches(&self, input: &[Slot]) -> bool {
-        matches!(input, [Some(bottle), Some(reagent)] if self.takes(bottle) && self.reagents.contains(&reagent.id))
+        matches!(input, [Some(bottle), Some(reagent)] if self.takes(bottle, potion_in(bottle)) && self.reagents.contains(&reagent.id))
     }
 
     fn assemble(&self, _: &[Slot]) -> Slot {
@@ -119,7 +124,9 @@ fn index() -> &'static Index {
 
 /// `RecipeManager.CachedCheck.getRecipeFor`。
 fn brewed(bottle: &Stack, reagent: &Stack) -> Option<Stack> {
-    index().by_reagent.get(&reagent.id)?.iter().find(|r| r.takes(bottle)).map(|r| r.output)
+    let list = index().by_reagent.get(&reagent.id)?;
+    let potion = potion_in(bottle);
+    list.iter().find(|r| r.takes(bottle, potion)).map(|r| r.output)
 }
 
 pub fn is_reagent(s: &Stack) -> bool {

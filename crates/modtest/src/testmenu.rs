@@ -135,7 +135,18 @@ fn five_quick_move(index: usize, _: &Stack) -> Vec<MoveTo> {
     if index < 5 { vec![MoveTo::new(5, 41, true)] } else { vec![MoveTo::new(0, 1, false)] }
 }
 
+/// 光标上拿着它右键一格，那一格少 2 个（照收纳袋那样自己处理右键）。
+struct Grabber;
+
+impl sim::item_behavior::ItemBehaviour for Grabber {
+    fn override_stacked_on_other(&self, c: &mut sim::item_behavior::StackClick) -> bool {
+        c.other = c.other.and_then(|s| s.with(s.count.saturating_sub(2)));
+        true
+    }
+}
+
 fn init_five(r: &mut Registrar) {
+    r.item_with("grabber", ItemProps::of(), Grabber);
     let slots = (0..5u8)
         .map(|k| {
             let s = MenuSlot::container(k, 8 + k as i16 * 18, 20);

@@ -12,7 +12,7 @@ const BUBBLES: [i32; 7] = [29, 24, 20, 16, 11, 6, 0];
 
 /// 燃料条多长：0 到 18。
 pub fn fuel_length(fuel: i32, total: i32) -> i32 {
-    if total > 0 { ((18 * fuel.clamp(0, total)) as u32).div_ceil(total as u32) as i32 } else { 0 }
+    if total > 0 { (18 * fuel.clamp(0, total) as u64).div_ceil(total as u64) as i32 } else { 0 }
 }
 
 /// 箭头多长：0 到 28。

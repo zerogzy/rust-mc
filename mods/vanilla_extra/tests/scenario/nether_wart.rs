@@ -3,12 +3,12 @@
 //! 期望值照 26.3 `NetherWartBlock`、`SoulSandBlock`、`Blocks`、`CreativeModeTabs` 和战利品表 `blocks/nether_wart`。
 //! 名字以 `jar_` 开头的要官方 jar，找不到就失败。
 
-use crate::potions::{hand, holding, state};
+use crate::potions::{hand, holding, stack, state};
 use crate::vanilla_extra::{game, setup};
 use game::Action;
 use glam::{DVec3, IVec3};
 use modtest::sim;
-use modtest::{Game, RulesDir, stack};
+use modtest::{Game, RulesDir};
 use sim::collide::BlockHit;
 use sim::level::View;
 use sim::place::{Edits, UP};

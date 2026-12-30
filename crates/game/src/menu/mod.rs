@@ -972,6 +972,17 @@ impl Container {
         }
     }
 
+    /// 物品自己处理了右键：格子里少了的算拿走的（`Slot.safeTake` 会调 `onTake`）。
+    fn took_between(&mut self, r: SlotRef, was: Slot, now: Slot) {
+        let Some(s) = was else { return };
+        let left = match now {
+            None => 0,
+            Some(n) if n.same(&s) => n.count,
+            Some(_) => return,
+        };
+        self.took(r, Stack { count: s.count.saturating_sub(left), ..s });
+    }
+
     fn throw(&mut self, inv: &mut Inventory, i: usize, all: bool) {
         if inv.carried.is_some() {
             return;
@@ -1052,6 +1063,7 @@ impl Container {
                 let StackClick { me, other, sound, .. } = c;
                 inv.carried = Some(me);
                 self.set(inv, r, other);
+                self.took_between(r, cur, other);
                 sound.into_iter().for_each(|(n, v)| self.sound(n, v));
                 return true;
             }
@@ -1064,6 +1076,7 @@ impl Container {
                 let StackClick { me, other, sound, .. } = c;
                 inv.carried = other;
                 self.set(inv, r, Some(me));
+                self.took_between(r, cur, Some(me));
                 sound.into_iter().for_each(|(n, v)| self.sound(n, v));
                 return true;
             }

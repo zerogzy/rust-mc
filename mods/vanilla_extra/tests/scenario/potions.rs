@@ -143,6 +143,12 @@ pub(crate) fn potion(name: &str) -> Potion {
     Potion::parse(&format!("minecraft:{name}")).unwrap_or_else(|| panic!("找不到药水 {name}"))
 }
 
+/// 先装好模组再查物品：哪个测试先跑不一定，`modtest::stack` 自己装的那份没有这个模组，会定住整个进程的注册表。
+pub(crate) fn stack(name: &str, n: u8) -> Stack {
+    setup();
+    modtest::stack(name, n)
+}
+
 pub(crate) fn item(name: &str) -> BlockId {
     setup();
     reg().item(name).unwrap_or_else(|| panic!("没有物品 {name}"))
@@ -262,6 +268,7 @@ fn set_front(w: &mut Flat, id: BlockId) {
 }
 
 pub(crate) fn state(name: &str) -> BlockId {
+    setup();
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 

@@ -208,6 +208,21 @@ fn every_way_of_taking_calls_on_take_once() {
     });
 }
 
+// container-rules / 拿走时的回调 / 每种拿法都调（物品自己处理右键，像收纳袋：26.3 `Slot.safeTake`）
+#[test]
+fn an_item_that_grabs_from_the_slot_calls_on_take() {
+    with_menu("an_item_that_grabs_from_the_slot_calls_on_take", || {
+        for (had, left) in [(9, stone(9).with(7)), (2, None)] {
+            let mut b = Bench::open(&[(1, stone(had))]);
+            let grabber = Stack::named("rmc_test_five:grabber", 1).expect("登记过");
+            b.g.inv.carried = Some(grabber);
+            b.boxed(1, 1, ContainerInput::Pickup);
+            assert_eq!((b.slot(1), b.g.inv.carried), (left, Some(grabber)), "前提：少了 2 个");
+            assert_eq!(taken(), [stone(2)]);
+        }
+    });
+}
+
 // container-rules / 拿走时的回调 / 每种拿法都调（双击收集：每个被收的格子一次）
 #[test]
 fn collecting_calls_on_take_for_each_slot() {

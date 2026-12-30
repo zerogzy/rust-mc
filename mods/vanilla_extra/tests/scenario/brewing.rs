@@ -4,14 +4,14 @@
 //! 期望值照规格和 26.3 `BrewingStandBlockEntity`、`BrewingStandMenu`、`Player.turtleHelmetTick`。配方在官方 jar 里，所以要酿东西的
 //! 测试都要它，找不到就失败；CPU 重的、直接读 jar 的名字以 `jar_` 开头。
 
-use crate::potions::{effect, filled, hand, holding, item, on_me, state};
+use crate::potions::{effect, filled, hand, holding, item, on_me, stack, state};
 use crate::vanilla_extra::{game, setup};
 use game::access::edit as edit_world;
 use game::menu::{ContainerInput, SlotRef};
 use game::{Action, NoHost};
 use glam::IVec3;
 use modtest::sim;
-use modtest::{Game, RulesDir, stack};
+use modtest::{Game, RulesDir};
 use serde_json::Value;
 use sim::commands::{Commands, packs::Packs};
 use sim::item::{Slot, Stack, title_id};
@@ -617,6 +617,18 @@ fn a_crafter_throws_out_what_does_not_fit() {
     let full = Some(stack("blaze_powder", 64));
     assert_eq!(craft_powder_into(63), (full, 1));
     assert_eq!(craft_powder_into(64), (full, 2));
+}
+
+// vanilla-extra-brewing / 漏斗和酿造台（村庄、冰屋里的酿造台是地形带来的，还没人打开过）
+#[test]
+fn a_stand_from_the_terrain_takes_items_at_once() {
+    let (mut g, _rules) = game();
+    g.world.set(AT, state("brewing_stand"));
+    assert!(!g.lv.entities.contains_key(&AT), "前提：还没有方块实体");
+    let n = edit(&mut g, |e| e.handler_insert(AT, Some(2), &stack("blaze_powder", 1)));
+    assert_eq!((n, slot(&g, FUEL)), (1, Some(stack("blaze_powder", 1))));
+    g.tick(1);
+    assert_eq!(progress(&g).1, 20, "也开始走每刻了");
 }
 
 // ---------------- 酿造的材料都有 ----------------
