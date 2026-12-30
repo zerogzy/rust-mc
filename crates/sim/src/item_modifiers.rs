@@ -198,6 +198,19 @@ mod tests {
         assert_eq!(lines(&stack("iron_sword"), 10.0, &words)[3], weapon("6", "7.6")[3], "改了玩家的基础攻击速度");
     }
 
+    /// 打架用的数值（`item::weapon_of`）和从 26.3 导出的默认组件一样。
+    #[test]
+    fn combat_values_match_the_exported_ones() {
+        for mat in ["wooden", "golden", "stone", "copper", "iron", "diamond", "netherite"] {
+            for tool in ["sword", "axe", "pickaxe", "shovel", "hoe"] {
+                let name = format!("{mat}_{tool}");
+                let (damage, speed) = crate::item::weapon_of(&name).unwrap_or_else(|| panic!("{name} 应是武器"));
+                assert_eq!(default(&name), weapon(&number(damage as f64), &number(speed as f64)), "{name}");
+            }
+        }
+        assert_eq!(crate::item::weapon_of("stone"), None);
+    }
+
     #[test]
     fn armor_shows_its_slot() {
         let plus = |n: &str, k: &str| (format!("attribute.modifier.plus.0({n}, attribute.name.{k})"), BLUE);
