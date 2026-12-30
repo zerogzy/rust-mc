@@ -250,6 +250,42 @@ mod tests {
         assert_eq!(of(&with("iron_sword", "minecraft:tooltip_display", r#"{"hidden_components":["minecraft:lore"]}"#)).len(), 4);
     }
 
+    /// 提示框里：lore、修饰符、「无法破坏」这个先后（`ItemStack.addDetailsToTooltip`）。
+    #[test]
+    fn between_lore_and_unbreakable() {
+        let text = |s: &Stack| crate::components::tooltip(s, 4.0, &words).into_iter().map(|l| l.0).collect::<Vec<_>>();
+        let own: Vec<String> = weapon("6", "1.6").into_iter().map(|l| l.0).collect();
+        assert_eq!(text(&stack("iron_sword")), own, "没有补丁的也写");
+        let patch = Patch::from([("minecraft:lore".into(), Some(Tag::List(vec![Tag::String("old".into())]))), ("minecraft:unbreakable".into(), Some(Tag::Compound(Compound::new())))]);
+        let s = Stack { comps: patch_id(patch), ..stack("iron_sword") };
+        assert_eq!(text(&s), [&["old".to_string()][..], &own, &["item.unbreakable".to_string()]].concat());
+    }
+
+    #[test]
+    fn mod_items_get_their_own() {
+        let id = |t: Option<Tag>| match t {
+            Some(Tag::List(l)) => l.iter().map(|m| {
+                let c = m.as_compound().unwrap();
+                let word = |k: &str| c[k].as_str().unwrap().trim_start_matches("minecraft:").to_string();
+                (word("type"), word("id"), word("slot"), number(c["amount"].as_f64().unwrap()))
+            }).collect::<Vec<_>>(),
+            None => Vec::new(),
+            t => panic!("{t:?}"),
+        };
+        let row = |t: &str, i: &str, s: &str, n: &str| (t.to_string(), i.to_string(), s.to_string(), n.to_string());
+        let mut item = world::blocks::reg().item_of(stack("stone").id).unwrap().clone();
+        assert_eq!(of_item(&item), None);
+        item.weapon = Some((7.5, 0.9));
+        assert_eq!(id(of_item(&item)), [row("attack_damage", "base_attack_damage", "mainhand", "6.5"), row("attack_speed", "base_attack_speed", "mainhand", "-3.1")]);
+        item.weapon = None;
+        let mut armor = world::blocks::ArmorProps { slot: 3, defense: 2.0, toughness: 0.0, knockback_resistance: 0.0, equip_sound: None };
+        item.armor = Some(armor);
+        assert_eq!(id(of_item(&item)), [row("armor", "armor.helmet", "head", "2"), row("armor_toughness", "armor.helmet", "head", "0")]);
+        armor.defense = 0.0;
+        item.armor = Some(armor);
+        assert_eq!(of_item(&item), None, "只占那一格的");
+    }
+
     #[test]
     fn numbers_like_decimal_format() {
         for (v, s) in [(1.5999999046325684, "1.6"), (0.5, "0.5"), (0.125, "0.12"), (0.375, "0.38"), (10.0, "10"), (100.0, "100")] {
