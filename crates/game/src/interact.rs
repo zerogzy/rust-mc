@@ -108,7 +108,7 @@ pub enum Event {
     Toolbox(Option<usize>),
     /// 拿着工程师手册右键：翻开（ManualItem.use）。
     Manual,
-    /// 拿着勘测结果右键：看图（tag = 物品数据）。
+    /// 拿着勘测结果右键：看图，图在物品的科技数据里。
     Survey(Stack),
     /// 开投影仪界面（副手的？）。
     Projector(bool),

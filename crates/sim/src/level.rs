@@ -499,7 +499,7 @@ pub enum Event {
     Ring { pos: IVec3, dir: usize },
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
-    /// 烟花炸开（item::firework 的编号）。
+    /// 烟花炸开，带着它的配方。
     Firework { pos: DVec3, vel: DVec3, firework: crate::item::FireworkRef },
     /// 掏了蜂巢，又没有烟熏着。
     Rouse { pos: IVec3 },

@@ -218,7 +218,7 @@ impl Stack {
         Self { tag: firework_id(f), ..self }
     }
 
-    /// 科技物品带的数据。
+    /// 科技物品带的数据。别的物品不要问，它们的 `tag` 是别的意思，问了会拿到不相干的数据。
     pub fn tech(&self) -> Option<&ItemData> {
         crate::tech::item_data(self.tag)
     }
@@ -258,7 +258,7 @@ impl Stack {
 
     /// 耐久，0 = 用不坏。
     pub fn durability(&self) -> u16 {
-        crate::components::durability(&self.comps,reg().item_of(self.id).map_or(0, |i| i.durability))
+        crate::components::durability(&self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
     }
 
     /// 掉过耐久（`ItemStack.isDamaged`）：没有耐久的物品不算，有的模组拿 `damage` 记别的东西（酒的等级）。
