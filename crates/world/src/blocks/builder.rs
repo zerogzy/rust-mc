@@ -284,8 +284,8 @@ impl BlockProps {
         self
     }
 
-    /// 碰撞箱不是整格，但六面都撑得住东西、导红石信号、画阴影（灵魂沙：`getBlockSupportShape` 是整格、`isRedstoneConductor`
-    /// 恒真、`getShadeBrightness` 0.2）。
+    /// 碰撞箱不是整格，但六面都撑得住东西、导红石信号、画阴影、闷人、挡水（灵魂沙：`getBlockSupportShape` 是整格、`isRedstoneConductor`
+    /// 和 `isSuffocating` 恒真、`getShadeBrightness` 0.2）。
     pub fn full_support(mut self) -> Self {
         self.full_support = true;
         self
@@ -757,7 +757,7 @@ impl Builder {
                 flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
             }
             if props.full_support {
-                flags |= flag::SHADE | flag::CONDUCTOR;
+                flags |= flag::SHADE | flag::CONDUCTOR | flag::SUFFOCATING | flag::BLOCKS_MOTION;
             }
             if solid {
                 flags |= flag::SOLID_RENDER;
