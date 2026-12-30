@@ -901,6 +901,8 @@ impl Container {
             return;
         }
         match (src, self.get_raw(inv, r)) {
+            // 里面有东西就要先拿得出来
+            (_, Some(_)) if self.locked(r) => {}
             (None, Some(t)) => {
                 self.set(inv, own, Some(t));
                 self.set(inv, r, None);
@@ -927,7 +929,7 @@ impl Container {
             return;
         }
         let r = self.slots[i];
-        if r == SlotRef::Show {
+        if r == SlotRef::Show || self.locked(r) {
             return;
         }
         if r == SlotRef::Result {
@@ -957,7 +959,7 @@ impl Container {
                     break;
                 }
                 let rr = self.slots[k];
-                if matches!(rr, SlotRef::Result | SlotRef::Show) || self.ghost(rr) {
+                if matches!(rr, SlotRef::Result | SlotRef::Show) || self.locked(rr) {
                     continue;
                 }
                 if let Some(s) = self.get_raw(inv, rr)
@@ -1201,5 +1203,31 @@ mod tests {
         inv.items[1] = None;
         c.quick_move(&mut inv, 3);
         assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
+    }
+
+    // 模组说只能看的格子（`Slot.mayPickup`）：按键、丢弃、双击收拢都拿不出来，别的格子照常
+    #[test]
+    fn 只能看的格子拿不出来() {
+        let stone = Some(Stack::new(world::STONE, 7));
+        for locked in [true, false] {
+            let fresh = || {
+                let mut c = open(1, 3);
+                c.ty.as_mut().unwrap().slots[1].may_pickup = !locked;
+                c.bag[1] = stone;
+                assert_eq!(c.locked(c.slots[1]), locked, "前提");
+                (c, Inventory::default())
+            };
+            let left = if locked { stone } else { None };
+            let (mut c, mut inv) = fresh();
+            c.swap(&mut inv, 1, 4);
+            assert_eq!((c.bag[1], inv.items[4]), (left, if locked { None } else { stone }), "数字键");
+            let (mut c, mut inv) = fresh();
+            c.throw(&mut inv, 1, true);
+            assert_eq!((c.bag[1], c.fx.len()), (left, !locked as usize), "丢");
+            let (mut c, mut inv) = fresh();
+            inv.carried = Some(Stack::new(world::STONE, 1));
+            c.pickup_all(&mut inv, 2, 0);
+            assert_eq!((c.bag[1], inv.carried), (left, Some(Stack::new(world::STONE, if locked { 1 } else { 8 }))), "双击");
+        }
     }
 }

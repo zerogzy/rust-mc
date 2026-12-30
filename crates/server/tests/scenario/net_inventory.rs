@@ -798,6 +798,35 @@ fn 不是创造模式的中键拖不出东西() {
     }
 }
 
+/// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
+/// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
+#[test]
+fn 只能看的格子用按键也拿不出来() {
+    let gem = st("diamond", 64);
+    for (name, locked) in [("sorter", true), ("chest", false)] {
+        let menu = if locked { Menu::Device(AT) } else { chest(AT) };
+        for (what, button, input) in [
+            ("数字键，快捷栏那格空着", 0, ContainerInput::Swap),
+            ("数字键，快捷栏那格有东西", 1, ContainerInput::Swap),
+            ("副手键", 40, ContainerInput::Swap),
+            ("丢一个", 0, ContainerInput::Throw),
+            ("丢一组", 1, ContainerInput::Throw),
+        ] {
+            let mut r = Room::new(GameMode::Survival);
+            r.put(AT, name, &[(0, gem)]);
+            r.g.inv.items[1] = st("dirt", 3);
+            r.open(A, menu);
+            assert_eq!((r.g.menu.slots[0], r.g.menu.locked(SlotRef::Box(0))), (SlotRef::Box(0), locked), "前提");
+            press(&r, 0, button, input);
+            r.pump();
+            let out = r.g.drops.list.len() + r.g.inv.items.iter().chain([&r.g.inv.offhand]).flatten().filter(|s| s.name() == "diamond").count();
+            assert_eq!((r.boxed(AT)[0] == gem, out), (locked, !locked as usize), "{name}：{what}");
+            assert_eq!(r.g.inv.items[1].is_some_and(|s| s.name() == "dirt"), locked || button != 1 || input != ContainerInput::Swap, "{name}：{what}");
+            r.stays();
+        }
+    }
+}
+
 // net-inventory / 点击由服务端结算 / 放得太多
 #[test]
 fn 放得太多() {
