@@ -467,7 +467,7 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     let out = &mut verts.solid;
     let start = out.len();
     let hands = [held, gear.offhand];
-    let arms = Arms { holding: hands.map(|s| s.is_some()), blocks: hands.map(|s| s.is_some_and(|s| sim::blocking::raises(&s))), swing_off: gear.swing_off };
+    let arms = Arms { holding: hands.map(|s| s.is_some()), blocks: [0, 1].map(|k| p.holding == k as u8 + 1 && hands[k].is_some_and(|s| sim::blocking::raises(&s))), swing_off: gear.swing_off };
     let pose = pose(p, pt, attack, arms, moves, mods);
     let Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg } = pose;
     let at = (p.pos_at(pt as f64) - cam_pos).as_vec3();

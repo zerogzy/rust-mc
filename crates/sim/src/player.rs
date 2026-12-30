@@ -212,6 +212,8 @@ pub struct Player {
     pub holding: u8,
     /// 按住了几刻；不发给别人。
     pub held_for: u32,
+    /// 正举着能挡的东西，过了它的延迟（`LivingEntity.isBlocking`）；不发给别人，副本自己看手里的东西算。
+    pub guarding: bool,
     /// 按住用着的是弓：视野跟着拉弓收窄（`AbstractClientPlayer.getFieldOfViewModifier`）；不发给别人。
     pub drawing_bow: bool,
     pub boost: u32,
@@ -349,6 +351,7 @@ impl Player {
             scoping: 0,
             holding: 0,
             held_for: 0,
+            guarding: false,
             drawing_bow: false,
             boost: 0,
             gliding: 0,
@@ -848,7 +851,8 @@ impl Player {
         let d = wrap_degrees(target - self.y_body_rot);
         self.y_body_rot += d * 0.3;
         let head_diff = wrap_degrees(self.y_rot - self.y_body_rot);
-        let max = 50.0;
+        // `Player.getMaxHeadRotationRelativeToBody`
+        let max = if self.guarding { 15.0 } else { 50.0 };
         if head_diff.abs() > max {
             self.y_body_rot += head_diff - head_diff.signum() * max;
         }

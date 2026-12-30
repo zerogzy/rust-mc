@@ -278,10 +278,11 @@ impl Game {
                     p.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                out.ignite.iter().filter(|e| e.0 == n).for_each(|e| p.ignite(e.1));
                 knock_back(p, from, 0.4);
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                 if let Some((_, mob, _)) = by {
-                    self.mobs.quarrel(who, mob); // 狗来帮主人
+                    self.mobs.landed(who, mob);
                 }
                 // EnchantmentHelper.doPostAttackEffects：荆棘、生物手里的火焰附加
                 if let Some((_, mob, true)) = by {
@@ -302,8 +303,6 @@ impl Game {
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {
                     crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
-                }
-                if let Some(d) = dart {
                     self.mobs.quarrel(who, d.owner);
                 }
                 self.lv.events.extend(back.map(|b| self.mobs.arrow_lands(b.at())));
@@ -317,11 +316,6 @@ impl Game {
         }
         for (who, after, owner) in out.back {
             self.as_player(who, |g| crate::aftermath::suffer(&mut g.player, &mut g.inv, &crate::access::Sight(&*w), &after, &owner));
-        }
-        for (who, ticks) in out.ignite {
-            if let Some(p) = self.body_of_mut(who) {
-                p.ignite(ticks);
-            }
         }
         let pushed = |who: u32| out.push.iter().filter(|p| p.0 == who).map(|p| p.1).sum::<DVec3>().clamp_length_max(0.2);
         if self.ride.is_none() && self.seat.is_none() && !self.player.flying {

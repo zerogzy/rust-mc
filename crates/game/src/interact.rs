@@ -557,6 +557,7 @@ impl Interact {
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
         p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
         p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
+        p.mark_guarding(inv.selected_stack(), inv.offhand);
         p.drawing_bow = p.holding != 0 && self.eating.is_some_and(|e| Stack::named("minecraft:bow", 1).is_some_and(|b| b.id == e.id));
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
@@ -1675,6 +1676,15 @@ impl crate::Game {
     fn act_any(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         if a.is_menu() {
             self.menu_action(a, w);
+            // 正用着的那件不在手里了：当场停下
+            let p = &mut self.player;
+            if p.holding != 0 {
+                let off = p.holding == 2;
+                let id = |s: sim::item::Slot| s.map(|s| s.id);
+                if id(*self.inv.hand(off)) != id(p.vitals.worn.gear()[off as usize]) {
+                    p.holding = 0;
+                }
+            }
             return Outcome::default();
         }
         // 世界选项（openspec 变更 world-options D1）

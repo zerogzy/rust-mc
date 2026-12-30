@@ -240,6 +240,7 @@ impl Own {
             } else if v.dead.is_none() {
                 v.dead = Some(String::new());
                 (p.flying, p.sprinting) = (false, false);
+                p.stop_using();
             }
         }
         if let Some(x) = &self.xp {

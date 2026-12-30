@@ -347,6 +347,23 @@ fn a_shield_goes_up_in_front_of_players_and_mobs() {
     });
 }
 
+// vanilla-extra-shields / 斧头停用盾牌 / 联机：客户端看到冷却就放下，一直按着也不再举
+#[test]
+fn a_disabled_shield_goes_down_on_the_client() {
+    installed(here!("a_disabled_shield_goes_down_on_the_client"), || {
+        let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, sim::player::GameMode::Survival, "minecraft:shield");
+        d.p.x_rot = -60.0;
+        d.press_and_hold(8);
+        assert_eq!(d.p.holding, 1, "前提：举着");
+        let shield = sim::item::Stack::named("minecraft:shield", 1).unwrap();
+        d.p.cooldowns.add(&shield, 100);
+        d.press_and_hold(1);
+        assert_eq!(d.p.holding, 0, "当场放下");
+        d.press_and_hold(20);
+        assert_eq!(d.p.holding, 0, "冷却里一直按着");
+    });
+}
+
 /// `evaluateWhichHandsToRender`：拉着弓时另一只手不画，不拉时两只都画；按着用别的东西不影响。
 #[test]
 fn drawing_a_bow_hides_the_other_hand() {

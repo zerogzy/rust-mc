@@ -281,7 +281,14 @@ fn 正面的爆炸() {
 fn 没有实体弄炸的爆炸() {
     for (own, health) in [(true, true), (false, false)] {
         let (mut g, mut w) = raised();
-        g.lv.events.push(Event::Explode { pos: FRONT + DVec3::Y * 0.5, power: 2.0, seen: vec![1.0], loud: 4.0, by: 0, own });
+        let pos = FRONT + DVec3::Y * 0.5;
+        if own {
+            g.lv.events.push(Event::Explode { pos, power: 2.0, seen: vec![1.0], loud: 4.0, by: 0, own });
+        } else {
+            // 模组弄炸的没有实体
+            let boom = sim::hooks::Cmd::Explode { pos, power: 2.0, interaction: sim::hooks::ExplosionInteraction::None };
+            sim::place::Edits::new(&game::access::Sight(&w), &mut g.lv).run(vec![boom]);
+        }
         ticks(&mut g, &mut w, 3);
         assert_eq!(g.player.vitals.health == 20.0, health, "有实体弄炸 {own}，剩 {}", g.player.vitals.health);
     }
@@ -306,6 +313,49 @@ fn 换了东西当场不挡() {
         let all = [g.inv.items[0], g.inv.items[1], g.inv.offhand];
         assert_eq!(all.iter().filter(|s| **s == worn_out).count(), 1, "盾牌没磨：{all:?}");
         assert_eq!(all.iter().filter(|s| **s == sword()).count(), 2, "剑没磨：{all:?}");
+    }
+}
+
+// vanilla-extra-shields / 举盾挡伤害 / 丢掉了当场不挡
+#[test]
+fn 丢掉了当场不挡() {
+    let (mut g, mut w) = raised();
+    g.act(Action::PlayerAction { action: PlayerAct::DropItem, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
+    assert!(g.inv.items[0].is_none(), "前提：丢了");
+    near(strike(&mut g, zombie_hit(5.0)), 5.0, "手里没有盾牌了");
+}
+
+// vanilla-extra-shields / 举盾挡伤害 / 死了就放下
+#[test]
+fn 死了就放下() {
+    let (mut g, _w) = raised();
+    hurt(&mut g, Hit::new(Cause::Void, 1000.0));
+    assert!(!g.player.alive(), "前提：死了");
+    assert_eq!((g.player.holding, g.player.guarding), (0, false));
+}
+
+// vanilla-extra-shields / 举盾挡伤害 / 身体跟着头
+// `Player.getMaxHeadRotationRelativeToBody`：`isBlocking` 时 15 度，不然 50 度
+#[test]
+fn 举着时身体跟着头() {
+    let (mut g, mut w) = arena(GameMode::Survival, Some(shield()));
+    raise(&mut g, &mut w, 4);
+    assert!(!g.player.guarding, "还没过延迟");
+    tick(&mut g, &mut w);
+    assert!(g.player.guarding, "过了延迟");
+
+    // 别人眼里的他：副本自己看手里的东西算
+    for (held, body) in [(Some(shield()), 25.0), (Some(stack("bow", 1)), 0.0)] {
+        let mut p = Player::new(FEET, GameMode::Survival);
+        let items = g.player.shown();
+        p.place(&items, FEET, [0.0; 3], true);
+        let mut step = |yaw: f32| {
+            p.mark_guarding(held, None);
+            p.follow_shown(&items, FEET, [yaw, yaw, 0.0], true);
+            p.y_body_rot
+        };
+        (0..10).for_each(|_| assert_eq!(step(0.0), 0.0));
+        near(step(40.0), body, "头转 40 度，身体在");
     }
 }
 
@@ -571,6 +621,70 @@ fn 磨坏了() {
 
 // ---------------- 斧头停用盾牌 ----------------
 
+// vanilla-extra-shields / 挡住以后怎样 / 着火的僵尸
+// `Zombie.doHurtTarget`：打伤了才点着；困难难度每下 67% 以上
+#[test]
+fn 着火的僵尸点不着() {
+    for held in [None, Some(shield())] {
+        let (mut g, mut w) = arena(GameMode::Survival, held);
+        g.lv.difficulty = Difficulty::Hard;
+        if held.is_some() {
+            raise(&mut g, &mut w, 10);
+        }
+        let id = g.mobs.spawn(kind("zombie"), FEET + DVec3::Z * 1.2, false, false);
+        g.mobs.get_mut(id).unwrap().set_attribute_base(Attribute::MovementSpeed, Some(0.0));
+        let (mut lit, mut blocks) = (false, 0);
+        for _ in 0..400 {
+            // 不让退，也打不死、磨不坏
+            (g.player.pos, g.player.delta, g.player.vitals.health) = (FEET, DVec3::ZERO, 20.0);
+            g.inv.items[0].iter_mut().for_each(|s| s.damage = 0);
+            let m = g.mobs.get_mut(id).unwrap();
+            (m.fire, m.health) = (100, 20.0);
+            blocks += times(&tick(&mut g, &mut w), BLOCK);
+            lit |= g.player.vitals.fire > 0;
+        }
+        assert_eq!(lit, held.is_none(), "挡住了 {blocks} 下");
+        assert!(held.is_none() || blocks >= 5, "前提：挡住了好几下，{blocks}");
+    }
+}
+
+// vanilla-extra-shields / 挡住以后怎样 / 蜜蜂
+// `Bee.doHurtTarget`：刺伤了才丢刺、消气、放声音
+#[test]
+fn 蜜蜂的刺还在() {
+    const STING: &str = "entity.bee.sting";
+    let (mut g, mut w) = raised();
+    let id = g.mobs.spawn(sim::mob::Kind::Bee, FRONT + DVec3::Y, false, false);
+    let m = g.mobs.get_mut(id).unwrap();
+    (m.target, m.grudge) = (PLAYER, 600);
+    let mut heard = Vec::new();
+    for _ in 0..200 {
+        heard = tick(&mut g, &mut w);
+        if times(&heard, BLOCK) > 0 {
+            break;
+        }
+    }
+    let m = g.mobs.get(id).unwrap();
+    assert_eq!((times(&heard, BLOCK), times(&heard, STING)), (1, 0), "{heard:?}");
+    assert_eq!((m.has(sim::mob::flag::STUNG), m.target, g.player.vitals.health), (false, PLAYER, 20.0), "刺还在，还盯着");
+
+    g.act(Action::PlayerAction { action: PlayerAct::ReleaseUseItem, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
+    let mut heard = Vec::new();
+    let n = (1..=200)
+        .find(|_| {
+            heard.extend(tick(&mut g, &mut w));
+            g.mobs.get(id).unwrap().has(sim::mob::flag::STUNG)
+        })
+        .expect("放下以后应刺伤");
+    assert_eq!((g.mobs.get(id).unwrap().target, g.player.vitals.health < 20.0), (0, true), "不再追，刺伤了");
+    // 声音晚一刻；刺没了的蜜蜂随时会死，不再看它
+    for _ in 0..60 {
+        heard.extend(tick(&mut g, &mut w));
+    }
+    assert_eq!(times(&heard, STING), 1, "只刺一次");
+    assert!(n >= 10, "隔够 20 刻、过了无敌时间才刺伤，第 {n} 刻");
+}
+
 /// 甲（0 号位）拿 `weapon` 蓄满了力，乙在正前方 2 格、脸朝 `yaw`，`shielded` 时举着盾牌。返回乙的编号。
 #[track_caller]
 fn duel(weapon: &str, yaw: f32, shielded: bool) -> (Game, Flat, u32) {
@@ -624,8 +738,15 @@ fn 斧头和剑() {
             let p = g.body_of(yi).unwrap();
             assert_eq!(p.cooldowns.is_on_cooldown(&shield()), axe && n < 100, "{weapon}：第 {n} 刻的冷却");
             assert_eq!(p.holding, !axe as u8, "{weapon}：第 {n} 刻举没举");
+            // 冷却里再按也举不起来
+            if axe && n == 50 {
+                g.as_player(yi, |g| g.act(Action::UseItem, &mut w)).expect("乙在场");
+            }
             tick(&mut g, &mut w);
         }
+        g.as_player(yi, |g| g.act(Action::UseItem, &mut w)).expect("乙在场");
+        tick(&mut g, &mut w);
+        assert_eq!(g.body_of(yi).unwrap().holding, 1, "{weapon}：冷却完再按就举起来");
     }
 }
 

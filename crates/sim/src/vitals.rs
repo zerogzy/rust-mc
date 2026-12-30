@@ -769,7 +769,6 @@ impl Player {
         hurt
     }
 
-
     fn hurt_armor(&mut self, cause: Cause, damage: f32, slots: std::ops::Range<usize>) {
         let v = &mut self.vitals;
         let rng = &mut v.rng;
@@ -801,6 +800,11 @@ impl Player {
         Some((who, std::mem::take(&mut self.vitals.effects).into_iter().map(|e| (e.0, e.2)).collect()))
     }
 
+    /// 正按着用的当场停下（`stopUsingItem`）：别人看到的、自己的样子都跟着放下。
+    pub fn stop_using(&mut self) {
+        (self.holding, self.held_for, self.guarding, self.drawing_bow) = (0, 0, false, false);
+    }
+
     pub(crate) fn die(&mut self, cause: Cause) {
         // CombatTracker：摔得高（> 5 格）时说从哪掉下来的
         let key = if cause != Cause::Fall || self.fall_distance <= 5.0 {
@@ -811,6 +815,7 @@ impl Player {
         // 被谁打死的接在冒号后面
         self.vitals.dead = Some(if let Some(k) = cause.mob() { format!("{key}:{}", k.spec().name) } else { key });
         self.vitals.using = false;
+        self.stop_using();
         (self.flying, self.sprinting) = (false, false);
         let a = self.y_rot.to_radians();
         self.delta = DVec3::new(-a.cos() as f64 * 0.1, 0.1, -a.sin() as f64 * 0.1);

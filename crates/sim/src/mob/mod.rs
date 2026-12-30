@@ -627,7 +627,7 @@ pub struct Out {
     /// 玩家的箭射中以后落回他自己身上的事（荆棘）：(哪个玩家, 什么事, 附魔的主人)。
     pub back: Vec<(u32, After, Owner)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
-    pub ignite: Vec<(u32, i32)>,
+    pub ignite: Vec<(usize, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。
     pub push: Vec<(u32, DVec3)>,
     /// 吃掉了地上的哪件东西（各一个）。
@@ -1516,6 +1516,17 @@ impl Mobs {
         match self.foes.iter_mut().find(|f| f.0 == who) {
             Some(f) => (f.1, f.2) = (foe, self.tick),
             None => self.foes.push((who, foe, self.tick)),
+        }
+    }
+
+    /// 生物 `id` 近身打伤了玩家 `who`（全挡住的不算）：狗来帮主人，蜜蜂丢了刺。
+    pub fn landed(&mut self, who: u32, id: u32) {
+        self.quarrel(who, id);
+        if let Some(i) = self.find(id).filter(|&i| self.list[i].kind == Kind::Bee) {
+            let m = &mut self.list[i];
+            m.lose_sting();
+            let at = m.pos;
+            self.out.cry(at, "entity.bee.sting", 1.0, 1.0);
         }
     }
 

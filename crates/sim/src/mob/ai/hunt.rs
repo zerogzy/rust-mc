@@ -125,10 +125,14 @@ impl GoalCtx<'_> {
         Some(self.mobs.shoot_arrow(self.m, item, from, dir, pow, uncertainty, power))
     }
 
-    /// 点着一个实体（`igniteForTicks`）。
+    /// 紧跟在打 `e` 的那一下（[`GoalCtx::super_do_hurt_target`]）后面：点着它（`igniteForTicks`），玩家要真打伤了才着。
     pub fn ignite(&mut self, e: EntityRef, ticks: i32) {
         match e {
-            EntityRef::Human(id) => self.mobs.out.ignite.push((id, ticks)),
+            EntityRef::Human(id) => {
+                if let Some(i) = self.mobs.out.hits.iter().rposition(|h| h.3 == id) {
+                    self.mobs.out.ignite.push((i, ticks));
+                }
+            }
             EntityRef::Mob(id) => {
                 if let Some(o) = self.mobs.get_mut(id) {
                     o.ignite(ticks.clamp(0, i16::MAX as i32) as i16);

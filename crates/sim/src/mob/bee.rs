@@ -87,6 +87,14 @@ pub fn smoky(get: impl Fn(IVec3) -> world::BlockId, p: IVec3) -> bool {
     false
 }
 
+impl Mob {
+    /// 刺伤了（`Bee.doHurtTarget`）：刺没了，不再追。
+    pub(super) fn lose_sting(&mut self) {
+        self.set(flag::STUNG, true);
+        (self.target, self.goal) = (0, None);
+    }
+}
+
 impl Mobs {
     /// 放下一个蜂箱：记住它，蜜蜂才找得到。
     pub fn add_hive(&mut self, p: IVec3) {
@@ -242,18 +250,19 @@ impl Mobs {
                 let at = pos + DVec3::Y * height * 0.6;
                 m.goal = Some(at);
                 let d = at - m.pos;
-                if d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
+                if m.cooldown == 0 && d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
+                    m.cooldown = 20;
                     if m.target == env.who {
+                        // 打没打伤要等他那边算完（[`Mobs::landed`]）
                         self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who, true);
                     } else if let Some(j) = self.find(m.target) {
                         // `Bee.doHurtTarget` 自己写了一份，没有 `causeExtraKnockback`
                         if self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2) {
                             self.after_bite(w.0, m, j);
+                            self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
+                            m.lose_sting();
                         }
                     }
-                    self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
-                    m.set(flag::STUNG, true);
-                    (m.target, m.goal) = (0, None);
                 }
                 return;
             }

@@ -41,13 +41,14 @@ pub fn register(r: &mut Registrar, shield: ItemKey) {
     let patterned = Textures::register(r, "shield", "shield_base");
     let plain = r.register_world_texture("entity/shield/shield_base_nopattern");
     r.register_item_model(shield, ShieldModel);
+    let [bare, painted] = [false, true].map(faces);
     r.register_special_model(shield, move |s| {
         let (color, layers) = (base_color(s), layers(s));
         if color.is_none() && layers.is_empty() {
-            return Some(SpecialModel { faces: faces(false), base: plain, layers: Vec::new() });
+            return Some(SpecialModel { faces: bare.clone(), base: plain, layers: Vec::new() });
         }
         // 只有图案没有底色的当白底
-        Some(SpecialModel { faces: faces(true), base: patterned.base, layers: patterned.layers(color.unwrap_or(0), &layers) })
+        Some(SpecialModel { faces: painted.clone(), base: patterned.base, layers: patterned.layers(color.unwrap_or(0), &layers) })
     });
 }
 

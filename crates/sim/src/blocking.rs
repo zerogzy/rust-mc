@@ -26,7 +26,7 @@ pub struct Hit {
     pub damage: f32,
     /// 从哪来的（`getSourcePosition`）；没有的挡不住。
     pub from: Option<DVec3>,
-    /// 穿透的箭：挡不住。
+    /// 穿透的箭：挡不住。引擎的箭还没有穿透，先留着。
     pub piercing: bool,
     /// 近身打的那个，手里的武器能停用盾牌几秒（`getSecondsToDisableBlocking`）；不是近身的是 0。
     pub disable: f32,
@@ -63,6 +63,14 @@ pub struct Hurt {
 /// 这件武器打在举着的盾牌上，停用它几秒（`Weapon.disableBlockingForSeconds`）。
 pub fn disable_seconds(weapon: Slot) -> f32 {
     weapon.and_then(|s| crate::components::get(&s, "minecraft:weapon")).map_or(0.0, |t| number(t.as_compound(), "disable_blocking_for_seconds", 0.0))
+}
+
+fn ticks(seconds: f32) -> i32 {
+    (seconds * 20.0).round() as i32
+}
+
+fn past_delay(c: Option<&Compound>, held_for: u32) -> bool {
+    held_for as i32 >= ticks(number(c, "block_delay_seconds", 0.0))
 }
 
 fn number(c: Option<&Compound>, key: &str, or: f32) -> f32 {
@@ -110,6 +118,12 @@ pub(crate) struct Block {
 }
 
 impl Player {
+    /// 照两只手里的东西算 [`Player::guarding`]。
+    pub fn mark_guarding(&mut self, main: Slot, off: Slot) {
+        let held = [None, main, off][self.holding.min(2) as usize];
+        self.guarding = held.and_then(|s| crate::components::get(&s, KEY)).is_some_and(|t| past_delay(t.as_compound(), self.held_for));
+    }
+
     /// `LivingEntity.applyItemBlocking`：举着的东西挡掉多少，磨它的耐久，被斧头打中时停用它。
     pub(crate) fn apply_item_blocking(&mut self, hit: &Hit, damage: f32) -> Block {
         let mut out = Block::default();
@@ -120,8 +134,7 @@ impl Player {
         let Some((s, tag)) = self.vitals.worn.gear()[off as usize].and_then(|s| Some((s, crate::components::get(&s, KEY)?))) else { return out };
         let c = tag.as_compound();
         let get = |key: &str| c.and_then(|c| c.get(key));
-        let ticks = |seconds: f32| (seconds * 20.0).round() as i32;
-        if (self.held_for as i32) < ticks(number(c, "block_delay_seconds", 0.0)) || get("bypassed_by").is_some_and(|t| listed(t, hit.cause)) || hit.piercing {
+        if !past_delay(c, self.held_for) || get("bypassed_by").is_some_and(|t| listed(t, hit.cause)) || hit.piercing {
             return out;
         }
         out.amount = reduced(get("damage_reductions"), hit, damage, self.angle_to(hit.from));
