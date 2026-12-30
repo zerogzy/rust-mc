@@ -1,5 +1,5 @@
 //! 场景测试：enchantments 和 commands-items 的「enchant 命令」（openspec 变更 vanilla-extra-enchantments）里要读官方 26.3 jar 的。
-//! 归本机跑（`tools/ci/test.ps1` 的清单），找不到 jar 就失败。
+//! 找不到 jar 就失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
 use crate::enchantments::{check_book, check_refused, error, game, hold_sword, json, on_sword, tag};
 use modtest::commandhost::CommandGame;
@@ -93,15 +93,23 @@ fn a_broken_tag_does_not_hurt_its_neighbours() {
     let write = |name: &str, values: &str| g.write(&format!("data/t/tags/enchantment/{name}.json"), &format!(r#"{{"values":[{values}]}}"#));
     write("c", r#""minecraft:sharpness""#);
     write("b", r##""#t:c","foo:nope""##);
-    write("d", r##""#t:b""##);
+    write("d", r##""#t:b","minecraft:smite""##);
     write("a", r##"{"id":"#t:b","required":false},"#t:c""##);
-    write("e", r##"{"id":"#t:b","required":false},"#t:d""##);
+    write("e", r##"{"id":"#t:b","required":false},"#t:d","minecraft:mending""##);
     write("f", r##""#t:c","minecraft:smite","#t:c""##);
+    // 绕回来的引用当作找不到；断在 p 那里的 q 换个地方引用照样好
+    write("loop", r##""#t:loop","minecraft:sharpness""##);
+    write("p", r##"{"id":"#t:q","required":false},"minecraft:sharpness""##);
+    write("q", r##""#t:p","minecraft:smite""##);
+    write("x", r##""#t:p","#t:q""##);
     g.reload();
     let tagged = |t: &str| g.commands.enchantments().tagged(&format!("t:{t}")).map(|e| e.id.clone()).collect::<Vec<_>>();
     assert_eq!(tagged("a"), ["minecraft:sharpness"], "b 坏了，c 照样算");
     assert_eq!(tagged("f"), ["minecraft:sharpness", "minecraft:smite"], "前提：平常的展开，不重复");
-    for t in ["b", "d", "e"] {
+    assert_eq!(tagged("p"), ["minecraft:sharpness"]);
+    assert_eq!(tagged("q"), ["minecraft:sharpness", "minecraft:smite"]);
+    assert_eq!(tagged("x"), ["minecraft:sharpness", "minecraft:smite"]);
+    for t in ["b", "d", "e", "loop"] {
         assert_eq!(tagged(t), Vec::<String>::new(), "{t}");
     }
 }

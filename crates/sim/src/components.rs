@@ -476,9 +476,9 @@ pub(crate) fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) 
             Ok(Tag::Compound(out))
         }
         // `Enchantable`：正整数
-        "minecraft:enchantable" => match v.as_compound().map_or(Some(&v), |c| c.get("value")).and_then(Tag::as_f64) {
+        "minecraft:enchantable" => match v.as_compound().and_then(|c| c.get("value")).and_then(Tag::as_f64) {
             Some(n) if n >= 1.0 => Ok(v),
-            _ => Err(format!("Value must be positive: {v}")),
+            _ => Err(format!("Not a map with a positive value: {v}")),
         },
         "minecraft:container" => match &v {
             Tag::List(l) if l.iter().all(|t| t.as_compound().is_some_and(|c| c.contains_key("slot") && c.get("item").is_some_and(|i| i.as_compound().is_some()))) => Ok(v),
@@ -580,6 +580,17 @@ mod tests {
     }
 
     #[test]
+    fn dropped_components_are_logged() {
+        let log = world::log::Capture::start();
+        load("");
+        load(r#"{"minecraft:max_stack_size":16,"minecraft:custom_data":{rmc_log:"good"}}"#);
+        assert!(!log.has("rmc_log"), "读得懂的不写");
+        let id = load(r#"{"minecraft:enchantments":{"minecraft:sharpness":0},"minecraft:custom_data":{rmc_log:"bad"}}"#);
+        assert!(log.has("rmc_log"));
+        assert_eq!(patch(id).keys().collect::<Vec<_>>(), ["minecraft:custom_data"], "别的留着");
+    }
+
+    #[test]
     fn long_or_new_enchantment_names_are_not_interned() {
         let one = |id: &str| try_load(&format!(r#"{{"minecraft:enchantments":{{"{id}":1}}}}"#));
         assert!(one("rmc_never_seen:zap").is_some());
@@ -600,6 +611,7 @@ mod tests {
             ("unbreakable", Tag::Int(1)),
             ("lore", Tag::String("a".into())),
             ("custom_data", Tag::Int(1)),
+            ("enchantable", Tag::Int(5)),
             ("enchantable", Tag::Compound(Compound::from([("value".into(), Tag::Int(0))]))),
             ("enchantable", Tag::Compound(Compound::from([("value".into(), Tag::Int(-8))]))),
             ("enchantments", Tag::Compound(Compound::from([("nosuch".into(), Tag::Int(1))]))),

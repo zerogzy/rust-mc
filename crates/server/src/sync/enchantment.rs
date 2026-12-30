@@ -8,8 +8,8 @@ use sim::enchantment::{Enchantment, Enchantments};
 use std::sync::Arc;
 use world::Identifier;
 
-/// 客户端最多收几种。原版没有上限；创造模式搜索页每种每级一本书，坏的服务器发几万种会把客户端卡死。
-const MAX: usize = 1024;
+/// 客户端收下的附魔，等级加起来最多多少。原版没有上限；创造模式搜索页每种每级一本书，坏的服务器发几十万本会把客户端卡死。
+const MAX: usize = 8192;
 
 fn key() -> Identifier {
     Identifier::of(world::id::MINECRAFT, "enchantment").expect("合法的名字")
@@ -64,14 +64,17 @@ fn whole(r: &Registry) -> ClientboundEnchantments {
 
 /// 读不懂的那一条跳过，别的照用。
 fn load<'a>(entries: impl Iterator<Item = (Identifier, &'a [u8])>, tags: impl Iterator<Item = (Identifier, &'a [u32])>) -> Enchantments {
-    let (mut list, mut names) = (Vec::new(), Vec::new());
+    let (mut list, mut names, mut levels) = (Vec::new(), Vec::new(), 0);
     for (id, data) in entries {
-        if names.len() == MAX {
-            world::log::warn(format!("服务器给的附魔超过 {MAX} 种，后面的不要"));
+        let e = Enchantment::from_bytes(id.as_str(), data);
+        // 读不出来的也算一级，免得一直读下去
+        levels += e.as_ref().map_or(1, |e| e.max_level.max(1) as usize);
+        if levels > MAX {
+            world::log::warn(format!("服务器给的附魔加起来超过 {MAX} 级，从 {id} 起不要了"));
             break;
         }
         names.push(id.to_string());
-        match Enchantment::from_bytes(id.as_str(), data) {
+        match e {
             Ok(e) => list.push(Arc::new(e)),
             Err(e) => world::log::warn(format!("服务器给的附魔 {id} 读不出来：{e}")),
         }
@@ -97,12 +100,13 @@ mod tests {
 
     #[test]
     fn too_many_are_cut() {
-        let json = br#"{"description":"x","supported_items":"minecraft:stick","weight":1,"max_level":1,"anvil_cost":1,"slots":["any"],"min_cost":{"base":1,"per_level_above_first":0},"max_cost":{"base":1,"per_level_above_first":0}}"#;
-        let ids: Vec<_> = (0..MAX + 5).map(|i| Identifier::of("rmc_many", &format!("e{i:04}")).unwrap()).collect();
+        let json = br#"{"description":"x","supported_items":"minecraft:stick","weight":1,"max_level":128,"anvil_cost":1,"slots":["any"],"min_cost":{"base":1,"per_level_above_first":0},"max_cost":{"base":1,"per_level_above_first":0}}"#;
+        let most = MAX / 128;
+        let ids: Vec<_> = (0..most + 5).map(|i| Identifier::of("rmc_many", &format!("e{i:04}")).unwrap()).collect();
         let tag = Identifier::of("rmc_many", "all").unwrap();
-        let members = [0, MAX as u32 - 1, MAX as u32];
+        let members = [0, most as u32 - 1, most as u32];
         let got = load(ids.iter().map(|id| (*id, &json[..])), [(tag, &members[..])].into_iter());
-        assert_eq!(got.len(), MAX);
+        assert_eq!(got.len(), most);
         assert_eq!(got.tagged("rmc_many:all").count(), 2, "指着不要的那些的标签成员也没有");
     }
 }

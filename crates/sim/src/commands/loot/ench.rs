@@ -22,7 +22,7 @@ pub(crate) struct Definition {
     pub data: Option<Vec<u8>>,
     /// 上一次解析出来的。重读以后它用到的标签没有了，就还用这一份。
     pub last: Mutex<Option<Arc<Enchantment>>>,
-    /// 第一次就读不出来。重读标签以后也不许冒出来：原版的注册表打开世界以后就冻住了。
+    /// 打开世界时就读不出来。重读标签以后也不许冒出来：原版的注册表打开世界以后就冻住了。
     pub broken: AtomicBool,
 }
 

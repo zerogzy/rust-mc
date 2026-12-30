@@ -97,6 +97,16 @@ pub(crate) enum Made {
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 
+/// 展开一个标签时记的。
+struct Walk {
+    /// 正在展开的，外面的在前。
+    above: Vec<String>,
+    /// 算好的。
+    done: HashMap<String, Option<Arc<Vec<String>>>>,
+    /// 绕回到 `above` 里的第几个，取最靠外的；没有是 `usize::MAX`。
+    cut: usize,
+}
+
 /// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
 #[derive(Default)]
 pub(crate) struct Loot {
@@ -114,6 +124,8 @@ pub(crate) struct Loot {
     recipes: OnceLock<BTreeMap<String, i32>>,
     /// 附魔的定义，不在 `files` 里。
     enchants: Arc<Definitions>,
+    /// 刚打开世界，不是重读。
+    opening: bool,
     /// 官方 jar 里的附魔算不算登记（`Registrar::vanilla_enchantments`）。
     official_enchantments: bool,
 }
@@ -183,6 +195,7 @@ fn json(b: &[u8]) -> Result<serde_json::Value, String> {
 impl Loot {
     /// `kept`：打开世界时读到的附魔；None 就是现在才打开，从这些包里读。
     pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, official_enchantments: bool, kept: Option<Arc<Definitions>>) -> Self {
+        let opening = kept.is_none();
         let enchants = kept.unwrap_or_else(|| Arc::new(ench::definitions(vanilla.as_deref(), &packs)));
         let mut files = HashMap::new();
         for (i, p) in vanilla.iter().map(|p| &**p).chain(packs.iter()).enumerate() {
@@ -191,7 +204,7 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        Self { vanilla, packs, files, enchants, official_enchantments, ..Self::default() }
+        Self { vanilla, packs, files, enchants, opening, official_enchantments, ..Self::default() }
     }
 
     /// 打开世界时读到的附魔，重读数据包时接着用。
@@ -269,7 +282,7 @@ impl Loot {
             (Err(e), None) => {
                 warn(format!("数据包 {name} 的 {file} 写得不对，当作没有：{e}"));
                 lock(&self.bad).push((kind, id.to_string(), e));
-                if let Some(d) = kept {
+                if let Some(d) = kept.filter(|_| self.opening) {
                     d.broken.store(true, Relaxed);
                 }
                 None
@@ -335,28 +348,36 @@ impl Loot {
         if let Some(t) = lock(&self.tags).get(&key) {
             return t.clone();
         }
-        let found = self.collect(dir, id, &mut Vec::new(), &mut HashMap::new());
+        let found = self.collect(dir, id, &mut Walk { above: Vec::new(), done: HashMap::new(), cut: usize::MAX });
         lock(&self.tags).insert(key, found.clone());
         found
     }
 
-    /// 每个标签各算各的（`TagLoader.build`）：一个读不出来，不影响别处引用它里面的标签。
-    /// `above`：正在展开的，绕回来的那一处当空的；`done`：这一次算过的。
-    fn collect(&self, dir: &str, id: &str, above: &mut Vec<String>, done: &mut HashMap<String, Option<Arc<Vec<String>>>>) -> Option<Arc<Vec<String>>> {
-        if above.iter().any(|s| s == id) {
-            return Some(Arc::default());
+    /// 每个标签各算各的（`TagLoader.build`）：一个读不出来，不影响别处引用它里面的标签。绕回来的引用当作找不到。
+    fn collect(&self, dir: &str, id: &str, w: &mut Walk) -> Option<Arc<Vec<String>>> {
+        if let Some(i) = w.above.iter().position(|s| s == id) {
+            w.cut = w.cut.min(i);
+            return None;
         }
-        if let Some(t) = done.get(id) {
+        if let Some(t) = w.done.get(id) {
             return t.clone();
         }
-        above.push(id.to_string());
-        let made = self.expand(dir, id, above, done).map(Arc::new);
-        above.pop();
-        done.insert(id.to_string(), made.clone());
+        let at = w.above.len();
+        w.above.push(id.to_string());
+        let outside = std::mem::replace(&mut w.cut, usize::MAX);
+        let made = self.expand(dir, id, w).map(Arc::new);
+        w.above.pop();
+        if w.cut >= at {
+            w.done.insert(id.to_string(), made.clone());
+            w.cut = outside;
+        } else {
+            // 在更外面的标签那里断开过：换个地方引用，结果可能不一样，不记
+            w.cut = w.cut.min(outside);
+        }
         made
     }
 
-    fn expand(&self, dir: &str, id: &str, above: &mut Vec<String>, done: &mut HashMap<String, Option<Arc<Vec<String>>>>) -> Option<Vec<String>> {
+    fn expand(&self, dir: &str, id: &str, w: &mut Walk) -> Option<Vec<String>> {
         let (ns, path) = id.split_once(':')?;
         let file = format!("data/{ns}/tags/{dir}/{path}.json");
         let mut found = false;
@@ -371,7 +392,7 @@ impl Loot {
         }
         let (mut out, mut have) = (Vec::new(), HashSet::new());
         for e in entries {
-            let members = if e.tag { self.collect(dir, &e.id, above, done) } else { (!self.missing(dir, &e.id)).then(|| Arc::new(vec![e.id.clone()])) };
+            let members = if e.tag { self.collect(dir, &e.id, w) } else { (!self.missing(dir, &e.id)).then(|| Arc::new(vec![e.id.clone()])) };
             match members {
                 Some(l) => out.extend(l.iter().filter(|m| have.insert((*m).clone())).cloned()),
                 None if e.required && dir == ENCHANTMENT && self.official() => {
