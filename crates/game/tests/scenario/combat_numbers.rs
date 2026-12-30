@@ -204,7 +204,7 @@ fn 站着打的击退() {
     near_vec(p.vel(cow), DVec3::new(0.0, 0.4, 0.4));
 }
 
-// 现在是一下 0.9，往上最多 0.4。任务 2.3 改成 26.3 的分两下，这里的期望跟着改
+// 分两下：受伤自带的 0.4，再沿朝向 0.5，中间速度减半：0.4 / 2 + 0.5；往上最多 0.4（`Player.causeExtraKnockback`）
 #[test]
 fn 疾跑打的击退() {
     let mut p = Play::armed("diamond_sword", FULL);
@@ -213,14 +213,14 @@ fn 疾跑打的击退() {
     p.g.player.delta = DVec3::new(0.0, 0.0, 0.2);
     p.attack(cow);
     assert_eq!(p.lost(cow), 7.0, "前提：打中了，不算暴击");
-    near_vec(p.vel(cow), DVec3::new(0.0, 0.4, 0.9));
+    near_vec(p.vel(cow), DVec3::new(0.0, 0.4, 0.7));
     assert!(!p.g.player.sprinting, "自己不再疾跑");
     near_vec(p.g.player.delta, DVec3::new(0.0, 0.0, 0.12));
 }
 
 // ---------------- 横扫 ----------------
 
-// 旁边的掉 1 点，从玩家那边推开 0.4；够不着的没事
+// 旁边的掉 1 点，从玩家那边推开 0.4，速度减半，再沿朝向（+z）推 0.4（`Player.doSweepAttack`）；够不着的没事
 #[test]
 fn 横扫() {
     let mut p = Play::armed("diamond_sword", FULL);
@@ -228,20 +228,20 @@ fn 横扫() {
     p.attack(cow);
     assert_eq!([cow, beside, far].map(|id| p.lost(id)), [7.0, 1.0, 0.0]);
     let away = (BESIDE - FEET).normalize() * 0.4;
-    near_vec(p.vel(beside), away.with_y(0.4));
+    near_vec(p.vel(beside), away * 0.5 + DVec3::new(0.0, 0.4, 0.4));
     assert_eq!(p.vel(far), DVec3::ZERO);
 }
 
-// 蓄力 10 刻是 0.84，不横扫；11 刻是 0.92，横扫。现在固定 1 点，任务 2.3 改成乘蓄力以后是 0.92 那一档变
+// 蓄力 10 刻是 0.84，不横扫；11 刻是 0.92，横扫。旁边的是 1 × 蓄力
 #[test]
 fn 横扫要蓄力过九成() {
     // 正中的：7 × (0.2 + k² × 0.8)
-    for (charge, main, side) in [(10, 5.35136, 0.0), (11, 6.13984, 1.0)] {
+    for (charge, main, side) in [(10, 5.35136, 0.0), (11, 6.13984, 0.92)] {
         let mut p = Play::armed("diamond_sword", charge);
         let (cow, beside) = (p.cow(AHEAD), p.cow(BESIDE));
         p.attack(cow);
         near(p.lost(cow), main);
-        assert_eq!(p.lost(beside), side, "蓄了 {charge} 刻");
+        near(p.lost(beside), side);
     }
 }
 

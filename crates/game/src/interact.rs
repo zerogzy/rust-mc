@@ -166,6 +166,9 @@ impl Eating {
 pub(crate) const SWEEP: DVec3 = DVec3::new(1.0, 0.25, 1.0);
 
 /// 打出去的一下。
+/// 受伤自带的击退（`LivingEntity.dealDefaultKnockback`）；横扫沿朝向补的也是这么多。
+const KNOCK: f64 = 0.4;
+
 /// 手里那件上的附魔。
 fn arms(tool: Option<Stack>, all: &Enchantments) -> Vec<Held> {
     tool.map_or_else(Vec::new, |t| on_item(&t, all, EquipmentSlot::MainHand))
@@ -191,8 +194,6 @@ pub(crate) struct Blow {
     /// 折算蓄力之前的伤害、蓄了几成力：附魔加的单独算。
     raw: f32,
     charge: f32,
-    /// 打退多少。
-    pub knock: f64,
     strong: bool,
     dash: bool,
     pub crit: bool,
@@ -208,13 +209,10 @@ impl Blow {
         self.charge * (change(weapon, Value::Damage, this, &src, &mut || p.vitals.rand(), self.raw) - self.raw)
     }
 
-    /// 附魔多加的击退（`LivingEntity.getKnockback`）。
+    /// 受伤自带的一下之外，再沿玩家的朝向推多少（`LivingEntity.getKnockback`，疾跑多 0.5）。
     pub fn push(&self, weapon: &[Held], this: Being, p: &mut Player) -> f64 {
-        if weapon.is_empty() {
-            return 0.0;
-        }
         let (src, own) = (Source::melee(Cause::PlayerAttack, Being::player(p)), p.vitals.attribute(attribute::ATTACK_KNOCKBACK, 0.0, 1.0).unwrap_or(0.0) as f32);
-        ((change(weapon, Value::Knockback, this, &src, &mut || p.vitals.rand(), own) - own) / 2.0) as f64
+        (change(weapon, Value::Knockback, this, &src, &mut || p.vitals.rand(), own) / 2.0 + if self.dash { 0.5 } else { 0.0 }) as f64
     }
 
     /// 横扫带到的那些各受多少（`Player.doSweepAttack`）。
@@ -222,7 +220,7 @@ impl Blow {
         let ratio = p.vitals.attribute(attribute::SWEEPING_DAMAGE_RATIO, 0.0, 1.0).unwrap_or(0.0) as f32;
         let base = 1.0 + ratio * self.damage;
         let src = Source::melee(Cause::PlayerAttack, Being::player(p));
-        change(weapon, Value::Damage, this, &src, &mut || p.vitals.rand(), base)
+        change(weapon, Value::Damage, this, &src, &mut || p.vitals.rand(), base) * self.charge
     }
 
     pub fn sweeps(&self, p: &Player, name: &str) -> bool {
@@ -719,7 +717,7 @@ impl Interact {
         let o = &b.mobs.list[i];
         let (id, at, this, worn) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o));
         let damage = blow.damage + blow.magic(&weapon, this, p);
-        if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), blow.knock) {
+        if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), KNOCK) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
@@ -755,9 +753,7 @@ impl Interact {
         let damage = own.attribute(attribute::Attribute::AttackDamage, (damage - 1.0 + bonus) as f64, 1.0).map_or((damage + bonus).max(0.0), |v| v as f32);
         let raw = damage;
         let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
-        // attack_knockback：每点多退 0.5（causeExtraKnockback）
-        let knock = if dash { 0.9 } else { 0.4 } + 0.5 * own.attribute(attribute::ATTACK_KNOCKBACK, 0.0, 1.0).unwrap_or(0.0);
-        Blow { damage, raw, charge: k, knock, strong, dash, crit }
+        Blow { damage, raw, charge: k, strong, dash, crit }
     }
 
     /// 横扫带到的动物。`at` = 正中那一个的身体，`id` 是它的编号。
@@ -772,7 +768,8 @@ impl Interact {
             if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
                 let (id, worn, this) = (o.id, b.mobs.worn(o), Being::mob(o));
                 let damage = blow.swept(&weapon, this, p);
-                if b.mobs.hurt(&Sight(w), j, damage, b.env.who, Some(p.pos), 0.4) {
+                if b.mobs.hurt(&Sight(w), j, damage, b.env.who, Some(p.pos), KNOCK) {
+                    b.mobs.push_back(j, KNOCK, ahead(p));
                     struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &worn, &acts);
                 }
             }
@@ -794,12 +791,6 @@ impl Interact {
         let (tool, sweep) = (inv.selected_stack(), blow.sweeps(p, name));
         if dash {
             p.sound("entity.player.attack.knockback", 1.0, 1.0, 0.0);
-        }
-        // 附魔的那一下已经慢过了，一次攻击只慢一次
-        if dash && p.sprinting {
-            p.sprinting = false;
-            p.delta.x *= 0.6;
-            p.delta.z *= 0.6;
         }
         p.sound(match (crit, sweep, strong) {
             (true, ..) => "entity.player.attack.crit",
@@ -1685,7 +1676,7 @@ impl crate::Game {
         let victim = self.body_of(id).unwrap();
         let (at, this) = (victim.bbox(), Being::player(victim));
         let damage = blow.damage + blow.magic(&weapon, this, &mut self.player);
-        if self.hit_player(id, w, damage, blow.knock) {
+        if self.hit_player(id, w, damage) {
             let push = blow.push(&weapon, this, &mut self.player);
             self.hands_on.push_off(&mut self.player, push);
             let dir = ahead(&self.player);
@@ -1711,9 +1702,9 @@ impl crate::Game {
     }
 
     /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
-    fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
+    fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32) -> bool {
         let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
-        rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, knock)
+        rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, KNOCK)
     }
 
     /// 横扫带到旁边的玩家（Player.sweepAttack）。
@@ -1724,7 +1715,11 @@ impl crate::Game {
         for id in hit {
             let this = Being::player(self.body_of(id).unwrap());
             let damage = s.blow.swept(&weapon, this, &mut self.player);
-            if self.hit_player(id, w, damage, 0.4) {
+            if self.hit_player(id, w, damage) {
+                let dir = ahead(&self.player);
+                if let Some(p) = self.body_of_mut(id) {
+                    crate::tick::push_back(p, dir, KNOCK);
+                }
                 self.after_blow(id, w, s.tool);
             }
         }
