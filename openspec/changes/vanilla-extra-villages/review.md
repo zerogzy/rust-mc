@@ -67,6 +67,33 @@
 
 稳定性能审查写"数据和收列在同一刻里载入，在存盘之前"，没看到两刻之间那条路；以功能审查的为准，照代码核对过。
 
+## 统一审查第 2 轮（`c7f9afd08..5a87cb843`）
+
+一个只读子代理，功能和稳定性能一起审。没有必须改的，也没有要改实现的，照规则不再送下一轮。单人和专用服务端存盘、卸列、退出的每条路都跟过，
+收列以后数据都已经载入。
+
+| 意见（都是可选） | 采纳 | 处理 |
+|---|---|---|
+| 新测试的注释写的是旧的场景名 | 是 | 改注释 |
+| 没有记下新测试在没修时会失败 | 是 | 见下面「变异检查」，审查开始以后跑完的 |
+| 邻居在别的区块里那一支没有直接的测试 | 是 | 加测试 |
+| `waterlogged_from_existing_neighbour` 可能超过 2 秒，没有注释说明 | 是 | 减少工作或者加注释 |
+
+## 变异检查
+
+场景测试没有在"没有实现"的提交上跑过（任务 1.3 原来的验证），用变异检查代替：在 `5a87cb843` 上改坏，推丢弃分支由 CI 跑，
+失败的正好是该失败的，两个 job 里别的测试都通过。
+
+| 改坏的地方 | 失败的测试 | CI |
+|---|---|---|
+| 地物片和模板不交错（`featured` 总是假） | `jar_village_blocks_match_vanilla`、`jar_village_loot_seeds_match_vanilla`、`jar_village_loot_seeds_with_features_match_vanilla` | 52691940985 |
+| `Level::again` 不载入数据 | `暂停时生成的箱子存盘再开` | 同上（两处在不同的 crate，失败的测试不重叠） |
+| 灌上水不灭火 | `waterlogging_puts_out_fire`（"放进原有的水里"） | 52692020874 |
+| 模板自己写的水也算 | `own_water_does_not_waterlog`（"上面的水是模板自己写的，不算"） | 同上（各自的断言） |
+| 不往旁边灌水 | `waterlogged_from_existing_neighbour`、`waterlogged_through_another_fence`、`own_water_does_not_waterlog`、`waterlogging_puts_out_fire` | 52692070032 |
+
+没做变异的：点名启用、僵尸村庄、箱子第一次打开这几个，断言直接比启用的清单、方块和战利品，没有另外改坏了试。
+
 ## 截图：原版该显示什么（拍之前写）
 
 从官方 26.3 jar 的 `data/minecraft/structure/village/` 数出来的，不凭印象。僵尸化只换房子、中心和路的模板，地形一样。
