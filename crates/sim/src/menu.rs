@@ -49,7 +49,14 @@ pub struct MenuSlot {
     pub max: Option<u8>,
     /// 拿不拿得走（`Slot.mayPickup`）；假的只能看。
     pub may_pickup: bool,
+    /// 玩家从这一格拿走东西以后（`Slot.onTake`）。
+    pub on_take: Option<TakeFn>,
+    /// 空着时画的精灵（`Slot.getNoItemIcon`），比如 `minecraft:container/slot/potion`。只对容器格子起作用。
+    pub no_item_icon: Option<&'static str>,
 }
+
+/// 「拿走时」的回调：正在处理的那个玩家拿走了什么、几个。漏斗抽走的不算。
+pub type TakeFn = fn(&mut crate::level::Level, &Stack);
 
 impl MenuSlot {
     /// 容器第 `index` 格，画在 (x, y)。
@@ -73,7 +80,7 @@ impl MenuSlot {
     }
 
     fn of(at: SlotAt, x: i16, y: i16) -> Self {
-        Self { at, x, y, may_place: None, can_place_item: None, max: None, may_pickup: true }
+        Self { at, x, y, may_place: None, can_place_item: None, max: None, may_pickup: true, on_take: None, no_item_icon: None }
     }
 
     /// 只收 `f` 说行的（`Slot.mayPlace`）。
@@ -93,6 +100,18 @@ impl MenuSlot {
         Self { may_place: Some(|_| false), may_pickup: false, ..self }
     }
 
+    /// 玩家拿走东西以后调 `f`（`Slot.onTake`）。只对容器格子起作用。
+    pub fn on_take(mut self, f: TakeFn) -> Self {
+        self.on_take = Some(f);
+        self
+    }
+
+    /// 空着时画精灵 `sprite`（`Slot.getNoItemIcon`）。
+    pub fn no_item_icon(mut self, sprite: &'static str) -> Self {
+        self.no_item_icon = Some(sprite);
+        self
+    }
+
     /// 每格最多 `n` 个（`Slot.getMaxStackSize`）。
     pub fn max_stack_size(mut self, n: u8) -> Self {
         self.max = Some(n);
@@ -107,11 +126,18 @@ pub struct MoveTo {
     pub start: usize,
     pub end: usize,
     pub reverse: bool,
+    /// 这一段搬动了就结束，不再搬剩下的（`quickMoveStack` 搬动以后就返回 `EMPTY` 的）。
+    pub stop: bool,
 }
 
 impl MoveTo {
     pub fn new(start: usize, end: usize, reverse: bool) -> Self {
-        Self { start, end, reverse }
+        Self { start, end, reverse, stop: false }
+    }
+
+    /// 见 [`Self::stop`]。
+    pub fn then_stop(self) -> Self {
+        Self { stop: true, ..self }
     }
 }
 

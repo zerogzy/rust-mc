@@ -796,8 +796,8 @@ impl Screen {
     }
 
     /// 能不能往这一格放（Slot.mayPlace）。
-    fn may_place(&self, r: SlotRef, id: BlockId) -> bool {
-        self.c.may_place(r, id)
+    fn may_place(&self, r: SlotRef, s: &Stack) -> bool {
+        self.c.may_place(r, s)
     }
 
     /// 一格的中心（界面像素），试玩时照它点。
@@ -1516,6 +1516,10 @@ impl Screen {
                     {
                         side.render_slot_icon(&mut super::modgfx::ModGfx::new(gui, cv), &inv.extra, k, px as i32, py as i32);
                     }
+                    if let Some(n) = self.mod_slot_icon(r) {
+                        use modapi::client::GuiGraphics;
+                        super::modgfx::ModGfx::new(gui, cv).blit_sprite(n, px as i32, py as i32, 16, 16, 0xFFFF_FFFF);
+                    }
                     if let Some(n) = icon
                         && let Some(rr) = gui.sprite(n)
                     {
@@ -2002,8 +2006,8 @@ impl Screen {
         self.slots.get(i).map_or(0, |r| self.max_for(r.0, s))
     }
 
-    pub(super) fn slot_may_place(&self, i: usize, id: BlockId) -> bool {
-        self.slots.get(i).is_some_and(|s| self.may_place(s.0, id))
+    pub(super) fn slot_may_place(&self, i: usize, s: &Stack) -> bool {
+        self.slots.get(i).is_some_and(|r| self.may_place(r.0, s))
     }
 
     /// 模组不该碰的格子：创造模式的物品网格、摧毁格；还有原版没有的只看不能拿的格子（合成器的结果、

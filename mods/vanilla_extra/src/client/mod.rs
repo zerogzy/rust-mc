@@ -5,6 +5,7 @@ pub mod arrow;
 pub mod banner;
 pub mod bat;
 pub mod bow;
+pub mod brewing;
 pub mod cartography;
 pub mod creeper;
 pub mod enderman;
