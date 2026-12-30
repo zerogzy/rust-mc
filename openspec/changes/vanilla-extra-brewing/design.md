@@ -44,9 +44,9 @@
 
 ## D6 界面
 
-`MenuScreen::painted`：背景 `textures/gui/container/brewing_stand.png`，标题居中。燃料条 (60, 44) 18×4，长度 `clamp(ceil(18 × fuel / total_fuel), 0, 18)`；进度 (97, 16) 9×28，从上往下；气泡 (63, 14) 12×29，长度按 `BUBBLELENGTHS[brew_time / 2 % 7]`，从下往上。瓶子格空着画 `container/slot/potion`、燃料格空着画 `container/slot/brewing_fuel`。
+背景 `textures/gui/container/brewing_stand.png` 和标题由引擎画（起过名字的酿造台显示自己的名字），`MenuScreen::centered_title` 让标题居中；其余的在 `extract_labels` 里画。燃料条 (60, 44) 18×4，长度 `clamp(ceil(18 × fuel / total_fuel), 0, 18)`；进度 (97, 16) 9×28，从上往下；气泡 (63, 14) 12×29，长度按 `BUBBLELENGTHS[brew_time / 2 % 7]`，从下往上。瓶子格空着画 `container/slot/potion`、燃料格空着画 `container/slot/brewing_fuel`（新加的 `MenuSlot::no_item_icon`，`Slot.getNoItemIcon`）。
 
-两个客户端开着同一个酿造台时看到的一样：数据是方块实体的，每刻变就发。只有开着界面的人收得到这份数据；瓶子的样子走方块状态，谁都看得见。
+两个客户端开着同一个酿造台时看到的一样：数据是方块实体的，每刻变就发。没人开着界面时不发；有人开着时，附近没开界面的客户端也收得到进度和燃料的数（格子里有什么不发），引擎的方块实体同步不分人；瓶子的样子走方块状态，谁都看得见。
 
 ## D7 地狱疣
 
