@@ -35,6 +35,7 @@ pub fn item_tag(s: &Stack, tag: &str) -> bool {
 pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
+pub use world::blocks::ITEM_BASE;
 pub use world::{AIR, BlockId, id_of};
 pub use sim::vitals::{Food, food, is_food};
 
@@ -167,6 +168,7 @@ pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTy
 /// 原版的 `Brain`：记忆、感应器、行为、活动、作息（design.md D6～D8），登记用 `EntityClass::brain`。
 /// 单独一个模块：这里的 `Brain`、`WalkTarget` 和上面引擎自己的重名。
 pub use sim::mob::brain_ai as brain;
+pub use sim::trading;
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;

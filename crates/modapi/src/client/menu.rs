@@ -32,6 +32,16 @@ pub trait MenuPainter: Send + Sync {
     fn mouse_clicked(&self, _mouse: (i32, i32), _button: u8) -> MenuClick {
         MenuClick::Pass
     }
+    /// 按着键挪动鼠标；返回自己用掉了没有（用掉了就不拖着分东西）。默认不管。
+    fn mouse_dragged(&self, _mouse: (i32, i32)) -> bool {
+        false
+    }
+    /// 鼠标松开。
+    fn mouse_released(&self) {}
+    /// 滚轮，`dy` 往上是正的；返回自己用掉了没有。默认不管。
+    fn mouse_scrolled(&self, _mouse: (i32, i32), _dy: f32) -> bool {
+        false
+    }
     /// 界面里的输入框正在打字时在哪（x、y、宽、高，界面缩放以后的像素）：打出来的字不当快捷键用，输入法的候选框摆在旁边。
     /// 键和字从 `KeyPressedPre`、`CharTypedPre` 收。默认没有。
     fn typing(&self) -> Option<[i32; 4]> {
@@ -63,6 +73,8 @@ pub struct EntityMenuView<'a> {
     /// 原料格里的东西。
     pub inputs: &'a [Slot],
     pub result: Slot,
+    /// 界面的标题（规则给的，已经是现在的语言）。
+    pub title: &'a str,
     pub left: i32,
     pub top: i32,
 }

@@ -113,6 +113,8 @@ pub struct BlockProps {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+    /// 传不传红石信号（`isRedstoneConductor`）；默认是碰撞箱整格的传。
+    pub redstone_conductor: bool,
     /// 发光等级，每个状态一样（26.3 `lightLevel` 按状态给的写法，模组要用时再加）。
     pub light: u8,
     /// 模组的类继承的原版类链（`StainedGlassPaneBlock>IronBarsBlock>…`），接在 `ModBlock` 后面；空的是直接继承 `Block`。
@@ -145,6 +147,7 @@ impl Default for BlockProps {
             friction: 0.6,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            redstone_conductor: true,
             light: 0,
             extends: "",
             engine: false,
@@ -275,6 +278,12 @@ impl BlockProps {
 
     pub fn jump_factor(mut self, f: f32) -> Self {
         self.jump_factor = f;
+        self
+    }
+
+    /// `isRedstoneConductor(Blocks::never)`。
+    pub fn not_redstone_conductor(mut self) -> Self {
+        self.redstone_conductor = false;
         self
     }
 
@@ -741,7 +750,10 @@ impl Builder {
             let solid = is_full(occlusion);
             if collision_full {
                 // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
-                flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
+                flags |= flag::COLLISION_FULL | flag::SHADE;
+                if props.redstone_conductor {
+                    flags |= flag::CONDUCTOR;
+                }
             }
             if solid {
                 flags |= flag::SOLID_RENDER;

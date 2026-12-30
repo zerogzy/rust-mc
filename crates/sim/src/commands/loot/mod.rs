@@ -12,6 +12,7 @@ mod item;
 mod number;
 mod predicate;
 pub(crate) mod read;
+mod trade;
 
 pub(super) use arg::SlotsArg;
 pub(super) use cond::{Cond, Who, fits};
@@ -57,10 +58,24 @@ pub(crate) enum Kind {
     Enchantment,
     /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
     Advancement,
+    /// 一笔交易、一级里有哪些交易（变更 vanilla-extra-villager-mob）。
+    Trade,
+    TradeSet,
 }
 
 impl Kind {
-    const ALL: [Kind; 8] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement];
+    const ALL: [Kind; 10] = [
+        Kind::Table,
+        Kind::Predicate,
+        Kind::Modifier,
+        Kind::Slots,
+        Kind::Int,
+        Kind::Float,
+        Kind::Enchantment,
+        Kind::Advancement,
+        Kind::Trade,
+        Kind::TradeSet,
+    ];
 
     /// 数据包里的目录，也是注册表的名字。
     pub fn dir(self) -> &'static str {
@@ -73,6 +88,8 @@ impl Kind {
             Kind::Float => "context_float_provider",
             Kind::Enchantment => "enchantment",
             Kind::Advancement => "advancement",
+            Kind::Trade => "villager_trade",
+            Kind::TradeSet => "trade_set",
         }
     }
 }
@@ -88,6 +105,8 @@ pub(crate) enum Made {
     Float(number::Float),
     Enchantment(Arc<Enchantment>),
     Advancement(Arc<Advancement>),
+    Trade(Arc<trade::VillagerTrade>),
+    TradeSet(Arc<trade::TradeSet>),
 }
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
@@ -587,6 +606,8 @@ pub(crate) struct Params {
     /// `ENCHANTMENT_ACTIVE`
     pub active: Option<bool>,
     pub luck: f32,
+    /// `ADDITIONAL_COST_COMPONENT_ALLOWED`：正在掷交易，附魔函数要把附加价记在物品上。
+    pub trade: bool,
 }
 
 /// `LootContext`

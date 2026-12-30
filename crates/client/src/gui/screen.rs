@@ -1146,6 +1146,9 @@ impl Screen {
                 return;
             }
         }
+        if self.mod_menu_dragged(mx, my) {
+            return;
+        }
         if self.scrolling {
             self.drag_scroll(my);
             return;
@@ -1162,6 +1165,7 @@ impl Screen {
             self.skip_release = false;
             return;
         }
+        self.mod_menu_released();
         if self.scrolling {
             self.scrolling = false;
             return;
@@ -1260,7 +1264,10 @@ impl Screen {
 
     /// 滚轮；返回界面自己用掉了没有（照 `Screen.mouseScrolled` 的返回值，mod-client-ui D5：面板、切石机配方列表、
     /// 创造模式物品网格能滚的算用掉）。
-    pub fn wheel(&mut self, _mx: f32, _my: f32, dy: f32) -> bool {
+    pub fn wheel(&mut self, mx: f32, my: f32, dy: f32) -> bool {
+        if self.mod_menu_scrolled(mx, my, dy) {
+            return true;
+        }
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             p.wheel(dy, &mut todo);

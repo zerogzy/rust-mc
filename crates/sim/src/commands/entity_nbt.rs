@@ -45,7 +45,8 @@ fn byte(v: bool) -> Tag {
     Tag::Byte(v as i8)
 }
 
-/// 模组字段的值写成 NBT；读的时候照现在这个值的类型认（NBT 的 `1b` 既是真也是 1）。对象一项一项地认，数组没有。
+/// 模组字段的值写成 NBT；读的时候照现在这个值的类型认（NBT 的 `1b` 既是真也是 1）。对象、数组一项一项地认。
+/// 正好四个整数的数组是 UUID（`UUIDUtil.CODEC`），写成 `[I; …]`。
 fn field_tag(v: &Value) -> Option<Tag> {
     Some(match v {
         Value::Bool(b) => byte(*b),
@@ -55,7 +56,11 @@ fn field_tag(v: &Value) -> Option<Tag> {
         },
         Value::String(s) => Tag::String(s.clone()),
         Value::Object(o) => Tag::Compound(o.iter().filter_map(|(k, v)| Some((k.clone(), field_tag(v)?))).collect()),
-        _ => return None,
+        Value::Array(l) => match l.iter().map(|v| v.as_i64().and_then(|n| i32::try_from(n).ok())).collect::<Option<Vec<i32>>>() {
+            Some(id) if id.len() == 4 => Tag::IntArray(id),
+            _ => Tag::List(l.iter().filter_map(field_tag).collect()),
+        },
+        Value::Null => return None,
     })
 }
 
@@ -70,8 +75,15 @@ fn field_value(like: &Value, t: &Tag) -> Option<Value> {
             let c = t.as_compound()?;
             Some(Value::Object(c.iter().filter_map(|(k, t)| Some((k.clone(), o.get(k).map_or_else(|| plain_value(t), |v| field_value(v, t))?))).collect()))
         }
-        _ => None,
+        // 每一项都照现在的头一项认
+        Value::Array(l) => elements(t, |t| l.first().map_or_else(|| plain_value(t), |v| field_value(v, t))),
+        Value::Null => None,
     }
+}
+
+/// 列表、数组的每一项；认不出的跳过。
+fn elements(t: &Tag, f: impl Fn(&Tag) -> Option<Value>) -> Option<Value> {
+    Some(Value::Array((0..t.collection_len()?).filter_map(|i| f(&t.element(i)?)).collect()))
 }
 
 /// 现在没存着、不知道该是什么类型的项（空着手的末影人没有 `carriedBlockState`）：照 NBT 自己的类型，数字就是数字。
@@ -80,6 +92,7 @@ fn plain_value(t: &Tag) -> Option<Value> {
         Tag::Compound(c) => Value::Object(c.iter().filter_map(|(k, t)| Some((k.clone(), plain_value(t)?))).collect()),
         Tag::String(s) => Value::from(s.as_str()),
         Tag::Float(_) | Tag::Double(_) => Value::from(t.as_f64()?),
+        Tag::List(_) | Tag::ByteArray(_) | Tag::IntArray(_) | Tag::LongArray(_) => elements(t, plain_value)?,
         _ => Value::from(t.as_f64()? as i64),
     })
 }
@@ -589,4 +602,24 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
 pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> crate::text::Text {
     let thing = super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)).filter(|id| !id.is_player());
     thing.or_else(|| cmds.named(name)).map_or_else(|| name.into(), |id| entity::display_name(cmds, host, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// 模组字段里的列表写得出去、读得回来；空列表、现在没有的也照 NBT 的样子读。
+    #[test]
+    fn field_lists() {
+        let v = json!([{ "Target": [1, -2, 3, 4], "Type": "trading", "Value": 2 }]);
+        let t = field_tag(&v).unwrap();
+        let Tag::List(l) = &t else { panic!("应是列表：{t:?}") };
+        assert_eq!(l[0].as_compound().unwrap()["Target"], Tag::IntArray(vec![1, -2, 3, 4]));
+        for like in [v.clone(), json!([])] {
+            assert_eq!(field_value(&like, &t), Some(v.clone()), "照着 {like} 读");
+        }
+        assert_eq!(plain_value(&t), Some(v));
+        assert_eq!(field_value(&json!([]), &Tag::Int(1)), None, "不是列表的不认");
+    }
 }

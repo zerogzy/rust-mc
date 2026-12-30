@@ -115,6 +115,22 @@ impl Screen {
         self.painter().map_or(MenuClick::Pass, |p| p.mouse_clicked((mx as i32, my as i32), button))
     }
 
+    /// 按着键挪动鼠标，自己画的界面用掉了没有。
+    pub(super) fn mod_menu_dragged(&self, mx: f32, my: f32) -> bool {
+        self.painter().is_some_and(|p| p.mouse_dragged((mx as i32, my as i32)))
+    }
+
+    pub(super) fn mod_menu_released(&self) {
+        if let Some(p) = self.painter() {
+            p.mouse_released();
+        }
+    }
+
+    /// 滚轮，自己画的界面用掉了没有。
+    pub(super) fn mod_menu_scrolled(&self, mx: f32, my: f32, dy: f32) -> bool {
+        self.painter().is_some_and(|p| p.mouse_scrolled((mx as i32, my as i32), dy))
+    }
+
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的：规则给的标题（纯文字的发过来在 `title` 里），没有就是
     /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
@@ -170,7 +186,8 @@ impl Screen {
             }
             if let Some(Menu::Entity(entity, _)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];
-                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
+                let title = self.mod_menu_title(gui);
+                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result, title: &title, left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);

@@ -51,6 +51,11 @@ impl Mobs {
             m.set(flag::KEEP, keep || m.has(flag::KEEP));
             let (v, c) = (m.variant, m.color);
             self.spawn(kind, pos, true, false);
+            if let Some(f) = super::types::get(kind).and_then(|t| t.builder.class.egg_offspring) {
+                let mut b = self.list.pop().unwrap();
+                f(&self.list[i].clone(), &mut b, &mut |n| self.n(n.max(1) as u32) as i32);
+                self.list.push(b);
+            }
             let b = self.list.last_mut().unwrap();
             (b.variant, b.color) = (v, c);
             b.set(flag::KEEP, keep);

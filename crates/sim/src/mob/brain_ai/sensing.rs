@@ -164,3 +164,19 @@ impl Sensor for HurtBySensor {
         }
     }
 }
+
+/// `NearestItemSensor`：地上最近的、想要的（`wantsToPickUp`）、看得见的。
+pub struct NearestItemSensor;
+
+impl Sensor for NearestItemSensor {
+    fn requires(&self) -> Vec<MemoryKey> {
+        vec![mem::NEAREST_VISIBLE_WANTED_ITEM.key()]
+    }
+    fn do_tick(&mut self, c: &mut GoalCtx) {
+        let me = c.position();
+        let near = c.ground_items(32.0, 16.0).into_iter().filter(|i| c.wants_to_pick_up(&i.stack)).filter(|i| i.pos.distance_squared(me) < 32.0 * 32.0);
+        // 眼睛的高度：碰箱 0.25 高的 0.85
+        let found = near.into_iter().find(|i| c.sees_point(i.pos + DVec3::Y * 0.2125)).map(|i| i.id);
+        c.brain_mut().set_memory_opt(&mem::NEAREST_VISIBLE_WANTED_ITEM, found);
+    }
+}

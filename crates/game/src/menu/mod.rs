@@ -906,8 +906,13 @@ impl Container {
                 if left.count == o.count {
                     return;
                 }
+                let n = self.inputs();
+                if let (Some(Menu::Entity(..)), Some(rule)) = (self.menu, &mut self.rule.0) {
+                    rule.result_moved(&inv.craft[..n]);
+                }
                 self.take_result(inv);
-                if left.count > 0 {
+                // 交易的结果格当场又算一次，放不下的那几个就没了（`MerchantMenu.quickMoveStack`）
+                if left.count > 0 && !matches!(self.menu, Some(Menu::Entity(..))) {
                     self.fx.push(Fx::Throw(left));
                 }
             }
@@ -988,8 +993,14 @@ impl Container {
             return;
         }
         if r == SlotRef::Result {
-            if let Some(o) = self.take_result(inv) {
+            // Ctrl+Q：结果还是同一种就一直做下去（`AbstractContainerMenu.doClick` 的 THROW）
+            let mut first: Slot = None;
+            while let Some(o) = self.take_result(inv) {
                 self.fx.push(Fx::Throw(o));
+                let first = first.get_or_insert(o);
+                if !all || self.result.is_none_or(|r| r.id != first.id) {
+                    break;
+                }
             }
             return;
         }

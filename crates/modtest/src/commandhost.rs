@@ -20,7 +20,7 @@ use world::BlockId;
 pub struct CommandGame {
     pub commands: Commands,
     pub host: TestHost,
-    datapacks: PathBuf,
+    pub datapacks: PathBuf,
     _rules: RulesDir,
 }
 

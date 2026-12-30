@@ -40,7 +40,7 @@ fn one(name: &str, baby: bool) -> Mob {
 fn draw(herd: &mut Herd, m: &Mob) -> (gfx::MobFrame, Verts) {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
     let mut verts = Verts::default();
-    let f = herd.frame(&mut verts, std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0));
+    let f = herd.frame(&mut verts, std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0), |_| world::AIR);
     (f, verts)
 }
 
@@ -382,7 +382,7 @@ fn jar_slimes_and_bats_have_a_look() {
         let mut shape = |m: &Mob, clock: f32| {
             let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
             herd.clock = clock;
-            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0)), &models, 0)
+            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0), |_| world::AIR), &models, 0)
         };
         let mut moves = |m: &mut Mob, resting: bool| {
             m.data_mut::<vanilla_extra::bat::BatData>().expect("蝙蝠自己的字段").resting = resting;

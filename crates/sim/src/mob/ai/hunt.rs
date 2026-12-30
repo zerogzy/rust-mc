@@ -176,11 +176,22 @@ impl GoalCtx<'_> {
 
     /// `LandRandomPos.getPos`：先随机挑，在实心里的往上挪到出来，不要水里的；取落脚点最好的。
     pub fn land_random_pos(&mut self, horizontal: i32, vertical: i32) -> Option<DVec3> {
+        self.land_random_pos_with(horizontal, vertical, None, |c, p| c.walk_target_value(p))
+    }
+
+    /// 同上：`away` 给了时只往离开那一点的方向挑，`weight` 是落脚点有多好。
+    pub(super) fn land_random_pos_with(&mut self, horizontal: i32, vertical: i32, away: Option<DVec3>, weight: impl Fn(&Self, IVec3) -> f32) -> Option<DVec3> {
         let solid = |c: &Self, p: IVec3| !reg().collision(c.block(p)).is_empty();
         let mut best: Option<(f32, IVec3)> = None;
         for _ in 0..10 {
-            let d = [horizontal, vertical, horizontal].map(|n| (self.random_int(2 * n + 1) - n) as f64);
-            let mut p = (self.m.pos + DVec3::from_array(d)).floor().as_ivec3();
+            let d = match away {
+                None => DVec3::from_array([horizontal, vertical, horizontal].map(|n| (self.random_int(2 * n + 1) - n) as f64)),
+                Some(from) => match self.random_direction_away(horizontal, vertical, from) {
+                    Some(d) => d,
+                    None => continue,
+                },
+            };
+            let mut p = (self.m.pos + d).floor().as_ivec3();
             if !self.w.0.loaded(p.x >> 4, p.z >> 4) || !reg().state(self.block(p - IVec3::Y)).flag(block_flag::SOLID_RENDER) {
                 continue;
             }
@@ -191,7 +202,7 @@ impl GoalCtx<'_> {
             if reg().state(self.block(p)).fluid & fluid::WATER != 0 || !path::stands(&self.w, self.m.kind, p) {
                 continue;
             }
-            let v = self.walk_target_value(p);
+            let v = weight(self, p);
             if best.is_none_or(|b| v > b.0) {
                 best = Some((v, p));
             }

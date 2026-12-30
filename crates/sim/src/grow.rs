@@ -1136,7 +1136,7 @@ impl Edits<'_> {
     }
 
     /// 用成了的绿点和声音（`LevelEvent.PARTICLES_AND_SOUND_PLANT_GROWTH`）。
-    fn boosted(&mut self, p: IVec3) {
+    pub(crate) fn boosted(&mut self, p: IVec3) {
         self.lv.puff("happy", p.as_dvec3() + 0.5, glam::DVec3::splat(0.5), 15);
         self.lv.sound(p, "item.bone_meal.use", 1.0, 1.0);
     }
