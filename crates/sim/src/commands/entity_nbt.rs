@@ -543,7 +543,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
     // NBT 里写了 UUID 就用它
     let uuid = uuid_in(nbt);
     let id = match ty {
-        EType::Player => return Err(FAILED),
+        EType::Player | EType::Arrow => return Err(FAILED),
         EType::Mob(kind) => {
             let mut id = 0;
             host.with_mobs(&mut |mobs, v| {
