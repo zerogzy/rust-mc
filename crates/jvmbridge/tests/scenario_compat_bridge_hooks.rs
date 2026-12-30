@@ -548,7 +548,7 @@ fn step_on_ignores_non_finite_motion() {
 #[test]
 fn step_on_finds_the_supporting_block() {
     let (s, _g) = shared(MOD);
-    // 站在边上，中心在旁边的空气上面；站在一格半高的栅栏上
+    // 站在边上，中心在旁边的空气上面；站在一格半高的栅栏上（原版看 `minecraft:fences` 标签）
     for (name, at) in [("stepped", DVec3::new(-0.2, 1.0, 0.5)), ("stepped_fence", DVec3::new(0.5, 1.5, 0.5))] {
         let mut g = game(s);
         g.world.set(P, state(s, &own(name)));
