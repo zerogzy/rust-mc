@@ -1032,9 +1032,8 @@ impl Interact {
         }
         // Item.mineBlock：工具磨损
         if !creative
-            && reg().block(id).hardness != 0.0
             && let Some(t) = tool.filter(|t| t.durability() > 0)
-            && let n @ 1.. = sim::item::damage_per_block(&t)
+            && let n @ 1.. = sim::item::damage_per_block(&t, id)
         {
             let left = t.wear(n);
             if left.is_none() {

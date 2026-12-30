@@ -101,19 +101,19 @@ fn 开始挖以后每刻推进_满了就碎() {
     assert_eq!(g.inv.items[0].unwrap().damage, 1, "工具应磨损 1 点");
 }
 
-/// 挖掉一个方块掉几点耐久照 `Tool.damagePerBlock`：剑 2，没有这个组件的不掉。
+/// 挖掉一个方块掉几点耐久照 `Tool.damagePerBlock`：剑 2，没有这个组件的不掉。一碰就碎的只有剪刀掉。
 #[test]
 fn 挖方块掉几点耐久() {
-    for (name, want) in [("iron_pickaxe", 1), ("iron_sword", 2), ("shears", 1), ("elytra", 0)] {
+    // 泥土徒手也挖得快
+    for (name, dug, want) in [("iron_pickaxe", "dirt", 1), ("iron_sword", "dirt", 2), ("shears", "dirt", 1), ("elytra", "dirt", 0), ("iron_sword", "short_grass", 0), ("shears", "short_grass", 1)] {
         let (mut g, mut w) = (game(), Flat::default());
-        // 泥土，徒手也挖得快
-        w.apply(&[(FLOOR.to_array(), world::id_of("dirt").unwrap())]);
+        w.apply(&[(FLOOR.to_array(), world::id_of(dug).unwrap())]);
         g.inv.items[0] = Stack::named(name, 1);
         assert!(g.inv.items[0].is_some_and(|s| s.durability() > 0), "前提：{name} 有耐久");
         g.act(dig(PlayerAct::StartDestroyBlock), &mut w);
         (0..60).for_each(|_| if block(&w, FLOOR) != AIR { hands(&mut g, &mut w) });
-        assert_eq!(block(&w, FLOOR), AIR, "前提：{name} 挖掉了");
-        assert_eq!(g.inv.items[0].unwrap().damage, want, "{name}");
+        assert_eq!(block(&w, FLOOR), AIR, "前提：{name} 挖掉了 {dug}");
+        assert_eq!(g.inv.items[0].unwrap().damage, want, "{name} 挖 {dug}");
     }
 }
 
