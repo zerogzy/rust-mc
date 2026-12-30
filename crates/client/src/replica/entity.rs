@@ -288,15 +288,19 @@ impl Entities {
         &self.drops.of
     }
 
-    /// 药箭这一刻冒的（`Arrow.tick`、`handleEntityEvent`）：在哪、什么颜色、几个。
-    pub fn arrow_puffs(&mut self, mut f: impl FnMut(DVec3, u32, u32)) {
+    /// 箭走一刻自己的事：扎着的抖动少一刻；药箭这一刻冒的（`Arrow.tick`、`handleEntityEvent`）交给 `f`：在哪、什么颜色、几个。
+    pub fn tick_arrows(&mut self, mut f: impl FnMut(DVec3, u32, u32)) {
         self.spent.drain(..).for_each(|(p, c)| f(p, c, 20));
         for s in &mut self.shots.of {
-            let Some(a) = s.arrow.as_mut().filter(|a| a.color != -1) else { continue };
+            let Some(a) = s.arrow.as_mut() else { continue };
+            // 刚扎进去的那一刻不减
+            if !a.in_ground || a.ground > 0 {
+                a.shake = a.shake.saturating_sub(1);
+            }
             let n = if a.in_ground { (a.ground % 5 == 0) as u32 } else { 2 };
             a.ground = if a.in_ground { a.ground.wrapping_add(1) } else { 0 };
             // `custom_color` 没写最高 8 位的，粒子是全透明的
-            if n > 0 && a.color as u32 >> 24 != 0 {
+            if n > 0 && a.color != -1 && a.color as u32 >> 24 != 0 {
                 f(s.pos, a.color as u32, n);
             }
         }
@@ -592,6 +596,10 @@ impl Entities {
                 }
                 let (vel, stuck) = flight::read(v)?;
                 self.shots.of[i].vel = vel;
+                // 第一次见到时就扎着的不抖
+                if stuck != 0 && !self.shots.bodies[i].fresh && self.shots.of[i].arrow.is_some_and(|a| !a.in_ground) {
+                    self.shots.of[i].start_shake();
+                }
                 self.shots.of[i].stick(stuck != 0);
                 self.shots.states[i].on = true;
             }

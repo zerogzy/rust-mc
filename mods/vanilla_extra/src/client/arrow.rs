@@ -18,9 +18,11 @@ fn sheet(g: &mut dyn WorldGraphics, tex: WorldTexture, at: Mat4, corners: [Vec3;
     g.face(&WorldQuad { corners, uv, texture: Some(tex), color: [1.0; 4], light: Some(light), translucent: false });
 }
 
-pub fn draw(g: &mut dyn WorldGraphics, tex: WorldTexture, pose: Mat4, [x_rot, y_rot]: [f32; 2], light: Light) {
+pub fn draw(g: &mut dyn WorldGraphics, tex: WorldTexture, pose: Mat4, [x_rot, y_rot]: [f32; 2], shake: f32, light: Light) {
+    // ArrowModel.setupAnim
+    let quiver = if shake > 0.0 { -(shake * 3.0).sin() * shake } else { 0.0 };
     // mesh.transformed(pose -> pose.scaled(0.9))
-    let at = pose * Mat4::from_rotation_y((y_rot - 90.0) * RAD) * Mat4::from_rotation_z(x_rot * RAD) * Mat4::from_scale(Vec3::splat(0.9));
+    let at = pose * Mat4::from_rotation_y((y_rot - 90.0) * RAD) * Mat4::from_rotation_z((x_rot + quiver) * RAD) * Mat4::from_scale(Vec3::splat(0.9));
     let p = Vec3::new;
     // back：5×5 的尾羽，(0,0) 起，深 5 的片，西面的贴图在 (0, 5) 到 (5, 10)
     let back = at * Mat4::from_translation(p(-11.0, 0.0, 0.0) / 16.0) * Mat4::from_rotation_x(FRAC_PI_4) * Mat4::from_scale(Vec3::splat(0.8));
@@ -38,6 +40,6 @@ pub fn register(r: &mut Registrar) {
     // `TippableArrowRenderer`：颜色当有符号数比。算出来的颜色最高 8 位是满的，是负数，所以药箭射出去也是普通箭的样子；
     // 只有 `custom_color` 没写最高 8 位的才用另一张
     for item in [crate::items::ARROW, "minecraft:tipped_arrow"] {
-        r.register_thrown_item_renderer(item, move |g, c| draw(g, if c.color > 0 { tipped } else { tex }, c.pose, c.rot, c.light));
+        r.register_thrown_item_renderer(item, move |g, c| draw(g, if c.color > 0 { tipped } else { tex }, c.pose, c.rot, c.shake, c.light));
     }
 }

@@ -54,13 +54,14 @@ pub struct Arrow {
     pub stack: Stack,
     /// 药水的颜色（`ID_EFFECT_COLOR`，[`PotionContents::argb`]），没有药水是 −1。跟着 [`Self::set_stack`] 变；客户端的副本照发来的。
     pub color: i32,
-    /// 扎着几刻了（`inGroundTime`），冒粒子用；只有客户端的副本数它。
+    /// 扎着几刻了（`inGroundTime`），冒粒子、抖动用；只有客户端的副本数它。
     pub ground: u16,
     /// 射它的弓那时的样子（`firedFromWeapon`）：力量、冲击看它，之后手里换了什么不管。
     pub weapon: Slot,
     /// 还着火几刻。
     pub fire: i16,
-    shake: u8,
+    /// 刚扎进去还要抖几刻（`shakeTime`）；客户端的副本自己数。
+    pub shake: u8,
     /// 谁射的（生物或者玩家的编号，0 = 没有）。
     pub owner: u32,
     left_owner: bool,
@@ -153,6 +154,13 @@ impl Shot {
     pub fn arrow_replica(id: u32, pos: DVec3, item: BlockId, y_rot: f32, x_rot: f32) -> Shot {
         let arrow = Arrow { y_rot, y_rot_o: y_rot, x_rot, x_rot_o: x_rot, ..Arrow::new(DVec3::Z, 0.0, 0, item) };
         Shot { arrow: Some(arrow), ..Shot::replica(id, pos, item) }
+    }
+
+    /// 副本用：发来的说刚扎进去，自己还没算到（`onSyncedDataUpdated`）。
+    pub fn start_shake(&mut self) {
+        if let Some(a) = self.arrow.as_mut().filter(|a| a.shake == 0) {
+            a.shake = SHAKE;
+        }
     }
 
     /// 副本和预测用：照发来的扎着没有。

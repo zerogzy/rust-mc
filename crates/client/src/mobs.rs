@@ -202,8 +202,8 @@ pub fn shots(out: &mut crate::blockitem::Verts, hooks: &modapi::Hooks, list: &[s
         if let Some(f) = own.and_then(|o| o.get(stack.name())) {
             let turn = |a: f32, b: f32| a + ((b - a + 180.0).rem_euclid(360.0) - 180.0) * pt;
             let rot = s.arrow.as_ref().map_or([0.0; 2], |a| [turn(a.x_rot_o, a.x_rot), turn(a.y_rot_o, a.y_rot)]);
-            let color = s.arrow.as_ref().map_or(-1, |a| a.color);
-            let ctx = modapi::client::thrown::ThrownRenderCtx { item: stack, age: pt, pose: Mat4::from_translation((p - cam_pos).as_vec3()), rot, color, light: [a as f32 / 15.0, b as f32 / 15.0] };
+            let (color, shake) = s.arrow.as_ref().map_or((-1, 0.0), |a| (a.color, a.shake as f32 - pt));
+            let ctx = modapi::client::thrown::ThrownRenderCtx { item: stack, age: pt, pose: Mat4::from_translation((p - cam_pos).as_vec3()), rot, color, shake, light: [a as f32 / 15.0, b as f32 / 15.0] };
             f(&mut crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos }, &ctx);
             continue;
         }

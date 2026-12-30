@@ -12,7 +12,7 @@ use crate::thrown_potions::{field, heard, join_as, on_mob, tick};
 use crate::vanilla_extra::{self, finalized, game, scene};
 use game::access::edit as edit_world;
 use game::menu::{ContainerInput, SlotRef};
-use game::{Action, NoHost, PlayerAct, Show};
+use game::{Action, NoHost, PlayerAct, Pointed, Show};
 use glam::{DVec3, IVec3};
 use modtest::sim;
 use sim::alchemy::PotionContents;
@@ -20,7 +20,7 @@ use sim::attribute::Attribute;
 use sim::commands::Me;
 use sim::gamerules::{Difficulty, Rule};
 use sim::item::{Slot, Stack, title_id};
-use sim::mob::{Arrow, Kind, Pickup, Shot};
+use sim::mob::{Arrow, Kind, Pickup, Shot, flag};
 use sim::player::GameMode;
 use sim::rules::rules;
 use sim::uses::Menu;
@@ -781,6 +781,60 @@ fn a_dispenser_shoots_a_player() {
             assert_given(on_me(&g, "poison"), 112, 0);
         }
     }
+}
+
+/// 甲驯服的一只成年狼，站着。
+fn my_wolf(g: &mut game::Game, at: DVec3) -> u32 {
+    let (id, owner) = (g.mobs.spawn(Kind::Wolf, at, false, false), g.cmd.me.uuid);
+    let m = g.mobs.get_mut(id).unwrap();
+    m.set(flag::TAME | flag::KEEP, true);
+    m.owner = Some(owner);
+    m.health = m.max_hp();
+    assert!(g.mobs.owned_by(g.mobs.get(id).unwrap(), g.id), "前提：是甲的");
+    id
+}
+
+// tipped-arrows / 发射器射箭（射中玩家不算有人打他：`LivingEntity.resolveMobResponsibleForDamage` 只记活的凶手，
+// 主人原来的仇家还是仇家）。已经在打的狼本来就不换对手，所以再叫来一只，它得照旧账去打
+#[test]
+fn a_dispensed_arrow_does_not_distract_the_wolves() {
+    let (mut g, mut w) = field();
+    g.player.pos = FRONT_OF_IT;
+    let place = FRONT_OF_IT + DVec3::Z * 2.0;
+    let foe = g.mobs.spawn(Kind::Cow, place, false, false);
+    g.mobs.get_mut(foe).unwrap().health = 1000.0;
+    // 牛站在原地走一刻
+    let pinned = |g: &mut game::Game, w: &mut Flat| {
+        let m = g.mobs.get_mut(foe).expect("牛还在");
+        (m.pos, m.vel, m.on_ground) = (place, DVec3::ZERO, true);
+        tick(g, w);
+    };
+    let chases = |g: &game::Game, wolf: u32| g.mobs.get(wolf).expect("狼还在").target == foe;
+
+    let first = my_wolf(&mut g, place + DVec3::Z * 3.0);
+    g.act(Action::Attack { entity: Pointed::Mob(foe) }, &mut w);
+    assert!(g.mobs.get(foe).unwrap().health < 1000.0, "前提：甲打了牛");
+    let went = (0..40).any(|_| {
+        pinned(&mut g, &mut w);
+        chases(&g, first)
+    });
+    assert!(went, "前提：狼帮忙打牛");
+
+    power(&mut g, &mut w, "dispenser", stack("arrow", 1));
+    let hurt = (0..20).any(|_| {
+        pinned(&mut g, &mut w);
+        g.player.vitals.health < 20.0
+    });
+    assert!(hurt, "前提：射中了甲");
+    assert!(chases(&g, first), "在打的那只不换");
+
+    let second = my_wolf(&mut g, place + DVec3::X * 3.0);
+    assert_eq!(g.mobs.get(second).unwrap().target, 0, "前提：刚来，还没有对手");
+    let went = (0..40).any(|_| {
+        pinned(&mut g, &mut w);
+        chases(&g, second)
+    });
+    assert!(went, "后来的那只也去打牛");
 }
 
 // tipped-arrows / 发射器射箭 / 投掷器

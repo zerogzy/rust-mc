@@ -42,7 +42,7 @@ pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i
         let lit = [s as f32 / 15.0, b as f32 / 15.0];
         let at = Mat4::from_translation((pos - cam).as_vec3());
         if let Some(f) = own.and_then(|o| o.get(t.item.name())) {
-            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item, age: t.life as f32 + pt, pose: at, rot: [0.0; 2], color: -1, light: lit };
+            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item, age: t.life as f32 + pt, pose: at, rot: [0.0; 2], color: -1, shake: 0.0, light: lit };
             f(&mut crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos: cam }, &ctx);
             continue;
         }

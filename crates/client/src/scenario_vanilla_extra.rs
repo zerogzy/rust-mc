@@ -911,6 +911,10 @@ fn others_see_a_tipped_arrow() {
         let fresh = r.fx.world.fx.iter().filter(|(id, x)| id.as_str() == "minecraft:entity_effect" && x.age == born).map(|(_, x)| (x.pos, x.color)).collect();
         (shot, fresh)
     }
+    /// 这个人那边的箭还要抖几刻；看不见箭是 None。
+    fn shake_of(p: &mut Party, who: &str) -> Option<u8> {
+        p.client(who).c.replica.entities.shots().iter().find_map(|s| s.arrow).map(|a| a.shake)
+    }
 
     installed(here!("others_see_a_tipped_arrow"), || {
         assert_eq!(crate::drawopts::particles(), 0, "前提：粒子全部放");
@@ -954,6 +958,8 @@ fn others_see_a_tipped_arrow() {
             // 飞着的时候看了几刻；看见落地的那一刻冒了几个；那以后每刻冒几个
             let (mut flew, mut landing, mut ground) = ([0; 2], [None::<usize>; 2], [Vec::<usize>::new(), Vec::new()]);
             let mut last = [None::<(DVec3, i32, bool)>; 2];
+            // 看见落地的那一刻起，每刻还要抖几刻
+            let mut shakes = [Vec::<u8>::new(), Vec::new()];
             for t in 0.. {
                 assert!(t < 900, "太久了：{last:?}");
                 p.run(1);
@@ -983,6 +989,12 @@ fn others_see_a_tipped_arrow() {
                         Some((_, _, true)) => ground[i].push(fresh.len()),
                         _ => {}
                     }
+                    let shake = shake_of(&mut p, who).expect("有箭");
+                    if stuck {
+                        shakes[i].push(shake);
+                    } else {
+                        assert_eq!(shake, 0, "{who}：飞着不抖");
+                    }
                     last[i] = Some((pos, c, stuck));
                 }
                 // 普通的看它扎 30 刻，药箭看到失效以后再过 60 刻
@@ -994,6 +1006,15 @@ fn others_see_a_tipped_arrow() {
             }
             for (i, who) in BOTH.into_iter().enumerate() {
                 assert!(flew[i] >= 5, "{who}：前提：看它飞了 {} 刻", flew[i]);
+                // 落地那一刻是 7，之后每刻少 1，到 0 为止（`AbstractArrow.shakeTime`）。走完这一刻才收到落地的话，
+                // 下一刻才算落地那一刻，会看见两次 7
+                let s = &shakes[i];
+                let late = s[..2] == [7, 7];
+                if steady {
+                    assert_eq!(late, landing[i] == Some(2), "{who}：抖动和粒子说的落地是同一刻：{s:?}");
+                }
+                let s = &s[late as usize..];
+                assert!(s.starts_with(&[7, 6, 5, 4, 3, 2, 1, 0]) && s[8..].iter().all(|&n| n == 0), "{who}：抖 7 刻，之后不再抖：{s:?}");
                 if !tipped {
                     continue;
                 }
@@ -1016,6 +1037,35 @@ fn others_see_a_tipped_arrow() {
                 }
                 assert_eq!(last[i].map(|l| l.1), Some(-1), "{who}：颜色没了");
             }
+
+            // 走远了再回来：第一次看见时就扎着的不抖（`onSyncedDataUpdated` 的 `firstTick`）。和药水无关，普通的箭看一次就够
+            if tipped {
+                continue;
+            }
+            let stuck = p.there("Alice", |g| g.mobs.shots[0]);
+            p.tp("Bob", 1000);
+            p.wait("Bob 看不见箭了", |p| shake_of(p, "Bob").is_none());
+            // 路上花的刻数说不准，箭扎满 1200 刻会消失：换回走以前的样子
+            p.there("Alice", |g| g.mobs.shots = vec![stuck]);
+            p.server.execute_console("tp Bob 4.5 -60 0.5");
+            let mut seen = 0;
+            for t in 0.. {
+                assert!(t < 2000, "Bob 一直没再看见箭");
+                p.run(1);
+                match shake_of(&mut p, "Bob") {
+                    Some(n) => assert_eq!(n, 0, "看见以后第 {seen} 刻在抖"),
+                    None => {
+                        assert_eq!(seen, 0, "箭还在");
+                        continue;
+                    }
+                }
+                seen += 1;
+                if seen == 20 {
+                    break;
+                }
+            }
+            assert!(p.client("Bob").c.replica.entities.shots()[0].arrow.is_some_and(|a| a.in_ground), "前提：看见的是扎着的");
+            p.tp("Bob", 4);
         }
     });
 }

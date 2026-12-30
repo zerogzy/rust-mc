@@ -14,6 +14,8 @@ pub struct ThrownRenderCtx {
     pub rot: [f32; 2],
     /// 箭上药水的颜色（`Arrow.getColor`），没有是 −1。
     pub color: i32,
+    /// 箭刚扎进去的抖动还剩几刻，减去这一帧走到哪（`ArrowRenderState.shake`），不大于 0 是不抖。
+    pub shake: f32,
     pub light: Light,
 }
 
