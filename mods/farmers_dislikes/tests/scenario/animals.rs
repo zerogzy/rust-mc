@@ -445,8 +445,8 @@ fn rat_robs_and_cat_hunts() {
     let cat = f.spawn(Kind::Cat, near);
     f.mob(cat).set(flag::TAME | flag::KEEP, true);
     f.mob(cat).full = 0;
-    f.g.player.pos = at(200.5, 0.5);
-    f.g.sim_radius = 32;
+    // 人离老鼠十格多，吓不着它；离猫又够近，它不会传送过来（离主人 16 格）
+    f.g.player.pos = near + DVec3::Z * 9.0;
     f.run(900);
     assert!(!f.alive(rat) && f.alive(cat));
 }
