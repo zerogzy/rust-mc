@@ -239,6 +239,43 @@ pub fn own_weapon(name: &str) -> Option<(f32, f32)> {
     reg().item(name).and_then(|id| reg().item_of(id)).and_then(|i| i.weapon)
 }
 
+/// 打中一个活的掉几点耐久（`Weapon.itemDamagePerAttack`）。没有 `weapon` 组件的不掉。
+pub fn damage_per_attack(s: &Stack) -> u16 {
+    component_wear(s, "minecraft:weapon", "item_damage_per_attack", |i| i.damage_per_attack, |tool| match tool {
+        "sword" | "spear" | "trident" | "mace" => 1,
+        "axe" | "pickaxe" | "shovel" | "hoe" => 2,
+        _ => 0,
+    })
+}
+
+/// 挖掉一个硬度不是 0 的方块掉几点耐久（`Tool.damagePerBlock`）。没有 `tool` 组件的（弓、盔甲、鞘翅……）不掉。
+pub fn damage_per_block(s: &Stack) -> u16 {
+    component_wear(s, "minecraft:tool", "damage_per_block", |i| i.damage_per_block, |tool| match tool {
+        "sword" | "trident" | "mace" => 2,
+        "axe" | "pickaxe" | "shovel" | "hoe" | "shears" => 1,
+        // WirecutterItem.mineBlock
+        "wirecutter" => 1,
+        _ => 0,
+    })
+}
+
+/// 补丁里写了这个组件就照它（没写数的是 1，去掉了的是 0）；没写时模组物品看登记的，原版和老模块的看名字最后一截。
+fn component_wear(s: &Stack, component: &str, field: &str, own: fn(&world::blocks::Item) -> u8, by_name: fn(&str) -> u8) -> u16 {
+    if s.comps != 0
+        && let Some(v) = crate::components::patch(s.comps).get(component)
+    {
+        let Some(v) = v else { return 0 };
+        return v.as_compound().and_then(|c| c.get(field)).map_or(1, |n| n.as_i64().clamp(0, u16::MAX as i64) as u16);
+    }
+    let name = s.name();
+    if name.contains(':') {
+        return reg().item_of(s.id).map_or(0, |i| own(i) as u16);
+    }
+    // 沉浸工程的钢工具材料写在后面：pickaxe_steel
+    let name = name.strip_suffix("_steel").unwrap_or(name);
+    by_name(name.rsplit('_').next().unwrap_or(name)) as u16
+}
+
 /// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
 pub fn weapon(name: &str) -> (f32, f32) {
     weapon_of(name).unwrap_or((1.0, 4.0))
@@ -305,4 +342,45 @@ pub fn origin(id: BlockId) -> &'static str {
 /// 物品带的标签（rules 里的物品标签）。
 pub fn item_tags(id: BlockId) -> Vec<&'static str> {
     crate::rules::rules().tags().filter(|(_, v)| v.contains(&id)).map(|(k, _)| k).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版和引擎自己的物品里，有耐久的各掉几点（打一下，挖一块）：`ToolMaterial.applyToolProperties`、
+    /// `applySwordProperties`、`ShearsItem.createToolProperties`，沉浸工程的 `IETools`、`WirecutterItem.mineBlock`。
+    #[test]
+    fn wear_by_item() {
+        let mut worn = 0;
+        for i in reg().items.iter().filter(|i| i.durability > 0 && !i.name.contains(':')) {
+            let s = Stack::new(i.id, 1);
+            let want = match i.name {
+                n if n.ends_with("_sword") || n == "sword_steel" => (1, 2),
+                n if ["_axe", "_pickaxe", "_shovel", "_hoe"].iter().any(|t| n.ends_with(t)) => (2, 1),
+                "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => (2, 1),
+                "shears" | "wirecutter" => (0, 1),
+                "trident" | "mace" => (1, 2),
+                // 打火石、鞘翅、弓、盔甲、锤子、锯片……：没有这两个组件
+                _ => (0, 0),
+            };
+            worn += (want != (0, 0)) as usize;
+            assert_eq!((damage_per_attack(&s), damage_per_block(&s)), want, "{}", i.name);
+        }
+        assert!(worn >= 35, "前提：工具都在，有 {worn} 件");
+    }
+
+    /// 命令写的 `weapon`、`tool` 组件盖过物品自己的。
+    #[test]
+    fn wear_by_component() {
+        let of = |name: &str, comps: &str| {
+            let s = Stack { comps: crate::components::load(comps), ..Stack::named(name, 1).unwrap() };
+            (damage_per_attack(&s), damage_per_block(&s))
+        };
+        assert_eq!(of("iron_sword", ""), (1, 2));
+        assert_eq!(of("iron_sword", r#"{"minecraft:weapon":{item_damage_per_attack:7},"minecraft:tool":{rules:[],damage_per_block:0}}"#), (7, 0));
+        assert_eq!(of("iron_pickaxe", r#"{"!minecraft:weapon":{},"!minecraft:tool":{}}"#), (0, 0));
+        // 没写数的是 1
+        assert_eq!(of("elytra", r#"{"minecraft:weapon":{},"minecraft:tool":{rules:[]}}"#), (1, 1));
+    }
 }
