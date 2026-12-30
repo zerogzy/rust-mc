@@ -36,7 +36,7 @@ impl<'w> Ctx<'w> {
             entity.get_or_insert_default().hive = Some(Box::new(h.clone()));
         }
         if let Some(b) = &mut entity {
-            b.viewers = 0;
+            (b.viewers, b.serial) = (0, 0);
         }
         BlockSnapshot { state: self.block(pos), entity: entity.map(Arc::new) }
     }

@@ -270,6 +270,10 @@ pub fn register(r: &mut Registrar, blocks: &[(&'static str, BlockKey)]) {
         } else if it.is("SkilletItem") {
             p = p.attributes(5.0 + 2.0, -3.1);
         }
+        // 两种都自己写了 postHurtEnemy：打一下 1 点；挖方块也是 1 点
+        if it.is("KnifeItem") || it.is("SkilletItem") {
+            p = p.damage_per_block(1).damage_per_attack(1);
+        }
         let key = match &it.block {
             Some(b) if b.ends_with("canvas_sign") => r.standing_and_wall_block_item(name, find(b), find(&wall_of(b)), b.contains("hanging"), p),
             Some(b) => r.block_item_named(name, find(b), p),
