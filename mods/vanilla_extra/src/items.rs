@@ -3,7 +3,7 @@
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`
 //! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
 
-use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Registrar, ReleaseUse, Stack, bow_power_for_time};
+use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
 /// 弓的物品名。
 pub const BOW: &str = "minecraft:bow";
@@ -74,5 +74,8 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     r.vanilla_tab_accept("ingredients", puffer);
     let cream = r.item("magma_cream", ItemProps::of());
     r.vanilla_tab_accept("ingredients", cream);
+    // 创造模式里按登记的附魔展开成几本（客户端 `Tab::stacks`）
+    let book = r.item("enchanted_book", ItemProps::of().stacks_to(1).rarity(Rarity::Rare));
+    r.vanilla_tab_accept("ingredients", book);
     bow
 }

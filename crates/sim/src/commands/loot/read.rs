@@ -146,12 +146,13 @@ impl P<'_> {
         }
     }
 
-    /// 某个注册表的 `holderSet`，标签展开成 id。不查 id 有没有。
+    /// 某个注册表的 `holderSet`，标签展开成 id。附魔要有这一份（没有官方 jar 时没法查）；别的不查 id 有没有。
     pub fn set(&self, dir: &str, t: &Tag) -> R<Vec<String>> {
         let mut out = Vec::new();
         for id in ids(t)? {
             match id.strip_prefix('#') {
                 Some(tag) => out.extend(self.members(dir, tag)?),
+                None if self.book.loot.missing(dir, &id) => return unknown(dir, &id),
                 None => out.push(id),
             }
         }
@@ -193,7 +194,7 @@ impl P<'_> {
             Kind::Slots => Made::Slots(self.slots_direct(t)?),
             Kind::Int => Made::Int(self.int_direct(t)?),
             Kind::Float => Made::Float(self.float_direct(t)?),
-            Kind::Enchantment => Made::Enchantment(std::sync::Arc::new(self.enchantment(t)?)),
+            Kind::Enchantment => Made::Enchantment(std::sync::Arc::new(self.enchantment(id, t)?)),
             Kind::Advancement => Made::Advancement(std::sync::Arc::new(self.advancement(id, t)?)),
             Kind::Damage => Made::Damage(std::sync::Arc::new(damage_type(id, t)?)),
         })
