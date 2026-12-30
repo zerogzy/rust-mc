@@ -93,7 +93,7 @@ pub mod building {
             pub use sim::collide::{pick_block, pick_fluid};
         }
         pub mod item {
-            pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, title_id, title_text, weapon};
+            pub use sim::item::{Slot, Stack, damage_per_block, dye_color,item_tags, max_stack, name, origin, put, title_id, title_text, weapon};
         }
         pub mod level {
             pub use sim::level::{Event, slot_count};
