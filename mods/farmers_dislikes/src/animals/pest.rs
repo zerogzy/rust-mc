@@ -289,7 +289,7 @@ fn pilfer(c: &mut BlockCtx, p: IVec3) {
     if !is_store(c.get(p)) {
         return;
     }
-    let full: Vec<usize> = c.items(p).iter().enumerate().filter(|(_, s)| s.is_some_and(|s| rat_food(s.name()))).map(|(i, _)| i).collect();
+    let full: Vec<usize> = c.items(p).iter().enumerate().filter(|(_, s)| s.as_ref().is_some_and(|s| rat_food(s.name()))).map(|(i, _)| i).collect();
     if full.is_empty() {
         return;
     }
