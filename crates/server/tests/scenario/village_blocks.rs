@@ -1,5 +1,5 @@
-//! 场景测试：睡着时退出服务器、关闭世界，床都空出来（openspec 变更 village-blocks，`specs/village-blocks/spec.md`）。
-//! 床的别的场景在 `crates/game/tests/scenario/village_blocks.rs`。
+//! 场景测试：睡着时退出服务器、关闭世界，床都空出来；开着木桶关世界，木桶合上（openspec 变更 village-blocks，
+//! `specs/village-blocks/spec.md`）。床的别的场景在 `crates/game/tests/scenario/village_blocks.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 //! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`join`、`leave`、`close`。世界是超平坦的，不读官方 jar，
@@ -19,6 +19,7 @@ use sim::Blocks;
 use sim::commands::Me;
 use sim::mob::PLAYER;
 use sim::player::GameMode;
+use sim::uses::Menu;
 use world::chunks::Center;
 use world::{BlockId, reg};
 
@@ -61,6 +62,11 @@ fn head(i: i32) -> IVec3 {
 
 fn halves(i: i32) -> [(IVec3, &'static str); 2] {
     [(head(i), "head"), (head(i) + IVec3::Z, "foot")]
+}
+
+/// 第 `i` 个木桶在哪。
+fn barrel(i: i32) -> IVec3 {
+    IVec3::new(i * 2, -60, 5)
 }
 
 /// 打开着的世界。字段按这个次序丢：断言失败时先放开存档，再删目录。
@@ -128,6 +134,12 @@ impl Rig {
         }
     }
 
+    /// 第 `i` 个木桶开没开着。
+    fn barrel_open(&self, i: i32) -> Option<&'static str> {
+        let p = barrel(i);
+        reg().get(self.w.block(p.x, p.y, p.z), "open")
+    }
+
     /// 进来一个人。
     fn join(&mut self, name: &str, uuid: u128) -> u32 {
         session::join(self.save.as_ref(), &mut self.g, Me::new(name, uuid)).unwrap_or_else(|e| panic!("应进得来：{e}"))
@@ -190,4 +202,28 @@ fn 睡着时世界关闭再打开() {
     r.assert_bed(0, false, "再打开以后，甲的床");
     r.assert_bed(1, false, "再打开以后，乙的床");
     assert!(r.g.sleep.is_none(), "甲不躺着");
+}
+
+// village-blocks / 几个人开同一个箱子（正文：关世界算关上；房主和来客各开着一个木桶）
+#[test]
+fn 开着木桶时关世界() {
+    let mut r = Rig::create();
+    let closed = reg().with(reg().default_of("barrel").expect("应有木桶"), "open", "false");
+    let open = reg().with(closed, "open", "true");
+    // 第 2 个是对照：没有人开、但写着开着的，存了还是开着，说明这个属性是存得下来的
+    r.w.apply(&[(barrel(0).to_array(), closed), (barrel(1).to_array(), closed), (barrel(2).to_array(), open)]);
+    assert_eq!([0, 1, 2].map(|i| r.barrel_open(i)), [Some("false"), Some("false"), Some("true")], "前提：木桶摆好了");
+    let yi = r.join("乙", 2);
+    for (who, i) in [(PLAYER, 0), (yi, 1)] {
+        let w = &mut r.w;
+        let done = r.g.as_player(who, |g| {
+            g.place(barrel(i).as_dvec3() + DVec3::new(0.5, 0.0, 2.0), 0.0, 0.0);
+            g.open_menu(Menu::Chest(barrel(i), None), closed, w);
+        });
+        assert!(done.is_some(), "前提：{who} 在场");
+        assert_eq!(r.barrel_open(i), Some("true"), "前提：{who} 开着木桶");
+    }
+    let r = r.reopen();
+    assert_eq!(r.barrel_open(2), Some("true"), "对照：没人管的木桶照原样存下来");
+    assert_eq!([0, 1].map(|i| r.barrel_open(i)), [Some("false"); 2], "再打开以后，两个木桶都关着");
 }

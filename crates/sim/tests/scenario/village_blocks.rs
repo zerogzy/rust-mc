@@ -188,6 +188,29 @@ fn 投掷器() {
     kept_in_dropper(&mut g, east);
 }
 
+// village-blocks / 往堆肥桶里放 / 合成器
+#[test]
+fn 合成器() {
+    let mut g = game();
+    let crafter = BIN + IVec3::Y;
+    let hay = Some(stack("hay_block", 1));
+    let mut grid = [None; 9];
+    grid[0] = hay;
+    // 干草捆拆成 9 个小麦
+    let out = sim::rules::rules().craft(&grid, 3).expect("前提：有干草捆拆小麦的配方");
+    assert_eq!((out.name(), out.count), ("wheat", 9), "前提：合成出一堆");
+    assert!(sim::rules::rules().compost(out.id).is_some(), "前提：小麦能堆肥");
+    put(&mut g, BIN, bin(0));
+    put_with(&mut g, crafter, state("crafter", &[("orientation", "down_north"), ("triggered", "false")]), &[hay]);
+    g.lv.events.clear();
+    fire(&mut g, crafter);
+    assert_eq!(inside(&mut g, crafter), [], "前提：干草捆用掉了");
+    assert_eq!(level(&g, BIN), "1", "进去一个");
+    let left = g.drops();
+    assert!(left.iter().all(|s| s.name() == "wheat"), "扔出来的都是小麦：{left:?}");
+    assert_eq!(left.iter().map(|s| s.count as u32).sum::<u32>(), 8, "剩下的 8 个扔了出来");
+}
+
 // village-blocks / 往堆肥桶里放（正文：从下面放不进去）
 #[test]
 fn 从下面放不进() {
