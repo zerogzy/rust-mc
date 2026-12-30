@@ -101,9 +101,9 @@ fn marks_have_the_banner_color() {
         for pos in [floor, wall] {
             click(&mut g, &mut w, map, pos);
             let b = *marks(&g, map).iter().find(|b| b.pos == pos).unwrap_or_else(|| panic!("{color} 的旗在 {pos}，应有标记"));
-            assert_eq!((b.color as usize, b.name), (i, 0), "{color}");
+            assert_eq!((b.color as usize, b.name.as_str()), (i, ""), "{color}");
             let (mark, name) = g.lv.map(map).unwrap().banner_mark(&b).expect("在图里");
-            assert_eq!((mark.kind, name), (MarkKind::BANNERS[i], 0), "{color}");
+            assert_eq!((mark.kind, name.as_str()), (MarkKind::BANNERS[i], ""), "{color}");
         }
     }
     assert_eq!(marks(&g, map).len(), 32);

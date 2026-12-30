@@ -418,7 +418,7 @@ impl IeGui {
         }
         if matches!(self.mb, Mb::Workbench | Mb::AutoWorkbench) {
             let items = e.lv.entities.get(&self.pos).map_or(&[][..], |b| &b.items[..]);
-            let cat = items.first().copied().flatten().as_ref().and_then(wb::category);
+            let cat = items.first().and_then(|s| wb::category(s.as_ref()?));
             let bp = cat.map_or_else(Vec::new, wb::recipes);
             if bp != self.bp {
                 self.page = 0;

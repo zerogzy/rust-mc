@@ -153,7 +153,7 @@ pub(crate) fn filled(item_name: &str, potion_name: &str) -> Stack {
     potion(potion_name).stack(item(item_name), 1)
 }
 
-fn contents(s: &Stack) -> &'static PotionContents {
+fn contents(s: &Stack) -> &PotionContents {
     PotionContents::of(s).unwrap_or_else(|| panic!("{} 应有药水内容", s.name()))
 }
 
