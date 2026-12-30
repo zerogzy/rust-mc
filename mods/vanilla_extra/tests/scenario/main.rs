@@ -9,6 +9,8 @@ mod banner_maps;
 mod banners;
 mod banners_jar;
 mod brewing;
+mod cartography;
+mod cartography_screen;
 mod clouds;
 mod effect_behaviour;
 mod enchantments;
