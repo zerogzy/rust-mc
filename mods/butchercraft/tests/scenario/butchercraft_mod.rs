@@ -166,7 +166,7 @@ fn 灌肠要肠衣() {
     let g = recipes().grinder.iter().find(|g| g.tip.contains(&tip)).expect("应有用灌肠头的配方");
     r.click(p, st("extruder_tip", 1), false);
     r.click(p, Some(modapi::Stack::new(g.input[0], g.count)), false);
-    let out = short(&Some(g.out)).unwrap().0;
+    let out = short(&Some(g.out.clone())).unwrap().0;
     for _ in 0..=g.grinds {
         r.click(p, None, false);
     }
@@ -232,14 +232,14 @@ fn carry(r: &mut Rig, armor: [Slot; 4], n: usize) {
 fn 围裙挡血() {
     // 不穿：一百多刻里就沾上了（36 件，每件每刻千分之一）
     let mut r = Rig::new();
-    carry(&mut r, [None; 4], 600);
+    carry(&mut r, [const { None }; 4], 600);
     assert!(r.has("blood_trail") && r.has("blood_splatter"));
     let mut r = Rig::new();
     let (boots, apron) = (st("boots", 1), st("apron", 1));
-    carry(&mut r, [boots, apron, None, None], 600);
+    carry(&mut r, [boots.clone(), apron.clone(), None, None], 600);
     assert!(!r.has("blood_trail") && !r.has("blood_splatter"));
     for (k, was) in [(0, boots), (1, apron)] {
-        let now = r.g.inv.armor[k].expect("还没磨坏");
+        let now = r.g.inv.armor[k].clone().expect("还没磨坏");
         assert_ne!(now.damage, was.unwrap().damage, "{} 应磨了", now.name());
     }
 }

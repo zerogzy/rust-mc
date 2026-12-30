@@ -124,7 +124,7 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
 
     // 潜行右键：鸡蛋、桶放到地上
     r.on::<UseItemOn>(Prio::Late, |ev, ctx| {
-        let Some(s) = ev.actor.held.filter(|_| ev.actor.player.crouching && !ev.cancel) else { return };
+        let Some(s) = ev.actor.held.clone().filter(|_| ev.actor.player.crouching && !ev.cancel) else { return };
         let face = (0..6).find(|&d| vec(d) == ev.face).unwrap_or(UP);
         let (name, pos) = (s.name(), ev.pos);
         if blocks::set_down(&|q| ctx.block(q), name, pos, face).is_none() {
@@ -134,7 +134,7 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
         let creative = ev.actor.creative();
         ctx.cmd(Cmd::edit(move |cx| {
             let k = cx.items.selected;
-            let Some(s) = cx.items.slots[k].filter(|s| s.name() == name) else { return };
+            let Some(s) = cx.items.slots[k].clone().filter(|s| s.name() == name) else { return };
             let mut c = cx.level();
             let Some((at, id, sound, [volume, pitch])) = blocks::set_down(&|q| c.get(q), name, pos, face) else { return };
             c.set(at, id);

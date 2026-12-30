@@ -211,7 +211,7 @@ pub fn fill(c: &mut BlockCtx, p: IVec3, s: &Stack) {
 
 /// 各方块掉什么。
 fn drops(k: K, items: &[Slot], data: &[u16; 4], kit: &Kit, now: u64) -> Option<Vec<Stack>> {
-    let held = || items.iter().copied().flatten();
+    let held = || items.iter().cloned().flatten();
     Some(match k {
         K::Grill => [make("grill", 1)].into_iter().chain(grill::drops(data, kit, now, items)).collect(),
         K::Bottle | K::Recipe => held().collect(),

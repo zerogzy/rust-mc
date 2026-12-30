@@ -65,9 +65,9 @@ const MAX_INDEX: usize = 1 << 20;
 impl View {
     pub fn new(at: Where, pack: usize, item: Saved, lv: &Packs, inv: &PlayerItems, creative: bool) -> Self {
         let body = &lv.backpacks[pack];
-        let f = &mut |s: &modapi::Stack| Saved(*s);
+        let f = &mut |s: &modapi::Stack| Saved(s.clone());
         let ups = body.upgrades.iter().flatten().filter_map(|s| upgrade_index(s.tag)).filter_map(|u| Some((u, lv.upgrades.get(u)?.map(&mut *f)))).collect();
-        Self { at, pack, item, body: body.map(f), ups, slots: inv.slots.iter().map(|s| s.map(Saved)).collect(), carried: inv.carried.map(Saved), creative }
+        Self { at, pack, item, body: body.map(f), ups, slots: inv.slots.iter().map(|s| s.clone().map(Saved)).collect(), carried: inv.carried.clone().map(Saved), creative }
     }
 
     /// 客户端照它摆出来：只有这一个背包和它的卡，别的都空着。编号不对的是坏包，返回 None。
@@ -75,7 +75,7 @@ impl View {
         if self.pack >= MAX_INDEX || self.ups.iter().any(|u| u.0 >= MAX_INDEX) {
             return None;
         }
-        let g = &mut |s: &Saved| s.0;
+        let g = &mut |s: &Saved| s.0.clone();
         let mut p = Packs::default();
         p.backpacks.resize_with(self.pack + 1, Default::default);
         p.backpacks[self.pack] = clean(self.body.map(&mut *g));
@@ -85,8 +85,8 @@ impl View {
             }
             p.upgrades[*i] = clean_upgrade(u.map(&mut *g));
         }
-        let one = |s: &Option<Saved>| s.map(|s| s.0).filter(|s| s.id != AIR);
-        let mut slots = [None; PlayerItems::LEN];
+        let one = |s: &Option<Saved>| s.clone().map(|s| s.0).filter(|s| s.id != AIR);
+        let mut slots = [const { None }; PlayerItems::LEN];
         for (d, s) in slots.iter_mut().zip(&self.slots) {
             *d = one(s);
         }

@@ -306,7 +306,7 @@ fn pilfer(c: &mut BlockCtx, p: IVec3) {
         (Stack::named("gold_nugget", 1 + c.random(2) as u8), 5, 1.35)
     };
     // 一整叠都没了
-    c.set_item(p, i, gift);
+    c.set_item(p, i, gift.clone());
     if gift.is_some() {
         c.puff("happy", p.as_dvec3() + DVec3::new(0.5, 1.1, 0.5), DVec3::new(0.25, 0.15, 0.25), bits);
         c.sound_at(p.as_dvec3() + 0.5, "block.note_block.chime", 0.35, pitch);

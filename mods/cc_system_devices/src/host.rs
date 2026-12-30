@@ -414,7 +414,7 @@ pub fn level_tick(t: &mut LevelTick) {
 pub fn stack_of(entity: Option<&modapi::BlockEntity>) -> Option<Stack> {
     let mut s = Stack::named(COMPUTER, 1)?;
     let b = entity?;
-    s.title = b.title;
+    s.title = b.title.clone();
     if let Some(id) = b.extra.get::<Unit>().and_then(|u| u.id) {
         set_item_state(&mut s, id, false);
     }
@@ -426,7 +426,7 @@ pub fn placed(e: &mut Edits, p: IVec3, s: &Stack) {
     let id = item_state(s).0;
     if let Some(u) = unit_mut(e, p) {
         u.id = id;
-        e.entity(p).title = s.title;
+        e.entity(p).title = s.title.clone();
     }
 }
 

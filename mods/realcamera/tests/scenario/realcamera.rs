@@ -26,7 +26,7 @@ fn is_on(hooks: &Hooks) -> bool {
         crouching: false,
         crawling: false,
         gliding: false,
-        held: [None; 2],
+        held: [const { None }; 2],
         fov: 70.0,
         clip: &|_, _| None,
     };

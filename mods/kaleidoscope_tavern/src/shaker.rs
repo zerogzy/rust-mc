@@ -55,7 +55,7 @@ impl Mix {
 
     /// 摇出来的。
     pub fn result(&self) -> Slot {
-        self.slots()[SLOTS]
+        self.slots()[SLOTS].clone()
     }
 
     /// 写在物品上的；没有的是空的。
@@ -105,7 +105,7 @@ pub fn shake(m: &Mix, used: u32) -> Slot {
         // handRecipe：配方对上就是那杯，对不上是特调
         89..99 => {
             let have: Vec<BlockId> = m.slots()[..SLOTS].iter().flatten().map(|s| s.id).collect();
-            recipes().shaker.iter().find(|r| matches(&r.ins, &have)).map(|r| r.out).or_else(|| st("signature_cocktail", 1))
+            recipes().shaker.iter().find(|r| matches(&r.ins, &have)).map(|r| r.out.clone()).or_else(|| st("signature_cocktail", 1))
         }
         _ => st("mystery_cocktail", 1),
     }

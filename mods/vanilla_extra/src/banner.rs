@@ -194,13 +194,13 @@ impl ItemBehaviour for BannerItem {
 
     fn craft_special(&self, grid: &[Slot], _: usize) -> Slot {
         let source = duplicate(grid)?;
-        grid[source]?.with(1)
+        grid[source].clone()?.with(1)
     }
 
     fn remaining_items(&self, grid: &[Slot]) -> Option<Vec<Slot>> {
         let source = duplicate(grid)?;
         let mut left = vec![None; grid.len()];
-        left[source] = grid[source].and_then(|s| s.with(1));
+        left[source] = grid[source].clone().and_then(|s| s.with(1));
         Some(left)
     }
 }

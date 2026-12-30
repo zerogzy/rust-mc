@@ -757,7 +757,7 @@ fn 垃圾桶() {
     assert_eq!(g.menu.label, Some(Text::translatable("sidebar_button.ftbessentials.trash_can", &[])), "标题写垃圾桶，不写箱子");
     click(&mut g, &mut w, SlotRef::Inv(0));
     click(&mut g, &mut w, SlotRef::Box(0));
-    assert_eq!((g.menu.bag[0], g.inv.carried), (st("stone"), None), "前提：石头放进去了");
+    assert_eq!((g.menu.bag[0].clone(), g.inv.carried.clone()), (st("stone"), None), "前提：石头放进去了");
     let container_id = g.menu.id;
     g.act(Action::ContainerClose { container_id }, &mut w);
     assert_eq!(g.menu.menu, None, "前提：关上了");
@@ -777,5 +777,5 @@ fn 戴帽子() {
     // Inventory::armor 是脚、腿、胸、头
     g.inv.armor[3] = st("dirt");
     run(&mut g, &mut w, "/hat");
-    assert_eq!((g.inv.armor[3], g.inv.items[3]), (st("stone"), st("dirt")));
+    assert_eq!((g.inv.armor[3].clone(), g.inv.items[3].clone()), (st("stone"), st("dirt")));
 }

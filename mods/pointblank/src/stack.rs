@@ -432,7 +432,7 @@ mod tests {
         apply(&mut s, &data(KEY, &deep));
         assert_eq!(build(&s), fresh(id));
         apply(&mut s, &data("someone", "else"));
-        let old = s.comps;
+        let old = s.comps.clone();
         change(&mut s, |b| b.load(3));
         assert_eq!(build(&s).loaded(), 3);
         change(&mut s, |b| b.load(0));

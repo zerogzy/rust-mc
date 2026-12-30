@@ -29,7 +29,7 @@ fn 装上() {
     for i in &TABLE.items {
         assert_eq!(st(&i.name, 1).unwrap().name(), format!("{NS}{}", i.name));
     }
-    let own = |list: &[&str]| cooking(&list.iter().map(|n| st(n, 1)).collect::<Vec<_>>()).map(|r| short(&Some(r.out)).unwrap().0);
+    let own = |list: &[&str]| cooking(&list.iter().map(|n| st(n, 1)).collect::<Vec<_>>()).map(|r| short(&Some(r.out.clone())).unwrap().0);
     assert_eq!(own(&["corn"]), Some("boiled_corn"), "它给厨锅的配方应在");
 }
 

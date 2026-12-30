@@ -60,7 +60,7 @@ fn opened(g: &mut Game, p: IVec3, held: Option<sim::item::Stack>) -> Option<Menu
     edit(g, |e| {
         #[rustfmt::skip]
         let mut hand = Hand {
-            held: &mut held, creative: false, hungry: true, ate: None, eye: DVec3::new(0.5, 65.62, 0.5), give: Vec::new(), hotbar: Some([None; 9]), seated: false,
+            held: &mut held, creative: false, hungry: true, ate: None, eye: DVec3::new(0.5, 65.62, 0.5), give: Vec::new(), hotbar: Some([const { None }; 9]), seated: false,
             meal: None, bag: None, shift: false, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new(),
         };
         match e.use_block(&u, &mut hand) {
@@ -83,7 +83,7 @@ fn furnace(name: &str, input: &str, inputs: u8, coal: u8) -> (Game, RulesDir) {
 /// 炉子三格里的 (名字, 个数)。
 fn inside(g: &Game) -> [Option<(&'static str, u8)>; 3] {
     let be = &g.lv.entities[&AT];
-    [0, 1, 2].map(|i| be.items[i].map(|s| (s.name(), s.count)))
+    [0, 1, 2].map(|i| be.items[i].clone().map(|s| (s.name(), s.count)))
 }
 
 // ---------------- 九种工作方块 ----------------
@@ -417,7 +417,7 @@ fn empty_lectern_swallows_the_click() {
     g.held = Some(stack("stone", 5));
     let above = AT + IVec3::Y;
     g.right_click(AT, UP, point(AT, UP, 1.0));
-    assert_eq!((g.world.block(above), g.held.map(|s| s.count)), (AIR, Some(5)), "没有放下石头");
+    assert_eq!((g.world.block(above), g.held.clone().map(|s| s.count)), (AIR, Some(5)), "没有放下石头");
     assert_eq!(g.world.block(AT), s, "讲台没变");
     assert_eq!(opened(&mut g, AT, Some(stack("stone", 5))), None, "拿着石头不开界面");
     assert_eq!(opened(&mut g, AT, None), None, "空手也不开界面");
@@ -504,7 +504,7 @@ fn right_click_without_a_screen() {
         g.held = Some(stack("stone", 5));
         g.right_click(AT, E, point(AT, E, 0.5));
         let want = if places { (STONE, Some(4)) } else { (AIR, Some(5)) };
-        assert_eq!((g.world.block(AT + vec(E)), g.held.map(|s| s.count)), want, "拿着石头右键 {name}");
+        assert_eq!((g.world.block(AT + vec(E)), g.held.clone().map(|s| s.count)), want, "拿着石头右键 {name}");
         assert_eq!(g.world.block(AT), s, "{name} 没变");
         assert_eq!(opened(&mut g, AT, Some(stack("stone", 5))), None, "{name} 不开界面");
         assert_eq!(opened(&mut g, AT, None), None, "空手右键 {name} 不开界面");

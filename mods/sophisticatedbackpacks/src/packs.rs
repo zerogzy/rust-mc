@@ -103,7 +103,7 @@ pub fn dye(grid: &[Slot], w: usize) -> Slot {
             if pack.is_some() {
                 return None;
             }
-            pack = Some((i % w, *s));
+            pack = Some((i % w, s.clone()));
         } else {
             dyes.push((i % w, dye_color(s.name())?));
         }
@@ -491,7 +491,7 @@ pub type Cell = Option<(Stack, u32)>;
 
 /// 数量放进 Stack（界面显示、拿到手上用；超过 255 的按 255 截）。
 pub fn as_stack(c: &Cell) -> Slot {
-    c.map(|(s, n)| Stack { count: n.min(255) as u8, ..s })
+    c.clone().map(|(s, n)| Stack { count: n.min(255) as u8, ..s })
 }
 
 impl Pack<Stack> {
@@ -513,7 +513,7 @@ impl Pack<Stack> {
 
     /// 装着的升级卡（关掉的也算）：(第几格, 那张卡, 参数)。
     pub fn installed(&self) -> impl Iterator<Item = (usize, Stack, Info)> + '_ {
-        self.upgrades.iter().enumerate().filter_map(|(i, s)| s.and_then(|s| upgrade_info(s.id).map(|f| (i, s, f))))
+        self.upgrades.iter().enumerate().filter_map(|(i, s)| s.clone().and_then(|s| upgrade_info(s.id).map(|f| (i, s, f))))
     }
 
     pub fn has(&self, kind: Kind) -> bool {
@@ -595,7 +595,7 @@ impl Pack<Stack> {
     }
 
     pub fn memorized(&self, slot: usize) -> Option<Stack> {
-        self.memory.iter().find(|m| m.0 as usize == slot).map(|m| m.1)
+        self.memory.iter().find(|m| m.0 as usize == slot).map(|m| m.1.clone())
     }
 
     /// 记住的格子只放记住的那种（MemorySettingsCategory.matchesFilter）。
@@ -616,7 +616,7 @@ impl Pack<Stack> {
         let limit = self.stack_limit(s.id);
         let cell = &mut self.items[slot];
         let have = match cell {
-            Some((c, k)) if c.same(&Stack { count: c.count, ..s }) => *k,
+            Some((c, k)) if c.same(&Stack { count: c.count, ..s.clone() }) => *k,
             Some(_) => return n,
             None => 0,
         };
@@ -630,14 +630,14 @@ impl Pack<Stack> {
     /// 整个背包放（InventoryHandlerSlotTracker.insertItemIntoHandler）：先叠到同种的格子、再放记住这种的空格、再放别的空格。
     /// 返回放不下的数量（销毁、压缩这些升级由调用方在前后处理）。
     pub fn insert(&mut self, s: Stack, mut n: u32) -> u32 {
-        let probe = Stack { count: 1, ..s };
+        let probe = Stack { count: 1, ..s.clone() };
         let act = self.active();
         for i in 0..act {
             if n == 0 {
                 return 0;
             }
-            if self.items[i].is_some_and(|(c, _)| c.same(&probe)) {
-                n = self.put(i, s, n);
+            if self.items[i].clone().is_some_and(|(c, _)| c.same(&probe)) {
+                n = self.put(i, s.clone(), n);
             }
         }
         for i in 0..act {
@@ -645,7 +645,7 @@ impl Pack<Stack> {
                 return 0;
             }
             if self.items[i].is_none() && self.memorized(i).is_some_and(|m| m.id == s.id) {
-                n = self.put(i, s, n);
+                n = self.put(i, s.clone(), n);
             }
         }
         for i in 0..act {
@@ -653,7 +653,7 @@ impl Pack<Stack> {
                 return 0;
             }
             if self.items[i].is_none() && self.memorized(i).is_none() {
-                n = self.put(i, s, n);
+                n = self.put(i, s.clone(), n);
             }
         }
         n
@@ -661,14 +661,14 @@ impl Pack<Stack> {
 
     /// 背包里一共有几个这种东西。
     pub fn count(&self, probe: &Stack) -> u64 {
-        self.items.iter().flatten().filter(|(c, _)| c.same(&Stack { count: c.count, ..*probe })).map(|c| c.1 as u64).sum()
+        self.items.iter().flatten().filter(|(c, _)| c.same(&Stack { count: c.count, ..probe.clone() })).map(|c| c.1 as u64).sum()
     }
 
     /// 从一格拿走最多 n 个。
     pub fn take(&mut self, slot: usize, n: u32) -> Option<(Stack, u32)> {
-        let (s, have) = self.items[slot]?;
+        let (s, have) = self.items[slot].clone()?;
         let k = n.min(have);
-        self.items[slot] = (have > k).then_some((s, have - k));
+        self.items[slot] = (have > k).then_some((s.clone(), have - k));
         (k > 0).then_some((s, k))
     }
 
@@ -679,7 +679,7 @@ impl Pack<Stack> {
             if n == 0 {
                 break;
             }
-            if self.items[i].is_some_and(|(c, _)| c.same(&Stack { count: c.count, ..*probe })) {
+            if self.items[i].clone().is_some_and(|(c, _)| c.same(&Stack { count: c.count, ..probe.clone() })) {
                 let k = self.take(i, n).map_or(0, |t| t.1);
                 n -= k;
                 got += k;
@@ -700,7 +700,7 @@ impl Pack<Stack> {
             if let Some((s, n)) = c {
                 match stacks.iter_mut().find(|(t, _)| t.same(s)) {
                     Some(t) => t.1 += *n as u64,
-                    None => stacks.push((*s, *n as u64)),
+                    None => stacks.push((s.clone(), *n as u64)),
                 }
             }
         }
@@ -735,7 +735,7 @@ impl Pack<Stack> {
                 }
                 if self.items[i].is_none() && self.slot_accepts(i, s) {
                     let k = (self.stack_limit(s.id) as u64).min(*n);
-                    self.items[i] = Some((*s, k as u32));
+                    self.items[i] = Some((s.clone(), k as u32));
                     *n -= k;
                 }
             }
@@ -746,13 +746,13 @@ impl Pack<Stack> {
             if skip.contains(&i) || mem.contains(&i) {
                 continue;
             }
-            if cur.is_none_or(|c| c.1 == 0) {
+            if cur.clone().is_none_or(|c| c.1 == 0) {
                 cur = it.next();
             }
             match &mut cur {
                 Some((s, n)) if *n > 0 => {
                     let k = (self.stack_limit(s.id) as u64).min(*n);
-                    self.items[i] = Some((*s, k as u32));
+                    self.items[i] = Some((s.clone(), k as u32));
                     *n -= k;
                 }
                 _ => self.items[i] = None,
@@ -765,12 +765,12 @@ impl Pack<Stack> {
 pub fn clean(mut p: Pack<Stack>) -> Pack<Stack> {
     let air = |s: &Stack| s.id == AIR;
     p.items.iter_mut().for_each(|c| {
-        if c.is_some_and(|(s, _)| air(&s)) {
+        if c.clone().is_some_and(|(s, _)| air(&s)) {
             *c = None
         }
     });
     p.upgrades.iter_mut().for_each(|c| {
-        if c.is_some_and(|s| air(&s)) {
+        if c.clone().is_some_and(|s| air(&s)) {
             *c = None
         }
     });
@@ -781,7 +781,7 @@ pub fn clean(mut p: Pack<Stack>) -> Pack<Stack> {
 pub fn clean_upgrade(mut u: Upgrade<Stack>) -> Upgrade<Stack> {
     for list in [&mut u.filter.items, &mut u.fuel.items, &mut u.slots] {
         list.iter_mut().for_each(|c| {
-            if c.is_some_and(|s| s.id == AIR) {
+            if c.clone().is_some_and(|s| s.id == AIR) {
                 *c = None
             }
         });
@@ -863,7 +863,7 @@ impl Packs {
         l.forever = p.has(Kind::Everlasting);
         l.shown = p.display.first().and_then(|&d| {
             let d = d as usize;
-            let s = p.items.get(d).copied().flatten().map(|c| c.0).or_else(|| p.memorized(d))?;
+            let s = p.items.get(d).cloned().flatten().map(|c| c.0).or_else(|| p.memorized(d))?;
             Some((Stack { count: 1, ..s }, p.display_rot, p.display_z))
         });
         if self.looks.len() <= i {
@@ -879,14 +879,14 @@ impl Packs {
     /// new = None 是拿走。行的话储罐占列要让出来的格子已经挪好了。
     pub fn upgrade_change(&mut self, i: usize, slot: usize, new: Option<Stack>) -> Result<(), Refusal> {
         let p = &self.backpacks[i];
-        let old = p.upgrades[slot];
-        let (oi, ni) = (old.and_then(|s| upgrade_info(s.id)), new.and_then(|s| upgrade_info(s.id)));
-        let same = old.zip(new).is_some_and(|(a, b)| a.id == b.id);
+        let old = p.upgrades[slot].clone();
+        let (oi, ni) = (old.clone().and_then(|s| upgrade_info(s.id)), new.clone().and_then(|s| upgrade_info(s.id)));
+        let same = old.zip(new.clone()).is_some_and(|(a, b)| a.id == b.id);
         let fail = |key: &'static str, args: Vec<String>, ups: Vec<usize>, cells: Vec<usize>| Err(Refusal { key: key.into(), args, ups, cells });
         let others = |k: Kind| p.installed().filter(|u| u.0 != slot && u.2.kind == k).map(|u| u.0).collect::<Vec<_>>();
         // 拿走递归升级：里面不能有背包
         if oi.is_some_and(|f| f.kind == Kind::Inception) && !same {
-            let cells: Vec<usize> = p.items.iter().enumerate().filter(|c| c.1.is_some_and(|(s, _)| is_backpack(s.id))).map(|c| c.0).collect();
+            let cells: Vec<usize> = p.items.iter().enumerate().filter(|c| c.1.clone().is_some_and(|(s, _)| is_backpack(s.id))).map(|c| c.0).collect();
             if !cells.is_empty() {
                 return fail("gui.sophisticatedbackpacks.error.remove.inception_sub_backpack", vec![], vec![], cells);
             }
@@ -925,10 +925,10 @@ impl Packs {
         }
         // 换了以后的堆叠倍数还装得下现有的东西
         let mut t = Pack::<Stack> { upgrades: p.upgrades.clone(), ..Default::default() };
-        t.upgrades[slot] = new;
+        t.upgrades[slot] = new.clone();
         let (before, after) = (p.slot_limit(), t.slot_limit());
         if after < before {
-            let cells: Vec<usize> = p.items.iter().enumerate().filter(|c| c.1.is_some_and(|(s, n)| n > 1 && n > t.stack_limit(s.id))).map(|c| c.0).collect();
+            let cells: Vec<usize> = p.items.iter().enumerate().filter(|c| c.1.clone().is_some_and(|(s, n)| n > 1 && n > t.stack_limit(s.id))).map(|c| c.0).collect();
             if !cells.is_empty() {
                 return fail("gui.sophisticatedcore.error.remove.stack_low_multiplier", vec![after.to_string()], vec![slot], cells);
             }
@@ -1012,13 +1012,13 @@ pub struct Saved(pub Stack);
 
 impl Serialize for Saved {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        SavedStacks(vec![self.0]).serialize(s)
+        SavedStacks(vec![self.0.clone()]).serialize(s)
     }
 }
 
 impl<'de> Deserialize<'de> for Saved {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(Self(SavedStacks::deserialize(d)?.0.first().copied().unwrap_or(Stack::new(AIR, 1))))
+        Ok(Self(SavedStacks::deserialize(d)?.0.first().cloned().unwrap_or(Stack::new(AIR, 1))))
     }
 }
 
@@ -1028,7 +1028,7 @@ mod one_shown {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S: Serializer>(v: &Option<(Stack, u8, i8)>, s: S) -> Result<S::Ok, S::Error> {
-        v.map(|(x, r, z)| (Saved(x), r, z)).serialize(s)
+        v.clone().map(|(x, r, z)| (Saved(x), r, z)).serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(Stack, u8, i8)>, D::Error> {
@@ -1047,7 +1047,7 @@ struct File {
 impl Serialize for Store {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let p = self.lock();
-        let f = &mut |s: &Stack| Saved(*s);
+        let f = &mut |s: &Stack| Saved(s.clone());
         File { backpacks: p.backpacks.iter().map(|p| p.map(f)).collect(), upgrades: p.upgrades.iter().map(|u| u.map(f)).collect() }.serialize(s)
     }
 }
@@ -1055,7 +1055,7 @@ impl Serialize for Store {
 impl<'de> Deserialize<'de> for Store {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let f = File::deserialize(d)?;
-        let g = &mut |s: &Saved| s.0;
+        let g = &mut |s: &Saved| s.0.clone();
         let mut p = Packs { backpacks: f.backpacks.iter().map(|p| clean(p.map(g))).collect(), upgrades: f.upgrades.iter().map(|u| clean_upgrade(u.map(g))).collect(), ..Default::default() };
         for i in 0..p.backpacks.len() {
             p.refresh_look(i);
@@ -1082,13 +1082,13 @@ fn compact_shape(id: BlockId, w: usize) -> Option<Compact> {
         return None;
     }
     let out = r.craft(&vec![Some(Stack::new(id, 1)); w * w], w)?;
-    let back = r.craft(&[Some(Stack { count: 1, ..out })], 1).is_some_and(|b| b.id == id && b.count as usize == w * w);
+    let back = r.craft(&[Some(Stack { count: 1, ..out.clone() })], 1).is_some_and(|b| b.id == id && b.count as usize == w * w);
     Some(Compact { out, n: (w * w) as u32, back })
 }
 
 /// CompactingUpgradeWrapper.getCompactingDefinition：高级的先试 3×3；只压可逆的，除非开了“什么都压”。
 fn compact_def(id: BlockId, three: bool, any: bool) -> Option<Compact> {
-    let [two, nine] = *COMPACT.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_insert_with(|| [compact_shape(id, 2), compact_shape(id, 3)]);
+    let [two, nine] = COMPACT.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_insert_with(|| [compact_shape(id, 2), compact_shape(id, 3)]).clone();
     let ok = |c: &Compact| c.back || any;
     three.then_some(nine).flatten().filter(ok).or(two.filter(ok))
 }
@@ -1096,11 +1096,11 @@ fn compact_def(id: BlockId, three: bool, any: bool) -> Option<Compact> {
 impl Pack<Stack> {
     /// 还能放进几个（不算销毁）。
     pub fn room(&self, s: &Stack) -> u64 {
-        let probe = Stack { count: 1, ..*s };
+        let probe = Stack { count: 1, ..s.clone() };
         let limit = self.stack_limit(s.id) as u64;
         (0..self.active())
             .filter(|&i| self.slot_accepts(i, &probe))
-            .map(|i| match self.items[i] {
+            .map(|i| match self.items[i].clone() {
                 Some((c, k)) if c.same(&probe) => limit.saturating_sub(k as u64),
                 Some(_) => 0,
                 None => limit,
@@ -1137,7 +1137,7 @@ impl Packs {
         let inner_first = self.upgrades[inc.up].flag(flag::INCEPTED_FIRST);
         let mut subs = Vec::new();
         for c in 0..self.backpacks[i].items.len() {
-            let Some((mut s, n)) = self.backpacks[i].items[c] else { continue };
+            let Some((mut s, n)) = self.backpacks[i].items[c].clone() else { continue };
             if !is_backpack(s.id) {
                 continue;
             }
@@ -1187,14 +1187,14 @@ impl Packs {
             return 0;
         }
         let slot_void = void(self, 1);
-        let probe = Stack { count: 1, ..s };
+        let probe = Stack { count: 1, ..s.clone() };
         let p = &mut self.backpacks[i];
         let act = p.active();
         let mut left = n;
         let mut touched = Vec::new();
         for c in 0..act {
-            if left > 0 && p.items[c].is_some_and(|(x, _)| x.same(&probe)) {
-                let l = p.put(c, s, left);
+            if left > 0 && p.items[c].clone().is_some_and(|(x, _)| x.same(&probe)) {
+                let l = p.put(c, s.clone(), left);
                 if l < left {
                     touched.push(c);
                 }
@@ -1211,7 +1211,7 @@ impl Packs {
                 if left == 0 {
                     break;
                 }
-                let l = p.put(c, s, left);
+                let l = p.put(c, s.clone(), left);
                 if l < left {
                     touched.push(c);
                     // 单格溢出：一种东西只占一格，多的销毁
@@ -1238,7 +1238,7 @@ impl Packs {
 
     /// CompactingUpgradeWrapper.tryCompacting：够 N² 个、放得下成品就一直压。
     pub fn compact_slot(&mut self, a: &Active, c: usize) {
-        let Some((x, _)) = self.backpacks[a.pack].items.get(c).copied().flatten() else { return };
+        let Some((x, _)) = self.backpacks[a.pack].items.get(c).cloned().flatten() else { return };
         let u = &self.upgrades[a.up];
         if !u.filter.matches(&x, false) {
             return;
@@ -1251,14 +1251,14 @@ impl Packs {
                 break;
             }
             self.backpacks[a.pack].extract(&probe, d.n);
-            self.pack_put(a.pack, d.out, d.out.count as u32);
+            self.pack_put(a.pack, d.out.clone(), d.out.count as u32);
         }
     }
 
     /// 往背包放，递归进去的背包也算（getInventoryForUpgradeProcessing）。返回放不下的数量。
     pub fn io_insert(&mut self, i: usize, s: Stack, mut n: u32) -> u32 {
         for j in self.pack_chain(i) {
-            n = self.pack_put(j, s, n);
+            n = self.pack_put(j, s.clone(), n);
             if n == 0 {
                 break;
             }
@@ -1312,7 +1312,7 @@ impl Packs {
         for j in self.pack_chain(a.pack) {
             for c in 0..self.backpacks[j].items.len() {
                 loop {
-                    let Some((s, n)) = self.backpacks[j].items[c] else { break };
+                    let Some((s, n)) = self.backpacks[j].items[c].clone() else { break };
                     if !ok(&s) {
                         break;
                     }
@@ -1337,7 +1337,7 @@ impl Packs {
             if !self.contents_match(a, &s) {
                 continue;
             }
-            let left = self.io_insert(a.pack, s, s.count as u32) as u8;
+            let left = self.io_insert(a.pack, s.clone(), s.count as u32) as u8;
             if left < s.count {
                 e.entity(q).items[k] = s.with(left);
                 e.inventory_changed(q);
@@ -1349,7 +1349,7 @@ impl Packs {
 }
 
 fn slot_at(e: &Edits, p: IVec3, k: usize) -> Slot {
-    e.lv.entities.get(&p).and_then(|b| b.items.get(k).copied().flatten())
+    e.lv.entities.get(&p).and_then(|b| b.items.get(k).cloned().flatten())
 }
 
 impl Upgrade<Stack> {
@@ -1358,13 +1358,13 @@ impl Upgrade<Stack> {
         if self.slots.len() < 3 {
             return false;
         }
-        let (input, fuel, out) = (self.slots[0], self.slots[1], self.slots[2]);
+        let (input, fuel, out) = (self.slots[0].clone(), self.slots[1].clone(), self.slots[2].clone());
         let mut burn = self.num(num::BURN);
         let mut cook = self.num(num::COOK);
         if burn > 0 {
             burn -= 1;
         }
-        let fits = input.and_then(|s| rules().smelt(s.id)).filter(|o| out.is_none_or(|s| s.id == o.0 && s.count < s.max()));
+        let fits = input.clone().and_then(|s| rules().smelt(s.id)).filter(|o| out.clone().is_none_or(|s| s.id == o.0 && s.count < s.max()));
         if burn > 0 || fuel.is_some() && input.is_some() {
             if burn == 0
                 && fits.is_some()
@@ -1385,7 +1385,7 @@ impl Upgrade<Stack> {
                         cook = 0;
                         let s = input.unwrap();
                         // 湿海绵烘干时，燃料格里的空桶变成水桶
-                        if s.name() == "wet_sponge" && self.slots[1].is_some_and(|f| f.name() == "bucket" && f.count == 1) {
+                        if s.name() == "wet_sponge" && self.slots[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
                             self.slots[1] = Stack::named("water_bucket", 1);
                         }
                         self.slots[0] = s.with(s.count - 1);
@@ -1440,7 +1440,7 @@ mod tests {
         let mut lv = Packs::default();
         let (i, _) = rig(&mut lv, "diamond_backpack", &["advanced_compacting_upgrade"]);
         let nug = Stack::named("iron_nugget", 1).unwrap();
-        assert_eq!(lv.pack_put(i, nug, 20), 0);
+        assert_eq!(lv.pack_put(i, nug.clone(), 20), 0);
         let p = &lv.backpacks[i];
         assert_eq!(p.count(&nug), 2, "18 个压成 2 锭，剩 2 粒");
         assert_eq!(p.count(&Stack::named("iron_ingot", 1).unwrap()), 2);
@@ -1452,17 +1452,17 @@ mod tests {
         let mut lv = Packs::default();
         let (i, ups) = rig(&mut lv, "backpack", &["void_upgrade"]);
         let dirt = Stack::named("dirt", 1).unwrap();
-        lv.upgrades[ups[0]].filter.items[0] = Some(dirt);
+        lv.upgrades[ups[0]].filter.items[0] = Some(dirt.clone());
         // 总是：放不进去
-        assert_eq!(lv.pack_put(i, dirt, 10), 0);
+        assert_eq!(lv.pack_put(i, dirt.clone(), 10), 0);
         assert_eq!(lv.backpacks[i].count(&dirt), 0);
         // 单格溢出：只占一格
         lv.upgrades[ups[0]].set_num(num::VOID, 1);
-        assert_eq!(lv.pack_put(i, dirt, 200), 0);
+        assert_eq!(lv.pack_put(i, dirt.clone(), 200), 0);
         assert_eq!(lv.backpacks[i].count(&dirt), 64);
         // 背包溢出：塞满以后多的销毁
         lv.upgrades[ups[0]].set_num(num::VOID, 2);
-        assert_eq!(lv.pack_put(i, dirt, 27 * 64), 0);
+        assert_eq!(lv.pack_put(i, dirt.clone(), 27 * 64), 0);
         assert_eq!(lv.backpacks[i].count(&dirt), 27 * 64);
     }
 
@@ -1475,7 +1475,7 @@ mod tests {
         for _ in 0..400 {
             u.cook();
         }
-        assert_eq!(u.slots[2].map(|s| (s.name(), s.count)), Some(("iron_ingot", 2)));
+        assert_eq!(u.slots[2].clone().map(|s| (s.name(), s.count)), Some(("iron_ingot", 2)));
         assert!(u.slots[1].is_none());
     }
 
@@ -1492,8 +1492,8 @@ mod tests {
         assert_eq!(p.stack_limit(sword), 4);
         // 放 300 个石头：一格 256，再一格 44
         assert_eq!(p.insert(Stack::new(stone, 1), 300), 0);
-        assert_eq!(p.items[0].unwrap().1, 256);
-        assert_eq!(p.items[1].unwrap().1, 44);
+        assert_eq!(p.items[0].clone().unwrap().1, 256);
+        assert_eq!(p.items[1].clone().unwrap().1, 44);
         p.upgrades[0] = own("stack_upgrade_omega_tier");
         assert_eq!(p.slot_limit(), i32::MAX as u32);
     }
@@ -1507,12 +1507,12 @@ mod tests {
         p.memory.push((5, Stack::new(stone, 1)));
         p.insert(Stack::new(dirt, 1), 10);
         p.insert(Stack::new(stone, 1), 10);
-        assert_eq!(p.items[0].unwrap().0.id, dirt);
-        assert_eq!(p.items[5].unwrap().0.id, stone);
+        assert_eq!(p.items[0].clone().unwrap().0.id, dirt);
+        assert_eq!(p.items[5].clone().unwrap().0.id, stone);
         p.items[3] = Some((Stack::new(dirt, 1), 5));
         p.sort(&|s| name(s.id).to_string());
-        assert_eq!(p.items[0].unwrap().1, 15);
-        assert_eq!(p.items[5].unwrap().0.id, stone);
+        assert_eq!(p.items[0].clone().unwrap().1, 15);
+        assert_eq!(p.items[5].clone().unwrap().0.id, stone);
         assert!(p.items[1].is_none() && p.items[3].is_none());
     }
 
@@ -1522,12 +1522,12 @@ mod tests {
         install();
         let c = Stack::named("copper_ingot", 1);
         let b = with_colors(Stack { tag: 7, title: Name::new("二"), ..own("backpack").unwrap() }, [0xB02E26, 0x3C44AA]);
-        let grid = [c, c, c, c, Some(b), c, c, c, c];
+        let grid = [c.clone(), c.clone(), c.clone(), c.clone(), Some(b), c.clone(), c.clone(), c.clone(), c];
         let out = rules().craft(&grid, 3).unwrap();
-        assert_eq!((short(out.id), out.tag, out.title, colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
+        assert_eq!((short(out.id), out.tag, out.title.clone(), colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
         let s = Stack::named("string", 1);
         let l = Stack::named("leather", 1);
-        let grid = [s, l, s, s, Stack::named("chest", 1), s, l, l, l];
+        let grid = [s.clone(), l.clone(), s.clone(), s.clone(), Stack::named("chest", 1), s, l.clone(), l.clone(), l];
         assert_eq!(short(rules().craft(&grid, 3).unwrap().id), "backpack");
     }
 
@@ -1538,7 +1538,7 @@ mod tests {
         let red = Stack::named("red_dye", 1);
         let blue = Stack::named("blue_dye", 1);
         // 红在左边一列 → 主色；蓝在右边 → 边色
-        let grid = [red, Some(b), blue, None, None, None, None, None, None];
+        let grid = [red, Some(b.clone()), blue, None, None, None, None, None, None];
         let out = dye(&grid, 3).unwrap();
         assert_eq!(colors(&out), [0xB02E26, 0x3C44AA]);
         assert!(dye(&[Some(b), None, None, None], 2).is_none());

@@ -109,11 +109,11 @@ impl Host {
         let mut looks = Vec::new();
         let mut held = Vec::new();
         for i in 0..cx.items.slots.len() {
-            let Some(mut s) = cx.items.slots[i].filter(host::is_pocket) else { continue };
+            let Some(mut s) = cx.items.slots[i].clone().filter(host::is_pocket) else { continue };
             let m = g.machines(cx.edits);
             let id = m.pocket_tick(&mut s, cx.player, time);
             looks.push((id, m.pocket_look(&s)));
-            if cx.items.slots[i] != Some(s) {
+            if cx.items.slots[i] != Some(s.clone()) {
                 cx.items.slots[i] = Some(s);
             }
             if i == cx.items.selected || i == OFFHAND {

@@ -264,7 +264,7 @@ pub fn unpack(s: &Stack, n: usize) -> Vec<Slot> {
     let mut out = vec![None; n];
     for (i, x) in note::<Packed>(s, ITEMS).unwrap_or_default().0 {
         if let Some(slot) = out.get_mut(i as usize) {
-            *slot = x.0.first().copied();
+            *slot = x.0.first().cloned();
         }
     }
     out
@@ -272,7 +272,7 @@ pub fn unpack(s: &Stack, n: usize) -> Vec<Slot> {
 
 /// 把几格东西装进物品，全空就什么也不写。
 pub fn pack(s: Stack, items: &[Slot]) -> Stack {
-    let list: Vec<_> = items.iter().enumerate().filter_map(|(i, x)| Some((i as u8, SavedStacks(vec![(*x)?])))).collect();
+    let list: Vec<_> = items.iter().enumerate().filter_map(|(i, x)| Some((i as u8, SavedStacks(vec![x.clone()?])))).collect();
     let some = !list.is_empty();
     with_note(s, ITEMS, some.then_some(&Packed(list)))
 }

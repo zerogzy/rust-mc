@@ -36,7 +36,7 @@ fn go(g: &mut Game, pos: IVec3) {
 /// 走过去把旗立在 `pos` 的地上。
 fn stand(g: &mut Game, w: &mut Flat, pos: IVec3, banner: Stack) {
     go(g, pos);
-    g.inv.items[0] = Some(banner);
+    g.inv.items[0] = Some(banner.clone());
     use_on(g, w, pos - IVec3::Y, IVec3::Y);
     assert_eq!(reg().block(at(w, pos)).name, banner.name(), "前提：旗立在 {pos}");
 }
@@ -68,7 +68,7 @@ fn clicking_twice_adds_and_removes() {
     stand(&mut g, &mut w, SPOT, named("red", "家"));
 
     click(&mut g, &mut w, map, SPOT);
-    let [b] = *marks(&g, map) else { panic!("应正好一个标记：{:?}", marks(&g, map)) };
+    let [b] = marks(&g, map).clone() else { panic!("应正好一个标记：{:?}", marks(&g, map)) };
     assert_eq!((b.pos, COLORS[b.color as usize], b.name.as_str()), (SPOT, "red", "家"));
     // 旗在 (0.5, 3.5)，一个像素是标记的两格：0.5×2+0.5 截成 1，3.5×2+0.5 截成 7；180 度是 8 个 1/16 圈
     let (mark, name) = g.lv.map(map).unwrap().banner_mark(&b).expect("在图里，应有标记");
@@ -100,7 +100,7 @@ fn marks_have_the_banner_color() {
 
         for pos in [floor, wall] {
             click(&mut g, &mut w, map, pos);
-            let b = *marks(&g, map).iter().find(|b| b.pos == pos).unwrap_or_else(|| panic!("{color} 的旗在 {pos}，应有标记"));
+            let b = marks(&g, map).iter().find(|b| b.pos == pos).unwrap_or_else(|| panic!("{color} 的旗在 {pos}，应有标记")).clone();
             assert_eq!((b.color as usize, b.name.as_str()), (i, ""), "{color}");
             let (mark, name) = g.lv.map(map).unwrap().banner_mark(&b).expect("在图里");
             assert_eq!((mark.kind, name.as_str()), (MarkKind::BANNERS[i], ""), "{color}");
@@ -237,7 +237,7 @@ fn banners_past_63_pixels_are_ignored() {
                     assert_eq!(marks(&g, map), [], "1:{} 的图，{pos} 在外面", 1 << scale);
                     continue;
                 };
-                let [b] = *marks(&g, map) else { panic!("1:{} 的图，{pos} 在里面，应有一个标记", 1 << scale) };
+                let [b] = marks(&g, map).clone() else { panic!("1:{} 的图，{pos} 在里面，应有一个标记", 1 << scale) };
                 assert_eq!(b.pos, pos);
                 let (mark, _) = g.lv.map(map).unwrap().banner_mark(&b).expect("在图里");
                 assert_eq!(if along_x { mark.x } else { mark.y }, want, "1:{} 的图，{pos}", 1 << scale);

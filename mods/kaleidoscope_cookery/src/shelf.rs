@@ -39,9 +39,9 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     }
     if let Some(r) = recipes::board_of(recipe) {
         if cut >= r.count.unwrap_or(4) {
-            let was = name_of(be(c, p).items[0]);
+            let was = name_of(be(c, p).items[0].clone());
             for s in &r.outs {
-                board_pop(c, p, *s);
+                board_pop(c, p, s.clone());
             }
             if let Some(a) = addon().filter(|_| cut > 0) {
                 (a.chopped)(c, p, was);
@@ -51,7 +51,7 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
             sound(c, p, "block.wood.place", 1.0, pitch);
             return DONE;
         }
-        if knife(h) {
+        if knife(h.clone()) {
             be(c, p).data[0] = cut + 1;
             chop(c, p);
             if c.random_float() < 0.25 {
@@ -62,7 +62,7 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     }
     if shift(c)
         && cut == 0
-        && let Some(s) = be(c, p).items[0]
+        && let Some(s) = be(c, p).items[0].clone()
     {
         c.give(s);
         board_reset(c, p);
@@ -84,7 +84,7 @@ fn chop(c: &mut BlockCtx, p: IVec3) {
     let pitch = 1.5 + c.random_float() * 0.4;
     // 森罗烧烤：切红薯粉第 2 刀是倒水声
     let b = be(c, p);
-    let water = b.data[0] == 2 && name_of(b.items[0]) == "kaleidoscope_grilling:sweet_potato_powder";
+    let water = b.data[0] == 2 && name_of(b.items[0].clone()) == "kaleidoscope_grilling:sweet_potato_powder";
     sound(c, p, if water { "item.bucket.empty" } else { "block.wood.place" }, 1.0, pitch);
 }
 
@@ -119,12 +119,12 @@ fn tray_set(c: &mut BlockCtx, p: IVec3, i: usize, progress: u16, state: u16) {
 /// `BambooTrayBlock.useItemOn`：点上面，按点的位置分四格；空手拿一个（潜行拿一组），拿着东西往里放。
 pub fn use_tray(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: &Hit) -> InteractionResult {
     let h = held(c);
-    if hit.face != UP || name_of(h) == reg().block(id).name {
+    if hit.face != UP || name_of(h.clone()) == reg().block(id).name {
         return PASS;
     }
     let at = hit.point - p.as_dvec3();
     let i = (at.z >= 0.5) as usize * 2 + (at.x >= 0.5) as usize;
-    let have = be(c, p).items[i];
+    let have = be(c, p).items[i].clone();
     match (h, have) {
         (None, None) => {}
         (None, Some(s)) => {
@@ -137,7 +137,7 @@ pub fn use_tray(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: &Hit) -> Interacti
             take_sound(c, p);
         }
         (Some(s), None) => {
-            be(c, p).items[i] = Some(s);
+            be(c, p).items[i] = Some(s.clone());
             tray_set(c, p, i, 0, 0);
             spend(c, s.count);
             put_sound(c, p);
@@ -168,7 +168,7 @@ pub fn tick_tray(c: &mut BlockCtx, p: IVec3) {
     }
     let want = if wet { SOAKED } else { DRIED };
     for i in 0..TRAY {
-        let Some(s) = be(c, p).items[i] else { continue };
+        let Some(s) = be(c, p).items[i].clone() else { continue };
         let state = tray_state(c, p, i);
         if state == want {
             continue;
@@ -219,8 +219,8 @@ impl ItemHandler for TrayHopper {
         if self.bottom || i >= TRAY || tray_state(c, p, i) != 0 {
             return 0;
         }
-        let have = be(c, p).items[i];
-        if have.is_some_and(|t| !t.same(s)) {
+        let have = be(c, p).items[i].clone();
+        if have.clone().is_some_and(|t| !t.same(s)) {
             return 0;
         }
         let was = have.map_or(0, |t| t.count);
@@ -240,7 +240,7 @@ impl ItemHandler for TrayHopper {
         if !self.bottom || i >= TRAY || tray_state(c, p, i) == 0 {
             return 0;
         }
-        let Some(t) = be(c, p).items[i].filter(|t| t.same(s)) else { return 0 };
+        let Some(t) = be(c, p).items[i].clone().filter(|t| t.same(s)) else { return 0 };
         let n = n.min(t.count as u32) as u8;
         be(c, p).items[i] = t.with(t.count - n);
         tray_set(c, p, i, 0, 0);
@@ -265,7 +265,7 @@ pub fn use_basket(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     if !fits(&s) {
         return DONE;
     }
-    let left = fill(&mut be(c, p).items[..BASKET], s);
+    let left = fill(&mut be(c, p).items[..BASKET], s.clone());
     if left != s.count {
         c.set_held(s.with(left));
         put_sound(c, p);
@@ -296,8 +296,8 @@ fn is_tool(s: &Stack) -> bool {
     let n = s.name();
     ["_sword", "_axe", "_pickaxe", "_shovel", "_hoe", "_knife", "_spear"].iter().any(|t| n.ends_with(t))
         || matches!(n, "shears" | "bow" | "crossbow" | "trident" | "fishing_rod" | "brush" | "mace" | "shield")
-        || is(Some(*s), "c:tools")
-        || knife(Some(*s))
+        || is(Some(s.clone()), "c:tools")
+        || knife(Some(s.clone()))
 }
 
 /// `KitchenwareRacksBlock.useItemOn`：按点在左半还是右半，挂一件工具，空手取下来。
@@ -306,7 +306,7 @@ pub fn use_racks(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: &Hit) -> Interact
     let d = hit.point - (p.as_dvec3() + 0.5);
     let turn = (yaw(opposite(facing_of(id))) as f64).to_radians();
     let i = if d.x * turn.cos() + d.z * turn.sin() > 0.0 { 0 } else { 1 };
-    match (held(c), be(c, p).items[i]) {
+    match (held(c), be(c, p).items[i].clone()) {
         (None, Some(s)) => {
             be(c, p).items[i] = None;
             c.set_held(Some(s));
@@ -367,7 +367,7 @@ pub fn use_spit(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         return PASS;
     }
     let b = be(c, p);
-    let (raw, done, time) = (b.items[0], b.items[1], b.data[0]);
+    let (raw, done, time) = (b.items[0].clone(), b.items[1].clone(), b.data[0]);
     if raw.is_none()
         && done.is_none()
         && let Some(s) = held(c)
@@ -395,7 +395,7 @@ pub fn use_spit(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
 /// 通着电才转：冒烟噼啪，烤好了嗤一声。
 pub fn tick_spit(c: &mut BlockCtx, p: IVec3, id: BlockId) {
     let b = be(c, p);
-    let (raw, done, time) = (b.items[0], b.items[1], b.data[0]);
+    let (raw, done, time) = (b.items[0].clone(), b.items[1].clone(), b.data[0]);
     if !on(id, "powered") || raw.is_none() && done.is_none() {
         return;
     }

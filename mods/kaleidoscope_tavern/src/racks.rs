@@ -47,7 +47,7 @@ pub fn used(c: &mut BlockCtx, p: IVec3, id: BlockId, point: DVec3, clicked: usiz
         return Pass;
     }
     let Some(slot) = slot(id, point - p.as_dvec3(), clicked) else { return Pass };
-    let have = c.edits().entity(p).items[slot];
+    let have = c.edits().entity(p).items[slot].clone();
     let Some(s) = held(c) else {
         if have.is_none() {
             return Pass;
@@ -95,12 +95,12 @@ pub fn signal(c: &mut BlockCtx, p: IVec3, id: BlockId) {
 
 fn pop(e: &mut Edits, p: IVec3, id: BlockId) {
     let items = e.entity(p).items.clone();
-    let slots: Vec<usize> = (0..items.len()).filter(|&i| items[i].is_some_and(|s| is_bottle(&s))).collect();
+    let slots: Vec<usize> = (0..items.len()).filter(|&i| items[i].clone().is_some_and(|s| is_bottle(&s))).collect();
     if slots.is_empty() {
         return;
     }
     let slot = slots[e.lv.int(slots.len() as i32) as usize];
-    let Some(s) = items[slot] else { return };
+    let Some(s) = items[slot].clone() else { return };
     let drink = is_drink(&s);
     // 空瓶不弹
     if !drink && own(&s) != Some("molotov") {
@@ -142,10 +142,10 @@ pub fn cabinet(c: &mut BlockCtx, p: IVec3, id: BlockId, point: DVec3) -> Interac
         _ => false,
     };
     let hand = held(c);
-    let bottle = hand.filter(is_bottle);
+    let bottle = hand.clone().filter(is_bottle);
     let items = &mut c.edits().entity(p).items;
-    let (l, r) = (items[0], items[1]);
-    let single = l.is_some_and(|s| is_odd(&s));
+    let (l, r) = (items[0].clone(), items[1].clone());
+    let single = l.clone().is_some_and(|s| is_odd(&s));
     if single {
         if bottle.is_some() {
             return Pass;
@@ -166,7 +166,7 @@ pub fn cabinet(c: &mut BlockCtx, p: IVec3, id: BlockId, point: DVec3) -> Interac
         left = l.is_some();
     }
     let i = !left as usize;
-    match (hand, bottle) {
+    match (hand.clone(), bottle) {
         (None, _) if items[i].is_some() => {
             let s = items[i].take();
             c.set_held(s);
@@ -191,7 +191,7 @@ pub fn glasses(c: &mut BlockCtx, p: IVec3, point: DVec3) -> InteractionResult {
     }
     let rel = point - p.as_dvec3();
     let slot = (rel.x > 0.5) as usize + 2 * (rel.z > 0.5) as usize;
-    let have = c.edits().entity(p).items[slot];
+    let have = c.edits().entity(p).items[slot].clone();
     match held(c) {
         Some(s) if own(&s) == Some("empty_glassware") => {
             if have.is_some() {

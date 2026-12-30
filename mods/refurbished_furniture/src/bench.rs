@@ -60,21 +60,21 @@ fn supplies(e: &Edits, p: IVec3) -> Vec<(IVec3, usize)> {
 /// 四周的箱子里有多少材料；关着“用旁边的箱子”时没有。
 pub fn around(e: &Edits, p: IVec3) -> HashMap<BlockId, u32> {
     let mut n = HashMap::new();
-    count(&mut n, supplies(e, p).into_iter().filter(|s| s.0 != p).filter_map(|(q, i)| e.lv.entities.get(&q)?.items.get(i).copied().flatten()));
+    count(&mut n, supplies(e, p).into_iter().filter(|s| s.0 != p).filter_map(|(q, i)| e.lv.entities.get(&q)?.items.get(i).cloned().flatten()));
     n
 }
 
 /// 自己的格子和四周的箱子里一共有多少材料（用旧了的工具不算）。
 pub fn nearby(e: &Edits, p: IVec3) -> HashMap<BlockId, u32> {
     let mut n = HashMap::new();
-    count(&mut n, supplies(e, p).into_iter().filter_map(|(q, i)| e.lv.entities.get(&q)?.items.get(i).copied().flatten()));
+    count(&mut n, supplies(e, p).into_iter().filter_map(|(q, i)| e.lv.entities.get(&q)?.items.get(i).cloned().flatten()));
     n
 }
 
 /// 再加上玩家身上的。
 pub fn stock(e: &Edits, p: IVec3, inv: &[Slot]) -> HashMap<BlockId, u32> {
     let mut n = nearby(e, p);
-    count(&mut n, inv.iter().copied().flatten());
+    count(&mut n, inv.iter().cloned().flatten());
     n
 }
 
@@ -88,7 +88,7 @@ fn count(n: &mut HashMap<BlockId, u32>, of: impl Iterator<Item = Stack>) {
 pub fn result(e: &Edits, p: IVec3, inv: &[Slot]) -> Slot {
     let h = e.wired(p)?;
     let b = recipes().bench.get((h.recipe as usize).checked_sub(1)?)?;
-    (h.powered && consumed(b, &stock(e, p, inv)).0.iter().all(|&o| o)).then_some(b.out)
+    (h.powered && consumed(b, &stock(e, p, inv)).0.iter().all(|&o| o)).then_some(b.out.clone())
 }
 
 /// 做一份：扣掉材料，返回成品。
@@ -97,7 +97,7 @@ pub fn make(e: &mut Edits, p: IVec3, inv: &mut [Slot]) -> Slot {
     let b = &recipes().bench[e.home(p).recipe as usize - 1];
     let mut need = consumed(b, &stock(e, p, inv)).1;
     let mut pull = |slot: &mut Slot| {
-        let Some(s) = *slot else { return false };
+        let Some(s) = slot.clone() else { return false };
         let Some(n) = need.get_mut(&s.id).filter(|n| **n > 0 && s.damage == 0) else { return false };
         let k = (*n).min(s.count as u32);
         *n -= k;
@@ -139,7 +139,7 @@ pub fn send(e: &mut Edits, p: IVec3, to: IVec3, sender: &str, note: &str) -> Res
     if kind(e.get(p)) != K::PostBox {
         return Err("");
     }
-    let items: Vec<Stack> = e.entity(p).items.iter().copied().flatten().collect();
+    let items: Vec<Stack> = e.entity(p).items.iter().cloned().flatten().collect();
     let Some(there) = e.peek(to).filter(|h| h.letters) else { return Err("") };
     if items.is_empty() {
         return Err("");
@@ -279,10 +279,10 @@ mod tests {
         let image: Vec<u8> = (0..MAT_W * MAT_H).map(|i| (i % 16) as u8).collect();
         let (drawn, blank) = (mat(&image), Stack::named("refurbished_furniture:door_mat", 1));
         let craft = |a: Slot, b: Slot| sim::rules::rules().craft(&[a, None, b, None], 2);
-        for out in [craft(drawn, blank), craft(blank, drawn)] {
+        for out in [craft(drawn.clone(), blank.clone()), craft(blank.clone(), drawn.clone())] {
             let out = out.expect("合得出来");
             assert_eq!((out.count, image_of(&out)), (2, Some(image.clone())));
         }
-        assert!(craft(drawn, drawn).is_none() && craft(blank, blank).is_none());
+        assert!(craft(drawn.clone(), drawn).is_none() && craft(blank.clone(), blank).is_none());
     }
 }

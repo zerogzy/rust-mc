@@ -70,7 +70,7 @@ fn all_items_and_recipes() {
     assert!(without.is_empty(), "没有配方：{without:?}");
     let (iron, string) = (st("iron_ingot", 1), st("string", 1));
     let leather = st("leather", 1);
-    let grid = [string, iron, string, iron, leather, iron, string, iron, string];
+    let grid = [string.clone(), iron.clone(), string.clone(), iron.clone(), leather, iron.clone(), string.clone(), iron, string];
     assert_eq!(sim::rules::rules().craft(&grid, 3).map(|s| s.id), own("upgrade_base").map(|s| s.id));
 }
 
@@ -86,16 +86,16 @@ fn saved_and_loaded() {
         lv.upgrade_of(&mut card);
         lv.backpacks[i].upgrades[0] = Some(card);
         assert_eq!(lv.backpacks[i].insert(st("stone", 1).unwrap(), 1000), 0);
-        assert_eq!(lv.backpacks[i].items[0].unwrap().1, 1000, "前提：都在一格里");
+        assert_eq!(lv.backpacks[i].items[0].clone().unwrap().1, 1000, "前提：都在一格里");
         s
     };
     let back: Store = modapi::serde_json::from_str(&modapi::serde_json::to_string(&store).unwrap()).unwrap();
-    let item: Saved = modapi::serde_json::from_str(&modapi::serde_json::to_string(&Saved(s)).unwrap()).unwrap();
-    assert_eq!((item.0, colors(&item.0)), (s, [RED, YELLOW]));
+    let item: Saved = modapi::serde_json::from_str(&modapi::serde_json::to_string(&Saved(s.clone())).unwrap()).unwrap();
+    assert_eq!((item.0.clone(), colors(&item.0)), (s, [RED, YELLOW]));
     let lv = back.lock();
     let p = lv.backpack(&item.0).expect("还是那个背包");
-    assert_eq!(p.items[0].map(|(s, n)| (s.name(), n)), Some(("stone", 1000)));
-    assert_eq!(p.upgrades[0].map(|s| short(s.id)), Some("stack_upgrade_tier_4"));
+    assert_eq!(p.items[0].clone().map(|(s, n)| (s.name(), n)), Some(("stone", 1000)));
+    assert_eq!(p.upgrades[0].clone().map(|s| short(s.id)), Some("stack_upgrade_tier_4"));
 }
 
 // sophisticatedbackpacks / 内容跟着背包走 / 放下再收回
@@ -104,13 +104,13 @@ fn put_down_and_pick_up() {
     let mut r = Rig::new(GameMode::Survival);
     let i = r.put("iron_backpack", &[]);
     r.store().lock().backpacks[i].insert(st("diamond", 1).unwrap(), 7);
-    let held = r.g.inv.items[0];
-    r.use_on(FLOOR, held, true);
+    let held = r.g.inv.items[0].clone();
+    r.use_on(FLOOR, held.clone(), true);
     let up = FLOOR + IVec3::Y;
-    assert_eq!((world::blocks::reg().block(r.block(up)).name, r.g.inv.items[0]), ("sophisticatedbackpacks:iron_backpack", None), "放下了");
+    assert_eq!((world::blocks::reg().block(r.block(up)).name, r.g.inv.items[0].clone()), ("sophisticatedbackpacks:iron_backpack", None), "放下了");
     assert_eq!(r.g.lv.entities[&up].items[0], held);
     r.use_on(up, None, true);
-    assert_eq!((r.block(up), r.g.inv.items[0]), (world::AIR, held), "收回来了");
+    assert_eq!((r.block(up), r.g.inv.items[0].clone()), (world::AIR, held), "收回来了");
     assert_eq!(r.store().lock().backpacks[i].count(&st("diamond", 1).unwrap()), 7);
 }
 
@@ -119,7 +119,7 @@ fn put_down_and_pick_up() {
 fn open_the_placed_one() {
     let mut r = Rig::new(GameMode::Survival);
     r.put("backpack", &[]);
-    let held = r.g.inv.items[0];
+    let held = r.g.inv.items[0].clone();
     r.use_on(FLOOR, held, true);
     r.tick();
     r.use_on(FLOOR + IVec3::Y, None, false);
@@ -138,9 +138,9 @@ fn next_tier_keeps_everything() {
     let i = store.lock().pack_of(&mut old).unwrap();
     old.title = sim::item::Name::new("七");
     let c = st("copper_ingot", 1);
-    let made = sim::rules::rules().craft(&[c, c, c, c, Some(old), c, c, c, c], 3).expect("合得出铜背包");
+    let made = sim::rules::rules().craft(&[c.clone(), c.clone(), c.clone(), c.clone(), Some(old.clone()), c.clone(), c.clone(), c.clone(), c], 3).expect("合得出铜背包");
     assert_eq!(made.id, own("copper_backpack").unwrap().id);
-    assert_eq!((made.title, colors(&made), made.tag), (old.title, [RED, YELLOW], old.tag));
+    assert_eq!((made.title.clone(), colors(&made), made.tag), (old.title, [RED, YELLOW], old.tag));
     assert_eq!(made.title.as_str(), "七");
     assert_eq!(store.lock().pack_of(&mut { made }), Some(i), "还是同一份内容");
 }
@@ -149,7 +149,7 @@ fn next_tier_keeps_everything() {
 #[test]
 fn dye_on_both_sides() {
     const BLUE: u32 = 0x3C44AA;
-    let mut grid = [None; 9];
+    let mut grid = [const { None }; 9];
     (grid[3], grid[4], grid[5]) = (st("red_dye", 1), own("backpack"), st("blue_dye", 1));
     let made = sim::rules::rules().craft(&grid, 3).expect("染得上");
     assert_eq!((made.id, colors(&made)), (own("backpack").unwrap().id, [RED, BLUE]));
@@ -192,7 +192,7 @@ fn tool_swapped_before_digging() {
     act(&mut r, PackAct::Close);
     let hit = PlayerAct::StartDestroyBlock;
     r.g.act(Action::PlayerAction { action: hit, pos: FLOOR, direction: IVec3::Y }, &mut r.w);
-    assert_eq!(r.g.inv.items[1].map(|s| s.name()), Some("iron_pickaxe"));
+    assert_eq!(r.g.inv.items[1].clone().map(|s| s.name()), Some("iron_pickaxe"));
     assert_eq!(r.store().lock().backpacks[i].count(&st("iron_sword", 1).unwrap()), 1, "剑进了背包");
 }
 
@@ -232,8 +232,8 @@ fn clicks_over_the_network() {
     let t = to_yi(&round(&mut r));
     let Some(Tell::View { seq: 2, view }) = t.last() else { panic!("应告诉他算到了第 2 件：{t:?}") };
     let (lv, slots, carried) = view.unpack().unwrap();
-    assert_eq!((slots[1], carried), (None, None));
-    assert_eq!(lv.backpacks[pack].items[0].map(|(s, n)| (s.name(), n)), Some(("stone", 64)));
+    assert_eq!((slots[1].clone(), carried), (None, None));
+    assert_eq!(lv.backpacks[pack].items[0].clone().map(|(s, n)| (s.name(), n)), Some(("stone", 64)));
     r.remote(yi, "乙", Ask::Act { seq: 3, act: PackAct::Close });
     assert_eq!(r.store().lock().backpacks[pack].count(&st("stone", 1).unwrap()), 64, "服务器上也是");
     // 关上以后再发来的不算
@@ -256,11 +256,11 @@ fn looks_reach_everyone() {
         lv.upgrades[0].set_num(num::TANK, n);
         lv.refresh_look(i);
     }
-    r.g.inv.items[0] = r.g.inv.items[0].map(|s| with_colors(s, [RED, YELLOW]));
+    r.g.inv.items[0] = r.g.inv.items[0].clone().map(|s| with_colors(s, [RED, YELLOW]));
     r.ask.send_to_server(Ask::Open);
     let t = round(&mut r);
     let look = t.iter().find_map(|(to, t)| match t {
-        Tell::Looks { looks, .. } if *to == PayloadTarget::All => looks.iter().find(|l| l.0 == i as u32).map(|l| l.1),
+        Tell::Looks { looks, .. } if *to == PayloadTarget::All => looks.iter().find(|l| l.0 == i as u32).map(|l| l.1.clone()),
         _ => None,
     });
     assert_eq!(look.map(|l| l.tanks), Some([Some((1, 0.3)), None]), "{t:?}");
@@ -269,7 +269,7 @@ fn looks_reach_everyone() {
     let t: Vec<_> = (0..3).flat_map(|_| round(&mut r)).collect();
     let got = t.iter().any(|(to, t)| *to == PayloadTarget::Player("乙".into()) && matches!(t, Tell::Looks { reset: true, looks } if looks.iter().any(|l| l.0 == i as u32)));
     assert!(got, "{t:?}");
-    let s: Saved = modapi::serde_json::from_str(&modapi::serde_json::to_string(&Saved(r.g.inv.items[0].unwrap())).unwrap()).unwrap();
+    let s: Saved = modapi::serde_json::from_str(&modapi::serde_json::to_string(&Saved(r.g.inv.items[0].clone().unwrap())).unwrap()).unwrap();
     assert_eq!(colors(&s.0), [RED, YELLOW]);
 }
 
@@ -282,7 +282,7 @@ fn put_into_the_pack() {
     let i = r.pack("backpack", &[]);
     r.g.inv.carried = st("stone", 10);
     act(&mut r, PackAct::Click(Cell::Pack(0), false));
-    assert_eq!(r.store().lock().backpacks[i].items[0].map(|(s, n)| (s.name(), n)), Some(("stone", 10)));
+    assert_eq!(r.store().lock().backpacks[i].items[0].clone().map(|(s, n)| (s.name(), n)), Some(("stone", 10)));
     assert_eq!(r.g.inv.carried, None);
 }
 
@@ -292,10 +292,10 @@ fn upgrade_that_must_stay() {
     let mut r = Rig::new(GameMode::Survival);
     let i = r.pack("backpack", &[]);
     let card = own("stack_upgrade_tier_1");
-    r.g.inv.carried = card;
+    r.g.inv.carried = card.clone();
     act(&mut r, PackAct::Click(Cell::Up(0), false));
-    let up = |r: &mut Rig| r.store().lock().backpacks[i].upgrades[0].map(|s| s.id);
-    assert_eq!((up(&mut r), r.g.inv.carried), (card.map(|s| s.id), None), "前提：升级装上了");
+    let up = |r: &mut Rig| r.store().lock().backpacks[i].upgrades[0].clone().map(|s| s.id);
+    assert_eq!((up(&mut r), r.g.inv.carried.clone()), (card.clone().map(|s| s.id), None), "前提：升级装上了");
     let stone = st("stone", 1).unwrap();
     {
         let store = r.store();
@@ -314,16 +314,16 @@ fn upgrade_that_must_stay() {
 fn dragging_does_not_overwrite() {
     let mut r = Rig::new(GameMode::Survival);
     let i = r.pack("backpack", &[]);
-    let whole = r.g.inv.items[0];
+    let whole = r.g.inv.items[0].clone();
     r.g.inv.items[1] = st("dirt", 7);
     r.store().lock().backpacks[i].items[0] = Some((st("sand", 1).unwrap(), 9));
     r.g.inv.carried = st("stone", 10);
     // 第一格依次是：物品栏里放着泥土的、背包里放着沙子的、开着的背包自己那格
     for first in [Cell::Inv(1), Cell::Pack(0), Cell::Inv(0)] {
         act(&mut r, PackAct::Spread(0, vec![first, Cell::Inv(5), Cell::Inv(6)]));
-        assert_eq!((r.g.inv.items[0], r.g.inv.items[1]), (whole, st("dirt", 7)), "从 {first:?} 拖起");
-        assert_eq!(r.store().lock().backpacks[i].items[0].map(|(s, n)| (s.name(), n)), Some(("sand", 9)), "从 {first:?} 拖起");
-        assert_eq!((r.g.inv.items[5], r.g.inv.items[6], r.g.inv.carried), (st("stone", 5), st("stone", 5), None), "从 {first:?} 拖起，放得下的两格平分");
+        assert_eq!((r.g.inv.items[0].clone(), r.g.inv.items[1].clone()), (whole.clone(), st("dirt", 7)), "从 {first:?} 拖起");
+        assert_eq!(r.store().lock().backpacks[i].items[0].clone().map(|(s, n)| (s.name(), n)), Some(("sand", 9)), "从 {first:?} 拖起");
+        assert_eq!((r.g.inv.items[5].clone(), r.g.inv.items[6].clone(), r.g.inv.carried), (st("stone", 5), st("stone", 5), None), "从 {first:?} 拖起，放得下的两格平分");
         (r.g.inv.items[5], r.g.inv.items[6], r.g.inv.carried) = (None, None, st("stone", 10));
     }
 }
@@ -336,11 +336,11 @@ fn everlasting_pack_stays() {
     act(&mut r, PackAct::Close);
     let s = r.g.inv.items[0].take().unwrap();
     r.tick();
-    for (x, s) in [(30.5, s), (40.5, st("stone", 1).unwrap()), (50.5, own("backpack").unwrap())] {
+    for (x, s) in [(30.5, s.clone()), (40.5, st("stone", 1).unwrap()), (50.5, own("backpack").unwrap())] {
         r.g.drops.spawn_item(DVec3::new(x, 64.0, 0.5), DVec3::ZERO, s, 0);
     }
     (0..6010).for_each(|_| drop(r.tick()));
-    let left: Vec<_> = r.g.drops.list.iter().map(|d| d.stack).collect();
+    let left: Vec<_> = r.g.drops.list.iter().map(|d| d.stack.clone()).collect();
     assert_eq!(left, [s], "石头和没装升级的背包到时间没了");
 }
 
@@ -396,7 +396,7 @@ fn each_player_remembers_what_he_mined() {
         for action in [PlayerAct::StartDestroyBlock, PlayerAct::AbortDestroyBlock] {
             g.act(Action::PlayerAction { action, pos, direction: IVec3::Y }, w);
         }
-        g.inv.items[0].expect("手里应有东西").name()
+        g.inv.items[0].clone().expect("手里应有东西").name()
     }
     miner(&mut r.g, &store);
     r.g.as_player(yi, |g| miner(g, &store)).unwrap();
@@ -461,9 +461,9 @@ fn out_of_range_acts_do_nothing() {
             let store = r.store();
             let mut lv = store.lock();
             if let Some(f) = lv.upgrades.first_mut().and_then(|u| u.filter.items.first_mut()) {
-                *f = Some(stone);
+                *f = Some(stone.clone());
             }
-            lv.backpacks[i].items[0] = Some((stone, 64));
+            lv.backpacks[i].items[0] = Some((stone.clone(), 64));
         }
         act(&mut r, PackAct::Tab(1));
         for a in wild() {
