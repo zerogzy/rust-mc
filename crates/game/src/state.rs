@@ -298,6 +298,16 @@ impl Game {
         }
     }
 
+    /// 刚生成的列里结构带的方块实体数据（`ChunkStore::block_data`）载入世界：箱子的战利品表、告示牌的字这些
+    /// （openspec 变更 vanilla-extra-villages，design.md D3）。
+    pub fn settle_structure_data(&mut self, w: &mut impl crate::access::EditWorld, list: impl IntoIterator<Item = world::generator::BlockData>) {
+        let mut list = list.into_iter().peekable();
+        if list.peek().is_none() {
+            return;
+        }
+        crate::access::edit(w, &mut self.lv, |e| list.for_each(|d| sim::commands::load_structure_data(e, &d)));
+    }
+
     /// 等地形加载，这一帧不跑刻：世界时间照走。
     pub fn wait(&mut self, dt: f64) {
         for _ in 0..self.time.wait(dt, TICK) {

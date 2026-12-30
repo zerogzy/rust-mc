@@ -52,7 +52,7 @@ struct Cell {
 }
 
 /// 不留痕迹地换成占位的方块：里面的东西不撒，不通知邻居（原版换成屏障，标志 816）。
-fn blank(e: &mut Edits, p: IVec3, next: BlockId) {
+pub(super) fn blank(e: &mut Edits, p: IVec3, next: BlockId) {
     let was = e.get(p);
     if let Some(be) = e.lv.entities.get_mut(&p) {
         be.items.clear();

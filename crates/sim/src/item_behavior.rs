@@ -33,6 +33,14 @@ pub struct StackClick<'a> {
 /// 胸甲那一格（脚、腿、胸、头从 0 数）。
 pub const CHEST: usize = 2;
 
+/// 发射器射得多快、散得多开（`ProjectileItem.DispenseConfig`），和飞起来每刻往下加多少。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DispenseConfig {
+    pub power: f32,
+    pub uncertainty: f32,
+    pub gravity: f64,
+}
+
 /// 物品行为。方法名、默认行为照 26.3 `Item`。
 pub trait ItemBehaviour: Send + Sync + 'static {
     /// 吃完、[`finish_using`](Self::finish_using)（默认结算）和换物品都做完以后调一次。只想在吃完时加点效果的写它就够；
@@ -75,6 +83,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 照 26.3 `ThrowableItemProjectile.onHit`：扔出去的它（[`Level::throw_item`]）砸到了东西，砸到方块的在方块自己的反应之后。
     fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
         let _ = (c, hit);
+    }
+
+    /// 照 26.3 `ProjectileItem.createDispenseConfig`：发射器把它当扔出去的东西射（[`Level::throw_item`]）。默认不是，照普通东西吐出来。
+    fn create_dispense_config(&self) -> Option<DispenseConfig> {
+        None
     }
 
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。

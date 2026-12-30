@@ -4,7 +4,8 @@
 
 use modapi::building::sim::level::Event;
 use modapi::building::sim::place::Edits;
-use modapi::{AIR, BlockCtx, BlockId, DVec3, IVec3, InteractionResult, Slot, SplashEffect, Stack, ThrownHit, reg};
+use modapi::alchemy::BASE_POTION_COLOR;
+use modapi::{AIR, BlockCtx, BlockId, DVec3, IVec3, InteractionResult, MobEffectInstance, Slot, SplashEffect, Stack, ThrownHit, reg};
 
 use crate::blocks::{K, kind, kind_named};
 use crate::hand::*;
@@ -156,9 +157,12 @@ pub fn smashed(e: &mut Edits, p: IVec3, id: BlockId) {
 
 /// 扔出去的酒碎了（ThrownPotion.applySplash）：音波、倒转、天顶这几个瞬间效果溅到身上不起作用。
 pub fn splash(e: &mut Edits, hit: &ThrownHit) {
+    // 颜色照 `PotionContents.getColor`：瓶里所有效果的
+    let all = entries(&hit.item).iter().filter_map(|e| Some(MobEffectInstance::new(effect(&e.0)?, e.1 * 20, e.2)));
+    let color = modapi::alchemy::color_of(all).unwrap_or(BASE_POTION_COLOR);
     let list = entries(&hit.item).iter().filter(|e| !matches!(e.0.as_str(), "shriek_attack" | "upside_down" | "zenith"));
     let list = list.filter_map(|e| Some(SplashEffect { effect: effect(&e.0)?, duration: e.1 * 20, amplifier: e.2, chance: e.3 }));
-    e.lv.splash(hit.pos, hit.item, list.collect(), hit.entity);
+    e.lv.splash(hit.pos, color, list.collect(), hit.entity);
 }
 
 /// 燃烧瓶碎了：半径 3 必着；外面 2 格里越远越不容易着；每列从下往上 3 格找第一格能着的。

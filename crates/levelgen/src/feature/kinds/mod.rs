@@ -46,8 +46,7 @@ impl<F: Feature> Feature for Plant<F> {
 }
 
 /// 原版有、这一版不做的类型：地下的、下界和末地的、主世界群系用不到的。
-const UNDONE: [&str; 33] = [
-    "block_pile",
+const UNDONE: [&str; 32] = [
     "bonus_chest",
     "chorus_plant",
     "delta_feature",
@@ -97,7 +96,8 @@ pub(crate) fn parse<'a>(node: Node<'a>, l: &Loader<'a>) -> Result<Arc<dyn Featur
         "vines" => Arc::new(plants::Vines),
         "vegetation_patch" => Arc::new(plants::VegetationPatch::parse(node, l)?),
         "block_blob" => Arc::new(plants::BlockBlob::parse(node, l)?),
-        "disk" => Arc::new(plants::Disk::parse(node, l)?),
+        "block_pile" => Arc::new(plants::BlockPile::parse(node, l)?),
+        "disk" =>Arc::new(plants::Disk::parse(node, l)?),
         "huge_brown_mushroom" => Arc::new(Plant(mushroom::HugeMushroom::parse(node, l, false)?)),
         "huge_red_mushroom" => Arc::new(Plant(mushroom::HugeMushroom::parse(node, l, true)?)),
         "tree" => Arc::new(Plant(tree::Tree::parse(node, l)?)),

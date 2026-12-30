@@ -40,6 +40,8 @@ use world::chunks::ColumnEdits;
 use world::light::ColumnLight;
 use world::{BlockId, Identifier};
 
+mod village_paused;
+
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
 const OWNER: &str = "Player";

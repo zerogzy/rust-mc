@@ -35,6 +35,7 @@ use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
 pub use ai::{pack_difference, unpack_difference};
+pub(crate) use arrow::in_water;
 pub use arrow::{Arrow, Pickup};
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
@@ -1513,6 +1514,11 @@ impl Mobs {
             m.death += 1;
             if m.death == GONE {
                 self.class_removed(w, env, m);
+                if m.effects.iter().any(|x| matches!(x.effect, crate::vitals::Effect::Mod(_))) {
+                    let who = crate::effect::Removed { id: m.id, pos: m.pos, bbox: m.bbox(), player: false };
+                    let effects: Vec<_> = m.effects.drain(..).map(|x| (x.effect, x.amplifier)).collect();
+                    self.out.edits.push(Box::new(move |e| e.mob_removed(&who, &effects)));
+                }
                 // LivingEntity.makePoofParticles：左右各一个身宽、整个身高里冒白烟，客户端在这个范围里均匀地放
                 let (w, h) = (m.width(), m.height());
                 self.out.events.push(Event::Puff { kind: "poof", pos: m.pos + DVec3::Y * h * 0.5, spread: DVec3::new(w, h * 0.5, w), count: 20 });

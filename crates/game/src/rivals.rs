@@ -5,8 +5,10 @@ use sim::level::View;
 use sim::hooks::Players;
 use sim::level::Level;
 use sim::mob::Mobs;
+use sim::damage_type::{By, indirect_magic};
 use sim::place::Edits;
 use sim::player::{GameMode, Player};
+use sim::thrown::{Touch, Touched};
 use sim::vitals::Cause;
 
 use crate::Someone;
@@ -103,6 +105,31 @@ pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (dam
     let p = if id == g.id { Some(&mut g.player) } else { g.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player) };
     if let Some(p) = p {
         hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4);
+    }
+}
+
+/// 药水、药水云对一个玩家做的事（`sim::Level::touch`）。
+pub(crate) fn touch(g: &mut crate::Game, w: &dyn View, t: Touched) {
+    let (name, kind) = (g.name_of(t.by).to_string(), g.mobs.get(t.by).map(|m| m.kind));
+    let p = if t.who == g.id { g.present.then_some(&mut g.player) } else { g.others.iter_mut().find(|o| o.present && o.id == t.who).map(|o| &mut o.player) };
+    let Some(p) = p.filter(|p| p.alive() && p.mode != GameMode::Spectator) else { return };
+    let (lv, mobs) = (&g.lv, &mut g.mobs);
+    match t.what {
+        Touch::Effect(e) => p.add_effect(e),
+        Touch::Instant { effect, amplifier, scale } => p.apply_instant_with(effect, amplifier, scale, |p, damage| {
+            if sim::mob::is_player(t.by) {
+                hurt(p, t.who, (t.by, &name), indirect_magic(By::Player), w, lv, mobs, t.from, damage, 0.4);
+            } else if p.hurt_in(w, indirect_magic(kind.map_or(By::Nobody, By::Mob)), damage) {
+                crate::tick::knock_back(p, t.from, 0.4);
+                if kind.is_some() {
+                    mobs.quarrel(t.who, t.by);
+                } else if let Some(dead) = &mut p.vitals.dead {
+                    // 没有凶手的说是那瓶药水、那朵云（`DamageSource.getLocalizedDeathMessage`）
+                    dead.push_str(if t.bottle { ":minecraft:splash_potion" } else { ":minecraft:area_effect_cloud" });
+                }
+            }
+        }),
+        Touch::Water => p.extinguish_fire(),
     }
 }
 

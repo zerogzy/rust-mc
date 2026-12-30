@@ -198,7 +198,7 @@ struct Rotten;
 impl ItemBehaviour for Rotten {
     fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
         let Some(s) = u.stack() else { return InteractionResult::Pass };
-        let (pos, vel, ground) = (u.player().pos, u.player().delta, u.player().on_ground);
+        let (pos, vel, ground) = (u.player().pos, u.player().known_movement(), u.player().on_ground);
         let from = pos + DVec3::Y * (u.player().eye_height_target() as f64 - 0.1);
         let look = u.player().look_vector().as_dvec3();
         let mut off = || (c.random_float() - c.random_float()) as f64 * 0.0172275;
