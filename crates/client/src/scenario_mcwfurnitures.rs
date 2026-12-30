@@ -275,7 +275,7 @@ fn 里面的东西随存档() {
         let w = l.world.as_ref().expect("存档里应该有 world.json");
         let mut lv = Level::new(w.seed as u64);
         lv.set_hooks(g.hooks.clone());
-        w.level.restore(&mut lv, &l.edits);
+        w.overworld.level.restore(&mut lv, &l.edits);
         drop(l);
 
         let be = lv.entities.get(&P0).expect("读档后 (0,64,0) 应有方块实体");

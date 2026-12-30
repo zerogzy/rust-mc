@@ -3,8 +3,8 @@
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!
-//! 覆盖 6 个场景：
-//! - 「格子里的东西随存档」全部 3 个（存档在 client）；
+//! 覆盖 4 个场景：
+//! - 「格子里的东西跟着世界存」（存档在 client）；
 //! - 「打开通用容器界面」里的「右键打开三排」「排数跟着格子数」「放进去的东西在方块实体里」（界面在 client 的 `gui::screen`）。
 //!
 //! 其余 16 个场景在 `crates/sim/tests/scenario/block_entity.rs`。
@@ -156,39 +156,28 @@ fn count(inv: &Inventory, name: &str) -> u32 {
 }
 
 /// 把 `lv` 和 `at` 这一格的方块保存成 `root/name`。
-fn save_level(lv: &Level, at: Option<(IVec3, world::BlockId)>, root: &Path, name: &str) {
+fn save_level(lv: &Level, at: (IVec3, world::BlockId), root: &Path, name: &str) {
     let mut edits = HashMap::new();
-    if let Some((p, b)) = at {
-        put(&mut edits, p, b);
-    }
+    put(&mut edits, at.0, at.1);
     let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
     let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &crate::game::Drops::new(), LevelData::capture(lv, None), &sim::mob::Mobs::new(7));
     testkit::write(root, name, &edits, world).unwrap_or_else(|e| panic!("保存失败：{e}"));
 }
 
-/// 重新读档：新建 `Level`（装上 `hooks` 时先装），再 restore。
-fn load(root: &Path, name: &str, hooks: Option<&std::sync::Arc<sim::hooks::Hooks>>) -> Level {
+/// 重新读档：新建 `Level`，先装上 `hooks`，再 restore。
+fn load(root: &Path, name: &str, hooks: &std::sync::Arc<sim::hooks::Hooks>) -> Level {
     let l = save::open(root, name).unwrap_or_else(|e| panic!("读存档失败：{e}"));
     let w = l.world.as_ref().expect("存档里应该有 world.json");
     let mut lv = Level::new(w.seed as u64);
-    if let Some(h) = hooks {
-        lv.set_hooks(h.clone());
-    }
-    w.level.restore(&mut lv, &l.edits);
+    lv.set_hooks(hooks.clone());
+    w.overworld.level.restore(&mut lv, &l.edits);
     drop(l);
     lv
 }
 
-/// 世界目录里 `world.json` 写的存档版本号。
-fn world_version(root: &Path, name: &str) -> u64 {
-    let text = fs::read_to_string(root.join(name).join("world.json")).unwrap_or_else(|e| panic!("读不到 world.json：{e}"));
-    let j: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("world.json 不是 JSON：{e}"));
-    j["version"].as_u64().unwrap_or_else(|| panic!("world.json 里没有 version：{text}"))
-}
+// ---------------- 格子里的东西跟着世界存 ----------------
 
-// ---------------- 格子里的东西随存档 ----------------
-
-// block-entity / 格子里的东西随存档 / 存下再读回来一样
+// block-entity / 格子里的东西跟着世界存 / 存下再读回来一样
 #[test]
 fn 存下再读回来一样() {
     with_test_mods(concat!(module_path!(), "::存下再读回来一样"), || {
@@ -205,8 +194,8 @@ fn 存下再读回来一样() {
         }
 
         let root = Root(temp_root("be-items"));
-        save_level(&g.lv, Some((P0, g.world.block(P0))), &root.0, "w");
-        let lv = load(&root.0, "w", Some(&g.hooks));
+        save_level(&g.lv, (P0, g.world.block(P0)), &root.0, "w");
+        let lv = load(&root.0, "w", &g.hooks);
 
         let be = lv.entities.get(&P0).expect("读档后 (0,64,0) 的 crate 应有方块实体");
         assert_eq!(be.items.len(), 27, "读档后格子数");
@@ -220,51 +209,6 @@ fn 存下再读回来一样() {
             assert_eq!(key(*s), want, "读档后格子 {i}");
         }
     });
-}
-
-// block-entity / 格子里的东西随存档 / 存档版本号不变
-#[test]
-fn 存档版本号不变() {
-    with_test_mods(concat!(module_path!(), "::存档版本号不变"), || {
-        // main（de98bc8）写的版本号：固定样本 save-v3-chest 是 main 的代码写的
-        let root = Root(temp_root("be-version"));
-        testkit::copy_sample("save-v3-chest", &root.0, "old");
-        let old_world = world_version(&root.0, "old");
-        let old_region = testkit::region_version(&root.0, "old").expect("前提：样本里有区域文件");
-
-        let (mut g, _rules) = game();
-        place(&mut g, "rmc_test_a:crate", P0);
-        g.lv.entities.get_mut(&P0).unwrap().items[0] = Some(stack("minecraft:cobblestone", 5));
-        save_level(&g.lv, Some((P0, g.world.block(P0))), &root.0, "new");
-
-        // 前提：新存档里有 (0,64,0) 的方块实体（world.json 的 level.blocks 只记 pos、items 等，不写方块名），
-        // 这一格的方块是 rmc_test_a:crate（方块名在区域文件的名表里）
-        let text = fs::read_to_string(root.0.join("new").join("world.json")).unwrap();
-        let j: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let has = j["level"]["blocks"].as_array().is_some_and(|l| l.iter().any(|b| b["pos"] == serde_json::json!([0, 64, 0])));
-        assert!(has, "前提：新存档 world.json 的 level.blocks 里有 (0,64,0) 的方块实体：{text}");
-        let names = testkit::region_names(&root.0, "new");
-        assert!(names.iter().any(|n| n == "rmc_test_a:crate" || n.starts_with("rmc_test_a:crate[")), "前提：新存档区域文件的名表里有 rmc_test_a:crate：{names:?}");
-        assert_eq!(world_version(&root.0, "new"), old_world, "world.json 的存档版本号应和 main 写的相同");
-        assert_eq!(testkit::region_version(&root.0, "new"), Some(old_region), "区域文件的存档版本号应和 main 写的相同");
-    });
-}
-
-// block-entity / 格子里的东西随存档 / 旧存档读得出来
-#[test]
-fn 旧存档读得出来() {
-    let root = Root(temp_root("be-old"));
-    testkit::copy_sample("save-v3-chest", &root.0, "old");
-    let chest = reg().default_of("chest").unwrap();
-    {
-        let l = save::open(&root.0, "old").unwrap_or_else(|e| panic!("读旧存档失败：{e}"));
-        let at = testkit::block_at(&l.edits, P0).expect("前提：旧存档里 (0,64,0) 有方块");
-        assert_eq!(reg().block(at).name, reg().block(chest).name, "前提：旧存档里 (0,64,0) 是箱子");
-    }
-    let lv = load(&root.0, "old", None);
-    let be = lv.entities.get(&P0).expect("读档后 (0,64,0) 的箱子应有方块实体");
-    assert_eq!(key(be.items.first().copied().flatten()), want(("minecraft:cobblestone", 5, 0)), "读档后箱子格子 0");
-    assert!(be.items.iter().skip(1).all(|s| s.is_none()), "读档后箱子其余格子是空的：{:?}", be.items);
 }
 
 // ---------------- 打开通用容器界面 ----------------

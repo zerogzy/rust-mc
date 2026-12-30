@@ -299,7 +299,7 @@ impl Level {
     /// 上一次存盘有没有没写成的。
     pub fn save_failed(&mut self) -> bool {
         self.save.as_mut().is_some_and(|s| {
-            s.poll(&mut self.edit.store);
+            s.poll();
             s.error
         })
     }

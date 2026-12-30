@@ -81,7 +81,6 @@ pub struct Prepared {
     /// 新世界的；存过的读存档。
     difficulty: Difficulty,
     edits: std::collections::HashMap<(i32, i32), Arc<ColumnEdits>>,
-    old_regions: Vec<(i32, i32)>,
     generated: Generated,
     packs: Packs,
     recipe: Option<Recipe>,
@@ -90,9 +89,9 @@ pub struct Prepared {
 /// 读出来的和要新建的定下种子、地形。`new` 在没有存档时才用。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
 /// `dir_name` = 存档没写名字时用的。
 pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &str) -> Result<Prepared, String> {
-    let (sv, saved, edits, old_regions, mut generated, biomes) = match loaded {
-        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated, l.biomes),
-        None => (None, None, Default::default(), Vec::new(), Default::default(), BiomeEdits::default()),
+    let (sv, saved, edits, mut generated, biomes) = match loaded {
+        Some(l) => (Some(l.save), l.world, l.edits, l.generated, l.biomes),
+        None => (None, None, Default::default(), Default::default(), BiomeEdits::default()),
     };
     let seed = saved.as_ref().map_or(new.seed, |w| w.seed);
     let name = match &saved {
@@ -104,7 +103,7 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         Some(w) => w.origin(),
         None => GeneratorData::of_preset(&new.preset, new.settings.as_ref())?,
     };
-    let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
+    let bare = saved.as_ref().map(|w| w.overworld.bare.clone()).unwrap_or_default();
     // 地形（结构）和命令引擎读同一份名单：模组 jar 和世界 datapacks 目录里启用的包；不存档的世界只有模组的
     let datapacks = cfg.dir.as_ref().map(|d| d.join("datapacks"));
     let packs = Packs::open(datapacks, saved.as_ref().and_then(|w| w.commands.as_ref()?.get("datapacks"))).with_jar(cfg.jar.clone());
@@ -136,7 +135,6 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         difficulty: if saved.is_none() { new.difficulty } else { Difficulty::default() },
         saved,
         edits,
-        old_regions,
         generated,
         packs,
         recipe,
@@ -164,14 +162,14 @@ impl Prepared {
     /// 把存档放进 `store` 和 `g`：先装事件总线再读档，然后是生物、玩家、掉落物、命令的数据。`g` 是刚建的，
     /// 0 号位的模式照 [`Self::mode`]。之后还要调 [`fire_load`]。
     pub fn restore(self, cfg: &Config, place: Place, time: Option<f64>, store: &mut ChunkStore, g: &mut Game) -> Opened {
-        let Prepared { mut save, seed, name, bare, terrain, mut saved, edits, old_regions, generated, mode, allow_commands, difficulty, packs, recipe } = self;
+        let Prepared { save, seed, name, bare, terrain, mut saved, edits, generated, mode, allow_commands, difficulty, packs, recipe } = self;
         let bench = matches!(place, Place::Bench(_));
         let host = saved.as_ref().and_then(|w| w.singleplayer_uuid).map(|u| u.0);
         if place == Place::Nobody {
             g.present = false;
-            // 单人玩过的世界：房主和别人一样，自己进来时再读。很旧的存档里他在 world.json，先写成单独的一份
-            if let (Some((id, file)), Some(s)) = (saved.as_mut().and_then(|w| w.split()), save.as_mut()) {
-                s.put_player(id, file);
+            // 单人玩过的世界：房主和别人一样，自己进来时再从他的文件读
+            if let Some(w) = &mut saved {
+                w.split();
             }
         }
         let mut lv = sim::level::Level::new(seed as u64);
@@ -185,13 +183,11 @@ impl Prepared {
         // 先装事件总线：读档时模组的附件按它认附件类型
         lv.set_hooks(cfg.hooks.clone());
         if let Some(w) = &saved {
-            w.level.restore(&mut lv, &edits);
+            w.overworld.level.restore(&mut lv, &edits);
             w.restore_shared(&mut lv);
         }
         store.load_edits(edits);
         store.generated = generated;
-        // 旧版本的区域文件下次保存时整个重写（规格「旧存档再保存」）
-        store.dirty_regions.extend(old_regions);
         g.allow_commands = allow_commands;
         g.lv = lv;
         g.mobs = sim::mob::Mobs::new(seed as u64);
@@ -203,9 +199,9 @@ impl Prepared {
         let mut mob_ids = Vec::new();
         if let Some(w) = &saved {
             // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
-            mob_ids = w.restore_mobs(&mut g.mobs);
+            mob_ids = w.overworld.restore_mobs(&mut g.mobs);
         }
-        g.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
+        g.spawn = saved.as_ref().and_then(|w| w.overworld.level.spawn).map(|(p, y)| (p.into(), y));
         // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
         (g.lv.default_mode, g.lv.difficulty) = (mode, difficulty);
         if let Some(w) = &saved {
@@ -217,8 +213,8 @@ impl Prepared {
             if w.player.is_none() && !bench && place != Place::Nobody {
                 g.player.set_mode(g.lv.default_mode);
             }
-            g.lv.border = sim::border::Border::restore(w.border.as_ref());
-            g.lv.forceloads = w.forceloads.iter().copied().collect();
+            g.lv.border = sim::border::Border::restore(w.overworld.border.as_ref());
+            g.lv.forceloads = w.overworld.forceloads.iter().copied().collect();
         }
         let me = saved.as_ref().and_then(|w| w.player.as_ref());
         // 新世界现找世界出生点，进过的用存下来的
@@ -234,7 +230,7 @@ impl Prepared {
             stand(g, me, place, &terrain);
         }
         if let Some(w) = &saved {
-            let drop_ids = w.restore_drops(&mut g.drops);
+            let drop_ids = w.overworld.restore_drops(&mut g.drops);
             if let Some(v) = &w.commands {
                 g.cmd.engine.restore(v, &mob_ids, &drop_ids, g.lv.time);
             }
@@ -321,7 +317,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
     data.set_terrain(w.store_mut().terrain());
     data.set_shared(&g.lv.shared);
-    data.bare = info.bare.to_vec();
+    data.overworld.bare = info.bare.to_vec();
     data.world_spawn = g.world_spawn.map(|p| p.to_array());
     data.world_spawn_angle = Some(g.world_spawn_angle).filter(|a| *a != [0.0; 2]);
     data.spawn_forced = g.spawn_forced;
@@ -330,8 +326,8 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     let host_mode = (info.owner == Owner::Host).then_some(g.player.mode);
     let plain = host_mode.is_none_or(|m| m == GameMode::Survival) &&sim::gamerules::is_default(&g.lv, GameMode::Survival);
     data.game_rules = (!plain).then(|| sim::gamerules::save(&g.lv));
-    data.border = g.lv.border.save();
-    data.forceloads = g.lv.forceloads.iter().copied().collect();
+    data.overworld.border = g.lv.border.save();
+    data.overworld.forceloads = g.lv.forceloads.iter().copied().collect();
     data.commands = Some(commands(g));
     for (i, m) in aside.into_iter().rev() {
         g.mobs.list.insert(i, m);
@@ -353,7 +349,9 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     for id in others {
         players.extend(g.as_player(id, |g| (uuid(g), PlayerFile::of(g))));
     }
-    sv.submit(w.store_mut(), data, players);
+    let own = data.detach();
+    let part = sv.part(world::dimension::overworld(), w.store_mut(), own);
+    sv.submit(data, vec![part], players);
     // 世界保存事件：这次要写的已经交出去了，交出的命令照常执行，改的东西进下一次保存
     if g.lv.hooks.has::<sim::hooks::LevelSave>() {
         let cmds = g.lv.fire_world::<sim::hooks::LevelSave>(&Sight(&*w), |level| sim::hooks::LevelSave { level });
@@ -361,10 +359,10 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     }
 }
 
-/// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
+/// 存进 `world.json` 的命令数据。生物的次序同 `DimensionData::capture`：活着的，照 `Mobs::list`。
 fn commands(g: &Game) -> Value {
     let mobs: Vec<u32> = g.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
-    // 会存进存档的掉落物，次序同 `WorldData::capture`、`WorldData::restore_drops`
+    // 会存进存档的掉落物，次序同 `DimensionData::capture`、`DimensionData::restore_drops`
     let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack)).is_some()).map(|i| i.id).collect();
     g.cmd.engine.save(&mobs, &drops, g.lv.time)
 }

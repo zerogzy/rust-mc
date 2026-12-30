@@ -111,16 +111,16 @@ impl WorldData {
         let data = self.player.take()?;
         let id = *self.singleplayer_uuid.get_or_insert_with(|| UuidText(Uuid::offline_player(sim::hooks::command::PLAYER_NAME)));
         let pitch = self.spawn_forced.take();
-        let respawn = self.level.spawn.take().map(|(pos, yaw)| Respawn { pos, yaw, pitch });
-        let ender = std::mem::take(&mut self.level.ender);
+        let respawn = self.overworld.level.spawn.take().map(|(pos, yaw)| Respawn { pos, yaw, pitch });
+        let ender = std::mem::take(&mut self.overworld.level.ender);
         Some((id.0, PlayerFile { version: VERSION, data, respawn, ender, landing: false, commands: None }))
     }
 
-    /// 拼回来，成了旧存档读出来的样子。
+    /// 拼回来。
     pub(super) fn adopt(&mut self, f: PlayerFile) {
         self.spawn_forced = f.respawn.as_ref().and_then(|r| r.pitch);
-        self.level.spawn = f.respawn.map(|r| (r.pos, r.yaw));
-        (self.level.ender, self.player) = (f.ender, Some(f.data));
+        self.overworld.level.spawn = f.respawn.map(|r| (r.pos, r.yaw));
+        (self.overworld.level.ender, self.player) = (f.ender, Some(f.data));
     }
 }
 
@@ -165,7 +165,7 @@ pub(super) fn write_one(world: &Path, id: Uuid, f: &PlayerFile) -> Result<(), St
     write(&p, &b).map_err(|e| e.to_string())
 }
 
-/// 读一个人的。没有、或者连备份都坏了是 None（坏的留着，写一条警告）；更新版本的游戏写的、读不了盘的报错。
+/// 读一个人的。没有、或者连备份都坏了是 None（坏的留着，写一条警告）；别的版本的游戏写的、读不了盘的报错。
 pub fn read_one(world: &Path, id: Uuid) -> Result<Option<PlayerFile>, String> {
     let p = path(world, id);
     let damaged = Cell::new(false);
@@ -193,16 +193,7 @@ pub(super) fn peek(world: &Path, id: Uuid) -> Option<PlayerData> {
 }
 
 fn parse(b: &[u8]) -> Result<PlayerFile, Fail> {
-    #[derive(Deserialize)]
-    struct V {
-        version: u32,
-    }
-    // 先只看版本号，理由同 `parse_world`
-    if let Ok(v) = serde_json::from_slice::<V>(b)
-        && v.version > VERSION
-    {
-        return Err(newer(v.version));
-    }
+    check_version(b)?;
     Ok(serde_json::from_slice::<PlayerFile>(b).map_err(|e| e.to_string())?)
 }
 

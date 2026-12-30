@@ -84,10 +84,6 @@ impl TempWorld {
         Self { root: save::testkit::temp_root(tag) }
     }
 
-    fn json(&self) -> PathBuf {
-        self.root.join(NAME).join("world.json")
-    }
-
     /// 把带着 `mobs` 的世界写进存档，等写完。
     fn write(&self, mobs: &Mobs) {
         let p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
@@ -95,17 +91,11 @@ impl TempWorld {
         save::testkit::write(&self.root, NAME, &HashMap::new(), w).unwrap_or_else(|e| panic!("写存档失败：{e}"));
     }
 
-    /// `world.json` 原样读成 JSON。
-    fn read_json(&self) -> serde_json::Value {
-        let b = std::fs::read(self.json()).unwrap_or_else(|e| panic!("读不了 world.json：{e}"));
-        serde_json::from_slice(&b).unwrap_or_else(|e| panic!("world.json 不是 JSON：{e}"))
-    }
-
     /// 读档（`save::open`），把生物放回一份新的 `Mobs`，附件按 `hooks` 里登记的类型认。
     fn load(&self, hooks: Arc<Hooks>) -> Mobs {
         let mut l = save::open(&self.root, NAME).unwrap_or_else(|e| panic!("读存档失败：{e}"));
         let mut mobs = herd_of(hooks);
-        l.world.as_ref().expect("存档里应有 world.json").restore_mobs(&mut mobs);
+        l.world.as_ref().expect("存档里应有 world.json").overworld.restore_mobs(&mut mobs);
         l.save.finish();
         mobs
     }
@@ -211,14 +201,14 @@ fn 旧存档能读() {
         m.add_modifier(Attribute::Armor, add_value("rmc_test_ai:plate", 5.0), true);
         let t = TempWorld::new("entity-ai-old");
         t.write(&mobs);
-        let mut v = t.read_json();
-        let list = v["mobs"].as_array_mut().expect("world.json 里应有 mobs 列表");
-        assert_eq!(list.len(), 1, "前提：存了 1 只");
-        let record = list[0].as_object_mut().expect("生物的记录应是对象");
-        for key in ["attachments", "mod_data", "modifiers"] {
-            assert!(record.remove(key).is_some(), "前提：新存档的记录里有 {key}");
-        }
-        std::fs::write(t.json(), serde_json::to_vec_pretty(&v).unwrap()).unwrap_or_else(|e| panic!("改不了 world.json：{e}"));
+        save::testkit::edit_level(&t.root, NAME, |v| {
+            let list = v["mobs"].as_array_mut().expect("level.json 里应有 mobs 列表");
+            assert_eq!(list.len(), 1, "前提：存了 1 只");
+            let record = list[0].as_object_mut().expect("生物的记录应是对象");
+            for key in ["attachments", "mod_data", "modifiers"] {
+                assert!(record.remove(key).is_some(), "前提：新存档的记录里有 {key}");
+            }
+        });
 
         let back = t.load(hooks);
         let m = only(&back, tinker());

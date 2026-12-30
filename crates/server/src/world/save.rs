@@ -1,13 +1,18 @@
-//! 存档。目录 `saves/<世界名>/`：
-//! - `world.json`：种子、地形版本、世界时间、房主是谁、地上的掉落物。
-//! - `players/data/<uuid>.json`：一个玩家一份（`save/players.rs`）。以前的存档里玩家在 `world.json`。
-//! - `regions/r.X.Z.bin`：32×32 列一个文件，只放和原始地形不一样的方块；没改过的地方靠种子重新生成。
-//!   格式（小端）："MCSV"、版本 u32、方块名表（u32 个数，每个 u16 长度 + UTF-8）、列数 u32、
-//!   每列 cx i32、cz i32、个数 u32、（列内下标 u32 = x | z<<4 | y<<8，名表序号 u16）…，最后 CRC32。
-//!   方块按名字（带属性）存，只列用到的；以后编号变了旧存档也能读，去掉了的方块当空气。
+//! 存档（openspec 变更 level-set，design.md D7）。目录 `saves/<世界名>/`：
+//! - `world.json`：整个服务器一份的：种子、地形从哪来、时间、天气、规则、命令数据、房主是谁。
+//! - `players/data/<uuid>.json`：一个玩家一份（`save/players.rs`）。
+//! - `dimensions/<命名空间>/<路径>/`：一个维度一份（26.3 `DimensionType.getStorageFolder`），主世界也是：
+//!   - `level.json`：生物、掉落物、方块实体、计划刻这些（[`DimensionData`]）。
+//!   - `region/r.X.Z.bin`：32×32 列一个文件，只放和原始地形不一样的方块；没改过的地方靠种子重新生成。
+//!     格式（小端）："MCSV"、版本 u32、方块名表（u32 个数，每个 u16 长度 + UTF-8）、列数 u32、
+//!     每列 cx i32、cz i32、个数 u32、（列内下标 u32 = x | z<<4 | y<<8，名表序号 u16）…，最后 CRC32。
+//!     方块按名字（带属性）存，只列用到的；以后编号变了也能读，去掉了的方块当空气。
+//!   - `generated.json`（超平坦世界没有）：哪些列生成过、那时有哪些模组的地物（world 的 generated.rs）。丢了时玩家改过的列
+//!     当作在没有地物时生成的。
+//!   - `biomes.json`：命令改过的群系，没改过时没有。
 //! - `world.json` 里原版、模组地形的世界多一个 `generator`（[`GeneratorData`]）；没有它的按有没有选地分成真实地球和超平坦。
-//! - `generated.json`（超平坦世界没有）：哪些列生成过、那时有哪些模组的地物（world 的 generated.rs）。没有它的旧存档，
-//!   玩家改过的列当作在没有地物时生成的。
+//!
+//! 版本低于 [`VERSION`] 的世界不打开，什么都不写（规格 level-storage「旧格式的世界不打开」）。
 //!
 //! 写法：后台线程先写 `.tmp` 并落盘，再把旧文件改名成 `.bak`，最后把 `.tmp` 改名成正式文件。
 //! 中途断电最多丢这一次保存：读的时候正式文件缺失或校验不过就用 `.bak`。
@@ -42,15 +47,12 @@ use world::generated::Generated;
 use world::generator::{self, DimensionType, GeneratorContext, LevelStem};
 use world::stream::ColumnEdits;
 
-/// 1 = 世界高 256，列内下标是 u16；2 = 高 2048，下标 u32；3 = 方块和物品写完整 id（`命名空间:路径`，
-/// design.md D5），读 1、2 时旧名字按别名找到新的 id。
-const VERSION: u32 = 3;
+/// 一个维度一个目录（openspec 变更 level-set，design.md D7）。更早的几版没有目录，都不读了。
+const VERSION: u32 = 4;
 const MAGIC: &[u8; 4] = b"MCSV";
 /// 地形生成器的名字和版本；以后改地形时换掉，读到旧的就知道这个世界是按老地形建的。
 const FLAT: &str = "flat-1";
 const EARTH: &str = "earth-2";
-/// 还没有树和花草的时候。
-const EARTH_BARE: &str = "earth-1";
 /// 写了 `generator` 的世界（原版和模组的地形）。没有这个字段的旧版游戏读到它会报错，不会当成超平坦打开。
 const GENERATED: &str = "noise-1";
 
@@ -287,6 +289,8 @@ impl CloudData {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct LevelData {
+    /// 这一项和 `packs`、`weather`、`maps` 是几个世界共用的：写盘前挪到 `world.json`（[`DimensionData::detach`]）。
+    #[serde(skip_serializing_if = "is_default")]
     time: u64,
     blocks: Vec<Inside>,
     /// 全部计划刻，按到点次序排好（同一刻、同一优先级的先后次序读档后不变，26.3 `LevelChunkTicks.pack`）：
@@ -300,6 +304,7 @@ pub struct LevelData {
     /// `ticks` 里从旧存档读进来、到现在还没到点的方块计划刻（不知道是谁排的，到点时是模组方块就调）的下标。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_unknown: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     packs: Vec<Vec<Option<Item>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ender: Vec<Option<Item>>,
@@ -316,11 +321,13 @@ pub struct LevelData {
     /// 重生点：床头、朝向。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spawn: Option<([i32; 3], f32)>,
+    #[serde(skip_serializing_if = "is_default")]
     weather: WeatherData,
     /// (位置, 朝向, 荧光, 东西, 转了几下)
     frames: Vec<([i32; 3], u8, bool, Option<Item>, u8)>,
     /// (位置, 朝向, 胸口和头上)
     stands: Vec<([f64; 3], f32, Vec<Option<Item>>)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     maps: Vec<MapData>,
     /// 沉浸工程的电线。
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -374,7 +381,7 @@ fn stretch(s: &str) -> Vec<u8> {
     out
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 struct WeatherData {
     raining: bool,
@@ -461,6 +468,10 @@ impl Inside {
 
 fn attachments(m: &Option<serde_json::Map<String, serde_json::Value>>, hooks: &sim::hooks::Hooks) -> sim::hooks::Attachments {
     m.as_ref().map_or_else(Default::default, |m| sim::hooks::Attachments::load(m, hooks))
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
 fn no_data(v: &[u16; 4]) -> bool {
@@ -684,6 +695,9 @@ pub struct WorldData {
     /// 显示的名字；老存档没有，用目录名。
     #[serde(default)]
     pub name: String,
+    /// 第几次存档，各维度的 `level.json` 里也写着（[`DimensionData`]）。
+    #[serde(default)]
+    saved: u64,
     /// 64 位有符号数（26.3 `WorldOptions.seed`）；以前是 0 到 2³²−1，读成同一个数。
     pub seed: i64,
     terrain: String,
@@ -693,31 +707,14 @@ pub struct WorldData {
     /// 真实地球、超平坦的世界不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     generator: Option<GeneratorData>,
-    /// 有树和花草以前就动过的列：那里不长，免得戳穿盖好的东西。
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bare: Vec<(i32, i32)>,
     pub time: f64,
-    /// 房主是谁（26.3 `PrimaryLevelData.singlePlayerUUID`）；以前的存档没有，玩家就在 `player` 里。
+    /// 房主是谁（26.3 `PrimaryLevelData.singlePlayerUUID`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub singleplayer_uuid: Option<UuidText>,
     /// 房主。盘上不在这里，在他自己的文件里：写之前 [`Self::split`]，读完 `adopt`，重生点、末影箱、说过的提示也是。
-    /// 以前的存档直接读出来。None：他的文件丢了，或者没有房主。
+    /// None：他的文件丢了，或者没有房主。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player: Option<PlayerData>,
-    drops: Vec<Drop>,
-    #[serde(default)]
-    pub level: LevelData,
-    /// 老存档没有：进去时现放。
-    #[serde(default)]
-    mobs: Option<Vec<MobData>>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    hives: Vec<HiveData>,
-    /// 每个区块有人待过几刻（`InhabitedTime`），按区块坐标排；没有的是 0。
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    inhabited: Vec<([i32; 2], u64)>,
-    /// 兴趣点（`PoiSection.Packed`），按位置排；没有这一项的旧存档在区块进入生物范围时补上。
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    poi: Vec<PoiData>,
     /// 原版命令的数据：记分板、标签、存储、排期（`vanilla_commands::save`）；没有这一项的旧存档是空的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<serde_json::Value>,
@@ -739,14 +736,110 @@ pub struct WorldData {
     /// 游戏规则、难度、默认游戏模式（`sim::gamerules::save`）；没有这一项的旧存档用默认值。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game_rules: Option<serde_json::Value>,
+    /// 几个世界共用的；内存里在 [`Self::overworld`] 的 `level` 里。
+    #[serde(default)]
+    shared: SharedLevel,
+    /// 主世界自己的，盘上在它的 `level.json`：写之前 [`Self::detach`]。
+    #[serde(skip)]
+    pub overworld: DimensionData,
+}
+
+/// 一个维度自己的（`level.json`）。命令数据按生物、掉落物在这里排第几认它们，所以要和 `world.json` 是同一次存的
+/// （openspec 变更 level-set，design.md D7）。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct DimensionData {
+    version: u32,
+    /// 第几次存档，和 [`WorldData::saved`] 对得上才是同一次写的。
+    #[serde(default)]
+    saved: u64,
+    /// 有树和花草以前就动过的列：那里不长，免得戳穿盖好的东西。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bare: Vec<(i32, i32)>,
+    #[serde(default)]
+    drops: Vec<Drop>,
+    #[serde(default)]
+    pub level: LevelData,
+    #[serde(default)]
+    mobs: Vec<MobData>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hives: Vec<HiveData>,
+    /// 每个区块有人待过几刻（`InhabitedTime`），按区块坐标排；没有的是 0。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inhabited: Vec<([i32; 2], u64)>,
+    /// 兴趣点（`PoiSection.Packed`），按位置排；这里没有的在区块进入生物范围时补上。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    poi: Vec<PoiData>,
     /// 世界边界（`sim::border::Border::save`）；是默认的时不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub border: Option<serde_json::Value>,
     /// `/forceload` 强制加载的区块。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forceloads: Vec<(i32, i32)>,
+    /// 读出来的和 `world.json` 不是同一次存的：命令数据里说的「第几只」对不上了。
+    #[serde(skip)]
+    torn: bool,
 }
 
+/// 几个世界共用、内存里在 `Level` 上的（`world.json` 的 `shared`）。
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+struct SharedLevel {
+    time: u64,
+    weather: WeatherData,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    packs: Vec<Vec<Option<Item>>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    maps: Vec<MapData>,
+}
+
+impl Default for DimensionData {
+    fn default() -> Self {
+        Self { version: VERSION, saved: 0, bare: Vec::new(), drops: Vec::new(), level: LevelData::default(), mobs: Vec::new(), hives: Vec::new(), inhabited: Vec::new(), poi: Vec::new(), border: None, forceloads: Vec::new(), torn: false }
+    }
+}
+
+impl DimensionData {
+    /// 边界、强制加载的、不长植被的列另外填。
+    pub fn capture(drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs) -> Self {
+        let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
+        let tie = |t: Tie| {
+            Some(match t {
+                Tie::Hand(sim::mob::PLAYER) => TieData::Player,
+                Tie::Hand(_) => TieData::Other,
+                Tie::Post(p) => TieData::Post(p.to_array()),
+                Tie::Mob(id) => TieData::Mob(alive.iter().position(|m| m.id == id)? as u32),
+            })
+        };
+        let mut hives: Vec<HiveData> = mobs
+            .hives
+            .iter()
+            .map(|(p, h)| HiveData::of(*p, h))
+            .collect();
+        hives.sort_by_key(|h| h.pos);
+        let mut inhabited: Vec<([i32; 2], u64)> = mobs.inhabited.iter().map(|(&(x, z), &n)| ([x, z], n)).collect();
+        inhabited.sort_unstable();
+        let poi = mobs.poi.pack().into_iter().map(|p| PoiData { pos: p.pos.to_array(), ty: p.ty, free_tickets: p.free_tickets }).collect();
+        let mobs = alive
+            .iter()
+            .map(|m| MobData { leash: m.leash.and_then(tie), on: (m.on != 0).then(|| alive.iter().position(|o| o.id == m.on)).flatten().map(|i| i as u32), ..MobData::of(m) })
+            .collect();
+        let drops = drops
+            .list
+            .iter()
+            .filter(|i| i.picked.is_none())
+            .filter_map(|i| {
+                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
+            })
+            .collect();
+        Self { drops, level, mobs, hives, inhabited, poi, ..Self::default() }
+    }
+
+    /// 共用的那几项拿走，剩下的才是这个维度的 `level.json`。
+    fn detach(&mut self) -> SharedLevel {
+        let l = &mut self.level;
+        SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), packs: std::mem::take(&mut l.packs), maps: std::mem::take(&mut l.maps) }
+    }
+}
 /// 一个兴趣点（`PoiRecord.Packed`，字段名照原版）。
 #[derive(Serialize, Deserialize, Clone, Debug)]
 struct PoiData {
@@ -1008,37 +1101,22 @@ impl PlayerData {
 impl WorldData {
     /// 地形先记成超平坦，别的由 [`Self::set_terrain`] 写。
     pub fn capture(name: &str, seed: i64, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs) -> Self {
-        let alive: Vec<&Mob> = mobs.list.iter().filter(|m| m.alive()).collect();
-        let tie = |t: Tie| {
-            Some(match t {
-                Tie::Hand(sim::mob::PLAYER) => TieData::Player,
-                Tie::Hand(_) => TieData::Other,
-                Tie::Post(p) => TieData::Post(p.to_array()),
-                Tie::Mob(id) => TieData::Mob(alive.iter().position(|m| m.id == id)? as u32),
-            })
-        };
-        let mut hives: Vec<HiveData> = mobs
-            .hives
-            .iter()
-            .map(|(p, h)| HiveData::of(*p, h))
-            .collect();
-        hives.sort_by_key(|h| h.pos);
-        let mut inhabited: Vec<([i32; 2], u64)> = mobs.inhabited.iter().map(|(&(x, z), &n)| ([x, z], n)).collect();
-        inhabited.sort_unstable();
-        let poi = mobs.poi.pack().into_iter().map(|p| PoiData { pos: p.pos.to_array(), ty: p.ty, free_tickets: p.free_tickets }).collect();
-        let mobs = alive
-            .iter()
-            .map(|m| MobData { leash: m.leash.and_then(tie), on: (m.on != 0).then(|| alive.iter().position(|o| o.id == m.on)).flatten().map(|i| i as u32), ..MobData::of(m) })
-            .collect();
-        let drops = drops
-            .list
-            .iter()
-            .filter(|i| i.picked.is_none())
-            .filter_map(|i| {
-                Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
-            })
-            .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, singleplayer_uuid: None, player: Some(player), drops, level, mobs: Some(mobs), hives, inhabited, poi, commands: None,allow_commands: None, server_data: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }
+        let overworld = DimensionData::capture(drops, level, mobs);
+        Self { version: VERSION, name: name.into(), saved: 0, seed, terrain: FLAT.into(), earth: None, generator: None, time, singleplayer_uuid: None, player: Some(player), commands: None, allow_commands: None, server_data: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, shared: SharedLevel::default(), overworld }
+    }
+
+    /// 主世界自己的那份拿走，剩下的才是 `world.json`。在 [`Self::split`] 之后调。
+    pub(super) fn detach(&mut self) -> DimensionData {
+        let mut d = std::mem::take(&mut self.overworld);
+        self.shared = d.detach();
+        d
+    }
+
+    /// 拼回来。
+    fn attach(&mut self, mut d: DimensionData) {
+        let s = std::mem::take(&mut self.shared);
+        (d.level.time, d.level.weather, d.level.packs, d.level.maps) = (s.time, s.weather, s.packs, s.maps);
+        self.overworld = d;
     }
 
     /// 记下几个世界共用的。
@@ -1082,7 +1160,7 @@ impl WorldData {
     fn check(&self) -> Result<(), String> {
         let known: &[&str] = match (&self.generator, self.earth) {
             (Some(_), _) => &[GENERATED],
-            (None, Some(_)) => &[EARTH, EARTH_BARE],
+            (None, Some(_)) => &[EARTH],
             (None, None) => &[FLAT],
         };
         if !known.contains(&self.terrain.as_str()) {
@@ -1090,15 +1168,17 @@ impl WorldData {
         }
         self.origin().check()
     }
+}
 
-    /// 放回生物、蜂箱。返回存档里每只生物现在的编号；种类没注册、丢掉的是 `u32::MAX`。
+impl DimensionData {
+    /// 放回生物、蜂箱。返回存档里每只生物现在的编号；种类没注册、丢掉的，和 `world.json` 对不上的是 `u32::MAX`。
     pub fn restore_mobs(&self, mobs: &mut sim::mob::Mobs) -> Vec<u32> {
         mobs.inhabited = self.inhabited.iter().map(|&([x, z], n)| ((x, z), n)).collect();
         for h in &self.hives {
             mobs.hives.insert(h.pos.into(), h.back());
         }
         mobs.poi.unpack(self.poi.iter().map(|p| PackedPoi { pos: p.pos.into(), ty: p.ty.clone(), free_tickets: p.free_tickets }));
-        let Some(list) = &self.mobs else { return Vec::new() };
+        let list = &self.mobs;
         // 种类名没注册的（模组卸掉了）丢掉，每个名字写一条警告（mod-entities design.md D7）
         let mut gone: Vec<(&str, u32)> = Vec::new();
         for d in list.iter().filter(|d| sim::mob::Kind::named(&d.kind).is_none()) {
@@ -1115,7 +1195,7 @@ impl WorldData {
         let old = mobs.list.len();
         mobs.restore(back.into_iter().flatten().collect());
         let mut ids = mobs.list[old..].iter().map(|m| m.id);
-        kept.into_iter().map(|k| if k { ids.next() } else { None }.unwrap_or(u32::MAX)).collect()
+        kept.into_iter().map(|k| if k { ids.next() } else { None }.filter(|_| !self.torn).unwrap_or(u32::MAX)).collect()
     }
 }
 
@@ -1170,8 +1250,8 @@ impl MobData {
     }
 }
 
-impl WorldData {
-    /// 返回存档里每个掉落物现在的编号；物品认不出来、丢掉的是 `u32::MAX`。
+impl DimensionData {
+    /// 返回存档里每个掉落物现在的编号；物品认不出来、丢掉的，和 `world.json` 对不上的是 `u32::MAX`。
     pub fn restore_drops(&self, drops: &mut Drops) -> Vec<u32> {
         let mut ids = Vec::new();
         for d in &self.drops {
@@ -1183,7 +1263,7 @@ impl WorldData {
                     id = i.id;
                 }
             }
-            ids.push(id);
+            ids.push(if self.torn { u32::MAX } else { id });
         }
         ids
     }
@@ -1196,21 +1276,34 @@ struct Job {
 }
 
 struct WorldJob {
-    regions: Vec<(Region, Vec<(Col, Arc<ColumnEdits>)>)>,
-    /// 拆掉了房主的（[`WorldData::split`]）。
+    parts: Vec<Part>,
+    /// 拆掉了房主（[`WorldData::split`]）和主世界（[`WorldData::detach`]）的。
     world: WorldData,
+}
+
+/// 一个维度这次要写的（[`Save::part`]）。
+pub struct Part {
+    id: Identifier,
+    regions: Vec<(Region, Vec<(Col, Arc<ColumnEdits>)>)>,
     /// `generated.json` 的内容；上次存档以后没变化是 None。
     generated: Option<Generated>,
     /// `biomes.json` 的内容；上次存档以后没变化是 None。
     biomes: Option<BiomeEdits>,
+    data: DimensionData,
+}
+
+/// 一个维度没写成的。`level.json` 每次都整个写，不用记。
+#[derive(Default)]
+struct Lost {
+    regions: Vec<Region>,
+    generated: bool,
+    biomes: bool,
 }
 
 /// 没写成的。
 #[derive(Default)]
 struct Failed {
-    regions: Vec<Region>,
-    generated: bool,
-    biomes: bool,
+    dimensions: Vec<(Identifier, Lost)>,
     players: Vec<protocol::Uuid>,
 }
 
@@ -1224,6 +1317,12 @@ pub struct Save {
     known: HashMap<protocol::Uuid, PlayerFile>,
     /// 没写成的玩家，下次存档再写。
     owed: HashSet<protocol::Uuid>,
+    /// 没写成的维度文件，等轮到那个维度时重新标记。
+    lost: HashMap<Identifier, Lost>,
+    /// 上一次存档是第几次（[`WorldData::saved`]）。
+    saved: u64,
+    /// 上次交活以后又收到了没写成的。
+    unwritten: bool,
     worker: Option<JoinHandle<()>>,
     /// 占住这个世界，另一个窗口打开时不会互相覆盖。
     _lock: fs::File,
@@ -1233,80 +1332,127 @@ pub struct Save {
 pub struct Loaded {
     pub save: Save,
     pub world: Option<WorldData>,
+    /// 主世界的方块改动。
     pub edits: HashMap<Col, Arc<ColumnEdits>>,
-    /// 版本低于 [`VERSION`] 的区域文件（旧存档）：下次保存时整个重写成新版本（规格「旧存档再保存」），玩家没动过的也写。
-    pub old_regions: Vec<(i32, i32)>,
-    /// 哪些列生成过（mod-worldgen design.md D6）。
+    /// 主世界哪些列生成过（mod-worldgen design.md D6）。
     pub generated: Generated,
-    /// 命令改过的群系（commands-terrain design.md D3）。
+    /// 主世界里命令改过的群系（commands-terrain design.md D3）。
     pub biomes: BiomeEdits,
 }
 
-/// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
-pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
-    let dir = root.join(name);
-    let rdir = dir.join("regions");
-    let wpath = dir.join("world.json");
-    // 打不开的世界什么都不写，连 lock 也不建
-    if let Some(w) = fs::read(&wpath).ok().and_then(|b| parse_world(&b).ok()) {
-        w.check()?;
-    }
-    fs::create_dir_all(&rdir).map_err(|e| format!("建不了存档目录 {}：{e}", dir.display()))?;
-    let lock = lock(&dir.join("lock")).map_err(|_| "这个世界正被另一个窗口打开".to_string())?;
+/// 盘上一个维度的样子。没有的文件是空的。
+struct Files {
+    /// 没有 `level.json` 是 None。
+    data: Option<DimensionData>,
+    edits: HashMap<Col, Arc<ColumnEdits>>,
+    generated: Option<Generated>,
+    biomes: BiomeEdits,
+}
 
-    // 上面看的是正式文件，这里可能换成了备份，再查一次
-    let mut world = read(&wpath, parse_world)?;
-    if let Some(w) = &mut world {
-        w.check()?;
-        if w.player.is_none()
-            && let Some(id) = w.singleplayer_uuid
-            && let Some(f) = players::read_one(&dir, id.0)?
-        {
-            w.adopt(f);
-        }
-    }
+/// 一个维度的目录（26.3 `DimensionType.getStorageFolder`）。`world` = 世界目录。
+pub fn dimension_dir(world: &Path, id: Identifier) -> PathBuf {
+    world.join("dimensions").join(id.namespace()).join(id.path())
+}
+
+/// `saved` = `world.json` 是第几次存的。
+fn read_dimension(dir: &Path, saved: u64) -> Result<Files, String> {
+    let rdir = dir.join("region");
     let mut edits = HashMap::new();
-    let mut old_regions = Vec::new();
     let mut seen = HashSet::new();
-    for e in fs::read_dir(&rdir).map_err(|e| e.to_string())?.flatten() {
+    let names = match fs::read_dir(&rdir) {
+        Ok(d) => d.collect::<Result<Vec<_>, _>>(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    };
+    for e in names.map_err(|e| format!("读不了 {}：{e}", rdir.display()))? {
         let n = e.file_name().to_string_lossy().to_string();
         let Some(base) = n.strip_suffix(".bin").or_else(|| n.strip_suffix(".bin.bak")) else { continue };
         if !seen.insert(base.to_string()) {
             continue;
         }
-        // decode 已经检查过开头：版本号在第 4..8 字节
-        let with_version = |b: &[u8]| decode(b).map(|c| (u32::from_le_bytes([b[4], b[5], b[6], b[7]]), c));
-        if let Some((version, cols)) = read(&rdir.join(format!("{base}.bin")), with_version)? {
-            if version < VERSION
-                && let Some(&(c, _)) = cols.first()
-            {
-                old_regions.push(region_of(c));
-            }
+        if let Some(cols) = read(&rdir.join(format!("{base}.bin")), decode)? {
             edits.extend(cols.into_iter().map(|(c, e)| (c, Arc::new(e))));
         }
     }
-    if let Some(w) = &mut world
-        && w.terrain == EARTH_BARE
-    {
-        w.bare = edits.keys().copied().collect();
-        w.bare.sort();
-    }
-
-    let gpath = dir.join("generated.json");
-    let recorded = read(&gpath, |b| Generated::decode(b).map_err(Fail::Damaged)).unwrap_or_else(|e| {
-        world::log::warn(format!("{e}；按没有这份记录的旧存档处理：玩家改过的区块当作已经生成过"));
+    let generated = read(&dir.join("generated.json"), |b| Generated::decode(b).map_err(Fail::Damaged)).unwrap_or_else(|e| {
+        world::log::warn(format!("{e}；按没有这份记录处理：玩家改过的区块当作已经生成过"));
         None
     });
-    let generated = match (recorded, &world) {
+    let biomes = read(&dir.join("biomes.json"), |b| BiomeEdits::decode(b).map_err(Fail::Damaged)).unwrap_or_else(|e| {
+        world::log::warn(format!("{e}；命令改过的群系没有了，照种子算"));
+        None
+    });
+    Ok(Files { data: read_level(&dir.join("level.json"), saved)?, edits, generated, biomes: biomes.unwrap_or_default() })
+}
+
+/// 读 `level.json`，要和 `world.json` 是同一次存的：存到一半断电时它可能已经是新的一次，那就用备份。
+/// 备份也对不上就照用正式文件，标成 [`DimensionData::torn`]。
+fn read_level(p: &Path, saved: u64) -> Result<Option<DimensionData>, String> {
+    let parse = |b: &[u8]| -> Result<DimensionData, Fail> {
+        check_version(b)?;
+        Ok(serde_json::from_slice(b).map_err(|e| e.to_string())?)
+    };
+    let mut now = read(p, parse)?;
+    if now.as_ref().is_some_and(|d| d.saved == saved) {
+        return Ok(now);
+    }
+    if let Some(old) = fs::read(suffix(p, ".bak")).ok().and_then(|b| parse(&b).ok()).filter(|d| d.saved == saved) {
+        eprintln!("{} 是没存完的那一次，改用上一次的", p.display());
+        // 挪开，免得下次保存时顶掉对得上的备份
+        if p.exists() {
+            let _ = fs::rename(p, suffix(p, ".unfinished"));
+        }
+        return Ok(Some(old));
+    }
+    if let Some(d) = &mut now {
+        world::log::warn(format!("{} 和 world.json 不是同一次存的（第 {} 次、第 {saved} 次），生物和掉落物身上的标签、分数丢掉", p.display(), d.saved));
+        d.torn = true;
+    }
+    Ok(now)
+}
+
+/// 盘上的世界能不能打开，只读：旧格式的、更新版本的、缺生成器的说明原因。没有世界、文件坏了都算能（坏了的另外报）。
+fn openable(wpath: &Path) -> Result<(), String> {
+    for p in [wpath.to_path_buf(), suffix(wpath, ".bak")] {
+        match fs::read(p).map(|b| parse_world(&b)) {
+            Ok(Ok(w)) => return w.check(),
+            Ok(Err(Fail::Older(e) | Fail::Newer(e))) => return Err(e),
+            Ok(Err(Fail::Damaged(_))) | Err(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// 打开（或新建）一个世界。失败时说明原因，这次就不保存。
+pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
+    let dir = root.join(name);
+    let wpath = dir.join("world.json");
+    // 打不开的世界什么都不写，连 lock 也不建
+    openable(&wpath)?;
+    fs::create_dir_all(&dir).map_err(|e| format!("建不了存档目录 {}：{e}", dir.display()))?;
+    let lock = lock(&dir.join("lock")).map_err(|_| "这个世界正被另一个窗口打开".to_string())?;
+
+    // 占住以前可能被别人写过，再查一次
+    let mut world = read(&wpath, parse_world)?;
+    let saved = world.as_ref().map_or(0, |w| w.saved);
+    let Files { data, edits, generated, biomes } = read_dimension(&dimension_dir(&dir, world::dimension::overworld()), saved)?;
+    if let Some(w) = &mut world {
+        w.check()?;
+        if data.is_none() {
+            world::log::warn(format!("{} 不见了，主世界里的生物、掉落物、方块实体都没了", dimension_dir(&dir, world::dimension::overworld()).join("level.json").display()));
+        }
+        w.attach(data.unwrap_or_default());
+        if let Some(id) = w.singleplayer_uuid
+            && let Some(f) = players::read_one(&dir, id.0)?
+        {
+            w.adopt(f);
+        }
+    }
+    let generated = match (generated, &world) {
         (Some(g), _) => g,
         (None, Some(w)) if w.earth.is_some() || w.generator.is_some() => Generated::legacy(edits.keys().copied()),
         _ => Generated::default(),
     };
-    let bpath = dir.join("biomes.json");
-    let biomes = read(&bpath, |b| BiomeEdits::decode(b).map_err(Fail::Damaged)).unwrap_or_else(|e| {
-        world::log::warn(format!("{e}；命令改过的群系没有了，照种子算"));
-        None
-    });
 
     let (tx, rx) = channel::<Job>();
     let (ftx, failed) = channel::<Failed>();
@@ -1315,60 +1461,71 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         .name("save".into())
         .spawn(move || {
             while let Ok(job) = rx.recv() {
-                // 玩家先写：中途断电时，旧的 `world.json` 里可能还有房主
-                let mut unsaved = Vec::new();
-                for (id, f) in &job.players {
-                    if let Err(e) = players::write_one(&dir, *id, f) {
-                        eprintln!("存档失败（玩家 {id}）：{e}");
-                        unsaved.push(*id);
-                    }
-                }
-                let Some(job) = job.world else {
-                    if !unsaved.is_empty() {
-                        let _ = ftx.send(Failed { players: unsaved, ..Default::default() });
-                    }
-                    continue;
-                };
-                let mut bad = Vec::new();
-                let unrecorded = job.generated.is_some_and(|g| match write(&gpath, &g.encode()) {
-                    Ok(()) => false,
-                    Err(e) => {
-                        eprintln!("存档失败（generated.json）：{e}");
-                        true
-                    }
-                });
-                let unfilled = job.biomes.is_some_and(|b| match write(&bpath, &b.encode()) {
-                    Ok(()) => false,
-                    Err(e) => {
-                        eprintln!("存档失败（biomes.json）：{e}");
-                        true
-                    }
-                });
-                for (r, cols) in job.regions {
-                    if let Err(e) = write(&rdir.join(format!("r.{}.{}.bin", r.0, r.1)), &encode(&cols)) {
-                        eprintln!("存档失败（区域 {} {}）：{e}", r.0, r.1);
-                        bad.push(r);
-                    }
-                }
-                let ok = serde_json::to_vec_pretty(&job.world).map_err(|e| e.to_string()).and_then(|b| write(&wpath, &b).map_err(|e| e.to_string()));
-                if let Err(e) = &ok {
-                    eprintln!("存档失败（world.json）：{e}");
-                }
-                if !bad.is_empty() || unrecorded || unfilled || ok.is_err() || !unsaved.is_empty() {
-                    let _ = ftx.send(Failed { regions: bad, generated: unrecorded, biomes: unfilled, players: unsaved });
+                let bad = write_job(&dir, job);
+                if let Some(f) = bad {
+                    let _ = ftx.send(f);
                 }
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), worker: Some(worker), _lock: lock, error: false }, world, edits, old_regions, generated, biomes: biomes.unwrap_or_default() })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, biomes })
+}
+
+/// 写一件活。`world.json` 放最后，写成了才算存完；有 `level.json` 没写成时不写它，盘上还是上一次的。
+/// 有没写成的就返回。
+fn write_job(dir: &Path, job: Job) -> Option<Failed> {
+    let mut bad = Failed::default();
+    for (id, f) in &job.players {
+        if let Err(e) = players::write_one(dir, *id, f) {
+            eprintln!("存档失败（玩家 {id}）：{e}");
+            bad.players.push(*id);
+        }
+    }
+    let mut whole = true;
+    if let Some(WorldJob { parts, world }) = job.world {
+        for part in parts {
+            let id = part.id;
+            let (lost, level) = write_part(&dimension_dir(dir, id), part);
+            whole &= level;
+            if !lost.regions.is_empty() || lost.generated || lost.biomes {
+                bad.dimensions.push((id, lost));
+            }
+        }
+        if whole {
+            let ok = serde_json::to_vec_pretty(&world).map_err(|e| e.to_string()).and_then(|b| write(&dir.join("world.json"), &b).map_err(|e| e.to_string()));
+            if let Err(e) = ok {
+                eprintln!("存档失败（world.json）：{e}");
+                whole = false;
+            }
+        }
+    }
+    (!whole || !bad.dimensions.is_empty() || !bad.players.is_empty()).then_some(bad)
+}
+
+/// 写一个维度。返回没写成的，和 `level.json` 写成了没有。
+fn write_part(dir: &Path, part: Part) -> (Lost, bool) {
+    let rdir = dir.join("region");
+    // 建不了的话下面每个文件都写不成，各自报
+    let _ = fs::create_dir_all(if part.regions.is_empty() { dir } else { &rdir });
+    let put = |p: PathBuf, b: Vec<u8>| write(&p, &b).inspect_err(|e| eprintln!("存档失败（{}）：{e}", p.display())).is_ok();
+    let generated = part.generated.is_some_and(|g| !put(dir.join("generated.json"), g.encode()));
+    let biomes = part.biomes.is_some_and(|b| !put(dir.join("biomes.json"), b.encode()));
+    let regions = part.regions.into_iter().filter(|(r, cols)| !put(rdir.join(format!("r.{}.{}.bin", r.0, r.1)), encode(cols))).map(|r| r.0).collect();
+    let level = match serde_json::to_vec_pretty(&part.data) {
+        Ok(b) => put(dir.join("level.json"), b),
+        Err(e) => {
+            eprintln!("存档失败（{}）：{e}", dir.display());
+            false
+        }
+    };
+    (Lost { regions, generated, biomes }, level)
 }
 
 impl Save {
-    /// 把改动交给后台线程写。主线程只复制引用，不等磁盘。只碰区块数据那一半。
-    /// `world` 是拆掉了房主的（[`WorldData::split`]），他和在场的别人都在 `players` 里。
-    pub fn submit(&mut self, store: &mut world::chunks::ChunkStore, world: WorldData, mut players: Vec<(protocol::Uuid, PlayerFile)>) {
-        self.error = false;
-        self.poll(store);
+    /// 取好维度 `id` 这次要写的：主线程只复制引用，不等磁盘。只碰区块数据那一半。
+    pub fn part(&mut self, id: Identifier, store: &mut world::chunks::ChunkStore, data: DimensionData) -> Part {
+        self.collect();
+        self.reclaim(id, store);
         let dirty = std::mem::take(&mut store.dirty_regions);
         let mut regions: HashMap<Region, Vec<(Col, Arc<ColumnEdits>)>> = dirty.iter().map(|&r| (r, Vec::new())).collect();
         if !dirty.is_empty() {
@@ -1380,6 +1537,18 @@ impl Save {
         }
         let generated = std::mem::take(&mut store.generated.dirty).then(|| store.generated.clone());
         let biomes = store.terrain().edited_biomes().and_then(|e| e.take_dirty());
+        Part { id, regions: regions.into_iter().collect(), generated, biomes, data }
+    }
+
+    /// 交给后台线程写。`world` 是拆掉了房主和主世界的，房主和在场的别人都在 `players` 里，每个维度在 `parts` 里。
+    pub fn submit(&mut self, mut world: WorldData, mut parts: Vec<Part>, mut players: Vec<(protocol::Uuid, PlayerFile)>) {
+        self.collect();
+        self.error = std::mem::take(&mut self.unwritten);
+        self.saved += 1;
+        world.saved = self.saved;
+        for p in &mut parts {
+            p.data.saved = self.saved;
+        }
         self.known.extend(players.iter().cloned());
         // 上次没写成、现在已经走了的
         for id in std::mem::take(&mut self.owed) {
@@ -1390,21 +1559,38 @@ impl Save {
             }
         }
         if let Some(tx) = &self.tx {
-            let _ = tx.send(Job { world: Some(WorldJob { regions: regions.into_iter().collect(), world, generated, biomes }), players });
+            let _ = tx.send(Job { world: Some(WorldJob { parts, world }), players });
         }
     }
 
-    /// 收上次的写入结果：没写成的区域重新标记，下次再试。
-    pub fn poll(&mut self, store: &mut world::chunks::ChunkStore) {
+    /// 收后台的写入结果。
+    fn collect(&mut self) {
         while let Ok(f) = self.failed.try_recv() {
-            self.error = true;
-            store.dirty_regions.extend(f.regions);
-            store.generated.dirty |= f.generated;
-            self.owed.extend(f.players);
-            if f.biomes && let Some(e) = store.terrain().edited_biomes() {
-                e.mark_dirty();
+            (self.error, self.unwritten) = (true, true);
+            for (id, l) in f.dimensions {
+                let to = self.lost.entry(id).or_default();
+                to.regions.extend(l.regions);
+                to.generated |= l.generated;
+                to.biomes |= l.biomes;
             }
+            self.owed.extend(f.players);
         }
+    }
+
+    /// 维度 `id` 没写成的重新标记，下次再试。
+    fn reclaim(&mut self, id: Identifier, store: &mut world::chunks::ChunkStore) {
+        let Some(l) = self.lost.remove(&id) else { return };
+        store.dirty_regions.extend(l.regions);
+        store.generated.dirty |= l.generated;
+        if l.biomes && let Some(e) = store.terrain().edited_biomes() {
+            e.mark_dirty();
+        }
+    }
+
+    /// 看看上次写成了没有（[`Self::error`]）。
+    pub fn poll(&mut self) {
+        self.collect();
+        self.unwritten = false;
     }
 
     /// 等后台全部写完（退出时用）。
@@ -1442,11 +1628,11 @@ pub fn list(root: &Path) -> Vec<Info> {
         let Some(f) = f else { continue };
         let dir = e.file_name().to_string_lossy().to_string();
         let played = fs::metadata(&f).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
-        // 和 `open` 一样：比游戏新的不改读旧备份，直接标成读不了
+        // 和 `open` 一样：更新版本、旧格式的不改读备份，直接标成读不了
         let parse = |f: &Path| fs::read(f).map_err(|e| Fail::Damaged(e.to_string())).and_then(|b| parse_world(&b));
         let got = match parse(&f) {
             Err(Fail::Damaged(e)) => parse(&suffix(&p, ".bak")).map_err(|_| e),
-            Err(Fail::Newer(e)) => Err(e),
+            Err(Fail::Newer(e) | Fail::Older(e)) => Err(e),
             Ok(w) => Ok(w),
         };
         // 缺生成器的也打不开，列表里就标出来（不然“重新创建”会换成别的预设）
@@ -1509,7 +1695,7 @@ pub fn rename(root: &Path, dir: &str, name: &str) -> Result<(), String> {
     let d = world_dir(root, dir)?;
     let _lock = lock(&d.join("lock")).map_err(|_| BUSY)?;
     let p = d.join("world.json");
-    // 更新版本的存档不改：照这个版本的结构写回去会丢掉认不得的字段
+    // 别的版本的存档不改：照这个版本的结构写回去会丢掉认不得的字段
     let mut w = read(&p, parse_world)?.ok_or("找不到这个世界")?;
     w.name = name.trim().into();
     write(&p, &serde_json::to_vec_pretty(&w).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
@@ -1619,11 +1805,12 @@ fn write(p: &Path, data: &[u8]) -> std::io::Result<()> {
     fs::rename(&tmp, p)
 }
 
-/// 读文件失败的两种：文件坏了（试备份），或者是更新版本的游戏写的（不试备份、不动文件，直接拒绝）。
+/// 读文件失败的几种：文件坏了（试备份），或者是更新版本、旧格式的（不试备份、不动文件，直接拒绝）。
 #[derive(Debug)]
 enum Fail {
     Damaged(String),
     Newer(String),
+    Older(String),
 }
 
 impl From<String> for Fail {
@@ -1638,28 +1825,34 @@ impl From<&str> for Fail {
     }
 }
 
-fn newer(version: u32) -> Fail {
-    Fail::Newer(format!("这个存档是更新版本的游戏建的（存档版本 {version}，这个游戏只认到 {VERSION}）"))
+/// 存档版本 `version` 这个游戏认不认得。
+fn known(version: u32) -> Result<(), Fail> {
+    match version.cmp(&VERSION) {
+        std::cmp::Ordering::Equal => Ok(()),
+        std::cmp::Ordering::Greater => Err(Fail::Newer(format!("这个存档是更新版本的游戏建的（存档版本 {version}，这个游戏只认到 {VERSION}）"))),
+        std::cmp::Ordering::Less => Err(Fail::Older(format!("这个存档是旧格式的（存档版本 {version}，这个游戏只认 {VERSION}），打不开了，请新建世界"))),
+    }
 }
 
-/// 读 `world.json`：版本比游戏新的拒绝。先只读版本号再完整解析：新版游戏改了别的字段的结构时，不会先解析失败被当成坏文件
-/// （那样会去读旧备份、把新文件改名成 `.damaged`）。
-fn parse_world(b: &[u8]) -> Result<WorldData, Fail> {
+/// 先只看 JSON 里的版本号（没写的算 0），再完整解析：别的版本改了字段的结构时，不会先解析失败被当成坏文件
+/// （那样会去读旧备份、把文件改名成 `.damaged`）。
+fn check_version(b: &[u8]) -> Result<(), Fail> {
     #[derive(Deserialize)]
     struct V {
         #[serde(default)]
         version: u32,
     }
-    if let Ok(v) = serde_json::from_slice::<V>(b)
-        && v.version > VERSION
-    {
-        return Err(newer(v.version));
-    }
+    serde_json::from_slice::<V>(b).map_or(Ok(()), |v| known(v.version))
+}
+
+/// 读 `world.json`。
+fn parse_world(b: &[u8]) -> Result<WorldData, Fail> {
+    check_version(b)?;
     Ok(serde_json::from_slice::<WorldData>(b).map_err(|e| e.to_string())?)
 }
 
 /// 先读正式文件，不行读备份。都没有 = None；有但都坏了：改名留着，报错（不覆盖）。
-/// 版本比游戏新的直接报错，不读备份、不改名。
+/// 更新版本、旧格式的直接报错，不读备份、不改名。
 fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, Fail>) -> Result<Option<T>, String> {
     let bak = suffix(p, ".bak");
     let mut why = None;
@@ -1674,7 +1867,7 @@ fn read<T>(p: &Path, parse: impl Fn(&[u8]) -> Result<T, Fail>) -> Result<Option<
                     }
                     return Ok(Some(v));
                 }
-                Err(Fail::Newer(e)) => return Err(e),
+                Err(Fail::Newer(e) | Fail::Older(e)) => return Err(e),
                 Err(Fail::Damaged(e)) => why = Some(e),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1750,10 +1943,7 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, Fail> {
             <$t>::from_le_bytes(take(std::mem::size_of::<$t>())?.try_into().unwrap())
         };
     }
-    let version = num!(u32);
-    if version > VERSION {
-        return Err(newer(version));
-    }
+    known(num!(u32))?;
     let n = num!(u32);
     let mut ids = Vec::new();
     for _ in 0..n {
@@ -1768,7 +1958,7 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, Fail> {
         let cnt = num!(u32);
         let mut m = ColumnEdits::default();
         for _ in 0..cnt {
-            let k = if version == 1 { num!(u16) as u32 } else { num!(u32) };
+            let k = num!(u32);
             let id = ids.get(num!(u16) as usize).ok_or(Fail::from("方块序号超出名表"))?;
             m.insert(k, *id);
         }
@@ -1782,20 +1972,39 @@ fn decode(b: &[u8]) -> Result<Vec<(Col, ColumnEdits)>, Fail> {
 pub mod testkit {
     use super::*;
 
-    /// 把方块改动和 `world.json` 写进 `root/name`，和游戏里保存走同一条路（后台线程写区域文件和
-    /// `world.json`），等写完才返回。`edits` 里的列全部写出。
+    /// 把方块改动和世界写进 `root/name`，和游戏里保存走同一条路（后台线程写），等写完才返回。`edits` 里的列全部写出，
+    /// 方块和 `world.overworld` 都是主世界的。
     pub fn write(root: &Path, name: &str, edits: &HashMap<Col, Arc<ColumnEdits>>, mut world: WorldData) -> Result<(), String> {
         let players = world.split().into_iter().collect();
+        let data = world.detach();
         let mut l = open(root, name)?;
         let mut regions: HashMap<Region, Vec<(Col, Arc<ColumnEdits>)>> = HashMap::new();
         for (&c, e) in edits {
             regions.entry(region_of(c)).or_default().push((c, e.clone()));
         }
-        if let Some(tx) = &l.save.tx {
-            tx.send(Job { world: Some(WorldJob { regions: regions.into_iter().collect(), world, generated: None, biomes: None }), players }).map_err(|e| e.to_string())?;
-        }
+        let part = Part { id: world::dimension::overworld(), regions: regions.into_iter().collect(), generated: None, biomes: None, data };
+        l.save.submit(world, vec![part], players);
         l.save.finish();
-        if l.save.failed.try_recv().is_ok() { Err("存档没写成".into()) } else { Ok(()) }
+        l.save.poll();
+        if l.save.error { Err("存档没写成".into()) } else { Ok(()) }
+    }
+
+    /// 主世界的目录。
+    pub fn overworld_dir(root: &Path, name: &str) -> PathBuf {
+        dimension_dir(&root.join(name), world::dimension::overworld())
+    }
+
+    /// 主世界的 `level.json`：生物、掉落物、方块实体这些。
+    pub fn level_json(root: &Path, name: &str) -> serde_json::Value {
+        serde_json::from_slice(&fs::read(overworld_dir(root, name).join("level.json")).expect("应有 level.json")).expect("level.json 应是 JSON")
+    }
+
+    /// 改主世界的 `level.json`，连备份也不留。
+    pub fn edit_level(root: &Path, name: &str, f: impl FnOnce(&mut serde_json::Value)) {
+        let (p, mut v) = (overworld_dir(root, name).join("level.json"), level_json(root, name));
+        f(&mut v);
+        fs::write(&p, v.to_string()).expect("写 level.json");
+        let _ = fs::remove_file(suffix(&p, ".bak"));
     }
 
     /// `root/name` 的房主的文件，按 `world.json` 的 `singleplayer_uuid` 找。
@@ -1818,9 +2027,9 @@ pub mod testkit {
         let _ = fs::remove_file(suffix(&p, ".bak"));
     }
 
-    /// 世界目录 `root/name/regions/` 下全部区域文件的方块名表（原样的字符串），按文件名排序拼起来。
+    /// `root/name` 的主世界全部区域文件的方块名表（原样的字符串），按文件名排序拼起来。
     pub fn region_names(root: &Path, name: &str) -> Vec<String> {
-        let mut files: Vec<PathBuf> = fs::read_dir(root.join(name).join("regions")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
+        let mut files: Vec<PathBuf> = fs::read_dir(overworld_dir(root, name).join("region")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
         files.sort();
         let mut out = Vec::new();
         for f in files {
@@ -1839,7 +2048,7 @@ pub mod testkit {
 
     /// 区域文件头里的存档版本（取第一个区域文件）。
     pub fn region_version(root: &Path, name: &str) -> Option<u32> {
-        let mut files: Vec<PathBuf> = fs::read_dir(root.join(name).join("regions")).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
+        let mut files: Vec<PathBuf> = fs::read_dir(overworld_dir(root, name).join("region")).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "bin")).collect();
         files.sort();
         let b = fs::read(files.first()?).ok()?;
         Some(u32::from_le_bytes(b.get(4..8)?.try_into().ok()?))
@@ -1953,12 +2162,11 @@ mod tests {
     // monsters / 区域难度 / 随存档
     #[test]
     fn inhabited_time_round_trip() {
-        let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
-        let save = |mobs: &sim::mob::Mobs| serde_json::to_value(WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), mobs)).unwrap();
+        let save = |mobs: &sim::mob::Mobs| serde_json::to_value(DimensionData::capture(&Drops::new(), LevelData::default(), mobs)).unwrap();
         let mut mobs = sim::mob::Mobs::new(1);
         assert!(save(&mobs).get("inhabited").is_none(), "没人待过的不写");
         mobs.inhabited = [((-3, 5), 3_600_000), ((0, 0), 7)].into();
-        let w: WorldData = serde_json::from_value(save(&mobs)).unwrap();
+        let w: DimensionData = serde_json::from_value(save(&mobs)).unwrap();
         let mut back = sim::mob::Mobs::new(1);
         back.inhabited.insert((9, 9), 1);
         w.restore_mobs(&mut back);
@@ -1978,10 +2186,9 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
         let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &sim::mob::Mobs::new(1));
-        // 老存档没有 name、level
+        // 老存档没有 name
         let mut v = serde_json::to_value(&w).unwrap();
         v.as_object_mut().unwrap().remove("name");
-        v.as_object_mut().unwrap().remove("level");
         fs::create_dir_all(root.join("旧世界")).unwrap();
         fs::write(root.join("旧世界/world.json"), v.to_string()).unwrap();
         fs::create_dir_all(root.join("不是世界")).unwrap();
@@ -2083,9 +2290,8 @@ mod tests {
         mobs.list[1].leash = Some(Tie::Mob(cow));
         mobs.add_hive(post);
         mobs.hives.get_mut(&post).unwrap().bees = vec![bee::Guest { ticks: 5, min: 600, nectar: true, health: 10.0, flower: Some(post), ..Default::default() }];
-        let p = sim::player::Player::new(at, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut n = sim::mob::Mobs::new(1);
         n.spawn(sim::mob::Kind::Cat, at, false, false);
         n.list.clear();
@@ -2151,26 +2357,72 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// 版本 2 的样本存档：每个有内容的区域文件都记进 `old_regions`；版本 3 的不记（统一审查第 1 轮 C1）。
+    /// 存到一半断电（`level.json` 是第 2 次的、`world.json` 还是第 1 次的）：用备份；接着存第 3 次又断在同一处，对得上的那份
+    /// 备份还在，没有被第 2 次的顶掉。
     #[test]
-    fn open_lists_old_regions() {
+    fn half_saved_level_keeps_matching_backup() {
         use testkit::*;
-        let root = temp_root("old-regions");
-        copy_sample("save-v2", &root, "w");
-        let files = fs::read_dir(root.join("w").join("regions")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "bin")).count();
-        let l = open(&root, "w").unwrap();
-        let mut want: Vec<Region> = l.edits.keys().map(|&c| region_of(c)).collect();
-        want.sort();
-        want.dedup();
-        let mut got = l.old_regions.clone();
-        got.sort();
-        assert!(!got.is_empty() && got.len() <= files, "{got:?}");
-        assert_eq!(got, want);
-        drop(l);
-        let mut e = HashMap::new();
-        put(&mut e, IVec3::new(1, 64, 1), world::blocks::reg().default_of("stone").unwrap());
-        write(&root, "v3", &e, world(&Inventory::default(), LevelData::default())).unwrap();
-        assert!(open(&root, "v3").unwrap().old_regions.is_empty());
+        let root = temp_root("half-saved");
+        let at = |n: i32| LevelData { frames: vec![([n, 0, 0], 0, false, None, 0)], ..Default::default() };
+        let save = |n: i32| write(&root, "w", &HashMap::new(), world(&Inventory::default(), at(n))).unwrap();
+        let read = || open(&root, "w").unwrap().world.unwrap();
+        save(1);
+        let (p, level) = (root.join("w/world.json"), overworld_dir(&root, "w").join("level.json"));
+        let first = fs::read(&p).unwrap();
+        let cut = || {
+            fs::write(&p, &first).unwrap();
+            let _ = fs::remove_file(suffix(&p, ".bak"));
+        };
+        save(2);
+        cut();
+        let w = read();
+        assert_eq!((w.saved, w.overworld.saved, w.overworld.torn, &w.overworld.level.frames), (1, 1, false, &at(1).frames));
+        assert!(!level.exists() && suffix(&level, ".unfinished").exists(), "没存完的那份挪开了");
+        save(3);
+        cut();
+        let w = read();
+        assert_eq!((w.overworld.torn, &w.overworld.level.frames), (false, &at(1).frames), "备份没有被没存完的顶掉");
+        // 备份也没有了：照用正式文件，标成对不上
+        save(4);
+        cut();
+        fs::remove_file(suffix(&level, ".bak")).unwrap();
+        let w = read();
+        assert_eq!((w.overworld.torn, &w.overworld.level.frames), (true, &at(4).frames));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// 主世界的 `level.json` 不见了：照样打得开，日志里有警告。
+    #[test]
+    fn missing_level_json_warns() {
+        use testkit::*;
+        let root = temp_root("level-gone");
+        write(&root, "w", &HashMap::new(), world(&Inventory::default(), LevelData { frames: vec![([1, 0, 0], 0, false, None, 0)], ..Default::default() })).unwrap();
+        let log = world::log::Capture::start();
+        assert_eq!(open(&root, "w").unwrap().world.unwrap().overworld.level.frames.len(), 1);
+        assert!(!log.has("level.json"), "前提：在的时候没有警告");
+        fs::remove_file(overworld_dir(&root, "w").join("level.json")).unwrap();
+        assert!(open(&root, "w").unwrap().world.unwrap().overworld.level.frames.is_empty());
+        assert!(log.has("level.json"), "{:?}", log.lines());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// `level.json` 没写成时不写 `world.json`：盘上还是上一次的一对。
+    #[test]
+    fn world_json_waits_for_level_json() {
+        use testkit::*;
+        let root = temp_root("level-first");
+        write(&root, "w", &HashMap::new(), world(&Inventory::default(), LevelData::default())).unwrap();
+        let p = root.join("w/world.json");
+        let before = fs::read(&p).unwrap();
+        // 临时文件的名字被一个目录占着，写不了
+        let block = suffix(&overworld_dir(&root, "w").join("level.json"), ".tmp");
+        fs::create_dir(&block).unwrap();
+        assert!(write(&root, "w", &HashMap::new(), world(&Inventory::default(), LevelData::default())).is_err());
+        assert_eq!(fs::read(&p).unwrap(), before);
+        fs::remove_dir(&block).unwrap();
+        write(&root, "w", &HashMap::new(), world(&Inventory::default(), LevelData::default())).unwrap();
+        let w = open(&root, "w").unwrap().world.unwrap();
+        assert_eq!((w.saved, w.overworld.saved), (2, 2));
         fs::remove_dir_all(&root).unwrap();
     }
 }

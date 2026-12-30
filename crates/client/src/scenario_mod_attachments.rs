@@ -89,16 +89,16 @@ fn load(root: &Path, name: &str, hooks: &Arc<Hooks>) -> (Level, Player) {
     let w = l.world.as_ref().expect("存档里应该有 world.json");
     let mut lv = Level::new(w.seed as u64);
     lv.set_hooks(hooks.clone());
-    w.level.restore(&mut lv, &l.edits);
+    w.overworld.level.restore(&mut lv, &l.edits);
     let mut p = Player::new(DVec3::new(0.5, 65.0, 0.5), GameMode::Survival);
     w.player.as_ref().expect("应有房主").restore_attachments(&mut p, hooks);
     drop(l);
     (lv, p)
 }
 
-/// 世界目录里 `world.json` 的原文。
-fn world_json(root: &Path, name: &str) -> String {
-    fs::read_to_string(root.join(name).join("world.json")).unwrap_or_else(|e| panic!("读不到 world.json：{e}"))
+/// 主世界的 `level.json` 和 `world.json` 的原文。
+fn save_text(root: &Path, name: &str) -> [String; 2] {
+    [testkit::overworld_dir(root, name).join("level.json"), root.join(name).join("world.json")].map(|p| fs::read_to_string(&p).unwrap_or_else(|e| panic!("读不到 {}：{e}", p.display())))
 }
 
 // ---------------- 附件随存档保存 ----------------
@@ -173,7 +173,7 @@ fn 认不得的附件类型() {
         g.lv.attachments.set_data(k, 1);
         let root = Root(temp_root("att-unknown"));
         save_game(&g, &root.0, "w");
-        assert!(world_json(&root.0, "w").contains("rmc_test_a:counter"), "前提：第一次保存的 world.json 里有 rmc_test_a:counter");
+        assert!(save_text(&root.0, "w")[0].contains("rmc_test_a:counter"), "前提：第一次保存的 level.json 里有 rmc_test_a:counter");
 
         // 不装 rmc_test_a、装着 rmc_test_b 的模组列表读档
         let rules_b = RulesDir::new();
@@ -185,8 +185,9 @@ fn 认不得的附件类型() {
 
         // 然后保存
         save_level(&lv, &p, &HashMap::new(), &root.0, "w");
-        let text = world_json(&root.0, "w");
-        assert!(!text.contains("rmc_test_a:counter"), "新保存的存档里不应有 rmc_test_a:counter：{text}");
+        for text in save_text(&root.0, "w") {
+            assert!(!text.contains("rmc_test_a:counter"), "新保存的存档里不应有 rmc_test_a:counter：{text}");
+        }
     });
 }
 

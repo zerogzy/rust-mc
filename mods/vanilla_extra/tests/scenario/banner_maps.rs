@@ -279,7 +279,7 @@ fn marks_survive_saving() {
 fn drop_banners_field(dir: &Path) {
     let p = dir.join("world.json");
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).expect("应有 world.json")).expect("应是 JSON");
-    let maps = v["level"]["maps"].as_array_mut().expect("应存着地图");
+    let maps = v["shared"]["maps"].as_array_mut().expect("应存着地图");
     assert_eq!(maps.len(), 1, "前提：一张图");
     let old = maps[0].as_object_mut().expect("地图是一个对象").remove("banners");
     assert!(old.is_some(), "前提：新存档里有 banners");

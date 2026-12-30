@@ -279,7 +279,7 @@ fn drawing_a_bow_hides_the_other_hand() {
 #[test]
 fn saved_mobs_come_back_the_same() {
     installed(here!("saved_mobs_come_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::creeper::CreeperData;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -297,9 +297,8 @@ fn saved_mobs_come_back_the_same() {
                 m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("minecraft:bow", 1));
             }
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);
@@ -319,7 +318,7 @@ fn saved_mobs_come_back_the_same() {
 #[test]
 fn saved_variants_come_back_the_same() {
     installed(here!("saved_variants_come_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::skeleton::SkeletonData;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -334,9 +333,8 @@ fn saved_variants_come_back_the_same() {
                 d.sheared = true;
             }
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
         w.restore_mobs(&mut back);

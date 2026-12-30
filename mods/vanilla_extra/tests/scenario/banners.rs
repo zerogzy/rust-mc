@@ -343,7 +343,7 @@ pub fn save_edit_open(level: LevelData, blocks: &HashMap<[i32; 3], BlockId>, edi
     edit(&root.0.join("w"));
     let l = save::open(&root.0, "w").expect("打得开");
     let mut lv = Level::new(1);
-    l.world.as_ref().expect("应有 world.json").level.restore(&mut lv, &l.edits);
+    l.world.as_ref().expect("应有 world.json").overworld.level.restore(&mut lv, &l.edits);
     (lv, l.edits.clone())
 }
 

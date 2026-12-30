@@ -1,5 +1,5 @@
 //! 场景测试：权威状态和本地状态分开（openspec 变更 authority-split，`specs/game-authority/spec.md`）。
-//! 「旧存档」和「存档里的掉落物」两个场景在 `scenario_game_authority_save.rs`。
+//! 「存档里的掉落物」在 `scenario_game_authority_save.rs`。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写，对应规格里的一个场景。
 //!

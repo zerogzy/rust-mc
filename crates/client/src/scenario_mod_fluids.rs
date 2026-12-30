@@ -432,7 +432,7 @@ fn 存了再读() {
         let data = l.world.as_ref().expect("存档里应该有 world.json");
         let mut lv2 = Level::new(data.seed as u64);
         lv2.set_hooks(crate::hooks::shared());
-        data.level.restore(&mut lv2, &l.edits);
+        data.overworld.level.restore(&mut lv2, &l.edits);
         let mut w2 = Flat(back.into_iter().collect());
         run(&mut w, &mut lv, 200);
         run(&mut w2, &mut lv2, 200);
