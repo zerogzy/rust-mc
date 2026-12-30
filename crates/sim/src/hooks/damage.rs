@@ -133,7 +133,8 @@ pub struct DamageBus {
     held: Slot,
     offhand: Slot,
     armor: [Slot; 4],
-    /// 世界的附件（拷贝）。
+    /// 服务器的、世界的附件（拷贝）。
+    server: Attachments,
     level: Attachments,
     world: World,
     census: Vec<u32>,
@@ -155,7 +156,7 @@ impl DamageBus {
     /// 触发一个玩家的事件：`make` 用事件里的玩家建事件。返回处理器改过的事件里 `take` 取出来的东西。
     pub(crate) fn fire<E: Event, R>(&mut self, p: &Player, view: &dyn View, make: impl for<'a> FnOnce(&'a Actor<'a>) -> E::Of<'a>, take: impl for<'a> FnOnce(&E::Of<'a>) -> R) -> R {
         let who = Actor { player: p, held: self.held, offhand: self.offhand, armor: self.armor };
-        let data = Sources { level: Some(&self.level), player: Some(&p.attachments), ..Default::default() };
+        let data = Sources { server: Some(&self.server), level: Some(&self.level), player: Some(&p.attachments), ..Default::default() };
         let mut ctx = Ctx::new(view, self.world, &self.census, self.rng, 1).with_data(data);
         let mut ev = make(&who);
         self.hooks.fire::<E>(&mut ev, &mut ctx);
@@ -181,6 +182,7 @@ impl Player {
             held,
             offhand,
             armor,
+            server: lv.shared.attachments.clone(),
             level: lv.attachments.clone(),
             world: lv.world_info(),
             census: lv.census.clone(),

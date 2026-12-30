@@ -173,7 +173,7 @@ impl Mobs {
         let Some(kind) = kind_of(entity) else {
             return world::log::warn_once(format!("生成生物：没有 {entity} 这种生物，不生成"));
         };
-        self.hs.world = world_of(env);
+        self.hs.world = world_of(env, self.dimension);
         let pos = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
         let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: !super::goes_away(kind), near: None, cancel: false };
         self.fire::<MobSpawn>(v, &mut ev, true);
