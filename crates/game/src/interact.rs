@@ -1304,7 +1304,7 @@ impl Interact {
                     return Some(Did::Done);
                 }
                 // 模组物品的 use：带行为的不再往下按名字找；没有结果时轮到另一只手
-                if let Some(x) = e.mod_item_use_with(hand.held, p, off, shift, Some(&items)) {
+                if let Some(x) = e.mod_item_use_with(hand.held, p, b.env.who, off, shift, Some(&items)) {
                     (modded, swing) = (true, x.result != InteractionResult::Consume);
                     if x.eat {
                         meal = eat_mod(*hand.held, off);

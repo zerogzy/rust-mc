@@ -149,6 +149,19 @@ impl GoalCtx<'_> {
         self.m.death = GONE;
     }
 
+    /// 自己炸开，没了（`Creeper.explodeCreeper`）：先炸，再留下 `cloud`，再是死时起作用的效果。
+    pub fn blow_up(&mut self, power: f32, interaction: crate::hooks::ExplosionInteraction, cloud: Option<crate::cloud::Cloud>) {
+        let m = &mut *self.m;
+        let who = crate::effect::Removed { id: m.id, pos: m.pos, bbox: m.bbox(), player: false };
+        let effects: Vec<_> = m.effects.iter().map(|x| (x.effect, x.amplifier)).collect();
+        self.mobs.out.edits.push(Box::new(move |e| {
+            e.explode_with(who.pos, power, 4.0, interaction, 0);
+            e.lv.clouds.extend(cloud);
+            e.mob_removed(&who, &effects);
+        }));
+        self.discard();
+    }
+
     /// 试着在 `p` 放一只（`SpawnPlacements` 的两样检查、没有碰着东西、没有玩家在 `apart` 格以内），放下了返回编号，
     /// 已经调过 `finalizeSpawn`。
     pub fn try_spawn(&mut self, kind: Kind, p: IVec3, reason: Why, apart: f64) -> Option<u32> {
