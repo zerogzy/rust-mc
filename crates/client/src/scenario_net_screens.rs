@@ -925,15 +925,25 @@ fn 生存模式冒充创造时不登记组件() {
         let mut patch = protocol::FriendlyByteBuf::new();
         patch.write_utf(&text).unwrap();
         let name = world::Identifier::parse("rust_mc:patch").unwrap();
-        let stone = ItemStack { components: vec![(name, patch.into_vec().into())], ..ItemStack::new(st("stone", 1).unwrap().id, 1) };
-        let mut o = protocol::FriendlyByteBuf::new();
-        protocol::StreamCodec::encode(&ITEM_STACK, &mut o, &stone).unwrap();
-        raw.send_on(CARRIED, o.into_vec());
+        let stone = |data: Vec<u8>| {
+            let i = ItemStack { components: vec![(name, data.into())], ..ItemStack::new(st("stone", 1).unwrap().id, 1) };
+            let mut o = protocol::FriendlyByteBuf::new();
+            protocol::StreamCodec::encode(&ITEM_STACK, &mut o, &i).unwrap();
+            o.into_vec()
+        };
+        raw.send_on(CARRIED, stone(patch.into_vec()));
         // 后发的办到了，前面的也办过了
         raw.works(&mut server, "Mallory");
         let creative = mode == "creative";
         assert_eq!(person(&mut server, "Mallory", |g| g.inv.carried.is_some()), creative, "{mode}：创造模式的照样拿得到");
         assert_eq!(sim::components::is_registered(&text), creative, "{mode}");
+        // 写坏的：说有 5 个字节，一个也没有。什么模式都断开
+        raw.send_on(CARRIED, stone(vec![5]));
+        let end = Instant::now() + LONG;
+        while raw.lost.is_none() {
+            raw.step(&mut server);
+            assert!(Instant::now() < end, "{mode}：写坏的应当断开");
+        }
     }
 }
 

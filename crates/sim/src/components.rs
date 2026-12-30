@@ -88,6 +88,11 @@ pub fn try_load(s: &str) -> Option<u32> {
     whole.then(|| patch_id(p))
 }
 
+/// [`try_load`] 读不读得懂，不登记。
+pub fn readable(s: &str) -> bool {
+    parse(s).is_some_and(|(_, whole)| whole)
+}
+
 /// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
 pub fn is_registered(s: &str) -> bool {
     let p = parse(s).expect("补丁写得不对").0;

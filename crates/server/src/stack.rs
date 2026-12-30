@@ -8,7 +8,7 @@ use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, title_text};
 use sim::level::Level;
-use sim::tech::{ItemData, data_from_text, data_text, item_data};
+use sim::tech::{ItemData, data_from_text, data_readable, data_text, item_data};
 use sim::components;
 use std::sync::LazyLock;
 use world::Identifier;
@@ -171,7 +171,7 @@ pub fn encode(i: &ItemStack) -> Vec<u8> {
 
 /// 读 [`plain`] 写的一件物品，空的和带着内容的都不收。
 pub fn read_plain(r: &mut ByteReader) -> Result<Stack, CodecError> {
-    slot(r)?.ok_or_else(|| bad("该有物品的地方是空的"))
+    slot(r, true)?.ok_or_else(|| bad("该有物品的地方是空的"))
 }
 
 fn number(o: &mut FriendlyByteBuf, n: u32) -> Result<(), CodecError> {
@@ -199,22 +199,32 @@ fn write_firework(o: &mut FriendlyByteBuf, f: &Firework) -> Result<(), CodecErro
 
 /// 对方发来的，什么都可能有：不对的都是错误，不猜。
 pub fn read(i: &ItemStack) -> Result<Read, CodecError> {
+    decode(i, true)
+}
+
+/// 只看写得对不对，和 [`read`] 同样的检查，什么都不登记：登记了的不释放，不收的物品不能占内存。
+pub fn check(i: &ItemStack) -> Result<(), CodecError> {
+    decode(i, false).map(drop)
+}
+
+/// `keep` 是 false 时只检查：名字、补丁、烟花、科技数据不登记，读出来的 `Stack` 里这几样是 0。
+fn decode(i: &ItemStack, keep: bool) -> Result<Read, CodecError> {
     let mut out = Read::default();
     if !i.is_empty() {
-        out.stack = Some(one(i, Some(&mut out.inside))?);
+        out.stack = Some(one(i, Some(&mut out.inside), keep)?);
     }
     Ok(out)
 }
 
-fn slot(r: &mut ByteReader) -> Result<Slot, CodecError> {
+fn slot(r: &mut ByteReader, keep: bool) -> Result<Slot, CodecError> {
     let i = ITEM_STACK.decode(r)?;
-    if i.is_empty() { Ok(None) } else { one(&i, None).map(Some) }
+    if i.is_empty() { Ok(None) } else { one(&i, None, keep).map(Some) }
 }
 
 type Extra<'a> = &'a mut Vec<(u32, Vec<Slot>)>;
 
 /// `extra` 是 `None` 时是别的物品里面的，不许再带内容。
-fn one(i: &ItemStack, mut extra: Option<Extra>) -> Result<Stack, CodecError> {
+fn one(i: &ItemStack, mut extra: Option<Extra>, keep: bool) -> Result<Stack, CodecError> {
     let n = &*NAMES;
     // `item_of` 任何方块状态都认，物品的编号只有一个
     if reg().item_id(i.item) != Some(i.item) {
@@ -231,16 +241,31 @@ fn one(i: &ItemStack, mut extra: Option<Extra>) -> Result<Stack, CodecError> {
         let r = &mut ByteReader::with(data, None, false);
         match *name {
             x if x == n.damage => s.damage = u16::try_from(r.read_var_int()?).map_err(|_| bad("磨损超出范围"))?,
-            x if x == n.title => s.title = title_id(r.read_str(MAX_TEXT)?),
-            x if x == n.patch => s.comps = components::try_load(r.read_str(MAX_TEXT)?).ok_or_else(|| bad("组件补丁读不懂"))?,
-            x if x == n.firework && kind == TagKind::Firework => s.tag = firework_id(&read_firework(r)?),
-            x if x == n.tech && kind == TagKind::Tech => match data_from_text(r.read_str(MAX_TEXT)?) {
-                0 => return Err(bad("科技物品的数据读不懂")),
-                tag => s.tag = tag,
-            },
+            x if x == n.title => {
+                let text = r.read_str(MAX_TEXT)?;
+                if keep {
+                    s.title = title_id(text);
+                }
+            }
+            x if x == n.patch => {
+                let text = r.read_str(MAX_TEXT)?;
+                let id = if keep { components::try_load(text) } else { components::readable(text).then_some(0) };
+                s.comps = id.ok_or_else(|| bad("组件补丁读不懂"))?;
+            }
+            x if x == n.firework && kind == TagKind::Firework => {
+                let f = read_firework(r)?;
+                if keep {
+                    s.tag = firework_id(&f);
+                }
+            }
+            x if x == n.tech && kind == TagKind::Tech => {
+                let text = r.read_str(MAX_TEXT)?;
+                let tag = if keep { Some(data_from_text(text)).filter(|t| *t != 0) } else { data_readable(text).then_some(0) };
+                s.tag = tag.ok_or_else(|| bad("科技物品的数据读不懂"))?;
+            }
             x if x == n.tag && kind == TagKind::Number => s.tag = r.read_var_int()? as u32,
             x if x == n.inside => match &mut extra {
-                Some(inside) => **inside = read_inside(r)?,
+                Some(inside) => **inside = read_inside(r, keep)?,
                 None => return Err(bad("里面的物品不该再带着内容")),
             },
             _ => return Err(bad(format!("{} 不该有组件 {name}", s.name()))),
@@ -267,7 +292,7 @@ fn read_firework(r: &mut ByteReader) -> Result<Firework, CodecError> {
     Ok(Firework { flight, bursts })
 }
 
-fn read_inside(r: &mut ByteReader) -> Result<Vec<(u32, Vec<Slot>)>, CodecError> {
+fn read_inside(r: &mut ByteReader, keep: bool) -> Result<Vec<(u32, Vec<Slot>)>, CodecError> {
     let n = r.read_count_max(MAX_INSIDE)?;
     let mut out: Vec<(u32, Vec<Slot>)> = Vec::with_capacity(n);
     for _ in 0..n {
@@ -275,7 +300,7 @@ fn read_inside(r: &mut ByteReader) -> Result<Vec<(u32, Vec<Slot>)>, CodecError> 
         if i == 0 || out.iter().any(|o| o.0 == i) {
             return Err(bad(format!("内容的编号 {i} 不对")));
         }
-        let slots = (0..r.read_count_max(MAX_SLOTS)?).map(|_| slot(r)).collect::<Result<_, _>>()?;
+        let slots = (0..r.read_count_max(MAX_SLOTS)?).map(|_| slot(r, keep)).collect::<Result<_, _>>()?;
         out.push((i, slots));
     }
     Ok(out)
@@ -309,6 +334,17 @@ mod tests {
         }
         assert!(write(&samples()[0], &lv).components.is_empty(), "普通物品不带组件");
         assert_eq!(read(&ItemStack::EMPTY).unwrap(), Read::default());
+    }
+
+    /// 只检查时名字、补丁、烟花、科技数据都不登记，别的照样读。
+    #[test]
+    fn 只检查的不登记() {
+        let lv = Level::new(1);
+        for s in samples() {
+            let got = decode(&write(&s, &lv), false).unwrap().stack.unwrap();
+            let tag = if kind(&s) == TagKind::Number { s.tag } else { 0 };
+            assert_eq!(got, Stack { title: 0, comps: 0, tag, ..s }, "{}", s.name());
+        }
     }
 
     #[test]

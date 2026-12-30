@@ -50,11 +50,12 @@ impl Creative {
     }
 }
 
-/// 轮到这个人时办（`handleSetCreativeModeSlot`：不是创造模式的不理）。`may_drop` 问他是不是丢得太快。物品写得不对是错误，断开。
+/// 轮到这个人时办（`handleSetCreativeModeSlot`：不是创造模式的不理）。`may_drop` 问他能不能再丢。物品写得不对是错误，什么模式都断开；
+/// 不收的只检查，不登记。
 pub(crate) fn creative(c: Creative, may_drop: impl FnOnce() -> bool, game: &mut Game, w: &mut impl EditWorld, page: &mut Option<Page>, seen: &mut Seen) -> Result<(), CodecError> {
     let dropping = c.slot.is_some_and(|n| n < 0) && !c.item.is_empty();
     if game.player.mode != GameMode::Creative || dropping && !may_drop() {
-        return Ok(());
+        return stack::check(&c.item);
     }
     let item = stack::read(&c.item)?.stack;
     match c.slot {

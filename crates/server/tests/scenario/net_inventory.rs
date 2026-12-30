@@ -766,23 +766,30 @@ fn 不是创造模式时不登记组件() {
     }
 }
 
-/// 写坏的物品：创造模式的断开，同一批里后面的不办；不是创造模式的读都不读，不理。
+/// 写坏的物品：每一种内容、什么模式都断开（原版在解包时断开，不看模式），同一批里后面的不办；没写坏的不断开。
 #[test]
 fn 创造模式放写坏的物品() {
-    for mode in [GameMode::Survival, GameMode::Creative] {
-        let mut r = Room::new(mode);
-        let name = world::Identifier::parse("rust_mc:patch").unwrap();
-        // 说有 5 个字节，一个也没有
-        let bad = ItemStack { components: vec![(name, vec![5].into())], ..item("stone", 1) };
-        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: bad });
-        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 37, item_stack: item("stone", 1) });
-        // 不用 `pump`：它看见断开就算失败
-        r.s.receive(&mut r.g, &mut EmbeddedHooks);
-        r.s.requests(&mut r.g, &mut r.w);
-        r.people[A].c.tick(&mut ());
-        assert_eq!(r.people[A].c.closed().is_some(), mode == GameMode::Creative, "{mode:?}：创造模式的断开");
-        assert_eq!(r.g.inv.items[0], None, "{mode:?}");
-        assert_eq!(r.g.inv.items[1], None, "{mode:?}：坏的后面那一个也不办");
+    for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {
+        for good in crate::net_id_tables::every_component() {
+            for k in 0..good.components.len() {
+                let mut bad = good.clone();
+                let data = &bad.components[k].1;
+                bad.components[k].1 = data.slice(..data.len() - 1);
+                for (stack, broken) in [(&good, false), (&bad, true)] {
+                    let what = format!("{mode:?}，{}，写坏了：{broken}", good.components[k].0);
+                    let mut r = Room::new(mode);
+                    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: stack.clone() });
+                    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 37, item_stack: item("stone", 1) });
+                    // 不用 `pump`：它看见断开就算失败
+                    r.s.receive(&mut r.g, &mut EmbeddedHooks);
+                    r.s.requests(&mut r.g, &mut r.w);
+                    r.people[A].c.tick(&mut ());
+                    assert_eq!(r.people[A].c.closed().is_some(), broken, "{what}");
+                    let placed = mode == GameMode::Creative && !broken;
+                    assert_eq!([0, 1].map(|i| r.g.inv.items[i].is_some()), [placed; 2], "{what}");
+                }
+            }
+        }
     }
 }
 

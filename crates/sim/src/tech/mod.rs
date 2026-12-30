@@ -436,3 +436,8 @@ pub fn data_text(tag: u32) -> String {
 pub fn data_from_text(s: &str) -> u32 {
     serde_json::from_str::<ItemData>(s).map_or(0, |d| data_tag(&d))
 }
+
+/// [`data_from_text`] 读不读得懂，不登记；里面的流体名也不登记。
+pub fn data_readable(s: &str) -> bool {
+    fluid::without_registering(|| serde_json::from_str::<ItemData>(s).is_ok())
+}
