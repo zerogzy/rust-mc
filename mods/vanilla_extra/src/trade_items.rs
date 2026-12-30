@@ -49,7 +49,7 @@ const SAND: u8 = 2;
 const QUARTZ: u8 = 14;
 
 fn blocks(r: &mut Registrar) {
-    let glowstone = r.block("glowstone", BlockProps::of().map_color(SAND).instrument("pling").strength(0.3, 0.3).sound(SoundType::GLASS).light_level(15).not_redstone_conductor(), Plain);
+    let glowstone = r.block("glowstone", BlockProps::of().map_color(SAND).instrument("pling").strength(0.3, 0.3).sound(SoundType::GLASS).light_level(15).never_conducts(), Plain);
     let item = r.block_item(glowstone, ItemProps::of());
     r.vanilla_tab_accept("natural_blocks", item);
     r.vanilla_tab_accept("functional_blocks", item);

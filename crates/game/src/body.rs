@@ -2,6 +2,7 @@
 
 use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
+use sim::commands::Turn;
 use sim::player::{GameMode, Keys, Player};
 use sim::text::Text;
 
@@ -39,24 +40,40 @@ impl Game {
 
     /// 传送。y = None：等那里的地形下载好，落在地面上（下面是水就找最近的陆地）。
     pub fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
+        self.teleport_facing(x, y, z, None);
+    }
+
+    /// 同 [`Self::teleport`]，`turn` = 落地朝着哪（yRot, xRot），None 保持他自己的。
+    pub(crate) fn teleport_facing(&mut self, x: f64, y: Option<f64>, z: f64, turn: Option<[f32; 2]>) {
         self.leave_bed();
         let p = &mut self.player;
+        if let Some([yaw, pitch]) = turn {
+            (p.y_rot, p.x_rot, p.y_body_rot, p.y_body_rot_o) = (yaw, pitch.clamp(-90.0, 90.0), yaw, yaw);
+        }
+        let turn = turn.map_or(Turn::KEEP, |_| Turn::to([p.y_rot, p.x_rot]));
         (p.pos, p.delta, p.fall_distance) = (DVec3::new(x, y.unwrap_or(Self::LANDING_Y), z), DVec3::ZERO, 0.0);
         p.old_pos = p.pos;
         (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (y.is_some(), y.is_some());
         if let Some(walk) = &mut self.walks {
-            walk.moved(&self.player);
+            walk.moved(&self.player, turn);
         }
     }
 
-    /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
-    pub fn moved(&mut self) {
+    /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。`turn` = 朝向怎么告诉他的客户端。
+    pub fn moved(&mut self, turn: Turn) {
         self.leave_bed();
         (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (true, false);
         if let Some(walk) = &mut self.walks {
-            walk.moved(&self.player);
+            walk.moved(&self.player, turn);
+        }
+    }
+
+    /// 接下来告诉客户端他在哪时朝向也要说，哪怕服务端看来没有变：重生、躺下、起床，原版发的是绝对的。
+    fn face(&mut self) {
+        if let Some(walk) = &mut self.walks {
+            walk.face();
         }
     }
 
@@ -73,6 +90,7 @@ impl Game {
             let p = &mut self.player;
             (p.y_rot, p.x_rot, p.y_body_rot, p.y_body_rot_o) = (yaw, pitch, yaw, yaw);
             (self.spawned, self.seek) = (true, None);
+            self.face();
         }
         if !self.spawned {
             let (x, z) = (self.player.pos.x.floor() as i32, self.player.pos.z.floor() as i32);
@@ -172,6 +190,7 @@ impl Game {
                     let at = head.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
                     let p = &mut self.player;
                     (p.pos, p.old_pos, p.y_rot, p.x_rot) = (at, at, yaw, pitch);
+                    self.face();
                     self.spawned = true;
                 }
                 (None, None) => {
@@ -236,6 +255,7 @@ impl Game {
             return;
         }
         self.sleep = Some((head, 0));
+        self.face();
         self.beds.push((head, true));
         // 躺下以前挨的打、上一次睡觉留下的"该到早上了"都不算
         (self.player.vitals.roused, self.morning) = (false, false);
@@ -349,6 +369,7 @@ impl Game {
         let p = &mut self.player;
         (p.pos, p.old_pos) = (out, out);
         (p.y_rot, p.x_rot) = ((d.z.atan2(d.x).to_degrees() - 90.0) as f32, 0.0);
+        self.face();
     }
 
     /// 死亡界面点了重生：换一副新身体，等重生点加载好再站过去（PlayerList.respawn）。
@@ -371,6 +392,8 @@ impl Game {
         let xp = std::mem::take(&mut self.player.xp);
         self.player = Player::new(at, self.player.mode).named(std::mem::take(&mut self.player.name));
         self.player.previous_mode = previous_mode;
+        // 新身体上没有开着的踩方块附魔
+        self.gear.ground = Default::default();
         self.player.attachments = keep;
         self.player.vitals.attrs = attrs;
         self.player.vitals.health = self.player.vitals.max_health();
@@ -391,6 +414,8 @@ impl Game {
         self.leave_bed();
         (self.sleep_timer, self.ride, self.seat) = (0, None, None);
         (self.spawned, self.respawning) = (false, true);
+        // 落在哪都算：床边、世界出生点、往外找到的干地
+        self.face();
         if self.spawn.is_none() {
             self.go_to_spawn();
         }

@@ -15,10 +15,11 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 
 use world::fast::{Map, Set};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use world::blocks::{fluid, flag, opposite, reg};
 use world::climate::Climate;
-use world::{AIR, BlockId, LevelHeight};
+use world::dimension::DimensionType;
+use world::{AIR, BlockId, Identifier, LevelHeight};
 
 /// 世界里现在是什么。几条线程会同时读（一刻里的并行段，openspec 变更 parallel-tick D2）。
 pub trait View: Sync {
@@ -197,6 +198,15 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         .collect()
 });
 
+/// 是不是 `IceBlock`（含模组加的，例如霜冰）。挖每一格都要问，所以先看 [`kind`]，模组的才查类名。
+pub(crate) fn is_ice(id: BlockId) -> bool {
+    match kind(id) {
+        Kind::Ice => true,
+        Kind::Mod => reg().block(id).is("IceBlock"),
+        _ => false,
+    }
+}
+
 #[inline]
 pub fn kind(id: BlockId) -> Kind {
     KINDS[reg().state(id).block as usize]
@@ -207,7 +217,7 @@ pub fn kind(id: BlockId) -> Kind {
 pub struct BlockEntity {
     pub items: Vec<Slot>,
     /// 熔炉：剩余燃烧、这份燃料总共、烧了多久、要多久。漏斗：冷却。比较器：输出。营火：四格各烤了多久（总时长在 total）。
-    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
+    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。架子：东西贴着底边摆是 1（`align_items_to_bottom`）。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
     pub data: [u16; 4],
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
@@ -567,6 +577,8 @@ impl PartialOrd for Tick {
 }
 
 pub struct Level {
+    /// 登记了的附魔；持有命令引擎的一方每刻放进来。
+    pub enchantments: Arc<crate::enchantment::Enchantments>,
     /// 游戏刻。
     pub time: u64,
     /// 一天里的时刻 0..24000。
@@ -729,10 +741,26 @@ pub struct Level {
     pub players: Option<Vec<DVec3>>,
     /// 上一次 [`Self::tick_world`] 各段花了多久（openspec 变更 parallel-tick 1.1）。
     pub laps: profile::Laps,
+    /// 整个服务器共用的，跟着正在走的那个世界（level-identity design.md D3）。单独装箱：换世界时只换指针。
+    pub shared: Box<Shared>,
+    /// 是哪个维度（26.3 `Level.dimension()`）。
+    pub dimension: Identifier,
+    /// 是哪种维度类型（`Level.dimensionType()`），打开世界时照世界预设的设。
+    pub kind: std::sync::Arc<DimensionType>,
+}
+
+/// 几个世界共用的一份（26.3 里挂在 `MinecraftServer` 上的）。
+#[derive(Default)]
+pub struct Shared {
+    /// 模组挂在服务器上的数据。
+    pub attachments: crate::attach::Attachments,
 }
 
 /// 延后的命令最多排这么多条，满了丢掉新的。
 const MAX_LATER: usize = 100_000;
+
+/// 新建的世界先当成主世界。
+static OVERWORLD: std::sync::OnceLock<std::sync::Arc<DimensionType>> = std::sync::OnceLock::new();
 
 /// 延后执行（mod-effects-particles design.md D6）。
 impl Level {
@@ -780,6 +808,7 @@ impl Level {
 impl Level {
     pub fn new(seed: u64) -> Self {
         Self {
+            enchantments: Arc::default(),
             time: 0,
             day: 6000.0,
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
@@ -874,7 +903,16 @@ impl Level {
             tick: Default::default(),
             players: None,
             laps: Default::default(),
+            shared: Default::default(),
+            dimension: world::dimension::overworld(),
+            // 事件里试放方块也临时建一个 Level，不每次新建
+            kind: OVERWORLD.get_or_init(|| std::sync::Arc::new(DimensionType::overworld())).clone(),
         }
+    }
+
+    /// 轮到 `to` 走：把几个世界共用的那份交给它。
+    pub fn pass_shared(&mut self, to: &mut Level) {
+        std::mem::swap(&mut self.shared, &mut to.shared);
     }
 
     /// 换上建好的事件总线。
@@ -885,12 +923,12 @@ impl Level {
 
     /// 时间和天气（事件上下文用）。
     pub fn world_info(&self) -> crate::hooks::World {
-        crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering(), time: self.time }
+        crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering(), time: self.time, dimension: self.dimension }
     }
 
-    /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
+    /// 事件上下文能读的附件：服务器的、世界的、方块实体的、做这件事的玩家的（design.md D7）。
     pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
-        crate::hooks::Sources { level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None, client_side: self.client_side }
+        crate::hooks::Sources { server: Some(&self.shared.attachments), level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None, client_side: self.client_side }
     }
 
     /// 触发带着整个世界的事件（`LevelLoad`、`LevelSave`、`LevelUnload`）：`make` 用 `&Level` 建事件，上下文能读世界和方块实体的附件。
@@ -955,6 +993,16 @@ impl Level {
     /// 0..n。
     pub fn int(&mut self, n: i32) -> i32 {
         roll_int(&mut self.rng, n)
+    }
+
+    /// 拿 `weapon` 射一次用掉几个 `ammo`；0 = 不用（无限）。
+    pub fn ammo_use(&mut self, weapon: &Stack, ammo: &Stack) -> u16 {
+        crate::enchantment_helper::ammo_use(weapon, &self.enchantments, ammo, &mut || roll_float(&mut self.rng), 1)
+    }
+
+    /// 掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；用坏了是 None。创造模式的不掉，由调用方管。
+    pub fn wear(&mut self, s: Stack, n: u16) -> Slot {
+        s.wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
     }
 
     /// 天黑了多少（Level.getSkyDarken）。
@@ -1069,6 +1117,14 @@ impl Level {
     /// 照 26.3 `Level.levelEvent`；客户端认得哪些看 `fx.rs`。
     pub fn level_event(&mut self, event: u32, pos: IVec3, data: u32) {
         self.events.push(Event::LevelEvent { event, pos, data });
+    }
+
+    /// 正在处理的那个玩家拿走了酿好的 `s`（`CriteriaTriggers.BREWED_POTION`）；不是药水的不算。
+    pub fn brewed_potion(&mut self, s: &crate::item::Stack) {
+        use crate::commands::{Done, Trigger};
+        if crate::alchemy::PotionContents::of(s).is_some() {
+            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(*s), ..Done::default() });
+        }
     }
 
     pub fn sound_at(&mut self, pos: DVec3, name: impl Into<String>, volume: f32, pitch: f32) {

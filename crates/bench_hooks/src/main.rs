@@ -2,12 +2,13 @@
 //!
 //! `cargo run --release -p bench_hooks`
 //!
-//! 测五项，每项先预热一轮，再跑 5 轮取中位数：
+//! 测六项，每项先预热一轮，再跑 5 轮取中位数：
 //! 1. 填满石头的测试世界里用 `Edits::dig` 挖 10 万格，每格耗时；
 //! 2. 爆炸 1000 次，每次耗时；
 //! 3. 自然生成（`Mobs::tick`，玩家一直往前走、不停进新区块）跑 1000 刻，每刻耗时；
 //! 4. 生物数量快照（`Mobs::take_census`，300 只生物）每刻耗时；
-//! 5. 随机刻（`Edits::random_ticks`，草方块和小麦相间的超平坦农田，半径 8 个区块）跑 1000 刻，每刻耗时（mod-registry design.md D12）。
+//! 5. 随机刻（`Edits::random_ticks`，草方块和小麦相间的超平坦农田，半径 8 个区块）跑 1000 刻，每刻耗时（mod-registry design.md D12）；
+//! 6. 玩家打生物、生物打玩家各 10 万下，每下耗时（enchantment-effects）。
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
@@ -15,6 +16,9 @@
 //! `villagers`：20 只、100 只村民在各种活动里一刻多久，和同样多的僵尸比（vanilla-extra-villager-mob）。
 //! `thrown`：200 瓶喷溅药水同时在天上飞，70 只生物散在中间，世界一刻多久（vanilla-extra-thrown-potions）。
 //! `clouds`：50 朵药水云，圈里没有生物、每朵圈里站着 4 只各量一遍。
+//! `stands`：200 个酿造台，空着、材料对不上、正在酿各量一遍（vanilla-extra-brewing）；配方在官方 jar 里，找不到就停下。
+//! `enchanted <官方 26.3 jar>`：装上 `vanilla_extra`，挨打的穿四件保护 IV，再加锋利 V 的伤害，每下多久（enchantment-effects）。
+//! 要点名才跑，不写参数时不跑它。
 //! `crowd`、`monsters`、`villagers` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
@@ -80,6 +84,7 @@ const BLASTS: usize = 1000;
 const TICKS: usize = 1000;
 const ROUNDS: usize = 5;
 const CENSUS: usize = 100_000;
+const HITS: usize = 100_000;
 
 /// 10 条规则：都不挡挖石头、爆炸和生成，但每次都要一条条看过去。
 const TEN: [(&str, &str); 7] = [
@@ -347,7 +352,9 @@ fn villagers() {
             for k in 0..count as i32 {
                 let p = IVec3::new((k % side - side / 2) * 4, 64, (k / side - side / 2) * 4);
                 put.extend([(p + IVec3::X, half("foot")), (p + IVec3::new(1, 0, 1), half("head")), (p - IVec3::X, named("composter"))]);
-                g.mobs.spawn(kind, p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, false);
+                let id = g.mobs.spawn(kind, p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, false);
+                // 逛远了也不消失：几只就一直是几只
+                g.mobs.get_mut(id).expect("刚放的").set(sim::mob::flag::KEEP, true);
             }
             put.push((IVec3::new(2, 64, 2), named("bell")));
             let mut e = Edits::new(&g.world, &mut g.lv);
@@ -460,6 +467,60 @@ fn clouds() {
     }
 }
 
+/// 200 个酿造台走 802 刻，正好酿完两轮；每轮开头重新放瓶子、材料和燃料，放的那一下不算在里面。
+fn stands() {
+    modjar::set_official(Some(assets::find_jar(None).expect("酿造的配方在官方 26.3 jar 里")));
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let item = |name: &str| Stack::named(name, 1).expect("装了 vanilla_extra");
+    let mut water = item("potion");
+    sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut water);
+    // 火药只变饮用型的，配方最多；喷溅型的水瓶一条都对不上
+    let mut splash = item("splash_potion");
+    sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut splash);
+    let stuck = [Some(splash), Some(splash), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
+    let load = [Some(water), Some(water), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
+    let stand = reg().default_of("brewing_stand").expect("装了 vanilla_extra");
+    let at = |k: i32| IVec3::new(k % 20 * 2, 64, k / 20 * 2);
+    println!("== stands：200 个酿造台，世界每刻平均 / 最慢一刻（µs）==");
+    for i in 0..ROUNDS {
+        for (name, load) in [("空着", None), ("对不上", Some(stuck)), ("在酿", Some(load))] {
+            let rules = modtest::RulesDir::new();
+            let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
+            let mut edit = |g: &mut modtest::Game, f: &mut dyn FnMut(&mut Edits)| {
+                let mut e = Edits::new(&g.world, &mut g.lv);
+                f(&mut e);
+                e.flush();
+                let l = e.finish();
+                drop(e);
+                l.into_iter().for_each(|(p, s)| g.world.set(p.into(), s));
+            };
+            edit(&mut g, &mut |e| (0..200).for_each(|k| e.set(at(k), stand)));
+            g.tick(1);
+            let (mut sum, mut worst) = (0.0, 0f64);
+            for t in 0..802 {
+                if let Some(load) = load.filter(|_| t % 401 == 0) {
+                    edit(&mut g, &mut |e| {
+                        for k in 0..200 {
+                            e.entity(at(k)).items = load.to_vec();
+                            e.inventory_changed(at(k));
+                        }
+                    });
+                }
+                let start = Instant::now();
+                g.tick(1);
+                let ns = start.elapsed().as_nanos() as f64;
+                g.lv.events.clear();
+                (sum, worst) = (sum + ns, worst.max(ns));
+                if name == "在酿" && t % 401 == 400 {
+                    let done = |k| g.lv.entities[&at(k)].items[3].is_none();
+                    assert!((0..200).all(done), "都酿好了");
+                }
+            }
+            println!("{i} {name}  {:>8.1} / {:>8.1}", sum / 802.0 / 1000.0, worst / 1000.0);
+        }
+    }
+}
+
 /// 超平坦农田：y = 63 一格草方块一格耕地相间，耕地上种着小麦，下面是泥土。改过的格子记在表里。
 struct Field {
     map: Map<IVec3, BlockId>,
@@ -533,6 +594,99 @@ fn census_round() -> f64 {
     ns
 }
 
+/// 玩家打一头牛 10 万下（血加回去、受伤冷却清掉），返回每下的纳秒数。
+fn hit_round() -> f64 {
+    let v = Stone::default();
+    let mut m = mobs();
+    m.spawn(sim::mob::Kind::Cow, DVec3::new(0.5, 64.0, 2.5), false, false);
+    let from = DVec3::new(0.5, 64.0, 0.5);
+    let start = Instant::now();
+    for _ in 0..HITS {
+        (m.list[0].health, m.list[0].invul) = (10.0, 0);
+        assert!(m.hurt(&v, 0, 7.0, sim::mob::PLAYER, Some(from), 0.4));
+        m.out = Default::default();
+    }
+    start.elapsed().as_nanos() as f64 / HITS as f64
+}
+
+/// 狼打穿着护甲的玩家 10 万下，返回每下的纳秒数。
+fn hurt_round() -> f64 {
+    let v = Stone::default();
+    let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    p.vitals.guard.armor = 15.0;
+    let start = Instant::now();
+    for _ in 0..HITS {
+        (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
+        assert!(p.hurt_in(&v, sim::vitals::Cause::Mob(sim::mob::Kind::Wolf), 7.0));
+        p.sounds.clear();
+        p.hurts.clear();
+    }
+    start.elapsed().as_nanos() as f64 / HITS as f64
+}
+
+/// 都穿着四件保护 IV 的铁甲：玩家拿锋利 V 打僵尸、狼打玩家，各 10 万下，打印每下的纳秒数。
+fn enchanted(jar: &std::path::Path) {
+    use modtest::commandhost::CommandGame;
+    use sim::enchantment::{Being, Value};
+    use sim::enchantment_helper::{Source, change, on_item};
+    use sim::mob::monster::EquipmentSlot;
+    use sim::vitals::Cause;
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let mut c = CommandGame::with_mods(&[&vanilla_extra::MOD], Some(jar));
+    let all = c.commands.enchantments().clone();
+    assert!(!all.is_empty(), "没读到附魔");
+    let mut make = |item: &str, ench: &str| {
+        c.ok(&format!("item replace entity @s weapon.mainhand with {item}[enchantments={{{ench}}}]"));
+        c.host.items[0]
+    };
+    let sword = make("diamond_sword", "sharpness:5").expect("有剑");
+    let armor = ["boots", "leggings", "chestplate", "helmet"].map(|p| make(&format!("iron_{p}"), "protection:4"));
+    let zombie = sim::mob::Kind::named("minecraft:zombie").expect("装了 vanilla_extra");
+    let v = Stone::default();
+    let rounds = |f: &mut dyn FnMut() -> f64| {
+        f();
+        let mut l: Vec<f64> = (0..ROUNDS).map(|_| f()).collect();
+        l.sort_by(f64::total_cmp);
+        l[ROUNDS / 2]
+    };
+    let hit = rounds(&mut || {
+        let mut m = mobs();
+        m.enchantments = all.clone();
+        m.spawn(zombie, DVec3::new(0.5, 64.0, 2.5), false, false);
+        for (k, s) in armor.iter().enumerate() {
+            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], *s);
+        }
+        let from = DVec3::new(0.5, 64.0, 0.5);
+        let src = Source::melee(Cause::PlayerAttack, Being::some_player());
+        let start = Instant::now();
+        for _ in 0..HITS {
+            (m.list[0].health, m.list[0].invul) = (20.0, 0);
+            let damage = change(&on_item(&sword, &all, EquipmentSlot::MainHand), Value::Damage, Being::mob(&m.list[0]), &src, &mut || 0.5, 7.0);
+            assert!(m.hurt(&v, 0, damage, sim::mob::PLAYER, Some(from), 0.4));
+            m.out = Default::default();
+        }
+        start.elapsed().as_nanos() as f64 / HITS as f64
+    });
+    let hurt = rounds(&mut || {
+        let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let [a, b, c, d] = armor;
+        let start = Instant::now();
+        for _ in 0..HITS {
+            // 每下都当成刚换上，不然磨坏了；没换时 `update` 只比一遍六格
+            p.vitals.worn.update([None, None, a, b, c, d], &all);
+            p.vitals.guard.armor = 15.0;
+            (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
+            assert!(p.hurt_in(&v, Cause::Mob(sim::mob::Kind::Wolf), 7.0));
+            p.sounds.clear();
+            p.hurts.clear();
+        }
+        start.elapsed().as_nanos() as f64 / HITS as f64
+    });
+    println!("== enchanted ==");
+    println!("hit      {hit:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数）");
+    println!("hurt     {hurt:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数，连每下重新穿上）");
+}
+
 fn median(f: fn() -> f64) -> f64 {
     f();
     let mut v: Vec<f64> = (0..ROUNDS).map(|_| f()).collect();
@@ -563,11 +717,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds]，不写就都跑（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds|stands|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds", "stands"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -580,6 +734,10 @@ fn main() {
     if case == "villagers" {
         return villagers();
     }
+    if case == "enchanted" {
+        let jar = std::env::args().nth(2).expect("后面要写官方 26.3 jar 的路径");
+        return enchanted(std::path::Path::new(&jar));
+    }
     if case == "monsters" {
         return monsters();
     }
@@ -589,11 +747,14 @@ fn main() {
     if case == "clouds" {
         return clouds();
     }
+    if case == "stands" {
+        return stands();
+    }
     let rules = match case.as_str() {
         "none" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / villagers / thrown / clouds）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / villagers / thrown / clouds / stands）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();
@@ -602,10 +763,13 @@ fn main() {
     let spawn = median(spawn_round);
     let census = median(census_round);
     let random_tick = median(random_tick_round);
+    let (hit, hurt) = (median(hit_round), median(hurt_round));
     println!("== {case} ==");
     println!("dig      {:>10.0} ns/格   （{DIGS} 格，{ROUNDS} 轮中位数）", dig);
     println!("explode  {:>10.0} ns/次   （{BLASTS} 次，{ROUNDS} 轮中位数）", blast);
     println!("spawn    {:>10.0} ns/刻   （{TICKS} 刻，{ROUNDS} 轮中位数）", spawn);
     println!("census   {:>10.1} ns/刻   （{CENSUS} 次，300 只，{ROUNDS} 轮中位数）", census);
     println!("randtick {:>10.0} ns/刻   （{TICKS} 刻，半径 8 区块，{ROUNDS} 轮中位数）", random_tick);
+    println!("hit      {:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数）", hit);
+    println!("hurt     {:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数）", hurt);
 }

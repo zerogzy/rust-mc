@@ -393,6 +393,7 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         .custom_server_ai_step(custom_server_ai_step)
         .on_set_target(on_set_target)
         .incoming_hurt(incoming_hurt)
+        .shrugs_off_arrows()
         .potion_hurt(keep_teleporting)
         .after_hurt(after_hurt)
         .sensitive_to_water()

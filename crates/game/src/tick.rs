@@ -45,11 +45,16 @@ fn mob_body(m: &sim::mob::Mob) -> sim::level::Body {
 
 /// LivingEntity.knockback：从 `from` 那边打来，力度 `power`；击退抗性（护甲材料）按比例减，减完没了就不动。
 pub(crate) fn knock_back(p: &mut sim::player::Player, from: DVec3, power: f64) {
+    push_back(p, p.pos - from, power);
+}
+
+/// 同 [`knock_back`]，说明往哪边推。
+pub(crate) fn push_back(p: &mut sim::player::Player, dir: DVec3, power: f64) {
     let k = power * (1.0 - p.vitals.guard_now().knockback as f64);
     if k > 0.0 {
         // 正在脚下的往随便哪边（`LivingEntity.knockback`）
         let any = p.vitals.rand() as f64 * std::f64::consts::TAU;
-        let d = (p.pos - from).with_y(0.0).try_normalize().unwrap_or(DVec3::new(any.cos(), 0.0, any.sin())) * k;
+        let d = dir.with_y(0.0).try_normalize().unwrap_or(DVec3::new(any.cos(), 0.0, any.sin())) * k;
         let v = p.delta;
         p.knocked(DVec3::new(v.x / 2.0 + d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z));
     }
@@ -292,18 +297,34 @@ impl Game {
                     p.throw_up(l.1);
                 }
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
+                // EnchantmentHelper.doPostAttackEffects：荆棘、生物手里的火焰附加
+                if let Some(&(_, mob)) = out.hit_by.iter().find(|b| b.0 == n) {
+                    self.as_player(who, |g| crate::aftermath::bitten(who, &g.lv, &mut g.player, &mut g.inv, &crate::access::Sight(&*w), &mut g.mobs, mob));
+                }
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
-            if let Some(p) = self.body_of_mut(who)
-                && p.hurt_in(&crate::access::Sight(&*w), cause, damage)
-            {
+            let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1);
+            let Some(p) = self.body_of_mut(who) else { continue };
+            let burning = p.vitals.fire;
+            if dart.is_some_and(|d| d.on_fire) {
+                p.ignite(sim::mob::Dart::BURN);
+            }
+            if p.hurt_in(&crate::access::Sight(&*w), cause, damage) {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
+                if let Some(d) = dart {
+                    crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
+                }
+            } else {
+                p.vitals.fire = burning;
             }
         }
-        for (damage, from, who, by) in out.duel {
-            crate::rivals::arrow(self, w, (damage, from), who, by);
+        for (damage, from, who, dart) in out.duel {
+            crate::rivals::arrow(self, w, (damage, from), who, &dart);
+        }
+        for (who, after, owner) in out.back {
+            self.as_player(who, |g| crate::aftermath::suffer(&mut g.player, &mut g.inv, &crate::access::Sight(&*w), &after, &owner));
         }
         for (who, ticks) in out.ignite {
             if let Some(p) = self.body_of_mut(who) {
@@ -744,8 +765,9 @@ impl Game {
         }
         // 飞一秒磨损一点
         if self.player.gliding > 0 && self.player.gliding % 20 == 0 && self.player.mortal() {
+            let me = &mut self.player;
             let worn = self.inv.wings().is_some_and(|w| {
-                *w = w.and_then(|s| s.wear(1));
+                *w = w.and_then(|s| me.wear(s, 1));
                 w.is_some_and(|s| s.broken())
             });
             if worn {
@@ -761,7 +783,7 @@ impl Game {
             self.lv.settle_map(s);
         }
         for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
-            if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
+            if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)).filter(|m| !m.locked) {
                 let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
                 // 不用世界时间：冻结时它不走，加速时一刻走几下，总有几列轮不到
                 m.at_tick(self.ticks);

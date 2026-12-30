@@ -1205,7 +1205,7 @@ impl Edits<'_> {
         match s.name() {
             n @ ("water_bucket" | "lava_bucket" | "powder_snow_bucket") => self.pour(q, n).then(|| Ok(Stack::named("bucket", 1))),
             "bucket" => self.scoop(q).map(|b| Ok(Some(b))),
-            "flint_and_steel" => Some(if self.ignite(q) { Ok(s.wear(1)) } else { Err(()) }),
+            "flint_and_steel" => Some(if self.ignite(q) { Ok(self.lv.wear(s, 1)) } else { Err(()) }),
             "bone_meal" => Some(if self.bone_meal(q, f) { Ok(None) } else { Err(()) }),
             "firework_rocket" => {
                 self.shoot_rocket(p, f, &s);
@@ -1221,7 +1221,7 @@ impl Edits<'_> {
                     self.pop(q, c);
                 }
                 self.set(q, with(here, "honey_level", "0"));
-                Some(Ok(s.wear(1)))
+                Some(Ok(self.lv.wear(s, 1)))
             }
             n if n.ends_with("shulker_box") => {
                 if here != AIR && !reg().state(here).flag(flag::REPLACEABLE) {
@@ -1282,6 +1282,9 @@ impl Edits<'_> {
                 if self.push_compost(q, opposite(f), &s) { s.with(s.count - 1) } else { Some(s) }
             } else if self.is_container(q) {
                 self.put_into(q, opposite(f), s)
+            } else if self.item_handler(q, Some(opposite(f))).is_some() {
+                // NeoForge 给 CrafterBlock 的补丁：前面不是容器、有物品处理器时往里放，放不下的照样扔出来
+                s.with(s.count - self.handler_insert(q, Some(opposite(f)), &s) as u8)
             } else {
                 Some(s)
             };

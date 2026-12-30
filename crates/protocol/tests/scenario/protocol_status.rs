@@ -122,10 +122,17 @@ fn sample_status() -> ServerStatus {
             online: 2,
             sample: vec![GameProfile::offline("Alice"), GameProfile::offline("Bob")],
         }),
-        version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+        // 大小版本写成不同的数，编解码弄混了看得出来
+        version: StatusVersion { name: GAME_VERSION.into(), major: 7, minor: 9 },
         favicon: None,
         enforces_secure_chat: false,
     }
+}
+
+/// 改版本号时三处要一起改：握手比的字符串和状态里的大小版本说的是同一个版本
+#[test]
+fn handshake_version_matches_the_status_version() {
+    assert_eq!(HANDSHAKE_VERSION, StatusVersion::current().to_string());
 }
 
 /// 能力 net-protocol / 需求「状态查询」 / 场景「查到状态」

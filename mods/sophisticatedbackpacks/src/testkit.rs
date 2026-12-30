@@ -146,7 +146,7 @@ impl Rig {
     }
 
     pub fn store(&mut self) -> Store {
-        self.g.lv.attachments.get_data(self.host.store).clone()
+        self.g.lv.shared.attachments.get_data(self.host.store).clone()
     }
 
     /// 客户端发一件事，走一刻。返回这一刻服务端说的。

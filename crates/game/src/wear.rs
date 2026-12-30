@@ -12,6 +12,12 @@ pub fn armor_slot(id: BlockId) -> Option<usize> {
     sim::armor::armor(id).map(|a| a.slot)
 }
 
+/// 绑定诅咒这类，穿上就脱不下来（`EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE`）。创造模式由调用方放行。
+pub fn bound(s: &sim::item::Slot, lv: &sim::level::Level) -> bool {
+    use sim::{enchantment_helper::on_item, mob::monster::EquipmentSlot};
+    s.is_some_and(|s| on_item(&s, &lv.enchantments, EquipmentSlot::Chest).iter().any(|h| h.enchantment.works.prevent_armor_change))
+}
+
 /// 能穿进第 k 个盔甲格。
 pub fn fits_armor(k: usize, id: BlockId) -> bool {
     armor_slot(id) == Some(k)

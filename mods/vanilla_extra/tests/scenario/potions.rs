@@ -143,6 +143,12 @@ pub(crate) fn potion(name: &str) -> Potion {
     Potion::parse(&format!("minecraft:{name}")).unwrap_or_else(|| panic!("找不到药水 {name}"))
 }
 
+/// 先装好模组再查物品：哪个测试先跑不一定，`modtest::stack` 自己装的那份没有这个模组，会定住整个进程的注册表。
+pub(crate) fn stack(name: &str, n: u8) -> Stack {
+    setup();
+    modtest::stack(name, n)
+}
+
 pub(crate) fn item(name: &str) -> BlockId {
     setup();
     reg().item(name).unwrap_or_else(|| panic!("没有物品 {name}"))
@@ -262,6 +268,7 @@ fn set_front(w: &mut Flat, id: BlockId) {
 }
 
 pub(crate) fn state(name: &str) -> BlockId {
+    setup();
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
@@ -369,13 +376,23 @@ fn four_items() {
 #[test]
 fn ingredients() {
     setup();
-    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的
-    let names = ["turtle_scute", "ender_pearl", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream"];
+    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的，烈焰棒、旋风棒、龙息、发酵蛛眼、烈焰粉、恶魂之泪、海龟壳、
+    // 幻翼膜是 vanilla-extra-brewing 加的
+    #[rustfmt::skip]
+    let names = [
+        "turtle_scute", "blaze_rod", "breeze_rod", "ender_pearl", "nether_wart", "glowstone_dust", "dragon_breath", "fermented_spider_eye", "blaze_powder",
+        "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream", "ghast_tear", "turtle_helmet", "phantom_membrane",
+    ];
     // 原材料是第 8 页
     let page: Vec<&str> = reg().tabs[8].iter().map(|&k| reg().items[k as usize].name).collect();
     assert_eq!(page.iter().copied().filter(|n| names.contains(n)).collect::<Vec<_>>(), names, "各一样，次序照原版");
-    for name in ["turtle_scute", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice"] {
-        assert_eq!(sim::item::max_stack(item(name)), 64, "{name}");
+    for name in names {
+        let max = match name {
+            "ender_pearl" => 16,
+            "turtle_helmet" => 1,
+            _ => 64,
+        };
+        assert_eq!(sim::item::max_stack(item(name)), max, "{name}");
     }
 }
 

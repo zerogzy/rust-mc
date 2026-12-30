@@ -7,7 +7,7 @@ use protocol::game::hud::{ClientboundMapItemData, MAX_MAP_DECORATIONS, MapDecora
 use protocol::{Component, ConnectionHandle};
 use sim::item::title_text;
 use sim::map::{Map, Mark, SIZE};
-use sim::rules::ZOOM;
+use sim::rules::map_id;
 use std::collections::{BTreeSet, HashMap};
 
 /// 展示框里的隔这么多刻看一次。
@@ -39,7 +39,7 @@ pub struct Seen {
 /// 身上带着的地图的编号。
 fn carried(inv: &Inventory) -> impl Iterator<Item = u32> {
     let all = inv.items.iter().chain([&inv.offhand]).chain(&inv.extra.slots);
-    all.flatten().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| s.tag & !ZOOM)
+    all.flatten().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| map_id(s.tag))
 }
 
 /// `game.id` 看到的标记：加上去的旗帜、挂着它的展示框，然后是带着它的人。后面的画在上面，照原版读档、重新拿起以后的次序。
@@ -111,7 +111,7 @@ impl Seen {
             s.waited += 1;
         }
         if decorations.is_some() || color_patch.is_some() {
-            let _ = to.send(ClientboundMapItemData { map_id: id as i32, scale: m.scale as i8, locked: false, decorations, color_patch });
+            let _ = to.send(ClientboundMapItemData { map_id: id as i32, scale: m.scale as i8, locked: m.locked, decorations, color_patch });
         }
     }
 }
