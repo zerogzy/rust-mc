@@ -374,7 +374,7 @@ pub fn with_official<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// 这个线程打开过几次官方 jar（测试看）。
+/// 这个线程去打开过几次官方 jar，没打开成的也算（测试看）。
 pub fn official_opened() -> usize {
     OPENED.get()
 }
