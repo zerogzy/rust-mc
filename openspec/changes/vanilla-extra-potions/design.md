@@ -51,3 +51,19 @@
 ## D8 测试放哪
 
 内容、颜色、名字、提示文字、`check` 是 `sim` 的单元测试和场景测试；喝、装水、炼药锅、浇土走 `game::Game`（`mods/vanilla_extra/tests/scenario/potions.rs`）。46 种药水的效果、时长、等级逐条对照从 `Potions.java` 抄出的表。贴图着色、物品栏里的样子放到端到端。
+
+## D9 兼容桥
+
+桥的 `ItemStack` 本来就有组件编号（`comps`），但手上、给玩家、掉地上、换成别的这几个调用不带它，药水经过一次 Java 就空了。这几个调用末尾各加一个 `comps`。Java 不解析组件，药水由两个新的本地方法问引擎：`potion(item, comps)` 给药水的 id，`withPotion(item, comps, id)` 给换好以后的组件编号，引擎没有这种药水是 -1。
+
+没装原版扩展模组时 `Items.POTION` 是桥自己建的替身，装水换成 `farmers_dislikes:water_bottle`；这个名字在农夫琐事2 做成模组时改过，桥里没跟着改，一建水瓶就抛异常，这里一起改对。两个模组都没装时没有水瓶，只记一次待办。
+
+Java 的 `Items` 在收集模组登记的东西时就装载了，那时引擎里还没有 `minecraft:potion`。所以 `Items.POTION` 用 `Ids.late` 先建好，第一次用到编号时再和引擎的对上，前后是同一个对象。
+
+## D10 平面图标每一层都换色
+
+`Icons::render_look` 画平面图标时只换第 0 层的记号色，药水瓶身是第 1 层，露出了记号的绿色。改成和手里的走同一个函数。
+
+## D11 填参数只留一份
+
+客户端的 `Gui::fill` 自己写了一份填参数，不认 `%%`，药水提示显示成 `+20%% 速度`。改成调 `sim::text::fill`（照 `TranslatableContents.decomposeTemplate`）。
