@@ -15,7 +15,7 @@ use protocol::game::types::{BLOCK_POS, DATA};
 use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sim::block_entity::{Tag, fresh_extra_of, of_state};
+use sim::block_entity::{Tag, fresh_extra, fresh_extra_of, of_state};
 use sim::item::{Slot, title_id, title_text};
 use sim::level::{BlockEntity, Kind, Level, Sign, kind};
 use sim::tech::{Tech, Tk, tk};
@@ -384,7 +384,8 @@ fn entity(wire: &Wire) -> Result<(BlockId, Arc<BlockEntity>), CodecError> {
             (m.received, m.scale) = shown;
         }
     }
-    let mut extra = Default::default();
+    // 数据全是默认的没有写（`Extra::save` 是 None）：和原版客户端一样自己建一份默认的。不发给客户端的那些照旧空着
+    let mut extra = if of_state(block).is_some_and(|t| t.ty.synced) { fresh_extra(block) } else { Default::default() };
     if let Some((ty, tag)) = &p.extra {
         extra = fresh_extra_of(ty);
         extra.load(tag);
