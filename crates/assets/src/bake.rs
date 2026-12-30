@@ -1462,6 +1462,8 @@ pub fn bake_with(jar: &Jar, extra: &[String], fluids: &dyn Fn(u8) -> Option<Flui
             look.gui = d("gui").unwrap_or_default();
             look.ground = d("ground").unwrap_or_default();
             look.fixed = d("fixed").unwrap_or_default();
+            look.shelf = d("on_shelf").unwrap_or_default();
+            look.head = d("head").unwrap_or_default();
             let pair = |k: &str| {
                 let right = d(&format!("{k}_righthand")).unwrap_or_default();
                 [right, d(&format!("{k}_lefthand")).unwrap_or(right)]
