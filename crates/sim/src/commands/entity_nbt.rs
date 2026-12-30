@@ -576,7 +576,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
     if let EntityId::Mob(n) = id
         && plain
     {
-        host.with_mobs(&mut |mobs, _| mobs.finalize_spawn(n, crate::hooks::Why::Summoned, &mut None));
+        host.with_mobs(&mut |mobs, _| mobs.finalize_spawn(n, crate::hooks::Why::Command, &mut None));
     }
     Ok(Some(id))
 }
