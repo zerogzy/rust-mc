@@ -216,7 +216,7 @@ impl Edits<'_> {
     /// 右键方块（26.3 `ItemStack.useOn` 加 `performUseItemOn` 对返回值的处理，D2）。物品没带行为是 None。
     /// `held` 是手上这一格，照结果改好；命令放进 `lv.events`。
     pub fn mod_item_use_on(&mut self, u: &Use, held: &mut Slot, who: &Player, offhand: bool) -> Option<Used> {
-        let b = item_behavior::of((*held)?.id)?;
+        let b = item_behavior::of(held.as_ref()?.id)?;
         let hit = Hit { pos: u.pos, face: u.face, point: u.point, inside: u.inside };
         Some(self.use_mod_item(held, ItemUse::new(who, *held, offhand, u.shift), Way::On, |c, x| b.use_on(c, x, hit)))
     }
@@ -228,15 +228,15 @@ impl Edits<'_> {
 
     /// 同上，行为还看得到玩家的实体编号 `id` 和物品栏（找弹药）。
     pub fn mod_item_use_with(&mut self, held: &mut Slot, who: &Player, id: u32, offhand: bool, sneaking: bool, items: Option<&crate::hooks::PlayerItems>) -> Option<Used> {
-        let b = item_behavior::of((*held)?.id)?;
-        let x = ItemUse { items, player_id: id, ..ItemUse::new(who, *held, offhand, sneaking) };
+        let b = item_behavior::of(held.as_ref()?.id)?;
+        let x = ItemUse { items, player_id: id, ..ItemUse::new(who, held.clone(), offhand, sneaking) };
         Some(self.use_mod_item(held, x, Way::Air, |c, x| b.use_item(c, x)))
     }
 
     /// 右键生物（26.3 `ItemStack.interactLivingEntity` 加 `Player.interactOn`，D3）。
     pub fn mod_item_interact(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool, target: &mut Mob) -> Option<Used> {
-        let b = item_behavior::of((*held)?.id)?;
-        Some(self.use_mod_item(held, ItemUse::new(who, *held, offhand, sneaking), Way::Mob, |c, x| b.interact_living_entity(c, x, target)))
+        let b = item_behavior::of(held.as_ref()?.id)?;
+        Some(self.use_mod_item(held, ItemUse::new(who, held.clone(), offhand, sneaking), Way::Mob, |c, x| b.interact_living_entity(c, x, target)))
     }
 
     /// 三种用法共用的一段：调行为，照结果改手上这一格，放坏掉的声音，交出命令。
@@ -374,7 +374,7 @@ pub fn finish(player: &mut Player, lv: &mut Level, held: Stack, eat: &mut Eat) -
 /// `UseRemainder.convertIntoRemainder`：`before` 是吃之前的数量，`out` 是吃完返回的，`left` 是写在物品上的"吃完换成什么"。
 /// 返回（手上的，另外给玩家的）。
 pub fn remainder(before: u8, out: Slot, left: Slot, creative: bool) -> (Slot, Slot) {
-    match out {
+    match &out {
         _ if creative || left.is_none() => (out, None),
         None => (left, None),
         Some(s) if s.count >= before => (out, None),

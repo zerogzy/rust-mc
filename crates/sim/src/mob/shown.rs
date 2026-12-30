@@ -184,7 +184,7 @@ impl Mob {
         self.spur = (0, int(item::SPUR) as u16);
         self.fire = int(item::FIRE) as i16;
         for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
-            self.set_item_slot(slot, if let Datum::Item(s) = i[item::GEAR + k] { s } else { None });
+            self.set_item_slot(slot, if let Datum::Item(s) = &i[item::GEAR + k] { s.clone() } else { None });
         }
     }
 
