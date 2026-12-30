@@ -154,6 +154,9 @@ pub mod over {
     pub const TICK: u32 = 512;
     pub const CAN_SURVIVE: u32 = 1024;
     pub const FALL_ON: u32 = 2048;
+    pub const PLAYER_WILL_DESTROY: u32 = 4096;
+    /// `getSignal`、`getDirectSignal` 里任何一个；只对 `is_signal_source` 为真的状态问。
+    pub const SIGNAL: u32 = 8192;
 }
 
 /// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
