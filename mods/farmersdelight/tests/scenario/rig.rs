@@ -91,10 +91,16 @@ impl Rig {
     /// 用自己的一份事件总线，不和同时跑的别的测试共用。模组把东西记在总线的回调里、等下一刻再取的
     /// （`UiTest` 要的视图），共用时会被别的测试那一局先取走。
     pub fn alone() -> Self {
+        Self::beside(&[])
+    }
+
+    /// 同 [`Self::alone`]，另外装着 `extra` 这几个只听事件的模组。
+    pub fn beside(extra: &[&modapi::ModDef]) -> Self {
         install();
         let rules = RulesDir::new();
         let env = sim::hooks::Env { rules_dir: rules.path().to_path_buf() };
-        Self::with(Arc::new(sim::hooks::build(&[&farmersdelight::MOD], &env).unwrap_or_else(|e| panic!("应通过启动检查：{e}"))))
+        let mods: Vec<&modapi::ModDef> = std::iter::once(&farmersdelight::MOD).chain(extra.iter().copied()).collect();
+        Self::with(Arc::new(sim::hooks::build(&mods, &env).unwrap_or_else(|e| panic!("应通过启动检查：{e}"))))
     }
 
     fn with(hooks: Arc<Hooks>) -> Self {

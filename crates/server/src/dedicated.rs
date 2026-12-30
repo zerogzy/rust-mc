@@ -117,6 +117,8 @@ struct State {
     /// 命令要停服务器，到这时候停。
     stop_at: Option<Instant>,
     data: Arc<ServerData>,
+    /// `data` 里的注册表是照哪一份对话框、附魔做的。
+    given: (Arc<sim::commands::dialog::Dialogs>, Arc<sim::enchantment::Enchantments>),
     favicon: Option<Bytes>,
     /// 按进来的先后。
     online: Vec<Online>,
@@ -206,7 +208,8 @@ impl DedicatedServer {
         let (resource_pack, pack_warnings) = resource_pack::info(&properties);
         let mut state = State {
             dir: dir.to_owned(),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::dialog::registries(level.game.cmd.engine.dialogs()), resource_pack, ..Default::default() }),
+            given: (level.game.cmd.engine.dialogs().clone(), level.game.cmd.engine.enchantments().clone()),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::registries(&level.game.cmd.engine), resource_pack, ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -339,7 +342,19 @@ impl DedicatedServer {
         }
     }
 
+    /// 重读过数据包的，后面进来的人在配置阶段就拿到新的。
+    fn refresh_registries(&mut self) {
+        let engine = &self.level.game.cmd.engine;
+        let (dialogs, enchantments) = &self.state.given;
+        if Arc::ptr_eq(dialogs, engine.dialogs()) && Arc::ptr_eq(enchantments, engine.enchantments()) {
+            return;
+        }
+        self.state.given = (engine.dialogs().clone(), engine.enchantments().clone());
+        self.state.data = Arc::new(ServerData { registries: crate::sync::registries(engine), ..(*self.state.data).clone() });
+    }
+
     fn receive(&mut self) {
+        self.refresh_registries();
         for event in self.server.receive(&mut self.level.game, &mut self.state) {
             match event {
                 ServerEvent::PlayerJoined { connection, profile, information, .. } => self.joined(connection, profile, information),
@@ -409,6 +424,12 @@ impl DedicatedServer {
             let dir = self.state.dir.clone();
             self.watchdog = Some(Watchdog::start(self.progress.clone(), Duration::from_millis(max), move |report| watchdog::crash(&dir, &report)));
         }
+        // 没有走桥的模组时照旧睡到点，刻的节奏不变
+        let tasks = self.level.game.lv.hooks.tasks().map(|t| {
+            let (wake, inbox) = channel();
+            t.on_wake(Box::new(move || _ = wake.send(())));
+            inbox
+        });
         while self.running {
             self.progress.due(next);
             while let Some(line) = console.as_ref().and_then(Console::next_line) {
@@ -424,9 +445,26 @@ impl DedicatedServer {
                 self.state.warn(format!("跟不上了：落后 {} 毫秒，跳过去", (now - next).as_millis()));
                 next = now;
             }
-            std::thread::sleep(next.saturating_duration_since(now));
+            match &tasks {
+                None => std::thread::sleep(next.saturating_duration_since(now)),
+                Some(inbox) => self.wait(next, inbox),
+            }
         }
         0
+    }
+
+    /// 等下一刻，等的时候模组排进来的事当场办（`MinecraftServer.waitUntilNextTick`）。已经晚了也办一次。
+    fn wait(&mut self, next: Instant, inbox: &Receiver<()>) {
+        let mut until = self.level.game.tasks_until(next);
+        loop {
+            self.level.game.run_mod_tasks(&mut self.level.edit, until);
+            until = next;
+            let left = next.saturating_duration_since(Instant::now());
+            if left.is_zero() || inbox.recv_timeout(left).is_err() {
+                return;
+            }
+            while inbox.try_recv().is_ok() {}
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -440,6 +478,10 @@ impl DedicatedServer {
         }
         // 最后存盘可以慢慢存（`ServerWatchdog.run` 只在 `isRunning` 时看）
         self.watchdog = None;
+        // 断开人之前就算停了，排着的在最后一刻以后办过了
+        if let Some(t) = self.level.game.lv.hooks.tasks() {
+            t.stopped();
+        }
         // 上一刻以后命令弄出来的死亡和话，原版当场就记了，不能等下一刻
         self.server.chat(&mut self.level.game);
         self.server.send(&mut self.level.game);

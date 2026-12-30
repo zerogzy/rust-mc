@@ -5,7 +5,7 @@ use crate::access::{EditWorld, Sight};
 use crate::interact::Event;
 use crate::{Game, Show};
 use glam::DVec3;
-use sim::hooks::EquipmentChange;
+use sim::hooks::{EquipmentChange, Moment};
 use sim::player::GameMode;
 use std::time::Instant;
 
@@ -121,6 +121,7 @@ impl Game {
         let mut laps = std::mem::take(&mut self.laps);
         laps.clear();
         let mut since = began;
+        self.moment(Moment::ServerPre, w);
         let rate = &mut self.lv.tick;
         let counted = rate.is_sprinting() && rate.sprint_this_tick();
         rate.tick();
@@ -151,11 +152,13 @@ impl Game {
         laps.split("people: hands", &mut since);
         // 函数文件在世界更新之前（vanilla-commands D7）；命令改了时刻，这一刻余下的就按新的算
         self.command_tick(w);
+        self.settle_beds(w);
         for (id, ..) in &people {
             self.as_player(*id, |g| g.gear_part(w, true));
         }
         laps.split("commands and gear", &mut since);
         let mut world = Ticked::default();
+        self.moment(Moment::LevelPre, w);
         if ran {
             self.world_part(w, &mut world);
         }
@@ -184,12 +187,14 @@ impl Game {
             self.machine_items(w);
         }
         self.ride_tick(w);
+        self.moment(Moment::LevelPost, w);
         for (id, ..) in &people {
             self.as_player(*id, |g| g.last_part(w));
         }
         self.ticks += 1;
         self.announce_sleep();
         self.pass_time();
+        self.moment(Moment::ServerPost, w);
         laps.split("drops, riding, menus", &mut since);
         self.laps = laps;
         let spent = began.elapsed().as_nanos() as u64;
@@ -225,6 +230,7 @@ impl Game {
         for e in &events {
             self.hands_event(e, w);
         }
+        self.settle_beds(w);
         self.after_hands(w, false);
         (alive, Ticked { events, ran, ..Default::default() })
     }
@@ -329,7 +335,6 @@ impl Game {
         if budget.began.elapsed() >= budget.limit {
             return None;
         }
-        let began = Instant::now();
         let rate = &mut self.lv.tick;
         let mut counted = false;
         if rate.is_sprinting() {
@@ -345,14 +350,23 @@ impl Game {
         } else {
             return None;
         }
+        // 前一刻和这一刻之间也办模组排着的事，和不补跑时一样
+        let until = self.tasks_until(Instant::now());
+        self.run_mod_tasks(w, until);
+        let began = Instant::now();
+        self.moment(Moment::ServerPre, w);
+        let rate = &mut self.lv.tick;
         rate.tick();
         let t = if rate.runs() {
             self.world_only_tick(w)
         } else {
             // 冻结着函数照跑，也照刻速跑（`MinecraftServer.tickChildren`）
             self.command_tick(w);
+            self.moment(Moment::LevelPre, w);
+            self.moment(Moment::LevelPost, w);
             Ticked::default()
         };
+        self.moment(Moment::ServerPost, w);
         let spent = began.elapsed().as_nanos() as u64;
         self.lv.tick.record(spent);
         if counted {
@@ -366,7 +380,9 @@ impl Game {
     pub fn world_only_tick<W: EditWorld>(&mut self, w: &mut W) -> Ticked {
         self.lv.clock = self.time.now().floor() as i64;
         self.command_tick(w);
+        self.settle_beds(w);
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
+        self.moment(Moment::LevelPre, w);
         self.world_part(w, &mut t);
         self.drops.drift(&*w, &self.lv.border.bounds());
         for id in self.ids() {
@@ -381,6 +397,7 @@ impl Game {
         self.drops.sweep(&self.lv);
         self.machine_items(w);
         self.ride_tick(w);
+        self.moment(Moment::LevelPost, w);
         for id in self.ids() {
             self.as_player(id, |g| crate::bus::settle_death(&g.player, &mut g.inv, &mut g.lv));
         }

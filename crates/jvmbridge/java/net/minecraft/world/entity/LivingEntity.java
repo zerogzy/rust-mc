@@ -141,7 +141,7 @@ public abstract class LivingEntity extends Entity {
         if (this.rmcTarget() >= 0) {
             Todo.once("对生物的 LivingEntity.removeAllEffects");
         }
-        return this.rmcTarget() == PLAYER_TARGET && Native.clearEffects();
+        return this.rmcPresent() && Native.clearEffects(this.rmcTarget());
     }
 
     public boolean hasEffect(Holder<MobEffect> effect) {
@@ -149,11 +149,11 @@ public abstract class LivingEntity extends Entity {
     }
 
     public MobEffectInstance getEffect(Holder<MobEffect> effect) {
-        if (this.rmcTarget() != PLAYER_TARGET) {
+        if (!this.rmcPresent()) {
             Todo.once("查生物身上的效果（LivingEntity.getEffect）");
             return null;
         }
-        int[] e = Native.effect(effect.getRegisteredName());
+        int[] e = Native.effect(this.rmcTarget(), effect.getRegisteredName());
         return e == null ? null : new MobEffectInstance(effect, e[0], e[1]);
     }
 }

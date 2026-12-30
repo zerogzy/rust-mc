@@ -617,32 +617,40 @@ impl Edits<'_> {
             }
             return;
         }
-        let (p, b) = match *m {
+        let (mut p, b) = match *m {
             Menu::Chest(a, b) => (a, b),
             Menu::Ender(p) => (p, None),
             _ => return,
         };
         let word = if open { "open" } else { "close" };
         let mut name = "block.ender_chest".to_string();
+        // 头一个人打开、最后一个人关上时才出声、木桶才开合（`ContainerOpenersCounter`）
+        let mut turned = false;
         if matches!(m, Menu::Ender(_)) {
-            self.lv.events.push(crate::level::Event::Lid { pos: p, open });
-        }
-        if !matches!(m, Menu::Ender(_)) {
+            if reg().block(id).name != "ender_chest" {
+                return; // 已经拆了
+            }
+            let busy = self.count_viewer(p, open, &mut turned);
+            self.lv.events.push(crate::level::Event::Lid { pos: p, open: busy });
+        } else {
             for q in [Some(p), b].into_iter().flatten() {
                 let id = self.get(q);
                 if crate::level::slots(kind(id)) == 0 {
-                    return; // 已经拆了
+                    continue; // 这一半已经拆了，剩下的一半照样少一个人
                 }
-                let be = self.entity(q);
-                be.viewers = if open { be.viewers + 1 } else { be.viewers.saturating_sub(1) };
-                let busy = be.viewers > 0;
+                if !turned {
+                    p = q; // 从还在的那一半出声
+                }
+                let busy = self.count_viewer(q, open, &mut turned);
                 if kind(id) != Kind::Barrel {
                     self.lv.events.push(crate::level::Event::Lid { pos: q, open: busy });
                 }
                 let n = reg().block(id).name;
                 name = match kind(id) {
                     Kind::Barrel => {
-                        self.set(q, withb(id, "open", open));
+                        if on(id, "open") != busy {
+                            self.set(q, withb(id, "open", busy));
+                        }
                         "block.barrel".into()
                     }
                     Kind::Shulker => "block.shulker_box".into(),
@@ -657,8 +665,19 @@ impl Edits<'_> {
                 }
             }
         }
-        let pitch = self.lv.float() * 0.1 + 0.9;
-        self.lv.sound(p, format!("{name}.{word}"), 0.5, pitch);
+        if turned {
+            let pitch = self.lv.float() * 0.1 + 0.9;
+            self.lv.sound(p, format!("{name}.{word}"), 0.5, pitch);
+        }
+    }
+
+    /// `p` 多一个或者少一个人看着，返回还有没有人。从没人到有人、从有人到没人时 `turned` 变成 true。
+    fn count_viewer(&mut self, p: IVec3, open: bool, turned: &mut bool) -> bool {
+        let be = self.entity(p);
+        let was = be.viewers;
+        be.viewers = if open { was.saturating_add(1) } else { was.saturating_sub(1) };
+        *turned |= (was > 0) != (be.viewers > 0);
+        be.viewers > 0
     }
 
     pub fn write_sign(&mut self, p: IVec3, back: bool, lines: [String; 4]) {
@@ -713,8 +732,9 @@ impl Edits<'_> {
         self.lv.sound(p, format!("{}.click_on", sound_set(id)), 1.0, 1.0);
     }
 
-    /// `p` 的钟响一下，往 `dir` 晃（`BellBlock.attemptToRing`）。
-    pub(crate) fn ring_bell(&mut self, p: IVec3, dir: usize, by_player: bool) {
+    /// `p` 的钟响一下，往 `dir` 晃（`BellBlock.attemptToRing`）。`by_player`：是不是玩家敲的，写进 [`crate::hooks::BellRing`]。
+    /// 不查 `p` 是不是钟。
+    pub fn ring_bell(&mut self, p: IVec3, dir: usize, by_player: bool) {
         self.lv.sound(p, "block.bell.use", 2.0, 1.0);
         self.lv.events.push(crate::level::Event::Ring { pos: p, dir });
         // 客户端预测时不发，等服务端那一次（原版 `attemptToRing` 也只在服务端响）
@@ -730,7 +750,7 @@ impl Edits<'_> {
         Some(ev.result)
     }
 
-    /// 漏斗从堆肥桶下面抽。
+    /// 漏斗从堆肥桶下面抽，不出声（`ComposterBlock.OutputContainer`）。
     pub(crate) fn pull_compost(&mut self, hopper: IVec3, q: IVec3) -> bool {
         let id = self.get(q);
         if kind(id) != Kind::Composter || num(id, "level") != 8 {
@@ -741,32 +761,83 @@ impl Edits<'_> {
             return false;
         }
         self.set(q, with(id, "level", "0"));
-        self.lv.sound(q, "block.composter.empty", 1.0, 1.0);
+        true
+    }
+
+    /// 漏斗、投掷器往 `p` 的堆肥桶里放一个，`from` 是从桶的哪一面放（`ComposterBlock.InputContainer`）。返回放没放进去。
+    pub(crate) fn push_compost(&mut self, p: IVec3, from: usize, s: &Stack) -> bool {
+        if from != UP {
+            return false;
+        }
+        let Some(up) = self.add_compost(p, s.id) else { return false };
+        self.compost_effects(p, up);
+        true
+    }
+
+    /// 往 `p` 的堆肥桶里放一个 `item`，看运气升一级（`ComposterBlock.addLayer`）。返回升没升；
+    /// None = 不是堆肥桶、满了，或者这东西不能堆肥。
+    fn add_compost(&mut self, p: IVec3, item: BlockId) -> Option<bool> {
+        let id = self.get(p);
+        if kind(id) != Kind::Composter {
+            return None;
+        }
+        let n = num(id, "level");
+        let chance = rules().compost(item).filter(|_| n < 7)?;
+        let up = n == 0 || self.int(100) < chance as i32;
+        if up {
+            self.set(p, with(id, "level", &(n + 1).to_string()));
+        }
+        Some(up)
+    }
+
+    /// 往堆肥桶里放东西的声音和粒子（`levelEvent 1500`，`ComposterBlock.handleFill`），`up` 是升没升一级。
+    pub fn compost_effects(&mut self, p: IVec3, up: bool) {
+        let n = num(self.get(p), "level");
+        self.lv.sound(p, if up { "block.composter.fill_success" } else { "block.composter.fill" }, 1.0, 1.0);
+        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, 0.3 + n.saturating_sub(up as u32) as f64 * 0.1, 0.5), DVec3::new(0.3, 0.1, 0.3), 10);
+    }
+
+    /// 没有玩家也能往 `p` 的堆肥桶里放一个（`ComposterBlock.insertItem`）：放进去了 `s` 少一个，返回 true。
+    /// 不出声、没有粒子，要的话再叫 [`Self::compost_effects`]。
+    pub fn insert_compost(&mut self, p: IVec3, s: &mut Stack) -> bool {
+        let used = s.count > 0 && self.add_compost(p, s.id).is_some();
+        s.count -= used as u8;
+        used
+    }
+
+    /// 拿出 `p` 那个堆满的堆肥桶里的骨粉，掉在桶口上面（`ComposterBlock.extractProduce`）。不是 8 级的返回 false。
+    pub fn extract_compost(&mut self, p: IVec3) -> bool {
+        let id = self.get(p);
+        if kind(id) != Kind::Composter || num(id, "level") != 8 {
+            return false;
+        }
+        // 客户端预测时不掉东西，也不发事件
+        if !self.lv.client_side
+            && let Some(stack) = self.composted(p)
+        {
+            let mut off = |k: f64| (self.lv.float() as f64 - 0.5) * k;
+            let pos = p.as_dvec3() + DVec3::new(0.5 + off(0.7), 1.01, 0.5 + off(0.7));
+            // `new ItemEntity(level, x, y, z, stack)` 的初速
+            let vel = DVec3::new(off(0.2), 0.2, off(0.2));
+            self.lv.events.push(crate::level::Event::Throw { pos, vel, stack });
+        }
+        self.set(p, with(id, "level", "0"));
+        self.lv.sound(p, "block.composter.empty", 1.0, 1.0);
         true
     }
 
     fn use_composter(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
-        let n = num(id, "level");
-        if n == 8 {
-            if let Some(s) = self.composted(p) {
-                self.pop(p, s);
-            }
-            self.set(p, with(id, "level", "0"));
-            self.lv.sound(p, "block.composter.empty", 1.0, 1.0);
+        if self.extract_compost(p) {
             return Did::Done;
         }
-        let Some(chance) = h.held.and_then(|s| rules().compost(s.id)) else { return Did::Pass };
-        if n < 7 {
-            let up = n == 0 || self.int(100) < chance as i32;
-            if up {
-                self.set(p, with(id, "level", &(n + 1).to_string()));
-                if n + 1 == 7 {
-                    self.lv.schedule(p, 20, 0, false);
-                }
-            }
+        let Some(s) = h.held.filter(|s| rules().compost(s.id).is_some()) else { return Did::Pass };
+        // 7 级的还没熟，放不进去，也算点过了。升不升级看运气，客户端不猜，等服务端（`level instanceof ServerLevel`）
+        if num(id, "level") < 7
+            && !self.lv.client_side
+            && let Some(up) = self.add_compost(p, s.id)
+        {
             h.spend();
-            self.lv.sound(p, if up { "block.composter.fill_success" } else { "block.composter.fill" }, 1.0, 1.0);
-            self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, 0.3 + n as f64 * 0.1, 0.5), DVec3::new(0.3, 0.1, 0.3), 10);
+            self.compost_effects(p, up);
         }
         Did::Done
     }

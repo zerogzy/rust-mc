@@ -148,3 +148,9 @@
 | 3 | 模组当场要发消息时绕过了 `sending` | 采纳。`sending` 挪进大家都走的 `camera::send_actions` |
 | 4 | 换手不放下望远镜 | 采纳。`stop_eating` 一起停，测试 `swapping_hands_lowers_the_binocular` |
 | 5～9 | 溢出的治疗怎么死、生物那一支没测试、桥里的名字、地狱疣在自然方块页 | 记进 debt.md |
+
+## 全量测试
+
+`da8b71e27`（合了 main `db1f098f5`）：CI 52675271572 的 release、test 都过，6745 条；本机那一半 209 条全过。
+
+之前在 `16215b4d3` 上 `scenario_beside::地图连着传送` 失败过一次，是测试的断言分不清列没到过和到过又卸了，`4bccb2670` 改了测试。放慢光照各跑 4 遍：旧断言 2 遍失败，新断言都过。

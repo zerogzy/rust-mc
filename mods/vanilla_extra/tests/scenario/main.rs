@@ -6,6 +6,8 @@ mod test_layout;
 
 mod clouds;
 mod effect_behaviour;
+mod enchantments;
+mod enchantments_jar;
 mod enderman;
 mod magma_cube;
 mod player_bow;

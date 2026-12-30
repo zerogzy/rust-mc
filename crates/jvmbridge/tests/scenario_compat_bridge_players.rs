@@ -16,7 +16,7 @@ use common::{Started, TURN, in_child, said, shared};
 use game::access::{EditWorld, Sight, edit};
 use game::interact::Event;
 use game::menu::{ContainerInput, SlotRef};
-use game::{Action, Game, NoHost, Someone};
+use game::{Action, Game, NoHost, PlayerAct, Someone};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::collide::BlockHit;
@@ -25,6 +25,7 @@ use sim::hooks::{But, LevelLoad, LevelUnload, PayloadTarget};
 use sim::item::{Slot, Stack};
 use sim::mob::PLAYER;
 use sim::player::{GameMode, Keys, Player};
+use sim::vitals::Effect;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -589,6 +590,99 @@ fn a_payload_goes_to_the_given_player() {
     assert_eq!(p.sent(), [(to("甲"), note(1))], "处理乙时发给甲，只有甲收到");
 }
 
+// compat-bridge-players / 别的线程发给指定的玩家 / 办着乙的事时发给甲
+#[test]
+fn a_mod_thread_sends_to_the_given_player() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "bell");
+    p.click(PLAYER, MIDDLE, Some("stick"));
+    p.click(yi, MIDDLE, Some("bucket"));
+    assert_eq!(p.sent(), [(to("甲"), note(4))], "办着乙的事，只有甲收到");
+    // 反过来
+    p.click(yi, MIDDLE, Some("stick"));
+    p.click(PLAYER, MIDDLE, Some("bucket"));
+    assert_eq!(p.sent(), [(to("乙"), note(4))], "办着甲的事，只有乙收到");
+}
+
+// ---------------- 改不在处理的玩家 ----------------
+
+/// 身上有没有速度效果。
+fn speedy(p: &Party, id: u32) -> bool {
+    p.g.body_of(id).expect("应在场").vitals.effects.iter().any(|e| e.0 == Effect::Speed)
+}
+
+// compat-bridge-players / 改不在处理的玩家 / 延后给两个人加效果
+#[test]
+fn a_delayed_effect_reaches_both_players() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    let (a, b) = (mark(&mut p, PLAYER, "stick").who, mark(&mut p, yi, "stick").who);
+    p.set(MIDDLE, "bell");
+    p.click(PLAYER, MIDDLE, Some("cod"));
+    p.click(yi, MIDDLE, Some("cod"));
+    let log = Capture::start();
+    p.ticks(4);
+    assert!(said(&log.lines()).is_empty() && !speedy(&p, PLAYER) && !speedy(&p, yi), "还没到时候");
+    p.ticks(2);
+    assert_eq!(said(&log.lines()), [format!("later {a} true"), format!("later {b} true")]);
+    assert_eq!((speedy(&p, PLAYER), speedy(&p, yi)), (true, true), "第 6 刻两个人身上都有");
+}
+
+// compat-bridge-players / 改不在处理的玩家 / 处理甲时读乙
+#[test]
+fn reading_someone_else() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    let b = mark(&mut p, yi, "stick").who;
+    p.set(MIDDLE, "bell");
+    p.click(yi, MIDDLE, Some("stick"));
+    // 记下以后手上才换成碗
+    p.on(yi, |g, _| {
+        let k = g.inv.selected;
+        g.inv.items[k] = stack("bowl", 1);
+    });
+    assert_eq!(p.ask(PLAYER, MIDDLE, Some("salmon")), [format!("read {b} 8.5 64.0 0.5 minecraft:bowl health=20.0 speed=false")]);
+}
+
+// compat-bridge-players / 改不在处理的玩家（没有单独的场景，需求里写着"伤害、给物品"、"已经离开的旧对象照原来的规矩不作用"）
+#[test]
+fn changing_someone_else() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    let yi = p.yi;
+    p.set(MIDDLE, "marker");
+    let b = mark(&mut p, yi, "stick").who;
+    p.set(MIDDLE, "bell");
+    p.click(yi, MIDDLE, Some("stick"));
+    let before = p.bag(PLAYER);
+    assert_eq!(p.ask(PLAYER, MIDDLE, Some("shears")), ["change true true true"]);
+    p.tick();
+    let body = |p: &Party, id: u32| p.g.body_of(id).expect("应在场").vitals.clone();
+    let (jia, him) = (body(&p, PLAYER), body(&p, yi));
+    assert_eq!((him.health, speedy(&p, yi)), (17.0, true), "乙扣了血、加了效果");
+    assert!(him.frozen > 0, "乙冻着，{}", him.frozen);
+    assert!(p.bag(yi).iter().any(|s| s.name() == "bowl" && s.count == 2), "碗给了乙：{:?}", p.bag(yi));
+    assert_eq!((jia.health, jia.frozen, speedy(&p, PLAYER)), (20.0, 0, false), "甲什么都没变");
+    assert!(before.is_empty() && p.bag(PLAYER).iter().all(|s| s.name() == "shears"), "碗没给甲：{:?}", p.bag(PLAYER));
+    assert_eq!(p.ask(PLAYER, MIDDLE, Some("salmon")), [format!("read {b} 8.5 64.0 0.5 minecraft:stick health=17.0 speed=true")], "读得到改过的");
+
+    // 乙走了、丙用了他的编号：旧对象改不动丙
+    p.g.leave(yi).expect("乙应在场");
+    let bing = p.join("丙", 3, YI);
+    assert_eq!(bing, yi, "前提：丙用了乙的编号");
+    p.tick();
+    assert_eq!(p.ask(PLAYER, MIDDLE, Some("shears")), ["change false false false"]);
+    p.tick();
+    let bing_now = body(&p, bing);
+    assert_eq!((bing_now.health, bing_now.frozen, speedy(&p, bing)), (20.0, 0, false), "丙什么都没变");
+}
+
 // ---------------- 客户端先做一遍 ----------------
 
 /// 甲做一次 `f`，模组说的话排好序；`client` = 当成客户端的预测。
@@ -650,6 +744,73 @@ fn a_prediction_leaves_the_server_alone() {
     p.tick();
     assert_eq!(p.sent().into_iter().map(|s| s.1).collect::<Vec<_>>(), [note(9)]);
     assert!(p.vehicle(PLAYER).is_some(), "服务端那一遍坐下了");
+}
+
+// compat-bridge-players / 客户端先做一遍时说自己是客户端（没有单独的场景，需求里写着"原版只在服务端调的不调"：邻居变了、计划刻、
+// 随机刻、挖掉的事件、掉落的事件）
+#[test]
+fn a_prediction_skips_what_only_the_server_does() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    for client in [true, false] {
+        let want = |what: &[&str]| if client { Vec::new() } else { what.iter().map(|s| s.to_string()).collect::<Vec<_>>() };
+        p.set(MIDDLE, "hush");
+        let id = p.w.block(MIDDLE.x, MIDDLE.y, MIDDLE.z);
+
+        let mut near = sided(&mut p, client, |p| edit(&mut p.w, &mut p.g.lv, |e| e.set(MIDDLE + IVec3::X, STONE)));
+        near.dedup();
+        assert_eq!(near, want(&["neighbor"]), "旁边放石头，client={client}");
+        edit(&mut p.w, &mut p.g.lv, |e| e.set(MIDDLE + IVec3::X, AIR));
+
+        assert_eq!(sided(&mut p, client, |p| edit(&mut p.w, &mut p.g.lv, |e| e.random_tick(MIDDLE, id))), want(&["random"]), "随机刻");
+
+        // 排是服务端排的，只看到点时说不说
+        p.click(PLAYER, MIDDLE, Some("stick"));
+        assert_eq!(sided(&mut p, client, |p| p.ticks(3)), want(&["tick"]), "计划刻");
+
+        // 硬度是 0，一下就碎；碎了就松开，不然下一轮放上的接着挖
+        let act = |p: &mut Party, action| {
+            p.on(PLAYER, |g, w| g.act(Action::PlayerAction { action, pos: MIDDLE, direction: IVec3::Y }, w));
+        };
+        let dug = sided(&mut p, client, |p| act(p, PlayerAct::StartDestroyBlock));
+        act(&mut p, PlayerAct::AbortDestroyBlock);
+        assert_eq!(p.w.block(MIDDLE.x, MIDDLE.y, MIDDLE.z), AIR, "前提：挖掉了");
+        assert_eq!(dug, want(&["event break", "event drops"]), "挖掉");
+    }
+}
+
+// compat-bridge-players / 客户端先做一遍时说自己是客户端 / 预测里不动服务端的东西（下来、开菜单）
+#[test]
+fn a_prediction_neither_stands_up_nor_opens_a_menu() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    p.set(STOOL_JIA, "stool");
+    p.click(PLAYER, STOOL_JIA, None);
+    p.ticks(2);
+    assert!(p.vehicle(PLAYER).is_some(), "前提：坐着");
+    p.set(MIDDLE, "hush");
+    let off = |p: &mut Party| p.click(PLAYER, MIDDLE, None);
+    assert_eq!(sided(&mut p, true, off), ["off riding=true"], "预测里还坐着");
+    p.ticks(2);
+    assert!(p.vehicle(PLAYER).is_some(), "服务端那一份没动");
+    assert_eq!(sided(&mut p, false, off), ["off riding=false"], "服务端照做");
+
+    p.set(MIDDLE, "cabinet");
+    let open = |p: &mut Party| p.click(PLAYER, MIDDLE, None);
+    assert_eq!(sided(&mut p, true, open), Vec::<String>::new(), "预测里没有造菜单");
+    let opened = sided(&mut p, false, open);
+    assert!(matches!(&opened[..], [one] if one.starts_with("open m")), "服务端造了一个：{opened:?}");
+}
+
+// 同上。预测里没有方块实体，柜子走不到 openMenu；这个菜单不靠方块实体，看的是有没有叫模组造菜单
+#[test]
+fn a_prediction_never_asks_for_a_menu() {
+    let (s, _g) = shared(MOD);
+    let mut p = Party::new(s);
+    p.set(MIDDLE, "hush");
+    let open = |p: &mut Party| p.click(PLAYER, MIDDLE, Some("bowl"));
+    assert_eq!(sided(&mut p, true, open), ["menu false"], "预测里不造");
+    assert_eq!(sided(&mut p, false, open), ["made", "menu false"], "服务端叫它造了");
 }
 
 // compat-bridge-players / 发给指定的玩家（没有单独的场景，需求里写着"sendToPlayersNear 的除外、sendToPlayersTrackingEntity 的不发给自己
@@ -851,7 +1012,7 @@ fn a_following_thread_does_not_tick_the_world_again() {
             },
             move |peer| {
                 peer.meet("服务端的世界开了");
-                jvmbridge::follows(true);
+                jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
                 let mut p = Party::new(s);
                 peer.meet("客户端的世界开了");
                 peer.meet("计数归零了");
@@ -894,7 +1055,7 @@ fn a_following_thread_does_not_replace_the_players() {
                 vec![first[0].who.clone()]
             },
             move |peer| {
-                jvmbridge::follows(true);
+                jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
                 peer.meet("该客户端了");
                 // 触发载入世界，再走一刻：要换的话这时就换了
                 let mut p = Party::new(s);
@@ -918,6 +1079,7 @@ fn a_following_thread_does_not_replace_the_players() {
                 clones
             },
         );
-        assert_eq!(clones, [format!("clone {}", jia[0])], "前提：客户端那边真的触发了重生，甲还是原来的对象");
+        assert!(clones.len() == 1 && clones[0].starts_with("clone p"), "前提：客户端那边真的触发了重生：{clones:?}");
+        assert_ne!(clones[0], format!("clone {}", jia[0]), "客户端的甲是它自己的对象，不是服务端的（bridge-threading design.md D9）");
     });
 }

@@ -8,7 +8,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
@@ -69,8 +71,33 @@ public final class Mobs {
         }
     }
 
-    /** 一只生物的副本。 */
-    private record Copy(Def def, Mob mob, List<Goal> goals) {}
+    /**
+     * 一只生物的副本。两边共用这一个对象（openspec 变更 bridge-threading，design.md D9）：服务端碰它时拿着锁，客户端画的时候
+     * 只试一下，拿不到就用上一次的样子。
+     */
+    static final class Copy {
+        final Def def;
+        final Mob mob;
+        final List<Goal> goals;
+        final ReentrantLock lock = new ReentrantLock();
+        /** 上一次画的一帧，见 {@link Renders#frame}；还没画过是 null。只有客户端碰。 */
+        float[] last;
+
+        private Copy(Def def, Mob mob, List<Goal> goals) {
+            this.def = def;
+            this.mob = mob;
+            this.goals = goals;
+        }
+
+        private <T> T locked(Supplier<T> body) {
+            this.lock.lock();
+            try {
+                return body.get();
+            } finally {
+                this.lock.unlock();
+            }
+        }
+    }
 
     /** 下标是注册的先后，Rust 那边同一个下标。 */
     private static final List<Def> DEFS = new ArrayList<>();
@@ -305,6 +332,17 @@ public final class Mobs {
      * @return 副本的编号
      */
     static int create(int type, String saved) {
+        Side side = Side.now();
+        boolean before = side.sharing;
+        side.sharing = true;
+        try {
+            return make(type, saved);
+        } finally {
+            side.sharing = before;
+        }
+    }
+
+    private static int make(int type, String saved) {
         Def def = DEFS.get(type);
         Entity made = def.type.create(ServerLevel.INSTANCE, EntitySpawnReason.LOAD);
         if (!(made instanceof Mob mob)) {
@@ -344,10 +382,9 @@ public final class Mobs {
         return COPIES.size();
     }
 
-    /** 副本对象（渲染要把它交给渲染器）；没有是 null。 */
-    static Mob copy(int handle) {
-        Copy c = COPIES.get(handle);
-        return c == null ? null : c.mob;
+    /** 副本（渲染要把它交给渲染器）；没有是 null。 */
+    static Copy copy(int handle) {
+        return COPIES.get(handle);
     }
 
     /** state：{@link Entity#rmcFill} 的 11 个数，后面是引擎里的编号、是不是幼年、生命。 */
@@ -368,7 +405,11 @@ public final class Mobs {
     // ---- 引擎的回调 ----
 
     static void aiStep(int handle, double[] state) {
-        fill(at(handle).mob, state).aiStep();
+        Copy c = at(handle);
+        c.locked(() -> {
+            fill(c.mob, state).aiStep();
+            return null;
+        });
     }
 
     /**
@@ -382,8 +423,13 @@ public final class Mobs {
         if (index >= c.goals.size()) {
             return false;
         }
-        fill(c.mob, state);
-        Goal g = c.goals.get(index);
+        return c.locked(() -> {
+            fill(c.mob, state);
+            return goal(c.goals.get(index), method);
+        });
+    }
+
+    private static boolean goal(Goal g, int method) {
         switch (method) {
             case 0:
                 return g.canUse();
@@ -407,7 +453,14 @@ public final class Mobs {
 
     /** 落脚点打分。handle 是 0 时（引擎没说是哪一只）在原型上问。 */
     static float walkTarget(int type, int handle, double[] state, int x, int y, int z) {
-        Mob mob = handle == 0 ? DEFS.get(type).prototype : fill(at(handle).mob, state);
+        if (handle == 0) {
+            return walkTarget(DEFS.get(type).prototype, x, y, z);
+        }
+        Copy c = at(handle);
+        return c.locked(() -> walkTarget(fill(c.mob, state), x, y, z));
+    }
+
+    private static float walkTarget(Mob mob, int x, int y, int z) {
         return mob instanceof PathfinderMob p ? p.getWalkTargetValue(new BlockPos(x, y, z), ServerLevel.INSTANCE) : 0.0F;
     }
 
@@ -418,9 +471,12 @@ public final class Mobs {
 
     /** addAdditionalSaveData 写出来的 json。 */
     static String save(int handle) {
-        Json.Output out = new Json.Output();
-        at(handle).mob.rmcSave(out);
-        return Json.write(out.map);
+        Copy c = at(handle);
+        return c.locked(() -> {
+            Json.Output out = new Json.Output();
+            c.mob.rmcSave(out);
+            return Json.write(out.map);
+        });
     }
 
     /** 生成位置规则；没登记谓词的类型是真。 */

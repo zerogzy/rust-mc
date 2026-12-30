@@ -1,6 +1,7 @@
 //! 粒子的参数（`particle dust{color:[1,0,0],scale:2}` 花括号里的），照原版 26.3 `core/particles/ParticleTypes` 里各种
 //! `ParticleOptions` 的编解码（openspec 变更 commands-items design.md D12）。
 
+use super::function::TagBook;
 use super::ids::{Registry, vanilla};
 use super::loot::read::{R, float, int, list, map, need, opt};
 use super::nbt::{Compound, Tag};
@@ -20,7 +21,7 @@ pub(crate) struct ParticleArg {
 }
 
 /// 照这种粒子的写法读参数；没写花括号就是空的。不合适时返回原因。
-pub(super) fn read(id: &str, c: &Compound) -> R<ParticleArg> {
+pub(super) fn read(id: &str, c: &Compound, tags: &TagBook) -> R<ParticleArg> {
     let mut look = ParticleArg { id: Identifier::try_parse(id).unwrap_or(Identifier::AIR), color: None, scale: 1.0, thing: None };
     match id.strip_prefix("minecraft:").unwrap_or(id) {
         "block" | "block_marker" | "falling_dust" | "dust_pillar" | "block_crumble" => {
@@ -29,7 +30,7 @@ pub(super) fn read(id: &str, c: &Compound) -> R<ParticleArg> {
             let name = block_nbt::state_id(t).ok_or_else(|| format!("Not a string: {t}"))?;
             known(Registry::Block, "block", look.thing.is_some(), &name)?;
         }
-        "item" => look.thing = item(need(c, "item")?)?,
+        "item" => look.thing = item(need(c, "item")?, tags)?,
         "dust" => {
             look.color = Some(color(need(c, "color")?, 3)?);
             look.scale = scale(c)?;
@@ -83,7 +84,7 @@ fn known(kind: Registry, registry: &str, ours: bool, id: &str) -> R<()> {
 }
 
 /// `ItemStackTemplate.CODEC`：名字，或者 `{id, count, components}`。
-fn item(t: &Tag) -> R<Option<BlockId>> {
+fn item(t: &Tag, tags: &TagBook) -> R<Option<BlockId>> {
     let id = match t {
         Tag::Compound(c) => {
             if let Some(n) = opt(c, "count", int)?.filter(|n| !(1..=99).contains(n)) {
@@ -97,7 +98,7 @@ fn item(t: &Tag) -> R<Option<BlockId>> {
                     return Err(format!("Unknown registry key in minecraft:data_component_type: {key}"));
                 }
                 if gone.is_none() {
-                    components::check(&key, v)?;
+                    tags.check(&key, v)?;
                 }
             }
             need(c, "id")?

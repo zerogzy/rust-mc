@@ -21,6 +21,15 @@ public class HopperRenderer extends AgeableMobRenderer<Hopper, HopperState, Hopp
     public void extractRenderState(Hopper entity, HopperState state, float partialTicks) {
         super.extractRenderState(entity, state, partialTicks);
         state.hops = entity.hops;
+        if (MobsMod.peekWorld) {
+            // 自己接住：渲染出错的日志一个类型只写一次，留给 throw_setup_anim
+            try {
+                entity.level().getBlockState(entity.blockPosition().below());
+                MobsMod.say("peek read");
+            } catch (IllegalStateException e) {
+                MobsMod.say("peek " + e.getMessage());
+            }
+        }
     }
 
     @Override

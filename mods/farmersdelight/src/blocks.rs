@@ -209,7 +209,7 @@ impl BlockBehaviour for Piece {
             K::Stove => withb(face(id, front), "lit", true),
             K::Pot => with(face(id, front), "support", if c.clicked_face() == DOWN { "handle" } else { kitchen::pot_support(below) }),
             K::Skillet => withb(face(id, look), "support", kitchen::tray(below)),
-            K::Basket => face(id, opposite(c.nearest_looking_directions()[0])),
+            K::Basket => face(id, opposite(c.nearest_looking_direction())),
             K::Board | K::Cabinet | K::Feast | K::HalfMat => face(id, front),
             K::Pie => face(id, look),
             K::RiceBale => face(id, c.clicked_face()),

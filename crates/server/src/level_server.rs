@@ -10,7 +10,7 @@ use crate::limits::{Limits, Load};
 use crate::payloads::{self, Got, Inbound, Inlet};
 use crate::play::{self, Acks};
 use crate::sync::block_entity::BlockEntities;
-use crate::sync::{Scene, Seen, Task, Viewer, attachment, dialog, walk};
+use crate::sync::{Scene, Seen, Task, Viewer, attachment, dialog, enchantment, walk};
 use crate::sync::chunk::Chunks;
 use crate::sync::flight::Flight;
 use crate::sync::interest::MOB_EVERY;
@@ -228,7 +228,7 @@ impl Server {
             events.push(e);
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, registries, .. } => {
-                    let seen = Seen { dialog: dialog::Seen::new(registries), ..Default::default() };
+                    let seen = Seen { dialog: dialog::Seen::new(registries), enchantment: enchantment::Seen::new(registries), ..Default::default() };
                     self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen, acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),

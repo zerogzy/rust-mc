@@ -21,6 +21,7 @@ pub(crate) mod crumble;
 pub mod components;
 pub mod damage_type;
 pub mod effect;
+pub mod enchantment;
 pub mod entity_inside;
 pub mod experience;
 pub mod firework;
