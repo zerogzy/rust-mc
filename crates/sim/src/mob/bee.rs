@@ -53,6 +53,13 @@ pub struct Guest {
     pub flower: Option<IVec3>,
 }
 
+impl Guest {
+    /// 过了一刻。到 int 的上限就停住，存成物品、算年龄时都转成 int。
+    fn wait(&mut self) {
+        self.ticks = (self.ticks + 1).min(i32::MAX as u32);
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hive {
     pub bees: Vec<Guest>,
@@ -119,7 +126,7 @@ impl Hive {
             if crate::commands::full_id(bee.get("id")?.as_str()?) != "minecraft:bee" {
                 return None;
             }
-            // 原版是 int；太大的不能让每刻加一时溢出
+            // 原版是 int
             let ticks = |k: &str, or: u32| c.get(k).and_then(Tag::as_f64).map_or(or, |v| (v as u32).min(i32::MAX as u32));
             let flower = match bee.get("flower_pos") {
                 Some(Tag::IntArray(p)) if p.len() == 3 => Some(IVec3::new(p[0], p[1], p[2])),
@@ -228,7 +235,7 @@ impl Mobs {
             }
             let mut ready = false;
             for g in &mut h.bees {
-                g.ticks += 1;
+                g.wait();
                 ready |= g.ticks > g.min;
             }
             // x、z 一正一负时异或是负的，转成 u64 很大，加法会溢出
@@ -611,5 +618,14 @@ mod tests {
         let hive = Hive::from_tag(&Tag::List(vec![one(1e300, i64::MAX), one(-5.0, -1), one(f64::NAN, 7), one(4.0, 8)]));
         let got: Vec<_> = hive.bees.iter().map(|g| (g.health, g.ticks)).collect();
         assert_eq!(got, [(10.0, i32::MAX as u32), (0.0, 0), (10.0, 7), (4.0, 8)]);
+    }
+
+    #[test]
+    fn waiting_stops_at_the_int_limit() {
+        let mut g = Guest { ticks: i32::MAX as u32 - 1, ..Guest::default() };
+        g.wait();
+        assert_eq!(g.ticks, i32::MAX as u32);
+        g.wait();
+        assert_eq!(g.ticks, i32::MAX as u32);
     }
 }
