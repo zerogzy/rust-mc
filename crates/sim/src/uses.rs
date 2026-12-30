@@ -39,6 +39,11 @@ impl Menu {
             Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) => p,
         }
     }
+
+    /// 占着哪几格：双箱子是两格。
+    pub fn boxes(&self) -> [Option<IVec3>; 2] {
+        [Some(self.pos()), if let Menu::Chest(_, b) = *self { b } else { None }]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

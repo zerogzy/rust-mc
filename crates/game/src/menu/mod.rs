@@ -88,6 +88,8 @@ pub struct Container {
     hand: Option<usize>,
     /// 打开时通知过方块（箱子盖），关掉时也要通知。
     viewed: bool,
+    /// 打开时那一格（大箱子两格）的方块实体的编号（`Level::serial`），0 = 没有方块实体。
+    pub(crate) opened: [u32; 2],
     /// 连着别人的服务器：格子、数值、结果都是收来的，不从自己的世界抄（openspec 变更 net-inventory D5）。
     pub remote: bool,
 
@@ -153,6 +155,7 @@ impl Container {
             held: None,
             hand: None,
             viewed: false,
+            opened: [0; 2],
             remote: false,
             bag: Vec::new(),
             data: [0; 4],
@@ -214,6 +217,12 @@ impl Container {
             Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
             _ => vec![],
         }
+    }
+
+    /// 占着的两格里，方块实体还是不是打开时的那个（`Container.stillValidBlockEntity`）；打开时就没有的算是。
+    pub(crate) fn kept(&self, lv: &Level) -> [bool; 2] {
+        let at = self.menu.map_or([None; 2], |m| m.boxes());
+        std::array::from_fn(|i| self.opened[i] == 0 || at[i].and_then(|p| lv.entities.get(&p)).is_some_and(|b| b.serial == self.opened[i]))
     }
 
     /// 自己的物品栏换一面看：创造模式的、开着饰品栏的。

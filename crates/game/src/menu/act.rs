@@ -123,8 +123,7 @@ impl Game {
         }
         self.menu_id = self.menu_id % 100 + 1;
         // 第一次打开战利品箱：先掷表（`RandomizableContainerBlockEntity.createMenu`）
-        let boxes = if let Menu::Chest(a, b) = menu { [Some(a), b] } else { [Some(menu.pos()), None] };
-        for p in boxes.into_iter().flatten() {
+        for p in menu.boxes().into_iter().flatten() {
             self.unpack_loot(p, w);
         }
         let hooks = self.lv.hooks.clone();
@@ -138,6 +137,7 @@ impl Game {
             }
         });
         c.ensure(&mut self.lv, state);
+        c.opened = menu.boxes().map(|p| p.map_or(0, |p| self.lv.serial(p)));
         self.menu = c;
     }
 
@@ -357,7 +357,15 @@ impl Game {
         if let Some(m) = c.menu.filter(|m| in_hand(m.pos())) {
             self.lv.entities.remove(&m.pos());
         } else if let Some(m) = c.menu.filter(|_| c.viewed) {
-            edit(w, &mut self.lv, |e| e.view(&m, false));
+            // 只告诉还在的那几格：换上来的没有被我们打开过
+            let left = match (m, c.kept(&self.lv)) {
+                (Menu::Chest(a, Some(_)), [true, false]) => Some(Menu::Chest(a, None)),
+                (Menu::Chest(_, Some(b)), [false, true]) => Some(Menu::Chest(b, None)),
+                (m, [first, _]) => first.then_some(m),
+            };
+            if let Some(m) = left {
+                edit(w, &mut self.lv, |e| e.view(&m, false));
+            }
         }
         self.menu_effects(std::mem::take(&mut c.fx), w);
         self.menu.calc(&self.inv);

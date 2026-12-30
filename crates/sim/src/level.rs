@@ -191,6 +191,8 @@ pub struct BlockEntity {
     pub title: u32,
     /// 有几个人开着。
     pub viewers: u8,
+    /// 头一次有人打开时编的号，0 = 还没编；认得出后来那一格是不是换了一个（[`Level::serial`]）。不存、不发，拷贝到别处的归零。
+    pub serial: u32,
     /// 科技方块：电、各自的字段（tech::Tech）。
     pub tech: Option<Box<crate::tech::Tech>>,
     /// 模组挂在方块实体上的数据（design.md D7）；方块实体被移除时一起没了。
@@ -533,6 +535,8 @@ pub struct Level {
     pub day: f64,
     rng: u64,
     pub(crate) seq: u64,
+    /// 上一个发出去的方块实体编号（[`Level::serial`]）。
+    last_serial: u32,
     heap: BinaryHeap<Reverse<Tick>>,
     /// 排着的计划刻（位置, 流体, 排刻方块）：同一格同一个排刻方块只排一个（26.3 `LevelTicks` 按位置和 type 去重）。
     pending: Set<(IVec3, bool, u16)>,
@@ -722,6 +726,7 @@ impl Level {
             day: 6000.0,
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
             seq: 0,
+            last_serial: 0,
             heap: BinaryHeap::new(),
             pending: Default::default(),
             unknown_ticks: 0,
@@ -932,6 +937,16 @@ impl Level {
         let mut v: Vec<Tick> = self.heap.iter().map(|t| t.0).chain(self.asleep.iter().copied()).collect();
         v.sort();
         v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect()
+    }
+
+    /// 这一格的方块实体的编号，还没有就编一个；没有方块实体是 0。
+    pub fn serial(&mut self, pos: IVec3) -> u32 {
+        let Some(b) = self.entities.get_mut(&pos) else { return 0 };
+        if b.serial == 0 {
+            self.last_serial += 1;
+            b.serial = self.last_serial;
+        }
+        b.serial
     }
 
     /// 读档放回一个方块实体。

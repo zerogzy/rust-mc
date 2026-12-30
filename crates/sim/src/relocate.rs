@@ -40,7 +40,7 @@ impl Edits<'_> {
                 world::log::warn(format!("SetBlockEntity：({},{},{}) 的方块 {} 不带方块实体，给的内容丢掉", p.x, p.y, p.z, reg().block(state).name));
             }
             Some(b) if has => {
-                let mut b = BlockEntity { viewers: 0, hive: None, ..b.clone() };
+                let mut b = BlockEntity { viewers: 0, serial: 0, hive: None, ..b.clone() };
                 crate::block_entity::fit(state, &mut b);
                 self.lv.restore(p, kind(state), b);
                 self.analog_changed(p);

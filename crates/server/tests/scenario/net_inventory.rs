@@ -533,8 +533,9 @@ fn 熔炉在烧() {
     r.put(AT, "furnace", &[]);
     r.open(A, Menu::Furnace(AT));
     r.same();
-    // 打开以后才放进去，头一刻就是第 1 刻
-    r.put(AT, "furnace", &[(0, st("iron_ore", 1)), (1, st("coal", 1))]);
+    // 打开以后才放进去，头一刻就是第 1 刻。放进原来那个炉子里：换一个炉子界面就关了
+    let items = &mut r.g.lv.entities.get_mut(&AT).unwrap().items;
+    (items[0], items[1]) = (st("iron_ore", 1), st("coal", 1));
     for i in 1..=200 {
         r.tick();
         r.same();
@@ -1060,6 +1061,52 @@ fn 开着时换成别的容器() {
         assert_eq!((r.g.menu.menu, r.g.inv.carried, r.g.inv.items[0]), (None, None, st("diamond", 5)), "{name} 换成 {to}：关掉，东西回到背包");
         r.stays();
     }
+}
+
+/// 开着时拆掉又放一个同一种的：不是原来那个了，点了不算，界面关掉（`Container.stillValidBlockEntity` 比的是方块实体）。
+/// 只换方块状态的（炉子点着）还是原来那个。
+#[test]
+fn 开着时拆了又放同一种() {
+    let half = AT + IVec3::X;
+    for (name, menu, at) in [
+        ("furnace", Menu::Furnace(AT), AT),
+        ("hopper", Menu::Hopper(AT), AT),
+        ("chest", chest(AT), AT),
+        ("ender_chest", Menu::Ender(AT), AT),
+        ("chest", Menu::Chest(AT, Some(half)), half),
+        ("chest", Menu::Chest(AT, Some(half)), AT),
+    ] {
+        let mut r = Room::new(GameMode::Survival);
+        r.put(AT, name, &[]);
+        r.put(half, name, &[]);
+        r.open(A, menu);
+        r.tick();
+        assert_eq!(r.g.menu.menu, Some(menu), "前提：没换时一直开着，{name}");
+        r.g.inv.carried = st("diamond", 5);
+        let block = r.w.block(at.x, at.y, at.z);
+        edit(&mut r.w, &mut r.g.lv, |e| {
+            e.destroy(at, block, None, false);
+            e.set(at, block);
+        });
+        assert_eq!(r.w.block(at.x, at.y, at.z), block, "前提：又放上了一样的，{name}");
+        // 别人正好打开了新的（箱子的方块实体到打开时才建）
+        r.g.lv.entities.entry(at).or_default().viewers = 1;
+        press(&r, 0, 0, ContainerInput::Pickup);
+        r.pump();
+        assert_eq!(r.g.inv.carried, st("diamond", 5), "{name}：点了不算");
+        r.tick();
+        assert_eq!((r.g.menu.menu, r.g.inv.carried, r.g.inv.items[0]), (None, None, st("diamond", 5)), "{name}：关掉，东西回到背包");
+        assert_eq!(r.g.lv.entities[&at].viewers, 1, "{name}：关的不是新的那个");
+        r.stays();
+    }
+
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "furnace", &[]);
+    r.open(A, Menu::Furnace(AT));
+    let lit = world::blocks::reg().with(r.w.block(AT.x, AT.y, AT.z), "lit", "true");
+    edit(&mut r.w, &mut r.g.lv, |e| e.set(AT, lit));
+    r.tick();
+    assert_eq!(r.g.menu.menu, Some(Menu::Furnace(AT)), "点着了还开着");
 }
 
 /// 拖到一半箱子没了，格子少了 27 个：松手不算，东西还在手上。
