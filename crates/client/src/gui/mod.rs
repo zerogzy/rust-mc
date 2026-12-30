@@ -198,6 +198,8 @@ pub struct Gui {
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
+    /// 玩家的基础攻击速度（武器的提示框用）。
+    pub attack_speed: f64,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -294,6 +296,7 @@ impl Gui {
             page: None,
             shift: false,
             ctrl: false,
+            attack_speed: 4.0,
             screen: None,
             mouse: (0.0, 0.0),
             partial: 0.0,

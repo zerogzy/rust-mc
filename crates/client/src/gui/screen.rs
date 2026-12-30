@@ -1714,23 +1714,6 @@ pub enum SlotKey {
     Drop,
 }
 
-/// 模组护甲的「穿在头上时：+N 盔甲值」（`ItemStack.addAttributeTooltips`）：空一行、“穿在 X 时：”、蓝色的 +N（击退抗性 ×10）。
-fn armor_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
-    const GRAY: u32 = 0xFFAA_AAAA;
-    let Some(a) = world::reg().item_of(s.id).and_then(|i| i.armor) else { return };
-    let mods = [(a.defense as f64, "attribute.name.armor"), (a.toughness as f64, "attribute.name.armor_toughness"), (a.knockback_resistance as f64 * 10.0, "attribute.name.knockback_resistance")];
-    if mods.iter().all(|m| m.0 <= 0.0) {
-        return;
-    }
-    out.push((String::new(), GRAY));
-    out.push((gui.tr(&format!("item.modifiers.{}", ["feet", "legs", "chest", "head"][a.slot])), GRAY));
-    for (v, k) in mods.into_iter().filter(|m| m.0 > 0.0) {
-        let n = format!("{v:.2}");
-        let n = n.trim_end_matches('0').trim_end_matches('.');
-        out.push((gui.fill("attribute.modifier.plus.0", &[n, &gui.tr(k)]), 0xFF55_55FF));
-    }
-}
-
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
@@ -1771,7 +1754,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         let style = if text.starts_with("§o") { "§o" } else { "" };
         lines.extend(text[style.len()..].split('\n').map(|t| (format!("{style}{t}"), l.color)));
     }
-    for (text, color, italic) in sim::components::tooltip(s, &words) {
+    for (text, color, italic) in sim::components::tooltip(s, gui.attack_speed, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
@@ -1893,7 +1876,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         _ => {}
     }
-    armor_lines(gui, s, &mut lines);
     let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
     if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {
         let t = SlotTable::of(&hooks);

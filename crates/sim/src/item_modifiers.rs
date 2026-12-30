@@ -1,0 +1,246 @@
+//! 物品的属性修饰符写在提示框里的那几行：「在主手时：」「7 攻击伤害」（原版 26.3 `world/item/component/ItemAttributeModifiers`、
+//! `ItemStack.addAttributeTooltips`）。
+
+use crate::commands::full_id;
+use crate::commands::nbt::{Compound, Tag};
+use crate::components::get;
+use crate::item::Stack;
+use crate::mob::attributes::ModifierOperation;
+use world::blocks::Item;
+
+pub(crate) const KEY: &str = "minecraft:attribute_modifiers";
+const ATTACK_DAMAGE: &str = "minecraft:attack_damage";
+const ATTACK_SPEED: &str = "minecraft:attack_speed";
+/// 客户端玩家的基础攻击伤害（`Player.createAttributes`）。服务端改了也不告诉客户端，提示框一直用它。
+const BASE_DAMAGE: f64 = 1.0;
+
+/// `EquipmentSlotGroup.values()`。
+const GROUPS: [&str; 11] = ["any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body", "saddle"];
+
+const GRAY: u32 = 0xAAAAAA;
+const DARK_GREEN: u32 = 0x00AA00;
+const BLUE: u32 = 0x5555FF;
+const RED: u32 = 0xFF5555;
+
+/// 模组物品默认的修饰符，照它登记的武器、护甲数值写（`ToolMaterial` 的工具属性、`ArmorMaterial.createAttributes`）。
+/// 护甲数值全是 0 的是只占那一格的东西（护目镜），没有修饰符。
+pub(crate) fn of_item(item: &Item) -> Option<Tag> {
+    let one = |attribute: &str, id: &str, amount: f64, slot: &str| {
+        let word = |s: &str| Tag::String(s.to_string());
+        Tag::Compound(Compound::from([
+            ("type".to_string(), word(attribute)),
+            ("id".to_string(), word(id)),
+            ("amount".to_string(), Tag::Double(amount)),
+            ("operation".to_string(), word("add_value")),
+            ("slot".to_string(), word(slot)),
+        ]))
+    };
+    let mut out = Vec::new();
+    if let Some((damage, speed)) = item.weapon {
+        out.push(one(ATTACK_DAMAGE, "minecraft:base_attack_damage", damage as f64 - 1.0, "mainhand"));
+        out.push(one(ATTACK_SPEED, "minecraft:base_attack_speed", speed as f64 - 4.0, "mainhand"));
+    }
+    if let Some(a) = &item.armor
+        && [a.defense, a.toughness, a.knockback_resistance].iter().any(|v| *v > 0.0)
+        && let Some((slot, id)) = [("feet", "boots"), ("legs", "leggings"), ("chest", "chestplate"), ("head", "helmet")].get(a.slot)
+    {
+        let id = format!("minecraft:armor.{id}");
+        out.push(one("minecraft:armor", &id, a.defense as f64, slot));
+        out.push(one("minecraft:armor_toughness", &id, a.toughness as f64, slot));
+        if a.knockback_resistance > 0.0 {
+            out.push(one("minecraft:knockback_resistance", &id, a.knockback_resistance as f64, slot));
+        }
+    }
+    (!out.is_empty()).then_some(Tag::List(out))
+}
+
+/// 提示框里这一叠的修饰符那几行：(字, 颜色)。`base_speed` 是玩家的基础攻击速度。
+pub fn lines(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
+    match get(s, KEY) {
+        Some(Tag::List(all)) if shown(s) => rows(&all, base_speed, tr),
+        _ => Vec::new(),
+    }
+}
+
+fn rows(all: &[Tag], base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
+    let mut out = Vec::new();
+    for group in GROUPS {
+        let mut first = true;
+        for m in all.iter().filter_map(Tag::as_compound) {
+            let word = |k: &str| m.get(k).and_then(Tag::as_str);
+            let display = m.get("display").and_then(Tag::as_compound);
+            let kind = display.and_then(|d| d.get("type")).and_then(Tag::as_str).map(full_id);
+            if word("slot").unwrap_or("any") != group || kind.as_deref() == Some("minecraft:hidden") {
+                continue;
+            }
+            if std::mem::take(&mut first) {
+                out.push((String::new(), GRAY));
+                out.push((tr(&format!("item.modifiers.{group}"), &[]), GRAY));
+            }
+            if kind.as_deref() == Some("minecraft:override") {
+                if let Some(text) = display.and_then(|d| d.get("value")) {
+                    let (text, color) = crate::components::show(text, tr);
+                    out.push((text, color.unwrap_or(0xFFFFFF)));
+                }
+                continue;
+            }
+            let (Some(attribute), Some(amount), Some(op)) = (word("type"), m.get("amount").and_then(Tag::as_f64), word("operation").and_then(ModifierOperation::named)) else { continue };
+            out.extend(line(&full_id(attribute), &full_id(word("id").unwrap_or_default()), amount, op, base_speed, tr));
+        }
+    }
+    out
+}
+
+/// `TooltipDisplay.shows(ATTRIBUTE_MODIFIERS)`。
+fn shown(s: &Stack) -> bool {
+    let display = get(s, "minecraft:tooltip_display");
+    let Some(d) = display.as_ref().and_then(Tag::as_compound) else { return true };
+    let hidden = matches!(d.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| full_id(k) == KEY));
+    !hidden && d.get("hide_tooltip").is_none_or(|v| v.as_i64() == 0)
+}
+
+/// `ItemAttributeModifiers.Display.Default.apply`：武器自己的伤害、速度加上玩家的基础值，写深绿的总数；别的写加减多少。
+fn line(attribute: &str, id: &str, amount: f64, op: ModifierOperation, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String, u32)> {
+    let base = match id {
+        "minecraft:base_attack_damage" => Some(BASE_DAMAGE),
+        "minecraft:base_attack_speed" => Some(base_speed),
+        _ => None,
+    };
+    let amount = amount + base.unwrap_or(0.0);
+    let scale = match op {
+        ModifierOperation::AddValue if attribute == "minecraft:knockback_resistance" => 10.0,
+        ModifierOperation::AddValue => 1.0,
+        _ => 100.0,
+    };
+    let name = tr(&format!("attribute.name.{}", attribute.split_once(':').map_or(attribute, |a| a.1)), &[]);
+    let say = |kind: &str, v: f64| tr(&format!("attribute.modifier.{kind}.{}", op as u8), &[number(v * scale), name.clone()]);
+    if base.is_some() {
+        return Some((format!(" {}", say("equals", amount)), DARK_GREEN));
+    }
+    if amount == 0.0 {
+        return None;
+    }
+    Some(if amount > 0.0 { (say("plus", amount), color(attribute, true)) } else { (say("take", -amount), color(attribute, false)) })
+}
+
+/// `Attribute.Sentiment.getStyle`：好的变多是蓝的，变少是红的；坏的反过来；说不上好坏的是灰的。
+fn color(attribute: &str, more: bool) -> u32 {
+    match attribute {
+        "minecraft:gravity" | "minecraft:scale" | "minecraft:waypoint_transmit_range" | "minecraft:waypoint_receive_range" => GRAY,
+        "minecraft:burning_time" | "minecraft:fall_damage_multiplier" => if more { RED } else { BLUE },
+        _ => if more { BLUE } else { RED },
+    }
+}
+
+/// `new DecimalFormat("#.##")`：最多两位小数，末尾的 0 不写，正好一半的取偶数。
+fn number(v: f64) -> String {
+    let s = format!("{v:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::{Patch, patch_id};
+
+    fn words(k: &str, a: &[String]) -> String {
+        if a.is_empty() { k.to_string() } else { format!("{k}({})", a.join(", ")) }
+    }
+
+    fn stack(name: &str) -> Stack {
+        Stack::named(name, 1).unwrap_or_else(|| panic!("没有 {name}"))
+    }
+
+    fn of(s: &Stack) -> Vec<(String, u32)> {
+        lines(s, 4.0, &words)
+    }
+
+    /// 26.3 的这种物品默认的那几行。引擎没有的物品（下界合金的、盔甲）也查得到。
+    fn default(name: &str) -> Vec<(String, u32)> {
+        match crate::components::default_named(&format!("minecraft:{name}"), KEY) {
+            Some(Tag::List(all)) => rows(&all, 4.0, &words),
+            t => panic!("{name}：{t:?}"),
+        }
+    }
+
+    fn with(name: &str, key: &str, value: &str) -> Stack {
+        let v = crate::components::of_json(&serde_json::from_str(value).unwrap());
+        Stack { comps: patch_id(Patch::from([(key.to_string(), Some(v))])), ..stack(name) }
+    }
+
+    fn weapon(damage: &str, speed: &str) -> Vec<(String, u32)> {
+        vec![
+            (String::new(), GRAY),
+            ("item.modifiers.mainhand".into(), GRAY),
+            (format!(" attribute.modifier.equals.0({damage}, attribute.name.attack_damage)"), DARK_GREEN),
+            (format!(" attribute.modifier.equals.0({speed}, attribute.name.attack_speed)"), DARK_GREEN),
+        ]
+    }
+
+    /// 数值照 26.3 `Items.java`、`ToolMaterial.java` 算。
+    #[test]
+    fn tools_show_damage_and_speed() {
+        for (name, damage, speed) in [
+            ("wooden_sword", "4", "1.6"),
+            ("diamond_sword", "7", "1.6"),
+            ("netherite_axe", "10", "1"),
+            ("iron_axe", "9", "0.9"),
+            ("stone_pickaxe", "3", "1.2"),
+            ("iron_shovel", "4.5", "1"),
+            ("golden_hoe", "1", "1"),
+            ("diamond_hoe", "1", "4"),
+            ("netherite_hoe", "1", "4"),
+        ] {
+            assert_eq!(default(name), weapon(damage, speed), "{name}");
+        }
+        assert_eq!(of(&stack("diamond_sword")), weapon("7", "1.6"), "拿着的一叠也一样");
+        assert_eq!(of(&stack("stone")), []);
+        assert_eq!(lines(&stack("iron_sword"), 10.0, &words)[3], weapon("6", "7.6")[3], "改了玩家的基础攻击速度");
+    }
+
+    #[test]
+    fn armor_shows_its_slot() {
+        let plus = |n: &str, k: &str| (format!("attribute.modifier.plus.0({n}, attribute.name.{k})"), BLUE);
+        let head = |slot: &str| [(String::new(), GRAY), (format!("item.modifiers.{slot}"), GRAY)];
+        assert_eq!(default("iron_chestplate"), [&head("chest")[..], &[plus("6", "armor")]].concat());
+        let boots = [plus("3", "armor"), plus("3", "armor_toughness"), plus("1", "knockback_resistance")];
+        assert_eq!(default("netherite_boots"), [&head("feet")[..], &boots].concat());
+        assert_eq!(of(&stack("carved_pumpkin")), [], "只有不显示的修饰符，标题也不写");
+    }
+
+    #[test]
+    fn patches_and_hiding() {
+        let list = r#"[
+            {"type":"attack_damage","id":"rmc:a","amount":-0.125,"operation":"add_multiplied_base","slot":"offhand"},
+            {"type":"minecraft:burning_time","id":"rmc:b","amount":2,"operation":"add_value"},
+            {"type":"minecraft:scale","id":"rmc:c","amount":0.5,"operation":"add_multiplied_total"},
+            {"type":"minecraft:luck","id":"rmc:d","amount":0,"operation":"add_value","slot":"offhand"},
+            {"type":"minecraft:luck","id":"rmc:e","amount":1,"operation":"add_value","slot":"legs","display":{"type":"hidden"}},
+            {"type":"minecraft:luck","id":"rmc:f","amount":1,"operation":"add_value","slot":"head","display":{"type":"override","value":"own"}}
+        ]"#;
+        let want = [
+            ("", GRAY),
+            ("item.modifiers.any", GRAY),
+            ("attribute.modifier.plus.0(2, attribute.name.burning_time)", RED),
+            ("attribute.modifier.plus.2(50, attribute.name.scale)", GRAY),
+            ("", GRAY),
+            ("item.modifiers.offhand", GRAY),
+            ("attribute.modifier.take.1(12.5, attribute.name.attack_damage)", RED),
+            ("", GRAY),
+            ("item.modifiers.head", GRAY),
+            ("own", 0xFFFFFF),
+        ];
+        assert_eq!(of(&with("iron_sword", KEY, list)), want.map(|(s, c)| (s.to_string(), c)));
+        for hide in [r#"{"hide_tooltip":true}"#, r#"{"hidden_components":["attribute_modifiers"]}"#] {
+            assert_eq!(of(&with("iron_sword", "minecraft:tooltip_display", hide)), [], "{hide}");
+        }
+        assert_eq!(of(&with("iron_sword", "minecraft:tooltip_display", r#"{"hidden_components":["minecraft:lore"]}"#)).len(), 4);
+    }
+
+    #[test]
+    fn numbers_like_decimal_format() {
+        for (v, s) in [(1.5999999046325684, "1.6"), (0.5, "0.5"), (0.125, "0.12"), (0.375, "0.38"), (10.0, "10"), (100.0, "100")] {
+            assert_eq!(number(v), s);
+        }
+    }
+}

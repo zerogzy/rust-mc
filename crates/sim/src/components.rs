@@ -207,6 +207,12 @@ pub fn default_of(id: world::BlockId, key: &str) -> Option<Tag> {
         let sound = a.equip_sound.map(|s| ("equip_sound".to_string(), Tag::String(if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") })));
         return Some(Tag::Compound(std::iter::once(("slot".to_string(), Tag::String(slot.to_string()))).chain(sound).collect()));
     }
+    if key == crate::item_modifiers::KEY
+        && own.is_none()
+        && let Some(t) = crate::item_modifiers::of_item(item)
+    {
+        return Some(t);
+    }
     own.and_then(|c| c.get(key)).or_else(|| VANILLA.common.get(key)).cloned()
 }
 
@@ -356,13 +362,13 @@ pub fn of_stack(s: &Stack) -> Patch {
     p
 }
 
-/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`unbreakable`）：(字, 颜色, 斜不斜)。
-pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
+/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`attribute_modifiers`、`unbreakable`，按这个先后）：
+/// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度。
+pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
-    if s.comps == 0 {
-        return out;
-    }
-    if let Some(Tag::List(l)) = get(s, "minecraft:lore") {
+    if s.comps != 0
+        && let Some(Tag::List(l)) = get(s, "minecraft:lore")
+    {
         for t in &l {
             // ItemLore.LORE_STYLE：深紫斜体，自己写了的照自己的
             let upright = t.as_compound().and_then(|c| c.get("italic")).is_some_and(|v| v.as_i64() == 0);
@@ -370,6 +376,7 @@ pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String
             out.push((text, color.unwrap_or(0xAA00AA), !upright));
         }
     }
+    out.extend(crate::item_modifiers::lines(s, base_speed, tr).into_iter().map(|(text, color)| (text, color, false)));
     if entry(s.comps).is_some_and(|e| e.unbreakable) {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
     }
