@@ -1087,6 +1087,21 @@ fn furnace_and_hopper_keys() {
     assert_eq!(g.feedback("data get block 4 70 2 id"), ["commands.data.block.query(4, 70, 2, \"minecraft:hopper\")"]);
 }
 
+/// 能力 commands-entities / 方块的 NBT / 架子的 `align_items_to_bottom`（`ShelfBlockEntity`）：不写是 0b，改别的键时留着
+#[test]
+fn shelf_alignment_key() {
+    let mut g = CommandGame::new();
+    let at = IVec3::new(2, 70, 2);
+    assert_eq!(g.ok("setblock 2 70 2 oak_shelf{align_items_to_bottom:1b}"), 1);
+    assert_eq!(g.host.game.lv.entities[&at].data, [1, 0, 0, 0]);
+    assert_eq!(g.feedback("data get block 2 70 2 align_items_to_bottom"), block_query(CHEST, "1b"));
+    assert_eq!(g.ok(r#"data merge block 2 70 2 {Items:[{Slot:1b,id:"minecraft:stone",count:1}]}"#), 1);
+    assert_eq!(g.host.game.lv.entities[&at].data[0], 1);
+    assert_eq!(g.ok("data remove block 2 70 2 align_items_to_bottom"), 1);
+    assert_eq!(g.host.game.lv.entities[&at].data[0], 0);
+    assert_eq!(g.feedback("data get block 2 70 2 align_items_to_bottom"), block_query(CHEST, "0b"));
+}
+
 /// 数据包有表 `t:a`（掉 3 个石头），(2, 70, 2) 放着记了这张表、还没打开的箱子。
 fn loot_chest() -> CommandGame {
     let mut g = CommandGame::new();

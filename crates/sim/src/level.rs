@@ -207,7 +207,7 @@ pub fn kind(id: BlockId) -> Kind {
 pub struct BlockEntity {
     pub items: Vec<Slot>,
     /// 熔炉：剩余燃烧、这份燃料总共、烧了多久、要多久。漏斗：冷却。比较器：输出。营火：四格各烤了多久（总时长在 total）。
-    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
+    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。架子：东西贴着底边摆是 1（`align_items_to_bottom`）。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
     pub data: [u16; 4],
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,

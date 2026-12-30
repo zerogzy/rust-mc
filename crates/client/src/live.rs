@@ -194,7 +194,7 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
             }
             Kind::Shelf => {
                 let lit = l(c);
-                let low = reg().is(id, "align_items_to_bottom", "true");
+                let low = be.data[0] != 0;
                 for (i, s) in be.items.iter().enumerate() {
                     let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
                     // 按内容现拼的（旗帜的图案）
@@ -249,21 +249,36 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
 mod tests {
     use super::*;
 
+    /// 朝北的架子中间那格放一块石头，画出来的正中。
+    fn stone_on_shelf(data: [u16; 4]) -> Vec3 {
+        let shelf = reg().with(reg().default_of("oak_shelf").expect("有橡木架子"), "facing", "north");
+        let items = vec![None, sim::item::Stack::named("stone", 1), None];
+        let seen = BlockEntities::only(IVec3::ZERO, shelf, sim::level::BlockEntity { items, data, ..Default::default() });
+        let mut out = Verts::default();
+        let mut gui = Gui::new(None, None, "en_us");
+        emit(&mut out, &Level::new(0), &seen, &Default::default(), &[], &mut gui, |_| shelf, DVec3::ZERO, 1.0, |_, _, _| (15, 0));
+        assert_eq!(out.solid.len(), 36, "前提：只画了那块石头");
+        out.solid.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 36.0
+    }
+
     /// 架子上的东西按 `on_shelf` 摆（`ShelfRenderer`）。假模型的 `on_shelf` 往 z 挪 4，架子朝北，中间那格。
     #[test]
     fn shelf_uses_its_own_transform() {
         crate::testkit::in_child(concat!(module_path!(), "::shelf_uses_its_own_transform"), || {
             crate::testkit::install_item_visuals();
-            let shelf = reg().with(reg().default_of("oak_shelf").expect("有橡木架子"), "facing", "north");
-            let items = vec![None, sim::item::Stack::named("stone", 1), None];
-            let seen = BlockEntities::only(IVec3::ZERO, shelf, sim::level::BlockEntity { items, ..Default::default() });
-            let mut out = Verts::default();
-            let mut gui = Gui::new(None, None, "en_us");
-            emit(&mut out, &Level::new(0), &seen, &Default::default(), &[], &mut gui, |_| shelf, DVec3::ZERO, 1.0, |_, _, _| (15, 0));
-            assert_eq!(out.solid.len(), 36, "前提：只画了那块石头");
-            let mid = out.solid.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 36.0;
+            let mid = stone_on_shelf([0; 4]);
             // 离背板 0.25，再按 0.25 的大小挪 4/16
             assert!(mid.distance(Vec3::new(0.5, 0.5, 0.75 - 0.0625)) < 1e-4, "{mid}");
+        });
+    }
+
+    /// `align_items_to_bottom`：底边落在中线往下 0.25 的地方，石头高 0.25。
+    #[test]
+    fn shelf_aligns_items_to_the_bottom() {
+        crate::testkit::in_child(concat!(module_path!(), "::shelf_aligns_items_to_the_bottom"), || {
+            crate::testkit::install_item_visuals();
+            let mid = stone_on_shelf([1, 0, 0, 0]);
+            assert!(mid.distance(Vec3::new(0.5, 0.375, 0.75 - 0.0625)) < 1e-4, "{mid}");
         });
     }
 }

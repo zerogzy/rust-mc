@@ -156,6 +156,9 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         Kind::Hopper => {
             c.insert("TransferCooldown".into(), Tag::Int(be.data[0] as i32));
         }
+        Kind::Shelf => {
+            c.insert("align_items_to_bottom".into(), Tag::Byte((be.data[0] != 0) as i8));
+        }
         _ => {
             if let Some((save, _)) = own_nbt(id) {
                 save(be, &mut c);
@@ -238,6 +241,7 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
         }
         Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
+        Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_f64).is_some_and(|v| v != 0.0) as u16,
         _ => {
             if let Some((_, load)) = own_nbt(id) {
                 load(be, c);
