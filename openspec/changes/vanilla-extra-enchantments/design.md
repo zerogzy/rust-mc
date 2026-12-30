@@ -39,7 +39,7 @@
 | 端 | 有什么 | 检查 | 失败 |
 |---|---|---|---|
 | 服务端 | 数据包、jar 的 json | 读包时解析 | 写警告，当作没有 |
-| 客户端 | 服务端发的字节 | 解析同一个函数；条数、单条长度由包的编解码限制 | 这一条跳过，写日志 |
+| 客户端 | 服务端发的字节 | 解析同一个函数；单条长度由包的编解码限制，全部附魔的最高等级加起来最多 8192（原版没有上限，防坏的服务器把创造模式搜索页撑爆） | 这一条跳过，写日志；超过上限的，从那一条起不要 |
 
 ### D4 提示框
 
@@ -55,7 +55,7 @@
 
 ### D6 对照
 
-`loot_rolls.tsv` 是从原版 26.3 导出的，里面已经有带附魔的表；先查哪些行有附魔，不够的用 `tools/` 里现成的导出脚本补。读 jar 的测试归本机（`tools/ci/test.ps1` 的清单）；CI 上跑的用手写的小数据包。
+`loot_rolls.tsv` 是从原版 26.3 导出的，里面已经有带附魔的表；先查哪些行有附魔，不够的用 `tools/` 里现成的导出脚本补。读 jar 的测试只读原版 jar，找不到就失败，CI 上由脚本下载；另外用手写的小数据包各写一份。
 
 照着写的源文件：`world/item/enchantment/{Enchantment,EnchantmentHelper,ItemEnchantments}.java`、`world/item/ItemStack.java`（`addDetailsToTooltip`）、`world/item/CreativeModeTabs.java`（`generateEnchantmentBookTypes*`）、`server/commands/EnchantCommand.java`、`world/level/storage/loot/functions/{EnchantRandomly,EnchantWithLevels,SetEnchantments}Function.java`。
 
