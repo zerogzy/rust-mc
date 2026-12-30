@@ -37,6 +37,34 @@ pub struct Upstream {
     pub state_id: Option<i32>,
 }
 
+/// 创造模式的玩家凭空放的一叠，还没读：读了就登记名字、组件，登记了不释放，所以轮到他办、是创造模式才读。
+pub(crate) struct Creative {
+    /// 放进哪一格（负数是丢出去）；None 是鼠标上。
+    pub slot: Option<i16>,
+    pub item: ItemStack,
+}
+
+impl Creative {
+    pub fn of(p: &Received) -> Option<Creative> {
+        p.get::<ServerboundSetCreativeModeSlot>().map(|p| Creative { slot: Some(p.slot_num), item: p.item_stack.clone() })
+    }
+}
+
+/// 轮到这个人时办（`handleSetCreativeModeSlot`：不是创造模式的不理）。`may_drop` 问他能不能再丢。物品写得不对是错误，什么模式都断开；
+/// 不收的只检查，不登记。
+pub(crate) fn creative(c: Creative, may_drop: impl FnOnce() -> bool, game: &mut Game, w: &mut impl EditWorld, page: &mut Option<Page>, seen: &mut Seen) -> Result<(), CodecError> {
+    let dropping = c.slot.is_some_and(|n| n < 0) && !c.item.is_empty();
+    if game.player.mode != GameMode::Creative || dropping && !may_drop() {
+        return stack::check(&c.item);
+    }
+    let item = stack::read(&c.item)?.stack;
+    match c.slot {
+        Some(slot_num) => handle(Upstream { action: Action::SetCreativeModeSlot { slot_num, item }, state_id: None }, game, w, seen),
+        None => ui(UiAct::CreativeCarried(item), game, w, page, seen),
+    }
+    Ok(())
+}
+
 /// 有对应的包的写成包；没有的（老界面的……）返回 None。
 pub fn write(a: &Action, state_id: i32, lv: &Level) -> Option<AnyPacket> {
     let item = |s: &Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s, lv));
@@ -79,9 +107,9 @@ pub fn write(a: &Action, state_id: i32, lv: &Level) -> Option<AnyPacket> {
     })
 }
 
-/// 不是这一类的包返回 None；物品写得不对是错误，断开。
-pub fn read(p: &Received) -> Option<Result<Upstream, CodecError>> {
-    let plain = |action| Some(Ok(Upstream { action, state_id: None }));
+/// 不是这一类的包返回 None。带物品的在 [`Creative`]。
+pub fn read(p: &Received) -> Option<Upstream> {
+    let plain = |action| Some(Upstream { action, state_id: None });
     if let Some(p) = p.get::<ServerboundContainerClick>() {
         let input = match p.container_input {
             ContainerInput::Pickup => Input::Pickup,
@@ -93,7 +121,7 @@ pub fn read(p: &Received) -> Option<Result<Upstream, CodecError>> {
             ContainerInput::PickupAll => Input::PickupAll,
         };
         let action = Action::ContainerClick { container_id: p.container_id, slot_num: p.slot_num, button_num: p.button_num, input };
-        return Some(Ok(Upstream { action, state_id: Some(p.state_id) }));
+        return Some(Upstream { action, state_id: Some(p.state_id) });
     }
     if let Some(p) = p.get::<ServerboundContainerClose>() {
         return plain(Action::ContainerClose { container_id: p.container_id });
@@ -109,9 +137,6 @@ pub fn read(p: &Received) -> Option<Result<Upstream, CodecError>> {
     }
     if let Some(p) = p.get::<ServerboundContainerSlotStateChanged>() {
         return plain(Action::ContainerSlotStateChanged { slot_id: p.slot_id, container_id: p.container_id, new_state: p.new_state });
-    }
-    if let Some(p) = p.get::<ServerboundSetCreativeModeSlot>() {
-        return Some(stack::read(&p.item_stack).map(|r| Upstream { action: Action::SetCreativeModeSlot { slot_num: p.slot_num, item: r.stack }, state_id: None }));
     }
     if let Some(p) = p.get::<ServerboundSetCarriedItem>() {
         return plain(Action::SetCarriedItem { slot: p.slot });

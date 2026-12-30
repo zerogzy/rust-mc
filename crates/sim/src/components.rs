@@ -108,9 +108,24 @@ pub fn load(s: &str) -> u32 {
 /// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉；统一写法（[`save`]）超过 `max` 个 UTF-16 单位的也不收：
 /// 药水的效果短的写成长的，会长几倍，收下就发不出去了。不收的不占编号。
 pub fn try_load(s: &str, max: usize) -> Option<u32> {
+    accept(s, max).map(patch_id)
+}
+
+/// [`try_load`] 收不收，不登记。
+pub fn readable(s: &str, max: usize) -> bool {
+    accept(s, max).is_some()
+}
+
+fn accept(s: &str, max: usize) -> Option<Patch> {
     let (p, whole) = parse(s)?;
     let fits = s.len() <= max / 16 || write_text(&p).encode_utf16().count() <= max;
-    (whole && fits).then(|| patch_id(p))
+    (whole && fits).then_some(p)
+}
+
+/// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_registered(s: &str) -> bool {
+    let p = parse(s).expect("补丁写得不对").0;
+    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.iter().any(|e| e.patch == p)
 }
 
 /// 补丁，和是不是每一个组件都读懂了。
