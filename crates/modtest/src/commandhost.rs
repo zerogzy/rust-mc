@@ -59,22 +59,27 @@ impl Default for CommandGame {
 
 impl CommandGame {
     pub fn new() -> Self {
+        Self::with_mods(&[], None)
+    }
+
+    /// 同 [`Self::new`]，装着这些模组（物品、方块要先用 `install_test_mods_with` 登记）；给了官方 jar 的从里面读数据。
+    pub fn with_mods(mods: &[&sim::hooks::ModDef], jar: Option<&std::path::Path>) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let datapacks = std::env::temp_dir().join(format!("rmc-test-datapacks-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&datapacks).expect("建不了临时目录");
         let rules = RulesDir::new();
-        let game = Game::new(&[], rules.path()).expect("建不了测试世界");
-        let commands = Commands::new(Some(datapacks.clone()), &game.hooks);
+        let game = Game::new(mods, rules.path()).expect("建不了测试世界");
+        let commands = match jar {
+            None => Commands::new(Some(datapacks.clone()), &game.hooks),
+            Some(j) => Commands::with_packs(Packs::open(Some(datapacks.clone()), None).with_jar(Some(j.to_path_buf())), &game.hooks),
+        };
         let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None, debug: datapacks.with_extension("debug"), more_usage: Vec::new() };
         Self { commands, host, datapacks, _rules: rules }
     }
 
     /// 同 [`Self::new`]，原版的战利品表、谓词从官方 jar 里读。
     pub fn with_jar(jar: &std::path::Path) -> Self {
-        let mut g = Self::new();
-        let packs = Packs::open(Some(g.datapacks.clone()), None).with_jar(Some(jar.to_path_buf()));
-        g.commands = Commands::with_packs(packs, &g.host.game.hooks);
-        g
+        Self::with_mods(&[], Some(jar))
     }
 
     /// 同 [`Self::new`]，用专用服务器的命令树。
@@ -188,6 +193,11 @@ impl CommandGame {
         std::fs::write(file, content).expect("写不了文件");
     }
 
+    /// 从数据包 `test` 里删掉一个文件。
+    pub fn remove(&self, path: &str) {
+        std::fs::remove_file(self.datapacks.join("test").join(path)).expect("删不掉文件");
+    }
+
     /// 写一个函数：`id` 是 `命名空间:路径`。
     pub fn write_function(&self, id: &str, lines: &str) {
         let (ns, path) = id.split_once(':').expect("要写命名空间");
@@ -196,6 +206,12 @@ impl CommandGame {
 
     pub fn reload(&mut self) {
         self.commands.reload(&self.host.game.hooks);
+    }
+
+    /// 重开世界时那样从头读数据包：附魔的定义只在这时候读。命令引擎的别的数据都是新的，世界不动。
+    pub fn reopen(&mut self) {
+        let jar = self.commands.packs().jar().map(std::path::Path::to_path_buf);
+        self.commands = Commands::with_packs(Packs::open(Some(self.datapacks.clone()), None).with_jar(jar), &self.host.game.hooks);
     }
 
     /// 走 `n` 刻：每刻先跑命令引擎的，再更新世界。照 `MinecraftServer.tickServer`：刻速先走一步，冻结着（`tick freeze`）

@@ -143,3 +143,47 @@ fn 鸡笼界面() {
         assert_eq!(texts.len(), 3, "三个格子的名字：{texts:?}");
     });
 }
+
+/// 点一下面前的方块；`w` 是临时世界。
+fn click(g: &mut ::game::Game, w: &mut Flat, pos: IVec3) {
+    let point = pos.as_dvec3() + DVec3::new(0.5, 0.5, 0.0);
+    g.act(Action::UseItemOn { hit: BlockHit { pos, normal: IVec3::NEG_Z, point, inside: false } }, w);
+}
+
+// vanilla-extra-potions / 装水和倒水：两个模组都装着时，水瓶是装着水的 `potion`，农夫琐事2 的配方和放着的桶都认它
+#[test]
+fn 原版水瓶当水瓶用() {
+    let vanilla = modlist::ALL.iter().copied().find(|m| m.id == "vanilla_extra").expect("模组列表里应有它");
+    with_mods(concat!(module_path!(), "::原版水瓶当水瓶用"), &[&farmers_dislikes::MOD, vanilla], || {
+        let mut jars = modjar::Jars::empty();
+        jars.add_bundled(ID, farmers_dislikes::RESOURCES);
+        modjar::install(jars).expect("装得上");
+        let water = modapi::water_bottle().expect("有水瓶");
+        assert_eq!(water.name(), "potion", "前提：给的是原版的水瓶");
+        let craft = |bottle: Stack| {
+            let mut grid = [None; 9];
+            (grid[0], grid[4]) = (Stack::named("sugar", 1), Some(bottle));
+            sim::rules::rules().craft(&grid, 3)
+        };
+        assert_eq!(craft(water).map(|s| s.name()), Some(own("sugar_syrup").as_str()));
+        let other = modapi::Potion::parse("minecraft:awkward").expect("有粗制的药水").stack(water.id, 1);
+        assert_eq!(craft(other), None, "别的药水不行");
+
+        // 放着的水桶（两份）：舀一瓶，再倒回去
+        let pos = IVec3::new(0, 64, 2);
+        let reg = world::blocks::reg();
+        let empty = reg.default_of(&own("placed_bucket")).expect("有放着的桶");
+        let bucket = |n: &str| reg.with(reg.with(empty, "content", "water"), "level", n);
+        assert_ne!(bucket("1"), bucket("2"), "前提：分得出几份");
+        let mut w = Flat([(pos.to_array(), bucket("2"))].into_iter().collect());
+        let mut g = ::game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        g.inv.items = [None; 36];
+        g.inv.items[0] = Stack::named("glass_bottle", 1);
+        click(&mut g, &mut w, pos);
+        assert_eq!(g.inv.items[0], Some(water), "舀出来的是原版的水瓶");
+        assert_eq!(w.0[&pos.to_array()], bucket("1"));
+        click(&mut g, &mut w, pos);
+        assert_eq!(g.inv.items[0], Stack::named("glass_bottle", 1), "倒回去");
+        assert_eq!(w.0[&pos.to_array()], bucket("2"));
+    });
+}

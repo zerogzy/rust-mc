@@ -160,7 +160,7 @@ impl App {
         self.window_event(el, WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta: MouseScrollDelta::LineDelta(0.0, lines), phase: TouchPhase::Moved });
     }
 
-    fn point_at(&mut self, el: &Quit, x: f32, y: f32) {
+    pub(crate) fn point_at(&mut self, el: &Quit, x: f32, y: f32) {
         let k = self.gui.as_ref().map_or(1.0, |g| g.scale as f64);
         self.window_event(el, WindowEvent::CursorMoved { device_id: DeviceId::dummy(), position: winit::dpi::PhysicalPosition::new(x as f64 * k, y as f64 * k) });
     }

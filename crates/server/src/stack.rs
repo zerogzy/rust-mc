@@ -125,7 +125,7 @@ fn put(out: &mut ItemStack, name: Identifier, f: impl FnOnce(&mut FriendlyByteBu
     let mut o = FriendlyByteBuf::new();
     match f(&mut o) {
         Ok(()) => out.components.push((name, o.into_vec().into())),
-        Err(e) => world::log::warn(format!("物品的 {name} 写不成包：{}", e.0)),
+        Err(e) => world::log::warn_once(format!("物品的 {name} 写不成包：{}", e.0)),
     }
 }
 
@@ -249,8 +249,8 @@ fn one(i: &ItemStack, mut extra: Option<Extra>, keep: bool) -> Result<Stack, Cod
             }
             x if x == n.patch => {
                 let text = r.read_str(MAX_TEXT)?;
-                let id = if keep { components::try_load(text) } else { components::readable(text).then_some(0) };
-                s.comps = id.ok_or_else(|| bad("组件补丁读不懂"))?;
+                let id = if keep { components::try_load(text, MAX_TEXT) } else { components::readable(text, MAX_TEXT).then_some(0) };
+                s.comps = id.ok_or_else(|| bad("组件补丁读不懂，或者太长"))?;
             }
             x if x == n.firework && kind == TagKind::Firework => {
                 let f = read_firework(r)?;
@@ -388,6 +388,19 @@ mod tests {
                 assert!(read(&i).is_err(), "{} 的 {}", s.name(), i.components[k].0);
             }
         }
+    }
+
+    // 物品包在查权限之前就读，谁都发得出来
+    #[test]
+    fn 附魔的名字太长只是读不出来() {
+        let of = |id: &str| {
+            let mut i = ItemStack::new(reg().item_id(named("iron_sword").id).unwrap(), 1);
+            put(&mut i, NAMES.patch, |o| o.write_utf_max(&format!(r#"{{"minecraft:enchantments":{{"{id}":1}}}}"#), MAX_TEXT));
+            assert_eq!(i.components.len(), 1, "前提：写进去了");
+            read(&i)
+        };
+        assert!(of("minecraft:sharpness").is_ok());
+        assert!(of(&format!("{}:x", "a".repeat(70_000))).is_err());
     }
 
     #[test]

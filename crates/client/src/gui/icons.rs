@@ -156,12 +156,9 @@ impl Icons {
         if !look.flat.is_empty() {
             for &(layer, tint) in &look.flat {
                 let Some(t) = self.texture(layer) else { continue };
-                // 记号色换成这件东西自己的颜色
-                let tint = match p.colors {
-                    Some([c, _]) if tint & 0xFF_FFFF == world::visual::MAIN_MARK => (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16,
-                    _ => tint,
-                };
-                let c = [tint & 255, tint >> 8 & 255, tint >> 16 & 255].map(|v| v as f32 / 255.0);
+                // 记号色换成这件东西自己的颜色，和拿在手里的一样换
+                let tint = if p.spice.is_empty() { tint } else { blockitem::marked_tint(tint, &p.spice) };
+                let c = blockitem::recolor_tint(tint, p.colors);
                 let v = |x: f32, y: f32| V { x: x * sf, y: y * sf, z: 0.0, u: x, v: y, c };
                 cv.quad(&t, [v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)], true);
             }
@@ -203,5 +200,26 @@ impl Icons {
             cv.quad(t, *vs, true);
         }
         cv.px
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use world::visual::{ACCENT_MARK, ItemLook, MAIN_MARK, TINT_MARK};
+
+    /// 平面图标的每一层都换记号色：第 0、1 层用 `colors`，再往后用 `spice`；不是记号的照旧。
+    #[test]
+    fn flat_icons_recolour_every_layer() {
+        let icons = Icons { layers: Arc::new(vec![vec![255; 16 * 16 * 4]]), ..Icons::default() };
+        let pixel = |tint: u32| {
+            let look = Box::leak(Box::new(ItemLook { flat: vec![(0, tint)], ..ItemLook::default() }));
+            let p = blockitem::Paint { look, colors: Some([0x33_EBFF, 0xFF_FFFF]), fluids: Vec::new(), shown: Vec::new(), spice: vec![0xFF_FFFF, 0xFF_FFFF, 0x12_3456], own: Vec::new() };
+            icons.render_look(&p, 16)[..4].to_vec()
+        };
+        assert_eq!(pixel(MAIN_MARK), [0x33, 0xEB, 0xFF, 255], "药水的颜色");
+        assert_eq!(pixel(ACCENT_MARK), [255; 4], "瓶身不染");
+        assert_eq!(pixel(TINT_MARK + 2 * 0x01_0001), [0x12, 0x34, 0x56, 255]);
+        assert_eq!(pixel(0x56_3412), [0x12, 0x34, 0x56, 255], "0xBBGGRR");
     }
 }

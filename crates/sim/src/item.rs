@@ -117,8 +117,23 @@ pub fn max_stack(id: BlockId) -> u8 {
     reg().item_of(id).map_or(64, |i| i.max_stack)
 }
 
-/// 农夫琐事2 的水瓶：原版的药水还没有，装着那个模组时从水里装瓶、家具的水箱、酒馆的摇酒壶都用它。
+/// 农夫琐事2 的水瓶：没装原版扩展模组（没有药水）时代替原版的水瓶。用 [`water_bottle`]、[`is_water_bottle`]，不直接比名字。
 pub const WATER_BOTTLE: &str = "farmers_dislikes:water_bottle";
+
+/// 一瓶水：有药水时是原版的水瓶（装着 `minecraft:water` 的 `potion`），没有时是农夫琐事2 的；都没有是空。
+pub fn water_bottle() -> Slot {
+    use crate::alchemy::Potion;
+    match (Potion::parse("minecraft:water"), reg().item("potion")) {
+        (Some(water), Some(item)) => Some(water.stack(item, 1)),
+        _ => Stack::named(WATER_BOTTLE, 1),
+    }
+}
+
+/// 这一叠是不是水瓶，两种都认。
+pub fn is_water_bottle(s: &Stack) -> bool {
+    let vanilla = || crate::alchemy::PotionContents::of(s).is_some_and(|c| c.is("minecraft:water"));
+    s.name() == WATER_BOTTLE || s.name() == "potion" && vanilla()
+}
 
 pub fn name(id: BlockId) -> &'static str {
     reg().item_of(id).map_or("", |i| i.name)

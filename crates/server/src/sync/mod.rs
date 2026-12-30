@@ -10,6 +10,7 @@ pub mod chunk;
 pub mod commands;
 pub mod dialog;
 pub mod display;
+pub mod enchantment;
 pub mod entity;
 pub mod far;
 pub mod flight;
@@ -35,6 +36,13 @@ use sim::commands::Thing;
 use sim::level::Level;
 use sim::mob::{Mob, Shot};
 use sim::player::Player;
+use std::sync::Arc;
+
+/// 专用服务器配置阶段给的：本机的方块、物品，加上世界里读出来的对话框和附魔。
+pub fn registries(engine: &sim::commands::Commands) -> Arc<protocol::RegistryAccess> {
+    let all = (*protocol::content::registries()).clone();
+    Arc::new(all.with(dialog::registry(engine.dialogs())).with(enchantment::registry(engine.enchantments())))
+}
 
 /// 一个玩家那边现在是什么样子：由发给他的包推出来，和 `Game` 比就知道这一刻要发什么。
 #[derive(Default)]
@@ -48,6 +56,7 @@ pub struct Seen {
     pub scoreboard: scoreboard::Seen,
     pub display: display::Seen,
     pub dialog: dialog::Seen,
+    pub enchantment: enchantment::Seen,
     pub camera: camera::Seen,
     pub waypoint: waypoint::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
@@ -77,6 +86,7 @@ impl Seen {
     /// 排在实体前面的。收的人是 `game.id`：有几个人时要先换上来（`Game::as_player`）。`ticked` = 刚走完一刻（不是两刻之间补发）。
     pub fn send_first(&mut self, game: &mut Game, to: &ConnectionHandle, ticked: bool) {
         self.dialog.send(game, to);
+        self.enchantment.send(game, to);
         if ticked {
             self.level.tick();
         }
