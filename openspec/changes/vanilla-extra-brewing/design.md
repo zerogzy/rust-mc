@@ -32,7 +32,7 @@
 ## D4 菜单
 
 - 格子的 `may_place`、`can_place_item`、`quick_move`、`max` 现在拿到的是只有编号的物品（`Stack::new(id, 1)`），看不到药水内容。点击、拖动、Shift 点击、数字键全改成给真的那一个。瓶子格收 `isPotionInput`：标签里的四种和配方输入里的物品；材料格收配方的材料；燃料格收燃料。
-- `MenuSlot::on_take(fn(&mut TakeCtx, &Stack))`（`Slot.onTake`）：玩家从这一格拿走东西以后调，左键、右键、数字键、Shift、Q、双击收集都算；漏斗不算。酿造台用它触发 `brewed_potion`。
+- `MenuSlot::on_take(fn(&mut Level, &Stack))`（`Slot.onTake`）：玩家从这一格拿走东西以后调，左键、右键、数字键、Shift、Q、双击收集都算；漏斗不算。酿造台用它触发 `brewed_potion`。
 - `MoveTo::then_stop()`：这一段搬动了就结束，不再搬剩下的。原版 `quickMoveStack` 对烈焰粉搬进燃料格以后返回 `EMPTY`，剩下的留在物品栏，不接着往材料格放。
 - 数字键、拖动这几条路 `fix/container-clicks`（零碎小修）正在改，它先合；本变更在它上面改。
 
