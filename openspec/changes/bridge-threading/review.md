@@ -57,6 +57,25 @@ NeoForge 26.3（`4dfee609`）的 `gradle.properties` 写的是 FML 12.0.17。从
 
 第一轮 25 处，17 处有测试发现，8 处没有：网络线程交的任务、启动阶段排的任务算在谁头上，补跑的刻的 `ServerPre`、`LevelPre`，冻结着的刻的 `LevelPre`，打开世界时刻数清零，没人听的事件不进 JVM，监听的优先级。都补了测试。对照意见改的那些另做一轮，和这 8 处一起验。
 
+## 第 6 组的变异检查（6.3）
+
+在 CI 上跑整个 `jvmbridge` 的测试，一次改一处。分锁以后各边一份的：
+
+| 去掉什么 | 有没有测试失败 |
+| --- | --- |
+| 画生物时服务端正在碰它，不等 | `a_busy_mob_is_drawn_as_it_was` |
+| 客户端有自己的菜单 | `the_client_has_its_own_menu` |
+| 客户端预测里改了方块实体，不写回引擎 | 原来没有，补 `a_predicted_change_to_a_block_entity_is_not_written_back` |
+| 两把锁（退回一把） | `a_slow_server_callback_does_not_hold_up_the_client` 等 3 个失败，还有几个卡住，跑不完 |
+| 服务端正在建的生物，客户端不等 | 原来没有，补 `a_mob_being_built_is_not_drawn_yet` |
+| 画的时候渲染器读服务端的世界，当场报错、不等 | 原来没有，补 `a_renderer_reading_the_world_does_not_wait_for_the_server` |
+
+网络包和每刻事件的 12 处也重跑了一遍，11 处有测试失败。「客户端晚到的回话不进下一次的世界」没有，补了 `a_late_client_reply_stays_out_of_the_next_world`。
+
+这个测试在没有变异的代码上也失败，查出一个真的错：人走没走，要到那一边下一次回调时才知道，那时下一次的世界可能已经开了，回话就发给了它的服务端。改成客户端也看收到包时开着的是哪一次的世界（`23c54ba11`）。
+
+教训：头两遍跑 s5、s6 时都写着「有测试失败」，失败的是不相干的测试（没有变异也失败的，和机器慢了用 4 刻的 `a_background_thread_reads_a_block`）。看变异的结果要看失败的是不是守着那一处的测试，并且它在没有变异时是过的。
+
 ## 静态量哪边碰（6.1）
 
 客户端线程进 Java 的入口：右键和放方块的预测（`use`、`placement`、`placedBy`、`updateShape`、`itemInteract`）、物品提示、菜单和界面、画模型、发往客户端的包、客户端的任务。别的都只有服务端线程进。启动时写好、之后只读的不用管：两条线程都在那以后才起。
