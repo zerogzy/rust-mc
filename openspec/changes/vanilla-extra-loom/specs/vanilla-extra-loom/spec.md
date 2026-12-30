@@ -46,7 +46,7 @@
 
 ### Requirement: 织布机的界面
 
-界面 SHALL 照 26.3 `LoomScreen` 画：三个空格子的底图、4×4 的图案按钮、滚动条、右边的预览、满 6 层时的红叉。点图案 SHALL 放 `ui.loom.select_pattern`。
+界面 SHALL 照 26.3 `LoomScreen` 画：三个空格子的底图、4×4 的图案按钮、滚动条、右边的预览、满 6 层时盖在结果格上的 `error` 贴图（26.3 的 jar 里全透明，看不见）。点图案 SHALL 放 `ui.loom.select_pattern`。
 
 #### Scenario: 画面
 
