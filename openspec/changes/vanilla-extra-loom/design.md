@@ -43,3 +43,4 @@
 
 26.3 `canTakeItemForPickAll` 默认是真的，`LoomMenu` 没改，所以双击收拢也从结果格拿：来回两遍，每遍最多一份，走 `onTake`。`MenuType` 加 `pickup_all_result`，只有织布机开。
 双击的那一格还有东西、又拿得出来时什么也不做，结果格也一样。引擎原来放过了结果格，改掉以后所有界面都照原版。
+客户端松开鼠标时先问这一格算不算双击（`canTakeItemForPickAll(EMPTY, slot)`，这里是 `Container::double_clicks`）：不算的照平常再点一下，所以飞快地连点合成的结果格，每一下都拿一份。
