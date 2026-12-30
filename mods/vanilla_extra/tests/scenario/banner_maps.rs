@@ -184,6 +184,35 @@ fn mark_goes_while_someone_far_away_holds_a_copy() {
     assert_eq!(marks(&g, map), [], "每个拿着图的人 16 刻都画完一整轮");
 }
 
+// vanilla-extra-banners / 地图上的旗帜 / 旗帜没了：世界冻结着（`tick freeze`），或者加速到每刻多走一刻世界（`tick rate 40`）
+#[test]
+fn mark_goes_whatever_the_world_tick_does() {
+    for frozen in [true, false] {
+        let (mut g, mut w) = game(GameMode::Creative);
+        let map = new_map(&mut g, 0.5, 0.5, 0);
+        // 挨着的两列，一单一双
+        let spots = [SPOT, SPOT + IVec3::X];
+        for (pos, color) in spots.into_iter().zip(["red", "blue"]) {
+            stand(&mut g, &mut w, pos, named(color, ""));
+            click(&mut g, &mut w, map, pos);
+        }
+        assert_eq!(marks(&g, map).len(), 2, "前提：两个标记");
+        for pos in spots {
+            w.0.insert(pos.to_array(), AIR);
+        }
+        g.lv.tick.set_frozen(frozen);
+        for _ in 0..16 {
+            let was = g.lv.time;
+            g.tick_all(&mut w, &mut [] as &mut [(u32, game::NoHost)]);
+            if !frozen {
+                g.world_only_tick(&mut w);
+            }
+            assert_eq!(g.lv.time - was, if frozen { 0 } else { 2 }, "前提：世界走了几刻");
+        }
+        assert_eq!(marks(&g, map), [], "16 刻画完一整轮，冻结 {frozen}");
+    }
+}
+
 // vanilla-extra-banners / 地图上的旗帜 / 图外的
 #[test]
 fn banners_past_63_pixels_are_ignored() {

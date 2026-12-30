@@ -689,7 +689,8 @@ impl Game {
         for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
                 let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
-                m.at_tick(self.lv.time);
+                // 不用世界时间：冻结时它不走，加速时一刻走几下，总有几列轮不到
+                m.at_tick(self.ticks);
                 m.update(&sight, self.player.pos);
                 m.check_banners(&sight, self.player.pos, |p| sim::map::MapBanner::from_world(p, w.block(p.x, p.y, p.z), entities.get(&p)));
             }
