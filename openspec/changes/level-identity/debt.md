@@ -4,6 +4,7 @@
 - `level-set`：电脑的目录用的是第一个用到电脑的世界的 `save_dir`（`host.rs` 的 `Store::machines`）。每个世界的 `save_dir` 都要是服务器那一个，不能是维度自己的目录，也不能空着（空着是临时目录，关掉就删）。
 - `level-set`：世界停走或卸载时，那里的电脑要关掉：过时卸载、拿走 `Machines::waiting` 里的事和声音都等它自己的世界走刻，不走就一直留着，声音越积越多。
 - `level-set`：新建的 `Mobs` 在第一次 `Level::brief_mobs` 之前当自己在主世界，加载世界时就要抄一次。
+- `level-set`：没有玩家的世界里，生物的事件给出的时间和天气还是上一次有玩家时的（`Mobs::tick_all` 有玩家才抄）；`brief_mobs` 手里有 `Level`，可以整份抄过去。
 - `level-set`：客户端手里那份 `Level`（`crates/client/src/session.rs`）一直当成主世界，`login`、`respawn` 里的维度没有记下来（换维度的部分在 `level-switch`）。
 - `level-mods`：FTB 的传送点、家、`/back` 都只记坐标（`TeleportPos` 没有维度），传送点现在各个世界共用，在下界设的到主世界会去同样坐标的地方。
 - `level-mods`：`systemdevice` 给 Lua 的维度写死主世界（`computer/src/machine.rs`），要把维度传给电脑线程。
