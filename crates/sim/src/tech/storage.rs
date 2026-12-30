@@ -28,7 +28,7 @@ impl Edits<'_> {
     }
 
     pub(crate) fn silo_tick(&mut self, m: IVec3, id: BlockId) {
-        let Some(ident) = self.lv.entities.get(&m).and_then(|b| b.items.first().copied().flatten()) else { return };
+        let Some(ident) = self.lv.entities.get(&m).and_then(|b| b.items.first().cloned().flatten()) else { return };
         if self.tech(m).v[0] <= 0 || self.lv.time % 8 != 0 || !self.mb_rs_enabled(m, id, Mb::Silo.rs_ports()) {
             return;
         }
@@ -49,9 +49,9 @@ impl Edits<'_> {
     /// InventoryHandler.insertItem（第 0 格）：同样的东西才收，收到满为止。返回没收下的。
     pub fn silo_insert(&mut self, m: IVec3, s: Stack) -> Slot {
         let n = self.tech(m).v[0];
-        let ident = self.lv.entities.get(&m).and_then(|b| b.items.first().copied().flatten());
+        let ident = self.lv.entities.get(&m).and_then(|b| b.items.first().cloned().flatten());
         let space = SILO_MAX - n;
-        if space < 1 || ident.is_some_and(|i| !i.same(&s)) {
+        if space < 1 || ident.clone().is_some_and(|i| !i.same(&s)) {
             return Some(s);
         }
         let took = space.min(s.count as i32);
@@ -59,7 +59,7 @@ impl Edits<'_> {
         if ident.is_none() {
             let be = self.entity(m);
             be.items.resize(be.items.len().max(1), None);
-            be.items[0] = Some(Stack { count: 1, ..s });
+            be.items[0] = Some(Stack { count: 1, ..s.clone() });
         }
         self.lv.mark(m);
         s.with(s.count - took as u8)
@@ -68,7 +68,7 @@ impl Edits<'_> {
     /// InventoryHandler.extractItem（第 1 格）：最多一组。`take` = false 只看看。
     pub(crate) fn silo_extract(&mut self, m: IVec3, amount: i32, take: bool) -> Slot {
         let n = self.tech(m).v[0];
-        let ident = self.lv.entities.get(&m).and_then(|b| b.items.first().copied().flatten())?;
+        let ident = self.lv.entities.get(&m).and_then(|b| b.items.first().cloned().flatten())?;
         if n < 1 || amount < 1 {
             return None;
         }
@@ -87,9 +87,9 @@ impl Edits<'_> {
     /// dropExtraItems：整组整组地掉，再掉零头。
     pub(crate) fn silo_spill(&self, m: IVec3) -> Vec<Stack> {
         let Some(be) = self.lv.entities.get(&m) else { return Vec::new() };
-        let (Some(ident), Some(t)) = (be.items.first().copied().flatten(), be.tech.as_ref()) else { return Vec::new() };
+        let (Some(ident), Some(t)) = (be.items.first().cloned().flatten(), be.tech.as_ref()) else { return Vec::new() };
         let max = ident.max() as i32;
-        let mut out = vec![Stack { count: ident.max(), ..ident }; (t.v[0] / max).max(0) as usize];
+        let mut out = vec![Stack { count: ident.max(), ..ident.clone() }; (t.v[0] / max).max(0) as usize];
         if t.v[0] % max > 0 {
             out.push(Stack { count: (t.v[0] % max) as u8, ..ident });
         }

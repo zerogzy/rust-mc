@@ -362,6 +362,10 @@ fn fill(m: &Arc<Mutex<Mixer>>, data: &mut [f32], channels: usize, out_rate: u32)
         if v.hushed {
             return true;
         }
+        // 模组能给出不是数的音量、音调、位置：放了会让整个输出都变成 NaN，还永远放不完
+        if !v.p.volume.is_finite() || !v.p.pitch.is_finite() || v.p.pos.is_some_and(|p| !p.is_finite()) {
+            return false;
+        }
         let (mut gl, mut gr) = (v.p.volume, v.p.volume);
         if let Some(pos) = v.p.pos {
             let d = pos - listener;

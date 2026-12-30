@@ -16,7 +16,7 @@ use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use sim::components;
 use sim::gamerules::Rule;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::item_use::{GRAY, HoverLine, HoverString, hover_text};
 use sim::level::{BlockEntity, Level};
 use sim::player::GameMode;
@@ -120,7 +120,7 @@ fn banner(color: &str, n: usize, count: u8) -> Stack {
 
 /// 叫"家"的白旗，两层：红色苦力怕、黑色边框。
 fn home() -> Stack {
-    Stack { title: title_id("家"), ..banner("white", 2, 1) }
+    Stack { title: Name::new("家"), ..banner("white", 2, 1) }
 }
 
 /// 名字和两层都和 [`home`] 一样，组件照原版的写法比。
@@ -175,7 +175,7 @@ fn dig(g: &mut Game, w: &mut Flat) -> Stack {
     // 掉落物最迟下一刻出现
     tick(g, w);
     let [drop] = &g.drops.list[..] else { panic!("应正好掉一件，有 {} 件", g.drops.list.len()) };
-    drop.stack
+    drop.stack.clone()
 }
 
 /// 生存模式，把 `held` 贴在 [`SPOT`] 后面的墙上，变成 `placed`，再挖掉，得到掉的那件。
@@ -248,8 +248,8 @@ fn picked_banner_keeps_its_lore() {
     let (mut g, mut w) = put_lore(GameMode::Creative);
     g.inv = Default::default();
     g.act(Action::PickItemFromBlock { pos: SPOT }, &mut w);
-    let got: Vec<Stack> = g.inv.items.iter().flatten().copied().collect();
-    let [s] = got[..] else { panic!("应正好取到一叠：{got:?}") };
+    let got: Vec<Stack> = g.inv.items.iter().flatten().cloned().collect();
+    let [s] = &got[..] else { panic!("应正好取到一叠：{got:?}") };
     assert_home(&s);
     assert_lore(&s);
 }
@@ -262,10 +262,10 @@ fn picking_does_not_settle_for_a_blank_banner() {
     for slot in [0, 3, 12] {
         let (mut g, mut w) = put_home(GameMode::Creative);
         g.inv = Default::default();
-        g.inv.items[slot] = Some(blank);
+        g.inv.items[slot] = Some(blank.clone());
         g.act(Action::PickItemFromBlock { pos: SPOT }, &mut w);
-        assert_home(&g.inv.items[g.inv.selected].expect("手里应有东西"));
-        assert_eq!(g.inv.items[slot], Some(blank), "空白的还在第 {slot} 格");
+        assert_home(&g.inv.items[g.inv.selected].clone().expect("手里应有东西"));
+        assert_eq!(g.inv.items[slot], Some(blank.clone()), "空白的还在第 {slot} 格");
         assert_eq!(g.inv.items.iter().flatten().count(), 2, "只多了一面");
     }
 }
@@ -311,8 +311,8 @@ fn wall_banner_is_picked_with_patterns() {
     // 清空了再取，拿到的只能是方块给的
     g.inv = Default::default();
     g.act(Action::PickItemFromBlock { pos: SPOT }, &mut w);
-    let got: Vec<Stack> = g.inv.items.iter().flatten().copied().collect();
-    let [s] = got[..] else { panic!("应正好取到一叠：{got:?}") };
+    let got: Vec<Stack> = g.inv.items.iter().flatten().cloned().collect();
+    let [s] = &got[..] else { panic!("应正好取到一叠：{got:?}") };
     assert_home(&s);
 }
 
@@ -364,7 +364,7 @@ fn patterns_survive_saving() {
 fn other_components_survive_saving() {
     let (mut g, mut w) = game(GameMode::Survival);
     let held = ominous_banner().expect("取得到");
-    g.inv.items[0] = Some(held);
+    g.inv.items[0] = Some(held.clone());
     use_on(&mut g, &mut w, SPOT - IVec3::Y, IVec3::Y);
     let (lv, edits) = save_and_open(LevelData::capture(&g.lv, None), &w.0);
     let state = testkit::block_at(&edits, SPOT).expect("方块应存着");
@@ -456,7 +456,7 @@ fn tooltip_lists_six_layers() {
 
 /// 三乘三的合成格，两面旗放在不相邻的两格。
 fn grid(a: Stack, b: Stack) -> [Slot; 9] {
-    let mut g = [None; 9];
+    let mut g = [const { None }; 9];
     (g[1], g[6]) = (Some(a), Some(b));
     g
 }
@@ -468,8 +468,8 @@ fn copying_keeps_the_original() {
     // 场景里是 3 层；1 层、6 层是需求里写的两头
     for n in [3, 1, 6] {
         let (full, blank) = (banner("white", n, 1), banner("white", 0, 1));
-        for mut g in [grid(full, blank), grid(blank, full)] {
-            let kept = g.map(|s| s.filter(|s| *s == full));
+        for mut g in [grid(full.clone(), blank.clone()), grid(blank, full.clone())] {
+            let kept = g.clone().map(|s| s.filter(|s| *s == full));
             let out = rules().craft(&g, 3).unwrap_or_else(|| panic!("{n} 层的应合得出来"));
             assert_eq!((out.name(), out.count), ("white_banner", 1));
             assert!(layers(&out) == some_layers(n), "产物应是同样的 {n} 层");
@@ -504,7 +504,7 @@ fn crafter_ejects_both_banners() {
         tick(&mut g, &mut w);
     }
     // 地上的、被捡走的都算
-    let out: Vec<Stack> = g.drops.list.iter().map(|d| d.stack).chain(g.inv.items.iter().flatten().copied()).collect();
+    let out: Vec<Stack> = g.drops.list.iter().map(|d| d.stack.clone()).chain(g.inv.items.iter().flatten().cloned()).collect();
     for s in &out {
         assert_eq!(s.name(), "white_banner", "{out:?}");
         assert!(layers(s) == some_layers(3), "吐出来的都是同样的 3 层");
@@ -526,7 +526,7 @@ fn copying_needs_one_blank_of_the_same_color() {
         ("有图案的是 7 层", b("white", 7), b("white", 0)),
     ];
     for (why, x, y) in cases {
-        for g in [grid(x, y), grid(y, x)] {
+        for g in [grid(x.clone(), y.clone()), grid(y, x)] {
             assert_eq!(rules().craft(&g, 3), None, "{why}");
         }
     }
@@ -549,12 +549,12 @@ fn wash(held: Stack) -> (Game, Flat) {
 #[test]
 fn washing_removes_the_top_layer() {
     let two = banner("white", 3, 2);
-    let (g, w) = wash(two);
+    let (g, w) = wash(two.clone());
     assert_eq!(at(&w, POT), block("water_cauldron[level=2]"));
     assert_eq!(at(&w, POT + IVec3::Y), AIR, "旗没有放下去");
     assert_eq!(g.inv.items[0], two.with(1), "手里剩 1 面 3 层的");
-    let rest: Vec<Stack> = g.inv.items[1..].iter().flatten().copied().collect();
-    let [clean] = rest[..] else { panic!("物品栏里应多一叠：{rest:?}") };
+    let rest: Vec<Stack> = g.inv.items[1..].iter().flatten().cloned().collect();
+    let [clean] = &rest[..] else { panic!("物品栏里应多一叠：{rest:?}") };
     assert_eq!((clean.name(), clean.count), ("white_banner", 1));
     assert!(layers(&clean) == some_layers(2), "留着最先的两层");
 }
@@ -563,7 +563,7 @@ fn washing_removes_the_top_layer() {
 #[test]
 fn blank_banner_is_not_washed() {
     let two = banner("white", 0, 2);
-    let (g, w) = wash(two);
+    let (g, w) = wash(two.clone());
     assert_eq!(at(&w, POT), block("water_cauldron[level=3]"));
     // `BannerBlock.canSurvive` 看下面那格 `isSolid`。锅没有另外指定，按碰撞箱算（`calculateSolid`），高一整格就是，所以立得住
     assert_eq!(reg().block(at(&w, POT + IVec3::Y)).name, "white_banner");

@@ -72,7 +72,7 @@ pub fn item_energy(s: &Stack) -> Option<(i64, i64)> {
         "capacitor_hv" => super::fe::capacitor(super::Volt::Hv, false).0,
         _ => return None,
     };
-    let e = match super::item_data(s.tag) {
+    let e = match s.tech() {
         Some(super::ItemData::Stored { energy, .. }) => *energy,
         _ => 0,
     };
@@ -84,14 +84,14 @@ pub fn item_receive(s: &mut Stack, amount: i32, simulate: bool) -> i32 {
     let Some((e, cap)) = item_energy(s) else { return 0 };
     let got = (cap - e).min(amount.max(0) as i64).max(0);
     if !simulate && got > 0 {
-        let sides = match super::item_data(s.tag) {
+        let sides = match s.tech() {
             Some(super::ItemData::Stored { sides, .. }) => *sides,
             _ => {
                 let d = reg().default_of(s.name()).unwrap_or(0);
                 std::array::from_fn(|i| super::fe::side_config(d, i))
             }
         };
-        s.tag = super::data_tag(&super::ItemData::Stored { energy: e + got, sides });
+        *s = s.clone().with_tech(super::ItemData::Stored { energy: e + got, sides });
     }
     got as i32
 }
@@ -232,7 +232,7 @@ impl Edits<'_> {
 
     /// WindmillBlockEntity.interact：拿着风车帆就装一片（最多 8 片）。
     pub(crate) fn windmill_use(&mut self, p: IVec3, h: &mut crate::uses::Hand) -> bool {
-        if h.held.is_some_and(|s| s.name() == "windmill_sail") && self.tech_ref(p).map_or(0, |t| t.v[0]) < 8 {
+        if h.held.clone().is_some_and(|s| s.name() == "windmill_sail") && self.tech_ref(p).map_or(0, |t| t.v[0]) < 8 {
             self.tech(p).v[0] += 1;
             if !h.creative {
                 h.spend();
@@ -543,9 +543,9 @@ impl Edits<'_> {
         }
         let furnace = self.get(q);
         let be = self.entity(q);
-        let can_cook = be.items[0].is_some_and(|s| {
+        let can_cook = be.items[0].clone().is_some_and(|s| {
             rules().smelt_in("furnace", s.id).is_some_and(|(o, _)| {
-                be.items[2].is_none_or(|e| e.id == o && e.count as u32 + 1 <= e.max() as u32)
+                be.items[2].clone().is_none_or(|e| e.id == o && e.count as u32 + 1 <= e.max() as u32)
             })
         });
         let mut used = 0;
@@ -590,7 +590,7 @@ impl Edits<'_> {
         if be.items.is_empty() {
             be.items.push(None);
         }
-        let mut item = be.items[0];
+        let mut item = be.items[0].clone();
         let ie = item.as_ref().and_then(item_energy);
         if let (Some((stored, max)), Some(s)) = (ie, item.as_mut()) {
             let t = self.tech(p);
@@ -623,7 +623,7 @@ impl Edits<'_> {
             }
         }
         if self.lv.time as i64 % 32 == ((p.x ^ p.z) & 31) as i64 {
-            let charge = self.lv.entities.get(&p).and_then(|b| b.items.first().copied().flatten()).and_then(|s| item_energy(&s)).map_or(0.0, |(e, m)| if m > 0 { e as f32 / m as f32 } else { 0.0 });
+            let charge = self.lv.entities.get(&p).and_then(|b| b.items.first().cloned().flatten()).and_then(|s| item_energy(&s)).map_or(0.0, |(e, m)| if m > 0 { e as f32 / m as f32 } else { 0.0 });
             let i = (15.0 * charge) as i32;
             if i != self.tech(p).v[1] {
                 self.tech(p).v[1] = i;
@@ -638,7 +638,7 @@ impl Edits<'_> {
         if be.items.is_empty() {
             be.items.push(None);
         }
-        if let Some(s) = *h.held
+        if let Some(s) = h.held.clone()
             && item_energy(&s).is_some()
         {
             let old = be.items[0].take();

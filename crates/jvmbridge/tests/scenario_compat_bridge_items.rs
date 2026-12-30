@@ -89,7 +89,7 @@ fn use_air(g: &mut Game, sneaking: bool) -> Option<Used> {
 
 /// 对空使用会不会开始吃：带行为的看行为说的，没带的看吃不吃得下（client 对普通食物的做法）。
 fn starts_eating(g: &mut Game) -> bool {
-    let f = food(g.held.expect("手里应有东西").name()).expect("手里应是能吃的");
+    let f = food(g.held.clone().expect("手里应有东西").name()).expect("手里应是能吃的");
     use_air(g, false).map_or_else(|| g.player.can_eat(f.always), |u| u.eat)
 }
 
@@ -104,9 +104,9 @@ struct Ate {
 /// 吃掉主手的一个：先确认能开始吃，再照 client 吃完时的顺序结算（`finish` → 换容器 → `finish_using_item`）。
 fn eat(g: &mut Game) -> Ate {
     assert!(starts_eating(g), "应能开始吃 {:?}", g.held);
-    let held = g.held.expect("手里应有东西");
+    let held = g.held.clone().expect("手里应有东西");
     let f = food(held.name()).expect("手里应是能吃的");
-    let (out, mut cmds) = item_use::finish(&mut g.player, &mut g.lv, held, &mut |p, _, s| p.consume(s.name(), &f));
+    let (out, mut cmds) = item_use::finish(&mut g.player, &mut g.lv, held.clone(), &mut |p, _, s| p.consume(s.name(), &f));
     let left = f.left.and_then(|n| Stack::named(n, 1));
     let (hand, extra) = item_use::remainder(held.count, out, left, g.player.mode == GameMode::Creative);
     g.held = hand;
@@ -256,7 +256,7 @@ fn use_super_starts_eating() {
     let u = use_air(&mut g, true).expect("重写了 use，应带行为");
     assert!(!u.eat, "潜行时不该开始吃");
     assert_eq!(u.result, InteractionResult::Fail, "潜行时结果是失败");
-    assert_eq!((g.held, hunger(&g)), (Some(item(s, "picky_food", 2)), (10, 0.0)), "潜行时什么都不变");
+    assert_eq!((g.held.clone(), hunger(&g)), (Some(item(s, "picky_food", 2)), (10, 0.0)), "潜行时什么都不变");
 }
 
 // compat-bridge-items / 物品的方法回调到 Java / 右键方块
@@ -443,11 +443,11 @@ fn use_kit(dir: &std::path::Path, rust: &[&str], given: impl FnOnce(&mut Stack))
     for e in &g.lv.events {
         match e {
             sim::level::Event::Cmd(Cmd::Message(m)) => said.push(m.clone()),
-            sim::level::Event::Cmd(Cmd::Give(s)) => got.push(*s),
+            sim::level::Event::Cmd(Cmd::Give(s)) => got.push(s.clone()),
             _ => {}
         }
     }
-    (said, g.held, got, g.drops())
+    (said, g.held.clone(), got, g.drops())
 }
 
 /// 装着药水 `id` 的内容。
@@ -463,7 +463,7 @@ fn water_bottle_with_vanilla_extra() {
         assert_eq!(said, ["given false minecraft:swiftness", "made true water", "held true water"]);
         let bottle = sim::item::water_bottle().expect("有水瓶");
         assert_eq!((bottle.name(), sim::alchemy::PotionContents::of(&bottle)), ("potion", Some(&contents("minecraft:water"))), "前提：引擎的水瓶是药水");
-        assert_eq!((held, got, drops), (Some(bottle), vec![bottle], vec![bottle]), "手上、给的、掉的都还装着水");
+        assert_eq!((held, got, drops), (Some(bottle.clone()), vec![bottle.clone()], vec![bottle]), "手上、给的、掉的都还装着水");
     });
 }
 
@@ -474,6 +474,6 @@ fn water_bottle_without_vanilla_extra() {
         let (said, held, got, drops) = use_kit(dir, &["farmers_dislikes"], |_| {});
         assert_eq!(said, ["given false none", "made false water", "held false water"]);
         let bottle = Stack::named("farmers_dislikes:water_bottle", 1).expect("农夫琐事2 的水瓶");
-        assert_eq!((held, got, drops), (Some(bottle), vec![bottle], vec![bottle]));
+        assert_eq!((held, got, drops), (Some(bottle.clone()), vec![bottle.clone()], vec![bottle]));
     });
 }

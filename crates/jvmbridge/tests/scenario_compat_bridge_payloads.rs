@@ -143,7 +143,7 @@ fn ping_and_pong_survive_the_wire() {
     let mut cmds = Vec::new();
     for (kind, value) in sent {
         let value = over_the_wire(&s.hooks.payload_types()[kind], &value);
-        let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+        let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
         cmds.extend(deliver_payload(&mut g.lv, &g.world, &who, kind, &value));
     }
     g.apply(cmds);

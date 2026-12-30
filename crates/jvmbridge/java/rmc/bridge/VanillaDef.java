@@ -41,6 +41,7 @@ public final class VanillaDef {
         p.hasCollision = ints[4] != 0;
         p.isRandomlyTicking = ints[5] != 0;
         p.ignitedByLava = ints[6] != 0;
+        p.replaceable = ints[8] != 0;
         int light = ints[7];
         p.lightEmission = state -> light;
         p.isAir = def[0].equals("minecraft:air");

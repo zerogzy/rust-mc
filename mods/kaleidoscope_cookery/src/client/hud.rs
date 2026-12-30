@@ -31,7 +31,7 @@ pub fn tip(id: BlockId, b: &BlockEntity, hot: bool) -> Tip {
         },
         K::Teapot => {
             let (done, water) = (b.data[0] == 2, b.data[1]);
-            let tea = b.items.get(usize::from(done)).copied().flatten();
+            let tea = b.items.get(usize::from(done)).cloned().flatten();
             let line = match () {
                 _ if done => "finished",
                 _ if !hot => "no_heat",
@@ -41,7 +41,7 @@ pub fn tip(id: BlockId, b: &BlockEntity, hot: bool) -> Tip {
             };
             Tip::Teapot { line, water, tea, done }
         }
-        K::Trash => Tip::Trash(b.items.iter().flatten().copied().collect()),
+        K::Trash => Tip::Trash(b.items.iter().flatten().cloned().collect()),
         _ => Tip::None,
     }
 }
@@ -76,7 +76,7 @@ pub fn draw(g: &mut dyn GuiGraphics, p: &dyn LocalPlayer, tip: &Tip, inside: boo
             let s = g.translate(&format!("tooltip.kaleidoscope_cookery.teapot.progress.{line}"), &[]);
             centered(g, &s, y, WHITE);
             let empty = g.translate("mco.configure.world.slot.empty", &[]);
-            let tea = tea.map_or_else(|| empty.clone(), |s| g.item_name(&s));
+            let tea = tea.clone().map_or_else(|| empty.clone(), |s| g.item_name(&s));
             let s = if *done {
                 g.translate("tooltip.kaleidoscope_cookery.teapot.statue.result", &[&tea])
             } else {

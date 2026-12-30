@@ -611,7 +611,7 @@ pub fn block_quads(p: IVec3, id: BlockId, be: &sim::level::BlockEntity, a: &Arou
         active,
         walls: [wall(0), wall(1)],
         dye: (tv[1] > 0).then(|| (tv[1] - 1) as u8),
-        cover: be.items.first().copied().flatten().map(|s| s.id),
+        cover: be.items.first().cloned().flatten().map(|s| s.id),
         panel_right,
         extract: if kind == Conv::Extract { (extract_dir, a.extension(p, extract_dir)) } else { (0, 0) },
         bottom,
@@ -620,9 +620,9 @@ pub fn block_quads(p: IVec3, id: BlockId, be: &sim::level::BlockEntity, a: &Arou
 }
 
 /// 物品（ModelConveyor 的 ItemOverrides：按盖板）。
-pub fn item_quads(id: BlockId, tag: u32) -> Vec<Quad> {
-    let Some(kind) = sim::tech::conveyor::conv_named(sim::item::name(id)) else { return Vec::new() };
-    let cover = match sim::tech::item_data(tag) {
+pub fn item_quads(s: &sim::item::Stack) -> Vec<Quad> {
+    let Some(kind) = sim::tech::conveyor::conv_named(s.name()) else { return Vec::new() };
+    let cover = match s.tech() {
         Some(sim::tech::ItemData::Cover(c)) => reg().item(c),
         _ => None,
     };

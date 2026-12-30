@@ -421,7 +421,7 @@ pub fn chances(source: Source, custom: &[(String, u8)], inv: &PlayerItems) -> Ve
     match source {
         Source::Inventory => from(&mut inv.slots.iter()),
         Source::Hotbar => from(&mut inv.slots[..9].iter()),
-        Source::Hands => from(&mut [inv.selected_stack(), inv.slots[PlayerItems::OFFHAND]].iter()),
+        Source::Hands => from(&mut [inv.selected_stack(), inv.slots[PlayerItems::OFFHAND].clone()].iter()),
         Source::Customize => custom.iter().filter_map(|(n, c)| Some((reg().item(n).filter(|&i| block(i))?, *c as u32))).collect(),
     }
 }
@@ -569,7 +569,7 @@ mod tests {
     }
 
     fn run(p: &Pattern, base: &[Op]) -> Vec<Op> {
-        let inv = PlayerItems::new(&[None; 36], None, 0);
+        let inv = PlayerItems::new(&[const { None }; 36], None, 0);
         let b = Build { base, placing: false, hand: None, seed: 1, survival: false };
         apply(p, &b, &inv, &mut |_, _| None)
     }

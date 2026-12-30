@@ -132,7 +132,7 @@ fn bench_uses_the_chest_next_to_it() {
     let mut inv = vec![None, st("oak_planks", 2)];
     assert!(r.edit(|e| bench::result(e, b, &[])).is_none());
     assert_eq!(r.edit(|e| bench::make(e, b, &mut inv)).unwrap().name(), "refurbished_furniture:oak_chair");
-    assert_eq!(inv[1].unwrap().count, 1);
+    assert_eq!(inv[1].clone().unwrap().count, 1);
 }
 
 // refurbished-furniture / 工作站 / 做椅子
@@ -148,13 +148,13 @@ fn make_a_chair() {
     r.send(Ask::Pick { pos: b.to_array(), recipe: chair() });
     assert_eq!(r.home(b).recipe, chair());
     r.send(make());
-    assert_eq!((r.g.inv.carried, r.g.inv.items[3]), (None, st("oak_planks", 4)), "没有电");
+    assert_eq!((r.g.inv.carried.clone(), r.g.inv.items[3].clone()), (None, st("oak_planks", 4)), "没有电");
     r.fill(source, 0, "coal", 1);
     toggle(&mut r, source);
     r.run(3);
     r.go(b);
     r.send(make());
-    assert_eq!((r.g.inv.carried, r.g.inv.items[3]), (st("oak_chair", 1), None));
+    assert_eq!((r.g.inv.carried.clone(), r.g.inv.items[3].clone()), (st("oak_chair", 1), None));
     r.send(make());
     assert_eq!(r.g.inv.carried, st("oak_chair", 1), "没有材料了");
     // 没有这一条的编号不收

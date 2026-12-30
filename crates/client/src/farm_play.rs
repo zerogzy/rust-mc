@@ -108,7 +108,7 @@ impl crate::App {
 
         g.player.pos = home;
         let st = |n: &str| Stack::named(&own(n), 1);
-        g.inv.items[..9].copy_from_slice(&[Stack::named("wheat", 1), st("iron_sickle"), st("shepherd_staff"), st("scarecrow"), st("partial_milk_bucket_2"), st("milk_bottle"), st("bee_feeder"), st("trough"), st("chicken_cage")]);
+        g.inv.items[..9].clone_from_slice(&[Stack::named("wheat", 1), st("iron_sickle"), st("shepherd_staff"), st("scarecrow"), st("partial_milk_bucket_2"), st("milk_bottle"), st("bee_feeder"), st("trough"), st("chicken_cage")]);
         let rest = ["mature_compost", "truffle", "fried_egg", "sugar_syrup", "dung_block", "rat_spawn_egg", "sparrow_spawn_egg", "wooden_sickle", "stone_sickle", "copper_sickle", "golden_sickle", "diamond_sickle", "partial_water_bucket_1", "water_bottle"];
         for (i, n) in rest.into_iter().enumerate() {
             g.inv.items[9 + i] = st(n);

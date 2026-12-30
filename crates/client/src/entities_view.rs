@@ -116,7 +116,7 @@ impl App {
     pub(crate) fn entities_play_start(&mut self, mode: &str) {
         let mut errors = 0;
         let c = &mut self.camera;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.drops.list.clear();
         let give: &[(&str, u8)] = match mode {
@@ -250,7 +250,7 @@ impl App {
             ("tempt", 4) => {
                 let babies = self.penguins().iter().filter(|q| q.2).count();
                 if babies > 0 || t > start + 900 {
-                    p.note.push(format!("小企鹅 {babies} 只，鳕鱼剩 {}", self.camera.game.inv.items[0].map_or(0, |s| s.count)));
+                    p.note.push(format!("小企鹅 {babies} 只，鳕鱼剩 {}", self.camera.game.inv.items[0].clone().map_or(0, |s| s.count)));
                     if babies == 0 {
                         eprintln!("企鹅试玩：喂了两只，没生出小企鹅");
                         p.errors += 1;

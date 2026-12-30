@@ -40,7 +40,7 @@ pub fn st(name: &str, n: u8) -> Slot {
 
 /// 不带命名空间的名字和个数。
 pub fn short(s: &Slot) -> Option<(&'static str, u8)> {
-    s.map(|s| (s.name().strip_prefix(NS).unwrap_or(s.name()), s.count))
+    s.clone().map(|s| (s.name().strip_prefix(NS).unwrap_or(s.name()), s.count))
 }
 
 /// 放在干地方的样子：肉钩、屠宰台注册时的默认状态是含水的（照原模组），放的时候才按那一格有没有水定。
@@ -127,7 +127,7 @@ impl Rig {
     }
 
     pub fn held(&self) -> Slot {
-        self.g.inv.items[self.g.inv.selected]
+        self.g.inv.items[self.g.inv.selected].clone()
     }
 
     /// 手里拿着 `held`，右键这一格；返回手里剩的。
@@ -175,7 +175,7 @@ impl Rig {
     /// 掉在地上和捡到身上的东西，按名字合计。
     pub fn loose(&self) -> HashMap<&'static str, u32> {
         let mut out = HashMap::new();
-        for s in self.g.drops.list.iter().map(|d| d.stack).chain(self.g.inv.items.iter().flatten().copied()) {
+        for s in self.g.drops.list.iter().map(|d| d.stack.clone()).chain(self.g.inv.items.iter().flatten().cloned()) {
             let (n, k) = short(&Some(s)).expect("是一叠东西");
             *out.entry(n).or_insert(0) += k as u32;
         }

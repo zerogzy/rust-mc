@@ -123,7 +123,7 @@ fn spawn_egg_places_hopper() {
     let mut g = game(s);
     g.held = Some(Stack::named(EGG, 1).unwrap_or_else(|| panic!("注册表里没有物品 {EGG}，启动日志：{:#?}", s.log)));
     // 手里的蛋放哪种：引擎认它是 hopper 的刷怪蛋
-    assert_eq!(Kind::of_spawn_egg(g.held.expect("刚拿的").name()), Some(k), "{EGG} 应是 {HOPPER} 的刷怪蛋");
+    assert_eq!(Kind::of_spawn_egg(g.held.clone().expect("刚拿的").name()), Some(k), "{EGG} 应是 {HOPPER} 的刷怪蛋");
     assert!(types::get(k).expect("hopper 在类型表里").eggs.iter().any(|e| e.as_str() == EGG), "类型表里 hopper 的刷怪蛋应有 {EGG}");
 
     // 对着地面 (3, 63, 2) 的顶面右键：放在它上面那一格

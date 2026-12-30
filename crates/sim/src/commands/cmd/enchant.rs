@@ -28,7 +28,7 @@ fn enchant(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for who in targets {
         let living = matches!(who, EntityId::Player(_) | EntityId::Mob(_));
         let held = if living { entity_item(c, who, MAIN_HAND).flatten() } else { None };
-        let done = held.and_then(|i| book.loot.enchant(&book, &i, &id, level));
+        let done = held.clone().and_then(|i| book.loot.enchant(&book, &i, &id, level));
         match (held, done) {
             (_, Some(new)) => {
                 Place::Entity(who).slot(MAIN_HAND).set(c, Some(new));

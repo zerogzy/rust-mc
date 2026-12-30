@@ -236,7 +236,7 @@ impl App {
                 g.drops.list.clear();
                 g.player.set_mode(GameMode::Creative);
                 g.player.flying = false;
-                (g.inv.items, g.inv.offhand) = ([None; 36], None);
+                (g.inv.items, g.inv.offhand) = ([const { None }; 36], None);
                 g.place(cell.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), 0.0, 90.0);
             }
             1 => {

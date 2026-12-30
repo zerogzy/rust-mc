@@ -101,7 +101,7 @@ fn kitchen(e: &mut Edits, o: IVec3) {
     let oiled = withb(withb(b("pot"), "has_oil", true), "show_oil", true);
     e.set(at(-5, 1, 3), oiled);
     let p = e.entity(at(-5, 1, 3));
-    p.items[..4].copy_from_slice(&[any("beef", 1), any("tomato", 1), any("red_chili", 1), any("egg", 1)]);
+    p.items[..4].clone_from_slice(&[any("beef", 1), any("tomato", 1), any("red_chili", 1), any("egg", 1)]);
     p.data = [0, 1000, 0, 1];
     e.set(at(-3, 1, 3), oiled);
     let beef: Vec<BlockId> = ["beef"; 3].iter().filter_map(|n| Stack::named(n, 1)).map(|s| s.id).collect();
@@ -110,7 +110,7 @@ fn kitchen(e: &mut Edits, o: IVec3) {
     p.data = [2, 700, 0, 1];
     e.set(at(-1, 1, 3), b("stockpot"));
     let p = e.entity(at(-1, 1, 3));
-    p.items[..3].copy_from_slice(&[any("potato", 1), any("carrot", 1), any("beef", 1)]);
+    p.items[..3].clone_from_slice(&[any("potato", 1), any("carrot", 1), any("beef", 1)]);
     p.data = [1, 0, 0, 0];
     e.set(at(1, 1, 3), withb(b("stockpot"), "has_lid", true));
     e.entity(at(1, 1, 3)).items[10] = st("stockpot_lid", 1);
@@ -130,18 +130,18 @@ fn kitchen(e: &mut Edits, o: IVec3) {
     let t = at(-6, 0, 7);
     let id = withb(e.get(t), "has_carpet", true);
     e.set(t, id);
-    e.entity(t).items[..5].copy_from_slice(&[any("bread", 1), any("tomato", 1), any("carrot", 1), any("pumpkin", 1), any("light_blue_carpet", 1)]);
+    e.entity(t).items[..5].clone_from_slice(&[any("bread", 1), any("tomato", 1), any("carrot", 1), any("pumpkin", 1), any("light_blue_carpet", 1)]);
     e.set(at(1, 0, 7), b("chopping_board"));
     let cod = Stack::named("cooked_cod", 1).filter(|s| recipes::board(s.id).is_some()).or(st("raw_dough", 1));
     if let Some(s) = cod {
-        e.entity(at(1, 0, 7)).items[0] = Some(s);
+        e.entity(at(1, 0, 7)).items[0] = Some(s.clone());
         e.entity(at(1, 0, 7)).data[0] = 2;
         data::<Home>(e, at(1, 0, 7)).recipe = recipes::board(s.id).unwrap_or(0);
     }
     e.set(at(3, 0, 7), b("bamboo_tray"));
-    e.entity(at(3, 0, 7)).items[..4].copy_from_slice(&[any("fresh_tea_leaves", 1), any("kelp", 20), any("rice", 64), any("dried_kelp", 3)]);
+    e.entity(at(3, 0, 7)).items[..4].clone_from_slice(&[any("fresh_tea_leaves", 1), any("kelp", 20), any("rice", 64), any("dried_kelp", 3)]);
     e.set(at(5, 0, 7), b("fruit_basket"));
-    e.entity(at(5, 0, 7)).items[..6].copy_from_slice(&["apple", "carrot", "golden_apple", "potato", "beetroot", "melon_slice"].map(|n| any(n, 1)));
+    e.entity(at(5, 0, 7)).items[..6].clone_from_slice(&["apple", "carrot", "golden_apple", "potato", "beetroot", "melon_slice"].map(|n| any(n, 1)));
     e.set(at(7, 0, 7), b("teapot"));
     // 后排：墙上的厨具架、菜谱、茶旗，烤肉架，垃圾桶，挂着的辣椒和蘑菇
     for x in -9..=9 {
@@ -150,7 +150,7 @@ fn kitchen(e: &mut Edits, o: IVec3) {
         }
     }
     e.set(at(-7, 1, 11), b("kitchenware_racks"));
-    e.entity(at(-7, 1, 11)).items[..2].copy_from_slice(&[any("iron_sword", 1), any("iron_kitchen_knife", 1)]);
+    e.entity(at(-7, 1, 11)).items[..2].clone_from_slice(&[any("iron_sword", 1), any("iron_kitchen_knife", 1)]);
     let card = st("recipe_item", 1).map(|s| recipe_item::written(s, false, pot_result(&beef).0, vec![Stack { count: 1, ..Stack::new(beef[0], 1) }; 3]));
     e.set(at(-5, 1, 11), with(b("recipe_block"), "face", "wall"));
     e.entity(at(-5, 1, 11)).items[0] = card;
@@ -158,9 +158,9 @@ fn kitchen(e: &mut Edits, o: IVec3) {
     e.entity(at(-3, 2, 11)).data[..2].copy_from_slice(&[6, 3]);
     place(e, "shawarma_spit", at(0, 0, 11));
     let spit = e.entity(at(0, 0, 11));
-    spit.items[..2].copy_from_slice(&[any("beef", 8), any("cooked_beef", 8)]);
+    spit.items[..2].clone_from_slice(&[any("beef", 8), any("cooked_beef", 8)]);
     e.set(at(2, 0, 11), b("trash_can"));
-    e.entity(at(2, 0, 11)).items[..2].copy_from_slice(&[any("rotten_flesh", 3), any("dirt", 5)]);
+    e.entity(at(2, 0, 11)).items[..2].clone_from_slice(&[any("rotten_flesh", 3), any("dirt", 5)]);
     for (x, n) in [(4, "chili_ristra"), (6, "strung_mushrooms"), (8, "red_lantern")] {
         e.set(at(x, 4, 11), base_vanilla("oak_planks"));
         e.set(at(x, 3, 11), b(n));

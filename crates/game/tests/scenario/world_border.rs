@@ -67,7 +67,7 @@ fn game_at(pos: DVec3) -> (Game, Flat) {
     g.spawned = true;
     g.time.speed = 1.0;
     g.time.paused = false;
-    (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
     (g, Flat::default())
 }
 
@@ -501,7 +501,7 @@ fn cannot_hit_or_shear_mob_outside() {
 
         let (mut g, mut w, id) = sheep();
         let shears = stack("shears", 1);
-        g.inv.items[0] = Some(shears);
+        g.inv.items[0] = Some(shears.clone());
         g.act(Action::Interact { entity: Pointed::Mob(id), location: DVec3::new(x, 64.5, 1.5) }, &mut w);
         assert_eq!(g.mobs.get(id).unwrap().has(flag::SHEARED), works, "羊在 x = {x}：剪了没有");
         assert_eq!(g.inv.items[0] != Some(shears), works, "羊在 x = {x}：剪刀磨损没有");
@@ -515,7 +515,7 @@ fn cannot_touch_stand_or_frame_outside() {
         let (mut g, mut w) = game_at(DVec3::new(8.5, 64.0, 0.5));
         run(&mut g, &mut w, "worldborder set 20");
         let pos = DVec3::new(x, 64.0, 1.5);
-        g.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 0.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
+        g.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 0.0, gear: [const { None }; 3], hit: 0, on_ground: true, key: 0 });
         g.lv.frames.push(Frame { pos: IVec3::new(x.floor() as i32, 65, 0), dir: 2, glow: false, item: None, rot: 0 });
         let (stand, frame) = (Pointed::Stand(0), Pointed::Frame(0));
 
@@ -563,10 +563,10 @@ fn can_place_outward() {
     g.inv.items[0] = Some(stack("stone", 3));
     let hit = |pos: IVec3| BlockHit { pos, normal: IVec3::X, point: pos.as_dvec3() + DVec3::new(1.0, 0.5, 0.5), inside: false };
     g.act(Action::UseItemOn { hit: hit(last) }, &mut w);
-    assert_eq!((at(&w, last + IVec3::X), g.inv.items[0].unwrap().count), (STONE, 2), "应放在边界外第一格");
+    assert_eq!((at(&w, last + IVec3::X), g.inv.items[0].clone().unwrap().count), (STONE, 2), "应放在边界外第一格");
     // 点中的那一格在外面就不行
     g.act(Action::UseItemOn { hit: hit(last + IVec3::X) }, &mut w);
-    assert_eq!((at(&w, last + IVec3::X * 2), g.inv.items[0].unwrap().count), (AIR, 2));
+    assert_eq!((at(&w, last + IVec3::X * 2), g.inv.items[0].clone().unwrap().count), (AIR, 2));
 }
 
 /// design.md D3：桶另查命中的那一格——舀不了边界外的水
@@ -582,7 +582,7 @@ fn bucket_checks_the_hit_block() {
         // 往东、往下 45° 看：视线在 x = 10 时高 64.1，正好进水
         (g.player.y_rot, g.player.x_rot) = (EAST, 45.0);
         g.act(Action::UseItem, &mut w);
-        (g.inv.items[0].map(|s| s.name()), w.block(10, 64, 0) == AIR)
+        (g.inv.items[0].clone().map(|s| s.name()), w.block(10, 64, 0) == AIR)
     };
     assert_eq!(scoop(false), (Some("water_bucket"), true), "前提：没有边界时舀得到");
     assert_eq!(scoop(true), (Some("bucket"), false));

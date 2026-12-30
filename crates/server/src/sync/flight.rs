@@ -168,7 +168,7 @@ impl Flight {
         let lv = &game.lv;
         let falling = lv.falling.iter().map(|f| (f.key, Thing::Falling(f.clone())));
         let tnt = lv.tnt.iter().map(|t| (t.key, Thing::Tnt(t.clone())));
-        let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(*t)));
+        let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(t.clone())));
         for (key, t) in falling.chain(tnt).chain(thrown).filter(|(key, _)| *key != 0) {
             self.things.step(key, &t, stamp, flip, |g| if ran { Fly::replay(g, w, &border) });
         }

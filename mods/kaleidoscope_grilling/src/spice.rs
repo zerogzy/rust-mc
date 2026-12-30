@@ -113,7 +113,7 @@ pub fn use_bottle(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
         } else {
             sync(c, p);
         }
-        c.set_held(Some(s));
+        c.set_held(Some(s.clone()));
         sound(c, p, voice!("seasoning_bottle_place"), 1.0, 1.0);
         let season = rec(&s).season;
         if !season.is_empty() && !missing(&season).is_empty() {
@@ -131,7 +131,7 @@ pub fn use_bottle(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
         return DONE;
     }
     // 往最上面那瓶里加
-    let Some(mut top) = n.checked_sub(1).and_then(|i| be(c, p).items[i]) else { return InteractionResult::Pass };
+    let Some(mut top) = n.checked_sub(1).and_then(|i| be(c, p).items[i].clone()) else { return InteractionResult::Pass };
     let have = rec(&top).season.len();
     if own(&top) != "special_seasoning" && have < ROOM && valid(h.name()) {
         edit(&mut top, |r| r.season.push(h.name().to_string()));

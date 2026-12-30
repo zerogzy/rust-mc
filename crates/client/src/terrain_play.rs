@@ -59,7 +59,7 @@ impl App {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = false;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.selected = 0;
         c.game.inv.items[0] = sim::item::Stack::named("oak_planks", 4);
         self.terrain_play = Some(TerrainPlay { step: Step::Start, since: 0, shot: false, errors: 0 });

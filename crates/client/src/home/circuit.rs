@@ -54,7 +54,7 @@ pub struct Circuit {
     pub naming: bool,
     /// 第 3 格放着的电路板上的指令（改写）。
     edit: Option<Instr>,
-    edit_title: u32,
+    edit_title: sim::item::Name,
     counts: [i32; 3],
     energy: i64,
     /// 上回发给方块的。
@@ -66,7 +66,7 @@ pub struct Circuit {
 
 impl Circuit {
     pub fn new() -> Self {
-        Self { sel: None, off: 0, ins: [0; 2], out: 0, name: Edit::new("", 50), naming: false, edit: None, edit_title: 0, counts: [0; 3], energy: 0, sent: None, hover: None, hover_t: 0 }
+        Self { sel: None, off: 0, ins: [0; 2], out: 0, name: Edit::new("", 50), naming: false, edit: None, edit_title: Default::default(), counts: [0; 3], energy: 0, sent: None, hover: None, hover_t: 0 }
     }
 
     fn op(&self) -> Option<usize> {
@@ -90,9 +90,9 @@ impl Circuit {
     pub fn sync(&mut self, items: &[Option<Stack>], energy: i64) {
         self.energy = energy;
         for k in 0..3 {
-            self.counts[k] = items.get(k).copied().flatten().map_or(0, |s| s.count as i32);
+            self.counts[k] = items.get(k).cloned().flatten().map_or(0, |s| s.count as i32);
         }
-        let e = items.get(3).copied().flatten();
+        let e = items.get(3).cloned().flatten();
         let now = e.as_ref().and_then(instr_of).cloned();
         if now != self.edit {
             // slotClicked → updateButtons：改写时按板上的设好按钮、名字填上板的名字
@@ -103,9 +103,9 @@ impl Circuit {
                     self.ins[k] = r as usize;
                 }
                 self.out = i.out as usize;
-                let t = e.map_or(0, |s| s.title);
-                if t != 0 && t != self.edit_title {
-                    self.name = Edit::new(sim::item::title_text(t), 50);
+                let t = e.map_or_else(Default::default, |s| s.title.clone());
+                if !t.is_empty() && t != self.edit_title {
+                    self.name = Edit::new(t.as_str(), 50);
                 }
                 self.edit_title = t;
             }

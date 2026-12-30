@@ -59,7 +59,7 @@ pub fn st(name: &str, n: u8) -> Slot {
 
 /// 不带命名空间的名字。
 pub fn short(s: &Slot) -> Option<(&'static str, u8)> {
-    s.map(|s| (s.name().strip_prefix(NS).unwrap_or(s.name()), s.count))
+    s.clone().map(|s| (s.name().strip_prefix(NS).unwrap_or(s.name()), s.count))
 }
 
 /// 方块，默认状态。
@@ -233,7 +233,7 @@ impl Rig {
 
     /// 掉在地上和捡到身上的 `name` 一共几个。
     pub fn loose(&self, name: &str) -> u32 {
-        let all = self.g.drops.list.iter().map(|d| d.stack).chain(self.g.inv.items.iter().flatten().copied());
+        let all = self.g.drops.list.iter().map(|d| d.stack.clone()).chain(self.g.inv.items.iter().flatten().cloned());
         all.filter_map(|s| short(&Some(s))).filter(|s| s.0 == name).map(|s| s.1 as u32).sum()
     }
 

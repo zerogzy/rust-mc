@@ -384,7 +384,7 @@ fn 点格子() {
         assert!(t.elapsed() < Duration::from_millis(200), "等了 {:?} 还没有结果", t.elapsed());
         nap();
     }
-    let (slot, carried) = r.with(move |g, _| (g.lv.entities[&at].items[0], g.inv.carried));
+    let (slot, carried) = r.with(move |g, _| (g.lv.entities[&at].items[0].clone(), g.inv.carried.clone()));
     assert_eq!((slot, carried), (None, Stack::named("stone", 64)));
 }
 
@@ -450,7 +450,7 @@ fn 关了再开() {
     assert_eq!(dir.saved(block("gold_block")), Ok(true), "返回时已经写完");
 
     let r = Rig::open(dir);
-    let (pos, item) = r.with(|g, _| (g.player.pos, g.inv.items[3]));
+    let (pos, item) = r.with(|g, _| (g.player.pos, g.inv.items[3].clone()));
     assert!((pos - at).length() < 1e-6, "在 {pos}");
     assert_eq!(item, Stack::named("diamond", 5));
     assert_eq!(r.with(|_, w| w.block(1, 70, 1)), block("gold_block"));
@@ -639,7 +639,7 @@ fn 用坏的声音() {
     r.wait("听到铲子坏了", |r| {
         r.c.packets.iter().filter_map(|p| p.get::<ClientboundSound>()).any(|s| matches!(&s.sound, SoundHolder::Direct { location, .. } if location.as_str().ends_with("entity.item.break")))
     });
-    assert_eq!(r.with(|g, _| g.inv.items[0]), None, "前提：坏掉了");
+    assert_eq!(r.with(|g, _| g.inv.items[0].clone()), None, "前提：坏掉了");
 }
 
 // integrated-server / 服务端出错不带走客户端 / 一刻里 panic

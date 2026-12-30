@@ -85,7 +85,7 @@ impl App {
             _ => (What::Show, false),
         };
         let c = &mut self.camera;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.inv.selected = 0;
         c.game.player.vitals.effects.clear();
@@ -177,7 +177,7 @@ impl App {
     fn effects_eat_tick(&mut self, p: &mut EffectsPlay) {
         let t = p.tick;
         let c = &mut self.camera;
-        let count = c.game.inv.items[0].map_or(0, |s| s.count);
+        let count = c.game.inv.items[0].clone().map_or(0, |s| s.count);
         let (Some(since), done) = (p.since, p.done) else {
             // 等进了世界几刻再按下（第 20 刻）
             if t >= 20 {

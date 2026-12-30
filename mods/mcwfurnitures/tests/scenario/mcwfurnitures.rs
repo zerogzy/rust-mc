@@ -88,7 +88,7 @@ fn game() -> (Game, RulesDir) {
     let mut mobs = Mobs::new(1);
     mobs.set_hooks(hooks.clone());
     let player = Player::new(DVec3::new(0.5, 64.0, -4.5), GameMode::Survival);
-    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() };
+    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [const { None }; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() };
     (g, rules)
 }
 
@@ -135,7 +135,7 @@ const YAW_EAST: f32 = -90.0;
 
 /// 像 `Game` 的私有 `edit` 那样开一批改动，做完写回测试世界。
 fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut e = Edits::new(&g.world, &mut g.lv);
     let r = f(&mut e, &who);
     e.flush();
@@ -152,7 +152,7 @@ fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
 fn place_at(g: &mut Game, name: &str, at: IVec3, yaw: f32, dx: f64, dz: f64) {
     let it = item(name, 1);
     let u = Use { pos: at - IVec3::Y, face: UP, point: DVec3::new(at.x as f64 + dx, at.y as f64, at.z as f64 + dz), inside: false, yaw, pitch: 30.0, shift: g.sneaking };
-    let keep = std::mem::replace(&mut g.held, Some(it));
+    let keep = std::mem::replace(&mut g.held, Some(it.clone()));
     let r = edit(g, |e, who| e.place_as(it.id, u, who));
     g.held = keep;
     let (p, _) = r.unwrap_or_else(|| panic!("在 {at} 放 {name} 没放下"));
@@ -173,7 +173,7 @@ fn hand<'a>(held: &'a mut Slot, eye: DVec3, main: bool, shift: bool) -> Hand<'a>
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: main.then_some([None; 9]),
+        hotbar: main.then_some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -193,7 +193,7 @@ fn right_click(g: &mut Game, pos: IVec3, face: usize, point: DVec3) -> Did {
     g.lv.events.clear();
     let st = g.world.block(pos);
     let fired = {
-        let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+        let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
         let mut ev = UseItemOn { pos, state: st, face: modtest::sim::place::vec(face), point: pos.as_dvec3() + point, inside: false, actor: &who, cancel: false };
         let cmds = g.lv.fire::<UseItemOn>(&g.world, &mut ev);
         (ev.cancel, cmds)
@@ -208,7 +208,7 @@ fn right_click(g: &mut Game, pos: IVec3, face: usize, point: DVec3) -> Did {
     let eye = g.player.pos + DVec3::new(0.0, 1.62, 0.0);
     let mut main_did = Did::Pass;
     for off in [false, true] {
-        let mut held = if off { g.offhand } else { g.held };
+        let mut held = if off { g.offhand.clone() } else { g.held.clone() };
         let (done, did) = edit(g, |e, who| {
             let mut h = hand(&mut held, eye, !off, shift);
             if !skip && (!off || h.held.is_some()) {
@@ -217,7 +217,7 @@ fn right_click(g: &mut Game, pos: IVec3, face: usize, point: DVec3) -> Did {
                     return (true, did);
                 }
             }
-            let Some(s) = *h.held else { return (false, Did::Pass) };
+            let Some(s) = h.held.clone() else { return (false, Did::Pass) };
             if e.use_item_on(&u, &mut h) != Did::Pass {
                 return (true, Did::Pass);
             }
@@ -618,7 +618,7 @@ fn 再放下是空的() {
     let counter = item("mcwfurnitures:oak_drawer_counter", 1).id;
     let picked: Vec<Stack> = g.drops().into_iter().filter(|s| s.id == counter).collect();
     assert_eq!(picked.len(), 1, "前提：掉出来一个 oak_drawer_counter，实际掉落：{:?}", drops(&g));
-    let s = picked[0];
+    let s = picked[0].clone();
     assert_eq!(s.tag, 0, "掉出来的柜台物品里不应带原来的东西（tag 应是 0），实际 tag {}", s.tag);
     // 捡起来（拿在主手），对着下面那格石头的顶面放下
     g.held = Some(s);

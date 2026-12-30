@@ -91,7 +91,7 @@ fn use_block(g: &mut Game, p: IVec3) -> Did {
             ate: None,
             eye,
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,
@@ -140,10 +140,10 @@ fn drops_at(g: &Game, p: IVec3) -> Vec<(Stack, bool, String)> {
         .events
         .iter()
         .filter_map(|e| match e {
-            Ev::Pop { pos, stack } => Some((*stack, *pos == p, format!("Pop {pos}"))),
+            Ev::Pop { pos, stack } => Some((stack.clone(), *pos == p, format!("Pop {pos}"))),
             Ev::Throw { pos, stack, .. } => {
                 let inside = pos.x >= lo.x && pos.x <= hi.x && pos.y >= lo.y && pos.y <= hi.y && pos.z >= lo.z && pos.z <= hi.z;
-                Some((*stack, inside, format!("Throw {pos}")))
+                Some((stack.clone(), inside, format!("Throw {pos}")))
             }
             _ => None,
         })
@@ -255,11 +255,11 @@ fn 改属性时留着() {
     write(&mut g, P0, north);
     assert!(g.lv.entities.contains_key(&P0), "前提：(0,64,0) 有方块实体");
     let cobble = stack("minecraft:cobblestone", 5);
-    put(&mut g, P0, 0, cobble);
+    put(&mut g, P0, 0, cobble.clone());
     write(&mut g, P0, east);
     assert_eq!(g.world.block(P0), east, "(0,64,0) 应是 facing=east，实际是 {}", full(g.world.block(P0)));
     let be = g.lv.entities.get(&P0).expect("只改朝向时方块实体应还在");
-    let s = be.items[0].expect("格子 0 应还是 5 个圆石，实际是空的");
+    let s = be.items[0].clone().expect("格子 0 应还是 5 个圆石，实际是空的");
     assert_eq!((s.id, s.count), (cobble.id, 5), "格子 0 应还是 5 个圆石，实际是 {} x{}", s.name(), s.count);
 }
 
@@ -283,8 +283,8 @@ fn 生存模式挖掉() {
     crate_at(&mut g, P0);
     let cobble = stack("minecraft:cobblestone", 5);
     let pick = worn_pickaxe();
-    put(&mut g, P0, 0, cobble);
-    put(&mut g, P0, 13, pick);
+    put(&mut g, P0, 0, cobble.clone());
+    put(&mut g, P0, 13, pick.clone());
     g.lv.events.clear();
     assert_eq!(g.player.mode, GameMode::Survival, "前提：生存模式");
     assert!(g.dig(P0), "生存玩家应能挖掉 (0,64,0)");
@@ -309,7 +309,7 @@ fn 创造模式挖掉() {
     g.player.mode = GameMode::Creative;
     crate_at(&mut g, P0);
     let cobble = stack("minecraft:cobblestone", 5);
-    put(&mut g, P0, 0, cobble);
+    put(&mut g, P0, 0, cobble.clone());
     g.lv.events.clear();
     assert!(g.dig(P0), "创造玩家应能挖掉 (0,64,0)");
     let d = drops_at(&g, P0);
@@ -337,7 +337,7 @@ fn 被命令换掉() {
     let (mut g, _r) = game(&[&CMD_AIR]);
     crate_at(&mut g, P0);
     let cobble = stack("minecraft:cobblestone", 5);
-    put(&mut g, P0, 0, cobble);
+    put(&mut g, P0, 0, cobble.clone());
     g.world.set(DIG_AT, block("minecraft:dirt"));
     g.lv.events.clear();
     assert!(g.dig(DIG_AT), "应能挖掉 (3,64,0)");

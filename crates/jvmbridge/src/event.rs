@@ -6,10 +6,11 @@ use glam::IVec3;
 use jni::objects::{GlobalRef, JClass, JIntArray, JObject, JValue};
 use sim::hooks::{
     Actor, AttackEntity, BlockDrops, BreakBlock, BreakSpeed, Ctx, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, LeftClickBlock, LevelLoad, LevelSave,
-    LevelUnload, Living, LivingDamagePost, LivingDeath, PlaceBlock, PlayerClone, PlayerTick, Prio, Registrar, TriState, UseItem, UseItemOn,
+    LevelUnload, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlaceBlock, PlayerClone, PlayerTick, Prio, Registrar, TriState, UseItem, UseItemOn,
 };
 use sim::item::Stack;
 use sim::mob::Mob;
+use sim::vitals::Cause;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -37,9 +38,11 @@ enum Kind {
     Load,
     Save,
     Unload,
+    Incoming,
+    DamagePre,
 }
 
-const KINDS: [Kind; 18] = [
+const KINDS: [Kind; 20] = [
     Kind::Break,
     Kind::Drops,
     Kind::Place,
@@ -58,6 +61,8 @@ const KINDS: [Kind; 18] = [
     Kind::Load,
     Kind::Save,
     Kind::Unload,
+    Kind::Incoming,
+    Kind::DamagePre,
 ];
 
 /// `EventPriority` 的先后。
@@ -205,6 +210,14 @@ fn mob_nums(m: &Mob) -> Vec<f64> {
     vec![m.pos.x, m.pos.y, m.pos.z, m.health as f64]
 }
 
+/// 受伤的是谁：编号（玩家 -1）、生物的样子（玩家的空着）、伤害来源（生物的后面接种类）。
+fn victim(who: Living, source: Cause) -> (i32, Vec<f64>, String) {
+    match who {
+        Living::Player(_) => (-1, vec![0.0; 4], source.id().to_string()),
+        Living::Mob(m) => (m.id as i32, mob_nums(m), format!("{} {}", source.id(), m.kind.spec().name)),
+    }
+}
+
 /// 法向 → `Direction` 的编号。
 fn face(n: IVec3) -> i32 {
     match n.to_array() {
@@ -222,7 +235,7 @@ fn drops(old: &[Stack], v: &[i32]) -> Vec<Stack> {
     v.chunks_exact(4)
         .filter(|c| (1..=255).contains(&c[2]) && c[1] >= 0)
         .map(|c| {
-            let base = usize::try_from(c[0]).ok().and_then(|i| old.get(i)).copied().filter(|s| s.id as i32 == c[1]);
+            let base = usize::try_from(c[0]).ok().and_then(|i| old.get(i)).cloned().filter(|s| s.id as i32 == c[1]);
             let base = base.unwrap_or_else(|| Stack::new(c[1] as BlockId, 1));
             Stack { count: c[2] as u8, damage: c[3].clamp(0, u16::MAX as i32) as u16, ..base }
         })
@@ -298,25 +311,43 @@ fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
             s.fire(ctx, Some(ev.actor), Args::ints([ev.was_death as i32]));
         }),
         Kind::Damage => r.on::<LivingDamagePost>(prio, move |ev, ctx| {
-            // 生物的样子（玩家的空着）、实际扣的、原来的；文字是伤害来源，生物的后面接种类
-            let (id, mut nums, text) = match ev.entity {
-                Living::Player(_) => (-1, vec![0.0; 4], ev.source.id().to_string()),
-                Living::Mob(m) => (m.id as i32, mob_nums(m), format!("{} {}", ev.source.id(), m.kind.spec().name)),
-            };
+            // 后面接实际扣的、原来的
+            let (id, mut nums, text) = victim(ev.entity, ev.source);
             nums.extend([ev.new_damage as f64, ev.original_damage as f64]);
             s.fire(ctx, ev.entity.player(), Args { ints: vec![id], nums, text: &text });
         }),
+        Kind::Incoming => r.on::<LivingIncomingDamage>(prio, move |ev, ctx| {
+            let (id, mut nums, text) = victim(ev.entity, ev.source);
+            nums.extend([ev.amount as f64, ev.original_amount as f64]);
+            let Some(v) = s.fire(ctx, ev.entity.player(), Args { ints: vec![id, ev.invulnerability_ticks.max(0)], nums, text: &text }) else { return };
+            ev.cancel |= v[0] != 0;
+            ev.amount = f32::from_bits(v[1] as u32);
+            ev.invulnerability_ticks = v[2];
+        }),
+        Kind::DamagePre => r.on::<LivingDamagePre>(prio, move |ev, ctx| {
+            let (id, mut nums, text) = victim(ev.entity, ev.source);
+            nums.extend([ev.new_damage as f64, ev.original_damage as f64]);
+            let Some(v) = s.fire(ctx, ev.entity.player(), Args { ints: vec![id], nums, text: &text }) else { return };
+            ev.new_damage = f32::from_bits(v[1] as u32);
+        }),
         Kind::Death => r.on::<LivingDeath>(prio, move |ev, ctx| {
-            match (ev.entity, ev.source) {
+            let out = match (ev.entity, ev.source) {
                 (Living::Player(a), source) => {
                     let text = if let DeathSource::Damage(c) = source { c.id() } else { "generic" };
-                    s.fire(ctx, Some(a), Args { ints: vec![-1, 0], nums: Vec::new(), text });
+                    s.fire(ctx, Some(a), Args { ints: vec![-1, 0], nums: Vec::new(), text })
                 }
                 (Living::Mob(m), source) => {
                     let by_player = matches!(source, DeathSource::Mob { by_player: true });
-                    s.fire(ctx, None, Args { ints: vec![m.id as i32, by_player as i32], nums: mob_nums(m), text: m.kind.spec().name });
+                    s.fire(ctx, None, Args { ints: vec![m.id as i32, by_player as i32], nums: mob_nums(m), text: m.kind.spec().name })
                 }
             };
+            let Some(v) = out else { return };
+            ev.cancel |= v[0] != 0;
+            // 没给血量的是 NaN；给了 0 的照样死
+            let health = f32::from_bits(v[1] as u32);
+            if health > 0.0 {
+                ev.set_health = Some(health);
+            }
         }),
         Kind::PickPre => r.on::<ItemEntityPickupPre>(prio, move |ev, ctx| {
             const STATES: [TriState; 3] = [TriState::True, TriState::False, TriState::Default];
@@ -373,8 +404,8 @@ mod tests {
     /// 掉落表：没动的一叠保留名字，改数量、加新的、去掉的都照 Java 给的。
     #[test]
     fn drops_keep_what_java_does_not_know() {
-        let named = Stack { title: 7, ..Stack::new(3, 2) };
-        let out = drops(&[named, Stack::new(4, 1)], &[0, 3, 5, 0, -1, 9, 1, 2]);
+        let named = Stack { title: sim::item::Name::of_number(7), ..Stack::new(3, 2) };
+        let out = drops(&[named.clone(), Stack::new(4, 1)], &[0, 3, 5, 0, -1, 9, 1, 2]);
         assert_eq!(out, [Stack { count: 5, ..named }, Stack { damage: 2, ..Stack::new(9, 1) }]);
     }
 }

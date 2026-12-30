@@ -130,6 +130,7 @@ public final class Ids {
     /** 模组的方块注册好了：引擎里是第 index 个，状态从 base 开始。 */
     static void bind(Block block, int index, int base, int[] sizes, int[] defaults) {
         put(index, new Binding(block, base, sizes, defaults));
+        block.rmcBind(index);
     }
 
     private static final Map<String, Optional<Constructor<?>>> SHELLS = new HashMap<>();

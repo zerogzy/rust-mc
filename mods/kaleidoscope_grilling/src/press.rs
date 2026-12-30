@@ -139,7 +139,7 @@ pub fn use_press(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
         return DONE;
     }
     let h = held(c);
-    if h.is_some_and(|s| own(&s) == "oil_cake") {
+    if h.clone().is_some_and(|s| own(&s) == "oil_cake") {
         if cakes < CAKES {
             be(c, p).data[0] += 1;
             sync(c, p);
@@ -166,7 +166,7 @@ pub fn use_press(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
 pub fn use_vat(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     let [amount, what, ..] = be(c, p).data;
     let h = held(c);
-    let name = name_of(h);
+    let name = name_of(h.clone());
     let reject = |c: &mut BlockCtx| say(c, msg!("big_vat_reject"), vec![]);
     let status = |c: &mut BlockCtx| say(c, msg!("big_vat_status"), vec![num_text(format!("{:.1}", amount as f32 / 1000.0)), num_text(8)]);
     // 油壶舀油（fillOilPot）：每 8 份一桶

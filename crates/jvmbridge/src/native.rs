@@ -9,6 +9,7 @@ use jni::objects::{JClass, JFloatArray, JIntArray, JObject, JObjectArray, JStrin
 use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::{JNIEnv, NativeMethod};
 use sim::alchemy::{Potion, PotionContents};
+use sim::components::Comps;
 use sim::hooks::Cmd;
 use sim::item::{Slot, Stack};
 use std::collections::HashMap;
@@ -226,7 +227,7 @@ extern "system" fn block_ints<'a>(mut env: Env<'a>, _: Class<'a>, block: jint) -
         let on = |f: u32| s.flag(f) as i32;
         // 有碰撞：有一个状态的碰撞形状不是空的
         let collides = (b.base..b.base + b.count).any(|i| !r.collision(i).is_empty());
-        let v = [b.base as i32, b.count as i32, b.needs_tool as i32, on(flag::CAN_OCCLUDE), collides as i32, on(flag::RANDOM_TICK), on(flag::LAVA_IGNITES), s.light as i32];
+        let v = [b.base as i32, b.count as i32, b.needs_tool as i32, on(flag::CAN_OCCLUDE), collides as i32, on(flag::RANDOM_TICK), on(flag::LAVA_IGNITES), s.light as i32, on(flag::REPLACEABLE)];
         int_array(env, &v)
     })
 }
@@ -268,7 +269,7 @@ extern "system" fn item_by_name<'a>(mut env: Env<'a>, _: Class<'a>, id: JString<
 /// 这样东西装着什么药水：装不了药水的是 null，没有指名药水的是空串。
 extern "system" fn potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, comps: jint) -> JString<'a> {
     guard_obj(&mut env, |env| {
-        let s = Stack { comps: comps as u32, ..Stack::new(item(id)?.id, 1) };
+        let s = Stack { comps: Comps::of_number(comps as u32), ..Stack::new(item(id)?.id, 1) };
         match PotionContents::of(&s) {
             Some(c) => env.new_string(c.potion.map_or("", |p| p.get().id.as_str())).map_err(err),
             None => Ok(JObject::null().into()),
@@ -280,9 +281,9 @@ extern "system" fn potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, comps: j
 extern "system" fn with_potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, comps: jint, name: JString<'a>) -> jint {
     guard_or(&mut env, -1, |env| {
         let Some(p) = Potion::parse(&text(env, &name)?) else { return Ok(-1) };
-        let mut s = Stack { comps: comps as u32, ..Stack::new(item(id)?.id, 1) };
+        let mut s = Stack { comps: Comps::of_number(comps as u32), ..Stack::new(item(id)?.id, 1) };
         PotionContents { potion: Some(p), ..Default::default() }.put(&mut s);
-        Ok(s.comps as jint)
+        Ok(s.comps.number() as jint)
     })
 }
 
@@ -330,7 +331,7 @@ extern "system" fn item_tag<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, tag: J
     guard(&mut env, |env| {
         let tag = text(env, &tag)?;
         // 注册阶段注册表还没装好，标签也没有（26.3 也是进世界时才有）
-        if !context::active() {
+        if !world::blocks::installed() {
             return Ok(0);
         }
         Ok(item_tags().get(&tag).is_some_and(|v| v.contains(&(id as BlockId))) as jboolean)
@@ -447,7 +448,7 @@ extern "system" fn register_menu<'a>(mut env: Env<'a>, _: Class<'a>, path: JStri
 pub(crate) fn read_only(what: &str) {
     static SAID: AtomicBool = AtomicBool::new(false);
     if !SAID.swap(true, Ordering::Relaxed) {
-        world::log::warn(format!("模组在只读的回调（updateShape、getStateForPlacement、getAnalogOutputSignal）里调了 {what}，不做（以后不再写）"));
+        world::log::warn(format!("模组在只读的回调（updateShape、canSurvive、getSignal、stepOn 这些）里调了 {what}，不做（以后不再写）"));
     }
 }
 
@@ -457,7 +458,7 @@ fn not_here(what: &str) {
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if !said.iter().any(|s| s == what) {
         said.push(what.to_string());
-        world::log::warn(format!("兼容桥：在事件的监听或 finishUsingItem 里调的 {what} 还不支持，不做（以后不再写）"));
+        world::log::warn(format!("兼容桥：在事件的监听、finishUsingItem、onUseTick 或 releaseUsing 里调的 {what} 还不支持，不做（以后不再写）"));
     }
 }
 
@@ -466,11 +467,11 @@ fn edit<R: Default>(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx) -> 
     context::with(|w| match w {
         World::Edit(c) | World::Use(c, _) => Ok(f(c)),
         World::Level(t) => Ok(f(&mut t.level())),
-        World::View(_) | World::Place(_) | World::Compare(_) => {
+        World::View(_) | World::Place(_) | World::Compare(_) | World::Touch(_) | World::Animate(_) => {
             read_only(what);
             Ok(R::default())
         }
-        World::Finish(_) | World::Event(_) => {
+        World::Finish(_) | World::Event(_) | World::Hold(_) | World::Release(_) => {
             not_here(what);
             Ok(R::default())
         }
@@ -479,12 +480,18 @@ fn edit<R: Default>(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx) -> 
 
 /// 能写的世界里直接做，只能交命令的交 `cmds`。
 fn edit_or(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx), cmds: impl FnOnce() -> Vec<Cmd>) -> Result<(), String> {
+    if !context::active() && crate::mob::active() {
+        for c in cmds() {
+            _ = crate::act::mob_cmd(what, c);
+        }
+        return Ok(());
+    }
     context::with(|mut w| {
         match &mut w {
             World::Edit(c) | World::Use(c, _) => f(c),
             World::Level(t) => f(&mut t.level()),
             World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
-            World::Finish(_) | World::Event(_) => {
+            World::Finish(_) | World::Event(_) | World::Hold(_) | World::Release(_) | World::Touch(_) | World::Animate(_) => {
                 for c in cmds() {
                     w.cmd(c);
                 }
@@ -579,13 +586,13 @@ extern "system" fn pop_resource<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: 
 
 /// `count` 个带着组件 `comps` 的物品按最多叠多少拆成几叠；数量离谱时最多 64 叠。
 pub(crate) fn piles(id: jint, count: jint, comps: jint) -> Vec<Stack> {
-    let one = Stack { comps: comps as u32, ..Stack::new(id as BlockId, 1) };
+    let one = Stack { comps: Comps::of_number(comps as u32), ..Stack::new(id as BlockId, 1) };
     let max = (one.max() as i32).max(1);
     let mut left = count.clamp(0, max * 64);
     let mut out = Vec::new();
     while left > 0 {
         let n = left.min(max);
-        out.push(Stack { count: n as u8, ..one });
+        out.push(Stack { count: n as u8, ..one.clone() });
         left -= n;
     }
     out
@@ -647,16 +654,28 @@ extern "system" fn next_float<'a>(mut env: Env<'a>, _: Class<'a>) -> jfloat {
 
 extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
-        let s = people::look(who as u32, |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize])?.flatten();
-        int_array(env, &s.map_or([-1, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.comps as i32]))
+        let mut s = people::look(who as u32, |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize].clone())?.flatten();
+        if hand == 0 && !context::active() && who as u32 == people::who() {
+            s = crate::mob::held(s);
+        }
+        int_array(env, &s.map_or([-1, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.comps.number() as i32]))
     })
 }
 
 /// 改正在用的那只手；说的是另一只手时不做，事件里改不了、写一次警告。
 fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(), String> {
+    // 右键生物时手里那一叠由引擎按返回值结算（bridge-hooks design.md D6）
+    if !context::active() && crate::mob::active() {
+        let s = people::look(people::who(), |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize])?.flatten();
+        let s = if hand == 1 { s } else { crate::mob::held(s) };
+        if hand == 1 || !crate::mob::change_held(s, f(s)) {
+            read_only(what);
+        }
+        return Ok(());
+    }
     context::with(|mut w| {
         match w {
-            World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
+            World::View(_) | World::Place(_) | World::Compare(_) | World::Touch(_) | World::Animate(_) | World::Hold(_) => read_only(what),
             World::Event(_) | World::Level(_) => not_here(what),
             _ => {
                 let s = w.held(hand == 1);
@@ -673,7 +692,7 @@ pub(crate) fn whole(id: jint, count: jint, damage: jint, comps: jint) -> Result<
         return Ok(None);
     }
     item(id)?;
-    Ok(Some(Stack { damage: damage.clamp(0, u16::MAX as i32) as u16, comps: comps as u32, ..Stack::new(id as BlockId, count.min(255) as u8) }))
+    Ok(Some(Stack { damage: damage.clamp(0, u16::MAX as i32) as u16, comps: Comps::of_number(comps as u32), ..Stack::new(id as BlockId, count.min(255) as u8) }))
 }
 
 extern "system" fn set_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, id: jint, count: jint, damage: jint, comps: jint) {
@@ -690,6 +709,9 @@ extern "system" fn shrink_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, c
 extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amount: jint) {
     guard(&mut env, |_| {
         let n = amount.clamp(0, 10_000) as u16;
+        if !context::active() && crate::mob::active() {
+            return change_held(hand, "hurtAndBreak", |s| s.map(|s| Stack { damage: s.damage.saturating_add(n), ..s }));
+        }
         context::with(|w| {
             match w {
                 World::Edit(c) if c.held().is_some_and(|h| h.0 == (hand == 1)) => c.hurt_held(n),
@@ -697,8 +719,8 @@ extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amo
                     u.hurt_and_break(n);
                 }
                 World::Edit(_) | World::Use(..) => {}
-                World::View(_) | World::Place(_) | World::Compare(_) => read_only("hurtAndBreak"),
-                World::Finish(_) | World::Event(_) | World::Level(_) => not_here("hurtAndBreak"),
+                World::View(_) | World::Place(_) | World::Compare(_) | World::Touch(_) | World::Animate(_) | World::Hold(_) => read_only("hurtAndBreak"),
+                World::Finish(_) | World::Event(_) | World::Level(_) | World::Release(_) => not_here("hurtAndBreak"),
             }
             Ok(())
         })
@@ -731,7 +753,10 @@ extern "system" fn client_side<'a>(_: Env<'a>, _: Class<'a>) -> jboolean {
 }
 
 extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
-    guard(&mut env, |_| Ok(people::look(who as u32, |w| Some(w.creative()), |s| s.creative)?.unwrap_or(false) as jboolean))
+    guard(&mut env, |_| {
+        let told = context::told_creative().filter(|_| who as u32 == people::who());
+        Ok(told.map_or_else(|| people::look(who as u32, |w| Some(w.creative()), |s| s.creative).map(|c| c.unwrap_or(false)), Ok)? as jboolean)
+    })
 }
 
 extern "system" fn sneaking<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
@@ -768,7 +793,7 @@ extern "system" fn super_update_shape<'a>(mut env: Env<'a>, _: Class<'a>, id: ji
                 World::View(v) => v.vanilla_update_shape(id, p, d, n),
                 World::Place(c) => c.view.vanilla_update_shape(id, p, d, n),
                 World::Level(t) => t.view().vanilla_update_shape(id, p, d, n),
-                World::Finish(_) | World::Event(_) | World::Compare(_) => return Err("super.updateShape 只能在方块的回调里调".into()),
+                _ => return Err("super.updateShape 只能在方块的回调里调".into()),
             } as jint)
         })
     })

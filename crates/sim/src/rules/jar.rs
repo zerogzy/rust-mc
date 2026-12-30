@@ -59,13 +59,13 @@ impl Extra {
     pub(super) fn add(self, r: &mut super::Rules) {
         for (from, out) in self.cut {
             for &i in &from {
-                r.cut.entry(i).or_default().push(out);
+                r.cut.entry(i).or_default().push(out.clone());
             }
         }
         for (station, from, out, time, page, group) in self.cook {
             // 两条都对得上时用第一条
             for &i in &from {
-                r.jar_cook.entry((station, i)).or_insert((out, time));
+                r.jar_cook.entry((station, i)).or_insert((out.clone(), time));
             }
             if station != "campfire" {
                 r.book.push(Recipe { w: 0, h: 0, key: vec![from], out, cook: time, page, group, station: Some(station) });

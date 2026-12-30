@@ -33,7 +33,7 @@ pub fn serve(a: Ask, cx: &mut MobsCx) {
         return;
     }
     let i = cx.items.selected;
-    let Some(s) = cx.items.slots[i] else { return };
+    let Some(s) = cx.items.slots[i].clone() else { return };
     let lv = &mut *cx.edits.lv;
     match (a, s.name()) {
         (Ask::Empty, "kaleidoscope_cookery:transmutation_lunch_bag") if packed(&s) => {
@@ -51,7 +51,7 @@ pub fn serve(a: Ask, cx: &mut MobsCx) {
             let own = p.known_movement();
             let own = DVec3::new(own.x, if p.on_ground { 0.0 } else { own.y }, own.z);
             let from = p.pos + DVec3::Y * (p.eye_height as f64 - 0.1);
-            lv.throw_item(from, dir * 1.5 + own, s, 0.03, cx.id);
+            lv.throw_item(from, dir * 1.5 + own, s.clone(), 0.03, cx.id);
             cx.items.slots[i] = s.with(s.count - 1);
         }
         _ => {}

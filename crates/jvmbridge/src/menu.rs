@@ -82,7 +82,7 @@ struct JavaMenu {
 
 impl JavaMenu {
     fn accepts(&self, index: usize, s: &Stack) -> u8 {
-        let n = be::numbers(&Some(*s)).map(JValue::Int);
+        let n = be::numbers(&Some(s.clone())).map(JValue::Int);
         let args = [JValue::Int(index as i32), n[0], n[1], n[2], n[3], n[4], n[5]];
         block::call(Call::Accepts, None, &args).unwrap_or_else(|e| {
             failed(&self.id, "mayPlace", &e);
@@ -129,7 +129,7 @@ impl MenuLogic for JavaMenu {
             v.chunks_exact(PER_SLOT).map(be::stack).collect::<Result<Vec<_>, _>>()
         });
         match done {
-            Ok(v) => slots.copy_from_slice(&v),
+            Ok(v) => slots.clone_from_slice(&v),
             // 这一下当没点
             Err(e) => failed(&self.id, "quickMoveStack", &e),
         }

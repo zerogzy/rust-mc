@@ -244,7 +244,7 @@ impl Table {
             ate: None,
             eye: DVec3::new(0.5, 65.62, 0.5),
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,

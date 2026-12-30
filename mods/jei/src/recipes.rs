@@ -82,10 +82,10 @@ fn build(src: &dyn RecipeSource) -> Vec<Category> {
         }
     };
 
-    let list = r.book.iter().filter(|b| b.cook == 0).map(|b| crafting(b, vec![b.out])).chain(src.special().into_iter().map(|(b, o)| crafting(b, o))).collect();
+    let list = r.book.iter().filter(|b| b.cook == 0).map(|b| crafting(b, vec![b.out.clone()])).chain(src.special().into_iter().map(|(b, o)| crafting(b, o))).collect();
     add("crafting", "crafting_table", 116.0, 54.0, &["crafting_table", "crafter"], list);
 
-    let cut = |&i: &BlockId| r.cut(i).iter().map(move |&o| entry(vec![slot(1.0, 9.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o])], vec![Part::Arrow(26.0, 9.0)], None));
+    let cut = |&i: &BlockId| r.cut(i).iter().map(move |o| entry(vec![slot(1.0, 9.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o.clone()])], vec![Part::Arrow(26.0, 9.0)], None));
     add("stonecutting", "stonecutter", 82.0, 34.0, &["stonecutter"], all.iter().flat_map(cut).collect());
 
     let furnaces = [("smelting", "furnace", 116.0), ("smoking", "smoker", 82.0), ("blasting", "blast_furnace", 82.0)];
@@ -99,7 +99,7 @@ fn build(src: &dyn RecipeSource) -> Vec<Category> {
             };
             let time = time as u32;
             Some(entry(
-                vec![slot(1.0, 1.0, Role::In, stacks(&b.key[0])), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out])],
+                vec![slot(1.0, 1.0, Role::In, stacks(&b.key[0])), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out.clone()])],
                 vec![Part::Cook(if w == 82.0 { 26.0 } else { (w - 24.0) / 2.0 }, 17.0, time), Part::Flame(1.0, 20.0, 300), Part::Seconds(time / 20)],
                 Some(Place::Recipe(b)),
             ))

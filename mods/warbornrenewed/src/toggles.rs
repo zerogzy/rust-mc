@@ -33,7 +33,7 @@ pub fn register(r: &mut Registrar) {
         while o.consume_click() {
             let Some(p) = t.player.filter(|_| t.in_world) else { continue };
             // 头上不是夜视仪的，什么都不变
-            let Some(helmet) = p.armor()[3].filter(nvg) else { continue };
+            let Some(helmet) = p.armor()[3].clone().filter(nvg) else { continue };
             // WarbornSoundPlayer.playVisionToggle：开 0.95、关 1.05 的音调
             let (name, pitch) = if helmet.tag & 1 == 0 { ("nvg_enable", 0.95) } else { ("nvg_disable", 1.05) };
             actions.play_sound("player", format!("warbornrenewed:vision.{name}"), None, 1.0, pitch);

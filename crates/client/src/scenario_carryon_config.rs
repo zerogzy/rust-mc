@@ -58,7 +58,7 @@ fn hooks_with(change: Option<(&str, &str)>) -> Arc<Hooks> {
 /// 两手空着的玩家，站在 (0.5, 64, 0.5)。
 fn rig(change: Option<(&str, &str)>, mode: GameMode) -> Rig {
     let mut r = Rig::new(hooks_with(change), mode);
-    r.inv.items = [None; 36];
+    r.inv.items = [const { None }; 36];
     r.inv.offhand = None;
     r
 }

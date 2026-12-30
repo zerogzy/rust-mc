@@ -1,6 +1,6 @@
 //! 铁砧的规则（AnvilMenu.createResult）：界面和模组共用。
 
-use crate::item::{Slot, Stack};
+use crate::item::{Name, Slot, Stack};
 use crate::rules::rules;
 use world::BlockId;
 use world::blocks::reg;
@@ -14,13 +14,13 @@ pub fn typed_name(name: &str) -> Option<String> {
 /// 铁砧：修、改名，或者一起（AnvilMenu.createResult；没有经验，所以不花钱）。typed 空着 = 去掉名字。
 pub fn forge(a: Slot, b: Slot, typed: &str, plain: &str) -> (Slot, u8) {
     let Some(s) = a else { return (None, 0) };
-    let typed = if s.title == 0 && typed == plain { "" } else { typed };
-    let title = if typed.trim().is_empty() { 0 } else { crate::item::title_id(typed) };
-    let (fixed, n) = match b {
-        None => (s, 0),
-        Some(b) => match repair(a, Some(b)) {
+    let typed = if s.title.is_empty() && typed == plain { "" } else { typed };
+    let title = if typed.trim().is_empty() { Name::default() } else { Name::new(typed) };
+    let (fixed, n) = match &b {
+        None => (s.clone(), 0),
+        Some(b) => match repair(&s, b) {
             (Some(f), n) => (f, n),
-            _ if s.id == b.id && s.durability() > 0 => (s, 1),
+            _ if s.id == b.id && s.durability() > 0 => (s.clone(), 1),
             _ => return (None, 0),
         },
     };
@@ -51,15 +51,14 @@ pub fn materials(name: &str) -> Vec<BlockId> {
 }
 
 /// 铁砧：两件一样的工具合起来（多给 12%），或者用材料一次修四分之一。返回 (修好的, 用掉几个材料)。
-fn repair(a: Slot, b: Slot) -> (Slot, u8) {
-    let (Some(a), Some(b)) = (a, b) else { return (None, 0) };
+fn repair(a: &Stack, b: &Stack) -> (Slot, u8) {
     let max = a.durability();
     if max == 0 || a.damage == 0 {
         return (None, 0);
     }
     if a.id == b.id {
         let left = (max - a.damage) as u32 + (max - b.damage) as u32 + max as u32 * 12 / 100;
-        return (Some(Stack { damage: (max as u32).saturating_sub(left) as u16, ..a }), 1);
+        return (Some(Stack { damage: (max as u32).saturating_sub(left) as u16, ..a.clone() }), 1);
     }
     let Some(of) = material(a.name()) else { return (None, 0) };
     if b.name() != of && !rules().tag(of).contains(&b.id) {
@@ -70,5 +69,5 @@ fn repair(a: Slot, b: Slot) -> (Slot, u8) {
         damage -= damage.min(max / 4);
         n += 1;
     }
-    (Some(Stack { damage, ..a }), n)
+    (Some(Stack { damage, ..a.clone() }), n)
 }
