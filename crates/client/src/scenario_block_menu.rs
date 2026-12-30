@@ -16,7 +16,7 @@ use ::game::menu::{Port, SlotRef};
 use ::game::{Action, Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use modtest::testai;
-use modtest::testbench::{BENCH, MISSING, SWITCH};
+use modtest::testbench::{BENCH, MISSING, PAIR_BENCH, SWITCH};
 use net::Scheme;
 use server::DedicatedServer;
 use sim::commands::Me;
@@ -290,6 +290,27 @@ fn 两个人各开各的() {
         let seen = |g: &mut Game, id| g.as_player(id, |g| (g.menu.menu, g.menu.get(&g.inv, INPUT), result(g))).expect("在场");
         assert_eq!(seen(&mut g, a), (open, st("cobblestone", 5), st("dirt", 1)), "前提：甲的放进去了");
         assert_eq!(seen(&mut g, b), (open, None, None), "乙的原料格应还是空的");
+    });
+}
+
+/// 双击收拢从结果格拿（`MenuType::pickup_all_result`）：来回两遍各拿一整份，放不下一整份就不拿（`Slot.tryRemove`）。
+/// 没有单独的场景：织布机的一份只有 1 面旗，碰不到"放不下一整份"。
+#[test]
+fn 双击收拢结果整份拿() {
+    with_mods(concat!(module_path!(), "::双击收拢结果整份拿"), &[&testai::MOD], || {
+        let pair = MenuTypes::of(&crate::hooks::shared()).by_name(PAIR_BENCH).expect("前提：应有菜单类型");
+        for (held, after, left) in [(10, 14, 3), (61, 63, 4), (63, 63, 5)] {
+            let (mut g, mut w) = authority();
+            g.open_menu(Menu::Block(AT, pair, bench()), bench(), &mut w);
+            g.inv.carried = st("cobblestone", 5);
+            let container_id = g.menu.id;
+            click_input(&mut g, &mut w, container_id);
+            assert_eq!((g.menu.get(&g.inv, INPUT), result(&g)), (st("cobblestone", 5), st("dirt", 2)), "前提：放进去了");
+            g.inv.carried = st("dirt", held);
+            // 第 2 格是空的背包格
+            g.act(Action::ContainerClick { container_id, slot_num: 2, button_num: 0, input: ::game::menu::ContainerInput::PickupAll }, &mut w);
+            assert_eq!((g.inv.carried, g.menu.get(&g.inv, INPUT)), (st("dirt", after), st("cobblestone", left)), "手上原来 {held} 个");
+        }
     });
 }
 
