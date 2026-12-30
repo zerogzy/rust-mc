@@ -1278,6 +1278,9 @@ impl Edits<'_> {
                 if self.push_compost(q, opposite(f), &s) { s.with(s.count - 1) } else { Some(s) }
             } else if self.is_container(q) {
                 self.put_into(q, opposite(f), s)
+            } else if self.item_handler(q, Some(opposite(f))).is_some() {
+                // NeoForge 给 CrafterBlock 的补丁：前面不是容器、有物品处理器时往里放，放不下的照样扔出来
+                s.with(s.count - self.handler_insert(q, Some(opposite(f)), &s) as u8)
             } else {
                 Some(s)
             };

@@ -2,12 +2,12 @@
 //!
 //! 照抄原版 26.3 net/minecraft/world/level/block/{SmokerBlock,BlastFurnaceBlock,LoomBlock,GrindstoneBlock,LecternBlock,
 //! BrewingStandBlock,CartographyTableBlock,SmithingTableBlock}.java，数值照 Blocks.java、Items.java
-//! 改动：烟熏炉、高炉用引擎的熔炉（design.md D1）；没有界面的右键只算“处理了”（D5）；讲台放不了书，讲台和酿造台
-//! 没有方块实体（debt.md）。
+//! 改动：烟熏炉、高炉用引擎的熔炉（design.md D1）；没有界面的右键只算“处理了”（D5）；讲台放不了书，没有
+//! 方块实体（debt.md）。酿造台的方块实体和菜单在 `brewing.rs`。
 
 use modapi::dir::{DIR_NAMES, DOWN, UP, opposite, vec};
 use modapi::{
-    Animate, BlockBehaviour, BlockCtx, BlockId, BlockKey, BlockProps, Box6, ComparatorCtx, DVec3, Hit, IVec3, Identifier, InteractionResult, ItemProps, Mirror, PlaceCtx, Player,
+    Animate, BlockBehaviour, BlockCtx, BlockId, BlockKey, BlockProps, Box6, ComparatorCtx, DVec3, Hit, IVec3, Identifier, InteractionResult, ItemProps, MenuKey, Mirror, PlaceCtx, Player,
     Property, Push, Registrar, Rotation, Slot, SoundType, StateView, reg,
 };
 
@@ -198,12 +198,23 @@ impl BlockBehaviour for Grindstone {
     }
 }
 
-/// `BrewingStandBlock`，还没有瓶子。
-struct BrewingStand;
+/// `BrewingStandBlock`。
+struct BrewingStand {
+    menu: MenuKey,
+}
 
 impl BlockBehaviour for BrewingStand {
-    fn use_without_item(&self, _: &mut BlockCtx, _: BlockId, _: IVec3, _: &Player, _: Hit) -> InteractionResult {
-        InteractionResult::Consume
+    fn use_without_item(&self, c: &mut BlockCtx, _: BlockId, p: IVec3, _: &Player, _: Hit) -> InteractionResult {
+        c.open_menu(p, self.menu);
+        InteractionResult::Success
+    }
+
+    fn has_analog_output_signal(&self, _: &StateView) -> bool {
+        true
+    }
+
+    fn get_analog_output_signal(&self, c: &ComparatorCtx, _: BlockId, p: IVec3, _: usize) -> u8 {
+        c.signal_from_container(p)
     }
 
     fn shape(&self, _: &StateView) -> Vec<Box6> {
@@ -344,7 +355,10 @@ pub fn register(r: &mut Registrar) {
     let b = r.block("blast_furnace", furnace("BlastFurnaceBlock>AbstractFurnaceBlock>BaseEntityBlock>Block>BlockBehaviour"), Furnace::Blast);
     add(r, b, 0);
     let props = BlockProps::of().map_color(METAL).strength(0.5, 0.5).light_level(1).no_occlusion().push_reaction(Push::Block);
-    let b = r.block("brewing_stand", ["has_bottle_0", "has_bottle_1", "has_bottle_2"].into_iter().fold(props, off), BrewingStand);
+    let menu = crate::brewing::register(r);
+    crate::client::brewing::register(r, menu);
+    let b = r.block("brewing_stand", ["has_bottle_0", "has_bottle_1", "has_bottle_2"].into_iter().fold(props, off), BrewingStand { menu });
+    crate::brewing::register_entity(r, b);
     add(r, b, 0);
     let lectern = wooden().flammable(30, 20).push_reaction(Push::Block).prop(horizontal());
     let b = r.block("lectern", off(off(lectern, "has_book"), "powered"), Lectern);

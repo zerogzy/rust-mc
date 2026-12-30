@@ -420,6 +420,7 @@ dependencies = [
  "incontrol",
  "levelgen",
  "lz4_flex",
+ "modjar",
  "modtest",
  "protocol",
  "ruzstd",
@@ -1760,11 +1761,13 @@ version = "0.1.3"
 dependencies = [
  "glam",
  "jobs",
+ "modtest",
  "profile",
  "real_earth",
  "serde",
  "serde_json",
  "sim",
+ "vanilla_extra",
  "world",
 ]
 

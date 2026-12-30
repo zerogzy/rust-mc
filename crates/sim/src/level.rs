@@ -1071,6 +1071,14 @@ impl Level {
         self.events.push(Event::LevelEvent { event, pos, data });
     }
 
+    /// 正在处理的那个玩家拿走了酿好的 `s`（`CriteriaTriggers.BREWED_POTION`）；不是药水的不算。
+    pub fn brewed_potion(&mut self, s: &crate::item::Stack) {
+        use crate::commands::{Done, Trigger};
+        if crate::alchemy::PotionContents::of(s).is_some() {
+            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(*s), ..Done::default() });
+        }
+    }
+
     pub fn sound_at(&mut self, pos: DVec3, name: impl Into<String>, volume: f32, pitch: f32) {
         self.events.push(Event::Sound { pos, name: name.into(), volume, pitch });
     }

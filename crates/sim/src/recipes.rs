@@ -121,6 +121,14 @@ impl Registrar<'_> {
         });
         self.ext::<DataTypes>().serializers.push((id, parser));
     }
+
+    /// 官方 jar 的 `data/minecraft/recipe/<dir>/` 下的配方全部加载，按 `type` 交给登记的序列化器。
+    pub fn official_recipes(&mut self, dir: &str) {
+        let list = &mut self.ext::<DataTypes>().official_recipes;
+        if !list.iter().any(|d| d == dir) {
+            list.push(dir.to_string());
+        }
+    }
 }
 
 impl Rules {

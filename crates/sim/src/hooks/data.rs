@@ -11,6 +11,8 @@ pub struct DataTypes {
     pub(crate) types: Vec<Identifier>,
     pub(crate) serializers: Vec<(Identifier, crate::recipes::Parser)>,
     pub(crate) modifiers: Vec<(Identifier, crate::loot::ModifierParser)>,
+    /// 官方 jar 里整个目录都当配方加载的（`data/minecraft/recipe/` 下的目录名）。
+    pub(crate) official_recipes: Vec<String>,
 }
 
 static GLOBAL: OnceLock<DataTypes> = OnceLock::new();
