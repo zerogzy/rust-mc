@@ -48,6 +48,13 @@ fn 装上() {
     assert_eq!(cut("cabbage", "iron_pickaxe"), None);
 }
 
+/// 刀和平底锅打一下、挖一块各掉 1 点（两种都自己写了 `postHurtEnemy`），别的不掉。
+#[test]
+fn 掉几点耐久() {
+    install();
+    assert_eq!(modtest::wearing("farmersdelight"), ["diamond_knife", "flint_knife", "golden_knife", "iron_knife", "netherite_knife", "skillet"].map(|n| (n, 1, 1)));
+}
+
 // ---------------- 炉灶和厨锅 ----------------
 
 fn lit_stove(r: &mut Rig, at: [i32; 3]) -> IVec3 {

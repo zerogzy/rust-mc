@@ -12,6 +12,22 @@
 pub use sim;
 pub use modjar;
 
+/// 命名空间 `ns` 里会磨损的物品：名字、打一下掉几点、挖一块石头掉几点，按名字排。
+pub fn wearing(ns: &str) -> Vec<(&'static str, u16, u16)> {
+    let mut l: Vec<_> = world::reg()
+        .items
+        .iter()
+        .filter(|i| i.durability > 0)
+        .filter_map(|i| {
+            let s = sim::item::Stack::new(i.id, 1);
+            Some((i.name.strip_prefix(ns)?.strip_prefix(':')?, sim::item::damage_per_attack(&s), sim::item::damage_per_block(&s, world::STONE)))
+        })
+        .filter(|&(_, hit, dig)| (hit, dig) != (0, 0))
+        .collect();
+    l.sort();
+    l
+}
+
 /// 窗户模组 jar 的文件名（mod-resources「不随程序分发」）。
 pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
 
