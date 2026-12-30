@@ -1,5 +1,36 @@
 # 审查和检查记录
 
+## 场景对照表
+
+规格 `vanilla-extra-villages`：
+
+| 场景 | 测试 |
+|---|---|
+| 装和不装 | `mods/vanilla_extra/tests/scenario/villages_jar.rs` `with_and_without` |
+| 五种都找得到 | 同上 `five_kinds_found` |
+| 和原版的区块一样 | `mods/vanilla_extra/tests/scenario/jar_villages.rs` 六个：起点 `jar_villages_near_origin_match_vanilla`、片 `jar_village_pieces_match_vanilla`、方块 `jar_village_blocks_match_vanilla`、种子 `jar_village_loot_seeds_match_vanilla` 和 `jar_village_loot_seeds_with_features_match_vanilla`、数据落在方块实体上 `jar_village_block_data_sits_on_block_entities` |
+| 僵尸村庄 | `villages_jar.rs` `zombie_village` |
+| 老世界装上 | `crates/world/tests/scenario/vanilla_structures_data.rs` `old_world_then_villages` |
+| 第一次打开 | `crates/server/tests/scenario/village_chests.rs` `第一次打开`；专用服务端 `dedicated_world/village_loot.rs` `村庄的箱子和单人一样` |
+| 存盘再开 | `village_chests.rs` `存盘再开` |
+
+规格 `vanilla-structures` 改过的两条需求：
+
+| 场景 | 测试 |
+|---|---|
+| 数据包的结构集启用，官方的不启用 | `crates/world/tests/scenario/vanilla_structures.rs` `pack_sets_enabled_official_not` |
+| 坏文件不挡住世界 | 同上 `broken_file_does_not_block_world` |
+| 没有包时不读 | 同上 `no_packs_no_structure_data` |
+| 模组点名官方的结构集 | `vanilla_structures_data.rs` `named_official_sets_enabled`；从登记处点名 `crates/sim/tests/scenario/world_generator.rs` `mod_names_official_structure_sets` |
+| 方块和模板一致 | `vanilla_structures.rs` `blocks_match_template` |
+| 引擎没有的方块 | 同上 `unknown_blocks_are_skipped` |
+| 跨区块的片不断开 | 同上 `piece_across_chunks_is_whole` |
+| 泡在水里的方块 | `vanilla_structures_data.rs` `waterlogged_in_water` |
+| 地物片 | 同上 `feature_piece_placed_once` |
+| 箱子带战利品 | 同上 `chests_carry_loot` |
+
+上面的测试在 CI 52684155580（`c7f9afd08`）全部通过，两个 job 都成功。
+
 ## 截图：原版该显示什么（拍之前写）
 
 从官方 26.3 jar 的 `data/minecraft/structure/village/` 数出来的，不凭印象。僵尸化只换房子、中心和路的模板，地形一样。
