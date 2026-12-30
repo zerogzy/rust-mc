@@ -170,8 +170,8 @@ pub struct Screen {
     pub tab: Tab,
     w: f32,
     h: f32,
-    left: f32,
-    top: f32,
+    pub(crate) left: f32,
+    pub(crate) top: f32,
     slots: Vec<(SlotRef, f32, f32)>,
     scroll: f32,
     pub search: String,
@@ -199,6 +199,8 @@ pub struct Screen {
     name: Edit,
     name_for: Slot,
     plain: String,
+    /// 上一次发出去的名字（铁砧、木箱）：连着别的服务器时自己这份容器里没有，只能自己记。
+    renamed: Option<String>,
     /// 指令开的随身界面的标题。
     label: String,
     /// 配方书：背包、工作台、熔炉类才有。
@@ -255,6 +257,7 @@ impl Screen {
             name: Edit::new("", 50),
             name_for: None,
             plain: String::new(),
+            renamed: None,
             label: String::new(),
             book: (!creative).then(|| Book::new(0, 2, books[0])),
             panel: None,
@@ -352,17 +355,17 @@ impl Screen {
                 self.plain = s.map_or(String::new(), |s| gui.stack_name(&sim::components::unnamed(&s)));
                 self.name = Edit::new(&s.map_or(String::new(), |s| gui.stack_name(&s)), 50);
             }
-            // AnvilScreen.onNameChanged：没起过名的和原来的名字一样就算没起
-            let mut name = self.name.text();
-            if s.is_none_or(|s| s.title == 0 && name == self.plain) {
-                name.clear();
-            }
-            if name != self.c.name {
-                self.send(p, Act::RenameItem { name });
+            // AnvilScreen.onNameChanged：空着的不发；没起过名的和原来的名字一样就算没起
+            if let Some(s) = s {
+                let mut name = self.name.text();
+                if s.title == 0 && name == self.plain {
+                    name.clear();
+                }
+                self.rename(p, name);
             }
         }
-        if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()).filter(|n| sim::item::title_id(n) != self.c.title) {
-            self.send(p, Act::RenameItem { name });
+        if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()) {
+            self.rename(p, name);
         }
         let n = self.c.grid_size();
         if let Some(b) = &mut self.book {
@@ -380,6 +383,14 @@ impl Screen {
                 q.sync(e, inv);
             }
         });
+    }
+
+    /// 名字和上次发的不一样才发（`AnvilMenu.setItemName`）。
+    fn rename(&mut self, p: &mut Port, name: String) {
+        if self.renamed.as_ref() != Some(&name) {
+            self.renamed = Some(name.clone());
+            self.send(p, Act::RenameItem { name });
+        }
     }
 
     /// 发一个动作，把结果抄回来：当场就看得到。

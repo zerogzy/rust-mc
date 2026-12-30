@@ -889,6 +889,25 @@ fn 铁砧里太长的名字不理() {
     r.stays();
 }
 
+/// 铁砧里的东西拿出来又放回去，起的名字还在（`AnvilMenu.itemName` 只有改名包能改）：客户端没看见空过，不会再发一次。
+#[test]
+fn 铁砧里换了东西名字还在() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "anvil", &[]);
+    r.g.inv.items[0] = st("iron_pickaxe", 1);
+    r.open(A, Menu::Anvil(AT));
+    let num = |r: &Room, s: SlotRef| r.g.menu.slots.iter().position(|&t| t == s).expect("铁砧有这一格") as i16;
+    let (bag, cell) = (num(&r, SlotRef::Inv(0)), num(&r, SlotRef::Craft(0)));
+    [bag, cell].map(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+    r.send(A, ServerboundRenameItem { name: "老伙计".into() });
+    [cell, cell].map(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+    r.pump();
+    assert_eq!(r.g.inv.craft[0], st("iron_pickaxe", 1), "前提：又放回去了");
+    assert_eq!(r.g.menu.name, "老伙计");
+    assert_eq!(r.g.menu.result.map(|s| sim::item::title_text(s.title)), Some("老伙计"));
+    r.stays();
+}
+
 /// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
 /// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
 #[test]
