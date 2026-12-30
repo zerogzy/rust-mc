@@ -644,9 +644,9 @@ impl Interact {
                     used
                 }
                 Pointed::Stand(i) if i < lv.stands.len() => {
-                    let now = edit(w, lv, |e| e.use_stand(i, held, at));
-                    if let Some(now) = now {
-                        *inv.hand(off) = if creative && now.is_none() { held } else { now };
+                    let now = edit(w, lv, |e| e.use_stand(i, held.clone(), at));
+                    if let Some(now) = &now {
+                        *inv.hand(off) = if creative && now.is_none() { held } else { now.clone() };
                     }
                     now.is_some()
                 }

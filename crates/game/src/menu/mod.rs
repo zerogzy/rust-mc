@@ -1174,7 +1174,7 @@ impl Container {
 fn take_plain(inv: &mut Inventory, id: BlockId, want: u8) -> u8 {
     let mut got = 0;
     while got < want {
-        let Some(s) = inv.items.iter_mut().find(|s| s.is_some_and(|s| s.id == id && recipe::plain(&s))) else { break };
+        let Some(s) = inv.items.iter_mut().find(|s| s.as_ref().is_some_and(|s| s.id == id && recipe::plain(s))) else { break };
         got += sim::item::take(s, want - got).map_or(0, |s| s.count);
     }
     got
