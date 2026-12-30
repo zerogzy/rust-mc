@@ -7,7 +7,7 @@ use crate::biome::{Biomes, Tags};
 use crate::biome_edits::{BiomeEdits, Edited};
 use crate::climate::Climate;
 use crate::generated::Generated;
-use crate::generator::{ChunkGenerator, GeneratorContext, Work};
+use crate::generator::{ChunkGenerator, GeneratorContext, Registry, Work};
 use crate::height::uncell;
 use crate::section::Section;
 use crate::terrain_gen::{Ground, biome as ie, buried, stones};
@@ -206,7 +206,7 @@ fn open_sections(col: &mut Column, which: u128) {
 }
 
 /// 设置要是主世界的噪声设置，维度类型的高度要和它一样。
-pub(crate) fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+pub(crate) fn factory(c: &GeneratorContext, r: &Registry) -> Result<Box<dyn ChunkGenerator>, String> {
     let name = c.settings["settings"].as_str().unwrap_or(SETTINGS);
     if name != SETTINGS {
         return Err(format!("现在只有主世界的地形设置 {SETTINGS}，没有 {name}"));
@@ -216,7 +216,7 @@ pub(crate) fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, S
     g.decorate = c.settings["features"].as_bool().unwrap_or(true);
     g.past = c.generated.clone();
     g.rules = c.table.clone().and_then(|t| Rules::by_biome(t, c.generated, &g.biomes, g.height)).map(Arc::new);
-    g.structures = structures::load(jar, c.packs).map(structures::Structures::new);
+    g.structures = structures::load(jar, c.packs, r.structure_sets()).map(structures::Structures::new);
     Ok(Box::new(g))
 }
 

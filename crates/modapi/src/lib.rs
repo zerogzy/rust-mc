@@ -203,7 +203,7 @@ pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, Wo
 pub mod generator {
     pub use world::climate::{Band, Climate};
     pub use world::generated::{Generated, Set as FeatureSet};
-    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem, Loading};
+    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem, Loading, Registry as GeneratorRegistry};
     pub use world::terrain_gen::{Ground, Terrain};
     pub use world::{Column, LevelHeight};
     // 堆出一列、放矿和模组的地物

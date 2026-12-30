@@ -7,7 +7,7 @@
 use serde_json::json;
 use sim::hooks::{Env, ModDef, Registrar, build, build_all};
 use std::sync::Arc;
-use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem};
+use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, LevelStem, Registry};
 use world::terrain_gen::Ground;
 use world::{AIR, Column, Identifier, LevelHeight, STONE};
 
@@ -38,7 +38,7 @@ impl ChunkGenerator for Slab {
     }
 }
 
-fn slab(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+fn slab(c: &GeneratorContext, _: &Registry) -> Result<Box<dyn ChunkGenerator>, String> {
     Ok(Box::new(Slab { height: c.dimension.height }))
 }
 

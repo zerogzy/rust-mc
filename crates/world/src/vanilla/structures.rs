@@ -13,10 +13,10 @@ use super::known_block;
 use crate::biome::{SpawnBox, SpawnEntry, SpawnOverride};
 use crate::generator::{Baked, Mob, Placed};
 use crate::height::cell;
-use crate::{AIR, BlockId};
+use crate::{AIR, BlockId, Identifier};
 use levelgen::SamplerContext;
 use levelgen::feature::{FeatureChunk, State};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,7 +35,7 @@ const REGION: i32 = 4;
 /// 读好的结构数据和启用的结构集。
 pub(super) struct Loaded {
     data: StructureData,
-    /// 启用的结构集，照注册表的次序。官方 jar 定义的不启用。
+    /// 启用的结构集，照注册表的次序。官方 jar 定义的只启用点了名的。
     sets: Vec<String>,
     /// 结构 → (生成步骤, 注册表里第几个)：放进区块的先后。
     rank: HashMap<Arc<str>, (u8, usize)>,
@@ -60,17 +60,19 @@ fn overrides(data: &StructureData) -> HashMap<Arc<str>, Arc<[SpawnOverride]>> {
     out
 }
 
-/// 读官方 jar 和 `packs` 里的结构。同一组路径一个进程里只读一次。没有启用的结构集时给 `None`。
-pub(super) fn load(jar: &Path, packs: &[PathBuf]) -> Option<Arc<Loaded>> {
-    if packs.is_empty() {
+/// 读官方 jar 和 `packs` 里的结构。`named` 是点名启用的官方结构集。同样的参数一个进程里只读一次。
+/// 没有启用的结构集时给 `None`。
+pub(super) fn load(jar: &Path, packs: &[PathBuf], named: &BTreeSet<Identifier>) -> Option<Arc<Loaded>> {
+    if packs.is_empty() && named.is_empty() {
         return None;
     }
-    type Key = (PathBuf, Vec<PathBuf>);
+    type Key = (PathBuf, Vec<PathBuf>, BTreeSet<Identifier>);
     static LOADED: Mutex<Option<(Key, Option<Arc<Loaded>>)>> = Mutex::new(None);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((k, l)) = &*loaded
         && k.0 == jar
         && k.1 == packs
+        && k.2 == *named
     {
         return l.clone();
     }
@@ -82,8 +84,8 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf]) -> Option<Arc<Loaded>> {
                 Err(e) => crate::log::warn(e),
             }
         }
-        // 没有一个包带结构集（装的模组多半这样）：官方 jar 的结构数据也不用读
-        if !opened.iter().any(|p| p.has_structure_sets()) {
+        // 没有一个包带结构集（装的模组多半这样）、也没点名：官方 jar 的结构数据也不用读
+        if named.is_empty() && !opened.iter().any(|p| p.has_structure_sets()) {
             return None;
         }
         // 官方 jar 排第一个：包里的池会用到它的模板和处理器
@@ -96,18 +98,23 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf]) -> Option<Arc<Loaded>> {
         }
         Some(StructureData::load(BlockTable::vanilla().clone(), opened))
     };
+    let key = (jar.to_owned(), packs.to_owned(), named.clone());
     let Some(data) = load() else {
-        *loaded = Some(((jar.to_owned(), packs.to_owned()), None));
+        *loaded = Some((key, None));
         return None;
     };
     for w in data.warnings() {
         crate::log::warn_once(format!("结构数据：{w}"));
     }
-    let sets: Vec<String> = data.structure_set_ids().into_iter().filter(|id| data.structure_set_source(id) != Some(0)).map(String::from).collect();
+    for id in named.iter().filter(|id| data.structure_set(id.as_str()).is_none()) {
+        crate::log::warn_once(format!("模组要启用的结构集 {id} 不在官方 jar 和数据包里"));
+    }
+    let on = |id: &str| data.structure_set_source(id) != Some(0) || named.iter().any(|n| n.as_str() == id);
+    let sets: Vec<String> = data.structure_set_ids().into_iter().filter(|id| on(id)).map(String::from).collect();
     let rank = data.all_structure_ids().into_iter().enumerate().filter_map(|(i, id)| data.structure(id).map(|s| (Arc::from(id), (s.step, i)))).collect();
     let overrides = overrides(&data);
     let out = (!sets.is_empty()).then(|| Arc::new(Loaded { data, sets, rank, overrides }));
-    *loaded = Some(((jar.to_owned(), packs.to_owned()), out.clone()));
+    *loaded = Some((key, out.clone()));
     out
 }
 
@@ -262,7 +269,9 @@ impl Structures {
         if known == UNKNOWN {
             let text = self.loaded.data.blocks().text(s);
             let name = text.split_once('[').map_or(&text[..], |(n, _)| n);
-            known = State::by_name(&text).filter(|_| known_block(name)).map_or(SKIP, |st| st.index() as u32);
+            // 引擎不分几种空气
+            let (text, name) = if matches!(name, "minecraft:cave_air" | "minecraft:void_air") { ("minecraft:air", "minecraft:air") } else { (&text[..], name) };
+            known = State::by_name(text).filter(|_| known_block(name)).map_or(SKIP, |st| st.index() as u32);
             slot.store(known, Ordering::Relaxed);
         }
         (known != SKIP).then(|| self.all[known as usize])
