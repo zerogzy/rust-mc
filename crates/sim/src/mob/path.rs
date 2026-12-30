@@ -44,7 +44,7 @@ fn cell(w: &Land<impl View>, p: IVec3) -> u8 {
     }
 }
 
-fn is_door(id: BlockId) -> bool {
+pub(super) fn is_door(id: BlockId) -> bool {
     id != world::AIR && level::kind(id) == level::Kind::Door
 }
 

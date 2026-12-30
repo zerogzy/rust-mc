@@ -4,7 +4,7 @@
 //! 一种生物变成另一种（尸壳泡水、骷髅冻着），和右键生物时实体类自己做的事
 //! （openspec 变更 vanilla-extra-variants，design.md D2、D3）。
 
-use super::monster::SpawnFinish;
+use super::monster::{EquipmentSlot, SpawnFinish};
 use super::{Env, GONE, Mob, Mobs, Used, flag, types};
 use crate::effect::MobEffectInstance;
 use crate::hooks::{Cmd, Why};
@@ -78,6 +78,27 @@ impl GoalCtx<'_> {
     /// `Mob.convertTo(type, ConversionParams.single(this, true, true), afterConversion)`：换成 `to`（全名），
     /// 位置、装备、效果、大小都带过去，自己当刻没了。返回新的编号；没有这种生物时什么都不做。
     pub fn convert_to(&mut self, to: &str, after: impl FnOnce(&mut SpawnFinish)) -> Option<u32> {
+        self.convert(to, true, after)
+    }
+
+    /// 同 [`Self::convert_to`]，装备不带过去（`ConversionParams.single(this, false, false)`）：要留下的先用
+    /// [`Self::drop_preserved_equipment`] 掉出来。
+    pub fn convert_to_bare(&mut self, to: &str, after: impl FnOnce(&mut SpawnFinish)) -> Option<u32> {
+        self.convert(to, false, after)
+    }
+
+    /// `dropPreservedEquipment`：捡来的（掉落机会大于 1）全掉在脚下。
+    pub fn drop_preserved_equipment(&mut self) {
+        let chances = self.m.drop_chances().0;
+        for s in EquipmentSlot::ALL.into_iter().filter(|s| chances[*s as usize] > 1.0) {
+            if let Some(stack) = self.m.item_by_slot(s) {
+                self.m.set_item_slot(s, None);
+                self.spawn_at_location(stack);
+            }
+        }
+    }
+
+    fn convert(&mut self, to: &str, keep_equipment: bool, after: impl FnOnce(&mut SpawnFinish)) -> Option<u32> {
         let kind = super::Kind::named(to)?;
         let id = self.mobs.spawn(kind, self.m.pos, false, false);
         let i = self.mobs.find(id)?;
@@ -85,19 +106,26 @@ impl GoalCtx<'_> {
         let from = &mut *self.m;
         (new.old, new.vel, new.on_ground, new.fall) = (from.old, from.vel, from.on_ground, from.fall);
         (new.yaw, new.yaw_o, new.head, new.head_o, new.pitch, new.pitch_o) = (from.yaw, from.yaw_o, from.head, from.head_o, from.pitch, from.pitch_o);
-        (new.hurt, new.invul, new.fire) = (from.hurt, from.invul, from.fire);
-        let (a, b) = (new.ext_mut(), from.ext_mut());
-        (a.gear, a.drop_chances) = (b.gear, b.drop_chances);
+        // 着的火只带过去标记，剩几刻不带：新的下一刻就灭了
+        (new.hurt, new.invul) = (from.hurt, from.invul);
+        if keep_equipment {
+            let (a, b) = (new.ext_mut(), from.ext_mut());
+            (a.gear, a.drop_chances) = (b.gear, b.drop_chances);
+        }
         new.leash = from.leash.take();
         new.effects.clone_from(&from.effects);
         if from.baby() {
             new.set_baby(true);
         }
-        new.set(flag::KEEP, from.has(flag::KEEP));
-        new.set(flag::LEFT_HANDED, from.has(flag::LEFT_HANDED));
+        for f in [flag::LEFT_HANDED, flag::NO_AI] {
+            new.set(f, from.has(f));
+        }
+        // 不会自己消失的那些种类，引擎放出来、被打过就标 `KEEP`，原版没标 `PersistenceRequired`：变成会消失的就不带
+        new.set(flag::KEEP, from.has(flag::KEEP) && (super::goes_away(from.kind) || !super::goes_away(kind)));
         let difficulty = self.mobs.difficulty_at(new.pos);
         after(&mut SpawnFinish::new(self.mobs, &mut new, difficulty, Why::Conversion, &mut None));
         self.mobs.list[i] = new;
+        self.mobs.out.converted.push((self.m.id, id));
         self.m.death = GONE;
         Some(id)
     }
@@ -140,6 +168,11 @@ impl Interaction<'_> {
     /// `random.nextFloat()`
     pub fn random_float(&mut self) -> f32 {
         self.mobs.f()
+    }
+
+    /// `random.nextInt(n)`
+    pub fn random_int(&mut self, n: i32) -> i32 {
+        self.mobs.n(n.max(1) as u32) as i32
     }
 
     /// 见 [`super::ai::GoalCtx::roll_offers`]；在打开对着它的菜单之前办好。

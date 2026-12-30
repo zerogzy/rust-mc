@@ -437,6 +437,30 @@ impl Commands {
         self.extra.remove(&id);
     }
 
+    /// 生物 `from` 变成了 `to`（`ConversionType.convertCommon`）：名字、自定义数据、标签、队伍和几样标记带过去，UUID 是新的。
+    pub fn converted(&mut self, host: &mut dyn Host, from: u32, to: u32) {
+        let (from, to) = (EntityId::Mob(from), EntityId::Mob(to));
+        if let Some(t) = self.tags.get(&from).cloned() {
+            self.tags.insert(to, t);
+        }
+        if let Some(u) = self.uuid_of(from)
+            && let Some(team) = self.scoreboard.team_of(&uuid_text(u)).map(|t| t.0.clone())
+        {
+            let new = uuid_text(self.uuid(host, to));
+            self.teams_changed |= self.scoreboard.join(&new, &team);
+        }
+        let Some(old) = self.extra.get(&from) else { return };
+        let mut kept = super::nbt::Compound::default();
+        for k in ["CustomName", "CustomNameVisible", "data", "Invulnerable", "NoGravity", "PortalCooldown", "Silent"] {
+            if let Some(t) = old.get(k) {
+                kept.insert(k.into(), t.clone());
+            }
+        }
+        if !kept.is_empty() {
+            self.extra.insert(to, kept);
+        }
+    }
+
     /// 不在了的生物、掉落物，把记着的东西清掉。
     pub(crate) fn sweep(&mut self, host: &dyn Host) {
         let tracked: HashSet<EntityId> = self.uuids.keys().chain(self.tags.keys()).chain(self.extra.keys()).copied().collect();

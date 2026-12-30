@@ -352,6 +352,8 @@ pub struct EntityClass {
     pub potion_hurt: Option<fn(&mut GoalCtx)>,
     /// 重写的 `hurtServer` 里 `super` 之后的那一段：这一下没伤到（还在无敌时间里）也调。
     pub after_hurt: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
+    /// 打死别的生物时（`Entity.killedEntity`），在它掉东西之前：上下文是死的那只，后面是打的这只；返回假就不掉东西。
+    pub killed_entity: Option<fn(&mut GoalCtx, EntityRef) -> bool>,
     /// 重写的 `setTarget` 在 `super` 之后的那一段。
     pub on_set_target: Option<fn(&mut GoalCtx, Option<EntityRef>)>,
     /// `isSensitiveToWater`：泡水、淋雨每刻受 1 点（溺水）。
@@ -461,6 +463,7 @@ impl EntityClass {
             incoming_hurt: None,
             potion_hurt: None,
             after_hurt: None,
+            killed_entity: None,
             on_set_target: None,
             sensitive_to_water: false,
             custom_persistence: None,
@@ -631,6 +634,11 @@ impl EntityClass {
     /// 重写 `hurtServer` 里 `super` 之后的那一段。
     pub fn after_hurt(mut self, f: fn(&mut GoalCtx, Cause, Option<EntityRef>)) -> Self {
         self.after_hurt = Some(f);
+        self
+    }
+    /// 重写 `killedEntity`，见 [`Self::killed_entity`]。只管亲手打死的。
+    pub fn killed_entity(mut self, f: fn(&mut GoalCtx, EntityRef) -> bool) -> Self {
+        self.killed_entity = Some(f);
         self
     }
     /// 重写 `setTarget`。
