@@ -16,3 +16,5 @@ modjar = { workspace = true }
 serde_json = { workspace = true }
 assets = { workspace = true }
 game = { path = "../../crates/game" }
+# 场景测试 banners.rs 写、读存档
+server = { path = "../../crates/server", default-features = false, features = ["testkit"] }

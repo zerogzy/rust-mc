@@ -10,6 +10,7 @@
 pub mod anger;
 pub mod animal;
 pub mod armor;
+pub mod banner;
 pub mod bat;
 pub mod cave_spider;
 pub mod client;
@@ -44,6 +45,7 @@ pub fn init(r: &mut Registrar) {
         let bow = items::register(r);
         let potions = potions::register(r);
         armor::register(r);
+        let banners = banner::register(r);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
@@ -68,7 +70,7 @@ pub fn init(r: &mut Registrar) {
             zombie: zombie::register(r),
             zombie_villager: zombie_villager::register(r),
         };
-        client::register(r, bow, &keys);
+        client::register(r, bow, &banners, &keys);
         client::potion::register(r, &potions);
     });
 }

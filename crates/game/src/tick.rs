@@ -145,6 +145,8 @@ impl Game {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
+        let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
+        self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
         self.brief_all();
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);
@@ -739,7 +741,11 @@ impl Game {
         }
         for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
-                m.update(&crate::access::Sight(w), self.player.pos);
+                let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
+                // 不用世界时间：冻结时它不走，加速时一刻走几下，总有几列轮不到
+                m.at_tick(self.ticks);
+                m.update(&sight, self.player.pos);
+                m.check_banners(&sight, self.player.pos, |p| sim::map::MapBanner::from_world(p, w.block(p.x, p.y, p.z), entities.get(&p)));
             }
         }
     }

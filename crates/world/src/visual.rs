@@ -189,6 +189,8 @@ pub struct Visuals {
     pub looks: Vec<Look>,
     /// 状态 → looks 下标。
     pub of_state: Vec<u32>,
+    /// 不进区块网格的状态原来的 looks 下标（见 [`Self::hide`]）。
+    pub hidden: crate::fast::Map<BlockId, u32>,
     /// 状态 → 粒子贴图层（BIG 位同上）和染色。
     pub particle: Vec<(u32, u32)>,
     /// 和 registry().items 一一对应。
@@ -411,6 +413,7 @@ pub fn fallback() -> Visuals {
         models: Vec::new(),
         looks,
         of_state,
+        hidden: Default::default(),
         particle: vec![(0, 0xffffff); r.states.len()],
         items: vec![ItemLook::default(); r.items.len()],
         skip: skip_table(),
@@ -445,9 +448,26 @@ impl Visuals {
         self.leaf_tints[crate::reg().state(id).block as usize]
     }
 
+    /// 这些状态不画模型（`RenderShape.INVISIBLE`）；破坏粒子、物品的样子不变。原来的样子记在 `hidden` 里。
+    pub fn hide(&mut self, states: impl Iterator<Item = BlockId>) {
+        let none = self.looks.iter().position(|l| matches!(l, Look::None)).unwrap_or_else(|| {
+            self.looks.push(Look::None);
+            self.looks.len() - 1
+        });
+        for id in states {
+            let was = std::mem::replace(&mut self.of_state[id as usize], none as u32);
+            self.hidden.entry(id).or_insert(was);
+        }
+    }
+
     #[inline]
     pub fn look(&self, id: BlockId) -> &Look {
         &self.looks[self.of_state[id as usize] as usize]
+    }
+
+    /// 烘好的样子，藏起来的也给。
+    pub fn baked_look(&self, id: BlockId) -> &Look {
+        self.hidden.get(&id).map_or_else(|| self.look(id), |&i| &self.looks[i as usize])
     }
 
     /// 原版 Block.shouldRenderFace：朝 `dir` 的面要不要画。
@@ -491,8 +511,13 @@ impl Visuals {
     }
 
     /// 这个位置上用哪几个模型。门、高草这类两格高的方块用下半格的种子（两半选同一个）。
-    pub fn pick_models(&self, id: BlockId, x: i32, y: i32, z: i32, mut f: impl FnMut(u32)) {
-        let Look::Parts { multi, parts } = self.look(id) else { return };
+    pub fn pick_models(&self, id: BlockId, x: i32, y: i32, z: i32, f: impl FnMut(u32)) {
+        self.pick_models_of(self.look(id), id, x, y, z, f);
+    }
+
+    /// 同 [`Self::pick_models`]，样子由外面给：单独画一个 [`Self::hide`] 过的方块时用 [`Self::baked_look`]。
+    pub fn pick_models_of(&self, look: &Look, id: BlockId, x: i32, y: i32, z: i32, mut f: impl FnMut(u32)) {
+        let Look::Parts { multi, parts } = look else { return };
         if parts.iter().all(|p| p.list.len() == 1) {
             parts.iter().for_each(|p| f(p.list[0].1));
             return;
@@ -544,5 +569,31 @@ impl Visuals {
     pub fn frame(&self, id: BlockId) -> u32 {
         let r = reg();
         r.item_of(id).map_or(0, |it| self.alt((it as *const _ as usize - r.items.as_ptr() as usize) / std::mem::size_of::<blocks::Item>()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 藏起来的方块在区块里没有模型；单独画它（展示实体）时拿得到烘好的那几份。
+    #[test]
+    fn hidden_block_keeps_its_baked_models() {
+        let mut v = fallback();
+        let id = reg().parse("white_banner").expect("方块表里有旗帜");
+        v.of_state[id as usize] = v.looks.len() as u32;
+        v.looks.push(Look::Parts { multi: false, parts: vec![Choice { total: 1, list: vec![(1, 7)] }] });
+        let picked = |v: &Visuals, look: &Look| {
+            let mut out = Vec::new();
+            v.pick_models_of(look, id, 0, 0, 0, |m| out.push(m));
+            out
+        };
+        assert_eq!(picked(&v, v.baked_look(id)), [7], "没藏时就是它自己的");
+
+        v.hide([id].into_iter());
+        let mut in_chunk: Vec<u32> = Vec::new();
+        v.pick_models(id, 0, 0, 0, |m| in_chunk.push(m));
+        assert!(in_chunk.is_empty(), "{in_chunk:?}");
+        assert_eq!(picked(&v, v.baked_look(id)), [7]);
     }
 }

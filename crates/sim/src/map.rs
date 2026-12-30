@@ -25,7 +25,35 @@ pub struct Map {
     /// 改过几次（客户端靠它知道要不要重传贴图）。
     pub version: u32,
     step: u32,
+    /// 右键加上去的旗帜标记（`bannerMarkers`）。
+    pub banners: Vec<MapBanner>,
 }
+
+/// 加在图上的一面旗帜（`MapBanner`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapBanner {
+    pub pos: IVec3,
+    /// `DyeColor` 的编号。
+    pub color: u8,
+    /// 起的名字（[`crate::item::title_text`]），0 是没有。
+    pub name: u32,
+}
+
+impl MapBanner {
+    /// `pos` 那一格是带方块实体的旗帜时，它的标记是什么（`MapBanner.fromWorld`）。
+    pub fn from_world(pos: IVec3, state: BlockId, entity: Option<&crate::level::BlockEntity>) -> Option<Self> {
+        let name = reg().block(state).name;
+        let color = name.strip_suffix("_wall_banner").or_else(|| name.strip_suffix("_banner"))?;
+        let color = crate::commands::block_nbt::DYES.iter().position(|c| *c == color)? as u8;
+        crate::level::has_entity_at(state).then(|| Self { pos, color, name: entity.map_or(0, |e| e.title) })
+    }
+}
+
+/// `DyeColor` 的名字，按编号。
+pub const COLORS16: [&str; 16] = crate::commands::block_nbt::DYES;
+
+/// 图上记数的标记超过这么多就不再加旗帜（`isTrackedCountOverLimit`）。
+const TRACKED_LIMIT: usize = 256;
 
 /// 标记的种类，值是原版 `map_decoration_type` 注册表里的编号。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +62,33 @@ pub enum MarkKind {
     Player = 0,
     Frame = 1,
     PlayerOffMap = 6,
+    WhiteBanner = 10,
+    OrangeBanner,
+    MagentaBanner,
+    LightBlueBanner,
+    YellowBanner,
+    LimeBanner,
+    PinkBanner,
+    GrayBanner,
+    LightGrayBanner,
+    CyanBanner,
+    PurpleBanner,
+    BlueBanner,
+    BrownBanner,
+    GreenBanner,
+    RedBanner,
+    BlackBanner,
+}
+
+impl MarkKind {
+    /// 各色旗帜的标记，按 `DyeColor` 的次序。
+    pub const BANNERS: [MarkKind; 16] = {
+        use MarkKind::*;
+        [
+            WhiteBanner, OrangeBanner, MagentaBanner, LightBlueBanner, YellowBanner, LimeBanner, PinkBanner, GrayBanner, LightGrayBanner, CyanBanner, PurpleBanner, BlueBanner, BrownBanner, GreenBanner,
+            RedBanner, BlackBanner,
+        ]
+    };
 }
 
 /// 图上的一个标记（MapDecoration）。
@@ -109,7 +164,7 @@ impl Map {
     }
 
     pub fn at(center: [i32; 2], scale: u8) -> Self {
-        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0 }
+        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new() }
     }
 
     /// 世界坐标在图上的哪（−64..64 在图里）。
@@ -137,6 +192,56 @@ impl Map {
         const YAW: [f64; 6] = [270.0, 90.0, -90.0, -90.0, 0.0, 180.0];
         let [x, y] = self.spot(pos.as_dvec3());
         inside(x, y).then(|| Mark { kind: MarkKind::Frame, x: clamp(x), y: clamp(y), rot: rotation(YAW[dir]) })
+    }
+
+    /// 一面旗帜的标记和名字，图里才有。
+    pub fn banner_mark(&self, b: &MapBanner) -> Option<(Mark, u32)> {
+        let [x, y] = self.spot(b.pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
+        inside(x, y).then(|| (Mark { kind: MarkKind::BANNERS[b.color as usize & 15], x: clamp(x), y: clamp(y), rot: rotation(180.0) }, b.name))
+    }
+
+    /// 拿着图右键一面旗帜（`toggleBanner`）：已经有一样的去掉，没有的加上；什么都没变是假。
+    pub fn toggle_banner(&mut self, b: MapBanner) -> bool {
+        if self.banner_mark(&b).is_none() {
+            return false;
+        }
+        if let Some(i) = self.banners.iter().position(|o| *o == b) {
+            self.banners.remove(i);
+            return true;
+        }
+        // 和原版一样是"超过"才不加，所以能到 257 个
+        if self.banners.len() > TRACKED_LIMIT {
+            return false;
+        }
+        match self.banners.iter_mut().find(|o| o.pos == b.pos) {
+            Some(o) => *o = b,
+            None => self.banners.push(b),
+        }
+        true
+    }
+
+    /// 这一刻（上次 [`Self::update`]）画到的格子里，去掉已经不在、换了颜色或名字的旗帜（`checkBanners`）。
+    /// `now` 给一格现在的样子；没加载的格子不看。
+    pub fn check_banners(&mut self, v: &impl View, at: DVec3, now: impl Fn(IVec3) -> Option<MapBanner>) {
+        if self.banners.is_empty() {
+            return;
+        }
+        let scale = 1i32 << self.scale;
+        let [cx, cz] = self.center;
+        let pixel = |x: i32, z: i32| [(x - cx).div_euclid(scale) + 64, (z - cz).div_euclid(scale) + 64];
+        let [px, py] = pixel(at.x.floor() as i32, at.z.floor() as i32);
+        let (radius, step) = (128 / scale, (self.step & 15) as i32);
+        self.banners.retain(|b| {
+            let [ix, iy] = pixel(b.pos.x, b.pos.z);
+            let drawn = ix & 15 == step && ix > px - radius && ix < px + radius && iy >= py - radius - 1 && iy < py + radius;
+            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(*b)
+        });
+    }
+
+    /// 接下来画的是第几刻的（`HoldingPlayer.step`）：几个人拿着同一张图时，每个人都要 16 刻轮完所有列，不能你一刻我一刻地分。
+    /// `tick` 是玩家的刻数，每走一刻正好加一。
+    pub fn at_tick(&mut self, tick: u64) {
+        self.step = tick as u32;
     }
 
     /// 画一刻：人周围 128 格里的几列像素。
@@ -233,6 +338,13 @@ impl Level {
     /// 编号 → 地图。
     pub fn map(&self, tag: u32) -> Option<&Map> {
         self.maps.get((tag & !ZOOM).checked_sub(1)? as usize)
+    }
+
+    /// 拿着编号 `tag` 的地图右键 `pos` 的旗帜（`MapItem.useOn`）：图没有时什么都不做，返回真。
+    pub fn toggle_map_banner(&mut self, tag: u32, pos: IVec3, state: BlockId) -> bool {
+        let b = MapBanner::from_world(pos, state, self.entities.get(&pos));
+        let Some(m) = (tag & !ZOOM).checked_sub(1).and_then(|i| self.maps.get_mut(i as usize)) else { return true };
+        b.is_some_and(|b| m.toggle_banner(b))
     }
 
     pub fn add_map(&mut self, m: Map) -> u32 {

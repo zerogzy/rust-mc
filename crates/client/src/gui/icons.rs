@@ -49,6 +49,7 @@ impl Icons {
     /// 贴图换了：画过的图标都要重画，格子留着用（图集只进不出）。
     pub fn set_textures(&mut self, layers: Vec<Vec<u8>>, big: Vec<Vec<u8>>) {
         (self.layers, self.big) = (layers.into(), big.into());
+        crate::cloth::set_textures(self.big.clone());
         for x in self.slots.values_mut().flatten() {
             (x.key, x.used) = (FREE, 0);
         }
@@ -96,6 +97,24 @@ impl Icons {
             Some(p) => me.render_look(&p, n),
             None => Canvas::new(n, n).px,
         })
+    }
+
+    /// 模组按内容现拼四边形的（旗帜的图案）：按画出来的东西单独存一格。
+    pub fn special(&mut self, s: &Stack, m: &modapi::client::special_model::SpecialModel, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (s.id, m.base.0).hash(&mut h);
+        for l in &m.layers {
+            (l.texture.0, l.color).hash(&mut h);
+        }
+        let s = *s;
+        let draw = |me: &Self, n| {
+            let p = blockitem::paint_stack(&s, false, blockitem::At::Gui)?;
+            // 不看世界里用的格子有没有空
+            let own = blockitem::special_quads(m, |_| crate::cloth::CLOTH);
+            Some(me.render_with(&blockitem::Paint { own, ..p }, n, crate::modworld::layered_image(m)))
+        };
+        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| draw(me, n).unwrap_or_else(|| Canvas::new(n, n).px))
     }
 
     /// 样子跟着 tag 走的物品（沉浸工程的岩芯样本）：由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
@@ -150,6 +169,11 @@ impl Icons {
     }
 
     fn render_look(&self, p: &blockitem::Paint, s: u32) -> Vec<u8> {
+        self.render_with(p, s, None)
+    }
+
+    /// `cloth`：叠好图案的那张图，不在贴图数组里。
+    fn render_with(&self, p: &blockitem::Paint, s: u32, cloth: Option<Vec<u8>>) -> Vec<u8> {
         let mut cv = Canvas::new(s, s);
         let look = p.look;
         let sf = s as f32;
@@ -180,7 +204,8 @@ impl Icons {
             if facing.z <= 1e-4 {
                 continue;
             }
-            let Some(t) = self.texture(q.layer) else { continue };
+            let cloth = cloth.as_ref().filter(|_| q.layer & (BIG | crate::cloth::CLOTH) == crate::cloth::CLOTH);
+            let Some(t) = cloth.map(|px| Texture { w: 64, h: 64, px }).or_else(|| self.texture(q.layer)) else { continue };
             let n = (nm * Vec3::from(q.shade_normal())).normalize_or_zero();
             let b = if look.side_light { ((L0.dot(n).max(0.0) + L1.dot(n).max(0.0)) * 0.6 + 0.4).min(1.0) } else { 1.0 };
             let c = blockitem::recolor(q, colors).map(|v| v * b);

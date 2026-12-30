@@ -64,6 +64,11 @@ pub trait WorldGraphics {
     fn quad(&mut self, _corners: [Vec3; 4], _color: [f32; 4]) {}
     /// 一个四边形，贴图、光照、半透明都自己定。默认不画。
     fn face(&mut self, _q: &super::baked::WorldQuad) {}
+    /// 同 [`face`](Self::face)，贴图上再按次序叠 `layers`（照 `BannerRenderer.submitPatterns`），当不透明的画；
+    /// 贴图都是 64×64 的，坐标不超出一张图。默认只画底图。
+    fn face_layered(&mut self, q: &super::baked::WorldQuad, _layers: &[super::special_model::TintedLayer]) {
+        self.face(q);
+    }
     /// 登记过的单独的模型，一个角在原点（照 `StandaloneModelKey` 取出来的 `BakedModel`）。默认不画。
     fn standalone(&mut self, _m: super::baked::StandaloneModel, _pose: Mat4, _light: Light) {}
     /// 同 [`standalone`](Self::standalone)，`tintindex` 0、1 的面乘上 `tints`（0xRRGGBB）。默认不染色。

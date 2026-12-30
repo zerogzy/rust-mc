@@ -399,8 +399,9 @@ pub fn raster_formed(g: &Gui, side: u32, root: Mat4, formed: &[(String, IVec3, f
 /// 一个方块状态的四边形（和 live.rs block_with 一样的取法；没有方块模型的用它的物品模型）。
 fn block_quads(id: BlockId, seed: IVec3, mut f: impl FnMut(&'static world::visual::Quad)) {
     let v = visuals();
-    match v.look(id) {
-        Look::Parts { .. } => v.pick_models(id, seed.x, seed.y, seed.z, |k| {
+    let look = v.baked_look(id);
+    match look {
+        Look::Parts { .. } => v.pick_models_of(look, id, seed.x, seed.y, seed.z, |k| {
             for e in &v.models[k as usize] {
                 f(&v.quads[e.quad as usize]);
             }

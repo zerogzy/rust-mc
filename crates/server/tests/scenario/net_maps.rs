@@ -13,7 +13,7 @@ use server::{EmbeddedHooks, Server};
 use sim::Blocks;
 use sim::commands::Me;
 use sim::item::Stack;
-use sim::map::{Map, SIZE};
+use sim::map::{Map, MapBanner, MarkKind, SIZE};
 use sim::player::{GameMode, Player};
 use sim::things::Frame;
 use std::collections::HashMap;
@@ -235,6 +235,35 @@ fn 墙上的地图大家都有() {
     // 拿过它的人照原版（`HoldingPlayer.nextUpdatePacket` 的 `tick++ % 5`）看到第五次才发，展示框 10 刻看一次
     r.ticks(40);
     assert_eq!(r.marks(0), [(FRAME, 6, 10)], "拿过它的人 50 刻以内也换成了展示框的标记");
+}
+
+// map-sync / 地图的标记由包更新：后面的画在上面，次序是旗帜、展示框、人
+#[test]
+fn 标记的次序() {
+    let mut r = Rig::new();
+    r.give(0);
+    r.ticks(5);
+    let item = r.on(0, |g| g.inv.items[0]);
+    let (pos, dir) = (IVec3::new(3, 65, 5), 1);
+    r.w.apply(&[((pos - sim::place::vec(dir)).to_array(), STONE)]);
+    r.g.lv.frames.push(Frame { pos, dir, glow: false, item, rot: 0 });
+    let red = MarkKind::RedBanner as u32;
+    let mut all = 0;
+    for i in 0..40 {
+        // 这里没装旗帜的模组，画到那一列时标记会去掉，所以每刻重新放上
+        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: 0 }];
+        // 走动着，标记才会一直重发
+        r.on(0, |g| g.player.pos.x = 0.5 + 0.5 * i as f64);
+        for p in r.tick().swap_remove(0) {
+            let Some(d) = p.decorations else { continue };
+            let kinds: Vec<_> = d.iter().map(|m| m.ty).collect();
+            if kinds.len() == 3 {
+                assert_eq!(kinds, [red, FRAME, PLAYER]);
+                all += 1;
+            }
+        }
+    }
+    assert!(all > 0, "前提：有三种标记都在的包");
 }
 
 // map-sync / 地图的标记由包更新 / 两个人带着同一张图

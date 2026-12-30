@@ -4,6 +4,10 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod banner_look;
+mod banner_maps;
+mod banners;
+mod banners_jar;
 mod clouds;
 mod effect_behaviour;
 mod enchantments;

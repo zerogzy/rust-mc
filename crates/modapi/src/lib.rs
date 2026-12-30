@@ -157,9 +157,16 @@ pub use sim::hooks::ExplosionInteraction;
 pub use sim::particle::{ParticleCmd, ParticleType};
 // mod-menus：菜单类型（design.md D1）
 pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
+// vanilla-extra-villagers：对着生物的菜单（design.md D9）
+pub use sim::entity_menu::{EntityMenu, EntityMenuCtx, MenuItems};
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
+// vanilla-extra-villagers：兴趣点（design.md D1～D5）
+pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTypes};
+/// 原版的 `Brain`：记忆、感应器、行为、活动、作息（design.md D6～D8），登记用 `EntityClass::brain`。
+/// 单独一个模块：这里的 `Brain`、`WalkTarget` 和上面引擎自己的重名。
+pub use sim::mob::brain_ai as brain;
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;
@@ -274,7 +281,9 @@ pub use sim::rules::Recipe as BookRecipe;
 /// 物品组件（26.3 `ItemStack` 的 `DataComponentPatch`）和里面的值（sophisticatedbackpacks-mod design.md D2）。
 pub mod components {
     pub use sim::commands::nbt::{Compound, Tag};
-    pub use sim::components::{Patch, apply, get, patch, unnamed};
+    /// `load`、`save`：补丁的编号和存档里的 SNBT 互换。
+    /// `to_nbt`、`from_nbt`：和命令的 NBT 互换。
+    pub use sim::components::{Patch, apply, from_nbt, get, load, patch, save, to_nbt, unnamed};
 }
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

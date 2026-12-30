@@ -23,6 +23,7 @@ pub mod damage_type;
 pub mod effect;
 pub mod enchantment;
 pub mod entity_inside;
+pub mod entity_menu;
 pub mod experience;
 pub mod firework;
 pub mod fluid;

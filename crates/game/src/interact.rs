@@ -760,7 +760,7 @@ impl Interact {
                 *inv.hand(off) = held.and_then(|t| t.wear(1));
                 None
             }
-            Used::Spend | Used::Wear | Used::Done => None,
+            Used::Spend | Used::Wear | Used::Done | Used::Open(_) => None,
             Used::Trade(n) => {
                 if !creative {
                     inv.take(off, 1);
@@ -795,6 +795,9 @@ impl Interact {
             let used = b.mobs.interact(i, held.map(|s| s.name()), &b.env, &|q| at(&*w, q));
             let id = b.mobs.list[i].id;
             let note = |lv: &mut Level, item| lv.notes.add(Trigger::PlayerInteracted, || Done { item, who: vec![EntityId::Mob(id)], ..Done::default() });
+            if let sim::mob::Used::Open(key) = used {
+                self.events.push(Event::Open(sim::uses::Menu::Entity(id, key)));
+            }
             if self.settle(p, inv, lv, off, used) {
                 // 骑上、让坐下这些没用到手里东西的算空手（InteractionResult.withoutItem）
                 use sim::mob::Used;
@@ -1516,8 +1519,7 @@ impl Interact {
             // Block.getCloneItemStack：模组的方块可以带着方块实体里的东西
             let pos = self.thing.is_none().then(|| self.hit_block(w)).flatten().map(|h| h.pos);
             let full = pos.and_then(|q| {
-                let state = at(w, q);
-                sim::behavior::of_state(state)?.get_clone_item_stack(state, lv.entities.get(&q))
+                sim::block_entity::clone_item(at(w, q), lv.entities.get(&q))
             });
             inv.add_and_pick(full.unwrap_or(Stack::new(id, 1)));
         } else if let Some(i) = (0..36).find(|&i| inv.items[i].is_some_and(|s| s.id == id)) {
