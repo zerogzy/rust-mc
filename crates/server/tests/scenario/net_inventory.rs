@@ -879,16 +879,48 @@ fn 拖完时格子里换了东西的跳过() {
     r.stays();
 }
 
-/// 拖到一半箱子没了，格子少了 27 个：记的是格子本身，不是第几个（原版的 `quickcraftSlots` 装的是 `Slot`），不越界，东西不多不少。
+/// 同一刻里先拆掉再点：界面还开着，点了不算（`handleContainerClick` 的 `stillValid`），东西一个不少。
+#[test]
+fn 刚拆掉的容器点不进去() {
+    let menus = [("furnace", Menu::Furnace(AT)), ("hopper", Menu::Hopper(AT)), ("dispenser", Menu::Dispenser(AT)), ("chest", chest(AT))];
+    for (name, menu) in menus {
+        for (what, button, input) in [("左键", 0, ContainerInput::Pickup), ("数字键", 0, ContainerInput::Swap), ("拖", 0, ContainerInput::QuickCraft)] {
+            for gone in [false, true] {
+                let mut r = Room::new(GameMode::Survival);
+                r.put(AT, name, &[]);
+                r.open(A, menu);
+                let swap = input == ContainerInput::Swap;
+                *(if swap { &mut r.g.inv.items[0] } else { &mut r.g.inv.carried }) = st("diamond", 5);
+                if gone {
+                    let block = r.w.block(AT.x, AT.y, AT.z);
+                    edit(&mut r.w, &mut r.g.lv, |e| e.destroy(AT, block, None, false));
+                }
+                if input == ContainerInput::QuickCraft {
+                    drag(&r, &[0]);
+                    press(&r, OUTSIDE, 2, input);
+                } else {
+                    press(&r, 0, button, input);
+                }
+                r.pump();
+                let kept = if swap { r.g.inv.items[0] } else { r.g.inv.carried };
+                assert_eq!(kept, if gone { st("diamond", 5) } else { None }, "{name}：{what}，拆掉了 {gone}");
+                if !gone {
+                    assert_eq!(r.boxed(AT)[0], st("diamond", 5), "前提：没拆掉时放得进去，{name}：{what}");
+                }
+                r.stays();
+                let have: u32 = r.g.inv.items.iter().flatten().filter(|s| s.name() == "diamond").map(|s| s.count as u32).sum();
+                assert_eq!(have, if gone { 5 } else { 0 }, "关掉以后回到背包，{name}：{what}");
+            }
+        }
+    }
+}
+
+/// 拖到一半箱子没了，格子少了 27 个：松手不算，东西还在手上。
 #[test]
 fn 拖到一半格子变少() {
-    // 经过箱子界面里的哪几格、松手后快捷栏第 8、9 格和手上各有什么
-    for (slots, want) in [
-        (&[61, 62][..], [st("diamond", 1), st("diamond", 1), None]),
-        (&[62], [None, st("diamond", 2), None]),
-        (&[0, 1], [None, None, st("diamond", 2)]),
-        (&[0], [None, None, st("diamond", 2)]),
-    ] {
+    // 松手后快捷栏第 8、9 格和手上各有什么；不越界由 game 的同名单元测试管，这里到不了那一步
+    let want = [None, None, st("diamond", 2)];
+    for slots in [&[61, 62][..], &[62], &[0, 1], &[0]] {
         let mut r = Room::new(GameMode::Survival);
         r.put(AT, "chest", &[]);
         r.open(A, chest(AT));
@@ -900,7 +932,7 @@ fn 拖到一半格子变少() {
         // 这一刻还没走，界面还开着
         press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
         r.pump();
-        assert_eq!(r.g.menu.slots.len(), 36, "前提：格子少了");
+        assert_eq!(r.w.block(AT.x, AT.y, AT.z), AIR, "前提：拆掉了");
         assert_eq!([r.g.inv.items[7], r.g.inv.items[8], r.g.inv.carried], want, "{slots:?}");
         r.stays();
     }

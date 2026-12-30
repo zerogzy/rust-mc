@@ -1216,6 +1216,27 @@ mod tests {
         assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
     }
 
+    // 拖到一半格子少了 27 个：记的是格子本身，不是第几个（原版的 `quickcraftSlots` 装的是 `Slot`），不越界，东西不多不少
+    #[test]
+    fn 拖到一半格子变少() {
+        let two = Some(Stack::new(world::STONE, 2));
+        let one = Some(Stack::new(world::STONE, 1));
+        // 经过箱子界面里的哪几格、松手后快捷栏第 8、9 格和手上各有什么
+        for (slots, want) in [(&[61, 62][..], [one, one, None]), (&[62], [None, two, None]), (&[0, 1], [None, None, two]), (&[0], [None, None, two])] {
+            let mut c = Container::own(false, &SlotTable::empty());
+            (c.menu, c.bag) = (Some(Menu::Chest(IVec3::ZERO, None)), vec![None; 27]);
+            c.slots = c.list();
+            let (mut inv, mut lv) = (Inventory { carried: two, ..Default::default() }, Level::new(1));
+            c.clicked(&mut inv, &mut lv, OUTSIDE, 0, ContainerInput::QuickCraft, false);
+            slots.iter().for_each(|&s| c.clicked(&mut inv, &mut lv, s, 1, ContainerInput::QuickCraft, false));
+            c.bag.clear();
+            c.slots = c.list();
+            assert_eq!(c.slots.len(), 36, "前提：格子少了");
+            c.clicked(&mut inv, &mut lv, OUTSIDE, 2, ContainerInput::QuickCraft, false);
+            assert_eq!([inv.items[7], inv.items[8], inv.carried], want, "{slots:?}");
+        }
+    }
+
     // 模组说只能看的格子（`Slot.mayPickup`）：按键、丢弃、双击收拢都拿不出来，别的格子照常
     #[test]
     fn 只能看的格子拿不出来() {

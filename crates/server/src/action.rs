@@ -273,6 +273,10 @@ pub fn handle(up: Upstream, game: &mut Game, w: &mut impl EditWorld, seen: &mut 
             if idle {
                 return seen.resend();
             }
+            // `stillValid`：方块这一刻里已经没了、人走远了，界面要到这一刻末尾才关
+            if !game.menu_fits(w) {
+                return;
+            }
             // `isValidSlotIndex`：-1 和界面外面也算
             if !matches!(slot_num, -1 | game::menu::OUTSIDE) && usize::try_from(slot_num).map_or(true, |n| n >= game.menu.slots.len()) {
                 return;
@@ -312,6 +316,8 @@ pub fn handle(up: Upstream, game: &mut Game, w: &mut impl EditWorld, seen: &mut 
             }
         }
         _ if idle => {}
+        // 这三个原版也先看 `stillValid`
+        Action::ContainerButtonClick { .. } | Action::PlaceRecipe { .. } | Action::RenameItem { .. } if !game.menu_fits(w) => {}
         a => {
             game.act(a, w);
         }
