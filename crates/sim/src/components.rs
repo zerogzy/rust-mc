@@ -465,6 +465,12 @@ pub(crate) fn shown(s: &Stack, component: &str) -> bool {
 /// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度。附魔的在这几行前面，见 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
+    // Bees、BlockItemStateProperties.addToTooltip
+    if let Some(Tag::List(l)) = get(s, "minecraft:bees")
+        && shown(s, "minecraft:bees")
+    {
+        out.push((tr("container.beehive.bees", &[l.len().to_string(), crate::mob::bee::ROOM.to_string()]), 0xAAAAAA, false));
+    }
     if s.comps != 0
         && shown(s, "minecraft:lore")
         && let Some(Tag::List(l)) = get(s, "minecraft:lore")
@@ -479,6 +485,12 @@ pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> Strin
     out.extend(crate::item_modifiers::lines(s, base_speed, tr).into_iter().map(|(text, color)| (text, color, false)));
     if entry(s.comps).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
+    }
+    if let Some(Tag::Compound(c)) = get(s, "minecraft:block_state")
+        && let Some(honey) = c.get("honey_level").and_then(Tag::as_str)
+        && shown(s, "minecraft:block_state")
+    {
+        out.push((tr("container.beehive.honey", &[honey.to_string(), "5".into()]), 0xAAAAAA, false));
     }
     out
 }

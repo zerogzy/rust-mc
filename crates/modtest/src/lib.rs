@@ -394,7 +394,19 @@ impl Game {
 
     /// 玩家挖掉一格（`Edits::dig`）。被取消是 false。
     pub fn dig(&mut self, p: IVec3) -> bool {
-        self.edit(|e, who| e.dig(p, who))
+        // 像 `Game::mob_tick`：蜂巢里有谁，挖之前抄给 `Level`
+        self.mobs.lend_hives(&mut self.lv, &[self.player.pos, p.as_dvec3()]);
+        let dug = self.edit(|e, who| e.dig(p, who));
+        self.mobs.take_hives(&mut self.lv);
+        dug
+    }
+
+    /// 玩家对着 `on` 的顶面放这一叠，物品带着的也还原（`Edits::place_as`、`Edits::unpack`）。
+    pub fn place_stack(&mut self, s: Stack, on: IVec3) -> Option<(IVec3, BlockId)> {
+        let (p, _) = self.place(s.id, on)?;
+        self.edit(|e, _| e.unpack(p, s));
+        self.mobs.take_hives(&mut self.lv);
+        Some((p, self.world.block(p)))
     }
 
     /// 玩家对着 `on` 的顶面放 `item`（`Edits::place_as`）。被取消或放不下是 None。

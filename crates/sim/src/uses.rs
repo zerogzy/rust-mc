@@ -1226,7 +1226,16 @@ impl Edits<'_> {
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
                 self.destroy_by(p, id, tool, harvest || full, who);
-                if !creative && crate::level::is_ice(id) && {
+                // BeehiveBlock.playerDestroy：带着蜜蜂搬走的，不放它们出来，附近的也不生气
+                if !creative
+                    && k == Kind::Beehive
+                    && tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_bee_spawns_when_mining"))
+                    && let Some(i) = self.lv.hives.iter().position(|h| h.0 == p)
+                {
+                    self.lv.hives.swap_remove(i);
+                    self.lv.hives_taken.push(p);
+                }
+                if !creative && crate::level::is_ice(id) && !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_ice_melting")) && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {

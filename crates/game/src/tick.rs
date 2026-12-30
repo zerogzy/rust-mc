@@ -469,6 +469,8 @@ impl Game {
             let Some(env) = self.mob_envs().into_iter().min_by(|a, b| far(a).total_cmp(&far(b))) else { continue };
             self.mobs.rouse(&crate::access::Sight(&*w), &env, p);
         }
+        let near: Vec<_> = self.mob_envs().iter().map(|e| e.pos).collect();
+        self.mobs.lend_hives(&mut self.lv, &near);
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
     }

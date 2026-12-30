@@ -7,6 +7,7 @@
 use super::animal::Moment;
 use super::{Act, Env, Kind, Land, Mob, Mobs, flag, flat2, nearest, turn};
 use crate::collide::{self, Blocks, Ctx};
+use crate::commands::nbt::{Compound, Tag};
 use crate::level::{self, View};
 use crate::place::{facing_of, num, vec, with};
 use crate::vitals::Cause;
@@ -87,7 +88,72 @@ pub fn smoky(get: impl Fn(IVec3) -> world::BlockId, p: IVec3) -> bool {
     false
 }
 
+/// 物品上的 `minecraft:bees`（`BeehiveBlockEntity.Occupant.CODEC`），只写引擎的蜜蜂有的那几样。
+impl Hive {
+    pub fn to_tag(&self) -> Tag {
+        let one = |g: &Guest| {
+            let mut bee = Compound::from([
+                ("id".to_string(), Tag::String("minecraft:bee".into())),
+                ("Health".into(), Tag::Float(g.health)),
+                ("Age".into(), Tag::Int(g.age)),
+                ("HasNectar".into(), Tag::Byte(g.nectar as i8)),
+            ]);
+            if let Some(f) = g.flower {
+                bee.insert("flower_pos".into(), Tag::IntArray(f.to_array().to_vec()));
+            }
+            Tag::Compound(Compound::from([
+                ("entity_data".to_string(), Tag::Compound(bee)),
+                ("ticks_in_hive".into(), Tag::Int(g.ticks as i32)),
+                ("min_ticks_in_hive".into(), Tag::Int(g.min as i32)),
+            ]))
+        };
+        Tag::List(self.bees.iter().map(one).collect())
+    }
+
+    /// 读不懂的、不是蜜蜂的跳过，多出来的不要（`storeBee`）。没写的照新生的蜜蜂。
+    pub fn from_tag(t: &Tag) -> Self {
+        let Tag::List(l) = t else { return Self::default() };
+        let one = |t: &Tag| {
+            let c = t.as_compound()?;
+            let bee = c.get("entity_data")?.as_compound()?;
+            if crate::commands::full_id(bee.get("id")?.as_str()?) != "minecraft:bee" {
+                return None;
+            }
+            let ticks = |k: &str, or: u32| c.get(k).and_then(Tag::as_f64).map_or(or, |v| v as u32);
+            let flower = match bee.get("flower_pos") {
+                Some(Tag::IntArray(p)) if p.len() == 3 => Some(IVec3::new(p[0], p[1], p[2])),
+                _ => None,
+            };
+            Some(Guest {
+                ticks: ticks("ticks_in_hive", 0),
+                min: ticks("min_ticks_in_hive", 600),
+                nectar: bee.get("HasNectar").and_then(Tag::as_f64).is_some_and(|v| v != 0.0),
+                age: bee.get("Age").and_then(Tag::as_f64).map_or(0, |v| v as i32),
+                health: bee.get("Health").and_then(Tag::as_f64).map_or(10.0, |v| v as f32),
+                flower,
+            })
+        };
+        Self { bees: l.iter().filter_map(one).take(ROOM).collect() }
+    }
+}
+
 impl Mobs {
+    /// 把人 `who` 附近的蜂巢里有谁抄给 `Level`：精准采集挖下来的要装进物品（enchantment-loot design.md D6）。
+    /// 每刻生物走完以后调。没抄到的照没有精准采集算，蜜蜂出来，不会丢。
+    pub fn lend_hives(&self, lv: &mut level::Level, who: &[DVec3]) {
+        lv.hives.clear();
+        let near = |p: &IVec3| who.iter().any(|w| w.distance_squared(p.as_dvec3()) < 256.0);
+        lv.hives.extend(self.hives.iter().filter(|(p, _)| near(p)).map(|(p, h)| (*p, h.clone())));
+    }
+
+    /// 上面那一份里被人连蜜蜂搬走的不再记，从物品放下来的住进去。
+    pub fn take_hives(&mut self, lv: &mut level::Level) {
+        for p in lv.hives_taken.drain(..) {
+            self.hives.remove(&p);
+        }
+        self.hives.extend(lv.hives_placed.drain(..));
+    }
+
     /// 放下一个蜂箱：记住它，蜜蜂才找得到。
     pub fn add_hive(&mut self, p: IVec3) {
         self.hives.entry(p).or_default();

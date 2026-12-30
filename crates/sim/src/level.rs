@@ -6,6 +6,7 @@
 
 use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
+use crate::commands::nbt::Tag;
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, num, on, vec, with, withb};
 use crate::gamerules::Rule;
@@ -704,6 +705,10 @@ pub struct Level {
     pub(crate) poi: Option<std::sync::Arc<crate::mob::poi::States>>,
     /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
     pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
+    /// 人附近的蜂巢里有谁（`Mobs::lend_hives` 每刻抄来）；连蜜蜂搬走的、从物品放下来的（`Mobs::take_hives` 拿走）。
+    pub(crate) hives: Vec<(IVec3, crate::mob::bee::Hive)>,
+    pub(crate) hives_taken: Vec<IVec3>,
+    pub(crate) hives_placed: Vec<(IVec3, crate::mob::bee::Hive)>,
     /// 有带 `Brain` 的生物时，记下碰撞箱变了的格子给它们重新找路（`ServerLevel.sendBlockUpdated`）。
     pub(crate) watch_shapes: bool,
     pub(crate) shape_changes: Vec<IVec3>,
@@ -863,6 +868,9 @@ impl Level {
             client_side: false,
             poi: None,
             poi_changes: Vec::new(),
+            hives: Vec::new(),
+            hives_taken: Vec::new(),
+            hives_placed: Vec::new(),
             watch_shapes: false,
             shape_changes: Vec::new(),
             res_none: Default::default(),
@@ -1452,6 +1460,13 @@ impl Edits<'_> {
         // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
         if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
+        }
+        // 表里的 `copy_components`、`copy_state`：精准采集的蜂巢、蜂箱带着蜜蜂和蜂蜜
+        if kind(id) == Kind::Beehive && tool.is_some_and(|t| crate::enchantment::read(&t, crate::enchantment::ENCHANTMENTS).iter().any(|e| e.0 == "minecraft:silk_touch")) {
+            let bees = self.lv.hives.iter().find(|h| h.0 == p).map(|h| h.1.clone()).unwrap_or_default().to_tag();
+            let honey = Tag::Compound([("honey_level".to_string(), Tag::String(crate::place::num(id, "honey_level").to_string()))].into());
+            let more = [("minecraft:bees".to_string(), Some(bees)), ("minecraft:block_state".to_string(), Some(honey))].into();
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| crate::components::apply(s, &more));
         }
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
