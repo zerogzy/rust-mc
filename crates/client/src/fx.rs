@@ -8,7 +8,7 @@ use world::{AIR, BlockId, Identifier};
 use world::blocks::reg;
 
 use crate::entities::{Kind, World};
-use crate::game::show::{COBWEB_PLACED, DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, EXTINGUISH_FIRE, FACES, INSTANT_POTION_BREAK, INSTANT_POTION_SPLASH, POTION_BREAK, POTION_SPLASH, TELEPORT_TRAIL};
+use crate::game::show::{BREWED, COBWEB_PLACED, DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, EXTINGUISH_FIRE, FACES, INSTANT_POTION_BREAK, INSTANT_POTION_SPLASH, POTION_BREAK, POTION_SPLASH, TELEPORT_TRAIL};
 use crate::game::{Particle, Show, Source};
 use crate::interact::Event;
 use crate::options::{SND_BLOCK, SND_NEUTRAL, SND_PLAYER, SND_WEATHER};
@@ -97,6 +97,7 @@ impl Fx {
                     self.world.destroy_particles(pos.floor().as_ivec3(), id);
                 }
                 Show::LevelEvent { event: event @ (POTION_SPLASH | INSTANT_POTION_SPLASH), pos, data: color } => self.world.potion_splash(pos, color, event == INSTANT_POTION_SPLASH, eye),
+                Show::LevelEvent { event: BREWED, pos, .. } => self.sounds.play(SND_BLOCK, "block.brewing_stand.brew", Some((pos + 0.5).as_vec3()), 1.0, 1.0),
                 Show::LevelEvent { event: EXTINGUISH_FIRE, pos, .. } => {
                     let pitch = 2.6 + (self.sounds.rand() - self.sounds.rand()) * 0.8;
                     self.sounds.play(SND_BLOCK, "block.fire.extinguish", Some(pos.as_vec3()), 0.5, pitch);

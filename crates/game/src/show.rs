@@ -41,6 +41,8 @@ pub const POTION_BREAK: u32 = 1053;
 pub const INSTANT_POTION_BREAK: u32 = 1054;
 /// LevelEvent.PARTICLES_AND_SOUND_COBWEB_PLACED 那一条（3018）：编织死的时候放了一格蜘蛛网。
 pub const COBWEB_PLACED: u32 = 3018;
+/// LevelEvent.SOUND_BREWING_STAND_BREW：酿好了。
+pub const BREWED: u32 = 1035;
 /// LevelEvent.SOUND_EXTINGUISH_FIRE。
 pub const EXTINGUISH_FIRE: u32 = 1009;
 /// LevelEvent 2018：末影人传送留下的一路粒子；data 是到哪一格（`sim::mob::pack_difference`）。

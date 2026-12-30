@@ -6,6 +6,13 @@ use refurbished_furniture::home::class;
 use refurbished_furniture::{kitchen, power, table};
 use sim::place::{DOWN, S, UP, Use, vec};
 
+/// 刀和锅铲照剑：打一下 1 点，挖一块 2 点；别的不掉。
+#[test]
+fn wear_of_the_tools() {
+    st("knife", 1);
+    assert_eq!(modtest::wearing("refurbished_furniture"), [("knife", 1, 2), ("spatula", 1, 2)]);
+}
+
 // refurbished-furniture / 厨房：炉灶、平底锅、冷冻室、烤面包机一起干活；厨房 / 烤面包片
 #[test]
 fn cooking() {

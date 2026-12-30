@@ -311,6 +311,6 @@ impl Edits<'_> {
         let t = self.tech(p);
         t.v[..6].copy_from_slice(&cfg);
         t.names = names;
-        t.tanks = fluids.iter().map(|n| Tank { fluid: super::fluid::fluid(n), amount: (!n.is_empty()) as i32 }).collect();
+        t.tanks = fluids.iter().map(|n| super::fluid::fluid(n)).map(|fluid| Tank { fluid, amount: (fluid != 0) as i32 }).collect();
     }
 }

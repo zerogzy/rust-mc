@@ -300,6 +300,21 @@ mod tests {
         assert_eq!(corners, [[26.0, 16.0, 38.0, 28.0], [26.0, 16.0, 32.0, 28.0], [20.0, 20.0, 32.0, 22.0], full, full]);
     }
 
+    /// 整个藏起来的物品，模组画的提示框也没有（`ItemStack.getTooltipLines` 给空的）。
+    #[test]
+    fn hidden_item_has_no_tooltip() {
+        let mut g = Gui::new(None, None, "en_us");
+        g.size = (320.0, 240.0);
+        g.mod_hooks = Some(sim::hooks::Hooks::shared_empty());
+        for (hide, drawn) in [(true, false), (false, true)] {
+            let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{{hide_tooltip:{hide}}}}}"));
+            let stack = sim::item::Stack { comps, ..sim::item::Stack::named("bread", 1).unwrap() };
+            let mut cv = Canvas::new(1.0, g.atlas.white);
+            let r = super::super::screen::item_tooltip(&mut g, &mut cv, &stack, &[("Bread".to_string(), 0xFFFF_FFFF)], 100.0, 100.0);
+            assert_eq!((r.is_some(), !cv.verts.is_empty()), (drawn, drawn), "hide_tooltip:{hide}");
+        }
+    }
+
     /// 没有模组组件时，物品提示框（一行、多行）和只画文字行的提示框逐顶点一样，内容区高照旧（D6）。
     #[test]
     fn item_tooltip_without_components_unchanged() {

@@ -82,7 +82,7 @@ fn fill(e: &mut Edits, p: IVec3, id: BlockId, mut be: BlockEntity) {
     if e.get(p) != id {
         return;
     }
-    be.viewers = 0;
+    (be.viewers, be.serial) = (0, 0);
     if kind(id) == Kind::Tech && crate::tech::connectable(id)
         && let Some(t) = &mut be.tech
     {

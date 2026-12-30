@@ -258,20 +258,13 @@ pub fn read(s: &Stack, component: &str) -> Vec<(String, i32)> {
     c.iter().map(|(k, v)| (k.clone(), v.as_i64() as i32)).collect()
 }
 
-/// `TooltipDisplay.shows`
-fn shown(s: &Stack, component: &str) -> bool {
-    let Some(Tag::Compound(c)) = components::get(s, "minecraft:tooltip_display") else { return true };
-    let hidden = matches!(c.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| crate::commands::full_id(k) == component));
-    !hidden && c.get("hide_tooltip").is_none_or(|t| t.as_i64() == 0)
-}
-
 /// 提示框里的附魔，一行一种，写在说明（lore）前面（`ItemEnchantments.addToTooltip`）。`all` 里没有的不写。
 /// 不在 `tooltip_order` 里的，原版的先后看哈希表，这里按 id。
 pub fn tooltip(s: &Stack, all: &Enchantments) -> Vec<Text> {
     let mut out = Vec::new();
     for component in [STORED_ENCHANTMENTS, ENCHANTMENTS] {
         let have = read(s, component);
-        if have.is_empty() || !shown(s, component) {
+        if have.is_empty() || !components::shown(s, component) {
             continue;
         }
         let ordered = all.tagged(TOOLTIP_ORDER).filter_map(|e| have.iter().find(|h| h.0 == e.id).map(|h| (e, h.1)));

@@ -214,9 +214,17 @@ impl Edits<'_> {
             .find_map(|(_, f)| f(id, side))
     }
 
+    /// 地形里带来的方块还没有方块实体，往里放东西之前先建上。
+    fn wake(&mut self, p: IVec3) {
+        if crate::block_entity::of_state(self.get(p)).is_some() {
+            self.entity(p);
+        }
+    }
+
     /// 往 `p` 这一格 `side` 面的处理器放 `stack`，从第 0 格起挨个试（`ResourceHandler.insert` 不带格子编号的那个），返回放进去几个。
     pub fn handler_insert(&mut self, p: IVec3, side: Option<usize>, stack: &Stack) -> u32 {
         let Some(h) = self.item_handler(p, side) else { return 0 };
+        self.wake(p);
         let mut c = HandlerCtx { e: self, pos: p };
         let (n, want) = (h.size(&c.view()), stack.count as u32);
         let mut done = 0;
@@ -231,6 +239,7 @@ impl Edits<'_> {
 
     /// 往第 `index` 格放（测试和模组用；游戏里漏斗走 [`Self::handler_insert`]）。
     pub fn handler_insert_at(&mut self, p: IVec3, side: Option<usize>, index: usize, stack: &Stack, amount: u32) -> u32 {
+        self.wake(p);
         self.item_handler(p, side).map_or(0, |h| h.insert(&mut HandlerCtx { e: self, pos: p }, index, stack, amount))
     }
 

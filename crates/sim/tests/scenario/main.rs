@@ -23,6 +23,7 @@ mod commands_terrain;
 mod commands_terrain_edit;
 mod commands_world;
 mod compute;
+mod container_rules;
 mod content_registry;
 mod datapacks;
 mod debug_commands;

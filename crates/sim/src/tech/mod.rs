@@ -73,7 +73,7 @@ pub struct Tech {
     #[serde(default, skip_serializing_if = "all_zero")]
     pub v: [i32; 8],
     /// 储罐（各方块自己定容量）。
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "fluid::placed")]
     pub tanks: Vec<fluid::Tank>,
     /// 多方块机器的加工队列（MultiblockProcessor）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -443,7 +443,7 @@ pub fn is_data_registered(d: &ItemData) -> bool {
     DATA.read().unwrap().iter().any(|x| *x == d)
 }
 
-/// [`data_from_text`] 读不读得懂，不登记；里面的流体名也不登记。
+/// [`data_from_text`] 读不读得懂，不登记。
 pub fn data_readable(s: &str) -> bool {
-    fluid::without_registering(|| serde_json::from_str::<ItemData>(s).is_ok())
+    serde_json::from_str::<ItemData>(s).is_ok()
 }

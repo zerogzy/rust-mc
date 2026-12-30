@@ -55,6 +55,15 @@ fn 装上() {
     assert_eq!(sim::rules::rules().fuel(st("oil", 1).unwrap().id), 1600, "油能烧");
 }
 
+/// 菜刀、镰刀是 `SwordItem`：打一下 1 点、挖一块 2 点；锅铲是 `ShovelItem`，反过来。
+#[test]
+fn 掉几点耐久() {
+    install();
+    let knives = ["diamond_kitchen_knife", "gold_kitchen_knife", "iron_kitchen_knife"].map(|n| (n, 1, 2));
+    let want = [&knives[..], &[("kitchen_shovel", 2, 1), ("netherite_kitchen_knife", 1, 2), ("sickle", 1, 2)]].concat();
+    assert_eq!(modtest::wearing("kaleidoscope_cookery"), want);
+}
+
 /// 点着的炉灶上摆一个 `what`。
 fn on_fire(r: &mut Rig, what: &str) -> IVec3 {
     r.put(withb(block("stove"), "lit", true), [3, 64, 0]);

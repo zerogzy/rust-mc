@@ -108,7 +108,8 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
     r.item_with("partial_water_bucket_1", ItemProps::of().stacks_to(1), Water);
     r.item_with("partial_water_bucket_2", ItemProps::of().stacks_to(1), Water);
     for (n, wear, size) in SICKLES {
-        all.push(r.item_with(&format!("{n}_sickle"), ItemProps::of().durability(wear), Sickle(size)).item);
+        // `SickleItem` 是 `SwordItem`
+        all.push(r.item_with(&format!("{n}_sickle"), ItemProps::of().durability(wear).damage_per_block(2).damage_per_attack(1), Sickle(size)).item);
     }
 
     // 原版的奶桶也分三份喝：头一份喝完剩两份

@@ -45,6 +45,13 @@ fn 装上() {
     }
 }
 
+/// 刀和锯打一下、挖一块各掉 1 点（`KnifeItem` 自己给的 `Tool`），别的不掉。
+#[test]
+fn 掉几点耐久() {
+    install();
+    assert_eq!(modtest::wearing("butchercraft"), [("bone_saw", 1, 1), ("butcher_knife", 1, 1), ("gut_knife", 1, 1), ("skinning_knife", 1, 1)]);
+}
+
 fn hook(r: &mut Rig) -> IVec3 {
     r.put(block("stone"), [0, 68, 0]);
     r.put(block("meat_hook"), [0, 67, 0])
