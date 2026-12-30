@@ -240,8 +240,8 @@ impl ItemBehaviour for Thing {
         match (self.act, self.it.name.as_str()) {
             (Act::Book, _) => book::written(&grid[book::recording(grid)?]?).into(),
             (Act::Bottle, "empty_seasoning_bottle") => {
-                let [s] = used[..] else { return None };
-                let full = spice::is_bottle(&s) && (own(&s) != "empty_seasoning_bottle" || !rec(&s).season.is_empty());
+                let [s] = &used[..] else { return None };
+                let full = spice::is_bottle(s) && (own(s) != "empty_seasoning_bottle" || !rec(s).season.is_empty());
                 full.then(|| make("empty_seasoning_bottle", 1))
             }
             (_, "houttuynia") => cold(&used).then(|| make("cold_houttuynia", 1)),
