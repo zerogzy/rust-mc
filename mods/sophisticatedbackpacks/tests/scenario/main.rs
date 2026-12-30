@@ -11,3 +11,4 @@ use sophisticatedbackpacks::{RESOURCES, defs, items, net, packs, server, work};
 mod testkit;
 
 mod backpacks;
+mod mod_server_data;

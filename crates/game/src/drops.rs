@@ -186,12 +186,17 @@ impl ItemEntity {
 pub struct Drops {
     pub list: Vec<ItemEntity>,
     pub rng: Rng,
-    next_id: u32,
+    ids: sim::ids::Ids,
 }
 
 impl Drops {
     pub fn new() -> Self {
-        Self { list: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), next_id: 1 }
+        Self { list: Vec::new(), rng: Rng::new(0x9E37_79B9_7F4A_7C15), ids: Default::default() }
+    }
+
+    /// 和 `other` 里的不重号。放东西进来之前调。
+    pub fn share_ids(&mut self, other: &Drops) {
+        self.ids = other.ids.share();
     }
 
     /// Block.popResource（生存破坏方块掉落）。
@@ -205,8 +210,7 @@ impl Drops {
 
     pub fn spawn_item(&mut self, pos: DVec3, delta: DVec3, stack: Stack, pickup_delay: u32) {
         let bob_offs = self.rng.f() * std::f32::consts::PI * 2.0;
-        self.list.push(ItemEntity::new(self.next_id, pos, delta, stack, pickup_delay, bob_offs));
-        self.next_id += 1;
+        self.list.push(ItemEntity::new(self.ids.next(), pos, delta, stack, pickup_delay, bob_offs));
     }
 
     /// Player.die → Inventory.dropAll：往四周随便撒。

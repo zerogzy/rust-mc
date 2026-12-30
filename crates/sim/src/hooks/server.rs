@@ -178,6 +178,16 @@ impl LevelCtx<'_, '_> {
         self.e.lv.attachments.get(key).cloned().unwrap_or_else(|| key.default_value())
     }
 
+    /// 服务器上的附件。
+    pub fn server_data<T: AttachData>(&self, key: AttachKey<T>) -> T {
+        self.e.lv.shared.attachments.get(key).cloned().unwrap_or_else(|| key.default_value())
+    }
+
+    /// 在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> world::Identifier {
+        self.e.lv.dimension
+    }
+
     /// 交一条命令，这一步之后马上执行。
     pub fn cmd(&mut self, c: Cmd) {
         self.cmds.push(c);

@@ -176,6 +176,7 @@ impl Prepared {
         }
         let mut lv = sim::level::Level::new(seed as u64);
         lv.flat = terrain.stem().generator == world::generator::flat_id();
+        lv.kind = std::sync::Arc::new(terrain.stem().dimension.clone());
         lv.save_dir = cfg.dir.clone();
         // 树苗要长的树；先在后台读好，免得第一棵长的时候卡半秒
         lv.plants = std::sync::Arc::new(world::vanilla::Plants::new(cfg.jar.clone()));
@@ -185,6 +186,7 @@ impl Prepared {
         lv.set_hooks(cfg.hooks.clone());
         if let Some(w) = &saved {
             w.level.restore(&mut lv, &edits);
+            w.restore_shared(&mut lv);
         }
         store.load_edits(edits);
         store.generated = generated;
@@ -318,6 +320,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     let level = save::LevelData::capture(&g.lv, g.spawn);
     let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
     data.set_terrain(w.store_mut().terrain());
+    data.set_shared(&g.lv.shared);
     data.bare = info.bare.to_vec();
     data.world_spawn = g.world_spawn.map(|p| p.to_array());
     data.world_spawn_angle = Some(g.world_spawn_angle).filter(|a| *a != [0.0; 2]);

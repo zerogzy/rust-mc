@@ -78,6 +78,11 @@ impl<'a> EditCx<'_, 'a> {
     pub fn level(&mut self) -> crate::behavior::BlockCtx<'_, 'a> {
         crate::behavior::BlockCtx { e: self.edits }
     }
+
+    /// 在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> world::Identifier {
+        self.edits.lv.dimension
+    }
 }
 
 impl PartialEq for EditStep {

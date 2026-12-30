@@ -1,6 +1,6 @@
 //! 背包里装的东西（Sophisticated Backpacks 的 InventoryHandler、UpgradeHandler、设置）。
 //!
-//! - 整个世界的背包和升级卡放在一起（[`Packs`]），由世界附件 [`Store`] 存档；背包、升级卡物品的 `tag` 是第几份 + 1（0 = 还没用过）。
+//! - 整个服务器的背包和升级卡放在一起（[`Packs`]），由服务器上的附件 [`Store`] 存档；背包、升级卡物品的 `tag` 是第几份 + 1（0 = 还没用过）。
 //!   升级卡拿出来再放回去设置还在（原版存在物品组件里）。背包的颜色在 `minecraft:custom_data` 里。
 //! - 一格能装超过 255 个（堆叠升级），所以格子是 (东西, 数量 u32)。
 // 照 Sophisticated Backpacks 3.26.19、Sophisticated Core 重写
@@ -978,9 +978,9 @@ impl Packs {
     }
 }
 
-// ---------------------------------------------------------------- 整个世界的背包
+// ---------------------------------------------------------------- 整个服务器的背包
 
-/// 整个世界的背包和升级卡。
+/// 整个服务器的背包和升级卡。
 #[derive(Default)]
 pub struct Packs {
     /// 背包物品的 tag 指这里。
@@ -994,7 +994,7 @@ pub struct Packs {
     pub work: crate::work::Work,
 }
 
-/// 世界附件：[`Packs`] 的句柄，克隆出来的是同一份。
+/// 服务器上的附件：[`Packs`] 的句柄，克隆出来的是同一份。
 #[derive(Clone, Default)]
 pub struct Store(Arc<Mutex<Packs>>);
 

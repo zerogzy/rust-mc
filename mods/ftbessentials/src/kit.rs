@@ -10,7 +10,7 @@ const REACH: f64 = 5.5;
 
 pub fn register(d: &mut CommandDispatcher, k: Keys) {
     let word = || argument("name", ArgumentType::Word);
-    let kit_name = move || word().suggests(move |s| s.level_data(k.kits).into_keys().collect());
+    let kit_name = move || word().suggests(move |s| s.server_data(k.kits).into_keys().collect());
     let cooldown = || argument("cooldown", ArgumentType::Greedy).suggests(|_| duration::suggestions());
     // 三种建法：名字，后面可以跟冷却
     type Create = fn(&mut CommandContext, Keys, i64) -> Result<i32, CommandError>;
@@ -59,7 +59,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
             })))),
     );
     // 单人里没有权限节点（ftbessentials.give_me_kit.<名字>），不到 2 级的都领不了
-    let mine = word().suggests(move |s| if gamemaster(s) { s.level_data(k.kits).into_keys().collect() } else { Vec::new() });
+    let mine = word().suggests(move |s| if gamemaster(s) { s.server_data(k.kits).into_keys().collect() } else { Vec::new() });
     d.register(literal("give_me_kit").then(mine.executes(move |c| {
         c.source.player()?;
         if !gamemaster(c.source) {
@@ -70,7 +70,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
 }
 
 fn kits(ctx: &Ctx, k: Keys) -> Kits {
-    ctx.data(Holder::Level, k.kits)
+    ctx.data(Holder::Server, k.kits)
 }
 
 fn error(key: &'static str, args: &[&str]) -> CommandError {
@@ -126,7 +126,7 @@ fn create_from_block(c: &mut CommandContext, k: Keys, secs: i64) -> Result<i32, 
     let name = c.get_string("name").to_string();
     let (pos, face) = focused_block(c, REACH)?;
     c.with_level(move |l| {
-        let mut kits = l.level_data(k.kits);
+        let mut kits = l.server_data(k.kits);
         create(&mut kits, &name, l.items(pos, face).unwrap_or_default(), secs)?;
         l.cmd(k.save_kits(kits));
         Ok(vec![Text::translatable("ftbessentials.kit.created", &[&name]).color(ChatFormatting::Yellow)])
