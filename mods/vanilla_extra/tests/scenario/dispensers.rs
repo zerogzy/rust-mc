@@ -12,6 +12,7 @@ use glam::{DVec3, IVec3};
 use modapi::EquipmentSlot;
 use modtest::sim;
 use sim::attribute::Attribute;
+use sim::blocking::Hit;
 use sim::commands::Me;
 use sim::components;
 use sim::item::{Slot, Stack};
@@ -114,6 +115,12 @@ fn with(name: &str, equippable: &str) -> Stack {
     s
 }
 
+/// 甲当场死掉，身体还在。
+fn die(g: &mut Game) {
+    g.player.hurt_by(&|_: IVec3| AIR, Hit::new(Cause::Void, 1000.0));
+    assert!(!g.player.alive(), "前提：死了");
+}
+
 /// 站在 `at`、走不动的一只。
 fn still(g: &mut Game, k: Kind, at: DVec3, baby: bool) -> u32 {
     let id = g.mobs.spawn(k, at, baby, false);
@@ -143,7 +150,6 @@ fn 空着的格子就穿上() {
         ("elytra", CHEST, "item.armor.equip_elytra"),
         ("zombie_head", HEAD, "item.armor.equip_generic"),
         ("carved_pumpkin", HEAD, "item.armor.equip_generic"),
-        ("wither_skeleton_skull", HEAD, "item.armor.equip_generic"),
         ("shield", 4, "item.armor.equip_generic"),
     ];
     for (name, slot, sound) in cases {
@@ -251,7 +257,7 @@ fn 不在前面和旁观的不穿() {
     spat(&mut g, &mut w, s, "旁观的");
     // 倒在地上的（`isAlive`）；身体 20 刻以后才拿走
     let (mut g, mut w) = arena(THERE);
-    g.player.vitals.health = 0.0;
+    die(&mut g);
     let s = stack("carved_pumpkin", 1);
     fire(&mut g, &mut w, "dispenser", s);
     assert!(!g.player.alive() && g.player.vitals.death_time < 20, "前提：身体还在");
@@ -314,17 +320,19 @@ fn 来不及穿的掉在地上() {
     let (mut g, mut w) = arena(THERE);
     let id = still(&mut g, kind("zombie"), ASIDE, false);
     set_picks(&mut g, id, true);
-    (g.player.vitals.health, g.mobs.get_mut(id).unwrap().health) = (0.0, 0.0);
+    die(&mut g);
+    g.mobs.get_mut(id).unwrap().health = 0.0;
     g.lv.events.extend([PLAYER, id].map(|who| Event::Equip { who, slot: HEAD + 2, stack: s, at: FRONT }));
     tick(&mut g, &mut w);
     assert_eq!((g.inv.armor[HEAD], ground(&g).iter().filter(|d| **d == s).count()), (None, 2));
 }
 
-// ---------------- 不扔出来的两样 ----------------
+// ---------------- 不扔出来的 ----------------
 
+// 凋灵骷髅头颅也这样，引擎里没有这种物品，测不到
 #[test]
-fn 头颅和南瓜没人戴就留着() {
-    for name in ["wither_skeleton_skull", "carved_pumpkin", "zombie_head"] {
+fn 南瓜没人戴就留着() {
+    for name in ["carved_pumpkin", "zombie_head"] {
         let (mut g, mut w) = arena(ASIDE);
         let s = stack(name, 1);
         let heard = fire(&mut g, &mut w, "dispenser", s);
