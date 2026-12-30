@@ -81,7 +81,7 @@ fn abilities(p: &Player) -> ClientboundPlayerAbilities {
 fn effects(p: &Player) -> Vec<PlayerEffect> {
     let one = |&(e, duration, amplifier): &(sim::vitals::Effect, i32, u8)| {
         let f = p.vitals.flags.iter().find(|f| f.0 == e).map(|f| f.1).unwrap_or_default();
-        PlayerEffect { name: e.name().to_string(), duration, amplifier, visible: f.visible, show_icon: f.show_icon }
+        PlayerEffect { name: e.name().to_string(), duration, amplifier, visible: f.visible, show_icon: f.show_icon, ambient: f.ambient }
     };
     p.vitals.effects.iter().map(one).collect()
 }
@@ -89,7 +89,7 @@ fn effects(p: &Player) -> Vec<PlayerEffect> {
 fn same_effects(a: &[PlayerEffect], b: &[PlayerEffect]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
-            (&a.name, a.amplifier, a.visible, a.show_icon) == (&b.name, b.amplifier, b.visible, b.show_icon) && (a.duration - b.duration).abs() < EFFECT_DRIFT
+            (&a.name, a.amplifier, a.visible, a.show_icon, a.ambient) == (&b.name, b.amplifier, b.visible, b.show_icon, b.ambient) && (a.duration - b.duration).abs() < EFFECT_DRIFT
         })
 }
 

@@ -141,7 +141,7 @@ pub(crate) struct Remote {
     st: Streamer,
     lod: LodStreamer,
     pub(crate) far: crate::far::Far,
-    fx: crate::fx::Fx,
+    pub(crate) fx: crate::fx::Fx,
     /// 网络线程在它手里，要比连接后丢。
     _online: Multiplayer,
 }

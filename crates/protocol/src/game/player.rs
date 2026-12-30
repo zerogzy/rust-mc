@@ -248,6 +248,7 @@ pub struct PlayerEffect {
     pub amplifier: u8,
     pub visible: bool,
     pub show_icon: bool,
+    pub ambient: bool,
 }
 
 fn player_effect() -> impl StreamCodec<Value = PlayerEffect> {
@@ -256,14 +257,14 @@ fn player_effect() -> impl StreamCodec<Value = PlayerEffect> {
             string_utf8(256).encode(o, &v.name)?;
             o.write_var_int(v.duration);
             o.write_byte(v.amplifier);
-            o.write_byte(pack_bits(&[(v.visible, 1), (v.show_icon, 2)]));
+            o.write_byte(pack_bits(&[(v.visible, 1), (v.show_icon, 2), (v.ambient, 4)]));
             Ok(())
         },
         |i| {
             let name = string_utf8(256).decode(i)?;
             let (duration, amplifier) = (i.read_var_int()?, i.read_byte()?);
-            let f = read_bits(i, 3)?;
-            Ok(PlayerEffect { name, duration, amplifier, visible: f & 1 != 0, show_icon: f & 2 != 0 })
+            let f = read_bits(i, 7)?;
+            Ok(PlayerEffect { name, duration, amplifier, visible: f & 1 != 0, show_icon: f & 2 != 0, ambient: f & 4 != 0 })
         },
     )
 }
@@ -724,8 +725,8 @@ pub(super) fn samples() -> Vec<Sample> {
         s2c(ClientboundPlayerBody { absorption: 0.0, air: 300, frozen: 0, burning: false, rockets: 0, bed: None, seat: None }),
         s2c(ClientboundPlayerEffects {
             effects: vec![
-                PlayerEffect { name: "speed".into(), duration: -1, amplifier: 255, visible: false, show_icon: true },
-                PlayerEffect { name: "some_mod:odd".into(), duration: i32::MAX, amplifier: 0, visible: true, show_icon: false },
+                PlayerEffect { name: "speed".into(), duration: -1, amplifier: 255, visible: false, show_icon: true, ambient: false },
+                PlayerEffect { name: "some_mod:odd".into(), duration: i32::MAX, amplifier: 0, visible: true, show_icon: false, ambient: true },
             ],
         }),
         s2c(ClientboundPlayerMotion { movement: [-0.4, 0.4, 1e-5] }),

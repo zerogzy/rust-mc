@@ -1,7 +1,7 @@
 //! 生物身上的状态效果，和生成生物、给生物加去效果的命令（openspec 变更 mod-effects-particles，design.md D5、D7、D11）。
 
 use super::{Env, Kind, Mob, Mobs, flag, types, world_of};
-use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff};
+use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff, puff_odds};
 use crate::hooks::{Cmd, Holder, MobSpawn, Why};
 use crate::level::{Event, Level, View};
 use crate::vitals::{Cause, Effect};
@@ -218,8 +218,12 @@ impl Mobs {
             return;
         }
         let list: Vec<_> = m.effects.iter().filter(|x| x.visible).filter_map(|x| particle_of(x.effect)).collect();
+        if list.is_empty() {
+            return;
+        }
+        let odds = puff_odds(m.invisible(), m.effects.iter().map(|x| (x.visible, x.ambient)));
         let b = m.bbox();
-        if let Some(p) = puff(&list, b.min, b.max, || self.f()) {
+        if let Some(p) = puff(&list, odds, b.min, b.max, || self.f()) {
             self.out.events.push(Event::Particles(p));
         }
     }

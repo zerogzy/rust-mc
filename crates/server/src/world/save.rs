@@ -589,6 +589,9 @@ struct VitalsData {
     /// 关了粒子或图标的效果：(效果, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effect_flags: Vec<(String, bool, bool)>,
+    /// 哪些是信标这类给的（`ambient`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effect_ambient: Vec<String>,
     dead: Option<String>,
     /// 改过的属性。
     #[serde(default, skip_serializing_if = "sim::attribute::SavedAttrs::is_empty")]
@@ -761,6 +764,9 @@ struct MobData {
     /// 身上的效果：(效果, 剩几刻, 等级, 有没有粒子, 有没有图标)（mod-effects-particles D12）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     effects: Vec<(String, i32, u8, bool, bool)>,
+    /// 哪些是信标这类给的（`ambient`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    effect_ambient: Vec<String>,
     /// 模组挂的附件（id → 值）、模组实体自己的字段、永久的属性修饰符（mod-entity-ai design.md D5）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attachments: Option<serde_json::Map<String, serde_json::Value>>,
@@ -826,6 +832,7 @@ impl PlayerData {
                     fall: p.fall_distance,
                     effects: v.effects.iter().map(|&(e, t, a)| (e.name().into(), t, a)).collect(),
                     effect_flags: v.flags.iter().filter(|x| v.has(x.0)).map(|(e, f)| (e.name().into(), f.visible, f.show_icon)).collect(),
+                    effect_ambient: v.flags.iter().filter(|x| v.has(x.0) && x.1.ambient).map(|x| x.0.name().into()).collect(),
                     dead: v.dead.clone(),
                     attributes: v.attrs.save(),
                     xp: p.xp.clone(),
@@ -860,7 +867,7 @@ impl PlayerData {
             fire: d.fire,
             frozen: d.frozen,
             effects: d.effects.iter().filter_map(|(n, t, a)| Some((effect(n)?, *t, *a))).collect(),
-            flags: d.effect_flags.iter().filter_map(|(n, visible, show_icon)| Some((effect(n)?, sim::effect::EffectFlags { visible: *visible, show_icon: *show_icon }))).collect(),
+            flags: d.effect_flags.iter().filter_map(|(n, visible, show_icon)| Some((effect(n)?, sim::effect::EffectFlags { visible: *visible, show_icon: *show_icon, ambient: d.effect_ambient.contains(n) }))).collect(),
             dead: d.dead.clone(),
             attrs: sim::attribute::Attrs::load(&d.attributes),
             ..Default::default()
@@ -1007,11 +1014,12 @@ impl WorldData {
 impl MobData {
     fn of(m: &Mob) -> Self {
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
+        let effect_ambient = m.effects.iter().filter(|e| e.ambient).map(|e| e.effect.name().into()).collect();
         let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases } = m.save_ext();
         let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
         let plain = sim::mob::monster::DropChances::default();
         let drop_chances = EquipmentSlot::ALL.into_iter().zip(m.drop_chances().0).zip(plain.0).filter(|((_, c), p)| c != p).map(|((s, c), _)| (s.name().to_string(), c)).collect();
-        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, effects, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1033,7 +1041,7 @@ impl MobData {
             m.effects = d
                 .effects
                 .iter()
-                .filter_map(|(n, t, a, visible, icon)| Some(sim::effect::MobEffectInstance::new(sim::vitals::Effect::parse(n)?, *t, *a).visible(*visible).show_icon(*icon)))
+                .filter_map(|(n, t, a, visible, icon)| Some(sim::effect::MobEffectInstance::new(sim::vitals::Effect::parse(n)?, *t, *a).visible(*visible).show_icon(*icon).ambient(d.effect_ambient.contains(n))))
                 .collect();
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);

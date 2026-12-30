@@ -132,8 +132,8 @@ fn 血量变了才发() {
 fn 效果按各自往下数() {
     let mut s = Stage::new(GameMode::Survival);
     s.g.player.vitals.effects = vec![(Effect::Speed, 100, 1)];
-    s.g.player.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true })];
-    let want = PlayerEffect { name: Effect::Speed.name().into(), duration: 100, amplifier: 1, visible: false, show_icon: true };
+    s.g.player.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true, ambient: false })];
+    let want = PlayerEffect { name: Effect::Speed.name().into(), duration: 100, amplifier: 1, visible: false, show_icon: true, ambient: false };
     assert_eq!(all::<ClientboundPlayerEffects>(&s.tick()), [ClientboundPlayerEffects { effects: vec![want] }]);
     for _ in 0..60 {
         s.g.player.vitals.effects[0].1 -= 1;

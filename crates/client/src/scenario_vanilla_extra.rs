@@ -801,7 +801,7 @@ fn saved_potions_come_back_the_same() {
             potion: modapi::Potion::parse("minecraft:healing"),
             custom_color: Some(0x12_3456),
             custom_effects: vec![
-                MobEffectInstance::new(Effect::Speed, 200, 1),
+                MobEffectInstance::new(Effect::Speed, 200, 1).ambient(true),
                 MobEffectInstance::new(Effect::parse("minecraft:oozing").expect("有渗浆"), 300, 0).visible(false).show_icon(false),
             ],
             custom_name: None,
@@ -867,6 +867,27 @@ fn others_see_the_same_potion() {
         p.wait("Alice 手里有了", |p| p.client("Alice").c.game.inv.selected_stack().is_some_and(|s| same(&s)));
         p.client("Alice").act(game::Action::PlayerAction { action: game::PlayerAct::DropItem, pos: glam::IVec3::ZERO, direction: glam::IVec3::ZERO });
         p.wait("Bob 看见地上的治疗药水", |p| p.client("Bob").c.replica.entities.drops().iter().any(|d| same(&d.stack)));
+    });
+}
+
+// mod-particles / 身上的效果冒粒子 / 别的客户端看得到
+#[test]
+fn others_see_effect_particles() {
+    use crate::scenario_player_attachments::Party;
+    installed(here!("others_see_effect_particles"), || {
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let mut p = Party::new(&[m]);
+        p.enter("Alice", 0);
+        p.enter("Bob", 4);
+        p.there("Alice", |g| g.player.add_effect(modapi::MobEffectInstance::new(sim::vitals::Effect::Speed, 100_000, 0)));
+        for who in ["Alice", "Bob"] {
+            p.wait(&format!("{who} 看见 Alice 身上冒迅捷的粒子"), |p| {
+                let at = p.there("Alice", |g| g.player.pos);
+                let want = [0x33, 0xEB, 0xFF].map(|c| c as f32 / 255.0);
+                let near = |x: &modapi::client::particle::SpriteParticle| x.pos.distance(at) < 3.0 && x.color.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3);
+                p.client(who).fx.world.fx.iter().any(|(id, x)| id.as_str() == "minecraft:entity_effect" && near(x))
+            });
+        }
     });
 }
 

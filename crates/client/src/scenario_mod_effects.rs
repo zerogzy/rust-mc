@@ -158,7 +158,7 @@ fn inst(e: Effect, ticks: i32, amp: u8) -> MobEffectInstance {
     MobEffectInstance::new(e, ticks, amp)
 }
 
-const BOTH: EffectFlags = EffectFlags { visible: true, show_icon: true };
+const BOTH: EffectFlags = EffectFlags { visible: true, show_icon: true, ambient: false };
 
 // ---------------- 辅助：假 jar 和画布 ----------------
 
@@ -385,21 +385,21 @@ fn 存了再读一样() {
         let t = Temp::new("effect-save");
         let bleeding = fx("bleeding");
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        p.add_effect(inst(bleeding, 200, 1).show_icon(false));
+        p.add_effect(inst(bleeding, 200, 1).show_icon(false).ambient(true));
         p.add_effect(inst(Effect::Speed, 100, 0));
         let mut mobs = Mobs::new(1);
         let cow = mobs.spawn(Kind::Cow, DVec3::new(3.5, 64.0, 0.5), false, false);
         let i = mobs.find(cow).expect("牛在");
-        mobs.list[i].effects.push(inst(Effect::Poison, 60, 0).visible(false));
+        mobs.list[i].effects.push(inst(Effect::Poison, 60, 0).visible(false).ambient(true));
         write_world(&t.0, &p, &mobs);
 
         let (q, back) = read_world(&t.0);
         assert_eq!(q.vitals.effects, [(bleeding, 200, 1), (Effect::Speed, 100, 0)], "玩家的效果、剩余刻数、等级");
-        assert_eq!(q.vitals.effect_flags(bleeding), EffectFlags { visible: true, show_icon: false }, "bleeding 关了图标");
+        assert_eq!(q.vitals.effect_flags(bleeding), EffectFlags { visible: true, show_icon: false, ambient: true }, "bleeding 关了图标、是信标这类给的");
         assert_eq!(q.vitals.effect_flags(Effect::Speed), BOTH, "速度两个开关都开");
         assert_eq!(back.list.len(), 1, "一头牛");
         assert_eq!(back.list[0].kind, Kind::Cow);
-        assert_eq!(back.list[0].effects, [inst(Effect::Poison, 60, 0).visible(false)], "牛的中毒 60 刻等级 0、关了粒子");
+        assert_eq!(back.list[0].effects, [inst(Effect::Poison, 60, 0).visible(false).ambient(true)], "牛的中毒 60 刻等级 0、关了粒子");
     });
 }
 

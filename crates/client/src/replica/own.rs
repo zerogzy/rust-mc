@@ -121,7 +121,7 @@ impl Own {
             self.body = Some(b.clone());
         } else if let Some(e) = p.get::<ClientboundPlayerEffects>() {
             // 这边没有的效果（少装了模组）跳过
-            let one = |e: &PlayerEffect| Some((Effect::parse(&e.name)?, e.duration, e.amplifier, EffectFlags { visible: e.visible, show_icon: e.show_icon }));
+            let one = |e: &PlayerEffect| Some((Effect::parse(&e.name)?, e.duration, e.amplifier, EffectFlags { visible: e.visible, show_icon: e.show_icon, ambient: e.ambient }));
             self.effects = Some(e.effects.iter().filter_map(one).collect());
         } else if let Some(u) = p.get::<ClientboundUpdateAttributes>() {
             if u.entity_id != wire(Class::Player, self.me) {

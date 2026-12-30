@@ -4,8 +4,8 @@
 
 ## 1. 身上的粒子（mod-particles）
 
-- [ ] 1.1 场景测试：`crates/sim/tests/scenario/mod_effects.rs` 里「玩家身上的原有效果不冒」换成新场景，加「隐身和信标给的少冒」；`crates/client/src/scenario_vanilla_extra.rs` 加「别的客户端看得到」。
-- [ ] 1.2 实现 D6。验证：`-p sim --test scenario -- mod_effects::`，别的断言"没有粒子"的测试先搜一遍。
+- [x] 1.1 场景测试：`crates/sim/tests/scenario/mod_effects.rs` 里「玩家身上的原有效果不冒」换成新场景，加「隐身和信标给的少冒」；`crates/client/src/scenario_vanilla_extra.rs` 加「别的客户端看得到」。
+- [x] 1.2 实现 D6。验证：`-p sim --test scenario -- mod_effects::`，别的断言"没有粒子"的测试先搜一遍。
 
 ## 2. 扔和喷溅（thrown-potions）
 
