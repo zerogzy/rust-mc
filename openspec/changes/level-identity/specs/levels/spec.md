@@ -6,7 +6,7 @@
 
 ### Requirement: 维度类型的全部字段
 
-维度类型 SHALL 带有原版 26.3 `DimensionType` 的全部字段，SHALL 能从数据包 `dimension_type` 的 JSON 读出来。必填：`has_skylight`、`has_ceiling`、`has_ender_dragon_fight`、`coordinate_scale`、`min_y`、`height`、`logical_height`、`infiniburn`、`ambient_light`、`monster_spawn_light_level`、`monster_spawn_block_light_limit`。可缺省：`has_fixed_time`（false）、`skybox`（overworld）、`cardinal_light`（default）、`attributes`（空）、`timelines`（空）、`default_clock`（没有）。不认识的字段 SHALL 忽略。总高最多 2048（引擎的上限，原版是 4064）。
+维度类型 SHALL 带有原版 26.3 `DimensionType` 的全部字段，SHALL 能从数据包 `dimension_type` 的 JSON 读出来。必填：`has_skylight`、`has_ceiling`、`has_ender_dragon_fight`、`coordinate_scale`、`min_y`、`height`、`logical_height`、`infiniburn`、`ambient_light`、`monster_spawn_light_level`、`monster_spawn_block_light_limit`。可缺省：`has_fixed_time`（false）、`skybox`（overworld）、`cardinal_light`（default）、`attributes`（空）、`timelines`（空）、`default_clock`（没有）。不认识的字段 SHALL 忽略。总高最多 2048（引擎的上限，原版是 4064），`min_y` 加 `height` 不超过 2032（照原版）。
 
 #### Scenario: 读官方 jar 里的下界
 
@@ -30,7 +30,7 @@
 
 ### Requirement: 世界知道自己的维度
 
-每个世界 SHALL 知道自己是哪个维度（26.3 `Level.dimension()`）和自己的维度类型（`Level.dimensionType()`）。打开存档或新建世界得到的 SHALL 是 `minecraft:overworld`，维度类型是世界预设里写的那种。发给客户端的 `login`、`respawn`、出生点里的维度 SHALL 是玩家所在世界的。
+每个世界 SHALL 知道自己是哪个维度（26.3 `Level.dimension()`）和自己的维度类型（`Level.dimensionType()`）。打开存档或新建世界得到的 SHALL 是 `minecraft:overworld`，维度类型是世界预设里写的那种。发给客户端的 `login`、`respawn` 里的维度 SHALL 是玩家所在世界的。
 
 #### Scenario: 新建的世界
 
@@ -58,8 +58,8 @@
 
 #### Scenario: 读档放回来的也不重
 
-- **WHEN** 甲和乙共用编号，甲里已有两只牛；把一份存着两匹马的存档放进乙，其中第一匹拴在第二匹身上
-- **THEN** 四只的编号互不相同，第一匹马拴着的还是第二匹
+- **WHEN** 甲和乙共用编号，甲里已有两只牛；把一份存着两只猪的存档放进乙，其中第一只拴在第二只身上
+- **THEN** 四只的编号互不相同，第一只猪拴着的还是第二只
 
 #### Scenario: 掉落物和物件
 

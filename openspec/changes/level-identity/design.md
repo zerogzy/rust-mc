@@ -24,7 +24,7 @@
 对照 `net/minecraft/world/level/dimension/DimensionType.java` 的 `createDirectCodec`、构造函数里的校验、`MonsterSettings.CODEC`、`Skybox`，以及 `CardinalLighting.Type`。
 
 - `DimensionType::from_json(id, &Value)` 读数据包的写法；`DimensionType::new(id, min_y, height)` 留着，别的字段取原版主世界的值，`rmc:tall` 和测试用它。
-- `monster_spawn_light_level` 用 `worldgen` 里已有的 `IntProvider`（改成公开的），加 0 到 15 的范围检查。
+- `monster_spawn_light_level` 用 `levelgen` 里已有的 `IntProvider`（26.3 的 8 种都认，带范围检查），给它加一个公开的读法。
 - `infiniburn`、`timelines` 存成写着的那几个名字（`#标签` 或 id），用到时再查。`attributes` 原样存 JSON，`dimension-look`、`dimension-rules` 用到哪项解析哪项。
 - 类型不再是 `Copy`（有 JSON 和列表），`Level` 里放 `Arc<DimensionType>`。
 - 有意不照搬：总高上限 2048（列最多 128 个区段，现有的限制）。
@@ -34,9 +34,11 @@
 
 `Level::dimension: Identifier`、`Level::kind: Arc<DimensionType>`，默认是主世界，`Prepared::restore` 按 `terrain.stem()` 设 `kind`。不改 `Level::new` 的参数：测试和工具里有几百处调用。
 
-事件上下文的 `hooks::World`（时间、天气）加 `dimension`，默认主世界；生物那边的 `Env` 带着它，`world_of` 抄过去。放在 `World` 里而不是 `Sources` 里：生物的事件没有 `Level`，`World` 是每条路都给的。`incontrol` 单元测试里 3 处写全字段的 `World` 补上 `..Default::default()`，断言不变。
+事件上下文的 `hooks::World`（时间、天气）加 `dimension`，默认主世界；生物那边由 `Level::brief_mobs` 每刻抄进 `Mobs::dimension`（和规则、世界边界一样），`world_of` 再抄过去，不加进 `Env`：十来个测试写全了它的字段。放在 `World` 里而不是 `Sources` 里：生物的事件没有 `Level`，`World` 是每条路都给的。`incontrol` 单元测试里 3 处写全字段的 `World` 补上 `..Default::default()`，断言不变。
 
-`Ctx`、`CommandSource` 加 `dimension()`；`LevelTick`、`TaskCx`、`EditCx`、`LevelCtx`、`BlockCtx`、`BlockView` 从 `edits.lv` 取。`BlockView` 只有 `&dyn View`，`View` 加一个有默认值（主世界）的方法。
+`Ctx`、`CommandSource` 加 `dimension()`；`LevelTick`、`TaskCx`、`EditCx`、`LevelCtx`、`BlockCtx`、`BlockView` 从 `edits.lv` 取。
+
+世界出生点的包照旧写主世界：26.3 的出生点是整个服务器一份，自己带着维度（`MinecraftServer.getRespawnData`），不是玩家所在的维度。让它能在别的维度留给 `level-switch`。
 
 命令里写死的主世界（`execute if dimension`、`forceload`、`setworldspawn`）留给 `level-commands`。
 
@@ -55,11 +57,11 @@ pub struct Shared { pub attachments: Attachments }
 
 ### D4 编号：可以共用的计数器
 
-`sim::ids::Ids` 是 `Arc<AtomicU32>` 的包装，`next()` 给下一个。`Mobs`（生物、投射物各一个）、`Drops`、`object::Keys`、`Level::next_timber` 用它代替自己的数字；`Mobs::share_ids(&Mobs)` 等把计数器换成对方的那个，在放东西进去之前调。
+`sim::ids::Ids` 是 `Arc<AtomicU32>` 的包装，`next()` 给下一个。`Mobs`（生物、投射物各一个）、`Drops`、`object::Keys` 用它代替自己的数字；`Mobs::share_ids(&Mobs)` 等把计数器换成对方的那个，在放东西进去之前调。倒下的树的 `Level::next_timber` 不换：它只在一个世界里分得清就行，对外的编号由 `Keys` 发。
 
 - 不用全局的 `static`（原版的 `ENTITY_COUNTER` 是）：一个进程里有几个服务器和几百个测试，全局的会让编号不确定，也违反 `global-state` 规格。
 - 三类编号不合成一套：协议和命令里本来就分着，合起来要改协议。
-- `Mobs::restore` 靠编号连续来还原"拴在第几只身上"。世界一个接一个走，放回来的中间没有别的世界插进来，仍然连续；放完后断言最后一个编号对得上。
+- `Mobs::restore` 靠编号连续来还原"拴在第几只身上"。世界一个接一个走，放回来的中间没有别的世界插进来，仍然连续；场景"读档放回来的也不重"守着。
 
 ### D5 三个模组搬到服务器上
 
