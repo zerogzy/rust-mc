@@ -138,6 +138,20 @@ fn 挖一片时工具照自己的掉耐久() {
     }
 }
 
+/// 藤蔓这样能直接盖掉的不挑工具，掉的是手上拿着的那件的耐久。
+#[test]
+fn 挖能盖掉的用手上的() {
+    let mut r = Rig::server(GameMode::Survival);
+    r.give(0, "iron_pickaxe", 1);
+    r.give(1, "iron_sword", 1);
+    r.items.selected = 1;
+    r.g.world.set(FROM, modtest::block("vine"));
+    assert!(reg().block(r.at(FROM)).hardness > 0.0, "前提：藤蔓的硬度不是 0");
+    put(&mut r, Build { state: State::Break, ..line(FROM, FROM) }).expect("应做了");
+    assert_eq!(r.at(FROM), AIR, "前提：挖掉了");
+    assert_eq!([0, 1].map(|i| r.items.slots[i].map(|s| s.damage)), [Some(0), Some(2)]);
+}
+
 // mod-item-actions / 模组方块的旋转和镜像 / 轻松建造镜像时用行为
 #[test]
 fn mirror_asks_block_behaviour() {

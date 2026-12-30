@@ -106,7 +106,7 @@ pub fn run(ops: &[Op], who: &Who, inv: &mut PlayerItems, e: &mut Edits, real: bo
     for op in ops {
         let before = e.get(op.pos);
         let res = match op.what {
-            What::Update(state) => update(op, state, before, who, hand_item, &mut store, e, real, &mut broke_tool),
+            What::Update(state) => update(op, state, before, who, hand_item, inv.selected, &mut store, e, real, &mut broke_tool),
             What::Interact => interact(op, before, who, &mut store, inv.selected, e, real),
             What::Copy => {
                 if before == AIR {
@@ -125,7 +125,7 @@ pub fn run(ops: &[Op], who: &Who, inv: &mut PlayerItems, e: &mut Edits, real: bo
 }
 
 #[allow(clippy::too_many_arguments)]
-fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item: BlockId, store: &mut Storage, e: &mut Edits, real: bool, broke_tool: &mut bool) -> Res {
+fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item: BlockId, selected: usize, store: &mut Storage, e: &mut Edits, real: bool, broke_tool: &mut bool) -> Res {
     if who.spectator {
         return Res::FailGameMode;
     }
@@ -170,6 +170,8 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
         if placing && !who.creative && r.item_id(state).is_none_or(|it| store.count(it) < need(state)) {
             return Res::FailItems;
         }
+        // 能直接盖掉的不挑工具，真做时用手上拿着的（`destroyBlockInternal` 的 `itemInHand`）
+        let tool = tool.or((real && !who.creative).then_some(selected));
         let t = tool.and_then(|i| store.slots[i]);
         if real {
             e.dig_quiet(op.pos, t, who.creative);
@@ -179,7 +181,7 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
         }
         // 真做时照这把工具自己的（`ItemStack.mineBlock`），预演一律算 1（`miningTool.damage(1)`）
         if let Some(i) = tool
-            && let Some(s) = store.slots[i]
+            && let Some(s) = store.slots[i].filter(|s| s.durability() > 0)
             && let n @ 1.. = if real { sim::item::damage_per_block(&s, world) } else { 1 }
         {
             store.slots[i] = s.wear(n);
