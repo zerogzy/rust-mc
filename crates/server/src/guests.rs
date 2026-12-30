@@ -126,7 +126,7 @@ impl Server {
         self.guests.here.push(Guest { connection: p.connection.clone(), id, name: name.clone(), uuid, rules: None });
         self.authorize(game);
         let mode = game.body_of(id).map_or(GameMode::Survival, |b| b.mode);
-        let _ = p.connection.send(play::login(id, mode, game.lv.flat, false, MAX_PLAYERS as i32, view, game.sim_radius, false));
+        let _ = p.connection.send(play::login(id, mode, &game.lv, false, MAX_PLAYERS as i32, view, game.sim_radius, false));
         let _ = p.connection.send(permission_event(id, guest_level(game.lan.guest_commands)));
         p.id = Some(id);
         self.players.push(p);

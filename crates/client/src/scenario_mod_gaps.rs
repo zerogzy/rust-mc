@@ -73,7 +73,7 @@ fn 背包打得开() {
         let inside = Stack::named("diamond", 1).unwrap();
         person(&mut server, |g| {
             let key = g.lv.hooks.attachment::<sophisticatedbackpacks::packs::Store>("sophisticatedbackpacks:backpacks").expect("模组登记过");
-            let store = g.lv.attachments.get_data(key).clone();
+            let store = g.lv.shared.attachments.get_data(key).clone();
             let mut bag = Stack::named(&format!("{PACKS}:backpack"), 1).expect("有这件物品");
             let mut packs = store.lock();
             let i = packs.pack_of(&mut bag).unwrap();
