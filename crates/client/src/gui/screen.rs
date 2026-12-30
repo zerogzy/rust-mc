@@ -19,6 +19,7 @@ use sim::level::Level;
 use sim::rules::rules;
 use sim::uses::Menu;
 use world::BlockId;
+use modapi::client::menu::MenuClick;
 use modapi::client::overlay::Station;
 use modapi::client::side_panel::{PanelAction, PanelView, SidePanel};
 use sim::hooks::{Hooks, SlotTable};
@@ -1016,6 +1017,17 @@ impl Screen {
             self.skip_release = true;
             return;
         }
+        match self.mod_menu_clicked(mx, my, button) {
+            MenuClick::Pass => {}
+            click => {
+                if let MenuClick::Button(button_id) = click {
+                    self.send(p, Act::ContainerButtonClick { container_id: self.c.id, button_id });
+                    self.actions.push(Action::Click);
+                }
+                (self.skip_release, self.double, self.last_click) = (true, false, None);
+                return;
+            }
+        }
         if let Some(q) = self.panel.as_mut().filter(|q| button == 0 || button == 1 && q.right_clicks()) {
             let mut todo = Vec::new();
             let hit = q.click(gui, mx - self.left, my - self.top, shift, button == 1, &mut todo);
@@ -1626,7 +1638,7 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) => return,
+            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) | Menu::Entity(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {

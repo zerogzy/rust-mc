@@ -14,6 +14,9 @@ impl Game {
     /// 开着的方块容器现在还开得住吗。自己的物品栏、指令开的随身界面一直算能，手上的工具箱要还在手上。
     pub fn menu_fits(&mut self, w: &mut impl EditWorld) -> bool {
         let Some(m) = self.menu.menu else { return true };
+        if let Menu::Entity(id, _) = m {
+            return self.mob_menu_fits(id);
+        }
         let p = m.pos();
         if p == HERE {
             return true;
@@ -55,7 +58,8 @@ impl Game {
             self.close_container(w);
             self.out.push(Out::Close);
         } else if self.menu.menu.is_some() {
-            let Self { menu, inv, lv, .. } = self;
+            let Self { menu, inv, lv, mobs, .. } = self;
+            Self::look_at_mob(mobs, menu);
             edit(w, lv, |e| menu.refresh(e, inv));
         }
     }
