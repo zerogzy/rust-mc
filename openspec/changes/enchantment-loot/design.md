@@ -45,14 +45,15 @@
 
 ### D6 冰和蜜蜂
 
+- 挖一窝龟蛋：每少一个蛋照常掉一次东西（`TurtleEggBlock.playerDestroy`），创造模式整窝没。
 - 挖冰：`dig_as` 里留水之前看工具有没有 `prevents_ice_melting` 标签里的附魔。
 - 蜂巢：物品带上 `minecraft:bees` 和蜂蜜的等级，照表里的 `copy_components`、`copy_state`；工具有 `prevents_bee_spawns_when_mining` 时不放蜜蜂出来、不惹附近的蜜蜂。放下时照物品还原。
-- 蜜蜂记在 `Mobs::hives`，挖和放在 `Level` 里做，看不到。每刻生物走完以后，`Mobs::lend_hives` 把人附近 16 格以内的蜂巢抄给 `Level`；挖走的、放下的记在 `Level` 里，下一刻生物走之前 `Mobs::take_hives` 拿走。没抄到的蜂巢（手伸得比 16 格还远）照没有精准采集算，蜜蜂出来，不会丢也不会变多。
+- 蜜蜂记在 `Mobs::hives`，挖和放在 `Level` 里做，看不到。每刻生物走完以后，`Mobs::lend_hives` 把人附近 16 格以内的蜂巢抄给 `Level`；挖走的、放下的记在 `Level` 里，下一刻生物走之前 `Mobs::take_hives` 拿走。没抄到的蜂巢（手伸得比 16 格还远）照没有精准采集算，蜜蜂出来，不会丢也不会变多。冻结着（`/tick freeze`）时生物不走，这两步照做，存盘时才对得上。没有精准采集的，挖掉时发 `Event::Rouse`，当刻放出来。
 - 物品的提示框照 26.3 写「蜜蜂：n / 3」和「蜂蜜：n / 5」，没有蜜蜂的蜂巢也写。
 
 ### D7 装备掉落的概率
 
-`Effects` 认 `equipment_drops`（要分 `enchanted` 是攻击的还是挨打的）。`drop_gear` 对每件装备的概率先过挨打的、再过攻击的，次序照 `processEquipmentDropChance`；概率是 0 的不过。
+`Effects` 认 `equipment_drops`（要分 `enchanted` 是攻击的还是挨打的）。`drop_gear` 对每件装备的概率先过「挨打的」、再过「攻击的」，次序照 `processEquipmentDropChance`；概率是 0 的不过。26.3 的 `Mob.dropCustomDeathLoot` 传给它的 `entity` 是打死它的那个，所以「挨打的」那一半看的也是打死它的那个的装备，条件里的 `this` 也是；照搬。
 
 ### D8 生成时附魔
 
