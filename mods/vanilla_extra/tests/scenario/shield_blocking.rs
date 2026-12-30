@@ -359,6 +359,16 @@ fn 举着时身体跟着头() {
     }
 }
 
+// vanilla-extra-shields / 举盾挡伤害 / 换了东西当场不挡：换到的那一格也是盾牌
+#[test]
+fn 换到另一面盾牌也放下() {
+    let (mut g, mut w) = arena(GameMode::Survival, Some(shield()));
+    g.inv.items[1] = Some(shield());
+    raise(&mut g, &mut w, 10);
+    g.act(Action::SetCarriedItem { slot: 1 }, &mut w);
+    near(strike(&mut g, zombie_hit(5.0)), 5.0, "要重新举");
+}
+
 // ---------------- 挡住以后怎样 ----------------
 
 /// 正面 1.2 格外站一只走不动的僵尸（碰不着人，不会挤），等它打中一下。返回打中那一刻响的声音。
