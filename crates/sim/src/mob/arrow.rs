@@ -1,7 +1,7 @@
 // 照抄原版 26.3 net/minecraft/world/entity/projectile/arrow/AbstractArrow.java（tick、stepMoveAndHit、onHitEntity、onHitBlock、
 // tickDespawn、startFalling、setBaseDamageFromMob、tryPickup），net/minecraft/world/entity/projectile/Projectile.java 的
 // getMovementToShoot、checkLeftOwner、lerpRotation，ProjectileUtil.computeMargin；带药水的照 arrow/Arrow.java
-// 改动：没有穿透、无重力；打在玩家身上当成一定打得伤，创造模式的才弹开
+// 改动：没有穿透、无重力；打没打伤玩家要等算伤害的那边说了，才弹开或者出声（[`Rebound`]）
 
 //! 射出去的箭（openspec 变更 vanilla-extra-mobs，design.md D8）。[`Shot`] 带上 [`Arrow`] 就是箭，飞的那一步两端都算。
 
