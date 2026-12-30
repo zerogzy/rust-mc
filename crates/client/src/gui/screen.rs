@@ -1031,9 +1031,14 @@ impl Screen {
         match self.mod_menu_clicked(mx, my, button) {
             MenuClick::Pass => {}
             click => {
-                if let MenuClick::Button(button_id) = click {
+                let press = match click {
+                    MenuClick::Button(id) => Some((id, Action::Click)),
+                    MenuClick::ButtonWith(id, name) => Some((id, Action::Sound { name, volume: 1.0, vary: false })),
+                    MenuClick::Pass | MenuClick::Handled => None,
+                };
+                if let Some((button_id, sound)) = press {
                     self.send(p, Act::ContainerButtonClick { container_id: self.c.id, button_id });
-                    self.actions.push(Action::Click);
+                    self.actions.push(sound);
                 }
                 (self.skip_release, self.double, self.last_click) = (true, false, None);
                 return;

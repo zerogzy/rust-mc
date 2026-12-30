@@ -54,6 +54,8 @@ pub enum MenuClick {
     Handled,
     /// 把按钮编号发给服务端的菜单规则（`EntityMenu::button`、`BlockMenu::button`，26.3 `ServerboundContainerButtonClickPacket`），响一下按钮声。
     Button(i32),
+    /// 同上，按钮声换成这一种，音量、音调都是 1（`SimpleSoundInstance.forUI(…, 1.0F)`）。
+    ButtonWith(i32, &'static str),
 }
 
 /// 对着生物的菜单，界面能看的。
