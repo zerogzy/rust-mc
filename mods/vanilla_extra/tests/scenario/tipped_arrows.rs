@@ -9,7 +9,7 @@
 use crate::brewing::{edit, held_by};
 use crate::potions::{Flat, POTIONS, filled, give, holding, inst, item, on_me, potion, stack, state};
 use crate::thrown_potions::{field, heard, join_as, on_mob, tick};
-use crate::vanilla_extra::{finalized, game, kind, scene};
+use crate::vanilla_extra::{self, finalized, game, scene};
 use game::access::edit as edit_world;
 use game::menu::{ContainerInput, SlotRef};
 use game::{Action, NoHost, PlayerAct, Show};
@@ -20,7 +20,7 @@ use sim::attribute::Attribute;
 use sim::commands::Me;
 use sim::gamerules::{Difficulty, Rule};
 use sim::item::{Slot, Stack, title_id};
-use sim::mob::{Arrow, Pickup, Shot};
+use sim::mob::{Arrow, Kind, Pickup, Shot};
 use sim::player::GameMode;
 use sim::rules::rules;
 use sim::uses::Menu;
@@ -306,6 +306,11 @@ fn loose(g: &mut game::Game, s: Stack, speed: f64) {
     (g.player.y_rot, g.player.x_rot) = (0.0, 10.0);
     let id = g.mobs.shoot_arrow_by_player(g.id, &g.player, s.id, speed, 0.0, false, Pickup::Allowed);
     g.mobs.set_pickup_item(id, s);
+}
+
+/// 牛是底层自带的，不在按全名登记的那些里。
+fn kind(name: &str) -> Kind {
+    if name == "cow" { Kind::Cow } else { vanilla_extra::kind(name) }
 }
 
 /// 一只走不动的，站在 [`TARGET`]。
