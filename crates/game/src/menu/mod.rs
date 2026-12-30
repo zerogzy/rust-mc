@@ -568,8 +568,9 @@ impl Container {
         self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(&c) && s.count <= self.max_for(r, &c)) && (kind == 2 || c.count as usize > n)
     }
 
-    /// 点一下（AbstractContainerMenu.clicked）。
-    fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput) {
+    /// 点一下（AbstractContainerMenu.clicked）。`infinite` = 玩家现在是创造模式（`hasInfiniteMaterials`）：能不能凭空复制看它，
+    /// 不看 `self.creative`，那是画面说自己开着哪一种物品栏。
+    fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
         if input != ContainerInput::QuickCraft {
             self.quick = None;
@@ -593,12 +594,12 @@ impl Container {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
             (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, i),
             (ContainerInput::Swap, Some(i)) if button < 9 || button == 40 => self.swap(inv, i, button as usize),
-            (ContainerInput::Clone, Some(i)) if self.creative && inv.carried.is_none() => {
+            (ContainerInput::Clone, Some(i)) if infinite && inv.carried.is_none() => {
                 inv.carried = self.get(inv, self.slots[i]).and_then(|s| s.with(s.max()));
             }
             (ContainerInput::Throw, Some(i)) => self.throw(inv, i, button == 1),
             (ContainerInput::PickupAll, Some(i)) => self.pickup_all(inv, i, button),
-            (ContainerInput::QuickCraft, _) => self.quick_craft(inv, lv, at, button),
+            (ContainerInput::QuickCraft, _) => self.quick_craft(inv, lv, at, button, infinite),
             _ => {}
         }
     }
@@ -623,10 +624,10 @@ impl Container {
         self.set(inv, r, new);
     }
 
-    fn quick_craft(&mut self, inv: &mut Inventory, lv: &mut Level, at: Option<usize>, button: u8) {
+    fn quick_craft(&mut self, inv: &mut Inventory, lv: &mut Level, at: Option<usize>, button: u8, infinite: bool) {
         let kind = button >> 2 & 3;
         match (button & 3, at) {
-            (0, _) if kind < 2 || kind == 2 && self.creative => self.quick = Some((kind, Vec::new())),
+            (0, _) if kind < 2 || kind == 2 && infinite => self.quick = Some((kind, Vec::new())),
             (1, Some(i)) => {
                 let Some((kind, set)) = &self.quick else { return };
                 if !set.contains(&i) && self.drags(inv, self.slots[i], *kind, set.len()) {

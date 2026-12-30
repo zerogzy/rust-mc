@@ -747,6 +747,57 @@ fn 不是创造模式() {
     r.stays();
 }
 
+/// 从创造换成 `mode`，服务端还当他开着创造的物品栏：改过的客户端可以一直不说自己关了。
+fn left_creative(mode: GameMode) -> Room {
+    let mut r = Room::new(GameMode::Creative);
+    r.g.menu.turn(true, false);
+    r.g.player.set_mode(mode);
+    assert!(r.g.menu.creative, "前提：服务端还当他开着创造的物品栏");
+    r
+}
+
+/// 在开着的容器里点一下，编号都是对的。
+fn press(r: &Room, slot_num: i16, button_num: u8, container_input: ContainerInput) {
+    let (container_id, state_id) = (r.people[A].view.id, r.people[A].view.state_id);
+    r.send(A, ServerboundContainerClick { container_id, state_id, slot_num, button_num: button_num as _, container_input, changed_slots: Vec::new(), carried_item: ItemStack::EMPTY });
+}
+
+/// 中键复制看玩家现在的模式（`AbstractContainerMenu.clicked` 的 `hasInfiniteMaterials`）。
+#[test]
+fn 不是创造模式的中键点不出东西() {
+    for (mode, copied) in [(GameMode::Survival, None), (GameMode::Creative, st("stone", 64))] {
+        let mut r = left_creative(mode);
+        r.g.inv.items[0] = st("stone", 5);
+        press(&r, 36, 2, ContainerInput::Clone);
+        r.pump();
+        assert_eq!((r.g.inv.items[0], r.g.inv.carried), (st("stone", 5), copied), "{mode:?}");
+        // 箱子里也一样
+        r.g.inv.carried = None;
+        r.put(AT, "chest", &[(0, st("stone", 5))]);
+        r.open(A, chest(AT));
+        press(&r, 0, 2, ContainerInput::Clone);
+        r.pump();
+        assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (st("stone", 5), copied), "{mode:?}：箱子里");
+        r.stays();
+    }
+}
+
+/// 中键拖着铺也看玩家现在的模式（`AbstractContainerMenu.isValidQuickcraftType`）。
+#[test]
+fn 不是创造模式的中键拖不出东西() {
+    for (mode, laid) in [(GameMode::Survival, None), (GameMode::Creative, st("stone", 64))] {
+        let mut r = left_creative(mode);
+        r.g.inv.carried = st("stone", 5);
+        // 开头、经过两格、结尾
+        for (slot, phase) in [(-999, 0), (37, 1), (38, 1), (-999, 2)] {
+            press(&r, slot, phase | 2 << 2, ContainerInput::QuickCraft);
+        }
+        r.pump();
+        assert_eq!([r.g.inv.items[1], r.g.inv.items[2]], [laid; 2], "{mode:?}");
+        r.stays();
+    }
+}
+
 // net-inventory / 点击由服务端结算 / 不是创造模式（物品的组件只检查、不登记：登记了的不释放，能一直发新的把内存占满）
 #[test]
 fn 不是创造模式时不登记组件() {
