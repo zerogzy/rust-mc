@@ -1087,6 +1087,42 @@ fn furnace_and_hopper_keys() {
     assert_eq!(g.feedback("data get block 4 70 2 id"), ["commands.data.block.query(4, 70, 2, \"minecraft:hopper\")"]);
 }
 
+/// 能力 commands-entities / 方块的 NBT / 架子的 `align_items_to_bottom`（`ShelfBlockEntity`）：不写是 0b，改别的键时留着
+#[test]
+fn shelf_alignment_key() {
+    let mut g = CommandGame::new();
+    let at = IVec3::new(2, 70, 2);
+    assert_eq!(g.ok("setblock 2 70 2 oak_shelf{align_items_to_bottom:1b}"), 1);
+    assert_eq!(g.host.game.lv.entities[&at].data, [1, 0, 0, 0]);
+    assert_eq!(g.feedback("data get block 2 70 2 align_items_to_bottom"), block_query(CHEST, "1b"));
+    assert_eq!(g.ok(r#"data merge block 2 70 2 {Items:[{Slot:1b,id:"minecraft:stone",count:1}]}"#), 1);
+    assert_eq!(g.host.game.lv.entities[&at].data[0], 1);
+    assert_eq!(g.ok("data remove block 2 70 2 align_items_to_bottom"), 1);
+    assert_eq!(g.host.game.lv.entities[&at].data[0], 0);
+    assert_eq!(g.feedback("data get block 2 70 2 align_items_to_bottom"), block_query(CHEST, "0b"));
+}
+
+/// 能力 commands-entities / 方块的 NBT / 真假照 `ValueInput.getBooleanOr` 看最低的字节，`Codec.BOOL` 的键不等于 0 就是真
+#[test]
+fn booleans_read_the_low_byte() {
+    let mut g = CommandGame::new();
+    for (value, on) in [("256", "0b"), ("0.5d", "0b"), ("2", "1b"), ("257", "1b"), ("-1", "1b"), ("3000000000d", "1b")] {
+        for (block, key) in [("oak_shelf", "align_items_to_bottom"), ("oak_sign", "is_waxed")] {
+            g.ok(&format!("setblock 2 70 2 {block}{{{key}:{value}}}"));
+            assert_eq!(g.feedback(&format!("data get block 2 70 2 {key}")), block_query(CHEST, on), "{key}:{value}");
+            g.ok("setblock 2 70 2 air");
+        }
+        g.ok(&format!("summon sheep ~ ~ ~ {{Sheared:{value}}}"));
+        assert_eq!(query(&mut g, "@e[type=sheep,limit=1]", "Sheared"), entity_query("entity.minecraft.sheep", on), "Sheared:{value}");
+        g.ok("kill @e[type=sheep]");
+        g.ok(&format!(r#"summon text_display ~ ~ ~ {{CustomName:"T",see_through:{value}}}"#));
+        assert_eq!(query(&mut g, "@e[type=text_display,limit=1]", "see_through"), entity_query("T", on), "see_through:{value}");
+        g.ok("kill @e[type=text_display]");
+    }
+    g.ok(r#"setblock 2 70 2 oak_sign{front_text:{messages:["a","","",""],has_glowing_text:256}}"#);
+    assert_eq!(g.feedback("data get block 2 70 2 front_text.has_glowing_text"), block_query(CHEST, "1b"));
+}
+
 /// 数据包有表 `t:a`（掉 3 个石头），(2, 70, 2) 放着记了这张表、还没打开的箱子。
 fn loot_chest() -> CommandGame {
     let mut g = CommandGame::new();

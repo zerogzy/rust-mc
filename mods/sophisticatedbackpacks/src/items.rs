@@ -101,6 +101,10 @@ impl ItemBehaviour for BackpackItem {
         true
     }
 
+    fn should_cause_reequip_animation(&self, _: &Stack, _: &Stack, slot_changed: bool) -> bool {
+        slot_changed
+    }
+
     fn duplicated(&self, c: &mut BlockCtx, s: &mut Stack) {
         let store = c.server_data(self.0.store).clone();
         store.lock().copy_pack(s);

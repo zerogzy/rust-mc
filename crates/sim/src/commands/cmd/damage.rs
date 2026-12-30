@@ -57,7 +57,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 /// `Entity.isInvulnerableToBase` 里 `Invulnerable` 那一条。
 fn shielded(c: &Ctx, e: EntityId, cause: Cause) -> bool {
-    let on = c.cmds.extra.get(&e).and_then(|x| x.get("Invulnerable")).and_then(Tag::as_f64).is_some_and(|v| v != 0.0);
+    let on = c.cmds.extra.get(&e).and_then(|x| x.get("Invulnerable")).and_then(Tag::as_bool).unwrap_or(false);
     on && !cause.bypasses_invulnerability()
 }
 
