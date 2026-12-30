@@ -29,10 +29,10 @@
 
 ## 4. 三个模组搬过去
 
-- [ ] 4.1 派子代理写「共用的模组数据在服务器上」的场景测试：各放 `mods/<模组>/tests/scenario/` 或模组已有的场景文件。验证：能编译，因为数据还在世界上而失败。
-- [ ] 4.2 改精妙背包和 FTB Essentials。测试辅助里直接读世界附件的地方（`sophisticatedbackpacks/src/testkit.rs`、`ftbessentials/tests/scenario/` 的 `console.rs`、`essentials.rs`、`kits.rs`，`crates/client/src/scenario_mod_gaps.rs`）换成读服务器的，断言不变。验证：4.1 对应的场景通过；这两个包的测试通过。
-- [ ] 4.3 改方块电脑（design.md D5）。验证：4.1 对应的场景通过；`cargo test -p cc_system_devices` 通过。
-- [ ] 4.4 提交前自查。验证：同 1.4；`git grep 'Holder::Level'` 剩下的每一处都是属于那个世界的数据。
+- [x] 4.1 派子代理写「共用的模组数据在服务器上」的场景测试：各放 `mods/<模组>/tests/scenario/` 或模组已有的场景文件。验证：能编译，因为数据还在世界上而失败。
+- [x] 4.2 改精妙背包和 FTB Essentials。测试辅助里直接读世界附件的地方（`sophisticatedbackpacks/src/testkit.rs`、`ftbessentials/tests/scenario/` 的 `console.rs`、`essentials.rs`、`kits.rs`，`crates/client/src/scenario_mod_gaps.rs`）换成读服务器的，断言不变。验证：4.1 对应的场景通过；这两个包的测试通过。
+- [x] 4.3 改方块电脑（design.md D5）。验证：4.1 对应的场景通过；`cargo test -p cc_system_devices` 通过。
+- [x] 4.4 提交前自查。验证：同 1.4；`git grep 'Holder::Level'` 剩下的每一处都是属于那个世界的数据。
 
 ## 5. 收尾
 

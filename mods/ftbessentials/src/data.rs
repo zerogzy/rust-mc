@@ -148,10 +148,10 @@ impl Keys {
         Cmd::set_data(Holder::Player, self.speed, d)
     }
     pub fn save_warps(&self, d: Places) -> Cmd {
-        Cmd::set_data(Holder::Level, self.warps, d)
+        Cmd::set_data(Holder::Server, self.warps, d)
     }
     pub fn save_kits(&self, d: Kits) -> Cmd {
-        Cmd::set_data(Holder::Level, self.kits, d)
+        Cmd::set_data(Holder::Server, self.kits, d)
     }
 }
 

@@ -2,7 +2,7 @@
 
 use modapi::client::actions::StreamAt;
 use modapi::payload::{HandlerThread, RegisterPayloads, of as codec};
-use modapi::{AttachKey, AttachmentType, Cmd, DVec3, EditCx, GameMode, Holder, IVec3, Payload, PlayerTick, Prio, Registrar};
+use modapi::{AttachKey, AttachmentType, Cmd, DVec3, EditCx, GameMode, Holder, IVec3, Identifier, Payload, PlayerTick, Prio, Registrar};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -96,8 +96,8 @@ impl Host {
         let Some(all) = host::of(cx.edits) else { return };
         let i = if off { OFFHAND } else { cx.items.selected };
         let Some(s) = cx.items.slots[i].as_mut().filter(|s| host::is_pocket(s)) else { return };
-        let time = cx.edits.lv.time;
-        let id = all.lock().machines(cx.edits).pocket_use(s, cx.player, time);
+        let (dimension, time) = (cx.edits.lv.dimension, cx.edits.lv.time);
+        let id = all.lock().machines(cx.edits).pocket_use(s, cx.player, dimension, time);
         self.opened(id, None, cx);
     }
 
@@ -105,13 +105,13 @@ impl Host {
     fn tick(&self, cx: &mut EditCx) {
         let Some(all) = host::of(cx.edits) else { return };
         let mut g = all.lock();
-        let time = cx.edits.lv.time;
+        let (dimension, time) = (cx.edits.lv.dimension, cx.edits.lv.time);
         let mut looks = Vec::new();
         let mut held = Vec::new();
         for i in 0..cx.items.slots.len() {
             let Some(mut s) = cx.items.slots[i].filter(host::is_pocket) else { continue };
             let m = g.machines(cx.edits);
-            let id = m.pocket_tick(&mut s, cx.player, time);
+            let id = m.pocket_tick(&mut s, cx.player, dimension, time);
             looks.push((id, m.pocket_look(&s)));
             if cx.items.slots[i] != Some(s) {
                 cx.items.slots[i] = Some(s);
@@ -143,7 +143,7 @@ impl Host {
         }
         let shown: Vec<u32> = me.open.iter().map(|o| o.id).chain(held).collect();
         self.screens(me, &shown, g.opened().expect("上面看过"));
-        self.sounds(me, cx.player.pos + DVec3::Y * cx.player.eye_height_target() as f64, &mut g);
+        self.sounds(me, dimension, cx.player.pos + DVec3::Y * cx.player.eye_height_target() as f64, &mut g);
     }
 
     /// 开着的、手上拿着的，屏幕变了就发。
@@ -167,7 +167,7 @@ impl Host {
     /// - `speaker.playAudio` 的样本（`DfpwmStream`、`SpeakerSound`）：“唱片机”那一类，16 格乘音量那么远。
     ///
     /// 位置每 5 刻看一次。音符和 `playSound` 是普通的声音，见 [`host::level_tick`]。
-    fn sounds(&self, me: &mut Inner, ear: DVec3, g: &mut Store) {
+    fn sounds(&self, me: &mut Inner, dimension: Identifier, ear: DVec3, g: &mut Store) {
         me.beat = me.beat.wrapping_add(1);
         let update = me.beat % 5 == 0;
         // 先记下来有哪些新的，编号要另外借
@@ -180,7 +180,7 @@ impl Host {
         };
         let shared = m.host.shared.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut live, mut on) = (Vec::new(), Vec::new());
-        for (id, a) in &m.alive {
+        for (id, a) in m.alive.iter().filter(|(_, a)| a.dimension == dimension) {
             let Some(o) = shared.computers.get(id).filter(|o| o.on) else { continue };
             // AudioApi.worldPosition：所在方块的中心
             let pos = a.at.floor() + 0.5;
@@ -288,7 +288,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
     r.on_level_tick(host::level_tick);
     let h = host.clone();
     r.on::<PlayerTick>(Prio::Normal, move |_, ctx| {
-        if ctx.has_data(Holder::Level, computers) {
+        if ctx.has_data(Holder::Server, computers) {
             let h = h.clone();
             ctx.cmd(Cmd::edit(move |cx| h.tick(cx)));
         }
