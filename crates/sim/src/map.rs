@@ -29,6 +29,13 @@ pub struct Map {
     pub banners: Vec<MapBanner>,
     /// 锁住的不再画（`MapItemSavedData.locked`）。
     pub locked: bool,
+    /// 标记在图外多远都画在边上（`unlimitedTracking`），探险地图是这样。
+    pub unlimited: bool,
+}
+
+/// 这叠东西是地图：`filled_map`，或者模组登记成地图的（`ItemProps::map`）。编号可能还是 0。
+pub fn is_map(s: &Stack) -> bool {
+    s.name() == "filled_map" || reg().item_of(s.id).is_some_and(|i| i.map)
 }
 
 /// 加在图上的一面旗帜（`MapBanner`）。
@@ -62,9 +69,16 @@ const TRACKED_LIMIT: usize = 256;
 #[repr(u8)]
 pub enum MarkKind {
     Player = 0,
-    Frame = 1,
-    PlayerOffMap = 6,
-    WhiteBanner = 10,
+    Frame,
+    RedMarker,
+    BlueMarker,
+    TargetX,
+    TargetPoint,
+    PlayerOffMap,
+    PlayerOffLimits,
+    WoodlandMansion,
+    OceanMonument,
+    WhiteBanner,
     OrangeBanner,
     MagentaBanner,
     LightBlueBanner,
@@ -80,6 +94,20 @@ pub enum MarkKind {
     GreenBanner,
     RedBanner,
     BlackBanner,
+    RedX,
+    DesertVillage,
+    PlainsVillage,
+    SavannaVillage,
+    SnowyVillage,
+    TaigaVillage,
+    JungleTemple,
+    SwampHut,
+    TrialChambers,
+    AbandonedCamp,
+    AncientCity,
+    DesertPyramid,
+    Mineshaft,
+    OceanRuinWarm,
 }
 
 impl MarkKind {
@@ -166,7 +194,7 @@ impl Map {
     }
 
     pub fn at(center: [i32; 2], scale: u8) -> Self {
-        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new(), locked: false }
+        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new(), locked: false, unlimited: false }
     }
 
     /// 世界坐标在图上的哪（−64..64 在图里）。

@@ -232,6 +232,8 @@ pub struct Item {
     pub armor: Option<ArmorProps>,
     /// 举着看的（望远镜）。
     pub spyglass: bool,
+    /// 模组物品是已填地图那样的（`ItemProps::map`）；`filled_map` 自己是假的，认地图用 `sim::map::is_map`。
+    pub map: bool,
     /// 稀有度，名字的颜色。
     pub rarity: Rarity,
     /// 模组物品自己带的攻击伤害、攻击速度（`ItemProps::attributes`）。
@@ -433,6 +435,7 @@ fn load() -> Registry {
                 fuel: 0, compost: 0,
                 armor: None,
                 spyglass: false,
+                map: false,
                 rarity: Rarity::Common,
                 weapon: None,
                 damage_per_block: 0,
@@ -452,7 +455,7 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
     }
     // 科技模组：自己的页签
     for p in tech {
@@ -465,7 +468,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {

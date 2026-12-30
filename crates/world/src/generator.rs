@@ -196,7 +196,17 @@ pub trait ChunkGenerator: Send + Sync {
 
     /// `/locate structure`：离 `from` 最近的 `wanted` 里的结构，(结构 id, 报的位置)；最多找 `radius` 圈
     /// （26.3 `ChunkGenerator.findNearestMapStructure`）。
-    fn locate_structure(&self, _wanted: &[&str], _from: [i32; 3], _radius: i32) -> Option<(String, [i32; 3])> {
+    fn locate_structure(&self, wanted: &[&str], from: [i32; 3], radius: i32) -> Option<(String, [i32; 3])> {
+        self.locate_unclaimed_structure(wanted, from, radius, &|_, _| false).map(|f| (f.id, f.pos))
+    }
+
+    /// 同 [`Self::locate_structure`]，跳过 `claimed(结构 id, 起点区块)` 说已经找过的（`createReference` 为真时的 `tryAddReference`）。
+    fn locate_unclaimed_structure(&self, _wanted: &[&str], _from: [i32; 3], _radius: i32, _claimed: &dyn Fn(&str, (i32, i32)) -> bool) -> Option<FoundStructure> {
+        None
+    }
+
+    /// 包围盒包住这一格的、`wanted` 里的结构：(结构 id, 起点区块)（26.3 `StructureManager.getStructureAt`）。
+    fn structure_at(&self, _wanted: &[&str], _pos: [i32; 3]) -> Option<(String, (i32, i32))> {
         None
     }
 
@@ -268,6 +278,16 @@ pub struct BlockData {
 
 /// 结构模板里的 NBT。
 pub use structure::nbt::{Compound, Tag as NbtTag};
+
+/// 找到的一座结构（[`ChunkGenerator::locate_unclaimed_structure`]）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundStructure {
+    pub id: String,
+    /// 起点在哪个区块。
+    pub chunk: (i32, i32),
+    /// 报的位置（`StructurePlacement.getLocatePos`）。
+    pub pos: [i32; 3],
+}
 
 /// 命令要放进世界的一个结构（[`ChunkGenerator::place_structure`] 等）。
 #[derive(Clone, Debug, Default, PartialEq)]
