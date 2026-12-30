@@ -1,0 +1,122 @@
+# 设计
+
+## Context
+
+动机见 proposal.md。现状：
+
+- `Game` 里有一个 `lv`、`mobs`、`drops`；方块在另外传进来的 `w: &mut impl EditWorld` 里，服务端是 `StoreEdit`（一个 `ChunkStore`、一份光照）。
+- `Game::tick_all` 一刻里人和世界交替着走，次序见 `step.rs`。
+- 别人的东西放在 `Game::others`，轮到谁就用 `Game::as_player` 换上来。
+- 每个世界的身份、共用的编号、`Level::pass_shared` 在 `level-identity` 里做好了。
+- 存档是一个 `world.json`、`regions/`、`generated.json`、`biomes.json`。
+
+别的线：`item-data-accessors` 动全部读写物品的地方，`item-data-ownership` 去掉 `Level::packs`，本变更不往 `packs` 上加东西。
+
+## Goals / Non-Goals
+
+**Goals:** 几个世界能加载、走刻、存档、关闭；现有函数的签名尽量不变，别的线不用跟着改。
+
+**Non-Goals:** 玩家、实体换世界；命令选维度；客户端知道自己在哪个维度；下界、末地的噪声设置（只有主世界的能用）；NeoForge 的 `neoforge:seed_override`。`minecraft:noise` 写别的设置照旧报错。
+
+## Decisions
+
+### D1 轮到哪个世界，就把它换上来
+
+`Game::elsewhere: Vec<Parked>` 放别的世界，`Parked { dimension, lv, mobs, drops, beds, past, absent_mobs, empty }`。`EditWorld` 加 `fn turn_to(&mut self, _to: Identifier) -> bool { false }`，`StoreEdit` 用同样的办法换自己的 `store`、`lights`、`centers`。
+
+```rust
+/// 把 `dimension` 换上来跑 `f`，跑完换回去。没有这个世界是 None。
+pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f: impl FnOnce(&mut Game, &mut W) -> R) -> Option<R>
+```
+
+- 已经在上面的直接跑。可以嵌套，换回的是原来那个。
+- 换上别的世界时，不在那里的玩家先收起来（`present` 关掉、`others` 拿走），不然那个世界的生物会看见主世界的人。这个变更里玩家都在主世界，所以全收；`level-switch` 再按各人的维度分。
+- `Parked` 在换的函数里穷举拆开，加了字段忘记换就编译不过，和 `Someone` 一样。
+- 考虑过把 `Game`、`EditWorld` 改成按维度取：约 1200 处要改，和全部在做的线冲突。考虑过每个世界一个 `Game`：玩家、命令引擎、菜单只有一份，拆不开。
+
+### D2 共用的状态：换世界时对换字段
+
+`Level::pass_shared` 现在只换 `shared`。时间、天气的倒计时、规则、难度这些留在 `Level` 原处，由它一起对换：`time`、`day`、`clock`、`clock_rate`、`tick`、`game_rules`、`difficulty`、`difficulty_locked`、`default_mode`、`packs`、`maps`、`ender`、`notes`，`Weather` 的 `raining`、`thundering`、`rain_time`、`thunder_time`。
+
+- 原计划是把它们挪进 `Shared`。那样要改一千多处 `lv.weather`、`lv.game_rules`，和别的线冲突，得到的结果一样。以后哪条线把字段挪进 `Shared`，从对换的名单里去掉就行。
+- 没轮到的世界手里的这些字段是旧的，不能读。所以读别的世界一律走 `in_level`，`Parked` 的字段不公开。
+- `hooks`、`threads`、`plants`、`save_dir`、`seed` 开世界时每个世界给同一份，不换。`save_dir` 都是整个存档的目录。`flat` 都照主世界的生成器设。
+- `ender` 是正换在上面的那个人的，跟着人走，所以也换。
+
+### D3 一刻的次序
+
+照 `MinecraftServer.tickChildren`。`tick_all` 里主世界的 `LevelPost` 以后，别的世界依次：`LevelPre`、边界和天气、`world_part`、掉落物、机器、`LevelPost`，用已有的 `world_only_tick` 拆出来的那一段；函数、时间不走。`extra_tick` 补跑的刻一样。
+
+- `begin_tick` 拆开：游戏刻加 1 只在主世界做，边界和天气每个世界做。
+- 天气照 `advanceWeatherCycle`：`Level::can_have_weather`（`has_skylight`、没有 `has_ceiling`、不是 `minecraft:the_end`）为假时什么都不动，雨和雷的强度一直是 0，`is_raining`、`is_thundering` 自然是 false。
+- 没人的世界停下（`emptyTime`）：每个世界数 `empty`，有玩家、`forced`、`forceloads` 就清零；满 300 以后跳过生物、掉落物和 `tick_world` 里实体和方块实体那几段。主世界也数。专用服务器原有的 `pause-when-empty-seconds` 照旧先起作用。
+- 别的世界那一段产生的声音、粒子没有人看，丢掉。交给玩家的命令（`asks`、`open`）没有对象，也丢掉。
+- `StoreEdit` 每刻对每个世界收生成好的列、换强制加载的名单、放结构带的生物。
+
+### D4 有哪些世界
+
+`crates/server/src/world/stems.rs`：`stems(预设或存档, packs, jar) -> Vec<(Identifier, LevelStem)>`。
+
+- 对照 `WorldDimensions.bake`、`keysInOrder`、`BUILTIN_ORDER`，`LevelStem.CODEC`，NeoForge 的 `LenientUnboundedMapCodec`。
+- 从 `Packs::paths()` 的包里读 `data/*/dimension/**.json`，后面的包盖掉前面的；同一个包里按名字排。维度类型先在包里找，再找官方 jar，再认引擎自带的 `rmc:tall`。
+- 生成器的写法是 `{"type": …, 其余是设置}`，和 `GeneratorData` 一样。`biome_source` 照原样留在设置里。
+- 数据包也可以盖掉 `minecraft:overworld`。存档里主世界记着的高度照旧优先，旧规矩不变（类型后来改了高度，盖好的世界不跟着变）。
+- `WorldPreset` 加 `dimensions: Vec<(Identifier, LevelStem)>`，自带的预设都是空的；模组能加。
+- 存档的 `world.json` 加 `dimensions`：id 对着 `GeneratorData` 的写法，不含主世界（主世界还是 `generator`、`earth` 那几项）。照 `WorldGenSettings.of`，存的是合起来以后的全部。读到建不出来的跳过，写日志；数据包里的建不出来，世界就打不开（26.3 注册表读不出来也进不去）。
+- 数据包在 `/reload` 时改了维度不管，下次开世界才算，和原版一样。
+
+### D5 生成器按设置建
+
+`vanilla.rs` 的 `LOADED` 只存从 jar 读的、和设置无关的东西，海平面从里面拿出来：群系判断冷不冷用的海平面由 `Biomes` 换成调用时给。`structures.rs` 的 `LOADED` 按键存几份，开几个用不同结构的世界时不来回重读；最多留 4 份。
+
+### D6 命令引擎
+
+函数、计分板、钟整个服务器一份，一刻只走一次，在主世界上。`Commands::tick` 里有两件事是按世界的：
+
+- `sweep` 把已经不在的实体忘掉。它要看全部世界的名单，不然别的世界的生物第一刻就丢了标签。`Host` 加一个方法说"别的世界里有没有这个编号"。
+- `roll_chests` 和 `notice` 用 `Level` 里排着的东西，每个世界各做一次。
+
+存档时生物和掉落物的名单按世界的次序接起来，读的时候一样接。
+
+### D7 存档
+
+目录见 `specs/level-storage`。`VERSION` 改成 4，`world.json`、区域文件、玩家文件共用这一个数，和现在一样。
+
+- `WorldData` 拆成两份：`WorldData`（服务器的）和 `DimensionData`（`level.json`：`LevelData`、`drops`、`mobs`、`hives`、`inhabited`、`poi`、`border`、`forceloads`、`bare`）。`LevelData` 里的 `time`、`weather`、`packs`、`maps`、`ender` 是共用的，挪到 `WorldData`。
+- 后台线程的一件活带着每个维度的那一份。写的次序：玩家、各维度的区域和 `generated.json`、`biomes.json`、`level.json`，最后 `world.json`。没写成的按维度记，下次再写。
+- 每个文件照旧先写临时文件再改名，留一份 `.bak`。
+- 各维度的文件夹在同一个 `lock` 下。
+- 旧格式：`open` 和 `list` 在做任何写入之前只读 `version`，小于 4（或没有）就报 `Fail::Older`。它和 `Fail::Newer` 一样不去试备份、不改名。
+- 去掉读旧格式的代码：`old_regions`、`EARTH_BARE`、`players` 里从 `world.json` 拆出房主的路。`Generated::legacy` 留着：`generated.json` 坏了还要用。
+
+### D8 开世界、存世界、关世界
+
+`session::prepare`、`Prepared::restore`、`save`、`close` 里对每个世界做一遍，主世界最先。`share_ids` 在放东西进去之前调。`Level::brief_mobs` 抄一次，让生物在第一刻之前就知道自己在哪个维度。结构、存档记录、模组的群系标签都按世界给。
+
+`fire_load`、`LevelSave`、`LevelUnload` 用 `in_level` 对每个世界触发。Java 桥的 `bookkeeping` 和转发给 Java 的加载、保存、卸载现在只有一个世界对象，只听主世界的，别的世界的等 `level-mods`。
+
+### D9 方块电脑
+
+`Alive` 记着维度。没人的世界停下来以后，方块实体不走，`last` 不更新；游戏刻还在加，所以下一次检查时就过时了，但检查只在那个世界自己的世界每刻事件里做。世界每刻事件在停下的世界里照样触发（原版也是），所以会关掉；要补的是：关掉时把 `waiting` 里这台电脑的任务和声音一起去掉，世界卸载时把这个维度的都关掉。
+
+### D10 划出来的区块
+
+`ChunkStore::reserve(from: (i32, i32), to: (i32, i32))`，可以划几片。`generate` 遇到里面的列直接给空的一列，不进后台、不问生成器、不 `mark`；按中心加载时跳过；`far_tops` 和地物、结构要问的邻居照旧，它们不会离得这么远，不管。划在哪由用的模组每次开世界时说，不存档。
+
+Sable 的飞船从区块 10000 开始排，约 2000 万格外。引擎里方块坐标是 `i32`，区域文件名和光照都按 `i32` 算，放得下。
+
+## Risks / Trade-offs
+
+- [漏换一个共用的字段] → 场景「时间只走一遍」「规则在别的世界里改」；单元测试把每个共用的字段在别的世界里改掉，回主世界逐个看。
+- [换世界时中途报错退出，世界没换回来] → `in_level` 用守卫换回，和 `as_player` 一样。
+- [主世界没人时方块实体 300 刻后停，和现在不一样] → 照原版；有专门的场景，改动断言的测试逐个看是不是测的这件事。
+- [只有一个世界时变慢] → `elsewhere` 是空的时候只多一次判断；第 3 组做完就量。
+- [存档的路径在二十几个测试文件里写死] → 先加测试辅助（`dimension_dir`、`level_json`），再逐个换，断言不动。
+- [生成器读数据的缓存变大] → 只在用了不同结构的世界时多一份。
+
+## 测试手段
+
+- 测试数据包：在临时目录写 `datapacks/rmc_test/`，放 `testkit::pack_with_dimensions`。维度用超平坦，不要官方 jar；要噪声的那一个场景用官方 jar，CI 有。
+- 样本存档 `save-v2`、`save-unknown`、`save-v3-chest`、`save-authority`：测拒绝旧格式的用 `save-v3-chest` 原样。只拿样本当现成数据的测试（认不得的名字、没有新字段的生物），样本换成版本 4 的目录写法，方块和物品不变；只测旧格式的随需求删掉。
+- 基准：`bench_hooks` 和同一次的 main 比，判法照 `docs/review-and-testing.md`。
+- 端到端：单人默认选项和专用服务器各走一遍，带一个有别的维度的数据包，退出重进；世界列表里放一个旧格式的世界，看它写着什么。
