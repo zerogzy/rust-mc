@@ -95,6 +95,90 @@ fn listen(t: &mut Town, n: u32) -> Vec<String> {
     out
 }
 
+// ---------------- 撞着东西时跳不跳 ----------------
+
+/// 从 `from` 朝 `to` 走 `ticks` 刻，`wall` 先摆好；返回每一刻的位置，和头一次停下（算走不动、到了）是第几刻。
+fn walk_to(name: &str, wall: &[IVec3], from: DVec3, to: DVec3, ticks: u32) -> (Vec<DVec3>, Option<u32>) {
+    let (mut g, _rules) = arena(MIDNIGHT, false);
+    wall.iter().for_each(|&p| g.world.set(p, STONE));
+    g.player.pos = DVec3::new(0.5, 64.0, -20.5);
+    let id = g.mobs.spawn(kind(name), from, false, false);
+    let mut quit = None;
+    let track = (0..ticks).map(|t| {
+        let m = g.mobs.get_mut(id).expect("还在");
+        if t == 0 {
+            // 放出来时朝哪边是随机的
+            m.yaw = 0.0;
+        }
+        // 它自己也会找事做：每刻都换回来
+        m.stop();
+        (m.goal, m.pace) = (Some(to), 1.0);
+        g.mob_ticks(1);
+        if mob(&g, id).goal.is_none() {
+            quit.get_or_insert(t);
+        }
+        mob(&g, id).pos
+    });
+    (track.collect(), quit)
+}
+
+/// 从原点一直走 80 刻。
+fn march(name: &str, wall: &[IVec3], to: DVec3) -> Vec<DVec3> {
+    walk_to(name, wall, DVec3::new(0.5, 64.0, 0.5), to, 80).0
+}
+
+/// `z` 那一排，从 `x` 的一头到另一头，从地面起 `tall` 格高。
+fn row(x: std::ops::RangeInclusive<i32>, z: i32, tall: i32) -> Vec<IVec3> {
+    x.flat_map(|x| (0..tall).map(move |y| IVec3::new(x, 64 + y, z))).collect()
+}
+
+/// 能力 mod-entity-ai / 需求「撞着东西时跳不跳」 / 场景「高墙」
+#[test]
+fn 高墙() {
+    for name in ["iron_golem", "zombie"] {
+        let track = march(name, &row(-6..=6, 3, 3), DVec3::new(0.5, 64.0, 8.5));
+        let near = track.iter().map(|p| p.z).fold(0.0, f64::max);
+        assert!(near > 1.5, "前提：{name} 走到了墙跟前，最近 {near}");
+        assert!(track.iter().all(|p| p.y == 64.0), "{name} 顶着三格高的墙不跳：{track:?}");
+    }
+}
+
+/// 能力 mod-entity-ai / 需求「撞着东西时跳不跳」 / 场景「一格高的台阶」
+#[test]
+fn 一格高的台阶() {
+    let step: Vec<IVec3> = (3..=9).flat_map(|z| row(-6..=6, z, 1)).collect();
+    // 僵尸跳上去，傀儡直接迈上去
+    for (name, jumps) in [("zombie", true), ("iron_golem", false)] {
+        let track = march(name, &step, DVec3::new(0.5, 65.0, 8.5));
+        assert_eq!(track.last().map(|p| p.y), Some(65.0), "{name} 上去了：{track:?}");
+        assert_eq!(track.iter().any(|p| p.y > 65.0), jumps, "{name} 跳没跳：{track:?}");
+    }
+    // 贴着侧墙走的也跳得上去
+    let mut side = step;
+    side.extend((-1..=9).flat_map(|z| row(1..=1, z, 4)));
+    let track = march("zombie", &side, DVec3::new(3.5, 65.0, 8.5));
+    assert_eq!(track.last().map(|p| p.y), Some(65.0), "贴着侧墙的僵尸也上去了：{track:?}");
+    // 舍入让它碰进侧墙一点点的也一样
+    let x = 0.7000000000000002;
+    assert!(x + 0.3 > 1.0, "前提：碰进去了");
+    let track = walk_to("zombie", &side, DVec3::new(x, 64.0, 1.5), DVec3::new(x, 65.0, 8.5), 80).0;
+    assert_eq!(track.last().map(|p| p.y), Some(65.0), "紧挨着侧墙的僵尸也上去了：{track:?}");
+}
+
+/// 能力 mod-entity-ai / 需求「撞着东西时跳不跳」 / 场景「顺着墙走」
+#[test]
+fn 顺着墙走() {
+    for name in ["iron_golem", "zombie"] {
+        let (track, quit) = walk_to(name, &row(-3..=44, 3, 3), DVec3::new(0.5, 64.0, 1.5), DVec3::new(40.5, 64.0, 12.5), 160);
+        assert!(track.iter().any(|p| p.z > 2.2), "前提：{name} 碰着墙了：{track:?}");
+        let far = track.iter().map(|p| p.x).fold(0.0, f64::max);
+        assert!(quit.is_none() && far > 12.0, "{name} 顺着墙一直滑过去，不停在半路，第 {quit:?} 刻停下，走到 {far}：{track:?}");
+        // 正对着墙的顶住 100 刻才算了
+        let (track, quit) = walk_to(name, &row(-6..=6, 3, 3), DVec3::new(0.5, 64.0, 1.5), DVec3::new(0.5, 64.0, 8.5), 160);
+        assert!(quit.is_some_and(|t| (95..130).contains(&t)), "{name} 第 {quit:?} 刻停下：{track:?}");
+    }
+}
+
 // ---------------- 铁傀儡 ----------------
 
 /// 能力 vanilla-extra-iron-golem / 需求「铁傀儡」 / 场景「放一只」
@@ -588,15 +672,19 @@ fn crowd(n: usize, slept: bool) -> (Town, Vec<u32>) {
 /// 聊得起来的时限，和「传开」一样。
 const CHAT: u32 = 6000;
 
-/// 聊过天也没叫出来：头一个知道的闲话传到了别人那里，再过 1200 刻（又轮到聊一次）还是没有铁傀儡。
+/// 聊过天也没叫出来：有谁听到了别人的闲话，再过 1200 刻（又轮到聊一次）还是没有铁傀儡。
+/// 聊一次只有一边听另一边的（`Villager.gossip`），所以每只各有一条自己的，哪两只聊、谁听谁的都看得出来。
 fn nobody_calls(mut t: Town, ids: &[u32]) {
-    let value = |t: &Town, id: u32| t.v(id).gossips.value(ME, GossipType::MinorNegative);
-    t.edit(ids[0], |v| v.gossips.add(ME, GossipType::MinorNegative, 25));
+    let who = |k: usize| [77, 0, 0, k as i32];
+    for (k, id) in ids.iter().enumerate() {
+        t.edit(*id, |v| v.gossips.add(who(k), GossipType::MinorNegative, 25));
+    }
+    let heard = |t: &Town| ids.iter().enumerate().any(|(k, id)| (0..ids.len()).any(|o| o != k && t.v(*id).gossips.value(who(o), GossipType::MinorNegative) > 0));
     let mut chatted = None;
     for n in 0..CHAT + 1200 {
         t.live(Activity::IDLE);
         assert!(golems(&t).is_empty(), "第 {n} 刻：不该有铁傀儡");
-        if chatted.is_none() && ids[1..].iter().any(|id| value(&t, *id) > 0) {
+        if chatted.is_none() && heard(&t) {
             chatted = Some(n);
         }
         if chatted.is_some_and(|at| n >= at + 1200) {

@@ -1838,17 +1838,20 @@ impl Mobs {
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
-                    } else if m.on_ground && !sunk {
+                    } else if m.on_ground && !sunk && jump_clears(w, m, dir) {
                         m.vel.y = 0.42;
                         m.on_ground = false;
                     }
-                    m.stuck = m.stuck.saturating_add(2);
+                    // 顺着墙滑着走的不算走不动。地上顶住 100 刻才算（`PathNavigation.doStuckDetection`），水里十几刻
+                    if m.vel.with_y(0.0).length() < push * 0.3 {
+                        m.stuck = m.stuck.saturating_add(if m.wet { 6 } else { 1 });
+                    }
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
                 }
                 // 顶着墙走不动：换个地方。走着自己的 NavPath 的照原版另外判断（`Nav`）
-                if m.stuck > 24 && m.following().is_none() {
+                if m.stuck > 75 && m.following().is_none() {
                     m.stuck = 0;
                     m.stop();
                 }
@@ -2268,6 +2271,16 @@ fn world_of(env: &Env) -> crate::hooks::World {
 /// 会爬墙的模组类型（`EntityClass::on_climbable`）。
 fn climbs_walls(k: Kind) -> bool {
     types::get(k).is_some_and(|t| t.builder.class.on_climbable)
+}
+
+/// 顶着的东西迈不上去、跳一下过得去。原版只在下一个路点比迈得上的高时才跳（`MoveControl.tick`），走直线的没有路点，
+/// 就看顶着的东西；高墙、栅栏跳了也过不去，贴着走不跳。两个方向分开看：贴着侧墙时照样上得了前面的台阶。
+fn jump_clears(w: &Land<impl View>, m: &Mob, dir: DVec3) -> bool {
+    let step = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step);
+    // 收一点：挨着侧墙的，坐标的舍入会让它碰进墙里一点点
+    let b = m.bbox().deflate(1e-7);
+    let free = |d: DVec3, up: f64| collide::no_collision(w, &b.offset(d * 0.3 + DVec3::Y * up), Ctx::default());
+    [dir.with_z(0.0), dir.with_x(0.0)].into_iter().any(|d| !free(d, step) && (free(d, 1.0) || free(d, 1.2)))
 }
 
 fn trunk(w: &Land<impl View>, m: &Mob) -> bool {
