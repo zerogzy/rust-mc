@@ -129,7 +129,7 @@ impl Mobs {
         }
     }
 
-    fn add_effect(&mut self, v: &dyn View, m: &mut Mob, new: MobEffectInstance) {
+    pub(super) fn add_effect(&mut self, v: &dyn View, m: &mut Mob, new: MobEffectInstance) {
         if let Effect::Mod(n) = new.effect
             && get(n).is_none()
         {

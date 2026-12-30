@@ -8,6 +8,7 @@
 use super::attributes::{AttributeModifier, ModifierOperation};
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use crate::enchantment_helper::After;
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
 use crate::item::{Slot, Stack};
@@ -438,6 +439,24 @@ impl Mob {
     /// `getItemBySlot`
     pub fn item_by_slot(&self, s: EquipmentSlot) -> Slot {
         self.ext.as_ref().and_then(|e| e.gear[s as usize])
+    }
+
+    /// 六个装备格；一件都没有是 None。
+    pub(super) fn equipped(&self) -> Option<&[Slot; 6]> {
+        self.ext.as_ref().map(|e| &e.gear).filter(|g| g.iter().any(Option::is_some))
+    }
+
+    /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。
+    pub(super) fn mark(&mut self, after: &After) {
+        match *after {
+            After::Ignite(ticks) => self.ignite(ticks.min(i16::MAX as i32) as i16),
+            After::Wear(slot, n) => {
+                if let Some(s) = self.item_by_slot(slot).filter(|s| s.durability() > 0) {
+                    self.set_item_slot(slot, s.wear(n));
+                }
+            }
+            After::Hurt { .. } | After::Give(_) => {}
+        }
     }
 
     /// `setItemSlot`

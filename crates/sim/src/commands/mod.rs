@@ -17,7 +17,7 @@ mod criteria;
 pub mod dialog;
 pub mod display;
 pub mod entities;
-mod entity;
+pub(crate) mod entity;
 mod entity_nbt;
 mod exec;
 mod function;

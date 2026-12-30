@@ -40,9 +40,14 @@ pub(crate) fn people<'a>(present: bool, me: &'a mut sim::player::Player, others:
 
 /// LivingEntity.knockback：从 `from` 那边打来，力度 `power`；击退抗性（护甲材料）按比例减，减完没了就不动。
 pub(crate) fn knock_back(p: &mut sim::player::Player, from: DVec3, power: f64) {
+    push_back(p, p.pos - from, power);
+}
+
+/// 同 [`knock_back`]，说明往哪边推。
+pub(crate) fn push_back(p: &mut sim::player::Player, dir: DVec3, power: f64) {
     let k = power * (1.0 - p.vitals.guard_now().knockback as f64);
     if k > 0.0 {
-        let d = (p.pos - from).with_y(0.0).normalize_or_zero() * k;
+        let d = dir.with_y(0.0).normalize_or_zero() * k;
         let v = p.delta;
         p.knocked(DVec3::new(v.x / 2.0 + d.x, if p.on_ground { (v.y / 2.0 + k).min(0.4) } else { v.y }, v.z / 2.0 + d.z));
     }
@@ -260,6 +265,10 @@ impl Game {
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
+                // EnchantmentHelper.doPostAttackEffects：荆棘、生物手里的火焰附加
+                if let Some(&(_, mob)) = out.hit_by.iter().find(|b| b.0 == n) {
+                    self.as_player(who, |g| crate::aftermath::bitten(who, &mut g.player, &mut g.inv, &crate::access::Sight(&*w), &mut g.mobs, mob));
+                }
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {

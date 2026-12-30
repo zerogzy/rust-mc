@@ -278,7 +278,10 @@ impl Game {
     fn gear_part<W: EditWorld>(&mut self, w: &mut W, real: bool) {
         // 重生会换一个新的玩家，所以每刻照设置写一遍
         self.player.left_handed = self.client.left_handed;
-        let changes = self.gear.tick(&mut self.player, &self.inv);
+        if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
+            self.lv.enchantments = self.cmd.engine.enchantments().clone();
+        }
+        let changes = self.gear.tick(&mut self.player, &self.inv, &self.lv.enchantments);
         if real {
             let who = crate::bus::actor(&self.player, &self.inv);
             for (slot, from, to, age) in changes {

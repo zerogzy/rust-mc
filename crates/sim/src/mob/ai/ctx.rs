@@ -6,6 +6,8 @@ use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, neare
 use super::Flags;
 use crate::attach::{AttachData, AttachKey};
 use crate::collide::Aabb;
+use crate::enchantment::{Being, Value};
+use crate::enchantment_helper::{self, Source};
 use crate::hooks::Cmd;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -428,7 +430,17 @@ impl GoalCtx<'_> {
 
     /// `Mob.doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
     pub fn super_do_hurt_target(&mut self, e: EntityRef) -> bool {
-        let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
+        let mut damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
+        let weapon = self.mobs.weapon(self.m, false);
+        let target = match e {
+            EntityRef::Human(_) => Some(Being::some_player()),
+            EntityRef::Mob(id) => self.mobs.get(id).map(Being::mob),
+        };
+        if let Some(this) = target.filter(|_| !weapon.is_empty()) {
+            let src = Source::melee(Cause::Mob(self.m.kind), Being::mob(self.m));
+            let mobs = &mut *self.mobs;
+            damage = enchantment_helper::change(&weapon, Value::Damage, this, &src, &mut || mobs.f(), damage);
+        }
         self.hurt_entity(e, damage)
     }
 
@@ -439,13 +451,17 @@ impl GoalCtx<'_> {
                 if !self.can_attack(e) {
                     return false;
                 }
-                self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
+                self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id);
                 self.mobs.quarrel(id, self.m.id); // 狗来帮主人
                 true
             }
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
-                self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4)
+                let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
+                if hurt {
+                    self.mobs.after_bite(self.w.0, self.m, j);
+                }
+                hurt
             }
         }
     }

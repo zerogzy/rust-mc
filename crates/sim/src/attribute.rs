@@ -63,6 +63,7 @@ pub const ATTACK_SPEED: Attribute = Attribute::Other("minecraft:attack_speed");
 pub const BLOCK_BREAK_SPEED: Attribute = Attribute::Other("minecraft:block_break_speed");
 pub const BLOCK_INTERACTION_RANGE: Attribute = Attribute::Other("minecraft:block_interaction_range");
 pub const BURNING_TIME: Attribute = Attribute::Other("minecraft:burning_time");
+pub const SWEEPING_DAMAGE_RATIO: Attribute = Attribute::Other("minecraft:sweeping_damage_ratio");
 pub const CAMERA_DISTANCE: Attribute = Attribute::Other("minecraft:camera_distance");
 pub const ENTITY_INTERACTION_RANGE: Attribute = Attribute::Other("minecraft:entity_interaction_range");
 pub const EXPLOSION_KNOCKBACK_RESISTANCE: Attribute = Attribute::Other("minecraft:explosion_knockback_resistance");

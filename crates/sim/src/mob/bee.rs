@@ -244,7 +244,7 @@ impl Mobs {
                 let d = at - m.pos;
                 if d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
                     if m.target == env.who {
-                        self.out.hits.push((Kind::Bee, 2.0, m.pos, env.who));
+                        self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who);
                     } else if let Some(j) = self.find(m.target) {
                         self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2);
                     }

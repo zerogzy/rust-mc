@@ -15,7 +15,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 
 use world::fast::{Map, Set};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use world::blocks::{fluid, flag, opposite, reg};
 use world::climate::Climate;
 use world::{AIR, BlockId, LevelHeight};
@@ -527,6 +527,8 @@ impl PartialOrd for Tick {
 }
 
 pub struct Level {
+    /// 登记了的附魔；持有命令引擎的一方每刻放进来。
+    pub enchantments: Arc<crate::enchantment::Enchantments>,
     /// 游戏刻。
     pub time: u64,
     /// 一天里的时刻 0..24000。
@@ -718,6 +720,7 @@ impl Level {
 impl Level {
     pub fn new(seed: u64) -> Self {
         Self {
+            enchantments: Arc::default(),
             time: 0,
             day: 6000.0,
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,

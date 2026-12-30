@@ -20,6 +20,7 @@ pub mod components;
 pub mod damage_type;
 pub mod effect;
 pub mod enchantment;
+pub mod enchantment_helper;
 pub mod entity_inside;
 pub mod experience;
 pub mod firework;

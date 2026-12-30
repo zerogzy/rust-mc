@@ -4,6 +4,8 @@
 
 use crate::attribute::{self, Attribute, Attrs};
 use crate::collide::{Aabb, Blocks, Ctx, no_collision};
+use crate::enchantment::Being;
+use crate::enchantment_helper::{self, Source, Worn};
 use crate::level::View;
 use crate::player::{GameMode, Player, WIDTH};
 use glam::{DVec3, IVec3};
@@ -84,9 +86,7 @@ impl Cause {
     /// damage_type 标签 is_projectile。
     pub fn is_projectile(self) -> bool {
         if let Cause::Typed(t) = self {
-            // 官方 jar 的 tags/damage_type/is_projectile.json
-            let own = ["arrow", "trident", "mob_projectile", "unattributed_fireball", "fireball", "wither_skull", "thrown", "wind_charge"];
-            return t.ty.id.strip_prefix("minecraft:").is_some_and(|n| own.contains(&n));
+            return t.ty.is("is_projectile");
         }
         matches!(self, Cause::Arrow(_) | Cause::PlayerArrow)
     }
@@ -444,6 +444,8 @@ pub struct Vitals {
     pub bubbles: bool,
     pub rng: u64,
     pub guard: Guard,
+    /// 装备上起作用的附魔（和 `guard` 一样每刻放进来）。
+    pub worn: Worn,
     /// 手里的东西打一下多疼、每秒能打几下（空手 1、4；和 `guard` 一样每刻按物品栏算好放进来）。
     pub weapon: (f32, f32),
     /// 改过的属性。
@@ -477,18 +479,24 @@ impl Default for Vitals {
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
+            worn: Worn::default(),
             weapon: (1.0, 4.0),
             attrs: Attrs::default(),
         }
     }
 }
 
+/// [`Vitals::rng`] 走一步，0 到 1（不含）。
+fn roll(x: &mut u64) -> f32 {
+    *x ^= *x << 13;
+    *x ^= *x >> 7;
+    *x ^= *x << 17;
+    (*x >> 40) as f32 / (1u64 << 24) as f32
+}
+
 impl Vitals {
     pub fn rand(&mut self) -> f32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 7;
-        self.rng ^= self.rng << 17;
-        (self.rng >> 40) as f32 / (1u64 << 24) as f32
+        roll(&mut self.rng)
     }
 
     /// 效果的等级（0 起）；没有就是 None。
@@ -636,6 +644,15 @@ impl Player {
         if !on {
             return false;
         }
+        // EnchantmentHelper.isImmuneToDamage：冰霜行者不怕踩着烫
+        if !self.vitals.worn.list.is_empty() {
+            let this = Being::player(self);
+            let v = &mut self.vitals;
+            let rng = &mut v.rng;
+            if enchantment_helper::immune(&v.worn.list, this, &Source::of(cause), &mut || roll(rng)) {
+                return false;
+            }
+        }
         // Player.hurtServer：随难度变的伤害（生物打的、爆炸）；和平难度是 0，不算受伤
         let damage = if cause.scales() { rules.difficulty.scale(damage) } else { damage };
         if damage == 0.0 {
@@ -677,6 +694,12 @@ impl Player {
             && !cause.bypasses_resistance()
         {
             left *= (1.0 - 0.2 * (a as f32 + 1.0)).max(0.0);
+        }
+        if !self.vitals.worn.list.is_empty() {
+            let this = Being::player(self);
+            let v = &mut self.vitals;
+            let rng = &mut v.rng;
+            left = enchantment_helper::after_protection(&v.worn.list, this, &Source::of(cause), &mut || roll(rng), left);
         }
         left = self.damage_pre(view, cause, original, left);
         let v = &mut self.vitals;

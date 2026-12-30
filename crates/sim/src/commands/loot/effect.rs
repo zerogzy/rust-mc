@@ -9,7 +9,9 @@ use super::read::{P, R, boolean, float, id, list, map, need, opt, string, unknow
 use crate::commands::entity::EType;
 use crate::commands::item_test::ItemPredicate;
 use crate::commands::nbt::{Compound, Tag};
+use crate::damage_type::DamageType;
 use crate::item::Stack;
+use crate::vitals::Effect;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -103,9 +105,9 @@ pub enum Act {
     All(Vec<Act>),
     /// 着火几秒。
     Ignite(Leveled),
-    Damage { min: Leveled, max: Leveled, kind: String },
+    Damage { min: Leveled, max: Leveled, kind: &'static DamageType },
     /// 随机一种；时长是秒。
-    Give { effects: Vec<String>, duration: [Leveled; 2], amplifier: [Leveled; 2] },
+    Give { effects: Vec<Effect>, duration: [Leveled; 2], amplifier: [Leveled; 2] },
     /// 附着它的那件掉多少耐久。
     Wear(Leveled),
     Attribute(Modifier),
@@ -311,6 +313,10 @@ impl P<'_> {
         Ok(Modifier { id: id(need(c, "id")?)?, attribute: id(need(c, "attribute")?)?, amount: self.leveled(need(c, "amount")?)?, operation })
     }
 
+    fn damage_kind(&self, id: &str) -> R<&'static DamageType> {
+        self.book.loot.damage_type(id, self.book).ok_or_else(|| format!("Failed to get element {id}"))
+    }
+
     /// `EnchantmentEntityEffect`
     fn act(&self, t: &Tag) -> R<Act> {
         let c = map(t)?;
@@ -318,9 +324,9 @@ impl P<'_> {
         Ok(match self.kind(c, "type")?.as_str() {
             "all_of" => Act::All(list(need(c, "effects")?)?.iter().map(|t| self.act(t)).collect::<R<_>>()?),
             "ignite" => Act::Ignite(value("duration")?),
-            "damage_entity" => Act::Damage { min: value("min_damage")?, max: value("max_damage")?, kind: id(need(c, "damage_type")?)? },
+            "damage_entity" => Act::Damage { min: value("min_damage")?, max: value("max_damage")?, kind: self.damage_kind(&id(need(c, "damage_type")?)?)? },
             "apply_mob_effect" => Act::Give {
-                effects: self.set("mob_effect", need(c, "to_apply")?)?,
+                effects: self.set("mob_effect", need(c, "to_apply")?)?.iter().filter_map(|e| crate::effect::parse(e)).collect(),
                 duration: [value("min_duration")?, value("max_duration")?],
                 amplifier: [value("min_amplifier")?, value("max_amplifier")?],
             },

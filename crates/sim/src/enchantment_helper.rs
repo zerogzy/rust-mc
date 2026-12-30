@@ -1,0 +1,231 @@
+//! 附魔在打人、挨打时怎么算（openspec 变更 enchantment-effects design.md D3～D5），照原版 26.3 `EnchantmentHelper`、
+//! `Enchantment.doPostAttack`。玩家和生物用同一套；伤害落到谁身上由拿着两边的一方做。
+
+use crate::commands::entity::EType;
+use crate::commands::loot::effect::Random;
+use crate::damage_type::{By, DamageType, Typed};
+use crate::effect::MobEffectInstance;
+use crate::enchantment::{Act, Being, ENCHANTMENTS, Enchantment, Enchantments, Scene, Target, Value, read};
+use crate::item::{Slot, Stack};
+use crate::mob::monster::EquipmentSlot;
+use crate::mob::{Kind, Mob};
+use crate::player::Player;
+use crate::vitals::Cause;
+use glam::DVec3;
+use std::sync::Arc;
+
+/// 物品上的一种附魔。
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub enchantment: Arc<Enchantment>,
+    pub level: i32,
+    pub slot: EquipmentSlot,
+}
+
+/// `EquipmentSlotGroup.test`
+fn fits(group: &str, slot: EquipmentSlot) -> bool {
+    use EquipmentSlot::*;
+    match group {
+        "any" => true,
+        "hand" => matches!(slot, MainHand | OffHand),
+        "armor" => matches!(slot, Feet | Legs | Chest | Head),
+        name => name == slot.name(),
+    }
+}
+
+/// 物品上的附魔，不管在哪一格起不起作用（`runIterationOnItem` 不带格子的那个）。`slot` 只是记下它在哪。
+pub fn on_item(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> {
+    if all.is_empty() {
+        return Vec::new();
+    }
+    read(s, ENCHANTMENTS).into_iter().filter_map(|(id, level)| Some(Held { enchantment: all.get(&id)?.clone(), level, slot })).collect()
+}
+
+/// 物品放在 `slot` 时起作用的附魔（`matchingSlot`）。
+pub fn in_slot(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> {
+    let mut l = on_item(s, all, slot);
+    l.retain(|h| h.enchantment.slots.iter().any(|g| fits(g, slot)));
+    l
+}
+
+/// 六个装备格里起作用的附魔（`runIterationOnEquipment`）。东西没换时不重算。
+#[derive(Clone, Debug, Default)]
+pub struct Worn {
+    /// 按 [`EquipmentSlot::ALL`] 排。
+    gear: [Slot; 6],
+    all: Arc<Enchantments>,
+    pub list: Vec<Held>,
+}
+
+impl Worn {
+    /// 返回起作用的附魔可能变了没有。
+    pub fn update(&mut self, gear: [Slot; 6], all: &Arc<Enchantments>) -> bool {
+        if self.gear == gear && Arc::ptr_eq(&self.all, all) {
+            return false;
+        }
+        (self.gear, self.all) = (gear, all.clone());
+        self.list = worn(&gear, all);
+        true
+    }
+}
+
+/// 见 [`Worn`]，生物用：现算。
+pub fn worn(gear: &[Slot; 6], all: &Enchantments) -> Vec<Held> {
+    if all.is_empty() {
+        return Vec::new();
+    }
+    EquipmentSlot::ALL.into_iter().zip(gear).filter_map(|(slot, s)| Some(in_slot(s.as_ref()?, all, slot))).flatten().collect()
+}
+
+impl Being {
+    /// 只知道是什么。
+    pub(crate) fn plain(ty: EType) -> Self {
+        Being { ty, on_ground: false, on_fire: false, flying: false, gliding: false, in_water: false, riding: false, below: None }
+    }
+
+    /// 不知道是哪一个玩家。
+    pub fn some_player() -> Self {
+        Self::plain(EType::Player)
+    }
+
+    pub fn kind(k: Kind) -> Self {
+        Self::plain(EType::Mob(k))
+    }
+
+    pub fn player(p: &Player) -> Self {
+        Being { on_ground: p.on_ground, on_fire: p.vitals.fire > 0, flying: p.flying, gliding: p.gliding > 0, in_water: p.water > 0.0, ..Self::plain(EType::Player) }
+    }
+
+    pub fn mob(m: &Mob) -> Self {
+        Being { on_ground: m.on_ground, on_fire: m.on_fire(), ..Self::kind(m.kind) }
+    }
+}
+
+/// `DamageSource`
+#[derive(Clone, Copy, Debug)]
+pub struct Source {
+    pub cause: Cause,
+    pub attacker: Option<Being>,
+    pub direct: Option<Being>,
+}
+
+impl Source {
+    /// 近身打的：直接碰到的就是打人的。
+    pub fn melee(cause: Cause, attacker: Being) -> Self {
+        Source { cause, attacker: Some(attacker), direct: Some(attacker) }
+    }
+
+    /// 只知道伤害的种类：打人的是什么种类能说出来就说。
+    pub fn of(cause: Cause) -> Self {
+        let by = match cause {
+            Cause::PlayerAttack | Cause::PlayerArrow | Cause::Typed(Typed { by: By::Player, .. }) => Some(Being::some_player()),
+            c => c.mob().map(Being::kind),
+        };
+        Source { cause, attacker: by, direct: by.filter(|_| !cause.is_projectile()) }
+    }
+
+    /// `Enchantment.damageContext`
+    fn scene(&self, level: i32, this: Being) -> Scene<'static> {
+        Scene { level, this: Some(this), attacker: self.attacker, direct: self.direct, is_direct: !self.cause.is_projectile(), damage: Some(self.cause.kind_id()), tool: None, active: None }
+    }
+}
+
+/// `modifyDamage`、`modifyKnockback` 这一类：`list` 里的附魔依次改 `v`。`this` 是挨打的。
+pub fn change(list: &[Held], what: Value, this: Being, by: &Source, random: Random, v: f32) -> f32 {
+    list.iter().fold(v, |v, h| h.enchantment.works.change(what, &by.scene(h.level, this), random, v))
+}
+
+/// `EnchantmentHelper.isImmuneToDamage`
+pub fn immune(list: &[Held], this: Being, by: &Source, random: Random) -> bool {
+    list.iter().any(|h| h.enchantment.works.immune(&by.scene(h.level, this), random))
+}
+
+/// `getDamageAfterMagicAbsorb` 的后一半：抗性提升减过以后，附魔保护再减。
+pub fn after_protection(list: &[Held], this: Being, by: &Source, random: Random, damage: f32) -> f32 {
+    if list.is_empty() || damage <= 0.0 || by.cause.bypasses_enchantments() {
+        return damage;
+    }
+    let points = change(list, Value::DamageProtection, this, by, random, 0.0);
+    // CombatRules.getDamageAfterMagicAbsorb
+    if points > 0.0 { damage * (1.0 - points.clamp(0.0, 20.0) / 25.0) } else { damage }
+}
+
+/// 打中以后的一件事。
+#[derive(Clone, Copy, Debug)]
+pub enum After {
+    /// 着火几刻。
+    Ignite(i32),
+    Give(MobEffectInstance),
+    /// 伤害算 `owner` 打的。
+    Hurt { damage: f32, ty: &'static DamageType },
+    /// `owner` 那一格的东西掉这么多耐久。
+    Wear(EquipmentSlot, u16),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Follow {
+    /// 附魔在谁身上。
+    pub owner: Target,
+    /// 落在谁身上。
+    pub who: Target,
+    pub after: After,
+}
+
+/// 附魔的主人：荆棘的伤害算谁的、从哪来。
+#[derive(Clone, Copy, Debug)]
+pub struct Owner {
+    pub by: By,
+    pub id: u32,
+    pub pos: DVec3,
+}
+
+impl Owner {
+    /// 伤害的原因；第二个是从哪推过来，标了 `no_knockback` 的不推。
+    pub fn cause(&self, ty: &'static DamageType) -> (Cause, Option<DVec3>) {
+        (Cause::Typed(Typed { ty, by: self.by }), (!ty.is("no_knockback")).then_some(self.pos))
+    }
+}
+
+/// `Mth.randomBetween`
+fn between(random: Random, [min, max]: [f32; 2]) -> f32 {
+    random() * (max - min) + min
+}
+
+/// `doPostAttackEffectsWithItemSource`：挨打的 `victim` 身上的先算，再算打人的手里那件 `weapon`（[`in_slot`] 主手的）。
+pub fn post_attack(victim: &[Held], weapon: &[Held], this: Being, by: &Source, random: Random) -> Vec<Follow> {
+    let mut out = Vec::new();
+    for (owner, list) in [(Target::Victim, victim), (Target::Attacker, weapon)] {
+        for h in list {
+            for (enchanted, who, w) in &h.enchantment.works.post_attack {
+                if *enchanted == owner && w.fits(&by.scene(h.level, this), random) {
+                    act(&w.effect, h, owner, *who, random, &mut out);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn act(a: &Act, h: &Held, owner: Target, who: Target, random: Random, out: &mut Vec<Follow>) {
+    let l = h.level;
+    let after = match a {
+        Act::All(all) => return all.iter().for_each(|a| act(a, h, owner, who, random, out)),
+        // igniteForSeconds
+        Act::Ignite(seconds) => After::Ignite((seconds(l) * 20.0).floor() as i32),
+        Act::Damage { min, max, kind } => After::Hurt { damage: between(random, [min(l), max(l)]), ty: kind },
+        Act::Give { effects, duration, amplifier } => {
+            if effects.is_empty() {
+                return;
+            }
+            let effect = effects[((random() * effects.len() as f32) as usize).min(effects.len() - 1)];
+            // Math.round：加一半再往下取整
+            let ticks = (between(random, [duration[0](l), duration[1](l)]) * 20.0 + 0.5).floor() as i32;
+            let level = (between(random, [amplifier[0](l), amplifier[1](l)]) + 0.5).floor().clamp(0.0, 255.0);
+            After::Give(MobEffectInstance::new(effect, ticks, level as u8))
+        }
+        Act::Wear(n) => After::Wear(h.slot, n(l).clamp(0.0, 65535.0) as u16),
+        // 声音、粒子只在踩方块那边用；别的物品游戏里还没有
+        Act::Attribute(_) | Act::ReplaceDisk(_) | Act::Sound(_) | Act::Particles(_) | Act::Other(_) => return,
+    };
+    out.push(Follow { owner, who, after });
+}
