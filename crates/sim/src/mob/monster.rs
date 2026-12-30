@@ -9,6 +9,7 @@ use super::attributes::{AttributeModifier, ModifierOperation};
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
 use crate::attribute::BURNING_TIME;
+use crate::enchantment::Enchantments;
 use crate::enchantment_helper::After;
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
@@ -458,6 +459,31 @@ impl Mob {
             let d = dir.with_y(0.0).normalize_or(DVec3::X) * power;
             self.vel = DVec3::new(self.vel.x / 2.0 + d.x, if grounded { (self.vel.y / 2.0 + power).min(0.4) } else { self.vel.y }, self.vel.z / 2.0 + d.z);
             self.on_ground = false;
+        }
+    }
+
+    /// 身子朝的水平方向。
+    pub fn facing(&self) -> DVec3 {
+        let yaw = self.yaw.to_radians() as f64;
+        DVec3::new(-yaw.sin(), 0.0, yaw.cos())
+    }
+
+    /// 多推了别人一下，自己慢下来（`causeExtraKnockback`）。
+    pub fn recoil(&mut self) {
+        self.vel *= DVec3::new(0.6, 1.0, 0.6);
+    }
+
+    /// 装备换过以后，把附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
+    pub(super) fn gear_attributes(&mut self, all: &Enchantments) {
+        let Some(e) = self.ext.as_mut().filter(|e| e.gear != e.geared) else { return };
+        e.geared = e.gear;
+        let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&crate::enchantment_helper::worn(&e.gear, all)));
+        for (a, id) in old {
+            self.remove_modifier(a, id);
+        }
+        for (a, m) in new {
+            self.ext_mut().from_gear.push((a, m.id));
+            self.add_modifier(a, m, false);
         }
     }
 

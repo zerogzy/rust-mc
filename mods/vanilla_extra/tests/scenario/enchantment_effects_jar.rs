@@ -757,3 +757,41 @@ fn 生物的燃烧时间() {
     p.attack(id);
     assert_eq!(p.g.mobs.get(id).unwrap().fire, 64);
 }
+
+// 任务 4.2：生物的装备也给属性。火焰保护 IV 的 burning_time 是 −0.15 × 4，160 刻剩 64 刻；脱下来就没有了
+#[test]
+fn 生物穿的火焰保护() {
+    let mut p = Play::new();
+    let chest = crate::enchantment_wear_jar::make(&mut p, "iron_chestplate", &[("fire_protection", 4)]);
+    p.hold("diamond_sword", &[("fire_aspect", 2)]);
+    let id = p.zombie(chest, 6.0);
+    p.tick();
+    p.attack(id);
+    assert_eq!(p.g.mobs.get(id).unwrap().fire, 64);
+    let m = p.g.mobs.get_mut(id).unwrap();
+    m.set_item_slot(modapi::EquipmentSlot::Chest, None);
+    p.tick();
+    assert_eq!(p.g.mobs.get(id).unwrap().attribute_value(sim::attribute::BURNING_TIME), 1.0, "脱下来");
+}
+
+// 任务 4.2：`Mob.doHurtTarget`：平常推 0.4；手里是击退 II 时照它朝的方向再推 2 / 2，水平速度是 0.4 / 2 + 1
+#[test]
+fn 生物手里的击退() {
+    for (ench, speed) in [(NONE, 0.4), (&[("knockback", 2)], 1.2)] {
+        let mut p = Play::new();
+        let sword = crate::enchantment_wear_jar::make(&mut p, "wooden_sword", ench);
+        let id = p.zombie(None, 0.0);
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::MainHand, sword);
+        let before = p.g.player.knocks;
+        for n in 0.. {
+            assert!(n < 200, "僵尸没打中");
+            p.home();
+            p.tick();
+            if p.g.player.knocks != before {
+                break;
+            }
+        }
+        let v = p.g.player.knock;
+        assert!((v.z + speed).abs() < 0.01 && v.x.abs() < 0.1 && (v.y - 0.4).abs() < 1.0e-6, "{ench:?}：{v}");
+    }
+}

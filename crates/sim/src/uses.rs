@@ -1169,7 +1169,7 @@ impl Edits<'_> {
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
                 self.destroy_by(p, id, tool, harvest || full, who);
-                if k == Kind::Ice && !creative && {
+                if reg().block(id).is("IceBlock") && !creative && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {

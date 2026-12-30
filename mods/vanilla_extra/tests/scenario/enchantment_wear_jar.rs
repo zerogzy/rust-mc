@@ -116,7 +116,7 @@ fn hit_cow(p: &mut Play) {
 
 /// 用命令造一件，再从手里拿出来。
 #[track_caller]
-fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
+pub fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
     p.ok(&format!("item replace entity @s weapon.mainhand with {}", text(item, ench)));
     let s = p.g.inv.items[0].take();
     carries(s, item, ench);

@@ -30,7 +30,8 @@ pub mod types;
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::damage_type::By;
-use crate::enchantment::{Being, Enchantments, Target};
+use crate::attribute::ATTACK_KNOCKBACK;
+use crate::enchantment::{Being, Enchantments, Target, Value};
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
 use crate::item::Stack;
 use crate::level::{Event, View};
@@ -1209,6 +1210,26 @@ impl Mobs {
         }
     }
 
+    /// `LivingEntity.getKnockback`：`m` 手里的击退、`attack_knockback` 属性多推多少。
+    pub fn attack_knockback(&mut self, m: &Mob, this: Being) -> f64 {
+        let own = if m.modified(ATTACK_KNOCKBACK) { m.attribute_value(ATTACK_KNOCKBACK) as f32 } else { 0.0 };
+        let weapon = self.weapon(m, false);
+        if weapon.is_empty() {
+            return own as f64 / 2.0;
+        }
+        let src = Source::melee(Cause::Mob(m.kind), Being::mob(m));
+        enchantment_helper::change(&weapon, Value::Knockback, this, &src, &mut || self.f(), own) as f64 / 2.0
+    }
+
+    /// `m` 打伤了第 `j` 只，照它朝的方向多推一下（`causeExtraKnockback`）；`grounded` = 挨打之前在不在地上。
+    pub(crate) fn extra_push(&mut self, m: &mut Mob, j: usize, grounded: bool) {
+        let power = self.attack_knockback(m, Being::mob(&self.list[j]));
+        if power > 0.0 {
+            self.list[j].pushed(power, m.facing(), grounded);
+            m.recoil();
+        }
+    }
+
     /// 正拿出来单独算的 `m` 打伤了第 `j` 只以后（`Mob.doHurtTarget` 的后一半）。
     pub(crate) fn after_bite(&mut self, v: &dyn View, m: &mut Mob, j: usize) {
         let (worn, weapon) = (self.worn(&self.list[j]), self.weapon(m, true));
@@ -1554,6 +1575,7 @@ impl Mobs {
             m.old = from;
         }
         m.still = false;
+        m.gear_attributes(&self.enchantments);
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
         m.glow = m.glow.saturating_sub(1);

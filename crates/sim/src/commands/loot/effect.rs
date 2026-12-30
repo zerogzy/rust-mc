@@ -4,6 +4,7 @@
 //! 读附魔时解释成闭包。条件只看一份快照 [`Scene`]：打人、挨打的路径上没有命令的 `Ctx`。写得对不对照样用战利品条件的那一套查，
 //! 所以写错了和原版一样整种附魔读不出来；写得对、但快照里没有的条件算不了，那一条效果不起作用，写警告。
 
+use super::disk::{Disk, Noise, Sparks};
 use super::ench::Leveled;
 use super::predicate::opt_doubles;
 use super::read::{P, R, boolean, float, id, list, map, need, opt, string, unknown};
@@ -118,10 +119,10 @@ pub enum Act {
     /// 附着它的那件掉多少耐久。
     Wear(Leveled),
     Attribute(Modifier),
-    /// 换掉脚边一片方块，怎么换由用它的地方读。
-    ReplaceDisk(Compound),
-    Sound(Compound),
-    Particles(Compound),
+    /// 换掉脚边一片方块。
+    ReplaceDisk(Arc<Disk>),
+    Sound(Arc<Noise>),
+    Particles(Arc<Sparks>),
     /// 认得，但用得到它的物品游戏里还没有（三叉戟、重锤、矛）。
     Other(String),
 }
@@ -359,9 +360,10 @@ impl P<'_> {
             },
             "change_item_damage" => Act::Wear(value("amount")?),
             "attribute" => Act::Attribute(self.attribute_effect(c)?),
-            "replace_disk" => Act::ReplaceDisk(c.clone()),
-            "play_sound" => Act::Sound(c.clone()),
-            "spawn_particles" => Act::Particles(c.clone()),
+            // 引擎做不了的写法当成没有
+            k @ "replace_disk" => self.disk(c)?.map_or_else(|| Act::Other(k.to_string()), Act::ReplaceDisk),
+            k @ "play_sound" => self.noise(c)?.map_or_else(|| Act::Other(k.to_string()), Act::Sound),
+            k @ "spawn_particles" => self.sparks(c)?.map_or_else(|| Act::Other(k.to_string()), Act::Particles),
             k @ ("apply_exhaustion" | "apply_impulse" | "explode" | "replace_block" | "run_function" | "set_block_properties" | "summon_entity") => Act::Other(k.to_string()),
             k => return unknown("enchantment_entity_effect_type", k),
         })
@@ -535,7 +537,7 @@ mod tests {
     /// 有做得了的就不算做不了。
     #[test]
     fn idle_acts() {
-        let (other, sound) = (|| Act::Other("explode".into()), || Act::Sound(Compound::new()));
+        let (other, sound) = (|| Act::Other("explode".into()), || Act::Sound(Arc::new(Noise::silent())));
         assert!(other().idle() && Act::All(vec![other(), sound()]).idle());
         assert!(!sound().idle() && !Act::All(vec![sound()]).idle(), "只有声音的照样要算条件");
         assert!(!Act::All(vec![other(), Act::Ignite(Arc::new(|_| 1.0))]).idle());

@@ -466,8 +466,10 @@ impl GoalCtx<'_> {
             }
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
+                let grounded = self.mobs.list[j].on_ground;
                 let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
                 if hurt && effects {
+                    self.mobs.extra_push(self.m, j, grounded);
                     self.mobs.after_bite(self.w.0, self.m, j);
                 }
                 hurt

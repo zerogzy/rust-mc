@@ -476,5 +476,5 @@ pub fn flow(get: &dyn Fn(IVec3) -> BlockId, p: IVec3) -> DVec3 {
 
 fn solid_face(get: &dyn Fn(IVec3) -> BlockId, q: IVec3, d: usize, same: u8) -> bool {
     let n = get(q);
-    !fluid_of(n).is_some_and(|f| f.kind == same) && kind(n) != Kind::Ice && reg().state(n).sturdy(opposite(d), world::blocks::Support::Full)
+    !fluid_of(n).is_some_and(|f| f.kind == same) && !reg().block(n).is("IceBlock") && reg().state(n).sturdy(opposite(d), world::blocks::Support::Full)
 }

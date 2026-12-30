@@ -1,19 +1,22 @@
 //! 附魔在打人、挨打时怎么算（openspec 变更 enchantment-effects design.md D3～D5），照原版 26.3 `EnchantmentHelper`、
 //! `Enchantment.doPostAttack`。玩家和生物用同一套；伤害落到谁身上由拿着两边的一方做。
 
+use crate::attribute::Attribute;
 use crate::commands::entity::EType;
 use crate::commands::loot::effect::Random;
 use crate::components;
 use crate::damage_type::{By, DamageType, Typed};
 use crate::effect::MobEffectInstance;
-use crate::enchantment::{Act, Being, ENCHANTMENTS, Enchantment, Enchantments, Scene, Target, Value, read};
+use crate::enchantment::{Act, Being, ENCHANTMENTS, Enchantment, Enchantments, Modifier, Scene, Target, Value, read};
 use crate::item::{Slot, Stack};
+use crate::mob::attributes::{AttributeModifier, ModifierOperation};
 use crate::mob::monster::EquipmentSlot;
 use crate::mob::{Kind, Mob};
 use crate::player::Player;
 use crate::vitals::Cause;
 use glam::DVec3;
 use std::sync::Arc;
+use world::Identifier;
 
 /// 物品上的一种附魔。
 #[derive(Clone, Debug)]
@@ -73,6 +76,11 @@ impl Worn {
         let was = std::mem::replace(&mut self.list, worn(&gear, all));
         let key = |h: &Held| (Arc::as_ptr(&h.enchantment), h.level, h.slot);
         broke || !was.iter().map(key).eq(self.list.iter().map(key))
+    }
+
+    /// 六个装备格，按 [`EquipmentSlot::ALL`]。
+    pub fn gear(&self) -> &[Slot; 6] {
+        &self.gear
     }
 
     /// 四件盔甲（脚、腿、胸、头）。
@@ -303,6 +311,24 @@ pub fn post_attack(victim: &[Held], weapon: &[Held], this: Being, by: &Source, r
         }
     }
     out
+}
+
+/// 附魔给的一个属性修饰符（`EnchantmentAttributeEffect`），名字照 `idForSlot`。
+pub fn modifier(m: &Modifier, h: &Held) -> Option<(Attribute, AttributeModifier)> {
+    let id = Identifier::parse(&format!("{}/{}", m.id, h.slot.name())).ok()?;
+    Some((Attribute::from_id(&m.attribute)?, AttributeModifier { id, amount: (m.amount)(h.level) as f64, operation: ModifierOperation::named(&m.operation)? }))
+}
+
+/// 这些附魔一直给的属性（`EnchantmentHelper.forEachModifier`）。
+pub fn attributes(list: &[Held]) -> Vec<(Attribute, AttributeModifier)> {
+    list.iter().flat_map(|h| h.enchantment.works.attributes.iter().filter_map(|m| modifier(m, h))).collect()
+}
+
+/// 踩方块、每刻的效果里落在自己身上的那些：着火、药水效果、伤害、掉耐久。
+pub fn afters(a: &Act, h: &Held, random: Random) -> Vec<After> {
+    let mut out = Vec::new();
+    act(a, h, Target::Victim, Target::Victim, random, &mut out);
+    out.into_iter().map(|f| f.after).collect()
 }
 
 fn act(a: &Act, h: &Held, owner: Target, who: Target, random: Random, out: &mut Vec<Follow>) {

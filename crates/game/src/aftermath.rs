@@ -90,13 +90,19 @@ pub(crate) fn worn(p: &Player, lv: &Level) -> Vec<Held> {
 
 /// 玩家 `p` 被 `mob` 那只近身打伤了以后。
 pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, mob: u32) {
-    let Some(m) = mobs.get(mob) else { return };
-    let weapon = mobs.weapon(m, true);
+    let Some(at) = mobs.find(mob) else { return };
+    let m = mobs.list[at].clone();
+    let power = mobs.attack_knockback(&m, Being::player(p));
+    if power > 0.0 {
+        crate::tick::push_back(p, m.facing(), power);
+        mobs.list[at].recoil();
+    }
+    let weapon = mobs.weapon(&m, true);
     let worn = worn(p, lv);
     if worn.is_empty() && weapon.is_empty() {
         return;
     }
-    let (src, theirs, mine) = (Source::melee(Cause::Mob(m.kind), Being::mob(m)), mob_owner(m), owner(me, p));
+    let (src, theirs, mine) = (Source::melee(Cause::Mob(m.kind), Being::mob(&m)), mob_owner(&m), owner(me, p));
     let this = Being::player(p);
     for f in post_attack(&worn, &weapon, this, &src, &mut || p.vitals.rand()) {
         let by = if f.owner == Target::Victim { &mine } else { &theirs };

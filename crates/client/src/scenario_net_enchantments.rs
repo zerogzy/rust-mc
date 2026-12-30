@@ -6,9 +6,10 @@
 
 use crate::camera::Controller;
 use crate::multiplayer::connect::{Connector, Progress, RemoteSession};
+use crate::options::Act;
 use crate::scenario_remote_world::{LONG, Remote, TempDir, nap, person};
 use crate::testkit::{Flat, with_mods};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use net::{Bytes, Identity, Net, NetConfig, QuicBind, Scheme, ServerAuth, ServerConfig};
 use protocol::game::commands::{ClientboundEnchantments, EnchantmentEntry, EnchantmentTag};
 use protocol::{
@@ -16,13 +17,14 @@ use protocol::{
     ServerHooks, ServerOptions,
 };
 use server::{DedicatedServer, Tuning, WorldSetup};
+use sim::attribute::MINING_EFFICIENCY;
 use sim::commands::Commands;
 use sim::enchantment::{CURSE, ENCHANTMENTS, Enchantments, TOOLTIP_ORDER, read};
 use sim::player::GameMode;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
-use world::Identifier;
+use world::{AIR, Identifier, STONE};
 
 /// 客户端和假服务器用的网络线程，各条测试共用。
 static NET: LazyLock<Net> = LazyLock::new(|| Net::new(NetConfig::default()).expect("网络起不来"));
@@ -149,6 +151,64 @@ fn jar_43_enchantments_on_join() {
         assert_eq!(tagged(mine, CURSE), ["minecraft:binding_curse", "minecraft:vanishing_curse"]);
         assert!(mine.has_tag(TOOLTIP_ORDER, "minecraft:sharpness"));
         assert_eq!(**mine, *on_server(&server), "别的内容也和服务端的一样");
+    });
+}
+
+// ---------------------------------------------------------------- 联机挖方块
+
+// enchantment-effects / 装备的属性 / 联机挖方块（openspec 变更 enchantment-effects，任务 4.1）
+// 石头每刻挖 (8 + 26) / 1.5 / 30 = 0.756，2 刻；客户端不知道有效率时是 8 / 45 = 0.178，要 6 刻；服务端不知道时
+// 2 刻只算到 0.36，不到 0.7（`ServerPlayerGameMode.handleBlockBreakAction`），不认，方块闪回来
+#[test]
+fn jar_mining_with_efficiency() {
+    with_mods(concat!(module_path!(), "::jar_mining_with_efficiency"), &[&vanilla_extra::MOD], || {
+        let jar = assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这个测试必须有它");
+        let hooks = crate::hooks::shared();
+        let (dir, home) = (TempDir::thick(""), TempDir::new());
+        let setup = WorldSetup { hooks: hooks.clone(), jar: Some(jar), ..WorldSetup::plain() };
+        let mut server = DedicatedServer::start(&dir.0, Tuning { log: false, ..Tuning::default() }, setup).unwrap_or_else(|e| panic!("服务器起不来：{e}"));
+        let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
+        // 朝南平视，准星指着眼前那一格
+        let rock = r.settle(&mut server).floor().as_ivec3() + IVec3::new(0, 1, 2);
+        (r.c.game.player.y_rot, r.c.game.player.x_rot) = (0.0, 0.0);
+        server.execute_console("gamemode survival Alice");
+        server.execute_console(r#"item replace entity Alice weapon.mainhand with minecraft:diamond_pickaxe[minecraft:enchantments={"minecraft:efficiency":5}]"#);
+        let bonus = |p: &sim::player::Player| p.attribute_value(MINING_EFFICIENCY);
+        r.wait(&mut server, "客户端拿着镐，照服务端给的属性算", |_, r| {
+            let g = &r.c.game;
+            g.player.mode == GameMode::Survival && g.inv.selected_stack().is_some_and(|s| s.name() == "diamond_pickaxe") && bonus(&g.player) == 26.0
+        });
+        assert_eq!(person(&mut server, |g| bonus(&g.player)), Some(26.0), "服务端也是");
+
+        let at = rock.to_array();
+        let mine = |r: &Remote| r.c.replica.chunk.block(at);
+        for round in 0..5 {
+            server.execute_console(&format!("setblock {} {} {} minecraft:stone", at[0], at[1], at[2]));
+            r.wait(&mut server, "客户端看见石头", |_, r| mine(r) == STONE && r.block(at) == Some(STONE));
+            r.c.act(Act::Attack, true);
+            let mut n = 0;
+            while mine(&r) != AIR {
+                r.frame(&mut server);
+                n += 1;
+                assert!(n < 60, "第 {round} 块：一直没挖掉");
+            }
+            r.c.act(Act::Attack, false);
+            // 上一块挖完要歇 5 刻（`MultiPlayerGameMode.destroyDelay`），按着的时候才减
+            let slowest = if round == 0 { 2 } else { 7 };
+            assert!((2..=slowest).contains(&n), "第 {round} 块：客户端挖了 {n} 刻");
+
+            // 从这时起到服务端确认、再过 20 刻，客户端这一格一直是空的
+            let (mut left, end) = (20, Instant::now() + LONG);
+            while left > 0 {
+                r.frame(&mut server);
+                assert_eq!(mine(&r), AIR, "第 {round} 块：闪回来了");
+                let agreed = server.block(at[0], at[1], at[2]) == Some(AIR) && r.c.replica.chunk.pending.is_empty();
+                left -= agreed as i32;
+                assert!(Instant::now() < end, "第 {round} 块：服务端一直不认");
+                nap();
+            }
+            assert_eq!(r.block(at), Some(AIR), "画面里也没了");
+        }
     });
 }
 

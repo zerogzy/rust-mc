@@ -6,8 +6,8 @@ use crate::wear::fits_armor;
 use sim::armor::armor;
 use sim::attribute::Attribute;
 use sim::enchantment::Enchantments;
+use sim::enchantment_helper::attributes;
 use sim::item::Slot;
-use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use std::sync::Arc;
 use world::Identifier;
 
@@ -23,6 +23,8 @@ pub struct Gear {
     ticks: u32,
     /// 附魔加在身上的属性修饰符。
     added: Vec<(Attribute, Identifier)>,
+    /// 踩着方块的附魔。
+    pub(crate) ground: crate::ground::Ground,
 }
 
 /// 盔甲格换了东西：(哪一格, 原来的, 现在的, 进世界第几刻)。
@@ -35,15 +37,7 @@ impl Gear {
         if !p.vitals.worn.update([inv.selected_stack(), inv.offhand, feet, legs, chest, head], all) {
             return;
         }
-        let mut new = Vec::new();
-        for h in &p.vitals.worn.list {
-            for m in &h.enchantment.works.attributes {
-                // EnchantmentAttributeEffect.idForSlot
-                let id = Identifier::parse(&format!("{}/{}", m.id, h.slot.name()));
-                let (Some(a), Ok(id), Some(operation)) = (Attribute::from_id(&m.attribute), id, ModifierOperation::named(&m.operation)) else { continue };
-                new.push((a, AttributeModifier { id, amount: (m.amount)(h.level) as f64, operation }));
-            }
-        }
+        let new = attributes(&p.vitals.worn.list);
         p.swap_attribute_modifiers(&self.added, &new);
         self.added = new.iter().map(|(a, m)| (*a, m.id)).collect();
     }

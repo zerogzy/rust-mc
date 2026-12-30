@@ -11,6 +11,7 @@ mod entry;
 mod func;
 mod item;
 mod number;
+mod disk;
 mod predicate;
 pub(crate) mod read;
 

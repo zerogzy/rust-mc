@@ -6,6 +6,7 @@ mod test_layout;
 
 mod enchantment_bow_jar;
 mod enchantment_effects_jar;
+mod enchantment_ground_jar;
 mod enchantment_wear_jar;
 mod enchantments;
 mod enchantments_jar;

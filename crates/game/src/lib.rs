@@ -11,6 +11,7 @@ pub mod command;
 pub mod drops;
 pub mod extra;
 pub mod gear;
+mod ground;
 pub mod interact;
 pub mod inventory;
 pub mod lan;
