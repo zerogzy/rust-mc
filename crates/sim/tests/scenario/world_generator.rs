@@ -255,3 +255,26 @@ fn alias_loop_fails_startup() {
         }
     }
 }
+
+// ---------------- 点名官方的结构集（openspec 变更 vanilla-extra-villages，specs/vanilla-structures/spec.md） ----------------
+
+/// vanilla-structures / 读数据包和模组 jar 里的结构（需求正文：模组用 `enable_structure_sets` 点名）。
+/// 建出来的世界启用了哪些在 `crates/world/tests/scenario/vanilla_structures_data.rs` 里查。
+#[test]
+fn mod_names_official_structure_sets() {
+    let none = test_mod(init_slab_world);
+    let built = build_all(&[&none], &Env::default()).unwrap_or_else(|e| panic!("rmc_test_gen 应通过启动检查：{e}"));
+    assert!(built.generators.structure_sets().is_empty(), "没点名时应当是空的");
+
+    let m = test_mod(|r| {
+        r.enable_structure_sets(&["minecraft:villages", "minecraft:nope"]);
+        r.enable_structure_sets(&["minecraft:villages"]);
+    });
+    let built = build_all(&[&m], &Env::default()).unwrap_or_else(|e| panic!("官方 jar 里有没有这个名字，建世界时才知道：{e}"));
+    let names: Vec<&str> = built.generators.structure_sets().iter().map(|s| s.as_str()).collect();
+    assert_eq!(names, ["minecraft:nope", "minecraft:villages"], "点了两次的只算一次");
+
+    for e in errors(&test_mod(|r| r.enable_structure_sets(&["Not An Id"]))) {
+        assert!(e.contains("Not An Id"), "报错里没有写错的名字：{e}");
+    }
+}

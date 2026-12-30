@@ -17,6 +17,7 @@ mod spread_loading;
 mod vanilla_features;
 mod vanilla_features_far;
 mod vanilla_structures;
+mod vanilla_structures_data;
 mod vanilla_structures_save;
 mod vanilla_terrain;
 mod world_generator;
