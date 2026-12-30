@@ -91,20 +91,32 @@ fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), cause: Cause, v: &dyn 
         mobs.quarrel(by, id);
         mobs.quarrel(id, by);
     }
-    // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
+    blame(p, name);
+    true
+}
+
+/// 死了的话，被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类。
+pub(crate) fn blame(p: &mut Player, name: &str) {
     if let Some(key) = p.vitals.dead.as_mut().filter(|k| !k.contains(':') && !name.is_empty()) {
         key.push_str(":@");
         key.push_str(name);
     }
-    true
 }
 
 /// 玩家 `by` 的箭射中了玩家 `id`（也可能是他自己）。
-pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, by: u32) {
-    let name = if by == g.id { g.cmd.me.name.clone() } else { g.others.iter().find(|o| o.present && o.id == by).map(|o| o.me.name.clone()).unwrap_or_default() };
+pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, dart: &sim::mob::Dart) {
+    let (by, name) = (dart.owner, g.name_of(dart.owner).to_string());
     let p = if id == g.id { Some(&mut g.player) } else { g.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player) };
     if let Some(p) = p {
-        hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4);
+        let burning = p.vitals.fire;
+        if dart.on_fire {
+            p.ignite(sim::mob::Dart::BURN);
+        }
+        if hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4) {
+            crate::aftermath::shot(g, &crate::access::Sight(w), id, Cause::PlayerArrow, dart);
+        } else {
+            p.vitals.fire = burning;
+        }
     }
 }
 

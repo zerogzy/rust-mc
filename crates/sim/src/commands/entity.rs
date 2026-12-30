@@ -39,6 +39,8 @@ pub(crate) enum EType {
     Mob(Kind),
     Item,
     Thing(ThingKind),
+    /// 箭。命令看不到它，[`EType::parse`] 不给；只有附魔的条件认（`#arrows`）。
+    Arrow,
 }
 
 impl EType {
@@ -64,6 +66,7 @@ impl EType {
         match self {
             EType::Player => "minecraft:player".into(),
             EType::Item => "minecraft:item".into(),
+            EType::Arrow => "minecraft:arrow".into(),
             EType::Thing(k) => k.id().into(),
             EType::Mob(k) => kind_id(k),
         }
