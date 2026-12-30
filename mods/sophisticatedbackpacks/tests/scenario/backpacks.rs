@@ -51,17 +51,26 @@ fn off_by_default() {
 #[test]
 fn 合成升级修理只留诅咒() {
     use sim::commands::nbt::{Compound, Tag};
-    use sim::enchantment::{ENCHANTMENTS, read};
+    use sim::enchantment::{CURSE, ENCHANTMENTS, read};
     let mut r = Rig::new(GameMode::Survival);
-    let mut c = modtest::commandhost::CommandGame::new();
+    let dir = std::env::temp_dir().join(format!("rmc-test-backpack-curse-{}", std::process::id()));
+    let write = |path: &str, text: &str| {
+        let file = dir.join("test").join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).expect("建不了目录");
+        std::fs::write(file, text).expect("写不了文件");
+    };
+    write("pack.mcmeta", r#"{"pack":{"description":"","min_format":107,"max_format":107}}"#);
     let json = r#"{"description":"x","supported_items":["minecraft:iron_sword"],"weight":1,"max_level":1,"anvil_cost":1,"slots":["any"],
         "min_cost":{"base":1,"per_level_above_first":0},"max_cost":{"base":2,"per_level_above_first":0}}"#;
-    c.write("data/t/enchantment/bad.json", json);
-    c.write("data/minecraft/tags/enchantment/curse.json", r#"{"values":["t:bad"]}"#);
-    c.reopen();
-    r.g.cmd.engine = std::mem::take(&mut c.commands);
+    write("data/t/enchantment/bad.json", json);
+    write("data/minecraft/tags/enchantment/curse.json", r#"{"values":["t:bad"]}"#);
+    let engine = sim::commands::Commands::new(Some(dir.clone()), &r.hooks);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(engine.failed().is_empty(), "前提：都写得对：{:?}", engine.failed());
+    r.g.cmd.engine = engine;
     let i = r.pack("backpack", &["crafting_upgrade"]);
     act(&mut r, PackAct::Tab(1));
+    assert!(r.g.lv.enchantments.has_tag(CURSE, "t:bad"), "前提：世界知道哪个是诅咒");
     let list = Compound::from([("t:bad".to_string(), Tag::Int(1)), ("t:good".to_string(), Tag::Int(3))]);
     let comps = sim::components::patch_id([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
     let sword = st("iron_sword", 1).expect("前提：有铁剑");

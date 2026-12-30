@@ -131,6 +131,8 @@ pub fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
 #[test]
 fn 合成格修理只留诅咒() {
     let mut p = Play::new();
+    // 世界走过一刻，附魔才抄进来
+    p.ready();
     let mut make = |own: &str| {
         p.ok(&format!("item replace entity @s weapon.mainhand with iron_sword[{own}]"));
         p.g.inv.items[0].take().expect("前提：有铁剑")
