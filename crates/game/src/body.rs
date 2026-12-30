@@ -39,6 +39,7 @@ impl Game {
 
     /// 传送。y = None：等那里的地形下载好，落在地面上（下面是水就找最近的陆地）。
     pub fn teleport(&mut self, x: f64, y: Option<f64>, z: f64) {
+        self.leave_bed();
         let p = &mut self.player;
         (p.pos, p.delta, p.fall_distance) = (DVec3::new(x, y.unwrap_or(Self::LANDING_Y), z), DVec3::ZERO, 0.0);
         p.old_pos = p.pos;
@@ -51,7 +52,8 @@ impl Game {
 
     /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
     pub fn moved(&mut self) {
-        (self.ride, self.seat, self.sleep, self.search, self.seek) = (None, None, None, None, None);
+        self.leave_bed();
+        (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (true, false);
         if let Some(walk) = &mut self.walks {
             walk.moved(&self.player);
@@ -187,9 +189,15 @@ impl Game {
 
     /// 点了床（ServerPlayer.startSleepInBed）。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
-        // 别人躺着（原版看床的 occupied，BedBlock.useWithoutItem）
-        if self.others.iter().any(|o| o.present && o.sleep.is_some_and(|s| s.0 == head)) {
+        // 有人躺着（AbstractBedBlock.useWithoutItem）。别的玩家另外看一遍：同一刻里先点的那个，方块可能还没写。
+        // 原版床上是村民时把它赶下来、不说话（kickVillagerOutOfBed）：有村民以后接在这里
+        let occupied = world::blocks::reg().get(w.block(head.x, head.y, head.z), "occupied") == Some("true");
+        if occupied || self.others.iter().any(|o| o.present && o.sleep.is_some_and(|s| s.0 == head)) {
             self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
+            return;
+        }
+        // 已经躺着、死了的躺不下（ServerPlayer.startSleepInBed）：同一刻点了两张床，只算头一张
+        if self.sleep.is_some() || !self.player.alive() {
             return;
         }
         let get = |p: IVec3| w.block(p.x, p.y, p.z);
@@ -226,6 +234,9 @@ impl Game {
             return;
         }
         self.sleep = Some((head, 0));
+        self.beds.push((head, true));
+        // 躺下以前挨的打、上一次睡觉留下的"该到早上了"都不算
+        (self.player.vitals.roused, self.morning) = (false, false);
         self.sleep_timer = 0;
         self.player.flying = false;
         self.player.sprinting = false;
@@ -243,7 +254,38 @@ impl Game {
         self.mobs.list.iter().any(|m| sim::mob::monster(m.kind) && m.bbox().intersects(&area))
     }
 
+    /// 不躺着了，人在哪由调用方定。床留给 [`Self::settle_beds`] 写。
+    fn leave_bed(&mut self) {
+        if let Some((head, _)) = self.sleep.take() {
+            self.beds.push((head, false));
+        }
+    }
+
+    /// 把躺下、起来的写到床上（`LivingEntity.startSleeping`、`stopSleeping` 改的 `occupied`），床脚跟着床头变。床没了的不管。
+    pub fn settle_beds(&mut self, w: &mut impl EditWorld) {
+        if self.beds.is_empty() {
+            return;
+        }
+        let r = world::blocks::reg();
+        for (head, occupied) in std::mem::take(&mut self.beds) {
+            let id = w.block(head.x, head.y, head.z);
+            if sim::level::kind(id) != sim::level::Kind::Bed {
+                continue;
+            }
+            // 草床只能睡一次，怎么离开的都算（StrawBedBlock.onStopSleeping）
+            let used_up = !occupied && r.block(id).name == "straw_bed";
+            crate::access::edit(w, &mut self.lv, |e| {
+                if used_up {
+                    e.destroy(head, id, None, false);
+                } else if r.get(id, "occupied").is_some() {
+                    e.set(head, r.with_bool(id, "occupied", occupied));
+                }
+            });
+        }
+    }
+
     pub fn sleep_tick(&mut self, w: &mut impl EditWorld) {
+        self.settle_beds(w);
         match &mut self.sleep {
             Some((head, n)) => {
                 *n += 1;
@@ -288,17 +330,14 @@ impl Game {
 
     /// 起床：站到床边，面朝床。
     pub fn wake(&mut self, w: &mut impl EditWorld) {
-        let Some((head, _)) = self.sleep.take() else { return };
-        let get = |p: IVec3| w.block(p.x, p.y, p.z);
-        let id = get(head);
-        if sim::level::kind(id) != sim::level::Kind::Bed {
-            return;
-        }
-        let out = bed_side(w, head, self.player.y_rot).unwrap_or(head.as_dvec3() + DVec3::new(0.5, 1.1, 0.5));
-        self.stand_by(head, out);
-        // 草床只能睡一次
-        if world::blocks::reg().block(id).name == "straw_bed" {
-            crate::access::edit(w, &mut self.lv, |e| e.destroy(head, id, None, false));
+        let Some((head, _)) = self.sleep else { return };
+        // 站哪要看床的朝向，草床一离开就没了，先算好
+        let bed = sim::level::kind(w.block(head.x, head.y, head.z)) == sim::level::Kind::Bed;
+        let out = bed.then(|| bed_side(w, head, self.player.y_rot).unwrap_or(head.as_dvec3() + DVec3::new(0.5, 1.1, 0.5)));
+        self.leave_bed();
+        self.settle_beds(w);
+        if let Some(out) = out {
+            self.stand_by(head, out);
         }
     }
 
@@ -345,7 +384,8 @@ impl Game {
             inv.selected = 0;
         }
         inv.death_dropped = false;
-        (self.sleep, self.sleep_timer, self.ride, self.seat) = (None, 0, None, None);
+        self.leave_bed();
+        (self.sleep_timer, self.ride, self.seat) = (0, None, None);
         (self.spawned, self.respawning) = (false, true);
         if self.spawn.is_none() {
             self.go_to_spawn();
