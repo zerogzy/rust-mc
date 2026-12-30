@@ -1586,7 +1586,7 @@ impl Screen {
                     }
                 }
             }
-            item_tooltip(gui, cv, &s, &lines, mx, my);
+            any_tooltip(gui, cv, &s, &lines, mx, my);
         } else if let Some(i) = hovered
             && self.slots[i].0 == SlotRef::Bin
         {
@@ -2020,7 +2020,13 @@ pub fn tooltip(gui: &mut Gui, cv: &mut Canvas, lines: &[(String, u32)], mx: f32,
 }
 
 /// 物品提示框：先发收集事件（模组追加组件，mod-client-ui D6），再画。返回内容区 [x, y, 宽, 高]。
+/// 整个藏起来的不画（`ItemStack.getTooltipLines` 给空的）。
 pub fn item_tooltip(gui: &mut Gui, cv: &mut Canvas, stack: &Stack, lines: &[(String, u32)], mx: f32, my: f32) -> Option<[f32; 4]> {
+    if sim::components::hides_tooltip(stack) { None } else { any_tooltip(gui, cv, stack, lines, mx, my) }
+}
+
+/// 藏起来的也画：创造模式的物品网格（`TooltipFlag.isCreative`）。
+fn any_tooltip(gui: &mut Gui, cv: &mut Canvas, stack: &Stack, lines: &[(String, u32)], mx: f32, my: f32) -> Option<[f32; 4]> {
     let comps = gui.gather_tooltip(stack);
     tooltip_with(gui, cv, lines, &comps, mx, my, true)
 }
@@ -2275,6 +2281,29 @@ mod tests {
         // 打断以后照常点
         let again: Vec<_> = cut.into_iter().chain([(1, 0, true), (1, 0, false)]).collect();
         assert_eq!(in_a_chest(Survival, st(4), &again), ([st(5), st(4), None], None));
+    }
+
+    /// 整个藏起来的不画提示框（`TooltipDisplay.hideTooltip`）：鼠标指着它画一遍，比指着空格子不多画什么。
+    #[test]
+    fn hidden_tooltip_leaves_the_screen_alone() {
+        let mut game = ::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Survival);
+        let mut gui = Gui::new(None, None, "zh_cn");
+        gui.size = (640.0, 360.0);
+        let mut sc = Screen::open(false, Tab::Inventory, gui.size, &[[false; 2]; 4]);
+        let mut verts = |game: &::game::Game, over: bool| {
+            let i = sc.slots.iter().position(|s| s.0 == SlotRef::Inv(if over { 0 } else { 1 })).unwrap();
+            gui.mouse = (sc.left + sc.slots[i].1 + 8.0, sc.top + sc.slots[i].2 + 8.0);
+            let mut cv = Canvas::new(1.0, gui.atlas.white);
+            sc.draw(&mut gui, &mut cv, game, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            cv.verts.len()
+        };
+        for (hide, more) in [(true, false), (false, true)] {
+            let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{{hide_tooltip:{hide}}}}}"));
+            game.inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
+            verts(&game, true);
+            let (over, beside) = (verts(&game, true), verts(&game, false));
+            assert_eq!(over > beside, more, "hide_tooltip:{hide}：指着它 {over}，指着旁边 {beside}");
+        }
     }
 
     /// 整个藏起来的不画提示框（`TooltipDisplay.hideTooltip`）。
