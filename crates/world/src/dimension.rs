@@ -82,7 +82,7 @@ impl DimensionType {
             cardinal_light: CardinalLight::Default,
             attributes: Value::Object(Default::default()),
             timelines: Vec::new(),
-            default_clock: Some(Self::name("minecraft", "overworld")),
+            default_clock: Some(overworld()),
         })
     }
 

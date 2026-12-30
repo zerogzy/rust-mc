@@ -699,6 +699,9 @@ pub struct Shared {
 /// 延后的命令最多排这么多条，满了丢掉新的。
 const MAX_LATER: usize = 100_000;
 
+/// 新建的世界先当成主世界。
+static OVERWORLD: std::sync::OnceLock<std::sync::Arc<DimensionType>> = std::sync::OnceLock::new();
+
 /// 延后执行（mod-effects-particles design.md D6）。
 impl Level {
     /// 过 `ticks` 刻再执行（`Cmd::After`）。
@@ -826,7 +829,8 @@ impl Level {
             laps: Default::default(),
             shared: Default::default(),
             dimension: world::dimension::overworld(),
-            kind: std::sync::Arc::new(DimensionType::overworld()),
+            // 事件里试放方块也临时建一个 Level，不每次新建
+            kind: OVERWORLD.get_or_init(|| std::sync::Arc::new(DimensionType::overworld())).clone(),
         }
     }
 
@@ -845,7 +849,7 @@ impl Level {
         crate::hooks::World { clock: self.clock, rain: self.weather.is_raining(), thunder: self.weather.is_thundering(), time: self.time, dimension: self.dimension }
     }
 
-    /// 事件上下文能读的附件：世界的、方块实体的、做这件事的玩家的（design.md D7）。
+    /// 事件上下文能读的附件：服务器的、世界的、方块实体的、做这件事的玩家的（design.md D7）。
     pub(crate) fn sources<'a>(&'a self, actor: Option<&'a crate::hooks::Actor<'a>>) -> crate::hooks::Sources<'a> {
         crate::hooks::Sources { server: Some(&self.shared.attachments), level: Some(&self.attachments), player: actor.map(|a| &a.player.attachments), entities: Some(&self.entities), entity: None, mobs: None, client_side: self.client_side }
     }
