@@ -378,15 +378,15 @@ fn forgets_a_player_who_left() {
     m.spawn(Kind::Cow, at(3.5, 0.5), false, false);
     for (i, who) in [PLAYER, PLAYER - 1].into_iter().enumerate() {
         let c = &mut m.list[i];
-        c.target = who;
+        (c.target, c.attacker) = (who, who);
         let e = c.ext_mut();
         (e.last_damage_by, e.last_hurt_by) = (Some(ai::EntityRef::Human(who)), Some((ai::EntityRef::Human(who), 5)));
     }
     m.forget(PLAYER);
-    let left = |c: &Mob| (c.target, c.ext.as_ref().and_then(|e| e.last_damage_by), c.ext.as_ref().and_then(|e| e.last_hurt_by.map(|h| h.0)));
-    assert_eq!(left(&m.list[0]), (0, None, None), "走了的那个");
+    let left = |c: &Mob| (c.target, c.attacker, c.ext.as_ref().and_then(|e| e.last_damage_by), c.ext.as_ref().and_then(|e| e.last_hurt_by.map(|h| h.0)));
+    assert_eq!(left(&m.list[0]), (0, 0, None, None), "走了的那个");
     let other = Some(ai::EntityRef::Human(PLAYER - 1));
-    assert_eq!(left(&m.list[1]), (PLAYER - 1, other, other), "还在的那个");
+    assert_eq!(left(&m.list[1]), (PLAYER - 1, PLAYER - 1, other, other), "还在的那个");
 }
 
 /// 离原点两千万格找出来的路和原点附近的一样：f32 在那里分不清相邻的两格。

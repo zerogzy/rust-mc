@@ -19,7 +19,7 @@
 | mod-entity-brain / 感应器 | 按间隔更新、隐身的玩家、先挨打后摔伤 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 行为 | 记忆条件不满足、时长到了、前面的先改了记忆、跑到一半重新建 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 一组行为 | 只跑一个、全部试一遍、按权重、停下时清记忆 | `sim` 的 `mod_entity_brain.rs` |
-| mod-entity-brain / 活动和作息 | 作息表、要求不满足 | `sim` 的 `mod_entity_brain_jar.rs`（读官方 jar，在本机那一半） |
+| mod-entity-brain / 活动和作息 | 作息表、要求不满足 | `sim` 的 `mod_entity_brain_jar.rs`（读官方 jar） |
 | mod-entity-ai / 玩家走了就不追 | 编号给了下一个人 | `sim` 的 `scenario_mod_entity_ai.rs` 的 `forgets_who_left` |
 | mod-entity-brain / 走向目标和看着目标 | 走到了、够不着、头转过去、走不动了、路上放了方块、停着时放了方块、走远时放了方块 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 随生物存档 | 存了再读、认不得的记忆、旧存档的生物 | `client` 的 `scenario_mod_entity_brain.rs` |
@@ -189,3 +189,13 @@
 | 玩家走了不清 `target` | `forgets_a_player_who_left` |
 | 找路时先换成小数再相减 | `finds_the_same_path_far_from_the_origin` |
 | 停着时不记重新找 | 停着时放了方块 |
+
+## 第四轮（`65089125d`，一个只读子代理，看第三轮以后的改动）
+
+没有必须改的，实现没再改。
+
+| 意见 | 处理 |
+|---|---|
+| 清 `attacker` 没有测试守着 | 采纳：单元测试 `forgets_a_player_who_left` 加上这一项 |
+| `attacker` 也管「刚被玩家打过」，清掉以后，打它的玩家 100 刻内下线、它自己死了就不掉身上的装备 | 不改：要两个以上玩家、5 秒的窗口，补它要加新的状态；记进 `debt.md` |
+| 作息表的测试还写着「在本机那一半」，第三轮的变异结果没写 | 采纳，变异结果补在下面 |
