@@ -173,8 +173,7 @@ impl Being {
     }
 
     pub fn mob(m: &Mob) -> Self {
-        // 生物不记活了多少刻
-        Being { on_ground: m.on_ground, on_fire: m.on_fire(), in_water: m.wet, motion: m.vel, fall: m.fall as f64, ..Self::kind(m.kind) }
+        Being { on_ground: m.on_ground, on_fire: m.on_fire(), in_water: m.wet, motion: m.vel, fall: m.fall as f64, ticks: m.ext.as_ref().map_or(0, |e| e.tick_count as u64), ..Self::kind(m.kind) }
     }
 }
 

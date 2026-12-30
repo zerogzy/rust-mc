@@ -5,9 +5,9 @@
 
 //! 射出去的箭（openspec 变更 vanilla-extra-mobs，design.md D8）。[`Shot`] 带上 [`Arrow`] 就是箭，飞的那一步两端都算。
 
-use super::{Kind, Land, Mob, Mobs, Shot, is_player, nearest};
+use super::{Kind, types, Land, Mob, Mobs, Shot, is_player, nearest};
 use crate::collide::{self, Aabb, Blocks, Ctx};
-use crate::level::View;
+use crate::level::{Kind as LevelKind, View, kind};
 use crate::enchantment::{Being, Target, Value};
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
 use crate::damage_type::By;
@@ -56,7 +56,7 @@ pub struct Arrow {
     pub fire: i16,
     shake: u8,
     /// 谁射的（生物或者玩家的编号，0 = 没有）。
-    owner: u32,
+    pub owner: u32,
     left_owner: bool,
     /// 扎着的是什么方块（`lastState`）。
     state: BlockId,
@@ -243,10 +243,7 @@ impl Mobs {
         let Some(mut a) = s.arrow else { return true };
         a.shake = a.shake.saturating_sub(1);
         if a.fire > 0 {
-            // 一刻飞得过好几格，路上碰着水就灭
-            let n = (s.pos.distance(s.old) / 0.25).ceil().max(1.0) as i32;
-            let wet = (0..=n).any(|k| in_water(w, s.old.lerp(s.pos, k as f64 / n as f64)));
-            a.fire = if wet || self.rained(w, s.pos, 0.5) { 0 } else { a.fire - 1 };
+            a.fire = if in_water(w, s.pos) || self.rained(w, s.pos, 0.5) { 0 } else { a.fire - 1 };
         }
         if a.in_ground {
             s.old = s.pos;
@@ -272,7 +269,16 @@ impl Mobs {
             let owner = owner.map(|b| b.inflate(DVec3::ONE));
             a.left_owner = owner.is_none_or(|b| !b.intersects_segment(s.old, s.pos));
         }
-        if let Some((at, struck)) = self.arrow_target(s, &a) {
+        let target = self.arrow_target(s, &a);
+        if a.fire > 0 {
+            // 一刻飞得过好几格：先看碰着东西以前路上有没有水，再算打中（`applyEffectsFromBlocks` 在 `hitTargetsOrDeflectSelf` 前面）
+            let to = target.as_ref().map_or(s.pos, |t| t.0);
+            let n = (to.distance(s.old) / 0.25).ceil().max(1.0) as i32;
+            if (0..=n).any(|k| in_water(w, s.old.lerp(to, k as f64 / n as f64))) {
+                a.fire = 0;
+            }
+        }
+        if let Some((at, struck)) = target {
             let shot_by_player = is_player(a.owner);
             let cause = if shot_by_player { Cause::PlayerArrow } else { Cause::Arrow(s.kind) };
             let held = self.bow(a.weapon);
@@ -297,6 +303,11 @@ impl Mobs {
                     }
                     let hurt = self.hurt_from(w.0, j, damage as f32, cause, by, Some(from), 0.4);
                     if !hurt {
+                        // 末影人这种：不弹开，火也留着，箭接着飞
+                        if types::get(self.list[j].kind).is_some_and(|t| t.builder.class.shrugs_off_arrows) {
+                            s.arrow = Some(a);
+                            return false;
+                        }
                         self.list[j].fire = burning;
                     } else if !held.is_empty() || !worn.is_empty() {
                         self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
@@ -341,11 +352,13 @@ impl Mobs {
             s.vel = s.vel * 0.99 - DVec3::Y * GRAVITY;
         } else if hit_wall {
             self.arrow_sound(s.pos);
-            // TntBlock、CampfireBlock、AbstractCandleBlock 的 onProjectileHit：带着火的点着它们；生物射的要看 mob_griefing
-            if a.fire > 0 && (is_player(a.owner) || self.world.griefing) {
+            // TntBlock、CampfireBlock、AbstractCandleBlock 的 onProjectileHit：带着火的点着它们；生物射的 TNT 和营火要看 mob_griefing
+            if a.fire > 0 {
+                let may = is_player(a.owner) || self.world.griefing;
                 let c = (s.pos + DVec3::from_array(vel.to_array().map(|x| if x == 0.0 { 0.0 } else { x.signum() })) * 0.055).floor().as_ivec3();
                 self.out.edits.push(Box::new(move |e| {
-                    if e.get(c) != world::AIR {
+                    let id = e.get(c);
+                    if id != world::AIR && (may || matches!(kind(id), LevelKind::Candle | LevelKind::CandleCake)) {
                         e.ignite(c);
                     }
                 }));
@@ -371,12 +384,7 @@ impl Mobs {
                 After::Wear(..) if f.owner != Target::Victim => {}
                 After::Wear(..) => self.suffer(v, id, &f.after, &owner),
                 _ if f.who == Target::Victim => self.suffer(v, id, &f.after, &owner),
-                After::Hurt { damage, ty } if is_player(dart.owner) => {
-                    let (cause, from) = owner.cause(ty);
-                    self.out.shot.push((cause, damage, from.unwrap_or(owner.pos), dart.owner));
-                }
-                After::Ignite(ticks) if is_player(dart.owner) => self.out.ignite.push((dart.owner, ticks)),
-                After::Give(_) if is_player(dart.owner) => {}
+                after if is_player(dart.owner) => self.out.back.push((dart.owner, after, owner)),
                 _ => self.suffer(v, dart.owner, &f.after, &owner),
             }
         }

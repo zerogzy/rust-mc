@@ -3,6 +3,7 @@
 //! 照原版 26.3 `world/item/enchantment/{Enchantment,EnchantmentHelper}`。内容从官方 jar、模组 jar、数据包的 `enchantment/` 读；
 //! 官方 jar 里的要有模组打开（`Registrar::vanilla_enchantments`）才算登记。
 
+pub use crate::commands::loot::disk::{Disk, Sparks};
 pub use crate::commands::loot::effect::{Act, Being, Effects, Modifier, Scene, Target, Value, When};
 use crate::commands::nbt::{Compound, Tag};
 use crate::commands::snbt;

@@ -291,6 +291,9 @@ impl Game {
         for (damage, from, who, dart) in out.duel {
             crate::rivals::arrow(self, w, (damage, from), who, &dart);
         }
+        for (who, after, owner) in out.back {
+            self.as_player(who, |g| crate::aftermath::suffer(&mut g.player, &mut g.inv, &crate::access::Sight(&*w), &after, &owner));
+        }
         for (who, ticks) in out.ignite {
             if let Some(p) = self.body_of_mut(who) {
                 p.ignite(ticks);

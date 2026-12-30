@@ -5,6 +5,8 @@ use super::types;
 use super::{Mob, ai};
 use crate::attach::{AnyKey, AttachData, AttachKey, Attachments, SyncHolder, SyncPlayer};
 use crate::attribute::{Attribute, Attrs, SavedAttrs};
+use crate::enchantment_ground::Ground;
+use crate::enchantment_helper::Held;
 use crate::vitals::Cause;
 use glam::DVec3;
 use serde_json::{Map, Value};
@@ -126,10 +128,13 @@ pub struct Ext {
     /// 附魔给的属性是照这身装备算的，挂上了哪些。
     pub(super) geared: super::monster::Gear,
     pub(super) from_gear: Vec<(Attribute, Identifier)>,
+    /// 那身装备上起作用的附魔，和它们踩方块的那些。
+    pub(super) held: Vec<Held>,
+    pub(super) ground: Ground,
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
     /// 进世界以后过了几刻（`Entity.tickCount`）。
-    pub(super) tick_count: u32,
+    pub(crate) tick_count: u32,
     /// 多久没有玩家靠近、没挨打（`noActionTime`）。
     pub(super) no_action: u32,
     /// 最近被谁打的、那是第几刻（`lastHurtByMob`、`lastHurtByMobTimestamp`）。
@@ -161,6 +166,8 @@ impl Clone for Ext {
             drop_chances: self.drop_chances,
             geared: self.geared,
             from_gear: self.from_gear.clone(),
+            held: self.held.clone(),
+            ground: self.ground.clone(),
             using: self.using,
             strafe: self.strafe,
             travel: self.travel,

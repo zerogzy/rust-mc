@@ -97,6 +97,8 @@ pub struct BlockProps {
     pub map_color: u8,
     pub occlusion: bool,
     pub collision: bool,
+    /// 碰撞是整格的传不传红石；不写的照默认，传（26.3 `isRedstoneConductor`）。
+    pub conductor: bool,
     pub requires_correct_tool: bool,
     pub random_ticks: bool,
     pub push: Push,
@@ -133,6 +135,7 @@ impl Default for BlockProps {
             map_color: 0,
             occlusion: true,
             collision: true,
+            conductor: true,
             requires_correct_tool: false,
             random_ticks: false,
             push: Push::Normal,
@@ -204,6 +207,12 @@ impl BlockProps {
     /// `noOcclusion()`：不挡视线、不当完整方块渲染。
     pub fn no_occlusion(mut self) -> Self {
         self.occlusion = false;
+        self
+    }
+
+    /// `isRedstoneConductor(Blocks::never)`：碰撞是整格也不传红石，压在箱子上也开得了。
+    pub fn never_conducts(mut self) -> Self {
+        self.conductor = false;
         self
     }
 
@@ -741,7 +750,7 @@ impl Builder {
             let solid = is_full(occlusion);
             if collision_full {
                 // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
-                flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
+                flags |= flag::COLLISION_FULL | flag::SHADE | if props.conductor { flag::CONDUCTOR } else { 0 };
             }
             if solid {
                 flags |= flag::SOLID_RENDER;

@@ -5,6 +5,7 @@
 //! 没附魔的弓在 `player_bow.rs`。
 
 use crate::enchantment_effects_jar::{Ench, NONE, Play, near};
+use crate::vanilla_extra::kind;
 use game::access::EditWorld;
 use game::{Action, PlayerAct};
 use glam::{DVec3, IVec3};
@@ -12,8 +13,9 @@ use modtest::sim;
 use sim::Blocks;
 use sim::attribute::Attribute;
 use sim::item::Stack;
-use sim::mob::{Pickup, Shot};
+use sim::mob::{Dart, PLAYER, Pickup, Shot};
 use sim::player::GameMode;
+use sim::vitals::Cause;
 use world::blocks::reg;
 
 // ---------------- 辅助 ----------------
@@ -32,6 +34,8 @@ const DOWN: f32 = 10.0;
 fn bow(p: &mut Play, ench: Ench, arrows: u8) {
     p.g.mobs.shots.clear();
     p.hold("bow", ench);
+    // 上一轮捡回来的不留
+    p.g.inv.items[1..].fill(None);
     p.g.inv.items[9] = Stack::named("arrow", arrows).filter(|_| arrows > 0);
 }
 
@@ -174,18 +178,18 @@ fn 冲击() {
 
 // ---------------- 火矢 ----------------
 
-/// 隔着一片水射牛：水在 z 从 2 到 `to` 的格子里。返回牛还要烧几刻。
+/// 隔着一片水射牛：水在 z 从 `from` 到 `to` 的格子里。返回牛还要烧几刻，和打中那一刻开头的箭。
 #[track_caller]
-fn through_water(p: &mut Play, to: i32) -> i16 {
+fn through_water(p: &mut Play, from: i32, to: i32) -> (i16, Shot) {
     let water = reg().default_of("water").expect("有水");
-    let cells = move || (-2..=2).flat_map(move |x|(64..=67).flat_map(move |y| (2..=to).map(move |z| [x, y, z])));
+    let cells = move || (-2..=2).flat_map(move |x|(64..=67).flat_map(move |y| (from..=to).map(move |z| [x, y, z])));
     bow(p, &[("flame", 1)], 1);
     let id = cow(p);
     p.w.apply(&cells().map(|c| (c, water)).collect::<Vec<_>>());
     shoot(p, FULL, DOWN);
-    hit(p, id);
+    let s = hit(p, id);
     p.w.apply(&cells().map(|c| (c, world::AIR)).collect::<Vec<_>>());
-    p.g.mobs.get(id).unwrap().fire.max(0)
+    (p.g.mobs.get(id).unwrap().fire.max(0), s)
 }
 
 // player-bow / 附了魔的弓 / 火矢
@@ -210,8 +214,120 @@ fn 火矢穿过水() {
     let mut p = Play::new();
     let water = reg().default_of("water").expect("有水");
     assert_ne!(p.w.block(0, 65, 2), water, "前提：平常没有水");
-    assert_eq!(through_water(&mut p, 3), 0, "两格厚的水");
-    assert_eq!(through_water(&mut p, 2), 0, "一格厚的水");
+    assert_eq!(through_water(&mut p, 2, 3).0, 0, "两格厚的水");
+    assert_eq!(through_water(&mut p, 2, 2).0, 0, "一格厚的水");
+    // 审查 4.3 第 1 条：过水和打中在同一刻（`applyEffectsFromBlocks` 在 `hitTargetsOrDeflectSelf` 前面）
+    let (fire, s) = through_water(&mut p, 4, 4);
+    assert!(s.pos.z < 4.0 && s.arrow.unwrap().fire > 0, "前提：这一刻开头还没到水、还着着火，在 {}", s.pos);
+    assert_eq!(fire, 0, "贴着牛的水");
+}
+
+// 审查 4.3 第 2 条：末影人躲开箭、不掉血，但是火留着，箭也不弹开（`Enderman.projectileReceivesSideEffectsOnHit`）
+#[test]
+fn 火矢点着末影人() {
+    let mut p = Play::new();
+    bow(&mut p, &[("flame", 1)], 1);
+    let id = p.mob(kind("enderman"), COW);
+    shoot(&mut p, FULL, DOWN);
+    for _ in 0..10 {
+        let m = p.g.mobs.get_mut(id).unwrap();
+        if m.fire > 0 {
+            break;
+        }
+        (m.pos, m.vel) = (COW, DVec3::ZERO);
+        p.tick();
+    }
+    assert!(p.g.mobs.get(id).unwrap().fire > 80, "着火 5 秒");
+    let [s] = arrows(&p)[..] else { panic!("箭还在") };
+    assert!(s.arrow.unwrap().in_ground || s.vel.z > 0.0, "没有弹回来：{}", s.vel);
+}
+
+// `TntBlock`、`CampfireBlock`、`AbstractCandleBlock` 的 `onProjectileHit`：着火的箭点着它们，没着火的不点
+#[test]
+fn 火矢点着方块() {
+    let mut p = Play::new();
+    let at = IVec3::new(0, 65, 5);
+    let unlit = |name: &str| {
+        let id = reg().default_of(name).unwrap_or_else(|| panic!("有 {name}"));
+        if name == "tnt" { id } else { reg().with(id, "lit", "false") }
+    };
+    for name in ["tnt", "campfire", "candle_cake"] {
+        for (ench, lights) in [(NONE, false), (&[("flame", 1)][..], true)] {
+            p.g.lv.tnt.clear();
+            p.w.apply(&[(at.to_array(), unlit(name))]);
+            bow(&mut p, ench, 1);
+            shoot(&mut p, FULL, 2.0);
+            for _ in 0..5 {
+                p.tick();
+            }
+            let now = p.w.block(at.x, at.y, at.z);
+            if name == "tnt" {
+                assert_eq!((now == world::AIR, p.g.lv.tnt.len()), (lights, lights as usize), "TNT，{ench:?}");
+            } else {
+                assert_eq!(reg().is(now, "lit", "true"), lights, "{name}，{ench:?}");
+                assert!(lights || arrows(&p)[0].pos.z < 6.0, "前提：打在 {name} 上");
+            }
+            p.w.apply(&[(at.to_array(), world::AIR)]);
+        }
+    }
+}
+
+// ---------------- 荆棘 ----------------
+
+// thorns.json 的 `post_attack` 也管箭：荆棘 III 每次 45% 反 1 到 5 点给射箭的，反伤的那一下掉盔甲 2 点耐久
+#[test]
+fn 箭触发荆棘() {
+    let mut p = Play::new();
+    let chest = crate::enchantment_wear_jar::make(&mut p, "diamond_chestplate", &[("thorns", 3)]);
+    let mut back = 0;
+    for _ in 0..40 {
+        bow(&mut p, NONE, 1);
+        let id = cow(&mut p);
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest);
+        shoot(&mut p, FULL, DOWN);
+        p.g.player.vitals.health = 20.0;
+        let s = hit(&mut p, id);
+        let lost = 20.0 - p.g.player.vitals.health;
+        let wear = p.g.mobs.get(id).unwrap().item_by_slot(modapi::EquipmentSlot::Chest).unwrap().damage;
+        if lost > 0.0 {
+            assert!((1.0..=5.0).contains(&lost), "反了 {lost}");
+            assert_eq!(wear, 2, "反伤磨盔甲");
+            // 照牛的位置推开，不是照箭
+            assert!(p.g.player.knock.z < -0.3, "{}，箭 {}", p.g.player.knock, s.vel);
+            back += 1;
+        } else {
+            assert_eq!(wear, 0);
+        }
+    }
+    // 0.55^40 不到 1e-10；40 次都反是 0.45^40
+    assert!((1..40).contains(&back), "40 箭反了 {back} 次");
+}
+
+// 审查 4.3 第 5 条的同一条路：着火的箭射中玩家点着 5 秒，穿荆棘的反给射箭的生物
+#[test]
+fn 玩家中着火的箭() {
+    let mut p = Play::new();
+    p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
+    p.ready();
+    let id = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, 9.5));
+    let mut back = 0;
+    for _ in 0..40 {
+        p.home();
+        p.g.player.vitals.cooldown = 0;
+        p.g.player.vitals.fire = 0;
+        p.g.inv.armor[2].as_mut().unwrap().damage = 0;
+        let m = p.g.mobs.get_mut(id).unwrap();
+        (m.health, m.invul, m.fire) = (20.0, 0, 0);
+        let vel = DVec3::new(0.0, 0.0, -2.0);
+        let out = &mut p.g.mobs.out;
+        out.shot_by.push((out.shot.len(), Dart { weapon: None, owner: id, vel, on_fire: true }));
+        out.shot.push((Cause::Arrow(kind("zombie")), 4.0, DVec3::new(0.5, 64.0, 2.5), PLAYER));
+        p.g.world_tick(&mut p.w, false);
+        assert!(p.g.player.vitals.health < 20.0, "前提：打伤了");
+        assert_eq!(p.g.player.vitals.fire, 100, "着火 5 秒");
+        back += (p.g.mobs.get(id).unwrap().health < 20.0) as usize;
+    }
+    assert!((1..40).contains(&back), "40 箭反了 {back} 次");
 }
 
 // ---------------- 无限 ----------------
@@ -272,5 +388,28 @@ fn 无限也要有一支箭() {
         p.g.act(Action::PlayerAction { action: PlayerAct::ReleaseUseItem, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut p.w);
         p.tick();
         assert_eq!(arrows(&p).len(), draws as usize, "有 {n} 支箭");
+    }
+}
+
+// 审查 4.3 第 4 条：关了 `mob_griefing`，生物的火箭点不着 TNT 和营火（`Projectile.mayInteract`），蜡烛不看这条规则
+#[test]
+fn 生物的火箭看不看规则() {
+    let at = IVec3::new(0, 65, 5);
+    for griefing in [1, 0] {
+        for name in ["campfire", "candle_cake"] {
+            let mut p = Play::new();
+            assert!(p.g.lv.game_rules.set(sim::gamerules::Rule::MOB_GRIEFING, griefing));
+            let id = reg().with(reg().default_of(name).unwrap(), "lit", "false");
+            p.w.apply(&[(at.to_array(), id)]);
+            let zombie = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, -9.5));
+            bow(&mut p, &[("flame", 1)], 1);
+            shoot(&mut p, FULL, 2.0);
+            p.g.mobs.shots.last_mut().unwrap().arrow.as_mut().unwrap().owner = zombie;
+            for _ in 0..5 {
+                p.tick();
+            }
+            let lit = reg().is(p.w.block(at.x, at.y, at.z), "lit", "true");
+            assert_eq!(lit, griefing == 1 || name == "candle_cake", "{name}，规则 {griefing}");
+        }
     }
 }

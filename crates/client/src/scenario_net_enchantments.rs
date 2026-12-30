@@ -212,6 +212,29 @@ fn jar_mining_with_efficiency() {
     });
 }
 
+// ---------------------------------------------------------------- 着火的箭
+
+// player-bow / 附了魔的弓 / 火矢（联机的客户端看得到箭上的火，灭了也知道）
+#[test]
+fn burning_arrow_is_seen() {
+    let (dir, home) = (TempDir::thick(""), TempDir::new());
+    let mut server = dir.start();
+    let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
+    r.settle(&mut server);
+    let arrow = world::blocks::reg().item("minecraft:arrow").expect("有箭");
+    let shot = person(&mut server, |g| g.mobs.shoot_arrow_by_player(g.id, &g.player, arrow, 0.5, 1.0, false, sim::mob::Pickup::Disallowed));
+    assert!(shot.is_some(), "前提：射出去了");
+    let set = |server: &mut DedicatedServer, fire: i16| {
+        person(server, |g| g.mobs.shots.iter_mut().filter_map(|s| s.arrow.as_mut()).map(|a| a.fire = fire).count())
+    };
+    let seen = |r: &Remote| r.c.replica.entities.shots().iter().find_map(|s| s.arrow).map(|a| a.fire > 0);
+    r.wait(&mut server, "看得见箭，没着火", |_, r| seen(r) == Some(false));
+    for (fire, burning) in [(2000, true), (0, false)] {
+        assert_eq!(set(&mut server, fire), Some(1), "前提：服务端有这一支箭");
+        r.wait(&mut server, "箭上的火跟着变", |_, r| seen(r) == Some(burning));
+    }
+}
+
 // ---------------------------------------------------------------- 重新读数据包
 
 // enchantments / 同步给客户端 / 重新读数据包：在线的每个人都跟着变，之后进来的也是新的

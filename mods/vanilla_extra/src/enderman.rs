@@ -388,6 +388,7 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         .custom_server_ai_step(custom_server_ai_step)
         .on_set_target(on_set_target)
         .incoming_hurt(incoming_hurt)
+        .shrugs_off_arrows()
         .after_hurt(after_hurt)
         .sensitive_to_water()
         .custom_persistence(|m| m.data::<EndermanData>().is_some_and(|d| d.carried.is_some()))

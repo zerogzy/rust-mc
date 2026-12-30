@@ -337,6 +337,8 @@ pub struct EntityClass {
     pub no_pathfinder: bool,
     /// 重写的 `hurtServer` 在 `super` 之前的那一段：返回 false 是这一下不算（末影人躲箭）。
     pub incoming_hurt: Option<fn(&mut GoalCtx, Cause) -> bool>,
+    /// `projectileReceivesSideEffectsOnHit` 返回 `wasHurt`（末影人）：没打伤的箭不弹开，点着的火也留着。
+    pub shrugs_off_arrows: bool,
     /// 重写的 `hurtServer` 里 `super` 之后的那一段：这一下没伤到（还在无敌时间里）也调。
     pub after_hurt: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
     /// 重写的 `setTarget` 在 `super` 之后的那一段。
@@ -430,6 +432,7 @@ impl EntityClass {
             no_fall_damage: false,
             no_pathfinder: false,
             incoming_hurt: None,
+            shrugs_off_arrows: false,
             after_hurt: None,
             on_set_target: None,
             sensitive_to_water: false,
@@ -574,6 +577,11 @@ impl EntityClass {
         self
     }
     /// 重写 `hurtServer` 里 `super` 之前的那一段。
+    pub fn shrugs_off_arrows(mut self) -> Self {
+        self.shrugs_off_arrows = true;
+        self
+    }
+
     pub fn incoming_hurt(mut self, f: fn(&mut GoalCtx, Cause) -> bool) -> Self {
         self.incoming_hurt = Some(f);
         self

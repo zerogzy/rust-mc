@@ -24,7 +24,7 @@ pub struct Gear {
     /// 附魔加在身上的属性修饰符。
     added: Vec<(Attribute, Identifier)>,
     /// 踩着方块的附魔。
-    pub(crate) ground: crate::ground::Ground,
+    pub(crate) ground: sim::enchantment_ground::Ground,
 }
 
 /// 盔甲格换了东西：(哪一格, 原来的, 现在的, 进世界第几刻)。

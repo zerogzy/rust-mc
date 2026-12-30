@@ -24,7 +24,7 @@ enum Test {
     /// 静止的和流动的分开认。
     Fluid(IVec3, Vec<BlockId>, bool),
     Replaceable(IVec3),
-    /// 没有挡着放方块的生物、玩家。
+    /// 没有挡着放方块的实体。
     Unobstructed(IVec3),
 }
 
@@ -41,7 +41,9 @@ impl Test {
             Test::Unobstructed(o) => {
                 let min = (p + *o).as_dvec3();
                 let cell = crate::Aabb { min, max: min + 1.0 };
-                !e.lv.bodies.iter().any(|b| b.living && b.bbox.intersects(&cell))
+                // 点着的 TNT、正在掉的方块也挡着（`Entity.blocksBuilding`）
+                let loose = e.lv.tnt.iter().map(|t| t.pos).chain(e.lv.falling.iter().map(|f| f.pos));
+                !e.lv.bodies.iter().any(|b| b.living && b.bbox.intersects(&cell)) && !loose.map(|at| crate::Aabb::at_feet(at, 0.98, 0.98)).any(|b| b.intersects(&cell))
             }
         }
     }
@@ -62,7 +64,7 @@ impl Disk {
         let (r, h) = ((self.radius)(level) as i32, (self.height)(level) as i32);
         // BlockPos.betweenClosed：x 最快，再 y，再 z
         for z in -r..=r {
-            for y in 0..=(h - 1).min(0) {
+            for y in (h - 1).min(0)..=0 {
                 for x in -r..=r {
                     let p = c + IVec3::new(x, y, z);
                     let (dx, dz) = (p.x as f64 + 0.5 - at.x, p.z as f64 + 0.5 - at.z);

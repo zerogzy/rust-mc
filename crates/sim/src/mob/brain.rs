@@ -605,7 +605,9 @@ impl Mobs {
                         m.target = 0;
                     }
                 } else if let Some(j) = self.find(m.target) {
+                    let grounded = self.list[j].on_ground;
                     if self.hurt_from(w.0, j, dmg, Cause::Mob(m.kind), m.id, Some(m.pos), spec.knock) {
+                        self.extra_push(m, j, grounded);
                         self.after_bite(w.0, m, j);
                     }
                     self.tell_exts(w.0, |x, h| x.bit(h, m, j));

@@ -486,3 +486,39 @@ fn 死了就没有() {
         carries(inv.armor[CHEST], "iron_chestplate", NONE);
     }
 }
+
+// 审查 4.3（以前就有）：`Mob.dropCustomDeathLoot`：消失诅咒的不掉
+#[test]
+fn 生物的消失诅咒() {
+    for (ench, drops) in [(NONE, 1), (&[("vanishing_curse", 1)][..], 0)] {
+        let mut p = Play::new();
+        let sword = make(&mut p, "golden_sword", ench);
+        p.hold("diamond_sword", NONE);
+        let id = p.mob(crate::vanilla_extra::kind("zombie"), AHEAD);
+        let m = p.g.mobs.get_mut(id).unwrap();
+        m.set_item_slot(modapi::EquipmentSlot::MainHand, sword);
+        m.set_drop_chance(modapi::EquipmentSlot::MainHand, 2.0);
+        m.health = 1.0;
+        p.attack(id);
+        for _ in 0..3 {
+            p.tick();
+        }
+        assert!(p.g.mobs.get(id).is_none_or(|m| !m.alive()), "前提：打死了");
+        let n = p.g.drops.list.iter().filter(|d| d.stack.name() == "golden_sword").count();
+        assert_eq!(n, drops, "{ench:?}");
+    }
+}
+
+// 审查 4.3：双击收集也看 `Slot.mayPickup`。头盔只叠 1 个、本来就收不动，用能叠的雕刻南瓜
+#[test]
+fn 双击收不走绑定的() {
+    let mut p = Play::new();
+    for (ench, left) in [(NONE, 0), (BINDING, 1)] {
+        let pumpkin = make(&mut p, "carved_pumpkin", ench);
+        lay(&mut p, GameMode::Survival, pumpkin);
+        p.g.inv.carried = pumpkin;
+        click(&mut p, SlotRef::Inv(0), ContainerInput::PickupAll, 0);
+        let n = |s: Slot| s.map_or(0, |s| s.count);
+        assert_eq!((n(p.g.inv.armor[HEAD]), n(p.g.inv.carried)), (left, 2 - left), "{ench:?}");
+    }
+}

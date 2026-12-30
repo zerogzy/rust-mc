@@ -964,7 +964,8 @@ impl Container {
                     break;
                 }
                 let rr = self.slots[k];
-                if matches!(rr, SlotRef::Result | SlotRef::Show) || self.ghost(rr) {
+                // 脱不下来的也不收（`Slot.mayPickup`）
+                if matches!(rr, SlotRef::Result | SlotRef::Show) || self.ghost(rr) || matches!(rr, SlotRef::Armor(k) if self.bound[k]) {
                     continue;
                 }
                 if let Some(s) = self.get_raw(inv, rr)

@@ -220,7 +220,7 @@ fn on_soul_soil() -> Play {
     p.ready();
     near(value(&p, Attribute::MovementSpeed), 0.1);
     p.wear("feet", "diamond_boots", SOUL_SPEED);
-    // 穿上那一遍可能磨 1 点（12%），磨了又算一遍：走到不再算为止，0.12^11 不到 1e-10
+    // 穿上那一遍可能磨 1 点（4%），磨了又算一遍：走到不再算为止，0.04^11 不到 1e-15
     for _ in 0..12 {
         p.tick();
     }
@@ -292,9 +292,9 @@ fn 站着不动不重算() {
 }
 
 // enchantment-effects / 踩着方块的附魔（需求正文：照 `runLocationChangedEffects` 算）
-// soul_speed.json 的第二条：站在灵魂土上每换一格有 0.04 × 3 = 12% 磨 1 点。磨了的靴子算换了装备，又算一遍
-// （`equipmentHasChanged` 比整叠），所以每格平均 0.12 / 0.88 = 0.1364 点，方差 0.12 / 0.88² = 0.155。
-// 1000 格：平均 136.4，标准差 12.4，上下留 5.5 个标准差，出圈的机会不到 1e-6
+// soul_speed.json 的第二条：站在灵魂土上每换一格有 4% 磨 1 点（`amount` 是常数，不乘等级）。磨了的靴子算换了装备，又算一遍
+// （`equipmentHasChanged` 比整叠），所以每格平均 0.04 / 0.96 = 0.0417 点，方差 0.04 / 0.96² = 0.0434。
+// 1000 格：平均 41.7，标准差 6.6，下面留 5 个、上面留 6 个标准差
 #[test]
 fn 灵魂疾行磨靴子() {
     let mut p = on_soul_soil();
@@ -308,7 +308,7 @@ fn 灵魂疾行磨靴子() {
     // 先站定，把改耐久引起的那一遍过掉
     pace(&mut p, 10, 0.0);
     let worn = pace(&mut p, 1000, 1.0);
-    assert!((68..=205).contains(&worn), "换 1000 格磨了 {worn} 点");
+    assert!((9..=81).contains(&worn), "换 1000 格磨了 {worn} 点");
     fill(&mut p, [-2, 63, -2], [2, 63, 2], STONE);
     pace(&mut p, 10, 1.0);
     assert_eq!(pace(&mut p, 300, 1.0), 0, "石头上不磨");
@@ -383,8 +383,11 @@ fn 结不了冰的格子() {
     let flowing = reg().with(id("water"), "level", "1");
     assert_ne!(flowing, id("water"), "前提：水有 level 属性");
     p.w.apply(&[([2, 64, 3], STONE), ([1, 63, 2], flowing)]);
-    // 鸡宽 0.4、高 0.7，漂一刻出不了这一格
+    // 鸡宽 0.4、高 0.7，漂两刻出不了这一格
     p.mob(Kind::Chicken, DVec3::new(-0.5, 63.0, 3.5));
+    // 挡不挡看上一刻收集的身子
+    p.tick();
+    assert!(frozen(&p).is_empty(), "前提：还没走到岸边");
     stand(&mut p, SHORE);
     assert_eq!(p.g.mobs.list[0].pos.floor().as_ivec3(), IVec3::new(-1, 63, 3), "前提：鸡还在那一格");
     let want: Vec<_> = disk(4).into_iter().filter(|c| ![(2, 3), (1, 2), (-1, 3)].contains(c)).collect();
@@ -430,9 +433,9 @@ fn 走过水面() {
 }
 
 // enchantment-effects / 踩着方块的附魔 / 冰霜行者（过一会儿化掉）
-// `FrostedIceBlock`：放下 60 到 120 刻后看第一次，之后每 20 到 40 刻一次；旁边的霜冰不到 4 块就老一级，够 4 块的三分之一机会；
-// 0、1、2、3 四级，再老就变回水。所以最早 60 + 3 × 20 = 120 刻才化一块；4000 刻里每块至少看 97 次，
-// 老不到 4 次的机会不到 1e-12
+// `FrostedIceBlock`：放下 60 到 120 刻后看第一次；旁边的霜冰不到 4 块就老一级，够 4 块的三分之一机会。没老的 20 到 40 刻后再看，
+// 老了一级的又算放下（`LevelChunk.setBlockState` 调 `onPlace`），等 60 到 120 刻。0、1、2、3 四级，再老就变回水，
+// 所以最早 4 × 60 = 240 刻才化一块。4000 刻里每块至少老得了几十次，老不到 4 次的机会不到 1e-9
 #[test]
 fn 霜冰化掉() {
     let mut p = at_shore(2, 6000.0);
@@ -441,7 +444,8 @@ fn 霜冰化掉() {
     let mut ages = std::collections::BTreeSet::new();
     let mut n = 0;
     while !frozen(&p).is_empty() {
-        if n < 110 {
+        // 结冰以后已经走了几刻
+        if n < 230 {
             assert_eq!(frozen(&p), ice, "第 {n} 刻就化了");
         }
         ages.extend(ice.iter().filter_map(|&(x, z)| reg().get(p.w.block(x, 63, z), "age")));
@@ -453,6 +457,51 @@ fn 霜冰化掉() {
     for (x, z) in ice {
         assert_eq!(p.w.block(x, 63, z), id("water"), "({x}, {z}) 变回静止的水");
     }
+}
+
+// 审查 4.3 第 8 条：`LivingEntity.onChangedBlock` 不分玩家和生物
+#[test]
+fn 生物穿着冰霜行者() {
+    let mut p = Play::new();
+    p.g.time.set(18_000.0);
+    p.g.time.paused = true;
+    let boots = crate::enchantment_wear_jar::make(&mut p, "diamond_boots", &[("frost_walker", 2)]);
+    p.ready();
+    lake(&mut p);
+    let id = p.mob(crate::vanilla_extra::kind("zombie"), SHORE);
+    let m = p.g.mobs.get_mut(id).unwrap();
+    m.set_attribute_base(Attribute::MovementSpeed, Some(0.0));
+    m.set_item_slot(modapi::EquipmentSlot::Feet, boots);
+    for _ in 0..3 {
+        let m = p.g.mobs.get_mut(id).unwrap();
+        (m.pos, m.vel, m.on_ground) = (SHORE, DVec3::ZERO, true);
+        p.tick();
+    }
+    assert_eq!(frozen(&p), disk(4));
+}
+
+// 审查 4.3 第 7 条：`BlockPredicate.unobstructed` 连点着的 TNT 也算挡着（`PrimedTnt.blocksBuilding`）
+#[test]
+fn 有点着的_tnt_的格子不结冰() {
+    let mut p = Play::new();
+    p.wear("feet", "diamond_boots", &[("frost_walker", 2)]);
+    p.ready();
+    lake(&mut p);
+    let pos = DVec3::new(0.5, 63.0, 3.5);
+    p.g.lv.tnt.push(sim::level::Tnt { pos, old: pos, vel: DVec3::ZERO, fuse: 200, barrel: false, key: 0 });
+    stand(&mut p, SHORE);
+    p.tick();
+    assert!(p.g.lv.tnt[0].pos.distance(pos) < 0.2, "前提：TNT 没挪走");
+    assert_eq!(frozen(&p), disk(4).into_iter().filter(|c| *c != (0, 3)).collect::<Vec<_>>());
+}
+
+// 审查 4.3 第 3 条：`Blocks.FROSTED_ICE` 是 `isRedstoneConductor(Blocks::never)`，碰撞照样是整格
+#[test]
+fn 霜冰不传红石() {
+    use world::blocks::flag::{COLLISION_FULL, CONDUCTOR};
+    crate::vanilla_extra::setup();
+    let s = reg().state(id("frosted_ice"));
+    assert!(s.flag(COLLISION_FULL) && !s.flag(CONDUCTOR));
 }
 
 // enchantment-effects / 踩着方块的附魔 / 冰霜行者（化不化看光照）
@@ -493,4 +542,19 @@ fn 踩着烫的() {
     p.ready();
     p.ok("damage @s 8 minecraft:hot_floor");
     near(20.0 - p.g.player.vitals.health, 8.0);
+}
+
+// 审查 4.3 第 6 条：重生是一副新身体（`PlayerList.respawn` 新建 `ServerPlayer`），留着的靴子重新算
+#[test]
+fn 重生以后重新算() {
+    let mut p = on_soul_soil();
+    near(value(&p, Attribute::MovementSpeed), 0.1615);
+    assert!(p.g.lv.game_rules.set(sim::gamerules::Rule::KEEP_INVENTORY, 1));
+    p.g.respawn();
+    near(value(&p, Attribute::MovementSpeed), 0.1);
+    for _ in 0..3 {
+        stand(&mut p, FEET);
+    }
+    assert!(p.g.inv.armor[0].is_some(), "前提：靴子留着");
+    near(value(&p, Attribute::MovementSpeed), 0.1615);
 }

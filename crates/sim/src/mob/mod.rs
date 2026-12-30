@@ -32,6 +32,7 @@ use crate::commands::{Done, EntityId, Hit, Trigger};
 use crate::damage_type::By;
 use crate::attribute::ATTACK_KNOCKBACK;
 use crate::enchantment::{Being, Enchantments, Target, Value};
+use crate::enchantment_ground::Did;
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
 use crate::item::Stack;
 use crate::level::{Event, View};
@@ -618,6 +619,8 @@ pub struct Out {
     pub shot_by: Vec<(usize, Dart)>,
     /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 箭)。
     pub duel: Vec<(f32, DVec3, u32, Dart)>,
+    /// 玩家的箭射中以后落回他自己身上的事（荆棘）：(哪个玩家, 什么事, 附魔的主人)。
+    pub back: Vec<(u32, After, Owner)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
     pub ignite: Vec<(u32, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。
@@ -1210,6 +1213,37 @@ impl Mobs {
         }
     }
 
+    /// 装备上踩方块、每刻的附魔（[`crate::enchantment_ground`]）。
+    fn ground_part(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        let Some(e) = m.ext.as_mut().filter(|e| e.gear.iter().any(Option::is_some) || !e.ground.idle()) else { return };
+        let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
+        let gear = e.gear;
+        let mut this = Being::mob(m);
+        if !held.is_empty() {
+            (this.riding, this.below) = (m.ride.is_some() || m.on != 0, Some(w.0.block((m.pos - DVec3::Y * 0.500_001).floor().as_ivec3())));
+        }
+        let did = ground.step(&gear, &held, m.alive(), m.pos, m.on_ground, this, &mut || self.f());
+        let e = m.ext_mut();
+        (e.ground, e.held) = (ground, held);
+        let me = Owner { by: By::Mob(m.kind), id: m.id, pos: m.pos };
+        for d in did {
+            match d {
+                Did::Add(a, x) => m.add_modifier(a, x, false),
+                Did::Remove(a, id) => _ = m.remove_modifier(a, id),
+                Did::Disk(d, level) => {
+                    let at = m.pos;
+                    self.out.edits.push(Box::new(move |e| d.apply(level, e, at)));
+                }
+                Did::Sound(name, volume, pitch) => self.out.events.push(Event::Sound { pos: m.pos, name, volume, pitch }),
+                Did::Sparks(s) => {
+                    let cmd = s.cmd(m.pos, [m.width(), m.height()], m.vel, &mut || self.f());
+                    self.out.events.push(Event::Particles(cmd));
+                }
+                Did::After(after) => self.suffer_held(w.0, m, &after, &me),
+            }
+        }
+    }
+
     /// `LivingEntity.getKnockback`：`m` 手里的击退、`attack_knockback` 属性多推多少。
     pub fn attack_knockback(&mut self, m: &Mob, this: Being) -> f64 {
         let own = if m.modified(ATTACK_KNOCKBACK) { m.attribute_value(ATTACK_KNOCKBACK) as f32 } else { 0.0 };
@@ -1576,6 +1610,7 @@ impl Mobs {
         }
         m.still = false;
         m.gear_attributes(&self.enchantments);
+        self.ground_part(w, m);
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
         m.glow = m.glow.saturating_sub(1);

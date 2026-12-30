@@ -81,7 +81,7 @@ impl BlockBehaviour for FrostedIce {
 }
 
 pub fn register(r: &mut Registrar) {
-    let props = BlockProps::of().map_color(ICE).friction(0.98).strength(0.5, 0.5).sound(SoundType::GLASS).no_occlusion();
+    let props = BlockProps::of().map_color(ICE).friction(0.98).strength(0.5, 0.5).sound(SoundType::GLASS).no_occlusion().never_conducts();
     let props = props.extends("FrostedIceBlock>IceBlock>HalfTransparentBlock>Block>BlockBehaviour").prop(Property::int("age", 0, 3)).default_value("age", "0");
     r.block("frosted_ice", props, FrostedIce);
 }

@@ -365,7 +365,9 @@ impl Mobs {
         }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
         for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
-            if self.f() >= chance {
+            // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
+            let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
+            if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
                 continue;
             }
             let max = s.durability() as u32;
@@ -477,7 +479,8 @@ impl Mob {
     pub(super) fn gear_attributes(&mut self, all: &Enchantments) {
         let Some(e) = self.ext.as_mut().filter(|e| e.gear != e.geared) else { return };
         e.geared = e.gear;
-        let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&crate::enchantment_helper::worn(&e.gear, all)));
+        e.held = crate::enchantment_helper::worn(&e.gear, all);
+        let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&e.held));
         for (a, id) in old {
             self.remove_modifier(a, id);
         }
