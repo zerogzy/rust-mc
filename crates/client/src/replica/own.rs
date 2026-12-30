@@ -9,7 +9,7 @@ use glam::{DVec3, IVec3};
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation, ClientboundSyncAttachments};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
-use protocol::game::misc::{AttributeOperation, ClientboundSetExperience, ClientboundUpdateAttributes};
+use protocol::game::misc::{AttributeOperation, ClientboundCooldown, ClientboundSetExperience, ClientboundUpdateAttributes};
 use protocol::game::player::*;
 use protocol::{Component, Received};
 use server::sync::entity::{Class, wire};
@@ -52,6 +52,7 @@ pub struct Own {
     hurt: Option<f32>,
     motion: Option<[f64; 3]>,
     attachments: Vec<ClientboundSyncAttachments>,
+    cooldowns: Vec<ClientboundCooldown>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
 }
@@ -77,6 +78,7 @@ impl Default for Own {
             hurt: None,
             motion: None,
             attachments: Vec::new(),
+            cooldowns: Vec::new(),
             told_flying: false,
         }
     }
@@ -158,6 +160,8 @@ impl Own {
                 return false;
             }
             self.attachments.push(a.clone());
+        } else if let Some(c) = p.get::<ClientboundCooldown>() {
+            self.cooldowns.push(c.clone());
         } else if let Some(k) = p.get::<ClientboundPlayerCombatKill>() {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
@@ -195,6 +199,7 @@ impl Own {
             *p = new;
         }
         self.attachments.drain(..).for_each(|a| super::player::attach(p, &a, hooks));
+        self.cooldowns.drain(..).for_each(|c| p.cooldowns.add_group(c.cooldown_group.to_string(), c.duration));
         if let Some(m) = self.mode.take() {
             p.set_mode(m);
         }

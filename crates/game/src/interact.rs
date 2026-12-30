@@ -1190,8 +1190,9 @@ impl Interact {
             return;
         }
         // 使用物品事件：没指着方块、手里有东西时触发一次（主手有东西算主手，否则算副手），取消了这次不用
+        let ready = |s: &Stack| !p.cooldowns.is_on_cooldown(s);
         if hit.is_none()
-            && let Some((off, item)) = inv.selected_stack().map(|s| (false, s)).or(inv.offhand.map(|s| (true, s)))
+            && let Some((off, item)) = inv.selected_stack().filter(ready).map(|s| (false, s)).or(inv.offhand.filter(ready).map(|s| (true, s)))
         {
             let mut ev = sim::hooks::UseItem { off, item, actor: &crate::bus::actor(p, inv), cancel: false };
             if crate::bus::fire::<sim::hooks::UseItem>(lv, w, &mut ev) {
@@ -1207,6 +1208,8 @@ impl Interact {
         for off in [false, true] {
             let before = *inv.hand(off);
             let mut held = before;
+            // 冷却中的东西等于没拿：方块自己的反应照走（ServerPlayerGameMode.useItemOn、useItem）
+            let cooling = before.is_some_and(|s| p.cooldowns.is_on_cooldown(&s));
             let bar: [_; 9] = std::array::from_fn(|i| inv.items[i]);
             let seated = p.riding && b.ride.is_none();
             let mut hand = Hand { held: &mut held, creative, hungry: p.can_eat(false), ate: None, eye, give: Vec::new(), hotbar: (!off).then_some(bar), seated, meal: None, bag: (!off).then_some(inv.items), shift, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: inv.selected, effects: Vec::new() };
@@ -1231,6 +1234,9 @@ impl Interact {
                             route = Route::Block;
                             return Some(d);
                         }
+                    }
+                    if cooling {
+                        return Some(Did::Pass);
                     }
                     // ToolboxItem.useOn：潜行放成工具箱方块（东西带进去）
                     if shift
@@ -1292,6 +1298,9 @@ impl Interact {
                             }
                         }
                     }
+                }
+                if cooling {
+                    return Some(Did::Pass);
                 }
                 // Item.use：桶、睡莲叶，准星可以指着水
                 route = Route::Air;
@@ -1439,7 +1448,7 @@ impl Interact {
             }
             match did {
                 None => return,
-                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => {
+                Some(Did::Pass) if !cooling && self.release(p, inv, w, lv, b, off, hit) => {
                     // SpawnEggItem.useOn
                     if let Some(h) = hit.filter(|_| before.is_some_and(|s| sim::mob::Kind::of_spawn_egg(s.name()).is_some())) {
                         note_use(lv, &*w, h, before, *inv.hand(off), Route::Item);

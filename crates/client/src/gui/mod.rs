@@ -198,6 +198,8 @@ pub struct Gui {
     pub page: Option<crate::page::Page>,
     /// 服务端登记了的附魔，每帧从副本拿（提示框、创造模式的附魔书用）。
     pub enchantments: Arc<sim::enchantment::Enchantments>,
+    /// 玩家的物品冷却，和这一刻走了多少，每帧抄一份。
+    pub cooldowns: (sim::cooldown::ItemCooldowns, f32),
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
@@ -298,6 +300,7 @@ impl Gui {
             chat: Default::default(),
             page: None,
             enchantments: Default::default(),
+            cooldowns: Default::default(),
             shift: false,
             ctrl: false,
             attack_speed: 4.0,
@@ -638,7 +641,17 @@ impl Gui {
             f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
         }
         item_bar(cv, &s, x, y);
+        self.item_cooldown(cv, &s, x, y);
         self.count(cv, s.count, x, y, 0xFFFF_FFFF);
+    }
+
+    /// 还在冷却的盖一层白，剩多少盖多高，从下往上（`GuiGraphicsExtractor.itemCooldown`）。
+    fn item_cooldown(&self, cv: &mut Canvas, s: &Stack, x: f32, y: f32) {
+        let left = self.cooldowns.0.percent(s, self.cooldowns.1);
+        if left > 0.0 {
+            let top = y + (16.0 * (1.0 - left)).floor();
+            cv.fill(x, top, x + 16.0, top + (16.0 * left).ceil(), 0x7FFF_FFFF);
+        }
     }
 
     /// 数量文字：右边缘在 x+17，顶边 y+9，白色带阴影（数量为 1 不画）。

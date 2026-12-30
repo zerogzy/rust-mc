@@ -105,6 +105,8 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 pub struct Player {
     /// 模组挂在玩家上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
+    /// 哪些物品现在用不了（`Player.getCooldowns`）。
+    pub cooldowns: crate::cooldown::ItemCooldowns,
     /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
     /// 玩家名（`getName`）；不知道是谁时是空的。
@@ -273,6 +275,7 @@ impl Player {
         Self {
             name: String::new(),
             attachments: Default::default(),
+            cooldowns: Default::default(),
             hidden: false,
             pos,
             old_pos: pos,
@@ -719,6 +722,7 @@ impl Player {
         self.y_body_rot_o = self.y_body_rot;
         self.y_head_rot_o = self.y_head_rot;
         self.tick_count += 1;
+        self.cooldowns.tick();
         self.landed = None;
 
         // Player.tick 开头
@@ -752,6 +756,7 @@ impl Player {
         self.swim_amount_o = self.swim_amount;
         self.swim_amount = 0.0;
         self.tick_count += 1;
+        self.cooldowns.tick();
         self.bob *= 0.6;
         (self.fall_distance, self.on_ground, self.landed) = (0.0, true, None);
         (self.flying, self.sprinting, self.crouching, self.swimming, self.riding) = (false, false, false, false, true);

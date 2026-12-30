@@ -18,6 +18,7 @@ pub mod collide;
 pub mod commands;
 pub(crate) mod crumble;
 pub mod components;
+pub mod cooldown;
 pub mod damage_type;
 pub mod effect;
 pub mod enchantment;
