@@ -587,7 +587,8 @@ fn 走远时放了方块() {
     assert!(blocked(&g), "前提：原来的路应从墙的位置过去");
     let near = g.player.pos;
     let stand = |g: &mut Game, p: DVec3| (g.player.pos, g.player.old_pos) = (p, p);
-    stand(&mut g, near + DVec3::X * 1000.0);
+    // 走刻的半径是 4 个区块：超过 64 格冻住，超过 104 格整只卸掉，取中间的
+    stand(&mut g, near + DVec3::X * 80.0);
     step(&mut g);
     let frozen = mob(&g, id).pos;
     wall(&mut g);

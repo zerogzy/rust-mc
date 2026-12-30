@@ -1,6 +1,6 @@
 //! mod-entity-brain 能力里要读官方 26.3 jar 的场景（openspec 变更 vanilla-extra-villagers，规格 `specs/mod-entity-brain/spec.md`
 //! 需求「活动和作息」）：作息在 jar 的 `data/minecraft/timeline/villager_schedule.json` 里。
-//! 归本机跑（`tools/ci/test.ps1` 的清单），找不到 jar 就失败。其余场景和约定见 `mod_entity_brain.rs`。
+//! 找不到 jar 就失败。其余场景和约定见 `mod_entity_brain.rs`。
 
 use crate::mod_entity_brain::{brain, brain_mut, game, put_mob, steps};
 use glam::{DVec3, IVec3};
