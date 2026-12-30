@@ -1,5 +1,48 @@
 # å®¡æŸ¥è®°å½•
 
+## åœºæ™¯å¯¹ç…§
+
+| éœ€æ±‚ | åœºæ™¯ | æµ‹è¯• |
+|---|---|---|
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | ¾«×¼²É¼¯ | `enchantment_loot_jar::¾«×¼²É¼¯` |
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | Ê±ÔËÍÚ¿ó | `enchantment_loot_jar::Ê±ÔËÍÚ¿ó` |
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | Ê±ÔËÍÚºìÊ¯ºÍ×÷Îï | `enchantment_loot_jar::Ê±ÔËÍÚºìÊ¯ºÍ×÷Îï` |
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | Ê±ÔËÍÚÊ÷Ò¶ºÍÉ³Àù | `enchantment_loot_jar::Ê±ÔËÍÚÊ÷Ò¶ºÍÉ³Àù` |
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | ¾«×¼²É¼¯ºÍÊ±ÔË¶¼ÓĞ | `enchantment_loot_jar::¾«×¼²É¼¯ºÍÊ±ÔË¶¼ÓĞ` |
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | ¹¤¾ß²»¶Ô | `enchantment_loot_jar::¹¤¾ß²»¶Ô` |
+| ¸½ÁËÄ§µÄ¹¤¾ßÍÚ·½¿é | Ã»ÓĞ¸½Ä§µÄ²»±ä | `rules::plain_drops_stay_the_same` |
+| ¾«×¼²É¼¯µÄ±ğµÄ×÷ÓÃ | ÍÚ±ù | `enchantment_loot_jar::ÍÚ±ù` |
+| ¾«×¼²É¼¯µÄ±ğµÄ×÷ÓÃ | ÍÚÒ»ÎÑ¹êµ° | `enchantment_loot_jar::ÍÚÒ»ÎÑ¹êµ°` |
+| ¾«×¼²É¼¯µÄ±ğµÄ×÷ÓÃ | ´ø×ÅÃÛ·ä°á×ß | `enchantment_loot_jar::´ø×ÅÃÛ·ä°á×ß` |
+| ÇÀ¶á | ¶àµô¶«Î÷ | `enchantment_loot_jar::¶àµô¶«Î÷` |
+| ÇÀ¶á | Ï¡ÓĞµôÂä | `enchantment_loot_jar::Ï¡ÓĞµôÂä` |
+| ÇÀ¶á | ÉíÉÏµÄ×°±¸ | `enchantment_loot_jar::ÉíÉÏµÄ×°±¸` |
+| ÇÀ¶á | »»³É±ğµÄÔÙ´òËÀ | `enchantment_loot_jar::»»³É±ğµÄÔÙ´òËÀ` |
+| ÇÀ¶á | ²»ÊÇË­´òËÀµÄ | `enchantment_loot_jar::²»ÊÇË­´òËÀµÄ` |
+| »ğÑæ¸½¼Ó¿¾ÊìµôÂä | Ò»ÏÂ´òËÀ | `enchantment_loot_jar::Ò»ÏÂ´òËÀ` |
+| »ğÑæ¸½¼Ó¿¾ÊìµôÂä | ÄÃ×Å½£ÉäËÀ | `enchantment_loot_jar::ÄÃ×Å½£ÉäËÀ` |
+| ÉúÎïÉú³ÉÊ±´ø¸½Ä§µÄ×°±¸ | ÄÑ¶È×î¸ßÊ± | `enchantment_spawn_jar::ÄÑ¶È×î¸ßÊ±` |
+| ÉúÎïÉú³ÉÊ±´ø¸½Ä§µÄ×°±¸ | ÄÑ¶ÈµÍÊ± | `enchantment_spawn_jar::ÄÑ¶ÈµÍÊ±` |
+| ÉúÎïÉú³ÉÊ±´ø¸½Ä§µÄ×°±¸ | ´òËÀÁËµôÏÂÀ´ | `enchantment_spawn_jar::´òËÀÁËµôÏÂÀ´` |
+| ÉúÎïÉú³ÉÊ±´ø¸½Ä§µÄ×°±¸ | Êı¾İ°ü¸ÄÁËÌá¹©Æ÷ | `enchantment_spawn_jar::Êı¾İ°ü¸ÄÁËÌá¹©Æ÷` |
+| ÉúÎïÉú³ÉÊ±´ø¸½Ä§µÄ×°±¸ | Ã»ÓĞ´ò¿ªÔ­°æ¸½Ä§ | `enchantment_spawn_jar::Ã»ÓĞ´ò¿ªÔ­°æ¸½Ä§` |
+| ÉúÎïÉú³ÉÊ±´ø¸½Ä§µÄ×°±¸ | ºÍÔ­°æÒ»ÑùµÄÌô·¨ | `enchantment_spawn_jar::ºÍÔ­°æÒ»ÑùµÄÌô·¨` |
+| º¯ÊıºÍÊıÖµ | Ë«²ãÌ¨½×µôÁ½¸ö | `scenario_mod_loot::double_slab_drops_two` |
+| º¯ÊıºÍÊıÖµ | ¾ùÔÈ·Ö²¼µÄÊıÁ¿ | `scenario_mod_loot::uniform_count` |
+| º¯ÊıºÍÊıÖµ | ¼ÓÊıÁ¿ÔÙ·â¶¥ | `scenario_mod_loot::add_count_then_limit` |
+| º¯ÊıºÍÊıÖµ | Èı²ãµÄÏÈºó | `scenario_mod_loot::entry_then_pool_then_table` |
+| º¯ÊıºÍÊıÖµ | ÉÕ¹ıµÄ | `scenario_mod_loot::furnace_smelt_cooks_the_stack` |
+| º¯ÊıºÍÊıÖµ | Ã»ÓĞ¸½Ä§µÄ¼Ó³É | `scenario_mod_loot::enchanted_bonus_is_level_zero` |
+| º¯ÊıºÍÊıÖµ | ÈıÖÖÊ±ÔËµÄËã·¨ | `scenario_mod_loot::fortune_formulas` |
+| º¯ÊıºÍÊıÖµ | ÇÀ¶áµÄ¼Ó³ÉºÍÉÏÏŞ | `scenario_mod_loot::looting_bonus_and_limit` |
+| Ìõ¼ş | ×éºÏÌõ¼ş | `scenario_mod_loot::combined_conditions` |
+| Ìõ¼ş | ±¬Õ¨Àï´æ»î | `scenario_mod_loot::survives_explosion_by_radius`¡¢`scenario_mod_loot::decaying_explosion_drops_fewer_than_destroyed` |
+| Ìõ¼ş | ±¬Õ¨Ë¥¼õ | `scenario_mod_loot::explosion_decay_by_radius` |
+| Ìõ¼ş | TNT ²»Ë¥¼õ | `scenario_mod_loot::tnt_does_not_decay` |
+| Ìõ¼ş | ²»Ö§³ÖµÄº¯Êı | `scenario_mod_loot::unsupported_function_drops_nothing` |
+| Ìõ¼ş | Òª¾«×¼²É¼¯µÄÄ£×é·½¿é | `scenario_mod_loot::silk_touch_only` |
+| Ìõ¼ş | °´µÈ¼¶µÄ¸ÅÂÊ | `scenario_mod_loot::table_bonus_by_level` |
+
 ## å’Œ 26.3 æºç å¯¹ç…§ï¼ˆä»»åŠ¡ 5.1ï¼‰
 
 åªè¯»å­ä»£ç†å¯¹ç…§ `207662ced`ï¼Œ12 æ¡ä¸ä¸€æ ·ã€‚ä¸‹é¢ã€Œæ”¹äº†ã€çš„éƒ½å¸¦åœºæ™¯æµ‹è¯•ï¼ˆ`enchantment_loot_jar`ï¼‰ï¼Œéšåä¸€æ¬¡æ¨åˆ° CI éªŒã€‚
