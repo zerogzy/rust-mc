@@ -3,7 +3,7 @@
 //! | 这里 | 照的原件（26.3） |
 //! |---|---|
 //! | [`ChunkGenerator`] | `net.minecraft.world.level.chunk.ChunkGenerator` |
-//! | [`DimensionType`] | `net.minecraft.world.level.dimension.DimensionType`（只有高度那几项） |
+//! | [`DimensionType`] | `net.minecraft.world.level.dimension.DimensionType`，在 [`crate::dimension`] |
 //! | [`LevelStem`] | `net.minecraft.world.level.dimension.LevelStem` |
 //! | [`WorldPreset`] | `net.minecraft.world.level.levelgen.presets.WorldPreset`（只有主世界） |
 //! | [`Registry`] | `BuiltInRegistries.CHUNK_GENERATOR`、`Registries.WORLD_PRESET` |
@@ -12,6 +12,7 @@
 
 use crate::biome::{Biomes, Tags};
 use crate::climate::Climate;
+pub use crate::dimension::DimensionType;
 use crate::generated::{Generated, Set};
 use crate::lod::{Crown, TopOverrides};
 use crate::terrain_gen::{Ground, Terrain, biome};
@@ -279,33 +280,6 @@ pub struct Loading {
     pub offline: bool,
     /// 还有几个文件没下完。
     pub pending: usize,
-}
-
-/// 维度类型：世界从哪一层到哪一层。
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DimensionType {
-    pub id: Identifier,
-    pub height: LevelHeight,
-    /// 传送门、紫颂果能到的高度（`logical_height`），现在没有用到它的功能。
-    pub logical_height: i32,
-}
-
-impl DimensionType {
-    /// 高度不对时报错（规矩见 [`LevelHeight::new`]）。
-    pub fn new(id: Identifier, min_y: i32, height: i32) -> Result<Self, String> {
-        let h = LevelHeight::new(min_y, height).map_err(|e| format!("维度类型 {id}：{e}"))?;
-        Ok(Self { id, height: h, logical_height: height })
-    }
-
-    /// 原版主世界 `minecraft:overworld`：−64 到 319。
-    pub fn overworld() -> Self {
-        Self::new(vanilla("overworld"), -64, 384).expect("原版主世界的高度")
-    }
-
-    /// 厚平地、真实地球模组用的 `rmc:tall`：0 到 2047。
-    pub fn tall() -> Self {
-        Self::new(rmc("tall"), LevelHeight::TALL.min_y(), LevelHeight::TALL.height()).expect("现有世界的高度")
-    }
 }
 
 /// 一个维度：维度类型、生成器类型和它的设置。

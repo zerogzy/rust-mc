@@ -18,7 +18,8 @@ use world::fast::{Map, Set};
 use std::sync::LazyLock;
 use world::blocks::{fluid, flag, opposite, reg};
 use world::climate::Climate;
-use world::{AIR, BlockId, LevelHeight};
+use world::dimension::DimensionType;
+use world::{AIR, BlockId, Identifier, LevelHeight};
 
 /// 世界里现在是什么。几条线程会同时读（一刻里的并行段，openspec 变更 parallel-tick D2）。
 pub trait View: Sync {
@@ -680,6 +681,10 @@ pub struct Level {
     pub players: Option<Vec<DVec3>>,
     /// 上一次 [`Self::tick_world`] 各段花了多久（openspec 变更 parallel-tick 1.1）。
     pub laps: profile::Laps,
+    /// 是哪个维度（26.3 `Level.dimension()`）。
+    pub dimension: Identifier,
+    /// 是哪种维度类型（`Level.dimensionType()`），打开世界时照世界预设的设。
+    pub kind: std::sync::Arc<DimensionType>,
 }
 
 /// 延后的命令最多排这么多条，满了丢掉新的。
@@ -810,6 +815,8 @@ impl Level {
             tick: Default::default(),
             players: None,
             laps: Default::default(),
+            dimension: Identifier::parse("minecraft:overworld").expect("写死的名字"),
+            kind: std::sync::Arc::new(DimensionType::overworld()),
         }
     }
 

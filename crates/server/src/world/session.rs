@@ -176,6 +176,7 @@ impl Prepared {
         }
         let mut lv = sim::level::Level::new(seed as u64);
         lv.flat = terrain.stem().generator == world::generator::flat_id();
+        lv.kind = std::sync::Arc::new(terrain.stem().dimension.clone());
         lv.save_dir = cfg.dir.clone();
         // 树苗要长的树；先在后台读好，免得第一棵长的时候卡半秒
         lv.plants = std::sync::Arc::new(world::vanilla::Plants::new(cfg.jar.clone()));

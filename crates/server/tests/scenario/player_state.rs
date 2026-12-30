@@ -239,6 +239,31 @@ fn 重生() {
     assert!(all::<ClientboundRespawn>(&s.ask_respawn())[0].common_player_spawn_info.is_flat);
 }
 
+/// 不是主世界的一个维度。
+fn cave() -> world::Identifier {
+    world::Identifier::parse("rmc_test:cave").expect("合法的名字")
+}
+
+// levels / 世界知道自己的维度 / 发出去的维度
+#[test]
+fn 出生信息里是世界的维度() {
+    let mut lv = sim::level::Level::new(1);
+    lv.dimension = cave();
+    let p = sim::player::Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    assert_eq!(server::sync::own::spawn_info(&p, &lv).dimension, cave(), "出生信息里的维度应是他所在世界的");
+}
+
+// levels / 世界知道自己的维度（需求正文：`respawn` 里的维度是玩家所在世界的）
+#[test]
+fn 重生的包里是世界的维度() {
+    let mut s = Stage::new(GameMode::Survival);
+    s.g.lv.dimension = cave();
+    s.die("death.attack.drown");
+    let got = all::<ClientboundRespawn>(&s.ask_respawn());
+    assert_eq!(got.len(), 1, "前提：重生了一次");
+    assert_eq!(got[0].common_player_spawn_info.dimension, cave(), "`respawn` 里的维度应是他所在世界的");
+}
+
 // player-state / 重生 / 立即重生
 #[test]
 fn 立即重生的规则() {

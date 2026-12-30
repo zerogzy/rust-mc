@@ -7,15 +7,15 @@ use crate::sync::entity::{Class, unwire};
 use game::{Action, PlayerAct, Pointed};
 use glam::{DVec3, IVec3};
 use protocol::game::block::ClientboundBlockChangedAck;
-use protocol::game::login::{ClientboundLogin, CommonPlayerSpawnInfo};
+use protocol::game::login::ClientboundLogin;
 use protocol::game::player::*;
-use protocol::game::types::{Direction, GameType, InteractionHand};
+use protocol::game::types::{Direction, InteractionHand};
 use protocol::{Component, ConnectionHandle, Received};
 use sim::collide::{BlockHit, cast};
+use sim::level::Level;
 use sim::{Aabb, Blocks};
 use sim::mob::{Tie, leash};
 use sim::player::{GameMode, Player};
-use world::id::Identifier;
 
 /// 方块够得着的距离放宽多少（`isWithinBlockInteractionRange(pos, 1.0)`）。
 const SLACK: f64 = 1.0;
@@ -24,36 +24,21 @@ const ENTITY_SLACK: f64 = 3.0;
 /// 点中的那一点离方块中心最多多远。
 const LIMIT: f64 = 1.000_000_1;
 
-/// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。`flat` = 世界是不是超平坦。
+/// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。`lv` = 他进的世界。
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn login(id: u32, mode: GameMode, flat: bool, hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
-    let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
+pub(crate) fn login(id: u32, mode: GameMode, lv: &Level,hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
     ClientboundLogin {
         player_id: id as i32,
         hardcore,
-        levels: vec![overworld],
+        // 服务器有的全部维度，现在只有一个世界
+        levels: vec![lv.dimension],
         max_players,
         chunk_radius,
         simulation_distance,
         reduced_debug_info: false,
         show_death_screen: true,
         do_limited_crafting: false,
-        common_player_spawn_info: CommonPlayerSpawnInfo {
-            dimension_type: overworld,
-            dimension: overworld,
-            seed: 0,
-            game_type: match mode {
-                GameMode::Survival => GameType::Survival,
-                GameMode::Creative => GameType::Creative,
-                GameMode::Spectator => GameType::Spectator,
-            },
-            previous_game_type: None,
-            is_debug: false,
-            is_flat: flat,
-            last_death_location: None,
-            portal_cooldown: 0,
-            sea_level: 63,
-        },
+        common_player_spawn_info: crate::sync::own::spawn_info_as(mode, None, lv),
         online_mode,
         enforces_secure_chat: false,
     }
@@ -254,5 +239,25 @@ impl Acks {
             // 发不出去的已经断了
             let _ = to.send(ClientboundBlockChangedAck { sequence });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::game::types::GameType;
+    use world::{Identifier, dimension::DimensionType};
+
+    #[test]
+    fn login_names_the_level() {
+        let mut lv = Level::new(1);
+        lv.dimension = Identifier::parse("rmc_test:cave").unwrap();
+        lv.kind = std::sync::Arc::new(DimensionType::tall());
+        lv.flat = true;
+        let p = login(7, GameMode::Creative, &lv, false, 8, 10, 5, false);
+        assert_eq!(p.levels, [lv.dimension]);
+        let i = p.common_player_spawn_info;
+        assert_eq!((i.dimension, i.dimension_type.as_str()), (lv.dimension, "rmc:tall"));
+        assert_eq!((i.game_type, i.previous_game_type, i.is_flat), (GameType::Creative, None, true));
     }
 }

@@ -11,6 +11,7 @@ mod content_registry;
 mod far_roofs;
 mod far_view;
 mod growing_mask;
+mod levels;
 mod mod_resources;
 mod multi_player;
 mod spread_loading;

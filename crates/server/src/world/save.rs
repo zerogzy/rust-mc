@@ -70,7 +70,7 @@ impl GeneratorData {
     pub(super) fn new(preset: Identifier, stem: &LevelStem) -> Self {
         let mut generator = stem.settings.as_object().cloned().unwrap_or_default();
         generator.insert("type".into(), stem.generator.as_str().into());
-        let d = stem.dimension;
+        let d = &stem.dimension;
         Self { preset: preset.as_str().into(), dimension: d.id.as_str().into(), min_y: d.height.min_y(), height: d.height.height(), generator }
     }
 
@@ -122,7 +122,7 @@ impl GeneratorData {
     pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let stem = self.stem()?;
         let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
-        let (settings, dimension) = (stem.settings.clone(), stem.dimension);
+        let (settings, dimension) = (stem.settings.clone(), stem.dimension.clone());
         let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar, bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
         generator::installed().create(preset, stem, &ctx).map(Arc::new)
     }

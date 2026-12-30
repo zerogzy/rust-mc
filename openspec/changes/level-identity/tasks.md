@@ -6,11 +6,11 @@
 
 ## 1. 维度类型和世界的身份
 
-- [ ] 1.1 写接口：`DimensionType` 的全部字段、`from_json`（`todo!()`）、公开的 `IntProvider`、`Level::dimension`、`Level::kind`。`DimensionType` 不再是 `Copy`，把用到复制的地方改掉。验证：`cargo check --workspace --tests` 通过。
-- [ ] 1.2 派子代理按 `specs/levels` 前两条需求写场景测试：读 JSON 的放 `crates/world/tests/scenario/levels.rs`（官方 jar 用 `assets::find_jar` 或同等办法，找不到就失败）；新建、重开、`login` 的放 `crates/server` 或 `crates/client` 已有存档场景的那一层，文件名 `levels`。验证：能编译，读 JSON 的因为没有实现而失败。
-- [ ] 1.3 实现 `from_json` 和单元测试（每个可缺省字段的默认值、每条校验），`Prepared::restore` 设 `kind`，`login`、`respawn`、出生点的包用世界自己的维度。验证：1.2 的场景通过；`cargo test -p world`、`-p server` 通过。
-- [ ] 1.4 提交前自查。验证：每个场景有测试，`git diff` 的测试文件里没有删掉的断言。
-- [ ] 1.5 源码对照：派只读子代理对照 `DimensionType.java`、`CardinalLighting.java`、`IntProviders.java`。验证：`review.md` 有这一组的意见和处理。
+- [x] 1.1 写接口：`DimensionType` 的全部字段、`from_json`（`todo!()`）、`levelgen` 的 `IntProvider` 公开的读法、`Level::dimension`、`Level::kind`。`DimensionType` 不再是 `Copy`，把用到复制的地方改掉。验证：`cargo check --workspace --tests` 通过。
+- [x] 1.2 派子代理按 `specs/levels` 前两条需求写场景测试：读 JSON 的放 `crates/world/tests/scenario/levels.rs`（官方 jar 用 `assets::find_jar` 或同等办法，找不到就失败）；新建、重开、`login` 的放 `crates/server` 或 `crates/client` 已有存档场景的那一层，文件名 `levels`。验证：能编译，读 JSON 的因为没有实现而失败。
+- [x] 1.3 实现 `from_json` 和单元测试（每个可缺省字段的默认值、每条校验），`Prepared::restore` 设 `kind`，`login`、`respawn` 的包用世界自己的维度（`play::login` 和 `spawn_info` 合用一份，单元测试守着 `login`）。验证：1.2 的场景通过；`cargo test -p world`、`-p server` 通过。
+- [x] 1.4 提交前自查。验证：每个场景有测试，`git diff` 的测试文件里没有删掉的断言。
+- [x] 1.5 源码对照：派只读子代理对照 `DimensionType.java`、`CardinalLighting.java`、`IntProviders.java`。验证：`review.md` 有这一组的意见和处理。
 
 ## 2. 编号
 
