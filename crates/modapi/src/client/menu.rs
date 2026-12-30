@@ -116,6 +116,8 @@ pub struct MenuScreen {
     pub size: (i32, i32),
     /// 标题的位置（`titleLabelX`、`titleLabelY`），默认 (8, 6)。
     pub title: (i32, i32),
+    /// 标题横着居中，不看 `title` 的 x（`titleLabelX = (imageWidth - font.width(title)) / 2`）。
+    pub title_centered: bool,
     /// 玩家物品栏标题的位置（`inventoryLabelX`、`inventoryLabelY`），默认 (8, 界面高 − 94)。
     pub inventory_label: (i32, i32),
     /// 两行标题的颜色（ARGB），默认 0xFF404040。
@@ -127,7 +129,7 @@ pub struct MenuScreen {
 impl MenuScreen {
     /// 用原版默认的大小和位置。
     pub fn new(texture: &str) -> Self {
-        Self { painter: None, texture: texture.to_owned(), texture_size: (256, 256), size: (176, 166), title: (8, 6), inventory_label: (8, 72), label_color: 0xFF40_4040, labels: None, entity: None }
+        Self { painter: None, texture: texture.to_owned(), texture_size: (256, 256), size: (176, 166), title: (8, 6), title_centered: false, inventory_label: (8, 72), label_color: 0xFF40_4040, labels: None, entity: None }
     }
 
     /// 全部由 `painter` 画。
@@ -149,6 +151,12 @@ impl MenuScreen {
 
     pub fn title_at(mut self, x: i32, y: i32) -> Self {
         self.title = (x, y);
+        self
+    }
+
+    /// 标题横着居中。
+    pub fn centered_title(mut self) -> Self {
+        self.title_centered = true;
         self
     }
 
