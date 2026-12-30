@@ -319,11 +319,11 @@
 
 ### Requirement: 物品的攻击伤害和攻击速度
 
-模组物品 SHALL 能带攻击伤害和攻击速度的加值（26.3 `ItemAttributeModifiers` 主手的两条），拿在主手里 SHALL 起作用，打中一下 SHALL 磨损 1。
+模组物品 SHALL 能带攻击伤害和攻击速度的加值（26.3 `ItemAttributeModifiers` 主手的两条），拿在主手里 SHALL 起作用。打中一下、挖掉一个方块各磨损几点 SHALL 照它登记的（26.3 `Weapon.itemDamagePerAttack`、`Tool.damagePerBlock`），没登记的 SHALL NOT 磨损。
 
 #### Scenario: 拿刀打
 
-- **WHEN** 拿着加 2.5 点攻击伤害的物品打一头牛
+- **WHEN** 拿着加 2.5 点攻击伤害、登记了打一下磨损 1 的物品打一头牛
 - **THEN** 牛掉的血是空手的 1 点加上 2.5 点，物品磨损 1
 
 ### Requirement: 界面里两叠东西碰到一起
