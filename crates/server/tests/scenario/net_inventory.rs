@@ -845,6 +845,25 @@ fn 创造模式放写坏的物品() {
     }
 }
 
+/// 物品里写着没有的流体：断开（NeoForge 的 `FluidStack.STREAM_CODEC` 按编号找流体，找不到就解不开包）。
+#[test]
+fn 创造模式放装着没有的流体的物品() {
+    for (fluid, broken) in [("minecraft:water", false), ("rmc_test:no_such_fluid", true)] {
+        let mut o = protocol::FriendlyByteBuf::new();
+        o.write_utf_max(&format!(r#"{{"Fluid":["{fluid}",1000]}}"#), 1000).unwrap();
+        let name = world::Identifier::parse("rust_mc:tech").unwrap();
+        let stack = ItemStack { components: vec![(name, o.into_vec().into())], ..item("metal_barrel", 1) };
+        let mut r = Room::new(GameMode::Creative);
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: stack });
+        // 不用 `pump`：它看见断开就算失败
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.requests(&mut r.g, &mut r.w);
+        r.people[A].c.tick(&mut ());
+        assert_eq!(r.people[A].c.closed().is_some(), broken, "{fluid}");
+        assert_eq!(r.g.inv.items[0].is_some(), !broken, "{fluid}");
+    }
+}
+
 /// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
 /// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
 #[test]
