@@ -21,14 +21,21 @@ impl MobEffect for HealOrHarm {
         true
     }
 
+    /// 加到身上的每刻作用一次；加血的量最低是 0，和当场作用的不一样。
+    fn apply_effect_tick(&self, c: &mut EffectCtx, amplifier: u8) -> bool {
+        // Java 的移位只看低 5 位；伤害是负的当 0（LivingEntity.hurtServer）
+        let amount = |base: i32| base.wrapping_shl(amplifier as u32).max(0) as f32;
+        if self.harm == c.inverted_heal_and_harm() { c.heal(amount(4)) } else { c.hurt(amount(6)) }
+        true
+    }
+
     fn apply_instantaneous_effect(&self, c: &mut EffectCtx, amplifier: u8, scale: f64) {
-        // Java 的移位只看低 5 位
-        let amount = |base: i32| (scale * base.wrapping_shl(amplifier as u32) as f64 + 0.5) as i32;
+        let amount = |base: i32| (scale * base.wrapping_shl(amplifier as u32) as f64 + 0.5) as i32 as f32;
         if self.harm == c.inverted_heal_and_harm() {
             // 等级大到移位溢出成负的，原版照样「加」
-            c.heal(amount(4) as f32);
+            c.heal(amount(4));
         } else {
-            c.hurt(amount(6) as f32);
+            c.hurt(amount(6).max(0.0));
         }
     }
 }

@@ -145,6 +145,9 @@ fn gear_is_craftable() {
     }
     assert_eq!(make(["", "stick", "string", "stick", "", "string", "", "stick", "string"]), Some(("bow", 1)));
     assert_eq!(make(["flint", "", "", "stick", "", "", "feather", "", ""]), Some(("arrow", 4)));
+    // vanilla-extra-potions / 酿造材料 / 合成闪烁的西瓜片
+    let (g, m) = ("gold_nugget", "melon_slice");
+    assert_eq!(make([g, g, g, g, m, g, g, g, g]), Some(("glistering_melon_slice", 1)));
 }
 
 // vanilla-extra-variants / 外观和掉落 / 掉落

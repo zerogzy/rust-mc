@@ -365,6 +365,20 @@ fn four_items() {
     assert!(alchemy::registered(&sim::hooks::Hooks::shared_empty()).is_empty(), "没装模组时没有药水");
 }
 
+// vanilla-extra-potions / 酿造材料 / 材料拿得到（合成的在 vanilla_extra_jar，配方在官方 jar 里）
+#[test]
+fn ingredients() {
+    setup();
+    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的
+    let names = ["turtle_scute", "ender_pearl", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream"];
+    // 原材料是第 8 页
+    let page: Vec<&str> = reg().tabs[8].iter().map(|&k| reg().items[k as usize].name).collect();
+    assert_eq!(page.iter().copied().filter(|n| names.contains(n)).collect::<Vec<_>>(), names, "各一样，次序照原版");
+    for name in ["turtle_scute", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice"] {
+        assert_eq!(sim::item::max_stack(item(name)), 64, "{name}");
+    }
+}
+
 // vanilla-extra-potions / 药水和物品 / 创造模式物品栏（界面上的在 client 的 scenario_vanilla_extra）
 #[test]
 fn creative_pages() {
@@ -446,6 +460,88 @@ fn undead_are_inverted() {
     for id in [full, weak] {
         assert!(g.mobs.get(id).unwrap().effects.is_empty(), "不留在身上");
     }
+}
+
+// 审查意见：等级 29 起 `4 << 等级` 溢出成负的。当场作用的（`applyInstantaneousEffect`）「加」负的血，血最低是 0，死了，
+// 不留一个负血还活着的；加到身上的（`applyEffectTick`）加血的量最低是 0，什么都没发生
+#[test]
+fn overflowing_heal() {
+    let (mut g, _rules) = scene(MIDNIGHT);
+    g.prey = false;
+    let (cow, zombie) = (g.mobs.spawn(sim::mob::Kind::Cow, DVec3::new(5.5, 64.0, 0.5), false, false), put(&mut g, "zombie", 9.0));
+    g.apply(vec![
+        Cmd::InstantEffect { effect: effect("instant_health"), amplifier: 29, scale: 1.0 },
+        Cmd::AddMobEffect { mob: cow, effect: inst("instant_health", 1, 29) },
+        Cmd::AddMobEffect { mob: zombie, effect: inst("instant_damage", 1, 29) },
+    ]);
+    assert_eq!((g.player.vitals.health, g.player.alive()), (0.0, false));
+    g.mob_ticks(1);
+    for id in [cow, zombie] {
+        let m = g.mobs.get(id).expect("还在");
+        assert_eq!((m.health, m.alive(), m.effects.is_empty()), (m.max_hp(), true, true), "{}", m.kind.spec().name);
+    }
+}
+
+// 审查意见：喝到一半换快捷栏格子、换手就停（`handleSetCarriedItem`、`SWAP_ITEM_WITH_OFFHAND` 里的 `stopUsingItem`），
+// 不会接着喝另一种药水
+#[test]
+fn switching_potions_starts_over() {
+    let first = filled("potion", "swiftness");
+    let swap = Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO };
+    // 两瓶一样时只有「换了格子」「换了手」认得出来
+    let cases = [filled("potion", "strong_healing"), first].into_iter().flat_map(|s| [(Action::SetCarriedItem { slot: 1 }, false, s), (swap.clone(), true, s)]);
+    for (change, offhand, second) in cases {
+        let (mut g, mut w) = holding(GameMode::Survival, first);
+        *(if offhand { &mut g.inv.offhand } else { &mut g.inv.items[1] }) = Some(second);
+        g.act(Action::UseItem, &mut w);
+        ticks(&mut g, &mut w, 30);
+        assert!(g.hands_on.eating.is_some(), "前提：正在喝");
+        g.act(change, &mut w);
+        ticks(&mut g, &mut w, 5);
+        assert!(g.hands_on.eating.is_none(), "停了");
+        let all: Vec<_> = g.inv.items.iter().chain([&g.inv.offhand]).flatten().copied().collect();
+        assert!(all.len() == 2 && all.contains(&first) && all.contains(&second), "两瓶都还在：{all:?}");
+        assert!(g.player.vitals.effects.is_empty(), "身上没有效果");
+    }
+    // 同一格里换成了另一种药水：只有组件认得出来
+    let (mut g, mut w) = holding(GameMode::Survival, first);
+    g.act(Action::UseItem, &mut w);
+    ticks(&mut g, &mut w, 20);
+    g.inv.items[0] = Some(filled("potion", "strong_healing"));
+    ticks(&mut g, &mut w, 1);
+    assert!(g.hands_on.eating.is_none(), "停了");
+    // 换到同一格不算换（`getSelectedSlot() != slot`）
+    let (mut g, mut w) = holding(GameMode::Survival, first);
+    g.act(Action::UseItem, &mut w);
+    ticks(&mut g, &mut w, 20);
+    g.act(Action::SetCarriedItem { slot: 0 }, &mut w);
+    ticks(&mut g, &mut w, 13);
+    assert_on_me(&g, "speed", 3600, 0);
+}
+
+// 补充：副手里的也能喝，瓶子留在副手
+#[test]
+fn drink_from_the_offhand() {
+    let (mut g, mut w) = holding(GameMode::Survival, filled("potion", "swiftness"));
+    g.inv.offhand = g.inv.items[0].take();
+    g.act(Action::UseItem, &mut w);
+    ticks(&mut g, &mut w, 33);
+    assert_on_me(&g, "speed", 3600, 0);
+    assert_eq!(g.inv.offhand.map(|s| s.name()), Some("glass_bottle"));
+    assert_eq!(g.inv.items[0], None);
+}
+
+// 补充：物品栏满了，装的水掉在脚边（design.md D7）
+#[test]
+fn full_inventory_drops_the_water_bottle() {
+    let (mut g, mut w) = holding(GameMode::Survival, Stack::new(item("glass_bottle"), 3));
+    g.inv.items[1..].fill(Stack::named("dirt", 64));
+    set_front(&mut w, cauldron(3));
+    click_cauldron(&mut g, &mut w);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!((hand(&g).name(), hand(&g).count), ("glass_bottle", 2));
+    let on_floor: Vec<_> = g.drops.list.iter().filter_map(|d| holds(&d.stack)).collect();
+    assert_eq!(on_floor, ["minecraft:water"]);
 }
 
 // 补充：亡灵反过来，走 `/effect`、等级 1（4 << 1 和 6 << 1）；不是亡灵的不反
