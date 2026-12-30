@@ -73,6 +73,8 @@ pub fn init(r: &mut Registrar) {
         client::register(r, bow, &banners, &keys);
         client::potion::register(r, &potions);
     });
+    // 官方 jar 里的结构集，引擎自己一个都不启用（openspec 变更 vanilla-extra-villages）
+    r.enable_structure_sets(&["minecraft:villages"]);
 }
 
 /// 类型、属性、刷怪蛋（`<名字>_spawn_egg`）一起登记。
