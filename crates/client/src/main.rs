@@ -5798,7 +5798,8 @@ impl App {
             let mut w = WorldEdit(&mut self.streamer, &self.lod);
             let mut port = Port::new(&mut self.camera.game, &mut w);
             sc.close(&mut port);
-            if sc.creative {
+            // 开着时换成了生存的，创造的停在哪一页也记着
+            if sc.menu.is_none() {
                 g.creative_tab = sc.tab;
             }
             let books = sc.book.is_some();
