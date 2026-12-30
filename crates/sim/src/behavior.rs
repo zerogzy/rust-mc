@@ -450,7 +450,7 @@ impl<'a> BlockCtx<'_, 'a> {
         if let Some(u) = &mut self.e.using
             && !u.creative
         {
-            u.held = u.held.and_then(|s| s.wear(n));
+            u.held = u.held.and_then(|s| self.e.lv.wear(s, n));
         }
     }
 
