@@ -1089,6 +1089,14 @@ impl Screen {
         if slot.is_none() && !out {
             return;
         }
+        self.skip_release = false;
+        let now = Instant::now();
+        self.double = self.last_click.is_some_and(|(t, s, b)| now.duration_since(t).as_millis() < 250 && s == slot && b == button);
+        self.last_click = Some((now, slot, button));
+        // 不能复制时中键不点格子；正拖着时按下什么都不点，等松开时取消（`isQuickCrafting`）
+        if button == 2 && !infinite(p) || self.quick.is_some() {
+            return;
+        }
         // 幽灵格、蓝图产物格（IEContainerMenu.clicked、IESlot.BlueprintOutput）：按下就算，不等松开，也不能拖
         if let Some(i) = slot
             && self.ghost(self.slots[i].0)
@@ -1106,14 +1114,6 @@ impl Screen {
             && matches!((self.slots[i].0, b.kind), (SlotRef::Craft(_) | SlotRef::Result, _) | (SlotRef::Box(_), 1..))
         {
             b.forget();
-        }
-        self.skip_release = false;
-        let now = Instant::now();
-        self.double = self.last_click.is_some_and(|(t, s, b)| now.duration_since(t).as_millis() < 250 && s == slot && b == button);
-        self.last_click = Some((now, slot, button));
-        // 不能复制时中键不点格子
-        if button == 2 && !infinite(p) {
-            return;
         }
         if p.inv().carried.is_none() {
             let clone = button == 2 && infinite(p);
@@ -1142,8 +1142,7 @@ impl Screen {
                 2 if infinite(p) => 2,
                 _ => 9,
             };
-            // 正拖着时按别的键不重新开始，等它松开时取消
-            if kind != 9 && self.quick.is_none() {
+            if kind != 9 {
                 self.quick = Some(Quick { button, kind, set: Vec::new() });
             }
         }
@@ -2227,25 +2226,34 @@ mod tests {
 
     /// 开着一个箱子的界面，按着顺序按下、松开鼠标键（第几格，键，按下没有），返回箱子前三格和手上的。
     fn in_a_chest(mode: sim::player::GameMode, carried: Slot, does: &[(usize, u8, bool)]) -> ([Slot; 3], Slot) {
+        let does: Vec<_> = does.iter().map(|&(k, button, down)| (SlotRef::Box(k), button, down)).collect();
+        in_a("chest", mode, carried, &does)
+    }
+
+    /// 同上，开着的是方块 `name`（第一格里有 5 块石头），格子不限于方块自己的。
+    fn in_a(name: &str, mode: sim::player::GameMode, carried: Slot, does: &[(SlotRef, u8, bool)]) -> ([Slot; 3], Slot) {
         use ::game::access::EditWorld;
         let at = glam::IVec3::new(0, 64, 2);
         let mut game = ::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), mode);
         let mut w = crate::testkit::Flat::default();
         let mut gui = Gui::new(None, None, "zh_cn");
         gui.size = (640.0, 360.0);
-        let id = reg().default_of("chest").unwrap();
+        let id = reg().default_of(name).unwrap();
         w.apply(&[(at.to_array(), id)]);
-        let mut items = vec![None; 27];
+        let (kind, len, menu) = match name {
+            "chest" => (sim::level::Kind::Chest, 27, Menu::Chest(at, None)),
+            _ => (sim::level::Kind::Tech, sim::tech::sorter::FILTERS, Menu::Device(at)),
+        };
+        let mut items = vec![None; len];
         items[0] = Stack::named("stone", 5);
-        game.lv.restore(at, sim::level::Kind::Chest, sim::level::BlockEntity { items, ..Default::default() });
-        let menu = Menu::Chest(at, None);
+        game.lv.restore(at, kind, sim::level::BlockEntity { items, ..Default::default() });
         game.open_menu(menu, id, &mut w);
         game.inv.carried = carried;
         let mut sc = Screen::block(menu, id, &game.lv, gui.size, &[[false; 2]; 4]);
         for &(slot, button, down) in does {
             let mut p = Port::new(&mut game, &mut w);
             sc.update(&gui, &mut p);
-            let i = sc.slots.iter().position(|s| s.0 == SlotRef::Box(slot)).expect("箱子的格子");
+            let i = sc.slots.iter().position(|s| s.0 == slot).expect("界面里有这一格");
             let (x, y) = (sc.left + sc.slots[i].1 + 8.0, sc.top + sc.slots[i].2 + 8.0);
             sc.mouse_move(&mut p, x, y, false);
             if down { sc.mouse_down(&mut gui, &mut p, x, y, button, false) } else { sc.mouse_up(&gui, &mut p, x, y, button, false) }
@@ -2281,6 +2289,24 @@ mod tests {
         // 打断以后照常点
         let again: Vec<_> = cut.into_iter().chain([(1, 0, true), (1, 0, false)]).collect();
         assert_eq!(in_a_chest(Survival, st(4), &again), ([st(5), st(4), None], None));
+        // 打断以后左键的松开没收到（在窗外松的）：下一次按下重新算，不吞掉它的松开
+        let lost = [(1, 0, true), (2, 1, true), (2, 1, false), (1, 0, true), (1, 0, false)];
+        assert_eq!(in_a_chest(Survival, st(4), &lost), ([st(5), st(4), None], None));
+    }
+
+    /// 过滤格按下就算，但和别的格子一样：生存模式的中键、正拖着时按下的键都不点它（`mouseClicked`）。
+    #[test]
+    fn filter_slots_follow_the_same_rules() {
+        use sim::player::GameMode::{Creative, Survival};
+        use SlotRef::{Box, Inv};
+        let st = |n| Stack::named("stone", n);
+        let press = |button| [(Box(0), button, true), (Box(0), button, false)];
+        assert_eq!(in_a("sorter", Survival, None, &press(0)).0[0], None, "前提：空手点一下清掉");
+        assert_eq!(in_a("sorter", Creative, None, &press(2)).0[0], None, "前提：创造模式的中键也清掉");
+        assert_eq!(in_a("sorter", Survival, None, &press(2)).0[0], st(5));
+        let drag = [(Inv(0), 0, true), (Box(1), 1, true), (Box(1), 1, false), (Inv(0), 0, false)];
+        assert_eq!(in_a("sorter", Survival, st(4), &drag), ([st(5), None, None], st(4)));
+        assert_eq!(in_a("sorter", Survival, st(4), &drag[1..3]).0[1], st(1), "前提：不在拖时右键记 1 个");
     }
 
     /// 整个藏起来的不画提示框（`TooltipDisplay.hideTooltip`）：鼠标指着它画一遍，比指着空格子不多画什么。
