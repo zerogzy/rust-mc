@@ -391,10 +391,18 @@ fn bees_make_honey_and_sting() {
     // 拆了巢：全出来追着蜇，蜇完会死
     v.0.remove(&hive);
     m.out.hits.clear();
+    m.out.hit_by.clear();
+    let mut stings = 0;
     for _ in 0..400 {
         m.tick(&v, &e);
+        // 和游戏里一样：打伤了告诉它
+        let by = std::mem::take(&mut m.out.hit_by);
+        for (i, h) in std::mem::take(&mut m.out.hits).into_iter().enumerate() {
+            stings += 1;
+            by.iter().filter(|b| b.0 == i).for_each(|b| m.landed(h.3, b.1));
+        }
     }
-    assert!(m.hives.is_empty() && m.out.hits.len() == 3, "蜇了 {}", m.out.hits.len());
+    assert!(m.hives.is_empty() && stings == 3, "蜇了 {stings}");
     for _ in 0..1400 {
         m.tick(&v, &e);
     }

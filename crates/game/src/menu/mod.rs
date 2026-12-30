@@ -906,16 +906,20 @@ impl Container {
         let all = self.slots.len();
         match &self.ty {
             Some(t) => (t.quick_move)(i, s).into_iter().map(|m| MoveTo { start: m.start.min(all), end: m.end.min(all), ..m }).filter(|m| m.start < m.end).collect(),
-            None => self.own_ranges(i, s.id).into_iter().map(|(a, b, rev)| MoveTo::new(a, b, rev)).collect(),
+            None => self.own_ranges(i, s).into_iter().map(|(a, b, rev)| MoveTo::new(a, b, rev)).collect(),
         }
     }
 
     /// 引擎自己的几种菜单的（格子编号，左闭右开，是否倒序）。
-    fn own_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
-        let all = self.slots.len();
+    fn own_ranges(&self, i: usize, s: &Stack) -> Vec<(usize, usize, bool)> {
+        let (all, id) = (self.slots.len(), s.id);
         if self.menu.is_none() {
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
             let mut v: Vec<_> = crate::wear::armor_slot(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|k| (8 - k, 9 - k, false)).into_iter().collect();
+            // 副手空着时，`equippable` 说是副手的（盾牌）放过去
+            if !self.creative && (9..45).contains(&i) && sim::armor::equip_slot(s).is_some_and(|k| k == "offhand") {
+                v.push((45, 46, false));
+            }
             if (9..45).contains(&i) && all > 46 {
                 v.push((46, all, false));
             }

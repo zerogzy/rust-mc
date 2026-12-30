@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// 引擎看的标签（不带 `minecraft:`）。
-pub const TAGS: [&str; 15] = [
+pub const TAGS: [&str; 16] = [
     "burn_from_stepping",
     "bypasses_armor",
     "damages_helmet",
@@ -17,6 +17,7 @@ pub const TAGS: [&str; 15] = [
     "bypasses_enchantments",
     "bypasses_invulnerability",
     "bypasses_resistance",
+    "bypasses_shield",
     "is_drowning",
     "is_explosion",
     "is_fall",
@@ -241,7 +242,7 @@ mod tests {
         // 对着官方 jar 的 damage_type/lava.json、sonic_boom.json 和 tags/damage_type/
         let lava = get("minecraft:lava");
         assert_eq!((lava.message_id.as_str(), lava.exhaustion, lava.scaling, lava.sound), ("lava", 0.1, Scaling::ByMob, "entity.player.hurt_on_fire"));
-        assert_eq!(lava.tags, ["is_fire", "no_knockback"]);
+        assert_eq!(lava.tags, ["bypasses_shield", "is_fire", "no_knockback"]);
         assert_eq!((get("minecraft:sonic_boom").scaling, get("minecraft:sonic_boom").is("bypasses_armor")), (Scaling::Always, true));
         // 官方 jar 的 tags/damage_type/ 有 36 个，没成员的只有一个
         let tags = vanilla_tags();

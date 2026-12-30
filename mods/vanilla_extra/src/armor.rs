@@ -52,7 +52,7 @@ pub fn register(r: &mut Registrar) -> ItemKey {
                 p = p.rarity(Rarity::Uncommon);
             }
             let item = r.item(&format!("{}_{piece}", m.name), p);
-            r.combat_tab_accept(item);
+            r.vanilla_tab_insert_before("combat", "minecraft:tnt", item);
         }
     }
     let turtle = r.item("turtle_helmet", props(&TURTLE, PIECES[0]));

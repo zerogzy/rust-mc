@@ -492,7 +492,8 @@ pub enum Event {
     Push { body: usize, delta: DVec3, launch: Option<usize> },
     /// seen = 各个玩家有多少露在爆炸面前（0..1），次序和 `Level::bodies` 开头的玩家一样。
     /// by = 哪个玩家弄炸的（实体编号，0 = 不是人弄的，或者不知道）。
-    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32, by: u32 },
+    /// own = 有实体弄炸它（TNT、苦力怕、人）；没有的，举着盾牌也挡不住。
+    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32, by: u32, own: bool },
     /// 火药桶的定向采矿爆炸（DirectionalMiningExplosion）：intensity = 冲击波 / 8，伤害、击退照它的 damageEntities。
     Mine { pos: DVec3, intensity: f32 },
     /// 铁砧砸到了第几个 Body（只算玩家）。
@@ -515,8 +516,8 @@ pub enum Event {
     Rouse { pos: IVec3 },
     /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
     Note { key: &'static str, args: Vec<String> },
-    /// 烟花炸到了第几个 Body。
-    Burst { body: usize, damage: f32 },
+    /// 烟花炸到了第几个 Body；`at` 是烟花在哪炸的。
+    Burst { body: usize, damage: f32, at: DVec3 },
     /// 冲走这一块里的掉落物（家具模组的马桶）。
     Swallow { min: DVec3, max: DVec3 },
     /// 末影人传送走了（`levelEvent(2018)`）：从哪一格到哪一格撒一路粒子。
@@ -1757,7 +1758,7 @@ impl Edits<'_> {
 
     /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。by：哪个玩家弄炸的，0 = 不是人弄的。
     pub fn explode_by(&mut self, c: DVec3, power: f32, loud: f32, by: u32) {
-        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt, by);
+        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt, by, true);
     }
 
     /// 从 `c` 往四面八方射线，打得到哪些格（`ServerExplosion.calculateExplodedPositions`），从下往上排好；`block` 是穿过这种方块去掉多少。
@@ -1796,7 +1797,7 @@ impl Edits<'_> {
     }
 
     /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
-    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction, by: u32) {
+    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction, by: u32, own: bool) {
         use crate::hooks::ExplosionInteraction as I;
         // 哪种爆炸掉的东西会少看规则（`ServerLevel.explode` 的 `getDestroyType`）；生物的爆炸在 `mob_griefing` 关着时不动方块
         let gr = &self.lv.game_rules;
@@ -1821,7 +1822,7 @@ impl Edits<'_> {
         // 玩家在前、生物在后，和 `bodies` 一样排；炸不到的不算，都是 0
         let near = |b: &Body| (b.is_player() || b.living) && crate::wind::reaches(c, power, b.bbox.feet());
         let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
-        self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by });
+        self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by, own });
         self.blast_things(c, power as f64 * 1.5);
         let mut loot: Vec<(Stack, IVec3)> = Vec::new();
         for p in hit {
