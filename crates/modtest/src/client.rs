@@ -233,10 +233,10 @@ impl LocalPlayer for FakePlayer {
         self.absorption
     }
     fn main_hand(&self) -> Option<Stack> {
-        self.main_hand
+        self.main_hand.clone()
     }
     fn off_hand(&self) -> Option<Stack> {
-        self.off_hand
+        self.off_hand.clone()
     }
     fn can_hurt(&self) -> bool {
         self.can_hurt
@@ -319,7 +319,7 @@ impl WorldGraphics for RecordedWorld {
         self.draws.push(WorldDraw { kind: WorldDrawKind::Block, block: Some(state), item: None, display: None, mob: None, pose, light: Some(light) });
     }
     fn item(&mut self, stack: &Stack, display: ItemDisplayContext, pose: Mat4, light: Light) {
-        self.draws.push(WorldDraw { kind: WorldDrawKind::Item, block: None, item: Some(*stack), display: Some(display), mob: None, pose, light: Some(light) });
+        self.draws.push(WorldDraw { kind: WorldDrawKind::Item, block: None, item: Some(stack.clone()), display: Some(display), mob: None, pose, light: Some(light) });
     }
     fn entity(&mut self, mob: &Mob, pose: Mat4) {
         self.draws.push(WorldDraw { kind: WorldDrawKind::Entity, block: None, item: None, display: None, mob: Some(mob.kind), pose, light: None });
@@ -331,8 +331,8 @@ pub fn assert_hands_follow_main_arm(hooks: &sim::hooks::Hooks, item: Stack) {
     use modapi::client::render::{HumanoidPose, HumanoidRenderState, InteractionHand, RenderContent, RenderHand};
     let content = RenderContent::of(hooks);
     let seen = |left_handed: bool, off: bool| {
-        let held = Some(item);
-        let p = FakePlayer { left_handed, using: Some((off, 10)), main_hand: held.filter(|_| !off), off_hand: held.filter(|_| off), ..Default::default() };
+        let held = Some(item.clone());
+        let p = FakePlayer { left_handed, using: Some((off, 10)), main_hand: held.clone().filter(|_| !off), off_hand: held.clone().filter(|_| off), ..Default::default() };
         let st = HumanoidRenderState { is_crouching: false, is_fall_flying: false, is_visually_swimming: false, swim_amount: 0.0, player: &p };
         let mut g = RecordedWorld::default();
         let hand = if off { InteractionHand::OffHand } else { InteractionHand::MainHand };
@@ -369,7 +369,7 @@ mod world_tests {
         w.entity(&sheep, Mat4::IDENTITY);
         assert_eq!(w.draws.iter().map(|d| d.kind).collect::<Vec<_>>(), [WorldDrawKind::Block, WorldDrawKind::Item, WorldDrawKind::Entity]);
         let it = w.of(WorldDrawKind::Item);
-        assert_eq!((it.len(), it[0].item.map(|s| s.id), it[0].display, it[0].light), (1, Some(stone.id), Some(ItemDisplayContext::None), Some([0.5, 0.5])));
+        assert_eq!((it.len(), it[0].item.clone().map(|s| s.id), it[0].display, it[0].light), (1, Some(stone.id), Some(ItemDisplayContext::None), Some([0.5, 0.5])));
         assert_eq!(w.of(WorldDrawKind::Entity)[0].mob, Some(Kind::Sheep));
     }
 }

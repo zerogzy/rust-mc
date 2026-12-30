@@ -352,7 +352,7 @@ fn thrown() {
                 lv.thrown.clear();
                 for k in 0..200 {
                     let a = k as f64 * 2.4;
-                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item, 0.05, 0);
+                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item.clone(), 0.05, 0);
                 }
             }
             assert_eq!(lv.thrown.len(), 200, "都还在飞");
@@ -374,7 +374,7 @@ fn clouds() {
             lv.bodies = (0..200).map(|k| cow(k, at(k / 4) + DVec3::new(far + (k % 4) as f64 * 0.5, 0.0, 0.0))).collect();
             let (mean, worst) = world_ticks(&mut lv, 400, |lv, t| {
                 // 开头错开，不都在同一刻看圈里有谁
-                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item, 0) };
+                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item.clone(), 0) };
                 if t == 0 {
                     lv.clouds = (0..50).map(new).collect();
                 }
