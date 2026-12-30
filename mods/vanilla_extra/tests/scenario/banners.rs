@@ -16,7 +16,7 @@ use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use sim::components;
 use sim::gamerules::Rule;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::item_use::{GRAY, HoverLine, HoverString, hover_text};
 use sim::level::{BlockEntity, Level};
 use sim::player::GameMode;
@@ -120,7 +120,7 @@ fn banner(color: &str, n: usize, count: u8) -> Stack {
 
 /// 叫"家"的白旗，两层：红色苦力怕、黑色边框。
 fn home() -> Stack {
-    Stack { title: title_id("家"), ..banner("white", 2, 1) }
+    Stack { title: Name::new("家"), ..banner("white", 2, 1) }
 }
 
 /// 名字和两层都和 [`home`] 一样，组件照原版的写法比。

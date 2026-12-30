@@ -616,7 +616,7 @@ impl Edits<'_> {
 
     /// ConveyorBlock.onIEBlockPlacedBy：带着盖板；前面那格上面有传送带、上面空着就变上坡。
     pub(crate) fn conveyor_placed(&mut self, p: IVec3, item: Stack) {
-        if let Some(super::ItemData::Cover(c)) = super::item_data(item.tag)
+        if let Some(super::ItemData::Cover(c)) = item.tech()
             && let Some(s) = Stack::named(c, 1)
         {
             let be = self.entity(p);
@@ -646,7 +646,7 @@ impl Edits<'_> {
         let s = Stack::named(reg().block(id).name, 1)?;
         let cover = self.lv.entities.get_mut(&p).and_then(|b| b.items.first_mut()?.take());
         Some(vec![match cover {
-            Some(c) => Stack { tag: super::data_tag(&super::ItemData::Cover(c.name().to_string())), ..s },
+            Some(c) => s.with_tech(super::ItemData::Cover(c.name().to_string())),
             None => s,
         }])
     }

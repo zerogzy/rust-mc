@@ -243,7 +243,7 @@ impl Edits<'_> {
             })
             .collect();
         let d = ItemData::Coresample { x: p.x, z: p.z, time: self.lv.time, veins };
-        Stack { tag: super::data_tag(&d), ..Stack::named("coresample", 1).expect("coresample") }
+        Stack::named("coresample", 1).expect("coresample").with_tech(d)
     }
 
     /// SampleDrillBlockEntity.interact：有样本就给人；没在钻、电够就开钻。

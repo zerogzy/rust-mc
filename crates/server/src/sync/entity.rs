@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn worn_items_arrive_whole() {
         let comps = sim::components::load(r#"{"minecraft:max_stack_size":7}"#);
-        assert_ne!(comps, 0, "前提：登记得上");
+        assert!(!comps.is_empty(), "前提：登记得上");
         let hat = Stack { comps, ..Stack::named("white_banner", 1).unwrap() };
         let sword = Stack { damage: 9, ..Stack::named("iron_sword", 1).unwrap() };
         let mut m = Mob::replica(1, Kind::from_index(0), DVec3::ZERO, 0.0, 0.0, 0.0);
@@ -471,11 +471,11 @@ mod tests {
         assert_eq!(copy.item_by_slot(EquipmentSlot::Chest), None);
 
         // 只换组件也要发，脱下来就没了
-        m.set_item_slot(EquipmentSlot::Head, Some(Stack { comps: 0, ..hat }));
+        m.set_item_slot(EquipmentSlot::Head, Some(Stack { comps: Default::default(), ..hat }));
         m.set_item_slot(EquipmentSlot::MainHand, None);
         arrive(&m.shown(false), &mut there);
         copy.show(&there);
-        assert_eq!(copy.item_by_slot(EquipmentSlot::Head).map(|s| s.comps), Some(0));
+        assert_eq!(copy.item_by_slot(EquipmentSlot::Head).map(|s| s.comps), Some(Default::default()));
         assert_eq!(copy.item_by_slot(EquipmentSlot::MainHand), None);
     }
 }

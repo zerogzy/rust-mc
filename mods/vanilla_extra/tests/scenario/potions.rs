@@ -19,7 +19,7 @@ use sim::collide::BlockHit;
 use sim::commands::Me;
 use sim::gamerules::Rule;
 use sim::hooks::Cmd;
-use sim::item::{Stack, title_id};
+use sim::item::{Name, Stack};
 use sim::item_use::{GRAY, HoverArg, HoverString, hover_text};
 use sim::player::GameMode;
 use std::collections::{BTreeSet, HashMap};
@@ -703,7 +703,7 @@ fn unnamed_potion_keeps_its_own_name() {
     let named = give(r#"potion[potion_contents="swiftness",custom_name="甲"]"#);
     assert!(!named.same(&plain), "前提：起过名");
     assert!(sim::components::unnamed(&named).same(&plain));
-    let titled = Stack { title: title_id("乙"), ..plain };
+    let titled = Stack { title: Name::new("乙"), ..plain };
     assert_eq!(sim::components::unnamed(&titled), plain);
 }
 
@@ -843,7 +843,7 @@ fn renamed_potion_keeps_its_name() {
     let plain = filled("potion", "swiftness");
     assert_eq!(shown(&plain).as_deref(), Some("item.minecraft.potion.effect.swiftness"));
     // 铁砧改名写的是 `Stack::title`
-    assert_eq!(shown(&Stack { title: title_id("快"), ..plain }).as_deref(), Some("快"));
+    assert_eq!(shown(&Stack { title: Name::new("快"), ..plain }).as_deref(), Some("快"));
 }
 
 // vanilla-extra-potions / 名字、提示和颜色 / 提示文字

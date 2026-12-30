@@ -3,7 +3,7 @@
 
 use glam::IVec3;
 use sim::item::Stack;
-use sim::tech::{ItemData, Rs, Tk, item_data, tk};
+use sim::tech::{ItemData, Rs, Tk, tk};
 use world::BlockId;
 use world::blocks::reg;
 
@@ -133,16 +133,16 @@ pub fn block_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, fac
             vec![plain(g.tr(&format!("desc.immersiveengineering.info.blockSide.io.{k}")))]
         }
         // CoresampleItem.getCoresampleInfo（白色）
-        Tk::Coresample => match be.and_then(|b| b.items.first().copied().flatten()).and_then(|s| item_data(s.tag)) {
+        Tk::Coresample => match be.and_then(|b| b.items.first()?.as_ref()?.tech()) {
             Some(d @ ItemData::Coresample { .. }) => crate::coresample::lines(g, d, g.time, WHITE).into_iter().map(|(s, c)| (0.0, vec![(s, c)])).collect(),
             _ => Vec::new(),
         },
         // WoodenCrateBlockEntity：起了名字就写名字
-        Tk::Crate { .. } => be.filter(|b| b.title != 0).map(|b| vec![plain(sim::item::title_text(b.title).to_string())]).unwrap_or_default(),
+        Tk::Crate { .. } => be.filter(|b| !b.title.is_empty()).map(|b| vec![plain(b.title.as_str().to_string())]).unwrap_or_default(),
         // BlueprintShelfBlockEntity：指着的那格放的蓝图种类
         Tk::BpShelf => {
             let slot = sim::tech::bpshelf::targeted(face, hit);
-            match be.and_then(|b| b.items.get(slot).copied().flatten()).and_then(|s| item_data(s.tag)) {
+            match be.and_then(|b| b.items.get(slot)?.as_ref()?.tech()) {
                 Some(ItemData::Blueprint(k)) if !k.is_empty() && k != "invalid_blueprint" => {
                     let key = format!("desc.immersiveengineering.info.blueprint.{k}");
                     let t = g.tr(&key);
@@ -164,7 +164,7 @@ fn mb_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, held: Opti
         Mb::Shelf if here.y >= 1 => {
             let i = sim::tech::crates::crate_index(here);
             match seen.get(m).and_then(|b| b.items.get(i).copied().flatten()) {
-                Some(s) if s.title != 0 => vec![plain(sim::item::title_text(s.title).to_string())],
+                Some(s) if !s.title.is_empty() => vec![plain(s.title.as_str().to_string())],
                 _ => Vec::new(),
             }
         }

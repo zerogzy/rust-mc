@@ -72,7 +72,7 @@ pub fn item_energy(s: &Stack) -> Option<(i64, i64)> {
         "capacitor_hv" => super::fe::capacitor(super::Volt::Hv, false).0,
         _ => return None,
     };
-    let e = match super::item_data(s.tag) {
+    let e = match s.tech() {
         Some(super::ItemData::Stored { energy, .. }) => *energy,
         _ => 0,
     };
@@ -84,14 +84,14 @@ pub fn item_receive(s: &mut Stack, amount: i32, simulate: bool) -> i32 {
     let Some((e, cap)) = item_energy(s) else { return 0 };
     let got = (cap - e).min(amount.max(0) as i64).max(0);
     if !simulate && got > 0 {
-        let sides = match super::item_data(s.tag) {
+        let sides = match s.tech() {
             Some(super::ItemData::Stored { sides, .. }) => *sides,
             _ => {
                 let d = reg().default_of(s.name()).unwrap_or(0);
                 std::array::from_fn(|i| super::fe::side_config(d, i))
             }
         };
-        s.tag = super::data_tag(&super::ItemData::Stored { energy: e + got, sides });
+        *s = s.clone().with_tech(super::ItemData::Stored { energy: e + got, sides });
     }
     got as i32
 }

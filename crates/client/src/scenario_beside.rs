@@ -313,7 +313,7 @@ fn 烟花的推力() {
     let dir = TempDir::new();
     let mut s = Single::open(&dir);
     s.beside().post(|g, _| {
-        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 40, rider: g.id, angled: false };
+        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, firework: Default::default(), life: 0, lifetime: 40, rider: g.id, angled: false };
         g.lv.rockets.extend([rocket; 2]);
     });
     s.wait("两枚在推", |s| s.c.game.player.boost == 2);

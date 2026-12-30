@@ -388,7 +388,7 @@ fn logic_unit_inverts() {
     let id = s.get(IVec3::new(3, 9, 0));
     let drops = s.edit(|e| e.drops(IVec3::new(3, 9, 0), id, None));
     let unit = drops.iter().find(|d| d.name() == "logic_unit").expect("掉逻辑单元");
-    assert!(matches!(sim::tech::item_data(unit.tag), Some(sim::tech::ItemData::Circuits(l)) if l.len() == 2));
+    assert!(matches!(unit.tech(), Some(sim::tech::ItemData::Circuits(l)) if l.len() == 2));
 }
 
 /// 电路台：有电、料够才出板；拿走扣电扣料，名字写在板上。
@@ -411,7 +411,7 @@ fn circuit_table_assembles() {
         e.table_set(m, Some(i.clone()), "门");
     });
     let o = out(&s).expect("有电该出板");
-    assert_eq!(sim::item::title_text(o.title), "门");
+    assert_eq!(o.title.as_str(), "门");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(sim::tech::logic::instr_of(&got), Some(&i));
     let be = s.lv.entities.get(&m).unwrap();
@@ -436,7 +436,7 @@ fn circuit_table_edits() {
     });
     let o = s.lv.entities.get(&m).and_then(|b| b.items[TABLE_OUT]).expect("改写不要料");
     assert_eq!(instr_of(&o), Some(&i));
-    assert_eq!(sim::item::title_text(o.title), "旧");
+    assert_eq!(o.title.as_str(), "旧");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(instr_of(&got), Some(&i));
     assert!(s.lv.entities.get(&m).unwrap().items[3].is_none(), "旧板用掉");
@@ -562,7 +562,7 @@ fn strip_curtain_signal_and_colour() {
     s.put(top, "stone");
     let p = IVec3::new(0, 12, 0);
     let dyed = craft(&[Stack::named("strip_curtain", 1).unwrap(), Stack::named("red_dye", 1).unwrap()]).unwrap();
-    assert_eq!(colour_of(dyed.tag), 0xD79692);
+    assert_eq!(colour_of(&dyed), 0xD79692);
     assert!(craft(&[Stack::named("strip_curtain", 1).unwrap(), Stack::named("stick", 1).unwrap()]).is_none());
     let u = Use { pos: top, face: 3, point: DVec3::new(0.5, 13.0, 0.5), inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     let far = Aabb::new(DVec3::splat(100.0), DVec3::splat(101.0));

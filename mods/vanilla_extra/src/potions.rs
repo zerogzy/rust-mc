@@ -188,7 +188,8 @@ impl ItemBehaviour for Holder {
     fn finish_using_item(&self, c: &mut ItemCtx) {
         let Some(contents) = PotionContents::of(c.stack()) else { return };
         let scale = alchemy::duration_scale(c.stack());
-        contents.consumed(scale).for_each(|x| c.cmd(x));
+        let list: Vec<_> = contents.consumed(scale).collect();
+        list.into_iter().for_each(|x| c.cmd(x));
     }
 }
 

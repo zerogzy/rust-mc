@@ -66,7 +66,7 @@ pub struct Controller {
     pub toolbox: Option<Option<usize>>,
     /// 要翻开工程师手册。
     pub manual: bool,
-    pub survey: Option<u32>,
+    pub survey: Option<sim::item::Stack>,
     /// 要开投影仪界面（副手的？）。
     pub projector: Option<bool>,
     pub say: Option<&'static str>,
@@ -662,7 +662,7 @@ impl Controller {
                 crate::interact::Event::Open(m) => self.open = Some(m),
                 crate::interact::Event::Toolbox(w) => self.toolbox = Some(w),
                 crate::interact::Event::Manual => self.manual = true,
-                crate::interact::Event::Survey(t) => self.survey = Some(t),
+                crate::interact::Event::Survey(s) => self.survey = Some(s),
                 crate::interact::Event::Projector(off) => self.projector = Some(off),
                 crate::interact::Event::Say(k, ref a) => (self.say, self.say_args) = (Some(k), a.clone()),
                 _ => {}

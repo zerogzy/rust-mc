@@ -353,14 +353,14 @@ impl Screen {
             }
             // AnvilScreen.onNameChanged：没起过名的和原来的名字一样就算没起
             let mut name = self.name.text();
-            if s.is_none_or(|s| s.title == 0 && name == self.plain) {
+            if s.is_none_or(|s| s.title.is_empty() && name == self.plain) {
                 name.clear();
             }
             if name != self.c.name {
                 self.send(p, Act::RenameItem { name });
             }
         }
-        if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()).filter(|n| sim::item::title_id(n) != self.c.title) {
+        if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()).filter(|n| n.as_str() != self.c.title.as_str()) {
             self.send(p, Act::RenameItem { name });
         }
         let n = self.c.grid_size();
@@ -758,7 +758,7 @@ impl Screen {
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
             // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`）：带组件的（附魔书）和按内容起名字的（药水）在这里看它的每一行
-            let lines = |s: &Stack| (s.comps != 0 || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
+            let lines = |s: &Stack| (!s.comps.is_empty() || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
             self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
@@ -1681,7 +1681,7 @@ impl Screen {
             _ => {}
         }
         let name = match () {
-            _ if self.c.title != 0 => sim::item::title_text(self.c.title).to_string(),
+            _ if !self.c.title.is_empty() => self.c.title.as_str().to_string(),
             _ if !self.label.is_empty() => self.label.clone(),
             _ => self.given_title(&|key, args| crate::commands::fill(gui.tr(key), args)).unwrap_or_else(|| gui.tr(title)),
         };
@@ -1735,13 +1735,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let own = sim::components::name(s, &words);
     let color = gui.name_color(s);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
-    let mut lines = vec![(if s.title != 0 { format!("§o{name}") } else { name }, color)];
+    let mut lines = vec![(if s.title.is_empty() { name } else { format!("§o{name}") }, color)];
     // SurveyResultItem.getName：金色
-    if s.name() == "survey_result" && s.title == 0 {
+    if s.name() == "survey_result" && s.title.is_empty() {
         lines[0].1 = 0xFFFF_AA00;
     }
     // ProjectorItem.getName：金色；选了多方块是“投影仪：名字”
-    if s.name() == "projector" && s.title == 0 {
+    if s.name() == "projector" && s.title.is_empty() {
         if let Some(n) = crate::projector::name(gui, s) {
             lines[0].0 = n;
         }
@@ -1809,7 +1809,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         "projector" => crate::projector::lines(gui, s, &mut lines),
         // OilCanItem.appendHoverText
-        "oil_can" => match sim::tech::item_data(s.tag) {
+        "oil_can" => match s.tech() {
             Some(sim::tech::ItemData::Fluid(t)) if !t.is_empty() => {
                 lines.push((format!("{}: {}/8000mB", crate::home::ie::fluid_title(gui, t.fluid), t.amount), 0xFFAA_AAAA));
             }
@@ -1819,7 +1819,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         "survey_result" => {
             use sim::tech::reservoir::Survey;
             const DARK: u32 = 0xFF55_5555;
-            let d = match sim::tech::item_data(s.tag) {
+            let d = match s.tech() {
                 Some(sim::tech::ItemData::Survey(d)) => d,
                 _ => return lines,
             };
@@ -1855,19 +1855,19 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         // CoresampleItem.appendHoverText（getCoresampleInfo，灰色；产量、饱和度深灰）
         "coresample" => {
-            if let Some(d) = sim::tech::item_data(s.tag) {
+            if let Some(d) = s.tech() {
                 lines.extend(crate::coresample::lines(gui, d, gui.time, 0xFFAA_AAAA));
             }
         }
         // LogicCircuitBoardItem.appendHoverText：指令一行
         "logic_circuit" => {
-            if let Some(sim::tech::ItemData::Circuit(i)) = sim::tech::item_data(s.tag) {
+            if let Some(sim::tech::ItemData::Circuit(i)) = s.tech() {
                 lines.push((crate::home::circuit::instr_text(gui, &i), 0xFFFF_FFFF));
             }
         }
         // StripCurtainBlock.appendHoverText：带颜色的才写（FontUtils.withAppendColoredColour）
         "strip_curtain" => {
-            if let Some(sim::tech::ItemData::Colour(c)) = sim::tech::item_data(s.tag) {
+            if let Some(sim::tech::ItemData::Colour(c)) = s.tech() {
                 lines.push((format!("{}§#{c:06x}#{c:06x}", gui.tr("desc.immersiveengineering.info.colour")), 0xFFFF_FFFF));
             }
         }
@@ -1877,11 +1877,11 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             lines.push((gui.tr("desc.immersiveengineering.info.electrodeIntegrity").replacen("%s", &format!("{:.2}", 100.0 * f), 1), 0xFFAA_AAAA));
         }
         "firework_rocket" => {
-            let f = sim::item::firework(s.tag);
+            let f = s.firework();
             lines.push((format!("{} {}", gui.tr("item.minecraft.firework_rocket.flight"), f.flight), 0xFFAA_AAAA));
             f.bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines));
         }
-        "firework_star" if s.tag != 0 => sim::item::firework(s.tag).bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
+        "firework_star" if s.tag != 0 => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         "filled_map" if s.tag != 0 => lines.push((format!("#{}", s.tag & !sim::rules::ZOOM), 0xFFAA_AAAA)),
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
         "toolbox" if s.tag != 0 => {
@@ -2195,7 +2195,7 @@ mod tests {
         let pick = Stack::named("iron_pickaxe", 1).unwrap();
         assert_eq!(forge(Some(pick), None, "铁镐", "铁镐").0, None); // 没改
         let named = forge(Some(pick), None, "老伙计", "铁镐").0.unwrap();
-        assert_eq!(sim::item::title_text(named.title), "老伙计");
+        assert_eq!(named.title.as_str(), "老伙计");
         assert_eq!(forge(Some(named), None, "老伙计", "铁镐").0, None);
         assert_eq!(forge(Some(named), None, "", "铁镐").0, Some(pick)); // 清空 = 去掉名字
         let worn = Stack { damage: 200, ..pick };

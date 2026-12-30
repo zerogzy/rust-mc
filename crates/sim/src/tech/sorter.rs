@@ -296,12 +296,12 @@ impl Edits<'_> {
             fluids: t.map_or_else(Vec::new, |t| t.tanks.iter().map(|x| super::fluid::fluid_name(x.fluid).to_string()).collect()),
         };
         let empty = data == super::ItemData::Sorter { cfg: [0; 6], items: vec![String::new(); FILTERS], names: Vec::new(), fluids: Vec::new() };
-        Some(vec![if empty { s } else { Stack { tag: super::data_tag(&data), ..s } }])
+        Some(vec![if empty { s } else { s.with_tech(data) }])
     }
 
     /// onBEPlaced
     pub(crate) fn sorter_placed(&mut self, p: IVec3, item: Stack) {
-        let Some(super::ItemData::Sorter { cfg, items, names, fluids }) = super::item_data(item.tag) else { return };
+        let Some(super::ItemData::Sorter { cfg, items, names, fluids }) = item.tech() else { return };
         let (cfg, items, names, fluids) = (*cfg, items.clone(), names.clone(), fluids.clone());
         let be = self.entity(p);
         be.items.resize(be.items.len().max(FILTERS), None);

@@ -96,7 +96,7 @@ pub struct Container {
     pub data: [u16; 4],
     pub powered: bool,
     /// 容器自己的名字（Stack::title）。
-    pub title: u32,
+    pub title: sim::item::Name,
     /// 打开它的模组指令给的标题（`SimpleMenuProvider`），画的一方翻译。
     pub label: Option<sim::text::Text>,
     /// 机器面板的格子规则。
@@ -157,7 +157,7 @@ impl Container {
             bag: Vec::new(),
             data: [0; 4],
             powered: false,
-            title: 0,
+            title: Default::default(),
             label: None,
             device: None,
             ty: None,
@@ -311,7 +311,7 @@ impl Container {
         }
         let each = sim::level::slot_count(block);
         self.bag.clear();
-        self.title = self.boxes().iter().find_map(|p| lv.entities.get(p).map(|b| b.title).filter(|&t| t != 0)).unwrap_or(0);
+        self.title = self.boxes().iter().find_map(|p| lv.entities.get(p).map(|b| b.title.clone()).filter(|t| !t.is_empty())).unwrap_or_default();
         for p in self.boxes() {
             let be = lv.entities.get(&p);
             (0..each).for_each(|i| self.bag.push(be.and_then(|b| b.items.get(i).copied()).flatten()));
@@ -406,7 +406,7 @@ impl Container {
                 // 换了一叠：名字框换成它现在的名字（AnvilScreen.slotChanged）
                 if self.name_for != inv.craft[0] {
                     self.name_for = inv.craft[0];
-                    self.name = inv.craft[0].filter(|s| s.title != 0).map_or_else(String::new, |s| sim::item::title_text(s.title).to_string());
+                    self.name = inv.craft[0].as_ref().map_or_else(String::new, |s| s.title.as_str().to_string());
                 }
                 let (out, n) = recipe::forge(inv.craft[0], inv.craft[1], &self.name, "");
                 self.used = n;

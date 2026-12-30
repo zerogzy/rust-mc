@@ -25,7 +25,7 @@ use modtest::Game;
 use sim::behavior::{BlockCtx, Plain};
 use sim::block_entity::{self, BlockEntityType, Tag};
 use sim::hooks::{Env, LevelLoad, LevelUnload, ModDef, Registrar};
-use sim::item::{Slot, Stack, title_id, title_text};
+use sim::item::{Name, Slot, Stack};
 use sim::level::{BlockEntity, View, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuTypes, SlotAt};
 use sim::place::{Edits, UP, Use};
@@ -472,16 +472,16 @@ fn named_item_keeps_its_name_when_moved() {
     let (s, _l) = shared(MOD);
     let mut g = Play::new(s);
     set(&mut g, P, ours("bin"));
-    let sword = Stack { damage: 7, title: title_id("小刀"), ..stack("minecraft:iron_sword", 1) };
+    let sword = Stack { damage: 7, title: Name::new("小刀"), ..stack("minecraft:iron_sword", 1) };
     // 没动过的格子也要原样不变，包括名字
-    let other = Stack { title: title_id("别动"), ..cobble(6) };
+    let other = Stack { title: Name::new("别动"), ..cobble(6) };
     put(&mut g, P, 0, sword);
     put(&mut g, P, 5, other);
     use_block(&mut g, P, Some(stack("minecraft:diamond", 1)));
     let now = items(&g, P);
     assert_eq!(now, only(9, &[(1, sword), (5, other)]));
     let moved = now[1].expect("第 1 格应有东西");
-    assert_eq!((moved.name(), title_text(moved.title), moved.damage), ("iron_sword", "小刀", 7));
+    assert_eq!((moved.name(), moved.title.as_str(), moved.damage), ("iron_sword", "小刀", 7));
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 先撒东西再拆方块不会多出来

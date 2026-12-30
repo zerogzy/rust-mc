@@ -248,18 +248,18 @@ fn 手册勘测结果投影仪() {
         r.wait(server, "翻开手册", |_, r| r.c.manual);
 
         let scan = Survey::Scan { x: 7, z: -9, data: vec![3; SCAN_SIZE * SCAN_SIZE], found: vec![0; (SCAN_SIZE * SCAN_SIZE).div_ceil(64)] };
-        let tag = sim::tech::data_tag(&sim::tech::ItemData::Survey(scan.clone()));
-        give(r, server, Stack { tag, ..Stack::named("survey_result", 1).expect("有勘测结果") });
+        let scan = sim::tech::ItemData::Survey(scan);
+        give(r, server, Stack::named("survey_result", 1).expect("有勘测结果").with_tech(scan.clone()));
         click(r, sky);
         r.wait(server, "打开勘测结果", |_, r| r.c.survey.is_some());
-        assert_eq!(sim::tech::item_data(r.c.survey.unwrap()), Some(&sim::tech::ItemData::Survey(scan)));
+        assert_eq!(r.c.survey.as_ref().unwrap().tech(), Some(&scan));
 
         give(r, server, Stack::named("projector", 1).expect("有投影仪"));
         click(r, sky);
         r.wait(server, "打开投影仪", |_, r| r.c.projector == Some(false));
         let settings = sim::tech::projector::Settings { mb: Some("pumpjack".into()), mode: 1, ..Default::default() };
         r.act(::game::Action::Ui(::game::menu::UiAct::Projector { off: false, settings: settings.clone() }));
-        r.wait(server, "选好的写回物品", |_, r| r.c.game.inv.items[0].is_some_and(|s| sim::tech::projector::Settings::of(s.tag) == settings));
+        r.wait(server, "选好的写回物品", |_, r| r.c.game.inv.items[0].is_some_and(|s| sim::tech::projector::Settings::of(&s) == settings));
     });
 }
 

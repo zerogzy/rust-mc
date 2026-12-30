@@ -200,7 +200,7 @@ impl Game {
                 let name: String = name.chars().take(50).collect();
                 if let Some(Menu::Device(p)) = self.menu.menu.filter(|_| sim::tech::crates::is_crate(self.menu.state)) {
                     // 木箱改名（CrateMenu.receiveMessageFromScreen）
-                    let t = sim::item::title_id(&name);
+                    let t = sim::item::Name::new(&name);
                     if let Some(b) = self.lv.entities.get_mut(&p).filter(|b| b.title != t) {
                         b.title = t;
                         edit(w, &mut self.lv, |e| e.inventory_changed(p));

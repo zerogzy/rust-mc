@@ -12,7 +12,6 @@ use protocol::game::inventory::*;
 use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
 use protocol::{ByteReader, CodecError, Component, ConnectionHandle, FriendlyByteBuf};
-use sim::item::title_text;
 use sim::level::Level;
 use sim::menu::MenuKey;
 use sim::uses::Menu;
@@ -323,7 +322,7 @@ impl Seen {
 /// 容器自己起的名字，或者打开它的模组指令给的标题；都没有的发空的，客户端照方块的名字写。
 fn title(c: &Container) -> Component {
     match &c.label {
-        _ if c.title != 0 => Component::literal(title_text(c.title).to_owned()),
+        _ if !c.title.is_empty() => Component::literal(c.title.as_str().to_owned()),
         Some(t) => crate::chat::component(t),
         None => Component::literal(""),
     }

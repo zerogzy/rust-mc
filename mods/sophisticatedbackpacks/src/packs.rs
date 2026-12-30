@@ -42,7 +42,7 @@ const COLORS: [(&str, u32); 2] = [("main_color", wb::MAIN), ("accent_color", wb:
 
 fn custom(s: &Stack) -> Compound {
     match components::get(s, DATA) {
-        Some(components::Tag::Compound(c)) if s.comps != 0 => c,
+        Some(components::Tag::Compound(c)) if !s.comps.is_empty() => c,
         _ => Compound::new(),
     }
 }
@@ -1518,12 +1518,13 @@ mod tests {
 
     #[test]
     fn upgrade_recipe_keeps_contents() {
+        use modapi::building::sim::item::Name;
         install();
         let c = Stack::named("copper_ingot", 1);
-        let b = with_colors(Stack { tag: 7, title: 2, ..own("backpack").unwrap() }, [0xB02E26, 0x3C44AA]);
+        let b = with_colors(Stack { tag: 7, title: Name::new("二"), ..own("backpack").unwrap() }, [0xB02E26, 0x3C44AA]);
         let grid = [c, c, c, c, Some(b), c, c, c, c];
         let out = rules().craft(&grid, 3).unwrap();
-        assert_eq!((short(out.id), out.tag, out.title, colors(&out)), ("copper_backpack", 7, 2, [0xB02E26, 0x3C44AA]));
+        assert_eq!((short(out.id), out.tag, out.title, colors(&out)), ("copper_backpack", 7, Name::new("二"), [0xB02E26, 0x3C44AA]));
         let s = Stack::named("string", 1);
         let l = Stack::named("leather", 1);
         let grid = [s, l, s, s, Stack::named("chest", 1), s, l, l, l];

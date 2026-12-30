@@ -152,7 +152,7 @@ impl Items {
         self.menu.slots = slots;
         match &p.title {
             Component::Literal(s) if s.is_empty() => {}
-            Component::Literal(s) => self.menu.title = sim::item::title_id(s),
+            Component::Literal(s) => self.menu.title = sim::item::Name::new(s),
             t => self.menu.label = Some(server::chat::text(t)),
         }
     }

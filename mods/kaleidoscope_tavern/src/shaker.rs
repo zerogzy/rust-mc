@@ -60,7 +60,7 @@ impl Mix {
 
     /// 写在物品上的；没有的是空的。
     pub fn of(s: &Stack) -> Mix {
-        let list = || match patch(s.comps).get(DATA)?.as_ref()?.as_compound()?.get(KEY)? {
+        let list = || match patch(&s.comps).get(DATA)?.as_ref()?.as_compound()?.get(KEY)? {
             Nbt::String(v) => Some(v.clone()),
             _ => None,
         };
@@ -73,7 +73,7 @@ impl Mix {
 
     /// 写到物品上，`custom_data` 里别人的不动。
     pub fn write(&self, mut s: Stack) -> Stack {
-        let mut data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+        let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
         if self.is_empty() {
             data.remove(KEY);
         } else {

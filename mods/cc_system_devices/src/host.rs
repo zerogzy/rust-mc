@@ -2,7 +2,7 @@
 //! 跟 `computer` 线程的往来（`ServerComputerRegistry.update`：100 刻没人叫就卸载）。
 
 use computer::Kind;
-use modapi::building::sim::item::{title_id, title_text};
+use modapi::building::sim::item::Name;
 use modapi::building::sim::place::Edits;
 use modapi::components::{Patch, Tag as Nbt, apply, patch};
 use modapi::dir::*;
@@ -36,14 +36,14 @@ pub fn is_pocket(s: &Stack) -> bool {
 
 /// 物品带的编号、开着没有（`computercraft:computer_id`、`computercraft:on`）。
 pub fn item_state(s: &Stack) -> (Option<u32>, bool) {
-    let p = patch(s.comps);
+    let p = patch(&s.comps);
     let Some(c) = p.get(DATA).and_then(|t| t.as_ref()?.as_compound()) else { return (None, false) };
     let id = if let Some(Nbt::Int(i)) = c.get(ID) { Some(*i as u32) } else { None };
     (id, matches!(c.get(ON), Some(Nbt::Byte(1))))
 }
 
 pub fn set_item_state(s: &mut Stack, id: u32, on: bool) {
-    let mut c = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut c = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     c.insert(ID.into(), Nbt::Int(id as i32));
     if on {
         c.insert(ON.into(), Nbt::Byte(1));
@@ -54,8 +54,8 @@ pub fn set_item_state(s: &mut Stack, id: u32, on: bool) {
     apply(s, &more);
 }
 
-fn label_of(title: u32) -> Option<String> {
-    (title != 0).then(|| title_text(title).to_string())
+fn label_of(title: &Name) -> Option<String> {
+    (!title.is_empty()).then(|| title.as_str().to_string())
 }
 
 // ---------------------------------------------------------------- 方块实体
@@ -222,7 +222,7 @@ impl Machines {
         let first = !std::mem::replace(&mut a.started, true);
         let moved = a.sent_pos != Some(block);
         a.sent_pos = Some(block);
-        let label = label_of(s.title);
+        let label = label_of(&s.title);
         if first && on {
             self.turn_on(id, Kind::Pocket, label.clone(), time);
         }
@@ -232,7 +232,7 @@ impl Machines {
         // updateItem：标签、开没开跟着电脑
         let now = self.look(id, time, &label);
         if now.label != label {
-            s.title = now.label.as_deref().map_or(0, title_id);
+            s.title = now.label.as_deref().map_or_else(Name::default, Name::new);
         }
         if new || now.on != on {
             set_item_state(s, id, now.on);
@@ -243,7 +243,7 @@ impl Machines {
     /// 右键口袋电脑（`PocketComputerItem.use`）：开机。返回编号。
     pub fn pocket_use(&mut self, s: &mut Stack, who: &modapi::player::Player, time: u64) -> u32 {
         let id = self.pocket_tick(s, who, time);
-        self.turn_on(id, Kind::Pocket, label_of(s.title), time);
+        self.turn_on(id, Kind::Pocket, label_of(&s.title), time);
         id
     }
 
@@ -310,7 +310,7 @@ pub fn turn_on_block(e: &mut Edits, p: IVec3) -> Option<u32> {
     let m = g.machines(e);
     let u = unit_mut(e, p)?;
     let id = *u.id.get_or_insert_with(|| m.next_id());
-    let label = label_of(e.entity(p).title);
+    let label = label_of(&e.entity(p).title);
     let time = e.lv.time;
     let a = m.ping(id, Kind::Computer, time, p.as_dvec3() + 0.5);
     (a.block, a.started) = (Some(p), true);
@@ -336,7 +336,7 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, state: BlockId) {
     let Some((id, want_on, old)) = unit(e, p).and_then(|u| Some((u.id?, u.on, u.out))) else { return };
     let Some(all) = of(e) else { return };
     let front = facing_of(state);
-    let label = label_of(e.entity(p).title);
+    let label = label_of(&e.entity(p).title);
     let time = e.lv.time;
     let input = inputs(e, p, front);
     let now = {
@@ -360,7 +360,7 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, state: BlockId) {
         (u.on, u.out) = (now.on, now.out);
     }
     if now.label != label {
-        e.entity(p).title = now.label.as_deref().map_or(0, title_id);
+        e.entity(p).title = now.label.as_deref().map_or_else(Name::default, Name::new);
     }
     // ComputerBlockEntity.updateBlockState
     let s = reg().with(state, "state", if !now.on { "off" } else if now.blink { "blinking" } else { "on" });

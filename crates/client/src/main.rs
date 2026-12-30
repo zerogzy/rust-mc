@@ -1943,8 +1943,8 @@ impl App {
         {
             self.open_page(page::Page::Projector(Box::new(projector::ProjectorPage::new(off, s))));
         }
-        if let Some(tag) = self.camera.survey.take()
-            && let Some(sim::tech::ItemData::Survey(d)) = sim::tech::item_data(tag)
+        if let Some(s) = self.camera.survey.take()
+            && let Some(sim::tech::ItemData::Survey(d)) = s.tech()
             && let Some(p) = survey::SurveyPage::new(d)
         {
             self.open_page(page::Page::Survey(Box::new(p)));
@@ -2514,7 +2514,7 @@ impl App {
     /// 展示框、盔甲架、拴绳、鞍、蜜蜂、地图、滑翔、烟花各摆一份（截图检查用）。
     fn things_scene(&mut self, what: &str) {
         use glam::{DVec3, IVec3};
-        use sim::item::{Burst, Firework, Stack, firework_id};
+        use sim::item::{Burst, Firework, Stack};
         use sim::mob::{Kind, flag, leash::Tie};
         use sim::things::{Frame, Stand};
         let r = world::blocks::reg();
@@ -2576,7 +2576,7 @@ impl App {
             self.streamer.set_block(-9 - i as i32 * 2, 65, 5, id);
         }
         let big = Firework { flight: 1, bursts: vec![Burst { shape: 1, colors: vec![0xB3312C, 0xEB8844], fade: vec![0x6689D3], trail: true, twinkle: true }, Burst { shape: 2, colors: vec![0xF0F0F0], ..Default::default() }] };
-        let rocket = Stack::named("firework_rocket", 64).map(|s| Stack { tag: firework_id(&big), ..s });
+        let rocket = Stack::named("firework_rocket", 64).map(|s| s.with_firework(&big));
         c.game.inv.items[..9].copy_from_slice(&[chart, st("compass"), st("clock"), rocket, st("lead"), st("saddle"), st("item_frame"), st("armor_stand"), st("carrot_on_a_stick")]);
         c.game.inv.items[10] = st("honeycomb");
         c.game.inv.items[11] = st("honey_bottle");
@@ -3369,7 +3369,7 @@ impl App {
                 e.ie_placed(q, s);
                 // 旁边摆一个岩芯样本（两种矿）、木箱里放一份
                 let d = sim::tech::ItemData::Coresample { x: 23, z: 13, time: 0, veins: vec![("mineral/banded_iron".into(), 300, 0.8, 0.6), ("mineral/silt".into(), 0, 0.4, 0.4)] };
-                let sample = sim::item::Stack::named("coresample", 1).map(|s| sim::item::Stack { tag: sim::tech::data_tag(&d), ..s });
+                let sample = sim::item::Stack::named("coresample", 1).map(|s| s.with_tech(d));
                 let cs = st("coresample", &[("facing", "south")]);
                 e.set(q + IVec3::new(2, 0, 0), cs);
                 e.entity(q + IVec3::new(2, 0, 0)).items = vec![sample];
@@ -3717,15 +3717,15 @@ impl App {
             }
         });
         let scan = self.camera.game.lv.survey(-18, 40);
-        let tag = sim::tech::data_tag(&sim::tech::ItemData::Survey(scan));
-        self.camera.game.lv.frames.push(sim::things::Frame { pos: IVec3::new(-20, Y + 1, 44), dir: 3, glow: false, item: sim::item::Stack::named("survey_result", 1).map(|s| sim::item::Stack { tag, ..s }), rot: 0 });
+        let paper = sim::item::Stack::named("survey_result", 1).map(|s| s.with_tech(sim::tech::ItemData::Survey(scan)));
+        self.camera.game.lv.frames.push(sim::things::Frame { pos: IVec3::new(-20, Y + 1, 44), dir: 3, glow: false, item: paper.clone(), rot: 0 });
         for name in ["derrick", "dist", "hydro", "coker"] {
             if let Some(&m) = ip.get(name).filter(|_| view.split(',').any(|v| v == name)) {
                 self.open_block(sim::uses::Menu::Device(m));
             }
         }
         if view.split(',').any(|v| v == "survey")
-            && let Some(sim::tech::ItemData::Survey(d)) = sim::tech::item_data(tag)
+            && let Some(sim::tech::ItemData::Survey(d)) = paper.as_ref().and_then(|s| s.tech())
             && let Some(p) = survey::SurveyPage::new(d)
         {
             self.open_page(page::Page::Survey(Box::new(p)));
@@ -3777,7 +3777,7 @@ impl App {
         // 投影仪：快捷栏第 9 格放一个已放下的抽油机投影（第一层先摆两块对的、一块错的）；projector 视图开选择界面
         {
             let st = sim::tech::projector::Settings { mb: Some("pumpjack".into()), pos: Some([-24, Y, 64]), mode: 1, rot: 0, mirror: false };
-            self.camera.game.inv.items[8] = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
+            self.camera.game.inv.items[8] = sim::item::Stack::named("projector", 1).map(|s| st.on(s));
             if let Some(mb) = st.structure() {
                 let infos = sim::tech::projector::projection(mb, 0, false);
                 interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| {
@@ -3791,7 +3791,7 @@ impl App {
             }
             if view.split(',').any(|v| v == "projector") {
                 let st = sim::tech::projector::Settings { mb: Some("distillation_tower".into()), ..sim::tech::projector::Settings::default() };
-                let s = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
+                let s = sim::item::Stack::named("projector", 1).map(|s| st.on(s));
                 self.camera.game.inv.items[self.camera.game.inv.selected] = s;
                 if let Some(s) = s {
                     self.open_page(page::Page::Projector(Box::new(projector::ProjectorPage::new(false, s))));

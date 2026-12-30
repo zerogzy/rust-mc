@@ -24,15 +24,16 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn of(tag: u32) -> Settings {
-        match super::item_data(tag) {
+    pub fn of(s: &crate::item::Stack) -> Settings {
+        match s.tech() {
             Some(ItemData::Projector(s)) => s.clone(),
             _ => Settings::default(),
         }
     }
 
-    pub fn tag(&self) -> u32 {
-        super::data_tag(&ItemData::Projector(self.clone()))
+    /// 写到投影仪上。
+    pub fn on(&self, s: crate::item::Stack) -> crate::item::Stack {
+        s.with_tech(ItemData::Projector(self.clone()))
     }
 
     pub fn structure(&self) -> Option<&'static Structure> {
@@ -178,7 +179,7 @@ pub fn sink(s: &Structure) -> bool {
 /// ProjectorItem.use（对着空气）：要开选择界面就回 true。
 pub fn use_air(h: &mut Hand) -> bool {
     let Some(st) = *h.held else { return false };
-    let mut s = Settings::of(st.tag);
+    let mut s = Settings::of(&st);
     let mut change = false;
     match s.mode {
         1 => {
@@ -201,7 +202,7 @@ pub fn use_air(h: &mut Hand) -> bool {
         s.switch_mode();
         h.say = Some((s.mode_key(), Vec::new()));
     }
-    *h.held = Some(crate::item::Stack { tag: s.tag(), ..st });
+    *h.held = Some(s.on(st));
     false
 }
 
@@ -209,10 +210,10 @@ impl Edits<'_> {
     /// ProjectorItem.useOn：None = PASS（接着走 use）。
     pub(crate) fn projector_use_on(&mut self, u: &Use, h: &mut Hand) -> Option<bool> {
         let st = (*h.held)?;
-        let mut s = Settings::of(st.tag);
+        let mut s = Settings::of(&st);
         if h.shift && s.pos.is_some() {
             s.pos = None;
-            *h.held = Some(crate::item::Stack { tag: s.tag(), ..st });
+            *h.held = Some(s.on(st));
             return Some(true);
         }
         if s.mode != 1 || s.pos.is_some() {
@@ -235,7 +236,7 @@ impl Edits<'_> {
             return Some(true);
         }
         s.pos = Some(hit.to_array());
-        *h.held = Some(crate::item::Stack { tag: s.tag(), ..st });
+        *h.held = Some(s.on(st));
         Some(true)
     }
 }

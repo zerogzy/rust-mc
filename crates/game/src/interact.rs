@@ -109,7 +109,7 @@ pub enum Event {
     /// 拿着工程师手册右键：翻开（ManualItem.use）。
     Manual,
     /// 拿着勘测结果右键：看图（tag = 物品数据）。
-    Survey(u32),
+    Survey(Stack),
     /// 开投影仪界面（副手的？）。
     Projector(bool),
     /// 快捷栏上面的提示（翻译键）。
@@ -1348,8 +1348,8 @@ impl Interact {
                     return Some(Did::Done);
                 }
                 // SurveyResultItem.use：扫描图才开界面
-                if s.name() == "survey_result" && matches!(sim::tech::item_data(s.tag), Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { .. }))) {
-                    open_survey = Some(s.tag);
+                if s.name() == "survey_result" && matches!(s.tech(), Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { .. }))) {
+                    open_survey = Some(s.clone());
                     return Some(Did::Done);
                 }
                 // WirecutterItem.use：剪掉准星对着的那根电线，线圈收进背包（removeInsertAndDropConnection）
@@ -1421,8 +1421,8 @@ impl Interact {
                 self.events.push(Event::Projector(off));
                 return;
             }
-            if let Some(tag) = open_survey {
-                self.events.push(Event::Survey(tag));
+            if let Some(s) = open_survey {
+                self.events.push(Event::Survey(s));
                 return;
             }
             match hotbar.filter(|b| *b != bar) {

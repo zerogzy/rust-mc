@@ -754,7 +754,7 @@ impl Edits<'_> {
             self.lv.events.push(crate::level::Event::Survey { pos: m, dist: d as f32 });
             let res = self.lv.survey(m.x, m.z);
             if let Some(s) = Stack::named("survey_result", 1) {
-                h.give.push(Stack { tag: super::data_tag(&super::ItemData::Survey(res)), ..s });
+                h.give.push(s.with_tech(super::ItemData::Survey(res)));
             }
             return true;
         }

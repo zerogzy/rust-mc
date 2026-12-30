@@ -1233,8 +1233,8 @@ impl Edits<'_> {
         if let Some(b) = crate::item_behavior::of(s.id) {
             b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
         }
-        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
-            self.entity(p).title = s.title;
+        if !s.title.is_empty() && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
+            self.entity(p).title = s.title.clone();
         }
         if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
             self.entity(p).items = items;

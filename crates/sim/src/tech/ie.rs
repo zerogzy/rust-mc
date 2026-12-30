@@ -398,9 +398,9 @@ impl Edits<'_> {
                 return Some(false);
             }
         };
-        let Some(link) = super::item_data(s.tag).and_then(|d| if let super::ItemData::Link(l) = d { Some(l.clone()) } else { None }) else {
+        let Some(link) = s.tech().and_then(|d| if let super::ItemData::Link(l) = d { Some(l.clone()) } else { None }) else {
             let l = Link { cp: master.to_array(), idx: here.idx, offset: offset.to_array(), face: u.face as u8, hit: hit.as_vec3().to_array() };
-            *h.held = Some(Stack { tag: super::data_tag(&super::ItemData::Link(l)), ..s });
+            *h.held = Some(s.with_tech(super::ItemData::Link(l)));
             return Some(true);
         };
         let there = Cp::new(IVec3::from(link.cp), link.idx);
@@ -814,13 +814,13 @@ impl Edits<'_> {
         }
         // WindmillBlockEntity.onBEPlaced：带着的帆
         if tk(state) == Tk::Windmill
-            && let Some(super::ItemData::Sails(n)) = super::item_data(item.tag)
+            && let Some(super::ItemData::Sails(n)) = item.tech()
         {
             self.tech(p).v[0] = *n;
             return;
         }
         if let Tk::Capacitor { .. } = tk(state)
-            && let Some(super::ItemData::Stored { energy, sides }) = super::item_data(item.tag)
+            && let Some(super::ItemData::Stored { energy, sides }) = item.tech()
         {
             let mut s = state;
             for d in 0..6 {
@@ -912,13 +912,13 @@ impl Edits<'_> {
             Tk::Windmill => {
                 let n = self.tech_ref(p).map_or(0, |t| t.v[0]);
                 let s = Stack::named("windmill", 1)?;
-                Some(vec![if n > 0 { Stack { tag: super::data_tag(&super::ItemData::Sails(n)), ..s } } else { s }])
+                Some(vec![if n > 0 { s.with_tech(super::ItemData::Sails(n)) } else { s }])
             }
             Tk::Capacitor { .. } => {
                 let energy = self.tech_ref(p).map_or(0, |t| t.energy);
                 let sides: [u8; 6] = std::array::from_fn(|d| super::fe::side_config(id, d));
                 let s = Stack::named(reg().block(id).name, 1)?;
-                Some(vec![Stack { tag: super::data_tag(&super::ItemData::Stored { energy, sides }), ..s }])
+                Some(vec![s.with_tech(super::ItemData::Stored { energy, sides })])
             }
             _ => None,
         }

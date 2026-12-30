@@ -61,5 +61,5 @@ fn 开关只改对的东西() {
     ui(&mut g, &mut w, UiAct::Projector { off: false, settings: Settings { mb: Some("没有这种".into()), ..set.clone() } });
     assert_eq!(g.inv.items[0], Some(item("projector", 1)));
     ui(&mut g, &mut w, UiAct::Projector { off: false, settings: set });
-    assert_eq!(Settings::of(g.inv.items[0].unwrap().tag), Settings { rot: 2, mode: 1, ..Default::default() });
+    assert_eq!(Settings::of(&g.inv.items[0].unwrap()), Settings { rot: 2, mode: 1, ..Default::default() });
 }

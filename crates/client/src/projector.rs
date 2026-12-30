@@ -67,7 +67,7 @@ pub struct ProjectorPage {
 
 impl ProjectorPage {
     pub fn new(off: bool, s: Stack) -> Self {
-        let settings = Settings::of(s.tag);
+        let settings = Settings::of(&s);
         let mv = if settings.structure().is_some() { 20.0 } else { 0.0 };
         let mut search = Edit::new("", 50);
         search.color = 0xFFFF_FFFF;
@@ -329,7 +329,7 @@ pub fn emit(out: &mut Verts, inv: &Inventory, get: &dyn Fn(IVec3) -> world::Bloc
         if s.name() != "projector" || s.tag == 0 {
             continue;
         }
-        let st = Settings::of(s.tag);
+        let st = Settings::of(&s);
         let Some(mb) = st.structure() else { continue };
         let (mut hit, placed) = match st.pos {
             Some(p) => (IVec3::from(p), true),
@@ -447,7 +447,7 @@ pub fn sneak_scroll(port: &mut Port, dy: f32) -> Option<&'static str> {
         (None, Some(s)) => (s, true),
         _ => return None,
     };
-    let mut st = Settings::of(s.tag);
+    let mut st = Settings::of(&s);
     if dy > 0.0 {
         st.rotate_ccw();
     } else {
@@ -476,7 +476,7 @@ pub fn flip(port: &mut Port) -> Option<&'static str> {
         (None, Some(s)) => (s, true),
         _ => return None,
     };
-    let mut st = Settings::of(s.tag);
+    let mut st = Settings::of(&s);
     st.mirror = !st.mirror;
     port.ui(UiAct::Projector { off: use_off, settings: st.clone() });
     Some(if st.mirror { "desc.immersivepetroleum.info.projector.flipped.true" } else { "desc.immersivepetroleum.info.projector.flipped.false" })
@@ -486,7 +486,7 @@ pub fn flip(port: &mut Port) -> Option<&'static str> {
 
 /// ProjectorItem.getName：金色；选了多方块是“投影仪：名字”。
 pub fn name(g: &Gui, s: &Stack) -> Option<String> {
-    let st = Settings::of(s.tag);
+    let st = Settings::of(&s);
     st.structure().map(|m| g.fill("item.immersivepetroleum.projector.specific", &[&title(g, m)]))
 }
 
@@ -496,7 +496,7 @@ pub fn lines(g: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
     const DARK_GRAY: u32 = 0xFF55_5555;
     const DARK_AQUA: u32 = 0xFF00_AAAA;
     const DARK_PURPLE: u32 = 0xFFAA_00AA;
-    let st = Settings::of(s.tag);
+    let st = Settings::of(&s);
     let Some(mb) = st.structure() else {
         out.push((g.tr("desc.immersivepetroleum.info.projector.noMultiblock"), GRAY));
         return;

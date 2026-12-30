@@ -5,7 +5,7 @@
 //! 桌子两格：放着 multiblockslave = false 的是主格（存东西），另一半在主格的顺时针方向。
 
 use super::recipe::{self, Ing};
-use super::{ItemData, Tk, item_data, tk};
+use super::{ItemData, Tk, tk};
 use crate::item::Stack;
 use crate::item::Slot;
 use crate::place::{Edits, Use, ccw, cw, facing_of, from_yaw, on, vec, with, withb};
@@ -63,11 +63,11 @@ pub fn slots() -> usize {
 }
 
 /// 蓝图的类别（IEApiDataComponents.getBlueprintType）。
-pub fn category(s: &Stack) -> Option<&'static str> {
+pub fn category(s: &Stack) -> Option<&str> {
     if s.name() != "blueprint" {
         return None;
     }
-    match item_data(s.tag)? {
+    match s.tech()? {
         ItemData::Blueprint(c) => Some(c),
         _ => None,
     }
@@ -76,7 +76,7 @@ pub fn category(s: &Stack) -> Option<&'static str> {
 /// 某一类的蓝图。
 pub fn blueprint(cat: &str) -> Option<Stack> {
     let s = Stack::named("blueprint", 1)?;
-    Some(Stack { tag: super::data_tag(&ItemData::Blueprint(cat.to_string())), ..s })
+    Some(s.with_tech(ItemData::Blueprint(cat.to_string())))
 }
 
 /// getMaxCrafted：一样的东西先合在一起数，每样原料从里面扣，取最少的那样能做几份。

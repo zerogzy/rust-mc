@@ -16,7 +16,7 @@ use server::{EmbeddedHooks, Server, stack};
 use sim::Blocks;
 use sim::collide::BlockHit;
 use sim::commands::Me;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::level::{BlockEntity, kind};
 use sim::menu::MenuKey;
 use sim::mob::PLAYER;
@@ -489,7 +489,7 @@ fn 打开箱子() {
         (r.g.inv.items[0], r.g.inv.items[9]) = (st("torch", 2), st("dirt", 6));
         r.tick();
         r.put(AT, "chest", &[(0, st("stone", 64)), (26, st("diamond", 3))]);
-        r.g.lv.entities.get_mut(&AT).expect("刚放的").title = title_id(name);
+        r.g.lv.entities.get_mut(&AT).expect("刚放的").title = Name::new(name);
         r.open(A, chest(AT));
 
         let got = &r.people[A].got;

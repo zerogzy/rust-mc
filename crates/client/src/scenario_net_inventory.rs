@@ -20,7 +20,7 @@ use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
 use protocol::Component;
 use server::sync::inventory::write_menu;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::level::{BlockEntity, kind};
 use sim::player::GameMode;
 use sim::uses::Menu;
@@ -63,7 +63,7 @@ struct Snap {
     layout: Vec<SlotRef>,
     slots: Vec<Slot>,
     data: [u16; 4],
-    title: u32,
+    title: Name,
     state_id: i32,
     screens: Vec<Screen>,
 }
@@ -123,7 +123,7 @@ impl Stage {
     }
 
     /// 在 [`AT`] 放下方块，里面先放好 `items`，还不打开。
-    fn place(&mut self, block: &str, items: &[(usize, Slot)], title: u32) {
+    fn place(&mut self, block: &str, items: &[(usize, Slot)], title: Name) {
         let id = world::id_of(block).unwrap_or_else(|| panic!("应有方块 {block}"));
         self.w.apply(&[(AT.to_array(), id)]);
         let mut v = vec![None; sim::level::slot_count(id)];
@@ -144,7 +144,7 @@ impl Stage {
     }
 
     fn chest(&mut self, items: &[(usize, Slot)]) {
-        self.place("chest", items, 0);
+        self.place("chest", items, Name::default());
         self.open(Menu::Chest(AT, None));
     }
 
@@ -364,12 +364,12 @@ fn 打开箱子() {
     s.chest(&[(0, st("stone", 64)), (26, st("coal", 5))]);
     let r = &s.c.replica.inventory;
     assert_eq!(r.screens, [Screen::Open], "界面打开一次");
-    assert_eq!((r.menu.slots.len(), r.menu.block, r.menu.title), (63, "chest", 0), "没起名的箱子，标题照方块写");
+    assert_eq!((r.menu.slots.len(), r.menu.block, r.menu.title), (63, "chest", Name::default()), "没起名的箱子，标题照方块写");
     assert_eq!((s.got(SlotRef::Box(0)), s.got(SlotRef::Box(26)), s.got(SlotRef::Inv(0))), (st("stone", 64), st("coal", 5), st("dirt", 9)));
 
     // 起过名的
     s.close();
-    let name = title_id("仓库");
+    let name = Name::new("仓库");
     s.place("chest", &[], name);
     s.open(Menu::Chest(AT, None));
     assert_eq!(s.c.replica.inventory.menu.title, name);
@@ -385,7 +385,7 @@ fn 指令给的标题() {
     s.c.game.lv.asks.push(Cmd::OpenMenu { menu: VanillaMenu::Generic9x4, title: Some(title) });
     s.tick("打开的这一刻");
     let mut menu = s.c.replica.inventory.menu.clone();
-    assert_eq!((menu.menu, menu.title), (Some(Menu::Chest(::game::menu::HERE, None)), 0), "前提：客户端开着四行的箱子");
+    assert_eq!((menu.menu, menu.title), (Some(Menu::Chest(::game::menu::HERE, None)), Name::default()), "前提：客户端开着四行的箱子");
     // 界面照收到的容器画
     let mut screen = crate::gui::screen::Screen::try_block(menu.menu.unwrap(), menu.state, &s.c.game.lv, (400.0, 300.0), &Default::default()).expect("有这个界面");
     screen.c.clone_from(&menu);
@@ -396,14 +396,14 @@ fn 指令给的标题() {
     s.close();
     s.chest(&[]);
     menu = s.c.replica.inventory.menu.clone();
-    assert_eq!((menu.label, menu.title), (None, 0));
+    assert_eq!((menu.label, menu.title), (None, Name::default()));
 }
 
 // net-inventory / 开着的容器经包同步 / 熔炉在烧
 #[test]
 fn 熔炉在烧每一刻相同() {
     let mut s = Stage::new();
-    s.place("furnace", &[(0, st("iron_ore", 1)), (1, st("coal", 2))], 0);
+    s.place("furnace", &[(0, st("iron_ore", 1)), (1, st("coal", 2))], Name::default());
     s.c.game.open_menu(Menu::Furnace(AT), world::id_of("furnace").unwrap(), &mut s.w);
     let mut arrow = 0;
     for i in 1..=200 {
@@ -439,7 +439,7 @@ fn 箱子被挖掉界面关上() {
 #[test]
 fn 迟到的包不理() {
     let mut s = Stage::new();
-    s.place("chest", &[], 0);
+    s.place("chest", &[], Name::default());
     for _ in 0..3 {
         s.open(Menu::Chest(AT, None));
         if s.c.replica.inventory.menu.id < 3 {
@@ -493,7 +493,7 @@ fn 箱子里点来点去每一刻相同() {
 fn 工作台合成每一刻相同() {
     let mut s = Stage::new();
     s.c.game.inv.items[0] = st("oak_log", 2);
-    s.place("crafting_table", &[], 0);
+    s.place("crafting_table", &[], Name::default());
     s.open(Menu::Craft(AT));
     s.left(SlotRef::Inv(0));
     s.left(SlotRef::Craft(8));
@@ -513,13 +513,13 @@ fn 工作台合成每一刻相同() {
 fn 铁砧改名每一刻相同() {
     let mut s = Stage::new();
     s.c.game.inv.items[0] = st("diamond_pickaxe", 1);
-    s.place("anvil", &[], 0);
+    s.place("anvil", &[], Name::default());
     s.open(Menu::Anvil(AT));
     s.left(SlotRef::Inv(0));
     s.left(SlotRef::Craft(0));
     assert_eq!(s.got(SlotRef::Result), None, "前提：没改名就没有结果");
     s.act(Action::RenameItem { name: "老伙计".into() });
-    let named = Some(Stack { title: title_id("老伙计"), ..st("diamond_pickaxe", 1).unwrap() });
+    let named = Some(Stack { title: Name::new("老伙计"), ..st("diamond_pickaxe", 1).unwrap() });
     assert_eq!(s.got(SlotRef::Result), named, "当场就有改了名的结果");
     s.tick("改名以后");
     s.left(SlotRef::Result);

@@ -149,12 +149,12 @@ impl Edits<'_> {
         if tank.is_empty() && energy <= 0 {
             return Some(vec![s]);
         }
-        Some(vec![Stack { tag: super::data_tag(&ItemData::Gen { tank, energy }), ..s }])
+        Some(vec![s.with_tech(ItemData::Gen { tank, energy })])
     }
 
     /// readOnPlacement。
     pub(crate) fn gasgen_placed(&mut self, p: IVec3, item: Stack) {
-        if let Some(ItemData::Gen { tank, energy }) = super::item_data(item.tag) {
+        if let Some(ItemData::Gen { tank, energy }) = item.tech() {
             let t = self.tech(p);
             t.tanks = vec![*tank];
             t.energy = (*energy).min(GEN_STORAGE);
@@ -362,11 +362,11 @@ impl Edits<'_> {
         }
         let s = Stack::named("auto_lubricator", 1)?;
         let tank = self.tech_ref(p).and_then(|t| t.tanks.first().copied()).unwrap_or_default();
-        Some(vec![if tank.is_empty() { s } else { Stack { tag: super::data_tag(&ItemData::Fluid(tank)), ..s } }])
+        Some(vec![if tank.is_empty() { s } else { s.with_tech(ItemData::Fluid(tank)) }])
     }
 
     pub(crate) fn lube_placed(&mut self, p: IVec3, item: Stack) {
-        if let Some(ItemData::Fluid(t)) = super::item_data(item.tag) {
+        if let Some(ItemData::Fluid(t)) = item.tech() {
             self.tech(p).tanks = vec![*t];
         }
     }
@@ -474,12 +474,12 @@ impl Edits<'_> {
     pub(crate) fn oil_can_use(&mut self, u: &Use, h: &mut Hand) -> bool {
         let Some(s) = *h.held else { return false };
         let p = u.pos;
-        let mut can = match super::item_data(s.tag) {
+        let mut can = match s.tech() {
             Some(ItemData::Fluid(t)) => *t,
             _ => Tank::default(),
         };
         let store = |h: &mut Hand, can: Tank| {
-            *h.held = Some(if can.is_empty() { Stack { tag: 0, ..s } } else { Stack { tag: super::data_tag(&ItemData::Fluid(can)), ..s } });
+            *h.held = Some(if can.is_empty() { s.without_tech() } else { s.with_tech(ItemData::Fluid(can)) });
         };
         if self.fluid_cap(p, u.face) {
             // tryFillContainer：从方块里舀

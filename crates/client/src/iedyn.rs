@@ -1182,7 +1182,7 @@ pub fn frame_survey(out: &mut Verts, gui: &mut Gui, s: sim::item::Stack, rot: u8
     if s.name() != "survey_result" || far >= 1000.0 * 1000.0 {
         return false;
     }
-    let Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { data, .. })) = sim::tech::item_data(s.tag) else { return false };
+    let Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { data, .. })) = s.tech() else { return false };
     const N: usize = 65;
     if data.len() != N * N {
         return false;

@@ -1,7 +1,7 @@
 //! 一把枪（或一个配件）现在的样子：装了什么、剩几发、选了哪种射击模式、用哪个瞄具。
-//! 写成一行字（[`write`]）存在物品的 `minecraft:custom_data` 组件里；刚做出来的样子不写。读过的按补丁编号记着，不用每帧拆字。
+//! 写成一行字（[`write`]）存在物品的 `minecraft:custom_data` 组件里；刚做出来的样子不写。读过的按补丁记着，不用每帧拆字。
 
-use modapi::components::{Patch, Tag, apply, patch};
+use modapi::components::{Comps, Patch, Tag, apply, patch};
 use modapi::{BlockId, Stack};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, PoisonError, RwLock};
@@ -19,8 +19,8 @@ pub struct Build {
     pub scope: String,
 }
 
-/// 按 (物品, 组件补丁编号) 记着的；补丁 0 就是刚做出来的样子。
-static SEEN: LazyLock<RwLock<HashMap<(BlockId, u32), Arc<Build>>>> = LazyLock::new(Default::default);
+/// 按 (物品, 组件补丁) 记着的；没有补丁就是刚做出来的样子。
+static SEEN: LazyLock<RwLock<HashMap<(BlockId, Comps), Arc<Build>>>> = LazyLock::new(Default::default);
 
 const DATA: &str = "minecraft:custom_data";
 /// 自己在 `custom_data` 里的那一项。
@@ -28,7 +28,7 @@ const KEY: &str = "pointblank_build";
 /// 配件最多套几层：再深的是坏数据。
 const DEPTH: usize = 16;
 
-fn seen(id: BlockId, comps: u32, make: impl FnOnce() -> Build) -> Arc<Build> {
+fn seen(id: BlockId, comps: Comps, make: impl FnOnce() -> Build) -> Arc<Build> {
     let key = (id, comps);
     if let Some(b) = SEEN.read().unwrap_or_else(PoisonError::into_inner).get(&key) {
         return b.clone();
@@ -40,7 +40,7 @@ fn seen(id: BlockId, comps: u32, make: impl FnOnce() -> Build) -> Arc<Build> {
 
 /// 刚做出来的样子：没子弹、带着出厂配件。
 pub fn fresh(id: BlockId) -> Arc<Build> {
-    seen(id, 0, || {
+    seen(id, Comps::default(), || {
         let mut b = Build { id, ..Build::default() };
         if let Some(d) = def(id) {
             let list = d.gun.as_ref().map(|g| &g.defaults).or(d.part.as_ref().map(|p| &p.defaults));
@@ -53,11 +53,11 @@ pub fn fresh(id: BlockId) -> Arc<Build> {
 
 /// 物品格子里那件东西的样子；没写、写坏了的当刚做出来的。
 pub fn build(s: &Stack) -> Arc<Build> {
-    if s.comps == 0 {
+    if s.comps.is_empty() {
         return fresh(s.id);
     }
-    seen(s.id, s.comps, || {
-        let data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()?.get(KEY));
+    seen(s.id, s.comps.clone(), || {
+        let data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()?.get(KEY));
         let b = if let Some(Tag::String(t)) = data { read(t) } else { None };
         b.filter(|b| b.id == s.id).unwrap_or_else(|| (*fresh(s.id)).clone())
     })
@@ -65,7 +65,7 @@ pub fn build(s: &Stack) -> Arc<Build> {
 
 /// 把样子写到这件东西上；`custom_data` 里别人的不动。
 pub fn put(s: &mut Stack, b: &Build) {
-    let mut data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     if *fresh(b.id) == *b {
         data.remove(KEY);
     } else {
@@ -390,7 +390,7 @@ mod tests {
         for d in super::super::data::data().defs.iter().filter(|d| d.gun.is_some()) {
             let b = fresh(d.id);
             assert!(b.mode().is_some() && !b.rounds().is_empty(), "{}", d.name);
-            assert_eq!(stack(&b).comps, 0);
+            assert!(stack(&b).comps.is_empty());
         }
         let mut b = (*fresh(named("m16a1").unwrap().id)).clone();
         assert_eq!(b.scope, "/");
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!((b.capacity(), b.rounds()), (1, vec!["grenade40mm"]));
         b.load(1);
         let s = stack(&b);
-        assert!(s.comps > 0 && stack(&b).comps == s.comps);
+        assert!(!s.comps.is_empty() && stack(&b).comps == s.comps);
         assert_eq!(*build(&s), b);
         assert_eq!(read(&write(&b)), Some(b.clone()));
         assert_eq!(b.fire_sound(), Some(("mgl_shoot", 6.0)));

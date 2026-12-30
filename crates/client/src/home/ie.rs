@@ -84,7 +84,7 @@ pub struct IeGui {
     name: Option<Edit>,
     name0: String,
     pub naming: bool,
-    title: u32,
+    title: sim::item::Name,
     /// 货架：主方块和这一格的 8 个箱子（ShelfLogic.getMenuItemHandler 的顺序）、看背面、8 个箱子。
     pub shelf: Option<(IVec3, [usize; 8])>,
     pub backside: bool,
@@ -167,7 +167,7 @@ struct TankArea {
 
 impl IeGui {
     pub fn new(pos: IVec3, id: BlockId) -> Option<Self> {
-        Some(Self { pos, mb: mb_of(id).filter(|m| m.gui())?, tanks: Vec::new(), v: [0; 8], heaters: [false; 2], energy: 0, cat_empty: false, progress: Vec::new(), hover_btn: false, carrying: false, pattern_out: [None; 3], out_empty: [true; 3], mouse: [-1.0; 2], bp: Vec::new(), bp_has: Vec::new(), page: 0, near: Vec::new(), near_off: 0, crystal: glam::DVec3::ZERO, hover_row: None, hover_t: 0, dragging: false, saved: [0; 16], radio_near: Vec::new(), name: None, name0: String::new(), naming: false, title: 0, shelf: sim::tech::crates::shelf_menu(pos, id), backside: false, crates: [None; 8], block: world::blocks::reg().block(id).name, filters: Vec::new(), tags: Vec::new(), carried: None, colors: Vec::new(), circuit: (mb_of(id) == Some(Mb::CircuitTable)).then(super::circuit::Circuit::new), empty: Vec::new(), cloche_items: [None; 2], derrick: (mb_of(id) == Some(Mb::Derrick)).then(|| Box::new(super::derrick::DerrickGui::new(pos))), refining: mb_of(id).filter(|&k| super::refining::RefiningGui::is(k)).map(|k| Box::new(super::refining::RefiningGui::new(pos, k))) })
+        Some(Self { pos, mb: mb_of(id).filter(|m| m.gui())?, tanks: Vec::new(), v: [0; 8], heaters: [false; 2], energy: 0, cat_empty: false, progress: Vec::new(), hover_btn: false, carrying: false, pattern_out: [None; 3], out_empty: [true; 3], mouse: [-1.0; 2], bp: Vec::new(), bp_has: Vec::new(), page: 0, near: Vec::new(), near_off: 0, crystal: glam::DVec3::ZERO, hover_row: None, hover_t: 0, dragging: false, saved: [0; 16], radio_near: Vec::new(), name: None, name0: String::new(), naming: false, title: Default::default(), shelf: sim::tech::crates::shelf_menu(pos, id), backside: false, crates: [None; 8], block: world::blocks::reg().block(id).name, filters: Vec::new(), tags: Vec::new(), carried: None, colors: Vec::new(), circuit: (mb_of(id) == Some(Mb::CircuitTable)).then(super::circuit::Circuit::new), empty: Vec::new(), cloche_items: [None; 2], derrick: (mb_of(id) == Some(Mb::Derrick)).then(|| Box::new(super::derrick::DerrickGui::new(pos))), refining: mb_of(id).filter(|&k| super::refining::RefiningGui::is(k)).map(|k| Box::new(super::refining::RefiningGui::new(pos, k))) })
     }
 
     fn tex(&self) -> &'static str {
@@ -355,7 +355,7 @@ impl IeGui {
             return r.sync(e);
         }
         if matches!(self.mb, Mb::Crate | Mb::Toolbox) {
-            self.title = e.lv.entities.get(&self.pos).map_or(0, |b| b.title);
+            self.title = e.lv.entities.get(&self.pos).map_or_else(Default::default, |b| b.title.clone());
         }
         if let Some((m, list)) = self.shelf {
             let items = e.lv.entities.get(&m).map_or(&[][..], |b| &b.items[..]);
@@ -523,7 +523,7 @@ impl IeGui {
             cv.blit_sub(bg, l, t, w, h, 0.0, 0.0, w, h, WHITE);
             // 名字框：开界面时填上现在的名字（起过名的用名字，没起的用方块名）
             if self.name.is_none() {
-                let n = if self.title != 0 { sim::item::title_text(self.title).to_string() } else { g.tr(&format!("block.immersiveengineering.{}", self.block)) };
+                let n = if !self.title.is_empty() { self.title.as_str().to_string() } else { g.tr(&format!("block.immersiveengineering.{}", self.block)) };
                 let mut e = Edit::new(&n, 30);
                 e.color = LABEL;
                 self.name0 = n;
@@ -545,8 +545,8 @@ impl IeGui {
         // ToolboxScreen.drawBackgroundTexture：底图从上面 17 起画（盖子）；标题 = 起的名字，不然物品名（放下的方块用的键原版就没有翻译）
         if self.mb == Mb::Toolbox {
             cv.blit_sub(bg, l, t - 17.0, w, h + 17.0, 0.0, 0.0, w, h + 17.0, WHITE);
-            let title = if self.title != 0 {
-                sim::item::title_text(self.title).to_string()
+            let title = if !self.title.is_empty() {
+                self.title.as_str().to_string()
             } else if sim::tech::toolbox::in_hand(self.pos) {
                 sim::item::Stack::named("toolbox", 1).map_or_else(String::new, |s| g.item_name(s.id))
             } else {

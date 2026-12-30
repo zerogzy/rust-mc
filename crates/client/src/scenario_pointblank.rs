@@ -25,7 +25,7 @@ use modapi::client::models::{ModelCanvas, ModelDraw, ModelTexture, QuadVertex};
 use net::Scheme;
 use server::DedicatedServer;
 use sim::hooks::{Env, Hooks, ModDef, build};
-use sim::item::{Burst, Firework, Slot, Stack, firework_id};
+use sim::item::{Burst, Firework, FireworkRef, Slot, Stack};
 use sim::level::Event;
 use sim::player::GameMode;
 use std::cell::RefCell;
@@ -195,8 +195,8 @@ fn 瞄着不能疾跑() {
 /// 放一个三颗星、不闪烁的烟花，之后每一刻新冒出几个闪光（炸一颗星一个）。`each` 在每刻之前调。
 fn bursts(s: &mut Stage, mut each: impl FnMut(&mut Stage, u32)) -> Vec<usize> {
     let star = Burst { shape: 0, colors: vec![0xB3312C], fade: Vec::new(), trail: false, twinkle: false };
-    let tag = firework_id(&Firework { flight: 1, bursts: vec![star; 3] });
-    s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, tag });
+    let firework = FireworkRef::new(&Firework { flight: 1, bursts: vec![star; 3] });
+    s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, firework });
     let flashes = (0..8).map(|i| {
         each(s, i);
         s.frame();

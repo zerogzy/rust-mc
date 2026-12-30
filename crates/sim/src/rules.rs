@@ -368,7 +368,7 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
 /// 这一叠能不能当这样原料。写着农夫琐事2 的水瓶（代替原版水瓶的）时，原版的水瓶也算。
 fn takes(want: &Ids, s: &Stack) -> bool {
     // 每个配方的每一格都问，便宜的先问
-    want.contains(&s.id) || s.comps != 0 && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
+    want.contains(&s.id) || !s.comps.is_empty() && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
 }
 
 /// 无序配方逐个配对；原料最多 9 个，简单回溯就够。
@@ -414,7 +414,7 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     if w >= 2 && items.iter().any(|s| s.name() == "strip_curtain") {
         return crate::tech::curtain::craft(items);
     }
-    use crate::item::{Burst, Firework, firework, firework_dye, firework_id};
+    use crate::item::{Burst, Firework, firework_dye};
     let count = |n: &str| items.iter().filter(|s| s.name() == n).count();
     let (maps, stars, powder) = (count("filled_map"), count("firework_star"), count("gunpowder"));
     if maps == 1 {
@@ -432,9 +432,9 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     let dyes: Vec<u32> = items.iter().filter_map(|s| firework_dye(s.name())).collect();
     if stars == 1 && !dyes.is_empty() && dyes.len() + 1 == items.len() {
         let s = items.iter().find(|s| s.name() == "firework_star")?;
-        let mut f = firework(s.tag).clone();
+        let mut f = s.firework().clone();
         f.bursts.first_mut()?.fade = dyes;
-        return Some(Stack { count: 1, tag: firework_id(&f), ..*s });
+        return Some(Stack { count: 1, ..s.clone() }.with_firework(&f));
     }
     if powder == 1 && stars == 0 && !dyes.is_empty() {
         // data/minecraft/recipe/firework_star.json；火焰弹、荧石粉现在游戏里没有
@@ -450,11 +450,11 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
             return None;
         }
         let b = Burst { shape: shapes.first().copied().unwrap_or(0), colors: dyes, fade: Vec::new(), trail: trail > 0, twinkle: twinkle > 0 };
-        return Some(Stack { tag: firework_id(&Firework { flight: 1, bursts: vec![b] }), ..Stack::named("firework_star", 1)? });
+        return Some(Stack::named("firework_star", 1)?.with_firework(&Firework { flight: 1, bursts: vec![b] }));
     }
     if (1..=3).contains(&powder) && count("paper") == 1 && powder + 1 + stars == items.len() {
-        let bursts = items.iter().filter(|s| s.name() == "firework_star").filter_map(|s| firework(s.tag).bursts.first().cloned()).collect();
-        return Some(Stack { tag: firework_id(&Firework { flight: powder as u8, bursts }), ..Stack::named("firework_rocket", 3)? });
+        let bursts = items.iter().filter(|s| s.name() == "firework_star").filter_map(|s| s.firework().bursts.first().cloned()).collect();
+        return Some(Stack::named("firework_rocket", 3)?.with_firework(&Firework { flight: powder as u8, bursts }));
     }
     None
 }
@@ -629,7 +629,7 @@ impl Rules {
             let max = a.durability();
             if max > 0 && a.id == b.id && a.count == 1 && b.count == 1 {
                 let left = (max - a.damage) + (max - b.damage) + max / 20;
-                f(Stack { damage: max.saturating_sub(left), title: 0, ..a });
+                f(Stack { damage: max.saturating_sub(left), title: Default::default(), ..a });
             }
         }
     }
@@ -793,12 +793,12 @@ mod tests {
         assert_eq!(out(3, &["gunpowder", "red_dye", "charcoal"]), None);
         assert_eq!(out(3, &["gunpowder", "red_dye", "glow_ink_sac"]), None);
         let star = r.craft(&grid(3, &["gunpowder", "red_dye", "diamond", "creeper_head"]), 3).unwrap();
-        let b = &crate::item::firework(star.tag).bursts[0];
+        let b = &star.firework().bursts[0];
         assert!(star.name() == "firework_star" && b.shape == 3 && b.trail && !b.twinkle && b.colors == [0xB3312C]);
         let mut g = grid(3, &["gunpowder", "gunpowder", "paper"]);
         g[3] = Some(star);
         let rocket = r.craft(&g, 3).unwrap();
-        let f = crate::item::firework(rocket.tag);
+        let f = rocket.firework();
         assert!(rocket.count == 3 && f.flight == 2 && f.bursts.len() == 1);
         let map = Stack { tag: 5, ..Stack::named("filled_map", 1).unwrap() };
         let mut g = grid(3, &["paper"; 9]);

@@ -171,7 +171,7 @@ pub struct Gui {
     lang: Arc<HashMap<String, String>>,
     /// Hud.toolHighlightTimer 和上一刻手上的物品。
     tool_timer: i32,
-    last_tool: Option<(BlockId, u32)>,
+    last_tool: Option<(BlockId, sim::item::Name)>,
     pub message: (String, i32),
     /// `title` 命令的。
     pub titles: titles::Titles,
@@ -777,7 +777,7 @@ impl Gui {
                 let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
                 let color = (alpha << 24) | (self.name_color(&s) & 0xFF_FFFF);
                 self.backdrop(cv, x, y, w, alpha);
-                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, s.title != 0);
+                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, !s.title.is_empty());
             }
         }
     }

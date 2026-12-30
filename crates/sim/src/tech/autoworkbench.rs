@@ -35,8 +35,8 @@ impl Edits<'_> {
         }
         let items = &self.lv.entities[&m].items;
         let Some(cat) = items[0].as_ref().and_then(wb::category) else { return };
-        let sel = self.tech(m).v[1] - 1;
         let rs = wb::recipes(cat);
+        let sel = self.tech(m).v[1] - 1;
         let Some(&r) = usize::try_from(sel).ok().and_then(|s| rs.get(s)) else { return };
         let bp = &BLUEPRINT[r];
         let mut query: Vec<Slot> = self.lv.entities[&m].items[1..SLOTS].to_vec();

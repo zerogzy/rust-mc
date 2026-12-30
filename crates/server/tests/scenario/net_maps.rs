@@ -251,7 +251,7 @@ fn 标记的次序() {
     let mut all = 0;
     for i in 0..40 {
         // 这里没装旗帜的模组，画到那一列时标记会去掉，所以每刻重新放上
-        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: 0 }];
+        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: Default::default() }];
         // 走动着，标记才会一直重发
         r.on(0, |g| g.player.pos.x = 0.5 + 0.5 * i as f64);
         for p in r.tick().swap_remove(0) {

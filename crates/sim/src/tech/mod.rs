@@ -359,7 +359,7 @@ pub fn connectable(id: BlockId) -> bool {
     matches!(tk(id), Tk::Conn { .. } | Tk::Structural | Tk::Transformer { .. } | Tk::PostTransformer | Tk::Breaker { .. } | Tk::Meter | Tk::Rs(_) | Tk::ELantern | Tk::Floodlight | Tk::Balloon | Tk::RazorWire | Tk::Feedthrough | Tk::GasGen)
 }
 
-/// 物品上带的科技数据（Stack::tag 指这里；编号每次开游戏重排，存档存内容）。
+/// 物品上带的科技数据（[`Stack::tech`](crate::item::Stack::tech)；存档存内容）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ItemData {
     /// 线圈拿着的那一头（WIRE_LINK）。
@@ -401,7 +401,7 @@ pub enum ItemData {
 static DATA: RwLock<Vec<&'static ItemData>> = RwLock::new(Vec::new());
 
 /// 内容 → 编号；一样的只存一份。
-pub fn data_tag(d: &ItemData) -> u32 {
+pub(crate) fn data_tag(d: &ItemData) -> u32 {
     if let ItemData::Mek(c) = d
         && (c.mek.received != 0 || c.mek.scale != 0.0)
     {
@@ -419,7 +419,7 @@ pub fn data_tag(d: &ItemData) -> u32 {
     i as u32 + 1
 }
 
-pub fn item_data(tag: u32) -> Option<&'static ItemData> {
+pub(crate) fn item_data(tag: u32) -> Option<&'static ItemData> {
     (tag as usize).checked_sub(1).and_then(|i| DATA.read().unwrap().get(i).copied())
 }
 
@@ -428,13 +428,14 @@ pub fn has_data(name: &str) -> bool {
     wire::Wire::of_coil(name).is_some() || name.starts_with("capacitor_") || name == "blueprint" || name == "coresample" || name == "windmill" || name.starts_with("conveyor_") || name == "wooden_barrel" || name == "metal_barrel" || name == "sorter" || name == "fluid_sorter" || name == "logic_circuit" || name == "logic_unit" || name == "balloon" || name == "strip_curtain" || name == "survey_result" || name == "gas_generator" || name == "auto_lubricator" || name == "oil_can" || name == "projector" || name == "energy_tablet" || mek::kind_named(name).is_some()
 }
 
-/// 存档用：tag → 文字；文字 → tag。
-pub fn data_text(tag: u32) -> String {
-    item_data(tag).map_or_else(String::new, |d| serde_json::to_string(d).unwrap_or_default())
+/// 存档、网络用：物品带的科技数据写成文字，没有的是空的。
+pub fn data_text(s: &crate::item::Stack) -> String {
+    s.tech().map_or_else(String::new, |d| serde_json::to_string(d).unwrap_or_default())
 }
 
-pub fn data_from_text(s: &str) -> u32 {
-    serde_json::from_str::<ItemData>(s).map_or(0, |d| data_tag(&d))
+/// 反过来；读不懂是 None。
+pub fn data_from_text(s: &str) -> Option<ItemData> {
+    serde_json::from_str(s).ok()
 }
 
 /// 这份数据登记过没有，不登记它。测试查有没有白登记用。

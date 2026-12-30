@@ -8,7 +8,7 @@ use glam::DVec3;
 use modtest::commandhost::CommandGame;
 use modtest::stack;
 use sim::hooks::command::{CommandError, PLAYER_NAME, PermissionLevel};
-use sim::item::{Stack, title_id};
+use sim::item::{Name, Stack};
 use sim::mob::Kind;
 
 /// 执行一行，要报错，得到错误。
@@ -311,7 +311,7 @@ fn missing_content_when_executed() {
     assert_eq!(g.ok(r#"give @s stone[custom_name="x"] 2"#), 1);
     let got: Vec<_> = g.host.items.iter().flatten().copied().collect();
     // 组件原样带上：叫 x。
-    assert_eq!(got, [Stack { title: title_id("x"), ..stack("stone", 2) }]);
+    assert_eq!(got, [Stack { title: Name::new("x"), ..stack("stone", 2) }]);
 
     for line in ["summon zombie ~ ~ ~", "setblock ~ ~ ~ grindstone"] {
         let what = missing(&g, line);

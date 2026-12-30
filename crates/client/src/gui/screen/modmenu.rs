@@ -104,10 +104,7 @@ impl Screen {
 
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
-        match self.c.title {
-            0 => self.mod_title().map_or_else(String::new, |k| gui.tr(k)),
-            t => sim::item::title_text(t).to_string(),
-        }
+        if self.c.title.is_empty() { self.mod_title().map_or_else(String::new, |k| gui.tr(k)) } else { self.c.title.as_str().to_string() }
     }
 
     /// 自己画的界面，格子上面的那一半。

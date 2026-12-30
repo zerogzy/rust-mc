@@ -1,6 +1,6 @@
 //! 铁砧的规则（AnvilMenu.createResult）：界面和模组共用。
 
-use crate::item::{Slot, Stack};
+use crate::item::{Name, Slot, Stack};
 use crate::rules::rules;
 use world::BlockId;
 use world::blocks::reg;
@@ -8,8 +8,8 @@ use world::blocks::reg;
 /// 铁砧：修、改名，或者一起（AnvilMenu.createResult；没有经验，所以不花钱）。typed 空着 = 去掉名字。
 pub fn forge(a: Slot, b: Slot, typed: &str, plain: &str) -> (Slot, u8) {
     let Some(s) = a else { return (None, 0) };
-    let typed = if s.title == 0 && typed == plain { "" } else { typed };
-    let title = if typed.trim().is_empty() { 0 } else { crate::item::title_id(typed) };
+    let typed = if s.title.is_empty() && typed == plain { "" } else { typed };
+    let title = if typed.trim().is_empty() { Name::default() } else { Name::new(typed) };
     let (fixed, n) = match b {
         None => (s, 0),
         Some(b) => match repair(a, Some(b)) {

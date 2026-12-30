@@ -7,7 +7,7 @@ use glam::{DVec3, IVec3};
 use modtest::sim;
 use server::world::save::LevelData;
 use sim::commands::Me;
-use sim::item::{Slot, Stack, title_id, title_text};
+use sim::item::{Name, Slot, Stack};
 use sim::map::{Map, MapBanner, Mark, MarkKind};
 use sim::player::GameMode;
 use std::path::Path;
@@ -16,7 +16,7 @@ use world::{AIR, STONE, reg};
 
 /// 叫 `name` 的 `color` 色旗帜；空的是没起名。
 fn named(color: &str, name: &str) -> Stack {
-    Stack { title: title_id(name), ..stack(&format!("{color}_banner"), 1) }
+    Stack { title: Name::new(name), ..stack(&format!("{color}_banner"), 1) }
 }
 
 /// 新建一张中心在 (x, z) 那一片的地图，返回编号。
@@ -69,11 +69,11 @@ fn clicking_twice_adds_and_removes() {
 
     click(&mut g, &mut w, map, SPOT);
     let [b] = *marks(&g, map) else { panic!("应正好一个标记：{:?}", marks(&g, map)) };
-    assert_eq!((b.pos, COLORS[b.color as usize], title_text(b.name)), (SPOT, "red", "家"));
+    assert_eq!((b.pos, COLORS[b.color as usize], b.name.as_str()), (SPOT, "red", "家"));
     // 旗在 (0.5, 3.5)，一个像素是标记的两格：0.5×2+0.5 截成 1，3.5×2+0.5 截成 7；180 度是 8 个 1/16 圈
     let (mark, name) = g.lv.map(map).unwrap().banner_mark(&b).expect("在图里，应有标记");
     assert_eq!(mark, Mark { kind: MarkKind::RedBanner, x: 1, y: 7, rot: 8 });
-    assert_eq!(title_text(name), "家");
+    assert_eq!(name.as_str(), "家");
 
     click(&mut g, &mut w, map, SPOT);
     assert_eq!(marks(&g, map), []);
@@ -151,7 +151,7 @@ fn mark_goes_when_the_spot_is_redrawn() {
     for n in 0..16 {
         stroll(&mut g, &mut w, n);
     }
-    let left: Vec<_> = marks(&g, map).iter().map(|b| (b.pos, COLORS[b.color as usize], title_text(b.name))).collect();
+    let left: Vec<_> = marks(&g, map).iter().map(|b| (b.pos, COLORS[b.color as usize], b.name.as_str())).collect();
     assert_eq!(left, [(other, "blue", "井")]);
 }
 
@@ -267,12 +267,12 @@ fn marks_survive_saving() {
     let (g, w, map) = marked();
     let (lv, _) = save_edit_open(LevelData::capture(&g.lv, None), &w.0, |_| ());
     let m = lv.map(map).expect("图应存着");
-    let mut got: Vec<_> = m.banners.iter().map(|b| (b.pos.x, b.pos, COLORS[b.color as usize], title_text(b.name))).collect();
+    let mut got: Vec<_> = m.banners.iter().map(|b| (b.pos.x, b.pos, COLORS[b.color as usize], b.name.as_str())).collect();
     got.sort_by_key(|b| b.0);
     let blue = SPOT + IVec3::X * 4;
     assert_eq!(got, [(0, SPOT, "red", "家"), (4, blue, "blue", "")]);
     let red = m.banners.iter().find(|b| b.pos == SPOT).unwrap();
-    assert_eq!(m.banner_mark(red).map(|(k, name)| (k.kind, title_text(name))), Some((MarkKind::RedBanner, "家")));
+    assert_eq!(m.banner_mark(red).map(|(k, name)| (k.kind, name)), Some((MarkKind::RedBanner, Name::new("家"))));
 }
 
 /// 改成旧存档的样子：地图没有 `banners` 这一项。备份也删掉，免得读到它。

@@ -307,7 +307,7 @@ mod tests {
         assert!(crate::tech::data_readable(text));
         assert!(!known("rmc_test:never_seen"), "只检查的不登记");
         assert!(!crate::tech::data_readable(r#"{"Fluid":["rmc_test:never_seen"]}"#));
-        assert_ne!(crate::tech::data_from_text(text), 0);
+        assert!(crate::tech::data_from_text(text).is_some());
         assert!(known("rmc_test:never_seen"), "真读的登记");
     }
 }

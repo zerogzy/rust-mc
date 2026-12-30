@@ -188,7 +188,7 @@ pub struct BlockEntity {
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
     /// 起过名的箱子、熔炉……（Stack::title）。
-    pub title: u32,
+    pub title: crate::item::Name,
     /// 有几个人开着。
     pub viewers: u8,
     /// 科技方块：电、各自的字段（tech::Tech）。
@@ -472,7 +472,7 @@ pub enum Event {
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
     /// 烟花炸开（item::firework 的编号）。
-    Firework { pos: DVec3, vel: DVec3, tag: u32 },
+    Firework { pos: DVec3, vel: DVec3, firework: crate::item::FireworkRef },
     /// 掏了蜂巢，又没有烟熏着。
     Rouse { pos: IVec3 },
     /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
@@ -1295,10 +1295,10 @@ impl Edits<'_> {
 
     /// 这个方块现在敲掉会掉什么。
     pub fn drops(&mut self, p: IVec3, id: BlockId, tool: Slot) -> Vec<Stack> {
-        let mut title = self.lv.entities.get(&p).map_or(0, |b| b.title);
+        let mut title = self.lv.entities.get(&p).map_or_else(Default::default, |b| b.title.clone());
         // 模组方块的名字只在类型写明时抄回物品（mod-menus design.md D6）
-        if title != 0 && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
-            title = 0;
+        if !title.is_empty() && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
+            title = Default::default();
         }
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
@@ -1333,16 +1333,16 @@ impl Edits<'_> {
         if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
         }
-        if title != 0 {
-            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
+        if !title.is_empty() {
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
         }
         if may_have_type(kind(id))
             && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
             && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
             if let Some(include) = t.ty.drops_components {
-                let kept = crate::components::patch(full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
-                full.comps = crate::components::patch_id(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
             }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
         }

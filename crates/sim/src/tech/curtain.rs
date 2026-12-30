@@ -7,7 +7,7 @@
 use glam::{DVec3, IVec3};
 use world::BlockId;
 
-use super::{ItemData, data_tag, item_data};
+use super::ItemData;
 use crate::collide::Aabb;
 use crate::item::Stack;
 use crate::place::{Edits, N, S, facing_of, on, vec, withb};
@@ -38,15 +38,16 @@ pub fn bound_index(id: BlockId) -> usize {
 }
 
 /// 物品 / 方块的颜色（0xRRGGBB，默认白）。
-pub fn colour_of(tag: u32) -> u32 {
-    match item_data(tag) {
+pub fn colour_of(s: &Stack) -> u32 {
+    match s.tech() {
         Some(ItemData::Colour(c)) => *c,
         _ => 0xFFFFFF,
     }
 }
 
-pub fn colour_tag(c: u32) -> u32 {
-    if c & 0xFFFFFF == 0xFFFFFF { 0 } else { data_tag(&ItemData::Colour(c & 0xFFFFFF)) }
+/// 染成这种颜色；白的不带数据。
+pub fn coloured(s: Stack, c: u32) -> Stack {
+    if c & 0xFFFFFF == 0xFFFFFF { s.without_tech() } else { s.with_tech(ItemData::Colour(c & 0xFFFFFF)) }
 }
 
 /// RGBColourationRecipe.assemble：条帘（原来的颜色算一份）+ 染料，按最亮的那一分量平均。
@@ -90,8 +91,8 @@ pub fn craft(items: &[Stack]) -> Option<Stack> {
     if dyes.is_empty() {
         return None;
     }
-    let c = recolour(colour_of(t.tag), &dyes);
-    Some(Stack { count: 1, tag: colour_tag(c), ..t })
+    let c = recolour(colour_of(&t), &dyes);
+    Some(coloured(Stack { count: 1, ..t }, c))
 }
 
 impl Edits<'_> {
@@ -172,14 +173,14 @@ impl Edits<'_> {
 
     /// onBEPlaced：物品的颜色。
     pub(crate) fn curtain_unpack(&mut self, p: IVec3, item: Stack) {
-        self.tech(p).v[2] = (colour_of(item.tag) ^ 0xFFFFFF) as i32;
+        self.tech(p).v[2] = (colour_of(&item) ^ 0xFFFFFF) as i32;
     }
 
     /// getBlockEntityDrop：带着颜色。
     pub(crate) fn curtain_drop(&mut self, p: IVec3) -> Option<Vec<Stack>> {
         let c = self.tech_ref(p).map_or(0xFFFFFF, |t| t.v[2] as u32 ^ 0xFFFFFF);
         let s = Stack::named("strip_curtain", 1)?;
-        Some(vec![Stack { tag: colour_tag(c), ..s }])
+        Some(vec![coloured(s, c)])
     }
 }
 

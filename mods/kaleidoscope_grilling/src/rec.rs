@@ -71,7 +71,7 @@ pub fn set_hot(s: &mut Stack, until: u64) {
 
 /// FoodState.clearExpired：凉了就把热的标记去掉（好和凉的叠在一起）。返回变没变。
 pub fn clear_expired(s: &mut Stack, now: u64) -> bool {
-    if s.comps == 0 {
+    if s.comps.is_empty() {
         return false;
     }
     let r = rec(s);

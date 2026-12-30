@@ -36,7 +36,7 @@ fn fire() -> BlockEntity {
 
 fn machine() -> BlockEntity {
     let tech = Tech { energy: 1234, v: [1, -2, 3, 0, 0, 0, 0, 9], tanks: vec![Tank { fluid: sim::tech::fluid::water(), amount: 500 }], hist: vec![0.5, 1.5], ..Default::default() };
-    BlockEntity { tech: Some(Box::new(tech)), title: sim::item::title_id("一号机"), ..Default::default() }
+    BlockEntity { tech: Some(Box::new(tech)), title: sim::item::Name::new("一号机"), ..Default::default() }
 }
 
 fn put(s: &mut Stage, p: IVec3, block: BlockId, b: BlockEntity) {

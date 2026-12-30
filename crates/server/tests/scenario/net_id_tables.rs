@@ -10,10 +10,10 @@ use protocol::{
 };
 use server::stack::{self, MAX_INSIDE, Read, write};
 use server::{DedicatedServer, Tuning, WorldSetup};
-use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, title_text};
+use sim::item::{Burst, Firework, Name, Slot, Stack};
 use sim::level::Level;
 use sim::tech::mek::{Mek, storage::Carried};
-use sim::tech::{ItemData, data_tag, item_data};
+use sim::tech::ItemData;
 use sim::components;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -47,24 +47,24 @@ fn star() -> Firework {
 
 /// 起过名字的烟火之星：编号有两个，都是运行时登记的。
 fn token() -> Stack {
-    Stack { tag: firework_id(&star()), title: title_id("老伙计"), ..named("firework_star") }
+    Stack { title: Name::new("老伙计"), ..named("firework_star").with_firework(&star()) }
 }
 
 /// 是 [`token`] 那颗，只看内容，不看编号。
 fn check_token(s: &Stack) {
-    assert_eq!((s.name(), s.count, title_text(s.title)), ("firework_star", 1, "老伙计"));
-    assert_eq!(firework(s.tag), &star());
+    assert_eq!((s.name(), s.count, s.title.as_str()), ("firework_star", 1, "老伙计"));
+    assert_eq!(s.firework(), &star());
 }
 
 /// 每一种附加内容各一件，和它写成的组件。
 fn specials() -> Vec<(Stack, Vec<&'static str>)> {
     vec![
-        (Stack { tag: firework_id(&rocket()), count: 5, ..named("firework_rocket") }, vec!["firework"]),
-        (Stack { tag: firework_id(&star()), ..named("firework_star") }, vec!["firework"]),
+        (Stack { count: 5, ..named("firework_rocket").with_firework(&rocket()) }, vec!["firework"]),
+        (named("firework_star").with_firework(&star()), vec!["firework"]),
         (token(), vec!["title", "firework"]),
-        (Stack { tag: data_tag(&ItemData::Joules(1234)), ..named("energy_tablet") }, vec!["tech"]),
+        (named("energy_tablet").with_tech(ItemData::Joules(1234)), vec!["tech"]),
         (Stack { comps: components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#), ..named("stick") }, vec!["patch"]),
-        (Stack { damage: 300, title: title_id("旧镐"), ..named("diamond_pickaxe") }, vec!["damage", "title"]),
+        (Stack { damage: 300, title: Name::new("旧镐"), ..named("diamond_pickaxe") }, vec!["damage", "title"]),
         (Stack { tag: 41, ..named("filled_map") }, vec!["tag"]),
     ]
 }
@@ -142,19 +142,19 @@ fn 两个进程的表不一样() {
         // 先登记别的，直到编号都超过父进程的那三个。只在父进程里错开不够：别的测试可能已经先登记了那颗星
         let theirs: Vec<u32> = std::env::var(CHILD_IDS).expect("父进程的编号").split_whitespace().map(|n| n.parse().expect("编号")).collect();
         let past = |want: u32, make: &dyn Fn(u32) -> u32| assert!((1..=want + 1).any(|n| make(n) > want), "编号错不开");
-        past(theirs[1], &|n| title_id(&format!("别的名字 {n}")));
-        past(theirs[0].max(theirs[2]), &|n| firework_id(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }));
+        past(theirs[1], &|n| Name::new(&format!("别的名字 {n}")).number());
+        past(theirs[0].max(theirs[2]), &|n| named("firework_rocket").with_firework(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }).tag);
         let mut next = || read(&decode(r)).expect("子进程应读得出来").stack.expect("不是空的");
         let (token, fire) = (next(), next());
         check_token(&token);
-        assert_eq!((fire.name(), fire.count, firework(fire.tag)), ("firework_rocket", 5, &rocket()));
-        println!("{DONE} {} {} {}", token.tag, token.title, fire.tag);
+        assert_eq!((fire.name(), fire.count, fire.firework()), ("firework_rocket", 5, &rocket()));
+        println!("{DONE} {} {} {}", token.tag, token.title.number(), fire.tag);
         return;
     }
 
     let token = token();
     check_token(&token);
-    let fire = Stack { tag: firework_id(&rocket()), count: 5, ..named("firework_rocket") };
+    let fire = Stack { count: 5, ..named("firework_rocket").with_firework(&rocket()) };
     let lv = Level::new(1);
     let data = [bytes(&write(&token, &lv)), bytes(&write(&fire, &lv))].concat();
     let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
@@ -163,14 +163,14 @@ fn 两个进程的表不一样() {
     let out = Command::new(std::env::current_exe().expect("找不到测试程序"))
         .args([format!("{module}::两个进程的表不一样").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, hex)
-        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title, fire.tag))
+        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title.number(), fire.tag))
         .output()
         .expect("起不了子进程");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "子进程失败了：\n{stdout}\n{stderr}");
     let (_, rest) = stdout.split_once(DONE).unwrap_or_else(|| panic!("子进程没有真的跑：\n{stdout}\n{stderr}"));
     let theirs: Vec<u32> = rest.lines().next().unwrap_or_default().split_whitespace().map(|n| n.parse().expect("编号")).collect();
-    let ours = [token.tag, token.title, fire.tag];
+    let ours = [token.tag, token.title.number(), fire.tag];
     assert_eq!(theirs.len(), 3, "{rest}");
     for (what, (a, b)) in ["星", "名字", "烟花"].iter().zip(ours.iter().zip(&theirs)) {
         assert_ne!(a, b, "前提：{what} 在两个进程里的编号不一样，否则这个测试什么也没测到");
@@ -189,13 +189,13 @@ fn 每一种内容都到() {
         got.push(r.stack.expect("不是空的"));
     }
     let [fire, burst, titled, tablet, stick, pickaxe, map]: [Stack; 7] = got.try_into().expect("七件");
-    assert_eq!((fire.name(), fire.count, firework(fire.tag)), ("firework_rocket", 5, &rocket()));
-    assert_eq!((burst.name(), firework(burst.tag)), ("firework_star", &star()));
+    assert_eq!((fire.name(), fire.count, fire.firework()), ("firework_rocket", 5, &rocket()));
+    assert_eq!((burst.name(), burst.firework()), ("firework_star", &star()));
     check_token(&titled);
-    assert_eq!((tablet.name(), item_data(tablet.tag)), ("energy_tablet", Some(&ItemData::Joules(1234))));
+    assert_eq!((tablet.name(), tablet.tech()), ("energy_tablet", Some(&ItemData::Joules(1234))));
     assert_eq!((stick.name(), stick.max()), ("stick", 7));
-    assert!(matches!(components::patch(stick.comps).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(stick.comps));
-    assert_eq!((pickaxe.name(), pickaxe.damage, title_text(pickaxe.title)), ("diamond_pickaxe", 300, "旧镐"));
+    assert!(matches!(components::patch(&stick.comps).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(&stick.comps));
+    assert_eq!((pickaxe.name(), pickaxe.damage, pickaxe.title.as_str()), ("diamond_pickaxe", 300, "旧镐"));
     assert_eq!((map.name(), map.tag), ("filled_map", 41));
 }
 
@@ -220,7 +220,7 @@ fn 同一个进程() {
         let s = Stack::new(it.id, it.max_stack.max(1));
         assert_eq!(sent(&s, &lv).stack, Some(s), "{}", it.name);
         // 每一种物品都可能磨损、起名字、带补丁
-        let s = Stack { damage: 3, title: title_id("甲"), comps: components::load(r#"{"minecraft:max_stack_size":7}"#), ..s };
+        let s = Stack { damage: 3, title: Name::new("甲"), comps: components::load(r#"{"minecraft:max_stack_size":7}"#), ..s };
         assert_eq!(sent(&s, &lv).stack, Some(s), "{}", it.name);
     }
     for (s, _) in specials() {
@@ -237,7 +237,7 @@ fn 同一个进程_刚收过电的能量立方() {
     let lv = Level::new(1);
     let carried = |received| Carried { mek: Mek { energy: 5000, received, ..Mek::default() }, tanks: vec![], pack: 0 };
     for received in [0, 40] {
-        let s = Stack { tag: data_tag(&ItemData::Mek(Box::new(carried(received)))), ..named("ultimate_energy_cube") };
+        let s = named("ultimate_energy_cube").with_tech(ItemData::Mek(Box::new(carried(received))));
         assert_eq!(sent(&s, &lv).stack, Some(s), "received = {received}");
     }
 }
@@ -270,7 +270,7 @@ fn 机器带着里面的东西() {
     let slots = vec![Some(Stack { count: 9, ..named("redstone") })];
     let pack = lv.pack(slots.clone());
     let data = ItemData::Mek(Box::new(Carried { mek: Mek { energy: 7, ..Mek::default() }, tanks: vec![], pack }));
-    let r = sent(&Stack { tag: data_tag(&data), ..named("ultimate_energy_cube") }, &lv);
+    let r = sent(&named("ultimate_energy_cube").with_tech(data), &lv);
     assert_eq!(r.inside, [(pack, slots)]);
 }
 

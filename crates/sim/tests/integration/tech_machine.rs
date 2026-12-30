@@ -869,7 +869,7 @@ fn sample_drill_takes_core() {
     let t = s.lv.entities[&p].tech.as_ref().unwrap();
     assert_eq!(t.v[0], 0);
     let sample = s.lv.entities[&p].items[0].expect("样本");
-    match sim::tech::item_data(sample.tag) {
+    match sample.tech() {
         Some(sim::tech::ItemData::Coresample { x, z, veins, .. }) => {
             assert_eq!((*x, *z), (0, 0));
             assert_eq!(veins.len(), 1);
@@ -935,7 +935,7 @@ fn windmill_turns_dynamo() {
     assert!(e >= 14 * 120 && e <= 14 * 260, "{e}");
     // 打掉带着帆
     let drops = s.edit(|e| e.drops(w, e.get(w), None));
-    match sim::tech::item_data(drops[0].tag) {
+    match drops[0].tech() {
         Some(sim::tech::ItemData::Sails(1)) => {}
         o => panic!("{o:?}"),
     }
@@ -1852,7 +1852,7 @@ fn seismic_survey_fires() {
     });
     assert_eq!(give.len(), 1);
     assert_eq!(give[0].name(), "survey_result");
-    assert!(matches!(sim::tech::item_data(give[0].tag), Some(sim::tech::ItemData::Survey(_))));
+    assert!(matches!(give[0].tech(), Some(sim::tech::ItemData::Survey(_))));
     assert_eq!(s.lv.entities[&p].items[0].map(|s| s.name()), Some("empty_shell"));
 }
 
@@ -2033,7 +2033,7 @@ fn auto_lubricator_and_oil_can() {
     let mut can = Stack::named("oil_can", 1);
     let u = Use { pos: lp + IVec3::Y, face: 2, point: (lp + IVec3::Y).as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     s.edit(|e| assert_eq!(e.use_item_on(&u, &mut mk(&mut can)), sim::uses::Did::Done));
-    let had = match sim::tech::item_data(can.unwrap().tag) {
+    let had = match can.unwrap().tech() {
         Some(sim::tech::ItemData::Fluid(t)) => t.amount,
         o => panic!("{o:?}"),
     };
@@ -2041,7 +2041,7 @@ fn auto_lubricator_and_oil_can() {
     // 抹到粉碎机上：用 3 × 100
     let u = Use { pos: top, face: 2, point: top.as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     s.edit(|e| assert_eq!(e.use_item_on(&u, &mut mk(&mut can)), sim::uses::Did::Done));
-    match sim::tech::item_data(can.unwrap().tag) {
+    match can.unwrap().tech() {
         Some(sim::tech::ItemData::Fluid(t)) => assert_eq!(t.amount, had - 300),
         o => panic!("{o:?}"),
     }
@@ -2062,13 +2062,13 @@ fn projector_places_multiblock() {
             let st = Settings { mb: Some("crusher".into()), pos: None, mode: 1, rot: q, mirror };
             let click = IVec3::new(0, 9, 0);
             // 不潜行：记下位置（朝北看：往前挪半个结构）
-            let mut held = Some(Stack { tag: st.tag(), ..Stack::named("projector", 1).unwrap() });
+            let mut held = Some(st.on(Stack::named("projector", 1).unwrap()));
             let u = Use { pos: click, face: 2, point: click.as_dvec3() + 0.5, inside: false, yaw: 180.0, pitch: 0.0, shift: false };
             s.edit(|e| assert_eq!(e.use_item_on(&u, &mut mk(&mut held)), sim::uses::Did::Done));
-            let placed = Settings::of(held.unwrap().tag).pos.expect("没记下位置");
+            let placed = Settings::of(&held.unwrap()).pos.expect("没记下位置");
             assert_eq!(placed[1], 10);
             // 创造模式潜行：摆好
-            let mut held = Some(Stack { tag: st.tag(), ..Stack::named("projector", 1).unwrap() });
+            let mut held = Some(st.on(Stack::named("projector", 1).unwrap()));
             let u = Use { shift: true, ..u };
             s.edit(|e| {
                 let mut h = mk(&mut held);

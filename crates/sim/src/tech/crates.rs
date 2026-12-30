@@ -192,7 +192,7 @@ impl Edits<'_> {
         let item = reg_item(id)?;
         let sealed = self.crate_sealed(p);
         let be = self.lv.entities.get_mut(&p)?;
-        let title = be.title;
+        let title = be.title.clone();
         let tag = if sealed {
             let items = std::mem::take(&mut be.items);
             self.lv.pack(items)
@@ -207,7 +207,7 @@ impl Edits<'_> {
         let items = contents(&self.lv.packs, &s);
         let be = self.entity(p);
         be.items = items;
-        be.title = s.title;
+        be.title = s.title.clone();
     }
 
     // ---------------- 货架 ----------------
