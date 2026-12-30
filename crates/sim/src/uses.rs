@@ -921,14 +921,19 @@ impl Edits<'_> {
                 _ => return Did::Pass,
             },
             _ => {
-                // 洗掉潜影盒的颜色
+                // 洗掉潜影盒的颜色，不出声（`shulkerBoxInteraction`）
                 if n == "water_cauldron"
                     && held.ends_with("_shulker_box")
                     && let Some(s) = *h.held
                 {
-                    h.trade(Some(Stack { id: base("shulker_box"), ..s }));
-                    self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
-                    self.lv.sound(p, "entity.generic.splash", 0.5, 1.2);
+                    let clean = Stack { id: base("shulker_box"), count: 1, ..s };
+                    // `createFilledResult(…, limitCreativeStackSize = false)`：创造模式手里的不少，洗好的照样给
+                    if h.creative {
+                        h.give.push(clean);
+                    } else {
+                        h.trade(Some(clean));
+                    }
+                    self.lower_cauldron(p, id);
                     return Did::Done;
                 }
                 return Did::Pass;

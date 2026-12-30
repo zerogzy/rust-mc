@@ -1,11 +1,13 @@
 //! 场景测试：炼药锅照原版 26.3 对齐的几处（fix/vanilla-small-gaps-5）。每条测试上面写它照的是原版哪一段。
 
 use game::access::EditWorld;
-use game::{Game, NoHost};
+use game::{Action, Game, NoHost};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
+use sim::collide::BlockHit;
 use sim::hooks::command::PermissionLevel;
 use sim::item::Stack;
+use sim::level::Event as Lv;
 use sim::mob::Kind;
 use sim::player::GameMode;
 use std::collections::HashMap;
@@ -64,6 +66,35 @@ fn game(mode: GameMode, pot: BlockId) -> (Game, Flat) {
 fn pot(w: &Flat) -> (&'static str, Option<&'static str>) {
     let id = w.block(POT.x, POT.y, POT.z);
     (reg().block(id).name, reg().get(id, "level"))
+}
+
+/// 物品栏里的：(第几格, 名字, 几个)。
+fn items(g: &Game) -> Vec<(usize, &'static str, u8)> {
+    g.inv.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s.name(), s.count))).collect()
+}
+
+// CauldronInteractions.shulkerBoxInteraction：不出声；洗出来的只有一个；创造模式手里的不少，洗好的照样放进物品栏
+// （`createFilledResult` 的 `limitCreativeStackSize` 是假）
+#[test]
+fn 洗潜影盒() {
+    let wash = |mode, count| {
+        let (mut g, mut w) = game(mode, filled("water_cauldron", 3));
+        // 带着名字：换了颜色别的都留着（`transmuteCopy`）
+        let dyed = Stack { title: 7, count, ..Stack::named("red_shulker_box", 1).unwrap() };
+        g.inv.items[0] = Some(dyed);
+        let hit = BlockHit { pos: POT, normal: IVec3::NEG_X, point: POT.as_dvec3() + DVec3::new(0.0, 0.5, 0.5), inside: false };
+        g.act(Action::UseItemOn { hit }, &mut w);
+        assert_eq!(pot(&w), ("water_cauldron", Some("2")), "用掉一级水");
+        let sounds: Vec<_> = g.lv.events.iter().filter_map(|e| if let Lv::Sound { name, .. } = e { Some(name.to_string()) } else { None }).collect();
+        assert!(sounds.is_empty(), "洗的时候不出声：{sounds:?}");
+        let clean = g.inv.items.iter().flatten().find(|s| s.name() == "shulker_box").expect("洗好的在物品栏里");
+        assert_eq!(clean.title, 7, "名字还在");
+        items(&g)
+    };
+    assert_eq!(wash(GameMode::Survival, 1), [(0, "shulker_box", 1)]);
+    // 原版叠不起来，但命令给得出一叠：每次只洗一个
+    assert_eq!(wash(GameMode::Survival, 3), [(0, "red_shulker_box", 2), (1, "shulker_box", 1)]);
+    assert_eq!(wash(GameMode::Creative, 1), [(0, "red_shulker_box", 1), (1, "shulker_box", 1)]);
 }
 
 /// 锅底（4 像素高）正中间。
