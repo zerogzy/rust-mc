@@ -67,6 +67,11 @@
 - **WHEN** 射出一支普通的箭
 - **THEN** 不冒 `entity_effect`
 
+#### Scenario: 自己的世界里
+
+- **WHEN** 单人世界里一支箭飞出去，扎在方块里
+- **THEN** 自己的客户端上它往下掉时低头，扎进去抖 7 刻，扎着时按每 5 刻一个冒粒子
+
 ### Requirement: 发射器射箭
 
 发射器 SHALL 把箭和药箭射出去（`ProjectileDispenseBehavior`：速度 1.1，散布 6），放发射的声音；射出去的箭谁都能捡。投掷器 SHALL 照旧吐出来。
