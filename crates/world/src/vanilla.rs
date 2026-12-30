@@ -25,6 +25,7 @@ mod decor;
 mod far;
 mod locate;
 mod plants;
+mod start_order;
 mod structures;
 #[cfg(test)]
 mod scenario_feature_borders;
@@ -445,6 +446,8 @@ impl NoiseBasedChunkGenerator {
         // 同一步骤里原版的在前
         let grown = |x: i32, z: i32| self.grown(x, z);
         let mut writes = match on {
+            // 不要地物的世界，结构里的地物照放
+            Some(s) if !self.decorate => s.writes(self, (cx, cz), |_, _| true),
             _ if !self.grown(cx, cz) => Vec::new(),
             Some(s) => s.writes(self, (cx, cz), grown),
             None => self.decor.writes(self, (cx, cz), grown),

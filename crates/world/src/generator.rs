@@ -250,7 +250,24 @@ pub struct Baked {
     /// 和没结构的那一列不一样的格子：列内的位置（[`crate::height::cell`]）和有结构时的方块。
     pub blocks: Vec<(u32, crate::BlockId)>,
     pub mobs: Vec<Mob>,
+    /// 模板里的方块实体的数据，照写的先后；位置都在 `blocks` 里。
+    pub entities: Vec<BlockData>,
 }
+
+/// 结构模板里一个方块实体的数据（openspec 变更 vanilla-extra-villages，design.md D3）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct BlockData {
+    /// 世界坐标。
+    pub pos: [i32; 3],
+    /// 模板里写的，原样带着。
+    pub nbt: Arc<Compound>,
+    /// 能记战利品表的容器（`RandomizableContainer`）的 `LootTableSeed`，盖掉 `nbt` 里的；别的方块是 `None`。
+    /// `/place structure`、`/place jigsaw` 的（[`Placed`]）是 0，由放的人换成世界的随机数。
+    pub loot_seed: Option<i64>,
+}
+
+/// 结构模板里的 NBT。
+pub use structure::nbt::{Compound, Tag as NbtTag};
 
 /// 命令要放进世界的一个结构（[`ChunkGenerator::place_structure`] 等）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -261,6 +278,8 @@ pub struct Placed {
     /// 世界坐标，照放的先后（后面的盖前面的）。
     pub blocks: Vec<([i32; 3], crate::BlockId)>,
     pub mobs: Vec<Mob>,
+    /// 方块实体的数据，照写的先后。
+    pub entities: Vec<BlockData>,
 }
 
 /// 结构模板里的一个实体。

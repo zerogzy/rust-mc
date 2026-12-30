@@ -4,19 +4,20 @@
 //! 写进结构的方块、再在上面装饰。碰不到结构的区块两层是同一份，直接用没结构那层的。
 //!
 //! 起点照 26.3 `ChunkGenerator.createStructures`，放进区块照 `StructureStart.placeInChunk`。和原版不一样的
-//! （design.md D4）：结构的方块全部先于地物写；`list` 里的地物不放；含水、方块实体的数据不做；引擎没有的方块不写。
+//! （design.md D4）：结构的方块全部先于群系的地物写；引擎没有的方块不写。结构里的地物片照原版和模板交错着放
+//! （openspec 变更 vanilla-extra-villages，design.md D2）。
 
 use super::NoiseBasedChunkGenerator as Gen;
 use super::cache::Cache;
-use super::decor::{Lists, Write, column_writes};
+use super::decor::{Job, Lists, Task, Write, column_writes};
 use super::known_block;
 use crate::biome::{SpawnBox, SpawnEntry, SpawnOverride};
-use crate::generator::{Baked, Mob, Placed};
+use crate::generator::{Baked, BlockData, Mob, Placed};
 use crate::height::cell;
 use crate::{AIR, BlockId, Identifier};
 use levelgen::SamplerContext;
 use levelgen::feature::{FeatureChunk, State};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -120,8 +121,28 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf], named: &BTreeSet<Identifier>) 
 
 /// 有结构那一层里，一个碰到结构的区块。
 struct Built {
+    /// 模板全部写完的样子。
     chunk: Arc<FeatureChunk>,
+    /// 放第一个地物片时的样子：后面还有模板时才有，装饰这个区块时从它开始，后面的模板照先后再写
+    /// （[`Task::Template`]），地物片才看得到原版看到的（openspec 变更 vanilla-extra-villages，design.md D2）。
+    before: Option<Arc<FeatureChunk>>,
     mobs: Vec<Mob>,
+    /// 方块实体的数据，照写的先后。容器的种子还没取（是 0），取好的在这个区块的清单里（[`Lists::loot`]）。
+    entities: Vec<BlockData>,
+    jobs: Vec<Job>,
+}
+
+/// 能记战利品表的容器（实现 `RandomizableContainer` 的方块实体）：箱子、木桶、潜影盒、发射器、投掷器、漏斗、合成器、饰纹陶罐。
+fn holds_loot(block: &str) -> bool {
+    let name = block.strip_prefix("minecraft:").unwrap_or(block);
+    matches!(name, "chest" | "barrel" | "shulker_box" | "dispenser" | "dropper" | "hopper" | "crafter" | "decorated_pot")
+        || name.ends_with("_shulker_box")
+        || name.ends_with("_chest") && name != "ender_chest"
+}
+
+/// 能灌水的方块（`LiquidBlockContainer`，模板里只会碰到 `SimpleWaterloggedBlock`）；双层台阶灌不进（`SlabBlock.placeLiquid`）。
+fn takes_water(s: State) -> bool {
+    s.get("waterlogged").is_some() && s.get("type") != Some("double")
 }
 
 pub(super) struct Structures {
@@ -243,7 +264,7 @@ impl Structures {
     pub fn work(&self) -> [crate::generator::Work; 3] {
         [
             self.regions.work("structure_regions", |r| r.capacity() * size_of::<Arc<StructureStart>>()),
-            self.built.work("structure_built", |b| b.chunk.bytes()),
+            self.built.work("structure_built", |b| b.chunk.bytes() + b.before.as_ref().map_or(0, |c| c.bytes())),
             self.lists.work("structure_lists", Lists::bytes),
         ]
     }
@@ -349,12 +370,12 @@ impl Structures {
         any
     }
 
-    /// 碰到这个区块的结构，照放的先后：生成步骤、结构在注册表里的次序、起点的区块。
+    /// 碰到这个区块的结构，照放的先后：生成步骤、结构在注册表里的次序、同一种的照 [`super::start_order`]。
     pub fn refs(&self, g: &Gen, cx: i32, cz: i32) -> Vec<Arc<StructureStart>> {
         let mut out = Vec::new();
         self.touching(g, [cx, cz], [cx, cz], |s| out.push(s.clone()));
         out.sort_by_key(|s| (self.loaded.rank.get(&s.structure).copied().unwrap_or((u8::MAX, usize::MAX)), s.chunk.x, s.chunk.z));
-        out
+        out.chunk_by(|a, b| a.structure == b.structure).flat_map(|same| super::start_order::sort(same.to_vec(), |s| [s.chunk.x, s.chunk.z])).collect()
     }
 
     fn built(&self, g: &Gen, cx: i32, cz: i32) -> Option<Arc<Built>> {
@@ -383,28 +404,105 @@ impl Structures {
             plain.clone()
         };
         let bounds = BoundingBox::new(cx * 16, min_y + 1, cz * 16, cx * 16 + 15, min_y + height - 1, cz * 16 + 15);
-        let mut mobs = Vec::new();
+        let (mut mobs, mut entities, mut jobs) = (Vec::new(), Vec::new(), Vec::<Job>::new());
+        let (mut featured, mut before) = (false, None);
         for start in refs {
             let reference = start.reference_pos();
+            let (step, index) = self.loaded.data.placement_index(&start.structure).unwrap_or_default();
+            // 同一个结构的几个起点接着用同一个随机数
+            if jobs.last().is_none_or(|j| (j.step, j.index) != (step, index)) {
+                jobs.push(Job { step, index, tasks: Vec::new() });
+            }
+            let tasks = &mut jobs.last_mut().expect("刚放进去").tasks;
             for piece in start.pieces.iter().filter(|p| p.bounding_box.intersects(&bounds)) {
                 let parts = piece.parts(&self.loaded.data, &View { s: self, chunk: &chunk, seed: g.seed as i64 }, reference, Some(bounds));
                 for part in parts {
                     match part {
-                        PiecePart::Template { blocks, entities, .. } => {
-                            for b in blocks {
-                                match self.state(b.state) {
-                                    Some(state) => chunk.set(&g.features, b.pos.x, b.pos.y, b.pos.z, state),
-                                    None => self.skip(self.loaded.data.blocks().block_name(self.loaded.data.blocks().block_of(b.state)).to_owned()),
-                                }
+                        PiecePart::Template { blocks, entities: living, waterlogging } => {
+                            if featured && before.is_none() {
+                                before = Some(Arc::new(chunk.clone()));
                             }
-                            mobs.extend(entities.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+                            self.write_template(g, &mut chunk, &blocks, waterlogging);
+                            if featured {
+                                let known = blocks.iter().filter(|b| self.state(b.state).is_some());
+                                tasks.push(Task::Template(known.map(|b| (b.pos, chunk.get(b.pos.x, b.pos.y, b.pos.z))).collect()));
+                            }
+                            for b in &blocks {
+                                let Some(nbt) = &b.nbt else { continue };
+                                let container = holds_loot(self.block_name(b.state));
+                                if container {
+                                    tasks.push(Task::Container);
+                                }
+                                entities.push(BlockData { pos: [b.pos.x, b.pos.y, b.pos.z], nbt: nbt.clone(), loot_seed: container.then_some(0) });
+                            }
+                            mobs.extend(living.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
                         }
-                        PiecePart::Feature { id, .. } => self.skip(format!("地物 {id}")),
+                        PiecePart::Feature { id, pos } => match g.decor.placed_feature(&id) {
+                            Some(f) => {
+                                featured = true;
+                                tasks.push(Task::Feature(f, pos));
+                            }
+                            None => self.skip(format!("地物 {id}")),
+                        },
                     }
                 }
             }
         }
-        Built { chunk: Arc::new(chunk), mobs }
+        Built { chunk: Arc::new(chunk), before, mobs, entities, jobs }
+    }
+
+    fn block_name(&self, s: structure::BlockState) -> &str {
+        let blocks = self.loaded.data.blocks();
+        blocks.block_name(blocks.block_of(s))
+    }
+
+    /// 一片模板的方块写进区块，`waterlogging` 时照 26.3 `StructureTemplate.placeInWorld` 灌水：原来是水源的，
+    /// 能灌水的方块灌上；不是的写完以后看上、北、东、南、西有没有不是这一片写的水源，一直灌到没有变化。
+    /// 别的区块里的邻居看没有结构的地形（openspec 变更 vanilla-extra-villages，design.md D4）。
+    fn write_template(&self, g: &Gen, chunk: &mut FeatureChunk, blocks: &[structure::StructureBlockInfo], waterlogging: bool) {
+        // 营火、蜡烛灌上水就灭（`CampfireBlock.placeLiquid`、`AbstractCandleBlock`）；没有 `lit` 的不变
+        let wet = |s: State| s.with("waterlogged", "true").with("lit", "false");
+        let (mut dry, mut own) = (Vec::new(), HashSet::new());
+        for b in blocks {
+            let p = b.pos;
+            let Some(mut state) = self.state(b.state) else {
+                self.skip(self.block_name(b.state).to_owned());
+                continue;
+            };
+            if waterlogging {
+                let was = chunk.get(p.x, p.y, p.z).fluid();
+                if state.fluid().source {
+                    own.insert(p);
+                } else if takes_water(state) {
+                    if was.source && was.water {
+                        state = wet(state);
+                    } else if !was.source {
+                        dry.push(p);
+                    }
+                }
+            }
+            chunk.set(&g.features, p.x, p.y, p.z, state);
+        }
+        let mut filled = true;
+        while filled && !dry.is_empty() {
+            filled = false;
+            dry.retain(|p| {
+                let sides = [structure::Direction::Up, structure::Direction::North, structure::Direction::East, structure::Direction::South, structure::Direction::West];
+                let near = |d| {
+                    let q = p.relative(d);
+                    let at = |c: &FeatureChunk| c.get(q.x, q.y, q.z).fluid();
+                    (q, if [q.x >> 4, q.z >> 4] == chunk.pos() { at(chunk) } else { at(&g.bare(q.x >> 4, q.z >> 4)) })
+                };
+                // 头一个水源（可能是岩浆：那样不灌，也不再看）
+                let Some((_, f)) = sides.into_iter().map(near).find(|(q, f)| f.source && !own.contains(q)) else { return true };
+                if f.water {
+                    let state = wet(chunk.get(p.x, p.y, p.z));
+                    chunk.set(&g.features, p.x, p.y, p.z, state);
+                }
+                filled = true;
+                false
+            });
+        }
     }
 
     /// 有结构那一层的地形；碰不到结构的区块就是没结构那层的。
@@ -412,22 +510,44 @@ impl Structures {
         self.built(g, cx, cz).map_or_else(|| g.bare(cx, cz), |b| b.chunk.clone())
     }
 
-    /// 有结构那一层的改动清单；周围一圈都碰不到结构的就是没结构那层的。
-    fn list(&self, g: &Gen, cx: i32, cz: i32) -> Arc<Lists> {
+    /// 有结构那一层的改动清单；周围一圈都碰不到结构的就是没结构那层的（不要地物的世界是没有）。
+    fn list(&self, g: &Gen, cx: i32, cz: i32) -> Option<Arc<Lists>> {
         if !self.near(g, cx, cz, 1) {
-            return g.decor.list_at(g, cx, cz);
+            return g.decorate.then(|| g.decor.list_at(g, cx, cz));
         }
         if let Some(l) = self.lists.peek(cx, cz) {
-            return l;
+            return Some(l);
         }
-        let chunks = nine(cx, cz).map(|(x, z)| self.terrain(g, x, z));
+        let mut chunks = nine(cx, cz).map(|(x, z)| self.terrain(g, x, z));
         let _ready = g.chunk_biomes_many(&nine(cx, cz));
-        self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks))
+        let built = self.built(g, cx, cz);
+        if let Some(before) = built.as_ref().and_then(|b| b.before.clone()) {
+            chunks[4] = before;
+        }
+        Some(self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks, built.as_ref().map_or(&[], |b| &b.jobs))))
+    }
+
+    /// 这个区块里方块实体的数据，容器的种子取好了的。同一格写了几次的只留最后一次。
+    fn entities(&self, g: &Gen, cx: i32, cz: i32, built: &Built) -> Vec<BlockData> {
+        if built.entities.is_empty() {
+            return Vec::new();
+        }
+        let list = self.list(g, cx, cz).expect("碰到结构的区块都有清单");
+        let mut seeds = list.loot.iter().copied();
+        let mut last: HashMap<[i32; 3], usize> = HashMap::new();
+        let mut all: Vec<BlockData> = built.entities.clone();
+        for (i, d) in all.iter_mut().enumerate() {
+            if let Some(s) = &mut d.loot_seed {
+                *s = seeds.next().expect("一个容器一个种子");
+            }
+            last.insert(d.pos, i);
+        }
+        all.into_iter().enumerate().filter(|(i, d)| last[&d.pos] == *i).map(|(_, d)| d).collect()
     }
 
     /// 同 [`super::decor::Decor::writes`]，用有结构那一层的清单。
     pub fn writes(&self, g: &Gen, c: (i32, i32), grown: impl Fn(i32, i32) -> bool) -> Vec<Write> {
-        column_writes(c, &|x, z| grown(x, z).then(|| self.list(g, x, z)))
+        column_writes(c, &|x, z| if grown(x, z) { self.list(g, x, z) } else { None })
     }
 
     /// 结构 `id` 在这个区块的起点算不算数：有这个起点，而且这一列不是在没有这个结构集的时候生成的
@@ -545,17 +665,23 @@ impl Structures {
 
     fn collect_template(&self, g: &Gen, blocks: Vec<structure::StructureBlockInfo>, entities: &[structure::StructureEntityInfo], out: &mut Placed) {
         for b in blocks {
+            let pos = [b.pos.x, b.pos.y, b.pos.z];
             match self.state(b.state) {
-                Some(state) if g.height.contains(b.pos.y) => out.blocks.push(([b.pos.x, b.pos.y, b.pos.z], g.decor.block(state))),
+                Some(state) if g.height.contains(b.pos.y) => {
+                    out.blocks.push((pos, g.decor.block(state)));
+                    if let Some(nbt) = b.nbt {
+                        out.entities.push(BlockData { pos, nbt, loot_seed: holds_loot(self.block_name(b.state)).then_some(0) });
+                    }
+                }
                 Some(_) => {}
-                None => self.skip(self.loaded.data.blocks().block_name(self.loaded.data.blocks().block_of(b.state)).to_owned()),
+                None => self.skip(self.block_name(b.state).to_owned()),
             }
         }
         out.mobs.extend(entities.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
     }
 
     fn placed(b: &BoundingBox) -> Placed {
-        Placed { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z], blocks: Vec::new(), mobs: Vec::new() }
+        Placed { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z], blocks: Vec::new(), mobs: Vec::new(), entities: Vec::new() }
     }
 
     /// `/place structure`（26.3 `PlaceCommand.placeStructure`）：在 `pos` 所在的区块照世界生成的办法拼一个，不查群系，
@@ -601,6 +727,9 @@ impl Structures {
         let t = structure::place_template_mirrored(data, id, pos, mirror, rotation, integrity, seed).filter(|t| t.placed)?;
         let mut out = Self::placed(&BoundingBox::from_corners(pos, pos.offset(x, y, z)));
         self.collect_template(g, t.blocks, &t.entities, &mut out);
+        // 战利品的种子也取自命令给的种子（`StructureBlockEntity.createRandom`）
+        let mut random = levelgen::RandomSource::legacy(seed);
+        out.entities.iter_mut().filter_map(|d| d.loot_seed.as_mut()).for_each(|s| *s = random.next_long());
         Some(out)
     }
 
@@ -626,7 +755,9 @@ impl Structures {
             let at = |s: &Option<crate::SectionBlocks>, k: usize| s.as_ref().map_or(AIR, |s| s[k]);
             blocks.extend((0..4096usize).filter(|&k| at(a, k) != at(b, k)).map(|k| (cell((k & 15) as i32, y0 + (k >> 8) as i32, (k >> 4 & 15) as i32), at(a, k))));
         }
-        let mobs = self.built(g, cx, cz).map(|b| b.mobs.clone()).unwrap_or_default();
-        (!blocks.is_empty() || !mobs.is_empty()).then_some(Baked { blocks, mobs })
+        let built = self.built(g, cx, cz);
+        let mobs = built.as_ref().map(|b| b.mobs.clone()).unwrap_or_default();
+        let entities = built.map(|b| self.entities(g, cx, cz, &b)).unwrap_or_default();
+        (!blocks.is_empty() || !mobs.is_empty()).then_some(Baked { blocks, mobs, entities })
     }
 }
