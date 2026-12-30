@@ -472,4 +472,11 @@ fn 盔甲架也穿() {
     fire(&mut g, &mut w, "dispenser", stack("iron_chestplate", 1));
     assert_eq!(gear(&g), ["iron_chestplate", "iron_helmet", "stick"], "胸、头、腿");
     assert!(ground(&g).is_empty());
+    // 隔着一格的够不着
+    let (mut g, mut w) = arena(ASIDE);
+    assert!(edit(&mut w, &mut g.lv, |e| e.put_stand(FRONT + IVec3::Z, 0.0)), "前提：放上了盔甲架");
+    let s = stack("iron_helmet", 1);
+    fire(&mut g, &mut w, "dispenser", s);
+    assert!(gear(&g).is_empty());
+    spat(&mut g, &mut w, s, "隔着一格");
 }
