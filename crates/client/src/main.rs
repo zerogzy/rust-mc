@@ -133,6 +133,8 @@ mod scenario_block_behavior;
 #[cfg(test)]
 mod scenario_mod_attachments;
 #[cfg(test)]
+mod scenario_mod_server_data;
+#[cfg(test)]
 mod scenario_mod_resources;
 #[cfg(test)]
 mod scenario_mcwwindows;

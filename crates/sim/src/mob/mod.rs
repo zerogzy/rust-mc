@@ -739,6 +739,8 @@ pub struct Mobs {
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
     pub border: crate::border::Bounds,
     pub forceloads: std::collections::BTreeSet<(i32, i32)>,
+    /// 在哪个维度，事件上下文用（同上，每刻抄来；默认主世界）。
+    pub dimension: world::Identifier,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
@@ -788,6 +790,7 @@ impl Mobs {
             out: Out::default(),
             world: Default::default(),
             border: Default::default(),
+            dimension: world::dimension::overworld(),
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
@@ -834,7 +837,7 @@ impl Mobs {
     /// 玩家用刷怪蛋放一只：先触发生物生成事件（原因是刷怪蛋），被取消返回 None（client 不扣刷怪蛋）。
     /// 放出来的不会消失，怪物照样会（原版不调 `setPersistenceRequired`）。cold = 雪地里。
     pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
-        self.hs.world = world_of(env);
+        self.hs.world = world_of(env, self.dimension);
         let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: !goes_away(kind), near: Some(who.who()), cancel: false };
         self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
         if ev.cancel {
@@ -1366,7 +1369,7 @@ impl Mobs {
         self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
         let Some(world) = players.first() else { return };
-        self.hs.world = world_of(world);
+        self.hs.world = world_of(world, self.dimension);
         if self.freeze {
             return;
         }
@@ -2165,8 +2168,8 @@ fn who_of(env: &Env) -> crate::hooks::Who {
     crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: env.worn }
 }
 
-fn world_of(env: &Env) -> crate::hooks::World {
-    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time }
+fn world_of(env: &Env, dimension: world::Identifier) -> crate::hooks::World {
+    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time, dimension }
 }
 
 /// 面前是不是树干。

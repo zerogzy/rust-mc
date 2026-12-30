@@ -294,6 +294,9 @@ impl PartialEq for AnyKey {
 /// 附件挂在哪（`Cmd::SetData` 指明持有者）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holder {
+    /// 整个服务器，几个世界共用一份（原版写在主世界 `SavedData` 里、模组放在 `MinecraftServer` 上的）。
+    /// 生物的事件里读不到，和 [`Self::Level`] 一样。
+    Server,
     /// 世界（`Level`）。
     Level,
     /// 做这件事的玩家（事件里的 `actor`）。
@@ -533,6 +536,7 @@ impl PartialEq for Shared {
 /// 事件上下文读附件的地方（`Ctx::with_data`）。没给的持有者读不到（`has_data` 是 false，`data` 是默认值）。
 #[derive(Clone, Copy, Default)]
 pub struct Sources<'w> {
+    pub server: Option<&'w Attachments>,
     pub level: Option<&'w Attachments>,
     pub player: Option<&'w Attachments>,
     pub entities: Option<&'w world::fast::Map<IVec3, crate::level::BlockEntity>>,

@@ -44,6 +44,7 @@ mod mod_fluids_player;
 mod mod_item_actions;
 mod mod_menus;
 mod mod_payloads;
+mod mod_server_data;
 mod mod_worldgen;
 mod mod_worldgen_spawns;
 mod parallel_tick;

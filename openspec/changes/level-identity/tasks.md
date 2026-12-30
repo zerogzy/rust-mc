@@ -22,10 +22,10 @@
 
 ## 3. 挂在服务器上的数据和维度接口
 
-- [ ] 3.1 先读 `docs/review-and-testing.md` 的稳定性能审查必查项（动存档）。写接口：`Shared`、`Level::pass_shared`、`Holder::Server`、各上下文的 `server_data` 和 `dimension()`、`WorldData::server_data`。先找出断言了旧形状的测试（写全字段的 `hooks::World`），同一组里补 `..Default::default()`，不改断言。验证：`cargo check --workspace --tests` 通过。
-- [ ] 3.2 派子代理按 `specs/mod-server-data` 的第 1、2、4 条需求写场景测试：不用存档的放 `crates/sim/tests/scenario/mod_server_data.rs`，存档和加载、保存、卸载的放 `crates/client/src/scenario_mod_attachments.rs` 旁边，新文件 `scenario_mod_server_data.rs`。验证：能编译，因为没有实现而失败。
-- [ ] 3.3 实现和单元测试。验证：3.2 的场景通过；`cargo test -p sim`、`-p server`、`-p modapi`、`-p incontrol` 通过。
-- [ ] 3.4 提交前自查，按稳定性能审查必查项过一遍。验证：同 1.4；没有这个字段的存档能打开，有单元测试。
+- [x] 3.1 先读 `docs/review-and-testing.md` 的稳定性能审查必查项（动存档）。写接口：`Shared`、`Level::pass_shared`、`Holder::Server`、各上下文的 `server_data` 和 `dimension()`、`WorldData::server_data`。先找出断言了旧形状的测试（写全字段的 `hooks::World`），同一组里补 `..Default::default()`，不改断言。验证：`cargo check --workspace --tests` 通过。
+- [x] 3.2 派子代理按 `specs/mod-server-data` 的第 1、2、4 条需求写场景测试：不用存档的放 `crates/sim/tests/scenario/mod_server_data.rs`，存档和加载、保存、卸载的放 `crates/client/src/scenario_mod_attachments.rs` 旁边，新文件 `scenario_mod_server_data.rs`。验证：能编译，因为没有实现而失败。
+- [x] 3.3 实现和单元测试。验证：3.2 的场景通过；`cargo test -p sim`、`-p server`、`-p modapi`、`-p incontrol` 通过。
+- [x] 3.4 提交前自查，按稳定性能审查必查项过一遍。验证：同 1.4；没有这个字段的存档能打开，有单元测试。
 
 ## 4. 三个模组搬过去
 

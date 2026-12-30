@@ -485,6 +485,9 @@ impl<'a> Edits<'a> {
                     }
                 }
                 Cmd::Drop(p, stack) => self.lv.events.push(crate::level::Event::Throw { pos: p.as_dvec3() + 0.5, vel: glam::DVec3::new(0.0, 0.2, 0.0), stack }),
+                Cmd::SetData { holder: crate::hooks::Holder::Server, key, value } => {
+                    self.lv.shared.attachments.set_any(key, &*value.0);
+                }
                 Cmd::SetData { holder: crate::hooks::Holder::Level, key, value } => {
                     self.lv.attachments.set_any(key, &*value.0);
                 }

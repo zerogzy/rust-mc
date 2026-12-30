@@ -652,6 +652,9 @@ pub struct WorldData {
     /// 允不允许作弊；旧存档没有这一项，看 [`Self::allows_commands`]。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_commands: Option<bool>,
+    /// 模组挂在服务器上的数据（openspec 变更 level-identity D3）；没有时不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    server_data: Option<serde_json::Map<String, serde_json::Value>>,
     /// 世界出生点；没有这一项的世界（别的预设、旧存档）用原点（openspec 变更 vanilla-spawn）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_spawn: Option<[i32; 3]>,
@@ -945,7 +948,17 @@ impl WorldData {
                 Some(Drop { pos: i.pos.to_array(), delta: i.delta.to_array(), item: pack(Some(i.stack))?, age: i.age, pickup_delay: i.pickup_delay })
             })
             .collect();
-        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, singleplayer_uuid: None, player: Some(player), drops, level, mobs: Some(mobs), hives, inhabited, commands: None, allow_commands: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }
+        Self { version: VERSION, name: name.into(), seed, terrain: FLAT.into(), earth: None, generator: None, bare: Vec::new(), time, singleplayer_uuid: None, player: Some(player), drops, level, mobs: Some(mobs), hives, inhabited, commands: None, allow_commands: None, server_data: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, border: None, forceloads: Vec::new() }
+    }
+
+    /// 记下几个世界共用的。
+    pub fn set_shared(&mut self, shared: &sim::level::Shared) {
+        self.server_data = shared.attachments.save();
+    }
+
+    /// 放回几个世界共用的。模组的附件按 `lv.hooks` 认，所以先装事件总线再调。
+    pub fn restore_shared(&self, lv: &mut Level) {
+        lv.shared.attachments = attachments(&self.server_data, &lv.hooks);
     }
 
     /// 允不允许作弊。没记的按玩家的游戏模式：创造允许，其余不允许（26.3 `LevelSettings.parse`）。
@@ -1901,6 +1914,18 @@ mod tests {
         let mut q = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
         serde_json::from_value::<PlayerData>(v).unwrap().restore_vitals(&mut q);
         assert_eq!((q.vitals.health, q.vitals.food), (20.0, 20));
+    }
+
+    /// 没有 `server_data` 的存档打得开；没有数据时不写这一项。
+    #[test]
+    fn save_without_server_data() {
+        let mut lv = Level::new(1);
+        let mut w = testkit::world(&Inventory::default(), LevelData::capture(&lv, None));
+        w.set_shared(&lv.shared);
+        let v = serde_json::to_value(&w).unwrap();
+        assert!(v.get("server_data").is_none(), "{v}");
+        serde_json::from_value::<WorldData>(v).unwrap().restore_shared(&mut lv);
+        assert!(lv.shared.attachments.save().is_none());
     }
 
     #[test]

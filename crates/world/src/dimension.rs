@@ -10,6 +10,12 @@ const MIN_Y: i32 = -2032;
 const MAX_Y: i32 = 2031;
 const Y_SIZE: i32 = 4064;
 
+/// 主世界的名字 `minecraft:overworld`（`Level.OVERWORLD`，它的维度类型也叫这个）。只查一次驻留表。
+pub fn overworld() -> Identifier {
+    static ID: std::sync::OnceLock<Identifier> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| DimensionType::name("minecraft", "overworld"))
+}
+
 /// 天空画成什么样（`DimensionType.Skybox`）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Skybox {
@@ -140,7 +146,7 @@ impl DimensionType {
 
     /// 原版主世界 `minecraft:overworld`：−64 到 319。
     pub fn overworld() -> Self {
-        Self::new(Self::name("minecraft", "overworld"), -64, 384).expect("原版主世界的高度")
+        Self::new(overworld(), -64, 384).expect("原版主世界的高度")
     }
 
     /// 厚平地、真实地球模组用的 `rmc:tall`：0 到 2047。
