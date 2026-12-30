@@ -159,6 +159,9 @@ pub mod over {
     pub const TICK: u32 = 512;
     pub const CAN_SURVIVE: u32 = 1024;
     pub const FALL_ON: u32 = 2048;
+    pub const PLAYER_WILL_DESTROY: u32 = 4096;
+    /// `getSignal`、`getDirectSignal` 里任何一个；只对 `is_signal_source` 为真的状态问。
+    pub const SIGNAL: u32 = 8192;
 }
 
 /// 门、活板门、栅栏门的开关（26.3 `BlockSetType`、`WoodType` 里用到的）。声音名不写 `minecraft:`。
@@ -787,11 +790,11 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         FluidState::Empty
     }
 
-    /// 拿着物品 `item` 点它（`sneaking` = 潜行着），能不能就放在这一格里（`canBeReplaced(state, context)`）：叠起来的方块用。
-    /// 默认只看 [`flag::REPLACEABLE`](world::blocks::flag::REPLACEABLE)。
-    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> bool {
+    /// 拿着物品 `item` 点它（`sneaking` = 潜行着），能不能就放在这一格里（`canBeReplaced(state, context)`）。`Some` 的说了算；
+    /// `None` = 没重写，看 [`flag::REPLACEABLE`](world::blocks::flag::REPLACEABLE)，拿着同一种的不行。
+    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> Option<bool> {
         let _ = (state, item, sneaking);
-        false
+        None
     }
 
     /// 能坐的方块：坐在上面的人这一格还是它就接着坐（[`BlockCtx::sit`]）。

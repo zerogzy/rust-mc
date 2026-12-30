@@ -5,7 +5,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.goal.PanicGoal;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -19,9 +27,11 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -35,12 +45,26 @@ public class BenchMod {
     static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(ID);
     static final DeferredRegister<BlockEntityType<?>> ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, ID);
 
+    static final DeferredRegister<EntityType<?>> MOBS = DeferredRegister.create(Registries.ENTITY_TYPE, ID);
+
+    private static <T extends Mob> DeferredHolder<EntityType<?>, EntityType<T>> mob(String name, EntityType.EntityFactory<T> factory) {
+        return MOBS.register(name, id -> EntityType.Builder.of(factory, MobCategory.CREATURE)
+            .sized(0.5F, 0.75F)
+            .clientTrackingRange(10)
+            .build(ResourceKey.create(Registries.ENTITY_TYPE, id)));
+    }
+
     static final DeferredBlock<Ticking> BARE = BLOCKS.registerBlock("bare", p -> new Ticking(p, false));
     static final DeferredBlock<Ticking> CHEST = BLOCKS.registerBlock("chest", p -> new Ticking(p, true));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Bare>> BARE_BE =
             ENTITIES.register("bare", () -> new BlockEntityType<>(Bare::new, Set.of(BARE.get())));
     static final DeferredHolder<BlockEntityType<?>, BlockEntityType<Chest>> CHEST_BE =
             ENTITIES.register("chest", () -> new BlockEntityType<>(Chest::new, Set.of(CHEST.get())));
+
+    /** 规格 compat-bridge-hooks 里每刻回调的方法一个都没重写。 */
+    static final DeferredHolder<EntityType<?>, EntityType<Plain>> PLAIN = mob("plain", Plain::new);
+    /** 都重写了，里面只调 super。 */
+    static final DeferredHolder<EntityType<?>, EntityType<Hollow>> HOLLOW = mob("hollow", Hollow::new);
 
     static long count;
 
@@ -49,6 +73,11 @@ public class BenchMod {
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
+        MOBS.register(bus);
+        bus.addListener((EntityAttributeCreationEvent e) -> {
+            e.put(PLAIN.get(), Animal.createAnimalAttributes().build());
+            e.put(HOLLOW.get(), Animal.createAnimalAttributes().build());
+        });
         NeoForge.EVENT_BUS.addListener((PlayerTickEvent.Post e) -> count++);
     }
 
@@ -121,6 +150,51 @@ public class BenchMod {
         @Override
         public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
             return (l, pos, s, be) -> count++;
+        }
+    }
+
+    static class Plain extends Animal {
+        Plain(EntityType<? extends Animal> type, Level level) {
+            super(type, level);
+        }
+
+        @Override
+        protected void registerGoals() {
+            this.goalSelector.addGoal(1, new PanicGoal(this, 1.25));
+        }
+
+        @Override
+        public boolean isFood(ItemStack stack) {
+            return false;
+        }
+
+        @Override
+        public AgeableMob getBreedOffspring(ServerLevel level, AgeableMob partner) {
+            return null;
+        }
+    }
+
+    static class Hollow extends Plain {
+        Hollow(EntityType<Hollow> type, Level level) {
+            super(type, level);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            count++;
+        }
+
+        @Override
+        protected void customServerAiStep(ServerLevel level) {
+            super.customServerAiStep(level);
+            count++;
+        }
+
+        @Override
+        public void travel(Vec3 input) {
+            super.travel(input);
+            count++;
         }
     }
 }

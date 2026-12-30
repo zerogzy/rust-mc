@@ -1311,6 +1311,8 @@ pub enum Why {
     Egg,
     /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
     Summoned,
+    /// `/summon`（`COMMAND`）。
+    Command,
     /// 挨打的僵尸叫来的（`REINFORCEMENT`）。
     Reinforcement,
     /// 骑着、被骑着一起来的（`JOCKEY`）。

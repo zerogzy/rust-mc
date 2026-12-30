@@ -10,7 +10,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
+pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install, installed};
 /// 流体表（mod-fluids design.md D1、D2）。
 mod fluids;
 pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};
@@ -54,6 +54,8 @@ pub mod flag {
     pub const PASSABLE: u32 = 131072;
     /// 带 tintindex 的面跟着群系的草色（[`super::BlockProps::grass_tint`]）。
     pub const GRASS_TINT: u32 = 262144;
+    /// 有模组按方块登记了"身子在里面"的回调（`sim::entity_inside`）；按标签登记的不带。
+    pub const INSIDE: u32 = 524288;
 }
 
 /// 流体状态的各个位（State::fluid）：低 4 位是量 1..8。
