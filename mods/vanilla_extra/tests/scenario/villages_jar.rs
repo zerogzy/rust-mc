@@ -45,6 +45,12 @@ static WITH: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
     build(&installed())
 });
 
+/// 只用来执行 `/place template` 的那一份：没放的方块记在生成器上，和 [`WITH`] 分开，不碍着数它的测试。
+static PLACE: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
+    setup();
+    build(&installed())
+});
+
 /// 八个线程分着算，结果的次序同 `list`。
 fn spread<T: Sync, R: Send>(list: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let f = &f;
@@ -189,7 +195,7 @@ fn template_villagers() {
     for (name, profession, age, yaw) in [("unemployed", "none", 0, 48.821_632), ("nitwit", "nitwit", 0, 48.821_632), ("baby", "none", -21359, 0.0f32)] {
         // (镜像, 转几个 90°, 朝向)
         for (mirror, turn, want) in [(0, 0, yaw), (0, 1, yaw + 90.0), (1, 0, 180.0 - yaw), (2, 0, -yaw)] {
-            let placed = WITH.generator().place_template(&format!("minecraft:village/plains/villagers/{name}"), at, mirror, turn, 1.0, 0).expect("有这个模板");
+            let placed = PLACE.generator().place_template(&format!("minecraft:village/plains/villagers/{name}"), at, mirror, turn, 1.0, 0).expect("有这个模板");
             assert_eq!(placed.mobs.len(), 1, "前提：{name} 里有一个村民");
             assert!(!placed.mobs[0].finalize, "`/place template` 的不做 finalizeSpawn");
             for finalize in [false, true] {
@@ -209,7 +215,7 @@ fn template_villagers() {
 
 /// 官方模板 `id` 里的头一只，不转不翻，照 `finalize` 往一个空世界里放 `n` 次。
 fn many(id: &str, finalize: bool, n: usize) -> (CommandGame, world::generator::Mob) {
-    let placed = WITH.generator().place_template(id, [40, 70, 40], 0, 0, 1.0, 0).expect("有这个模板");
+    let placed = PLACE.generator().place_template(id, [40, 70, 40], 0, 0, 1.0, 0).expect("有这个模板");
     let m = world::generator::Mob { finalize, ..placed.mobs[0].clone() };
     let mut g = CommandGame::new();
     for _ in 0..n {
