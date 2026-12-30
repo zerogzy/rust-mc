@@ -63,6 +63,7 @@ impl Shop {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
         let at = r.settle(&mut server);
         let kind = Kind::named("minecraft:villager").expect("前提：有村民");
