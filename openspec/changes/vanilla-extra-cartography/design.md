@@ -36,7 +36,7 @@
 
 ### D4 界面
 
-照 `CartographyTableScreen`：标题往上 2；中间按放了什么画四种样子（放大、复制两张、锁、原样），放大不了、已经锁住的画叉。地图的画面用 `GuiGraphics::map`，原版的缩放是 0.226、0.34、0.45（128 像素的图），`size` 取整后的差别小于一个像素。锁没锁、比例由 `MapData` 给界面看，不另外发数据。画之前客户端把每个原料格里地图的图（`Arc`）连同原料一起给 `MenuPainter::see_block`，界面留着画。
+照 `CartographyTableScreen`：标题往上 2；中间按放了什么画四种样子（放大、复制两张、锁、原样），放大不了、已经锁住的画叉。地图的画面用新加的 `GuiGraphics::framed_map`（照 `GuiGraphicsExtractor.map`：画旗帜这些展示框里也画的标记和名字，不画玩家的箭头），外面用 `pose` 挪、缩放 0.226、0.34、0.45。现有的 `GuiGraphics::map` 相反，只画玩家的箭头，是 Curios 的小地图用的，不动。锁没锁、比例由 `MapData` 给界面看，不另外发数据。画之前客户端把每个原料格里地图的图（`Arc`）连同原料一起给 `MenuPainter::see_block`，界面留着画。
 
 ### D5 声音
 
