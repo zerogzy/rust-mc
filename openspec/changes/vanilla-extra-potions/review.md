@@ -140,5 +140,5 @@
 | 1 | 手里的药水原地换成另一种时停下重喝；原版 `updatingUsingItem` 只比 `isSameItem`，接着喝，喝下的是现在这瓶。联机换手还会多喝一个来回 | 采纳。去掉比组件，测试改成照原版 |
 | 2 | 去掉 `Controller` 里那次 `sending` 调用，没有测试会失败 | 采纳。测试改走 `Controller::remote_menus` |
 | 3 | 模组当场要发消息时绕过了 `sending` | 采纳。`sending` 挪进大家都走的 `camera::send_actions` |
-| 4 | 换手不放下望远镜 | 采纳。`stop_eating` 一起停，测试 `swapping_hands_lowers_the_spyglass` |
+| 4 | 换手不放下望远镜 | 采纳。`stop_eating` 一起停，测试 `swapping_hands_lowers_the_binocular` |
 | 5～9 | 溢出的治疗怎么死、生物那一支没测试、桥里的名字、地狱疣在自然方块页 | 记进 debt.md |
