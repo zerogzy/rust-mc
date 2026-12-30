@@ -2,7 +2,7 @@
 
 ### Requirement: 探险地图的物品
 
-装了 `vanilla_extra` 时 SHALL 有 26.3 的 16 种探险地图：`abandoned_camp_map`、`buried_ancient_city_map`、`buried_mineshaft_map`、`buried_treasure_map`、`buried_trial_chambers_map`、`desert_pyramid_map`、`desert_village_map`、`jungle_pyramid_map`、`ocean_monument_map`、`plains_village_map`、`savanna_village_map`、`snowy_village_map`、`swamp_hut_map`、`taiga_village_map`、`warm_ocean_ruins_map`、`woodland_mansion_map`。它们 SHALL 和已填地图一样：叠 64 个、拿在手里展开并接着画、挂进展示框画出来、提示框写编号。制图台 SHALL 能复制、锁住它们，SHALL NOT 能放大。
+装了 `vanilla_extra` 时 SHALL 有 26.3 的 16 种探险地图：`abandoned_camp_map`、`buried_ancient_city_map`、`buried_mineshaft_map`、`buried_treasure_map`、`buried_trial_chambers_map`、`desert_pyramid_map`、`desert_village_map`、`jungle_pyramid_map`、`ocean_monument_map`、`plains_village_map`、`savanna_village_map`、`snowy_village_map`、`swamp_hut_map`、`taiga_village_map`、`warm_ocean_ruins_map`、`woodland_mansion_map`。它们 SHALL 和已填地图一样：叠 64 个、拿在手里展开并接着画、挂进展示框画出来、提示框写编号。制图台 SHALL 能复制、锁住它们，工作台 SHALL 能用空地图复制它们（物品标签 `clonable_maps`），两处都 SHALL NOT 能放大。
 
 #### Scenario: 拿在手里
 
@@ -18,6 +18,11 @@
 
 - **WHEN** 在制图台分别给它加纸、玻璃板、空地图
 - **THEN** 加纸没有结果；加玻璃板得到锁住的同一种物品；加空地图得到两张同编号的
+
+#### Scenario: 工作台
+
+- **WHEN** 在工作台把它和两张空地图放在一起，再把它放在中间、周围放 8 张纸
+- **THEN** 前一次得到三张同编号的，后一次没有结果
 
 #### Scenario: 没装模组
 
@@ -50,7 +55,7 @@
 #### Scenario: 连着两次
 
 - **WHEN** 在同一个位置连着处理两张，`skip_existing_chunks` 是真
-- **THEN** 两张指着不同的村庄，第二座不比第一座近
+- **THEN** 两张指着不同的村庄，第二座是 `findNearestMapStructure` 跳过第一座以后找到的那座，不在更靠里的圈上（同一圈里先碰到先算，第二座的直线距离可以更近）
 
 #### Scenario: 就在村庄里
 
@@ -69,7 +74,7 @@
 
 ### Requirement: 水陆的轮廓
 
-新的探险地图 SHALL 先按海平面的群系画好水陆轮廓（`MapItem.renderBiomePreviewMap`）：水里是一条隔一条的橙色横线，岸边是棕色，陆地里面空着，最外一圈不画。拿着它走到的地方 SHALL 照常画成真正的地形。
+新的探险地图 SHALL 先按海平面的群系画好水陆轮廓（`MapItem.renderBiomePreviewMap`）：水里是一条隔一条的橙色横线，挨着岸的水是整片橙色，挨着水的陆地是棕色，再往里的陆地空着，最外一圈不画。拿着它走到的地方 SHALL 照常画成真正的地形。
 
 #### Scenario: 和原版的算法一样
 
