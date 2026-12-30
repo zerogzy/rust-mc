@@ -35,8 +35,12 @@ pub trait InsideEntity {
     fn bounding_box(&self) -> Aabb;
     /// 小心地踩（`isSteppingCarefully`）：玩家潜行着；生物总不是。
     fn is_stepping_carefully(&self) -> bool;
-    /// 受一次这种伤害（`Entity.hurt(source, amount)`）。
-    fn hurt(&mut self, cause: Cause, amount: f32);
+    /// 创造模式正飞着的玩家（`isCreative() && getAbilities().flying`）。
+    fn is_creative_flying(&self) -> bool {
+        false
+    }
+    /// 受一次这种伤害，返回伤没伤着（`Entity.hurtServer(level, source, amount)`）。
+    fn hurt(&mut self, cause: Cause, amount: f32) -> bool;
 }
 
 /// 回调的参数。
@@ -197,8 +201,11 @@ impl<W: Blocks> InsideEntity for PlayerInside<'_, W> {
     fn is_stepping_carefully(&self) -> bool {
         self.p.keys.shift
     }
-    fn hurt(&mut self, cause: Cause, amount: f32) {
-        self.p.harm(self.w, cause, amount);
+    fn is_creative_flying(&self) -> bool {
+        self.p.flying && self.p.mode == crate::player::GameMode::Creative
+    }
+    fn hurt(&mut self, cause: Cause, amount: f32) -> bool {
+        self.p.harm(self.w, cause, amount)
     }
 }
 
@@ -246,8 +253,11 @@ impl InsideEntity for MobInside<'_> {
     fn is_stepping_carefully(&self) -> bool {
         false
     }
-    fn hurt(&mut self, cause: Cause, amount: f32) {
+    fn hurt(&mut self, cause: Cause, amount: f32) -> bool {
+        // 真的受了的都会重新开始无敌时间，伤害改成 0 的也一样
+        let (health, invul) = (self.m.health, self.m.invul);
         self.mobs.wound(self.v, self.m, cause, amount);
+        self.m.health < health || self.m.invul > invul
     }
 }
 

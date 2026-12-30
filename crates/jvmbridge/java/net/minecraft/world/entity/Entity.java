@@ -455,8 +455,9 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
 
     /** 踩着、碰着方块时按来源的种类算；别的时候伤害的种类引擎还分不了，都算魔法伤害。 */
     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
-        if (this.rmcTouching() && Native.hurtTouching(source.getMsgId(), damage)) {
-            return true;
+        int hit = this.rmcTouching() ? Native.hurtTouching(source.getMsgId(), damage) : -1;
+        if (hit >= 0) {
+            return hit != 0;
         }
         if (!this.player("Entity.hurt")) {
             return false;

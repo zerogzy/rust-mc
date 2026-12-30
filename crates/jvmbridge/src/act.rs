@@ -34,7 +34,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("spawnMob", "(Ljava/lang/String;III)V", spawn_mob as *mut c_void),
         method("removeMob", "(I)V", remove_mob as *mut c_void),
         method("playerNums", "(I)[D", player_nums as *mut c_void),
-        method("hurtTouching", "(Ljava/lang/String;F)Z", hurt_touching as *mut c_void),
+        method("hurtTouching", "(Ljava/lang/String;F)I", hurt_touching as *mut c_void),
         method("motionTouching", "()[D", motion_touching as *mut c_void),
         method("setMotionTouching", "(DDD)Z", set_motion_touching as *mut c_void),
         method("typeTouching", "()Ljava/lang/String;", type_touching as *mut c_void),
@@ -244,14 +244,14 @@ fn cause(id: &str) -> Cause {
     PLAIN.into_iter().find(|c| c.id() == id).unwrap_or(Generic)
 }
 
-/// `Entity.hurt`：踩着、碰着方块的实体受一次伤。原版只在服务端扣血。返回是不是在这种回调里。
-extern "system" fn hurt_touching<'a>(mut env: Env<'a>, _: Class<'a>, source: JString<'a>, amount: jfloat) -> jboolean {
+/// `Entity.hurt`：踩着、碰着方块的实体受一次伤。原版只在服务端扣血。返回伤没伤着，不在这种回调里是 -1。
+extern "system" fn hurt_touching<'a>(mut env: Env<'a>, _: Class<'a>, source: JString<'a>, amount: jfloat) -> jint {
     guard(&mut env, |env| {
         let c = cause(&text(env, &source)?);
         // 同引擎受伤事件里的 `sane`：不是有限数的当最大
         let amount = if amount.is_finite() { amount.max(0.0) } else { f32::MAX };
         let client = people::client_side();
-        Ok(touching(|e| if !client { e.hurt(c, amount) })?.is_some() as jboolean)
+        Ok(touching(|e| !client && e.hurt(c, amount))?.map_or(-1, jint::from))
     })
 }
 

@@ -287,7 +287,7 @@ public final class Native {
 
     // ---- 踩着、碰着方块的实体（openspec 变更 bridge-hooks，design.md D2） ----
     /** 受一次伤，source 是 DamageType 的 msgId；不在 stepOn、entityInside 里时返回 false、什么都不做。 */
-    public static native boolean hurtTouching(String source, float amount);
+    public static native int hurtTouching(String source, float amount);
 
     /** 速度；不在这种回调里是 null。 */
     public static native double[] motionTouching();
