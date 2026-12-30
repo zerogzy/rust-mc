@@ -6,8 +6,8 @@
 
 ## 1. 合成（tipped-arrows / 合成药箭）
 
-- [ ] 1.1 子代理照规格写场景测试 `mods/vanilla_extra/tests/scenario/tipped_arrows.rs`。验证：能编译，因为没有实现而失败。
-- [ ] 1.2 实现 D4。单元测试：摆法、写坏的配方跳过并警告。验证：CI 通过，提交。
+- [x] 1.1 子代理照规格写场景测试 `mods/vanilla_extra/tests/scenario/tipped_arrows.rs`。验证：能编译，因为没有实现而失败。
+- [x] 1.2 实现 D4。单元测试：摆法、写坏的配方跳过并警告。验证：CI 通过，提交。
 
 ## 2. 射、射中、捡（tipped-arrows / 药箭射中，player-bow）
 
