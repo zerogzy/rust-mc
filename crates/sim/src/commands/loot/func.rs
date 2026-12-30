@@ -354,7 +354,7 @@ impl P<'_> {
             "set_enchantments" => {
                 let one = |(k, t): (&String, &Tag)| {
                     let id = crate::commands::full_id(k);
-                    if !components::is_enchantment(&id) {
+                    if !self.book.knows_enchantment(&id) {
                         return Err(format!("Failed to get element {id}"));
                     }
                     Ok((id, self.int(t)?))
@@ -387,7 +387,7 @@ impl P<'_> {
                         return unknown("data_component_type", &id);
                     }
                     if !k.starts_with('!') {
-                        components::check(&id, t.clone())?;
+                        self.book.check(&id, t.clone())?;
                     }
                 }
                 let patch = item_nbt::patch(c);
@@ -634,10 +634,19 @@ impl P<'_> {
                     i
                 })
             }
-            "set_potion" => put("minecraft:potion_contents", Compound::new(), vec![("potion", Some(Tag::String(id(need(c, "id")?)?)))]),
+            "set_potion" => {
+                let id = id(need(c, "id")?)?;
+                if crate::alchemy::any() && crate::alchemy::Potion::parse(&id).is_none() {
+                    return Err(format!("Failed to get element {id}"));
+                }
+                put("minecraft:potion_contents", Compound::new(), vec![("potion", Some(Tag::String(id)))])
+            }
             "set_random_potion" => {
-                // 没写就从全部里抽；内容取舍去掉了药水，注册表里没有
-                let options = self.options(c, "potion")?.unwrap_or_default();
+                // 没写就从登记过的全部里抽；没有模组登记药水时是空的，什么都不做
+                let options = match self.options(c, "potion")? {
+                    Some(l) => l,
+                    None => crate::alchemy::all().map(|p| p.get().id.as_str().to_string()).collect(),
+                };
                 Arc::new(move |e, mut i| {
                     if !options.is_empty() {
                         let id = options[e.rng.next_int_bounded(options.len() as i32) as usize].clone();

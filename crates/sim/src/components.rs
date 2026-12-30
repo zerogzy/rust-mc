@@ -3,13 +3,14 @@
 //! [`Stack`](crate::item::Stack) 里只放补丁的编号（`comps`，0 = 没有）。同样的补丁只有一个编号，比编号就是比内容；
 //! 补丁不释放。耐久和名字的纯文字不在补丁里，在 `Stack` 自己的字段里。组件名都是全名（`minecraft:lore`）。
 
+use crate::alchemy::PotionContents;
 use crate::commands::nbt::{Compound, Tag};
 use crate::item::{Stack, title_id, title_text};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
-use std::sync::{LazyLock, RwLock};
-use world::blocks::reg;
+use std::sync::{LazyLock, OnceLock, RwLock};
+use world::blocks::{Rarity, reg};
 
 /// `DataComponentPatch`：组件 → 值，`None` = 去掉默认的。
 pub type Patch = BTreeMap<String, Option<Tag>>;
@@ -21,6 +22,8 @@ struct Entry {
     /// 外层 `None` = 照默认；里层 `None` = 去掉了。
     max_damage: Option<Option<u16>>,
     unbreakable: bool,
+    /// 读好的药水内容，第一次问时读。
+    potion: OnceLock<PotionContents>,
 }
 
 #[derive(Default)]
@@ -53,6 +56,7 @@ pub fn patch_id(patch: Patch) -> u32 {
         max_stack: int("minecraft:max_stack_size").map(|v| v.map_or(1, |v| v.clamp(1, 99) as u8)),
         max_damage: int("minecraft:max_damage").map(|v| v.map(|v| v.clamp(1, u16::MAX as i64) as u16)),
         unbreakable: matches!(patch.get("minecraft:unbreakable"), Some(Some(_))),
+        potion: OnceLock::new(),
         patch,
     };
     t.list.push(Box::leak(Box::new(entry)));
@@ -72,20 +76,56 @@ pub fn patch(id: u32) -> &'static Patch {
     entry(id).map_or(&NONE, |e| &e.patch)
 }
 
+/// 补丁里的药水内容，读过一次就记住：外层 `None` = 补丁没写，照默认；里层 `None` = 去掉了。
+pub(crate) fn potion(id: u32) -> Option<Option<&'static PotionContents>> {
+    let e = entry(id)?;
+    let own = e.patch.get(crate::alchemy::POTION_CONTENTS)?;
+    Some(own.as_ref().map(|t| e.potion.get_or_init(|| PotionContents::read(t))))
+}
+
 /// 补丁写进存档的样子（`DataComponentPatch.CODEC` 的 SNBT）；没有补丁是空的。
 pub fn save(id: u32) -> String {
-    if id == 0 { String::new() } else { Tag::Compound(crate::commands::item_nbt::write_patch(patch(id))).to_string() }
+    if id == 0 { String::new() } else { write_text(patch(id)) }
+}
+
+fn write_text(p: &Patch) -> String {
+    Tag::Compound(crate::commands::item_nbt::write_patch(p)).to_string()
 }
 
 /// 存档里的样子 → 编号；读不懂的当没有。
 pub fn load(s: &str) -> u32 {
-    parse(s).map_or(0, |(p, _)| patch_id(p))
+    match parse(s) {
+        Some((p, true)) => patch_id(p),
+        p => {
+            if !s.is_empty() {
+                world::log::warn(format!("物品的组件有读不懂的，扔掉了：{}", s.chars().take(300).collect::<String>()));
+            }
+            p.map_or(0, |(p, _)| patch_id(p))
+        }
+    }
 }
 
-/// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉。
-pub fn try_load(s: &str) -> Option<u32> {
+/// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉；统一写法（[`save`]）超过 `max` 个 UTF-16 单位的也不收：
+/// 药水的效果短的写成长的，会长几倍，收下就发不出去了。不收的不占编号。
+pub fn try_load(s: &str, max: usize) -> Option<u32> {
+    accept(s, max).map(patch_id)
+}
+
+/// [`try_load`] 收不收，不登记。
+pub fn readable(s: &str, max: usize) -> bool {
+    accept(s, max).is_some()
+}
+
+fn accept(s: &str, max: usize) -> Option<Patch> {
     let (p, whole) = parse(s)?;
-    whole.then(|| patch_id(p))
+    let fits = s.len() <= max / 16 || write_text(&p).encode_utf16().count() <= max;
+    (whole && fits).then_some(p)
+}
+
+/// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_registered(s: &str) -> bool {
+    let p = parse(s).expect("补丁写得不对").0;
+    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.iter().any(|e| e.patch == p)
 }
 
 /// 补丁，和是不是每一个组件都读懂了。
@@ -177,8 +217,8 @@ pub fn is_predicate(id: &str) -> bool {
     known(&VANILLA.predicates, id)
 }
 
-/// 原版的附魔（全名）。引擎没有附魔，这里只认名字。
-pub fn is_enchantment(id: &str) -> bool {
+/// 原版的附魔（全名）。只认名字，不管登没登记；数据包里的看 `TagBook::knows_enchantment`。
+pub fn is_vanilla_enchantment(id: &str) -> bool {
     known(&VANILLA.enchantments, id)
 }
 
@@ -277,15 +317,27 @@ pub fn show(t: &Tag, tr: &dyn Fn(&str, &[String]) -> String) -> (String, Option<
 /// 同 [`name`]，不翻译。
 pub fn name_text(s: &Stack) -> Option<crate::text::Text> {
     use crate::text::Text;
+    let by_item = || crate::item_behavior::name(s).map(Text::key);
     if s.title == 0 && s.comps == 0 {
-        return None;
+        return by_item();
     }
     if let Some(t) = custom_name(s) {
         return Some(Text::of_tag(&t));
     }
     let own = patch(s.comps);
     let title = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?));
-    title.map(Text::from).or_else(|| own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, Text::of_tag)))
+    title.map(Text::from).or_else(by_item).or_else(|| own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, Text::of_tag)))
+}
+
+/// 去掉玩家起的名字的样子，别的不变（铁砧比「改没改名」用）。
+pub fn unnamed(s: &Stack) -> Stack {
+    let mut s = Stack { title: 0, ..*s };
+    if patch(s.comps).contains_key("minecraft:custom_name") {
+        let mut p = patch(s.comps).clone();
+        p.remove("minecraft:custom_name");
+        s.comps = patch_id(p);
+    }
+    s
 }
 
 /// 书名；`title` 可以是文字，也可以是 {raw: 文字}。
@@ -294,7 +346,7 @@ fn book_title(book: &Tag) -> Option<&str> {
     title.as_str().or_else(|| title.as_compound()?.get("raw")?.as_str()).filter(|t| !t.trim().is_empty())
 }
 
-/// 组件给的名字（`getHoverName`）：起的名字、书名、改过的 `item_name`；都没有是 None，用物品本来的名字。
+/// 内容给的名字（`getHoverName`）：起的名字、书名、物品按内容起的、改过的 `item_name`；都没有是 None，用物品本来的名字。
 pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String, Option<u32>)> {
     if let Some(t) = custom_name(s) {
         return Some(show(&t, tr));
@@ -302,6 +354,10 @@ pub fn name(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String
     let own = patch(s.comps);
     if let Some(t) = own.get("minecraft:written_book_content").and_then(|t| book_title(t.as_ref()?)) {
         return Some((t.to_string(), None));
+    }
+    // 药水按内容起名，不看 item_name（PotionItem.getName）
+    if let Some(key) = crate::item_behavior::name(s) {
+        return Some((tr(&key, &[]), None));
     }
     own.get("minecraft:item_name").map(|t| t.as_ref().map_or_else(Default::default, |t| show(t, tr)))
 }
@@ -356,7 +412,28 @@ pub fn of_stack(s: &Stack) -> Patch {
     p
 }
 
-/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`unbreakable`）：(字, 颜色, 斜不斜)。
+/// `ItemStack.getRarity`：附了魔的，普通、少见变稀有，稀有变史诗；附魔书存着的不算。
+pub fn rarity(s: &Stack) -> Rarity {
+    const KEY: &str = "minecraft:rarity";
+    let own = reg().item_of(s.id).map_or(Rarity::Common, |i| i.rarity);
+    let base = if own != Rarity::Common && !patch(s.comps).contains_key(KEY) {
+        own
+    } else {
+        match get(s, KEY).as_ref().and_then(Tag::as_str) {
+            Some("uncommon") => Rarity::Uncommon,
+            Some("rare") => Rarity::Rare,
+            Some("epic") => Rarity::Epic,
+            _ => Rarity::Common,
+        }
+    };
+    match base {
+        _ if crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS).is_empty() => base,
+        Rarity::Common | Rarity::Uncommon => Rarity::Rare,
+        Rarity::Rare | Rarity::Epic => Rarity::Epic,
+    }
+}
+
+/// 提示框里 `lore`、`unbreakable` 那几行（`ItemStack.addDetailsToTooltip`）：(字, 颜色, 斜不斜)。附魔的在 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
     if s.comps == 0 {
@@ -391,7 +468,22 @@ pub fn equal(a: &Tag, b: &Tag) -> bool {
 // ---------------- 检查写法 ----------------
 
 /// 查组件的值，返回统一了写法的值（design.md D3：只查起作用的和战利品表要看的，别的原样收下）。
+/// 附魔只认原版的；命令和数据包里写的用 `TagBook::check`，这个世界的数据包里的也认。
 pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
+    check_with(key, v, &is_vanilla_enchantment)
+}
+
+/// 同 [`check`]，查存档里的、NBT 里的、网络上来的：不认得的附魔也留着，只要名字合格。这时候数据包可能还没读，扔掉就再也没有了。
+pub(crate) fn check_kept(key: &str, v: Tag) -> Result<Tag, String> {
+    check_with(key, v, &|id| is_name(id))
+}
+
+/// 是不是合格的完整 id，不登记这个名字：登记了的永远不释放，客户端可以一直发新的。长度照原版网络上的 id（`Identifier.STREAM_CODEC`）。
+fn is_name(id: &str) -> bool {
+    id.len() <= 32767 && id.split_once(':').is_some_and(|(ns, path)| world::id::valid_namespace(ns) && world::id::valid_path(path))
+}
+
+pub(crate) fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) -> Result<Tag, String> {
     let int = |lo: i64, hi: i64| {
         let n = v.as_f64().ok_or_else(|| format!("Not a number: {v}"))? as i64;
         if (lo..=hi).contains(&n) { Ok(Tag::Int(n as i32)) } else { Err(format!("Value must be within range [{lo};{hi}]: {n}")) }
@@ -420,7 +512,7 @@ pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
             let mut out = Compound::new();
             for (k, l) in v.as_compound().ok_or_else(|| format!("Not a map: {v}"))? {
                 let id = crate::commands::full_id(k);
-                if !is_enchantment(&id) {
+                if !enchantment(&id) {
                     return Err(format!("Failed to get element {id}"));
                 }
                 let l = l.as_f64().ok_or_else(|| format!("Not a number: {l}"))? as i64;
@@ -431,6 +523,12 @@ pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
             }
             Ok(Tag::Compound(out))
         }
+        "minecraft:potion_contents" => crate::alchemy::check(v),
+        // `Enchantable`：正整数
+        "minecraft:enchantable" => match v.as_compound().and_then(|c| c.get("value")).and_then(Tag::as_f64) {
+            Some(n) if n >= 1.0 => Ok(v),
+            _ => Err(format!("Not a map with a positive value: {v}")),
+        },
         "minecraft:container" => match &v {
             Tag::List(l) if l.iter().all(|t| t.as_compound().is_some_and(|c| c.contains_key("slot") && c.get("item").is_some_and(|i| i.as_compound().is_some()))) => Ok(v),
             _ => Err(format!("Not a list of slots: {v}")),
@@ -518,6 +616,40 @@ mod tests {
     }
 
     #[test]
+    fn saved_enchantments_survive_without_their_pack() {
+        let text = r#"{"minecraft:enchantments":{"rmc_nopack:zap":2,"minecraft:sharpness":5}}"#;
+        let id = try_load(text, usize::MAX).expect("每一个组件都读懂了");
+        assert_eq!(try_load(&save(id), usize::MAX), Some(id), "再存一次还是它");
+        let have = patch(id)["minecraft:enchantments"].clone().unwrap();
+        assert_eq!(have, Tag::Compound(Compound::from([("rmc_nopack:zap".into(), Tag::Int(2)), ("minecraft:sharpness".into(), Tag::Int(5))])));
+        // 对照：名字不合格的不要，命令里写的照旧要认得
+        assert!(try_load(r#"{"minecraft:enchantments":{"Bad Name":2}}"#, usize::MAX).is_none());
+        assert!(check("minecraft:enchantments", have.clone()).is_err());
+        assert!(check_with("minecraft:enchantments", have, &|id| id == "rmc_nopack:zap" || is_vanilla_enchantment(id)).is_ok());
+    }
+
+    #[test]
+    fn dropped_components_are_logged() {
+        let log = world::log::Capture::start();
+        load(r#"{"minecraft:max_stack_size":16,"minecraft:custom_data":{rmc_log:"good"}}"#);
+        assert!(!log.has("rmc_log"), "读得懂的不写");
+        let id = load(r#"{"minecraft:enchantments":{"minecraft:sharpness":0},"minecraft:custom_data":{rmc_log:"bad"}}"#);
+        assert!(log.has("rmc_log"));
+        assert_eq!(patch(id).keys().collect::<Vec<_>>(), ["minecraft:custom_data"], "别的留着");
+    }
+
+    #[test]
+    fn long_or_new_enchantment_names_are_not_interned() {
+        let one = |id: &str| try_load(&format!(r#"{{"minecraft:enchantments":{{"{id}":1}}}}"#), usize::MAX);
+        assert!(one("rmc_never_seen:zap").is_some());
+        assert_eq!(world::Identifier::get("rmc_never_seen:zap"), None, "不登记");
+        // 命名空间超过 65535 个字的，登记的时候会崩
+        for n in [32767, 70_000] {
+            assert_eq!(one(&format!("{}:x", "a".repeat(n))), None, "{n}");
+        }
+    }
+
+    #[test]
     fn checks_values() {
         assert_eq!(check("minecraft:max_stack_size", Tag::Byte(16)), Ok(Tag::Int(16)));
         for (k, v) in [
@@ -527,6 +659,9 @@ mod tests {
             ("unbreakable", Tag::Int(1)),
             ("lore", Tag::String("a".into())),
             ("custom_data", Tag::Int(1)),
+            ("enchantable", Tag::Int(5)),
+            ("enchantable", Tag::Compound(Compound::from([("value".into(), Tag::Int(0))]))),
+            ("enchantable", Tag::Compound(Compound::from([("value".into(), Tag::Int(-8))]))),
             ("enchantments", Tag::Compound(Compound::from([("nosuch".into(), Tag::Int(1))]))),
             ("enchantments", Tag::Compound(Compound::from([("sharpness".into(), Tag::Int(0))]))),
         ] {

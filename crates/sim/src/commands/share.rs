@@ -193,7 +193,7 @@ fn shared(ty: &Ty) -> SharedArg {
             loot::Kind::Modifier => "loot_modifier",
             _ => "loot_table",
         }),
-        Ty::Enchantment => of("resource", "enchantment"),
+        Ty::Enchantment => of("resource", "enchantment").asking(),
         Ty::Attribute => of("resource", "attribute"),
         Ty::DamageType => of("resource", "damage_type").asking(),
         Ty::SwingAnimation => plain("swing_animation"),
