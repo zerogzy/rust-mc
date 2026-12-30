@@ -817,6 +817,76 @@ fn 生存模式冒充创造() {
     assert_eq!(alice.c.replica.inventory.inv.carried, None);
 }
 
+/// 界面画 5 帧，返回这中间要发的名字；发出去，等服务端办完。
+fn names(alice: &mut Guest, server: &mut DedicatedServer, sc: &mut crate::gui::screen::Screen, gui: &mut crate::gui::Gui) -> Vec<String> {
+    let mut sent = Vec::new();
+    for _ in 0..5 {
+        sc.update(gui, &mut ::game::menu::Port::new(&mut alice.c.game, &mut alice.w));
+        let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
+        sc.draw(gui, &mut cv, &alice.c.game, &mut |_, _, _, _, _| {});
+        let out = alice.c.game.hands_on.outbox.as_ref().expect("前提：连着别的服务器");
+        sent.extend(out.iter().filter_map(|a| if let Action::RenameItem { name } = a { Some(name.clone()) } else { None }));
+        alice.act([]);
+    }
+    alice.fence(server);
+    sent
+}
+
+/// 连着别的服务器给东西起名：名字变了才发一次，改回去也发（`AnvilScreen.onNameChanged`、`CrateScreen` 的名字框）。
+#[test]
+fn 起名只在变了时发() {
+    use crate::gui::screen::Screen;
+    let dir = TempDir::thick("gamemode=survival");
+    let mut server = start(&dir);
+    let mut alice = Guest::enter(&mut server, "Alice", ALICE);
+    let mut gui = crate::gui::Gui::new(None, None, "zh_cn");
+    gui.size = (640.0, 360.0);
+    let screen = |alice: &Guest| {
+        let m = &alice.c.replica.inventory.menu;
+        Screen::try_block(m.menu.unwrap(), m.state, &alice.c.game.lv, (640.0, 360.0), &Default::default()).expect("有这个界面")
+    };
+
+    let out = server.execute_console(&format!("setblock {} {} {} anvil", AT.x, AT.y, AT.z));
+    assert_eq!(server.block(AT.x, AT.y, AT.z).map(|id| reg().block(id).name), Some("anvil"), "前提：{out:?}");
+    person(&mut server, "Alice", |g| g.inv.items[0] = st("iron_pickaxe", 1));
+    alice.open_box(&mut server, Menu::Anvil(AT));
+    let menu = &alice.c.replica.inventory.menu;
+    let (container_id, slots) = (menu.id, menu.slots.clone());
+    for r in [SlotRef::Inv(0), SlotRef::Craft(0)] {
+        let slot_num = slots.iter().position(|&s| s == r).expect("有这一格") as i16;
+        alice.act([Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::Pickup }]);
+    }
+    alice.wait(&mut server, "镐子放进去了", |_, g| g.c.replica.inventory.inv.craft[0].is_some());
+    alice.act([]);
+    let mut sc = screen(&alice);
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""], "刚放进去：没起名");
+    let plain = sc.field().expect("名字框能打字").text();
+    sc.field().unwrap().insert("甲");
+    let typed = sc.field().unwrap().text();
+    assert_ne!(typed, plain, "前提：打进去了");
+    let there = |server: &mut DedicatedServer| person(server, "Alice", |g| g.menu.name.clone());
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [typed.as_str()], "打了一个字");
+    assert_eq!(there(&mut server), typed);
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""; 0], "没再动");
+    sc.field().unwrap().key(winit::keyboard::KeyCode::Backspace, None, false, false, &mut || None);
+    assert_eq!(sc.field().unwrap().text(), plain, "前提：删掉了");
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""], "改回原来的名字");
+    assert_eq!(there(&mut server), "");
+    alice.act([Action::ContainerClose { container_id }]);
+
+    place(&mut server, NEXT, "crate", filled("crate", &[]));
+    alice.open_box(&mut server, Menu::Device(NEXT));
+    alice.act([]);
+    let mut sc = screen(&alice);
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""; 0], "木箱：没动不发");
+    let (x, y) = (sc.left + 10.0, sc.top + 10.0);
+    sc.mouse_down(&mut gui, &mut ::game::menu::Port::new(&mut alice.c.game, &mut alice.w), x, y, 0, false);
+    sc.field().expect("名字框能打字").insert("乙");
+    let typed = sc.field().unwrap().text();
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [typed.as_str()], "木箱：打了一个字");
+    assert_eq!(sim::item::title_text(entity(&server, NEXT).title), typed);
+}
+
 // ---------------------------------------------------------------- 写坏的消息
 
 /// 直接写字节的客户端：`rmc:ui_act` 登记成原样的字节，服务端照常协商。
