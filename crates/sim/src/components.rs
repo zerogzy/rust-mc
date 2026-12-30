@@ -88,6 +88,12 @@ pub fn try_load(s: &str) -> Option<u32> {
     whole.then(|| patch_id(p))
 }
 
+/// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_registered(s: &str) -> bool {
+    let p = parse(s).expect("补丁写得不对").0;
+    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.iter().any(|e| e.patch == p)
+}
+
 /// 补丁，和是不是每一个组件都读懂了。
 fn parse(s: &str) -> Option<(Patch, bool)> {
     let Ok(Tag::Compound(c)) = crate::commands::snbt::parse(s) else { return None };

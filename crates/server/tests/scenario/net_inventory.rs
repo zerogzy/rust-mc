@@ -747,6 +747,25 @@ fn 不是创造模式() {
     r.stays();
 }
 
+// net-inventory / 点击由服务端结算 / 不是创造模式（物品的组件读都不读：登记了的不释放，能一直发新的把内存占满）
+#[test]
+fn 不是创造模式时不登记组件() {
+    for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {
+        let creative = mode == GameMode::Creative;
+        let mut r = Room::new(mode);
+        let text = format!("{{\"minecraft:custom_data\":{{rmc_slot_{mode:?}:1}}}}");
+        let mut o = protocol::FriendlyByteBuf::new();
+        o.write_utf_max(&text, 1000).unwrap();
+        let name = world::Identifier::parse("rust_mc:patch").unwrap();
+        let sent = ItemStack { components: vec![(name, o.into_vec().into())], ..item("stone", 1) };
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: sent });
+        r.pump();
+        assert_eq!(r.g.inv.items[0].is_some(), creative, "{mode:?}：创造模式的照样放得进");
+        assert_eq!(sim::components::is_registered(&text), creative, "{mode:?}");
+        r.stays();
+    }
+}
+
 // net-inventory / 点击由服务端结算 / 放得太多
 #[test]
 fn 放得太多() {
