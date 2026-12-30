@@ -345,8 +345,8 @@ impl World<'_> {
             World::Edit(c) => c.held().filter(|h| h.0 == offhand).and_then(|h| h.1),
             World::Use(_, u) => u.stack().filter(|_| u.offhand() == offhand),
             World::Finish(f) => f.stack(),
-            World::Event(e) => e.actor.and_then(|a| if offhand { a.offhand } else { a.held }),
-            World::Hold(h) => h.stack,
+            World::Event(e) => e.actor.and_then(|a| if offhand { a.offhand.clone() } else { a.held.clone() }),
+            World::Hold(h) => h.stack.clone(),
             World::Release(r) => r.stack(),
             World::View(_) | World::Place(_) | World::Compare(_) | World::Level(_) | World::Touch(_) | World::Animate(_) => None,
         }

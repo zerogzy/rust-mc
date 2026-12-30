@@ -47,7 +47,7 @@ fn make(r: &mut Remote, server: &mut DedicatedServer, map: i16, with: i16, new: 
     }
     r.wait(server, "客户端看得到结果", |_, r| r.c.game.menu.get(&r.c.game.inv, SlotRef::Result).is_some());
     shift(r, 2);
-    let done = |g: &Game| maps(g).contains(&new) && g.inv.craft[..2] == [None; 2];
+    let done = |g: &Game| maps(g).contains(&new) && g.inv.craft[..2] == [const { None }; 2];
     r.wait(server, &format!("两边都拿到了 {new} 号地图"), |s, r| remote::person(s, |g| done(g)) == Some(true) && maps(&r.c.game).contains(&new));
 }
 
@@ -80,7 +80,7 @@ fn 专用服务器() {
         remote::person(&mut server, |g| {
             g.inv = Default::default();
             let map = |tag| st("filled_map", 1).map(|s| Stack { tag, ..s });
-            g.inv.items[1..5].copy_from_slice(&[map(1), st("paper", 1), map(2), st("glass_pane", 1)]);
+            g.inv.items[1..5].clone_from_slice(&[map(1), st("paper", 1), map(2), st("glass_pane", 1)]);
         })
         .expect("Alice 在服务器的世界里");
         r.wait(&mut server, "看得见制图台，物品栏到了", |_, r| r.block(at.to_array()) == Some(table) && r.c.game.inv.selected == 0 && maps(&r.c.game) == [1, 2]);

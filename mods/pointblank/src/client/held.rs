@@ -2,6 +2,7 @@
 
 use crate::geo::{self, Controller, Loop, Play, Rigged, Stage, State, Transition};
 use glam::Quat;
+use modapi::components::Comps;
 use modapi::{BlockId, DVec3, Mat4, Stack, Vec3};
 use std::sync::Arc;
 
@@ -92,7 +93,7 @@ type Next = Option<(String, Loop, Option<f64>)>;
 
 pub struct Held {
     pub id: BlockId,
-    pub comps: u32,
+    pub comps: Comps,
     pub off: bool,
     pub b: Arc<Build>,
     pub look: Arc<Look>,
@@ -136,7 +137,7 @@ impl Held {
         m.ammo = b.loaded();
         Some(Self {
             id: s.id,
-            comps: s.comps,
+            comps: s.comps.clone(),
             off,
             look,
             m,
@@ -163,7 +164,7 @@ impl Held {
     /// 枪还是那把，装的东西变了。
     pub fn refresh(&mut self, s: &Stack) {
         let mode = self.b.mode.clone();
-        (self.comps, self.b) = (s.comps, stack::build(s));
+        (self.comps, self.b) = (s.comps.clone(), stack::build(s));
         if self.b.mode != mode || self.m.ammo != self.b.loaded() {
             self.m.ammo = self.b.loaded();
         }

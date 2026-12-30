@@ -54,7 +54,7 @@ pub fn put(s: Stack, r: &Rec) -> Stack {
 pub fn edit(s: &mut Stack, f: impl FnOnce(&mut Rec)) {
     let mut r = rec(s);
     f(&mut r);
-    *s = put(*s, &r);
+    *s = put(s.clone(), &r);
 }
 
 // ---------------- 烟火气（FoodState） ----------------
@@ -71,7 +71,7 @@ pub fn set_hot(s: &mut Stack, until: u64) {
 
 /// FoodState.clearExpired：凉了就把热的标记去掉（好和凉的叠在一起）。返回变没变。
 pub fn clear_expired(s: &mut Stack, now: u64) -> bool {
-    if s.comps == 0 {
+    if s.comps.is_empty() {
         return false;
     }
     let r = rec(s);
@@ -88,13 +88,13 @@ pub fn hot_same(now: u64, a: &Stack, b: &Stack) -> bool {
     if (ra.hot > now) != (rb.hot > now) {
         return false;
     }
-    let plain = |s: &Stack, r: Rec| Stack { count: 1, ..put(*s, &Rec { hot: 0, var: Vec::new(), maker: String::new(), ..r }) };
+    let plain = |s: &Stack, r: Rec| Stack { count: 1, ..put(s.clone(), &Rec { hot: 0, var: Vec::new(), maker: String::new(), ..r }) };
     plain(a, ra) == plain(b, rb)
 }
 
 /// FoodState.mergeHot：`source` 往 `target` 上并，都热就按件数平均剩下的热度。返回并了几件。
 pub fn merge_hot(now: u64, target: &mut Stack, source: &mut Slot) -> u8 {
-    let Some(s) = *source else { return 0 };
+    let Some(s) = source.clone() else { return 0 };
     if !hot_same(now, target, &s) {
         return 0;
     }

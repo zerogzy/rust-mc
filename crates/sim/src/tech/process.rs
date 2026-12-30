@@ -202,13 +202,13 @@ impl Edits<'_> {
             // InMachine：产物格放得下、产物罐装得下
             let be = self.lv.entities.get(&m);
             let outs = if k == Mb::ArcFurnace {
-                let input = p.slots.first().and_then(|&s| be.and_then(|b| b.items.get(s as usize).copied().flatten()));
+                let input = p.slots.first().and_then(|&s| be.and_then(|b| b.items.get(s as usize).cloned().flatten()));
                 super::recipe::arc_output(p.r as usize, p.seed, input.as_ref())
             } else {
                 r.out.to_vec()
             };
             for o in &outs {
-                let ok = ctx.out_slots.iter().any(|&s| match be.and_then(|b| b.items.get(s).copied().flatten()) {
+                let ok = ctx.out_slots.iter().any(|&s| match be.and_then(|b| b.items.get(s).cloned().flatten()) {
                     None => true,
                     Some(c) => c.same(o) && c.count as u32 + o.count as u32 <= 64,
                 });
@@ -238,7 +238,7 @@ impl Edits<'_> {
         };
         if !p.slots.is_empty() && k.check_items() {
             let items = self.lv.entities.get(&m).map(|b| b.items.clone()).unwrap_or_default();
-            let query: Vec<Option<Stack>> = p.slots.iter().map(|&s| items.get(s as usize).copied().flatten()).collect();
+            let query: Vec<Option<Stack>> = p.slots.iter().map(|&s| items.get(s as usize).cloned().flatten()).collect();
             if !super::recipe::match_list(&r.inputs, &query) {
                 p.clear = true;
                 return;
@@ -275,12 +275,12 @@ impl Edits<'_> {
         let mut outs = r.out.clone();
         if k == Mb::ArcFurnace {
             // ArcFurnaceProcess.getRecipeItemOutputs：按种子算好的（canProcess 看的也是这一份）
-            let input = p.slots.first().and_then(|&s| self.lv.entities.get(&m)?.items.get(s as usize).copied().flatten());
+            let input = p.slots.first().and_then(|&s| self.lv.entities.get(&m)?.items.get(s as usize).cloned().flatten());
             outs = super::recipe::arc_output(p.r as usize, p.seed, input.as_ref());
         } else {
-            for &(s, c) in &r.chance {
-                if self.lv.float() < c {
-                    outs.push(s);
+            for (s, c) in &r.chance {
+                if self.lv.float() < *c {
+                    outs.push(s.clone());
                 }
             }
         }
@@ -291,7 +291,7 @@ impl Edits<'_> {
             } else {
                 let be = self.entity(m);
                 for &s in ctx.out_slots {
-                    match be.items[s] {
+                    match be.items[s].clone() {
                         None => {
                             be.items[s] = Some(o);
                             break;
@@ -336,7 +336,7 @@ impl Edits<'_> {
                 for (&s, &a) in p.slots.iter().zip(&p.amounts) {
                     if a > 0 {
                         let x = &mut be.items[s as usize];
-                        *x = x.and_then(|c| c.with(c.count.saturating_sub(a)));
+                        *x = x.clone().and_then(|c| c.with(c.count.saturating_sub(a)));
                     }
                 }
             } else {
@@ -344,7 +344,7 @@ impl Edits<'_> {
                     let mut need = g.count;
                     for &s in &p.slots {
                         let x = &mut be.items[s as usize];
-                        if let Some(c) = *x
+                        if let Some(c) = x.clone()
                             && g.test_size(&c)
                         {
                             let taken = c.count.min(need);

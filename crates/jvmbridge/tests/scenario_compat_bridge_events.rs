@@ -85,7 +85,7 @@ fn step(g: &mut Game) {
 
 /// 右键生物的事件（client 的 `hooks::entity_interact`）。返回有没有被取消。
 fn interact(g: &mut Game, target: &Mob) -> bool {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut ev = EntityInteract { actor: &who, target, cancel: false };
     g.lv.fire::<EntityInteract>(&g.world, &mut ev);
     ev.cancel
@@ -95,7 +95,7 @@ fn interact(g: &mut Game, target: &Mob) -> bool {
 fn attack(g: &mut Game, id: u32) -> bool {
     let target = g.mobs.get(id).expect("生物应还在").clone();
     let cancelled = {
-        let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+        let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
         let mut ev = AttackEntity { actor: &who, target: &target, cancel: false };
         g.lv.fire::<AttackEntity>(&g.world, &mut ev);
         ev.cancel
@@ -109,7 +109,7 @@ fn attack(g: &mut Game, id: u32) -> bool {
 
 /// 捡之前的事件（client 的 `hooks::pickup_pre`），返回能不能捡。
 fn pickup_pre(g: &mut Game, stack: Stack) -> TriState {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut ev = ItemEntityPickupPre { actor: &who, stack, pickup_delay: 0, can_pickup: TriState::Default };
     g.lv.fire::<ItemEntityPickupPre>(&g.world, &mut ev);
     ev.can_pickup
@@ -117,14 +117,14 @@ fn pickup_pre(g: &mut Game, stack: Stack) -> TriState {
 
 /// 捡到以后的事件（client 的 `hooks::pickup_post`）。
 fn pickup_post(g: &mut Game, original_stack: Stack, current_stack: Stack) {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut ev = ItemEntityPickupPost { actor: &who, original_stack, current_stack };
     g.lv.fire::<ItemEntityPickupPost>(&g.world, &mut ev);
 }
 
 /// 丢出的事件（client 的 `hooks::toss`），返回有没有被取消。
 fn toss(g: &mut Game, stack: Stack) -> bool {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut ev = ItemToss { actor: &who, stack, cancel: false };
     g.lv.fire::<ItemToss>(&g.world, &mut ev);
     ev.cancel

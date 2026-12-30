@@ -101,17 +101,17 @@ fn aim(p: &mut Party, at: DVec3) {
 /// 把 `held` 给 Alice，她右键 [`SPOT`] 下面的地面放下去。
 #[track_caller]
 fn place(p: &mut Party, held: Stack) {
-    p.there("Alice", |g| (g.inv.items[0], g.inv.selected) = (Some(held), 0));
+    p.there("Alice", |g| (g.inv.items[0], g.inv.selected) = (Some(held.clone()), 0));
     p.wait("Alice 手里有旗", |p| {
         let inv = &p.client("Alice").c.game.inv;
-        inv.selected == 0 && inv.items[0] == Some(held)
+        inv.selected == 0 && inv.items[0] == Some(held.clone())
     });
     aim(p, SPOT.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
     p.client("Alice").c.act(Act::Use, true);
     p.run(1);
     p.client("Alice").c.act(Act::Use, false);
     p.wait("服务器上放下了", |p| on_server(p) == "white_banner");
-    assert_eq!(p.there("Alice", |g| g.inv.items[0]), None, "手里的放下去了");
+    assert_eq!(p.there("Alice", |g| g.inv.items[0].clone()), None, "手里的放下去了");
 }
 
 // vanilla-extra-banners / 旗帜存着图案 / 联机
@@ -184,7 +184,7 @@ fn others_see_the_banner_on_a_head() {
         let id = mobs.spawn(Kind::named("minecraft:zombie").expect("有僵尸"), DVec3::new(0.5, -60.0, 4.5), false, false);
         let wear =|p: &mut Party, s: Slot| p.server.game_mut().mobs.get_mut(id).expect("僵尸还在").set_item_slot(EquipmentSlot::Head, s);
 
-        wear(&mut p, Some(ominous));
+        wear(&mut p, Some(ominous.clone()));
         p.wait("Bob 看见僵尸头上有东西", |p| head(p).flatten().is_some());
         let got = head(&mut p).flatten().unwrap();
         assert_eq!((got.name(), got.count), ("white_banner", 1));
@@ -204,12 +204,12 @@ fn others_see_the_banner_on_a_head() {
         // 还是白旗，只换组件
         let other = banner(&two_layers());
         assert!(other.id == ominous.id && other != ominous, "前提：只有组件不一样");
-        wear(&mut p, Some(other));
-        p.wait("Bob 看见换了图案", |p| head(p) != Some(Some(ominous)));
-        assert_eq!(head(&mut p), Some(Some(other)));
+        wear(&mut p, Some(other.clone()));
+        p.wait("Bob 看见换了图案", |p| head(p) != Some(Some(ominous.clone())));
+        assert_eq!(head(&mut p), Some(Some(other.clone())));
 
         wear(&mut p, None);
-        p.wait("Bob 看见变了", |p| head(p) != Some(Some(other)));
+        p.wait("Bob 看见变了", |p| head(p) != Some(Some(other.clone())));
         assert_eq!(head(&mut p), Some(None), "僵尸还在，头上空了");
     });
 }

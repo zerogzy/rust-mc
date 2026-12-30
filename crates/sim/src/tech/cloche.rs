@@ -101,7 +101,7 @@ pub fn find(seed: Option<Stack>, soil: Option<Stack>, f: Fs) -> Option<&'static 
 
 /// isValidCombinationInMenu：空的那样不管。
 pub fn valid_combination(seed: Option<Stack>, soil: Option<Stack>) -> bool {
-    RECIPES.iter().any(|r| seed.is_none_or(|s| r.seed.test(&s)) && soil.is_none_or(|s| r.soil.test(&s)))
+    RECIPES.iter().any(|r| seed.clone().is_none_or(|s| r.seed.test(&s)) && soil.clone().is_none_or(|s| r.soil.test(&s)))
 }
 
 /// 罐收不收这种液体（getValidFluids）。
@@ -144,7 +144,7 @@ impl Edits<'_> {
         }
         self.cloche_prepare(m);
         let be = &self.lv.entities[&m];
-        let (soil, seed) = (be.items[0], be.items[1]);
+        let (soil, seed) = (be.items[0].clone(), be.items[1].clone());
         let t = be.tech.as_ref().unwrap();
         let mut v = t.v;
         if seed.is_some() {
@@ -153,14 +153,14 @@ impl Edits<'_> {
             if let Some(r) = rec.filter(|_| v[1] > 0 && t.energy >= CONSUMPTION) {
                 if growth(&v) >= r.time as f32 {
                     // getOutputs：按几率出；四个产物格能放下才出
-                    let outs: Vec<Stack> = r.outs.iter().filter(|o| self.lv.float() < o.1).map(|o| o.0).collect();
+                    let outs: Vec<Stack> = r.outs.iter().filter(|o| self.lv.float() < o.1).map(|o| o.0.clone()).collect();
                     let items = &self.lv.entities[&m].items;
                     let mut used = [false; 4];
                     let mut fit = 0;
                     for o in &outs {
                         for j in 3..7 {
-                            let e = items[j];
-                            if e.is_none() && !used[j - 3] || e.is_some_and(|e| e.same(o) && e.count as u32 + o.count as u32 <= e.max() as u32) {
+                            let e = items[j].clone();
+                            if e.is_none() && !used[j - 3] || e.clone().is_some_and(|e| e.same(o) && e.count as u32 + o.count as u32 <= e.max() as u32) {
                                 fit += 1;
                                 if e.is_none() {
                                     used[j - 3] = true;
@@ -173,7 +173,7 @@ impl Edits<'_> {
                         let items = &mut self.entity(m).items;
                         for o in outs {
                             for j in 3..7 {
-                                match items[j] {
+                                match items[j].clone() {
                                     None => {
                                         items[j] = Some(o);
                                         break;
@@ -216,7 +216,7 @@ impl Edits<'_> {
             if v[1] <= 0 && self.tech(m).tanks[0].amount >= FLUID {
                 let mut fm = 1.0f32;
                 self.tech(m).tanks[0].drain(FLUID, true);
-                if let Some(f) = self.lv.entities[&m].items[2] {
+                if let Some(f) = self.lv.entities[&m].items[2].clone() {
                     let k = fertilizer(&f);
                     if k > 0.0 {
                         fm *= k;
@@ -239,9 +239,9 @@ impl Edits<'_> {
                 return;
             }
             for j in 3..7 {
-                let Some(s) = self.lv.entities[&m].items[j] else { continue };
+                let Some(s) = self.lv.entities[&m].items[j].clone() else { continue };
                 let n = s.count.min(16);
-                let left = self.put_into(target, f, Stack { count: n, ..s }).map_or(0, |x| x.count);
+                let left = self.put_into(target, f, Stack { count: n, ..s.clone() }).map_or(0, |x| x.count);
                 let gone = n - left;
                 if gone > 0 {
                     self.entity(m).items[j] = s.with(s.count - gone);

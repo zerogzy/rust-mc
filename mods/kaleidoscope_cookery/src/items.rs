@@ -353,7 +353,7 @@ fn soak(t: &mut LevelTick) {
         return;
     }
     for k in 0..e.lv.loose.len() {
-        let (pos, Some(s)) = (e.lv.loose[k].pos, e.lv.loose[k].stack) else { continue };
+        let (pos, Some(s)) = (e.lv.loose[k].pos, e.lv.loose[k].stack.clone()) else { continue };
         if s.name() == "kaleidoscope_cookery:flour" && reg().state(e.get(pos.floor().as_ivec3())).water() {
             e.lv.loose[k].stack = dough.with(s.count);
         }
@@ -363,7 +363,7 @@ fn soak(t: &mut LevelTick) {
 /// 主手里这一件用掉 1 点耐久。
 fn wear(cx: &mut modapi::EditCx) {
     let i = cx.items.selected;
-    let Some(s) = cx.items.slots[i].filter(|_| cx.player.mode != modapi::GameMode::Creative) else { return };
+    let Some(s) = cx.items.slots[i].clone().filter(|_| cx.player.mode != modapi::GameMode::Creative) else { return };
     let broken = s.damage + 1 >= s.durability();
     cx.items.slots[i] = (!broken).then_some(Stack { damage: s.damage + 1, ..s });
     if broken {
@@ -374,7 +374,7 @@ fn wear(cx: &mut modapi::EditCx) {
 /// RightClickEvent、LeftClickEvent、HoeUseEvent。
 fn clicks(r: &mut Registrar) {
     r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
-        let Some(s) = ev.actor.held.filter(|_| !ev.cancel) else { return };
+        let Some(s) = ev.actor.held.clone().filter(|_| !ev.cancel) else { return };
         let p = ev.pos;
         if ev.actor.player.keys.shift && kind(ev.state) == K::Fruit && !matches!(s.name(), "debug_stick" | "firework_rocket") {
             // 拿着方块只有点顶上才算取
@@ -403,20 +403,20 @@ fn clicks(r: &mut Registrar) {
     });
     // 潜行左键方块，茶壶里的全倒掉
     r.on::<LeftClickBlock>(Prio::Normal, |ev, ctx| {
-        if !ev.actor.player.keys.shift ||!ev.actor.held.is_some_and(|s| s.name() == "kaleidoscope_cookery:teapot") {
+        if !ev.actor.player.keys.shift ||!ev.actor.held.clone().is_some_and(|s| s.name() == "kaleidoscope_cookery:teapot") {
             return;
         }
         ev.cancel = true;
         ctx.cmd(Cmd::edit(|cx| {
             let i = cx.items.selected;
-            cx.items.slots[i] = cx.items.slots[i].map(|s| teapot::fill(s, &teapot::Filled::default()));
+            cx.items.slots[i] = cx.items.slots[i].clone().map(|s| teapot::fill(s, &teapot::Filled::default()));
             cx.edits.lv.sound_at(cx.player.pos, "item.bucket.empty", 1.0, 1.0);
         }));
     });
     // 菜青虫喂小鸡：立刻长大
     r.on::<EntityInteract>(Prio::Normal, |ev, ctx| {
         let m = ev.target;
-        if ev.cancel || m.kind != Kind::Chicken || !m.baby() || !is(ev.actor.held, "kaleidoscope_cookery:caterpillars") {
+        if ev.cancel || m.kind != Kind::Chicken || !m.baby() || !is(ev.actor.held.clone(), "kaleidoscope_cookery:caterpillars") {
             return;
         }
         let id = m.id;
@@ -428,7 +428,7 @@ fn clicks(r: &mut Registrar) {
             let pitch = 1.0 + (cx.edits.lv.float() - cx.edits.lv.float()) * 0.2;
             cx.edits.lv.sound_at(pos, "entity.parrot.eat", 1.0, pitch);
             let i = cx.items.selected;
-            cx.items.slots[i] = cx.items.slots[i].and_then(|s| s.with(s.count - 1));
+            cx.items.slots[i] = cx.items.slots[i].clone().and_then(|s| s.with(s.count - 1));
         }));
     });
 }

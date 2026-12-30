@@ -95,7 +95,7 @@ struct Keyhole;
 
 impl BlockBehaviour for Keyhole {
     fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
-        log(Call::UseItemOn { block: "keyhole", pos, held: stack });
+        log(Call::UseItemOn { block: "keyhole", pos, held: stack.clone() });
         if stack.is_some_and(|s| Some(s.id) == reg().item("minecraft:diamond")) {
             c.set(pos, flip(state, "locked"));
             InteractionResult::Success

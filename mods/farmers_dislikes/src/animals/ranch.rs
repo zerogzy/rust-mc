@@ -428,7 +428,7 @@ fn shear(h: &mut Herd, i: usize, env: &Env) -> Used {
 pub fn register(r: &mut Registrar) {
     // 笼子里已经有鸡了：不再装
     r.on::<EntityInteract>(Prio::Normal, |ev, _| {
-        if ev.target.kind == Kind::Chicken && ev.actor.held.is_some_and(|s| s.name() == cage::CAGE && s.tag != 0) {
+        if ev.target.kind == Kind::Chicken && ev.actor.held.clone().is_some_and(|s| s.name() == cage::CAGE && s.tag != 0) {
             ev.cancel = true;
         }
     });

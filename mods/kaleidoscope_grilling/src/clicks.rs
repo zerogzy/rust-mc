@@ -18,14 +18,14 @@ fn creative(cx: &EditCx) -> bool {
 }
 
 fn main_hand(cx: &EditCx) -> Slot {
-    cx.items.slots[cx.items.selected]
+    cx.items.slots[cx.items.selected].clone()
 }
 
 /// 主手的用掉一个。
 fn spend_main(cx: &mut EditCx) {
     if !creative(cx) {
         let i = cx.items.selected;
-        cx.items.slots[i] = cx.items.slots[i].and_then(|s| s.with(s.count - 1));
+        cx.items.slots[i] = cx.items.slots[i].clone().and_then(|s| s.with(s.count - 1));
     }
 }
 
@@ -35,7 +35,7 @@ fn play(cx: &mut EditCx, name: &'static str, volume: f32, pitch: f32) {
 
 /// 拆掉副手那串，东西都还给人。
 fn take_apart(cx: &mut EditCx) {
-    let Some(s) = cx.items.slots[OFF].filter(can_split) else { return };
+    let Some(s) = cx.items.slots[OFF].clone().filter(can_split) else { return };
     let Some(list) = unthread(&s) else { return };
     cx.items.slots[OFF] = s.with(s.count - 1);
     cx.cmds.extend(list);
@@ -44,7 +44,7 @@ fn take_apart(cx: &mut EditCx) {
 
 /// 主手的东西穿到副手的签子上；`roll` 是这块的样子。
 fn push_on(cx: &mut EditCx) {
-    let (Some(food), Some(off)) = (main_hand(cx), cx.items.slots[OFF]) else { return };
+    let (Some(food), Some(off)) = (main_hand(cx), cx.items.slots[OFF].clone()) else { return };
     let roll = 4 + cx.edits.int(6) as u8;
     let Some(out) = thread(&off, &food, roll, &cx.player.name) else { return };
     // 一把木棍只用掉一根，剩下的收回背包
@@ -63,13 +63,13 @@ fn push_on(cx: &mut EditCx) {
 
 /// 主手一桶油倒进副手的油壶（OilFillingHandler）。
 fn fill_offhand(cx: &mut EditCx) {
-    let (Some(bucket), Some(pot)) = (main_hand(cx), cx.items.slots[OFF]) else { return };
+    let (Some(bucket), Some(pot)) = (main_hand(cx), cx.items.slots[OFF].clone()) else { return };
     let Some(oil) = press::bucket_oil(&bucket) else { return };
     let Some(full) = press::fill_pot(pot, oil) else {
         cx.cmds.push(Cmd::Overlay(Text::with(msg!("oil_type_mismatch"), Vec::new())));
         return;
     };
-    cx.items.slots[OFF] = Some(full);
+    cx.items.slots[OFF] = Some(full.clone());
     empty_bucket(cx);
     let n = kaleidoscope_cookery::stove::oil_of(&full).0;
     play(cx, press::pour_sound(oil as usize), 0.9, pitch_of(n));
@@ -101,7 +101,7 @@ fn use_oil_pot(c: &mut BlockCtx, p: IVec3, have: u16, ty: u8) -> Option<Interact
         say(c, msg!("oil_type_mismatch"), vec![]);
         Some(InteractionResult::Success)
     };
-    if let Some(oil) = h.and_then(|s| press::bucket_oil(&s)) {
+    if let Some(oil) = h.clone().and_then(|s| press::bucket_oil(&s)) {
         if have > 0 && ty != oil || have > 56 {
             return refuse(c);
         }
@@ -161,7 +161,7 @@ pub fn register(r: &mut Registrar) {
         }
         if a.player.keys.shift {
             // 潜行时副手的签子拆掉
-            if a.offhand.is_some_and(|s| can_split(&s)) && !(ev.off && own(&ev.item) == "unfinished_skewer") {
+            if a.offhand.clone().is_some_and(|s| can_split(&s)) && !(ev.off && own(&ev.item) == "unfinished_skewer") {
                 ev.cancel = true;
                 ctx.cmd(Cmd::edit(take_apart));
             }
@@ -170,7 +170,7 @@ pub fn register(r: &mut Registrar) {
         if ev.off {
             return;
         }
-        let Some(off) = a.offhand else { return };
+        let Some(off) = a.offhand.clone() else { return };
         if thread(&off, &ev.item, 4, "").is_some() {
             ev.cancel = true;
             ctx.cmd(Cmd::edit(push_on));
@@ -185,8 +185,8 @@ pub fn register(r: &mut Registrar) {
         if ev.cancel || !a.player.keys.shift {
             return;
         }
-        let main = a.held;
-        if main.is_some_and(|s| matches!(own(&s), "skewer_recipe_book" | "skewer_plate") || s.name() == "kaleidoscope_cookery:recipe_item") {
+        let main = a.held.clone();
+        if main.clone().is_some_and(|s| matches!(own(&s), "skewer_recipe_book" | "skewer_plate") || s.name() == "kaleidoscope_cookery:recipe_item") {
             return;
         }
         if main.is_some_and(|s| is_skewer(&s)) {
@@ -201,7 +201,7 @@ pub fn register(r: &mut Registrar) {
                     }
                 }));
             }
-        } else if a.offhand.is_some_and(|s| can_split(&s)) {
+        } else if a.offhand.clone().is_some_and(|s| can_split(&s)) {
             ev.cancel = true;
             ctx.cmd(Cmd::edit(take_apart));
         }

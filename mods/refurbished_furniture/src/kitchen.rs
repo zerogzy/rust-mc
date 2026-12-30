@@ -39,7 +39,7 @@ fn home_of(be: &mut BlockEntity) -> &mut Home {
 /// 第 i 格用掉一个；剩下的空桶之类留在格子里，放不下就掉出来。
 pub fn use_one(e: &mut Edits, p: IVec3, i: usize) {
     let slot = e.slot(p, i);
-    let Some(s) = *slot else { return };
+    let Some(s) = slot.clone() else { return };
     let back = rules().remainder(s.id);
     *slot = s.with(s.count - 1);
     if slot.is_none() {
@@ -52,17 +52,17 @@ pub fn use_one(e: &mut Edits, p: IVec3, i: usize) {
 
 fn push_out(e: &mut Edits, p: IVec3, i: usize, s: Stack) {
     let slot = e.slot(p, i);
-    *slot = Some(slot.map_or(s, |o| Stack { count: o.count + s.count, ..o }));
+    *slot = Some(slot.clone().map_or(s.clone(), |o| Stack { count: o.count + s.count, ..o }));
     e.analog_changed(p);
 }
 
 /// 冰柜、微波炉。
 pub fn tick_processor(e: &mut Edits, p: IVec3, k: K) {
     let list = if k == K::Freezer { &recipes().freeze } else { &recipes().microwave };
-    let (input, output) = (*e.slot(p, 0), *e.slot(p, 1));
+    let (input, output) = (e.slot(p, 0).clone(), e.slot(p, 1).clone());
     let recipe = input.and_then(|s| bake(list, s.id));
     let h = e.home(p);
-    let Some((out, need)) = recipe.filter(|r| h.powered && h.enabled && fits(output, r.0)) else {
+    let Some((out, need)) = recipe.filter(|r| h.powered && h.enabled && fits(output, r.0.clone())) else {
         (h.time, h.working) = (0, false);
         return;
     };
@@ -88,7 +88,7 @@ pub fn tick_recycle(e: &mut Edits, p: IVec3) {
     if h.time >= 10 {
         h.time = 0;
         let slot = e.slot(p, i);
-        *slot = slot.and_then(|s| s.with(s.count - 1));
+        *slot = slot.clone().and_then(|s| s.with(s.count - 1));
         e.analog_changed(p);
     }
 }
@@ -109,11 +109,11 @@ pub fn tick_stove(e: &mut Edits, p: IVec3, id: BlockId) {
         pan_done(e, pan);
     }
     for i in 0..3 {
-        let recipe = e.slot(p, i).and_then(|s| bake(&recipes().oven, s.id));
-        let output = *e.slot(p, i + 3);
+        let recipe = e.slot(p, i).clone().and_then(|s| bake(&recipes().oven, s.id));
+        let output = e.slot(p, i + 3).clone();
         let c = &mut e.home(p).cook[i];
-        c.total = recipe.map_or(0, |r| r.1);
-        let Some((out, need)) = recipe.filter(|r| lit && fits(output, r.0)) else {
+        c.total = recipe.clone().map_or(0, |r| r.1);
+        let Some((out, need)) = recipe.filter(|r| lit && fits(output, r.0.clone())) else {
             c.time = 0;
             continue;
         };
@@ -131,7 +131,7 @@ fn pan_need(e: &mut Edits, p: IVec3) -> Option<u16> {
     if kind(e.get(p)) != K::Pan || e.peek(p).is_some_and(|h| h.turn) {
         return None;
     }
-    let s = (*e.slot(p, 0))?;
+    let s = e.slot(p, 0).as_ref()?;
     pan_recipe(s.id, true).map(|r| (r.1 / 2).max(1))
 }
 
@@ -141,7 +141,7 @@ fn pan_done(e: &mut Edits, p: IVec3) {
         h.turn = true;
         return;
     }
-    let Some(s) = *e.slot(p, 0) else { return };
+    let Some(s) = e.slot(p, 0).clone() else { return };
     let Some((out, _)) = pan_recipe(s.id, true) else { return };
     *e.slot(p, 0) = Some(out);
     if let Some(b) = rules().remainder(s.id) {
@@ -156,10 +156,10 @@ pub fn use_pan(c: &mut BlockCtx, p: IVec3, hit: Hit, yaw: f32) -> Did {
     let at = p.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
     let now = c.game_time();
     let hand = held(c);
-    let spatula = hand.is_some_and(|s| is_own(&s, "spatula"));
+    let spatula = hand.clone().is_some_and(|s| is_own(&s, "spatula"));
     let e = c.edits();
     let pitch = e.soft();
-    let food = *e.slot(p, 0);
+    let food = e.slot(p, 0).clone();
     let home = e.home(p);
     let mut put = false;
     if spatula && home.turn && !home.flipped {
@@ -195,7 +195,7 @@ pub fn use_grill(c: &mut BlockCtx, p: IVec3, hit: Hit, yaw: f32) -> Did {
     let e = c.edits();
     let pitch = e.soft();
     let coal = e.entity(p).items[..COALS].iter().position(|s| s.is_none());
-    let food = *e.slot(p, COALS + q);
+    let food = e.slot(p, COALS + q).clone();
     let mut put = false;
     match (hand, coal) {
         (Some(s), _) if is_own(&s, "spatula") => {
@@ -267,7 +267,7 @@ pub fn tick_grill(e: &mut Edits, p: IVec3) {
             c.time += 1;
             if c.time == c.total
                 && c.flipped
-                && let Some((out, _)) = items[COALS + i].and_then(|s| pan_recipe(s.id, false))
+                && let Some((out, _)) = items[COALS + i].clone().and_then(|s| pan_recipe(s.id, false))
             {
                 items[COALS + i] = Some(out);
             }
@@ -279,7 +279,7 @@ pub fn tick_grill(e: &mut Edits, p: IVec3) {
 pub fn use_toaster(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: Hit, shift: bool) -> Did {
     let hand = held(c);
     let e = c.edits();
-    let items = [*e.slot(p, 0), *e.slot(p, 1)];
+    let items = [e.slot(p, 0).clone(), e.slot(p, 1).clone()];
     let (heating, powered) = (on(id, "powered"), e.home(p).powered);
     let at = p.as_dvec3() + CENTER;
     if shift || hit.face == ccw(facing_of(id)) {
@@ -294,7 +294,7 @@ pub fn use_toaster(c: &mut BlockCtx, p: IVec3, id: BlockId, hit: Hit, shift: boo
             e.play(at, "block.toaster.insert", 0.5, pitch);
             spend(c);
         }
-    } else if let Some((i, s)) = items.iter().enumerate().find_map(|(i, s)| Some((i, (*s)?))) {
+    } else if let Some((i, s)) = items.iter().enumerate().find_map(|(i, s)| Some((i, s.clone()?))) {
         *e.slot(p, i) = None;
         e.toss(at, 0.2, s);
     }
@@ -314,7 +314,7 @@ pub fn tick_toaster(e: &mut Edits, p: IVec3, id: BlockId) {
     if !on(id, "powered") {
         return;
     }
-    let items = [*e.slot(p, 0), *e.slot(p, 1)];
+    let items = [e.slot(p, 0).clone(), e.slot(p, 1).clone()];
     let toast = |s: &Stack| bake(&recipes().toast, s.id);
     let need = items.iter().flatten().filter_map(toast).map(|r| r.1).max();
     let h = e.home(p);
@@ -340,7 +340,7 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> Did {
     match hand {
         Some(k) if is_own(&k, "knife") => {
             if head == Some(0)
-                && let Some(s) = items[0]
+                && let Some(s) = items[0].clone()
                 && let Some(out) = table::slice(s.id)
             {
                 e.play(p.as_dvec3() + CENTER, "item.knife.chop", 1.0, 1.0);
@@ -367,7 +367,7 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> Did {
                 e.lv.events.push(Event::Bits { id: out.id, pos: at + DVec3::Y * 0.05, count: 8 });
                 e.lv.puff("composter", at, DVec3::new(0.3, 0.0, 0.3), 8);
                 e.lv.sound(p, "entity.experience_orb.pickup", 1.0, 1.0);
-                e.toss(at, 0.15, *out);
+                e.toss(at, 0.15, out.clone());
                 for b in stack.iter().filter_map(|&s| rules().remainder(s)) {
                     e.toss(at, 0.15, b);
                 }
@@ -375,7 +375,7 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> Did {
             spend(c);
         }
         None => {
-            let Some((i, s)) = head.and_then(|i| Some((i, items[i]?))) else { return Did::Pass };
+            let Some((i, s)) = head.and_then(|i| Some((i, items[i].clone()?))) else { return Did::Pass };
             *e.slot(p, i) = None;
             e.toss(at, 0.15, s);
         }
@@ -385,10 +385,10 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> Did {
 
 /// 盘子：坐着就吃，不然放上去、拿下来。
 pub fn use_dish(c: &mut BlockCtx, p: IVec3, yaw: f32) -> Did {
-    let have = *c.edits().slot(p, 0);
-    if let Some(food) = have
+    let have = c.edits().slot(p, 0).clone();
+    if let Some(food) = &have
         && c.seated()
-        && c.eat(food)
+        && c.eat(food.clone())
     {
         if !c.creative() {
             *c.edits().slot(p, 0) = food.with(food.count - 1);
@@ -417,7 +417,7 @@ pub fn use_dish(c: &mut BlockCtx, p: IVec3, yaw: f32) -> Did {
 pub fn use_jar(c: &mut BlockCtx, p: IVec3) -> Did {
     let Some(s) = held(c) else { return Did::Pass };
     let e = c.edits();
-    if e.slot(p, 0).is_some_and(|f| !f.same(&s)) {
+    if e.slot(p, 0).clone().is_some_and(|f| !f.same(&s)) {
         return Did::Success;
     }
     let Some(i) = e.entity(p).items.iter().position(|x| x.is_none()) else { return Did::Success };

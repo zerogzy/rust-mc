@@ -25,9 +25,9 @@ const WORN_MAX: usize = 6 + MAX_EXTRA;
 
 /// 别人看得见的几格；模组加的格子里关掉显示的当成没有。
 pub fn worn(inv: &Inventory) -> Vec<Slot> {
-    let mut w = vec![inv.selected_stack(), inv.offhand];
-    w.extend(inv.armor);
-    w.extend(inv.extra.slots.iter().zip(&inv.extra.hidden).take(MAX_EXTRA).map(|(s, hidden)| s.filter(|_| !hidden)));
+    let mut w = vec![inv.selected_stack(), inv.offhand.clone()];
+    w.extend(inv.armor.clone());
+    w.extend(inv.extra.slots.iter().zip(&inv.extra.hidden).take(MAX_EXTRA).map(|(s, hidden)| s.clone().filter(|_| !hidden)));
     w
 }
 

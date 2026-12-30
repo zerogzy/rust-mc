@@ -9,7 +9,7 @@ use super::{Kind, Mek, Tier, kind};
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, UP, on, withb};
 use crate::tech::fluid::{self, Fs, Tank};
-use crate::tech::{ItemData, data_tag, item_data};
+use crate::tech::ItemData;
 
 /// EnergyCubeTier：(容量, 每刻输出) J。
 pub const CUBE: [(i64, i64); 5] = [(4_000_000, 4_000), (16_000_000, 16_000), (64_000_000, 64_000), (256_000_000, 256_000), (i64::MAX, i64::MAX)];
@@ -33,7 +33,7 @@ pub struct Carried {
 
 /// 物品里存的电（J）：能量板、能量立方。
 pub fn item_joules(s: &Stack) -> i64 {
-    match item_data(s.tag) {
+    match s.tech() {
         Some(ItemData::Joules(j)) => *j,
         Some(ItemData::Mek(c)) => c.mek.energy,
         _ => 0,
@@ -42,21 +42,21 @@ pub fn item_joules(s: &Stack) -> i64 {
 
 /// 换一份电，别的不变。
 pub fn with_joules(s: Stack, j: i64) -> Stack {
-    let tag = match item_data(s.tag) {
+    let data = match s.tech() {
         Some(ItemData::Mek(c)) => {
             let mut c = (**c).clone();
             c.mek.energy = j;
-            data_tag(&ItemData::Mek(Box::new(c)))
+            ItemData::Mek(Box::new(c))
         }
-        _ if j == 0 => 0,
-        _ => data_tag(&ItemData::Joules(j)),
+        _ if j == 0 => return s.without_tech(),
+        _ => ItemData::Joules(j),
     };
-    Stack { tag, ..s }
+    s.with_tech(data)
 }
 
 impl Edits<'_> {
     fn slot(&self, p: IVec3, i: usize) -> Slot {
-        self.lv.entities.get(&p).and_then(|b| b.items.get(i).copied().flatten())
+        self.lv.entities.get(&p).and_then(|b| b.items.get(i).cloned().flatten())
     }
 
     fn set_slot(&mut self, p: IVec3, i: usize, s: Slot) {
@@ -284,7 +284,7 @@ impl Edits<'_> {
         if fresh || c == blank {
             return Some(vec![s]);
         }
-        Some(vec![Stack { tag: data_tag(&ItemData::Mek(Box::new(c))), ..s }])
+        Some(vec![s.with_tech(ItemData::Mek(Box::new(c)))])
     }
 
     /// 放下：把物品带着的装回去。
@@ -295,7 +295,7 @@ impl Edits<'_> {
             return;
         }
         let _ = self.mek(p);
-        match item_data(item.tag) {
+        match item.tech() {
             Some(ItemData::Mek(c)) => {
                 let c = (**c).clone();
                 let items = (c.pack as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned();

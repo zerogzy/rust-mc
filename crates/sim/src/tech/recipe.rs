@@ -216,7 +216,7 @@ pub fn alloy(a: &Stack, b: &Stack) -> Option<usize> {
 
 /// IngredientUtils.stacksMatchIngredientWithSizeList：每样原料都能从这些东西里凑够（不看单格数量）。
 pub fn match_list(list: &[Ing], stacks: &[Option<Stack>]) -> bool {
-    let mut q: Vec<Stack> = stacks.iter().flatten().copied().collect();
+    let mut q: Vec<Stack> = stacks.iter().flatten().cloned().collect();
     for g in list {
         let mut amount = g.count as i32;
         let mut i = 0;
@@ -298,7 +298,7 @@ pub fn press(mold: BlockId, s: &Stack) -> Option<Press> {
     if let Some(i) = PRESS.iter().position(|(r, m)| *m == mold && r.inputs[0].test_size(s)) {
         return Some(Press::Std(i));
     }
-    let grid = |n: usize, x: &Stack| rules().craft(&vec![Some(Stack { count: 1, ..*x }); n * n], n);
+    let grid = |n: usize, x: &Stack| rules().craft(&vec![Some(Stack { count: 1, ..x.clone() }); n * n], n);
     match crate::item::name(mold) {
         // MetalPressPackingRecipe：要够 n×n 个，合成格摆满能做出东西
         m @ ("mold_packing_4" | "mold_packing_9") => {
@@ -307,7 +307,7 @@ pub fn press(mold: BlockId, s: &Stack) -> Option<Press> {
                 return None;
             }
             let o = grid(n, s)?;
-            Some(Press::Pack(Stack { count: (n * n) as u8, ..*s }, (n * n) as u8, o))
+            Some(Press::Pack(Stack { count: (n * n) as u8, ..s.clone() }, (n * n) as u8, o))
         }
         // getUnpackingCached：一个拆成 4 或 9 个，并且能装回去
         "mold_unpacking" => {
@@ -316,7 +316,7 @@ pub fn press(mold: BlockId, s: &Stack) -> Option<Press> {
                 return None;
             }
             let back = grid(if o.count == 4 { 2 } else { 3 }, &o)?;
-            (back.id == s.id && back.count == 1).then(|| Press::Pack(Stack { count: 1, ..*s }, 1, o))
+            (back.id == s.id && back.count == 1).then(|| Press::Pack(Stack { count: 1, ..s.clone() }, 1, o))
         }
         _ => None,
     }
@@ -413,7 +413,7 @@ pub static REFINERY: LazyLock<Vec<Refine>> = LazyLock::new(|| {
 /// RefineryRecipe.findRecipe：催化剂对；两罐的液体按两种顺序都试。
 pub fn refinery(a: Fs, b: Fs, catalyst: Option<Stack>) -> Option<usize> {
     REFINERY.iter().position(|r| {
-        let cat_ok = match (&r.catalyst, catalyst) {
+        let cat_ok = match (&r.catalyst, catalyst.clone()) {
             (None, c) => c.is_none(),
             (Some(i), Some(c)) => i.test(&c),
             (Some(_), None) => false,
@@ -462,7 +462,7 @@ pub fn mixer(f: Fs, comps: &[Option<Stack>]) -> Option<usize> {
         if !r.fin.test(f) {
             return false;
         }
-        let mut q: Vec<Stack> = comps.iter().flatten().copied().collect();
+        let mut q: Vec<Stack> = comps.iter().flatten().cloned().collect();
         for add in &r.rec.inputs {
             let mut need = add.count as i32;
             let mut i = 0;
@@ -497,7 +497,7 @@ pub fn mixer(f: Fs, comps: &[Option<Stack>]) -> Option<usize> {
 pub fn mixer_slots(r: usize, comps: &[Option<Stack>]) -> Vec<u8> {
     let mut used: Vec<u8> = Vec::new();
     for g in &MIXER[r].rec.inputs {
-        if let Some(j) = (0..comps.len()).find(|&j| !used.contains(&(j as u8)) && comps[j].is_some_and(|s| g.test(&s))) {
+        if let Some(j) = (0..comps.len()).find(|&j| !used.contains(&(j as u8)) && comps[j].clone().is_some_and(|s| g.test(&s))) {
             used.push(j as u8);
         }
     }
@@ -548,7 +548,7 @@ pub fn bottling(f: Fs, input: &[Stack]) -> Option<usize> {
 
 /// getDisplayStacks：每样原料取第一件对得上的、按要的数量。
 pub fn bottling_display(r: usize, input: &[Stack]) -> Vec<Stack> {
-    BOTTLING[r].rec.inputs.iter().filter_map(|g| input.iter().find(|s| g.test(s)).map(|s| Stack { count: g.count, ..*s })).collect()
+    BOTTLING[r].rec.inputs.iter().filter_map(|g| input.iter().find(|s| g.test(s)).map(|s| Stack { count: g.count, ..s.clone() })).collect()
 }
 
 /// ArcFurnaceRecipe：原料（带数量）+ 0~4 样添加剂 → 产物、有几率的副产物（并进同样的产物里）、炉渣。
@@ -584,12 +584,13 @@ pub static ARC: LazyLock<Vec<Arc>> = LazyLock::new(|| {
                 .collect();
             // buildOutputList：显示用的
             let mut out = Vec::new();
-            for &(ingot, a, nug) in &recycle {
+            for (ingot, a, nug) in &recycle {
+                let a = *a;
                 if a >= 1.0 {
-                    out.push(Stack { count: a as u8, ..ingot });
+                    out.push(Stack { count: a as u8, ..ingot.clone() });
                 }
-                if let Some(n) = nug.filter(|_| a % 1.0 > 0.11) {
-                    out.push(Stack { count: (9.0 * (a % 1.0)) as u8, ..n });
+                if let Some(n) = nug.as_ref().filter(|_| a % 1.0 > 0.11) {
+                    out.push(Stack { count: (9.0 * (a % 1.0)) as u8, ..n.clone() });
                 }
             }
             let rec = MRec { inputs: vec![Ing { items: vec![id], count: 1 }], out, time: 100, energy: 51200, ..Default::default() };
@@ -602,11 +603,11 @@ pub static ARC: LazyLock<Vec<Arc>> = LazyLock::new(|| {
 /// consume = false 时 `adds` 原样不动。
 pub fn arc_consumed(r: &Arc, adds: &mut [Option<Stack>; 4], consume: bool) -> Option<[u8; 4]> {
     let mut used = [0u8; 4];
-    let mut q = *adds;
+    let mut q = adds.clone();
     for g in &r.add {
         let mut need = g.count;
         for (i, x) in q.iter_mut().enumerate() {
-            let Some(s) = *x else { continue };
+            let Some(s) = x.clone() else { continue };
             if g.test_size(&s) {
                 let take = s.count.min(need);
                 *x = s.with(s.count - take);
@@ -651,16 +652,16 @@ pub fn arc_output(r: usize, seed: u64, input: Option<&Stack>) -> Vec<Stack> {
             if max == 0 { 1.0 } else { (max - s.damage.min(max)) as f32 / max as f32 }
         }) as f64;
         let mut outs = Vec::new();
-        for &(ingot, n, nug) in &a.recycle {
+        for (ingot, n, nug) in &a.recycle {
             let x = m * n;
             if x >= 1.0 {
-                outs.push(Stack { count: x as u8, ..ingot });
+                outs.push(Stack { count: x as u8, ..ingot.clone() });
             }
             let k = ((x - x.trunc()) * 9.0) as u8;
             if k > 0
                 && let Some(g) = nug
             {
-                outs.push(Stack { count: k, ..g });
+                outs.push(Stack { count: k, ..g.clone() });
             }
         }
         return outs;
@@ -676,14 +677,14 @@ pub fn arc_output(r: usize, seed: u64, input: Option<&Stack>) -> Vec<Stack> {
         ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
     };
     let mut out = r.out.clone();
-    for &(s, c) in &r.chance {
-        if c < next() {
+    for (s, c) in &r.chance {
+        if *c < next() {
             continue;
         }
-        if let Some(e) = out.iter_mut().find(|e| e.same(&s)) {
+        if let Some(e) = out.iter_mut().find(|e| e.same(s)) {
             e.count = e.count.saturating_add(s.count);
         } else {
-            out.push(s);
+            out.push(s.clone());
         }
     }
     out

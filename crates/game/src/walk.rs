@@ -293,7 +293,7 @@ impl Walk {
 impl Game {
     /// 手里有胡萝卜钓竿。
     pub(crate) fn holds_rod(&self) -> bool {
-        [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
+        [self.inv.selected_stack(), self.inv.offhand.clone()].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
     }
 
     /// 自己正驾驶着的坐骑：往哪走听自己的。

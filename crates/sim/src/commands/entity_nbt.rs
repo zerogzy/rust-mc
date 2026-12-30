@@ -403,7 +403,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 m.fire = fire.unwrap_or(0.0).clamp(0.0, i16::MAX as f64) as i16;
                 m.set(flag::LEFT_HANDED, left.unwrap_or(false));
                 m.set(flag::NO_AI, no_ai);
-                for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear) {
+                for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear.clone()) {
                     m.set_item_slot(s, item);
                 }
                 if m.kind.pet() {

@@ -5,7 +5,7 @@ use game::Game;
 use game::inventory::Inventory;
 use protocol::game::hud::{ClientboundMapItemData, MAX_MAP_DECORATIONS, MapDecoration, MapPatch};
 use protocol::{Component, ConnectionHandle};
-use sim::item::title_text;
+use sim::item::Name;
 use sim::map::{Map, Mark, SIZE};
 use sim::rules::map_id;
 use std::collections::{BTreeSet, HashMap};
@@ -22,8 +22,8 @@ struct Sent {
     /// 画面照 [`Map::version`] 发到第几版。
     version: u32,
     pixels: Vec<u8>,
-    /// 标记和它的名字（[`sim::item::title_text`]，0 是没有）。
-    marks: Vec<(Mark, u32)>,
+    /// 标记和它的名字。
+    marks: Vec<(Mark, Name)>,
     /// 标记变过、还没发。
     dirty: bool,
     /// 有没发的标记的刻数。
@@ -43,13 +43,13 @@ fn carried(inv: &Inventory) -> impl Iterator<Item = u32> {
 }
 
 /// `game.id` 看到的标记：加上去的旗帜、挂着它的展示框，然后是带着它的人。后面的画在上面，照原版读档、重新拿起以后的次序。
-fn marks(game: &Game, id: u32, m: &Map) -> Vec<(Mark, u32)> {
+fn marks(game: &Game, id: u32, m: &Map) -> Vec<(Mark, Name)> {
     let hidden = |inv: &Inventory| inv.armor.iter().flatten().any(|s| s.name() == HIDES);
     let people = game.people().filter(|p| carried(p.inv).any(|i| i == id) && (p.id == game.id || !hidden(p.inv)));
     let people = people.filter_map(|p| m.player_mark(p.player.pos, p.player.y_rot));
     let frames = game.lv.frames.iter().filter(|f| f.map() == Some(id)).filter_map(|f| m.frame_mark(f.pos, f.dir));
     let banners = m.banners.iter().filter_map(|b| m.banner_mark(b));
-    banners.chain(frames.chain(people).map(|m| (m, 0))).take(MAX_MAP_DECORATIONS).collect()
+    banners.chain(frames.chain(people).map(|m| (m, Name::default()))).take(MAX_MAP_DECORATIONS).collect()
 }
 
 /// 改过的那一块；没改是 None。
@@ -82,7 +82,7 @@ impl Seen {
         }
     }
 
-    fn one(&mut self, id: u32, m: &Map, marks: Vec<(Mark, u32)>, to: &ConnectionHandle) {
+    fn one(&mut self, id: u32, m: &Map, marks: Vec<(Mark, Name)>, to: &ConnectionHandle) {
         let (s, color_patch) = match self.of.entry(id) {
             std::collections::hash_map::Entry::Vacant(v) => {
                 let whole = cut(&m.pixels, 0, 0, SIZE - 1, SIZE - 1);
@@ -105,8 +105,8 @@ impl Seen {
         if s.dirty {
             if s.waited % MARKS_EVERY == 0 {
                 s.dirty = false;
-                let name = |n: u32| (n != 0).then(|| Component::literal(title_text(n)));
-                decorations = Some(s.marks.iter().map(|&(m, n)| MapDecoration { ty: m.kind as u32, x: m.x, y: m.y, rot: m.rot, name: name(n) }).collect());
+                let name = |n: &Name| (!n.is_empty()).then(|| Component::literal(n.as_str()));
+                decorations = Some(s.marks.iter().map(|(m, n)| MapDecoration { ty: m.kind as u32, x: m.x, y: m.y, rot: m.rot, name: name(n) }).collect());
             }
             s.waited += 1;
         }

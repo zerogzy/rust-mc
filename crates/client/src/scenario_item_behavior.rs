@@ -61,7 +61,7 @@ impl Rig {
         let pops = &mut self.pops;
         self.lv.events.retain(|e| match e {
             Event::Pop { pos, stack } => {
-                pops.push((*pos, *stack));
+                pops.push((*pos, stack.clone()));
                 false
             }
             _ => true,
@@ -69,7 +69,7 @@ impl Rig {
     }
 
     fn hand(&self) -> Slot {
-        self.inv.items[self.inv.selected]
+        self.inv.items[self.inv.selected].clone()
     }
 
     /// 按住使用键最多 `max` 刻，手里这一格一变就松开；返回变的那一刻（从 1 数），一直没变是 None。
@@ -167,7 +167,7 @@ fn always_edible_drink_when_full() {
     with_test_mods(concat!(module_path!(), "::always_edible_drink_when_full"), || {
         let mut r = Rig::new(20, Some(stack("rmc_test_a:drink", 5)));
         r.hold(40);
-        assert_eq!(r.inv.items[0].map(|s| (s.id, s.count)), Some((item("rmc_test_a:drink"), 4)), "手里这一叠应少 1 个");
+        assert_eq!(r.inv.items[0].clone().map(|s| (s.id, s.count)), Some((item("rmc_test_a:drink"), 4)), "手里这一叠应少 1 个");
     });
 }
 
@@ -232,7 +232,7 @@ fn stew_remainder_drops_when_inventory_full() {
         let mut r = Rig::new(10, Some(stack("rmc_test_a:stew", 3)));
         let cobble = stack("minecraft:cobblestone", item_max("minecraft:cobblestone"));
         for s in r.inv.items.iter_mut().skip(1) {
-            *s = Some(cobble);
+            *s = Some(cobble.clone());
         }
         assert!(r.eat_once(80).is_some(), "80 刻内没吃完 stew");
         assert_eq!(r.hand().map(|s| (s.id, s.count)), Some((item("rmc_test_a:stew"), 2)));

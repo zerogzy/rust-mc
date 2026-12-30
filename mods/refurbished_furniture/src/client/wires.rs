@@ -108,7 +108,7 @@ impl View {
         let Some((p, b)) = aimed.and_then(|p| Some((p, level.block_entity(p)?))) else { return };
         let Some(h) = b.extra.get::<Home>() else { return };
         self.hint = match kind(super::state(level, p)) {
-            K::Jar => b.items.first().copied().flatten().map(|s| Hint::Jar(s, b.items.iter().flatten().count())),
+            K::Jar => b.items.first().cloned().flatten().map(|s| Hint::Jar(s, b.items.iter().flatten().count())),
             _ if h.node > 0 && h.node != SOURCE && !h.powered => Some(Hint::NoPower),
             _ => None,
         };

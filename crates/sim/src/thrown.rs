@@ -187,7 +187,7 @@ impl Edits<'_> {
         if body.is_some() || block.is_some() || edge.is_some() {
             t.pos = b;
             let block = block.filter(|_| body.is_none());
-            self.thrown_hit(ThrownHit { pos: b, item: t.item, block: block.map(|h| h.pos), face: block.map(|h| crate::place::dir_of(h.normal)), entity: body, by: t.by, age: t.life });
+            self.thrown_hit(ThrownHit { pos: b, item: t.item.clone(), block: block.map(|h| h.pos), face: block.map(|h| crate::place::dir_of(h.normal)), entity: body, by: t.by, age: t.life });
             return false;
         }
         t.pos = to;

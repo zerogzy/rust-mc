@@ -94,7 +94,7 @@ fn block_id(name: &str) -> world::BlockId {
 
 /// 物品栏 36 格的样子：(名字, 个数)。
 fn snapshot(inv: &Inventory) -> Vec<Option<(&'static str, u8)>> {
-    inv.items.iter().map(|s| s.map(|s| (s.name(), s.count))).collect()
+    inv.items.iter().map(|s| s.clone().map(|s| (s.name(), s.count))).collect()
 }
 
 /// 物品栏各格（主栏、盔甲、副手、鼠标上、合成格）里的东西：名字 → 总个数。
@@ -148,7 +148,7 @@ impl Rig {
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 0.0, true);
         let mut inv = Inventory::default();
-        inv.items = [None; 36];
+        inv.items = [const { None }; 36];
         inv.offhand = None;
         inv.selected = 0;
         Self { p, inv, w: Flat::default(), lv, mobs, it: Interact::default() }
@@ -255,11 +255,11 @@ const JOIN_TICK: u64 = 1005;
 fn controller(h: &Arc<Hooks>) -> crate::camera::Controller {
     let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     c.game.lv.set_hooks(h.clone());
-    c.game.inv.items = [None; 36];
-    c.game.inv.armor = [None; 4];
+    c.game.inv.items = [const { None }; 36];
+    c.game.inv.armor = [const { None }; 4];
     c.game.inv.offhand = None;
     c.game.inv.carried = None;
-    c.game.inv.craft = [None; 9];
+    c.game.inv.craft = [const { None }; 9];
     c
 }
 

@@ -42,7 +42,7 @@ impl App {
         }
         self.camera.game.player.set_mode(GameMode::Creative);
         self.camera.game.player.flying = true;
-        self.camera.game.inv.items = [None; 36];
+        self.camera.game.inv.items = [const { None }; 36];
         self.worldgen_play = Some(WorldgenPlay { ore: what == "ore", want, at: None, dug: None, ready: None, shot: false, start: None, errors });
     }
 

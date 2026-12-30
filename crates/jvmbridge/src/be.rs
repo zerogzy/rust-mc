@@ -11,7 +11,8 @@ use jni::objects::{JIntArray, JObject, JString, JValue};
 use jni::sys::jint;
 use sim::behavior::BlockCtx;
 use sim::block_entity::{BlockEntityData, Tag};
-use sim::item::{Slot, Stack};
+use sim::components::Comps;
+use sim::item::{Name, Slot, Stack};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -53,7 +54,7 @@ impl BlockEntityData for JavaData {
 }
 
 pub fn numbers(s: &Slot) -> [i32; PER_SLOT] {
-    s.map_or([-1, 0, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, s.title as i32, s.comps as i32])
+    s.clone().map_or([-1, 0, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, s.title.number() as i32, s.comps.number() as i32])
 }
 
 /// 反过来；物品编号不存在时报错，数量夹在 1..=255。
@@ -64,7 +65,7 @@ pub fn stack(n: &[i32]) -> Result<Slot, String> {
     }
     item(id)?;
     let damage = damage.clamp(0, u16::MAX as i32) as u16;
-    Ok(Some(Stack { id: id as BlockId, count: count.min(255) as u8, damage, tag: tag as u32, title: title as u32, comps: comps as u32 }))
+    Ok(Some(Stack { id: id as BlockId, count: count.min(255) as u8, damage, tag: tag as u32, title: Name::of_number(title as u32), comps: Comps::of_number(comps as u32) }))
 }
 
 // ---------------- 引擎 → Java ----------------
@@ -212,13 +213,13 @@ extern "system" fn block_entity_name<'a>(mut env: Env<'a>, _: Class<'a>, x: jint
         if !context::active() {
             return Ok(JObject::null().into());
         }
-        let name = context::with(|w| Ok(if let World::Edit(c) | World::Use(c, _) = w { c.custom_name(IVec3::new(x, y, z)) } else { None }))?;
+        let name = context::with(|w| Ok(if let World::Edit(c) | World::Use(c, _) = w { c.custom_name(IVec3::new(x, y, z)).map(str::to_string) } else { None }))?;
         name.map_or_else(|| Ok(JObject::null().into()), |n| env.new_string(n).map_err(err))
     })
 }
 
 extern "system" fn title_text<'a>(mut env: Env<'a>, _: Class<'a>, title: jint) -> JString<'a> {
-    guard_obj(&mut env, |env| env.new_string(sim::item::title_text(title as u32)).map_err(err))
+    guard_obj(&mut env, |env| env.new_string(Name::of_number(title as u32).as_str()).map_err(err))
 }
 
 #[cfg(test)]

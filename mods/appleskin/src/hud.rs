@@ -400,11 +400,11 @@ impl HeldFoodCache {
     /// 所以结果总是最后一次查询的（主手不行、副手也查过时是副手的）；照搬。
     fn query(&mut self, p: &dyn LocalPlayer, offhand: bool) {
         let mut stack = p.main_hand();
-        let mut r = food::query(stack);
+        let mut r = food::query(stack.clone());
         let mut should = r.as_ref().is_some_and(|f| food::can_consume(p, f));
         if offhand && !should {
             stack = p.off_hand();
-            r = food::query(stack);
+            r = food::query(stack.clone());
             should = r.as_ref().is_some_and(|f| food::can_consume(p, f));
         }
         let _ = stack.is_some() && should;
@@ -417,7 +417,7 @@ impl HeldFoodCache {
             self.query(p, offhand);
             self.last_gui_tick = ticks;
         }
-        self.result
+        self.result.clone()
     }
 }
 

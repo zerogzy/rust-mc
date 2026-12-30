@@ -83,7 +83,7 @@ static DUP_MOD: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_dup };
 /// 注册消息 `give`：记下上下文里玩家主手的物品，交出"给玩家 1 个圆石"的命令。
 fn init_give(r: &mut Registrar) {
     let p = r.payloads("1").play_to_server("give", VAR_INT,|_: i32, actor: &Actor, ctx: &mut Ctx| {
-        log(Rec::Held(actor.held.map(|s| s.name())));
+        log(Rec::Held(actor.held.clone().map(|s| s.name())));
         ctx.cmd(Cmd::InventoryAdd { item: Stack::named("cobblestone", 1).expect("有圆石"), count: 1, or_else: Vec::new() });
     });
     GIVE.with(|s| *s.borrow_mut() = Some(p));

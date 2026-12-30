@@ -50,7 +50,7 @@ fn start() -> (Game, Flat) {
     (g.player.y_rot, g.player.x_rot) = (0.0, 0.0);
     g.spawned = true;
     g.allow_commands = true;
-    (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
     g.cmd.engine = Commands::new(None, &g.lv.hooks);
     let mut w = Flat::default();
     plain(&mut g, &mut w, "gamerule spawn_mobs false");
@@ -233,7 +233,7 @@ fn list_is_empty_while_wearing_a_pumpkin() {
     let (mut g, mut w) = start();
     let pumpkin = Stack::named("carved_pumpkin", 1).expect("前提：有雕刻南瓜");
     // 盔甲的次序是脚、腿、胸、头
-    g.inv.armor[3] = Some(pumpkin);
+    g.inv.armor[3] = Some(pumpkin.clone());
     for _ in 0..2 {
         g.tick(&mut w, &mut NoHost::default());
     }

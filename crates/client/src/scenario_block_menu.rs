@@ -67,7 +67,7 @@ fn key() -> MenuKey {
 
 /// 物品栏 36 格里有东西的。
 fn bag(g: &Game) -> Vec<Slot> {
-    g.inv.items.iter().filter(|s| s.is_some()).copied().collect()
+    g.inv.items.iter().filter(|s| s.is_some()).cloned().collect()
 }
 
 fn result(g: &Game) -> Slot {
@@ -169,7 +169,7 @@ impl Solo {
             self.press(&mut sc, at);
         }
         let inv = &self.c.game.inv;
-        assert_eq!((inv.craft[0], inv.carried), (st("cobblestone", 5), None), "前提：5 个圆石都在原料格里");
+        assert_eq!((inv.craft[0].clone(), inv.carried.clone()), (st("cobblestone", 5), None), "前提：5 个圆石都在原料格里");
         assert!(bag(&self.c.game).is_empty(), "前提：物品栏是空的");
         sc
     }
@@ -230,7 +230,7 @@ fn 规则不收的放不进去() {
             s.press(&mut sc, at);
         }
         let inv = &s.c.game.inv;
-        assert_eq!((inv.craft[0], inv.carried), (None, st("stone", 5)), "石头应还在鼠标上");
+        assert_eq!((inv.craft[0].clone(), inv.carried.clone()), (None, st("stone", 5)), "石头应还在鼠标上");
     });
 }
 
@@ -317,7 +317,7 @@ fn 按钮() {
 type Shown = (Option<Menu>, Vec<(SlotRef, Slot)>, Slot);
 
 fn shown(g: &Game) -> Shown {
-    (g.menu.menu, g.menu.slots.iter().map(|&r| (r, g.menu.get(&g.inv, r))).collect(), g.inv.carried)
+    (g.menu.menu, g.menu.slots.iter().map(|&r| (r, g.menu.get(&g.inv, r))).collect(), g.inv.carried.clone())
 }
 
 /// 连着专用服务器的 Alice，前面 2 格、高 1 格处有测试方块，快捷栏第 0 格是 5 个圆石，开着它的菜单。返回方块在哪。
@@ -380,7 +380,7 @@ fn 专用服务器上的玩家() {
             press(&mut sc, &mut gui, &mut r.c.game, &mut Flat::default(), xy);
             r.wait(&mut server, &format!("点了 {at:?} 以后客户端看到 {after:?}"), |_, r| {
                 let g = &r.c.game;
-                (g.inv.carried, g.menu.get(&g.inv, INPUT), result(g)) == after
+                (g.inv.carried.clone(), g.menu.get(&g.inv, INPUT), result(g)) == after
             });
             let there = same(&mut server, &r, &format!("点了 {at:?} 以后"));
             assert_eq!(there.2, after.0, "服务端鼠标上的");
@@ -438,10 +438,10 @@ fn 打开之前方块就没了() {
             // 打开以后马上点、走一刻再点
             let cobble = st("cobblestone", 5);
             for when in ["马上点", "走一刻再点"] {
-                g.inv.carried = cobble;
+                g.inv.carried = cobble.clone();
                 click_input(&mut g, &mut w, id);
-                let after = if stays { (cobble, None) } else { (None, cobble) };
-                assert_eq!((g.inv.craft[0], g.inv.carried), after, "{what}，{when}：（原料格, 鼠标上）");
+                let after = if stays { (cobble.clone(), None) } else { (None, cobble.clone()) };
+                assert_eq!((g.inv.craft[0].clone(), g.inv.carried), after, "{what}，{when}：（原料格, 鼠标上）");
                 (g.inv.craft[0], g.inv.carried) = (None, None);
                 g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
                 assert_eq!(g.menu.menu, stays.then_some(want), "{what}，{when}以后又过了一刻");
@@ -455,14 +455,14 @@ fn 打开之前方块就没了() {
 fn 放不下的掉在玩家那里() {
     solo(concat!(module_path!(), "::放不下的掉在玩家那里"), |mut s| {
         s.open_with_input();
-        s.c.game.inv.items = [st("stone", 64); 36];
+        s.c.game.inv.items = std::array::from_fn::<_, 36, _>(|_| st("stone", 64));
         s.dig();
         assert_eq!(s.c.game.menu.menu, None, "菜单应关了");
         let g = &s.c.game;
-        assert_eq!(bag(g), [st("stone", 64); 36], "物品栏满着，应没有变");
+        assert_eq!(bag(g), std::array::from_fn::<_, 36, _>(|_| st("stone", 64)), "物品栏满着，应没有变");
         assert_eq!(g.inv.craft[0], None, "原料格里不应还有一份");
         let fell: Vec<_> = g.drops.list.iter().filter(|d| d.stack.name() == "cobblestone").collect();
-        assert_eq!(fell.iter().map(|d| Some(d.stack)).collect::<Vec<_>>(), [st("cobblestone", 5)], "应掉出 5 个圆石");
+        assert_eq!(fell.iter().map(|d| Some(d.stack.clone())).collect::<Vec<_>>(), [st("cobblestone", 5)], "应掉出 5 个圆石");
         // 方块在 2 格外
         let off = (fell[0].pos - g.player.pos).with_y(0.0).length();
         assert!(off < 1.0, "应掉在玩家那里，离玩家 {off} 格");
@@ -531,7 +531,7 @@ fn 退出时() {
         drop(r);
 
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
-        let there = remote::person(&mut server, |g| (g.menu.menu, g.inv.craft[0], bag(g))).expect("Alice 又进来了");
+        let there = remote::person(&mut server, |g| (g.menu.menu, g.inv.craft[0].clone(), bag(g))).expect("Alice 又进来了");
         assert_eq!(there, (None, None, vec![st("cobblestone", 5)]), "5 个圆石应在他的物品栏里，只有一份");
         r.wait(&mut server, "客户端也看到 5 个圆石", |_, r| bag(&r.c.game) == [st("cobblestone", 5)]);
     });
