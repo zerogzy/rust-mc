@@ -18,6 +18,7 @@ pub mod client;
 pub mod creeper;
 pub mod enderman;
 pub mod fish;
+pub mod frosted_ice;
 pub mod husk;
 pub mod items;
 pub mod nether_wart;
@@ -51,6 +52,7 @@ pub fn init(r: &mut Registrar) {
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
+        frosted_ice::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
             polar_bear: polar_bear::register(r),

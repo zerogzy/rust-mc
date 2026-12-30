@@ -298,12 +298,16 @@ impl TagBook {
     /// 实体标签：数据包里的，或者原版自带的（`data/vanilla_entity_tags.txt`，由 `tools/命令导出/entity_tags.py` 导出）。
     /// 成员里引擎没有的种类不算。
     pub fn kinds(&self, id: &str) -> Option<KindSet> {
-        let set = |ids: &mut dyn Iterator<Item = String>| KindSet(ids.filter_map(|id| EType::parse(&id).ok().flatten()).collect());
+        Some(KindSet(self.kind_ids(id)?.iter().filter_map(|id| EType::parse(id).ok().flatten()).collect()))
+    }
+
+    /// 实体标签里的完整 id，引擎没有的也在。
+    pub fn kind_ids(&self, id: &str) -> Option<Vec<String>> {
         if let Some(s) = self.kind.get(id) {
-            return Some(set(&mut s.iter().cloned()));
+            return Some(s.iter().cloned().collect());
         }
         let members = vanilla_entity_tags().get(id.strip_prefix("minecraft:")?)?;
-        Some(set(&mut members.iter().map(|m| format!("minecraft:{m}"))))
+        Some(members.iter().map(|m| format!("minecraft:{m}")).collect())
     }
 
     pub fn has_particle(&self, id: &str) -> bool {

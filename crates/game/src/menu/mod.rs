@@ -83,6 +83,8 @@ pub struct Container {
     pub worn: bool,
     /// 手上拿着开的（工具箱）：快捷栏这一格动不了（ToolboxMenu.setBlockedSlot）。
     pub held: Option<usize>,
+    /// 哪几格盔甲脱不下来（绑定诅咒）；每次点之前算。
+    bound: [bool; 4],
     /// 手上的工具箱在哪：快捷栏第几格，None = 副手。
     hand: Option<usize>,
     /// 打开时通知过方块（箱子盖），关掉时也要通知。
@@ -166,6 +168,7 @@ impl Container {
             creative,
             worn: false,
             held: None,
+            bound: [false; 4],
             hand: None,
             viewed: false,
             opened: [0; 2],
@@ -495,7 +498,7 @@ impl Container {
 
     /// 只能看不能拿的格子（`Slot.mayPickup`）。
     pub fn locked(&self, r: SlotRef) -> bool {
-        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || matches!(r, SlotRef::Box(k) if self.rule(k).is_some_and(|m| !m.may_pickup)) || self.ghost(r)
+        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || matches!(r, SlotRef::Box(k) if self.rule(k).is_some_and(|m| !m.may_pickup)) || matches!(r, SlotRef::Armor(k) if self.bound[k]) || self.ghost(r)
     }
 
     /// 幽灵格（IESlot.ItemHandlerGhost，装配机的配方格）：只记样子，拿不走。
@@ -612,6 +615,8 @@ impl Container {
     /// 不看 `self.creative`，那是画面说自己开着哪一种物品栏。
     fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
+        // ArmorSlot.mayPickup
+        self.bound = inv.armor.each_ref().map(|s| !infinite && crate::wear::bound(s, lv));
         if at.is_none() && slot != OUTSIDE {
             // -1 也算有效的编号（`isValidSlotIndex`）：什么也不点，正拖着的照样取消
             if slot == -1 && input != ContainerInput::QuickCraft {
@@ -969,6 +974,9 @@ impl Container {
         if self.held == Some(key) || matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) {
             return;
         }
+        if matches!(r, SlotRef::Armor(k) if self.bound[k]) {
+            return;
+        }
         let own = if key == 40 { SlotRef::Offhand } else { SlotRef::Inv(key) };
         let src = self.get_raw(inv, own);
         if r == SlotRef::Result {
@@ -1069,6 +1077,7 @@ impl Container {
                     break;
                 }
                 let rr = self.slots[k];
+                // 脱不下来的也不收（`Slot.mayPickup`）
                 if matches!(rr, SlotRef::Result | SlotRef::Show) || self.locked(rr) {
                     continue;
                 }
