@@ -167,7 +167,7 @@ impl Default for Stand {
 impl Stand {
     /// `loadAdditional`；`get` 按键取一个数。
     fn read(&mut self, get: impl Fn(&str) -> Option<f64>) {
-        let int = |k: &str, d: i32| get(k).map_or(d, |v| v as i32).max(0);
+        let int = |k: &str, d: i32| get(k).map_or(d, |v| v as i32);
         *self = Self {
             brew_time: int("BrewTime", 0),
             total_brew_time: int("total_brew_time", 400),

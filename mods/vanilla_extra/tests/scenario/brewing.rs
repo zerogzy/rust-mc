@@ -645,6 +645,8 @@ fn data_command_reads_and_writes_the_brewing() {
     for (key, value) in [("Fuel", 7), ("total_fuel", 0), ("BrewTime", 0), ("total_brew_time", 0), ("speed_multiplier", 1)] {
         assert_eq!(c.ok(&format!("data get block ~ ~ ~ {key}")), value, "{key}");
     }
+    c.ok("data merge block ~ ~ ~ {Fuel:-3}");
+    assert_eq!(c.ok("data get block ~ ~ ~ Fuel"), -3, "负的也照样存");
 }
 
 // ---------------- 酿造的材料都有 ----------------

@@ -37,10 +37,10 @@
 | 五格的方块实体 | `own_menu_block_entity_has_exactly_five_slots`、client `own_menu_block_entity_survives_saving` |
 | 格子太多 | `own_menu_slot_count_is_checked` |
 | 只收一种药水 | `a_slot_can_accept_only_one_potion`、`a_refused_potion_is_not_swapped_in` |
-| 每种拿法都调 | `every_way_of_taking_calls_on_take_once`、`collecting_calls_on_take_for_each_slot`、`swapping_with_a_hotbar_slot_calls_on_take` |
+| 每种拿法都调 | `every_way_of_taking_calls_on_take_once`、`collecting_calls_on_take_for_each_slot`、`swapping_with_a_hotbar_slot_calls_on_take`、`an_item_that_grabs_from_the_slot_calls_on_take` |
 | 漏斗抽走不算 | `hoppers_do_not_call_on_take` |
 | 放了东西就没有图标 | client `jar_empty_slot_icon_goes_away` |
-| 整个目录都读到、没有官方 jar | `jar_the_whole_folder_is_loaded`、`no_jar_registers_nothing`、`without_the_jar_it_starts_with_a_warning`、`without_the_jar_the_stand_brews_nothing` |
+| 整个目录都读到、没有官方 jar | `jar_the_whole_folder_is_loaded`、`jar_a_folder_nobody_asked_for_is_not_loaded`、`without_the_jar_it_starts_with_a_warning`、`without_the_jar_the_stand_brews_nothing` |
 | 从水瓶到夜视、只换对得上的 | `water_to_night_vision`、`only_matching_bottles_change` |
 | 半路换材料、半路放瓶子 | `changing_the_ingredient_starts_over`、`adding_more_of_the_same_ingredient_keeps_going`、`a_bottle_added_late_is_brewed_too` |
 | 没有燃料、龙息剩下瓶子、配方照官方 | `nothing_happens_without_fuel`、`dragon_breath_leaves_its_bottle`、`jar_every_official_recipe_brews` |
@@ -50,6 +50,7 @@
 | 全自动、材料抽不走 | `hoppers_run_the_stand`、`hoppers_pull_only_glass_bottles_from_the_ingredient_slot` |
 | 合成器对着酿造台 | `a_crafter_fills_the_fuel_slot`、`a_crafter_throws_out_what_does_not_fit` |
 | 酿到一半存档 | client `half_done_brewing_survives_saving` |
+| 用命令看和改 | `data_command_reads_and_writes_the_brewing` |
 | 种下去、灵魂沙上种地狱疣 | `grows_only_on_soul_sand` |
 | 长大、收获 | `grows_one_stage_in_ten_random_ticks_in_the_dark`、`stops_at_the_third_stage`、`jar_harvest` |
 | 每种材料都拿得到物品、合成材料 | `jar_every_ingredient_is_an_item`、`jar_ingredients_are_craftable` |
@@ -73,3 +74,13 @@
 | 4. 燃料数写坏时界面上的乘法会溢出 | 采纳：用 `u64` 算 |
 | 5. design.md D2 写的 `bits`、`brewing_fuel` 代码里没有 | 采纳：改文字 |
 | 6. 酿好的声音没有测试 | 写在上面，不加 |
+
+## 统一审查第 2 轮（`a27ce3df7..c2852625e`，含合进来的 main）
+
+还是那两个子代理。稳定性能没有意见；功能没有非改不可的，三条可改可不改：
+
+| 意见 | 处理 |
+| --- | --- |
+| 1. `/data` 写负数时夹成 0，原版照样存 | 采纳：去掉夹的那一步，测试加一句 |
+| 2. 场景对照里「没有官方 jar」列错了测试 | 采纳 |
+| 3. 场景对照漏了「用命令看和改」和自己处理右键的那个测试 | 采纳 |
