@@ -487,7 +487,7 @@ fn client_misses_entries() {
         assert_eq!(reason.key(), Some("neoforge.network.registries.sync.server-with-unknown-keys"), "{kind:?}");
         let text = text(&reason);
         for name in ["rmc_test:missing_one", "rmc_test:missing_two"] {
-            assert!(text.contains(name), "{kind:?} 原因里没有 {name}：{text}");
+            assert!(text.contains(&format!("ResourceKey[{BLOCK} / {name}]")), "{kind:?} 原因里没有 {name}：{text}");
         }
         for name in ["rmc_test:a", "rmc_test:b"] {
             assert!(!text.contains(name), "{kind:?} {name} 两边都有，不该列出来：{text}");
