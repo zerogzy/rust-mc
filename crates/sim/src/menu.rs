@@ -6,6 +6,7 @@
 //! 注册用 [`crate::hooks::Registrar::menu_type`]，建好以后从事件总线取（[`MenuTypes::of`]）。
 
 use crate::behavior::BlockCtx;
+use crate::block_menu::{BlockMenu, BlockMenuFn};
 use crate::hooks::Hooks;
 use crate::item::{Slot, Stack};
 use crate::place::Edits;
@@ -24,7 +25,8 @@ pub enum SlotAt {
     Container(u8),
     /// 玩家物品栏的第几格：0..9 快捷栏，9..36 背包。
     Player(u8),
-    /// 第几个原料格：东西跟着界面走，关掉时还给玩家（工作台、铁砧、商人）。只用在对着生物的菜单里（[`crate::entity_menu`]）。
+    /// 第几个原料格：东西跟着界面走，关掉时还给玩家（工作台、铁砧、商人）。只用在对着生物的菜单
+    /// （[`crate::entity_menu`]）和对着方块的合成菜单（[`crate::block_menu`]）里。
     Input(u8),
     /// 结果格：只能整份拿走。同上。
     Result,
@@ -67,7 +69,7 @@ impl MenuSlot {
         Self::of(SlotAt::Player(index), x, y)
     }
 
-    /// 第 `index` 个原料格，画在 (x, y)。收什么问 [`crate::entity_menu::EntityMenu::may_place`]。
+    /// 第 `index` 个原料格，画在 (x, y)。收什么问菜单规则的 `may_place`。
     pub fn input(index: u8, x: i16, y: i16) -> Self {
         Self::of(SlotAt::Input(index), x, y)
     }
@@ -174,11 +176,19 @@ pub struct MenuType {
     pub logic: Option<Arc<dyn MenuLogic>>,
     /// 双击能把同样的东西都收到手上（`canTakeItemForPickAll`）。
     pub pickup_all: bool,
+    /// 有的话是对着方块的合成菜单：打开时造一份规则。
+    pub block_rule: Option<BlockMenuFn>,
 }
 
 impl MenuType {
     pub fn new(slots: Vec<MenuSlot>, quick_move: QuickMoveFn) -> Self {
-        Self { slots, quick_move, logic: None, pickup_all: true }
+        Self { slots, quick_move, logic: None, pickup_all: true, block_rule: None }
+    }
+
+    /// 对着方块的合成菜单（[`crate::block_menu`]）：每个玩家打开时造一份规则，方块不用带方块实体。
+    pub fn block_rule(mut self, rule: BlockMenuFn) -> Self {
+        self.block_rule = Some(rule);
+        self
     }
 
     /// 规则全部由 `logic` 现算。
@@ -274,9 +284,12 @@ impl MenuTypes {
 
 impl BlockCtx<'_, '_> {
     /// 让做这件事的玩家打开菜单 `menu`，对着 `pos` 这一格的方块实体（26.3 `Player.openMenu`），在右键处理里调。
-    /// 界面是客户端给这种菜单注册的那个。`pos` 不是带模组方块实体的方块时什么也不做（写一条警告）。
+    /// 界面是客户端给这种菜单注册的那个。`pos` 不是带模组方块实体的方块时什么也不做（写一条警告）；
+    /// 登记了 [`MenuType::block_rule`] 的不要方块实体。
     pub fn open_menu(&mut self, pos: IVec3, menu: MenuKey) {
-        if crate::block_entity::of_state(self.e.get(pos)).is_some() {
+        if MenuTypes::of(&self.e.lv.hooks).get(menu).is_some_and(|t| t.block_rule.is_some()) {
+            self.e.open_menu = Some(Menu::Block(pos, menu, self.e.get(pos)));
+        } else if crate::block_entity::of_state(self.e.get(pos)).is_some() {
             self.e.open_menu = Some(Menu::Mod(pos, menu));
         } else {
             world::log::warn(format!("open_menu：({},{},{}) 不是带模组方块实体的方块，不打开", pos.x, pos.y, pos.z));
@@ -288,6 +301,11 @@ impl Edits<'_> {
     /// 规则现算的菜单还能不能开着，界面开着时每刻问一次（`ServerPlayer.tick`）。
     pub fn menu_still_valid(&mut self, logic: &dyn MenuLogic, eye: DVec3, creative: bool) -> bool {
         logic.still_valid(&mut BlockCtx { e: self }, eye, creative)
+    }
+
+    /// 点完以后让合成菜单的规则办它要对世界做的事。
+    pub fn block_menu_commit(&mut self, rule: &mut dyn BlockMenu, pos: IVec3) {
+        rule.commit(&mut BlockCtx { e: self }, pos);
     }
 }
 

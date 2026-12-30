@@ -13,6 +13,8 @@ pub use device::Device;
 
 use crate::inventory::{Inventory, Slot, Stack, max_stack};
 use glam::IVec3;
+use sim::block_menu::BlockMenu;
+use sim::entity_menu::{EntityMenu, MenuItems};
 use sim::hooks::{Hooks, SlotTable};
 use sim::level::{BlockEntity, Kind, Level, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, PLAYER_SLOTS, SlotAt};
@@ -106,9 +108,9 @@ pub struct Container {
     pub device: Option<Device>,
     /// 模组注册的菜单。
     ty: Option<MenuType>,
-    /// 对着生物的菜单的规则，只在权威一侧有。
+    /// 对着生物的菜单、对着方块的合成菜单的规则，只在权威一侧有。
     pub(crate) rule: Rule,
-    /// 对着生物的菜单多发给客户端的数据（`EntityMenu::extra`）。
+    /// 这两种菜单多发给客户端的数据（`EntityMenu::extra`、`BlockMenu::extra`）。
     pub payload: Vec<u8>,
 
     /// 合成、切石、铁砧的结果。
@@ -132,12 +134,54 @@ pub struct Container {
     fx: Vec<Fx>,
 }
 
-/// 对着生物的菜单的规则。抄一份容器给界面时不带它：规则只在权威一侧算，一次打开只有一份。
-pub(crate) struct Rule(pub Option<Box<dyn sim::entity_menu::EntityMenu>>);
+/// 有原料格的模组菜单的规则。抄一份容器给界面时不带它：规则只在权威一侧算，一次打开只有一份。
+pub(crate) enum Rule {
+    None,
+    Mob(Box<dyn EntityMenu>),
+    Block(Box<dyn BlockMenu>),
+}
 
 impl Clone for Rule {
     fn clone(&self) -> Self {
-        Self(None)
+        Self::None
+    }
+}
+
+impl Rule {
+    /// 客户端没有规则，先当作收，等服务端说。
+    fn may_place(&self, input: usize, s: &Stack) -> bool {
+        match self {
+            Self::None => true,
+            Self::Mob(r) => r.may_place(input, s),
+            Self::Block(r) => r.may_place(input, s),
+        }
+    }
+
+    /// None = 没有规则。
+    fn result(&mut self, inputs: &[Slot]) -> Option<Slot> {
+        match self {
+            Self::None => None,
+            Self::Mob(r) => Some(r.result(inputs)),
+            Self::Block(r) => Some(r.result(inputs)),
+        }
+    }
+
+    /// 没有规则时返回假。
+    fn take(&mut self, inputs: &mut [Slot]) -> bool {
+        match self {
+            Self::None => return false,
+            Self::Mob(r) => r.take(inputs),
+            Self::Block(r) => r.take(inputs),
+        }
+        true
+    }
+
+    fn button(&mut self, id: i32, items: &mut MenuItems) {
+        match self {
+            Self::None => {}
+            Self::Mob(r) => r.button(id, items),
+            Self::Block(r) => r.button(id, items),
+        }
     }
 }
 
@@ -180,7 +224,7 @@ impl Container {
             label: None,
             device: None,
             ty: None,
-            rule: Rule(None),
+            rule: Rule::None,
             payload: Vec::new(),
             result: None,
             pick: None,
@@ -203,7 +247,7 @@ impl Container {
     pub fn block(id: i32, menu: Menu, state: BlockId, hooks: &Hooks) -> Self {
         let mut c = Self::own(false, &SlotTable::of(hooks));
         (c.id, c.menu, c.state, c.block) = (id, Some(menu), state, reg().block(state).name);
-        if let Menu::Mod(_, key) | Menu::Entity(_, key) = menu {
+        if let Menu::Mod(_, key) | Menu::Entity(_, key) | Menu::Block(_, key, _) = menu {
             c.ty = MenuTypes::of(hooks).get(key).cloned();
             // 规则现算的（`MenuLogic`）：格子在打开时问它；它说打不开、格子指到物品栏外面的，当作没有这种菜单
             if let Some(t) = &mut c.ty
@@ -315,7 +359,14 @@ impl Container {
             self.bag.clone_from(&e.lv.ender);
         }
         self.slots = self.list();
+        let n = self.inputs();
+        if let Rule::Block(r) = &mut self.rule {
+            r.refresh(&inv.craft[..n], e.lv);
+        }
         self.calc(inv);
+        if let Rule::Block(r) = &self.rule {
+            self.payload = r.extra();
+        }
     }
 
     /// 刚打开、还没对着世界抄过时先照 `Level` 抄一份（机器的规则要等 [`Container::refresh`]）。
@@ -438,13 +489,10 @@ impl Container {
             }
             Some(Menu::Crafter(_)) => rules().craft(&self.bag, 3),
             Some(Menu::Device(_)) => self.device.as_ref().and_then(|d| d.out),
-            Some(Menu::Entity(..)) => {
+            Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();
-                match &mut self.rule.0 {
-                    Some(r) => r.result(&inv.craft[..n]),
-                    // 界面手里的那份没有规则：照抄来的
-                    None => self.result,
-                }
+                // 界面手里的那份没有规则：照抄来的
+                self.rule.result(&inv.craft[..n]).unwrap_or(self.result)
             }
             _ => None,
         };
@@ -577,8 +625,7 @@ impl Container {
     pub fn may_place(&self, r: SlotRef, s: &Stack) -> bool {
         let id = s.id;
         match r {
-            // 客户端没有规则，先当作收，等服务端说
-            SlotRef::Craft(k) => self.rule.0.as_ref().is_none_or(|l| l.may_place(k, &Stack { count: 1, ..*s })),
+            SlotRef::Craft(k) => self.rule.may_place(k, &Stack { count: 1, ..*s }),
             SlotRef::Inv(_) | SlotRef::Offhand => true,
             SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::item_behavior::of(id).is_some_and(|b| b.can_equip(sim::item_behavior::CHEST)) => true,
             SlotRef::Armor(k) => crate::wear::fits_armor(k, id),
@@ -643,7 +690,7 @@ impl Container {
         }
         match (input, at) {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
-            (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, i),
+            (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, lv, i),
             (ContainerInput::Swap, Some(i)) if button < 9 || button == 40 => self.swap(inv, i, button as usize),
             (ContainerInput::Clone, Some(i)) if infinite && inv.carried.is_none() => {
                 inv.carried = self.get(inv, self.slots[i]).and_then(|s| s.with(s.max()));
@@ -652,6 +699,15 @@ impl Container {
             (ContainerInput::PickupAll, Some(i)) => self.pickup_all(inv, i, button),
             (ContainerInput::QuickCraft, _) => self.quick_craft(inv, lv, at, button, infinite),
             _ => {}
+        }
+        // 从结果格拿走的地图这就建新的（`Item.onCraftedPostProcess`）
+        inv.items.iter_mut().chain([&mut inv.offhand, &mut inv.carried]).for_each(|s| lv.settle_map(s));
+        for x in &mut self.fx {
+            if let Fx::Throw(s) = x {
+                let mut one = Some(*s);
+                lv.settle_map(&mut one);
+                *s = one.unwrap_or(*s);
+            }
         }
     }
 
@@ -815,9 +871,11 @@ impl Container {
                 inv.craft[1] = inv.craft[1].and_then(|s| s.with(s.count - self.used.min(s.count)));
                 self.fx.push(Fx::Forged(p));
             }
-            Some(Menu::Entity(..)) => {
+            Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();
-                self.rule.0.as_mut()?.take(&mut inv.craft[..n]);
+                if !self.rule.take(&mut inv.craft[..n]) {
+                    return None;
+                }
             }
             _ => {
                 let n = self.grid_size();
@@ -922,7 +980,7 @@ impl Container {
         s
     }
 
-    fn quick_move(&mut self, inv: &mut Inventory, i: usize) {
+    fn quick_move(&mut self, inv: &mut Inventory, lv: &mut Level, i: usize) {
         let r = self.slots[i];
         if self.locked(r) || self.logic_move(inv, i) {
             return;
@@ -932,7 +990,15 @@ impl Container {
             let first = self.result;
             while let Some(o) = self.result.filter(|o| first.is_some_and(|f| f.same(o))) {
                 let Some(&to) = self.quick_ranges(i, &o).first() else { return };
-                let left = self.move_to(inv, o, to);
+                let mut one = Some(o);
+                if o.pending_map() {
+                    // 每份各建一张新地图，不会和别的叠：没有空格子就不建
+                    if !(to.start..to.end).any(|k| self.get_raw(inv, self.slots[k]).is_none()) {
+                        return;
+                    }
+                    lv.settle_map(&mut one);
+                }
+                let left = self.move_to(inv, one.unwrap_or(o), to);
                 if left.count == o.count {
                     return;
                 }
@@ -1050,8 +1116,13 @@ impl Container {
             return;
         }
         if r == SlotRef::Result {
-            if let Some(o) = self.take_result(inv) {
+            // Ctrl+Q：还出同一种东西就接着丢，到原料用完
+            let first = self.result.map(|o| o.id);
+            while let Some(o) = self.result.filter(|o| Some(o.id) == first).and_then(|_| self.take_result(inv)) {
                 self.fx.push(Fx::Throw(o));
+                if !all {
+                    break;
+                }
             }
             return;
         }
@@ -1306,23 +1377,24 @@ mod tests {
         let stone = Stack::new(world::STONE, 7);
         let mut inv = Inventory::default();
         inv.items[0] = Some(stone);
+        let mut lv = Level::new(1);
         let mut c = open(1, 3);
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], c.bag[1]), (None, Some(stone)));
         // 空格子：什么也不做，也不落到平常的搬法里
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], c.bag[1]), (None, Some(stone)));
 
         inv.items[0] = Some(stone);
         let mut c = open(2, 2);
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], c.bag.clone()), (Some(stone), vec![None; 2]), "方块实体没有第 2 格，东西不能没了");
 
         // 拿着开的那一格动不了
         let mut c = open(4, 3);
         c.held = Some(1);
         inv.items[1] = None;
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
     }
 
