@@ -43,9 +43,9 @@ pub const ID: &str = "vanilla_extra";
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         r.vanilla_enchantments();
-        let bow = items::register(r);
+        let turtle = armor::register(r);
+        let bow = items::register(r, turtle);
         let potions = potions::register(r);
-        armor::register(r);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);

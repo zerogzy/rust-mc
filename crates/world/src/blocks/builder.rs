@@ -70,6 +70,8 @@ impl SoundType {
     pub const STONE: SoundType = SoundType { break_sound: "block.stone.break", step: "block.stone.step", place: "block.stone.place", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.NETHER_WART`。
     pub const NETHER_WART: SoundType = SoundType { break_sound: "block.nether_wart.break", step: "block.stone.step", place: "item.nether_wart.plant", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.SOUL_SAND`。
+    pub const SOUL_SAND: SoundType = SoundType { break_sound: "block.soul_sand.break", step: "block.soul_sand.step", place: "block.soul_sand.place", hit: "block.soul_sand.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.WOOD`。
     pub const WOOD: SoundType = SoundType { break_sound: "block.wood.break", step: "block.wood.step", place: "block.wood.place", hit: "block.wood.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.METAL`。
@@ -115,6 +117,7 @@ pub struct BlockProps {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+    pub full_support: bool,
     /// 发光等级，每个状态一样（26.3 `lightLevel` 按状态给的写法，模组要用时再加）。
     pub light: u8,
     /// 模组的类继承的原版类链（`StainedGlassPaneBlock>IronBarsBlock>…`），接在 `ModBlock` 后面；空的是直接继承 `Block`。
@@ -147,6 +150,7 @@ impl Default for BlockProps {
             friction: 0.6,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            full_support: false,
             light: 0,
             extends: "",
             engine: false,
@@ -277,6 +281,13 @@ impl BlockProps {
 
     pub fn jump_factor(mut self, f: f32) -> Self {
         self.jump_factor = f;
+        self
+    }
+
+    /// 碰撞箱不是整格，但六面都撑得住东西、导红石信号、画阴影（灵魂沙：`getBlockSupportShape` 是整格、`isRedstoneConductor`
+    /// 恒真、`getShadeBrightness` 0.2）。
+    pub fn full_support(mut self) -> Self {
+        self.full_support = true;
         self
     }
 
@@ -745,6 +756,9 @@ impl Builder {
                 // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
                 flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
             }
+            if props.full_support {
+                flags |= flag::SHADE | flag::CONDUCTOR;
+            }
             if solid {
                 flags |= flag::SOLID_RENDER;
             }
@@ -764,7 +778,7 @@ impl Builder {
             // isFaceSturdy：支撑形状（默认就是碰撞形状）的面，FULL 整面、CENTER 中间那一小块、RIGID 边上一圈
             let mut sturdy = 0u32;
             for d in 0..6 {
-                let f = face(collision, d);
+                let f = face(if props.full_support { &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]] } else { collision }, d);
                 let ok = |cell: &dyn Fn(usize, usize) -> bool| (0..16).all(|u| (0..16).all(|v| !cell(u, v) || f[u][v]));
                 let full = ok(&|_, _| true);
                 let center = ok(&|u, v| if d == 2 || d == 3 { (7..9).contains(&u) && (7..9).contains(&v) } else { (7..9).contains(&u) && v < 10 });

@@ -1,9 +1,9 @@
-//! 六套盔甲。
+//! 六套盔甲和海龟壳。
 //!
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java、equipment/ArmorMaterials.java、ArmorType.java 里这六套
 //! 改动：附魔能力、修理材料、皮革染色没有（debt.md）。
 
-use modapi::{ArmorProps, ItemProps, Rarity, Registrar};
+use modapi::{ArmorProps, Cmd, Effect, ItemKey, ItemProps, MobEffectInstance, PlayerTick, Prio, Rarity, Registrar};
 
 /// `ArmorMaterial`：名字、耐久倍数、护甲值（脚、腿、胸、头）、韧性、穿上的声音。
 pub struct Material {
@@ -23,14 +23,23 @@ pub const MATERIALS: [Material; 6] = [
     Material { name: "golden", durability: 7, defense: [1.0, 3.0, 5.0, 2.0], toughness: 0.0, sound: "item.armor.equip_gold" },
 ];
 
+/// 只有头盔。
+pub const TURTLE: Material = Material { name: "turtle", durability: 25, defense: [2.0, 5.0, 6.0, 2.0], toughness: 0.0, sound: "item.armor.equip_turtle" };
+
 /// `ArmorType`：物品名后半、盔甲格（0 脚、1 腿、2 胸、3 头）、耐久底数。
 pub const PIECES: [(&str, usize, u16); 4] = [("helmet", 3, 11), ("chestplate", 2, 16), ("leggings", 1, 15), ("boots", 0, 13)];
 
-pub fn register(r: &mut Registrar) {
+fn props(m: &Material, (_, slot, base): (&str, usize, u16)) -> ItemProps {
+    let armor = ArmorProps { slot, defense: m.defense[slot], toughness: m.toughness, knockback_resistance: 0.0, equip_sound: Some(m.sound) };
+    ItemProps::of().armor(armor).durability(base * m.durability)
+}
+
+/// 返回海龟壳。
+pub fn register(r: &mut Registrar) -> ItemKey {
     for m in &MATERIALS {
-        for (piece, slot, base) in PIECES {
-            let armor = ArmorProps { slot, defense: m.defense[slot], toughness: m.toughness, knockback_resistance: 0.0, equip_sound: Some(m.sound) };
-            let mut p = ItemProps::of().armor(armor).durability(base * m.durability);
+        for kind in PIECES {
+            let piece = kind.0;
+            let mut p = props(m, kind);
             if m.name == "chainmail" {
                 p = p.rarity(Rarity::Uncommon);
             }
@@ -38,4 +47,13 @@ pub fn register(r: &mut Registrar) {
             r.combat_tab_accept(item);
         }
     }
+    let turtle = r.item("turtle_helmet", props(&TURTLE, PIECES[0]));
+    r.combat_tab_accept(turtle);
+    // Player.turtleHelmetTick
+    r.on::<PlayerTick>(Prio::Normal, |ev, ctx| {
+        if !ev.actor.player.eye_water && ev.actor.armor[3].is_some_and(|s| s.name() == "turtle_helmet") {
+            ctx.cmd(Cmd::AddEffect(MobEffectInstance::new(Effect::WaterBreathing, 200, 0).visible(false).show_icon(true)));
+        }
+    });
+    turtle
 }

@@ -1,7 +1,8 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`，
-//! 和 `TURTLE_SCUTE`、`NETHER_WART`、`GLOWSTONE_DUST`、`RABBIT_FOOT`、`GLISTERING_MELON_SLICE`、`MAGMA_CREAM`
+//! 和 `TURTLE_SCUTE`、`NETHER_WART`、`GLOWSTONE_DUST`、`RABBIT_FOOT`、`GLISTERING_MELON_SLICE`、`MAGMA_CREAM`，
+//! `BLAZE_ROD` 到 `PHANTOM_MEMBRANE` 这些酿造材料
 //! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
 
 use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
@@ -56,7 +57,7 @@ impl ItemBehaviour for BowItem {
 }
 
 /// 返回弓。
-pub fn register(r: &mut Registrar) -> ItemKey {
+pub fn register(r: &mut Registrar, turtle: ItemKey) -> ItemKey {
     // Item.Properties().cookingFuel(COOKING_TIME_WOOD_ITEMS_SMALL).durability(384)
     let bow = r.item("bow", ItemProps::of().durability(384).cooking_fuel(300));
     r.behave(bow, BowItem);
@@ -74,9 +75,13 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     // 酿造的材料，村民也买卖（次序照 CreativeModeTabs）
     let wart = crate::nether_wart::register(r);
     let [scute, dust, foot, melon, cream] = ["turtle_scute", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "magma_cream"].map(|n| r.item(n, ItemProps::of()));
+    // COOKING_TIME_BLAZE_ROD 是 2400 刻
+    let rod = r.item("blaze_rod", ItemProps::of().cooking_fuel(2400));
+    let breath = r.item("dragon_breath", ItemProps::of().craft_remainder("minecraft:glass_bottle").rarity(Rarity::Uncommon));
+    let [breeze, eye, powder, tear, membrane] = ["breeze_rod", "fermented_spider_eye", "blaze_powder", "ghast_tear", "phantom_membrane"].map(|n| r.item(n, ItemProps::of()));
     // 创造模式里按登记的附魔展开成几本（客户端 `Tab::stacks`），排在这一页最后
     let book = r.item("enchanted_book", ItemProps::of().stacks_to(1).rarity(Rarity::Rare));
-    for item in [scute, pearl, wart, dust, foot, melon, puffer, cream, book] {
+    for item in [scute, rod, breeze, pearl, wart, dust, breath, eye, powder, foot, melon, puffer, cream, tear, turtle, membrane, book] {
         r.vanilla_tab_accept("ingredients", item);
     }
     bow
