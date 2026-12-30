@@ -553,7 +553,9 @@ impl Commands {
             self.vanilla = jar.and_then(|p| Some((p.to_path_buf(), Arc::new(Pack::open(p).map_err(world::log::warn).ok()?))));
         }
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
-        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
+        // 读过一次就是重读：对话框、伤害种类的定义要重开世界才换
+        let before = (self.loads > 0).then_some(&self.lib);
+        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup, before);
         self.fresh = true;
         self.loads += 1;
         self.relisten();

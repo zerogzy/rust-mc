@@ -291,7 +291,7 @@ impl TagBook {
         self.particles.contains(id)
     }
 
-    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>) -> Self {
+    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>, before: Option<&Self>) -> Self {
         let block = |id: &str| reg().find(id).is_some() || vanilla(Registry::Block, id);
         let item = |id: &str| reg().item(id).is_some() || vanilla(Registry::Item, id);
         Self {
@@ -301,7 +301,7 @@ impl TagBook {
             particles,
             numbers: Numbers::load(jar, packs),
             loot: Arc::default(),
-            dialogs: Arc::new(Dialogs::load(jar, packs, |all| listed(packs, "dialog", |id| all.contains_key(id)))),
+            dialogs: Arc::new(Dialogs::load(jar, packs, before.map(|b| &*b.dialogs), |all| listed(packs, "dialog", |id| all.contains_key(id)))),
         }
     }
 }
@@ -416,10 +416,11 @@ impl Default for Setup {
 
 impl Library {
     /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
-    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup) -> Self {
-        let mut book = TagBook::load(jar, &packs, particles);
+    /// `before` 是重读之前的，对话框和伤害种类接着用它的；None 是刚打开世界。
+    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup, before: Option<&Library>) -> Self {
+        let mut book = TagBook::load(jar, &packs, particles, before.map(|b| &*b.book));
         let packs = Arc::new(packs);
-        book.loot = Arc::new(Loot::new(vanilla, packs.clone()));
+        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), before.map(|b| b.book.loot.damages())));
         book.loot.check(&book);
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));

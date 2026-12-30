@@ -50,13 +50,10 @@ pub(crate) enum Kind {
     Enchantment,
     /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
     Advancement,
-    /// 伤害种类（变更 commands-entity-actions）。
-    Damage,
 }
 
 impl Kind {
-    const ALL: [Kind; 9] =
-        [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement, Kind::Damage];
+    const ALL: [Kind; 8] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement];
 
     /// 数据包里的目录，也是注册表的名字。
     pub fn dir(self) -> &'static str {
@@ -69,7 +66,6 @@ impl Kind {
             Kind::Float => "context_float_provider",
             Kind::Enchantment => "enchantment",
             Kind::Advancement => "advancement",
-            Kind::Damage => "damage_type",
         }
     }
 }
@@ -85,8 +81,6 @@ pub(crate) enum Made {
     Float(number::Float),
     Enchantment(Arc<Enchantment>),
     Advancement(Arc<Advancement>),
-    /// 标签还没填。
-    Damage(Arc<DamageType>),
 }
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
@@ -106,7 +100,29 @@ pub(crate) struct Loot {
     smelt: OnceLock<HashMap<String, (String, i32)>>,
     /// 能学会的配方：完整 id → 在配方书里有几条。
     recipes: OnceLock<BTreeMap<String, i32>>,
+    /// 打开世界时读到的伤害种类，不在 `files` 里。
+    damages: Arc<Damages>,
 }
+
+/// 文件里的伤害种类，标签没填；写错了的是 None。
+pub(crate) type Damages = BTreeMap<String, Option<DamageType>>;
+
+/// 伤害种类只在打开世界时读（`RegistryDataLoader.WORLD_REGISTRIES`），标签每次重读。
+fn read_damages(vanilla: Option<&Pack>, packs: &[Pack]) -> Damages {
+    let mut files = BTreeMap::new();
+    for p in vanilla.into_iter().chain(packs) {
+        files.extend(p.data(DAMAGE_TYPE, ".json").map(|(id, file)| (id, (p, file))));
+    }
+    let read = |(id, (p, file)): (String, (&Pack, String))| {
+        let made = p.read(&file).ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| read::damage_type(&id, &components::of_json(&v)));
+        let made = made.map_err(|e| warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", p.name))).ok();
+        (id, made)
+    };
+    files.into_iter().map(read).collect()
+}
+
+/// 伤害种类在数据包里的目录，也是注册表的名字。
+const DAMAGE_TYPE: &str = "damage_type";
 
 /// 原版能学会的配方：(名字, 几条, 工作台合成出来的物品)（`tools/命令导出/recipes.py` 导出）。
 fn vanilla_recipes() -> impl Iterator<Item = (&'static str, i32, Option<Crafting>)> {
@@ -171,7 +187,9 @@ fn json(b: &[u8]) -> Result<serde_json::Value, String> {
 }
 
 impl Loot {
-    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>) -> Self {
+    /// `damages`：打开世界时读到的伤害种类；None 就是现在才打开，从这些包里读。
+    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, damages: Option<Arc<Damages>>) -> Self {
+        let damages = damages.unwrap_or_else(|| Arc::new(read_damages(vanilla.as_deref(), &packs)));
         let mut files = HashMap::new();
         for (i, p) in vanilla.iter().map(|p| &**p).chain(packs.iter()).enumerate() {
             let i = i + vanilla.is_none() as usize;
@@ -179,7 +197,12 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        Self { vanilla, packs, files, ..Self::default() }
+        Self { vanilla, packs, files, damages, ..Self::default() }
+    }
+
+    /// 打开世界时读到的伤害种类，重读数据包时接着用。
+    pub fn damages(&self) -> Arc<Damages> {
+        self.damages.clone()
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
@@ -205,8 +228,9 @@ impl Loot {
     /// 全部读一遍：有几份，和写得不对的。
     pub fn check_all(&self, book: &TagBook) -> (usize, Vec<String>) {
         let mut bad: Vec<String> = self.files.keys().filter(|(k, id)| self.get(*k, id, book).is_none()).map(|(k, id)| format!("{} {id}", k.dir())).collect();
+        bad.extend(self.damages.iter().filter(|d| d.1.is_none()).map(|(id, _)| format!("{DAMAGE_TYPE} {id}")));
         bad.sort();
-        (self.files.len(), bad)
+        (self.files.len() + self.damages.len(), bad)
     }
 
     /// 有没有这个文件（写没写错不管）。
@@ -262,15 +286,14 @@ impl Loot {
     }
 
     /// 伤害种类，标签填好。没有官方 jar 时原版的那些用导出的表；没有这种、文件写错了是 None。
-    pub fn damage_type(&self, id: &str, book: &TagBook) -> Option<&'static DamageType> {
+    pub fn damage_type(&self, id: &str) -> Option<&'static DamageType> {
         let known = damage_type::vanilla().iter().find(|t| t.id == id);
-        let mut t = match self.get(Kind::Damage, id, book) {
-            Some(Made::Damage(t)) => (*t).clone(),
-            _ if self.has(Kind::Damage, id) => return None,
-            _ => known?.clone(),
+        let mut t = match self.damages.get(id) {
+            Some(t) => t.clone()?,
+            None => known?.clone(),
         };
         let listed = |tag: &str| {
-            let file = self.tag("damage_type", &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
+            let file = self.tag(DAMAGE_TYPE, &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
             file || !self.official() && known.is_some_and(|k| k.is(tag))
         };
         t.tags = damage_type::TAGS.into_iter().filter(|tag| listed(tag)).collect();
@@ -279,7 +302,7 @@ impl Loot {
 
     /// 有哪些伤害种类（补全用）。
     pub fn damage_types(&self) -> Vec<&str> {
-        let mut v = self.ids(Kind::Damage);
+        let mut v: Vec<&str> = self.damages.keys().map(String::as_str).collect();
         v.extend(damage_type::vanilla().iter().map(|t| t.id.as_str()));
         v.sort_unstable();
         v.dedup();

@@ -188,6 +188,11 @@ impl CommandGame {
         std::fs::write(file, content).expect("写不了文件");
     }
 
+    /// 从数据包 `test` 里删掉一个文件。
+    pub fn remove(&self, path: &str) {
+        std::fs::remove_file(self.datapacks.join("test").join(path)).expect("删不掉文件");
+    }
+
     /// 写一个函数：`id` 是 `命名空间:路径`。
     pub fn write_function(&self, id: &str, lines: &str) {
         let (ns, path) = id.split_once(':').expect("要写命名空间");
@@ -196,6 +201,12 @@ impl CommandGame {
 
     pub fn reload(&mut self) {
         self.commands.reload(&self.host.game.hooks);
+    }
+
+    /// 重开世界时那样从头读数据包：对话框、伤害种类的定义只在这时候读。命令引擎的别的数据都是新的，世界不动。
+    pub fn reopen(&mut self) {
+        let jar = self.commands.packs().jar().map(std::path::Path::to_path_buf);
+        self.commands = Commands::with_packs(Packs::open(Some(self.datapacks.clone()), None).with_jar(jar), &self.host.game.hooks);
     }
 
     /// 走 `n` 刻：每刻先跑命令引擎的，再更新世界。照 `MinecraftServer.tickServer`：刻速先走一步，冻结着（`tick freeze`）

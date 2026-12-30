@@ -694,7 +694,7 @@ impl Ty {
             }
             Ty::DamageType => {
                 let id = read_id(r)?;
-                if tags.loot.damage_type(&id, tags).is_none() {
+                if tags.loot.damage_type(&id).is_none() {
                     return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
                 }
                 Arg::Str(id)

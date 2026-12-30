@@ -36,7 +36,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let amount = a.num("amount")? as f32;
     let id = a.opt_str("damageType").unwrap_or("minecraft:generic");
     let book = c.cmds.lib.book.clone();
-    let Some(ty) = book.loot.damage_type(id, &book) else { return Err(err("argument.resource.not_found", &[id, "minecraft:damage_type"])) };
+    let Some(ty) = book.loot.damage_type(id) else { return Err(err("argument.resource.not_found", &[id, "minecraft:damage_type"])) };
     let direct = a.opt_target("entity").map(|t| c.entity(s, t)).transpose()?;
     let by = a.opt_target("cause").map(|t| c.entity(s, t)).transpose()?.or(direct);
     let at = a.opt_coords("location").map(|p| p.pos(s, c.host)).or_else(|| Some(entity::get(c.cmds, c.host, direct?)?.pos));

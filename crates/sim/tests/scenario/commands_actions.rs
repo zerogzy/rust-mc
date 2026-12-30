@@ -289,7 +289,7 @@ fn type_from_data_pack() {
     let mut g = CommandGame::new();
     g.write("data/t/damage_type/laser.json", r#"{"message_id":"laser","exhaustion":0.1,"scaling":"never"}"#);
     g.write("data/minecraft/tags/damage_type/bypasses_armor.json", r#"{"values":["t:laser"]}"#);
-    g.reload();
+    g.reopen();
     diamond(&mut g);
     about(lose(&mut g, "damage @s 5 t:laser"), 5.0);
     assert!(g.host.game.player.alive(), "前提：还活着");
@@ -298,13 +298,72 @@ fn type_from_data_pack() {
     assert_eq!(g.host.game.player.vitals.dead.as_deref(), Some("death.attack.laser"));
 }
 
+// commands-entities / 伤害种类 / 重读数据包（`RegistryDataLoader.WORLD_REGISTRIES`：只在打开世界时读，标签照旧重读）
+#[test]
+fn reload_keeps_damage_types() {
+    let json = |message: &str, exhaustion: f32| format!(r#"{{"message_id":"{message}","exhaustion":{exhaustion},"scaling":"never"}}"#);
+    let mut g = CommandGame::new();
+    g.write("data/t/damage_type/laser.json", &json("laser", 0.0));
+    g.write("data/t/damage_type/old.json", &json("old", 0.0));
+    g.reopen();
+    diamond(&mut g);
+    assert!(lose(&mut g, "damage @s 5 t:laser") < 5.0, "前提：护甲减了伤害");
+    g.write("data/t/damage_type/laser.json", &json("changed", 1.0));
+    g.write("data/t/damage_type/new.json", &json("new", 0.0));
+    g.remove("data/t/damage_type/old.json");
+    g.write("data/minecraft/tags/damage_type/bypasses_armor.json", r#"{"values":["t:laser"]}"#);
+    let unknown = |g: &mut CommandGame, id: &str| g.fail(&format!("damage @s 1 {id}")) == "argument.resource.not_found";
+    g.reload();
+    // 当场就看：等的那 20 刻里回血也费饥饿
+    let (was, tired) = (health(&g), g.host.game.player.vitals.exhaustion);
+    assert_eq!(g.ok("damage @s 5 t:laser"), 1);
+    about(was - health(&g), 5.0);
+    about(g.host.game.player.vitals.exhaustion, tired);
+    wait(&mut g, 20);
+    lose(&mut g, "damage @s 1 t:old");
+    assert!(unknown(&mut g, "t:new"), "新写的还没有");
+    g.reopen();
+    assert!(unknown(&mut g, "t:old"), "重开以后才没有");
+    lose(&mut g, "damage @s 1 t:new");
+    g.ok("damage @s 100 t:laser");
+    assert_eq!(g.host.game.player.vitals.dead.as_deref(), Some("death.attack.changed"));
+}
+
+// commands-display / 对话框命令 / 重读数据包（`RegistryDataLoader.WORLD_REGISTRIES`：只在打开世界时读，标签照旧重读）
+#[test]
+fn reload_keeps_dialogs() {
+    let json = |title: &str| format!(r#"{{"type":"notice","title":"{title}"}}"#);
+    let mut g = CommandGame::new();
+    g.write("data/t/dialog/a.json", &json("first"));
+    g.write("data/t/dialog/b.json", &json("b"));
+    g.write("data/minecraft/tags/dialog/quick_actions.json", r#"{"values":["t:a"]}"#);
+    g.reopen();
+    let seen = |g: &CommandGame| {
+        let d = g.commands.dialogs();
+        let title = d.get("t:a").map(|d| format!("{:?}", d.title));
+        (d.names().cloned().collect::<Vec<_>>(), title.unwrap(), d.tagged("minecraft:quick_actions").len())
+    };
+    let (names, first, _) = seen(&g);
+    assert_eq!((names, seen(&g).2), (vec!["t:a".to_string(), "t:b".into()], 1), "前提");
+    g.write("data/t/dialog/a.json", &json("second"));
+    g.write("data/t/dialog/c.json", &json("c"));
+    g.remove("data/t/dialog/b.json");
+    g.write("data/minecraft/tags/dialog/quick_actions.json", r#"{"values":["t:a","t:b"]}"#);
+    g.reload();
+    assert_eq!(seen(&g), (vec!["t:a".into(), "t:b".into()], first.clone(), 2), "对话框不变，标签变了");
+    g.reopen();
+    let (names, title, _) = seen(&g);
+    assert_eq!(names, ["t:a", "t:c"]);
+    assert_ne!(title, first);
+}
+
 // commands-entities / 伤害种类（需求里写的：bypasses_resistance、bypasses_cooldown、exhaustion）
 #[test]
 fn other_tags_and_exhaustion() {
     let mut g = CommandGame::new();
     g.write("data/t/damage_type/fast.json", r#"{"message_id":"fast","exhaustion":0.5,"scaling":"never"}"#);
     g.write("data/minecraft/tags/damage_type/bypasses_cooldown.json", r#"{"values":["t:fast"]}"#);
-    g.reload();
+    g.reopen();
     // 冷却里照样整份打
     let (h, e) = (health(&g), g.host.game.player.vitals.exhaustion);
     assert_eq!((g.ok("damage @s 2 t:fast"), g.ok("damage @s 2 t:fast")), (1, 1));
