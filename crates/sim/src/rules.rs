@@ -404,6 +404,13 @@ fn fit(need: &[Ids], used: &mut [bool], items: &[Stack]) -> bool {
 
 /// 已填地图的编号带上这一位：放大一级，拿到手以后才真的建新地图（Level::settle_map）。
 pub const ZOOM: u32 = 1 << 31;
+/// 同上，锁住：拿到手以后建一张锁住的抄本。
+pub const LOCK: u32 = 1 << 30;
+
+/// 已填地图的 `tag` 去掉标记位：真正的编号，0 是没有。
+pub fn map_id(tag: u32) -> u32 {
+    tag & !(ZOOM | LOCK)
+}
 
 fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     // 模组物品自己的特殊配方
@@ -419,7 +426,7 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     let (maps, stars, powder) = (count("filled_map"), count("firework_star"), count("gunpowder"));
     if maps == 1 {
         let m = items.iter().find(|s| s.name() == "filled_map")?;
-        if m.tag == 0 || m.tag & ZOOM != 0 {
+        if m.tag == 0 || m.tag != map_id(m.tag) {
             return None;
         }
         let blank = count("map");

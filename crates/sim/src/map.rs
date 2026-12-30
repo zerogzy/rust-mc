@@ -2,9 +2,9 @@
 //!
 //! 只有拿在手里的那张在画，每刻画十六分之一；大比例尺的一个像素盖很多格，隔几格取一个样，画一刻的花费和小地图差不多。
 
-use crate::item::Slot;
+use crate::item::{Slot, Stack};
 use crate::level::{Level, View};
-use crate::rules::ZOOM;
+use crate::rules::{LOCK, map_id};
 use glam::{DVec3, IVec3};
 use std::sync::LazyLock;
 use world::blocks::{flag, reg};
@@ -27,6 +27,8 @@ pub struct Map {
     step: u32,
     /// 右键加上去的旗帜标记（`bannerMarkers`）。
     pub banners: Vec<MapBanner>,
+    /// 锁住的不再画（`MapItemSavedData.locked`）。
+    pub locked: bool,
 }
 
 /// 加在图上的一面旗帜（`MapBanner`）。
@@ -164,7 +166,7 @@ impl Map {
     }
 
     pub fn at(center: [i32; 2], scale: u8) -> Self {
-        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new() }
+        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new(), locked: false }
     }
 
     /// 世界坐标在图上的哪（−64..64 在图里）。
@@ -337,13 +339,13 @@ fn top(v: &impl View, x: i32, z: i32) -> (u8, i32, i32) {
 impl Level {
     /// 编号 → 地图。
     pub fn map(&self, tag: u32) -> Option<&Map> {
-        self.maps.get((tag & !ZOOM).checked_sub(1)? as usize)
+        self.maps.get(map_id(tag).checked_sub(1)? as usize)
     }
 
     /// 拿着编号 `tag` 的地图右键 `pos` 的旗帜（`MapItem.useOn`）：图没有时什么都不做，返回真。
     pub fn toggle_map_banner(&mut self, tag: u32, pos: IVec3, state: BlockId) -> bool {
         let b = MapBanner::from_world(pos, state, self.entities.get(&pos));
-        let Some(m) = (tag & !ZOOM).checked_sub(1).and_then(|i| self.maps.get_mut(i as usize)) else { return true };
+        let Some(m) = map_id(tag).checked_sub(1).and_then(|i| self.maps.get_mut(i as usize)) else { return true };
         b.is_some_and(|b| m.toggle_banner(b))
     }
 
@@ -352,21 +354,34 @@ impl Level {
         self.maps.len() as u32
     }
 
-    /// 刚合成出来的“放大一级”：这时候才建一张新的。
+    /// 刚拿到手的“放大一级”“锁住”：这时候才建一张新的（`MapItem.onCraftedPostProcess`）。
     pub fn settle_map(&mut self, s: &mut Slot) {
-        let Some(s) = s.as_mut().filter(|s| s.tag & ZOOM != 0 && s.name() == "filled_map") else { return };
-        s.tag &= !ZOOM;
-        if let Some(m) = self.map(s.tag).filter(|m| m.scale < MAX_SCALE) {
-            let new = Map::new(m.center[0] as f64, m.center[1] as f64, m.scale + 1);
-            s.tag = self.add_map(new);
-        }
+        let Some(s) = s.as_mut().filter(|s| s.pending_map()) else { return };
+        let lock = s.tag & LOCK != 0;
+        s.tag = map_id(s.tag);
+        let Some(m) = self.map(s.tag) else { return };
+        let new = if lock {
+            Map { locked: true, ..m.clone() }
+        } else if m.scale < MAX_SCALE {
+            Map::new(m.center[0] as f64, m.center[1] as f64, m.scale + 1)
+        } else {
+            return;
+        };
+        s.tag = self.add_map(new);
+    }
+}
+
+impl Stack {
+    /// 是结果格里那种还没建新图的地图：编号带着标记位（[`ZOOM`](crate::rules::ZOOM)、[`LOCK`]）。
+    pub fn pending_map(&self) -> bool {
+        self.tag != map_id(self.tag) && self.name() == "filled_map"
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::item::Stack;
+    use crate::rules::ZOOM;
 
     #[test]
     fn draws_and_zooms() {

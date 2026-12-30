@@ -17,6 +17,9 @@ impl Game {
         if let Menu::Entity(id, _) = m {
             return self.mob_menu_fits(id);
         }
+        if let Menu::Block(p, ..) = m {
+            return self.block_menu_fits(p, w);
+        }
         let p = m.pos();
         if p == HERE {
             return true;

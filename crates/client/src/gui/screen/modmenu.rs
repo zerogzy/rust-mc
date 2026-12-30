@@ -7,12 +7,15 @@ use crate::gui::canvas::Canvas;
 use crate::gui::modgfx::ModGfx;
 use crate::inventory::Inventory;
 use glam::IVec3;
-use modapi::client::GuiGraphics;
-use modapi::client::menu::{EntityMenuView, MenuClick, MenuPainter, MenuPart, MenuScreen, MenuScreens, MenuView};
+use crate::replica::maps::Pictures;
+use modapi::client::{GuiGraphics, MapData};
+use modapi::client::menu::{BlockMenuView, EntityMenuView, MenuClick, MenuPainter, MenuPart, MenuScreen, MenuScreens, MenuView};
 use sim::level::{BlockEntity, Level};
 use ::game::menu::Container;
 use sim::menu::{MenuKey, MenuType, MenuTypes, SlotAt};
 use sim::uses::Menu;
+use sim::item::Slot;
+use std::sync::Arc;
 use world::BlockId;
 
 /// 开着的模组菜单：格子和界面。
@@ -22,6 +25,8 @@ pub(super) struct ModMenu {
     look: MenuScreen,
     /// 对着的方块实体（服务端发来的那份），每帧更新。
     seen: Option<BlockEntity>,
+    /// 合成菜单每个原料格里地图的图，每帧更新。
+    maps: Vec<Option<Arc<dyn MapData>>>,
 }
 
 impl ModMenu {
@@ -29,7 +34,7 @@ impl ModMenu {
     /// 它说打不开时容器里没有类型，这里也不打开）。
     fn of(key: MenuKey, c: &Container) -> Option<Self> {
         let hooks = crate::hooks::shared();
-        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone(), seen: None };
+        let mut m = Self { ty: c.mod_type()?.clone(), look: MenuScreens::get(&hooks, key)?.clone(), seen: None, maps: Vec::new() };
         if let Some(p) = &m.look.painter {
             m.look.size = p.open()?;
         }
@@ -38,7 +43,7 @@ impl ModMenu {
 
     pub(super) fn of_menu(menu: Menu, c: &Container) -> Option<Box<Self>> {
         match menu {
-            Menu::Mod(_, key) | Menu::Entity(_, key) => Self::of(key, c).map(Box::new),
+            Menu::Mod(_, key) | Menu::Entity(_, key) | Menu::Block(_, key, _) => Self::of(key, c).map(Box::new),
             _ => None,
         }
     }
@@ -68,7 +73,7 @@ impl Screen {
     /// 打开方块的界面。模组菜单没有注册界面时不打开，写一条警告（26.3 `MenuScreens.create`）；界面自己说打不开的也不打开，
     /// 警告由它写。
     pub fn try_block(menu: Menu, block: BlockId, lv: &Level, gui_size: (f32, f32), books: &[[bool; 2]; 4]) -> Option<Self> {
-        let (Menu::Mod(_, key) | Menu::Entity(_, key)) = menu else { return Some(Self::block(menu, block, lv, gui_size, books)) };
+        let (Menu::Mod(_, key) | Menu::Entity(_, key) | Menu::Block(_, key, _)) = menu else { return Some(Self::block(menu, block, lv, gui_size, books)) };
         let hooks = crate::hooks::shared();
         if MenuTypes::of(&hooks).get(key).is_none() || MenuScreens::get(&hooks, key).is_none() {
             let id = MenuTypes::of(&hooks).id(key).map_or_else(String::new, |i| i.as_str().to_owned());
@@ -100,6 +105,14 @@ impl Screen {
         }
     }
 
+    /// 画之前给对着方块的合成菜单看原料格里地图的图；别的菜单不用。
+    pub fn watch_maps(&mut self, inv: &Inventory, maps: &Pictures) {
+        if let (Some(m), Some(Menu::Block(..))) = (&mut self.mod_menu, self.menu) {
+            let of = |s: &Slot| s.filter(|s| s.name() == "filled_map").and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
+            m.maps = inv.craft[..m.ty.inputs()].iter().map(of).collect();
+        }
+    }
+
     /// 模组菜单里的动物：画在哪（左、上、右、下）、哪一种、一格几像素。
     pub(super) fn mod_portrait(&self) -> Option<([f32; 4], sim::mob::Kind, f32)> {
         let m = self.mod_menu.as_ref()?;
@@ -121,10 +134,10 @@ impl Screen {
         self.painter().map_or(MenuClick::Pass, |p| p.mouse_clicked((mx as i32, my as i32), button))
     }
 
-    /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的：规则给的标题（纯文字的发过来在 `title` 里），没有就是
+    /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的、对着方块的合成菜单：规则给的标题（纯文字的发过来在 `title` 里），没有就是
     /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
-        if let Some(Menu::Entity(_, key)) = self.menu {
+        if let Some(Menu::Entity(_, key) | Menu::Block(_, key, _)) = self.menu {
             let own = || MenuTypes::of(&crate::hooks::shared()).id(key).map_or_else(String::new, |i| gui.tr(&format!("container.{}.{}", i.namespace(), i.path())));
             if self.c.title != 0 {
                 return sim::item::title_text(self.c.title).to_string();
@@ -177,6 +190,10 @@ impl Screen {
             if let Some(Menu::Entity(entity, _)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];
                 p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
+            }
+            if let Some(Menu::Block(pos, ..)) = self.menu {
+                let inputs = &inv.craft[..m.ty.inputs()];
+                p.see_block(&BlockMenuView { pos, extra: &self.c.payload, inputs, maps: &m.maps, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);
