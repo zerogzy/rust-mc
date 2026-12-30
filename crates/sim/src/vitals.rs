@@ -639,6 +639,7 @@ impl Player {
 
     /// LivingEntity.hurtServer。返回有没有真的受伤。`view` 给受伤、死亡事件的处理器看（mod-entity-ai design.md D9）。
     pub fn hurt_in(&mut self, view: &dyn View, cause: Cause, damage: f32) -> bool {
+        let damage = crate::hooks::damage::sane(damage);
         let safe = !self.mortal() && !cause.bypasses_invulnerability();
         if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator && cause == Cause::Void {
             return false;

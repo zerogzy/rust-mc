@@ -614,7 +614,7 @@ impl Container {
             self.quick = None;
         }
         // ArmorSlot.mayPickup
-        self.bound = inv.armor.each_ref().map(|s| !self.creative && crate::wear::bound(s, lv));
+        self.bound = inv.armor.each_ref().map(|s| !infinite && crate::wear::bound(s, lv));
         if at.is_none() && slot != OUTSIDE {
             return;
         }

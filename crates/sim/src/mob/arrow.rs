@@ -379,7 +379,9 @@ impl Mobs {
         let power = enchantment_helper::change(held, Value::Knockback, this, src, &mut || self.f(), 0.0);
         let m = &mut self.list[j];
         let push = Dart::push(dart.vel, power as f64, m.knockback_left());
-        m.vel += push;
+        if push.is_finite() {
+            m.vel += push;
+        }
         let (id, theirs) = (m.id, Owner { by: By::Mob(m.kind), id: m.id, pos: m.pos });
         let by = if is_player(dart.owner) { By::Player } else { self.get(dart.owner).map_or(By::Mob(Kind::Cow), |m| By::Mob(m.kind)) };
         let mine = Owner { by, id: dart.owner, pos: self.get(dart.owner).map_or(theirs.pos - dart.vel, |m| m.pos) };

@@ -85,7 +85,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
                 p.hurt_in(&Sight(&*w), cause, amount);
                 settle_death(p, inv, lv);
             }
-            Cmd::Fire(secs) if secs > 0 => p.vitals.fire = p.vitals.fire.max(secs.saturating_mul(20)),
+            Cmd::Fire(secs) if secs > 0 => p.ignite(secs.saturating_mul(20)),
             Cmd::Potion(e, ticks, amp) => p.affect(e, ticks, amp),
             Cmd::Message(m) => *note = Some(Text::Literal(m)),
             Cmd::SetData { holder: sim::hooks::Holder::Player, key, value } => {
@@ -211,11 +211,13 @@ pub fn spawn_at(p: &Player, item: sim::item::Stack, count: i32, dy: f32, lv: &mu
 /// 玩家已经死了、物品栏还没掉过时，把物品栏每一格（主栏、盔甲、副手、鼠标上拿着的、合成格、模组加的格子）取出来，
 /// 每一叠交一个 `Event::Scatter` 掉出去，并记下"掉过了"（照 26.3 `ServerPlayer.die` 当场 `dropAllDeathLoot`，
 /// openspec 变更 vanilla-parity 的 design.md D3）。活着或已经掉过时什么也不做。旁观者不掉（`die` 里 `!isSpectator()`）。
-pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
+pub fn settle_death(p: &mut Player, inv: &mut Inventory, lv: &mut Level) {
     if p.alive() || inv.death_dropped {
         return;
     }
     inv.death_dropped = true;
+    // 挨最后一下掉的耐久先写回去，坏了的不掉出来
+    p.vitals.worn.settle(&mut inv.armor);
     // 规则 `keep_inventory` 开着时不掉（`Player.dropEquipment`）
     if p.mode == sim::player::GameMode::Spectator || lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY) {
         return;

@@ -197,6 +197,15 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         .collect()
 });
 
+/// 是不是 `IceBlock`（含模组加的，例如霜冰）。挖每一格都要问，所以先看 [`kind`]，模组的才查类名。
+pub(crate) fn is_ice(id: BlockId) -> bool {
+    match kind(id) {
+        Kind::Ice => true,
+        Kind::Mod => reg().block(id).is("IceBlock"),
+        _ => false,
+    }
+}
+
 #[inline]
 pub fn kind(id: BlockId) -> Kind {
     KINDS[reg().state(id).block as usize]

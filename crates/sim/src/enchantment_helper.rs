@@ -4,6 +4,7 @@
 use crate::attribute::Attribute;
 use crate::commands::entity::EType;
 use crate::commands::loot::effect::Random;
+use crate::commands::nbt::Tag;
 use crate::components;
 use crate::damage_type::{By, DamageType, Typed};
 use crate::effect::MobEffectInstance;
@@ -129,10 +130,10 @@ impl Worn {
 
 /// 穿着挨打掉不掉耐久：`Equippable.damageOnHurt`（鞘翅是否），`ItemStack.canBeHurtBy`（下界合金的不怕火）。
 fn wears_when_hurt(s: &Stack, cause: Cause) -> bool {
-    let field = |component, key| components::get(s, component).and_then(|t| t.as_compound()?.get(key).cloned());
-    components::get(s, "minecraft:equippable").is_some()
-        && field("minecraft:equippable", "damage_on_hurt").is_none_or(|t| t.as_i64() != 0)
-        && !(cause.is_fire() && field("minecraft:damage_resistant", "types").is_some_and(|t| t.as_str() == Some("#minecraft:is_fire")))
+    // 整个组件是现拼出来的，只拼一遍
+    let field = |t: &Tag, key| t.as_compound()?.get(key).cloned();
+    components::get(s, "minecraft:equippable").is_some_and(|t| field(&t, "damage_on_hurt").is_none_or(|t| t.as_i64() != 0))
+        && !(cause.is_fire() && components::get(s, "minecraft:damage_resistant").and_then(|t| field(&t, "types")).is_some_and(|t| t.as_str() == Some("#minecraft:is_fire")))
 }
 
 /// `EnchantmentHelper.processDurabilityChange`：该掉 `n` 点，附魔（耐久）改过以后掉几点。
@@ -228,6 +229,7 @@ pub fn after_protection(list: &[Held], this: Being, by: &Source, random: Random,
     }
     let points = change(list, Value::DamageProtection, this, by, random, 0.0);
     // CombatRules.getDamageAfterMagicAbsorb
+    // 数据包写出来的 NaN 当没有保护
     if points > 0.0 { damage * (1.0 - points.clamp(0.0, 20.0) / 25.0) } else { damage }
 }
 

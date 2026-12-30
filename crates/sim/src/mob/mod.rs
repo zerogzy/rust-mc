@@ -1045,11 +1045,12 @@ impl Mobs {
     /// 同 [`Self::hurt`]，写明伤害的原因（mod-entity-ai design.md D9）。`by` 那只正拿出来单独算的时候必须用这个。
     #[allow(clippy::too_many_arguments)]
     pub fn hurt_from(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
+        let damage = crate::hooks::damage::sane(damage);
         if !self.list[i].alive() || damage <= 0.0 || self.list[i].is_invulnerable_to(cause) {
             return false;
         }
-        let (worn, this) = (self.worn(&self.list[i]), Being::mob(&self.list[i]));
-        if !worn.is_empty() && enchantment_helper::immune(&worn, this, &Source::of(cause), &mut || self.f()) {
+        let worn = self.worn(&self.list[i]);
+        if !worn.is_empty() && enchantment_helper::immune(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f()) {
             return false;
         }
         if let Some(f) = self.list[i].kind.struck() {
@@ -1082,8 +1083,10 @@ impl Mobs {
         if !cause.bypasses_resistance() {
             damage = m.resist(damage);
         }
-        let (worn, this) = (self.worn(&self.list[i]), Being::mob(&self.list[i]));
-        damage = enchantment_helper::after_protection(&worn, this, &Source::of(cause), &mut || self.f(), damage);
+        let worn = self.worn(&self.list[i]);
+        if !worn.is_empty() {
+            damage = enchantment_helper::after_protection(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f(), damage);
+        }
         let m = &self.list[i];
         if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
             return false;
@@ -1263,6 +1266,11 @@ impl Mobs {
                 Did::After(after) => self.suffer_held(w.0, m, &after, &me),
             }
         }
+    }
+
+    /// [`Self::attack_knockback`] 有没有可能不是 0。
+    pub fn pushes_more(&self, m: &Mob) -> bool {
+        m.modified(ATTACK_KNOCKBACK) || !self.weapon(m, false).is_empty()
     }
 
     /// `LivingEntity.getKnockback`：`m` 手里的击退、`attack_knockback` 属性多推多少。
@@ -1787,6 +1795,7 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+        let damage = crate::hooks::damage::sane(damage);
         if damage <= 0.0 || !m.alive() || m.is_invulnerable_to(cause) {
             return;
         }

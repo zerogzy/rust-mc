@@ -6,7 +6,7 @@
 
 use crate::enchantment_effects_jar::{AHEAD, Ench, NONE, Play, carries, near, text};
 use game::access::EditWorld;
-use game::menu::{ContainerInput, SlotRef};
+use game::menu::{ContainerInput, SlotRef, UiAct};
 use game::{Action, PlayerAct};
 use glam::IVec3;
 use modtest::sim;
@@ -521,4 +521,34 @@ fn 双击收不走绑定的() {
         let n = |s: Slot| s.map_or(0, |s| s.count);
         assert_eq!((n(p.g.inv.armor[HEAD]), n(p.g.inv.carried)), (left, 2 - left), "{ench:?}");
     }
+}
+
+// 统一审查 F1：看玩家是不是创造模式（`ArmorSlot.mayPickup`），不看画面开着哪一种物品栏
+#[test]
+fn 画面和模式不一样时脱不脱得下来() {
+    let mut p = Play::new();
+    let cursed = make(&mut p, "iron_helmet", BINDING);
+    for (mode, shown) in [(GameMode::Creative, false), (GameMode::Survival, true)] {
+        lay(&mut p, GameMode::Creative, cursed);
+        p.g.act(Action::Ui(UiAct::View { creative: shown, worn: false }), &mut p.w);
+        p.g.player.mode = mode;
+        click(&mut p, SlotRef::Armor(HEAD), ContainerInput::Pickup, 0);
+        let left = if mode == GameMode::Creative { None } else { cursed };
+        assert_eq!(p.g.inv.armor[HEAD], left, "{mode:?}，画面说创造：{shown}");
+    }
+}
+
+// 统一审查 F2：刻速快时多出来的世界刻里被打死，掉出来的盔甲也算上最后那一下：(int)max(1, 100 / 4) = 25
+#[test]
+fn 世界刻里打死的也磨盔甲() {
+    let mut p = Play::new();
+    p.wear("chest", "iron_chestplate", NONE);
+    p.ready();
+    p.home();
+    p.g.mobs.out.hits.push((Kind::Wolf, 100.0, AHEAD, PLAYER));
+    p.g.world_only_tick(&mut p.w);
+    assert!(!p.g.player.alive(), "前提：这一刻打死了");
+    p.tick();
+    let worn: Vec<_> = p.g.drops.list.iter().filter(|d| d.stack.name() == "iron_chestplate").map(|d| d.stack.damage).collect();
+    assert_eq!(worn, [25]);
 }

@@ -49,6 +49,9 @@ impl Test {
     }
 }
 
+/// 半径、往下的高度最多多少格。
+const MAX: i32 = 64;
+
 /// `ReplaceDisk`：脚边一圈方块换掉。
 pub struct Disk {
     radius: Leveled,
@@ -61,7 +64,8 @@ pub struct Disk {
 impl Disk {
     pub fn apply(&self, level: i32, e: &mut Edits, at: DVec3) {
         let c = at.floor().as_ivec3() + self.offset;
-        let (r, h) = ((self.radius)(level) as i32, (self.height)(level) as i32);
+        // 原版不限，数据包写几万会卡死服务器
+        let (r, h) = (((self.radius)(level) as i32).min(MAX), ((self.height)(level) as i32).max(-MAX));
         // BlockPos.betweenClosed：x 最快，再 y，再 z
         for z in -r..=r {
             for y in (h - 1).min(0)..=0 {

@@ -6,6 +6,7 @@
 //! 怪物用的框架：暗处生成、放下来时的随机、走远消失、着火和日晒、手里的东西（openspec 变更 vanilla-extra-mobs，design.md D4～D8）。
 
 use super::attributes::{AttributeModifier, ModifierOperation};
+use super::ext::Ext;
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
 use crate::attribute::BURNING_TIME;
@@ -20,7 +21,7 @@ use crate::vitals::{Cause, Effect};
 use glam::{DVec3, IVec3};
 use std::any::Any;
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use world::Identifier;
 
 /// 每个区块几刻记一次待了多久。
@@ -457,7 +458,8 @@ impl Mob {
     /// `LivingEntity.knockback`：往 `dir` 推，击退抗性照减。`grounded` = 挨打之前在不在地上：原版被推了，落地的标记这一刻不变。
     pub(super) fn pushed(&mut self, power: f64, dir: DVec3, grounded: bool) {
         let power = power * self.knockback_left();
-        if power > 0.0 {
+        // 数据包能写出无穷大（`Entity.setDeltaMovement` 不收）
+        if power > 0.0 && power.is_finite() {
             let d = dir.with_y(0.0).normalize_or(DVec3::X) * power;
             self.vel = DVec3::new(self.vel.x / 2.0 + d.x, if grounded { (self.vel.y / 2.0 + power).min(0.4) } else { self.vel.y }, self.vel.z / 2.0 + d.z);
             self.on_ground = false;
@@ -476,9 +478,11 @@ impl Mob {
     }
 
     /// 装备换过以后，把附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
-    pub(super) fn gear_attributes(&mut self, all: &Enchantments) {
-        let Some(e) = self.ext.as_mut().filter(|e| e.gear != e.geared) else { return };
-        e.geared = e.gear;
+    pub(super) fn gear_attributes(&mut self, all: &Arc<Enchantments>) {
+        // 重新读了数据包，附魔也要换成新的
+        let stale = |e: &Ext| e.gear != e.geared || !e.held.is_empty() && !e.geared_by.as_ref().is_some_and(|x| Arc::ptr_eq(x, all));
+        let Some(e) = self.ext.as_mut().filter(|e| stale(e)) else { return };
+        (e.geared, e.geared_by) = (e.gear, Some(all.clone()));
         e.held = crate::enchantment_helper::worn(&e.gear, all);
         let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&e.held));
         for (a, id) in old {
@@ -493,7 +497,7 @@ impl Mob {
     /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。
     pub(super) fn mark(&mut self, after: &After, all: &crate::enchantment::Enchantments, random: crate::commands::loot::effect::Random) {
         match *after {
-            After::Ignite(ticks) => self.ignite(ticks.min(i16::MAX as i32) as i16),
+            After::Ignite(ticks) => self.ignite(ticks.clamp(0, i16::MAX as i32) as i16),
             After::Wear(slot, n) => {
                 if let Some(s) = self.item_by_slot(slot).filter(|s| s.durability() > 0) {
                     self.set_item_slot(slot, s.wear(crate::enchantment_helper::durability_change(&s, all, random, n)));

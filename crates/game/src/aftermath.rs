@@ -91,6 +91,11 @@ pub(crate) fn worn(p: &Player, lv: &Level) -> Vec<Held> {
 /// 玩家 `p` 被 `mob` 那只近身打伤了以后。
 pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, mob: u32) {
     let Some(at) = mobs.find(mob) else { return };
+    let (weapon, worn) = (mobs.weapon(&mobs.list[at], true), worn(p, lv));
+    // 多数生物什么也没有，不抄一整只
+    if weapon.is_empty() && worn.is_empty() && !mobs.pushes_more(&mobs.list[at]) {
+        return;
+    }
     let m = mobs.list[at].clone();
     // `Bee.doHurtTarget` 自己写了一份，没有 `causeExtraKnockback`
     let power = if m.kind == Kind::Bee { 0.0 } else { mobs.attack_knockback(&m, Being::player(p)) };
@@ -98,8 +103,6 @@ pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v
         crate::tick::push_back(p, m.facing(), power);
         mobs.list[at].recoil();
     }
-    let weapon = mobs.weapon(&m, true);
-    let worn = worn(p, lv);
     if worn.is_empty() && weapon.is_empty() {
         return;
     }

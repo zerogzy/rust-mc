@@ -114,7 +114,7 @@ impl Cancel for LivingDeath<'_> {
     }
 }
 
-/// 处理器改过的伤害（`LivingEntity.hurtServer`）：负数当 0，NaN 和无穷当最大的有限数。
+/// 处理器、数据包的附魔改过的伤害（`LivingEntity.hurtServer`）：负数当 0，NaN 和无穷当最大的有限数。
 pub(crate) fn sane(amount: f32) -> f32 {
     if amount.is_finite() { amount.max(0.0) } else { f32::MAX }
 }

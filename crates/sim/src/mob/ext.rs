@@ -131,6 +131,7 @@ pub struct Ext {
     // ----下面的不进存档，进世界时清空 ----
     /// 附魔给的属性是照这身装备算的，挂上了哪些。
     pub(super) geared: super::monster::Gear,
+    pub(super) geared_by: Option<Arc<crate::enchantment::Enchantments>>,
     pub(super) from_gear: Vec<(Attribute, Identifier)>,
     /// 那身装备上起作用的附魔，和它们踩方块的那些。
     pub(super) held: Vec<Held>,
@@ -175,6 +176,7 @@ impl Clone for Ext {
             gear: self.gear,
             drop_chances: self.drop_chances,
             geared: self.geared,
+            geared_by: self.geared_by.clone(),
             from_gear: self.from_gear.clone(),
             held: self.held.clone(),
             ground: self.ground.clone(),

@@ -560,6 +560,41 @@ fn 数据包改了数值() {
     }
 }
 
+// 统一审查：数据包算出 NaN、无穷大也不许留在生物身上，存下来的世界会读不回来。
+// 伤害是 NaN、无穷大时当最大的有限数（`LivingEntity.hurtServer`），速度不收（`Entity.setDeltaMovement`）
+#[test]
+fn 数据包算出来的不是数() {
+    let mut c = crate::enchantments::game(Some(&jar()));
+    let write = |c: &mut CommandGame, name: &str, effect: &str| {
+        let text = r##"{"description":"x","supported_items":"#minecraft:enchantable/sharp_weapon","weight":7,"max_level":5,"anvil_cost":1,"slots":["mainhand"],
+            "min_cost":{"base":1,"per_level_above_first":11},"max_cost":{"base":21,"per_level_above_first":11},"effects":{EFFECT}}"##;
+        c.write(&format!("data/minecraft/enchantment/{name}.json"), &text.replace("EFFECT", effect));
+    };
+    write(&mut c, "sharpness", r#""minecraft:damage":[{"effect":{"type":"minecraft:exponential","base":-2.0,"exponent":0.5}}]"#);
+    write(&mut c, "knockback", r#""minecraft:knockback":[{"effect":{"type":"minecraft:add","value":1e39}}]"#);
+    c.reopen();
+    let mut p = Play::over(c);
+    for name in ["sharpness", "knockback"] {
+        let works = p.g.cmd.engine.enchantments().get(&format!("minecraft:{name}")).map(|e| (e.weight, e.works.missed.len(), format!("{:?}", e.works)));
+        assert!(works.is_some_and(|w| (w.0, w.1) == (7, 0) && !w.2.contains("[]")), "前提：用的是数据包里的 {name}");
+    }
+
+    p.hold("diamond_sword", &[("sharpness", 1)]);
+    let cow = p.cow(AHEAD);
+    p.attack(cow);
+    let m = p.g.mobs.get(cow).unwrap();
+    assert!(m.health.is_finite() && !m.alive(), "打死了，血是 {}", m.health);
+
+    // 正朝南，横着的那一份是 0，乘无穷大就是 NaN
+    p.hold("diamond_sword", &[("knockback", 1)]);
+    let cow = p.cow(AHEAD);
+    p.g.player.y_rot = 0.0;
+    p.attack(cow);
+    p.tick();
+    let m = p.g.mobs.get(cow).unwrap();
+    assert!(m.vel.is_finite() && m.pos.is_finite(), "{} {}", m.vel, m.pos);
+}
+
 // ---------------- 盔甲的附魔 ----------------
 
 // enchantment-effects / 盔甲的附魔 / 四件保护
