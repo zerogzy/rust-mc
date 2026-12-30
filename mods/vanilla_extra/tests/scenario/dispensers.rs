@@ -321,7 +321,9 @@ fn 来不及穿的掉在地上() {
     let id = still(&mut g, kind("zombie"), ASIDE, false);
     set_picks(&mut g, id, true);
     die(&mut g);
-    g.mobs.get_mut(id).unwrap().health = 0.0;
+    let i = g.mobs.find(id).expect("还在");
+    g.mobs.hurt_from(&Sight(&w), i, 1000.0, Cause::Magic, 0, None, 0.0);
+    assert!(!g.mobs.get(id).unwrap().alive(), "前提：僵尸也死了");
     g.lv.events.extend([PLAYER, id].map(|who| Event::Equip { who, slot: HEAD + 2, stack: s, at: FRONT }));
     tick(&mut g, &mut w);
     assert_eq!((g.inv.armor[HEAD], ground(&g).iter().filter(|d| **d == s).count()), (None, 2));
