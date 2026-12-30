@@ -27,7 +27,7 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     let h = held(c);
     let (cut, recipe) = (be(c, p).data[0], home(c, p).recipe);
     if recipe == 0
-        && let Some(s) = h
+        && let Some(s) = &h
         && let Some(n) = recipes::board(s.id)
     {
         let b = be(c, p);
