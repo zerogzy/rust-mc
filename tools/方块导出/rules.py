@@ -63,6 +63,8 @@ for n in sorted(names):
         if a and b: trans.append([a, b, o] + book)
     elif t in ("smelting", "campfire_cooking"):
         a = ing(j["ingredient"])
+        # 一列物品里有引擎的，就整列照写：没有的读的时候略过，模组补上（盔甲）以后就能烧
+        if a and isinstance(j["ingredient"], list): a = "|".join(map(short, j["ingredient"]))
         if a: (smelt if t == "smelting" else camp).append([a, o, j["cookingtime"]] + book)
     elif t == "stonecutting":
         a = ing(j["ingredient"])

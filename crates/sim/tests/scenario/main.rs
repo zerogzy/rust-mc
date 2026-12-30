@@ -51,6 +51,7 @@ mod player_experience;
 mod potion_contents;
 mod random_ticks;
 mod vanilla_biomes;
+mod vanilla_extra_workstations;
 mod vanilla_redstone;
 mod vanilla_saplings;
 mod world_access;

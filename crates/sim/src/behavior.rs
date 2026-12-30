@@ -725,6 +725,12 @@ pub trait BlockBehaviour: Send + Sync + 'static {
         self.shape(s)
     }
 
+    /// 光照按遮挡形状逐面挡（`useShapeForLightOcclusion`）。注册时每个状态调一次，写进状态表。
+    fn use_shape_for_light_occlusion(&self, s: &StateView) -> bool {
+        let _ = s;
+        false
+    }
+
     /// 挡光多少（`getLightDampening`，0..=15）。None = 照 26.3 `BlockBehaviour` 的默认算法按形状和遮挡算（任务 7.4）。
     /// 注册时每个状态调一次。
     fn get_light_dampening(&self, s: &StateView) -> Option<u8> {

@@ -472,6 +472,13 @@ impl Rules {
         self.fuel.get(&id).copied().unwrap_or(0)
     }
 
+    /// 这种炉子（方块短名）里一份燃料烧多少刻：高炉、烟熏炉是熔炉的一半（26.3 `ContextIntProviders.cooking`，
+    /// `LootPredicates.FAST_FURNACE`，整数除法）。
+    pub fn fuel_in(&self, furnace: &str, id: BlockId) -> u16 {
+        let t = self.fuel(id);
+        if matches!(furnace, "blast_furnace" | "smoker") { t / 2 } else { t }
+    }
+
     /// 堆肥成功的百分比。
     pub fn compost(&self, id: BlockId) -> Option<u8> {
         self.compost.get(&id).copied()
@@ -491,7 +498,9 @@ impl Rules {
         let n = crate::item::name(id);
         let ok = match furnace {
             "blast_furnace" => {
-                let metal = ["iron_", "golden_", "copper_", "chainmail_"].iter().any(|m| n.starts_with(m)) && Stack::new(id, 1).durability() > 0;
+                // 马铠、鹦鹉螺铠没有耐久，也能烧
+                let gear = Stack::new(id, 1).durability() > 0 || n.ends_with("_horse_armor") || n.ends_with("_nautilus_armor");
+                let metal = gear && ["iron_", "golden_", "copper_", "chainmail_"].iter().any(|m| n.starts_with(m));
                 n.starts_with("raw_") || n.ends_with("_ore") || n == "ancient_debris" || metal
             }
             "smoker" => self.campfire(id).is_some(),
