@@ -491,4 +491,34 @@ mod tests {
         queue(&mut m, 3);
         assert_eq!(take(&mut m, b), (vec![3], vec![3]), "没加载的给先走的那个世界，好回一句出错");
     }
+
+    struct One(modapi::player::Player);
+
+    impl modapi::combat::Players for One {
+        fn each<'s>(&'s self, f: &mut dyn FnMut(u32, &'s modapi::player::Player)) {
+            f(1, &self.0);
+        }
+        fn shoot(&mut self, _: u32, _: u32, _: &Edits, _: &mut modapi::combat::Mobs, _: DVec3, _: f32) -> bool {
+            false
+        }
+    }
+
+    /// 定位报的是电脑自己的维度：拿在玩家身上的口袋电脑，和不是口袋电脑的，走两条路。
+    #[test]
+    fn pocketloc_tells_the_dimension_of_the_computer() {
+        let dimension = Identifier::try_parse("rmc_test:a").unwrap();
+        let mut m = Machines::new(None);
+        let who = modapi::player::Player::new(DVec3::ZERO, modapi::GameMode::Survival);
+        m.ping(1, Kind::Pocket, dimension, 0, DVec3::ZERO).holder = Some(who.name.clone());
+        m.ping(2, Kind::Computer, dimension, 0, DVec3::ZERO);
+        let (lv, mobs, one) = (modapi::Level::new(1), modapi::combat::Mobs::new(1), One(who));
+        for (id, held) in [(1, true), (2, false)] {
+            let t = Task { computer: id, id: 1, what: "pocketloc.state", args: Vec::new() };
+            let got = jobs::run(&t, &m.alive[&id], &lv, &one, &mobs).expect("答得出");
+            let computer::Val::Table(kv) = &got[0] else { panic!("应是一张表：{got:?}") };
+            let field = |k: &str| kv.iter().find(|(n, _)| *n == computer::Val::s(k)).map(|(_, v)| v.clone());
+            assert_eq!(field("held"), Some(computer::Val::Bool(held)), "{id} 号拿没拿着");
+            assert_eq!(field("dimension"), Some(computer::Val::s("rmc_test:a")), "{id} 号的维度");
+        }
+    }
 }
