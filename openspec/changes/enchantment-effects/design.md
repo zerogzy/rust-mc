@@ -53,7 +53,7 @@
 
 ### D8 踩到方块
 
-玩家换了脚下的方块时算 `location_changed`；离开条件以后把加过的属性拿掉。引擎没有霜冰这个方块，由 `vanilla_extra` 登记，照 `FrostedIceBlock` 随光照和旁边的霜冰化掉，没有物品。岩浆块是下界的，《内容取舍》不要，所以「不怕踩着烫」用 `/damage` 的 `minecraft:hot_floor` 测。
+玩家换了脚下的方块时算 `location_changed`；离开条件以后把加过的属性拿掉。生物也算（`LivingEntity.onChangedBlock` 不分玩家和生物），算的部分在 `sim/src/enchantment_ground.rs`，玩家和生物共用。引擎没有霜冰这个方块，由 `vanilla_extra` 登记，照 `FrostedIceBlock` 随光照和旁边的霜冰化掉，没有物品。岩浆块是下界的，《内容取舍》不要，所以「不怕踩着烫」用 `/damage` 的 `minecraft:hot_floor` 测。
 
 ## Risks / Trade-offs
 
