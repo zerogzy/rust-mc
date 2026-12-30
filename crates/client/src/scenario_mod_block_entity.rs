@@ -128,7 +128,7 @@ fn open(g: &mut Game) -> Screen {
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: Some([None; 9]),
+        hotbar: Some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -224,7 +224,7 @@ fn 旧存档没有数据() {
 
         load_game(&mut g, &root.0, "w");
         let be = &g.lv.entities[&P0];
-        assert_eq!(be.items.first().copied().flatten().map(|s| (s.name(), s.count)), Some((stack("minecraft:cobblestone", 1).name(), 5)), "读档后格子 0");
+        assert_eq!(be.items.first().cloned().flatten().map(|s| (s.name(), s.count)), Some((stack("minecraft:cobblestone", 1).name(), 5)), "读档后格子 0");
         assert_eq!(data(&g.lv).label, "", "读档后 label 应是空串");
     });
 }

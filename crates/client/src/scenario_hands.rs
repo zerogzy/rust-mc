@@ -36,8 +36,8 @@ fn player(left_handed: bool) -> Player {
 fn holding(p: &Player, main: Option<Stack>, off: Option<Stack>) -> Hands {
     let mut h = Hands::default();
     for _ in 0..20 {
-        h.tick(p, main);
-        h.tick_off(off);
+        h.tick(p, main.clone());
+        h.tick_off(off.clone());
     }
     h
 }

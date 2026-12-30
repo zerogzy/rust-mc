@@ -324,7 +324,7 @@ impl ProjectorPage {
 #[allow(clippy::too_many_arguments)]
 pub fn emit(out: &mut Verts, inv: &Inventory, get: &dyn Fn(IVec3) -> world::BlockId, target: Option<(IVec3, usize)>, yaw: f32, cam: DVec3, time: f32, rng: &mut dyn FnMut() -> f32) {
     let held_block = inv.selected_stack().map(|s| s.id);
-    let slots: Vec<(Stack, bool)> = (0..9).filter_map(|i| inv.items[i].map(|s| (s, i == inv.selected))).chain(inv.offhand.map(|s| (s, true))).collect();
+    let slots: Vec<(Stack, bool)> = (0..9).filter_map(|i| inv.items[i].clone().map(|s| (s, i == inv.selected))).chain(inv.offhand.clone().map(|s| (s, true))).collect();
     for (s, moving) in slots {
         if s.name() != "projector" || s.tag == 0 {
             continue;
@@ -441,7 +441,7 @@ fn line(out: &mut Verts, a: Vec3, b: Vec3, c: [f32; 4]) {
 pub fn sneak_scroll(port: &mut Port, dy: f32) -> Option<&'static str> {
     let inv = port.inv();
     let main = inv.selected_stack().filter(|s| s.name() == "projector" && s.tag != 0);
-    let off = inv.offhand.filter(|s| s.name() == "projector" && s.tag != 0);
+    let off = inv.offhand.clone().filter(|s| s.name() == "projector" && s.tag != 0);
     let (s, use_off) = match (main, off) {
         (Some(s), _) => (s, false),
         (None, Some(s)) => (s, true),
@@ -470,7 +470,7 @@ fn rotated_key(st: &Settings) -> &'static str {
 pub fn flip(port: &mut Port) -> Option<&'static str> {
     let inv = port.inv();
     let main = inv.selected_stack().filter(|s| s.name() == "projector" && s.tag != 0);
-    let off = inv.offhand.filter(|s| s.name() == "projector" && s.tag != 0);
+    let off = inv.offhand.clone().filter(|s| s.name() == "projector" && s.tag != 0);
     let (s, use_off) = match (main, off) {
         (Some(s), _) => (s, false),
         (None, Some(s)) => (s, true),

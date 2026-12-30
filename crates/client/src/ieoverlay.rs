@@ -91,7 +91,7 @@ fn time(g: &Gui, ticks: i32) -> String {
 
 /// 指着的方块的说明。`face` = 点中的面，`hit` = 点中的位置（相对方块）。
 pub fn block_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, face: usize, hit: glam::DVec3, held: Option<Stack>) -> Vec<Line> {
-    let name = held.map_or("", |s| s.name());
+    let name = held.clone().map_or("", |s| s.name());
     let (hammer, screwdriver) = (name == "hammer", name == "ie_screwdriver");
     let be = seen.get(p);
     let v = be.and_then(|b| b.tech.as_ref()).map_or([0; 8], |t| t.v);
@@ -105,12 +105,12 @@ pub fn block_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, fac
         Tk::Placer if hammer => sides(g, "desc.immersiveengineering.info.blockSide.connectFluid.", prop(dir(face)), prop(dir(opp))),
         Tk::Pump if hammer && prop("multiblockslave") != "true" => sides(g, "desc.immersiveengineering.info.blockSide.connectFluid.", prop(dir(face)), prop(dir(opp))),
         // GasGeneratorTileEntity / AutoLubricatorTileEntity.getOverlayText：拿着装液体的东西看罐里（润滑器看下面那格）
-        Tk::GasGen if fluid_item(held) => vec![fluid_line(g, be.and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
-        Tk::AutoLube if fluid_item(held) => {
+        Tk::GasGen if fluid_item(held.clone()) => vec![fluid_line(g, be.and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
+        Tk::AutoLube if fluid_item(held.clone()) => {
             let m = if prop("slave") == "true" { p - IVec3::Y } else { p };
             vec![fluid_line(g, seen.get(m).and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))]
         }
-        Tk::Barrel { .. } if fluid_item(held) => vec![fluid_line(g, be.and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
+        Tk::Barrel { .. } if fluid_item(held.clone()) => vec![fluid_line(g, be.and_then(|b| b.tech.as_ref()).and_then(|t| t.tanks.first()))],
         Tk::Barrel { .. } if hammer && face / 2 == 1 => sides(g, "desc.immersiveengineering.info.blockSide.connectFluid.", prop(dir(face)), prop(dir(opp))),
         Tk::Rs(Rs::Conn) if screwdriver => {
             let io = format!("desc.immersiveengineering.info.blockSide.io.{}", io_name(prop("io")));
@@ -163,7 +163,7 @@ fn mb_lines(g: &mut Gui, seen: &BlockEntities, p: IVec3, id: BlockId, held: Opti
     match mb {
         Mb::Shelf if here.y >= 1 => {
             let i = sim::tech::crates::crate_index(here);
-            match seen.get(m).and_then(|b| b.items.get(i).copied().flatten()) {
+            match seen.get(m).and_then(|b| b.items.get(i).cloned().flatten()) {
                 Some(s) if !s.title.is_empty() => vec![plain(s.title.as_str().to_string())],
                 _ => Vec::new(),
             }

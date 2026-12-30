@@ -108,7 +108,7 @@ impl WorldGraphics for ModWorld<'_> {
         if crate::modmodels::is_solid(stack.id) {
             let at = pose * crate::modmodels::display(stack, display);
             let at = if let Mode::Hand { to_world } = &self.mode { *to_world * at } else { at };
-            self.verts.solids.push(crate::blockitem::Solid { stack: *stack, at, light });
+            self.verts.solids.push(crate::blockitem::Solid { stack: stack.clone(), at, light });
             return;
         }
         let Some(look) = paint_stack(stack, false, if display == ItemDisplayContext::Ground { At::Ground } else { At::Hand }) else { return };

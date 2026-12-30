@@ -397,7 +397,7 @@ mod tests {
         assert!(click(&mut it, &mut p, &mut inv, &mut w, &mut lv).iter().any(|e| matches!(e, Event::Placed { .. })));
         let door = *w.0.keys().min_by_key(|k| k[1]).unwrap();
         let [x, y, z] = door;
-        assert_eq!((y, w.0.len(), inv.items[0].unwrap().count), (64, 2, 1));
+        assert_eq!((y, w.0.len(), inv.items[0].clone().unwrap().count), (64, 2, 1));
         assert!(r.is(w.block(x, y + 1, z), "half", "upper"));
         // 手里拿着门点门：开门，不放
         lv.events.clear();
@@ -452,14 +452,14 @@ mod tests {
         it.attack_down = false;
         assert_eq!(w.block(0, 63, 0), AIR);
         assert!(lv.events.iter().any(|e| matches!(e, sim::level::Event::Pop { stack, .. } if stack.name() == "cobblestone")));
-        assert_eq!(inv.items[0].unwrap().damage, 1);
+        assert_eq!(inv.items[0].clone().unwrap().damage, 1);
         // 水桶倒进坑里，空桶舀回来
         inv.items[0] = Stack::named("water_bucket", 1);
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv);
-        assert_eq!(inv.items[0].unwrap().name(), "bucket");
+        assert_eq!(inv.items[0].clone().unwrap().name(), "bucket");
         assert!(sim::fluid::fluid_of(w.block(0, 63, 0)).is_some_and(|f| f.source));
         click(&mut it, &mut p, &mut inv, &mut w, &mut lv);
-        assert_eq!((inv.items[0].unwrap().name(), w.block(0, 63, 0)), ("water_bucket", AIR));
+        assert_eq!((inv.items[0].clone().unwrap().name(), w.block(0, 63, 0)), ("water_bucket", AIR));
         // 吃：不饿吃不下；饿了按住 32 刻吃掉一个，手松开就停；汤喝完留下碗
         w.apply(&[([0, 63, 0], world::STONE)]);
         p.x_rot = -90.0;
@@ -474,7 +474,7 @@ mod tests {
         assert!(p.vitals.using);
         it.use_down = false;
         it.tick(&mut p, false, &mut inv, &mut w, &mut lv, &mut nobody(&mut sim::mob::Mobs::new(1)));
-        assert_eq!((p.vitals.using, p.vitals.food, inv.items[0].unwrap().count), (false, 10, 3));
+        assert_eq!((p.vitals.using, p.vitals.food, inv.items[0].clone().unwrap().count), (false, 10, 3));
         it.use_down = true;
         for _ in 0..40 {
             it.tick(&mut p, false, &mut inv, &mut w, &mut lv, &mut nobody(&mut sim::mob::Mobs::new(1)));
@@ -482,12 +482,12 @@ mod tests {
                 it.use_down = false;
             }
         }
-        assert_eq!((p.vitals.food, inv.items[0].unwrap().count), (15, 2));
+        assert_eq!((p.vitals.food, inv.items[0].clone().unwrap().count), (15, 2));
         inv.items[0] = Stack::named("mushroom_stew", 1);
         it.use_down = true;
         for _ in 0..40 {
             it.tick(&mut p, false, &mut inv, &mut w, &mut lv, &mut nobody(&mut sim::mob::Mobs::new(1)));
         }
-        assert_eq!((p.vitals.food, inv.items[0].unwrap().name()), (20, "bowl"));
+        assert_eq!((p.vitals.food, inv.items[0].clone().unwrap().name()), (20, "bowl"));
     }
 }

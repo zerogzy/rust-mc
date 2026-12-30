@@ -90,9 +90,9 @@ impl Circuit {
     pub fn sync(&mut self, items: &[Option<Stack>], energy: i64) {
         self.energy = energy;
         for k in 0..3 {
-            self.counts[k] = items.get(k).copied().flatten().map_or(0, |s| s.count as i32);
+            self.counts[k] = items.get(k).cloned().flatten().map_or(0, |s| s.count as i32);
         }
-        let e = items.get(3).copied().flatten();
+        let e = items.get(3).cloned().flatten();
         let now = e.as_ref().and_then(instr_of).cloned();
         if now != self.edit {
             // slotClicked → updateButtons：改写时按板上的设好按钮、名字填上板的名字

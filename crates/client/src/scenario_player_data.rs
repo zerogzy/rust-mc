@@ -66,7 +66,7 @@ fn shot(g: &Game) -> Shot {
         look: (g.player.y_rot, g.player.x_rot),
         mode: g.player.mode,
         items: g.inv.items.to_vec(),
-        offhand: g.inv.offhand,
+        offhand: g.inv.offhand.clone(),
         ender: g.lv.ender.clone(),
         spawn: g.spawn,
         spawn_forced: g.spawn_forced,
@@ -79,8 +79,8 @@ fn shot(g: &Game) -> Shot {
 fn put(g: &mut Game, s: &Shot) {
     g.player.set_mode(s.mode);
     g.place(s.pos, s.look.0, s.look.1);
-    g.inv.items.copy_from_slice(&s.items);
-    g.inv.offhand = s.offhand;
+    g.inv.items.clone_from_slice(&s.items);
+    g.inv.offhand = s.offhand.clone();
     g.lv.ender = s.ender.clone();
     (g.spawn, g.spawn_forced) = (s.spawn, s.spawn_forced);
     (g.player.vitals.health, g.player.vitals.food) = (s.health, s.food);
@@ -90,7 +90,7 @@ fn put(g: &mut Game, s: &Shot) {
 /// `n` 格里只有几格有东西。
 fn slots(n: usize, some: &[(usize, Slot)]) -> Vec<Slot> {
     let mut v = vec![None; n];
-    for &(i, s) in some {
+    for (i, s) in some.iter().cloned() {
         v[i] = s;
     }
     v
@@ -407,7 +407,7 @@ fn leave_and_come_right_back() {
     r.on(b, |g| g.inv.items[g.inv.selected] = st("stone", 64));
     r.leave(b);
     let b = r.join(YI);
-    assert_eq!(r.on(b, |g| g.inv.items[g.inv.selected]), st("stone", 64), "手里还是那组石头");
+    assert_eq!(r.on(b, |g| g.inv.items[g.inv.selected].clone()), st("stone", 64), "手里还是那组石头");
     assert_eq!(r.shot(b).items.iter().flatten().count(), 1, "只有这一组");
 }
 

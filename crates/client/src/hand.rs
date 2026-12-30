@@ -111,10 +111,10 @@ impl Hands {
     /// 这只手上画着的那一叠。`shown` 被直接改过（测试）时按没有附加内容的画。
     fn drawn(&self, off: bool) -> Option<sim::item::Stack> {
         if off {
-            return self.off_shown;
+            return self.off_shown.clone();
         }
         let id = self.shown?;
-        Some(self.shown_stack.filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1)))
+        Some(self.shown_stack.clone().filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1)))
     }
 
     /// 玩家换了不同种物品（Player.tick 里 !isSameItem）或挥空 / 停止挖掘：重置换物计时。
@@ -130,7 +130,7 @@ impl Hands {
     /// 每刻，副手的那一半：没有换物计时，换了东西才落下去。
     pub fn tick_off(&mut self, stack: Option<sim::item::Stack>) {
         self.off_height_o = self.off_height;
-        let same = self.off_shown.map(|s| s.id) == stack.map(|s| s.id);
+        let same = self.off_shown.clone().map(|s| s.id) == stack.clone().map(|s| s.id);
         let target = if same { 1.0 } else { 0.0 };
         self.off_height += (target - self.off_height).clamp(-0.4, 0.4);
         if same || self.off_height < 0.1 {
@@ -140,7 +140,7 @@ impl Hands {
 
     /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。
     pub fn tick(&mut self, p: &Player, stack: Option<sim::item::Stack>) {
-        let held = stack.map(|s| s.id);
+        let held = stack.clone().map(|s| s.id);
         // LocalPlayer.aiStep：视角滞后
         self.x_bob_o = self.x_bob;
         self.y_bob_o = self.y_bob;
@@ -249,7 +249,7 @@ impl Hands {
         };
         match shown {
             None => arm(out, &reach(m), i, &to_world, light, &self.look),
-            Some(s) if let Some((h, held)) = map.as_mut().and_then(|h| h.held[off as usize].filter(|x| x.0.id == s.id).map(|x| (h, x))) => {
+            Some(s) if let Some((h, held)) = map.as_mut().and_then(|h| h.held[off as usize].clone().filter(|x| x.0.id == s.id).map(|x| (h, x))) => {
                 let s = a.sqrt();
                 let (xs, zs) = ((s * pi).sin(), (a * pi).sin());
                 if !off && self.off_shown.is_none() {

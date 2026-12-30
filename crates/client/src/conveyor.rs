@@ -611,7 +611,7 @@ pub fn block_quads(p: IVec3, id: BlockId, be: &sim::level::BlockEntity, a: &Arou
         active,
         walls: [wall(0), wall(1)],
         dye: (tv[1] > 0).then(|| (tv[1] - 1) as u8),
-        cover: be.items.first().copied().flatten().map(|s| s.id),
+        cover: be.items.first().cloned().flatten().map(|s| s.id),
         panel_right,
         extract: if kind == Conv::Extract { (extract_dir, a.extension(p, extract_dir)) } else { (0, 0) },
         bottom,

@@ -167,7 +167,7 @@ impl Screen {
             }
             if let Some(Menu::Entity(entity, _)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];
-                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
+                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result.clone(), left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);

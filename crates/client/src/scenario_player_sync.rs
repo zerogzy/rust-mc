@@ -131,7 +131,7 @@ fn 同一个编号换了人() {
     s.tick();
     s.sees(&[bing], "换成丙");
     let c = s.copy(bing).unwrap();
-    assert_eq!((c.uuid, c.player.pos, c.inv.armor[3]), (uuid("丙"), DVec3::new(9.5, 64.0, 2.5), None));
+    assert_eq!((c.uuid, c.player.pos, c.inv.armor[3].clone()), (uuid("丙"), DVec3::new(9.5, 64.0, 2.5), None));
     assert_eq!(names(&s.r, FEET, 1.0).iter().map(|n| n.0.as_str()).collect::<Vec<_>>(), ["丙"]);
 }
 
@@ -244,7 +244,7 @@ fn 换手里的东西和护甲() {
     });
     s.tick();
     let p = s.copy(yi).unwrap();
-    assert_eq!((p.inv.selected_stack(), p.inv.extra.slots[0]), (st("iron_sword"), st("elytra")));
+    assert_eq!((p.inv.selected_stack(), p.inv.extra.slots[0].clone()), (st("iron_sword"), st("elytra")));
     s.on(yi, |g, _| {
         g.inv.selected = 3;
         g.inv.offhand = st("torch");
@@ -253,7 +253,7 @@ fn 换手里的东西和护甲() {
     });
     s.tick();
     let p = s.copy(yi).unwrap();
-    assert_eq!((p.inv.selected_stack(), p.inv.offhand), (st("poppy"), st("torch")));
+    assert_eq!((p.inv.selected_stack(), p.inv.offhand.clone()), (st("poppy"), st("torch")));
     assert_eq!(p.inv.armor, [st("hazmat_boots"), None, st("elytra"), None]);
     assert_eq!(p.inv.extra.slots[0], None, "藏起来的看不见");
 }

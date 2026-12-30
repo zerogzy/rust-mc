@@ -255,20 +255,20 @@ fn drawing_a_bow_hides_the_other_hand() {
         crate::testkit::install_item_visuals();
         let st = |name: &str| sim::item::Stack::named(name, 1).or_else(|| panic!("没有物品 {name}"));
         let (bow, stone) = (st("minecraft:bow"), st("stone"));
-        let n = |main, off, used: u8| {
+        let n = |main: sim::item::Slot, off: sim::item::Slot, used: u8| {
             let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
             p.holding = used;
             let mut h = crate::hand::Hands::default();
             for _ in 0..20 {
-                h.tick(&p, main);
-                h.tick_off(off);
+                h.tick(&p, main.clone());
+                h.tick_off(off.clone());
             }
             let mut v = Verts::default();
             h.build(&mut v, &p, 1.0, Mat4::IDENTITY, [1.0, 0.0], None, &crate::modworld::ModRender::none());
             v.solid.len()
         };
-        for (main, off, used) in [(bow, stone, 1), (stone, bow, 2)] {
-            let (idle, drawing) = (n(main, off, 0), n(main, off, used));
+        for (main, off, used) in [(bow.clone(), stone.clone(), 1), (stone, bow, 2)] {
+            let (idle, drawing) = (n(main.clone(), off.clone(), 0), n(main.clone(), off.clone(), used));
             assert_eq!(idle - drawing, 36, "只少了另一只手的石头");
             assert_eq!(n(main, off, 3 - used), idle, "用着的是石头，不是弓");
         }
@@ -656,7 +656,7 @@ fn half_done_blast_furnace_survives_saving() {
         let st = |name: &str, n: u8| sim::item::Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"));
         let inside = |lv: &Level| {
             let be = &lv.entities[&at];
-            ([0, 1, 2].map(|i| be.items[i].map(|s| (s.name(), s.count))), be.data)
+            ([0, 1, 2].map(|i| be.items[i].clone().map(|s| (s.name(), s.count))), be.data)
         };
         let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
         let state = r.default_of("blast_furnace").expect("没有方块 blast_furnace");
@@ -758,7 +758,7 @@ fn creative_grid(tab: crate::gui::screen::Tab, search: &str) -> Vec<sim::item::S
             return all.into_iter().flatten().collect();
         }
         assert_eq!(next[..36], now[9..], "前提：滚一格下移一行");
-        all.extend(&next[36..]);
+        all.extend_from_slice(&next[36..]);
         now = next;
     }
     panic!("滚不到底");
@@ -808,17 +808,17 @@ fn saved_potions_come_back_the_same() {
         };
         let mut custom = filled("potion", "water");
         want.put(&mut custom);
-        let mut inv = Inventory { items: [None; 36], ..Default::default() };
+        let mut inv = Inventory { items: [const { None }; 36], ..Default::default() };
         (inv.items[3], inv.items[20]) = (Some(plain), Some(custom));
         let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
         let text = serde_json::to_string(&PlayerData::capture(&p, &inv)).unwrap();
         // 存的是写法，不是这次开游戏的编号
         assert!(text.contains("minecraft:long_night_vision") && text.contains("minecraft:oozing"), "{text}");
-        let mut back = Inventory { items: [None; 36], ..Default::default() };
+        let mut back = Inventory { items: [const { None }; 36], ..Default::default() };
         let rest = serde_json::from_str::<PlayerData>(&text).unwrap().restore(&mut back);
         assert!(rest.is_empty());
         assert_eq!(back.items, inv.items);
-        let of = |k: usize| PotionContents::of(&back.items[k].expect("还在")).expect("有药水内容").clone();
+        let of = |k: usize| PotionContents::of(&back.items[k].clone().expect("还在")).expect("有药水内容").clone();
         assert_eq!(of(3), PotionContents { potion: modapi::Potion::parse("minecraft:long_night_vision"), ..Default::default() });
         assert_eq!(of(20), want);
     });
@@ -852,7 +852,7 @@ fn others_see_the_same_potion() {
         p.enter("Alice", 0);
         p.enter("Bob", 4);
         p.there("Alice", |g| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             (g.inv.items[0], g.inv.selected) = (Some(held), 0);
         });
         let same = |s: &sim::item::Stack| {
@@ -903,7 +903,7 @@ fn others_see_a_splash_potion_break() {
         p.enter("Alice", 0);
         p.enter("Bob", 4);
         p.there("Alice", |g| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             (g.inv.items[0], g.inv.selected) = (Some(bottle), 0);
         });
         p.wait("Alice 手里有了", |p| p.client("Alice").c.game.inv.selected_stack().is_some_and(|s| s.name() == "splash_potion"));

@@ -37,15 +37,15 @@ pub trait Worn {
 impl Worn for Inventory {
     fn gear(&self) -> Gear {
         let c = &self.extra;
-        let back = c.wings().into_iter().any(|k| c.slots[k].is_some_and(|s| elytra(&s) && !c.hidden[k]));
-        Gear { wings: back || self.armor[2].is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), chest: self.armor[2].is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor, extra: exposed(c), offhand: self.offhand, swing_off: false, other: false, look: Default::default() }
+        let back = c.wings().into_iter().any(|k| c.slots[k].clone().is_some_and(|s| elytra(&s) && !c.hidden[k]));
+        Gear { wings: back || self.armor[2].clone().is_some_and(|s| elytra(&s)), back_item: self.worn_on_back(), chest: self.armor[2].clone().is_some_and(|s| s.name().ends_with("_chestplate")), armor: self.armor.clone(), extra: exposed(c), offhand: self.offhand.clone(), swing_off: false, other: false, look: Default::default() }
     }
 }
 
 /// 额外格子里露在外面的。
 fn exposed(c: &sim::hooks::ExtraSlots) -> Vec<(String, sim::item::Stack)> {
     let shown = c.table().slots().iter().zip(c.slots.iter().zip(&c.hidden));
-    shown.filter_map(|(at, (s, hidden))| Some((at.id.to_string(), (*s)?)).filter(|_| !hidden)).collect()
+    shown.filter_map(|(at, (s, hidden))| Some((at.id.to_string(), s.clone()?)).filter(|_| !hidden)).collect()
 }
 
 /// 模组画穿着的东西（mod-armor）：`parts` 是头、身体、右臂、左臂、右腿、左腿。
@@ -64,7 +64,7 @@ pub fn worn_layers(verts: &mut Verts, content: &modapi::client::render::RenderCo
 
 /// 画背上的背包。body = 身体部件 → 世界（相对相机）。
 pub fn worn(out: &mut Verts, body: &Mat4, gear: &Gear, light: [f32; 2]) {
-    if let Some((s, z)) = gear.back_item
+    if let Some((s, z)) = gear.back_item.clone()
         && let Some(p) = crate::blockitem::paint_stack(&s, true, crate::blockitem::At::Gui)
     {
         // BackpackLayerRenderer.translateRotateAndScale：身体骨骼 → 转 Y180、Z180 → 平移 (0, −0.25, z)；WORN 摆法是原样，再挪到中心

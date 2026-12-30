@@ -148,7 +148,7 @@ impl Predictor {
             let slot = if s.off { &mut inv.offhand } else { &mut inv.items[s.slot] };
             // 服务端已经改过了的不再减
             if *slot == s.before {
-                *slot = s.after;
+                *slot = s.after.clone();
             }
         }
         inv
@@ -206,7 +206,7 @@ impl Predictor {
             }));
         }
         let slot = before.selected;
-        for (off, before, after) in [(false, before.items[slot], after.items[slot]), (true, before.offhand, after.offhand)] {
+        for (off, before, after) in [(false, before.items[slot].clone(), after.items[slot].clone()), (true, before.offhand, after.offhand)] {
             if before != after {
                 self.spent.push(Spent { sequence, off, slot, before, after });
             }

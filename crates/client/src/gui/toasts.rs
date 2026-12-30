@@ -138,7 +138,7 @@ impl Gui {
                 self.coded(cv, line, x0, top + i as f32 * 9.0, a << 24 | (base & 0xFF_FFFF), false);
             }
         }
-        if let Some(icon) = s.toast.icon {
+        if let Some(icon) = s.toast.icon.clone() {
             // fakeItem 不画数量
             self.item(cv, sim::item::Stack { count: 1, ..icon }, x + 8.0, y + 8.0, 0.0);
         }

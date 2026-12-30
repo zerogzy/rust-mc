@@ -496,7 +496,7 @@ impl Controller {
             self.camera_type = CameraType::FirstPerson;
         }
         self.client_frame(dt, &ran, w);
-        let held = [self.game.inv.selected_stack(), self.game.inv.offhand];
+        let held = [self.game.inv.selected_stack(), self.game.inv.offhand.clone()];
         self.view = crate::camctl::update(self.takes_view(), &self.game.lv.hooks, &*w, &self.game.player, self.pt, self.attack(), held, self.fov);
     }
 
@@ -686,7 +686,7 @@ impl Controller {
         self.hands.scoping = self.game.hands_on.scoping.is_some();
         self.hands.tick(&self.game.player, self.game.inv.selected_stack());
         // 副手的由模组画的，引擎不画它
-        self.hands.tick_off(self.game.inv.offhand.filter(|s| !crate::modmodels::owns_hand(Some(*s), true)));
+        self.hands.tick_off(self.game.inv.offhand.clone().filter(|s| !crate::modmodels::owns_hand(Some(s.clone()), true)));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
         self.mob_particles(fx);
         // 联机时影子不捡东西，照收到的包放
@@ -921,10 +921,10 @@ impl Controller {
         if self.camera_type == CameraType::FirstPerson && matches!(body, CameraBody::Hands) {
             // 主手的、主手空着时副手的由模组画：引擎的手不画
             let own = |s| crate::modmodels::owns_hand(s, true);
-            let taken = own(self.game.inv.selected_stack()) || held.is_none() && own(self.game.inv.offhand);
+            let taken = own(self.game.inv.selected_stack()) || held.is_none() && own(self.game.inv.offhand.clone());
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
                 let picture = |s: &sim::item::Stack| modapi::client::render::RenderContent::of(&self.game.lv.hooks).map_like(s);
-                let held = [self.game.inv.selected_stack(), self.game.inv.offhand].map(|s| s.map(|s| (s, picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
+                let held = [self.game.inv.selected_stack(), self.game.inv.offhand.clone()].map(|s| s.map(|s| (s.clone(), picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
                 let map = gui.filter(|_| held.iter().any(Option::is_some)).map(|gui| crate::hand::HeldMap { held, time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }

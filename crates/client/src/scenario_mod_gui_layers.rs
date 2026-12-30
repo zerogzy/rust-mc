@@ -464,14 +464,14 @@ fn hotbar_before(g: &mut Gui, cv: &mut Canvas, inv: &Inventory, pt: f32) {
     if let Some(r) = g.sprite("hud/hotbar_selection") {
         cv.blit(r, cx - 92.0 + inv.selected as f32 * 20.0, h - 23.0, 24.0, 23.0);
     }
-    if let Some(off) = inv.offhand {
+    if let Some(off) = inv.offhand.clone() {
         if let Some(r) = g.sprite("hud/hotbar_offhand_left") {
             cv.blit(r, cx - 120.0, h - 23.0, 29.0, 24.0);
         }
         g.item(cv, off, cx - 117.0, h - 19.0, 0.0);
     }
     for i in 0..9 {
-        if let Some(s) = inv.items[i] {
+        if let Some(s) = inv.items[i].clone() {
             let pop = inv.pop[i] as f32 - pt;
             g.item(cv, s, cx - 88.0 + 20.0 * i as f32, h - 19.0, pop);
         }
@@ -543,7 +543,7 @@ fn same_as_before(g: &mut Gui, inv: &mut Inventory, HudCase { mode, offhand, sel
     let tip_ticks = tip_ticks();
     let (creative, spectator) = (mode == GameMode::Creative, mode == GameMode::Spectator);
     let case = format!("{mode_name}，副手 {off}，选中 {selected}，提示和消息 {text}，过了 {after} 刻", mode_name = if spectator { "旁观" } else if creative { "创造" } else { "生存" }, off = offhand.is_some());
-    (inv.offhand, inv.selected) = (offhand, selected);
+    (inv.offhand, inv.selected) = (offhand.clone(), selected);
     // 清掉上一种状态，再走 after + 1 刻
     g.tick(None);
     g.forget_tips();
@@ -606,7 +606,7 @@ fn nobody_subscribed_same_vertices() {
                 for text in [false, true] {
                     // 刚换物品、物品名正在淡出（剩 5 刻）、提示正在淡出（剩 10 刻，物品名已经没了）
                     for after in [0, 35, tip_ticks - 11] {
-                        cases.push(HudCase { mode, offhand, selected, text, after });
+                        cases.push(HudCase { mode, offhand: offhand.clone(), selected, text, after });
                     }
                 }
             }

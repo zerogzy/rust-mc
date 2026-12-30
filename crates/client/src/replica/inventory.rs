@@ -102,7 +102,7 @@ impl Items {
                 self.state_id = p.state_id;
                 let s = read(&p.item_stack);
                 if p.container_id == 0 {
-                    self.pop(r, s);
+                    self.pop(r, s.clone());
                 }
                 self.put(r, s);
             }
@@ -195,7 +195,7 @@ impl Items {
     /// 照 `handleContainerSetSlot`：快捷栏里原来是空的、或者变多了，图标弹一下。
     fn pop(&mut self, r: SlotRef, s: Slot) {
         if let (SlotRef::Inv(i @ 0..9), Some(s)) = (r, s)
-            && self.inv.items[i].is_none_or(|was| was.count < s.count)
+            && self.inv.items[i].clone().is_none_or(|was| was.count < s.count)
         {
             self.inv.pop[i] = 5;
         }
@@ -208,7 +208,7 @@ impl Items {
             game.lv.packs.clone_from(&stacks.packs);
         }
         let (inv, to) = (&self.inv, &mut game.inv);
-        (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items, inv.armor, inv.offhand, inv.carried, inv.craft, inv.pop);
+        (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items.clone(), inv.armor.clone(), inv.offhand.clone(), inv.carried.clone(), inv.craft.clone(), inv.pop);
         to.extra.install(inv.extra.table());
         to.extra.slots.clone_from(&inv.extra.slots);
         to.extra.hidden.clone_from(&inv.extra.hidden);
@@ -218,7 +218,7 @@ impl Items {
         } else {
             let (from, to) = (&self.menu, &mut game.menu);
             to.bag.clone_from(&from.bag);
-            (to.data, to.result) = (from.data, from.result);
+            (to.data, to.result) = (from.data, from.result.clone());
             to.payload.clone_from(&from.payload);
             if from.id != 0 {
                 to.slots.clone_from(&from.slots);

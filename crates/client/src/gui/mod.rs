@@ -613,7 +613,7 @@ impl Gui {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
         } else if s.name() == "coresample" {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
-        } else if let Some(a) = oily(s) {
+        } else if let Some(a) = oily(s.clone()) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
         } else if let Some(m) = crate::blockitem::special_of(&s) {
             self.icons.special(&s, &m, self.scale, &mut self.atlas)
@@ -747,7 +747,7 @@ impl Gui {
         if let Some(r) = self.sprite("hud/hotbar_selection") {
             cv.blit(r, cx - 92.0 + inv.selected as f32 * 20.0, h - 23.0, 24.0, 23.0);
         }
-        if let Some(off) = inv.offhand {
+        if let Some(off) = inv.offhand.clone() {
             // 副手格在主手的另一边
             let (name, x, item) = if self.look.left_handed { ("hud/hotbar_offhand_right", cx + 91.0, cx + 101.0) } else { ("hud/hotbar_offhand_left", cx - 120.0, cx - 117.0) };
             if let Some(r) = self.sprite(name) {
@@ -756,7 +756,7 @@ impl Gui {
             self.item(cv, off, item, h - 19.0, 0.0);
         }
         for i in 0..9 {
-            if let Some(s) = inv.items[i] {
+            if let Some(s) = inv.items[i].clone() {
                 let pop = inv.pop[i] as f32 - pt;
                 self.item(cv, s, cx - 88.0 + 20.0 * i as f32, h - 19.0, pop);
             }

@@ -167,7 +167,7 @@ struct TankArea {
 
 impl IeGui {
     pub fn new(pos: IVec3, id: BlockId) -> Option<Self> {
-        Some(Self { pos, mb: mb_of(id).filter(|m| m.gui())?, tanks: Vec::new(), v: [0; 8], heaters: [false; 2], energy: 0, cat_empty: false, progress: Vec::new(), hover_btn: false, carrying: false, pattern_out: [None; 3], out_empty: [true; 3], mouse: [-1.0; 2], bp: Vec::new(), bp_has: Vec::new(), page: 0, near: Vec::new(), near_off: 0, crystal: glam::DVec3::ZERO, hover_row: None, hover_t: 0, dragging: false, saved: [0; 16], radio_near: Vec::new(), name: None, name0: String::new(), naming: false, title: Default::default(), shelf: sim::tech::crates::shelf_menu(pos, id), backside: false, crates: [None; 8], block: world::blocks::reg().block(id).name, filters: Vec::new(), tags: Vec::new(), carried: None, colors: Vec::new(), circuit: (mb_of(id) == Some(Mb::CircuitTable)).then(super::circuit::Circuit::new), empty: Vec::new(), cloche_items: [None; 2], derrick: (mb_of(id) == Some(Mb::Derrick)).then(|| Box::new(super::derrick::DerrickGui::new(pos))), refining: mb_of(id).filter(|&k| super::refining::RefiningGui::is(k)).map(|k| Box::new(super::refining::RefiningGui::new(pos, k))) })
+        Some(Self { pos, mb: mb_of(id).filter(|m| m.gui())?, tanks: Vec::new(), v: [0; 8], heaters: [false; 2], energy: 0, cat_empty: false, progress: Vec::new(), hover_btn: false, carrying: false, pattern_out: [const { None }; 3], out_empty: [true; 3], mouse: [-1.0; 2], bp: Vec::new(), bp_has: Vec::new(), page: 0, near: Vec::new(), near_off: 0, crystal: glam::DVec3::ZERO, hover_row: None, hover_t: 0, dragging: false, saved: [0; 16], radio_near: Vec::new(), name: None, name0: String::new(), naming: false, title: Default::default(), shelf: sim::tech::crates::shelf_menu(pos, id), backside: false, crates: [const { None }; 8], block: world::blocks::reg().block(id).name, filters: Vec::new(), tags: Vec::new(), carried: None, colors: Vec::new(), circuit: (mb_of(id) == Some(Mb::CircuitTable)).then(super::circuit::Circuit::new), empty: Vec::new(), cloche_items: [const { None }; 2], derrick: (mb_of(id) == Some(Mb::Derrick)).then(|| Box::new(super::derrick::DerrickGui::new(pos))), refining: mb_of(id).filter(|&k| super::refining::RefiningGui::is(k)).map(|k| Box::new(super::refining::RefiningGui::new(pos, k))) })
     }
 
     fn tex(&self) -> &'static str {
@@ -359,7 +359,7 @@ impl IeGui {
         }
         if let Some((m, list)) = self.shelf {
             let items = e.lv.entities.get(&m).map_or(&[][..], |b| &b.items[..]);
-            self.crates = list.map(|i| items.get(i).copied().flatten());
+            self.crates = list.map(|i| items.get(i).cloned().flatten());
         }
         let t = e.lv.entities.get(&self.pos).and_then(|b| b.tech.as_ref());
         self.empty = e.lv.entities.get(&self.pos).map_or_else(Vec::new, |b| b.items.iter().map(|s| s.is_none()).collect());
@@ -392,9 +392,9 @@ impl IeGui {
             && let Some(b) = e.lv.entities.get(&self.pos)
         {
             // getGuiProgress：growth / 配方时间
-            self.cloche_items = [b.items.first().copied().flatten(), b.items.get(1).copied().flatten()];
+            self.cloche_items = [b.items.first().cloned().flatten(), b.items.get(1).cloned().flatten()];
             let fs = self.tanks.first().copied().unwrap_or_default();
-            if let Some(r) = sim::tech::cloche::find(self.cloche_items[1], self.cloche_items[0], sim::tech::fluid::Fs { fluid: fs.fluid, amount: fs.amount, press: false }) {
+            if let Some(r) = sim::tech::cloche::find(self.cloche_items[1].clone(), self.cloche_items[0].clone(), sim::tech::fluid::Fs { fluid: fs.fluid, amount: fs.amount, press: false }) {
                 self.progress.push((0, (sim::tech::cloche::growth(&self.v) / r.time as f32).clamp(0.0, 1.0)));
             }
         }
@@ -455,7 +455,7 @@ impl IeGui {
             if self.v[k / 8] & sim::tech::sorter::TAGS == 0 {
                 return false;
             }
-            let Some(s) = self.filters.get(k).copied().flatten() else { return false };
+            let Some(s) = self.filters.get(k).cloned().flatten() else { return false };
             let tags = sim::tech::sorter::tags_for(s.id);
             if tags.is_empty() {
                 return false;
@@ -672,7 +672,7 @@ impl IeGui {
                     }
                     let (x, y) = (l + 118.0 + (i % 3 * 18) as f32, t + 21.0 + (i % 9 / 3 * 18) as f32);
                     // GuiGraphics.renderItem：不画数量
-                    g.item(cv, Stack { count: 1, ..wb::BLUEPRINT[r].out }, x, y, 0.0);
+                    g.item(cv, Stack { count: 1, ..wb::BLUEPRINT[r].out.clone() }, x, y, 0.0);
                     cv.fill(x, y, x + 16.0, y + 16.0, 0xBB33_3333);
                 }
                 // 配方多于 9 个才有翻页按钮（GuiButtonIE，悬停同一张图）
@@ -698,7 +698,7 @@ impl IeGui {
                     if let Some(b) = g.tex(if on { "ie/gui/sprites/hud/square_in" } else { "ie/gui/sprites/hud/square_out" }) {
                         cv.blit_sub(b, l + x, t + y, 18.0, 18.0, 0.0, 0.0, 18.0, 18.0, WHITE);
                     }
-                    let o = wb::BLUEPRINT[self.bp[i]].out;
+                    let o = wb::BLUEPRINT[self.bp[i]].out.clone();
                     g.item(cv, Stack { count: 1, ..o }, l + x + 1.0, t + y + 1.0, 0.0);
                     if !on {
                         cv.fill(l + x + 1.0, t + y + 1.0, l + x + 17.0, t + y + 17.0, 0x7744_4444);
@@ -708,7 +708,7 @@ impl IeGui {
             Mb::Assembler => {
                 // drawContainerBackgroundPre：产物格空着就画配方会合出的东西（灰色数量），再蒙一层（宽度照原版 27+i*74）
                 for i in 0..3 {
-                    let Some(o) = self.pattern_out[i].filter(|_| self.out_empty[i]) else { continue };
+                    let Some(o) = self.pattern_out[i].clone().filter(|_| self.out_empty[i]) else { continue };
                     let (x, y) = (l + 27.0 + (i * 58) as f32, t + 64.0);
                     g.item(cv, Stack { count: 1, ..o }, x, y, 0.0);
                     let n = o.count.to_string();
@@ -861,7 +861,7 @@ impl IeGui {
     fn draw_shelf(&self, g: &mut Gui, cv: &mut Canvas, l: f32, t: f32, bg: crate::gui::atlas::Rect) {
         let off = if self.backside { 4 } else { 0 };
         for i in 0..4 {
-            let Some(c) = self.crates[off + i] else { continue };
+            let Some(c) = self.crates[off + i].clone() else { continue };
             let Some((_, voff, color)) = sim::tech::crates::variant(c.name()) else { continue };
             let (x, y) = ((i % 2 * 176) as f32, (i / 2 * 69) as f32);
             let tint = if color == -1 { WHITE } else { 0xFF00_0000 | color as u32 };
@@ -873,7 +873,7 @@ impl IeGui {
             cv.blit_sub(b, l + 88.0 + 176.0 + 2.0, t + 138.0, 16.0, 16.0, 0.0, 0.0, 16.0, 16.0, WHITE);
         }
         for i in 0..4 {
-            let Some(c) = self.crates[off + i] else { continue };
+            let Some(c) = self.crates[off + i].clone() else { continue };
             let (x, y) = ((i % 2 * 176) as f32, (i / 2 * 69) as f32);
             let n = crate::gui::screen::stack_lines(g, &c).swap_remove(0).0;
             g.text(cv, &n, l + x + 8.0, t + y + 3.0, LABEL, false);
@@ -1087,7 +1087,7 @@ impl IeGui {
             return d.click(x, y, out);
         }
         if let Some(c) = &mut self.circuit {
-            return c.click(self.pos, x, y, self.carried, out);
+            return c.click(self.pos, x, y, self.carried.clone(), out);
         }
         // CrateScreen.mouseClicked：点名字框开始打字，点别处停
         if self.mb == Mb::Crate {
@@ -1125,7 +1125,7 @@ impl IeGui {
             }
             // FluidSorterScreen.mouseClicked：拿着装流体的东西点 = 设成那种，别的 = 清掉
             if let Some(k) = (0..48).find(|&k| { let [sx, sy] = sorter_slot(k / 8, k % 8); inside([sx, sy, 16.0, 16.0], [x, y]) }) {
-                let f = self.carried.and_then(|c| fluid::bucket_fluid(c.id)).unwrap_or(0);
+                let f = self.carried.clone().and_then(|c| fluid::bucket_fluid(c.id)).unwrap_or(0);
                 out.push(super::Do::IeFluidFilter(self.pos, k / 8, k % 8, f));
                 return true;
             }
@@ -1239,7 +1239,7 @@ impl IeGui {
         if let Some(c) = &self.circuit {
             // gatherAdditionalTooltips：空格子是放什么的
             let empty = self.layout().2.iter().position(|(r, x, y)| matches!(r, SlotRef::Box(k) if *k < 4 && self.empty.get(*k).copied().unwrap_or(true)) && inside([*x, *y, 16.0, 16.0], at));
-            return c.tooltip(g, cv, at, (mx, my), self.carried, empty);
+            return c.tooltip(g, cv, at, (mx, my), self.carried.clone(), empty);
         }
         // ToolboxScreen.gatherAdditionalTooltips：空格子是放什么的（严格在格子里）
         if self.mb == Mb::Toolbox
@@ -1372,7 +1372,7 @@ impl IeGui {
                 }
                 if inside([27.0 + off, 64.0, 16.0, 16.0], at)
                     && self.out_empty[i]
-                    && let Some(o) = self.pattern_out[i]
+                    && let Some(o) = self.pattern_out[i].clone()
                 {
                     v.extend(crate::gui::screen::stack_lines(g, &o));
                 }

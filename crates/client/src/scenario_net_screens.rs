@@ -79,7 +79,7 @@ pub(crate) fn st(name: &str, n: u8) -> Slot {
 pub(crate) fn filled(name: &str, items: &[(usize, Slot)]) -> BlockEntity {
     let id = world::id_of(name).unwrap_or_else(|| panic!("应有方块 {name}"));
     let mut b = BlockEntity { items: vec![None; slot_count(id)], ..Default::default() };
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         b.items[i] = s;
     }
     b
@@ -442,7 +442,7 @@ fn 创造模式清空() {
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.extra.slots).all(Option::is_none);
     person(&mut server, "Alice", |g| {
-        g.inv.items = [st("stone", 64); 36];
+        g.inv.items = std::array::from_fn::<_, 36, _>(|_| st("stone", 64));
         g.inv.armor[3] = st("carved_pumpkin", 1);
         g.inv.offhand = st("torch", 1);
         g.inv.extra.slots[BACK] = st("elytra", 1);
@@ -466,8 +466,8 @@ fn 创造模式的鼠标() {
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for want in [st("diamond", 64), None] {
-        alice.ui(UiAct::CreativeCarried(want));
-        alice.wait(&mut server, "服务端的鼠标上", |s, _| person(s, "Alice", |g| g.inv.carried) == want);
+        alice.ui(UiAct::CreativeCarried(want.clone()));
+        alice.wait(&mut server, "服务端的鼠标上", |s, _| person(s, "Alice", |g| g.inv.carried.clone()) == want);
         alice.wait(&mut server, "甲的鼠标上", |_, g| g.c.replica.inventory.inv.carried == want);
     }
 }
@@ -480,12 +480,12 @@ fn back_after(props: &str, take: impl Fn(&mut Game, Stack) -> Action) {
     let gem = st("diamond", 3).expect("应有钻石");
     for i in 0..20 {
         let first = person(&mut server, "Alice", |g| {
-            (g.inv.items, g.inv.carried) = ([None; 36], None);
-            take(g, gem)
+            (g.inv.items, g.inv.carried) = ([const { None }; 36], None);
+            take(g, gem.clone())
         });
         alice.act([first, Action::Ui(UiAct::PutBack)]);
         alice.fence(&mut server);
-        let (items, carried) = person(&mut server, "Alice", |g| (g.inv.items, g.inv.carried));
+        let (items, carried) = person(&mut server, "Alice", |g| (g.inv.items.clone(), g.inv.carried.clone()));
         assert_eq!(carried, None, "第 {i} 次：鼠标上空了");
         assert_eq!(items.iter().flatten().collect::<Vec<_>>(), [&gem], "第 {i} 次：东西在物品栏里");
         alice.wait(&mut server, "甲那边也是", |_, g| {
@@ -529,7 +529,7 @@ fn 只动自己身上的() {
         g.inv.items[0] = st("projector", 1);
     });
     let settings = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), mirror: true, ..Default::default() };
-    let worn = |i: &Inventory| (i.items, i.armor, i.extra.slots.clone(), i.extra.hidden.clone());
+    let worn = |i: &Inventory| (i.items.clone(), i.armor.clone(), i.extra.slots.clone(), i.extra.hidden.clone());
     for a in [UiAct::Projector { off: false, settings }, UiAct::Hidden(BACK)] {
         let before = person(&mut server, "Alice", |g| g.inv.clone());
         let want = worn(&single(&before, a.clone()));
@@ -672,7 +672,7 @@ fn 经过旁观换成生存() {
         g.player.set_mode(GameMode::Survival);
         g.inv.craft[0] = st("oak_log", 1);
         g.menu.calc(&g.inv);
-        (g.menu.creative, g.menu.result.map(|s| s.name()))
+        (g.menu.creative, g.menu.result.clone().map(|s| s.name()))
     });
     assert_eq!(made, (false, Some("oak_planks")));
 }
@@ -767,7 +767,7 @@ fn 对着不相干的方块() {
     place(&mut server, AT, "furnace", filled("furnace", &[(0, st("raw_iron", 5)), (2, st("iron_ingot", 3))]));
     alice.open_box(&mut server, Menu::Furnace(AT));
     alice.fence(&mut server);
-    let look = |s: &mut DedicatedServer| (entity(s, AT), s.block(AT.x, AT.y, AT.z), person(s, "Alice", |g| (g.inv.items, g.inv.carried)));
+    let look = |s: &mut DedicatedServer| (entity(s, AT), s.block(AT.x, AT.y, AT.z), person(s, "Alice", |g| (g.inv.items.clone(), g.inv.carried.clone())));
     let was = look(&mut server);
     for d in every(AT) {
         assert_eq!(person(&mut server, "Alice", |g| g.menu.menu), Some(Menu::Furnace(AT)), "前提：熔炉还开着，轮到 {d:?}");
@@ -813,7 +813,7 @@ fn 生存模式冒充创造() {
     alice.forge(UiAct::CreativeCarried(st("diamond", 64)));
     alice.forge(UiAct::CreativeClear);
     alice.fence(&mut server);
-    assert_eq!(person(&mut server, "Alice", |g| (g.inv.carried, g.inv.items[3])), (None, st("bread", 2)));
+    assert_eq!(person(&mut server, "Alice", |g| (g.inv.carried.clone(), g.inv.items[3].clone())), (None, st("bread", 2)));
     assert_eq!(alice.c.replica.inventory.inv.carried, None);
 }
 

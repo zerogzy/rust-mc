@@ -41,7 +41,7 @@ fn st(name: &str, n: u8) -> Slot {
 fn same(got: (&Inventory, &Container), want: (&Inventory, &Container), when: &str) {
     let ((inv, menu), (inv2, menu2)) = (got, want);
     assert_eq!(inv.items, inv2.items, "{when}：背包 36 格");
-    assert_eq!((inv.armor, inv.offhand), (inv2.armor, inv2.offhand), "{when}：护甲和副手");
+    assert_eq!((inv.armor.clone(), inv.offhand.clone()), (inv2.armor.clone(), inv2.offhand.clone()), "{when}：护甲和副手");
     assert_eq!(inv.extra.slots, inv2.extra.slots, "{when}：饰品栏");
     assert_eq!(inv.selected, inv2.selected, "{when}：选中的快捷栏格子");
     assert_eq!(inv.carried, inv2.carried, "{when}：鼠标上的");
@@ -71,14 +71,14 @@ struct Snap {
 fn snap(r: &Items) -> Snap {
     let i = &r.inv;
     Snap {
-        own: i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.craft).chain(&i.extra.slots).copied().collect(),
+        own: i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.craft).chain(&i.extra.slots).cloned().collect(),
         selected: i.selected,
         pop: i.pop,
         id: r.menu.id,
         layout: r.menu.slots.clone(),
         slots: r.menu.slots.iter().map(|&s| r.menu.get(i, s)).collect(),
         data: r.menu.data,
-        title: r.menu.title,
+        title: r.menu.title.clone(),
         state_id: r.state_id,
         screens: r.screens.clone(),
     }
@@ -127,7 +127,7 @@ impl Stage {
         let id = world::id_of(block).unwrap_or_else(|| panic!("应有方块 {block}"));
         self.w.apply(&[(AT.to_array(), id)]);
         let mut v = vec![None; sim::level::slot_count(id)];
-        for &(i, s) in items {
+        for (i, s) in items.iter().cloned() {
             v[i] = s;
         }
         if !v.is_empty() {
@@ -223,14 +223,14 @@ fn 捡起东西图标弹一下() {
     // 变多了也弹
     s.drop_here(st("stone", 1));
     s.tick("又捡起一个");
-    assert_eq!((s.c.replica.inventory.inv.items[0], s.c.replica.inventory.inv.pop[0]), (st("stone", 4), 5));
+    assert_eq!((s.c.replica.inventory.inv.items[0].clone(), s.c.replica.inventory.inv.pop[0]), (st("stone", 4), 5));
     // 变少了不弹
     for _ in 0..5 {
         s.tick("等弹完");
     }
     s.c.game.inv.items[0] = st("stone", 2);
     s.tick("变少的这一刻");
-    assert_eq!((s.c.replica.inventory.inv.items[0], s.c.replica.inventory.inv.pop[0]), (st("stone", 2), 0));
+    assert_eq!((s.c.replica.inventory.inv.items[0].clone(), s.c.replica.inventory.inv.pop[0]), (st("stone", 2), 0));
 }
 
 // net-inventory / 背包经包同步 / 捡起东西：26.3 `handleContainerSetSlot` 只在 0 号容器的包里设弹跳，开着箱子时不弹
@@ -289,7 +289,7 @@ fn 死亡和重生以后是空的() {
     s.tick("死的这一刻");
     let empty = |s: &Stage, when: &str| {
         let i = &s.c.replica.inventory.inv;
-        assert_eq!((i.items, i.armor, i.offhand, i.carried), ([None; 36], [None; 4], None, None), "{when}");
+        assert_eq!((i.items.clone(), i.armor.clone(), i.offhand.clone(), i.carried.clone()), ([const { None }; 36], [const { None }; 4], None, None), "{when}");
     };
     empty(&s, "死了以后");
 
@@ -364,13 +364,13 @@ fn 打开箱子() {
     s.chest(&[(0, st("stone", 64)), (26, st("coal", 5))]);
     let r = &s.c.replica.inventory;
     assert_eq!(r.screens, [Screen::Open], "界面打开一次");
-    assert_eq!((r.menu.slots.len(), r.menu.block, r.menu.title), (63, "chest", Name::default()), "没起名的箱子，标题照方块写");
+    assert_eq!((r.menu.slots.len(), r.menu.block, r.menu.title.clone()), (63, "chest", Name::default()), "没起名的箱子，标题照方块写");
     assert_eq!((s.got(SlotRef::Box(0)), s.got(SlotRef::Box(26)), s.got(SlotRef::Inv(0))), (st("stone", 64), st("coal", 5), st("dirt", 9)));
 
     // 起过名的
     s.close();
     let name = Name::new("仓库");
-    s.place("chest", &[], name);
+    s.place("chest", &[], name.clone());
     s.open(Menu::Chest(AT, None));
     assert_eq!(s.c.replica.inventory.menu.title, name);
     assert_eq!(s.c.replica.inventory.menu.label, None);
@@ -385,7 +385,7 @@ fn 指令给的标题() {
     s.c.game.lv.asks.push(Cmd::OpenMenu { menu: VanillaMenu::Generic9x4, title: Some(title) });
     s.tick("打开的这一刻");
     let mut menu = s.c.replica.inventory.menu.clone();
-    assert_eq!((menu.menu, menu.title), (Some(Menu::Chest(::game::menu::HERE, None)), Name::default()), "前提：客户端开着四行的箱子");
+    assert_eq!((menu.menu, menu.title.clone()), (Some(Menu::Chest(::game::menu::HERE, None)), Name::default()), "前提：客户端开着四行的箱子");
     // 界面照收到的容器画
     let mut screen = crate::gui::screen::Screen::try_block(menu.menu.unwrap(), menu.state, &s.c.game.lv, (400.0, 300.0), &Default::default()).expect("有这个界面");
     screen.c.clone_from(&menu);
@@ -432,7 +432,7 @@ fn 箱子被挖掉界面关上() {
     let r = &s.c.replica.inventory;
     assert_eq!((r.menu.id, r.menu.menu), (0, None), "回到自己的物品栏");
     assert_eq!(r.screens, [Screen::Close]);
-    assert_eq!((r.inv.carried, r.inv.items[0]), (None, st("stone", 64)), "鼠标上的回到背包");
+    assert_eq!((r.inv.carried.clone(), r.inv.items[0].clone()), (None, st("stone", 64)), "鼠标上的回到背包");
 }
 
 // net-inventory / 开着的容器经包同步 / 迟到的包
@@ -467,7 +467,7 @@ fn 箱子里点来点去每一刻相同() {
     s.c.game.inv.items[0] = st("dirt", 9);
     s.chest(&[(0, st("stone", 64)), (1, st("coal", 5))]);
     s.click(SlotRef::Box(0), 1, ContainerInput::Pickup);
-    assert_eq!((s.got(SlotRef::Box(0)), s.c.replica.inventory.inv.carried), (st("stone", 32), st("stone", 32)), "右键拿一半");
+    assert_eq!((s.got(SlotRef::Box(0)), s.c.replica.inventory.inv.carried.clone()), (st("stone", 32), st("stone", 32)), "右键拿一半");
     s.left(SlotRef::Box(5));
     s.click(SlotRef::Box(1), 0, ContainerInput::QuickMove);
     s.click(SlotRef::Box(0), 3, ContainerInput::Swap);
@@ -478,7 +478,7 @@ fn 箱子里点来点去每一刻相同() {
     // 拿在手上关掉：回到背包
     s.left(SlotRef::Box(5));
     s.close();
-    assert_eq!((s.c.replica.inventory.menu.id, s.c.replica.inventory.inv.carried), (0, None));
+    assert_eq!((s.c.replica.inventory.menu.id, s.c.replica.inventory.inv.carried.clone()), (0, None));
 
     // 单人的界面直接调 `Game::act` 关掉的，副本下一刻也关上
     s.open(Menu::Chest(AT, None));
@@ -523,7 +523,7 @@ fn 铁砧改名每一刻相同() {
     assert_eq!(s.got(SlotRef::Result), named, "当场就有改了名的结果");
     s.tick("改名以后");
     s.left(SlotRef::Result);
-    assert_eq!((s.c.replica.inventory.inv.carried, s.got(SlotRef::Craft(0))), (named, None));
+    assert_eq!((s.c.replica.inventory.inv.carried.clone(), s.got(SlotRef::Craft(0))), (named, None));
 }
 
 // net-inventory / 开着的容器经包同步：对不上、越界、读不懂的包不改副本，也不崩
@@ -574,7 +574,7 @@ fn 坏的包不改副本() {
     }
 
     // 比自己的格子多的内容：多出来的不要
-    let mut items: Vec<ItemStack> = before.slots.iter().map(|s| s.map_or(ItemStack::EMPTY, |s| ItemStack::new(s.id, s.count as i32))).collect();
+    let mut items: Vec<ItemStack> = before.slots.iter().map(|s| s.clone().map_or(ItemStack::EMPTY, |s| ItemStack::new(s.id, s.count as i32))).collect();
     items.extend(vec![stone(); 5]);
     s.deliver(ClientboundContainerSetContent { container_id: id, state_id: before.state_id, items, carried_item: ItemStack::EMPTY });
     assert_eq!(snap(&s.c.replica.inventory), before, "多了 5 格的内容");
@@ -589,7 +589,7 @@ fn 坏的包不改副本() {
 fn 点击当场看得到() {
     let mut s = Stage::new();
     s.chest(&[(7, st("stone", 64))]);
-    assert_eq!((s.got(SlotRef::Box(7)), s.c.replica.inventory.inv.carried), (st("stone", 64), None), "前提：点之前");
+    assert_eq!((s.got(SlotRef::Box(7)), s.c.replica.inventory.inv.carried.clone()), (st("stone", 64), None), "前提：点之前");
     // `act` 不走刻：发出去、`receive`、`sync`，返回时就该是新的
     s.click(SlotRef::Box(7), 0, ContainerInput::Pickup);
     assert_eq!((s.got(SlotRef::Box(7)), s.c.replica.inventory.inv.carried), (None, st("stone", 64)));
