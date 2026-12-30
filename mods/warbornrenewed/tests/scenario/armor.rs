@@ -125,13 +125,12 @@ fn putting_on_a_helmet() {
     assert_eq!(t.heard(), ["armor.helmet_unequip"]);
 }
 
-// 模组的护甲没有写组件 `equippable`，发射器照登记的格子给人穿
+// 模组登记的护甲默认带组件 `equippable`，发射器照它给人穿
 #[test]
 fn dispensers_know_the_slot() {
     hooks();
     for p in PIECES {
         let s = own(p.name).unwrap();
-        assert!(sim::components::get(&s, "minecraft:equippable").is_none(), "前提：{} 没有写组件", p.name);
         let e = sim::armor::Equippable::of(&s).unwrap_or_else(|| panic!("{} 应能穿", p.name));
         assert_eq!((sim::armor::SLOTS[e.slot], e.dispensable), (["feet", "legs", "chest", "head"][p.slot], true), "{}", p.name);
     }

@@ -49,13 +49,9 @@ pub struct Equippable {
 }
 
 impl Equippable {
-    /// 能穿的东西。组件里没有、模组登记成护甲的，照登记的算。
+    /// 能穿的东西；模组登记的护甲默认就有这个组件（[`components::default_of`]）。
     pub fn of(s: &Stack) -> Option<Self> {
-        let Some(tag) = components::get(s, EQUIPPABLE) else {
-            // 补丁里去掉了组件的不能穿
-            let a = armor(s.id).filter(|_| !components::patch(s.comps).contains_key(EQUIPPABLE))?;
-            return Some(Self { slot: a.slot + 2, dispensable: true, sound: full(a.equip_sound.unwrap_or(GENERIC)), allowed: None });
-        };
+        let tag = components::get(s, EQUIPPABLE)?;
         let c = tag.as_compound()?;
         let name = c.get("slot")?.as_str()?;
         let sound = match c.get("equip_sound") {
