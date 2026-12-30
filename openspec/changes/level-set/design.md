@@ -59,15 +59,17 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 
 - 对照 `WorldDimensions.bake`、`keysInOrder`、`BUILTIN_ORDER`，`LevelStem.CODEC`，NeoForge 的 `LenientUnboundedMapCodec`。
 - 从 `Packs::paths()` 的包里读 `data/*/dimension/**.json`，后面的包盖掉前面的；同一个包里按名字排。维度类型先在包里找，再找官方 jar，再认引擎自带的 `rmc:tall`。
+- 目录名会撞在一起或者跑到外面去的 id（有一段是空的、以 `.` 结尾）报错：它们在盘上和别的维度是同一个目录。
 - 生成器的写法是 `{"type": …, 其余是设置}`，和 `GeneratorData` 一样。`biome_source` 照原样留在设置里。
 - 数据包也可以盖掉 `minecraft:overworld`。存档里主世界记着的高度照旧优先，旧规矩不变（类型后来改了高度，盖好的世界不跟着变）。
-- `WorldPreset` 加 `dimensions: Vec<(Identifier, LevelStem)>`，自带的预设都是空的；模组能加。
-- 存档的 `world.json` 加 `dimensions`：id 对着 `GeneratorData` 的写法，不含主世界（主世界还是 `generator`、`earth` 那几项）。照 `WorldGenSettings.of`，存的是合起来以后的全部。读到建不出来的跳过，写日志；数据包里的建不出来，世界就打不开（26.3 注册表读不出来也进不去）。
+- `WorldPreset` 加 `dimensions: Vec<(Identifier, Value)>`，写法和数据包的 `dimension` 文件一样，自带的预设都是空的；模组能加。
+- 存档的 `world.json` 加 `dimensions`：id 对着 `LevelStem.CODEC` 的写法（`{type, generator}`，原样存；`GeneratorData` 只记高度，存不下没有天空光这些），不含主世界（主世界还是 `generator`、`earth` 那几项）。照 `WorldGenSettings.of`，存的是合起来以后的全部。读到建不出来的跳过，写日志；数据包里的建不出来，世界就打不开（26.3 注册表读不出来也进不去）。
+- 数据包和模组 jar 里写得对、只是引擎的生成器建不出地形的（比如 `minecraft:noise` 用别的噪声设置）跳过，写日志。本机装着的 Katters Structures 就带着一个这样的维度，照「写错了」处理的话装着它就一个世界也打不开；原版是能开的。
 - 数据包在 `/reload` 时改了维度不管，下次开世界才算，和原版一样。
 
 ### D5 生成器按设置建
 
-`vanilla.rs` 的 `LOADED` 只存从 jar 读的、和设置无关的东西，海平面从里面拿出来：群系判断冷不冷用的海平面由 `Biomes` 换成调用时给。`structures.rs` 的 `LOADED` 按键存几份，开几个用不同结构的世界时不来回重读；最多留 4 份。
+`vanilla.rs` 的工厂本来就按每个世界的设置和高度建，两份 `LOADED` 也不用改：一局里的世界用同一个 jar、同一份包，现在又只认 `minecraft:overworld` 这一种噪声设置，海平面都一样。以后加别的噪声设置（下界、末地的内容变更）时，再把海平面从 `LOADED` 的群系数据里拿出来。
 
 ### D6 命令引擎
 

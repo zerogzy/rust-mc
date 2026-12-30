@@ -8,7 +8,7 @@
 
 ### Requirement: 一局里有哪些世界
 
-开世界时 SHALL 把启用的数据包和模组 jar 里 `data/<命名空间>/dimension/<路径>.json` 声明的维度，和存档（新世界是世界预设）里记着的维度合起来，每个建一个世界；同一个 id 以数据包的为准（照 `WorldDimensions.bake`）。次序 SHALL 是主世界、`minecraft:the_nether`、`minecraft:the_end`，然后是别的，先数据包的后存档的。维度类型写 id 时 SHALL 从官方 jar、模组 jar 和数据包的 `dimension_type` 里找，也可以直接写内容。存档 SHALL 记下全部维度，数据包拿掉以后维度还在。
+开世界时 SHALL 把启用的数据包和模组 jar 里 `data/<命名空间>/dimension/<路径>.json` 声明的维度，和存档（新世界是世界预设）里记着的维度合起来，每个建一个世界；同一个 id 以数据包的为准（照 `WorldDimensions.bake`）。次序 SHALL 是主世界、`minecraft:the_nether`、`minecraft:the_end`，然后是别的，先数据包的后存档的。维度类型写 id 时 SHALL 从官方 jar、模组 jar 和数据包的 `dimension_type` 里找，也可以直接写内容。存档 SHALL 记下建好的全部维度，数据包拿掉以后维度还在。写得对、引擎的生成器还建不出地形的维度 SHALL 跳过并写日志（主世界除外，那样世界打不开）。
 
 #### Scenario: 数据包加一个维度
 
@@ -39,6 +39,11 @@
 
 - **WHEN** 数据包里 `rmc_test:bad` 的维度类型写着不存在的 `rmc_test:none`
 - **THEN** 世界打不开，原因里有 `rmc_test:bad` 和 `rmc_test:none`
+
+#### Scenario: 引擎还生成不了的维度
+
+- **WHEN** 模组 jar 里的 `rmc_test:deep` 写得对，生成器是 `minecraft:noise`、设置是引擎还不支持的 `rmc_test:deep`
+- **THEN** 世界打得开，没有 `rmc_test:deep`，日志里有一条写着 `rmc_test:deep` 和原因
 
 ### Requirement: 每个世界各用各的地形设置
 
