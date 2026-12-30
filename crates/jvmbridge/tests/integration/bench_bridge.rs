@@ -96,3 +96,33 @@ fn bench() {
     (0..WARM).for_each(|_| eat());
     time("一次吃完回调（finishUsingItem，里面调 super）", 20_000, eat);
 }
+
+/// 生物每刻回调的代价（openspec 变更 bridge-hooks 3.3）：1000 只猪、1000 只什么都没重写的、1000 只三个每刻的方法都重写成空的。
+#[test]
+#[ignore = "计时程序，不断言；跑法见文件头"]
+fn mobs() {
+    use glam::DVec3;
+    use sim::mob::Kind;
+    let dir = TempDir::new();
+    copy_test_jar(&subdir(&dir.0, "mods"), MOD);
+    let s = start(&dir.0);
+    const N: usize = 1000;
+    let mut tick = |name: &str| {
+        let mut g = game(&s);
+        let kind = Kind::named(name).expect("种类");
+        for i in 0..N {
+            g.mobs.spawn(kind, DVec3::new((i % 32) as f64 * 3.0 - 46.5, 64.0, (i / 32) as f64 * 3.0 - 46.5), false, true);
+        }
+        g.mob_ticks(300);
+        let before = jvmbridge::upcalls();
+        g.mob_ticks(1);
+        let calls = jvmbridge::upcalls() - before;
+        (time(&format!("走一刻，{N} 只 {name}，进 JVM {calls} 次"), 20, || g.mob_ticks(1)), calls)
+    };
+    tick("minecraft:pig");
+    let (plain, calls) = tick("rmc_test_bench:plain");
+    assert_eq!(calls, 0, "没重写的不该进 JVM");
+    let (hollow, calls) = tick("rmc_test_bench:hollow");
+    assert_eq!(calls, 3 * N as u64, "前提：三个方法每只每刻各进一次");
+    println!("→ 每次回调 {:.0} 纳秒", (hollow - plain) / (3 * N) as f64);
+}

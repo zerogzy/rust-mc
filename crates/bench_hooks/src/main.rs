@@ -11,6 +11,7 @@
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
+//! `walkers`：1000 只猪在麦田里乱走，每刻多久（bridge-hooks）。
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
 //! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
@@ -371,6 +372,54 @@ fn random_tick_round() -> f64 {
     ns
 }
 
+/// 1000 只猪在麦田里乱走（麦子能穿过去，每只每刻都要查身子碰着哪些格子），先走 100 刻再量 200 刻，返回每刻的纳秒数。
+/// 实体在方块里的回调（openspec 变更 bridge-hooks，design.md D9）走的就是这条路。
+fn walkers_round() -> f64 {
+    let r = reg();
+    let v = Field {
+        map: Map::default(),
+        dirt: r.default_of("dirt").unwrap(),
+        grass: r.default_of("grass_block").unwrap(),
+        farmland: r.default_of("farmland").unwrap(),
+        wheat: r.default_of("wheat").unwrap(),
+    };
+    let pos = DVec3::new(0.5, 64.0, 0.5);
+    let env = Env {
+        who: sim::mob::PLAYER,
+        pos,
+        eye: pos + DVec3::Y * 1.62,
+        bbox: Aabb::at_feet(pos, 0.6, 1.8),
+        seen: true,
+        prey: true,
+        sneaking: false,
+        held: None,
+        off: None,
+        worn: [None; 4],
+        look: DVec3::Z,
+        aim: None,
+        day: 6000.0,
+        radius: 8,
+        rain: false,
+        thunder: false,
+        clock: 6000,
+        time: 0,
+    };
+    let mut m = mobs();
+    for i in 0..1000 {
+        m.spawn(sim::mob::Kind::Pig, DVec3::new((i % 32) as f64 * 3.0 - 46.5, 64.0, (i / 32) as f64 * 3.0 - 46.5), false, true);
+    }
+    let mut tick = |n: usize| {
+        let start = Instant::now();
+        for _ in 0..n {
+            m.tick(&v, &env);
+            m.out = Default::default();
+        }
+        start.elapsed().as_nanos() as f64 / n as f64
+    };
+    tick(100);
+    tick(200)
+}
+
 /// 300 只生物时，数量快照每刻的纳秒数。
 fn census_round() -> f64 {
     let mut m = mobs();
@@ -418,11 +467,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters]，不写就都跑（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|walkers]，不写就都跑（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "walkers"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -432,6 +481,11 @@ fn main() {
         HOOKS.set(None).ok();
         return crowd();
     }
+    if case == "walkers" {
+        HOOKS.set(None).ok();
+        println!("== walkers ==\nwalkers  {:>10.0} ns/刻   （1000 只，200 刻，{ROUNDS} 轮中位数）", median(walkers_round));
+        return;
+    }
     if case == "monsters" {
         return monsters();
     }
@@ -439,7 +493,7 @@ fn main() {
         "none" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / walkers）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();
