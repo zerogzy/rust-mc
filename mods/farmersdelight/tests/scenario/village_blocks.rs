@@ -41,13 +41,16 @@ fn hang(r: &mut Rig, x: i32, bell: bool) -> (IVec3, IVec3) {
 // village-blocks / 只看视线的朝向 / 农夫乐事的篮子
 #[test]
 fn 农夫乐事的篮子() {
-    let mut r = Rig::new();
-    // 偏航 0 是朝南
-    (r.g.player.y_rot, r.g.player.x_rot) = (0.0, 0.0);
-    let p = r.place(st("basket", 1), [4, 64, 4]);
-    assert_eq!(reg().block(r.at(p)).name, "farmersdelight:basket", "前提：篮子放在点的那块地上面");
-    assert_eq!((r.g.player.y_rot, r.g.player.x_rot), (0.0, 0.0), "前提：放的时候朝南平视");
-    assert_eq!(r.prop(p, "facing"), Some("north"));
+    // 模组里 `BasketBlock` 这个类的就是这两种（`tables/blocks.json`）
+    for name in ["wooden_basket", "bamboo_basket"] {
+        let mut r = Rig::new();
+        // 偏航 0 是朝南
+        (r.g.player.y_rot, r.g.player.x_rot) = (0.0, 0.0);
+        let p = r.place(st(name, 1), [4, 64, 4]);
+        assert_eq!(reg().block(r.at(p)).name, format!("{NS}{name}"), "前提：篮子放在点的那块地上面");
+        assert_eq!((r.g.player.y_rot, r.g.player.x_rot), (0.0, 0.0), "前提：放的时候朝南平视");
+        assert_eq!(r.prop(p, "facing"), Some("north"), "{name}");
+    }
 }
 
 // village-blocks / 给模组的方法 / 拉绳子敲钟
