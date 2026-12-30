@@ -443,6 +443,40 @@ fn missing_generator_refuses_to_open() {
     }
 }
 
+// ---------------- 世界知道自己的维度（openspec 变更 level-identity，specs/levels/spec.md） ----------------
+
+/// levels / 世界知道自己的维度 / 新建的世界
+#[test]
+fn jar_new_world_knows_its_dimension() {
+    need_jar();
+    let mut g = Rig::new("levels-new");
+    g.create(&new_world("minecraft:normal", None));
+    assert_eq!(g.preset(), "minecraft:normal", "前提：打开的是选的预设");
+    let lv = &g.opened().camera.game.lv;
+    assert_eq!(lv.dimension.as_str(), "minecraft:overworld", "维度");
+    assert_eq!(lv.kind.id.as_str(), "minecraft:overworld", "维度类型的 id");
+    assert_eq!((lv.kind.height.min_y(), lv.kind.height.height()), (-64, 384), "维度类型的最低高度和总高");
+    assert!(lv.kind.has_skylight, "有天空光");
+}
+
+/// levels / 世界知道自己的维度 / 厚平地
+#[test]
+fn thick_flat_knows_its_dimension_after_reopen() {
+    let mut g = Rig::new("levels-thick");
+    g.create(&new_world("rmc:thick_flat", None));
+    for when in ["新建的", "重新打开的"] {
+        if when == "重新打开的" {
+            g.close();
+            g.reopen();
+        }
+        assert_eq!(g.preset(), "rmc:thick_flat", "前提：{when}是厚平地");
+        let lv = &g.opened().camera.game.lv;
+        assert_eq!(lv.dimension.as_str(), "minecraft:overworld", "{when}：维度");
+        assert_eq!(lv.kind.id.as_str(), "rmc:tall", "{when}：维度类型的 id");
+        assert_eq!((lv.kind.height.min_y(), lv.kind.height.height()), (0, 2048), "{when}：维度类型的最低高度和总高");
+    }
+}
+
 // ---------------- 负高度的改动能存能读 ----------------
 
 /// world-height / 负高度的改动能存能读 / 存了再读

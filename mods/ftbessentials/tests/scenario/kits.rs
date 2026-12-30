@@ -69,6 +69,7 @@ fn reopen(old: Game) -> Game {
     let hooks = g.lv.hooks.clone();
     let back = |a: &Attachments| a.save().map_or_else(Attachments::default, |m| Attachments::load(&m, &hooks));
     g.lv.attachments = back(&old.lv.attachments);
+    g.lv.shared.attachments = back(&old.lv.shared.attachments);
     g.player.attachments = back(&old.player.attachments);
     g.inv = old.inv;
     g

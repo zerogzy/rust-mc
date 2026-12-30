@@ -58,7 +58,7 @@ impl ItemBehaviour for BackpackItem {
             return InteractionResult::Pass;
         }
         let Some(mut s) = u.stack() else { return InteractionResult::Pass };
-        let store = c.level_data(self.0.store).clone();
+        let store = c.server_data(self.0.store).clone();
         let mut lv = store.lock();
         if let Some((key, n)) = lv.interact(c.edits(), hit.pos, hit.face, &mut s) {
             u.set_stack(Some(s));
@@ -89,7 +89,7 @@ impl ItemBehaviour for BackpackItem {
     }
 
     fn entity_lifespan(&self, s: &Stack, lv: &Level) -> i32 {
-        let forever = |i: usize| lv.attachments.get(self.0.store).is_some_and(|p| p.lock().looks.get(i).is_some_and(|l| l.forever));
+        let forever = |i: usize| lv.shared.attachments.get(self.0.store).is_some_and(|p| p.lock().looks.get(i).is_some_and(|l| l.forever));
         if bp::pack_index(s.tag).is_some_and(forever) { i32::MAX } else { 6000 }
     }
 
@@ -101,8 +101,12 @@ impl ItemBehaviour for BackpackItem {
         true
     }
 
+    fn should_cause_reequip_animation(&self, _: &Stack, _: &Stack, slot_changed: bool) -> bool {
+        slot_changed
+    }
+
     fn duplicated(&self, c: &mut BlockCtx, s: &mut Stack) {
-        let store = c.level_data(self.0.store).clone();
+        let store = c.server_data(self.0.store).clone();
         store.lock().copy_pack(s);
     }
 

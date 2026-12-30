@@ -79,6 +79,25 @@ impl Swing {
     }
 }
 
+/// 手上画着 `shown`，现在拿着 `now`：这一刻手要不要落；能直接换上的当场换。
+/// 先照 `FirstPersonHandsAndItems.shouldInstantlyReplaceVisibleItem`，除了耐久都一样的换上；
+/// 再问 NeoForge 的 `shouldCauseReequipAnimation`（`turned` 是它的 slotChanged），不落的也换上。
+/// 原版自己用掉几个、转投影仪是改手上那一叠，不算换；我们只有值，按还在这一格（`moved` 是假）认。
+fn reequips(shown: &mut Option<sim::item::Stack>, now: Option<sim::item::Stack>, turned: bool, moved: bool) -> bool {
+    let (Some(a), Some(b)) = (*shown, now) else { return *shown != now };
+    let count = a.count == b.count || !moved && b.count < a.count;
+    let edited = !moved && a.id == b.id && a.name() == "projector";
+    if edited || count && a == (sim::item::Stack { count: a.count, damage: a.damage, ..b }) {
+        *shown = now;
+    }
+    let old = shown.unwrap_or(a);
+    let dips = sim::item_behavior::of(a.id).map_or(old != b, |i| i.should_cause_reequip_animation(&old, &b, turned));
+    if !dips {
+        *shown = now;
+    }
+    dips
+}
+
 #[derive(Default)]
 pub struct Hands {
     /// 自己的皮肤（披风、鞘翅也在里面）。
@@ -97,6 +116,9 @@ pub struct Hands {
     pub x_bob_o: f32,
     pub y_bob_o: f32,
     last_item: Option<BlockId>,
+    /// 上一刻选着快捷栏第几格，画着的那一叠是从第几格来的。
+    slot: usize,
+    shown_slot: usize,
     /// 正在吃：(副手的？, 还剩几刻, 一共几刻)。
     pub eating: Option<(bool, u32, u32)>,
     /// 正举着望远镜看（第一人称两只手都不画）。
@@ -109,7 +131,7 @@ pub struct Hands {
 
 impl Hands {
     /// 这只手上画着的那一叠。`shown` 被直接改过（测试）时按没有附加内容的画。
-    fn drawn(&self, off: bool) -> Option<sim::item::Stack> {
+    pub fn drawn(&self, off: bool) -> Option<sim::item::Stack> {
         if off {
             return self.off_shown;
         }
@@ -130,16 +152,15 @@ impl Hands {
     /// 每刻，副手的那一半：没有换物计时，换了东西才落下去。
     pub fn tick_off(&mut self, stack: Option<sim::item::Stack>) {
         self.off_height_o = self.off_height;
-        let same = self.off_shown.map(|s| s.id) == stack.map(|s| s.id);
-        let target = if same { 1.0 } else { 0.0 };
+        let target = if reequips(&mut self.off_shown, stack, false, false) { 0.0 } else { 1.0 };
         self.off_height += (target - self.off_height).clamp(-0.4, 0.4);
-        if same || self.off_height < 0.1 {
+        if self.off_height < 0.1 {
             self.off_shown = stack;
         }
     }
 
-    /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。
-    pub fn tick(&mut self, p: &Player, stack: Option<sim::item::Stack>) {
+    /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。`slot` = 选着快捷栏第几格。
+    pub fn tick(&mut self, p: &Player, slot: usize, stack: Option<sim::item::Stack>) {
         let held = stack.map(|s| s.id);
         // LocalPlayer.aiStep：视角滞后
         self.x_bob_o = self.x_bob;
@@ -155,13 +176,13 @@ impl Hands {
         // FirstPersonHandsAndItems.tick
         self.height_o = self.height;
         let swap = ((self.swap_ticker as f32 + 1.0) / 5.0).clamp(0.0, 1.0);
-        let target = if self.shown != held { 0.0 } else { swap * swap * swap };
+        // `ClientHooks.shouldCauseReequipAnimation` 的 slotChanged 只在换格的那一刻是真
+        let turned = std::mem::replace(&mut self.slot, slot) != slot;
+        let dips = reequips(&mut self.shown_stack, stack, turned, self.shown_slot != slot);
+        let target = if dips { 0.0 } else { swap * swap * swap };
         self.height += (target - self.height).clamp(-0.4, 0.4);
-        if self.height < 0.1 {
-            self.shown = held;
-        }
-        if self.shown == held {
-            self.shown_stack = stack;
+        if self.shown_stack == stack || self.height < 0.1 {
+            (self.shown, self.shown_stack, self.shown_slot) = (held, stack, slot);
         }
     }
 

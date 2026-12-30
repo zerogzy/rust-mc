@@ -184,7 +184,7 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
             && let Some(s) = store.slots[i].filter(|s| s.durability() > 0)
             && let n @ 1.. = if real { sim::item::damage_per_block(&s, world) } else { 1 }
         {
-            store.slots[i] = s.wear(n);
+            store.slots[i] = e.lv.wear(s, n);
             *broke_tool |= store.slots[i].is_none();
         }
     }

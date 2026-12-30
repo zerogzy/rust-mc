@@ -31,17 +31,25 @@ pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::commands::{Done, EntityId, Hit, Trigger};
+use crate::damage_type::By;
+use crate::attribute::ATTACK_KNOCKBACK;
+use crate::enchantment::{Being, Enchantments, Target, Value};
+use crate::enchantment_ground::Did;
+use crate::enchantment_helper::{self, After, Held, Owner, Source};
+use crate::ids::Ids;
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
 pub use ai::{pack_difference, unpack_difference};
 pub(crate) use arrow::in_water;
-pub use arrow::{Arrow, Pickup};
+pub use arrow::{Arrow, Dart, Pickup};
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
 pub use kind::{Kind, Spec};
 pub use leash::Tie;
+use monster::EquipmentSlot;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 pub use touch::Used;
 use world::BlockId;
 use world::blocks::reg;
@@ -601,7 +609,9 @@ pub struct Out {
     pub blocks: Vec<([i32; 3], BlockId)>,
     /// 打了玩家：(谁打的, 伤害, 从哪打来的, 打了哪个玩家)。
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
-    /// 上面第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
+    /// `hits` 里第几条是哪一只打的（实体编号）；不是近身打的没有。
+    pub hit_by: Vec<(usize, u32)>,
+    /// `hits` 里第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// `hits` 里第几条打伤了，才放的声音。
     pub hit_sounds: Vec<(usize, Event)>,
@@ -609,8 +619,12 @@ pub struct Out {
     pub shot: Vec<(Cause, f32, DVec3, u32)>,
     /// `shot` 里第几条打伤了，就给那个玩家加这个效果（`Arrow.doPostHurtEffects`）。
     pub shot_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
-    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 谁射的)。
-    pub duel: Vec<(f32, DVec3, u32, u32)>,
+    /// `shot` 里第几条是哪支箭；荆棘反伤这类没有。
+    pub shot_by: Vec<(usize, Dart)>,
+    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 箭)。
+    pub duel: Vec<(f32, DVec3, u32, Dart)>,
+    /// 玩家的箭射中以后落回他自己身上的事（荆棘）：(哪个玩家, 什么事, 附魔的主人)。
+    pub back: Vec<(u32, After, Owner)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
     pub ignite: Vec<(u32, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。
@@ -626,6 +640,12 @@ pub struct Out {
 }
 
 impl Out {
+    /// 第 `by` 只（种类 `kind`，站在 `from`）近身打了玩家 `who`。
+    pub fn hit(&mut self, kind: Kind, by: u32, damage: f32, from: DVec3, who: u32) {
+        self.hit_by.push((self.hits.len(), by));
+        self.hits.push((kind, damage, from, who));
+    }
+
     pub(crate) fn note(&mut self, t: Trigger, who: &[u32], hit: Option<Hit>) {
         self.done.push((t, Done { who: who.iter().map(|&id| EntityId::Mob(id)).collect(), hit, ..Done::default() }));
     }
@@ -716,8 +736,8 @@ impl Grid {
 pub struct Mobs {
     pub list: Vec<Mob>,
     pub shots: Vec<Shot>,
-    next_shot: u32,
-    next_id: u32,
+    shot_ids: Ids,
+    ids: Ids,
     rng: u64,
     tick: u64,
     grid: Grid,
@@ -744,11 +764,15 @@ pub struct Mobs {
     pub out: Out,
     /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForMobs,
+    /// 登记了的附魔（`Level::brief_mobs` 每刻抄来）。
+    pub enchantments: Arc<Enchantments>,
     /// 世界的游戏刻（`Level::brief_mobs` 每刻抄来）。
     pub game_time: i64,
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
     pub border: crate::border::Bounds,
     pub forceloads: std::collections::BTreeSet<(i32, i32)>,
+    /// 在哪个维度，事件上下文用（同上，每刻抄来；默认主世界）。
+    pub dimension: world::Identifier,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
@@ -784,8 +808,8 @@ impl Mobs {
         Self {
             list: Vec::new(),
             shots: Vec::new(),
-            next_shot: 1,
-            next_id: 1,
+            shot_ids: Ids::default(),
+            ids: Ids::default(),
             rng: seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1,
             tick: 0,
             grid: Grid::default(),
@@ -804,6 +828,8 @@ impl Mobs {
             world: Default::default(),
             game_time: 0,
             border: Default::default(),
+            dimension: world::dimension::overworld(),
+            enchantments: Arc::default(),
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
@@ -852,7 +878,7 @@ impl Mobs {
     /// 玩家用刷怪蛋放一只：先触发生物生成事件（原因是刷怪蛋），被取消返回 None（client 不扣刷怪蛋）。
     /// 放出来的不会消失，怪物照样会（原版不调 `setPersistenceRequired`）。cold = 雪地里。
     pub fn spawn_egg(&mut self, v: &dyn View, env: &Env, who: &crate::hooks::Actor, kind: Kind, pos: DVec3, cold: bool) -> Option<u32> {
-        self.hs.world = world_of(env);
+        self.hs.world = world_of(env, self.dimension);
         let mut ev = crate::hooks::MobSpawn { kind, pos, baby: false, why: crate::hooks::Why::Egg, health: kind.spec().hp, keep: !goes_away(kind), near: Some(who.who()), cancel: false };
         self.fire::<crate::hooks::MobSpawn>(v, &mut ev, true);
         if ev.cancel {
@@ -897,11 +923,21 @@ impl Mobs {
         self.out.events.extend(cmds.into_iter().map(Event::Cmd));
     }
 
+    /// 在哪个维度。事件上下文里的也马上换：没有玩家的世界不走 `tick_all` 里抄时间、天气的那一步，生物照样会受伤。
+    pub(crate) fn set_dimension(&mut self, dimension: world::Identifier) {
+        (self.dimension, self.hs.world.dimension) = (dimension, dimension);
+    }
+
+    /// 生物、投射物和 `other` 里的不重号。放东西进来之前调。
+    pub fn share_ids(&mut self, other: &Mobs) {
+        (self.ids, self.shot_ids) = (other.ids.share(), other.shot_ids.share());
+    }
+
     /// 从存档放回来。
     pub fn restore(&mut self, list: Vec<Mob>) {
         self.skip = true;
-        // 存的时候 Tie::Mob 写的是第几只
-        let base = self.next_id;
+        // 存的时候 Tie::Mob 写的是第几只。世界一个接一个读，这一批的编号是连着的
+        let base = self.ids.last() + 1;
         for mut m in list {
             if let Some(Tie::Mob(k)) = &mut m.leash {
                 *k += base;
@@ -934,8 +970,8 @@ impl Mobs {
     }
 
     pub(crate) fn add(&mut self, mut m: Mob) -> u32 {
-        m.id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.next();
+        m.id = id;
         m.enter_world();
         if m.health <= 0.0 {
             m.health = m.max_hp();
@@ -945,17 +981,17 @@ impl Mobs {
         m.egg = self.between(6000, 12000) as u16;
         m.full = self.n(6000) as u16;
         self.list.push(m);
-        self.next_id - 1
+        id
     }
 
     /// 原样放进一只（ServerLevel.addFreshEntity，`Cmd::AddMob` 用，mod-interaction-events D11）：只换一个新编号，
     /// 别的数据（计时、朝向）照给的，不动随机数。返回新编号。
     pub(crate) fn add_fresh(&mut self, mut m: Mob) -> u32 {
-        m.id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.next();
+        m.id = id;
         m.enter_world();
         self.list.push(m);
-        self.next_id - 1
+        id
     }
 
     /// 放一只。cold = 雪地里（皮毛不一样）。
@@ -1021,10 +1057,20 @@ impl Mobs {
         self.hurt_from(v, i, damage, cause, by, from, knock)
     }
 
+    /// `LivingEntity.isInvulnerableTo`：加上身上的附魔挡掉的。
+    fn invulnerable(&mut self, i: usize, cause: Cause) -> bool {
+        if self.list[i].is_invulnerable_to(cause) {
+            return true;
+        }
+        let worn = self.worn(&self.list[i]);
+        !worn.is_empty() && enchantment_helper::immune(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f())
+    }
+
     /// 同 [`Self::hurt`]，写明伤害的原因（mod-entity-ai design.md D9）。`by` 那只正拿出来单独算的时候必须用这个。
     #[allow(clippy::too_many_arguments)]
     pub fn hurt_from(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
-        if !self.list[i].alive() || damage <= 0.0 || self.list[i].is_invulnerable_to(cause) {
+        let damage = crate::hooks::damage::sane(damage);
+        if !self.list[i].alive() || damage <= 0.0 || self.invulnerable(i, cause) {
             return false;
         }
         if let Some(f) = self.list[i].kind.struck() {
@@ -1057,6 +1103,11 @@ impl Mobs {
         if !cause.bypasses_resistance() {
             damage = m.resist(damage);
         }
+        let worn = self.worn(&self.list[i]);
+        if !worn.is_empty() {
+            damage = enchantment_helper::after_protection(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f(), damage);
+        }
+        let m = &self.list[i];
         if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
             return false;
         }
@@ -1146,6 +1197,137 @@ impl Mobs {
         }
         let pitch = self.pitch(baby) * tone;
         self.out.cry(pos, voice.hurt, voice.volume, pitch);
+    }
+
+    /// 装备上起作用的附魔。
+    pub fn worn(&self, m: &Mob) -> Vec<Held> {
+        m.equipped().map_or_else(Vec::new, |g| enchantment_helper::worn(g, &self.enchantments))
+    }
+
+    /// 主手那件上的附魔；`matching` = 只要在主手起作用的。
+    pub fn weapon(&self, m: &Mob, matching: bool) -> Vec<Held> {
+        let Some(s) = m.equipped().and_then(|g| g[0].as_ref()) else { return Vec::new() };
+        let of = if matching { enchantment_helper::in_slot } else { enchantment_helper::on_item };
+        of(s, &self.enchantments, EquipmentSlot::MainHand)
+    }
+
+    /// 受伤自带的一下之外再推一下，见 [`Mob::pushed`]。
+    pub fn push_back(&mut self, i: usize, power: f64, dir: DVec3, grounded: bool) {
+        self.list[i].pushed(power, dir, grounded);
+    }
+
+    /// 附魔打中以后的事落在 `id` 那只身上；`owner` 是附魔的主人。
+    pub fn suffer(&mut self, v: &dyn View, id: u32, after: &After, owner: &Owner) {
+        let Some(i) = self.find(id) else { return };
+        match *after {
+            After::Hurt { damage, ty } => {
+                let (cause, from) = owner.cause(ty);
+                self.hurt_from(v, i, damage, cause, owner.id, from, 0.4);
+            }
+            After::Give(e) => self.give_effect(v, id, e),
+            _ => {
+                let (all, mut seed) = (self.enchantments.clone(), self.u64());
+                self.list[i].mark(after, &all, &mut || crate::level::roll_float(&mut seed));
+            }
+        }
+    }
+
+    /// 同 [`Self::suffer`]，那一只正拿出来单独算。
+    fn suffer_held(&mut self, v: &dyn View, m: &mut Mob, after: &After, owner: &Owner) {
+        match *after {
+            After::Hurt { damage, ty } => {
+                let ((cause, from), health, grounded) = (owner.cause(ty), m.health, m.on_ground);
+                self.wound(v, m, cause, damage);
+                if m.health < health {
+                    m.remember_hurt(cause, owner.id);
+                    (m.attacker, m.attacked) = (owner.id, 100);
+                    if let Some(from) = from {
+                        m.pushed(0.4, m.pos - from, grounded);
+                    }
+                }
+            }
+            After::Give(e) => self.add_effect(v, m, e),
+            _ => {
+                let (all, mut seed) = (self.enchantments.clone(), self.u64());
+                m.mark(after, &all, &mut || crate::level::roll_float(&mut seed));
+            }
+        }
+    }
+
+    /// 装备上踩方块、每刻的附魔（[`crate::enchantment_ground`]）。
+    fn ground_part(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        let Some(e) = m.ext.as_mut() else { return };
+        if e.ground.idle() && e.gear.iter().all(Option::is_none) {
+            return e.ground.stay(m.pos, m.on_ground);
+        }
+        let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
+        let gear = e.gear;
+        let mut this = Being::mob(m);
+        if !held.is_empty() {
+            (this.riding, this.below) = (m.ride.is_some() || m.on != 0, Some(w.0.block((m.pos - DVec3::Y * 0.500_001).floor().as_ivec3())));
+        }
+        let did = ground.step(&gear, &held, m.alive(), m.pos, m.on_ground, this, &mut || self.f());
+        let e = m.ext_mut();
+        (e.ground, e.held) = (ground, held);
+        let me = Owner { by: By::Mob(m.kind), id: m.id, pos: m.pos };
+        for d in did {
+            match d {
+                Did::Add(a, x) => m.add_modifier(a, x, false),
+                Did::Remove(a, id) => _ = m.remove_modifier(a, id),
+                Did::Disk(d, level) => {
+                    let at = m.pos;
+                    self.out.edits.push(Box::new(move |e| d.apply(level, e, at)));
+                }
+                Did::Sound(name, volume, pitch) => self.out.events.push(Event::Sound { pos: m.pos, name, volume, pitch }),
+                Did::Sparks(s) => {
+                    let cmd = s.cmd(m.pos, [m.width(), m.height()], m.vel, &mut || self.f());
+                    self.out.events.push(Event::Particles(cmd));
+                }
+                Did::After(after) => self.suffer_held(w.0, m, &after, &me),
+            }
+        }
+    }
+
+    /// [`Self::attack_knockback`] 有没有可能不是 0。
+    pub fn pushes_more(&self, m: &Mob) -> bool {
+        m.modified(ATTACK_KNOCKBACK) || !self.weapon(m, false).is_empty()
+    }
+
+    /// `LivingEntity.getKnockback`：`m` 手里的击退、`attack_knockback` 属性多推多少。
+    pub fn attack_knockback(&mut self, m: &Mob, this: Being) -> f64 {
+        let own = if m.modified(ATTACK_KNOCKBACK) { m.attribute_value(ATTACK_KNOCKBACK) as f32 } else { 0.0 };
+        let weapon = self.weapon(m, false);
+        if weapon.is_empty() {
+            return own as f64 / 2.0;
+        }
+        let src = Source::melee(Cause::Mob(m.kind), Being::mob(m));
+        enchantment_helper::change(&weapon, Value::Knockback, this, &src, &mut || self.f(), own) as f64 / 2.0
+    }
+
+    /// `m` 打伤了第 `j` 只，照它朝的方向多推一下（`causeExtraKnockback`）；`grounded` = 挨打之前在不在地上。
+    pub(crate) fn extra_push(&mut self, m: &mut Mob, j: usize, grounded: bool) {
+        let power = self.attack_knockback(m, Being::mob(&self.list[j]));
+        if power > 0.0 {
+            self.list[j].pushed(power, m.facing(), grounded);
+            m.recoil();
+        }
+    }
+
+    /// 正拿出来单独算的 `m` 打伤了第 `j` 只以后（`Mob.doHurtTarget` 的后一半）。
+    pub(crate) fn after_bite(&mut self, v: &dyn View, m: &mut Mob, j: usize) {
+        let (worn, weapon) = (self.worn(&self.list[j]), self.weapon(m, true));
+        if worn.is_empty() && weapon.is_empty() {
+            return;
+        }
+        let (o, src) = (&self.list[j], Source::melee(Cause::Mob(m.kind), Being::mob(m)));
+        let (this, id) = (Being::mob(o), o.id);
+        let owner = |m: &Mob| Owner { by: By::Mob(m.kind), id: m.id, pos: m.pos };
+        let (hurt, biter) = (owner(o), owner(m));
+        for f in enchantment_helper::post_attack(&worn, &weapon, this, &src, &mut || self.f()) {
+            let owner = if f.owner == Target::Victim { hurt } else { biter };
+            let on_victim = if matches!(f.after, After::Wear(..)) { f.owner == Target::Victim } else { f.who == Target::Victim };
+            if on_victim { self.suffer(v, id, &f.after, &owner) } else { self.suffer_held(v, m, &f.after, &owner) }
+        }
     }
 
     /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧。
@@ -1309,8 +1491,7 @@ impl Mobs {
 
     /// `kind`、`hatch` 见 [`Shot`]。
     fn launch(&mut self, pos: DVec3, vel: DVec3, item: BlockId, kind: Kind, hatch: bool) {
-        self.shots.push(Shot { id: self.next_shot, pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
-        self.next_shot += 1;
+        self.shots.push(Shot { id: self.shot_ids.next(), pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
     }
 
     /// 扔一个蛋（`Spec::egg` 是它的那一种的；装着农夫琐事2 时鸡蛋只有摆在干草块上才孵得出来，见 tick_shots）。
@@ -1384,7 +1565,7 @@ impl Mobs {
         self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
         let Some(world) = players.first() else { return self.skip_tick() };
-        self.hs.world = world_of(world);
+        self.hs.world = world_of(world, self.dimension);
         if self.freeze {
             return self.skip_tick();
         }
@@ -1495,6 +1676,8 @@ impl Mobs {
             m.old = from;
         }
         m.still = false;
+        m.gear_attributes(&self.enchantments);
+        self.ground_part(w, m);
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);
         m.glow = m.glow.saturating_sub(1);
@@ -1636,7 +1819,12 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+        let damage = crate::hooks::damage::sane(damage);
         if damage <= 0.0 || !m.alive() || m.is_invulnerable_to(cause) {
+            return;
+        }
+        let worn = self.worn(m);
+        if !worn.is_empty() && enchantment_helper::immune(&worn, Being::mob(m), &Source::of(cause), &mut || self.f()) {
             return;
         }
         if let Some(f) = m.kind.struck() {
@@ -1653,6 +1841,8 @@ impl Mobs {
         let original = damage;
         let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
         let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
+        let worn = self.worn(m);
+        let damage = enchantment_helper::after_protection(&worn, Being::mob(m), &Source::of(cause), &mut || self.f(), damage);
         if damage <= 0.0 || m.invul > 10 {
             return;
         }
@@ -2204,8 +2394,8 @@ fn who_of(env: &Env) -> crate::hooks::Who {
     crate::hooks::Who { pos: env.pos, held: env.held, off: env.off, worn: env.worn }
 }
 
-fn world_of(env: &Env) -> crate::hooks::World {
-    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time }
+fn world_of(env: &Env, dimension: world::Identifier) -> crate::hooks::World {
+    crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time, dimension }
 }
 
 /// 面前是不是树干。

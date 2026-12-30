@@ -8,9 +8,13 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// 引擎看的标签（不带 `minecraft:`）。
-pub const TAGS: [&str; 10] = [
+pub const TAGS: [&str; 15] = [
+    "burn_from_stepping",
     "bypasses_armor",
+    "damages_helmet",
     "bypasses_cooldown",
+    "bypasses_effects",
+    "bypasses_enchantments",
     "bypasses_invulnerability",
     "bypasses_resistance",
     "is_drowning",
@@ -18,6 +22,7 @@ pub const TAGS: [&str; 10] = [
     "is_fall",
     "is_fire",
     "is_freezing",
+    "is_projectile",
     "no_knockback",
 ];
 
@@ -168,7 +173,12 @@ impl Cause {
 
     /// 抗性提升减不了。
     pub fn bypasses_resistance(self) -> bool {
-        self == Cause::Void || self.tagged("bypasses_resistance")
+        matches!(self, Cause::Void | Cause::Starve) || self.tagged("bypasses_resistance") || self.tagged("bypasses_effects")
+    }
+
+    /// 附魔的保护减不了：饿的、监守者的声波（标签 `bypasses_effects`、`bypasses_enchantments`）。
+    pub fn bypasses_enchantments(self) -> bool {
+        self == Cause::Starve || self.tagged("bypasses_effects") || self.tagged("bypasses_enchantments")
     }
 
     /// 不看受伤冷却。

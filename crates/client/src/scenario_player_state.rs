@@ -112,6 +112,8 @@ fn 影子开始飞() {
 fn 进来时的模式() {
     let mut r = Remote::new();
     let overworld = Identifier::parse("minecraft:overworld").unwrap();
+    let mut lv = sim::level::Level::new(1);
+    lv.flat = true;
     let login = ClientboundLogin {
         player_id: 0,
         hardcore: false,
@@ -122,7 +124,7 @@ fn 进来时的模式() {
         reduced_debug_info: false,
         show_death_screen: true,
         do_limited_crafting: false,
-        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator), true),
+        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator), &lv),
         online_mode: false,
         enforces_secure_chat: false,
     };
@@ -133,7 +135,8 @@ fn 进来时的模式() {
     assert_eq!(r.shadow.player.mode, GameMode::Spectator);
     // 天空和雾要用的「是不是超平坦」：进来时说的，重生时再说一遍（`ClientPacketListener.{handleLogin,handleRespawn}`）
     assert_eq!(r.replica.flat(), Some(true));
-    let again = ClientboundRespawn { common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Survival), false), data_to_keep: 0 };
+    lv.flat = false;
+    let again = ClientboundRespawn { common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Survival), &lv), data_to_keep: 0 };
     r.local.server.players[0].connection.send(again).unwrap();
     crate::replica::deliver(&mut r.local.connection, &mut r.replica);
     assert_eq!(r.replica.flat(), Some(false));
