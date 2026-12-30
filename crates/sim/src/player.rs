@@ -249,6 +249,9 @@ pub struct Player {
     pub pushed: DVec3,
     /// 最近一次打飞时的 `pushed`：之前推的已经在 `knock` 里了，不再另外告诉他。
     pub knock_pushed: DVec3,
+    /// 位置由客户端报来的：最近报的那一步走了多少（`ServerPlayer.lastKnownClientMovement`）。网络一抖，服务端一刻里会收到
+    /// 两步或者一步没有，不能拿 `old_pos` 算。None = 不是报来的。
+    pub reported: Option<DVec3>,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -369,6 +372,7 @@ impl Player {
             knock: DVec3::ZERO,
             pushed: DVec3::ZERO,
             knock_pushed: DVec3::ZERO,
+            reported: None,
         }
     }
 
@@ -384,9 +388,9 @@ impl Player {
         self.pushed += v;
     }
 
-    /// 上一刻真的走了多少（`Entity.getKnownMovement`）：扔东西时加在扔出去的速度上。`delta` 在服务端不算数。
+    /// 他一刻走多少（`Entity.getKnownMovement`）：扔东西时加在扔出去的速度上。`delta` 在服务端不算数。
     pub fn known_movement(&self) -> DVec3 {
-        self.pos - self.old_pos
+        self.reported.unwrap_or(self.pos - self.old_pos)
     }
 
     pub fn may_fly(&self) -> bool {
@@ -665,7 +669,7 @@ impl Player {
                 for x in lo.x..=hi.x {
                     let id = w.block(x, y, z);
                     out = match reg().block(id).name {
-                        "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
+                        "cobweb" => Some(crate::effect::behaviours(&self.vitals).find_map(|b| b.cobweb_speed()).unwrap_or(DVec3::new(0.25, 0.05, 0.25))),
                         "sweet_berry_bush" => Some(DVec3::new(0.8, 0.75, 0.8)),
                         "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
                         _ if crate::behavior::any() => crate::behavior::of_state(id).and_then(|b| b.stuck_multiplier(id)).or(out),

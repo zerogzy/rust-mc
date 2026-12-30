@@ -216,6 +216,13 @@ impl Mob {
         (e.brain, e.tick_count, e.no_action, e.last_hurt_by, e.last_damage, e.look) = (None, 0, 0, None, None, None);
     }
 
+    /// 还没进世界的一只，这个种类自己的数据已经是初值（`EntityType.create`）；给 [`crate::hooks::Cmd::AddMob`] 用。
+    pub fn create(kind: super::Kind) -> Self {
+        let mut m = Self { kind, ..Self::default() };
+        m.init_fields();
+        m
+    }
+
     fn init_fields(&mut self) {
         let Some(class) = types::get(self.kind).map(|t| &t.builder.class) else { return };
         let e = self.ext_mut();

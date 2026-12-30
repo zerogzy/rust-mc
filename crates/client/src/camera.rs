@@ -633,6 +633,8 @@ impl Controller {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         fx.show(self.replica.effects.take(), eye);
+        self.game.lv.clouds.iter().for_each(|c| fx.world.cloud(c, eye));
+        self.game.lv.thrown.iter().filter(|t| t.in_water(&*w)).for_each(|t| fx.world.thrown_bubbles(t, eye));
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         let seen = &self.replica.block_entities;

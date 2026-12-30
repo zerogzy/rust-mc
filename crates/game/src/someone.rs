@@ -300,6 +300,7 @@ impl Game {
     /// 走一个人，把他的东西交回来（存档用）。0 号位的走了，下一个人坐过来；一个都不剩就空着。
     pub fn leave(&mut self, id: u32) -> Option<Someone> {
         self.mobs.forget(id);
+        self.lv.forget(id);
         if let Some(r) = self.lv.hooks.riders() {
             r.left(id);
         }

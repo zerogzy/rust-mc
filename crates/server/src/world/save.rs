@@ -22,6 +22,7 @@ use ::game::Drops;
 use ::game::inventory::{Inventory, Slot, Stack};
 use glam::IVec3;
 use serde::{Deserialize, Serialize};
+use sim::cloud::Cloud;
 use sim::gamerules::Difficulty;
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::mob::monster::EquipmentSlot;
@@ -225,6 +226,60 @@ pub struct Drop {
     pickup_delay: u32,
 }
 
+/// 一朵药水云。除了药水（存那一瓶）都照 `AreaEffectCloud.addAdditionalSaveData` 的键。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "PascalCase")]
+struct CloudData {
+    pos: [f64; 3],
+    item: Item,
+    age: i32,
+    duration: i32,
+    wait_time: i32,
+    reapplication_delay: i32,
+    duration_on_use: i32,
+    radius_on_use: f32,
+    radius_per_tick: f32,
+    radius: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<UuidText>,
+}
+
+impl CloudData {
+    fn of(c: &Cloud) -> Option<Self> {
+        Some(Self {
+            pos: c.pos.to_array(),
+            item: pack(Some(c.item))?,
+            age: c.age,
+            duration: c.duration,
+            wait_time: c.wait_time,
+            reapplication_delay: c.reapplication_delay,
+            duration_on_use: c.duration_on_use,
+            radius_on_use: c.radius_on_use,
+            radius_per_tick: c.radius_per_tick,
+            radius: c.radius,
+            owner: c.owner.map(Into::into),
+        })
+    }
+
+    fn load(&self) -> Option<Cloud> {
+        let item = unpack(&Some(self.item.clone()))?;
+        let ticks = |n: i32| n.clamp(-sim::cloud::MAX_TICKS, sim::cloud::MAX_TICKS);
+        Some(Cloud {
+            // 刻数会往上加，写坏的大数不让它溢出
+            age: ticks(self.age),
+            duration: ticks(self.duration),
+            wait_time: ticks(self.wait_time),
+            reapplication_delay: ticks(self.reapplication_delay),
+            duration_on_use: ticks(self.duration_on_use),
+            radius_on_use: self.radius_on_use,
+            radius_per_tick: self.radius_per_tick,
+            radius: self.radius.clamp(0.0, 32.0),
+            owner: self.owner.map(Into::into),
+            ..Cloud::lingering(self.pos.into(), item, 0)
+        })
+    }
+}
+
 /// 世界里自己会动的东西：箱子里装的、告示牌、等着的红石、下落的沙子……
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -251,6 +306,8 @@ pub struct LevelData {
     /// 点着的是不是火药桶（和 tnt 一一对应；旧档没有）。
     #[serde(default)]
     tnt_barrel: Vec<bool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    clouds: Vec<CloudData>,
     /// (位置, 方块, 方向, 推出, 活塞自己, 进度, 上一刻进度)
     moving: Vec<([i32; 3], String, usize, bool, bool, f32, f32)>,
     /// 重生点：床头、朝向。
@@ -430,6 +487,7 @@ impl LevelData {
             },
             tnt: lv.tnt.iter().map(|t| (t.pos.to_array(), t.vel.to_array(), t.fuse)).collect(),
             tnt_barrel: lv.tnt.iter().map(|t| t.barrel).collect(),
+            clouds: lv.clouds.iter().filter_map(CloudData::of).collect(),
             moving: lv.moving.iter().map(|(p, m)| (p.to_array(), world::name_of(m.id), m.dir, m.extending, m.source, m.progress, m.old)).collect(),
             spawn: spawn.map(|(p, y)| (p.to_array(), y)),
             weather: {
@@ -526,6 +584,8 @@ impl LevelData {
             let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
             lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0 });
         }
+        // 药水已经不存在的（卸了模组）不要
+        lv.clouds.extend(self.clouds.iter().filter_map(CloudData::load));
         for (p, id, dir, extending, source, progress, old) in &self.moving {
             if let Some(id) = block_named(id, "推动中的方块") {
                 lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old, born: 0, ticked: 0 });

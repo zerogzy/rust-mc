@@ -14,6 +14,7 @@ pub mod attribute;
 pub mod behavior;
 pub mod block_entity;
 pub mod border;
+pub mod cloud;
 pub mod collide;
 pub mod commands;
 pub(crate) mod crumble;
@@ -58,5 +59,6 @@ pub(crate) mod updates;
 pub mod uses;
 pub mod vitals;
 pub mod weather;
+pub mod wind;
 
 pub use collide::{Aabb, Blocks};

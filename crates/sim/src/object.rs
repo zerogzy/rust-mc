@@ -50,7 +50,7 @@ impl Level {
     pub fn name_objects(&mut self) {
         let keys = &mut self.objects;
         let fields = self.falling.iter_mut().map(|f| &mut f.key).chain(self.tnt.iter_mut().map(|t| &mut t.key));
-        let fields = fields.chain(self.thrown.iter_mut().map(|t| &mut t.key)).chain(self.stands.iter_mut().map(|s| &mut s.key));
+        let fields = fields.chain(self.thrown.iter_mut().map(|t| &mut t.key)).chain(self.stands.iter_mut().map(|s| &mut s.key)).chain(self.clouds.iter_mut().map(|c| &mut c.key));
         for key in fields.filter(|k| **k == 0) {
             *key = keys.next();
         }

@@ -703,6 +703,16 @@ impl Player {
         true
     }
 
+    /// 死了的身体被拿走：身上的效果交出去，只交一次；活着、没有效果是 None。
+    pub fn leave_body(&mut self, id: u32) -> Option<(crate::effect::Removed, Vec<(Effect, u8)>)> {
+        if self.alive() || self.vitals.effects.is_empty() {
+            return None;
+        }
+        let who = crate::effect::Removed { id, pos: self.pos, bbox: self.bbox(), player: true };
+        self.vitals.flags.clear();
+        Some((who, std::mem::take(&mut self.vitals.effects).into_iter().map(|e| (e.0, e.2)).collect()))
+    }
+
     pub(crate) fn die(&mut self, cause: Cause) {
         // CombatTracker：摔得高（> 5 格）时说从哪掉下来的
         let key = if cause != Cause::Fall || self.fall_distance <= 5.0 {
@@ -865,6 +875,14 @@ impl Player {
     pub fn flare(&mut self, view: &dyn View, damage: f32) {
         self.ignite(15);
         self.hurt_in(view, Cause::Flarestack, damage);
+    }
+
+    /// `Entity.extinguishFire`：烧着的出一声。
+    pub fn extinguish_fire(&mut self) {
+        if self.vitals.fire > 0 {
+            self.sound("entity.generic.extinguish_fire", 0.7, 1.6, 0.4);
+            self.vitals.fire = 0;
+        }
     }
 
     /// 点着：烧得更久才改。

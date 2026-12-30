@@ -891,6 +891,300 @@ fn others_see_effect_particles() {
     });
 }
 
+// thrown-potions / 碎裂看得见听得见 / 另一个客户端看见（粒子；测试里没有声音设备，声音看下一个测试收到的事件）
+#[test]
+fn others_see_a_splash_potion_break() {
+    use crate::scenario_player_attachments::Party;
+    installed(here!("others_see_a_splash_potion_break"), || {
+        assert_eq!(crate::drawopts::particles(), 0, "前提：粒子全部放");
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let bottle = filled("splash_potion", "healing");
+        let mut p = Party::new(&[m]);
+        p.enter("Alice", 0);
+        p.enter("Bob", 4);
+        p.there("Alice", |g| {
+            g.inv.items = [None; 36];
+            (g.inv.items[0], g.inv.selected) = (Some(bottle), 0);
+        });
+        p.wait("Alice 手里有了", |p| p.client("Alice").c.game.inv.selected_stack().is_some_and(|s| s.name() == "splash_potion"));
+        // 真的按一下右键，朝南平视，前面是空的
+        let me = p.client("Alice");
+        (me.c.game.player.y_rot, me.c.game.player.x_rot) = (0.0, 0.0);
+        me.c.act(crate::options::Act::Use, true);
+        p.run(1);
+        p.client("Alice").c.act(crate::options::Act::Use, false);
+        let mut at = None;
+        p.wait("飞起来了", |p| {
+            at = p.there("Alice", |g| g.lv.thrown.first().map(|t| t.pos));
+            at.is_some()
+        });
+        // (位置, 颜色 0..255)
+        let burst = |p: &mut Party| -> Vec<(DVec3, [f32; 3])> {
+            let fx = &p.client("Bob").fx.world.fx;
+            fx.iter().filter(|(id, _)| id.as_str() == "minecraft:instant_effect").map(|(_, x)| (x.pos, x.color.map(|c| c * 255.0))).collect()
+        };
+        p.wait("Bob 看见碎了", |p| {
+            at = p.there("Alice", |g| g.lv.thrown.first().map(|t| t.pos)).or(at);
+            !burst(p).is_empty()
+        });
+        assert!(p.there("Alice", |g| g.lv.thrown.is_empty() && g.inv.items[0].is_none()), "碎了，手里没了");
+        let (at, list) = (at.expect("飞过"), burst(&mut p));
+        assert_eq!(list.len(), 100, "LevelEventHandler.potionSplashParticles");
+        // 颜色 F82423，每个粒子整个乘一个 0.75～1 的亮度；存成整数，差不到 1
+        let bright: Vec<f32> = list.iter().map(|(_, c)| c[0] / 248.0).collect();
+        for ((pos, c), b) in list.iter().zip(&bright) {
+            assert!(pos.distance(at) < 8.0, "在碎的地方 {at} 旁边：{pos}");
+            assert!((0.747..=1.001).contains(b) && (c[1] - 36.0 * b).abs() <= 1.0 && (c[2] - 35.0 * b).abs() <= 1.0, "颜色 {c:?}");
+        }
+        let (min, max) = bright.iter().fold((1.0f32, 0.0f32), |(a, z), b| (a.min(*b), z.max(*b)));
+        assert!(max - min > 0.1, "每个的亮度各抽各的：{min}～{max}");
+    });
+}
+
+// area-effect-cloud / 云随存档和联机 / 存了再读
+#[test]
+fn clouds_come_back_the_same() {
+    installed(here!("clouds_come_back_the_same"), || {
+        use modapi::Cloud;
+        use server::world::save::LevelData;
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let at = DVec3::new(6.5, 64.0, 0.5);
+        let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative);
+        c.news();
+        let mut w = crate::testkit::Flat::default();
+        c.game.set_me(sim::commands::Me::new("甲", 7));
+        let id = c.game.id;
+        // 每个数都和默认的、和滞留药水的不一样，少存一个就看得出来
+        let made = Cloud { duration: 700, wait_time: 12, reapplication_delay: 33, duration_on_use: -7, radius_on_use: -0.4, radius_per_tick: -0.004, ..Cloud::lingering(at, filled("lingering_potion", "night_vision"), id) };
+        c.game.lv.clouds.push(made);
+        for _ in 0..100 {
+            c.game.tick(&mut w, &mut game::NoHost);
+        }
+        let [was] = &c.game.lv.clouds[..] else { panic!("应正好有一朵云") };
+        assert_eq!((was.age, was.owner), (100, Some([0, 0, 0, 7])), "前提：走了 100 刻，知道是谁的");
+        assert!((was.radius - (3.0 - 0.004 * 89.0)).abs() < 1e-3, "前提：缩了 89 次：{}", was.radius);
+        let was = was.clone();
+        let text = serde_json::to_string(&LevelData::capture(&c.game.lv, None)).unwrap();
+        assert!(text.contains("minecraft:night_vision"), "存的是写法：{text}");
+        let data: LevelData = serde_json::from_str(&text).unwrap();
+        c.game.lv.clouds.clear();
+        data.restore(&mut c.game.lv, &Default::default());
+        let same = |a: &Cloud| Cloud { by: 0, key: 0, uses: 0, victims: Vec::new(), ..a.clone() };
+        assert_eq!(c.game.lv.clouds.iter().map(same).collect::<Vec<_>>(), [same(&was)]);
+        // 接着走；他在场，还算他的
+        c.game.tick(&mut w, &mut game::NoHost);
+        let now = &c.game.lv.clouds[0];
+        assert_eq!((now.age, now.by), (101, id));
+        assert!((now.radius - (was.radius - 0.004)).abs() < 1e-5, "{} → {}", was.radius, now.radius);
+    });
+}
+
+// 审查测试（area-effect-cloud / 云随存档和联机）：存档里写坏的刻数加起来不溢出。不查溢出的编译（release）里会绕成负数，
+// 所以看的是云还照不照道理走
+#[test]
+fn absurd_cloud_ticks_do_not_overflow() {
+    installed(here!("absurd_cloud_ticks_do_not_overflow"), || {
+        use modapi::Cloud;
+        use server::world::save::LevelData;
+        server::world::save::install_codecs(&crate::hooks::shared());
+        const MAX: i32 = i32::MAX;
+        // (改哪几个数, 30 刻以后还在不在, 被站在里面的玩家用了几次)
+        let table: [(&[(&str, i32)], bool, std::ops::RangeInclusive<u32>); 5] = [
+            (&[("Age", MAX), ("Duration", MAX), ("WaitTime", MAX), ("ReapplicationDelay", MAX), ("DurationOnUse", MAX)], true, 1..=1),
+            (&[("Age", MAX), ("Duration", -1)], true, 1..=2),
+            (&[("ReapplicationDelay", MAX)], true, 1..=1),
+            (&[("DurationOnUse", MAX)], true, 2..=2),
+            // 早就过了期限
+            (&[("Age", MAX), ("WaitTime", i32::MIN)], false, 0..=0),
+        ];
+        for (numbers, stays, uses) in table {
+            let at = DVec3::new(0.5, 64.0, 0.5);
+            let mut c = crate::camera::Controller::new(at, sim::player::GameMode::Creative);
+            c.news();
+            let mut w = crate::testkit::Flat::default();
+            c.game.lv.clouds.push(Cloud::lingering(at, filled("lingering_potion", "night_vision"), 0));
+            let mut v = serde_json::to_value(LevelData::capture(&c.game.lv, None)).unwrap();
+            for &(key, n) in numbers {
+                let slot = &mut v["clouds"][0][key];
+                assert!(slot.is_i64(), "前提：存档里有 {key}");
+                *slot = n.into();
+            }
+            let data: LevelData = serde_json::from_str(&v.to_string()).unwrap();
+            c.game.lv.clouds.clear();
+            data.restore(&mut c.game.lv, &Default::default());
+            assert_eq!(c.game.lv.clouds.len(), 1, "前提：读回来了");
+            for _ in 0..30 {
+                c.game.tick(&mut w, &mut game::NoHost);
+            }
+            assert_eq!(c.game.lv.clouds.len(), stays as usize, "{numbers:?}：还在不在");
+            if let [cloud] = &c.game.lv.clouds[..] {
+                assert!(!cloud.waiting() && uses.contains(&cloud.uses), "{numbers:?}：{cloud:?}");
+            }
+        }
+    });
+}
+
+// area-effect-cloud / 云随存档和联机 / 另一个客户端看到
+#[test]
+fn others_see_the_cloud_shrink() {
+    use crate::scenario_player_attachments::Party;
+    installed(here!("others_see_the_cloud_shrink"), || {
+        assert_eq!(crate::drawopts::particles(), 0, "前提：粒子全部放");
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let mut p = Party::new(&[m]);
+        p.enter("Alice", 0);
+        p.enter("Bob", 12);
+        let at = p.there("Alice", |g| {
+            let at = g.player.pos + DVec3::X * 6.0;
+            g.lv.throw_item(at + DVec3::Y * 0.5, DVec3::NEG_Y, filled("lingering_potion", "night_vision"), 0.05, g.id);
+            at
+        });
+        let mine = |p: &mut Party| p.client("Bob").c.game.lv.clouds.first().map(|c| (c.radius, c.color(), c.pos));
+        let theirs = |p: &mut Party| p.there("Alice", |g| g.lv.clouds.first().map(|c| (c.radius, c.uses)));
+        // Bob 那边云的范围里的药水粒子：(几刻大, 位置, 颜色)
+        let puffs = |p: &mut Party| -> Vec<(i32, DVec3, [f32; 3])> {
+            let fx = &p.client("Bob").fx.world.fx;
+            fx.iter().filter(|(id, x)| id.as_str() == "minecraft:entity_effect" && x.pos.distance(at) < 4.0).map(|(_, x)| (x.age, x.pos, x.color)).collect()
+        };
+        p.wait("Bob 看见云", |p| mine(p).is_some());
+        let mut old = theirs(&mut p).expect("服务端有云");
+        // 被用掉以前的半径、过了几刻；Bob 上一刻看到的半径；刚冒的粒子是几刻大
+        let (mut used, mut seen, mut born) = (None::<(f32, u32)>, mine(&mut p).unwrap().0, None);
+        let (mut ticks, mut checked, mut out) = (0, 0, false);
+        loop {
+            // 踩进去，被用掉一次就出来
+            if ticks == 60 {
+                p.server.execute_console("tp Bob 6.5 -60 0.5");
+            } else if old.1 == 1 && !out {
+                p.server.execute_console("tp Bob 12.5 -60 0.5");
+                out = true;
+            }
+            p.run(1);
+            ticks += 1;
+            assert!(ticks < 700, "一直不散：{old:?}");
+            let Some(real) = theirs(&mut p) else { break };
+            used = if real.1 != old.1 { Some((old.0, 0)) } else { used.map(|(r, n)| (r, n + 1)) };
+            old = real;
+            let Some((radius, color, pos)) = mine(&mut p) else {
+                assert!(real.0 < 0.55, "第 {ticks} 刻：服务端还有 {}，Bob 那边没了", real.0);
+                continue;
+            };
+            assert_eq!(color & 0xFF_FFFF, 0xC2_FF66);
+            assert!(pos.distance(at) < 0.1, "{pos}");
+            // 被用掉的消息在路上的那几刻，Bob 看到的还是用掉以前的
+            let late = used.is_some_and(|(r, n)| n <= 10 && (r - radius).abs() <= 0.05);
+            assert!((real.0 - radius).abs() <= 0.05 || late, "第 {ticks} 刻：Bob 看到 {radius}，服务端是 {}", real.0);
+            // 等完以后每刻冒 ⌈πr²⌉ 个，在圈里，是药水的颜色；Bob 站在里面时他身上冒的分不开，不看
+            let away = p.client("Bob").c.game.player.pos.distance(at) > 5.0;
+            if radius < 2.9 && away && old.1 <= 1 {
+                let list = puffs(&mut p);
+                let youngest = list.iter().map(|x| x.0).min().expect("冒着粒子");
+                assert_eq!(*born.get_or_insert(youngest), youngest, "第 {ticks} 刻没冒");
+                let fresh: Vec<_> = list.iter().filter(|x| x.0 == youngest).collect();
+                let count = |r: f32| (std::f32::consts::PI * r * r).ceil() as usize;
+                assert!(fresh.len() == count(radius) || fresh.len() == count(seen), "第 {ticks} 刻半径 {radius}，冒了 {} 个", fresh.len());
+                for (_, x, c) in fresh {
+                    assert!((*x - at).with_y(0.0).length() < seen.max(radius) as f64 + 0.1 && (x.y - at.y).abs() < 0.3, "应在圈里：{x}");
+                    let want = [0xC2, 0xFF, 0x66].map(|c| c as f32 / 255.0);
+                    assert!(c.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-2), "颜色 {c:?}");
+                }
+                checked += 1;
+            }
+            seen = radius;
+        }
+        assert!(ticks >= 200 && checked >= 200, "前提：看了 {ticks} 刻，粒子数了 {checked} 刻");
+        assert_eq!(old.1, 1, "前提：被用掉过一次");
+        p.wait("云没了，粒子散完", |p| mine(p).is_none() && puffs(p).is_empty());
+        for _ in 0..20 {
+            p.run(1);
+            assert!(puffs(&mut p).is_empty(), "不再冒");
+        }
+    });
+}
+
+// thrown-potions / 碎裂看得见听得见 / 另一个客户端看见（收到的事件：2007 带颜色 F82423，1054 是碎瓶声）
+#[test]
+fn splash_events_reach_the_client() {
+    installed(here!("splash_events_reach_the_client"), || {
+        let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), sim::player::GameMode::Creative);
+        c.news();
+        let mut w = crate::testkit::Flat::default();
+        c.game.lv.throw_item(DVec3::new(6.5, 64.5, 0.5), DVec3::NEG_Y, filled("splash_potion", "healing"), 0.05, 0);
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            let mut t = c.game.tick(&mut w, &mut game::NoHost);
+            // 发出去、收回来，取客户端拿到的
+            let crate::camera::Controller { game, local, replica, .. } = &mut c;
+            local.ticked(game, &mut t, &w, replica);
+            got.extend(replica.effects.take());
+        }
+        assert!(c.game.lv.thrown.is_empty(), "前提：碎了");
+        let events: Vec<_> = got.iter().filter_map(|s| if let game::Show::LevelEvent { event, pos, data } = s { Some((*event, pos.floor().as_ivec3(), *data)) } else { None }).collect();
+        let cell = glam::IVec3::new(6, 64, 0);
+        assert_eq!(events, [(2007, cell, 0xF8_2423), (1054, cell, 0)]);
+    });
+}
+
+// mob-effect-behaviour / 死的时候起作用的效果 / 蓄风推开周围的（玩家的速度是原来的加上推力；design.md D9 的 `rmc:player_push`）
+#[test]
+fn a_burst_adds_to_a_runner() {
+    use crate::options::Act;
+    use crate::scenario_player_attachments::Party;
+    installed(here!("a_burst_adds_to_a_runner"), || {
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let mut p = Party::new(&[m]);
+        p.enter("Alice", 0);
+        let me = p.client("Alice");
+        me.c.game.player.y_rot = 0.0;
+        me.c.act(Act::Forward, true);
+        me.c.act(Act::Sprint, true);
+        p.run(30);
+        let mut old = p.client("Alice").c.game.player.delta;
+        assert!(old.z > 0.1 && old.x.abs() < 1e-6, "前提：往南跑稳了：{old}");
+        let before = p.there("Alice", |g| {
+            // 20 刻以后她大约跑到 5.6 格外，牛在那里的西边
+            let at = g.player.pos + DVec3::new(-2.5, 0.0, 5.6);
+            let cow = g.mobs.spawn(Kind::Cow, at, false, false);
+            let charged = sim::vitals::Effect::parse("minecraft:wind_charged").expect("有蓄风");
+            g.mobs.get_mut(cow).unwrap().effects.push(sim::effect::MobEffectInstance::new(charged, 1000, 0));
+            g.player.pushed
+        });
+        p.server.execute_console("kill @e[type=minecraft:cow]");
+        assert!(p.there("Alice", |g| g.mobs.list.iter().all(|m| m.kind != Kind::Cow || !m.alive())), "前提：牛死了");
+
+        // 每帧一刻：稳稳地跑时速度不变，推到的那一刻正好多出服务端推的那么多
+        let mut kick = None;
+        for t in 0..80 {
+            p.run(1);
+            let now = p.client("Alice").c.game.player.delta;
+            if (now - old).length() > 0.05 {
+                kick = Some((t, now));
+                break;
+            }
+            old = now;
+        }
+        let push = p.there("Alice", |g| g.player.pushed) - before;
+        let (t, now) = kick.unwrap_or_else(|| panic!("80 刻里没被推；服务端推了 {push}"));
+        assert!(push.x > 0.2 && push.y > 0.0, "前提：往东、往上推：{push}");
+        assert!((now - old - push).abs().max_element() < 1e-3, "第 {t} 刻：原来 {old}，推了 {push}，变成 {now}");
+        assert_eq!(p.there("Alice", |g| g.player.vitals.health), 20.0, "不伤人");
+
+        // 只推一次；真的往东飘走了，服务器也认
+        let from = p.client("Alice").c.game.player.pos;
+        let mut last = now.x;
+        for _ in 0..20 {
+            p.run(1);
+            let x = p.client("Alice").c.game.player.delta.x;
+            assert!(x <= last + 1e-6, "又推了一次：{last} → {x}");
+            last = x;
+        }
+        let to = p.client("Alice").c.game.player.pos;
+        assert!(to.x - from.x > 0.3 && to.z - from.z > 2.0, "边跑边飘：从 {from} 到 {to}");
+        assert!((p.there("Alice", |g| g.player.pos) - to).length() < 1.5, "服务器那边也在那里");
+    });
+}
+
 /// 平地上一张朝北的床：床头、床尾。
 struct Beds(world::BlockId, world::BlockId);
 

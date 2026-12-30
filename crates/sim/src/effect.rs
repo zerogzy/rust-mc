@@ -88,6 +88,14 @@ pub trait MobEffect: Send + Sync + 'static {
         let _ = on;
         None
     }
+    /// 在蜘蛛网里速度乘多少（原版写死在 `WebBlock.entityInside` 里）；None = 照旧。客户端预测和服务端都调。
+    fn cobweb_speed(&self) -> Option<DVec3> {
+        None
+    }
+    /// 带着它的生物、玩家被杀以后从世界里拿走时（照 `onMobRemoved`，`RemovalReason.KILLED`）；别的原因拿走的不调。
+    fn on_mob_removed(&self, c: &mut crate::behavior::BlockCtx, mob: &Removed, amplifier: u8) {
+        let _ = (c, mob, amplifier);
+    }
     /// 玩家刚按下潜行（代替模组在客户端听潜行键）。客户端预测和服务端都调，只改玩家自己。
     fn on_shift_pressed(&self, p: &mut Player) {
         let _ = p;
@@ -159,9 +167,14 @@ impl MobEffectInstance {
         EffectFlags { visible: self.visible, show_icon: self.show_icon, ambient: self.ambient }
     }
 
+    /// `isShorterDurationThan`：−1 是一直有。
+    fn shorter_than(&self, other: &Self) -> bool {
+        self.duration != -1 && (self.duration < other.duration || other.duration == -1)
+    }
+
     /// 照 `MobEffectInstance.update`（没有 `hiddenEffect`，design.md D3）。
     pub(crate) fn update(&mut self, new: &Self) {
-        let changed = new.amplifier > self.amplifier || new.amplifier == self.amplifier && new.duration > self.duration;
+        let changed = new.amplifier > self.amplifier || new.amplifier == self.amplifier && self.shorter_than(new);
         if changed {
             (self.amplifier, self.duration) = (new.amplifier, new.duration);
         }
@@ -169,6 +182,28 @@ impl MobEffectInstance {
             self.ambient = new.ambient;
         }
         (self.visible, self.show_icon) = (new.visible, new.show_icon);
+    }
+}
+
+/// 死了、正被拿走的是谁（[`MobEffect::on_mob_removed`]）。
+#[derive(Clone, Copy, Debug)]
+pub struct Removed {
+    pub id: u32,
+    pub pos: DVec3,
+    pub bbox: crate::Aabb,
+    pub player: bool,
+}
+
+impl crate::place::Edits<'_> {
+    /// `LivingEntity.triggerOnDeathMobEffects`
+    pub(crate) fn mob_removed(&mut self, mob: &Removed, effects: &[(Effect, u8)]) {
+        for &(e, amplifier) in effects {
+            if let Effect::Mod(n) = e
+                && let Some(t) = get(n)
+            {
+                t.behaviour.on_mob_removed(&mut crate::behavior::BlockCtx { e: self }, mob, amplifier);
+            }
+        }
     }
 }
 
@@ -468,8 +503,13 @@ impl Player {
 
     /// 瞬时效果当场作用一次（`MobEffect.applyInstantaneousEffect`）；不是瞬时的什么都不做。
     pub fn apply_instant(&mut self, e: Effect, amplifier: u8, scale: f64) {
+        self.apply_instant_with(e, amplifier, scale, |p, d| _ = p.hurt(Cause::Magic, d));
+    }
+
+    /// 同上，扣血交给 `hurt` 做（有人扔的药水，伤害算他的）。
+    pub fn apply_instant_with(&mut self, e: Effect, amplifier: u8, scale: f64, hurt: impl FnMut(&mut Player, f32)) {
         if let (Effect::Mod(n), true) = (e, is_instantaneous(e)) {
-            self.effect_call(n, |b, c| b.apply_instantaneous_effect(c, amplifier, scale));
+            self.effect_call_with(n, |b, c| b.apply_instantaneous_effect(c, amplifier, scale), hurt);
         }
     }
 
@@ -494,6 +534,10 @@ impl Player {
 
     /// 调一次模组效果的回调，做掉它记下的扣血、加血，命令放进 [`Player::fx_cmds`]。
     pub(crate) fn effect_call<R: Default>(&mut self, n: u16, f: impl FnOnce(&dyn MobEffect, &mut EffectCtx) -> R) -> R {
+        self.effect_call_with(n, f, |p, d| _ = p.hurt(Cause::Magic, d))
+    }
+
+    fn effect_call_with<R: Default>(&mut self, n: u16, f: impl FnOnce(&dyn MobEffect, &mut EffectCtx) -> R, mut hurt: impl FnMut(&mut Player, f32)) -> R {
         let Some(t) = get(n) else { return R::default() };
         let mut c = EffectCtx::new(EffectTarget::Player(self), self.vitals.rng);
         let r = f(&*t.behaviour, &mut c);
@@ -501,9 +545,7 @@ impl Player {
         self.vitals.rng = rng;
         for op in ops {
             match op {
-                Op::Hurt(d) => {
-                    self.hurt(Cause::Magic, d);
-                }
+                Op::Hurt(d) => hurt(self, d),
                 Op::Heal(d) => {
                     self.vitals.heal_by(d);
                     // 「加」负的（瞬间治疗的等级大到移位溢出）：血最低是 0（LivingEntity.setHealth），到 0 就死
@@ -564,6 +606,10 @@ mod tests {
         assert_eq!(a.duration, 250);
         a.update(&MobEffectInstance::new(e, 5, 2));
         assert_eq!((a.duration, a.amplifier), (5, 2));
+        a.update(&MobEffectInstance::new(e, -1, 2));
+        assert_eq!(a.duration, -1, "一直有的比多长的都长");
+        a.update(&MobEffectInstance::new(e, 9999, 2));
+        assert_eq!(a.duration, -1);
     }
 
     #[test]

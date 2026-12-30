@@ -33,6 +33,11 @@ pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i
     let own = modapi::client::thrown::ThrownRenderers::of(&lv.hooks);
     for t in &lv.thrown {
         let pos = t.old.lerp(t.pos, pt as f64);
+        // `ThrowableProjectile.shouldRenderAtSqrDistance`：刚出手的不挡在眼前，64 格外不画
+        let far = t.pos.distance_squared(cam);
+        if t.life < 2 && far < 12.25 || far >= 64.0 * 64.0 {
+            continue;
+        }
         let (s, b) = light(pos.x.floor() as i32, pos.y.floor() as i32, pos.z.floor() as i32);
         let lit = [s as f32 / 15.0, b as f32 / 15.0];
         let at = Mat4::from_translation((pos - cam).as_vec3());
