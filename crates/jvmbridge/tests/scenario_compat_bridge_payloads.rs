@@ -327,6 +327,8 @@ fn a_late_client_reply_stays_out_of_the_next_world() {
     let log = Capture::start();
     let (kind, echo) = s.hooks.payload_types().iter().enumerate().find(|(_, t)| t.name.to_string() == "rmc_test_payloads:echo").expect("消息表里应有 echo");
     s.hooks.handle_client_payload(kind, &(echo.decode)(&[32]).expect("一个字节的变长整数"));
+    // 处理器开始跑了再关：还排着的，关了就不处理了
+    wait_for(&log, "echo false Netty Local IO #0", nap);
     drop(t);
     wait_for(&log, "left", nap);
     let mut t = Table::new(s);
