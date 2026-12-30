@@ -246,14 +246,14 @@ fn template_others() {
     let (mut g, m) = many("minecraft:village/common/animals/cat_black", true, 1);
     for key in ["HandItems", "variant"] {
         assert!(m.nbt.contains_key(key), "前提：模板里写着 {key}");
-        g.fail(&format!("data get entity @e[limit=1] {key}"));
+        g.fail(&format!("data get entity @e[type=cat,limit=1] {key}"));
     }
     // 自己的战利品表留着，`/loot … kill` 要看
     let mut m = m;
     Arc::make_mut(&mut m.nbt).insert("DeathLootTable".into(), world::generator::NbtTag::String("minecraft:entities/cow".into()));
     let mut g = CommandGame::new();
     assert!(g.commands.load_structure_mob(&mut g.host, &m));
-    g.ok("data get entity @e[limit=1] DeathLootTable");
+    g.ok("data get entity @e[type=cat,limit=1] DeathLootTable");
 }
 
 // vanilla-structures / 结构里的生物 / 生成出来的村庄里有村民
