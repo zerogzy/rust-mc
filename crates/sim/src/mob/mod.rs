@@ -159,6 +159,8 @@ pub struct Mob {
     pub death: u8,
     /// 刚受过伤，还有几刻不再受伤（`invulnerableTime`）。
     pub invul: u8,
+    /// 上一下没算护甲的伤害（`lastHurt`）：还在无敌时间里时，更重的一下只补差额。
+    pub last_hurt: f32,
     /// < 0 是小的（还要多少刻长大）；> 0 是刚生过。
     pub age: i32,
     pub love: u16,
@@ -1084,6 +1086,8 @@ impl Mobs {
         }
         let raw = damage;
         let m = &mut self.list[i];
+        let Some((part, full)) = m.part_of(raw, cause) else { return false };
+        damage = part;
         damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
         // 虚空不吃抗性提升（bypasses_resistance）
         if !cause.bypasses_resistance() {
@@ -1093,14 +1097,14 @@ impl Mobs {
         if !worn.is_empty() {
             damage = enchantment_helper::after_protection(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f(), damage);
         }
-        let m = &self.list[i];
-        if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
+        if damage <= 0.0 {
             return false;
         }
+        self.list[i].last_hurt = raw;
         if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
-        self.strike(v, i, damage, invul, cause, by, from, knock);
+        self.strike(v, i, damage, full.then_some(invul), cause, by, from, knock);
         self.class_hurt(v, i, cause, by);
         if is_player(by) {
             self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
@@ -1112,10 +1116,13 @@ impl Mobs {
     }
 
     /// [`Self::hurt_from`] 的后一半：扣掉算好的伤害，击退、叫声、还手，死了掉东西。
+    /// `invul` = 以后无敌几刻；None 是无敌时间里补的差额，不变红、不击退、不叫。
     #[allow(clippy::too_many_arguments)]
-    fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: u8, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
+    fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: Option<u8>, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
         let m = &mut self.list[i];
-        (m.hurt, m.invul) = (10, invul);
+        if let Some(n) = invul {
+            (m.hurt, m.invul) = (10, n);
+        }
         m.health -= damage;
         m.wake();
         m.set(flag::SIT, false);
@@ -1127,7 +1134,7 @@ impl Mobs {
         // knockback：击退抗性把力气减到 0 就不动
         let left = m.knockback_left();
         let knock = knock * left;
-        if let Some(f) = from.filter(|_| left == 1.0 || knock > 0.0) {
+        if let Some(f) = from.filter(|_| invul.is_some() && (left == 1.0 || knock > 0.0)) {
             let d = (m.pos - f).with_y(0.0).normalize_or(DVec3::X);
             // LivingEntity.knockback
             m.vel = DVec3::new(m.vel.x / 2.0 + d.x * knock, if m.on_ground { (m.vel.y / 2.0 + knock).min(0.4) } else { m.vel.y }, m.vel.z / 2.0 + d.z * knock);
@@ -1145,7 +1152,9 @@ impl Mobs {
             m.stop();
             let m = m.clone();
             let pitch = self.pitch(baby) * tone;
-            self.out.cry(pos, voice.death, voice.volume, pitch);
+            if invul.is_some() {
+                self.out.cry(pos, voice.death, voice.volume, pitch);
+            }
             let fate = self.fate(v, &m, by);
             match fate {
                 harm::Fate::Die => self.loot(v, &m, by),
@@ -1182,7 +1191,9 @@ impl Mobs {
             });
         }
         let pitch = self.pitch(baby) * tone;
-        self.out.cry(pos, voice.hurt, voice.volume, pitch);
+        if invul.is_some() {
+            self.out.cry(pos, voice.hurt, voice.volume, pitch);
+        }
     }
 
     /// 装备上起作用的附魔。
@@ -1827,19 +1838,27 @@ impl Mobs {
     fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
         let original = damage;
         let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
+        let raw = damage;
+        let Some((damage, full)) = m.part_of(raw, cause) else { return };
         let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
         let worn = self.worn(m);
         let damage = enchantment_helper::after_protection(&worn, Being::mob(m), &Source::of(cause), &mut || self.f(), damage);
-        if damage <= 0.0 || m.invul > 10 {
+        if damage <= 0.0 {
             return;
         }
+        m.last_hurt = raw;
         let damage = self.damage_pre(v, m, cause, original, damage);
-        (m.hurt, m.invul, m.scare) = (10, invul, 100);
+        if full {
+            (m.hurt, m.invul) = (10, invul);
+        }
+        m.scare = 100;
         m.wake();
         m.health -= damage;
         m.remember_hurt(cause, 0);
         let voice = &m.voice();
-        self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
+        if full {
+            self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
+        }
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
