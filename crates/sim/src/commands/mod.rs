@@ -24,7 +24,7 @@ mod function;
 mod ids;
 pub(crate) mod item_nbt;
 mod item_test;
-mod loot;
+pub(crate) mod loot;
 pub mod nbt;
 mod nbt_bytes;
 mod numbers;

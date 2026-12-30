@@ -31,6 +31,31 @@ fn official_enchantments_registered() {
     assert!(sharp.compatible(looting) && looting.compatible(sharp), "锋利和抢夺不互斥");
 }
 
+/// 变更 enchantment-effects 任务 1.3：43 种的效果和条件全部认得、算得了，数值照 jar
+#[test]
+fn official_effects_are_understood() {
+    use sim::enchantment::{Scene, Value};
+    let g = modded();
+    let all = g.commands.enchantments();
+    let missed: Vec<_> = all.iter().filter(|e| !e.works.missed.is_empty()).map(|e| (e.id.clone(), e.works.missed.clone())).collect();
+    assert_eq!(missed, []);
+    let empty = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: true, damage: None, tool: None, active: None };
+    let change = |id: &str, what: Value, s: &Scene, v: f32| all.get(id).unwrap_or_else(|| panic!("没有 {id}")).works.change(what, s, &mut || 0.5, v);
+    assert_eq!(change("minecraft:sharpness", Value::Damage, &empty(5), 7.0), 10.0);
+    assert_eq!(change("minecraft:knockback", Value::Knockback, &empty(2), 0.0), 2.0);
+    assert_eq!(change("minecraft:smite", Value::Damage, &empty(5), 7.0), 7.0, "不知道打的是什么，条件对不上");
+    let hit = |level, damage| Scene { damage: Some(damage), ..empty(level) };
+    let guard = |id: &str, s: &Scene| change(id, Value::DamageProtection, s, 0.0);
+    assert_eq!(guard("minecraft:protection", &hit(4, "minecraft:mob_attack")), 4.0);
+    assert_eq!(guard("minecraft:protection", &hit(4, "minecraft:out_of_world")), 0.0);
+    assert_eq!(guard("minecraft:feather_falling", &hit(4, "minecraft:fall")), 12.0);
+    assert_eq!(guard("minecraft:feather_falling", &hit(4, "minecraft:lava")), 0.0);
+    let frost = &all.get("minecraft:frost_walker").expect("有冰霜行者").works;
+    assert!(frost.immune(&hit(1, "minecraft:hot_floor"), &mut || 0.5) && !frost.immune(&hit(1, "minecraft:lava"), &mut || 0.5));
+    assert!(all.get("minecraft:binding_curse").is_some_and(|e| e.works.prevent_armor_change));
+    assert!(all.get("minecraft:vanishing_curse").is_some_and(|e| e.works.prevent_equipment_drop));
+}
+
 /// 能力 enchantments / 登记原版的附魔 / 没装模组
 #[test]
 fn without_the_mod_nothing_is_registered() {

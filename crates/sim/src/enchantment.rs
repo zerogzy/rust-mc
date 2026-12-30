@@ -3,6 +3,7 @@
 //! 照原版 26.3 `world/item/enchantment/{Enchantment,EnchantmentHelper}`。内容从官方 jar、模组 jar、数据包的 `enchantment/` 读；
 //! 官方 jar 里的要有模组打开（`Registrar::vanilla_enchantments`）才算登记。
 
+pub use crate::commands::loot::effect::{Act, Being, Effects, Modifier, Scene, Target, Value, When};
 use crate::commands::nbt::{Compound, Tag};
 use crate::commands::snbt;
 use crate::components;
@@ -67,8 +68,27 @@ pub struct Enchantment {
     pub exclusive: Vec<String>,
     /// 在哪些格子上起作用（`EquipmentSlotGroup` 的名字）。
     pub slots: Vec<String>,
-    /// 效果组件，还没有解释。
+    /// 效果组件原来的写法，同步给客户端用。
     pub effects: Compound,
+    /// 解释好的效果。只有服务端有；客户端收到的是空的。
+    pub works: Works,
+}
+
+/// 解释好的效果；比较附魔时不看它，看 [`Enchantment::effects`] 就够了。
+#[derive(Clone, Debug, Default)]
+pub struct Works(pub Arc<Effects>);
+
+impl PartialEq for Works {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::ops::Deref for Works {
+    type Target = Effects;
+    fn deref(&self) -> &Effects {
+        &self.0
+    }
 }
 
 /// `EquipmentSlotGroup`
@@ -123,6 +143,7 @@ impl Enchantment {
             exclusive: c.get("exclusive_set").map(others).transpose()?.unwrap_or_default(),
             slots,
             effects,
+            works: Works::default(),
         })
     }
 
@@ -363,6 +384,7 @@ mod tests {
             exclusive: exclusive.iter().map(|s| s.to_string()).collect(),
             slots: vec!["mainhand".into()],
             effects: Compound::from([("minecraft:damage".to_string(), Tag::List(vec![Tag::Double(0.5)]))]),
+            works: Works::default(),
         }
     }
 

@@ -4,7 +4,7 @@
 use super::read::{P, R, float, map, need, unknown};
 use super::{Env, Item, Kind};
 use crate::commands::nbt::Tag;
-use crate::enchantment::{BOOK, ENCHANTED_BOOK, Enchantment, by_id, component_of, select};
+use crate::enchantment::{BOOK, ENCHANTED_BOOK, Enchantment, Works, by_id, component_of, select};
 use modjar::pack::Pack;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -69,7 +69,13 @@ pub(super) fn upgrade(i: &mut Item, id: &str, level: i32) {
 
 impl P<'_> {
     pub fn enchantment(&self, id: &str, t: &Tag) -> R<Enchantment> {
-        Enchantment::parse(id, t, &|t| self.items(t), &|t| self.set(Kind::Enchantment.dir(), t))
+        let mut e = Enchantment::parse(id, t, &|t| self.items(t), &|t| self.set(Kind::Enchantment.dir(), t))?;
+        let made = self.effects(&e.effects)?;
+        for m in &made.missed {
+            world::log::warn(format!("附魔 {id} 有一条效果不起作用，它的条件引擎算不了：{m}"));
+        }
+        e.works = Works(Arc::new(made));
+        Ok(e)
     }
 
     pub fn leveled(&self, t: &Tag) -> R<Leveled> {

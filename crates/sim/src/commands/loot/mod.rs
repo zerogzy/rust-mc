@@ -5,6 +5,7 @@
 
 pub(super) mod arg;
 mod cond;
+pub(crate) mod effect;
 mod ench;
 mod entry;
 mod func;
