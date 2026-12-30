@@ -4256,6 +4256,7 @@ impl App {
                 if let Some(mut sc) = g.screen.take() {
                     let watched = sc.mod_menu_at().and_then(|p| self.camera.replica.block_entities.get(p)).cloned();
                     sc.watch(watched);
+                    sc.watch_maps(&self.camera.game.inv, &self.camera.replica.maps);
                     let mut pv = g.preview.take();
                     let held = self.camera.game.inv.selected_stack();
                     let gear = self.camera.gear();
