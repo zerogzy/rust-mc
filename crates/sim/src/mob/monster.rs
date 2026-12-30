@@ -185,6 +185,30 @@ impl SpawnFinish<'_> {
         }
     }
 
+    /// `Mob.populateDefaultEquipmentEnchantments`：手里的和每件盔甲按区域难度附魔，照附魔提供器
+    /// `minecraft:mob_spawn_equipment`。没有登记附魔的什么都不做，随机数也不取。
+    pub fn populate_default_equipment_enchantments(&mut self) {
+        let all = self.mobs.enchantments.clone();
+        if all.is_empty() {
+            return;
+        }
+        self.enchant_spawned_equipment(&all, EquipmentSlot::MainHand, 0.25);
+        for slot in [EquipmentSlot::Feet, EquipmentSlot::Legs, EquipmentSlot::Chest, EquipmentSlot::Head] {
+            self.enchant_spawned_equipment(&all, slot, 0.5);
+        }
+    }
+
+    fn enchant_spawned_equipment(&mut self, all: &crate::enchantment::Enchantments, slot: EquipmentSlot, chance: f32) {
+        let k = self.difficulty.special_multiplier();
+        let Some(mut s) = self.mob.item_by_slot(slot) else { return };
+        if self.random_float() >= chance * k {
+            return;
+        }
+        let Some(p) = all.providers.get(crate::enchantment_provider::MOB_SPAWN_EQUIPMENT) else { return };
+        p.enchant(&mut s, all, &mut levelgen::RandomSource::legacy(self.mobs.u64() as i64), k);
+        self.mob.set_item_slot(slot, Some(s));
+    }
+
     /// 加一个随存档的修饰符，同一个 id 的换掉（`addOrReplacePermanentModifier`）。
     pub fn add_permanent_modifier(&mut self, a: Attribute, id: &str, amount: f64, operation: ModifierOperation) {
         self.mob.add_modifier(a, AttributeModifier { id: Identifier::parse(id).expect("修饰符的 id 写错了"), amount, operation }, true);

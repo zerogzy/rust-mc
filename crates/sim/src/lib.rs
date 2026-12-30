@@ -25,6 +25,7 @@ pub mod effect;
 pub mod enchantment;
 pub mod enchantment_ground;
 pub mod enchantment_helper;
+pub mod enchantment_provider;
 pub mod entity_inside;
 pub mod entity_menu;
 pub mod experience;

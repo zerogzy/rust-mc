@@ -451,7 +451,12 @@ impl Library {
         let packs = Arc::new(packs);
         book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| &*b.book.loot)));
         book.loot.check(&book);
-        book.enchantments = Arc::new(book.loot.enchantments(&book));
+        let mut enchantments = book.loot.enchantments(&book);
+        if !enchantments.is_empty() {
+            // 附魔提供器和附魔一样是打开世界时定下的，`/reload` 不重读
+            enchantments.providers = before.map_or_else(|| book.loot.enchantment_providers(), |b| b.book.enchantments.providers.clone());
+        }
+        book.enchantments = Arc::new(enchantments);
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
         let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();

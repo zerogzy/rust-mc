@@ -206,19 +206,28 @@ pub(crate) fn by_id(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// 登记了的附魔和它们的标签。
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Enchantments {
     /// 按 [`by_id`] 排；下标就是编号（`IdMap`）。
     list: Vec<Arc<Enchantment>>,
     /// 标签 → 成员的 id，按写的次序。
     tags: BTreeMap<String, Vec<String>>,
+    /// 附魔提供器，打开世界时读的；只有服务端有。
+    pub providers: BTreeMap<String, crate::enchantment_provider::Provider>,
+}
+
+/// 比两端都有的：提供器只在服务端，不算。
+impl PartialEq for Enchantments {
+    fn eq(&self, other: &Self) -> bool {
+        self.list == other.list && self.tags == other.tags
+    }
 }
 
 impl Enchantments {
     pub fn new(mut list: Vec<Arc<Enchantment>>, tags: BTreeMap<String, Vec<String>>) -> Self {
         list.sort_by(|a, b| by_id(&a.id, &b.id));
         list.dedup_by(|a, b| a.id == b.id);
-        Self { list, tags }
+        Self { list, tags, providers: BTreeMap::new() }
     }
 
     pub fn get(&self, id: &str) -> Option<&Arc<Enchantment>> {

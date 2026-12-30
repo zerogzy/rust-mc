@@ -120,7 +120,10 @@ pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
         c.mob_mut().set_baby(true);
     }
     let mut can_break_doors = c.random_float() < k * 0.1;
-    populate_default_equipment_slots(c);
+    if c.reason != EntitySpawnReason::Conversion {
+        populate_default_equipment_slots(c);
+        c.populate_default_equipment_enchantments();
+    }
     can_break_doors |= handle_attributes(c, k);
     if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
         (d.can_break_doors, d.can_pick_up_loot) = (can_break_doors, can_pick_up_loot);

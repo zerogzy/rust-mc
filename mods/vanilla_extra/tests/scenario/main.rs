@@ -17,6 +17,7 @@ mod enchantment_bow_jar;
 mod enchantment_effects_jar;
 mod enchantment_ground_jar;
 mod enchantment_loot_jar;
+mod enchantment_spawn_jar;
 mod enchantment_tables_jar;
 mod enchantment_wear_jar;
 mod enchantments;
