@@ -371,16 +371,18 @@ mod tests {
         let (p, _) = DedicatedServerProperties::load(&file).unwrap();
         let (mut level, _) = Level::open(&dir, &p, &WorldSetup::plain()).unwrap();
         assert!(level.game.mobs.list.is_empty(), "前提：世界里没有生物");
+        // 模板里写的也要载入：半大的、只剩 3 点血
+        let nbt: std::sync::Arc<world::generator::Compound> = std::sync::Arc::new([("Age".to_string(), world::generator::NbtTag::Int(-1000)), ("Health".to_string(), world::generator::NbtTag::Float(3.0))].into());
         for id in ["minecraft:cat", "minecraft:no_such_mob"] {
-            level.edit.store.spawned.push(world::generator::Mob { id: id.into(), pos: [3.5, 64.0, 5.5], yaw: 0.0, nbt: Default::default(), finalize: true });
+            level.edit.store.spawned.push(world::generator::Mob { id: id.into(), pos: [3.5, 64.0, 5.5], yaw: 0.0, nbt: nbt.clone(), finalize: true });
         }
         level.tick(0, false);
-        let found: Vec<_> = level.game.mobs.list.iter().map(|m| (m.kind, m.has(sim::mob::flag::KEEP))).collect();
+        let found: Vec<_> = level.game.mobs.list.iter().map(|m| (m.kind, m.has(sim::mob::flag::KEEP), m.baby(), m.health)).collect();
         let absent = level.game.absent_mobs.clone();
         level.close();
         drop(level);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(found, [(sim::mob::kind_of(world::Identifier::parse("minecraft:cat").unwrap()).unwrap(), true)]);
+        assert_eq!(found, [(sim::mob::kind_of(world::Identifier::parse("minecraft:cat").unwrap()).unwrap(), true, true, 3.0)]);
         assert_eq!(absent, [("minecraft:no_such_mob".to_string(), 1)].into());
     }
 }

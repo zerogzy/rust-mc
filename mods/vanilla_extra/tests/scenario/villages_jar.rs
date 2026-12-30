@@ -207,6 +207,43 @@ fn template_villagers() {
     }
 }
 
+/// 官方模板 `id` 里的头一只，不转不翻，照 `finalize` 往一个空世界里放 `n` 次。
+fn many(id: &str, finalize: bool, n: usize) -> (CommandGame, world::generator::Mob) {
+    let placed = WITH.generator().place_template(id, [40, 70, 40], 0, 0, 1.0, 0).expect("有这个模板");
+    let m = world::generator::Mob { finalize, ..placed.mobs[0].clone() };
+    let mut g = CommandGame::new();
+    for _ in 0..n {
+        assert!(g.commands.load_structure_mob(&mut g.host, &m), "引擎有 {}", m.id);
+    }
+    assert_eq!(g.host.game.mobs.list.len(), n);
+    (g, m)
+}
+
+// vanilla-structures / 结构里的生物 / 照模板里写的（僵尸村民、羊、猫）
+#[test]
+fn template_others() {
+    use vanilla_extra::zombie_villager::{PROFESSIONS, TYPES};
+    let (g, _) = many("minecraft:village/desert/zombie/villagers/nitwit", true, 1);
+    let v = g.host.game.mobs.list[0].data::<vanilla_extra::zombie::ZombieData>().expect("僵尸村民登记了字段").villager;
+    assert!(v.finalized, "样子定了，不再照群系换");
+    assert_eq!((TYPES[v.ty as usize].0, v.profession.map(|p| PROFESSIONS[p as usize])), ("desert", Some("nitwit")));
+
+    // 羊：`/place template` 照模板里写的颜色；拼图的片重新挑，200 只不会全是那一种
+    for finalize in [false, true] {
+        let (g, m) = many("minecraft:village/common/animals/sheep_1", finalize, 200);
+        let want = m.nbt.get("Color").and_then(|c| c.as_int()).expect("前提：模板里写着颜色") as u8;
+        let same = g.host.game.mobs.list.iter().filter(|m| m.color == want).count();
+        assert_eq!(same == 200, !finalize, "finalize {finalize}：200 只里 {same} 只是 {want} 号颜色");
+    }
+
+    // 猫：引擎不认的键不留着，`/data get` 不会查到假的样子
+    let (mut g, m) = many("minecraft:village/common/animals/cat_black", true, 1);
+    for key in ["HandItems", "variant"] {
+        assert!(m.nbt.contains_key(key), "前提：模板里写着 {key}");
+        g.fail(&format!("data get entity @e[limit=1] {key}"));
+    }
+}
+
 // vanilla-structures / 结构里的生物 / 生成出来的村庄里有村民
 #[test]
 fn village_has_villagers() {

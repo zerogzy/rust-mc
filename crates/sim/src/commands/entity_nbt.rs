@@ -610,6 +610,15 @@ impl Commands {
             nbt.remove("Color");
         }
         let Ok(Some(EntityId::Mob(id))) = spawn(self, host, EType::Mob(kind), DVec3::from_array(m.pos), &nbt) else { return true };
+        // 模板是旧版本存的，带着一堆没有用的键（`HandItems`、`HurtByTimestamp`、猫的 `variant`……）：不像命令写的那样留着，
+        // 不然 `/data get` 看到的不是真的，每只还要占一份存档。只留引擎会读的
+        let me = EntityId::Mob(id);
+        if let Some(rest) = self.extra.get_mut(&me) {
+            rest.retain(|k, _| ["CustomName", "Invulnerable"].contains(&k.as_str()));
+            if rest.is_empty() {
+                self.extra.remove(&me);
+            }
+        }
         host.with_mobs(&mut |mobs, _| {
             let Some(i) = mobs.find(id) else { return };
             let b = &mut mobs.list[i];
