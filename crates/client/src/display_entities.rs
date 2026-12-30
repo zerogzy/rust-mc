@@ -97,11 +97,13 @@ pub fn emit(out: &mut Verts, shown: &[Shown], gui: &mut Gui, cam_pos: DVec3, lig
             Shape::Item(stack, how) => {
                 let Some(paint) = blockitem::paint_stack(stack, false, blockitem::At::Ground) else { continue };
                 let look = paint.look;
-                // ItemTransform：`none` 不变换；引擎的物品模型没有头上、架子上的摆法，按不变换画
+                // ItemTransform：`none` 不变换
                 let place = match how.as_str() {
                     "gui" => blockitem::display(&look.gui, false),
                     "ground" => blockitem::display(&look.ground, false),
                     "fixed" => blockitem::display(&look.fixed, false),
+                    "head" => blockitem::display(&look.head, false),
+                    "on_shelf" => blockitem::display(&look.shelf, false),
                     "firstperson_righthand" => blockitem::display(&look.first[0], false),
                     "firstperson_lefthand" => blockitem::display(&look.first[1], true),
                     "thirdperson_righthand" => blockitem::display(&look.third[0], false),
@@ -177,6 +179,23 @@ mod tests {
         assert!(entity.contains("v.info.z == 6u") && entity.contains("o.normal.a = 0.5;"));
         assert!(taa.contains("textureLoad(g_normal, q, 0).a - 0.5"));
         assert!(include_str!("../../../shaders/real_light.wgsl").contains("textureLoad(g_normal, p, 0).a - 0.5"));
+    }
+
+    /// `item_display` 的 `head`、`on_shelf` 各用自己的摆法。假模型里前一种往上挪 8，后一种往 z 挪 4；画之前绕 Y 转了半圈。
+    #[test]
+    fn head_and_shelf_transforms() {
+        crate::testkit::in_child(concat!(module_path!(), "::head_and_shelf_transforms"), || {
+            crate::testkit::install_item_visuals();
+            let stone = Stack::named("stone", 1).expect("有石头");
+            for (how, want) in [("none", Vec3::ZERO), ("head", Vec3::new(0.0, 0.5, 0.0)), ("on_shelf", Vec3::new(0.0, 0.0, -0.25))] {
+                let shown = [Shown { pos: DVec3::ZERO, m: Mat4::IDENTITY, shape: Shape::Item(stone, how.into()) }];
+                let mut out = Verts::default();
+                emit(&mut out, &shown, &mut Gui::new(None, None, "en_us"), DVec3::ZERO, |_, _, _| (15, 0));
+                assert_eq!(out.solid.len(), 36);
+                let mid = out.solid.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 36.0;
+                assert!(mid.distance(want) < 1e-4, "{how}：{mid}");
+            }
+        });
     }
 
     #[test]
