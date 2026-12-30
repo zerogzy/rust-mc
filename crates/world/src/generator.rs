@@ -118,6 +118,11 @@ pub trait ChunkGenerator: Send + Sync {
         None
     }
 
+    /// 高度 `y` 上从 (x0, z0) 起 n×n 个点、每点隔 `step` 格的 [`Self::biome`]，先 x 后 z；按气候带的世界没有。
+    fn biome_layer(&self, x0: i32, y: i32, z0: i32, step: i32, n: i32) -> Option<Vec<BiomeKey>> {
+        (0..n * n).map(|i| self.biome(x0 + i % n * step, y, z0 + i / n * step)).collect()
+    }
+
     /// 四分之一格坐标的群系，不经过方块位置那一层随机偏移（`BiomeManager.getNoiseBiomeAtQuart`）；按气候带的世界没有。
     fn noise_biome(&self, _qx: i32, _qy: i32, _qz: i32) -> Option<BiomeKey> {
         None
@@ -198,11 +203,12 @@ pub trait ChunkGenerator: Send + Sync {
     /// `/locate structure`：离 `from` 最近的 `wanted` 里的结构，(结构 id, 报的位置)；最多找 `radius` 圈
     /// （26.3 `ChunkGenerator.findNearestMapStructure`）。
     fn locate_structure(&self, wanted: &[&str], from: [i32; 3], radius: i32) -> Option<(String, [i32; 3])> {
-        self.locate_unclaimed_structure(wanted, from, radius, &|_, _| false).map(|f| (f.id, f.pos))
+        self.locate_unclaimed_structure(wanted, from, radius, &|_, _| true).map(|f| (f.id, f.pos))
     }
 
-    /// 同 [`Self::locate_structure`]，跳过 `claimed(结构 id, 起点区块)` 说已经找过的（`createReference` 为真时的 `tryAddReference`）。
-    fn locate_unclaimed_structure(&self, _wanted: &[&str], _from: [i32; 3], _radius: i32, _claimed: &dyn Fn(&str, (i32, i32)) -> bool) -> Option<FoundStructure> {
+    /// 同 [`Self::locate_structure`]，碰到一座就问一次 `claim(结构 id, 起点区块)`（`tryAddReference`），假的跳过。
+    /// 说了真的不一定是返回的那座：别的结构集在同一圈里可能有更近的。
+    fn locate_unclaimed_structure(&self, _wanted: &[&str], _from: [i32; 3], _radius: i32, _claim: &dyn Fn(&str, (i32, i32)) -> bool) -> Option<FoundStructure> {
         None
     }
 
