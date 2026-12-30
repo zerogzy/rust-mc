@@ -163,17 +163,20 @@ impl Serialize for Tank {
 impl<'de> Deserialize<'de> for Tank {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (n, amount) = <(String, i32)>::deserialize(d)?;
-        match fluid(&n) {
-            0 if !n.is_empty() => Err(D::Error::custom(format!("没有流体 {n}"))),
-            fluid => Ok(Tank { fluid, amount }),
-        }
+        read(&n, amount).ok_or_else(|| D::Error::custom(format!("没有这样的流体：{n} {amount}")))
     }
 }
 
-/// 放着的方块的储罐：没有这种流体的当空的，别的照读（`FluidStack.parseOptional`）。
+/// 流体要有、量不能是负的；没写流体的只能是空的。
+fn read(name: &str, amount: i32) -> Option<Tank> {
+    let fluid = fluid(name);
+    (amount == 0 && name.is_empty() || amount >= 0 && fluid != 0).then_some(Tank { fluid, amount })
+}
+
+/// 放着的方块的储罐：读不出来的那个当空的，别的照读（`FluidStack.parseOptional`）。
 pub(super) fn placed<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Tank>, D::Error> {
     let l = Vec::<(String, i32)>::deserialize(d)?;
-    Ok(l.into_iter().map(|(n, amount)| if n.is_empty() || fluid(&n) != 0 { Tank { fluid: fluid(&n), amount } } else { Tank::default() }).collect())
+    Ok(l.into_iter().map(|(n, amount)| read(&n, amount).unwrap_or_default()).collect())
 }
 
 /// 装满流体的桶：物品名 → 流体名（导出的物品里所有 *_bucket，加原版的）。
@@ -310,9 +313,14 @@ mod tests {
             assert_eq!(fluid("rmc_test:never_seen"), 0, "读过也不会变成有的");
         }
         assert!(!data_readable(r#"{"Fluid":["minecraft:water"]}"#));
+        // 量是负的、没写流体却有量的也读不出来；空的读得出来
+        for (tank, ok) in [(r#"["minecraft:water",-5]"#, false), (r#"["",5]"#, false), (r#"["",-5]"#, false), (r#"["",0]"#, true)] {
+            assert_eq!(serde_json::from_str::<Tank>(tank).is_ok(), ok, "{tank}");
+        }
 
-        let t: Tech = serde_json::from_str(r#"{"energy":7,"tanks":[["rmc_test:never_seen",5],["minecraft:lava",6],["",0]]}"#).unwrap();
-        assert_eq!((t.energy, &t.tanks[..]), (7, &[Tank::default(), Tank { fluid: fluid("lava"), amount: 6 }, Tank::default()][..]));
+        let t: Tech = serde_json::from_str(r#"{"energy":7,"tanks":[["rmc_test:never_seen",5],["minecraft:lava",6],["",0],["",5],["minecraft:lava",-6]]}"#).unwrap();
+        let none = Tank::default();
+        assert_eq!((t.energy, &t.tanks[..]), (7, &[none, Tank { fluid: fluid("lava"), amount: 6 }, none, none, none][..]));
     }
 
     /// 配方、油藏里写的流体都是有的（写错了现在是 0，机器会悄悄不动）。
