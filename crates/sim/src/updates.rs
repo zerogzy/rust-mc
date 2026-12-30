@@ -267,6 +267,8 @@ impl Edits<'_> {
                 self.put(p, off);
                 self.notify_front(p, off);
             }
+            // `ComposterBlock.onPlace`：装满了，过一秒熟
+            Kind::Composter if num(id, "level") == 7 => self.lv.schedule(p, 20, 0, false),
             k if !covered(k) => self.notify_through(p, id),
             _ => {}
         }

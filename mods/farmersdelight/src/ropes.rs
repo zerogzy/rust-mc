@@ -1,6 +1,5 @@
 //! 绳子、绳栅栏、榻榻米。
 
-use modapi::building::sim::level::Event;
 use modapi::dir::*;
 use modapi::{BlockCtx, BlockId, BlockView, IVec3, InteractionResult, PlaceCtx, Support, reg};
 
@@ -65,9 +64,8 @@ pub fn use_rope(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     for _ in 0..24 {
         let a = c.get(q);
         if bell(a) {
-            let e = c.edits();
-            e.lv.sound(q, "block.bell.use", 2.0, 1.0);
-            e.lv.events.push(Event::Ring { pos: q, dir: cw(facing_of(a)) });
+            // RopeBlock 叫的是不带玩家的那个 `BellBlock.attemptToRing(level, pos, direction)`
+            c.edits().ring_bell(q, cw(facing_of(a)), false);
             return Success;
         } else if !rope(c, q) {
             break;
