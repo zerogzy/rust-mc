@@ -1,4 +1,4 @@
-//! 权威一侧：每个人开着哪台、手上拿着哪台，看得到什么屏幕、听得到什么声音。电脑本身在世界附件 [`Computers`] 里。
+//! 权威一侧：每个人开着哪台、手上拿着哪台，看得到什么屏幕、听得到什么声音。电脑本身在服务器上的附件 [`Computers`] 里。
 
 use modapi::client::actions::StreamAt;
 use modapi::payload::{HandlerThread, RegisterPayloads, of as codec};

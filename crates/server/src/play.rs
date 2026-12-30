@@ -26,7 +26,7 @@ const LIMIT: f64 = 1.000_000_1;
 
 /// 进世界时的 `login`（`PlayerList.placeNewPlayer`）。`lv` = 他进的世界。
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn login(id: u32, mode: GameMode, lv: &Level,hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
+pub(crate) fn login(id: u32, mode: GameMode, lv: &Level, hardcore: bool, max_players: i32, chunk_radius: i32, simulation_distance: i32, online_mode: bool) -> ClientboundLogin {
     ClientboundLogin {
         player_id: id as i32,
         hardcore,

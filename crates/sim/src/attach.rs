@@ -1,10 +1,10 @@
-//! 数据附件（openspec 变更 mod-registry，design.md D7）：模组把自己的数据挂在世界、玩家、方块实体上。
+//! 数据附件（openspec 变更 mod-registry，design.md D7）：模组把自己的数据挂在服务器、世界、玩家、方块实体上。
 //!
 //! 照 NeoForge `AttachmentType`（`builder(Supplier)`、`serialize(...)`、`copyOnDeath()`）和
 //! `IAttachmentHolder`（`getData`、`hasData`、`setData`、`removeData`）。存档写法统一是 serde 转 JSON。
 //!
 //! - 附件类型在 `Registrar::attachment` 注册，登记在那一份 [`crate::hooks::Hooks`] 里（不是全局的）。
-//! - 持有者是 `Level::attachments`、`Player::attachments`、`BlockEntity::attachments`。
+//! - 持有者是 `Level::shared` 的 `attachments`（整个服务器一份，openspec 变更 level-identity）、`Level::attachments`、`Player::attachments`、`BlockEntity::attachments`。
 //! - 事件处理器只读（`Ctx::data`、`Ctx::has_data`），改用命令 `Cmd::SetData`。
 //! - 发给客户端照 `AttachmentSync`、[`AttachmentSyncHandler`]（openspec 变更 net-player-attachments）：玩家的由服务端按
 //!   [`Attachments::take_changes`] 发，生物的跟着 `Mob::mod_data`。

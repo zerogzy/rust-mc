@@ -1,4 +1,4 @@
-//! 权威一侧：每刻的活、打开背包、收客户端的请求。背包都在世界附件 [`Store`] 里，改它的地方全走 [`Cmd::edit`]。
+//! 权威一侧：每刻的活、打开背包、收客户端的请求。背包都在服务器上的附件 [`Store`] 里，改它的地方全走 [`Cmd::edit`]。
 
 use crate::menu::{Fx, PackMenu, prepare};
 use crate::net::{self, Ask, Tell, View};
