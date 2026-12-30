@@ -470,6 +470,17 @@ fn barbed_fence_on_predicting_client() {
     assert_eq!(g.player.vitals.health, 18.0, "服务端那一遍掉 2 点血");
 }
 
+/// compat-bridge-hooks / 身子在方块里（需求正文：飞着的也算，旁观的不算）
+#[test]
+fn flying_player_is_inside_too() {
+    let (s, _g) = shared(MOD);
+    let mut g = by_the_fence(s);
+    g.player.flying = true;
+    let log = Capture::start();
+    g.walk(Keys::default(), 1);
+    assert_eq!(said(&log.lines()), ["inside 3 64 0 false"], "飞着碰到也应调一次");
+}
+
 // ---------------- 踩上去和摔上去 ----------------
 
 /// compat-bridge-hooks / 踩上去和摔上去 / 踩着

@@ -1376,9 +1376,10 @@ impl Player {
                 if self.stuck.is_some() {
                     self.fall_distance = 0.0;
                 }
-                let b = self.bbox();
-                crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
             }
+            // 飞着的也算（原版只有旁观的不算），蛛网拖不慢飞着的人在上面
+            let b = self.bbox();
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
         }
         let dx = (self.pos.x - px) as f32;
         let dz = (self.pos.z - pz) as f32;
