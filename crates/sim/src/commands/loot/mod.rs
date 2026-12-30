@@ -226,6 +226,8 @@ impl Loot {
                 self.get(*kind, id, book);
             }
         }
+        // 载入不了的标签也现在就说
+        self.damage_tags();
     }
 
     /// 全部读一遍：有几份，和写得不对的。
@@ -307,8 +309,8 @@ impl Loot {
             match &self.vanilla {
                 Some(p) => _ = tag_files(std::slice::from_ref(&**p), DAMAGE_TYPE, &mut all),
                 None => {
-                    let of = |tag| damage_type::vanilla().iter().filter(move |t| t.is(tag)).map(|t| Entry { id: t.id.clone(), tag: false, required: true });
-                    all.extend(damage_type::TAGS.map(|tag| (format!("minecraft:{tag}"), of(tag).collect())));
+                    let entries = |l: Vec<String>| l.into_iter().map(|id| Entry { id, tag: false, required: true }).collect();
+                    all.extend(damage_type::vanilla_tags().into_iter().map(|(tag, l)| (tag, entries(l))));
                 }
             }
             tag_files(&self.packs, DAMAGE_TYPE, &mut all);

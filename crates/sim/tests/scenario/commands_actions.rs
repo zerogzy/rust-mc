@@ -335,6 +335,7 @@ fn tags_naming_missing_entries() {
     let mut g = CommandGame::new();
     g.write("data/t/damage_type/laser.json", r#"{"message_id":"laser","exhaustion":0.0,"scaling":"never"}"#);
     g.write("data/t/dialog/a.json", r#"{"type":"notice","title":"a"}"#);
+    g.write("data/t/damage_type/bad.json", "{}");
     g.reopen();
     diamond(&mut g);
     // 重读时新写的种类还没有，提到它的标签就载入不了
@@ -355,6 +356,17 @@ fn tags_naming_missing_entries() {
         assert_eq!(through(&mut g, "t:laser"), whole, "{text}");
         assert_eq!(through(&mut g, "minecraft:magic"), whole, "原版的成员也跟着没了：{text}");
         assert_eq!(g.commands.dialogs().tagged("minecraft:quick_actions").len(), whole as usize, "{text}");
+        g.host.game.player.vitals.health = 20.0;
+    }
+    // 只有伤害种类的：提到引擎不看的原版标签、换掉原版的、提到写坏了的种类
+    for (text, laser, magic) in [
+        (r##"{"values":["t:laser","#minecraft:is_lightning"]}"##, true, true),
+        (r#"{"replace":true,"values":["t:laser"]}"#, true, false),
+        (r#"{"values":["t:laser","t:bad"]}"#, false, false),
+    ] {
+        g.write("data/minecraft/tags/damage_type/bypasses_armor.json", text);
+        g.reload();
+        assert_eq!(["t:laser", "minecraft:magic"].map(|id| lose(&mut g, &format!("damage @s 5 {id}")) > 4.9), [laser, magic], "{text}");
         g.host.game.player.vitals.health = 20.0;
     }
 }
