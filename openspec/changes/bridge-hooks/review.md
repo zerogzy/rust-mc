@@ -93,3 +93,34 @@
 | 在树叶里（passable-foliage） | 创造模式飞着 | `passable_foliage.rs::creative_flight_is_not_slowed` |
 
 需求正文里没有单独场景的句子，测试的说明里写着「需求正文」。
+
+## 变异检查（2026-12-31，对着合并 main 以后的 `226065eb4`）
+
+一次只去掉一处，跑 `hooks`、`mobs`、`damage` 三个测试程序。每一处都让守着它的那条测试失败：
+
+| 去掉的 | 失败的测试 |
+|---|---|
+| 重写的 `canBeReplaced` 说了算 | `override_wins_over_replaceable` |
+| 飞着的玩家也查身子里的方块 | `flying_player_is_inside_too` |
+| `stepOn` 用 `on_pos(0.2)` | `step_on_finds_the_supporting_block` |
+| 自己写 `travel` 的生物也查 | `self_travelling_mob_is_inside_too` |
+| 没调 `super.mobInteract` 就不喂 | `refusing_mob_is_not_fed` |
+| `super` 以后出错只喂一次 | `an_error_after_super_feeds_once` |
+| 不是有限数的速度不理 | `step_on_ignores_non_finite_motion` |
+| 用到头（剩 0 刻）还给 `finishUsingItem` | `finish_when_time_is_used_up` |
+| `Properties.replaceable()` | `replaceable_property_reaches_the_engine` |
+| 一群里 5% 是小的 | `herds_have_babies` |
+| `mobInteract` 里问物品标签 | `item_tags_work_inside_mob_interact` |
+| 台阶、活板门不问 `canSurvive` | `support_loss_follows_the_vanilla_class` |
+| 灯笼、贴墙的支撑没了会掉 | `support_loss_follows_the_vanilla_class` |
+| 编号来自登记，不来自 `setId` | `placement_follows_the_vanilla_class` |
+| 原版类自己的放法 | `placement_follows_the_vanilla_class` |
+| 没有 AI 的、飞的生物也查 | `mobs_that_do_not_walk_are_inside_too` |
+| `hurtServer` 照实返回 | `hurt_server_tells_whether_it_landed` |
+
+另外两处一次关掉一片：不认任何重写，`hooks`、`mobs` 里 46 条失败；不登记受伤和死亡的三个事件，`damage` 里 5 条失败。
+
+## 真客户端（2026-12-31，合并以后的 `226065eb4`，单人，10 张）
+
+- 手拿 `framed_torch` 点地、点墙各放一个，放下去的都还是 `framed_torch`：`/fill … replace mcwlights:framed_torch` 把两个都换成了金块。
+- 石头屋子盖 `mcwroofs:oak_planks_roof`，里面和盖橡木台阶、橡木楼梯一样黑，没盖时是亮的。天花板上有一条细亮边：jar 里那个模型斜着的一条木板转 22.5 度以后比方块底面低 0.15 像素，是模组自己的样子。
