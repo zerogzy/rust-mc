@@ -71,3 +71,13 @@ fn both_ways_drop_the_same_things_without_silk_touch_or_fortune() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// 官方 jar 有三万多个条目，打开一次就要几十毫秒。联机的客户端第一次挖方块时才建规则表，表里每个标签都重开一次会停住好几秒。
+#[test]
+fn jar_rules_open_the_official_jar_once() {
+    crate::vanilla_extra::setup();
+    let before = modjar::official_opened();
+    let r = modtest::sim::rules::build(modjar::get());
+    assert_eq!(modjar::official_opened() - before, 1, "建一次规则表打开官方 jar 的次数");
+    assert!(r.enchanted_tables().count() > 100, "确实读了官方的表");
+}

@@ -79,7 +79,7 @@ pub fn build(jars: &modjar::Jars) -> Rules {
 /// （mod-recipes-loot design.md D1）。
 pub fn build_with(jars: &modjar::Jars, types: &crate::hooks::DataTypes) -> Rules {
     let mut j = base();
-    let extra = jar::merge(&mut j, jars, types);
+    let extra = modjar::with_official(|| jar::merge(&mut j, jars, types));
     let mut r = from_json(j);
     extra.add(&mut r);
     r
