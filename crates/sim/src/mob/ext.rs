@@ -384,8 +384,13 @@ impl Mob {
         key.read_sync(&seen.iter().find(|s| s.0 == id)?.1)
     }
 
-    /// 改附件，没有时先存下默认值（`getData` 返回的那份在 Java 里就能改）。
+    /// 改附件，没有时先存下默认值（`getData` 返回的那份在 Java 里就能改）；副本上从服务端发来的那份改起，和 [`Self::get_data`] 读到的一样。
     pub fn data_of<T: AttachData>(&mut self, key: AttachKey<T>) -> &mut T {
+        if !self.has_data(key)
+            && let Some(v) = self.seen_data(key)
+        {
+            self.set_data(key, v);
+        }
         self.ext_mut().attachments.get_data(key)
     }
 

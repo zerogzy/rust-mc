@@ -42,7 +42,7 @@ use crate::level::{Event, View};
 use crate::vitals::Cause;
 pub use ai::{pack_difference, unpack_difference};
 pub(crate) use arrow::in_water;
-pub use arrow::{Arrow, Dart, Pickup};
+pub use arrow::{Arrow, Dart, Pickup, Rebound};
 pub use effects::kind_of;
 use glam::{DVec3, IVec3};
 pub use kind::{Kind, Spec};
@@ -650,7 +650,7 @@ pub struct Out {
     /// 打了玩家：(谁打的, 伤害, 从哪打来的, 打了哪个玩家)。
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
     /// `hits` 里第几条是哪一只打的（实体编号）；不是近身打的没有。
-    pub hit_by: Vec<(usize, u32)>,
+    pub hit_by: Vec<(usize, u32, bool)>,
     /// `hits` 里第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// `hits` 里第几条打伤了，才放的声音。
@@ -661,12 +661,14 @@ pub struct Out {
     pub shot_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
     /// `shot` 里第几条是哪支箭；荆棘反伤这类没有。
     pub shot_by: Vec<(usize, Dart)>,
-    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 箭)。
-    pub duel: Vec<(f32, DVec3, u32, Dart)>,
+    /// `shot` 里第几条没打伤的话，箭弹回去的样子。
+    pub shot_back: Vec<(usize, Rebound)>,
+    /// 玩家的箭射中了玩家：(伤害, 从哪打来的, 打了哪个玩家, 箭, 没打伤时弹回去的样子)。
+    pub duel: Vec<(f32, DVec3, u32, Dart, Rebound)>,
     /// 玩家的箭射中以后落回他自己身上的事（荆棘）：(哪个玩家, 什么事, 附魔的主人)。
     pub back: Vec<(u32, After, Owner)>,
     /// 点着了玩家：(哪个玩家, 烧几刻)。
-    pub ignite: Vec<(u32, i32)>,
+    pub ignite: Vec<(usize, i32)>,
     /// 把玩家挤开：(哪个玩家, 往哪)。同一个玩家可以有好几条，加起来算。
     pub push: Vec<(u32, DVec3)>,
     /// 吃掉了地上的哪件东西（各一个）。
@@ -684,9 +686,9 @@ pub struct Out {
 }
 
 impl Out {
-    /// 第 `by` 只（种类 `kind`，站在 `from`）近身打了玩家 `who`。
-    pub fn hit(&mut self, kind: Kind, by: u32, damage: f32, from: DVec3, who: u32) {
-        self.hit_by.push((self.hits.len(), by));
+    /// 第 `by` 只（种类 `kind`，站在 `from`）近身打了玩家 `who`。`effects` = 打伤了接着算附魔的事。
+    pub fn hit(&mut self, kind: Kind, by: u32, damage: f32, from: DVec3, who: u32, effects: bool) {
+        self.hit_by.push((self.hits.len(), by, effects));
         self.hits.push((kind, damage, from, who));
     }
 
@@ -1579,6 +1581,17 @@ impl Mobs {
         match self.foes.iter_mut().find(|f| f.0 == who) {
             Some(f) => (f.1, f.2) = (foe, self.tick),
             None => self.foes.push((who, foe, self.tick)),
+        }
+    }
+
+    /// 生物 `id` 近身打伤了玩家 `who`（全挡住的不算）：狗来帮主人，蜜蜂丢了刺。
+    pub fn landed(&mut self, who: u32, id: u32) {
+        self.quarrel(who, id);
+        if let Some(i) = self.find(id).filter(|&i| self.list[i].kind == Kind::Bee) {
+            let m = &mut self.list[i];
+            m.lose_sting();
+            let at = m.pos;
+            self.out.cry(at, "entity.bee.sting", 1.0, 1.0);
         }
     }
 

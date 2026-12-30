@@ -599,8 +599,7 @@ impl Mobs {
                 m.cooldown = 20;
                 let dmg = m.attribute_or(super::types::Attribute::AttackDamage, spec.damage as f64) as f32;
                 if m.target == env.who {
-                    self.out.hit(m.kind, m.id, dmg, m.pos, env.who);
-                    self.quarrel(env.who, m.id); // 狗来帮主人
+                    self.out.hit(m.kind, m.id, dmg, m.pos, env.who, true);
                     if spec.fickle && self.n(2) == 0 {
                         m.target = 0;
                     }

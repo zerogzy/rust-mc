@@ -228,6 +228,9 @@ fn burning_zombie_ignites_and_calls_for_help() {
     for _ in 0..600 {
         let m = g.mobs.get_mut(id).unwrap();
         (m.fire, m.health) = (100, 20.0);
+        // 打伤了才着：`mob_ticks` 不走玩家的刻，无敌时间在这里减，不然只有第一下算；血补满，免得没几下就死了
+        let v = &mut g.player.vitals;
+        (v.health, v.cooldown) = (20.0, (v.cooldown - 1).max(0));
         g.mob_ticks(1);
         lit |= g.player.vitals.fire > 0;
     }

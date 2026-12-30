@@ -297,7 +297,13 @@ impl Game {
                     self.menu_do(w, |c, inv, _| c.set(inv, r, item));
                 }
             }
-            Action::SetCarriedItem { slot } if (0..9).contains(&slot) => self.inv.selected = slot as usize,
+            Action::SetCarriedItem { slot } if (0..9).contains(&slot) => {
+                // 主手正用着的当场停下，这一刻后面挨的打就挡不住了
+                if slot as usize != self.inv.selected && self.player.holding == 1 {
+                    self.player.holding = 0;
+                }
+                self.inv.selected = slot as usize;
+            }
             Action::PlayerAction { action: act @ (PlayerAct::DropItem | PlayerAct::DropAllItems), .. } => {
                 let n = if act == PlayerAct::DropAllItems { u8::MAX } else { 1 };
                 bus::drop_held(&mut self.drops, &mut self.lv, w, &self.player, &mut self.inv, n);
@@ -307,6 +313,7 @@ impl Game {
                 std::mem::swap(&mut self.inv.items[k], &mut self.inv.offhand);
                 // 正用着的停下（`stopUsingItem`）
                 self.hands_on.stop_eating(&mut self.player);
+                self.player.holding = 0;
             }
             Action::Ui(a) => self.ui_action(a, w),
             _ => {}

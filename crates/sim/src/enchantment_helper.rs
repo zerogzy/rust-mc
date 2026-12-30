@@ -17,7 +17,7 @@ use crate::player::Player;
 use crate::vitals::Cause;
 use glam::DVec3;
 use std::sync::Arc;
-use world::Identifier;
+use world::{BlockId, Identifier};
 
 /// 物品上的一种附魔。
 #[derive(Clone, Debug)]
@@ -60,8 +60,8 @@ pub struct Worn {
     gear: [Slot; 6],
     all: Arc<Enchantments>,
     pub list: Vec<Held>,
-    /// 挨打掉的耐久，还没写回物品栏的（脚、腿、胸、头）；`gear` 里的已经掉过了。
-    pending: [u16; 4],
+    /// 挨打掉的耐久，还没写回物品栏的，次序同 `gear`；`gear` 里的已经掉过了。
+    pending: [Option<(BlockId, u16)>; 6],
     /// 有一件挨打时坏了：下次 [`Self::update`] 一定算变了。
     broke: bool,
 }
@@ -95,31 +95,47 @@ impl Worn {
         let n = (damage / 4.0).max(1.0) as u16;
         let mut broken = 0;
         for k in slots {
-            let Some(s) = self.gear[k + 2].filter(|s| s.durability() > 0 && wears_when_hurt(s, cause)) else { continue };
-            let n = durability_change(&s, &self.all, random, n);
-            self.pending[k] = self.pending[k].saturating_add(n);
-            self.gear[k + 2] = s.wear(n);
-            if self.gear[k + 2].is_none() {
-                self.list.retain(|h| h.slot != EquipmentSlot::ALL[k + 2]);
-                (self.broke, broken) = (true, broken + 1);
+            if self.gear[k + 2].is_some_and(|s| wears_when_hurt(&s, cause)) && self.lose(k + 2, n, random) {
+                broken += 1;
             }
         }
         broken
     }
 
-    /// 把挨打掉的耐久写回物品栏的盔甲格。这一格已经换了别的就算了。
-    pub fn settle(&mut self, armor: &mut [Slot; 4]) {
-        for (k, n) in std::mem::take(&mut self.pending).into_iter().enumerate().filter(|x| x.1 > 0) {
-            // 坏了的 `gear` 里已经空了
-            if self.gear[k + 2].is_none_or(|g| armor[k].is_some_and(|s| s.id == g.id)) {
-                armor[k] = armor[k].and_then(|s| s.wear(n));
+    /// 手里举着挡的那件掉 `n` 点耐久（`BlocksAttacks.hurtBlockingItem`），也由 [`Self::settle`] 写回去。返回坏了没有。
+    pub fn wear_hand(&mut self, off: bool, n: u16, random: Random) -> bool {
+        self.lose(off as usize, n, random)
+    }
+
+    /// `gear` 第 `k` 件掉 `n` 点耐久，返回坏了没有。
+    fn lose(&mut self, k: usize, n: u16, random: Random) -> bool {
+        let Some(s) = self.gear[k].filter(|s| s.durability() > 0) else { return false };
+        let n = durability_change(&s, &self.all, random, n);
+        self.pending[k] = Some((s.id, self.pending[k].map_or(0, |p| p.1).saturating_add(n)));
+        self.gear[k] = s.wear(n);
+        if self.gear[k].is_some() {
+            return false;
+        }
+        self.list.retain(|h| h.slot != EquipmentSlot::ALL[k]);
+        self.broke = true;
+        true
+    }
+
+    /// 把挨打掉的耐久写回物品栏：主手、副手、盔甲四格。这一格已经换了别的就算了。
+    pub fn settle(&mut self, main: &mut Slot, off: &mut Slot, armor: &mut [Slot; 4]) {
+        let slots = [main, off].into_iter().chain(armor);
+        for (pending, slot) in std::mem::take(&mut self.pending).into_iter().zip(slots) {
+            if let Some((id, n)) = pending
+                && slot.is_some_and(|s| s.id == id)
+            {
+                *slot = slot.and_then(|s| s.wear(n));
             }
         }
     }
 
     /// 自己算着玩的（客户端预测）：掉的耐久不算数。
     pub fn forget_wear(&mut self) {
-        self.pending = [0; 4];
+        self.pending = Default::default();
     }
 
     /// 玩家手里、身上的东西掉 `n` 点耐久（`ItemStack.hurtAndBreak`）。

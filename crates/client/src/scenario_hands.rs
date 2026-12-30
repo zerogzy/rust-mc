@@ -225,10 +225,32 @@ fn third_person_draws_both_hands() {
     });
 }
 
+// vanilla-extra-shields / 盾牌的样子：看的是画出来的那一叠，物品栏里的小人（没有模组的玩家数据）也一样
+#[test]
+fn the_raised_hand_blocks() {
+    for left in [false, true] {
+        for off in [false, true] {
+            let mut p = player(left);
+            let mut blocks = [false; 2];
+            blocks[off as usize] = true;
+            let arms = |p: &Player| {
+                let h = pose(p, 1.0, 0.0, Arms { holding: [true; 2], blocks, swing_off: false }, false, &ModRender::none()).humanoid();
+                [h.right_arm.x_rot, h.left_arm.x_rot]
+            };
+            let idle = arms(&p);
+            p.holding = off as u8 + 1;
+            let up = arms(&p);
+            let arm = (left != off) as usize;
+            assert!(up[arm] < idle[arm] - 0.5, "左撇子 {left}、副手 {off}：举着的那只抬起来，{idle:?} → {up:?}");
+            assert_eq!(up[1 - arm], idle[1 - arm], "另一只照旧");
+        }
+    }
+}
+
 #[test]
 fn the_arm_that_holds_or_swings_moves() {
     let arms = |left: bool, attack: f32, holding: [bool; 2], swing_off: bool| {
-        let h = pose(&player(left), 1.0, attack, Arms { holding, swing_off }, false, &ModRender::none()).humanoid();
+        let h = pose(&player(left), 1.0, attack, Arms { holding, swing_off, ..Arms::default() }, false, &ModRender::none()).humanoid();
         [h.right_arm.x_rot, h.left_arm.x_rot]
     };
     for left in [false, true] {
