@@ -1,5 +1,5 @@
 //! 物品的属性修饰符写在提示框里的那几行：「在主手时：」「7 攻击伤害」（原版 26.3 `world/item/component/ItemAttributeModifiers`、
-//! `ItemStack.addAttributeTooltips`）。
+//! `ItemStack.addAttributeTooltips`）。附魔加的修饰符（效率的挖掘效率）没写：附魔还没有效果。
 
 use crate::commands::full_id;
 use crate::commands::nbt::{Compound, Tag};

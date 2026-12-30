@@ -115,7 +115,8 @@ fn neoforge_words(code: &str) -> HashMap<String, String> {
 mod neoforge_words_tests {
     use super::*;
 
-    /// `crates/protocol` 里用到的键每一个都有话说：选的语言有就用它，没有这种语言的用英文。
+    /// `crates/protocol` 里用到的键每一个都有话说：选的语言有就用它，没有这种语言的用英文。`KEYS` 是照那边抄的，那边加了新的
+    /// 这里和 `neoforge_lang.py` 都要加。
     #[test]
     fn every_refusal_has_words() {
         const KEYS: [&str; 12] = [

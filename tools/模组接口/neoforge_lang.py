@@ -3,7 +3,7 @@
 用法：python tools/模组接口/neoforge_lang.py <NeoForge 源码目录>
 
 取 `src/main/resources/assets/neoforge/lang/` 里每种语言的 KEYS，写成 {语言: {键: 文字}}。引擎多用了哪句就加进 KEYS 再跑一遍；
-`crates/client/src/gui/mod.rs` 的测试查引擎用到的键都在。
+`crates/client/src/gui/mod.rs` 的测试里也有一份 KEYS，一起加，它查每种语言都有话说。
 """
 import json
 import sys
