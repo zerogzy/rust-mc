@@ -906,8 +906,10 @@ impl Container {
         let own = if key == 40 { SlotRef::Offhand } else { SlotRef::Inv(key) };
         let src = self.get_raw(inv, own);
         if r == SlotRef::Result {
-            if src.is_none() && let Some(o) = self.take_result(inv) {
-                self.set(inv, own, Some(o));
+            // 先占住那一格再扣料：退回来的瓶子、桶会往空格子里放（原版也是先 `setItem` 再 `onTake`）
+            if src.is_none() && self.result.is_some() {
+                self.set(inv, own, self.result);
+                self.take_result(inv);
             }
             return;
         }

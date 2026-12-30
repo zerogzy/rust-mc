@@ -859,6 +859,24 @@ fn 过滤格不收真的东西() {
     r.stays();
 }
 
+/// 数字键拿合成结果：退回来的空瓶不能被结果盖掉。蜂蜜瓶叠着放，用掉一个还剩一个，空瓶回不了原来的格子，要往背包里放。
+#[test]
+fn 数字键拿结果时退回来的瓶子还在() {
+    for button in [0, 3, 40] {
+        let mut r = Room::new(GameMode::Survival);
+        r.g.inv.craft[..4].fill(st("honey_bottle", 2));
+        r.pump();
+        press(&r, 0, button, ContainerInput::Swap);
+        r.pump();
+        let own = if button == 40 { r.g.inv.offhand } else { r.g.inv.items[button as usize] };
+        assert_eq!(own, st("honey_block", 1), "按键 {button}");
+        assert_eq!(r.g.inv.craft[..4], [st("honey_bottle", 1); 4], "按键 {button}");
+        let bottles: u32 = r.g.inv.items.iter().flatten().filter(|s| s.name() == "glass_bottle").map(|s| s.count as u32).sum();
+        assert_eq!(bottles, 4, "按键 {button}");
+        r.stays();
+    }
+}
+
 /// 拖着经过这几格，还没松手。
 fn drag(r: &Room, slots: &[i16]) {
     press(r, OUTSIDE, 0, ContainerInput::QuickCraft);
