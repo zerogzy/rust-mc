@@ -61,9 +61,11 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 - 从 `Packs::paths()` 的包里读 `data/*/dimension/**.json`，后面的包盖掉前面的；同一个包里按名字排。维度类型先在包里找，再找官方 jar，再认引擎自带的 `rmc:tall`。
 - 目录名会撞在一起或者跑到外面去的 id（有一段是空的、以 `.` 结尾）报错：它们在盘上和别的维度是同一个目录。
 - 生成器的写法是 `{"type": …, 其余是设置}`，和 `GeneratorData` 一样。`biome_source` 照原样留在设置里。
-- 数据包也可以盖掉 `minecraft:overworld`。存档里主世界记着的高度照旧优先，旧规矩不变（类型后来改了高度，盖好的世界不跟着变）。
+- 数据包也可以盖掉 `minecraft:overworld`，旧世界也一样，维度类型（连同高度、天空光这些）和生成器整个照数据包的（`WorldDimensions.bake`）。存档里照旧记原来的主世界，拿掉数据包就回去。高度变了以后，落在外面的方块改动不显示，留在存档里，高度变回来又在。没有被盖掉时，存档里主世界记着的高度照旧优先，旧规矩不变（类型后来改了高度，盖好的世界不跟着变）。
+- 必填的字段缺了算写错：`minecraft:noise` 的 `settings`、`biome_source`，`minecraft:flat` 的 `settings.layers`。`minecraft:noise` 直接写内容的噪声设置、别的群系来源，引擎还不支持，算建不出地形，不能悄悄换成主世界的。
+- 带 `neoforge:conditions` 的维度文件，条件还不会判断，跳过并写日志；先定哪个包的文件生效，再看条件。
 - `WorldPreset` 加 `dimensions: Vec<(Identifier, Value)>`，写法和数据包的 `dimension` 文件一样，自带的预设都是空的；模组能加。
-- 存档的 `world.json` 加 `dimensions`：id 对着 `LevelStem.CODEC` 的写法（`{type, generator}`，原样存；`GeneratorData` 只记高度，存不下没有天空光这些），不含主世界（主世界还是 `generator`、`earth` 那几项）。照 `WorldGenSettings.of`，存的是合起来以后建好了的全部；跳过的下次存档就不在里面了（NeoForge 的 `LenientUnboundedMapCodec` 也是读不出来的就没了），它的存档目录留着，数据包或模组 jar 再声明它时接着用。读到建不出来的跳过，写日志；数据包里的建不出来，世界就打不开（26.3 注册表读不出来也进不去）。
+- 存档的 `world.json` 加 `dimensions`：id 对着 `LevelStem.CODEC` 的写法（`{type, generator}`，原样存；`GeneratorData` 只记高度，存不下没有天空光这些），不含主世界（主世界还是 `generator`、`earth` 那几项）。存的是和数据包合起来**以前**的名单：新世界是预设的，旧世界是读到的（`server/Main.java` 的 `createNewWorldData`、`CreateWorldScreen.onCreate`、`MinecraftServer` 构造函数都是这样；最初写的「照 `WorldGenSettings.of` 存合起来以后的」不对，26.3 里没有地方调它，2026-12-31 源码对照时改正）。读不出来的下次存档就不在里面了（NeoForge 的 `LenientUnboundedMapCodec` 也是读不出来的就没了）；读得出来、只是引擎建不出地形的，和没有官方 jar 时的，照旧留着。目录都留着，再声明它时接着用。读到建不出来的跳过，写日志；数据包里的建不出来，世界就打不开（26.3 注册表读不出来也进不去）。
 - 数据包和模组 jar 里写得对、只是引擎的生成器建不出地形的（比如 `minecraft:noise` 用别的噪声设置）跳过，写日志。本机装着的 Katters Structures 就带着一个这样的维度，照「写错了」处理的话装着它就一个世界也打不开；原版是能开的。
 - 数据包在 `/reload` 时改了维度不管，下次开世界才算，和原版一样。
 

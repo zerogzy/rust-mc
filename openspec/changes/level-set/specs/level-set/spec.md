@@ -8,7 +8,7 @@
 
 ### Requirement: 一局里有哪些世界
 
-开世界时 SHALL 把启用的数据包和模组 jar 里 `data/<命名空间>/dimension/<路径>.json` 声明的维度，和存档（新世界是世界预设）里记着的维度合起来，每个建一个世界；同一个 id 以数据包的为准（照 `WorldDimensions.bake`）。次序 SHALL 是主世界、`minecraft:the_nether`、`minecraft:the_end`，然后是别的，先数据包的后存档的。维度类型写 id 时 SHALL 从官方 jar、模组 jar 和数据包的 `dimension_type` 里找，也可以直接写内容。存档 SHALL 记下建好的全部维度，数据包拿掉以后维度还在。写得对、引擎的生成器还建不出地形的维度 SHALL 跳过并写日志（主世界除外，那样世界打不开）。
+开世界时 SHALL 把启用的数据包和模组 jar 里 `data/<命名空间>/dimension/<路径>.json` 声明的维度，和存档（新世界是世界预设）里记着的维度合起来，每个建一个世界；同一个 id 以数据包的为准（照 `WorldDimensions.bake`）。次序 SHALL 是主世界、`minecraft:the_nether`、`minecraft:the_end`，然后是别的，先数据包的后存档的。维度类型写 id 时 SHALL 从官方 jar、模组 jar 和数据包的 `dimension_type` 里找，也可以直接写内容。存档 SHALL 只记预设带的维度和主世界原来的设置，不记数据包加的、盖掉的（照 `WorldGenSettings`）：数据包拿掉以后，下次开世界就没有它加的维度，主世界也回到原来的设置，它们的存档目录留着。写得对、引擎的生成器还建不出地形的维度 SHALL 跳过并写日志（主世界除外，那样世界打不开）。
 
 #### Scenario: 数据包加一个维度
 
@@ -27,12 +27,17 @@
 
 #### Scenario: 数据包拿掉了
 
-- **WHEN** `rmc_test:cave` 用官方的维度类型 `minecraft:the_nether`，存过档；拿掉数据包再打开
-- **THEN** `rmc_test:cave` 还在，改过的方块也在
+- **WHEN** `rmc_test:cave` 用官方的维度类型 `minecraft:the_nether`，改过方块、存过档；拿掉数据包打开一次、存档，再放回数据包打开
+- **THEN** 拿掉时没有 `rmc_test:cave`，它的存档目录还在；放回以后又有了，改过的方块也在
+
+#### Scenario: 盖掉主世界的数据包拿掉了
+
+- **WHEN** 用盖掉 `minecraft:overworld` 的数据包（高度 0 到 127）新建超平坦世界，存过档；拿掉数据包再打开
+- **THEN** 有数据包时主世界的维度类型、高度、生成器都是数据包写的；拿掉以后是超平坦预设的，高度 -64 到 319
 
 #### Scenario: 存档里的维度建不出来
 
-- **WHEN** 存档里记着的 `rmc_test:gone` 用的生成器 `gone_mod:gen` 没有登记
+- **WHEN** 存档里记着的（模组的预设带的）`rmc_test:gone` 用的生成器 `gone_mod:gen` 没有登记
 - **THEN** 世界打得开，没有 `rmc_test:gone`，日志里有一条写着这个 id 和 `gone_mod:gen`；它的存档目录还在
 
 #### Scenario: 数据包里写错了
