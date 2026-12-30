@@ -222,8 +222,9 @@ pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Op
         | UiAct::CreativeClear
         | UiAct::View { .. }
         | UiAct::Hidden(_)
-        | UiAct::Choose(_)
-        | UiAct::Fuel { .. } => true,
+        | UiAct::Choose(_) => true,
+        // 从背包往炉子里放，和配方书摆放一样先看 `stillValid`
+        UiAct::Fuel { .. } => game.menu_fits(w),
     };
     if !ok {
         return;

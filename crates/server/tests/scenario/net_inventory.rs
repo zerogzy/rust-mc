@@ -3,7 +3,7 @@
 //! 客户端的副本、图标弹跳、写进影子在 `client` 的场景测试里。
 
 use game::access::{EditWorld, edit};
-use game::menu::{Container, HERE, OUTSIDE, SlotRef};
+use game::menu::{Container, HERE, OUTSIDE, SlotRef, UiAct};
 use game::{Action, Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use net::{ClientConfig, Listener, ServerConfig};
@@ -932,6 +932,62 @@ fn 刚拆掉的容器点不进去() {
         }
     }
 }
+
+/// 按钮、改名、照配方书摆、JEI 添燃料也一样先看 `stillValid`；后两样是从背包往里放，不看的话东西就没了。
+#[test]
+fn 刚拆掉的容器按钮和摆放都不算() {
+    let smelt = sim::rules::rules().book.iter().find(|r| r.cook > 0 && r.station.is_none() && r.out.name() == "stone").expect("应有烧石头的配方");
+    let recipe = game::menu::recipe::id_of(smelt).unwrap() as i32;
+    for gone in [false, true] {
+        let room = |name: &str, menu| {
+            let mut r = Room::new(GameMode::Survival);
+            r.put(AT, name, &[]);
+            r.open(A, menu);
+            r
+        };
+        let wreck = |r: &mut Room| {
+            if gone {
+                let block = r.w.block(AT.x, AT.y, AT.z);
+                edit(&mut r.w, &mut r.g.lv, |e| e.destroy(AT, block, None, false));
+            }
+        };
+        let mut r = room("stonecutter", Menu::Cutter(AT));
+        r.g.inv.craft[0] = st("stone", 1);
+        // 先按一下，让它记住现在切的是石头
+        r.send(A, ServerboundContainerButtonClick { container_id: r.people[A].view.id, button_id: 1 });
+        r.pump();
+        assert_eq!(r.g.menu.pick, Some(1), "前提：按钮管用");
+        wreck(&mut r);
+        r.send(A, ServerboundContainerButtonClick { container_id: r.people[A].view.id, button_id: 0 });
+        r.pump();
+        assert_eq!(r.g.menu.pick, Some(gone as usize), "按钮，拆掉了 {gone}");
+        r.stays();
+
+        let mut r = room("anvil", Menu::Anvil(AT));
+        wreck(&mut r);
+        r.send(A, ServerboundRenameItem { name: "x".into() });
+        r.pump();
+        assert_eq!(r.g.menu.name == "x", !gone, "改名，拆掉了 {gone}");
+        r.stays();
+
+        let mut r = room("furnace", Menu::Furnace(AT));
+        r.g.inv.items[0] = st("cobblestone", 8);
+        wreck(&mut r);
+        r.send(A, ServerboundPlaceRecipe { container_id: r.people[A].view.id, recipe, use_max_items: true });
+        r.pump();
+        assert_eq!(r.g.inv.items[0], if gone { st("cobblestone", 8) } else { None }, "配方书，拆掉了 {gone}");
+        r.stays();
+
+        let mut r = room("furnace", Menu::Furnace(AT));
+        r.g.inv.items[0] = st("coal", 8);
+        wreck(&mut r);
+        let act = UiAct::Fuel { item: st("coal", 1).unwrap().id, max: true };
+        server::action::ui(act, &mut r.g, &mut r.w, &mut None, &mut r.s.players[A].seen.inventory);
+        assert_eq!(r.g.inv.items[0], if gone { st("coal", 8) } else { None }, "燃料，拆掉了 {gone}");
+        r.stays();
+    }
+}
+
 
 /// 拖到一半箱子没了，格子少了 27 个：松手不算，东西还在手上。
 #[test]
