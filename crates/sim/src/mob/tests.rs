@@ -145,7 +145,7 @@ fn sliding_along_a_wall_is_not_stuck() {
         let c = &mut m.list[0];
         // 一直朝墙那边斜着走
         c.path.clear();
-        c.goal = Some(c.pos + DVec3::new(8.0, 0.0, 8.0));
+        (c.pace, c.goal) = (1.0, Some(c.pos + DVec3::new(8.0, 0.0, 8.0)));
         m.tick(&v, &e);
         bumps += m.list[0].has(flag::BUMP) as u32;
         stuck = stuck.max(m.list[0].stuck);
