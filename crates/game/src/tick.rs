@@ -1,6 +1,7 @@
 //! 权威状态的一刻：生物、世界、玩家的身体、掉落物碰到的机器。各步的先后由 `camera::Controller::frame` 排。
 
 use glam::{DVec3, IVec3};
+use sim::blocking::Hit;
 use sim::collide::Blocks;
 use sim::player::{GameMode, Keys, Options};
 
@@ -268,28 +269,36 @@ impl Game {
         // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
         let poison = self.lv.difficulty.bee_poison();
         for (n, (kind, damage, from, who)) in out.hits.into_iter().enumerate() {
+            let by = out.hit_by.iter().find(|b| b.0 == n).copied();
+            let weapon = by.and_then(|b| self.mobs.get(b.1)).and_then(|m| m.item_by_slot(sim::mob::monster::EquipmentSlot::MainHand));
             let Some(p) = self.body_of_mut(who) else { continue };
-            if p.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
+            let hit = Hit::new(sim::vitals::Cause::Mob(kind), damage).from(from).with(weapon, p);
+            if p.hurt_by(&crate::access::Sight(&*w), hit).hit {
                 if kind == sim::mob::Kind::Bee && poison > 0 {
                     p.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                out.ignite.iter().filter(|e| e.0 == n).for_each(|e| p.ignite(e.1));
                 knock_back(p, from, 0.4);
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
+                if let Some((_, mob, _)) = by {
+                    self.mobs.landed(who, mob);
+                }
                 // EnchantmentHelper.doPostAttackEffects：荆棘、生物手里的火焰附加
-                if let Some(&(_, mob)) = out.hit_by.iter().find(|b| b.0 == n) {
+                if let Some((_, mob, true)) = by {
                     self.as_player(who, |g| crate::aftermath::bitten(who, &g.lv, &mut g.player, &mut g.inv, &crate::access::Sight(&*w), &mut g.mobs, mob));
                 }
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
             let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1);
+            let back = out.shot_back.iter().find(|b| b.0 == n).map(|b| b.1);
             let Some(p) = self.body_of_mut(who) else { continue };
             let burning = p.vitals.fire;
             if dart.is_some_and(|d| d.on_fire) {
                 p.ignite(sim::mob::Dart::BURN);
             }
-            if p.hurt_in(&crate::access::Sight(&*w), cause, damage) {
+            if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.map_or(from, |b| b.at()))).hit {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 // 没有射的人（发射器），凶手是那支箭自己（`AbstractArrow.onHitEntity`）
                 if cause == sim::damage_type::arrow()
@@ -300,21 +309,22 @@ impl Game {
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {
                     crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
+                    // 发射器射的没有凶手
+                    if d.owner != 0 {
+                        self.mobs.quarrel(who, d.owner);
+                    }
                 }
+                self.lv.events.extend(back.map(|b| self.mobs.arrow_lands(b.at())));
             } else {
                 p.vitals.fire = burning;
+                self.lv.events.extend(back.and_then(|b| self.mobs.arrow_bounces(b)));
             }
         }
-        for (damage, from, who, dart) in out.duel {
-            crate::rivals::arrow(self, w, (damage, from), who, &dart);
+        for (damage, from, who, dart, back) in out.duel {
+            crate::rivals::arrow(self, w, (damage, from), who, &dart, back);
         }
         for (who, after, owner) in out.back {
             self.as_player(who, |g| crate::aftermath::suffer(&mut g.player, &mut g.inv, &crate::access::Sight(&*w), &after, &owner));
-        }
-        for (who, ticks) in out.ignite {
-            if let Some(p) = self.body_of_mut(who) {
-                p.ignite(ticks);
-            }
         }
         let pushed = |who: u32| out.push.iter().filter(|p| p.0 == who).map(|p| p.1).sum::<DVec3>().clamp_length_max(0.2);
         if self.ride.is_none() && self.seat.is_none() && !self.player.flying {
@@ -434,7 +444,7 @@ impl Game {
                     self.mobs.thunder_hit(body - n);
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
-                E::Crush { body, damage } | E::Burst { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
+                E::Crush { body, damage } | E::Burst { body, damage, .. } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
                     // 原因和玩家那边一样（`fx.rs`）
                     let cause = match *e {
                         E::Crush { .. } => Cause::Anvil,
@@ -620,6 +630,8 @@ impl Game {
     /// 玩家的身体走一刻：睡觉、移动、碰到的机器、落地、鞘翅磨损。`aim` = 准星指着哪一格。返回（移动前在哪，移动前在不在地上）。
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
+        // 走路、坐着、睡着、死了、自己在客户端走的都算（Player.tick）
+        self.player.cooldowns.tick();
         self.lv.brief(&mut self.player);
         self.player.install_ext(&self.lv.hooks);
         self.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));

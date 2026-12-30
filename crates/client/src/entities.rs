@@ -1110,7 +1110,7 @@ pub fn emit_item(out: &mut Verts, stack: Stack, origin: glam::Mat4, bob: f32, sp
     }
     let Some(look) = blockitem::paint_stack(&stack, false, blockitem::At::Ground) else { return };
     let ground = blockitem::display(&look.ground, false);
-    let (lo, hi) = blockitem::bounds(&look, &ground);
+    let (lo, hi) = blockitem::paint_bounds(&look, &ground);
     let depth = hi.z - lo.z;
     let mut base = origin * Mat4::from_translation(Vec3::new(0.0, bob - lo.y + 0.0625, 0.0)) * Mat4::from_rotation_y(spin);
     // 多份副本：随机数用物品 id 当种子（每帧一样，位置稳定）

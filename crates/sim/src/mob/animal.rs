@@ -334,7 +334,7 @@ impl<'a> Herd<'a> {
 
     /// 打玩家 `who` 一下。
     pub fn hit_player(&mut self, m: &Mob, damage: f32, who: u32) {
-        self.mobs.out.hit(m.kind, m.id, damage, m.pos, who);
+        self.mobs.out.hit(m.kind, m.id, damage, m.pos, who, true);
     }
 
     /// 正拿在手里的这只自己受伤（饿的、烧的）。
