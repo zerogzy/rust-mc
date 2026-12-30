@@ -236,12 +236,12 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
                     load_sign_text(&mut s, side, t);
                 }
             }
-            s.waxed = c.get("is_waxed").and_then(Tag::as_f64).is_some_and(|v| v != 0.0);
+            s.waxed = c.get("is_waxed").and_then(Tag::as_bool).unwrap_or(false);
             be.sign = Some(Box::new(s));
         }
         Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
-        Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_f64).is_some_and(|v| v != 0.0) as u16,
+        Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_bool).unwrap_or(false) as u16,
         _ => {
             if let Some((_, load)) = own_nbt(id) {
                 load(be, c);

@@ -173,6 +173,12 @@ impl Tag {
         }
     }
 
+    /// `ValueInput.getBooleanOr` 的读法：`NumericTag.byteValue` 不是 0，所以 `0.5`、`256` 是假；不是数字是 None。
+    /// `Codec.BOOL` 读的键是另一条（`NbtOps.getBooleanValue`）：不等于 0 就是真。
+    pub fn as_bool(&self) -> Option<bool> {
+        self.as_f64().map(|_| self.as_i64() as i8 != 0)
+    }
+
     /// `NbtUtils.compareNbt(pattern, tag, partialListMatches = true)`：`self` 是要求。
     pub fn matches(&self, tag: Option<&Tag>) -> bool {
         let Some(tag) = tag else { return false };
