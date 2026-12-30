@@ -195,10 +195,20 @@ impl Walk {
 
     /// 被传送到 `p` 现在的地方了。当场就告诉他，不等那里的区块：区块没到的人不走刻，等到 [`Self::begin`] 才说的话，他一直
     /// 留在原处。传到原地的也算，浮空的刻数清零（`ServerPlayer.teleportTo`、`ServerGamePacketListenerImpl.teleport`）。
-    pub(crate) fn moved(&mut self, p: &Player) {
-        self.at = None;
-        self.begin(p, false);
+    ///
+    /// `turned` = 传送时写了朝向，照写的转；没写的保持客户端自己的朝向（`Relative.ROTATION`）：他在传送到之前转的头不能转回去。
+    pub(crate) fn moved(&mut self, p: &Player, turned: bool) {
+        self.sent(p, turned);
         self.at = Some((p.pos, [p.y_rot, p.x_rot]));
+    }
+
+    /// 告诉他 `p` 现在在哪。朝向只在传送时写了、服务端转过他、刚进来时才说。
+    fn sent(&mut self, p: &Player, turned: bool) {
+        let turn = [p.y_rot, p.x_rot];
+        let turned = turned || self.at.is_none_or(|(_, was)| was != turn);
+        self.place(p.pos, turned.then_some(turn));
+        // `resetFlyingTicks`
+        (self.afloat.ticks, self.led.ticks) = (0, 0);
     }
 
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。
@@ -212,9 +222,7 @@ impl Walk {
     pub(crate) fn begin(&mut self, p: &Player, carried: bool) {
         let now = (p.pos, [p.y_rot, p.x_rot]);
         if self.at.is_none() || !carried && self.at != Some(now) {
-            self.place(now.0, Some(now.1));
-            // `resetFlyingTicks`
-            (self.afloat.ticks, self.led.ticks) = (0, 0);
+            self.sent(p, false);
         }
     }
 

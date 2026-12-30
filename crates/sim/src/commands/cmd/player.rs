@@ -151,7 +151,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
                 (p.y_rot, p.x_rot) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
                 (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
             }
-            c.host.teleported();
+            c.host.teleported(rot.is_some());
         }),
         EntityId::Item(id) => {
             if let Some(mut v) = c.host.item(id) {

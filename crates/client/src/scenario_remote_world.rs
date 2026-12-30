@@ -511,6 +511,28 @@ fn 摔下来() {
     assert_eq!(alice.settle(&mut server).y, -60.0);
 }
 
+// player-movement / 服务端挪他 / 传送到之前转了头
+#[test]
+fn 传送到之前转了头() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let at = alice.settle(&mut server);
+    let look = |r: &Remote| (r.c.game.player.y_rot, r.c.game.player.x_rot);
+    let to = at + DVec3::X * 4.0;
+    // 没写朝向：转到哪还是哪；写了的照写的
+    for (tail, want) in [("", (40.0, 20.0)), (" 90 10", (90.0, 10.0))] {
+        alice.settle(&mut server);
+        let was = alice.c.replica.position.last_teleport();
+        server.execute_console(&format!("tp Alice {:?} {:?} {:?}{tail}", to.x, to.y, to.z));
+        assert_eq!(alice.c.replica.position.last_teleport(), was, "前提：传送还没到");
+        (alice.c.game.player.y_rot, alice.c.game.player.x_rot) = (40.0, 20.0);
+        alice.wait(&mut server, "传送到了", |_, r| r.c.replica.position.last_teleport() != was);
+        assert_eq!(look(&alice), want, "tp{tail}：客户端的朝向");
+        alice.wait(&mut server, "服务器那边的朝向也一样", |s, _| person(s, |g| (g.player.y_rot, g.player.x_rot)) == Some(want));
+    }
+}
+
 // ---------------------------------------------------------------- 离开服务器的世界
 
 // remote-world / 离开服务器的世界 / 服务器关了

@@ -31,7 +31,8 @@ impl Commands {
         self.dismount(host, self.myself(), false);
         let p = host.player_mut();
         (p.pos, p.old_pos, p.delta) = (e.pos, e.pos, DVec3::ZERO);
-        host.teleported();
+        // 原版这里写了朝向（`ServerPlayer.setCamera`）
+        host.teleported(true);
         self.watching = Some(Watching { target: t });
     }
 

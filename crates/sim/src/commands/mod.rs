@@ -150,8 +150,8 @@ pub trait Host {
     fn selected(&self) -> usize;
     /// 放进物品栏，返回放不下的个数（`Inventory.add`）。
     fn give(&mut self, s: crate::item::Stack) -> u8;
-    /// 玩家被传送了：位置已经改好。
-    fn teleported(&mut self) {}
+    /// 玩家被传送了：位置已经改好。`turned` = 朝向也是传送时说的；假的时候保持他自己的。
+    fn teleported(&mut self, _turned: bool) {}
     /// 玩家的聊天栏多一行。
     fn message(&mut self, text: Text);
     fn title(&mut self, t: Titled);

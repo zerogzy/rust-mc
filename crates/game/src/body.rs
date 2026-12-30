@@ -46,17 +46,17 @@ impl Game {
         (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (y.is_some(), y.is_some());
         if let Some(walk) = &mut self.walks {
-            walk.moved(&self.player);
+            walk.moved(&self.player, false);
         }
     }
 
-    /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。
-    pub fn moved(&mut self) {
+    /// 被命令传送了，位置已经改好：下来、起床，不再找落脚的地方。`turned` = 命令写了朝向。
+    pub fn moved(&mut self, turned: bool) {
         self.leave_bed();
         (self.ride, self.seat, self.search, self.seek) = (None, None, None, None);
         (self.spawned, self.settle) = (true, false);
         if let Some(walk) = &mut self.walks {
-            walk.moved(&self.player);
+            walk.moved(&self.player, turned);
         }
     }
 

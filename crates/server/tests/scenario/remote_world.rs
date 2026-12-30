@@ -221,14 +221,14 @@ fn enter(server: &mut DedicatedServer, name: &str) -> (Client, DVec3) {
     (c, near)
 }
 
-/// 最后一次传送说的就是服务器那边他在的地方，而且是绝对的。
+/// 最后一次传送说的就是服务器那边他在的地方，而且是绝对的。`turned` = 朝向也是；假的时候说的是保持他自己的。
 #[track_caller]
-fn assert_told(server: &mut DedicatedServer, c: &Client) {
+fn assert_told(server: &mut DedicatedServer, c: &Client, turned: bool) {
     let t = c.teleports.last().expect("一次传送都没收到");
     let (pos, y_rot, x_rot) = on(server, &c.name, |g| (g.player.pos, g.player.y_rot, g.player.x_rot));
-    assert_eq!(t.relatives, Relative::NONE, "说的是绝对位置");
+    assert_eq!(t.relatives, if turned { Relative::NONE } else { Relative::ROTATION }, "位置是绝对的");
     assert_eq!(DVec3::from_array(t.change.position), pos, "位置");
-    assert_eq!((t.change.y_rot, t.change.x_rot), (y_rot, x_rot), "朝向");
+    assert_eq!((t.change.y_rot, t.change.x_rot), if turned { (y_rot, x_rot) } else { (0.0, 0.0) }, "朝向");
 }
 
 // ---------------------------------------------------------------- 进服务器的世界
@@ -239,7 +239,7 @@ fn 进来就告诉他在哪() {
     let dir = TempDir::new("");
     let mut server = dir.start();
     let mut alice = arrive(&mut server, "Alice");
-    assert_told(&mut server, &alice);
+    assert_told(&mut server, &alice, true);
     // 落脚以后才说，不是等地形时占位的半空
     assert!(on(&mut server, "Alice", |g| g.spawned), "已经落脚");
     assert_eq!(at(&mut server, &alice).y, -60.0, "超平坦的地面是 -61，人站在上面");
@@ -299,7 +299,7 @@ fn 被传送就告诉他() {
     let out = server.execute_console("tp Alice 20.5 70 -10.5");
     assert_eq!(at(&mut server, &alice), target, "前提：tp 成了：{out:?}");
     wait(&mut server, &mut alice, "tp 以后又一次传送", |_, c| c.teleports.len() == 2);
-    assert_told(&mut server, &alice);
+    assert_told(&mut server, &alice, false);
     assert_eq!(DVec3::from_array(alice.teleports[1].change.position), target);
     assert_ne!(alice.teleports[0].id, alice.teleports[1].id, "每次传送的编号不同，才分得清回执是哪次的");
 
@@ -364,7 +364,7 @@ fn 摔十格掉七点血() {
     let up = home + DVec3::Y * 10.0;
     on(&mut server, "Alice", |g| g.teleport(up.x, Some(up.y), up.z));
     wait(&mut server, &mut alice, "传送到半空", |_, c| c.teleports.len() == 2);
-    assert_told(&mut server, &alice);
+    assert_told(&mut server, &alice, false);
     accept(&mut server, &mut alice);
     // 一次落不到底：落差要攒起来
     for y in [-52.0, -55.0, -58.0] {

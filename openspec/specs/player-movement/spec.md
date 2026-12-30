@@ -39,7 +39,7 @@
 - **THEN** 服务端断开他
 
 ### Requirement: 服务端挪他
-服务端改了他的位置时 SHALL 告诉客户端新的位置，客户端照做之前发的移动 MUST NOT 算数。传送 SHALL 当刻就告诉，不等那里的区块（`ServerGamePacketListenerImpl.teleport`）。
+服务端改了他的位置时 SHALL 告诉客户端新的位置，客户端照做之前发的移动 MUST NOT 算数。传送 SHALL 当刻就告诉，不等那里的区块（`ServerGamePacketListenerImpl.teleport`）。挪他时没有说朝向的（`tp` 没写朝向、下坐骑），客户端 MUST 保持自己的朝向（`Relative.ROTATION`）；说了的照说的转。
 
 #### Scenario: 传送
 - **WHEN** 服务端把他挪到 50 格外，他挪之前发的一步这时才到
@@ -48,6 +48,14 @@
 #### Scenario: 传到没加载的地方
 - **WHEN** 服务端把他传到 70 万格以外，那里的区块还没有
 - **THEN** 当场排好了要告诉他的新位置
+
+#### Scenario: 传送到之前转了头
+- **WHEN** 服务端执行 `tp` 没写朝向，传送还在路上时他转到了 40、20
+- **THEN** 传送以后两边的朝向都是 40、20
+
+#### Scenario: 传送时说了朝向
+- **WHEN** 服务端执行 `tp` 写了朝向 90、10，传送还在路上时他转到了别处
+- **THEN** 传送以后两边的朝向都是 90、10
 
 ### Requirement: 移动的后果由服务端算
 摔伤 SHALL 由服务端按报来的位置和着没着地算，和同样的一段在本机算的相同。

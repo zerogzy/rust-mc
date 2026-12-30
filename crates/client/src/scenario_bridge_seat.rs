@@ -294,7 +294,7 @@ fn 被命令传送走_告诉一次() {
     let mut r = Rig::seated();
     let to = DVec3::new(100.5, 64.0, 100.5);
     (r.g.player.pos, r.g.player.old_pos, r.g.player.delta) = (to, to, DVec3::ZERO);
-    r.g.moved();
+    r.g.moved(false);
     r.only_one_left();
     assert!(r.g.seat.is_none(), "传送以后不应还坐着");
     assert_near(r.g.player.pos, to, "应留在传送到的地方");

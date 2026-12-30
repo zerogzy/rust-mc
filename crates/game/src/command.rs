@@ -187,8 +187,8 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn give(&mut self, s: Stack) -> u8 {
         self.g.inv.add(s, false)
     }
-    fn teleported(&mut self) {
-        self.g.moved();
+    fn teleported(&mut self, turned: bool) {
+        self.g.moved(turned);
     }
     fn message(&mut self, text: Text) {
         self.g.cmd.chat.push(text);
