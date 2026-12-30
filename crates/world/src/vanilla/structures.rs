@@ -132,6 +132,20 @@ struct Built {
     jobs: Vec<Job>,
 }
 
+impl Built {
+    /// 大约占多少内存。方块实体的 NBT 和官方数据共用，不算。
+    fn bytes(&self) -> usize {
+        let tasks = self.jobs.iter().flat_map(|j| &j.tasks).map(|t| {
+            size_of::<Task>()
+                + match t {
+                    Task::Template(cells) => std::mem::size_of_val(cells.as_slice()),
+                    Task::Container | Task::Feature(..) => 0,
+                }
+        });
+        self.chunk.bytes() + self.before.as_ref().map_or(0, |c| c.bytes()) + self.entities.capacity() * size_of::<BlockData>() + tasks.sum::<usize>()
+    }
+}
+
 /// 能记战利品表的容器（实现 `RandomizableContainer` 的方块实体）：箱子、木桶、潜影盒、发射器、投掷器、漏斗、合成器、饰纹陶罐。
 fn holds_loot(block: &str) -> bool {
     let name = block.strip_prefix("minecraft:").unwrap_or(block);
@@ -159,7 +173,7 @@ pub(super) struct Structures {
     /// 反过来。
     back: Vec<AtomicU32>,
     all: Vec<State>,
-    /// 没放的东西：引擎没有的方块（按方块名）、`list` 里的地物（`地物 <名字>`），各多少次。
+    /// 没放的东西：引擎没有的方块（按方块名）；`地物 <名字>`：生成时官方 jar 里找不到的、`/place` 时全部的。各多少次。
     skipped: Mutex<BTreeMap<String, u64>>,
 }
 
@@ -264,7 +278,7 @@ impl Structures {
     pub fn work(&self) -> [crate::generator::Work; 3] {
         [
             self.regions.work("structure_regions", |r| r.capacity() * size_of::<Arc<StructureStart>>()),
-            self.built.work("structure_built", |b| b.chunk.bytes() + b.before.as_ref().map_or(0, |c| c.bytes())),
+            self.built.work("structure_built", Built::bytes),
             self.lists.work("structure_lists", Lists::bytes),
         ]
     }
@@ -653,7 +667,7 @@ impl Structures {
         nearest.map(|n| n.1)
     }
 
-    /// 片的各部分 → 要放的方块和实体。引擎没有的方块、`list` 里的地物不放，计数。
+    /// 片的各部分 → 要放的方块和实体（`/place` 用）。引擎没有的方块、地物片都不放，计数。
     fn collect(&self, g: &Gen, parts: Vec<PiecePart>, out: &mut Placed) {
         for part in parts {
             match part {

@@ -620,8 +620,11 @@ impl ChunkStore {
             }
             // 玩家改过的格子没写，那里的数据也不要
             if !b.entities.is_empty() {
-                let added: HashSet<u32> = added.iter().copied().collect();
-                self.block_data.extend(b.entities.into_iter().filter(|d| added.contains(&crate::height::cell(d.pos[0] & 15, d.pos[1], d.pos[2] & 15))));
+                let cell = |d: &crate::generator::BlockData| crate::height::cell(d.pos[0] & 15, d.pos[1], d.pos[2] & 15);
+                // 写了的格子可能几千个，有数据的只有几个：只记后一种
+                let wanted: HashSet<u32> = b.entities.iter().map(cell).collect();
+                let written: HashSet<u32> = added.iter().copied().filter(|k| wanted.contains(k)).collect();
+                self.block_data.extend(b.entities.into_iter().filter(|d| written.contains(&cell(d))));
             }
             let mut cols = Vec::new();
             for k in added {
