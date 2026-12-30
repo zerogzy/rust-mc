@@ -1816,6 +1816,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         let style = if text.starts_with("§o") { "§o" } else { "" };
         lines.extend(text[style.len()..].split('\n').map(|t| (format!("{style}{t}"), l.color)));
     }
+    lines.extend(sim::components::bees_tooltip(s, &words).map(|(text, color)| (text, 0xFF00_0000 | color)));
     for t in sim::enchantment::tooltip(s, &gui.enchantments) {
         let (text, color) = crate::component::shown(t, &words);
         // 整行斜的，画的地方只认开头的 §o

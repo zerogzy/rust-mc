@@ -115,6 +115,17 @@ fn jar_tooltip_order_color_level() {
     });
 }
 
+// enchantments / 提示框里的附魔 / 先后、颜色、等级（附了魔的蜂巢：几只蜜蜂在附魔上面，蜂蜜在下面，照 `ItemStack.addDetailsToTooltip`）
+#[test]
+fn tooltip_of_an_enchanted_hive() {
+    let g = gui(some());
+    let hive = with("bee_nest", r#"{"minecraft:enchantments":{"minecraft:mending":1},"minecraft:bees":[],"minecraft:block_state":{"honey_level":"3"}}"#);
+    let lines: Vec<_> = stack_lines(&g, &hive).into_iter().map(|l| l.0).collect();
+    let at = |t: &str| lines.iter().position(|l| l.contains(t)).unwrap_or_else(|| panic!("没有 {t}：{lines:?}"));
+    let (bees, ench, honey) = (at("container.beehive.bees"), at("经验修补"), at("container.beehive.honey"));
+    assert!(bees < ench && ench < honey, "{lines:?}");
+}
+
 // enchantments / 提示框里的附魔 / 附魔书
 #[test]
 fn tooltip_of_a_book() {
