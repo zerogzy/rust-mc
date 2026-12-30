@@ -45,12 +45,17 @@
 
 ### Requirement: 精准采集的别的作用
 
-精准采集挖一窝龟蛋 SHALL 每下掉一个（26.3 `TurtleEggBlock.playerDestroy`）。精准采集挖冰 SHALL 不留下水（照附魔标签 `prevents_ice_melting`），挖住着蜜蜂的蜂巢、蜂箱时蜜蜂 SHALL 留在物品里（照 `prevents_bee_spawns_when_mining`）。
+精准采集挖一窝龟蛋 SHALL 每下掉一个（26.3 `TurtleEggBlock.playerDestroy`）。精准采集挖冰 SHALL 不留下水（照附魔标签 `prevents_ice_melting`）；冰变成水只由服务端做，联机的客户端先自己挖掉时那一格 SHALL 是空气（26.3 客户端不走 `playerDestroy`）。挖住着蜜蜂的蜂巢、蜂箱时蜜蜂 SHALL 留在物品里（照 `prevents_bee_spawns_when_mining`）。
 
 #### Scenario: 挖冰
 
 - **WHEN** 生存模式下，冰的下面是石头，分别用精准采集的镐和没有附魔的镐挖掉
 - **THEN** 前一个那一格是空气、掉一个冰；后一个那一格是水，不掉东西
+
+#### Scenario: 联机时挖冰
+
+- **WHEN** 联机，生存模式下挖掉下面是石头的冰，服务端的结果还没到
+- **THEN** 客户端那一格是空气；服务端的结果到了以后两边一样，没有精准采集时是水
 
 #### Scenario: 挖一窝龟蛋
 
