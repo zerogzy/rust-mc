@@ -699,7 +699,8 @@ fn official(j: &Value, all: &mut JarLoot) {
 
 /// 引擎原有的方块里官方的表提到附魔的（精准采集、时运），读一份进 `enchanted`。没有附魔时照旧用规则表里的内部写法。
 fn enchanted_blocks(j: &Value, all: &mut JarLoot) {
-    let names: Vec<&String> = j["loot"].as_object().into_iter().flat_map(|m| m.keys()).filter(|n| !all.blocks.contains_key(*n)).collect();
+    // 看全部方块，不看规则表：只有精准采集才掉的（玻璃、冰、蜂巢）规则表里没有
+    let names: Vec<&str> = reg().blocks.iter().filter(|b| b.ident.namespace() == "minecraft" && !all.blocks.contains_key(b.name)).map(|b| b.name).collect();
     let files: Vec<String> = names.iter().map(|n| format!("data/minecraft/loot_table/blocks/{n}.json")).collect();
     let Some(files) = modjar::read_official(&files) else {
         warn("读不到官方 jar，附了魔的工具挖原版方块和没有附魔时掉的一样");
@@ -711,7 +712,7 @@ fn enchanted_blocks(j: &Value, all: &mut JarLoot) {
         let Some(v) = jar::parse(&bytes, &format!("战利品表 {id}"), "官方 jar") else { continue };
         match (Parse { j, block: true, official: true }).table(&v) {
             Ok(t) => {
-                all.enchanted.insert(name.clone(), id.clone());
+                all.enchanted.insert(name.to_string(), id.clone());
                 all.tables.entry(id).or_insert(t);
             }
             Err(e) => warn(format!("官方 jar 的战利品表 {id} 用了不支持的写法 {e}，附了魔的工具挖它和没有附魔时掉的一样")),
@@ -970,7 +971,7 @@ impl Parse<'_> {
             "minecraft:inverted" => Cond::Not(Box::new(self.cond(&v["term"])?)),
             "minecraft:any_of" => Cond::Any(terms()?),
             "minecraft:all_of" => Cond::All(terms()?),
-            "minecraft:random_chance" if !self.block => Cond::Chance(num(&v["chance"], false)?),
+            "minecraft:random_chance" if !self.block || self.official =>Cond::Chance(num(&v["chance"], false)?),
             "minecraft:random_chance_with_enchanted_bonus" => {
                 let more = &v["enchanted_chance"];
                 let more = match more.as_f64() {
@@ -1012,7 +1013,16 @@ impl Parse<'_> {
         }
         let enchanted = p.get("predicates").map_or(Ok(Vec::new()), enchanted)?;
         let names = |l: Vec<BlockId>| l.into_iter().filter_map(|i| reg().item_of(i)).map(|i| i.name).collect();
-        Ok(Cond::Tool(p.get("items").map(|x| jar::item_ids(self.j, x)).transpose()?.map(names), enchanted))
+        Ok(Cond::Tool(p.get("items").map(|x| self.tool_items(x)).transpose()?.map(names), enchanted))
+    }
+
+    /// 谓词的 `items`。规则表里只有引擎用到的标签，官方的表用到别的（紫水晶簇的 `cluster_max_harvestables`）时从 jar 里读。
+    fn tool_items(&self, v: &Value) -> Result<Vec<BlockId>, String> {
+        jar::item_ids(self.j, v).or_else(|e| {
+            let tag = v.as_str().and_then(|s| s.strip_prefix('#')).filter(|_| self.official);
+            let all = tag.and_then(|t| official_tag("item", t)).ok_or(e)?;
+            Ok(all.iter().filter_map(|id| reg().item(id)).collect())
+        })
     }
 
     /// `entity_properties`（`LootItemEntityPropertyCondition`、`EntityPredicate`）：只认生物的表用到的几样。
@@ -1232,13 +1242,23 @@ impl Rules {
     /// 贴墙的（火把、告示牌、旗帜、头颅、珊瑚扇）自己没有表时，用立着的那种的（`Blocks.wallVariant`）。
     fn standing_table(&self, block: BlockId) -> Option<String> {
         let own = reg().block(block).name;
-        let has = |n: &str| self.loot.contains_key(n) || self.jar_loot.blocks.contains_key(n);
+        let has = |n: &str| self.loot.contains_key(n) || self.jar_loot.blocks.contains_key(n) || self.jar_loot.enchanted.contains_key(n);
         (own.contains("wall_") && !has(own)).then(|| own.replacen("wall_", "", 1)).filter(|n| has(n))
     }
 
     /// 这个方块的掉落是不是按 jar 的表掷的。
     pub(crate) fn has_jar_block_loot(&self, block: BlockId) -> bool {
         !self.jar_loot.is_empty() && self.jar_loot.blocks.contains_key(self.standing_table(block).as_deref().unwrap_or(reg().block(block).name))
+    }
+
+    /// 工具附了魔时改用官方的表的方块（引擎原有的）。
+    pub fn enchanted_tables(&self) -> impl Iterator<Item = &str> {
+        self.jar_loot.enchanted.keys().map(String::as_str)
+    }
+
+    /// 这个名字的方块的掉落是不是一直按 jar 的表掷。
+    pub fn has_mod_table(&self, name: &str) -> bool {
+        self.jar_loot.blocks.contains_key(name)
     }
 
     /// 有没有全局修改器。
