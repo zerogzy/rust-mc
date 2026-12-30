@@ -113,7 +113,7 @@ fn 效率() {
     let pickaxe = p.g.inv.items[0].take();
     p.tick();
     near(value(&p, MINING_EFFICIENCY), 0.0);
-    p.g.inv.offhand = pickaxe;
+    p.g.inv.offhand = pickaxe.clone();
     p.tick();
     near(value(&p, MINING_EFFICIENCY), 0.0);
     // 换到另一格、再选中它
@@ -303,7 +303,7 @@ fn 灵魂疾行磨靴子() {
         for k in 0..n {
             stand(p, FEET + DVec3::X * step * (k % 2) as f64);
         }
-        p.g.inv.armor[0].expect("靴子没了").damage
+        p.g.inv.armor[0].clone().expect("靴子没了").damage
     };
     // 先站定，把改耐久引起的那一遍过掉
     pace(&mut p, 10, 0.0);
@@ -538,7 +538,7 @@ fn 踩着烫的() {
     }
     // 只有穿在脚上的算
     p.g.inv.items[0] = p.g.inv.armor[0].take();
-    assert_eq!(p.g.inv.items[0].map(|s: Stack| s.name()), Some("leather_boots"), "前提：拿在手里");
+    assert_eq!(p.g.inv.items[0].clone().map(|s: Stack| s.name()), Some("leather_boots"), "前提：拿在手里");
     p.ready();
     p.ok("damage @s 8 minecraft:hot_floor");
     near(20.0 - p.g.player.vitals.health, 8.0);

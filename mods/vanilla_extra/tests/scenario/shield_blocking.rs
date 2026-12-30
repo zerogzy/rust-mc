@@ -115,7 +115,7 @@ fn near(got: f32, want: f32, why: &str) {
 #[track_caller]
 fn worn(g: &mut Game, w: &mut Flat) -> u16 {
     tick(g, w);
-    g.inv.items[0].expect("主手的东西还在").damage
+    g.inv.items[0].clone().expect("主手的东西还在").damage
 }
 
 // ---------------- 举盾挡伤害 ----------------
@@ -260,7 +260,7 @@ fn 伤害命令() {
 #[test]
 fn 正面的爆炸() {
     for held in [None, Some(shield())] {
-        let (mut g, mut w) = arena(GameMode::Survival, held);
+        let (mut g, mut w) = arena(GameMode::Survival, held.clone());
         if held.is_some() {
             raise(&mut g, &mut w, 10);
         }
@@ -269,7 +269,7 @@ fn 正面的爆炸() {
         let health = g.player.vitals.health;
         if held.is_some() {
             assert_eq!(health, 20.0);
-            assert!(g.inv.items[0].expect("盾牌还在").damage > 0, "盾牌挡的");
+            assert!(g.inv.items[0].clone().expect("盾牌还在").damage > 0, "盾牌挡的");
         } else {
             assert!(health > 0.0 && health < 20.0, "前提：没有盾牌时炸得伤，剩 {health}");
         }
@@ -303,14 +303,14 @@ fn 换了东西当场不挡() {
     // 只剩 1 点耐久：挡了就坏，掉的耐久最容易算错地方
     let worn_out = Some(Stack { damage: 335, ..shield() });
     for act in [Action::SetCarriedItem { slot: 1 }, swap] {
-        let (mut g, mut w) = arena(GameMode::Survival, worn_out);
+        let (mut g, mut w) = arena(GameMode::Survival, worn_out.clone());
         (g.inv.items[1], g.inv.offhand) = (sword(), sword());
         raise(&mut g, &mut w, 10);
         g.act(act.clone(), &mut w);
         near(strike(&mut g, zombie_hit(5.0)), 5.0, &format!("{act:?}"));
         ticks(&mut g, &mut w, 2);
         assert_eq!(g.player.holding, 0, "{act:?}");
-        let all = [g.inv.items[0], g.inv.items[1], g.inv.offhand];
+        let all = [g.inv.items[0].clone(), g.inv.items[1].clone(), g.inv.offhand];
         assert_eq!(all.iter().filter(|s| **s == worn_out).count(), 1, "盾牌没磨：{all:?}");
         assert_eq!(all.iter().filter(|s| **s == sword()).count(), 2, "剑没磨：{all:?}");
     }
@@ -350,7 +350,7 @@ fn 举着时身体跟着头() {
         let items = g.player.shown();
         p.place(&items, FEET, [0.0; 3], true);
         let mut step = |yaw: f32| {
-            p.mark_guarding(held, None);
+            p.mark_guarding(held.clone(), None);
             p.follow_shown(&items, FEET, [yaw, yaw, 0.0], true);
             p.y_body_rot
         };
@@ -394,13 +394,13 @@ fn mauled(g: &mut Game, w: &mut Flat, weapon: Slot) -> Vec<String> {
 #[test]
 fn 不磨盔甲也不退() {
     for held in [None, Some(shield())] {
-        let (mut g, mut w) = arena(GameMode::Survival, held);
+        let (mut g, mut w) = arena(GameMode::Survival, held.clone());
         g.inv.armor = ["boots", "leggings", "chestplate", "helmet"].map(|p| Some(stack(&format!("iron_{p}"), 1)));
         ticks(&mut g, &mut w, 5);
         if held.is_some() {
             raise(&mut g, &mut w, 10);
         }
-        let (armor, knocks) = (g.inv.armor, g.player.knocks);
+        let (armor, knocks) = (g.inv.armor.clone(), g.player.knocks);
         let heard = mauled(&mut g, &mut w, None);
         let speed = g.player.delta;
         ticks(&mut g, &mut w, 3);
@@ -433,11 +433,11 @@ fn 无敌时间里再打() {
     assert_eq!((times(&heard, BLOCK), times(&heard, HURT)), (1, 1), "第一下有声音：{heard:?}");
     ticks(&mut g, &mut w, 4);
     assert!(g.player.vitals.cooldown > 10 && g.player.holding == 1, "前提：过了 5 刻，还在无敌时间里，还举着");
-    assert_eq!(g.inv.items[0].unwrap().damage, 6, "前提：第一下磨了 6 点");
+    assert_eq!(g.inv.items[0].clone().unwrap().damage, 6, "前提：第一下磨了 6 点");
     assert_eq!(hurt(&mut g, zombie_hit(5.0)), Hurt { hit: false, blocked: 5.0 });
     let heard = tick(&mut g, &mut w);
     assert_eq!((times(&heard, BLOCK), times(&heard, HURT)), (0, 0), "第二下没有声音：{heard:?}");
-    assert_eq!(g.inv.items[0].unwrap().damage, 12, "照样磨盾牌");
+    assert_eq!(g.inv.items[0].clone().unwrap().damage, 12, "照样磨盾牌");
     assert_eq!(g.player.vitals.health, 20.0);
 
     let (mut g, mut w) = raised();
@@ -453,7 +453,7 @@ fn 无敌时间里再打() {
 #[test]
 fn 挡住了狼不帮忙() {
     for held in [None, Some(shield())] {
-        let (mut g, mut w) = arena(GameMode::Survival, held);
+        let (mut g, mut w) = arena(GameMode::Survival, held.clone());
         let id = g.mobs.spawn(sim::mob::Kind::Wolf, FEET + DVec3::new(3.0, 0.0, -3.0), false, false);
         g.mobs.get_mut(id).unwrap().set(sim::mob::flag::TAME | sim::mob::flag::KEEP, true);
         assert!(g.mobs.owned_by(g.mobs.get(id).unwrap(), PLAYER), "前提：是甲的狼");
@@ -521,7 +521,7 @@ fn 箭弹回去() {
         ticks(&mut g, &mut w, 10);
         assert_eq!(g.mobs.shots.iter().filter(|s| s.arrow.is_some()).count(), 1, "箭还在");
         assert_eq!((g.player.vitals.health, g.player.holding), (20.0, 1), "没掉血，还举着");
-        assert!(g.inv.items[0].unwrap().damage > 0, "盾牌挡的");
+        assert!(g.inv.items[0].clone().unwrap().damage > 0, "盾牌挡的");
     }
 }
 
@@ -534,7 +534,7 @@ fn 着火的箭和毒箭() {
         for held in [None, Some(shield())] {
             let why = format!("盾牌 {}，玩家射的 {by_player}", held.is_some());
             let new = || {
-                let (mut g, mut w) = arena(GameMode::Survival, held);
+                let (mut g, mut w) = arena(GameMode::Survival, held.clone());
                 if held.is_some() {
                     raise(&mut g, &mut w, 10);
                 }
@@ -571,7 +571,7 @@ fn 磨多少() {
                     assert_eq!(got, Hurt { hit: false, blocked: damage }, "前提：挡住了 {damage} 点");
                 }
                 tick(&mut g, &mut w);
-                let s = if off { g.inv.offhand } else { g.inv.items[0] };
+                let s = if off { g.inv.offhand } else { g.inv.items[0].clone() };
                 let want = if mode == GameMode::Survival { wear } else { 0 };
                 assert_eq!(s.expect("盾牌还在").damage, want, "{damage} 点，副手 {off}，{mode:?}");
                 assert_eq!(g.player.vitals.health, 20.0);
@@ -653,7 +653,7 @@ fn 磨坏了() {
 #[test]
 fn 着火的僵尸点不着() {
     for held in [None, Some(shield())] {
-        let (mut g, mut w) = arena(GameMode::Survival, held);
+        let (mut g, mut w) = arena(GameMode::Survival, held.clone());
         g.lv.difficulty = Difficulty::Hard;
         if held.is_some() {
             raise(&mut g, &mut w, 10);
@@ -739,7 +739,7 @@ fn attack(g: &mut Game, w: &mut Flat, id: u32) {
 
 /// 乙主手的盾牌掉了多少耐久。
 fn shield_wear(g: &mut Game, yi: u32) -> u16 {
-    g.as_player(yi, |g| g.inv.items[0]).flatten().expect("盾牌还在").damage
+    g.as_player(yi, |g| g.inv.items[0].clone()).flatten().expect("盾牌还在").damage
 }
 
 // vanilla-extra-shields / 斧头停用盾牌 / 斧头

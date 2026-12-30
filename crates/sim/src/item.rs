@@ -7,7 +7,7 @@ use world::BlockId;
 use world::blocks::reg;
 
 /// 编号：方块物品 = 那个方块的默认状态；其余从 blocks::ITEM_BASE 起。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stack {
     pub id: BlockId,
     pub count: u8,
@@ -21,7 +21,7 @@ pub struct Stack {
 }
 
 /// 物品带的数据（openspec 变更 item-data-ownership，design.md D1）：默认是没有。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Data {
     title: Name,
     /// 和默认不一样的组件（openspec 变更 commands-items design.md D1）。
@@ -29,7 +29,7 @@ pub struct Data {
 }
 
 /// 铁砧起的名字；默认是没起名。
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 pub struct Name(u32);
 
 impl Name {
@@ -109,7 +109,7 @@ pub struct Firework {
 }
 
 /// 共用的一份烟花配方；默认是最普通的（一份火药、没有星）。
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct FireworkRef(u32);
 
 impl FireworkRef {

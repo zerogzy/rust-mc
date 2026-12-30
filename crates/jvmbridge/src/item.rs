@@ -164,7 +164,7 @@ impl ItemBehaviour for JavaItem {
             return;
         }
         let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(s.comps().number() as i32), JValue::Int(left as i32), JValue::Float(p.y_rot), JValue::Float(p.x_rot)];
-        let mut h = HoldWorld { player: p, lv, stack: Some(*s) };
+        let mut h = HoldWorld { player: p, lv, stack: Some(s.clone()) };
         let r = call(Some(Frame::hold(&mut h)), |env, c| env.call_static_method(c, "itemUseTick", "(IIIIIFF)V", &args)?.v());
         self.ok(over::USE_TICK, "onUseTick", r);
     }

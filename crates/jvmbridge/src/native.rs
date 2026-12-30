@@ -666,9 +666,9 @@ extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jin
 fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(), String> {
     // 右键生物时手里那一叠由引擎按返回值结算（bridge-hooks design.md D6）
     if !context::active() && crate::mob::active() {
-        let s = people::look(people::who(), |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize])?.flatten();
+        let s = people::look(people::who(), |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize].clone())?.flatten();
         let s = if hand == 1 { s } else { crate::mob::held(s) };
-        if hand == 1 || !crate::mob::change_held(s, f(s)) {
+        if hand == 1 || !crate::mob::change_held(s.clone(), f(s)) {
             read_only(what);
         }
         return Ok(());

@@ -175,7 +175,7 @@ impl Clone for Ext {
             attrs: self.attrs.clone(),
             gear: self.gear.clone(),
             drop_chances: self.drop_chances,
-            geared: self.geared,
+            geared: self.geared.clone(),
             geared_by: self.geared_by.clone(),
             from_gear: self.from_gear.clone(),
             held: self.held.clone(),

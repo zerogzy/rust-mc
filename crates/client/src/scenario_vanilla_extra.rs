@@ -263,7 +263,7 @@ fn raised_shields_use_the_blocking_display() {
         (p.holding, p.held_for) = (1, 7);
         assert_eq!([false, true].map(|off| crate::gui::in_hand(&p, false, off, &shield)), [Some(7), None], "只有举着的那只手");
         let special = |s: &sim::item::Stack| crate::blockitem::special_of(s).expect("盾牌自己给四边形");
-        let mut red = shield;
+        let mut red = shield.clone();
         sim::components::apply(&mut red, &[("minecraft:base_color".to_string(), Some(sim::commands::nbt::Tag::String("red".into())))].into());
         let (plain, red) = (special(&shield), special(&red));
         assert_eq!((plain.faces.len(), red.faces.len()), (12, 12));

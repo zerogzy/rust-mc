@@ -461,7 +461,7 @@ impl Body {
 }
 
 /// 地上的掉落物（漏斗吸、烧掉、压力板）。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Loose {
     pub pos: DVec3,
     pub stack: Slot,
@@ -1003,7 +1003,7 @@ impl Level {
 
     /// 掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；用坏了是 None。创造模式的不掉，由调用方管。
     pub fn wear(&mut self, s: Stack, n: u16) -> Slot {
-        s.wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
+        s.clone().wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
     }
 
     /// 天黑了多少（Level.getSkyDarken）。

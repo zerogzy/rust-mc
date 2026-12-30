@@ -156,7 +156,7 @@ impl Seen {
             }
             (Track::new(s.pos, [0.0; 2], false), Told::new(&m, flies.flatten()), false, 0)
         });
-        let fire = s.arrow.is_some_and(|a| a.fire > 0);
+        let fire = s.arrow.clone().is_some_and(|a| a.fire > 0);
         if *burning != fire {
             *burning = fire;
             let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![put_int(SHOT_FIRE, fire as u32)] });

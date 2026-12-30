@@ -409,7 +409,7 @@ fn wear_is_saved_before_the_next_tick() {
         let batter = |g: &mut Game| {
             // 只剩 1 点耐久，挨一下就坏
             g.inv.armor[3] = Some(Stack { damage: 164, ..Stack::named("iron_helmet", 1).unwrap() });
-            g.player.vitals.worn.update([None, None, None, None, None, g.inv.armor[3]], &Default::default());
+            g.player.vitals.worn.update([None, None, None, None, None, g.inv.armor[3].clone()], &Default::default());
             // 不走刻：上一下的无敌时间还在
             g.player.vitals.cooldown = 0;
             assert!(g.player.hurt_by(&|_: IVec3| world::AIR, Hit::new(Cause::Mob(Kind::Wolf), 4.0)).hit, "前提：打着了");

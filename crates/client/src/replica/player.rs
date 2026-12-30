@@ -103,7 +103,7 @@ impl People {
             if std::mem::take(&mut b.fresh) {
                 p.player.place(&p.items, b.pos, turn, b.on_ground);
             } else if ticked {
-                p.player.mark_guarding(p.inv.selected_stack(), p.inv.offhand);
+                p.player.mark_guarding(p.inv.selected_stack(), p.inv.offhand.clone());
                 p.player.follow_shown(&p.items, b.pos, turn, b.on_ground);
             }
             if ticked {

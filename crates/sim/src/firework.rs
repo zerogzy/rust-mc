@@ -6,7 +6,7 @@ use crate::level::{Event, Kind, kind};
 use crate::place::Edits;
 use glam::{DVec3, IVec3};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rocket {
     pub pos: DVec3,
     pub old: DVec3,

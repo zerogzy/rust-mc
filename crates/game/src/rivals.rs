@@ -29,7 +29,7 @@ impl Rivals<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn hurt(&mut self, id: u32, v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, damage: f32, knock: f64) -> bool {
         let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
-        let hit = Hit::new(Cause::PlayerAttack, damage).from(from).with(self.weapon, &o.player);
+        let hit = Hit::new(Cause::PlayerAttack, damage).from(from).with(self.weapon.clone(), &o.player);
         hurt(&mut o.player, id, (self.me, self.name), hit, v, lv, mobs, from, knock)
     }
 }

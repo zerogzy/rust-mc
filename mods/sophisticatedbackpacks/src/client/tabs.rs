@@ -41,7 +41,7 @@ pub struct State {
     refill: Option<(usize, u8)>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Tab {
     /// 第几个升级格。
     k: usize,

@@ -482,7 +482,7 @@ impl Mob {
         // 重新读了数据包，附魔也要换成新的
         let stale = |e: &Ext| e.gear != e.geared || !e.held.is_empty() && !e.geared_by.as_ref().is_some_and(|x| Arc::ptr_eq(x, all));
         let Some(e) = self.ext.as_mut().filter(|e| stale(e)) else { return };
-        (e.geared, e.geared_by) = (e.gear, Some(all.clone()));
+        (e.geared, e.geared_by) = (e.gear.clone(), Some(all.clone()));
         e.held = crate::enchantment_helper::worn(&e.gear, all);
         let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&e.held));
         for (a, id) in old {
@@ -500,7 +500,7 @@ impl Mob {
             After::Ignite(ticks) => self.ignite(ticks.clamp(0, i16::MAX as i32) as i16),
             After::Wear(slot, n) => {
                 if let Some(s) = self.item_by_slot(slot).filter(|s| s.durability() > 0) {
-                    self.set_item_slot(slot, s.wear(crate::enchantment_helper::durability_change(&s, all, random, n)));
+                    self.set_item_slot(slot, s.clone().wear(crate::enchantment_helper::durability_change(&s, all, random, n)));
                 }
             }
             After::Hurt { .. } | After::Give(_) => {}

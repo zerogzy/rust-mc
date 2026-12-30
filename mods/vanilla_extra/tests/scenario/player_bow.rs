@@ -75,7 +75,7 @@ fn shoot(g: &mut Game, w: &mut Flat, held: u32) {
 }
 
 fn arrows(g: &Game) -> Vec<Shot> {
-    g.mobs.shots.iter().filter(|s| s.arrow.is_some()).copied().collect()
+    g.mobs.shots.iter().filter(|s| s.arrow.is_some()).cloned().collect()
 }
 
 fn count(g: &Game, slot: usize) -> u8 {
@@ -94,11 +94,11 @@ fn person(name: &str, uuid: u128, pos: DVec3) -> Someone {
 fn full_draw() {
     let (mut g, mut w) = archer(GameMode::Survival, 5);
     shoot(&mut g, &mut w, 20);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭，有 {}", g.mobs.shots.len()) };
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭，有 {}", g.mobs.shots.len()) };
     // 射出来以后至多走了一刻（乘 0.99）
     assert!((2.9..3.1).contains(&s.vel.length()), "{:?}", s.vel);
     assert!(s.vel.z > 2.9 && s.vel.x.abs() < 0.1, "朝着看的方向：{:?}", s.vel);
-    let a = s.arrow.unwrap();
+    let a = s.arrow.clone().unwrap();
     assert!(a.crit && a.pickup == Pickup::Allowed, "{a:?}");
     assert_eq!((count(&g, 9), g.inv.items[0].clone().unwrap().damage), (4, 1));
 }
@@ -118,9 +118,9 @@ fn tap_does_nothing() {
 fn half_draw() {
     let (mut g, mut w) = archer(GameMode::Survival, 5);
     shoot(&mut g, &mut w, 10);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
     assert!((1.15..1.35).contains(&s.vel.length()), "{:?}", s.vel);
-    assert!(!s.arrow.unwrap().crit);
+    assert!(!s.arrow.clone().unwrap().crit);
 }
 
 // player-bow / 拉弓射箭 / 换了手里的东西
@@ -161,8 +161,8 @@ fn offhand_arrows_go_first() {
 fn creative_needs_no_arrows() {
     let (mut g, mut w) = archer(GameMode::Creative, 0);
     shoot(&mut g, &mut w, 20);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
-    assert_eq!(s.arrow.unwrap().pickup, Pickup::CreativeOnly);
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
+    assert_eq!(s.arrow.clone().unwrap().pickup, Pickup::CreativeOnly);
     assert_eq!(g.inv.items[0].clone().unwrap().damage, 0);
 }
 
@@ -240,8 +240,8 @@ fn stuck(mode: GameMode) -> (Game, Flat) {
     g.player.x_rot = 40.0;
     shoot(&mut g, &mut w, 20);
     ticks(&mut g, &mut w, 15);
-    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
-    assert!(s.arrow.unwrap().in_ground, "前提：扎在地上");
+    let [s] = &arrows(&g)[..] else { panic!("应有一支箭") };
+    assert!(s.arrow.clone().unwrap().in_ground, "前提：扎在地上");
     (g, w)
 }
 

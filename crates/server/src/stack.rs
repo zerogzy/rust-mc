@@ -377,7 +377,7 @@ mod tests {
         for s in samples() {
             let got = decode(&write(&s, &lv), false).unwrap().stack.unwrap();
             let tag = if kind(&s) == TagKind::Number { s.tag } else { 0 };
-            assert_eq!(got, Stack { tag, ..s }.with_title(Default::default()).with_comps(Default::default()), "{}", s.name());
+            assert_eq!(got, Stack { tag, ..s.clone() }.with_title(Default::default()).with_comps(Default::default()), "{}", s.name());
         }
     }
 

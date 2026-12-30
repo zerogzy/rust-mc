@@ -122,7 +122,7 @@ pub fn dye(grid: &[Slot], w: usize) -> Slot {
 // ---------------------------------------------------------------- 外观
 
 /// 画背包要知道的（原版 BackpackRenderInfo，同步给客户端的那份）：两边储罐装的什么（1 水 2 岩浆）、装了几成（0.1 一档）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Look {
     /// 有储罐升级：(液体, 几成)；液体 0 = 空罐。
     pub tanks: [Option<(u8, f32)>; 2],
@@ -1007,7 +1007,7 @@ impl Store {
 }
 
 /// 存进附件、消息里的一件物品；认不出来的读成空气，由 [`clean`] 清掉。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Saved(pub Stack);
 
 impl Serialize for Saved {
@@ -1067,7 +1067,7 @@ impl<'de> Deserialize<'de> for Store {
 // ---------------------------------------------------------------- 存取（InventoryHandler + 升级的放入回调）
 
 /// 压缩配方：N×N 个同样的东西合成什么、合出来的能不能拆回 N² 个（RecipeHelper.getCompactingResult、CompactingShape.*_UNCRAFTABLE）。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Compact {
     out: Stack,
     n: u32,
@@ -1110,7 +1110,7 @@ impl Pack<Stack> {
 }
 
 /// 背包里一个生效的升级：在哪个背包（递归时可能是里面那个）、哪一格、卡、参数、设置编号。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Active {
     pub pack: usize,
     pub slot: usize,

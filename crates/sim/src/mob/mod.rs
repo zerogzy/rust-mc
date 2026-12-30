@@ -460,7 +460,7 @@ fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
 }
 
 /// 扔出来的东西：蛋、獾刨的土，射出来的箭。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Shot {
     /// 从 1 数，一次运行里不重复。
     pub id: u32,
@@ -486,7 +486,7 @@ impl Shot {
 
     /// 飞一步，两端都用。返回撞上方块或世界边界没有。
     pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
-        if let Some(mut a) = self.arrow {
+        if let Some(mut a) = self.arrow.clone() {
             let hit = self.fly_arrow(&mut a, w, border);
             self.arrow = Some(a);
             return hit;
@@ -1263,7 +1263,7 @@ impl Mobs {
             return e.ground.stay(m.pos, m.on_ground);
         }
         let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
-        let gear = e.gear;
+        let gear = e.gear.clone();
         let mut this = Being::mob(m);
         if !held.is_empty() {
             (this.riding, this.below) = (m.ride.is_some() || m.on != 0, Some(w.0.block((m.pos - DVec3::Y * 0.500_001).floor().as_ivec3())));
@@ -2175,7 +2175,7 @@ impl Mobs {
     fn tick_shots(&mut self, w: &Land<impl View>) {
         let mut k = 0;
         while k < self.shots.len() {
-            let mut s = self.shots[k];
+            let mut s = self.shots[k].clone();
             s.age += 1;
             if s.arrow.is_some() {
                 if self.tick_arrow(w, &mut s) {

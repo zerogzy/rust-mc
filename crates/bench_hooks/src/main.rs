@@ -615,7 +615,7 @@ fn enchanted(jar: &std::path::Path) {
     assert!(!all.is_empty(), "没读到附魔");
     let mut make = |item: &str, ench: &str| {
         c.ok(&format!("item replace entity @s weapon.mainhand with {item}[enchantments={{{ench}}}]"));
-        c.host.items[0]
+        c.host.items[0].clone()
     };
     let sword = make("diamond_sword", "sharpness:5").expect("有剑");
     let armor = ["boots", "leggings", "chestplate", "helmet"].map(|p| make(&format!("iron_{p}"), "protection:4"));
@@ -632,7 +632,7 @@ fn enchanted(jar: &std::path::Path) {
         m.enchantments = all.clone();
         m.spawn(zombie, DVec3::new(0.5, 64.0, 2.5), false, false);
         for (k, s) in armor.iter().enumerate() {
-            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], *s);
+            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], s.clone());
         }
         let from = DVec3::new(0.5, 64.0, 0.5);
         let src = Source::melee(Cause::PlayerAttack, Being::some_player());
@@ -647,11 +647,11 @@ fn enchanted(jar: &std::path::Path) {
     });
     let hurt = rounds(&mut || {
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        let [a, b, c, d] = armor;
+        let [a, b, c, d] = armor.clone();
         let start = Instant::now();
         for _ in 0..HITS {
             // 每下都当成刚换上，不然磨坏了；没换时 `update` 只比一遍六格
-            p.vitals.worn.update([None, None, a, b, c, d], &all);
+            p.vitals.worn.update([None, None, a.clone(), b.clone(), c.clone(), d.clone()], &all);
             p.vitals.guard.armor = 15.0;
             (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
             assert!(p.hurt_in(&v, Cause::Mob(sim::mob::Kind::Wolf), 7.0));

@@ -41,8 +41,8 @@ pub type Change = (usize, Slot, Slot, u32);
 impl Gear {
     /// 装备上起作用的附魔，和它们给的属性（`EnchantmentHelper.forEachModifier`）。东西没换时什么都不做。
     fn enchant(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) {
-        let [feet, legs, chest, head] = inv.armor;
-        if !p.vitals.worn.update([inv.selected_stack(), inv.offhand, feet, legs, chest, head], all) {
+        let [feet, legs, chest, head] = inv.armor.clone();
+        if !p.vitals.worn.update([inv.selected_stack(), inv.offhand.clone(), feet, legs, chest, head], all) {
             return;
         }
         let new = attributes(&p.vitals.worn.list);
@@ -75,9 +75,9 @@ impl Gear {
             }
         }
         // LivingEntity.onEquipItem：副手换上 `equippable` 说是副手的（盾牌）也响。掉耐久不算换
-        let (now, was) = (inv.offhand, std::mem::replace(&mut self.last_off, inv.offhand));
+        let (now, was) = (inv.offhand.clone(), std::mem::replace(&mut self.last_off, inv.offhand.clone()));
         let same = |a: Stack, b: Stack| a.same(&Stack { damage: a.damage, ..b });
-        if self.ticks > 20 && now.is_some_and(|s| was.is_none_or(|o| !same(s, o)) && sim::armor::equip_slot(&s).is_some_and(|k| k == "offhand")) {
+        if self.ticks > 20 && now.is_some_and(|s| was.is_none_or(|o| !same(s.clone(), o)) && sim::armor::equip_slot(&s).is_some_and(|k| k == "offhand")) {
             p.sound("item.armor.equip_generic", 1.0, 1.0, 0.0);
         }
         changes
@@ -99,9 +99,9 @@ mod tests {
             (0..n).for_each(|_| drop(g.tick(&mut p, inv, &Default::default())));
             p.sounds.iter().map(|s| s.0.clone()).collect::<Vec<_>>()
         };
-        inv.offhand = Some(held);
+        inv.offhand = Some(held.clone());
         assert!(heard(&inv, 21).is_empty(), "进世界时就拿着");
-        inv.offhand = Some(Stack { damage: 5, ..held });
+        inv.offhand = Some(Stack { damage: 5, ..held.clone() });
         assert!(heard(&inv, 1).is_empty(), "掉耐久");
         inv.offhand = None;
         assert!(heard(&inv, 1).is_empty(), "拿走");

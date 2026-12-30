@@ -54,13 +54,13 @@ fn bite(p: &mut Play, damage: f32) -> f32 {
 
 /// 四格盔甲各掉了多少耐久（脚、腿、胸、头），空的是 None。
 fn worn(p: &Play) -> [Option<u16>; 4] {
-    p.g.inv.armor.map(|s| s.map(|s| s.damage))
+    p.g.inv.armor.clone().map(|s| s.map(|s| s.damage))
 }
 
 /// 手里的掉了多少耐久。
 #[track_caller]
 fn tool(p: &Play) -> u16 {
-    p.g.inv.items[0].expect("手里的没了").damage
+    p.g.inv.items[0].clone().expect("手里的没了").damage
 }
 
 fn rock(p: &mut Play) {
@@ -120,7 +120,7 @@ fn hit_cow(p: &mut Play) {
 pub fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
     p.ok(&format!("item replace entity @s weapon.mainhand with {}", text(item, ench)));
     let s = p.g.inv.items[0].take();
-    carries(s, item, ench);
+    carries(s.clone(), item, ench);
     s
 }
 
@@ -395,7 +395,7 @@ fn click(p: &mut Play, r: SlotRef, input: ContainerInput, button_num: u8) {
 fn lay(p: &mut Play, mode: GameMode, helmet: Slot) {
     p.g.player.mode = mode;
     let inv = &mut p.g.inv;
-    (inv.items, inv.armor, inv.offhand, inv.carried) = ([None; 36], [None, None, None, helmet], None, None);
+    (inv.items, inv.armor, inv.offhand, inv.carried) = ([const { None }; 36], [None, None, None, helmet.clone()], None, None);
     p.g.drops.list.clear();
     // 走一刻，身上的附魔算进去
     p.tick();
@@ -412,13 +412,13 @@ fn 脱不下来() {
     let plain = make(&mut p, "iron_helmet", NONE);
     let other = make(&mut p, "diamond_helmet", NONE);
     // 没有诅咒的、创造模式的都拿得下来：这些办法本身有用
-    for (mode, helmet, stays) in [(GameMode::Survival, plain, false), (GameMode::Survival, cursed, true), (GameMode::Creative, cursed, false)] {
+    for (mode, helmet, stays) in [(GameMode::Survival, plain, false), (GameMode::Survival, cursed.clone(), true), (GameMode::Creative, cursed.clone(), false)] {
         for Way { name, carried, held, off, click: how } in WAYS {
             let what = format!("{name}，{mode:?}，有诅咒：{}", helmet == cursed);
-            lay(&mut p, mode, helmet);
+            lay(&mut p, mode, helmet.clone());
             let inv = &mut p.g.inv;
-            (inv.carried, inv.items[0], inv.offhand) = (other.filter(|_| carried), other.filter(|_| held), other.filter(|_| off));
-            let before = (p.g.inv.armor, p.g.inv.items, p.g.inv.offhand, p.g.inv.carried);
+            (inv.carried, inv.items[0], inv.offhand) = (other.clone().filter(|_| carried), other.clone().filter(|_| held), other.clone().filter(|_| off));
+            let before = (p.g.inv.armor.clone(), p.g.inv.items.clone(), p.g.inv.offhand.clone(), p.g.inv.carried.clone());
             match how {
                 Some((input, button)) => click(&mut p, SlotRef::Armor(HEAD), input, button),
                 None => {
@@ -427,21 +427,21 @@ fn 脱不下来() {
             }
             let inv = &p.g.inv;
             if stays {
-                assert_eq!((inv.armor, inv.items, inv.offhand, inv.carried), before, "什么都不变：{what}");
+                assert_eq!((inv.armor.clone(), inv.items.clone(), inv.offhand.clone(), inv.carried.clone()), before, "什么都不变：{what}");
                 assert!(p.g.drops.list.is_empty(), "没有丢出去：{what}");
                 continue;
             }
             // 换上了另一顶，或者空着；原来那顶还在，没丢也没变多
-            assert_eq!(inv.armor[HEAD], if carried || held || off { other } else { None }, "{what}");
+            assert_eq!(inv.armor[HEAD], if carried || held || off { other.clone() } else { None }, "{what}");
             let kept = inv.items.iter().chain([&inv.offhand, &inv.carried]).filter(|s| **s == helmet).count();
-            let thrown = p.g.drops.list.iter().filter(|d| Some(d.stack) == helmet).count();
+            let thrown = p.g.drops.list.iter().filter(|d| Some(d.stack.clone()) == helmet).count();
             assert_eq!((kept, thrown), if name.contains("丢弃") { (0, 1) } else { (1, 0) }, "{what}");
         }
     }
 
     // 创造模式的界面直接改格子（`handleSetCreativeModeSlot`），不看诅咒；生存模式发来的不理
-    for (mode, left) in [(GameMode::Creative, None), (GameMode::Survival, cursed)] {
-        lay(&mut p, mode, cursed);
+    for (mode, left) in [(GameMode::Creative, None), (GameMode::Survival, cursed.clone())] {
+        lay(&mut p, mode, cursed.clone());
         let slot_num = num(&p, SlotRef::Armor(HEAD));
         p.g.act(Action::SetCreativeModeSlot { slot_num, item: None }, &mut p.w);
         assert_eq!(p.g.inv.armor[HEAD], left, "{mode:?} 直接改格子");
@@ -449,12 +449,12 @@ fn 脱不下来() {
 
     // 只管盔甲格：放在快捷栏里的拿得起来，也能右键戴上
     lay(&mut p, GameMode::Survival, None);
-    p.g.inv.items[0] = cursed;
+    p.g.inv.items[0] = cursed.clone();
     click(&mut p, SlotRef::Inv(0), ContainerInput::Pickup, 0);
-    assert_eq!((p.g.inv.carried, p.g.inv.items[0]), (cursed, None));
-    (p.g.inv.carried, p.g.inv.items[0]) = (None, cursed);
+    assert_eq!((p.g.inv.carried, p.g.inv.items[0].clone()), (cursed.clone(), None));
+    (p.g.inv.carried, p.g.inv.items[0]) = (None, cursed.clone());
     p.g.act(Action::UseItem, &mut p.w);
-    assert_eq!((p.g.inv.armor[HEAD], p.g.inv.items[0]), (cursed, None));
+    assert_eq!((p.g.inv.armor[HEAD].clone(), p.g.inv.items[0].clone()), (cursed, None));
 }
 
 /// 一件东西的名字和附魔。
@@ -475,7 +475,7 @@ fn 死了就没有() {
         let (helmet, chest) = (make(&mut p, "iron_helmet", VANISHING), make(&mut p, "iron_chestplate", NONE));
         let off = make(&mut p, "iron_sword", VANISHING);
         let inv = &mut p.g.inv;
-        (inv.items[0], inv.items[1], inv.items[20], inv.offhand) = (cursed, plain, pickaxe, off);
+        (inv.items[0], inv.items[1], inv.items[20], inv.offhand) = (cursed.clone(), plain.clone(), pickaxe.clone(), off.clone());
         (inv.armor[HEAD], inv.armor[CHEST]) = (helmet, chest);
         p.ready();
 
@@ -498,10 +498,10 @@ fn 死了就没有() {
         assert_eq!((drops, left), (vec![], 6), "开着死亡不掉落：不掉，也不消失");
         p.g.respawn();
         let inv = &p.g.inv;
-        assert_eq!((inv.items[0], inv.items[1], inv.items[20], inv.offhand), (cursed, plain, pickaxe, off), "重生以后都在");
+        assert_eq!((inv.items[0].clone(), inv.items[1].clone(), inv.items[20].clone(), inv.offhand.clone()), (cursed, plain, pickaxe, off), "重生以后都在");
         // 挨打会掉耐久，只比名字和附魔
-        carries(inv.armor[HEAD], "iron_helmet", VANISHING);
-        carries(inv.armor[CHEST], "iron_chestplate", NONE);
+        carries(inv.armor[HEAD].clone(), "iron_helmet", VANISHING);
+        carries(inv.armor[CHEST].clone(), "iron_chestplate", NONE);
     }
 }
 
@@ -533,11 +533,11 @@ fn 双击收不走绑定的() {
     let mut p = Play::new();
     for (ench, left) in [(NONE, 0), (BINDING, 1)] {
         let pumpkin = make(&mut p, "carved_pumpkin", ench);
-        lay(&mut p, GameMode::Survival, pumpkin);
+        lay(&mut p, GameMode::Survival, pumpkin.clone());
         p.g.inv.carried = pumpkin;
         click(&mut p, SlotRef::Inv(0), ContainerInput::PickupAll, 0);
         let n = |s: Slot| s.map_or(0, |s| s.count);
-        assert_eq!((n(p.g.inv.armor[HEAD]), n(p.g.inv.carried)), (left, 2 - left), "{ench:?}");
+        assert_eq!((n(p.g.inv.armor[HEAD].clone()), n(p.g.inv.carried.clone())), (left, 2 - left), "{ench:?}");
     }
 }
 
@@ -547,11 +547,11 @@ fn 画面和模式不一样时脱不脱得下来() {
     let mut p = Play::new();
     let cursed = make(&mut p, "iron_helmet", BINDING);
     for (mode, shown) in [(GameMode::Creative, false), (GameMode::Survival, true)] {
-        lay(&mut p, GameMode::Creative, cursed);
+        lay(&mut p, GameMode::Creative, cursed.clone());
         p.g.act(Action::Ui(UiAct::View { creative: shown, worn: false }), &mut p.w);
         p.g.player.mode = mode;
         click(&mut p, SlotRef::Armor(HEAD), ContainerInput::Pickup, 0);
-        let left = if mode == GameMode::Creative { None } else { cursed };
+        let left = if mode == GameMode::Creative { None } else { cursed.clone() };
         assert_eq!(p.g.inv.armor[HEAD], left, "{mode:?}，画面说创造：{shown}");
     }
 }

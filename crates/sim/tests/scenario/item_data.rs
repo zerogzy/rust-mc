@@ -14,7 +14,7 @@ fn 写进去读出来一样() {
     let more = Patch::from([("minecraft:max_stack_size".to_string(), Some(Tag::Int(7)))]);
     let stick = stack("stick", 1).with_title(Name::new("甲")).with_comps(Comps::new(more.clone()));
     assert_eq!((stick.title().as_str(), patch(stick.comps()), stick.max()), ("甲", &more, 7));
-    let plain = stick.with_title(Name::new(""));
+    let plain = stick.clone().with_title(Name::new(""));
     assert!(!stick.title().is_empty() && plain.title().is_empty());
     assert_eq!((plain.title().as_str(), plain.title()), ("", &Name::default()));
 

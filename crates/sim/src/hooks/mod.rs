@@ -1195,7 +1195,7 @@ impl Cmd {
 // ---------------- 玩家 ----------------
 
 /// 做这件事的玩家（design.md D8）。物品栏在 client，所以手上身上的几格单独带。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Actor<'a> {
     pub player: &'a Player,
     pub held: Slot,

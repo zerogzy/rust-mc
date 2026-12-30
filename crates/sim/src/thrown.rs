@@ -11,7 +11,7 @@ use crate::player::Player;
 use crate::vitals::Effect;
 use glam::{DVec3, IVec3};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Thrown {
     pub pos: DVec3,
     pub old: DVec3,
@@ -28,7 +28,7 @@ pub struct Thrown {
 }
 
 /// 砸到了什么。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ThrownHit {
     /// 撞上的点。
     pub pos: DVec3,

@@ -291,14 +291,14 @@ impl Game {
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
-            let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1);
-            let back = out.shot_back.iter().find(|b| b.0 == n).map(|b| b.1);
+            let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1.clone());
+            let back = out.shot_back.iter().find(|b| b.0 == n).map(|b| b.1.clone());
             let Some(p) = self.body_of_mut(who) else { continue };
             let burning = p.vitals.fire;
-            if dart.is_some_and(|d| d.on_fire) {
+            if dart.clone().is_some_and(|d| d.on_fire) {
                 p.ignite(sim::mob::Dart::BURN);
             }
-            if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.map_or(from, |b| b.at()))).hit {
+            if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.clone().map_or(from, |b| b.at()))).hit {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {

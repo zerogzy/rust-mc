@@ -28,7 +28,7 @@ const EQUIPPABLE: &str = "minecraft:equippable";
 pub fn guard(worn: &[crate::item::Slot]) -> crate::vitals::Guard {
     let mut g = crate::vitals::Guard::default();
     for (k, s) in worn.iter().enumerate() {
-        let Some(id) = s.map(|s| s.id) else { continue };
+        let Some(id) = s.clone().map(|s| s.id) else { continue };
         if let Some(a) = armor(id).filter(|a| a.slot == k) {
             g.armor += a.defense;
             g.toughness += a.toughness;
