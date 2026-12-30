@@ -53,6 +53,14 @@ fn bench() -> BlockId {
     world::blocks::reg().default_of(BENCH).unwrap_or_else(|| panic!("前提：应有方块 {BENCH}"))
 }
 
+/// 测试方块的另一个状态。
+fn other_state() -> BlockId {
+    let r = world::blocks::reg();
+    let s = r.with(bench(), "lit", "true");
+    assert!(s != bench() && r.block(s).name == r.block(bench()).name, "前提：同一种方块，状态不同");
+    s
+}
+
 fn key() -> MenuKey {
     MenuTypes::of(&crate::hooks::shared()).by_name(BENCH).unwrap_or_else(|| panic!("前提：应有菜单类型 {BENCH}"))
 }
@@ -137,7 +145,7 @@ impl Solo {
         assert!(self.c.act(Act::Use, true), "前提：使用键归 Controller 管");
         self.tick();
         self.c.act(Act::Use, false);
-        let want = Menu::Block(AT, key());
+        let want = Menu::Block(AT, key(), bench());
         assert_eq!(self.c.open.take(), Some(want), "右键测试方块应打开它登记的菜单，对着这一格");
         let sc = Screen::try_block(want, bench(), &self.c.game.lv, GUI, &BOOKS).expect("bench 登记了界面，应打开");
         self.c.game.open_menu(want, bench(), &mut self.w);
@@ -226,44 +234,60 @@ fn 规则不收的放不进去() {
     });
 }
 
+/// 服务端那样的一局：不经过界面。生存玩家站在 (0.5, 64, 0.5)，物品栏空着，[`AT`] 是测试方块。
+fn authority() -> (Game, Flat) {
+    let hooks = crate::hooks::shared();
+    let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    g.lv.set_hooks(hooks.clone());
+    g.mobs.set_hooks(hooks);
+    (g.player.on_ground, g.player.flying, g.spawned) = (true, false, true);
+    g.inv = Default::default();
+    let mut w = Flat::default();
+    w.0.insert(AT.to_array(), bench());
+    (g, w)
+}
+
+/// 右键测试方块朝 −Z 的那一面。
+fn use_bench(g: &mut Game, w: &mut Flat) {
+    let hit = sim::collide::BlockHit { pos: AT, normal: -IVec3::Z, point: AT.as_dvec3() + DVec3::new(0.5, 0.5, 0.0), inside: false };
+    g.act(Action::UseItemOn { hit }, w);
+}
+
+/// 左键点编号 `container_id` 的菜单的第 0 格（原料格）。
+fn click_input(g: &mut Game, w: &mut Flat, container_id: i32) {
+    g.act(Action::ContainerClick { container_id, slot_num: 0, button_num: 0, input: ::game::menu::ContainerInput::Pickup }, w);
+}
+
 /// 能力 mod-menus / 需求「对着方块的合成菜单」 / 场景「两个人各开各的」
 ///
 /// 两个人在同一个世界里，动作和打开界面走服务端办每个人的包的那条路（`Game::act`、`server::action::opened`）。
 #[test]
 fn 两个人各开各的() {
     with_mods(concat!(module_path!(), "::两个人各开各的"), &[&testai::MOD], || {
-        let hooks = crate::hooks::shared();
-        let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        g.lv.set_hooks(hooks.clone());
-        g.mobs.set_hooks(hooks);
-        (g.player.on_ground, g.player.flying, g.spawned) = (true, false, true);
-        g.inv = Default::default();
+        let (mut g, mut w) = authority();
         let mut other = Someone::new(Me::new("乙", 2), GameMode::Survival);
         other.player.pos = DVec3::new(1.5, 64.0, 0.5);
         (other.player.on_ground, other.spawned) = (true, true);
         let (a, b) = (g.id, g.join(other));
-        let mut w = Flat::default();
-        w.0.insert(AT.to_array(), bench());
 
         for id in [a, b] {
-            let hit = sim::collide::BlockHit { pos: AT, normal: -IVec3::Z, point: AT.as_dvec3() + DVec3::new(0.5, 0.5, 0.0), inside: false };
-            g.as_player(id, |g| g.act(Action::UseItemOn { hit }, &mut w)).expect("在场");
+            g.as_player(id, |g| use_bench(g, &mut w)).expect("在场");
         }
         let round = g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
         server::action::opened(&mut g, &mut w, &round);
+        let open = Some(Menu::Block(AT, key(), bench()));
         for id in [a, b] {
-            assert_eq!(g.as_player(id, |g| g.menu.menu), Some(Some(Menu::Block(AT, key()))), "{id} 号开着这一格的菜单");
+            assert_eq!(g.as_player(id, |g| g.menu.menu), Some(open), "{id} 号开着这一格的菜单");
         }
 
         // 甲把鼠标上的 5 个圆石放进去
         g.as_player(a, |g| {
             g.inv.carried = st("cobblestone", 5);
-            let click = Action::ContainerClick { container_id: g.menu.id, slot_num: 0, button_num: 0, input: ::game::menu::ContainerInput::Pickup };
-            g.act(click, &mut w);
+            let id = g.menu.id;
+            click_input(g, &mut w, id);
         });
         g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
         let seen = |g: &mut Game, id| g.as_player(id, |g| (g.menu.menu, g.menu.get(&g.inv, INPUT), result(g))).expect("在场");
-        let open = Some(Menu::Block(AT, key()));
         assert_eq!(seen(&mut g, a), (open, st("cobblestone", 5), st("dirt", 1)), "前提：甲的放进去了");
         assert_eq!(seen(&mut g, b), (open, None, None), "乙的原料格应还是空的");
     });
@@ -317,7 +341,7 @@ fn open_remote(server: &mut DedicatedServer, home: &TempDir, hooks: Arc<Hooks>) 
     r.alone();
     r.c.act(Act::Use, true);
     r.c.act(Act::Use, false);
-    r.wait(server, "客户端开着它登记的菜单", |_, r| r.c.game.menu.menu == Some(Menu::Block(at, key())));
+    r.wait(server, "客户端开着它登记的菜单", |_, r| r.c.game.menu.menu == Some(Menu::Block(at, key(), bench())));
     (r, at)
 }
 
@@ -329,7 +353,7 @@ fn 专用服务器上的玩家() {
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
         let (mut r, at) = open_remote(&mut server, &home, hooks);
-        let want = Menu::Block(at, key());
+        let want = Menu::Block(at, key(), bench());
 
         // 照 App::remote_screen 打开界面，是登记的那个：格子摆在它说的地方
         let mut sc = Screen::try_block(want, r.c.game.menu.state, &r.c.game.lv, GUI, &BOOKS).expect("bench 登记了界面，应打开");
@@ -377,6 +401,55 @@ fn 方块被挖了() {
     });
 }
 
+/// 能力 mod-menus / 需求「对着方块的合成菜单什么时候关」（需求里写着"不再是打开时的那种方块"：还是同一种、换了状态的不关）
+#[test]
+fn 换了状态还开着() {
+    solo(concat!(module_path!(), "::换了状态还开着"), |mut s| {
+        s.open_with_input();
+        s.w.0.insert(AT.to_array(), other_state());
+        s.tick();
+        assert_eq!(s.c.game.menu.menu, Some(Menu::Block(AT, key(), bench())), "应还开着，记的还是右键那一下的状态");
+        assert!(!s.c.close, "不应叫界面关掉");
+        assert_eq!(s.c.game.inv.craft[0], st("cobblestone", 5), "原料还在");
+        // 对照：同样的做法，换成另一种方块就关
+        s.w.0.insert(AT.to_array(), world::STONE);
+        s.tick();
+        s.assert_closed_with_items_back();
+    });
+}
+
+/// 能力 mod-menus / 需求「对着方块的合成菜单什么时候关」：右键的那一刻里、界面打开之前方块就没了
+///
+/// 界面到这一刻走完才由 `server::action::opened` 打开，它看到的已经是换过的方块。
+#[test]
+fn 打开之前方块就没了() {
+    with_mods(concat!(module_path!(), "::打开之前方块就没了"), &[&testai::MOD], || {
+        // 换成什么，之后是不是还开着；头两个是对照：没换、换了状态的开得住，也点得动
+        for (now, stays) in [(bench(), true), (other_state(), true), (world::AIR, false), (world::STONE, false)] {
+            let what = world::name_of(now);
+            let (mut g, mut w) = authority();
+            use_bench(&mut g, &mut w);
+            let round = g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
+            w.0.insert(AT.to_array(), now);
+            let want = Menu::Block(AT, key(), bench());
+            assert_eq!(server::action::opened(&mut g, &mut w, &round), [(g.id, want)], "{what}：前提：右键点开了，记的是点到的方块");
+            let id = g.menu.id;
+
+            // 打开以后马上点、走一刻再点
+            let cobble = st("cobblestone", 5);
+            for when in ["马上点", "走一刻再点"] {
+                g.inv.carried = cobble;
+                click_input(&mut g, &mut w, id);
+                let after = if stays { (cobble, None) } else { (None, cobble) };
+                assert_eq!((g.inv.craft[0], g.inv.carried), after, "{what}，{when}：（原料格, 鼠标上）");
+                (g.inv.craft[0], g.inv.carried) = (None, None);
+                g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
+                assert_eq!(g.menu.menu, stays.then_some(want), "{what}，{when}以后又过了一刻");
+            }
+        }
+    });
+}
+
 /// 能力 mod-menus / 需求「对着方块的合成菜单什么时候关」（没有单独的场景，需求里写着"放不下的掉在玩家那里"）
 #[test]
 fn 放不下的掉在玩家那里() {
@@ -413,7 +486,7 @@ fn 走远的界线() {
         s.open_with_input();
         assert_eq!(s.c.game.player.block_range(), 4.5, "前提：生存玩家的方块交互距离是 4.5，界线是 8.5 格");
         s.teleport_off(8.4);
-        assert_eq!(s.c.game.menu.menu, Some(Menu::Block(AT, key())), "8.4 格应还开着");
+        assert_eq!(s.c.game.menu.menu, Some(Menu::Block(AT, key(), bench())), "8.4 格应还开着");
         s.teleport_off(8.6);
         s.assert_closed_with_items_back();
     });
@@ -445,7 +518,7 @@ fn 退出时() {
         let click = Action::ContainerClick { container_id: r.c.game.menu.id, slot_num: 29, button_num: 0, input: ::game::menu::ContainerInput::QuickMove };
         r.act(click);
         let input = |g: &Game| (g.menu.menu, g.menu.get(&g.inv, INPUT), bag(g));
-        let full = (Some(Menu::Block(at, key())), st("cobblestone", 5), Vec::new());
+        let full = (Some(Menu::Block(at, key(), bench())), st("cobblestone", 5), Vec::new());
         r.wait(&mut server, "5 个圆石都在原料格里", |s, _| remote::person(s, |g| input(g)).as_ref() == Some(&full));
 
         r.c.leave_server();

@@ -241,7 +241,7 @@ impl Container {
     pub fn block(id: i32, menu: Menu, state: BlockId, hooks: &Hooks) -> Self {
         let mut c = Self::own(false, &SlotTable::of(hooks));
         (c.id, c.menu, c.state, c.block) = (id, Some(menu), state, reg().block(state).name);
-        if let Menu::Mod(_, key) | Menu::Entity(_, key) | Menu::Block(_, key) = menu {
+        if let Menu::Mod(_, key) | Menu::Entity(_, key) | Menu::Block(_, key, _) = menu {
             c.ty = MenuTypes::of(hooks).get(key).cloned();
             // 规则现算的（`MenuLogic`）：格子在打开时问它；它说打不开、格子指到物品栏外面的，当作没有这种菜单
             if let Some(t) = &mut c.ty

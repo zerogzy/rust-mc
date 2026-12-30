@@ -23,7 +23,7 @@ pub trait BlockMenu: Send + Sync {
     }
     /// 现在的原料能出什么。
     fn result(&mut self, inputs: &[Slot]) -> Slot;
-    /// 拿走了一份结果：用掉原料（结果格的 `onTake`）。
+    /// 拿走了一份结果：用掉原料（结果格的 `onTake`）。一定要用掉点什么：Shift 点、Ctrl 加丢弃键会一直拿到出不来为止。
     fn take(&mut self, inputs: &mut [Slot]);
     /// 界面发来的按钮。`id` 是网络上来的，什么数都可能，用它当下标前先查。
     fn button(&mut self, _id: i32, _items: &mut MenuItems) {}

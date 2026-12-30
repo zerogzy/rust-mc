@@ -33,8 +33,9 @@ pub enum Menu {
     Mod(IVec3, crate::menu::MenuKey),
     /// 对着一只生物的菜单（vanilla-extra-villagers design.md D9）：它的编号，哪一种。
     Entity(u32, crate::menu::MenuKey),
-    /// 对着一格方块的合成菜单，原料在菜单自己的格子里（[`crate::block_menu`]）。
-    Block(IVec3, crate::menu::MenuKey),
+    /// 对着一格方块的合成菜单，原料在菜单自己的格子里（[`crate::block_menu`]）。最后一项是右键那一下点到的方块：
+    /// 界面要到这一刻末尾才打开，到那时方块可能已经没了，不能照那时的样子记。
+    Block(IVec3, crate::menu::MenuKey, BlockId),
 }
 
 /// 不对着方块的界面（指令开的 /crafting、对着生物的）没有位置，记成这个。
@@ -45,7 +46,7 @@ impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
             Menu::Entity(..) => HERE,
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) | Menu::Block(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) | Menu::Block(p, ..) => p,
         }
     }
 }

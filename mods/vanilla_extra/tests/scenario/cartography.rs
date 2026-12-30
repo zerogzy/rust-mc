@@ -66,7 +66,7 @@ impl Table {
     fn open(&mut self) {
         use_on(&mut self.g, &mut self.w, AT, -IVec3::Z);
         let round = self.g.tick_all(&mut self.w, &mut [] as &mut [(u32, NoHost)]);
-        let want = Menu::Block(AT, self.key);
+        let want = Menu::Block(AT, self.key, table());
         assert_eq!(server::action::opened(&mut self.g, &mut self.w, &round), [(self.g.id, want)], "右键应打开制图台的界面");
         assert_eq!(self.g.menu.menu, Some(want));
         assert_eq!(self.g.menu.slots.len(), 39, "三格加玩家的 36 格");

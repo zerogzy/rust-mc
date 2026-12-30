@@ -262,7 +262,7 @@ impl BlockCtx<'_, '_> {
     /// 登记了 [`MenuType::block_rule`] 的不要方块实体。
     pub fn open_menu(&mut self, pos: IVec3, menu: MenuKey) {
         if MenuTypes::of(&self.e.lv.hooks).get(menu).is_some_and(|t| t.block_rule.is_some()) {
-            self.e.open_menu = Some(Menu::Block(pos, menu));
+            self.e.open_menu = Some(Menu::Block(pos, menu, self.e.get(pos)));
         } else if crate::block_entity::of_state(self.e.get(pos)).is_some() {
             self.e.open_menu = Some(Menu::Mod(pos, menu));
         } else {

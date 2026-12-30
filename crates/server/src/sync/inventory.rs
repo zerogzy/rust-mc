@@ -82,7 +82,7 @@ pub fn write_menu(menu: &Menu, state: BlockId, slots: &[SlotRef]) -> Option<Vec<
         Menu::Device(_) => (9, None, 0),
         Menu::Mod(_, key) => (10, None, key.index()),
         Menu::Entity(_, key) => (11, None, key.index()),
-        Menu::Block(_, key) => (12, None, key.index()),
+        Menu::Block(_, key, _) => (12, None, key.index()),
         _ => return None,
     };
     let mut o = FriendlyByteBuf::new();
@@ -145,7 +145,7 @@ pub fn read_menu(data: &[u8]) -> Result<(Menu, BlockId, Vec<SlotRef>), CodecErro
             (Class::Mob, id) => Menu::Entity(id, MenuKey::from_index(key)),
             _ => return Err(CodecError::new("打开的容器对着的不是生物")),
         },
-        12 => Menu::Block(p, MenuKey::from_index(key)),
+        12 => Menu::Block(p, MenuKey::from_index(key), state),
         n => return Err(CodecError::new(format!("没有第 {n} 种容器"))),
     };
     let n = i.read_count_max(MAX_CONTAINER_SLOTS)?;

@@ -92,7 +92,7 @@ fn 专用服务器() {
         r.alone();
         r.c.act(Act::Use, true);
         r.c.act(Act::Use, false);
-        r.wait(&mut server, "客户端开着制图台的界面", |_, r| r.c.game.menu.menu == Some(Menu::Block(at, key)));
+        r.wait(&mut server, "客户端开着制图台的界面", |_, r| r.c.game.menu.menu == Some(Menu::Block(at, key, table)));
 
         make(&mut r, &mut server, 1, 2, 3);
         make(&mut r, &mut server, 3, 4, 4);

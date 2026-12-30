@@ -128,6 +128,8 @@ impl Game {
             self.close_container(w);
         }
         self.menu_id = self.menu_id % 100 + 1;
+        // 对着方块的合成菜单记右键那一下点到的方块：已经没了的，下一刻 `block_menu_fits` 就关掉
+        let state = if let Menu::Block(.., clicked) = menu { clicked } else { state };
         // 第一次打开战利品箱：先掷表（`RandomizableContainerBlockEntity.createMenu`）
         let boxes = if let Menu::Chest(a, b) = menu { [Some(a), b] } else { [Some(menu.pos()), None] };
         for p in boxes.into_iter().flatten() {
@@ -358,7 +360,7 @@ impl Game {
         {
             return;
         }
-        if let Some(Menu::Block(p, _)) = self.menu.menu
+        if let Some(Menu::Block(p, ..)) = self.menu.menu
             && !self.block_menu_fits(p, w)
         {
             return;
@@ -383,7 +385,7 @@ impl Game {
         self.with_mob_menu(&mut c, |r, ctx| r.commit(ctx));
         Self::look_at_mob(&self.mobs, &mut c);
         edit(w, &mut self.lv, |e| {
-            if let (Some(Menu::Block(p, _)), Rule::Block(rule)) = (c.menu, &mut c.rule) {
+            if let (Some(Menu::Block(p, ..)), Rule::Block(rule)) = (c.menu, &mut c.rule) {
                 e.block_menu_commit(&mut **rule, p);
             }
             c.refresh(e, &self.inv);
