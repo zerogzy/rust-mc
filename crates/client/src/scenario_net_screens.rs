@@ -878,6 +878,8 @@ fn 起名只在变了时发() {
     alice.open_box(&mut server, Menu::Device(NEXT));
     alice.act([]);
     let mut sc = screen(&alice);
+    // 名字框跟着底图一起画出来
+    gui.stub_tex("ie/gui/crate", 256, 256);
     assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""; 0], "木箱：没动不发");
     let (x, y) = (sc.left + 10.0, sc.top + 10.0);
     sc.mouse_down(&mut gui, &mut ::game::menu::Port::new(&mut alice.c.game, &mut alice.w), x, y, 0, false);
