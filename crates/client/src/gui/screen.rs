@@ -883,6 +883,12 @@ impl Screen {
         self.ui(p, UiAct::CreativeCarried(c.with(have)));
     }
 
+    /// 这一格的东西整个藏起了提示框（`ItemStack.getTooltipLines`）；创造模式的物品网格里照画。
+    fn untold(&self, inv: &Inventory, i: usize) -> bool {
+        let r = self.slots[i].0;
+        !matches!(r, SlotRef::Grid(_)) && self.get(inv, r).is_some_and(|s| sim::components::hides_tooltip(&s))
+    }
+
     /// 创造模式的物品页（不是“生存模式物品栏”那一页）。
     fn on_items(&self) -> bool {
         self.creative && self.tab != Tab::Inventory
@@ -1541,6 +1547,8 @@ impl Screen {
             }
         } else if let Some(s) = side_tip {
             tooltip(gui, cv, &[(s, 0xFFFF_FFFF)], mx, my, true);
+        } else if hovered.is_some_and(|i| self.untold(inv, i)) {
+            // 什么都不画
         } else if let Some(i) = hovered
             && let Some(s) = self.get(inv, self.slots[i].0)
         {
@@ -2255,6 +2263,21 @@ mod tests {
         // 打断以后照常点
         let again: Vec<_> = cut.into_iter().chain([(1, 0, true), (1, 0, false)]).collect();
         assert_eq!(in_a_chest(Survival, st(4), &again), ([st(5), st(4), None], None));
+    }
+
+    /// 整个藏起来的不画提示框（`TooltipDisplay.hideTooltip`）。
+    #[test]
+    fn hidden_tooltip_is_not_drawn() {
+        let (sc, mut inv) = own();
+        let i = sc.slots.iter().position(|s| s.0 == SlotRef::Inv(0)).unwrap();
+        for (display, hidden) in [("{hide_tooltip:true}", true), ("{hide_tooltip:false}", false), (r#"{hidden_components:["lore"]}"#, false)] {
+            let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{display}}}"));
+            assert_ne!(comps, 0, "前提：{display} 读得懂");
+            inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
+            assert_eq!(sc.untold(&inv, i), hidden, "{display}");
+        }
+        inv.items[0] = None;
+        assert!(!sc.untold(&inv, i), "空格子");
     }
 
     #[test]
