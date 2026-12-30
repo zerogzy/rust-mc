@@ -33,7 +33,7 @@ struct Slot {
 struct Pool {
     big: Arc<Vec<Vec<u8>>>,
     slots: Vec<Slot>,
-    /// 每格在图集里的位置，有人用过以后一次要齐：没有旗帜的游戏不占图集。
+    /// 每格在图集里的位置，有人用过以后一次要齐：没有旗帜的游戏不占图集。图集快满时要到几格用几格。
     rects: Vec<Rect>,
     wanted: bool,
     find: HashMap<Key, usize>,
@@ -66,7 +66,7 @@ impl Pool {
     fn layered(&mut self, base: u32, layers: &[(u32, u32)]) -> u32 {
         // 地方下一帧要（[`begin`]）；图集满了要不到的一直画底图
         self.wanted = true;
-        if self.rects.first().is_none_or(|r| r.w == 0) {
+        if self.rects.is_empty() {
             return base;
         }
         let key = (base, layers[..layers.len().min(MAX_LAYERS)].to_vec());
@@ -78,7 +78,7 @@ impl Pool {
         if self.spent > BUDGET {
             return base;
         }
-        let i = if self.slots.len() < SLOTS {
+        let i = if self.slots.len() < self.rects.len() {
             self.slots.len()
         } else {
             let now = self.frame;
@@ -103,13 +103,13 @@ impl Pool {
         self.frame += 1;
         self.spent = Duration::ZERO;
         if self.wanted && self.rects.is_empty() {
-            self.rects = (0..SLOTS).map(|_| atlas.reserve(SIDE, SIDE)).collect();
+            self.rects = (0..SLOTS).map(|_| atlas.reserve(SIDE, SIDE)).take_while(|r| r.w > 0).collect();
         }
     }
 
     fn flush(&mut self, atlas: &mut Atlas) {
         let mut room = gfx::GUI_UPLOAD_BYTES.saturating_sub(atlas.uploads.iter().map(|u| (u.rgba.len() as u64).next_multiple_of(16)).sum());
-        for (s, r) in self.slots.iter_mut().zip(&self.rects).filter(|(s, r)| s.fresh && r.w > 0) {
+        for (s, r) in self.slots.iter_mut().zip(&self.rects).filter(|(s, _)| s.fresh) {
             // 超过的那边直接不传，留到下一帧
             let Some(left) = room.checked_sub(s.px.len() as u64) else { break };
             room = left;
@@ -219,6 +219,25 @@ mod tests {
         assert_eq!(p.layered(BIG, &kind(1)), CLOTH);
     }
 
+    /// 图集快满时只要到三格：别的旗画底图，不能拿到没有地方的格子（那样整面是白的）。
+    #[test]
+    fn a_nearly_full_atlas_gives_fewer_slots() {
+        let mut atlas = Atlas::new();
+        let fits = std::iter::repeat_with(|| atlas.reserve(SIDE, SIDE)).take_while(|r| r.w > 0).count();
+        let mut atlas = Atlas::new();
+        for _ in 3..fits {
+            atlas.reserve(SIDE, SIDE);
+        }
+        let mut p = ready(&mut atlas);
+        let got = [0, 1, 2, 3].map(|n| {
+            p.spent = Duration::ZERO;
+            p.layered(BIG, &kind(n))
+        });
+        assert_eq!(got, [CLOTH, CLOTH | 1, CLOTH | 2, BIG]);
+        p.begin(&mut atlas);
+        assert_eq!(p.layered(BIG, &kind(3)), CLOTH, "下一帧用让出来的");
+    }
+
     /// 格子都占着时不合图：合了也没处放，每帧白做。
     #[test]
     fn a_full_pool_does_not_compose() {
@@ -255,7 +274,10 @@ mod tests {
     fn uploads_over_the_limit_wait() {
         let mut atlas = Atlas::new();
         let mut p = ready(&mut atlas);
-        (p.layered(BIG, &kind(0)), p.layered(BIG, &kind(1)));
+        for n in 0..2 {
+            p.spent = Duration::ZERO;
+            p.layered(BIG, &kind(n));
+        }
         let _ = atlas.take_uploads();
         atlas.add_raw(1, 1, vec![0; gfx::GUI_UPLOAD_BYTES as usize - (SIDE * SIDE * 4) as usize]);
         p.flush(&mut atlas);
