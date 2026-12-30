@@ -590,9 +590,9 @@ impl Rules {
                 (0..rh * rw).all(|i| {
                     let (x, y) = (i % rw, i / rw);
                     let k = &s.key[y * rw + if flip { rw - 1 - x } else { x }];
-                    match grid[(y0 + y) * w + x0 + x] {
+                    match &grid[(y0 + y) * w + x0 + x] {
                         None => k.is_empty(),
-                        Some(g) => takes(k, &g),
+                        Some(g) => takes(k, g),
                     }
                 })
             };
@@ -617,10 +617,10 @@ impl Rules {
                 return;
             }
         }
-        if let [a, b] = items[..] {
+        if let [a, b] = &items[..] {
             for (from, with, out) in &self.transmute {
                 for (a, b) in [(a, b), (b, a)] {
-                    if from.contains(&a.id) && with.contains(&b.id) && a.id != *out && !f(Stack { id: *out, count: 1, ..a }) {
+                    if from.contains(&a.id) && with.contains(&b.id) && a.id != *out && !f(Stack { id: *out, count: 1, ..a.clone() }) {
                         return;
                     }
                 }
@@ -629,7 +629,7 @@ impl Rules {
             let max = a.durability();
             if max > 0 && a.id == b.id && a.count == 1 && b.count == 1 {
                 let left = (max - a.damage) + (max - b.damage) + max / 20;
-                f(Stack { damage: max.saturating_sub(left), title: Default::default(), ..a });
+                f(Stack { damage: max.saturating_sub(left), title: Default::default(), ..a.clone() });
             }
         }
     }
@@ -646,13 +646,13 @@ impl Rules {
                 let key = |x: usize, y: usize| &s.key[y * rw + if flip { rw - 1 - x } else { x }];
                 let ok = (0..rh * rw).all(|i| {
                     let (x, y) = (i % rw, i / rw);
-                    match grid[(y0 + y) * w + x0 + x] {
+                    match &grid[(y0 + y) * w + x0 + x] {
                         None => key(x, y).is_empty(),
-                        Some(g) => takes(key(x, y), &g),
+                        Some(g) => takes(key(x, y), g),
                     }
                 });
                 if ok {
-                    let q = (0..grid.len()).map(|i| grid[i].map(|_| key(i % w - x0, i / w - y0).clone())).collect();
+                    let q = (0..grid.len()).map(|i| grid[i].as_ref().map(|_| key(i % w - x0, i / w - y0).clone())).collect();
                     return Some((self.craft(grid, w)?, q));
                 }
             }
@@ -678,8 +678,8 @@ impl Rules {
     pub fn remaining(&self, grid: &[Slot]) -> Vec<Slot> {
         let own = grid.iter().flatten().find_map(|s| crate::item_behavior::of(s.id)?.remaining_items(grid));
         let left = |(i, s): (usize, &Slot)| {
-            let g = (*s)?;
-            own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).copied().flatten())
+            let g = s.as_ref()?;
+            own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).cloned().flatten())
         };
         grid.iter().enumerate().map(left).collect()
     }
