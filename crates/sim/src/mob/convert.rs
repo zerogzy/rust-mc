@@ -113,6 +113,8 @@ pub struct Interaction<'a> {
     pub(super) get: &'a (dyn Fn(IVec3) -> BlockId + Sync),
     /// 这一次右键掷好的两个随机数。
     pub(super) rolls: (f32, f32),
+    /// 引擎自己的那一半已经做过，或者实体类说了不要：返回 `Pass` 时直接轮到手里的物品。
+    pub(super) settled: bool,
 }
 
 impl Interaction<'_> {
@@ -124,9 +126,16 @@ impl Interaction<'_> {
         &mut self.mobs.list[self.i]
     }
 
-    /// `super.mobInteract`：做引擎自己的那一半（喂食、驯服、骑……），返回它的结果。不调的，返回 `Used::Pass` 时引擎照旧接着做。
+    /// `super.mobInteract`：做引擎自己的那一半（喂食、驯服、骑……），返回它的结果，引擎就不再做一遍。
+    /// 不调它、也不调 [`Self::skip_engine`] 的，返回 `Used::Pass` 时引擎照旧接着做。
     pub fn super_mob_interact(&mut self) -> Used {
+        self.settled = true;
         self.mobs.engine_interact(self.i, self.held, self.env, self.get, self.rolls)
+    }
+
+    /// 不要引擎自己的那一半：重写了 `mobInteract`、没调 `super` 的就是这样。
+    pub fn skip_engine(&mut self) {
+        self.settled = true;
     }
 
     /// `Level.playSound`
@@ -157,6 +166,8 @@ impl Mobs {
         rolls: (f32, f32),
     ) -> Option<Used> {
         let f = types::get(self.list[i].kind)?.builder.class.mob_interact?;
-        Some(f(&mut Interaction { mobs: self, i, held, env, get, rolls })).filter(|u| !matches!(u, Used::Pass))
+        let mut it = Interaction { mobs: self, i, held, env, get, rolls, settled: false };
+        let u = f(&mut it);
+        (it.settled || !matches!(u, Used::Pass)).then_some(u)
     }
 }
