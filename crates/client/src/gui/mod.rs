@@ -198,6 +198,8 @@ pub struct Gui {
     pub page: Option<crate::page::Page>,
     /// 服务端登记了的附魔，每帧从副本拿（提示框、创造模式的附魔书用）。
     pub enchantments: Arc<sim::enchantment::Enchantments>,
+    /// 玩家的物品冷却，和这一刻走了多少，每帧抄一份。
+    pub cooldowns: (sim::cooldown::ItemCooldowns, f32),
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
@@ -300,6 +302,7 @@ impl Gui {
             chat: Default::default(),
             page: None,
             enchantments: Default::default(),
+            cooldowns: Default::default(),
             shift: false,
             ctrl: false,
             attack_speed: 4.0,
@@ -612,7 +615,8 @@ impl Gui {
 
     /// 画一格物品（16×16）和数量。pop = 拾取弹跳（popTime − partialTick）。
     pub fn item(&mut self, cv: &mut Canvas, s: Stack, x: f32, y: f32, pop: f32) {
-        let r = if s.broken() {
+        // 界面里画的东西，主人是自己
+        let r = held_by(own_using(&s), || if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
         } else if s.name() == "coresample" {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
@@ -624,7 +628,7 @@ impl Gui {
             self.icons.modded(&s, &look, self.scale, &mut self.atlas)
         } else {
             self.icons.item(s.id, self.scale, &mut self.atlas)
-        };
+        });
         if pop > 0.0 {
             // 以 (x+8, y+12) 为中心缩放：sx = 1/(1+pop/5)，sy = ((1+pop/5)+1)/2
             let k = 1.0 + pop / 5.0;
@@ -641,7 +645,17 @@ impl Gui {
             f(&mut modgfx::ModGfx::new(self, cv), &s, x as i32, y as i32);
         }
         item_bar(cv, &s, x, y);
+        self.item_cooldown(cv, &s, x, y);
         self.count(cv, s.count, x, y, 0xFFFF_FFFF);
+    }
+
+    /// 还在冷却的盖一层白，剩多少盖多高，从下往上（`GuiGraphicsExtractor.itemCooldown`）。
+    fn item_cooldown(&self, cv: &mut Canvas, s: &Stack, x: f32, y: f32) {
+        let left = self.cooldowns.0.percent(s, self.cooldowns.1);
+        if left > 0.0 {
+            let top = y + (16.0 * (1.0 - left)).floor();
+            cv.fill(x, top, x + 16.0, top + (16.0 * left).ceil(), 0x7FFF_FFFF);
+        }
     }
 
     /// 数量文字：右边缘在 x+17，顶边 y+9，白色带阴影（数量为 1 不画）。
@@ -796,23 +810,32 @@ impl Gui {
 pub static USING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 thread_local! {
-    /// 正在画别的活物手里的东西：它用了几刻（None = 没在用）。
-    static HOLDER: std::cell::Cell<Option<Option<u32>>> = const { std::cell::Cell::new(None) };
+    /// 正在画的这一叠正被拿着它的用着的话，用了几刻。
+    static HOLDER: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
-/// 画别的活物手里的东西：`f` 里面 [`using`] 答它用了几刻，不答自己的。
+/// 画活物手里、界面格子里的东西：`f` 里面 [`using`] 答它用了几刻（None = 没在用）。
 pub fn held_by<T>(ticks: Option<u32>, f: impl FnOnce() -> T) -> T {
-    let old = HOLDER.replace(Some(ticks));
+    let old = HOLDER.replace(ticks);
     let t = f();
     HOLDER.set(old);
     t
 }
 
-/// 这种物品正在用的话，用了几刻：平时是自己，[`held_by`] 里面是正在画的那个。
-pub fn using(s: &Stack) -> Option<u32> {
-    if let Some(ticks) = HOLDER.get() {
-        return ticks;
-    }
+/// 正在画的这一叠用了几刻（`IsUsingItem`：得有活物拿着它、用着的就是它）。掉在地上、挂在展示框里的没有主人，
+/// 不在 [`held_by`] 里面，都算没在用。
+pub fn using() -> Option<u32> {
+    HOLDER.get()
+}
+
+/// 玩家这只手上的 `s` 用了几刻；`other` 是别的玩家。
+pub fn in_hand(p: &sim::player::Player, other: bool, off: bool, s: &Stack) -> Option<u32> {
+    // 吃东西不算 holding，只知道是哪种
+    if other || p.holding != 0 { (p.holding == off as u8 + 1).then_some(p.held_for) } else { own_using(s) }
+}
+
+/// 自己正在用这种物品的话，用了几刻。
+fn own_using(s: &Stack) -> Option<u32> {
     let v = USING.load(std::sync::atomic::Ordering::Relaxed);
     (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }

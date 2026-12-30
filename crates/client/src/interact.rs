@@ -60,7 +60,7 @@ pub struct Interact {
     /// 画面里别的玩家：编号、身体（联机时每刻由 Controller 给，活着又不旁观的）。
     pub people: Vec<(u32, sim::Aabb)>,
     /// 这一刻 pick 的结果（动作用）。
-    tick_hit: Option<BlockHit>,
+    pub(crate) tick_hit: Option<BlockHit>,
     /// 准星指着的动物（编号）。
     tick_mob: Option<u32>,
     /// 同上，抱起来以后还留着，到下一刻才变（0 = 没有）。

@@ -105,6 +105,8 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 pub struct Player {
     /// 模组挂在玩家上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
+    /// 哪些物品现在用不了（`Player.getCooldowns`）；`Game::body_tick` 每刻走一下。
+    pub cooldowns: crate::cooldown::ItemCooldowns,
     /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
     /// 玩家名（`getName`）；不知道是谁时是空的。
@@ -210,6 +212,8 @@ pub struct Player {
     pub holding: u8,
     /// 按住了几刻；不发给别人。
     pub held_for: u32,
+    /// 正举着能挡的东西，过了它的延迟（`LivingEntity.isBlocking`）；不发给别人，副本自己看手里的东西算。
+    pub guarding: bool,
     /// 按住用着的是弓：视野跟着拉弓收窄（`AbstractClientPlayer.getFieldOfViewModifier`）；不发给别人。
     pub drawing_bow: bool,
     pub boost: u32,
@@ -239,6 +243,8 @@ pub struct Player {
     /// [`crate::hooks::HURTS_MAX`] 条（满了丢最早的）。只在内存里，不存档；持有玩家的一方每刻取走
     /// （mod-interaction-events design.md D6）。
     pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
+    /// 这一刻全挡住的，还没告诉进度（`entity_hurt_player` 的 `blocked`）；同 `hurts` 由持有玩家的一方每刻取走。
+    pub deflected: Vec<crate::vitals::Cause>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
     /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
@@ -280,6 +286,7 @@ impl Player {
         Self {
             name: String::new(),
             attachments: Default::default(),
+            cooldowns: Default::default(),
             hidden: false,
             pos,
             old_pos: pos,
@@ -344,6 +351,7 @@ impl Player {
             scoping: 0,
             holding: 0,
             held_for: 0,
+            guarding: false,
             drawing_bow: false,
             boost: 0,
             gliding: 0,
@@ -367,6 +375,7 @@ impl Player {
             bus: None,
             death_told: false,
             hurts: Vec::new(),
+            deflected: Vec::new(),
             fx_cmds: Vec::new(),
             knocks: 0,
             knock: DVec3::ZERO,
@@ -842,7 +851,8 @@ impl Player {
         let d = wrap_degrees(target - self.y_body_rot);
         self.y_body_rot += d * 0.3;
         let head_diff = wrap_degrees(self.y_rot - self.y_body_rot);
-        let max = 50.0;
+        // `Player.getMaxHeadRotationRelativeToBody`
+        let max = if self.guarding { 15.0 } else { 50.0 };
         if head_diff.abs() > max {
             self.y_body_rot += head_diff - head_diff.signum() * max;
         }
