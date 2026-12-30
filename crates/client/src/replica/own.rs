@@ -51,6 +51,8 @@ pub struct Own {
     flying: Option<bool>,
     hurt: Option<f32>,
     motion: Option<[f64; 3]>,
+    /// 还没加到身上的推力。
+    push: glam::DVec3,
     attachments: Vec<ClientboundSyncAttachments>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
@@ -76,6 +78,7 @@ impl Default for Own {
             flying: None,
             hurt: None,
             motion: None,
+            push: glam::DVec3::ZERO,
             attachments: Vec::new(),
             told_flying: false,
         }
@@ -144,7 +147,10 @@ impl Own {
             (self.can_fly, self.invulnerable, self.flying) = (a.can_fly, a.invulnerable, Some(a.is_flying));
             self.told_flying = a.is_flying;
         } else if let Some(m) = p.get::<ClientboundPlayerMotion>() {
-            self.motion = Some(m.movement);
+            // 先推的已经算在换掉的速度里了
+            (self.motion, self.push) = (Some(m.movement), glam::DVec3::ZERO);
+        } else if let Some(m) = p.get::<ClientboundPlayerPush>() {
+            self.push += glam::DVec3::from(m.movement);
         } else if let Some(x) = p.get::<ClientboundSetExperience>() {
             self.xp = Some(x.clone());
         } else if let Some(h) = p.get::<ClientboundHurtAnimation>() {
@@ -238,6 +244,7 @@ impl Own {
         if let Some(m) = self.motion.take() {
             p.delta = m.into();
         }
+        p.delta += std::mem::take(&mut self.push);
     }
 
     /// 影子自己开始飞、落下来了，要告诉服务端（`LocalPlayer.onUpdateAbilities`）。在 [`Self::apply`] 之后问。

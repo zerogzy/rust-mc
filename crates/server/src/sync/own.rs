@@ -57,6 +57,8 @@ pub struct Seen {
     hurt_time: i32,
     /// `Player::knocks` 数到几了。
     knocks: Option<u32>,
+    /// `Player::pushed` 发到哪了。
+    pushed: Option<glam::DVec3>,
 }
 
 pub fn game_type(m: GameMode) -> GameType {
@@ -219,8 +221,13 @@ impl Seen {
         self.hurt_time = v.hurt_time;
         if self.knocks.is_some_and(|n| n != p.knocks) {
             let _ = to.send(ClientboundPlayerMotion { movement: p.knock.to_array() });
+            self.pushed = Some(p.knock_pushed);
         }
         self.knocks = Some(p.knocks);
+        if let Some(push) = self.pushed.map(|v| p.pushed - v).filter(|v| *v != glam::DVec3::ZERO) {
+            let _ = to.send(ClientboundPlayerPush { movement: push.to_array() });
+        }
+        self.pushed = Some(p.pushed);
         let before = self.dead.replace(dead);
         let key = v.dead.as_deref().filter(|_| before != Some(true))?;
         let show = game.lv.game_rules.on(Rule::SHOW_DEATH_MESSAGES);

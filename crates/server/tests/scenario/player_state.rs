@@ -189,6 +189,28 @@ fn 击退() {
     assert_eq!(own(&s.tick()), 0);
 }
 
+// 审查测试（vanilla-extra-thrown-potions D9）：爆炸推的加在他自己的速度上；同一刻里先推后打，推的已经算在打飞的速度里，不再说一遍
+#[test]
+fn 爆炸推一把() {
+    let pushes = |list: &[Received]| all::<ClientboundPlayerPush>(list).iter().map(|p| p.movement).collect::<Vec<_>>();
+    let mut s = Stage::new(GameMode::Survival);
+    s.g.player.push(DVec3::X * 0.5);
+    s.g.player.push(DVec3::Y * 0.25);
+    let got = s.tick();
+    assert_eq!((pushes(&got), all::<ClientboundPlayerMotion>(&got).len()), (vec![[0.5, 0.25, 0.0]], 0), "两次加在一起，不换掉速度");
+    assert_eq!(pushes(&s.tick()), Vec::<[f64; 3]>::new(), "说过的不再说");
+
+    s.g.player.push(DVec3::X * 0.5);
+    s.g.player.knocked(DVec3::new(0.75, 0.5, 0.0));
+    let got = s.tick();
+    assert_eq!((pushes(&got).len(), all::<ClientboundPlayerMotion>(&got).len()), (0, 1), "先推后打：只说打飞的速度");
+
+    s.g.player.knocked(DVec3::new(0.75, 0.5, 0.0));
+    s.g.player.push(DVec3::Z * 0.5);
+    let got = s.tick();
+    assert_eq!((pushes(&got), all::<ClientboundPlayerMotion>(&got).len()), (vec![[0.0, 0.0, 0.5]], 1), "先打后推：两样都说");
+}
+
 // player-state / 死亡 / 被生物打死、规则关着、进来时已经死了
 #[test]
 fn 死亡消息() {

@@ -283,6 +283,13 @@ game_packet! {
     }
 }
 
+game_packet! {
+    /// 本人被爆炸、风爆推了一把：加在自己现在的速度上（26.3 `ClientboundExplodePacket.playerKnockback`）。
+    "rmc:player_push" ClientboundPlayerPush {
+        movement: Vec3 = VEC3,
+    }
+}
+
 // ---- 上行 ----
 
 game_packet! {
@@ -654,6 +661,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundPlayerBody>(ACTION)
         .add::<ClientboundPlayerEffects>(ACTION)
         .add::<ClientboundPlayerMotion>(ACTION)
+        .add::<ClientboundPlayerPush>(ACTION)
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -730,6 +738,7 @@ pub(super) fn samples() -> Vec<Sample> {
             ],
         }),
         s2c(ClientboundPlayerMotion { movement: [-0.4, 0.4, 1e-5] }),
+        s2c(ClientboundPlayerPush { movement: [0.3, 1.2, -1e-5] }),
         s2c(ClientboundPlayerCombatKill { player_id: 7, message: Component::literal("玩家掉出了这个世界") }),
         s2c(ClientboundPlayerCombatKill {
             player_id: -1,

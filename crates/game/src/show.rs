@@ -184,7 +184,7 @@ impl Game {
                                 *key = format!("{key}.player:@{name}");
                             }
                             if !p.flying {
-                                p.knocked(p.delta + dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE))));
+                                p.push(dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE))));
                             }
                         }
                     }

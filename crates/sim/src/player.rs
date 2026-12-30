@@ -245,6 +245,10 @@ pub struct Player {
     pub knocks: u32,
     /// 最近一次打飞后的速度。另记一份：客户端自己走路的人，`delta` 同一刻里会被盖成走了多远。
     pub knock: DVec3,
+    /// 被风爆、爆炸推过的速度，全加在一起（`Player.pushFromExplosion`）：客户端加在自己的速度上，不是换掉。只在内存里。
+    pub pushed: DVec3,
+    /// 最近一次打飞时的 `pushed`：之前推的已经在 `knock` 里了，不再另外告诉他。
+    pub knock_pushed: DVec3,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -363,13 +367,26 @@ impl Player {
             fx_cmds: Vec::new(),
             knocks: 0,
             knock: DVec3::ZERO,
+            pushed: DVec3::ZERO,
+            knock_pushed: DVec3::ZERO,
         }
     }
 
     /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
     pub fn knocked(&mut self, delta: DVec3) {
-        (self.delta, self.knock) = (delta, delta);
+        (self.delta, self.knock, self.knock_pushed) = (delta, delta, self.pushed);
         self.knocks = self.knocks.wrapping_add(1);
+    }
+
+    /// 爆炸推了他一把：加在现在的速度上（`Entity.push`）。
+    pub fn push(&mut self, v: DVec3) {
+        self.delta += v;
+        self.pushed += v;
+    }
+
+    /// 上一刻真的走了多少（`Entity.getKnownMovement`）：扔东西时加在扔出去的速度上。`delta` 在服务端不算数。
+    pub fn known_movement(&self) -> DVec3 {
+        self.pos - self.old_pos
     }
 
     pub fn may_fly(&self) -> bool {
