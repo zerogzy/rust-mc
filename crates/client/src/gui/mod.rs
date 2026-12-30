@@ -615,6 +615,8 @@ impl Gui {
             self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
+        } else if let Some(m) = crate::blockitem::special_of(&s) {
+            self.icons.special(&s, &m, self.scale, &mut self.atlas)
         } else if let Some(look) = crate::blockitem::look_of(&s, false) {
             self.icons.modded(&s, &look, self.scale, &mut self.atlas)
         } else {

@@ -279,16 +279,17 @@ struct HumanoidMobRenderer {
     /// 僵尸村民的衣服。
     villager: Option<zombie_villager::Clothes>,
     armor: ArmorModels,
+    on_head: super::banner::HeadBanner,
 }
 
 impl HumanoidMobRenderer {
-    fn new(ctx: &mut EntityRendererContext, look: &'static Look) -> Result<Self, String> {
+    fn new(ctx: &mut EntityRendererContext, look: &'static Look, on_head: super::banner::HeadBanner) -> Result<Self, String> {
         let mut model = |name: &str| Ok::<_, String>(HumanoidModel::new(ctx.bake_layer(&layer(name, "main"))?, look.style));
         let adult = model(look.name)?;
         let baby = look.baby.map(|_| model(if look.name == "zombie_villager" { "zombie_villager_baby" } else { "zombie_baby" })).transpose()?;
         let clothes = look.clothes.map(|_| model(&format!("{}_outer", look.name))).transpose()?;
         let villager = (look.name == "zombie_villager").then(|| zombie_villager::Clothes::bake(ctx)).transpose()?;
-        Ok(Self { look, adult, baby, clothes, villager, armor: ArmorModels::bake(ctx, look.style, look.armor)? })
+        Ok(Self { look, adult, baby, clothes, villager, armor: ArmorModels::bake(ctx, look.style, look.armor)?, on_head })
     }
     fn texture(&self, baby: bool) -> Identifier {
         png(self.look.baby.filter(|_| baby).unwrap_or(self.look.texture))
@@ -358,16 +359,24 @@ impl EntityRenderer for HumanoidMobRenderer {
             submit(m as &mut dyn EntityModel, png(tex), [1.0; 3]);
         }
     }
-    /// `ItemInHandLayer`。
+    /// `ItemInHandLayer`，和 `CustomHeadLayer` 里头上戴着旗帜的。
     fn submit_custom(&mut self, s: &LivingEntityRenderState, g: &mut dyn WorldGraphics, pose: Mat4, light: Light) {
         let Some(st) = s.data.get::<State>().copied() else { return };
-        if st.main_hand.is_none() && st.off_hand.is_none() {
+        let on_head = st.armor[3].filter(|s| crate::banner::base_color(s).is_some());
+        if st.main_hand.is_none() && st.off_hand.is_none() && on_head.is_none() {
             return;
         }
         let (style, baby) = (self.look.style, s.is_baby);
+        let banner = on_head.map(|_| self.on_head.clone());
         let model = self.of(baby);
         model.root.reset_all();
         model.setup_anim(s);
+        // 尸壳整个放大一点（`root().translateAndRotate`）
+        let r = &model.root;
+        let pose = pose * super::banner::part_transform(Vec3::new(r.x, r.y, r.z), r.x_rot, r.y_rot, r.z_rot) * Mat4::from_scale(Vec3::new(r.x_scale, r.y_scale, r.z_scale));
+        if let (Some(stack), Some(b), Ok(h)) = (on_head, banner, model.root.get_child("head")) {
+            b.submit(g, &stack, pose * super::banner::part_transform(Vec3::new(h.x, h.y, h.z), h.x_rot, h.y_rot, h.z_rot), light);
+        }
         let hands = [
             (st.main_hand, "right_arm", 1.0, ItemDisplayContext::ThirdPersonRightHand),
             (st.off_hand, "left_arm", -1.0, ItemDisplayContext::ThirdPersonLeftHand),
@@ -388,7 +397,7 @@ impl EntityRenderer for HumanoidMobRenderer {
     }
 }
 
-pub fn register(r: &mut Registrar, k: &super::Keys) {
+pub fn register(r: &mut Registrar, k: &super::Keys, on_head: &super::banner::HeadBanner) {
     r.register_layer_definition(layer("zombie", "main"), || create_body_layer(Style::Zombie));
     r.register_layer_definition(layer("zombie_baby", "main"), create_baby_zombie_layer);
     zombie_villager::register(r);
@@ -401,6 +410,7 @@ pub fn register(r: &mut Registrar, k: &super::Keys) {
     r.register_layer_definition(layer("parched", "main"), create_parched_layer);
     let looks = [(k.zombie, &ZOMBIE), (k.husk, &HUSK), (k.zombie_villager, &ZOMBIE_VILLAGER), (k.skeleton, &SKELETON), (k.stray, &STRAY), (k.bogged, &BOGGED), (k.parched, &PARCHED)];
     for (key, look) in looks {
-        r.register_entity_renderer(key, move |ctx: &mut EntityRendererContext| Ok(Box::new(HumanoidMobRenderer::new(ctx, look)?)));
+        let on_head = on_head.clone();
+        r.register_entity_renderer(key, move |ctx: &mut EntityRendererContext| Ok(Box::new(HumanoidMobRenderer::new(ctx, look, on_head.clone())?)));
     }
 }

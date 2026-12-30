@@ -273,7 +273,7 @@ impl Hands {
                 }
                 match held {
                     (s, Some(p)) => h.maps.picture(out, h.gui, p, &s, h.time, m, &to_world),
-                    (s, None) => h.maps.in_hand(out, h.gui, h.seen, s.tag, m, &to_world, light),
+                    (s, None) => h.maps.in_hand(verts, h.gui, h.seen, s.tag, m, &to_world, light),
                 }
             }
             Some(stack) => {
