@@ -51,3 +51,46 @@
 | 6. 每个连接都复制一遍云，连同作用过谁 | 采纳：不带那张表 |
 | 7. 有人进出的那一刻，露出几成会错一位 | 采纳：人和生物一起重排 |
 | 8. 存档、包里刻数太大会溢出；`CloudData` 缺一个键整个读不了 | 前一半采纳：存档的夹住，包里的不收。后一半不改：键都是同一个版本自己写的，别的几种存法也这样 |
+
+### 场景和测试对照
+
+`vanilla_extra` 指 `mods/vanilla_extra/tests/scenario/`，`client` 指客户端里的场景测试。
+
+| 场景 | 测试 |
+| --- | --- |
+| 扔出去 | vanilla_extra `thrown_potions::throwing` |
+| 扔进水里 | `water_slows_it_down` |
+| 跑着扔 | `running_adds_to_the_throw` |
+| 网络抖动时跑着扔 | game `player_movement::报来的步子算走多快` |
+| 发射器射药水 | `dispenser_shoots_it` |
+| 生物扔的 | `thrown_by_a_mob` |
+| 正砸中 | `direct_hit`、`point_blank_hit_is_full_strength` |
+| 离两格 | `two_blocks_away` |
+| 离得远不给 | `too_far_or_too_short` |
+| 亡灵反过来 | `healing_hurts_zombies` |
+| 灭火 | `water_puts_out_fires`、`water_puts_out_what_it_hits` |
+| 伤末影人 | `water_hurts_endermen_and_soaks_the_burning`、`endermen_dodge_water_once` |
+| 别的药水不灭火 | `other_potions_leave_fires_alone` |
+| 另一个客户端看见 | client `others_see_a_splash_potion_break`、`splash_events_reach_the_client` |
+| 留下云 | vanilla_extra `clouds::leaves_a_cloud` |
+| 自己散掉 | `fades_away` |
+| 等的时候不起作用 | `waits_first` |
+| 用一次缩一圈 | `shrinks_when_used` |
+| 隔 20 刻再给 | `every_twenty_ticks` |
+| 用光了 | `used_up` |
+| 死了的不用掉 | `the_dead_do_not_use_it` |
+| 苦力怕留下的 | `creepers_leave_one` |
+| 只有旁观的玩家在场 | `works_with_only_a_spectator_around` |
+| 存了再读 | client `clouds_come_back_the_same` |
+| 另一个客户端看到（云） | client `others_see_the_cloud_shrink` |
+| 编织 | vanilla_extra `effect_behaviour::weaving_leaves_cobwebs` |
+| 规则关着不放网 | `no_cobwebs_without_griefing` |
+| 渗浆 | `oozing_leaves_slimes` |
+| 消失的不算 | `only_when_killed` |
+| 蓄风推开周围的 | `wind_burst_pushes_the_exposed`、client `a_burst_adds_to_a_runner` |
+| 旁观的玩家不被推 | `wind_burst_beside_a_spectator`、`explosion_beside_a_spectator` |
+| 苦力怕炸开也算 | `exploding_creeper_counts_as_killed` |
+| 一起死不超过上限 | `dying_together_minds_the_crowd` |
+| 走过蜘蛛网 | `weaving_walks_through_cobwebs` |
+| 模组效果冒自己颜色的粒子、关掉粒子就不冒、用注册时写的粒子、生物身上的原版效果、玩家身上的原版效果也冒、隐身和信标给的少冒 | sim `mod_effects` 里同名的测试 |
+| 别的客户端看得到 | client `others_see_effect_particles` |
