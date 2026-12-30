@@ -48,7 +48,7 @@
 
 ## D8 合成
 
-`crafting_special_shielddecoration` 照旗帜复制那条的做法登记，配料和产物从官方配方读。
+`crafting_special_shielddecoration` 和旗帜复制一样写在物品行为的 `craft_special` 里，不读官方配方；配料和官方文件对得上由 `shields_jar.rs` 守着。
 
 ## 测试
 
