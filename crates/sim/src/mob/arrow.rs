@@ -156,10 +156,24 @@ impl Shot {
         Shot { arrow: Some(arrow), ..Shot::replica(id, pos, item) }
     }
 
-    /// 副本用：发来的说刚扎进去，自己还没算到（`onSyncedDataUpdated`）。
-    pub fn start_shake(&mut self) {
-        if let Some(a) = self.arrow.as_mut().filter(|a| a.shake == 0) {
+    /// 副本用：照发来的扎着没有。刚扎进去、自己还没算到的开始抖（`onSyncedDataUpdated`）；`fresh` = 第一次见到，扎着的也不抖。
+    pub fn land(&mut self, in_ground: bool, fresh: bool) {
+        if let Some(a) = self.arrow.as_mut().filter(|a| in_ground && !a.in_ground && !fresh && a.shake == 0) {
             a.shake = SHAKE;
+        }
+        self.stick(in_ground);
+    }
+
+    /// 副本用：不自己飞的（单人的房主），朝向（偏航、俯仰）和扎着没有照发来的。`ticked` = 走完了一刻。
+    pub fn follow(&mut self, [y, x]: [f32; 2], in_ground: bool, fresh: bool, ticked: bool) {
+        self.land(in_ground, fresh);
+        let Some(a) = &mut self.arrow else { return };
+        if ticked {
+            (a.y_rot_o, a.x_rot_o) = (a.y_rot, a.x_rot);
+        }
+        (a.y_rot, a.x_rot) = (y, x);
+        if fresh {
+            (a.y_rot_o, a.x_rot_o) = (y, x);
         }
     }
 

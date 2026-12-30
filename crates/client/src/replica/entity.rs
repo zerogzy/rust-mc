@@ -421,7 +421,11 @@ impl Entities {
             if glide.on && !b.waiting() {
                 glide.rest(ticked, s.pos, &mut s.old);
             } else {
+                let fresh = b.fresh;
                 (s.old, s.pos) = step(s.old, s.pos, b, beat);
+                if !glide.on {
+                    s.follow([b.turn[0], b.turn[2]], b.on_ground, fresh, ticked);
+                }
             }
         }
     }
@@ -534,7 +538,8 @@ impl Entities {
             (Class::Shot, id) => {
                 let item = p.data as u32;
                 let s = if p.ty == item::ARROW { Shot::arrow_replica(id, pos, item, p.y_rot, p.x_rot) } else { Shot::replica(id, pos, item) };
-                self.shots.put(s, body, Glide::default());
+                // `data` 是哪种物品，不是着没着地
+                self.shots.put(s, Body { on_ground: false, ..body }, Glide::default());
             }
             (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
@@ -596,11 +601,8 @@ impl Entities {
                 }
                 let (vel, stuck) = flight::read(v)?;
                 self.shots.of[i].vel = vel;
-                // 第一次见到时就扎着的不抖
-                if stuck != 0 && !self.shots.bodies[i].fresh && self.shots.of[i].arrow.is_some_and(|a| !a.in_ground) {
-                    self.shots.of[i].start_shake();
-                }
-                self.shots.of[i].stick(stuck != 0);
+                let fresh = self.shots.bodies[i].fresh;
+                self.shots.of[i].land(stuck != 0, fresh);
                 self.shots.states[i].on = true;
             }
             (Class::Object | Class::Knot | Class::Display, _) => {}

@@ -146,6 +146,8 @@ impl Seen {
     fn shot(&mut self, s: &Shot, to: &ConnectionHandle, near: &Interest) {
         let id = wire(Class::Shot, s.id);
         let (m, flies) = (s.motion(), near.flight().map(|f| f.shot(s)));
+        // 每刻都发位置的（单人的房主）不自己飞：箭的朝向、扎着没有跟着位置一起给
+        let (turn, stuck) = s.arrow.map_or(([0.0; 2], false), |a| ([a.y_rot, a.x_rot], a.in_ground));
         let (at, told, burning, color, stamp) = self.shots.entry(id).or_insert_with(|| {
             let mut p = add(id, SHOT, s.pos.to_array(), s.item as i32);
             if let Some(a) = &s.arrow {
@@ -155,7 +157,7 @@ impl Seen {
             if flies.is_some() {
                 let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![flight::put(SHOT_MOTION, &m)] });
             }
-            (Track::new(s.pos, [0.0; 2], false), Told::new(&m, flies.flatten()), false, -1, 0)
+            (Track::new(s.pos, turn, false), Told::new(&m, flies.flatten()), false, -1, 0)
         });
         let fire = s.arrow.is_some_and(|a| a.fire > 0);
         if *burning != fire {
@@ -169,7 +171,7 @@ impl Seen {
         }
         match flies {
             Some(kicks) => told.follow(at, id, &m, kicks, SHOT_MOTION, to),
-            None => _ = at.follow(id, s.pos, [0.0; 2], false, interest::EACH, to),
+            None => _ = at.follow(id, s.pos, turn, stuck, interest::EACH, to),
         }
         *stamp = self.stamp;
     }
