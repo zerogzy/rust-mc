@@ -988,6 +988,33 @@ fn 刚拆掉的容器按钮和摆放都不算() {
     }
 }
 
+/// 开着的时候那一格换成了另一种容器：不算原来那个了，点了不算，这一刻末尾关掉（`Container.stillValidBlockEntity`）。
+#[test]
+fn 开着时换成别的容器() {
+    let half = AT + IVec3::X;
+    // 开着哪种、换掉哪一格、换成什么、点原来的第几格
+    for (name, menu, at, to, slot) in [
+        ("hopper", Menu::Hopper(AT), AT, "furnace", 4),
+        ("dispenser", Menu::Dispenser(AT), AT, "hopper", 8),
+        ("chest", Menu::Chest(AT, Some(half)), half, "hopper", 53),
+        ("furnace", Menu::Furnace(AT), AT, "hopper", 0),
+    ] {
+        let mut r = Room::new(GameMode::Survival);
+        r.put(AT, name, &[]);
+        r.put(half, name, &[]);
+        r.open(A, menu);
+        r.tick();
+        assert_eq!(r.g.menu.menu, Some(menu), "前提：没换时一直开着，{name}");
+        r.g.inv.carried = st("diamond", 5);
+        r.put(at, to, &[]);
+        r.left(A, slot);
+        r.pump();
+        assert_eq!(r.g.inv.carried, st("diamond", 5), "{name} 换成 {to}");
+        r.tick();
+        assert_eq!((r.g.menu.menu, r.g.inv.carried, r.g.inv.items[0]), (None, None, st("diamond", 5)), "{name} 换成 {to}：关掉，东西回到背包");
+        r.stays();
+    }
+}
 
 /// 拖到一半箱子没了，格子少了 27 个：松手不算，东西还在手上。
 #[test]
