@@ -56,7 +56,7 @@ pub fn with_joules(s: Stack, j: i64) -> Stack {
 
 impl Edits<'_> {
     fn slot(&self, p: IVec3, i: usize) -> Slot {
-        self.lv.entities.get(&p).and_then(|b| b.items.get(i).copied().flatten())
+        self.lv.entities.get(&p).and_then(|b| b.items.get(i).cloned().flatten())
     }
 
     fn set_slot(&mut self, p: IVec3, i: usize, s: Slot) {

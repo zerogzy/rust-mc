@@ -181,7 +181,7 @@ impl Edits<'_> {
     fn table_instr(&self, m: IVec3) -> Option<Instr> {
         let v = self.tech_ref(m)?.v;
         let op = (v[0] - 1) as usize;
-        let edit = self.lv.entities.get(&m).and_then(|b| b.items.get(3).copied().flatten()).as_ref().and_then(instr_of).map(|i| i.op as usize);
+        let edit = self.lv.entities.get(&m).and_then(|b| b.items.get(3).cloned().flatten()).as_ref().and_then(instr_of).map(|i| i.op as usize);
         let op = edit.unwrap_or(op);
         let n = OPS.get(op)?.1;
         Instr::new(op, v[1] as usize, &[v[2] as usize, v[3] as usize][..n])
@@ -189,7 +189,7 @@ impl Edits<'_> {
 
     /// 改写：第 3 格放着电路板。
     fn table_editing(&self, m: IVec3) -> bool {
-        self.lv.entities.get(&m).and_then(|b| b.items.get(3).copied().flatten()).is_some_and(|s| instr_of(&s).is_some())
+        self.lv.entities.get(&m).and_then(|b| b.items.get(3).cloned().flatten()).is_some_and(|s| instr_of(&s).is_some())
     }
 
     /// canAssemble：电够 5000；改写只要有板，新做要三样料都够。
@@ -201,7 +201,7 @@ impl Edits<'_> {
         if self.table_editing(m) {
             return true;
         }
-        (0..3).all(|k| items.get(k).copied().flatten().map_or(0, |s| s.count as i32) >= i.cost(k))
+        (0..3).all(|k| items.get(k).cloned().flatten().map_or(0, |s| s.count as i32) >= i.cost(k))
     }
 
     /// updateOutput：产物格显示做得出来的那块。
@@ -211,7 +211,7 @@ impl Edits<'_> {
             be.items.resize(TABLE_SLOTS, None);
         }
         // 改写格放进一块板（slotClicked → updateButtons → 发指令）：按板上的设好，名字用板的名字
-        let edit = be.items[3].filter(|s| instr_of(s).is_some());
+        let edit = be.items[3].clone().filter(|s| instr_of(s).is_some());
         let key = edit.as_ref().and_then(instr_of).map_or(0, |i| 1 + i.op as i32 + ((i.out as i32) << 4) + i.ins.iter().enumerate().fold(0, |a, (k, &r)| a | (r as i32) << (9 + 5 * k)));
         if self.tech(m).v[4] != key {
             self.tech(m).v[4] = key;
@@ -253,14 +253,14 @@ impl Edits<'_> {
     /// 拿走产物（NewOutput.onTake → consumeInputs）：扣电、扣料（改写只扣那块旧板）。
     pub fn table_take(&mut self, m: IVec3) -> Option<Stack> {
         self.table_tick(m);
-        let out = self.lv.entities.get(&m)?.items.get(TABLE_OUT).copied().flatten()?;
+        let out = self.lv.entities.get(&m)?.items.get(TABLE_OUT).cloned().flatten()?;
         let i = self.table_instr(m)?;
         let edit = self.table_editing(m);
         self.tech(m).energy -= ASSEMBLY_ENERGY;
         let be = self.entity(m);
         let take: Vec<(usize, i32)> = if edit { vec![(3, 1)] } else { (0..3).map(|k| (k, i.cost(k))).collect() };
         for (k, n) in take {
-            if let Some(s) = be.items[k] {
+            if let Some(s) = be.items[k].clone() {
                 let left = s.count as i32 - n;
                 be.items[k] = if left > 0 { s.with(left as u8) } else { None };
             }

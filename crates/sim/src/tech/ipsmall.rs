@@ -120,7 +120,7 @@ impl Edits<'_> {
 
     /// interact：桶加燃料 / 舀出来；潜行空手（或手里有东西就放进背包）把整台连燃料带电收走。
     pub(crate) fn gasgen_use(&mut self, p: IVec3, h: &mut Hand) -> bool {
-        let fuel = h.held.and_then(|s| fluid::bucket_fluid(s.id)).is_none_or(|f| gen_fuel(f).is_some());
+        let fuel = h.held.clone().and_then(|s| fluid::bucket_fluid(s.id)).is_none_or(|f| gen_fuel(f).is_some());
         let t = self.tech(p);
         if t.tanks.is_empty() {
             t.tanks.push(Tank::default());
@@ -345,7 +345,7 @@ impl Edits<'_> {
         if tk(self.get(m)) != Tk::AutoLube {
             return false;
         }
-        let ok = h.held.and_then(|s| fluid::bucket_fluid(s.id)).is_none_or(|f| lube_amount(f) > 0);
+        let ok = h.held.clone().and_then(|s| fluid::bucket_fluid(s.id)).is_none_or(|f| lube_amount(f) > 0);
         let t = self.tech(m);
         if t.tanks.is_empty() {
             t.tanks.push(Tank::default());
@@ -472,7 +472,7 @@ impl Edits<'_> {
 
     /// OilCanItem.useOn：点有液体口的方块就和它倒来倒去（FluidUtil.interactWithFluidHandler），不然给机器抹油。
     pub(crate) fn oil_can_use(&mut self, u: &Use, h: &mut Hand) -> bool {
-        let Some(s) = *h.held else { return false };
+        let Some(s) = h.held.clone() else { return false };
         let p = u.pos;
         let mut can = match s.tech() {
             Some(ItemData::Fluid(t)) => *t,

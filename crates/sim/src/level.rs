@@ -1403,7 +1403,7 @@ impl Edits<'_> {
         let near: Vec<BlockId> = (-1..=1).map(|d| self.get(p + IVec3::new(0, d, 0))).collect();
         let radius = self.blast;
         let lv = &mut *self.lv;
-        let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
+        let mut out = rules().drops_exploded(Loot { block: id, tool: tool.clone(), above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
         if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
@@ -1419,7 +1419,7 @@ impl Edits<'_> {
                 let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
                 full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
             }
-            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
+            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full.clone() });
         }
         out
     }
@@ -1860,11 +1860,11 @@ impl Edits<'_> {
         if was_lit {
             be.data[0] -= 1;
         }
-        let out = be.items[0].and_then(|s| rules().cook_in(reg().block(id).name, s.id));
-        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
+        let out = be.items[0].clone().and_then(|s| rules().cook_in(reg().block(id).name, s.id));
+        let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
-                let fuel = be.items[1].unwrap();
+                let fuel = be.items[1].clone().unwrap();
                 let t = rules().fuel_in(reg().block(id).name, fuel.id);
                 (be.data[0], be.data[1]) = (t, t);
                 if t > 0 {
@@ -1878,13 +1878,13 @@ impl Edits<'_> {
                     be.data[2] += 1;
                     if be.data[2] >= time {
                         be.data[2] = 0;
-                        let s = be.items[0].unwrap();
+                        let s = be.items[0].clone().unwrap();
                         // 湿海绵烘干时，燃料格里的空桶变成水桶
-                        if s.name() == "wet_sponge" && be.items[1].is_some_and(|f| f.name() == "bucket" && f.count == 1) {
+                        if s.name() == "wet_sponge" && be.items[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
                             be.items[1] = Stack::named("water_bucket", 1);
                         }
                         be.items[0] = s.with(s.count - 1);
-                        let n = be.items[2].map_or(0, |x| x.count);
+                        let n = be.items[2].clone().map_or(0, |x| x.count);
                         be.items[2] = Some(Stack { count: n + o.count, ..o });
                         dirty = true;
                     }
@@ -1913,7 +1913,7 @@ impl Edits<'_> {
         let mut done = Vec::new();
         let be = self.entity(p);
         for i in 0..4 {
-            if let Some(s) = be.items[i] {
+            if let Some(s) = be.items[i].clone() {
                 if lit {
                     be.data[i] += 1;
                     if be.data[i] >= be.total[i] {

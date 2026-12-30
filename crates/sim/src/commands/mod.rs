@@ -454,7 +454,7 @@ fn crafted_by(item: &str, grid: &[Slot]) -> Vec<String> {
 /// 玩家从合成格里拿走了 `out`，`grid` 是扣掉之前的材料（`RecipeCraftingHolder.awardUsedRecipes`）。
 pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
     if let Some(id) = crafted_by(out, grid).into_iter().next() {
-        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().copied().flatten().collect(), ..Done::default() });
+        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().cloned().flatten().collect(), ..Done::default() });
     }
 }
 

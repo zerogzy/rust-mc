@@ -90,7 +90,7 @@ impl Edits<'_> {
 
     /// interact：木桶先挡气体和太烫的；然后 FluidUtils.interactWithFluidHandler。
     pub(crate) fn barrel_use(&mut self, p: IVec3, metal: bool, h: &mut Hand) -> Option<bool> {
-        let held = (*h.held)?;
+        let held = h.held.clone()?;
         if !metal && let Some(f) = fluid::bucket_fluid(held.id) {
             if fluid::gaseous(f) {
                 h.say = Some(("chat.immersiveengineering.info.noGasAllowed", Vec::new()));

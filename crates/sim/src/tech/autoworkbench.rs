@@ -45,7 +45,7 @@ impl Edits<'_> {
         }
         let used = wb::consume(bp, &mut query, 1);
         self.proc_add(m, k, Proc::in_world(r as i32, used), false, false);
-        self.entity(m).items[1..SLOTS].copy_from_slice(&query);
+        self.entity(m).items[1..SLOTS].clone_from_slice(&query);
         self.lv.mark(m);
     }
 

@@ -163,7 +163,7 @@ impl Clone for Ext {
             fields: self.fields.as_ref().map(|f| (**f).clone_box()),
             attachments: self.attachments.clone(),
             attrs: self.attrs.clone(),
-            gear: self.gear,
+            gear: self.gear.clone(),
             drop_chances: self.drop_chances,
             using: self.using,
             strafe: self.strafe,

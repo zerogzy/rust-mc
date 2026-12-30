@@ -379,7 +379,7 @@ impl Edits<'_> {
 
     /// WireCoilItem.useOn → doCoilUse。返回 None = 不是接线的方块（PASS）。
     pub(crate) fn ie_coil(&mut self, u: &Use, h: &mut Hand) -> Option<bool> {
-        let Some(s) = *h.held else { return None };
+        let Some(s) = h.held.clone() else { return None };
         let wire = Wire::of_coil(s.name())?;
         let id = self.get(u.pos);
         if !super::connectable(id) {
@@ -435,7 +435,7 @@ impl Edits<'_> {
             }
         }
         // stack.remove(WIRE_LINK)
-        if let Some(s) = *h.held {
+        if let Some(s) = h.held.clone() {
             *h.held = Some(Stack { tag: 0, ..s });
         }
         Some(true)
@@ -930,7 +930,7 @@ impl Edits<'_> {
     pub(crate) fn ie_use(&mut self, u: &Use, h: &mut Hand) -> Option<bool> {
         let p = u.pos;
         let id = self.get(p);
-        let held = h.held.map_or("", |s| s.name());
+        let held = h.held.clone().map_or("", |s| s.name());
         match tk(id) {
             // BreakerSwitchBlockEntity.interact：不是锤子就拨一下
             Tk::Breaker { rs: false } if held != "hammer" => {

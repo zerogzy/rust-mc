@@ -96,7 +96,7 @@ pub fn add_item(items: &mut [Slot], other: &Stack) -> u8 {
         match &mut items[i] {
             None => {
                 let n = left.min(max);
-                items[i] = Some(Stack { count: n, ..*other });
+                items[i] = Some(Stack { count: n, ..other.clone() });
                 left -= n;
             }
             Some(s) if s.same(other) => {
@@ -179,7 +179,7 @@ mod tests {
         assert!(!can_insert(&Stack::named("toolbox", 1).unwrap(), 20));
         let mut items = vec![None; SLOTS];
         assert_eq!(add_item(&mut items, &bread), 5);
-        assert_eq!(items[0].map(|s| s.count), Some(5));
+        assert_eq!(items[0].clone().map(|s| s.count), Some(5));
         assert_eq!(add_item(&mut items, &Stack::named("iron_pickaxe", 1).unwrap()), 1);
         assert!(items[3].is_some());
     }

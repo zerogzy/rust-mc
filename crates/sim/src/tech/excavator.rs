@@ -130,7 +130,7 @@ impl Edits<'_> {
             }
         }
         if let Some(s) = self.entity(w).items[target].take() {
-            self.mb_drop_at(m, id, OUTPUT, s);
+            self.mb_drop_at(m, id, OUTPUT, s.clone());
             if let Some(b) = (s.id < world::blocks::ITEM_BASE).then_some(s.id) {
                 // spawnParticles + oreDump
                 let top = self.mb_abs_f(m, id, WHEEL_CENTER.as_dvec3() + DVec3::new(0.5, 2.5, 0.5)).unwrap_or(w.as_dvec3());
@@ -156,7 +156,7 @@ impl Edits<'_> {
             if b == world::AIR || blk.hardness < 0.0 || crate::level::kind(b) == crate::level::Kind::Liquid {
                 continue;
             }
-            if !crate::rules::can_harvest(pick, b) {
+            if !crate::rules::can_harvest(pick.clone(), b) {
                 return None;
             }
             let mut drops = self.drops(q, b, pick);
@@ -186,7 +186,7 @@ impl Edits<'_> {
         let r = self.lv.float();
         let Some(ore) = mix.random_ore(r) else { return false };
         let got = if !(self.lv.float() < mix.fail) && !((self.lv.float() as f64) < fail) { Some(ore) } else { mix.random_spoil(self.lv.float()) };
-        self.entity(w).items[down] = got;
+        self.entity(w).items[down] = got.clone();
         if let Some(s) = got
             && let Some(b) = (s.id < world::blocks::ITEM_BASE).then_some(s.id)
         {
@@ -274,7 +274,7 @@ impl Edits<'_> {
 impl Edits<'_> {
     /// CoresampleItem.useOn（潜行）：点的那格能换就放那，不然放在点的那面外面。
     pub(crate) fn coresample_place(&mut self, u: &crate::place::Use, h: &mut crate::uses::Hand) -> bool {
-        let Some(held) = *h.held else { return false };
+        let Some(held) = h.held.clone() else { return false };
         let Some(block) = reg().default_of("coresample") else { return false };
         let far = crate::collide::Aabb::new(DVec3::splat(-1e9), DVec3::splat(-1e9 + 0.1));
         let Some((p, state)) = self.plan(block, *u, &far) else { return false };

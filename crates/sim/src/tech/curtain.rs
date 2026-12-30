@@ -82,7 +82,7 @@ pub fn craft(items: &[Stack]) -> Option<Stack> {
     let mut dyes = Vec::new();
     for s in items {
         if target.is_none() && s.name() == "strip_curtain" {
-            target = Some(*s);
+            target = Some(s.clone());
         } else {
             dyes.push(crate::item::dye_color(s.name())?);
         }

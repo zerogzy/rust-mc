@@ -159,7 +159,7 @@ impl LevelCtx<'_, '_> {
         if !self.e.is_container(pos) {
             return None;
         }
-        let at = |(q, i): (IVec3, usize)| self.e.lv.entities.get(&q).and_then(|b| b.items.get(i).copied()).flatten();
+        let at = |(q, i): (IVec3, usize)| self.e.lv.entities.get(&q).and_then(|b| b.items.get(i).cloned()).flatten();
         Some(self.e.ports(pos, side).into_iter().map(at).collect())
     }
 
@@ -243,7 +243,7 @@ pub struct SavedStacks(pub Vec<Stack>);
 impl serde::Serialize for SavedStacks {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let save = CODEC.get().unwrap_or(&PLAIN).0;
-        s.collect_seq(self.0.iter().filter_map(|x| save(*x)))
+        s.collect_seq(self.0.iter().filter_map(|x| save(x.clone())))
     }
 }
 

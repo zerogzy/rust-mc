@@ -29,20 +29,20 @@ impl PlayerItems {
     pub const OFFHAND: usize = 36;
 
     pub fn new(main: &[Slot; 36], offhand: Slot, selected: usize) -> Self {
-        let mut slots = [None; Self::LEN];
-        slots[..36].copy_from_slice(main);
+        let mut slots = [const { None }; Self::LEN];
+        slots[..36].clone_from_slice(main);
         slots[Self::OFFHAND] = offhand;
-        Self { slots, selected, armor: [None; 4], carried: None, extra: Default::default(), hands_busy: false }
+        Self { slots, selected, armor: [const { None }; 4], carried: None, extra: Default::default(), hands_busy: false }
     }
 
     /// `Player.getProjectile`：先副手，再主手，再从第一格往后，第一叠 `supported` 的在哪一格。
     pub fn projectile(&self, supported: impl Fn(&Stack) -> bool) -> Option<usize> {
-        [Self::OFFHAND, self.selected].into_iter().chain(0..36).find(|&i| self.slots.get(i).copied().flatten().is_some_and(|s| supported(&s)))
+        [Self::OFFHAND, self.selected].into_iter().chain(0..36).find(|&i| self.slots.get(i).cloned().flatten().is_some_and(|s| supported(&s)))
     }
 
     /// 主手那一叠（`getSelectedItem`）。
     pub fn selected_stack(&self) -> Option<Stack> {
-        self.slots[self.selected]
+        self.slots[self.selected].clone()
     }
 }
 

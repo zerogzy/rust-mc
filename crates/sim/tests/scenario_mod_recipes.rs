@@ -80,10 +80,10 @@ struct Crush {
 
 impl Recipe for Crush {
     fn matches(&self, input: &[Slot]) -> bool {
-        input.first().copied().flatten().is_some_and(|s| self.need.contains(&s.id))
+        input.first().cloned().flatten().is_some_and(|s| self.need.contains(&s.id))
     }
     fn assemble(&self, _input: &[Slot]) -> Slot {
-        Some(self.out)
+        Some(self.out.clone())
     }
 }
 
@@ -338,8 +338,8 @@ fn blasting_and_smoking_are_skipped() {
         ("only_blast", r#"{"type": "minecraft:blasting", "ingredient": "rmc_test_a:widget", "result": {"id": "minecraft:gold_ingot"}, "cookingtime": 40}"#),
         ("only_smoke", r#"{"type": "minecraft:smoking", "ingredient": "rmc_test_a:toggle", "result": {"id": "minecraft:gold_ingot"}, "cookingtime": 40}"#),
     ]);
-    assert_eq!(stations(&r, "rmc_test_a:widget"), [None; 2], "只有 blasting 配方的，熔炉和营火都不能烧");
-    assert_eq!(stations(&r, "rmc_test_a:toggle"), [None; 2], "只有 smoking 配方的，熔炉和营火都不能烧");
+    assert_eq!(stations(&r, "rmc_test_a:widget"), [const { None }; 2], "只有 blasting 配方的，熔炉和营火都不能烧");
+    assert_eq!(stations(&r, "rmc_test_a:toggle"), [const { None }; 2], "只有 smoking 配方的，熔炉和营火都不能烧");
     assert_warned(&log, &["rmc_test_a:only_blast", "minecraft:blasting"]);
     assert_warned(&log, &["rmc_test_a:only_smoke", "minecraft:smoking"]);
 }
@@ -374,7 +374,7 @@ fn missing_cookingtime_is_skipped() {
         "no_time",
         r#"{"type": "minecraft:smelting", "ingredient": "rmc_test_a:widget", "result": {"id": "minecraft:gold_ingot"}}"#,
     )]);
-    assert_eq!(stations(&r, "rmc_test_a:widget"), [None; 2], "没有 cookingtime 的不该加载");
+    assert_eq!(stations(&r, "rmc_test_a:widget"), [const { None }; 2], "没有 cookingtime 的不该加载");
     assert_warned(&log, &["rmc_test_a:no_time", "cookingtime"]);
 }
 
@@ -385,7 +385,7 @@ fn type_without_machine_is_skipped() {
         "smith_widget",
         r#"{"type": "minecraft:smithing_transform", "template": "minecraft:stick", "base": "rmc_test_a:widget", "addition": "minecraft:gold_ingot", "result": {"id": "rmc_test_a:toggle"}}"#,
     )]);
-    assert_eq!(stations(&r, "rmc_test_a:widget"), [None; 2], "锻造配方不该进炉子和营火");
+    assert_eq!(stations(&r, "rmc_test_a:widget"), [const { None }; 2], "锻造配方不该进炉子和营火");
     assert!(r.cut(id("rmc_test_a:widget")).is_empty(), "锻造配方不该进切石机");
     assert_warned(&log, &["rmc_test_a:smith_widget", "minecraft:smithing_transform"]);
 }
@@ -435,7 +435,7 @@ fn furnace_waits_for_room_for_whole_result() {
     let dir = RulesDir::new();
     let mut g = new_game(&dir);
     let start = [Some(stack("rmc_test_a:widget", 1)), Some(stack("coal", 1)), Some(stack("gold_ingot", 63))];
-    furnace(&mut g, start);
+    furnace(&mut g, start.clone());
     g.tick(100);
     assert_eq!(items(&g), start, "63 + 2 放不下：过 100 刻，金锭还是 63 个，widget 和煤都没动");
 }
@@ -458,7 +458,7 @@ fn furnace_does_not_burn_blasting_or_smoking_recipe() {
         let dir = RulesDir::new();
         let mut g = new_game(&dir);
         let start = [Some(stack(name, 1)), Some(stack("coal", 1)), None];
-        furnace(&mut g, start);
+        furnace(&mut g, start.clone());
         g.tick(100);
         assert_eq!(items(&g), start, "只有 {ty} 配方的 {name}，熔炉过 100 刻也不该烧");
     }

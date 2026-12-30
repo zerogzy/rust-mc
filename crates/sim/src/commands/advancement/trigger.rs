@@ -305,7 +305,7 @@ impl Read<'_> {
         Ok(Arc::new(move |e, d| {
             let Some((at, b)) = d.block else { return false };
             let origin = at.as_dvec3() + DVec3::splat(0.5);
-            e.p = Params { origin, this: Some(e.c.cmds.myself()), block: Some(b), block_entity: Some(at), tool: d.item.map(Some), ..Params::default() };
+            e.p = Params { origin, this: Some(e.c.cmds.myself()), block: Some(b), block_entity: Some(at), tool: d.item.clone().map(Some), ..Params::default() };
             f(e)
         }))
     }

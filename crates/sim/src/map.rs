@@ -234,7 +234,7 @@ impl Map {
         self.banners.retain(|b| {
             let [ix, iy] = pixel(b.pos.x, b.pos.z);
             let drawn = ix & 15 == step && ix > px - radius && ix < px + radius && iy >= py - radius - 1 && iy < py + radius;
-            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(*b)
+            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(b.clone())
         });
     }
 
@@ -398,7 +398,7 @@ mod tests {
         assert_eq!(m.frame_mark(IVec3::new(64, 70, 5), 1), None);
         let mut s = Stack::named("filled_map", 1).map(|s| Stack { tag: id | ZOOM, ..s });
         lv.settle_map(&mut s);
-        let big = lv.map(s.unwrap().tag).unwrap();
+        let big = lv.map(s.clone().unwrap().tag).unwrap();
         assert_eq!((s.unwrap().tag, big.scale, big.center), (2, 1, [64, 64]));
         for _ in 0..16 {
             lv.maps[1].update(&w, at);

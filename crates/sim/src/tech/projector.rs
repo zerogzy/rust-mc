@@ -178,7 +178,7 @@ pub fn sink(s: &Structure) -> bool {
 
 /// ProjectorItem.use（对着空气）：要开选择界面就回 true。
 pub fn use_air(h: &mut Hand) -> bool {
-    let Some(st) = *h.held else { return false };
+    let Some(st) = h.held.clone() else { return false };
     let mut s = Settings::of(&st);
     let mut change = false;
     match s.mode {
@@ -209,7 +209,7 @@ pub fn use_air(h: &mut Hand) -> bool {
 impl Edits<'_> {
     /// ProjectorItem.useOn：None = PASS（接着走 use）。
     pub(crate) fn projector_use_on(&mut self, u: &Use, h: &mut Hand) -> Option<bool> {
-        let st = (*h.held)?;
+        let st = h.held.clone()?;
         let mut s = Settings::of(&st);
         if h.shift && s.pos.is_some() {
             s.pos = None;

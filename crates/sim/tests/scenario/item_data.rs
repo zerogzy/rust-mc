@@ -16,7 +16,7 @@ fn 写进去读出来一样() {
     assert_eq!((stick.title.as_str(), patch(&stick.comps), stick.max()), ("甲", &more, 7));
     let plain = Stack { title: Name::new(""), ..stick };
     assert!(!stick.title.is_empty() && plain.title.is_empty());
-    assert_eq!((plain.title.as_str(), plain.title), ("", Name::default()));
+    assert_eq!((plain.title.clone().as_str(), plain.title), ("", Name::default()));
 
     let star = |c| Burst { shape: 1, colors: vec![c], fade: vec![], trail: true, twinkle: false };
     let f = Firework { flight: 2, bursts: vec![star(0xFF0000), star(0x00FF00)] };

@@ -396,7 +396,7 @@ impl GoalCtx<'_> {
             EntityRef::Mob(id) => {
                 let Some(o) = self.mobs.get(id) else { return 1.0 };
                 let [_, _, worn @ ..] = o.gear();
-                (false, o.invisible(), worn.iter().flatten().count(), worn[3].map(|s| s.name()))
+                (false, o.invisible(), worn.iter().flatten().count(), worn[3].clone().map(|s| s.name()))
             }
         };
         let mut v = if sneaking { 0.8 } else { 1.0 };

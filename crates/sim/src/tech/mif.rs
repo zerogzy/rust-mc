@@ -164,7 +164,7 @@ impl Edits<'_> {
             let cap = k.tanks().get(i).copied().unwrap_or(1).max(1);
             tank_fill(&[(t.and_then(|t| t.tanks.get(i)).map_or(0, |x| x.amount), cap)])
         };
-        let durability = |s: &Option<crate::item::Stack>| s.map_or(0.0, |s| 1.0 - s.damage as f32 / s.durability().max(1) as f32);
+        let durability = |s: &Option<crate::item::Stack>| s.clone().map_or(0.0, |s| 1.0 - s.damage as f32 / s.durability().max(1) as f32);
         let fill = match c {
             Check::Active => return (if k == Mb::Sawmill { v[0] == 3 } else { v[0] != 0 }, 0.0),
             Check::Energy => {
@@ -206,8 +206,8 @@ impl Edits<'_> {
             },
             Check::Additives => range(12, 16),
             Check::Slag => range(22, 23),
-            Check::Electrodes => (23..26).map(|i| durability(&items.get(i).copied().flatten())).fold(f32::INFINITY, f32::min),
-            Check::Blade => durability(&items.first().copied().flatten()),
+            Check::Electrodes => (23..26).map(|i| durability(&items.get(i).cloned().flatten())).fold(f32::INFINITY, f32::min),
+            Check::Blade => durability(&items.first().cloned().flatten()),
             Check::FluidIn => tank(0),
             Check::FluidOut => tank(if k == Mb::Refinery { 2 } else { 0 }),
             Check::TankLeft => tank(0),

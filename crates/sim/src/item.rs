@@ -305,7 +305,7 @@ pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
     for empty in [false, true] {
         for d in slots.iter_mut() {
             if s.count > 0 && d.is_none() == empty {
-                s.count = put(d, s);
+                s.count = put(d, s.clone());
             }
         }
     }
@@ -314,7 +314,7 @@ pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
 
 /// 从一格拿走最多 n 个。
 pub fn take(slot: &mut Slot, n: u8) -> Slot {
-    let s = (*slot)?;
+    let s = slot.clone()?;
     let k = n.min(s.count);
     *slot = s.with(s.count - k);
     s.with(k)

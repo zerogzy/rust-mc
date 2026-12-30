@@ -98,7 +98,7 @@ fn 没有回调的不受影响() {
     let ty = sim::block_entity::of_state(krate).expect("rmc_test_a:crate 应有方块实体类型");
     assert!(ty.ty.ticker.is_none(), "前提：rmc_test_a:crate 没有每刻回调");
     let cobble = stack("minecraft:cobblestone", 5);
-    edit(&mut g, |e| e.entity(P0).items[0] = Some(cobble));
+    edit(&mut g, |e| e.entity(P0).items[0] = Some(cobble.clone()));
     g.tick(10);
     assert_eq!(g.world.block(P0), krate, "方块应还在");
     let be = g.lv.entities.get(&P0).expect("走 10 刻后方块实体应还在");

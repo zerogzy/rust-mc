@@ -114,7 +114,7 @@ pub fn shelf_menu(p: IVec3, id: BlockId) -> Option<(IVec3, [usize; 8])> {
 /// ShelfItemHandler.insertItem(0, s)：先找同样的、没满的格子；没有就从最后一个同样的格子往后找能放的。
 fn shelf_insert(boxes: &mut [Vec<Slot>], s: Stack) -> Slot {
     let n = boxes.len() * SLOTS;
-    let at = |b: &[Vec<Slot>], i: usize| b[i / SLOTS][i % SLOTS];
+    let at = |b: &[Vec<Slot>], i: usize| b[i / SLOTS][i % SLOTS].clone();
     let mut last = 0;
     for i in 0..n {
         if let Some(x) = at(boxes, i)
@@ -127,8 +127,8 @@ fn shelf_insert(boxes: &mut [Vec<Slot>], s: Stack) -> Slot {
         }
     }
     for i in last..n {
-        let r = put(&mut boxes[i / SLOTS][i % SLOTS], s);
-        if r.is_none_or(|r| r.count < s.count) {
+        let r = put(&mut boxes[i / SLOTS][i % SLOTS], s.clone());
+        if r.clone().is_none_or(|r| r.count < s.count) {
             return r;
         }
     }
@@ -156,7 +156,7 @@ impl Edits<'_> {
 
     /// WoodenCrateBlockEntity.interact + 打开界面。
     pub(crate) fn crate_use(&mut self, p: IVec3, h: &mut Hand) -> Did {
-        let held = h.held.map_or("", |s| s.name());
+        let held = h.held.clone().map_or("", |s| s.name());
         // 记的是刻 + 1（0 = 没敲过）
         let now = (self.lv.time as u16).wrapping_add(1).max(1);
         let be = self.entity(p);
@@ -218,8 +218,8 @@ impl Edits<'_> {
             return Did::Pass;
         }
         let i = crate_index(here);
-        let stored = self.lv.entities.get(&m).and_then(|b| b.items.get(i).copied().flatten());
-        let holding = h.held.is_some_and(|s| variant(s.name()).is_some());
+        let stored = self.lv.entities.get(&m).and_then(|b| b.items.get(i).cloned().flatten());
+        let holding = h.held.clone().is_some_and(|s| variant(s.name()).is_some());
         if h.shift && h.held.is_none() && stored.is_some() {
             *h.held = stored;
             self.entity(m).items[i] = None;
@@ -252,7 +252,7 @@ impl Edits<'_> {
             return None;
         }
         let crates = &self.lv.entities.get(&m)?.items;
-        Some((0..len).map(|k| here - v * k).map(crate_index).filter(|&i| crates.get(i).copied().flatten().is_some()).collect())
+        Some((0..len).map(|k| here - v * k).map(crate_index).filter(|&i| crates.get(i).cloned().flatten().is_some()).collect())
     }
 
     /// 漏斗往货架里塞。None = 这一格没有接口（下层、底面）。
@@ -263,9 +263,9 @@ impl Edits<'_> {
         if list.is_empty() || !allowed(&s) {
             return Some(Some(s));
         }
-        let crates: Vec<Stack> = list.iter().map(|&i| self.lv.entities[&m].items[i].unwrap()).collect();
+        let crates: Vec<Stack> = list.iter().map(|&i| self.lv.entities[&m].items[i].clone().unwrap()).collect();
         let mut boxes: Vec<Vec<Slot>> = crates.iter().map(|c| contents(&self.lv.packs, c)).collect();
-        let left = shelf_insert(&mut boxes, s);
+        let left = shelf_insert(&mut boxes, s.clone());
         if left != Some(s) {
             for (k, &i) in list.iter().enumerate() {
                 let tag = self.lv.pack(std::mem::take(&mut boxes[k]));
@@ -284,7 +284,7 @@ impl crate::level::Level {
     pub fn shelf_store(&mut self, m: IVec3, crates: [usize; 8], bag: &[Slot]) -> bool {
         let mut changed = false;
         for (k, &i) in crates.iter().enumerate() {
-            let Some(c) = self.entities.get(&m).and_then(|b| b.items.get(i).copied().flatten()) else { continue };
+            let Some(c) = self.entities.get(&m).and_then(|b| b.items.get(i).cloned().flatten()) else { continue };
             let new: Vec<Slot> = bag[k * SLOTS..(k + 1) * SLOTS].to_vec();
             if contents(&self.packs, &c) != new {
                 let tag = self.pack(new);

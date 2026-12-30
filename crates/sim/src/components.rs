@@ -624,10 +624,10 @@ mod tests {
         let own = s.durability();
         assert_eq!((s.max(), get(&s, "minecraft:max_damage")), (1, Some(Tag::Int(own as i32))));
         set(&mut s, "max_damage", Some(Tag::Int(3)));
-        assert_eq!(s.wear(2).map(|s| s.damage), Some(2));
-        assert_eq!(s.wear(3), None);
+        assert_eq!(s.clone().wear(2).map(|s| s.damage), Some(2));
+        assert_eq!(s.clone().wear(3), None);
         set(&mut s, "unbreakable", Some(Tag::compound()));
-        assert_eq!(s.wear(100), Some(s));
+        assert_eq!(s.clone().wear(100), Some(s));
         // 去掉默认的：没有耐久了
         let mut s = stack("iron_pickaxe");
         set(&mut s, "max_damage", None);

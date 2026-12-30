@@ -63,7 +63,7 @@ fn use_block(g: &mut Game, p: IVec3) -> Did {
             ate: None,
             eye,
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,

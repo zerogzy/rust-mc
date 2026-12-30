@@ -309,7 +309,7 @@ fn missing_content_is_listed() {
 fn missing_content_when_executed() {
     let mut g = CommandGame::new();
     assert_eq!(g.ok(r#"give @s stone[custom_name="x"] 2"#), 1);
-    let got: Vec<_> = g.host.items.iter().flatten().copied().collect();
+    let got: Vec<_> = g.host.items.iter().flatten().cloned().collect();
     // 组件原样带上：叫 x。
     assert_eq!(got, [Stack { title: Name::new("x"), ..stack("stone", 2) }]);
 

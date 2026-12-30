@@ -116,7 +116,7 @@ pub struct Body<'a> {
 
 impl Body<'_> {
     fn alive(&self) -> bool {
-        self.stack.is_none_or(|s| s.count > 0)
+        self.stack.clone().is_none_or(|s| s.count > 0)
     }
 
     fn split_get(&self, p: IVec3) -> Option<usize> {
@@ -189,7 +189,7 @@ impl Edits<'_> {
     }
 
     pub fn conveyor_cover(&self, p: IVec3) -> Option<Stack> {
-        self.lv.entities.get(&p).and_then(|b| b.items.first().copied().flatten())
+        self.lv.entities.get(&p).and_then(|b| b.items.first().cloned().flatten())
     }
 
     fn covered(&self, p: IVec3) -> bool {
@@ -376,11 +376,11 @@ impl Edits<'_> {
 
     /// ItemUtils.tryInsertEntity：掉落物塞进 `inv` 的 `side` 面。
     fn insert_entity(&mut self, inv: IVec3, side: usize, e: &mut Body) {
-        let Some(s) = e.stack.filter(|s| s.count > 0) else { return };
+        let Some(s) = e.stack.clone().filter(|s| s.count > 0) else { return };
         if !self.is_container(inv) && !self.is_conveyor(inv) {
             return;
         }
-        let left = self.put_into(inv, side, s);
+        let left = self.put_into(inv, side, s.clone());
         e.stack = Some(left.unwrap_or(Stack { count: 0, ..s }));
     }
 
@@ -666,8 +666,8 @@ impl Edits<'_> {
     pub(crate) fn conveyor_use(&mut self, p: IVec3, h: &mut crate::uses::Hand) -> bool {
         let id = self.get(p);
         let Some(k) = conv(id) else { return false };
-        let held = *h.held;
-        let name = held.map_or("", |s| s.name());
+        let held = h.held.clone();
+        let name = held.clone().map_or("", |s| s.name());
         if let Some(c) = name.strip_suffix("_dye").and_then(|c| crate::uses::DYES.iter().position(|d| *d == c)) {
             let t = self.tech(p);
             if t.v[1] == c as i32 + 1 {
@@ -769,7 +769,7 @@ impl Edits<'_> {
     /// IItemHandler.extractItem：从 `q` 的 `side` 面第一个有东西的格子拿最多 `n` 个。
     fn take_from(&mut self, q: IVec3, side: usize, n: u8) -> Option<Stack> {
         for (c, i) in self.ports(q, side) {
-            let Some(s) = self.entity(c).items[i] else { continue };
+            let Some(s) = self.entity(c).items[i].clone() else { continue };
             if kind(self.get(c)) == Kind::Furnace && i == 1 && !matches!(s.name(), "bucket" | "water_bucket") {
                 continue;
             }

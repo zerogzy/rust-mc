@@ -85,7 +85,7 @@ pub fn max_crafted(r: &Bp, query: &[Slot]) -> u32 {
     for q in query.iter().flatten() {
         match amount.iter_mut().find(|(k, _)| k.same(q)) {
             Some(e) => e.1 += q.count as u32,
-            None => amount.push((*q, q.count as u32)),
+            None => amount.push((q.clone(), q.count as u32)),
         }
     }
     let mut max: Option<u32> = None;
@@ -117,12 +117,12 @@ pub fn consume(r: &Bp, query: &mut [Slot], crafted: u32) -> Vec<Stack> {
     for ing in &r.inputs {
         let mut size = ing.count.max(1) as u32 * crafted;
         for q in query.iter_mut() {
-            let Some(s) = *q else { continue };
+            let Some(s) = q.clone() else { continue };
             if !ing.test(&s) {
                 continue;
             }
             let taken = (s.count as u32).min(size);
-            used.push(Stack { count: taken as u8, ..s });
+            used.push(Stack { count: taken as u8, ..s.clone() });
             let rem = rules().remainder(s.id);
             *q = if taken >= s.count as u32 && rem.is_some() { rem } else { s.with(s.count - taken as u8) };
             size -= taken;
@@ -136,7 +136,7 @@ pub fn consume(r: &Bp, query: &mut [Slot], crafted: u32) -> Vec<Stack> {
 
 /// 自动工作台用的机器配方（BlueprintCraftingRecipe：180 刻、23040 电）。
 pub static BP_REC: LazyLock<Vec<super::process::MRec>> = LazyLock::new(|| {
-    BLUEPRINT.iter().map(|b| super::process::MRec { inputs: b.inputs.clone(), out: vec![b.out], time: 180, energy: 23040, ..Default::default() }).collect()
+    BLUEPRINT.iter().map(|b| super::process::MRec { inputs: b.inputs.clone(), out: vec![b.out.clone()], time: 180, energy: 23040, ..Default::default() }).collect()
 });
 
 impl Edits<'_> {
@@ -217,13 +217,13 @@ impl Edits<'_> {
         let items = &self.lv.entities[&m].items;
         let cat = items[0].as_ref().and_then(category);
         let outs: Vec<Slot> = cat.map_or_else(Vec::new, |c| {
-            recipes(c).into_iter().map(|r| (max_crafted(&BLUEPRINT[r], &items[1..INPUTS]) > 0).then_some(BLUEPRINT[r].out)).collect()
+            recipes(c).into_iter().map(|r| (max_crafted(&BLUEPRINT[r], &items[1..INPUTS]) > 0).then_some(BLUEPRINT[r].out.clone())).collect()
         });
-        let shown = items[0].is_some_and(|s| s.name() == "blueprint");
+        let shown = items[0].clone().is_some_and(|s| s.name() == "blueprint");
         let mut changed = false;
         let be = self.entity(m);
         for i in 0..*OUTS {
-            let want = outs.get(i).copied().flatten();
+            let want = outs.get(i).cloned().flatten();
             if be.items[OUT0 + i] != want {
                 be.items[OUT0 + i] = want;
                 changed = true;
@@ -255,10 +255,10 @@ impl Edits<'_> {
         }
         consume(bp, &mut q, 1);
         let be = self.entity(m);
-        be.items[1..INPUTS].copy_from_slice(&q);
+        be.items[1..INPUTS].clone_from_slice(&q);
         self.lv.mark(m);
         let id = self.get(m);
         self.desk_tick(m, id);
-        Some(bp.out)
+        Some(bp.out.clone())
     }
 }

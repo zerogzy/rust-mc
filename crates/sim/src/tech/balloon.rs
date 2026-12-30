@@ -73,7 +73,7 @@ impl Edits<'_> {
             }
             return Some(true);
         }
-        let name = h.held.map_or("", |s| s.name());
+        let name = h.held.clone().map_or("", |s| s.name());
         let dye = name.strip_suffix("_dye").and_then(|c| crate::uses::DYES.iter().position(|d| *d == c))?;
         let style = self.tech_ref(p).map_or(0, |t| t.v[0]);
         let k = 1 + target(style, u.face, u.point - p.as_dvec3());

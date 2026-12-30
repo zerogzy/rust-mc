@@ -108,7 +108,7 @@ fn dropped(g: &mut Game, p: IVec3, name: &str) -> Stack {
     let list = edit(g, |e| e.drops(p, b, None));
     let want = stack(name, 1).id;
     assert_eq!(list.iter().map(|s| (s.id, s.count)).collect::<Vec<_>>(), vec![(want, 1)], "{name} 应掉一个自己的方块物品，实际：{list:?}");
-    list[0]
+    list[0].clone()
 }
 
 // ---------------- 自定义名字 ----------------

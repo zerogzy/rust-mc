@@ -87,7 +87,7 @@ impl GoalCtx<'_> {
         (new.yaw, new.yaw_o, new.head, new.head_o, new.pitch, new.pitch_o) = (from.yaw, from.yaw_o, from.head, from.head_o, from.pitch, from.pitch_o);
         (new.hurt, new.invul, new.fire) = (from.hurt, from.invul, from.fire);
         let (a, b) = (new.ext_mut(), from.ext_mut());
-        (a.gear, a.drop_chances) = (b.gear, b.drop_chances);
+        (a.gear, a.drop_chances) = (b.gear.clone(), b.drop_chances);
         new.leash = from.leash.take();
         new.effects.clone_from(&from.effects);
         if from.baby() {

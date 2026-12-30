@@ -247,7 +247,7 @@ impl Loot<'_> {
         match v {
             Value::Null | Value::Bool(true) => true,
             Value::Bool(false) => false,
-            Value::String(s) => self.tool.is_some_and(|t| t.name() == s || s == "pickaxe" && t.name().ends_with("_pickaxe")),
+            Value::String(s) => self.tool.clone().is_some_and(|t| t.name() == s || s == "pickaxe" && t.name().ends_with("_pickaxe")),
             v => {
                 if let Some(l) = v["all"].as_array() {
                     l.iter().all(|x| self.cond(x))
@@ -424,10 +424,10 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
         }
         let blank = count("map");
         if blank > 0 && blank + 1 == items.len() {
-            return Some(Stack { count: blank as u8 + 1, ..*m });
+            return Some(Stack { count: blank as u8 + 1, ..m.clone() });
         }
-        let ring = w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].is_some_and(|s| s.name() == "filled_map");
-        return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..*m });
+        let ring = w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].clone().is_some_and(|s| s.name() == "filled_map");
+        return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..m.clone() });
     }
     let dyes: Vec<u32> = items.iter().filter_map(|s| firework_dye(s.name())).collect();
     if stars == 1 && !dyes.is_empty() && dyes.len() + 1 == items.len() {
@@ -520,7 +520,7 @@ impl Rules {
             return None;
         }
         let station = ["furnace", "blast_furnace", "smoker", "campfire"].into_iter().find(|s| *s == station)?;
-        self.jar_cook.get(&(station, id)).copied()
+        self.jar_cook.get(&(station, id)).cloned()
     }
 
     /// 营火上烤它出什么、烤多少刻：先看 [`Self::campfire`]，再看模组 jar 的（mod-recipes-loot design.md D2）。
@@ -597,7 +597,7 @@ impl Rules {
                 })
             };
             if matches(false) || matches(true) {
-                let mut out = s.out;
+                let mut out = s.out.clone();
                 if let Some(b) = crate::item_behavior::of(out.id) {
                     b.assembled(&mut out, grid);
                 }
@@ -606,14 +606,14 @@ impl Rules {
                 }
             }
         }
-        let items: Vec<Stack> = grid.iter().flatten().copied().collect();
+        let items: Vec<Stack> = grid.iter().flatten().cloned().collect();
         if let Some(s) = special(grid, w, &items)
             && !f(s)
         {
             return;
         }
         for l in self.loose.iter().filter(|l| l.items.len() == items.len() && fit(&l.items, &mut vec![false; items.len()], &items)) {
-            if !f(l.out) {
+            if !f(l.out.clone()) {
                 return;
             }
         }
@@ -658,7 +658,7 @@ impl Rules {
             }
         }
         let cells: Vec<usize> = (0..grid.len()).filter(|&i| grid[i].is_some()).collect();
-        let items: Vec<Stack> = cells.iter().map(|&i| grid[i].unwrap()).collect();
+        let items: Vec<Stack> = cells.iter().map(|&i| grid[i].clone().unwrap()).collect();
         let out = self.craft(grid, w)?;
         for l in self.loose.iter().filter(|l| l.items.len() == items.len() && l.out.id == out.id) {
             let mut used = vec![false; items.len()];
@@ -671,7 +671,7 @@ impl Rules {
                 return Some((out, q));
             }
         }
-        Some((out, grid.iter().map(|g| g.map(|g| Box::from([g.id]) as Ids)).collect()))
+        Some((out, grid.iter().map(|g| g.clone().map(|g| Box::from([g.id]) as Ids)).collect()))
     }
 
     /// 合成一次以后每格留下什么（`CraftingRecipe.getRemainingItems`），和格子一一对应。
@@ -689,7 +689,7 @@ impl Rules {
         let mut spill = Vec::new();
         let left = self.remaining(grid);
         for (s, left) in grid.iter_mut().zip(left) {
-            let Some(g) = *s else { continue };
+            let Some(g) = s.clone() else { continue };
             *s = g.with(g.count - 1);
             if let Some(r) = left {
                 match s {
@@ -802,7 +802,7 @@ mod tests {
         assert!(rocket.count == 3 && f.flight == 2 && f.bursts.len() == 1);
         let map = Stack { tag: 5, ..Stack::named("filled_map", 1).unwrap() };
         let mut g = grid(3, &["paper"; 9]);
-        g[4] = Some(map);
+        g[4] = Some(map.clone());
         assert_eq!(r.craft(&g, 3).unwrap().tag, 5 | ZOOM);
         let mut g = grid(2, &["map", "map"]);
         g[2] = Some(map);
