@@ -321,7 +321,8 @@ fn weighted(rng: &mut RandomSource, list: &[(Arc<Enchantment>, i32)]) -> Option<
 /// `EnchantmentHelper.selectEnchantment`：`value` 是物品的 `Enchantable`，没有的一个也挑不出来。
 pub fn select(rng: &mut RandomSource, item: &str, value: Option<i32>, mut power: i32, options: &[Arc<Enchantment>]) -> Vec<(Arc<Enchantment>, i32)> {
     let mut out = Vec::new();
-    let Some(value) = value else { return out };
+    // 不是正数的原版读不出来，旧存档里可能有
+    let Some(value) = value.filter(|v| *v > 0) else { return out };
     power = power.wrapping_add(1 + rng.next_int_bounded(value / 4 + 1) + rng.next_int_bounded(value / 4 + 1));
     let span = (rng.next_float() + rng.next_float() - 1.0) * 0.15;
     // `Math.round(float)` 加的 0.5 不能丢精度
@@ -374,6 +375,14 @@ mod tests {
         assert!(Enchantment::from_bytes("t:a", b"{").is_err());
         assert!(Enchantment::from_bytes("t:a", &[0xFF, 0xFE]).is_err());
         assert!(Enchantment::from_bytes("t:a", b"{description:\"x\"}").is_err());
+    }
+
+    #[test]
+    fn enchantable_that_is_not_positive_gives_nothing() {
+        let all = [Arc::new(sample("minecraft:sharpness", &[]))];
+        for v in [0, -1, -8, i32::MIN] {
+            assert!(select(&mut RandomSource::legacy(1), "minecraft:iron_sword", Some(v), 30, &all).is_empty(), "{v}");
+        }
     }
 
     #[test]

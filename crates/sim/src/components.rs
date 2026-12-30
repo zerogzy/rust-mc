@@ -79,7 +79,15 @@ pub fn save(id: u32) -> String {
 
 /// 存档里的样子 → 编号；读不懂的当没有。
 pub fn load(s: &str) -> u32 {
-    parse(s).map_or(0, |(p, _)| patch_id(p))
+    match parse(s) {
+        Some((p, true)) => patch_id(p),
+        p => {
+            if !s.is_empty() {
+                world::log::warn(format!("物品的组件有读不懂的，扔掉了：{}", s.chars().take(300).collect::<String>()));
+            }
+            p.map_or(0, |(p, _)| patch_id(p))
+        }
+    }
 }
 
 /// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉。
@@ -419,7 +427,12 @@ pub fn check(key: &str, v: Tag) -> Result<Tag, String> {
 
 /// 同 [`check`]，查存档里的、NBT 里的、网络上来的：不认得的附魔也留着，只要名字合格。这时候数据包可能还没读，扔掉就再也没有了。
 pub(crate) fn check_kept(key: &str, v: Tag) -> Result<Tag, String> {
-    check_with(key, v, &|id| world::Identifier::try_parse(id).is_some())
+    check_with(key, v, &|id| is_name(id))
+}
+
+/// 是不是合格的完整 id，不登记这个名字：登记了的永远不释放，客户端可以一直发新的。长度照原版网络上的 id（`Identifier.STREAM_CODEC`）。
+fn is_name(id: &str) -> bool {
+    id.len() <= 32767 && id.split_once(':').is_some_and(|(ns, path)| world::id::valid_namespace(ns) && world::id::valid_path(path))
 }
 
 pub(crate) fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) -> Result<Tag, String> {
@@ -462,6 +475,11 @@ pub(crate) fn check_with(key: &str, v: Tag, enchantment: &dyn Fn(&str) -> bool) 
             }
             Ok(Tag::Compound(out))
         }
+        // `Enchantable`：正整数
+        "minecraft:enchantable" => match v.as_compound().map_or(Some(&v), |c| c.get("value")).and_then(Tag::as_f64) {
+            Some(n) if n >= 1.0 => Ok(v),
+            _ => Err(format!("Value must be positive: {v}")),
+        },
         "minecraft:container" => match &v {
             Tag::List(l) if l.iter().all(|t| t.as_compound().is_some_and(|c| c.contains_key("slot") && c.get("item").is_some_and(|i| i.as_compound().is_some()))) => Ok(v),
             _ => Err(format!("Not a list of slots: {v}")),
@@ -562,6 +580,17 @@ mod tests {
     }
 
     #[test]
+    fn long_or_new_enchantment_names_are_not_interned() {
+        let one = |id: &str| try_load(&format!(r#"{{"minecraft:enchantments":{{"{id}":1}}}}"#));
+        assert!(one("rmc_never_seen:zap").is_some());
+        assert_eq!(world::Identifier::get("rmc_never_seen:zap"), None, "不登记");
+        // 命名空间超过 65535 个字的，登记的时候会崩
+        for n in [32767, 70_000] {
+            assert_eq!(one(&format!("{}:x", "a".repeat(n))), None, "{n}");
+        }
+    }
+
+    #[test]
     fn checks_values() {
         assert_eq!(check("minecraft:max_stack_size", Tag::Byte(16)), Ok(Tag::Int(16)));
         for (k, v) in [
@@ -571,6 +600,8 @@ mod tests {
             ("unbreakable", Tag::Int(1)),
             ("lore", Tag::String("a".into())),
             ("custom_data", Tag::Int(1)),
+            ("enchantable", Tag::Compound(Compound::from([("value".into(), Tag::Int(0))]))),
+            ("enchantable", Tag::Compound(Compound::from([("value".into(), Tag::Int(-8))]))),
             ("enchantments", Tag::Compound(Compound::from([("nosuch".into(), Tag::Int(1))]))),
             ("enchantments", Tag::Compound(Compound::from([("sharpness".into(), Tag::Int(0))]))),
         ] {

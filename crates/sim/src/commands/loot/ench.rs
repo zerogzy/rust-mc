@@ -7,6 +7,7 @@ use crate::commands::nbt::Tag;
 use crate::enchantment::{BOOK, ENCHANTED_BOOK, Enchantment, by_id, component_of, select};
 use modjar::pack::Pack;
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// 打开世界时读到的一份附魔的定义。
@@ -21,6 +22,8 @@ pub(crate) struct Definition {
     pub data: Option<Vec<u8>>,
     /// 上一次解析出来的。重读以后它用到的标签没有了，就还用这一份。
     pub last: Mutex<Option<Arc<Enchantment>>>,
+    /// 第一次就读不出来。重读标签以后也不许冒出来：原版的注册表打开世界以后就冻住了。
+    pub broken: AtomicBool,
 }
 
 /// 完整 id → 定义。附魔在 `RegistryDataLoader.WORLD_REGISTRIES` 里：只在打开世界时读，`reload` 不重读；
@@ -32,7 +35,7 @@ pub(super) fn definitions(vanilla: Option<&Pack>, packs: &[Pack]) -> Definitions
     let all = vanilla.into_iter().map(|p| (p, true)).chain(packs.iter().map(|p| (p, false)));
     // 盖掉的不用读内容
     let last: BTreeMap<_, _> = all.flat_map(|(p, official)| p.data(Kind::Enchantment.dir(), ".json").map(move |(id, file)| (id, (p, official, file)))).collect();
-    let read = |(p, official, file): (&Pack, bool, String)| Definition { pack: p.name.clone(), official, old: p.is_mod(), data: p.read(&file), file, last: Mutex::default() };
+    let read = |(p, official, file): (&Pack, bool, String)| Definition { pack: p.name.clone(), official, old: p.is_mod(), data: p.read(&file), file, last: Mutex::default(), broken: AtomicBool::new(false) };
     last.into_iter().map(|(id, from)| (id, read(from))).collect()
 }
 

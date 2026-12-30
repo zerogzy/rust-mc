@@ -154,6 +154,21 @@ fn reload_leaves_the_definitions() {
     assert_eq!((max(&g, "minecraft:sharpness"), max(&g, "t:zap"), max(&g, "minecraft:smite")), (Some(7), Some(1), None), "重开世界才换");
 }
 
+/// 能力 enchantments / 登记原版的附魔 / 重读数据包不换附魔：打开世界时读不出来的，补上标签再重读也不冒出来
+#[test]
+fn reload_does_not_bring_back_a_broken_one() {
+    let mut g = game(None);
+    let zap = json(1, "minecraft:iron_sword", "").replace(r##"["minecraft:iron_sword"]"##, r##""#t:zappable""##);
+    g.write("data/t/enchantment/zap.json", &zap);
+    g.reopen();
+    assert!(g.commands.enchantments().get("t:zap").is_none(), "前提：没有这个标签，读不出来");
+    g.write("data/t/tags/item/zappable.json", r#"{"values":["minecraft:iron_sword"]}"#);
+    g.reload();
+    assert!(g.commands.enchantments().get("t:zap").is_none());
+    g.reopen();
+    assert!(g.commands.enchantments().get("t:zap").is_some(), "重开世界就有了");
+}
+
 /// 能力 enchantments / 登记原版的附魔 / 别的世界的附魔
 #[test]
 fn other_worlds_do_not_know_it() {

@@ -35,7 +35,8 @@ use crate::item::{Slot, Stack};
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
 use modjar::pack::Pack;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use world::BlockId;
 use world::log::warn;
@@ -248,6 +249,9 @@ impl Loot {
             return m.clone();
         }
         let kept = if kind == Kind::Enchantment { Some(self.enchants.get(id)?) } else { None };
+        if kept.is_some_and(|d| d.broken.load(Relaxed)) {
+            return None;
+        }
         let (name, file, old, data) = match kept {
             Some(d) => (&d.pack, &d.file, d.old, d.data.clone()),
             None => {
@@ -265,6 +269,9 @@ impl Loot {
             (Err(e), None) => {
                 warn(format!("数据包 {name} 的 {file} 写得不对，当作没有：{e}"));
                 lock(&self.bad).push((kind, id.to_string(), e));
+                if let Some(d) = kept {
+                    d.broken.store(true, Relaxed);
+                }
                 None
             }
             (Ok(m), _) => Some(m),
@@ -328,18 +335,29 @@ impl Loot {
         if let Some(t) = lock(&self.tags).get(&key) {
             return t.clone();
         }
-        let mut out = Vec::new();
-        let found = self.collect(dir, id, &mut out, &mut Vec::new()).then(|| Arc::new(out));
+        let found = self.collect(dir, id, &mut Vec::new(), &mut HashMap::new());
         lock(&self.tags).insert(key, found.clone());
         found
     }
 
-    fn collect(&self, dir: &str, id: &str, out: &mut Vec<String>, seen: &mut Vec<String>) -> bool {
-        if seen.iter().any(|s| s == id) {
-            return true;
+    /// 每个标签各算各的（`TagLoader.build`）：一个读不出来，不影响别处引用它里面的标签。
+    /// `above`：正在展开的，绕回来的那一处当空的；`done`：这一次算过的。
+    fn collect(&self, dir: &str, id: &str, above: &mut Vec<String>, done: &mut HashMap<String, Option<Arc<Vec<String>>>>) -> Option<Arc<Vec<String>>> {
+        if above.iter().any(|s| s == id) {
+            return Some(Arc::default());
         }
-        seen.push(id.to_string());
-        let Some((ns, path)) = id.split_once(':') else { return false };
+        if let Some(t) = done.get(id) {
+            return t.clone();
+        }
+        above.push(id.to_string());
+        let made = self.expand(dir, id, above, done).map(Arc::new);
+        above.pop();
+        done.insert(id.to_string(), made.clone());
+        made
+    }
+
+    fn expand(&self, dir: &str, id: &str, above: &mut Vec<String>, done: &mut HashMap<String, Option<Arc<Vec<String>>>>) -> Option<Vec<String>> {
+        let (ns, path) = id.split_once(':')?;
         let file = format!("data/{ns}/tags/{dir}/{path}.json");
         let mut found = false;
         let mut entries = Vec::new();
@@ -351,19 +369,20 @@ impl Loot {
             entries.extend(f.values);
             found = true;
         }
-        let before = out.len();
+        let (mut out, mut have) = (Vec::new(), HashSet::new());
         for e in entries {
-            let ok = if e.tag { self.collect(dir, &e.id, out, seen) } else { !self.missing(dir, &e.id) };
-            if ok && !e.tag && !out.contains(&e.id) {
-                out.push(e.id);
-            } else if !ok && e.required && dir == ENCHANTMENT && self.official() {
-                // `TagLoader.tryBuildTag`：缺一个必需的，整个标签就没有
-                warn(format!("标签 {id} 里的 {e} 找不到，整个标签当作没有"));
-                out.truncate(before);
-                return false;
+            let members = if e.tag { self.collect(dir, &e.id, above, done) } else { (!self.missing(dir, &e.id)).then(|| Arc::new(vec![e.id.clone()])) };
+            match members {
+                Some(l) => out.extend(l.iter().filter(|m| have.insert((*m).clone())).cloned()),
+                None if e.required && dir == ENCHANTMENT && self.official() => {
+                    // `TagLoader.tryBuildTag`：缺一个必需的，整个标签就没有
+                    warn(format!("标签 {id} 里的 {e} 找不到，整个标签当作没有"));
+                    return None;
+                }
+                None => {}
             }
         }
-        found
+        found.then_some(out)
     }
 
     /// 是附魔，而且没有这一份。别的注册表不查；没有官方 jar 时缺的可能是原版的，也不算。

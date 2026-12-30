@@ -86,6 +86,26 @@ fn missing_enchantments_break_what_names_them() {
     assert!(g.commands.roll_table(&mut g.host, "t:bad", None, 1).is_none(), "整张表读不出来");
 }
 
+/// 能力 enchantments / 登记原版的附魔 / 写了没有的附魔：每个标签各算各的（`TagLoader.build`）
+#[test]
+fn a_broken_tag_does_not_hurt_its_neighbours() {
+    let mut g = modded();
+    let write = |name: &str, values: &str| g.write(&format!("data/t/tags/enchantment/{name}.json"), &format!(r#"{{"values":[{values}]}}"#));
+    write("c", r#""minecraft:sharpness""#);
+    write("b", r##""#t:c","foo:nope""##);
+    write("d", r##""#t:b""##);
+    write("a", r##"{"id":"#t:b","required":false},"#t:c""##);
+    write("e", r##"{"id":"#t:b","required":false},"#t:d""##);
+    write("f", r##""#t:c","minecraft:smite","#t:c""##);
+    g.reload();
+    let tagged = |t: &str| g.commands.enchantments().tagged(&format!("t:{t}")).map(|e| e.id.clone()).collect::<Vec<_>>();
+    assert_eq!(tagged("a"), ["minecraft:sharpness"], "b 坏了，c 照样算");
+    assert_eq!(tagged("f"), ["minecraft:sharpness", "minecraft:smite"], "前提：平常的展开，不重复");
+    for t in ["b", "d", "e"] {
+        assert_eq!(tagged(t), Vec::<String>::new(), "{t}");
+    }
+}
+
 // ---------------- enchant 命令 ----------------
 
 /// 能力 commands-items / enchant 命令 / 附上原版的附魔
