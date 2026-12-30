@@ -82,8 +82,9 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 
 目录见 `specs/level-storage`。`VERSION` 改成 4，`world.json`、区域文件、玩家文件共用这一个数，和现在一样。
 
-- `WorldData` 拆成两份：`WorldData`（服务器的）和 `DimensionData`（`level.json`：`LevelData`、`drops`、`mobs`、`hives`、`inhabited`、`poi`、`border`、`forceloads`、`bare`）。`LevelData` 里的 `time`、`weather`、`packs`、`maps`、`ender` 是共用的，挪到 `WorldData`。
-- 后台线程的一件活带着每个维度的那一份。写的次序：玩家、各维度的区域和 `generated.json`、`biomes.json`、`level.json`，最后 `world.json`。没写成的按维度记，下次再写。
+- `WorldData` 拆成两份：`WorldData`（服务器的）和 `DimensionData`（`level.json`：`LevelData`、`drops`、`mobs`、`hives`、`inhabited`、`poi`、`border`、`forceloads`、`bare`，字段名不变）。`LevelData` 里共用的 `time`、`weather`、`packs`、`maps` 收进 `SharedLevel`，写盘时挪到 `world.json` 的 `level` 下面。内存里 `WorldData::overworld` 放着主世界的那一份，写之前拆出来，和房主的 `split` 一样。
+- 后台线程的一件活带着每个维度的那一份。写的次序：玩家、各维度的区域和 `generated.json`、`biomes.json`、`level.json`，最后 `world.json`；有 `level.json` 没写成时这次不写 `world.json`。没写成的按维度记，下次再写。
+- 命令数据里的标签、分数按「第几只生物」记在 `world.json`，生物在 `level.json`，写到一半断电两边会对不上。所以每次存档有一个序号，两种文件都写上：读 `level.json` 时序号和 `world.json` 的不同就看备份，备份的对得上用备份；都对不上就用正式文件，命令数据里跟着实体的那些丢掉，写一条警告。
 - 每个文件照旧先写临时文件再改名，留一份 `.bak`。
 - 各维度的文件夹在同一个 `lock` 下。
 - 旧格式：`open` 和 `list` 在做任何写入之前只读 `version`，小于 4（或没有）就报 `Fail::Older`。它和 `Fail::Newer` 一样不去试备份、不改名。

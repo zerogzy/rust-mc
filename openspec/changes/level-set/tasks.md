@@ -7,7 +7,7 @@
 ## 1. 存档的目录和旧格式
 
 - [ ] 1.1 先读 `docs/review-and-testing.md` 的稳定性能审查必查项（动存档）。写接口：`DimensionData`、`Fail::Older`、按维度的 `Job`，测试辅助 `dimension_dir`、`level_json`。用 `git grep` 列出直接读写 `world.json` 里生物、掉落物、方块实体和 `regions/` 的测试，清单写进 `review.md`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 1.2 派子代理按 `specs/level-storage` 写场景测试：「旧格式的世界不打开」四个、「存在哪」「一个维度的文件写不了」「一个维度的 `level.json` 坏了」。放 `crates/server/tests/scenario/level_storage.rs`，世界列表的也在这里（`save::list`）。要两个世界的「存了再开」「命令数据认得别的世界的生物」留到第 4 组。验证：能编译，因为没有实现而失败。
+- [ ] 1.2 派子代理按 `specs/level-storage` 写场景测试：「旧格式的世界不打开」四个、「存在哪」「一个维度的文件写不了」「一个维度的 `level.json` 坏了」、「写到一半断电」两个。放 `crates/server/tests/scenario/level_storage.rs`，世界列表的也在这里（`save::list`）。要两个世界的「存了再开」「命令数据认得别的世界的生物」留到第 4 组。验证：能编译，因为没有实现而失败。
 - [ ] 1.3 派子代理按改掉的需求（`block-entity`、`content-registry`、`game-authority`、`world-generator`）改或删对应的测试，1.1 清单里别的测试只换路径。验证：`git diff` 里删掉的断言都对得上 REMOVED 的场景。
 - [ ] 1.4 实现（design.md D7）和单元测试，样本存档换写法。验证：1.2 的场景通过；`cargo test -p server`、`-p client`、`-p world`、`-p vanilla_extra` 通过。
 - [ ] 1.5 提交前自查，按稳定性能审查必查项过一遍。验证：每个场景有测试；中途断电（只写了一部分文件）时上一次的存档读得出来，有单元测试。
