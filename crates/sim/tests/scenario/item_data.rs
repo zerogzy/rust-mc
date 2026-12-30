@@ -57,16 +57,16 @@ fn 别处不碰编号() {
     ["crates", "mods"].iter().for_each(|d| rs_files(&root.join(d), &mut files));
     assert!(files.len() > 1000, "前提：找到了源码，只有 {} 个文件", files.len());
     let own = ["crates/sim/src/item.rs", "crates/sim/src/components.rs", "crates/sim/src/tech/mod.rs"].map(|f| root.join(f));
-    let (mut found, mut defined) = (Vec::new(), 0);
+    let (mut found, mut defined) = (Vec::new(), std::collections::BTreeSet::new());
     for f in &files {
         let text = std::fs::read_to_string(f).unwrap_or_else(|e| panic!("读不了 {}：{e}", f.display()));
         let hits = text.lines().enumerate().filter_map(|(i, l)| Some((i + 1, raw(l)?)));
         if own.contains(f) {
-            defined += hits.count();
+            defined.extend(hits.map(|(_, n)| n));
         } else {
             found.extend(hits.map(|(i, n)| format!("{}:{i} {n}", f.display())));
         }
     }
-    assert!(defined > 0, "前提：定义它们的文件里找得到");
+    assert_eq!(defined.len(), 6, "前提：六个名字在定义它们的文件里都找得到，改了名的要跟着改这里：{defined:?}");
     assert!(found.is_empty(), "用 Stack 的方法和 Name、Comps、FireworkRef：{found:#?}");
 }
