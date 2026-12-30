@@ -352,6 +352,7 @@ fn 专用服务器上的玩家() {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let (mut r, at) = open_remote(&mut server, &home, hooks);
         let want = Menu::Block(at, key(), bench());
 
@@ -513,6 +514,7 @@ fn 退出时() {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let (mut r, at) = open_remote(&mut server, &home, hooks.clone());
         // 快捷栏第 0 格是菜单里第 29 格：Shift 点进原料格
         let click = Action::ContainerClick { container_id: r.c.game.menu.id, slot_num: 29, button_num: 0, input: ::game::menu::ContainerInput::QuickMove };

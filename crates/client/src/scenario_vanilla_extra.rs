@@ -1492,6 +1492,8 @@ fn two_players_watch_the_same_stand() {
             p.there(who, |g| g.inv.items = [const { None }; 36]);
         }
         p.wait("两个人都空着手", |p| BOTH.iter().all(|w| p.client(w).c.game.inv.items == [const { None }; 36]));
+        let stand = p.server.block(at.x, at.y, at.z).expect("前提：酿造台放上了");
+        p.wait("两个人都看得见酿造台", |p| BOTH.iter().all(|w| p.client(w).block(at.to_array()) == Some(stand)));
         // 各自看着中间那根杆，按一下右键
         for who in BOTH {
             let r = p.client(who);

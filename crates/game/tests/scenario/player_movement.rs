@@ -6,6 +6,7 @@ use game::walk::{Place, Report};
 use game::{Game, NoHost};
 use glam::DVec3;
 use sim::Blocks;
+use sim::commands::Turn;
 use sim::gamerules::Rule;
 use sim::player::GameMode;
 use world::{AIR, BlockId, STONE};
@@ -49,7 +50,7 @@ impl Stage {
         g.walks = Some(Default::default());
         let mut s = Stage { g, teleport: 0, seq: 0 };
         let out = s.tick();
-        assert!(matches!(out[..], [Place { pos, turn: Some(_), .. }] if pos == FEET), "进来先告诉他在哪：{out:?}");
+        assert!(matches!(out[..], [Place { pos, turn: Turn([(false, _), (false, _)]), .. }] if pos == FEET), "进来先告诉他在哪：{out:?}");
         s
     }
 
@@ -138,7 +139,7 @@ fn 穿墙() {
     let r = s.step(along(6.5));
     s.send(r);
     let out = s.tick();
-    assert!(matches!(out[..], [Place { pos, turn: None, .. }] if pos == along(4.6)), "{out:?}");
+    assert!(matches!(out[..], [Place { pos, turn: Turn::KEEP, .. }] if pos == along(4.6)), "{out:?}");
     assert_eq!(s.g.player.pos, along(4.6));
     // 照做以后接着走得动
     let r = s.step(along(4.0));
@@ -174,12 +175,85 @@ fn 传送() {
     s.g.player.pos = there;
     s.send(late);
     let out = s.tick();
-    assert!(matches!(out[..], [Place { pos, turn: Some(_), .. }] if pos == there), "{out:?}");
+    // 没说朝向，保持他自己的（`ServerPlayer.teleportTo` 的 `Relative.ROTATION`）
+    assert!(matches!(out[..], [Place { pos, turn: Turn::KEEP, .. }] if pos == there), "{out:?}");
     assert_eq!(s.g.player.pos, there, "传送之前的一步不算");
     let r = s.step(there + DVec3::Z * 0.2);
     s.send(r);
     assert_eq!(s.tick(), []);
     assert_eq!(s.g.player.pos, there + DVec3::Z * 0.2);
+}
+
+// player-movement / 服务端挪他 / 传送时说了朝向
+#[test]
+fn 传送时说了朝向() {
+    let mut s = Stage::new();
+    let there = along(-49.5);
+    // 说的正好是服务端以为的朝向，也要说：他可能已经转了
+    let was = [s.g.player.y_rot, s.g.player.x_rot];
+    for turn in [was, [90.0, 10.0]] {
+        s.g.player.pos = there;
+        (s.g.player.y_rot, s.g.player.x_rot) = (turn[0], turn[1]);
+        s.g.moved(Turn::to(turn));
+        let out = s.tick();
+        assert!(matches!(out[..], [Place { pos, turn: t, .. }] if pos == there && t == Turn::to(turn)), "{turn:?}：{out:?}");
+    }
+    // 服务端转了他，再不说朝向地传送：转的不能丢
+    s.g.player.y_rot = -30.0;
+    s.g.moved(Turn::KEEP);
+    let out = s.tick();
+    assert!(matches!(out[..], [Place { turn, .. }] if turn == Turn([(false, -30.0), (true, 0.0)])), "{out:?}");
+}
+
+// player-movement / 服务端挪他 / 传送时说了朝向：重生的朝向和服务端以为的一样也说绝对的
+#[test]
+fn 重生时朝向总要说() {
+    let mut s = Stage::new();
+    // 等落脚的地方，和真的服务器一样
+    s.g.waits = true;
+    assert_eq!([s.g.player.y_rot, s.g.player.x_rot], [0.0; 2], "前提：重生以后也是这个朝向");
+    s.g.player.vitals.health = 0.0;
+    s.tick();
+    s.g.respawn();
+    let said: Vec<Place> = (0..5).flat_map(|_| s.tick()).collect();
+    let last = said.last().expect("重生以后告诉他在哪");
+    assert_eq!(last.turn, Turn::to([s.g.player.y_rot, s.g.player.x_rot]), "{said:?}");
+}
+
+// player-movement / 服务端挪他 / 传送时写了相对的朝向：客户端报的偏航不收回 ±180 以内，服务端收；俯仰两边都截住
+#[test]
+fn 相对的朝向过了界也还是相对的() {
+    use sim::hooks::command::PermissionLevel;
+    // (他报的朝向, tp 写的, 该怎么说)
+    for (was, tail, want) in [
+        ([200.0, 0.0], "~ ~", [(true, 0.0), (true, 0.0)]),
+        ([-740.0, 0.0], "~10 ~", [(true, 10.0), (true, 0.0)]),
+        ([0.0, 80.0], "~ ~30", [(true, 0.0), (true, 30.0)]),
+    ] {
+        let mut s = Stage::new();
+        let r = Report { turn: Some(was), ..s.step(FEET) };
+        s.send(r);
+        assert_eq!(s.tick(), []);
+        assert_eq!([s.g.player.y_rot, s.g.player.x_rot], was, "前提：服务端照他报的");
+        let out = s.g.execute(&format!("tp @s -20.5 64.0 0.5 {tail}"), PermissionLevel::Gamemasters, &mut Walled);
+        let said = s.tick();
+        let [Place { turn: Turn(turn), .. }] = said[..] else { panic!("{tail}：{:?} {said:?}", out.error) };
+        for (axis, (t, w)) in turn.into_iter().zip(want).enumerate() {
+            assert!(t.0 == w.0 && (t.1 - w.1).abs() < 1e-3, "{was:?} {tail} 第 {axis} 个：{turn:?}");
+        }
+    }
+}
+
+// player-movement / 服务端挪他 / 传送时说了朝向：模组的传送
+#[test]
+fn 模组传送写的朝向当场就说() {
+    let mut s = Stage::new();
+    let was = [s.g.player.y_rot, s.g.player.x_rot];
+    for (rot, want) in [(Some(was), Turn::to(was)), (Some([75.0, 5.0]), Turn::to([75.0, 5.0])), (None, Turn::KEEP)] {
+        s.g.lv.asks.push(sim::hooks::Cmd::Teleport { pos: along(-49.5), rot });
+        let said = s.tick();
+        assert!(matches!(said[..], [Place { turn, .. }] if turn == want), "{rot:?}：{said:?}");
+    }
 }
 
 const SKY: DVec3 = DVec3::new(-20.5, 100.0, 0.5);
@@ -198,7 +272,7 @@ impl Stage {
     /// 照 `/tp`。
     fn put(&mut self, at: DVec3) {
         self.g.player.pos = at;
-        self.g.moved();
+        self.g.moved(Turn::KEEP);
     }
 
     /// 客户端报着原位停在空中，走 `n` 刻；返回第几刻该踢了。
@@ -226,7 +300,7 @@ fn 传送以后重新数浮空() {
             assert_eq!(s.hang(70), None, "到 {to}");
             s.put(to);
             let out = s.tick();
-            assert!(matches!(out[..], [Place { pos, turn: Some(_), .. }] if pos == to), "到 {to}：{out:?}");
+            assert!(matches!(out[..], [Place { pos, turn: Turn::KEEP, .. }] if pos == to), "到 {to}：{out:?}");
         }
         assert_eq!(s.hang(100), Some(80), "到 {to}：不再传送就照样踢");
     }
