@@ -251,11 +251,28 @@ fn block_goes_when_its_support_goes() {
     assert_eq!(g.world.block(P), AIR, "支撑没了，应一起没了，是 {}", show(&g, P));
 }
 
+/// compat-bridge-hooks / 能不能待在这里（原版类自己的放法：贴着墙的朝外，灯笼站着或挂着，原木顺着点的面）
+#[test]
+fn placement_follows_the_vanilla_class() {
+    let (s, _g) = shared(MOD);
+    let g = place_on_wall(s, &own("peg"), false);
+    assert!(is_block(s, &g, HANGING, &own("peg")), "墙是石头，应贴得上，是 {}", show(&g, HANGING));
+    assert_eq!((prop(&g, HANGING, "face"), prop(&g, HANGING, "facing")), (Some("wall"), Some("west")));
+
+    let g = place_on_wall(s, &own("pillar"), false);
+    assert_eq!(prop(&g, HANGING, "axis"), Some("x"), "点的是西面");
+
+    let g = place_on_wall(s, &own("lamp"), false);
+    assert_eq!(g.world.block(HANGING), AIR, "上下都是空气，灯笼放不下");
+    let g = place_on_wall(s, &own("lamp"), true);
+    assert_eq!(prop(&g, HANGING, "hanging"), Some("false"));
+}
+
 /// compat-bridge-hooks / 能不能待在这里（原版类怎么处理支撑没了：台阶不问 `canSurvive`，灯笼掉）
 #[test]
 fn support_loss_follows_the_vanilla_class() {
     let (s, _g) = shared(MOD);
-    for (name, stays) in [("needs_floor_slab", true), ("lamp", false)] {
+    for (name, stays) in [("needs_floor_slab", true), ("lamp", false), ("peg", false)] {
         let mut g = game(s);
         put(s, &mut g, &own(name), P);
         assert!(g.dig(P - IVec3::Y), "应挖得掉下面的石头");
@@ -491,6 +508,21 @@ fn flying_player_is_inside_too() {
     let log = Capture::start();
     g.walk(Keys::default(), 1);
     assert_eq!(said(&log.lines()), ["inside 3 64 0 false"], "飞着碰到也应调一次");
+}
+
+/// compat-bridge-hooks / 身子在方块里（需求正文：没有 AI 的、飞的生物也算，照原版 `aiStep`：`applyEffectsFromBlocks` 不看 AI）
+#[test]
+fn mobs_that_do_not_walk_are_inside_too() {
+    let (s, _g) = shared(MOD);
+    for (kind, width, no_ai) in [(Kind::Pig, 0.9, true), (Kind::Bee, 0.7, false)] {
+        let mut g = by_the_fence(s);
+        let id = g.mobs.spawn(kind, beside(PIG_FENCE, width), false, false);
+        let i = g.mobs.find(id).expect("刚放的");
+        g.mobs.list[i].set(sim::mob::flag::NO_AI, no_ai);
+        let log = Capture::start();
+        g.mob_ticks(1);
+        assert_eq!(said(&log.lines()), ["inside 3 64 10 false"], "{kind:?} 调一次");
+    }
 }
 
 /// compat-bridge-hooks / 身子在方块里（`Entity.hurtServer` 的返回：无敌时间里是 false）

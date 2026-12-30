@@ -84,6 +84,8 @@ public class HooksMod {
         block("needs_floor_slab", NeedsFloorSlab::new);
         block("lamp", net.minecraft.world.level.block.LanternBlock::new);
         block("spikes", Spikes::new);
+        block("peg", Peg::new);
+        block("pillar", net.minecraft.world.level.block.RotatedPillarBlock::new);
         block("stepped_fence", SteppedFence::new);
         block("fallen", Fallen::new);
         block("switch", Switch::new);
@@ -270,6 +272,18 @@ public class HooksMod {
         @Override
         protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
             return floor(level, pos);
+        }
+    }
+
+    /** 贴着地、墙、天花板的，自己只有属性（Macaw 的火把就这样）。 */
+    static class Peg extends net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock {
+        Peg(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
+            builder.add(FACING, FACE);
         }
     }
 

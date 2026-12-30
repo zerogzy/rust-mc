@@ -41,3 +41,9 @@
 | 源码 5～10 | 生成原因、`PASS` 时用掉的东西、死了还接着调、受伤事件的几处次序 | 不改：前两件少见，后面的引擎原来就这样；写进 `debt.md` |
 | 源码，小的 | 灯笼、贴着墙的那些，靠着的没了还悬着 | 采纳：Macaw 的火把就是这一类；测试同源码 3 |
 | 源码，小的 | 别的引擎原有的差别 | 写进 `debt.md` |
+
+### 真 jar 截图里发现的（2026-12-30 19:40）
+
+- `mcwlights:framed_torch` 点墙放不上：引擎按准确的类名派发放置，不认得 `FaceAttachedHorizontalDirectionalBlock` 的子类，给了默认的「站在地上」，`canSurvive` 说不行。改成灯笼、贴着墙的、`RotatedPillarBlock` 都用桥里原版类自己的 `getStateForPlacement`；测试 `placement_follows_the_vanilla_class`。
+- `NoAI` 的猪碰着带刺铁丝不掉血：26.3 `LivingEntity.aiStep` 查身子里的方块不看有没有 AI。引擎补上，飞的生物也一样；测试 `mobs_that_do_not_walk_are_inside_too`。
+- 铁轨桥底下的草看不见、露出白的：模组用 `ofFullCopy` 又没写 `noOcclusion`，整格的形状把地面的面挡掉了，原版也这样，不改。

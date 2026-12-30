@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -181,10 +182,12 @@ final class Commit {
             close = name(g.type.fenceGateClose());
         }
         int overrides = 0;
-        // 这两类「靠着的没了就掉」写在原版类的 updateShape 里，引擎不认得它们
+        // 引擎按准确的类名派发，不认得这几类的子类：放下时朝哪边、靠着的没了就掉，都用桥里原版类自己写的那份
         boolean falls = block instanceof LanternBlock || block instanceof FaceAttachedHorizontalDirectionalBlock;
+        boolean places = falls || block instanceof RotatedPillarBlock;
         for (int i = 0; i < CALLED.size(); i++) {
-            if (overridden(block.getClass(), CALLED.get(i)) || CALLED.get(i).equals("updateShape") && falls) {
+            String called = CALLED.get(i);
+            if (overridden(block.getClass(), called) || falls && called.equals("updateShape") || places && called.equals("getStateForPlacement")) {
                 overrides |= 1 << i;
             }
         }
