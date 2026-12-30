@@ -18,6 +18,7 @@ pub mod creeper;
 pub mod enderman;
 pub mod fish;
 pub mod husk;
+pub mod iron_golem;
 pub mod items;
 pub mod polar_bear;
 pub mod potions;
@@ -64,6 +65,7 @@ pub fn init(r: &mut Registrar) {
             creeper: creeper::register(r),
             enderman: enderman::register(r),
             husk: husk::register(r),
+            iron_golem: iron_golem::register(r),
             magma_cube: slime::magma_cube(r),
             parched: skeletons::parched(r),
             skeleton: skeleton::register(r),

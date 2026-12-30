@@ -333,6 +333,7 @@ fn villagers() {
     for count in [20usize, 100] {
         for (what, name, activity) in [
             ("僵尸闲逛", "minecraft:zombie", None),
+            ("铁傀儡闲逛", "minecraft:iron_golem", None),
             ("村民闲逛", "minecraft:villager", Some(Activity::IDLE)),
             ("村民干活", "minecraft:villager", Some(Activity::WORK)),
             ("村民碰头", "minecraft:villager", Some(Activity::MEET)),
@@ -383,7 +384,7 @@ fn villagers() {
             let (sum, worst) = v.iter().fold((0.0, 0f64), |(s, w), x| (s + x.0, w.max(x.0)));
             let mean = sum / 400.0 / 1000.0;
             println!("{count:>4} 只 {what}  {mean:>8.1} / {:>8.1}  {:>6.2}  剩 {} 只", worst / 1000.0, mean / count as f64, v[399].1);
-            assert!(activity.is_some() || v[399].1 == count, "僵尸少了，这一行不算数");
+            assert!(activity.is_some() || v[399].1 == count, "{what} 少了，这一行不算数");
         }
     }
 }

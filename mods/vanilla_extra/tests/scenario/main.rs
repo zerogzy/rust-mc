@@ -14,6 +14,8 @@ mod enchantments;
 mod enchantments_jar;
 mod enderman;
 mod jar_villages;
+mod iron_golem;
+mod iron_golem_jar;
 mod magma_cube;
 mod player_bow;
 mod polar_bear;

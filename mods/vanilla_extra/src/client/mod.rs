@@ -9,6 +9,7 @@ pub mod creeper;
 pub mod enderman;
 pub mod fish;
 pub mod humanoid;
+pub mod iron_golem;
 pub mod merchant;
 pub mod polar_bear;
 pub mod potion;
@@ -41,6 +42,7 @@ pub struct Keys {
     pub fish: fish::Keys,
     pub glow_squid: EntityKey,
     pub husk: EntityKey,
+    pub iron_golem: EntityKey,
     pub magma_cube: EntityKey,
     pub parched: EntityKey,
     pub polar_bear: EntityKey,
@@ -64,6 +66,7 @@ pub fn register(r: &mut Registrar, bow: ItemKey, banners: &[ItemKey], k: &Keys) 
     enderman::register(r, k.enderman);
     fish::register(r, &k.fish);
     humanoid::register(r, k, &on_head);
+    iron_golem::register(r, k.iron_golem);
     merchant::register(r);
     polar_bear::register(r, k.polar_bear);
     slime::register(r, k.slime, k.magma_cube);

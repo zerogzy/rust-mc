@@ -455,6 +455,81 @@ fn jar_polar_bears_have_a_look() {
     });
 }
 
+// vanilla-extra-iron-golem / 样子 / 贴图
+#[test]
+fn jar_iron_golems_have_a_look() {
+    use vanilla_extra::iron_golem::IronGolem;
+    installed(here!("jar_iron_golems_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let m = one("iron_golem", false);
+        let (f, _) = draw(&mut herd, &m);
+        let still = points(&f, &models, 0);
+        let (lo, hi) = span(&still);
+        assert!(lo.y > -0.15 && lo.y < 0.1, "脚应踩在地上，在 {}", lo.y);
+        assert!((hi.y * 16.0 - 43.0).abs() < 0.2, "照 26.3 的模型应高 43 像素，是 {}", hi.y * 16.0);
+        assert_eq!(f.mobs.len(), 1, "满血的没有裂纹那一层");
+        // 三种裂纹：身上多一层，和身体摆在一处，各用各的贴图
+        let mut skins = vec![f.mobs[0].uv];
+        for (cracks, health) in [(1, 60.0), (2, 40.0), (3, 20.0)] {
+            let mut m = m.clone();
+            m.health = health;
+            m.data_mut::<IronGolem>().expect("铁傀儡自己的字段").cracks = cracks;
+            let (f, _) = draw(&mut herd, &m);
+            assert_eq!(f.mobs.len(), 2, "{health} 血：多一层裂纹");
+            assert!(f.mobs[0].uv == skins[0] && f.mobs[0].root == f.mobs[1].root, "{health} 血：裂纹叠在身体上");
+            assert!(!skins.contains(&f.mobs[1].uv), "{health} 血：另一张贴图");
+            skins.push(f.mobs[1].uv);
+        }
+        // 走路、打人时在动
+        let mut moved = |set: &dyn Fn(&mut Mob)| {
+            let mut m = m.clone();
+            set(&mut m);
+            points(&draw(&mut herd, &m).0, &models, 0).iter().zip(&still).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max)
+        };
+        let walk = moved(&|m| (m.walk, m.stride, m.stride_o) = (2.0, 1.0, 1.0));
+        assert!(walk > 0.2, "走着时胳膊腿在摆：{walk}");
+        let punch = moved(&|m| m.data_mut::<IronGolem>().expect("铁傀儡自己的字段").attack_tick = 6);
+        assert!(punch > 0.5, "打人时抡胳膊：{punch}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-iron-golem / 铁傀儡 / 存盘
+#[test]
+fn saved_iron_golem_comes_back_the_same() {
+    installed(here!("saved_iron_golem_comes_back_the_same"), || {
+        use server::world::save::{LevelData, PlayerData, WorldData};
+        use vanilla_extra::iron_golem::IronGolem;
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let mut mobs = Mobs::new(1);
+        mobs.set_hooks(hooks.clone());
+        // 玩家堆的、恼怒着的一只；旁边一只村里的，什么都没有
+        for (x, health, made, anger) in [(0.5, 63.0, true, 333), (4.5, 100.0, false, 0)] {
+            let id = mobs.spawn(kind("iron_golem"), DVec3::new(x, 64.0, 0.5), false, false);
+            let m = mobs.get_mut(id).unwrap();
+            m.health = health;
+            let d = m.data_mut::<IronGolem>().expect("铁傀儡自己的字段");
+            (d.player_created, d.anger.time) = (made, anger);
+        }
+        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
+        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let mut back = Mobs::new(1);
+        back.set_hooks(hooks);
+        w.restore_mobs(&mut back);
+        let look = |m: &Mob| {
+            let d = m.data::<IronGolem>().expect("铁傀儡自己的字段");
+            (m.kind, m.pos, m.health, d.player_created, d.anger.time)
+        };
+        let k = kind("iron_golem");
+        let want = [(k, DVec3::new(0.5, 64.0, 0.5), 63.0, true, 333), (k, DVec3::new(4.5, 64.0, 0.5), 100.0, false, 0)];
+        assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), want);
+    });
+}
+
 // vanilla-extra-enderman / 末影人 / 样子
 #[test]
 fn jar_endermen_have_a_look() {
