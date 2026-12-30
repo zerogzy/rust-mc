@@ -474,6 +474,10 @@ struct Open(Game);
 impl Drop for Open {
     fn drop(&mut self) {
         let Game { world, lv, .. } = &mut self.0;
+        // 先后照 `session::close`：停了才放开等着服务端线程的
+        if let Some(t) = lv.hooks.tasks() {
+            t.stopped();
+        }
         lv.fire_world::<LevelUnload>(&*world, |level| LevelUnload { level });
     }
 }
