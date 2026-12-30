@@ -56,7 +56,7 @@ pub fn list(lv: &Level) -> impl Iterator<Item = (u32, Thing)> {
     let bolts = lv.bolts.iter().map(|b| (k.get(Ident::Bolt(b.seed)), Thing::Bolt(b.clone())));
     let timber = lv.timber.iter().map(|t| (k.get(Ident::Timber(t.id)), Thing::Timber(t.clone())));
     let moving = lv.moving.iter().map(|(&p, m)| (k.get(Ident::Moving(p)), Thing::Moving(p, *m)));
-    let clouds = lv.clouds.iter().map(|c| (c.key, Thing::Cloud(Cloud { victims: Vec::new(), ..c.clone() })));
+    let clouds = lv.clouds.iter().map(|c| (c.key, Thing::Cloud(Cloud { victims: Vec::new(), item: c.item.clone(), ..*c })));
     frames.chain(stands).chain(clouds).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving)
 }
 
