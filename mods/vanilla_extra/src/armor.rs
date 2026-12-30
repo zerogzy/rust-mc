@@ -49,10 +49,10 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     }
     let turtle = r.item("turtle_helmet", props(&TURTLE, PIECES[0]));
     r.combat_tab_accept(turtle);
-    // Player.turtleHelmetTick
+    // Player.turtleHelmetTick：给 200 刻。原版在效果倒数之后给，PlayerTick 在倒数之前，多给 1 刻
     r.on::<PlayerTick>(Prio::Normal, |ev, ctx| {
         if !ev.actor.player.eye_water && ev.actor.armor[3].is_some_and(|s| s.name() == "turtle_helmet") {
-            ctx.cmd(Cmd::AddEffect(MobEffectInstance::new(Effect::WaterBreathing, 200, 0).visible(false).show_icon(true)));
+            ctx.cmd(Cmd::AddEffect(MobEffectInstance::new(Effect::WaterBreathing, 201, 0).visible(false).show_icon(true)));
         }
     });
     turtle

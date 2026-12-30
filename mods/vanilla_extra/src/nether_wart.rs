@@ -55,7 +55,7 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     r.vanilla_tab_accept("natural_blocks", sand);
     let props = BlockProps::of().map_color(RED).no_collision().random_ticks().sound(SoundType::NETHER_WART).push_reaction(Push::Pop);
     let block = r.block("nether_wart", props.prop(Property::of("age", &["0", "1", "2", "3"])), NetherWart);
-    let item = r.block_item(block, ItemProps::of());
+    let item = r.block_item(block, ItemProps::of().compostable(0.65));
     r.vanilla_tab_accept("natural_blocks", item);
     item
 }
