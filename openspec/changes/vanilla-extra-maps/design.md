@@ -14,7 +14,7 @@
 
 ### D1 哪些物品是地图
 
-原版 16 种都是 `MapItem`。引擎加一个登记：`Registrar::map_item(物品)`，按名字认 `filled_map` 的地方（画、发包、拿在手里、展示框、提示框、制图台的地图格）改成问 `sim::map::is_map`。只认 `filled_map` 的照旧：工作台的放大（`rules.rs`）、制图台的加纸放大（物品标签 `extendable_maps`）。
+原版 16 种都是 `MapItem`。物品属性加一项 `ItemProps::map()`（和望远镜的 `spyglass()` 一样写在属性里），按名字认 `filled_map` 的地方（画、发包、拿在手里、展示框、提示框、制图台的地图格）改成问 `sim::map::is_map`。只认 `filled_map` 的照旧：工作台的放大（`rules.rs`）、制图台的加纸放大（物品标签 `extendable_maps`）。
 
 物品由 `vanilla_extra` 登记，不进底层；没装时 `is_map` 只有 `filled_map`，和现在一样。
 
@@ -32,7 +32,7 @@
 
 `Level` 记一份「结构 id + 起点区块」的集合（原版 `StructureStart.references`，最多 1）。函数在 `skip_existing_chunks` 为真时：先把战利品所在的那座（`destination` 里的、包围盒包住这一点的）记上，再找没记过的最近一座，找到的也记上。记上的随存档；旧存档是空的。
 
-`ChunkGenerator::locate_structure` 加一个「跳过哪些」的参数，`/locate` 传「都不跳」。集合放在 `Level` 里而不是生成器里：生成器的结果只由种子决定，多个线程共用。
+`ChunkGenerator` 加 `locate_unclaimed_structure`（带「跳过哪些」），`/locate` 用的 `locate_structure` 变成「都不跳」的那一种；所在的那座由新加的 `structure_at` 找。集合放在 `Level` 里而不是生成器里：生成器的结果只由种子决定，多个线程共用。
 
 一个维度一份。多个世界那条线（`level-identity`）在改 `Level`，合的时候照它放每个维度数据的地方放。
 

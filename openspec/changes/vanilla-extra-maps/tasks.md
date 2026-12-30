@@ -4,7 +4,7 @@
 
 ## 1. 接口和测试
 
-- [ ] 1.1 写出签名：`Registrar::map_item`、`sim::map::is_map`、`Map::unlimited`、补全的 `MarkKind`、`locate_structure` 的跳过参数、`Level` 里找过的结构。验证：`cargo check` 通过，行为不变。
+- [ ] 1.1 写出签名：`ItemProps::map`、`sim::map::is_map`、`Map::unlimited`、补全的 `MarkKind`、`locate_unclaimed_structure`、`structure_at`、`Level` 里找过的结构。验证：`cargo check` 通过，行为不变。
 - [ ] 1.2 派子代理照两份规格写场景测试。验证：在没有实现的提交上跑 CI，新测试失败。
 
 ## 2. 实现
