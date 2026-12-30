@@ -85,6 +85,9 @@ public class HooksMod {
         block("lamp", net.minecraft.world.level.block.LanternBlock::new);
         block("spikes", Spikes::new);
         block("peg", Peg::new);
+        // 抄了 peg 的 setId，登记的是自己的名字（Macaw 的 framed_torch 就这样）
+        block("miskeyed_peg", p -> new Peg(p.setId(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.BLOCK, net.minecraft.resources.Identifier.fromNamespaceAndPath("rmc_test_hooks", "peg")))));
         block("pillar", net.minecraft.world.level.block.RotatedPillarBlock::new);
         block("stepped_fence", SteppedFence::new);
         block("fallen", Fallen::new);

@@ -255,9 +255,12 @@ fn block_goes_when_its_support_goes() {
 #[test]
 fn placement_follows_the_vanilla_class() {
     let (s, _g) = shared(MOD);
-    let g = place_on_wall(s, &own("peg"), false);
-    assert!(is_block(s, &g, HANGING, &own("peg")), "墙是石头，应贴得上，是 {}", show(&g, HANGING));
-    assert_eq!((prop(&g, HANGING, "face"), prop(&g, HANGING, "facing")), (Some("wall"), Some("west")));
+    // miskeyed_peg 的 setId 抄了 peg 的，放下的还是它自己
+    for name in ["peg", "miskeyed_peg"] {
+        let g = place_on_wall(s, &own(name), false);
+        assert!(is_block(s, &g, HANGING, &own(name)), "墙是石头，应贴得上，是 {}", show(&g, HANGING));
+        assert_eq!((prop(&g, HANGING, "face"), prop(&g, HANGING, "facing")), (Some("wall"), Some("west")));
+    }
 
     let g = place_on_wall(s, &own("pillar"), false);
     assert_eq!(prop(&g, HANGING, "axis"), Some("x"), "点的是西面");

@@ -46,6 +46,7 @@
 
 - `mcwlights:framed_torch` 点墙放不上：引擎按准确的类名派发放置，不认得 `FaceAttachedHorizontalDirectionalBlock` 的子类，给了默认的「站在地上」，`canSurvive` 说不行。改成灯笼、贴着墙的、`RotatedPillarBlock` 都用桥里原版类自己的 `getStateForPlacement`；测试 `placement_follows_the_vanilla_class`。
 - `NoAI` 的猪碰着带刺铁丝不掉血：26.3 `LivingEntity.aiStep` 查身子里的方块不看有没有 AI。引擎补上，飞的生物也一样；测试 `mobs_that_do_not_walk_are_inside_too`。
+- `framed_torch` 放下去成了 `iron_framed_torch`：模组登记的是前一个名字，`Properties.setId` 抄成了后一个；桥按 `setId` 找引擎的下标。改成登记时就定下，和原版一样不看 `setId`；测试同上（`miskeyed_peg`）。以前就有，只要在 Java 里算状态就会错。
 - 铁轨桥底下的草看不见、露出白的：模组用 `ofFullCopy` 又没写 `noOcclusion`，整格的形状把地面的面挡掉了，原版也这样，不改。
 
 ## 新加的几个提交，第 3 次（2026-12-30，`f45674581..93e7b66c3`）

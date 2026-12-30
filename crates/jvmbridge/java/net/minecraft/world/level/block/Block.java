@@ -80,6 +80,12 @@ public class Block extends BlockBehaviour implements ItemLike, IBlockExtension {
         return this.engineIndex;
     }
 
+    /** 登记好了：下标跟着登记的名字走，不看 Properties.setId（模组会抄错，原版里那只管译名和掉落表）。 */
+    @Extra
+    public void rmcBind(int index) {
+        this.engineIndex = index;
+    }
+
     public static int getId(BlockState blockState) {
         return blockState == null ? 0 : Ids.id(blockState);
     }
