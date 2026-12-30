@@ -651,6 +651,32 @@ fn 按没开着的机器() {
     assert!(!enabled(&server, NEXT), "已经关掉了");
 }
 
+/// 开着物品栏从创造换成旁观，再换成生存：服务端的物品栏跟着换，2×2 照样合成。
+#[test]
+fn 经过旁观换成生存() {
+    let dir = TempDir::thick("gamemode=creative");
+    let mut server = start(&dir);
+    let mut alice = Guest::enter(&mut server, "Alice", ALICE);
+    let view = |creative| UiAct::View { creative, worn: false };
+    let creative = |s: &mut DedicatedServer| person(s, "Alice", |g| g.menu.creative);
+    alice.forge(view(true));
+    alice.fence(&mut server);
+    assert!(creative(&mut server), "前提：创造模式的物品栏");
+    person(&mut server, "Alice", |g| g.player.set_mode(GameMode::Spectator));
+    alice.forge(view(true));
+    alice.fence(&mut server);
+    assert!(!creative(&mut server), "旁观的说自己是创造的也不算");
+    alice.forge(view(false));
+    alice.fence(&mut server);
+    let made = person(&mut server, "Alice", |g| {
+        g.player.set_mode(GameMode::Survival);
+        g.inv.craft[0] = st("oak_log", 1);
+        g.menu.calc(&g.inv);
+        (g.menu.creative, g.menu.result.map(|s| s.name()))
+    });
+    assert_eq!(made, (false, Some("oak_planks")));
+}
+
 // net-screens / 不合规矩的动作不办（旁观的、死了的）
 #[test]
 fn 旁观和死了() {

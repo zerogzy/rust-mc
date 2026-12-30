@@ -756,6 +756,18 @@ fn broken_pack_dialogs_are_not_loaded() {
     open(&mut g, &mut w, "rmc:to_hi");
 }
 
+// commands-display / 对话框命令 / 按 id 打开（边界：数据包里的 id 命名空间很长，原版 `Identifier` 不限长度）
+#[test]
+fn very_long_namespace_in_a_pack() {
+    let long = "a".repeat(70_000);
+    let custom = |id: &str| format!(r#"{{"type":"notice","title":"t","action":{{"label":"x","action":{{"type":"custom","id":"{id}"}}}}}}"#);
+    let (good, bad) = (custom(&format!("{long}:x")), custom(&format!("{long}A:x")));
+    let (mut g, mut w) = start_with(&[("a", "rmc/dialog/long.json", &good), ("a", "rmc/dialog/bad.json", &bad)]);
+    let names: Vec<&str> = g.cmd.engine.dialogs().names().map(String::as_str).collect();
+    assert_eq!(names, ["rmc:long"], "名字不合格的照旧不要");
+    open(&mut g, &mut w, "rmc:long");
+}
+
 // commands-display / 对话框命令 / 按 id 打开（边界：从函数里开，一刻里的几次依次来）
 #[test]
 fn show_from_a_function() {
