@@ -325,6 +325,19 @@ mod tests {
         }
     }
 
+    // 物品包在查权限之前就读，谁都发得出来
+    #[test]
+    fn 附魔的名字太长只是读不出来() {
+        let of = |id: &str| {
+            let mut i = ItemStack::new(reg().item_id(named("iron_sword").id).unwrap(), 1);
+            put(&mut i, NAMES.patch, |o| o.write_utf_max(&format!(r#"{{"minecraft:enchantments":{{"{id}":1}}}}"#), MAX_TEXT));
+            assert_eq!(i.components.len(), 1, "前提：写进去了");
+            read(&i)
+        };
+        assert!(of("minecraft:sharpness").is_ok());
+        assert!(of(&format!("{}:x", "a".repeat(70_000))).is_err());
+    }
+
     #[test]
     fn 里面的里面也带着_每份一次() {
         let mut lv = Level::new(1);

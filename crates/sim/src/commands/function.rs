@@ -11,6 +11,7 @@ use super::nbt::{Compound, Tag};
 use super::numbers::Numbers;
 use super::tree::Parsed;
 use super::{Commands, err, tree};
+use crate::enchantment::Enchantments;
 use crate::hooks::command::{CommandError, PermissionLevel, Text};
 use modjar::pack::Pack;
 use std::cell::RefCell;
@@ -223,6 +224,8 @@ pub(crate) struct TagBook {
     /// 战利品表、谓词、修饰器、附魔、配方。
     pub loot: Arc<Loot>,
     pub dialogs: Arc<Dialogs>,
+    /// 登记了的附魔。
+    pub enchantments: Arc<Enchantments>,
 }
 
 /// 原版有的方块标签名。
@@ -258,6 +261,16 @@ fn vanilla_entity_tags() -> &'static HashMap<&'static str, Vec<&'static str>> {
 }
 
 impl TagBook {
+    /// 认得的附魔（全名）：原版的，和这个世界的数据包、模组里的。只认名字，不管登没登记。
+    pub fn knows_enchantment(&self, id: &str) -> bool {
+        crate::components::is_vanilla_enchantment(id) || self.loot.has(super::loot::Kind::Enchantment, id)
+    }
+
+    /// 同 `components::check`，附魔照这个世界的。
+    pub fn check(&self, key: &str, v: Tag) -> Result<Tag, String> {
+        crate::components::check_with(key, v, &|id| self.knows_enchantment(id))
+    }
+
     pub fn block(&self, id: &str) -> Option<Members> {
         if let Some(s) = self.block.get(id) {
             return Some(Members::Pack(s.clone()));
@@ -302,6 +315,7 @@ impl TagBook {
             numbers: Numbers::load(jar, packs),
             loot: Arc::default(),
             dialogs: Arc::new(Dialogs::load(jar, packs, before.map(|b| &*b.dialogs), |all| listed(packs, "dialog", |id| all.contains_key(id)))),
+            enchantments: Arc::default(),
         }
     }
 }
@@ -421,12 +435,13 @@ impl Default for Setup {
 
 impl Library {
     /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
-    /// `before` 是重读之前的，对话框和伤害种类接着用它的；None 是刚打开世界。
-    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup, before: Option<&Library>) -> Self {
+    /// `enchants`：官方 jar 里的附魔算不算登记；`before` 是重读之前的，对话框、伤害种类、附魔的定义接着用它的，None 是刚打开世界。
+    pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup, enchants: bool, before: Option<&Library>) -> Self {
         let mut book = TagBook::load(jar, &packs, particles, before.map(|b| &*b.book));
         let packs = Arc::new(packs);
-        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), before.map(|b| b.book.loot.damages())));
+        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| &*b.book.loot)));
         book.loot.check(&book);
+        book.enchantments = Arc::new(book.loot.enchantments(&book));
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
         let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();

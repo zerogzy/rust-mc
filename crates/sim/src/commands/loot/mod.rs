@@ -15,7 +15,8 @@ pub(crate) mod read;
 
 pub(super) use arg::SlotsArg;
 pub(super) use cond::{Cond, Who, fits};
-pub(super) use ench::Enchantment;
+pub(super) use ench::Definitions;
+pub(super) use crate::enchantment::Enchantment;
 pub(super) use entry::Table;
 pub(super) use func::Func;
 pub(super) use item::{HOLDING, Item};
@@ -29,15 +30,20 @@ use super::function::{TagBook, members, tag_files};
 use super::slots::{Place, SlotSource};
 use crate::components;
 use crate::damage_type::{self, DamageType};
+use crate::enchantment::Enchantments;
 use crate::item::{Slot, Stack};
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
 use modjar::pack::Pack;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use world::BlockId;
 use world::log::warn;
 use world::tag::Entry;
+
+/// 附魔的标签在 `tags/` 下的哪个目录。
+const ENCHANTMENT: &str = "enchantment";
 
 /// 数据文件的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -105,6 +111,12 @@ pub(crate) struct Loot {
     damages: Arc<Damages>,
     /// 伤害种类的标签，展开了的。
     damage_tags: OnceLock<HashMap<String, Arc<Vec<String>>>>,
+    /// 附魔的定义，不在 `files` 里。
+    enchants: Arc<Definitions>,
+    /// 刚打开世界，不是重读。
+    opening: bool,
+    /// 官方 jar 里的附魔算不算登记（`Registrar::vanilla_enchantments`）。
+    official_enchantments: bool,
 }
 
 /// 文件里的伤害种类，标签没填；写错了的是 None。
@@ -185,27 +197,38 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// 顺着 `uses` 从 `from` 走得到 `to`，或者就是它。
+fn reaches(uses: &HashMap<&str, Vec<&str>>, from: &str, to: &str) -> bool {
+    let (mut todo, mut seen) = (vec![from], HashSet::new());
+    while let Some(t) = todo.pop() {
+        if t == to {
+            return true;
+        }
+        if seen.insert(t) {
+            todo.extend(uses.get(t).into_iter().flatten());
+        }
+    }
+    false
+}
+
 fn json(b: &[u8]) -> Result<serde_json::Value, String> {
     serde_json::from_slice(modjar::strip_bom(b)).map_err(|e| e.to_string())
 }
 
 impl Loot {
-    /// `damages`：打开世界时读到的伤害种类；None 就是现在才打开，从这些包里读。
-    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, damages: Option<Arc<Damages>>) -> Self {
-        let damages = damages.unwrap_or_else(|| Arc::new(read_damages(vanilla.as_deref(), &packs)));
+    /// `before`：重读之前的，伤害种类和附魔的定义接着用它的；None 就是现在才打开世界，从这些包里读。
+    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, official_enchantments: bool, before: Option<&Loot>) -> Self {
+        let opening = before.is_none();
+        let damages = before.map_or_else(|| Arc::new(read_damages(vanilla.as_deref(), &packs)), |b| b.damages.clone());
+        let enchants = before.map_or_else(|| Arc::new(ench::definitions(vanilla.as_deref(), &packs)), |b| b.enchants.clone());
         let mut files = HashMap::new();
         for (i, p) in vanilla.iter().map(|p| &**p).chain(packs.iter()).enumerate() {
             let i = i + vanilla.is_none() as usize;
-            for kind in Kind::ALL {
+            for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Enchantment) {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        Self { vanilla, packs, files, damages, ..Self::default() }
-    }
-
-    /// 打开世界时读到的伤害种类，重读数据包时接着用。
-    pub fn damages(&self) -> Arc<Damages> {
-        self.damages.clone()
+        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, ..Self::default() }
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
@@ -232,19 +255,23 @@ impl Loot {
 
     /// 全部读一遍：有几份，和写得不对的。
     pub fn check_all(&self, book: &TagBook) -> (usize, Vec<String>) {
-        let mut bad: Vec<String> = self.files.keys().filter(|(k, id)| self.get(*k, id, book).is_none()).map(|(k, id)| format!("{} {id}", k.dir())).collect();
+        let all = || self.files.keys().map(|k| (k.0, &k.1)).chain(self.enchants.keys().map(|id| (Kind::Enchantment, id)));
+        let mut bad: Vec<String> = all().filter(|(k, id)| self.get(*k, id, book).is_none()).map(|(k, id)| format!("{} {id}", k.dir())).collect();
         bad.extend(self.damages.iter().filter(|d| d.1.is_none()).map(|(id, _)| format!("{DAMAGE_TYPE} {id}")));
         bad.sort();
-        (self.files.len() + self.damages.len(), bad)
+        (all().count() + self.damages.len(), bad)
     }
 
     /// 有没有这个文件（写没写错不管）。
     pub fn has(&self, kind: Kind, id: &str) -> bool {
-        self.files.contains_key(&(kind, id.to_string()))
+        if kind == Kind::Enchantment { self.enchants.contains_key(id) } else { self.files.contains_key(&(kind, id.to_string())) }
     }
 
     /// 有哪些，排好序。
     pub fn ids(&self, kind: Kind) -> Vec<&str> {
+        if kind == Kind::Enchantment {
+            return self.enchants.keys().map(String::as_str).collect();
+        }
         let mut v: Vec<&str> = self.files.keys().filter(|k| k.0 == kind).map(|k| k.1.as_str()).collect();
         v.sort_unstable();
         v
@@ -256,15 +283,37 @@ impl Loot {
         if let Some(m) = lock(&self.made).get(&key) {
             return m.clone();
         }
-        let (i, file) = self.files.get(&key)?;
-        let pack = self.pack(*i)?;
-        let p = P { book, old: pack.is_mod() };
-        let made = pack.read(file).ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| p.make(kind, id, &components::of_json(&v)));
-        let failed = |e: String| {
-            warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", pack.name));
-            lock(&self.bad).push((kind, id.to_string(), e));
+        let kept = if kind == Kind::Enchantment { Some(self.enchants.get(id)?) } else { None };
+        if kept.is_some_and(|d| d.broken.load(Relaxed)) {
+            return None;
+        }
+        let (name, file, old, data) = match kept {
+            Some(d) => (&d.pack, &d.file, d.old, d.data.clone()),
+            None => {
+                let (i, file) = self.files.get(&key)?;
+                let pack = self.pack(*i)?;
+                (&pack.name, file, pack.is_mod(), pack.read(file))
+            }
         };
-        let made = made.map_err(failed).ok();
+        let p = P { book, old };
+        let made = data.ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| p.make(kind, id, &components::of_json(&v)));
+        let before = kept.and_then(|d| lock(&d.last).clone());
+        let made = match (made, before) {
+            // 标签重读以后没有了：`HolderSet.Named` 里还是原来的（`MappedRegistry.prepareTagReload` 只重绑还在的）
+            (Err(_), Some(e)) => Some(Made::Enchantment(e)),
+            (Err(e), None) => {
+                warn(format!("数据包 {name} 的 {file} 写得不对，当作没有：{e}"));
+                lock(&self.bad).push((kind, id.to_string(), e));
+                if let Some(d) = kept.filter(|_| self.opening) {
+                    d.broken.store(true, Relaxed);
+                }
+                None
+            }
+            (Ok(m), _) => Some(m),
+        };
+        if let (Some(d), Some(Made::Enchantment(e))) = (kept, &made) {
+            *lock(&d.last) = Some(e.clone());
+        }
         lock(&self.made).insert(key, made.clone());
         made
     }
@@ -333,41 +382,95 @@ impl Loot {
         if dir == DAMAGE_TYPE {
             return self.damage_tags().get(id).cloned();
         }
-        let key = (dir.to_string(), id.to_string());
-        if let Some(t) = lock(&self.tags).get(&key) {
-            return t.clone();
-        }
-        let mut out = Vec::new();
-        let found = self.collect(dir, id, &mut out, &mut Vec::new()).then(|| Arc::new(out));
-        lock(&self.tags).insert(key, found.clone());
-        found
+        self.known_tag(dir, id).unwrap_or_else(|| {
+            self.build_tags(dir, id);
+            self.known_tag(dir, id).flatten()
+        })
     }
 
-    fn collect(&self, dir: &str, id: &str, out: &mut Vec<String>, seen: &mut Vec<String>) -> bool {
-        if seen.iter().any(|s| s == id) {
-            return true;
+    /// 算过的；没算过是外层的 None。
+    fn known_tag(&self, dir: &str, id: &str) -> Option<Option<Arc<Vec<String>>>> {
+        lock(&self.tags).get(&(dir.to_string(), id.to_string())).cloned()
+    }
+
+    /// 算出这个标签和它用到的全部标签，照 `TagLoader.build`、`DependencySorter`：先连必需的引用，再连不是必需的，
+    /// 会连成环的不连；每个标签等它引用的都算完了再算，只算一次。没连上的引用算的时候还没有，就是找不到。
+    /// 原版连的先后跟着哈希表走，这里按名字排：只有环里断在哪一处可能和原版不同，从哪个标签问起结果都一样。
+    fn build_tags(&self, dir: &str, id: &str) {
+        let mut files = BTreeMap::new();
+        let mut todo = vec![id.to_string()];
+        while let Some(t) = todo.pop() {
+            if files.contains_key(&t) || self.known_tag(dir, &t).is_some() {
+                continue;
+            }
+            let entries = self.tag_entries(dir, &t);
+            todo.extend(entries.iter().flatten().filter(|e| e.tag).map(|e| e.id.clone()));
+            files.insert(t, entries);
         }
-        seen.push(id.to_string());
-        let Some((ns, path)) = id.split_once(':') else { return false };
+        let mut uses: HashMap<&str, Vec<&str>> = HashMap::new();
+        for required in [true, false] {
+            for (t, entries) in &files {
+                for e in entries.iter().flatten().filter(|e| e.tag && e.required == required && files.contains_key(&e.id)) {
+                    if !reaches(&uses, &e.id, t) {
+                        uses.entry(t).or_default().push(&e.id);
+                    }
+                }
+            }
+        }
+        let mut made: HashMap<&str, Option<Arc<Vec<String>>>> = HashMap::new();
+        let mut seen = HashSet::new();
+        // 第二项：它引用的都算完了
+        let mut stack: Vec<(&str, bool)> = files.keys().map(|t| (t.as_str(), false)).collect();
+        while let Some((t, ready)) = stack.pop() {
+            if ready {
+                let get = |r: &str| made.get(r).cloned().or_else(|| self.known_tag(dir, r)).flatten();
+                let list = files[t].as_ref().and_then(|entries| self.expand(dir, t, entries, get)).map(Arc::new);
+                made.insert(t, list);
+            } else if seen.insert(t) {
+                stack.push((t, true));
+                stack.extend(uses.get(t).into_iter().flatten().map(|u| (*u, false)));
+            }
+        }
+        lock(&self.tags).extend(made.into_iter().map(|(t, list)| ((dir.to_string(), t.to_string()), list)));
+    }
+
+    /// 各个包里写的条目，照包的先后接起来；哪个包都没有是 None。
+    fn tag_entries(&self, dir: &str, id: &str) -> Option<Vec<world::tag::Entry>> {
+        let (ns, path) = id.split_once(':')?;
         let file = format!("data/{ns}/tags/{dir}/{path}.json");
-        let mut found = false;
-        let mut entries = Vec::new();
+        let mut all = None;
         for p in self.all_packs() {
             let Some(f) = p.read(&file).and_then(|b| world::tag::parse(&json(&b).ok()?).ok()) else { continue };
+            let entries: &mut Vec<_> = all.get_or_insert_default();
             if f.replace {
                 entries.clear();
             }
             entries.extend(f.values);
-            found = true;
         }
+        all
+    }
+
+    /// `TagLoader.tryBuildTag`。`get`：引用的标签。
+    fn expand(&self, dir: &str, id: &str, entries: &[world::tag::Entry], get: impl Fn(&str) -> Option<Arc<Vec<String>>>) -> Option<Vec<String>> {
+        let (mut out, mut have) = (Vec::new(), HashSet::new());
         for e in entries {
-            if e.tag {
-                self.collect(dir, &e.id, out, seen);
-            } else if !out.contains(&e.id) {
-                out.push(e.id);
+            let members = if e.tag { get(&e.id) } else { (!self.missing(dir, &e.id)).then(|| Arc::new(vec![e.id.clone()])) };
+            match members {
+                Some(l) => out.extend(l.iter().filter(|m| have.insert((*m).clone())).cloned()),
+                None if e.required && dir == ENCHANTMENT && self.official() => {
+                    // 缺一个必需的，整个标签就没有
+                    warn(format!("标签 {id} 里的 {e} 找不到，整个标签当作没有"));
+                    return None;
+                }
+                None => {}
             }
         }
-        found
+        Some(out)
+    }
+
+    /// 是附魔，而且没有这一份。别的注册表不查；没有官方 jar 时缺的可能是原版的，也不算。
+    fn missing(&self, dir: &str, id: &str) -> bool {
+        dir == ENCHANTMENT && self.official() && !self.has(Kind::Enchantment, id)
     }
 
     /// 给没给官方 jar。
@@ -375,9 +478,20 @@ impl Loot {
         self.vanilla.is_some()
     }
 
-    /// 附魔登没登记：原版的不算，引擎没有附魔（《内容取舍》）。
+    /// 附魔登没登记：官方 jar 里的要有模组打开才算（《内容取舍》）。
     pub fn registered(&self, id: &str) -> bool {
-        self.files.get(&(Kind::Enchantment, id.to_string())).is_some_and(|f| f.0 > 0)
+        self.enchants.get(id).is_some_and(|d| self.official_enchantments || !d.official)
+    }
+
+    /// 登记了的附魔全部读出来，连标签一起。写错了的没有（警告在读的时候写过）。
+    pub fn enchantments(&self, book: &TagBook) -> Enchantments {
+        let list: Vec<_> = self.ids(Kind::Enchantment).into_iter().filter(|id| self.registered(id)).filter_map(|id| self.enchantment(id, book)).collect();
+        if list.is_empty() {
+            return Enchantments::default();
+        }
+        let names: std::collections::BTreeSet<String> = self.all_packs().flat_map(|p| p.data("tags/enchantment", ".json").map(|(id, _)| id)).collect();
+        let tags = names.into_iter().filter_map(|t| self.tag("enchantment", &t).map(|l| (t, l.to_vec()))).collect();
+        Enchantments::new(list, tags)
     }
 
     /// `EnchantCommand` 里往物品上附的那一步；不能附是 None。
@@ -385,7 +499,7 @@ impl Loot {
         let e = self.enchantment(id, book)?;
         let mut i = Item::of(s);
         let have = i.get(ench::component(&i)).and_then(|t| t.as_compound().map(|c| c.keys().cloned().collect::<Vec<_>>())).unwrap_or_default();
-        if !e.supports(&i.id) || have.iter().any(|h| h == id || self.enchantment(h, book).is_some_and(|o| !e.compatible(id, h, &o))) {
+        if !e.supports(&i.id) || have.iter().any(|h| h == id || self.enchantment(h, book).is_some_and(|o| !e.compatible(&o))) {
             return None;
         }
         ench::upgrade(&mut i, id, level);

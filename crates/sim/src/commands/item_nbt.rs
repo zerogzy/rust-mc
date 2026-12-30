@@ -34,7 +34,7 @@ pub(crate) fn patch(c: &Compound) -> Patch {
             Some(k) => (super::full_id(k), None),
             None => {
                 let id = super::full_id(k);
-                let v = components::check(&id, v.clone()).ok()?;
+                let v = components::check_kept(&id, v.clone()).ok()?;
                 (id, Some(v))
             }
         };
