@@ -239,7 +239,8 @@ fn 创造模式里的次序() {
     let r = world::reg();
     let tab = r.tabs.iter().find(|t| t.iter().any(|&i| r.items[i as usize].ident.as_str() == "minecraft:shield")).expect("在某一页里");
     let at = |n: &str| tab.iter().position(|&i| r.items[i as usize].ident.as_str() == format!("minecraft:{n}")).unwrap_or_else(|| panic!("这一页没有 {n}"));
-    assert!(at("netherite_axe") < at("shield") && at("shield") + 1 == at("leather_helmet"), "斧头、盾牌、皮革帽子");
+    // 底层没有下界合金的，这一页的武器到钻石斧为止
+    assert_eq!((at("shield"), at("leather_helmet")), (at("diamond_axe") + 1, at("diamond_axe") + 2), "斧头、盾牌、皮革帽子");
     assert!(at("golden_boots") < at("tnt") && at("egg") < at("bow"), "盔甲、TNT、鸡蛋、弓");
 }
 
