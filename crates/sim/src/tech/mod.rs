@@ -446,7 +446,7 @@ pub fn is_data_registered(d: &ItemData) -> bool {
     DATA.read().unwrap().iter().any(|x| *x == d)
 }
 
-/// [`data_from_text`] 读不读得懂，不登记。
+/// [`data_from_text`] 读不读得懂。
 pub fn data_readable(s: &str) -> bool {
     serde_json::from_str::<ItemData>(s).is_ok()
 }
