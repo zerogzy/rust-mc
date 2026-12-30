@@ -6,7 +6,7 @@
 
 ## 改什么
 
-- 名字、组件补丁、烟花的编号包成类型（`Name`、`Comps`、`FireworkRef`），读写走方法；科技数据走 `Stack::tech`、`Stack::set_tech`。登记编号的函数不再公开。
+- 名字、组件补丁、烟花的编号包成类型（`Name`、`Comps`、`FireworkRef`），读写走方法；科技数据走 `Stack::tech`、`Stack::with_tech`。登记编号的函数不再公开。
 - 用到 `Stack`、`Slot` 的隐式复制写成 `clone()` 或借用。
 - `Stack` 还是 `Copy`，表还在，存档、网络、玩家看到的都不变。
 

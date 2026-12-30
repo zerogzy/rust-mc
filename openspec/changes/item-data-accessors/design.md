@@ -5,9 +5,10 @@
 都是包着编号的 `Copy` 类型，下一个变更里换成共享的指针，用的地方不用再改：
 
 - `Name`：`Name::new(&str)`、`as_str()`、`is_empty()`，默认是没有名字。用在 `Stack::title`、`BlockEntity::title`、`MapBanner::name`、界面记的标题。
-- `Comps`：`Comps::new(Patch)`、`patch()`、`is_empty()`。
+- `Comps`：`Comps::new(Patch)`、`is_empty()`，内容用 `components::patch(&Comps)` 读。
 - `FireworkRef`：`FireworkRef::new(&Firework)`、`get()`。用在 `Rocket`、`Event::Firework`。
-- `Stack::tech() -> Option<&ItemData>`、`set_tech`、`with_tech`；`Stack::firework()`、`with_firework`。
+- `Name`、`Comps` 另有不进文档的 `number()`、`of_number()`，只给桥把编号交给 Java 用（和 `server` 的一个查编号的测试），下一个变更换成句柄。
+- `Stack::tech() -> Option<&ItemData>`、`with_tech`、`without_tech`；`Stack::firework()`、`with_firework`。
 
 返回的借用跟着 `self`，不是 `'static`：下一个变更里数据会释放，现在就让编译器查出留着不放的地方。
 
