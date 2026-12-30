@@ -4027,6 +4027,10 @@ impl App {
             self.walk_max_dt = self.walk_max_dt.max(dt);
         }
         self.last_sim = Some(now);
+        // 模组交给客户端的任务（`Minecraft.runTick` 开头的 `runAllTasks`）；在世界里时要先收包，由 `Controller::frame` 办
+        if !self.in_world {
+            jvmbridge::run_client_tasks();
+        }
         self.loading_frame(dt);
         self.packs_play_frame(el);
         self.server_pack_frame();
@@ -4934,6 +4938,8 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 照 `Minecraft.disconnect` 的 `dropAllTasks`
+        jvmbridge::drop_client_tasks();
         // 服务端在自己的线程上：来客由它断开，存好了才回来
         if let Some(b) = self.camera.local.beside.take() {
             return b.close();
@@ -4942,6 +4948,7 @@ impl App {
         if self.camera.remote() {
             return self.camera.leave_server();
         }
+        self.camera.game.finish_mod_tasks(&mut WorldEdit(&mut self.streamer, &self.lod));
         // 先让来客知道，再慢慢存盘
         self.camera.game.unpublish();
         // 来客走了：关掉他开着的容器，存他的文件
@@ -6839,6 +6846,8 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
             std::process::exit(1);
         }
     };
+    // 走桥的模组从构造起就在客户端的线程上，和原版一样；世界也在这条线程上走的时候，打开世界时再换
+    jvmbridge::set_role(jvmbridge::Role::Client { beside: false });
     if let Err(e) = hooks::load(&paths::rules(), only.as_deref()).and_then(|()| modconfig::load()) {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);

@@ -11,6 +11,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -247,12 +248,22 @@ public class EventsMod {
             }
         });
         // 每刻："tick <哪一个>"，服务端 Post 是 "tick server.post <刻数> <是不是服务端线程组>"
-        bus.addListener((ServerTickEvent.Pre e) -> say("tick server.pre"));
-        bus.addListener((LevelTickEvent.Pre e) -> say("tick level.pre"));
+        bus.addListener((ServerTickEvent.Pre e) -> {
+            say("tick server.pre");
+            around("server.pre", e.getServer().overworld());
+        });
+        bus.addListener((LevelTickEvent.Pre e) -> {
+            say("tick level.pre");
+            around("level.pre", e.getLevel());
+        });
         bus.addListener((PlayerTickEvent.Pre e) -> say("tick player.pre"));
         bus.addListener((PlayerTickEvent.Post e) -> say("tick player.post"));
-        bus.addListener((LevelTickEvent.Post e) -> say("tick level.post"));
+        bus.addListener((LevelTickEvent.Post e) -> {
+            say("tick level.post");
+            around("level.post", e.getLevel());
+        });
         bus.addListener((ServerTickEvent.Post e) -> {
+            around("server.post", e.getServer().overworld());
             say("tick server.post " + e.getServer().getTickCount() + " " + (Thread.currentThread().getThreadGroup() == SidedThreadGroups.SERVER));
             List<Work> due = new ArrayList<>();
             for (Work w : WORK) {
@@ -263,6 +274,14 @@ public class EventsMod {
             due.forEach(w -> w.action.run());
             WORK.removeAll(due);
         });
+    }
+
+    /** 同 rmc_test_early 的 around：它的 flipper 放着时说上面那格是什么，写成 "around <事件> events <那格>"。 */
+    private static void around(String event, Level level) {
+        BlockPos at = new BlockPos(5, 64, 5);
+        if (level.getBlockState(at).getBlock().toString().contains("flipper")) {
+            say("around " + event + " events " + level.getBlockState(at.above()).getBlock());
+        }
     }
 
     private void commonSetup(FMLCommonSetupEvent e) {

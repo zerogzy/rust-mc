@@ -181,6 +181,9 @@ impl Game {
                 }
                 Cmd::Overlay(t) => self.hands_on.note = Some(t),
                 Cmd::EditMobs(step) => self.edit_mobs(&step, w),
+                Cmd::To(who, c) => {
+                    self.as_player(who, |g| g.run_cmds(vec![*c], w));
+                }
                 _ => {}
             }
         }
@@ -219,6 +222,71 @@ impl Game {
             let cmds = ev.cmds;
             edits.run(cmds);
         });
+    }
+
+    /// 走到一刻里的 `at`：告诉听着的模组，它们对玩家做的事马上执行。
+    pub(crate) fn moment(&mut self, at: sim::hooks::Moment, w: &mut impl EditWorld) {
+        if !self.lv.hooks.has_moments() {
+            return;
+        }
+        self.show_people();
+        let hooks = self.lv.hooks.clone();
+        let mobs = &mut self.mobs;
+        let mut players = crate::rivals::Everyone { me: self.present.then_some((self.id, self.cmd.me.name.as_str(), &mut self.player)), others: &mut self.others };
+        let cmds = edit(w, &mut self.lv, |edits| {
+            let mut cx = sim::hooks::TaskCx { edits, mobs, players: &mut players, cmds: Vec::new() };
+            hooks.fire_moment(at, &mut cx);
+            cx.cmds
+        });
+        for (who, c) in cmds {
+            // 已经走了的人不作用
+            self.as_player(who, |g| g.run_cmds(vec![c], w));
+        }
+    }
+
+    /// 两刻之间办模组排着的事，照 `MinecraftServer.waitUntilNextTick` 里的 `runAllTasks`：一件一件办，到 `deadline` 为止；
+    /// 排得太久的过了也办。返回办了没有。没有排着的时候只问一个标志。
+    pub fn run_mod_tasks(&mut self, w: &mut impl EditWorld, deadline: std::time::Instant) -> bool {
+        self.run_some_tasks(w, deadline, usize::MAX)
+    }
+
+    /// 刚走完一刻，排着的事办到什么时候：再忙也留一刻的时长，下一刻的点 `next` 更晚就到那时；冲刺时不留
+    /// （`MinecraftServer.delayedTasksMaxNextTickTimeNanos`）。
+    pub fn tasks_until(&self, next: std::time::Instant) -> std::time::Instant {
+        let (now, rate) = (std::time::Instant::now(), &self.lv.tick);
+        if rate.is_sprinting() { now } else { next.max(now + std::time::Duration::from_secs_f32(1.0 / rate.rate())) }
+    }
+
+    /// 要关世界了：办完这时候排着的，办的时候新排的不管（`IntegratedServer.halt` 的 `executeBlocking` 排在它们后面）。
+    pub fn finish_mod_tasks(&mut self, w: &mut impl EditWorld) {
+        let waiting = self.lv.hooks.tasks().map_or(0, |t| t.waiting());
+        self.run_some_tasks(w, std::time::Instant::now() + std::time::Duration::from_secs(3600), waiting);
+    }
+
+    fn run_some_tasks(&mut self, w: &mut impl EditWorld, deadline: std::time::Instant, most: usize) -> bool {
+        let Some(tasks) = self.lv.hooks.tasks().cloned() else { return false };
+        let (mut any, mut left) = (false, most);
+        while left > 0 && tasks.pending() {
+            left -= 1;
+            // 前一件可能刚改过谁
+            self.show_people();
+            let mobs = &mut self.mobs;
+            let mut players = crate::rivals::Everyone { me: self.present.then_some((self.id, self.cmd.me.name.as_str(), &mut self.player)), others: &mut self.others };
+            let (ran, cmds) = edit(w, &mut self.lv, |edits| {
+                let mut cx = sim::hooks::TaskCx { edits, mobs, players: &mut players, cmds: Vec::new() };
+                let ran = tasks.run_one(&mut cx, deadline);
+                (ran, cx.cmds)
+            });
+            if !ran {
+                break;
+            }
+            any = true;
+            for (who, c) in cmds {
+                // 已经走了的人不作用
+                self.as_player(who, |g| g.run_cmds(vec![c], w));
+            }
+        }
+        any
     }
 
     /// 输入一行指令时，模组指令的候选。
