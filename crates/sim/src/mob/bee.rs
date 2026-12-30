@@ -246,9 +246,8 @@ impl Mobs {
                     if m.target == env.who {
                         self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who);
                     } else if let Some(j) = self.find(m.target) {
-                        let grounded = self.list[j].on_ground;
+                        // `Bee.doHurtTarget` 自己写了一份，没有 `causeExtraKnockback`
                         if self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2) {
-                            self.extra_push(m, j, grounded);
                             self.after_bite(w.0, m, j);
                         }
                     }

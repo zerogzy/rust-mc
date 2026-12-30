@@ -7,7 +7,7 @@ use sim::enchantment::{Being, Target, Value};
 use sim::enchantment_helper::{After, Held, Owner, Source, change, in_slot, on_item, post_attack};
 use sim::gamerules::Rule;
 use sim::level::{Event, Level, View};
-use sim::mob::{Dart, Mob, Mobs, is_player, monster::EquipmentSlot};
+use sim::mob::{Dart, Kind, Mob, Mobs, is_player, monster::EquipmentSlot};
 use sim::player::{GameMode, Player};
 use sim::particle::ParticleCmd;
 use sim::vitals::Cause;
@@ -92,7 +92,8 @@ pub(crate) fn worn(p: &Player, lv: &Level) -> Vec<Held> {
 pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, mob: u32) {
     let Some(at) = mobs.find(mob) else { return };
     let m = mobs.list[at].clone();
-    let power = mobs.attack_knockback(&m, Being::player(p));
+    // `Bee.doHurtTarget` 自己写了一份，没有 `causeExtraKnockback`
+    let power = if m.kind == Kind::Bee { 0.0 } else { mobs.attack_knockback(&m, Being::player(p)) };
     if power > 0.0 {
         crate::tick::push_back(p, m.facing(), power);
         mobs.list[at].recoil();

@@ -58,6 +58,8 @@ fn shoot(p: &mut Play, held: u32, x_rot: f32) {
 
 /// 一头走不动的牛，免得它自己走的那一点混进速度里。
 fn cow(p: &mut Play) -> u32 {
+    // 只留这一头，免得箭打中上一轮的
+    p.g.mobs.list.clear();
     let id = p.cow(COW);
     p.g.mobs.get_mut(id).unwrap().set_attribute_base(Attribute::MovementSpeed, Some(0.0));
     id
@@ -242,6 +244,56 @@ fn 火矢点着末影人() {
     assert!(s.arrow.unwrap().in_ground || s.vel.z > 0.0, "没有弹回来：{}", s.vel);
 }
 
+// 审查 4.3 第 2 轮：箭停在碰着末影人的地方，下一刻接着飞；身后贴着的营火照样点着（`AbstractArrow.stepMoveAndHit`）
+#[test]
+fn 末影人身后的营火() {
+    let mut p = Play::new();
+    let back = COW.floor().as_ivec3() + IVec3::new(0, 1, 1);
+    let campfire = reg().with(reg().default_of("campfire").unwrap(), "lit", "false");
+    p.w.apply(&[(back.to_array(), campfire), ((back - IVec3::Y).to_array(), world::STONE)]);
+    bow(&mut p, &[("flame", 1)], 1);
+    let id = p.mob(kind("enderman"), COW);
+    shoot(&mut p, FULL, 2.0);
+    let lit = |p: &Play| reg().is(p.w.block(back.x, back.y, back.z), "lit", "true");
+    for _ in 0..10 {
+        let m = p.g.mobs.get_mut(id).unwrap();
+        if m.fire > 0 {
+            break;
+        }
+        (m.pos, m.vel) = (COW, DVec3::ZERO);
+        p.tick();
+    }
+    assert!(p.g.mobs.get(id).unwrap().fire > 0, "前提：碰着了");
+    let s = arrows(&p)[0];
+    let a = s.arrow.unwrap();
+    assert!(!a.in_ground && a.crit && s.vel.z > 2.0 && !lit(&p), "还没碰到营火：{} {}", s.pos, s.vel);
+    // 它没躲开的话会再挨一次，挪走
+    p.g.mobs.get_mut(id).unwrap().pos = COW + DVec3::X * 20.0;
+    for _ in 0..3 {
+        p.tick();
+    }
+    assert!(lit(&p));
+}
+
+// 以前就有（`7a5ee7359`）：牛贴着墙站，满弓的暴击照算（`AbstractArrow.onHitBlock` 才去掉 `isCritArrow`）。
+// 速度约 3、基础 2 是 6 点，暴击再加 0 到 4 点：30 箭都不超过 6 的机会是 0.2^30
+#[test]
+fn 墙前面的牛也挨暴击() {
+    let mut p = Play::new();
+    let c = COW.floor().as_ivec3();
+    let wall: Vec<_> = (-1..=1).flat_map(|x| (0..3).map(move |y| ([c.x + x, c.y + y, c.z + 1], world::STONE))).collect();
+    p.w.apply(&wall);
+    let mut most = 0.0f32;
+    for _ in 0..30 {
+        bow(&mut p, NONE, 1);
+        let id = cow(&mut p);
+        shoot(&mut p, FULL, DOWN);
+        hit(&mut p, id);
+        most = most.max(p.lost(id));
+    }
+    assert!(most > 6.0, "最多一箭 {most}");
+}
+
 // `TntBlock`、`CampfireBlock`、`AbstractCandleBlock` 的 `onProjectileHit`：着火的箭点着它们，没着火的不点
 #[test]
 fn 火矢点着方块() {
@@ -298,6 +350,18 @@ fn 箭触发荆棘() {
         } else {
             assert_eq!(wear, 0);
         }
+    }
+    // 射箭的还在受伤冷却里：不掉血，也不推（`LivingEntity.hurtServer` 先看冷却）
+    for _ in 0..40 {
+        bow(&mut p, NONE, 1);
+        let id = cow(&mut p);
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest);
+        shoot(&mut p, FULL, DOWN);
+        let me = &mut p.g.player;
+        (me.vitals.health, me.vitals.cooldown, me.vitals.last_hurt, me.knock) = (20.0, 20, 10.0, DVec3::ZERO);
+        hit(&mut p, id);
+        assert!(p.g.player.vitals.cooldown > 10, "前提：还在冷却里");
+        assert_eq!((p.g.player.vitals.health, p.g.player.knock), (20.0, DVec3::ZERO));
     }
     // 0.55^40 不到 1e-10；40 次都反是 0.45^40
     assert!((1..40).contains(&back), "40 箭反了 {back} 次");

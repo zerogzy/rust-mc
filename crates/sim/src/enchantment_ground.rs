@@ -53,6 +53,11 @@ impl Ground {
         self.on.is_empty() && self.gear.iter().all(Option::is_none)
     }
 
+    /// 没有装备的也记着在哪，后来穿上时才不多算。
+    pub fn stay(&mut self, pos: DVec3, on_ground: bool) {
+        (self.at, self.on_ground) = (Some(pos.floor().as_ivec3()), on_ground);
+    }
+
     /// 走一刻。`gear` 是六个装备格，`list` 是它们上面起作用的附魔；`alive` = 活着。
     pub fn step(&mut self, gear: &[Slot; 6], list: &[Held], alive: bool, pos: DVec3, on_ground: bool, this: Being, random: Random) -> Vec<Did> {
         let changed: [bool; 6] = std::array::from_fn(|k| gear[k] != self.gear[k]);
@@ -62,10 +67,11 @@ impl Ground {
         if !alive {
             return out;
         }
-        // 走到另一格算一次，落地再算一次
-        let at = pos.floor().as_ivec3();
-        let runs = (self.at != Some(at)) as usize + (on_ground && !self.on_ground) as usize;
-        (self.at, self.on_ground) = (Some(at), on_ground);
+        // 走到另一格算一次，落地再算一次；刚来的站在地上不算落地（`checkFallDamage` 要 `fallDistance > 0`）
+        let moved = self.at != Some(pos.floor().as_ivec3());
+        let landed = self.at.is_some() && on_ground && !self.on_ground;
+        let runs = moved as usize + landed as usize;
+        self.stay(pos, on_ground);
         if list.iter().all(|h| h.enchantment.works.location_changed.is_empty() && h.enchantment.works.tick.is_empty()) {
             return out;
         }

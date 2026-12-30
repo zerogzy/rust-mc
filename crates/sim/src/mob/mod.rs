@@ -1215,7 +1215,10 @@ impl Mobs {
 
     /// 装备上踩方块、每刻的附魔（[`crate::enchantment_ground`]）。
     fn ground_part(&mut self, w: &Land<impl View>, m: &mut Mob) {
-        let Some(e) = m.ext.as_mut().filter(|e| e.gear.iter().any(Option::is_some) || !e.ground.idle()) else { return };
+        let Some(e) = m.ext.as_mut() else { return };
+        if e.ground.idle() && e.gear.iter().all(Option::is_none) {
+            return e.ground.stay(m.pos, m.on_ground);
+        }
         let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
         let gear = e.gear;
         let mut this = Being::mob(m);

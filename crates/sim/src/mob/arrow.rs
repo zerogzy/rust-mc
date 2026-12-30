@@ -263,6 +263,7 @@ impl Mobs {
             return a.life >= LIFE;
         }
         let vel = s.impact(w);
+        let flying = a;
         let hit_wall = s.fly_arrow(&mut a, w, &self.border);
         if !a.left_owner {
             let owner = if is_player(a.owner) { self.player(a.owner).map(|p| p.bbox) } else { self.get(a.owner).filter(|m| m.alive()).map(Mob::bbox) };
@@ -279,6 +280,8 @@ impl Mobs {
             }
         }
         if let Some((at, struck)) = target {
+            // 先碰着的是它，后面那堵墙这一刻还没碰到：暴击、扎着的方块都不算数
+            (a.in_ground, a.crit, a.shake, a.state) = (false, flying.crit, flying.shake, flying.state);
             let shot_by_player = is_player(a.owner);
             let cause = if shot_by_player { Cause::PlayerArrow } else { Cause::Arrow(s.kind) };
             let held = self.bow(a.weapon);
@@ -303,8 +306,10 @@ impl Mobs {
                     }
                     let hurt = self.hurt_from(w.0, j, damage as f32, cause, by, Some(from), 0.4);
                     if !hurt {
-                        // 末影人这种：不弹开，火也留着，箭接着飞
+                        // 末影人这种：不弹开，火也留着，箭下一刻从碰着的地方接着飞
                         if types::get(self.list[j].kind).is_some_and(|t| t.builder.class.shrugs_off_arrows) {
+                            let drag = if in_water(w, s.old) { 0.6 } else { 0.99 };
+                            (s.pos, s.vel) = (at, vel * drag - DVec3::Y * GRAVITY);
                             s.arrow = Some(a);
                             return false;
                         }
@@ -339,7 +344,6 @@ impl Mobs {
                 return true;
             }
             // 打不伤的弹开（`ProjectileDeflection.REVERSE`，再乘 0.2）
-            a.in_ground = false;
             (s.pos, s.vel) = (at, vel * -0.1);
             if s.vel.length_squared() < 1.0e-7 {
                 if a.pickup == Pickup::Allowed
@@ -354,7 +358,8 @@ impl Mobs {
             self.arrow_sound(s.pos);
             // TntBlock、CampfireBlock、AbstractCandleBlock 的 onProjectileHit：带着火的点着它们；生物射的 TNT 和营火要看 mob_griefing
             if a.fire > 0 {
-                let may = is_player(a.owner) || self.world.griefing;
+                // 射它的已经不在了也行（`Projectile.mayInteract`）
+                let may = is_player(a.owner) || self.world.griefing || self.get(a.owner).is_none();
                 let c = (s.pos + DVec3::from_array(vel.to_array().map(|x| if x == 0.0 { 0.0 } else { x.signum() })) * 0.055).floor().as_ivec3();
                 self.out.edits.push(Box::new(move |e| {
                     let id = e.get(c);
