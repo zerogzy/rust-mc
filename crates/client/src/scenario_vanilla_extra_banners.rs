@@ -10,7 +10,7 @@ use sim::level::BlockEntity;
 use sim::mob::Kind;
 use vanilla_extra::banner::{Banner, COLORS, Layer, layers, ominous_banner, set_layers};
 use world::blocks::reg;
-use world::visual::{Choice, Look, Visuals, visuals};
+use world::visual::{Choice, Entry, Look, NONE, Quad, Visuals, visuals};
 use world::{AIR, BlockId};
 
 use crate::options::Act;
@@ -235,11 +235,14 @@ fn drawn(v: &Visuals, states: &[BlockId]) -> usize {
     states.iter().filter(|&&s| !matches!(v.look(s), Look::None)).count()
 }
 
-/// 不读 jar 的外观：给旗帜配一个假的整格模型，再照启动时的次序换上。返回旗帜的状态。
+/// 不读 jar 的外观：给旗帜配一个只有一个四边形的假模型，再照启动时的次序换上。返回旗帜的状态。
 fn install_fake_looks() -> Vec<BlockId> {
     let mut v = world::visual::fallback();
     let states = banner_states();
-    v.looks.push(Look::Cube(Choice { total: 1, list: vec![(1, [0; 6])] }));
+    let pos = [[0.0, 0.0, 0.5], [1.0, 0.0, 0.5], [1.0, 1.0, 0.5], [0.0, 1.0, 0.5]];
+    v.quads.push(Quad { pos, uv: [[0.0; 2]; 4], layer: 0, flags: 0, tint: 0xFFFFFF, pad: 0 });
+    v.models.push(vec![Entry { quad: v.quads.len() as u32 - 1, bucket: NONE, cull: NONE, translucent: false }]);
+    v.looks.push(Look::Parts { multi: false, parts: vec![Choice { total: 1, list: vec![(1, v.models.len() as u32 - 1)] }] });
     for &s in &states {
         v.of_state[s as usize] = v.looks.len() as u32 - 1;
     }
@@ -280,6 +283,18 @@ fn modded_banner_is_not_in_the_chunk_mesh() {
     installed(here!("modded_banner_is_not_in_the_chunk_mesh"), || {
         let states = install_fake_looks();
         assert_eq!(drawn(visuals(), &states), 0, "装了模组，一个状态都不画模型");
+    });
+}
+
+// 装了模组，单独画一个旗帜方块（展示实体 `block_display`）时还画烘好的模型
+#[test]
+fn modded_banner_drawn_on_its_own_keeps_its_model() {
+    installed(here!("modded_banner_drawn_on_its_own_keeps_its_model"), || {
+        for id in install_fake_looks() {
+            let mut out = crate::blockitem::Verts::default();
+            crate::live::block_with(&mut out, id, IVec3::ZERO, glam::Mat4::IDENTITY, [1.0; 2], 0.0, |_| None);
+            assert_eq!(out.solid.len(), 6, "{}：一个四边形是两个三角形", reg().block(id).name);
+        }
     });
 }
 
