@@ -173,6 +173,6 @@
 
 | 意见 | 怎么办 |
 |---|---|
-| 模板里引擎不认的键（`HandItems`、猫的 `variant`）都留在命令那边：`/data get` 查到假的样子，每只多占一份存档，每刻的清理也不能提前走 | 采纳：只留 `CustomName`、`Invulnerable`；测试 `template_others` |
+| 模板里引擎不认的键（`HandItems`、猫的 `variant`）都留在命令那边：`/data get` 查到假的样子，每只多占一份存档，每刻的清理也不能提前走 | 采纳：只留 `CustomName`、`Invulnerable`，复查时补上 `/loot … kill` 会读的 `DeathLootTable`；测试 `template_others` |
 | 僵尸村民的衣服、羊的颜色没有测试；专用服务器那条用的是空的 NBT | 采纳：`template_others`，`结构带的生物由服务端放` 换成带年龄和血的 |
 | `/place template` 的猫不照模板的花色 | 记在 debt.md，以前就这样 |

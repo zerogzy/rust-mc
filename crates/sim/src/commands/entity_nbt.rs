@@ -614,7 +614,7 @@ impl Commands {
         // 不然 `/data get` 看到的不是真的，每只还要占一份存档。只留引擎会读的
         let me = EntityId::Mob(id);
         if let Some(rest) = self.extra.get_mut(&me) {
-            rest.retain(|k, _| ["CustomName", "Invulnerable"].contains(&k.as_str()));
+            rest.retain(|k, _| ["CustomName", "DeathLootTable", "Invulnerable"].contains(&k.as_str()));
             if rest.is_empty() {
                 self.extra.remove(&me);
             }
