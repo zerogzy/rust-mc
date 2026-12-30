@@ -221,7 +221,7 @@ fn burning_arrow_is_seen() {
     let mut server = dir.start();
     let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
     r.settle(&mut server);
-    let arrow = world::blocks::reg().item("minecraft:arrow").expect("有箭");
+    let arrow = world::blocks::reg().item("arrow").expect("有箭");
     let shot = person(&mut server, |g| g.mobs.shoot_arrow_by_player(g.id, &g.player, arrow, 0.5, 1.0, false, sim::mob::Pickup::Disallowed));
     assert!(shot.is_some(), "前提：射出去了");
     let set = |server: &mut DedicatedServer, fire: i16| {
