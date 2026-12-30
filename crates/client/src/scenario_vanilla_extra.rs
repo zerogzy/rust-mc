@@ -891,6 +891,135 @@ fn others_see_effect_particles() {
     });
 }
 
+// tipped-arrows / 药箭的粒子 / 别人看得到、药没了、普通的箭
+#[test]
+fn others_see_a_tipped_arrow() {
+    use crate::options::Act;
+    use crate::scenario_player_attachments::Party;
+    const BOTH: [&str; 2] = ["Alice", "Bob"];
+    /// `MobEffects.POISON` 的颜色，不透明。
+    const POISON: i32 = 0xFF87_A363_u32 as i32;
+    /// `custom_color` 没写最高 8 位的红色。
+    const CLEAR_RED: i32 = 0xFF_0000;
+
+    /// 返回每个人那边：箭（位置、颜色、扎着没有），这一刻刚冒的 `entity_effect`（位置、颜色）。
+    /// 刚冒的是 `born` 刻大的，见下面怎么定的。
+    type Seen = (Option<(DVec3, i32, bool)>, Vec<(DVec3, [f32; 3])>);
+    fn look(p: &mut Party, who: &str, born: i32) -> Seen {
+        let r = p.client(who);
+        let shot = r.c.replica.entities.shots().iter().find_map(|s| s.arrow.map(|a| (s.pos, a.color, a.in_ground)));
+        let fresh = r.fx.world.fx.iter().filter(|(id, x)| id.as_str() == "minecraft:entity_effect" && x.age == born).map(|(_, x)| (x.pos, x.color)).collect();
+        (shot, fresh)
+    }
+
+    installed(here!("others_see_a_tipped_arrow"), || {
+        assert_eq!(crate::drawopts::particles(), 0, "前提：粒子全部放");
+        let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
+        let mut p = Party::new(&[m]);
+        p.server.execute_console("gamerule spawn_mobs false");
+        p.server.game_mut().mobs.list.clear();
+        for (who, x) in BOTH.into_iter().zip([0, 4]) {
+            p.enter(who, x);
+        }
+        let mut clear = filled("tipped_arrow", "poison");
+        let red = sim::alchemy::PotionContents { custom_color: Some(CLEAR_RED as u32), ..sim::alchemy::PotionContents::of(&clear).expect("有药水").clone() };
+        red.put(&mut clear);
+        // (哪一支, 箭上的颜色, 粒子的颜色, 飞着扎着冒不冒)。没写最高 8 位的，原版的粒子是全透明的（`ColorParticleOption.getAlpha`），
+        // 当成不冒；失效那一下的 20 个是不透明的（`create(type, r, g, b)`）
+        let table = [(sim::item::Stack::named("arrow", 1).expect("有箭"), -1, [0; 3], false), (filled("tipped_arrow", "poison"), POISON, [0x87, 0xA3, 0x63], true), (clear, CLEAR_RED, [0xFF, 0, 0], false)];
+        for (ammo, color, rgb, steady) in table {
+            let tipped = ammo.name() == "tipped_arrow";
+            p.there("Alice", |g| {
+                g.mobs.shots.clear();
+                g.inv.items = [None; 36];
+                (g.inv.items[0], g.inv.items[9], g.inv.selected) = (sim::item::Stack::named("bow", 1), Some(ammo), 0);
+            });
+            p.wait("Alice 手里有弓、包里有箭，上一支没了", |p| {
+                let inv = &p.client("Alice").c.game.inv;
+                let ready = inv.selected_stack().is_some_and(|s| s.name() == "bow") && inv.items[9] == Some(ammo);
+                // 上一支冒的粒子也散完了
+                let quiet = |r: &crate::scenario_remote_world::Remote| r.c.replica.entities.shots().is_empty() && !r.fx.world.fx.iter().any(|(id, _)| id.as_str() == "minecraft:entity_effect");
+                ready && BOTH.iter().all(|who| quiet(p.client(who)))
+            });
+            // 真的按住右键再松开，朝南，稍微往上，别飞出看得见粒子的 32 格
+            let me = p.client("Alice");
+            (me.c.game.player.y_rot, me.c.game.player.x_rot) = (0.0, -10.0);
+            me.c.act(Act::Use, true);
+            p.run(10);
+            p.client("Alice").c.act(Act::Use, false);
+
+            let rgb = rgb.map(|c| c as f32 / 255.0);
+            // 刚冒的粒子是几刻大：第一次看见粒子时最小的那个
+            let mut born = [None::<i32>; 2];
+            // 飞着的时候看了几刻；看见落地的那一刻冒了几个；那以后每刻冒几个
+            let (mut flew, mut landing, mut ground) = ([0; 2], [None::<usize>; 2], [Vec::<usize>::new(), Vec::new()]);
+            let mut last = [None::<(DVec3, i32, bool)>; 2];
+            for t in 0.. {
+                assert!(t < 900, "太久了：{last:?}");
+                p.run(1);
+                for (i, who) in BOTH.into_iter().enumerate() {
+                    let youngest = p.client(who).fx.world.fx.iter().filter(|(id, _)| id.as_str() == "minecraft:entity_effect").map(|(_, x)| x.age).min();
+                    if !tipped {
+                        assert_eq!(youngest, None, "{who}：普通的箭不冒");
+                    }
+                    born[i] = born[i].or(youngest);
+                    let (shot, fresh) = look(&mut p, who, born[i].unwrap_or(0));
+                    let Some((pos, c, stuck)) = shot else {
+                        assert_eq!(last[i], None, "{who}：箭一直在");
+                        continue;
+                    };
+                    for (at, c) in &fresh {
+                        assert!(at.distance(pos) < 2.0, "{who}：冒在箭旁边，箭在 {pos}，粒子在 {at}");
+                        assert!(c.iter().zip(rgb).all(|(a, b)| (a - b).abs() < 1e-3), "{who}：颜色 {c:?}");
+                    }
+                    match last[i] {
+                        // 连着两刻都在飞，上一刻就收到了颜色（一直收不到的话下面 `flew` 不够）
+                        Some((_, was, false)) if !stuck && was == color => {
+                            assert_eq!(c, color, "{who}：箭上的颜色");
+                            assert_eq!(fresh.len(), if steady { 2 } else { 0 }, "{who}：飞的时候每刻两个");
+                            flew[i] += 1;
+                        }
+                        Some((_, _, false)) if stuck => landing[i] = Some(fresh.len()),
+                        Some((_, _, true)) => ground[i].push(fresh.len()),
+                        _ => {}
+                    }
+                    last[i] = Some((pos, c, stuck));
+                }
+                // 普通的看它扎 30 刻，药箭看到失效以后再过 60 刻
+                let enough = if tipped { 60 } else { 30 };
+                let done = |g: &Vec<usize>| if tipped { g.iter().rposition(|&n| n > 0).is_some_and(|k| g[k] == 20 && g.len() - k > enough) } else { g.len() > enough };
+                if ground.iter().all(done) {
+                    break;
+                }
+            }
+            for (i, who) in BOTH.into_iter().enumerate() {
+                assert!(flew[i] >= 5, "{who}：前提：看它飞了 {} 刻", flew[i]);
+                if !tipped {
+                    continue;
+                }
+                let g = &ground[i];
+                assert_eq!(g.iter().filter(|&&n| n == 20).count(), 1, "{who}：失效时一次冒 20 个：{g:?}");
+                let gone = g.iter().position(|&n| n == 20).unwrap();
+                let puffs: Vec<usize> = (0..gone).filter(|&k| g[k] > 0).collect();
+                if steady {
+                    assert!(puffs.iter().all(|&k| g[k] == 1) && puffs.windows(2).all(|w| w[1] - w[0] == 5), "{who}：扎着时每 5 刻一个：{g:?}");
+                    assert!(puffs.len() >= 110, "{who}：扎了大约 600 刻，冒了 {} 次", puffs.len());
+                    // 头一个在落地那一刻（`inGroundTime` 是 0）。冒完粒子才收到落地的话，那一刻还照飞着的冒了 2 个，头一个在下一刻
+                    let first = match landing[i] {
+                        Some(1) => 4,
+                        Some(2) => 0,
+                        n => panic!("{who}：落地那一刻冒了 {n:?} 个"),
+                    };
+                    assert_eq!(puffs[0], first, "{who}：落地冒了 {:?} 个，之后 {g:?}", landing[i]);
+                } else {
+                    assert_eq!((landing[i], puffs.len()), (Some(0), 0), "{who}：失效以前不冒：{g:?}");
+                }
+                assert_eq!(last[i].map(|l| l.1), Some(-1), "{who}：颜色没了");
+            }
+        }
+    });
+}
+
 // thrown-potions / 碎裂看得见听得见 / 另一个客户端看见（粒子；测试里没有声音设备，声音看下一个测试收到的事件）
 #[test]
 fn others_see_a_splash_potion_break() {

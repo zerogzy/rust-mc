@@ -724,6 +724,16 @@ impl World {
         }
     }
 
+    /// 药箭冒 `n` 个粒子，散在它半格见方的盒子里（`Arrow.makeParticle`）。
+    pub fn arrow_puff(&mut self, at: DVec3, color: u32, n: u32, eye: DVec3) {
+        let id = Identifier::parse("minecraft:entity_effect").expect("原版的名字");
+        for _ in 0..n {
+            let r = &mut self.rng;
+            let off = DVec3::new((r.d() - 0.5) * 0.5, r.d() * 0.5, (r.d() - 0.5) * 0.5);
+            self.fx.add(id, Some(color & 0xFF_FFFF), at + off, DVec3::ZERO, eye);
+        }
+    }
+
     /// 扔出去的东西在水里，每刻拖 4 个气泡（`ThrowableProjectile.applyInertia`）。
     pub fn thrown_bubbles(&mut self, t: &sim::thrown::Thrown, eye: DVec3) {
         let id = Identifier::parse("minecraft:bubble").expect("原版的名字");

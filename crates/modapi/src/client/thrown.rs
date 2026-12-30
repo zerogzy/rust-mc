@@ -12,6 +12,8 @@ pub struct ThrownRenderCtx {
     pub pose: Mat4,
     /// 俯仰、朝向（度，照 `xRot`、`yRot`）；没有朝向的是 0。
     pub rot: [f32; 2],
+    /// 箭上药水的颜色（`Arrow.getColor`），没有是 −1。
+    pub color: i32,
     pub light: Light,
 }
 

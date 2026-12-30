@@ -34,5 +34,10 @@ pub fn draw(g: &mut dyn WorldGraphics, tex: WorldTexture, pose: Mat4, [x_rot, y_
 
 pub fn register(r: &mut Registrar) {
     let tex = r.register_world_texture("entity/projectiles/arrow");
-    r.register_thrown_item_renderer(crate::items::ARROW, move |g, c| draw(g, tex, c.pose, c.rot, c.light));
+    let tipped = r.register_world_texture("entity/projectiles/arrow_tipped");
+    // `TippableArrowRenderer`：颜色当有符号数比。算出来的颜色最高 8 位是满的，是负数，所以药箭射出去也是普通箭的样子；
+    // 只有 `custom_color` 没写最高 8 位的才用另一张
+    for item in [crate::items::ARROW, "minecraft:tipped_arrow"] {
+        r.register_thrown_item_renderer(item, move |g, c| draw(g, if c.color > 0 { tipped } else { tex }, c.pose, c.rot, c.light));
+    }
 }

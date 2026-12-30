@@ -259,6 +259,8 @@ pub struct Entities {
     mobs: List<Mob, Items>,
     drops: List<ItemEntity, DropState>,
     shots: List<Shot, Glide>,
+    /// 刚失效的药箭：在哪、什么颜色，等着冒粒子。
+    spent: Vec<(DVec3, u32)>,
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
@@ -284,6 +286,20 @@ impl Entities {
 
     pub fn drops(&self) -> &[ItemEntity] {
         &self.drops.of
+    }
+
+    /// 药箭这一刻冒的（`Arrow.tick`、`handleEntityEvent`）：在哪、什么颜色、几个。
+    pub fn arrow_puffs(&mut self, mut f: impl FnMut(DVec3, u32, u32)) {
+        self.spent.drain(..).for_each(|(p, c)| f(p, c, 20));
+        for s in &mut self.shots.of {
+            let Some(a) = s.arrow.as_mut().filter(|a| a.color != -1) else { continue };
+            let n = if a.in_ground { (a.ground % 5 == 0) as u32 } else { 2 };
+            a.ground = if a.in_ground { a.ground.wrapping_add(1) } else { 0 };
+            // `custom_color` 没写最高 8 位的，粒子是全透明的
+            if n > 0 && a.color as u32 >> 24 != 0 {
+                f(s.pos, a.color as u32, n);
+            }
+        }
     }
 
     pub fn shots(&self) -> &[Shot] {
@@ -557,6 +573,17 @@ impl Entities {
                     let on = item::read_int(v)? != 0;
                     if let Some(a) = self.shots.of[i].arrow.as_mut() {
                         a.fire = on as i16;
+                    }
+                    return Ok(());
+                }
+                if v.id == item::SHOT_COLOR {
+                    let (color, pos) = (item::read_int(v)? as i32, self.shots.of[i].pos);
+                    if let Some(a) = self.shots.of[i].arrow.as_mut() {
+                        // 颜色没了 = 扎得太久药失效了（`Arrow.handleEntityEvent` 的 0）
+                        if a.color != -1 && color == -1 {
+                            self.spent.push((pos, a.color as u32));
+                        }
+                        a.color = color;
                     }
                     return Ok(());
                 }
