@@ -1,6 +1,6 @@
 //! 物品修饰器，照原版 26.3 `world/level/storage/loot/functions`。
 //!
-//! 原版里没有内容的那几样照原版注册表里没有时的样子（design.md D6）：藏宝图不变，乐器、药水按写的 id 记到组件里。
+//! 原版里没有内容的那几样照原版注册表里没有时的样子（design.md D6）：乐器、药水按写的 id 记到组件里。
 
 use super::cond::Who;
 use super::entry::split;
@@ -602,8 +602,7 @@ impl P<'_> {
             })
         };
         Ok(match kind {
-            // 地图和要找的结构引擎都没有
-            "exploration_map" => Arc::new(|_, i| i),
+            "exploration_map" => super::explore::read(c)?,
             "set_stew_effect" => {
                 let one = |t: &Tag| {
                     let c = map(t)?;
