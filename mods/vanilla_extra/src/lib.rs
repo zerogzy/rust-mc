@@ -38,6 +38,7 @@ pub const ID: &str = "vanilla_extra";
 
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
+        r.vanilla_enchantments();
         let bow = items::register(r);
         armor::register(r);
         let banners = banner::register(r);

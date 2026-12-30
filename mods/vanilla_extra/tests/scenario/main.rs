@@ -8,6 +8,8 @@ mod banner_look;
 mod banner_maps;
 mod banners;
 mod banners_jar;
+mod enchantments;
+mod enchantments_jar;
 mod enderman;
 mod magma_cube;
 mod player_bow;

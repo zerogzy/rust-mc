@@ -354,7 +354,7 @@ impl P<'_> {
             "set_enchantments" => {
                 let one = |(k, t): (&String, &Tag)| {
                     let id = crate::commands::full_id(k);
-                    if !components::is_enchantment(&id) {
+                    if !self.book.knows_enchantment(&id) {
                         return Err(format!("Failed to get element {id}"));
                     }
                     Ok((id, self.int(t)?))
@@ -387,7 +387,7 @@ impl P<'_> {
                         return unknown("data_component_type", &id);
                     }
                     if !k.starts_with('!') {
-                        components::check(&id, t.clone())?;
+                        self.book.check(&id, t.clone())?;
                     }
                 }
                 let patch = item_nbt::patch(c);

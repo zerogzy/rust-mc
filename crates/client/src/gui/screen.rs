@@ -120,11 +120,19 @@ impl Tab {
         }
     }
     /// 创造模式物品栏里摆的：工程师蓝图按类别各一张（EngineersBlueprintItem.fillCreativeTab，没类别的不摆）。
-    fn stacks(self) -> Vec<Stack> {
+    /// 附魔书：材料页每种附魔一本最高级的，搜索页每一级一本（`CreativeModeTabs.generateEnchantmentBookTypes…`）。
+    fn stacks(self, enchantments: &sim::enchantment::Enchantments) -> Vec<Stack> {
+        let book = reg().item(sim::enchantment::ENCHANTED_BOOK);
+        let books = |e: &Arc<sim::enchantment::Enchantment>| {
+            let lowest = if self == Tab::Search { 1 } else { e.max_level };
+            (lowest..=e.max_level).filter_map(|l| sim::enchantment::create_book(&e.id, l)).collect::<Vec<_>>()
+        };
         self.items()
             .into_iter()
             .flat_map(|id| {
-                if sim::item::name(id) == "blueprint" {
+                if Some(id) == book {
+                    enchantments.iter().flat_map(books).collect()
+                } else if sim::item::name(id) == "blueprint" {
                     sim::tech::workbench::categories().into_iter().filter_map(sim::tech::workbench::blueprint).collect()
                 } else {
                     vec![Stack::new(id, 1)]
@@ -169,6 +177,8 @@ pub struct Screen {
     /// 现在这一页显示的物品，和它是按哪一页、哪个搜索词算的。
     grid: Vec<Stack>,
     grid_for: Option<(Tab, String)>,
+    /// 算这一页时登记了的附魔。
+    grid_enchantments: Arc<sim::enchantment::Enchantments>,
     quick: Option<Quick>,
     skip_release: bool,
     last_click: Option<(Instant, Option<usize>, u8)>,
@@ -229,6 +239,7 @@ impl Screen {
             search: String::new(),
             grid: Vec::new(),
             grid_for: None,
+            grid_enchantments: Default::default(),
             quick: None,
             skip_release: false,
             last_click: None,
@@ -721,16 +732,20 @@ impl Screen {
 
     /// 换了页、改了搜索词：重算显示哪些。搜索词对名字和英文编号都有效。
     fn refresh_grid(&mut self, gui: &Gui) {
-        if self.grid_for.as_ref().is_some_and(|(t, q)| *t == self.tab && *q == self.search) {
+        let same = Arc::ptr_eq(&self.grid_enchantments, &gui.enchantments);
+        if same && self.grid_for.as_ref().is_some_and(|(t, q)| *t == self.tab && *q == self.search) {
             return;
         }
         if self.grid_for.is_some() {
             self.scroll = 0.0;
         }
-        self.grid = self.tab.stacks();
+        self.grid_enchantments = gui.enchantments.clone();
+        self.grid = self.tab.stacks(&gui.enchantments);
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
-            self.grid.retain(|&Stack { id, .. }| gui.item_name(id).to_lowercase().contains(&q) || reg().item_of(id).is_some_and(|i| i.name.contains(&q)));
+            // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`），带组件的（附魔书）在这里也看后面几行
+            let lines = |s: &Stack| s.comps != 0 && stack_lines(gui, s).iter().skip(1).any(|l| l.0.to_lowercase().contains(&q));
+            self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
     }
@@ -1721,7 +1736,7 @@ fn armor_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
     let own = sim::components::name(s, &words);
-    let color = own.as_ref().and_then(|n| n.1).map_or_else(|| world::reg().item_of(s.id).map_or(0xFFFF_FFFF, |i| i.rarity.color()), |c| 0xFF00_0000 | c);
+    let color = gui.name_color(s);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
     let mut lines = vec![(if s.title != 0 { format!("§o{name}") } else { name }, color)];
     // SurveyResultItem.getName：金色
@@ -1756,6 +1771,11 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         // 一条翻译里换行的拆成几行，斜体接着用
         let style = if text.starts_with("§o") { "§o" } else { "" };
         lines.extend(text[style.len()..].split('\n').map(|t| (format!("{style}{t}"), l.color)));
+    }
+    for t in sim::enchantment::tooltip(s, &gui.enchantments) {
+        let (text, color) = crate::component::shown(t, &words);
+        // 整行斜的，画的地方只认开头的 §o
+        lines.push((text.strip_prefix("§r").unwrap_or(&text).to_string(), color));
     }
     for (text, color, italic) in sim::components::tooltip(s, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
@@ -2053,7 +2073,7 @@ fn colored(s: &str, base: u32) -> Vec<(&str, u32)> {
             Some('r') => (base, 1),
             Some(c) if c.is_ascii_hexdigit() => (0xFF00_0000 | RGB[c.to_digit(16).unwrap_or(15) as usize], 1),
             // 粗体、删除线这些样式：颜色不变（删除线由画的地方处理）
-            Some('k' | 'l' | 'm' | 'n') => (color, 1),
+            Some('k' | 'l' | 'm' | 'n' | 'o') => (color, 1),
             _ => break,
         };
         if i > 0 {
@@ -2092,6 +2112,9 @@ fn burst_lines(gui: &Gui, b: &sim::item::Burst, out: &mut Vec<(String, u32)>) {
         }
     }
 }
+
+#[cfg(test)]
+mod scenario_enchantments;
 
 #[cfg(test)]
 mod tests {
