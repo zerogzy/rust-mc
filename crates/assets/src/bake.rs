@@ -1729,10 +1729,10 @@ mod tests {
         assert_eq!(texture_fits(&img(16, 32), &j(serde_json::json!({ "width": 16 }))), Ok(Some((16, 32))));
     }
 
-    /// 需要本机有原版 jar；没有就跳过。
+    /// 要读官方 jar，找不到就失败。
     #[test]
     fn bake_everything() {
-        let Some(p) = crate::find_jar(None) else { return };
+        let p = crate::find_jar(None).expect("找不到官方 26.3 客户端 jar，这个测试必须有它");
         let r = reg();
         let jar = Jar::open(&p).unwrap();
         let t = std::time::Instant::now();

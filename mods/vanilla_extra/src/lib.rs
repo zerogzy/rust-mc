@@ -24,6 +24,7 @@ pub mod skeletons;
 pub mod slime;
 pub mod spider;
 pub mod squid;
+pub mod workstations;
 pub mod zombie;
 pub mod zombie_villager;
 
@@ -39,6 +40,7 @@ pub fn init(r: &mut Registrar) {
         r.vanilla_enchantments();
         let bow = items::register(r);
         armor::register(r);
+        workstations::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
             polar_bear: polar_bear::register(r),

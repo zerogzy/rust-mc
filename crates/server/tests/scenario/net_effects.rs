@@ -335,7 +335,9 @@ fn 停声音() {
 fn 开箱子和敲钟() {
     let mut a = Single::new();
     let (box_at, bell_at) = (IVec3::new(0, 64, 2), IVec3::new(-2, 64, 0));
-    let (chest, _) = (a.set(box_at, "chest"), a.set(bell_at, "bell"));
+    let (chest, bell) = (a.set(box_at, "chest"), a.set(bell_at, "bell"));
+    // 立着的钟只有朝向那条轴的两面敲得响（26.3 BellBlock.isProperHit），从东面敲要朝东
+    a.w.apply(&[(bell_at.to_array(), reg().with(bell, "facing", "east"))]);
     a.g.open_menu(Menu::Chest(box_at, None), chest, &mut a.w);
     let hit = BlockHit { pos: bell_at, normal: IVec3::X, point: bell_at.as_dvec3() + DVec3::new(0.75, 0.5, 0.5), inside: false };
     a.g.act(Action::UseItemOn { hit }, &mut a.w);
