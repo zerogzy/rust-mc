@@ -111,7 +111,8 @@ fn mobs() {
         let mut g = game(&s);
         let kind = Kind::named(name).expect("种类");
         for i in 0..N {
-            g.mobs.spawn(kind, DVec3::new((i % 32) as f64 * 3.0 - 46.5, 64.0, (i / 32) as f64 * 3.0 - 46.5), false, true);
+            // 都在 64 格以内：离得更远的会冻住，不走
+            g.mobs.spawn(kind, DVec3::new((i % 32) as f64 * 2.5 - 38.75, 64.0, (i / 32) as f64 * 2.5 - 38.75), false, true);
         }
         g.mob_ticks(300);
         let before = jvmbridge::upcalls();
