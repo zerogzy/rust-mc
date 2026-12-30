@@ -12,6 +12,7 @@
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
 //! `walkers`：1000 只猪在麦田里乱走，每刻多久（bridge-hooks）。
+//! `bridged <目录>`、`bridged-walkers <目录>`：同 `none`、`walkers`，装上 `<目录>/mods` 里的 jar，走兼容桥（bridge-hooks）；目录里要有 `java-home.txt`。
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
 //! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
@@ -481,19 +482,26 @@ fn main() {
         HOOKS.set(None).ok();
         return crowd();
     }
-    if case == "walkers" {
+    let walk = case.ends_with("walkers");
+    if let Some(dir) = case.starts_with("bridged").then(|| PathBuf::from(std::env::args().nth(2).expect("bridged 后面要跟目录"))) {
+        let java = modload::Java { java_dir: dir.clone(), ..Default::default() };
+        let h = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[]).expect("装模组");
+        assert!(jvmbridge::started(), "兼容桥没有起来，量的就不是装了 jar 的样子");
+        HOOKS.set(Some(Arc::new(h))).ok();
+    }
+    if walk {
         HOOKS.set(None).ok();
-        println!("== walkers ==\nwalkers  {:>10.0} ns/刻   （1000 只，200 刻，{ROUNDS} 轮中位数）", median(walkers_round));
+        println!("== {case} ==\nwalkers  {:>10.0} ns/刻   （1000 只，200 刻，{ROUNDS} 轮中位数）", median(walkers_round));
         return;
     }
     if case == "monsters" {
         return monsters();
     }
     let rules = match case.as_str() {
-        "none" => None,
+        "none" | "bridged" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / walkers）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / walkers / bridged / bridged-walkers）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();
