@@ -16,7 +16,7 @@ use ::game::menu::{Port, SlotRef};
 use ::game::{Action, Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use modtest::testai;
-use modtest::testbench::{BENCH, MISSING, PAIR_BENCH, SWITCH};
+use modtest::testbench::{BENCH, MISSING, PAIR_BENCH, PLAIN_BENCH, SWITCH};
 use net::Scheme;
 use server::DedicatedServer;
 use sim::commands::Me;
@@ -328,6 +328,7 @@ fn 连点结果格() {
             // 用完了接着点：不把背包里的收上来
             (Menu::Craft(AT), table, st("oak_log", 1), 3, st("oak_planks", 4), None),
             (block(BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 3), st("cobblestone", 7)),
+            (block(PLAIN_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 6), st("cobblestone", 7)),
             (block(PAIR_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 2), st("cobblestone", 9)),
         ];
         for (menu, state, input, clicks, carried, left) in cases {
@@ -344,6 +345,27 @@ fn 连点结果格() {
                 press(&mut sc, &mut gui, &mut g, &mut w, at);
             }
             assert_eq!((g.inv.carried, g.inv.craft[0], g.inv.items[9]), (carried, left, spare), "{menu:?}，原料 {input:?}");
+        }
+    });
+}
+
+/// 整个菜单都不能双击收拢的（`MerchantMenu`）：飞快地点两下背包里的一叠，拿起来又放回去；能的第二下是收拢，还在手上。
+#[test]
+fn 连点背包里的一叠() {
+    with_mods(concat!(module_path!(), "::连点背包里的一叠"), &[&testai::MOD], || {
+        let types = crate::hooks::shared();
+        for (name, held, kept) in [(BENCH, None, st("dirt", 5)), (PLAIN_BENCH, st("dirt", 5), None)] {
+            let menu = Menu::Block(AT, MenuTypes::of(&types).by_name(name).expect("前提：应有菜单类型"), bench());
+            let (mut g, mut w) = authority();
+            g.open_menu(menu, bench(), &mut w);
+            g.inv.items[9] = st("dirt", 5);
+            let mut sc = Screen::try_block(menu, bench(), &g.lv, GUI, &BOOKS).expect("前提：有界面");
+            let mut gui = gui();
+            let at = center(&sc, SlotRef::Inv(9));
+            for _ in 0..2 {
+                press(&mut sc, &mut gui, &mut g, &mut w, at);
+            }
+            assert_eq!((g.inv.carried, g.inv.items[9]), (held, kept), "{name}");
         }
     });
 }
