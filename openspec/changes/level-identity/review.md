@@ -80,3 +80,10 @@
 | 没有玩家的世界里，生物的事件给出的时间、天气是旧的 | 老代码；记进 `debt.md`，`level-set` 做 |
 | 雷达的场景里两处"没有发生"靠固定刻数等 | 不改："没有发生"没有条件可以等；机器太慢时只会漏掉错的实现，不会让对的失败。分世界的那一处另有不看时间的单元测试 |
 | `sophisticatedbackpacks/src/lib.rs` 注释少一个空格 | 采纳 |
+
+## 全量测试
+
+`7095ea257`（合了 main `6a3a7e896`）：
+
+- CI 两个 job 全过（52736461994）。
+- 本机那一半：第一遍只有 `--test integration` 这一步失败，36 条都是 `jar_compat_bridge*`，原因是新 worktree 没有 `run/java-home.txt`，编出来的程序不带兼容桥的 Java 那一半。补上文件、`cargo clean -p jvmbridge` 后用同一条命令重跑这一步，71 条全过；别的步骤第一遍就过了。
