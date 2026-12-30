@@ -247,6 +247,8 @@ impl Level {
             self.edit.store.far_tops(self.far);
         }
         self.game.settle_structure_mobs(self.edit.store.spawned.drain(..));
+        let data = std::mem::take(&mut self.edit.store.block_data);
+        self.game.settle_structure_data(&mut self.edit, data);
         // 刻速改小了，等着的那次也提前（`onTickRateChanged`）
         let interval = autosave_interval(self.game.lv.tick.rate(), self.autosave);
         self.until_save = self.until_save.min(interval).saturating_sub(1);

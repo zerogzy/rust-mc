@@ -1089,6 +1089,9 @@ impl App {
                 None => *game.absent_mobs.entry(m.id).or_default() += 1,
             }
         }
+        // 结构带的方块实体数据（箱子的战利品表这些）
+        let data = std::mem::take(&mut self.streamer.store.block_data);
+        self.camera.game.settle_structure_data(&mut WorldEdit(&mut self.streamer, &self.lod), data);
         if self.far_levels() > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
             for ev in self.lod.events.drain(..) {
