@@ -47,3 +47,15 @@
 - `mcwlights:framed_torch` 点墙放不上：引擎按准确的类名派发放置，不认得 `FaceAttachedHorizontalDirectionalBlock` 的子类，给了默认的「站在地上」，`canSurvive` 说不行。改成灯笼、贴着墙的、`RotatedPillarBlock` 都用桥里原版类自己的 `getStateForPlacement`；测试 `placement_follows_the_vanilla_class`。
 - `NoAI` 的猪碰着带刺铁丝不掉血：26.3 `LivingEntity.aiStep` 查身子里的方块不看有没有 AI。引擎补上，飞的生物也一样；测试 `mobs_that_do_not_walk_are_inside_too`。
 - 铁轨桥底下的草看不见、露出白的：模组用 `ofFullCopy` 又没写 `noOcclusion`，整格的形状把地面的面挡掉了，原版也这样，不改。
+
+## 新加的几个提交，第 3 次（2026-12-30，`f45674581..93e7b66c3`）
+
+一个只读子代理。没有必须改的，下面五条都是可不改的：
+
+| 意见 | 处理 |
+|---|---|
+| `super.finalizeSpawn` 以后 `isBaby()` 还是旧的 | 采纳（不加分支）：native 返回现在是不是小的；`herds_have_babies` 里一起断言 |
+| 没有 `AgeableMobGroupData` | 不改，写进 `debt.md` |
+| `Native.hurtTouching` 的说明过时 | 采纳 |
+| design.md 没写没有 AI 的生物、活板门台阶、放下的那几类 | 采纳 |
+| 规格没提没有 AI 的、飞的生物 | 采纳 |

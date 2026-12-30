@@ -68,6 +68,8 @@
 
 空壳类里 `LanternBlock`、`FaceAttachedHorizontalDirectionalBlock` 有自己的 `canSurvive`，引擎却没有这两个类的行为：模组的子类没重写也要问 Java，不然悬空放得下。Java 另交一位"从引擎没有的原版类继承来的 `canSurvive`"，只有不是引擎类的方块看它。
 
+同样的道理，灯笼、贴着墙的、`RotatedPillarBlock`（连锁链）的子类没重写 `getStateForPlacement` 也用空壳类里照原版写的那份，前两类的 `updateShape`（靠着的没了就掉）也是：引擎按准确的类名派发，不认得它们的子类。
+
 ### D2 只读的回调用只读的上下文
 
 `canSurvive`、`canBeReplaced`、`getSignal`、`getDirectSignal` 里 Java 只能读世界，`setBlock` 返回 false 并写一条警告，和现在的 `updateShape` 一样。`stepOn`、`entityInside`、`animateTick` 引擎没给世界：读这一格得到传进来的状态，读别的格子照现有的规矩报错；这个错按 D3 处理。
@@ -110,7 +112,9 @@
 - `BlockBehaviour::can_be_replaced` 返回 `Option<bool>`：`Some` 说了算，`None` 照原来的规则（原版的重写就是最后的答案）。`kaleidoscope_cookery` 的蒸笼跟着改成 `Some(true)` / `None`，结果不变。
 - `entity_inside::run` 对飞着的玩家也跑，蛛网照旧拖不慢飞着的人（原版 `Player.makeStuckInBlock` 飞着时不做），只有旁观的不跑。`kaleidoscope_grilling` 的回调因此飞着也调，和原来的模组一样。
 - `stepOn` 用 `on_pos(w, 0.2)` 找脚下那一格（原版 `getOnPosLegacy`），和 `fallOn` 一样。
-- 自己写 `travel` 的生物，走完也查按方块登记的那些（原版 `travel` 以后总要查）。
+- 自己写 `travel` 的、没有 AI 的、飞的生物，走完也查按方块登记的那些（原版 `aiStep` 里 `travel` 以后总要查，不看有没有 AI）。
+- `InsideEntity` 能问是不是创造模式飞着，`hurt` 返回伤没伤着；`passablefoliage` 照原件不管创造模式飞着的。
+- 活板门、台阶的 `updateShape` 不再问能不能待着（原版这两类不问；原版自己的本来就一直能待着）。
 - `/summon` 出来的生物，原因是新的 `Why::Command`（原版 `SummonCommand` 给的是 `COMMAND`），`Why::Summoned` 只剩处理器的命令召唤的。
 - 右键生物时实体类回调后面的那一半（喂食、驯服、骑……）挪成一个函数，`Interaction::super_mob_interact` 能调它、拿到结果：原版的喂食就在 `Animal.mobInteract` 里，模组调 `super.mobInteract` 要当场喂、看得到结果。调过它、或者说了不要（`skip_engine`）的，引擎不再自己做一遍；桥对没调 `super` 的都说不要。两个都不调的实体类和原来一样。
 - `behavior.rs` 的 `over` 加 `PLAYER_WILL_DESTROY`（4096）、`SIGNAL`（8192）。`dig_as` 对标了前者的引擎类也调 `player_will_destroy`；`weak`、`strong` 对标了后者、状态又是信号源的引擎类也问 `get_signal`、`get_direct_signal`。先看状态上的 `SIGNAL_SOURCE`，普通方块不多查表。
