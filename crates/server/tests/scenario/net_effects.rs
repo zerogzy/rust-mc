@@ -286,7 +286,7 @@ fn 命令放的声音不看远近() {
 // ---------------- 爆炸 ----------------
 
 fn explode(a: &mut Single, loud: f32) -> Vec<Received> {
-    a.g.lv.events.push(Event::Explode { pos: east(10.0), power: 3.0, seen: vec![0.0], loud, by: 0 });
+    a.g.lv.events.push(Event::Explode { pos: east(10.0), power: 3.0, seen: vec![0.0], loud, by: 0, own: true });
     a.tick()
 }
 

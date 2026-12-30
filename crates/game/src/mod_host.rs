@@ -192,7 +192,7 @@ impl Game {
         let past = |id: u32, seen: f64| past.seen_by(who, seen)?.of(id);
         let cmds = {
             let (id, player, mobs) = (self.id, &self.player, &mut self.mobs);
-            let mut others = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+            let mut others = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, weapon: None, others: &mut self.others };
             let (vehicle, view_distance) = (self.ride, self.client.view_distance);
             edit(w, &mut self.lv, |edits| {
                 let mut cx = sim::hooks::MobsCx { edits, mobs, id, player, others: &mut others, items: &mut items, vehicle, view_distance, past: &past, cmds: Vec::new() };
