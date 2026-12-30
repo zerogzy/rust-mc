@@ -467,11 +467,24 @@ pub fn rarity(s: &Stack) -> Rarity {
     }
 }
 
+/// 整个提示框都不给看（`TooltipDisplay.hideTooltip`）。
+pub fn hides_tooltip(s: &Stack) -> bool {
+    matches!(get(s, "minecraft:tooltip_display"), Some(Tag::Compound(c)) if c.get("hide_tooltip").is_some_and(|t| t.as_i64() != 0))
+}
+
+/// 这个组件（完整 id）在提示框里写不写（`TooltipDisplay.shows`）。
+pub(crate) fn shown(s: &Stack, component: &str) -> bool {
+    let Some(Tag::Compound(c)) = get(s, "minecraft:tooltip_display") else { return true };
+    let hidden = matches!(c.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| crate::commands::full_id(k) == component));
+    !hidden && !hides_tooltip(s)
+}
+
 /// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`attribute_modifiers`、`unbreakable`，按这个先后）：
 /// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度。附魔的在这几行前面，见 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
     if s.comps != 0
+        && shown(s, "minecraft:lore")
         && let Some(Tag::List(l)) = get(s, "minecraft:lore")
     {
         for t in &l {
@@ -482,7 +495,7 @@ pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> Strin
         }
     }
     out.extend(crate::item_modifiers::lines(s, base_speed, tr).into_iter().map(|(text, color)| (text, color, false)));
-    if entry(s.comps).is_some_and(|e| e.unbreakable) {
+    if entry(s.comps).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
     }
     out

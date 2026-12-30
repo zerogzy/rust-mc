@@ -57,7 +57,7 @@ pub(crate) fn of_item(item: &Item) -> Option<Tag> {
 /// 提示框里这一叠的修饰符那几行：(字, 颜色)。`base_speed` 是玩家的基础攻击速度。
 pub fn lines(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
     match get(s, KEY) {
-        Some(Tag::List(all)) if shown(s) => rows(&all, base_speed, tr),
+        Some(Tag::List(all)) if crate::components::shown(s, KEY) => rows(&all, base_speed, tr),
         _ => Vec::new(),
     }
 }
@@ -89,14 +89,6 @@ fn rows(all: &[Tag], base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) ->
         }
     }
     out
-}
-
-/// `TooltipDisplay.shows(ATTRIBUTE_MODIFIERS)`。
-fn shown(s: &Stack) -> bool {
-    let display = get(s, "minecraft:tooltip_display");
-    let Some(d) = display.as_ref().and_then(Tag::as_compound) else { return true };
-    let hidden = matches!(d.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| full_id(k) == KEY));
-    !hidden && d.get("hide_tooltip").is_none_or(|v| v.as_i64() == 0)
 }
 
 /// `ItemAttributeModifiers.Display.Default.apply`：武器自己的伤害、速度加上玩家的基础值，写深绿的总数；别的写加减多少。
@@ -259,6 +251,15 @@ mod tests {
         let patch = Patch::from([("minecraft:lore".into(), Some(Tag::List(vec![Tag::String("old".into())]))), ("minecraft:unbreakable".into(), Some(Tag::Compound(Compound::new())))]);
         let s = Stack { comps: patch_id(patch), ..stack("iron_sword") };
         assert_eq!(text(&s), [&["old".to_string()][..], &own, &["item.unbreakable".to_string()]].concat());
+        // `tooltip_display` 藏起来的不写，三样各管各的
+        let hide = |display: &str| {
+            let mut p = crate::components::patch(s.comps).clone();
+            p.insert("minecraft:tooltip_display".into(), Some(crate::commands::snbt::parse(display).unwrap()));
+            text(&Stack { comps: patch_id(p), ..s })
+        };
+        assert_eq!(hide(r#"{hidden_components:["lore"]}"#), [&own[..], &["item.unbreakable".to_string()]].concat());
+        assert_eq!(hide(r#"{hidden_components:["minecraft:unbreakable"]}"#), [&["old".to_string()][..], &own].concat());
+        assert_eq!(hide("{hide_tooltip:true}"), [""; 0]);
     }
 
     #[test]

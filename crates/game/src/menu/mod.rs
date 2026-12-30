@@ -87,6 +87,8 @@ pub struct Container {
     hand: Option<usize>,
     /// 打开时通知过方块（箱子盖），关掉时也要通知。
     viewed: bool,
+    /// 打开时那一格（大箱子两格）的方块实体的编号（`Level::serial`），0 = 没有方块实体。
+    pub(crate) opened: [u32; 2],
     /// 连着别人的服务器：格子、数值、结果都是收来的，不从自己的世界抄（openspec 变更 net-inventory D5）。
     pub remote: bool,
 
@@ -165,6 +167,7 @@ impl Container {
             held: None,
             hand: None,
             viewed: false,
+            opened: [0; 2],
             remote: false,
             bag: Vec::new(),
             data: [0; 4],
@@ -228,6 +231,12 @@ impl Container {
             Some(Menu::Furnace(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Device(p) | Menu::Mod(p, _)) => vec![p],
             _ => vec![],
         }
+    }
+
+    /// 占着的两格里，方块实体还是不是打开时的那个（`Container.stillValidBlockEntity`）；打开时就没有的算是。
+    pub(crate) fn kept(&self, lv: &Level) -> [bool; 2] {
+        let at = self.menu.map_or([None; 2], |m| m.boxes());
+        std::array::from_fn(|i| self.opened[i] == 0 || at[i].and_then(|p| lv.entities.get(&p)).is_some_and(|b| b.serial == self.opened[i]))
     }
 
     /// 自己的物品栏换一面看：创造模式的、开着饰品栏的。
@@ -607,10 +616,19 @@ impl Container {
     /// 不看 `self.creative`，那是画面说自己开着哪一种物品栏。
     fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
-        if input != ContainerInput::QuickCraft {
-            self.quick = None;
-        }
         if at.is_none() && slot != OUTSIDE {
+            // -1 也算有效的编号（`isValidSlotIndex`）：什么也不点，正拖着的照样取消
+            if slot == -1 && input != ContainerInput::QuickCraft {
+                self.quick = None;
+            }
+            return;
+        }
+        // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西，也碰不到正拖着的
+        if let Some(r) = at.map(|i| self.slots[i]).filter(|&r| self.ghost(r) && self.bp_out(r).is_none()) {
+            return self.ghost_click(inv, r, button);
+        }
+        // 正拖着时点别的：只是不拖了，这一下不算
+        if input != ContainerInput::QuickCraft && self.quick.take().is_some() {
             return;
         }
         if let Some(i) = at
@@ -621,10 +639,6 @@ impl Container {
                 self.fx.push(Fx::Do(crate::ui::Do::IeBlueprint(d.pos, n, input == ContainerInput::QuickMove)));
                 return;
             }
-        }
-        // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西
-        if let Some(r) = at.map(|i| self.slots[i]).filter(|&r| self.ghost(r) && self.bp_out(r).is_none()) {
-            return self.ghost_click(inv, r, button);
         }
         match (input, at) {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
@@ -664,7 +678,14 @@ impl Container {
 
     fn quick_craft(&mut self, inv: &mut Inventory, lv: &mut Level, at: Option<usize>, button: u8, infinite: bool) {
         let kind = button >> 2 & 3;
+        // 手上空了就不拖了，哪一段都一样
+        if inv.carried.is_none() {
+            self.quick = None;
+            return;
+        }
         match (button & 3, at) {
+            // 拖到一半又来一个开头：两个都不算
+            (0, _) if self.quick.is_some() => self.quick = None,
             (0, _) if kind < 2 || kind == 2 && infinite => self.quick = Some((kind, Vec::new())),
             (1, Some(i)) => {
                 let Some((kind, set)) = &self.quick else { return };

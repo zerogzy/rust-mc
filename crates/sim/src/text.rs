@@ -353,6 +353,11 @@ impl Text {
     }
 }
 
+/// 照 `StringUtil.isAllowedChatCharacter`。
+pub fn is_allowed_chat_character(c: char) -> bool {
+    c != '§' && c >= ' ' && c != '\x7f'
+}
+
 /// 物品、方块的语言键（`Util.makeDescriptionId`）。
 pub fn item_key(kind: &str, name: &str) -> String {
     let (ns, path) = name.split_once(':').unwrap_or(("minecraft", name));
