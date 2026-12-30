@@ -500,3 +500,26 @@ fn 生物的火箭看不看规则() {
         }
     }
 }
+
+// ---------------- 数据包 ----------------
+
+// 统一审查：数据包把冲击写成无穷大，中箭的牛速度不变成无穷大（`Entity.setDeltaMovement`）
+#[test]
+fn 冲击是无穷大() {
+    let mut c = crate::enchantments::game(Some(&crate::enchantments_jar::jar()));
+    let punch = r##"{"description":"x","supported_items":"#minecraft:enchantable/bow","weight":7,"max_level":2,"anvil_cost":1,"slots":["mainhand"],
+        "min_cost":{"base":1,"per_level_above_first":11},"max_cost":{"base":21,"per_level_above_first":11},
+        "effects":{"minecraft:knockback":[{"effect":{"type":"minecraft:add","value":1e39}}]}}"##;
+    c.write("data/minecraft/enchantment/punch.json", punch);
+    c.reopen();
+    let mut p = Play::over(c);
+    let read = p.g.cmd.engine.enchantments().get("minecraft:punch").map(|e| (e.weight, e.works.missed.len(), format!("{:?}", e.works)));
+    assert!(read.is_some_and(|w| (w.0, w.1) == (7, 0) && !w.2.contains("[]")), "前提：用的是数据包里的冲击");
+    bow(&mut p, &[("punch", 1)], 1);
+    let id = cow(&mut p);
+    shoot(&mut p, FULL - 1, DOWN);
+    hit(&mut p, id);
+    p.tick();
+    let m = p.g.mobs.get(id).unwrap();
+    assert!(m.vel.is_finite() && m.pos.is_finite(), "{} {}", m.vel, m.pos);
+}

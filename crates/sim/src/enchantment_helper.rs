@@ -69,7 +69,7 @@ pub struct Worn {
 impl Worn {
     /// 返回起作用的附魔变了没有：只掉了耐久的不算。
     pub fn update(&mut self, gear: [Slot; 6], all: &Arc<Enchantments>) -> bool {
-        if self.gear == gear && Arc::ptr_eq(&self.all, all) {
+        if !self.broke && self.gear == gear && Arc::ptr_eq(&self.all, all) {
             return false;
         }
         (self.gear, self.all) = (gear, all.clone());

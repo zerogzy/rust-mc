@@ -1043,15 +1043,20 @@ impl Mobs {
         self.hurt_from(v, i, damage, cause, by, from, knock)
     }
 
+    /// `LivingEntity.isInvulnerableTo`：加上身上的附魔挡掉的。
+    fn invulnerable(&mut self, i: usize, cause: Cause) -> bool {
+        if self.list[i].is_invulnerable_to(cause) {
+            return true;
+        }
+        let worn = self.worn(&self.list[i]);
+        !worn.is_empty() && enchantment_helper::immune(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f())
+    }
+
     /// 同 [`Self::hurt`]，写明伤害的原因（mod-entity-ai design.md D9）。`by` 那只正拿出来单独算的时候必须用这个。
     #[allow(clippy::too_many_arguments)]
     pub fn hurt_from(&mut self, v: &dyn View, i: usize, damage: f32, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) -> bool {
         let damage = crate::hooks::damage::sane(damage);
-        if !self.list[i].alive() || damage <= 0.0 || self.list[i].is_invulnerable_to(cause) {
-            return false;
-        }
-        let worn = self.worn(&self.list[i]);
-        if !worn.is_empty() && enchantment_helper::immune(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f()) {
+        if !self.list[i].alive() || damage <= 0.0 || self.invulnerable(i, cause) {
             return false;
         }
         if let Some(f) = self.list[i].kind.struck() {

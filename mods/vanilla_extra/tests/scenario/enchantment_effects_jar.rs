@@ -590,9 +590,35 @@ fn 数据包算出来的不是数() {
     let cow = p.cow(AHEAD);
     p.g.player.y_rot = 0.0;
     p.attack(cow);
+    assert!(p.lost(cow) > 0.0, "前提：打中了");
     p.tick();
     let m = p.g.mobs.get(cow).unwrap();
     assert!(m.vel.is_finite() && m.pos.is_finite(), "{} {}", m.vel, m.pos);
+}
+
+// 统一审查：玩家挨的一下不是数，和上面一样。困难难度乘 1.5 在前、换成有限数在后（`Player.hurtServer`、`LivingEntity.hurtServer`），
+// 所以抗性提升 V 照样全挡掉，黄心也还在
+#[test]
+fn 玩家挨的不是数() {
+    let mut p = Play::new();
+    p.ok("difficulty hard");
+    for damage in [f32::NAN, f32::INFINITY] {
+        p.ready();
+        p.ok("effect give @s resistance 10 4");
+        p.ok("effect give @s absorption 10 0");
+        assert_eq!(p.g.player.vitals.absorption, 4.0, "前提：有黄心");
+        p.g.mobs.out.hits.push((Kind::Wolf, damage, AHEAD, PLAYER));
+        p.tick();
+        assert!(p.g.mobs.out.hits.is_empty(), "前提：这一下已经结算了");
+        assert_eq!((p.g.player.vitals.health, p.g.player.vitals.absorption), (20.0, 4.0), "{damage}");
+        p.ok("effect clear @s");
+    }
+    p.ready();
+    p.g.player.knocked(DVec3::new(f64::NAN, f64::INFINITY, 0.0));
+    assert!(p.g.player.delta.is_finite(), "{}", p.g.player.delta);
+    p.g.mobs.out.hits.push((Kind::Wolf, f32::NAN, AHEAD, PLAYER));
+    p.tick();
+    assert!(!p.g.player.alive() && p.g.player.vitals.health.is_finite(), "没有抗性提升就死了，血是 {}", p.g.player.vitals.health);
 }
 
 // ---------------- 盔甲的附魔 ----------------

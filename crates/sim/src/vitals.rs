@@ -639,7 +639,6 @@ impl Player {
 
     /// LivingEntity.hurtServer。返回有没有真的受伤。`view` 给受伤、死亡事件的处理器看（mod-entity-ai design.md D9）。
     pub fn hurt_in(&mut self, view: &dyn View, cause: Cause, damage: f32) -> bool {
-        let damage = crate::hooks::damage::sane(damage);
         let safe = !self.mortal() && !cause.bypasses_invulnerability();
         if safe || damage <= 0.0 || !self.alive() || self.mode == GameMode::Spectator && cause == Cause::Void {
             return false;
@@ -688,6 +687,8 @@ impl Player {
         } else {
             damage
         };
+        // 难度、头盔都乘过以后再收（最大的有限数乘 1.5 又是无穷大）
+        let damage = crate::hooks::damage::sane(damage);
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;

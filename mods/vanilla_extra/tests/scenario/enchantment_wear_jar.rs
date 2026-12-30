@@ -11,6 +11,7 @@ use game::{Action, PlayerAct};
 use glam::IVec3;
 use modtest::sim;
 use sim::Blocks;
+use sim::attribute::WATER_MOVEMENT_EFFICIENCY;
 use sim::enchantment::{ENCHANTMENTS, read};
 use sim::gamerules::Rule;
 use sim::item::{Slot, Stack};
@@ -217,6 +218,23 @@ fn 穿坏了() {
         p.tick();
         assert_eq!(p.g.player.vitals.guard_now().armor, if breaks { 13.0 } else { 15.0 }, "护甲值跟着少");
     }
+}
+
+// enchantment-effects / 掉耐久（需求正文：穿坏了的，附魔给的属性也一起没了）
+// 深海探索者 III 给 3 × 0.33333334 = 1 的 water_movement_efficiency；`LivingEntity.onEquippedItemBroken` 当场去掉
+#[test]
+fn 穿坏了的不留属性() {
+    let mut p = Play::new();
+    let swims = |p: &Play| p.g.player.vitals.attribute(WATER_MOVEMENT_EFFICIENCY, 0.0, 1.0).unwrap_or(0.0);
+    p.wear("feet", "iron_boots", &[("depth_strider", 3)]);
+    let boots = p.g.inv.armor[0].as_mut().unwrap();
+    boots.damage = boots.durability() - 1;
+    p.ready();
+    assert!(swims(&p) > 0.9, "前提：穿着的时候有，{}", swims(&p));
+    bite(&mut p, 3.0);
+    assert_eq!(p.g.inv.armor[0], None, "前提：靴子坏了");
+    p.tick();
+    assert_eq!(swims(&p), 0.0);
 }
 
 // enchantment-effects / 掉耐久（需求正文：工具用坏了也空着）。底层没有附魔时就是这样，这一条现在就该通过

@@ -116,7 +116,14 @@ impl Cancel for LivingDeath<'_> {
 
 /// 处理器、数据包的附魔改过的伤害（`LivingEntity.hurtServer`）：负数当 0，NaN 和无穷当最大的有限数。
 pub(crate) fn sane(amount: f32) -> f32 {
-    if amount.is_finite() { amount.max(0.0) } else { f32::MAX }
+    // 先挡负数（负无穷也是 0），再看是不是有限数
+    if amount < 0.0 {
+        0.0
+    } else if amount.is_finite() {
+        amount
+    } else {
+        f32::MAX
+    }
 }
 
 /// 玩家受伤时触发事件要用的东西，每刻开头由持有玩家的一方同步一次（`Player::sync_bus`）；没有处理器订阅这几个事件时没有。
