@@ -8,7 +8,7 @@
 use crate::banners::stack;
 use crate::loom::{banner, circle, short, woven};
 use crate::vanilla_extra::game;
-use modapi::client::event::{ClientBus, MouseDraggedPre, MousePressedPre, MouseReleasedPre, MouseScrolledPost, ScreenDrag, ScreenInfo, ScreenMouse, ScreenScroll};
+use modapi::client::event::{ClientBus, MouseDraggedPre, MousePressedPre, MouseReleasedPre, ScreenDrag, ScreenInfo, ScreenMouse};
 use modapi::client::GuiGraphics;
 use modapi::client::menu::{BlockMenuView, MenuClick, MenuPainter, MenuPart, MenuScreens};
 use modtest::sim;
@@ -17,6 +17,7 @@ use sim::item::Slot;
 use sim::menu::MenuTypes;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use vanilla_extra::banner::{Layer, Pattern, layers, set_layers};
 use vanilla_extra::loom::{NO_ITEM_REQUIRED, selectable};
 
 const LEFT: i32 = 125;
@@ -274,10 +275,9 @@ impl Ui {
         ClientBus::of(&self.g.hooks)
     }
 
-    /// 滚轮，往上是正的。返回事件取消了没有。
+    /// 滚轮，往上是正的。返回界面用掉了没有。
     fn wheel(&self, dy: f64) -> bool {
-        assert!(self.bus().has::<MouseScrolledPost>(), "界面应收滚轮");
-        self.bus().fire::<MouseScrolledPost>(&mut ScreenScroll::new(SCREEN, (LEFT + 80) as f64, (TOP + 30) as f64, dy))
+        self.painter.mouse_scrolled((LEFT + 80, TOP + 30), dy)
     }
 
     /// 在 (x, y)（相对界面左上角）按下左键。
@@ -441,6 +441,16 @@ fn preview_shows_every_layer() {
     let c = ui.frame();
     assert_eq!(c.preview(), [("base", BLUE), ("creeper", RED), (name, WHITE)]);
     assert!(!c.has_error());
+
+    // 原版没有的图案和世界里的旗一样跳过，不去找贴图
+    let mut out = ui.result.unwrap();
+    let mut all = layers(&out);
+    let odd = Pattern::Direct { asset_id: "minecraft:rmc_test_none".into(), translation_key: "x".into() };
+    all.insert(1, Layer { pattern: odd, color: 0 });
+    set_layers(&mut out, &all);
+    assert_eq!(layers(&out).len(), 3, "前提：多了一层");
+    ui.result = Some(out);
+    assert_eq!(ui.frame().preview(), [("base", BLUE), ("creeper", RED), (name, WHITE)]);
 }
 
 // vanilla-extra-loom / 织布机的界面 / 画面（放了旗帜图案的）

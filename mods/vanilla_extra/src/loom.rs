@@ -64,6 +64,8 @@ struct Loom {
     seen: Vec<Slot>,
     list: &'static [&'static str],
     selected: Option<usize>,
+    /// 照上面这些算好的结果：每刻都有人来问，写一次组件要抢全进程的锁。
+    out: Option<Slot>,
     taken: bool,
     /// 上次放声音是哪一刻（`lastSoundTime`）。
     last_sound: Option<u64>,
@@ -73,6 +75,7 @@ impl Loom {
     /// `slotsChanged`
     fn changed(&mut self, inputs: &[Slot]) {
         let old = self.selected.and_then(|i| self.list.get(i));
+        self.out = None;
         self.seen = inputs.to_vec();
         self.list = selectable(inputs);
         self.selected = match self.list {
@@ -81,6 +84,17 @@ impl Loom {
             l => old.and_then(|o| l.iter().position(|p| p == o)),
         };
     }
+}
+
+/// `setupResultSlot`
+fn output(inputs: &[Slot], pattern: Option<&&'static str>) -> Slot {
+    let (banner, dye) = (inputs[0]?, inputs[1]?);
+    let layer = Layer::new(pattern?, COLORS[dye_color(&dye)? as usize])?;
+    let mut out = Stack { count: 1, ..banner };
+    let mut all = layers(&banner);
+    all.push(layer);
+    set_layers(&mut out, &all);
+    Some(out)
 }
 
 impl BlockMenu for Loom {
@@ -92,18 +106,12 @@ impl BlockMenu for Loom {
         }
     }
 
-    /// `setupResultSlot`
     fn result(&mut self, inputs: &[Slot]) -> Slot {
         if self.seen != inputs {
             self.changed(inputs);
         }
-        let (banner, dye) = (inputs[0]?, inputs[1]?);
-        let layer = Layer::new(self.list.get(self.selected?)?, COLORS[dye_color(&dye)? as usize])?;
-        let mut out = Stack { count: 1, ..banner };
-        let mut all = layers(&banner);
-        all.push(layer);
-        set_layers(&mut out, &all);
-        Some(out)
+        let pattern = self.selected.and_then(|i| self.list.get(i));
+        *self.out.get_or_insert_with(|| output(inputs, pattern))
     }
 
     /// 旗帜图案不用掉。
@@ -118,7 +126,7 @@ impl BlockMenu for Loom {
     fn button(&mut self, id: i32, items: &mut MenuItems) {
         let Some(i) = usize::try_from(id).ok().filter(|i| *i < self.list.len()) else { return };
         if !is_full(&items.inputs[0]) {
-            self.selected = Some(i);
+            (self.selected, self.out) = (Some(i), None);
         }
     }
 
@@ -155,5 +163,5 @@ fn quick_move(index: usize, stack: &Stack) -> Vec<MoveTo> {
 
 pub fn menu(r: &mut Registrar) -> MenuKey {
     let slots = vec![MenuSlot::input(0, 13, 26), MenuSlot::input(1, 33, 26), MenuSlot::input(2, 23, 45), MenuSlot::result(143, 57)];
-    r.menu_type("loom", MenuType::new(slots, quick_move).standard_inventory_slots(8, 84).block_rule(|| Box::new(Loom::default())))
+    r.menu_type("loom", MenuType::new(slots, quick_move).standard_inventory_slots(8, 84).pickup_all_result().block_rule(|| Box::new(Loom::default())))
 }

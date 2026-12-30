@@ -6,10 +6,10 @@
 //! `ITEMS_FLAT` 下正面的亮度是 1。
 
 use super::banner::DIFFUSE;
-use crate::banner::{COLORS, Pattern, base_color, layers};
+use crate::banner::{COLORS, PATTERNS_IN_JAR, Pattern, base_color, layers};
 use crate::loom::{dye_color, is_full, selectable};
 use modapi::client::GuiGraphics;
-use modapi::client::event::{ClientEvents, MouseDraggedPre, MouseReleasedPre, MouseScrolledPost};
+use modapi::client::event::{ClientEvents, MouseDraggedPre, MouseReleasedPre};
 use modapi::client::menu::{BlockMenuView, MenuClick, MenuPainter, MenuPart, MenuScreen, MenuScreenRegistrar};
 use modapi::{MenuKey, Prio, Registrar, Slot};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -45,6 +45,8 @@ struct Seen {
     result: Slot,
     selected: Option<usize>,
     list: &'static [&'static str],
+    /// 旗上的图案满了。
+    full: bool,
     offs: f32,
     scrolling: bool,
     start_row: usize,
@@ -55,7 +57,7 @@ struct Seen {
 impl Seen {
     /// `displayPatterns`
     fn shows(&self) -> bool {
-        !self.list.is_empty() && !is_full(&self.inputs[0])
+        !self.list.is_empty() && !self.full
     }
 
     fn rows(&self) -> usize {
@@ -92,7 +94,7 @@ impl Seen {
         }
         let sprite = if self.offscreen().is_some() { SCROLLER } else { SCROLLER_DISABLED };
         g.blit_sprite(sprite, x + SCROLLER_X, y + 13 + (41.0 * self.offs) as i32, 12, 15, WHITE);
-        if is_full(&self.inputs[0]) {
+        if self.full {
             g.blit_sprite(ERROR, x + 143 - 5, y + 57 - 5, 26, 26, WHITE);
         } else if let Some(s) = self.result {
             self.preview(g, &s);
@@ -129,7 +131,8 @@ impl Seen {
         face(&texture("base"), dyed(base));
         for l in layers(s) {
             let (Pattern::Id(id) | Pattern::Direct { asset_id: id, .. }) = &l.pattern;
-            if let Some(name) = id.strip_prefix("minecraft:") {
+            // 贴图没登记过的跳过，和世界里画的一样
+            if let Some(name) = id.strip_prefix("minecraft:").filter(|n| PATTERNS_IN_JAR.contains(n)) {
                 face(&texture(name), dyed(l.color));
             }
         }
@@ -168,12 +171,14 @@ impl MenuPainter for Painter {
         Some((176, 166))
     }
 
-    /// `containerChanged`：只和格子里的东西有关，每帧算一遍结果一样。
+    /// `containerChanged`：原料没变就不重算。
     fn see_block(&self, view: &BlockMenuView, _: &[Slot]) {
         let mut s = self.lock();
         (s.left, s.top, s.result) = (view.left, view.top, view.result);
-        s.inputs = [view.inputs[0], view.inputs[1], view.inputs[2]];
-        s.list = selectable(&s.inputs);
+        let inputs = [view.inputs[0], view.inputs[1], view.inputs[2]];
+        if s.inputs != inputs {
+            (s.inputs, s.list, s.full) = (inputs, selectable(&inputs), is_full(&inputs[0]));
+        }
         s.selected = view.extra.first().and_then(|b| usize::try_from(*b as i8).ok());
         if s.start_row >= s.rows() {
             (s.start_row, s.offs) = (0, 0.0);
@@ -201,6 +206,16 @@ impl MenuPainter for Painter {
         MenuClick::Pass
     }
 
+    /// 滚不滚得动都算用掉（`mouseScrolled` 总是返回 true）。
+    fn mouse_scrolled(&self, _: (i32, i32), dy: f64) -> bool {
+        let mut s = self.lock();
+        if let Some(rows) = s.offscreen() {
+            let to = s.offs - dy as f32 / rows;
+            s.scroll_to(to);
+        }
+        s.open
+    }
+
     fn close(&self) {
         *self.lock() = Seen::default();
     }
@@ -218,13 +233,6 @@ pub fn register(r: &mut Registrar, menu: MenuKey) {
             ev.cancel();
         }
     });
-    let p = painter.clone();
+    let p = painter;
     r.on_client::<MouseReleasedPre>(Prio::Normal, move |_| p.lock().scrolling = false);
-    r.on_client::<MouseScrolledPost>(Prio::Normal, move |ev| {
-        let mut s = painter.lock();
-        if let Some(rows) = s.offscreen().filter(|_| s.open) {
-            let to = s.offs - ev.scroll_y as f32 / rows;
-            s.scroll_to(to);
-        }
-    });
 }

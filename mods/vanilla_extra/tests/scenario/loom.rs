@@ -5,7 +5,7 @@
 //! 期望值来自规格和 26.3 `LoomMenu`。格子编号：0 旗帜，1 染料，2 旗帜图案，3 结果，4 起是背包 27 格，31 起是快捷栏 9 格。
 
 use crate::banners::{Flat, game as world_with_player, stack, use_on};
-use game::menu::ContainerInput::{self, Pickup, QuickMove, Throw};
+use game::menu::ContainerInput::{self, Pickup, PickupAll, QuickMove, Throw};
 use game::{Action, Game, NoHost, Show};
 use glam::IVec3;
 use modtest::{RulesDir, sim};
@@ -360,6 +360,35 @@ fn other_ways_of_taking() {
     let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack).collect();
     assert_eq!(fell, [out], "丢出去一面");
     assert_eq!(t.inputs(), [Some(white), Some(stack("red_dye", 1)), Some(creeper)], "丢出去以后");
+}
+
+// vanilla-extra-loom / 织布机的规则 / 双击收拢：结果格也算，来回两遍各拿一份（26.3 `doClick` 的 PICKUP_ALL）
+#[test]
+fn double_click_also_takes_the_result() {
+    let creeper = pattern_item("creeper");
+    let out = woven(stack("white_banner", 1), "creeper", "red");
+    for (held, taken) in [(1, 2), (14, 2), (15, 1), (16, 0)] {
+        let mut t = Table::new();
+        t.load(&[stack("white_banner", 4), stack("red_dye", 4), creeper]);
+        t.g.inv.carried = Some(Stack { count: held, ..out });
+        t.click(BACKPACK, 0, PickupAll);
+        assert_eq!(t.g.inv.carried, Some(Stack { count: held + taken, ..out }), "手上原来 {held} 面");
+        assert_eq!(t.inputs(), [Some(stack("white_banner", 4 - taken)), Some(stack("red_dye", 4 - taken)), Some(creeper)], "手上原来 {held} 面");
+        assert_eq!(t.tick(), (taken > 0) as usize, "手上原来 {held} 面：声音");
+    }
+}
+
+// vanilla-extra-loom / 织布机的规则 / 双击收拢：双击还有东西的结果格什么也不做
+#[test]
+fn double_click_on_a_filled_result_does_nothing() {
+    let out = woven(stack("white_banner", 1), "creeper", "red");
+    let mut t = Table::new();
+    t.load(&[stack("white_banner", 4), stack("red_dye", 4), pattern_item("creeper")]);
+    t.g.inv.carried = Some(out);
+    t.g.inv.items[9] = Some(Stack { count: 2, ..out });
+    let before = t.inputs();
+    t.click(RESULT, 0, PickupAll);
+    assert_eq!((t.g.inv.carried, t.slot(BACKPACK), t.inputs()), (Some(out), Some(Stack { count: 2, ..out }), before));
 }
 
 // vanilla-extra-loom / 织布机的规则 / 选中的跟着走

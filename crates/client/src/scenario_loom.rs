@@ -1,20 +1,27 @@
-//! 场景测试：连着专用服务器用织布机（openspec 变更 vanilla-extra-loom，`specs/vanilla-extra-loom/spec.md`）。
+//! 场景测试：连着专用服务器用织布机，和真的界面上的鼠标（openspec 变更 vanilla-extra-loom，`specs/vanilla-extra-loom/spec.md`）。
 //! 单人的规则、界面的样子在模组的场景测试 `mods/vanilla_extra/tests/scenario/loom.rs`、`loom_screen.rs`。
 //! 测试台是 [`crate::scenario_player_attachments::Party`]：真的专用服务器，两个客户端，三份各自装着模组的事件总线。
 
 use ::game::inventory::Slot;
-use ::game::menu::{ContainerInput, SlotRef};
+use ::game::menu::{ContainerInput, Port, SlotRef};
 use ::game::{Action, Game};
 use glam::{DVec3, IVec3};
 use sim::item::Stack;
+use modapi::client::{ClientContent, MouseScrollEvent};
 use sim::menu::MenuTypes;
+use sim::player::GameMode;
 use sim::uses::Menu;
 use vanilla_extra::banner::{Layer, layers};
 use vanilla_extra::loom::NO_ITEM_REQUIRED;
 
+use crate::camera::Controller;
+use crate::gui::Gui;
+use crate::gui::canvas::Canvas;
+use crate::gui::modscreen::{MouseIn, dispatch};
+use crate::gui::screen::{Action as After, Screen};
 use crate::options::Act;
 use crate::scenario_player_attachments::Party;
-use crate::testkit::with_mods;
+use crate::testkit::{Flat, with_mods};
 
 /// Alice 在 (0.5, -60, 0.5)，Bob 在 (2.5, -60, 0.5)，织布机在两个人中间往前一点。
 const LOOM: IVec3 = IVec3::new(1, -60, 2);
@@ -153,5 +160,111 @@ fn 联机() {
             assert_eq!(p.there(name, |g| bag(g)), [got], "服务器上 {name} 的物品栏");
             p.wait(&format!("{name} 的客户端上也拿到了"), |p| bag(&p.client(name).c.game) == [got]);
         }
+    });
+}
+
+/// 单人开着织布机的界面，鼠标照窗口里那样走 [`dispatch`]。
+struct Desk {
+    c: Controller,
+    w: Flat,
+    gui: Gui,
+    sc: Screen,
+}
+
+impl Desk {
+    /// 放好 4 面白旗、4 个红染料，画过一次。
+    fn new() -> Self {
+        const UI: (f32, f32) = (427.0, 240.0);
+        let hooks = crate::hooks::shared();
+        let mut c = Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        c.game.lv.set_hooks(hooks.clone());
+        c.game.mobs.set_hooks(hooks.clone());
+        c.game.inv = Default::default();
+        c.game.open_own();
+        let (at, loom) = (IVec3::new(0, 65, 2), world::blocks::reg().default_of("loom").expect("应有织布机"));
+        let mut w = Flat::default();
+        w.0.insert(at.to_array(), loom);
+        let menu = Menu::Block(at, MenuTypes::of(&hooks).by_name("minecraft:loom").expect("应登记了菜单"), loom);
+        c.game.open_menu(menu, loom, &mut w);
+        let mut gui = Gui::new(None, None, "zh_cn");
+        gui.size = UI;
+        let sc = Screen::try_block(menu, loom, &c.game.lv, UI, &[[false; 2]; 4]).expect("应打得开界面");
+        c.game.inv.craft[..2].copy_from_slice(&[Stack::named("white_banner", 4), Stack::named("red_dye", 4)]);
+        let mut d = Self { c, w, gui, sc };
+        d.draw();
+        d
+    }
+
+    /// 界面画过一次才知道格子里是什么。
+    fn draw(&mut self) {
+        let Self { c, w, gui, sc } = self;
+        sc.update(gui, &mut Port::new(&mut c.game, w));
+        let mut cv = Canvas::new(1.0, gui.atlas.white);
+        sc.watch_maps(&c.game.inv, &c.replica.maps);
+        sc.draw(gui, &mut cv, &c.game, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+    }
+
+    fn mouse(&mut self, (x, y): (f32, f32), input: MouseIn) {
+        let hooks = crate::hooks::shared();
+        let Self { c, w, gui, sc } = self;
+        let mut port = Port::new(&mut c.game, w);
+        sc.update(gui, &mut port);
+        dispatch(ClientContent::of(&hooks), sc, gui, &mut port, x, y, false, input);
+        sc.update(gui, &mut port);
+        self.draw();
+    }
+
+    /// 点看得见的第 `k` 个图案按钮；176×166 的界面在 427×240 里居中。
+    fn pick(&mut self, k: usize) {
+        let at = (125.0 + 60.0 + (k % 4 * 14 + 7) as f32, 37.0 + 13.0 + (k / 4 * 14 + 7) as f32);
+        self.mouse(at, MouseIn::Down(0));
+        self.mouse(at, MouseIn::Up(0));
+    }
+
+    fn center(&self, r: SlotRef) -> (f32, f32) {
+        self.sc.center_of(r).unwrap_or_else(|| panic!("界面里应有 {r:?}"))
+    }
+}
+
+// vanilla-extra-loom / 织布机的界面 / 点图案：发出去，响一声，两样都只有一次
+#[test]
+fn clicking_a_pattern() {
+    with_mods(concat!(module_path!(), "::clicking_a_pattern"), &[&vanilla_extra::MOD], || {
+        let mut d = Desk::new();
+        d.sc.actions.clear();
+        d.pick(5);
+        assert_eq!(d.c.game.menu.payload, [5], "选中了第 5 种");
+        let made = inside(&d.c.game).1.expect("应有结果");
+        assert_eq!(layers(&made), [layer(NO_ITEM_REQUIRED[5], "red")]);
+        let sounds: Vec<_> = d.sc.actions.iter().map(|a| if let After::UiSound(n) = a { *n } else { "别的" }).collect();
+        assert_eq!(sounds, ["ui.loom.select_pattern"]);
+    });
+}
+
+// vanilla-extra-loom / 织布机的界面 / 滚轮归织布机：装着 Mouse Tweaks 时，在格子上滚也不动里面的东西
+#[test]
+fn the_wheel_belongs_to_the_loom() {
+    let mods: Vec<_> = modlist::ALL.iter().copied().filter(|m| ["vanilla_extra", "mousetweaks"].contains(&m.id)).collect();
+    assert_eq!(mods.len(), 2, "前提：两个模组都在");
+    with_mods(concat!(module_path!(), "::the_wheel_belongs_to_the_loom"), &mods, || {
+        let mut d = Desk::new();
+        d.pick(0);
+        let before = inside(&d.c.game);
+        assert!(before.1.is_some(), "前提：有结果");
+        for r in [SlotRef::Result, SlotRef::Craft(1)] {
+            let at = d.center(r);
+            d.mouse(at, MouseIn::Wheel(-1.0));
+            assert_eq!((inside(&d.c.game), bag(&d.c.game)), (before.clone(), vec![]), "在 {r:?} 上滚");
+        }
+        d.pick(0);
+        assert_eq!(d.c.game.menu.payload, [8], "清单往下滚了两行");
+
+        // 对照：滚轮要是漏给了 Mouse Tweaks，染料就进物品栏了
+        let (x, y) = d.center(SlotRef::Craft(1));
+        let hooks = crate::hooks::shared();
+        let Desk { c, w, sc, .. } = &mut d;
+        let mut port = Port::new(&mut c.game, w);
+        ClientContent::of(&hooks).fire_mouse_scrolled(&mut MouseScrollEvent { x: x as f64, y: y as f64, scroll_y: -1.0, shift: false }, &mut crate::gui::modscreen::ModScreen { sc, port: &mut port });
+        assert!(!bag(&d.c.game).is_empty(), "前提：Mouse Tweaks 装着，会动格子");
     });
 }
