@@ -139,6 +139,8 @@ pub struct ChunkStore {
     tops_at: Option<Instant>,
     /// 刚生成的列里结构带的生物，等着生成（每帧取走）。
     pub spawned: Vec<crate::generator::Mob>,
+    /// 刚生成的列里结构带的方块实体数据，等着载入（和 [`Self::spawned`] 一起取走）。
+    pub block_data: Vec<crate::generator::BlockData>,
     /// 连着别的服务器：列只由 [`Self::accept`] 放进来、拿掉，自己不生成、不卸、不许改（openspec 变更 remote-world）。
     pub receives: bool,
     /// 单人的服务端在另一条线程上：改动由它给（[`Self::accept_edits`]），收到列不算改过。
@@ -265,6 +267,7 @@ impl ChunkStore {
             tops_inflight: 0,
             tops_at: None,
             spawned: Vec::new(),
+            block_data: Vec::new(),
             receives: false,
             told: false,
             known: Known::default(),
@@ -602,8 +605,8 @@ impl ChunkStore {
         any
     }
 
-    /// 一列第一次生成：结构造成的差别并进这一列的改动，已有的改动不动；结构带的生物排进 [`Self::spawned`]
-    /// （openspec 变更 terrain-structures，design.md D1、D7）。这一列自己的数据随后由 [`Change::Load`] 送出去，
+    /// 一列第一次生成：结构造成的差别并进这一列的改动，已有的改动不动；结构带的生物排进 [`Self::spawned`]，
+    /// 方块实体的数据排进 [`Self::block_data`]（openspec 变更 terrain-structures，design.md D1、D7）。这一列自己的数据随后由 [`Change::Load`] 送出去，
     /// 这里只送被挖开、放了矿的邻居。
     fn bake(&mut self, key: (i32, i32), b: crate::generator::Baked) {
         if !b.blocks.is_empty() {
@@ -614,6 +617,14 @@ impl ChunkStore {
                     v.insert(id);
                     added.push(k);
                 }
+            }
+            // 玩家改过的格子没写，那里的数据也不要
+            if !b.entities.is_empty() {
+                let cell = |d: &crate::generator::BlockData| crate::height::cell(d.pos[0] & 15, d.pos[1], d.pos[2] & 15);
+                // 写了的格子可能几千个，有数据的只有几个：只记后一种
+                let wanted: HashSet<u32> = b.entities.iter().map(cell).collect();
+                let written: HashSet<u32> = added.iter().copied().filter(|k| wanted.contains(k)).collect();
+                self.block_data.extend(b.entities.into_iter().filter(|d| written.contains(&cell(d))));
             }
             let mut cols = Vec::new();
             for k in added {

@@ -162,6 +162,8 @@ impl Controller {
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
         self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        let chunk = &self.replica.chunk;
+        self.replica.block_entities.foresee(self.predictor.placed.drain(..), |p| chunk.block(p.to_array()));
         if let Some(was) = &self.replica.entities.mounts.driving
             && let Some(m) = g.mobs.get_mut(was.id)
         {
@@ -638,6 +640,8 @@ impl Controller {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         fx.show(self.replica.effects.take(), eye);
+        self.game.lv.clouds.iter().for_each(|c| fx.world.cloud(c, eye));
+        self.game.lv.thrown.iter().filter(|t| t.in_water(&*w)).for_each(|t| fx.world.thrown_bubbles(t, eye));
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
         let seen = &self.replica.block_entities;

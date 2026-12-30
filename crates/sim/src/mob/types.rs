@@ -337,6 +337,8 @@ pub struct EntityClass {
     pub no_pathfinder: bool,
     /// 重写的 `hurtServer` 在 `super` 之前的那一段：返回 false 是这一下不算（末影人躲箭）。
     pub incoming_hurt: Option<fn(&mut GoalCtx, Cause) -> bool>,
+    /// 重写的 `hurtServer` 里扔出来的药水伤它的那一段（末影人）：瓶里是水才伤得到，伤没伤到都调一次。
+    pub potion_hurt: Option<fn(&mut GoalCtx)>,
     /// 重写的 `hurtServer` 里 `super` 之后的那一段：这一下没伤到（还在无敌时间里）也调。
     pub after_hurt: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
     /// 重写的 `setTarget` 在 `super` 之后的那一段。
@@ -357,6 +359,11 @@ pub struct EntityClass {
     pub max_spawn_cluster: i32,
     /// `canBeLeashed`
     pub can_be_leashed: bool,
+    /// `brainProvider`：有原版那种 `Brain` 的，在 `custom_server_ai_step` 之前走一刻（vanilla-extra-villagers design.md D6）。
+    pub brain: Option<super::brain_ai::BrainProvider>,
+    /// `Player.openMenu(entity)`：对着这只生物能开的菜单（vanilla-extra-villagers design.md D9），右键处理里用
+    /// [`Interaction::open_menu`] 打开。
+    pub menus: Vec<crate::entity_menu::EntityMenuEntry>,
 }
 
 /// 见 [`EntityClass::move_control`]。
@@ -430,6 +437,7 @@ impl EntityClass {
             no_fall_damage: false,
             no_pathfinder: false,
             incoming_hurt: None,
+            potion_hurt: None,
             after_hurt: None,
             on_set_target: None,
             sensitive_to_water: false,
@@ -440,6 +448,8 @@ impl EntityClass {
             travel: None,
             max_spawn_cluster: 4,
             can_be_leashed: true,
+            brain: None,
+            menus: Vec::new(),
             water_slow_down: 0.8,
         }
     }
@@ -578,6 +588,11 @@ impl EntityClass {
         self.incoming_hurt = Some(f);
         self
     }
+    /// 重写 `hurtServer` 里伤它的是扔出来的药水的那一段。
+    pub fn potion_hurt(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.potion_hurt = Some(f);
+        self
+    }
     /// 重写 `hurtServer` 里 `super` 之后的那一段。
     pub fn after_hurt(mut self, f: fn(&mut GoalCtx, Cause, Option<EntityRef>)) -> Self {
         self.after_hurt = Some(f);
@@ -611,6 +626,11 @@ impl EntityClass {
     /// 重写 `mobInteract`。
     pub fn mob_interact(mut self, f: fn(&mut Interaction) -> super::Used) -> Self {
         self.mob_interact = Some(f);
+        self
+    }
+    /// 登记对着它的菜单 `key`：每打开一次用 `rule` 造一份规则。
+    pub fn menu(mut self, key: crate::menu::MenuKey, rule: fn() -> Box<dyn crate::entity_menu::EntityMenu>) -> Self {
+        self.menus.push((key, rule));
         self
     }
     /// `getStepSound`
@@ -1034,4 +1054,19 @@ pub fn is_installed() -> bool {
 /// 刷怪蛋物品（注册表里的名字）→ 种类（模组注册的蛋）。
 pub fn of_egg(item: &str) -> Option<Kind> {
     all().iter().find(|t| t.eggs.iter().any(|e| e.short() == item)).map(|t| t.kind)
+}
+
+/// `LivingEntity.canBeAffected`：先看种类自己写的，再看三个实体标签。
+pub fn can_be_affected(kind: Kind, e: Effect) -> bool {
+    if get(kind).and_then(|t| t.builder.class.can_be_affected).is_some_and(|f| !f(e)) {
+        return false;
+    }
+    let is = |tag| crate::commands::kind_in_vanilla_tag(kind, tag);
+    if is("immune_to_infested") {
+        e.name() != "minecraft:infested"
+    } else if is("immune_to_oozing") {
+        e.name() != "minecraft:oozing"
+    } else {
+        !matches!(e, Effect::Regeneration | Effect::Poison) || !is("ignores_poison_and_regen")
+    }
 }

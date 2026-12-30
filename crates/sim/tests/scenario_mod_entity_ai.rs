@@ -603,6 +603,21 @@ fn hurt_by_ignored_kind() {
     never_targets(&mut g, victim, 20);
 }
 
+// mod-entity-ai / 玩家走了就不追 / 编号给了下一个人
+#[test]
+fn forgets_who_left() {
+    let (mut g, _rules) = game();
+    g.prey = true;
+    let id = spawn(&mut g, "rmc_test_g:avenger", 3.5, 3.5);
+    let from = g.player.pos;
+    hurt(&mut g, id, 1.0, PLAYER, from);
+    g.mob_ticks(4);
+    assert_eq!(mob(&g, id).target_ref(), Some(EntityRef::Player), "前提：在还手");
+    // 下一个人用同一个编号，就站在旁边
+    g.mobs.forget(PLAYER);
+    never_targets(&mut g, id, 20);
+}
+
 // mod-entity-ai / 目标选择 / 叫上同类
 #[test]
 fn alerts_others() {

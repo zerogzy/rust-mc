@@ -34,6 +34,15 @@ pub enum Particle {
 pub const DESTROY_BLOCK: u32 = 2001;
 /// LevelEvent.PARTICLES_SPELL_POTION_SPLASH。
 pub const POTION_SPLASH: u32 = 2002;
+/// LevelEvent.PARTICLES_INSTANT_POTION_SPLASH：有瞬时效果的药水。
+pub const INSTANT_POTION_SPLASH: u32 = 2007;
+/// LevelEvent.SOUND_SPLASH_POTION_BREAK（1053）、有瞬时效果的（1054）；两个一样响。
+pub const POTION_BREAK: u32 = 1053;
+pub const INSTANT_POTION_BREAK: u32 = 1054;
+/// LevelEvent.PARTICLES_AND_SOUND_COBWEB_PLACED 那一条（3018）：编织死的时候放了一格蜘蛛网。
+pub const COBWEB_PLACED: u32 = 3018;
+/// LevelEvent.SOUND_EXTINGUISH_FIRE。
+pub const EXTINGUISH_FIRE: u32 = 1009;
 /// LevelEvent 2018：末影人传送留下的一路粒子；data 是到哪一格（`sim::mob::pack_difference`）。
 pub const TELEPORT_TRAIL: u32 = 2018;
 /// LevelEvent.PARTICLES_DESTROY_PROGRESS：挖掘中的碎屑。
@@ -45,7 +54,7 @@ pub const FACES: [IVec3; 6] = [IVec3::NEG_Y, IVec3::Y, IVec3::NEG_Z, IVec3::Z, I
 
 #[derive(Clone, Debug)]
 pub enum Show {
-    /// ClientboundLevelEventPacket。[`DESTROY_BLOCK`] 的 data 是方块，[`POTION_SPLASH`] 的是物品，[`DESTROY_PROGRESS`] 的是 [`FACES`] 里第几个。
+    /// ClientboundLevelEventPacket。[`DESTROY_BLOCK`] 的 data 是方块，[`POTION_SPLASH`] 的是颜色，[`DESTROY_PROGRESS`] 的是 [`FACES`] 里第几个。
     LevelEvent { event: u32, pos: DVec3, data: BlockId },
     /// ClientboundSoundPacket。spread：放的时候音高再随机加减多少。
     Sound { sound: String, source: Source, pos: DVec3, volume: f32, pitch: f32, spread: f32 },
@@ -86,11 +95,15 @@ impl Game {
     /// 结算 `lv.events` 里的事。w = 世界（玩家受伤事件的上下文用）。
     pub fn settle(&mut self, w: &dyn View) -> Vec<Show> {
         let mut out = Vec::new();
+        let touched: Vec<_> = self.lv.events.iter().filter_map(|e| if let Lv::Touch(t) = e { Some(*t) } else { None }).collect();
+        for t in touched {
+            crate::rivals::touch(self, w, t);
+        }
         // 事件里的下标小于 `n` 的是玩家：第几个对应谁
         let n = crate::tick::players_in(&self.lv);
         let ids: Vec<u32> = self.lv.bodies.iter().take(n).filter(|b| b.is_player()).map(|b| b.id).collect();
         let me = self.id;
-        let index = |id: u32| ids.iter().position(|&i| i == id).or((ids.is_empty() && id == me).then_some(0));
+        let index = |id: u32| ids.iter().position(|&i| i == id).or((n > 0 && ids.is_empty() && id == me).then_some(0));
         // 这一刻有人弄炸的：谁、叫什么
         let bomber = |e: &Lv| if let Lv::Explode { by, .. } = e { (*by != 0).then(|| (*by, self.name_of(*by).to_string())) } else { None };
         let bombers: Vec<(u32, String)> = self.lv.events.iter().filter_map(bomber).collect();
@@ -143,9 +156,13 @@ impl Game {
                 }
                 Lv::TeleportTrail { from, to } => out.push(Show::LevelEvent { event: TELEPORT_TRAIL, pos: from.as_dvec3() + 0.5, data: sim::mob::pack_difference(from, to) }),
                 // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
-                Lv::Splash { pos, stack, effects, direct } => {
+                Lv::LevelEvent { event, pos, data } => out.push(Show::LevelEvent { event, pos: pos.as_dvec3(), data }),
+                // 在上面先做掉了
+                Lv::Touch(_) => {}
+                Lv::Splash { pos, color, effects, direct } => {
                     let direct = direct.and_then(index);
-                    out.push(Show::LevelEvent { event: POTION_SPLASH, pos, data: stack.id });
+                    out.push(Show::LevelEvent { event: POTION_SPLASH, pos, data: color });
+                    out.push(Show::LevelEvent { event: POTION_BREAK, pos, data: 0 });
                     for (i, p) in &mut crowd {
                         let direct = direct.is_some() && *i == direct;
                         let d = p.pos - pos;
@@ -165,6 +182,18 @@ impl Game {
                     }
                 }
                 Lv::Squash { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Anvil, damage)),
+                Lv::WindBurst { pos, power, seen, by } => {
+                    for (i, p) in crowd.iter_mut().filter(|c| c.1.mode != GameMode::Spectator && !c.1.flying) {
+                        // 自己的死带来的风推不到自己
+                        if i.is_some_and(|i| ids.get(i) == Some(&by)) {
+                            continue;
+                        }
+                        let seen = i.and_then(|i| seen.get(i)).copied().unwrap_or(0.0);
+                        if let Some(v) = sim::wind::push(pos, power, p.pos, p.eye_height_target() as f64, seen, p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE)) {
+                            p.push(v);
+                        }
+                    }
+                }
                 Lv::Explode { pos, power, seen, loud, by } => {
                     let bomber = bombers.iter().find(|b| b.0 == by);
                     out.push(Show::Explode { center: pos, radius: power, volume: loud });
@@ -184,7 +213,7 @@ impl Game {
                                 *key = format!("{key}.player:@{name}");
                             }
                             if !p.flying {
-                                p.knocked(p.delta + dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE))));
+                                p.push(dir.normalize_or_zero() * (k * (1.0 - p.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE))));
                             }
                         }
                     }

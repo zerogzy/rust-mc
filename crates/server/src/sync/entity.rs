@@ -3,6 +3,7 @@
 use super::Scene;
 use super::interest::{self, Interest};
 use protocol::game::entity::*;
+use protocol::game::types::ItemStack;
 use protocol::game::motion::{ClientboundEntityMove, Pose, is_near, pack};
 use glam::{DVec3, IVec3};
 use net::Bytes;
@@ -28,6 +29,7 @@ mod serializer {
     pub const CELL: u32 = 2;
     pub const START: u32 = 3;
     pub const BYTES: u32 = 4;
+    pub const STACK: u32 = 5;
 }
 
 /// 编号是哪一类的。
@@ -117,6 +119,10 @@ fn put(id: usize, d: &Datum) -> DataValue {
             }
             serializer::CELL
         }
+        Datum::Item(s) => {
+            let value = crate::stack::encode(&s.as_ref().map_or(ItemStack::EMPTY, crate::stack::plain));
+            return DataValue { id: id as u8, serializer: serializer::STACK, value: value.into() };
+        }
     };
     DataValue { id: id as u8, serializer, value: o.into_vec().into() }
 }
@@ -142,6 +148,7 @@ pub fn read(v: &DataValue) -> Result<Value, CodecError> {
         serializer::FLOAT if v.id == HEAD => return Ok(Value::Head(i.read_float()?)),
         serializer::FLOAT => Datum::Float(i.read_float()?),
         serializer::CELL => Datum::Cell(if i.read_bool()? { Some(IVec3::new(i.read_var_int()?, i.read_var_int()?, i.read_var_int()?)) } else { None }),
+        serializer::STACK => Datum::Item(crate::stack::slot(&mut i, true)?),
         serializer::START if v.id == START => {
             let mut s = Start::default();
             for x in &mut s {
@@ -427,5 +434,48 @@ impl Seen {
             e.link = l;
             let _ = to.send(ClientboundSetEntityLink { source_id: id, dest_id: l });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::item::Stack;
+    use sim::mob::monster::EquipmentSlot;
+
+    /// 身上的东西整件过去：旗帜的图案在组件里，只发编号就成了素的（vanilla-extra-banners）。
+    #[test]
+    fn worn_items_arrive_whole() {
+        let comps = sim::components::load(r#"{"minecraft:max_stack_size":7}"#);
+        assert_ne!(comps, 0, "前提：登记得上");
+        let hat = Stack { comps, ..Stack::named("white_banner", 1).unwrap() };
+        let sword = Stack { damage: 9, ..Stack::named("iron_sword", 1).unwrap() };
+        let mut m = Mob::replica(1, Kind::from_index(0), DVec3::ZERO, 0.0, 0.0, 0.0);
+        m.set_item_slot(EquipmentSlot::Head, Some(hat));
+        m.set_item_slot(EquipmentSlot::MainHand, Some(sword));
+
+        // 照 `send` 发的：只发和上次不一样的
+        let arrive = |now: &Items, last: &mut Items| {
+            let sent: Vec<DataValue> = now.iter().zip(last.iter()).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put(k, a)).collect();
+            for v in &sent {
+                let Ok(Value::Item(k, d)) = read(v) else { panic!("第 {} 项读不回来", v.id) };
+                last[k] = d;
+            }
+        };
+        let mut there = blank();
+        arrive(&m.shown(false), &mut there);
+        let mut copy = Mob::replica(1, Kind::from_index(0), DVec3::ZERO, 0.0, 0.0, 0.0);
+        copy.show(&there);
+        assert_eq!(copy.item_by_slot(EquipmentSlot::Head), Some(hat));
+        assert_eq!(copy.item_by_slot(EquipmentSlot::MainHand), Some(sword));
+        assert_eq!(copy.item_by_slot(EquipmentSlot::Chest), None);
+
+        // 只换组件也要发，脱下来就没了
+        m.set_item_slot(EquipmentSlot::Head, Some(Stack { comps: 0, ..hat }));
+        m.set_item_slot(EquipmentSlot::MainHand, None);
+        arrive(&m.shown(false), &mut there);
+        copy.show(&there);
+        assert_eq!(copy.item_by_slot(EquipmentSlot::Head).map(|s| s.comps), Some(0));
+        assert_eq!(copy.item_by_slot(EquipmentSlot::MainHand), None);
     }
 }

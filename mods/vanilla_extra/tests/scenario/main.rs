@@ -4,17 +4,26 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod banner_look;
+mod banner_maps;
+mod banners;
+mod banners_jar;
+mod clouds;
+mod effect_behaviour;
 mod enchantments;
 mod enchantments_jar;
 mod enderman;
+mod jar_villages;
 mod magma_cube;
 mod player_bow;
 mod polar_bear;
 mod potions;
 mod slime_bat;
+mod thrown_potions;
 mod variants;
 mod vanilla_extra;
 mod vanilla_extra_jar;
+mod villages_jar;
 mod water_mobs;
 mod workstations;
 mod workstations_jar;

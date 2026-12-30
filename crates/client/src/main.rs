@@ -40,6 +40,7 @@ mod script_play;
 mod herd_view;
 mod camera;
 mod far;
+mod cloth;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -192,12 +193,18 @@ mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_entity_ai;
 #[cfg(test)]
+mod scenario_mod_entity_brain;
+#[cfg(test)]
+mod scenario_mod_poi;
+#[cfg(test)]
 mod scenario_carryon_hit;
 #[cfg(test)]
 mod scenario_mod_particles;
 mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
+#[cfg(test)]
+mod scenario_entity_menu;
 #[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
@@ -1091,6 +1098,9 @@ impl App {
                 None => *game.absent_mobs.entry(m.id).or_default() += 1,
             }
         }
+        // 结构带的方块实体数据（箱子的战利品表这些）
+        let data = std::mem::take(&mut self.streamer.store.block_data);
+        self.camera.game.settle_structure_data(&mut WorldEdit(&mut self.streamer, &self.lod), data);
         if self.far_levels() > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
             for ev in self.lod.events.drain(..) {
@@ -1978,6 +1988,9 @@ impl App {
             *r = world::lod::radius(base, l as u32);
         }
         let (cam_pos, camera) = self.camera.camera(&WorldView(&self.streamer));
+        if let Some(g) = self.gui.as_mut() {
+            cloth::begin(&mut g.atlas);
+        }
         let mut entities = blockitem::Verts::default();
         let eye_light = {
             let (s, b) = self.streamer.light_at(cam_pos.x.floor() as i32, cam_pos.y.floor() as i32, cam_pos.z.floor() as i32);
@@ -2006,7 +2019,7 @@ impl App {
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
-                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.drawn(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
                 let unseen = self.camera.unseen();
@@ -4313,6 +4326,7 @@ impl App {
                     let mut l = frame_level!(g);
                     out.map = modframe::fire::<modapi::client::frame::RenderFramePost>(bus, l.as_mut().map(|l| l as _), dt, covered);
                 }
+                cloth::flush(&mut g.atlas);
                 (out.verts, out.uploads) = (cv.verts, g.atlas.take_uploads());
                 out
             }
@@ -5421,7 +5435,7 @@ impl App {
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
-        let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
+        let id = if matches!(m, sim::uses::Menu::Entity(..)) { world::AIR } else { sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z) };
         {
             use home::page::HomePage;
             let page = match m {
@@ -5438,8 +5452,12 @@ impl App {
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
             let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
-            g.screen = Some(sc);
             self.camera.game.open_menu(m, id, &mut WorldEdit(&mut self.streamer, &self.lod));
+            // 对着的生物这一刻没了：没打开，界面也不摆出来
+            if matches!(m, sim::uses::Menu::Entity(..)) && self.camera.game.menu.menu != Some(m) {
+                return;
+            }
+            g.screen = Some(sc);
         }
         self.camera.release_all();
         self.set_grab(false);

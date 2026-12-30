@@ -88,6 +88,14 @@ pub trait MobEffect: Send + Sync + 'static {
         let _ = on;
         None
     }
+    /// 在蜘蛛网里速度乘多少（原版写死在 `WebBlock.entityInside` 里）；None = 照旧。客户端预测和服务端都调。
+    fn cobweb_speed(&self) -> Option<DVec3> {
+        None
+    }
+    /// 带着它的生物、玩家被杀以后从世界里拿走时（照 `onMobRemoved`，`RemovalReason.KILLED`）；别的原因拿走的不调。
+    fn on_mob_removed(&self, c: &mut crate::behavior::BlockCtx, mob: &Removed, amplifier: u8) {
+        let _ = (c, mob, amplifier);
+    }
     /// 玩家刚按下潜行（代替模组在客户端听潜行键）。客户端预测和服务端都调，只改玩家自己。
     fn on_shift_pressed(&self, p: &mut Player) {
         let _ = p;
@@ -130,12 +138,14 @@ pub struct MobEffectInstance {
     pub visible: bool,
     /// 画不画图标（`showIcon`）。
     pub show_icon: bool,
+    /// 信标这类给的，粒子少冒（`ambient`）。
+    pub ambient: bool,
 }
 
 impl MobEffectInstance {
     /// 粒子和图标都开。
     pub fn new(effect: Effect, duration: i32, amplifier: u8) -> Self {
-        Self { effect, duration, amplifier, visible: true, show_icon: true }
+        Self { effect, duration, amplifier, visible: true, show_icon: true, ambient: false }
     }
 
     pub fn visible(mut self, on: bool) -> Self {
@@ -148,27 +158,66 @@ impl MobEffectInstance {
         self
     }
 
+    pub fn ambient(mut self, on: bool) -> Self {
+        self.ambient = on;
+        self
+    }
+
+    fn flags(&self) -> EffectFlags {
+        EffectFlags { visible: self.visible, show_icon: self.show_icon, ambient: self.ambient }
+    }
+
+    /// `isShorterDurationThan`：−1 是一直有。
+    fn shorter_than(&self, other: &Self) -> bool {
+        self.duration != -1 && (self.duration < other.duration || other.duration == -1)
+    }
+
     /// 照 `MobEffectInstance.update`（没有 `hiddenEffect`，design.md D3）。
     pub(crate) fn update(&mut self, new: &Self) {
-        if new.amplifier > self.amplifier {
+        let changed = new.amplifier > self.amplifier || new.amplifier == self.amplifier && self.shorter_than(new);
+        if changed {
             (self.amplifier, self.duration) = (new.amplifier, new.duration);
-        } else if new.amplifier == self.amplifier {
-            self.duration = self.duration.max(new.duration);
+        }
+        if changed || !new.ambient {
+            self.ambient = new.ambient;
         }
         (self.visible, self.show_icon) = (new.visible, new.show_icon);
     }
 }
 
-/// 两个开关（只记不是都开的，`Vitals::flags`）。
+/// 死了、正被拿走的是谁（[`MobEffect::on_mob_removed`]）。
+#[derive(Clone, Copy, Debug)]
+pub struct Removed {
+    pub id: u32,
+    pub pos: DVec3,
+    pub bbox: crate::Aabb,
+    pub player: bool,
+}
+
+impl crate::place::Edits<'_> {
+    /// `LivingEntity.triggerOnDeathMobEffects`
+    pub(crate) fn mob_removed(&mut self, mob: &Removed, effects: &[(Effect, u8)]) {
+        for &(e, amplifier) in effects {
+            if let Effect::Mod(n) = e
+                && let Some(t) = get(n)
+            {
+                t.behaviour.on_mob_removed(&mut crate::behavior::BlockCtx { e: self }, mob, amplifier);
+            }
+        }
+    }
+}
+
+/// 三个开关（只记不是默认的，`Vitals::flags`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffectFlags {
     pub visible: bool,
     pub show_icon: bool,
+    pub ambient: bool,
 }
 
 impl Default for EffectFlags {
     fn default() -> Self {
-        Self { visible: true, show_icon: true }
+        Self { visible: true, show_icon: true, ambient: false }
     }
 }
 
@@ -390,10 +439,16 @@ pub(crate) fn particle_of(e: Effect) -> Option<(Identifier, Option<u32>)> {
     Some((crate::particle::entity_effect(), Some(color)))
 }
 
-/// `LivingEntity.tickEffects` 客户端那半：1/4 的概率，从 `list` 里随机挑一种，在 `min`～`max` 里随机一个位置冒一个。
+/// 每刻冒粒子的概率（`tickEffects`）：平常 1/4，隐身 1/15；看得见的效果全是 `ambient` 的再乘 1/5。`list` 是每种的 (冒不冒, `ambient`)。
+pub(crate) fn puff_odds(invisible: bool, mut list: impl Iterator<Item = (bool, bool)>) -> f32 {
+    let ambient = list.all(|(visible, ambient)| !visible || ambient);
+    1.0 / ((if invisible { 15 } else { 4 }) * if ambient { 5 } else { 1 }) as f32
+}
+
+/// `LivingEntity.tickEffects` 客户端那半：`odds` 的概率，从 `list` 里随机挑一种，在 `min`～`max` 里随机一个位置冒一个。
 /// `rand` 给 0..1 的随机数；`list` 是空的时一次也不取。
-pub(crate) fn puff(list: &[(Identifier, Option<u32>)], min: DVec3, max: DVec3, mut rand: impl FnMut() -> f32) -> Option<ParticleCmd> {
-    if list.is_empty() || rand() >= 0.25 {
+pub(crate) fn puff(list: &[(Identifier, Option<u32>)], odds: f32, min: DVec3, max: DVec3, mut rand: impl FnMut() -> f32) -> Option<ParticleCmd> {
+    if list.is_empty() || rand() >= odds {
         return None;
     }
     let (particle, color) = list[((rand() * list.len() as f32) as usize).min(list.len() - 1)];
@@ -413,10 +468,13 @@ impl Player {
             return;
         }
         let v = &mut self.vitals;
+        let mut flags = new.flags();
+        let was = v.effect_flags(e);
         let fresh = match v.effects.iter_mut().find(|x| x.0 == e) {
             Some(x) => {
-                let mut cur = MobEffectInstance::new(e, x.1, x.2);
+                let mut cur = MobEffectInstance::new(e, x.1, x.2).ambient(was.ambient);
                 cur.update(&new);
+                flags = cur.flags();
                 (x.1, x.2) = (cur.duration, cur.amplifier);
                 false
             }
@@ -426,7 +484,6 @@ impl Player {
             }
         };
         v.flags.retain(|f| f.0 != e);
-        let flags = EffectFlags { visible: new.visible, show_icon: new.show_icon };
         if flags != EffectFlags::default() {
             v.flags.push((e, flags));
         }
@@ -446,8 +503,13 @@ impl Player {
 
     /// 瞬时效果当场作用一次（`MobEffect.applyInstantaneousEffect`）；不是瞬时的什么都不做。
     pub fn apply_instant(&mut self, e: Effect, amplifier: u8, scale: f64) {
+        self.apply_instant_with(e, amplifier, scale, |p, d| _ = p.hurt(Cause::Magic, d));
+    }
+
+    /// 同上，扣血交给 `hurt` 做（有人扔的药水，伤害算他的）。
+    pub fn apply_instant_with(&mut self, e: Effect, amplifier: u8, scale: f64, hurt: impl FnMut(&mut Player, f32)) {
         if let (Effect::Mod(n), true) = (e, is_instantaneous(e)) {
-            self.effect_call(n, |b, c| b.apply_instantaneous_effect(c, amplifier, scale));
+            self.effect_call_with(n, |b, c| b.apply_instantaneous_effect(c, amplifier, scale), hurt);
         }
     }
 
@@ -472,6 +534,10 @@ impl Player {
 
     /// 调一次模组效果的回调，做掉它记下的扣血、加血，命令放进 [`Player::fx_cmds`]。
     pub(crate) fn effect_call<R: Default>(&mut self, n: u16, f: impl FnOnce(&dyn MobEffect, &mut EffectCtx) -> R) -> R {
+        self.effect_call_with(n, f, |p, d| _ = p.hurt(Cause::Magic, d))
+    }
+
+    fn effect_call_with<R: Default>(&mut self, n: u16, f: impl FnOnce(&dyn MobEffect, &mut EffectCtx) -> R, mut hurt: impl FnMut(&mut Player, f32)) -> R {
         let Some(t) = get(n) else { return R::default() };
         let mut c = EffectCtx::new(EffectTarget::Player(self), self.vitals.rng);
         let r = f(&*t.behaviour, &mut c);
@@ -479,9 +545,7 @@ impl Player {
         self.vitals.rng = rng;
         for op in ops {
             match op {
-                Op::Hurt(d) => {
-                    self.hurt(Cause::Magic, d);
-                }
+                Op::Hurt(d) => hurt(self, d),
                 Op::Heal(d) => {
                     self.vitals.heal_by(d);
                     // 「加」负的（瞬间治疗的等级大到移位溢出）：血最低是 0（LivingEntity.setHealth），到 0 就死
@@ -506,19 +570,21 @@ impl Player {
         self.effect_call(n, |b, c| b.apply_effect_tick(c, amp))
     }
 
-    /// 身上的模组效果冒粒子，顺便清掉已经没有的效果的开关（design.md D4、D11）。
+    /// 身上的效果冒粒子，顺便清掉已经没有的效果的开关（design.md D4、D11）。
     pub(crate) fn effect_puffs(&mut self) {
         let v = &mut self.vitals;
         if !v.flags.is_empty() {
             let has = &v.effects;
             v.flags.retain(|f| has.iter().any(|x| x.0 == f.0));
         }
-        let list: Vec<_> = v.effects.iter().filter(|x| matches!(x.0, Effect::Mod(_)) && v.effect_flags(x.0).visible).filter_map(|x| particle_of(x.0)).collect();
+        let list: Vec<_> = v.effects.iter().filter(|x| v.effect_flags(x.0).visible).filter_map(|x| particle_of(x.0)).collect();
         if list.is_empty() || !self.alive() {
             return;
         }
+        let v = &self.vitals;
+        let odds = puff_odds(v.has(Effect::Invisibility), v.effects.iter().map(|x| v.effect_flags(x.0)).map(|f| (f.visible, f.ambient)));
         let b = self.bbox();
-        if let Some(p) = puff(&list, b.min, b.max, || self.vitals.rand()) {
+        if let Some(p) = puff(&list, odds, b.min, b.max, || self.vitals.rand()) {
             self.fx_cmds.push(Cmd::Particles(p));
         }
     }
@@ -540,11 +606,32 @@ mod tests {
         assert_eq!(a.duration, 250);
         a.update(&MobEffectInstance::new(e, 5, 2));
         assert_eq!((a.duration, a.amplifier), (5, 2));
+        a.update(&MobEffectInstance::new(e, -1, 2));
+        assert_eq!(a.duration, -1, "一直有的比多长的都长");
+        a.update(&MobEffectInstance::new(e, 9999, 2));
+        assert_eq!(a.duration, -1);
+    }
+
+    #[test]
+    fn ambient_follows_vanilla() {
+        let e = Effect::Speed;
+        let mut a = MobEffectInstance::new(e, 200, 1).ambient(true);
+        a.update(&MobEffectInstance::new(e, 100, 1).ambient(true));
+        assert!(a.ambient);
+        a.update(&MobEffectInstance::new(e, 100, 0));
+        assert!(!a.ambient, "弱的也能把它去掉");
+        a.update(&MobEffectInstance::new(e, 100, 1).ambient(true));
+        assert!(!a.ambient, "没换掉时长和等级的加不上");
+        a.update(&MobEffectInstance::new(e, 300, 1).ambient(true));
+        assert!(a.ambient);
+        let odds = |inv, l: &[(bool, bool)]| (1.0 / puff_odds(inv, l.iter().copied())).round() as i32;
+        assert_eq!([odds(false, &[(true, false)]), odds(true, &[(true, false)]), odds(false, &[(true, true)]), odds(true, &[(true, true)])], [4, 15, 20, 75]);
+        assert_eq!([odds(false, &[(true, true), (true, false)]), odds(false, &[(true, true), (false, false)])], [4, 20]);
     }
 
     #[test]
     fn puff_empty_takes_no_random() {
-        assert!(puff(&[], DVec3::ZERO, DVec3::ONE, || panic!("不该取随机数")).is_none());
+        assert!(puff(&[], 0.25, DVec3::ZERO, DVec3::ONE, || panic!("不该取随机数")).is_none());
     }
 
     #[test]
@@ -557,7 +644,7 @@ mod tests {
             seed ^= seed << 17;
             (seed >> 40) as f32 / (1u64 << 24) as f32
         };
-        let got: Vec<_> = (0..4000).filter_map(|_| puff(&list, DVec3::ZERO, DVec3::new(1.0, 2.0, 1.0), &mut r)).collect();
+        let got: Vec<_> = (0..4000).filter_map(|_| puff(&list, 0.25, DVec3::ZERO, DVec3::new(1.0, 2.0, 1.0), &mut r)).collect();
         assert!((850..1150).contains(&got.len()), "{}", got.len());
         assert!(got.iter().all(|p| p.pos.cmpge(DVec3::ZERO).all() && p.pos.cmple(DVec3::new(1.0, 2.0, 1.0)).all()));
     }

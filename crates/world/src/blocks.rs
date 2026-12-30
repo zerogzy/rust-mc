@@ -238,6 +238,9 @@ pub struct Item {
     pub rarity: Rarity,
     /// 模组物品自己带的攻击伤害、攻击速度（`ItemProps::attributes`）。
     pub weapon: Option<(f32, f32)>,
+    /// 模组物品挖掉一个方块、打中一下各掉几点耐久；原版和老模块的是 0（它们看名字，`sim::item`）。
+    pub damage_per_block: u8,
+    pub damage_per_attack: u8,
 }
 
 #[derive(Clone)]
@@ -434,6 +437,8 @@ fn load() -> Registry {
                 spyglass: false,
                 rarity: Rarity::Common,
                 weapon: None,
+                damage_per_block: 0,
+                damage_per_attack: 0,
             }
         })
         .collect();
@@ -449,7 +454,7 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
     }
     // 科技模组：自己的页签
     for p in tech {
@@ -462,7 +467,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {

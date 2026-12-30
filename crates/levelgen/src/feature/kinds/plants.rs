@@ -1,5 +1,5 @@
 // 照抄原版 26.3 net/minecraft/world/level/levelgen/feature/{SimpleBlockFeature,BlockColumnFeature,BambooFeature,VinesFeature,
-// VegetationPatchFeature,BlockBlobFeature,DiskFeature}.java
+// VegetationPatchFeature,BlockBlobFeature,BlockPileFeature,DiskFeature}.java
 // 改动：不排刻，不登记后处理。
 
 use std::sync::Arc;
@@ -300,6 +300,43 @@ impl Feature for BlockBlob {
             }
             let (x, y, z) = (random.next_int_bounded(2), random.next_int_bounded(2), random.next_int_bounded(2));
             origin = origin.offset(x - 1, -y, z - 1);
+        }
+        true
+    }
+}
+
+/// 村庄路边的干草堆、南瓜堆、雪堆这些。
+pub(crate) struct BlockPile(Arc<StateProvider>);
+
+impl BlockPile {
+    pub fn parse<'a>(node: Node<'a>, l: &Loader<'a>) -> Result<Self, Error> {
+        Ok(Self(l.provider(node.field("state_provider")?)?))
+    }
+
+    fn try_place(&self, world: &mut World, random: &mut WorldgenRandom, pos: BlockPos) {
+        if !world.get(pos).is_air() {
+            return;
+        }
+        let below = world.get(pos.below());
+        if if below.is(B.dirt_path) { random.next_boolean() } else { below.is_face_sturdy(Direction::Up) } {
+            let state = self.0.get(world, random, pos);
+            world.set(pos, state);
+        }
+    }
+}
+
+impl Feature for BlockPile {
+    fn place(&self, world: &mut World, random: &mut WorldgenRandom, origin: BlockPos) -> bool {
+        if origin.y < world.level.min_y() + 5 {
+            return false;
+        }
+        let (xr, zr) = (2 + random.next_int_bounded(2), 2 + random.next_int_bounded(2));
+        for pos in between(origin.offset(-xr, 0, -zr), origin.offset(xr, 1, zr)) {
+            let (xd, zd) = (origin.x - pos.x, origin.z - pos.z);
+            let reach = random.next_float() * 10.0 - random.next_float() * 6.0;
+            if (xd * xd + zd * zd) as f32 <= reach || random.next_float() < 0.031 {
+                self.try_place(world, random, pos);
+            }
         }
         true
     }

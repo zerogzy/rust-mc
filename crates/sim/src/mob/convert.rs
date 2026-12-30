@@ -9,6 +9,7 @@ use super::{Env, GONE, Mob, Mobs, Used, flag, types};
 use crate::effect::MobEffectInstance;
 use crate::hooks::{Cmd, Why};
 use crate::item::Stack;
+use crate::menu::MenuKey;
 use super::ai::{EntityRef, GoalCtx};
 use glam::{DVec3, IVec3};
 use world::BlockId;
@@ -136,6 +137,22 @@ impl Interaction<'_> {
     /// 不要引擎自己的那一半：重写了 `mobInteract`、没调 `super` 的就是这样。
     pub fn skip_engine(&mut self) {
         self.settled = true;
+    }
+
+    /// 右键的玩家的实体编号。
+    pub fn player(&self) -> u32 {
+        self.env.who
+    }
+
+    /// 实体类登记的第 `n` 种菜单（[`super::types::EntityClass::menu`] 的先后）。
+    pub fn menu(&self, n: usize) -> Option<MenuKey> {
+        types::get(self.mob().kind)?.builder.class.menus.get(n).map(|e| e.0)
+    }
+
+    /// `Player.openMenu`：给右键的玩家打开对着这只生物的菜单 `key`，要用 [`super::types::EntityClass::menu`] 登记过。
+    /// 把它的返回值当成 `mobInteract` 的返回值。
+    pub fn open_menu(&self, key: MenuKey) -> Used {
+        Used::Open(key)
     }
 
     /// `Level.playSound`

@@ -20,6 +20,8 @@ pub enum Used {
     /// 什么都没用掉，但有动作。
     Done,
     Ride(u32),
+    /// 打开对着它的菜单（[`super::Interaction::open_menu`]）。
+    Open(crate::menu::MenuKey),
 }
 
 fn dye(item: &str) -> Option<u8> {
