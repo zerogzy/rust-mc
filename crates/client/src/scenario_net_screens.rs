@@ -20,7 +20,7 @@ use net::{Address, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
 use protocol::game::block::{ServerboundSignUpdate, SignTextSlot};
 use protocol::game::chunk::{ClientboundChunkBatchFinished, ServerboundChunkBatchReceived};
 use protocol::game::player::{ServerboundSetCarriedItem, ServerboundUseItemOn};
-use protocol::game::types::{BlockHitResult, Direction, InteractionHand};
+use protocol::game::types::{BlockHitResult, Direction, ITEM_STACK, InteractionHand, ItemStack};
 use protocol::{AnyPacket, AnyPayload, ClientConnection, ClientEvent, ClientOptions, CodecError, HANDSHAKE_VERSION, NetworkRegistry, PacketFlow, Protocols, Received};
 use server::{DedicatedServer, Tuning, WorldSetup, payloads};
 use sim::hooks::SlotTable;
@@ -826,6 +826,7 @@ struct Raw {
 }
 
 const UI_ACT: &str = "rmc:ui_act";
+const CARRIED: &str = "rmc:creative_carried";
 
 impl Raw {
     #[track_caller]
@@ -836,7 +837,9 @@ impl Raw {
         let registry = NetworkRegistry::setup_client(
             |e| {
                 let r = e.registrar("rmc", "1").optional();
-                r.play_raw(UI_ACT, Some(PacketFlow::Serverbound), encode, decode, None);
+                for id in [UI_ACT, CARRIED] {
+                    r.play_raw(id, Some(PacketFlow::Serverbound), encode, decode, None);
+                }
                 for id in ["rmc:open_page", "rmc:ui_out"] {
                     r.play_raw(id, Some(PacketFlow::Clientbound), encode, decode, None);
                 }
@@ -887,8 +890,13 @@ impl Raw {
 
     #[track_caller]
     fn send(&self, bytes: Vec<u8>) {
-        let sent = self.inner.handle().send_payload(protocol::Payloads(vec![AnyPayload::raw(UI_ACT, Arc::new(bytes))]));
-        sent.unwrap_or_else(|e| panic!("发不出去，服务端没有登记 {UI_ACT} 或者版本不是 1：{e:?}"));
+        self.send_on(UI_ACT, bytes);
+    }
+
+    #[track_caller]
+    fn send_on(&self, id: &'static str, bytes: Vec<u8>) {
+        let sent = self.inner.handle().send_payload(protocol::Payloads(vec![AnyPayload::raw(id, Arc::new(bytes))]));
+        sent.unwrap_or_else(|e| panic!("发不出去，服务端没有登记 {id} 或者版本不是 1：{e:?}"));
     }
 
     /// 点一下饰品栏的眼睛，等服务端办到：写的格式是对的，人也还连着。
@@ -929,6 +937,39 @@ fn rejected(list: &[(&'static str, Vec<u8>)]) {
         let was = person(&mut server, "Bob", |g| g.inv.extra.hidden[BACK]);
         bob.fence(&mut server);
         assert_ne!(person(&mut server, "Bob", |g| g.inv.extra.hidden[BACK]), was, "{what}：Bob 的动作照办");
+    }
+}
+
+// net-screens / 不合规矩的动作不办 / 生存模式冒充创造（鼠标上那叠的组件只检查、不登记：登记了的不释放，能一直发新的把内存占满）
+#[test]
+fn 生存模式冒充创造时不登记组件() {
+    for mode in ["survival", "creative"] {
+        let dir = TempDir::thick(&format!("gamemode={mode}"));
+        let mut server = start(&dir);
+        let mut raw = Raw::enter(&mut server, "Mallory");
+        let text = format!("{{\"minecraft:custom_data\":{{rmc_carried_{mode}:1}}}}");
+        let mut patch = protocol::FriendlyByteBuf::new();
+        patch.write_utf(&text).unwrap();
+        let name = world::Identifier::parse("rust_mc:patch").unwrap();
+        let stone = |data: Vec<u8>| {
+            let i = ItemStack { components: vec![(name, data.into())], ..ItemStack::new(st("stone", 1).unwrap().id, 1) };
+            let mut o = protocol::FriendlyByteBuf::new();
+            protocol::StreamCodec::encode(&ITEM_STACK, &mut o, &i).unwrap();
+            o.into_vec()
+        };
+        raw.send_on(CARRIED, stone(patch.into_vec()));
+        // 后发的办到了，前面的也办过了
+        raw.works(&mut server, "Mallory");
+        let creative = mode == "creative";
+        assert_eq!(person(&mut server, "Mallory", |g| g.inv.carried.is_some()), creative, "{mode}：创造模式的照样拿得到");
+        assert_eq!(sim::components::is_registered(&text), creative, "{mode}");
+        // 写坏的：说有 5 个字节，一个也没有。什么模式都断开
+        raw.send_on(CARRIED, stone(vec![5]));
+        let end = Instant::now() + LONG;
+        while raw.lost.is_none() {
+            raw.step(&mut server);
+            assert!(Instant::now() < end, "{mode}：写坏的应当断开");
+        }
     }
 }
 

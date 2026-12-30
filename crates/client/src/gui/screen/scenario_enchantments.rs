@@ -54,7 +54,7 @@ fn gui(enchantments: Arc<Enchantments>) -> Gui {
 
 /// 一叠带着组件的东西。
 fn with(name: &str, comps: &str) -> Stack {
-    let comps = sim::components::try_load(comps).unwrap_or_else(|| panic!("{comps} 有读不懂的组件"));
+    let comps = sim::components::try_load(comps, usize::MAX).unwrap_or_else(|| panic!("{comps} 有读不懂的组件"));
     assert_ne!(comps, 0, "前提：带着组件");
     Stack { comps, ..Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")) }
 }

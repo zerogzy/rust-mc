@@ -1,13 +1,14 @@
 //! 模组消息在网络上怎么走（openspec 变更 mod-payloads）：模组在 `sim::hooks` 里登记的，
 //! 登记成 `custom_payload` 的通道。两端各建一份，进服时协商；单进程的内存连接不用它。
 
+use crate::action::Creative;
 use crate::stack;
 use crate::sync::inventory::MAX_EXTRA;
 use game::menu::{UiAct, UiOut};
 use protocol::codec::of;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{
-    AnyPacket, AnyPayload, ByteReader, CodecError, Component, ConnectionHandle, CustomPacketPayload, FriendlyByteBuf, NetworkRegistry, PacketFlow, PayloadContext, RegisterPayloadHandlersEvent,
+    AnyPacket, AnyPayload, ByteReader, CodecError, ConnectionHandle, CustomPacketPayload, FriendlyByteBuf, NetworkRegistry, PacketFlow, PayloadContext, RegisterPayloadHandlersEvent,
     StreamCodec,
 };
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,7 @@ pub(crate) enum Got {
     /// 模组的：第几种，内容。
     Mod(usize, PayloadValue),
     Ui(UiAct),
+    Creative(Creative),
 }
 
 /// 收包时处理器拿到的对象：先记下来，和别的包按到的先后排。
@@ -97,9 +99,8 @@ fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
     e.registrar("rmc", "1")
         .optional()
         .play_to_server(of(write_ui, read_ui), |p: &UiPayload, ctx| put(ctx, Got::Ui(p.0.clone())))
-        .play_to_server(of(|o, p: &CarriedPayload| ITEM_STACK.encode(o, &p.0), |i| ITEM_STACK.decode(i).map(CarriedPayload)), |p: &CarriedPayload, ctx| match stack::read(&p.0) {
-            Ok(r) => put(ctx, Got::Ui(UiAct::CreativeCarried(r.stack))),
-            Err(e) => ctx.disconnect(Component::translatable_with("disconnect.genericReason", [e.0])),
+        .play_to_server(of(|o, p: &CarriedPayload| ITEM_STACK.encode(o, &p.0), |i| ITEM_STACK.decode(i).map(CarriedPayload)), |p: &CarriedPayload, ctx| {
+            put(ctx, Got::Creative(Creative { slot: None, item: p.0.clone() }))
         })
         .play_to_client(of(write_out, read_out))
         .play_to_client(of(

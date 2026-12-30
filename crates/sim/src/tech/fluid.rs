@@ -4,9 +4,22 @@
 //! 流体标签（"c:ethanol"、"water"）按名字的路径部分认：c:X = 路径是 X 的流体（加几个别名）。
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::cell::Cell;
 use std::sync::RwLock;
 
 static NAMES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
+
+thread_local! {
+    static CHECKING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// 这条线程跑 `f` 的时候 [`fluid`] 不登记没见过的名字，给一个没人用的编号；读出来的东西只能拿来看读不读得懂。
+pub(crate) fn without_registering<R>(f: impl FnOnce() -> R) -> R {
+    let was = CHECKING.replace(true);
+    let out = f();
+    CHECKING.set(was);
+    out
+}
 
 /// 名字 → 编号（0 = 没有流体）。没登记过的现在登记。
 pub fn fluid(name: &str) -> u16 {
@@ -16,6 +29,9 @@ pub fn fluid(name: &str) -> u16 {
     let name = if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") };
     if let Some(i) = NAMES.read().unwrap().iter().position(|n| *n == name) {
         return i as u16 + 1;
+    }
+    if CHECKING.get() {
+        return u16::MAX;
     }
     let mut t = NAMES.write().unwrap();
     if let Some(i) = t.iter().position(|n| *n == name) {
@@ -278,4 +294,20 @@ pub fn bucket_use(tank: &mut Tank, cap: i32, h: &mut crate::uses::Hand, can_fill
         *h.held = Some(crate::item::Stack::named("bucket", 1).unwrap());
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checking_registers_no_fluid() {
+        let known = |n: &str| NAMES.read().unwrap().iter().any(|x| *x == n);
+        let text = r#"{"Fluid":["rmc_test:never_seen",5]}"#;
+        assert!(crate::tech::data_readable(text));
+        assert!(!known("rmc_test:never_seen"), "只检查的不登记");
+        assert!(!crate::tech::data_readable(r#"{"Fluid":["rmc_test:never_seen"]}"#));
+        assert_ne!(crate::tech::data_from_text(text), 0);
+        assert!(known("rmc_test:never_seen"), "真读的登记");
+    }
 }

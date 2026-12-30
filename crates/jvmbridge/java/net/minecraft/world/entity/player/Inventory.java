@@ -56,7 +56,7 @@ public class Inventory implements Container, Nameable {
         if (itemStack.isEmpty() || this.player.rmcTarget() == Entity.NO_TARGET) {
             return false;
         }
-        Native.give(Ids.id(itemStack.getItem()), itemStack.getCount());
+        Native.give(Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.rmcComps());
         itemStack.setCount(0);
         return true;
     }

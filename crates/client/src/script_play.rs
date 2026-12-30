@@ -13,7 +13,7 @@
 
 use crate::gui::menu::{Menu, Page};
 use crate::options::{Act, Opt, Options};
-use crate::{App, Args};
+use crate::{App, Args, Quit};
 use serde::Deserialize;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -47,6 +47,10 @@ enum Step {
     Release(Act),
     /// 偏航、俯仰。
     Look(f32, f32),
+    /// 鼠标移到（界面像素，左上角是 0 0）、移过去点一下左键、移过去滚几格。
+    Point(f32, f32),
+    Click(f32, f32),
+    Wheel(f32, f32, f32),
     /// 在游戏里打开菜单的一页、关掉菜单。
     Page(String),
     Close,
@@ -119,10 +123,10 @@ pub(crate) fn connects(p: &Option<ScriptPlay>) -> bool {
 
 impl App {
     /// 每帧调：到时候了走一步。
-    pub(crate) fn script_play(&mut self) {
+    pub(crate) fn script_play(&mut self, el: &Quit) {
         let Some(mut p) = self.script_play.take() else { return };
         if self.renderer.is_some() && !self.shot_asked && !p.asked && p.errors == 0 && Instant::now() >= p.next {
-            if let Err(e) = self.script_step(&mut p) {
+            if let Err(e) = self.script_step(el, &mut p) {
                 eprintln!("脚本试玩：{e}");
                 p.errors += 1;
                 self.script_end(&mut p);
@@ -155,7 +159,7 @@ impl App {
         p.saving.push(std::thread::spawn(move || crate::write_shot(&path, &s).map_err(|e| format!("{} 没存上：{e}", path.display()))));
     }
 
-    fn script_step(&mut self, p: &mut ScriptPlay) -> Result<(), String> {
+    fn script_step(&mut self, el: &Quit, p: &mut ScriptPlay) -> Result<(), String> {
         if let Some(at) = p.script.connect.take_if(|_| self.menu.is_some()) {
             let (host, port) = at.rsplit_once(':').and_then(|(h, n)| Some((h, n.parse().ok()?))).ok_or_else(|| format!("{at} 不是 主机:端口"))?;
             let Some(g) = self.gui.as_mut() else { return Err("界面还没好".into()) };
@@ -185,6 +189,9 @@ impl App {
             Some(Step::Hold(a)) => self.bind_event(self.options.bind(a), true, false),
             Some(Step::Release(a)) => self.bind_event(self.options.bind(a), false, false),
             Some(Step::Look(yaw, pitch)) => (self.camera.game.player.y_rot, self.camera.game.player.x_rot) = (yaw, pitch),
+            Some(Step::Point(x, y)) => self.point_at(el, x, y),
+            Some(Step::Click(x, y)) => self.click_at(el, x, y),
+            Some(Step::Wheel(x, y, lines)) => self.wheel_at(el, lines, x, y),
             Some(Step::Page(name)) => {
                 let page = Page::parse(&name).ok_or_else(|| format!("没有 {name} 这一页"))?;
                 self.pause();
@@ -224,8 +231,8 @@ mod tests {
 
     #[test]
     fn scripts_read_and_reject() {
-        let s: Script = serde_json::from_str(r#"{"steps": [{"say": "/seed"}, {"film": [8, 200]}, "shot", {"hold": "Attack"}, {"look": [0, 5.5]}, {"options": {"ao": false}}]}"#).unwrap();
-        assert_eq!(s.steps.len(), 6);
+        let s: Script = serde_json::from_str(r#"{"steps": [{"say": "/seed"}, {"film": [8, 200]}, "shot", {"hold": "Attack"}, {"look": [0, 5.5]}, {"point": [10, 20.5]}, {"click": [1, 2]}, {"wheel": [1, 2, -1]}, {"options": {"ao": false}}]}"#).unwrap();
+        assert_eq!(s.steps.len(), 9);
         assert!(matches!(s.steps[1], Step::Film(8, 200)));
         assert!(serde_json::from_str::<Script>(r#"{"steps": ["dance"]}"#).is_err());
         assert!(serde_json::from_str::<Script>(r#"{"step": []}"#).is_err());
