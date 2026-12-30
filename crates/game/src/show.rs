@@ -161,7 +161,7 @@ impl Game {
                 // levelEvent 2002：碎瓶声、瓶子渣、一大团药水粒子；玩家在 4 格里按远近吃到效果
                 Lv::LevelEvent { event, pos, data } => out.push(Show::LevelEvent { event, pos: pos.as_dvec3(), data }),
                 // 在上面先做掉了
-                Lv::Touch(_) => {}
+                Lv::Touch(_) | Lv::Equip { .. } => {}
                 Lv::Splash { pos, color, effects, direct } => {
                     let direct = direct.and_then(index);
                     out.push(Show::LevelEvent { event: POTION_SPLASH, pos, data: color });

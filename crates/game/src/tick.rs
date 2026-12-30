@@ -42,7 +42,24 @@ pub(crate) fn people<'a>(present: bool, me: &'a mut sim::player::Player, others:
 
 /// 一只生物在 `Level::bodies` 里的样子。
 fn mob_body(m: &sim::mob::Mob) -> sim::level::Body {
-    sim::level::Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind) }
+    sim::level::Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind), free: m.dispenser_slots() }
+}
+
+/// 玩家的装备格，按 `sim::armor::SLOTS` 的编号；马铠、鞍这些玩家没有的格子是 None。
+fn gear_slot(inv: &mut crate::inventory::Inventory, slot: usize) -> Option<&mut sim::item::Slot> {
+    match slot {
+        0 => Some(&mut inv.items[inv.selected]),
+        1 => Some(&mut inv.offhand),
+        2..=5 => Some(&mut inv.armor[slot - 2]),
+        _ => None,
+    }
+}
+
+/// 玩家空着哪几格，见 `Body::free`。
+fn free_slots(inv: &crate::inventory::Inventory) -> u8 {
+    let [feet, legs, chest, head] = inv.armor;
+    let gear = [inv.items[inv.selected], inv.offhand, feet, legs, chest, head];
+    gear.iter().enumerate().filter(|(_, s)| s.is_none()).fold(0, |n, (i, _)| n | 1 << i)
 }
 
 /// LivingEntity.knockback：从 `from` 那边打来，力度 `power`；击退抗性（护甲材料）按比例减，减完没了就不动。
@@ -350,13 +367,60 @@ impl Game {
         let list = &mut self.lv.bodies;
         list.clear();
         // 先是不旁观、死了没过 20 刻的玩家（`tickDeath` 那时拿走身体）；事件里的下标按 [`players_in`] 分开
-        let body = |id: u32, p: &sim::player::Player, shift: bool| (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), living: p.alive(), shift, on_ground: p.on_ground, kind: None });
+        let body = |id: u32, p: &sim::player::Player, inv: &crate::inventory::Inventory, shift: bool| {
+            (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), living: p.alive(), shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
+        };
         if self.present {
-            list.extend(body(self.id, &self.player, shift));
+            list.extend(body(self.id, &self.player, &self.inv, shift));
         }
-        list.extend(self.others.iter().filter(|o| o.present).filter_map(|o| body(o.id, &o.player, o.hands_on.keys.shift)));
+        list.extend(self.others.iter().filter(|o| o.present).filter_map(|o| body(o.id, &o.player, &o.inv, o.hands_on.keys.shift)));
         // 动物排在玩家后面：踩压力板、被活塞推、被药水溅到。在场的都在旁观、一个人也没有时照样算
         list.extend(self.mobs.list.iter().map(mob_body));
+    }
+
+    /// 发射器这一刻给谁穿了什么（`EquipmentDispenseItemBehavior`）。那一格在同一刻里被别的东西占了、人不在了，就掉在发射器前面。
+    fn wear_dispensed(&mut self) {
+        use sim::level::Event as E;
+        if !self.lv.events.iter().any(|e| matches!(e, E::Equip { .. })) {
+            return;
+        }
+        let (worn, rest) = std::mem::take(&mut self.lv.events).into_iter().partition(|e| matches!(e, E::Equip { .. }));
+        self.lv.events = rest;
+        for e in Vec::into_iter(worn) {
+            let E::Equip { who, slot, stack, at } = e else { continue };
+            let done = if sim::mob::is_player(who) { self.dress(who, slot, stack) } else { self.dress_mob(who, slot, stack) };
+            if !done {
+                self.lv.events.push(E::Pop { pos: at, stack });
+            }
+        }
+    }
+
+    fn dress(&mut self, who: u32, slot: usize, stack: sim::item::Stack) -> bool {
+        let put = |g: &mut Self| {
+            let Some(place) = gear_slot(&mut g.inv, slot).filter(|s| s.is_none() && g.player.alive()) else { return false };
+            *place = Some(stack);
+            // 护甲、副手的盾牌换上时 `Gear::tick` 会响，别的（头颅、鞘翅）在这里响
+            if slot != 1 && sim::armor::armor(stack.id).is_none() && let Some(e) = sim::armor::Equippable::of(&stack) {
+                g.player.sound(e.sound.trim_start_matches("minecraft:"), 1.0, 1.0, 0.0);
+            }
+            true
+        };
+        self.as_player(who, put).unwrap_or(false)
+    }
+
+    fn dress_mob(&mut self, who: u32, slot: usize, stack: sim::item::Stack) -> bool {
+        let Some(m) = self.mobs.get_mut(who) else { return false };
+        if !m.wear_dispensed(slot, stack) {
+            return false;
+        }
+        // `Pig.getEquipSound`：鞍用猪自己的
+        let saddle = slot == sim::armor::SADDLE && m.kind == sim::mob::Kind::Pig;
+        let source = if sim::mob::monster(m.kind) { "hostile" } else { "neutral" };
+        let name = if saddle { Some("minecraft:entity.pig.saddle".to_string()) } else { sim::armor::Equippable::of(&stack).map(|e| e.sound) };
+        if let Some(name) = name {
+            self.lv.play_sound(m.pos, &name, source, 1.0, 1.0);
+        }
+        true
     }
 
     /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。
@@ -421,6 +485,7 @@ impl Game {
             crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
         self.answer(w);
+        self.wear_dispensed();
         let n = players_in(&self.lv);
         for e in &self.lv.events {
             use sim::level::Event as E;

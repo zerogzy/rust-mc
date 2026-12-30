@@ -266,6 +266,17 @@ pub(crate) fn kind_in_vanilla_tag(kind: crate::mob::Kind, tag: &str) -> bool {
     id.strip_prefix("minecraft:").is_some_and(|n| vanilla_entity_tags().get(tag).is_some_and(|l| l.contains(&n)))
 }
 
+/// 这个世界的实体标签：数据包里的，和原版自带的。
+#[derive(Clone, Default)]
+pub struct EntityTags(pub(super) Arc<TagBook>);
+
+impl EntityTags {
+    /// `kind`（完整 id）在不在标签 `tag`（完整 id，不带 #）里。
+    pub fn has(&self, tag: &str, kind: &str) -> bool {
+        self.0.kind_ids(tag).is_some_and(|l| l.iter().any(|k| k == kind))
+    }
+}
+
 impl TagBook {
     /// 认得的附魔（全名）：原版的，和这个世界的数据包、模组里的。只认名字，不管登没登记。
     pub fn knows_enchantment(&self, id: &str) -> bool {

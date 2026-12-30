@@ -349,6 +349,8 @@ pub struct EntityClass {
     pub sensitive_to_water: bool,
     /// 重写的 `requiresCustomPersistence`：是真的时候离人多远也不消失。
     pub custom_persistence: Option<fn(&Mob) -> bool>,
+    /// `canPickUpLoot`：肯不肯捡东西。发射器只给肯捡的穿；没给的不肯。
+    pub can_pick_up_loot: Option<fn(&Mob) -> bool>,
     /// `aiStep` 里只在客户端做的那一段：每刻放的粒子。
     pub client_tick: Option<ClientTick>,
     /// `createNavigation` 给 `WaterBoundPathNavigation`：只在水里找路。
@@ -445,6 +447,7 @@ impl EntityClass {
             on_set_target: None,
             sensitive_to_water: false,
             custom_persistence: None,
+            can_pick_up_loot: None,
             client_tick: None,
             water_bound: false,
             move_control: None,
@@ -619,6 +622,11 @@ impl EntityClass {
     /// 重写 `requiresCustomPersistence`。
     pub fn custom_persistence(mut self, f: fn(&Mob) -> bool) -> Self {
         self.custom_persistence = Some(f);
+        self
+    }
+    /// `canPickUpLoot`：肯不肯捡东西。
+    pub fn can_pick_up_loot(mut self, f: fn(&Mob) -> bool) -> Self {
+        self.can_pick_up_loot = Some(f);
         self
     }
     /// 客户端每刻放的粒子。

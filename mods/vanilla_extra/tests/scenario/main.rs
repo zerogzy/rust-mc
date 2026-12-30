@@ -12,6 +12,7 @@ mod brewing;
 mod cartography;
 mod cartography_screen;
 mod clouds;
+mod dispensers;
 mod effect_behaviour;
 mod enchantment_bow_jar;
 mod enchantment_effects_jar;

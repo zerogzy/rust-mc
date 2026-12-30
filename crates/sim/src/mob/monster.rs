@@ -9,6 +9,7 @@ use super::attributes::{AttributeModifier, ModifierOperation};
 use super::ext::Ext;
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use crate::armor::SADDLE;
 use crate::attribute::BURNING_TIME;
 use crate::enchantment::Enchantments;
 use crate::enchantment_helper::After;
@@ -365,21 +366,22 @@ impl Mobs {
 
     // ---------------- 掉手里的东西 ----------------
 
-    /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%。
+    /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%；说了一定掉的（`DropChances.isPreserved`）怎么死都掉，也不磨。
     pub(super) fn drop_gear(&mut self, m: &Mob, by: u32) {
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
-        if !credit {
-            return;
-        }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
         for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+            let preserved = chance > 1.0;
+            if !credit && !preserved {
+                continue;
+            }
             // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
             let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
             if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
                 continue;
             }
             let max = s.durability() as u32;
-            let damage = if max > 0 {
+            let damage = if max > 0 && !preserved {
                 let k = 1 + self.n(max.saturating_sub(3).max(1));
                 (max - self.n(k)) as u16
             } else {
@@ -533,6 +535,35 @@ impl Mob {
     /// `setDropChance`：这一格的东西死了掉出来的机会；0 = 不掉。
     pub fn set_drop_chance(&mut self, s: EquipmentSlot, chance: f32) {
         self.ext_mut().drop_chances.0[s as usize] = chance;
+    }
+
+    /// 发射器能往哪几格穿（[`crate::level::Body::free`]）：肯捡东西的，空着的格子；猪还有鞍（`Pig.canDispenserEquipIntoSlot`）。
+    pub fn dispenser_slots(&self) -> u8 {
+        let picks = types::get(self.kind).and_then(|t| t.builder.class.can_pick_up_loot).is_some_and(|f| f(self));
+        let mut free = 0;
+        if picks {
+            free = self.gear().iter().enumerate().filter(|(_, s)| s.is_none()).fold(0, |n, (i, _)| n | 1 << i);
+        }
+        if self.kind == Kind::Pig && !self.baby() && !self.has(flag::SADDLE) {
+            free |= 1 << SADDLE;
+        }
+        free
+    }
+
+    /// 发射器给它穿上一件：一定掉（`setGuaranteedDrop`），也不再消失（`setPersistenceRequired`）。那一格不空时是 false。
+    pub fn wear_dispensed(&mut self, slot: usize, s: Stack) -> bool {
+        if !self.alive() || self.dispenser_slots() >> slot & 1 == 0 {
+            return false;
+        }
+        match EquipmentSlot::ALL.get(slot) {
+            Some(&k) => {
+                self.set_item_slot(k, Some(s));
+                self.set_drop_chance(k, 2.0);
+            }
+            None => self.set(flag::SADDLE, true),
+        }
+        self.set(flag::KEEP, true);
+        true
     }
 
     /// `getDropChances`，按 [`EquipmentSlot::ALL`]。

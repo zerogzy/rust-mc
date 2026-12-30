@@ -3,6 +3,7 @@
 //!
 //! 方向约定跟原版一样：`d` = 从用电的一方指向供电的一方。
 
+use crate::armor::Equippable;
 use crate::item::{Slot, Stack};
 use crate::level::{Event, Kind, kind, slots};
 use crate::place::{DOWN, E, Edits, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
@@ -1228,16 +1229,41 @@ impl Edits<'_> {
                 self.unpack(q, s);
                 Some(Ok(None))
             }
-            _ => {
-                // `ProjectileDispenseBehavior.execute`，位置照 `DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0))`
-                let cfg = crate::item_behavior::of(s.id)?.create_dispense_config()?;
+            n => {
                 let v = vec(f).as_dvec3();
-                let vel = self.lv.shoot(v, cfg.power, cfg.uncertainty);
-                self.lv.throw_item(p.as_dvec3() + 0.5 + v * 0.7 + DVec3::Y * 0.1, vel, s, cfg.gravity, 0);
+                let done = if let Some(cfg) = crate::item_behavior::of(s.id).and_then(|b| b.create_dispense_config()) {
+                    // `ProjectileDispenseBehavior.execute`，位置照 `DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0))`
+                    let vel = self.lv.shoot(v, cfg.power, cfg.uncertainty);
+                    self.lv.throw_item(p.as_dvec3() + 0.5 + v * 0.7 + DVec3::Y * 0.1, vel, s, cfg.gravity, 0);
+                    Ok(None)
+                } else if self.dispense_equipment(q, s) {
+                    Ok(None)
+                } else if matches!(n, "wither_skeleton_skull" | "carved_pumpkin") {
+                    // 原版先看能不能摆下去造出凋灵、傀儡，引擎里没有它们；都不成时留在发射器里（`OptionalDispenseItemBehavior`）
+                    Err(())
+                } else {
+                    return None;
+                };
                 self.lv.puff("smoke", p.as_dvec3() + 0.5 + v * 0.6, DVec3::splat(0.1), 6);
-                Some(Ok(None))
+                Some(done)
             }
         }
+    }
+
+    /// `EquipmentDispenseItemBehavior.dispenseEquipment`：给 `q` 这一格里头一个穿得上的玩家、生物、盔甲架穿上。谁也穿不上是 false。
+    fn dispense_equipment(&mut self, q: IVec3, s: Stack) -> bool {
+        let Some(e) = Equippable::of(&s).filter(|e| e.dispensable) else { return false };
+        let cell = crate::Aabb::new(q.as_dvec3(), q.as_dvec3() + 1.0);
+        let lv = &mut *self.lv;
+        let kind = |b: &crate::level::Body| b.kind.map_or_else(|| "minecraft:player".into(), crate::commands::entity::kind_id);
+        let fits = |b: &&mut crate::level::Body| b.living && b.free >> e.slot & 1 == 1 && b.bbox.intersects(&cell) && e.can_be_equipped_by(&kind(b), &lv.entity_tags);
+        if let Some(b) = lv.bodies.iter_mut().find(fits) {
+            // 同一刻别的发射器不再往这格穿
+            b.free &= !(1 << e.slot);
+            lv.events.push(Event::Equip { who: b.id, slot: e.slot, stack: s, at: q });
+            return true;
+        }
+        lv.dress_stand(&cell, &e, s)
     }
 
     /// 潜影盒放下去：东西装回来。起过名的容器记住名字。
