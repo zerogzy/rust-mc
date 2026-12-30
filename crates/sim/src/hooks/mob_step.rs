@@ -99,6 +99,13 @@ pub struct LevelTick<'e, 'a> {
     pub cmds: Vec<Cmd>,
 }
 
+impl LevelTick<'_, '_> {
+    /// 走的是哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> world::Identifier {
+        self.edits.lv.dimension
+    }
+}
+
 pub type LevelTickHandler = Box<dyn Fn(&mut LevelTick) + Send + Sync>;
 
 impl Registrar<'_> {
