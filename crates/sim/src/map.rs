@@ -4,7 +4,7 @@
 
 use crate::item::Slot;
 use crate::level::{Level, View};
-use crate::rules::ZOOM;
+use crate::rules::{ZOOM, map_id};
 use glam::{DVec3, IVec3};
 use std::sync::LazyLock;
 use world::blocks::{flag, reg};
@@ -27,6 +27,8 @@ pub struct Map {
     step: u32,
     /// 右键加上去的旗帜标记（`bannerMarkers`）。
     pub banners: Vec<MapBanner>,
+    /// 锁住的不再画（`MapItemSavedData.locked`）。
+    pub locked: bool,
 }
 
 /// 加在图上的一面旗帜（`MapBanner`）。
@@ -164,7 +166,7 @@ impl Map {
     }
 
     pub fn at(center: [i32; 2], scale: u8) -> Self {
-        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new() }
+        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new(), locked: false }
     }
 
     /// 世界坐标在图上的哪（−64..64 在图里）。
@@ -337,13 +339,13 @@ fn top(v: &impl View, x: i32, z: i32) -> (u8, i32, i32) {
 impl Level {
     /// 编号 → 地图。
     pub fn map(&self, tag: u32) -> Option<&Map> {
-        self.maps.get((tag & !ZOOM).checked_sub(1)? as usize)
+        self.maps.get(map_id(tag).checked_sub(1)? as usize)
     }
 
     /// 拿着编号 `tag` 的地图右键 `pos` 的旗帜（`MapItem.useOn`）：图没有时什么都不做，返回真。
     pub fn toggle_map_banner(&mut self, tag: u32, pos: IVec3, state: BlockId) -> bool {
         let b = MapBanner::from_world(pos, state, self.entities.get(&pos));
-        let Some(m) = (tag & !ZOOM).checked_sub(1).and_then(|i| self.maps.get_mut(i as usize)) else { return true };
+        let Some(m) = map_id(tag).checked_sub(1).and_then(|i| self.maps.get_mut(i as usize)) else { return true };
         b.is_some_and(|b| m.toggle_banner(b))
     }
 

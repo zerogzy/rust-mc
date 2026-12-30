@@ -3,14 +3,18 @@
 use protocol::Received;
 use protocol::game::hud::{ClientboundMapItemData, MapDecoration};
 use sim::map::SIZE;
-use sim::rules::ZOOM;
+use sim::rules::map_id;
 use std::collections::HashMap;
+use std::sync::Arc;
 
+#[derive(Clone)]
 pub struct Picture {
     /// 一个字节一个像素，见 [`sim::map::rgba`]。
     pub pixels: Vec<u8>,
     /// 改过几次，贴图照它重传。
     pub version: u32,
+    pub scale: u8,
+    pub locked: bool,
     pub marks: Vec<MapDecoration>,
 }
 
@@ -21,6 +25,12 @@ impl modapi::client::MapData for Picture {
     fn version(&self) -> u32 {
         self.version
     }
+    fn scale(&self) -> u8 {
+        self.scale
+    }
+    fn locked(&self) -> bool {
+        self.locked
+    }
     fn decorations(&self) -> Vec<modapi::client::MapDecoration> {
         self.marks.iter().map(|d| modapi::client::MapDecoration { ty: d.ty, x: d.x, y: d.y, rot: d.rot }).collect()
     }
@@ -29,13 +39,16 @@ impl modapi::client::MapData for Picture {
 /// 编号 → 图。不再带着的留着最后的样子。
 #[derive(Default)]
 pub struct Pictures {
-    of: HashMap<u32, Picture>,
+    /// 开着的合成菜单手里也拿着（[`Self::shared`]），那时改它要先抄一份。
+    of: HashMap<u32, Arc<Picture>>,
 }
 
 impl Pictures {
     pub fn packet(&mut self, p: &Received) -> bool {
         let Some(p) = p.get::<ClientboundMapItemData>() else { return false };
-        let m = self.of.entry(p.map_id as u32).or_insert_with(|| Picture { pixels: vec![0; SIZE * SIZE], version: 1, marks: Vec::new() });
+        let m = self.of.entry(p.map_id as u32).or_insert_with(|| Arc::new(Picture { pixels: vec![0; SIZE * SIZE], version: 1, scale: 0, locked: false, marks: Vec::new() }));
+        let m = Arc::make_mut(m);
+        (m.scale, m.locked) = (p.scale as u8, p.locked);
         if let Some(d) = &p.decorations {
             m.marks.clone_from(d);
         }
@@ -53,12 +66,17 @@ impl Pictures {
 
     /// `tag` 是物品上的，刚放大、还没换新图的也认。
     pub fn get(&self, tag: u32) -> Option<&Picture> {
-        self.of.get(&(tag & !ZOOM))
+        self.of.get(&map_id(tag)).map(|m| &**m)
+    }
+
+    /// 同 [`Self::get`]，给要留着用的（合成菜单的界面）。
+    pub fn shared(&self, tag: u32) -> Option<Arc<Picture>> {
+        self.of.get(&map_id(tag)).cloned()
     }
 
     /// 收到过的全部，总验收核对用。
     pub fn all(&self) -> impl Iterator<Item = &Picture> {
-        self.of.values()
+        self.of.values().map(|m| &**m)
     }
 
     pub fn clear(&mut self) {

@@ -362,11 +362,15 @@ pub trait ClientLevel {
 }
 
 /// 服务端发来的一张地图物品的图（照 `MapItemSavedData` 客户端那份）。只交给 [`GuiGraphics::map`] 画。
-pub trait MapData {
+pub trait MapData: Send + Sync {
     /// 128×128，一个字节一个像素。
     fn pixels(&self) -> &[u8];
     /// 改过几次。
     fn version(&self) -> u32;
+    /// 一个像素是 2 的几次方格，0～4。
+    fn scale(&self) -> u8;
+    /// 锁住了，不再画。
+    fn locked(&self) -> bool;
     fn decorations(&self) -> Vec<MapDecoration>;
 }
 
