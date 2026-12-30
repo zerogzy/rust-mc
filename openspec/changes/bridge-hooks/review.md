@@ -60,3 +60,36 @@
 | `Native.hurtTouching` 的说明过时 | 采纳 |
 | design.md 没写没有 AI 的生物、活板门台阶、放下的那几类 | 采纳 |
 | 规格没提没有 AI 的、飞的生物 | 采纳 |
+
+## 场景对照
+
+`hooks` 是 `scenario_compat_bridge_hooks.rs`，`mobs` 是 `scenario_compat_bridge_mob_hooks.rs`，`damage` 是 `scenario_compat_bridge_damage.rs`。
+
+| 需求 | 场景 | 测试 |
+|---|---|---|
+| 没重写的不进 JVM | 什么都没重写 | `hooks`、`mobs` 的 `nothing_overridden_stays_out_of_jvm` |
+| | 抛异常 | `hooks::throwing_can_survive_counts_as_not_overridden`，`mobs::throwing_methods_count_as_not_overridden` |
+| 能不能待在这里 | 悬空放不下 | `hooks::hanging_block_cannot_be_placed` |
+| | 支撑没了 | `hooks::block_goes_when_its_support_goes` |
+| | 带比较器输出的门 | `hooks::comparator_door_survives_like_vanilla_door` |
+| 能不能被顶掉 | 叠层 | `hooks::layers_stack_only_with_themselves` |
+| 玩家拆之前 | 多掉一份 | `hooks::player_will_destroy_drops_extra` |
+| | 不是玩家拆的 | `hooks::explosion_does_not_call_player_will_destroy` |
+| | 栅栏的子类 | `hooks::fence_subclass_player_will_destroy` |
+| 身子在方块里 | 带刺的栅栏 | `hooks::barbed_fence_hurts_player_and_pig` |
+| | 客户端先走一遍 | `hooks::barbed_fence_on_predicting_client` |
+| 踩上去和摔上去 | 踩着、摔上去 | `hooks::step_on_every_tick`、`fall_on_once_with_distance` |
+| 红石信号 | 点亮红石灯、隔着一格的强信号、楼梯给信号 | `hooks::signal_lights_lamp`、`strong_signal_passes_through_stone`、`stairs_subclass_gives_signal` |
+| 摆着时的动静 | 火苗 | `hooks::animate_tick_adds_particles` |
+| 遮光用自己的形状 | 屋顶 | `hooks::roof_blocks_light_like_slab` |
+| 按住使用的物品 | 拉弓、用到头 | `hooks::release_after_twenty_ticks`、`finish_when_time_is_used_up` |
+| 按物品算的名字 | 随组件变的名字 | `hooks::name_follows_stack_data` |
+| 生物的每刻和移动 | 先后、不许动 | `mobs::three_methods_once_per_tick_in_order`、`empty_travel_stays_put` |
+| 生物出生 | 出生时定样子 | `mobs::finalize_spawn_sets_variant_once` |
+| 右键生物 | 用掉 | `mobs::stick_glows_and_wheat_is_eaten` |
+| 生物的声音 | 小声 | `mobs::quiet_mob_with_pig_steps` |
+| 受伤和死亡事件 | 取消伤害、改伤害、不死 | `damage::cancelled_damage_does_nothing`、`both_events_change_the_damage`、`cancelled_death_keeps_both_alive` |
+| 收得到取消了的事件 | 改回来 | `damage::receiver_uncancels_the_event` |
+| 在树叶里（passable-foliage） | 创造模式飞着 | `passable_foliage.rs::creative_flight_is_not_slowed` |
+
+需求正文里没有单独场景的句子，测试的说明里写着「需求正文」。
