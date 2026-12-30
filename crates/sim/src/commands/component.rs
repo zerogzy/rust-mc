@@ -189,7 +189,7 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, depth: usize) -> Res<Option<Te
         };
         let Ok(path) = NbtPath::parse(path) else { return Ok(None) };
         let found: Vec<Tag> = roots.iter().filter_map(|root| path.get(root).ok()).flatten().collect();
-        let interpret = m.get("interpret").is_some_and(|v| v.as_f64() == Some(1.0));
+        let interpret = m.get("interpret").and_then(Tag::as_f64).is_some_and(|v| v != 0.0);
         let mut shown = Vec::new();
         for t in found {
             shown.push(match t {

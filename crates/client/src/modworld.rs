@@ -120,8 +120,9 @@ impl WorldGraphics for ModWorld<'_> {
             ItemDisplayContext::Gui => Some((&look.gui, false)),
             ItemDisplayContext::Ground => Some((&look.ground, false)),
             ItemDisplayContext::Fixed => Some((&look.fixed, false)),
-            // 头上、架子上的摆法烘焙时没有留，画出来和 None 一样（debt.md）
-            ItemDisplayContext::None | ItemDisplayContext::Head | ItemDisplayContext::OnShelf => None,
+            ItemDisplayContext::Head => Some((&look.head, false)),
+            ItemDisplayContext::OnShelf => Some((&look.shelf, false)),
+            ItemDisplayContext::None => None,
         };
         let m = pose * d.map_or(Mat4::from_translation(glam::Vec3::splat(-0.5)), |(d, left)| transform(d, left));
         match &self.mode {
