@@ -875,6 +875,23 @@ impl Edits<'_> {
         Did::Done
     }
 
+    /// 炼药锅少一级，没了就是空的（`LayeredCauldronBlock.lowerFillLevel`）。`id` 是少之前的样子。
+    fn lower_cauldron(&mut self, p: IVec3, id: BlockId) {
+        let level = num(id, "level");
+        self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+    }
+
+    /// 烧着的在 `p` 的炼药锅里灭了火（`LayeredCauldronBlock.handleEntityOnFireInside`）：少一级，细雪化成水。
+    pub fn douse_in_cauldron(&mut self, p: IVec3) {
+        let id = self.get(p);
+        match reg().block(id).name {
+            "water_cauldron" => self.lower_cauldron(p, id),
+            "powder_snow_cauldron" => self.lower_cauldron(p, with(base("water_cauldron"), "level", &num(id, "level").to_string())),
+            _ => return,
+        }
+        self.flush();
+    }
+
     fn use_cauldron(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
         let n = reg().block(id).name;
         let level = num(id, "level");
@@ -894,7 +911,7 @@ impl Edits<'_> {
             "glass_bottle" if n == "water_cauldron" => {
                 let Some(full) = crate::item::water_bottle() else { return Did::Pass };
                 h.trade(Some(full));
-                self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+                self.lower_cauldron(p, id);
                 self.lv.sound(p, "item.bottle.fill", 1.0, 1.0);
                 return Did::Done;
             }

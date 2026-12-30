@@ -31,6 +31,7 @@ pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::commands::{Done, EntityId, Hit, Trigger};
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -1617,7 +1618,8 @@ impl Mobs {
         }
         let r = reg();
         // 点着多久：岩浆 15 秒（`Entity.lavaIgnite`），火 8 秒（`BaseFireBlock.entityInside`）
-        let (cause, damage) = if r.state(id).lava() {
+        // 炼药锅里的岩浆一样烫（`LavaCauldronBlock.entityInside`）
+        let (cause, damage) = if r.state(id).lava() || in_cauldron(id, c, &m.bbox()) == Some(Cauldron::Lava) {
             m.ignite(300);
             (Cause::Lava, 4.0)
         } else {

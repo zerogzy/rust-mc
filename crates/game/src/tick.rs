@@ -2,6 +2,7 @@
 
 use glam::{DVec3, IVec3};
 use sim::collide::Blocks;
+use sim::entity_inside::{Cauldron, in_cauldron};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::{Game, Out};
@@ -373,9 +374,12 @@ impl Game {
             match l.stack {
                 Some(s) => {
                     i.stack = s;
-                    // 岩浆和火里烧掉
-                    let hot = w.block(i.pos.x.floor() as i32, i.pos.y.floor() as i32, i.pos.z.floor() as i32);
-                    let burn = world::blocks::reg().state(hot).lava() || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire");
+                    // 岩浆（炼药锅里的也算）和火里烧掉
+                    let c = i.pos.floor().as_ivec3();
+                    let hot = w.block(c.x, c.y, c.z);
+                    let burn = world::blocks::reg().state(hot).lava()
+                        || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire")
+                        || in_cauldron(hot, c, &i.bbox()) == Some(Cauldron::Lava);
                     !burn || s.name().starts_with("netherite") || s.name() == "ancient_debris"
                 }
                 None => false,
@@ -710,6 +714,10 @@ impl Game {
         let roused = std::mem::take(&mut self.player.vitals.roused);
         if roused || !self.player.alive() || self.player.mode == GameMode::Spectator {
             self.wake(w);
+        }
+        // 烧着站进炼药锅：锅少一级，他不能动的那一格不少（`mayInteract`）；客户端不猜（`level instanceof ServerLevel`）
+        if let Some(p) = self.player.vitals.doused.take().filter(|&p| !self.lv.client_side && self.lv.border.bounds().has_block(p) && !self.hands_on.guarded(p)) {
+            crate::access::edit(w, &mut self.lv, |e| e.douse_in_cauldron(p));
         }
         if let Some((at, d)) = self.player.landed.take() {
             // 踩坏耕地；有的模组方块摔进去就坐在里面

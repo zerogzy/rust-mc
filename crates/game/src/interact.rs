@@ -361,7 +361,7 @@ impl Interact {
     }
 
     /// 这一格在出生点保护里，他不能动（`DedicatedServer.isUnderSpawnProtection`）。
-    fn guarded(&self, p: IVec3) -> bool {
+    pub(crate) fn guarded(&self, p: IVec3) -> bool {
         self.guard.is_some_and(|(spawn, radius)| (p.x - spawn.x).abs().max((p.z - spawn.z).abs()) <= radius)
     }
 

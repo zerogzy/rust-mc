@@ -8,6 +8,7 @@
 use super::attributes::{AttributeModifier, ModifierOperation};
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
 use crate::item::{Slot, Stack};
@@ -291,7 +292,7 @@ impl Mobs {
         })
     }
 
-    /// `Entity.baseTick` 里着火的几段：碰着火和岩浆点着，每 20 刻烧一点，进水、淋雨灭掉。`m` 是拿出来单独算的那只，活着才调。
+    /// `Entity.baseTick` 里着火的几段：碰着火和岩浆点着，每 20 刻烧一点，进水、进炼药锅、淋雨灭掉。`m` 是拿出来单独算的那只，活着才调。
     pub(super) fn burn(&mut self, w: &Land<impl View>, m: &mut Mob) {
         if m.fire <= 0 {
             return;
@@ -305,7 +306,13 @@ impl Mobs {
             self.wound(w.0, m, Cause::OnFire, 1.0);
         }
         m.fire -= 1;
-        if self.wet_or_rained(w, m) {
+        // 站在有水、有细雪的炼药锅里：灭掉，锅少一级（`LayeredCauldronBlock.entityInside`）；刚烧死的不算（`Entity.checkInsideBlocks`）
+        let c = m.cell();
+        let pot = m.fire > 0 && m.alive() && in_cauldron(w.0.block(c), c, &m.bbox()) == Some(Cauldron::Douse);
+        if pot {
+            self.out.edits.push(Box::new(move |e| e.douse_in_cauldron(c)));
+        }
+        if self.wet_or_rained(w, m) || pot {
             m.fire = 0;
             let pitch = 1.6 + (self.f() - self.f()) * 0.4;
             self.out.cry(m.pos, "entity.generic.extinguish_fire", 0.7, pitch);
