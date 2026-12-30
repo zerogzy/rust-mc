@@ -951,7 +951,7 @@ impl Screen {
     }
 
     fn clone_slot(&mut self, p: &mut Port, i: usize) {
-        if !self.creative || p.inv().carried.is_some() {
+        if !infinite(p) || p.inv().carried.is_some() {
             return;
         }
         if !self.creative_click(p, Some(i), 2, false, true) {
@@ -1093,8 +1093,12 @@ impl Screen {
         let now = Instant::now();
         self.double = self.last_click.is_some_and(|(t, s, b)| now.duration_since(t).as_millis() < 250 && s == slot && b == button);
         self.last_click = Some((now, slot, button));
+        // 不能复制时中键不点格子
+        if button == 2 && !infinite(p) {
+            return;
+        }
         if p.inv().carried.is_none() {
-            let clone = button == 2 && self.creative;
+            let clone = button == 2 && infinite(p);
             if clone {
                 if !self.creative_click(p, if out { None } else { slot }, button, shift, clone)
                     && let Some(i) = slot
@@ -1117,7 +1121,7 @@ impl Screen {
             let kind = match button {
                 0 => 0,
                 1 => 1,
-                _ if self.creative => 2,
+                2 if infinite(p) => 2,
                 _ => 9,
             };
             // 正拖着时按别的键不重新开始，等它松开时取消
@@ -1210,11 +1214,8 @@ impl Screen {
             if tgt.is_none() && !out {
                 return;
             }
-            if button == 2 && self.creative {
-                if let Some(i) = tgt {
-                    self.clone_slot(port, i);
-                }
-            } else {
+            // 中键这时是 CLONE，手上有东西就什么也不做
+            if button != 2 {
                 self.click_at(port, tgt, button, shift);
             }
         }
@@ -1732,6 +1733,11 @@ pub enum SlotKey {
     Drop,
 }
 
+/// 能不能用中键复制（`hasInfiniteMaterials`）：看玩家的模式，开着箱子也一样，不看开的是哪种物品栏。
+fn infinite(p: &Port) -> bool {
+    p.game().player.mode == sim::player::GameMode::Creative
+}
+
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
@@ -2222,6 +2228,19 @@ mod tests {
         }
         let b = &game.lv.entities[&at].items;
         ([b[0], b[1], b[2]], game.inv.carried)
+    }
+
+    /// 创造模式开着箱子，中键复制、中键拖着铺都管用；生存模式什么也不做（`AbstractContainerScreen.mouseClicked` 的 `cloning`）。
+    #[test]
+    fn middle_button_in_a_chest() {
+        use sim::player::GameMode::{Creative, Survival};
+        let st = |n| Stack::named("stone", n);
+        let clone = [(0, 2, true), (0, 2, false)];
+        assert_eq!(in_a_chest(Creative, None, &clone), ([st(5), None, None], st(64)));
+        assert_eq!(in_a_chest(Survival, None, &clone), ([st(5), None, None], None));
+        let lay = [(1, 2, true), (2, 2, false)];
+        assert_eq!(in_a_chest(Creative, st(3), &lay).0, [st(5), st(64), st(64)]);
+        assert_eq!(in_a_chest(Survival, st(3), &lay), ([st(5), None, None], st(3)));
     }
 
     /// 左键拖到一半按一下右键：不拖了，哪一格也不放，松开左键也不算（`mouseReleased` 的 `quickCraftingButton`）。
