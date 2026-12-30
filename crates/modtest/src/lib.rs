@@ -40,6 +40,7 @@ pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, sa
 pub mod testbe;
 pub mod testfx;
 pub use testfx::{FxCall, clear_fx_calls, fx_calls};
+pub mod testpotion;
 pub mod testmenu;
 pub mod testcap;
 pub mod testconfig;
@@ -52,7 +53,7 @@ pub mod testwild;
 
 use glam::{DVec3, IVec3};
 use sim::behavior::Plain;
-use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, PlayerTick, Registrar, UseItem, UseItemOn, build, build_all};
+use sim::hooks::{Actor, Cancel, Cmd, Env, Event, Hooks, LeftClickBlock, ModDef, Moment, PlayerTick, Players, Registrar, TaskCx, UseItem, UseItemOn, build, build_all};
 use world::blocks::{BlockProps, ItemProps};
 use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level, View};
@@ -105,6 +106,18 @@ impl Drop for RulesDir {
 
 // ---------------- 测试模组和注册表 ----------------
 
+/// [`Game`] 里只有一个玩家，打不到他。
+struct Alone<'a>(&'a sim::player::Player);
+
+impl Players for Alone<'_> {
+    fn each<'s>(&'s self, f: &mut dyn FnMut(u32, &'s sim::player::Player)) {
+        f(sim::mob::PLAYER, self.0);
+    }
+    fn shoot(&mut self, _: u32, _: u32, _: &Edits, _: &mut Mobs, _: DVec3, _: f32) -> bool {
+        false
+    }
+}
+
 /// 测试模组 `rmc_test_a`：注册整格方块 `widget`（没有属性）和它的同名方块物品 `rmc_test_a:widget`；还有规格 block-behavior
 /// 用的 `toggle`、`keyhole`、`facing`、`picky`、`watcher`、`needs_floor`、`ticker`、`delay`、`tall` 和它们的方块物品（见 [`testmod`]）；
 /// 规格 mod-attachments 用的附件类型 [`COUNTER`]（`u32`，默认 0，随存档、死后保留）和 [`SCRATCH`]（`u32`，默认 0，不存档、死后不留）；
@@ -121,6 +134,7 @@ fn init_a(r: &mut Registrar) {
     testfood::register(r);
     testbe::register(r);
     testfx::register(r);
+    testpotion::register(r);
     testmenu::register(r);
     testcap::register(r);
     testaction::register(r);
@@ -531,12 +545,35 @@ impl Game {
 
     /// 世界走 `n` 刻（`Level::tick`：计划刻、随机刻、方块实体……），改动写回测试世界。随机刻在玩家所在区块周围 2 个区块内。
     /// 每刻开头像 client 那样：受伤、死亡、重生事件 → 客户端消息送达 → 玩家每刻事件（mod-interaction-events D6、D12）。
+    /// 每刻的四个点（[`Moment`]）和 `game::Game::tick_all` 的先后一样。
     pub fn tick(&mut self, n: u32) {
         for _ in 0..n {
+            self.moment(Moment::ServerPre);
             self.before_world();
             self.lv.begin_tick();
+            self.moment(Moment::LevelPre);
             self.tick_world();
+            self.moment(Moment::LevelPost);
+            self.moment(Moment::ServerPost);
         }
+    }
+
+    /// 走到一刻里的 `at`。对玩家做的命令照每刻事件的样子放进 `lv.events`，用 [`Self::take_cmds`] 取。
+    fn moment(&mut self, at: Moment) {
+        let hooks = self.lv.hooks.clone();
+        if !hooks.has_moments() {
+            return;
+        }
+        let mut e = Edits::new(&self.world, &mut self.lv);
+        let mut players = Alone(&self.player);
+        let mut cx = TaskCx { edits: &mut e, mobs: &mut self.mobs, players: &mut players, cmds: Vec::new() };
+        hooks.fire_moment(at, &mut cx);
+        let cmds = cx.cmds;
+        e.flush();
+        let l = e.finish();
+        drop(e);
+        self.world.write(l);
+        self.lv.events.extend(cmds.into_iter().map(|(_, c)| Ev::Cmd(c)));
     }
 
     /// 一刻里 `Level::begin_tick` 之前的事。
@@ -650,6 +687,7 @@ impl Game {
                 // mod-effects-particles D4、D8
                 Cmd::Potion(e, ticks, amp) => self.player.affect(e, ticks, amp),
                 Cmd::AddEffect(e) => self.player.add_effect(e),
+                Cmd::InstantEffect { effect, amplifier, scale } => self.player.apply_instant(effect, amplifier, scale),
                 Cmd::Freeze(n) => self.player.vitals.frozen = n,
                 _ => {}
             }

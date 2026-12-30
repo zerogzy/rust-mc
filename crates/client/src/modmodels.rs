@@ -99,6 +99,7 @@ pub struct Frame<'a, W> {
     pub local: &'a mut crate::replica::Local,
     pub replica: &'a mut crate::replica::Replica,
     pub interact: &'a mut crate::interact::Interact,
+    pub predictor: &'a mut crate::predict::blocks::Predictor,
     pub no_sprint: &'a mut bool,
 }
 
@@ -150,7 +151,7 @@ impl<W: EditWorld> FrameAccess for Frame<'_, W> {
         (self.interact.attack_down, self.interact.use_down) = (false, false);
     }
     fn send_now(&mut self) {
-        crate::camera::send_actions(self.game, self.replica, self.local);
+        crate::camera::send_actions(self.game, self.replica, self.local, self.predictor);
         self.local.payloads_at_once(self.game, self.w, self.replica);
     }
 }

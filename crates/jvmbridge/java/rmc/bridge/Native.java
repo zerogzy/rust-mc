@@ -12,6 +12,17 @@ public final class Native {
     /** level：0 信息，1 警告，2 错误。 */
     public static native void log(int level, String message);
 
+    // ---- 任务（openspec 变更 bridge-threading） ----
+    /** 有任务排进了客户端或服务端的队列。哪条线程都能调。 */
+    static native void queued(boolean client);
+
+    // ---- 每刻（openspec 变更 bridge-threading） ----
+    /** 每刻事件里的这一个有监听了，编号见 Events.TICKS。 */
+    static native void tickWanted(int bit);
+
+    /** 服务端走到第几刻，打开世界时是 0。哪条线程都能调。 */
+    public static native int serverTicks();
+
     // ---- 网络包（openspec 变更 bridge-payloads） ----
     /** flow：0 发往服务端，1 发往客户端，2 两个方向。返回编号，从 0 起挨着排。 */
     static native int registerPayload(String name, String version, boolean optional, int flow);
@@ -53,6 +64,12 @@ public final class Native {
     /** 物品 id 的编号，没有是 -1。 */
     public static native int itemByName(String id);
 
+    /** 装着的药水的 id；装不了药水的物品是 null，没有指名药水的是空串。 */
+    public static native String potion(int item, int comps);
+
+    /** 带着组件 comps 的物品换成药水 id 以后的组件编号；引擎没有这种药水是 -1。 */
+    public static native int withPotion(int item, int comps, String id);
+
     /** 物品的完整 id。 */
     public static native String itemName(int item);
 
@@ -88,6 +105,12 @@ public final class Native {
     // ---- 世界（只在回调里） ----
     public static native int getBlock(int x, int y, int z);
 
+    /** 一个区段的 4096 格，下标是 y*256 + z*16 + x；坐标是区段的。 */
+    static native int[] section(int x, int y, int z);
+
+    /** 这条线程现在是不是在引擎的回调里。哪条线程都可以问。 */
+    static native boolean inside();
+
     /** Level.setBlock。只读的回调（updateShape、getStateForPlacement）里返回 false，写一条警告。 */
     public static native boolean setBlock(int x, int y, int z, int state, int flags);
 
@@ -98,7 +121,7 @@ public final class Native {
 
     public static native void playSound(double x, double y, double z, String sound, float volume, float pitch);
 
-    public static native void popResource(int x, int y, int z, int item, int count);
+    public static native void popResource(int x, int y, int z, int item, int count, int comps);
 
     public static native boolean hasNeighborSignal(int x, int y, int z);
 
@@ -117,12 +140,13 @@ public final class Native {
 
     public static native float nextFloat();
 
-    // ---- 做这件事的玩家（右键的两个回调里） ----
-    /** [物品编号或 -1, 数量, 已经磨损多少]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0]。 */
-    public static native int[] held(int hand);
+    // ---- 玩家。who 是他的实体编号（负数）：正在处理的那个现问，别人的是他最近一次的样子，最多晚一刻 ----
+    /** [物品编号或 -1, 数量, 已经磨损多少, 组件编号]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0, 0]。 */
+    public static native int[] held(int who, int hand);
 
+    // 下面三个只对做这件事的玩家，在右键的两个回调里
     /** Player.setItemInHand。item 是 -1 或 count 是 0 时清空。 */
-    public static native void setHeld(int hand, int item, int count, int damage);
+    public static native void setHeld(int hand, int item, int count, int damage, int comps);
 
     /** 用掉手里的 count 个（ItemStack.shrink）；创造模式也照减，要不要减由 Java 判断。 */
     public static native void shrinkHeld(int hand, int count);
@@ -131,11 +155,11 @@ public final class Native {
     public static native void hurtHeld(int hand, int amount);
 
     /** Inventory.placeItemBackInInventory。 */
-    public static native void give(int item, int count);
+    public static native void give(int who, int item, int count, int comps);
 
-    public static native boolean creative();
+    public static native boolean creative(int who);
 
-    public static native boolean sneaking();
+    public static native boolean sneaking(int who);
 
     // ---- 方块实体（compat-bridge-3 design.md D3），只有能写世界的回调里行 ----
     /**
@@ -194,28 +218,29 @@ public final class Native {
     static native void entityAdded();
 
     // ---- 命令（compat-bridge-2 design.md D8），引擎在回调做完以后按先后执行 ----
-    /** LivingEntity.addEffect。target：-1 是玩家，别的是生物的编号。引擎没有这个效果时返回 false。 */
+    // who、target 是实体编号：负数是玩家，别的是生物
+    /** LivingEntity.addEffect。引擎没有这个效果时返回 false。 */
     public static native boolean addEffect(int target, String effect, int duration, int amplifier, boolean visible, boolean icon);
 
     public static native boolean removeEffect(int target, String effect);
 
     /** 去掉玩家身上全部的效果；本来就没有时返回 false。 */
-    public static native boolean clearEffects();
+    public static native boolean clearEffects(int who);
 
     /** 玩家身上这种效果的 [剩几刻, 等级]，没有是 null。 */
-    public static native int[] effect(String effect);
+    public static native int[] effect(int who, String effect);
 
     /** 玩家着火几秒。 */
-    public static native void fire(int seconds);
+    public static native void fire(int who, int seconds);
 
     /** 玩家的冻结刻数。 */
-    public static native void freeze(int ticks);
+    public static native void freeze(int who, int ticks);
 
     /** 扣玩家的血。 */
-    public static native void damage(float amount);
+    public static native void damage(int who, float amount);
 
     /** 快捷栏上方的提示。 */
-    public static native void message(String text);
+    public static native void message(int who, String text);
 
     /** Level.explode。interaction 是 Level.ExplosionInteraction 的序号。 */
     public static native void explode(double x, double y, double z, float power, int interaction);
@@ -230,11 +255,11 @@ public final class Native {
     /** 从世界里拿走一只生物。 */
     public static native void removeMob(int id);
 
-    /** 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里是 null。 */
-    public static native double[] playerNums();
-
-    /** 编号是 who 的玩家的 [x, y, z]，最多晚一刻；不在场的是 null。 */
-    static native double[] playerAt(int who);
+    /**
+     * 玩家的 [x, y, z, 血量, 黄心, 饥饿值, 饱和, yaw, pitch, 着火, 冻结, 在地上 0/1]；方块的回调里正在处理的玩家、不在场的、
+     * 刚进来还没轮到过的是 null。
+     */
+    public static native double[] playerNums(int who);
 
     // ---- 配置（compat-bridge-2 design.md D4） ----
     /** 注册时依次重放一份声明：注释、进分类、退分类、一项，最后 configDone。 */
@@ -268,7 +293,7 @@ public final class Native {
     public static native int superUseItem();
 
     /** Success.heldItemTransformedTo：用完以后手上换成它，item 是 -1 时换成空的。 */
-    public static native void transformHeld(int item, int count, int damage);
+    public static native void transformHeld(int item, int count, int damage, int comps);
 
     // ---- super：引擎里原版类的行为（design.md D8） ----
     /** 返回值同 Callbacks.use。withItem 为真是 useItemOn，假是 useWithoutItem。用的是当前这次右键的参数。 */

@@ -6,7 +6,6 @@ import net.minecraft.util.Prediction;
 import net.minecraft.world.Container;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.Nameable;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.rmc.Extra;
 import net.rmc.Todo;
@@ -53,10 +52,10 @@ public class Inventory implements Container, Nameable {
 
     /** 放不下的由引擎掉在脚下，所以总是返回 true。 */
     public boolean add(ItemStack itemStack) {
-        if (itemStack.isEmpty() || this.player.rmcTarget() == Entity.NO_TARGET) {
+        if (itemStack.isEmpty() || !this.player.rmcPresent()) {
             return false;
         }
-        Native.give(Ids.id(itemStack.getItem()), itemStack.getCount());
+        Native.give(this.player.rmcTarget(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.rmcComps());
         itemStack.setCount(0);
         return true;
     }

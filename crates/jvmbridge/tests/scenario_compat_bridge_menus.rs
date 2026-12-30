@@ -879,6 +879,67 @@ fn screen_is_painted_by_java() {
     close(&mut g, o);
 }
 
+// compat-bridge-threads / 两条线程不互相挡（design.md D9：客户端另有一个菜单）
+#[test]
+fn the_client_has_its_own_menu() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    set(&mut g, P, ours("bin"));
+    put(&mut g, P, 0, cobble(3));
+    let o = open(&mut g, P, "bin");
+    let same = format!("{:?}", o.slots);
+    let (menu, logic, painter) = (o.menu, o.logic.clone(), o.painter.clone());
+    let before = menu_slots(&g, P, &[]);
+    let mut here = before.clone();
+    o.logic.quick_move(0, &mut here);
+    assert_ne!(here, before, "前提：搬得动");
+    let there = std::thread::spawn(move || {
+        jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
+        // 引擎开一次界面问两遍格子，一遍在造好界面以后
+        assert_eq!(format!("{:?}", logic.slots().expect("客户端应造得出菜单")), same, "两边的格子一样");
+        let size = painter.open().expect("客户端应打得开界面");
+        let slots = logic.slots().expect("还是那个菜单");
+        let o = Opened { menu, logic, painter, slots, size };
+        let title = Call::Text("译:rmc_test_menus.container.bin".into(), [133, 43], 0xFF40_4040, false);
+        assert!(frame(&o).contains(&title), "标题是服务端那边给的");
+        let mut there = before;
+        o.logic.quick_move(0, &mut there);
+        o.painter.close();
+        assert_eq!(frame(&o), [Call::Slots], "关上以后不画了");
+        there
+    });
+    assert_eq!(there.join().expect("客户端线程不该出错"), here, "Shift 点击两边搬得一样");
+    assert!(frame(&o).contains(&background()), "客户端关上，服务端的还开着");
+    let log = Capture::start();
+    close(&mut g, o);
+    g.tick(2);
+    assert_eq!(said(&log.lines()), ["bin close"], "服务端的到这时才关");
+}
+
+// compat-bridge-threads / 两条线程不互相挡（design.md D9：客户端预测里改了方块实体不写回引擎）
+#[test]
+fn a_predicted_change_to_a_block_entity_is_not_written_back() {
+    let (s, _l) = shared(MOD);
+    // 拿着碗右键：模组从第 0 格取 2 个放进第 8 格，不看是哪一边
+    let click = |client: bool| {
+        let mut g = Play::new(s);
+        set(&mut g, P, ours("bin"));
+        put(&mut g, P, 0, cobble(3));
+        let _side = client.then(jvmbridge::predicting);
+        use_block(&mut g, P, Some(stack("minecraft:bowl", 1)));
+        items(&g, P)
+    };
+    let there = std::thread::scope(|scope| {
+        let t = scope.spawn(|| {
+            jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
+            click(true)
+        });
+        t.join().expect("客户端线程不该出错")
+    });
+    assert_eq!(there, only(9, &[(0, cobble(3))]), "客户端的不动引擎里的格子");
+    assert_eq!(click(false), only(9, &[(0, cobble(1)), (8, cobble(2))]), "前提：服务端那一遍真的搬了");
+}
+
 // compat-bridge-menus / 界面由 Java 画 / 透明的文字不画
 // compat-bridge-menus / 界面由 Java 画 / 没接的画法
 //

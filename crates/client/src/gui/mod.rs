@@ -601,14 +601,9 @@ impl Gui {
         }
     }
 
-    /// 语言文件里的一句，按顺序填上参数（%s、%1$s）。
+    /// 语言文件里的一句，填上参数（[`sim::text::fill`]）。
     pub fn fill(&self, key: &str, args: &[&str]) -> String {
-        let mut s = self.tr(key);
-        for (i, a) in args.iter().enumerate() {
-            s = s.replace(&format!("%{}$s", i + 1), a);
-            s = s.replacen("%s", a, 1);
-        }
-        s
+        sim::text::fill(self.tr(key), args)
     }
 
     /// 带参数的一行提示；@ 开头的参数也是语言文件里的键。

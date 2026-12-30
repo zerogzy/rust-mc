@@ -20,6 +20,7 @@ import net.rmc.GameRandom;
 import net.rmc.Todo;
 import rmc.bridge.BlockEntities;
 import rmc.bridge.Entities;
+import rmc.bridge.Far;
 import rmc.bridge.Ids;
 import rmc.bridge.Native;
 
@@ -37,7 +38,15 @@ public abstract class Level implements LevelAccessor {
 
     @Override
     public BlockState getBlockState(BlockPos pos) {
-        return Ids.state(Native.getBlock(pos.getX(), pos.getY(), pos.getZ()));
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        return Ids.state(this.away() ? Far.block(x, y, z) : Native.getBlock(x, y, z));
+    }
+
+    /** 模组自己的线程在碰服务端的世界，见 Far。 */
+    private boolean away() {
+        return !this.isClientSide() && Far.away();
     }
 
     @Override
@@ -47,32 +56,45 @@ public abstract class Level implements LevelAccessor {
 
     @Override
     public boolean setBlock(BlockPos pos, BlockState blockState, int updateFlags) {
+        if (this.away()) {
+            BlockPos at = pos.immutable();
+            return Far.change("setBlock", at, () -> this.setBlock(at, blockState, updateFlags));
+        }
         BlockEntities.beforeChange();
         boolean done = Native.setBlock(pos.getX(), pos.getY(), pos.getZ(), Ids.id(blockState), updateFlags);
         BlockEntities.afterChange();
+        Far.changed();
         return done;
     }
 
-    /** 走桥的方块才有；事件的监听、只读的回调里总是 null。 */
+    /** 走桥的方块才有；事件的监听、只读的回调里总是 null。别的线程上也是 null，和原版一样。 */
     @Override
     public BlockEntity getBlockEntity(BlockPos pos) {
-        return BlockEntities.get(pos);
+        return this.away() ? null : BlockEntities.get(pos);
     }
 
     /** 引擎在格子变了的时候自己通知比较器，这里是模组另外要的。 */
     public void updateNeighbourForOutputSignal(BlockPos pos, Block changedBlock) {
+        if (this.away()) {
+            BlockPos at = pos.immutable();
+            Far.ask("updateNeighbourForOutputSignal", () -> {
+                this.updateNeighbourForOutputSignal(at, changedBlock);
+                return null;
+            });
+            return;
+        }
         Native.beChanged(pos.getX(), pos.getY(), pos.getZ());
     }
 
     @Override
     public boolean addFreshEntity(Entity entity) {
-        return Entities.add(entity);
+        return this.away() ? Far.ask("addFreshEntity", () -> this.addFreshEntity(entity)) : Entities.add(entity);
     }
 
     /** 只找得到模组自己的实体。 */
     @Override
     public <T extends Entity> List<T> getEntitiesOfClass(Class<T> baseClass, AABB bb) {
-        return Entities.find(baseClass, bb);
+        return this.away() ? Far.ask("getEntitiesOfClass", () -> this.getEntitiesOfClass(baseClass, bb)) : Entities.find(baseClass, bb);
     }
 
     /** 连锁更新的层数由引擎自己限。 */
@@ -94,9 +116,14 @@ public abstract class Level implements LevelAccessor {
 
     @Override
     public boolean destroyBlock(BlockPos pos, boolean dropResources) {
+        if (this.away()) {
+            BlockPos at = pos.immutable();
+            return Far.change("destroyBlock", at, () -> this.destroyBlock(at, dropResources));
+        }
         BlockEntities.beforeChange();
         boolean done = Native.destroyBlock(pos.getX(), pos.getY(), pos.getZ(), dropResources);
         BlockEntities.afterChange();
+        Far.changed();
         return done;
     }
 
@@ -170,12 +197,15 @@ public abstract class Level implements LevelAccessor {
     }
 
     public boolean isRainingAt(BlockPos pos) {
-        return Native.isRainingAt(pos.getX(), pos.getY(), pos.getZ());
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        return this.away() ? Far.ask("isRainingAt", () -> Native.isRainingAt(x, y, z)) : Native.isRainingAt(x, y, z);
     }
 
     @Override
     public long getGameTime() {
-        return Native.gameTime();
+        return this.away() ? Far.ask("getGameTime", Native::gameTime) : Native.gameTime();
     }
 
     @Override

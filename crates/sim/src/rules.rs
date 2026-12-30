@@ -365,12 +365,18 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
     !r.tag(id, wrong) && (kind == "knife" || r.tag(id, &format!("mineable/{kind}")))
 }
 
+/// 这一叠能不能当这样原料。写着农夫琐事2 的水瓶（代替原版水瓶的）时，原版的水瓶也算。
+fn takes(want: &Ids, s: &Stack) -> bool {
+    // 每个配方的每一格都问，便宜的先问
+    want.contains(&s.id) || s.comps != 0 && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
+}
+
 /// 无序配方逐个配对；原料最多 9 个，简单回溯就够。
 /// 和 fit 一样，记下第 k 样原料配的是第几件。
 fn fit_assign(need: &[Ids], used: &mut [bool], items: &[Stack], pick: &mut [usize], k: usize) -> bool {
     let Some(want) = need.get(k) else { return true };
     for i in 0..items.len() {
-        if !used[i] && want.contains(&items[i].id) {
+        if !used[i] && takes(want, &items[i]) {
             used[i] = true;
             pick[k] = i;
             if fit_assign(need, used, items, pick, k + 1) {
@@ -385,7 +391,7 @@ fn fit_assign(need: &[Ids], used: &mut [bool], items: &[Stack], pick: &mut [usiz
 fn fit(need: &[Ids], used: &mut [bool], items: &[Stack]) -> bool {
     let Some((k, rest)) = need.split_first() else { return true };
     for i in 0..items.len() {
-        if !used[i] && k.contains(&items[i].id) {
+        if !used[i] && takes(k, &items[i]) {
             used[i] = true;
             if fit(rest, used, items) {
                 return true;
@@ -586,7 +592,7 @@ impl Rules {
                     let k = &s.key[y * rw + if flip { rw - 1 - x } else { x }];
                     match grid[(y0 + y) * w + x0 + x] {
                         None => k.is_empty(),
-                        Some(g) => k.contains(&g.id),
+                        Some(g) => takes(k, &g),
                     }
                 })
             };
@@ -642,7 +648,7 @@ impl Rules {
                     let (x, y) = (i % rw, i / rw);
                     match grid[(y0 + y) * w + x0 + x] {
                         None => key(x, y).is_empty(),
-                        Some(g) => key(x, y).contains(&g.id),
+                        Some(g) => takes(key(x, y), &g),
                     }
                 });
                 if ok {

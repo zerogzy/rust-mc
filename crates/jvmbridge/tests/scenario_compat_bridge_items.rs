@@ -429,3 +429,51 @@ fn unknown_effect_warns() {
     // 只是效果没加上，吃照常算完
     assert_eq!((hunger(&g), g.held), ((14, 4.0), Some(item(s, MISSING_ITEM, 1))));
 }
+
+// ---------------- 药水 ----------------
+
+/// 只装测试模组和 `rust`，拿着装有 `given`（组件编号）的 `potion_kit` 对空使用：[说的话], 手上的, 给玩家的, 掉出来的。
+fn use_kit(dir: &std::path::Path, rust: &[&str], given: impl FnOnce(&mut Stack)) -> (Vec<String>, Slot, Vec<Stack>, Vec<Stack>) {
+    copy_test_jar(&subdir(dir, "mods"), MOD);
+    let s = start_with(dir, rust);
+    let mut g = holding(&s, "potion_kit", 1);
+    given(g.held.as_mut().unwrap());
+    use_air(&mut g, false).expect("重写了 use，应带行为");
+    let (mut said, mut got) = (Vec::new(), Vec::new());
+    for e in &g.lv.events {
+        match e {
+            sim::level::Event::Cmd(Cmd::Message(m)) => said.push(m.clone()),
+            sim::level::Event::Cmd(Cmd::Give(s)) => got.push(*s),
+            _ => {}
+        }
+    }
+    (said, g.held, got, g.drops())
+}
+
+/// 装着药水 `id` 的内容。
+fn contents(id: &str) -> sim::alchemy::PotionContents {
+    sim::alchemy::PotionContents { potion: Some(sim::alchemy::Potion::parse(id).unwrap_or_else(|| panic!("没有药水 {id}"))), ..Default::default() }
+}
+
+// vanilla-extra-potions / 兼容桥里的药水 / 装着原版扩展模组
+#[test]
+fn water_bottle_with_vanilla_extra() {
+    in_child("water_bottle_with_vanilla_extra", |dir| {
+        let (said, held, got, drops) = use_kit(dir, &["vanilla_extra"], |s| contents("minecraft:swiftness").put(s));
+        assert_eq!(said, ["given false minecraft:swiftness", "made true water", "held true water"]);
+        let bottle = sim::item::water_bottle().expect("有水瓶");
+        assert_eq!((bottle.name(), sim::alchemy::PotionContents::of(&bottle)), ("potion", Some(&contents("minecraft:water"))), "前提：引擎的水瓶是药水");
+        assert_eq!((held, got, drops), (Some(bottle), vec![bottle], vec![bottle]), "手上、给的、掉的都还装着水");
+    });
+}
+
+// vanilla-extra-potions / 兼容桥里的药水 / 没装原版扩展模组
+#[test]
+fn water_bottle_without_vanilla_extra() {
+    in_child("water_bottle_without_vanilla_extra", |dir| {
+        let (said, held, got, drops) = use_kit(dir, &["farmers_dislikes"], |_| {});
+        assert_eq!(said, ["given false none", "made false water", "held false water"]);
+        let bottle = Stack::named("farmers_dislikes:water_bottle", 1).expect("农夫琐事2 的水瓶");
+        assert_eq!((held, got, drops), (Some(bottle), vec![bottle], vec![bottle]));
+    });
+}

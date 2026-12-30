@@ -34,6 +34,15 @@ public class Hopper extends Animal {
 
     public Hopper(EntityType<? extends Hopper> type, Level level) {
         super(type, level);
+        if (MobsMod.slowBuild) {
+            MobsMod.say("build asleep");
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            MobsMod.say("build awake");
+        }
     }
 
     @Override
@@ -56,6 +65,15 @@ public class Hopper extends Animal {
         super.aiStep();
         if (MobsMod.throwAiStep) {
             throw new IllegalStateException("开关 throw_ai_step 开着");
+        }
+        if (MobsMod.slowAiStep) {
+            MobsMod.say("aiStep asleep");
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            MobsMod.say("aiStep awake");
         }
         this.hops++;
         int data = this.entityData.get(DATA) + 1;

@@ -123,6 +123,8 @@ pub struct Eating {
     id: BlockId,
     pub left: u32,
     food: Food,
+    /// 主手的：开始时选着快捷栏第几格，换了格子就停（`handleSetCarriedItem`）。
+    slot: usize,
     /// 按住用到松手（`ItemUse::start_using`）：不是在吃。
     pub hold: bool,
 }
@@ -137,14 +139,15 @@ impl Eating {
 /// 模组物品的行为说开始按住用，最多 `ticks` 刻。
 fn hold_mod(s: Option<Stack>, off: bool, ticks: u32) -> Option<Eating> {
     let food = Food { nutrition: 0, modifier: 0.0, always: true, ticks, drink: false, left: None, effects: &[] };
-    Some(Eating { off, id: s?.id, left: ticks, food, hold: true })
+    let s = s?;
+    Some(Eating { off, id: s.id, left: ticks, food, slot: 0, hold: true })
 }
 
 /// 模组物品的行为说开始吃：按它的食物属性吃多久。
 fn eat_mod(s: Option<Stack>, off: bool) -> Option<Eating> {
     let s = s?;
     let f = food(s.name())?;
-    Some(Eating { off, id: s.id, left: f.ticks, food: f, hold: false })
+    Some(Eating { off, id: s.id, left: f.ticks, food: f, slot: 0, hold: false })
 }
 
 impl Eating {
@@ -529,15 +532,19 @@ impl Interact {
         self.start_attack(p, inv, w, lv, b)
     }
 
-    /// 放下手里正吃的。
+    /// 放下手里正用的：吃的、按住用的、望远镜（`LivingEntity.stopUsingItem`）。
     pub fn stop_eating(&mut self, p: &mut Player) {
-        self.eating = None;
+        (self.eating, self.scoping) = (None, None);
         p.vitals.using = false;
     }
 
     /// LivingEntity.updateUsingItem / Consumable：松开、换了东西就停；每 4 刻嚼一下；吃完加饱食。
     fn eat(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv: &mut Level, who: u32) {
         let Some(mut e) = self.eating else { return };
+        if !e.off && e.slot != inv.selected {
+            self.stop_eating(p);
+            return;
+        }
         // 模组物品按住用：松手、用满了时交给行为；换了手上的东西就算了
         if e.hold {
             let Some(held) = inv.hand(e.off).filter(|s| s.id == e.id) else {
@@ -595,7 +602,7 @@ impl Interact {
             {
                 lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
             }
-            cmds.extend(sim::item_behavior::finish_using_item(p, held.id, lv));
+            cmds.extend(sim::item_behavior::finish_using_stack(p, &held, lv));
             lv.events.extend(cmds.into_iter().map(sim::level::Event::Cmd));
             let hand = *inv.hand(e.off);
             *inv.hand(e.off) = crate::bus::use_item_finish(lv, &*w, p, inv, held, hand);
@@ -1357,7 +1364,7 @@ impl Interact {
                     return Some(Did::Done);
                 }
                 if let Some(f) = food(s.name()).filter(|f| p.can_eat(f.always)) {
-                    meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, hold: false });
+                    meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, slot: 0, hold: false });
                     return Some(Did::Done);
                 }
                 let source = match s.name() {
@@ -1399,7 +1406,7 @@ impl Interact {
                     // 行为开始吃之前对这叠东西的改动要留下
                     *inv.hand(off) = held;
                 }
-                self.eating = meal;
+                self.eating = meal.map(|e| Eating { slot: inv.selected, ..e });
                 return;
             }
             if open_toolbox {

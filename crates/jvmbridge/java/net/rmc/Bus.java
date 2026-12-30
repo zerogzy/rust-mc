@@ -252,17 +252,36 @@ public final class Bus implements IEventBus {
                 if (canceled(event)) {
                     return;
                 }
-                if (l.priority != p || !l.type.isInstance(event) || !mod.equals(l.mod)) {
-                    continue;
+                if (l.priority == p && l.type.isInstance(event) && mod.equals(l.mod)) {
+                    run(l, event);
                 }
-                try {
-                    l.call.run(event);
-                } catch (Throwable t) {
-                    if (!l.failed) {
-                        l.failed = true;
-                        Native.log(2, "模组 " + mod + " 监听 " + event.getClass().getName() + " 出错（这个监听以后不再写）：" + Errors.text(t));
+            }
+        }
+    }
+
+    /** 引擎触发的：按优先级给全部模组的监听，不能取消的才用它。监听抛的异常写日志，不往外抛。 */
+    public void fireAll(Event event) {
+        for (EventPriority p : PRIORITIES) {
+            for (Listener l : this.listeners) {
+                if (l.priority == p && l.type.isInstance(event)) {
+                    String before = ModLoading.enter(l.mod);
+                    try {
+                        run(l, event);
+                    } finally {
+                        ModLoading.enter(before);
                     }
                 }
+            }
+        }
+    }
+
+    private static void run(Listener l, Event event) {
+        try {
+            l.call.run(event);
+        } catch (Throwable t) {
+            if (!l.failed) {
+                l.failed = true;
+                Native.log(2, "模组 " + l.mod + " 监听 " + event.getClass().getName() + " 出错（这个监听以后不再写）：" + Errors.text(t));
             }
         }
     }

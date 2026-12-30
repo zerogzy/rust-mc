@@ -131,7 +131,7 @@ fn use_oil_pot(c: &mut BlockCtx, p: IVec3, have: u16, ty: u8) -> Option<Interact
 
 /// 菜盛出来：炒锅按刷的什么油热多久，汤锅 30 秒；撒过的调料跟着走。
 fn serve(c: &mut BlockCtx, p: IVec3, mut s: Stack, oil: Option<u8>) -> Stack {
-    if modapi::food(s.name()).is_none() {
+    if !modapi::is_food(s.name()) {
         return s;
     }
     let ticks = oil.map_or(600, |o| heat_ticks(o.saturating_sub(1)));

@@ -28,6 +28,8 @@ pub use edit_step::{EditCx, EditStep, PlayerItems};
 pub use mob_step::{LevelTick, LevelTickHandler, MobStep, MobsCx, Players};
 mod riders;
 pub use riders::Riders;
+mod tasks;
+pub use tasks::{Moment, MomentHandler, TaskCx, Tasks};
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
@@ -534,6 +536,7 @@ impl Built {
         crate::block_entity::install(self.block_entities)?;
         crate::entity_inside::install(self.entity_inside)?;
         crate::effect::install(&self.hooks)?;
+        crate::alchemy::install(&self.hooks)?;
         data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
@@ -642,6 +645,10 @@ pub struct Hooks {
     level_ticks: Vec<LevelTickHandler>,
     /// 自己记着每个玩家的模组（兼容桥）。
     riders: Option<std::sync::Arc<dyn Riders>>,
+    /// 模组交给服务端线程、两刻之间办的事（兼容桥）。
+    tasks: Option<std::sync::Arc<dyn Tasks>>,
+    /// 每刻四个点的处理器（兼容桥）。
+    moments: Vec<MomentHandler>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
@@ -1068,6 +1075,8 @@ pub enum Cmd {
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),
+    /// 瞬时效果当场作用在玩家身上一次，`scale` 是强度（照 `MobEffect.applyInstantaneousEffect`）；不是瞬时的什么都不做。玩家命令。
+    InstantEffect { effect: Effect, amplifier: u8, scale: f64 },
     /// 把玩家的冻结刻数设成这个（照 `Entity.setTicksFrozen`）。玩家命令。
     Freeze(i32),
     /// 给编号是这个的生物加效果；不在、死了时什么都不做。世界命令，最迟在下一刻的生物更新之前生效。
@@ -1120,6 +1129,9 @@ pub enum Cmd {
     Edit(EditStep),
     /// 同 [`Cmd::Edit`]，还能动生物（pointblank-mod）。排在这一批别的命令后面做。
     EditMobs(MobStep),
+    /// 里面那条玩家命令对编号是这个的玩家做，不管现在在办谁的事（openspec 变更 bridge-threading，design.md D5）；
+    /// 不在场时什么都不做。排在这一批别的命令后面做。
+    To(u32, Box<Cmd>),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。

@@ -31,6 +31,23 @@ impl Game {
         }
     }
 
+    /// 告诉它们 [`Game::player`] 现在的样子：马上要换别人了。
+    pub(crate) fn show_me(&self) {
+        if let Some(r) = self.lv.hooks.riders().filter(|_| self.present) {
+            r.seen(self.id, &crate::bus::actor(&self.player, &self.inv));
+        }
+    }
+
+    /// 告诉它们在场的每个人现在的样子。
+    pub(crate) fn show_people(&self) {
+        self.show_me();
+        if let Some(r) = self.lv.hooks.riders() {
+            for o in self.others.iter().filter(|o| o.present) {
+                r.seen(o.id, &crate::bus::actor(&o.player, &o.inv));
+            }
+        }
+    }
+
     /// 触发玩家每刻事件之前调（实体在那个事件里走一刻）。
     pub fn vehicle_before(&self, v: &mut impl Vehicles) {
         v.set_riding(self.seat.and_then(|s| s.entity));

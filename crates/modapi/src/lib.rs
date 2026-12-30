@@ -36,7 +36,7 @@ pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
 pub use world::{AIR, BlockId, id_of};
-pub use sim::vitals::{Food, food};
+pub use sim::vitals::{Food, food, is_food};
 
 /// 实体类型（mod-entities design.md D3）：`EntityType.Builder`、属性、实体类（Goal、食物、幼体、掉落、叫声）、自然生成。
 pub use sim::mob::types::{
@@ -150,6 +150,8 @@ pub mod dir {
     pub use world::turn::rotate_state as turn_state;
 }
 // mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
+pub use sim::alchemy::{self, Potion, PotionContents};
+pub use sim::item::{is_water_bottle, water_bottle};
 pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
 pub use sim::hooks::ExplosionInteraction;
 pub use sim::particle::{ParticleCmd, ParticleType};
@@ -273,7 +275,7 @@ pub mod components {
     pub use sim::commands::nbt::{Compound, Tag};
     /// `load`、`save`：补丁的编号和存档里的 SNBT 互换。
     /// `to_nbt`、`from_nbt`：和命令的 NBT 互换。
-    pub use sim::components::{Patch, apply, from_nbt, get, load, patch, save, to_nbt};
+    pub use sim::components::{Patch, apply, from_nbt, get, load, patch, save, to_nbt, unnamed};
 }
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;
