@@ -300,6 +300,53 @@ fn the_blocking_client_knows_it() {
     });
 }
 
+// vanilla-extra-shields / 盾牌物品 / 对着人和生物举
+#[test]
+fn a_shield_goes_up_in_front_of_players_and_mobs() {
+    installed(here!("a_shield_goes_up_in_front_of_players_and_mobs"), || {
+        use crate::interact::Event;
+        use sim::player::GameMode;
+        let duo = |held| {
+            let mut d = crate::scenario_block_prediction::Duo::new(net::Scheme::Quic, GameMode::Survival, held);
+            d.p.x_rot = 0.0;
+            d
+        };
+        // 前面 1.5 格放一只，两边都有
+        let face = |held, kind, tame: bool| {
+            let mut d = duo(held);
+            let id = d.s.game.mobs.spawn(kind, d.p.pos + DVec3::Z * 1.5, false, false);
+            let i = d.s.game.mobs.find(id).unwrap();
+            d.s.game.mobs.list[i].set(flag::TAME, tame);
+            d.mobs.list.push(d.s.game.mobs.list[i].clone());
+            // 矮的要低头才指得着
+            d.p.x_rot = if kind.spec().size[1] < 1.6 { 38.0 } else { 0.0 };
+            d
+        };
+        let swings = |d: &crate::scenario_block_prediction::Duo| d.hand.events.iter().filter(|e| matches!(e, Event::Swing)).count();
+        let mut person = duo("minecraft:shield");
+        person.it.people.push((9, sim::Aabb::at_feet(person.p.pos + DVec3::Z * 1.5, 0.6, 1.8)));
+        for (what, mut d) in [("玩家", person), ("僵尸", face("minecraft:shield", kind("zombie"), false))] {
+            d.press_and_hold(3);
+            assert!(d.it.tick_hit.is_none(), "前提：没指着方块");
+            assert_eq!(d.p.holding, 1, "对着{what}：自己这边当场举着");
+            assert_eq!(swings(&d), 0, "对着{what}：不挥手");
+            assert_eq!(d.hand.events.iter().filter(|e| matches!(e, Event::ItemUsed)).count(), 1, "对着{what}：手落一下");
+            (0..2).for_each(|_| d.serve());
+            assert_eq!(d.s.game.player.holding, 1, "对着{what}：服务端也举着");
+        }
+        // 理人的只挥手；东西少没少等服务端
+        let mut cow = face("wheat", Kind::Cow, false);
+        cow.press_and_hold(1);
+        assert_eq!((swings(&cow), cow.p.holding, cow.mobs.list.len()), (1, 0, 1), "喂牛");
+        assert_eq!(cow.mobs.list[0].love, 0, "牛有没有吃是服务端的事");
+        // 驯服了的猜不出它理不理
+        let mut wolf = face("minecraft:shield", Kind::Wolf, true);
+        wolf.press_and_hold(2);
+        assert_eq!(wolf.p.holding, 0, "驯服了的狼");
+        assert!(swings(&wolf) > 0);
+    });
+}
+
 /// `evaluateWhichHandsToRender`：拉着弓时另一只手不画，不拉时两只都画；按着用别的东西不影响。
 #[test]
 fn drawing_a_bow_hides_the_other_hand() {

@@ -17,7 +17,7 @@ use server::sync::entity::{Class, wire};
 use sim::Blocks;
 use sim::item::Slot;
 use sim::level::Level;
-use sim::mob::{Tie, leash};
+use sim::mob::{Tie, flag, leash};
 use sim::player::Player;
 use std::sync::Arc;
 use world::chunks::Columns;
@@ -214,6 +214,21 @@ impl Predictor {
         (r, sequence)
     }
 
+    /// 对着生物右键：它不理时服务端接着用手里的东西（`Minecraft.startUseItem`）。这里拿副本跑一遍，只留下正用着什么和手的事件，
+    /// 东西少没少、世界改没改等服务端。返回 false = 猜不出它理不理：不是生物，或者驯服了（主人是谁不在副本里）。
+    fn touch(&mut self, entity: Pointed, location: DVec3, p: &Player, inv: &Inventory, b: &mut Beasts) -> bool {
+        let Pointed::Mob(id) = entity else { return false };
+        if b.mobs.find(id).is_none_or(|i| b.mobs.list[i].has(flag::TAME)) {
+            return false;
+        }
+        let (mut me, mut inv) = (p.clone(), self.overlay(inv));
+        let (list, out) = (b.mobs.list.clone(), std::mem::take(&mut b.mobs.out));
+        self.hands.act(Action::Interact { entity, location }, &mut me, &mut inv, &mut Chunks::default(), &mut self.scratch, b);
+        (b.mobs.list, b.mobs.out) = (list, out);
+        self.discard();
+        true
+    }
+
     /// 规则在空世界里留下的都不要；手的事件留下画面自己能做的，包括只看手上那件物品的界面（工程师手册、勘测结果、投影仪）。
     fn discard(&mut self) {
         let (hooks, border, time) = (self.scratch.hooks.clone(), self.scratch.border.clone(), self.scratch.time);
@@ -267,11 +282,15 @@ impl Takes<Chunks> for Predictor {
                 self.events.extend([Event::ResetSwap, Event::Swing]);
                 return Outcome { instant: true, ..Outcome::default() };
             }
+            // 对着玩家右键没有事可做，接着用手里的东西
+            Action::Interact { entity: Pointed::Player(_), .. } => return self.act(Action::UseItem, p, inv, w, seen, b),
             Action::Interact { entity, location } => {
                 if let (Some(entity_id), Some(at)) = (number(entity, seen, b), place(entity, seen, b)) {
                     self.out.push(Arc::new(ServerboundInteract { entity_id, hand: InteractionHand::MainHand, location: (location - at).to_array(), using_secondary_action: self.shift }));
                 }
-                self.events.push(Event::Swing);
+                if !self.touch(entity, location, p, inv, b) {
+                    self.events.push(Event::Swing);
+                }
                 return Outcome { delay: Some(4), ..Outcome::default() };
             }
             Action::PickItemFromBlock { pos } => {
