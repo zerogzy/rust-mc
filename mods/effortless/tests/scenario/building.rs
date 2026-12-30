@@ -122,6 +122,22 @@ fn 预览和真做一样() {
     assert!(done.iter().any(|d| d.res.ok()) && done.iter().any(|d| !d.res.ok()), "前提：有成有不成：{:?}", cells(&done));
 }
 
+/// 真做时每挖一块照工具自己的点数掉耐久（原模组调 `ItemStack.mineBlock`），硬度是 0 的不掉。
+#[test]
+fn 挖一片时工具照自己的掉耐久() {
+    let cell = |i| FROM + IVec3::X * i;
+    for (comps, each) in [("", 1), (r#"{"minecraft:tool":{rules:[],damage_per_block:5}}"#, 5)] {
+        let mut r = Rig::server(GameMode::Survival);
+        r.items.slots[0] = Some(modapi::Stack { comps: modtest::sim::components::load(comps), ..modtest::stack("iron_pickaxe", 1) });
+        for (i, b) in ["stone", "stone", "torch"].into_iter().enumerate() {
+            r.g.world.set(cell(i as i32), modtest::block(b));
+        }
+        put(&mut r, Build { state: State::Break, ..line(cell(0), cell(2)) }).expect("应做了");
+        assert_eq!([0, 1, 2].map(|i| r.at(cell(i))), [AIR; 3], "前提：三格都挖掉了");
+        assert_eq!(r.items.slots[0].map(|s| s.damage), Some(2 * each), "一块 {each} 点");
+    }
+}
+
 // mod-item-actions / 模组方块的旋转和镜像 / 轻松建造镜像时用行为
 #[test]
 fn mirror_asks_block_behaviour() {

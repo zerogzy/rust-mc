@@ -177,12 +177,12 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
                 return Res::FailUnknown;
             }
         }
+        // 真做时照这把工具自己的（`ItemStack.mineBlock`），预演一律算 1（`miningTool.damage(1)`）
         if let Some(i) = tool
-            && !who.creative
-            && r.block(world).hardness != 0.0
             && let Some(s) = store.slots[i]
+            && let n @ 1.. = if real { sim::item::damage_per_block(&s, world) } else { 1 }
         {
-            store.slots[i] = s.wear(1);
+            store.slots[i] = s.wear(n);
             *broke_tool |= store.slots[i].is_none();
         }
     }
