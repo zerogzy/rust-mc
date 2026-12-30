@@ -216,8 +216,11 @@ impl Walk {
     fn sent(&mut self, p: &Player, mut turn: Turn) {
         let now = [p.y_rot, p.x_rot];
         for (axis, (relative, by)) in turn.0.iter_mut().enumerate() {
-            // 传送前的朝向和上次说的差多少；俯仰转过头的照截住的算，差得多也只是改说绝对的
-            let off = self.at.map_or(f32::MAX, |(_, was)| if *by == 0.0 { now[axis] - was[axis] } else { (now[axis] - *by - was[axis] + 180.0).rem_euclid(360.0) - 180.0 });
+            // 他照上次说的加上 `by` 会朝哪，和服务端现在的差多少。偏航客户端不收回 ±180 以内，服务端收，差整圈不算；俯仰两边都截住
+            let off = self.at.map_or(f32::MAX, |(_, was)| match axis {
+                0 => (now[0] - *by - was[0].rem_euclid(360.0) + 180.0).rem_euclid(360.0) - 180.0,
+                _ => now[1] - (was[1] + *by).clamp(-90.0, 90.0),
+            });
             if *relative && off.abs() > 1e-3 {
                 (*relative, *by) = (false, now[axis]);
             }

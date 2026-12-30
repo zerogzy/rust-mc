@@ -412,6 +412,8 @@ impl Game {
         self.leave_bed();
         (self.sleep_timer, self.ride, self.seat) = (0, None, None);
         (self.spawned, self.respawning) = (false, true);
+        // 落在哪都算：床边、世界出生点、往外找到的干地
+        self.face();
         if self.spawn.is_none() {
             self.go_to_spawn();
         }

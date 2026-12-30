@@ -205,16 +205,43 @@ fn 传送时说了朝向() {
     assert!(matches!(out[..], [Place { turn, .. }] if turn == Turn([(false, -30.0), (true, 0.0)])), "{out:?}");
 }
 
-// player-movement / 服务端挪他 / 传送时说了朝向：重生、躺下、起床的朝向和服务端以为的一样也说绝对的
+// player-movement / 服务端挪他 / 传送时说了朝向：重生的朝向和服务端以为的一样也说绝对的
 #[test]
 fn 重生时朝向总要说() {
     let mut s = Stage::new();
+    // 等落脚的地方，和真的服务器一样
+    s.g.waits = true;
+    assert_eq!([s.g.player.y_rot, s.g.player.x_rot], [0.0; 2], "前提：重生以后也是这个朝向");
     s.g.player.vitals.health = 0.0;
     s.tick();
     s.g.respawn();
     let said: Vec<Place> = (0..5).flat_map(|_| s.tick()).collect();
     let last = said.last().expect("重生以后告诉他在哪");
     assert_eq!(last.turn, Turn::to([s.g.player.y_rot, s.g.player.x_rot]), "{said:?}");
+}
+
+// player-movement / 服务端挪他 / 传送时写了相对的朝向：客户端报的偏航不收回 ±180 以内，服务端收；俯仰两边都截住
+#[test]
+fn 相对的朝向过了界也还是相对的() {
+    use sim::hooks::command::PermissionLevel;
+    // (他报的朝向, tp 写的, 该怎么说)
+    for (was, tail, want) in [
+        ([200.0, 0.0], "~ ~", [(true, 0.0), (true, 0.0)]),
+        ([-740.0, 0.0], "~10 ~", [(true, 10.0), (true, 0.0)]),
+        ([0.0, 80.0], "~ ~30", [(true, 0.0), (true, 30.0)]),
+    ] {
+        let mut s = Stage::new();
+        let r = Report { turn: Some(was), ..s.step(FEET) };
+        s.send(r);
+        assert_eq!(s.tick(), []);
+        assert_eq!([s.g.player.y_rot, s.g.player.x_rot], was, "前提：服务端照他报的");
+        let out = s.g.execute(&format!("tp @s -20.5 64.0 0.5 {tail}"), PermissionLevel::Gamemasters, &mut Walled);
+        let said = s.tick();
+        let [Place { turn: Turn(turn), .. }] = said[..] else { panic!("{tail}：{:?} {said:?}", out.error) };
+        for (axis, (t, w)) in turn.into_iter().zip(want).enumerate() {
+            assert!(t.0 == w.0 && (t.1 - w.1).abs() < 1e-3, "{was:?} {tail} 第 {axis} 个：{turn:?}");
+        }
+    }
 }
 
 // player-movement / 服务端挪他 / 传送时说了朝向：模组的传送
