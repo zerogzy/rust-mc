@@ -23,15 +23,18 @@ pub enum Int {
 
 impl Int {
     fn parse(v: &Value) -> Result<Self, String> {
+        let int = |n: i64| i32::try_from(n).map_err(|_| format!("超出范围：{v}"));
         if let Some(n) = v.as_i64() {
-            return Ok(Self::Constant(n as i32));
+            return Ok(Self::Constant(int(n)?));
         }
-        let field = |k: &str| v[k].as_i64().map(|n| n as i32).ok_or_else(|| format!("没有 {k}：{v}"));
+        let field = |k: &str| v[k].as_i64().ok_or_else(|| format!("没有 {k}：{v}")).and_then(int);
         match v["type"].as_str().map(full_id).as_deref() {
             Some("minecraft:constant") => Ok(Self::Constant(field("value")?)),
             Some("minecraft:uniform") => match (field("min_inclusive")?, field("max_inclusive")?) {
-                (a, b) if a <= b => Ok(Self::Uniform(a, b)),
-                _ => Err(format!("最小的比最大的大：{v}")),
+                (a, b) if a > b => Err(format!("最小的比最大的大：{v}")),
+                // `between` 里一共几个数要放得进 i32，不然掷的时候崩
+                (a, b) if i64::from(b) - i64::from(a) >= i64::from(i32::MAX) => Err(format!("最小的和最大的差得太多：{v}")),
+                (a, b) => Ok(Self::Uniform(a, b)),
             },
             _ => Err(format!("不支持的整数：{v}")),
         }
@@ -142,6 +145,8 @@ mod tests {
             json!({"type": "minecraft:single", "level": 1}),
             json!({"type": "minecraft:by_cost_with_difficulty", "enchantments": "#a:b", "min_cost": 0, "max_cost_span": 1}),
             json!({"type": "minecraft:by_cost", "enchantments": "#a:b", "cost": {"type": "minecraft:uniform", "min_inclusive": 3, "max_inclusive": 2}}),
+            json!({"type": "minecraft:by_cost", "enchantments": "#a:b", "cost": {"type": "minecraft:uniform", "min_inclusive": 0, "max_inclusive": i32::MAX}}),
+            json!({"type": "minecraft:single", "enchantment": "a:b", "level": 1_i64 << 32}),
         ] {
             assert!(Provider::parse(&bad).is_err(), "{bad}");
         }
