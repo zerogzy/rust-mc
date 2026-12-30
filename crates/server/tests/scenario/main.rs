@@ -30,3 +30,4 @@ mod remote_world;
 mod server_mods;
 mod server_transfer;
 mod trusted_proxies;
+mod village_blocks;
