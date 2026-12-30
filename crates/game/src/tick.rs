@@ -492,7 +492,8 @@ impl Game {
     }
 
     /// 冻结着的一刻（`/tick freeze`）：生物不动，人照样换装备、搬蜂巢，记的账当刻两边对上，这时存盘蜜蜂才不多不少。
-    pub(crate) fn lend_to_mobs(&mut self) {
+    /// 存盘之前也调：刚放下蜂巢、没等到下一刻就退出的，蜜蜂已经住进去了。
+    pub fn lend_to_mobs(&mut self) {
         self.lend_gear();
         self.mobs.take_hives(&mut self.lv);
         self.lend_hives();
