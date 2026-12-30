@@ -114,9 +114,8 @@ pub struct Container {
     /// 切石机选了第几个、是给哪种原料选的。
     pub pick: Option<usize>,
     pub pick_for: Option<BlockId>,
-    /// 铁砧：起的名字（空的 = 不起名）、是给哪一叠起的、要用掉几个材料。
+    /// 铁砧：起的名字（空的 = 不起名）、要用掉几个材料。
     pub name: String,
-    name_for: Slot,
     used: u8,
     /// 合成格上次是什么样、那时能合出哪几种、挑了哪一种（Polymorph）。
     pub grid_was: Option<Vec<Slot>>,
@@ -184,7 +183,6 @@ impl Container {
             pick: None,
             pick_for: None,
             name: String::new(),
-            name_for: None,
             used: 0,
             grid_was: None,
             learned: None,
@@ -430,11 +428,7 @@ impl Container {
                 id.zip(self.pick).and_then(|(id, k)| rules().cut(id).get(k).copied())
             }
             Some(Menu::Anvil(_)) => {
-                // 换了一叠：名字框换成它现在的名字（AnvilScreen.slotChanged）
-                if self.name_for != inv.craft[0] {
-                    self.name_for = inv.craft[0];
-                    self.name = inv.craft[0].filter(|s| s.title != 0).map_or_else(String::new, |s| sim::item::title_text(s.title).to_string());
-                }
+                // 换了一叠名字也留着，由界面再发（`AnvilMenu.itemName`）
                 let (out, n) = recipe::forge(inv.craft[0], inv.craft[1], &self.name, "");
                 self.used = n;
                 out

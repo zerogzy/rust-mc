@@ -22,12 +22,12 @@ fn cells(n: i32) -> impl Iterator<Item = IVec3> {
     (-r..=r).flat_map(move |x| (-r..=r).map(move |z| CROP + IVec3::new(x, 0, z)))
 }
 
-/// 镰刀挖一块掉 1 点，打人不掉；别的（牧羊杖也是）都不掉。
+/// 镰刀是 `SwordItem`：打一下掉 1 点，挖一块掉 2 点；别的（牧羊杖是普通的 `Item`）都不掉。
 #[test]
 fn wear_of_the_sickles() {
     hooks();
     let all = modtest::wearing("farmers_dislikes");
-    assert_eq!(all, ["copper_sickle", "diamond_sickle", "golden_sickle", "iron_sickle", "stone_sickle", "wooden_sickle"].map(|n| (n, 0, 1)));
+    assert_eq!(all, ["copper_sickle", "diamond_sickle", "golden_sickle", "iron_sickle", "stone_sickle", "wooden_sickle"].map(|n| (n, 1, 2)));
 }
 
 // farmers-dislikes / 种地 / 骨粉催不到头
