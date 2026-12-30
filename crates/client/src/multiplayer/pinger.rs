@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use net::{ClientConfig, ConnectError, MemoryPins, Net, RejectCode, ServerAuth, Target};
 use protocol::status::{self, ServerStatus};
-use protocol::{Component, PROTOCOL_VERSION, Protocols};
+use protocol::{Component, Protocols};
 
 use super::connect::addresses;
 
@@ -117,8 +117,9 @@ fn query(shared: &Shared, net: &Net, protocols: &Protocols, address: &str) -> Op
         }
     };
     Some(match status::query(connection, protocols, ANSWER_TIMEOUT) {
-        Ok((s, ping)) if s.version.protocol == PROTOCOL_VERSION => Pinged::Successful { status: Box::new(s), ping },
-        Ok((s, _)) => Pinged::Incompatible { version: s.version.name.clone(), status: Some(Box::new(s)) },
+        Ok((s, ping)) if s.version.compatible() => Pinged::Successful { status: Box::new(s), ping },
+        // 原版只显示名字；这里同一个原版版本有许多协议版本，不写出来看不出差在哪
+        Ok((s, _)) => Pinged::Incompatible { version: s.version.to_string(), status: Some(Box::new(s)) },
         Err(_) => cannot("multiplayer.status.cannot_connect"),
     })
 }

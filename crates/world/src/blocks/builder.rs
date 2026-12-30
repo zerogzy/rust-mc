@@ -101,6 +101,8 @@ pub struct BlockProps {
     pub map_color: u8,
     pub occlusion: bool,
     pub collision: bool,
+    /// 碰撞是整格的传不传红石；不写的照默认，传（26.3 `isRedstoneConductor`）。
+    pub conductor: bool,
     pub requires_correct_tool: bool,
     pub random_ticks: bool,
     pub push: Push,
@@ -138,6 +140,7 @@ impl Default for BlockProps {
             map_color: 0,
             occlusion: true,
             collision: true,
+            conductor: true,
             requires_correct_tool: false,
             random_ticks: false,
             push: Push::Normal,
@@ -210,6 +213,12 @@ impl BlockProps {
     /// `noOcclusion()`：不挡视线、不当完整方块渲染。
     pub fn no_occlusion(mut self) -> Self {
         self.occlusion = false;
+        self
+    }
+
+    /// `isRedstoneConductor(Blocks::never)`：碰撞是整格也不传红石，压在箱子上也开得了。
+    pub fn never_conducts(mut self) -> Self {
+        self.conductor = false;
         self
     }
 
@@ -769,7 +778,7 @@ impl Builder {
             let solid = is_full(occlusion);
             if collision_full {
                 // isCollisionShapeFullBlock；getShadeBrightness 0.2；isRedstoneConductor 的默认
-                flags |= flag::COLLISION_FULL | flag::SHADE | flag::CONDUCTOR;
+                flags |= flag::COLLISION_FULL | flag::SHADE | if props.conductor { flag::CONDUCTOR } else { 0 };
             }
             if props.full_support {
                 flags |= flag::SHADE | flag::CONDUCTOR | flag::SUFFOCATING | flag::BLOCKS_MOTION;
@@ -1042,11 +1051,20 @@ impl Builder {
     /// 往已有的物品页 `tab`（`Registry::tabs` 的下标）末尾加一个物品（NeoForge `BuildCreativeModeTabContentsEvent.accept`，
     /// mod-entities design.md D6）。页不存在、编号不是物品时报错。
     pub fn append_to_tab(&mut self, tab: usize, item: BlockId) -> Result<(), String> {
+        self.insert_in_tab(tab, item, None)
+    }
+
+    /// 同 [`Self::append_to_tab`]，`before` 有的话插在它前面（NeoForge `insertBefore`）；页里没有它时报错。
+    pub fn insert_in_tab(&mut self, tab: usize, item: BlockId, before: Option<&str>) -> Result<(), String> {
         let r = &self.reg;
         let k = if item >= super::ITEM_BASE { r.extra.get((item - super::ITEM_BASE) as usize).copied() } else { r.states.get(item as usize).map(|s| r.item_of[s.block as usize]) };
         let k = k.filter(|&k| k != u16::MAX).ok_or_else(|| format!("编号 {item} 不是物品，加不进物品页"))?;
         let t = self.reg.tabs.get_mut(tab).ok_or_else(|| format!("没有第 {tab} 个物品页"))?;
-        t.push(k);
+        let at = match before {
+            Some(n) => t.iter().position(|&i| self.reg.items[i as usize].ident.as_str() == n).ok_or_else(|| format!("第 {tab} 个物品页里没有 {n}"))?,
+            None => t.len(),
+        };
+        t.insert(at, k);
         Ok(())
     }
 

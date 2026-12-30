@@ -107,7 +107,11 @@ impl Mobs {
                 for op in ops {
                     match op {
                         // 躲药水的（末影人）只有水伤得到
-                        Op::Hurt(_) if t.bottle && types::get(self.list[i].kind).is_some_and(|t| t.builder.class.potion_hurt.is_some()) => self.class_potion_hurt(v, i),
+                        Op::Hurt(_) if t.bottle && types::get(self.list[i].kind).is_some_and(|t| t.builder.class.potion_hurt.is_some()) => {
+                            if !self.invulnerable(i, cause) {
+                                self.class_potion_hurt(v, i);
+                            }
+                        }
                         Op::Hurt(d) => _ = self.hurt_from(v, i, d, cause, t.by, Some(t.from), 0.4),
                         Op::Heal(d) => heal(&mut self.list[i], d),
                         Op::Exhaustion(_) => {}
@@ -120,13 +124,13 @@ impl Mobs {
                 if types::get(self.list[i].kind).is_some_and(|t| t.builder.class.sensitive_to_water) {
                     if types::get(self.list[i].kind).is_some_and(|t| t.builder.class.potion_hurt.is_some()) {
                         // `EnderMan.hurtServer` 里药水是单独一支，不走后一半的传送；死了照样掉抱着的方块
-                        if !self.list[i].is_invulnerable_to(cause) {
+                        if !self.invulnerable(i, cause) {
                             self.hurt_taken(v, i, 1.0, cause, t.by, Some(t.from), 0.4);
                             if !self.list[i].alive() {
                                 self.class_after_hurt_at(v, i, cause, t.by);
                             }
+                            self.class_potion_hurt(v, i);
                         }
-                        self.class_potion_hurt(v, i);
                     } else {
                         self.hurt_from(v, i, 1.0, cause, t.by, Some(t.from), 0.4);
                     }
@@ -161,7 +165,7 @@ impl Mobs {
         let Some(kind) = kind_of(entity) else {
             return world::log::warn_once(format!("生成生物：没有 {entity} 这种生物，不生成"));
         };
-        self.hs.world = world_of(env);
+        self.hs.world = world_of(env, self.dimension);
         let pos = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
         let mut ev = MobSpawn { kind, pos, baby: false, why: Why::Summoned, health: kind.spec().hp, keep: !super::goes_away(kind), near: None, cancel: false };
         self.fire::<MobSpawn>(v, &mut ev, true);
@@ -183,7 +187,7 @@ impl Mobs {
         }
     }
 
-    fn add_effect(&mut self, v: &dyn View, m: &mut Mob, new: MobEffectInstance) {
+    pub(super) fn add_effect(&mut self, v: &dyn View, m: &mut Mob, new: MobEffectInstance) {
         if let Effect::Mod(n) = new.effect
             && get(n).is_none()
         {

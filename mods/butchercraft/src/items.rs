@@ -57,8 +57,7 @@ impl ItemBehaviour for Soap {
             f.cmd(Cmd::RemoveEffect(e));
         }
         if !f.creative() {
-            let left = f.stack().and_then(|s| s.wear(1));
-            f.set_stack(left);
+            f.hurt_and_break(1);
         }
         f.stack()
     }

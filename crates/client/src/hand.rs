@@ -311,7 +311,14 @@ impl Hands {
                 }
                 // applyItemArmTransform
                 m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52 - 0.6 * inv_h, -0.72));
-                if self.swing.active && a > 0.0 && eating.is_none() {
+                let using = p.holding == off as u8 + 1;
+                if using && stack.name() != "shield" && sim::blocking::raises(&stack) {
+                    // case BLOCK：不是盾牌的（剑之类带了 blocks_attacks 的）横过来
+                    m *= Mat4::from_translation(Vec3::new(i * -0.141_421_36, 0.08, 0.141_421_36));
+                    m *= Mat4::from_rotation_x(deg(-102.25)) * Mat4::from_rotation_y(deg(i * 13.365)) * Mat4::from_rotation_z(deg(i * 78.05));
+                }
+                // 用着的那只手不挥
+                if !using && self.swing.active && a > 0.0 && eating.is_none() {
                     let s = a.sqrt();
                     // swingArm
                     m *= Mat4::from_translation(Vec3::new(i * (-0.4 * (s * pi).sin()), 0.2 * (s * pi * 2.0).sin(), -0.2 * (a * pi).sin()));
@@ -328,7 +335,7 @@ impl Hands {
                     verts.solids.push(crate::blockitem::Solid { stack, at, light });
                     return;
                 }
-                let Some(look) = crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand) else { return };
+                let Some(look) = crate::gui::held_by(crate::gui::in_hand(p, false, off, &stack), || crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand)) else { return };
                 m *= crate::blockitem::display(&look.first[left as usize], left);
                 crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
             }

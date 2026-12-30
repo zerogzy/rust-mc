@@ -6,7 +6,7 @@ use game::Game;
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
-use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
+use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundCooldown, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
 use protocol::game::player::*;
 use protocol::game::types::GameType;
 use protocol::{Component, ConnectionHandle};
@@ -14,9 +14,12 @@ use sim::attribute::{Attrs, number, player_base};
 use sim::text::Text;
 use sim::gamerules::Rule;
 use sim::hooks::command::PermissionLevel;
+use sim::level::Level;
 use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
+use sim::cooldown::Cooldown;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use world::id::Identifier;
 
 /// 效果剩下的刻数两边各自往下数，差到这么多才重发。
@@ -57,6 +60,7 @@ pub struct Seen {
     hurt_time: i32,
     /// `Player::knocks` 数到几了。
     knocks: Option<u32>,
+    cooldowns: BTreeMap<String, Cooldown>,
     /// `Player::pushed` 发到哪了。
     pushed: Option<glam::DVec3>,
 }
@@ -128,17 +132,21 @@ pub fn death_message(dead: &str, victim: &str) -> Component {
     Component::Translatable { key: Cow::Owned(key.to_string()), args }
 }
 
-/// `login`、`respawn` 里那几项，模式照 `p` 的。`flat` = 世界是不是超平坦。
-pub fn spawn_info(p: &Player, flat: bool) -> CommonPlayerSpawnInfo {
-    let overworld = Identifier::parse("minecraft:overworld").expect("写死的名字");
+/// `login`、`respawn` 里那几项，模式照 `p` 的。`lv` = 他在的世界。
+pub fn spawn_info(p: &Player, lv: &Level) -> CommonPlayerSpawnInfo {
+    spawn_info_as(p.mode, p.previous_mode, lv)
+}
+
+/// 同 [`spawn_info`]，身体还没建好时用。
+pub(crate) fn spawn_info_as(mode: GameMode, previous: Option<GameMode>, lv: &Level) -> CommonPlayerSpawnInfo {
     CommonPlayerSpawnInfo {
-        dimension_type: overworld,
-        dimension: overworld,
+        dimension_type: lv.kind.id,
+        dimension: lv.dimension,
         seed: 0,
-        game_type: game_type(p.mode),
-        previous_game_type: p.previous_mode.map(game_type),
+        game_type: game_type(mode),
+        previous_game_type: previous.map(game_type),
         is_debug: false,
-        is_flat: flat,
+        is_flat: lv.flat,
         last_death_location: None,
         portal_cooldown: 0,
         sea_level: 63,
@@ -160,7 +168,7 @@ impl Seen {
         // 发不出去的已经断了，下一刻会收到他离开的事件；下同
         let dead = !p.alive();
         if self.dead == Some(true) && !dead {
-            let _ = to.send(ClientboundRespawn { common_player_spawn_info: spawn_info(p, game.lv.flat), data_to_keep: 0 });
+            let _ = to.send(ClientboundRespawn { common_player_spawn_info: spawn_info(p, &game.lv), data_to_keep: 0 });
             // 他那边是新的身体，全部重发；模式在重生的包里了
             *self = Seen { mode: Some(p.mode), immediate_respawn: self.immediate_respawn, ..Default::default() };
         }
@@ -219,6 +227,7 @@ impl Seen {
             self.xp = Some(xp);
         }
         self.hurt_time = v.hurt_time;
+        self.cooldowns(p, to);
         if self.knocks.is_some_and(|n| n != p.knocks) {
             let _ = to.send(ClientboundPlayerMotion { movement: p.knock.to_array() });
             self.pushed = Some(p.knock_pushed);
@@ -234,5 +243,21 @@ impl Seen {
         let message = if show { death_message(key, game.name_of(me)) } else { Component::literal("") };
         let _ = to.send(ClientboundPlayerCombatKill { player_id: wire(Class::Player, me),message: message.clone() });
         (show && before == Some(false)).then_some(message)
+    }
+
+    /// 开始、换了、结束的冷却各发一个（`ServerItemCooldowns`）；时长照原来的，不是还剩多少。
+    fn cooldowns(&mut self, p: &Player, to: &ConnectionHandle) {
+        let now = p.cooldowns.groups();
+        if self.cooldowns == *now {
+            return;
+        }
+        let ended = self.cooldowns.keys().filter(|k| !now.contains_key(*k)).map(|k| (k, 0));
+        let started = now.iter().filter(|(k, c)| self.cooldowns.get(*k) != Some(c)).map(|(k, c)| (k, c.end - c.start));
+        for (k, duration) in ended.chain(started) {
+            if let Some(cooldown_group) = Identifier::try_parse(k) {
+                let _ = to.send(ClientboundCooldown { cooldown_group, duration });
+            }
+        }
+        self.cooldowns = now.clone();
     }
 }

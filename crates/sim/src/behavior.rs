@@ -97,6 +97,11 @@ impl BlockView<'_> {
         self.v.lv.time
     }
 
+    /// 在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> Identifier {
+        self.v.lv.dimension
+    }
+
     /// 露天而且在下雨（`isRainingAt`）。
     pub fn is_raining_at(&self, p: IVec3) -> bool {
         self.v.raining_at(p)
@@ -340,6 +345,16 @@ impl<'a> BlockCtx<'_, 'a> {
         self.e.lv.attachments.get_data(key)
     }
 
+    /// 服务器上的附件，几个世界共用；没有时先放默认值。
+    pub fn server_data<T: crate::attach::AttachData>(&mut self, key: crate::attach::AttachKey<T>) -> &mut T {
+        self.e.lv.shared.attachments.get_data(key)
+    }
+
+    /// 在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> Identifier {
+        self.e.lv.dimension
+    }
+
     /// 催一次庄稼（26.3 `BonemealableBlock.performBonemeal`）：不触发事件，没有绿点和声音。催不了返回 false。
     pub fn perform_bonemeal(&mut self, p: IVec3) -> bool {
         self.e.bone_meal_on(p)
@@ -435,7 +450,7 @@ impl<'a> BlockCtx<'_, 'a> {
         if let Some(u) = &mut self.e.using
             && !u.creative
         {
-            u.held = u.held.and_then(|s| s.wear(n));
+            u.held = u.held.and_then(|s| self.e.lv.wear(s, n));
         }
     }
 

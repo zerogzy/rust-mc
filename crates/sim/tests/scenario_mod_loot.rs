@@ -508,7 +508,7 @@ fn decaying_explosion_drops_fewer_than_destroyed() {
             g.world.set(p, b);
         }
         let mut e = Edits::new(&g.world, &mut g.lv);
-        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0);
+        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0, true);
         e.flush();
         let changed = e.finish();
         drop(e);
@@ -534,7 +534,7 @@ fn wall_variant_explodes_by_the_standing_table() {
         for i in 0..20 {
             g.world.set(p, block(name));
             let mut e = Edits::new(&g.world, &mut g.lv);
-            e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0);
+            e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0, true);
             e.flush();
             let changed = e.finish();
             drop(e);

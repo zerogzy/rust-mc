@@ -75,7 +75,7 @@ impl Game {
         let hooks = self.lv.hooks.clone();
         let who = hooks.commands().and_then(|d| {
             let actor = crate::bus::actor(&self.player, &self.inv);
-            let source = CommandSource { name: &self.cmd.me.name, ..CommandSource::new(&actor, level) };
+            let source = CommandSource { name: &self.cmd.me.name, dimension: self.lv.dimension, ..CommandSource::new(&actor, level) };
             d.targets(cmd, &source)
         });
         let Some(who) = who else { return self.run_mod_once(cmd, w, level, !console) };
@@ -125,7 +125,7 @@ impl Game {
             let actor = crate::bus::actor(&self.player, &self.inv);
             let actor = player.then_some(&actor);
             let name = if player { self.cmd.me.name.as_str() } else { CONSOLE_NAME };
-            let source = CommandSource { actor, name, level, server: &server, level_data: None };
+            let source = CommandSource { actor, name, level, server: &server, level_data: None, server_data: None, dimension: self.lv.dimension };
             self.lv.with_ctx(&Sight(&*w), actor, |ctx: &mut Ctx| d.execute(cmd, &source, ctx))
         };
         self.run_cmds(cmds, w);
@@ -196,7 +196,7 @@ impl Game {
         let past = |id: u32, seen: f64| past.seen_by(who, seen)?.of(id);
         let cmds = {
             let (id, player, mobs) = (self.id, &self.player, &mut self.mobs);
-            let mut others = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+            let mut others = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, weapon: None, others: &mut self.others };
             let (vehicle, view_distance) = (self.ride, self.client.view_distance);
             edit(w, &mut self.lv, |edits| {
                 let mut cx = sim::hooks::MobsCx { edits, mobs, id, player, others: &mut others, items: &mut items, vehicle, view_distance, past: &past, cmds: Vec::new() };
@@ -303,13 +303,13 @@ impl Game {
     fn with_mod_source<R>(&self, f: impl FnOnce(&sim::hooks::command::CommandDispatcher, &CommandSource) -> R) -> Option<R> {
         let d = self.lv.hooks.commands()?;
         let actor = crate::bus::actor(&self.player, &self.inv);
-        Some(f(d, &CommandSource { name: &self.cmd.me.name, level_data: Some(&self.lv.attachments), ..CommandSource::new(&actor, self.command_level()) }))
+        Some(f(d, &CommandSource { name: &self.cmd.me.name, level_data: Some(&self.lv.attachments), server_data: Some(&self.lv.shared.attachments), dimension: self.lv.dimension, ..CommandSource::new(&actor, self.command_level()) }))
     }
 
     /// 模组指令的用法：(名字, 用法)。
     pub(crate) fn mod_usage(&self, level: PermissionLevel) -> Vec<(String, String)> {
         let Some(d) = self.lv.hooks.commands() else { return Vec::new() };
         let actor = crate::bus::actor(&self.player, &self.inv);
-        d.usage(&CommandSource { name: &self.cmd.me.name, ..CommandSource::new(&actor, level) })
+        d.usage(&CommandSource { name: &self.cmd.me.name, dimension: self.lv.dimension, ..CommandSource::new(&actor, level) })
     }
 }

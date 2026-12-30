@@ -85,6 +85,8 @@ pub struct Container {
     pub worn: bool,
     /// 手上拿着开的（工具箱）：快捷栏这一格动不了（ToolboxMenu.setBlockedSlot）。
     pub held: Option<usize>,
+    /// 哪几格盔甲脱不下来（绑定诅咒）；每次点之前算。
+    bound: [bool; 4],
     /// 手上的工具箱在哪：快捷栏第几格，None = 副手。
     hand: Option<usize>,
     /// 打开时通知过方块（箱子盖），关掉时也要通知。
@@ -210,6 +212,7 @@ impl Container {
             creative,
             worn: false,
             held: None,
+            bound: [false; 4],
             hand: None,
             viewed: false,
             opened: [0; 2],
@@ -543,7 +546,7 @@ impl Container {
 
     /// 只能看不能拿的格子（`Slot.mayPickup`）。
     pub fn locked(&self, r: SlotRef) -> bool {
-        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || matches!(r, SlotRef::Box(k) if self.rule(k).is_some_and(|m| !m.may_pickup)) || self.ghost(r)
+        matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) || matches!(r, SlotRef::Box(k) if self.rule(k).is_some_and(|m| !m.may_pickup)) || matches!(r, SlotRef::Armor(k) if self.bound[k]) || self.ghost(r)
     }
 
     /// 幽灵格（IESlot.ItemHandlerGhost，装配机的配方格）：只记样子，拿不走。
@@ -659,6 +662,8 @@ impl Container {
     /// 不看 `self.creative`，那是画面说自己开着哪一种物品栏。
     fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
+        // ArmorSlot.mayPickup
+        self.bound = inv.armor.each_ref().map(|s| !infinite && crate::wear::bound(s, lv));
         if at.is_none() && slot != OUTSIDE {
             // -1 也算有效的编号（`isValidSlotIndex`）：什么也不点，正拖着的照样取消
             if slot == -1 && input != ContainerInput::QuickCraft {
@@ -897,16 +902,20 @@ impl Container {
         let all = self.slots.len();
         match &self.ty {
             Some(t) => (t.quick_move)(i, s).into_iter().map(|m| MoveTo { start: m.start.min(all), end: m.end.min(all), ..m }).filter(|m| m.start < m.end).collect(),
-            None => self.own_ranges(i, s.id).into_iter().map(|(a, b, rev)| MoveTo::new(a, b, rev)).collect(),
+            None => self.own_ranges(i, s).into_iter().map(|(a, b, rev)| MoveTo::new(a, b, rev)).collect(),
         }
     }
 
     /// 引擎自己的几种菜单的（格子编号，左闭右开，是否倒序）。
-    fn own_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
-        let all = self.slots.len();
+    fn own_ranges(&self, i: usize, s: &Stack) -> Vec<(usize, usize, bool)> {
+        let (all, id) = (self.slots.len(), s.id);
         if self.menu.is_none() {
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
             let mut v: Vec<_> = crate::wear::armor_slot(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|k| (8 - k, 9 - k, false)).into_iter().collect();
+            // 副手空着时，`equippable` 说是副手的（盾牌）放过去
+            if !self.creative && (9..45).contains(&i) && sim::armor::equip_slot(s).is_some_and(|k| k == "offhand") {
+                v.push((45, 46, false));
+            }
             if (9..45).contains(&i) && all > 46 {
                 v.push((46, all, false));
             }
@@ -1035,6 +1044,9 @@ impl Container {
         if self.held == Some(key) || matches!((r, self.held), (SlotRef::Inv(k), Some(h)) if k == h) {
             return;
         }
+        if matches!(r, SlotRef::Armor(k) if self.bound[k]) {
+            return;
+        }
         let own = if key == 40 { SlotRef::Offhand } else { SlotRef::Inv(key) };
         let src = self.get_raw(inv, own);
         if r == SlotRef::Result {
@@ -1147,6 +1159,7 @@ impl Container {
                     }
                     continue;
                 }
+                // 脱不下来的也不收（`Slot.mayPickup`）
                 if matches!(rr, SlotRef::Result | SlotRef::Show) || self.locked(rr) {
                     continue;
                 }

@@ -599,13 +599,16 @@ impl Mobs {
                 m.cooldown = 20;
                 let dmg = m.attribute_or(super::types::Attribute::AttackDamage, spec.damage as f64) as f32;
                 if m.target == env.who {
-                    self.out.hits.push((m.kind, dmg, m.pos, env.who));
-                    self.quarrel(env.who, m.id); // 狗来帮主人
+                    self.out.hit(m.kind, m.id, dmg, m.pos, env.who, true);
                     if spec.fickle && self.n(2) == 0 {
                         m.target = 0;
                     }
                 } else if let Some(j) = self.find(m.target) {
-                    self.hurt_from(w.0, j, dmg, Cause::Mob(m.kind), m.id, Some(m.pos), spec.knock);
+                    let grounded = self.list[j].on_ground;
+                    if self.hurt_from(w.0, j, dmg, Cause::Mob(m.kind), m.id, Some(m.pos), spec.knock) {
+                        self.extra_push(m, j, grounded);
+                        self.after_bite(w.0, m, j);
+                    }
                     self.tell_exts(w.0, |x, h| x.bit(h, m, j));
                 }
                 if m.kind == Kind::Fox {
