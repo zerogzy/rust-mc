@@ -11,6 +11,10 @@ use world::climate::Climate;
 pub trait EditWorld: Blocks + Sync {
     /// 一次写一批。返回有没有真的改。
     fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool;
+    /// 换成 `to` 这个世界的方块（openspec 变更 level-set D1）。没有它是 false，什么也不动；只有一个世界的不用管。
+    fn turn_to(&mut self, _to: world::Identifier) -> bool {
+        false
+    }
     /// (天空光, 方块光)。
     fn light(&self, _p: IVec3) -> [u8; 2] {
         [15, 0]
@@ -157,6 +161,9 @@ impl Blocks for Any<'_> {
 impl EditWorld for Any<'_> {
     fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
         self.0.apply(list)
+    }
+    fn turn_to(&mut self, to: world::Identifier) -> bool {
+        self.0.turn_to(to)
     }
     fn light(&self, p: IVec3) -> [u8; 2] {
         self.0.light(p)

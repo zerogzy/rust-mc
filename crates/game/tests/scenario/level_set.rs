@@ -1,0 +1,548 @@
+//! 场景测试：几个世界每刻轮流走（openspec 变更 level-set，`specs/level-set/spec.md`）。
+//! 哪些世界有天气、只看一个世界的部分在 `crates/sim/tests/scenario/level_set.rs`。
+//!
+//! 世界是内存里的平地：y < 8 是石头，上面是空气，每个维度各有一份改过的方块。别的世界只由 `Game::tick` 自己走，
+//! 测试不替它走；它里面的东西都经 `Game::in_level` 放进去、读出来。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
+
+use game::access::{EditWorld, edit};
+use game::{Game, NoHost};
+use glam::{DVec3, IVec3};
+use sim::Blocks;
+use sim::border::Border;
+use sim::gamerules::{Difficulty, Rule};
+use sim::hooks::command::PermissionLevel;
+use sim::hooks::{ModDef, Moment};
+use sim::item::Stack;
+use sim::level::Level;
+use sim::mob::Kind;
+use sim::place::{UP, Use};
+use sim::player::GameMode;
+use sim::uses::{Did, Hand};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use world::dimension::{DimensionType, overworld};
+use world::{AIR, BlockId, Identifier, LevelHeight, STONE, id_of, name_of, reg};
+
+// ---------------- 世界 ----------------
+
+/// 地面：这一层往下是石头。
+const GROUND: i32 = 8;
+
+/// 一个维度的方块：多高，改过哪些格子。
+struct Land {
+    height: LevelHeight,
+    over: HashMap<[i32; 3], BlockId>,
+}
+
+/// 几个维度的方块，`now` 是换在上面的那个。
+struct Worlds {
+    now: Identifier,
+    lands: HashMap<Identifier, Land>,
+}
+
+impl Worlds {
+    fn new() -> Self {
+        let mut w = Self { now: overworld(), lands: HashMap::new() };
+        w.add(&DimensionType::overworld(), overworld());
+        w
+    }
+
+    fn add(&mut self, kind: &DimensionType, dimension: Identifier) {
+        self.lands.insert(dimension, Land { height: kind.height, over: HashMap::new() });
+    }
+
+    fn land(&self) -> &Land {
+        &self.lands[&self.now]
+    }
+}
+
+impl Blocks for Worlds {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        let l = self.land();
+        if !l.height.contains(y) {
+            return AIR;
+        }
+        l.over.get(&[x, y, z]).copied().unwrap_or(if y < GROUND { STONE } else { AIR })
+    }
+    fn column_loaded(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
+    fn height(&self) -> LevelHeight {
+        self.land().height
+    }
+}
+
+impl EditWorld for Worlds {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        let now = self.now;
+        self.lands.get_mut(&now).expect("换在上面的世界一定有").over.extend(list.iter().copied());
+        !list.is_empty()
+    }
+    fn turn_to(&mut self, to: Identifier) -> bool {
+        let known = self.lands.contains_key(&to);
+        if known {
+            self.now = to;
+        }
+        known
+    }
+}
+
+// ---------------- 游戏 ----------------
+
+fn dim(name: &str) -> Identifier {
+    Identifier::parse(name).unwrap_or_else(|e| panic!("前提：{name} 是合法的名字：{e:?}"))
+}
+
+/// `rmc_test:cave`：没有天空光。
+fn cave() -> Identifier {
+    dim("rmc_test:cave")
+}
+
+/// `rmc_test:hills`：类型是 `minecraft:overworld`。
+fn hills() -> Identifier {
+    dim("rmc_test:hills")
+}
+
+/// 主世界，再按次序开 `others` 这几个。生存玩家站在主世界的 (0.5, 8, 0.5)，两手空着，没有自然生成的生物。
+fn game(mods: &[&ModDef], others: &[Identifier]) -> (Game, Worlds) {
+    let (mut g, mut w) = (Game::new(DVec3::new(0.5, GROUND as f64, 0.5), GameMode::Survival), Worlds::new());
+    g.player.flying = false;
+    g.player.on_ground = true;
+    g.spawned = true;
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
+    // 开别的世界时总线照主世界的抄，所以先装
+    g.lv.set_hooks(Arc::new(sim::hooks::build(mods, &Default::default()).expect("前提：测试模组装得上")));
+    g.cmd.engine = sim::commands::Commands::new(None, &g.lv.hooks);
+    assert!(g.lv.game_rules.set(Rule::SPAWN_MOBS, 0));
+    for &d in others {
+        let kind = if d == cave() {
+            let mut k = DimensionType::new(d, 0, 128).expect("前提：高度合法");
+            k.has_skylight = false;
+            k
+        } else {
+            DimensionType::overworld()
+        };
+        w.add(&kind, d);
+        let mut lv = Level::new(1);
+        lv.dimension = d;
+        lv.kind = Arc::new(kind);
+        assert!(lv.game_rules.set(Rule::SPAWN_MOBS, 0));
+        g.add_level(lv);
+    }
+    assert_eq!(g.lv.dimension, overworld(), "前提：换在上面的是主世界");
+    assert_eq!(g.other_levels(), others, "前提：别的世界都开着");
+    assert!(g.present, "前提：玩家在主世界");
+    (g, w)
+}
+
+/// 整个服务器走 `n` 刻。
+fn ticks(g: &mut Game, w: &mut Worlds, n: u32) {
+    for _ in 0..n {
+        g.tick(w, &mut NoHost::default());
+        assert_eq!((g.lv.dimension, w.now), (overworld(), overworld()), "走完一刻换在上面的应是主世界");
+    }
+}
+
+/// 在 `d` 这个世界里做 `f`。
+fn inside<R>(g: &mut Game, w: &mut Worlds, d: Identifier, f: impl FnOnce(&mut Game, &mut Worlds) -> R) -> R {
+    g.in_level(d, w, f).unwrap_or_else(|| panic!("前提：{d} 开着"))
+}
+
+/// 强制加载 `d` 的 (0, 0) 和周围一圈（猪走 100 刻出不去）。
+fn force(g: &mut Game, w: &mut Worlds, d: Identifier) {
+    inside(g, w, d, |g, _| g.lv.forceloads.extend((-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z)))));
+}
+
+fn block(g: &mut Game, w: &mut Worlds, d: Identifier, p: IVec3) -> BlockId {
+    inside(g, w, d, |_, w| w.block(p.x, p.y, p.z))
+}
+
+fn id(name: &str) -> BlockId {
+    id_of(name).unwrap_or_else(|| panic!("应有 {name}"))
+}
+
+/// 放一个方块，照平常那样通知周围。
+fn put(g: &mut Game, w: &mut Worlds, d: Identifier, p: IVec3, name: &str) {
+    inside(g, w, d, |g, w| edit(w, &mut g.lv, |e| e.set(p, id(name))));
+    assert_eq!(block(g, w, d, p), id(name), "前提：{d} 的 {p} 放上了 {name}");
+}
+
+/// 在 `p` 扔一叠不动的东西，返回编号。
+fn throw(g: &mut Game, w: &mut Worlds, d: Identifier, p: DVec3, name: &str, count: u8) -> u32 {
+    let s = Stack::named(name, count).unwrap_or_else(|| panic!("前提：物品表里有 {name}"));
+    inside(g, w, d, |g, _| {
+        g.drops.spawn_item(p, DVec3::ZERO, s, 10);
+        let it = g.drops.list.last().expect("前提：扔出来了");
+        assert_eq!(it.age, 0, "前提：刚扔出来的 age 是 0");
+        it.id
+    })
+}
+
+/// `d` 里编号是 `item` 的掉落物的 `age`。
+fn age(g: &mut Game, w: &mut Worlds, d: Identifier, item: u32) -> u32 {
+    inside(g, w, d, |g, _| g.drops.list.iter().find(|i| i.id == item).map(|i| i.age)).unwrap_or_else(|| panic!("{d} 里应还有 {item} 号掉落物"))
+}
+
+const BUTTON: IVec3 = IVec3::new(5, GROUND, 5);
+
+/// 在 [`BUTTON`] 放一个石头按钮，空手右键按下去。
+fn press_button(g: &mut Game, w: &mut Worlds, d: Identifier) {
+    put(g, w, d, BUTTON, "stone_button[face=floor,powered=false]");
+    let u = Use { pos: BUTTON, face: UP, point: BUTTON.as_dvec3() + DVec3::new(0.5, 0.1, 0.5), inside: false, yaw: 0.0, pitch: 90.0, shift: false };
+    let did = inside(g, w, d, |g, w| {
+        let mut held = None;
+        let mut hand = Hand {
+            held: &mut held,
+            creative: false,
+            hungry: true,
+            ate: None,
+            eye: BUTTON.as_dvec3() + DVec3::new(0.5, 1.6, 0.5),
+            give: Vec::new(),
+            hotbar: Some([const { None }; 9]),
+            seated: false,
+            meal: None,
+            bag: None,
+            shift: false,
+            say: None,
+            hurt: (sim::vitals::Cause::InFire, 0.0),
+            sel: usize::MAX,
+            effects: Vec::new(),
+        };
+        edit(w, &mut g.lv, |e| e.use_block(&u, &mut hand))
+    });
+    assert_eq!(did, Did::Done, "前提：{d} 的按钮按得到");
+    assert!(pressed(g, w, d), "前提：{d} 的按钮按下去了");
+}
+
+fn pressed(g: &mut Game, w: &mut Worlds, d: Identifier) -> bool {
+    let b = block(g, w, d, BUTTON);
+    assert!(name_of(b).contains("stone_button"), "{d} 的按钮应还在，现在是 {}", name_of(b));
+    reg().is(b, "powered", "true")
+}
+
+// ---------------- 几个世界每刻轮流走 ----------------
+
+/// level-set / 几个世界每刻轮流走 / 同一个位置互不相干
+#[test]
+fn same_position_in_two_levels() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    force(&mut g, &mut w, overworld());
+    force(&mut g, &mut w, cave());
+    let at = IVec3::new(3, 10, 3);
+    put(&mut g, &mut w, cave(), at, "sand");
+    assert_eq!(block(&mut g, &mut w, overworld(), at), AIR, "前提：主世界的 {at} 是空气");
+
+    for tick in 1..=20 {
+        ticks(&mut g, &mut w, 1);
+        assert!(g.lv.falling.is_empty(), "第 {tick} 刻：主世界不该有下落的方块");
+    }
+    assert_eq!(block(&mut g, &mut w, cave(), at), AIR, "沙子应离开原来的位置");
+    assert_eq!(block(&mut g, &mut w, cave(), IVec3::new(3, GROUND, 3)), id("sand"), "沙子应落到地上");
+    assert!(inside(&mut g, &mut w, cave(), |g, _| g.lv.falling.is_empty()), "落了地就不再是下落的方块");
+    assert!(!w.lands[&overworld()].over.values().any(|b| *b == id("sand")), "主世界里不该有沙子");
+}
+
+/// level-set / 几个世界每刻轮流走 / 生物和掉落物
+#[test]
+fn mobs_and_items_stay_in_their_level() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    force(&mut g, &mut w, cave());
+    // 主世界也有生物和掉落物，重号才看得出来
+    let cow = g.mobs.spawn(Kind::Cow, DVec3::new(4.5, GROUND as f64, 4.5), false, false);
+    let dirt = throw(&mut g, &mut w, overworld(), DVec3::new(-6.5, GROUND as f64, -6.5), "dirt", 1);
+    let pig = inside(&mut g, &mut w, cave(), |g, _| g.mobs.spawn(Kind::Pig, DVec3::new(8.5, GROUND as f64, 8.5), false, false));
+    let cobble = throw(&mut g, &mut w, cave(), DVec3::new(2.5, GROUND as f64, 2.5), "cobblestone", 5);
+
+    ticks(&mut g, &mut w, 100);
+
+    let lists = |g: &mut Game, w: &mut Worlds, d| {
+        inside(g, w, d, |g, _| {
+            let mobs: Vec<(u32, Kind)> = g.mobs.list.iter().map(|m| (m.id, m.kind)).collect();
+            let items: Vec<(u32, &str, u8, u32)> = g.drops.list.iter().map(|i| (i.id, i.stack.name(), i.stack.count, i.age)).collect();
+            (mobs, items)
+        })
+    };
+    let (mobs, items) = lists(&mut g, &mut w, cave());
+    assert_eq!(mobs, [(pig, Kind::Pig)], "rmc_test:cave 的生物");
+    assert_eq!(items, [(cobble, "cobblestone", 5, 100)], "rmc_test:cave 的掉落物：编号、名字、几个、age");
+    let (here, lying) = lists(&mut g, &mut w, overworld());
+    assert_eq!(here, [(cow, Kind::Cow)], "主世界的生物");
+    assert_eq!(lying, [(dirt, "dirt", 1, 100)], "主世界的掉落物");
+    let ids: HashSet<u32> = mobs.iter().chain(&here).map(|m| m.0).collect();
+    assert_eq!(ids.len(), 2, "两个世界的生物不该重号");
+    let ids: HashSet<u32> = items.iter().chain(&lying).map(|i| i.0).collect();
+    assert_eq!(ids.len(), 2, "两个世界的掉落物不该重号");
+}
+
+/// level-set / 几个世界每刻轮流走 / 计划刻
+#[test]
+fn button_pops_on_the_same_tick() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let both = [overworld(), cave()];
+    for d in both {
+        press_button(&mut g, &mut w, d);
+    }
+    for tick in 1..=20 {
+        ticks(&mut g, &mut w, 1);
+        for d in both {
+            assert_eq!(pressed(&mut g, &mut w, d), tick < 20, "第 {tick} 刻，{d} 的按钮是不是还按着");
+        }
+    }
+}
+
+/// level-set / 几个世界每刻轮流走 / 冻结
+#[test]
+fn freeze_stops_every_level() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let both = [overworld(), cave()];
+    let air = DVec3::new(8.5, 12.0, 8.5);
+    let mut pigs = Vec::new();
+    for d in both {
+        force(&mut g, &mut w, d);
+        press_button(&mut g, &mut w, d);
+        // 悬在空中，不冻结的话下一刻就往下掉
+        pigs.push(inside(&mut g, &mut w, d, |g, _| g.mobs.spawn(Kind::Pig, air, false, false)));
+    }
+    let pos = |g: &mut Game, w: &mut Worlds, d, pig| inside(g, w, d, |g, _| g.mobs.get(pig).map(|m| m.pos)).unwrap_or_else(|| panic!("{d} 的猪应还在"));
+
+    let o = g.execute("tick freeze", PermissionLevel::Owners, &mut w);
+    assert!(o.error.is_none(), "前提：tick freeze 执行得了");
+    ticks(&mut g, &mut w, 40);
+    for (d, pig) in both.into_iter().zip(&pigs) {
+        assert_eq!(pos(&mut g, &mut w, d, *pig), air, "冻结着，{d} 的猪不该动");
+        assert!(pressed(&mut g, &mut w, d), "冻结着，{d} 的按钮不该弹起");
+    }
+
+    // 对照：解冻以后都接着走
+    let o = g.execute("tick unfreeze", PermissionLevel::Owners, &mut w);
+    assert!(o.error.is_none(), "前提：tick unfreeze 执行得了");
+    ticks(&mut g, &mut w, 20);
+    for (d, pig) in both.into_iter().zip(&pigs) {
+        assert!(pos(&mut g, &mut w, d, *pig).y < air.y, "解冻以后 {d} 的猪应往下掉");
+        assert!(!pressed(&mut g, &mut w, d), "解冻以后过了 20 刻，{d} 的按钮应弹起");
+    }
+}
+
+// ---------------- 整个服务器共用的状态 ----------------
+
+/// level-set / 整个服务器共用的状态 / 时间只走一遍
+#[test]
+fn time_passes_once_for_three_levels() {
+    static SEEN: Mutex<Vec<(Identifier, u64)>> = Mutex::new(Vec::new());
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_level_set_time",
+        deps: &[],
+        init: |r| r.on_level_tick(|ev| SEEN.lock().unwrap().push((ev.dimension(), ev.edits.lv.time))),
+    };
+    let (mut g, mut w) = game(&[&MOD], &[cave(), hills()]);
+    let (time, now) = (g.lv.time, g.time.now());
+
+    ticks(&mut g, &mut w, 100);
+
+    assert_eq!(g.lv.time - time, 100, "游戏刻应加 100");
+    assert_eq!(g.time.now() - now, 100.0, "时刻应加 100");
+    let seen = SEEN.lock().unwrap();
+    let by = |d: Identifier| seen.iter().filter(|s| s.0 == d).map(|s| s.1).collect::<Vec<u64>>();
+    let main = by(overworld());
+    assert_eq!(main.len(), 100, "主世界每刻看一次");
+    for d in [cave(), hills()] {
+        assert_eq!(by(d), main, "{d} 每刻看到的游戏刻应和主世界的一样");
+    }
+    drop(seen);
+    for d in [cave(), hills()] {
+        assert_eq!(inside(&mut g, &mut w, d, |g, _| g.lv.time) - time, 100, "走完以后在 {d} 里读到的游戏刻");
+    }
+}
+
+/// level-set / 整个服务器共用的状态 / 规则在别的世界里改
+#[test]
+fn difficulty_set_in_another_level() {
+    static SEEN: Mutex<Vec<Difficulty>> = Mutex::new(Vec::new());
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_level_set_difficulty",
+        deps: &[],
+        init: |r| {
+            r.on_level_tick(|ev| {
+                if ev.dimension() == cave() {
+                    ev.edits.lv.difficulty = Difficulty::Hard;
+                } else {
+                    SEEN.lock().unwrap().push(ev.edits.lv.difficulty);
+                }
+            })
+        },
+    };
+    let (mut g, mut w) = game(&[&MOD], &[cave()]);
+    ticks(&mut g, &mut w, 2);
+    assert_eq!(*SEEN.lock().unwrap(), [Difficulty::Normal, Difficulty::Hard], "主世界两刻里看到的难度：第一刻 rmc_test:cave 还没走，第二刻已经改了");
+    assert_eq!(g.lv.difficulty, Difficulty::Hard, "主世界的难度");
+}
+
+/// level-set / 整个服务器共用的状态 / 边界各是各的
+#[test]
+fn each_level_has_its_own_border() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let default = Border::default().size();
+    assert_ne!(default, 100.0, "前提：默认的直径不是 100");
+    let o = g.execute("worldborder set 100", PermissionLevel::Owners, &mut w);
+    assert!(o.error.is_none(), "前提：worldborder set 执行得了");
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.lv.border.size(), 100.0, "主世界的边界直径");
+    assert_eq!(inside(&mut g, &mut w, cave(), |g, _| g.lv.border.size()), default, "rmc_test:cave 的边界直径");
+}
+
+// ---------------- 天气 ----------------
+
+/// level-set / 天气 / 没有天空的维度
+#[test]
+fn no_rain_without_a_sky() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    g.lv.weather.set(1, 6000);
+    ticks(&mut g, &mut w, 200);
+    assert!(g.lv.weather.is_raining(), "主世界应在下雨");
+    assert_eq!(g.lv.weather.rain_time, 5800, "只有主世界减倒计时");
+    let (raining, left) = inside(&mut g, &mut w, cave(), |g, _| (g.lv.weather.is_raining(), g.lv.weather.rain_time));
+    assert!(!raining, "rmc_test:cave 不该下雨");
+    assert_eq!(left, 5800, "倒计时是共用的，在 rmc_test:cave 里读到的也是这个数");
+}
+
+/// level-set / 天气 / 两个露天的维度
+#[test]
+fn two_open_levels_count_down_twice() {
+    let (mut g, mut w) = game(&[], &[hills()]);
+    g.lv.weather.set(1, 6000);
+    ticks(&mut g, &mut w, 200);
+    assert_eq!(g.lv.weather.rain_time, 5600, "两个世界各减一次");
+    assert!(g.lv.weather.is_raining(), "主世界应在下雨");
+    assert!(inside(&mut g, &mut w, hills(), |g, _| g.lv.weather.is_raining()), "rmc_test:hills 应在下雨");
+}
+
+// ---------------- 没人的世界停下来 ----------------
+
+/// level-set / 没人的世界停下来 / 停下和接着走
+#[test]
+fn empty_level_stops_and_goes_on() {
+    // 两种强制加载：`/forceload` 的，方块占着的
+    let ways: [(&str, fn(&mut Level, bool)); 2] = [
+        ("forceloads", |lv, on| {
+            lv.forceloads.clear();
+            lv.forceloads.extend(on.then_some((0, 0)));
+        }),
+        ("forced", |lv, on| {
+            lv.forced.clear();
+            lv.forced.extend(on.then_some((IVec3::new(1, 4, 1), [0, 1, 0, 1])));
+        }),
+    ];
+    for (way, set) in ways {
+        let (mut g, mut w) = game(&[], &[cave()]);
+        let load = |g: &mut Game, w: &mut Worlds, on: bool| inside(g, w, cave(), |g, _| set(&mut g.lv, on));
+        load(&mut g, &mut w, true);
+        let cobble = throw(&mut g, &mut w, cave(), DVec3::new(8.5, GROUND as f64, 8.5), "cobblestone", 5);
+        // 比 300 多：强制加载着就一直走
+        ticks(&mut g, &mut w, 310);
+        let before = age(&mut g, &mut w, cave(), cobble);
+        assert_eq!(before, 310, "{way}：强制加载着，圆石每刻老 1");
+
+        load(&mut g, &mut w, false);
+        ticks(&mut g, &mut w, 400);
+        let stopped = age(&mut g, &mut w, cave(), cobble);
+        // `ServerLevel.tick`：有人的那一刻 `emptyTime` 清零再加 1，以后 2 到 299 还走，正好 298 刻（规格写「最多加 300」）
+        assert_eq!(stopped - before, 298, "{way}：去掉强制加载以后 age 加了多少");
+
+        load(&mut g, &mut w, true);
+        ticks(&mut g, &mut w, 10);
+        assert_eq!(age(&mut g, &mut w, cave(), cobble) - stopped, 10, "{way}：加载回来以后应当刻接着走");
+    }
+}
+
+/// level-set / 没人的世界停下来 / 主世界有人时不停
+#[test]
+fn level_with_a_player_never_stops() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    assert!(g.lv.forceloads.is_empty() && g.lv.forced.is_empty(), "前提：主世界没有强制加载的区块，只有玩家");
+    // 三格开外，捡不到
+    let cobble = throw(&mut g, &mut w, overworld(), DVec3::new(3.5, GROUND as f64, 0.5), "cobblestone", 5);
+    ticks(&mut g, &mut w, 400);
+    assert_eq!(age(&mut g, &mut w, overworld(), cobble), 400, "玩家身边的圆石");
+}
+
+/// level-set / 没人的世界停下来 / 需求正文：停下以后计划刻、天气、边界照走
+#[test]
+fn stopped_level_keeps_schedule_weather_and_border() {
+    let (mut g, mut w) = game(&[], &[hills()]);
+    let cobble = throw(&mut g, &mut w, hills(), DVec3::new(8.5, GROUND as f64, 8.5), "cobblestone", 5);
+    ticks(&mut g, &mut w, 400);
+    let stopped = age(&mut g, &mut w, hills(), cobble);
+    // 从来没有人的，`emptyTime` 从 1 数到 299
+    assert_eq!(stopped, 299, "前提：rmc_test:hills 走过、又停下了");
+
+    press_button(&mut g, &mut w, hills());
+    inside(&mut g, &mut w, hills(), |g, _| g.lv.border.lerp(100.0, 50.0, 20));
+    g.lv.weather.set(1, 6000);
+    let rain = inside(&mut g, &mut w, hills(), |g, _| g.lv.weather.rain);
+    assert_eq!(rain, 0.0, "前提：rmc_test:hills 还没下雨");
+    ticks(&mut g, &mut w, 20);
+    assert_eq!(age(&mut g, &mut w, hills(), cobble), stopped, "前提：这 20 刻里一直停着");
+    assert!(!pressed(&mut g, &mut w, hills()), "计划刻照走：按钮应弹起");
+    let (size, rain) = inside(&mut g, &mut w, hills(), |g, _| (g.lv.border.size(), g.lv.weather.rain));
+    assert_eq!(size, 50.0, "边界照走");
+    assert!(rain > 0.0, "天气照走：雨应渐渐变大");
+    assert_eq!(g.lv.weather.rain_time, 5960, "天气照走：两个世界各减 20 次");
+}
+
+// ---------------- 世界事件每个世界一次 ----------------
+
+/// level-set / 世界事件每个世界一次 / 每刻
+#[test]
+fn moments_of_one_tick() {
+    static SEEN: Mutex<Vec<(Moment, Identifier)>> = Mutex::new(Vec::new());
+    static LEVELS: Mutex<Vec<Identifier>> = Mutex::new(Vec::new());
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_level_set_moments",
+        deps: &[],
+        init: |r| {
+            r.on_moment(|at, cx| SEEN.lock().unwrap().push((at, cx.dimension())));
+            r.on_level_tick(|ev| LEVELS.lock().unwrap().push(ev.dimension()));
+        },
+    };
+    let (mut g, mut w) = game(&[&MOD], &[cave()]);
+    ticks(&mut g, &mut w, 1);
+    // 规格没说 `ServerPre`、`ServerPost` 的维度，不比
+    let seen: Vec<_> = SEEN.lock().unwrap().iter().map(|&(at, d)| (at, (!matches!(at, Moment::ServerPre | Moment::ServerPost)).then_some(d))).collect();
+    let (main, cave) = (Some(overworld()), Some(cave()));
+    let want = [
+        (Moment::ServerPre, None),
+        (Moment::LevelPre, main),
+        (Moment::LevelPost, main),
+        (Moment::LevelPre, cave),
+        (Moment::LevelPost, cave),
+        (Moment::ServerPost, None),
+    ];
+    assert_eq!(seen, want, "一刻里的时刻和维度");
+    assert_eq!(LEVELS.lock().unwrap().iter().map(|d| Some(*d)).collect::<Vec<_>>(), [main, cave], "`LevelTick` 每个世界一次");
+}
+
+/// level-set / 世界事件每个世界一次 / 处理器改方块
+#[test]
+fn handler_writes_to_its_own_level() {
+    const AT: IVec3 = IVec3::new(0, 5, 0);
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_level_set_write",
+        deps: &[],
+        init: |r| {
+            r.on_level_tick(|ev| {
+                if ev.dimension() == cave() {
+                    ev.edits.set(AT, id("gold_block"));
+                }
+            })
+        },
+    };
+    let (mut g, mut w) = game(&[&MOD], &[cave()]);
+    for d in [overworld(), cave()] {
+        assert_eq!(block(&mut g, &mut w, d, AT), STONE, "前提：{d} 的 {AT} 本来是石头");
+    }
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(block(&mut g, &mut w, cave(), AT), id("gold_block"), "rmc_test:cave 的 {AT}");
+    assert_eq!(block(&mut g, &mut w, overworld(), AT), STONE, "主世界的 {AT} 不该变");
+}

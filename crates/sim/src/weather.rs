@@ -93,6 +93,11 @@ impl Level {
         lo + self.int(hi - lo + 1)
     }
 
+    /// 这个世界有没有天气（`Level.canHaveWeather`）：有天空、没有顶盖、不是末地。
+    pub fn can_have_weather(&self) -> bool {
+        self.kind.has_skylight && !self.kind.has_ceiling && self.dimension.to_string() != "minecraft:the_end"
+    }
+
     /// ServerLevel.advanceWeatherCycle。
     pub(crate) fn advance_weather(&mut self) {
         let mut w = self.weather.clone();
