@@ -1666,6 +1666,10 @@ impl Mobs {
         self.jostle(m, ride.is_some());
         m.tick_spur();
         if ride.is_none() && self.class_travel(w, m) {
+            // 原版 `travel` 以后总要查身子碰着的方块
+            if crate::entity_inside::by_block() {
+                self.inside_blocks(w, m);
+            }
             return;
         }
         let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none() && e.travel.is_none_or(|t| t == [0.0; 2])) && m.vel.x == 0.0 && m.vel.y <= 0.0 && m.vel.z == 0.0;

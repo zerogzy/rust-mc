@@ -247,6 +247,18 @@ fn empty_travel_stays_put() {
     assert_eq!(mob(&g, id).pos, AT, "travel 什么都不做，40 刻后应还在原地");
 }
 
+/// compat-bridge-hooks / 身子在方块里（需求正文：没调 `super.travel` 的生物也算，照原版 `aiStep` 里 `travel` 以后总要查）
+#[test]
+fn self_travelling_mob_is_inside_too() {
+    let (s, _g) = shared(MOD);
+    let mut g = game(s);
+    let fence = AT.floor().as_ivec3();
+    g.world.set(fence, world::blocks::reg().parse(&own("thorns")).expect("thorns"));
+    // 宽 0.5 的身子伸进那一格 0.2，碰不着单独一根栅栏的碰撞箱
+    g.mobs.spawn(kind(s, "frozen"), fence.as_dvec3() + DVec3::new(-0.05, 0.0, 0.5), false, false);
+    assert_eq!(ticks(&mut g, 3, "inside"), ["inside"; 3], "每刻一次");
+}
+
 /// compat-bridge-hooks / 生物的每刻和移动（需求正文：没调 `super.travel` 的只按模组自己设的速度和位置来）
 #[test]
 fn travel_without_super_follows_the_mod() {
