@@ -1,4 +1,4 @@
-//! 怪物的模型和渲染器、穿着的盔甲、飞着的箭，制图台的界面。贴图都从官方 jar 读。
+//! 怪物的模型和渲染器、穿着的盔甲、飞着的箭，制图台、织布机的界面。贴图都从官方 jar 读。
 
 pub mod armor;
 pub mod arrow;
@@ -11,6 +11,7 @@ pub mod creeper;
 pub mod enderman;
 pub mod fish;
 pub mod humanoid;
+pub mod loom;
 pub mod polar_bear;
 pub mod potion;
 pub mod slime;

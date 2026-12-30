@@ -210,6 +210,8 @@ mod scenario_block_menu;
 #[cfg(test)]
 mod scenario_cartography;
 #[cfg(test)]
+mod scenario_loom;
+#[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
 mod scenario_bridge_seat;

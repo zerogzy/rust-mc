@@ -21,6 +21,7 @@ pub mod enderman;
 pub mod fish;
 pub mod husk;
 pub mod items;
+pub mod loom;
 pub mod nether_wart;
 pub mod polar_bear;
 pub mod potions;
