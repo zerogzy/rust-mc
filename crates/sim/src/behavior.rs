@@ -255,7 +255,12 @@ impl PlaceCtx<'_> {
         crate::place::from_yaw(self.yaw)
     }
 
-    /// 玩家看的方向，从最近到最远（`getNearestLookingDirections`）。
+    /// 只看视线、不管点的是哪一面（`getNearestLookingDirection`，单数的那个）。
+    pub fn nearest_looking_direction(&self) -> usize {
+        crate::place::nearest(self.yaw, self.pitch)[0]
+    }
+
+    /// 玩家看的方向，从最近到最远；点的方块不能替换时，点到的那一面排最前（`getNearestLookingDirections`）。
     pub fn nearest_looking_directions(&self) -> [usize; 6] {
         self.looking
     }
