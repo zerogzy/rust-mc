@@ -8,12 +8,18 @@ use sim::attribute::Attribute;
 use sim::enchantment::Enchantments;
 use sim::enchantment_helper::attributes;
 use sim::item::{Slot, Stack};
+use sim::player::Player;
 use std::sync::Arc;
 use world::Identifier;
 
 /// 身上护甲加起来，见 [`sim::armor::guard`]。
 pub fn guard(inv: &Inventory) -> sim::vitals::Guard {
     sim::armor::guard(&inv.armor)
+}
+
+/// 挨打掉的耐久写回手里、身上的东西。
+pub fn settle(p: &mut Player, inv: &mut Inventory) {
+    p.vitals.worn.settle(&mut inv.items[inv.selected], &mut inv.offhand, &mut inv.armor);
 }
 
 /// 盔甲格上一刻穿着什么、进世界几刻了。

@@ -155,7 +155,7 @@ impl GoalCtx<'_> {
         let who = crate::effect::Removed { id: m.id, pos: m.pos, bbox: m.bbox(), player: false };
         let effects: Vec<_> = m.effects.iter().map(|x| (x.effect, x.amplifier)).collect();
         self.mobs.out.edits.push(Box::new(move |e| {
-            e.explode_with(who.pos, power, 4.0, interaction, 0);
+            e.explode_with(who.pos, power, 4.0, interaction, 0, true);
             e.lv.clouds.extend(cloud);
             e.mob_removed(&who, &effects);
         }));

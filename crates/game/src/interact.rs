@@ -597,7 +597,13 @@ impl Interact {
         }
         // 模组物品按住用：松手、用满了时交给行为；换了手上的东西就算了
         if e.hold {
-            let Some(held) = inv.hand(e.off).filter(|s| s.id == e.id) else {
+            // 用了至少一刻，`holding` 却空了：挨打时停下的（盾牌坏了、被斧头停用）
+            if e.left < e.total() && p.holding == 0 {
+                self.stop_eating(p);
+                return;
+            }
+            // 联机的客户端靠冷却知道盾牌被停用了（`BlocksAttacks.disable`）
+            let Some(held) = inv.hand(e.off).filter(|s| s.id == e.id && !(sim::blocking::raises(s) && p.cooldowns.is_on_cooldown(s))) else {
                 self.stop_eating(p);
                 return;
             };
@@ -1649,7 +1655,7 @@ impl crate::Game {
     /// 收到玩家的一个动作。任何时候都能调，不用等到一刻的开头。
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         // 别人刚打的：换盔甲之前先写回去
-        self.player.vitals.worn.settle(&mut self.inv.armor);
+        crate::gear::settle(&mut self.player, &mut self.inv);
         if let Some(out) = &mut self.hands_on.outbox
             && !matches!(a, Action::PlayerInput { .. })
         {
@@ -1751,7 +1757,7 @@ impl crate::Game {
 
     /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
     fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32) -> bool {
-        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, weapon: self.inv.selected_stack(), others: &mut self.others };
         rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, KNOCK)
     }
 

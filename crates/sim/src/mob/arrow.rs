@@ -7,7 +7,7 @@
 
 use super::{Kind, types, Land, Mob, Mobs, Shot, is_player, nearest};
 use crate::collide::{self, Aabb, Blocks, Ctx};
-use crate::level::{Kind as LevelKind, View, kind};
+use crate::level::{Event, Kind as LevelKind, View, kind};
 use crate::enchantment::{Being, Target, Value};
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
 use crate::damage_type::By;
@@ -70,6 +70,17 @@ impl Arrow {
     }
 }
 
+/// 射中玩家的箭，没打伤他时弹回去的样子。
+#[derive(Clone, Copy, Debug)]
+pub struct Rebound(Shot);
+
+impl Rebound {
+    /// 碰着他的地方。
+    pub fn at(&self) -> DVec3 {
+        self.0.pos
+    }
+}
+
 /// 射中玩家的那支箭，结算时要看的。
 #[derive(Clone, Copy, Debug)]
 pub struct Dart {
@@ -110,6 +121,19 @@ pub(crate) fn in_water(w: &impl Blocks, p: DVec3) -> bool {
 }
 
 impl Shot {
+    /// 打不伤的弹开（`ProjectileDeflection.REVERSE`，再乘 0.2），走完这一刻剩下的。Some = 弹不动了，没了；里面是掉出来的箭。
+    /// `r` = 0..1 的随机数，箭身转 170～190 度。
+    fn deflect(&mut self, a: &mut Arrow, r: f32) -> Option<Option<Event>> {
+        self.vel *= -0.1;
+        (a.y_rot, a.y_rot_o) = (a.y_rot + 170.0 + r * 20.0, a.y_rot_o + 170.0 + r * 20.0);
+        if self.vel.length_squared() < 1.0e-7 {
+            let stack = crate::item::Stack::new(self.item, 1).with(1).filter(|_| a.pickup == Pickup::Allowed);
+            return Some(stack.map(|stack| Event::Throw { pos: self.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack }));
+        }
+        self.vel = self.vel * 0.99 - DVec3::Y * GRAVITY;
+        None
+    }
+
     /// 客户端的副本：一支箭，朝向照发来的。
     pub fn arrow_replica(id: u32, pos: DVec3, item: BlockId, y_rot: f32, x_rot: f32) -> Shot {
         let arrow = Arrow { y_rot, y_rot_o: y_rot, x_rot, x_rot_o: x_rot, ..Arrow::new(DVec3::Z, 0.0, 0) };
@@ -328,33 +352,30 @@ impl Mobs {
                     // 玩家打玩家不看难度，看 `pvp`
                     let hurt = p.is_some_and(|p| if shot_by_player { p.prey && self.world.pvp } else { self.can_hit(&p) });
                     if let Some(p) = p.filter(|_| hurt) {
+                        // 打没打伤要等他那边算完：声音、弹不弹开都到那时候（[`Mobs::arrow_lands`]、[`Mobs::arrow_bounces`]）
+                        let back = Rebound(Shot { pos: at, vel, arrow: Some(a), ..*s });
                         if shot_by_player {
-                            self.out.duel.push((damage as f32, p.pos - vel, who, dart));
+                            self.out.duel.push((damage as f32, p.pos - vel, who, dart, back));
                         } else {
+                            self.out.shot_back.push((self.out.shot.len(), back));
                             self.out.shot_effects.extend(a.effect.map(|e| (self.out.shot.len(), e)));
                             self.out.shot_by.push((self.out.shot.len(), dart));
                             self.out.shot.push((cause, damage as f32, p.pos - vel, who));
-                            self.quarrel(who, a.owner);
                         }
+                        return true;
                     }
-                    hurt
+                    false
                 }
             };
             if hurt {
                 self.arrow_sound(at);
                 return true;
             }
-            // 打不伤的弹开（`ProjectileDeflection.REVERSE`，再乘 0.2）
-            (s.pos, s.vel) = (at, vel * -0.1);
-            if s.vel.length_squared() < 1.0e-7 {
-                if a.pickup == Pickup::Allowed
-                    && let Some(stack) = crate::item::Stack::new(s.item, 1).with(1)
-                {
-                    self.out.events.push(crate::level::Event::Throw { pos: s.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack });
-                }
+            (s.pos, s.vel) = (at, vel);
+            if let Some(drop) = s.deflect(&mut a, self.f()) {
+                self.out.events.extend(drop);
                 return true;
             }
-            s.vel = s.vel * 0.99 - DVec3::Y * GRAVITY;
         } else if hit_wall {
             self.arrow_sound(s.pos);
             // TntBlock、CampfireBlock、AbstractCandleBlock 的 onProjectileHit：带着火的点着它们；生物射的 TNT 和营火要看 mob_griefing
@@ -399,8 +420,28 @@ impl Mobs {
     }
 
     fn arrow_sound(&mut self, at: DVec3) {
+        let sound = self.arrow_lands(at);
+        self.out.events.push(sound);
+    }
+
+    /// 箭扎进去的声音。
+    pub fn arrow_lands(&mut self, at: DVec3) -> Event {
         let pitch = 1.2 / (self.f() * 0.2 + 0.9);
-        self.out.cry(at, "entity.arrow.hit", 1.0, pitch);
+        Event::Cry { pos: at, name: "entity.arrow.hit", volume: 1.0, pitch }
+    }
+
+    /// 没打伤玩家的箭弹开，接着飞；弹不动的没了，捡得起来的掉在地上。
+    pub fn arrow_bounces(&mut self, back: Rebound) -> Option<Event> {
+        let mut s = back.0;
+        let mut a = s.arrow?;
+        match s.deflect(&mut a, self.f()) {
+            Some(drop) => drop,
+            None => {
+                s.arrow = Some(a);
+                self.shots.push(s);
+                None
+            }
+        }
     }
 
     /// 这一步路上最先碰着的活物，和碰在哪（`findHitEntities`）。

@@ -22,6 +22,7 @@ mod magma_cube;
 mod player_bow;
 mod polar_bear;
 mod potions;
+mod shield_blocking;
 mod shields;
 mod shields_jar;
 mod slime_bat;

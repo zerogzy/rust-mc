@@ -1,6 +1,7 @@
 //! 一个玩家伤到别的玩家：近战、模组的枪和飞行物都走这里（openspec 变更 guns-hit-players）。
 
 use glam::DVec3;
+use sim::blocking::Hit;
 use sim::level::View;
 use sim::hooks::Players;
 use sim::level::Level;
@@ -18,6 +19,8 @@ pub struct Rivals<'a> {
     /// 出手的人：实体编号、名字。
     pub me: u32,
     pub name: &'a str,
+    /// 近身打的话，手里的武器。
+    pub weapon: sim::item::Slot,
     pub others: &'a mut [Someone],
 }
 
@@ -26,7 +29,8 @@ impl Rivals<'_> {
     #[allow(clippy::too_many_arguments)]
     pub fn hurt(&mut self, id: u32, v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, damage: f32, knock: f64) -> bool {
         let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return false };
-        hurt(&mut o.player, id, (self.me, self.name), Cause::PlayerAttack, v, lv, mobs, from, damage, knock)
+        let hit = Hit::new(Cause::PlayerAttack, damage).from(from).with(self.weapon, &o.player);
+        hurt(&mut o.player, id, (self.me, self.name), hit, v, lv, mobs, from, knock)
     }
 }
 
@@ -81,8 +85,8 @@ fn all(others: &[Someone]) -> impl Iterator<Item = (u32, &Player)> {
 
 /// 玩家 `by`（编号、名字）打中 `id` 一下。规则 `pvp` 关着、对方创造时伤不到（`ServerPlayer.canHarmPlayer`）。
 #[allow(clippy::too_many_arguments)]
-fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), cause: Cause, v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, damage: f32, knock: f64) -> bool {
-    if !lv.game_rules.on(sim::gamerules::Rule::PVP) || !p.hurt_in(v, cause, damage) {
+fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), hit: Hit, v: &dyn View, lv: &Level, mobs: &mut Mobs, from: DVec3, knock: f64) -> bool {
+    if !lv.game_rules.on(sim::gamerules::Rule::PVP) || !p.hurt_by(v, hit).hit {
         return false;
     }
     crate::tick::knock_back(p, from, knock);
@@ -104,7 +108,7 @@ pub(crate) fn blame(p: &mut Player, name: &str) {
 }
 
 /// 玩家 `by` 的箭射中了玩家 `id`（也可能是他自己）。
-pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, dart: &sim::mob::Dart) {
+pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (damage, from): (f32, DVec3), id: u32, dart: &sim::mob::Dart, back: sim::mob::Rebound) {
     let (by, name) = (dart.owner, g.name_of(dart.owner).to_string());
     let p = if id == g.id { Some(&mut g.player) } else { g.others.iter_mut().find(|o| o.present && o.id == id).map(|o| &mut o.player) };
     if let Some(p) = p {
@@ -112,10 +116,16 @@ pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (dam
         if dart.on_fire {
             p.ignite(sim::mob::Dart::BURN);
         }
-        if hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4) {
+        if hurt(p, id, (by, &name), Hit::new(Cause::PlayerArrow, damage).from(back.at()), &crate::access::Sight(w), &g.lv, &mut g.mobs, from, 0.4) {
             crate::aftermath::shot(g, &crate::access::Sight(w), id, Cause::PlayerArrow, dart);
+            g.lv.events.push(g.mobs.arrow_lands(back.at()));
         } else {
             p.vitals.fire = burning;
+            // `AbstractArrow.onHitEntity`：没打伤，射的人的狗也去咬
+            if by != id {
+                g.mobs.quarrel(by, id);
+            }
+            g.lv.events.extend(g.mobs.arrow_bounces(back));
         }
     }
 }
@@ -130,7 +140,7 @@ pub(crate) fn touch(g: &mut crate::Game, w: &dyn View, t: Touched) {
         Touch::Effect(e) => p.add_effect(e),
         Touch::Instant { effect, amplifier, scale } => p.apply_instant_with(effect, amplifier, scale, |p, damage| {
             if sim::mob::is_player(t.by) {
-                hurt(p, t.who, (t.by, &name), indirect_magic(By::Player), w, lv, mobs, t.from, damage, 0.4);
+                hurt(p, t.who, (t.by, &name), Hit::new(indirect_magic(By::Player), damage), w, lv, mobs, t.from, 0.4);
             } else if p.hurt_in(w, indirect_magic(kind.map_or(By::Nobody, By::Mob)), damage) {
                 crate::tick::knock_back(p, t.from, 0.4);
                 if kind.is_some() {
@@ -148,7 +158,7 @@ pub(crate) fn touch(g: &mut crate::Game, w: &dyn View, t: Touched) {
 /// 中弹：不管刚才有没有挨过打，挨完无敌时间照旧（`HurtingItem.hurtEntity`）。
 fn shoot(p: &mut Player, id: u32, by: (u32, &str), edits: &Edits, mobs: &mut Mobs, from: DVec3, damage: f32) -> bool {
     let old = std::mem::take(&mut p.vitals.cooldown);
-    let hit = hurt(p, id, by, Cause::PlayerAttack, edits, &*edits.lv, mobs, from, damage, 0.4);
+    let hit = hurt(p, id, by, Hit::new(Cause::PlayerAttack, damage).from(from), edits, &*edits.lv, mobs, from, 0.4);
     p.vitals.cooldown = old;
     hit
 }
