@@ -113,13 +113,14 @@ pub(crate) fn leak(s: &str) -> &'static str {
 pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
     let bad = |what: &str| format!("方块 {} 的{what}不对", d.path);
     let [hardness, resistance, friction, speed, jump, volume, pitch] = d.nums[..] else { return Err(bad("数值个数")) };
-    let [map_color, tool, occlude, _collide, random, lava, by_hand] = d.flags[..] else { return Err(bad("开关个数")) };
+    let [map_color, tool, occlude, _collide, random, lava, by_hand, replaceable] = d.flags[..] else { return Err(bad("开关个数")) };
     let [instrument, push, break_sound, step, place, hit, open, close] = &d.texts[..] else { return Err(bad("文字个数")) };
 
     let mut p = BlockProps::of().strength(hardness, resistance).friction(friction).speed_factor(speed).jump_factor(jump).map_color(map_color as u8).instrument(leak(instrument));
     p.push = PUSH.iter().find(|x| x.1 == push).map_or(Push::Normal, |x| x.0);
     p.sound = Some(SoundType { break_sound: leak(break_sound), step: leak(step), place: leak(place), hit: leak(hit), volume, pitch });
     (p.requires_correct_tool, p.occlusion, p.random_ticks, p.ignited_by_lava) = (tool != 0, occlude != 0, random != 0, lava != 0);
+    p.replaceable = replaceable != 0;
     // 碰撞形状 Java 已经按 hasCollision 算好了，引擎不用再清
     p.collision = true;
     let engine = d.chain.split('>').any(|c| ENGINE_CLASSES.contains(&c));

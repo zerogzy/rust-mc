@@ -302,6 +302,18 @@ fn layers_stack_only_with_themselves() {
     assert!(is_block(s, &g, above, &layers), "潜行时应放在旁边一格，是 {}", show(&g, above));
 }
 
+/// compat-bridge-hooks / 能不能被顶掉（`Properties.replaceable()`，没重写 `canBeReplaced` 的）
+#[test]
+fn replaceable_property_reaches_the_engine() {
+    let (s, _g) = shared(MOD);
+    let mut g = game(s);
+    put(s, &mut g, &own("weed"), P);
+    g.held = Some(stack(s, "minecraft:stone", 3));
+    click(&mut g, P, UP);
+    assert_eq!(g.world.block(P), STONE, "应直接顶掉，是 {}", show(&g, P));
+    assert_eq!(g.world.block(P + IVec3::Y), AIR, "不该放到上面");
+}
+
 // ---------------- 玩家拆之前 ----------------
 
 /// compat-bridge-hooks / 玩家拆之前 / 多掉一份

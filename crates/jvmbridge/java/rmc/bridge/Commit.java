@@ -191,7 +191,7 @@ final class Commit {
         return new Def(path, block, chain(block.getClass()), overrides, names, values, sizes, defaults,
                 new float[] {p.destroyTime, p.explosionResistance, p.friction, p.speedFactor, p.jumpFactor, sound.volume, sound.pitch},
                 new int[] {p.mapColor.apply(def).id, flag(p.requiresCorrectToolForDrops), flag(p.canOcclude), flag(p.hasCollision),
-                        flag(p.isRandomlyTicking), flag(p.ignitedByLava), flag(byHand)},
+                        flag(p.isRandomlyTicking), flag(p.ignitedByLava), flag(byHand), flag(p.replaceable)},
                 new String[] {p.instrument, def.getPistonPushReaction().name(), name(sound.getBreakSound()), name(sound.getStepSound()),
                         name(sound.getPlaceSound()), name(sound.getHitSound()), open, close},
                 states, shapes.list.toArray(new float[0][]));

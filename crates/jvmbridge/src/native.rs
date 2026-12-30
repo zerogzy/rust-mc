@@ -226,7 +226,7 @@ extern "system" fn block_ints<'a>(mut env: Env<'a>, _: Class<'a>, block: jint) -
         let on = |f: u32| s.flag(f) as i32;
         // 有碰撞：有一个状态的碰撞形状不是空的
         let collides = (b.base..b.base + b.count).any(|i| !r.collision(i).is_empty());
-        let v = [b.base as i32, b.count as i32, b.needs_tool as i32, on(flag::CAN_OCCLUDE), collides as i32, on(flag::RANDOM_TICK), on(flag::LAVA_IGNITES), s.light as i32];
+        let v = [b.base as i32, b.count as i32, b.needs_tool as i32, on(flag::CAN_OCCLUDE), collides as i32, on(flag::RANDOM_TICK), on(flag::LAVA_IGNITES), s.light as i32, on(flag::REPLACEABLE)];
         int_array(env, &v)
     })
 }
