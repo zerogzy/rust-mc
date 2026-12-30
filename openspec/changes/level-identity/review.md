@@ -1,5 +1,25 @@
 # 审查记录
 
+## 场景对照
+
+| 规格 / 需求 / 场景 | 测试 |
+|---|---|
+| levels / 维度类型的全部字段 / 读官方 jar 里的下界 | `crates/world/tests/scenario/levels.rs`：`official_nether` |
+| levels / 维度类型的全部字段 / 读官方 jar 里的主世界和末地 | 同上：`official_overworld`、`official_end` |
+| levels / 维度类型的全部字段 / 引擎自带的主世界和 jar 里的一样 | 同上：`builtin_overworld_matches_official` |
+| levels / 维度类型的全部字段 / 少字段、超范围 | 同上：`bad_fields_are_refused`、`every_required_field_is_required`、`height_is_at_most_2048` |
+| levels / 世界知道自己的维度 / 新建的世界、厚平地 | `crates/client/src/scenario_world_generator.rs`（:448、:462） |
+| levels / 世界知道自己的维度 / 发出去的维度 | `crates/server/tests/scenario/player_state.rs`：`出生信息里是世界的维度`、`重生的包里是世界的维度`；`login` 用同一份 `spawn_info` |
+| levels / 几个世界的实体不重号 / 两个世界轮流生成 | `crates/sim/tests/scenario/levels.rs`：`mobs_spawned_in_turn_count_together` |
+| levels / 几个世界的实体不重号 / 读档放回来的也不重 | 同上：`restored_mobs_do_not_collide_and_stay_leashed` |
+| levels / 几个世界的实体不重号 / 掉落物和物件 | `crates/game/tests/scenario/levels.rs`：`drops_do_not_collide`；sim 的 `frames_do_not_collide` |
+| mod-server-data / 挂在服务器上的数据 / 三个场景 | `crates/sim/tests/scenario/mod_server_data.rs`，测试名和场景名一样 |
+| mod-server-data / 服务器上的数据随存档保存 / 两个场景 | `crates/client/src/scenario_mod_server_data.rs`，测试名和场景名一样 |
+| mod-server-data / 共用的模组数据在服务器上 / 背包的内容 | `mods/sophisticatedbackpacks/tests/scenario/mod_server_data.rs` |
+| mod-server-data / 共用的模组数据在服务器上 / 传送点和工具包 | `mods/ftbessentials/tests/scenario/essentials.rs`：`路径点和套件记在服务器上` |
+| mod-server-data / 共用的模组数据在服务器上 / 别的世界走刻不关这个世界的电脑 | `mods/cc_system_devices/tests/scenario/mod_server_data.rs` |
+| mod-server-data / 模组问得到维度 / 两个场景 | `crates/client/src/scenario_mod_server_data.rs`：`每一种上下文`、`加载保存卸载` |
+
 ## 源码对照
 
 ### 第 1 组（维度类型）
