@@ -433,8 +433,11 @@ pub fn data_text(s: &crate::item::Stack) -> String {
     s.tech().map_or_else(String::new, |d| serde_json::to_string(d).unwrap_or_default())
 }
 
-/// 反过来；读不懂是 None。
+/// 反过来；读不懂是 None。多数物品没有科技数据，空的不去解析。
 pub fn data_from_text(s: &str) -> Option<ItemData> {
+    if s.is_empty() {
+        return None;
+    }
     serde_json::from_str(s).ok()
 }
 
