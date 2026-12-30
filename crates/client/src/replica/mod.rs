@@ -208,9 +208,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
         Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
-        Down::MenuExtra(id, data) if id == to.inventory.menu.id => to.inventory.menu.payload = data,
-        // 已经关掉的容器的
-        Down::MenuExtra(..) => {}
+        Down::MenuExtra(id, data) => to.inventory.menu_extra(id, data),
     }
 }
 

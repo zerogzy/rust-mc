@@ -73,7 +73,7 @@
 
 - `sim::uses::Menu` 加 `Entity(u32, MenuKey)`；`pos()` 对它返回 `HERE`，用到位置的地方逐个看过。
 - `Used` 加 `Open(MenuKey)`，`Interaction::open_menu(key)` 设它。
-- 格子的东西不在方块实体里：`EntityMenu` 接口，`EntityClass::menu(key, fn() -> Box<dyn EntityMenu>)`，放得进什么（`may_place`）、结果怎么算（`result`）、拿走结果时扣什么（`take`）、收到按钮怎么办（`button`）、标题、多发给客户端的数据（`extra() -> Vec<u8>`，变了才发，消息 `rmc:menu_extra`）。商人菜单的报价走最后这条。格子有哪些仍由 `MenuType` 说，多了 `SlotAt::Input(k)`（原料格，关掉时还给玩家）和 `SlotAt::Result`。
+- 格子的东西不在方块实体里：`EntityMenu` 接口，`EntityClass::menu(key, fn() -> Box<dyn EntityMenu>)`，放得进什么（`may_place`）、结果怎么算（`result`）、拿走结果时扣什么（`take`）、收到按钮怎么办（`button`）、标题、多发给客户端的数据（`extra() -> Vec<u8>`，变了才发，消息 `rmc:menu_extra`；它走模组消息的通道，和打开界面的包谁先到不一定，客户端把先到的留一份，等那个编号的容器打开）。商人菜单的报价走最后这条。格子有哪些仍由 `MenuType` 说，多了 `SlotAt::Input(k)`（原料格，关掉时还给玩家）和 `SlotAt::Result`。
 - 规则算的时候碰不到生物：要改生物的（扣库存、加经验）在 `commit(&mut EntityMenuCtx)` 里做，一次动作以后调一次；`closed` 在关掉时调。规则只在权威一侧有，界面手里的那份没有，结果照同步来的。
 - 还能不能开着：生物活着、`EntityMenu::still_valid` 说行、离玩家不超过交互距离加 4（`isWithinEntityInteractionRange(entity, 4.0)`）。
 - 同步：`write_menu` 多一种，写生物的网络编号。客户端照菜单类型打开登记的界面。

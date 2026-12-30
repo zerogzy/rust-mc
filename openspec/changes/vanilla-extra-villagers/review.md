@@ -26,7 +26,7 @@
 | mod-entity-brain / 随生物存档 | 第一刻之前写记忆、记着的位置坏了 | `sim` 的 `mod_entity_brain.rs` |
 | mod-menus / 对着生物的菜单 | 右键打开、放原料出结果、专用服务器上的玩家、菜单的标题 | `client` 的 `scenario_entity_menu.rs` |
 | mod-menus / 对着生物的菜单什么时候关 | 生物死了、走远了、换成别的界面 | `client` 的 `scenario_entity_menu.rs` |
-| mod-menus / 菜单多发的数据和按钮 | 数据变了、没开着就按 | `client` 的 `scenario_entity_menu.rs` |
+| mod-menus / 菜单多发的数据和按钮 | 数据变了、数据比界面先到、没开着就按 | `client` 的 `scenario_entity_menu.rs` |
 
 跑过的：CI 52618204296（`b75411fb1`，内容和 `485f2ea55` 只差 `brain_ai/mod.rs` 多导出的几个名字）release 编译和测试都过；读 jar 的两个在本机过。
 
@@ -207,3 +207,7 @@
 | 玩家走了不停下跑着的 Goal | `forgets_who_left` |
 | 玩家走了不清 `attacker` | `forgets_a_player_who_left` |
 | 冻住时不记重新找 | 走远时放了方块 |
+
+## 审查以后改的
+
+在做好的客户端里看村民的交易界面时发现（`vanilla-extra-villager-mob` 的端到端）：界面打开了，多发的数据没有，要等它下一次变了才有。`rmc:menu_extra` 走模组消息的通道，打开界面的包走背包那条，两条之间没有先后；数据先到时客户端当成已经关掉的容器的，扔掉了。原来的测试一直等到有数据为止，所以没发现。改成先到的留一份，等那个编号的容器打开；测试 `数据比界面先到` 直接按次序交给副本，不碰运气。

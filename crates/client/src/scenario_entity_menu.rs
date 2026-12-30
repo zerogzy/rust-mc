@@ -1,4 +1,4 @@
-//! 场景测试：对着生物的菜单（openspec 变更 vanilla-extra-villagers，`specs/mod-menus/spec.md`，7 个场景）。
+//! 场景测试：对着生物的菜单（openspec 变更 vanilla-extra-villagers，`specs/mod-menus/spec.md`，8 个场景）。
 //!
 //! 约定：
 //! - 测试本体用 `testkit::with_mods` 在子进程里跑，只装 `rmc_test_ai`；生物是它的 `trader`（`modtest::testtrader`）：
@@ -18,13 +18,14 @@ use glam::DVec3;
 use modtest::testai;
 use modtest::testtrader::{BUTTON, TRADE, TRADER, TraderData};
 use net::{MemoryPins, Net, NetConfig, Scheme, ServerAuth};
-use protocol::game::inventory::{ServerboundContainerButtonClick, ServerboundContainerClose};
+use protocol::game::inventory::{ClientboundAdvancedOpenScreen, ServerboundContainerButtonClick, ServerboundContainerClose};
 use protocol::game::player::{ServerboundInteract, ServerboundSetCarriedItem};
 use protocol::game::types::InteractionHand;
-use protocol::{ClientOptions, PayloadContext, Protocols};
+use protocol::{ClientOptions, Component, PacketFlow, PacketType, PayloadContext, Protocols, Received};
 use server::DedicatedServer;
 use server::payloads::{Down, client_registry};
 use server::sync::entity::{Class, wire};
+use server::sync::inventory::write_menu;
 use sim::item::{Slot, Stack};
 use sim::menu::{MenuKey, MenuTypes};
 use sim::mob::{Kind, Mob};
@@ -527,6 +528,36 @@ fn 数据变了() {
         assert_eq!(person(&mut server, "Alice", |g| g.menu.id), id, "前提：菜单一直开着");
         assert_eq!(alice.got(), [(id, "1".to_owned()), (id, "2".to_owned())], "应先后收到 1 和 2，各一次");
         assert_eq!(alice.s.replica.inventory.menu.payload, b"2", "界面读的那份是最新的");
+    });
+}
+
+/// 能力 mod-menus / 需求「菜单多发的数据和按钮」 / 场景「数据比界面先到」
+///
+/// 两种消息走不同的通道，真的连接上谁先到碰运气，所以直接按次序交给副本。
+#[test]
+fn 数据比界面先到() {
+    const OPEN: PacketType = PacketType { flow: PacketFlow::Clientbound, id: "minecraft:open_screen" };
+    with_mods(concat!(module_path!(), "::数据比界面先到"), &[&testai::MOD], || {
+        let mut items = crate::replica::inventory::Items::default();
+        let mut stacks = Default::default();
+        let mut open = |items: &mut crate::replica::inventory::Items, container_id| {
+            let data = write_menu(&Menu::Entity(7, trade()), world::AIR, &[INPUT, SlotRef::Result]).expect("前提：这种菜单写得出来");
+            let p = ClientboundAdvancedOpenScreen { container_id, title: Component::literal(""), data: data.into() };
+            assert!(items.packet(&Received { packet_type: OPEN, packet: Arc::new(p) }, &mut stacks), "前提：背包这一类认得这个包");
+            assert_eq!(items.menu.id, container_id, "前提：界面开着");
+        };
+        items.menu_extra(1, b"1".to_vec());
+        open(&mut items, 1);
+        assert_eq!(items.menu.payload, b"1", "先到的数据应在界面打开时就有");
+
+        // 换开 2 号，1 号晚到的不能盖掉 2 号的
+        open(&mut items, 2);
+        assert_eq!(items.menu.payload, b"", "留着的只给 1 号，用过就没了");
+        items.menu_extra(2, b"2".to_vec());
+        items.menu_extra(1, b"3".to_vec());
+        assert_eq!(items.menu.payload, b"2", "别的容器的数据应不动开着的");
+        open(&mut items, 3);
+        assert_eq!(items.menu.payload, b"", "1 号的数据应不给 3 号");
     });
 }
 
