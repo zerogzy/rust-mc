@@ -34,6 +34,10 @@ pub trait MenuPainter: Send + Sync {
     fn mouse_clicked(&self, _mouse: (i32, i32), _button: u8) -> MenuClick {
         MenuClick::Pass
     }
+    /// 滚轮（`dy` 往上是正的），在面板、模组的滚轮监听之前问。返回 true = 用掉了（`Screen.mouseScrolled` 的返回值）。默认不管。
+    fn mouse_scrolled(&self, _mouse: (i32, i32), _dy: f64) -> bool {
+        false
+    }
     /// 界面里的输入框正在打字时在哪（x、y、宽、高，界面缩放以后的像素）：打出来的字不当快捷键用，输入法的候选框摆在旁边。
     /// 键和字从 `KeyPressedPre`、`CharTypedPre` 收。默认没有。
     fn typing(&self) -> Option<[i32; 4]> {

@@ -161,6 +161,11 @@ impl Screen {
         self.mod_menu.as_ref()?.look.painter.as_deref()
     }
 
+    /// 自己画的界面用掉了滚轮没有。
+    pub(super) fn mod_menu_scrolled(&self, mx: f32, my: f32, dy: f32) -> bool {
+        self.painter().is_some_and(|p| p.mouse_scrolled((mx as i32, my as i32), dy as f64))
+    }
+
     /// 自己画的界面里正在打字的输入框。
     pub(super) fn mod_menu_typing(&self) -> Option<[f32; 4]> {
         self.painter()?.typing().map(|r| r.map(|v| v as f32))

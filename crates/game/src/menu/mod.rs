@@ -1128,7 +1128,7 @@ impl Container {
     fn pickup_all(&mut self, inv: &mut Inventory, i: usize, button: u8) {
         let Some(c) = inv.carried else { return };
         let r = self.slots[i];
-        if self.ty.as_ref().is_some_and(|t| !t.pickup_all) || self.get_raw(inv, r).is_some() && r != SlotRef::Result && !self.locked(r) {
+        if self.ty.as_ref().is_some_and(|t| !t.pickup_all) || r != SlotRef::Show && self.get(inv, r).is_some() && !self.locked(r) {
             return;
         }
         let order: Vec<usize> = if button == 0 { (0..self.slots.len()).collect() } else { (0..self.slots.len()).rev().collect() };
@@ -1140,6 +1140,13 @@ impl Container {
                     break;
                 }
                 let rr = self.slots[k];
+                if rr == SlotRef::Result && self.ty.as_ref().is_some_and(|t| t.pickup_all_result) {
+                    // 结果要么整份拿走要么不拿（`Slot.tryRemove`）
+                    if let Some(s) = self.result.filter(|s| s.same(&c) && (pass == 1 || s.count < full) && s.count <= full - have) {
+                        have += self.take_result(inv).map_or(0, |_| s.count);
+                    }
+                    continue;
+                }
                 if matches!(rr, SlotRef::Result | SlotRef::Show) || self.locked(rr) {
                     continue;
                 }
