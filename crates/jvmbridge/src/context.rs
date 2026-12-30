@@ -92,6 +92,8 @@ pub enum Frame {
     Hold(*mut HoldWorld<'static>),
     /// 松手：能交命令、改手上这一叠，读写不了方块。
     Release(*mut ReleaseUse<'static>),
+    /// 引擎没给世界的回调：挡住外面那一项。外面那次回调正借着它的世界做事（扣血、出声），这时再借一次就是两个 `&mut`。
+    Blank,
 }
 
 impl Frame {
@@ -388,9 +390,9 @@ pub fn enter(frame: Frame) -> Leave {
     Leave(())
 }
 
-/// 在不在回调里。
+/// 在不在有世界的回调里。
 pub fn active() -> bool {
-    STACK.with(|s| !s.borrow().is_empty())
+    STACK.with(|s| !matches!(s.borrow().last(), None | Some(Frame::Blank)))
 }
 
 /// 是不是在办两刻之间的任务：那里没有"做这件事的玩家"。
@@ -410,7 +412,8 @@ pub fn told_creative() -> Option<bool> {
 
 /// 用栈顶的世界做一件事。`f` 里可以再引出回调（换方块引出别的方块的 `onPlace`），那时压的是新的一项。
 pub fn with<R>(f: impl FnOnce(World) -> Result<R, String>) -> Result<R, String> {
-    let top = STACK.with(|s| s.borrow().last().copied()).ok_or("只能在世界的回调里读写世界")?;
+    const NONE: &str = "只能在世界的回调里读写世界";
+    let top = STACK.with(|s| s.borrow().last().copied()).ok_or(NONE)?;
     // SAFETY：指针来自正在进行的回调的参数（`enter` 的约定），那边的借用在进 Java 期间不用；同一线程上嵌套的回调压自己的
     // 一项，返回之前弹掉，所以同一项同时只借出一次。生命期写成 'static 只为了放进栈里，`World` 借不出这个函数。
     f(match top {
@@ -426,6 +429,7 @@ pub fn with<R>(f: impl FnOnce(World) -> Result<R, String>) -> Result<R, String> 
         Frame::Event(p) => World::Event(unsafe { &mut *p }),
         Frame::Compare(p) => World::Compare(unsafe { &*p }),
         Frame::Level(p) => World::Level(unsafe { &mut *p }),
+        Frame::Blank => return Err(NONE.into()),
     })
 }
 
@@ -450,6 +454,22 @@ mod tests {
         assert!(STACK.with(|s| matches!(s.borrow().last(), Some(Frame::View(_)))));
         drop(a);
         assert!(!active());
+    }
+
+    /// 空白的一项挡住外面那一项：外面正借着，里面碰不到；弹掉以后又能用。
+    #[test]
+    fn blank_frame_hides_the_outer_world() {
+        let view = |_: IVec3| world::STONE;
+        let mut ctx = Ctx::new(&view, sim::hooks::World::default(), &[], 1, 1);
+        let mut e = EventWorld::new(&mut ctx, None);
+        let _out = enter(Frame::event(&mut e));
+        {
+            let _in = enter(Frame::Blank);
+            assert!(!active());
+            assert!(with(|w| w.get(IVec3::ZERO)).unwrap_err().contains("回调"));
+        }
+        assert!(active());
+        assert_eq!(with(|w| w.get(IVec3::ZERO)).unwrap(), world::STONE);
     }
 
     /// 事件里换了方块，同一次回调里再读是新的；换成一样的不交命令。

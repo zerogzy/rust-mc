@@ -8,6 +8,7 @@
 //!
 //! 本地方法的签名和 `rmc.bridge.Native` 一一对应。
 
+use crate::context;
 use crate::native::{Class, Env, err, guard, text};
 use crate::register::{self, leak};
 use crate::vm::{self, Vm, method, strings};
@@ -326,7 +327,9 @@ fn upcall_with<R>(
         flush(vm, m);
     }
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
-    let _in = frame.map(enter);
+    // 外面可能还压着方块、事件的回调（踩着的方块伤了它，它出声）：那一项正借着，这里不能碰
+    let _out = context::enter(context::Frame::Blank);
+    let _in = enter(frame.unwrap_or(Frame::Blank));
     let sig = SIGS[which as usize].1;
     let ret = match sig.rsplit(')').next() {
         Some("V") => ReturnType::Primitive(Primitive::Void),
@@ -440,7 +443,7 @@ fn travel(ctx: &mut GoalCtx) -> bool {
     let Some((ti, t)) = type_of(ctx.mob().kind) else { return false };
     let Some(h) = ensure(ctx.mob(), ti, &t, true) else { return false };
     let st = state(ctx.mob(), ctx.tick_count());
-    let forward = if ctx.mob().goal.is_some() { ctx.attribute_value(Attribute::MovementSpeed) as f32 } else { 0.0 };
+    let forward = if ctx.mob().goal.is_some() { ctx.attribute_value(Attribute::MovementSpeed) as f32 * ctx.mob().pace() } else { 0.0 };
     let frame = Frame::Goal(std::ptr::from_mut(ctx).cast(), None);
     let r = upcall(Call::Travel, Some(frame), |env| {
         let a = doubles(env, &st)?;
@@ -492,7 +495,7 @@ struct Touched<'x, 'a> {
     fed: bool,
 }
 
-/// 重写的 `mobInteract`；`Pass`（包括出错）接着走引擎的喂食。
+/// 重写的 `mobInteract`。引擎的喂食只在它调 `super` 时做；出错的按没重写处理，引擎照旧喂。
 fn mob_interact(i: &mut Interaction) -> Used {
     let Some((ti, t)) = type_of(i.mob().kind) else { return Used::Pass };
     let Some(h) = ensure(i.mob(), ti, &t, true) else { return Used::Pass };
@@ -504,9 +507,19 @@ fn mob_interact(i: &mut Interaction) -> Used {
     })
     .and_then(|v| v.z());
     match r {
+        // 引擎那一半已经喂过的，后来返回 PASS、出了错都不能再喂一遍
+        _ if touched.fed => {
+            if let Err(e) = r {
+                t.failed("mobInteract", &e);
+            }
+            touched.used
+        }
         Ok(true) => touched.used,
-        Ok(false) if touched.fed => touched.used,
-        Ok(false) => Used::Pass,
+        // 没调 super 的原版不喂，轮到手里的物品
+        Ok(false) => {
+            touched.i.skip_engine();
+            Used::Pass
+        }
         Err(e) => {
             t.failed("mobInteract", &e);
             Used::Pass
@@ -907,6 +920,8 @@ enum Frame {
     Finish(*mut SpawnFinish<'static>),
     /// 玩家右键它。
     Interact(*mut Touched<'static, 'static>),
+    /// 引擎没给上下文的回调（`getSoundVolume`……）：挡住外面那一项，见 `context::Frame::Blank`。
+    Blank,
 }
 
 thread_local! {
@@ -927,7 +942,7 @@ fn enter(f: Frame) -> Leave {
 }
 
 fn top() -> Option<Frame> {
-    STACK.with(|s| s.borrow().last().copied())
+    STACK.with(|s| s.borrow().last().copied()).filter(|f| !matches!(f, Frame::Blank))
 }
 
 /// 用正在回调的那只生物做一件事；不在 Goal、`aiStep` 的回调里是 None。
@@ -946,7 +961,7 @@ pub fn block(p: IVec3) -> Option<BlockId> {
         Frame::Goal(c, _) => unsafe { &*c.cast::<GoalCtx>() }.block(p),
         Frame::Walk(w) => unsafe { &*w }.block(p),
         Frame::Spawn(s) => unsafe { &*s }.block(p),
-        Frame::Finish(_) | Frame::Interact(_) => return None,
+        Frame::Finish(_) | Frame::Interact(_) | Frame::Blank => return None,
     })
 }
 
@@ -997,7 +1012,7 @@ pub fn cmd(c: Cmd) -> Option<bool> {
                 c => own(i.mob_mut(), c),
             }
         }
-        Frame::Walk(_) | Frame::Spawn(_) => false,
+        Frame::Walk(_) | Frame::Spawn(_) | Frame::Blank => false,
     })
 }
 
@@ -1044,6 +1059,10 @@ pub fn motion() -> Option<DVec3> {
 
 /// 改它的速度；返回改没改成。
 pub fn set_motion(v: DVec3) -> bool {
+    // 原版 `Entity.setDeltaMovement` 不理不是有限数的
+    if !v.is_finite() {
+        return active();
+    }
     match top() {
         // SAFETY：同 with_goal
         Some(Frame::Finish(s)) => unsafe { &mut *s.cast::<SpawnFinish>() }.mob_mut().vel = v,
@@ -1054,13 +1073,20 @@ pub fn set_motion(v: DVec3) -> bool {
 }
 
 extern "system" fn mob_set_pos<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble) {
-    guard(&mut env, |_| Ok(with_goal(|c, _| c.set_position(DVec3::new(x, y, z))).unwrap_or(())))
+    guard(&mut env, |_| {
+        let p = DVec3::new(x, y, z);
+        if p.is_finite() {
+            with_goal(|c, _| c.set_position(p));
+        }
+        Ok(())
+    })
 }
 
 /// `Entity.move(SELF, d)`：挪 `d`，撞着的方向速度归零。
 extern "system" fn mob_move<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble) -> JDoubleArray<'a> {
     crate::native::guard_obj(&mut env, |env| {
         let d = DVec3::new(x, y, z);
+        let d = if d.is_finite() { d } else { DVec3::ZERO };
         let at = with_goal(|c, _| {
             let vel = c.delta_movement();
             c.set_delta_movement(d);
@@ -1215,7 +1241,11 @@ extern "system" fn mob_super_interact<'a>(mut env: Env<'a>, _: Class<'a>) -> jbo
         if matches!(u, Used::Pass) {
             return Ok(0);
         }
-        (t.used, t.fed) = (u, true);
+        // 喂食之前模组已经用掉手里的一个，引擎只是坐下、骑上的，那一个照样算
+        if !matches!(u, Used::Done) {
+            t.used = u;
+        }
+        t.fed = true;
         Ok(1)
     })
 }
@@ -1274,4 +1304,24 @@ extern "system" fn mob_light<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jin
         };
         Ok(sky as jint * 16 + block as jint)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 空白的一项挡住外面那只正在回调的生物；弹掉以后又是它。
+    #[test]
+    fn blank_frame_hides_the_outer_mob() {
+        assert!(!active());
+        // 只看栈，不用这个指针
+        let _out = enter(Frame::Goal(std::ptr::null_mut(), None));
+        assert!(active());
+        {
+            let _in = enter(Frame::Blank);
+            assert!(!active());
+            assert_eq!(block(IVec3::ZERO), None);
+        }
+        assert!(active());
+    }
 }

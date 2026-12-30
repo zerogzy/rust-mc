@@ -239,8 +239,8 @@ fn touching<R>(f: impl FnOnce(&mut dyn InsideEntity) -> R) -> Result<Option<R>, 
 /// 伤害来源的 message id → 引擎的原因；引擎没有的、要知道是谁打的算 `generic`。
 fn cause(id: &str) -> Cause {
     use Cause::*;
-    const PLAIN: [Cause; 19] =
-        [Fall, Stalagmite, Lava, InFire, OnFire, Cactus, BerryBush, Drown, InWall, Starve, Freeze, Anvil, Explosion, Lightning, Void, Magic, Wall, Firework, OutsideBorder];
+    const PLAIN: [Cause; 20] =
+        [Fall, Stalagmite, Lava, InFire, OnFire, HotFloor, Cactus, BerryBush, Drown, InWall, Starve, Freeze, Anvil, Explosion, Lightning, Void, Magic, Wall, Firework, OutsideBorder];
     PLAIN.into_iter().find(|c| c.id() == id).unwrap_or(Generic)
 }
 
@@ -248,6 +248,8 @@ fn cause(id: &str) -> Cause {
 extern "system" fn hurt_touching<'a>(mut env: Env<'a>, _: Class<'a>, source: JString<'a>, amount: jfloat) -> jboolean {
     guard(&mut env, |env| {
         let c = cause(&text(env, &source)?);
+        // 同引擎受伤事件里的 `sane`：不是有限数的当最大
+        let amount = if amount.is_finite() { amount.max(0.0) } else { f32::MAX };
         let client = people::client_side();
         Ok(touching(|e| if !client { e.hurt(c, amount) })?.is_some() as jboolean)
     })
@@ -267,6 +269,10 @@ extern "system" fn motion_touching<'a>(mut env: Env<'a>, _: Class<'a>) -> JDoubl
 extern "system" fn set_motion_touching<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble) -> jboolean {
     guard(&mut env, |_| {
         let v = DVec3::new(x, y, z);
+        // 原版 `Entity.setDeltaMovement` 不理不是有限数的
+        if !v.is_finite() {
+            return Ok(1);
+        }
         Ok((touching(|e| e.set_delta_movement(v))?.is_some() || crate::mob::set_motion(v)) as jboolean)
     })
 }

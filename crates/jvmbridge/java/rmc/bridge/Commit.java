@@ -60,7 +60,7 @@ final class Commit {
 
     /** 引擎不会调的方法，模组重写了就在日志里说一声。 */
     private static final List<String> IGNORED = List.of(
-            "attack", "skipRendering");
+            "attack", "skipRendering", "shouldRedstoneWireConnectTo");
 
     private record Def(String path, Block block, String chain, int overrides, String[] names, String[][] values, int[] sizes, int[] defaults,
             float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes) {}

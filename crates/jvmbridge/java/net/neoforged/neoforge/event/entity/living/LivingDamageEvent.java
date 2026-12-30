@@ -74,6 +74,21 @@ public abstract class LivingDamageEvent extends LivingEvent {
             return 0.0F;
         }
 
+        /** 引擎不能关掉受伤的声音、击退。 */
+        public boolean shouldCauseSideEffects() {
+            return true;
+        }
+
+        /** 引擎没给，原版的默认值。 */
+        public int getPostAttackInvulnerabilityTicks() {
+            return 20;
+        }
+
+        /** 引擎没给。 */
+        public float getReduction(DamageContainer.Reduction reduction) {
+            return 0.0F;
+        }
+
         public float getShieldDamage() {
             return 0.0F;
         }

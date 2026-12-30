@@ -277,6 +277,31 @@ final class Kinds {
         }
     }
 
+    /** 调了 super 以后抛异常。 */
+    static class LateThrower extends Base {
+        LateThrower(EntityType<LateThrower> type, Level level) {
+            super(type, level);
+        }
+
+        @Override
+        protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+            super.mobInteract(player, hand);
+            throw new IllegalStateException("喂完以后出错");
+        }
+    }
+
+    /** 不调 super，返回 PASS。 */
+    static class Refuser extends Base {
+        Refuser(EntityType<Refuser> type, Level level) {
+            super(type, level);
+        }
+
+        @Override
+        protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+            return InteractionResult.PASS;
+        }
+    }
+
     // ---------------- 声音 ----------------
 
     static SoundEvent sound(String name) {

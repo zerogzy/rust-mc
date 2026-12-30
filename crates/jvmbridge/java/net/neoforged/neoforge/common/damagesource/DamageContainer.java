@@ -21,6 +21,7 @@ public class DamageContainer {
     private final DamageSource source;
     private float newDamage;
     private int invulnerabilityTicksAfterAttack = 20;
+    private boolean sideEffects = true;
 
     public DamageContainer(DamageSource source, float originalDamage) {
         this.source = source;
@@ -68,6 +69,15 @@ public class DamageContainer {
 
     public int getPostAttackInvulnerabilityTicks() {
         return this.invulnerabilityTicksAfterAttack;
+    }
+
+    public void setShouldCauseSideEffects(boolean sideEffects) {
+        Todo.once("受伤不出声、不击退（DamageContainer.setShouldCauseSideEffects）");
+        this.sideEffects = sideEffects;
+    }
+
+    public boolean shouldCauseSideEffects() {
+        return this.sideEffects;
     }
 
     public float getReduction(Reduction type) {

@@ -78,6 +78,10 @@ public class HooksMod {
         block("barbed_fence", BarbedFence::new);
         block("signal_stairs", SignalStairs::new);
         block("stepped", Stepped::new);
+        block("bad_step", BadStep::new);
+        block("stubborn", Stubborn::new);
+        block("weed", p -> new Block(p.replaceable()));
+        block("stepped_fence", SteppedFence::new);
         block("fallen", Fallen::new);
         block("switch", Switch::new);
         block("weak", Weak::new);
@@ -92,6 +96,7 @@ public class HooksMod {
         ITEMS.registerItem("bow", p -> new Held(p, 72000));
         ITEMS.registerItem("ten_ticks", p -> new Held(p, 10));
         ITEMS.registerItem("no_ticks", p -> new Held(p, 0));
+        ITEMS.registerItem("snack", Snack::new, () -> new Item.Properties().food(new net.minecraft.world.food.FoodProperties.Builder().nutrition(4).saturationModifier(0.5F).build()));
         ITEMS.registerItem("named", Named::new, () -> new Item.Properties().durability(50));
         ITEMS.registerItem("named_literal", NamedLiteral::new);
         ITEMS.register(bus);
@@ -250,6 +255,43 @@ public class HooksMod {
         @Override
         public void stepOn(Level level, BlockPos pos, BlockState onState, Entity entity) {
             say("step " + at(pos));
+        }
+    }
+
+    /** 能被顶掉的方块（草那种），自己又说不能。 */
+    static class Stubborn extends Block {
+        Stubborn(Properties p) {
+            super(p.replaceable());
+        }
+
+        @Override
+        protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
+            return false;
+        }
+    }
+
+    /** "step x y z"，比一格高的。 */
+    static class SteppedFence extends FenceBlock {
+        SteppedFence(Properties p) {
+            super(p);
+        }
+
+        @Override
+        public void stepOn(Level level, BlockPos pos, BlockState onState, Entity entity) {
+            say("step " + at(pos));
+        }
+    }
+
+    /** 给踩着的人一个不是数的速度。 */
+    static class BadStep extends Block {
+        BadStep(Properties p) {
+            super(p);
+        }
+
+        @Override
+        public void stepOn(Level level, BlockPos pos, BlockState onState, Entity entity) {
+            say("bad step");
+            entity.setDeltaMovement(Double.NaN, 0.0, Double.POSITIVE_INFINITY);
         }
     }
 
@@ -446,6 +488,19 @@ public class HooksMod {
         public ItemStack finishUsingItem(ItemStack itemStack, Level level, LivingEntity entity) {
             say("finish");
             return itemStack;
+        }
+    }
+
+    /** 食物，自己写的 use 直接开始用。 */
+    static class Snack extends Item {
+        Snack(Properties p) {
+            super(p);
+        }
+
+        @Override
+        public InteractionResult use(Level level, Player player, InteractionHand hand) {
+            player.startUsingItem(hand);
+            return InteractionResult.CONSUME;
         }
     }
 

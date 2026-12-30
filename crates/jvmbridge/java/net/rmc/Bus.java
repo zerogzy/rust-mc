@@ -257,8 +257,8 @@ public final class Bus implements IEventBus {
         }
         // 上一次触发已经提前做到最后一档的：引擎接着叫后面的档时不再做；又从那一档或更前面叫起，就是新的一次触发
         Map<String, EventPriority> ahead = AHEAD.get();
-        String key = mod + " " + event.getClass().getName();
-        EventPriority from = ahead.get(key);
+        String key = ahead.isEmpty() ? null : mod + " " + event.getClass().getName();
+        EventPriority from = key == null ? null : ahead.get(key);
         if (from != null) {
             if (priority.compareTo(from) > 0) {
                 return;
@@ -276,7 +276,7 @@ public final class Bus implements IEventBus {
             }
         }
         if (!canceled(event)) {
-            ahead.put(key, priority);
+            ahead.put(mod + " " + event.getClass().getName(), priority);
         }
     }
 

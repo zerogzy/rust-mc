@@ -225,12 +225,15 @@ public abstract class Player extends LivingEntity implements ContainerUser {
         return this.live();
     }
 
-    /** 时长是 0 的不开始（openspec 变更 bridge-hooks，design.md D4）。 */
+    /** 照 NeoForge：时长是负数的不开始，0 的下一刻就用完。吃得下的食物走引擎的吃，用完了才结算得了（bridge-hooks design.md D4）。 */
     @Override
     public void startUsingItem(InteractionHand hand) {
         ItemStack itemStack = this.getItemInHand(hand);
-        int ticks = itemStack.isEmpty() ? 0 : itemStack.getItem().getUseDuration(itemStack, this);
-        if (ticks > 0 && this.live()) {
+        int ticks = itemStack.isEmpty() ? -1 : itemStack.getItem().getUseDuration(itemStack, this);
+        if (ticks < 0 || !this.live()) {
+            return;
+        }
+        if (!itemStack.getItem().rmcIsConsumable() || Native.superUseItem() != 2) {
             Native.startUsing(ticks);
         }
     }

@@ -461,6 +461,19 @@ fn step_on_every_tick() {
     assert_eq!(said(&log.lines()), ["step 0 63 0"; 10], "每刻一次，都是脚下那一格");
 }
 
+/// compat-bridge-hooks / 踩上去和摔上去（不是有限数的速度不理，照原版 `Entity.setDeltaMovement`）
+#[test]
+fn step_on_ignores_non_finite_motion() {
+    let (s, _g) = shared(MOD);
+    let mut g = game(s);
+    g.world.set(UNDER, state(s, &own("bad_step")));
+    let log = Capture::start();
+    stand(&mut g, 5);
+    assert!(said(&log.lines()).contains(&"bad step".to_string()), "前提：踩到了");
+    assert!(g.player.pos.is_finite() && g.player.delta.is_finite(), "位置 {}，速度 {}", g.player.pos, g.player.delta);
+    assert!(g.player.on_ground, "应还站着");
+}
+
 /// compat-bridge-hooks / 踩上去和摔上去 / 摔上去
 #[test]
 fn fall_on_once_with_distance() {
@@ -686,10 +699,18 @@ fn finish_when_time_is_used_up() {
     assert_eq!(said(&log.lines()), want, "用满了调 finishUsingItem 一次，不调 releaseUsing");
     assert_eq!(g.held, Some(item), "finishUsingItem 原样返回，手里还是它");
 
-    // 需求正文：时长是 0 的不开始
+    // 需求正文：时长是 0 的下一刻就用完，不调 onUseTick（照 NeoForge）
     g.held = Some(stack(s, &own("no_ticks"), 1));
     let u = use_air(&mut g).expect("重写了 use，应带行为");
-    assert_eq!(u.hold, None, "时长是 0，不该开始");
+    let log = Capture::start();
+    hold(&mut g, u.hold.expect("时长是 0 也应开始"), u32::MAX);
+    assert_eq!(said(&log.lines()), ["finish"], "应只调 finishUsingItem");
+
+    // 需求正文：吃得下的食物照引擎的吃法
+    g.player.vitals.food = 0;
+    g.held = Some(stack(s, &own("snack"), 1));
+    let u = use_air(&mut g).expect("重写了 use，应带行为");
+    assert!(u.eat && u.hold.is_none(), "食物应走引擎的吃，吃完才加饥饿值：{u:?}");
 }
 
 // ---------------- 按物品算的名字 ----------------

@@ -367,6 +367,32 @@ fn super_mob_interact_feeds() {
     assert_eq!(lines, ["super true"], "喂了的，super 的结果应算用掉");
 }
 
+/// compat-bridge-hooks / 右键生物（需求正文：喂食只在调 `super` 时做）
+#[test]
+fn refusing_mob_is_not_fed() {
+    let (s, _g) = shared(MOD);
+    let (mut t, id) = table_with(s, "refuser");
+    let two = Some(stack("minecraft:wheat", 2));
+    interact(&mut t, id, two);
+    assert_eq!(t.g.mobs.get(id).unwrap().love, 0, "没调 super，引擎不该自己喂");
+    assert_eq!(*t.g.inv.hand(false), two, "小麦不该少");
+}
+
+/// compat-bridge-hooks / 右键生物（调了 `super` 以后出错：已经喂过的照样算用掉，不喂第二遍）
+#[test]
+fn an_error_after_super_feeds_once() {
+    let (s, _g) = shared(MOD);
+    let mut t = Table::new(s);
+    let id = t.g.mobs.spawn(kind(s, "late_thrower"), AT, true, false);
+    t.ticks(1);
+    let age = t.g.mobs.get(id).unwrap().age;
+    assert!(age < 0, "前提：是小的");
+    interact(&mut t, id, Some(stack("minecraft:wheat", 2)));
+    assert_eq!(*t.g.inv.hand(false), Some(stack("minecraft:wheat", 1)), "应用掉一个");
+    // 喂一次长大剩下时间的一成（`ageUp`）
+    assert_eq!(t.g.mobs.get(id).unwrap().age, age + (-age / 200).max(1) * 20, "应只长大一次");
+}
+
 /// compat-bridge-hooks / 右键生物（需求正文：拴绳用上了的不调）
 #[test]
 fn lead_comes_before_mob_interact() {

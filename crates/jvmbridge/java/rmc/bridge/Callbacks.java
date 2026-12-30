@@ -288,7 +288,10 @@ final class Callbacks {
     static void itemUseTick(int item, int count, int damage, int comps, int remaining, float yaw, float pitch) {
         Player player = player(yaw, pitch);
         ItemStack held = ItemStack.rmcHeld(new int[] {item, count, damage, comps}, -1);
-        held.getItem().onUseTick(Sides.level(), player, held, remaining);
+        // 时长是 0 的，引擎当 1 刻数，原版不调
+        if (held.getItem().getUseDuration(held, player) > 0) {
+            held.getItem().onUseTick(Sides.level(), player, held, remaining);
+        }
     }
 
     /** 松手或者用满了，used 是用了几刻（openspec 变更 bridge-hooks，design.md D4）。 */

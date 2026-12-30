@@ -398,7 +398,7 @@ impl BlockBehaviour for JavaBlock {
         }
         let (yaw, pitch) = people::facing();
         let args = [JValue::Int(state as i32), JValue::Int(item as i32), JValue::Bool(sneaking as u8), JValue::Float(yaw), JValue::Float(pitch)];
-        self.ok(CAN_BE_REPLACED, "canBeReplaced", call(Call::CanBeReplaced, None, &args)).is_some_and(|v| v != 0)
+        self.ok(CAN_BE_REPLACED, "canBeReplaced", call(Call::CanBeReplaced, Frame::Blank, &args)).is_some_and(|v| v != 0)
     }
 
     fn player_will_destroy(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, creative: bool) {
