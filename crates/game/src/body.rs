@@ -235,6 +235,8 @@ impl Game {
         }
         self.sleep = Some((head, 0));
         self.beds.push((head, true));
+        // 躺下以前挨的打、上一次睡觉留下的"该到早上了"都不算
+        (self.player.vitals.roused, self.morning) = (false, false);
         self.sleep_timer = 0;
         self.player.flying = false;
         self.player.sprinting = false;

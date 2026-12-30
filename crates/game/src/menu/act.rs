@@ -154,6 +154,10 @@ impl Game {
     pub fn open_toolbox(&mut self, slot: Option<usize>, w: &mut impl EditWorld) -> bool {
         let held = slot.map_or(self.inv.offhand, |i| self.inv.items[i]);
         let (Some(s), Some(id)) = (held, world::id_of("toolbox_block")) else { return false };
+        // 先关掉开着的：开着的也是手上的工具箱时，关掉会拆那个临时的方块实体
+        if self.menu.id != 0 {
+            self.close_container(w);
+        }
         let items = toolbox::contents(&self.lv.packs, &s);
         let at = toolbox::hand(self.id);
         self.lv.entities.insert(at, BlockEntity { items, title: s.title, ..Default::default() });

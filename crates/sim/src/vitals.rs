@@ -645,8 +645,6 @@ impl Player {
         if self.vitals.has(Effect::FireResistance) && cause.is_fire() {
             return false;
         }
-        // 免疫的都过了：不管后面挡没挡住、是不是还在无敌时间里，睡着的都醒
-        self.vitals.roused = true;
         // 扩展说躲着：不穿甲的伤害躲得掉
         let bypass = cause.bypasses_armor();
         if !bypass && self.ask_ext(false, |e| e.dodging()) {
@@ -655,6 +653,8 @@ impl Player {
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
+        // 免疫、模组取消的都过了：睡着的醒，还在无敌时间里的也算（NeoForge 在 `onEntityIncomingDamage` 之后才 `stopSleeping`）
+        v.roused = true;
         let full = v.cooldown <= 10 || cause.bypasses_cooldown();
         let mut left = if full {
             v.cooldown = ticks;
