@@ -21,7 +21,7 @@
 
 ### Requirement: 盾牌物品
 
-装着 `vanilla_extra` 时 SHALL 有 `minecraft:shield`：耐久 336，只叠 1 个，配方和修理材料照官方 jar。带 `base_color` 的 SHALL 按底色叫名字，提示框列出图案。按右键 SHALL 不会把它换到副手的格子里；在物品栏里 Shift 点它 SHALL 放到空着的副手，换到副手时 SHALL 响 `item.armor.equip_generic`。对着盔甲架按右键 SHALL 不举。创造模式的战斗用品页里 SHALL 排在武器和盔甲之间。
+装着 `vanilla_extra` 时 SHALL 有 `minecraft:shield`：耐久 336，只叠 1 个，配方和修理材料照官方 jar。带 `base_color` 的 SHALL 按底色叫名字，提示框列出图案。按右键 SHALL 不会把它换到副手的格子里；在物品栏里 Shift 点它 SHALL 放到空着的副手，换到副手时 SHALL 响 `item.armor.equip_generic`。对着盔甲架按右键 SHALL 不举；对着别的玩家、对右键没反应的生物按，SHALL 和对着空处一样举，自己这边不等服务端。创造模式的战斗用品页里 SHALL 排在武器和盔甲之间。
 
 #### Scenario: 合成和修理
 
@@ -32,6 +32,11 @@
 
 - **WHEN** 一面盾牌带 `base_color: red`，另一面没有
 - **THEN** 名字的键分别是 `item.minecraft.shield.red` 和 `item.minecraft.shield`
+
+#### Scenario: 对着人和生物举
+
+- **WHEN** 联机时手里拿着盾牌，准星分别对着另一个玩家、一只僵尸，按住右键
+- **THEN** 自己这边当场举起来，手不挥；服务端收到以后也举着
 
 ### Requirement: 给盾牌装饰
 
