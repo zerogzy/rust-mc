@@ -72,8 +72,8 @@ impl Edits<'_> {
         }
         let outs = self.assembler_craft(m);
         for (p, results) in &outs {
-            for (i, &r) in results.iter().enumerate() {
-                self.assembler_output(m, id, r, *p, i == 0);
+            for (i, r) in results.iter().enumerate() {
+                self.assembler_output(m, id, r.clone(), *p, i == 0);
             }
         }
         for i in 0..PATTERNS {

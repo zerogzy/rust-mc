@@ -584,12 +584,13 @@ pub static ARC: LazyLock<Vec<Arc>> = LazyLock::new(|| {
                 .collect();
             // buildOutputList：显示用的
             let mut out = Vec::new();
-            for &(ingot, a, nug) in &recycle {
+            for (ingot, a, nug) in &recycle {
+                let a = *a;
                 if a >= 1.0 {
-                    out.push(Stack { count: a as u8, ..ingot });
+                    out.push(Stack { count: a as u8, ..ingot.clone() });
                 }
-                if let Some(n) = nug.filter(|_| a % 1.0 > 0.11) {
-                    out.push(Stack { count: (9.0 * (a % 1.0)) as u8, ..n });
+                if let Some(n) = nug.as_ref().filter(|_| a % 1.0 > 0.11) {
+                    out.push(Stack { count: (9.0 * (a % 1.0)) as u8, ..n.clone() });
                 }
             }
             let rec = MRec { inputs: vec![Ing { items: vec![id], count: 1 }], out, time: 100, energy: 51200, ..Default::default() };
@@ -651,16 +652,16 @@ pub fn arc_output(r: usize, seed: u64, input: Option<&Stack>) -> Vec<Stack> {
             if max == 0 { 1.0 } else { (max - s.damage.min(max)) as f32 / max as f32 }
         }) as f64;
         let mut outs = Vec::new();
-        for &(ingot, n, nug) in &a.recycle {
+        for (ingot, n, nug) in &a.recycle {
             let x = m * n;
             if x >= 1.0 {
-                outs.push(Stack { count: x as u8, ..ingot });
+                outs.push(Stack { count: x as u8, ..ingot.clone() });
             }
             let k = ((x - x.trunc()) * 9.0) as u8;
             if k > 0
                 && let Some(g) = nug
             {
-                outs.push(Stack { count: k, ..g });
+                outs.push(Stack { count: k, ..g.clone() });
             }
         }
         return outs;
@@ -676,14 +677,14 @@ pub fn arc_output(r: usize, seed: u64, input: Option<&Stack>) -> Vec<Stack> {
         ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
     };
     let mut out = r.out.clone();
-    for &(s, c) in &r.chance {
-        if c < next() {
+    for (s, c) in &r.chance {
+        if *c < next() {
             continue;
         }
-        if let Some(e) = out.iter_mut().find(|e| e.same(&s)) {
+        if let Some(e) = out.iter_mut().find(|e| e.same(s)) {
             e.count = e.count.saturating_add(s.count);
         } else {
-            out.push(s);
+            out.push(s.clone());
         }
     }
     out

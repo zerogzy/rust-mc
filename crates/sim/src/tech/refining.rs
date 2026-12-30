@@ -332,9 +332,9 @@ impl Edits<'_> {
         t.procs.clear();
         // processFinish：副产物、产物液体、扣原料
         let mut items = Vec::new();
-        for &(s, c) in &rec.by {
-            if self.lv.float() <= c {
-                items.push(s);
+        for (s, c) in &rec.by {
+            if self.lv.float() <= *c {
+                items.push(s.clone());
             }
         }
         let t = self.tech(m);

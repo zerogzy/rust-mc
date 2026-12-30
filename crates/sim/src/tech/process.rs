@@ -278,9 +278,9 @@ impl Edits<'_> {
             let input = p.slots.first().and_then(|&s| self.lv.entities.get(&m)?.items.get(s as usize).copied().flatten());
             outs = super::recipe::arc_output(p.r as usize, p.seed, input.as_ref());
         } else {
-            for &(s, c) in &r.chance {
-                if self.lv.float() < c {
-                    outs.push(s);
+            for (s, c) in &r.chance {
+                if self.lv.float() < *c {
+                    outs.push(s.clone());
                 }
             }
         }

@@ -1353,9 +1353,9 @@ impl Edits<'_> {
             }
             return true;
         }
-        let Some(&first) = items.first() else { return false };
-        let left = self.mb_collide_item(p, first, body);
-        items[0].count = left.map_or(0, |x| x.count);
+        let Some(first) = items.first().cloned() else { return false };
+        let left = self.mb_collide_item(p, first.clone(), body);
+        items[0].count = left.as_ref().map_or(0, |x| x.count);
         left.is_none_or(|x| x.count != first.count)
     }
 
