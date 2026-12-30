@@ -7,7 +7,7 @@
 NeoForge 没有对应的登记：官方结构集在那里一直开着，模组只加自己的 json。底层不做原版内容，所以开关是我们自己的：
 
 - `Registrar::enable_structure_sets(&[&str])`，名字写全（`minecraft:villages`）。写得不像 id 由 `build` 报错；几个模组点同一个只算一次。
-- 存在 `world::generator::Registry`，经 `GeneratorContext::structure_sets` 交给生成器。
+- 存在 `world::generator::Registry`。`GeneratorFactory` 多一个参数 `&Registry`，生成器从那里取。不放进 `GeneratorContext`：那样每个造它的地方（二十几处）都要填，漏填就悄悄没有村庄。
 - `structures::load`：结构集"不是来自官方 jar，或者点了名"就启用。没有带结构集的包、但点了名，也要读官方 jar。点了名而数据里没有的写一条警告，世界照样开。
 - 缓存的键加上点名的清单。
 

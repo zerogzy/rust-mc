@@ -4,7 +4,7 @@
 
 ## 1. 接口和测试
 
-- [ ] 1.1 写出签名：`Registrar::enable_structure_sets`、`GeneratorContext::structure_sets`、`Baked`/`Placed` 的 `entities`、装饰的钩子。验证：`cargo check` 通过，行为不变。
+- [ ] 1.1 写出签名：`Registrar::enable_structure_sets`、`GeneratorFactory` 的第二个参数、`Baked`/`Placed` 的 `entities`、装饰的钩子。验证：`cargo check` 通过，行为不变。
 - [ ] 1.2 从原版导出村庄区块的方块和 `LootTableSeed`。验证：同一个种子导两次相同，文件头写明版本和做法。
 - [ ] 1.3 派子代理照两份规格写场景测试。验证：在没有实现的提交上跑 CI，新测试失败。
 
