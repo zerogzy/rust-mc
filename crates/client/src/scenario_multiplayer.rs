@@ -15,7 +15,7 @@ use net::{Bytes, FilePins, Identity, Net, NetConfig, PinStore, QuicBind, ServerA
 use protocol::game::login::ClientboundLogin;
 use protocol::status::{StatusPlayers, StatusVersion};
 use protocol::{
-    ClientEvent, ClientOptions, Component, GAME_VERSION, GameProfile, HANDSHAKE_VERSION, PROTOCOL_VERSION, Protocols,
+    ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, PROTOCOL_MAJOR, PROTOCOL_MINOR, Protocols,
     ServerConnectionListener, ServerHooks, ServerOptions, ServerStatus,
 };
 use server::{DedicatedServer, Tuning, WorldSetup};
@@ -327,7 +327,7 @@ fn sample_status() -> ServerStatus {
     ServerStatus {
         description: Component::literal("你好"),
         players: Some(StatusPlayers { max: 20, online: 0, sample: Vec::new() }),
-        version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+        version: StatusVersion::current(),
         favicon: None,
         enforces_secure_chat: false,
     }
@@ -409,16 +409,18 @@ fn incompatible_at_the_handshake() {
     }
 }
 
-/// 能力 multiplayer-screens / 需求「服务器状态」 / 场景「版本不同」：查到了状态，里面的协议版本不同
+/// 能力 multiplayer-screens / 需求「服务器状态」 / 场景「版本不同」：查到了状态，里面的协议版本不同，大版本和小版本各算
 #[test]
 fn incompatible_by_the_status() {
-    let version = StatusVersion { name: "27.0".into(), protocol: PROTOCOL_VERSION + 1 };
-    let mut server = StatusServer::new(ServerStatus { version, ..sample_status() });
-    let pinger = Pinger::new(NET.clone(), protocols());
-    pinger.ping(0, &server.address());
-    let got = collect(&pinger, 1, || server.tick());
-    let Pinged::Incompatible { version, .. } = &got[&0] else { panic!("应当是不兼容：{:?}", got[&0]) };
-    assert_eq!(version, "27.0");
+    for (major, minor) in [(PROTOCOL_MAJOR, PROTOCOL_MINOR + 1), (PROTOCOL_MAJOR + 1, PROTOCOL_MINOR)] {
+        let version = StatusVersion { name: "27.0".into(), major, minor };
+        let mut server = StatusServer::new(ServerStatus { version, ..sample_status() });
+        let pinger = Pinger::new(NET.clone(), protocols());
+        pinger.ping(0, &server.address());
+        let got = collect(&pinger, 1, || server.tick());
+        let Pinged::Incompatible { version, .. } = &got[&0] else { panic!("{major}.{minor} 应当是不兼容：{:?}", got[&0]) };
+        assert_eq!(version, &format!("27.0/{major}.{minor}"));
+    }
 }
 
 /// 能力 multiplayer-screens / 需求「服务器状态」：不卡住画面，最多 5 个同时进行
