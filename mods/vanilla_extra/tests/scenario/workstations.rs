@@ -497,7 +497,7 @@ fn comparator_reads_nothing_from_an_empty_lectern() {
 // vanilla-extra-workstations / 没有界面的工作方块 / 右键
 #[test]
 fn right_click_without_a_screen() {
-    for (name, places) in [("cartography_table", false), ("smithing_table", false), ("loom", false), ("grindstone", false), ("brewing_stand", false), ("fletching_table", true)] {
+    for (name, places) in [("smithing_table", false), ("loom", false), ("grindstone", false), ("brewing_stand", false), ("fletching_table", true)] {
         let (mut g, _rules) = game();
         let s = state(name, &[]);
         g.world.set(AT, s);
