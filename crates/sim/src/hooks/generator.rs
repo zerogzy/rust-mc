@@ -28,6 +28,18 @@ impl Registrar<'_> {
         }
     }
 
+    /// 在 `minecraft:normal` 的世界里启用官方 jar 里的结构集，名字写全（`minecraft:villages`）。
+    /// 引擎自己一个官方的都不启用；NeoForge 里它们一直开着，没有对应的登记（openspec 变更 vanilla-extra-villages，design.md D1）。
+    /// 名字不合法由 `build` 报错；官方 jar 里没有的，建世界时写一条警告。
+    pub fn enable_structure_sets(&mut self, ids: &[&str]) {
+        for id in ids {
+            match Identifier::parse(id) {
+                Ok(id) => self.generators.enable_structure_set(id),
+                Err(e) => self.errors.push(format!("模组 {}：结构集的名字 {id} 不对：{e}", self.mod_id)),
+            }
+        }
+    }
+
     /// 给生成器类型登记别名（NeoForge `DeferredRegister.addAlias`）：以前叫 `from` 的现在叫 `to`，老世界照样打得开。
     /// 同一个 `from` 指向两个名字、绕成圈由 `build` 报错。
     pub fn chunk_generator_alias(&mut self, from: Identifier, to: Identifier) {
