@@ -503,13 +503,14 @@ fn switching_potions_starts_over() {
         assert!(all.len() == 2 && all.contains(&first) && all.contains(&second), "两瓶都还在：{all:?}");
         assert!(g.player.vitals.effects.is_empty(), "身上没有效果");
     }
-    // 同一格里换成了另一种药水：只有组件认得出来
+    // 同一格里换成了另一种药水：只比物品种类，接着喝，到时候喝下的是手里现在这瓶（`updatingUsingItem` 的 isSameItem）
     let (mut g, mut w) = holding(GameMode::Survival, first);
     g.act(Action::UseItem, &mut w);
     ticks(&mut g, &mut w, 20);
     g.inv.items[0] = Some(filled("potion", "strong_healing"));
-    ticks(&mut g, &mut w, 1);
-    assert!(g.hands_on.eating.is_none(), "停了");
+    ticks(&mut g, &mut w, 13);
+    assert_eq!(hand(&g).name(), "glass_bottle", "没有从头喝");
+    assert!(g.player.vitals.effects.is_empty(), "没有喝到原来那瓶");
     // 换到同一格不算换（`getSelectedSlot() != slot`）
     let (mut g, mut w) = holding(GameMode::Survival, first);
     g.act(Action::UseItem, &mut w);
@@ -517,6 +518,19 @@ fn switching_potions_starts_over() {
     g.act(Action::SetCarriedItem { slot: 0 }, &mut w);
     ticks(&mut g, &mut w, 13);
     assert_on_me(&g, "speed", 3600, 0);
+}
+
+// 审查意见：望远镜也是「正在用的」，两只手各一个时换手也放下
+#[test]
+fn swapping_hands_lowers_the_spyglass() {
+    let glass = Stack::new(item("spyglass"), 1);
+    let (mut g, mut w) = holding(GameMode::Survival, glass);
+    g.inv.offhand = Some(glass);
+    g.act(Action::UseItem, &mut w);
+    ticks(&mut g, &mut w, 3);
+    assert!(g.hands_on.scoping.is_some(), "前提：正在看");
+    g.act(Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO }, &mut w);
+    assert!(g.hands_on.scoping.is_none());
 }
 
 // 补充：副手里的也能喝，瓶子留在副手

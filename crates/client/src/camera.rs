@@ -86,7 +86,7 @@ pub struct Controller {
     /// 攻击键、使用键这一下被模组取消了，还按着。
     mod_held: [bool; 2],
     /// 联机时自己的手。
-    predictor: crate::predict::blocks::Predictor,
+    pub(crate) predictor: crate::predict::blocks::Predictor,
     /// 旁观附身，见 `spectate.rs`。
     pub(crate) watch: Option<crate::spectate::Watch>,
 }
@@ -190,9 +190,7 @@ impl Controller {
     }
 
     fn send_actions(&mut self) {
-        let Game { hands_on, player, .. } = &mut self.game;
-        self.predictor.sending(hands_on.outbox.as_deref().unwrap_or_default(), player);
-        send_actions(&mut self.game, &mut self.replica, &self.local);
+        send_actions(&mut self.game, &mut self.replica, &self.local, &mut self.predictor);
     }
 
     /// 联机时每帧收完包：动作发出去，背包和开着的容器写进影子。返回服务器让开、关的界面。
@@ -507,7 +505,7 @@ impl Controller {
         let eye = p.pos_at(self.pt as f64) + DVec3::Y * p.eye_height_at(self.pt) as f64;
         let seen_tick = self.replica.entities.shown(self.pt);
         let first_person = self.camera_type == CameraType::FirstPerson;
-        let mut level = crate::modmodels::Frame { game: &mut self.game, w, local: &mut self.local, replica: &mut self.replica, interact: &mut self.interact, no_sprint: &mut self.no_sprint };
+        let mut level = crate::modmodels::Frame { game: &mut self.game, w, local: &mut self.local, replica: &mut self.replica, interact: &mut self.interact, predictor: &mut self.predictor, no_sprint: &mut self.no_sprint };
         bus.fire::<ClientFrameEvent>(&mut ClientFrame { dt, partial_tick: self.pt, first_person, keys: self.keys, held: self.mod_held, eye, seen_tick, ticks, level: &mut level });
     }
 
@@ -1101,8 +1099,9 @@ impl<W: crate::interact::EditWorld> ::game::Host<W> for Local<'_> {
 
 /// 把攒着的动作发给服务器：背包、容器、换快捷栏、丢东西。挖、放、打在 [`Controller::predict`] 里发了；
 /// 老界面的走 `rmc:ui_act`；还没有包的丢掉。模组当场要发消息时先发这些，按发出的先后到。
-pub fn send_actions(game: &mut Game, replica: &mut crate::replica::Replica, local: &crate::replica::Local) {
+pub fn send_actions(game: &mut Game, replica: &mut crate::replica::Replica, local: &crate::replica::Local, predictor: &mut crate::predict::blocks::Predictor) {
     let Some(out) = &mut game.hands_on.outbox else { return };
+    predictor.sending(out, &mut game.player);
     let inventory = &mut replica.inventory;
     for a in std::mem::take(out) {
         // 服务器已经关掉的不再回它，不然会关掉刚打开的下一个
