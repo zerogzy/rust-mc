@@ -1831,7 +1831,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
                         g.push(c);
                     }
                     let amt = format!("{}{g}.{fp}", if neg { "-" } else { "" });
-                    lines.push((gui.fill("desc.immersivepetroleum.info.survey_result.amount", &[&amt, &percentage.to_string()]).replace("%%", "%"), DARK));
+                    lines.push((gui.fill("desc.immersivepetroleum.info.survey_result.amount", &[&amt, &percentage.to_string()]), DARK));
                     lines.push((gui.fill("desc.immersivepetroleum.info.survey_result.expected", &[&expected.to_string()]), DARK));
                     (*x, *z)
                 }

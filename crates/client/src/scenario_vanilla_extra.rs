@@ -717,6 +717,23 @@ fn saved_potions_come_back_the_same() {
     });
 }
 
+// 审查意见：短写法收下以后统一成长的，收得下、发不出去的药水不收
+#[test]
+fn potions_too_long_to_send_are_refused() {
+    installed(here!("potions_too_long_to_send_are_refused"), || {
+        let packet = |n: usize| {
+            let mut p = server::stack::plain(&filled("potion", "water"));
+            let mut o = protocol::FriendlyByteBuf::new();
+            o.write_utf_max(&format!("{{\"minecraft:potion_contents\":{{custom_effects:[{}]}}}}", vec!["{id:luck}"; n].join(",")), 1 << 18).expect("写得下");
+            p.components[0].1 = o.into_vec().into();
+            server::stack::read(&p)
+        };
+        let small = packet(10).expect("短的照收").stack.expect("是一个药水");
+        assert_eq!(modapi::PotionContents::of(&small).map(|c| c.custom_effects.len()), Some(10));
+        assert!(packet(20_000).is_err(), "写成长的有几十万个字");
+    });
+}
+
 // vanilla-extra-potions / 药水随存档和联机 / 联机（手里的；需求正文：地上的、颜色一样）
 #[test]
 fn others_see_the_same_potion() {
@@ -761,4 +778,16 @@ impl sim::Blocks for Beds {
     fn column_loaded(&self, _: i32, _: i32) -> bool {
         true
     }
+}
+
+// vanilla-extra-potions / 药水和物品 / 提示文字（语言文件里的 %% 是一个 %）
+#[test]
+fn jar_potion_tooltip_reads_like_vanilla() {
+    installed(here!("jar_potion_tooltip_reads_like_vanilla"), || {
+        let jar = assets::Jar::open(&crate::paths::jar().expect("要本机的原版 jar")).expect("打得开");
+        let gui = crate::gui::Gui::new(Some(jar), None, "en_us");
+        let text = |potion: &str| crate::gui::screen::stack_lines(&gui, &filled("potion", potion)).into_iter().map(|l| l.0).collect::<Vec<_>>();
+        assert_eq!(text("swiftness"), ["Potion of Swiftness", "Speed (03:00)", "", "When Applied:", "+20% Speed"]);
+        assert_eq!(text("turtle_master"), ["Potion of the Turtle Master", "Slowness IV (00:20)", "Resistance III (00:20)", "", "When Applied:", "-60% Speed"]);
+    });
 }
