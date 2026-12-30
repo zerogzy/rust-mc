@@ -90,7 +90,7 @@ mod tests {
         let (mut g, mut inv, mut p) = (Gear::default(), Inventory::default(), sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival));
         let mut heard = |inv: &Inventory, n: u32| {
             p.sounds.clear();
-            (0..n).for_each(|_| drop(g.tick(&mut p, inv)));
+            (0..n).for_each(|_| drop(g.tick(&mut p, inv, &Default::default())));
             p.sounds.iter().map(|s| s.0.clone()).collect::<Vec<_>>()
         };
         inv.offhand = Some(held);
