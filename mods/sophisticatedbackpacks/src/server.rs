@@ -1,4 +1,4 @@
-//! 权威一侧：每刻的活、打开背包、收客户端的请求。背包都在世界附件 [`Store`] 里，改它的地方全走 [`Cmd::edit`]。
+//! 权威一侧：每刻的活、打开背包、收客户端的请求。背包都在服务器上的附件 [`Store`] 里，改它的地方全走 [`Cmd::edit`]。
 
 use crate::menu::{Fx, PackMenu, prepare};
 use crate::net::{self, Ask, Tell, View};
@@ -68,7 +68,7 @@ impl Host {
     }
 
     pub fn store_of(&self, cx: &mut EditCx) -> Store {
-        cx.level().level_data(self.store).clone()
+        cx.level().server_data(self.store).clone()
     }
 
     /// 变了的样子发给所有人。
@@ -274,7 +274,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
             let s = s.lock();
             s.open.is_some() || !s.worn.is_empty()
         });
-        if mine.is_some() && (busy || ev.tick % IDLE == 0) && ctx.has_data(Holder::Level, h.store) {
+        if mine.is_some() && (busy || ev.tick % IDLE == 0) && ctx.has_data(Holder::Server, h.store) {
             let (h, now) = (h.clone(), ev.tick);
             ctx.cmd(Cmd::edit(move |cx| h.tick(now, cx)));
         }
@@ -284,7 +284,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
     let h = host.clone();
     r.on::<NearbyItems>(Prio::Normal, move |ev, ctx| {
         let Some(s) = ev.actor.player.attachments.get(h.session).filter(|s| !s.lock().worn.is_empty() && !ev.items.is_empty()) else { return };
-        let (store, worn) = (ctx.data(Holder::Level, h.store), s.lock().worn.clone());
+        let (store, worn) = (ctx.data(Holder::Server, h.store), s.lock().worn.clone());
         let mut cmds = Vec::new();
         work::magnets(&worn, ev.actor.player.pos, &mut store.lock(), &mut ev.items, &mut || ctx.random(), &mut cmds);
         cmds.into_iter().for_each(|c| ctx.cmd(c));
@@ -295,7 +295,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
             return;
         }
         let Some(s) = ev.actor.player.attachments.get(h.session).filter(|s| !s.lock().worn.is_empty()) else { return };
-        let store = ctx.data(Holder::Level, h.store);
+        let store = ctx.data(Holder::Server, h.store);
         let left = work::pickup(&s.lock().worn, &mut store.lock(), ev.stack);
         ev.stack.count = left;
     });

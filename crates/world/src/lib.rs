@@ -10,6 +10,7 @@ pub mod blocks;
 pub mod chunks;
 pub mod branch;
 pub mod climate;
+pub mod dimension;
 pub mod extra;
 pub mod fast;
 pub mod flat;
