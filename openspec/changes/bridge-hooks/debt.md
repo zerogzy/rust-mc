@@ -56,3 +56,9 @@
 - `DamageSources` 里引擎没有的种类（挤压、凋零、龙息、脱水、`/kill`）按 `generic` 扣血；`enderPearl()` 没有接。
 - `shouldRedstoneWireConnectTo`：引擎只看是不是信号源，重写了的在日志里说一声。
 - `setShouldCauseSideEffects`：引擎关不掉受伤的声音和击退。
+- 区块第一次生成时放的一群，`finalizeSpawn` 的原因是 `NATURAL`，原版是 `CHUNK_GENERATION`：引擎的 `Why` 没有这一种。
+- `mobInteract` 没调 `super`、用掉了手里的东西又返回 `PASS`：用掉的那一下不算。
+- `entityInside` 里把实体打死以后，这一刻剩下的格子还接着调，原版停下。
+- `LivingDamageEvent.Post`：伤害改成 0、全被吸收的不触发；`getInflictedDamage()` 是掉的血，原版还没减吸收。`LivingIncomingDamageEvent.setAmount(0)` 对生物等于取消。玩家死的那一下 `Post` 在 `LivingDeathEvent` 前面。引擎原来就这样。
+- 生物在无敌时间里挨更重的一下，引擎不补差额；环境伤害里能无视抗性、无敌时间的种类也没有区分。引擎原来就这样。
+- 空着的副手不对生物调 `mobInteract`。
