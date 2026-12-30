@@ -42,8 +42,9 @@
 ## D7 画法
 
 - 物品模型用旗帜那次加的 `register_special_model` 和叠层贴图。有底色或图案时底图是 `entity/shield/shield_base`，否则 `shield_base_nopattern`。
-- 模组接口要补：物品按"正在用"换一套摆法（`items/shield.json` 的 `using_item` 条件）。先看引擎读物品模型条件的地方能不能直接认，能认就不加接口。
-- 手臂：`poseBlockingArm`，玩家和拿着盾牌的生物共用。别人的"正在用"已经同步（弓在用）。
+- 不加模组接口：`ItemModel::look_using`（弓在用）按"正在用"在 `item/shield`、`item/shield_blocking` 两个只有摆法的模型里选，四边形照旧由 `register_special_model` 给，正是 `items/shield.json` 的 `using_item` 条件。
+- 手臂（`poseBlockingArm`）、第一人称不是盾牌的横过来（`case BLOCK`）写在引擎里，照组件认：带了 `blocks_attacks` 的剑也一样，而且手臂要用走路摆动的角度算，模组的姿势钩子在挥手、潜行以后才调，来不及。用着东西的那只手第一人称不挥，游泳时手臂不划水，照原版。
+- 别人的"正在用"已经同步（弓在用）。26.3 没有会举盾的生物，生物不做。
 
 ## D8 合成
 
