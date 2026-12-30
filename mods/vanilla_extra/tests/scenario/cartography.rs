@@ -352,6 +352,24 @@ fn thrown_results_are_already_new() {
     assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [None; 2], "各用掉一个");
 }
 
+// vanilla-extra-cartography / 制图台做什么 / 按着 Ctrl 丢结果
+#[test]
+fn ctrl_drop_throws_until_the_inputs_run_out() {
+    // 不按 Ctrl 的是对照：只丢一份
+    for (ctrl, times, maps, empties) in [(0, 1, 2, Some(stack("map", 1))), (1, 2, 1, None)] {
+        let mut t = Table::new();
+        let id = t.draw(0);
+        t.load(map(id, 3), stack("map", 2));
+        assert!(t.g.drops.list.is_empty(), "前提：地上没有东西");
+        t.click(RESULT, ctrl, Throw);
+        let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack).collect();
+        assert_eq!(fell, vec![map(id, 2); times], "按键 {ctrl}：每份 2 张，同一编号");
+        assert_eq!((t.slot(MAP), t.slot(ADDITIONAL)), (Some(map(id, maps)), empties), "按键 {ctrl}：剩下的原料");
+        assert_eq!((t.g.inv.carried, t.have()), (None, vec![]), "按键 {ctrl}：没有拿到手里");
+        assert_eq!(t.g.lv.maps.len(), 1, "按键 {ctrl}：还是那一张图");
+    }
+}
+
 // vanilla-extra-cartography / 制图台做什么：design.md D2 里从结果格拿走的另外几条路，数字键、副手键、创造模式复制
 #[test]
 fn every_way_of_taking_makes_the_new_map_at_once() {

@@ -1062,8 +1062,13 @@ impl Container {
             return;
         }
         if r == SlotRef::Result {
-            if let Some(o) = self.take_result(inv) {
+            // Ctrl+Q：还出同一种东西就接着丢，到原料用完
+            let first = self.result.map(|o| o.id);
+            while let Some(o) = self.result.filter(|o| Some(o.id) == first).and_then(|_| self.take_result(inv)) {
                 self.fx.push(Fx::Throw(o));
+                if !all {
+                    break;
+                }
             }
             return;
         }

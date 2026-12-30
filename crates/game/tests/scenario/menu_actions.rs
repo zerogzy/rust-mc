@@ -170,6 +170,29 @@ fn 合成() {
     assert_eq!((g.inv.carried, g.inv.craft[0]), (st("oak_planks", 4), None));
 }
 
+// 在工作台的结果格上按丢弃键：不按 Ctrl 丢一份，按着 Ctrl 一直丢到原料不够
+//（26.3 `AbstractContainerMenu.doClick` 的 THROW：`buttonNum` 是 1 时，结果还是同一种就接着拿、接着丢）
+#[test]
+fn 从工作台的结果格丢() {
+    // 木棍要上下两块木板，出 4 根；上面 3 块、下面 2 块，够做两份
+    for (ctrl, fell, left) in [(0, vec![st("stick", 4)], [st("oak_planks", 2), st("oak_planks", 1)]), (1, vec![st("stick", 4); 2], [st("oak_planks", 1), None])] {
+        let (mut g, mut w) = open("crafting_table", Menu::Craft, &[]);
+        for (cell, n) in [(0, 3), (3, 2)] {
+            g.inv.carried = st("oak_planks", n);
+            let i = num(&g, SlotRef::Craft(cell));
+            click(&mut g, &mut w, i, 0, ContainerInput::Pickup);
+        }
+        assert_eq!((g.menu.result, g.inv.carried), (st("stick", 4), None), "前提：原料摆好了，鼠标空着");
+        assert!(g.drops.list.is_empty(), "前提：地上没有东西");
+        let out = num(&g, SlotRef::Result);
+        click(&mut g, &mut w, out, ctrl, ContainerInput::Throw);
+        assert_eq!(g.drops.list.iter().map(|d| Some(d.stack)).collect::<Vec<_>>(), fell, "按键 {ctrl}：丢出去的");
+        assert_eq!([g.inv.craft[0], g.inv.craft[3]], left, "按键 {ctrl}：剩下的原料");
+        assert_eq!(g.menu.result, if ctrl == 0 { st("stick", 4) } else { None }, "按键 {ctrl}：结果格");
+        assert_eq!((g.inv.carried, bag(&g)), (None, vec![]), "按键 {ctrl}：没有进物品栏");
+    }
+}
+
 // game-authority / 容器的点击由动作驱动 / 关界面
 #[test]
 fn 关界面() {
