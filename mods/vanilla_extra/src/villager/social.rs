@@ -258,7 +258,7 @@ fn throw_half_stack(c: &mut GoalCtx, to: EntityRef, pick: impl Fn(&Stack) -> boo
     let Some((i, s, n)) = inventory.0.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s, half(&s)))).find(|(_, s, n)| *n > 0 && pick(s)) else { return };
     inventory.remove(i, n);
     if let Some(s) = s.with(n) {
-        c.throw_item(s, to);
+        c.throw_item_to(s, to);
     }
 }
 

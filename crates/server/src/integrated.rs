@@ -364,7 +364,7 @@ impl World {
     /// 两刻之间：办掉到了的包，改了什么当场发回去；生成好的列、算好的光照也不等下一刻。
     fn between(&mut self) {
         self.arrive();
-        self.level.edit.again();
+        self.level.again();
         let Level { game, edit, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects(game, None, edit);

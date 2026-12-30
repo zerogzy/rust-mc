@@ -410,6 +410,11 @@ impl Game {
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
+            // 像 `Game::mob_tick`：生物要改世界的当场做（扔东西、炸开、死时起作用的效果）
+            let edits = std::mem::take(&mut self.mobs.out.edits);
+            if !edits.is_empty() {
+                self.edit(|e, _| edits.into_iter().for_each(|f| f(e)));
+            }
             // 像 client 的 Camera：打中玩家的在这里结算
             let [hit_effects, shot_effects] = [std::mem::take(&mut self.mobs.out.hit_effects), std::mem::take(&mut self.mobs.out.shot_effects)];
             let mut hit_sounds = std::mem::take(&mut self.mobs.out.hit_sounds);

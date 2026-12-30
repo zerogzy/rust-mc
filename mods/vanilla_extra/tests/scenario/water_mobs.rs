@@ -6,7 +6,7 @@ use modapi::{Cmd, DVec3, Effect, EntitySpawnReason as Why, IVec3};
 use modtest::sim;
 use modtest::{Game, RulesDir, block};
 use sim::level::{Event, View};
-use sim::mob::Mob;
+use sim::mob::{Kind, Mob};
 use std::collections::BTreeSet;
 use vanilla_extra::fish::{COMMON_VARIANTS, FishData, PATTERNS, SALMON, pack_variant, unpack_variant};
 use vanilla_extra::squid::SquidData;
@@ -306,13 +306,16 @@ fn pufferfish_poison_mobs_but_not_fish() {
     let cod = swimming(&mut g, "cod");
     g.mob_ticks(60);
     assert_eq!((fish(&g, id).puff, mob(&g, cod).health), (0, 3.0), "鱼吓不着它");
-    let zombie = swimming(&mut g, "zombie");
+    // 牛会中毒（僵尸是亡灵，不会），10 点血，扎一下 2～3 点
+    let at = centre(&g);
+    let cow = g.mobs.spawn(Kind::Cow, at, false, false);
+    let full = mob(&g, cow).health;
     for _ in 0..60 {
         let at = mob(&g, id).pos;
-        g.mobs.get_mut(zombie).unwrap().pos = at;
+        g.mobs.get_mut(cow).unwrap().pos = at;
         g.mob_ticks(1);
-        if mob(&g, zombie).effects.iter().any(|e| e.effect == Effect::Poison) {
-            assert!(mob(&g, zombie).health < 20.0);
+        if mob(&g, cow).effects.iter().any(|e| e.effect == Effect::Poison) {
+            assert!(mob(&g, cow).health < full);
             return;
         }
     }

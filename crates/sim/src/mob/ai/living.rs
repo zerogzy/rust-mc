@@ -233,8 +233,8 @@ impl GoalCtx<'_> {
         self.mobs.sees(&self.w, self.m, to)
     }
 
-    /// `BehaviorUtils.throwItem(body, item, targetPos, (0.3, 0.3, 0.3), 0.3)`：朝那边扔出去。
-    pub fn throw_item(&mut self, stack: Stack, to: DVec3) {
+    /// `BehaviorUtils.throwItem(body, item, targetPos, (0.3, 0.3, 0.3), 0.3)`：朝那边扔出去，落在地上（扔药水那样的用 `throw_item`）。
+    pub fn throw_item_to(&mut self, stack: Stack, to: DVec3) {
         let pos = self.m.pos + DVec3::Y * (self.m.eye_height() - 0.3);
         let vel = (to - self.m.pos).normalize_or_zero() * 0.3;
         self.mobs.out.events.push(Event::Throw { pos, vel, stack });

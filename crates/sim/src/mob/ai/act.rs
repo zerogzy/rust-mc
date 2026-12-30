@@ -110,6 +110,16 @@ impl Mobs {
         taken
     }
 
+    /// 实体类重写的 `hurtServer` 里伤第 `i` 只的是扔出来的药水的那一段；没重写的什么都不做。
+    pub(in crate::mob) fn class_potion_hurt(&mut self, v: &dyn View, i: usize) {
+        let Some(f) = types::get(self.list[i].kind).and_then(|t| t.builder.class.potion_hurt).filter(|_| self.list[i].alive()) else { return };
+        let Some(env) = self.players.first().copied() else { return };
+        let mut m = self.take_shell(i);
+        let view = Dyn(v);
+        f(&mut GoalCtx { mobs: self, w: Land(&view), env: &env, m: &mut m, disabled: Flags::NONE });
+        self.list[i] = m;
+    }
+
     /// 实体类重写的 `hurtServer` 里 `super` 之后的那一段。
     pub(in crate::mob) fn class_after_hurt(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, by: u32) {
         let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.after_hurt) else { return };

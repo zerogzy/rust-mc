@@ -363,6 +363,8 @@ impl Game {
             self.life.respawned(self.player.pos, keep.clone());
         }
         keep.on_death();
+        // 没躺满 20 刻就重生，旧身体也是现在才拿走（`PlayerList.respawn` → `removePlayerImmediately`）
+        self.lv.removed.extend(self.player.leave_body(self.id));
         let spectator = self.player.mode == sim::player::GameMode::Spectator;
         let previous_mode = self.player.previous_mode;
         let attrs = self.player.vitals.attrs.after_death();

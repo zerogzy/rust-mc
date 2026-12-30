@@ -52,7 +52,7 @@ struct Bottle;
 
 impl ItemBehaviour for Bottle {
     fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
-        c.edits().lv.splash(hit.pos, hit.item, Vec::new(), hit.entity);
+        c.edits().lv.splash(hit.pos, 0, Vec::new(), hit.entity);
     }
 }
 
@@ -244,7 +244,7 @@ impl Field {
 
 /// 站在 pos 的 n 号玩家的身子。
 fn body(n: u16, pos: DVec3) -> Body {
-    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true }
+    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true, kind: None }
 }
 
 /// 按编号排好的两个身子（0 号在前）。
@@ -784,16 +784,18 @@ fn throw(who: &[Body], pos: DVec3, vel: DVec3, by: u32) -> (u32, Option<u32>) {
 fn 瓶子只放过扔它的人() {
     setup();
     for (ja, yi) in BOTH {
-        // 甲贴着乙站：瓶子从乙的眼睛出手，头一两刻就到甲身上
+        // 瓶子从乙身后出手，第 1 刻进到乙身子里，第 3 刻到甲身上
         let (a, b) = (body(ja, at(2.0, 0.5)), body(yi, at(0.5, 0.5)));
         let all = bodies(a, b);
-        let eye = at(0.5, 0.5) + DVec3::Y * 1.5;
-        let (t, hit) = throw(&all, eye, DVec3::X * 0.7, b.id);
-        assert!(t <= 4, "前提：还在前 4 刻里，第 {t} 刻");
-        assert_eq!(hit, Some(a.id), "乙是 {yi} 号：乙扔的应越过乙、砸中甲");
+        let behind = at(0.0, 0.5) + DVec3::Y * 1.5;
+        assert!(behind.x < b.bbox.min.x, "前提：从乙的身子外面出发");
+        assert_eq!(throw(&all, behind, DVec3::X * 0.7, b.id), (3, Some(a.id)), "乙是 {yi} 号：乙扔的应越过乙、砸中甲");
         // 不是乙扔的就不放过乙
-        assert_eq!(throw(&all, eye, DVec3::X * 0.7, a.id), (1, Some(b.id)), "甲扔的不放过乙");
-        assert_eq!(throw(&all, eye, DVec3::X * 0.7, 0), (1, Some(b.id)), "不是人扔的谁都不放过");
+        assert_eq!(throw(&all, behind, DVec3::X * 0.7, a.id), (1, Some(b.id)), "甲扔的不放过乙");
+        assert_eq!(throw(&all, behind, DVec3::X * 0.7, 0), (1, Some(b.id)), "不是人扔的谁都不放过");
+        // 从谁的身子里面出发就穿过谁，不管是谁扔的（`AABB.clip` 只认进去的那一面）
+        let inside = at(0.5, 0.5) + DVec3::Y * 1.5;
+        assert_eq!(throw(&all, inside, DVec3::X * 0.7, 0), (2, Some(a.id)), "从乙身子里出发的穿过乙、砸中甲");
     }
 }
 
@@ -802,10 +804,13 @@ fn 瓶子只放过扔它的人() {
 fn 瓶子前四刻放过扔它的人() {
     setup();
     for (ja, yi) in BOTH {
-        let (a, b) = (body(ja, at(8.5, 0.5)), body(yi, at(0.5, 0.5)));
-        // 原地松手：前几刻一直在乙的身子里往下掉（5 刻掉不到 1 格）
-        let (t, hit) = throw(&bodies(a, b), at(0.5, 0.5) + DVec3::Y * 1.6, DVec3::ZERO, b.id);
-        assert_eq!(hit, Some(b.id), "过了那几刻应砸到乙自己");
-        assert_eq!(t, 5, "前 4 刻放过，第 5 刻才砸到");
+        // 甲在后面，碰不着
+        let (a, b) = (body(ja, at(0.5, 0.5)), body(yi, at(8.5, 0.5)));
+        // 往乙身上扔：速度 0.7、阻力 0.99，走 3、4、5 刻是 2.06、2.73、3.40 格；乙的盒子从 x = 8.2 起，第 4、5 刻放宽 0.1、0.15
+        let toward = |x: f64, by: u32| throw(&bodies(a, b), at(x, 0.5) + DVec3::Y * 1.6, DVec3::X * 0.7, by);
+        assert_eq!(toward(5.7, 0), (4, Some(b.id)), "前提：这样扔第 4 刻进到乙身子里");
+        assert_eq!(toward(5.7, b.id).1, None, "第 4 刻还放过乙，之后从里面穿出去，落在地上");
+        assert_eq!(toward(5.0, 0), (5, Some(b.id)), "前提：这样扔第 5 刻进到乙身子里");
+        assert_eq!(toward(5.0, b.id), (5, Some(b.id)), "第 5 刻不放过了，砸到乙自己");
     }
 }

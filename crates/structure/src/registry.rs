@@ -51,6 +51,8 @@ pub struct StructureData {
     structure_sets: BTreeMap<String, StructureSet>,
     /// 全部结构的 id（含类型不是 `minecraft:jigsaw` 的）和它来自 `packs` 的第几个，照原版注册表的次序（[`registry_order`]）。
     structure_order: Vec<(String, usize)>,
+    /// 结构 → (生成阶段, 在这个阶段的全部结构里是第几个)，[`StructureData::placement_index`] 用。
+    placement_index: HashMap<String, (u8, u32)>,
     /// 结构集，同上。
     set_order: Vec<(String, usize)>,
     /// 结构标签展开以后的内容，次序照文件。
@@ -188,12 +190,14 @@ impl StructureData {
         let mut parsed = Vec::new();
         // 留下来的结构（两种都算）来自第几个包
         let mut structure_order: Vec<(String, usize)> = Vec::new();
-        let mut other_kinds = HashSet::new();
+        // 结构 → 生成阶段
+        let mut other_kinds: HashMap<String, u8> = HashMap::new();
         for (id, at, v, pack) in json_files(&packs, "worldgen/structure", &mut l.warnings) {
             if kind(&v, "type").is_ok_and(|k| k != "jigsaw") {
-                // 写死在代码里的结构，不归这里管
+                // 写死在代码里的结构，不归这里管；只记它在哪个阶段（写错的原版整个读不进来，这里当第一个阶段）
+                let step = v.get("step").and_then(Value::as_str).and_then(|s| crate::GENERATION_STEPS.iter().position(|g| *g == s)).unwrap_or(0);
                 structure_order.push((id.clone(), pack));
-                other_kinds.insert(id);
+                other_kinds.insert(id, step as u8);
                 continue;
             }
             match JigsawStructure::parse(&v, &mut l) {
@@ -229,7 +233,14 @@ impl StructureData {
             }
         }
         structure_order.sort_by(|a, b| registry_order(&a.0, &b.0));
-        let known_structure = |id: &str| structures.contains_key(id) || other_kinds.contains(id);
+        let mut counts = [0u32; crate::GENERATION_STEPS.len()];
+        let mut placement_index = HashMap::new();
+        for (id, _) in &structure_order {
+            let step = structures.get(id).map_or_else(|| other_kinds[id], |s| s.step);
+            placement_index.insert(id.clone(), (step, counts[step as usize]));
+            counts[step as usize] += 1;
+        }
+        let known_structure = |id: &str| structures.contains_key(id) || other_kinds.contains_key(id);
         let structure_tags = load_tags(&packs, "tags/worldgen/structure", &mut l.warnings, known_structure);
         let structure_tags = structure_tags.into_iter().map(|(k, v)| (k, v.into_iter().map(Arc::from).collect())).collect();
         let (structure_sets, mut set_order) = load_sets(&packs, &mut l, known_structure);
@@ -255,6 +266,7 @@ impl StructureData {
             structures,
             structure_sets,
             structure_order,
+            placement_index,
             set_order,
             structure_tags,
             builtin,
@@ -339,6 +351,11 @@ impl StructureData {
     /// 原版按结构在注册表里是第几个给放置时的随机数设种子（`ChunkGenerator.applyBiomeDecoration`），所以不能少。
     pub fn all_structure_ids(&self) -> Vec<&str> {
         self.structure_order.iter().map(|(id, _)| id.as_str()).collect()
+    }
+    /// 放这个结构时随机数的种子用的两个数：(生成阶段, 在这个阶段的全部结构里是第几个)。数的时候类型不是
+    /// `minecraft:jigsaw` 的、没启用的都算（`ChunkGenerator.applyBiomeDecoration` 的 `stepIndex`、`index`）。
+    pub fn placement_index(&self, id: &str) -> Option<(u8, u32)> {
+        self.placement_index.get(id).copied()
     }
     /// 这个结构生效的那份定义来自 [`StructureData::load`] 的 `packs` 的第几个（后面的包盖前面的）。两种结构都能查。
     pub fn structure_source(&self, id: &str) -> Option<usize> {

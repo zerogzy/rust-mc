@@ -424,7 +424,7 @@ fn category(name: &str) -> &'static str {
     match name.split_once(':').map_or(name, |n| n.1) {
         "level_chunk" => "区块：整列",
         "level_chunk_delta" => "区块：只有改动",
-        "entity_move" | "player_motion" | "player_body" => "实体：移动",
+        "entity_move" | "player_motion" | "player_push" | "player_body" => "实体：移动",
         "player_effects" => "实体：状态",
         "level_names" | "level_generator" | "chunk_batch_start" | "chunk_batch_finished" | "forget_level_chunk" | "set_chunk_cache_center" | "set_chunk_cache_radius" | "chunks_biomes" => "区块：附带的",
         "level_sketch" | "level_far_edits" => "远景",

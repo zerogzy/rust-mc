@@ -213,7 +213,7 @@ impl ItemBehaviour for Molotov {
 
     fn release_using(&self, r: &mut ReleaseUse) {
         let Some(s) = r.stack().filter(|_| r.used() >= 10) else { return };
-        let (pos, vel, ground) = (r.player().pos, r.player().delta, r.player().on_ground);
+        let (pos, vel, ground) = (r.player().pos, r.player().known_movement(), r.player().on_ground);
         let from = pos + DVec3::Y * (r.player().eye_height_target() as f64 - 0.1);
         let look = r.player().look_vector().as_dvec3();
         // Projectile.shoot：每个方向 triangle(0, 0.0172275 × 1)，速度 0.8，加上人自己的速度

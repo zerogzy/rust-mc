@@ -40,6 +40,15 @@ pub fn lets(roll: impl FnOnce() -> f32) -> bool {
     }
 }
 
+/// 同上，一直看得见的那种（`addAlwaysVisibleParticle`）：最少时也留下十分之一当减少算。`roll` 每次给 0..1 的随机数。
+pub fn lets_always(mut roll: impl FnMut() -> f32) -> bool {
+    match particles() {
+        0 => true,
+        1 => roll() * 3.0 >= 1.0,
+        _ => roll() * 10.0 < 1.0 && roll() * 3.0 >= 1.0,
+    }
+}
+
 /// 三条边平均 `size` 长的实体，隔着 √`d2` 格画不画（`Entity.shouldRenderAtSqrDistance`）。
 fn within(size: f64, scale: f32, d2: f64) -> bool {
     d2 < (size * 64.0 * scale as f64).powi(2)

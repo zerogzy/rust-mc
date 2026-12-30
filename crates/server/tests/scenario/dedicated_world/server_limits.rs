@@ -11,7 +11,7 @@ use sim::things::Frame;
 
 /// 在 `at` 站好：控制台传送过去，等客户端照做。
 #[track_caller]
-fn go(server: &mut DedicatedServer, clients: &mut [&mut Client], who: usize, at: [f64; 3]) {
+pub(super) fn go(server: &mut DedicatedServer, clients: &mut [&mut Client], who: usize, at: [f64; 3]) {
     let name = clients[who].name.clone();
     let [x, y, z] = at;
     server.execute_console(&format!("tp {name} {x} {y} {z}"));
@@ -62,7 +62,7 @@ fn dig(c: &mut Client, pos: [i32; 3], sequence: i32) {
 }
 
 /// 对着这一格的上面右键。
-fn place_on(c: &mut Client, pos: [i32; 3], sequence: i32) {
+pub(super) fn place_on(c: &mut Client, pos: [i32; 3], sequence: i32) {
     let location = [pos[0] as f64 + 0.5, pos[1] as f64 + 1.0, pos[2] as f64 + 0.5];
     let hit_result = BlockHitResult { block_pos: pos, direction: Direction::Up, location, inside: false, world_border_hit: false };
     c.inner.send(ServerboundUseItemOn { hand: InteractionHand::MainHand, hit_result, sequence }).unwrap();

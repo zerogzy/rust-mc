@@ -121,7 +121,7 @@ fn effects_tag(list: &[MobEffectInstance]) -> Tag {
                     ("id".to_string(), Tag::String(effect_id(e.effect))),
                     ("amplifier".to_string(), Tag::Byte(e.amplifier as i8)),
                     ("duration".to_string(), Tag::Int(e.duration)),
-                    ("ambient".to_string(), Tag::Byte(0)),
+                    ("ambient".to_string(), byte(e.ambient)),
                     ("show_particles".to_string(), byte(e.visible)),
                     ("show_icon".to_string(), byte(e.show_icon)),
                 ]))
@@ -138,7 +138,7 @@ fn effects_from(t: &Tag) -> Vec<MobEffectInstance> {
             let effect = effect_of(c.get("id")?.as_str()?)?;
             let n = |k: &str, d: f64| c.get(k).and_then(Tag::as_f64).unwrap_or(d);
             let show = n("show_particles", 1.0) != 0.0;
-            Some(MobEffectInstance::new(effect, n("duration", 0.0) as i32, n("amplifier", 0.0) as i32 as u8).visible(show).show_icon(n("show_icon", show as i32 as f64) != 0.0))
+            Some(MobEffectInstance::new(effect, n("duration", 0.0) as i32, n("amplifier", 0.0) as i32 as u8).visible(show).show_icon(n("show_icon", show as i32 as f64) != 0.0).ambient(n("ambient", 0.0) != 0.0))
         })
         .collect()
 }
