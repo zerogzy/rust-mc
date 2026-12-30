@@ -553,6 +553,13 @@ impl Entities {
             }
             (Class::Shot, id) => {
                 let Ok(i) = self.shots.find(id) else { return Ok(()) };
+                if v.id == item::SHOT_FIRE {
+                    let on = item::read_int(v)? != 0;
+                    if let Some(a) = self.shots.of[i].arrow.as_mut() {
+                        a.fire = on as i16;
+                    }
+                    return Ok(());
+                }
                 if v.id != item::SHOT_MOTION {
                     return Err(CodecError(format!("扔出去的没有第 {} 项状态", v.id)));
                 }

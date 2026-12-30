@@ -18,7 +18,7 @@ pub trait EntityMenu: Send + Sync {
     fn still_valid(&self, _m: &Mob, _player: u32) -> bool {
         true
     }
-    /// 原料格第 `input` 格收不收。只看是什么物品：`stack` 是一个新的，没有数量、名字、附魔。
+    /// 原料格第 `input` 格收不收。`stack` 的数量总是 1。
     fn may_place(&self, _input: usize, _stack: &Stack) -> bool {
         true
     }

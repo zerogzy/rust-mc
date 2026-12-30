@@ -107,7 +107,7 @@ impl Herd {
             let at = place.or_else(|| m.is_sleeping().then(|| lying(m, rel, block(m.pos.floor().as_ivec3()))));
             total += self.modded.push(m, rel, at, pt, self.clock, near, light, &mut out.bones, &mut verts);
             if m.on_fire() && place.is_none() {
-                flames(&mut verts, m, rel, back.x.atan2(back.z), light[0]);
+                flames(&mut verts, [m.width() as f32, m.height() as f32], rel, back.x.atan2(back.z), light[0]);
             }
         }
         self.modded.flush(&mut out);
@@ -184,11 +184,11 @@ fn sitter(kind: Kind, [xa, ya]: [f32; 2]) -> Mob {
 }
 
 /// 身上着的火（FlameFeatureRenderer）：几层火苗叠上去，绕着竖直的轴朝向相机。
-fn flames(g: &mut crate::modworld::ModWorld, m: &Mob, rel: Vec3, yaw: f32, sky: f32) {
+fn flames(g: &mut crate::modworld::ModWorld, [width, height]: [f32; 2], rel: Vec3, yaw: f32, sky: f32) {
     use modapi::client::baked::{WorldQuad, WorldTexture};
     use modapi::client::render::WorldGraphics;
-    let s = m.width() as f32 * 1.4;
-    let mut h = m.height() as f32 / s;
+    let s = width * 1.4;
+    let mut h = height / s;
     let at = Mat4::from_translation(rel) * Mat4::from_scale(Vec3::splat(s)) * Mat4::from_rotation_y(yaw) * Mat4::from_translation(Vec3::Z * (0.3 - h.trunc() * 0.02));
     let (mut r, mut y, mut z) = (0.5, 0.0, 0.0);
     for i in 0.. {
@@ -212,6 +212,14 @@ pub fn shots(out: &mut crate::blockitem::Verts, hooks: &modapi::Hooks, list: &[s
     for s in list {
         let p = s.old.lerp(s.pos, pt as f64);
         let (a, b) = light(p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
+        // 着火的箭：火苗，自己也是亮的（EntityRenderer.getBlockLightLevel）
+        let burning = s.arrow.is_some_and(|a| a.fire > 0);
+        let b = if burning { 15 } else { b };
+        if burning {
+            let back = cam_q * Vec3::Z;
+            let mut g = crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos };
+            flames(&mut g, [0.5; 2], (p - cam_pos).as_vec3(), back.x.atan2(back.z), a as f32 / 15.0);
+        }
         // 登记过的自己画（箭：ArrowRenderer）
         let stack = sim::item::Stack::new(s.item, 1);
         if let Some(f) = own.and_then(|o| o.get(stack.name())) {

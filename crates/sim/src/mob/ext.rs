@@ -4,12 +4,15 @@
 use super::types;
 use super::{Mob, ai};
 use crate::attach::{AnyKey, AttachData, AttachKey, Attachments, SyncHolder, SyncPlayer};
-use crate::attribute::{Attrs, SavedAttrs};
+use crate::attribute::{Attribute, Attrs, SavedAttrs};
+use crate::enchantment_ground::Ground;
+use crate::enchantment_helper::Held;
 use crate::vitals::Cause;
 use glam::DVec3;
 use serde_json::{Map, Value};
 use std::any::Any;
 use std::sync::Arc;
+use world::Identifier;
 
 /// 存在生物身上的字段（类型擦掉了）。
 #[doc(hidden)]
@@ -130,12 +133,19 @@ pub struct Ext {
     /// 有人要它从床上起来，下一刻办（[`crate::mob::Mobs::kick_out_of_bed`]）。
     pub(super) kicked: bool,
     // ----下面的不进存档，进世界时清空 ----
+    /// 附魔给的属性是照这身装备算的，挂上了哪些。
+    pub(super) geared: super::monster::Gear,
+    pub(super) geared_by: Option<Arc<crate::enchantment::Enchantments>>,
+    pub(super) from_gear: Vec<(Attribute, Identifier)>,
+    /// 那身装备上起作用的附魔，和它们踩方块的那些。
+    pub(super) held: Vec<Held>,
+    pub(super) ground: Ground,
     /// 有 `Brain` 的寻路的状态（`PathNavigation`）。
     pub(super) nav: Option<Box<super::brain_ai::nav::Nav>>,
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
     /// 进世界以后过了几刻（`Entity.tickCount`）。
-    pub(super) tick_count: u32,
+    pub(crate) tick_count: u32,
     /// 多久没有玩家靠近、没挨打（`noActionTime`）。
     pub(super) no_action: u32,
     /// 最近被谁打的、那是第几刻（`lastHurtByMob`、`lastHurtByMobTimestamp`）。
@@ -169,6 +179,11 @@ impl Clone for Ext {
             attrs: self.attrs.clone(),
             gear: self.gear,
             drop_chances: self.drop_chances,
+            geared: self.geared,
+            geared_by: self.geared_by.clone(),
+            from_gear: self.from_gear.clone(),
+            held: self.held.clone(),
+            ground: self.ground.clone(),
             using: self.using,
             strafe: self.strafe,
             travel: self.travel,

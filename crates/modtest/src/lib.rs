@@ -63,6 +63,7 @@ pub mod testconfig;
 pub use testconfig::ConfigDir;
 pub mod testaction;
 pub mod testai;
+pub mod testbench;
 pub mod testbrain;
 pub mod testtrader;
 pub mod testfluid;
@@ -435,6 +436,7 @@ impl Game {
             let [hit_effects, shot_effects] = [std::mem::take(&mut self.mobs.out.hit_effects), std::mem::take(&mut self.mobs.out.shot_effects)];
             let mut hit_sounds = std::mem::take(&mut self.mobs.out.hit_sounds);
             let hit_lifts = std::mem::take(&mut self.mobs.out.hit_lifts);
+            self.mobs.out.hit_by.clear();
             for (n, hit) in std::mem::take(&mut self.mobs.out.hits).into_iter().enumerate() {
                 if self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1) {
                     hit_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));

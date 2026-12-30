@@ -434,8 +434,20 @@ impl P<'_> {
                 return never();
             }
             BrewedPotion => {
-                opt(r.c, "potion", |t| self.set("potion", t))?;
-                return never();
+                // `PotionsPredicate`
+                let want = opt(r.c, "potion", |t| {
+                    opt(map(t)?, "potions", |t| {
+                        let ids = self.set("potion", t)?;
+                        match ids.iter().find(|id| crate::alchemy::Potion::parse(id).is_none()) {
+                            Some(id) => unknown("potion", id),
+                            None => Ok(ids),
+                        }
+                    })
+                })?;
+                Arc::new(move |_, d| {
+                    let Some(c) = d.item.as_ref().and_then(crate::alchemy::PotionContents::of) else { return false };
+                    want.iter().flatten().all(|w| c.potion.is_some_and(|p| w.contains(&p.get().id.to_string())))
+                })
             }
             ConstructBeacon => {
                 r.ints("level")?;

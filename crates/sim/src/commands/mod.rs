@@ -13,18 +13,19 @@ mod cmd;
 mod component;
 mod conditions;
 mod coords;
+pub use coords::Turn;
 mod criteria;
 pub mod dialog;
 pub mod display;
 pub mod entities;
-mod entity;
+pub(crate) mod entity;
 mod entity_nbt;
 mod exec;
 mod function;
 pub(crate) mod ids;
 pub(crate) mod item_nbt;
 mod item_test;
-mod loot;
+pub(crate) mod loot;
 pub mod nbt;
 mod nbt_bytes;
 mod numbers;
@@ -150,8 +151,8 @@ pub trait Host {
     fn selected(&self) -> usize;
     /// 放进物品栏，返回放不下的个数（`Inventory.add`）。
     fn give(&mut self, s: crate::item::Stack) -> u8;
-    /// 玩家被传送了：位置已经改好。
-    fn teleported(&mut self) {}
+    /// 玩家被传送了：位置和朝向已经改好，`turn` 是怎么告诉他的客户端。
+    fn teleported(&mut self, _turn: Turn) {}
     /// 玩家的聊天栏多一行。
     fn message(&mut self, text: Text);
     fn title(&mut self, t: Titled);

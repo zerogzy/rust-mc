@@ -310,6 +310,11 @@ impl FinishUse<'_, '_> {
         }
     }
 
+    /// 手上这一叠掉 `n` 点耐久（`ItemStack.hurtAndBreak`），创造模式不掉。
+    pub fn hurt_and_break(&mut self, n: u16) {
+        self.stack = self.stack.and_then(|s| self.player.wear(s, n));
+    }
+
     /// 顺带吃掉别的一个物品（装在容器里的，`ItemStack.finishUsingItem`）：走它自己的结算，返回吃完换成的容器。
     pub fn finish_other(&mut self, s: Stack) -> Slot {
         let one = Stack { count: 1, ..s };

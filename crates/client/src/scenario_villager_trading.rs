@@ -63,6 +63,7 @@ impl Shop {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
         let at = r.settle(&mut server);
         let kind = Kind::named("minecraft:villager").expect("前提：有村民");
@@ -198,8 +199,11 @@ fn 走了的玩家() {
         bob.wait(&mut server, "Bob 站在地上", |_, r| r.c.game.player.on_ground);
         let menu = MenuTypes::of(&crate::hooks::shared()).by_name(MENU).expect("前提：有交易菜单");
         let to = server.game_mut().mobs.get(villager).expect("村民还在").pos;
-        server.execute_console(&format!("tp Bob {:?} {:?} {:?}", to.x, to.y, to.z + 1.5));
-        bob.wait(&mut server, "Bob 到了村民跟前，看得见它", |_, r| r.pos().distance(to) < 3.0 && r.c.replica.entities.mobs().iter().any(|m| m.id == villager));
+        let beside = to + DVec3::Z * 1.5;
+        // 他进来的地方可能本来就在旁边，要等到真的挪过去：传送会改朝向，晚到就把下面对好的准星转走
+        let was = bob.c.replica.position.last_teleport();
+        server.execute_console(&format!("tp Bob {:?} {:?} {:?}", beside.x, beside.y, beside.z));
+        bob.wait(&mut server, "Bob 到了村民跟前，看得见它", |_, r| r.c.replica.position.last_teleport() != was && r.pos().distance(beside) < 0.1 && r.c.replica.entities.mobs().iter().any(|m| m.id == villager));
         use_on(&mut server, &mut bob, villager);
         bob.wait(&mut server, "Bob 打开了交易", |_, r| r.c.game.menu.menu == Some(Menu::Entity(villager, menu)));
     });

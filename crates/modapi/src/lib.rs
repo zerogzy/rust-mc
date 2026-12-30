@@ -22,6 +22,8 @@ pub use sim::hooks::{
 };
 pub use sim::behavior::{BlockBehaviour, SignStyle, BlockCtx, Spring, BlockView, Box6, Hit, FluidState, InteractionResult, PlaceCtx, Player, Shapes, StateView, UPDATE_ALL, UPDATE_CLIENTS, UPDATE_IMMEDIATE, UPDATE_INVISIBLE, UPDATE_KNOWN_SHAPE, UPDATE_MOVE_BY_PISTON, UPDATE_NEIGHBORS, UPDATE_SKIP_ON_PLACE, UPDATE_SUPPRESS_DROPS};
 pub use world::Identifier;
+/// 主世界的维度（`Level.OVERWORLD`），和各个上下文的 `dimension()` 比。
+pub use world::dimension::overworld;
 pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property, Push, SoundType, Support};
 
 pub use glam::{DVec3, IVec3, Mat4, Vec3};
@@ -160,6 +162,10 @@ pub use sim::particle::{ParticleCmd, ParticleType};
 pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
 // vanilla-extra-villagers：对着生物的菜单（design.md D9）
 pub use sim::entity_menu::{EntityMenu, EntityMenuCtx, MenuItems};
+// vanilla-extra-cartography：对着方块的合成菜单、锁住的地图（design.md D1～D3）
+pub use sim::block_menu::BlockMenu;
+pub use sim::map::{MAX_SCALE as MAX_MAP_SCALE, Map};
+pub use sim::rules::{LOCK as MAP_LOCK, ZOOM as MAP_ZOOM, map_id};
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};

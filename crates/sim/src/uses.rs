@@ -33,6 +33,9 @@ pub enum Menu {
     Mod(IVec3, crate::menu::MenuKey),
     /// 对着一只生物的菜单（vanilla-extra-villagers design.md D9）：它的编号，哪一种。
     Entity(u32, crate::menu::MenuKey),
+    /// 对着一格方块的合成菜单，原料在菜单自己的格子里（[`crate::block_menu`]）。最后一项是右键那一下点到的方块：
+    /// 界面要到这一刻末尾才打开，到那时方块可能已经没了，不能照那时的样子记。
+    Block(IVec3, crate::menu::MenuKey, BlockId),
 }
 
 /// 不对着方块的界面（指令开的 /crafting、对着生物的）没有位置，记成这个。
@@ -43,7 +46,7 @@ impl Menu {
     pub fn pos(&self) -> IVec3 {
         match *self {
             Menu::Entity(..) => HERE,
-            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) => p,
+            Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) | Menu::Block(p, ..) => p,
         }
     }
 
@@ -133,12 +136,12 @@ impl Hand<'_> {
     }
 
     /// 工具磨损一点；用坏了返回 true。
-    pub fn wear(&mut self) -> bool {
+    pub fn wear(&mut self, lv: &mut crate::level::Level) -> bool {
         if self.creative {
             return false;
         }
         let Some(s) = *self.held else { return false };
-        *self.held = s.wear(1);
+        *self.held = lv.wear(s, 1);
         self.held.is_none()
     }
 
@@ -445,7 +448,7 @@ impl Edits<'_> {
                     self.pop(p, s);
                 }
                 self.lv.sound(p, "block.pumpkin.carve", 1.0, 1.0);
-                h.wear();
+                h.wear(self.lv);
                 Did::Done
             }
             Kind::Beehive if num(id, "honey_level") >= 5 && matches!(held, "shears" | "glass_bottle") => {
@@ -453,7 +456,7 @@ impl Edits<'_> {
                     if let Some(s) = Stack::named("honeycomb", 3) {
                         self.pop(p, s);
                     }
-                    h.wear();
+                    h.wear(self.lv);
                 } else {
                     h.trade(Stack::named("honey_bottle", 1));
                 }
@@ -474,7 +477,7 @@ impl Edits<'_> {
                     h.say = Some(("block.minecraft.tnt.disabled", Vec::new()));
                     return Did::Pass;
                 }
-                h.wear();
+                h.wear(self.lv);
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
             }
@@ -985,7 +988,7 @@ impl Edits<'_> {
                 }
                 let pitch = self.float() * 0.4 + 0.8;
                 self.lv.sound(q, "item.flintandsteel.use", 1.0, pitch);
-                h.wear();
+                h.wear(self.lv);
                 return true;
             }
             "honeycomb" => {
@@ -1002,7 +1005,7 @@ impl Edits<'_> {
                 }
                 self.set(p, with(id, "age", "25"));
                 self.lv.sound(p, "block.growing_plant.crop", 1.0, 1.0);
-                h.wear();
+                h.wear(self.lv);
                 return true;
             }
             _ => {}
@@ -1050,7 +1053,7 @@ impl Edits<'_> {
             }
             _ => return false,
         }
-        h.wear();
+        h.wear(self.lv);
         true
     }
 
@@ -1223,7 +1226,7 @@ impl Edits<'_> {
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
                 self.destroy_by(p, id, tool, harvest || full, who);
-                if k == Kind::Ice && !creative && {
+                if !creative && crate::level::is_ice(id) && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {

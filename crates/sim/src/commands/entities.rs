@@ -180,7 +180,7 @@ impl Val {
             Val::Int => num.map(|v| Tag::Int(v as i32)),
             Val::Float => num.map(|v| Tag::Float(v as f32)),
             Val::Byte => num.map(|v| Tag::Byte(v as i32 as i8)),
-            Val::Bool => num.map(|v| Tag::Byte((v != 0.0) as i8)),
+            Val::Bool => t.as_bool().map(|v| Tag::Byte(v as i8)),
             Val::Enum(all) => t.as_str().filter(|s| all.contains(s)).map(|s| Tag::String(s.to_string())),
             Val::Text => matches!(t, Tag::String(_) | Tag::List(_) | Tag::Compound(_)).then(|| t.clone()),
             Val::Compound => t.as_compound().map(|_| t.clone()),
