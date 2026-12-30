@@ -34,6 +34,15 @@ public class Hopper extends Animal {
 
     public Hopper(EntityType<? extends Hopper> type, Level level) {
         super(type, level);
+        if (MobsMod.slowBuild) {
+            MobsMod.say("build asleep");
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            MobsMod.say("build awake");
+        }
     }
 
     @Override

@@ -509,6 +509,41 @@ fn a_renderer_reading_the_world_does_not_wait_for_the_server() {
     assert_eq!(peeked, ["peek 只能在世界的回调里读写世界"]);
 }
 
+// compat-bridge-threads / 两条线程不互相挡（design.md D9：服务端正在建的生物，客户端这一帧不画，不等它建完）
+#[test]
+fn a_mob_being_built_is_not_drawn_yet() {
+    let (s, _lock) = shared(MOD);
+    let mut g = game(s);
+    let id = g.mobs.spawn(Kind::named(HOPPER).expect("类型表里应有 hopper"), DVec3::new(2.5, FLOOR, 0.5), false, false);
+    let seen = mob(&g, id).clone();
+    let slow = Switch::on(s, "slow_build");
+    let log = Capture::start();
+    let drawing = std::thread::spawn(move || {
+        jvmbridge::set_role(jvmbridge::Role::Client { beside: true });
+        let mut r = renderer(s);
+        let log = Capture::start();
+        world::log::warn(format!("[{MOD}] @@ ready"));
+        while !said(&log.lines()).iter().any(|l| l == "build asleep") {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let drawn = draw(&mut *r, &seen, |_| {}).drawn();
+        let awake = said(&log.lines()).iter().any(|l| l == "build awake");
+        while !said(&log.lines()).iter().any(|l| l == "build awake") {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        (drawn, awake, seen, r)
+    });
+    while !said(&log.lines()).iter().any(|l| l == "ready") {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(!drawing.is_finished(), "客户端线程出错了：{:#?}", log.lines());
+    }
+    g.mob_ticks(1);
+    let (drawn, awake, seen, mut r) = drawing.join().expect("客户端线程不该出错");
+    drop(slow);
+    assert_eq!((drawn, awake), (false, false), "（建的时候画出来没有，画完时建完了没有）");
+    assert!(draw(&mut *r, &seen, |_| {}).drawn(), "建完以后照常画");
+}
+
 // compat-bridge-mob-render / 每帧 / 渲染回调抛异常
 #[test]
 fn setup_anim_throws() {
