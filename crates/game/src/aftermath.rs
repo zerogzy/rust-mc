@@ -140,7 +140,7 @@ pub(crate) fn shot(g: &mut crate::Game, v: &dyn View, who: u32, cause: Cause, da
     }) else {
         return;
     };
-    let name = crate::rivals::name_of(g, who);
+    let name = g.name_of(who).to_string();
     // 附在弓上的掉耐久不算：箭只带着弓那时的样子
     for f in back.into_iter().filter(|f| !matches!(f.after, After::Wear(..))) {
         if by_player {

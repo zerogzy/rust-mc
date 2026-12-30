@@ -1,7 +1,9 @@
 //! 生物身上的状态效果，和生成生物、给生物加去效果的命令（openspec 变更 mod-effects-particles，design.md D5、D7、D11）。
 
 use super::{Env, Kind, Mob, Mobs, flag, types, world_of};
-use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff};
+use crate::damage_type::{By, indirect_magic};
+use crate::thrown::{Touch, Touched};
+use crate::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectInstance, Op, get, particle_of, puff, puff_odds};
 use crate::hooks::{Cmd, Holder, MobSpawn, Why};
 use crate::level::{Event, Level, View};
 use crate::vitals::{Cause, Effect};
@@ -52,6 +54,9 @@ impl Mob {
 impl Mobs {
     /// 执行 [`Mobs::run_level_cmds`] 留下的命令：生成生物、给生物加去效果。紧跟在它后面调，在生物更新之前。
     pub fn run_effect_cmds(&mut self, v: &dyn View, env: &Env, lv: &mut Level) {
+        for t in std::mem::take(&mut lv.touched) {
+            self.touch(v, t);
+        }
         if lv.mob_cmds.is_empty() {
             return;
         }
@@ -82,6 +87,55 @@ impl Mobs {
                     None => world::log::warn(format!("SetData：编号 {mob} 的生物不在，丢掉这条命令（附件类型 {}）", key.id())),
                 },
                 _ => {}
+            }
+        }
+    }
+
+    /// 药水、药水云对一只生物做的事（[`Touched`]）；没有这只、已经死了的不管。
+    fn touch(&mut self, v: &dyn View, t: Touched) {
+        let Some(i) = self.find(t.who).filter(|&i| self.list[i].alive()) else { return };
+        let by = if super::is_player(t.by) { By::Player } else { self.get(t.by).map_or(By::Nobody, |o| By::Mob(o.kind)) };
+        let cause = indirect_magic(by);
+        match t.what {
+            Touch::Effect(e) => self.give_effect(v, t.who, e),
+            Touch::Instant { effect: Effect::Mod(n), amplifier, scale } if crate::effect::is_instantaneous(Effect::Mod(n)) => {
+                let Some(ty) = get(n) else { return };
+                let seed = self.u64();
+                let mut c = EffectCtx::new(EffectTarget::Mob(&self.list[i]), seed);
+                ty.behaviour.apply_instantaneous_effect(&mut c, amplifier, scale);
+                let (ops, cmds) = (std::mem::take(&mut c.ops), std::mem::take(&mut c.cmds));
+                for op in ops {
+                    match op {
+                        // 躲药水的（末影人）只有水伤得到
+                        Op::Hurt(_) if t.bottle && types::get(self.list[i].kind).is_some_and(|t| t.builder.class.potion_hurt.is_some()) => self.class_potion_hurt(v, i),
+                        Op::Hurt(d) => _ = self.hurt_from(v, i, d, cause, t.by, Some(t.from), 0.4),
+                        Op::Heal(d) => heal(&mut self.list[i], d),
+                        Op::Exhaustion(_) => {}
+                    }
+                }
+                self.out.events.extend(cmds.into_iter().map(Event::Cmd));
+            }
+            Touch::Instant { .. } => {}
+            Touch::Water => {
+                if types::get(self.list[i].kind).is_some_and(|t| t.builder.class.sensitive_to_water) {
+                    if types::get(self.list[i].kind).is_some_and(|t| t.builder.class.potion_hurt.is_some()) {
+                        // `EnderMan.hurtServer` 里药水是单独一支，不走后一半的传送；死了照样掉抱着的方块
+                        if !self.list[i].is_invulnerable_to(cause) {
+                            self.hurt_taken(v, i, 1.0, cause, t.by, Some(t.from), 0.4);
+                            if !self.list[i].alive() {
+                                self.class_after_hurt_at(v, i, cause, t.by);
+                            }
+                        }
+                        self.class_potion_hurt(v, i);
+                    } else {
+                        self.hurt_from(v, i, 1.0, cause, t.by, Some(t.from), 0.4);
+                    }
+                }
+                if self.list[i].alive() && self.list[i].fire > 0 {
+                    self.list[i].fire = 0;
+                    let pitch = 1.6 + (self.f() - self.f()) * 0.4;
+                    self.out.cry(self.list[i].pos, "entity.generic.extinguish_fire", 0.7, pitch);
+                }
             }
         }
     }
@@ -135,7 +189,7 @@ impl Mobs {
         {
             return;
         }
-        if types::get(m.kind).and_then(|t| t.builder.class.can_be_affected).is_some_and(|f| !f(new.effect)) {
+        if !types::can_be_affected(m.kind, new.effect) {
             return;
         }
         let fresh = match m.effects.iter_mut().find(|x| x.effect == new.effect) {
@@ -218,8 +272,12 @@ impl Mobs {
             return;
         }
         let list: Vec<_> = m.effects.iter().filter(|x| x.visible).filter_map(|x| particle_of(x.effect)).collect();
+        if list.is_empty() {
+            return;
+        }
+        let odds = puff_odds(m.invisible(), m.effects.iter().map(|x| (x.visible, x.ambient)));
         let b = m.bbox();
-        if let Some(p) = puff(&list, b.min, b.max, || self.f()) {
+        if let Some(p) = puff(&list, odds, b.min, b.max, || self.f()) {
             self.out.events.push(Event::Particles(p));
         }
     }

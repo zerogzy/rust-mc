@@ -165,6 +165,12 @@ impl Item {
         if let Some([damage, speed]) = self.hit {
             p = p.attributes(damage, speed);
         }
+        // 菜刀、镰刀是 SwordItem，锅铲是 ShovelItem
+        if self.is("KitchenKnifeItem") || self.is("SickleItem") {
+            p = p.damage_per_block(2).damage_per_attack(1);
+        } else if self.is("KitchenShovelItem") {
+            p = p.damage_per_block(1).damage_per_attack(2);
+        }
         if let Some((n, sat, always, secs)) = self.food {
             // 表里是饱和本身，原版的系数 = 饱和 / 营养 / 2
             let f = FoodProps::of(n, if n == 0 { 0.0 } else { sat / n as f32 / 2.0 });

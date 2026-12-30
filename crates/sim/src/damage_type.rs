@@ -107,6 +107,13 @@ impl Typed {
     }
 }
 
+/// `damageSources().indirectMagic(药水, 扔的人)`。
+pub fn indirect_magic(by: By) -> Cause {
+    static TY: OnceLock<&'static DamageType> = OnceLock::new();
+    let ty = TY.get_or_init(|| vanilla().iter().find(|t| t.id == "minecraft:indirect_magic").expect("原版的伤害种类里有它"));
+    Cause::Typed(Typed { ty, by })
+}
+
 /// 原版的 51 种（`tools/命令导出/damage_types.py` 导出），按 id 排。
 pub fn vanilla() -> &'static [DamageType] {
     static ALL: OnceLock<Vec<DamageType>> = OnceLock::new();

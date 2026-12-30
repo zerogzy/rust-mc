@@ -123,9 +123,20 @@ impl Aabb {
         self.min.x < o.max.x && self.max.x > o.min.x && self.min.y < o.max.y && self.max.y > o.min.y && self.min.z < o.max.z && self.max.z > o.min.z
     }
 
+    /// 底面中心，也就是实体的位置。
+    #[inline]
+    pub fn feet(&self) -> DVec3 {
+        self.center().with_y(self.min.y)
+    }
+
     #[inline]
     pub fn center(&self) -> DVec3 {
         (self.min + self.max) * 0.5
+    }
+
+    /// 两个盒子最近处隔多远的平方（`AABB.distanceToSqr(AABB)`），挨着、叠着是 0。
+    pub fn distance_squared(&self, o: &Aabb) -> f64 {
+        (self.min - o.max).max(o.min - self.max).max(DVec3::ZERO).length_squared()
     }
 
     /// 线段与盒子是否相交（原版 AABB.intersects(Vec3, Vec3)）。

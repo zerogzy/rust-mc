@@ -102,7 +102,7 @@ fn lerp_rotation(old: f32, to: f32) -> (f32, f32) {
 }
 
 /// 这一点在水里（`isInWater`；箭的盒子只有半格，当成一个点）。
-fn in_water(w: &impl Blocks, p: DVec3) -> bool {
+pub(crate) fn in_water(w: &impl Blocks, p: DVec3) -> bool {
     let c = p.floor().as_ivec3();
     let get = |q: IVec3| w.block(q.x, q.y, q.z);
     let id = get(c);

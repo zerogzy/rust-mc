@@ -325,6 +325,9 @@ pub struct ItemProps {
     pub rarity: Rarity,
     /// 拿在主手里打一下多疼、每秒能打几下（`attributes` 里的攻击伤害、攻击速度，加好了空手的 1 和 4）；None = 和空手一样。
     pub weapon: Option<(f32, f32)>,
+    /// 挖掉一个方块、打中一下各掉几点耐久。
+    pub damage_per_block: u8,
+    pub damage_per_attack: u8,
 }
 
 /// 照 26.3 `Rarity`。
@@ -397,7 +400,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
     }
 }
 
@@ -486,8 +489,20 @@ impl ItemProps {
         self
     }
 
+    /// 有 `tool` 组件，挖掉一个方块掉几点耐久（`Tool.damagePerBlock`）。没说的挖方块不掉。
+    pub fn damage_per_block(mut self, n: u8) -> Self {
+        self.damage_per_block = n;
+        self
+    }
+
+    /// 有 `weapon` 组件，打中一下掉几点耐久（`Weapon.itemDamagePerAttack`）。没说的打人不掉。
+    pub fn damage_per_attack(mut self, n: u8) -> Self {
+        self.damage_per_attack = n;
+        self
+    }
+
     /// `attributes`（26.3 `ItemAttributeModifiers` 里主手的两条 `ADD_VALUE`）：攻击伤害加 `damage`、攻击速度加 `speed`，加在空手的 1、4 上。
-    /// 打中一下磨损 1（`Weapon` 的 `itemDamagePerAttack`）。
+    /// 打人掉不掉耐久另外说，见 [`ItemProps::damage_per_attack`]。
     pub fn attributes(mut self, damage: f32, speed: f32) -> Self {
         self.weapon = Some((1.0 + damage, 4.0 + speed));
         self
@@ -956,7 +971,7 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon });
+        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
         r.item_names.insert(id.short(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)

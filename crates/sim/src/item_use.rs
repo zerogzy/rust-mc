@@ -15,6 +15,7 @@ use crate::player::{GameMode, Player};
 /// `use_on`、`use_item`、`interact_living_entity` 被调用时拿到的玩家和手上这一叠。世界另给（`BlockCtx`）。
 pub struct ItemUse<'a> {
     player: &'a Player,
+    player_id: u32,
     stack: Slot,
     offhand: bool,
     sneaking: bool,
@@ -30,12 +31,17 @@ pub struct ItemUse<'a> {
 impl<'a> ItemUse<'a> {
     /// 测试和派发函数用。
     pub fn new(player: &'a Player, stack: Slot, offhand: bool, sneaking: bool) -> Self {
-        Self { player, stack, offhand, sneaking, items: None, transform: None, eat: false, hold: None, broken: false, cmds: Vec::new() }
+        Self { player, player_id: 0, stack, offhand, sneaking, items: None, transform: None, eat: false, hold: None, broken: false, cmds: Vec::new() }
     }
 
     /// 使用物品的玩家。
     pub fn player(&self) -> &'a Player {
         self.player
+    }
+
+    /// 使用物品的玩家的实体编号，只有对空使用时有，别的是 0。
+    pub fn player_id(&self) -> u32 {
+        self.player_id
     }
 
     /// `Player.getProjectile`：能当弹药的（`supported`）在哪一格，次序照原版。创造模式找不到时原版给一支箭，这里照样是 None。
@@ -217,13 +223,13 @@ impl Edits<'_> {
 
     /// 对空使用（26.3 `ItemStack.use` 加 `ServerPlayerGameMode.useItem`，D2）。
     pub fn mod_item_use(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool) -> Option<Used> {
-        self.mod_item_use_with(held, who, offhand, sneaking, None)
+        self.mod_item_use_with(held, who, 0, offhand, sneaking, None)
     }
 
-    /// 同上，行为还看得到物品栏（找弹药）。
-    pub fn mod_item_use_with(&mut self, held: &mut Slot, who: &Player, offhand: bool, sneaking: bool, items: Option<&crate::hooks::PlayerItems>) -> Option<Used> {
+    /// 同上，行为还看得到玩家的实体编号 `id` 和物品栏（找弹药）。
+    pub fn mod_item_use_with(&mut self, held: &mut Slot, who: &Player, id: u32, offhand: bool, sneaking: bool, items: Option<&crate::hooks::PlayerItems>) -> Option<Used> {
         let b = item_behavior::of((*held)?.id)?;
-        let x = ItemUse { items, ..ItemUse::new(who, *held, offhand, sneaking) };
+        let x = ItemUse { items, player_id: id, ..ItemUse::new(who, *held, offhand, sneaking) };
         Some(self.use_mod_item(held, x, Way::Air, |c, x| b.use_item(c, x)))
     }
 

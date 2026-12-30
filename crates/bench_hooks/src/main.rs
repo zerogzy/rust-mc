@@ -13,9 +13,11 @@
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
+//! `thrown`：200 瓶喷溅药水同时在天上飞，70 只生物散在中间，世界一刻多久（vanilla-extra-thrown-potions）。
+//! `clouds`：50 朵药水云，圈里没有生物、每朵圈里站着 4 只各量一遍。
 //! `enchanted <官方 26.3 jar>`：装上 `vanilla_extra`，挨打的穿四件保护 IV，再加锋利 V 的伤害，每下多久（enchantment-effects）。
 //! 要点名才跑，不写参数时不跑它。
-//! `empty`、`ten` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
+//! `crowd`、`monsters` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
 // 量的是玩家拿到的那种编法：引擎在 engine.dll 里（openspec 变更 mod-dll，design.md D1）
@@ -298,6 +300,8 @@ fn monsters() {
         let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
         g.prey = true;
         (g.lv.clock, g.lv.day) = (18_000, 18_000.0);
+        // 苦力怕炸开当场改世界：不关掉的话地上越来越多坑，量的就是另一个世界了
+        assert!(g.lv.game_rules.set(sim::gamerules::Rule::MOB_GRIEFING, 0));
         for k in 0..70 {
             let kind = sim::mob::Kind::named(["minecraft:zombie", "minecraft:skeleton", "minecraft:spider", "minecraft:creeper"][k % 4]).expect("四种怪物");
             let (a, d) = (k as f64 * 2.4, 8.0 + (k * 7 % 33) as f64);
@@ -316,6 +320,77 @@ fn monsters() {
         let v: Vec<f64> = (0..400).map(|_| tick()).collect();
         let (sum, worst) = v.iter().fold((0.0, 0f64), |(s, w), &x| (s + x, w.max(x)));
         println!("{i}  {:>8.1} / {:>8.1}  {} 只", sum / 400.0 / 1000.0, worst / 1000.0, g.mobs.count());
+    }
+}
+
+/// 世界走 `n` 刻，每刻走之前先 `before`，返回每刻平均和最慢一刻的纳秒数。
+fn world_ticks(lv: &mut Level, n: u32, mut before: impl FnMut(&mut Level, u32)) -> (f64, f64) {
+    let (mut sum, mut worst) = (0.0, 0f64);
+    for t in 0..n {
+        before(lv, t);
+        let start = Instant::now();
+        lv.tick_world(&Stone::default(), &[], 0);
+        let ns = start.elapsed().as_nanos() as f64;
+        lv.events.clear();
+        (sum, worst) = (sum + ns, worst.max(ns));
+    }
+    (sum / n as f64, worst)
+}
+
+/// 站在 `pos` 的一只牛。
+fn cow(k: u32, pos: DVec3) -> sim::level::Body {
+    sim::level::Body { id: 1 + k, bbox: Aabb::at_feet(pos, 0.9, 1.4), living: true, shift: false, on_ground: true, kind: Some(sim::mob::Kind::Cow) }
+}
+
+/// 200 瓶一起往上扔，飞 40 刻（一瓶都不碰到东西）再重扔，一共量 400 刻。
+fn thrown() {
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let item = Stack::new(world::id_of("splash_potion").expect("装了 vanilla_extra"), 1);
+    println!("== thrown：200 瓶在飞，世界每刻平均 / 最慢一刻（µs）；空的世界每刻平均 ==");
+    for i in 0..ROUNDS {
+        let mut lv = Level::new(7);
+        lv.bodies = (0..70).map(|k| cow(k, DVec3::new((k % 10) as f64 * 4.0, 64.0, (k / 10) as f64 * 4.0))).collect();
+        let (idle, _) = world_ticks(&mut lv, 400, |_, _| {});
+        let (mean, worst) = world_ticks(&mut lv, 400, |lv, t| {
+            if t % 40 == 0 {
+                lv.thrown.clear();
+                for k in 0..200 {
+                    let a = k as f64 * 2.4;
+                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item, 0.05, 0);
+                }
+            }
+            assert_eq!(lv.thrown.len(), 200, "都还在飞");
+        });
+        println!("{i}  {:>8.1} / {:>8.1}   空 {:>6.1}", mean / 1000.0, worst / 1000.0, idle / 1000.0);
+    }
+}
+
+/// 50 朵云。有生物时每朵圈里 4 只；散了、用掉了就在下一刻换新的，所以一直是 50 朵。
+fn clouds() {
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let mut item = Stack::new(world::id_of("lingering_potion").expect("装了 vanilla_extra"), 1);
+    sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:poison"), ..Default::default() }.put(&mut item);
+    println!("== clouds：50 朵云，世界每刻平均 / 最慢一刻（µs）==");
+    for i in 0..ROUNDS {
+        for (name, far) in [("圈里没有", 1000.0), ("每朵 4 只", 0.0)] {
+            let at = |k: u32| DVec3::new((k % 10) as f64 * 8.0, 64.0, (k / 10) as f64 * 8.0);
+            let mut lv = Level::new(7);
+            lv.bodies = (0..200).map(|k| cow(k, at(k / 4) + DVec3::new(far + (k % 4) as f64 * 0.5, 0.0, 0.0))).collect();
+            let (mean, worst) = world_ticks(&mut lv, 400, |lv, t| {
+                // 开头错开，不都在同一刻看圈里有谁
+                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item, 0) };
+                if t == 0 {
+                    lv.clouds = (0..50).map(new).collect();
+                }
+                for k in 0..50 {
+                    if !lv.clouds.iter().any(|c| c.pos == at(k)) {
+                        lv.clouds.push(new(k));
+                    }
+                }
+                lv.touched.clear();
+            });
+            println!("{i} {name}  {:>8.1} / {:>8.1}", mean / 1000.0, worst / 1000.0);
+        }
     }
 }
 
@@ -515,11 +590,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|enchanted <jar>]，不写就跑前五种（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|thrown|clouds|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "thrown", "clouds"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -536,11 +611,17 @@ fn main() {
     if case == "monsters" {
         return monsters();
     }
+    if case == "thrown" {
+        return thrown();
+    }
+    if case == "clouds" {
+        return clouds();
+    }
     let rules = match case.as_str() {
         "none" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / thrown / clouds）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();

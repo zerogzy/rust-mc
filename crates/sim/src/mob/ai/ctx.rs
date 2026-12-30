@@ -522,6 +522,12 @@ impl GoalCtx<'_> {
         }
     }
 
+    /// 扔出一个物品（[`crate::Level::throw_item`]），从眼睛下 0.1 处，扔的人是它自己。
+    pub fn throw_item(&mut self, item: crate::item::Stack, velocity: DVec3, gravity: f64) {
+        let (at, by) = (self.m.pos + DVec3::Y * (self.m.eye_height() - 0.1), self.m.id);
+        self.mobs.out.edits.push(Box::new(move |e| e.lv.throw_item(at, velocity, item, gravity, by)));
+    }
+
     // ---- 走、看、跳 ----
 
     /// `PathNavigation.moveTo(x, y, z, speedModifier)`：走得到（或者能走近一点）时返回 true。

@@ -12,6 +12,22 @@
 pub use sim;
 pub use modjar;
 
+/// 命名空间 `ns` 里会磨损的物品：名字、打一下掉几点、挖一块石头掉几点，按名字排。
+pub fn wearing(ns: &str) -> Vec<(&'static str, u16, u16)> {
+    let mut l: Vec<_> = world::reg()
+        .items
+        .iter()
+        .filter(|i| i.durability > 0)
+        .filter_map(|i| {
+            let s = sim::item::Stack::new(i.id, 1);
+            Some((i.name.strip_prefix(ns)?.strip_prefix(':')?, sim::item::damage_per_attack(&s), sim::item::damage_per_block(&s, world::STONE)))
+        })
+        .filter(|&(_, hit, dig)| (hit, dig) != (0, 0))
+        .collect();
+    l.sort();
+    l
+}
+
 /// 窗户模组 jar 的文件名（mod-resources「不随程序分发」）。
 pub const WINDOWS_JAR: &str = "mcw-windows-2.4.3-mc26.3neoforge.jar";
 
@@ -408,6 +424,11 @@ impl Game {
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
             self.mobs.tick(&self.world, &env);
+            // 像 `Game::mob_tick`：生物要改世界的当场做（扔东西、炸开、死时起作用的效果）
+            let edits = std::mem::take(&mut self.mobs.out.edits);
+            if !edits.is_empty() {
+                self.edit(|e, _| edits.into_iter().for_each(|f| f(e)));
+            }
             // 像 client 的 Camera：打中玩家的在这里结算
             let [hit_effects, shot_effects] = [std::mem::take(&mut self.mobs.out.hit_effects), std::mem::take(&mut self.mobs.out.shot_effects)];
             let mut hit_sounds = std::mem::take(&mut self.mobs.out.hit_sounds);

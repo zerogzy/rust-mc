@@ -228,10 +228,10 @@ fn 作用里交出命令() {
 fn 再加一次开关换成新的() {
     let (mut g, _r) = game(&[]);
     g.apply(vec![Cmd::AddEffect(inst(Effect::Speed, 200, 1).visible(false).show_icon(false))]);
-    assert_eq!(g.player.vitals.effect_flags(Effect::Speed), EffectFlags { visible: false, show_icon: false }, "前提：两个都关着");
+    assert_eq!(g.player.vitals.effect_flags(Effect::Speed), EffectFlags { visible: false, show_icon: false, ambient: false }, "前提：两个都关着");
     g.apply(vec![Cmd::AddEffect(inst(Effect::Speed, 100, 0))]);
     assert_eq!(on_player(&g, Effect::Speed), Some((200, 1)), "等级更低的不动时长和等级");
-    assert_eq!(g.player.vitals.effect_flags(Effect::Speed), EffectFlags { visible: true, show_icon: true }, "两个开关换成新的");
+    assert_eq!(g.player.vitals.effect_flags(Effect::Speed), EffectFlags { visible: true, show_icon: true, ambient: false }, "两个开关换成新的");
 }
 
 // mod-effects / 加效果的命令和开关 / 等级更高的换掉时长
@@ -510,7 +510,7 @@ fn assert_all(list: &[ParticleCmd], id: &str, color: u32) {
     }
 }
 
-// mod-particles / 效果冒的粒子 / 模组效果冒自己颜色的粒子
+// mod-particles / 身上的效果冒粒子 / 模组效果冒自己颜色的粒子
 #[test]
 fn 模组效果冒自己颜色的粒子() {
     let (mut g, _r) = game(&[]);
@@ -528,7 +528,7 @@ fn 模组效果冒自己颜色的粒子() {
     }
 }
 
-// mod-particles / 效果冒的粒子 / 关掉粒子就不冒
+// mod-particles / 身上的效果冒粒子 / 关掉粒子就不冒
 #[test]
 fn 关掉粒子就不冒() {
     let (mut g, _r) = game(&[]);
@@ -539,7 +539,7 @@ fn 关掉粒子就不冒() {
     assert_eq!(g.particles().len(), 0);
 }
 
-// mod-particles / 效果冒的粒子 / 用注册时写的粒子
+// mod-particles / 身上的效果冒粒子 / 用注册时写的粒子
 #[test]
 fn 用注册时写的粒子() {
     let (mut g, _r) = game(&[]);
@@ -550,7 +550,7 @@ fn 用注册时写的粒子() {
     assert!(list.iter().all(|p| p.particle.as_str() == "rmc_test_a:ember"), "都应是 rmc_test_a:ember");
 }
 
-// mod-particles / 效果冒的粒子 / 生物身上的原版效果
+// mod-particles / 身上的效果冒粒子 / 生物身上的原版效果
 #[test]
 fn 生物身上的原版效果() {
     let (mut g, _r) = game(&[]);
@@ -563,12 +563,26 @@ fn 生物身上的原版效果() {
     assert_all(&list, "minecraft:entity_effect", 0x87A363);
 }
 
-// mod-particles / 效果冒的粒子 / 玩家身上的原有效果不冒
+// mod-particles / 身上的效果冒粒子 / 玩家身上的原版效果也冒
 #[test]
-fn 玩家身上的原有效果不冒() {
+fn 玩家身上的原版效果也冒() {
     let (mut g, _r) = game(&[]);
     g.apply(vec![Cmd::AddEffect(inst(Effect::Speed, 4000, 0))]);
-    g.live(200);
-    assert_eq!(on_player(&g, Effect::Speed), Some((3800, 0)), "前提：速度一直在");
-    assert_eq!(g.particles().len(), 0);
+    g.live(400);
+    let list = g.particles();
+    assert_all(&list, "minecraft:entity_effect", 0x33EBFF);
+    assert!((60..=140).contains(&list.len()), "400 刻应冒 60 到 140 个，实际 {}", list.len());
+}
+
+// mod-particles / 身上的效果冒粒子 / 隐身和信标给的少冒
+#[test]
+fn 隐身和信标给的少冒() {
+    for (e, range) in [(inst(Effect::Invisibility, 9000, 0), 140..=260), (inst(Effect::Speed, 9000, 0).ambient(true), 100..=200)] {
+        let (mut g, _r) = game(&[]);
+        g.apply(vec![Cmd::AddEffect(e)]);
+        g.live(3000);
+        assert!(on_player(&g, e.effect).is_some(), "前提：效果一直在");
+        let n = g.particles().len();
+        assert!(range.contains(&n), "{:?} 冒了 {n} 个", e.effect);
+    }
 }

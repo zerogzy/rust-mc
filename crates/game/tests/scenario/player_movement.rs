@@ -105,6 +105,29 @@ fn 晚到的旧包() {
     assert_eq!(Some(s.g.player.pos), steps[4].pos);
 }
 
+// thrown-potions / 扔药水 / 跑着扔（扔的时候加上的 `getKnownMovement`：最近报的那一步。`ServerGamePacketListenerImpl` 的
+// `handleMovePlayer` 每收一步就换，`handleClientTickEnd` 在客户端一刻没动时清零；网络一抖，服务端一刻里会收到两步或者一步没有）
+#[test]
+fn 报来的步子算走多快() {
+    let mut s = Stage::new();
+    let known = |s: &Stage| s.g.player.known_movement();
+    assert_eq!(known(&s), DVec3::ZERO, "还没走过");
+    // 每一刻收到哪几步（往西走多少），走完以后算他一刻走多少
+    let table: [(&[f64], f64); 8] =
+        [(&[0.25], 0.25), (&[0.25, 0.125], 0.125), (&[], 0.125), (&[0.25], 0.25), (&[], 0.25), (&[], 0.0), (&[], 0.0), (&[0.125], 0.125)];
+    let mut at = FEET;
+    for (t, (steps, want)) in table.into_iter().enumerate() {
+        for d in steps {
+            at.x -= d;
+            let r = s.step(at);
+            s.send(r);
+        }
+        assert_eq!(s.tick(), [], "前提：第 {t} 刻没有拉回");
+        assert_eq!(s.g.player.pos, at, "前提：第 {t} 刻走到了");
+        assert_eq!(known(&s), DVec3::NEG_X * want, "第 {t} 刻，收到 {steps:?}");
+    }
+}
+
 // player-movement / 服务端检查移动 / 穿墙
 #[test]
 fn 穿墙() {
