@@ -10,7 +10,8 @@ use crate::effect::MobEffectInstance;
 use crate::hooks::{Cmd, Why};
 use crate::item::Stack;
 use super::ai::{EntityRef, GoalCtx};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
+use world::BlockId;
 
 /// `ConversionTracker`：连着泡（冻）够 `total_affliction` 刻开始变，再过 `total_conversion` 刻变完；中间离开就从头来。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,8 +108,11 @@ pub struct Interaction<'a> {
     pub(super) mobs: &'a mut Mobs,
     pub(super) i: usize,
     /// 手里拿着什么（原版物品不带命名空间）。
-    pub held: Option<&'a str>,
+    pub held: Option<&'static str>,
     pub env: &'a Env,
+    pub(super) get: &'a (dyn Fn(IVec3) -> BlockId + Sync),
+    /// 这一次右键掷好的两个随机数。
+    pub(super) rolls: (f32, f32),
 }
 
 impl Interaction<'_> {
@@ -118,6 +122,11 @@ impl Interaction<'_> {
 
     pub fn mob_mut(&mut self) -> &mut Mob {
         &mut self.mobs.list[self.i]
+    }
+
+    /// `super.mobInteract`：做引擎自己的那一半（喂食、驯服、骑……），返回它的结果。不调的，返回 `Used::Pass` 时引擎照旧接着做。
+    pub fn super_mob_interact(&mut self) -> Used {
+        self.mobs.engine_interact(self.i, self.held, self.env, self.get, self.rolls)
     }
 
     /// `Level.playSound`
@@ -139,8 +148,15 @@ impl Interaction<'_> {
 
 impl Mobs {
     /// 实体类重写的 `mobInteract`；没重写的返回 None。
-    pub(super) fn class_interact(&mut self, i: usize, held: Option<&str>, env: &Env) -> Option<Used> {
+    pub(super) fn class_interact(
+        &mut self,
+        i: usize,
+        held: Option<&'static str>,
+        env: &Env,
+        get: &(dyn Fn(IVec3) -> BlockId + Sync),
+        rolls: (f32, f32),
+    ) -> Option<Used> {
         let f = types::get(self.list[i].kind)?.builder.class.mob_interact?;
-        Some(f(&mut Interaction { mobs: self, i, held, env })).filter(|u| !matches!(u, Used::Pass))
+        Some(f(&mut Interaction { mobs: self, i, held, env, get, rolls })).filter(|u| !matches!(u, Used::Pass))
     }
 }
