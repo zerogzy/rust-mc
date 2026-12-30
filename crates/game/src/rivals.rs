@@ -117,6 +117,9 @@ pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (dam
             p.ignite(sim::mob::Dart::BURN);
         }
         if hurt(p, id, (by, &name), Hit::new(Cause::PlayerArrow, damage).from(back.at()), &crate::access::Sight(w), &g.lv, &mut g.mobs, from, 0.4) {
+            if let Some(e) = back.effect() {
+                p.add_effect(e);
+            }
             crate::aftermath::shot(g, &crate::access::Sight(w), id, Cause::PlayerArrow, dart);
             g.lv.events.push(g.mobs.arrow_lands(back.at()));
         } else {

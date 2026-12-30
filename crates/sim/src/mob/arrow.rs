@@ -79,6 +79,11 @@ impl Rebound {
     pub fn at(&self) -> DVec3 {
         self.0.pos
     }
+
+    /// 箭上的药效，打伤了才给。
+    pub fn effect(&self) -> Option<MobEffectInstance> {
+        self.0.arrow.and_then(|a| a.effect)
+    }
 }
 
 /// 射中玩家的那支箭，结算时要看的。
