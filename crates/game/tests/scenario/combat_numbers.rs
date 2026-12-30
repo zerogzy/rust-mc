@@ -222,7 +222,7 @@ fn 战利品表写的攻击伤害() {
     let mut p = Play::new();
     p.ok(
         "loot replace entity @s weapon.mainhand loot {pools:[{rolls:1,entries:[{type:\"item\",name:\"stick\",modifier:\
-         {function:\"set_attributes\",modifiers:[{id:\"t:a\",attribute:\"attack_damage\",amount:9,operation:\"add_value\",slot:\"mainhand\"}]}}]}]}",
+         {type:\"set_attributes\",modifiers:[{id:\"t:a\",attribute:\"attack_damage\",amount:9,operation:\"add_value\",slot:\"mainhand\"}]}}]}]}",
     );
     assert_eq!(p.g.inv.items[0].map(|s| s.name()), Some("stick"), "前提：拿着木棍");
     assert_eq!(p.hit(), 10.0);
