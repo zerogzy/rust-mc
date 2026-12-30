@@ -278,6 +278,32 @@ fn 挖方块两边一样() {
     }
 }
 
+// enchantment-loot / 精准采集的别的作用 / 联机时挖冰
+#[test]
+fn 联机时挖冰() {
+    for scheme in BOTH {
+        let mut d = Duo::new(scheme, GameMode::Survival, "stick");
+        let at = d.wall(id("ice"));
+        assert!(reg().state(d.theirs(at - IVec3::Y)).flag(world::blocks::flag::BLOCKS_MOTION), "前提：冰的下面是实心的");
+        d.it.attack_down = true;
+        d.it.press_attack();
+        let mut n = 0;
+        while d.mine(at) == id("ice") {
+            d.act();
+            n += 1;
+            assert!(n <= 15, "挖了 {n} 刻还在");
+            if d.mine(at) != id("ice") {
+                d.it.attack_down = false;
+                assert_eq!(d.mine(at), AIR, "变成水等服务端的");
+            }
+            d.serve();
+            d.hear();
+        }
+        assert_eq!(d.theirs(at), id("water"));
+        d.agree(at);
+    }
+}
+
 // block-prediction / 客户端先改方块 / 没确认时别人改了同一格
 #[test]
 fn 没确认时别人改了同一格() {

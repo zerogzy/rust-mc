@@ -1246,7 +1246,8 @@ impl Edits<'_> {
                 if !creative {
                     self.empty_hive(p, id, tool);
                 }
-                if !creative && crate::level::is_ice(id) && !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_ice_melting")) && {
+                // IceBlock.playerDestroy：只有服务端做，客户端预测时先是空气
+                if !creative && !self.lv.client_side && crate::level::is_ice(id) && !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_ice_melting")) && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {
