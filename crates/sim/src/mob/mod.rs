@@ -1512,8 +1512,10 @@ impl Mobs {
         } else if m.has(flag::NO_AI) && m.ride.is_none() {
             // LivingEntity.aiStep：不是 isEffectiveAi 就不 travel，只和别的互相挤
             self.jostle(m, false);
+            self.inside_without_walk(w, m);
         } else if m.kind == Kind::Bee || m.has(flag::FLY) {
             self.fly(w, m);
+            self.inside_without_walk(w, m);
         } else {
             self.walk(w, m);
         }
@@ -1657,6 +1659,13 @@ impl Mobs {
     fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let b = m.bbox();
         crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+    }
+
+    /// 不走 [`Self::walk`] 的（没有 AI 的、飞的）：原版 `aiStep` 里 `applyEffectsFromBlocks` 不看有没有 AI。没有模组按方块登记时不看。
+    fn inside_without_walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        if crate::entity_inside::by_block() {
+            self.inside_blocks(w, m);
+        }
     }
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
