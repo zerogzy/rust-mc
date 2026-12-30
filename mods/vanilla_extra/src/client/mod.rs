@@ -4,6 +4,7 @@ pub mod armor;
 pub mod arrow;
 pub mod bat;
 pub mod bow;
+pub mod brewing;
 pub mod creeper;
 pub mod enderman;
 pub mod fish;
