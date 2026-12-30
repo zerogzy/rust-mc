@@ -2,7 +2,7 @@
 
 ### Requirement: 探险地图的物品
 
-装了 `vanilla_extra` 时 SHALL 有 26.3 的 16 种探险地图：`abandoned_camp_map`、`buried_ancient_city_map`、`buried_mineshaft_map`、`buried_treasure_map`、`buried_trial_chambers_map`、`desert_pyramid_map`、`desert_village_map`、`jungle_pyramid_map`、`ocean_monument_map`、`plains_village_map`、`savanna_village_map`、`snowy_village_map`、`swamp_hut_map`、`taiga_village_map`、`warm_ocean_ruins_map`、`woodland_mansion_map`。它们 SHALL 和已填地图一样：叠 64 个、拿在手里展开并接着画、挂进展示框画出来、提示框写编号。制图台 SHALL 能复制、锁住它们，工作台 SHALL 能用空地图复制它们（物品标签 `clonable_maps`），两处都 SHALL NOT 能放大。
+装了 `vanilla_extra` 时 SHALL 有 26.3 的 16 种探险地图：`abandoned_camp_map`、`buried_ancient_city_map`、`buried_mineshaft_map`、`buried_treasure_map`、`buried_trial_chambers_map`、`desert_pyramid_map`、`desert_village_map`、`jungle_pyramid_map`、`ocean_monument_map`、`plains_village_map`、`savanna_village_map`、`snowy_village_map`、`swamp_hut_map`、`taiga_village_map`、`warm_ocean_ruins_map`、`woodland_mansion_map`。它们 SHALL 和已填地图一样：叠 64 个、拿在手里展开并接着画、挂进展示框画出来、提示框写编号。
 
 #### Scenario: 拿在手里
 
@@ -14,6 +14,15 @@
 - **WHEN** 把它挂进展示框
 - **THEN** 框里画的是这张图，占满一整格
 
+#### Scenario: 没装模组
+
+- **WHEN** 没装 `vanilla_extra`
+- **THEN** 没有这 16 种物品
+
+### Requirement: 复制、锁住探险地图
+
+制图台 SHALL 能复制、锁住探险地图，工作台 SHALL 能用空地图复制它们（物品标签 `clonable_maps`），两处都 SHALL NOT 能放大它们（标签 `extendable_maps` 里只有 `filled_map`）。
+
 #### Scenario: 制图台
 
 - **WHEN** 在制图台分别给它加纸、玻璃板、空地图
@@ -23,11 +32,6 @@
 
 - **WHEN** 在工作台把它和两张空地图放在一起，再把它放在中间、周围放 8 张纸
 - **THEN** 前一次得到三张同编号的，后一次没有结果
-
-#### Scenario: 没装模组
-
-- **WHEN** 没装 `vanilla_extra`
-- **THEN** 没有这 16 种物品
 
 ### Requirement: 探险地图指向结构
 
