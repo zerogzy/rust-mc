@@ -665,3 +665,23 @@ fn 点没有的绳结() {
     d.hear();
     assert!(d.s.clients[0].connection.closed().is_none());
 }
+
+// 审查意见（vanilla-extra-potions）：换手时服务端停下正在用的，客户端预测的手也要停；两只手拿的一样时，物品栏的更新看不出换过
+#[test]
+fn 换手时预测的手也停下() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "golden_apple");
+    d.inv.offhand = d.inv.items[0];
+    d.press_and_hold(10);
+    assert!(d.hand.hands().eating.is_some() && d.p.vitals.using, "前提：正在吃");
+    // 走控制器发动作的那条路：影子攒下，每帧收完包时发（`remote_menus`）
+    let mut c = crate::camera::Controller::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    (c.local.remote, c.game.hands_on.outbox, c.predictor) = (true, Some(Vec::new()), d.hand);
+    c.game.player.vitals.using = true;
+    let mut send = |action| {
+        c.game.hands_on.outbox.as_mut().unwrap().push(::game::Action::PlayerAction { action, pos: IVec3::ZERO, direction: IVec3::ZERO });
+        c.remote_menus();
+        (c.predictor.hands().eating.is_some(), c.game.player.vitals.using)
+    };
+    assert_eq!(send(::game::PlayerAct::DropItem), (true, true), "别的动作不停");
+    assert_eq!(send(::game::PlayerAct::SwapItemWithOffhand), (false, false));
+}

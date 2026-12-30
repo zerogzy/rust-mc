@@ -673,7 +673,7 @@ impl Ty {
                 }
                 Arg::BlockTest(Arc::new(test))
             }
-            Ty::Item => Arg::Item(item_test::read_item(r, missing)?.map(Arc::new)),
+            Ty::Item => Arg::Item(item_test::read_item(r, tags, missing)?.map(Arc::new)),
             Ty::ItemTest => Arg::ItemTest(Arc::new(ItemTest::read(r, tags, missing)?)),
             Ty::SlotSource => Arg::Slots(loot::arg::read_slots(r, tags)?),
             Ty::Slot => Arg::Int(loot::arg::read_slot(r)?),
@@ -733,7 +733,7 @@ impl Ty {
                     return Err(r.error("particle.notFound", &[&id]));
                 }
                 let c = if r.peek() == Some('{') { snbt::read_compound(r)? } else { Compound::new() };
-                Arg::Particle(particle_args::read(&id, &c).map_err(|why| err("particle.invalidOptions", &[&why]))?)
+                Arg::Particle(particle_args::read(&id, &c, tags).map_err(|why| err("particle.invalidOptions", &[&why]))?)
             }
             Ty::GameMode => {
                 let s = r.read_unquoted();
@@ -825,7 +825,7 @@ impl Ty {
 fn effect(id: &str) -> Option<Effect> {
     let (ns, path) = id.split_once(':')?;
     if ns == "minecraft" {
-        return Effect::parse(path).filter(|e| e.key().starts_with("effect.minecraft."));
+        return Effect::parse(path).filter(|e| e.key().starts_with("effect.minecraft.")).or_else(|| Effect::parse(id));
     }
     Effect::parse(id).or_else(|| Effect::parse(path).filter(|e| e.key() == format!("effect.{ns}.{}", path.replace('/', "."))))
 }

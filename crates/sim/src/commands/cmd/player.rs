@@ -311,8 +311,9 @@ fn effects_of(c: &Ctx, e: EntityId) -> Vec<MobEffectInstance> {
 
 fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let effect = a.effect("effect")?;
-    // 引擎没有瞬时效果（瞬间治疗、瞬间伤害、饱和），时长都按秒数算
-    let ticks = if a.has("infinite") { FOREVER } else { a.opt_int("seconds").map_or(600, |v| v * 20) };
+    // computeDurationInTicks：瞬时效果的秒数当刻数用，没写是 1 刻
+    let (unit, own) = if crate::effect::is_instantaneous(effect) { (1, 1) } else { (20, 600) };
+    let ticks = if a.has("infinite") { FOREVER } else { a.opt_int("seconds").map_or(own, |v| v * unit) };
     let show = !a.opt_bool("hideParticles").unwrap_or(false);
     let new = MobEffectInstance::new(effect, ticks, a.opt_int("amplifier").unwrap_or(0) as u8).visible(show).show_icon(show);
     let mut tally = Tally::default();

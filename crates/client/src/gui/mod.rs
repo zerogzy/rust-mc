@@ -142,6 +142,8 @@ pub struct Gui {
     pub screen: Option<screen::Screen>,
     /// 家具、手册这些老模组的界面。
     pub page: Option<crate::page::Page>,
+    /// 服务端登记了的附魔，每帧从副本拿（提示框、创造模式的附魔书用）。
+    pub enchantments: Arc<sim::enchantment::Enchantments>,
     /// Shift 按着（说明文字用）。
     pub shift: bool,
     pub ctrl: bool,
@@ -239,6 +241,7 @@ impl Gui {
             sign: None,
             chat: Default::default(),
             page: None,
+            enchantments: Default::default(),
             shift: false,
             ctrl: false,
             screen: None,
@@ -413,6 +416,12 @@ impl Gui {
             0 => n,
             k => format!("{n} (+{k})"),
         }
+    }
+
+    /// 名字的颜色（ARGB）：名字自己写了的照它，没写的看稀有度（`ItemStack.getStyledHoverName`）。
+    pub fn name_color(&self, s: &Stack) -> u32 {
+        let own = sim::components::name(s, &|k, a| self.words_of(k, a)).and_then(|n| n.1);
+        own.map_or_else(|| sim::components::rarity(s).color(), |c| 0xFF00_0000 | c)
     }
 
     /// 读一张界面贴图（textures/<name>.png），第一次用时放进图集。
@@ -590,14 +599,9 @@ impl Gui {
         }
     }
 
-    /// 语言文件里的一句，按顺序填上参数（%s、%1$s）。
+    /// 语言文件里的一句，填上参数（[`sim::text::fill`]）。
     pub fn fill(&self, key: &str, args: &[&str]) -> String {
-        let mut s = self.tr(key);
-        for (i, a) in args.iter().enumerate() {
-            s = s.replace(&format!("%{}$s", i + 1), a);
-            s = s.replacen("%s", a, 1);
-        }
-        s
+        sim::text::fill(self.tr(key), args)
     }
 
     /// 带参数的一行提示；@ 开头的参数也是语言文件里的键。
@@ -711,8 +715,9 @@ impl Gui {
                 let w = self.text_width(&name);
                 let x = ((self.size.0 - w) / 2.0).floor();
                 let y = h - 59.0 + if creative { 14.0 } else { 0.0 };
+                let color = (alpha << 24) | (self.name_color(&s) & 0xFF_FFFF);
                 self.backdrop(cv, x, y, w, alpha);
-                self.font.draw_as(cv, &mut self.atlas, &name, x, y, (alpha << 24) | 0xFF_FFFF, true, s.title != 0);
+                self.font.draw_as(cv, &mut self.atlas, &name, x, y, color, true, s.title != 0);
             }
         }
     }

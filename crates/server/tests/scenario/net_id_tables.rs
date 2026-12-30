@@ -8,7 +8,7 @@ use protocol::{
     ByteReader, ClientConnection, ClientEvent, ClientOptions, CodecError, Component, FriendlyByteBuf, HANDSHAKE_VERSION, Protocols, RegistryAccess, RegistrySnapshot,
     StreamCodec,
 };
-use server::stack::{MAX_INSIDE, Read, read, write};
+use server::stack::{self, MAX_INSIDE, Read, write};
 use server::{DedicatedServer, Tuning, WorldSetup};
 use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, title_text};
 use sim::level::Level;
@@ -79,6 +79,14 @@ fn bytes(i: &ItemStack) -> Vec<u8> {
 
 fn decode(data: &mut ByteReader) -> ItemStack {
     ITEM_STACK.decode(data).unwrap_or_else(|e| panic!("包读不出来：{e:?}"))
+}
+
+/// 读，顺便看只检查不登记的那条路说的一样：同样收，或者同一个原因不收。
+#[track_caller]
+fn read(i: &ItemStack) -> Result<Read, CodecError> {
+    let got = stack::read(i);
+    assert_eq!(stack::check(i).err().map(|e| e.0), got.as_ref().err().map(|e| e.0.clone()), "{i:?}");
+    got
 }
 
 /// 写成字节再读回来。
@@ -317,7 +325,7 @@ fn 写的时候最多_64_份() {
 // ---------------- 坏的物品堆不收 ----------------
 
 /// 每一种组件都有的一批物品。
-fn every_component() -> Vec<ItemStack> {
+pub(crate) fn every_component() -> Vec<ItemStack> {
     let mut lv = Level::new(1);
     let tag = lv.pack(vec![Some(named("diamond"))]);
     let mut all: Vec<ItemStack> = specials().iter().map(|(s, _)| write(s, &lv)).collect();

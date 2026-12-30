@@ -9,7 +9,7 @@ use modapi::{AIR, BlockCtx, BlockId, DVec3, IVec3, InteractionResult, Slot, Stac
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-use crate::bottles::{brew_level, filled, is_cocktail, is_drink, water_bottle};
+use crate::bottles::{brew_level, filled, is_cocktail, is_drink};
 use crate::hand::*;
 use crate::table::{Entry, NS, base, drink_levels, matches, own, recipes, st};
 
@@ -116,11 +116,10 @@ pub fn signature(m: &Mix) -> (Vec<Entry>, u32) {
     if m.is_empty() {
         return (Vec::new(), PLAIN);
     }
-    let water = water_bottle().map(|s| s.id);
     let (mut merged, mut colors): (Vec<Entry>, Vec<u8>) = (Vec::new(), Vec::new());
     for s in m.slots()[..SLOTS].iter().flatten() {
         // 药水：白色，效果取药水自带的（水瓶没有）
-        if Some(s.id) == water {
+        if modapi::is_water_bottle(s) {
             colors.push(15);
             continue;
         }
@@ -196,7 +195,7 @@ fn add(c: &mut BlockCtx, p: IVec3, s: Stack) {
         st("empty_bottle", 1)
     } else if is_cocktail(&s) {
         st("empty_glassware", 1)
-    } else if water_bottle().is_some_and(|w| w.id == s.id) {
+    } else if modapi::is_water_bottle(&s) {
         Stack::named("glass_bottle", 1)
     } else {
         None

@@ -798,6 +798,52 @@ fn 不是创造模式的中键拖不出东西() {
     }
 }
 
+// net-inventory / 点击由服务端结算 / 不是创造模式（物品的组件只检查、不登记：登记了的不释放，能一直发新的把内存占满）
+#[test]
+fn 不是创造模式时不登记组件() {
+    for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {
+        let creative = mode == GameMode::Creative;
+        let mut r = Room::new(mode);
+        let text = format!("{{\"minecraft:custom_data\":{{rmc_slot_{mode:?}:1}}}}");
+        let mut o = protocol::FriendlyByteBuf::new();
+        o.write_utf_max(&text, 1000).unwrap();
+        let name = world::Identifier::parse("rust_mc:patch").unwrap();
+        let sent = ItemStack { components: vec![(name, o.into_vec().into())], ..item("stone", 1) };
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: sent });
+        r.pump();
+        assert_eq!(r.g.inv.items[0].is_some(), creative, "{mode:?}：创造模式的照样放得进");
+        assert_eq!(sim::components::is_registered(&text), creative, "{mode:?}");
+        r.stays();
+    }
+}
+
+/// 写坏的物品：每一种内容、什么模式都断开（原版在解包时断开，不看模式），同一批里后面的不办；没写坏的不断开。
+#[test]
+fn 创造模式放写坏的物品() {
+    for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {
+        for good in crate::net_id_tables::every_component() {
+            for k in 0..good.components.len() {
+                let mut bad = good.clone();
+                let data = &bad.components[k].1;
+                bad.components[k].1 = data.slice(..data.len() - 1);
+                for (stack, broken) in [(&good, false), (&bad, true)] {
+                    let what = format!("{mode:?}，{}，写坏了：{broken}", good.components[k].0);
+                    let mut r = Room::new(mode);
+                    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: stack.clone() });
+                    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 37, item_stack: item("stone", 1) });
+                    // 不用 `pump`：它看见断开就算失败
+                    r.s.receive(&mut r.g, &mut EmbeddedHooks);
+                    r.s.requests(&mut r.g, &mut r.w);
+                    r.people[A].c.tick(&mut ());
+                    assert_eq!(r.people[A].c.closed().is_some(), broken, "{what}");
+                    let placed = mode == GameMode::Creative && !broken;
+                    assert_eq!([0, 1].map(|i| r.g.inv.items[i].is_some()), [placed; 2], "{what}");
+                }
+            }
+        }
+    }
+}
+
 /// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
 /// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
 #[test]
