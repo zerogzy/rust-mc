@@ -263,7 +263,9 @@ impl CloudData {
 
     fn load(&self) -> Option<Cloud> {
         let item = unpack(&Some(self.item.clone()))?;
-        let ticks = |n: i32| n.clamp(-sim::cloud::MAX_TICKS, sim::cloud::MAX_TICKS);
+        // 夹到包里收得下的一半：读回来还会往上加，加到包不收，客户端就看不见它了
+        const MAX: i32 = sim::cloud::MAX_TICKS / 2;
+        let ticks = |n: i32| n.clamp(-MAX, MAX);
         Some(Cloud {
             // 刻数会往上加，写坏的大数不让它溢出
             age: ticks(self.age),
@@ -1846,6 +1848,19 @@ mod tests {
         let a: ColumnEdits = [(0, 1u32), (65535, 0), (2000 << 8 | 7, 4)].into_iter().collect();
         let b: ColumnEdits = [(12, 5u32)].into_iter().collect();
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
+    }
+
+    /// 写坏的大刻数读回来，往后走很多刻也还在包收得下的范围里（`sync/object.rs`）。
+    #[test]
+    fn broken_cloud_ticks_leave_room() {
+        let item = pack(Some(Stack::new(1, 1))).unwrap();
+        for n in [i32::MAX, i32::MIN] {
+            let c = CloudData { pos: [0.0; 3], item: item.clone(), age: n, duration: n, wait_time: n, reapplication_delay: n, duration_on_use: n, radius_on_use: 0.0, radius_per_tick: 0.0, radius: 3.0, owner: None };
+            let c = c.load().unwrap();
+            for t in [c.age, c.duration, c.wait_time] {
+                assert!(t.abs() <= sim::cloud::MAX_TICKS - 1_000_000, "{n} 读成了 {t}");
+            }
+        }
     }
 
     /// 测试辅助自己对不对：写一个存档、读回来。
