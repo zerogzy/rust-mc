@@ -14,6 +14,7 @@
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
 //! `thrown`：200 瓶喷溅药水同时在天上飞，70 只生物散在中间，世界一刻多久（vanilla-extra-thrown-potions）。
 //! `clouds`：50 朵药水云，圈里没有生物、每朵圈里站着 4 只各量一遍。
+//! `stands`：200 个酿造台，空着、材料对不上、正在酿各量一遍（vanilla-extra-brewing）；配方在官方 jar 里，找不到就停下。
 //! `crowd`、`monsters` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
@@ -388,6 +389,60 @@ fn clouds() {
     }
 }
 
+/// 200 个酿造台走 802 刻，正好酿完两轮；每轮开头重新放瓶子、材料和燃料，放的那一下不算在里面。
+fn stands() {
+    modjar::set_official(Some(assets::find_jar(None).expect("酿造的配方在官方 26.3 jar 里")));
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let item = |name: &str| Stack::named(name, 1).expect("装了 vanilla_extra");
+    let mut water = item("potion");
+    sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut water);
+    // 火药只变饮用型的，配方最多；喷溅型的水瓶一条都对不上
+    let mut splash = item("splash_potion");
+    sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut splash);
+    let stuck = [Some(splash), Some(splash), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
+    let load = [Some(water), Some(water), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
+    let stand = reg().default_of("brewing_stand").expect("装了 vanilla_extra");
+    let at = |k: i32| IVec3::new(k % 20 * 2, 64, k / 20 * 2);
+    println!("== stands：200 个酿造台，世界每刻平均 / 最慢一刻（µs）==");
+    for i in 0..ROUNDS {
+        for (name, load) in [("空着", None), ("对不上", Some(stuck)), ("在酿", Some(load))] {
+            let rules = modtest::RulesDir::new();
+            let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
+            let mut edit = |g: &mut modtest::Game, f: &mut dyn FnMut(&mut Edits)| {
+                let mut e = Edits::new(&g.world, &mut g.lv);
+                f(&mut e);
+                e.flush();
+                let l = e.finish();
+                drop(e);
+                l.into_iter().for_each(|(p, s)| g.world.set(p.into(), s));
+            };
+            edit(&mut g, &mut |e| (0..200).for_each(|k| e.set(at(k), stand)));
+            g.tick(1);
+            let (mut sum, mut worst) = (0.0, 0f64);
+            for t in 0..802 {
+                if let Some(load) = load.filter(|_| t % 401 == 0) {
+                    edit(&mut g, &mut |e| {
+                        for k in 0..200 {
+                            e.entity(at(k)).items = load.to_vec();
+                            e.inventory_changed(at(k));
+                        }
+                    });
+                }
+                let start = Instant::now();
+                g.tick(1);
+                let ns = start.elapsed().as_nanos() as f64;
+                g.lv.events.clear();
+                (sum, worst) = (sum + ns, worst.max(ns));
+                if name == "在酿" && t % 401 == 400 {
+                    let done = |k| g.lv.entities[&at(k)].items[3].is_none();
+                    assert!((0..200).all(done), "都酿好了");
+                }
+            }
+            println!("{i} {name}  {:>8.1} / {:>8.1}", sum / 802.0 / 1000.0, worst / 1000.0);
+        }
+    }
+}
+
 /// 超平坦农田：y = 63 一格草方块一格耕地相间，耕地上种着小麦，下面是泥土。改过的格子记在表里。
 struct Field {
     map: Map<IVec3, BlockId>,
@@ -491,11 +546,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|thrown|clouds]，不写就都跑（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|thrown|clouds|stands]，不写就都跑（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters", "thrown", "clouds"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "thrown", "clouds", "stands"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -514,11 +569,14 @@ fn main() {
     if case == "clouds" {
         return clouds();
     }
+    if case == "stands" {
+        return stands();
+    }
     let rules = match case.as_str() {
         "none" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / thrown / clouds）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / thrown / clouds / stands）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();
