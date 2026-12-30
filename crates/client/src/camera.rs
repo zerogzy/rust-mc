@@ -688,7 +688,7 @@ impl Controller {
         // 副手的由模组画的，引擎不画它
         self.hands.tick_off(self.game.inv.offhand.filter(|s| !crate::modmodels::owns_hand(Some(*s), true)));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
-        self.mob_particles(fx);
+        self.mob_particles(&*w, fx);
         // 联机时影子不捡东西，照收到的包放
         let taken = std::mem::take(&mut self.replica.entities.taken);
         fx.picked(if self.local.remote { taken } else { t.picked });
@@ -698,13 +698,24 @@ impl Controller {
     }
 
     /// 生物每刻自己放的粒子（`aiStep` 里只在客户端做的那一段）。
-    fn mob_particles(&self, fx: &mut crate::fx::Fx) {
+    fn mob_particles(&self, w: &impl Blocks, fx: &mut crate::fx::Fx) {
         let p = &self.game.player;
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         for m in self.replica.entities.mobs().iter().filter(|m| m.alive()) {
-            let Some(f) = sim::mob::types::get(m.kind).and_then(|t| t.builder.class.client_tick) else { continue };
+            let Some(class) = sim::mob::types::get(m.kind).map(|t| &t.builder.class) else { continue };
             let mut put = Vec::new();
-            f(m, &mut || fx.sounds.rand() as f64, &mut |c| put.push(c));
+            let mut random = || fx.sounds.rand() as f64;
+            // `Entity.spawnSprintParticle`；速度没有同步，用这一刻挪的算（走路的地面摩擦 0.6 × 0.91）
+            let vel = (m.pos - m.old) * 0.546;
+            if class.sprint_particle.is_some_and(|f| f(vel, &mut random)) {
+                let on = (m.pos - DVec3::Y * 0.2).floor().as_ivec3();
+                let at = m.pos + DVec3::new((random() - 0.5) * m.width(), 0.1, (random() - 0.5) * m.width());
+                let block = sim::particle::ParticleCmd { particle: world::Identifier::of("minecraft", "block").expect("原版的名字"), color: None, scale: 1.0, thing: Some(w.block(on.x, on.y, on.z)), pos: at, count: 0, dist: DVec3::new(vel.x * -4.0, 1.5, vel.z * -4.0), speed: 1.0 };
+                put.push(block);
+            }
+            if let Some(f) = class.client_tick {
+                f(m, &mut random, &mut |c| put.push(c));
+            }
             put.iter().for_each(|c| fx.world.put_particles(c, eye));
         }
     }

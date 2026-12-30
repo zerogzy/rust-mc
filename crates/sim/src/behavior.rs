@@ -545,6 +545,13 @@ impl<'a> BlockCtx<'_, 'a> {
         }
     }
 
+    /// 26.3 `Level.updateNeighborsAt(pos, block)`：六面的邻居各收到一次邻居变化。
+    pub fn update_neighbors_at(&mut self, p: IVec3) {
+        for d in 0..6 {
+            self.e.neighbor_changed(p + crate::place::vec(d));
+        }
+    }
+
     /// `super.updateShape`，见 [`BlockView::vanilla_update_shape`]。
     pub fn view(&self) -> BlockView<'_> {
         BlockView { v: &*self.e }
@@ -994,6 +1001,14 @@ impl Edits<'_> {
             && let Some(b) = of_state(id)
         {
             b.on_place(&mut BlockCtx { e: self }, id, p, was);
+        }
+        // 模组给底层的方块登记的（vanilla-extra-iron-golem D3）
+        if flags & UPDATE_SKIP_ON_PLACE == 0
+            && !self.lv.client_side
+            && !r.same_block(was, id)
+            && let Some(f) = self.lv.hooks.block_calls.placed(r.state(id).block)
+        {
+            f(&mut BlockCtx { e: self }, id, p, was);
         }
         // 26.3 `Level.setBlock`：这一格已经不是刚写进去的状态（被 onPlace 改掉）就不通知邻居
         if self.get(p) != id {

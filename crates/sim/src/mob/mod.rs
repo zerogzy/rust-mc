@@ -643,6 +643,8 @@ pub struct Out {
     pub hits: Vec<(Kind, f32, DVec3, u32)>,
     /// 上面第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
+    /// `hits` 里第几条打伤了，就把那个玩家往上抛多少（没算击退抗性）。
+    pub hit_lifts: Vec<(usize, f64)>,
     /// `hits` 里第几条打伤了，才放的声音。
     pub hit_sounds: Vec<(usize, Event)>,
     /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
@@ -1628,7 +1630,8 @@ impl Mobs {
         if m.moved > m.next_step && m.on_ground {
             m.next_step = m.moved.floor() + 1.0;
             if d2 < 400.0 {
-                self.out.cry(m.pos, m.kind.spec().voice.step, 0.15, 1.0);
+                let volume = types::get(m.kind).map_or(0.15, |t| t.builder.class.step_volume);
+                self.out.cry(m.pos, m.kind.spec().voice.step, volume, 1.0);
             }
         }
     }

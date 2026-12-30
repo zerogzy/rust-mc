@@ -411,6 +411,7 @@ fn convert(r: &mut Registrar, t: &PendingType, a: &AttributeSupplier, find: &dyn
         hp: a.get(Attribute::MaxHealth).unwrap_or(20.0) as f32,
         speed: a.get(Attribute::MovementSpeed).unwrap_or(0.7) as f32,
         herd: if class.wild.is_some() { base.herd } else { [1, 1] },
+        step: a.get(crate::attribute::STEP_HEIGHT).unwrap_or(base.step),
         // 叫声（design.md D12）：音量 1.0（`getSoundVolume` 的默认），没有脚步声；用引擎自带行为的照它填的
         voice: {
             let s = t.builder.class.sounds;

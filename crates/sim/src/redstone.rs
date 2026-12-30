@@ -1196,6 +1196,10 @@ impl Edits<'_> {
 
     /// 发射器对特殊物品的做法：Some(Ok(换成什么))、Some(Err) = 没用成；None = 当普通东西吐出去。
     fn dispense_use(&mut self, p: IVec3, f: usize, s: Stack) -> Option<Result<Slot, ()>> {
+        // 模组登记的（vanilla-extra-iron-golem D4）
+        if let Some(call) = self.lv.hooks.block_calls.dispense(s.id) {
+            return Some(call(&mut crate::behavior::BlockCtx { e: self }, crate::hooks::BlockSource { pos: p, facing: f }, s));
+        }
         let q = p + vec(f);
         let here = self.get(q);
         match s.name() {

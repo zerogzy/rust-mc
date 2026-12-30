@@ -291,6 +291,11 @@ impl GoalCtx<'_> {
         }
     }
 
+    /// 这个 UUID 的玩家（`EntityReference.getPlayer`）；不在场是 None。
+    pub fn player_by_uuid(&self, who: [i32; 4]) -> Option<super::ctx::EntityRef> {
+        self.mobs.people.iter().find(|p| p.1 == who).map(|p| super::ctx::EntityRef::Human(p.0))
+    }
+
     /// `makeSound`
     pub fn make_sound(&mut self, name: &'static str) {
         self.mobs.make_sound(self.m, name);

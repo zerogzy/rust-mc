@@ -228,6 +228,14 @@ fn init_g(r: &mut Registrar) {
 
     // 属性：攻击伤害基础值 4
     add("fighter", class(), AttributeSupplier::monster().add(Attribute::AttackDamage, 4.0));
+
+    // 能打谁由实体类说：会还手、会近战的一对，只差登记了不打玩家；另一只自己找玩家
+    let brawler = || class().goal(1, Goal::MeleeAttack { speed: 1.0, follow_even_if_not_seen: false }).target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false });
+    let armed = || AttributeSupplier::monster().add(Attribute::AttackDamage, 3.0);
+    add("brawler", brawler(), armed());
+    add("peaceful", brawler().can_attack(|_, kind| kind.is_some()), armed());
+    let seeker = class().target_goal(1, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true });
+    add("shy_seeker", seeker.can_attack(|_, kind| kind.is_some()), armed());
 }
 
 // ---------------- 辅助 ----------------
@@ -978,4 +986,60 @@ fn follow_range_modifier() {
     g.mob_ticks(40);
     assert_value(mob(&g, id), Attribute::FollowRange, 32.0);
     assert_eq!(mob(&g, id).target_ref(), Some(EntityRef::Player), "目标应是玩家");
+}
+
+// ---------------- 能打谁由实体类说 ----------------
+
+/// 登记了不打玩家的和没登记的，各在玩家旁边 3 格；玩家是生存模式。
+fn peaceful_and_brawler() -> (Game, RulesDir, u32, u32) {
+    let (mut g, rules) = game();
+    g.prey = true;
+    let peaceful = spawn(&mut g, "rmc_test_g:peaceful", 3.5, 0.5);
+    let brawler = spawn(&mut g, "rmc_test_g:brawler", 0.5, 3.5);
+    never_targets(&mut g, peaceful, 5);
+    assert_eq!(mob(&g, brawler).target_ref(), None, "前提：没挨打都不找玩家");
+    (g, rules, peaceful, brawler)
+}
+
+/// 打中玩家的全是没登记的那一种，而且打中过。
+#[track_caller]
+fn only_brawler_struck(g: &Game) {
+    let k = kind("rmc_test_g:brawler");
+    assert!(!g.struck.is_empty(), "没登记的打到了玩家");
+    assert!(g.struck.iter().all(|h| h.0 == k), "登记了的一下也没打：{:?}", g.struck);
+}
+
+// mod-entity-ai / 能打谁由实体类说 / 不打玩家的
+#[test]
+fn class_that_never_attacks_players() {
+    let (mut g, _rules, peaceful, brawler) = peaceful_and_brawler();
+    let from = g.player.pos;
+    for id in [peaceful, brawler] {
+        hurt(&mut g, id, 1.0, PLAYER, from);
+    }
+    let mut angry = false;
+    for t in 1..=200 {
+        g.mob_ticks(1);
+        assert_eq!(mob(&g, peaceful).target_ref(), None, "第 {t} 刻：不还手");
+        angry |= mob(&g, brawler).target_ref() == Some(EntityRef::Player);
+    }
+    assert!(angry, "没登记的盯上玩家");
+    only_brawler_struck(&g);
+}
+
+// mod-entity-ai / 能打谁由实体类说 / 需求正文「挑目标、正在打的时候都不算它」（没有单独的场景）
+#[test]
+fn class_rule_covers_picking_and_fighting() {
+    // 已经盯着玩家的
+    let (mut g, _rules, peaceful, brawler) = peaceful_and_brawler();
+    for id in [peaceful, brawler] {
+        mob_mut(&mut g, id).target = PLAYER;
+    }
+    g.mob_ticks(200);
+    only_brawler_struck(&g);
+    // 自己找玩家的；没登记的找得到，见 `targets_survival_player`
+    let (mut g, _rules) = game();
+    g.prey = true;
+    let id = spawn(&mut g, "rmc_test_g:shy_seeker", 5.5, 0.5);
+    never_targets(&mut g, id, 200);
 }

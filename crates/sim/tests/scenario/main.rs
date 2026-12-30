@@ -33,6 +33,7 @@ mod item_behavior;
 mod leaves_vanilla;
 mod mod_attachments;
 mod mod_block_entity;
+mod mod_block_hooks;
 mod mod_capabilities;
 mod mod_commands;
 mod mod_config;

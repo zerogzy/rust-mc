@@ -15,6 +15,7 @@ use crate::mob::monster::{DifficultyInstance, EquipmentSlot, can_see_sky};
 use crate::mob::types::Attribute;
 use crate::mob::{GONE, Kind, Mob, flag, path, turn};
 use glam::{DVec3, IVec3};
+use world::BlockId;
 use world::blocks::{flag as block_flag, fluid, reg};
 
 impl GoalCtx<'_> {
@@ -169,6 +170,50 @@ impl GoalCtx<'_> {
         let id = self.mobs.try_spawn(self.w.0, kind, p, reason, apart, &players);
         self.mobs.players = players;
         id
+    }
+
+    /// `SpawnUtil.trySpawnMob(kind, …, 不看碰撞)`：在 `start` 横着 `xz`、上下 `y` 格以内试 `attempts` 次，从高处往下找头一格
+    /// `on(脚下的方块, 上面的方块)` 说能站的，`free(self, 站的那一格)`（`checkSpawnObstruction`）说放得开就放。
+    /// 放下了返回编号，已经调过 `finalizeSpawn`。
+    pub fn try_spawn_mob(&mut self, kind: Kind, start: IVec3, attempts: u32, [xz, y]: [i32; 2], on: fn(BlockId, BlockId) -> bool, free: fn(&Self, IVec3) -> bool) -> Option<u32> {
+        for _ in 0..attempts {
+            let [dx, dz] = [0; 2].map(|_| self.random_int(2 * xz + 1) - xz);
+            let top = start + IVec3::new(dx, y, dz);
+            if !self.mobs.border.has_block(top) || !self.w.0.loaded(top.x >> 4, top.z >> 4) {
+                continue;
+            }
+            let mut above = self.block(top);
+            let found = (1..=2 * y + 1).find_map(|d| {
+                let p = top - IVec3::Y * d;
+                let below = self.block(p);
+                let ok = on(below, above);
+                above = below;
+                ok.then_some(p + IVec3::Y)
+            });
+            if let Some(p) = found.filter(|&p| free(self, p)) {
+                let id = self.mobs.spawn(kind, p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, false);
+                self.mobs.finalize_spawn(id, Why::Summoned, &mut None);
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    /// `NaturalSpawner.isValidEmptySpawnBlock`：身子能占着这一格。
+    pub fn valid_empty_spawn_block(&self, kind: Kind, p: IVec3) -> bool {
+        crate::mob::natural::empty(kind, self.block(p))
+    }
+
+    /// 同上，不看那一格里的流体（给的是 `Fluids.EMPTY`）。
+    pub fn valid_empty_spawn_block_dry(&self, kind: Kind, p: IVec3) -> bool {
+        crate::mob::natural::empty_dry(kind, self.block(p))
+    }
+
+    /// `isUnobstructed`：`kind` 站在 `p` 这一格中间时不挨着别的活物，自己也算。
+    pub fn unobstructed_by_entities(&self, kind: Kind, p: IVec3) -> bool {
+        let [w, h] = kind.spec().size;
+        let b = crate::collide::Aabb::at_feet(p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), w, h);
+        !self.m.bbox().intersects(&b) && super::swim::free(&self.mobs.list, &self.mobs.players, &b)
     }
 
     /// 给别的一只定目标（`setTarget`）。

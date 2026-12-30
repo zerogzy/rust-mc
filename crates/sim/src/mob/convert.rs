@@ -137,6 +137,11 @@ impl Interaction<'_> {
         Used::Open(key)
     }
 
+    /// `random.nextFloat()`
+    pub fn random_float(&mut self) -> f32 {
+        self.mobs.f()
+    }
+
     /// 见 [`super::ai::GoalCtx::roll_offers`]；在打开对着它的菜单之前办好。
     pub fn roll_offers(&mut self, trade_set: &str, done: crate::trading::OffersDone) {
         let mob = self.mob().id;
