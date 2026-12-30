@@ -10,6 +10,6 @@ import java.lang.annotation.Target;
 public @interface SubscribeEvent {
     EventPriority priority() default EventPriority.NORMAL;
 
-    /** 收下但不起作用：引擎里事件一被取消就不再往下传。 */
+    /** 取消了的也要。只管同一个模组的：引擎里事件一被取消，后面的模组就收不到了（bridge-hooks 的 debt.md）。 */
     boolean receiveCanceled() default false;
 }

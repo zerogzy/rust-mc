@@ -74,6 +74,11 @@ public class Item implements ItemLike {
         };
     }
 
+    @Extra
+    public final boolean rmcIsConsumable() {
+        return this.properties.consumable() != null;
+    }
+
     /** 默认结算（饥饿值、数量减 1）由引擎做，Consumable 带的效果在这里做。只在吃完的回调里有用。 */
     public ItemStack finishUsingItem(ItemStack itemStack, Level level, LivingEntity entity) {
         Consumable consumable = this.properties.consumable();
@@ -88,7 +93,7 @@ public class Item implements ItemLike {
         return InteractionResult.PASS;
     }
 
-    // 下面几个引擎还不会调（rmc.bridge.Commit 启动时写日志），留着让 super 有得调
+    // 下面有几个引擎还不会调（rmc.bridge.Commit 启动时写日志），留着让 super 有得调
 
     public ItemUseAnimation getUseAnimation(ItemStack itemStack) {
         Consumable consumable = this.properties.consumable();

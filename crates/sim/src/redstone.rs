@@ -82,6 +82,11 @@ pub(crate) fn swing_sound(id: BlockId, open: bool) -> String {
     }
 }
 
+/// 信号由模组的行为给：模组自己的方块，或者重写了给信号方法的引擎类的子类（门、楼梯……），状态又是信号源。
+fn own_signal(k: Kind, id: BlockId) -> bool {
+    reg().state(id).flag(flag::SIGNAL_SOURCE) && (k == Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::SIGNAL))
+}
+
 impl Edits<'_> {
     // ---------------- 谁在供电 ----------------
 
@@ -105,7 +110,7 @@ impl Edits<'_> {
             Kind::RedstoneBlock => 15,
             Kind::TrappedChest => self.lv.entities.get(&p).map_or(0, |b| b.viewers.min(15)),
             Kind::Tech => self.ie_signal(p, id, d, false),
-            Kind::Mod if reg().state(id).flag(flag::SIGNAL_SOURCE) => crate::behavior::of_state(id).map_or(0, |b| b.get_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15)),
+            k if own_signal(k, id) => crate::behavior::of_state(id).map_or(0, |b| b.get_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15)),
             _ => 0,
         }
     }
@@ -118,7 +123,7 @@ impl Edits<'_> {
             Kind::Hook | Kind::Rod => facing_of(id) == d,
             Kind::Plate | Kind::Weighted | Kind::DetectorRail | Kind::TrappedChest | Kind::Sculk | Kind::Calibrated => d == UP,
             Kind::Tech => return self.ie_signal(p, id, d, true),
-            Kind::Mod if reg().state(id).flag(flag::SIGNAL_SOURCE) => {
+            k if own_signal(k, id) => {
                 return crate::behavior::of_state(id).map_or(0, |b| b.get_direct_signal(&crate::capability::ComparatorCtx { e: self }, id, p, d).min(15));
             }
             _ => false,

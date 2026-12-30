@@ -218,6 +218,26 @@ public abstract class Player extends LivingEntity implements ContainerUser {
         }
     }
 
+    /** 不在 stepOn、entityInside 里时 Native 那边什么都不做，接着走别的路。 */
+    @Extra
+    @Override
+    public boolean rmcTouching() {
+        return this.live();
+    }
+
+    /** 照 NeoForge：时长是负数的不开始，0 的下一刻就用完。吃得下的食物走引擎的吃，用完了才结算得了（bridge-hooks design.md D4）。 */
+    @Override
+    public void startUsingItem(InteractionHand hand) {
+        ItemStack itemStack = this.getItemInHand(hand);
+        int ticks = itemStack.isEmpty() ? -1 : itemStack.getItem().getUseDuration(itemStack, this);
+        if (ticks < 0 || !this.live()) {
+            return;
+        }
+        if (!itemStack.getItem().rmcIsConsumable() || Native.superUseItem() != 2) {
+            Native.startUsing(ticks);
+        }
+    }
+
     // ---- 菜单（compat-bridge-3 design.md D5） ----
 
     /** 打不开时是空的；客户端那边原版也什么都不做。 */

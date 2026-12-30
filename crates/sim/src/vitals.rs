@@ -687,7 +687,9 @@ impl Player {
         if !bypass && self.ask_ext(false, |e| e.dodging()) {
             return none;
         }
-        let Some((damage, ticks)) = self.incoming(view, cause, crate::hooks::damage::sane(damage)) else { return none };
+        // NeoForge 的 `DamageContainer` 在 `onEntityIncomingDamage` 之前建：`Pre`、`Post` 看到的原来的伤害是模组改之前的
+        let original = crate::hooks::damage::sane(damage);
+        let Some((damage, ticks)) = self.incoming(view, cause, original) else { return none };
         // 免疫、模组取消的都过了：睡着的醒，还在无敌时间里的也算（NeoForge 在 `onEntityIncomingDamage` 之后才 `stopSleeping`）
         self.vitals.roused = true;
         let block = self.apply_item_blocking(&hit, damage);
@@ -701,7 +703,6 @@ impl Player {
         };
         // 难度、头盔都乘过以后再收（最大的有限数乘 1.5 又是无穷大）
         let damage = crate::hooks::damage::sane(damage);
-        let original = damage;
         let v = &mut self.vitals;
         let full = v.cooldown <= 10 || cause.bypasses_cooldown();
         let mut left = if full {

@@ -24,9 +24,13 @@ pub fn init(r: &mut Registrar) {
     r.no_collision_blocks("minecraft:leaves", on_entity_collided_with_leaves);
 }
 
-/// `PassableFoliage.onEntityCollidedWithLeaves`。飞着的玩家引擎不调。
+/// `PassableFoliage.onEntityCollidedWithLeaves`。
 fn on_entity_collided_with_leaves(c: &mut InsideCtx) {
     let e = &mut *c.entity;
+    // 创造模式飞着的不管
+    if e.is_creative_flying() {
+        return;
+    }
     // data/passablefoliage/tags/entity_type/no_slowness.json：蝙蝠
     if e.type_name() == "bat" {
         return;

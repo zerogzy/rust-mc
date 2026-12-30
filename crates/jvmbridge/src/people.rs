@@ -296,10 +296,16 @@ pub fn name_of(who: u32) -> Result<Option<String>, ()> {
 /// 读 `who` 的样子：正在办他的事时用 `live` 现问（这种回调里问不到时是 None），别的时候用 `seen` 从最近一次的样子里取
 /// （不在场、还没见过样子时是 None）。
 pub fn look<R>(who: u32, live: impl FnOnce(&World) -> Option<R>, seen: impl FnOnce(&Seen) -> R) -> Result<Option<R>, String> {
-    if who == here(|h| h.who) && context::active() && !context::in_task() {
+    if who == here(|h| h.who) && context::active() && !context::in_task() && !context::unseen() {
         return context::with(|w| Ok(live(&w)));
     }
     Ok(people().names.iter().find(|n| n.0 == who).and_then(|n| n.2.as_ref()).map(seen))
+}
+
+/// 现在这个人最近一次的朝向 (yaw, pitch)，给引擎没给玩家的回调用；还没见过的是 0。
+pub fn facing() -> (f32, f32) {
+    let who = who();
+    people().names.iter().find(|n| n.0 == who).and_then(|n| n.2.as_ref()).map_or((0.0, 0.0), |s| (s.nums[7] as f32, s.nums[8] as f32))
 }
 
 /// 每次回调 Java 之前调，换成这条线程现在的那个人。返回的拿到调用结束，这之前同一边的别的线程换不了人。
