@@ -222,7 +222,7 @@ fn drops(old: &[Stack], v: &[i32]) -> Vec<Stack> {
     v.chunks_exact(4)
         .filter(|c| (1..=255).contains(&c[2]) && c[1] >= 0)
         .map(|c| {
-            let base = usize::try_from(c[0]).ok().and_then(|i| old.get(i)).copied().filter(|s| s.id as i32 == c[1]);
+            let base = usize::try_from(c[0]).ok().and_then(|i| old.get(i)).cloned().filter(|s| s.id as i32 == c[1]);
             let base = base.unwrap_or_else(|| Stack::new(c[1] as BlockId, 1));
             Stack { count: c[2] as u8, damage: c[3].clamp(0, u16::MAX as i32) as u16, ..base }
         })
@@ -374,7 +374,7 @@ mod tests {
     #[test]
     fn drops_keep_what_java_does_not_know() {
         let named = Stack { title: sim::item::Name::of_number(7), ..Stack::new(3, 2) };
-        let out = drops(&[named, Stack::new(4, 1)], &[0, 3, 5, 0, -1, 9, 1, 2]);
+        let out = drops(&[named.clone(), Stack::new(4, 1)], &[0, 3, 5, 0, -1, 9, 1, 2]);
         assert_eq!(out, [Stack { count: 5, ..named }, Stack { damage: 2, ..Stack::new(9, 1) }]);
     }
 }

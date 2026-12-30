@@ -201,7 +201,7 @@ impl sim::hooks::Riders for Bridge {
         // 每刻都来，效果那张表的地方接着用
         let mut effects = n.2.take().map_or_else(Vec::new, |s| s.effects);
         effects.clone_from(&now.player.vitals.effects);
-        n.2 = Some(Seen { nums: nums(now.player), held: [now.held, now.offhand], creative: now.creative(), sneaking: now.player.crouching, effects });
+        n.2 = Some(Seen { nums: nums(now.player), held: [now.held.clone(), now.offhand.clone()], creative: now.creative(), sneaking: now.player.crouching, effects });
     }
 
     fn left(&self, who: u32) {

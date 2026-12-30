@@ -586,7 +586,7 @@ pub(crate) fn piles(id: jint, count: jint, comps: jint) -> Vec<Stack> {
     let mut out = Vec::new();
     while left > 0 {
         let n = left.min(max);
-        out.push(Stack { count: n as u8, ..one });
+        out.push(Stack { count: n as u8, ..one.clone() });
         left -= n;
     }
     out
@@ -648,7 +648,7 @@ extern "system" fn next_float<'a>(mut env: Env<'a>, _: Class<'a>) -> jfloat {
 
 extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
-        let s = people::look(who as u32, |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize])?.flatten();
+        let s = people::look(who as u32, |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize].clone())?.flatten();
         int_array(env, &s.map_or([-1, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.comps.number() as i32]))
     })
 }

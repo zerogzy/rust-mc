@@ -146,7 +146,7 @@ fn put(g: &mut Game, p: IVec3, i: usize, s: Stack) {
 /// `n` 格里只有 `list` 写的那几格有东西。
 fn only(n: usize, list: &[(usize, Stack)]) -> Vec<Slot> {
     let mut v = vec![None; n];
-    for &(i, s) in list {
+    for (i, s) in list.iter().cloned() {
         v[i] = Some(s);
     }
     v
@@ -165,7 +165,7 @@ fn use_block(g: &mut Game, p: IVec3, held: Slot) -> Did {
             ate: None,
             eye,
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,
@@ -243,8 +243,8 @@ fn close(g: &mut Game, o: Opened) {
 fn menu_slots(g: &Game, p: IVec3, player: &[(usize, Stack)]) -> Vec<Slot> {
     let mut v = items(g, p);
     assert_eq!(v.len(), 9, "前提：容器是 9 格");
-    v.extend([None; 36]);
-    for &(i, s) in player {
+    v.extend([const { None }; 36]);
+    for (i, s) in player.iter().cloned() {
         v[i] = Some(s);
     }
     v
@@ -257,7 +257,7 @@ fn shift_bin(g: &mut Game, index: usize, player: &[(usize, Stack)]) -> Vec<Slot>
     o.logic.quick_move(index, &mut slots);
     assert_eq!(slots.len(), 45, "格子数不该变");
     edit(g, |e| {
-        e.entity(P).items.copy_from_slice(&slots[..9]);
+        e.entity(P).items.clone_from_slice(&slots[..9]);
         e.inventory_changed(P);
     });
     close(g, o);
@@ -475,12 +475,12 @@ fn named_item_keeps_its_name_when_moved() {
     let sword = Stack { damage: 7, title: Name::new("小刀"), ..stack("minecraft:iron_sword", 1) };
     // 没动过的格子也要原样不变，包括名字
     let other = Stack { title: Name::new("别动"), ..cobble(6) };
-    put(&mut g, P, 0, sword);
-    put(&mut g, P, 5, other);
+    put(&mut g, P, 0, sword.clone());
+    put(&mut g, P, 5, other.clone());
     use_block(&mut g, P, Some(stack("minecraft:diamond", 1)));
     let now = items(&g, P);
     assert_eq!(now, only(9, &[(1, sword), (5, other)]));
-    let moved = now[1].expect("第 1 格应有东西");
+    let moved = now[1].clone().expect("第 1 格应有东西");
     assert_eq!((moved.name(), moved.title.as_str(), moved.damage), ("iron_sword", "小刀", 7));
 }
 
