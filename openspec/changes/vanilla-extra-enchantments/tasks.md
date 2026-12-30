@@ -4,24 +4,24 @@
 
 ## 1. 注册表和 enchant 命令
 
-- [ ] 1.1 写接口：`sim::enchantment`（`Enchantments`、`Enchantment`）、`Registrar::vanilla_enchantments`、`Commands::enchantments()`。验证：`cargo check -p sim` 通过。
-- [ ] 1.2 子代理写场景测试：「登记原版的附魔」四个和「enchant 命令」新加的两个，放 `mods/vanilla_extra/tests/scenario/enchantments.rs`（手写数据包，CI 上跑）和 `enchantments_jar.rs`（读官方 jar，加进 `tools/ci/test.ps1` 的本机清单）。验证：编译通过，因为没实现而失败。
-- [ ] 1.3 实现 D1、D2：解析和挑选挪到 `sim::enchantment`，开关接到 `Loot`，`vanilla_extra` 打开。验证：1.2 的测试通过；`commands_items` 的 `enchant_*` 照旧通过。
-- [ ] 1.4 提交前自查，跑 `cargo test -p sim`、`cargo test -p vanilla_extra`。验证：全部通过，`git diff` 里没有改弱的断言。
-- [ ] 1.5 源码对照（子代理，只读）：本组的改动对 design.md 列的源文件。验证：`review.md` 里有意见和处理。
+- [x] 1.1 写接口：`sim::enchantment`（`Enchantments`、`Enchantment`）、`Registrar::vanilla_enchantments`、`Commands::enchantments()`。验证：`cargo check -p sim` 通过。
+- [x] 1.2 子代理写场景测试：「登记原版的附魔」四个和「enchant 命令」新加的两个，放 `mods/vanilla_extra/tests/scenario/enchantments.rs`（手写数据包，CI 上跑）和 `enchantments_jar.rs`（读官方 jar，加进 `tools/ci/test.ps1` 的本机清单）。验证：编译通过，因为没实现而失败。
+- [x] 1.3 实现 D1、D2：解析和挑选挪到 `sim::enchantment`，开关接到 `Loot`，`vanilla_extra` 打开。验证：1.2 的测试通过；`commands_items` 的 `enchant_*` 照旧通过。
+- [x] 1.4 提交前自查，跑 `cargo test -p sim`、`cargo test -p vanilla_extra`。验证：全部通过，`git diff` 里没有改弱的断言。
+- [x] 1.5 源码对照（子代理，只读）：本组的改动对 design.md 列的源文件。验证：`review.md` 里有意见和处理。
 
 ## 2. 附魔书、提示框、战利品
 
-- [ ] 2.1 子代理写场景测试：「提示框里的附魔」「附魔书」「战利品里的附魔」「存在物品上 / 存了再读」。提示框和创造模式页的放 client 的单元层，其余放 `vanilla_extra`。验证：编译通过，因为没实现而失败。
-- [ ] 2.2 实现 D4、D5，`loot_rolls.tsv` 里缺带附魔的表就补导出。验证：2.1 的测试通过；`jar_loot_tables` 通过。
-- [ ] 2.3 提交前自查，跑 sim、client、vanilla_extra 的测试。验证：全部通过。
-- [ ] 2.4 源码对照（子代理，只读）。验证：`review.md` 里有意见和处理。
+- [x] 2.1 子代理写场景测试：「提示框里的附魔」「附魔书」「战利品里的附魔」「存在物品上 / 存了再读」。提示框和创造模式页的放 client 的单元层，其余放 `vanilla_extra`。验证：编译通过，因为没实现而失败。
+- [x] 2.2 实现 D4、D5，`loot_rolls.tsv` 里缺带附魔的表就补导出。验证：2.1 的测试通过；`jar_loot_tables` 通过。
+- [x] 2.3 提交前自查，跑 sim、client、vanilla_extra 的测试。验证：全部通过。
+- [x] 2.4 源码对照（子代理，只读）。验证：`review.md` 里有意见和处理。
 
 ## 3. 同步给客户端
 
-- [ ] 3.1 先读「审查循环」的稳定性能审查必查项。子代理写场景测试：「同步给客户端」三个、「另一个客户端看得到」。验证：编译通过，因为没实现而失败。
-- [ ] 3.2 实现 D3，提示框和创造模式页改用收到的表。验证：3.1 的测试通过；对话框的测试照旧通过。
-- [ ] 3.3 提交前自查，跑 protocol、server、client 的测试。验证：全部通过。
+- [x] 3.1 先读「审查循环」的稳定性能审查必查项。子代理写场景测试：「同步给客户端」三个、「另一个客户端看得到」。验证：编译通过，因为没实现而失败。
+- [x] 3.2 实现 D3，提示框和创造模式页改用收到的表。验证：3.1 的测试通过；对话框的测试照旧通过。
+- [x] 3.3 提交前自查，跑 protocol、server、client 的测试。验证：全部通过。
 
 ## 4. 收尾
 
