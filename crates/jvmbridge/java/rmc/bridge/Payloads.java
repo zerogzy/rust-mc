@@ -253,11 +253,12 @@ public final class Payloads {
 
     /** home：引擎把包交来的那条线程，就是这一边的主线程。session：收到时开着的那次世界。 */
     private record Context(Kind kind, boolean server, People.Person who, Thread home, Object session) implements IPayloadContext {
-        /** 收到包的那次世界已经关了；客户端连着别处时看不出来。 */
+        /** 收到包的那次世界已经关了。客户端连着别的进程的服务器时看不出来：这个进程里没有开着的世界。 */
         private boolean over() {
-            return this.server && this.session != Threads.session();
+            return this.session != Threads.session();
         }
 
+        /** 人走没走要到这一边下一次回调时才知道，下一次的世界可能已经开了，所以两样都看。 */
         boolean closed() {
             return this.who.gone() || this.over();
         }
@@ -295,8 +296,8 @@ public final class Payloads {
                 // 抛的异常照 NeoForge 穿过处理器，由 handle 写日志
                 return CompletableFuture.completedFuture(task.get());
             }
-            if (this.over()) {
-                // 照 PacketProcessor.scheduleIfPossible：不能排进下一次的世界
+            if (this.server && this.over()) {
+                // 照 PacketProcessor.scheduleIfPossible：不能排进下一次的世界。客户端的照旧排，原版断开以后 Minecraft 还在
                 throw new RejectedExecutionException("Server already shutting down");
             }
             Supplier<T> named = () -> {
