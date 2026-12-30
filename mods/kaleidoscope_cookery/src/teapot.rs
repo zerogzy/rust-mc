@@ -98,7 +98,7 @@ pub fn shape(v: &BlockView, id: BlockId, p: IVec3, d: usize) -> BlockId {
 
 /// 拆下来的：放料时料和带水的壶，煮着只给空壶，煮好了壶里带着茶。
 pub fn drops(items: &[Slot], data: &[u16; 4]) -> Vec<Stack> {
-    let item = |i: usize| items.get(i).copied().flatten();
+    let item = |i: usize| items.get(i).cloned().flatten();
     let f = match data[0] {
         0 => Filled { fluid: data[1] as u8, tea: None },
         1 => Filled::default(),
@@ -128,10 +128,10 @@ fn set_left(c: &mut BlockCtx, p: IVec3, t: i32) {
 
 /// `TeapotBlock.useItemOn`。
 pub fn use_teapot(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
-    let (items, data) = { let b = be(c, p); ([b.items[0], b.items[1]], b.data) };
+    let (items, data) = { let b = be(c, p); ([b.items[0].clone(), b.items[1].clone()], b.data) };
     let [status, fluid, ..] = data;
     let h = held(c);
-    if let Some(i) = FLUIDS.iter().position(|f| f.1 == name_of(h)) {
+    if let Some(i) = FLUIDS.iter().position(|f| f.1 == name_of(h.clone())) {
         if status != 0 {
             say(c, "tooltip.kaleidoscope_cookery.teapot.add_tea_fluid.state_incorrect", vec![]);
         } else if fluid != 0 {
@@ -143,7 +143,7 @@ pub fn use_teapot(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
         }
         return DONE;
     }
-    if name_of(h) == "bucket" {
+    if name_of(h.clone()) == "bucket" {
         if status == 0 && fluid != 0 && items[0].is_none() {
             be(c, p).data[1] = 0;
             set_left(c, p, -1);
@@ -216,7 +216,7 @@ pub fn tick(c: &mut BlockCtx, p: IVec3) {
     let pitch = 0.8 + c.random_float() * 0.2;
     sound(c, p, "kaleidoscope_cookery:block.teapot.processing", 0.6, pitch);
     breath(c, p);
-    let input = be(c, p).items[0];
+    let input = be(c, p).items[0].clone();
     if status == 0 && input.is_none() {
         return;
     }

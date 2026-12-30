@@ -41,6 +41,7 @@ use world::wire::{Inbox, Incoming, Names, Update, View, decode};
 use world::{AIR, BlockId, Column, LevelHeight, STONE, reg};
 
 mod server_limits;
+mod village_loot;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
@@ -660,7 +661,7 @@ fn person(server: &mut DedicatedServer, name: &str) -> Person {
     on(server, name, |g| Person {
         pos: g.player.pos,
         mode: g.player.mode,
-        items: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, save::item_name(s.id), s.count))).collect(),
+        items: g.inv.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, save::item_name(s.id), s.count))).collect(),
         selected: g.inv.selected,
     })
 }

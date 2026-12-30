@@ -79,6 +79,26 @@ impl Swing {
     }
 }
 
+/// 手上画着 `shown`，现在拿着 `now`：这一刻手要不要落；能直接换上的当场换。
+/// 先照 `FirstPersonHandsAndItems.shouldInstantlyReplaceVisibleItem`，除了耐久都一样的换上；
+/// 再问 NeoForge 的 `shouldCauseReequipAnimation`（`turned` 是它的 slotChanged），不落的也换上。
+/// 原版自己用掉几个、转投影仪是改手上那一叠，不算换；我们只有值，按还在这一格（`moved` 是假）认。
+fn reequips(shown: &mut Option<sim::item::Stack>, now: Option<sim::item::Stack>, turned: bool, moved: bool) -> bool {
+    let (Some(a), Some(b)) = (shown.clone(), now.clone()) else { return *shown != now };
+    let count = a.count == b.count || !moved && b.count < a.count;
+    let edited = !moved && a.id == b.id && a.name() == "projector";
+    if edited || count && a == (sim::item::Stack { count: a.count, damage: a.damage, ..b.clone() }) {
+        *shown = now.clone();
+    }
+    let id = a.id;
+    let old = shown.clone().unwrap_or(a);
+    let dips = sim::item_behavior::of(id).map_or(old != b, |i| i.should_cause_reequip_animation(&old, &b, turned));
+    if !dips {
+        *shown = now;
+    }
+    dips
+}
+
 #[derive(Default)]
 pub struct Hands {
     /// 自己的皮肤（披风、鞘翅也在里面）。
@@ -97,6 +117,9 @@ pub struct Hands {
     pub x_bob_o: f32,
     pub y_bob_o: f32,
     last_item: Option<BlockId>,
+    /// 上一刻选着快捷栏第几格，画着的那一叠是从第几格来的。
+    slot: usize,
+    shown_slot: usize,
     /// 正在吃：(副手的？, 还剩几刻, 一共几刻)。
     pub eating: Option<(bool, u32, u32)>,
     /// 正举着望远镜看（第一人称两只手都不画）。
@@ -109,12 +132,12 @@ pub struct Hands {
 
 impl Hands {
     /// 这只手上画着的那一叠。`shown` 被直接改过（测试）时按没有附加内容的画。
-    fn drawn(&self, off: bool) -> Option<sim::item::Stack> {
+    pub fn drawn(&self, off: bool) -> Option<sim::item::Stack> {
         if off {
-            return self.off_shown;
+            return self.off_shown.clone();
         }
         let id = self.shown?;
-        Some(self.shown_stack.filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1)))
+        Some(self.shown_stack.clone().filter(|s| s.id == id).unwrap_or(sim::item::Stack::new(id, 1)))
     }
 
     /// 玩家换了不同种物品（Player.tick 里 !isSameItem）或挥空 / 停止挖掘：重置换物计时。
@@ -130,17 +153,16 @@ impl Hands {
     /// 每刻，副手的那一半：没有换物计时，换了东西才落下去。
     pub fn tick_off(&mut self, stack: Option<sim::item::Stack>) {
         self.off_height_o = self.off_height;
-        let same = self.off_shown.map(|s| s.id) == stack.map(|s| s.id);
-        let target = if same { 1.0 } else { 0.0 };
+        let target = if reequips(&mut self.off_shown, stack.clone(), false, false) { 0.0 } else { 1.0 };
         self.off_height += (target - self.off_height).clamp(-0.4, 0.4);
-        if same || self.off_height < 0.1 {
+        if self.off_height < 0.1 {
             self.off_shown = stack;
         }
     }
 
-    /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。
-    pub fn tick(&mut self, p: &Player, stack: Option<sim::item::Stack>) {
-        let held = stack.map(|s| s.id);
+    /// 每刻（在玩家物理之后，原版 LocalPlayer.tick 里）。`slot` = 选着快捷栏第几格。
+    pub fn tick(&mut self, p: &Player, slot: usize, stack: Option<sim::item::Stack>) {
+        let held = stack.clone().map(|s| s.id);
         // LocalPlayer.aiStep：视角滞后
         self.x_bob_o = self.x_bob;
         self.y_bob_o = self.y_bob;
@@ -155,13 +177,13 @@ impl Hands {
         // FirstPersonHandsAndItems.tick
         self.height_o = self.height;
         let swap = ((self.swap_ticker as f32 + 1.0) / 5.0).clamp(0.0, 1.0);
-        let target = if self.shown != held { 0.0 } else { swap * swap * swap };
+        // `ClientHooks.shouldCauseReequipAnimation` 的 slotChanged 只在换格的那一刻是真
+        let turned = std::mem::replace(&mut self.slot, slot) != slot;
+        let dips = reequips(&mut self.shown_stack, stack.clone(), turned, self.shown_slot != slot);
+        let target = if dips { 0.0 } else { swap * swap * swap };
         self.height += (target - self.height).clamp(-0.4, 0.4);
-        if self.height < 0.1 {
-            self.shown = held;
-        }
-        if self.shown == held {
-            self.shown_stack = stack;
+        if self.shown_stack == stack || self.height < 0.1 {
+            (self.shown, self.shown_stack, self.shown_slot) = (held, stack, slot);
         }
     }
 
@@ -249,7 +271,7 @@ impl Hands {
         };
         match shown {
             None => arm(out, &reach(m), i, &to_world, light, &self.look),
-            Some(s) if let Some((h, held)) = map.as_mut().and_then(|h| h.held[off as usize].filter(|x| x.0.id == s.id).map(|x| (h, x))) => {
+            Some(s) if let Some((h, held)) = map.as_mut().and_then(|h| h.held[off as usize].clone().filter(|x| x.0.id == s.id).map(|x| (h, x))) => {
                 let s = a.sqrt();
                 let (xs, zs) = ((s * pi).sin(), (a * pi).sin());
                 if !off && self.off_shown.is_none() {
@@ -290,7 +312,14 @@ impl Hands {
                 }
                 // applyItemArmTransform
                 m *= Mat4::from_translation(Vec3::new(i * 0.56, -0.52 - 0.6 * inv_h, -0.72));
-                if self.swing.active && a > 0.0 && eating.is_none() {
+                let using = p.holding == off as u8 + 1;
+                if using && stack.name() != "shield" && sim::blocking::raises(&stack) {
+                    // case BLOCK：不是盾牌的（剑之类带了 blocks_attacks 的）横过来
+                    m *= Mat4::from_translation(Vec3::new(i * -0.141_421_36, 0.08, 0.141_421_36));
+                    m *= Mat4::from_rotation_x(deg(-102.25)) * Mat4::from_rotation_y(deg(i * 13.365)) * Mat4::from_rotation_z(deg(i * 78.05));
+                }
+                // 用着的那只手不挥
+                if !using && self.swing.active && a > 0.0 && eating.is_none() {
                     let s = a.sqrt();
                     // swingArm
                     m *= Mat4::from_translation(Vec3::new(i * (-0.4 * (s * pi).sin()), 0.2 * (s * pi * 2.0).sin(), -0.2 * (a * pi).sin()));
@@ -307,7 +336,7 @@ impl Hands {
                     verts.solids.push(crate::blockitem::Solid { stack, at, light });
                     return;
                 }
-                let Some(look) = crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand) else { return };
+                let Some(look) = crate::gui::held_by(crate::gui::in_hand(p, false, off, &stack), || crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand)) else { return };
                 m *= crate::blockitem::display(&look.first[left as usize], left);
                 crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
             }

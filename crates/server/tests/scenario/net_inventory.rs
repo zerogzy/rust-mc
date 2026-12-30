@@ -16,7 +16,7 @@ use server::{EmbeddedHooks, Server, stack};
 use sim::Blocks;
 use sim::collide::BlockHit;
 use sim::commands::Me;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::level::{BlockEntity, kind};
 use sim::menu::MenuKey;
 use sim::mob::PLAYER;
@@ -194,12 +194,12 @@ impl View {
         for (i, &r) in self.layout.iter().enumerate() {
             assert_eq!(*self.slot(i), wire(g.menu.get(&g.inv, r)), "容器第 {i} 格 {r:?}");
         }
-        assert_eq!(self.carried, wire(g.inv.carried), "鼠标上的");
+        assert_eq!(self.carried, wire(g.inv.carried.clone()), "鼠标上的");
         if self.id != 0 {
             assert_eq!(self.data, g.menu.data, "数值");
         }
         for (k, s) in g.inv.items.iter().chain(&g.inv.armor).chain([&g.inv.offhand]).enumerate() {
-            assert_eq!(self.own[k], wire(*s), "背包第 {k} 格");
+            assert_eq!(self.own[k], wire(s.clone()), "背包第 {k} 格");
         }
         assert_eq!(self.selected, g.inv.selected as i32, "快捷栏第几格");
     }
@@ -343,7 +343,7 @@ impl Room {
         let id = world::id_of(name).unwrap_or_else(|| panic!("应有 {name}"));
         self.w.apply(&[(at.to_array(), id)]);
         let mut all = vec![None; sim::level::slot_count(id)];
-        items.iter().for_each(|&(i, s)| all[i] = s);
+        items.iter().for_each(|(i, s)| all[*i] = s.clone());
         self.g.lv.restore(at, kind(id), BlockEntity { items: all, ..Default::default() });
     }
 
@@ -489,7 +489,7 @@ fn 打开箱子() {
         (r.g.inv.items[0], r.g.inv.items[9]) = (st("torch", 2), st("dirt", 6));
         r.tick();
         r.put(AT, "chest", &[(0, st("stone", 64)), (26, st("diamond", 3))]);
-        r.g.lv.entities.get_mut(&AT).expect("刚放的").title = title_id(name);
+        r.g.lv.entities.get_mut(&AT).expect("刚放的").title = Name::new(name);
         r.open(A, chest(AT));
 
         let got = &r.people[A].got;
@@ -533,8 +533,9 @@ fn 熔炉在烧() {
     r.put(AT, "furnace", &[]);
     r.open(A, Menu::Furnace(AT));
     r.same();
-    // 打开以后才放进去，头一刻就是第 1 刻
-    r.put(AT, "furnace", &[(0, st("iron_ore", 1)), (1, st("coal", 1))]);
+    // 打开以后才放进去，头一刻就是第 1 刻。放进原来那个炉子里：换一个炉子界面就关了
+    let items = &mut r.g.lv.entities.get_mut(&AT).unwrap().items;
+    (items[0], items[1]) = (st("iron_ore", 1), st("coal", 1));
     for i in 1..=200 {
         r.tick();
         r.same();
@@ -573,6 +574,7 @@ fn 容器没了() {
 #[test]
 fn 打开时带的数据读写一样() {
     let q = AT + IVec3::X;
+    let state = world::id_of("chest").unwrap();
     let menus = [
         Menu::Chest(AT, None),
         Menu::Chest(AT, Some(q)),
@@ -587,10 +589,12 @@ fn 打开时带的数据读写一样() {
         Menu::Anvil(AT),
         Menu::Device(IVec3::new(-30_000_000, -64, 29_999_999)),
         Menu::Mod(AT, MenuKey::from_index(300)),
+        Menu::Entity(70_000, MenuKey::from_index(300)),
+        // 点到的方块就是包里的那个
+        Menu::Block(AT, MenuKey::from_index(300), state),
     ];
     use SlotRef::*;
     let slots = [Inv(0), Inv(35), Armor(3), Offhand, Craft(8), Result, Box(0), Box(500), Show, Extra(MAX_EXTRA - 1)];
-    let state = world::id_of("chest").unwrap();
     for menu in menus {
         for slots in [&slots[..], &[]] {
             let data = write_menu(&menu, state, slots).unwrap_or_else(|| panic!("{menu:?} 应是容器"));
@@ -618,7 +622,8 @@ fn 打开时带的数据读写一样() {
         read_menu(&data)
     };
     assert!(changed(&|_| ()).is_ok(), "前提：不改就读得懂");
-    assert!(changed(&|d| d[0] = 12).is_err(), "没有这种容器");
+    assert!(changed(&|d| d[0] = 12).is_ok(), "前提：12 是最后一种");
+    assert!(changed(&|d| d[0] = 13).is_err(), "没有这种容器");
     assert!(changed(&|d| d[n - 2] = 8).is_err(), "没有这种格子");
     assert!(changed(&|d| d.splice(n - 1.., [0xFF, 0xFF, 0xFF, 0xFF, 0x0F]).for_each(drop)).is_err(), "第 -1 格");
     let many = vec![Inv(0); MAX_CONTAINER_SLOTS + 1];
@@ -655,7 +660,7 @@ fn 当场看得到() {
     r.left(A, 0);
     r.pump();
     assert_eq!(r.people[A].got, [Got::Slot(0, ItemStack::EMPTY), Got::Cursor(item("stone", 64))]);
-    assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (None, st("stone", 64)));
+    assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (None, st("stone", 64)));
     r.same();
     r.pump();
     assert_eq!(r.people[A].got, [], "没有再点就不再发");
@@ -671,7 +676,7 @@ fn 编号对不上() {
         r.click(A, wrong, state_id, 0);
         r.pump();
         assert_eq!(r.people[A].got, [], "{wrong} 号");
-        assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (st("stone", 64), None), "{wrong} 号");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (st("stone", 64), None), "{wrong} 号");
     }
     r.same();
     r.stays();
@@ -690,7 +695,7 @@ fn 格子越界() {
         r.left(A, slot);
         r.pump();
         assert_eq!(r.people[A].got, [], "第 {slot} 格");
-        assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (st("stone", 64), st("dirt", 5)), "第 {slot} 格");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (st("stone", 64), st("dirt", 5)), "第 {slot} 格");
     }
     r.same();
     r.stays();
@@ -703,7 +708,7 @@ fn 状态编号旧了() {
     let (id, state_id) = (r.people[A].view.id, r.people[A].view.state_id);
     r.click(A, id, state_id - 1, 0);
     r.pump();
-    assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (None, st("stone", 64)), "照样结算");
+    assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (None, st("stone", 64)), "照样结算");
     assert_whole(&r.people[A].got);
     r.same();
     // 只重发一次：接着用新的编号点，只发变了的
@@ -727,7 +732,7 @@ fn 旁观和死了() {
         }
         r.left(A, 0);
         r.pump();
-        assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (st("stone", 64), None), "死了 = {dead}：格子不变");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (st("stone", 64), None), "死了 = {dead}：格子不变");
         assert_whole(&r.people[A].got);
         r.same();
         r.pump();
@@ -770,14 +775,14 @@ fn 不是创造模式的中键点不出东西() {
         r.g.inv.items[0] = st("stone", 5);
         press(&r, 36, 2, ContainerInput::Clone);
         r.pump();
-        assert_eq!((r.g.inv.items[0], r.g.inv.carried), (st("stone", 5), copied), "{mode:?}");
+        assert_eq!((r.g.inv.items[0].clone(), r.g.inv.carried), (st("stone", 5), copied.clone()), "{mode:?}");
         // 箱子里也一样
         r.g.inv.carried = None;
         r.put(AT, "chest", &[(0, st("stone", 5))]);
         r.open(A, chest(AT));
         press(&r, 0, 2, ContainerInput::Clone);
         r.pump();
-        assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (st("stone", 5), copied), "{mode:?}：箱子里");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (st("stone", 5), copied), "{mode:?}：箱子里");
         r.stays();
     }
 }
@@ -793,7 +798,7 @@ fn 不是创造模式的中键拖不出东西() {
             press(&r, slot, phase | 2 << 2, ContainerInput::QuickCraft);
         }
         r.pump();
-        assert_eq!([r.g.inv.items[1], r.g.inv.items[2]], [laid; 2], "{mode:?}");
+        assert_eq!([r.g.inv.items[1].clone(), r.g.inv.items[2].clone()], std::array::from_fn::<_, 2, _>(|_| laid.clone()), "{mode:?}");
         r.stays();
     }
 }
@@ -844,6 +849,65 @@ fn 创造模式放写坏的物品() {
     }
 }
 
+/// 物品里写着没有的流体：断开（NeoForge 的 `FluidStack.STREAM_CODEC` 按编号找流体，找不到就解不开包）。
+#[test]
+fn 创造模式放装着没有的流体的物品() {
+    for (fluid, broken) in [("minecraft:water", false), ("rmc_test:no_such_fluid", true)] {
+        let mut o = protocol::FriendlyByteBuf::new();
+        o.write_utf_max(&format!(r#"{{"Fluid":["{fluid}",1000]}}"#), 1000).unwrap();
+        let name = world::Identifier::parse("rust_mc:tech").unwrap();
+        let stack = ItemStack { components: vec![(name, o.into_vec().into())], ..item("metal_barrel", 1) };
+        let mut r = Room::new(GameMode::Creative);
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: stack });
+        // 不用 `pump`：它看见断开就算失败
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.requests(&mut r.g, &mut r.w);
+        r.people[A].c.tick(&mut ());
+        assert_eq!(r.people[A].c.closed().is_some(), broken, "{fluid}");
+        assert_eq!(r.g.inv.items[0].is_some(), !broken, "{fluid}");
+    }
+}
+
+/// 铁砧改名（`AnvilMenu.setItemName`、`validateName`）：去掉不许有的字符，还超过 50 个的不理，名字还是上一次的。
+#[test]
+fn 铁砧里太长的名字不理() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "anvil", &[]);
+    r.open(A, Menu::Anvil(AT));
+    let mut name = |s: String| {
+        r.send(A, ServerboundRenameItem { name: s });
+        r.pump();
+        r.g.menu.name.clone()
+    };
+    let full = "a".repeat(50);
+    assert_eq!(name(full.clone()), full);
+    assert_eq!(name("b".repeat(51)), full, "51 个的不理");
+    // 一个占两个 UTF-16 单位
+    assert_eq!(name("😀".repeat(26)), full, "26 个表情是 52 个");
+    assert_eq!(name("😀".repeat(25)), "😀".repeat(25));
+    assert_eq!(name(format!("§{}\n", "c".repeat(50))), "c".repeat(50), "先去掉再数");
+    r.stays();
+}
+
+/// 铁砧里的东西拿出来又放回去，起的名字还在（`AnvilMenu.itemName` 只有改名包能改）：客户端没看见空过，不会再发一次。
+#[test]
+fn 铁砧里换了东西名字还在() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "anvil", &[]);
+    r.g.inv.items[0] = st("iron_pickaxe", 1);
+    r.open(A, Menu::Anvil(AT));
+    let num = |r: &Room, s: SlotRef| r.g.menu.slots.iter().position(|&t| t == s).expect("铁砧有这一格") as i16;
+    let (bag, cell) = (num(&r, SlotRef::Inv(0)), num(&r, SlotRef::Craft(0)));
+    [bag, cell].map(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+    r.send(A, ServerboundRenameItem { name: "老伙计".into() });
+    [cell, cell].map(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+    r.pump();
+    assert_eq!(r.g.inv.craft[0], st("iron_pickaxe", 1), "前提：又放回去了");
+    assert_eq!(r.g.menu.name, "老伙计");
+    assert_eq!(r.g.menu.result.as_ref().map(|s| s.title.as_str()), Some("老伙计"));
+    r.stays();
+}
+
 /// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
 /// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
 #[test]
@@ -859,7 +923,7 @@ fn 只能看的格子用按键也拿不出来() {
             ("丢一组", 1, ContainerInput::Throw),
         ] {
             let mut r = Room::new(GameMode::Survival);
-            r.put(AT, name, &[(0, gem)]);
+            r.put(AT, name, &[(0, gem.clone())]);
             r.g.inv.items[1] = st("dirt", 3);
             r.open(A, menu);
             assert_eq!((r.g.menu.slots[0], r.g.menu.locked(SlotRef::Box(0))), (SlotRef::Box(0), locked), "前提");
@@ -869,7 +933,7 @@ fn 只能看的格子用按键也拿不出来() {
             assert_eq!(out, !locked as usize, "{name}：{what}");
             // 过滤格只看键号（`IEContainerMenu.clicked`）：0、1 空着手是清掉记的样子，40 什么也不做
             assert_eq!(r.boxed(AT)[0] == gem, locked && button == 40, "{name}：{what}");
-            assert_eq!(r.g.inv.items[1].is_some_and(|s| s.name() == "dirt"), locked || button != 1 || input != ContainerInput::Swap, "{name}：{what}");
+            assert_eq!(r.g.inv.items[1].clone().is_some_and(|s| s.name() == "dirt"), locked || button != 1 || input != ContainerInput::Swap, "{name}：{what}");
             r.stays();
         }
     }
@@ -885,7 +949,7 @@ fn 过滤格不收真的东西() {
     for button in [0, 1, 40] {
         press(&r, 0, button, ContainerInput::Swap);
         r.pump();
-        assert_eq!((r.boxed(AT)[0], r.g.inv.items[0]), (None, st("diamond", 64)), "数字键 {button}");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.items[0].clone()), (None, st("diamond", 64)), "数字键 {button}");
     }
     // 左键、右键拖着经过第 0、1 格
     for kind in [0, 1] {
@@ -895,12 +959,12 @@ fn 过滤格不收真的东西() {
         }
         r.pump();
         assert_eq!(r.g.inv.carried, st("dirt", 5), "拖，键 {kind}：手上的不少");
-        assert!(r.boxed(AT)[..2].iter().all(|s| s.is_some_and(|s| s.name() == "dirt")), "拖，键 {kind}：记下了样子");
+        assert!(r.boxed(AT)[..2].iter().all(|s| s.clone().is_some_and(|s| s.name() == "dirt")), "拖，键 {kind}：记下了样子");
         // 空手点一下清掉
         r.g.inv.carried = None;
         (0..2).for_each(|slot| press(&r, slot, 0, ContainerInput::Pickup));
         r.pump();
-        assert_eq!((r.boxed(AT)[0], r.boxed(AT)[1], r.g.inv.carried), (None, None, None), "键 {kind}");
+        assert_eq!((r.boxed(AT)[0].clone(), r.boxed(AT)[1].clone(), r.g.inv.carried.clone()), (None, None, None), "键 {kind}");
     }
     r.stays();
 }
@@ -914,9 +978,9 @@ fn 数字键拿结果时退回来的瓶子还在() {
         r.pump();
         press(&r, 0, button, ContainerInput::Swap);
         r.pump();
-        let own = if button == 40 { r.g.inv.offhand } else { r.g.inv.items[button as usize] };
+        let own = if button == 40 { r.g.inv.offhand.clone() } else { r.g.inv.items[button as usize].clone() };
         assert_eq!(own, st("honey_block", 1), "按键 {button}");
-        assert_eq!(r.g.inv.craft[..4], [st("honey_bottle", 1); 4], "按键 {button}");
+        assert_eq!(r.g.inv.craft[..4], std::array::from_fn::<_, 4, _>(|_| st("honey_bottle", 1)), "按键 {button}");
         let bottles: u32 = r.g.inv.items.iter().flatten().filter(|s| s.name() == "glass_bottle").map(|s| s.count as u32).sum();
         assert_eq!(bottles, 4, "按键 {button}");
         r.stays();
@@ -939,7 +1003,7 @@ fn 拖完时格子里换了东西的跳过() {
     r.g.inv.items[1] = st("dirt", 63);
     press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
     r.pump();
-    assert_eq!([r.g.inv.items[1], r.g.inv.items[2], r.g.inv.carried], [st("dirt", 63), st("diamond", 2), st("diamond", 2)]);
+    assert_eq!([r.g.inv.items[1].clone(), r.g.inv.items[2].clone(), r.g.inv.carried.clone()], [st("dirt", 63), st("diamond", 2), st("diamond", 2)]);
     r.stays();
 }
 
@@ -966,7 +1030,7 @@ fn 刚拆掉的容器点不进去() {
                     press(&r, 0, button, input);
                 }
                 r.pump();
-                let kept = if swap { r.g.inv.items[0] } else { r.g.inv.carried };
+                let kept = if swap { r.g.inv.items[0].clone() } else { r.g.inv.carried.clone() };
                 assert_eq!(kept, if gone { st("diamond", 5) } else { None }, "{name}：{what}，拆掉了 {gone}");
                 if !gone {
                     assert_eq!(r.boxed(AT)[0], st("diamond", 5), "前提：没拆掉时放得进去，{name}：{what}");
@@ -1057,9 +1121,55 @@ fn 开着时换成别的容器() {
         r.pump();
         assert_eq!(r.g.inv.carried, st("diamond", 5), "{name} 换成 {to}");
         r.tick();
-        assert_eq!((r.g.menu.menu, r.g.inv.carried, r.g.inv.items[0]), (None, None, st("diamond", 5)), "{name} 换成 {to}：关掉，东西回到背包");
+        assert_eq!((r.g.menu.menu, r.g.inv.carried.clone(), r.g.inv.items[0].clone()), (None, None, st("diamond", 5)), "{name} 换成 {to}：关掉，东西回到背包");
         r.stays();
     }
+}
+
+/// 开着时拆掉又放一个同一种的：不是原来那个了，点了不算，界面关掉（`Container.stillValidBlockEntity` 比的是方块实体）。
+/// 只换方块状态的（炉子点着）还是原来那个。
+#[test]
+fn 开着时拆了又放同一种() {
+    let half = AT + IVec3::X;
+    for (name, menu, at) in [
+        ("furnace", Menu::Furnace(AT), AT),
+        ("hopper", Menu::Hopper(AT), AT),
+        ("chest", chest(AT), AT),
+        ("ender_chest", Menu::Ender(AT), AT),
+        ("chest", Menu::Chest(AT, Some(half)), half),
+        ("chest", Menu::Chest(AT, Some(half)), AT),
+    ] {
+        let mut r = Room::new(GameMode::Survival);
+        r.put(AT, name, &[]);
+        r.put(half, name, &[]);
+        r.open(A, menu);
+        r.tick();
+        assert_eq!(r.g.menu.menu, Some(menu), "前提：没换时一直开着，{name}");
+        r.g.inv.carried = st("diamond", 5);
+        let block = r.w.block(at.x, at.y, at.z);
+        edit(&mut r.w, &mut r.g.lv, |e| {
+            e.destroy(at, block, None, false);
+            e.set(at, block);
+        });
+        assert_eq!(r.w.block(at.x, at.y, at.z), block, "前提：又放上了一样的，{name}");
+        // 别人正好打开了新的（箱子的方块实体到打开时才建）
+        r.g.lv.entities.entry(at).or_default().viewers = 1;
+        press(&r, 0, 0, ContainerInput::Pickup);
+        r.pump();
+        assert_eq!(r.g.inv.carried, st("diamond", 5), "{name}：点了不算");
+        r.tick();
+        assert_eq!((r.g.menu.menu, r.g.inv.carried.clone(), r.g.inv.items[0].clone()), (None, None, st("diamond", 5)), "{name}：关掉，东西回到背包");
+        assert_eq!(r.g.lv.entities[&at].viewers, 1, "{name}：关的不是新的那个");
+        r.stays();
+    }
+
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "furnace", &[]);
+    r.open(A, Menu::Furnace(AT));
+    let lit = world::blocks::reg().with(r.w.block(AT.x, AT.y, AT.z), "lit", "true");
+    edit(&mut r.w, &mut r.g.lv, |e| e.set(AT, lit));
+    r.tick();
+    assert_eq!(r.g.menu.menu, Some(Menu::Furnace(AT)), "点着了还开着");
 }
 
 /// 拖到一半箱子没了，格子少了 27 个：松手不算，东西还在手上。
@@ -1080,7 +1190,7 @@ fn 拖到一半格子变少() {
         press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
         r.pump();
         assert_eq!(r.w.block(AT.x, AT.y, AT.z), AIR, "前提：拆掉了");
-        assert_eq!([r.g.inv.items[7], r.g.inv.items[8], r.g.inv.carried], want, "{slots:?}");
+        assert_eq!([r.g.inv.items[7].clone(), r.g.inv.items[8].clone(), r.g.inv.carried.clone()], want, "{slots:?}");
         r.stays();
     }
 }
@@ -1137,7 +1247,7 @@ fn 几个人各点各的() {
     r.tick();
     for (who, name, n) in [(A, "stone", 64), (B, "dirt", 10)] {
         assert_eq!(r.people[who].got, [Got::Slot(0, ItemStack::EMPTY), Got::Cursor(item(name, n))], "{name}");
-        assert_eq!(r.on(who, |g, _| g.inv.carried), st(name, n));
+        assert_eq!(r.on(who, |g, _| g.inv.carried.clone()), st(name, n));
     }
     assert!(r.boxed(AT).iter().chain(r.boxed(AT2)).all(Option::is_none), "两个箱子都空了");
     r.same();

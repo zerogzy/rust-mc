@@ -1,48 +1,36 @@
 //! 科技模组的流体（FluidStack / FluidTank）。
 //!
-//! 流体按名字（"minecraft:water"、"immersiveengineering:creosote"……）登记成小编号，存档存名字。
+//! 流体按名字（"minecraft:water"、"immersiveengineering:creosote"……）换成小编号，存档存名字。
 //! 流体标签（"c:ethanol"、"water"）按名字的路径部分认：c:X = 路径是 X 的流体（加几个别名）。
 
+use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::cell::Cell;
-use std::sync::RwLock;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
-static NAMES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
+/// 有的流体（原版 `BuiltInRegistries.FLUID`）：装得进桶的，和方块表里登记的（源和流动的各算一种）。
+/// 同原版，方块表定下来以后不再变，别处写来的名字不会加进去。
+static NAMES: LazyLock<(Vec<&'static str>, HashMap<&'static str, u16>)> = LazyLock::new(|| {
+    let mut t = (Vec::new(), HashMap::new());
+    // 第 0 种是 minecraft:empty
+    let placed = world::blocks::reg().fluids.iter().skip(1).flat_map(|d| [d.source.as_str(), d.flowing.as_str()]);
+    for name in BUCKETS.iter().map(|b| b.1).filter(|n| !n.is_empty()).chain(placed) {
+        t.1.entry(name).or_insert_with(|| {
+            t.0.push(name);
+            t.0.len() as u16
+        });
+    }
+    t
+});
 
-thread_local! {
-    static CHECKING: Cell<bool> = const { Cell::new(false) };
-}
-
-/// 这条线程跑 `f` 的时候 [`fluid`] 不登记没见过的名字，给一个没人用的编号；读出来的东西只能拿来看读不读得懂。
-pub(crate) fn without_registering<R>(f: impl FnOnce() -> R) -> R {
-    let was = CHECKING.replace(true);
-    let out = f();
-    CHECKING.set(was);
-    out
-}
-
-/// 名字 → 编号（0 = 没有流体）。没登记过的现在登记。
+/// 名字 → 编号；空的、没有这种流体的是 0。
 pub fn fluid(name: &str) -> u16 {
-    if name.is_empty() {
-        return 0;
-    }
-    let name = if name.contains(':') { name.to_string() } else { format!("minecraft:{name}") };
-    if let Some(i) = NAMES.read().unwrap().iter().position(|n| *n == name) {
-        return i as u16 + 1;
-    }
-    if CHECKING.get() {
-        return u16::MAX;
-    }
-    let mut t = NAMES.write().unwrap();
-    if let Some(i) = t.iter().position(|n| *n == name) {
-        return i as u16 + 1;
-    }
-    t.push(Box::leak(name.into_boxed_str()));
-    t.len() as u16
+    let id = |n: &str| NAMES.1.get(n).copied().unwrap_or(0);
+    if name.contains(':') || name.is_empty() { id(name) } else { id(&format!("minecraft:{name}")) }
 }
 
 pub fn fluid_name(id: u16) -> &'static str {
-    (id as usize).checked_sub(1).and_then(|i| NAMES.read().unwrap().get(i).copied()).unwrap_or("")
+    (id as usize).checked_sub(1).and_then(|i| NAMES.0.get(i).copied()).unwrap_or("")
 }
 
 pub fn water() -> u16 {
@@ -171,11 +159,24 @@ impl Serialize for Tank {
     }
 }
 
+/// 没有这种流体时读不出来（`FluidStack` 的 CODEC、STREAM_CODEC）：物品上带的、网上发来的都是这样。
 impl<'de> Deserialize<'de> for Tank {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let (n, amount) = <(String, i32)>::deserialize(d)?;
-        Ok(Tank { fluid: fluid(&n), amount })
+        read(&n, amount).ok_or_else(|| D::Error::custom(format!("没有这样的流体：{n} {amount}")))
     }
+}
+
+/// 流体要有、量不能是负的；没写流体的只能是空的。
+fn read(name: &str, amount: i32) -> Option<Tank> {
+    let fluid = fluid(name);
+    (amount == 0 && name.is_empty() || amount >= 0 && fluid != 0).then_some(Tank { fluid, amount })
+}
+
+/// 放着的方块的储罐：读不出来的那个当空的，别的照读（`FluidStack.parseOptional`）。
+pub(super) fn placed<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Tank>, D::Error> {
+    let l = Vec::<(String, i32)>::deserialize(d)?;
+    Ok(l.into_iter().map(|(n, amount)| read(&n, amount).unwrap_or_default()).collect())
 }
 
 /// 装满流体的桶：物品名 → 流体名（导出的物品里所有 *_bucket，加原版的）。
@@ -249,12 +250,12 @@ pub fn bucket_of(f: u16) -> Option<world::BlockId> {
 
 /// FluidUtils.fillFluidContainer（只认桶）：slot_in 的空桶装满 1000，放进 slot_out。
 pub fn fill_container(tank: &mut Tank, items: &mut [crate::item::Slot], slot_in: usize, slot_out: usize) -> bool {
-    let Some(s) = items[slot_in] else { return false };
+    let Some(s) = items[slot_in].clone() else { return false };
     if world::blocks::reg().items.iter().find(|i| i.id == s.id).map(|i| i.name) != Some("bucket") || tank.amount < 1000 {
         return false;
     }
     let Some(full) = bucket_of(tank.fluid) else { return false };
-    match items[slot_out] {
+    match items[slot_out].clone() {
         None => items[slot_out] = Some(crate::item::Stack::new(full, 1)),
         Some(o) if o.id == full && o.count < 1 => items[slot_out] = Some(crate::item::Stack::new(full, o.count + 1)),
         _ => return false,
@@ -266,7 +267,7 @@ pub fn fill_container(tank: &mut Tank, items: &mut [crate::item::Slot], slot_in:
 
 /// FluidUtils.interactWithFluidHandler（只认桶）：空桶从罐里舀 1000；满桶倒进罐里。返回动了没有。
 pub fn bucket_use(tank: &mut Tank, cap: i32, h: &mut crate::uses::Hand, can_fill: bool, can_drain: bool) -> bool {
-    let Some(s) = *h.held else { return false };
+    let Some(s) = h.held.clone() else { return false };
     let name = crate::item::name(s.id);
     if name == "bucket" {
         if !can_drain || tank.amount < 1000 {
@@ -301,13 +302,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn checking_registers_no_fluid() {
-        let known = |n: &str| NAMES.read().unwrap().iter().any(|x| *x == n);
-        let text = r#"{"Fluid":["rmc_test:never_seen",5]}"#;
-        assert!(crate::tech::data_readable(text));
-        assert!(!known("rmc_test:never_seen"), "只检查的不登记");
-        assert!(!crate::tech::data_readable(r#"{"Fluid":["rmc_test:never_seen"]}"#));
-        assert_ne!(crate::tech::data_from_text(text), 0);
-        assert!(known("rmc_test:never_seen"), "真读的登记");
+    fn unknown_fluid() {
+        use crate::tech::{Tech, data_from_text, data_readable};
+        let item = |n: &str| format!(r#"{{"Fluid":["{n}",5]}}"#);
+        assert!(data_readable(&item("minecraft:water")));
+        assert!(data_from_text(&item("minecraft:water")).is_some());
+        for _ in 0..2 {
+            assert!(!data_readable(&item("rmc_test:never_seen")));
+            assert!(data_from_text(&item("rmc_test:never_seen")).is_none());
+            assert_eq!(fluid("rmc_test:never_seen"), 0, "读过也不会变成有的");
+        }
+        assert!(!data_readable(r#"{"Fluid":["minecraft:water"]}"#));
+        // 量是负的、没写流体却有量的也读不出来；空的读得出来
+        for (tank, ok) in [(r#"["minecraft:water",-5]"#, false), (r#"["",5]"#, false), (r#"["",-5]"#, false), (r#"["",0]"#, true)] {
+            assert_eq!(serde_json::from_str::<Tank>(tank).is_ok(), ok, "{tank}");
+        }
+
+        let t: Tech = serde_json::from_str(r#"{"energy":7,"tanks":[["rmc_test:never_seen",5],["minecraft:lava",6],["",0],["",5],["minecraft:lava",-6]]}"#).unwrap();
+        let none = Tank::default();
+        assert_eq!((t.energy, &t.tanks[..]), (7, &[none, Tank { fluid: fluid("lava"), amount: 6 }, none, none, none][..]));
+    }
+
+    /// 配方、油藏里写的流体都是有的（写错了现在是 0，机器会悄悄不动）。
+    #[test]
+    fn recipes_use_known_fluids() {
+        use serde_json::Value;
+        fn walk(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::Object(m) => {
+                    out.extend(m.get("fluid").and_then(Value::as_str).map(str::to_string));
+                    out.extend(m.get("id").filter(|_| m.contains_key("amount")).and_then(Value::as_str).map(str::to_string));
+                    m.values().for_each(|v| walk(v, out));
+                }
+                Value::Array(l) => l.iter().for_each(|v| walk(v, out)),
+                _ => {}
+            }
+        }
+        let mut names = Vec::new();
+        walk(&serde_json::from_str(include_str!("../../data/tech_recipes.json")).unwrap(), &mut names);
+        assert!(names.len() > 30, "前提：找得到流体，有 {} 个", names.len());
+        for n in names {
+            let n = n.trim_start_matches('?');
+            let n = if n.contains(':') { n.to_string() } else { format!("immersiveengineering:{n}") };
+            assert_ne!(fluid(&n), 0, "{n}");
+        }
     }
 }

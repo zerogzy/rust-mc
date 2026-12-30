@@ -33,6 +33,14 @@ pub struct StackClick<'a> {
 /// 胸甲那一格（脚、腿、胸、头从 0 数）。
 pub const CHEST: usize = 2;
 
+/// 发射器射得多快、散得多开（`ProjectileItem.DispenseConfig`），和飞起来每刻往下加多少。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DispenseConfig {
+    pub power: f32,
+    pub uncertainty: f32,
+    pub gravity: f64,
+}
+
 /// 物品行为。方法名、默认行为照 26.3 `Item`。
 pub trait ItemBehaviour: Send + Sync + 'static {
     /// 吃完、[`finish_using`](Self::finish_using)（默认结算）和换物品都做完以后调一次。只想在吃完时加点效果的写它就够；
@@ -50,10 +58,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         InteractionResult::Pass
     }
 
-    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]）。
+    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]），带
+    /// `blocks_attacks` 的举起来挡。
     fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
         let _ = c;
-        u.start_consuming()
+        if u.stack().is_some_and(|s| crate::blocking::raises(&s)) { u.start_using(crate::blocking::USE_DURATION) } else { u.start_consuming() }
     }
 
     /// 照 26.3 `Item.interactLivingEntity`：拿着它右键一只生物，生物自己没有反应时调。默认 `Pass`。
@@ -75,6 +84,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 照 26.3 `ThrowableItemProjectile.onHit`：扔出去的它（[`Level::throw_item`]）砸到了东西，砸到方块的在方块自己的反应之后。
     fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
         let _ = (c, hit);
+    }
+
+    /// 照 26.3 `ProjectileItem.createDispenseConfig`：发射器把它当扔出去的东西射（[`Level::throw_item`]）。默认不是，照普通东西吐出来。
+    fn create_dispense_config(&self) -> Option<DispenseConfig> {
+        None
     }
 
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
@@ -103,6 +117,13 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 穿在身上（胸甲格、背上的饰品格）时把物品模型画在背后。默认不画。
     fn worn_on_back(&self) -> bool {
         false
+    }
+
+    /// 照 NeoForge `IItemExtension.shouldCauseReequipAnimation`：手上画着 `old`、拿着 `new`，手要不要落下去再升起来。
+    /// 每刻都问 `old` 的，一样的也问；只差耐久的到这里已经一样了。`slot_changed` = 这一刻换了快捷栏的格子。
+    fn should_cause_reequip_animation(&self, old: &Stack, new: &Stack, slot_changed: bool) -> bool {
+        let _ = slot_changed;
+        old != new
     }
 
     /// 照 26.3 `BlockItem.updatePlacementContext`：方块物品改放到哪。`hit` 是点到的地方，`at` 是本来要放的格子和朝向；
@@ -297,7 +318,7 @@ pub fn finish_using_item(p: &Player, item: BlockId, lv: &mut Level) -> Vec<Cmd> 
 /// 同上，行为看得到这一叠的内容。
 pub fn finish_using_stack(p: &Player, held: &Stack, lv: &mut Level) -> Vec<Cmd> {
     let Some(b) = of(held.id) else { return Vec::new() };
-    let mut c = ItemCtx { stack: *held, ..ItemCtx::new(p, held.id, lv) };
+    let mut c = ItemCtx { stack: held.clone(), ..ItemCtx::new(p, held.id, lv) };
     b.finish_using_item(&mut c);
     c.finish()
 }

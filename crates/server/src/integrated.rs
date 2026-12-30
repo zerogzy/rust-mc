@@ -265,7 +265,7 @@ impl World {
         }
         let mode = level.game.body_of(PLAYER).map_or(GameMode::Survival, |p| p.mode);
         for p in &server.players {
-            let _ = p.connection.send(play::login(PLAYER, mode, level.game.lv.flat, false, MAX_PLAYERS as i32, level.view, level.game.sim_radius, false));
+            let _ = p.connection.send(play::login(PLAYER, mode, &level.game.lv, false, MAX_PLAYERS as i32, level.view, level.game.sim_radius, false));
         }
         let (extras, inlet) = channel();
         let edits: Vec<_> = level.edit.store.edits().iter().map(|(c, e)| (*c, e.clone())).collect();
@@ -364,7 +364,7 @@ impl World {
     /// 两刻之间：办掉到了的包，改了什么当场发回去；生成好的列、算好的光照也不等下一刻。
     fn between(&mut self) {
         self.arrive();
-        self.level.edit.again();
+        self.level.again();
         let Level { game, edit, .. } = &mut self.level;
         self.server.chat(game);
         self.server.effects(game, None, edit);

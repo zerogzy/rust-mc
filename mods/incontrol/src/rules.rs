@@ -402,7 +402,7 @@ pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
     }
     // addGiveAction：`Inventory.add` 不成功就在玩家身上 `spawnAtLocation` 一整份（原模组这样，放进去一部分也再掉一整份）
     if let Some((s, count)) = pick(&acts.give, ctx) {
-        ctx.cmd(Cmd::InventoryAdd { item: s, count, or_else: vec![Cmd::SpawnAtPlayer { item: s, count, dy: 1.05 }] });
+        ctx.cmd(Cmd::InventoryAdd { item: s.clone(), count, or_else: vec![Cmd::SpawnAtPlayer { item: s, count, dy: 1.05 }] });
     }
     // addDropAction：一个掉落物装下全部；我们一个最多 255 个，拆成几条，最多 DROP_SPLIT_MAX 条
     if let Some((s, count)) = pick(&acts.drop, ctx) {
@@ -412,7 +412,7 @@ pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
                 break;
             }
             let n = left.min(255);
-            ctx.cmd(Cmd::Drop(at, Stack { count: n as u8, ..s }));
+            ctx.cmd(Cmd::Drop(at, Stack { count: n as u8, ..s.clone() }));
             left -= n;
         }
         if left > 0 {
@@ -836,7 +836,7 @@ mod tests {
         let acts = parse(&serde_json::from_str::<Value>(json).unwrap()).unwrap().acts;
         let w = modtest::Flat::default();
         let c = census(0, 0);
-        let mut ctx = Ctx::new(&w, World { clock: 6000, rain: false, thunder: false, time: 0 }, &c, 7, 1);
+        let mut ctx = Ctx::new(&w, World { clock: 6000, rain: false, thunder: false, time: 0, ..Default::default() }, &c, 7, 1);
         commands(&acts, IVec3::new(1, 2, 3), &mut ctx);
         ctx.finish()
     }
@@ -848,7 +848,7 @@ mod tests {
         let (rng, cmds) = run(r#"{"give": {"item": "minecraft:diamond", "count": 100}}"#);
         assert_eq!(rng, 7, "只有一项不抽随机数");
         let s = Stack::named("diamond", 1).unwrap();
-        assert_eq!(cmds, [Cmd::InventoryAdd { item: s, count: 100, or_else: vec![Cmd::SpawnAtPlayer { item: s, count: 100, dy: 1.05 }] }]);
+        assert_eq!(cmds, [Cmd::InventoryAdd { item: s.clone(), count: 100, or_else: vec![Cmd::SpawnAtPlayer { item: s, count: 100, dy: 1.05 }] }]);
         // 几项时抽一次随机数，只交一条
         let (rng, cmds) = run(r#"{"give": ["minecraft:diamond", "minecraft:emerald"]}"#);
         assert_ne!(rng, 7);
@@ -907,7 +907,7 @@ mod tests {
         let rules: Vec<Rule> = rules.into_iter().take(3).map(Result::unwrap).collect();
         let w = modtest::Flat::default();
         w.set(IVec3::new(0, 63, 0), reg().default_of("oak_log").unwrap());
-        let day = World { clock: 24000 * 5 + 6000, rain: false, thunder: false, time: 0 };
+        let day = World { clock: 24000 * 5 + 6000, rain: false, thunder: false, time: 0, ..Default::default() };
         let (many, few) = (census(5, 5), census(1, 9));
         let mut ctx = Ctx::new(&w, day, &many, 1, 1);
         // maxcount：少于 3 只才对上
@@ -918,7 +918,7 @@ mod tests {
         assert!(!rules[1].matches(&mut ask(IVec3::new(0, 64, 0), Some("iron_axe"), &mut ctx)));
         assert_eq!(rules[1].acts.message.as_deref(), Some("不许砍"));
         assert!(rules[2].matches(&mut ask(IVec3::new(0, 64, 0), None, &mut ctx)));
-        let mut ctx = Ctx::new(&w, World { clock: 13500, rain: false, thunder: false, time: 0 }, &few, 1, 1);
+        let mut ctx = Ctx::new(&w, World { clock: 13500, rain: false, thunder: false, time: 0, ..Default::default() }, &few, 1, 1);
         assert!(!rules[2].matches(&mut ask(IVec3::new(0, 64, 0), None, &mut ctx)));
     }
 }

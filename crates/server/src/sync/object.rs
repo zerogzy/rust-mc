@@ -9,6 +9,7 @@ use glam::{DVec3, IVec3};
 use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
+use sim::cloud::Cloud;
 use sim::item::Slot;
 use sim::level::{Falling, Level, Moving, Tnt};
 use sim::object::Ident;
@@ -41,20 +42,22 @@ pub enum Thing {
     Bolt(Bolt),
     Timber(Timber),
     Moving(IVec3, Moving),
+    Cloud(Cloud),
 }
 
 /// 世界里现在有的，连同编号。先调 [`Level::name_objects`]。
 pub fn list(lv: &Level) -> impl Iterator<Item = (u32, Thing)> {
     let k = &lv.objects;
-    let frames = lv.frames.iter().map(|f| (lv.frame_key(f), Thing::Frame(*f)));
-    let stands = lv.stands.iter().map(|s| (s.key, Thing::Stand(*s)));
+    let frames = lv.frames.iter().map(|f| (lv.frame_key(f), Thing::Frame(f.clone())));
+    let stands = lv.stands.iter().map(|s| (s.key, Thing::Stand(s.clone())));
     let falling = lv.falling.iter().map(|f| (f.key, Thing::Falling(f.clone())));
     let tnt = lv.tnt.iter().map(|t| (t.key, Thing::Tnt(t.clone())));
-    let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(*t)));
+    let thrown = lv.thrown.iter().map(|t| (t.key, Thing::Thrown(t.clone())));
     let bolts = lv.bolts.iter().map(|b| (k.get(Ident::Bolt(b.seed)), Thing::Bolt(b.clone())));
     let timber = lv.timber.iter().map(|t| (k.get(Ident::Timber(t.id)), Thing::Timber(t.clone())));
     let moving = lv.moving.iter().map(|(&p, m)| (k.get(Ident::Moving(p)), Thing::Moving(p, *m)));
-    frames.chain(stands).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving)
+    let clouds = lv.clouds.iter().map(|c| (c.key, Thing::Cloud(Cloud { victims: Vec::new(), item: c.item.clone(), ..*c })));
+    frames.chain(stands).chain(clouds).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving)
 }
 
 impl Thing {
@@ -68,13 +71,14 @@ impl Thing {
             Thing::Bolt(_) => 5,
             Thing::Timber(_) => 6,
             Thing::Moving(..) => 7,
+            Thing::Cloud(_) => 8,
         }
     }
 
     /// 跟踪范围，单位是区块，照 `EntityType`。
     fn range(&self) -> i32 {
         match self {
-            Thing::Frame(_) | Thing::Stand(_) | Thing::Falling(_) | Thing::Tnt(_) => 10,
+            Thing::Frame(_) | Thing::Stand(_) | Thing::Falling(_) | Thing::Tnt(_) | Thing::Cloud(_) => 10,
             Thing::Thrown(_) => interest::SHOT,
             Thing::Bolt(_) => 16,
             // 原版没有，照上面的
@@ -99,6 +103,7 @@ impl Thing {
             Thing::Bolt(b) => b.pos,
             Thing::Timber(t) => t.pos,
             Thing::Moving(p, _) => p.as_dvec3(),
+            Thing::Cloud(c) => c.pos,
         }
     }
 
@@ -106,13 +111,15 @@ impl Thing {
     pub fn same(&self, o: &Thing) -> bool {
         match (self, o) {
             (Thing::Frame(a), Thing::Frame(b)) => a == b,
-            (Thing::Stand(a), Thing::Stand(b)) => (a.yaw, a.gear) == (b.yaw, b.gear),
+            (Thing::Stand(a), Thing::Stand(b)) => (a.yaw, a.gear.clone()) == (b.yaw, b.gear.clone()),
             (Thing::Falling(a), Thing::Falling(b)) => a.id == b.id,
             (Thing::Tnt(a), Thing::Tnt(b)) => (a.fuse, a.barrel) == (b.fuse, b.barrel),
-            (Thing::Thrown(a), Thing::Thrown(b)) => (a.item, a.life) == (b.item, b.life),
+            (Thing::Thrown(a), Thing::Thrown(b)) => (a.item.clone(), a.life) == (b.item.clone(), b.life),
             (Thing::Bolt(a), Thing::Bolt(b)) => a.seed == b.seed,
             (Thing::Timber(a), Thing::Timber(b)) => a.angle == b.angle && a.id == b.id,
             (Thing::Moving(p, a), Thing::Moving(q, b)) => (p, a) == (q, b),
+            // 自己缩的那点他自己算，被用掉才再发
+            (Thing::Cloud(a), Thing::Cloud(b)) => a.uses == b.uses,
             _ => false,
         }
     }
@@ -143,7 +150,7 @@ impl Thing {
             Thing::Thrown(t) => {
                 o.write_var_int(t.life as i32);
                 o.write_double(t.gravity);
-                slot(&mut o, &Some(t.item));
+                slot(&mut o, &Some(t.item.clone()));
             }
             Thing::Bolt(b) => o.write_var_long(b.seed as i64),
             Thing::Timber(t) => {
@@ -155,6 +162,11 @@ impl Thing {
                     c.to_array().into_iter().for_each(|x| o.write_var_int(x));
                     o.write_var_int(*id as i32);
                 }
+            }
+            Thing::Cloud(c) => {
+                [c.age, c.wait_time, c.duration].into_iter().for_each(|n| o.write_int(n));
+                [c.radius, c.radius_per_tick].into_iter().for_each(|x| o.write_float(x));
+                slot(&mut o, &Some(c.item.clone()));
             }
             Thing::Moving(p, m) => {
                 p.to_array().into_iter().for_each(|x| o.write_var_int(x));
@@ -184,7 +196,7 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
         0 => Thing::Frame(Frame { pos: cell(i)?, dir: dir(i)?, glow: i.read_bool()?, rot: i.read_byte()? % 8, item: item(&ITEM_STACK.decode(i)?)? }),
         1 => {
             let yaw = i.read_float()?;
-            let mut gear = [None; 3];
+            let mut gear = [const { None }; 3];
             for s in &mut gear {
                 *s = item(&ITEM_STACK.decode(i)?)?;
             }
@@ -218,6 +230,19 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
             Thing::Timber(Timber::replica(key, pos, DVec3::new(dx, dy, dz), angle, Arc::new(cells), branches, origin, DVec3::new(hx, hy, hz)))
         }
         7 => Thing::Moving(cell(i)?, Moving { id: block(i)?, dir: dir(i)?, extending: i.read_bool()?, source: i.read_bool()?, progress: i.read_float()?, old: i.read_float()?, born: 0, ticked: 0 }),
+        8 => {
+            let [age, wait_time, duration] = [i.read_int()?, i.read_int()?, i.read_int()?];
+            let [radius, radius_per_tick] = [i.read_float()?, i.read_float()?];
+            if [age, wait_time, duration].iter().any(|n| !(-sim::cloud::MAX_TICKS..=sim::cloud::MAX_TICKS).contains(n)) {
+                return Err(CodecError::new("药水云的刻数太大"));
+            }
+            // 客户端每刻冒 π × 半径² 个粒子
+            if !(0.0..=32.0).contains(&radius) || !radius_per_tick.is_finite() {
+                return Err(CodecError(format!("药水云的半径 {radius}、每刻变 {radius_per_tick} 不对")));
+            }
+            let item = item(&ITEM_STACK.decode(i)?)?.ok_or_else(|| CodecError::new("药水云没有药水"))?;
+            Thing::Cloud(Cloud { age, wait_time, duration, radius, radius_per_tick, key, ..Cloud::lingering(pos, item, 0) })
+        }
         _ => return Err(CodecError::new(format!("没有第 {ty} 种物件"))),
     })
 }

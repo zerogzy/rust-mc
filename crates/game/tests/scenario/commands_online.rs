@@ -551,7 +551,7 @@ fn 换成别人时动的都是他的() {
     for who in [PLAYER, carol] {
         assert_eq!((c.has(who, "diamond"), c.level(who), c.carries(who), c.on(who, |g| g.spawn)), (0, 0, [false; 3], None), "{who} 什么也没多");
     }
-    assert_eq!((c.on(PLAYER, |g| g.inv.items[0]), c.pos(PLAYER)), (st("dirt", 1), FEET));
+    assert_eq!((c.on(PLAYER, |g| g.inv.items[0].clone()), c.pos(PLAYER)), (st("dirt", 1), FEET));
     assert_eq!(c.pos(bob), FEET + DVec3::X * 3.0);
 }
 

@@ -108,7 +108,8 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
     r.item_with("partial_water_bucket_1", ItemProps::of().stacks_to(1), Water);
     r.item_with("partial_water_bucket_2", ItemProps::of().stacks_to(1), Water);
     for (n, wear, size) in SICKLES {
-        all.push(r.item_with(&format!("{n}_sickle"), ItemProps::of().durability(wear), Sickle(size)).item);
+        // `SickleItem` 是 `SwordItem`
+        all.push(r.item_with(&format!("{n}_sickle"), ItemProps::of().durability(wear).damage_per_block(2).damage_per_attack(1), Sickle(size)).item);
     }
 
     // 原版的奶桶也分三份喝：头一份喝完剩两份
@@ -124,7 +125,7 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
 
     // 潜行右键：鸡蛋、桶放到地上
     r.on::<UseItemOn>(Prio::Late, |ev, ctx| {
-        let Some(s) = ev.actor.held.filter(|_| ev.actor.player.crouching && !ev.cancel) else { return };
+        let Some(s) = ev.actor.held.clone().filter(|_| ev.actor.player.crouching && !ev.cancel) else { return };
         let face = (0..6).find(|&d| vec(d) == ev.face).unwrap_or(UP);
         let (name, pos) = (s.name(), ev.pos);
         if blocks::set_down(&|q| ctx.block(q), name, pos, face).is_none() {
@@ -134,7 +135,7 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
         let creative = ev.actor.creative();
         ctx.cmd(Cmd::edit(move |cx| {
             let k = cx.items.selected;
-            let Some(s) = cx.items.slots[k].filter(|s| s.name() == name) else { return };
+            let Some(s) = cx.items.slots[k].clone().filter(|s| s.name() == name) else { return };
             let mut c = cx.level();
             let Some((at, id, sound, [volume, pitch])) = blocks::set_down(&|q| c.get(q), name, pos, face) else { return };
             c.set(at, id);

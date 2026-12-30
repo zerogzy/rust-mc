@@ -41,7 +41,7 @@ impl PlayerFile {
             version: VERSION,
             data: PlayerData::of(g),
             respawn: g.spawn.map(|(p, yaw)| Respawn { pos: p.to_array(), yaw, pitch: g.spawn_forced }),
-            ender: g.lv.ender.iter().map(|&s| pack(s)).collect(),
+            ender: g.lv.ender.iter().map(|s| pack(s.clone())).collect(),
             landing: !g.spawned,
             commands: g.cmd.engine.save_own(),
         }

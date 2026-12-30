@@ -92,7 +92,7 @@ impl Category {
 
 impl Entry {
     pub fn out(&self) -> Option<Stack> {
-        self.slots.iter().find(|s| s.role == Role::Out).and_then(|s| s.items.first().copied())
+        self.slots.iter().find(|s| s.role == Role::Out).and_then(|s| s.items.first().cloned())
     }
 
     pub fn has(&self, id: BlockId, role: Role) -> bool {

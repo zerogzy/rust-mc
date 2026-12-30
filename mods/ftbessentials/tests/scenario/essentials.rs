@@ -132,6 +132,7 @@ fn reopen(g: &Game) -> Game {
     let mut n = start(g.player.pos, g.player.mode);
     n.player.attachments = again(&g.player.attachments);
     n.lv.attachments = again(&g.lv.attachments);
+    n.lv.shared.attachments = again(&g.lv.shared.attachments);
     (n.player.y_rot, n.player.x_rot) = (g.player.y_rot, g.player.x_rot);
     n.inv = g.inv.clone();
     (n.allow_commands, n.world_spawn, n.world_spawn_angle, n.spawn) = (g.allow_commands, g.world_spawn, g.world_spawn_angle, g.spawn);
@@ -403,6 +404,24 @@ fn 家和路径点随存档() {
     assert_at(&g, DVec3::new(12.5, 64.1, 3.5));
     run(&mut g, &mut w, "/warp a");
     assert_at(&g, DVec3::new(-70.5, 64.1, 41.5));
+}
+
+/// mod-server-data / 共用的模组数据在服务器上 / 传送点和工具包
+#[test]
+fn 路径点和套件记在服务器上() {
+    let (mut g, mut w) = game();
+    g.inv.items[0] = st("stone");
+    assert_eq!(run(&mut g, &mut w, "/setwarp home"), ["ftbessentials.warp.set"]);
+    assert_eq!(run(&mut g, &mut w, "/kit create_from_player_inv start"), ["ftbessentials.kit.created(start)"]);
+    let mut g = reopen(&g);
+    assert_eq!(run(&mut g, &mut w, "/listwarps"), ["ftbessentials.home.show_home(home, 0m)"], "传送点还在");
+    assert_eq!(run(&mut g, &mut w, "/kit list"), ["ftbessentials.kit.count(1)", "• start"], "工具包还在");
+    let server = g.lv.shared.attachments.save().unwrap_or_default();
+    let level = g.lv.attachments.save().unwrap_or_default();
+    for (id, name) in [("ftbessentials:warps", "home"), ("ftbessentials:kits", "start")] {
+        assert!(server.get(id).is_some_and(|all| all.get(name).is_some()), "{name} 应记在服务器的 {id} 里，服务器上：{server:?}，世界上：{level:?}");
+        assert!(!level.contains_key(id), "世界上不应有 {id}：{level:?}");
+    }
 }
 
 // ---------------- 返回上一处 ----------------
@@ -757,7 +776,7 @@ fn 垃圾桶() {
     assert_eq!(g.menu.label, Some(Text::translatable("sidebar_button.ftbessentials.trash_can", &[])), "标题写垃圾桶，不写箱子");
     click(&mut g, &mut w, SlotRef::Inv(0));
     click(&mut g, &mut w, SlotRef::Box(0));
-    assert_eq!((g.menu.bag[0], g.inv.carried), (st("stone"), None), "前提：石头放进去了");
+    assert_eq!((g.menu.bag[0].clone(), g.inv.carried.clone()), (st("stone"), None), "前提：石头放进去了");
     let container_id = g.menu.id;
     g.act(Action::ContainerClose { container_id }, &mut w);
     assert_eq!(g.menu.menu, None, "前提：关上了");
@@ -777,5 +796,5 @@ fn 戴帽子() {
     // Inventory::armor 是脚、腿、胸、头
     g.inv.armor[3] = st("dirt");
     run(&mut g, &mut w, "/hat");
-    assert_eq!((g.inv.armor[3], g.inv.items[3]), (st("stone"), st("dirt")));
+    assert_eq!((g.inv.armor[3].clone(), g.inv.items[3].clone()), (st("stone"), st("dirt")));
 }

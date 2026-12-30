@@ -39,13 +39,20 @@ fn 装上() {
     }
     effect("nourishment");
     effect("comfort");
-    let pot = |list: &[&str]| cooking(&list.iter().map(|n| st(n, 1)).collect::<Vec<_>>()).map(|r| short(&Some(r.out)).unwrap());
+    let pot = |list: &[&str]| cooking(&list.iter().map(|n| st(n, 1)).collect::<Vec<_>>()).map(|r| short(&Some(r.out.clone())).unwrap());
     assert_eq!(pot(&["tomato", "tomato"]), Some(("tomato_sauce", 1)));
     assert_eq!(pot(&["rice"]), Some(("cooked_rice", 1)));
     assert_eq!(pot(&["dirt"]), None);
-    let cut = |a: &str, b: &str| cutting(st(a, 1).unwrap(), st(b, 1).unwrap()).map(|r| short(&Some(r.out[0].0)).unwrap());
+    let cut = |a: &str, b: &str| cutting(st(a, 1).unwrap(), st(b, 1).unwrap()).map(|r| short(&Some(r.out[0].0.clone())).unwrap());
     assert_eq!(cut("cabbage", "iron_knife"), Some(("cabbage_leaf", 2)));
     assert_eq!(cut("cabbage", "iron_pickaxe"), None);
+}
+
+/// 刀和平底锅打一下、挖一块各掉 1 点（两种都自己写了 `postHurtEnemy`），别的不掉。
+#[test]
+fn 掉几点耐久() {
+    install();
+    assert_eq!(modtest::wearing("farmersdelight"), ["diamond_knife", "flint_knife", "golden_knife", "iron_knife", "netherite_knife", "skillet"].map(|n| (n, 1, 1)));
 }
 
 // ---------------- 炉灶和厨锅 ----------------

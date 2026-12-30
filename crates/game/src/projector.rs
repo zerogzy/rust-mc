@@ -10,7 +10,7 @@ impl Game {
         if set.mb.as_deref().is_some_and(|m| by_name(m).is_none()) {
             return;
         }
-        (set.pos, set.mode, set.rot) = (Settings::of(s.tag).pos, set.mode.min(1), set.rot % 4);
-        s.tag = set.tag();
+        (set.pos, set.mode, set.rot) = (Settings::of(s).pos, set.mode.min(1), set.rot % 4);
+        *s = set.on(s.clone());
     }
 }

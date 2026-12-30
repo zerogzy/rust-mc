@@ -152,7 +152,7 @@ impl Edits<'_> {
                 continue;
             }
             let slot = &mut self.entity(p).items[i];
-            let left = crate::item::put(slot, s);
+            let left = crate::item::put(slot, s.clone());
             if left < s.count {
                 self.inventory_changed(p);
                 match s.with(left) {
@@ -168,7 +168,7 @@ impl Edits<'_> {
     pub(crate) fn mek_pull(&mut self, p: IVec3, side: usize) -> Option<Slot> {
         let k = kind(self.get(p))?;
         for i in self.mek_item_slots(p, side, false) {
-            if let Some(s) = self.lv.entities.get(&p).and_then(|b| b.items.get(i).copied().flatten())
+            if let Some(s) = self.lv.entities.get(&p).and_then(|b| b.items.get(i).cloned().flatten())
                 && self.mek_slot_releases(k, i, &s)
             {
                 return Some(Some(s));
@@ -184,7 +184,7 @@ impl Edits<'_> {
         }
         for i in self.mek_item_slots(p, side, false) {
             let slot = &mut self.entity(p).items[i];
-            if let Some(x) = *slot
+            if let Some(x) = slot.clone()
                 && x.same(s)
                 && x.count >= n
             {

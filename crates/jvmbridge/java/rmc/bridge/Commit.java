@@ -24,8 +24,11 @@ import net.minecraft.world.item.component.Consumable;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.TrapDoorBlock;
@@ -41,14 +44,26 @@ final class Commit {
     /** 引擎会回调的方法，位置就是 overrides 里的位。 */
     private static final List<String> CALLED = List.of(
             "useItemOn", "useWithoutItem", "getStateForPlacement", "setPlacedBy", "updateShape",
-            "neighborChanged", "onPlace", "affectNeighborsAfterRemoval", "randomTick", "tick");
-    /** CALLED 后面的一位：getAnalogOutputSignal。旧的三个参数的写法 26.3 不会调，不算重写。 */
-    private static final int ANALOG = 1 << 10;
+            "neighborChanged", "onPlace", "affectNeighborsAfterRemoval", "randomTick", "tick", "canSurvive", "fallOn", "playerWillDestroy");
+    /** CALLED 后面的一位：给信号的方法里任何一个。引擎问不问类链是原版类的方块看它。 */
+    private static final int SIGNAL = 1 << 13;
+    /** 引擎不认得、桥自己看的位从 16 起，和 Rust 的 block.rs 一一对应。getAnalogOutputSignal 旧的三个参数的写法 26.3 不会调，不算重写。 */
+    private static final int ANALOG = 1 << 16;
+    private static final int CAN_BE_REPLACED = 1 << 17;
+    private static final int STEP_ON = 1 << 18;
+    private static final int ANIMATE_TICK = 1 << 19;
+    private static final int GET_SIGNAL = 1 << 20;
+    private static final int GET_DIRECT_SIGNAL = 1 << 21;
+    private static final int ENTITY_INSIDE = 1 << 22;
+    /** 自己没重写 canSurvive，但有一个原版类重写了（灯笼、贴着墙的那些）。 */
+    private static final int INHERITED_SURVIVE = 1 << 23;
+
+    /** 每个状态几个数，和 Rust 的 register.rs 一致。 */
+    private static final int PER_STATE = 14;
 
     /** 引擎不会调的方法，模组重写了就在日志里说一声。 */
     private static final List<String> IGNORED = List.of(
-            "playerWillDestroy", "canSurvive", "canBeReplaced", "entityInside", "stepOn", "fallOn", "attack", "animateTick",
-            "getSignal", "getDirectSignal", "isSignalSource", "useShapeForLightOcclusion", "skipRendering");
+            "attack", "skipRendering", "shouldRedstoneWireConnectTo");
 
     private record Def(String path, Block block, String chain, int overrides, String[] names, String[][] values, int[] sizes, int[] defaults,
             float[] nums, int[] ints, String[] strings, int[] states, float[][] shapes) {}
@@ -129,12 +144,12 @@ final class Commit {
         // 每个状态算一次，按引擎的顺序放
         List<BlockState> all = block.stateDefinition.getPossibleStates();
         int[] strides = Ids.strides(sizes);
-        int[] states = new int[all.size() * 12];
+        int[] states = new int[all.size() * PER_STATE];
         ShapeTable shapes = new ShapeTable();
         for (int i = 0; i < all.size(); i++) {
             BlockState s = all.get(i);
             int own = Ids.toEngine(i, strides, sizes, defaults);
-            int at = own * 12;
+            int at = own * PER_STATE;
             states[at] = shapes.add(s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             states[at + 1] = shapes.add(s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             states[at + 2] = shapes.add(s.getOcclusionShape());
@@ -149,6 +164,8 @@ final class Commit {
                 states[at + 6 + k] = turned[k].getBlock() == block ? Ids.toEngine(turned[k].index, strides, sizes, defaults) : own;
             }
             states[at + 11] = flag(s.hasAnalogOutputSignal());
+            states[at + 12] = flag(s.isSignalSource());
+            states[at + 13] = flag(s.useShapeForLightOcclusion());
         }
 
         SoundType sound = p.soundType;
@@ -165,18 +182,23 @@ final class Commit {
             close = name(g.type.fenceGateClose());
         }
         int overrides = 0;
+        // 引擎按准确的类名派发，不认得这几类的子类：放下时朝哪边、靠着的没了就掉，都用桥里原版类自己写的那份
+        boolean falls = block instanceof LanternBlock || block instanceof FaceAttachedHorizontalDirectionalBlock;
+        boolean places = falls || block instanceof RotatedPillarBlock;
         for (int i = 0; i < CALLED.size(); i++) {
-            if (overridden(block.getClass(), CALLED.get(i))) {
+            String called = CALLED.get(i);
+            if (overridden(block.getClass(), called) || falls && called.equals("updateShape") || places && called.equals("getStateForPlacement")) {
                 overrides |= 1 << i;
             }
         }
+        overrides |= extra(block.getClass());
         if (overridden(block.getClass(), "getAnalogOutputSignal", 4)) {
             overrides |= ANALOG;
         }
         return new Def(path, block, chain(block.getClass()), overrides, names, values, sizes, defaults,
                 new float[] {p.destroyTime, p.explosionResistance, p.friction, p.speedFactor, p.jumpFactor, sound.volume, sound.pitch},
                 new int[] {p.mapColor.apply(def).id, flag(p.requiresCorrectToolForDrops), flag(p.canOcclude), flag(p.hasCollision),
-                        flag(p.isRandomlyTicking), flag(p.ignitedByLava), flag(byHand)},
+                        flag(p.isRandomlyTicking), flag(p.ignitedByLava), flag(byHand), flag(p.replaceable)},
                 new String[] {p.instrument, def.getPistonPushReaction().name(), name(sound.getBreakSound()), name(sound.getStepSound()),
                         name(sound.getPlaceSound()), name(sound.getHitSound()), open, close},
                 states, shapes.list.toArray(new float[0][]));
@@ -203,6 +225,40 @@ final class Commit {
     /** 从模组的类往上，第一个声明了这个方法的类不是原版的，就是重写了。 */
     static boolean overridden(Class<?> c, String method) {
         return overridden(c, method, -1);
+    }
+
+    /** CALLED 和比较器以外的那些位（openspec 变更 bridge-hooks，design.md D1）。 */
+    private static int extra(Class<?> c) {
+        int out = 0;
+        if (overridden(c, "getSignal") || overridden(c, "ownSignal")) {
+            out |= SIGNAL | GET_SIGNAL;
+        }
+        if (overridden(c, "getDirectSignal")) {
+            out |= SIGNAL | GET_DIRECT_SIGNAL;
+        }
+        if (overridden(c, "canBeReplaced")) {
+            out |= CAN_BE_REPLACED;
+        }
+        if (overridden(c, "stepOn")) {
+            out |= STEP_ON;
+        }
+        if (overridden(c, "animateTick")) {
+            out |= ANIMATE_TICK;
+        }
+        if (overridden(c, "entityInside")) {
+            out |= ENTITY_INSIDE;
+        }
+        return !overridden(c, "canSurvive") && vanillaSurvive(c) ? out | INHERITED_SURVIVE : out;
+    }
+
+    /** 有没有 BlockBehaviour 以外的原版类写了 canSurvive。 */
+    private static boolean vanillaSurvive(Class<?> c) {
+        for (; c != null && c != BlockBehaviour.class; c = c.getSuperclass()) {
+            if (Arrays.stream(c.getDeclaredMethods()).anyMatch(m -> m.getName().equals("canSurvive"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** params 是参数个数，-1 不看。 */
@@ -249,12 +305,13 @@ final class Commit {
     }
 
     /** 引擎会回调的物品方法，位置就是位（Rust 的 item::over）。 */
-    private static final List<String> ITEM_CALLED = List.of("finishUsingItem", "use", "useOn", "interactLivingEntity", "appendHoverText");
+    private static final List<String> ITEM_CALLED = List.of("finishUsingItem", "use", "useOn", "interactLivingEntity", "appendHoverText",
+            "onUseTick", "releaseUsing", "getName");
 
     /** 引擎不会调的物品方法，模组重写了就在日志里说一声。 */
     private static final List<String> ITEM_IGNORED = List.of(
-            "inventoryTick", "hurtEnemy", "postHurtEnemy", "mineBlock", "releaseUsing", "onUseTick", "getUseAnimation", "getUseDuration", "isFoil",
-            "onCraftedBy", "getName", "canAttackBlock", "canDestroyBlock", "isCorrectToolForDrops", "getDestroySpeed", "isBarVisible", "getBarWidth", "getBarColor");
+            "inventoryTick", "hurtEnemy", "postHurtEnemy", "mineBlock", "getUseAnimation", "isFoil",
+            "onCraftedBy", "canAttackBlock", "canDestroyBlock", "isCorrectToolForDrops", "getDestroySpeed", "isBarVisible", "getBarWidth", "getBarColor");
 
     private static int overrides(Item item) {
         int out = 0;

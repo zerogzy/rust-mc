@@ -10,6 +10,10 @@ sim.workspace = true
 world.workspace = true
 glam.workspace = true
 incontrol = { path = "../../mods/incontrol" }
+jvmbridge = { path = "../jvmbridge" }
+modload = { path = "../modload" }
+assets = { path = "../assets" }
+modjar = { path = "../modjar" }
 modtest = { path = "../modtest" }
 vanilla_extra = { path = "../../mods/vanilla_extra" }
 # 和游戏一样连 engine.dll，量出来的才是玩家拿到的那种编法
@@ -17,7 +21,6 @@ engine = { path = "../engine" }
 
 # 只给 examples/chunk_wire.rs（发区块要多大、多久）用，不进产品
 [dev-dependencies]
-assets = { path = "../assets" }
 levelgen = { path = "../levelgen" }
 protocol = { path = "../protocol" }
 ruzstd = "0.9"

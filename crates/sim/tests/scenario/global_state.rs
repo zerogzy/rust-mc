@@ -39,8 +39,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("sim/src/item.rs", "TITLES", TABLE),
     ("sim/src/item.rs", "FIREWORKS", TABLE),
     ("sim/src/item_behavior.rs", "ANY", START),
-    ("sim/src/tech/fluid.rs", "NAMES", TABLE),
-    ("sim/src/tech/fluid.rs", "CHECKING", LOCAL),
     ("sim/src/tech/mod.rs", "DATA", TABLE),
     ("sim/src/tech/pipes.rs", "VALVE_BUSY", LOCAL),
     ("sim/src/tech/sorter.rs", "ROUTED", LOCAL),

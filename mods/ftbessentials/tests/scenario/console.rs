@@ -260,7 +260,7 @@ impl Server {
         self.on(who, |g| g.inv.items.iter().flatten().filter(|s| s.name() == "stone").map(|s| u32::from(s.count)).sum())
     }
 
-    /// 这个人的样子，加上世界的附件（路径点、套件在里面）：(哪一样, 内容)。
+    /// 这个人的样子，加上世界的、服务器的附件（路径点、套件在服务器上）：(哪一样, 内容)。
     fn state(&mut self, who: u32) -> Vec<(&'static str, String)> {
         self.on(who, |g| {
             let (p, v, inv) = (&g.player, &g.player.vitals, &g.inv);
@@ -270,10 +270,11 @@ impl Server {
                 ("效果", format!("{:?}", v.effects)),
                 ("飞行", format!("{:?}", (p.may_fly(), p.flying))),
                 ("速度", format!("{:?}", p.speed_modifiers)),
-                ("物品", format!("{:?}", (inv.items, inv.armor, inv.offhand, inv.carried))),
+                ("物品", format!("{:?}", (inv.items.clone(), inv.armor.clone(), inv.offhand.clone(), inv.carried.clone()))),
                 ("手占着（抱着什么在附件里）", format!("{:?}", inv.hands.busy)),
                 ("附件", format!("{:?}", p.attachments.save())),
                 ("世界的附件", format!("{:?}", g.lv.attachments.save())),
+                ("服务器的附件", format!("{:?}", g.lv.shared.attachments.save())),
                 ("界面", format!("{:?}", g.menu.menu)),
                 ("提示", format!("{:?}", g.hands_on.note)),
             ]

@@ -1,6 +1,7 @@
 //! 展示框、盔甲架、落沙、点燃的 TNT、扔出去的瓶子、闪电、倒下的树、活塞推着的方块的编号。它们在原版大多是实体，
 //! 在引擎里各放各的，没有实体编号；同步给联机的玩家时要说得出是哪一个（openspec 变更 world-objects-sync）。
 
+use crate::ids::Ids;
 use crate::level::Level;
 use crate::things::Frame;
 use glam::IVec3;
@@ -18,10 +19,10 @@ pub enum Ident {
 }
 
 /// 发出去的编号，从 1 开始，不重复用。
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Keys {
     of: HashMap<Ident, u32>,
-    last: u32,
+    ids: Ids,
 }
 
 impl Keys {
@@ -40,17 +41,21 @@ impl Keys {
     }
 
     fn next(&mut self) -> u32 {
-        self.last += 1;
-        self.last
+        self.ids.next()
     }
 }
 
 impl Level {
+    /// 展示框、落沙这些和 `other` 里的不重号。放东西进来之前调。
+    pub fn share_ids(&mut self, other: &Level) {
+        self.objects.ids = other.objects.ids.share();
+    }
+
     /// 给新来的编上号，忘掉没了的。同步之前调。
     pub fn name_objects(&mut self) {
         let keys = &mut self.objects;
         let fields = self.falling.iter_mut().map(|f| &mut f.key).chain(self.tnt.iter_mut().map(|t| &mut t.key));
-        let fields = fields.chain(self.thrown.iter_mut().map(|t| &mut t.key)).chain(self.stands.iter_mut().map(|s| &mut s.key));
+        let fields = fields.chain(self.thrown.iter_mut().map(|t| &mut t.key)).chain(self.stands.iter_mut().map(|s| &mut s.key)).chain(self.clouds.iter_mut().map(|c| &mut c.key));
         for key in fields.filter(|k| **k == 0) {
             *key = keys.next();
         }

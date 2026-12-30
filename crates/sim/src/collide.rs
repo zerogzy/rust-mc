@@ -123,9 +123,20 @@ impl Aabb {
         self.min.x < o.max.x && self.max.x > o.min.x && self.min.y < o.max.y && self.max.y > o.min.y && self.min.z < o.max.z && self.max.z > o.min.z
     }
 
+    /// 底面中心，也就是实体的位置。
+    #[inline]
+    pub fn feet(&self) -> DVec3 {
+        self.center().with_y(self.min.y)
+    }
+
     #[inline]
     pub fn center(&self) -> DVec3 {
         (self.min + self.max) * 0.5
+    }
+
+    /// 两个盒子最近处隔多远的平方（`AABB.distanceToSqr(AABB)`），挨着、叠着是 0。
+    pub fn distance_squared(&self, o: &Aabb) -> f64 {
+        (self.min - o.max).max(o.min - self.max).max(DVec3::ZERO).length_squared()
     }
 
     /// 线段与盒子是否相交（原版 AABB.intersects(Vec3, Vec3)）。
@@ -160,10 +171,10 @@ impl Aabb {
 }
 
 /// 收集区域内所有方块的碰撞盒（原版 Level.getBlockCollisions）。往下多看一格：栅栏高一格半。
-/// 返回附近有没有能穿过去的方块（`flag::PASSABLE`）。
-pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) -> bool {
+/// 返回附近的方块带着 `flag::PASSABLE`、`flag::INSIDE` 里的哪些位。
+pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) -> u32 {
     out.clear();
-    let mut leafy = false;
+    let mut near = 0;
     let r = reg();
     let x0 = (region.min.x - EPS).floor() as i32 - 1;
     let y0 = (region.min.y - EPS).floor() as i32 - 1;
@@ -185,8 +196,8 @@ pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) ->
                     }
                 };
                 let st = r.state(id);
+                near |= st.flags & (flag::PASSABLE | flag::INSIDE);
                 if st.flag(flag::PASSABLE) {
-                    leafy = true;
                     continue;
                 }
                 let boxes = r.collision(id);
@@ -202,7 +213,7 @@ pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) ->
         }
     }
     w.extra(region, out);
-    leafy
+    near
 }
 
 /// ScaffoldingBlock.getCollisionShape。

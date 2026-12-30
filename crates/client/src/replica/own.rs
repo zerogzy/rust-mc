@@ -9,7 +9,7 @@ use glam::{DVec3, IVec3};
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation, ClientboundSyncAttachments};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundLogin, ClientboundRespawn};
-use protocol::game::misc::{AttributeOperation, ClientboundSetExperience, ClientboundUpdateAttributes};
+use protocol::game::misc::{AttributeOperation, ClientboundCooldown, ClientboundSetExperience, ClientboundUpdateAttributes};
 use protocol::game::player::*;
 use protocol::{Component, Received};
 use server::sync::entity::{Class, wire};
@@ -21,6 +21,8 @@ use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
+use std::collections::HashMap;
+use world::id::Identifier;
 
 /// 服务器乱说也不多算；再多的早就到顶速了。
 const MAX_ROCKETS: i32 = 64;
@@ -51,7 +53,11 @@ pub struct Own {
     flying: Option<bool>,
     hurt: Option<f32>,
     motion: Option<[f64; 3]>,
+    /// 还没加到身上的推力。
+    push: glam::DVec3,
     attachments: Vec<ClientboundSyncAttachments>,
+    /// 还没写进影子的冷却：哪一组 → 多久，后到的算数。
+    cooldowns: HashMap<Identifier, i32>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
 }
@@ -76,7 +82,9 @@ impl Default for Own {
             flying: None,
             hurt: None,
             motion: None,
+            push: glam::DVec3::ZERO,
             attachments: Vec::new(),
+            cooldowns: HashMap::new(),
             told_flying: false,
         }
     }
@@ -121,7 +129,7 @@ impl Own {
             self.body = Some(b.clone());
         } else if let Some(e) = p.get::<ClientboundPlayerEffects>() {
             // 这边没有的效果（少装了模组）跳过
-            let one = |e: &PlayerEffect| Some((Effect::parse(&e.name)?, e.duration, e.amplifier, EffectFlags { visible: e.visible, show_icon: e.show_icon }));
+            let one = |e: &PlayerEffect| Some((Effect::parse(&e.name)?, e.duration, e.amplifier, EffectFlags { visible: e.visible, show_icon: e.show_icon, ambient: e.ambient }));
             self.effects = Some(e.effects.iter().filter_map(one).collect());
         } else if let Some(u) = p.get::<ClientboundUpdateAttributes>() {
             if u.entity_id != wire(Class::Player, self.me) {
@@ -144,7 +152,10 @@ impl Own {
             (self.can_fly, self.invulnerable, self.flying) = (a.can_fly, a.invulnerable, Some(a.is_flying));
             self.told_flying = a.is_flying;
         } else if let Some(m) = p.get::<ClientboundPlayerMotion>() {
-            self.motion = Some(m.movement);
+            // 先推的已经算在换掉的速度里了
+            (self.motion, self.push) = (Some(m.movement), glam::DVec3::ZERO);
+        } else if let Some(m) = p.get::<ClientboundPlayerPush>() {
+            self.push += glam::DVec3::from(m.movement);
         } else if let Some(x) = p.get::<ClientboundSetExperience>() {
             self.xp = Some(x.clone());
         } else if let Some(h) = p.get::<ClientboundHurtAnimation>() {
@@ -158,6 +169,8 @@ impl Own {
                 return false;
             }
             self.attachments.push(a.clone());
+        } else if let Some(c) = p.get::<ClientboundCooldown>() {
+            self.cooldowns.insert(c.cooldown_group.clone(), c.duration);
         } else if let Some(k) = p.get::<ClientboundPlayerCombatKill>() {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
@@ -195,6 +208,7 @@ impl Own {
             *p = new;
         }
         self.attachments.drain(..).for_each(|a| super::player::attach(p, &a, hooks));
+        std::mem::take(&mut self.cooldowns).into_iter().for_each(|(k, n)| p.cooldowns.add_group(k.to_string(), n));
         if let Some(m) = self.mode.take() {
             p.set_mode(m);
         }
@@ -226,6 +240,7 @@ impl Own {
             } else if v.dead.is_none() {
                 v.dead = Some(String::new());
                 (p.flying, p.sprinting) = (false, false);
+                p.stop_using();
             }
         }
         if let Some(x) = &self.xp {
@@ -238,6 +253,7 @@ impl Own {
         if let Some(m) = self.motion.take() {
             p.delta = m.into();
         }
+        p.delta += std::mem::take(&mut self.push);
     }
 
     /// 影子自己开始飞、落下来了，要告诉服务端（`LocalPlayer.onUpdateAbilities`）。在 [`Self::apply`] 之后问。

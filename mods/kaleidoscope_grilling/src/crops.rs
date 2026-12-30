@@ -145,8 +145,8 @@ pub fn wear(cx: &mut EditCx) {
     if cx.player.mode == modapi::GameMode::Creative {
         return;
     }
-    if let Some(s) = cx.items.slots[i] {
-        cx.items.slots[i] = s.wear(1);
+    if let Some(s) = cx.items.slots[i].clone() {
+        cx.items.slots[i] = cx.edits.lv.wear(s, 1);
         if cx.items.slots[i].is_none() {
             cx.edits.lv.sound_at(cx.player.pos, "entity.item.break", 0.8, 1.0);
         }
@@ -157,7 +157,7 @@ pub fn register(r: &mut Registrar) {
     r.entity_inside_blocks("kaleidoscope_grilling:pepper_leaves", inside);
     // StrippingHandler：花椒原木剥了皮是去皮橡木原木
     r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
-        if ev.cancel || kind(ev.state) != K::Log || !ev.actor.held.is_some_and(|s| s.name().ends_with("_axe")) {
+        if ev.cancel || kind(ev.state) != K::Log || !ev.actor.held.clone().is_some_and(|s| s.name().ends_with("_axe")) {
             return;
         }
         ev.cancel = true;

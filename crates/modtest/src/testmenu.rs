@@ -9,16 +9,30 @@
 //! - 方块 `lost_menu`：没有方块实体，右键时对着自己这一格打开菜单 `rmc_test_a:bin`，返回"已处理"。
 //!
 //! 每个方块都有同名的方块物品。
+//!
+//! 另有单独的模组 [`FIVE`]（openspec 变更 vanilla-extra-brewing，规格 container-rules），不在 [`crate::OWN_MODS`] 里，要它的测试在
+//! 子进程里装。方块 `rmc_test_five:five` 带五格的方块实体，漏斗能存取，右键打开菜单 `rmc_test_five:five`：
+//!
+//! | 格子 | 位置 | 规矩 |
+//! |---|---|---|
+//! | 0 | (8, 20) | 只收内容是 `minecraft:water` 的药水 |
+//! | 1、2、3 | (26, 20)、(44, 20)、(62, 20) | 拿走时记进本线程的 [`taken`] |
+//! | 4 | (80, 20) | 空着时画精灵 [`FIVE_ICON`] |
+//!
+//! 后面是背包和快捷栏，(8, 84) 起。Shift 点容器格子倒着搬进玩家的 36 格；点玩家格子只试第 0 格。
 
 use glam::IVec3;
 use modapi::client::menu::{MenuScreen, MenuScreenRegistrar};
+use sim::alchemy::PotionContents;
 use sim::behavior::{BlockBehaviour, BlockCtx, Hit, InteractionResult, Player};
 use sim::block_entity::BlockEntityType;
 use sim::hooks::{ModDef, Registrar};
 use sim::item::Stack;
+use sim::level::Level;
 use sim::menu::{MenuKey, MenuSlot, MenuType, MoveTo};
 use world::BlockId;
 use sim::capability::ComparatorCtx;
+use std::cell::RefCell;
 use world::blocks::{BlockProps, ItemProps, StateView};
 
 /// 界面 `bin` 的贴图。
@@ -86,6 +100,70 @@ pub(crate) fn register(r: &mut Registrar) {
     r.block_item(lost, ItemProps::of());
 }
 
+// ---------------- 自带菜单的五格方块 ----------------
+
+/// 登记 `rmc_test_five:five` 的测试模组。
+pub static FIVE: ModDef = ModDef { id: "rmc_test_five", deps: &[], init: init_five };
+
+/// 第 4 格空着时画的精灵。
+pub const FIVE_ICON: &str = "minecraft:container/slot/potion";
+
+thread_local! {
+    static TAKEN: RefCell<Vec<Stack>> = const { RefCell::new(Vec::new()) };
+}
+
+/// 本线程里第 1 到 3 格「拿走时」的回调收到的东西，按先后。
+pub fn taken() -> Vec<Stack> {
+    TAKEN.with(|t| t.borrow().clone())
+}
+
+/// 清空本线程的记录。
+pub fn clear_taken() {
+    TAKEN.with(|t| t.borrow_mut().clear());
+}
+
+fn note_taken(_: &mut Level, s: &Stack) {
+    TAKEN.with(|t| t.borrow_mut().push(s.clone()));
+}
+
+/// 只看组件：物品是什么不管，装着水就行。
+fn holds_water(s: &Stack) -> bool {
+    PotionContents::of(s).and_then(|c| c.potion).is_some_and(|p| p.get().id.as_str() == "minecraft:water")
+}
+
+fn five_quick_move(index: usize, _: &Stack) -> Vec<MoveTo> {
+    if index < 5 { vec![MoveTo::new(5, 41, true)] } else { vec![MoveTo::new(0, 1, false)] }
+}
+
+/// 光标上拿着它右键一格，那一格少 2 个（照收纳袋那样自己处理右键）。
+struct Grabber;
+
+impl sim::item_behavior::ItemBehaviour for Grabber {
+    fn override_stacked_on_other(&self, c: &mut sim::item_behavior::StackClick) -> bool {
+        c.other = c.other.clone().and_then(|s| s.with(s.count.saturating_sub(2)));
+        true
+    }
+}
+
+fn init_five(r: &mut Registrar) {
+    r.item_with("grabber", ItemProps::of(), Grabber);
+    let slots = (0..5u8)
+        .map(|k| {
+            let s = MenuSlot::container(k, 8 + k as i16 * 18, 20);
+            match k {
+                0 => s.may_place(holds_water),
+                4 => s.no_item_icon(FIVE_ICON),
+                _ => s.on_take(note_taken),
+            }
+        })
+        .collect();
+    let key = r.menu_type("five", MenuType::new(slots, five_quick_move).standard_inventory_slots(8, 84));
+    r.menu_screen(key, MenuScreen::new(BIN_TEXTURE));
+    let b = r.block("five", BlockProps::of(), Opens(key));
+    r.block_item(b, ItemProps::of());
+    r.block_entity("five", BlockEntityType::with_menu(vec![b], 5, "container.rmc_test_five.five"));
+}
+
 // ---------------- 注册会失败的测试模组 ----------------
 // 模组 id 都是 `rmc_test_a`，不能和 [`crate::TEST_A`] 放进同一个模组列表；单独 `build` / `build_all`。
 
@@ -97,6 +175,17 @@ pub static BAD_MENU: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_b
 
 /// 给菜单类型 `twice` 注册两次界面。
 pub static TWICE_SCREEN: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: init_twice };
+
+/// 自带菜单的方块实体类型 `too_many`，格子数写 55。
+pub static TOO_MANY: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: |r| own_menu(r, "too_many", 55) };
+
+/// 自带菜单的方块实体类型 `no_slots`，格子数写 0。
+pub static NO_SLOTS: ModDef = ModDef { id: "rmc_test_a", deps: &[], init: |r| own_menu(r, "no_slots", 0) };
+
+fn own_menu(r: &mut Registrar, name: &str, slots: u8) {
+    let b = r.block("own_menu", BlockProps::of(), sim::behavior::Plain);
+    r.block_entity(name, BlockEntityType::with_menu(vec![b], slots, "container.rmc_test_a.own_menu"));
+}
 
 fn init_dup_menu(r: &mut Registrar) {
     r.menu_type("dup_menu", bin_menu());

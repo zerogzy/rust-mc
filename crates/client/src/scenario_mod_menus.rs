@@ -101,7 +101,7 @@ fn right_click(g: &mut Game, p: IVec3) -> Did {
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: Some([None; 9]),
+        hotbar: Some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -137,7 +137,7 @@ impl Bench {
         place(&mut g, "rmc_test_a:bin", P0);
         let be = g.lv.entities.get_mut(&P0).unwrap();
         assert_eq!(be.items.len(), 9, "前提：bin 有 9 格");
-        for &(i, s) in items {
+        for (i, s) in items.iter().cloned() {
             be.items[i] = Some(s);
         }
         let did = right_click(&mut g, P0);
@@ -170,12 +170,12 @@ impl Bench {
 
     /// 方块实体的 9 格。
     fn items(&self) -> Vec<Option<(&'static str, u8)>> {
-        self.g.lv.entities[&P0].items.iter().map(|s| key(*s)).collect()
+        self.g.lv.entities[&P0].items.iter().map(|s| key(s.clone())).collect()
     }
 
     /// 玩家物品栏 36 格里有东西的：(第几格, 东西)。
     fn bag(&self) -> Vec<(usize, Option<(&'static str, u8)>)> {
-        self.inv.items.iter().enumerate().filter(|s| s.1.is_some()).map(|(i, s)| (i, key(*s))).collect()
+        self.inv.items.iter().enumerate().filter(|s| s.1.is_some()).map(|(i, s)| (i, key(s.clone()))).collect()
     }
 }
 
@@ -207,11 +207,11 @@ fn 放进去的东西写回() {
         let mut b = Bench::open(&[]);
         b.inv.items[0] = Some(stack("minecraft:cobblestone", 5));
         b.click(hotbar(0), false);
-        assert_eq!(key(b.inv.carried), want("minecraft:cobblestone", 5), "点快捷栏第 1 格后鼠标上");
+        assert_eq!(key(b.inv.carried.clone()), want("minecraft:cobblestone", 5), "点快捷栏第 1 格后鼠标上");
         b.click(boxed(0), false);
         b.close();
         assert_eq!(b.items(), only(&[(0, "minecraft:cobblestone", 5)]), "方块实体的格子");
-        assert_eq!(key(b.inv.items[0]), None, "快捷栏第 1 格应是空的");
+        assert_eq!(key(b.inv.items[0].clone()), None, "快捷栏第 1 格应是空的");
         assert_eq!(b.bag(), vec![], "圆石不应还在玩家物品栏里");
     });
 }
@@ -227,7 +227,7 @@ fn 不收的放不进去() {
         b.click(boxed(8), false);
         assert_eq!(b.shown(boxed(8)), None, "界面上容器第 8 格应还是空的");
         assert_eq!(b.items(), only(&[]), "方块实体应还是空的");
-        assert_eq!(key(b.inv.carried), want("minecraft:dirt", 5), "鼠标上应还是 5 个泥土");
+        assert_eq!(key(b.inv.carried.clone()), want("minecraft:dirt", 5), "鼠标上应还是 5 个泥土");
 
         // 对照：同一个位置放得进圆石，说明上面确实点在第 8 格上。中间先把泥土放进快捷栏，免得连点同一格算成双击
         b.click(hotbar(5), false);
@@ -367,5 +367,80 @@ fn 重复注册界面() {
             Ok(_) => panic!("给同一种菜单注册两次界面应启动失败，实际启动成功"),
             Err(e) => assert!(e.contains("rmc_test_a:twice"), "报错信息里应有 rmc_test_a:twice：{e}"),
         }
+    });
+}
+
+// ---------------- 自带菜单的五格方块（openspec 变更 vanilla-extra-brewing，specs/container-rules/spec.md） ----------------
+
+/// 在装了 `modtest::testmenu::FIVE` 的子进程里跑。
+fn with_five(test: &str, body: impl FnOnce()) {
+    crate::testkit::with_mods(test, &[&modtest::testmenu::FIVE], body);
+}
+
+/// 在 [`P0`] 放一个 `five`，里面先放好 `items`。只能在 [`with_five`] 里调。
+fn five(items: &[(usize, Stack)]) -> Game {
+    let mut g = Game::with_hooks(shared(), 1);
+    let mut e = Edits::new(&g.world, &mut g.lv);
+    e.set(P0, reg().default_of("rmc_test_five:five").expect("登记过"));
+    for (i, s) in items.iter().cloned() {
+        e.entity(P0).items[i] = Some(s);
+    }
+    e.flush();
+    let changed = e.finish();
+    drop(e);
+    for (q, b) in changed {
+        g.world.set(IVec3::from(q), b);
+    }
+    g
+}
+
+// container-rules / 自带菜单的方块实体 / 五格的方块实体（存档再读）
+#[test]
+fn own_menu_block_entity_survives_saving() {
+    use server::world::save::{LevelData, install_codecs};
+    use std::{collections::HashMap, sync::Arc};
+    with_five(concat!(module_path!(), "::own_menu_block_entity_survives_saving"), || {
+        install_codecs(&shared());
+        let st = |name: &str, n: u8| Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"));
+        let g = five(&[(0, st("stone", 7)), (3, st("dirt", 64)), (4, st("coal", 1))]);
+        let before = g.lv.entities[&P0].items.clone();
+        assert_eq!(before, [Some(st("stone", 7)), None, None, Some(st("dirt", 64)), Some(st("coal", 1))], "前提：正好五格");
+
+        let data: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap()).unwrap();
+        let mut back = Game::with_hooks(shared(), 1);
+        let column = HashMap::from([((P0.x & 15) as u32 | ((P0.z & 15) as u32) << 4 | (P0.y as u32) << 8, g.world.block(P0))]);
+        data.restore(&mut back.lv, &HashMap::from([((P0.x >> 4, P0.z >> 4), Arc::new(column))]));
+        assert_eq!(back.lv.entities.get(&P0).expect("读回来应有方块实体").items, before);
+    });
+}
+
+// container-rules / 空格子的图标 / 放了东西就没有图标
+#[test]
+fn jar_empty_slot_icon_goes_away() {
+    use crate::gui::canvas::Canvas;
+    with_five(concat!(module_path!(), "::jar_empty_slot_icon_goes_away"), || {
+        let jar = crate::paths::jar().expect("要本机的原版 jar，图标在里面");
+        let mut gui = Gui::new(Some(assets::Jar::open(&jar).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"))), None, "en_us");
+        gui.size = GUI;
+        let icon = gui.sprite(modtest::testmenu::FIVE_ICON.trim_start_matches("minecraft:")).expect("前提：原版有这个精灵");
+        let icon = [icon.x, icon.y, icon.x + icon.w, icon.y + icon.h].map(|v| v as f32);
+        let dirt = Stack::named("dirt", 1).expect("有泥土");
+        // 界面里画了几次图标，都画在哪；第 4 格下面是什么
+        let mut look = |items: &[(usize, Stack)]| {
+            let g = five(items);
+            let menu = Menu::Mod(P0, key_of("rmc_test_five:five"));
+            let mut sc = Screen::try_block(menu, g.world.block(P0), &g.lv, GUI, &BOOKS).expect("应打得开");
+            let mut cv = Canvas::new(1.0, gui.atlas.white);
+            sc.draw(&mut gui, &mut cv, &::game::Game::new(DVec3::ZERO, sim::player::GameMode::Survival), &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            // 一个四边形六个顶点，第一个是左上角，第三个是右下角
+            let quads = cv.verts.chunks(6).filter(|q| [q[0].uv, q[2].uv].concat() == icon);
+            let at: Vec<[f32; 2]> = quads.map(|q| q[0].pos).collect();
+            let (x, y) = center(80, 20);
+            (at, sc.under(&Inventory::default(), x, y))
+        };
+        // 第 4 格在 (80, 20)
+        assert_eq!(look(&[]), (vec![[ORIGIN.0 + 80.0, ORIGIN.1 + 20.0]], None), "空着时只有这一格画图标");
+        assert_eq!(look(&[(4, dirt.clone())]), (vec![], Some(dirt.clone())), "放了东西就不画了");
+        assert_eq!(look(&[(1, dirt)]).0.len(), 1, "别的格子有东西不影响");
     });
 }

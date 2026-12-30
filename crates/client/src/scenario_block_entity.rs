@@ -95,7 +95,7 @@ fn right_click(g: &mut Game, p: IVec3) -> Did {
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: Some([None; 9]),
+        hotbar: Some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -130,7 +130,7 @@ fn find(sc: &Screen, inv: &Inventory, want: Stack) -> Option<(f32, f32)> {
     while y < GUI.1 {
         let mut x = 0.0;
         while x < GUI.0 {
-            if sc.under(inv, x, y) == Some(want) {
+            if sc.under(inv, x, y) == Some(want.clone()) {
                 lo = (lo.0.min(x), lo.1.min(y));
                 hi = (hi.0.max(x), hi.1.max(y));
             }
@@ -217,7 +217,7 @@ fn 存下再读回来一样() {
                 26 => want(("rmc_test_a:snack", 16, 0)),
                 _ => None,
             };
-            assert_eq!(key(*s), want, "读档后格子 {i}");
+            assert_eq!(key(s.clone()), want, "读档后格子 {i}");
         }
     });
 }
@@ -263,7 +263,7 @@ fn 旧存档读得出来() {
     }
     let lv = load(&root.0, "old", None);
     let be = lv.entities.get(&P0).expect("读档后 (0,64,0) 的箱子应有方块实体");
-    assert_eq!(key(be.items.first().copied().flatten()), want(("minecraft:cobblestone", 5, 0)), "读档后箱子格子 0");
+    assert_eq!(key(be.items.first().cloned().flatten()), want(("minecraft:cobblestone", 5, 0)), "读档后箱子格子 0");
     assert!(be.items.iter().skip(1).all(|s| s.is_none()), "读档后箱子其余格子是空的：{:?}", be.items);
 }
 
@@ -325,7 +325,7 @@ fn 放进去的东西在方块实体里() {
         place(&mut g, "rmc_test_a:crate", P0);
         let mut inv = Inventory::default();
         let cobble = stack("minecraft:cobblestone", 5);
-        inv.items[0] = Some(cobble);
+        inv.items[0] = Some(cobble.clone());
         let before = count(&inv, "minecraft:cobblestone");
         assert_eq!(before, 5, "前提：背包里有 5 个圆石");
 
@@ -339,7 +339,7 @@ fn 放进去的东西在方块实体里() {
         assert_eq!(sc.under(&inv, slot0.0, slot0.1), None, "前提：第 1 排第 1 格是空的");
 
         click(&mut sc, &mut gui, &mut inv, &mut g.lv, hot);
-        assert_eq!(key(inv.carried), want(("minecraft:cobblestone", 5, 0)), "点快捷栏后鼠标上应拿着 5 个圆石");
+        assert_eq!(key(inv.carried.clone()), want(("minecraft:cobblestone", 5, 0)), "点快捷栏后鼠标上应拿着 5 个圆石");
         click(&mut sc, &mut gui, &mut inv, &mut g.lv, slot0);
         assert_eq!(key(sc.under(&inv, slot0.0, slot0.1)), want(("minecraft:cobblestone", 5, 0)), "界面上第 1 排第 1 格应是 5 个圆石");
 
@@ -347,7 +347,7 @@ fn 放进去的东西在方块实体里() {
         with_port(&mut sc, &mut inv, &mut g.lv, |sc, port| sc.close(port));
 
         let be = g.lv.entities.get(&P0).expect("(0,64,0) 应还有方块实体");
-        assert_eq!(key(be.items[0]), want(("minecraft:cobblestone", 5, 0)), "方块实体格子 0");
+        assert_eq!(key(be.items[0].clone()), want(("minecraft:cobblestone", 5, 0)), "方块实体格子 0");
         assert_eq!(before - count(&inv, "minecraft:cobblestone"), 5, "背包里应少了 5 个圆石");
     });
 }

@@ -26,6 +26,8 @@ pub struct Items {
     pub inv: Inventory,
     /// 开着的容器；`id` 是 0 就是自己的物品栏。
     pub menu: Container,
+    /// 比打开界面的包先到的 `rmc:menu_extra`：两种消息走不同的通道，谁先到不一定。等那个编号的容器打开。
+    early: Option<(i32, Vec<u8>)>,
     /// 最近一份容器内容的编号，点击时带回去。
     pub state_id: i32,
     /// 还没交给界面的，按收到的先后。
@@ -39,7 +41,7 @@ pub struct Items {
 impl Default for Items {
     fn default() -> Self {
         let table = SlotTable::of(&crate::hooks::shared());
-        Self { menu: Container::own(false, &table), inv: Inventory { extra: ExtraSlots::new(table), ..Default::default() }, state_id: 0, screens: Vec::new(), pages: Vec::new(), outs: Vec::new() }
+        Self { menu: Container::own(false, &table), early: None, inv: Inventory { extra: ExtraSlots::new(table), ..Default::default() }, state_id: 0, screens: Vec::new(), pages: Vec::new(), outs: Vec::new() }
     }
 }
 
@@ -100,7 +102,7 @@ impl Items {
                 self.state_id = p.state_id;
                 let s = read(&p.item_stack);
                 if p.container_id == 0 {
-                    self.pop(r, s);
+                    self.pop(r, s.clone());
                 }
                 self.put(r, s);
             }
@@ -133,6 +135,15 @@ impl Items {
         self.inv.craft = Default::default();
     }
 
+    /// 收到容器 `id` 的菜单多发的数据。不是开着的那个的先留一份：可能是还没打开的，也可能是已经关掉的，后来的会盖掉它。
+    pub fn menu_extra(&mut self, id: i32, data: Vec<u8>) {
+        if id == self.menu.id {
+            self.menu.payload = data;
+        } else {
+            self.early = Some((id, data));
+        }
+    }
+
     fn open(&mut self, p: &ClientboundAdvancedOpenScreen) {
         let (menu, state, slots) = match read_menu(&p.data) {
             Ok(r) => r,
@@ -145,6 +156,9 @@ impl Items {
         // 编号没变 = 开着的机器换了几个格子，界面不用重开
         if self.menu.id != p.container_id {
             self.menu = Container::block(p.container_id, menu, state, &crate::hooks::shared());
+            if let Some((_, data)) = self.early.take_if(|e| e.0 == p.container_id) {
+                self.menu.payload = data;
+            }
             self.screens.push(Screen::Open);
         }
         let boxes = slots.iter().filter_map(|r| if let SlotRef::Box(k) = r { Some(k + 1) } else { None }).max().unwrap_or(0);
@@ -152,7 +166,7 @@ impl Items {
         self.menu.slots = slots;
         match &p.title {
             Component::Literal(s) if s.is_empty() => {}
-            Component::Literal(s) => self.menu.title = sim::item::title_id(s),
+            Component::Literal(s) => self.menu.title = sim::item::Name::new(s),
             t => self.menu.label = Some(server::chat::text(t)),
         }
     }
@@ -181,7 +195,7 @@ impl Items {
     /// 照 `handleContainerSetSlot`：快捷栏里原来是空的、或者变多了，图标弹一下。
     fn pop(&mut self, r: SlotRef, s: Slot) {
         if let (SlotRef::Inv(i @ 0..9), Some(s)) = (r, s)
-            && self.inv.items[i].is_none_or(|was| was.count < s.count)
+            && self.inv.items[i].clone().is_none_or(|was| was.count < s.count)
         {
             self.inv.pop[i] = 5;
         }
@@ -194,7 +208,7 @@ impl Items {
             game.lv.packs.clone_from(&stacks.packs);
         }
         let (inv, to) = (&self.inv, &mut game.inv);
-        (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items, inv.armor, inv.offhand, inv.carried, inv.craft, inv.pop);
+        (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items.clone(), inv.armor.clone(), inv.offhand.clone(), inv.carried.clone(), inv.craft.clone(), inv.pop);
         to.extra.install(inv.extra.table());
         to.extra.slots.clone_from(&inv.extra.slots);
         to.extra.hidden.clone_from(&inv.extra.hidden);
@@ -204,7 +218,8 @@ impl Items {
         } else {
             let (from, to) = (&self.menu, &mut game.menu);
             to.bag.clone_from(&from.bag);
-            (to.data, to.result) = (from.data, from.result);
+            (to.data, to.result) = (from.data, from.result.clone());
+            to.payload.clone_from(&from.payload);
             if from.id != 0 {
                 to.slots.clone_from(&from.slots);
             } else if (to.creative, to.worn) != (from.creative, from.worn) {

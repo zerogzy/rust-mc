@@ -160,7 +160,7 @@ impl EntityModel for HumanoidModel {
     }
 
     fn setup_anim(&mut self, s: &LivingEntityRenderState) {
-        let st = s.data.get::<State>().copied().unwrap_or_default();
+        let st = s.data.get::<State>().cloned().unwrap_or_default();
         let style = self.style;
         let take = |name: &str| self.root.get_child(name).cloned();
         let (Ok(mut head), Ok(mut body), Ok(mut right_arm), Ok(mut left_arm), Ok(mut right_leg), Ok(mut left_leg)) = (take("head"), take("body"), take("right_arm"), take("left_arm"), take("right_leg"), take("left_leg")) else { return };
@@ -322,7 +322,7 @@ impl EntityRenderer for HumanoidMobRenderer {
             zombie_villager::Clothes::extract(m, state);
         }
         state.data.set(State {
-            main_hand,
+            main_hand: main_hand.clone(),
             off_hand: at(EquipmentSlot::OffHand),
             armor: [EquipmentSlot::Feet, EquipmentSlot::Legs, EquipmentSlot::Chest, EquipmentSlot::Head].map(at),
             swing_animation: swing_animation(m, pt),
@@ -350,7 +350,7 @@ impl EntityRenderer for HumanoidMobRenderer {
         Mat4::from_rotation_y(-shake * RAD)
     }
     fn submit_layers(&mut self, s: &LivingEntityRenderState, submit: &mut LayerSubmit) {
-        let armor = s.data.get::<State>().map_or([None; 4], |d| d.armor);
+        let armor = s.data.get::<State>().map_or([const { None }; 4], |d| d.armor.clone());
         self.armor.submit(s, &armor, submit);
         if let Some(v) = &mut self.villager {
             v.submit(s, submit);
@@ -361,13 +361,13 @@ impl EntityRenderer for HumanoidMobRenderer {
     }
     /// `ItemInHandLayer`，和 `CustomHeadLayer` 里头上戴着旗帜的。
     fn submit_custom(&mut self, s: &LivingEntityRenderState, g: &mut dyn WorldGraphics, pose: Mat4, light: Light) {
-        let Some(st) = s.data.get::<State>().copied() else { return };
-        let on_head = st.armor[3].filter(|s| crate::banner::base_color(s).is_some());
+        let Some(st) = s.data.get::<State>().cloned() else { return };
+        let on_head = st.armor[3].clone().filter(|s| crate::banner::base_color(s).is_some());
         if st.main_hand.is_none() && st.off_hand.is_none() && on_head.is_none() {
             return;
         }
         let (style, baby) = (self.look.style, s.is_baby);
-        let banner = on_head.map(|_| self.on_head.clone());
+        let banner = on_head.clone().map(|_| self.on_head.clone());
         let model = self.of(baby);
         model.root.reset_all();
         model.setup_anim(s);

@@ -429,7 +429,7 @@ impl Scene<'_> {
         if let Some(look) = visuals().alts.get(FRAMES + f.glow as usize * 2 + map.is_some() as usize) {
             blockitem::emit(out, look, &(m * shift(-0.5, -0.5, -0.5)), &Mat4::IDENTITY, light, false);
         }
-        let Some(item) = f.item else { return };
+        let Some(item) = f.item.clone() else { return };
         let lit = if f.glow { [light[0], 1.0] } else { light };
         let m = m * shift(0.0, 0.0, 0.4375);
         if let Some(tag) = map {
@@ -437,10 +437,10 @@ impl Scene<'_> {
             maps.draw(out, gui, self.maps, tag, &m, sim::place::vec(f.dir).as_vec3(), lit, 0);
             return;
         }
-        if crate::iedyn::frame_blueprint(out, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
+        if crate::iedyn::frame_blueprint(out, item.clone(), f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
             return;
         }
-        if crate::iedyn::frame_survey(out, gui, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
+        if crate::iedyn::frame_survey(out, gui, item.clone(), f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
             return;
         }
         if crate::modmodels::is_solid(item.id) {
@@ -482,16 +482,16 @@ impl Scene<'_> {
         part(root * PartPose { x: -1.9, y: 12.0, x_rot: one, z_rot: one, ..Default::default() }.matrix(), cube(8.0, 0.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { x: 1.9, y: 12.0, x_rot: -one, z_rot: -one, ..Default::default() }.matrix() * mirror(), cube(40.0, 16.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { y: 12.0, y_rot: -s.yaw.to_radians(), ..Default::default() }.matrix(), cube(0.0, 32.0, [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0], 0.0));
-        if s.gear[CHEST].is_some_and(|g| g.name() == "elytra") {
+        if s.gear[CHEST].clone().is_some_and(|g| g.name() == "elytra") {
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
         }
         let b = crate::outfit::stand_body(root);
         let model = crate::player_model::Pose::parts_to_humanoid(b.parts);
-        let armor = [None, s.gear[sim::things::LEGS], s.gear[CHEST], s.gear[HEAD]];
+        let armor = [None, s.gear[sim::things::LEGS].clone(), s.gear[CHEST].clone(), s.gear[HEAD].clone()];
         let ctx = modapi::client::worn::WornCtx { wearer: modapi::client::worn::Wearer::ArmorStand, pose: b.root, model: &model, head: b.head, body: b.body, light, armor, extra: &[] };
         crate::curio::worn_layers(out, modapi::client::render::RenderContent::of(&self.lv.hooks), self.cam, ctx);
-        if let Some(look) = s.gear[HEAD].filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none())).and_then(|g| visuals().item(g.id)) {
-            let skull = s.gear[HEAD].is_some_and(|g| g.name() != "carved_pumpkin");
+        if let Some(look) = s.gear[HEAD].clone().filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none())).and_then(|g| visuals().item(g.id)) {
+            let skull = s.gear[HEAD].clone().is_some_and(|g| g.name() != "carved_pumpkin");
             let m = if skull {
                 // CustomHeadLayer：头颅比头大一点
                 head * Mat4::from_scale(Vec3::new(-1.1875, -1.1875, 1.1875)) * shift(-0.5, 0.0, -0.5)

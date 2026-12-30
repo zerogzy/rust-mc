@@ -11,8 +11,9 @@ use jni::NativeMethod;
 use jni::objects::{JDoubleArray, JIntArray, JObject, JString};
 use jni::sys::{jboolean, jdouble, jfloat, jint};
 use sim::effect::MobEffectInstance;
+use sim::entity_inside::InsideEntity;
 use sim::hooks::{Cmd, ExplosionInteraction};
-use sim::vitals::Effect;
+use sim::vitals::{Cause, Effect};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -33,14 +34,35 @@ pub fn methods() -> Vec<NativeMethod> {
         method("spawnMob", "(Ljava/lang/String;III)V", spawn_mob as *mut c_void),
         method("removeMob", "(I)V", remove_mob as *mut c_void),
         method("playerNums", "(I)[D", player_nums as *mut c_void),
+        method("hurtTouching", "(Ljava/lang/String;F)I", hurt_touching as *mut c_void),
+        method("motionTouching", "()[D", motion_touching as *mut c_void),
+        method("setMotionTouching", "(DDD)Z", set_motion_touching as *mut c_void),
+        method("typeTouching", "()Ljava/lang/String;", type_touching as *mut c_void),
+        method("startUsing", "(I)V", start_using as *mut c_void),
         method("superFinish", "()Z", super_finish as *mut c_void),
         method("superUseItem", "()I", super_use_item as *mut c_void),
         method("transformHeld", "(IIII)V", transform_held as *mut c_void),
     ]
 }
 
+/// 在生物的回调里（没有别的回调压在上面）就从那里交命令：Ok = 交没交出去；不在时原样还回来。
+pub(crate) fn mob_cmd(what: &str, c: Cmd) -> Result<bool, Cmd> {
+    if context::active() || !crate::mob::active() {
+        return Err(c);
+    }
+    let ok = crate::mob::cmd(c).unwrap_or(false);
+    if !ok {
+        read_only(what);
+    }
+    Ok(ok)
+}
+
 /// 交一条命令；只读的回调里不做、写一次警告。返回交没交出去。
 fn send(what: &str, c: Cmd) -> Result<bool, String> {
+    let c = match mob_cmd(what, c) {
+        Ok(sent) => return Ok(sent),
+        Err(c) => c,
+    };
     context::with(|mut w| {
         let ok = w.cmd(c);
         if !ok {
@@ -200,10 +222,96 @@ extern "system" fn remove_mob<'a>(mut env: Env<'a>, _: Class<'a>, id: jint) {
     guard(&mut env, |_| send("discard", Cmd::RemoveMob(id as u32)).map(drop))
 }
 
+/// 实体的位置：碰撞箱底面的中心。
+pub fn feet(e: &dyn InsideEntity) -> DVec3 {
+    let b = e.bounding_box();
+    DVec3::new((b.min.x + b.max.x) / 2.0, b.min.y, (b.min.z + b.max.z) / 2.0)
+}
+
+/// 踩着、碰着方块的实体做一件事；不在这种回调里返回 None。
+fn touching<R>(f: impl FnOnce(&mut dyn InsideEntity) -> R) -> Result<Option<R>, String> {
+    if !context::active() {
+        return Ok(None);
+    }
+    context::with(|w| Ok(if let World::Touch(t) = w { Some(f(&mut *t.entity)) } else { None }))
+}
+
+/// 伤害来源的 message id → 引擎的原因；引擎没有的、要知道是谁打的算 `generic`。
+fn cause(id: &str) -> Cause {
+    use Cause::*;
+    const PLAIN: [Cause; 20] =
+        [Fall, Stalagmite, Lava, InFire, OnFire, HotFloor, Cactus, BerryBush, Drown, InWall, Starve, Freeze, Anvil, Explosion, Lightning, Void, Magic, Wall, Firework, OutsideBorder];
+    PLAIN.into_iter().find(|c| c.id() == id).unwrap_or(Generic)
+}
+
+/// `Entity.hurt`：踩着、碰着方块的实体受一次伤。原版只在服务端扣血。返回伤没伤着，不在这种回调里是 -1。
+extern "system" fn hurt_touching<'a>(mut env: Env<'a>, _: Class<'a>, source: JString<'a>, amount: jfloat) -> jint {
+    guard(&mut env, |env| {
+        let c = cause(&text(env, &source)?);
+        // 同引擎受伤事件里的 `sane`：不是有限数的当最大
+        let amount = if amount.is_finite() { amount.max(0.0) } else { f32::MAX };
+        let client = people::client_side();
+        Ok(touching(|e| !client && e.hurt(c, amount))?.map_or(-1, jint::from))
+    })
+}
+
+/// 踩着、碰着方块的实体的速度；不在这种回调里是 null。
+extern "system" fn motion_touching<'a>(mut env: Env<'a>, _: Class<'a>) -> JDoubleArray<'a> {
+    guard_obj(&mut env, |env| {
+        let Some(v) = touching(|e| e.delta_movement())?.or_else(crate::mob::motion) else { return Ok(JObject::null().into()) };
+        let a = env.new_double_array(3).map_err(err)?;
+        env.set_double_array_region(&a, 0, &v.to_array()).map_err(err)?;
+        Ok(a)
+    })
+}
+
+/// 改它的速度。返回是不是在这种回调里。
+extern "system" fn set_motion_touching<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble) -> jboolean {
+    guard(&mut env, |_| {
+        let v = DVec3::new(x, y, z);
+        // 原版 `Entity.setDeltaMovement` 不理不是有限数的
+        if !v.is_finite() {
+            return Ok(1);
+        }
+        Ok((touching(|e| e.set_delta_movement(v))?.is_some() || crate::mob::set_motion(v)) as jboolean)
+    })
+}
+
+/// 踩着、碰着方块的是哪种生物（完整 id 或者原版的短名）；玩家不问这个。
+extern "system" fn type_touching<'a>(mut env: Env<'a>, _: Class<'a>) -> JString<'a> {
+    guard_obj(&mut env, |env| {
+        let n = touching(|e| e.type_name().to_string())?.ok_or("只能在 stepOn、entityInside 里问是哪种生物")?;
+        env.new_string(n).map_err(err)
+    })
+}
+
+/// `Player.startUsingItem`：开始按住用。只在用物品的回调里有用，别的时候写一次警告。
+extern "system" fn start_using<'a>(mut env: Env<'a>, _: Class<'a>, ticks: jint) {
+    guard(&mut env, |_| {
+        context::with(|w| {
+            match w {
+                World::Use(_, u) => _ = u.start_using(ticks.max(1) as u32),
+                _ => read_only("startUsingItem"),
+            }
+            Ok(())
+        })
+    })
+}
+
 /// 见 [`people::nums`]；方块的回调里拿不到正在处理的玩家，是 null。
 extern "system" fn player_nums<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> JDoubleArray<'a> {
     guard_obj(&mut env, |env| {
-        let v = people::look(who as u32, |w| w.player().map(people::nums), |s| s.nums)?;
+        let mut v = people::look(who as u32, |w| w.player().map(people::nums), |s| s.nums)?;
+        // 踩着、碰着方块的：位置、落没落地现问，别的是上一次见到的
+        if who as u32 == people::who() && context::active() {
+            context::with(|w| {
+                if let World::Touch(t) = w {
+                    let v = v.get_or_insert([0.0; 12]);
+                    v[..3].copy_from_slice(&feet(t.entity).to_array());
+                }
+                Ok(())
+            })?;
+        }
         let Some(v) = v else { return Ok(JObject::null().into()) };
         let a = env.new_double_array(v.len() as i32).map_err(err)?;
         env.set_double_array_region(&a, 0, &v).map_err(err)?;

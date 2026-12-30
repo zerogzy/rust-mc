@@ -13,21 +13,25 @@
 use crate::inventory::{Inventory, Stack};
 use crate::action::{Action, Outcome, PlayerAct, Pointed};
 use crate::access::{EditWorld, Sight, edit, weapon};
+use crate::aftermath::{ahead, lands_on_victim, magic_crit, owner, struck_mob, suffer};
 use crate::body::Seat;
 use glam::{DVec3, IVec3};
 use sim::attribute;
 use sim::behavior::InteractionResult;
 use sim::collide::{BlockHit, Blocks, pick_block, pick_fluid};
 use sim::commands::{Done, EntityId, Trigger};
+use sim::enchantment::{Being, Enchantments, Target, Value};
+use sim::enchantment_helper::{Held, Source, change, in_slot, on_item, post_attack};
 use sim::level::{Kind, Level, kind};
 use sim::map::Map;
 use sim::mob::Tie;
+use sim::mob::monster::EquipmentSlot;
 use sim::place::{Use, dir_of};
 use sim::player::{GameMode, Player};
 use sim::rules::{can_harvest, mine_speed};
 use sim::things::frame_spot;
 use sim::uses::{Did, Hand, Menu};
-use sim::vitals::{Food, food};
+use sim::vitals::{Cause, Food, food};
 use world::blocks::reg;
 use world::{AIR, BlockId};
 
@@ -64,11 +68,11 @@ fn note_use(lv: &mut Level, w: &impl EditWorld, h: BlockHit, item: Option<Stack>
 /// `BucketItem.use`：舀起来了、倒出去了。
 fn note_bucket(lv: &mut Level, w: &impl EditWorld, hit: Option<BlockHit>, before: Option<Stack>, got: Option<Stack>) {
     let is = |s: Option<Stack>, f: &dyn Fn(&str) -> bool| s.is_some_and(|s| f(s.name()));
-    if is(before, &|n| n == "bucket") {
-        if is(got, &|n| n.ends_with("_bucket")) {
+    if is(before.clone(), &|n| n == "bucket") {
+        if is(got.clone(), &|n| n.ends_with("_bucket")) {
             lv.notes.add(Trigger::FilledBucket, || Done { item: got, ..Done::default() });
         }
-    } else if is(before, &|n| n.ends_with("_bucket"))
+    } else if is(before.clone(), &|n| n.ends_with("_bucket"))
         && let Some(h) = hit
     {
         // 点中的那格灌得进去就在那格，不然在旁边
@@ -108,8 +112,8 @@ pub enum Event {
     Toolbox(Option<usize>),
     /// 拿着工程师手册右键：翻开（ManualItem.use）。
     Manual,
-    /// 拿着勘测结果右键：看图（tag = 物品数据）。
-    Survey(u32),
+    /// 拿着勘测结果右键：看图，图在物品的科技数据里。
+    Survey(Stack),
     /// 开投影仪界面（副手的？）。
     Projector(bool),
     /// 快捷栏上面的提示（翻译键）。
@@ -164,18 +168,64 @@ impl Eating {
 /// 横扫够到正中那一个身体外面多远（Player.sweepAttack）。
 pub(crate) const SWEEP: DVec3 = DVec3::new(1.0, 0.25, 1.0);
 
+/// 受伤自带的击退（`LivingEntity.dealDefaultKnockback`）；横扫沿朝向补的也是这么多。
+const KNOCK: f64 = 0.4;
+
+/// 手里那件上的附魔。
+fn arms(tool: Option<Stack>, all: &Enchantments) -> Vec<Held> {
+    tool.map_or_else(Vec::new, |t| on_item(&t, all, EquipmentSlot::MainHand))
+}
+
+/// 其中在主手起作用的，打中以后的效果只看它们。
+fn active(weapon: &[Held], tool: Option<Stack>, all: &Enchantments) -> Vec<Held> {
+    if weapon.is_empty() { Vec::new() } else { tool.map_or_else(Vec::new, |t| in_slot(&t, all, EquipmentSlot::MainHand)) }
+}
+
+/// 横扫还没算到别的玩家的那一半。
+pub(crate) struct Swept {
+    /// 正中那一个的身体、编号。
+    at: sim::Aabb,
+    id: u32,
+    blow: Blow,
+    tool: Option<Stack>,
+}
+
 /// 打出去的一下。
 #[derive(Clone, Copy)]
 pub(crate) struct Blow {
     pub damage: f32,
-    /// 打退多少。
-    pub knock: f64,
+    /// 折算蓄力之前的伤害、蓄了几成力：附魔加的单独算。
+    raw: f32,
+    charge: f32,
     strong: bool,
     dash: bool,
     pub crit: bool,
 }
 
 impl Blow {
+    /// 附魔多加的伤害（`Player.attack` 的 `magicBoost`）：乘蓄力，不乘暴击。
+    pub fn magic(&self, weapon: &[Held], this: Being, p: &mut Player) -> f32 {
+        if weapon.is_empty() {
+            return 0.0;
+        }
+        let src = Source::melee(Cause::PlayerAttack, Being::player(p));
+        self.charge * (change(weapon, Value::Damage, this, &src, &mut || p.vitals.rand(), self.raw) - self.raw)
+    }
+
+    /// 受伤自带的一下之外，再沿玩家的朝向推多少（`LivingEntity.getKnockback`，疾跑多 0.5）。
+    pub fn push(&self, weapon: &[Held], this: Being, p: &mut Player) -> f64 {
+        let (src, own) = (Source::melee(Cause::PlayerAttack, Being::player(p)), p.vitals.attribute(attribute::ATTACK_KNOCKBACK, 0.0, 1.0).unwrap_or(0.0) as f32);
+        (change(weapon, Value::Knockback, this, &src, &mut || p.vitals.rand(), own) / 2.0 + if self.dash { 0.5 } else { 0.0 }) as f64
+    }
+
+    /// 横扫带到的那些各受多少（`Player.doSweepAttack`）。
+    pub fn swept(&self, weapon: &[Held], this: Being, p: &mut Player) -> f32 {
+        let ratio = p.vitals.attribute(attribute::SWEEPING_DAMAGE_RATIO, 0.0, 1.0).unwrap_or(0.0) as f32;
+        let base = 1.0 + ratio * self.damage;
+        let src = Source::melee(Cause::PlayerAttack, Being::player(p));
+        change(weapon, Value::Damage, this, &src, &mut || p.vitals.rand(), base) * self.charge
+    }
+
     pub fn sweeps(&self, p: &Player, name: &str) -> bool {
         self.strong && !self.crit && !self.dash && p.on_ground && name.ends_with("_sword")
     }
@@ -190,7 +240,7 @@ pub struct Interact {
     /// 刚对着受保护的这一格右键，要告诉他（`sendSpawnProtectionMessage`）。
     pub refused: Option<IVec3>,
     /// 刚横扫了：正中那一个的身体和编号。旁边的玩家由 [`crate::Game::act`] 接着打。
-    pub(crate) swept: Option<(sim::Aabb, u32)>,
+    pub(crate) swept: Option<Swept>,
     /// 左键打的别的玩家。同进程的点击直接交到这里，够不着别的玩家，由 [`crate::Game::strike_people`] 接着办。
     struck: Option<u32>,
     /// 按着哪一面在挖（None = 没按着，或者准星挪开了）。
@@ -500,13 +550,14 @@ impl Interact {
         self.eat(p, inv, w, lv, b.env.who);
         // 望远镜：松开右键、手里换了东西就放下（LivingEntity.updatingUsingItem）
         if let Some(off) = self.scoping
-            && !(self.use_down && inv.hand(off).is_some_and(|s| crate::wear::is_spyglass(s.id)))
+            && !(self.use_down && inv.hand(off).clone().is_some_and(|s| crate::wear::is_spyglass(s.id)))
         {
             self.scoping = None;
         }
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
         p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
         p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
+        p.mark_guarding(inv.selected_stack(), inv.offhand);
         p.drawing_bow = p.holding != 0 && self.eating.is_some_and(|e| Stack::named("minecraft:bow", 1).is_some_and(|b| b.id == e.id));
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
@@ -547,11 +598,19 @@ impl Interact {
         }
         // 模组物品按住用：松手、用满了时交给行为；换了手上的东西就算了
         if e.hold {
-            let Some(held) = inv.hand(e.off).filter(|s| s.id == e.id) else {
+            // 用了至少一刻，`holding` 却空了：挨打时停下的（盾牌坏了、被斧头停用）
+            if e.left < e.total() && p.holding == 0 {
+                self.stop_eating(p);
+                return;
+            }
+            // 联机的客户端靠冷却知道盾牌被停用了（`BlocksAttacks.disable`）
+            let Some(held) = inv.hand(e.off).clone().filter(|s| s.id == e.id && !(sim::blocking::raises(s) && p.cooldowns.is_on_cooldown(s))) else {
                 self.stop_eating(p);
                 return;
             };
             if self.use_down && e.left > 0 {
+                // LivingEntity.updatingUsingItem：不管怎么用，每刻都算
+                lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
                 if let Some(b) = sim::item_behavior::of(e.id) {
                     b.on_use_tick(&held, p, lv, e.left);
                 }
@@ -563,12 +622,12 @@ impl Interact {
             *inv.hand(e.off) = sim::item_use::release(p, who, lv, held, e.total() - e.left);
             return;
         }
-        let Some(held) = inv.hand(e.off).filter(|s| self.use_down && s.id == e.id) else {
+        let Some(held) = inv.hand(e.off).clone().filter(|s| self.use_down && s.id == e.id) else {
             self.stop_eating(p);
             return;
         };
         let done = e.left <= 1;
-        lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
+        lv.notes.add(Trigger::UsingItem, || Done { item: Some(held.clone()), ..Done::default() });
         if let Some(b) = sim::item_behavior::of(e.id) {
             b.on_use_tick(&held, p, lv, e.left);
         }
@@ -588,23 +647,23 @@ impl Interact {
             return;
         }
         self.stop_eating(p);
-        lv.notes.add(Trigger::ConsumeItem, || Done { item: Some(held), ..Done::default() });
+        lv.notes.add(Trigger::ConsumeItem, || Done { item: Some(held.clone()), ..Done::default() });
         // 带行为的模组物品：finishUsingItem 能在默认结算前后做事、跳过它、换掉返回的物品（mod-item-actions design.md D5）
         if sim::item_behavior::of(held.id).is_some() {
             // 顺带吃掉的别的东西（便当袋里的）按它自己的食物属性算
             let own = |s: &Stack| if s.id == held.id { e.food } else { food(s.name()).unwrap_or(e.food) };
-            let (out, mut cmds) = sim::item_use::finish(p, lv, held, &mut |p, _, s| eat_effects(p, w, s, &own(s)));
+            let (out, mut cmds) = sim::item_use::finish(p, lv, held.clone(), &mut |p, _, s| eat_effects(p, w, s, &own(s)));
             let left = e.food.left.and_then(|n| Stack::named(n, 1));
             let (hand, extra) = sim::item_use::remainder(held.count, out, left, p.mode == GameMode::Creative);
             *inv.hand(e.off) = hand;
             if let Some(s) = extra
-                && let Some(s) = s.with(inv.add(s, false))
+                && let Some(s) = s.clone().with(inv.add(s, false))
             {
                 lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
             }
             cmds.extend(sim::item_behavior::finish_using_stack(p, &held, lv));
             lv.events.extend(cmds.into_iter().map(sim::level::Event::Cmd));
-            let hand = *inv.hand(e.off);
+            let hand = inv.hand(e.off).clone();
             *inv.hand(e.off) = crate::bus::use_item_finish(lv, &*w, p, inv, held, hand);
             return;
         }
@@ -616,12 +675,12 @@ impl Interact {
                 let hand = inv.hand(e.off);
                 if hand.is_none() {
                     *hand = Some(s);
-                } else if inv.add(s, false) > 0 {
+                } else if inv.add(s.clone(), false) > 0 {
                     lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }
             }
         }
-        let hand = *inv.hand(e.off);
+        let hand = inv.hand(e.off).clone();
         *inv.hand(e.off) = crate::bus::use_item_finish(lv, &*w, p, inv, held, hand);
     }
 
@@ -634,7 +693,7 @@ impl Interact {
         let Some((t, at)) = self.thing else { return false };
         let creative = p.mode == GameMode::Creative;
         for off in [false, true] {
-            let held = *inv.hand(off);
+            let held = inv.hand(off).clone();
             let used = match t {
                 Pointed::Frame(i) if i < lv.frames.len() => {
                     let (used, spent) = edit(w, lv, |e| e.use_frame(i, held));
@@ -644,11 +703,16 @@ impl Interact {
                     used
                 }
                 Pointed::Stand(i) if i < lv.stands.len() => {
-                    let now = edit(w, lv, |e| e.use_stand(i, held, at));
+                    let now = edit(w, lv, |e| e.use_stand(i, held.clone(), at));
                     if let Some(now) = now {
-                        *inv.hand(off) = if creative && now.is_none() { held } else { now };
+                        *inv.hand(off) = if creative && now.is_none() { held.clone() } else { now };
+                        self.swing(off);
                     }
-                    now.is_some()
+                    // ArmorStand.interact：除了命名牌，客户端都当用掉了，放不上去的也不再往下用（盾牌举不起来）
+                    if held.is_none_or(|s| s.name() != "name_tag") {
+                        return true;
+                    }
+                    false
                 }
                 Pointed::Knot(k) => {
                     if held.is_some_and(|s| s.name() == "shears") { b.mobs.cut(Tie::Post(k), true) } else { b.mobs.use_knot(k, b.env.who, shift) }
@@ -668,21 +732,33 @@ impl Interact {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
         let blow = self.blow(p, name);
-        let Blow { damage, crit, .. } = blow;
-        let (id, at) = (b.mobs.list[i].id, b.mobs.list[i].bbox());
-        if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), blow.knock) {
+        let crit = blow.crit;
+        let all = b.mobs.enchantments.clone();
+        let weapon = arms(tool, &all);
+        let o = &b.mobs.list[i];
+        let (id, at, this, worn, grounded) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o), o.on_ground);
+        let magic = blow.magic(&weapon, this, p);
+        let damage = blow.damage + magic;
+        if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), KNOCK) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
+        let push = blow.push(&weapon, this, p);
+        self.push_off(p, push);
+        b.mobs.push_back(i, push, ahead(p), grounded);
         let m = &b.mobs.list[i];
         if crit {
             let puff = sim::level::Event::Puff { kind: "crit", pos: m.pos + DVec3::Y * m.height() * 0.6, spread: DVec3::splat(m.width() * 0.5), count: 12 };
             b.mobs.out.events.push(puff);
         }
-        if blow.sweeps(p, name) {
-            self.sweep_mobs(p, w, b, &at, id);
-            self.swept = Some((at, id));
+        if magic > 0.0 {
+            b.mobs.out.events.push(magic_crit(&at));
         }
+        if blow.sweeps(p, name) {
+            self.sweep_mobs(p, inv, w, b, &at, id, &blow);
+            self.swept = Some(Swept { at, id, blow, tool });
+        }
+        struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &worn, &active(&weapon, tool, &all));
         self.follow_through(p, inv, &blow, name);
     }
 
@@ -700,20 +776,37 @@ impl Interact {
         // 虚弱：每级 −4，最低 0（MobEffects.WEAKNESS，mod-effects-particles D14）
         let bonus = own.attack_bonus();
         let damage = own.attribute(attribute::Attribute::AttackDamage, (damage - 1.0 + bonus) as f64, 1.0).map_or((damage + bonus).max(0.0), |v| v as f32);
+        let raw = damage;
         let damage = damage * (0.2 + k * k * 0.8) * if crit { 1.5 } else { 1.0 };
-        // attack_knockback：每点多退 0.5（causeExtraKnockback）
-        let knock = if dash { 0.9 } else { 0.4 } + 0.5 * own.attribute(attribute::ATTACK_KNOCKBACK, 0.0, 1.0).unwrap_or(0.0);
-        Blow { damage, knock, strong, dash, crit }
+        Blow { damage, raw, charge: k, strong, dash, crit }
     }
 
     /// 横扫带到的动物。`at` = 正中那一个的身体，`id` 是它的编号。
-    pub(crate) fn sweep_mobs(&self, p: &Player, w: &impl EditWorld, b: &mut Beasts, at: &sim::Aabb, id: u32) {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sweep_mobs(&self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, at: &sim::Aabb, id: u32, blow: &Blow) {
+        let (tool, all) = (inv.selected_stack(), b.mobs.enchantments.clone());
+        let weapon = arms(tool, &all);
+        let acts = active(&weapon, tool, &all);
         let near = at.inflate(SWEEP);
         for j in 0..b.mobs.list.len() {
             let o = &b.mobs.list[j];
             if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                b.mobs.hurt(&Sight(w), j, 1.0, b.env.who, Some(p.pos), 0.4);
+                let (id, worn, this, grounded) = (o.id, b.mobs.worn(o), Being::mob(o), o.on_ground);
+                let damage = blow.swept(&weapon, this, p);
+                if b.mobs.hurt(&Sight(w), j, damage, b.env.who, Some(p.pos), KNOCK) {
+                    b.mobs.push_back(j, KNOCK, ahead(p), grounded);
+                    struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &worn, &acts);
+                }
             }
+        }
+    }
+
+    /// 把人推开了，自己慢下来、不再疾跑（`Player.causeExtraKnockback`）。
+    fn push_off(&self, p: &mut Player, push: f64) {
+        if push > 0.0 {
+            p.delta.x *= 0.6;
+            p.delta.z *= 0.6;
+            p.sprinting = false;
         }
     }
 
@@ -723,9 +816,6 @@ impl Interact {
         let (tool, sweep) = (inv.selected_stack(), blow.sweeps(p, name));
         if dash {
             p.sound("entity.player.attack.knockback", 1.0, 1.0, 0.0);
-            p.sprinting = false;
-            p.delta.x *= 0.6;
-            p.delta.z *= 0.6;
         }
         p.sound(match (crit, sweep, strong) {
             (true, ..) => "entity.player.attack.crit",
@@ -735,9 +825,10 @@ impl Interact {
         }, 1.0, 1.0, 0.0);
         p.tire(0.1);
         if p.mode != GameMode::Creative
-            && let Some(t) = tool.filter(|t| t.durability() > 0 && sim::item::weapon_of(name).is_some())
+            && let Some(t) = tool.filter(|t| t.durability() > 0)
+            && let n @ 1.. = sim::item::damage_per_attack(&t)
         {
-            let left = t.wear(if name.ends_with("_sword") || sim::item::own_weapon(name).is_some() { 1 } else { 2 });
+            let left = p.wear(t, n);
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }
@@ -749,7 +840,7 @@ impl Interact {
     fn settle(&mut self, p: &Player, inv: &mut Inventory, lv: &mut Level, off: bool, used: sim::mob::Used) -> bool {
         use sim::mob::Used;
         let creative = p.mode == GameMode::Creative;
-        let held = *inv.hand(off);
+        let held = inv.hand(off).clone();
         let got = match used {
             Used::Pass => return false,
             Used::Spend if !creative => {
@@ -757,10 +848,10 @@ impl Interact {
                 None
             }
             Used::Wear if !creative => {
-                *inv.hand(off) = held.and_then(|t| t.wear(1));
+                *inv.hand(off) = held.and_then(|t| lv.wear(t, 1));
                 None
             }
-            Used::Spend | Used::Wear | Used::Done => None,
+            Used::Spend | Used::Wear | Used::Done | Used::Open(_) => None,
             Used::Trade(n) => {
                 if !creative {
                     inv.take(off, 1);
@@ -777,7 +868,7 @@ impl Interact {
             let hand = inv.hand(off);
             if hand.is_none() {
                 *hand = Some(s);
-            } else if inv.add(s, creative) > 0 {
+            } else if inv.add(s.clone(), creative) > 0 {
                 lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
             }
         }
@@ -788,13 +879,16 @@ impl Interact {
     #[allow(clippy::too_many_arguments)]
     fn touch(&mut self, p: &mut Player, shift: bool, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts, i: usize) -> bool {
         for off in [false, true] {
-            let held = *inv.hand(off);
+            let held = inv.hand(off).clone();
             if off && held.is_none() {
                 continue;
             }
-            let used = b.mobs.interact(i, held.map(|s| s.name()), &b.env, &|q| at(&*w, q));
+            let used = b.mobs.interact(i, held.clone().map(|s| s.name()), &b.env, &|q| at(&*w, q));
             let id = b.mobs.list[i].id;
             let note = |lv: &mut Level, item| lv.notes.add(Trigger::PlayerInteracted, || Done { item, who: vec![EntityId::Mob(id)], ..Done::default() });
+            if let sim::mob::Used::Open(key) = used {
+                self.events.push(Event::Open(sim::uses::Menu::Entity(id, key)));
+            }
             if self.settle(p, inv, lv, off, used) {
                 // 骑上、让坐下这些没用到手里东西的算空手（InteractionResult.withoutItem）
                 use sim::mob::Used;
@@ -803,7 +897,7 @@ impl Interact {
                 return true;
             }
             // 模组物品的 interactLivingEntity（mod-item-actions design.md D3）
-            let mut now = held;
+            let mut now = held.clone();
             if let Some(x) = edit(w, lv, |e| e.mod_item_interact(&mut now, p, off, shift, &mut b.mobs.list[i])) {
                 *inv.hand(off) = now;
                 if x.result.consumes_action() {
@@ -823,7 +917,7 @@ impl Interact {
 
     /// 手里是刷怪蛋、能扔的蛋：放出来、扔出去。
     fn release(&mut self, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, b: &mut Beasts, off: bool, hit: Option<BlockHit>) -> bool {
-        let Some(s) = *inv.hand(off) else { return false };
+        let Some(s) = inv.hand(off).clone() else { return false };
         if let Some(kind) = sim::mob::Kind::of_spawn_egg(s.name()) {
             let Some(h) = hit else { return false };
             // 点在没有碰撞的方块（草）上就放在那一格
@@ -836,7 +930,7 @@ impl Interact {
             }
         } else if let Some(k) = crate::wear::armor_slot(s.id) {
             // Equipable.swapWithEquipmentSlot：一模一样的不换；身上原来那件到手里（创造模式身上空着时手里的不少）
-            if inv.armor[k].is_some_and(|a| a.same(&s) && a.tag == s.tag) {
+            if inv.armor[k].clone().is_some_and(|a| a.same(&s) && a.tag == s.tag) || p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[k], lv) {
                 return false;
             }
             let old = inv.armor[k].replace(s.with(1).unwrap_or(s));
@@ -850,7 +944,10 @@ impl Interact {
             self.scoping = Some(off);
             return true;
         } else if s.name() == "elytra" {
-            // Equippable：右键穿上，身上原来那件换到手里
+            // Equippable：右键穿上，身上原来那件换到手里；绑定诅咒的换不下来
+            if p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[2], lv) {
+                return false;
+            }
             let old = inv.wear_wings(s);
             *inv.hand(off) = old;
             p.sound("item.armor.equip_elytra", 1.0, 1.0, 0.0);
@@ -887,7 +984,7 @@ impl Interact {
             if inv.hand(off).is_none() {
                 *inv.hand(off) = new;
             } else if let Some(m) = new
-                && inv.add(m, false) > 0
+                && inv.add(m.clone(), false) > 0
             {
                 lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: m });
             }
@@ -898,7 +995,7 @@ impl Interact {
                 return false;
             }
             if p.mode != GameMode::Creative {
-                *inv.hand(off) = s.wear(7);
+                *inv.hand(off) = p.wear(s, 7);
                 if inv.hand(off).is_none() {
                     self.events.push(Event::Sound("entity.item.break"));
                 }
@@ -983,7 +1080,7 @@ impl Interact {
         let tool = inv.selected_stack();
         // Player.getDestroySpeed：挖掘效率只加给比空手快的工具
         let own = |a| p.vitals.attribute(a, 0.0, 1.0).map(|v| v as f32);
-        let bare = mine_speed(tool, id);
+        let bare = mine_speed(tool.clone(), id);
         let bare = if bare > 1.0 { bare + own(attribute::MINING_EFFICIENCY).unwrap_or(0.0) } else { bare };
         let mut speed = bare * p.dig_factor() * own(attribute::BLOCK_BREAK_SPEED).unwrap_or(1.0);
         if p.eye_water {
@@ -1023,15 +1120,15 @@ impl Interact {
             self.stop_destroy();
             return;
         }
-        if !creative && can_harvest(tool, id) {
+        if !creative && can_harvest(tool.clone(), id) {
             self.tired += 0.005;
         }
-        // Item.mineBlock：工具磨损（剑 2 点）
+        // Item.mineBlock：工具磨损
         if !creative
-            && reg().block(id).hardness != 0.0
             && let Some(t) = tool.filter(|t| t.durability() > 0)
+            && let n @ 1.. = sim::item::damage_per_block(&t, id)
         {
-            let left = t.wear(if t.name().ends_with("_sword") { 2 } else { 1 });
+            let left = lv.wear(t.clone(), n);
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }
@@ -1190,8 +1287,9 @@ impl Interact {
             return;
         }
         // 使用物品事件：没指着方块、手里有东西时触发一次（主手有东西算主手，否则算副手），取消了这次不用
+        let ready = |s: &Stack| !p.cooldowns.is_on_cooldown(s);
         if hit.is_none()
-            && let Some((off, item)) = inv.selected_stack().map(|s| (false, s)).or(inv.offhand.map(|s| (true, s)))
+            && let Some((off, item)) = inv.selected_stack().filter(ready).map(|s| (false, s)).or(inv.offhand.clone().filter(ready).map(|s| (true, s)))
         {
             let mut ev = sim::hooks::UseItem { off, item, actor: &crate::bus::actor(p, inv), cancel: false };
             if crate::bus::fire::<sim::hooks::UseItem>(lv, w, &mut ev) {
@@ -1203,13 +1301,15 @@ impl Interact {
         // MultiPlayerGameMode.performUseItemOn：潜行且手里有东西时不理会方块自己的反应
         // NeoForge：两只手的东西都 doesSneakBypassUse（空手算）就照样走方块的反应（沉浸工程的锤子、螺丝刀、勘探工具）
         let bypass = |s: Option<Stack>| s.is_none_or(|s| matches!(s.name(), "hammer" | "ie_screwdriver" | "survey_tools"));
-        let skip = shift && (inv.selected_stack().is_some() || inv.offhand.is_some()) && !(bypass(inv.selected_stack()) && bypass(inv.offhand));
+        let skip = shift && (inv.selected_stack().is_some() || inv.offhand.is_some()) && !(bypass(inv.selected_stack()) && bypass(inv.offhand.clone()));
         for off in [false, true] {
-            let before = *inv.hand(off);
-            let mut held = before;
-            let bar: [_; 9] = std::array::from_fn(|i| inv.items[i]);
+            let before = inv.hand(off).clone();
+            let mut held = before.clone();
+            // 冷却中的东西等于没拿：方块自己的反应照走（ServerPlayerGameMode.useItemOn、useItem）
+            let cooling = before.clone().is_some_and(|s| p.cooldowns.is_on_cooldown(&s));
+            let bar: [_; 9] = std::array::from_fn(|i| inv.items[i].clone());
             let seated = p.riding && b.ride.is_none();
-            let mut hand = Hand { held: &mut held, creative, hungry: p.can_eat(false), ate: None, eye, give: Vec::new(), hotbar: (!off).then_some(bar), seated, meal: None, bag: (!off).then_some(inv.items), shift, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: inv.selected, effects: Vec::new() };
+            let mut hand = Hand { held: &mut held, creative, hungry: p.can_eat(false), ate: None, eye, give: Vec::new(), hotbar: (!off).then_some(bar.clone()), seated, meal: None, bag: (!off).then_some(inv.items.clone()), shift, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: inv.selected, effects: Vec::new() };
             let mut placed = None;
             let mut meal = None;
             let mut open_toolbox = false;
@@ -1232,9 +1332,12 @@ impl Interact {
                             return Some(d);
                         }
                     }
+                    if cooling {
+                        return Some(Did::Pass);
+                    }
                     // ToolboxItem.useOn：潜行放成工具箱方块（东西带进去）
                     if shift
-                        && let Some(s) = *hand.held
+                        && let Some(s) = hand.held.clone()
                         && s.name() == "toolbox"
                     {
                         let Some(pos) = e.toolbox_place(s, u) else { return Some(Did::Done) };
@@ -1246,9 +1349,9 @@ impl Interact {
                     if let Some(x) = e.mod_item_use_on(&u, hand.held, p, off) {
                         (modded, swing) = (true, x.result != InteractionResult::Consume);
                         if x.eat {
-                            meal = eat_mod(*hand.held, off);
+                            meal = eat_mod(hand.held.clone(), off);
                         } else if let Some(t) = x.hold {
-                            meal = hold_mod(*hand.held, off, t);
+                            meal = hold_mod(hand.held.clone(), off, t);
                         }
                         match x.result {
                             InteractionResult::Success | InteractionResult::Consume => return Some(x.open.map_or(Did::Done, Did::Open)),
@@ -1263,7 +1366,7 @@ impl Interact {
                         }
                     }
                     // BlockItemBalloon.useOn：潜行 = 高度 +1；不潜行照常放，再往上挪那么多格
-                    if let Some(s) = *hand.held
+                    if let Some(s) = hand.held.clone()
                         && s.name() == "balloon"
                     {
                         if shift {
@@ -1277,7 +1380,7 @@ impl Interact {
                         }
                         return None;
                     }
-                    if let Some(s) = *hand.held {
+                    if let Some(s) = hand.held.clone() {
                         let powder = s.name() == "powder_snow_bucket";
                         let item = if powder { reg().default_of("powder_snow").unwrap_or(AIR) } else { s.id };
                         if (powder || reg().as_block(item).is_some()) && !matches!(s.name(), "lily_pad" | "frogspawn") {
@@ -1293,20 +1396,23 @@ impl Interact {
                         }
                     }
                 }
+                if cooling {
+                    return Some(Did::Pass);
+                }
                 // Item.use：桶、睡莲叶，准星可以指着水
                 route = Route::Air;
-                let Some(s) = *hand.held else { return Some(Did::Pass) };
+                let Some(s) = hand.held.clone() else { return Some(Did::Pass) };
                 // 指着空处的在进来之前触发过了
-                if hit.is_some() && e.post::<sim::hooks::UseItem>(&mut sim::hooks::UseItem { off, item: s, actor: &who, cancel: false }) {
+                if hit.is_some() && e.post::<sim::hooks::UseItem>(&mut sim::hooks::UseItem { off, item: s.clone(), actor: &who, cancel: false }) {
                     return Some(Did::Done);
                 }
                 // 模组物品的 use：带行为的不再往下按名字找；没有结果时轮到另一只手
-                if let Some(x) = e.mod_item_use_with(hand.held, p, off, shift, Some(&items)) {
+                if let Some(x) = e.mod_item_use_with(hand.held, p, b.env.who, off, shift, Some(&items)) {
                     (modded, swing) = (true, x.result != InteractionResult::Consume);
                     if x.eat {
-                        meal = eat_mod(*hand.held, off);
+                        meal = eat_mod(hand.held.clone(), off);
                     } else if let Some(t) = x.hold {
-                        meal = hold_mod(*hand.held, off, t);
+                        meal = hold_mod(hand.held.clone(), off, t);
                     }
                     if !x.result.consumes_action() {
                         return Some(Did::Pass);
@@ -1348,8 +1454,8 @@ impl Interact {
                     return Some(Did::Done);
                 }
                 // SurveyResultItem.use：扫描图才开界面
-                if s.name() == "survey_result" && matches!(sim::tech::item_data(s.tag), Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { .. }))) {
-                    open_survey = Some(s.tag);
+                if s.name() == "survey_result" && matches!(s.tech(), Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { .. }))) {
+                    open_survey = Some(s.clone());
                     return Some(Did::Done);
                 }
                 // WirecutterItem.use：剪掉准星对着的那根电线，线圈收进背包（removeInsertAndDropConnection）
@@ -1358,13 +1464,18 @@ impl Interact {
                     if let Some(c) = e.ie_cut_looked(hand.eye, p.look_vector().as_dvec3(), reach, creative) {
                         hand.give.push(c);
                         if !creative {
-                            hand.wear();
+                            hand.wear(e.lv);
                         }
                     }
                     return Some(Did::Done);
                 }
                 if let Some(f) = food(s.name()).filter(|f| p.can_eat(f.always)) {
                     meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, slot: 0, hold: false });
+                    return Some(Did::Done);
+                }
+                // Item.use：带 `blocks_attacks` 的举起来，松手才放下（有行为的物品在 `ItemBehaviour::use_item` 里）
+                if sim::blocking::raises(&s) {
+                    meal = hold_mod(*hand.held, off, sim::blocking::USE_DURATION);
                     return Some(Did::Done);
                 }
                 let source = match s.name() {
@@ -1407,6 +1518,10 @@ impl Interact {
                     *inv.hand(off) = held;
                 }
                 self.eating = meal.map(|e| Eating { slot: inv.selected, ..e });
+                // Minecraft.startUseItem：`useItem` 成了就 `itemUsed`，手先落下去再抬起来
+                if route == Route::Air {
+                    self.events.push(if off { Event::ItemUsedOff } else { Event::ItemUsed });
+                }
                 return;
             }
             if open_toolbox {
@@ -1421,28 +1536,28 @@ impl Interact {
                 self.events.push(Event::Projector(off));
                 return;
             }
-            if let Some(tag) = open_survey {
-                self.events.push(Event::Survey(tag));
+            if let Some(s) = open_survey {
+                self.events.push(Event::Survey(s));
                 return;
             }
             match hotbar.filter(|b| *b != bar) {
-                Some(b) => inv.items[..9].copy_from_slice(&b),
-                None => *inv.hand(off) = held,
+                Some(b) => inv.items[..9].clone_from_slice(&b),
+                None => *inv.hand(off) = held.clone(),
             }
             // 装满的桶：留在手里，或者放进了物品栏
-            let got = held.filter(|_| held != before).or(give.last().copied());
+            let got = held.clone().filter(|_| held != before).or(give.last().cloned());
             for s in give {
-                let left = inv.add(s, creative);
+                let left = inv.add(s.clone(), creative);
                 if let Some(s) = s.with(left) {
                     lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }
             }
             match did {
                 None => return,
-                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => {
+                Some(Did::Pass) if !cooling && self.release(p, inv, w, lv, b, off, hit) => {
                     // SpawnEggItem.useOn
-                    if let Some(h) = hit.filter(|_| before.is_some_and(|s| sim::mob::Kind::of_spawn_egg(s.name()).is_some())) {
-                        note_use(lv, &*w, h, before, *inv.hand(off), Route::Item);
+                    if let Some(h) = hit.filter(|_| before.clone().is_some_and(|s| sim::mob::Kind::of_spawn_egg(s.name()).is_some())) {
+                        note_use(lv, &*w, h, before, inv.hand(off).clone(), Route::Item);
                     }
                     return;
                 }
@@ -1455,13 +1570,13 @@ impl Interact {
             }
             if let Some(at) = placed {
                 // BlockItem.place
-                lv.notes.add(Trigger::PlacedBlock, || Done { item: before, block: Some(at), ..Done::default() });
+                lv.notes.add(Trigger::PlacedBlock, || Done { item: before.clone(), block: Some(at), ..Done::default() });
             }
             if let Some(h) = hit {
-                note_use(lv, &*w, h, before, held, route);
+                note_use(lv, &*w, h, before.clone(), held.clone(), route);
             }
             if route == Route::Air {
-                note_bucket(lv, &*w, hit, before, got);
+                note_bucket(lv, &*w, hit, before.clone(), got);
             }
             if let Some((pos, id)) = placed {
                 self.events.push(Event::Placed { pos, id });
@@ -1473,12 +1588,12 @@ impl Interact {
                 p.bite(&f);
             }
             // 坐着吃盘子里的
-            if let Some((s, f)) = dish.and_then(|s| Some((s, food(s.name())?))) {
+            if let Some((s, f)) = dish.and_then(|s| Some((s.clone(), food(s.name())?))) {
                 p.consume(s.name(), &f);
                 p.sound("entity.generic.eat", 1.0, 1.0, 0.2);
                 self.events.push(Event::Crumbs { id: s.id, count: 16 });
                 if let Some(s) = f.left.and_then(|n| Stack::named(n, 1)).filter(|_| !creative)
-                    && inv.add(s, false) > 0
+                    && inv.add(s.clone(), false) > 0
                 {
                     lv.events.push(sim::level::Event::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }
@@ -1501,7 +1616,7 @@ impl Interact {
         let id = match self.thing {
             Some((Pointed::Frame(i), _)) => {
                 let Some(f) = lv.frames.get(i) else { return };
-                f.item.map(|s| s.id).or_else(|| reg().item(if f.glow { "glow_item_frame" } else { "item_frame" }))
+                f.item.clone().map(|s| s.id).or_else(|| reg().item(if f.glow { "glow_item_frame" } else { "item_frame" }))
             }
             Some((Pointed::Stand(_), _)) => reg().item("armor_stand"),
             Some((Pointed::Knot(_), _)) => reg().item("lead"),
@@ -1519,7 +1634,7 @@ impl Interact {
                 sim::block_entity::clone_item(at(w, q), lv.entities.get(&q))
             });
             inv.add_and_pick(full.unwrap_or(Stack::new(id, 1)));
-        } else if let Some(i) = (0..36).find(|&i| inv.items[i].is_some_and(|s| s.id == id)) {
+        } else if let Some(i) = (0..36).find(|&i| inv.items[i].clone().is_some_and(|s| s.id == id)) {
             if i < 9 {
                 inv.selected = i;
             } else {
@@ -1540,6 +1655,8 @@ fn eat_effects(p: &mut Player, w: &impl EditWorld, held: &Stack, f: &Food) {
 impl crate::Game {
     /// 收到玩家的一个动作。任何时候都能调，不用等到一刻的开头。
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
+        // 别人刚打的：换盔甲之前先写回去
+        crate::gear::settle(&mut self.player, &mut self.inv);
         if let Some(out) = &mut self.hands_on.outbox
             && !matches!(a, Action::PlayerInput { .. })
         {
@@ -1559,6 +1676,15 @@ impl crate::Game {
     fn act_any(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         if a.is_menu() {
             self.menu_action(a, w);
+            // 正用着的那件不在手里了：当场停下
+            let p = &mut self.player;
+            if p.holding != 0 {
+                let off = p.holding == 2;
+                let id = |s: sim::item::Slot| s.map(|s| s.id);
+                if id(*self.inv.hand(off)) != id(p.vitals.worn.gear()[off as usize]) {
+                    p.holding = 0;
+                }
+            }
             return Outcome::default();
         }
         // 世界选项（openspec 变更 world-options D1）
@@ -1586,8 +1712,8 @@ impl crate::Game {
         if let Some(id) = self.hands_on.struck.take() {
             self.attack_player(id, w);
         }
-        if let Some((at, id)) = self.hands_on.swept.take() {
-            self.sweep_players(w, &at, id);
+        if let Some(s) = self.hands_on.swept.take() {
+            self.sweep_players(w, &s);
         }
     }
 
@@ -1603,19 +1729,34 @@ impl crate::Game {
         if self.player.mode == GameMode::Spectator {
             return out;
         }
-        let name = self.inv.selected_stack().map_or("", |s| s.name());
+        let tool = self.inv.selected_stack();
+        let name = tool.map_or("", |s| s.name());
         let blow = self.hands_on.blow(&self.player, name);
-        let at = self.body_of(id).unwrap().bbox();
-        if self.hit_player(id, w, blow.damage, blow.knock) {
+        let weapon = arms(tool, &self.lv.enchantments);
+        let victim = self.body_of(id).unwrap();
+        let (at, this) = (victim.bbox(), Being::player(victim));
+        let magic = blow.magic(&weapon, this, &mut self.player);
+        let damage = blow.damage + magic;
+        if self.hit_player(id, w, damage) {
+            let push = blow.push(&weapon, this, &mut self.player);
+            self.hands_on.push_off(&mut self.player, push);
+            let dir = ahead(&self.player);
+            if let Some(p) = self.body_of_mut(id) {
+                crate::tick::push_back(p, dir, push);
+            }
+            if magic > 0.0 {
+                self.lv.events.push(magic_crit(&at));
+            }
             if blow.crit {
                 let size = at.max - at.min;
                 self.lv.events.push(sim::level::Event::Puff { kind: "crit", pos: at.min + size * DVec3::new(0.5, 0.6, 0.5), spread: DVec3::splat(size.x * 0.5), count: 12 });
             }
             if blow.sweeps(&self.player, name) {
                 let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
-                self.hands_on.sweep_mobs(&self.player, w, &mut b, &at, id);
-                self.sweep_players(w, &at, id);
+                self.hands_on.sweep_mobs(&mut self.player, &mut self.inv, w, &mut b, &at, id, &blow);
+                self.sweep_players(w, &Swept { at, id, blow, tool });
             }
+            self.after_blow(id, w, tool);
             self.hands_on.follow_through(&mut self.player, &mut self.inv, &blow, name);
         } else {
             self.player.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
@@ -1625,17 +1766,45 @@ impl crate::Game {
     }
 
     /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
-    fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32, knock: f64) -> bool {
-        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
-        rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, knock)
+    fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32) -> bool {
+        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, weapon: self.inv.selected_stack(), others: &mut self.others };
+        rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, KNOCK)
     }
 
     /// 横扫带到旁边的玩家（Player.sweepAttack）。
-    fn sweep_players(&mut self, w: &impl EditWorld, at: &sim::Aabb, id: u32) {
-        let (near, from) = (at.inflate(SWEEP), self.player.pos);
+    fn sweep_players(&mut self, w: &impl EditWorld, s: &Swept) {
+        let (near, from, id) = (s.at.inflate(SWEEP), self.player.pos, s.id);
+        let weapon = arms(s.tool, &self.lv.enchantments);
         let hit: Vec<u32> = self.others.iter().filter(|o| o.present && o.id != id && o.player.pos.distance_squared(from) < 9.0 && o.player.bbox().intersects(&near)).map(|o| o.id).collect();
         for id in hit {
-            self.hit_player(id, w, 1.0, 0.4);
+            let this = Being::player(self.body_of(id).unwrap());
+            let damage = s.blow.swept(&weapon, this, &mut self.player);
+            if self.hit_player(id, w, damage) {
+                let dir = ahead(&self.player);
+                if let Some(p) = self.body_of_mut(id) {
+                    crate::tick::push_back(p, dir, KNOCK);
+                }
+                self.after_blow(id, w, s.tool);
+            }
+        }
+    }
+
+    /// 打伤了玩家 `id` 以后附魔做的事（`EnchantmentHelper.doPostAttackEffects`）。
+    fn after_blow(&mut self, id: u32, w: &impl EditWorld, tool: Option<Stack>) {
+        let weapon = tool.map_or_else(Vec::new, |t| in_slot(&t, &self.lv.enchantments, EquipmentSlot::MainHand));
+        let me = self.id;
+        let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return };
+        let (worn, this) = (crate::aftermath::worn(&o.player, &self.lv), Being::player(&o.player));
+        if weapon.is_empty() && worn.is_empty() {
+            return;
+        }
+        let src = Source::melee(Cause::PlayerAttack, Being::player(&self.player));
+        let (theirs, mine) = (owner(id, &o.player), owner(me, &self.player));
+        for f in post_attack(&worn, &weapon, this, &src, &mut || self.player.vitals.rand()) {
+            let (by, name) = if f.owner == Target::Victim { (&theirs, &o.me.name) } else { (&mine, &self.cmd.me.name) };
+            let (p, inv) = if lands_on_victim(&f) { (&mut o.player, &mut o.inv) } else { (&mut self.player, &mut self.inv) };
+            suffer(p, inv, &Sight(w), &f.after, by);
+            crate::rivals::blame(p, name);
         }
     }
 

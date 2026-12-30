@@ -105,7 +105,7 @@ impl Gui {
         if !content.has_tooltip_handlers() {
             return Vec::new();
         }
-        let mut ev = modapi::client::GatherTooltip::new(*stack, self.shift);
+        let mut ev = modapi::client::GatherTooltip::new(stack.clone(), self.shift);
         content.fire_gather_tooltip(&mut ev);
         ev.into_components()
     }
@@ -221,6 +221,32 @@ impl GuiGraphics for ModGfx<'_> {
             self.cv.xf = old;
         }
     }
+    fn framed_map(&mut self, id: u32, map: &dyn modapi::client::MapData) {
+        let mut maps = std::mem::take(&mut self.gui.maps);
+        let r = maps.rect(self.gui, id, map);
+        self.gui.maps = maps;
+        let Some(r) = r else { return };
+        self.cv.blit(r, 0.0, 0.0, 128.0, 128.0);
+        for (i, d) in map.decorations().into_iter().enumerate() {
+            let Some(r) = crate::things::mark_sprite(d.ty, true).and_then(|s| self.gui.tex(s)) else { continue };
+            let at = Vec2::new(d.x as f32, d.y as f32) / 2.0 + 64.0;
+            let old = self.cv.xf;
+            // 边长 8，挪开半个像素；贴图上下是反的（`innerBlit` 的 V1、V0 对调）
+            self.transform(Affine2::from_angle_translation((d.rot as f32 * 22.5).to_radians(), at));
+            self.transform(Affine2::from_scale_angle_translation(Vec2::new(4.0, -4.0), 0.0, Vec2::new(-0.5, 0.5)));
+            self.cv.blit(r, -1.0, -1.0, 2.0, 2.0);
+            self.cv.xf = old;
+            let Some(name) = map.decoration_name(i) else { continue };
+            let w = self.gui.text_width(&name);
+            if w > 0.0 {
+                let k = (25.0 / w).clamp(0.0, 6.0 / 9.0);
+                self.transform(Affine2::from_scale_angle_translation(Vec2::splat(k), 0.0, at + Vec2::new(-w * k / 2.0, 4.0)));
+                self.cv.fill(-1.0, -1.0, w, 9.0, 0x8000_0000);
+                self.gui.text(self.cv, &name, 0.0, 0.0, 0xFFFF_FFFF, false);
+                self.cv.xf = old;
+            }
+        }
+    }
     fn text(&mut self, s: &str, x: i32, y: i32, color: u32, shadow: bool) {
         self.gui.text(self.cv, s, x as f32, y as f32, color, shadow);
     }
@@ -231,7 +257,7 @@ impl GuiGraphics for ModGfx<'_> {
         self.cv.fill(x0 as f32, y0 as f32, x1 as f32, y1 as f32, color);
     }
     fn item(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
-        self.gui.item(self.cv, *stack, x as f32, y as f32, 0.0);
+        self.gui.item(self.cv, stack.clone(), x as f32, y as f32, 0.0);
     }
     fn item_tooltip(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
         let lines = super::screen::stack_lines(self.gui, stack);
@@ -298,6 +324,21 @@ mod tests {
         let corners: Vec<[f32; 4]> = cv.verts.chunks(6).map(|q| [q[0].pos[0], q[0].pos[1], q[2].pos[0], q[2].pos[1]]).collect();
         let full = [0.0, 0.0, 200.0, 2.0];
         assert_eq!(corners, [[26.0, 16.0, 38.0, 28.0], [26.0, 16.0, 32.0, 28.0], [20.0, 20.0, 32.0, 22.0], full, full]);
+    }
+
+    /// 整个藏起来的物品，模组画的提示框也没有（`ItemStack.getTooltipLines` 给空的）。
+    #[test]
+    fn hidden_item_has_no_tooltip() {
+        let mut g = Gui::new(None, None, "en_us");
+        g.size = (320.0, 240.0);
+        g.mod_hooks = Some(sim::hooks::Hooks::shared_empty());
+        for (hide, drawn) in [(true, false), (false, true)] {
+            let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{{hide_tooltip:{hide}}}}}"));
+            let stack = sim::item::Stack { comps, ..sim::item::Stack::named("bread", 1).unwrap() };
+            let mut cv = Canvas::new(1.0, g.atlas.white);
+            let r = super::super::screen::item_tooltip(&mut g, &mut cv, &stack, &[("Bread".to_string(), 0xFFFF_FFFF)], 100.0, 100.0);
+            assert_eq!((r.is_some(), !cv.verts.is_empty()), (drawn, drawn), "hide_tooltip:{hide}");
+        }
     }
 
     /// 没有模组组件时，物品提示框（一行、多行）和只画文字行的提示框逐顶点一样，内容区高照旧（D6）。

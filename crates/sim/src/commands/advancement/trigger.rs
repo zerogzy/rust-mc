@@ -105,12 +105,14 @@ pub struct Hit {
     pub direct: Option<EntityId>,
     /// 护甲减之前的伤害（原版 `hurtServer` 里“打出的”和“受到的”传的都是它）。
     pub damage: f32,
+    /// 被盾牌全挡住了。
+    pub blocked: bool,
 }
 
 impl Hit {
     /// 玩家亲手打的。
     pub fn player(cause: Cause, damage: f32) -> Self {
-        Self { cause: Some(cause), by: Some(EntityId::DOER), direct: Some(EntityId::DOER), damage }
+        Self { cause: Some(cause), by: Some(EntityId::DOER), direct: Some(EntityId::DOER), damage, ..Self::default() }
     }
 }
 
@@ -252,14 +254,13 @@ impl Read<'_> {
         let c = map(t)?;
         let (dealt, taken) = (self.p.doubles(c, "dealt")?, self.p.doubles(c, "taken")?);
         let source = opt(c, "source_entity", |t| self.p.entity_test(t))?;
-        // 引擎没有盾牌，没有挡下来的
         let blocked = opt(c, "blocked", |t| t.as_f64().map(|v| v != 0.0).ok_or_else(|| format!("Not a boolean: {t}")))?;
         let kind = self.source(c, "type")?;
         Ok(Arc::new(move |e, d| {
             let Some(h) = &d.hit else { return false };
             let at = e.c.host.player().pos;
             let damage = h.damage as f64;
-            dealt.has(damage) && taken.has(damage) && source.as_ref().is_none_or(|f| h.by.is_some_and(|w| f(e, w, Some(at)))) && blocked != Some(true) && kind(e, d)
+            dealt.has(damage) && taken.has(damage) && source.as_ref().is_none_or(|f| h.by.is_some_and(|w| f(e, w, Some(at)))) && blocked.is_none_or(|b| b == h.blocked) && kind(e, d)
         }))
     }
 
@@ -305,7 +306,7 @@ impl Read<'_> {
         Ok(Arc::new(move |e, d| {
             let Some((at, b)) = d.block else { return false };
             let origin = at.as_dvec3() + DVec3::splat(0.5);
-            e.p = Params { origin, this: Some(e.c.cmds.myself()), block: Some(b), block_entity: Some(at), tool: d.item.map(Some), ..Params::default() };
+            e.p = Params { origin, this: Some(e.c.cmds.myself()), block: Some(b), block_entity: Some(at), tool: d.item.clone().map(Some), ..Params::default() };
             f(e)
         }))
     }
@@ -434,8 +435,20 @@ impl P<'_> {
                 return never();
             }
             BrewedPotion => {
-                opt(r.c, "potion", |t| self.set("potion", t))?;
-                return never();
+                // `PotionsPredicate`
+                let want = opt(r.c, "potion", |t| {
+                    opt(map(t)?, "potions", |t| {
+                        let ids = self.set("potion", t)?;
+                        match ids.iter().find(|id| crate::alchemy::Potion::parse(id).is_none()) {
+                            Some(id) => unknown("potion", id),
+                            None => Ok(ids),
+                        }
+                    })
+                })?;
+                Arc::new(move |_, d| {
+                    let Some(c) = d.item.as_ref().and_then(crate::alchemy::PotionContents::of) else { return false };
+                    want.iter().flatten().all(|w| c.potion.is_some_and(|p| w.contains(&p.get().id.to_string())))
+                })
             }
             ConstructBeacon => {
                 r.ints("level")?;

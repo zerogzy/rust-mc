@@ -19,7 +19,7 @@ use sim::collide::BlockHit;
 use sim::commands::Me;
 use sim::gamerules::Rule;
 use sim::hooks::Cmd;
-use sim::item::{Stack, title_id};
+use sim::item::{Name, Stack};
 use sim::item_use::{GRAY, HoverArg, HoverString, hover_text};
 use sim::player::GameMode;
 use std::collections::{BTreeSet, HashMap};
@@ -129,31 +129,37 @@ const ITEMS: [(&str, u8); 4] = [("potion", 1), ("splash_potion", 1), ("lingering
 // ---------------- 辅助 ----------------
 
 /// `minecraft:` 下的效果，引擎自带的和模组登记的都找。
-fn effect(name: &str) -> Effect {
+pub(crate) fn effect(name: &str) -> Effect {
     setup();
     Effect::parse(name).or_else(|| Effect::parse(&format!("minecraft:{name}"))).unwrap_or_else(|| panic!("找不到效果 {name}"))
 }
 
-fn inst(name: &str, ticks: i32, amp: u8) -> MobEffectInstance {
+pub(crate) fn inst(name: &str, ticks: i32, amp: u8) -> MobEffectInstance {
     MobEffectInstance::new(effect(name), ticks, amp)
 }
 
-fn potion(name: &str) -> Potion {
+pub(crate) fn potion(name: &str) -> Potion {
     setup();
     Potion::parse(&format!("minecraft:{name}")).unwrap_or_else(|| panic!("找不到药水 {name}"))
 }
 
-fn item(name: &str) -> BlockId {
+/// 先装好模组再查物品：哪个测试先跑不一定，`modtest::stack` 自己装的那份没有这个模组，会定住整个进程的注册表。
+pub(crate) fn stack(name: &str, n: u8) -> Stack {
+    setup();
+    modtest::stack(name, n)
+}
+
+pub(crate) fn item(name: &str) -> BlockId {
     setup();
     reg().item(name).unwrap_or_else(|| panic!("没有物品 {name}"))
 }
 
 /// 装着这种药水的一个物品。
-fn filled(item_name: &str, potion_name: &str) -> Stack {
+pub(crate) fn filled(item_name: &str, potion_name: &str) -> Stack {
     potion(potion_name).stack(item(item_name), 1)
 }
 
-fn contents(s: &Stack) -> &'static PotionContents {
+fn contents(s: &Stack) -> &PotionContents {
     PotionContents::of(s).unwrap_or_else(|| panic!("{} 应有药水内容", s.name()))
 }
 
@@ -164,7 +170,7 @@ fn holds(s: &Stack) -> Option<&'static str> {
 
 /// y < 64 是石头。
 #[derive(Default)]
-struct Flat(HashMap<[i32; 3], BlockId>);
+pub(crate) struct Flat(pub(crate) HashMap<[i32; 3], BlockId>);
 
 impl Blocks for Flat {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
@@ -183,7 +189,7 @@ impl EditWorld for Flat {
 }
 
 /// 站在平地上、朝南平视，主手（第 0 格）拿着 `held`。不饿，不自然回血。
-fn holding(mode: GameMode, held: Stack) -> (Game, Flat) {
+pub(crate) fn holding(mode: GameMode, held: Stack) -> (Game, Flat) {
     setup();
     let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), mode);
     (g.player.on_ground, g.player.flying, g.spawned) = (true, false, true);
@@ -209,7 +215,7 @@ fn release(g: &mut Game, w: &mut Flat) {
 
 /// 对空按住右键喝完：第 31 刻还没喝完，32 刻以后喝完了（多走一刻，等交出的命令做掉）。
 fn drink(g: &mut Game, w: &mut Flat) {
-    let before = g.inv.items[0];
+    let before = g.inv.items[0].clone();
     g.act(Action::UseItem, w);
     ticks(g, w, 31);
     assert_eq!(g.inv.items[0], before, "还差一刻，没喝完");
@@ -217,8 +223,8 @@ fn drink(g: &mut Game, w: &mut Flat) {
     ticks(g, w, 2);
 }
 
-fn hand(g: &Game) -> Stack {
-    g.inv.items[0].expect("手上应有东西")
+pub(crate) fn hand(g: &Game) -> Stack {
+    g.inv.items[0].clone().expect("手上应有东西")
 }
 
 /// 手上正好是一个玻璃瓶。
@@ -228,13 +234,13 @@ fn assert_empty_bottle(g: &Game) {
 }
 
 /// 身上的这个效果：(剩几刻, 等级)。
-fn on_me(g: &Game, name: &str) -> Option<(i32, u8)> {
+pub(crate) fn on_me(g: &Game, name: &str) -> Option<(i32, u8)> {
     let e = effect(name);
     g.player.vitals.effects.iter().find(|x| x.0 == e).map(|x| (x.1, x.2))
 }
 
 /// 身上有这个效果：等级一样，剩的刻数比给的最多少 3 刻。
-fn assert_on_me(g: &Game, name: &str, ticks: i32, amp: u8) {
+pub(crate) fn assert_on_me(g: &Game, name: &str, ticks: i32, amp: u8) {
     let got = on_me(g, name).unwrap_or_else(|| panic!("身上应有 {name}：{:?}", g.player.vitals.effects));
     assert_eq!(got.1, amp, "{name} 的等级");
     assert!((ticks - 3..=ticks).contains(&got.0), "{name} 应剩 {ticks} 刻左右，是 {}", got.0);
@@ -261,7 +267,8 @@ fn set_front(w: &mut Flat, id: BlockId) {
     w.0.insert(FRONT.to_array(), id);
 }
 
-fn state(name: &str) -> BlockId {
+pub(crate) fn state(name: &str) -> BlockId {
+    setup();
     reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"))
 }
 
@@ -330,7 +337,7 @@ fn give(what: &str) -> Stack {
     setup();
     let mut g = CommandGame::new();
     g.ok(&format!("give @s {what}"));
-    g.host.items[0].unwrap_or_else(|| panic!("{what}：手里应有东西"))
+    g.host.items[0].clone().unwrap_or_else(|| panic!("{what}：手里应有东西"))
 }
 
 // ---------------- 药水和物品 ----------------
@@ -369,13 +376,23 @@ fn four_items() {
 #[test]
 fn ingredients() {
     setup();
-    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的
-    let names = ["turtle_scute", "ender_pearl", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream"];
+    // 次序照 CreativeModeTabs；末影珍珠、河豚、岩浆膏是早就有的，烈焰棒、旋风棒、龙息、发酵蛛眼、烈焰粉、恶魂之泪、海龟壳、
+    // 幻翼膜是 vanilla-extra-brewing 加的
+    #[rustfmt::skip]
+    let names = [
+        "turtle_scute", "blaze_rod", "breeze_rod", "ender_pearl", "nether_wart", "glowstone_dust", "dragon_breath", "fermented_spider_eye", "blaze_powder",
+        "rabbit_foot", "glistering_melon_slice", "pufferfish", "magma_cream", "ghast_tear", "turtle_helmet", "phantom_membrane",
+    ];
     // 原材料是第 8 页
     let page: Vec<&str> = reg().tabs[8].iter().map(|&k| reg().items[k as usize].name).collect();
     assert_eq!(page.iter().copied().filter(|n| names.contains(n)).collect::<Vec<_>>(), names, "各一样，次序照原版");
-    for name in ["turtle_scute", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice"] {
-        assert_eq!(sim::item::max_stack(item(name)), 64, "{name}");
+    for name in names {
+        let max = match name {
+            "ender_pearl" => 16,
+            "turtle_helmet" => 1,
+            _ => 64,
+        };
+        assert_eq!(sim::item::max_stack(item(name)), max, "{name}");
     }
 }
 
@@ -489,22 +506,22 @@ fn switching_potions_starts_over() {
     let first = filled("potion", "swiftness");
     let swap = Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: IVec3::ZERO, direction: IVec3::ZERO };
     // 两瓶一样时只有「换了格子」「换了手」认得出来
-    let cases = [filled("potion", "strong_healing"), first].into_iter().flat_map(|s| [(Action::SetCarriedItem { slot: 1 }, false, s), (swap.clone(), true, s)]);
+    let cases = [filled("potion", "strong_healing"), first.clone()].into_iter().flat_map(|s| [(Action::SetCarriedItem { slot: 1 }, false, s.clone()), (swap.clone(), true, s)]);
     for (change, offhand, second) in cases {
-        let (mut g, mut w) = holding(GameMode::Survival, first);
-        *(if offhand { &mut g.inv.offhand } else { &mut g.inv.items[1] }) = Some(second);
+        let (mut g, mut w) = holding(GameMode::Survival, first.clone());
+        *(if offhand { &mut g.inv.offhand } else { &mut g.inv.items[1] }) = Some(second.clone());
         g.act(Action::UseItem, &mut w);
         ticks(&mut g, &mut w, 30);
         assert!(g.hands_on.eating.is_some(), "前提：正在喝");
         g.act(change, &mut w);
         ticks(&mut g, &mut w, 5);
         assert!(g.hands_on.eating.is_none(), "停了");
-        let all: Vec<_> = g.inv.items.iter().chain([&g.inv.offhand]).flatten().copied().collect();
+        let all: Vec<_> = g.inv.items.iter().chain([&g.inv.offhand]).flatten().cloned().collect();
         assert!(all.len() == 2 && all.contains(&first) && all.contains(&second), "两瓶都还在：{all:?}");
         assert!(g.player.vitals.effects.is_empty(), "身上没有效果");
     }
     // 同一格里换成了另一种药水：只比物品种类，接着喝，到时候喝下的是手里现在这瓶（`updatingUsingItem` 的 isSameItem）
-    let (mut g, mut w) = holding(GameMode::Survival, first);
+    let (mut g, mut w) = holding(GameMode::Survival, first.clone());
     g.act(Action::UseItem, &mut w);
     ticks(&mut g, &mut w, 20);
     g.inv.items[0] = Some(filled("potion", "strong_healing"));
@@ -618,7 +635,7 @@ fn drink_strong_healing() {
 #[test]
 fn let_go_halfway() {
     let held = filled("potion", "swiftness");
-    let (mut g, mut w) = holding(GameMode::Survival, held);
+    let (mut g, mut w) = holding(GameMode::Survival, held.clone());
     g.act(Action::UseItem, &mut w);
     ticks(&mut g, &mut w, 20);
     assert!(g.hands_on.eating.is_some(), "前提：正在喝");
@@ -632,7 +649,7 @@ fn let_go_halfway() {
 #[test]
 fn drink_in_creative() {
     let held = filled("potion", "night_vision");
-    let (mut g, mut w) = holding(GameMode::Creative, held);
+    let (mut g, mut w) = holding(GameMode::Creative, held.clone());
     drink(&mut g, &mut w);
     assert_on_me(&g, "night_vision", 3600, 0);
     assert_eq!(g.inv.items[0], Some(held), "药水不变");
@@ -703,7 +720,7 @@ fn unnamed_potion_keeps_its_own_name() {
     let named = give(r#"potion[potion_contents="swiftness",custom_name="甲"]"#);
     assert!(!named.same(&plain), "前提：起过名");
     assert!(sim::components::unnamed(&named).same(&plain));
-    let titled = Stack { title: title_id("乙"), ..plain };
+    let titled = Stack { title: Name::new("乙"), ..plain.clone() };
     assert_eq!(sim::components::unnamed(&titled), plain);
 }
 
@@ -746,7 +763,7 @@ fn empty_into_cauldrons() {
         assert_empty_bottle(&g);
     }
     let held = filled("potion", "water");
-    let (mut g, mut w) = holding(GameMode::Survival, held);
+    let (mut g, mut w) = holding(GameMode::Survival, held.clone());
     set_front(&mut w, cauldron(3));
     click_cauldron(&mut g, &mut w);
     assert_eq!(front(&w), cauldron(3), "满了的没变");
@@ -772,7 +789,7 @@ fn engine_water_bottle_fills_a_cauldron() {
 #[test]
 fn other_potions_stay_in_the_bottle() {
     let held = filled("potion", "swiftness");
-    let (mut g, mut w) = holding(GameMode::Survival, held);
+    let (mut g, mut w) = holding(GameMode::Survival, held.clone());
     set_front(&mut w, cauldron(0));
     click_cauldron(&mut g, &mut w);
     assert_eq!(front(&w), cauldron(0));
@@ -797,7 +814,7 @@ fn water_turns_dirt_to_mud() {
 #[test]
 fn a_stack_of_water_bottles_loses_one() {
     let held = Stack { count: 3, ..filled("potion", "water") };
-    let (mut g, mut w) = holding(GameMode::Survival, held);
+    let (mut g, mut w) = holding(GameMode::Survival, held.clone());
     set_front(&mut w, state("dirt"));
     click_face(&mut g, &mut w, IVec3::Y);
     ticks(&mut g, &mut w, 1);
@@ -812,7 +829,7 @@ fn a_stack_of_water_bottles_loses_one() {
 fn bottom_face_or_other_potion_does_nothing() {
     for (name, face) in [("water", IVec3::NEG_Y), ("awkward", IVec3::Y)] {
         let held = filled("potion", name);
-        let (mut g, mut w) = holding(GameMode::Survival, held);
+        let (mut g, mut w) = holding(GameMode::Survival, held.clone());
         set_front(&mut w, state("dirt"));
         click_face(&mut g, &mut w, face);
         assert_eq!(front_name(&w), "dirt", "{name} 点 {face} 面");
@@ -843,7 +860,7 @@ fn renamed_potion_keeps_its_name() {
     let plain = filled("potion", "swiftness");
     assert_eq!(shown(&plain).as_deref(), Some("item.minecraft.potion.effect.swiftness"));
     // 铁砧改名写的是 `Stack::title`
-    assert_eq!(shown(&Stack { title: title_id("快"), ..plain }).as_deref(), Some("快"));
+    assert_eq!(shown(&Stack { title: Name::new("快"), ..plain }).as_deref(), Some("快"));
 }
 
 // vanilla-extra-potions / 名字、提示和颜色 / 提示文字
@@ -960,7 +977,7 @@ fn unknown_potion() {
 /// 掷 `rolls` 次、每次一个 `item` 的表，带这个函数；得到掉在地上的。
 fn roll(g: &mut CommandGame, rolls: u32, item: &str, modifier: &str) -> Vec<Stack> {
     g.ok(&format!(r#"loot spawn ~ ~ ~ loot {{pools:[{{rolls:{rolls},entries:[{{type:"minecraft:item",name:"{item}",modifier:{modifier}}}]}}]}}"#));
-    g.host.drops.iter().map(|d| d.stack).collect()
+    g.host.drops.iter().map(|d| d.stack.clone()).collect()
 }
 
 // potion-contents / 战利品函数设药水 / 设成指定的
@@ -968,7 +985,7 @@ fn roll(g: &mut CommandGame, rolls: u32, item: &str, modifier: &str) -> Vec<Stac
 fn loot_sets_a_potion() {
     setup();
     let got = roll(&mut CommandGame::new(), 1, "minecraft:potion", r#"{type:"minecraft:set_potion",id:"minecraft:long_invisibility"}"#);
-    let [got] = got[..] else { panic!("应掉一个：{got:?}") };
+    let [got] = &got[..] else { panic!("应掉一个：{got:?}") };
     assert_eq!((got.name(), holds(&got)), ("potion", Some("minecraft:long_invisibility")));
     let want = give(r#"potion[potion_contents="long_invisibility"]"#);
     assert_eq!(sim::components::of_stack(&got), sim::components::of_stack(&want), "组件和 /give 造的一样");

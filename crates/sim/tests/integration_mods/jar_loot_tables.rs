@@ -73,7 +73,7 @@ fn same_seed_same_items() {
             b => match reg().find(b) {
                 // 引擎没有的方块掷不了
                 None => continue,
-                Some(b) => Some((b.base, tools.iter().find(|t| t.0 == with).expect("工具").1)),
+                Some(b) => Some((b.base, tools.iter().find(|t| t.0 == with).expect("工具").1.clone())),
             },
         };
         let seed: i64 = seed.parse().expect("种子");

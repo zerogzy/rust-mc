@@ -33,11 +33,16 @@ pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i
     let own = modapi::client::thrown::ThrownRenderers::of(&lv.hooks);
     for t in &lv.thrown {
         let pos = t.old.lerp(t.pos, pt as f64);
+        // `ThrowableProjectile.shouldRenderAtSqrDistance`：刚出手的不挡在眼前，64 格外不画
+        let far = t.pos.distance_squared(cam);
+        if t.life < 2 && far < 12.25 || far >= 64.0 * 64.0 {
+            continue;
+        }
         let (s, b) = light(pos.x.floor() as i32, pos.y.floor() as i32, pos.z.floor() as i32);
         let lit = [s as f32 / 15.0, b as f32 / 15.0];
         let at = Mat4::from_translation((pos - cam).as_vec3());
         if let Some(f) = own.and_then(|o| o.get(t.item.name())) {
-            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item, age: t.life as f32 + pt, pose: at, rot: [0.0; 2], light: lit };
+            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item.clone(), age: t.life as f32 + pt, pose: at, rot: [0.0; 2], light: lit };
             f(&mut crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos: cam }, &ctx);
             continue;
         }
@@ -179,7 +184,7 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 let lit = l(c);
                 let q = (sign_yaw(id) / 90.0) as usize;
                 for (i, s) in be.items.iter().enumerate() {
-                    let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
+                    let Some(look) = s.clone().and_then(|s| visuals().item(s.id)) else { continue };
                     let yaw = ((i + q) % 4) as f32 * 90.0;
                     let m = base * shift(0.5, 0.449_218_75, 0.5) * turn(-yaw) * Mat4::from_rotation_x(90f32.to_radians()) * shift(-0.3125, -0.3125, 0.0)
                         * Mat4::from_scale(Vec3::splat(0.375))
@@ -189,12 +194,12 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
             }
             Kind::Shelf => {
                 let lit = l(c);
-                let low = reg().is(id, "align_items_to_bottom", "true");
+                let low = be.data[0] != 0;
                 for (i, s) in be.items.iter().enumerate() {
-                    let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
+                    let Some(look) = s.clone().and_then(|s| visuals().item(s.id)) else { continue };
                     // 按内容现拼的（旗帜的图案）
-                    let own = s.and_then(|s| blockitem::special_of(&s).is_some().then(|| blockitem::paint_stack(&s, false, blockitem::At::Gui))).flatten();
-                    let item = shift(-0.5, -0.5, -0.5);
+                    let own = s.clone().and_then(|s| blockitem::special_of(&s).is_some().then(|| blockitem::paint_stack(&s, false, blockitem::At::Gui))).flatten();
+                    let item = blockitem::display(&look.shelf, false);
                     let (lo, hi) = blockitem::bounds(look, &item);
                     let y = -lo.y - if low { 0.0 } else { (hi.y - lo.y) / 2.0 };
                     let m = base * shift(0.5, 0.5, 0.5) * turn(-sign_yaw(id)) * shift((i as f32 - 1.0) * 0.3125, if low { -0.25 } else { 0.0 }, -0.25)
@@ -237,5 +242,43 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
     }
     for (&p, m) in &lv.moving {
         block(out, m.id, p, place(p.as_dvec3() + m.offset(pt)), l(p.as_dvec3() + 0.5), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 朝北的架子中间那格放一块石头，画出来的正中。
+    fn stone_on_shelf(data: [u16; 4]) -> Vec3 {
+        let shelf = reg().with(reg().default_of("oak_shelf").expect("有橡木架子"), "facing", "north");
+        let items = vec![None, sim::item::Stack::named("stone", 1), None];
+        let seen = BlockEntities::only(IVec3::ZERO, shelf, sim::level::BlockEntity { items, data, ..Default::default() });
+        let mut out = Verts::default();
+        let mut gui = Gui::new(None, None, "en_us");
+        emit(&mut out, &Level::new(0), &seen, &Default::default(), &[], &mut gui, |_| shelf, DVec3::ZERO, 1.0, |_, _, _| (15, 0));
+        assert_eq!(out.solid.len(), 36, "前提：只画了那块石头");
+        out.solid.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 36.0
+    }
+
+    /// 架子上的东西按 `on_shelf` 摆（`ShelfRenderer`）。假模型的 `on_shelf` 往 z 挪 4，架子朝北，中间那格。
+    #[test]
+    fn shelf_uses_its_own_transform() {
+        crate::testkit::in_child(concat!(module_path!(), "::shelf_uses_its_own_transform"), || {
+            crate::testkit::install_item_visuals();
+            let mid = stone_on_shelf([0; 4]);
+            // 离背板 0.25，再按 0.25 的大小挪 4/16
+            assert!(mid.distance(Vec3::new(0.5, 0.5, 0.75 - 0.0625)) < 1e-4, "{mid}");
+        });
+    }
+
+    /// `align_items_to_bottom`：底边落在中线往下 0.25 的地方，石头高 0.25。
+    #[test]
+    fn shelf_aligns_items_to_the_bottom() {
+        crate::testkit::in_child(concat!(module_path!(), "::shelf_aligns_items_to_the_bottom"), || {
+            crate::testkit::install_item_visuals();
+            let mid = stone_on_shelf([1, 0, 0, 0]);
+            assert!(mid.distance(Vec3::new(0.5, 0.375, 0.75 - 0.0625)) < 1e-4, "{mid}");
+        });
     }
 }

@@ -491,7 +491,7 @@ impl ItemHandler for PotSide {
     }
 
     fn get(&self, c: &HandlerView, i: usize) -> Slot {
-        c.items().get(i).copied().flatten()
+        c.items().get(i).cloned().flatten()
     }
 
     fn capacity(&self, _: &HandlerView, _: usize, stack: Option<&Stack>) -> u32 {
@@ -504,7 +504,7 @@ impl ItemHandler for PotSide {
 
     fn insert(&self, c: &mut HandlerCtx, i: usize, stack: &Stack, amount: u32) -> u32 {
         let cur = self.get(&c.view(), i);
-        if !self.takes(i) || cur.is_some_and(|s| !s.same(stack)) {
+        if !self.takes(i) || cur.clone().is_some_and(|s| !s.same(stack)) {
             return 0;
         }
         let have = cur.map_or(0, |s| s.count as u32);
@@ -577,7 +577,7 @@ impl ItemHandler for OnBoard {
     }
 
     fn get(&self, c: &HandlerView, i: usize) -> Slot {
-        c.items().get(i).copied().flatten().filter(|_| i == 0)
+        c.items().get(i).cloned().flatten().filter(|_| i == 0)
     }
 
     fn capacity(&self, _: &HandlerView, _: usize, stack: Option<&Stack>) -> u32 {
@@ -590,7 +590,7 @@ impl ItemHandler for OnBoard {
 
     fn insert(&self, c: &mut HandlerCtx, i: usize, stack: &Stack, amount: u32) -> u32 {
         let cur = self.get(&c.view(), i);
-        if i != 0 || cur.is_some_and(|s| !s.same(stack)) {
+        if i != 0 || cur.clone().is_some_and(|s| !s.same(stack)) {
             return 0;
         }
         let have = cur.map_or(0, |s| s.count as u32);
@@ -628,7 +628,7 @@ fn extra_drops(ev: &mut BlockDrops, random: &mut dyn FnMut() -> f64) {
         ev.drops.iter_mut().filter(|s| s.name() == "farmersdelight:skillet").for_each(|s| s.damage = worn);
         return;
     }
-    if !knife(ev.actor.and_then(|a| a.held)) {
+    if !knife(ev.actor.and_then(|a| a.held.clone())) {
         return;
     }
     let straw = match reg().block(id).name {

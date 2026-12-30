@@ -146,7 +146,7 @@ fn craft_oak_window() {
     let a: Slot = Some(item("mcwwindows:window_base"));
     let b: Slot = Some(item("minecraft:oak_log"));
     // " A " / "ABA" / " A "
-    let grid: Vec<Slot> = vec![None, a, None, a, b, a, None, a, None];
+    let grid: Vec<Slot> = vec![None, a.clone(), None, a.clone(), b, a.clone(), None, a, None];
     let out = rules.craft(&grid, 3).expect("3×3 里摆成 ` A / ABA / A ` 应能合出东西");
     let want = item("mcwwindows:oak_window");
     assert_eq!((out.id, out.count), (want.id, 4), "应产出 4 个 mcwwindows:oak_window，实际 {} 个 {}", out.count, out.name());

@@ -25,8 +25,9 @@ pub const MOTION: u8 = 3;
 pub const SHOT: u32 = 0;
 /// 箭：带着朝向。
 pub const ARROW: u32 = 1;
-/// 蛋和土块的状态只有速度。
+/// 扔出去的几项状态：速度；箭着没着火。
 pub const SHOT_MOTION: u8 = 0;
+pub const SHOT_FIRE: u8 = 1;
 
 pub(super) fn put_stack(s: &Stack, lv: &Level) -> DataValue {
     DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s, lv)).into() }
@@ -66,7 +67,8 @@ struct Entry {
 #[derive(Default)]
 pub struct Seen {
     drops: HashMap<i32, Entry>,
-    shots: HashMap<i32, (Track, Told, u32)>,
+    /// 位置、速度、着没着火、最后见到它是哪一次。
+    shots: HashMap<i32, (Track, Told, bool, u32)>,
     stamp: u32,
 }
 
@@ -89,7 +91,7 @@ impl Seen {
             self.shot(s, to, near);
         }
         let mut gone: Vec<i32> = self.drops.extract_if(|_, e| e.stamp != stamp).filter(|(_, e)| !e.taken).map(|(id, _)| id).collect();
-        gone.extend(self.shots.extract_if(|_, e| e.2 != stamp).map(|(id, _)| id));
+        gone.extend(self.shots.extract_if(|_, e| e.3 != stamp).map(|(id, _)| id));
         remove(gone, to);
     }
 
@@ -101,7 +103,7 @@ impl Seen {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
             changed.extend([put_stack(&d.stack, lv), put_int(AGE, d.age)]);
             changed.extend(flies.map(|_| flight::put(MOTION, &m)));
-            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack, age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
+            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
         });
         e.stamp = self.stamp;
         if e.taken {
@@ -120,7 +122,7 @@ impl Seen {
             return;
         }
         if e.stack != d.stack {
-            e.stack = d.stack;
+            e.stack = d.stack.clone();
             changed.push(put_stack(&d.stack, lv));
         }
         if ticked {
@@ -143,7 +145,7 @@ impl Seen {
     fn shot(&mut self, s: &Shot, to: &ConnectionHandle, near: &Interest) {
         let id = wire(Class::Shot, s.id);
         let (m, flies) = (s.motion(), near.flight().map(|f| f.shot(s)));
-        let (at, told, stamp) = self.shots.entry(id).or_insert_with(|| {
+        let (at, told, burning, stamp) = self.shots.entry(id).or_insert_with(|| {
             let mut p = add(id, SHOT, s.pos.to_array(), s.item as i32);
             if let Some(a) = &s.arrow {
                 (p.ty, p.y_rot, p.x_rot) = (ARROW, a.y_rot, a.x_rot);
@@ -152,8 +154,13 @@ impl Seen {
             if flies.is_some() {
                 let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![flight::put(SHOT_MOTION, &m)] });
             }
-            (Track::new(s.pos, [0.0; 2], false), Told::new(&m, flies.flatten()), 0)
+            (Track::new(s.pos, [0.0; 2], false), Told::new(&m, flies.flatten()), false, 0)
         });
+        let fire = s.arrow.is_some_and(|a| a.fire > 0);
+        if *burning != fire {
+            *burning = fire;
+            let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![put_int(SHOT_FIRE, fire as u32)] });
+        }
         match flies {
             Some(kicks) => told.follow(at, id, &m, kicks, SHOT_MOTION, to),
             None => _ = at.follow(id, s.pos, [0.0; 2], false, interest::EACH, to),

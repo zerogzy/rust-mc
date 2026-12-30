@@ -36,7 +36,7 @@ impl BlockBehaviour for Backpack {
     fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, player: &modapi::Player, _: Hit) -> InteractionResult {
         if player.crouching {
             let Some((_, None)) = c.held() else { return InteractionResult::Pass };
-            let s = c.items(pos).first().copied().flatten();
+            let s = c.items(pos).first().cloned().flatten();
             c.set_item(pos, 0, None);
             c.set(pos, if reg().is(state, "waterlogged", "true") { modapi::id_of("water").unwrap_or(AIR) } else { AIR });
             c.set_held(s);
@@ -58,7 +58,7 @@ impl ItemBehaviour for BackpackItem {
             return InteractionResult::Pass;
         }
         let Some(mut s) = u.stack() else { return InteractionResult::Pass };
-        let store = c.level_data(self.0.store).clone();
+        let store = c.server_data(self.0.store).clone();
         let mut lv = store.lock();
         if let Some((key, n)) = lv.interact(c.edits(), hit.pos, hit.face, &mut s) {
             u.set_stack(Some(s));
@@ -68,7 +68,7 @@ impl ItemBehaviour for BackpackItem {
         let Some(block) = reg().default_of(name(s.id)) else { return InteractionResult::Fail };
         let p = u.player();
         let how = Use { pos: hit.pos, face: hit.face, point: hit.point, inside: hit.inside, yaw: p.y_rot, pitch: p.x_rot, shift: true };
-        let Some((pos, _)) = c.edits().place_as(block, how, &Actor::new(p, Some(s))) else { return InteractionResult::Fail };
+        let Some((pos, _)) = c.edits().place_as(block, how, &Actor::new(p, Some(s.clone()))) else { return InteractionResult::Fail };
         // 创造模式手上的不少：放下的是复制的一份（getBackpackCopy）
         if u.creative() {
             lv.copy_pack(&mut s);
@@ -89,7 +89,7 @@ impl ItemBehaviour for BackpackItem {
     }
 
     fn entity_lifespan(&self, s: &Stack, lv: &Level) -> i32 {
-        let forever = |i: usize| lv.attachments.get(self.0.store).is_some_and(|p| p.lock().looks.get(i).is_some_and(|l| l.forever));
+        let forever = |i: usize| lv.shared.attachments.get(self.0.store).is_some_and(|p| p.lock().looks.get(i).is_some_and(|l| l.forever));
         if bp::pack_index(s.tag).is_some_and(forever) { i32::MAX } else { 6000 }
     }
 
@@ -101,8 +101,12 @@ impl ItemBehaviour for BackpackItem {
         true
     }
 
+    fn should_cause_reequip_animation(&self, _: &Stack, _: &Stack, slot_changed: bool) -> bool {
+        slot_changed
+    }
+
     fn duplicated(&self, c: &mut BlockCtx, s: &mut Stack) {
-        let store = c.level_data(self.0.store).clone();
+        let store = c.server_data(self.0.store).clone();
         store.lock().copy_pack(s);
     }
 
@@ -124,7 +128,7 @@ impl ItemBehaviour for BackpackItem {
 /// 产物接着用原料里那件的内容。
 fn keep(out: &mut Stack, grid: &[Slot], from: impl Fn(&Stack) -> bool) {
     if let Some(g) = grid.iter().flatten().find(|g| from(g)) {
-        (out.tag, out.title, out.comps) = (g.tag, g.title, g.comps);
+        (out.tag, out.title, out.comps) = (g.tag, g.title.clone(), g.comps.clone());
     }
 }
 

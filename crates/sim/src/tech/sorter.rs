@@ -109,7 +109,7 @@ impl Edits<'_> {
         (0..8)
             .filter_map(|i| {
                 let k = o * 8 + i;
-                let s = be.items.get(k).copied().flatten()?;
+                let s = be.items.get(k).cloned().flatten()?;
                 Some((s, names.get(k).filter(|n| !n.is_empty()).cloned()))
             })
             .collect()
@@ -152,7 +152,7 @@ impl Edits<'_> {
     /// doInsert：随机挑一面塞，塞不完再挑别的。
     fn sorter_insert(&mut self, p: IVec3, mut s: Slot, mut sides: Vec<usize>) -> Slot {
         while !sides.is_empty() {
-            let Some(cur) = s else { break };
+            let Some(cur) = s.clone() else { break };
             let k = self.lv.random() as usize % sides.len();
             let d = sides.swap_remove(k);
             let q = p + vec(d);
@@ -191,7 +191,7 @@ impl Edits<'_> {
                 continue;
             }
             for (c, i) in self.ports(q, opposite(d)) {
-                let Some(s) = self.lv.entities.get(&c).and_then(|b| b.items.get(i).copied().flatten()) else { continue };
+                let Some(s) = self.lv.entities.get(&c).and_then(|b| b.items.get(i).cloned().flatten()) else { continue };
                 if self.sorter_both(p, o, oi, &s) {
                     if take {
                         self.entity(c).items[i] = s.with(s.count - 1);
@@ -291,17 +291,17 @@ impl Edits<'_> {
         let t = be.and_then(|b| b.tech.as_deref());
         let data = super::ItemData::Sorter {
             cfg: std::array::from_fn(|o| t.map_or(0, |t| t.v[o])),
-            items: (0..FILTERS).map(|k| be.and_then(|b| b.items.get(k).copied().flatten()).map(|x| crate::item::name(x.id).to_string()).unwrap_or_default()).collect(),
+            items: (0..FILTERS).map(|k| be.and_then(|b| b.items.get(k).cloned().flatten()).map(|x| crate::item::name(x.id).to_string()).unwrap_or_default()).collect(),
             names: t.map_or_else(Vec::new, |t| t.names.clone()),
             fluids: t.map_or_else(Vec::new, |t| t.tanks.iter().map(|x| super::fluid::fluid_name(x.fluid).to_string()).collect()),
         };
         let empty = data == super::ItemData::Sorter { cfg: [0; 6], items: vec![String::new(); FILTERS], names: Vec::new(), fluids: Vec::new() };
-        Some(vec![if empty { s } else { Stack { tag: super::data_tag(&data), ..s } }])
+        Some(vec![if empty { s } else { s.with_tech(data) }])
     }
 
     /// onBEPlaced
     pub(crate) fn sorter_placed(&mut self, p: IVec3, item: Stack) {
-        let Some(super::ItemData::Sorter { cfg, items, names, fluids }) = super::item_data(item.tag) else { return };
+        let Some(super::ItemData::Sorter { cfg, items, names, fluids }) = item.tech() else { return };
         let (cfg, items, names, fluids) = (*cfg, items.clone(), names.clone(), fluids.clone());
         let be = self.entity(p);
         be.items.resize(be.items.len().max(FILTERS), None);
@@ -311,6 +311,6 @@ impl Edits<'_> {
         let t = self.tech(p);
         t.v[..6].copy_from_slice(&cfg);
         t.names = names;
-        t.tanks = fluids.iter().map(|n| Tank { fluid: super::fluid::fluid(n), amount: (!n.is_empty()) as i32 }).collect();
+        t.tanks = fluids.iter().map(|n| super::fluid::fluid(n)).map(|fluid| Tank { fluid, amount: (fluid != 0) as i32 }).collect();
     }
 }

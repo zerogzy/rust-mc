@@ -245,6 +245,9 @@ pub trait GuiGraphics {
     fn blit_map_tile(&mut self, _layer: u32, _r: [f32; 4], _uv: [f32; 4], _color: u32) {}
     /// 一张地图物品（`id` 是它的编号）和上面玩家的箭头，边长 `size`（照 `map(MapRenderState)`）。默认不画。
     fn map(&mut self, _id: u32, _map: &dyn MapData, _x: i32, _y: i32, _size: i32) {}
+    /// 界面里的一张地图：画面和展示框里也画的标记（旗帜、目标点，没有玩家的箭头）、标记的名字，从 (0, 0) 起 128×128
+    /// （照 `GuiGraphicsExtractor.map`）；位置和大小用 [`push_pose`](Self::push_pose) 那一套。默认不画。
+    fn framed_map(&mut self, _id: u32, _map: &dyn MapData) {}
     /// 翻译键 → 现在的语言里的字，`args` 依次填进 `%s`（照 `Component.translatable`）。没有这个键时返回键。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {
         let _ = args;
@@ -323,7 +326,7 @@ pub trait LocalPlayer {
     }
     /// 四个盔甲格：0 脚、1 腿、2 胸、3 头（`getItemBySlot`）。默认是空的（假玩家用）。
     fn armor(&self) -> [Option<Stack>; 4] {
-        [None; 4]
+        [const { None }; 4]
     }
     /// 正举着望远镜（`isScoping`）。
     fn is_scoping(&self) -> bool {
@@ -361,13 +364,22 @@ pub trait ClientLevel {
     fn map_data(&self, id: u32) -> Option<&dyn MapData>;
 }
 
-/// 服务端发来的一张地图物品的图（照 `MapItemSavedData` 客户端那份）。只交给 [`GuiGraphics::map`] 画。
-pub trait MapData {
+/// 服务端发来的一张地图物品的图（照 `MapItemSavedData` 客户端那份）。交给 [`GuiGraphics::map`]、
+/// [`GuiGraphics::framed_map`] 画。
+pub trait MapData: Send + Sync {
     /// 128×128，一个字节一个像素。
     fn pixels(&self) -> &[u8];
     /// 改过几次。
     fn version(&self) -> u32;
+    /// 一个像素是 2 的几次方格，0～4。
+    fn scale(&self) -> u8;
+    /// 锁住了，不再画。
+    fn locked(&self) -> bool;
     fn decorations(&self) -> Vec<MapDecoration>;
+    /// 第几个标记的名字（起过名的旗帜）。
+    fn decoration_name(&self, _index: usize) -> Option<String> {
+        None
+    }
 }
 
 /// 地图上的一个标记（照 `MapDecoration`）。

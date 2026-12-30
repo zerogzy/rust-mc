@@ -79,7 +79,7 @@ pub(crate) fn st(name: &str, n: u8) -> Slot {
 pub(crate) fn filled(name: &str, items: &[(usize, Slot)]) -> BlockEntity {
     let id = world::id_of(name).unwrap_or_else(|| panic!("应有方块 {name}"));
     let mut b = BlockEntity { items: vec![None; slot_count(id)], ..Default::default() };
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         b.items[i] = s;
     }
     b
@@ -442,7 +442,7 @@ fn 创造模式清空() {
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     let empty = |i: &Inventory| i.items.iter().chain(&i.armor).chain([&i.offhand, &i.carried]).chain(&i.extra.slots).all(Option::is_none);
     person(&mut server, "Alice", |g| {
-        g.inv.items = [st("stone", 64); 36];
+        g.inv.items = std::array::from_fn::<_, 36, _>(|_| st("stone", 64));
         g.inv.armor[3] = st("carved_pumpkin", 1);
         g.inv.offhand = st("torch", 1);
         g.inv.extra.slots[BACK] = st("elytra", 1);
@@ -466,8 +466,8 @@ fn 创造模式的鼠标() {
     let mut server = start(&dir);
     let mut alice = Guest::enter(&mut server, "Alice", ALICE);
     for want in [st("diamond", 64), None] {
-        alice.ui(UiAct::CreativeCarried(want));
-        alice.wait(&mut server, "服务端的鼠标上", |s, _| person(s, "Alice", |g| g.inv.carried) == want);
+        alice.ui(UiAct::CreativeCarried(want.clone()));
+        alice.wait(&mut server, "服务端的鼠标上", |s, _| person(s, "Alice", |g| g.inv.carried.clone()) == want);
         alice.wait(&mut server, "甲的鼠标上", |_, g| g.c.replica.inventory.inv.carried == want);
     }
 }
@@ -480,12 +480,12 @@ fn back_after(props: &str, take: impl Fn(&mut Game, Stack) -> Action) {
     let gem = st("diamond", 3).expect("应有钻石");
     for i in 0..20 {
         let first = person(&mut server, "Alice", |g| {
-            (g.inv.items, g.inv.carried) = ([None; 36], None);
-            take(g, gem)
+            (g.inv.items, g.inv.carried) = ([const { None }; 36], None);
+            take(g, gem.clone())
         });
         alice.act([first, Action::Ui(UiAct::PutBack)]);
         alice.fence(&mut server);
-        let (items, carried) = person(&mut server, "Alice", |g| (g.inv.items, g.inv.carried));
+        let (items, carried) = person(&mut server, "Alice", |g| (g.inv.items.clone(), g.inv.carried.clone()));
         assert_eq!(carried, None, "第 {i} 次：鼠标上空了");
         assert_eq!(items.iter().flatten().collect::<Vec<_>>(), [&gem], "第 {i} 次：东西在物品栏里");
         alice.wait(&mut server, "甲那边也是", |_, g| {
@@ -529,7 +529,7 @@ fn 只动自己身上的() {
         g.inv.items[0] = st("projector", 1);
     });
     let settings = Settings { rot: 6, mode: 9, pos: Some([1, 2, 3]), mirror: true, ..Default::default() };
-    let worn = |i: &Inventory| (i.items, i.armor, i.extra.slots.clone(), i.extra.hidden.clone());
+    let worn = |i: &Inventory| (i.items.clone(), i.armor.clone(), i.extra.slots.clone(), i.extra.hidden.clone());
     for a in [UiAct::Projector { off: false, settings }, UiAct::Hidden(BACK)] {
         let before = person(&mut server, "Alice", |g| g.inv.clone());
         let want = worn(&single(&before, a.clone()));
@@ -672,7 +672,7 @@ fn 经过旁观换成生存() {
         g.player.set_mode(GameMode::Survival);
         g.inv.craft[0] = st("oak_log", 1);
         g.menu.calc(&g.inv);
-        (g.menu.creative, g.menu.result.map(|s| s.name()))
+        (g.menu.creative, g.menu.result.clone().map(|s| s.name()))
     });
     assert_eq!(made, (false, Some("oak_planks")));
 }
@@ -767,7 +767,7 @@ fn 对着不相干的方块() {
     place(&mut server, AT, "furnace", filled("furnace", &[(0, st("raw_iron", 5)), (2, st("iron_ingot", 3))]));
     alice.open_box(&mut server, Menu::Furnace(AT));
     alice.fence(&mut server);
-    let look = |s: &mut DedicatedServer| (entity(s, AT), s.block(AT.x, AT.y, AT.z), person(s, "Alice", |g| (g.inv.items, g.inv.carried)));
+    let look = |s: &mut DedicatedServer| (entity(s, AT), s.block(AT.x, AT.y, AT.z), person(s, "Alice", |g| (g.inv.items.clone(), g.inv.carried.clone())));
     let was = look(&mut server);
     for d in every(AT) {
         assert_eq!(person(&mut server, "Alice", |g| g.menu.menu), Some(Menu::Furnace(AT)), "前提：熔炉还开着，轮到 {d:?}");
@@ -813,8 +813,80 @@ fn 生存模式冒充创造() {
     alice.forge(UiAct::CreativeCarried(st("diamond", 64)));
     alice.forge(UiAct::CreativeClear);
     alice.fence(&mut server);
-    assert_eq!(person(&mut server, "Alice", |g| (g.inv.carried, g.inv.items[3])), (None, st("bread", 2)));
+    assert_eq!(person(&mut server, "Alice", |g| (g.inv.carried.clone(), g.inv.items[3].clone())), (None, st("bread", 2)));
     assert_eq!(alice.c.replica.inventory.inv.carried, None);
+}
+
+/// 界面画 5 帧，返回这中间要发的名字；发出去，等服务端办完。
+fn names(alice: &mut Guest, server: &mut DedicatedServer, sc: &mut crate::gui::screen::Screen, gui: &mut crate::gui::Gui) -> Vec<String> {
+    let mut sent = Vec::new();
+    for _ in 0..5 {
+        sc.update(gui, &mut ::game::menu::Port::new(&mut alice.c.game, &mut alice.w));
+        let mut cv = crate::gui::canvas::Canvas::new(1.0, gui.atlas.white);
+        sc.draw(gui, &mut cv, &alice.c.game, &mut |_, _, _, _, _| {});
+        let out = alice.c.game.hands_on.outbox.as_ref().expect("前提：连着别的服务器");
+        sent.extend(out.iter().filter_map(|a| if let Action::RenameItem { name } = a { Some(name.clone()) } else { None }));
+        alice.act([]);
+    }
+    alice.fence(server);
+    sent
+}
+
+/// 连着别的服务器给东西起名：名字变了才发一次，改回去也发（`AnvilScreen.onNameChanged`、`CrateScreen` 的名字框）。
+#[test]
+fn 起名只在变了时发() {
+    use crate::gui::screen::Screen;
+    let dir = TempDir::thick("gamemode=survival");
+    let mut server = start(&dir);
+    let mut alice = Guest::enter(&mut server, "Alice", ALICE);
+    let mut gui = crate::gui::Gui::new(None, None, "zh_cn");
+    gui.size = (640.0, 360.0);
+    let screen = |alice: &Guest| {
+        let m = &alice.c.replica.inventory.menu;
+        Screen::try_block(m.menu.unwrap(), m.state, &alice.c.game.lv, (640.0, 360.0), &Default::default()).expect("有这个界面")
+    };
+
+    let out = server.execute_console(&format!("setblock {} {} {} anvil", AT.x, AT.y, AT.z));
+    assert_eq!(server.block(AT.x, AT.y, AT.z).map(|id| reg().block(id).name), Some("anvil"), "前提：{out:?}");
+    person(&mut server, "Alice", |g| g.inv.items[0] = st("iron_pickaxe", 1));
+    alice.open_box(&mut server, Menu::Anvil(AT));
+    let menu = &alice.c.replica.inventory.menu;
+    let (container_id, slots) = (menu.id, menu.slots.clone());
+    for r in [SlotRef::Inv(0), SlotRef::Craft(0)] {
+        let slot_num = slots.iter().position(|&s| s == r).expect("有这一格") as i16;
+        alice.act([Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::Pickup }]);
+    }
+    alice.wait(&mut server, "镐子放进去了", |_, g| g.c.replica.inventory.inv.craft[0].is_some());
+    alice.act([]);
+    let mut sc = screen(&alice);
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""], "刚放进去：没起名");
+    let plain = sc.field().expect("名字框能打字").text();
+    sc.field().unwrap().insert("甲");
+    let typed = sc.field().unwrap().text();
+    assert_ne!(typed, plain, "前提：打进去了");
+    let there = |server: &mut DedicatedServer| person(server, "Alice", |g| g.menu.name.clone());
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [typed.as_str()], "打了一个字");
+    assert_eq!(there(&mut server), typed);
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""; 0], "没再动");
+    sc.field().unwrap().key(winit::keyboard::KeyCode::Backspace, None, false, false, &mut || None);
+    assert_eq!(sc.field().unwrap().text(), plain, "前提：删掉了");
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""], "改回原来的名字");
+    assert_eq!(there(&mut server), "");
+    alice.act([Action::ContainerClose { container_id }]);
+
+    place(&mut server, NEXT, "crate", filled("crate", &[]));
+    alice.open_box(&mut server, Menu::Device(NEXT));
+    alice.act([]);
+    let mut sc = screen(&alice);
+    // 名字框跟着底图一起画出来
+    gui.stub_tex("ie/gui/crate", 256, 256);
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [""; 0], "木箱：没动不发");
+    let (x, y) = (sc.left + 10.0, sc.top + 10.0);
+    sc.mouse_down(&mut gui, &mut ::game::menu::Port::new(&mut alice.c.game, &mut alice.w), x, y, 0, false);
+    sc.field().expect("名字框能打字").insert("乙");
+    let typed = sc.field().unwrap().text();
+    assert_eq!(names(&mut alice, &mut server, &mut sc, &mut gui), [typed.as_str()], "木箱：打了一个字");
+    assert_eq!(entity(&server, NEXT).title.as_str(), typed);
 }
 
 // ---------------------------------------------------------------- 写坏的消息

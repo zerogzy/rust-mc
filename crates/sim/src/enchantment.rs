@@ -3,6 +3,8 @@
 //! 照原版 26.3 `world/item/enchantment/{Enchantment,EnchantmentHelper}`。内容从官方 jar、模组 jar、数据包的 `enchantment/` 读；
 //! 官方 jar 里的要有模组打开（`Registrar::vanilla_enchantments`）才算登记。
 
+pub use crate::commands::loot::disk::{Disk, Sparks};
+pub use crate::commands::loot::effect::{Act, Being, Effects, Modifier, Scene, Target, Value, When};
 use crate::commands::nbt::{Compound, Tag};
 use crate::commands::snbt;
 use crate::components;
@@ -67,8 +69,27 @@ pub struct Enchantment {
     pub exclusive: Vec<String>,
     /// 在哪些格子上起作用（`EquipmentSlotGroup` 的名字）。
     pub slots: Vec<String>,
-    /// 效果组件，还没有解释。
+    /// 效果组件原来的写法，同步给客户端用。
     pub effects: Compound,
+    /// 解释好的效果。只有服务端有；客户端收到的是空的。
+    pub works: Works,
+}
+
+/// 解释好的效果；比较附魔时不看它，看 [`Enchantment::effects`] 就够了。
+#[derive(Clone, Debug, Default)]
+pub struct Works(pub Arc<Effects>);
+
+impl PartialEq for Works {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::ops::Deref for Works {
+    type Target = Effects;
+    fn deref(&self) -> &Effects {
+        &self.0
+    }
 }
 
 /// `EquipmentSlotGroup`
@@ -123,6 +144,7 @@ impl Enchantment {
             exclusive: c.get("exclusive_set").map(others).transpose()?.unwrap_or_default(),
             slots,
             effects,
+            works: Works::default(),
         })
     }
 
@@ -258,20 +280,13 @@ pub fn read(s: &Stack, component: &str) -> Vec<(String, i32)> {
     c.iter().map(|(k, v)| (k.clone(), v.as_i64() as i32)).collect()
 }
 
-/// `TooltipDisplay.shows`
-fn shown(s: &Stack, component: &str) -> bool {
-    let Some(Tag::Compound(c)) = components::get(s, "minecraft:tooltip_display") else { return true };
-    let hidden = matches!(c.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| crate::commands::full_id(k) == component));
-    !hidden && c.get("hide_tooltip").is_none_or(|t| t.as_i64() == 0)
-}
-
 /// 提示框里的附魔，一行一种，写在说明（lore）前面（`ItemEnchantments.addToTooltip`）。`all` 里没有的不写。
 /// 不在 `tooltip_order` 里的，原版的先后看哈希表，这里按 id。
 pub fn tooltip(s: &Stack, all: &Enchantments) -> Vec<Text> {
     let mut out = Vec::new();
     for component in [STORED_ENCHANTMENTS, ENCHANTMENTS] {
         let have = read(s, component);
-        if have.is_empty() || !shown(s, component) {
+        if have.is_empty() || !components::shown(s, component) {
             continue;
         }
         let ordered = all.tagged(TOOLTIP_ORDER).filter_map(|e| have.iter().find(|h| h.0 == e.id).map(|h| (e, h.1)));
@@ -293,7 +308,7 @@ fn root_style(t: &Tag) -> Style {
 pub fn create_book(id: &str, level: i32) -> Option<Stack> {
     let book = Stack::named(ENCHANTED_BOOK, 1)?;
     let stored = Tag::Compound(Compound::from([(id.to_string(), Tag::Int(level.min(255)))]));
-    Some(Stack { comps: components::patch_id(BTreeMap::from([(STORED_ENCHANTMENTS.to_string(), Some(stored))])), ..book })
+    Some(Stack { comps: components::Comps::new(BTreeMap::from([(STORED_ENCHANTMENTS.to_string(), Some(stored))])), ..book })
 }
 
 /// `EnchantmentHelper.getAvailableEnchantmentResults`
@@ -363,6 +378,7 @@ mod tests {
             exclusive: exclusive.iter().map(|s| s.to_string()).collect(),
             slots: vec!["mainhand".into()],
             effects: Compound::from([("minecraft:damage".to_string(), Tag::List(vec![Tag::Double(0.5)]))]),
+            works: Works::default(),
         }
     }
 

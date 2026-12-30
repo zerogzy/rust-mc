@@ -118,6 +118,9 @@ struct Step {
     by_biome: HashMap<BiomeKey, Vec<usize>>,
 }
 
+/// 一个阶段里放结构的那一段：(阶段, 装饰种子, 随机数, 世界)，见 [`Decorator::decorate_with`]。
+pub type PlaceStructures<'a> = dyn FnMut(usize, i64, &mut WorldgenRandom, &mut dyn WorldGenLevel) + 'a;
+
 /// 整套装饰：照群系的地物清单给一个区块放上全部地表的地物。可以多线程共用。
 pub struct Decorator {
     data: Arc<FeatureData>,
@@ -154,6 +157,12 @@ impl Decorator {
 
     /// 装饰一个区块。`level` 要以这个区块为中心；`biomes` 是它和周围一圈区块里有的群系，不在群系源里的不算。
     pub fn decorate(&self, level: &mut dyn WorldGenLevel, cx: i32, cz: i32, biomes: impl IntoIterator<Item = BiomeKey>) {
+        self.decorate_with(level, cx, cz, biomes, &mut |_, _, _, _| {});
+    }
+
+    /// 同 [`Self::decorate`]，每个阶段先叫一次 `structures(阶段, 装饰种子, 随机数, 世界)` 放结构、再放地物，照原版的先后
+    /// （openspec 变更 vanilla-extra-villages，design.md D2）。11 个阶段都叫，没有地物的也叫。
+    pub fn decorate_with(&self, level: &mut dyn WorldGenLevel, cx: i32, cz: i32, biomes: impl IntoIterator<Item = BiomeKey>, structures: &mut PlaceStructures<'_>) {
         let mut possible: Vec<BiomeKey> = Vec::new();
         for b in biomes {
             if possible.last() != Some(&b) && !possible.contains(&b) {
@@ -163,15 +172,17 @@ impl Decorator {
         let origin = BlockPos::new(cx * 16, level.min_y(), cz * 16);
         let mut random = WorldgenRandom::new(0);
         let seed = random.set_decoration_seed(level.seed(), origin.x, origin.z);
-        for (step, s) in self.steps.iter().enumerate() {
+        for step in 0..self.steps.len().max(structure::GENERATION_STEPS.len()) {
+            level.begin_step(step);
+            structures(step, seed, &mut random, &mut *level);
+            let Some(s) = self.steps.get(step) else { continue };
             let mut wanted: Vec<usize> = possible.iter().filter_map(|b| s.by_biome.get(b)).flatten().copied().collect();
             wanted.sort_unstable();
             wanted.dedup();
-            level.begin_step(step);
             for index in wanted {
                 if let Some(feature) = &s.features[index] {
                     random.set_feature_seed(seed, index as i32, step as i32);
-                    feature.place_with_biome_check(&self.data, level, &mut random, origin);
+                    feature.place_with_biome_check(&self.data, &mut *level, &mut random, origin);
                 }
             }
         }

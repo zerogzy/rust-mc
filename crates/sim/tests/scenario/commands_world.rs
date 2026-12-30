@@ -413,6 +413,18 @@ fn text_components() {
     assert_eq!(lines, [r#"ab5"z"Player"#]);
 }
 
+/// `interpret` 走 `Codec.BOOL`（`NbtContents`）：不等于 0 就是真，取到的当文字组件用，不带引号
+#[test]
+fn interpret_takes_any_nonzero_number() {
+    let mut g = CommandGame::new();
+    g.ok(r#"data merge storage x:y {n:"z"}"#);
+    for on in ["0", "1", "2", "0.5d"] {
+        g.ok(&format!(r#"tellraw @s {{nbt:"n",storage:"x:y",interpret:{on}}}"#));
+    }
+    let lines: Vec<&str> = g.host.chat.iter().map(|l| l.0.as_str()).collect();
+    assert_eq!(lines, [r#""z""#, "z", "z", "z"]);
+}
+
 /// 能力 commands-core / 需求「输出的命令」/ 场景「say」
 #[test]
 fn say() {

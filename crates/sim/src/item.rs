@@ -1,5 +1,7 @@
 //! 一叠物品，以及往一排格子里放 / 取的通用规则（箱子、漏斗、物品栏共用）。
 
+use crate::components::Comps;
+use crate::tech::ItemData;
 use std::sync::RwLock;
 use world::BlockId;
 use world::blocks::reg;
@@ -12,18 +14,55 @@ pub struct Stack {
     /// 已经用掉的耐久。
     pub damage: u16,
     /// 看是什么东西：潜影盒 = 里面装的（Level::packs 的编号），已填地图 = 哪张地图（Level::maps 的编号），
-    /// 烟花 = 配方（firework 的编号）。0 = 没有。
+    /// 烟花 = 配方（用 [`Stack::firework`]），科技物品 = 带的数据（用 [`Stack::tech`]）。0 = 没有。
     pub tag: u32,
-    /// 铁砧起的名字（title_text 的编号，0 = 没起名）。
-    pub title: u32,
-    /// 和默认不一样的组件（`components::patch` 的编号，0 = 没有；openspec 变更 commands-items design.md D1）。
-    pub comps: u32,
+    /// 铁砧起的名字。
+    pub title: Name,
+    /// 和默认不一样的组件（openspec 变更 commands-items design.md D1）。
+    pub comps: Comps,
+}
+
+/// 铁砧起的名字；默认是没起名。
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Name(u32);
+
+impl Name {
+    /// 空的就是没起名。
+    pub fn new(s: &str) -> Self {
+        Self(title_id(s))
+    }
+
+    pub fn as_str(&self) -> &str {
+        title_text(self.0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+
+    /// 兼容桥把名字当一个数交给 Java 用，别处不用。
+    #[doc(hidden)]
+    pub fn number(&self) -> u32 {
+        self.0
+    }
+
+    /// [`Self::number`] 反过来。
+    #[doc(hidden)]
+    pub fn of_number(n: u32) -> Self {
+        Self(n)
+    }
+}
+
+impl std::fmt::Debug for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_str().fmt(f)
+    }
 }
 
 static TITLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
 
 /// 名字 → 编号；空的是 0。同一个名字只存一份。
-pub fn title_id(s: &str) -> u32 {
+fn title_id(s: &str) -> u32 {
     if s.is_empty() {
         return 0;
     }
@@ -40,7 +79,7 @@ pub fn is_title_registered(s: &str) -> bool {
     TITLES.read().unwrap().iter().any(|x| *x == s)
 }
 
-pub fn title_text(id: u32) -> &'static str {
+fn title_text(id: u32) -> &'static str {
     (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
 }
 
@@ -63,11 +102,31 @@ pub struct Firework {
     pub bursts: Vec<Burst>,
 }
 
+/// 共用的一份烟花配方；默认是最普通的（一份火药、没有星）。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct FireworkRef(u32);
+
+impl FireworkRef {
+    pub fn new(f: &Firework) -> Self {
+        Self(firework_id(f))
+    }
+
+    pub fn get(&self) -> &Firework {
+        firework(self.0)
+    }
+}
+
+impl std::fmt::Debug for FireworkRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
+}
+
 static FIREWORKS: RwLock<Vec<&'static Firework>> = RwLock::new(Vec::new());
 static PLAIN_ROCKET: Firework = Firework { flight: 1, bursts: Vec::new() };
 
 /// 配方 → 编号；一样的只存一份，最普通的（一份火药、没有星）是 0。
-pub fn firework_id(f: &Firework) -> u32 {
+fn firework_id(f: &Firework) -> u32 {
     if *f == PLAIN_ROCKET {
         return 0;
     }
@@ -84,7 +143,7 @@ pub fn is_firework_registered(f: &Firework) -> bool {
     FIREWORKS.read().unwrap().iter().any(|x| *x == f)
 }
 
-pub fn firework(id: u32) -> &'static Firework {
+fn firework(id: u32) -> &'static Firework {
     (id as usize).checked_sub(1).and_then(|i| FIREWORKS.read().unwrap().get(i).copied()).unwrap_or(&PLAIN_ROCKET)
 }
 
@@ -141,7 +200,37 @@ pub fn name(id: BlockId) -> &'static str {
 
 impl Stack {
     pub fn new(id: BlockId, count: u8) -> Self {
-        Self { id, count, damage: 0, tag: 0, title: 0, comps: 0 }
+        Self { id, count, damage: 0, tag: 0, title: Name::default(), comps: Comps::default() }
+    }
+
+    /// 烟花、烟火之星的配方；没写的是最普通的。别的物品不要问，它们的 `tag` 是别的意思。
+    pub fn firework(&self) -> &Firework {
+        firework(self.tag)
+    }
+
+    /// 同 [`Self::firework`]，要留着的（飞着的火箭、效果）用这个。
+    pub fn firework_ref(&self) -> FireworkRef {
+        FireworkRef(self.tag)
+    }
+
+    /// 换一份配方，别的不变。
+    pub fn with_firework(self, f: &Firework) -> Self {
+        Self { tag: firework_id(f), ..self }
+    }
+
+    /// 科技物品带的数据。别的物品不要问，它们的 `tag` 是别的意思，问了会拿到不相干的数据。
+    pub fn tech(&self) -> Option<&ItemData> {
+        crate::tech::item_data(self.tag)
+    }
+
+    /// 换一份科技数据，别的不变。
+    pub fn with_tech(self, d: ItemData) -> Self {
+        Self { tag: crate::tech::data_tag(&d), ..self }
+    }
+
+    /// 去掉科技数据，别的不变。
+    pub fn without_tech(self) -> Self {
+        Self { tag: 0, ..self }
     }
 
     /// 按物品名字造一叠；没有这个物品返回 None。
@@ -150,8 +239,8 @@ impl Stack {
     }
 
     /// 同一种东西，换个数量；0 个就是空格子。
-    pub fn with(self, count: u8) -> Slot {
-        (count > 0).then_some(Self { count, ..self })
+    pub fn with(&self, count: u8) -> Slot {
+        (count > 0).then(|| Self { count, ..self.clone() })
     }
 
     /// 能不能叠在一起。
@@ -164,12 +253,12 @@ impl Stack {
     }
 
     pub fn max(&self) -> u8 {
-        crate::components::max_stack(self.comps).unwrap_or_else(|| max_stack(self.id))
+        crate::components::max_stack(&self.comps).unwrap_or_else(|| max_stack(self.id))
     }
 
     /// 耐久，0 = 用不坏。
     pub fn durability(&self) -> u16 {
-        crate::components::durability(self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
+        crate::components::durability(&self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
     }
 
     /// 掉过耐久（`ItemStack.isDamaged`）：没有耐久的物品不算，有的模组拿 `damage` 记别的东西（酒的等级）。
@@ -216,7 +305,7 @@ pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
     for empty in [false, true] {
         for d in slots.iter_mut() {
             if s.count > 0 && d.is_none() == empty {
-                s.count = put(d, s);
+                s.count = put(d, s.clone());
             }
         }
     }
@@ -225,7 +314,7 @@ pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
 
 /// 从一格拿走最多 n 个。
 pub fn take(slot: &mut Slot, n: u8) -> Slot {
-    let s = (*slot)?;
+    let s = slot.clone()?;
     let k = n.min(s.count);
     *slot = s.with(s.count - k);
     s.with(k)
@@ -237,6 +326,45 @@ pub fn own_weapon(name: &str) -> Option<(f32, f32)> {
         return None;
     }
     reg().item(name).and_then(|id| reg().item_of(id)).and_then(|i| i.weapon)
+}
+
+/// 打中一个活的掉几点耐久（`Weapon.itemDamagePerAttack`）。没有 `weapon` 组件的不掉。
+pub fn damage_per_attack(s: &Stack) -> u16 {
+    component_wear(s, "minecraft:weapon", "item_damage_per_attack", |i| match i.name {
+        // 沉浸工程的 `IETools`
+        "sword_steel" => 1,
+        "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => 2,
+        _ => i.damage_per_attack,
+    })
+}
+
+/// 挖掉方块 `id` 掉几点耐久（`Item.mineBlock`、`Tool.damagePerBlock`）。没有 `tool` 组件的（弓、盔甲、鞘翅……）不掉。
+pub fn damage_per_block(s: &Stack, id: BlockId) -> u16 {
+    let block = reg().block(id);
+    match s.name() {
+        // `WirecutterItem.mineBlock`：什么方块都是 1
+        "wirecutter" => return 1,
+        // `ShearsItem.mineBlock`：不看硬度，只有 `BlockTags.FIRE` 不算
+        "shears" if matches!(block.name, "fire" | "soul_fire") => return 0,
+        "shears" => {}
+        _ if block.hardness == 0.0 => return 0,
+        _ => {}
+    }
+    component_wear(s, "minecraft:tool", "damage_per_block", |i| match i.name {
+        "sword_steel" => 2,
+        "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => 1,
+        _ => i.damage_per_block,
+    })
+}
+
+/// 有这个组件就照它，没写数的是 1；补丁里去掉了的是 0。原版物品的默认组件是导出的，别的物品照 `own`。
+fn component_wear(s: &Stack, component: &str, field: &str, own: fn(&world::blocks::Item) -> u8) -> u16 {
+    let patched = crate::components::patch(&s.comps).get(component);
+    match crate::components::get(s, component) {
+        Some(v) => v.as_compound().and_then(|c| c.get(field)).map_or(1, |n| n.as_i64().clamp(0, u16::MAX as i64) as u16),
+        None if patched.is_some() => 0,
+        None => reg().item_of(s.id).map_or(0, |i| own(i) as u16),
+    }
 }
 
 /// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
@@ -305,4 +433,54 @@ pub fn origin(id: BlockId) -> &'static str {
 /// 物品带的标签（rules 里的物品标签）。
 pub fn item_tags(id: BlockId) -> Vec<&'static str> {
     crate::rules::rules().tags().filter(|(_, v)| v.contains(&id)).map(|(k, _)| k).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版和引擎自己的物品里，有耐久的各掉几点（打一下，挖一块）：`ToolMaterial.applyToolProperties`、
+    /// `applySwordProperties`、`ShearsItem.createToolProperties`，沉浸工程的 `IETools`、`WirecutterItem.mineBlock`。
+    #[test]
+    fn wear_by_item() {
+        let mut worn = 0;
+        for i in reg().items.iter().filter(|i| i.durability > 0 && !i.name.contains(':')) {
+            let s = Stack::new(i.id, 1);
+            let want = match i.name {
+                n if n.ends_with("_sword") || n == "sword_steel" => (1, 2),
+                n if ["_axe", "_pickaxe", "_shovel", "_hoe"].iter().any(|t| n.ends_with(t)) => (2, 1),
+                "axe_steel" | "pickaxe_steel" | "shovel_steel" | "hoe_steel" => (2, 1),
+                "shears" | "wirecutter" => (0, 1),
+                "trident" | "mace" => (1, 2),
+                // 打火石、鞘翅、弓、盔甲、锤子、锯片……：没有这两个组件
+                _ => (0, 0),
+            };
+            worn += (want != (0, 0)) as usize;
+            assert_eq!((damage_per_attack(&s), damage_per_block(&s, world::STONE)), want, "{}", i.name);
+        }
+        assert!(worn >= 35, "前提：工具都在，有 {worn} 件");
+    }
+
+    /// 挖硬度是 0 的（`Item.mineBlock`）只有剪刀、剪线钳掉；剪刀灭火不掉（`ShearsItem.mineBlock`）。
+    #[test]
+    fn wear_by_block() {
+        for (name, want) in [("iron_sword", [2, 0, 0]), ("iron_pickaxe", [1, 0, 0]), ("shears", [1, 1, 0]), ("wirecutter", [1, 1, 1])] {
+            let s = Stack::named(name, 1).unwrap();
+            assert_eq!(["stone", "short_grass", "fire"].map(|b| damage_per_block(&s, world::id_of(b).unwrap())), want, "{name}");
+        }
+    }
+
+    /// 命令写的 `weapon`、`tool` 组件盖过物品自己的。
+    #[test]
+    fn wear_by_component() {
+        let of = |name: &str, comps: &str| {
+            let s = Stack { comps: crate::components::load(comps), ..Stack::named(name, 1).unwrap() };
+            (damage_per_attack(&s), damage_per_block(&s, world::STONE))
+        };
+        assert_eq!(of("iron_sword", ""), (1, 2));
+        assert_eq!(of("iron_sword", r#"{"minecraft:weapon":{item_damage_per_attack:7},"minecraft:tool":{rules:[],damage_per_block:0}}"#), (7, 0));
+        assert_eq!(of("iron_pickaxe", r#"{"!minecraft:weapon":{},"!minecraft:tool":{}}"#), (0, 0));
+        // 没写数的是 1
+        assert_eq!(of("elytra", r#"{"minecraft:weapon":{},"minecraft:tool":{rules:[]}}"#), (1, 1));
+    }
 }

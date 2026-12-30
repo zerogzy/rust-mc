@@ -4,12 +4,15 @@
 use super::types;
 use super::{Mob, ai};
 use crate::attach::{AnyKey, AttachData, AttachKey, Attachments, SyncHolder, SyncPlayer};
-use crate::attribute::{Attrs, SavedAttrs};
+use crate::attribute::{Attribute, Attrs, SavedAttrs};
+use crate::enchantment_ground::Ground;
+use crate::enchantment_helper::Held;
 use crate::vitals::Cause;
 use glam::DVec3;
 use serde_json::{Map, Value};
 use std::any::Any;
 use std::sync::Arc;
+use world::Identifier;
 
 /// 存在生物身上的字段（类型擦掉了）。
 #[doc(hidden)]
@@ -121,17 +124,34 @@ pub struct Ext {
     pub(super) gear: super::monster::Gear,
     /// 死了每格掉出来的机会（`DropChances`）。
     pub(super) drop_chances: super::monster::DropChances,
+    /// 原版的 `Brain`（vanilla-extra-villagers design.md D6）；第一次想的时候建，把 `packed_mind` 里的记忆放回去。
+    pub(super) mind: Option<Box<super::brain_ai::Brain>>,
+    /// 还没建 `mind` 时，存档里它的记忆。
+    pub(super) packed_mind: Option<Value>,
     // ----下面的不进存档，进世界时清空 ----
+    /// 附魔给的属性是照这身装备算的，挂上了哪些。
+    pub(super) geared: super::monster::Gear,
+    pub(super) geared_by: Option<Arc<crate::enchantment::Enchantments>>,
+    pub(super) from_gear: Vec<(Attribute, Identifier)>,
+    /// 那身装备上起作用的附魔，和它们踩方块的那些。
+    pub(super) held: Vec<Held>,
+    pub(super) ground: Ground,
+    /// 有 `Brain` 的寻路的状态（`PathNavigation`）。
+    pub(super) nav: Option<Box<super::brain_ai::nav::Nav>>,
     /// Goal 的运行状态；第一次想的时候照实体类登记的建（原版构造时 `registerGoals`）。
     pub(super) brain: Option<Box<ai::Brain>>,
     /// 进世界以后过了几刻（`Entity.tickCount`）。
-    pub(super) tick_count: u32,
+    pub(crate) tick_count: u32,
     /// 多久没有玩家靠近、没挨打（`noActionTime`）。
     pub(super) no_action: u32,
     /// 最近被谁打的、那是第几刻（`lastHurtByMob`、`lastHurtByMobTimestamp`）。
     pub(super) last_hurt_by: Option<(ai::EntityRef, u32)>,
     /// 最近一次受伤的原因和第几刻（`lastDamageSource`、`lastDamageStamp`）。
     pub(super) last_damage: Option<(Cause, u32)>,
+    /// 那一次是谁打的（`DamageSource.getEntity`）；环境伤害是 None。
+    pub(super) last_damage_by: Option<ai::EntityRef>,
+    /// 在打的玩家走了：跑着的 Goal 自己也记着他，下次想之前先都停下。
+    pub(super) foe_left: bool,
     /// 手里的东西用了几刻（`getTicksUsingItem`）。
     pub(super) using: u32,
     /// 这一刻往哪挪：左右、前后（`MoveControl.strafe`）。
@@ -146,27 +166,44 @@ pub struct Ext {
     pub(super) seen: Vec<(String, Vec<u8>)>,
 }
 
-/// Goal 的运行状态不复制：副本第一次想的时候重新建。
+/// Goal 和 `Brain` 的运行状态不复制：副本第一次想的时候重新建，`Brain` 能存的记忆带过去。
 impl Clone for Ext {
     fn clone(&self) -> Self {
         Self {
             fields: self.fields.as_ref().map(|f| (**f).clone_box()),
             attachments: self.attachments.clone(),
             attrs: self.attrs.clone(),
-            gear: self.gear,
+            gear: self.gear.clone(),
             drop_chances: self.drop_chances,
+            geared: self.geared,
+            geared_by: self.geared_by.clone(),
+            from_gear: self.from_gear.clone(),
+            held: self.held.clone(),
+            ground: self.ground.clone(),
             using: self.using,
             strafe: self.strafe,
             travel: self.travel,
             avoid_sun: self.avoid_sun,
             brain: None,
+            mind: None,
+            packed_mind: self.packed_mind(),
+            nav: None,
             tick_count: self.tick_count,
             no_action: self.no_action,
             last_hurt_by: self.last_hurt_by,
             last_damage: self.last_damage,
+            last_damage_by: self.last_damage_by,
+            foe_left: false,
             look: self.look,
             seen: self.seen.clone(),
         }
+    }
+}
+
+impl Ext {
+    /// `Brain` 里能存的记忆。
+    fn packed_mind(&self) -> Option<Value> {
+        self.mind.as_ref().map_or_else(|| self.packed_mind.clone(), |b| b.pack())
     }
 }
 
@@ -193,6 +230,8 @@ pub struct SavedExt {
     pub modifiers: Vec<SavedModifier>,
     /// 改过的属性基础值。
     pub bases: Vec<(String, f64)>,
+    /// `Brain` 的记忆（原版的 `Brain`）：`{"memories": {…}}`。
+    pub brain: Option<Value>,
 }
 
 impl Mob {
@@ -214,6 +253,17 @@ impl Mob {
         self.set(super::flag::AGGRESSIVE | super::flag::USING_ITEM, false);
         let e = self.ext_mut();
         (e.brain, e.tick_count, e.no_action, e.last_hurt_by, e.last_damage, e.look) = (None, 0, 0, None, None, None);
+        (e.last_damage_by, e.nav) = (None, None);
+        if let Some(b) = e.mind.take() {
+            e.packed_mind = b.pack();
+        }
+    }
+
+    /// 还没进世界的一只，这个种类自己的数据已经是初值（`EntityType.create`）；给 [`crate::hooks::Cmd::AddMob`] 用。
+    pub fn create(kind: super::Kind) -> Self {
+        let mut m = Self { kind, ..Self::default() };
+        m.init_fields();
+        m
     }
 
     fn init_fields(&mut self) {
@@ -232,7 +282,8 @@ impl Mob {
         let e = self.ext_mut();
         e.no_action = 0;
         e.last_damage = Some((cause, e.tick_count));
-        if let Some(by) = ai::EntityRef::from_id(by) {
+        e.last_damage_by = ai::EntityRef::from_id(by);
+        if let Some(by) = e.last_damage_by {
             e.last_hurt_by = Some((by, e.tick_count));
         }
     }
@@ -325,8 +376,13 @@ impl Mob {
         key.read_sync(&seen.iter().find(|s| s.0 == id)?.1)
     }
 
-    /// 改附件，没有时先存下默认值（`getData` 返回的那份在 Java 里就能改）。
+    /// 改附件，没有时先存下默认值（`getData` 返回的那份在 Java 里就能改）；副本上从服务端发来的那份改起，和 [`Self::get_data`] 读到的一样。
     pub fn data_of<T: AttachData>(&mut self, key: AttachKey<T>) -> &mut T {
+        if !self.has_data(key)
+            && let Some(v) = self.seen_data(key)
+        {
+            self.set_data(key, v);
+        }
         self.ext_mut().attachments.get_data(key)
     }
 
@@ -375,6 +431,7 @@ impl Mob {
             mod_data: (!data.is_empty()).then_some(data),
             modifiers,
             bases,
+            brain: e.packed_mind(),
         }
     }
 
@@ -389,6 +446,9 @@ impl Mob {
         }
         if let Some(data) = &s.mod_data {
             self.load_fields(data);
+        }
+        if s.brain.is_some() {
+            self.ext_mut().packed_mind = s.brain.clone();
         }
         // 不走 add_modifier：血量是存档里的，不在这里压
         let attrs = Attrs::load(&SavedAttrs { bases: s.bases.clone(), modifiers: s.modifiers.clone() });

@@ -81,7 +81,7 @@ impl App {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.drops.list.clear();
         let mut errors = 0;
@@ -255,7 +255,7 @@ impl App {
                 }
                 Do::Eat { slot, .. } => {
                     c.game.inv.selected = slot;
-                    p.before = (c.game.player.vitals.food, c.game.inv.items[slot].map_or(0, |s| s.count));
+                    p.before = (c.game.player.vitals.food, c.game.inv.items[slot].clone().map_or(0, |s| s.count));
                     c.act(Act::Use, true);
                 }
                 Do::FireResistance { .. } | Do::FireOut => {}
@@ -273,12 +273,12 @@ impl App {
             }
             Do::Eat { slot, food } => {
                 let (food_before, count) = p.before;
-                let eaten = c.game.inv.items[slot].map_or(0, |s| s.count) != count;
+                let eaten = c.game.inv.items[slot].clone().map_or(0, |s| s.count) != count;
                 if !eaten && t <= since + EAT_LIMIT {
                     return;
                 }
                 c.act(Act::Use, false);
-                let (got, left) = (c.game.player.vitals.food - food_before, c.game.inv.items[slot].map_or(0, |s| s.count));
+                let (got, left) = (c.game.player.vitals.food - food_before, c.game.inv.items[slot].clone().map_or(0, |s| s.count));
                 (!eaten || got != food || left + 1 != count).then(|| format!("吃第 {slot} 格应涨饥饿值 {food}、少 1 个，涨了 {got}、从 {count} 个到 {left} 个"))
             }
             Do::FireResistance { after, left } => {
@@ -303,7 +303,7 @@ impl App {
             }
             Do::Use { slot, at, prop, value, worn, .. } => {
                 let id = self.bridge_block(at);
-                let got = self.camera.game.inv.items[slot].map_or(0, |s| s.damage);
+                let got = self.camera.game.inv.items[slot].clone().map_or(0, |s| s.damage);
                 (!r.is(id, prop, value) || got != worn).then(|| format!("右键 {at} 后应是 {prop}={value}、工具磨损 {worn}，是 {}、磨损 {got}", r.full_id(id)))
             }
         };

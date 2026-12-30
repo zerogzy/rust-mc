@@ -37,7 +37,7 @@ const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 /// 每 300 刻：玩家放回原地，背包补满，面前摆一排方块，放两只动物。
 fn reset(c: &mut Controller, w: &mut Flat, t: u32) {
     let hot = [("stone", 64), ("bread", 16), ("iron_pickaxe", 1), ("oak_planks", 64), ("shears", 1), ("bucket", 3), ("apple", 16), ("iron_sword", 1)];
-    c.game.inv.items = [None; 36];
+    c.game.inv.items = [const { None }; 36];
     for (i, (name, n)) in hot.into_iter().enumerate() {
         c.game.inv.items[i] = Some(Stack::named(name, n).unwrap_or_else(|| panic!("应有物品 {name}")));
     }
@@ -119,7 +119,7 @@ fn trace(seed: u64, mode: GameMode) -> (Vec<String>, [u32; 6]) {
             c.act(Act::Pick, true);
         }
         let g = &c.game;
-        let (food, health, pos, items, ground) = (g.player.vitals.food, g.mobs.list.iter().map(|m| m.health).sum::<f32>(), g.player.pos, g.inv.items, g.player.on_ground);
+        let (food, health, pos, items, ground) = (g.player.vitals.food, g.mobs.list.iter().map(|m| m.health).sum::<f32>(), g.player.pos, g.inv.items.clone(), g.player.on_ground);
         let blocks = w.0.len();
         let n = c.game.ticks;
         c.frame(0.05, &mut w, &mut fx);

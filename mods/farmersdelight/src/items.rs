@@ -198,7 +198,7 @@ struct Rotten;
 impl ItemBehaviour for Rotten {
     fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
         let Some(s) = u.stack() else { return InteractionResult::Pass };
-        let (pos, vel, ground) = (u.player().pos, u.player().delta, u.player().on_ground);
+        let (pos, vel, ground) = (u.player().pos, u.player().known_movement(), u.player().on_ground);
         let from = pos + DVec3::Y * (u.player().eye_height_target() as f64 - 0.1);
         let look = u.player().look_vector().as_dvec3();
         let mut off = || (c.random_float() - c.random_float()) as f64 * 0.0172275;
@@ -270,6 +270,10 @@ pub fn register(r: &mut Registrar, blocks: &[(&'static str, BlockKey)]) {
         } else if it.is("SkilletItem") {
             p = p.attributes(5.0 + 2.0, -3.1);
         }
+        // 两种都自己写了 postHurtEnemy：打一下 1 点；挖方块也是 1 点
+        if it.is("KnifeItem") || it.is("SkilletItem") {
+            p = p.damage_per_block(1).damage_per_attack(1);
+        }
         let key = match &it.block {
             Some(b) if b.ends_with("canvas_sign") => r.standing_and_wall_block_item(name, find(b), find(&wall_of(b)), b.contains("hanging"), p),
             Some(b) => r.block_item_named(name, find(b), p),
@@ -293,7 +297,7 @@ pub fn register(r: &mut Registrar, blocks: &[(&'static str, BlockKey)]) {
 
     r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
         let cake = tag(ev.state, "farmersdelight:drops_cake_slice") || reg().block(ev.state).name == "cake";
-        if ev.cancel || !cake || !knife(ev.actor.held) {
+        if ev.cancel || !cake || !knife(ev.actor.held.clone()) {
             return;
         }
         ev.cancel = true;

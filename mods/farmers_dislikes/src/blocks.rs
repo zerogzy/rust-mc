@@ -160,7 +160,7 @@ impl BlockBehaviour for Trough {
                 continue;
             }
             for i in 0..c.items(h).len() {
-                let Some(s) = c.items(h)[i] else { continue };
+                let Some(s) = c.items(h)[i].clone() else { continue };
                 let Some((q, new)) = feed::feed(s.name()).and_then(|f| feed::fill(&|q| c.get(q), pos, state, f)) else { continue };
                 c.set_item(h, i, s.with(s.count - 1));
                 c.set(q, new);

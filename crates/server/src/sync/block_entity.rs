@@ -16,7 +16,7 @@ use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sim::block_entity::{Tag, fresh_extra, fresh_extra_of, of_state};
-use sim::item::{Slot, title_id, title_text};
+use sim::item::{Name, Slot};
 use sim::level::{BlockEntity, Kind, Level, Sign, kind};
 use sim::tech::{Tech, Tk, tk};
 use std::sync::{Arc, OnceLock};
@@ -59,7 +59,7 @@ fn show(id: BlockId) -> Show {
 /// 给客户端的那一份：战利品表、附件、几个人开着都不给。
 fn shown(show: Show, b: &BlockEntity) -> BlockEntity {
     let watched = b.viewers > 0;
-    let mut b = BlockEntity { viewers: 0, attachments: Default::default(), loot: None, ..b.clone() };
+    let mut b = BlockEntity { viewers: 0, serial: 0, attachments: Default::default(), loot: None, ..b.clone() };
     if matches!(show, Show::Outside | Show::Data) {
         b.items.fill(None);
     }
@@ -291,7 +291,7 @@ impl Wire {
             block: reg().block(s.state).name.into(),
             data: b.data,
             total: b.total,
-            title: title_text(b.title).into(),
+            title: b.title.as_str().into(),
             sign: b.sign.as_ref().map(|s| (s.text.clone(), s.color, s.glow, s.waxed)),
             hist: b.tech.as_ref().map_or_else(Vec::new, |t| t.hist.clone()),
             mek: b.tech.as_ref().and_then(|t| t.mek.as_ref()).map(|m| (m.received, m.scale)),
@@ -401,7 +401,7 @@ fn entity(wire: &Wire) -> Result<(BlockId, Arc<BlockEntity>), CodecError> {
         data: p.data,
         total: p.total,
         sign: p.sign.map(|(text, color, glow, waxed)| Box::new(Sign { text, color, glow, waxed })),
-        title: title_id(&p.title),
+        title: Name::new(&p.title),
         tech: p.tech,
         extra,
         ..Default::default()

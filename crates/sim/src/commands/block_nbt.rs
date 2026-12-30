@@ -4,7 +4,7 @@
 use super::entities::flat;
 use super::ids::{Registry, vanilla};
 use super::nbt::{Compound, Tag};
-use crate::item::{title_id, title_text};
+use crate::item::Name;
 use crate::level::{BlockEntity, Kind, Sign, has_entity_at, kind};
 use crate::place::Edits;
 use glam::IVec3;
@@ -138,8 +138,8 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         });
         c.insert("Items".into(), Tag::List(items.collect()));
     }
-    if be.title != 0 {
-        c.insert("CustomName".into(), Tag::String(title_text(be.title).to_string()));
+    if !be.title.is_empty() {
+        c.insert("CustomName".into(), Tag::String(be.title.as_str().to_string()));
     }
     match k {
         Kind::Sign => {
@@ -156,6 +156,9 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         Kind::Hopper => {
             c.insert("TransferCooldown".into(), Tag::Int(be.data[0] as i32));
         }
+        Kind::Shelf => {
+            c.insert("align_items_to_bottom".into(), Tag::Byte((be.data[0] != 0) as i8));
+        }
         _ => {
             if let Some((save, _)) = own_nbt(id) {
                 save(be, &mut c);
@@ -168,6 +171,33 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
 /// 能记战利品表的（`RandomizableContainer`）。
 fn holds_loot(k: Kind) -> bool {
     matches!(k, Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker | Kind::Dispenser | Kind::Dropper | Kind::Crafter | Kind::Hopper | Kind::Pot)
+}
+
+/// 结构模板带的方块实体数据载入它那一格（`StructureTemplate.placeInWorld`；openspec 变更 vanilla-extra-villages，design.md D3）。
+pub fn load_structure_data(e: &mut Edits, d: &world::generator::BlockData) {
+    let mut c: Compound = d.nbt.iter().map(|(k, t)| (k.clone(), from_template(t))).collect();
+    if let Some(seed) = d.loot_seed {
+        c.insert("LootTableSeed".into(), Tag::Long(seed));
+    }
+    load(e, IVec3::from_array(d.pos), &c);
+}
+
+fn from_template(t: &world::generator::NbtTag) -> Tag {
+    use world::generator::NbtTag as T;
+    match t {
+        T::Byte(v) => Tag::Byte(*v),
+        T::Short(v) => Tag::Short(*v),
+        T::Int(v) => Tag::Int(*v),
+        T::Long(v) => Tag::Long(*v),
+        T::Float(v) => Tag::Float(*v),
+        T::Double(v) => Tag::Double(*v),
+        T::ByteArray(v) => Tag::ByteArray(v.clone()),
+        T::String(v) => Tag::String(v.clone()),
+        T::List(v) => Tag::List(v.iter().map(from_template).collect()),
+        T::Compound(v) => Tag::Compound(v.iter().map(|(k, t)| (k.clone(), from_template(t))).collect()),
+        T::IntArray(v) => Tag::IntArray(v.clone()),
+        T::LongArray(v) => Tag::LongArray(v.clone()),
+    }
 }
 
 /// 把 NBT 载入这一格的方块实体（`loadWithComponents`）；没有方块实体时什么也不做。没写的键回到默认值。
@@ -192,10 +222,10 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
             }
         }
     }
-    be.title = c.get("CustomName").map_or(0, |t| {
+    be.title = c.get("CustomName").map_or(Name::default(), |t| {
         let mut out = (String::new(), None);
         flat(t, &mut out);
-        title_id(&out.0)
+        Name::new(&out.0)
     });
     let int = |key: &str| c.get(key).and_then(Tag::as_f64).map_or(0, |v| v.clamp(0.0, u16::MAX as f64) as u16);
     match k {
@@ -206,11 +236,12 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
                     load_sign_text(&mut s, side, t);
                 }
             }
-            s.waxed = c.get("is_waxed").and_then(Tag::as_f64).is_some_and(|v| v != 0.0);
+            s.waxed = c.get("is_waxed").and_then(Tag::as_bool).unwrap_or(false);
             be.sign = Some(Box::new(s));
         }
         Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
+        Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_bool).unwrap_or(false) as u16,
         _ => {
             if let Some((_, load)) = own_nbt(id) {
                 load(be, c);

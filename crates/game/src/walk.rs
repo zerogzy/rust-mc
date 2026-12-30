@@ -85,6 +85,8 @@ pub struct Walk {
     led: Afloat,
     /// 这一刻是自己走的。
     stepped: bool,
+    /// 连着几刻没有报来的步子。
+    quiet: u8,
 }
 
 /// 浮在空中多久了（`clientIsFloating`、`aboveGroundTickCount`）。没有报新位置的，照上一次的算。
@@ -240,12 +242,19 @@ impl Walk {
                 n += 1;
                 let (checked, most) = if p.gliding > 0 { (check.0 && check.1, FAST_GLIDING) } else { (check.0, FAST) };
                 let steps = if n > 5 { 1 } else { n };
+                let from = p.pos;
                 let fast = checked && (to - first).length_squared() - p.delta.length_squared() > most * steps as f64;
                 if fast || !p.moved_to(w, to, r.on_ground, r.horizontal_collision) {
                     self.place(p.pos, None);
                 } else {
+                    p.reported = Some(p.pos - from);
                     self.afloat.now = self.no_flight && p.floats(w);
                 }
+            }
+            // 停下来就不报了。隔一刻没有可能只是晚到，两刻没有才当他停了
+            self.quiet = if n > 0 { 0 } else { self.quiet.saturating_add(1) };
+            if self.quiet >= 2 || p.reported.is_none() {
+                p.reported = Some(DVec3::ZERO);
             }
         });
         if !p.alive() {
@@ -259,6 +268,8 @@ impl Walk {
     pub(crate) fn end(&mut self, p: &mut Player) {
         if !std::mem::take(&mut self.stepped) {
             self.afloat.reset();
+            // 骑着、坐着的跟着坐骑走
+            p.reported = None;
         }
         for (teleport, r) in std::mem::take(&mut self.queue) {
             self.turn(p, teleport, &r);
@@ -282,7 +293,7 @@ impl Walk {
 impl Game {
     /// 手里有胡萝卜钓竿。
     pub(crate) fn holds_rod(&self) -> bool {
-        [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
+        [self.inv.selected_stack(), self.inv.offhand.clone()].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
     }
 
     /// 自己正驾驶着的坐骑：往哪走听自己的。

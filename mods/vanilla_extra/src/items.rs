@@ -1,8 +1,9 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`，
-//! 和 `TURTLE_SCUTE`、`NETHER_WART`、`GLOWSTONE_DUST`、`RABBIT_FOOT`、`GLISTERING_MELON_SLICE`、`MAGMA_CREAM`
-//! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
+//! 和 `TURTLE_SCUTE`、`NETHER_WART`、`GLOWSTONE_DUST`、`RABBIT_FOOT`、`GLISTERING_MELON_SLICE`、`MAGMA_CREAM`，
+//! `BLAZE_ROD` 到 `PHANTOM_MEMBRANE` 这些酿造材料
+//! 改动：没有药水箭和光灵箭（player-bow debt.md）。
 
 use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
@@ -40,14 +41,23 @@ impl ItemBehaviour for BowItem {
                 return;
             }
             let Some(arrow) = modapi::reg().item(ARROW) else { return };
-            if !creative && let Some(s) = at.and_then(|i| cx.items.slots.get_mut(i)) {
-                *s = s.and_then(|s| s.with(s.count - 1));
-            }
-            let pickup = if creative { Pickup::CreativeOnly } else { Pickup::Allowed };
-            cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
             let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
+            let bow = cx.items.slots[hand].clone();
+            // useAmmo：无限的不用箭，射出去的捡不起来
+            let mut free = creative;
+            if !creative && let Some(s) = at.and_then(|i| cx.items.slots.get_mut(i)) {
+                let n = s.clone().map_or(0, |ammo| bow.clone().map_or(1, |b| cx.edits.lv.ammo_use(&b, &ammo)));
+                if s.clone().is_none_or(|s| n > s.count as u16) {
+                    return;
+                }
+                free = n == 0;
+                *s = s.clone().and_then(|s| s.with(s.count - n as u8));
+            }
+            let pickup = if free { Pickup::CreativeOnly } else { Pickup::Allowed };
+            let id = cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
+            cx.mobs.fired_from(id, bow);
             if !creative {
-                cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| s.wear(1));
+                cx.items.slots[hand] = cx.items.slots[hand].clone().and_then(|s| cx.edits.lv.wear(s, 1));
             }
             let pitch = 1.0 / (cx.edits.lv.float() * 0.4 + 1.2) + pow * 0.5;
             cx.edits.lv.sound_at(cx.player.pos, "entity.arrow.shoot", 1.0, pitch);
@@ -56,7 +66,7 @@ impl ItemBehaviour for BowItem {
 }
 
 /// 返回弓。
-pub fn register(r: &mut Registrar) -> ItemKey {
+pub fn register(r: &mut Registrar, turtle: ItemKey) -> ItemKey {
     // Item.Properties().cookingFuel(COOKING_TIME_WOOD_ITEMS_SMALL).durability(384)
     let bow = r.item("bow", ItemProps::of().durability(384).cooking_fuel(300));
     r.behave(bow, BowItem);
@@ -71,11 +81,16 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     let puffer = r.item("pufferfish", ItemProps::of().food(FoodProps::of(1, 0.1)));
     r.vanilla_tab_accept("food_and_drinks", tropical);
     r.vanilla_tab_accept("food_and_drinks", puffer);
-    // 酿造的材料，村民也买卖（次序照 CreativeModeTabs）；地狱疣种得下去要等酿造那个变更（vanilla-extra-potions debt.md）
-    let [scute, wart, dust, foot, melon, cream] = ["turtle_scute", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "magma_cream"].map(|n| r.item(n, ItemProps::of()));
+    // 酿造的材料，村民也买卖（次序照 CreativeModeTabs）
+    let wart = crate::nether_wart::register(r);
+    let [scute, dust, foot, melon, cream] = ["turtle_scute", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "magma_cream"].map(|n| r.item(n, ItemProps::of()));
+    // COOKING_TIME_BLAZE_ROD 是 2400 刻
+    let rod = r.item("blaze_rod", ItemProps::of().cooking_fuel(2400));
+    let breath = r.item("dragon_breath", ItemProps::of().craft_remainder("minecraft:glass_bottle").rarity(Rarity::Uncommon));
+    let [breeze, eye, powder, tear, membrane] = ["breeze_rod", "fermented_spider_eye", "blaze_powder", "ghast_tear", "phantom_membrane"].map(|n| r.item(n, ItemProps::of()));
     // 创造模式里按登记的附魔展开成几本（客户端 `Tab::stacks`），排在这一页最后
     let book = r.item("enchanted_book", ItemProps::of().stacks_to(1).rarity(Rarity::Rare));
-    for item in [scute, pearl, wart, dust, foot, melon, puffer, cream, book] {
+    for item in [scute, rod, breeze, pearl, wart, dust, breath, eye, powder, foot, melon, puffer, cream, tear, turtle, membrane, book] {
         r.vanilla_tab_accept("ingredients", item);
     }
     bow

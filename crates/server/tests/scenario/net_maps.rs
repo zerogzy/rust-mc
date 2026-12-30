@@ -128,10 +128,11 @@ impl Rig {
         assert!(round.ran, "前提：世界走了");
         self.s.send(&mut self.g);
         let map = self.map as i32;
+        let locked = self.g.lv.map(self.map).expect("图还在").locked;
         let one = |p: &mut Person| {
             let list = drain(&mut p.connection);
             for m in &list {
-                assert_eq!((m.map_id, m.scale, m.locked), (map, 0, false));
+                assert_eq!((m.map_id, m.scale, m.locked), (map, 0, locked));
                 if let Some(d) = &m.decorations {
                     p.marks.clone_from(d);
                 }
@@ -156,6 +157,24 @@ impl Rig {
             }
         }
         out
+    }
+
+    /// 从那张图锁出一张新的，和从制图台的结果格拿走一样。返回新的编号。
+    #[track_caller]
+    fn lock(&mut self) -> u32 {
+        let mut s = Stack::named("filled_map", 1).map(|s| Stack { tag: self.map | sim::rules::LOCK, ..s });
+        self.g.lv.settle_map(&mut s);
+        let new = s.expect("地图还在").tag;
+        assert_ne!(new, self.map, "应是新的一张");
+        let of = |id| self.g.lv.map(id).expect("应有这张图");
+        assert!(of(new).locked && !of(self.map).locked, "新的锁住，原来的没有");
+        assert!(of(new).pixels == of(self.map).pixels, "画面一样");
+        new
+    }
+
+    /// 图上 (x, z) 这一格的颜色（图的中心是 (0, 0)）。
+    fn pixel(&self, id: u32, x: usize, z: usize) -> u8 {
+        self.g.lv.map(id).expect("应有这张图").pixels[(z + 64) * SIZE + x + 64]
     }
 
     #[track_caller]
@@ -214,6 +233,76 @@ fn 画面跟着服务端() {
     assert_eq!(r.people[0].pixels[71 * SIZE + 69] >> 2, 12, "那一格是水的颜色");
 }
 
+// map-sync / 锁住的地图 / 锁住以后不画
+// 要是照画，(5, 7) 那一格会变成水：同一格、同样的刻数，没锁的在「原来那张照画」里变了
+#[test]
+fn 锁住以后不画() {
+    let mut r = Rig::new();
+    r.give(0);
+    r.ticks(20);
+    r.map = r.lock();
+    let before = r.g.lv.map(r.map).unwrap().pixels.clone();
+    assert!(before.iter().any(|p| *p != 0), "前提：画过");
+    r.people[0].pixels.fill(0);
+    r.give(0);
+    r.w.apply(&[([5, 63, 7], reg().default_of("water").expect("应有水"))]);
+    let got = r.ticks(20);
+    let first = got[0].first().expect("拿到新的一张，应发来");
+    assert!(first.color_patch.is_some(), "前提：头一个包有画面");
+    assert!(got[0].iter().all(|p| p.locked), "包里的 locked 应是真");
+    assert!(r.g.lv.map(r.map).unwrap().pixels == before, "一个像素也不该变");
+    r.same(0);
+    assert_eq!(r.marks(0), [(PLAYER, 1, 1)]);
+
+    r.on(0, |g| g.player.pos.x = 3.5);
+    r.ticks(6);
+    assert_eq!(r.marks(0), [(PLAYER, 7, 1)], "标记跟着人走");
+    assert!(r.g.lv.map(r.map).unwrap().pixels == before, "走动了也不画");
+}
+
+// map-sync / 锁住的地图 / 原来那张照画
+#[test]
+fn 原来那张照画() {
+    let mut r = Rig::new();
+    r.give(0);
+    r.ticks(20);
+    let locked = r.lock();
+    let was = r.pixel(locked, 5, 7);
+    assert_ne!(was >> 2, 12, "前提：这一格原来不是水");
+    r.w.apply(&[([5, 63, 7], reg().default_of("water").expect("应有水"))]);
+    r.ticks(20);
+    assert_eq!(r.pixel(r.map, 5, 7) >> 2, 12, "拿着的是原来那张，应画成水");
+    assert_eq!(r.pixel(locked, 5, 7), was, "锁住的不变");
+    r.same(0);
+}
+
+// map-sync / 锁住的地图：需求里的"图上的旗帜标记不再检查"和"展示框的标记照常"
+#[test]
+fn 锁住的旗帜不检查展示框照常() {
+    let red = MarkKind::RedBanner as u32;
+    let mut r = Rig::new();
+    r.give(0);
+    r.ticks(20);
+    // 世界里没有这面旗：没锁的画到那里就去掉
+    r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: Default::default() }];
+    let locked = r.lock();
+    r.ticks(20);
+    assert_eq!(r.g.lv.map(r.map).unwrap().banners, [], "前提：没锁的那张上去掉了");
+    r.map = locked;
+    r.people[0].pixels.fill(0);
+    r.give(0);
+    r.ticks(20);
+    assert_eq!(r.g.lv.map(locked).unwrap().banners.len(), 1, "锁住的还留着");
+
+    let item = r.on(0, |g| g.inv.items[0].take());
+    let (pos, dir) = (IVec3::new(3, 65, 5), 1);
+    r.w.apply(&[((pos - sim::place::vec(dir)).to_array(), STONE)]);
+    r.g.lv.frames.push(Frame { pos, dir, glow: false, item, rot: 0 });
+    r.ticks(10);
+    let marks: Vec<_> = r.marks(1).iter().map(|m| m.0).collect();
+    assert_eq!(marks, [FRAME, red], "墙上的那张：展示框和旗帜的标记都在");
+}
+
 // map-sync / 地图的画面由包更新 / 墙上的地图
 // map-sync / 地图的标记由包更新 / 展示框里只画展示框的标记（服务端这一半：标记里有框）
 #[test]
@@ -243,7 +332,7 @@ fn 标记的次序() {
     let mut r = Rig::new();
     r.give(0);
     r.ticks(5);
-    let item = r.on(0, |g| g.inv.items[0]);
+    let item = r.on(0, |g| g.inv.items[0].clone());
     let (pos, dir) = (IVec3::new(3, 65, 5), 1);
     r.w.apply(&[((pos - sim::place::vec(dir)).to_array(), STONE)]);
     r.g.lv.frames.push(Frame { pos, dir, glow: false, item, rot: 0 });
@@ -251,7 +340,7 @@ fn 标记的次序() {
     let mut all = 0;
     for i in 0..40 {
         // 这里没装旗帜的模组，画到那一列时标记会去掉，所以每刻重新放上
-        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: 0 }];
+        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: Default::default() }];
         // 走动着，标记才会一直重发
         r.on(0, |g| g.player.pos.x = 0.5 + 0.5 * i as f64);
         for p in r.tick().swap_remove(0) {

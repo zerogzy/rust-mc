@@ -34,7 +34,7 @@ impl ContainerScreen for ModScreen<'_, '_> {
     }
 
     fn carried(&self) -> Option<Stack> {
-        self.port.inv().carried
+        self.port.inv().carried.clone()
     }
 
     fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32 {
@@ -42,7 +42,7 @@ impl ContainerScreen for ModScreen<'_, '_> {
     }
 
     fn may_place(&self, slot: usize, stack: &Stack) -> bool {
-        self.sc.slot_may_place(slot, stack.id)
+        self.sc.slot_may_place(slot, stack)
     }
 
     /// `slot.container instanceof Inventory`：物品栏、盔甲、副手。

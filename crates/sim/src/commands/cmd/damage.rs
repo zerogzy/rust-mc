@@ -2,6 +2,7 @@
 //! （openspec 变更 commands-entity-actions design.md D2）。
 
 use super::Res;
+use crate::blocking::Hit;
 use crate::commands::args::Ty;
 use crate::commands::entity::{self, EntityId};
 use crate::commands::err;
@@ -57,7 +58,7 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 /// `Entity.isInvulnerableToBase` 里 `Invulnerable` 那一条。
 fn shielded(c: &Ctx, e: EntityId, cause: Cause) -> bool {
-    let on = c.cmds.extra.get(&e).and_then(|x| x.get("Invulnerable")).and_then(Tag::as_f64).is_some_and(|v| v != 0.0);
+    let on = c.cmds.extra.get(&e).and_then(|x| x.get("Invulnerable")).and_then(Tag::as_bool).unwrap_or(false);
     on && !cause.bypasses_invulnerability()
 }
 
@@ -122,7 +123,8 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
     let p = c.host.player_mut();
     p.world = world;
     let full =p.vitals.cooldown <= 10 || from.cause.bypasses_cooldown();
-    if !p.hurt(from.cause, amount) {
+    let hit = Hit { from: from.at, ..Hit::new(from.cause, amount) };
+    if !p.hurt_by(&|_: glam::IVec3| world::AIR, hit).hit {
         return false;
     }
     if full && push {

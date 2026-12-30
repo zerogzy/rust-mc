@@ -178,7 +178,7 @@ fn own() -> Vec<Show> {
         Show::Survey { pos: at },
         Show::Crash { wood: vec![(a, STONE)], leaves: vec![(a, STONE)] },
         Show::Trail { pos: a, vel: b },
-        Show::Firework { pos: a, vel: b, tag: 0 },
+        Show::Firework { pos: a, vel: b, firework: Default::default() },
         Show::Flushed { pos: a, stack: Stack::named("diamond", 2).expect("应有钻石") },
         Show::Ext(Fx::EndRod { pos: a, v: b }),
     ]
@@ -286,7 +286,7 @@ fn 命令放的声音不看远近() {
 // ---------------- 爆炸 ----------------
 
 fn explode(a: &mut Single, loud: f32) -> Vec<Received> {
-    a.g.lv.events.push(Event::Explode { pos: east(10.0), power: 3.0, seen: vec![0.0], loud, by: 0 });
+    a.g.lv.events.push(Event::Explode { pos: east(10.0), power: 3.0, seen: vec![0.0], loud, by: 0, own: true });
     a.tick()
 }
 

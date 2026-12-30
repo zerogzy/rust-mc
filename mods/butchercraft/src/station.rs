@@ -120,7 +120,7 @@ pub fn used(c: &mut BlockCtx, p: IVec3, id: BlockId, shift: bool) -> Interaction
     let hook = kind(id) == K::Hook;
     let Some(q) = main_of(c.edits(), p, id) else { return InteractionResult::Success };
     let held = c.held().and_then(|h| h.1);
-    let have = c.edits().entity(q).items[0];
+    let have = c.edits().entity(q).items[0].clone();
     if shift {
         // 潜行：还没动刀才能取下来（extractItem）
         let d = data(c.edits(), q);
@@ -146,7 +146,7 @@ pub fn used(c: &mut BlockCtx, p: IVec3, id: BlockId, shift: bool) -> Interaction
         }
         return InteractionResult::Success;
     }
-    if held.is_some_and(|s| s.name() == "paper") {
+    if held.clone().is_some_and(|s| s.name() == "paper") {
         let d = data(c.edits(), q);
         d.hidden = !d.hidden;
         return InteractionResult::Success;

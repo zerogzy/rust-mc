@@ -1,12 +1,12 @@
 //! 电脑在世界里的那一半：方块（`AbstractComputerBlockEntity`、`ComputerBlockEntity`）、口袋电脑在背包里（`PocketComputerItem.inventoryTick`），
 //! 跟 `computer` 线程的往来（`ServerComputerRegistry.update`：100 刻没人叫就卸载）。
 
-use computer::Kind;
-use modapi::building::sim::item::{title_id, title_text};
+use computer::{Kind, Sound, Task};
+use modapi::building::sim::item::Name;
 use modapi::building::sim::place::Edits;
 use modapi::components::{Patch, Tag as Nbt, apply, patch};
 use modapi::dir::*;
-use modapi::{AttachKey, BlockCtx, BlockEntityData, BlockId, DVec3, IVec3, LevelTick, Player as User, Stack, Tag, reg};
+use modapi::{AttachKey, BlockCtx, BlockEntityData, BlockId, DVec3, IVec3, Identifier, LevelTick, Player as User, Stack, Tag, overworld, reg};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -36,14 +36,14 @@ pub fn is_pocket(s: &Stack) -> bool {
 
 /// 物品带的编号、开着没有（`computercraft:computer_id`、`computercraft:on`）。
 pub fn item_state(s: &Stack) -> (Option<u32>, bool) {
-    let p = patch(s.comps);
+    let p = patch(&s.comps);
     let Some(c) = p.get(DATA).and_then(|t| t.as_ref()?.as_compound()) else { return (None, false) };
     let id = if let Some(Nbt::Int(i)) = c.get(ID) { Some(*i as u32) } else { None };
     (id, matches!(c.get(ON), Some(Nbt::Byte(1))))
 }
 
 pub fn set_item_state(s: &mut Stack, id: u32, on: bool) {
-    let mut c = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut c = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     c.insert(ID.into(), Nbt::Int(id as i32));
     if on {
         c.insert(ON.into(), Nbt::Byte(1));
@@ -54,8 +54,8 @@ pub fn set_item_state(s: &mut Stack, id: u32, on: bool) {
     apply(s, &more);
 }
 
-fn label_of(title: u32) -> Option<String> {
-    (title != 0).then(|| title_text(title).to_string())
+fn label_of(title: &Name) -> Option<String> {
+    (!title.is_empty()).then(|| title.as_str().to_string())
 }
 
 // ---------------------------------------------------------------- 方块实体
@@ -121,12 +121,14 @@ pub fn to_local(front: usize, dir: usize) -> usize {
     }
 }
 
-// ---------------------------------------------------------------- 一个世界的全部电脑
+// ---------------------------------------------------------------- 服务器的全部电脑
 
 /// 一台电脑在世界里的情况（不存档）。
 pub struct Alive {
     last: u64,
     pub kind: Kind,
+    /// 在哪个维度。
+    pub dimension: Identifier,
     /// 方块电脑那格。
     pub block: Option<IVec3>,
     /// 口袋电脑拿在谁身上。
@@ -144,6 +146,8 @@ pub struct Machines {
     pub host: computer::Host,
     pub alive: HashMap<u32, Alive>,
     pub dir: std::path::PathBuf,
+    /// 电脑要的事、要放的声音，等它所在的世界走刻时再做。
+    waiting: (Vec<Task>, Vec<Sound>),
     /// 不存档的世界：关掉时删掉临时目录。
     temp: bool,
 }
@@ -171,7 +175,7 @@ impl Machines {
         let dir = save.map_or_else(|| std::env::temp_dir().join(format!("craft_cc_{}_{}", std::process::id(), N.fetch_add(1, Relaxed))), |d| d.join("computercraft"));
         let host = computer::Host::new();
         host.set_dir(dir.clone());
-        Self { host, alive: HashMap::new(), dir, temp }
+        Self { host, alive: HashMap::new(), dir, waiting: Default::default(), temp }
     }
 
     /// `IDAssigner.getNextId("computer")`。
@@ -179,10 +183,20 @@ impl Machines {
         computer::next_id(&self.dir)
     }
 
-    fn ping(&mut self, id: u32, kind: Kind, time: u64, at: DVec3) -> &mut Alive {
-        let a = self.alive.entry(id).or_insert(Alive { last: time, kind, block: None, holder: None, at, started: false, booting: None, input: None, sent_pos: None });
-        (a.last, a.at) = (time, at);
+    fn ping(&mut self, id: u32, kind: Kind, dimension: Identifier, time: u64, at: DVec3) -> &mut Alive {
+        let a = self.alive.entry(id).or_insert(Alive { last: time, kind, dimension, block: None, holder: None, at, started: false, booting: None, input: None, sent_pos: None });
+        (a.dimension, a.last, a.at) = (dimension, time, at);
         a
+    }
+
+    /// 拿走 `dimension` 里的电脑要的事、要放的声音，别的世界的留着。已经卸载了的电脑的，哪个世界先走就给哪个。
+    fn take(&mut self, dimension: Identifier) -> (Vec<Task>, Vec<Sound>) {
+        let (tasks, sounds) = self.host.take();
+        self.waiting.0.extend(tasks);
+        self.waiting.1.extend(sounds);
+        let here = |id: u32| self.alive.get(&id).is_none_or(|a| a.dimension == dimension);
+        let tasks = self.waiting.0.extract_if(.., |t| here(t.computer)).collect();
+        (tasks, self.waiting.1.extract_if(.., |s| here(s.computer)).collect())
     }
 
     /// `ServerComputer.turnOn`。红石输入要重送：机器是这时才有的。
@@ -209,20 +223,20 @@ impl Machines {
     }
 
     /// 口袋电脑在背包里走一刻（`PocketComputerItem.inventoryTick`）。
-    pub fn pocket_tick(&mut self, s: &mut Stack, who: &modapi::player::Player, time: u64) -> u32 {
+    pub fn pocket_tick(&mut self, s: &mut Stack, who: &modapi::player::Player, dimension: Identifier, time: u64) -> u32 {
         let (id, on) = item_state(s);
         // NonNegativeId.getOrCreate
         let new = id.is_none();
         let id = id.unwrap_or_else(|| self.next_id());
         let block = who.pos.floor().as_ivec3();
-        let a = self.ping(id, Kind::Pocket, time, who.pos);
+        let a = self.ping(id, Kind::Pocket, dimension, time, who.pos);
         if a.holder.as_ref() != Some(&who.name) {
             a.holder = Some(who.name.clone());
         }
         let first = !std::mem::replace(&mut a.started, true);
         let moved = a.sent_pos != Some(block);
         a.sent_pos = Some(block);
-        let label = label_of(s.title);
+        let label = label_of(&s.title);
         if first && on {
             self.turn_on(id, Kind::Pocket, label.clone(), time);
         }
@@ -232,7 +246,7 @@ impl Machines {
         // updateItem：标签、开没开跟着电脑
         let now = self.look(id, time, &label);
         if now.label != label {
-            s.title = now.label.as_deref().map_or(0, title_id);
+            s.title = now.label.as_deref().map_or_else(Name::default, Name::new);
         }
         if new || now.on != on {
             set_item_state(s, id, now.on);
@@ -241,9 +255,9 @@ impl Machines {
     }
 
     /// 右键口袋电脑（`PocketComputerItem.use`）：开机。返回编号。
-    pub fn pocket_use(&mut self, s: &mut Stack, who: &modapi::player::Player, time: u64) -> u32 {
-        let id = self.pocket_tick(s, who, time);
-        self.turn_on(id, Kind::Pocket, label_of(s.title), time);
+    pub fn pocket_use(&mut self, s: &mut Stack, who: &modapi::player::Player, dimension: Identifier, time: u64) -> u32 {
+        let id = self.pocket_tick(s, who, dimension, time);
+        self.turn_on(id, Kind::Pocket, label_of(&s.title), time);
         id
     }
 
@@ -254,7 +268,7 @@ impl Machines {
     }
 }
 
-/// 一个世界的电脑，跟着世界走的附件；不存档（电脑自己的文件在存档目录里）。
+/// 整个服务器的电脑（`ServerContext.registry`），挂在服务器上的附件；不存档（电脑自己的文件在存档目录里）。
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Computers {
     #[serde(skip)]
@@ -296,9 +310,9 @@ impl Computers {
 /// 只在内存里用，几份事件总线共用头一次登记的那个。
 pub static KEY: OnceLock<AttachKey<Computers>> = OnceLock::new();
 
-/// 这个世界的电脑；是影子的没有。
+/// 服务器的电脑；是影子世界的没有。
 pub fn of(e: &mut Edits) -> Option<Computers> {
-    let c = e.lv.attachments.get_data(*KEY.get()?).clone();
+    let c = e.lv.shared.attachments.get_data(*KEY.get()?).clone();
     let live = c.lock().live;
     live.then_some(c)
 }
@@ -310,9 +324,9 @@ pub fn turn_on_block(e: &mut Edits, p: IVec3) -> Option<u32> {
     let m = g.machines(e);
     let u = unit_mut(e, p)?;
     let id = *u.id.get_or_insert_with(|| m.next_id());
-    let label = label_of(e.entity(p).title);
+    let label = label_of(&e.entity(p).title);
     let time = e.lv.time;
-    let a = m.ping(id, Kind::Computer, time, p.as_dvec3() + 0.5);
+    let a = m.ping(id, Kind::Computer, e.lv.dimension, time, p.as_dvec3() + 0.5);
     (a.block, a.started) = (Some(p), true);
     m.turn_on(id, Kind::Computer, label, time);
     Some(id)
@@ -336,13 +350,13 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, state: BlockId) {
     let Some((id, want_on, old)) = unit(e, p).and_then(|u| Some((u.id?, u.on, u.out))) else { return };
     let Some(all) = of(e) else { return };
     let front = facing_of(state);
-    let label = label_of(e.entity(p).title);
+    let label = label_of(&e.entity(p).title);
     let time = e.lv.time;
     let input = inputs(e, p, front);
     let now = {
         let mut g = all.lock();
         let m = g.machines(e);
-        let a = m.ping(id, Kind::Computer, time, p.as_dvec3() + 0.5);
+        let a = m.ping(id, Kind::Computer, e.lv.dimension, time, p.as_dvec3() + 0.5);
         a.block = Some(p);
         if !std::mem::replace(&mut a.started, true) && want_on {
             m.turn_on(id, Kind::Computer, label.clone(), time);
@@ -360,7 +374,7 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, state: BlockId) {
         (u.on, u.out) = (now.on, now.out);
     }
     if now.label != label {
-        e.entity(p).title = now.label.as_deref().map_or(0, title_id);
+        e.entity(p).title = now.label.as_deref().map_or_else(Name::default, Name::new);
     }
     // ComputerBlockEntity.updateBlockState
     let s = reg().with(state, "state", if !now.on { "off" } else if now.blink { "blinking" } else { "on" });
@@ -377,9 +391,11 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, state: BlockId) {
 }
 
 /// 世界走完一刻（`ServerComputerRegistry.update`）：过时的、拆了的卸载，电脑要的雷达和定位做掉，声音放出来。
+/// 只管这个世界里的电脑；电脑线程的时钟跟着主世界走。
 pub fn level_tick(t: &mut LevelTick) {
     let Some(key) = KEY.get() else { return };
-    let all = t.edits.lv.attachments.get_data(*key).clone();
+    let dimension = t.dimension();
+    let all = t.edits.lv.shared.attachments.get_data(*key).clone();
     let mut g = all.lock();
     g.live = true;
     let Some(m) = g.opened() else { return };
@@ -389,13 +405,15 @@ pub fn level_tick(t: &mut LevelTick) {
         // 拆了的、换成别的的马上关（setRemoved）；没加载的等过时
         time.saturating_sub(a.last) > TIMEOUT || a.block.is_some_and(|p| e.loaded_at(p) && !(is_computer(e.get(p)) && unit(e, p).is_some_and(|u| u.id == Some(id))))
     };
-    let gone: Vec<u32> = m.alive.iter().filter(|(id, a)| stale(**id, a)).map(|(id, _)| *id).collect();
+    let gone: Vec<u32> = m.alive.iter().filter(|(id, a)| a.dimension == dimension && stale(**id, a)).map(|(id, _)| *id).collect();
     for id in gone {
         m.alive.remove(&id);
         m.host.remove(id);
     }
-    m.host.tick(e.lv.clock, time as i64);
-    let (tasks, sounds) = m.host.take();
+    if dimension == overworld() {
+        m.host.tick(e.lv.clock, time as i64);
+    }
+    let (tasks, sounds) = m.take(dimension);
     for j in tasks {
         let done = match m.alive.get(&j.computer) {
             Some(a) => jobs::run(&j, a, e.lv, &*t.players, t.mobs),
@@ -414,7 +432,7 @@ pub fn level_tick(t: &mut LevelTick) {
 pub fn stack_of(entity: Option<&modapi::BlockEntity>) -> Option<Stack> {
     let mut s = Stack::named(COMPUTER, 1)?;
     let b = entity?;
-    s.title = b.title;
+    s.title = b.title.clone();
     if let Some(id) = b.extra.get::<Unit>().and_then(|u| u.id) {
         set_item_state(&mut s, id, false);
     }
@@ -426,7 +444,7 @@ pub fn placed(e: &mut Edits, p: IVec3, s: &Stack) {
     let id = item_state(s).0;
     if let Some(u) = unit_mut(e, p) {
         u.id = id;
-        e.entity(p).title = s.title;
+        e.entity(p).title = s.title.clone();
     }
 }
 
@@ -440,4 +458,67 @@ pub fn near(p: &modapi::player::Player, at: IVec3) -> bool {
 /// 不潜行才开（潜行时让手里的东西先用）。
 pub fn opens(user: &User) -> bool {
     !user.crouching
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 事和声音等电脑所在的世界；带着换了世界的跟着走，卸载了的不留。
+    #[test]
+    fn work_waits_for_the_level_of_its_computer() {
+        let [a, b] = ["rmc_test:a", "rmc_test:b"].map(|n| Identifier::try_parse(n).unwrap());
+        let mut m = Machines::new(None);
+        m.ping(1, Kind::Computer, a, 0, DVec3::ZERO);
+        m.ping(2, Kind::Pocket, b, 0, DVec3::ZERO);
+        let queue = |m: &mut Machines, computer: u32| {
+            m.waiting.0.push(Task { computer, id: 1, what: "radar.position", args: Vec::new() });
+            m.waiting.1.push(Sound { computer, name: "x".into(), volume: 1.0, pitch: 1.0 });
+        };
+        let take = |m: &mut Machines, d: Identifier| {
+            let (t, s) = m.take(d);
+            (t.iter().map(|t| t.computer).collect::<Vec<_>>(), s.iter().map(|s| s.computer).collect::<Vec<_>>())
+        };
+        queue(&mut m, 1);
+        queue(&mut m, 2);
+        assert_eq!(take(&mut m, a), (vec![1], vec![1]), "世界 a 只拿到 1 号的");
+        assert_eq!(take(&mut m, a), (vec![], vec![]), "2 号的还不归世界 a");
+        // 2 号被带到了世界 a
+        m.ping(2, Kind::Pocket, a, 1, DVec3::ZERO);
+        assert_eq!(take(&mut m, b), (vec![], vec![]), "2 号已经不在世界 b");
+        assert_eq!(take(&mut m, a), (vec![2], vec![2]), "2 号的事跟着它到了世界 a");
+        // 3 号没有加载
+        queue(&mut m, 3);
+        assert_eq!(take(&mut m, b), (vec![3], vec![3]), "没加载的给先走的那个世界，好回一句出错");
+    }
+
+    struct One(modapi::player::Player);
+
+    impl modapi::combat::Players for One {
+        fn each<'s>(&'s self, f: &mut dyn FnMut(u32, &'s modapi::player::Player)) {
+            f(1, &self.0);
+        }
+        fn shoot(&mut self, _: u32, _: u32, _: &Edits, _: &mut modapi::combat::Mobs, _: DVec3, _: f32) -> bool {
+            false
+        }
+    }
+
+    /// 定位报的是电脑自己的维度：拿在玩家身上的口袋电脑，和不是口袋电脑的，走两条路。
+    #[test]
+    fn pocketloc_tells_the_dimension_of_the_computer() {
+        let dimension = Identifier::try_parse("rmc_test:a").unwrap();
+        let mut m = Machines::new(None);
+        let who = modapi::player::Player::new(DVec3::ZERO, modapi::GameMode::Survival);
+        m.ping(1, Kind::Pocket, dimension, 0, DVec3::ZERO).holder = Some(who.name.clone());
+        m.ping(2, Kind::Computer, dimension, 0, DVec3::ZERO);
+        let (lv, mobs, one) = (modapi::Level::new(1), modapi::combat::Mobs::new(1), One(who));
+        for (id, held) in [(1, true), (2, false)] {
+            let t = Task { computer: id, id: 1, what: "pocketloc.state", args: Vec::new() };
+            let got = jobs::run(&t, &m.alive[&id], &lv, &one, &mobs).expect("答得出");
+            let computer::Val::Table(kv) = &got[0] else { panic!("应是一张表：{got:?}") };
+            let field = |k: &str| kv.iter().find(|(n, _)| *n == computer::Val::s(k)).map(|(_, v)| v.clone());
+            assert_eq!(field("held"), Some(computer::Val::Bool(held)), "{id} 号拿没拿着");
+            assert_eq!(field("dimension"), Some(computer::Val::s("rmc_test:a")), "{id} 号的维度");
+        }
+    }
 }

@@ -3,7 +3,7 @@
 
 use crate::stack;
 use game::drops::Rng;
-use game::show::{DESTROY_BLOCK, POTION_SPLASH, Particle, Show, Source};
+use game::show::{DESTROY_BLOCK, INSTANT_POTION_SPLASH, POTION_SPLASH, Particle, Show, Source};
 use glam::{DVec3, IVec3};
 use net::Bytes;
 use protocol::game::block::ClientboundBlockEvent;
@@ -23,6 +23,8 @@ use world::{AIR, BlockId, Identifier};
 const NEAR: f64 = 64.0;
 /// 粒子传多远。平常的 32 格由客户端筛（`particles::FAR`），见 design.md D2。
 const PARTICLES: f64 = 512.0;
+/// 身上的效果冒的那种：谁身上有效果就一直在发，客户端 32 格外又不放，所以只发这么远（留出镜头离人的距离）。
+const PUFFS: f64 = 48.0;
 /// 普通爆炸的音量；别的音量只出声，不出烟。
 const LOUD: f32 = 4.0;
 /// 我们自己的粒子的命名空间。
@@ -181,7 +183,8 @@ fn particles(c: ParticleCmd) -> Out {
         count: c.count.min(i32::MAX as u32) as i32,
         randomization_type: RandomizationType::Default,
     };
-    Out::near(packet, c.pos, PARTICLES)
+    let range = if c.particle.as_str() == "minecraft:entity_effect" { PUFFS } else { PARTICLES };
+    Out::near(packet, c.pos, range)
 }
 
 // ---------- 自己的几种 ----------
@@ -219,11 +222,11 @@ fn write_own(show: Show) -> Out {
             put_vec(&mut o, vel);
             (TRAIL, Some(pos))
         }
-        Show::Firework { pos, vel, tag } => {
+        Show::Firework { pos, vel, firework } => {
             put_vec(&mut o, pos);
             put_vec(&mut o, vel);
             // 同一枚火箭的样子，借火箭这件物品写
-            put_stack(&mut o, &Stack { tag, ..rocket() });
+            put_stack(&mut o, &rocket().with_firework(firework.get()));
             (FIREWORK, Some(pos))
         }
         Show::Flushed { pos, stack } => {
@@ -350,7 +353,7 @@ fn read_level_event(p: &ClientboundLevelEvent) -> Result<Show, CodecError> {
     let (pos, data) = match event {
         DESTROY_BLOCK => (corner + 0.5, block_id(p.data)?),
         // `LevelEventHandler.potionSplashParticles`：`Vec3.atBottomCenterOf`
-        POTION_SPLASH => (corner + DVec3::new(0.5, 0.0, 0.5), item_id(p.data)?),
+        POTION_SPLASH | INSTANT_POTION_SPLASH => (corner + DVec3::new(0.5, 0.0, 0.5), p.data as u32),
         _ => (corner + 0.5, p.data as u32),
     };
     Ok(Show::LevelEvent { event, pos, data })
@@ -405,7 +408,7 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Show, CodecError> {
             if s.id != rocket().id {
                 return Err(bad(format!("{} 不是烟花火箭", s.name())));
             }
-            Show::Firework { pos, vel, tag: s.tag }
+            Show::Firework { pos, vel, firework: s.firework_ref() }
         }
         FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
         PARKOUR => Show::Ext(match i.read_byte()? {
@@ -438,14 +441,14 @@ mod tests {
         let item = reg().item("minecraft:diamond").unwrap();
         // 包里写的是内容，所以这几样要真的登记过
         let star = sim::item::Burst { shape: 1, colors: vec![0xFF], fade: vec![0xFF00], trail: true, twinkle: true };
-        let firework = sim::item::firework_id(&sim::item::Firework { flight: 2, bursts: vec![star] });
-        let (title, comps) = (sim::item::title_id("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
-        assert!(title != 0 && comps != 0, "前提：登记得上");
+        let firework = sim::item::FireworkRef::new(&sim::item::Firework { flight: 2, bursts: vec![star] });
+        let (title, comps) = (sim::item::Name::new("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
+        assert!(!title.is_empty() && !comps.is_empty(), "前提：登记得上");
         vec![
             Show::Survey { pos: at },
             Show::Crash { wood: vec![(a, id), (b, id)], leaves: vec![(b, id)] },
             Show::Trail { pos: a, vel: b },
-            Show::Firework { pos: a, vel: b, tag: firework },
+            Show::Firework { pos: a, vel: b, firework },
             Show::Flushed { pos: a, stack: Stack { id: item, count: 5, damage: 6, tag: 7, title, comps } },
             Show::Ext(Fx::Dust { pos: a, v: b, id, at }),
             Show::Ext(Fx::EndRod { pos: a, v: b }),

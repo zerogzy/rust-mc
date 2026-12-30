@@ -6,6 +6,7 @@
 use crate::level::Level;
 use crate::player::GameMode;
 use serde_json::{Map, Value, json};
+use std::sync::Arc;
 
 /// 规则的类型（`GameRuleType`）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,8 +359,14 @@ impl Level {
         }
     }
 
-    /// 把生物要用的规则、难度、世界边界和强制加载的区块抄给 `Mobs`；每刻在生物更新之前调。
-    pub fn brief_mobs(&self, mobs: &mut crate::mob::Mobs) {
+    /// 把生物要用的规则、难度、世界边界、强制加载的区块和维度抄给 `Mobs`，兴趣点的变化交给它；每刻在生物更新之前调。
+    pub fn brief_mobs(&mut self, mobs: &mut crate::mob::Mobs) {
+        for (p, was, now) in self.poi_changes.drain(..) {
+            mobs.poi.block_changed(p, was, now);
+        }
+        mobs.shape_changes.append(&mut self.shape_changes);
+        self.watch_shapes = mobs.minds;
+        mobs.game_time = self.time as i64;
         let r = &self.game_rules;
         mobs.world = ForMobs {
             spawn: r.on(Rule::SPAWN_MOBS),
@@ -371,7 +378,11 @@ impl Level {
             difficulty: self.difficulty,
         };
         mobs.set_sky_darken(self.sky_darken());
+        mobs.set_dimension(self.dimension);
         mobs.border = self.border.bounds();
+        if !Arc::ptr_eq(&mobs.enchantments, &self.enchantments) {
+            mobs.enchantments = self.enchantments.clone();
+        }
         mobs.forceloads.clone_from(&self.forceloads);
     }
 }

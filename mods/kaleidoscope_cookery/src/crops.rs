@@ -141,7 +141,7 @@ pub fn sickle(c: &mut BlockCtx, p: IVec3, tool: Stack, creative: bool) {
     for x in -2..=2 {
         for y in 0..=1 {
             for z in -2..=2 {
-                reap(c, p + IVec3::new(x, y, z), tool, creative);
+                reap(c, p + IVec3::new(x, y, z), tool.clone(), creative);
             }
         }
     }

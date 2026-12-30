@@ -215,6 +215,7 @@ pub fn down(d: Down, ctx: &mut PayloadContext) {
     match d {
         Down::Out(list) => to.inventory.outs.extend(list),
         Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
+        Down::MenuExtra(id, data) => to.inventory.menu_extra(id, data),
     }
 }
 
@@ -372,7 +373,7 @@ impl Local {
         // 坐下、起来也由服务器说
         game.seat = to.own.seat();
         // 推力数连在自己身上的烟花（`Game::body_tick`），影子里只有这几枚
-        let rocket = Rocket { pos: DVec3::ZERO, old: DVec3::ZERO, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 0, rider: game.id, angled: false };
+        let rocket = Rocket { pos: DVec3::ZERO, old: DVec3::ZERO, vel: DVec3::ZERO, firework: Default::default(), life: 0, lifetime: 0, rider: game.id, angled: false };
         game.lv.rockets.clear();
         game.lv.rockets.resize(to.own.rockets(), rocket);
         if let Some(p) = to.own.report(&game.player) {

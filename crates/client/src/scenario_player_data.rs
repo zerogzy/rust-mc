@@ -66,7 +66,7 @@ fn shot(g: &Game) -> Shot {
         look: (g.player.y_rot, g.player.x_rot),
         mode: g.player.mode,
         items: g.inv.items.to_vec(),
-        offhand: g.inv.offhand,
+        offhand: g.inv.offhand.clone(),
         ender: g.lv.ender.clone(),
         spawn: g.spawn,
         spawn_forced: g.spawn_forced,
@@ -79,8 +79,8 @@ fn shot(g: &Game) -> Shot {
 fn put(g: &mut Game, s: &Shot) {
     g.player.set_mode(s.mode);
     g.place(s.pos, s.look.0, s.look.1);
-    g.inv.items.copy_from_slice(&s.items);
-    g.inv.offhand = s.offhand;
+    g.inv.items.clone_from_slice(&s.items);
+    g.inv.offhand = s.offhand.clone();
     g.lv.ender = s.ender.clone();
     (g.spawn, g.spawn_forced) = (s.spawn, s.spawn_forced);
     (g.player.vitals.health, g.player.vitals.food) = (s.health, s.food);
@@ -90,7 +90,7 @@ fn put(g: &mut Game, s: &Shot) {
 /// `n` 格里只有几格有东西。
 fn slots(n: usize, some: &[(usize, Slot)]) -> Vec<Slot> {
     let mut v = vec![None; n];
-    for &(i, s) in some {
+    for (i, s) in some.iter().cloned() {
         v[i] = s;
     }
     v
@@ -395,6 +395,38 @@ fn leaving_writes_at_once() {
     assert_eq!(r.stored(YI), Some(yi()), "文件里是离开时的样子");
 }
 
+// vanilla-extra-shields / 盾牌的耐久 / 挨了打马上离开：还没写回物品栏的耐久也存进去（头盔走的是同一条路）
+#[test]
+fn wear_is_saved_before_the_next_tick() {
+    use sim::blocking::Hit;
+    use sim::vitals::Cause;
+    // 盔甲是 vanilla_extra 的
+    let m = modlist::ALL.iter().copied().find(|m| m.id == "vanilla_extra").expect("模组列表里应有它");
+    crate::testkit::with_mods(concat!(module_path!(), "::wear_is_saved_before_the_next_tick"), &[m], || {
+        let mut r = Rig::new("pd-wear");
+        r.create();
+        let b = r.join(YI);
+        let batter = |g: &mut Game| {
+            // 只剩 1 点耐久，挨一下就坏
+            g.inv.armor[3] = Some(Stack { damage: 164, ..Stack::named("iron_helmet", 1).unwrap() });
+            g.player.vitals.worn.update([None, None, None, None, None, g.inv.armor[3]], &Default::default());
+            // 不走刻：上一下的无敌时间还在
+            g.player.vitals.cooldown = 0;
+            assert!(g.player.hurt_by(&|_: IVec3| world::AIR, Hit::new(Cause::Mob(Kind::Wolf), 4.0)).hit, "前提：打着了");
+            assert!(g.inv.armor[3].is_some(), "前提：还没写回去");
+        };
+        batter(r.game());
+        r.on(b, batter);
+        r.save();
+        assert!(r.game().inv.armor[3].is_none(), "存世界：房主的坏了");
+        assert!(r.on(b, |g| g.inv.armor[3].is_none()), "存世界：乙的坏了");
+        r.on(b, batter);
+        r.leave(b);
+        let b = r.join(YI);
+        assert!(r.on(b, |g| g.inv.armor[3].is_none()), "离开再进来，坏了的不会回来");
+    });
+}
+
 // player-data / 一个玩家一份存档 / 离开马上又进来
 #[test]
 fn leave_and_come_right_back() {
@@ -407,7 +439,7 @@ fn leave_and_come_right_back() {
     r.on(b, |g| g.inv.items[g.inv.selected] = st("stone", 64));
     r.leave(b);
     let b = r.join(YI);
-    assert_eq!(r.on(b, |g| g.inv.items[g.inv.selected]), st("stone", 64), "手里还是那组石头");
+    assert_eq!(r.on(b, |g| g.inv.items[g.inv.selected].clone()), st("stone", 64), "手里还是那组石头");
     assert_eq!(r.shot(b).items.iter().flatten().count(), 1, "只有这一组");
 }
 

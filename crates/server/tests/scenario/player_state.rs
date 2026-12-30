@@ -132,8 +132,8 @@ fn 血量变了才发() {
 fn 效果按各自往下数() {
     let mut s = Stage::new(GameMode::Survival);
     s.g.player.vitals.effects = vec![(Effect::Speed, 100, 1)];
-    s.g.player.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true })];
-    let want = PlayerEffect { name: Effect::Speed.name().into(), duration: 100, amplifier: 1, visible: false, show_icon: true };
+    s.g.player.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true, ambient: false })];
+    let want = PlayerEffect { name: Effect::Speed.name().into(), duration: 100, amplifier: 1, visible: false, show_icon: true, ambient: false };
     assert_eq!(all::<ClientboundPlayerEffects>(&s.tick()), [ClientboundPlayerEffects { effects: vec![want] }]);
     for _ in 0..60 {
         s.g.player.vitals.effects[0].1 -= 1;
@@ -189,6 +189,28 @@ fn 击退() {
     assert_eq!(own(&s.tick()), 0);
 }
 
+// 审查测试（vanilla-extra-thrown-potions D9）：爆炸推的加在他自己的速度上；同一刻里先推后打，推的已经算在打飞的速度里，不再说一遍
+#[test]
+fn 爆炸推一把() {
+    let pushes = |list: &[Received]| all::<ClientboundPlayerPush>(list).iter().map(|p| p.movement).collect::<Vec<_>>();
+    let mut s = Stage::new(GameMode::Survival);
+    s.g.player.push(DVec3::X * 0.5);
+    s.g.player.push(DVec3::Y * 0.25);
+    let got = s.tick();
+    assert_eq!((pushes(&got), all::<ClientboundPlayerMotion>(&got).len()), (vec![[0.5, 0.25, 0.0]], 0), "两次加在一起，不换掉速度");
+    assert_eq!(pushes(&s.tick()), Vec::<[f64; 3]>::new(), "说过的不再说");
+
+    s.g.player.push(DVec3::X * 0.5);
+    s.g.player.knocked(DVec3::new(0.75, 0.5, 0.0));
+    let got = s.tick();
+    assert_eq!((pushes(&got).len(), all::<ClientboundPlayerMotion>(&got).len()), (0, 1), "先推后打：只说打飞的速度");
+
+    s.g.player.knocked(DVec3::new(0.75, 0.5, 0.0));
+    s.g.player.push(DVec3::Z * 0.5);
+    let got = s.tick();
+    assert_eq!((pushes(&got), all::<ClientboundPlayerMotion>(&got).len()), (vec![[0.0, 0.0, 0.5]], 1), "先打后推：两样都说");
+}
+
 // player-state / 死亡 / 被生物打死、规则关着、进来时已经死了
 #[test]
 fn 死亡消息() {
@@ -237,6 +259,31 @@ fn 重生() {
     s.g.lv.flat = true;
     s.die("death.attack.drown");
     assert!(all::<ClientboundRespawn>(&s.ask_respawn())[0].common_player_spawn_info.is_flat);
+}
+
+/// 不是主世界的一个维度。
+fn cave() -> world::Identifier {
+    world::Identifier::parse("rmc_test:cave").expect("合法的名字")
+}
+
+// levels / 世界知道自己的维度 / 发出去的维度
+#[test]
+fn 出生信息里是世界的维度() {
+    let mut lv = sim::level::Level::new(1);
+    lv.dimension = cave();
+    let p = sim::player::Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    assert_eq!(server::sync::own::spawn_info(&p, &lv).dimension, cave(), "出生信息里的维度应是他所在世界的");
+}
+
+// levels / 世界知道自己的维度（需求正文：`respawn` 里的维度是玩家所在世界的）
+#[test]
+fn 重生的包里是世界的维度() {
+    let mut s = Stage::new(GameMode::Survival);
+    s.g.lv.dimension = cave();
+    s.die("death.attack.drown");
+    let got = all::<ClientboundRespawn>(&s.ask_respawn());
+    assert_eq!(got.len(), 1, "前提：重生了一次");
+    assert_eq!(got[0].common_player_spawn_info.dimension, cave(), "`respawn` 里的维度应是他所在世界的");
 }
 
 // player-state / 重生 / 立即重生

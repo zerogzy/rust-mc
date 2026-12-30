@@ -282,7 +282,7 @@ fn eater() -> Player {
 /// 返回（手里剩的，另外给玩家的，交出的命令），命令还没执行。
 fn eat(p: &mut Player, lv: &mut Level, held: Stack) -> (Slot, Slot, Vec<Cmd>) {
     let food = sim::vitals::food(held.name()).unwrap_or_else(|| panic!("{} 不是食物", held.name()));
-    let (out, mut cmds) = sim::item_use::finish(p, lv, held, &mut |p, _, s| p.consume(s.name(), &food));
+    let (out, mut cmds) = sim::item_use::finish(p, lv, held.clone(), &mut |p, _, s| p.consume(s.name(), &food));
     let left = food.left.and_then(|n| Stack::named(n, 1));
     let (hand, extra) = sim::item_use::remainder(held.count, out, left, p.mode == GameMode::Creative);
     cmds.extend(sim::item_behavior::finish_using_item(p, held.id, lv));
@@ -374,7 +374,7 @@ fn foods_eaten_match_port() {
             let mut count: HashMap<String, u32> = HashMap::new();
             for _ in 0..TIMES {
                 let mut p = eater();
-                let (hand, extra, cmds) = eat(&mut p, &mut g.lv, held);
+                let (hand, extra, cmds) = eat(&mut p, &mut g.lv, held.clone());
                 *count.entry(outcome(name, &mut p, hand, extra, cmds)).or_default() += 1;
             }
             for (what, n) in &count {

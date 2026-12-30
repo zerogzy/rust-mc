@@ -90,10 +90,10 @@ fn setup(x: i32) -> Sim {
     let mut coil = Stack::named("wirecoil_copper", 4);
     let (ok, say) = s.click(&mut coil, IVec3::new(1, 10, 0), UP, DVec3::new(0.5, 1.0, 0.5));
     assert!(ok && say.is_none(), "{say:?}");
-    assert_ne!(coil.unwrap().tag, 0, "线圈记住了第一头");
+    assert_ne!(coil.clone().unwrap().tag, 0, "线圈记住了第一头");
     let (ok, say) = s.click(&mut coil, IVec3::new(x, 10, 0), UP, DVec3::new(0.5, 1.0, 0.5));
     assert!(ok && say.is_none(), "{say:?}");
-    assert_eq!(coil.unwrap().count, 3, "用掉一卷");
+    assert_eq!(coil.clone().unwrap().count, 3, "用掉一卷");
     assert_eq!(coil.unwrap().tag, 0);
     assert_eq!(s.lv.wirenet.iter().count(), 1);
     s
@@ -388,7 +388,7 @@ fn logic_unit_inverts() {
     let id = s.get(IVec3::new(3, 9, 0));
     let drops = s.edit(|e| e.drops(IVec3::new(3, 9, 0), id, None));
     let unit = drops.iter().find(|d| d.name() == "logic_unit").expect("掉逻辑单元");
-    assert!(matches!(sim::tech::item_data(unit.tag), Some(sim::tech::ItemData::Circuits(l)) if l.len() == 2));
+    assert!(matches!(unit.tech(), Some(sim::tech::ItemData::Circuits(l)) if l.len() == 2));
 }
 
 /// 电路台：有电、料够才出板；拿走扣电扣料，名字写在板上。
@@ -404,18 +404,18 @@ fn circuit_table_assembles() {
         be.items = vec![Stack::named("circuit_board", 4), Stack::named("electron_tube", 8), Stack::named("wire_copper", 8), None, None];
         e.table_set(m, Some(i.clone()), "门");
     });
-    let out = |s: &Sim| s.lv.entities.get(&m).and_then(|b| b.items.get(TABLE_OUT).copied().flatten());
+    let out = |s: &Sim| s.lv.entities.get(&m).and_then(|b| b.items.get(TABLE_OUT).cloned().flatten());
     assert!(out(&s).is_none(), "没电不该出");
     s.edit(|e| {
         e.tech(m).energy = 2 * ASSEMBLY_ENERGY;
         e.table_set(m, Some(i.clone()), "门");
     });
     let o = out(&s).expect("有电该出板");
-    assert_eq!(sim::item::title_text(o.title), "门");
+    assert_eq!(o.title.as_str(), "门");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(sim::tech::logic::instr_of(&got), Some(&i));
     let be = s.lv.entities.get(&m).unwrap();
-    let n = |k: usize| be.items[k].map_or(0, |s| s.count as i32);
+    let n = |k: usize| be.items[k].clone().map_or(0, |s| s.count as i32);
     assert_eq!((n(0), n(1), n(2)), (3, 8 - i.cost(1), 8 - i.cost(2)));
     assert_eq!(be.tech.as_ref().unwrap().energy, ASSEMBLY_ENERGY);
 }
@@ -434,9 +434,9 @@ fn circuit_table_edits() {
         be.items = vec![None, None, None, circuit_board(&i, "旧"), None];
         e.table_set(m, None, "");
     });
-    let o = s.lv.entities.get(&m).and_then(|b| b.items[TABLE_OUT]).expect("改写不要料");
+    let o = s.lv.entities.get(&m).and_then(|b| b.items[TABLE_OUT].clone()).expect("改写不要料");
     assert_eq!(instr_of(&o), Some(&i));
-    assert_eq!(sim::item::title_text(o.title), "旧");
+    assert_eq!(o.title.as_str(), "旧");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(instr_of(&got), Some(&i));
     assert!(s.lv.entities.get(&m).unwrap().items[3].is_none(), "旧板用掉");
@@ -562,7 +562,7 @@ fn strip_curtain_signal_and_colour() {
     s.put(top, "stone");
     let p = IVec3::new(0, 12, 0);
     let dyed = craft(&[Stack::named("strip_curtain", 1).unwrap(), Stack::named("red_dye", 1).unwrap()]).unwrap();
-    assert_eq!(colour_of(dyed.tag), 0xD79692);
+    assert_eq!(colour_of(&dyed), 0xD79692);
     assert!(craft(&[Stack::named("strip_curtain", 1).unwrap(), Stack::named("stick", 1).unwrap()]).is_none());
     let u = Use { pos: top, face: 3, point: DVec3::new(0.5, 13.0, 0.5), inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     let far = Aabb::new(DVec3::splat(100.0), DVec3::splat(101.0));
@@ -576,7 +576,7 @@ fn strip_curtain_signal_and_colour() {
     let lit = |s: &Sim| reg().is(s.get(p + IVec3::X), "lit", "true");
     s.tick(2);
     assert!(!lit(&s));
-    let body = sim::level::Body { id: sim::mob::PLAYER, bbox: Aabb::new(p.as_dvec3() + DVec3::new(0.2, -1.0, 0.2), p.as_dvec3() + DVec3::new(0.8, 0.8, 0.8)), living: true, shift: false, on_ground: true };
+    let body = sim::level::Body { id: sim::mob::PLAYER, bbox: Aabb::new(p.as_dvec3() + DVec3::new(0.2, -1.0, 0.2), p.as_dvec3() + DVec3::new(0.8, 0.8, 0.8)), living: true, shift: false, on_ground: true, kind: None };
     s.lv.bodies = vec![body];
     s.tick(1);
     assert!(lit(&s), "碰到就亮");
@@ -626,7 +626,7 @@ fn toolbox_place_open_pickup() {
     let ground = IVec3::new(0, 9, 0);
     let bread = Stack::named("bread", 4).unwrap();
     let mut items = vec![None; sim::tech::toolbox::SLOTS];
-    items[0] = Some(bread);
+    items[0] = Some(bread.clone());
     let tag = s.lv.pack(items);
     let tb = Stack { tag, ..Stack::named("toolbox", 1).unwrap() };
     let u = Use { pos: ground, face: UP, point: DVec3::new(0.5, 10.0, 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift: true };
@@ -634,7 +634,7 @@ fn toolbox_place_open_pickup() {
     assert_eq!(p, IVec3::new(0, 10, 0));
     // yaw 0 = 面朝南，镜像 = 朝北
     assert!(reg().is(s.get(p), "facing", "north"), "{}", reg().full_name(s.get(p)));
-    assert_eq!(s.lv.entities.get(&p).and_then(|b| b.items[0]), Some(bread));
+    assert_eq!(s.lv.entities.get(&p).and_then(|b| b.items[0].clone()), Some(bread.clone()));
     let mut none = None;
     let (ok, _) = s.click(&mut none, p, UP, DVec3::new(0.5, 0.6, 0.5));
     assert!(!ok || s.get(p) != AIR);
@@ -643,7 +643,7 @@ fn toolbox_place_open_pickup() {
         let mut held = None;
         let mut h = sim::uses::Hand { held: &mut held, creative: false, hungry: true, ate: None, eye: DVec3::new(0.5, 11.62, 3.5), give: vec![], hotbar: None, seated: false, meal: None, bag: None, shift: true, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() };
         e.use_block(&u, &mut h);
-        e.lv.events.iter().find_map(|ev| if let Event::Throw { stack, .. } = ev { Some(*stack) } else { None })
+        e.lv.events.iter().find_map(|ev| if let Event::Throw { stack, .. } = ev { Some(stack.clone()) } else { None })
     });
     assert_eq!(s.get(p), AIR);
     let t = thrown.expect("没扔出来");
@@ -664,11 +664,11 @@ fn ie_crafting_table() {
         be.items[GRID0] = Stack::named("oak_log", 2);
         e.inventory_changed(p);
     });
-    let out = s.lv.entities.get(&p).and_then(|b| b.items[OUT]);
+    let out = s.lv.entities.get(&p).and_then(|b| b.items[OUT].clone());
     assert_eq!(out.map(|o| (o.name(), o.count)), Some(("oak_planks", 4)));
     let (o, spill) = s.edit(|e| e.craft_table_take(p)).unwrap();
     assert_eq!((o.name(), spill.len()), ("oak_planks", 0));
-    assert_eq!(s.lv.entities.get(&p).and_then(|b| b.items[GRID0]).map(|x| x.count), Some(1));
+    assert_eq!(s.lv.entities.get(&p).and_then(|b| b.items[GRID0].clone()).map(|x| x.count), Some(1));
     let drops = s.edit(|e| e.drops(p, e.get(p), None));
     assert!(drops.iter().all(|d| d.name() != "oak_planks"), "{drops:?}");
 }
@@ -746,7 +746,7 @@ fn blueprint_shelf_slots() {
     let (ok, _) = s.click(&mut bp, p, 5, DVec3::new(0.9, 0.9, 0.0));
     assert!(ok);
     assert!(reg().is(s.get(p), "blueprint_0", "true"));
-    assert_eq!(bp.unwrap().count, 1);
+    assert_eq!(bp.clone().unwrap().count, 1);
     let (ok, _) = s.click(&mut bp, p, 5, DVec3::new(0.1, 0.1, 0.0));
     assert!(ok && reg().is(s.get(p), "blueprint_8", "true") && bp.is_none());
     // 拿着别的东西点空格：交给物品
@@ -763,7 +763,7 @@ fn blueprint_shelf_slots() {
         e.set(p, AIR);
         let id = reg().default_of("blueprint_shelf").unwrap();
         e.set(p, id);
-        e.ie_unpack(p, drops[0]);
+        e.ie_unpack(p, drops[0].clone());
     });
     assert!(reg().is(s.get(p), "blueprint_8", "true") && reg().is(s.get(p), "blueprint_0", "false"));
 }

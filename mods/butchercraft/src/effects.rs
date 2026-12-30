@@ -67,16 +67,16 @@ fn stain(fx: Fx, ctx: &mut Ctx) {
         return;
     }
     ctx.cmd(Cmd::edit(move |cx| {
-        let slot = |k: usize| -> Slot { if k < 37 { cx.items.slots[k] } else { cx.items.armor[k - 37] } };
+        let slot = |k: usize| -> Slot { if k < 37 { cx.items.slots[k].clone() } else { cx.items.armor[k - 37].clone() } };
         if !slot(at).is_some_and(|s| own(&s).is_some_and(|n| n.ends_with("_carcass"))) {
             return;
         }
         let creative = cx.player.mode == modapi::GameMode::Creative;
         for (k, gear, e) in [(0, "boots", fx.trail), (1, "apron", fx.splatter)] {
-            match cx.items.armor[k] {
-                Some(s) if is_own(Some(s), gear) => {
+            match cx.items.armor[k].clone() {
+                Some(s) if is_own(Some(s.clone()), gear) => {
                     if !creative {
-                        cx.items.armor[k] = s.wear(1);
+                        cx.items.armor[k] = cx.edits.lv.wear(s, 1);
                     }
                 }
                 _ => cx.cmds.push(Cmd::Potion(e, 3600, 0)),
@@ -92,7 +92,7 @@ fn shield(fx: Fx, who: &Actor, ctx: &mut Ctx) {
     }
     ctx.cmd(Cmd::edit(move |cx| {
         for (gear, e) in fx.gear() {
-            if cx.items.slots.iter().chain(&cx.items.armor).any(|s| is_own(*s, gear)) {
+            if cx.items.slots.iter().chain(&cx.items.armor).any(|s| is_own(s.clone(), gear)) {
                 cx.cmds.push(Cmd::RemoveEffect(e));
             }
         }

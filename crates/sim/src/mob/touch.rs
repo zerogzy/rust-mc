@@ -20,6 +20,8 @@ pub enum Used {
     /// 什么都没用掉，但有动作。
     Done,
     Ride(u32),
+    /// 打开对着它的菜单（[`super::Interaction::open_menu`]）。
+    Open(crate::menu::MenuKey),
 }
 
 fn dye(item: &str) -> Option<u8> {
@@ -30,14 +32,11 @@ fn dye(item: &str) -> Option<u8> {
 impl Mobs {
     pub fn interact(&mut self, i: usize, held: Option<&'static str>, env: &Env, get: &(dyn Fn(IVec3) -> BlockId + Sync)) -> Used {
         let (r, r2) = (self.f(), self.f());
-        let chew = 1.0 + (r - r2) * 0.2;
-        let mine = self.owned_by(&self.list[i], env.who);
-        let me = self.people.iter().find(|p| p.0 == env.who).map(|p| p.1);
         let m = &mut self.list[i];
         if !m.alive() {
             return Used::Pass;
         }
-        let (kind, spec, pos, baby, tame) = (m.kind, m.kind.spec(), m.pos, m.baby(), m.has(flag::TAME));
+        let (kind, pos) = (m.kind, m.pos);
         let h = held.unwrap_or("");
         // 刷怪蛋点在同类身上：生一只小的
         if Kind::of_spawn_egg(h) == Some(kind) {
@@ -58,9 +57,27 @@ impl Mobs {
             Used::Pass => {}
             u => return u,
         }
-        if let Some(u) = self.class_interact(i, held, env) {
+        if let Some(u) = self.class_interact(i, held, env, get, (r, r2)) {
             return u;
         }
+        self.engine_interact(i, held, env, get, (r, r2))
+    }
+
+    /// 引擎自己的那一半：实体类的 `mobInteract` 没管的（给鞍、剪毛、染色、驯服、喂食、骑）。实体类里调 `super.mobInteract` 也走这里。
+    pub(super) fn engine_interact(
+        &mut self,
+        i: usize,
+        held: Option<&'static str>,
+        env: &Env,
+        get: &(dyn Fn(IVec3) -> BlockId + Sync),
+        (r, r2): (f32, f32),
+    ) -> Used {
+        let chew = 1.0 + (r - r2) * 0.2;
+        let mine = self.owned_by(&self.list[i], env.who);
+        let me = self.people.iter().find(|p| p.0 == env.who).map(|p| p.1);
+        let m = &self.list[i];
+        let (kind, spec, pos, baby, tame) = (m.kind, m.kind.spec(), m.pos, m.baby(), m.has(flag::TAME));
+        let h = held.unwrap_or("");
         if let Some(u) = self.ask(&|p: IVec3| get(p), |x, herd| x.interact(herd, i, held, env)) {
             return u;
         }

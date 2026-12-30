@@ -8,7 +8,7 @@ use world::{AIR, BlockId, Identifier};
 use world::blocks::reg;
 
 use crate::entities::{Kind, World};
-use crate::game::show::{DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, FACES, POTION_SPLASH, TELEPORT_TRAIL};
+use crate::game::show::{BREWED, COBWEB_PLACED, DESTROY_BLOCK, DESTROY_PROGRESS, DESTROY_PROGRESS_SOUND, EXTINGUISH_FIRE, FACES, INSTANT_POTION_BREAK, INSTANT_POTION_SPLASH, POTION_BREAK, POTION_SPLASH, TELEPORT_TRAIL};
 use crate::game::{Particle, Show, Source};
 use crate::interact::Event;
 use crate::options::{SND_BLOCK, SND_NEUTRAL, SND_PLAYER, SND_WEATHER};
@@ -96,12 +96,20 @@ impl Fx {
                     self.block_sound(SND_BLOCK, id, 0, pos.as_vec3(), |v| (v + 1.0) / 2.0, 0.8);
                     self.world.destroy_particles(pos.floor().as_ivec3(), id);
                 }
-                // 碎瓶声、瓶子渣、一大团药水粒子
-                Show::LevelEvent { event: POTION_SPLASH, pos, data: id } => {
+                Show::LevelEvent { event: event @ (POTION_SPLASH | INSTANT_POTION_SPLASH), pos, data: color } => self.world.potion_splash(pos, color, event == INSTANT_POTION_SPLASH, eye),
+                Show::LevelEvent { event: BREWED, pos, .. } => self.sounds.play(SND_BLOCK, "block.brewing_stand.brew", Some((pos + 0.5).as_vec3()), 1.0, 1.0),
+                Show::LevelEvent { event: EXTINGUISH_FIRE, pos, .. } => {
+                    let pitch = 2.6 + (self.sounds.rand() - self.sounds.rand()) * 0.8;
+                    self.sounds.play(SND_BLOCK, "block.fire.extinguish", Some(pos.as_vec3()), 0.5, pitch);
+                }
+                Show::LevelEvent { event: POTION_BREAK | INSTANT_POTION_BREAK, pos, .. } => {
                     let pitch = self.sounds.rand() * 0.1 + 0.9;
                     self.sounds.play(SND_NEUTRAL, "entity.splash_potion.break", Some(pos.as_vec3()), 1.0, pitch);
-                    self.world.bits(pos, id, 8);
-                    self.world.puff("effect", pos, DVec3::splat(0.5), 100);
+                }
+                Show::LevelEvent { event: COBWEB_PLACED, pos, .. } => {
+                    self.world.poof_in(pos.floor(), 10, eye);
+                    let pitch = (self.sounds.rand() - self.sounds.rand()) * 0.2 + 1.0;
+                    self.sounds.play(SND_BLOCK, "block.cobweb.place", Some(pos.as_vec3()), 1.0, pitch);
                 }
                 // LevelEventHandler 2018：128 颗传送门粒子撒在两格之间
                 Show::LevelEvent { event: TELEPORT_TRAIL, pos, data } => {
@@ -165,7 +173,7 @@ impl Fx {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
                     self.world.spark(Kind::Star, pos, vel + DVec3::new(a as f64 - 0.5, 0.0, b as f64 - 0.5) * 0.15, [1.0; 3]);
                 }
-                Show::Firework { pos, vel, tag } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, tag)),
+                Show::Firework { pos, vel, firework } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, firework)),
                 Show::Flushed { pos, stack } => self.flushed.push(crate::flushed::Flushed { pos, stack, age: 0 }),
                 Show::Ext(f) => {
                     use sim::player::ext::ExtParticle as P;

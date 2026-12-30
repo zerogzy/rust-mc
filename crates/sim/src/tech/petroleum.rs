@@ -400,7 +400,7 @@ impl Edits<'_> {
                 if w.len < w.max_len() {
                     if w.pipes <= 0 && has_pipe {
                         let be = self.entity(m);
-                        if let Some(s) = be.items[0] {
+                        if let Some(s) = be.items[0].clone() {
                             be.items[0] = s.with(s.count - 1);
                             w.pipes = PIPE_WORTH;
                             active = true;
@@ -728,7 +728,7 @@ impl Edits<'_> {
         if be.items.is_empty() {
             be.items.push(None);
         }
-        let stack = be.items[0];
+        let stack = be.items[0].clone();
         let buckshot = |s: &Stack| s.name() == "bullet_buckshot";
         if h.shift && stack.is_some() {
             h.give.extend(self.entity(m).items[0].take());
@@ -754,11 +754,11 @@ impl Edits<'_> {
             self.lv.events.push(crate::level::Event::Survey { pos: m, dist: d as f32 });
             let res = self.lv.survey(m.x, m.z);
             if let Some(s) = Stack::named("survey_result", 1) {
-                h.give.push(Stack { tag: super::data_tag(&super::ItemData::Survey(res)), ..s });
+                h.give.push(s.with_tech(super::ItemData::Survey(res)));
             }
             return true;
         }
-        let held = h.held.unwrap();
+        let held = h.held.clone().unwrap();
         if buckshot(&held) && stack.is_none() {
             self.entity(m).items[0] = Some(Stack { count: 1, ..held });
             h.spend();

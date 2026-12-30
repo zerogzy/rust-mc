@@ -57,13 +57,13 @@ impl Extra {
     pub(super) fn add(self, r: &mut super::Rules) {
         for (from, out) in self.cut {
             for &i in &from {
-                r.cut.entry(i).or_default().push(out);
+                r.cut.entry(i).or_default().push(out.clone());
             }
         }
         for (station, from, out, time, page, group) in self.cook {
             // 两条都对得上时用第一条
             for &i in &from {
-                r.jar_cook.entry((station, i)).or_insert((out, time));
+                r.jar_cook.entry((station, i)).or_insert((out.clone(), time));
             }
             if station != "campfire" {
                 r.book.push(Recipe { w: 0, h: 0, key: vec![from], out, cook: time, page, group, station: Some(station) });
@@ -216,16 +216,25 @@ fn result(v: &Value) -> Result<(String, u64), Fail> {
     Ok((id.to_string(), count))
 }
 
-/// 注册到 `minecraft` 的模组物品的合成，从官方 jar 读和物品同名的那一条（vanilla-extra-mobs design.md D14）。
-fn official() -> Vec<(String, String, Vec<u8>)> {
+/// 注册到 `minecraft` 的模组物品的合成，从官方 jar 读和物品同名的那一条（vanilla-extra-mobs design.md D14），
+/// 加上模组指定的目录 `dirs` 里的全部（vanilla-extra-brewing design.md D1）。
+fn official(dirs: &[String]) -> Vec<(String, String, Vec<u8>)> {
     let r = reg();
-    let names: Vec<&str> = r.items[r.vanilla_items..].iter().filter(|i| i.ident.namespace() == "minecraft").map(|i| i.ident.path()).collect();
+    let mut names: Vec<String> = r.items[r.vanilla_items..].iter().filter(|i| i.ident.namespace() == "minecraft").map(|i| i.ident.path().to_string()).collect();
+    for d in dirs {
+        const ROOT: &str = "data/minecraft/recipe/";
+        let Some(files) = modjar::list_official(&format!("{ROOT}{d}/")) else {
+            warn(format!("读不到官方 jar，配方目录 {d} 是空的"));
+            continue;
+        };
+        names.extend(files.iter().filter_map(|f| Some(f.strip_prefix(ROOT)?.strip_suffix(".json")?.to_string())));
+    }
     if names.is_empty() {
         return Vec::new();
     }
     let files: Vec<String> = names.iter().map(|n| format!("data/minecraft/recipe/{n}.json")).collect();
     let Some(found) = modjar::read_official(&files) else {
-        warn(format!("读不到官方 jar，{} 种原版物品合成不了", names.len()));
+        warn(format!("读不到官方 jar，{} 条原版配方加载不了", names.len()));
         return Vec::new();
     };
     names.iter().zip(found).filter_map(|(n, b)| Some((format!("minecraft:{n}"), "官方 jar".to_string(), b?))).collect()
@@ -233,7 +242,7 @@ fn official() -> Vec<(String, String, Vec<u8>)> {
 
 fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Extra) {
     let files = jars.data_files("recipe").into_iter().map(|f| (format!("{}:{}", f.namespace, f.path), f.jar, f.bytes));
-    for (name, jar, bytes) in official().into_iter().chain(files) {
+    for (name, jar, bytes) in official(&types.official_recipes).into_iter().chain(files) {
         let Some(v) = parse(&bytes, &format!("配方 {name}"), &jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
         if let Err(e) = no_conditions(&v) {

@@ -14,6 +14,9 @@ import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -31,6 +34,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.SpawnPlacementTypes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
 import net.rmc.EngineGoal;
 import net.rmc.Json;
@@ -47,11 +52,12 @@ public final class Mobs {
             List.of("canUse", "canContinueToUse", "start", "stop", "tick", "isInterruptable", "requiresUpdateEveryTick");
     /** 引擎会回调的方法，位置就是重写位。 */
     private static final List<String> CALLED =
-            List.of("aiStep", "getWalkTargetValue", "shouldDropLoot", "addAdditionalSaveData", "readAdditionalSaveData");
+            List.of("aiStep", "getWalkTargetValue", "shouldDropLoot", "addAdditionalSaveData", "readAdditionalSaveData", "tick", "customServerAiStep",
+                    "travel", "finalizeSpawn", "mobInteract", "getSoundVolume");
     /** 引擎不会调的方法，模组重写了就在日志里说一声。 */
     private static final List<String> IGNORED = List.of(
-            "getBreedOffspring", "getBaseExperienceReward", "finalizeSpawn", "mobInteract", "tick", "customServerAiStep", "checkDespawn",
-            "removeWhenFarAway", "canMate", "getAmbientSoundInterval", "playStepSound", "getSoundVolume", "getVoicePitch", "travel", "hurtServer",
+            "getBreedOffspring", "getBaseExperienceReward", "checkDespawn",
+            "removeWhenFarAway", "canMate", "getAmbientSoundInterval", "hurtServer",
             "die", "dropCustomDeathLoot");
 
     /** 一个走桥的生物类型。 */
@@ -219,16 +225,32 @@ public final class Mobs {
             }
         }
         proto.rmcFill(Entity.NO_TARGET, false, 1.0F);
+        String step = "";
+        if (Commit.overridden(c, "playStepSound")) {
+            // 引擎只有一个固定的脚步声：在石头上问一次，取头一个（bridge-hooks design.md D7）
+            try {
+                List<SoundEvent> heard = proto.rmcStepSounds(Blocks.STONE.defaultBlockState());
+                step = heard.isEmpty() ? "" : sound(heard.get(0));
+            } catch (Throwable t) {
+                asked(id, "playStepSound", t);
+            }
+        }
+        float pitch = 1.0F;
+        try {
+            pitch = proto.getVoicePitch();
+        } catch (Throwable t) {
+            asked(id, "getVoicePitch", t);
+        }
         String[] food = proto instanceof Animal a ? itemNames(a::rmcIsFood) : new String[0];
         EntityDimensions dims = type.getDimensions();
         float[] typeNums = {dims.width(), dims.height(), dims.eyeHeight(), type.rmcTrackingRange(), type.rmcUpdateInterval(),
-                type.rmcFarFromPlayer() ? 1.0F : 0.0F, babyScale, babyEye};
+                type.rmcFarFromPlayer() ? 1.0F : 0.0F, babyScale, babyEye, pitch};
         Map<String, Double> values = attrs == null ? null : attrs.rmcValues();
         int at = Native.registerMob(path, type.rmcCategory().getName(), typeNums, values == null ? null : values.keySet().toArray(String[]::new),
                 values == null ? new double[0] : values.values().stream().mapToDouble(Double::doubleValue).toArray(),
                 ints.stream().mapToInt(Integer::intValue).toArray(),
                 texts.toArray(String[]::new), nums.stream().mapToDouble(Double::doubleValue).toArray(), food,
-                new String[] {ambient, babyAmbient, hurt, death}, overrides);
+                new String[] {ambient, babyAmbient, hurt, death, step}, overrides);
         if (at < 0) {
             return;
         }
@@ -238,6 +260,11 @@ public final class Mobs {
         Def def = new Def(id, type, proto, goals);
         DEFS.add(def);
         BY_TYPE.put(type, def);
+    }
+
+    /** 注册时问的方法抛了异常：按没重写处理，照样注册。只问一次，日志也就一条。 */
+    private static void asked(String id, String method, Throwable t) {
+        Native.log(2, "生物 " + id + " 的 " + method + " 出错，按没重写处理：" + Errors.text(t));
     }
 
     private static String sound(SoundEvent s) {
@@ -410,6 +437,51 @@ public final class Mobs {
             fill(c.mob, state).aiStep();
             return null;
         });
+    }
+
+    /** 在 {@link #aiStep} 之后：模组的 tick 几乎都是 super 之后才做事，那时原版已经走完（bridge-hooks design.md D5）。 */
+    static void tick(int handle, double[] state) {
+        Copy c = at(handle);
+        c.locked(() -> {
+            fill(c.mob, state).tick();
+            return null;
+        });
+    }
+
+    static void customServerAiStep(int handle, double[] state) {
+        Copy c = at(handle);
+        c.locked(() -> {
+            fill(c.mob, state).rmcCustomServerAiStep();
+            return null;
+        });
+    }
+
+    /**
+     * @param forward 往前走多快（原版的 zza）
+     * @return 模组自己挪了、引擎这一刻不用挪
+     */
+    static boolean travel(int handle, double[] state, float forward) {
+        Copy c = at(handle);
+        return c.locked(() -> !fill(c.mob, state).rmcTravel(new Vec3(0.0, 0.0, forward)));
+    }
+
+    /** 返回的 SpawnGroupData 引擎不用。reason 是 EntitySpawnReason 的名字。 */
+    static void finalizeSpawn(int handle, double[] state, String reason, int difficulty, float effective) {
+        Copy c = at(handle);
+        DifficultyInstance d = new DifficultyInstance(Difficulty.values()[difficulty], effective);
+        c.locked(() -> fill(c.mob, state).finalizeSpawn(ServerLevel.INSTANCE, d, EntitySpawnReason.valueOf(reason), null));
+    }
+
+    /** 引擎不说是哪只手，都算主手。返回 consumesAction。 */
+    static boolean mobInteract(int handle, double[] state, float yaw, float pitch) {
+        Copy c = at(handle);
+        Player player = Callbacks.player(yaw, pitch);
+        return c.locked(() -> fill(c.mob, state).rmcInteract(player, InteractionHand.MAIN_HAND).consumesAction());
+    }
+
+    static float soundVolume(int handle, double[] state) {
+        Copy c = at(handle);
+        return c.locked(() -> fill(c.mob, state).rmcSoundVolume());
     }
 
     /**

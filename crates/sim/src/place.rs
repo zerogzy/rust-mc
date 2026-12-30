@@ -381,7 +381,9 @@ fn wire_connects(id: BlockId, d: Option<usize>) -> bool {
         "SculkSensorBlock",
         "LightningRodBlock",
     ];
-    d.is_some() && SOURCES.iter().any(|c| b.is(c))
+    // 模组方块照自己的 `isSignalSource`（`BlockBehaviour.shouldRedstoneWireConnectTo`）
+    let modded = || crate::behavior::any() && crate::behavior::of_state(id).is_some() && reg().state(id).flag(flag::SIGNAL_SOURCE);
+    d.is_some() && (SOURCES.iter().any(|c| b.is(c)) || modded())
 }
 
 /// 会长长的藤、海带：(头, 身子, 生长方向)。
@@ -485,6 +487,9 @@ impl<'a> Edits<'a> {
                     }
                 }
                 Cmd::Drop(p, stack) => self.lv.events.push(crate::level::Event::Throw { pos: p.as_dvec3() + 0.5, vel: glam::DVec3::new(0.0, 0.2, 0.0), stack }),
+                Cmd::SetData { holder: crate::hooks::Holder::Server, key, value } => {
+                    self.lv.shared.attachments.set_any(key, &*value.0);
+                }
                 Cmd::SetData { holder: crate::hooks::Holder::Level, key, value } => {
                     self.lv.attachments.set_any(key, &*value.0);
                 }
@@ -502,7 +507,7 @@ impl<'a> Edits<'a> {
                 c @ (Cmd::Homes { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::SpawnMob { .. } | Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: crate::hooks::Holder::Entity(_), .. }) => self.lv.mob_cmds.push(c),
                 // mod-effects-particles D6、D8、D9
                 Cmd::After { ticks, cmds } => self.lv.run_later(ticks, cmds),
-                Cmd::Explode { pos, power, interaction } => self.explode_with(pos, power, 4.0, interaction, 0),
+                Cmd::Explode { pos, power, interaction } => self.explode_with(pos, power, 4.0, interaction, 0, false),
                 Cmd::Particles(p) => self.lv.events.push(crate::level::Event::Particles(p)),
                 // 整格拿走、摆放（D9）
                 Cmd::RemoveBlock(p) => self.remove_block(p),
@@ -542,8 +547,18 @@ impl<'a> Edits<'a> {
         self.lv.random()
     }
 
-    /// 只写进去，不通知任何人。
+    /// 只写进去，不通知任何人；兴趣点照样跟着变（`Level.setBlock` 不管标志位都调 `updatePOIOnBlockStateChange`）。
     pub fn put(&mut self, p: IVec3, id: BlockId) {
+        // 客户端没有生物来取，不记
+        if let Some(t) = self.lv.poi.as_ref().filter(|_| !self.lv.client_side) {
+            let (old, new) = (t.of(self.get(p)), t.of(id));
+            if old != new {
+                self.lv.poi_changes.push((p, old, new));
+            }
+        }
+        if self.lv.watch_shapes && reg().collision(self.get(p)) != reg().collision(id) {
+            self.lv.shape_changes.push(p);
+        }
         if self.map.insert(p, id).is_none() {
             self.order.push(p);
         }
@@ -1202,6 +1217,8 @@ impl<'a> Edits<'a> {
                 "BambooSaplingBlock" if d == UP && named(n, "bamboo") => return base("bamboo"),
                 "BambooStalkBlock" if d == UP && r.same_block(n, id) && num(n, "age") > num(id, "age") => return with(id, "age", "1"),
                 "FarmlandBlock" | "PathBlock" => return if d == UP && !self.survives(id, p) { world::DIRT } else { id },
+                // 原版这两类的 `updateShape` 不问能不能待着（模组的子类重写了 `canSurvive` 也一样）
+                "TrapDoorBlock" | "SlabBlock" => return id,
                 // 门牌、火把、梯子、花草……：靠着的东西没了就掉。
                 "Block" => return if self.survives(id, p) { id } else { AIR },
                 _ => {}
@@ -1218,6 +1235,9 @@ impl<'a> Edits<'a> {
         }
         let r = reg();
         let b = r.block(id);
+        if let Some(yes) = crate::behavior::of_state(id).and_then(|b| b.can_be_replaced(id, c.item, c.u.shift)) {
+            return yes;
+        }
         let same = r.item_id(id) == Some(c.item);
         let stack = |p: &str, max: u32| !c.u.shift && same && num(id, p) < max;
         let more = if b.is("CandleBlock") {
@@ -1254,7 +1274,7 @@ impl<'a> Edits<'a> {
         } else if b.is("VineBlock") && same {
             return (0..6).filter(|&d| on(id, DIR_NAMES[d])).count() < 5;
         } else {
-            crate::behavior::of_state(id).is_some_and(|b| b.can_be_replaced(id, c.item, c.u.shift))
+            false
         };
         more || r.state(id).flag(flag::REPLACEABLE) && !same
     }

@@ -37,10 +37,6 @@ fn rotation(t: &Tag) -> Option<(f32, f32)> {
     (v.0.is_finite() && v.1.is_finite()).then_some(v)
 }
 
-fn bool_of(t: &Tag) -> Option<bool> {
-    t.as_f64().map(|v| v != 0.0)
-}
-
 fn byte(v: bool) -> Tag {
     Tag::Byte(v as i8)
 }
@@ -61,7 +57,7 @@ fn field_tag(v: &Value) -> Option<Tag> {
 
 fn field_value(like: &Value, t: &Tag) -> Option<Value> {
     match like {
-        Value::Bool(_) => bool_of(t).map(Value::Bool),
+        Value::Bool(_) => Tag::as_bool(t).map(Value::Bool),
         Value::Number(n) if n.is_f64() => t.as_f64().map(Value::from),
         Value::Number(_) => t.as_f64().map(|v| Value::from(v as i64)),
         Value::String(_) => t.as_str().map(Value::from),
@@ -108,7 +104,7 @@ fn effects_tag(list: &[MobEffectInstance]) -> Tag {
                     ("id".to_string(), Tag::String(effect_id(e.effect))),
                     ("amplifier".to_string(), Tag::Byte(e.amplifier as i8)),
                     ("duration".to_string(), Tag::Int(e.duration)),
-                    ("ambient".to_string(), Tag::Byte(0)),
+                    ("ambient".to_string(), byte(e.ambient)),
                     ("show_particles".to_string(), byte(e.visible)),
                     ("show_icon".to_string(), byte(e.show_icon)),
                 ]))
@@ -125,7 +121,7 @@ fn effects_from(t: &Tag) -> Vec<MobEffectInstance> {
             let effect = effect_of(c.get("id")?.as_str()?)?;
             let n = |k: &str, d: f64| c.get(k).and_then(Tag::as_f64).unwrap_or(d);
             let show = n("show_particles", 1.0) != 0.0;
-            Some(MobEffectInstance::new(effect, n("duration", 0.0) as i32, n("amplifier", 0.0) as i32 as u8).visible(show).show_icon(n("show_icon", show as i32 as f64) != 0.0))
+            Some(MobEffectInstance::new(effect, n("duration", 0.0) as i32, n("amplifier", 0.0) as i32 as u8).visible(show).show_icon(n("show_icon", show as i32 as f64) != 0.0).ambient(n("ambient", 0.0) != 0.0))
         })
         .collect()
 }
@@ -334,7 +330,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
     let pos = tag.get("Pos").and_then(vec3).map(|p| p.clamp(DVec3::new(-3.0000512e7, -2.0e7, -3.0000512e7), DVec3::new(3.0000512e7, 2.0e7, 3.0000512e7)));
     let vel = tag.get("Motion").and_then(vec3).map(|v| DVec3::select(v.abs().cmpgt(DVec3::splat(10.0)), DVec3::ZERO, v));
     let rot = tag.get("Rotation").and_then(rotation);
-    let ground = tag.get("OnGround").and_then(bool_of);
+    let ground = tag.get("OnGround").and_then(Tag::as_bool);
     let mut rest: Compound = tag.iter().filter(|(k, _)| !BASE.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     match id {
         EntityId::Player(_) => {}
@@ -342,10 +338,10 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let mut take = |k: &str| rest.remove(k);
             let num = |t: Option<Tag>| t.and_then(|t| t.as_f64());
             let (health, hurt, death) = (num(take("Health")), num(take("HurtTime")), num(take("DeathTime")));
-            let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
-            let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
-            let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(bool_of));
-            let no_ai = take("NoAI").as_ref().and_then(bool_of).unwrap_or(false);
+            let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(Tag::as_bool));
+            let (sit, sheared, color) = (take("Sitting").as_ref().and_then(Tag::as_bool), take("Sheared").as_ref().and_then(Tag::as_bool), num(take("Color")));
+            let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(Tag::as_bool));
+            let no_ai = take("NoAI").as_ref().and_then(Tag::as_bool).unwrap_or(false);
             let equipment = take("equipment");
             let worn = |s: EquipmentSlot| super::item_nbt::read(equipment.as_ref()?.as_compound()?.get(s.name())?.as_compound()?);
             let gear = EquipmentSlot::ALL.map(worn);
@@ -355,7 +351,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 Some(Tag::IntArray(u)) => <[i32; 4]>::try_from(u).ok(),
                 _ => None,
             };
-            let baby = take("IsBaby").as_ref().and_then(bool_of).unwrap_or(false);
+            let baby = take("IsBaby").as_ref().and_then(Tag::as_bool).unwrap_or(false);
             let fall = tag.get("fall_distance").and_then(Tag::as_f64);
             host.with_mobs(&mut |mobs, _| {
                 let Some(i) = mobs.find(n) else { return };
@@ -407,7 +403,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 m.fire = fire.unwrap_or(0.0).clamp(0.0, i16::MAX as f64) as i16;
                 m.set(flag::LEFT_HANDED, left.unwrap_or(false));
                 m.set(flag::NO_AI, no_ai);
-                for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear) {
+                for (s, item) in EquipmentSlot::ALL.into_iter().zip(gear.clone()) {
                     m.set_item_slot(s, item);
                 }
                 if m.kind.pet() {
@@ -547,7 +543,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
     // NBT 里写了 UUID 就用它
     let uuid = uuid_in(nbt);
     let id = match ty {
-        EType::Player => return Err(FAILED),
+        EType::Player | EType::Arrow => return Err(FAILED),
         EType::Mob(kind) => {
             let mut id = 0;
             host.with_mobs(&mut |mobs, v| {
@@ -580,7 +576,7 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
     if let EntityId::Mob(n) = id
         && plain
     {
-        host.with_mobs(&mut |mobs, _| mobs.finalize_spawn(n, crate::hooks::Why::Summoned, &mut None));
+        host.with_mobs(&mut |mobs, _| mobs.finalize_spawn(n, crate::hooks::Why::Command, &mut None));
     }
     Ok(Some(id))
 }

@@ -43,7 +43,7 @@ impl BlockBehaviour for Computer {
     /// 战利品表：有名字或者有编号，创造模式敲掉也掉一个。
     fn player_will_destroy(&self, c: &mut BlockCtx, _: BlockId, pos: IVec3, creative: bool) {
         let b = c.edits().lv.entities.get(&pos);
-        let keep = b.is_some_and(|b| b.title != 0 || b.extra.get::<Unit>().is_some_and(|u| u.id.is_some()));
+        let keep = b.is_some_and(|b| !b.title.is_empty() || b.extra.get::<Unit>().is_some_and(|u| u.id.is_some()));
         if let Some(s) = host::stack_of(b).filter(|_| creative && keep) {
             c.drop(pos, s);
         }
@@ -72,7 +72,7 @@ impl BlockBehaviour for Computer {
 
 /// 没起名字的写上几号（`AbstractComputerItem.appendHoverText`）。
 fn hover(s: &Stack, t: &mut HoverText) {
-    if let (Some(id), 0) = (host::item_state(s).0, s.title) {
+    if let (Some(id), true) = (host::item_state(s).0, s.title.is_empty()) {
         t.translatable_args("gui.computercraft.tooltip.computer_id", &[&id.to_string()], GRAY);
     }
 }

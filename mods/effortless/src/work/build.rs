@@ -71,7 +71,7 @@ impl Storage {
             if n == 0 {
                 break;
             }
-            if let Some(st) = *s
+            if let Some(st) = s.clone()
                 && st.id == item
                 && st.tag == 0
             {
@@ -86,8 +86,8 @@ impl Storage {
     fn tool(&self, id: BlockId, reserved: u16) -> Option<usize> {
         let left = |s: &Stack|s.durability() > 0 && s.durability() - s.damage > reserved;
         let digger = |n: &str| ["_pickaxe", "_axe", "_shovel", "_hoe"].iter().any(|t| n.ends_with(t));
-        let correct = |i: usize| self.slots[i].filter(|s| left(s) && digger(s.name()) && can_harvest(Some(*s), id) && mine_speed(Some(*s), id) > 1.0);
-        (0..37).find(|&i| correct(i).is_some()).or_else(|| (0..37).find(|&i| self.slots[i].is_some_and(|s| left(&s) && digger(s.name()))))
+        let correct = |i: usize| self.slots[i].clone().filter(|s| left(s) && digger(s.name()) && can_harvest(Some(s.clone()), id) && mine_speed(Some(s.clone()), id) > 1.0);
+        (0..37).find(|&i| correct(i).is_some()).or_else(|| (0..37).find(|&i| self.slots[i].clone().is_some_and(|s| left(&s) && digger(s.name()))))
     }
 }
 
@@ -99,14 +99,14 @@ fn need(state: BlockId) -> u32 {
 
 /// 这一批在世界里做（real）或者只是看看。返回每格结果；real 时顺带挖坏的工具名单（放声音用）。
 pub fn run(ops: &[Op], who: &Who, inv: &mut PlayerItems, e: &mut Edits, real: bool) -> (Vec<Done>, bool) {
-    let mut store = Storage { slots: inv.slots, infinite: who.creative };
+    let mut store = Storage { slots: inv.slots.clone(), infinite: who.creative };
     let hand_item = inv.selected_stack().map_or(AIR, |s| s.id);
     let mut out = Vec::with_capacity(ops.len());
     let mut broke_tool = false;
     for op in ops {
         let before = e.get(op.pos);
         let res = match op.what {
-            What::Update(state) => update(op, state, before, who, hand_item, &mut store, e, real, &mut broke_tool),
+            What::Update(state) => update(op, state, before, who, hand_item, inv.selected, &mut store, e, real, &mut broke_tool),
             What::Interact => interact(op, before, who, &mut store, inv.selected, e, real),
             What::Copy => {
                 if before == AIR {
@@ -125,7 +125,7 @@ pub fn run(ops: &[Op], who: &Who, inv: &mut PlayerItems, e: &mut Edits, real: bo
 }
 
 #[allow(clippy::too_many_arguments)]
-fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item: BlockId, store: &mut Storage, e: &mut Edits, real: bool, broke_tool: &mut bool) -> Res {
+fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item: BlockId, selected: usize, store: &mut Storage, e: &mut Edits, real: bool, broke_tool: &mut bool) -> Res {
     if who.spectator {
         return Res::FailGameMode;
     }
@@ -143,7 +143,7 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
             Strategy::Disabled => e.can_replace(hand_item, who.use_at(op)),
             Strategy::BlocksAndAir => true,
             Strategy::BlocksOnly => world != AIR,
-            Strategy::OffhandOnly => match store.slots[36] {
+            Strategy::OffhandOnly => match store.slots[36].clone() {
                 None => world != AIR,
                 Some(off) => world != AIR && r.item_id(world) == Some(off.id),
             },
@@ -170,19 +170,21 @@ fn update(op: &Op, state: Option<BlockId>, world: BlockId, who: &Who, hand_item:
         if placing && !who.creative && r.item_id(state).is_none_or(|it| store.count(it) < need(state)) {
             return Res::FailItems;
         }
-        let t = tool.and_then(|i| store.slots[i]);
+        // 能直接盖掉的不挑工具，真做时用手上拿着的（`destroyBlockInternal` 的 `itemInHand`）
+        let tool = tool.or((real && !who.creative).then_some(selected));
+        let t = tool.and_then(|i| store.slots[i].clone());
         if real {
             e.dig_quiet(op.pos, t, who.creative);
             if e.get(op.pos) != AIR && !r.state(e.get(op.pos)).flag(flag::REPLACEABLE) {
                 return Res::FailUnknown;
             }
         }
+        // 真做时照这把工具自己的（`ItemStack.mineBlock`），预演一律算 1（`miningTool.damage(1)`）
         if let Some(i) = tool
-            && !who.creative
-            && r.block(world).hardness != 0.0
-            && let Some(s) = store.slots[i]
+            && let Some(s) = store.slots[i].clone().filter(|s| s.durability() > 0)
+            && let n @ 1.. = if real { sim::item::damage_per_block(&s, world) } else { 1 }
         {
-            store.slots[i] = s.wear(1);
+            store.slots[i] = e.lv.wear(s, n);
             *broke_tool |= store.slots[i].is_none();
         }
     }
@@ -208,8 +210,8 @@ fn interact(op: &Op, world: BlockId, who: &Who, store: &mut Storage, selected: u
     if world == AIR {
         return Res::FailAir;
     }
-    let held = store.slots[selected];
-    if let Some(s) = held
+    let held = store.slots[selected].clone();
+    if let Some(s) = &held
         && s.durability() > 0
         && s.durability() - s.damage <= who.reserved
     {
@@ -218,7 +220,7 @@ fn interact(op: &Op, world: BlockId, who: &Who, store: &mut Storage, selected: u
     if !real {
         return Res::Consume;
     }
-    let mut slot = held;
+    let mut slot = held.clone();
     let mut hand = Hand { held: &mut slot, creative: who.creative, hungry: who.hungry, ate: None, eye: who.eye, give: Vec::new(), hotbar: None, seated: false, meal: None, bag: None, shift: false, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: usize::MAX, effects: Vec::new() };
     let u = who.use_at(&Op { pos: op.pos, ..*op });
     let mut d = if who.shift && held.is_some() { Did::Pass } else { e.use_block(&u, &mut hand) };
@@ -232,7 +234,7 @@ fn interact(op: &Op, world: BlockId, who: &Who, store: &mut Storage, selected: u
         let mut left = Some(s);
         for t in store.slots[..36].iter_mut() {
             if let Some(g) = left {
-                let n = sim::item::put(t, g);
+                let n = sim::item::put(t, g.clone());
                 left = g.with(n);
             }
         }

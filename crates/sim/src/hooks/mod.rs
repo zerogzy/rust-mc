@@ -45,6 +45,7 @@ pub use time::{TimeCtx, TimeService};
 mod trees;
 pub use trees::TreeRules;
 mod menus;
+mod poi;
 mod generator;
 mod worldgen;
 pub(crate) use worldgen::holder_ids;
@@ -439,6 +440,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         }
     }
     menus::check(&mut r);
+    poi::check(&mut r);
     r.errors.extend(r.generators.check());
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
@@ -480,6 +482,9 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
 /// 同 [`build_all`]，数据文件（方块标签、群系修改器、群系标签）从给定的 jar 表读。
 pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<Built, String> {
     let mut r = run(mods, env)?;
+    if r.hooks.poi_types().is_some() {
+        r.ext::<crate::mob::poi::PoiTypes>().add_tags(entity::read_tags(jars, "point_of_interest_type"));
+    }
     let entities = std::mem::take(&mut r.entities.done);
     let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
     let spawn_modifiers = entity::spawn_modifiers(&r.entities.modifiers, jars);
@@ -866,8 +871,8 @@ pub fn rng_seed(seed: u64, salt: u64) -> u64 {
     (h ^ h >> 33) | 1
 }
 
-/// 世界的时间和天气（design.md D9）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// 世界的时间和天气（design.md D9），是哪个维度。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct World {
     /// 累计的时刻（不取余的 dayTime）。
     pub clock: i64,
@@ -875,6 +880,14 @@ pub struct World {
     pub thunder: bool,
     /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
     pub time: u64,
+    /// 默认是主世界。
+    pub dimension: Identifier,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self { clock: 0, rain: false, thunder: false, time: 0, dimension: ::world::dimension::overworld() }
+    }
 }
 
 /// 处理器能用的东西：只读的世界、时间天气、生物数量、随机数，以及交命令的地方。
@@ -911,6 +924,7 @@ impl<'w> Ctx<'w> {
 
     fn holder(&self, h: Holder) -> Option<&'w Attachments> {
         match h {
+            Holder::Server => self.data.server,
             Holder::Level => self.data.level,
             Holder::Player => self.data.player,
             Holder::BlockEntity(p) => self.data.entities?.get(&p).map(|b| &b.attachments),
@@ -947,6 +961,11 @@ impl<'w> Ctx<'w> {
     /// 这一格能不能看见天空。
     pub fn sees_sky(&self, p: IVec3) -> bool {
         p.y >= self.view.roof(p.x, p.z)
+    }
+
+    /// 事情发生在哪个维度（`Level.dimension()`）。
+    pub fn dimension(&self) -> Identifier {
+        self.world.dimension
     }
 
     /// 世界一共走了多少刻（`getGameTime`），不跟着 `/time` 变。
@@ -1162,7 +1181,7 @@ impl PartialEq for MobSnap {
 impl Cmd {
     /// 是玩家命令（要交给持有玩家数据的一方）。
     pub fn for_player(&self) -> bool {
-        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
+        !matches!(self, Cmd::SetBlock(..) | Cmd::Break(_) | Cmd::Drop(..) | Cmd::SetData { holder: Holder::Server | Holder::Level | Holder::BlockEntity(_), .. } | Cmd::PlaySound { .. } | Cmd::RemoveMob(_) | Cmd::AddMob { .. } | Cmd::RemoveBlock(_) | Cmd::SetBlockEntity { .. })
             && !matches!(self, Cmd::AddMobEffect { .. } | Cmd::RemoveMobEffect { .. } | Cmd::After { .. } | Cmd::SpawnMob { .. } | Cmd::Explode { .. } | Cmd::Particles(_))
             && !matches!(self, Cmd::Homes { .. } | Cmd::AddAttributeModifier { .. } | Cmd::RemoveAttributeModifier { .. } | Cmd::SetData { holder: Holder::Entity(_), .. })
     }
@@ -1188,7 +1207,7 @@ pub struct Actor<'a> {
 impl<'a> Actor<'a> {
     /// 只拿着主手这一样。
     pub fn new(player: &'a Player, held: Slot) -> Self {
-        Self { player, held, offhand: None, armor: [None; 4] }
+        Self { player, held, offhand: None, armor: [const { None }; 4] }
     }
 
     /// 创造模式。
@@ -1198,7 +1217,7 @@ impl<'a> Actor<'a> {
 
     /// 只留名字和位置的样子（给生物事件用）。
     pub fn who(&self) -> Who {
-        Who { pos: self.player.pos, held: self.held.map(|s| s.name()), off: self.offhand.map(|s| s.name()), worn: self.armor.map(|s| s.map(|s| s.name())) }
+        Who { pos: self.player.pos, held: self.held.clone().map(|s| s.name()), off: self.offhand.clone().map(|s| s.name()), worn: self.armor.clone().map(|s| s.map(|s| s.name())) }
     }
 }
 
@@ -1292,6 +1311,8 @@ pub enum Why {
     Egg,
     /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
     Summoned,
+    /// `/summon`（`COMMAND`）。
+    Command,
     /// 挨打的僵尸叫来的（`REINFORCEMENT`）。
     Reinforcement,
     /// 骑着、被骑着一起来的（`JOCKEY`）。

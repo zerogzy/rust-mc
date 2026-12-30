@@ -55,6 +55,15 @@ fn 装上() {
     assert_eq!(sim::rules::rules().fuel(st("oil", 1).unwrap().id), 1600, "油能烧");
 }
 
+/// 菜刀、镰刀是 `SwordItem`：打一下 1 点、挖一块 2 点；锅铲是 `ShovelItem`，反过来。
+#[test]
+fn 掉几点耐久() {
+    install();
+    let knives = ["diamond_kitchen_knife", "gold_kitchen_knife", "iron_kitchen_knife"].map(|n| (n, 1, 2));
+    let want = [&knives[..], &[("kitchen_shovel", 2, 1), ("netherite_kitchen_knife", 1, 2), ("sickle", 1, 2)]].concat();
+    assert_eq!(modtest::wearing("kaleidoscope_cookery"), want);
+}
+
 /// 点着的炉灶上摆一个 `what`。
 fn on_fire(r: &mut Rig, what: &str) -> IVec3 {
     r.put(withb(block("stove"), "lit", true), [3, 64, 0]);
@@ -340,7 +349,7 @@ fn bag(items: &[Slot]) -> Slot {
 }
 
 fn inside(s: &Slot) -> Vec<(&'static str, u8)> {
-    lunch::items(&s.expect("袋子还在")).iter().filter_map(short).collect()
+    lunch::items(&s.clone().expect("袋子还在")).iter().filter_map(short).collect()
 }
 
 /// 场景「装便当」
@@ -627,7 +636,7 @@ fn 鼠标上的袋子点格子() {
     r.g.inv.carried = bag(&[]);
     r.g.inv.items[9] = st("bread", 10);
     r.slot_click(SlotRef::Inv(9), 1);
-    assert_eq!((r.g.inv.items[9], inside(&r.g.inv.carried)), (None, vec![("bread", 10)]));
+    assert_eq!((r.g.inv.items[9].clone(), inside(&r.g.inv.carried)), (None, vec![("bread", 10)]));
     r.slot_click(SlotRef::Inv(10), 1);
     assert_eq!((short(&r.g.inv.items[10]), inside(&r.g.inv.carried)), (Some(("bread", 10)), vec![]));
     // 袋子在格子里，拿着东西右键它
@@ -638,5 +647,5 @@ fn 鼠标上的袋子点格子() {
     // 装不进的不动
     r.g.inv.carried = st("stone", 5);
     r.slot_click(SlotRef::Inv(11), 1);
-    assert_eq!(inside(&if short(&r.g.inv.carried).is_some_and(|s| s.0 == "stone") { r.g.inv.items[11] } else { r.g.inv.carried }), [("apple", 5)]);
+    assert_eq!(inside(&if short(&r.g.inv.carried).is_some_and(|s| s.0 == "stone") { r.g.inv.items[11].clone() } else { r.g.inv.carried }), [("apple", 5)]);
 }

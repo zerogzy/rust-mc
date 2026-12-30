@@ -105,6 +105,8 @@ const WING_REST: glam::Vec3 = glam::Vec3::new(0.261_799_4, 0.0, -0.261_799_4);
 pub struct Player {
     /// 模组挂在玩家上的数据（design.md D7）。
     pub attachments: crate::attach::Attachments,
+    /// 哪些物品现在用不了（`Player.getCooldowns`）；`Game::body_tick` 每刻走一下。
+    pub cooldowns: crate::cooldown::ItemCooldowns,
     /// 模组把他藏起来了（[`crate::hooks::Cmd::Hide`]）：第三人称不画，生物丢目标。
     pub hidden: bool,
     /// 玩家名（`getName`）；不知道是谁时是空的。
@@ -210,6 +212,8 @@ pub struct Player {
     pub holding: u8,
     /// 按住了几刻；不发给别人。
     pub held_for: u32,
+    /// 正举着能挡的东西，过了它的延迟（`LivingEntity.isBlocking`）；不发给别人，副本自己看手里的东西算。
+    pub guarding: bool,
     /// 按住用着的是弓：视野跟着拉弓收窄（`AbstractClientPlayer.getFieldOfViewModifier`）；不发给别人。
     pub drawing_bow: bool,
     pub boost: u32,
@@ -239,12 +243,21 @@ pub struct Player {
     /// [`crate::hooks::HURTS_MAX`] 条（满了丢最早的）。只在内存里，不存档；持有玩家的一方每刻取走
     /// （mod-interaction-events design.md D6）。
     pub hurts: Vec<(crate::vitals::Cause, f32, f32)>,
+    /// 这一刻全挡住的，还没告诉进度（`entity_hurt_player` 的 `blocked`）；同 `hurts` 由持有玩家的一方每刻取走。
+    pub deflected: Vec<crate::vitals::Cause>,
     /// 身上的效果交出、还没执行的命令（mod-effects-particles design.md D2）：持有玩家的一方在 `live` 之后取走执行。
     pub fx_cmds: Vec<crate::hooks::Cmd>,
     /// 被打飞、炸飞了几次（26.3 `Entity.hurtMarked`）：这时的速度要告诉他自己。只在内存里。
     pub knocks: u32,
     /// 最近一次打飞后的速度。另记一份：客户端自己走路的人，`delta` 同一刻里会被盖成走了多远。
     pub knock: DVec3,
+    /// 被风爆、爆炸推过的速度，全加在一起（`Player.pushFromExplosion`）：客户端加在自己的速度上，不是换掉。只在内存里。
+    pub pushed: DVec3,
+    /// 最近一次打飞时的 `pushed`：之前推的已经在 `knock` 里了，不再另外告诉他。
+    pub knock_pushed: DVec3,
+    /// 位置由客户端报来的：最近报的那一步走了多少（`ServerPlayer.lastKnownClientMovement`）。网络一抖，服务端一刻里会收到
+    /// 两步或者一步没有，不能拿 `old_pos` 算。None = 不是报来的。
+    pub reported: Option<DVec3>,
 }
 
 fn wrap_degrees(a: f32) -> f32 {
@@ -273,6 +286,7 @@ impl Player {
         Self {
             name: String::new(),
             attachments: Default::default(),
+            cooldowns: Default::default(),
             hidden: false,
             pos,
             old_pos: pos,
@@ -337,6 +351,7 @@ impl Player {
             scoping: 0,
             holding: 0,
             held_for: 0,
+            guarding: false,
             drawing_bow: false,
             boost: 0,
             gliding: 0,
@@ -360,16 +375,35 @@ impl Player {
             bus: None,
             death_told: false,
             hurts: Vec::new(),
+            deflected: Vec::new(),
             fx_cmds: Vec::new(),
             knocks: 0,
             knock: DVec3::ZERO,
+            pushed: DVec3::ZERO,
+            knock_pushed: DVec3::ZERO,
+            reported: None,
         }
     }
 
     /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
     pub fn knocked(&mut self, delta: DVec3) {
-        (self.delta, self.knock) = (delta, delta);
+        // `Entity.setDeltaMovement`
+        if !delta.is_finite() {
+            return;
+        }
+        (self.delta, self.knock, self.knock_pushed) = (delta, delta, self.pushed);
         self.knocks = self.knocks.wrapping_add(1);
+    }
+
+    /// 爆炸推了他一把：加在现在的速度上（`Entity.push`）。
+    pub fn push(&mut self, v: DVec3) {
+        self.delta += v;
+        self.pushed += v;
+    }
+
+    /// 他一刻走多少（`Entity.getKnownMovement`）：扔东西时加在扔出去的速度上。`delta` 在服务端不算数。
+    pub fn known_movement(&self) -> DVec3 {
+        self.reported.unwrap_or(self.pos - self.old_pos)
     }
 
     pub fn may_fly(&self) -> bool {
@@ -648,7 +682,7 @@ impl Player {
                 for x in lo.x..=hi.x {
                     let id = w.block(x, y, z);
                     out = match reg().block(id).name {
-                        "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
+                        "cobweb" => Some(crate::effect::behaviours(&self.vitals).find_map(|b| b.cobweb_speed()).unwrap_or(DVec3::new(0.25, 0.05, 0.25))),
                         "sweet_berry_bush" => Some(DVec3::new(0.8, 0.75, 0.8)),
                         "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
                         _ if crate::behavior::any() => crate::behavior::of_state(id).and_then(|b| b.stuck_multiplier(id)).or(out),
@@ -817,7 +851,8 @@ impl Player {
         let d = wrap_degrees(target - self.y_body_rot);
         self.y_body_rot += d * 0.3;
         let head_diff = wrap_degrees(self.y_rot - self.y_body_rot);
-        let max = 50.0;
+        // `Player.getMaxHeadRotationRelativeToBody`
+        let max = if self.guarding { 15.0 } else { 50.0 };
         if head_diff.abs() > max {
             self.y_body_rot += head_diff - head_diff.signum() * max;
         }
@@ -1376,9 +1411,10 @@ impl Player {
                 if self.stuck.is_some() {
                     self.fall_distance = 0.0;
                 }
-                let b = self.bbox();
-                crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
             }
+            // 飞着的也算（原版只有旁观的不算），蛛网拖不慢飞着的人在上面
+            let b = self.bbox();
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
         }
         let dx = (self.pos.x - px) as f32;
         let dz = (self.pos.z - pz) as f32;
@@ -1391,7 +1427,7 @@ impl Player {
         if !self.on_ground || !crate::behavior::any() {
             return;
         }
-        let on = (self.pos - DVec3::Y * 0.2).floor().as_ivec3();
+        let on = self.on_pos(w, 0.2f32 as f64);
         let id = w.block(on.x, on.y, on.z);
         if let Some(b) = crate::behavior::of_state(id) {
             b.step_on(&mut crate::entity_inside::PlayerInside { p: self, w }, id, on);

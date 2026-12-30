@@ -10,7 +10,7 @@ pub fn register(d: &mut CommandDispatcher, k: Keys) {
     // 名字这个参数，带不带候选
     let name = || argument("name", ArgumentType::Greedy);
     let home_name = move || name().suggests(move |s| k.player_of(s).homes.into_keys().collect());
-    let warp_name = move || name().suggests(move |s| s.level_data(k.warps).into_keys().collect());
+    let warp_name = move || name().suggests(move |s| s.server_data(k.warps).into_keys().collect());
 
     d.register(literal("home").executes(move |c| home(c, k, "home".into())).then(home_name().executes(move |c| home(c, k, lower(c)))));
     d.register(literal("sethome").executes(move |c| set_home(c, k, "home".into())).then(name().executes(move |c| set_home(c, k, lower(c)))));
@@ -77,7 +77,7 @@ fn lower(c: &CommandContext) -> String {
 }
 
 fn level_warps(c: &CommandContext, k: Keys) -> Places {
-    c.ctx.data(Holder::Level, k.warps)
+    c.ctx.data(Holder::Server, k.warps)
 }
 
 /// 给一行没有参数的反馈，返回 `result`。

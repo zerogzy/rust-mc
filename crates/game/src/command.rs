@@ -45,7 +45,7 @@ pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
 pub use sim::text::fill;
 
 fn view(i: &crate::drops::ItemEntity) -> ItemView {
-    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
+    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack.clone(), age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
 }
 
 /// 借着可写的世界，又能当 [`View`] 看。
@@ -90,6 +90,9 @@ impl<W: EditWorld> View for World<'_, W> {
     }
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
         Sight(&*self.0).nests(cx, cz)
+    }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(world::BlockId) -> bool) -> Vec<(IVec3, world::BlockId)> {
+        Sight(&*self.0).blocks_in(cx, cz, want)
     }
 }
 
@@ -164,10 +167,10 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn slot(&self, i: usize) -> Slot {
         let inv = &self.g.inv;
         match i {
-            OFFHAND_SLOT => inv.offhand,
+            OFFHAND_SLOT => inv.offhand.clone(),
             // Inventory::armor 是脚、腿、胸、头
-            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i],
-            _ => inv.items[i],
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i].clone(),
+            _ => inv.items[i].clone(),
         }
     }
     fn set_slot(&mut self, i: usize, s: Slot) {
@@ -277,7 +280,7 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
             // 挪了地方：不从旧位置滑过去
             (i.old, i.old_y) = (v.pos, v.pos.y);
         }
-        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack, v.age, v.pickup_delay, v.on_ground);
+        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack.clone(), v.age, v.pickup_delay, v.on_ground);
     }
     fn add_item(&mut self, v: ItemView) -> Option<u32> {
         let drops = &mut self.g.drops;

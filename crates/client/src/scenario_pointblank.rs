@@ -25,7 +25,7 @@ use modapi::client::models::{ModelCanvas, ModelDraw, ModelTexture, QuadVertex};
 use net::Scheme;
 use server::DedicatedServer;
 use sim::hooks::{Env, Hooks, ModDef, build};
-use sim::item::{Burst, Firework, Slot, Stack, firework_id};
+use sim::item::{Burst, Firework, FireworkRef, Slot, Stack};
 use sim::level::Event;
 use sim::player::GameMode;
 use std::cell::RefCell;
@@ -95,7 +95,7 @@ impl Stage {
     }
 
     fn loaded(&self) -> u32 {
-        stack::build(&self.c.game.inv.items[0].expect("手里应有枪")).loaded()
+        stack::build(&self.c.game.inv.items[0].clone().expect("手里应有枪")).loaded()
     }
 
     /// 走一整帧，正好一刻。
@@ -195,8 +195,8 @@ fn 瞄着不能疾跑() {
 /// 放一个三颗星、不闪烁的烟花，之后每一刻新冒出几个闪光（炸一颗星一个）。`each` 在每刻之前调。
 fn bursts(s: &mut Stage, mut each: impl FnMut(&mut Stage, u32)) -> Vec<usize> {
     let star = Burst { shape: 0, colors: vec![0xB3312C], fade: Vec::new(), trail: false, twinkle: false };
-    let tag = firework_id(&Firework { flight: 1, bursts: vec![star; 3] });
-    s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, tag });
+    let firework = FireworkRef::new(&Firework { flight: 1, bursts: vec![star; 3] });
+    s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, firework });
     let flashes = (0..8).map(|i| {
         each(s, i);
         s.frame();
@@ -259,7 +259,7 @@ fn show(s: Slot) -> String {
 fn reset(c: &mut Controller, w: &mut Flat) {
     let hot = [("ak47", 1), ("smaw", 1), ("glock17", 1), ("grenade", 8), ("stone", 64), ("oak_planks", 40), ("iron_pickaxe", 1), ("stone", 9)];
     let rest = [("ammo762", 64), ("ammo762", 20), ("grenade", 8), ("ammo9mm", 40), ("smaw_rocket", 4), ("glass", 32)];
-    c.game.inv.items = [None; 36];
+    c.game.inv.items = [const { None }; 36];
     for (i, (name, n)) in hot.into_iter().chain([("", 0)]).chain(rest).enumerate() {
         if n > 0 {
             c.game.inv.items[i] = Some(item(name, n));
@@ -332,8 +332,8 @@ fn trace(seed: u64, mode: GameMode, app: &Shared) -> (Vec<String>, [u32; 4]) {
         let g = &c.game;
         let p = &g.player;
         let mut s = format!("{t} 格{} 疾跑{} 玩家{:?} 血{} 饱{}", g.inv.selected, p.sprinting, p.pos, p.vitals.health, p.vitals.food);
-        write!(s, " 背包{}", g.inv.items.iter().map(|&s| show(s)).collect::<Vec<_>>().join(",")).unwrap();
-        write!(s, " 副手{} 飞{:?}", show(g.inv.offhand), flying()).unwrap();
+        write!(s, " 背包{}", g.inv.items.iter().map(|s| show(s.clone())).collect::<Vec<_>>().join(",")).unwrap();
+        write!(s, " 副手{} 飞{:?}", show(g.inv.offhand.clone()), flying()).unwrap();
         for m in &g.mobs.list {
             write!(s, " {:?}{:?}血{}", m.kind, m.pos, m.health).unwrap();
         }
@@ -403,13 +403,13 @@ impl Online {
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
         r.settle(&mut server);
         server.execute_console("gamemode survival Alice");
-        person(&mut server, |g| (g.inv.items[0], g.inv.selected) = (Some(held), 0));
-        r.wait(&mut server, "手里的东西到了", |_, r| r.c.game.player.mode == GameMode::Survival && r.c.game.inv.items[0] == Some(held));
+        person(&mut server, |g| (g.inv.items[0], g.inv.selected) = (Some(held.clone()), 0));
+        r.wait(&mut server, "手里的东西到了", |_, r| r.c.game.player.mode == GameMode::Survival && r.c.game.inv.items[0] == Some(held.clone()));
         Online { server, r, ask, _dirs: (dir, home) }
     }
 
     fn gun(&mut self) -> stack::Build {
-        let s = person(&mut self.server, |g| g.inv.items[0]).flatten().expect("手里有枪");
+        let s = person(&mut self.server, |g| g.inv.items[0].clone()).flatten().expect("手里有枪");
         (*stack::build(&s)).clone()
     }
 
@@ -424,7 +424,7 @@ impl Online {
 }
 
 fn held(s: &mut DedicatedServer) -> stack::Build {
-    (*stack::build(&person(s, |g| g.inv.items[0]).flatten().expect("手里有枪"))).clone()
+    (*stack::build(&person(s, |g| g.inv.items[0].clone()).flatten().expect("手里有枪"))).clone()
 }
 
 // pointblank / 联机时开枪 / 联机开火
@@ -460,7 +460,7 @@ fn 联机装弹和换模式() {
         person(&mut o.server, |g| g.inv.items[9] = Some(round));
         o.ask.send_to_server(Ask::Load { off: false, count: 5 });
         o.wait("装上了", |s| held(s).loaded() == 15);
-        assert_eq!(person(&mut o.server, |g| g.inv.items[9].map(|s| s.count)).flatten(), Some(59));
+        assert_eq!(person(&mut o.server, |g| g.inv.items[9].clone().map(|s| s.count)).flatten(), Some(59));
 
         let mut next = o.gun();
         next.next_mode();
@@ -479,7 +479,7 @@ fn 联机扔手雷() {
         let eye = o.eye();
         o.ask.send_to_server(Ask::Throw { eye: eye.into(), dir: DVec3::Y.into() });
         o.wait("扔出去了", |s| s.game_mut().lv.attachments.get_data(host.arms).flying() == 1);
-        assert_eq!(person(&mut o.server, |g| g.inv.items[0].map(|s| s.count)).flatten(), Some(2));
+        assert_eq!(person(&mut o.server, |g| g.inv.items[0].clone().map(|s| s.count)).flatten(), Some(2));
     });
 }
 
@@ -489,20 +489,20 @@ fn part_after(mode: &str, take: impl Fn(&mut Game, Stack) -> Action) {
     let fits = stack::build(&gun);
     let good = data::data().defs.iter().filter(|d| d.part.is_some()).map(|d| d.id).find(|&id| bench::takes(&fits, id)).expect("前提：有装得上的");
     let part = Stack::new(good, 1);
-    let mut o = Online::new(gun);
+    let mut o = Online::new(gun.clone());
     o.server.execute_console(&format!("gamemode {mode} Alice"));
     for i in 0..20 {
         let first = person(&mut o.server, |g| {
-            (g.inv.items, g.inv.carried, g.inv.selected) = ([None; 36], None, 0);
-            g.inv.items[0] = Some(gun);
-            take(g, part)
+            (g.inv.items, g.inv.carried, g.inv.selected) = ([const { None }; 36], None, 0);
+            g.inv.items[0] = Some(gun.clone());
+            take(g, part.clone())
         })
         .expect("Alice 在世界里");
         o.wait("手里又是空枪", |_| true);
         o.r.act(first);
         o.ask.send_to_server(Ask::Part { path: "/".into(), at: None, shift: false });
         o.wait("配件装上了", |s| held(s).parts.iter().any(|p| p.id == part.id));
-        assert_eq!(person(&mut o.server, |g| g.inv.carried), Some(None), "第 {i} 次：鼠标上空了");
+        assert_eq!(person(&mut o.server, |g| g.inv.carried.clone()), Some(None), "第 {i} 次：鼠标上空了");
     }
 }
 

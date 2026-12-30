@@ -52,7 +52,7 @@ const BELOW: IVec3 = IVec3::new(0, 63, 0);
 /// 生存模式玩家空手，看着脚下 (0,63,0)。
 fn survival_looking_down(mods: &[&ModDef]) -> Rig {
     let mut g = Rig::new(hooks_of(mods), GameMode::Survival);
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.inv.offhand = None;
     g.p.x_rot = 90.0;
     g
@@ -189,7 +189,7 @@ fn break_speed_cancel_cannot_dig() {
 fn break_speed_not_fired_in_creative() {
     clear_all();
     let mut g = Rig::new(hooks_of(&[&SPEED_REC]), GameMode::Creative);
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.inv.offhand = None;
     g.p.x_rot = 90.0;
     assert_eq!(g.w.block(BELOW.x, BELOW.y, BELOW.z), STONE, "前提：脚下是石头");

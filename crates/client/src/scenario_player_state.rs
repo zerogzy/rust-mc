@@ -59,7 +59,7 @@ fn 影子和服务端一样() {
     (p.vitals.health, p.vitals.food, p.vitals.absorption, p.vitals.air, p.vitals.frozen) = (6.5, 11, 4.0, 120, 30);
     (p.vitals.hurt_time, p.vitals.hurt_dir) = (10, 45.0);
     p.vitals.effects = vec![(Effect::Speed, 100, 1)];
-    p.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true })];
+    p.vitals.flags = vec![(Effect::Speed, EffectFlags { visible: false, show_icon: true, ambient: false })];
     p.knocked(DVec3::new(0.4, 0.4, -0.2));
     p.give_xp(30);
     r.tick();
@@ -112,6 +112,8 @@ fn 影子开始飞() {
 fn 进来时的模式() {
     let mut r = Remote::new();
     let overworld = Identifier::parse("minecraft:overworld").unwrap();
+    let mut lv = sim::level::Level::new(1);
+    lv.flat = true;
     let login = ClientboundLogin {
         player_id: 0,
         hardcore: false,
@@ -122,7 +124,7 @@ fn 进来时的模式() {
         reduced_debug_info: false,
         show_death_screen: true,
         do_limited_crafting: false,
-        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator), true),
+        common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Spectator), &lv),
         online_mode: false,
         enforces_secure_chat: false,
     };
@@ -133,7 +135,8 @@ fn 进来时的模式() {
     assert_eq!(r.shadow.player.mode, GameMode::Spectator);
     // 天空和雾要用的「是不是超平坦」：进来时说的，重生时再说一遍（`ClientPacketListener.{handleLogin,handleRespawn}`）
     assert_eq!(r.replica.flat(), Some(true));
-    let again = ClientboundRespawn { common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Survival), false), data_to_keep: 0 };
+    lv.flat = false;
+    let again = ClientboundRespawn { common_player_spawn_info: server::sync::own::spawn_info(&Player::new(DVec3::ZERO, GameMode::Survival), &lv), data_to_keep: 0 };
     r.local.server.players[0].connection.send(again).unwrap();
     crate::replica::deliver(&mut r.local.connection, &mut r.replica);
     assert_eq!(r.replica.flat(), Some(false));
@@ -187,6 +190,22 @@ fn 影子重生() {
     assert!(r.shadow.player.alive() && std::mem::take(&mut r.replica.own.respawned));
     assert_eq!(r.shadow.player.pos, DVec3::new(9.0, 70.0, 9.0));
     r.same();
+}
+
+// vanilla-extra-shields / 举盾挡伤害 / 死了就放下：自己这边只从血量知道死了
+#[test]
+fn 影子死了就放下() {
+    let mut r = Remote::new();
+    let p = &mut r.shadow.player;
+    (p.holding, p.held_for, p.guarding, p.drawing_bow) = (1, 10, true, true);
+    r.tick();
+    assert_eq!(r.shadow.player.holding, 1, "前提：活着时不动");
+    r.game.player.vitals.health = 0.0;
+    r.game.player.vitals.dead = Some("death.attack.generic".into());
+    r.tick();
+    let p = &r.shadow.player;
+    assert!(!p.alive(), "前提：死了");
+    assert_eq!((p.holding, p.held_for, p.guarding, p.drawing_bow), (0, 0, false, false));
 }
 
 // player-state / 死亡 / 被僵尸打死；重生 / 点重生（单人，走 `Controller::frame`）

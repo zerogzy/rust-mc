@@ -44,7 +44,7 @@ fn rig_with(hooks: Arc<Hooks>, mode: GameMode, main: Slot, off: Slot) -> Rig {
 }
 
 fn hand(r: &Rig) -> Slot {
-    r.inv.items[r.inv.selected]
+    r.inv.items[r.inv.selected].clone()
 }
 
 /// 一格里的东西：(名字, 数量)。
@@ -246,7 +246,7 @@ fn pass_goes_to_offhand() {
         aim_sky(&mut r);
         r.right_click();
         assert_eq!(action_calls(), ["shrugger.use_item"], "shrugger 的 use_item 应被调一次");
-        assert_eq!(what(r.inv.offhand), Some(("stick", 1)), "副手应变成木棍");
+        assert_eq!(what(r.inv.offhand.clone()), Some(("stick", 1)), "副手应变成木棍");
         assert_eq!(what(hand(&r)), Some(("rmc_test_a:shrugger", 1)), "主手不应变");
         let moved: Vec<&Ui> = r.it.hands.events.iter().filter(|e| matches!(e, Ui::Swing | Ui::SwingOff | Ui::ItemUsed | Ui::ItemUsedOff)).collect();
         assert!(matches!(moved[..], [Ui::SwingOff, Ui::ItemUsedOff]), "动的是副手：{moved:?}");

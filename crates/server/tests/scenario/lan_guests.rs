@@ -380,7 +380,7 @@ fn 再来() {
     let mut c = r.join(port);
     let (sword, stones) = (Stack::named("diamond_sword", 1), Stack::named("stone", 17));
     assert!(sword.is_some() && stones.is_some(), "前提：物品表里有");
-    r.on_guest(|g| (g.inv.items[3], g.inv.offhand) = (sword, stones));
+    r.on_guest(|g| (g.inv.items[3], g.inv.offhand) = (sword.clone(), stones.clone()));
 
     let start = c.pos.unwrap();
     let goal = start + DVec3::new(4.0, 0.0, 3.0);
@@ -394,9 +394,9 @@ fn 再来() {
 
     let c = r.join(port);
     assert!(c.pos.unwrap().distance(left) < 1e-6, "离开时在 {left}，再进来时告诉他在 {:?}", c.pos);
-    let (pos, items, offhand) = r.on_guest(|g| (g.player.pos, g.inv.items, g.inv.offhand));
+    let (pos, items, offhand) = r.on_guest(|g| (g.player.pos, g.inv.items.clone(), g.inv.offhand.clone()));
     assert!(pos.distance(left) < 1e-6, "离开时在 {left}，再进来在 {pos}");
-    assert_eq!((items[3], offhand), (sword, stones), "背包和离开时一样");
+    assert_eq!((items[3].clone(), offhand), (sword, stones), "背包和离开时一样");
     assert_eq!(items.iter().flatten().count(), 1, "没有多出东西");
     // 出生时可能挨着，会互相挤一点
     assert!(r.g.player.pos.distance(host) < 1.0, "房主从 {host} 被挪到了 {}", r.g.player.pos);
