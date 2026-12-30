@@ -708,3 +708,20 @@ fn 数据包改了烤熟的标签() {
     assert_eq!(count(&d, "potato"), 0, "没有生的");
     assert!(count(&d, "baked_potato") > 0, "有烤熟的");
 }
+
+// enchantment-loot / 附了魔的工具挖方块（需求正文：读不到官方 jar 时当没有附魔算，写一条警告）
+#[test]
+fn 没有官方jar当没有附魔() {
+    crate::official_recipe_folders::fresh_in("enchantment_loot_jar::没有官方jar当没有附魔", || {
+        let log = world::log::Capture::start();
+        modjar::set_official(None);
+        modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+        let dir = modtest::RulesDir::new();
+        let mut g = Game::new(&[&vanilla_extra::MOD], dir.path()).unwrap_or_else(|e| panic!("没有官方 jar 也应能启动：{e}"));
+        let comps = sim::components::try_load(r#"{"minecraft:enchantments":{"minecraft:silk_touch":1}}"#, usize::MAX).expect("读得懂");
+        let silk = Some(Stack { comps, ..Stack::named("diamond_pickaxe", 1).expect("有钻石镐") });
+        assert_eq!(dig(&mut g, STONE, silk), [("cobblestone", 1)]);
+        let about = log.lines().into_iter().filter(|l| l.contains("读不到官方 jar，附了魔的工具")).count();
+        assert_eq!(about, 1, "应有一条警告：{:?}", log.lines());
+    });
+}

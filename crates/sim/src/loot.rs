@@ -983,7 +983,7 @@ impl Parse<'_> {
             "minecraft:inverted" => Cond::Not(Box::new(self.cond(&v["term"])?)),
             "minecraft:any_of" => Cond::Any(terms()?),
             "minecraft:all_of" => Cond::All(terms()?),
-            "minecraft:random_chance" if !self.block || self.official =>Cond::Chance(num(&v["chance"], false)?),
+            "minecraft:random_chance" if !self.block || self.official => Cond::Chance(num(&v["chance"], false)?),
             "minecraft:random_chance_with_enchanted_bonus" => {
                 let more = &v["enchanted_chance"];
                 let more = match more.as_f64() {
