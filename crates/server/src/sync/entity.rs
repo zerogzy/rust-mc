@@ -148,7 +148,7 @@ pub fn read(v: &DataValue) -> Result<Value, CodecError> {
         serializer::FLOAT if v.id == HEAD => return Ok(Value::Head(i.read_float()?)),
         serializer::FLOAT => Datum::Float(i.read_float()?),
         serializer::CELL => Datum::Cell(if i.read_bool()? { Some(IVec3::new(i.read_var_int()?, i.read_var_int()?, i.read_var_int()?)) } else { None }),
-        serializer::STACK => Datum::Item(crate::stack::slot(&mut i)?),
+        serializer::STACK => Datum::Item(crate::stack::slot(&mut i, true)?),
         serializer::START if v.id == START => {
             let mut s = Start::default();
             for x in &mut s {

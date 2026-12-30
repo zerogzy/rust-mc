@@ -118,9 +118,24 @@ pub fn load(s: &str) -> u32 {
 /// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉；统一写法（[`save`]）超过 `max` 个 UTF-16 单位的也不收：
 /// 药水的效果短的写成长的，会长几倍，收下就发不出去了。不收的不占编号。
 pub fn try_load(s: &str, max: usize) -> Option<u32> {
+    accept(s, max).map(patch_id)
+}
+
+/// [`try_load`] 收不收，不登记。
+pub fn readable(s: &str, max: usize) -> bool {
+    accept(s, max).is_some()
+}
+
+fn accept(s: &str, max: usize) -> Option<Patch> {
     let (p, whole) = parse(s)?;
     let fits = s.len() <= max / 16 || write_text(&p).encode_utf16().count() <= max;
-    (whole && fits).then(|| patch_id(p))
+    (whole && fits).then_some(p)
+}
+
+/// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_registered(s: &str) -> bool {
+    let p = parse(s).expect("补丁写得不对").0;
+    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.iter().any(|e| e.patch == p)
 }
 
 /// 补丁，和是不是每一个组件都读懂了。
@@ -241,6 +256,12 @@ pub fn default_of(id: world::BlockId, key: &str) -> Option<Tag> {
         let slot = ["feet", "legs", "chest", "head"].get(a.slot)?;
         let sound = a.equip_sound.map(|s| ("equip_sound".to_string(), Tag::String(if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") })));
         return Some(Tag::Compound(std::iter::once(("slot".to_string(), Tag::String(slot.to_string()))).chain(sound).collect()));
+    }
+    if key == crate::item_modifiers::KEY
+        && own.is_none()
+        && let Some(t) = crate::item_modifiers::of_item(item)
+    {
+        return Some(t);
     }
     own.and_then(|c| c.get(key)).or_else(|| VANILLA.common.get(key)).cloned()
 }
@@ -428,13 +449,13 @@ pub fn rarity(s: &Stack) -> Rarity {
     }
 }
 
-/// 提示框里 `lore`、`unbreakable` 那几行（`ItemStack.addDetailsToTooltip`）：(字, 颜色, 斜不斜)。附魔的在 [`crate::enchantment::tooltip`]。
-pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
+/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`attribute_modifiers`、`unbreakable`，按这个先后）：
+/// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度。附魔的在这几行前面，见 [`crate::enchantment::tooltip`]。
+pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
-    if s.comps == 0 {
-        return out;
-    }
-    if let Some(Tag::List(l)) = get(s, "minecraft:lore") {
+    if s.comps != 0
+        && let Some(Tag::List(l)) = get(s, "minecraft:lore")
+    {
         for t in &l {
             // ItemLore.LORE_STYLE：深紫斜体，自己写了的照自己的
             let upright = t.as_compound().and_then(|c| c.get("italic")).is_some_and(|v| v.as_i64() == 0);
@@ -442,6 +463,7 @@ pub fn tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String
             out.push((text, color.unwrap_or(0xAA00AA), !upright));
         }
     }
+    out.extend(crate::item_modifiers::lines(s, base_speed, tr).into_iter().map(|(text, color)| (text, color, false)));
     if entry(s.comps).is_some_and(|e| e.unbreakable) {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
     }

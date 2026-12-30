@@ -31,6 +31,7 @@ mod grower;
 pub mod hooks;
 pub mod item;
 pub mod item_behavior;
+mod item_modifiers;
 pub mod item_use;
 pub mod level;
 pub mod loot;

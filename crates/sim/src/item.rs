@@ -35,6 +35,11 @@ pub fn title_id(s: &str) -> u32 {
     i as u32 + 1
 }
 
+/// 这个名字登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_title_registered(s: &str) -> bool {
+    TITLES.read().unwrap().iter().any(|x| *x == s)
+}
+
 pub fn title_text(id: u32) -> &'static str {
     (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
 }
@@ -72,6 +77,11 @@ pub fn firework_id(f: &Firework) -> u32 {
         t.len() - 1
     });
     i as u32 + 1
+}
+
+/// 同 [`is_title_registered`]，查烟花。
+pub fn is_firework_registered(f: &Firework) -> bool {
+    FIREWORKS.read().unwrap().iter().any(|x| *x == f)
 }
 
 pub fn firework(id: u32) -> &'static Firework {
@@ -231,20 +241,25 @@ pub fn own_weapon(name: &str) -> Option<(f32, f32)> {
 
 /// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
 pub fn weapon(name: &str) -> (f32, f32) {
+    weapon_of(name).unwrap_or((1.0, 4.0))
+}
+
+/// 同 [`weapon`]，不是工具、武器的是 None。钻石锄、下界合金锄的数值和空手一样，但是打了会磨损。
+pub fn weapon_of(name: &str) -> Option<(f32, f32)> {
     if let Some(w) = own_weapon(name) {
-        return w;
+        return Some(w);
     }
-    let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
+    let (mat, tool) = name.rsplit_once('_')?;
     let k = match mat {
         "wooden" | "golden" => 0,
         "stone" | "copper" => 1,
         "iron" => 2,
         "diamond" => 3,
         "netherite" => 4,
-        _ => return (1.0, 4.0),
+        _ => return None,
     };
     let f = k as f32;
-    match tool {
+    Some(match tool {
         "sword" => (4.0 + f, 1.6),
         "axe" => ([7.0, 9.0, 9.0, 9.0, 10.0][k], match mat {
             "wooden" | "stone" | "copper" => 0.8,
@@ -253,9 +268,10 @@ pub fn weapon(name: &str) -> (f32, f32) {
         }),
         "pickaxe" => (2.0 + f, 1.2),
         "shovel" => (2.5 + f, 1.0),
-        "hoe" => (1.0, (1 + k) as f32),
-        _ => (1.0, 4.0),
-    }
+        // Items.java：钻石、下界合金都是 4
+        "hoe" => (1.0, (1.0 + f).min(4.0)),
+        _ => return None,
+    })
 }
 
 /// DyeColor.getTextureDiffuseColor。

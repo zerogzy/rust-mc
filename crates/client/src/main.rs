@@ -4184,6 +4184,7 @@ impl App {
                     g.enchantments = self.camera.replica.enchantments.clone();
                 }
                 g.ctrl = self.ctrl;
+                g.attack_speed = p.vitals.attrs.base(sim::attribute::ATTACK_SPEED).unwrap_or(4.0);
                 if self.in_world && !self.hide_gui {
                     if !walk {
                         let me = modclient::ClientPlayer { level: Some(&level), ..modclient::ClientPlayer::new(p, &self.camera.game.inv) };
@@ -5815,7 +5816,8 @@ impl App {
             let mut w = WorldEdit(&mut self.streamer, &self.lod);
             let mut port = Port::new(&mut self.camera.game, &mut w);
             sc.close(&mut port);
-            if sc.creative {
+            // 开着时换成了生存的，创造的停在哪一页也记着
+            if sc.menu.is_none() {
                 g.creative_tab = sc.tab;
             }
             let books = sc.book.is_some();
