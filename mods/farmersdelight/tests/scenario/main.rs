@@ -6,3 +6,4 @@ mod test_layout;
 
 mod delight;
 mod rig;
+mod village_blocks;

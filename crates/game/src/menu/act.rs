@@ -117,6 +117,10 @@ impl Game {
 
     /// 打开方块的界面（ServerPlayer.openMenu）。`state` = 那个方块；随身界面（位置是 [`HERE`]）= 它像哪个方块。
     pub fn open_menu(&mut self, menu: Menu, state: BlockId, w: &mut impl EditWorld) {
+        // 开着别的先关掉，不然那个箱子一直算有人在看
+        if self.menu.id != 0 {
+            self.close_container(w);
+        }
         self.menu_id = self.menu_id % 100 + 1;
         // 第一次打开战利品箱：先掷表（`RandomizableContainerBlockEntity.createMenu`）
         let boxes = if let Menu::Chest(a, b) = menu { [Some(a), b] } else { [Some(menu.pos()), None] };
@@ -150,6 +154,10 @@ impl Game {
     pub fn open_toolbox(&mut self, slot: Option<usize>, w: &mut impl EditWorld) -> bool {
         let held = slot.map_or(self.inv.offhand, |i| self.inv.items[i]);
         let (Some(s), Some(id)) = (held, world::id_of("toolbox_block")) else { return false };
+        // 先关掉开着的：开着的也是手上的工具箱时，关掉会拆那个临时的方块实体
+        if self.menu.id != 0 {
+            self.close_container(w);
+        }
         let items = toolbox::contents(&self.lv.packs, &s);
         let at = toolbox::hand(self.id);
         self.lv.entities.insert(at, BlockEntity { items, title: s.title, ..Default::default() });

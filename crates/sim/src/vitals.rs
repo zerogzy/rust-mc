@@ -438,6 +438,8 @@ pub struct Vitals {
     pub using: bool,
     /// 躺在床上（不算卡在墙里）。
     pub asleep: bool,
+    /// 挨了打，睡着的要醒（`LivingEntity.hurtServer` 里的 `stopSleeping`）；`Game::body_tick` 取走。
+    pub roused: bool,
     /// 溺水时冒一串泡泡。
     pub bubbles: bool,
     pub rng: u64,
@@ -471,6 +473,7 @@ impl Default for Vitals {
             death_time: 0,
             using: false,
             asleep: false,
+            roused: false,
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
@@ -650,6 +653,8 @@ impl Player {
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
+        // 免疫、模组取消的都过了：睡着的醒，还在无敌时间里的也算（NeoForge 在 `onEntityIncomingDamage` 之后才 `stopSleeping`）
+        v.roused = true;
         let full = v.cooldown <= 10 || cause.bypasses_cooldown();
         let mut left = if full {
             v.cooldown = ticks;

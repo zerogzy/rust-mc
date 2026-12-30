@@ -32,6 +32,8 @@ impl Game {
             _ if k == Kind::IeMultiblock => true,
             // 流体分拣器：没有格子
             _ if sim::tech::tk(id) == sim::tech::Tk::FluidSorter => true,
+            // 大箱子两半都要在（`CompoundContainer.stillValid`）
+            Menu::Chest(_, Some(b)) => sim::level::slot_count(id) > 0 && sim::level::slot_count(w.block(b.x, b.y, b.z)) > 0,
             _ => sim::level::slot_count(id) > 0,
         };
         // 规则现算的模组菜单另外问它自己（compat-bridge-3 design.md D5）

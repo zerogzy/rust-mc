@@ -145,6 +145,12 @@ impl Ctx {
         from_yaw(self.u.yaw)
     }
 
+    /// 只看视线、不管点的是哪一面（`getNearestLookingDirection`，单数的那个）。
+    fn nearest_look(&self) -> usize {
+        nearest(self.u.yaw, self.u.pitch)[0]
+    }
+
+    /// 点的不是能替换的方块时，点到的那一面排最前（`getNearestLookingDirections`）。
     pub(crate) fn looking(&self) -> [usize; 6] {
         let mut d = nearest(self.u.yaw, self.u.pitch);
         if !self.replace_clicked {
@@ -1044,7 +1050,8 @@ impl<'a> Edits<'a> {
                     if d == other && !(r.same_block(n, id) && r.get(n, "part") != r.get(id, "part")) {
                         return AIR;
                     }
-                    return id;
+                    // 有没有人躺着，两半一样
+                    return if d == other { withb(id, "occupied", on(n, "occupied")) } else { id };
                 }
                 // 照抄 26.3 BellBlock.updateShape
                 "BellBlock" => {
@@ -1364,10 +1371,10 @@ impl<'a> Edits<'a> {
                     let rot = if middle { segment(c.u.yaw + 180.0) } else { segment(yaw_of(back)) };
                     with(withb(id, "attached", middle), "rotation", rot)
                 }
-                "BarrelBlock" | "DispenserBlock" | "PistonBaseBlock" => face(id, opposite(look[0])),
-                "ObserverBlock" => face(id, look[0]),
+                "BarrelBlock" | "DispenserBlock" | "PistonBaseBlock" => face(id, opposite(c.nearest_look())),
+                "ObserverBlock" => face(id, c.nearest_look()),
                 "CrafterBlock" => {
-                    let f = opposite(look[0]);
+                    let f = opposite(c.nearest_look());
                     let up = match f {
                         DOWN => back,
                         UP => front,
