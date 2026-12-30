@@ -264,8 +264,8 @@ impl BlockBehaviour for Piece {
     }
 
     /// 蒸笼上能再叠一个。
-    fn can_be_replaced(&self, id: BlockId, item: BlockId, _: bool) -> bool {
-        self.k == K::Steamer && on(id, "half") && reg().item_id(id) == Some(item)
+    fn can_be_replaced(&self, id: BlockId, item: BlockId, _: bool) -> Option<bool> {
+        (self.k == K::Steamer && on(id, "half") && reg().item_id(id) == Some(item)).then_some(true)
     }
 
     fn can_survive(&self, v: &BlockView, id: BlockId, p: IVec3) -> bool {

@@ -47,6 +47,23 @@ public abstract class LivingEntity extends Entity {
     /** 引擎自己走物理和 AI，这里什么都不做；模组重写的每刻调一次。 */
     public void aiStep() {}
 
+    public void travel(Vec3 input) {}
+
+    protected float getSoundVolume() {
+        return 1.0F;
+    }
+
+    /** 原型上（注册时问音调的倍数，openspec 变更 bridge-hooks，design.md D7）没有随机的那一点。 */
+    public float getVoicePitch() {
+        float jitter = this.rmcTarget() == NO_TARGET ? 0.0F : (this.getRandom().nextFloat() - this.getRandom().nextFloat()) * 0.2F;
+        return jitter + (this.isBaby() ? 1.5F : 1.0F);
+    }
+
+    @Extra
+    public final float rmcSoundVolume() {
+        return this.getSoundVolume();
+    }
+
     protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource source) {
         return null;
     }
@@ -83,6 +100,9 @@ public abstract class LivingEntity extends Entity {
         return this.shouldDropLoot(net.minecraft.server.level.ServerLevel.INSTANCE);
     }
 
+    /** 开始按住用（openspec 变更 bridge-hooks，design.md D4）。只有正在用物品的玩家能，见 {@link net.minecraft.world.entity.player.Player}。 */
+    public void startUsingItem(InteractionHand hand) {}
+
     public ItemStack getItemInHand(InteractionHand hand) {
         return ItemStack.EMPTY;
     }
@@ -113,6 +133,31 @@ public abstract class LivingEntity extends Entity {
     }
 
     public abstract float getHealth();
+
+    /** 只有死亡事件里能改（取消死亡以后留多少血，openspec 变更 bridge-hooks）；NaN 是没改过。 */
+    private boolean rmcDying;
+    private float rmcRevived = Float.NaN;
+
+    public void setHealth(float health) {
+        if (!this.rmcDying) {
+            Todo.once("死亡事件以外改血量（LivingEntity.setHealth）");
+            return;
+        }
+        this.rmcRevived = Math.max(health, 0.0F);
+    }
+
+    /** 在死亡事件里做 body；返回它给的血量，没给是 NaN。 */
+    @Extra
+    public final float rmcWhileDying(Runnable body) {
+        this.rmcDying = true;
+        this.rmcRevived = Float.NaN;
+        try {
+            body.run();
+            return this.rmcRevived;
+        } finally {
+            this.rmcDying = false;
+        }
+    }
 
     public boolean isDeadOrDying() {
         return this.getHealth() <= 0.0F;

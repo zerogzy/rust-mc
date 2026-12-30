@@ -1201,7 +1201,7 @@ impl Edits<'_> {
         if creative {
             self.quiet = Some(reg().state(id).block);
         }
-        if k == Kind::Mod
+        if (k == Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::PLAYER_WILL_DESTROY))
             && let Some(b) = crate::behavior::of_state(id)
         {
             b.player_will_destroy(&mut crate::behavior::BlockCtx { e: self }, id, p, creative);

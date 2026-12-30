@@ -133,7 +133,7 @@ fn read<R>(p: IVec3, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R
                 c.data::<JavaData>(p).map(|d| f(d, &items))
             }
             World::Compare(c) => c.data::<JavaData>(p).map(|d| f(d, c.items(p))),
-            World::View(_) | World::Place(_) | World::Finish(_) | World::Event(_) => {
+            _ => {
                 no_world();
                 None
             }
