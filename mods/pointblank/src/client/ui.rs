@@ -31,7 +31,7 @@ pub struct Snap {
 
 impl Default for Snap {
     fn default() -> Self {
-        Self { items: PlayerItems::new(&[None; 36], None, 0), now: 0.0 }
+        Self { items: PlayerItems::new(&[const { None }; 36], None, 0), now: 0.0 }
     }
 }
 
@@ -290,7 +290,7 @@ impl Parts {
                 match h {
                     Hover::Inv(i) if i == selected => {}
                     Hover::Inv(i) if shift => {
-                        let Some(s) = inv.slots[i] else { return };
+                        let Some(s) = inv.slots[i].clone() else { return };
                         let fit = |col: &Col| col.cells.iter().position(|x| x.is_none()).filter(|_| Self::accepts(&root, col, s.id));
                         if let Some((k, path)) = cols.iter().find_map(|col| Some((fit(col)?, &col.path))) {
                             self.ask(inv, path, k);
@@ -377,13 +377,13 @@ impl Parts {
         for (c, col) in cols.iter().enumerate() {
             let x = l + 5.0 + c as f32 * 22.0;
             sub(cv, x, t + 8.0, 18.0, 18.0, 176.0, 54.0);
-            g.item(cv, col.head, x + 1.0, t + 9.0);
-            let shut = inv.carried.is_some_and(|s| !Self::accepts(&root, col, s.id));
+            g.item(cv, col.head.clone(), x + 1.0, t + 9.0);
+            let shut = inv.carried.clone().is_some_and(|s| !Self::accepts(&root, col, s.id));
             for (i, cell) in col.cells.iter().enumerate() {
                 let [cx, cy] = Self::cell_at(c, i);
                 sub(cv, l + cx - 1.0, t + cy - 1.0, 18.0, 18.0, 176.0, if shut { 36.0 } else if c == 0 { 0.0 } else { 18.0 });
                 if let Some((_, s, _)) = cell {
-                    g.item(cv, *s, l + cx, t + cy);
+                    g.item(cv, s.clone(), l + cx, t + cy);
                 }
             }
         }
@@ -393,7 +393,7 @@ impl Parts {
             if i == inv.selected {
                 cv.fill(x, y, x + 16.0, y + 16.0, 1_348_235_500);
             }
-            if let Some(s) = inv.slots[i] {
+            if let Some(s) = inv.slots[i].clone() {
                 if cols.iter().any(|c| !c.cells.is_empty() && Self::accepts(&root, c, s.id)) {
                     cv.fill(x, y, x + 16.0, y + 16.0, -1_605_328_816i32 as u32);
                 }
@@ -404,16 +404,16 @@ impl Parts {
         let w = g.text_width(&name);
         g.text(cv, &name, l + 180.0 - (w / 2.0).floor(), t + 15.0, 0xFFFF_FF00, true);
         let (under, at) = match hover {
-            Some(Hover::Inv(i)) => (inv.slots[i], Self::inv_at(i)),
-            Some(Hover::Head(c)) => (Some(cols[c].head), [6.0 + c as f32 * 22.0, 9.0]),
-            Some(Hover::Cell(c, i)) => (cols[c].cells[i].as_ref().map(|x| x.1), Self::cell_at(c, i)),
+            Some(Hover::Inv(i)) => (inv.slots[i].clone(), Self::inv_at(i)),
+            Some(Hover::Head(c)) => (Some(cols[c].head.clone()), [6.0 + c as f32 * 22.0, 9.0]),
+            Some(Hover::Cell(c, i)) => (cols[c].cells[i].as_ref().map(|x| x.1.clone()), Self::cell_at(c, i)),
             None => (None, [0.0; 2]),
         };
         if hover.is_some() {
             cv.fill(l + at[0], t + at[1], l + at[0] + 16.0, t + at[1] + 16.0, 0x80FF_FFFF);
         }
         let (mx, my) = g.mouse;
-        if let Some(s) = inv.carried {
+        if let Some(s) = inv.carried.clone() {
             g.item(cv, s, mx - 8.0, my - 8.0);
         } else if let Some(s) = under.filter(|_| self.drag.is_none()) {
             g.tooltip(&g.lines(&s));
@@ -663,11 +663,11 @@ impl Print {
             }
             let all = choices(&n.0);
             let Some(s) = all.get((now / 1000.0) as usize % all.len().max(1)) else { continue };
-            g.item(cv, Stack { count: n.1.min(255) as u8, ..*s }, x, y);
+            g.item(cv, Stack { count: n.1.min(255) as u8, ..s.clone() }, x, y);
             let (mx, my) = (g.mouse.0 - x, g.mouse.1 - y);
             if (-1.0..17.0).contains(&mx) && (-1.0..17.0).contains(&my) {
                 cv.fill(x, y, x + 16.0, y + 16.0, 0x80FF_FFFF);
-                tip = Some(*s);
+                tip = Some(s.clone());
             }
         }
         if let Some(p) = pick.filter(|p| !solid(p.id)) {
@@ -1004,7 +1004,7 @@ pub fn printing() -> Category {
     Category {
         uid: "printing",
         title: "pointblank.printing".into(),
-        icon: printer.unwrap_or(Stack::new(data().prints[0].id, 1)),
+        icon: printer.clone().unwrap_or(Stack::new(data().prints[0].id, 1)),
         flame: false,
         w: 116.0,
         h: 36.0,
@@ -1028,8 +1028,8 @@ mod tests {
     #[test]
     fn swap_parts() {
         let gun = own("m16a1").unwrap();
-        let mut inv = PlayerItems::new(&[None; 36], None, 0);
-        inv.slots[inv.selected] = Some(gun);
+        let mut inv = PlayerItems::new(&[const { None }; 36], None, 0);
+        inv.slots[inv.selected] = Some(gun.clone());
         let held = |inv: &PlayerItems| inv.selected_stack().unwrap();
         let mut p = Parts::new();
         let cols = p.cols(&held(&inv));
@@ -1045,7 +1045,7 @@ mod tests {
             bench::part(inv, &cols[c].path, at.as_deref(), false);
             p.settle(inv, 0.0, &mut out);
             assert!(p.asked.is_none());
-            inv.carried
+            inv.carried.clone()
         };
         let kit = own("m16a3kit").unwrap();
         assert!(Parts::accepts(&stack::build(&held(&inv)), &cols[0], kit.id));
@@ -1054,7 +1054,7 @@ mod tests {
         assert!(cols.len() > 1 && cols[0].cells[0].as_ref().is_some_and(|c| c.2 == Some(1)));
         let acog = own("acog").unwrap();
         assert!(Parts::accepts(&stack::build(&held(&inv)), &cols[1], acog.id));
-        assert_eq!(hit(&mut p, &mut inv, &cols, 1, 1, Some(acog)), None);
+        assert_eq!(hit(&mut p, &mut inv, &cols, 1, 1, Some(acog.clone())), None);
         let cols = p.cols(&held(&inv));
         assert!(!Parts::accepts(&stack::build(&held(&inv)), &cols[1], acog.id));
         assert_eq!(hit(&mut p, &mut inv, &cols, 1, 1, None).map(|s| s.name()), Some("pointblank:acog"));

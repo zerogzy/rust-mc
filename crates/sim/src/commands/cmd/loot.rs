@@ -117,7 +117,7 @@ fn tool(c: &mut Ctx, s: &Source, a: &Args) -> Res<Slot> {
 /// `dropBlockLoot`
 fn mine(c: &mut Ctx, at: IVec3, mut p: Params) -> Res<(Vec<Stack>, String)> {
     let id = c.host.view().block(at);
-    let tool = p.tool.flatten();
+    let tool = p.tool.clone().flatten();
     let ident = reg().block_ident(id).as_str().to_string();
     let (ns, path) = ident.split_once(':').unwrap_or(("minecraft", &ident));
     let book = c.cmds.lib.book.clone();
@@ -142,7 +142,7 @@ fn mine(c: &mut Ctx, at: IVec3, mut p: Params) -> Res<(Vec<Stack>, String)> {
     c.host.edit(&mut |e| {
         // 算掉落时会把方块实体里的东西拿走，这里不是真挖
         let had = e.lv.entities.get(&at).cloned();
-        drops = e.drops(at, id, tool);
+        drops = e.drops(at, id, tool.clone());
         if let Some(b) = had {
             e.lv.entities.insert(at, b);
         }
@@ -184,8 +184,8 @@ fn place(c: &mut Ctx, s: &Source, a: &Args, drops: &[Stack], used: &mut Used) ->
         for d in drops {
             for &e in &who {
                 // 放进了一些就算
-                if c.on_settled(e, |c| c.host.give(*d)) < d.count {
-                    used.track(Some(*d));
+                if c.on_settled(e, |c| c.host.give(d.clone())) < d.count {
+                    used.track(Some(d.clone()));
                 }
             }
         }
@@ -195,16 +195,16 @@ fn place(c: &mut Ctx, s: &Source, a: &Args, drops: &[Stack], used: &mut Used) ->
             let lv = c.host.level_mut();
             let mut side = || lv.float() as f64 * 0.2 - 0.1;
             let vel = DVec3::new(side(), 0.2, side());
-            c.host.add_item(ItemView { id: 0, pos, vel, stack: *d, age: 0, pickup_delay: PICKUP_DELAY, on_ground: false });
-            used.track(Some(*d));
+            c.host.add_item(ItemView { id: 0, pos, vel, stack: d.clone(), age: 0, pickup_delay: PICKUP_DELAY, on_ground: false });
+            used.track(Some(d.clone()));
         }
     } else if a.has("insert") {
         let at = loaded_pos(c, s, a.coords("targetPos")?)?;
         container(c, at, "commands.item.target.not_a_container")?;
         unpack(c, at, s.entity);
         for d in drops {
-            if insert(c, at, *d) {
-                used.track(Some(*d));
+            if insert(c, at, d.clone()) {
+                used.track(Some(d.clone()));
             }
         }
     } else if a.opt_target("entities").is_some() {
@@ -212,8 +212,8 @@ fn place(c: &mut Ctx, s: &Source, a: &Args, drops: &[Stack], used: &mut Used) ->
         let (from, n) = (a.int("slot")?, a.opt_int("count").unwrap_or(drops.len() as i32));
         for e in who {
             for i in 0..n {
-                let d = drops.get(i as usize).copied();
-                if Place::Entity(e).slot(from.saturating_add(i)).set(c, d) {
+                let d = drops.get(i as usize).cloned();
+                if Place::Entity(e).slot(from.saturating_add(i)).set(c, d.clone()) {
                     used.track(d);
                 }
             }
@@ -227,13 +227,13 @@ fn place(c: &mut Ctx, s: &Source, a: &Args, drops: &[Stack], used: &mut Used) ->
             return Err(err("commands.item.target.no_such_slot", &[&from.to_string()]));
         }
         for i in 0..n {
-            let d = drops.get(i as usize).copied();
+            let d = drops.get(i as usize).cloned();
             if from + i >= size {
                 // 原版在这里越界，整条命令报意外错误，前面放下的留着
                 return Err(err("command.failed", &[]));
             }
             if may_place(c, at, (from + i) as usize, &d) {
-                Place::Block(at).slot(from + i).set(c, d);
+                Place::Block(at).slot(from + i).set(c, d.clone());
                 used.track(d);
             }
         }
@@ -268,7 +268,7 @@ fn insert(c: &mut Ctx, at: IVec3, mut s: Stack) -> bool {
         if s.count == 0 {
             break;
         }
-        if !may_place(c, at, i, &Some(s)) {
+        if !may_place(c, at, i, &Some(s.clone())) {
             continue;
         }
         let slot = place.slot(i as i32);

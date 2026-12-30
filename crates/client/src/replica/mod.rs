@@ -373,7 +373,7 @@ impl Local {
         // 坐下、起来也由服务器说
         game.seat = to.own.seat();
         // 推力数连在自己身上的烟花（`Game::body_tick`），影子里只有这几枚
-        let rocket = Rocket { pos: DVec3::ZERO, old: DVec3::ZERO, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 0, rider: game.id, angled: false };
+        let rocket = Rocket { pos: DVec3::ZERO, old: DVec3::ZERO, vel: DVec3::ZERO, firework: Default::default(), life: 0, lifetime: 0, rider: game.id, angled: false };
         game.lv.rockets.clear();
         game.lv.rockets.resize(to.own.rockets(), rocket);
         if let Some(p) = to.own.report(&game.player) {

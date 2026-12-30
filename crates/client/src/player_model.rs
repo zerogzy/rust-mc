@@ -531,7 +531,7 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     });
     // ItemInHandLayer：主手、副手各在自己那只胳膊上
     for (off, held) in [(false, held), (true, gear.offhand)] {
-        let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(*h), false))) else { continue };
+        let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(h.clone()), false))) else { continue };
         let left = p.left_handed != off;
         let hand = hands[left as usize];
         if crate::modmodels::is_solid(s.id) {

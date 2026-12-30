@@ -257,7 +257,7 @@ impl World<'_> {
             World::Edit(c) => c.held().filter(|h| h.0 == offhand).and_then(|h| h.1),
             World::Use(_, u) => u.stack().filter(|_| u.offhand() == offhand),
             World::Finish(f) => f.stack(),
-            World::Event(e) => e.actor.and_then(|a| if offhand { a.offhand } else { a.held }),
+            World::Event(e) => e.actor.and_then(|a| if offhand { a.offhand.clone() } else { a.held.clone() }),
             World::View(_) | World::Place(_) | World::Compare(_) | World::Level(_) => None,
         }
     }

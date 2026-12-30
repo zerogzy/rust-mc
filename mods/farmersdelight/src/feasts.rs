@@ -31,7 +31,7 @@ pub fn use_pie(c: &mut BlockCtx, p: IVec3, id: BlockId) -> Did {
         sound(e, p, "farmersdelight:block.food.slice", 0.8, 0.8);
         return Did::Success;
     }
-    if !c.eat(slice) {
+    if !c.eat(slice.clone()) {
         return Did::Pass;
     }
     // 端着整块咬的：效果自己加

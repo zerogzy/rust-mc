@@ -188,7 +188,7 @@ mod tests {
             crate::testkit::install_item_visuals();
             let stone = Stack::named("stone", 1).expect("有石头");
             for (how, want) in [("none", Vec3::ZERO), ("head", Vec3::new(0.0, 0.5, 0.0)), ("on_shelf", Vec3::new(0.0, 0.0, -0.25))] {
-                let shown = [Shown { pos: DVec3::ZERO, m: Mat4::IDENTITY, shape: Shape::Item(stone, how.into()) }];
+                let shown = [Shown { pos: DVec3::ZERO, m: Mat4::IDENTITY, shape: Shape::Item(stone.clone(), how.into()) }];
                 let mut out = Verts::default();
                 emit(&mut out, &shown, &mut Gui::new(None, None, "en_us"), DVec3::ZERO, |_, _, _| (15, 0));
                 assert_eq!(out.solid.len(), 36);

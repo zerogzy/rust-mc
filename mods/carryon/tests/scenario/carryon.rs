@@ -94,7 +94,7 @@ fn assert_close(got: f32, want: f32, what: &str) {
 fn assert_item_of(d: &WorldDraw, block: &str) {
     assert_eq!(d.kind, WorldDrawKind::Item);
     let want = reg().item_id(block_state(block)).unwrap_or_else(|| panic!("{block} 没有对应的物品"));
-    assert_eq!(d.item.map(|s| s.id), Some(want), "画的物品应该是 {block} 对应的物品");
+    assert_eq!(d.item.clone().map(|s| s.id), Some(want), "画的物品应该是 {block} 对应的物品");
     assert_eq!(d.display, Some(ItemDisplayContext::None), "显示场合应该是 NONE");
 }
 

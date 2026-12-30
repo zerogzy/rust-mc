@@ -128,7 +128,7 @@ fn 两个人都看见() {
     p.run(2);
     assert!(!p.client("Alice").c.game.inv.hands.busy, "手空出来了");
     assert_eq!(p.chests(), [CHEST]);
-    let inside = p.server.game().lv.entities.get(&CHEST).and_then(|b| b.items[0]);
+    let inside = p.server.game().lv.entities.get(&CHEST).and_then(|b| b.items[0].clone());
     assert_eq!(inside, sim::item::Stack::named("cobblestone", 3), "里面的东西还在");
 }
 

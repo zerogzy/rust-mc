@@ -92,7 +92,7 @@ fn stage(cx: &mut EditCx) {
         full.put(SLOTS, &s);
     }
     let bottles = [wine("wine", 5), st("mojito", 1), st("grape_bucket", 1), st("shaker", 1).map(|s| full.write(s)), st("signature_cocktail", 1).map(|s| m.write(s)), st("molotov", 3)];
-    slots[..6].copy_from_slice(&bottles);
+    slots[..6].clone_from_slice(&bottles);
     cx.items.armor[2] = st("string_lights_red", 1);
 }
 

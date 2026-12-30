@@ -872,8 +872,8 @@ impl Edits<'_> {
             Kind::Crafter => {
                 // 先放进同类里最少的那格
                 let Some(be) = self.lv.entities.get(&p) else { return false };
-                let n = be.items[slot].map_or(0, |x| x.count);
-                n == 0 || !(slot + 1..9).any(|i| be.data[0] >> i & 1 == 0 && be.items[i].is_none_or(|x| x.same(s) && x.count < n))
+                let n = be.items[slot].clone().map_or(0, |x| x.count);
+                n == 0 || !(slot + 1..9).any(|i| be.data[0] >> i & 1 == 0 && be.items[i].clone().is_none_or(|x| x.same(s) && x.count < n))
             }
             _ => true,
         }
@@ -896,11 +896,11 @@ impl Edits<'_> {
             return self.batcher_insert(p, side, s);
         }
         if kind(self.get(p)) == Kind::IeMultiblock {
-            if let Some(r) = self.mb_put(p, side, s) {
+            if let Some(r) = self.mb_put(p, side, s.clone()) {
                 return r;
             }
         }
-        if let Some(r) = self.mek_put(p, side, s) {
+        if let Some(r) = self.mek_put(p, side, s.clone()) {
             return r;
         }
         for (q, i) in self.ports(p, side) {
@@ -913,7 +913,7 @@ impl Edits<'_> {
             if books && slot.is_some() {
                 continue;
             }
-            let left = crate::item::put(slot, if books { Stack { count: 1, ..s } } else { s }) + if books { s.count - 1 } else { 0 };
+            let left = crate::item::put(slot, if books { Stack { count: 1, ..s.clone() } } else { s.clone() }) + if books { s.count - 1 } else { 0 };
             if left < s.count {
                 self.inventory_changed(q);
                 match s.with(left) {
@@ -980,7 +980,7 @@ impl Edits<'_> {
         }
         let be = self.entity(p);
         let empty = be.items.iter().all(|s| s.is_none());
-        let full = be.items.iter().all(|s| s.is_some_and(|s| s.count >= s.max()));
+        let full = be.items.iter().all(|s| s.clone().is_some_and(|s| s.count >= s.max()));
         let mut moved = false;
         if !empty {
             moved |= self.hopper_push(p, facing_of(id));
@@ -998,7 +998,7 @@ impl Edits<'_> {
         let q = p + vec(f);
         if kind(self.get(q)) == Kind::Composter {
             for i in 0..5 {
-                let Some(s) = self.entity(p).items[i] else { continue };
+                let Some(s) = self.entity(p).items[i].clone() else { continue };
                 if self.push_compost(q, opposite(f), &s) {
                     self.entity(p).items[i] = s.with(s.count - 1);
                     return true;
@@ -1010,9 +1010,9 @@ impl Edits<'_> {
             return self.hopper_into_handler(p, q, opposite(f));
         }
         for i in 0..5 {
-            let Some(s) = self.entity(p).items[i] else { continue };
+            let Some(s) = self.entity(p).items[i].clone() else { continue };
             let was_empty = kind(self.get(q)) == Kind::Hopper && self.entity(q).items.iter().all(|s| s.is_none());
-            if self.put_into(q, opposite(f), Stack { count: 1, ..s }).is_none() {
+            if self.put_into(q, opposite(f), Stack { count: 1, ..s.clone() }).is_none() {
                 self.entity(p).items[i] = s.with(s.count - 1);
                 if was_empty {
                     // 空漏斗收到东西也要歇 8 刻，一串漏斗才是匀速的
@@ -1053,7 +1053,7 @@ impl Edits<'_> {
             // 通用机械：按面配置能出的格子；储物仓按数量
             if let Some(r) = self.mek_pull(q, DOWN) {
                 let Some(s) = r else { return false };
-                if crate::item::insert(&mut self.entity(p).items.clone(), Stack { count: 1, ..s }) == 0 && self.mek_take(q, DOWN, &s, 1) {
+                if crate::item::insert(&mut self.entity(p).items.clone(), Stack { count: 1, ..s.clone() }) == 0 && self.mek_take(q, DOWN, &s, 1) {
                     crate::item::insert(&mut self.entity(p).items, Stack { count: 1, ..s });
                     self.inventory_changed(q);
                     return true;
@@ -1061,7 +1061,7 @@ impl Edits<'_> {
                 return false;
             }
             for (c, i) in self.ports(q, DOWN) {
-                let Some(s) = self.entity(c).items[i] else { continue };
+                let Some(s) = self.entity(c).items[i].clone() else { continue };
                 // 熔炉的燃料格只能抽走桶
                 if kind(self.get(c)) == Kind::Furnace && i == 1 && !matches!(s.name(), "bucket" | "water_bucket") {
                     continue;
@@ -1073,7 +1073,7 @@ impl Edits<'_> {
                 if crate::tech::tk(self.get(c)) == crate::tech::Tk::Cloche && i < 3 {
                     continue;
                 }
-                if crate::item::insert(&mut self.entity(p).items, Stack { count: 1, ..s }) == 0 {
+                if crate::item::insert(&mut self.entity(p).items, Stack { count: 1, ..s.clone() }) == 0 {
                     self.entity(c).items[i] = s.with(s.count - 1);
                     self.inventory_changed(c);
                     return true;
@@ -1097,12 +1097,12 @@ impl Edits<'_> {
         let lo = p.as_dvec3() + DVec3::new(0.0, 0.6875, 0.0);
         let bb = crate::Aabb::new(lo, lo + DVec3::new(1.0, 1.3125, 1.0));
         for k in 0..self.lv.loose.len() {
-            let l = self.lv.loose[k];
+            let l = self.lv.loose[k].clone();
             let Some(s) = l.stack else { continue };
             if !crate::Aabb::at_feet(l.pos, 0.25, 0.25).intersects(&bb) {
                 continue;
             }
-            let left = crate::item::insert(&mut self.entity(p).items, s);
+            let left = crate::item::insert(&mut self.entity(p).items, s.clone());
             if left < s.count {
                 self.lv.loose[k].stack = s.with(left);
                 return true;
@@ -1134,8 +1134,8 @@ impl Edits<'_> {
             return;
         }
         let i = full[self.int(full.len() as i32) as usize];
-        let Some(s) = self.entity(p).items[i] else { return };
-        let one = Stack { count: 1, ..s };
+        let Some(s) = self.entity(p).items[i].clone() else { return };
+        let one = Stack { count: 1, ..s.clone() };
         let rest = s.with(s.count - 1);
         let q = p + vec(f);
         if kind(id) == Kind::Dropper && kind(self.get(q)) == Kind::Composter {
@@ -1160,7 +1160,7 @@ impl Edits<'_> {
             }
             return;
         }
-        let used = if kind(id) == Kind::Dropper { None } else { self.dispense_use(p, f, one) };
+        let used = if kind(id) == Kind::Dropper { None } else { self.dispense_use(p, f, one.clone()) };
         let ok = match used {
             // 成功：换成别的（桶 → 空桶），剩下的留着
             Some(Ok(back)) => {
@@ -1169,7 +1169,7 @@ impl Edits<'_> {
                     (None, r) => self.entity(p).items[i] = r,
                     (Some(b), r) => {
                         self.entity(p).items[i] = r;
-                        let left = crate::item::insert(&mut self.entity(p).items, b);
+                        let left = crate::item::insert(&mut self.entity(p).items, b.clone());
                         if let Some(b) = b.with(left) {
                             self.spit(p, f, b);
                         }
@@ -1180,7 +1180,7 @@ impl Edits<'_> {
             Some(Err(())) => false,
             None => {
                 self.entity(p).items[i] = rest;
-                self.spit(p, f, one);
+                self.spit(p, f, one.clone());
                 true
             }
         };
@@ -1248,8 +1248,8 @@ impl Edits<'_> {
         if let Some(b) = crate::item_behavior::of(s.id) {
             b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
         }
-        if s.title != 0 && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
-            self.entity(p).title = s.title;
+        if !s.title.is_empty() && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
+            self.entity(p).title = s.title.clone();
         }
         if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
             self.entity(p).items = items;
@@ -1267,7 +1267,7 @@ impl Edits<'_> {
         let mut all = vec![out];
         all.extend(rules().remaining(&be.items).into_iter().flatten());
         for s in be.items.iter_mut() {
-            *s = s.and_then(|x| x.with(x.count - 1));
+            *s = s.clone().and_then(|x| x.with(x.count - 1));
         }
         self.set(p, withb(id, "crafting", true));
         self.lv.schedule(p, 6, 0, false);

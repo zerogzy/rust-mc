@@ -96,7 +96,7 @@ pub fn add_item(items: &mut [Slot], other: &Stack) -> u8 {
         match &mut items[i] {
             None => {
                 let n = left.min(max);
-                items[i] = Some(Stack { count: n, ..*other });
+                items[i] = Some(Stack { count: n, ..other.clone() });
                 left -= n;
             }
             Some(s) if s.same(other) => {
@@ -129,7 +129,7 @@ impl Edits<'_> {
     /// getBlockEntityDrop：东西、名字跟着走。
     fn toolbox_item(&mut self, p: IVec3) -> Option<Stack> {
         let s = Stack::named("toolbox", 1)?;
-        let (items, title) = self.lv.entities.get_mut(&p).map_or((Vec::new(), 0), |b| (std::mem::take(&mut b.items), b.title));
+        let (items, title) = self.lv.entities.get_mut(&p).map_or_else(Default::default, |b| (std::mem::take(&mut b.items), b.title.clone()));
         let tag = self.lv.pack(items);
         Some(Stack { tag, title, ..s })
     }
@@ -143,7 +143,7 @@ impl Edits<'_> {
         let items = contents(&self.lv.packs, &s);
         let be = self.entity(p);
         be.items = items;
-        be.title = s.title;
+        be.title = s.title.clone();
     }
 
     /// ToolboxItem.useOn 潜行：点的那格能替换就放那格，不然放旁边（不看有没有挡着人，setBlockAndUpdate）；
@@ -179,7 +179,7 @@ mod tests {
         assert!(!can_insert(&Stack::named("toolbox", 1).unwrap(), 20));
         let mut items = vec![None; SLOTS];
         assert_eq!(add_item(&mut items, &bread), 5);
-        assert_eq!(items[0].map(|s| s.count), Some(5));
+        assert_eq!(items[0].clone().map(|s| s.count), Some(5));
         assert_eq!(add_item(&mut items, &Stack::named("iron_pickaxe", 1).unwrap()), 1);
         assert!(items[3].is_some());
     }

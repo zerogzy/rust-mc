@@ -28,7 +28,7 @@ pub struct Cook {
 
 impl Cook {
     pub fn out(&self) -> Slot {
-        self.outs.first().copied()
+        self.outs.first().cloned()
     }
 
     /// 只有一样料的配方：对不对得上。

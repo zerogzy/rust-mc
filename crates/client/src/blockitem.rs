@@ -152,7 +152,7 @@ pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Pain
 
 /// 同 paint_at，给的是整叠（模组按组件选样子的要用它）。
 pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
-    let mut p = modded(s, worn).or_else(|| paint_base(s.id, s.tag, at))?;
+    let mut p = modded(s, worn).or_else(|| paint_base(s, at))?;
     if let Some(m) = special_of(s) {
         p.own = special_quads(&m, |base| crate::modworld::layered(base, &m.layers));
     }
@@ -181,7 +181,7 @@ fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
         .shown
         .iter()
         .filter_map(|(s, m)| {
-            let p = modded(s, false).or_else(|| paint_base(s.id, s.tag, At::Gui))?;
+            let p = modded(s, false).or_else(|| paint_base(s, At::Gui))?;
             Some((p.look, p.colors, *m * display(&p.look.fixed, false)))
         })
         .collect();
@@ -196,23 +196,23 @@ pub fn look_of(s: &sim::item::Stack, worn: bool) -> Option<modapi::client::item_
     modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn, crate::gui::using())
 }
 
-fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
-    let v = visuals();
+fn paint_base(s: &sim::item::Stack, at: At) -> Option<Paint> {
+    let (id, v) = (s.id, visuals());
     let look = |id| if at == At::Gui { v.item(id) } else { v.item_at(id, at == At::Ground) };
-    if let Some(a) = crate::gui::oily(sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }) {
+    if let Some(a) = crate::gui::oily(s.clone()) {
         return v.alts.get(a).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
     // ModelConveyor：按盖板拼传送带
     if sim::tech::conveyor::conv_named(sim::item::name(id)).is_some() {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(id, tag) });
+        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(s) });
     }
     // ModelCoresample：按样本里的矿种拼柱子
     if sim::item::name(id) == "coresample" {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(tag) });
+        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(s) });
     }
     // IEItemColorHandler：条帘 tintindex 1 = COLOR
     if sim::item::name(id) == "strip_curtain" {
-        let c = sim::tech::curtain::colour_of(tag);
+        let c = sim::tech::curtain::colour_of(s);
         return look(id).map(|look| Paint { look, colors: Some([c, c]), fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
     look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() })

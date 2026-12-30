@@ -169,7 +169,7 @@ impl Mineral {
             if *c >= 0.0 {
                 r -= c;
                 if r < 0.0 {
-                    return Some(*s);
+                    return Some(s.clone());
                 }
             }
         }

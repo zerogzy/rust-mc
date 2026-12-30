@@ -128,7 +128,7 @@ fn 进度提示弹一次() {
     p.tick();
     let toasts = std::mem::take(&mut p.c.replica.hud.toasts);
     let titles: Vec<String> = toasts.iter().map(|t| t.title.render(&|key, _| key.to_string())).collect();
-    let seen: Vec<_> = toasts.iter().zip(&titles).map(|(t, title)| (t.id.as_str(), t.icon.map(|s| s.name()), title.as_str(), t.frame)).collect();
+    let seen: Vec<_> = toasts.iter().zip(&titles).map(|(t, title)| (t.id.as_str(), t.icon.clone().map(|s| s.name()), title.as_str(), t.frame)).collect();
     assert_eq!(seen, [("t:a", Some("diamond"), "头一个", sim::commands::Frame::Goal)]);
     (0..5).for_each(|_| p.tick());
     assert_eq!(p.c.replica.hud.toasts, [], "只弹一次");

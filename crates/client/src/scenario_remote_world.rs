@@ -635,8 +635,8 @@ fn 看得见展示框和盔甲架() {
         // 背后要有东西挂着，没有的话服务器每 10 刻查一次支撑，查到就拆掉
         set_block(&mut server, (frame.pos + glam::IVec3::Z).to_array(), "stone");
         let lv = &mut server.game_mut().lv;
-        lv.frames.push(frame);
-        lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 90.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
+        lv.frames.push(frame.clone());
+        lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 90.0, gear: [const { None }; 3], hit: 0, on_ground: true, key: 0 });
         lv.tnt.push(sim::level::Tnt { pos: at + DVec3::Y * 40.0, old: at + DVec3::Y * 40.0, vel: DVec3::ZERO, fuse: 30000, barrel: false, key: 0 });
         // 引信很长：这里的刻比真的时间快得多，按平常的 80 刻，包还没到客户端就炸完了。看见以后再叫它炸
 

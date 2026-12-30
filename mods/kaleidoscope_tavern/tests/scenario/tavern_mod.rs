@@ -177,8 +177,8 @@ fn 龙头接酒() {
     assert_eq!(r.slot(p, barrel::OUT), Some(("wine", 16)), "还没接好");
     r.run(10);
     assert_eq!(reg().block(r.at(below)).name, "kaleidoscope_tavern:wine");
-    let got = r.edit(|e| e.entity(below).items[0]).expect("瓶子里应有酒");
-    assert_eq!((short(&Some(got)), brew_level(&got)), (Some(("wine", 1)), 5));
+    let got = r.edit(|e| e.entity(below).items[0].clone()).expect("瓶子里应有酒");
+    assert_eq!((short(&Some(got.clone())), brew_level(&got)), (Some(("wine", 1)), 5));
     assert_eq!(r.slot(p, barrel::OUT), Some(("wine", 15)));
     assert!(!on(r.at(tap), "open"), "接好自己关上");
 }
@@ -433,7 +433,7 @@ fn 摆酒和拿酒() {
     assert_eq!(reg().block(r.at(p)).name, "kaleidoscope_tavern:wine", "潜行应放得下");
     assert_eq!(num(r.at(p), "count"), 1);
     let got = r.click(p, None, false).expect("空手拿得回来");
-    assert_eq!((short(&Some(got)), brew_level(&got)), (Some(("wine", 1)), 5));
+    assert_eq!((short(&Some(got.clone())), brew_level(&got)), (Some(("wine", 1)), 5));
     assert_eq!(r.at(p), AIR);
 }
 

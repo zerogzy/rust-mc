@@ -246,7 +246,7 @@ pub fn shape(v: &BlockView, id: BlockId, p: IVec3, d: usize, n: BlockId) -> Bloc
 pub fn used(c: &mut BlockCtx, p: IVec3, id: BlockId, open: &Open) -> InteractionResult {
     use InteractionResult::{Pass, Success};
     let hand = held(c);
-    let name = hand.map_or("", |s| s.name());
+    let name = hand.clone().map_or("", |s| s.name());
     match kind(id) {
         // SitEntity 0.5125 / 0.875 高，乘客再 +0.1−0.0625
         k @ (K::Sofa | K::Stool) => {

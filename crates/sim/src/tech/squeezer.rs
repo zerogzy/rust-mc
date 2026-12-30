@@ -57,7 +57,7 @@ impl Edits<'_> {
         let mut order: Vec<usize> = (0..INPUTS).collect();
         order.sort_by_key(|&i| used[i]);
         for slot in order {
-            let Some(s) = self.lv.entities[&m].items[slot] else { continue };
+            let Some(s) = self.lv.entities[&m].items[slot].clone() else { continue };
             if s.count <= used[slot] {
                 continue;
             }
@@ -74,13 +74,13 @@ impl Edits<'_> {
 
     /// handleItemOutput / outputItem：每 8 刻往 (2,1,1) 的容器塞一个。
     fn squeeze_item_out(&mut self, m: IVec3, id: BlockId, k: Mb) {
-        let Some(s) = self.lv.entities[&m].items[OUTPUT] else { return };
+        let Some(s) = self.lv.entities[&m].items[OUTPUT].clone() else { return };
         let face = if k == Mb::Squeezer { IVec3::NEG_X } else { IVec3::X };
         let (Some(q), Some(side)) = (self.mb_abs(m, id, IVec3::new(2, 1, 1)), self.mb_dir(m, id, face)) else { return };
         if !self.is_container(q) {
             return;
         }
-        if self.put_into(q, side, crate::item::Stack { count: 1, ..s }).is_none() {
+        if self.put_into(q, side, crate::item::Stack { count: 1, ..s.clone() }).is_none() {
             self.entity(m).items[OUTPUT] = s.with(s.count - 1);
         }
     }

@@ -259,7 +259,7 @@ fn transporter(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, k: Kind, b
         ([3u32, 0u32], [r.x as f32 / aw, (r.x + r.w) as f32 / aw], [r.y as f32 / ah, (r.y + r.h) as f32 / ah])
     });
     for (i, t) in m.transit.iter().enumerate() {
-        let Some(s) = be.items.get(i).copied().flatten() else { continue };
+        let Some(s) = be.items.get(i).cloned().flatten() else { continue };
         // getReducedTransit：同一进度、同一东西、同一颜色的只画一个
         let key = (t.progress, s.id, s.tag, t.color);
         if seen.contains(&key) {

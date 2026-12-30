@@ -175,13 +175,13 @@ fn multi_drain(t: &mut Vec<Tank>, from: usize, f: Fs) {
 
 /// FluidHelper.tryDrainContainer（只认桶）：满桶倒进罐里，空桶放到 `out` 格。
 fn drain_container(tank: &mut Tank, cap: i32, items: &mut [crate::item::Slot], slot_in: usize, slot_out: usize, ok: impl Fn(u16) -> bool) -> bool {
-    let Some(s) = items[slot_in] else { return false };
+    let Some(s) = items[slot_in].clone() else { return false };
     let Some(f) = fluid::bucket_fluid(s.id) else { return false };
     if !ok(f) || tank.clone().fill(Fs::new(f, 1000), cap, false) != 1000 {
         return false;
     }
     let empty = Stack::named("bucket", 1).unwrap();
-    match items[slot_out] {
+    match items[slot_out].clone() {
         None => items[slot_out] = Some(empty),
         Some(o) if o.id == empty.id && o.count < crate::item::max_stack(o.id) => items[slot_out] = Some(o.with(o.count + 1).unwrap()),
         _ => return false,
@@ -332,9 +332,9 @@ impl Edits<'_> {
         t.procs.clear();
         // processFinish：副产物、产物液体、扣原料
         let mut items = Vec::new();
-        for &(s, c) in &rec.by {
-            if self.lv.float() <= c {
-                items.push(s);
+        for (s, c) in &rec.by {
+            if self.lv.float() <= *c {
+                items.push(s.clone());
             }
         }
         let t = self.tech(m);
@@ -374,7 +374,7 @@ impl Edits<'_> {
         };
         let before = ch;
         if rs {
-            let input = self.lv.entities[&m].items[0];
+            let input = self.lv.entities[&m].items[0].clone();
             let fin = self.tech(m).tanks[0].stack();
             if let Some(s) = input
                 && fin.amount > 0
@@ -518,7 +518,7 @@ impl Edits<'_> {
                     if c.output > 0 {
                         if let Some(q) = self.mb_abs(m, id, CK_CHAMBER_OUT[i]) {
                             let pos = q.as_dvec3() + DVec3::new(0.5, -0.5, 0.5);
-                            self.lv.events.push(crate::level::Event::Throw { pos, vel: DVec3::ZERO, stack: rec.out });
+                            self.lv.events.push(crate::level::Event::Throw { pos, vel: DVec3::ZERO, stack: rec.out.clone() });
                         }
                         c.output -= 1;
                         update = true;
@@ -609,7 +609,7 @@ impl Edits<'_> {
         if let Some(s) = &rec.second {
             t.tanks[1].drain(s.amount, true);
         }
-        if let Some((s, c)) = rec.item
+        if let Some((s, c)) = rec.item.clone()
             && self.lv.float() <= c
         {
             self.ip_output_item(m, id, HT_ITEM_OUT, s);
@@ -704,7 +704,7 @@ impl Edits<'_> {
 
     /// 右键：锤子敲可调口换方向；拿桶舀、倒。
     pub(crate) fn oiltank_click(&mut self, m: IVec3, here: IVec3, h: &mut Hand) -> Did {
-        if h.held.is_some_and(|s| s.name() == "hammer")
+        if h.held.clone().is_some_and(|s| s.name() == "hammer")
             && let Some(i) = Self::oiltank_port(here).filter(|&i| i >= 2)
         {
             self.tech(m).v[0] ^= 1 << (i - 2);
@@ -712,7 +712,7 @@ impl Edits<'_> {
             return Did::Done;
         }
         let t = self.tech(m);
-        let gas = h.held.and_then(|s| fluid::bucket_fluid(s.id)).is_some_and(lighter_than_air);
+        let gas = h.held.clone().and_then(|s| fluid::bucket_fluid(s.id)).is_some_and(lighter_than_air);
         if !gas && fluid::bucket_use(&mut t.tanks[0], OT_TANK, h, true, true) {
             self.lv.mark(m);
             return Did::Done;
@@ -734,5 +734,5 @@ impl Edits<'_> {
 
 /// 焦化装置比较器（Redstone_IN）：原料格的数量。
 pub fn coker_comparator(items: &[crate::item::Slot]) -> u8 {
-    items.first().copied().flatten().map_or(0, |s| ((s.count as f32 / crate::item::max_stack(s.id).min(64) as f32 * 15.0).floor() as i32).clamp(0, 15) as u8)
+    items.first().cloned().flatten().map_or(0, |s| ((s.count as f32 / crate::item::max_stack(s.id).min(64) as f32 * 15.0).floor() as i32).clamp(0, 15) as u8)
 }

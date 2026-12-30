@@ -64,7 +64,7 @@ pub fn part(inv: &mut PlayerItems, path: &str, at: Option<&str>, shift: bool) {
     if at.is_some() != old.is_some() {
         return;
     }
-    match inv.carried {
+    match inv.carried.clone() {
         None if old.is_none() => return,
         Some(s) if !takes(host, s.id) || old.is_some() && s.count > 1 => return,
         _ => {}
@@ -77,17 +77,17 @@ pub fn part(inv: &mut PlayerItems, path: &str, at: Option<&str>, shift: bool) {
         });
     }
     let bare = inv.carried.is_none();
-    inv.carried = match inv.carried {
+    inv.carried = match inv.carried.clone() {
         Some(s) => {
             push(&mut held, path, &s);
-            s.with(s.count - 1).or(old)
+            s.with(s.count - 1).or(old.clone())
         }
-        None => old,
+        None => old.clone(),
     };
     inv.slots[inv.selected] = Some(held);
     if shift && bare && let Some(s) = old {
         inv.carried = None;
-        let left = add(inv, s);
+        let left = add(inv, s.clone());
         inv.carried = s.with(left);
     }
 }
@@ -95,7 +95,7 @@ pub fn part(inv: &mut PlayerItems, path: &str, at: Option<&str>, shift: bool) {
 /// Shift 点背包里的配件：直接装到 `path` 那件东西上。
 pub fn part_quick(inv: &mut PlayerItems, from: usize, path: &str) {
     let Some(mut held) = inv.selected_stack().filter(stands) else { return };
-    let Some(s) = inv.slots[..36].get(from).copied().flatten().filter(|_| from != inv.selected) else { return };
+    let Some(s) = inv.slots[..36].get(from).cloned().flatten().filter(|_| from != inv.selected) else { return };
     if find(&stack::build(&held), path).is_some_and(|h| takes(h, s.id)) {
         push(&mut held, path, &s);
         inv.slots[inv.selected] = Some(held);
@@ -109,16 +109,16 @@ pub fn click(inv: &mut PlayerItems, slot: usize, right: bool, swap: Option<usize
         return;
     }
     if let Some(k) = swap {
-        if k < 9 || k == PlayerItems::OFFHAND && super::act::off_ok(inv.slots[slot]) {
+        if k < 9 || k == PlayerItems::OFFHAND && super::act::off_ok(inv.slots[slot].clone()) {
             inv.slots.swap(slot, k);
         }
         return;
     }
     let (here, held) = (&mut inv.slots[slot], &mut inv.carried);
-    match (*here, *held) {
+    match (here.clone(), held.clone()) {
         (None, None) => {}
         (Some(s), None) => *held = take(here, if right { s.count.div_ceil(2) } else { s.count }),
-        (old, Some(c)) if old.is_none_or(|s| s.same(&c)) => {
+        (old, Some(c)) if old.clone().is_none_or(|s| s.same(&c)) => {
             let have = old.map_or(0, |s| s.count);
             let n = c.max().saturating_sub(have).min(if right { 1 } else { c.count });
             if n > 0 {
@@ -140,7 +140,7 @@ pub fn print(cx: &mut EditCx, pos: IVec3, recipe: usize) {
     for (n, c) in &p.need {
         let mut left = *c;
         for s in &mut cx.items.slots[..36] {
-            if left > 0 && s.is_some_and(|s| matches(n, &s)) {
+            if left > 0 && s.clone().is_some_and(|s| matches(n, &s)) {
                 left -= take(s, left.min(255) as u8).map_or(0, |s| s.count as u32);
             }
         }
@@ -149,7 +149,7 @@ pub fn print(cx: &mut EditCx, pos: IVec3, recipe: usize) {
     while left > 0 {
         let one = Stack::new(p.id, left.min(Stack::new(p.id, 1).max() as u32) as u8);
         left -= one.count as u32;
-        let over = add(cx.items, one);
+        let over = add(cx.items, one.clone());
         if let Some(stack) = one.with(over) {
             cx.edits.lv.events.push(Event::Throw { pos: pos.as_dvec3() + DVec3::new(0.5, 1.25, 0.5), vel: DVec3::ZERO, stack });
         }

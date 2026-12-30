@@ -133,7 +133,7 @@ fn number(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::{Patch, patch_id};
+    use crate::components::{Comps, Patch};
 
     fn words(k: &str, a: &[String]) -> String {
         if a.is_empty() { k.to_string() } else { format!("{k}({})", a.join(", ")) }
@@ -157,7 +157,7 @@ mod tests {
 
     fn with(name: &str, key: &str, value: &str) -> Stack {
         let v = crate::components::of_json(&serde_json::from_str(value).unwrap());
-        Stack { comps: patch_id(Patch::from([(key.to_string(), Some(v))])), ..stack(name) }
+        Stack { comps: Comps::new(Patch::from([(key.to_string(), Some(v))])), ..stack(name) }
     }
 
     fn weapon(damage: &str, speed: &str) -> Vec<(String, u32)> {
@@ -249,13 +249,13 @@ mod tests {
         let own: Vec<String> = weapon("6", "1.6").into_iter().map(|l| l.0).collect();
         assert_eq!(text(&stack("iron_sword")), own, "没有补丁的也写");
         let patch = Patch::from([("minecraft:lore".into(), Some(Tag::List(vec![Tag::String("old".into())]))), ("minecraft:unbreakable".into(), Some(Tag::Compound(Compound::new())))]);
-        let s = Stack { comps: patch_id(patch), ..stack("iron_sword") };
+        let s = Stack { comps: Comps::new(patch), ..stack("iron_sword") };
         assert_eq!(text(&s), [&["old".to_string()][..], &own, &["item.unbreakable".to_string()]].concat());
         // `tooltip_display` 藏起来的不写，三样各管各的
         let hide = |display: &str| {
-            let mut p = crate::components::patch(s.comps).clone();
+            let mut p = crate::components::patch(&s.comps).clone();
             p.insert("minecraft:tooltip_display".into(), Some(crate::commands::snbt::parse(display).unwrap()));
-            text(&Stack { comps: patch_id(p), ..s })
+            text(&Stack { comps: Comps::new(p), ..s.clone() })
         };
         assert_eq!(hide(r#"{hidden_components:["lore"]}"#), [&own[..], &["item.unbreakable".to_string()]].concat());
         assert_eq!(hide(r#"{hidden_components:["minecraft:unbreakable"]}"#), [&["old".to_string()][..], &own].concat());

@@ -54,7 +54,7 @@ impl Rig {
     }
 
     fn hand(&self) -> Slot {
-        self.inv.items[self.inv.selected]
+        self.inv.items[self.inv.selected].clone()
     }
 
     /// 按住使用键吃完一个就松开，返回吃完的那一刻（从 1 数）；80 刻内没吃完时 panic。

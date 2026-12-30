@@ -522,7 +522,7 @@ fn knock_frame(drops: Option<i32>) -> (usize, Vec<(&'static str, u8)>) {
     assert!(edit(&mut g, |e| e.hang(p, dir, false)), "前提：展示框挂上了");
     assert_eq!(edit(&mut g, |e| e.use_frame(0, Some(stack("diamond", 1)))), (true, true), "前提：钻石放进去了");
     assert_eq!(g.lv.frames.len(), 1, "前提：有一个展示框");
-    assert_eq!(g.lv.frames[0].item.map(|s| s.name()), Some("diamond"), "前提：展示框里放着钻石");
+    assert_eq!(g.lv.frames[0].item.clone().map(|s| s.name()), Some("diamond"), "前提：展示框里放着钻石");
     assert!(dropped(&g).is_empty(), "前提：地上没有掉落物");
     edit(&mut g, |e| e.hit_frame(0, false));
     assert_eq!(g.lv.frames.len(), 1, "打第一下框还在");

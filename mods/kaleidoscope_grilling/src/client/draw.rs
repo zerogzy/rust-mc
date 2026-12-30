@@ -99,7 +99,7 @@ fn grill(g: &mut dyn WorldGraphics, models: &Models, flips: &Mutex<HashMap<IVec3
             g.standalone(model, m * shift(-0.5, -0.5, -0.5), c.light);
             continue;
         }
-        let shown = if now.phase == 2 { cooked_of(s.name()).and_then(|n| Stack::named(n, 1)).unwrap_or(*s) } else { *s };
+        let shown = if now.phase == 2 { cooked_of(s.name()).and_then(|n| Stack::named(n, 1)).unwrap_or(s.clone()) } else { s.clone() };
         g.item(&shown, ItemDisplayContext::None, m, c.light);
     }
 }
