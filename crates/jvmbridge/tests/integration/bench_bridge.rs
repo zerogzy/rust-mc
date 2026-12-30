@@ -119,7 +119,7 @@ fn mobs() {
         let calls = jvmbridge::upcalls() - before;
         (time(&format!("走一刻，{N} 只 {name}，进 JVM {calls} 次"), 20, || g.mob_ticks(1)), calls)
     };
-    tick("minecraft:pig");
+    tick("pig");
     let (plain, calls) = tick("rmc_test_bench:plain");
     assert_eq!(calls, 0, "没重写的不该进 JVM");
     let (hollow, calls) = tick("rmc_test_bench:hollow");
