@@ -11,15 +11,18 @@ use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::collide::BlockHit;
 use sim::commands::Me;
+use sim::gamerules::Rule;
 use sim::hooks::command::PermissionLevel;
-use sim::hooks::Cmd;
 use sim::hooks::server::VanillaMenu;
+use sim::hooks::{Cmd, Env, LivingIncomingDamage, ModDef, Prio, build};
 use sim::level::{Kind, kind};
 use sim::mob::PLAYER;
 use sim::player::{GameMode, Player};
 use sim::uses::Menu;
 use sim::vitals::Cause;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use world::{AIR, BlockId, STONE, reg};
 
 /// y < 64 是石头，改过的格子记在表里。
@@ -261,6 +264,102 @@ fn 挨打惊醒() {
         let after = r.bite(i, 1.0);
         assert!(after >= before, "前提：这一下没扣血，从 {before} 到 {after}");
         r.assert_left(i, "无敌时间里挨打以后");
+    }
+}
+
+/// [`SHIELD`] 取消过几次伤害。只有「不该醒的伤害」用它。
+static BLOCKED: AtomicUsize = AtomicUsize::new(0);
+
+/// 把每次伤害都取消掉的模组。
+static SHIELD: ModDef = ModDef {
+    id: "rmc_test_shield",
+    deps: &[],
+    init: |r| {
+        r.on::<LivingIncomingDamage>(Prio::Normal, |e, _| {
+            BLOCKED.fetch_add(1, Ordering::Relaxed);
+            e.cancel = true;
+        });
+    },
+};
+
+// village-blocks / 床有没有人 / 不该醒的伤害（模组把伤害取消了）
+#[test]
+fn 不该醒的伤害() {
+    for i in 0..2 {
+        for shielded in [true, false] {
+            let mut r = Rig::new();
+            if shielded {
+                r.g.lv.set_hooks(Arc::new(build(&[&SHIELD], &Env::default()).expect("测试模组应通过启动检查")));
+            }
+            r.sleep(i);
+            let before = BLOCKED.load(Ordering::Relaxed);
+            let health = r.bite(i, 4.0);
+            let blocked = BLOCKED.load(Ordering::Relaxed) - before;
+            if shielded {
+                assert_eq!((blocked, health), (1, 20.0), "前提：这一口模组取消了，没掉血");
+                r.ticks(5);
+                assert!(r.asleep(i), "取消了的伤害不叫醒人");
+                r.assert_bed(i, true, "伤害取消以后");
+            } else {
+                // 对照：没有这个模组，同样一口就醒
+                assert!(blocked == 0 && health < 20.0 && health > 0.0, "前提：没有取消，咬疼了，血量 {health}");
+                r.assert_left(i, "对照：没有取消的一口");
+            }
+        }
+    }
+}
+
+// village-blocks / 床有没有人 / 不该醒的伤害（躺下之前刚挨了一下，同一刻接着躺下）
+#[test]
+fn 躺下之前挨的打() {
+    for i in 0..2 {
+        let mut r = Rig::new();
+        // 玩家打玩家当场结算，生物咬的要等这一刻躺下以后才结算
+        let (other, target) = (1 - i, r.ids[i]);
+        r.on(other, |g, w| {
+            (g.player.pos, g.player.old_pos) = (beside(i), beside(i));
+            g.act(Action::Attack { entity: Pointed::Player(target) }, w);
+        });
+        let (health, roused) = r.on(i, |g, _| (g.player.vitals.health, g.player.vitals.roused));
+        assert!(health < 20.0 && health > 0.0, "前提：打疼了、没打死，血量 {health}");
+        assert!(roused && !r.asleep(i), "前提：挨的时候醒着，这一下还没走到身体那一步");
+        r.click(i, foot(i));
+        assert!(r.asleep(i), "躺下以前挨的打不叫醒人");
+        r.assert_bed(i, true, "挨打以后躺下");
+        r.ticks(5);
+        assert!(r.asleep(i), "过几刻还睡着");
+        r.assert_bed(i, true, "过几刻以后");
+    }
+}
+
+// village-blocks / 床有没有人（正文：睡着时一直是 `true`；到早上那一刻被传送走，下一夜再睡，不会一躺下就被上次的早上叫醒）
+#[test]
+fn 到早上时被传送走再睡() {
+    for i in 0..2 {
+        let mut r = Rig::new();
+        // 一个人睡就能跳夜
+        assert!(r.g.lv.game_rules.set(Rule::PLAYERS_SLEEPING_PERCENTAGE, 1), "前提：规则改了");
+        r.sleep(i);
+        let called = (0..200).any(|_| {
+            r.ticks(1);
+            r.on(i, |g, _| g.morning)
+        });
+        assert!(called && r.asleep(i), "前提：到早上了，人要到下一刻才醒");
+        r.on(i, |g, _| g.teleport(100.5, Some(64.0), 100.5));
+        r.ticks(1);
+        r.assert_left(i, "传送走以后");
+
+        // 下一夜
+        r.g.time.set(39000.0);
+        r.g.lv.day = 39000.0;
+        assert!(r.g.lv.is_night(), "前提：又是夜里");
+        r.step_back(i);
+        r.click(i, foot(i));
+        assert!(r.asleep(i), "头一刻还睡着");
+        r.assert_bed(i, true, "再躺下的头一刻");
+        r.ticks(5);
+        assert!(r.asleep(i), "过几刻还睡着");
+        r.assert_bed(i, true, "再躺下几刻以后");
     }
 }
 

@@ -7,7 +7,7 @@
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir, block, stack};
 use sim::hooks::Actor;
-use sim::item::Slot;
+use sim::item::{Slot, Stack};
 use sim::level::{Event, Loose, View};
 use sim::place::{Edits, N, UP, Use, vec};
 use sim::uses::Menu;
@@ -219,6 +219,26 @@ fn 从下面放不进() {
     kept_in_dropper(&mut g, up);
 }
 
+// village-blocks / 往堆肥桶里放（客户端不猜升没升级，等服务端：`ComposterBlock.useItemOn`）
+#[test]
+fn 客户端右键不改桶() {
+    let mut g = game();
+    put(&mut g, BIN, bin(0));
+    g.held = seed().map(|s| Stack { count: 5, ..s });
+    let held = |g: &Game| g.held.map(|s| (s.name(), s.count));
+    let top = BIN.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+    g.lv.client_side = true;
+    for _ in 0..5 {
+        g.right_click(BIN, UP, top);
+        assert_eq!((level(&g, BIN), held(&g)), ("0", Some(("wheat_seeds", 5))), "客户端：桶和手里的都不变");
+    }
+
+    // 对照：同样点一下，在服务端就放进去了（空桶放第一个一定升级）
+    g.lv.client_side = false;
+    g.right_click(BIN, UP, top);
+    assert_eq!((level(&g, BIN), held(&g)), ("1", Some(("wheat_seeds", 4))), "对照：服务端");
+}
+
 // ---------------- 从堆肥桶里拿 ----------------
 
 /// 桶下面放一个空漏斗。
@@ -298,6 +318,22 @@ fn 右键拿骨粉() {
 fn 直接放7级() {
     let mut g = game();
     put(&mut g, BIN, bin(7));
+    g.tick(19);
+    assert_eq!(level(&g, BIN), "7", "还没到 20 刻");
+    g.tick(1);
+    assert_eq!(level(&g, BIN), "8");
+}
+
+// village-blocks / 从堆肥桶里拿（正文：升到 7 级过 20 刻变成 8 级；放东西升上去的）
+#[test]
+fn 放到7级再等熟() {
+    let mut g = game();
+    put(&mut g, BIN, bin(6));
+    let cake = stack("cake", 1);
+    assert_eq!(sim::rules::rules().compost(cake.id), Some(100), "前提：蛋糕一定升级（ComposterBlock.bootStrap）");
+    g.held = Some(cake);
+    g.right_click(BIN, UP, BIN.as_dvec3() + DVec3::new(0.5, 1.0, 0.5));
+    assert_eq!((level(&g, BIN), g.held.is_none()), ("7", true), "前提：蛋糕放进去了，升到 7 级");
     g.tick(19);
     assert_eq!(level(&g, BIN), "7", "还没到 20 刻");
     g.tick(1);

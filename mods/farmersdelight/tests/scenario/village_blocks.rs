@@ -1,4 +1,4 @@
-//! 场景测试：拉绳子敲钟（openspec 变更 village-blocks，`specs/village-blocks/spec.md`）。
+//! 场景测试：拉绳子敲钟、篮子放下来的朝向（openspec 变更 village-blocks，`specs/village-blocks/spec.md`）。
 //! 这份规格别的场景在 `crates/sim`、`crates/game`、`crates/server` 的 `tests/scenario/village_blocks.rs`。
 
 use crate::rig::*;
@@ -36,6 +36,18 @@ fn hang(r: &mut Rig, x: i32, bell: bool) -> (IVec3, IVec3) {
     assert_eq!([68, 67, 66].map(name), ["farmersdelight:rope"; 3], "前提：绳子接好了");
     assert_eq!(name(69), if bell { "bell" } else { "air" }, "前提：钟挂没挂着");
     (at, IVec3::new(x, 66, 0))
+}
+
+// village-blocks / 只看视线的朝向 / 农夫乐事的篮子
+#[test]
+fn 农夫乐事的篮子() {
+    let mut r = Rig::new();
+    // 偏航 0 是朝南
+    (r.g.player.y_rot, r.g.player.x_rot) = (0.0, 0.0);
+    let p = r.place(st("basket", 1), [4, 64, 4]);
+    assert_eq!(reg().block(r.at(p)).name, "farmersdelight:basket", "前提：篮子放在点的那块地上面");
+    assert_eq!((r.g.player.y_rot, r.g.player.x_rot), (0.0, 0.0), "前提：放的时候朝南平视");
+    assert_eq!(r.prop(p, "facing"), Some("north"));
 }
 
 // village-blocks / 给模组的方法 / 拉绳子敲钟
