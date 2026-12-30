@@ -5,8 +5,8 @@ use game::Game;
 use game::inventory::Inventory;
 use protocol::game::hud::{ClientboundMapItemData, MAX_MAP_DECORATIONS, MapDecoration, MapPatch};
 use protocol::{Component, ConnectionHandle};
-use sim::item::title_text;
-use sim::map::{Map, Mark, SIZE};
+use sim::item::{Stack, title_text};
+use sim::map::{Map, Mark, SIZE, is_map, static_marks};
 use sim::rules::map_id;
 use std::collections::{BTreeSet, HashMap};
 
@@ -36,20 +36,41 @@ pub struct Seen {
     ticks: u32,
 }
 
-/// 身上带着的地图的编号。
-fn carried(inv: &Inventory) -> impl Iterator<Item = u32> {
+/// 身上带着的地图。
+fn carried_stacks(inv: &Inventory) -> impl Iterator<Item = &Stack> {
     let all = inv.items.iter().chain([&inv.offhand]).chain(&inv.extra.slots);
-    all.flatten().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| map_id(s.tag))
+    all.flatten().filter(|s| s.tag != 0 && is_map(s))
 }
 
-/// `game.id` 看到的标记：加上去的旗帜、挂着它的展示框，然后是带着它的人。后面的画在上面，照原版读档、重新拿起以后的次序。
+/// 身上带着的地图的编号。
+fn carried(inv: &Inventory) -> impl Iterator<Item = u32> {
+    carried_stacks(inv).map(|s| map_id(s.tag))
+}
+
+/// `game.id` 看到的标记：加上去的旗帜、挂着它的展示框，然后是带着它的人，最后是物品上带的。后面的画在上面，
+/// 照原版读档、重新拿起以后的次序。
 fn marks(game: &Game, id: u32, m: &Map) -> Vec<(Mark, u32)> {
     let hidden = |inv: &Inventory| inv.armor.iter().flatten().any(|s| s.name() == HIDES);
     let people = game.people().filter(|p| carried(p.inv).any(|i| i == id) && (p.id == game.id || !hidden(p.inv)));
     let people = people.filter_map(|p| m.player_mark(p.player.pos, p.player.y_rot));
-    let frames = game.lv.frames.iter().filter(|f| f.map() == Some(id)).filter_map(|f| m.frame_mark(f.pos, f.dir));
+    let frames = || game.lv.frames.iter().filter(|f| f.map() == Some(id));
+    let hung = frames().filter_map(|f| m.frame_mark(f.pos, f.dir));
     let banners = m.banners.iter().filter_map(|b| m.banner_mark(b));
-    banners.chain(frames.chain(people).map(|m| (m, 0))).take(MAX_MAP_DECORATIONS).collect()
+    let own = own_marks(game.people().flat_map(|p| carried_stacks(p.inv)).filter(|s| map_id(s.tag) == id).chain(frames().filter_map(|f| f.item.as_ref())), m);
+    banners.chain(hung.chain(people).chain(own).map(|m| (m, 0))).take(MAX_MAP_DECORATIONS).collect()
+}
+
+/// 这几叠同一张图的东西上带的标记（组件 `map_decorations`）。同一个键的只有一个，先碰到的算。
+fn own_marks<'a>(stacks: impl Iterator<Item = &'a Stack>, m: &Map) -> Vec<Mark> {
+    let mut keys: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for (key, kind, pos, yaw) in stacks.flat_map(static_marks) {
+        if !keys.contains(&key) {
+            out.extend(m.mark(kind, pos, yaw));
+            keys.push(key);
+        }
+    }
+    out
 }
 
 /// 改过的那一块；没改是 None。

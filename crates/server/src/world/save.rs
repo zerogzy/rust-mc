@@ -322,6 +322,9 @@ pub struct LevelData {
     /// (位置, 朝向, 胸口和头上)
     stands: Vec<([f64; 3], f32, Vec<Option<Item>>)>,
     maps: Vec<MapData>,
+    /// 探险地图指过的结构：(结构 id, 起点区块)。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    claimed_structures: Vec<(String, (i32, i32))>,
     /// 沉浸工程的电线。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     wires: Vec<sim::tech::wire::SavedConn>,
@@ -351,6 +354,8 @@ struct MapData {
     banners: Vec<([i32; 3], String, String)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     locked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unlimited: bool,
 }
 
 fn squeeze(px: &[u8]) -> String {
@@ -510,7 +515,9 @@ impl LevelData {
                 pixels: squeeze(&m.pixels),
                 banners: m.banners.iter().map(|b| (b.pos.into(), sim::map::COLORS16[b.color as usize & 15].to_string(), sim::item::title_text(b.name).to_string())).collect(),
                 locked: m.locked,
+                unlimited: m.unlimited,
             }).collect(),
+            claimed_structures: lv.claimed_structures.iter().cloned().collect(),
             wires: lv.wirenet.save(),
             veins: lv.veins.clone(),
             vein_chunks: { let mut v: Vec<[i32; 2]> = lv.vein_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
@@ -591,12 +598,13 @@ impl LevelData {
         }
         for m in &self.maps {
             let mut x = sim::map::Map::at(m.center, m.scale);
-            (x.pixels, x.locked) = (stretch(&m.pixels), m.locked);
+            (x.pixels, x.locked, x.unlimited) = (stretch(&m.pixels), m.locked, m.unlimited);
             // 颜色认不出的当白的（`DyeColor.CODEC.lenientOptionalFieldOf`）
             let color = |c: &str| sim::map::COLORS16.iter().position(|n| *n == c).unwrap_or(0) as u8;
             x.banners = m.banners.iter().map(|(p, c, name)| sim::map::MapBanner { pos: (*p).into(), color: color(c), name: sim::item::title_id(name) }).collect();
             lv.add_map(x);
         }
+        lv.claimed_structures = self.claimed_structures.iter().cloned().collect();
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
             let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
             lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0 });

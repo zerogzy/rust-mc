@@ -423,17 +423,19 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     }
     use crate::item::{Burst, Firework, firework, firework_dye, firework_id};
     let count = |n: &str| items.iter().filter(|s| s.name() == n).count();
-    let (maps, stars, powder) = (count("filled_map"), count("firework_star"), count("gunpowder"));
-    if maps == 1 {
-        let m = items.iter().find(|s| s.name() == "filled_map")?;
-        if m.tag == 0 || m.tag != map_id(m.tag) {
+    let (stars, powder) = (count("firework_star"), count("gunpowder"));
+    // 复制认物品标签 `clonable_maps`（全部地图），放大只认 `extendable_maps`（`filled_map`）
+    if items.iter().filter(|s| crate::map::is_map(s)).count() == 1 {
+        let m = items.iter().find(|s| crate::map::is_map(s))?;
+        if m.tag != map_id(m.tag) {
             return None;
         }
+        // 没有编号的也能复制，放大要有图（`MapExtendingRecipe.matches`）
         let blank = count("map");
         if blank > 0 && blank + 1 == items.len() {
             return Some(Stack { count: blank as u8 + 1, ..*m });
         }
-        let ring = w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].is_some_and(|s| s.name() == "filled_map");
+        let ring = m.tag != 0 && w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].is_some_and(|s| s.name() == "filled_map");
         return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..*m });
     }
     let dyes: Vec<u32> = items.iter().filter_map(|s| firework_dye(s.name())).collect();
