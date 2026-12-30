@@ -126,6 +126,22 @@ fn tags_merge_and_replace() {
     assert_eq!(g.storage("x:y").as_deref(), Some("{l:[1,2,2]}"), "第二次应当只跑 t:two");
 }
 
+// 能力 commands-functions / 从哪里读（`TagLoader.load`：先记下有这个标签再解析格式，写得不对的文件只丢里面的）
+#[test]
+fn malformed_tag_still_exists() {
+    let mut g = CommandGame::new();
+    g.write("data/t/function/one.mcfunction", "data modify storage x:y l append value 1");
+    // x 必需 bad：bad 在就照样加载；gone 根本不是 JSON，等于没有，必需它的 y 不加载
+    g.write("data/t/tags/function/bad.json", r#"{"values":"t:one"}"#);
+    g.write("data/t/tags/function/gone.json", "{");
+    g.write("data/t/tags/function/x.json", r##"{"values":["#t:bad","t:one"]}"##);
+    g.write("data/t/tags/function/y.json", r##"{"values":["#t:gone","t:one"]}"##);
+    g.ok("reload");
+    call(&mut g, "function #t:x");
+    assert_eq!(g.storage("x:y").as_deref(), Some("{l:[1]}"));
+    assert_eq!(g.fail("function #t:y"), "commands.function.scheduled.no_functions", "y 没有加载");
+}
+
 // 能力 commands-functions / 从哪里读 / 重新读
 #[test]
 fn reload_reads_changed_file() {

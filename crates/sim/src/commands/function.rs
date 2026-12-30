@@ -392,14 +392,17 @@ pub(super) fn tag_files(packs: &[Pack], kind: &str, all: &mut HashMap<String, Ve
         for (id, file) in p.data(&format!("tags/{kind}"), ".json") {
             let read = p.read(&file).ok_or_else(|| "读不出来".to_string());
             let json = read.and_then(|b| serde_json::from_slice(modjar::strip_bom(&b)).map_err(|e| e.to_string()));
-            match json.and_then(|j| world::tag::parse(&j)) {
-                Ok(f) => {
-                    let list = all.entry(id.clone()).or_default();
+            // 原版先记下有这个标签，再解析格式：是 JSON 但写得不对的，标签照样有，只是里面的不要
+            let file_of = json.and_then(|j: serde_json::Value| {
+                own.insert(id.clone());
+                Ok((all.entry(id.clone()).or_default(), world::tag::parse(&j)?))
+            });
+            match file_of {
+                Ok((list, f)) => {
                     if f.replace {
                         list.clear();
                     }
                     list.extend(f.values);
-                    own.insert(id);
                 }
                 Err(e) => warn(format!("数据包 {} 的 {file} 不是合格的标签文件：{e}，跳过", p.name)),
             }
