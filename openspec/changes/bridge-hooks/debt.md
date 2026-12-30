@@ -30,7 +30,9 @@
 
 - `canBeReplaced`：没有位置、点的面和点到的地方。
 - `stepOn`、`fallOn`：只有玩家，生物踩上去、摔上去不调；`stepOn` 里读不到世界；`fallOn` 不调 `super` 免不了摔伤，引擎已经按另一处算过了。
-- `playerWillDestroy`、`getSignal`、`getDirectSignal`：门、活板门、栅栏、栅栏门、楼梯、台阶、墙、铁栏杆的子类引擎不调；`playerWillDestroy` 返回的状态不用。
+- `playerWillDestroy`：返回的状态不用。
+- `stepOn`、`entityInside`：里面给实体加效果、点燃还不行，读不到别的格子；生物只有种类和位置，走桥的生物给的也是壳，不是它自己的对象；`makeStuckInBlock` 没有接（引擎有 `stuck_multiplier`，只管玩家、不看是谁）。
+- `entityInside`：引擎只看走完以后身子碰着的格子，一刻里飞快穿过的不算；`getEntityInsideCollisionShape` 不问，一律按整格。
 - `animateTick`：里面读不到世界。
 - `onUseTick`：不能改方块。
 - `mobInteract`：手里的物品只有名字，没有组件和数量。

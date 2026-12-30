@@ -6,7 +6,8 @@
 
 ## What Changes
 
-- 方块：`playerWillDestroy`、`canSurvive`、`canBeReplaced`、`stepOn`、`fallOn`、`animateTick`、`getSignal`、`getDirectSignal`、`isSignalSource`、`useShapeForLightOcclusion` 由引擎在对应的时候调到 Java。
+- 方块：`playerWillDestroy`、`canSurvive`、`canBeReplaced`、`stepOn`、`fallOn`、`animateTick`、`getSignal`、`getDirectSignal`、`isSignalSource`、`useShapeForLightOcclusion`、`entityInside` 由引擎在对应的时候调到 Java。
+- 引擎现有的三处回调放宽：实体在方块里的回调能按方块登记、带位置；门、楼梯、栅栏这些类的子类也调 `playerWillDestroy` 和给信号的方法（规划会话 2026-12-30 定）。
 - 物品：`releaseUsing`、`onUseTick`、`getUseDuration`（连同 `startUsingItem`）、`getName`。
 - 生物：`finalizeSpawn`、`mobInteract`、`tick`、`customServerAiStep`、`travel`、`getSoundVolume`、`getVoicePitch`、`playStepSound`。
 - 事件：`LivingIncomingDamageEvent`、`LivingDamageEvent.Pre`；`LivingDeathEvent` 能取消；同一个模组里 `receiveCanceled` 的监听收得到取消了的事件。
@@ -16,7 +17,6 @@
 不做：
 
 - 引擎没有回调的方法（`inventoryTick`、`hurtEnemy`、`mineBlock`、`isFoil`、`skipRendering`、`hurtServer`、`die`、`getBreedOffspring` 等）。逐个写进本目录的 `debt.md`，连同模组拿它做什么，留给以后的引擎变更。
-- `entityInside`（带刺的栅栏）：引擎现有的回调只能按 jar 里的标签登记，也不说是哪一格。动不动引擎等规划会话定，定了要做再给这个变更加需求。
 
 ## Capabilities
 
@@ -31,5 +31,5 @@
 ## Impact
 
 - `crates/jvmbridge`：`Commit.java`、`Mobs.java`、`Callbacks.java`、`Events.java`、`Bus.java` 和它们在 Rust 一侧的 `block.rs`、`item.rs`、`mob.rs`、`event.rs`、`context.rs`、`register.rs`；`net/minecraft` 空壳类里相应的方法；测试模组。
-- 引擎不加新的回调点。存档、协议不变，没有新依赖。
+- `crates/sim`：`entity_inside.rs`、`hooks/inside.rs`、`behavior.rs`、`uses.rs`、`redstone.rs` 各几行，不加新的回调点。存档、协议不变，没有新依赖。
 - 性能：每刻的回调（生物的 `tick`、`travel`、`customServerAiStep`，物品的 `onUseTick`）只在重写了的时候花时间，数字写进本目录的 `bench.md`。

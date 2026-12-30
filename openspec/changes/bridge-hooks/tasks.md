@@ -10,7 +10,8 @@
 - [ ] 1.2 派子代理写场景测试 `crates/jvmbridge/tests/scenario_compat_bridge_hooks.rs` 和测试模组 `rmc_test_hooks`：没重写的不进 JVM（方块部分）、能不能待在这里、能不能被顶掉、玩家拆之前、踩上去和摔上去、红石信号、摆着时的动静、遮光用自己的形状。验证：能编译，因为没有实现而失败。
 - [ ] 1.3 实现 `canSurvive`、`canBeReplaced`、`playerWillDestroy`、`stepOn`、`fallOn`。验证：对应的场景通过。
 - [ ] 1.4 实现 `getSignal`、`getDirectSignal`、`isSignalSource`、`useShapeForLightOcclusion`、`animateTick`。验证：1.2 的场景全部通过，`scenario_compat_bridge` 通过。
-- [ ] 1.5 自查，提交后派只读子代理对照源码。验证：`review.md` 里有意见和处理。
+- [ ] 1.5 引擎：`entity_inside.rs` 按方块登记、带位置；引擎类也调 `player_will_destroy` 和给信号的方法（D9），每件单独提交，动 `behavior.rs` 前在留言板说。桥接上 `entityInside`。验证：身子在方块里、栅栏的子类、楼梯给信号的场景通过；`scenario_entity_inside`、`kaleidoscope_grilling` 的测试不改、照样通过。
+- [ ] 1.6 自查，提交后派只读子代理对照源码。验证：`review.md` 里有意见和处理。
 
 ## 2. 物品
 
@@ -33,7 +34,7 @@
 
 ## 5. 收尾
 
-- [ ] 5.1 端到端测试，真 jar、真客户端，照五条截图规则：Macaw 的灯和灯笼有火苗；`TikiTorch`、`TorchObject` 悬空放不下；铁轨桥插红石火把给信号、拆掉还火把；拆车库门顶上那几格、阳台栏杆掉的东西和 jar 里写的一样；屋顶下面的光。单人默认选项和专用服务器各一遍。验证：每一条写明看了哪几张。
-- [ ] 5.2 跑分 `bench_hooks`，装桥的模组，和 main 比。验证：数字写进 `bench.md`。
+- [ ] 5.1 端到端测试，真 jar、真客户端，照五条截图规则：Macaw 的灯和灯笼有火苗；`TikiTorch`、`TorchObject` 悬空放不下；铁轨桥插红石火把给信号、拆掉还火把；拆车库门顶上那几格、阳台栏杆掉的东西和 jar 里写的一样；带刺的栅栏扎人；屋顶下面的光。单人默认选项和专用服务器各一遍。验证：每一条写明看了哪几张。
+- [ ] 5.2 跑分 `bench_hooks`，没装模组、装桥的模组，都和 main 比；实体穿过方块（D9）单独列。验证：数字写进 `bench.md`。
 - [ ] 5.3 统一审查（功能、稳定性能），改动从提案提交算起。验证：没有采纳的要改实现的意见。
 - [ ] 5.4 merge 最新的 main，跑全量测试，两半都过。验证：同一个提交上 CI 和本机都是绿的。

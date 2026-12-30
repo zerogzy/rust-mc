@@ -10,15 +10,15 @@
 
 | Java | 引擎的回调 | 原版 26.3 在哪调 | 怎么办 |
 |---|---|---|---|
-| `playerWillDestroy` | `player_will_destroy`（`uses.rs` 的 `dig_as`） | `ServerPlayerGameMode.destroyBlock`、`MultiPlayerGameMode.destroyBlock`，`removeBlock` 之前 | 接。门、楼梯、栅栏这些引擎类引擎不调；返回的状态引擎不用 |
+| `playerWillDestroy` | `player_will_destroy`（`uses.rs` 的 `dig_as`） | `ServerPlayerGameMode.destroyBlock`、`MultiPlayerGameMode.destroyBlock`，`removeBlock` 之前 | 接，引擎类也调（D9）；返回的状态引擎不用 |
 | `canSurvive` | `can_survive`（`place.rs` 的 `mod_survives`），引擎类也调 | 放下时，和各个类的 `updateShape` 里 | 接 |
 | `canBeReplaced` | `can_be_replaced(state, item, sneaking)` | `BlockPlaceContext` | 接；没有位置、面和点到的地方 |
 | `stepOn` | `step_on`（`player.rs`） | `Entity.applyEffectsFromBlocks`，在地上时每刻 | 接；只有玩家，回调里读不到世界 |
 | `fallOn` | `fall_on`（`level.rs`），引擎类也调 | `Entity.checkFallDamage`，默认的实现结算摔伤 | 接；只有玩家，摔伤引擎已经按 `fall_damage(state)` 算过 |
 | `animateTick` | `animate_tick`、`animates`（客户端 `ambient.rs`） | `ClientLevel.doAnimateTick` | 接；回调里读不到世界 |
-| `getSignal`、`getDirectSignal` | 同名（`redstone.rs`） | `SignalGetter` | 接；引擎类引擎不调 |
+| `getSignal`（连同它问的 `ownSignal`）、`getDirectSignal` | 同名（`redstone.rs`） | `SignalGetter` | 接，引擎类也调（D9） |
 | `isSignalSource`、`useShapeForLightOcclusion` | 同名，注册时每个状态问一次 | `BlockStateBase` | 接，注册时算好 |
-| `entityInside` | `entity_inside.rs`，按 jar 里的标签登记，不说是哪一格 | `Entity.checkInsideBlocks` | 等规划会话定 |
+| `entityInside` | `entity_inside.rs`，原来只能按 jar 里的标签登记，不说是哪一格 | `Entity.checkInsideBlocks` | 接，先扩展引擎的登记（D9） |
 | `attack`、`skipRendering` | 没有 | | `debt.md` |
 
 ### 物品（引擎：`sim/src/item_behavior.rs` 的 `ItemBehaviour`）
@@ -58,17 +58,21 @@
 
 **Goals:** 表里标"接"的都在原版的那个时候、照原版的意思调到；没重写的不多花时间。
 
-**Non-Goals:** 给引擎加回调点；改引擎现有回调的先后。
+**Non-Goals:** 给引擎加新的回调点（D9 只把已有的三处放宽）；改引擎现有回调的先后。
 
 ## Decisions
 
 ### D1 重写位重新排
 
-`JavaBlock::overrides()` 把位原样交给引擎，引擎把 1024 认作"重写了 `canSurvive`"、2048 认作"重写了 `fallOn`"，桥却拿 1024 当 `getAnalogOutputSignal`。改成：0～9 位和引擎一致，10 是 `canSurvive`，11 是 `fallOn`，引擎不认识的从 16 位起。`overrides()` 只交 0～11 位。Java 和 Rust 两边的位各写一份，由一个单元测试对着看。
+`JavaBlock::overrides()` 把位原样交给引擎，引擎把 1024 认作"重写了 `canSurvive`"、2048 认作"重写了 `fallOn`"，桥却拿 1024 当 `getAnalogOutputSignal`。改成：0～13 位和引擎的 `over` 一致（10 `canSurvive`，11 `fallOn`，12 `playerWillDestroy`，13 给信号的方法），引擎不认识的从 16 位起。`overrides()` 只交 0～13 位。Java 和 Rust 两边的位各写一份，由一个单元测试对着看。
+
+空壳类里 `LanternBlock`、`FaceAttachedHorizontalDirectionalBlock` 有自己的 `canSurvive`，引擎却没有这两个类的行为：模组的子类没重写也要问 Java，不然悬空放得下。Java 另交一位"从引擎没有的原版类继承来的 `canSurvive`"，只有不是引擎类的方块看它。
 
 ### D2 只读的回调用只读的上下文
 
-`canSurvive`、`canBeReplaced`、`getSignal`、`getDirectSignal` 里 Java 只能读世界，`setBlock` 返回 false 并写一条警告，和现在的 `updateShape` 一样。`stepOn`、`animateTick` 引擎没给世界，里面读方块照现有的规矩报错；这个错按 D3 处理。
+`canSurvive`、`canBeReplaced`、`getSignal`、`getDirectSignal` 里 Java 只能读世界，`setBlock` 返回 false 并写一条警告，和现在的 `updateShape` 一样。`stepOn`、`entityInside`、`animateTick` 引擎没给世界：读这一格得到传进来的状态，读别的格子照现有的规矩报错；这个错按 D3 处理。
+
+`stepOn`、`entityInside` 里的实体能受伤（按伤害来源的名字对到引擎的 `Cause`，对不上的算 `generic`）、改速度、出声；位置现问，血量、手里的东西是上一刻的样子；加效果引擎没给路，写进 `debt.md`。生物是一个只有种类和位置的壳。这两个在客户端自己走的一刻里也调，那时算客户端：`level.isClientSide()` 是真，`hurt` 不扣血，和原版一样。
 
 ### D3 出错
 
@@ -94,8 +98,18 @@
 
 `animateTick` 在客户端线程上，用客户端那一边的锁；其余都在服务端线程上，客户端预测会先做一遍的（放方块时的 `canSurvive`、`canBeReplaced`）走 `Sides.level()`。生物的回调都拿着那只的锁。不加新的共享静态表。（归档的 bridge-threading D9。）
 
+### D9 引擎现有的三处放宽
+
+规划会话 2026-12-30 定的（甲方案）。条件：按标签登记的模组和原来一样，没装模组时不多花时间，引擎的改动单独提交。
+
+- `entity_inside.rs`：`InsideCtx` 多一个 `pos`；`Registrar::entity_inside_block(key, f)` 按方块登记，和按标签的进同一张表，后登记的说了算。没有登记时表还是空的，`run` 照旧第一步就返回。
+- `behavior.rs` 的 `over` 加 `PLAYER_WILL_DESTROY`（4096）、`SIGNAL`（8192）。`dig_as` 对标了前者的引擎类也调 `player_will_destroy`；`weak`、`strong` 对标了后者、状态又是信号源的引擎类也问 `get_signal`、`get_direct_signal`。先看状态上的 `SIGNAL_SOURCE`，普通方块不多查表。
+
+不做的另一条路：给 `BlockBehaviour` 加 `entity_inside` 方法。那样每个实体每格都要查行为表，现在的表没人登记时是空的。
+
 ## Risks / Trade-offs
 
 - 每刻的回调装的模组多了会花时间 → 只在重写了时花；`bench.md` 写每次多少。
 - `getSignal` 在红石更新里调得很密 → 同上，单独量一次。
-- 别的会话也在改 `sim/src/mob`、`behavior.rs` → 这个变更不改引擎的文件；合并前重新 `merge`。
+- 实体穿过方块是热路径，装了带刺的栅栏以后表就不空了 → `bench_hooks` 里量没装、装了但没碰着两种。
+- 别的会话也在改 `sim/src/mob`、`behavior.rs` → 引擎的改动只有 D9 那几处，动之前在留言板说；合并前重新 `merge`。

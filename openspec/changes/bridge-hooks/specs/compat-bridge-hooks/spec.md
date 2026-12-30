@@ -44,7 +44,7 @@
 
 ### Requirement: 玩家拆之前
 
-普通方块重写的 `playerWillDestroy` SHALL 在玩家拆掉它、方块还在世界里的时候调一次，里面掉的东西、改的别的格子生效；创造模式也调。
+方块重写的 `playerWillDestroy` SHALL 在玩家拆掉它、方块还在世界里的时候调一次，里面掉的东西、改的别的格子生效；创造模式也调；门、楼梯、栅栏这些类的子类也一样。
 
 #### Scenario: 多掉一份
 
@@ -55,6 +55,25 @@
 
 - **WHEN** 同一个方块被爆炸毁掉
 - **THEN** `playerWillDestroy` 没有被调
+
+#### Scenario: 栅栏的子类
+
+- **WHEN** 测试模组的栅栏重写了 `playerWillDestroy`，每次记一笔，玩家拆掉它
+- **THEN** 记了一笔
+
+### Requirement: 身子在方块里
+
+实体每刻移动以后，身子碰着重写了 `entityInside` 的方块的格子，SHALL 对每一格调一次，带着那一格的位置；玩家和生物都调，栅栏这些类的子类也一样。里面 `Entity.hurt` 的伤害 SHALL 照那种伤害来源结算，无敌时间照算。按标签登记的模组 SHALL 和原来一样。
+
+#### Scenario: 带刺的栅栏
+
+- **WHEN** 测试模组的栅栏在 `entityInside` 里 `hurt(cactus(), 2.0F)`，生存模式的玩家和一头猪各贴着一根站 1 刻
+- **THEN** 各掉 2 点血，回调里的位置是各自碰着的那一根；离开一格远以后不再掉
+
+#### Scenario: 客户端先走一遍
+
+- **WHEN** 客户端自己走的一刻里，玩家贴着同一根栅栏
+- **THEN** 回调里 `level.isClientSide()` 是真，客户端的血不变
 
 ### Requirement: 踩上去和摔上去
 
@@ -72,7 +91,7 @@
 
 ### Requirement: 红石信号
 
-普通方块重写的 `getSignal`、`getDirectSignal` SHALL 决定它从每个方向给出的弱、强信号，`isSignalSource` SHALL 决定红石线连不连它。方向照 26.3：从问的那一格指向这一格。
+方块重写的 `getSignal`、`getDirectSignal` SHALL 决定它从每个方向给出的弱、强信号，`isSignalSource` SHALL 决定红石线连不连它；门、楼梯、栅栏这些类的子类也一样。方向照 26.3：从问的那一格指向这一格。
 
 #### Scenario: 点亮红石灯
 
@@ -83,6 +102,11 @@
 
 - **WHEN** 测试方块只朝下给强信号 15，下面是石头，石头旁边是红石灯
 - **THEN** 灯亮；只重写了 `getSignal` 的同样摆，灯不亮
+
+#### Scenario: 楼梯给信号
+
+- **WHEN** 测试模组的楼梯 `isSignalSource` 为真、`getSignal` 返回 15，旁边是红石灯
+- **THEN** 灯亮
 
 ### Requirement: 摆着时的动静
 
