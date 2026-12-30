@@ -25,7 +25,7 @@ public abstract class AgeableMob extends PathfinderMob {
     @Override
     public SpawnGroupData finalizeSpawn(
             ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, SpawnGroupData groupData) {
-        Native.mobSuperFinalizeSpawn();
+        this.rmcBaby = Native.mobSuperFinalizeSpawn();
         return super.finalizeSpawn(level, difficulty, spawnReason, groupData);
     }
 

@@ -31,7 +31,7 @@ public abstract class Mob extends LivingEntity {
     protected final GoalSelector targetSelector;
     /** 引擎里的编号；原型和还没对上的是 {@link Entity#NO_TARGET}。 */
     private int rmcId = NO_TARGET;
-    private boolean rmcBaby;
+    boolean rmcBaby;
     private float rmcHealth = 1.0F;
     private boolean rmcEngineTravel;
     private List<SoundEvent> rmcHeard;

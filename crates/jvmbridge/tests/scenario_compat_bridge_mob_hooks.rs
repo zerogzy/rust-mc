@@ -329,6 +329,7 @@ fn herds_have_babies() {
     let mut g = game(s);
     let k = kind(s, "finalizer");
     let mut herd: types::GroupData = None;
+    let log = Capture::start();
     let babies: Vec<bool> = (0..400)
         .map(|_| {
             let id = g.mobs.spawn(k, AT, false, false);
@@ -336,6 +337,8 @@ fn herds_have_babies() {
             mob(&g, id).baby()
         })
         .collect();
+    let said: Vec<bool> = said_with(&log, "baby ").iter().map(|x| x == "baby true").collect();
+    assert_eq!(said, babies, "super.finalizeSpawn 以后 isBaby() 就该是准的");
     let n = babies.iter().filter(|b| **b).count();
     assert!(!babies[0], "第一只总是大的");
     assert!((5..=45).contains(&n), "400 只里应有 5% 上下是小的，有 {n} 只");

@@ -1126,7 +1126,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("mobSuperGoal", "(I)Z", mob_super_goal as *mut c_void),
         method("mobSuperWalk", "(I)F", mob_super_walk as *mut c_void),
         method("mobSuperInteract", "()Z", mob_super_interact as *mut c_void),
-        method("mobSuperFinalizeSpawn", "()V", mob_super_finalize_spawn as *mut c_void),
+        method("mobSuperFinalizeSpawn", "()Z", mob_super_finalize_spawn as *mut c_void),
         method("mobMoveTo", "(DDDD)Z", mob_move_to as *mut c_void),
         method("mobStop", "()V", mob_stop as *mut c_void),
         method("mobNavDone", "()Z", mob_nav_done as *mut c_void),
@@ -1241,9 +1241,9 @@ extern "system" fn mob_super_goal<'a>(mut env: Env<'a>, _: Class<'a>, m: jint) -
 struct Herd(u32);
 
 /// `AgeableMob.finalizeSpawn` 自己的那一半：不是一群里第一只的，5% 是小的。
-extern "system" fn mob_super_finalize_spawn<'a>(mut env: Env<'a>, _: Class<'a>) {
+extern "system" fn mob_super_finalize_spawn<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
     guard(&mut env, |_| {
-        let Some(Frame::Finish(s)) = top() else { return Ok(()) };
+        let Some(Frame::Finish(s)) = top() else { return Ok(false as jboolean) };
         // SAFETY：同 with_goal
         let s = unsafe { &mut *s.cast::<SpawnFinish>() };
         let before = match s.group.get_or_insert_with(|| Box::new(Herd(0))).downcast_mut::<Herd>() {
@@ -1256,7 +1256,7 @@ extern "system" fn mob_super_finalize_spawn<'a>(mut env: Env<'a>, _: Class<'a>) 
         if before > 0 && s.random_float() <= 0.05 {
             s.mob_mut().age = -24000;
         }
-        Ok(())
+        Ok(s.mob_mut().baby() as jboolean)
     })
 }
 

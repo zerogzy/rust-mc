@@ -286,7 +286,7 @@ public final class Native {
     public static native String[] configRead(int index);
 
     // ---- 踩着、碰着方块的实体（openspec 变更 bridge-hooks，design.md D2） ----
-    /** 受一次伤，source 是 DamageType 的 msgId；不在 stepOn、entityInside 里时返回 false、什么都不做。 */
+    /** 受一次伤，source 是 DamageType 的 msgId；返回伤没伤着；不在 stepOn、entityInside 里时返回 -1、什么都不做。 */
     public static native int hurtTouching(String source, float amount);
 
     /** 速度；不在这种回调里是 null。 */
@@ -382,8 +382,8 @@ public final class Native {
     /** 右键生物时引擎的喂食那一半，返回用没用掉。不在 mobInteract 里是 false。 */
     public static native boolean mobSuperInteract();
 
-    /** AgeableMob.finalizeSpawn：一群里第一只以后的，5% 是小的。 */
-    public static native void mobSuperFinalizeSpawn();
+    /** AgeableMob.finalizeSpawn：一群里第一只以后的，5% 是小的。返回现在是不是小的。 */
+    public static native boolean mobSuperFinalizeSpawn();
 
     // 下面几个只在生物的回调（Goal、aiStep）里有用，别处什么都不做、返回 false
     public static native boolean mobMoveTo(double x, double y, double z, double speed);

@@ -217,7 +217,9 @@ final class Kinds {
             if (spawnReason == EntitySpawnReason.SPAWN_ITEM_USE) {
                 this.entityData.set(VARIANT, 3);
             }
-            return super.finalizeSpawn(level, difficulty, spawnReason, groupData);
+            SpawnGroupData data = super.finalizeSpawn(level, difficulty, spawnReason, groupData);
+            MobHooksMod.say("baby " + this.isBaby());
+            return data;
         }
 
         @Override
