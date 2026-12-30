@@ -86,7 +86,8 @@ fn hooks(mods: &[&ModDef]) -> Arc<Hooks> {
 impl Party {
     pub(crate) fn new(mods: &[&'static ModDef]) -> Party {
         let dir = TempDir::server("gamemode=survival");
-        let server = dir.start_with(hooks(mods));
+        let mut server = dir.start_with(hooks(mods));
+        crate::scenario_remote_world::no_spawns(&mut server);
         Party { clients: Vec::new(), server, mods: mods.to_vec(), dirs: vec![dir] }
     }
 

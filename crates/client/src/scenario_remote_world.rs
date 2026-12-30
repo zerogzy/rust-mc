@@ -135,6 +135,12 @@ fn set_block(server: &mut DedicatedServer, [x, y, z]: [i32; 3], name: &str) {
 
 // ---------------------------------------------------------------- 客户端
 
+/// 不自然刷生物。对准什么再点一下的测试，有人进来之前都要调：刷出来的牛羊走到准星前面，右键就点到它身上，等的事一直不来。
+pub(crate) fn no_spawns(server: &mut DedicatedServer) {
+    let out = server.execute_console("gamerule spawn_mobs false");
+    assert!(!server.game().lv.game_rules.on(sim::gamerules::Rule::SPAWN_MOBS), "关上了：{out:?}");
+}
+
 /// Alice 的客户端，进了服务器的世界。
 pub(crate) struct Remote {
     pub(crate) c: Controller,

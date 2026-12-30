@@ -67,6 +67,7 @@ fn 背包打得开() {
     installed(concat!(module_path!(), "::背包打得开"), &sophisticatedbackpacks::MOD, || {
         let (dir, home) = (TempDir::server(""), TempDir::new());
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, crate::hooks::shared());
         r.settle(&mut server);
         let inside = Stack::named("diamond", 1).unwrap();
@@ -118,6 +119,7 @@ fn joined(test: &str, mods: &[&'static ModDef], body: impl FnOnce(&mut Remote, &
         modjar::install(jars).expect("装得上");
         let (dir, home) = (TempDir::server(""), TempDir::new());
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, crate::hooks::shared());
         let at = r.settle(&mut server);
         body(&mut r, &mut server, at.floor().as_ivec3());
@@ -361,6 +363,7 @@ fn 蜂箱里有几只() {
     installed(concat!(module_path!(), "::蜂箱里有几只"), &farmers_dislikes::MOD, || {
         let (dir, home) = (TempDir::server(""), TempDir::new());
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, crate::hooks::shared());
         let at = r.settle(&mut server);
         // 夜里蜜蜂不出来
