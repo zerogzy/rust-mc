@@ -1842,9 +1842,9 @@ impl Mobs {
                         m.vel.y = 0.42;
                         m.on_ground = false;
                     }
-                    // 顺着墙滑着走的不算走不动。地上顶住 100 刻才算（`PathNavigation.doStuckDetection`），水里十几刻
+                    // 顺着墙滑着走的不算走不动。顶住 100 刻才算（`PathNavigation.doStuckDetection`）
                     if m.vel.with_y(0.0).length() < push * 0.3 {
-                        m.stuck = m.stuck.saturating_add(if m.wet { 6 } else { 1 });
+                        m.stuck = m.stuck.saturating_add(1);
                     }
                 }
                 if turn_of % 4 == 0 {
