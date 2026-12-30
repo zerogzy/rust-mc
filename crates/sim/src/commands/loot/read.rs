@@ -21,7 +21,7 @@ pub(crate) struct P<'a> {
 }
 
 /// `DamageType.DIRECT_CODEC`
-fn damage_type(id: &str, t: &Tag) -> R<DamageType> {
+pub(super) fn damage_type(id: &str, t: &Tag) -> R<DamageType> {
     let c = map(t)?;
     let scaling = string(need(c, "scaling")?)?;
     let effects = opt(c, "effects", string)?.unwrap_or_else(|| "hurt".to_string());
@@ -196,7 +196,6 @@ impl P<'_> {
             Kind::Float => Made::Float(self.float_direct(t)?),
             Kind::Enchantment => Made::Enchantment(std::sync::Arc::new(self.enchantment(id, t)?)),
             Kind::Advancement => Made::Advancement(std::sync::Arc::new(self.advancement(id, t)?)),
-            Kind::Damage => Made::Damage(std::sync::Arc::new(damage_type(id, t)?)),
         })
     }
 }

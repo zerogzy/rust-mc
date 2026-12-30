@@ -305,7 +305,8 @@ pub(crate) fn apply_snapshots(
             }
             return Err(SnapshotError::Failed(format!("没有注册表 {key}")));
         };
-        missing.extend(snapshot.ids.iter().filter(|(_, n)| !mine.ids.contains_key(n)).map(|(_, n)| format!("{key} / {n}")));
+        // 照 `ResourceKey.toString`
+        missing.extend(snapshot.ids.iter().filter(|(_, n)| !mine.ids.contains_key(n)).map(|(_, n)| format!("ResourceKey[{key} / {n}]")));
         out.registries.insert(key, Registry::built_in(key, snapshot).map_err(SnapshotError::Failed)?);
     }
     if missing.is_empty() { Ok(out) } else { Err(SnapshotError::UnknownKeys(missing)) }

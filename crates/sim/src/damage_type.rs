@@ -4,6 +4,7 @@
 
 use crate::mob::Kind;
 use crate::vitals::Cause;
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// 引擎看的标签（不带 `minecraft:`）。
@@ -129,6 +130,20 @@ pub fn vanilla() -> &'static [DamageType] {
     })
 }
 
+/// 原版的全部伤害种类标签（不只 [`TAGS`]），完整的名字 → 成员的完整 id。导出的表里嵌套的已经展开，
+/// 所以没有官方 jar 时，数据包改了 `bypasses_armor` 这类标签，套着它的 `bypasses_shield` 不跟着变。
+pub fn vanilla_tags() -> HashMap<String, Vec<String>> {
+    // 导出的表里没有没成员的标签：26.3 只有 `bypasses_cooldown`，它在 [`TAGS`] 里
+    let mut all: HashMap<String, Vec<String>> = TAGS.iter().map(|t| (format!("minecraft:{t}"), Vec::new())).collect();
+    for l in include_str!("../data/vanilla_damage_types.txt").lines() {
+        let (Some((name, _)), Some((_, tags))) = (l.split_once(' '), l.rsplit_once(' ')) else { continue };
+        for t in tags.split(',').filter(|t| *t != "-") {
+            all.entry(format!("minecraft:{t}")).or_default().push(format!("minecraft:{name}"));
+        }
+    }
+    all
+}
+
 /// 换成一直在的一份。内容一样的只留一份，重载数据包不会越攒越多。
 pub fn intern(t: DamageType) -> &'static DamageType {
     static ALL: Mutex<Vec<&'static DamageType>> = Mutex::new(Vec::new());
@@ -218,6 +233,11 @@ mod tests {
         assert_eq!((lava.message_id.as_str(), lava.exhaustion, lava.scaling, lava.sound), ("lava", 0.1, Scaling::ByMob, "entity.player.hurt_on_fire"));
         assert_eq!(lava.tags, ["is_fire", "no_knockback"]);
         assert_eq!((get("minecraft:sonic_boom").scaling, get("minecraft:sonic_boom").is("bypasses_armor")), (Scaling::Always, true));
+        // 官方 jar 的 tags/damage_type/ 有 36 个，没成员的只有一个
+        let tags = vanilla_tags();
+        assert_eq!(tags.len(), 36);
+        assert_eq!(tags.iter().filter(|t| t.1.is_empty()).map(|t| t.0.as_str()).collect::<Vec<_>>(), ["minecraft:bypasses_cooldown"]);
+        assert_eq!(tags["minecraft:is_lightning"], ["minecraft:lightning_bolt"]);
         // 引擎写死的那些，标签和原版的一致
         for c in [Cause::Fall, Cause::Lava, Cause::OnFire, Cause::Drown, Cause::Void, Cause::Magic, Cause::Cactus, Cause::Freeze, Cause::Generic, Cause::PlayerAttack] {
             assert_eq!(c.bypasses_armor(), get(c.kind_id()).is("bypasses_armor"), "{c:?}");
