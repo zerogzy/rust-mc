@@ -605,7 +605,7 @@ fn 抄给生物的规则和难度对得上() {
     let on = ForMobs { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, universal_anger: false, difficulty: Difficulty::Normal };
     assert_eq!(ForMobs::default(), on, "ForMobs 的默认值该和规则的默认值一样");
 
-    let lv = level();
+    let mut lv = level();
     let mut mobs = Mobs::new(1);
     assert_eq!(mobs.world, on, "新的 Mobs 身上的那一份该是默认值");
     mobs.world = ForMobs { spawn: false, monsters: false, griefing: false, drops: false, pvp: false, universal_anger: true, difficulty: Difficulty::Hard };

@@ -24,7 +24,14 @@ pub enum SlotAt {
     Container(u8),
     /// 玩家物品栏的第几格：0..9 快捷栏，9..36 背包。
     Player(u8),
+    /// 第几个原料格：东西跟着界面走，关掉时还给玩家（工作台、铁砧、商人）。只用在对着生物的菜单里（[`crate::entity_menu`]）。
+    Input(u8),
+    /// 结果格：只能整份拿走。同上。
+    Result,
 }
+
+/// 原料格最多几个（工作台有 9 个）。
+pub const INPUT_SLOTS: u8 = 9;
 
 /// 菜单里的一个格子（照 26.3 `Slot`）。位置是 16×16 图标的左上角，相对界面左上角。
 #[derive(Clone, Copy, Debug)]
@@ -52,12 +59,26 @@ pub type TakeFn = fn(&mut crate::level::Level, &Stack);
 impl MenuSlot {
     /// 容器第 `index` 格，画在 (x, y)。
     pub fn container(index: u8, x: i16, y: i16) -> Self {
-        Self { at: SlotAt::Container(index), x, y, may_place: None, can_place_item: None, max: None, may_pickup: true, on_take: None, no_item_icon: None }
+        Self::of(SlotAt::Container(index), x, y)
     }
 
     /// 玩家物品栏第 `index` 格，画在 (x, y)。
     pub fn player(index: u8, x: i16, y: i16) -> Self {
-        Self { at: SlotAt::Player(index), x, y, may_place: None, can_place_item: None, max: None, may_pickup: true, on_take: None, no_item_icon: None }
+        Self::of(SlotAt::Player(index), x, y)
+    }
+
+    /// 第 `index` 个原料格，画在 (x, y)。收什么问 [`crate::entity_menu::EntityMenu::may_place`]。
+    pub fn input(index: u8, x: i16, y: i16) -> Self {
+        Self::of(SlotAt::Input(index), x, y)
+    }
+
+    /// 结果格，画在 (x, y)。
+    pub fn result(x: i16, y: i16) -> Self {
+        Self::of(SlotAt::Result, x, y)
+    }
+
+    fn of(at: SlotAt, x: i16, y: i16) -> Self {
+        Self { at, x, y, may_place: None, can_place_item: None, max: None, may_pickup: true, on_take: None, no_item_icon: None }
     }
 
     /// 只收 `f` 说行的（`Slot.mayPlace`）。
@@ -151,16 +172,29 @@ pub struct MenuType {
     pub quick_move: QuickMoveFn,
     /// 有的话，上面两个不用，全部问它。
     pub logic: Option<Arc<dyn MenuLogic>>,
+    /// 双击能把同样的东西都收到手上（`canTakeItemForPickAll`）。
+    pub pickup_all: bool,
 }
 
 impl MenuType {
     pub fn new(slots: Vec<MenuSlot>, quick_move: QuickMoveFn) -> Self {
-        Self { slots, quick_move, logic: None }
+        Self { slots, quick_move, logic: None, pickup_all: true }
     }
 
     /// 规则全部由 `logic` 现算。
     pub fn of_logic(logic: Arc<dyn MenuLogic>) -> Self {
-        Self { slots: Vec::new(), quick_move: |_, _| Vec::new(), logic: Some(logic) }
+        Self { logic: Some(logic), ..Self::new(Vec::new(), |_, _| Vec::new()) }
+    }
+
+    /// 双击什么也不收（`canTakeItemForPickAll` 总是假的，`MerchantMenu`）。
+    pub fn no_pickup_all(mut self) -> Self {
+        self.pickup_all = false;
+        self
+    }
+
+    /// 有几个原料格。
+    pub fn inputs(&self) -> usize {
+        self.slots.iter().filter_map(|s| if let SlotAt::Input(k) = s.at { Some(k as usize + 1) } else { None }).max().unwrap_or(0)
     }
 
     /// 接着排玩家物品栏的 36 格（26.3 `AbstractContainerMenu.addStandardInventorySlots`）：背包三排左上角在 (x, y)，
@@ -227,6 +261,11 @@ impl MenuTypes {
             {
                 return Err(format!("菜单类型 {id}：格子指向玩家物品栏第 {k} 格，只能是 0 到 35"));
             }
+            if let SlotAt::Input(k) = s.at
+                && k >= INPUT_SLOTS
+            {
+                return Err(format!("菜单类型 {id}：格子指向第 {k} 个原料格，只能是 0 到 8"));
+            }
         }
         self.0.push((id, ty));
         Ok(MenuKey(self.0.len() as u16 - 1))
@@ -278,6 +317,7 @@ mod tests {
         assert_eq!(t.add(id("a:x"), MenuType::new(vec![], none)), Ok(MenuKey(0)));
         assert!(t.add(id("a:x"), MenuType::new(vec![], none)).unwrap_err().contains("a:x"));
         assert!(t.add(id("a:y"), MenuType::new(vec![MenuSlot::player(36, 0, 0)], none)).unwrap_err().contains("a:y"));
+        assert!(t.add(id("a:z"), MenuType::new(vec![MenuSlot::input(9, 0, 0)], none)).unwrap_err().contains("a:z"));
         assert_eq!(t.by_name("a:x"), Some(MenuKey(0)));
         assert_eq!(t.by_name("a:y"), None);
         assert!(t.get(MenuKey::NONE).is_none());

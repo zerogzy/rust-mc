@@ -995,6 +995,7 @@ pub mod models;
 pub mod item_decoration;
 pub mod client_frame;
 pub mod viewport;
+pub mod special_model;
 pub mod sub_level;
 pub mod map_like;
 pub mod worn;

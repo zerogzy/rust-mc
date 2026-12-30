@@ -80,6 +80,8 @@ fn type_id(id: BlockId) -> String {
         Kind::Daylight => "daylight_detector",
         Kind::Shelf => "shelf",
         Kind::Pot => "decorated_pot",
+        // 模组给原版方块挂的（旗帜）：类型的 id
+        Kind::Plain => return crate::block_entity::of_state(id).map_or(block.as_str(), |t| t.id.as_str()).to_string(),
         _ => return block.as_str().to_string(),
     };
     format!("minecraft:{vanilla}")
@@ -154,7 +156,11 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         Kind::Hopper => {
             c.insert("TransferCooldown".into(), Tag::Int(be.data[0] as i32));
         }
-        _ => {}
+        _ => {
+            if let Some((save, _)) = own_nbt(id) {
+                save(be, &mut c);
+            }
+        }
     }
     Some(c)
 }
@@ -162,6 +168,33 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
 /// 能记战利品表的（`RandomizableContainer`）。
 fn holds_loot(k: Kind) -> bool {
     matches!(k, Kind::Chest | Kind::TrappedChest | Kind::Barrel | Kind::Shulker | Kind::Dispenser | Kind::Dropper | Kind::Crafter | Kind::Hopper | Kind::Pot)
+}
+
+/// 结构模板带的方块实体数据载入它那一格（`StructureTemplate.placeInWorld`；openspec 变更 vanilla-extra-villages，design.md D3）。
+pub fn load_structure_data(e: &mut Edits, d: &world::generator::BlockData) {
+    let mut c: Compound = d.nbt.iter().map(|(k, t)| (k.clone(), from_template(t))).collect();
+    if let Some(seed) = d.loot_seed {
+        c.insert("LootTableSeed".into(), Tag::Long(seed));
+    }
+    load(e, IVec3::from_array(d.pos), &c);
+}
+
+fn from_template(t: &world::generator::NbtTag) -> Tag {
+    use world::generator::NbtTag as T;
+    match t {
+        T::Byte(v) => Tag::Byte(*v),
+        T::Short(v) => Tag::Short(*v),
+        T::Int(v) => Tag::Int(*v),
+        T::Long(v) => Tag::Long(*v),
+        T::Float(v) => Tag::Float(*v),
+        T::Double(v) => Tag::Double(*v),
+        T::ByteArray(v) => Tag::ByteArray(v.clone()),
+        T::String(v) => Tag::String(v.clone()),
+        T::List(v) => Tag::List(v.iter().map(from_template).collect()),
+        T::Compound(v) => Tag::Compound(v.iter().map(|(k, t)| (k.clone(), from_template(t))).collect()),
+        T::IntArray(v) => Tag::IntArray(v.clone()),
+        T::LongArray(v) => Tag::LongArray(v.clone()),
+    }
 }
 
 /// 把 NBT 载入这一格的方块实体（`loadWithComponents`）；没有方块实体时什么也不做。没写的键回到默认值。
@@ -205,6 +238,15 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
         }
         Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
-        _ => {}
+        _ => {
+            if let Some((_, load)) = own_nbt(id) {
+                load(be, c);
+            }
+        }
     }
+}
+
+/// 模组登记的类型自己的读写。
+fn own_nbt(id: BlockId) -> Option<(crate::block_entity::SaveNbtFn, crate::block_entity::LoadNbtFn)> {
+    crate::block_entity::of_state(id)?.ty.nbt
 }

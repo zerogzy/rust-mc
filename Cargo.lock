@@ -420,6 +420,7 @@ dependencies = [
  "incontrol",
  "levelgen",
  "lz4_flex",
+ "modjar",
  "modtest",
  "protocol",
  "ruzstd",
@@ -5323,6 +5324,7 @@ dependencies = [
  "modjar",
  "modtest",
  "serde_json",
+ "server",
  "world",
 ]
 

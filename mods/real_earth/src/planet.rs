@@ -6,7 +6,7 @@ use crate::{cover, flora, koppen, tint};
 use earth::{Cell, Earth, Surface};
 use modapi::generator::trees::{Kind, STAGES, hash, hash01, shape};
 use modapi::generator::{
-    Band, BandFeatures, ChunkGenerator, Climate, Column, Crown, DIRT, FeatureSet, GRASS, Generated, GeneratorContext, Ground, LevelHeight, Loading, SAND, STONE, Table, TopOverrides, VEGETAL, biome, branch, buried, flag, layered, write_features,
+    Band, BandFeatures, ChunkGenerator, Climate, Column, Crown, DIRT, FeatureSet, GRASS, Generated, GeneratorContext, GeneratorRegistry, Ground, LevelHeight, Loading, SAND, STONE, Table, TopOverrides, VEGETAL, biome, branch, buried, flag, layered, write_features,
 };
 use modapi::{AIR, BlockId, IVec3, reg};
 use std::collections::{HashMap, HashSet};
@@ -76,7 +76,7 @@ struct Plots {
 const PLOTS: usize = 6000;
 
 /// 设置是经纬度和比例尺 `{lat, lon, scale}`。
-pub fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+pub fn factory(c: &GeneratorContext, _: &GeneratorRegistry) -> Result<Box<dyn ChunkGenerator>, String> {
     if c.dimension.height != LevelHeight::TALL {
         return Err(format!("维度类型 {} 的高度不对：真实地球只能是 0 到 2047", c.dimension.id));
     }

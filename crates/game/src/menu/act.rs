@@ -8,12 +8,17 @@ use crate::ui::Do;
 use crate::{Game, bus};
 use glam::{DVec3, IVec3};
 use serde::{Deserialize, Serialize};
+use sim::entity_menu::{EntityMenu, EntityMenuCtx, MenuItems};
 use sim::level::{BlockEntity, Level};
+use sim::mob::Mobs;
 use sim::place::Edits;
 use sim::player::GameMode;
 use sim::tech::toolbox::{self, in_hand};
 use sim::uses::Menu;
 use world::BlockId;
+
+/// 离生物比交互距离再远多少，对着它的菜单还开着（`isWithinEntityInteractionRange(entity, 4.0)`）。
+const MOB_MENU_SLACK: f64 = 4.0;
 
 /// 还没有逐个设计包的老界面的动作。每样以后换成什么见 design.md D5。
 ///
@@ -117,7 +122,7 @@ impl Game {
 
     /// 打开方块的界面（ServerPlayer.openMenu）。`state` = 那个方块；随身界面（位置是 [`HERE`]）= 它像哪个方块。
     pub fn open_menu(&mut self, menu: Menu, state: BlockId, w: &mut impl EditWorld) {
-        // 开着别的先关掉，不然那个箱子一直算有人在看
+        // 开着别的先关掉，不然那个箱子一直算有人在看、对着的生物一直以为有人
         if self.menu.id != 0 {
             self.close_container(w);
         }
@@ -129,6 +134,13 @@ impl Game {
         }
         let hooks = self.lv.hooks.clone();
         let mut c = Container::block(self.menu_id, menu, state, &hooks);
+        if let Menu::Entity(id, key) = menu {
+            // 生物没了、没登记过这种菜单的，不打开
+            let rule = c.mod_type().and(self.mobs.get(id)).and_then(|m| sim::entity_menu::open(m, key));
+            let Some(rule) = rule else { return };
+            (c.label, c.rule.0) = (rule.title(), Some(rule));
+            Self::look_at_mob(&self.mobs, &mut c);
+        }
         c.viewed = menu.pos() != HERE;
         c.learned = self.menu.learned.clone();
         edit(w, &mut self.lv, |e| {
@@ -139,6 +151,34 @@ impl Game {
         });
         c.ensure(&mut self.lv, state);
         self.menu = c;
+    }
+
+    /// 对着生物的菜单：规则照它现在的样子抄一份，多发给客户端的数据跟着变。
+    pub(crate) fn look_at_mob(mobs: &Mobs, c: &mut Container) {
+        if let (Some(Menu::Entity(id, _)), Some(rule)) = (c.menu, &mut c.rule.0)
+            && let Some(m) = mobs.get(id)
+        {
+            rule.refresh(m);
+            c.payload = rule.extra();
+        }
+    }
+
+    /// 对着生物的菜单还开得住吗（`AbstractVillager.stillValid`）：生物活着，离它不超过交互距离加 4，它自己也说行。
+    pub(crate) fn mob_menu_fits(&self, id: u32) -> bool {
+        let p = &self.player;
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
+        self.mobs.get(id).filter(|m| m.alive()).is_some_and(|m| {
+            let b = m.bbox();
+            let near = eye.clamp(b.min, b.max).distance(eye) < p.entity_range() + MOB_MENU_SLACK;
+            near && self.menu.rule.0.as_ref().is_some_and(|r| r.still_valid(m, self.id))
+        })
+    }
+
+    /// 让规则办一件要改生物的事。
+    fn with_mob_menu(&mut self, c: &mut Container, f: impl FnOnce(&mut dyn EntityMenu, &mut EntityMenuCtx)) {
+        if let (Some(Menu::Entity(mob, _)), Some(rule)) = (c.menu, &mut c.rule.0) {
+            f(&mut **rule, &mut EntityMenuCtx { mobs: &mut self.mobs, mob, player: self.id });
+        }
     }
 
     /// 开着的是规则现算的模组菜单（`MenuLogic`）时，问它还能不能开着（`AbstractContainerMenu.stillValid`，
@@ -189,6 +229,12 @@ impl Game {
                 Some(Menu::Device(_)) => {
                     if let Some(d) = c.device.as_mut().filter(|d| d.shelf.is_some()) {
                         d.backside = button_id == 1;
+                    }
+                }
+                Some(Menu::Entity(..)) => {
+                    let n = c.inputs();
+                    if let Some(rule) = &mut c.rule.0 {
+                        rule.button(button_id, &mut MenuItems { inputs: &mut inv.craft[..n], inventory: &mut inv.items });
                     }
                 }
                 _ => {}
@@ -292,7 +338,14 @@ impl Game {
         if self.menu.menu.is_some_and(|m| in_hand(m.pos())) && !self.toolbox_there() {
             return;
         }
+        // 生物这一刻里死了、走远了，还没轮到关掉：不算（`handleContainerClick` 先问 `stillValid`）
+        if let Some(Menu::Entity(id, _)) = self.menu.menu
+            && !self.mob_menu_fits(id)
+        {
+            return;
+        }
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
+        Self::look_at_mob(&self.mobs, &mut c);
         let block = edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             c.menu.map_or(world::AIR, |m| if in_hand(m.pos()) { c.state } else { e.get(m.pos()) })
@@ -308,6 +361,8 @@ impl Game {
             edit(w, &mut self.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
         }
         self.menu_effects(std::mem::take(&mut c.fx), w);
+        self.with_mob_menu(&mut c, |r, ctx| r.commit(ctx));
+        Self::look_at_mob(&self.mobs, &mut c);
         edit(w, &mut self.lv, |e| c.refresh(e, &self.inv));
         self.menu = c;
     }
@@ -355,6 +410,7 @@ impl Game {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
         self.menu.learned = c.learned.take();
         c.removed(&mut self.inv);
+        self.with_mob_menu(&mut c, |r, ctx| r.closed(ctx));
         if let Some(m) = c.menu.filter(|m| in_hand(m.pos())) {
             self.lv.entities.remove(&m.pos());
         } else if let Some(m) = c.menu.filter(|_| c.viewed) {

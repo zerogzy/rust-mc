@@ -45,6 +45,7 @@ pub use time::{TimeCtx, TimeService};
 mod trees;
 pub use trees::TreeRules;
 mod menus;
+mod poi;
 mod generator;
 mod worldgen;
 pub(crate) use worldgen::holder_ids;
@@ -212,6 +213,31 @@ impl Registrar<'_> {
             return ItemKey::NONE; // 方块没注册成，错误已经记了
         }
         self.add_item(block.id, &props, Some(block.default))
+    }
+
+    /// 已经注册过的方块（原版的、排在前面的模组的），按完整 id 取，给它挂方块实体用（vanilla-extra-banners design.md D1）。
+    /// 没有这个方块时启动失败，报错带 id。引擎自己带方块实体的方块（箱子、熔炉……）挂了也不生效。
+    /// 挂在底层方块上的类型，`ticker` 和 `pre_remove_side_effects` 现在不会被调用。
+    pub fn existing_block(&mut self, id: &str) -> BlockKey {
+        let reg = self.content.get_or_insert_with(Builder::vanilla).registry();
+        let found = Identifier::parse(id).ok().and_then(|id| {
+            let default = reg.default_of(id.as_str())?;
+            Some(BlockKey { id, block: reg.state(default).block, default })
+        });
+        found.unwrap_or_else(|| {
+            self.errors.push(format!("模组 {}：没有方块 {id}", self.mod_id));
+            BlockKey::NONE
+        })
+    }
+
+    /// 已经注册过的物品，按完整 id 取，给它加行为、模型用。没有时同 [`Self::existing_block`]。
+    pub fn existing_item(&mut self, id: &str) -> ItemKey {
+        let reg = self.content.get_or_insert_with(Builder::vanilla).registry();
+        let found = Identifier::parse(id).ok().and_then(|id| Some(ItemKey { id, item: reg.item(id.as_str())? }));
+        found.unwrap_or_else(|| {
+            self.errors.push(format!("模组 {}：没有物品 {id}", self.mod_id));
+            ItemKey::NONE
+        })
     }
 
     fn add_item(&mut self, id: Identifier, props: &ItemProps, block: Option<BlockId>) -> ItemKey {
@@ -414,6 +440,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         }
     }
     menus::check(&mut r);
+    poi::check(&mut r);
     r.errors.extend(r.generators.check());
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
@@ -455,6 +482,9 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
 /// 同 [`build_all`]，数据文件（方块标签、群系修改器、群系标签）从给定的 jar 表读。
 pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<Built, String> {
     let mut r = run(mods, env)?;
+    if r.hooks.poi_types().is_some() {
+        r.ext::<crate::mob::poi::PoiTypes>().add_tags(entity::read_tags(jars, "point_of_interest_type"));
+    }
     let entities = std::mem::take(&mut r.entities.done);
     let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
     let spawn_modifiers = entity::spawn_modifiers(&r.entities.modifiers, jars);

@@ -10,6 +10,7 @@
 pub mod anger;
 pub mod animal;
 pub mod armor;
+pub mod banner;
 pub mod bat;
 pub mod brewing;
 pub mod cave_spider;
@@ -46,6 +47,7 @@ pub fn init(r: &mut Registrar) {
         let turtle = armor::register(r);
         let bow = items::register(r, turtle);
         let potions = potions::register(r);
+        let banners = banner::register(r);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
@@ -70,9 +72,11 @@ pub fn init(r: &mut Registrar) {
             zombie: zombie::register(r),
             zombie_villager: zombie_villager::register(r),
         };
-        client::register(r, bow, &keys);
+        client::register(r, bow, &banners, &keys);
         client::potion::register(r, &potions);
     });
+    // 官方 jar 里的结构集，引擎自己一个都不启用（openspec 变更 vanilla-extra-villages）
+    r.enable_structure_sets(&["minecraft:villages"]);
 }
 
 /// 类型、属性、刷怪蛋（`<名字>_spawn_egg`）一起登记。

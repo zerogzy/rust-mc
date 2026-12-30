@@ -587,6 +587,7 @@ fn 打开时带的数据读写一样() {
         Menu::Anvil(AT),
         Menu::Device(IVec3::new(-30_000_000, -64, 29_999_999)),
         Menu::Mod(AT, MenuKey::from_index(300)),
+        Menu::Entity(70_000, MenuKey::from_index(300)),
     ];
     use SlotRef::*;
     let slots = [Inv(0), Inv(35), Armor(3), Offhand, Craft(8), Result, Box(0), Box(500), Show, Extra(MAX_EXTRA - 1)];

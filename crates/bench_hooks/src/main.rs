@@ -297,6 +297,8 @@ fn monsters() {
         let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
         g.prey = true;
         (g.lv.clock, g.lv.day) = (18_000, 18_000.0);
+        // 苦力怕炸开当场改世界：不关掉的话地上越来越多坑，量的就是另一个世界了
+        assert!(g.lv.game_rules.set(sim::gamerules::Rule::MOB_GRIEFING, 0));
         for k in 0..70 {
             let kind = sim::mob::Kind::named(["minecraft:zombie", "minecraft:skeleton", "minecraft:spider", "minecraft:creeper"][k % 4]).expect("四种怪物");
             let (a, d) = (k as f64 * 2.4, 8.0 + (k * 7 % 33) as f64);

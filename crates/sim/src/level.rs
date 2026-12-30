@@ -81,6 +81,30 @@ pub trait View: Sync {
     fn nests(&self, _cx: i32, _cz: i32) -> Vec<IVec3> {
         Vec::new()
     }
+    /// 这一列里 `want` 要的方块状态和它们在哪（兴趣点和方块对一遍用，vanilla-extra-villagers design.md D3）。
+    fn blocks_in(&self, _cx: i32, _cz: i32, _want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        Vec::new()
+    }
+}
+
+/// [`View::blocks_in`] 对一列方块的做法：调色板里没有的区段整段跳过（`PoiManager.mayHavePoi`）。
+pub fn blocks_in_column(col: &world::Column, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+    let mut out = Vec::new();
+    for (i, s) in col.sections.iter().enumerate() {
+        let Some(s) = s.as_ref().filter(|s| s.palette().iter().any(|&id| want(id))) else { continue };
+        let y0 = col.height.section_y(i) * 16;
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let id = s[world::idx(x, y, z)];
+                    if want(id) {
+                        out.push((IVec3::new(cx * 16 + x as i32, y0 + y as i32, cz * 16 + z as i32), id));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 impl<F: Fn(IVec3) -> BlockId + Sync> View for F {
@@ -249,9 +273,15 @@ pub fn slot_count(id: BlockId) -> usize {
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Conveyor(_)) => 1,
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => crate::tech::mek::kind(id).map_or(0, crate::tech::mek::slots),
         // 模组方块按方块实体类型（mod-item-blockentity design.md D4）
-        Kind::Mod => crate::block_entity::slots_of(id),
+        k if may_have_type(k) => crate::block_entity::slots_of(id),
         k => slots(k),
     }
+}
+
+/// 可能属于模组登记的方块实体类型的：模组方块，和引擎自己没有方块实体的原版方块（模组能给它们挂上，
+/// vanilla-extra-banners design.md D1）。
+fn may_have_type(k: Kind) -> bool {
+    matches!(k, Kind::Mod | Kind::Plain)
 }
 
 /// 有东西要存 / 每刻要动的方块。
@@ -259,10 +289,10 @@ pub(crate) fn has_entity(k: Kind) -> bool {
     slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Tech)
 }
 
-/// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
+/// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，别的再查方块实体类型表（mod-item-blockentity design.md D4）。
 pub fn has_entity_at(id: BlockId) -> bool {
     let k = kind(id);
-    has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some()
+    has_entity(k) || may_have_type(k) && crate::block_entity::of_state(id).is_some()
 }
 
 fn ticks(k: Kind) -> bool {
@@ -278,7 +308,7 @@ fn fresh(id: BlockId) -> BlockEntity {
     let k = kind(id);
     // 多方块的格子由 mb_prepare 在主方块上开
     let n = if k == Kind::IeMultiblock { 0 } else { slot_count(id) };
-    let extra = if k == Kind::Mod { crate::block_entity::fresh_extra(id) } else { Default::default() };
+    let extra = if may_have_type(k) { crate::block_entity::fresh_extra(id) } else { Default::default() };
     BlockEntity { items: vec![None; n], extra, ..Default::default() }
 }
 
@@ -655,6 +685,13 @@ pub struct Level {
     pub clock_rate: f64,
     /// 事件总线（建好以后冻结；默认是空的）。
     pub hooks: std::sync::Arc<crate::hooks::Hooks>,
+    /// 方块状态是哪种兴趣点；没有模组登记时是 None（vanilla-extra-villagers design.md D1）。
+    pub(crate) poi: Option<std::sync::Arc<crate::mob::poi::States>>,
+    /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
+    pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
+    /// 有带 `Brain` 的生物时，记下碰撞箱变了的格子给它们重新找路（`ServerLevel.sendBlockUpdated`）。
+    pub(crate) watch_shapes: bool,
+    pub(crate) shape_changes: Vec<IVec3>,
     /// 看世界时分给几条线程（openspec 变更 parallel-tick）。None = 都在走刻的这条线程上，结果一样。
     pub threads: Option<crate::sweep::Threads>,
     /// 这一刻开始时每种活着的生物几只（按 `mob::Kind as usize`；客户端每刻用 `take_census` 写）。
@@ -807,6 +844,10 @@ impl Level {
             res_noise: Default::default(),
             attachments: Default::default(),
             client_side: false,
+            poi: None,
+            poi_changes: Vec::new(),
+            watch_shapes: false,
+            shape_changes: Vec::new(),
             res_none: Default::default(),
             save_dir: None,
             clock: 6000,
@@ -833,6 +874,7 @@ impl Level {
 
     /// 换上建好的事件总线。
     pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
+        self.poi = hooks.poi_types().and_then(|t| t.states()).cloned();
         self.hooks = hooks;
     }
 
@@ -1241,7 +1283,7 @@ impl Edits<'_> {
             if kind(was) == Kind::Moving && k != Kind::Moving {
                 self.lv.moving.remove(&p);
             }
-            if has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some() {
+            if has_entity_at(id) {
                 self.entity(p);
             }
             // 枝干断了，或者树根底下的地没了：交给管树的模组
@@ -1377,10 +1419,14 @@ impl Edits<'_> {
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
         }
-        if kind(id) == Kind::Mod
-            && crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_components)
-            && let Some(full) = crate::behavior::of_state(id).and_then(|b| b.get_clone_item_stack(id, self.lv.entities.get(&p)))
+        if may_have_type(kind(id))
+            && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
+            && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
+            if let Some(include) = t.ty.drops_components {
+                let kept = crate::components::patch(full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.comps = crate::components::patch_id(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+            }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
         }
         out

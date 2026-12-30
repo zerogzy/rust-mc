@@ -359,6 +359,11 @@ pub struct EntityClass {
     pub max_spawn_cluster: i32,
     /// `canBeLeashed`
     pub can_be_leashed: bool,
+    /// `brainProvider`：有原版那种 `Brain` 的，在 `custom_server_ai_step` 之前走一刻（vanilla-extra-villagers design.md D6）。
+    pub brain: Option<super::brain_ai::BrainProvider>,
+    /// `Player.openMenu(entity)`：对着这只生物能开的菜单（vanilla-extra-villagers design.md D9），右键处理里用
+    /// [`Interaction::open_menu`] 打开。
+    pub menus: Vec<crate::entity_menu::EntityMenuEntry>,
 }
 
 /// 见 [`EntityClass::move_control`]。
@@ -443,6 +448,8 @@ impl EntityClass {
             travel: None,
             max_spawn_cluster: 4,
             can_be_leashed: true,
+            brain: None,
+            menus: Vec::new(),
             water_slow_down: 0.8,
         }
     }
@@ -619,6 +626,11 @@ impl EntityClass {
     /// 重写 `mobInteract`。
     pub fn mob_interact(mut self, f: fn(&mut Interaction) -> super::Used) -> Self {
         self.mob_interact = Some(f);
+        self
+    }
+    /// 登记对着它的菜单 `key`：每打开一次用 `rule` 造一份规则。
+    pub fn menu(mut self, key: crate::menu::MenuKey, rule: fn() -> Box<dyn crate::entity_menu::EntityMenu>) -> Self {
+        self.menus.push((key, rule));
         self
     }
     /// `getStepSound`
