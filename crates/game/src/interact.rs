@@ -905,7 +905,7 @@ impl Interact {
             }
         } else if let Some(k) = crate::wear::armor_slot(s.id) {
             // Equipable.swapWithEquipmentSlot：一模一样的不换；身上原来那件到手里（创造模式身上空着时手里的不少）
-            if inv.armor[k].is_some_and(|a| a.same(&s) && a.tag == s.tag) {
+            if inv.armor[k].is_some_and(|a| a.same(&s) && a.tag == s.tag) || p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[k], lv) {
                 return false;
             }
             let old = inv.armor[k].replace(s.with(1).unwrap_or(s));
@@ -919,7 +919,10 @@ impl Interact {
             self.scoping = Some(off);
             return true;
         } else if s.name() == "elytra" {
-            // Equippable：右键穿上，身上原来那件换到手里
+            // Equippable：右键穿上，身上原来那件换到手里；绑定诅咒的换不下来
+            if p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[2], lv) {
+                return false;
+            }
             let old = inv.wear_wings(s);
             *inv.hand(off) = old;
             p.sound("item.armor.equip_elytra", 1.0, 1.0, 0.0);

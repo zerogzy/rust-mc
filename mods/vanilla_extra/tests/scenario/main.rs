@@ -5,6 +5,7 @@
 mod test_layout;
 
 mod enchantment_effects_jar;
+mod enchantment_wear_jar;
 mod enchantments;
 mod enchantments_jar;
 mod enderman;

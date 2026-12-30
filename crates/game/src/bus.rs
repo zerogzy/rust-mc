@@ -4,10 +4,12 @@
 use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
+use sim::enchantment_helper::on_item;
 use sim::hooks::command::Text;
 use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
 use sim::item::{Slot, Stack};
 use sim::level::{Event as Ev, Level};
+use sim::mob::monster::EquipmentSlot;
 use sim::player::Player;
 
 /// 事件里的玩家：主手、副手、四格盔甲从物品栏拿。
@@ -217,6 +219,12 @@ pub fn settle_death(p: &Player, inv: &mut Inventory, lv: &mut Level) {
         return;
     }
     let pos = p.pos + glam::DVec3::new(0.0, p.eye_height_target() as f64 - 0.3, 0.0);
+    // Player.destroyVanishingCursedItems：主栏、副手、盔甲、模组的格子里有消失诅咒的没了；鼠标上、合成格里的照掉
+    let enchantments = lv.enchantments.clone();
+    let vanishes = |s: &sim::item::Stack| on_item(s, &enchantments, EquipmentSlot::MainHand).iter().any(|h| h.enchantment.works.prevent_equipment_drop);
+    for s in inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain(&mut inv.extra.slots) {
+        *s = s.filter(|s| !vanishes(s));
+    }
     // 顺序照 `Inventory.dropAll`：主栏，再按 `EquipmentSlot` 副手、盔甲（脚到头）；原版不在这里掉的排在最后
     let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots);
     for stack in all.filter_map(Option::take) {
