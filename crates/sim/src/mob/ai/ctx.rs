@@ -6,6 +6,8 @@ use super::super::{Env, Kind, Land, Mob, Mobs, PLAYER, effects, is_player, neare
 use super::Flags;
 use crate::attach::{AttachData, AttachKey};
 use crate::collide::Aabb;
+use crate::enchantment::{Being, Value};
+use crate::enchantment_helper::{self, Source};
 use crate::hooks::Cmd;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -54,6 +56,9 @@ impl View for Dyn<'_> {
     }
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
         self.0.nests(cx, cz)
+    }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        self.0.blocks_in(cx, cz, want)
     }
 }
 
@@ -264,6 +269,11 @@ impl GoalCtx<'_> {
         e.last_damage.filter(|d| e.tick_count.saturating_sub(d.1) <= 40).map(|d| d.0)
     }
 
+    /// 最近一次受伤是谁打的（`DamageSource.getEntity`）；环境伤害是 None。
+    pub fn last_damage_attacker(&self) -> Option<EntityRef> {
+        self.m.ext.as_ref()?.last_damage_by
+    }
+
     /// 最近被谁打的、那是第几刻（`getLastHurtByMob`、`getLastHurtByMobTimestamp`）；100 刻后忘掉。
     pub fn last_hurt_by(&self) -> Option<(EntityRef, u32)> {
         self.m.ext.as_ref()?.last_hurt_by
@@ -316,9 +326,15 @@ impl GoalCtx<'_> {
 
     /// 活着的实体这一刻的样子；死了、不在了是 None。
     pub fn entity(&self, e: EntityRef) -> Option<EntityView> {
+        let dying = |id| self.mobs.get(id).is_some_and(|o| !o.alive());
+        self.present(e).filter(|_| !matches!(e, EntityRef::Mob(id) if dying(id)))
+    }
+
+    /// 同上，正在死、还没从世界里拿走的生物也算。
+    pub(in crate::mob) fn present(&self, e: EntityRef) -> Option<EntityView> {
         match e {
             EntityRef::Human(_) => self.human(e).map(view),
-            EntityRef::Mob(id) => self.mobs.get(id).filter(|o| o.alive()).map(|o| EntityView { entity: e, pos: o.pos, eye: eye_of(o), bbox: o.bbox() }),
+            EntityRef::Mob(id) => self.mobs.get(id).map(|o| EntityView { entity: e, pos: o.pos, eye: eye_of(o), bbox: o.bbox() }),
         }
     }
 
@@ -339,7 +355,7 @@ impl GoalCtx<'_> {
     }
 
     /// 能打、而且不是一个队的（`TargetingConditions.forCombat` 里的那两条）。
-    pub(super) fn hostile_to(&self, e: EntityRef) -> bool {
+    pub(in crate::mob) fn hostile_to(&self, e: EntityRef) -> bool {
         self.can_attack(e) && !self.mobs.teams.allied(self.m.id, e.id())
     }
 
@@ -372,9 +388,40 @@ impl GoalCtx<'_> {
         self.entity(e).is_some_and(|v| self.mobs.sees(&self.w, self.m, v.eye))
     }
 
-    /// `TargetingConditions.test`：距离（潜行打八折，至少 2 格）和看不看得见。
-    pub(super) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
-        let visible = if self.human(v.entity).is_some_and(|p| p.sneaking) { 0.8 } else { 1.0 };
+    /// `LivingEntity.getVisibilityPercent`：潜行、隐身（穿得越多越显眼）、戴着这种生物的头，都让它从更近才看得到。
+    fn visibility(&self, e: EntityRef) -> f64 {
+        let (sneaking, invisible, worn, head) = match e {
+            EntityRef::Human(id) => {
+                let Some(p) = self.human(e) else { return 1.0 };
+                (p.sneaking, self.mobs.invisible_players.contains(&id), p.worn.iter().flatten().count(), p.worn[3])
+            }
+            EntityRef::Mob(id) => {
+                let Some(o) = self.mobs.get(id) else { return 1.0 };
+                let [_, _, worn @ ..] = o.gear();
+                (false, o.invisible(), worn.iter().flatten().count(), worn[3].map(|s| s.name()))
+            }
+        };
+        let mut v = if sneaking { 0.8 } else { 1.0 };
+        if invisible {
+            v *= 0.7 * (worn as f64 / 4.0).max(0.1);
+        }
+        // Items 里 loweredMobVisibility 的四种头
+        let fooled: &[&str] = match head {
+            Some("skeleton_skull") => &["skeleton"],
+            Some("zombie_head") => &["zombie"],
+            Some("creeper_head") => &["creeper"],
+            Some("piglin_head") => &["piglin", "piglin_brute"],
+            _ => &[],
+        };
+        if !fooled.is_empty() && fooled.iter().any(|n| TargetType::named(&format!("minecraft:{n}")) == TargetType::Mob(self.m.kind)) {
+            v *= 0.5;
+        }
+        v
+    }
+
+    /// `TargetingConditions.test`：距离（照 [`Self::visibility`] 打折，至少 2 格）和看不看得见。
+    pub(in crate::mob) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
+        let visible = self.visibility(v.entity);
         v.pos.distance_squared(self.m.pos) <= (range * visible).max(2.0).powi(2) && (!must_see || self.has_line_of_sight(v.entity))
     }
 
@@ -428,26 +475,57 @@ impl GoalCtx<'_> {
 
     /// `Mob.doHurtTarget`：按攻击伤害属性打一下，击退 0.4。打玩家的交给持有玩家的一方结算（护甲、无敌时间都算）。
     pub fn super_do_hurt_target(&mut self, e: EntityRef) -> bool {
-        let damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
-        self.hurt_entity(e, damage)
+        let mut damage = self.m.attribute_value(Attribute::AttackDamage) as f32;
+        let weapon = self.mobs.weapon(self.m, false);
+        let target = match e {
+            EntityRef::Human(_) => Some(Being::some_player()),
+            EntityRef::Mob(id) => self.mobs.get(id).map(Being::mob),
+        };
+        if let Some(this) = target.filter(|_| !weapon.is_empty()) {
+            let src = Source::melee(Cause::Mob(self.m.kind), Being::mob(self.m));
+            let mobs = &mut *self.mobs;
+            damage = enchantment_helper::change(&weapon, Value::Damage, this, &src, &mut || mobs.f(), damage);
+        }
+        self.strike_entity(e, damage, true)
     }
 
     /// `hurtServer(level, damageSources().mobAttack(this), damage)`
     pub fn hurt_entity(&mut self, e: EntityRef, damage: f32) -> bool {
+        self.strike_entity(e, damage, false)
+    }
+
+    /// 同 [`Self::hurt_entity`]，`effects` = 打伤了接着算附魔的事（`EnchantmentHelper.doPostAttackEffects`：荆棘、火焰附加）。
+    pub fn strike_entity(&mut self, e: EntityRef, damage: f32, effects: bool) -> bool {
         match e {
             EntityRef::Human(id) => {
                 if !self.can_attack(e) {
                     return false;
                 }
-                self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
+                if effects {
+                    self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id);
+                } else {
+                    self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
+                }
                 self.mobs.quarrel(id, self.m.id); // 狗来帮主人
                 true
             }
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
-                self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4)
+                let grounded = self.mobs.list[j].on_ground;
+                let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
+                if hurt && effects {
+                    self.mobs.extra_push(self.m, j, grounded);
+                    self.mobs.after_bite(self.w.0, self.m, j);
+                }
+                hurt
             }
         }
+    }
+
+    /// 扔出一个物品（[`crate::Level::throw_item`]），从眼睛下 0.1 处，扔的人是它自己。
+    pub fn throw_item(&mut self, item: crate::item::Stack, velocity: DVec3, gravity: f64) {
+        let (at, by) = (self.m.pos + DVec3::Y * (self.m.eye_height() - 0.1), self.m.id);
+        self.mobs.out.edits.push(Box::new(move |e| e.lv.throw_item(at, velocity, item, gravity, by)));
     }
 
     // ---- 走、看、跳 ----

@@ -822,7 +822,7 @@ impl Ty {
 }
 
 /// 引擎的状态效果：原版的按短名，别的按完整 id。
-fn effect(id: &str) -> Option<Effect> {
+pub(super) fn effect(id: &str) -> Option<Effect> {
     let (ns, path) = id.split_once(':')?;
     if ns == "minecraft" {
         return Effect::parse(path).filter(|e| e.key().starts_with("effect.minecraft.")).or_else(|| Effect::parse(id));

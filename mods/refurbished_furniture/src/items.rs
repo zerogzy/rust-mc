@@ -122,9 +122,9 @@ pub fn register(r: &mut Registrar, blocks: &[(&'static str, BlockKey)], menus: &
             if name == "meatlovers_pizza_slice" { r.item_with(name, p, Meaty).item } else { r.item(name, p).item }
         } else {
             match name.as_str() {
-                // 木剑、石剑那一级的耐久
-                "spatula" => r.item(name, ItemProps::of().durability(59)).item,
-                "knife" => r.item(name, ItemProps::of().durability(131)).item,
+                // 都是 SwordItem，木剑、石剑那一级的耐久
+                "spatula" => r.item(name, ItemProps::of().durability(59).damage_per_block(2).damage_per_attack(1)).item,
+                "knife" => r.item(name, ItemProps::of().durability(131).damage_per_block(2).damage_per_attack(1)).item,
                 "wheat_flour" => r.item(name, ItemProps::of().craft_remainder("minecraft:bowl")).item,
                 "package" => r.item_with(name, ItemProps::of().stacks_to(1), Package).item,
                 "television_remote" => r.item_with(name, ItemProps::of().stacks_to(1), Remote).item,

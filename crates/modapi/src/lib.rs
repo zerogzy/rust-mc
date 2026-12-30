@@ -56,7 +56,7 @@ pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
-pub use sim::item_behavior::{ItemBehaviour, ItemCtx, StackClick};
+pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick};
 pub use world::blocks::{ArmorProps, FoodProps, Rarity};
 pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
@@ -66,7 +66,7 @@ pub use sim::block_entity::{BlockEntityType, OpenerFn};
 /// 种田的事件（farmers-dislikes-mod design.md D4）。
 pub use sim::hooks::{BellRing, BonemealEvent, ComposterExtract, FarmlandRandomTick};
 pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
-pub use sim::mob::{Mob, flag as mob_flag};
+pub use sim::mob::{Mob, flag as mob_flag, kind_of};
 pub use sim::damage_type::{By, DamageType, Scaling, Typed, intern as intern_damage_type};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
@@ -92,7 +92,7 @@ pub mod building {
             pub use sim::collide::{pick_block, pick_fluid};
         }
         pub mod item {
-            pub use sim::item::{Slot, Stack, dye_color, item_tags, max_stack, name, origin, put, title_id, title_text, weapon};
+            pub use sim::item::{Slot, Stack, damage_per_block, dye_color,item_tags, max_stack, name, origin, put, title_id, title_text, weapon};
         }
         pub mod level {
             pub use sim::level::{Event, slot_count};
@@ -152,14 +152,21 @@ pub mod dir {
 // mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
 pub use sim::alchemy::{self, Potion, PotionContents};
 pub use sim::item::{is_water_bottle, water_bottle};
-pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
+pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps, Removed, is_instantaneous};
 pub use sim::hooks::ExplosionInteraction;
 pub use sim::particle::{ParticleCmd, ParticleType};
 // mod-menus：菜单类型（design.md D1）
 pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, QuickMoveFn, SlotAt};
+// vanilla-extra-villagers：对着生物的菜单（design.md D9）
+pub use sim::entity_menu::{EntityMenu, EntityMenuCtx, MenuItems};
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
 pub use sim::capability::{ComparatorCtx, HandlerCtx, HandlerView, ItemHandler, ItemProvider, ItemStacksHandler};
+// vanilla-extra-villagers：兴趣点（design.md D1～D5）
+pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTypes};
+/// 原版的 `Brain`：记忆、感应器、行为、活动、作息（design.md D6～D8），登记用 `EntityClass::brain`。
+/// 单独一个模块：这里的 `Brain`、`WalkTarget` 和上面引擎自己的重名。
+pub use sim::mob::brain_ai as brain;
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;
@@ -175,7 +182,8 @@ pub use world::log::warn;
 pub use sim::item_use::{FinishUse, GRAY, HoverArg, HoverText, ItemUse, ReleaseUse};
 // kaleidoscope-tavern-mod：扔出去的物品和喷溅、方块的 `animate_tick`、效果带的玩家属性
 pub use sim::behavior::Animate;
-pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, splash};
+pub use sim::cloud::Cloud;
+pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, Touch, Touched, splash};
 /// 玩家的属性（效果的 [`MobEffectProps::attribute_modifier`]）；生物的是 [`Attribute`]。
 pub use sim::attribute::Attribute as PlayerAttribute;
 pub use sim::turn::{Mirror, Rotation};
@@ -183,7 +191,7 @@ pub use sim::turn::{Mirror, Rotation};
 pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
 /// `EntitySpawnReason`、`Difficulty`（vanilla-extra-mobs design.md D4）
 pub use sim::hooks::Why as EntitySpawnReason;
-pub use sim::gamerules::Difficulty;
+pub use sim::gamerules::{Difficulty, Rule};
 pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // passable-foliage-mod：按标签去掉实体碰撞、实体在方块里的回调（`Registrar::no_collision_blocks`，design.md D1、D2）
@@ -205,7 +213,7 @@ pub use world::worldgen::{Feature, FeatureCodec, FeatureLookup, RandomSource, Wo
 pub mod generator {
     pub use world::climate::{Band, Climate};
     pub use world::generated::{Generated, Set as FeatureSet};
-    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem, Loading};
+    pub use world::generator::{ChunkGenerator, DimensionType, GeneratorContext, GeneratorFactory, LevelStem, Loading, Registry as GeneratorRegistry};
     pub use world::terrain_gen::{Ground, Terrain};
     pub use world::{Column, LevelHeight};
     // 堆出一列、放矿和模组的地物

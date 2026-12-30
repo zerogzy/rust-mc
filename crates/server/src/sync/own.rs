@@ -60,6 +60,8 @@ pub struct Seen {
     /// `Player::knocks` 数到几了。
     knocks: Option<u32>,
     cooldowns: BTreeMap<String, Cooldown>,
+    /// `Player::pushed` 发到哪了。
+    pushed: Option<glam::DVec3>,
 }
 
 pub fn game_type(m: GameMode) -> GameType {
@@ -84,7 +86,7 @@ fn abilities(p: &Player) -> ClientboundPlayerAbilities {
 fn effects(p: &Player) -> Vec<PlayerEffect> {
     let one = |&(e, duration, amplifier): &(sim::vitals::Effect, i32, u8)| {
         let f = p.vitals.flags.iter().find(|f| f.0 == e).map(|f| f.1).unwrap_or_default();
-        PlayerEffect { name: e.name().to_string(), duration, amplifier, visible: f.visible, show_icon: f.show_icon }
+        PlayerEffect { name: e.name().to_string(), duration, amplifier, visible: f.visible, show_icon: f.show_icon, ambient: f.ambient }
     };
     p.vitals.effects.iter().map(one).collect()
 }
@@ -92,7 +94,7 @@ fn effects(p: &Player) -> Vec<PlayerEffect> {
 fn same_effects(a: &[PlayerEffect], b: &[PlayerEffect]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(a, b)| {
-            (&a.name, a.amplifier, a.visible, a.show_icon) == (&b.name, b.amplifier, b.visible, b.show_icon) && (a.duration - b.duration).abs() < EFFECT_DRIFT
+            (&a.name, a.amplifier, a.visible, a.show_icon, a.ambient) == (&b.name, b.amplifier, b.visible, b.show_icon, b.ambient) && (a.duration - b.duration).abs() < EFFECT_DRIFT
         })
 }
 
@@ -223,8 +225,13 @@ impl Seen {
         self.cooldowns(p, to);
         if self.knocks.is_some_and(|n| n != p.knocks) {
             let _ = to.send(ClientboundPlayerMotion { movement: p.knock.to_array() });
+            self.pushed = Some(p.knock_pushed);
         }
         self.knocks = Some(p.knocks);
+        if let Some(push) = self.pushed.map(|v| p.pushed - v).filter(|v| *v != glam::DVec3::ZERO) {
+            let _ = to.send(ClientboundPlayerPush { movement: push.to_array() });
+        }
+        self.pushed = Some(p.pushed);
         let before = self.dead.replace(dead);
         let key = v.dead.as_deref().filter(|_| before != Some(true))?;
         let show = game.lv.game_rules.on(Rule::SHOW_DEATH_MESSAGES);

@@ -1,7 +1,8 @@
 //! 数据包和模组 jar 里的结构：读要多久、有多少起点、一列多花多少、哪些东西没放
 //! （openspec 变更 terrain-structures，任务 8.2）。
 //!
-//! 用法：`cargo run --release -p world --bin bench_structures -- <官方 jar> <数据包或模组 jar>…`
+//! 用法：`cargo run --release -p world --bin bench_structures -- <官方 jar> <数据包、模组 jar 或 +官方结构集>…`
+//! （比如 `+minecraft:villages`，同模组的 `enable_structure_sets`）。
 //! 只给官方 jar 时量的是没有结构集的一列（和 `bench_worldgen` 的数字比）。
 
 use std::path::PathBuf;
@@ -14,7 +15,10 @@ const SIDE: i32 = 64;
 
 fn normal(jar: &std::path::Path, packs: &[PathBuf]) -> Terrain {
     use world::generator::{GeneratorContext, Registry};
-    let r = Registry::builtin();
+    let mut r = Registry::builtin();
+    let set = |p: &PathBuf| p.to_str().and_then(|s| s.strip_prefix('+')).map(|s| world::Identifier::parse(s).expect("结构集的名字不对"));
+    packs.iter().filter_map(set).for_each(|s| r.enable_structure_set(s));
+    let packs: Vec<PathBuf> = packs.iter().filter(|p| set(p).is_none()).cloned().collect();
     let p = r.preset("minecraft:normal").unwrap().clone();
     let c = GeneratorContext {
         seed: SEED,
@@ -25,7 +29,7 @@ fn normal(jar: &std::path::Path, packs: &[PathBuf]) -> Terrain {
         generated: &Default::default(),
         table: None,
         biome_tags: &r.biome_tags,
-        packs,
+        packs: &packs,
     };
     r.create(p.id, p.overworld.clone(), &c).expect("建不了原版世界")
 }
@@ -38,7 +42,7 @@ fn ms(f: impl FnOnce()) -> f64 {
 
 fn main() {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let (jar, packs) = args.split_first().expect("要给官方 jar 的路径，后面跟数据包或模组 jar");
+    let (jar, packs) = args.split_first().expect("要给官方 jar 的路径，后面跟数据包、模组 jar 或 +官方结构集");
     // 先建一个不带包的：官方 jar 的地形数据读进来，后面量的才只是结构
     let plain = normal(jar, &[]);
     let warnings = world::log::Capture::start();

@@ -11,6 +11,7 @@ use protocol::{AnyPacket, Component, GameProfile, MAX_DEPTH, Received, Style};
 use sim::commands::Titled;
 use sim::commands::share::{SharedArg, SharedNode, SharedTree};
 use sim::hooks::command::{ChatFormatting, Feedback, Text};
+pub use sim::text::is_allowed_chat_character;
 use sim::text::{fill, item_key};
 use sim::uses::Arg;
 use std::sync::Arc;
@@ -61,11 +62,6 @@ impl Request {
         };
         Some(if text.chars().all(is_allowed_chat_character) { Ok(request) } else { Err(Component::translatable("multiplayer.disconnect.illegal_characters")) })
     }
-}
-
-/// 照 `StringUtil.isAllowedChatCharacter`。
-pub fn is_allowed_chat_character(c: char) -> bool {
-    c != '§' && c >= ' ' && c != '\x7f'
 }
 
 /// 发给客户端的写法，语言键留给客户端翻译。

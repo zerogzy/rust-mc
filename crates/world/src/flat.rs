@@ -5,7 +5,7 @@
 //!
 //! 设置里没有 `settings` 的是换成原版的层以前建的世界，照旧是厚平地（见 terrain_gen.rs）。
 
-use crate::generator::{ChunkGenerator, GeneratorContext};
+use crate::generator::{ChunkGenerator, GeneratorContext, Registry};
 use crate::section::Section;
 use crate::terrain_gen::Ground;
 use crate::{AIR, BlockId, Column, LevelHeight, reg};
@@ -47,7 +47,7 @@ struct Flat {
 }
 
 /// 按设置造。层数加起来超过世界高度、方块名不认识时报错。
-pub(crate) fn factory(c: &GeneratorContext) -> Result<Box<dyn ChunkGenerator>, String> {
+pub(crate) fn factory(c: &GeneratorContext, _: &Registry) -> Result<Box<dyn ChunkGenerator>, String> {
     let Some(s) = c.settings.get("settings") else { return crate::terrain_gen::thick_factory(c) };
     let layers = expand(&layers_of(s)?, c.dimension.height)?;
     Ok(Box::new(Flat { column: Arc::new(column(&layers, c.dimension.height)), ground: ground(&layers, c.dimension.height.min_y()) }))

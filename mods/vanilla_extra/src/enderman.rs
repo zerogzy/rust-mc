@@ -135,12 +135,17 @@ fn incoming_hurt(c: &mut GoalCtx, cause: Cause) -> bool {
     if !cause.is_projectile() {
         return true;
     }
+    keep_teleporting(c);
+    false
+}
+
+/// `repeatedlyTryToTeleport`
+fn keep_teleporting(c: &mut GoalCtx) {
     for _ in 0..64 {
         if teleport(c) {
             break;
         }
     }
-    false
 }
 
 /// `hurtServer` 后一半：不是活物伤的，十回有九回传送走。死了把抱着的方块掉出来（`dropCustomDeathLoot`）。
@@ -388,6 +393,8 @@ pub fn register(r: &mut Registrar) -> EntityKey {
         .custom_server_ai_step(custom_server_ai_step)
         .on_set_target(on_set_target)
         .incoming_hurt(incoming_hurt)
+        .shrugs_off_arrows()
+        .potion_hurt(keep_teleporting)
         .after_hurt(after_hurt)
         .sensitive_to_water()
         .custom_persistence(|m| m.data::<EndermanData>().is_some_and(|d| d.carried.is_some()))

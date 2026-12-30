@@ -31,13 +31,25 @@ pub enum Menu {
     Config(IVec3),
     /// 模组注册的菜单（mod-menus design.md D2）。
     Mod(IVec3, crate::menu::MenuKey),
+    /// 对着一只生物的菜单（vanilla-extra-villagers design.md D9）：它的编号，哪一种。
+    Entity(u32, crate::menu::MenuKey),
 }
 
+/// 不对着方块的界面（指令开的 /crafting、对着生物的）没有位置，记成这个。
+pub const HERE: IVec3 = IVec3::new(i32::MIN, i32::MIN, i32::MIN);
+
 impl Menu {
+    /// 对着哪个方块；不对着方块的是 [`HERE`]。
     pub fn pos(&self) -> IVec3 {
         match *self {
+            Menu::Entity(..) => HERE,
             Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) => p,
         }
+    }
+
+    /// 占着哪几格：双箱子是两格。
+    pub fn boxes(&self) -> [Option<IVec3>; 2] {
+        [Some(self.pos()), if let Menu::Chest(_, b) = *self { b } else { None }]
     }
 }
 
@@ -121,12 +133,12 @@ impl Hand<'_> {
     }
 
     /// 工具磨损一点；用坏了返回 true。
-    pub fn wear(&mut self) -> bool {
+    pub fn wear(&mut self, lv: &mut crate::level::Level) -> bool {
         if self.creative {
             return false;
         }
         let Some(s) = *self.held else { return false };
-        *self.held = s.wear(1);
+        *self.held = lv.wear(s, 1);
         self.held.is_none()
     }
 
@@ -165,9 +177,30 @@ fn hit_cell(u: &Use, id: BlockId, cols: i32, rows: i32) -> Option<usize> {
     Some((c + r * cols) as usize)
 }
 
+/// 门、活板门能不能用手开（`BlockSetType.canOpenByHand`）。
+pub(crate) fn opens_by_hand(id: BlockId) -> bool {
+    crate::behavior::door_set(id).map_or_else(|| !reg().block(id).name.starts_with("iron_"), |d| d.by_hand)
+}
+
 impl Edits<'_> {
     fn pitch(&mut self) -> f32 {
         self.float() * 0.1 + 0.9
+    }
+
+    /// 开、关这一格的门或活板门，带声音。
+    fn swing(&mut self, p: IVec3, id: BlockId, open: bool) {
+        let pitch = self.pitch();
+        self.set(p, withb(id, "open", open));
+        self.lv.sound(p, swing_sound(id, open), 1.0, pitch);
+    }
+
+    /// `DoorBlock.setOpen`：生物开、关一扇门；已经是这样、不是门的什么也不做。
+    pub(crate) fn set_door(&mut self, p: IVec3, open: bool) {
+        let id = self.get(p);
+        if kind(id) == Kind::Door && on(id, "open") != open {
+            self.swing(p, id, open);
+            self.flush();
+        }
     }
 
     /// 方块自己的反应。`off` = 副手。
@@ -196,13 +229,10 @@ impl Edits<'_> {
         match kind(id) {
             Kind::Mod => self.mod_use(u, h, id),
             Kind::Door | Kind::Trapdoor => {
-                if !crate::behavior::door_set(id).map_or(!b.name.starts_with("iron_"), |d| d.by_hand) {
+                if !opens_by_hand(id) {
                     return Did::Pass;
                 }
-                let now = !on(id, "open");
-                let pitch = self.pitch();
-                self.set(p, withb(id, "open", now));
-                self.lv.sound(p, swing_sound(id, now), 1.0, pitch);
+                self.swing(p, id, !on(id, "open"));
                 Did::Done
             }
             Kind::Gate => {
@@ -215,16 +245,12 @@ impl Edits<'_> {
                 Did::Done
             }
             Kind::Lever => {
-                let now = !on(id, "powered");
-                self.set(p, withb(id, "powered", now));
-                self.lv.sound(p, "block.lever.click", 0.3, if now { 0.6 } else { 0.5 });
+                self.pull_lever(p, id);
                 Did::Done
             }
             Kind::Button => {
                 if !on(id, "powered") {
-                    self.set(p, withb(id, "powered", true));
-                    self.lv.schedule(p, if b.name.contains("stone") { 20 } else { 30 }, 0, false);
-                    self.lv.sound(p, format!("{}.click_on", sound_set(id)), 1.0, 1.0);
+                    self.press_button(p, id);
                 } else {
                     // 读档时已经按着的
                     self.lv.schedule(p, 1, 0, false);
@@ -419,7 +445,7 @@ impl Edits<'_> {
                     self.pop(p, s);
                 }
                 self.lv.sound(p, "block.pumpkin.carve", 1.0, 1.0);
-                h.wear();
+                h.wear(self.lv);
                 Did::Done
             }
             Kind::Beehive if num(id, "honey_level") >= 5 && matches!(held, "shears" | "glass_bottle") => {
@@ -427,7 +453,7 @@ impl Edits<'_> {
                     if let Some(s) = Stack::named("honeycomb", 3) {
                         self.pop(p, s);
                     }
-                    h.wear();
+                    h.wear(self.lv);
                 } else {
                     h.trade(Stack::named("honey_bottle", 1));
                 }
@@ -448,7 +474,7 @@ impl Edits<'_> {
                     h.say = Some(("block.minecraft.tnt.disabled", Vec::new()));
                     return Did::Pass;
                 }
-                h.wear();
+                h.wear(self.lv);
                 self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
                 Did::Done
             }
@@ -722,6 +748,20 @@ impl Edits<'_> {
         Did::Done
     }
 
+    /// `LeverBlock.pull`
+    pub(crate) fn pull_lever(&mut self, p: IVec3, id: BlockId) {
+        let now = !on(id, "powered");
+        self.set(p, withb(id, "powered", now));
+        self.lv.sound(p, "block.lever.click", 0.3, if now { 0.6 } else { 0.5 });
+    }
+
+    /// `ButtonBlock.press`
+    pub(crate) fn press_button(&mut self, p: IVec3, id: BlockId) {
+        self.set(p, withb(id, "powered", true));
+        self.lv.schedule(p, if reg().block(id).name.contains("stone") { 20 } else { 30 }, 0, false);
+        self.lv.sound(p, format!("{}.click_on", sound_set(id)), 1.0, 1.0);
+    }
+
     /// `p` 的钟响一下，往 `dir` 晃（`BellBlock.attemptToRing`）。`by_player`：是不是玩家敲的，写进 [`crate::hooks::BellRing`]。
     /// 不查 `p` 是不是钟。
     pub fn ring_bell(&mut self, p: IVec3, dir: usize, by_player: bool) {
@@ -945,7 +985,7 @@ impl Edits<'_> {
                 }
                 let pitch = self.float() * 0.4 + 0.8;
                 self.lv.sound(q, "item.flintandsteel.use", 1.0, pitch);
-                h.wear();
+                h.wear(self.lv);
                 return true;
             }
             "honeycomb" => {
@@ -962,7 +1002,7 @@ impl Edits<'_> {
                 }
                 self.set(p, with(id, "age", "25"));
                 self.lv.sound(p, "block.growing_plant.crop", 1.0, 1.0);
-                h.wear();
+                h.wear(self.lv);
                 return true;
             }
             _ => {}
@@ -1010,7 +1050,7 @@ impl Edits<'_> {
             }
             _ => return false,
         }
-        h.wear();
+        h.wear(self.lv);
         true
     }
 
@@ -1183,7 +1223,7 @@ impl Edits<'_> {
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
                 self.destroy_by(p, id, tool, harvest || full, who);
-                if k == Kind::Ice && !creative && {
+                if !creative && crate::level::is_ice(id) && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {

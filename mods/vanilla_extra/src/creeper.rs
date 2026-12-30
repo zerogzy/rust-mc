@@ -1,11 +1,11 @@
 //! 苦力怕。
 //!
 //! 照抄原版 26.3 net/minecraft/world/entity/monster/Creeper.java、ai/goal/SwellGoal.java
-//! 改动：炸完身上的效果不留成药水云（debt.md）。
+//! 改动：药水云的效果装在一瓶滞留药水里。
 
 use modapi::{
-    AnimalExt, Attribute, AttributeSupplier, Cmd, EntityClass, EntityFields, EntityKey, EntityRef, EntityTypeBuilder, ExplosionInteraction, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap, Herd, Mob, MobCategory, Operation,
-    Registrar, Sounds, SpawnPlacementType, Used, Watcher, check_monster_spawn_rules, serde_json::Value,
+    AnimalExt, Attribute, AttributeSupplier, Cloud, EntityClass, EntityFields, EntityKey, EntityRef, EntityTypeBuilder, ExplosionInteraction, Flags, Goal, GoalBehaviour, GoalCtx, Heightmap, Herd, Mob, MobCategory, Operation, PotionContents,
+    Registrar, Sounds, SpawnPlacementType, Stack, Used, Watcher, check_monster_spawn_rules, serde_json::Value,
 };
 
 const SOUNDS: Sounds = Sounds { ambient: "", baby_ambient: "", hurt: "minecraft:entity.creeper.hurt", death: "minecraft:entity.creeper.death" };
@@ -141,9 +141,18 @@ fn tick(c: &mut GoalCtx) {
     }
     // explodeCreeper
     if let Some(power) = boom {
-        c.cmd(Cmd::Explode { pos: c.position(), power, interaction: ExplosionInteraction::Mob });
-        c.discard();
+        let cloud = lingering_cloud(c);
+        c.blow_up(power, ExplosionInteraction::Mob, cloud);
     }
+}
+
+/// `spawnLingeringCloud`：身上有效果的，炸完留一团云，没有主人。
+fn lingering_cloud(c: &GoalCtx) -> Option<Cloud> {
+    let effects = &c.mob().effects;
+    let mut bottle = Stack::named("lingering_potion", 1).filter(|_| !effects.is_empty())?;
+    // 云的时长折扣 0.25 就是滞留药水自己的
+    PotionContents { custom_effects: effects.clone(), ..Default::default() }.put(&mut bottle);
+    Some(Cloud { radius: 2.5, radius_per_tick: -2.5 / 300.0, duration: 300, ..Cloud::lingering(c.position(), bottle, 0) })
 }
 
 /// `mobInteract`：打火石（`#creeper_igniters`）点着它。

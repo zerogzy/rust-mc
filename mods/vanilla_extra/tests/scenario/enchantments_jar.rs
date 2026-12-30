@@ -1,14 +1,14 @@
 //! 场景测试：enchantments 和 commands-items 的「enchant 命令」（openspec 变更 vanilla-extra-enchantments）里要读官方 26.3 jar 的。
 //! 找不到 jar 就失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
-use crate::enchantments::{check_book, check_refused, error, game, hold_sword, json, on_sword, tag};
+use crate::enchantments::{check_book, check_refused, error, game, hold_sword, json, on_sword, soul_game, tag};
 use modtest::commandhost::CommandGame;
 use modtest::sim;
 use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use std::path::PathBuf;
 
-fn jar() -> PathBuf {
+pub fn jar() -> PathBuf {
     assets::find_jar(None).expect("这组测试要本机的官方 26.3 jar")
 }
 
@@ -29,6 +29,43 @@ fn official_enchantments_registered() {
     assert_eq!((sharp.max_level, sharp.weight, sharp.anvil_cost), (5, 10, 1));
     assert!(!sharp.compatible(smite) && !smite.compatible(sharp), "锋利和亡灵杀手互斥");
     assert!(sharp.compatible(looting) && looting.compatible(sharp), "锋利和抢夺不互斥");
+}
+
+/// 变更 enchantment-effects 任务 1.3：43 种的效果和条件全部认得、算得了，数值照 jar
+#[test]
+fn official_effects_are_understood() {
+    use sim::enchantment::{Being, Scene, Value};
+    let g = modded();
+    let all = g.commands.enchantments();
+    let missed: Vec<_> = all.iter().filter(|e| !e.works.missed.is_empty()).map(|e| (e.id.clone(), e.works.missed.clone())).collect();
+    assert_eq!(missed, []);
+    let empty = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: true, damage: None, tool: None, active: None };
+    let change = |id: &str, what: Value, s: &Scene, v: f32| all.get(id).unwrap_or_else(|| panic!("没有 {id}")).works.change(what, s, &mut || 0.5, v);
+    assert_eq!(change("minecraft:sharpness", Value::Damage, &empty(5), 7.0), 10.0);
+    assert_eq!(change("minecraft:knockback", Value::Knockback, &empty(2), 0.0), 2.0);
+    assert_eq!(change("minecraft:smite", Value::Damage, &empty(5), 7.0), 7.0, "不知道打的是什么，条件对不上");
+    let hit = |level, damage| Scene { damage: Some(damage), ..empty(level) };
+    let guard = |id: &str, s: &Scene| change(id, Value::DamageProtection, s, 0.0);
+    assert_eq!(guard("minecraft:protection", &hit(4, "minecraft:mob_attack")), 4.0);
+    assert_eq!(guard("minecraft:protection", &hit(4, "minecraft:out_of_world")), 0.0);
+    assert_eq!(guard("minecraft:feather_falling", &hit(4, "minecraft:fall")), 12.0);
+    assert_eq!(guard("minecraft:feather_falling", &hit(4, "minecraft:lava")), 0.0);
+    let frost = &all.get("minecraft:frost_walker").expect("有冰霜行者").works;
+    assert!(frost.immune(&hit(1, "minecraft:hot_floor"), &mut || 0.5) && !frost.immune(&hit(1, "minecraft:lava"), &mut || 0.5));
+    // 灵魂疾行冒粒子：在它管的方块上走着，每 5 刻一次
+    let sand = world::blocks::reg().default_of("andesite").expect("有安山岩");
+    let souls = soul_game(&jar());
+    let soul = &souls.commands.enchantments().get("minecraft:soul_speed").expect("有灵魂疾行").works;
+    let on = |below, ticks, x| {
+        let mut b = Being::some_player();
+        (b.on_ground, b.below, b.motion, b.ticks) = (true, Some(below), glam::DVec3::X * x, ticks);
+        b
+    };
+    let puffs = |b: Being| soul.tick[0].fits(&Scene { this: Some(b), ..empty(1) }, &mut || 0.5);
+    assert!(puffs(on(sand, 10, 0.1)) && !puffs(on(sand, 11, 0.1)) && !puffs(on(sand, 10, 0.0)));
+    assert!(!puffs(on(world::STONE, 10, 0.1)));
+    assert!(all.get("minecraft:binding_curse").is_some_and(|e| e.works.prevent_armor_change));
+    assert!(all.get("minecraft:vanishing_curse").is_some_and(|e| e.works.prevent_equipment_drop));
 }
 
 /// 能力 enchantments / 登记原版的附魔 / 没装模组
@@ -124,6 +161,33 @@ fn a_broken_tag_does_not_hurt_its_neighbours() {
     for t in ["b", "d", "e", "loop", "w"] {
         assert_eq!(tagged(t), Vec::<String>::new(), "{t}");
     }
+}
+
+/// 能力 enchantments / 登记原版的附魔 / 写了没有的附魔：写得不对的标签文件留下空标签（`TagLoader.load`），不算没有
+#[test]
+fn a_malformed_tag_is_empty_not_missing() {
+    let mut g = modded();
+    let write = |name: &str, text: &str| g.write(&format!("data/t/tags/enchantment/{name}.json"), text);
+    write("bad_id", r#"{"values":["Bad Id"]}"#);
+    write("not_json", r#"{"values":["#);
+    write("uses_bad_id", r##"{"values":["#t:bad_id","minecraft:smite"]}"##);
+    write("uses_not_json", r##"{"values":["#t:not_json","minecraft:smite"]}"##);
+    g.reload();
+    let tagged = |t: &str| g.commands.enchantments().tagged(&format!("t:{t}")).map(|e| e.id.clone()).collect::<Vec<_>>();
+    assert_eq!(tagged("uses_bad_id"), ["minecraft:smite"]);
+    assert_eq!(tagged("uses_not_json"), Vec::<String>::new(), "连 JSON 都不是的才算没有");
+}
+
+/// 能力 enchantments / 登记原版的附魔 / 写了没有的附魔：同一个引用写十万遍，照样马上算完（每一遍都连的话要几分钟）
+#[test]
+fn a_reference_repeated_many_times() {
+    let mut g = modded();
+    let many = |r: &str| format!(r#"{{"values":[{}]}}"#, vec![format!("\"#t:{r}\""); 100_000].join(","));
+    g.write("data/t/tags/enchantment/x.json", r#"{"values":["minecraft:smite"]}"#);
+    g.write("data/t/tags/enchantment/y.json", &many("x"));
+    g.write("data/t/tags/enchantment/z.json", &many("y"));
+    g.reload();
+    assert_eq!(g.commands.enchantments().tagged("t:z").map(|e| e.id.clone()).collect::<Vec<_>>(), ["minecraft:smite"]);
 }
 
 /// 能力 enchantments / 登记原版的附魔 / 重读数据包不换附魔：没装模组时原版的附魔用到才读，那时标签坏着的，标签好了就好了

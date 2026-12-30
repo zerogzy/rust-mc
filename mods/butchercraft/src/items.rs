@@ -57,8 +57,7 @@ impl ItemBehaviour for Soap {
             f.cmd(Cmd::RemoveEffect(e));
         }
         if !f.creative() {
-            let left = f.stack().and_then(|s| s.wear(1));
-            f.set_stack(left);
+            f.hurt_and_break(1);
         }
         f.stack()
     }
@@ -158,6 +157,10 @@ pub fn register(r: &mut Registrar, blocks: &[(&'static str, BlockKey)], fx: Fx) 
         }
         if let Some(d) = it.wear {
             p = p.durability(d);
+        }
+        // `KnifeItem`：SwordItem，自己给的 Tool 每个方块 1 点
+        if matches!(it.name.as_str(), "butcher_knife" | "skinning_knife" | "bone_saw" | "gut_knife") {
+            p = p.damage_per_block(1).damage_per_attack(1);
         }
         if let Some(l) = &it.left {
             p = p.craft_remainder(l);

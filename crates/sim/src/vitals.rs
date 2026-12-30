@@ -4,6 +4,8 @@
 
 use crate::attribute::{self, Attribute, Attrs};
 use crate::collide::{Aabb, Blocks, Ctx, no_collision};
+use crate::enchantment::Being;
+use crate::enchantment_helper::{self, Source, Worn};
 use crate::level::View;
 use crate::player::{GameMode, Player, WIDTH};
 use glam::{DVec3, IVec3};
@@ -73,6 +75,14 @@ pub enum Cause {
 }
 
 impl Cause {
+    /// 砸在头盔上（damage_type 标签 damages_helmet）。
+    pub fn damages_helmet(self) -> bool {
+        match self {
+            Cause::Typed(t) => t.ty.is("damages_helmet"),
+            _ => self == Cause::Anvil,
+        }
+    }
+
     /// 护甲减不了（damage_type 标签 bypasses_armor）。
     pub fn bypasses_armor(self) -> bool {
         if let Cause::Typed(t) = self {
@@ -84,9 +94,7 @@ impl Cause {
     /// damage_type 标签 is_projectile。
     pub fn is_projectile(self) -> bool {
         if let Cause::Typed(t) = self {
-            // 官方 jar 的 tags/damage_type/is_projectile.json
-            let own = ["arrow", "trident", "mob_projectile", "unattributed_fireball", "fireball", "wither_skull", "thrown", "wind_charge"];
-            return t.ty.id.strip_prefix("minecraft:").is_some_and(|n| own.contains(&n));
+            return t.ty.is("is_projectile");
         }
         matches!(self, Cause::Arrow(_) | Cause::PlayerArrow)
     }
@@ -449,6 +457,8 @@ pub struct Vitals {
     pub bubbles: bool,
     pub rng: u64,
     pub guard: Guard,
+    /// 装备上起作用的附魔（和 `guard` 一样每刻放进来）。
+    pub worn: Worn,
     /// 手里的东西打一下多疼、每秒能打几下（空手 1、4；和 `guard` 一样每刻按物品栏算好放进来）。
     pub weapon: (f32, f32),
     /// 改过的属性。
@@ -482,18 +492,24 @@ impl Default for Vitals {
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
+            worn: Worn::default(),
             weapon: (1.0, 4.0),
             attrs: Attrs::default(),
         }
     }
 }
 
+/// [`Vitals::rng`] 走一步，0 到 1（不含）。
+fn roll(x: &mut u64) -> f32 {
+    *x ^= *x << 13;
+    *x ^= *x >> 7;
+    *x ^= *x << 17;
+    (*x >> 40) as f32 / (1u64 << 24) as f32
+}
+
 impl Vitals {
     pub fn rand(&mut self) -> f32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 7;
-        self.rng ^= self.rng << 17;
-        (self.rng >> 40) as f32 / (1u64 << 24) as f32
+        roll(&mut self.rng)
     }
 
     /// 效果的等级（0 起）；没有就是 None。
@@ -641,6 +657,15 @@ impl Player {
         if !on {
             return false;
         }
+        // EnchantmentHelper.isImmuneToDamage：冰霜行者不怕踩着烫
+        if !self.vitals.worn.list.is_empty() {
+            let this = Being::player(self);
+            let v = &mut self.vitals;
+            let rng = &mut v.rng;
+            if enchantment_helper::immune(&v.worn.list, this, &Source::of(cause), &mut || roll(rng)) {
+                return false;
+            }
+        }
         // Player.hurtServer：随难度变的伤害（生物打的、爆炸）；和平难度是 0，不算受伤
         let damage = if cause.scales() { rules.difficulty.scale(damage) } else { damage };
         if damage == 0.0 {
@@ -655,6 +680,15 @@ impl Player {
         if !bypass && self.ask_ext(false, |e| e.dodging()) {
             return false;
         }
+        // LivingEntity.hurtServer：砸在头上的先磨头盔，伤害剩四分之三
+        let damage = if cause.damages_helmet() && self.vitals.worn.armor()[3].is_some() {
+            self.hurt_armor(cause, damage, 3..4);
+            damage * 0.75
+        } else {
+            damage
+        };
+        // 难度、头盔都乘过以后再收（最大的有限数乘 1.5 又是无穷大）
+        let damage = crate::hooks::damage::sane(damage);
         let original = damage;
         let Some((damage, ticks)) = self.incoming(view, cause, damage) else { return false };
         let v = &mut self.vitals;
@@ -675,13 +709,22 @@ impl Player {
         v.last_hurt = damage;
         // actuallyHurt：先减护甲（标了 bypasses_armor 的不减，和上面躲闪那张表是同一个标签）
         if !bypass {
-            left = v.guard_now().absorb(left);
+            // 先掉耐久再减：这一下打坏的那件不算
+            self.hurt_armor(cause, left, 0..4);
+            left = self.vitals.guard_now().absorb(left);
         }
+        let v = &mut self.vitals;
         // 抗性提升（getDamageAfterMagicAbsorb）：每级减 20%，虚空不减
         if let Some(a) = v.amp(Effect::Resistance)
             && !cause.bypasses_resistance()
         {
             left *= (1.0 - 0.2 * (a as f32 + 1.0)).max(0.0);
+        }
+        if !self.vitals.worn.list.is_empty() {
+            let this = Being::player(self);
+            let v = &mut self.vitals;
+            let rng = &mut v.rng;
+            left = enchantment_helper::after_protection(&v.worn.list, this, &Source::of(cause), &mut || roll(rng), left);
         }
         left = self.damage_pre(view, cause, original, left);
         let v = &mut self.vitals;
@@ -706,6 +749,37 @@ impl Player {
             self.sound(s, 1.0, 1.0, 0.2);
         }
         true
+    }
+
+    fn hurt_armor(&mut self, cause: Cause, damage: f32, slots: std::ops::Range<usize>) {
+        let v = &mut self.vitals;
+        let rng = &mut v.rng;
+        let broken = v.worn.hurt_armor(cause, damage, slots, &mut || roll(rng));
+        if broken > 0 {
+            v.guard = crate::armor::guard(v.worn.armor());
+        }
+        for _ in 0..broken {
+            self.sound("entity.item.break", 1.0, 1.0, 0.0);
+        }
+    }
+
+    /// 手里、身上的东西掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；创造模式的不掉。用坏了是 None。
+    pub fn wear(&mut self, s: crate::item::Stack, n: u16) -> crate::item::Slot {
+        if self.mode == GameMode::Creative {
+            return Some(s);
+        }
+        let rng = &mut self.vitals.rng;
+        self.vitals.worn.wear(s, n, &mut || roll(rng))
+    }
+
+    /// 死了的身体被拿走：身上的效果交出去，只交一次；活着、没有效果是 None。
+    pub fn leave_body(&mut self, id: u32) -> Option<(crate::effect::Removed, Vec<(Effect, u8)>)> {
+        if self.alive() || self.vitals.effects.is_empty() {
+            return None;
+        }
+        let who = crate::effect::Removed { id, pos: self.pos, bbox: self.bbox(), player: true };
+        self.vitals.flags.clear();
+        Some((who, std::mem::take(&mut self.vitals.effects).into_iter().map(|e| (e.0, e.2)).collect()))
     }
 
     pub(crate) fn die(&mut self, cause: Cause) {
@@ -870,6 +944,14 @@ impl Player {
     pub fn flare(&mut self, view: &dyn View, damage: f32) {
         self.ignite(15);
         self.hurt_in(view, Cause::Flarestack, damage);
+    }
+
+    /// `Entity.extinguishFire`：烧着的出一声。
+    pub fn extinguish_fire(&mut self) {
+        if self.vitals.fire > 0 {
+            self.sound("entity.generic.extinguish_fire", 0.7, 1.6, 0.4);
+            self.vitals.fire = 0;
+        }
     }
 
     /// 点着：烧得更久才改。

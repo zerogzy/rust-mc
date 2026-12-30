@@ -1,14 +1,19 @@
 // 照抄原版 26.3 net/minecraft/world/entity/projectile/arrow/AbstractArrow.java（tick、stepMoveAndHit、onHitEntity、onHitBlock、
 // tickDespawn、startFalling、setBaseDamageFromMob、tryPickup），net/minecraft/world/entity/projectile/Projectile.java 的
 // getMovementToShoot、checkLeftOwner、lerpRotation，ProjectileUtil.computeMargin
-// 改动：没有穿透、附魔、无重力；打在玩家身上当成一定打得伤，创造模式的才弹开
+// 改动：没有穿透、无重力；打在玩家身上当成一定打得伤，创造模式的才弹开
 
 //! 射出去的箭（openspec 变更 vanilla-extra-mobs，design.md D8）。[`Shot`] 带上 [`Arrow`] 就是箭，飞的那一步两端都算。
 
-use super::{Kind, Land, Mob, Mobs, Shot, is_player, nearest};
+use super::{Kind, types, Land, Mob, Mobs, Shot, is_player, nearest};
 use crate::collide::{self, Aabb, Blocks, Ctx};
-use crate::level::View;
+use crate::level::{Kind as LevelKind, View, kind};
+use crate::enchantment::{Being, Target, Value};
+use crate::enchantment_helper::{self, After, Held, Owner, Source};
+use crate::damage_type::By;
+use crate::item::Slot;
 use crate::vitals::Cause;
+use super::monster::EquipmentSlot;
 use crate::effect::MobEffectInstance;
 use glam::{DVec3, IVec3};
 use world::BlockId;
@@ -45,9 +50,13 @@ pub struct Arrow {
     pub pickup: Pickup,
     /// 射中了加的效果（`Arrow.addEffect`）。
     pub effect: Option<MobEffectInstance>,
+    /// 射它的弓那时的样子（`firedFromWeapon`）：力量、冲击看它，之后手里换了什么不管。
+    pub weapon: Slot,
+    /// 还着火几刻。
+    pub fire: i16,
     shake: u8,
     /// 谁射的（生物或者玩家的编号，0 = 没有）。
-    owner: u32,
+    pub owner: u32,
     left_owner: bool,
     /// 扎着的是什么方块（`lastState`）。
     state: BlockId,
@@ -57,7 +66,28 @@ pub struct Arrow {
 impl Arrow {
     fn new(vel: DVec3, base_damage: f64, owner: u32) -> Self {
         let (y, x) = rotation(vel);
-        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, effect: None, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
+        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, effect: None, weapon: None, fire: 0, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
+    }
+}
+
+/// 射中玩家的那支箭，结算时要看的。
+#[derive(Clone, Copy, Debug)]
+pub struct Dart {
+    pub weapon: Slot,
+    /// 谁射的。
+    pub owner: u32,
+    pub vel: DVec3,
+    pub on_fire: bool,
+}
+
+impl Dart {
+    /// 射中时把人点着几刻（`igniteForSeconds(5)`）。
+    pub const BURN: i32 = 100;
+
+    /// `AbstractArrow.doKnockback`：冲击加的速度，`left` 是击退抗性剩下的。
+    pub fn push(vel: DVec3, power: f64, left: f64) -> DVec3 {
+        let d = vel.with_y(0.0).normalize_or_zero() * power * 0.6 * left.max(0.0);
+        if power > 0.0 && d != DVec3::ZERO { d.with_y(0.1) } else { DVec3::ZERO }
     }
 }
 
@@ -72,7 +102,7 @@ fn lerp_rotation(old: f32, to: f32) -> (f32, f32) {
 }
 
 /// 这一点在水里（`isInWater`；箭的盒子只有半格，当成一个点）。
-fn in_water(w: &impl Blocks, p: DVec3) -> bool {
+pub(crate) fn in_water(w: &impl Blocks, p: DVec3) -> bool {
     let c = p.floor().as_ivec3();
     let get = |q: IVec3| w.block(q.x, q.y, q.z);
     let id = get(c);
@@ -151,7 +181,22 @@ impl Mobs {
         self.launch(from, vel, item, by.kind, false);
         let s = self.shots.last_mut().unwrap();
         s.arrow = Some(Arrow::new(vel, base, by.id));
-        s.id
+        let id = s.id;
+        self.fired_from(id, by.item_by_slot(EquipmentSlot::MainHand));
+        id
+    }
+
+    /// 这支箭是拿 `weapon` 射的（`AbstractArrow` 的构造函数、`EnchantmentHelper.onProjectileSpawned`）。
+    pub fn fired_from(&mut self, id: u32, weapon: Slot) {
+        let held = self.bow(weapon);
+        let fire = enchantment_helper::projectile_spawned(&held, &mut || self.f());
+        if let Some(a) = self.shots.iter_mut().rev().find(|s| s.id == id).and_then(|s| s.arrow.as_mut()) {
+            (a.weapon, a.fire) = (weapon, fire.min(i16::MAX as i32) as i16);
+        }
+    }
+
+    fn bow(&self, weapon: Slot) -> Vec<Held> {
+        weapon.map_or_else(Vec::new, |s| enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand))
     }
 
     /// 玩家射一支（`shootFromRotation`）：朝着看的方向，加上人自己的速度；基础伤害是箭的 2。返回箭的编号。
@@ -197,6 +242,9 @@ impl Mobs {
     pub(super) fn tick_arrow(&mut self, w: &Land<impl View>, s: &mut Shot) -> bool {
         let Some(mut a) = s.arrow else { return true };
         a.shake = a.shake.saturating_sub(1);
+        if a.fire > 0 {
+            a.fire = if in_water(w, s.pos) || self.rained(w, s.pos, 0.5) { 0 } else { a.fire - 1 };
+        }
         if a.in_ground {
             s.old = s.pos;
             let c = s.pos.floor().as_ivec3();
@@ -215,24 +263,61 @@ impl Mobs {
             return a.life >= LIFE;
         }
         let vel = s.impact(w);
+        let flying = a;
         let hit_wall = s.fly_arrow(&mut a, w, &self.border);
         if !a.left_owner {
             let owner = if is_player(a.owner) { self.player(a.owner).map(|p| p.bbox) } else { self.get(a.owner).filter(|m| m.alive()).map(Mob::bbox) };
             let owner = owner.map(|b| b.inflate(DVec3::ONE));
             a.left_owner = owner.is_none_or(|b| !b.intersects_segment(s.old, s.pos));
         }
-        if let Some((at, struck)) = self.arrow_target(s, &a) {
-            let mut damage = (vel.length() * a.base_damage).max(0.0).ceil();
+        let target = self.arrow_target(s, &a);
+        if a.fire > 0 {
+            // 一刻飞得过好几格：先看碰着东西以前路上有没有水，再算打中（`applyEffectsFromBlocks` 在 `hitTargetsOrDeflectSelf` 前面）
+            let to = target.as_ref().map_or(s.pos, |t| t.0);
+            let n = (to.distance(s.old) / 0.25).ceil().max(1.0) as i32;
+            if (0..=n).any(|k| in_water(w, s.old.lerp(to, k as f64 / n as f64))) {
+                a.fire = 0;
+            }
+        }
+        if let Some((at, struck)) = target {
+            // 先碰着的是它，后面那堵墙这一刻还没碰到：暴击、扎着的方块都不算数
+            (a.in_ground, a.crit, a.shake, a.state) = (false, flying.crit, flying.shake, flying.state);
+            let shot_by_player = is_player(a.owner);
+            let cause = if shot_by_player { Cause::PlayerArrow } else { Cause::Arrow(s.kind) };
+            let held = self.bow(a.weapon);
+            let this = match struck {
+                Struck::Mob(j) => Being::mob(&self.list[j]),
+                Struck::Player(_) => Being::some_player(),
+            };
+            let src = Source::shot(cause, if shot_by_player { Some(Being::some_player()) } else { self.get(a.owner).map(Being::mob) });
+            let base = if held.is_empty() { a.base_damage } else { enchantment_helper::change(&held, Value::Damage, this, &src, &mut || self.f(), a.base_damage as f32) as f64 };
+            let mut damage = (vel.length() * base).max(0.0).ceil();
             if a.crit {
                 damage += self.n(damage as u32 / 2 + 2) as f64;
             }
-            let shot_by_player = is_player(a.owner);
-            let cause = if shot_by_player { Cause::PlayerArrow } else { Cause::Arrow(s.kind) };
+            let dart = Dart { weapon: a.weapon, owner: a.owner, vel, on_fire: a.fire > 0 };
             let hurt = match struck {
                 Struck::Mob(j) => {
                     let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
                     let from = self.list[j].pos - vel;
+                    let (burning, worn) = (self.list[j].fire, self.worn(&self.list[j]));
+                    if dart.on_fire {
+                        self.list[j].ignite(Dart::BURN as i16);
+                    }
                     let hurt = self.hurt_from(w.0, j, damage as f32, cause, by, Some(from), 0.4);
+                    if !hurt {
+                        // 末影人这种：不弹开，火也留着，箭下一刻从碰着的地方接着飞
+                        if types::get(self.list[j].kind).is_some_and(|t| t.builder.class.shrugs_off_arrows) {
+                            // 水里的 0.6 已经在 `vel` 里了
+                            let drag = if in_water(w, s.old) { 1.0 } else { 0.99 };
+                            (s.pos, s.vel) = (at, vel * drag - DVec3::Y * GRAVITY);
+                            s.arrow = Some(a);
+                            return false;
+                        }
+                        self.list[j].fire = burning;
+                    } else if !held.is_empty() || !worn.is_empty() {
+                        self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
+                    }
                     if let Some(e) = a.effect.filter(|_| hurt) {
                         self.give_effect(w.0, self.list[j].id, e);
                     }
@@ -244,9 +329,10 @@ impl Mobs {
                     let hurt = p.is_some_and(|p| if shot_by_player { p.prey && self.world.pvp } else { self.can_hit(&p) });
                     if let Some(p) = p.filter(|_| hurt) {
                         if shot_by_player {
-                            self.out.duel.push((damage as f32, p.pos - vel, who, a.owner));
+                            self.out.duel.push((damage as f32, p.pos - vel, who, dart));
                         } else {
                             self.out.shot_effects.extend(a.effect.map(|e| (self.out.shot.len(), e)));
+                            self.out.shot_by.push((self.out.shot.len(), dart));
                             self.out.shot.push((cause, damage as f32, p.pos - vel, who));
                             self.quarrel(who, a.owner);
                         }
@@ -259,7 +345,6 @@ impl Mobs {
                 return true;
             }
             // 打不伤的弹开（`ProjectileDeflection.REVERSE`，再乘 0.2）
-            a.in_ground = false;
             (s.pos, s.vel) = (at, vel * -0.1);
             if s.vel.length_squared() < 1.0e-7 {
                 if a.pickup == Pickup::Allowed
@@ -272,9 +357,45 @@ impl Mobs {
             s.vel = s.vel * 0.99 - DVec3::Y * GRAVITY;
         } else if hit_wall {
             self.arrow_sound(s.pos);
+            // TntBlock、CampfireBlock、AbstractCandleBlock 的 onProjectileHit：带着火的点着它们；生物射的 TNT 和营火要看 mob_griefing
+            if a.fire > 0 {
+                // 射它的已经不在了也行（`Projectile.mayInteract`）
+                let may = is_player(a.owner) || self.world.griefing || self.get(a.owner).is_none();
+                let c = (s.pos + DVec3::from_array(vel.to_array().map(|x| if x == 0.0 { 0.0 } else { x.signum() })) * 0.055).floor().as_ivec3();
+                self.out.edits.push(Box::new(move |e| {
+                    let id = e.get(c);
+                    if id != world::AIR && (may || matches!(kind(id), LevelKind::Candle | LevelKind::CandleCake)) {
+                        e.ignite(c);
+                    }
+                }));
+            }
         }
         s.arrow = Some(a);
         s.pos.y < w.height().void()
+    }
+
+    /// 箭打伤了第 `j` 只以后：冲击再推一下，再算打中以后的（荆棘落在射箭的身上）。
+    fn after_arrow(&mut self, v: &impl View, j: usize, dart: &Dart, (worn, held): (&[Held], &[Held]), this: Being, src: &Source) {
+        let power = enchantment_helper::change(held, Value::Knockback, this, src, &mut || self.f(), 0.0);
+        let m = &mut self.list[j];
+        let push = Dart::push(dart.vel, power as f64, m.knockback_left());
+        if push.is_finite() {
+            m.vel += push;
+        }
+        let (id, theirs) = (m.id, Owner { by: By::Mob(m.kind), id: m.id, pos: m.pos });
+        let by = if is_player(dart.owner) { By::Player } else { self.get(dart.owner).map_or(By::Mob(Kind::Cow), |m| By::Mob(m.kind)) };
+        let mine = Owner { by, id: dart.owner, pos: self.get(dart.owner).map_or(theirs.pos - dart.vel, |m| m.pos) };
+        for f in enchantment_helper::post_attack(worn, held, this, src, &mut || self.f()) {
+            let owner = if f.owner == Target::Victim { theirs } else { mine };
+            match f.after {
+                // 附在弓上的：箭只带着它的样子
+                After::Wear(..) if f.owner != Target::Victim => {}
+                After::Wear(..) => self.suffer(v, id, &f.after, &owner),
+                _ if f.who == Target::Victim => self.suffer(v, id, &f.after, &owner),
+                after if is_player(dart.owner) => self.out.back.push((dart.owner, after, owner)),
+                _ => self.suffer(v, dart.owner, &f.after, &owner),
+            }
+        }
     }
 
     fn arrow_sound(&mut self, at: DVec3) {
@@ -286,7 +407,10 @@ impl Mobs {
     fn arrow_target(&self, s: &Shot, a: &Arrow) -> Option<(DVec3, Struck)> {
         // computeMargin
         let margin = DVec3::splat(((s.age as f64 - 2.0) / 20.0).clamp(0.0, 0.3));
-        let hits = |b: Aabb| b.inflate(margin).ray(s.old, s.pos);
+        // 先看身子，擦边的才看放宽的；从里面往外飞的不算碰着（`AABB.clip` 只认往里进的那一面，`getManyEntityHitResult` 的 `includeFromEntity` 是 false）；
+        // 留一点余量，正好停在面上的不因为舍入又碰一次
+        let enters = |b: Aabb| b.ray(s.old, s.pos).filter(|k| *k > 1.0e-9);
+        let hits = |b: Aabb| enters(b).or_else(|| enters(b.inflate(margin)));
         let mut best: Option<(f64, Struck)> = None;
         let mut take = |k: f64, what: Struck| {
             if best.as_ref().is_none_or(|b| k < b.0) {

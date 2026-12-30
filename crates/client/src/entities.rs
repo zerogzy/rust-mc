@@ -10,7 +10,7 @@
 
 use glam::{DVec3, IVec3, Vec3};
 use sim::collide::Aabb;
-use world::BlockId;
+use world::{BlockId, Identifier};
 
 use crate::blockitem::{self, Verts};
 use crate::game::drops::{ItemEntity, Rng, move_box};
@@ -353,6 +353,20 @@ impl World {
     pub fn put_particles(&mut self, c: &sim::particle::ParticleCmd, eye: DVec3) {
         let name = c.particle.as_str().strip_prefix("minecraft:").unwrap_or("");
         let block = matches!(name, "block" | "block_crumble" | "dust_pillar");
+        // BreakingItemParticle.SlimeProvider、CobwebProvider：碎屑，不要给的速度，留着自带的
+        if let Some(item) = match name {
+            "item_slime" => Some("slime_ball"),
+            "item_cobweb" => Some("cobweb"),
+            _ => None,
+        } {
+            let id = world::id_of(item).expect("原版的物品");
+            for (pos, _) in self.fx.scatter(c, 4096) {
+                if eye.distance_squared(pos) <= crate::particles::FAR * crate::particles::FAR {
+                    self.item_shard(pos, id, |v| v);
+                }
+            }
+            return;
+        }
         let Some(id) = c.thing.filter(|_| block || name == "item") else { return self.fx.put(c, eye) };
         if block && id == world::AIR {
             return;
@@ -435,6 +449,18 @@ impl World {
             let mut side = || r.d() * 2.0 - 1.0;
             let off = DVec3::new(side(), side(), side()) * spread;
             self.fx.add(id, None, pos + off - v * 10.0, v, eye);
+        }
+    }
+
+    /// 一格里随便哪冒 `count` 团白烟，慢慢散开（`LevelEventHandler` 3018）。
+    pub fn poof_in(&mut self, corner: DVec3, count: u32, eye: DVec3) {
+        let id = crate::particles::vanilla_id("poof");
+        for _ in 0..count {
+            let r = &mut self.rng;
+            let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
+            let v = DVec3::new(gauss(), gauss(), gauss()) * 0.02;
+            let at = corner + DVec3::new(r.d(), r.d(), r.d());
+            self.fx.add(id, None, at, v, eye);
         }
     }
 
@@ -663,15 +689,75 @@ impl World {
 
     /// ItemParticleOption：东西的碎渣，照给的速度。
     pub fn item_crack(&mut self, pos: DVec3, v: DVec3, id: BlockId) {
+        // BreakingItemParticle(…, xa, ya, za)：Particle 自带的随机速度 × 0.1 再加上给的
+        self.item_shard(pos, id, |own| own * 0.1 + v);
+    }
+
+    /// 物品贴图的一小块；`vel` 从自带的随机速度算出它的速度。
+    fn item_shard(&mut self, pos: DVec3, id: BlockId, vel: impl Fn(DVec3) -> DVec3) {
         let Some((layer, color)) = visuals().item(id).and_then(|l| blockitem::quads(l).next()).map(|q| (q.layer, q.tint_rgb())) else { return };
         if !self.lets() {
             return;
         }
-        // BreakingItemParticle(…, xa, ya, za)：Particle 自带的随机速度 × 0.1 再加上给的
         let mut q = self.terrain_particle(pos, 0.0, 0.0, 0.0, world::STONE);
-        (q.kind, q.layer, q.color, q.delta) = (Kind::Crumb, layer, color, q.delta * 0.1 + v);
+        (q.kind, q.layer, q.color, q.delta) = (Kind::Crumb, layer, color, vel(q.delta));
         q.size *= 0.5;
         self.pending.push(q);
+    }
+
+    /// 药水云这一刻冒的（`AreaEffectCloud.clientTick`）。
+    pub fn cloud(&mut self, c: &sim::cloud::Cloud, eye: DVec3) {
+        let r = &mut self.rng;
+        let waiting = c.waiting();
+        if waiting && r.d() < 0.5 {
+            return;
+        }
+        let (count, radius) = if waiting { (2, 0.2) } else { ((std::f32::consts::PI * c.radius * c.radius).ceil() as u32, c.radius) };
+        let id = Identifier::parse("minecraft:entity_effect").expect("原版的名字");
+        let color = c.color();
+        for _ in 0..count {
+            let r = &mut self.rng;
+            let (angle, d) = (r.d() * std::f64::consts::TAU, r.d().sqrt() * radius as f64);
+            // 等着的时候一半是白的
+            let color = if waiting && r.d() < 0.5 { 0xFF_FFFF } else { color };
+            self.fx.add_always(id, Some(color), c.pos + DVec3::new(angle.cos() * d, 0.0, angle.sin() * d), DVec3::ZERO, eye);
+        }
+    }
+
+    /// 扔出去的东西在水里，每刻拖 4 个气泡（`ThrowableProjectile.applyInertia`）。
+    pub fn thrown_bubbles(&mut self, t: &sim::thrown::Thrown, eye: DVec3) {
+        let id = Identifier::parse("minecraft:bubble").expect("原版的名字");
+        for _ in 0..4 {
+            self.fx.add(id, None, t.pos - t.vel * 0.25, t.vel, eye);
+        }
+    }
+
+    /// 药水瓶碎了（`LevelEventHandler.potionSplashParticles`）：8 块瓶子渣，100 个 `color` 颜色的药水粒子。`pos` 是那一格底面的中心。
+    pub fn potion_splash(&mut self, pos: DVec3, color: u32, instant: bool, eye: DVec3) {
+        // 没装原版扩展模组时没有喷溅药水，用玻璃瓶的贴图
+        if let Some(bottle) = world::id_of("splash_potion").or_else(|| world::id_of("glass_bottle")) {
+            for _ in 0..8 {
+                let r = &mut self.rng;
+                let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
+                let (x, z) = (gauss() * 0.15, gauss() * 0.15);
+                let v = DVec3::new(x, self.rng.d() * 0.2, z);
+                let n = self.pending.len();
+                self.item_crack(pos, v, bottle);
+                // 碎渣不染色
+                if let Some(q) = self.pending.get_mut(n) {
+                    q.color = [1.0; 3];
+                }
+            }
+        }
+        let id = Identifier::parse(if instant { "minecraft:instant_effect" } else { "minecraft:effect" }).expect("原版的名字");
+        for _ in 0..100 {
+            let r = &mut self.rng;
+            let (dist, angle) = (r.d() * 4.0, r.d() * std::f64::consts::TAU);
+            let v = DVec3::new(angle.cos() * dist, 0.01 + r.d() * 0.5, angle.sin() * dist);
+            let bright = 0.75 + r.f() * 0.25;
+            let c = [16, 8, 0].iter().fold(0, |c, s| c << 8 | ((color >> s & 0xFF) as f32 * bright).round() as u32);
+            self.fx.add_spell(id, c, dist as f32, pos + DVec3::new(v.x * 0.1, 0.3, v.z * 0.1), v, eye);
+        }
     }
 
     /// 东西摔碎了（蛋、土块）：往四周蹦渣。

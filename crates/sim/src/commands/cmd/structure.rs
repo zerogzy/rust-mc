@@ -9,8 +9,9 @@ use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{err, full_id};
 use crate::mob::flag;
-use ::world::generator::{ChunkGenerator, Placed};
+use ::world::generator::{BlockData, ChunkGenerator, Placed};
 use glam::{DVec3, IVec3};
+use std::collections::HashSet;
 
 /// `LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS`
 const SEARCH_RADIUS: i32 = 100;
@@ -82,11 +83,23 @@ pub(super) fn check_loaded(c: &Ctx, min: IVec3, max: IVec3) -> Res<()> {
     Ok(())
 }
 
-/// 写进世界：方块照先后放（不看邻居、不通知邻居，和世界生成时一样），引擎有的生物放下去、不会自己消失。
-fn put(c: &mut Ctx, placed: &Placed) {
+/// 写进世界：方块照先后放（不看邻居、不通知邻居，和世界生成时一样），再载入方块实体的数据，
+/// 引擎有的生物放下去、不会自己消失。`roll_loot`：容器的战利品种子取世界的随机数，不用 `placed` 里的。
+fn put(c: &mut Ctx, placed: &Placed, roll_loot: bool) {
+    let with_data: HashSet<[i32; 3]> = placed.entities.iter().map(|d| d.pos).collect();
     c.host.edit(&mut |e| {
         for &(p, id) in &placed.blocks {
-            e.put(IVec3::from_array(p), id);
+            let at = IVec3::from_array(p);
+            // 要载入数据的格子不留原来的方块实体（`placeInWorld` 先放一个屏障）
+            if with_data.contains(&p) && e.lv.entities.contains_key(&at) {
+                super::clone::blank(e, at, id);
+            }
+            e.put(at, id);
+        }
+        for d in &placed.entities {
+            let mut roll = || e.lv.random() as i64;
+            let loot_seed = d.loot_seed.map(|s| if roll_loot { roll() << 32 | roll() } else { s });
+            crate::commands::load_structure_data(e, &BlockData { loot_seed, ..d.clone() });
         }
     });
     for m in &placed.mobs {
@@ -115,7 +128,7 @@ fn place_structure(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let Some(placed) = generator(c).and_then(|g| g.place_structure(&id, pos.to_array())) else { return Err(err("commands.place.structure.failed", &[])) };
     check_loaded(c, IVec3::from_array(placed.min), IVec3::from_array(placed.max))?;
-    put(c, &placed);
+    put(c, &placed, true);
     let [x, y, z] = xyz(pos);
     c.success(s, "commands.place.structure.success", &[&id, &x, &y, &z]);
     Ok(1)
@@ -133,7 +146,7 @@ fn place_jigsaw(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(placed) = generator(c).and_then(|g| g.place_jigsaw(&pool, &target, depth, pos.to_array())) else {
         return Err(err("commands.place.jigsaw.failed", &[]));
     };
-    put(c, &placed);
+    put(c, &placed, true);
     let [x, y, z] = xyz(pos);
     c.success(s, "commands.place.jigsaw.success", &[&x, &y, &z]);
     Ok(1)
@@ -166,7 +179,7 @@ fn place_template(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(placed) = generator(c).and_then(|g| g.place_template(&id, pos.to_array(), mirror, rotation, integrity, seed)) else {
         return Err(err("commands.place.template.failed", &[]));
     };
-    put(c, &placed);
+    put(c, &placed, false);
     let [x, y, z] = xyz(pos);
     c.success(s, "commands.place.template.success", &[&id, &x, &y, &z]);
     Ok(1)

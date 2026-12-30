@@ -4,25 +4,16 @@
 use crate::inventory::Inventory;
 use crate::wear::fits_armor;
 use sim::armor::armor;
+use sim::attribute::Attribute;
+use sim::enchantment::Enchantments;
+use sim::enchantment_helper::attributes;
 use sim::item::{Slot, Stack};
+use std::sync::Arc;
+use world::Identifier;
 
-/// 身上护甲加起来（只算盔甲格里的：护甲的属性修饰符只对自己那个盔甲格生效）。
-/// 原版属性的上下限：护甲 0..30、韧性 0..20、击退抗性 0..1。
+/// 身上护甲加起来，见 [`sim::armor::guard`]。
 pub fn guard(inv: &Inventory) -> sim::vitals::Guard {
-    let mut g = sim::vitals::Guard::default();
-    for (k, s) in inv.armor.iter().enumerate() {
-        let Some(id) = s.map(|s| s.id) else { continue };
-        if let Some(a) = armor(id).filter(|a| a.slot == k) {
-            g.armor += a.defense;
-            g.toughness += a.toughness;
-            g.knockback += a.knockback_resistance;
-        }
-    }
-    g.armor = g.armor.clamp(0.0, 30.0);
-    g.toughness = g.toughness.clamp(0.0, 20.0);
-    g.knockback = g.knockback.clamp(0.0, 1.0);
-    g.lower = inv.armor[..2].iter().filter(|s| s.is_some()).count() as u8;
-    g
+    sim::armor::guard(&inv.armor)
 }
 
 /// 盔甲格上一刻穿着什么、进世界几刻了。
@@ -32,16 +23,32 @@ pub struct Gear {
     /// 副手上一刻拿着什么。
     last_off: Slot,
     ticks: u32,
+    /// 附魔加在身上的属性修饰符。
+    added: Vec<(Attribute, Identifier)>,
+    /// 踩着方块的附魔。
+    pub(crate) ground: sim::enchantment_ground::Ground,
 }
 
 /// 盔甲格换了东西：(哪一格, 原来的, 现在的, 进世界第几刻)。
 pub type Change = (usize, Slot, Slot, u32);
 
 impl Gear {
+    /// 装备上起作用的附魔，和它们给的属性（`EnchantmentHelper.forEachModifier`）。东西没换时什么都不做。
+    fn enchant(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) {
+        let [feet, legs, chest, head] = inv.armor;
+        if !p.vitals.worn.update([inv.selected_stack(), inv.offhand, feet, legs, chest, head], all) {
+            return;
+        }
+        let new = attributes(&p.vitals.worn.list);
+        p.swap_attribute_modifiers(&self.added, &new);
+        self.added = new.iter().map(|(a, m)| (*a, m.id)).collect();
+    }
+
     /// 每刻：算护甲和手里的武器、换了护甲出声。返回哪几格换了。
-    pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory) -> Vec<Change> {
+    pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) -> Vec<Change> {
         p.vitals.guard = guard(inv);
         p.vitals.weapon = crate::access::weapon(inv.selected_stack().map_or("", |s| s.name()));
+        self.enchant(p, inv, all);
         self.ticks += 1;
         let mut changes = Vec::new();
         for k in 0..4 {

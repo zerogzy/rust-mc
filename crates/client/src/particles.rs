@@ -238,6 +238,21 @@ impl Particles {
         (0..c.count.min(most)).map(|_| (c.pos + gauss() * c.dist, gauss() * c.speed)).collect()
     }
 
+    /// `ClientLevel.addAlwaysVisibleParticle`：粒子设成最少时也看得见一些。
+    pub fn add_always(&mut self, id: Identifier, color: Option<u32>, pos: DVec3, vel: DVec3, camera: DVec3) {
+        if camera.distance_squared(pos) <= FAR * FAR && crate::drawopts::lets_always(|| self.random.next_float()) {
+            self.make(id, color, pos, vel);
+        }
+    }
+
+    /// 放一个药水粒子（`SpellParticleOption`），`power` 见 `Particle.setPower`。
+    pub fn add_spell(&mut self, id: Identifier, color: u32, power: f32, pos: DVec3, vel: DVec3, camera: DVec3) {
+        if let Some(p) = self.spawn(id, Some(color), pos, vel, camera) {
+            let k = power as f64;
+            p.vel = DVec3::new(p.vel.x * k, (p.vel.y - 0.1) * k + 0.1, p.vel.z * k);
+        }
+    }
+
     /// `ClientLevel.addParticle`：放一个。
     pub fn add(&mut self, id: Identifier, color: Option<u32>, pos: DVec3, vel: DVec3, camera: DVec3) {
         self.spawn(id, color, pos, vel, camera);
@@ -245,14 +260,21 @@ impl Particles {
 
     fn spawn(&mut self, id: Identifier, color: Option<u32>, pos: DVec3, vel: DVec3, camera: DVec3) -> Option<&mut SpriteParticle> {
         let kinds = self.kinds();
+        let free = kinds.index.get(&id).is_some_and(|&k| kinds.list[k].override_limiter);
+        if !free && (camera.distance_squared(pos) > FAR * FAR || !crate::drawopts::lets(|| self.random.next_float())) {
+            return None;
+        }
+        self.make(id, color, pos, vel)
+    }
+
+    /// 真的放一个，不管远近和设置。
+    fn make(&mut self, id: Identifier, color: Option<u32>, pos: DVec3, vel: DVec3) -> Option<&mut SpriteParticle> {
+        let kinds = self.kinds();
         let Some(&kind) = kinds.index.get(&id) else {
             world::log::warn_once(format!("放粒子：没有 {id} 这种粒子，或者没有注册它的样子，不放"));
             return None;
         };
         let k = &kinds.list[kind];
-        if !k.override_limiter && (camera.distance_squared(pos) > FAR * FAR || !crate::drawopts::lets(|| self.random.next_float())) {
-            return None;
-        }
         let p = k.provider.create_particle(&mut ParticleCtx { pos, vel, color, sprites: k.sprites.len(), random: &mut self.random });
         if self.list.len() >= MAX {
             self.list.pop_front();
