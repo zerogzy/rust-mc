@@ -569,6 +569,24 @@ fn can_place_outward() {
     assert_eq!((at(&w, last + IVec3::X * 2), g.inv.items[0].unwrap().count), (AIR, 2));
 }
 
+/// 床头那一格在边界外的床放不下（`AbstractBedBlock.getStateForPlacement` 的 `isWithinBounds(relative)`）
+#[test]
+fn bed_head_must_be_inside() {
+    // 点 x 这一列的地面，朝东放床：床脚在 x、床头在 x + 1
+    let bed = |x: i32| {
+        let (mut g, mut w) = game_at(DVec3::new(7.5, 64.0, 0.5));
+        run(&mut g, &mut w, "worldborder set 20");
+        g.inv.items[0] = Some(stack("red_bed", 1));
+        (g.player.y_rot, g.player.x_rot) = (EAST, 45.0);
+        let floor = IVec3::new(x, 63, 0);
+        g.act(Action::UseItemOn { hit: BlockHit { pos: floor, normal: IVec3::Y, point: floor.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false } }, &mut w);
+        let part = |x| reg().get(at(&w, IVec3::new(x, 64, 0)), "part");
+        (part(x), part(x + 1), g.inv.items[0].is_none())
+    };
+    assert_eq!(bed(8), (Some("foot"), Some("head"), true), "对照：床头在边界里最后一格");
+    assert_eq!(bed(9), (None, None, false), "床头在边界外第一格");
+}
+
 /// design.md D3：桶另查命中的那一格——舀不了边界外的水
 #[test]
 fn bucket_checks_the_hit_block() {

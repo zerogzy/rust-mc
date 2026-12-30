@@ -1313,8 +1313,10 @@ impl<'a> Edits<'a> {
         for class in b.class.split('>') {
             return Some(match class {
                 "AbstractBedBlock" => {
-                    let other = self.get(p + vec(front));
-                    if !self.replaceable(other, c) {
+                    // 床头要放得下，还要在世界边界里面
+                    let head = p + vec(front);
+                    let other = self.get(head);
+                    if !self.replaceable(other, c) || !self.lv.border.bounds().has_block(head) {
                         return None;
                     }
                     face(id, front)
