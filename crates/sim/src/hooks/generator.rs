@@ -22,8 +22,13 @@ impl Registrar<'_> {
     /// 登记世界预设 `<模组 id>:<path>`：新建世界时能选。`name` 是名字的翻译键，没有翻译的直接显示。
     /// 用的生成器可以是别的模组登记的；全部模组登记完还没有，由 `build` 报错。
     pub fn world_preset(&mut self, path: &str, name: &str, overworld: LevelStem) {
+        self.world_preset_with(path, name, overworld, Vec::new());
+    }
+
+    /// 同 [`Self::world_preset`]，另带主世界以外的维度（[`WorldPreset::dimensions`]）。这些写错了，用它新建世界时才报错。
+    pub fn world_preset_with(&mut self, path: &str, name: &str, overworld: LevelStem, dimensions: Vec<(Identifier, serde_json::Value)>) {
         let Some(id) = self.own_id("世界预设", path) else { return };
-        if let Err(e) = self.generators.add_preset(WorldPreset { id, name: name.into(), overworld }) {
+        if let Err(e) = self.generators.add_preset(WorldPreset { id, name: name.into(), overworld, dimensions }) {
             self.errors.push(format!("模组 {}：{e}", self.mod_id));
         }
     }

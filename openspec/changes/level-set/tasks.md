@@ -14,11 +14,11 @@
 
 ## 2. 有哪些世界
 
-- [ ] 2.1 写接口：`stems`、`WorldPreset::dimensions`、`WorldData::dimensions`、测试辅助 `pack_with_dimensions`。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 2.2 派子代理按 `specs/level-set` 前两条需求写场景测试，放 `crates/server/tests/scenario/level_set.rs`：只看名单、类型和生成器的在这一组；「数据包加一个维度」里看方块的一半、「数据包拿掉了」里看方块和存档目录的一半、「两个世界的地形」留到第 4 组。验证：能编译，因为没有实现而失败。
-- [ ] 2.3 实现（design.md D4、D5）和单元测试：包之间谁盖谁、类型写 id 和直接写、名字不合法。验证：2.2 的场景通过；`cargo test -p world`、`-p server` 通过，原有的地形对照全过。
-- [ ] 2.4 提交前自查。验证：同 1.5 的前一半，`git diff` 的测试文件里没有改弱的断言。
-- [ ] 2.5 源码对照：派只读子代理对照 `WorldDimensions.java`、`LevelStem.java`、`WorldGenSettings.java` 和 NeoForge 的 `LenientUnboundedMapCodec.java`。验证：`review.md` 有意见和处理。
+- [x] 2.1 写接口：`stems`、`WorldPreset::dimensions`、`WorldData::dimensions`、测试辅助 `pack_with_dimensions`。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 2.2 派子代理按 `specs/level-set` 前两条需求写场景测试，放 `crates/server/tests/scenario/level_set.rs`：只看名单、类型和生成器的在这一组；「数据包加一个维度」里看方块的一半、「数据包拿掉了」里看方块和存档目录的一半、「两个世界的地形」留到第 4 组。验证：能编译，因为没有实现而失败。
+- [x] 2.3 实现（design.md D4、D5）和单元测试：包之间谁盖谁、类型写 id 和直接写、名字不合法。验证：2.2 的场景通过；`cargo test -p world`、`-p server` 通过，原有的地形对照全过。
+- [x] 2.4 提交前自查。验证：同 1.5 的前一半，`git diff` 的测试文件里没有改弱的断言。
+- [x] 2.5 源码对照：派只读子代理对照 `WorldDimensions.java`、`LevelStem.java`、`WorldGenSettings.java` 和 NeoForge 的 `LenientUnboundedMapCodec.java`。验证：`review.md` 有意见和处理。
 
 ## 3. 几个世界轮流走
 

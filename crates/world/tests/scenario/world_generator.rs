@@ -44,7 +44,7 @@ fn slab(c: &GeneratorContext, _: &Registry) -> Result<Box<dyn ChunkGenerator>, S
 /// 用生成器 `generator` 的预设，维度类型最低 −16、高 64。
 fn preset(name: &str, generator: &str) -> WorldPreset {
     let dimension = DimensionType::new(id("rmc_test_gen:low"), -16, 64).expect("−16、64 是对的高度");
-    WorldPreset { id: id(name), name: "测试".into(), overworld: LevelStem { dimension, generator: id(generator), settings: json!({}) } }
+    WorldPreset { id: id(name), name: "测试".into(), overworld: LevelStem { dimension, generator: id(generator), settings: json!({}) }, dimensions: Vec::new() }
 }
 
 /// 按登记的预设建地形。

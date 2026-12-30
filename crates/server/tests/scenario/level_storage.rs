@@ -27,17 +27,17 @@ use world::{BlockId, reg};
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
 /// 世界的目录名。
-const WORLD: &str = "rmc-test-world";
+pub(crate) const WORLD: &str = "rmc-test-world";
 /// 旧格式的样本，存档版本 3。
 const OLD: &str = "save-v3-chest";
 
 // ---------------------------------------------------------------- 文件
 
 /// 存档的根目录，丢掉时删掉（断言失败也算）。要比世界先建，这样世界先丢。
-struct Root(PathBuf);
+pub(crate) struct Root(pub(crate) PathBuf);
 
 impl Root {
-    fn new(tag: &str) -> Root {
+    pub(crate) fn new(tag: &str) -> Root {
         Root(temp_root(tag))
     }
 
@@ -52,7 +52,7 @@ impl Root {
         root
     }
 
-    fn world(&self) -> PathBuf {
+    pub(crate) fn world(&self) -> PathBuf {
         self.0.join(WORLD)
     }
 
@@ -74,12 +74,12 @@ fn bytes(p: &Path) -> Vec<u8> {
     fs::read(p).unwrap_or_else(|e| panic!("{} 读不了：{e}", p.display()))
 }
 
-fn read_json(p: &Path) -> Value {
+pub(crate) fn read_json(p: &Path) -> Value {
     serde_json::from_slice(&bytes(p)).unwrap_or_else(|e| panic!("{} 不是 JSON：{e}", p.display()))
 }
 
 /// 目录下的全部东西，一层层往下：文件是内容，目录是 None（多出来的空目录也看得出）。
-fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+pub(crate) fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     let mut out = BTreeMap::new();
     let mut todo = vec![dir.to_owned()];
     while let Some(d) = todo.pop() {
@@ -98,7 +98,7 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
 }
 
 #[track_caller]
-fn assert_untouched(dir: &Path, before: &BTreeMap<PathBuf, Option<Vec<u8>>>, what: &str) {
+pub(crate) fn assert_untouched(dir: &Path, before: &BTreeMap<PathBuf, Option<Vec<u8>>>, what: &str) {
     let after = snapshot(dir);
     assert_eq!(after.keys().collect::<Vec<_>>(), before.keys().collect::<Vec<_>>(), "{what}：不该多出、少掉文件");
     for (p, b) in before {

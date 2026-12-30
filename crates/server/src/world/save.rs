@@ -87,6 +87,12 @@ impl GeneratorData {
         Ok(Self::new(p.id, &p.overworld))
     }
 
+    /// 预设的名字，主世界的维度类型和生成器。
+    pub(super) fn parts(&self) -> Result<(Identifier, LevelStem), String> {
+        let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
+        Ok((preset, self.stem()?))
+    }
+
     /// 不写 `generator` 的两种世界：预设和生成器同名，都是 0 到 2047。
     fn tall(id: Identifier, settings: serde_json::Value) -> Self {
         Self::new(id, &LevelStem { dimension: DimensionType::tall(), generator: id, settings })
@@ -124,12 +130,16 @@ impl GeneratorData {
     /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
     /// `packs` = 读结构的数据包和模组 jar（openspec 变更 terrain-structures，design.md D9）。`jar` = 官方 jar。
     pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
-        let stem = self.stem()?;
-        let preset = Identifier::parse(&self.preset).map_err(|e| format!("存档里的预设 {} 不合法：{}", self.preset, e.0))?;
-        let (settings, dimension) = (stem.settings.clone(), stem.dimension.clone());
-        let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar, bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
-        generator::installed().create(preset, stem, &ctx).map(Arc::new)
+        let (preset, stem) = self.parts()?;
+        terrain(preset, stem, seed, bare, generated, packs, jar)
     }
+}
+
+/// 照 `stem` 建地形，参数同 [`GeneratorData::terrain`]。`preset` 只用来记名字。
+pub(super) fn terrain(preset: Identifier, stem: LevelStem, seed: i64, bare: &[Col], generated: &Generated, packs: &[PathBuf], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    let (settings, dimension) = (stem.settings.clone(), stem.dimension.clone());
+    let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar, bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
+    generator::installed().create(preset, stem, &ctx).map(Arc::new)
 }
 
 /// 真实地球搬成模组 `real_earth` 以前的名字，现在是模组登记的别名。它的世界不写 `generator`，写 `earth-2` 和选地，
@@ -707,6 +717,9 @@ pub struct WorldData {
     /// 真实地球、超平坦的世界不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     generator: Option<GeneratorData>,
+    /// 主世界以外的维度：id 对着 `LevelStem.CODEC` 的写法（`{"type": …, "generator": …}`，原样）。没有时不写。
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub dimensions: serde_json::Map<String, serde_json::Value>,
     pub time: f64,
     /// 房主是谁（26.3 `PrimaryLevelData.singlePlayerUUID`）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1102,7 +1115,7 @@ impl WorldData {
     /// 地形先记成超平坦，别的由 [`Self::set_terrain`] 写。
     pub fn capture(name: &str, seed: i64, time: f64, player: PlayerData, drops: &Drops, level: LevelData, mobs: &sim::mob::Mobs) -> Self {
         let overworld = DimensionData::capture(drops, level, mobs);
-        Self { version: VERSION, name: name.into(), saved: 0, seed, terrain: FLAT.into(), earth: None, generator: None, time, singleplayer_uuid: None, player: Some(player), commands: None, allow_commands: None, server_data: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, shared: SharedLevel::default(), overworld }
+        Self { version: VERSION, name: name.into(), saved: 0, seed, terrain: FLAT.into(), earth: None, generator: None, dimensions: Default::default(), time, singleplayer_uuid: None, player: Some(player), commands: None, allow_commands: None, server_data: None, world_spawn: None, world_spawn_angle: None, spawn_forced: None, game_rules: None, shared: SharedLevel::default(), overworld }
     }
 
     /// 主世界自己的那份拿走，剩下的才是 `world.json`。在 [`Self::split`] 之后调。
@@ -1135,14 +1148,14 @@ impl WorldData {
     }
 
     /// 记下这个世界的地形从哪来：超平坦、真实地球照以前的写法，其余写 `generator`。
-    pub fn set_terrain(&mut self, t: &world::terrain_gen::Terrain) {
+    pub fn set_terrain(&mut self, preset: Identifier, stem: &LevelStem) {
         let r = generator::installed();
-        let is = |id| t.preset() == r.resolve_preset(id) && t.stem().generator == r.resolve_generator(id) && t.stem().dimension == DimensionType::tall();
-        let place = is(old_earth()).then(|| serde_json::from_value(t.stem().settings.clone()).ok()).flatten();
+        let is = |id| r.resolve_preset(preset) == r.resolve_preset(id) && r.resolve_generator(stem.generator) == r.resolve_generator(id) && stem.dimension == DimensionType::tall();
+        let place = is(old_earth()).then(|| serde_json::from_value(stem.settings.clone()).ok()).flatten();
         let (terrain, generator) = match place {
             Some(_) => (EARTH, None),
             None if is(generator::flat_id()) => (FLAT, None),
-            None => (GENERATED, Some(GeneratorData::new(t.preset(), t.stem()))),
+            None => (GENERATED, Some(GeneratorData::new(preset, stem))),
         };
         (self.terrain, self.earth, self.generator) = (terrain.into(), place, generator);
     }
@@ -1321,6 +1334,10 @@ pub struct Save {
     lost: HashMap<Identifier, Lost>,
     /// 上一次存档是第几次（[`WorldData::saved`]）。
     saved: u64,
+    /// 主世界以外的维度的写法，每次存档都写进 `world.json`（[`WorldData::dimensions`]）。
+    pub(super) dimensions: serde_json::Map<String, serde_json::Value>,
+    /// 数据包盖掉了主世界时，原来的预设和主世界：存档记的是它，数据包拿掉以后就回到它。
+    pub(super) covered: Option<(Identifier, LevelStem)>,
     /// 上次交活以后又收到了没写成的。
     unwritten: bool,
     worker: Option<JoinHandle<()>>,
@@ -1468,7 +1485,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, biomes })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, biomes })
 }
 
 /// 写一件活。`world.json` 放最后，写成了才算存完；有 `level.json` 没写成时不写它，盘上还是上一次的。
@@ -1987,6 +2004,19 @@ pub mod testkit {
         l.save.finish();
         l.save.poll();
         if l.save.error { Err("存档没写成".into()) } else { Ok(()) }
+    }
+
+    /// `root` 下建一个数据包目录 `name`。`files` 是 `data/` 下面的路径（`t/dimension/x.json`、`t/dimension_type/y.json`）和内容。
+    pub fn pack_with_dimensions(root: &Path, name: &str, files: &[(&str, serde_json::Value)]) -> PathBuf {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("pack.mcmeta"), serde_json::json!({ "pack": { "description": "", "min_format": 1, "max_format": 999 } }).to_string()).unwrap();
+        for (f, v) in files {
+            let p = dir.join("data").join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, v.to_string()).unwrap();
+        }
+        dir
     }
 
     /// 主世界的目录。

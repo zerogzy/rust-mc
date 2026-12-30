@@ -17,7 +17,7 @@ use crate::generated::{Generated, Set};
 use crate::lod::{Crown, TopOverrides};
 use crate::terrain_gen::{Ground, Terrain, biome};
 use crate::trees::Kind;
-use crate::{Column, Identifier, LevelHeight};
+use crate::{Column, Identifier};
 use glam::IVec3;
 use levelgen::BiomeKey;
 use serde_json::{Value, json};
@@ -318,6 +318,8 @@ pub struct WorldPreset {
     /// 名字的翻译键；没有翻译的直接显示。
     pub name: String,
     pub overworld: LevelStem,
+    /// 主世界以外的维度：id 和 `{"type": …, "generator": …}`，写法和数据包的 `dimension` 文件一样（openspec 变更 level-set，design.md D4）。
+    pub dimensions: Vec<(Identifier, Value)>,
 }
 
 /// 造生成器时能用的东西。
@@ -418,7 +420,7 @@ impl Aliases {
 impl Registry {
     /// 引擎自带的。
     pub fn builtin() -> Self {
-        let preset = |id, name: &str, dimension, generator, settings| WorldPreset { id, name: name.into(), overworld: LevelStem { dimension, generator, settings } };
+        let preset = |id, name: &str, dimension, generator, settings| WorldPreset { id, name: name.into(), overworld: LevelStem { dimension, generator, settings }, dimensions: Vec::new() };
         Self {
             generator_aliases: Default::default(),
             preset_aliases: Default::default(),

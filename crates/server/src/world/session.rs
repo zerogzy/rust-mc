@@ -6,6 +6,7 @@
 use super::edit::Stored;
 use super::recipe::{Here, Recipe};
 use super::save::{self, GeneratorData, Loaded, PlayerData, PlayerFile, Save, UuidText, WorldData};
+use super::stems::{self, Known, Other};
 use game::Game;
 use game::access::{EditWorld, Sight};
 use game::someone::Someone;
@@ -74,6 +75,8 @@ pub struct Prepared {
     pub name: String,
     pub bare: Vec<(i32, i32)>,
     pub terrain: Arc<Terrain>,
+    /// 主世界以外的世界，照建的次序。
+    pub others: Vec<Other>,
     /// 0 号位的人的模式。
     pub mode: GameMode,
     saved: Option<WorldData>,
@@ -89,7 +92,7 @@ pub struct Prepared {
 /// 读出来的和要新建的定下种子、地形。`new` 在没有存档时才用。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
 /// `dir_name` = 存档没写名字时用的。
 pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &str) -> Result<Prepared, String> {
-    let (sv, saved, edits, mut generated, biomes) = match loaded {
+    let (mut sv, saved, edits, mut generated, biomes) = match loaded {
         Some(l) => (Some(l.save), l.world, l.edits, l.generated, l.biomes),
         None => (None, None, Default::default(), Default::default(), BiomeEdits::default()),
     };
@@ -109,7 +112,24 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
     let packs = Packs::open(datapacks, saved.as_ref().and_then(|w| w.commands.as_ref()?.get("datapacks"))).with_jar(cfg.jar.clone());
     let mut sources = packs.paths();
     sources.extend(cfg.extra_packs.iter().cloned());
-    let terrain = generator.terrain(seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
+    let from_preset;
+    let known = match &saved {
+        Some(w) => Known::Saved(&w.dimensions),
+        None => {
+            from_preset = world::generator::installed().preset(&new.preset).map(|p| p.dimensions.clone()).unwrap_or_default();
+            Known::Preset(&from_preset)
+        }
+    };
+    let mut stems = stems::stems(known, &sources, cfg.jar.as_deref())?;
+    let (preset, own) = generator.parts()?;
+    // 数据包盖掉的主世界排在第一个，整个照数据包的，高度也是
+    let over = stems.all.first().is_some_and(|s| s.id == world::dimension::overworld()).then(|| stems.all.remove(0).stem);
+    let covered = over.is_some().then(|| (preset, own.clone()));
+    let terrain = save::terrain(preset, over.unwrap_or(own), seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
+    let others = stems::build(stems.all, terrain.preset(), seed, &sources, cfg.jar.as_deref());
+    if let Some(sv) = &mut sv {
+        (sv.dimensions, sv.covered) = (stems.keep, covered);
+    }
     if !biomes.is_empty() {
         terrain.generator().load_biomes(&biomes);
     }
@@ -130,6 +150,7 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         name,
         bare,
         terrain,
+        others,
         mode,
         allow_commands: saved.as_ref().map_or(new.allow_commands, |w| w.allows_commands()),
         difficulty: if saved.is_none() { new.difficulty } else { Difficulty::default() },
@@ -162,7 +183,7 @@ impl Prepared {
     /// 把存档放进 `store` 和 `g`：先装事件总线再读档，然后是生物、玩家、掉落物、命令的数据。`g` 是刚建的，
     /// 0 号位的模式照 [`Self::mode`]。之后还要调 [`fire_load`]。
     pub fn restore(self, cfg: &Config, place: Place, time: Option<f64>, store: &mut ChunkStore, g: &mut Game) -> Opened {
-        let Prepared { save, seed, name, bare, terrain, mut saved, edits, generated, mode, allow_commands, difficulty, packs, recipe } = self;
+        let Prepared { save, seed, name, bare, terrain, others: _, mut saved, edits, generated, mode, allow_commands, difficulty, packs, recipe } = self;
         let bench = matches!(place, Place::Bench(_));
         let host = saved.as_ref().and_then(|w| w.singleplayer_uuid).map(|u| u.0);
         if place == Place::Nobody {
@@ -316,8 +337,15 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     }
     let level = save::LevelData::capture(&g.lv, g.spawn);
     let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
-    data.set_terrain(w.store_mut().terrain());
+    match &sv.covered {
+        Some((preset, stem)) => data.set_terrain(*preset, stem),
+        None => {
+            let t = w.store_mut().terrain();
+            data.set_terrain(t.preset(), t.stem());
+        }
+    }
     data.set_shared(&g.lv.shared);
+    data.dimensions = sv.dimensions.clone();
     data.overworld.bare = info.bare.to_vec();
     data.world_spawn = g.world_spawn.map(|p| p.to_array());
     data.world_spawn_angle = Some(g.world_spawn_angle).filter(|a| *a != [0.0; 2]);

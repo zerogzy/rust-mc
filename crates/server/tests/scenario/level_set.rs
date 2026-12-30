@@ -1,0 +1,592 @@
+//! 场景测试：一局里有哪些世界（openspec 变更 level-set，`specs/level-set/spec.md`）。
+//!
+//! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写；没有对应场景的写「需求的说明」或者 design.md 的哪一条。
+//! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`restore`、`close`。维度用超平坦，不走刻。
+//! 这里只看名单、次序、维度类型和生成器，方块的那一半等能开几个世界以后再补。
+//! 用到 [`JAR`] 的要官方 26.3 jar，没有就失败。
+
+use std::fs;
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock};
+
+use game::Game;
+use glam::DVec3;
+use serde_json::{Value, json};
+use server::WorldSetup;
+use server::world::save::testkit::pack_with_dimensions;
+use server::world::session::{self, Config, Create, Info, Owner, Place, Prepared};
+use server::world::{StoreEdit, save};
+use sim::commands::Me;
+use sim::player::GameMode;
+use world::generator::{ChunkGenerator, GeneratorContext, Registry, WorldPreset, set_for_thread};
+use world::terrain_gen::{Ground, Terrain};
+use world::{AIR, Column, Identifier, LevelHeight};
+
+use crate::level_storage::{Root, WORLD, assert_untouched, read_json, snapshot};
+
+static JAR: LazyLock<PathBuf> = LazyLock::new(|| assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这组测试必须有它"));
+
+const OVERWORLD: &str = "minecraft:overworld";
+const CAVE: &str = "rmc_test:cave";
+
+// ---------------------------------------------------------------- 数据包
+
+/// 数据包自己的维度类型：高度 0 到 127、没有天空光。
+fn cave_type() -> Value {
+    json!({
+        "has_skylight": false,
+        "has_ceiling": true,
+        "has_ender_dragon_fight": false,
+        "coordinate_scale": 1.0,
+        "min_y": 0,
+        "height": 128,
+        "logical_height": 128,
+        "infiniburn": "#minecraft:infiniburn_overworld",
+        "ambient_light": 0.0,
+        "monster_spawn_light_level": 7,
+        "monster_spawn_block_light_limit": 0
+    })
+}
+
+/// 超平坦的维度，`layers` 从下往上每样一层。
+fn flat(ty: impl Into<Value>, layers: &[&str]) -> Value {
+    let layers: Vec<Value> = layers.iter().map(|b| json!({ "block": format!("minecraft:{b}"), "height": 1 })).collect();
+    let settings = json!({ "biome": "minecraft:plains", "features": false, "lakes": false, "layers": layers, "structure_overrides": [] });
+    let ty: Value = ty.into();
+    json!({ "type": ty, "generator": { "type": "minecraft:flat", "settings": settings } })
+}
+
+/// 用噪声设置 `settings` 的维度。
+fn noise(ty: &str, settings: &str) -> Value {
+    json!({ "type": ty, "generator": {
+        "type": "minecraft:noise",
+        "settings": settings,
+        "biome_source": { "type": "minecraft:fixed", "biome": "minecraft:plains" }
+    } })
+}
+
+/// 往世界的 `datapacks` 里放一个包；已经有的盖掉写到的文件。
+fn add_pack(root: &Root, name: &str, files: &[(&str, Value)]) -> PathBuf {
+    pack_with_dimensions(&root.world().join("datapacks"), name, files)
+}
+
+// ---------------------------------------------------------------- 世界
+
+/// 这一局有哪些世界，主世界另放。
+struct Worlds {
+    overworld: Arc<Terrain>,
+    others: Vec<(Identifier, Value, Arc<Terrain>)>,
+}
+
+impl Worlds {
+    fn of(p: &Prepared) -> Worlds {
+        Worlds { overworld: p.terrain.clone(), others: p.others.iter().map(|o| (o.id, o.json.clone(), o.terrain.clone())).collect() }
+    }
+
+    /// 全部世界的 id，照建的次序。
+    fn names(&self) -> Vec<&'static str> {
+        std::iter::once(OVERWORLD).chain(self.others.iter().map(|o| o.0.as_str())).collect()
+    }
+
+    /// 主世界以外的一个：原样的写法和地形。
+    #[track_caller]
+    fn get(&self, id: &str) -> (&Value, &Terrain) {
+        let o = self.others.iter().find(|o| o.0.as_str() == id).unwrap_or_else(|| panic!("没有世界 {id}，只有 {:?}", self.names()));
+        (&o.1, o.2.as_ref())
+    }
+}
+
+/// 怎么打开世界。
+#[derive(Default)]
+struct With<'a> {
+    jar: Option<PathBuf>,
+    /// 模组 jar（目录也行）。
+    mods: &'a [PathBuf],
+    /// 新世界的预设；没写就是超平坦。
+    preset: Option<&'a str>,
+}
+
+impl With<'_> {
+    fn config(&self, root: &Root) -> Config<'_> {
+        Config { dir: Some(root.world()), jar: self.jar.clone(), extra_packs: self.mods, hooks: WorldSetup::plain().hooks, debug: None }
+    }
+
+    fn prepare(&self, root: &Root) -> Result<Prepared, String> {
+        let preset = self.preset.unwrap_or("minecraft:flat").into();
+        let new = Create { name: WORLD.into(), seed: 7, mode: GameMode::Survival, allow_commands: false, difficulty: Default::default(), preset, settings: None };
+        let loaded = save::open(&root.0, WORLD).unwrap_or_else(|e| panic!("打不开存档：{e}"));
+        session::prepare(&self.config(root), Some(loaded), &new, WORLD)
+    }
+
+    /// 打开看有哪些世界，不存。
+    #[track_caller]
+    fn look(&self, root: &Root) -> Worlds {
+        let mut p = self.prepare(root).unwrap_or_else(|e| panic!("世界应打得开：{e}"));
+        let worlds = Worlds::of(&p);
+        p.save.take().expect("前提：这个世界读写存档").finish();
+        worlds
+    }
+
+    /// 打不开的原因；打开了就失败。
+    #[track_caller]
+    fn refused(&self, root: &Root) -> String {
+        match self.prepare(root) {
+            Err(e) => e,
+            Ok(p) => panic!("这个世界不该打得开，却有 {:?}", Worlds::of(&p).names()),
+        }
+    }
+
+    /// 新建或者打开，存盘，关掉。返回打开时有哪些世界。
+    #[track_caller]
+    fn play(&self, root: &Root) -> Worlds {
+        let cfg = self.config(root);
+        let p = self.prepare(root).unwrap_or_else(|e| panic!("世界应打得开：{e}"));
+        let worlds = Worlds::of(&p);
+        let mut w = StoreEdit::new(p.terrain.clone(), 2, WorldSetup::plain().pools);
+        let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), p.mode);
+        let session::Opened { mut save, seed, name, bare, .. } = p.restore(&cfg, Place::Last, None, &mut w.store, &mut g);
+        assert!(save.is_some(), "前提：这个世界读写存档");
+        session::fire_load(&mut g, &mut w);
+        g.set_me(Me::new("甲", 1));
+        session::close(&mut save, &mut g, &mut w, Info { name: &name, seed, bare: &bare, owner: Owner::Host });
+        assert!(root.world().join("world.json").is_file(), "前提：存好了");
+        worlds
+    }
+}
+
+/// 用 [`with_dimensions`] 的预设新建。
+const MODDED: With<'static> = With { jar: None, mods: &[], preset: Some("rmc_test:preset") };
+
+/// 自带的，加一个预设 `rmc_test:preset`：主世界是超平坦，另外带着这些维度。
+fn with_dimensions(list: &[(&str, &Value)]) -> Registry {
+    let id = |s| Identifier::parse(s).unwrap();
+    let mut r = Registry::builtin();
+    let overworld = r.preset("minecraft:flat").expect("前提：有超平坦的预设").overworld.clone();
+    let dimensions = list.iter().map(|(name, v)| (id(name), (*v).clone())).collect();
+    r.add_preset(WorldPreset { id: id("rmc_test:preset"), name: "测试".into(), overworld, dimensions }).unwrap();
+    r
+}
+
+/// `world.json` 里记着的维度；没写是 null。
+fn saved(root: &Root) -> Value {
+    read_json(&root.world().join("world.json"))["dimensions"].clone()
+}
+
+/// 地形的生成器和设置就是 `dimension` 文件里写的。
+#[track_caller]
+fn assert_generator(t: &Terrain, written: &Value) {
+    let mut settings = written["generator"].as_object().expect("前提：写了 generator").clone();
+    let ty = settings.remove("type").expect("前提：写了生成器类型");
+    assert_eq!(json!(t.stem().generator.as_str()), ty, "生成器类型");
+    assert_eq!(t.stem().settings, Value::Object(settings), "生成器的设置");
+}
+
+/// 最低一格和总高。
+fn heights(t: &Terrain) -> (i32, i32) {
+    let h = t.stem().dimension.height;
+    (h.min_y(), h.height())
+}
+
+/// 活着的时候，这个线程用这份登记处。
+struct Registered;
+
+impl Registered {
+    fn new(r: Registry) -> Registered {
+        set_for_thread(Some(Arc::new(r)));
+        Registered
+    }
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        set_for_thread(None);
+    }
+}
+
+/// `gone_mod:gen`：全是空气。
+struct Empty(LevelHeight);
+
+impl ChunkGenerator for Empty {
+    fn column(&self, _cx: i32, _cz: i32, _open: u128) -> Option<Arc<Column>> {
+        Some(Arc::new(Column::with_height(self.0)))
+    }
+
+    fn grounds(&self, _x0: i32, _z0: i32, _step: i32, n: usize) -> Option<Vec<Ground>> {
+        let low = self.0.min_y() - 1;
+        Some(vec![Ground { top: low, id: AIR, fill: AIR, water: low, cover: 0, sea: false }; n * n])
+    }
+}
+
+fn empty(c: &GeneratorContext, _: &Registry) -> Result<Box<dyn ChunkGenerator>, String> {
+    Ok(Box::new(Empty(c.dimension.height)))
+}
+
+/// 官方 jar 里的一份 JSON。
+fn official(path: &str) -> Value {
+    let mut zip = zip::ZipArchive::new(fs::File::open(&*JAR).expect("打不开官方 jar")).expect("官方 jar 不是有效的 zip");
+    let mut text = String::new();
+    zip.by_name(path).unwrap_or_else(|e| panic!("前提：官方 jar 里有 {path}：{e}")).read_to_string(&mut text).expect("读 jar 里的文件");
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path} 不是 JSON：{e}"))
+}
+
+// ---------------------------------------------------------------- 一局里有哪些世界
+
+// level-set / 一局里有哪些世界 / 数据包加一个维度
+// 看方块的那一半等能开几个世界以后再补。
+#[test]
+fn 数据包加一个维度() {
+    let root = Root::new("set-add");
+    let cave = flat(CAVE, &["bedrock", "stone"]);
+    add_pack(&root, "a", &[("rmc_test/dimension/cave.json", cave.clone()), ("rmc_test/dimension_type/cave.json", cave_type())]);
+
+    let w = With::default().look(&root);
+    assert_eq!(w.names(), [OVERWORLD, CAVE]);
+    let (written, t) = w.get(CAVE);
+    assert_eq!(*written, cave, "写法原样留着");
+    let kind = &t.stem().dimension;
+    assert_eq!(kind.id.as_str(), CAVE, "维度类型");
+    assert_eq!((kind.height.min_y(), kind.height.max_y()), (0, 127), "高度");
+    assert!(!kind.has_skylight, "没有天空光");
+    assert_generator(t, &cave);
+    // 主世界照旧是预设的
+    assert_eq!(heights(&w.overworld), (-64, 384), "主世界的高度");
+    assert_eq!(w.overworld.stem().settings, world::flat::default_settings(), "主世界的层");
+}
+
+// level-set / 一局里有哪些世界 / 次序
+#[test]
+fn 次序() {
+    let root = Root::new("set-order");
+    let dim = flat(CAVE, &["stone"]);
+    add_pack(&root, "a", &[
+        ("rmc_test/dimension/b.json", dim.clone()),
+        ("minecraft/dimension/the_end.json", dim.clone()),
+        ("minecraft/dimension/the_nether.json", dim),
+        ("rmc_test/dimension_type/cave.json", cave_type()),
+    ]);
+    assert_eq!(With::default().look(&root).names(), [OVERWORLD, "minecraft:the_nether", "minecraft:the_end", "rmc_test:b"]);
+}
+
+// level-set / 一局里有哪些世界 / 旧世界后来加了数据包
+#[test]
+fn 旧世界后来加了数据包() {
+    let root = Root::new("set-later");
+    assert_eq!(With::default().play(&root).names(), [OVERWORLD], "前提：没有别的维度");
+    let cave = flat(CAVE, &["bedrock", "stone"]);
+    add_pack(&root, "a", &[("rmc_test/dimension/cave.json", cave.clone()), ("rmc_test/dimension_type/cave.json", cave_type())]);
+
+    let w = With::default().look(&root);
+    assert_eq!(w.names(), [OVERWORLD, CAVE]);
+    assert_generator(w.get(CAVE).1, &cave);
+}
+
+// level-set / 一局里有哪些世界 / 数据包拿掉了
+// 改过的方块等能开几个世界以后再补。
+#[test]
+fn 数据包拿掉了() {
+    let root = Root::new("set-removed");
+    let with = With { jar: Some(JAR.clone()), ..With::default() };
+    let cave = flat("minecraft:the_nether", &["bedrock", "stone"]);
+    let files = [("rmc_test/dimension/cave.json", cave.clone())];
+    let pack = add_pack(&root, "a", &files);
+    let there = |w: &Worlds| {
+        assert_eq!(w.names(), [OVERWORLD, CAVE], "数据包在，就有这个维度");
+        let (written, t) = w.get(CAVE);
+        assert_eq!(*written, cave, "原样的写法");
+        assert_generator(t, &cave);
+        let kind = &t.stem().dimension;
+        // 引擎自带的维度类型里没有这样的，只能是官方 jar 里的
+        assert_eq!((kind.id.as_str(), heights(t), kind.logical_height), ("minecraft:the_nether", (0, 256), 128));
+        assert_eq!((kind.has_skylight, kind.has_ceiling, kind.coordinate_scale), (false, true, 8.0), "天空光、顶、坐标比例");
+    };
+    there(&with.play(&root));
+    assert!(saved(&root).get(CAVE).is_none(), "存档不记数据包加的维度");
+
+    fs::remove_dir_all(&pack).unwrap();
+    assert_eq!(with.play(&root).names(), [OVERWORLD], "拿掉以后就没有了");
+    add_pack(&root, "a", &files);
+    there(&with.look(&root));
+}
+
+// level-set / 一局里有哪些世界 / 存档里的维度建不出来
+#[test]
+fn 存档里的维度建不出来() {
+    const GONE: &str = "rmc_test:gone";
+    let root = Root::new("set-gone");
+    // 维度类型一直在：建不出来只能是因为生成器
+    add_pack(&root, "a", &[("rmc_test/dimension_type/cave.json", cave_type())]);
+    {
+        // 模组还装着的时候建的
+        let gone = json!({ "type": CAVE, "generator": { "type": "gone_mod:gen" } });
+        let mut r = with_dimensions(&[(GONE, &gone)]);
+        r.add_generator(Identifier::parse("gone_mod:gen").unwrap(), empty).unwrap();
+        let _mod = Registered::new(r);
+        assert_eq!(MODDED.play(&root).names(), [OVERWORLD, GONE], "前提：模组在的时候建得出来");
+        assert_eq!(saved(&root)[GONE], gone, "前提：存档记着它");
+    }
+    assert!(!world::generator::installed().has_generator(Identifier::parse("gone_mod:gen").unwrap()), "前提：模组拿掉了");
+    // 别的维度的文件现在还不写，放一个认得出来的
+    let dir = root.world().join("dimensions/rmc_test/gone");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("rmc-test.txt"), b"rmc-test").unwrap();
+    let before = snapshot(&dir);
+
+    let log = world::log::Capture::start();
+    let w = With::default().play(&root);
+    assert_eq!(w.names(), [OVERWORLD], "没有建不出来的那个");
+    let lines = log.lines();
+    assert!(lines.iter().any(|l| l.contains(GONE) && l.contains("gone_mod:gen")), "日志里应有一条写着 {GONE} 和 gone_mod:gen：{lines:?}");
+    assert!(dir.is_dir(), "它的存档目录还在");
+    assert_untouched(&dir, &before, "打开、存档、关掉以后");
+}
+
+// level-set / 一局里有哪些世界 / 数据包里写错了
+#[test]
+fn 数据包里写错了() {
+    let root = Root::new("set-bad");
+    add_pack(&root, "a", &[("rmc_test/dimension/bad.json", flat("rmc_test:none", &["stone"]))]);
+    let why = With::default().refused(&root);
+    assert!(why.contains("rmc_test:bad") && why.contains("rmc_test:none"), "原因里要有维度和维度类型的 id：{why}");
+}
+
+// level-set / 一局里有哪些世界 / 引擎还生成不了的维度
+#[test]
+fn 引擎还生成不了的维度() {
+    const DEEP: &str = "rmc_test:deep";
+    let root = Root::new("set-deep");
+    // 噪声设置确实有、也写得对，只是引擎不支持
+    let settings = official("data/minecraft/worldgen/noise_settings/nether.json");
+    let jar = pack_with_dimensions(&root.0, "mod", &[
+        ("rmc_test/dimension/deep.json", noise(CAVE, DEEP)),
+        ("rmc_test/dimension/cave.json", flat(CAVE, &["stone"])),
+        ("rmc_test/dimension_type/cave.json", cave_type()),
+        ("rmc_test/worldgen/noise_settings/deep.json", settings),
+    ]);
+    let log = world::log::Capture::start();
+    let w = With { jar: Some(JAR.clone()), mods: &[jar], ..With::default() }.look(&root);
+    // 同一个 jar 里建得出来的照建
+    assert_eq!(w.names(), [OVERWORLD, CAVE]);
+    let lines = log.lines();
+    // 一次是哪个维度，一次是原因里说的噪声设置（两个同名）
+    assert!(lines.iter().any(|l| l.matches(DEEP).count() >= 2), "日志里应有一条写着 {DEEP} 和原因（没有噪声设置 {DEEP}）：{lines:?}");
+}
+
+// level-set / 一局里有哪些世界 / 需求的说明：主世界建不出来，世界就打不开
+#[test]
+fn 主世界建不出来就打不开() {
+    let root = Root::new("set-deep-overworld");
+    add_pack(&root, "a", &[("minecraft/dimension/overworld.json", noise(CAVE, "rmc_test:abyss")), ("rmc_test/dimension_type/cave.json", cave_type())]);
+    let why = With { jar: Some(JAR.clone()), ..With::default() }.refused(&root);
+    assert!(why.contains("rmc_test:abyss"), "原因里要有不支持的噪声设置：{why}");
+}
+
+// level-set / 一局里有哪些世界 / 需求的说明：同一个 id 以数据包的为准，盖掉的不记进存档
+#[test]
+fn 同一个id以数据包的为准() {
+    let root = Root::new("set-same-id");
+    let (old, new) = (flat(CAVE, &["bedrock"]), flat(CAVE, &["bedrock", "stone", "dirt"]));
+    let _mod = Registered::new(with_dimensions(&[(CAVE, &old)]));
+    add_pack(&root, "a", &[("rmc_test/dimension_type/cave.json", cave_type())]);
+    MODDED.play(&root);
+    assert_eq!(saved(&root), json!({ CAVE: old }), "前提：存档记着旧的写法");
+    add_pack(&root, "a", &[("rmc_test/dimension/cave.json", new.clone())]);
+
+    let w = MODDED.play(&root);
+    assert_eq!(w.names(), [OVERWORLD, CAVE], "只有一个，不重复");
+    assert_eq!(*w.get(CAVE).0, new, "用数据包的写法");
+    assert_generator(w.get(CAVE).1, &new);
+    assert_eq!(saved(&root), json!({ CAVE: old }), "存档记的还是自己的写法");
+}
+
+// level-set / 一局里有哪些世界 / 需求的说明：新世界是世界预设里的；先数据包的后预设的；存档记下建好的全部维度
+#[test]
+fn 预设带的维度() {
+    const A: &str = "rmc_test:a";
+    const B: &str = "rmc_test:b";
+    const Z: &str = "rmc_test:z";
+    let root = Root::new("set-preset");
+    let (a, b, z) = (flat(CAVE, &["stone"]), flat(CAVE, &["bedrock", "stone"]), flat(CAVE, &["dirt"]));
+    // 预设里的 b 和数据包的不一样
+    let own_b = flat(CAVE, &["sand"]);
+    let pack = add_pack(&root, "a", &[
+        ("rmc_test/dimension/b.json", b.clone()),
+        ("rmc_test/dimension/z.json", z.clone()),
+        ("rmc_test/dimension_type/cave.json", cave_type()),
+    ]);
+    {
+        let _mod = Registered::new(with_dimensions(&[(A, &a), (B, &own_b)]));
+        let w = MODDED.play(&root);
+        assert_eq!(w.names(), [OVERWORLD, B, Z, A], "先数据包的（按名字排），后预设的");
+        for (name, written) in [(A, &a), (B, &b), (Z, &z)] {
+            assert_eq!(w.get(name).0, written, "{name} 的写法");
+            assert_generator(w.get(name).1, written);
+        }
+    }
+    let list = json!({ A: a, B: own_b });
+    assert_eq!(saved(&root), list, "world.json 里是预设带的，写法原样；数据包加的、盖掉的和主世界都不在里面");
+
+    // 预设没了，数据包还在：名单是存档的，再存一次也不变
+    assert_eq!(With::default().play(&root).names(), [OVERWORLD, B, Z, A], "先数据包的后存档的");
+    assert_eq!(saved(&root), list, "再存一次");
+
+    // 数据包里只剩维度类型：全靠存档里的
+    for f in ["b.json", "z.json"] {
+        fs::remove_file(pack.join("data/rmc_test/dimension").join(f)).unwrap();
+    }
+    let w = With::default().look(&root);
+    // 只有存档里的时候次序没有规定，这里不管
+    let mut names = w.names();
+    names.sort_unstable();
+    assert_eq!(names, [OVERWORLD, A, B], "预设带的还在，数据包加的没有了");
+    assert_generator(w.get(B).1, &own_b);
+}
+
+// level-set / design.md D4：读得出来、只是引擎建不出地形的，存档照旧记着；没有官方 jar 时也是
+#[test]
+fn 这次建不出来的还记着() {
+    const DEEP: &str = "rmc_test:deep";
+    const HELL: &str = "rmc_test:hell";
+    let root = Root::new("set-kept");
+    let (deep, hell) = (noise("minecraft:overworld", "rmc_test:deep"), flat("minecraft:the_nether", &["stone"]));
+    let list = json!({ DEEP: deep, HELL: hell });
+    {
+        let _mod = Registered::new(with_dimensions(&[(DEEP, &deep), (HELL, &hell)]));
+        assert_eq!(With { jar: Some(JAR.clone()), ..MODDED }.play(&root).names(), [OVERWORLD, HELL]);
+    }
+    assert_eq!(saved(&root), list);
+    assert_eq!(With::default().play(&root).names(), [OVERWORLD], "没有官方 jar，找不到维度类型");
+    assert_eq!(saved(&root), list, "没有官方 jar 时开过一次，不能就丢了");
+}
+
+// level-set / 一局里有哪些世界 / 需求的说明：先数据包的后存档的
+#[test]
+fn 数据包的排在存档的前面() {
+    let root = Root::new("set-saved-order");
+    let dim = flat(CAVE, &["stone"]);
+    add_pack(&root, "a", &[("rmc_test/dimension_type/cave.json", cave_type())]);
+    {
+        let _mod = Registered::new(with_dimensions(&[("rmc_test:a", &dim)]));
+        assert_eq!(MODDED.play(&root).names(), [OVERWORLD, "rmc_test:a"], "前提：存档里有 a");
+    }
+    add_pack(&root, "b", &[("rmc_test/dimension/z.json", dim)]);
+    assert_eq!(With::default().look(&root).names(), [OVERWORLD, "rmc_test:z", "rmc_test:a"]);
+}
+
+// level-set / 一局里有哪些世界 / 需求的说明：维度类型在模组 jar 里找，也可以直接写内容
+#[test]
+fn 维度类型写在哪() {
+    let root = Root::new("set-types");
+    let jar = pack_with_dimensions(&root.0, "mod", &[("rmc_test_mod/dimension_type/low.json", cave_type())]);
+    let mut inline = cave_type();
+    (inline["min_y"], inline["height"], inline["logical_height"]) = (json!(-32), json!(96), json!(64));
+    let inline = flat(inline, &["stone"]);
+    add_pack(&root, "a", &[("rmc_test/dimension/by_id.json", flat("rmc_test_mod:low", &["stone"])), ("rmc_test/dimension/inline.json", inline.clone())]);
+
+    let w = With { mods: &[jar], ..With::default() }.look(&root);
+    assert_eq!(w.names(), [OVERWORLD, "rmc_test:by_id", "rmc_test:inline"]);
+    let t = w.get("rmc_test:by_id").1;
+    assert_eq!((t.stem().dimension.id.as_str(), heights(t), t.stem().dimension.has_skylight), ("rmc_test_mod:low", (0, 128), false), "模组 jar 里的");
+    let (written, t) = w.get("rmc_test:inline");
+    assert_eq!((heights(t), t.stem().dimension.logical_height, t.stem().dimension.has_skylight), ((-32, 96), 64, false), "直接写的");
+    assert_eq!(*written, inline, "直接写的内容原样留着");
+}
+
+// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了
+#[test]
+fn 盖掉主世界的数据包拿掉了() {
+    let root = Root::new("set-overworld");
+    let own = flat(CAVE, &["bedrock", "stone"]);
+    let files = [("minecraft/dimension/overworld.json", own.clone()), ("rmc_test/dimension_type/cave.json", cave_type())];
+    let pack = add_pack(&root, "a", &files);
+    let overridden = |w: Worlds, when: &str| {
+        assert_eq!(w.names(), [OVERWORLD], "{when}：主世界不在别的世界里再来一份");
+        assert_generator(&w.overworld, &own);
+        let kind = &w.overworld.stem().dimension;
+        assert_eq!((kind.id.as_str(), heights(&w.overworld), kind.has_skylight), (CAVE, (0, 128), false), "{when}：维度类型整个照数据包的");
+    };
+    let preset = |w: Worlds, when: &str| {
+        let installed = world::generator::installed();
+        let own = &installed.preset("minecraft:flat").unwrap().overworld;
+        assert_eq!((w.overworld.stem().generator, &w.overworld.stem().settings), (own.generator, &own.settings), "{when}：回到预设的");
+        assert_eq!((heights(&w.overworld), w.overworld.stem().dimension.has_skylight), ((-64, 384), true), "{when}");
+    };
+    overridden(With::default().play(&root), "新世界");
+    assert!(saved(&root).get(OVERWORLD).is_none(), "world.json 的 dimensions 里不写主世界");
+    fs::remove_dir_all(&pack).unwrap();
+    preset(With::default().play(&root), "拿掉以后");
+    // 没有数据包时存过的旧世界，后来放进数据包
+    add_pack(&root, "a", &files);
+    overridden(With::default().play(&root), "旧世界");
+    fs::remove_dir_all(&pack).unwrap();
+    preset(With::default().look(&root), "又拿掉以后");
+}
+
+// level-set / design.md D4：没有数据包盖掉主世界时，存档里主世界记着的高度优先
+#[test]
+fn 旧世界的主世界高度不变() {
+    let root = Root::new("set-overworld-old");
+    assert_eq!(heights(&With::default().play(&root).overworld), (-64, 384), "前提：建的时候是 -64 到 319");
+    // 只换了维度类型，没有写 dimension/overworld.json
+    add_pack(&root, "a", &[("minecraft/dimension_type/overworld.json", cave_type())]);
+    assert_eq!(heights(&With::default().look(&root).overworld), (-64, 384), "高度还是存档里记着的");
+}
+
+// level-set / design.md D4：自己选了层的超平坦，被 0 到 2047 的数据包盖过一次，层还在
+#[test]
+fn 盖掉过的超平坦层还在() {
+    let root = Root::new("set-overworld-tall");
+    let own = flat("rmc:tall", &["bedrock", "sand"]);
+    let pack = add_pack(&root, "a", &[("minecraft/dimension/overworld.json", own.clone())]);
+    assert_generator(&With::default().play(&root).overworld, &own);
+    assert_generator(&With::default().play(&root).overworld, &own);
+    fs::remove_dir_all(&pack).unwrap();
+    let w = With::default().look(&root);
+    assert_eq!(w.overworld.stem().settings, world::generator::installed().preset("minecraft:flat").unwrap().overworld.settings);
+}
+
+// level-set / design.md D4：引擎不支持的噪声设置不能悄悄换成主世界的，缺必填字段的算写错
+#[test]
+fn 噪声设置不对的维度() {
+    let ok = noise("minecraft:overworld", "minecraft:overworld");
+    let edit = |f: &dyn Fn(&mut serde_json::Map<String, Value>)| {
+        let mut v = ok.clone();
+        f(v["generator"].as_object_mut().unwrap());
+        v
+    };
+    let with = With { jar: Some(JAR.clone()), ..With::default() };
+    for (n, dim) in [ok.clone(), edit(&|g| drop(g.insert("settings".into(), json!({ "sea_level": 0 }))))].into_iter().enumerate() {
+        let root = Root::new(&format!("set-noise-{n}"));
+        add_pack(&root, "a", &[("rmc_test/dimension/deep.json", dim)]);
+        let log = world::log::Capture::start();
+        assert_eq!(with.look(&root).names(), [OVERWORLD], "第 {n} 个");
+        assert!(log.has("rmc_test:deep"), "第 {n} 个：{:?}", log.lines());
+    }
+    let mut bad = vec![("settings", edit(&|g| drop(g.remove("settings")))), ("biome_source", edit(&|g| drop(g.remove("biome_source"))))];
+    bad.push(("layers", json!({ "type": "rmc:tall", "generator": { "type": "minecraft:flat" } })));
+    for (field, dim) in bad {
+        let root = Root::new(&format!("set-missing-{field}"));
+        add_pack(&root, "a", &[("rmc_test/dimension/deep.json", dim)]);
+        let e = with.refused(&root);
+        assert!(e.contains("rmc_test:deep") && e.contains(field), "{e}");
+    }
+}
+
+// level-set / design.md D4：带条件的维度文件跳过，存档里同一个 id 的接着用
+#[test]
+fn 带条件的维度文件() {
+    let root = Root::new("set-conditions");
+    let mut dim = flat("absent_mod:none", &["stone"]);
+    dim["neoforge:conditions"] = json!([{ "type": "neoforge:mod_loaded", "modid": "absent_mod" }]);
+    add_pack(&root, "a", &[("rmc_test/dimension/cave.json", dim), ("rmc_test/dimension_type/cave.json", cave_type())]);
+    let log = world::log::Capture::start();
+    assert_eq!(With::default().look(&root).names(), [OVERWORLD]);
+    assert!(log.lines().iter().any(|l| l.contains(CAVE) && l.contains("neoforge:conditions")), "{:?}", log.lines());
+    let own = flat(CAVE, &["sand"]);
+    let _mod = Registered::new(with_dimensions(&[(CAVE, &own)]));
+    let root = Root::new("set-conditions-preset");
+    let mut off = flat(CAVE, &["stone"]);
+    off["neoforge:conditions"] = json!([{ "type": "neoforge:false" }]);
+    add_pack(&root, "a", &[("rmc_test/dimension/cave.json", off), ("rmc_test/dimension_type/cave.json", cave_type())]);
+    assert_generator(MODDED.look(&root).get(CAVE).1, &own);
+}
