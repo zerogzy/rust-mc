@@ -14,8 +14,8 @@ fn quad(dir: usize, v: [[f32; 3]; 4], uv: [f32; 4], layer: u32) -> Quad {
     Quad { pos: v, uv: [[u0, v0], [u0, v1], [u1, v1], [u1, v0]], layer, flags: dir as u32 | (dir as u32) << qflag::SHADE, tint: 0xFF_FFFF, pad: 0 }
 }
 
-pub fn quads(tag: u32) -> Vec<Quad> {
-    let veins: Vec<&str> = match sim::tech::item_data(tag) {
+pub fn quads(s: &sim::item::Stack) -> Vec<Quad> {
+    let veins: Vec<&str> = match s.tech() {
         Some(ItemData::Coresample { veins, .. }) => veins.iter().map(|v| v.0.as_str()).collect(),
         _ => Vec::new(),
     };

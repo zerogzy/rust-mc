@@ -87,7 +87,7 @@ impl Edits<'_> {
         let used: Vec<u8> = t.procs.iter().flat_map(|p| p.slots.iter().copied()).collect();
         let fluids: Vec<Fs> = t.tanks.iter().map(|x| x.stack()).collect();
         let items = &self.lv.entities[&m].items;
-        let comps: Vec<Option<crate::item::Stack>> = (0..8).map(|i| if used.contains(&(i as u8)) { None } else { items.get(i).copied().flatten() }).collect();
+        let comps: Vec<Option<crate::item::Stack>> = (0..8).map(|i| if used.contains(&(i as u8)) { None } else { items.get(i).cloned().flatten() }).collect();
         let mut found = false;
         for f in fluids {
             if let Some(r) = recipe::mixer(f, &comps) {

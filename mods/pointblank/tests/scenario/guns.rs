@@ -31,7 +31,7 @@ fn armed(name: &str, n: u32) -> Rig {
 }
 
 fn loaded(r: &Rig) -> u32 {
-    stack::build(&r.g.inv.items[0].expect("手里应有枪")).loaded()
+    stack::build(&r.g.inv.items[0].clone().expect("手里应有枪")).loaded()
 }
 
 fn count(r: &Rig, name: &str) -> u32 {
@@ -153,7 +153,7 @@ fn loads_only_what_it_has() {
     assert_eq!((loaded(&r), count(&r, "ammo762")), (8, 0));
     // 也不会超过弹匣
     r.g.inv.items[9] = some("ammo762", 64);
-    let full = stack::build(&r.g.inv.items[0].unwrap()).capacity();
+    let full = stack::build(&r.g.inv.items[0].clone().unwrap()).capacity();
     r.send(Ask::Load { off: false, count: 1000 });
     assert_eq!((loaded(&r), count(&r, "ammo762")), (full, 64 - (full - 8)));
 }
@@ -232,17 +232,17 @@ fn grenades_and_the_off_hand() {
 #[test]
 fn holsters_on_back_and_belt() {
     let mut r = armed("ak47", 7);
-    let gun = r.g.inv.items[0];
-    let at = |r: &Rig, k: &str| r.g.inv.extra.slots[r.g.inv.extra.table().index(k).expect("应有这一格")];
+    let gun = r.g.inv.items[0].clone();
+    let at = |r: &Rig, k: &str| r.g.inv.extra.slots[r.g.inv.extra.table().index(k).expect("应有这一格")].clone();
     r.send(Ask::Holster { back: false });
-    assert_eq!((r.g.inv.items[0], at(&r, BELT)), (gun, None), "长枪放不进腰带");
+    assert_eq!((r.g.inv.items[0].clone(), at(&r, BELT)), (gun.clone(), None), "长枪放不进腰带");
     r.send(Ask::Holster { back: true });
-    assert_eq!((r.g.inv.items[0], at(&r, BACK)), (None, gun));
+    assert_eq!((r.g.inv.items[0].clone(), at(&r, BACK)), (None, gun.clone()));
     r.g.inv.items[0] = own("glock17");
     r.send(Ask::Holster { back: false });
-    assert_eq!((r.g.inv.items[0], at(&r, BELT)), (None, own("glock17")));
+    assert_eq!((r.g.inv.items[0].clone(), at(&r, BELT)), (None, own("glock17")));
     r.send(Ask::Holster { back: true });
-    assert_eq!((r.g.inv.items[0], at(&r, BACK)), (gun, None), "拔出来，子弹还在");
+    assert_eq!((r.g.inv.items[0].clone(), at(&r, BACK)), (gun, None), "拔出来，子弹还在");
 }
 
 fn parts(r: &Rig) -> Vec<BlockId> {
@@ -263,22 +263,22 @@ fn parts_that_do_not_fit() {
     for id in [bad, STONE] {
         r.g.inv.carried = Some(Stack::new(id, 1));
         r.send(put());
-        assert_eq!((parts(&r), r.g.inv.carried), (was.clone(), Some(Stack::new(id, 1))), "枪和手上都不变");
+        assert_eq!((parts(&r), r.g.inv.carried.clone()), (was.clone(), Some(Stack::new(id, 1))), "枪和手上都不变");
         r.g.inv.items[20] = r.g.inv.carried.take();
         r.send(quick());
-        assert_eq!((parts(&r), r.g.inv.items[20]), (was.clone(), Some(Stack::new(id, 1))));
+        assert_eq!((parts(&r), r.g.inv.items[20].clone()), (was.clone(), Some(Stack::new(id, 1))));
     }
     // 装得上的：手上少一个，再点一下拆回手上；Shift 直接进出背包
     r.g.inv.items[20] = None;
     r.g.inv.carried = Some(Stack::new(good, 1));
     r.send(put());
-    assert_eq!((parts(&r).contains(&good), r.g.inv.carried), (true, None));
+    assert_eq!((parts(&r).contains(&good), r.g.inv.carried.clone()), (true, None));
     let at = bench::category(good).map(String::from);
     r.send(Ask::Part { path: "/".into(), at: at.clone(), shift: false });
-    assert_eq!((parts(&r), r.g.inv.carried.map(|s| (s.id, s.count))), (was.clone(), Some((good, 1))));
+    assert_eq!((parts(&r), r.g.inv.carried.clone().map(|s| (s.id, s.count))), (was.clone(), Some((good, 1))));
     r.g.inv.items[20] = r.g.inv.carried.take();
     r.send(quick());
-    assert_eq!((parts(&r).contains(&good), r.g.inv.items[20]), (true, None));
+    assert_eq!((parts(&r).contains(&good), r.g.inv.items[20].clone()), (true, None));
     r.send(Ask::Part { path: "/".into(), at, shift: true });
     let bag = r.g.inv.items.iter().flatten().filter(|s| s.id == good).count();
     assert_eq!((parts(&r), r.g.inv.carried, bag), (was, None, 1));
@@ -303,7 +303,7 @@ fn prints_only_with_materials() {
         let s = Stack::named(name, *n as u8).or_else(|| Stack::named(&full(name), *n as u8));
         r.g.inv.items[i] = Some(s.unwrap_or_else(|| panic!("应有材料 {name}")));
     }
-    let bag = r.g.inv.items;
+    let bag = r.g.inv.items.clone();
     let made = |r: &Rig| r.g.inv.items.iter().flatten().filter(|s| s.id == p.id).map(|s| s.count as u32).sum::<u32>();
     let ask = || Ask::Print { pos: at.to_array(), recipe: recipe as u32 };
     // 那里没有打印机
@@ -317,10 +317,10 @@ fn prints_only_with_materials() {
     open(&mut r, at);
     // 少一个
     sim::item::take(&mut r.g.inv.items[0], 1);
-    let short = r.g.inv.items;
+    let short = r.g.inv.items.clone();
     r.send(ask());
     assert_eq!(r.g.inv.items, short, "材料不够：什么都不变");
-    r.g.inv.items = bag;
+    r.g.inv.items = bag.clone();
     // 够不着
     r.g.player.pos.x += 100.0;
     r.send(ask());
@@ -392,7 +392,7 @@ fn rifle() -> Stack {
         b.load(17);
         b.settle();
     });
-    Stack { title: sim::item::title_id("老伙计"), ..s }
+    Stack { title: sim::item::Name::new("老伙计"), ..s }
 }
 
 // pointblank / 枪的样子跟着物品走 / 存下再读
@@ -417,7 +417,7 @@ fn builds_survive_text_and_the_wire() {
     for d in data().defs.iter().filter(|d| d.gun.is_some()) {
         let mut s = Stack::new(d.id, 1);
         stack::change(&mut s, |b| b.load(1));
-        guns += (s.comps != 0) as u32;
+        guns += !s.comps.is_empty() as u32;
         assert_eq!(server::stack::read(&server::stack::write(&s, &lv)).expect("读得出来").stack, Some(s), "{}", d.name);
     }
     assert!(guns > 10, "前提：有枪装上了子弹");
@@ -430,7 +430,7 @@ fn builds_survive_text_and_the_wire() {
     // 不认识的配件扔掉，枪还在；写着别的枪的当刚做出来的
     assert_eq!(stack::read("m16a1{no_such_part{|||}|||}"), stack::read("m16a1{|||}"));
     let wrong = sim::components::load(r#"{"minecraft:custom_data":{"pointblank_build":"ak47{||:9||}"}}"#);
-    assert!(wrong != 0, "前提：登记得上");
+    assert!(!wrong.is_empty(), "前提：登记得上");
     let s = Stack { comps: wrong, ..own("m16a1").unwrap() };
     assert_eq!(stack::build(&s), stack::fresh(s.id));
 }

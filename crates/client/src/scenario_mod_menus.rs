@@ -101,7 +101,7 @@ fn right_click(g: &mut Game, p: IVec3) -> Did {
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: Some([None; 9]),
+        hotbar: Some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -137,7 +137,7 @@ impl Bench {
         place(&mut g, "rmc_test_a:bin", P0);
         let be = g.lv.entities.get_mut(&P0).unwrap();
         assert_eq!(be.items.len(), 9, "前提：bin 有 9 格");
-        for &(i, s) in items {
+        for (i, s) in items.iter().cloned() {
             be.items[i] = Some(s);
         }
         let did = right_click(&mut g, P0);
@@ -170,12 +170,12 @@ impl Bench {
 
     /// 方块实体的 9 格。
     fn items(&self) -> Vec<Option<(&'static str, u8)>> {
-        self.g.lv.entities[&P0].items.iter().map(|s| key(*s)).collect()
+        self.g.lv.entities[&P0].items.iter().map(|s| key(s.clone())).collect()
     }
 
     /// 玩家物品栏 36 格里有东西的：(第几格, 东西)。
     fn bag(&self) -> Vec<(usize, Option<(&'static str, u8)>)> {
-        self.inv.items.iter().enumerate().filter(|s| s.1.is_some()).map(|(i, s)| (i, key(*s))).collect()
+        self.inv.items.iter().enumerate().filter(|s| s.1.is_some()).map(|(i, s)| (i, key(s.clone()))).collect()
     }
 }
 
@@ -207,11 +207,11 @@ fn 放进去的东西写回() {
         let mut b = Bench::open(&[]);
         b.inv.items[0] = Some(stack("minecraft:cobblestone", 5));
         b.click(hotbar(0), false);
-        assert_eq!(key(b.inv.carried), want("minecraft:cobblestone", 5), "点快捷栏第 1 格后鼠标上");
+        assert_eq!(key(b.inv.carried.clone()), want("minecraft:cobblestone", 5), "点快捷栏第 1 格后鼠标上");
         b.click(boxed(0), false);
         b.close();
         assert_eq!(b.items(), only(&[(0, "minecraft:cobblestone", 5)]), "方块实体的格子");
-        assert_eq!(key(b.inv.items[0]), None, "快捷栏第 1 格应是空的");
+        assert_eq!(key(b.inv.items[0].clone()), None, "快捷栏第 1 格应是空的");
         assert_eq!(b.bag(), vec![], "圆石不应还在玩家物品栏里");
     });
 }
@@ -227,7 +227,7 @@ fn 不收的放不进去() {
         b.click(boxed(8), false);
         assert_eq!(b.shown(boxed(8)), None, "界面上容器第 8 格应还是空的");
         assert_eq!(b.items(), only(&[]), "方块实体应还是空的");
-        assert_eq!(key(b.inv.carried), want("minecraft:dirt", 5), "鼠标上应还是 5 个泥土");
+        assert_eq!(key(b.inv.carried.clone()), want("minecraft:dirt", 5), "鼠标上应还是 5 个泥土");
 
         // 对照：同一个位置放得进圆石，说明上面确实点在第 8 格上。中间先把泥土放进快捷栏，免得连点同一格算成双击
         b.click(hotbar(5), false);
@@ -382,7 +382,7 @@ fn five(items: &[(usize, Stack)]) -> Game {
     let mut g = Game::with_hooks(shared(), 1);
     let mut e = Edits::new(&g.world, &mut g.lv);
     e.set(P0, reg().default_of("rmc_test_five:five").expect("登记过"));
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         e.entity(P0).items[i] = Some(s);
     }
     e.flush();
@@ -440,7 +440,7 @@ fn jar_empty_slot_icon_goes_away() {
         };
         // 第 4 格在 (80, 20)
         assert_eq!(look(&[]), (vec![[ORIGIN.0 + 80.0, ORIGIN.1 + 20.0]], None), "空着时只有这一格画图标");
-        assert_eq!(look(&[(4, dirt)]), (vec![], Some(dirt)), "放了东西就不画了");
+        assert_eq!(look(&[(4, dirt.clone())]), (vec![], Some(dirt.clone())), "放了东西就不画了");
         assert_eq!(look(&[(1, dirt)]).0.len(), 1, "别的格子有东西不影响");
     });
 }

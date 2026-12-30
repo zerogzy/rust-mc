@@ -198,7 +198,7 @@ pub fn toggle(e: &mut Edits, p: IVec3) {
 }
 
 pub fn tick_generator(e: &mut Edits, p: IVec3, id: BlockId) {
-    let fuel = e.entity(p).items[0];
+    let fuel = e.entity(p).items[0].clone();
     let h = e.home(p);
     let ready = h.enabled && !h.overloaded;
     if ready

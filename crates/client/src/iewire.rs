@@ -114,7 +114,7 @@ fn push(out: &mut Vec<gfx::EntityVertex>, p: [Vec3; 4], uv: [[f32; 2]; 4], color
 pub fn hud(gui: &mut Gui, cv: &mut Canvas, held: Option<sim::item::Stack>, aimed: Option<IVec3>, feet: DVec3) {
     let Some(s) = held else { return };
     let Some(w) = Wire::of_coil(s.name()) else { return };
-    let Some(sim::tech::ItemData::Link(l)) = sim::tech::item_data(s.tag) else { return };
+    let Some(sim::tech::ItemData::Link(l)) = s.tech() else { return };
     let pos = IVec3::from(l.cp);
     let d = match aimed {
         Some(a) => (a - pos).as_dvec3().length_squared(),

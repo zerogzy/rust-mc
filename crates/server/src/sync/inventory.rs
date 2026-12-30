@@ -13,7 +13,6 @@ use protocol::game::inventory::*;
 use protocol::game::player::ClientboundSetHeldSlot;
 use protocol::game::types::ItemStack;
 use protocol::{ByteReader, CodecError, Component, ConnectionHandle, FriendlyByteBuf};
-use sim::item::title_text;
 use sim::level::Level;
 use sim::menu::MenuKey;
 use sim::uses::Menu;
@@ -38,10 +37,10 @@ fn own_of(r: SlotRef) -> Option<usize> {
 
 fn own(inv: &Inventory, k: usize) -> Slot {
     match k {
-        0..36 => inv.items[k],
-        36..40 => inv.armor[k - 36],
-        40 => inv.offhand,
-        _ => inv.extra.slots[k - OWN],
+        0..36 => inv.items[k].clone(),
+        36..40 => inv.armor[k - 36].clone(),
+        40 => inv.offhand.clone(),
+        _ => inv.extra.slots[k - OWN].clone(),
     }
 }
 
@@ -311,7 +310,7 @@ impl Seen {
             }
         }
         self.slots.clone_from(&items);
-        self.carried = wire(inv.carried, lv);
+        self.carried = wire(inv.carried.clone(), lv);
         let state_id = self.next();
         let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item: self.carried.clone() });
     }
@@ -329,7 +328,7 @@ impl Seen {
                 let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack: now });
             }
         }
-        let carried = wire(inv.carried, lv);
+        let carried = wire(inv.carried.clone(), lv);
         if self.carried != carried {
             self.carried = carried.clone();
             let _ = to.send(ClientboundSetCursorItem { contents: carried });
@@ -340,7 +339,7 @@ impl Seen {
 /// 容器自己起的名字，或者打开它的模组指令给的标题；都没有的发空的，客户端照方块的名字写。
 fn title(c: &Container) -> Component {
     match &c.label {
-        _ if c.title != 0 => Component::literal(title_text(c.title).to_owned()),
+        _ if !c.title.is_empty() => Component::literal(c.title.as_str().to_owned()),
         Some(t) => crate::chat::component(t),
         None => Component::literal(""),
     }

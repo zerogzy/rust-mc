@@ -367,7 +367,7 @@ fn item_durability_changed() {
     g.ok("give @s iron_pickaxe");
     g.tick(1);
     let wear = |g: &mut CommandGame, n: u32| {
-        let s = g.host.items[0].expect("前提：手里有镐子");
+        let s = g.host.items[0].clone().expect("前提：手里有镐子");
         g.host.items[0] = Some(Stack { damage: s.damage + n as u16, ..s });
     };
     wear(&mut g, 1);
@@ -502,7 +502,7 @@ fn rewards() {
 #[test]
 fn rewards_that_do_not_fit_are_dropped() {
     let mut g = rewarding();
-    g.host.items = [Stack::named("dirt", 64); 36];
+    g.host.items = std::array::from_fn::<_, 36, _>(|_| Stack::named("dirt", 64));
     let dropped = |g: &mut CommandGame| {
         let list = g.events();
         list.iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some((stack.name(), stack.count)) } else { None }).collect::<Vec<_>>()
@@ -564,7 +564,7 @@ fn toast_content() {
     assert!(done(&g, "a") && done(&g, "quiet") && done(&g, "plain"));
     let toasts = g.commands.take_toasts();
     let titles: Vec<String> = toasts.iter().map(|t| t.title.render(&|key, _| key.to_string())).collect();
-    let seen: Vec<_> = toasts.iter().zip(&titles).map(|(t, title)| (t.icon.map(|s| (s.name(), s.count)), title.as_str(), t.frame)).collect();
+    let seen: Vec<_> = toasts.iter().zip(&titles).map(|(t, title)| (t.icon.clone().map(|s| (s.name(), s.count)), title.as_str(), t.frame)).collect();
     assert_eq!(seen, [(Some(("diamond", 1)), "甲", Frame::Goal)]);
     g.tick(1);
     assert_eq!(g.commands.take_toasts(), [], "只弹一次");

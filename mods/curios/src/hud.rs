@@ -17,7 +17,7 @@ pub fn draw(g: &mut dyn GuiGraphics, p: &dyn LocalPlayer) {
     }
     let charms = slots.table().slots().iter().zip(slots.slots.iter().zip(&slots.hidden)).filter(|(at, (_, hidden))| at.id.as_str() == CHARM && !**hidden);
     let mut y = TOP;
-    for s in charms.filter_map(|(_, (s, _))| *s) {
+    for s in charms.filter_map(|(_, (s, _))| s.clone()) {
         y += match s.name() {
             "filled_map" => map(g, level, &s, y),
             _ => line(g, p, level, &s, y),

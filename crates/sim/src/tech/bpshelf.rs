@@ -43,7 +43,7 @@ impl Edits<'_> {
             self.set(p, withb(id, &format!("blueprint_{slot}"), false));
             return Some(true);
         }
-        match *h.held {
+        match h.held.clone() {
             Some(s) if s.name() == "blueprint" => {
                 self.entity(p).items[slot] = Some(Stack { count: 1, ..s });
                 h.spend();

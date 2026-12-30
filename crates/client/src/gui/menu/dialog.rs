@@ -270,7 +270,7 @@ impl Open {
         let part = |g: &mut Gui, b: &Body| match b {
             Body::Message { text, width } => Part::Text(words(g, &(text.clone(), *width))),
             Body::Item { item, text, count, tooltip, size } => {
-                Part::Item { stack: *item, size: size.map(|v| v as f32), count: *count, tip: *tooltip, text: text.as_ref().map(|t| words(g, t)) }
+                Part::Item { stack: item.clone(), size: size.map(|v| v as f32), count: *count, tip: *tooltip, text: text.as_ref().map(|t| words(g, t)) }
             }
         };
         let body = d.body.iter().map(|b| part(g, b)).collect();
@@ -851,7 +851,7 @@ impl Menu {
                     && let Some(Part::Item { stack: Some(s), count, .. }) = self.shown.last().and_then(|o| o.body.get(i as usize))
                 {
                     // 不画个数、耐久条的，当它是全新的一个
-                    let s = if *count { *s } else { Stack { count: 1, damage: 0, ..*s } };
+                    let s = if *count { s.clone() } else { Stack { count: 1, damage: 0, ..s.clone() } };
                     g.item(cv, s, x, y, 0.0);
                 }
                 if focused {

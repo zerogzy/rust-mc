@@ -284,7 +284,7 @@ fn 锁住的旗帜不检查展示框照常() {
     r.give(0);
     r.ticks(20);
     // 世界里没有这面旗：没锁的画到那里就去掉
-    r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: 0 }];
+    r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: Default::default() }];
     let locked = r.lock();
     r.ticks(20);
     assert_eq!(r.g.lv.map(r.map).unwrap().banners, [], "前提：没锁的那张上去掉了");
@@ -332,7 +332,7 @@ fn 标记的次序() {
     let mut r = Rig::new();
     r.give(0);
     r.ticks(5);
-    let item = r.on(0, |g| g.inv.items[0]);
+    let item = r.on(0, |g| g.inv.items[0].clone());
     let (pos, dir) = (IVec3::new(3, 65, 5), 1);
     r.w.apply(&[((pos - sim::place::vec(dir)).to_array(), STONE)]);
     r.g.lv.frames.push(Frame { pos, dir, glow: false, item, rot: 0 });
@@ -340,7 +340,7 @@ fn 标记的次序() {
     let mut all = 0;
     for i in 0..40 {
         // 这里没装旗帜的模组，画到那一列时标记会去掉，所以每刻重新放上
-        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: 0 }];
+        r.g.lv.maps[0].banners = vec![MapBanner { pos: IVec3::new(9, 64, 9), color: 14, name: Default::default() }];
         // 走动着，标记才会一直重发
         r.on(0, |g| g.player.pos.x = 0.5 + 0.5 * i as f64);
         for p in r.tick().swap_remove(0) {

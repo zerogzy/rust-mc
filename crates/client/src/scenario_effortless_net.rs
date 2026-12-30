@@ -53,7 +53,7 @@ impl Builder {
         r.settle(server);
         server.execute_console(&format!("gamemode {} Alice", if mode == GameMode::Creative { "creative" } else { "survival" }));
         let stone = sim::item::Stack::named("stone", n);
-        person(server, |g| (g.inv.items, g.inv.selected) = ({ let mut i = [None; 36]; i[0] = stone; i }, 0));
+        person(server, |g| (g.inv.items, g.inv.selected) = ({ let mut i = [const { None }; 36]; i[0] = stone.clone(); i }, 0));
         r.wait(server, "模式和石头都到了", |_, r| r.c.game.player.mode == mode && r.c.game.inv.items[0] == stone && r.c.game.inv.selected == 0);
         {
             // 直线，只沿着地面（不然会照视线选成竖着的）
@@ -139,9 +139,9 @@ fn 联机放一排(scheme: Scheme) {
     let row = stones(&server, at);
     assert!(row.len() >= 3 && row.iter().all(|p| p[1..] == row[0][1..]), "应是一排：{row:?}");
     let left = 20 - row.len() as u8;
-    assert_eq!(person(&mut server, |g| g.inv.items[0].map(|s| s.count)), Some(Some(left)), "放几个用几个");
+    assert_eq!(person(&mut server, |g| g.inv.items[0].clone().map(|s| s.count)), Some(Some(left)), "放几个用几个");
     alice.r.wait(&mut server, "客户端看见了，手里也少了", |_, r| {
-        row.iter().all(|&p| r.block(p) == Some(id("stone"))) && r.c.game.inv.items[0].map(|s| s.count) == Some(left)
+        row.iter().all(|&p| r.block(p) == Some(id("stone"))) && r.c.game.inv.items[0].clone().map(|s| s.count) == Some(left)
     });
 }
 
@@ -215,7 +215,7 @@ fn 轻松建造转身就放() {
     let mut server = start(&dir);
     let mut alice = Builder::enter(&mut server, &home, Scheme::Quic, GameMode::Creative, 1);
     let stairs = sim::item::Stack::named("oak_stairs", 1);
-    person(&mut server, |g| g.inv.items[0] = stairs);
+    person(&mut server, |g| g.inv.items[0] = stairs.clone());
     alice.r.wait(&mut server, "手里换成楼梯", |_, r| r.c.game.inv.items[0] == stairs);
     alice.app.lock().eff.set_mode(Mode::Single);
     let c = &mut alice.r.c;

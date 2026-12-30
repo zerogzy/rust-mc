@@ -125,7 +125,7 @@ impl Rig {
     }
 
     fn hand(&self) -> Slot {
-        self.inv.items[self.inv.selected]
+        self.inv.items[self.inv.selected].clone()
     }
 
     /// 按住使用键最多 `max` 刻，手里这一格一变就松开；返回变的那一刻（从 1 数），一直没变是 None。

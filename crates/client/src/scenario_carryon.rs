@@ -72,7 +72,7 @@ impl Rig {
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 0.0, true);
         let mut inv = Inventory::default();
-        inv.items = [None; 36];
+        inv.items = [const { None }; 36];
         inv.offhand = None;
         inv.selected = 0;
         Self { p, inv, w: Flat::default(), lv, mobs, it: Interact::default(), _rules: rules }

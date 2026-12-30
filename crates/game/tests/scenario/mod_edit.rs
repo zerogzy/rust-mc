@@ -44,19 +44,19 @@ fn run(cmds: Vec<Cmd>, inv: &mut Inventory) -> Flat {
 #[test]
 fn places_and_takes_items() {
     let mut inv = Inventory::default();
-    inv.items = [None; 36];
+    inv.items = [const { None }; 36];
     inv.items[0] = Stack::named("stone", 10);
     inv.offhand = Stack::named("torch", 2);
     let step = Cmd::edit(|cx| {
         cx.edits.set(AT, STONE);
-        let s = cx.items.slots[0].expect("应看得到第 0 格");
+        let s = cx.items.slots[0].clone().expect("应看得到第 0 格");
         cx.items.slots[0] = s.with(s.count - 1);
         cx.items.slots[PlayerItems::OFFHAND] = None;
         cx.cmds.push(Cmd::Give(Stack::named("dirt", 1).unwrap()));
     });
     let w = run(vec![step], &mut inv);
     assert_eq!(w.block(AT.x, AT.y, AT.z), STONE, "世界里应有那块石头");
-    assert_eq!((inv.items[0], inv.offhand), (Stack::named("stone", 9), None));
+    assert_eq!((inv.items[0].clone(), inv.offhand), (Stack::named("stone", 9), None));
     assert_eq!(inv.items[1], Stack::named("dirt", 1), "接着执行的命令看到的是写回以后的物品栏");
 }
 
@@ -81,10 +81,10 @@ fn writes_back_armor_and_carried() {
     let step = Cmd::edit(|cx| {
         assert_eq!(cx.items.armor[2], Stack::named("iron_chestplate", 1), "看得到身上穿的");
         cx.items.armor[2] = None;
-        cx.items.carried = cx.items.carried.and_then(|s| s.with(2));
+        cx.items.carried = cx.items.carried.clone().and_then(|s| s.with(2));
     });
     run(vec![step], &mut inv);
-    assert_eq!((inv.armor[2], inv.carried), (None, Stack::named("stone", 2)));
+    assert_eq!((inv.armor[2].clone(), inv.carried), (None, Stack::named("stone", 2)));
 }
 
 /// mod-events / 模组连着生物一起改 / 让生物掉血再接着做
@@ -113,7 +113,7 @@ fn edits_mobs_along_with_the_world() {
     let before = g.mobs.get(id).unwrap().health;
     g.tick(&mut w, &mut game::NoHost::default());
     assert_eq!(g.mobs.get(id).map(|m| m.health), Some(before - 4.0));
-    assert_eq!((w.block(AT.x, AT.y, AT.z), g.inv.items[0]), (STONE, None));
+    assert_eq!((w.block(AT.x, AT.y, AT.z), g.inv.items[0].clone()), (STONE, None));
     assert_eq!(*seen.lock().unwrap(), [STONE], "接着执行的看得到改过的世界");
 }
 

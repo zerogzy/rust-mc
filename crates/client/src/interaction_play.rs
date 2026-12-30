@@ -89,7 +89,7 @@ impl App {
         c.game.player.set_mode(GameMode::Survival);
         c.game.player.flying = false;
         // 通用准备给的东西、地上的掉落都清掉：要空手
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.inv.selected = 0;
         c.game.drops.list.clear();
@@ -170,7 +170,7 @@ impl App {
             (What::Place, 4) => self.type_command("carryon place", true),
             (What::Clear, 4) => self.type_command("carryon clear", true),
             (What::Place | What::Clear, 5) => {
-                let chests: Vec<_> = self.camera.game.lv.entities.iter().filter(|(_, b)| b.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
+                let chests: Vec<_> = self.camera.game.lv.entities.iter().filter(|(_, b)| b.items.first().cloned().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3)).map(|(q, _)| *q).collect();
                 println!("交互试玩 {:?} 以后手上{}，装着圆石的箱子在 {chests:?}", p.what, if self.camera.game.inv.hands.busy { "还搬着" } else { "空了" });
                 if self.camera.game.inv.hands.busy || chests.len() != (p.what == What::Place) as usize {
                     eprintln!("交互试玩：指令的结果不对");
@@ -225,9 +225,9 @@ impl App {
                 println!("交互试玩 放下的 {at} 是 {}", r.full_id(id));
                 match self.camera.game.lv.entities.get(&at) {
                     Some(be) => {
-                        let items: Vec<String> = be.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| format!("第 {i} 格 {} ×{}", s.name(), s.count))).collect();
+                        let items: Vec<String> = be.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| format!("第 {i} 格 {} ×{}", s.name(), s.count))).collect();
                         println!("交互试玩 箱子里 {}", items.join("，"));
-                        let ok = be.items.first().copied().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3) && be.items.get(5).copied().flatten().is_some_and(|s| s.name() == "iron_sword");
+                        let ok = be.items.first().cloned().flatten().is_some_and(|s| s.name() == "cobblestone" && s.count == 3) && be.items.get(5).cloned().flatten().is_some_and(|s| s.name() == "iron_sword");
                         if !ok {
                             eprintln!("交互试玩：放下后箱子里的东西不对");
                             p.errors += 1;
@@ -293,7 +293,7 @@ impl App {
             }
             (What::Toss, 1) => {
                 self.do_act(Act::Drop);
-                let n = self.camera.game.inv.items[0].map_or(0, |s| s.count);
+                let n = self.camera.game.inv.items[0].clone().map_or(0, |s| s.count);
                 println!("交互试玩 丢完主手剩 {n} 个，地上 {} 个掉落物", self.camera.game.drops.list.len());
                 if n != 4 || self.camera.game.drops.list.is_empty() {
                     eprintln!("交互试玩：丢弃键没丢出 1 个");

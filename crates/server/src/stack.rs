@@ -6,9 +6,9 @@
 use game::stored::{TagKind, kind};
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, FriendlyByteBuf, StreamCodec};
-use sim::item::{Burst, Firework, Slot, Stack, firework, firework_id, title_id, title_text};
+use sim::item::{Burst, Firework, Name, Slot, Stack};
 use sim::level::Level;
-use sim::tech::{ItemData, data_from_text, data_readable, data_text, item_data};
+use sim::tech::{ItemData, data_from_text, data_readable, data_text};
 use sim::components;
 use std::sync::LazyLock;
 use world::Identifier;
@@ -78,7 +78,7 @@ pub fn write(s: &Stack, lv: &Level) -> ItemStack {
                 o.write_var_int(i as i32);
                 o.write_count(items.len())?;
                 for s in items {
-                    ITEM_STACK.encode(o, &s.map_or(ItemStack::EMPTY, |s| plain(&s)))?;
+                    ITEM_STACK.encode(o, &s.clone().map_or(ItemStack::EMPTY, |s| plain(&s)))?;
                 }
             }
             Ok(())
@@ -93,7 +93,7 @@ pub fn write(s: &Stack, lv: &Level) -> ItemStack {
 fn pack_of(s: &Stack, lv: &Level) -> Option<u32> {
     let i = match kind(s) {
         TagKind::Number if !sim::map::is_map(s) => s.tag,
-        TagKind::Tech => match item_data(s.tag) {
+        TagKind::Tech => match s.tech() {
             Some(ItemData::Mek(c)) => c.pack,
             _ => 0,
         },
@@ -141,18 +141,18 @@ pub fn plain(s: &Stack) -> ItemStack {
             Ok(())
         });
     }
-    if s.title != 0 {
-        put(out_, n.title, |o| o.write_utf_max(title_text(s.title), MAX_TEXT));
+    if !s.title.is_empty() {
+        put(out_, n.title, |o| o.write_utf_max(s.title.as_str(), MAX_TEXT));
     }
-    if s.comps != 0 {
-        put(out_, n.patch, |o| o.write_utf_max(&components::save(s.comps), MAX_TEXT));
+    if !s.comps.is_empty() {
+        put(out_, n.patch, |o| o.write_utf_max(&components::save(&s.comps), MAX_TEXT));
     }
     if s.tag == 0 {
         return out;
     }
     match kind(s) {
-        TagKind::Firework => put(out_, n.firework, |o| write_firework(o, firework(s.tag))),
-        TagKind::Tech => put(out_, n.tech, |o| o.write_utf_max(&data_text(s.tag), MAX_TEXT)),
+        TagKind::Firework => put(out_, n.firework, |o| write_firework(o, s.firework())),
+        TagKind::Tech => put(out_, n.tech, |o| o.write_utf_max(&data_text(s), MAX_TEXT)),
         TagKind::Number => put(out_, n.tag, |o| number(o, s.tag)),
     }
     out
@@ -207,7 +207,7 @@ pub fn check(i: &ItemStack) -> Result<(), CodecError> {
     decode(i, false).map(drop)
 }
 
-/// `keep` 是 false 时只检查：名字、补丁、烟花、科技数据不登记，读出来的 `Stack` 里这几样是 0。
+/// `keep` 是 false 时只检查：名字、补丁、烟花、科技数据不登记，读出来的 `Stack` 里没有这几样。
 fn decode(i: &ItemStack, keep: bool) -> Result<Read, CodecError> {
     let mut out = Read::default();
     if !i.is_empty() {
@@ -245,24 +245,28 @@ fn one(i: &ItemStack, mut extra: Option<Extra>, keep: bool) -> Result<Stack, Cod
             x if x == n.title => {
                 let text = r.read_str(MAX_TEXT)?;
                 if keep {
-                    s.title = title_id(text);
+                    s.title = Name::new(text);
                 }
             }
             x if x == n.patch => {
                 let text = r.read_str(MAX_TEXT)?;
-                let id = if keep { components::try_load(text, MAX_TEXT) } else { components::readable(text, MAX_TEXT).then_some(0) };
-                s.comps = id.ok_or_else(|| bad("组件补丁读不懂，或者太长"))?;
+                let patch = if keep { components::try_load(text, MAX_TEXT) } else { components::readable(text, MAX_TEXT).then(Default::default) };
+                s.comps = patch.ok_or_else(|| bad("组件补丁读不懂，或者太长"))?;
             }
             x if x == n.firework && kind == TagKind::Firework => {
                 let f = read_firework(r)?;
                 if keep {
-                    s.tag = firework_id(&f);
+                    s = s.with_firework(&f);
                 }
             }
             x if x == n.tech && kind == TagKind::Tech => {
                 let text = r.read_str(MAX_TEXT)?;
-                let tag = if keep { Some(data_from_text(text)).filter(|t| *t != 0) } else { data_readable(text).then_some(0) };
-                s.tag = tag.ok_or_else(|| bad("科技物品的数据读不懂"))?;
+                let unread = || bad("科技物品的数据读不懂");
+                if keep {
+                    s = s.with_tech(data_from_text(text).ok_or_else(unread)?);
+                } else if !data_readable(text) {
+                    return Err(unread());
+                }
             }
             x if x == n.tag && kind == TagKind::Number => s.tag = r.read_var_int()? as u32,
             x if x == n.inside => match &mut extra {
@@ -319,10 +323,10 @@ mod tests {
         let star = Burst { shape: 2, colors: vec![0xFF0000, 0x00FF00], fade: vec![0xFF], trail: true, twinkle: false };
         vec![
             Stack { count: 64, ..named("stone") },
-            Stack { damage: 300, title: title_id("老伙计"), ..named("diamond_pickaxe") },
+            Stack { damage: 300, title: Name::new("老伙计"), ..named("diamond_pickaxe") },
             Stack { comps: components::load("{\"minecraft:max_stack_size\":7}"), ..named("stick") },
-            Stack { tag: firework_id(&Firework { flight: 3, bursts: vec![star; 2] }), ..named("firework_rocket") },
-            Stack { tag: sim::tech::data_tag(&ItemData::Joules(1234)), ..named("energy_tablet") },
+            named("firework_rocket").with_firework(&Firework { flight: 3, bursts: vec![star; 2] }),
+            named("energy_tablet").with_tech(ItemData::Joules(1234)),
             Stack { tag: 41, ..named("filled_map") },
         ]
     }
@@ -331,7 +335,7 @@ mod tests {
     fn 每一种写了再读一样() {
         let lv = Level::new(1);
         for s in samples() {
-            assert_eq!(read(&write(&s, &lv)).unwrap().stack, Some(s), "{}", s.name());
+            assert_eq!(read(&write(&s, &lv)).unwrap().stack, Some(s.clone()), "{}", s.name());
         }
         assert!(write(&samples()[0], &lv).components.is_empty(), "普通物品不带组件");
         assert_eq!(read(&ItemStack::EMPTY).unwrap(), Read::default());
@@ -366,14 +370,14 @@ mod tests {
         }
     }
 
-    /// 只检查时名字、补丁、烟花、科技数据都是 0，别的照样读。
+    /// 只检查时名字、补丁、烟花、科技数据都没有，别的照样读。
     #[test]
     fn 只检查的读出来是_0() {
         let lv = Level::new(1);
         for s in samples() {
             let got = decode(&write(&s, &lv), false).unwrap().stack.unwrap();
             let tag = if kind(&s) == TagKind::Number { s.tag } else { 0 };
-            assert_eq!(got, Stack { title: 0, comps: 0, tag, ..s }, "{}", s.name());
+            assert_eq!(got, Stack { title: Default::default(), comps: Default::default(), tag, ..s }, "{}", s.name());
         }
     }
 
@@ -409,7 +413,7 @@ mod tests {
         let mut lv = Level::new(1);
         let small = lv.pack(vec![Some(named("diamond")), None]);
         let tool = Stack { tag: small, ..named("toolbox") };
-        let big = lv.pack(vec![Some(tool), Some(tool)]);
+        let big = lv.pack(vec![Some(tool.clone()), Some(tool)]);
         let s = Stack { tag: big, ..named("toolbox") };
         let r = read(&write(&s, &lv)).unwrap();
         assert_eq!((r.stack, r.inside), (Some(s), vec![(big, lv.packs[big as usize - 1].clone()), (small, lv.packs[small as usize - 1].clone())]));

@@ -46,7 +46,7 @@ pub fn register(r: &mut Registrar) {
             }
         };
         for k in [3, 2, 1] {
-            let Some(s) = ctx.armor[k].filter(|s| piece(s.id).is_some_and(|p| p.slot == k)) else { continue };
+            let Some(s) = ctx.armor[k].clone().filter(|s| piece(s.id).is_some_and(|p| p.slot == k)) else { continue };
             // 别人的停在最后一帧，盔甲架不放动画
             let age = match ctx.wearer {
                 Wearer::Me if k == 3 => Some(flip.age(&s)),

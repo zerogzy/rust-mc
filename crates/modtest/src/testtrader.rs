@@ -49,10 +49,10 @@ impl EntityMenu for Trade {
         matches!(stack.name(), "cobblestone" | "dirt")
     }
     fn result(&mut self, inputs: &[Slot]) -> Slot {
-        inputs[0].filter(|s| s.name() == "cobblestone").and_then(|_| Stack::named("dirt", 1))
+        inputs[0].clone().filter(|s| s.name() == "cobblestone").and_then(|_| Stack::named("dirt", 1))
     }
     fn take(&mut self, inputs: &mut [Slot]) {
-        inputs[0] = inputs[0].and_then(|s| s.with(s.count - 1));
+        inputs[0] = inputs[0].clone().and_then(|s| s.with(s.count - 1));
         self.trades += 1;
     }
     fn button(&mut self, id: i32, _items: &mut MenuItems) {

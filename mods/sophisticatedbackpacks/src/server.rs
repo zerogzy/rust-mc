@@ -79,7 +79,7 @@ impl Host {
         }
         ids.sort_unstable();
         ids.dedup();
-        let looks: Vec<(u32, Look)> = ids.into_iter().map(|i| (i, lv.looks[i as usize])).collect();
+        let looks: Vec<(u32, Look)> = ids.into_iter().map(|i| (i, lv.looks[i as usize].clone())).collect();
         self.tell.send_to_all_players(Tell::Looks { reset: false, looks });
     }
 
@@ -91,11 +91,11 @@ impl Host {
         let Some(pack) = lv.pack_of(&mut s) else { return };
         match at {
             Where::Block(p) => {
-                cx.level().set_item(p, 0, Some(s));
+                cx.level().set_item(p, 0, Some(s.clone()));
             }
             w => {
                 if let Some(slot) = w.slot(cx.items) {
-                    *slot = Some(s);
+                    *slot = Some(s.clone());
                 }
             }
         }
@@ -124,7 +124,7 @@ impl Host {
         let (at, pack) = (o.menu.at, o.menu.pack);
         let near = if let Where::Block(p) = at { cx.player.pos.distance_squared(p.as_dvec3() + 0.5) <= REACH * REACH } else { true };
         let item = stack_at(at, cx);
-        if !near || !cx.player.alive() || !o.menu.still_there(cx.items, item) {
+        if !near || !cx.player.alive() || !o.menu.still_there(cx.items, item.clone()) {
             if cx.player.alive() {
                 o.menu.act(crate::menu::PackAct::Close, creative(cx), cx.items, lv);
                 self.effects(o, cx);
@@ -236,7 +236,7 @@ fn creative(cx: &EditCx) -> bool {
 
 fn stack_at(at: Where, cx: &mut EditCx) -> Slot {
     match at {
-        Where::Block(p) => cx.level().items(p).first().copied().flatten(),
+        Where::Block(p) => cx.level().items(p).first().cloned().flatten(),
         w => w.get(cx.items),
     }
 }
@@ -296,7 +296,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
         }
         let Some(s) = ev.actor.player.attachments.get(h.session).filter(|s| !s.lock().worn.is_empty()) else { return };
         let store = ctx.data(Holder::Server, h.store);
-        let left = work::pickup(&s.lock().worn, &mut store.lock(), ev.stack);
+        let left = work::pickup(&s.lock().worn, &mut store.lock(), ev.stack.clone());
         ev.stack.count = left;
     });
 
@@ -338,7 +338,7 @@ impl Host {
         let store = self.store_of(cx);
         let mut lv = store.lock();
         self.publish(&mut lv);
-        let looks: Vec<(u32, Look)> = lv.looks.iter().enumerate().filter(|(_, l)| **l != Look::default()).map(|(i, l)| (i as u32, *l)).collect();
+        let looks: Vec<(u32, Look)> = lv.looks.iter().enumerate().filter(|(_, l)| **l != Look::default()).map(|(i, l)| (i as u32, l.clone())).collect();
         self.tell.reply(Tell::Looks { reset: true, looks });
     }
 }

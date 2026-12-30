@@ -134,7 +134,7 @@ fn 挖一片时工具照自己的掉耐久() {
         }
         put(&mut r, Build { state: State::Break, ..line(cell(0), cell(2)) }).expect("应做了");
         assert_eq!([0, 1, 2].map(|i| r.at(cell(i))), [AIR; 3], "前提：三格都挖掉了");
-        assert_eq!(r.items.slots[0].map(|s| s.damage), Some(2 * each), "一块 {each} 点");
+        assert_eq!(r.items.slots[0].clone().map(|s| s.damage), Some(2 * each), "一块 {each} 点");
     }
 }
 
@@ -149,7 +149,7 @@ fn 挖能盖掉的用手上的() {
     assert!(reg().block(r.at(FROM)).hardness > 0.0, "前提：藤蔓的硬度不是 0");
     put(&mut r, Build { state: State::Break, ..line(FROM, FROM) }).expect("应做了");
     assert_eq!(r.at(FROM), AIR, "前提：挖掉了");
-    assert_eq!([0, 1].map(|i| r.items.slots[i].map(|s| s.damage)), [Some(0), Some(2)]);
+    assert_eq!([0, 1].map(|i| r.items.slots[i].clone().map(|s| s.damage)), [Some(0), Some(2)]);
 }
 
 // mod-item-actions / 模组方块的旋转和镜像 / 轻松建造镜像时用行为

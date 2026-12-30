@@ -43,10 +43,10 @@ fn leaves_a_cloud() {
     let (mut g, mut w) = field();
     let bottle = filled("lingering_potion", "swiftness");
     // 碎的那一刻才有，再走的那一刻是它的第一刻
-    smash(&mut g, &mut w, bottle, SPOT);
+    smash(&mut g, &mut w, bottle.clone(), SPOT);
     let [c] = &g.lv.clouds[..] else { panic!("应正好有一朵云：{:?}", g.lv.clouds) };
     assert!(c.pos.distance(SPOT) < 0.01, "在碎的地方：{}", c.pos);
-    assert_eq!((c.radius, c.age, c.waiting(), c.item), (3.0, 1, true, bottle));
+    assert_eq!((c.radius, c.age, c.waiting(), c.item.clone()), (3.0, 1, true, bottle));
     // 迅捷 3402751（MobEffects）
     assert_eq!(c.color() & 0xFF_FFFF, 3_402_751);
     run(&mut g, &mut w, 8);

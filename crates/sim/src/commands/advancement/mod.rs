@@ -165,7 +165,7 @@ struct Listener {
 
 impl Listener {
     fn may(&self, d: &Done) -> bool {
-        self.mask.is_none_or(|m| d.item.is_some_and(|s| m & item_bit(s.id) != 0))
+        self.mask.is_none_or(|m| d.item.clone().is_some_and(|s| m & item_bit(s.id) != 0))
     }
 }
 
@@ -439,7 +439,7 @@ impl Ctx<'_> {
             let book = self.cmds.lib.advancements.clone();
             let Some(a) = book.all.get(&id).filter(|a| book.tree.contains_key(&id) && a.done(self.cmds.progress.got.get(&id))) else { continue };
             if let Some(d) = a.display.as_ref().filter(|d| d.toast) {
-                let toast = Toast { id: id.clone(), icon: d.icon, title: self.resolved(&d.title), frame: d.frame };
+                let toast = Toast { id: id.clone(), icon: d.icon.clone(), title: self.resolved(&d.title), frame: d.frame };
                 self.cmds.progress.toasts.push(toast);
             }
         }

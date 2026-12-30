@@ -359,7 +359,7 @@ fn thrown() {
                 lv.thrown.clear();
                 for k in 0..200 {
                     let a = k as f64 * 2.4;
-                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item, 0.05, 0);
+                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item.clone(), 0.05, 0);
                 }
             }
             assert_eq!(lv.thrown.len(), 200, "都还在飞");
@@ -381,7 +381,7 @@ fn clouds() {
             lv.bodies = (0..200).map(|k| cow(k, at(k / 4) + DVec3::new(far + (k % 4) as f64 * 0.5, 0.0, 0.0))).collect();
             let (mean, worst) = world_ticks(&mut lv, 400, |lv, t| {
                 // 开头错开，不都在同一刻看圈里有谁
-                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item, 0) };
+                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item.clone(), 0) };
                 if t == 0 {
                     lv.clouds = (0..50).map(new).collect();
                 }
@@ -407,13 +407,13 @@ fn stands() {
     // 火药只变饮用型的，配方最多；喷溅型的水瓶一条都对不上
     let mut splash = item("splash_potion");
     sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut splash);
-    let stuck = [Some(splash), Some(splash), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
-    let load = [Some(water), Some(water), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
+    let stuck = [Some(splash.clone()), Some(splash.clone()), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
+    let load = [Some(water.clone()), Some(water.clone()), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
     let stand = reg().default_of("brewing_stand").expect("装了 vanilla_extra");
     let at = |k: i32| IVec3::new(k % 20 * 2, 64, k / 20 * 2);
     println!("== stands：200 个酿造台，世界每刻平均 / 最慢一刻（µs）==");
     for i in 0..ROUNDS {
-        for (name, load) in [("空着", None), ("对不上", Some(stuck)), ("在酿", Some(load))] {
+        for (name, load) in [("空着", None), ("对不上", Some(stuck.clone())), ("在酿", Some(load.clone()))] {
             let rules = modtest::RulesDir::new();
             let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
             let mut edit = |g: &mut modtest::Game, f: &mut dyn FnMut(&mut Edits)| {
@@ -428,7 +428,7 @@ fn stands() {
             g.tick(1);
             let (mut sum, mut worst) = (0.0, 0f64);
             for t in 0..802 {
-                if let Some(load) = load.filter(|_| t % 401 == 0) {
+                if let Some(load) = load.clone().filter(|_| t % 401 == 0) {
                     edit(&mut g, &mut |e| {
                         for k in 0..200 {
                             e.entity(at(k)).items = load.to_vec();

@@ -123,7 +123,7 @@ fn game() -> Game {
     g.player.on_ground = true;
     g.spawned = true;
     g.allow_commands = true;
-    (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
     assert!(g.lv.game_rules.set(Rule::SPAWN_MOBS, 0));
     g.cmd.engine = sim::commands::Commands::new(None, &g.lv.hooks);
     plain(&mut g, &mut World::new(flat), "scoreboard objectives add t dummy");

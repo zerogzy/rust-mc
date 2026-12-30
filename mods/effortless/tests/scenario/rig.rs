@@ -56,7 +56,7 @@ impl Rig {
         let mut g = Game::new(&[m], rules.path()).unwrap_or_else(|e| panic!("{e}"));
         g.player.set_mode(mode);
         g.player.flying = false;
-        Self { g, items: PlayerItems::new(&[None; 36], None, 0), down: [false; 2], _rules: rules }
+        Self { g, items: PlayerItems::new(&[const { None }; 36], None, 0), down: [false; 2], _rules: rules }
     }
 
     pub fn client(mode: GameMode) -> (Self, Shared) {
@@ -101,7 +101,7 @@ impl Rig {
 
     /// 权威一侧收消息，交出的命令当场执行。
     fn deliver(&mut self) {
-        let who = Actor { player: &self.g.player, held: self.items.selected_stack(), offhand: None, armor: [None; 4] };
+        let who = Actor { player: &self.g.player, held: self.items.selected_stack(), offhand: None, armor: [const { None }; 4] };
         let cmds = deliver_payloads(&mut self.g.lv, &self.g.world, &who);
         self.run(cmds);
     }

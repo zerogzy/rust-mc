@@ -342,12 +342,12 @@ impl Game {
         let mut mobs = Mobs::new(seed);
         mobs.set_hooks(hooks.clone());
         let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() }
+        Self { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [const { None }; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() }
     }
 
     /// 事件里的玩家。
     pub fn actor(&self) -> Actor<'_> {
-        Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor }
+        Actor { player: &self.player, held: self.held.clone(), offhand: self.offhand.clone(), armor: self.armor.clone() }
     }
 
     /// 生物那边的"玩家这一刻的样子"（位置、手上的东西、天气和时刻取自 `lv`）。
@@ -362,9 +362,9 @@ impl Game {
             seen: true,
             prey: self.prey,
             sneaking: false,
-            held: name(self.held),
-            off: name(self.offhand),
-            worn: self.armor.map(name),
+            held: name(self.held.clone()),
+            off: name(self.offhand.clone()),
+            worn: self.armor.clone().map(name),
             look: self.player.look_vector().as_dvec3(),
             aim: None,
             day: self.lv.clock.rem_euclid(24000) as f64,
@@ -382,7 +382,7 @@ impl Game {
     }
 
     fn edit<R>(&mut self, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
-        let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+        let who = Actor { player: &self.player, held: self.held.clone(), offhand: self.offhand.clone(), armor: self.armor.clone() };
         let mut e = Edits::new(&self.world, &mut self.lv);
         let r = f(&mut e, &who);
         e.flush();
@@ -411,7 +411,7 @@ impl Game {
     /// 玩家用刷怪蛋放一只（`Mobs::spawn_egg`）。被取消是 None，否则是生物编号。
     pub fn spawn_egg(&mut self, kind: Kind, pos: DVec3) -> Option<u32> {
         let env = self.env();
-        let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+        let who = Actor { player: &self.player, held: self.held.clone(), offhand: self.offhand.clone(), armor: self.armor.clone() };
         self.mobs.spawn_egg(&self.world, &env, &who, kind, pos, false)
     }
 
@@ -458,7 +458,7 @@ impl Game {
     /// 玩家受伤（`Player::hurt_in`，看得到这局的世界）：先同步事件总线。处理器交出的命令在下一次 [`Self::tick`] 里执行。
     pub fn hurt_player(&mut self, cause: sim::vitals::Cause, damage: f32) -> bool {
         self.lv.brief(&mut self.player);
-        self.player.sync_bus(&self.lv, self.held, self.offhand, self.armor);
+        self.player.sync_bus(&self.lv, self.held.clone(), self.offhand.clone(), self.armor.clone());
         self.player.hurt_in(&self.world, cause, damage)
     }
 
@@ -484,7 +484,7 @@ impl Game {
     }
 
     fn fire<E: Event>(&mut self, make: impl for<'a> FnOnce(&'a Actor<'a>) -> E::Of<'a>) -> Fired {
-        let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+        let who = Actor { player: &self.player, held: self.held.clone(), offhand: self.offhand.clone(), armor: self.armor.clone() };
         let mut ev = make(&who);
         let cmds = self.lv.fire::<E>(&self.world, &mut ev);
         Fired { cancelled: ev.cancelled(), cmds }
@@ -525,7 +525,7 @@ impl Game {
         let skip = shift && (self.held.is_some() || self.offhand.is_some());
         let eye = self.player.pos + DVec3::new(0.0, 1.62, 0.0);
         for off in [false, true] {
-            let mut held = if off { self.offhand } else { self.held };
+            let mut held = if off { self.offhand.clone() } else { self.held.clone() };
             let done = self.edit(|e, who| {
                 let mut hand = Hand {
                     held: &mut held,
@@ -534,7 +534,7 @@ impl Game {
                     ate: None,
                     eye,
                     give: Vec::new(),
-                    hotbar: (!off).then_some([None; 9]),
+                    hotbar: (!off).then_some([const { None }; 9]),
                     seated: false,
                     meal: None,
                     bag: None,
@@ -547,7 +547,7 @@ impl Game {
                 if !skip && (!off || hand.held.is_some()) && e.use_block(&u, &mut hand) != Did::Pass {
                     return true;
                 }
-                let Some(s) = *hand.held else { return false };
+                let Some(s) = hand.held.clone() else { return false };
                 if e.use_item_on(&u, &mut hand) != Did::Pass {
                     return true;
                 }
@@ -616,14 +616,14 @@ impl Game {
         let hurts = std::mem::take(&mut self.player.hurts);
         let mut cmds = self.player.take_bus_cmds();
         cmds.extend({
-            let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+            let who = Actor { player: &self.player, held: self.held.clone(), offhand: self.offhand.clone(), armor: self.armor.clone() };
             sim::hooks::life_events(&mut self.lv, &self.world, &mut self.life, &who, hurts)
         });
         self.apply(cmds);
         // 再像 client 那样送达客户端消息（D12）、触发玩家每刻事件；交出的命令照 client 的路子以 Event::Cmd 放进
         // lv.events（Game 没有物品栏，测试用 take_cmds 取、要执行的自己 apply）
         let cmds = {
-            let who = Actor { player: &self.player, held: self.held, offhand: self.offhand, armor: self.armor };
+            let who = Actor { player: &self.player, held: self.held.clone(), offhand: self.offhand.clone(), armor: self.armor.clone() };
             sim::hooks::deliver_payloads(&mut self.lv, &self.world, &who)
         };
         self.lv.events.extend(cmds.into_iter().map(Ev::Cmd));
@@ -671,7 +671,7 @@ impl Game {
 
     /// 使用物品事件（没指着方块时右键）。手里没东西时返回 None。
     pub fn use_item(&mut self, off: bool) -> Option<Fired> {
-        let item = if off { self.offhand } else { self.held }?;
+        let item = if off { self.offhand.clone() } else { self.held.clone() }?;
         Some(self.fire::<UseItem>(|actor| UseItem { off, item, actor, cancel: false }))
     }
 
@@ -742,7 +742,7 @@ impl Game {
 
     /// `lv.events` 里掉出来的东西（`Pop` 和 `Throw`）。
     pub fn drops(&self) -> Vec<Stack> {
-        self.lv.events.iter().filter_map(|e| if let Ev::Pop { stack, .. } | Ev::Throw { stack, .. } = e { Some(*stack) } else { None }).collect()
+        self.lv.events.iter().filter_map(|e| if let Ev::Pop { stack, .. } | Ev::Throw { stack, .. } = e { Some(stack.clone()) } else { None }).collect()
     }
 }
 

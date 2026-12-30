@@ -169,8 +169,8 @@ impl BlockCtx<'_, '_> {
     }
 
     /// `pos` 这一格方块实体的自定义名字（`Nameable.getCustomName`）；没起名是 None。
-    pub fn custom_name(&self, pos: IVec3) -> Option<&'static str> {
-        self.e.lv.entities.get(&pos).filter(|b| b.title != 0).map(|b| crate::item::title_text(b.title))
+    pub fn custom_name(&self, pos: IVec3) -> Option<&str> {
+        self.e.lv.entities.get(&pos).filter(|b| !b.title.is_empty()).map(|b| b.title.as_str())
     }
 }
 

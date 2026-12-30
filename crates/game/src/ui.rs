@@ -125,35 +125,35 @@ pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3) {
         // 电路台的产物格（IESlot.NewOutput）：同样拿走才扣料
         // 沉浸工程工作台（CraftingTableMenu）：拿走产物才扣合成格；Shift = quickMoveStack 进格子 10..46（反着找：背包上两排、再存的 18 格），同样的一直做
         Do::IeBlueprint(p, _, all) if sim::tech::tk(e.get(p)) == sim::tech::Tk::CraftTable => {
-            let first = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).copied().flatten());
+            let first = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).cloned().flatten());
             loop {
-                let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).copied().flatten()) else { break };
-                if !first.is_some_and(|f| f.same(&o)) {
+                let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(sim::tech::craftingtable::OUT).cloned().flatten()) else { break };
+                if !first.clone().is_some_and(|f| f.same(&o)) {
                     break;
                 }
                 if all {
                     let mut storage: Vec<Option<sim::item::Stack>> = e.lv.entities.get(&p).map_or_else(Vec::new, |b| b.items[..sim::tech::craftingtable::STORAGE].to_vec());
-                    let mut items = inv.items;
+                    let mut items = inv.items.clone();
                     if !craft_table_move(&mut items, &mut storage, o) {
                         break;
                     }
                     let Some((_, spill)) = e.craft_table_take(p) else { break };
                     inv.items = items;
-                    e.entity(p).items[..sim::tech::craftingtable::STORAGE].copy_from_slice(&storage);
+                    e.entity(p).items[..sim::tech::craftingtable::STORAGE].clone_from_slice(&storage);
                     for r in spill {
-                        let left = inv.add(r, false);
+                        let left = inv.add(r.clone(), false);
                         if let Some(r) = r.with(left) {
                             e.lv.events.push(sim::level::Event::Pop { pos: at.floor().as_ivec3(), stack: r });
                         }
                     }
                 } else {
-                    let have = inv.carried.map_or(0, |c| c.count);
-                    if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max())
+                    let have = inv.carried.clone().map_or(0, |c| c.count);
+                    if inv.carried.clone().is_none_or(|c| c.same(&o) && have + o.count <= o.max())
                         && let Some((_, spill)) = e.craft_table_take(p)
                     {
                         inv.carried = o.with(have + o.count);
                         for r in spill {
-                            let left = inv.add(r, false);
+                            let left = inv.add(r.clone(), false);
                             if let Some(r) = r.with(left) {
                                 e.lv.events.push(sim::level::Event::Pop { pos: at.floor().as_ivec3(), stack: r });
                             }
@@ -166,10 +166,10 @@ pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3) {
         Do::IeBlueprint(p, k, all) => loop {
             let circuit = sim::tech::tk(e.get(p)) == sim::tech::Tk::CircuitTable;
             let idx = if circuit { sim::tech::logic::TABLE_OUT } else { sim::tech::workbench::OUT0 + k };
-            let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(idx).copied().flatten()) else { break };
+            let Some(o) = e.lv.entities.get(&p).and_then(|b| b.items.get(idx).cloned().flatten()) else { break };
             let take = |e: &mut sim::place::Edits| if circuit { e.table_take(p) } else { e.desk_take(p, k) };
             if all {
-                if inv.clone().add(o, false) > 0 {
+                if inv.clone().add(o.clone(), false) > 0 {
                     break;
                 }
                 if take(e).is_none() {
@@ -180,8 +180,8 @@ pub fn home_do(d: Do, e: &mut Edits, inv: &mut Inventory, at: DVec3) {
                     break;
                 }
             } else {
-                let have = inv.carried.map_or(0, |c| c.count);
-                if inv.carried.is_none_or(|c| c.same(&o) && have + o.count <= o.max()) && take(e).is_some() {
+                let have = inv.carried.clone().map_or(0, |c| c.count);
+                if inv.carried.clone().is_none_or(|c| c.same(&o) && have + o.count <= o.max()) && take(e).is_some() {
                     inv.carried = o.with(have + o.count);
                 }
                 break;
@@ -209,7 +209,7 @@ fn craft_table_move(items: &mut [Option<sim::item::Stack>; 36], storage: &mut [O
                     left -= n;
                 }
                 None if pass == 1 => {
-                    *slot = Some(o.with(left).unwrap_or(o));
+                    *slot = Some(o.with(left).unwrap_or(o.clone()));
                     left = 0;
                 }
                 _ => {}

@@ -53,7 +53,7 @@ impl App {
             errors += 1;
         }
         let c = &mut self.camera;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.inv.items[0] = sim::item::Stack::named("iron_sword", 1);
         c.game.inv.selected = 0;

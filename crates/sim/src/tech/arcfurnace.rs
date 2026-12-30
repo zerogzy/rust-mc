@@ -56,7 +56,7 @@ impl Edits<'_> {
             if t.v[2] == 0 {
                 let be = self.entity(m);
                 for i in ELECTRODES {
-                    if let Some(e) = be.items[i] {
+                    if let Some(e) = be.items[i].clone() {
                         be.items[i] = e.wear(1);
                     }
                 }
@@ -87,15 +87,15 @@ impl Edits<'_> {
             }
         }
         let items = self.lv.entities[&m].items.clone();
-        let mut adds = [None; 4];
+        let mut adds = [const { None }; 4];
         for (j, i) in ADD.enumerate() {
-            adds[j] = items[i].and_then(|s| s.with(s.count.saturating_sub(used[i])));
+            adds[j] = items[i].clone().and_then(|s| s.with(s.count.saturating_sub(used[i])));
         }
         for slot in IN {
             if used[slot] > 0 {
                 continue;
             }
-            let Some(s) = items[slot] else { continue };
+            let Some(s) = items[slot].clone() else { continue };
             let Some(r) = recipe::arc(&s, &adds) else { continue };
             let mut p = Proc::in_machine(r as i32, vec![slot as u8, 12, 13, 14, 15]);
             p.seed = (self.lv.random() as u64) << 32 | self.lv.random() as u64;
@@ -115,17 +115,17 @@ impl Edits<'_> {
         let out = self.arc_target(m, id, MAIN_OUT);
         if let Some((q, side)) = out {
             for i in OUT {
-                let Some(s) = self.lv.entities[&m].items[i] else { continue };
-                if self.put_into(q, side, Stack { count: 1, ..s }).is_none() {
+                let Some(s) = self.lv.entities[&m].items[i].clone() else { continue };
+                if self.put_into(q, side, Stack { count: 1, ..s.clone() }).is_none() {
                     self.entity(m).items[i] = s.with(s.count - 1);
                 }
             }
         }
-        if let Some(s) = self.lv.entities[&m].items[SLAG]
+        if let Some(s) = self.lv.entities[&m].items[SLAG].clone()
             && let Some((q, side)) = self.arc_target(m, id, SLAG_OUT)
         {
             let n = s.count.min(16);
-            let left = self.put_into(q, side, Stack { count: n, ..s }).map_or(0, |x| x.count);
+            let left = self.put_into(q, side, Stack { count: n, ..s.clone() }).map_or(0, |x| x.count);
             self.entity(m).items[SLAG] = s.with(s.count - (n - left));
         }
     }
@@ -140,12 +140,12 @@ impl Edits<'_> {
     /// additionalCanProcessCheck：三根电极都在，炉渣放得下。
     pub(crate) fn arc_can(&self, m: IVec3, p: &Proc) -> bool {
         let Some(be) = self.lv.entities.get(&m) else { return false };
-        if ELECTRODES.clone().any(|i| be.items.get(i).copied().flatten().is_none()) {
+        if ELECTRODES.clone().any(|i| be.items.get(i).cloned().flatten().is_none()) {
             return false;
         }
-        match ARC.get(p.r as usize).and_then(|r| r.slag) {
+        match ARC.get(p.r as usize).and_then(|r| r.slag.clone()) {
             None => true,
-            Some(sl) => match be.items[SLAG] {
+            Some(sl) => match be.items[SLAG].clone() {
                 None => true,
                 Some(c) => c.same(&sl) && c.count as u32 + sl.count as u32 <= 64,
             },
@@ -154,9 +154,9 @@ impl Edits<'_> {
 
     /// onProcessFinish：炉渣进格子；processFinish：倒钢水 40 刻。
     pub(crate) fn arc_finish(&mut self, m: IVec3, p: &Proc) {
-        if let Some(sl) = ARC.get(p.r as usize).and_then(|r| r.slag) {
+        if let Some(sl) = ARC.get(p.r as usize).and_then(|r| r.slag.clone()) {
             let be = self.entity(m);
-            be.items[SLAG] = match be.items[SLAG] {
+            be.items[SLAG] = match be.items[SLAG].clone() {
                 None => Some(sl),
                 Some(c) if c.same(&sl) => c.with(c.count.saturating_add(sl.count)),
                 x => x,
@@ -171,7 +171,7 @@ impl Edits<'_> {
         let items = self.lv.entities[&m].items.clone();
         let mut possible = Vec::new();
         for i in IN {
-            match items[i] {
+            match items[i].clone() {
                 None => {
                     if !simulate {
                         self.entity(m).items[i] = Some(s);
@@ -183,10 +183,10 @@ impl Edits<'_> {
                 _ => {}
             }
         }
-        possible.sort_by_key(|&i| items[i].map_or(0, |h| h.count));
+        possible.sort_by_key(|&i| items[i].clone().map_or(0, |h| h.count));
         let mut s = s;
         for i in possible {
-            let h = self.lv.entities[&m].items[i].unwrap();
+            let h = self.lv.entities[&m].items[i].clone().unwrap();
             let fill = (max - h.count).min(s.count);
             if !simulate {
                 self.entity(m).items[i] = h.with(h.count + fill);
@@ -217,7 +217,7 @@ impl Edits<'_> {
             }
             let (mut empty, mut largest, mut count) = (None, None, -1i32);
             for i in IN {
-                match items[i] {
+                match items[i].clone() {
                     Some(s) => {
                         if s.count > 1 && s.count as i32 > count {
                             largest = Some(i);
@@ -233,7 +233,7 @@ impl Edits<'_> {
             }
             let (Some(e), Some(l)) = (empty, largest) else { break };
             // 右键拿起一半（向上取整），左键整个放下
-            let s = items[l].unwrap();
+            let s = items[l].clone().unwrap();
             let half = s.count.div_ceil(2);
             let be = self.entity(m);
             be.items[l] = s.with(s.count - half);

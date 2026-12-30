@@ -132,7 +132,7 @@ impl PStack {
             return None;
         }
         let s = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        Some(self.list[(s % self.list.len() as u64) as usize])
+        Some(self.list[(s % self.list.len() as u64) as usize].clone())
     }
 }
 
@@ -1542,7 +1542,7 @@ impl Manual {
                 self.init(g);
                 return;
             }
-            if let Some(s) = self.highlighted {
+            if let Some(s) = self.highlighted.clone() {
                 if let Some(l) = self.links.get(s.name()).cloned() {
                     self.change_page(g, l, true);
                 }
@@ -1870,7 +1870,7 @@ impl Manual {
                     for s in &pg.st {
                         let Some(st) = s.now() else { continue };
                         let (sx, sy) = (ox + s.x as f32, oy + s.y as f32);
-                        g.item(cv, st, sx, sy, 0.0);
+                        g.item(cv, st.clone(), sx, sy, 0.0);
                         if !s.label.is_empty() {
                             let w = g.text_width(&s.label);
                             g.text(cv, &s.label, sx + 17.0 - w, sy + 9.0, 0xFFFF_FFFF, true);
@@ -1906,9 +1906,9 @@ impl Manual {
                         }
                         let xx = 60 - w2 + (i as f32 * 18.0 * sc) as i32;
                         let yy = if it.lines < 2 { 4 } else { 0 } + line * step;
-                        let s = it.stacks[item as usize];
+                        let s = it.stacks[item as usize].clone();
                         let (ax, ay) = (ox + xx as f32, oy + yy as f32);
-                        g.item(cv, Stack { count: 1, ..s }, (ax / sc).floor(), (ay / sc).floor(), 0.0);
+                        g.item(cv, Stack { count: 1, ..s.clone() }, (ax / sc).floor(), (ay / sc).floor(), 0.0);
                         if rx >= xx as f32 && rx < xx as f32 + 16.0 * sc && ry >= yy as f32 && ry < yy as f32 + 16.0 * sc {
                             hl = Some(s);
                         }
@@ -1988,8 +1988,8 @@ impl Manual {
                 }
             }
         }
-        if let Some(s) = hl {
-            let mut lines = stack_lines(g, &s);
+        if let Some(s) = &hl {
+            let mut lines = stack_lines(g, s);
             if let Some(l) = self.links.get(s.name()).cloned() {
                 let t = self.link_tip(g, &Some(l));
                 lines.push((t, 0xFFFF_FFFF));
@@ -2004,7 +2004,7 @@ impl Manual {
 /// checkMaterials：需要的材料（够了的打勾，数量补零对齐）。
 fn mats_tip(g: &mut Gui, mats: &[(String, u32, Option<String>)], inv: &Inventory) -> Vec<(String, u32)> {
     let mut out = vec![(g.tr("desc.immersiveengineering.info.reqMaterial"), 0xFFFF_FFFFu32)];
-    let all: Vec<Stack> = inv.items.iter().chain(inv.armor.iter()).chain(std::iter::once(&inv.offhand)).flatten().copied().collect();
+    let all: Vec<Stack> = inv.items.iter().chain(inv.armor.iter()).chain(std::iter::once(&inv.offhand)).flatten().cloned().collect();
     let has: Vec<bool> = mats
         .iter()
         .map(|(n, c, _)| {

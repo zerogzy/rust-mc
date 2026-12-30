@@ -55,7 +55,7 @@ pub fn nodes() -> Vec<Node> {
 
 /// 放进玩家的物品栏，放不下的掉在脚下。
 pub(in crate::commands) fn hand_over(c: &mut Ctx, stack: crate::item::Stack) {
-    let rest = c.host.give(stack);
+    let rest = c.host.give(stack.clone());
     let pos = c.host.player().pos;
     let lv = c.host.level_mut();
     match stack.with(rest) {
@@ -73,7 +73,7 @@ fn give(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let one = item.create(1)?;
     let name = item.shown(c.host);
     let count = a.opt_int("count").unwrap_or(1);
-    let max = one.map_or(1, |o| o.max().max(1) as i32);
+    let max = one.clone().map_or(1, |o| o.max().max(1) as i32);
     if count > max * 100 {
         return Err(err_with("commands.give.failed.toomanyitems", texts![max * 100, name]));
     }
@@ -98,7 +98,7 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         let mut n = 0;
         for i in 0..ALL_SLOTS {
             let mut slot = c.host.slot(i);
-            let Some(stack) = slot.filter(|x| a.opt_item_test("item").is_none_or(|t| t.has(x))) else { continue };
+            let Some(stack) = slot.clone().filter(|x| a.opt_item_test("item").is_none_or(|t| t.has(x))) else { continue };
             let k = match max {
                 Some(m) if m > 0 => (m - n).min(stack.count as i32),
                 _ => stack.count as i32,

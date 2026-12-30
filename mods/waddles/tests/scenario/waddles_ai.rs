@@ -156,7 +156,7 @@ fn panic_beats_tempt() {
     g.mobs.hurt(&g.world, i, 1.0, sim::mob::PLAYER, Some(from), 0.4);
     let m = mob(&g, id);
     assert!(m.alive() && m.health < m.max_hp(), "前提：挨了打、没死（血 {}）", m.health);
-    assert_eq!(g.held.map(|s| s.name()), Some("cod"), "前提：玩家手里还拿着鳕鱼");
+    assert_eq!(g.held.clone().map(|s| s.name()), Some("cod"), "前提：玩家手里还拿着鳕鱼");
 
     g.mob_ticks(2);
     let m = mob(&g, id);

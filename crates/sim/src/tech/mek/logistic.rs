@@ -231,8 +231,8 @@ impl Edits<'_> {
                 slots
                     .into_iter()
                     .map(|i| {
-                        let s = be.and_then(|b| b.items.get(i).copied().flatten());
-                        SimSlot { have: s, count: s.map_or(0, |s| s.count as u32), limit: 64, q, i }
+                        let s = be.and_then(|b| b.items.get(i).cloned().flatten());
+                        SimSlot { have: s.clone(), count: s.map_or(0, |s| s.count as u32), limit: 64, q, i }
                     })
                     .collect(),
             );
@@ -244,8 +244,8 @@ impl Edits<'_> {
             self.ports(q, side)
                 .into_iter()
                 .map(|(c, i)| {
-                    let s = self.lv.entities.get(&c).and_then(|b| b.items.get(i).copied().flatten());
-                    SimSlot { have: s, count: s.map_or(0, |s| s.count as u32), limit: 64, q: c, i }
+                    let s = self.lv.entities.get(&c).and_then(|b| b.items.get(i).cloned().flatten());
+                    SimSlot { have: s.clone(), count: s.map_or(0, |s| s.count as u32), limit: 64, q: c, i }
                 })
                 .collect(),
         )
@@ -273,11 +273,11 @@ impl Edits<'_> {
                         continue;
                     }
                     let s = &mut slots[i];
-                    if s.count > 0 && (s.count >= max || !s.have.is_some_and(|h| h.same(item))) {
+                    if s.count > 0 && (s.count >= max || !s.have.clone().is_some_and(|h| h.same(item))) {
                         continue;
                     }
                     if s.count == 0 {
-                        s.have = Some(*item);
+                        s.have = Some(item.clone());
                     }
                     let merged = count + s.count;
                     if merged > max {
@@ -320,7 +320,7 @@ impl Edits<'_> {
     /// TransporterUtils.canInsert：从 d 方向往 q 送这件东西，至少放得下一个。force = 回家（原版只对物流分类机有区别，这里没有分类机）。
     pub(crate) fn tp_can_insert(&self, q: IVec3, color: u8, s: &Stack, d: usize, force: bool) -> bool {
         let _ = (color, force);
-        let req = [ItemData { stack: *s, total: s.count as u32, slots: Vec::new() }];
+        let req = [ItemData { stack: s.clone(), total: s.count as u32, slots: Vec::new() }];
         self.predict(q, opposite(d), &req, false).is_some()
     }
 
@@ -348,10 +348,10 @@ impl Edits<'_> {
             }
             let slots = self.mek_item_slots(q, side, false);
             for &i in slots.iter().rev() {
-                if let Some(s) = self.lv.entities.get(&q).and_then(|b| b.items.get(i).copied().flatten())
+                if let Some(s) = self.lv.entities.get(&q).and_then(|b| b.items.get(i).cloned().flatten())
                     && self.mek_slot_releases(k, i, &s)
                 {
-                    add(s, q, i, s.count as u32, &mut out);
+                    add(s.clone(), q, i, s.count as u32, &mut out);
                 }
             }
             return out;
@@ -361,7 +361,7 @@ impl Edits<'_> {
         }
         let ports = self.ports(q, side);
         for &(c, i) in ports.iter().rev() {
-            let Some(s) = self.lv.entities.get(&c).and_then(|b| b.items.get(i).copied().flatten()) else { continue };
+            let Some(s) = self.lv.entities.get(&c).and_then(|b| b.items.get(i).cloned().flatten()) else { continue };
             // 熔炉的燃料格只能拿走桶；玻璃罩的肥料格只进不出
             if crate::level::kind(self.get(c)) == crate::level::Kind::Furnace && i == 1 && !matches!(s.name(), "bucket" | "water_bucket") {
                 continue;
@@ -369,7 +369,7 @@ impl Edits<'_> {
             if crate::tech::tk(self.get(c)) == crate::tech::Tk::Cloche && i < 3 {
                 continue;
             }
-            add(s, c, i, s.count as u32, &mut out);
+            add(s.clone(), c, i, s.count as u32, &mut out);
         }
         out
     }
@@ -382,7 +382,7 @@ impl Edits<'_> {
             }
             let t = k.min(n);
             n -= t;
-            let cur = self.entity(c).items[i];
+            let cur = self.entity(c).items[i].clone();
             self.entity(c).items[i] = cur.and_then(|s| s.with(s.count.saturating_sub(t as u8)));
             self.inventory_changed(c);
         }
@@ -416,7 +416,7 @@ impl Edits<'_> {
         let Some(dest) = t.dest() else { return };
         if let Some(v) = self.lv.mek_flow.get_mut(&dest) {
             for e in v.iter_mut().filter(|e| e.0 == t.uid) {
-                e.1 = s;
+                e.1 = s.clone();
             }
         }
     }
@@ -539,7 +539,7 @@ impl Edits<'_> {
                 if r.count < min {
                     continue;
                 }
-                let s = Stack { count: r.count.min(255) as u8, ..req[r.idx].stack };
+                let s = Stack { count: r.count.min(255) as u8, ..req[r.idx].stack.clone() };
                 if let Some((path, score)) = self.tp_astar(start, q, t.color, &s, home, false) {
                     out.push((path, score, r));
                 }
@@ -554,7 +554,7 @@ impl Edits<'_> {
         let paths = self.tp_paths(start, t, req, min);
         let (path, _, r) = paths.into_iter().next()?;
         t.idle = None;
-        let sent = Stack { count: r.count.min(255) as u8, ..req[r.idx].stack };
+        let sent = Stack { count: r.count.min(255) as u8, ..req[r.idx].stack.clone() };
         let _ = s;
         self.tp_set_path(t, sent, path, DEST, flowing);
         t.init = true;
@@ -577,7 +577,7 @@ impl Edits<'_> {
             }
             t.home = None;
         }
-        let Some((path, ptype)) = self.tp_idle_path(start, t, s, net) else { return false };
+        let Some((path, ptype)) = self.tp_idle_path(start, t, s.clone(), net) else { return false };
         if ptype == HOME {
             t.idle = None;
         }
@@ -600,7 +600,7 @@ impl Edits<'_> {
                 self.tp_loop_side(&mut ret, start, dir, color, net);
                 return Some((rev(ret), IDLE));
             }
-            let req = [ItemData { stack: s, total: s.count as u32, slots: Vec::new() }];
+            let req = [ItemData { stack: s.clone(), total: s.count as u32, slots: Vec::new() }];
             let paths = self.tp_paths(start, t, &req, 0);
             if let Some((path, _, _)) = paths.into_iter().next() {
                 t.idle = None;
@@ -693,9 +693,9 @@ impl Edits<'_> {
         if exec {
             t.uid = self.new_uid();
         }
-        let r = self.tp_recalc(p, &mut t, req[0].stack, req, min, exec)?;
+        let r = self.tp_recalc(p, &mut t, req[0].stack.clone(), req, min, exec)?;
         if exec {
-            let s = Stack { count: r.count.min(255) as u8, ..req[r.idx].stack };
+            let s = Stack { count: r.count.min(255) as u8, ..req[r.idx].stack.clone() };
             self.tp_add(p, t, s);
         }
         Some((r.idx, r.count))
@@ -704,7 +704,7 @@ impl Edits<'_> {
     /// 机器 / 漏斗往物流管道里放东西（CursedTransporterItemHandler）：返回没送进去的。
     pub(crate) fn tp_put(&mut self, p: IVec3, side: usize, s: Stack) -> Slot {
         let from = p + vec(side);
-        let req = [ItemData { stack: s, total: s.count as u32, slots: Vec::new() }];
+        let req = [ItemData { stack: s.clone(), total: s.count as u32, slots: Vec::new() }];
         let color = self.tp_color(p);
         match self.tp_insert(p, from, &req, color, 0, true) {
             Some((_, n)) => s.with(s.count - n.min(s.count as u32) as u8),
@@ -768,11 +768,11 @@ impl Edits<'_> {
         let n = list.len();
         for idx in 0..n {
             let mut t = std::mem::take(&mut list[idx]);
-            let Some(mut s) = items[idx] else {
+            let Some(mut s) = items[idx].clone() else {
                 self.flow_remove(&t);
                 continue;
             };
-            if !t.init && !self.tp_recalc_or_idle(p, &mut t, s, None) {
+            if !t.init && !self.tp_recalc_or_idle(p, &mut t, s.clone(), None) {
                 continue;
             }
             let prev_progress = t.progress;
@@ -798,7 +798,7 @@ impl Edits<'_> {
                             prev_set = Some(next);
                         } else if t.has_target() {
                             let d = t.side(p);
-                            let left = self.put_into(next, opposite(d), s);
+                            let left = self.put_into(next, opposite(d), s.clone());
                             match left {
                                 None => {
                                     self.flow_remove(&t);
@@ -807,7 +807,7 @@ impl Edits<'_> {
                                 Some(r) => {
                                     if r.count != s.count {
                                         s = r;
-                                        self.flow_update(&t, s);
+                                        self.flow_update(&t, s.clone());
                                     }
                                 }
                             }
@@ -818,7 +818,7 @@ impl Edits<'_> {
                 if done {
                     continue;
                 }
-                if !self.tp_recalc_or_idle(p, &mut t, s, prev_set) {
+                if !self.tp_recalc_or_idle(p, &mut t, s.clone(), prev_set) {
                     alive = false;
                 } else if prev_set.is_none() {
                     t.progress = 50;
@@ -844,7 +844,7 @@ impl Edits<'_> {
                         }
                     }
                 };
-                if retry && !self.tp_recalc_or_idle(p, &mut t, s, None) {
+                if retry && !self.tp_recalc_or_idle(p, &mut t, s.clone(), None) {
                     alive = false;
                 }
             }
@@ -862,10 +862,10 @@ impl Edits<'_> {
     /// recalculate：找新路线，找不到就逛 / 回家，都不行就掉出来（返回 false）。from = 刚从哪格回来。
     fn tp_recalc_or_idle(&mut self, p: IVec3, t: &mut Transit, s: Stack, from: Option<IVec3>) -> bool {
         let no_path = !t.has_target() || {
-            let req = [ItemData { stack: s, total: s.count as u32, slots: Vec::new() }];
-            self.tp_recalc(p, t, s, &req, 0, true).is_none()
+            let req = [ItemData { stack: s.clone(), total: s.count as u32, slots: Vec::new() }];
+            self.tp_recalc(p, t, s.clone(), &req, 0, true).is_none()
         };
-        if no_path && !self.tp_calc_idle(p, t, s) {
+        if no_path && !self.tp_calc_idle(p, t, s.clone()) {
             self.tp_drop(p, t, s);
             return false;
         }
