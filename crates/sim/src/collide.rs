@@ -160,10 +160,10 @@ impl Aabb {
 }
 
 /// 收集区域内所有方块的碰撞盒（原版 Level.getBlockCollisions）。往下多看一格：栅栏高一格半。
-/// 返回附近有没有能穿过去的方块（`flag::PASSABLE`）。
-pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) -> bool {
+/// 返回附近的方块带着 `flag::PASSABLE`、`flag::INSIDE` 里的哪些位。
+pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) -> u32 {
     out.clear();
-    let mut leafy = false;
+    let mut near = 0;
     let r = reg();
     let x0 = (region.min.x - EPS).floor() as i32 - 1;
     let y0 = (region.min.y - EPS).floor() as i32 - 1;
@@ -185,8 +185,8 @@ pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) ->
                     }
                 };
                 let st = r.state(id);
+                near |= st.flags & (flag::PASSABLE | flag::INSIDE);
                 if st.flag(flag::PASSABLE) {
-                    leafy = true;
                     continue;
                 }
                 let boxes = r.collision(id);
@@ -202,7 +202,7 @@ pub fn collect(w: &impl Blocks, region: &Aabb, ctx: Ctx, out: &mut Vec<Aabb>) ->
         }
     }
     w.extra(region, out);
-    leafy
+    near
 }
 
 /// ScaffoldingBlock.getCollisionShape。

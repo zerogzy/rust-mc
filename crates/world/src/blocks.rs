@@ -54,6 +54,8 @@ pub mod flag {
     pub const PASSABLE: u32 = 131072;
     /// 带 tintindex 的面跟着群系的草色（[`super::BlockProps::grass_tint`]）。
     pub const GRASS_TINT: u32 = 262144;
+    /// 有模组按方块登记了"身子在里面"的回调（`sim::entity_inside`）；按标签登记的不带。
+    pub const INSIDE: u32 = 524288;
 }
 
 /// 流体状态的各个位（State::fluid）：低 4 位是量 1..8。

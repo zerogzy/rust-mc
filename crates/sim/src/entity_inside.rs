@@ -9,7 +9,7 @@ use crate::mob::{Mob, Mobs};
 use crate::player::Player;
 use crate::vitals::Cause;
 use crate::Blocks;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use std::sync::OnceLock;
 use world::blocks::{Registry, flag, reg};
 use world::{AIR, BlockId};
@@ -43,6 +43,8 @@ pub trait InsideEntity {
 pub struct InsideCtx<'a> {
     /// 碰着的方块。
     pub state: BlockId,
+    /// 它在哪一格。
+    pub pos: IVec3,
     /// 这个实体这一刻碰着的第一格。
     pub first: bool,
     pub entity: &'a mut dyn InsideEntity,
@@ -53,13 +55,19 @@ pub type EntityInsideFn = fn(&mut InsideCtx);
 /// 按方块下标的回调；没有模组登记时是空的。
 static HANDLERS: OnceLock<Vec<Option<EntityInsideFn>>> = OnceLock::new();
 
+/// 登记的是哪些方块。
+pub(crate) enum Which {
+    /// 标签里的。`passable` = 连碰撞也去掉。
+    Tag { tag: String, passable: bool },
+    /// 这一个（方块下标），碰撞不动。
+    Block(u16),
+}
+
 /// 一次登记。
 pub(crate) struct Entry {
     pub mod_id: &'static str,
-    pub tag: String,
+    pub which: Which,
     pub f: EntityInsideFn,
-    /// 连碰撞也去掉。
-    pub passable: bool,
 }
 
 /// 登记的 → 按方块下标的表，并给去掉碰撞的方块的状态加上 [`flag::PASSABLE`]。同一个方块后登记的说了算。
@@ -68,32 +76,60 @@ pub(crate) fn table(list: &[Entry], r: &mut Registry) -> Result<Vec<Option<Entit
         return Ok(Vec::new());
     }
     let mut out = vec![None; r.blocks.len()];
-    let mut open = vec![false; r.blocks.len()];
-    for Entry { mod_id: id, tag, f, passable } in list {
+    let mut flags = vec![0; r.blocks.len()];
+    for Entry { mod_id: id, which, f } in list {
+        let (tag, passable) = match which {
+            Which::Tag { tag, passable } => (tag, passable),
+            Which::Block(b) => {
+                // 别的模组去掉的碰撞不动
+                out[*b as usize] = Some(*f);
+                flags[*b as usize] |= flag::INSIDE;
+                continue;
+            }
+        };
         if !r.has_tag(tag) {
             return Err(format!("模组 {id} 登记没有碰撞的方块：没有标签 {tag}"));
         }
         for (i, slot) in out.iter_mut().enumerate() {
             if r.tag(r.blocks[i].base, tag) {
                 *slot = Some(*f);
-                open[i] = *passable;
+                flags[i] = if *passable { flag::PASSABLE } else { 0 };
             }
         }
     }
     for s in &mut r.states {
-        if open[s.block as usize] {
-            s.flags |= flag::PASSABLE;
-        }
+        s.flags |= flags[s.block as usize];
     }
     Ok(out)
 }
 
+/// 有没有模组按方块登记过。
+static BY_BLOCK: OnceLock<bool> = OnceLock::new();
+
+#[inline]
+pub(crate) fn by_block() -> bool {
+    BY_BLOCK.get() == Some(&true)
+}
+
+/// 在全局注册表装好以后调。
 pub(crate) fn install(t: Vec<Option<EntityInsideFn>>) -> Result<(), String> {
-    HANDLERS.set(t).map_err(|_| "实体在方块里的回调已经冻结：已经装过一次，不能再装".to_string())
+    let by_block = !t.is_empty() && reg().states.iter().any(|s| s.flag(flag::INSIDE));
+    HANDLERS.set(t).map_err(|_| "实体在方块里的回调已经冻结：已经装过一次，不能再装".to_string())?;
+    let _ = BY_BLOCK.set(by_block);
+    Ok(())
 }
 
 /// 对盒子 `b` 碰着的每一格调它的回调。
 pub(crate) fn run(w: &impl Blocks, b: &Aabb, entity: &mut dyn InsideEntity) {
+    each(w, b, entity, false);
+}
+
+/// 同 [`run`]，只管按方块登记的：生物身边没有能穿过去的方块、或者站着不动时用，按标签登记的在这两种时候照旧不调。
+pub(crate) fn run_blocks(w: &impl Blocks, b: &Aabb, entity: &mut dyn InsideEntity) {
+    each(w, b, entity, true);
+}
+
+fn each(w: &impl Blocks, b: &Aabb, entity: &mut dyn InsideEntity, only_blocks: bool) {
     let Some(table) = HANDLERS.get().filter(|t| !t.is_empty()) else { return };
     let b = b.deflate(1.0e-5);
     let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
@@ -105,8 +141,12 @@ pub(crate) fn run(w: &impl Blocks, b: &Aabb, entity: &mut dyn InsideEntity) {
                 if state == AIR {
                     continue;
                 }
-                if let Some(f) = table[reg().state(state).block as usize] {
-                    f(&mut InsideCtx { state, first, entity });
+                let s = reg().state(state);
+                if only_blocks && !s.flag(flag::INSIDE) {
+                    continue;
+                }
+                if let Some(f) = table[s.block as usize] {
+                    f(&mut InsideCtx { state, pos: IVec3::new(x, y, z), first, entity });
                     first = false;
                 }
             }
@@ -208,5 +248,32 @@ impl InsideEntity for MobInside<'_> {
     }
     fn hurt(&mut self, cause: Cause, amount: f32) {
         self.mobs.wound(self.v, self.m, cause, amount);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a(_: &mut InsideCtx) {}
+    fn b(_: &mut InsideCtx) {}
+
+    /// 按方块登记的只换那一个方块的回调，别的模组按标签去掉的碰撞不动（openspec 变更 bridge-hooks，design.md D9）。
+    #[test]
+    fn one_block_after_a_tag() {
+        let mut r = world::blocks::Builder::vanilla().finish().unwrap();
+        let index = |r: &Registry, n: &str| r.blocks.iter().position(|b| b.name == n).unwrap();
+        let (white, red, stone) = (index(&r, "white_wool"), index(&r, "red_wool"), index(&r, "stone"));
+        let list = [
+            Entry { mod_id: "x", which: Which::Tag { tag: "minecraft:wool".into(), passable: true }, f: a },
+            Entry { mod_id: "y", which: Which::Block(white as u16), f: b },
+        ];
+        let t = table(&list, &mut r).unwrap();
+        let is = |i: usize, f: EntityInsideFn| t[i].is_some_and(|g| std::ptr::fn_addr_eq(g, f));
+        assert!(is(white, b) && is(red, a) && t[stone].is_none());
+        let has = |i: usize, f: u32| r.states[r.blocks[i].base as usize].flag(f);
+        assert!(has(white, flag::PASSABLE) && has(red, flag::PASSABLE));
+        assert!(has(white, flag::INSIDE) && !has(red, flag::INSIDE), "按标签登记的不带 INSIDE，生物照原来的时候调");
+        assert!(table(&[], &mut r).unwrap().is_empty(), "没有登记时表是空的，每刻不用查");
     }
 }
