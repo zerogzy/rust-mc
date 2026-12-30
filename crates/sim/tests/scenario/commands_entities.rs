@@ -1106,7 +1106,7 @@ fn shelf_alignment_key() {
 #[test]
 fn booleans_read_the_low_byte() {
     let mut g = CommandGame::new();
-    for (value, on) in [("256", "0b"), ("0.5d", "0b"), ("2", "1b"), ("257", "1b"), ("-1", "1b")] {
+    for (value, on) in [("256", "0b"), ("0.5d", "0b"), ("2", "1b"), ("257", "1b"), ("-1", "1b"), ("3000000000d", "1b")] {
         for (block, key) in [("oak_shelf", "align_items_to_bottom"), ("oak_sign", "is_waxed")] {
             g.ok(&format!("setblock 2 70 2 {block}{{{key}:{value}}}"));
             assert_eq!(g.feedback(&format!("data get block 2 70 2 {key}")), block_query(CHEST, on), "{key}:{value}");
@@ -1115,6 +1115,9 @@ fn booleans_read_the_low_byte() {
         g.ok(&format!("summon sheep ~ ~ ~ {{Sheared:{value}}}"));
         assert_eq!(query(&mut g, "@e[type=sheep,limit=1]", "Sheared"), entity_query("entity.minecraft.sheep", on), "Sheared:{value}");
         g.ok("kill @e[type=sheep]");
+        g.ok(&format!(r#"summon text_display ~ ~ ~ {{CustomName:"T",see_through:{value}}}"#));
+        assert_eq!(query(&mut g, "@e[type=text_display,limit=1]", "see_through"), entity_query("T", on), "see_through:{value}");
+        g.ok("kill @e[type=text_display]");
     }
     g.ok(r#"setblock 2 70 2 oak_sign{front_text:{messages:["a","","",""],has_glowing_text:256}}"#);
     assert_eq!(g.feedback("data get block 2 70 2 front_text.has_glowing_text"), block_query(CHEST, "1b"));
