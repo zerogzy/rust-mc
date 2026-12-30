@@ -119,8 +119,8 @@ pub struct Container {
     pub learned: Option<Arc<BTreeSet<String>>>,
     pub outs: Vec<Stack>,
     pub chosen: Option<BlockId>,
-    /// 正拖着平分：哪个键、经过了哪几格。
-    quick: Option<(u8, Vec<usize>)>,
+    /// 正拖着平分：哪个键、经过了哪几格。记格子本身不记第几个：松手前格子的多少、先后会变。
+    quick: Option<(u8, Vec<SlotRef>)>,
     /// 模组加的格子：几格、放得进什么。
     extra: Arc<SlotTable>,
     fx: Vec<Fx>,
@@ -634,8 +634,9 @@ impl Container {
             (0, _) if kind < 2 || kind == 2 && infinite => self.quick = Some((kind, Vec::new())),
             (1, Some(i)) => {
                 let Some((kind, set)) = &self.quick else { return };
-                if !set.contains(&i) && self.drags(inv, self.slots[i], *kind, set.len()) {
-                    self.quick.as_mut().unwrap().1.push(i);
+                let r = self.slots[i];
+                if !set.contains(&r) && self.drags(inv, r, *kind, set.len()) {
+                    self.quick.as_mut().unwrap().1.push(r);
                 }
             }
             (2, _) => {
@@ -646,10 +647,10 @@ impl Container {
         }
     }
 
-    /// 拖完松手：分到经过的那几格里。
-    fn spread(&mut self, inv: &mut Inventory, lv: &mut Level, kind: u8, set: &[usize]) {
-        if let [i] = *set {
-            if kind < 2 {
+    /// 拖完松手：分到经过的那几格里，已经没有的格子跳过。
+    fn spread(&mut self, inv: &mut Inventory, lv: &mut Level, kind: u8, set: &[SlotRef]) {
+        if let [r] = *set {
+            if kind < 2 && let Some(i) = self.slots.iter().position(|s| *s == r) {
                 self.pickup(inv, lv, Some(i), kind);
             }
             return;
@@ -661,10 +662,9 @@ impl Container {
             _ => c.max(),
         };
         let mut left = c.count as i32;
-        for &k in set {
-            let r = self.slots[k];
+        for &r in set {
             // 经过以后里面可能换了东西
-            if !self.takes(inv, r, &c) {
+            if !self.slots.contains(&r) || !self.takes(inv, r, &c) {
                 continue;
             }
             let have = self.get_raw(inv, r).map_or(0, |s| s.count);

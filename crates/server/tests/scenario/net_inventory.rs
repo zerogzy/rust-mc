@@ -847,6 +847,33 @@ fn 拖完时格子里换了东西的跳过() {
     r.stays();
 }
 
+/// 拖到一半箱子没了，格子少了 27 个：记的是格子本身，不是第几个（原版的 `quickcraftSlots` 装的是 `Slot`），不越界，东西不多不少。
+#[test]
+fn 拖到一半格子变少() {
+    // 经过箱子界面里的哪几格、松手后快捷栏第 8、9 格和手上各有什么
+    for (slots, want) in [
+        (&[61, 62][..], [st("diamond", 1), st("diamond", 1), None]),
+        (&[62], [None, st("diamond", 2), None]),
+        (&[0, 1], [None, None, st("diamond", 2)]),
+        (&[0], [None, None, st("diamond", 2)]),
+    ] {
+        let mut r = Room::new(GameMode::Survival);
+        r.put(AT, "chest", &[]);
+        r.open(A, chest(AT));
+        r.g.inv.carried = st("diamond", 2);
+        drag(&r, slots);
+        r.pump();
+        let block = r.w.block(AT.x, AT.y, AT.z);
+        edit(&mut r.w, &mut r.g.lv, |e| e.destroy(AT, block, None, false));
+        // 这一刻还没走，界面还开着
+        press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
+        r.pump();
+        assert_eq!(r.g.menu.slots.len(), 36, "前提：格子少了");
+        assert_eq!([r.g.inv.items[7], r.g.inv.items[8], r.g.inv.carried], want, "{slots:?}");
+        r.stays();
+    }
+}
+
 // net-inventory / 点击由服务端结算 / 放得太多
 #[test]
 fn 放得太多() {
