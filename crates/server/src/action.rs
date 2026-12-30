@@ -201,7 +201,9 @@ impl Page {
 /// 界面的动作（openspec 变更 net-screens D3），轮到这个人时办。不合规矩的不理：界面刚被关掉时，晚到的一下是正常的。
 pub fn ui(mut act: UiAct, game: &mut Game, w: &mut impl EditWorld, page: &mut Option<Page>, seen: &mut Seen) {
     seen.touch();
-    if game.player.mode == GameMode::Spectator || !game.player.alive() {
+    // 开着物品栏换成旁观时，画面换成生存的那种，这边也要跟着换：再换到生存时画面不会再说一次
+    let turned = matches!(act, UiAct::View { .. });
+    if game.player.mode == GameMode::Spectator && !turned || !game.player.alive() {
         return;
     }
     let at = |p: IVec3| w.block(p.x, p.y, p.z);
