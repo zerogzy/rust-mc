@@ -580,6 +580,23 @@ fn 磨多少() {
     }
 }
 
+// vanilla-extra-shields / 盾牌的耐久（正文：创造模式不磨）：创造模式打得着的只有绕过无敌的伤害，原版的盾牌挡不住它；组件里没写 `bypassed_by` 的挡得住
+#[test]
+fn 创造模式挡住了也不磨() {
+    for (mode, wear) in [(GameMode::Survival, 6), (GameMode::Creative, 0)] {
+        let (mut g, mut w) = arena(mode, None);
+        let o = g.execute("item replace entity @s hotbar.0 with shield[blocks_attacks={item_damage:{threshold:3.0f,base:1.0f,factor:1.0f}}]", PermissionLevel::Gamemasters, &mut w);
+        assert!(o.error.is_none(), "{:?}", o.error);
+        raise(&mut g, &mut w, 10);
+        g.execute("damage @s 5 minecraft:generic_kill at 0.5 64 2.5", PermissionLevel::Gamemasters, &mut w);
+        near(g.player.vitals.health, 20.0, "挡住了");
+        assert_eq!(worn(&mut g, &mut w), wear, "{mode:?}");
+        // 背后来的打得着：上面不是因为创造模式打不着
+        g.execute("damage @s 5 minecraft:generic_kill at 0.5 64 -2.5", PermissionLevel::Gamemasters, &mut w);
+        near(g.player.vitals.health, 15.0, "前提：这种伤害打得着");
+    }
+}
+
 // vanilla-extra-shields / 盾牌的耐久（正文：附魔的耐久照算）
 // 数据包里的耐久附魔写成一定不掉，不用靠概率
 #[test]
