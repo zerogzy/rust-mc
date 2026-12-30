@@ -2,12 +2,12 @@
 
 ### Requirement: 扔药水
 
-右键 `splash_potion`、`lingering_potion` SHALL 照 `ThrowablePotionItem.use` 扔出去：仰角减 20 度，速度 0.5，散布 1，重力每刻 0.05，不是创造模式少一瓶，响扔的声音。发射器 SHALL 用速度 1.375、散布 3 射出去。
+右键 `splash_potion`、`lingering_potion` SHALL 照 `ThrowablePotionItem.use` 扔出去：竖直那一份的仰角减 20 度，速度 0.5，散布 1，重力每刻 0.05，不是创造模式少一瓶，响扔的声音。发射器 SHALL 用速度 1.375、散布 3 射出去。
 
 #### Scenario: 扔出去
 
 - **WHEN** 生存模式的玩家平视前方扔一瓶喷溅药水
-- **THEN** 手里少一瓶，世界里多一个飞着的，速度大小约 0.5，朝斜上方 20 度，每刻往下加 0.05
+- **THEN** 手里少一瓶，世界里多一个飞着的，速度大小约 0.5，朝斜上方约 19 度，每刻往下加 0.05
 
 #### Scenario: 发射器射药水
 
