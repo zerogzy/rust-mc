@@ -177,6 +177,9 @@ pub struct ItemLook {
     pub ground: Display,
     /// 展示框里。
     pub fixed: Display,
+    /// 架子上（`on_shelf`）、头上。
+    pub shelf: Display,
+    pub head: Display,
     /// 第一人称、第三人称，各 [右手, 左手]。
     pub first: [Display; 2],
     pub third: [Display; 2],

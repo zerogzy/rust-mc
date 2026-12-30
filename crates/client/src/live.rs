@@ -199,7 +199,7 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                     let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
                     // 按内容现拼的（旗帜的图案）
                     let own = s.and_then(|s| blockitem::special_of(&s).is_some().then(|| blockitem::paint_stack(&s, false, blockitem::At::Gui))).flatten();
-                    let item = shift(-0.5, -0.5, -0.5);
+                    let item = blockitem::display(&look.shelf, false);
                     let (lo, hi) = blockitem::bounds(look, &item);
                     let y = -lo.y - if low { 0.0 } else { (hi.y - lo.y) / 2.0 };
                     let m = base * shift(0.5, 0.5, 0.5) * turn(-sign_yaw(id)) * shift((i as f32 - 1.0) * 0.3125, if low { -0.25 } else { 0.0 }, -0.25)
@@ -242,5 +242,28 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
     }
     for (&p, m) in &lv.moving {
         block(out, m.id, p, place(p.as_dvec3() + m.offset(pt)), l(p.as_dvec3() + 0.5), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 架子上的东西按 `on_shelf` 摆（`ShelfRenderer`）。假模型的 `on_shelf` 往 z 挪 4，架子朝北，中间那格。
+    #[test]
+    fn shelf_uses_its_own_transform() {
+        crate::testkit::in_child(concat!(module_path!(), "::shelf_uses_its_own_transform"), || {
+            crate::testkit::install_item_visuals();
+            let shelf = reg().with(reg().default_of("oak_shelf").expect("有橡木架子"), "facing", "north");
+            let items = vec![None, sim::item::Stack::named("stone", 1), None];
+            let seen = BlockEntities::only(IVec3::ZERO, shelf, sim::level::BlockEntity { items, ..Default::default() });
+            let mut out = Verts::default();
+            let mut gui = Gui::new(None, None, "en_us");
+            emit(&mut out, &Level::new(0), &seen, &Default::default(), &[], &mut gui, |_| shelf, DVec3::ZERO, 1.0, |_, _, _| (15, 0));
+            assert_eq!(out.solid.len(), 36, "前提：只画了那块石头");
+            let mid = out.solid.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / 36.0;
+            // 离背板 0.25，再按 0.25 的大小挪 4/16
+            assert!(mid.distance(Vec3::new(0.5, 0.5, 0.75 - 0.0625)) < 1e-4, "{mid}");
+        });
     }
 }

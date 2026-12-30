@@ -300,6 +300,9 @@ pub fn install_item_visuals() {
         let it = r.item_of(id).unwrap_or_else(|| panic!("{name} 不是物品"));
         let i = (it as *const _ as usize - r.items.as_ptr() as usize) / std::mem::size_of::<world::blocks::Item>();
         v.items[i].quads = (base..base + 6).collect();
+        // 架子上、头上各挪一点，好认出用了哪一种摆法
+        v.items[i].shelf.trans = [0.0, 0.0, 4.0];
+        v.items[i].head.trans = [0.0, 8.0, 0.0];
     }
     world::visual::set(v);
     let stone = sim::item::Stack::named("stone", 1).unwrap().id;
