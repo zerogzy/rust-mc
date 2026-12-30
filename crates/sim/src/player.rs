@@ -1411,9 +1411,10 @@ impl Player {
                 if self.stuck.is_some() {
                     self.fall_distance = 0.0;
                 }
-                let b = self.bbox();
-                crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
             }
+            // 飞着的也算（原版只有旁观的不算），蛛网拖不慢飞着的人在上面
+            let b = self.bbox();
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
         }
         let dx = (self.pos.x - px) as f32;
         let dz = (self.pos.z - pz) as f32;
@@ -1426,7 +1427,7 @@ impl Player {
         if !self.on_ground || !crate::behavior::any() {
             return;
         }
-        let on = (self.pos - DVec3::Y * 0.2).floor().as_ivec3();
+        let on = self.on_pos(w, 0.2f32 as f64);
         let id = w.block(on.x, on.y, on.z);
         if let Some(b) = crate::behavior::of_state(id) {
             b.step_on(&mut crate::entity_inside::PlayerInside { p: self, w }, id, on);

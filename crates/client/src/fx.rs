@@ -173,7 +173,7 @@ impl Fx {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
                     self.world.spark(Kind::Star, pos, vel + DVec3::new(a as f64 - 0.5, 0.0, b as f64 - 0.5) * 0.15, [1.0; 3]);
                 }
-                Show::Firework { pos, vel, tag } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, tag)),
+                Show::Firework { pos, vel, firework } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, firework)),
                 Show::Flushed { pos, stack } => self.flushed.push(crate::flushed::Flushed { pos, stack, age: 0 }),
                 Show::Ext(f) => {
                     use sim::player::ext::ExtParticle as P;

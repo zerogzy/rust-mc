@@ -75,7 +75,7 @@ impl Duo {
         let mut p = Player::new(feet, mode);
         (p.on_ground, p.x_rot) = (true, 60.0);
         let mut inv = Inventory::default();
-        inv.items = [None; 36];
+        inv.items = [const { None }; 36];
         inv.items[0] = Stack::named(held, 64);
         (s.game.player, s.game.inv) = (p.clone(), inv.clone());
         s.server.players[0].id = Some(s.game.id);
@@ -210,10 +210,10 @@ fn 放方块不等服务端() {
         let (_, at) = d.aim();
         d.click_use();
         assert_eq!((d.mine(at), d.theirs(at)), (STONE, AIR), "客户端先有");
-        assert_eq!(d.hand.overlay(&d.inv).items[0].unwrap().count, 63, "再放时按少了一个算");
+        assert_eq!(d.hand.overlay(&d.inv).items[0].clone().unwrap().count, 63, "再放时按少了一个算");
         d.serve();
         assert_eq!(d.theirs(at), STONE);
-        assert_eq!(d.s.game.inv.items[0].unwrap().count, 63);
+        assert_eq!(d.s.game.inv.items[0].clone().unwrap().count, 63);
         assert_eq!((d.waiting(), d.mine(at)), (1, STONE));
         d.hear();
         assert_eq!(d.mine(at), STONE);
@@ -336,7 +336,7 @@ fn 服务端不许放() {
     assert_eq!((d.mine(at), d.mine(on)), (AIR, below));
     d.agree(at);
     d.act();
-    assert_eq!(d.hand.overlay(&d.inv).items[0].unwrap().count, 64, "没用掉");
+    assert_eq!(d.hand.overlay(&d.inv).items[0].clone().unwrap().count, 64, "没用掉");
 }
 
 // block-prediction / 确认和换回 / 后一次还没确认
@@ -567,9 +567,9 @@ fn 往展示框里放东西() {
     d.click_use();
     assert_eq!(d.sent, 1);
     d.serve();
-    let items: Vec<_> = d.s.game.lv.frames.iter().map(|f| f.item.map(|s| s.name())).collect();
+    let items: Vec<_> = d.s.game.lv.frames.iter().map(|f| f.item.clone().map(|s| s.name())).collect();
     assert_eq!(items, [None, Some("stick")], "只有对着的那个里有");
-    assert_eq!(d.s.game.inv.items[0].unwrap().count, 63);
+    assert_eq!(d.s.game.inv.items[0].clone().unwrap().count, 63);
 }
 
 // world-objects-sync / 点展示框和盔甲架走包 / 编号不对
@@ -593,7 +593,7 @@ impl Duo {
     /// 手里只有 `held`（空串是空手），看着前面两格、离脚底 `up` 高的那一点。
     fn face(&mut self, held: &str, up: f64) {
         let stack = (!held.is_empty()).then(|| Stack::named(held, 1).unwrap());
-        (self.inv.items[0], self.s.game.inv.items[0]) = (stack, stack);
+        (self.inv.items[0], self.s.game.inv.items[0]) = (stack.clone(), stack);
         self.p.x_rot = (1.62 - up).atan2(2.0).to_degrees() as f32;
     }
 
@@ -696,7 +696,7 @@ fn 点没有的绳结() {
 #[test]
 fn 换手时预测的手也停下() {
     let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "golden_apple");
-    d.inv.offhand = d.inv.items[0];
+    d.inv.offhand = d.inv.items[0].clone();
     d.press_and_hold(10);
     assert!(d.hand.hands().eating.is_some() && d.p.vitals.using, "前提：正在吃");
     // 走控制器发动作的那条路：影子攒下，每帧收完包时发（`remote_menus`）

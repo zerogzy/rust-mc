@@ -419,7 +419,7 @@ fn 语言不同() {
     ];
     let outs: Vec<_> = setup.iter().map(|l| server.execute_console(l)).collect();
     assert!(server.game().mobs.list.iter().any(|m| m.kind == sim::mob::Kind::Pig), "前提：有一只猪：{outs:?}");
-    let held = person(&mut server, "Alice", |g| g.inv.items[g.inv.selected].map(|s| s.name()));
+    let held = person(&mut server, "Alice", |g| g.inv.items[g.inv.selected].clone().map(|s| s.name()));
     assert_eq!(held, Some("iron_sword"), "前提：甲拿着铁剑：{outs:?}");
     fence(&mut server, &mut alice, &mut bob);
 

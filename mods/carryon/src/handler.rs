@@ -183,7 +183,7 @@ fn place_carried(who: &Actor, ctx: &mut Ctx, carry: Carry) {
         return;
     }
     let block = reg().item_id(b.state).map(|i| modapi::Stack::new(i, 1));
-    let inside = b.entity.iter().flat_map(|e| &e.items).flatten().copied();
+    let inside = b.entity.iter().flat_map(|e| &e.items).flatten().cloned();
     for s in block.into_iter().chain(inside) {
         ctx.cmd(Cmd::Drop(c, s));
     }

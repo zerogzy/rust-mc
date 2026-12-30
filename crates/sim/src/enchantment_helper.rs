@@ -48,7 +48,7 @@ pub fn on_item(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> 
 
 /// `EnchantmentHelper.hasTag`：物品上有没有标签 `tag` 里的附魔。
 pub fn has_tag(s: &Stack, all: &Enchantments, tag: &str) -> bool {
-    s.comps != 0 && read(s, ENCHANTMENTS).iter().any(|(id, _)| all.has_tag(tag, id))
+    !s.comps.is_empty() && read(s, ENCHANTMENTS).iter().any(|(id, _)| all.has_tag(tag, id))
 }
 
 /// 物品放在 `slot` 时起作用的附魔（`matchingSlot`）。

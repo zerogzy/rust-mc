@@ -58,7 +58,7 @@ impl Stage {
     /// 掉落物和飞着的东西两边相同。
     fn same_items(&self, when: &str) {
         let r = &self.c.replica.entities;
-        let drops = |l: &[ItemEntity]| l.iter().map(|d| (d.id, d.stack, d.age, d.on_ground, d.picked)).collect::<Vec<_>>();
+        let drops = |l: &[ItemEntity]| l.iter().map(|d| (d.id, d.stack.clone(), d.age, d.on_ground, d.picked)).collect::<Vec<_>>();
         assert_eq!(drops(r.drops()), drops(&self.c.game.drops.list), "{when}：掉落物");
         assert!(r.drops().iter().zip(&self.c.game.drops.list).all(|(a, b)| a.pos.distance(b.pos) < 1e-6), "{when}：掉落物的位置");
         let shots = &self.c.game.mobs.shots;
@@ -75,7 +75,7 @@ impl Stage {
             assert!(a.pos.distance(b.pos) < 1e-6, "{who} 位置 {} 和 {}", a.pos, b.pos);
             assert_eq!((a.yaw, a.head, a.pitch, a.on_ground, a.leash), (b.yaw, b.head, b.pitch, b.on_ground, b.leash), "{who} 朝向、着地、拴绳");
             let (mut x, mut y) = (a.shown(false), b.shown(false));
-            (x[item::STILL], y[item::STILL]) = (x[item::FLAGS], y[item::FLAGS]);
+            (x[item::STILL], y[item::STILL]) = (x[item::FLAGS].clone(), y[item::FLAGS].clone());
             assert_eq!(x, y, "{who} 的状态");
             let limbs = |m: &Mob| [m.walk, m.stride, m.stride_o, m.stand, m.stand_o, m.flap, m.flap_o, m.spread, m.spread_o];
             assert!(limbs(a).iter().zip(limbs(b)).all(|(x, y)| (x - y).abs() < 1e-3), "{who} 的动作 {:?} 和 {:?}", limbs(a), limbs(b));

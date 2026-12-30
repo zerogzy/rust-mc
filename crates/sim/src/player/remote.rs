@@ -49,9 +49,10 @@ impl Player {
                 if self.stuck_in(w).is_some() {
                     self.fall_distance = 0.0;
                 }
-                let b = self.bbox();
-                crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
             }
+            // 飞着的也算（原版只有旁观的不算），蛛网拖不慢飞着的人在上面
+            let b = self.bbox();
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::PlayerInside { p: self, w });
         }
         let d = self.pos - self.old_pos;
         let flat = d.x.hypot(d.z) as f32;

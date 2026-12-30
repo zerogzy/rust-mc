@@ -131,7 +131,7 @@ impl BlockEntityData for Banner {
         if !self.layers.is_empty() {
             let mut probe = Stack::new(modapi::AIR, 1);
             set_layers(&mut probe, &self.layers);
-            output.insert("patterns".into(), components::save(probe.comps).into());
+            output.insert("patterns".into(), components::save(&probe.comps).into());
         }
         if !self.rest.is_empty() {
             output.insert("components".into(), self.rest.clone().into());
@@ -145,7 +145,7 @@ fn save_nbt(e: &BlockEntity, out: &mut Compound) {
     if !b.layers.is_empty() {
         out.insert("patterns".into(), Nbt::List(b.layers.iter().map(Layer::write).collect()));
     }
-    let rest = components::to_nbt(components::load(&b.rest));
+    let rest = components::to_nbt(&components::load(&b.rest));
     if !rest.is_empty() {
         out.insert("components".into(), Nbt::Compound(rest));
     }
@@ -158,7 +158,7 @@ fn load_nbt(e: &mut BlockEntity, c: &Compound) {
         Some(Nbt::List(l)) => l.iter().map(Layer::read).collect::<Option<_>>().unwrap_or_default(),
         _ => Vec::new(),
     };
-    b.rest = c.get("components").and_then(Nbt::as_compound).map_or(String::new(), |c| components::save(components::from_nbt(c)));
+    b.rest = c.get("components").and_then(Nbt::as_compound).map_or(String::new(), |c| components::save(&components::from_nbt(c)));
 }
 
 /// 旗帜的战利品表里 `copy_components` 抄哪几种（`data/minecraft/loot_table/blocks/white_banner.json`）。
@@ -170,12 +170,12 @@ struct BannerItem;
 impl ItemBehaviour for BannerItem {
     /// `BlockItem.updateCustomBlockEntityTag` 之后的 `BlockEntity.applyComponentsFromItemStack`。
     fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
-        let mut rest = *stack;
+        let mut rest = stack.clone();
         // 名字由引擎记在方块实体的 `title` 里
         components::apply(&mut rest, &Patch::from([(PATTERNS.to_string(), Some(Nbt::List(Vec::new()))), ("minecraft:custom_name".to_string(), None)]));
         c.edits().entity(pos);
         if let Some(b) = c.data::<Banner>(pos) {
-            *b = Banner { layers: layers(stack), rest: components::save(rest.comps) };
+            *b = Banner { layers: layers(stack), rest: components::save(&rest.comps) };
         }
     }
 
@@ -189,13 +189,13 @@ impl ItemBehaviour for BannerItem {
 
     fn craft_special(&self, grid: &[Slot], _: usize) -> Slot {
         let source = duplicate(grid)?;
-        grid[source]?.with(1)
+        grid[source].clone()?.with(1)
     }
 
     fn remaining_items(&self, grid: &[Slot]) -> Option<Vec<Slot>> {
         let source = duplicate(grid)?;
         let mut left = vec![None; grid.len()];
-        left[source] = grid[source].and_then(|s| s.with(1));
+        left[source] = grid[source].clone().and_then(|s| s.with(1));
         Some(left)
     }
 }
@@ -289,7 +289,7 @@ fn clone_item(state: BlockId, entity: Option<&BlockEntity>) -> Slot {
         s.comps = components::load(&b.rest);
         set_layers(&mut s, &b.layers);
     }
-    s.title = e.title;
+    s.title = e.title.clone();
     Some(s)
 }
 

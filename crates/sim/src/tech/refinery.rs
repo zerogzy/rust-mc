@@ -31,7 +31,7 @@ impl Edits<'_> {
         if t.energy > 0 && t.procs.len() < k.ctx().max_queue {
             let (a, b) = (t.tanks[0].stack(), t.tanks[1].stack());
             if !a.is_empty() || !b.is_empty() {
-                let cat = self.lv.entities[&m].items[0];
+                let cat = self.lv.entities[&m].items[0].clone();
                 if let Some(r) = recipe::refinery(a, b, cat) {
                     let mut p = Proc::in_machine(r as i32, Vec::new());
                     p.tanks = match (a.is_empty(), b.is_empty()) {

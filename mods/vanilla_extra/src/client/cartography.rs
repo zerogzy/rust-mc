@@ -39,10 +39,10 @@ impl Seen {
     fn below(&self, g: &mut dyn GuiGraphics) {
         let (x, y) = (self.left, self.top);
         g.blit(BACKGROUND, x, y, 0.0, 0.0, 176, 166, 256, 256, WHITE);
-        let has = |name: &str| self.material.is_some_and(|s| s.name() == name);
+        let has = |name: &str| self.material.clone().is_some_and(|s| s.name() == name);
         let (duplicating, scaling, locking) = (has("map"), has("paper"), has("glass_pane"));
         let mut locked = false;
-        if let (Some(map), Some(data)) = (self.map, &self.data) {
+        if let (Some(map), Some(data)) = (self.map.clone(), &self.data) {
             locked = data.locked();
             // 物品标签 `extendable_maps`
             let full = scaling && (map.name() != "filled_map" || data.scale() >= MAX_MAP_SCALE);
@@ -70,7 +70,7 @@ impl Seen {
     }
 
     fn picture(&self, g: &mut dyn GuiGraphics, x: i32, y: i32, scale: f32) {
-        let (Some(map), Some(data)) = (self.map, &self.data) else { return };
+        let (Some(map), Some(data)) = (self.map.clone(), &self.data) else { return };
         g.push_pose();
         g.pose_translate(x as f32, y as f32);
         g.pose_scale(scale, scale);
@@ -94,7 +94,7 @@ impl MenuPainter for Painter {
     }
 
     fn see_block(&self, view: &BlockMenuView, _: &[Slot]) {
-        *self.lock() = Seen { left: view.left, top: view.top, map: view.inputs[0], material: view.inputs[1], data: view.maps.first().cloned().flatten() };
+        *self.lock() = Seen { left: view.left, top: view.top, map: view.inputs[0].clone(), material: view.inputs[1].clone(), data: view.maps.first().cloned().flatten() };
     }
 
     fn draw(&self, g: &mut dyn GuiGraphics, part: MenuPart) {

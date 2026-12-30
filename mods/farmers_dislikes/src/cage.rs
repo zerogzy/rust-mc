@@ -91,7 +91,7 @@ impl BlockBehaviour for Cage {
             c.sound_at(mid, "entity.chicken.ambient", 0.7, 0.9 + b * 0.2);
         }
         if hen.food < FULL
-            && let Some(s) = c.items(p).first().copied().flatten().filter(is_seed)
+            && let Some(s) = c.items(p).first().cloned().flatten().filter(is_seed)
         {
             c.set_item(p, 0, s.with(s.count - 1));
             hen.food += 1;
@@ -138,7 +138,7 @@ impl BlockBehaviour for Cage {
 /// 往第 `k` 格放一个 `name`；放不下返回 false。
 fn put(c: &mut BlockCtx, p: IVec3, k: usize, name: &str) -> bool {
     let Some(new) = one(name) else { return false };
-    let s = match c.items(p).get(k).copied().flatten() {
+    let s = match c.items(p).get(k).cloned().flatten() {
         None => Some(new),
         Some(s) if s.same(&new) && s.count < s.max() => s.with(s.count + 1),
         Some(_) => return false,
@@ -168,7 +168,7 @@ impl ItemHandler for Out {
         2
     }
     fn get(&self, c: &HandlerView, k: usize) -> Slot {
-        c.items().get(k + 1).copied().flatten()
+        c.items().get(k + 1).cloned().flatten()
     }
     fn is_valid(&self, _: &HandlerView, _: usize, _: &Stack) -> bool {
         false
@@ -217,7 +217,7 @@ pub fn register(r: &mut Registrar, all: &mut Vec<BlockId>) {
 
     // 放下装着鸡的笼子：接着养
     r.on::<PlaceBlock>(Prio::Late, |ev, ctx| {
-        let held = [ev.actor.held, ev.actor.offhand].into_iter().flatten().find(|s| s.name() == CAGE);
+        let held = [ev.actor.held.clone(), ev.actor.offhand.clone()].into_iter().flatten().find(|s| s.name() == CAGE);
         let Some((food, health)) = held.and_then(|s| caged(s.tag)).filter(|_| is(ev.state, CAGE) && !ev.cancel) else { return };
         let (p, roll) = (ev.pos, (ctx.random() * (EGG + 1) as f32) as u32);
         ctx.cmd(Cmd::edit(move |cx| {

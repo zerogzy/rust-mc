@@ -84,7 +84,7 @@ fn fill_from_bag(u: &mut ItemUse, p: IVec3, stock: bool, want: Vec<Stack>) {
         }
         for (i, mut n) in need {
             for slot in bag.iter_mut() {
-                let Some(s) = slot.filter(|s| s.id == i && n > 0) else { continue };
+                let Some(s) = slot.clone().filter(|s| s.id == i && n > 0) else { continue };
                 let k = n.min(s.count as u32);
                 *slot = s.with(s.count - k as u8);
                 n -= k;

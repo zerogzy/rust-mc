@@ -82,7 +82,7 @@ impl LootCx<'_> {
 
     /// 手里的工具。
     pub fn tool(&self) -> Slot {
-        self.tool.flatten()
+        self.tool.clone().flatten()
     }
 
     /// 生物是不是玩家打死的。
@@ -247,7 +247,7 @@ impl Enchanted {
 
 /// 这件东西上的附魔（附魔书里存着的不算）。
 fn enchants(s: Option<&Stack>) -> Vec<(String, i32)> {
-    s.filter(|s| s.comps != 0).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS))
+    s.filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS))
 }
 
 fn level(have: &[(String, i32)], id: &str) -> i32 {
@@ -383,7 +383,7 @@ impl Cond {
                 let n = level(&enchants(cx.tool().as_ref()), id).max(0) as usize;
                 cx.random() < chances[n.min(chances.len() - 1)]
             }
-            Cond::Tool(names, enchanted) => match cx.tool {
+            Cond::Tool(names, enchanted) => match cx.tool.clone() {
                 None => false,
                 Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))) && (enchanted.is_empty() || { let have = enchants(tool.as_ref()); enchanted.iter().all(|e| e.fits(&have, cx.deaths.enchantments.as_deref())) }),
             },
@@ -1227,13 +1227,13 @@ impl Rules {
         let name = standing.as_deref().unwrap_or(reg().block(c.block).name);
         // 没有附魔的工具只多看这一眼
         let special = || self.jar_loot.enchanted.get(name).filter(|_| !enchants(c.tool.as_ref()).is_empty());
-        let special = if c.tool.is_some_and(|t| t.comps != 0) { special() } else { None };
+        let special = if c.tool.as_ref().is_some_and(|t| !t.comps.is_empty()) { special() } else { None };
         if self.jar_loot.is_empty() && special.is_none() {
             return self.table(name, c);
         }
         let own = self.jar_loot.blocks.get(name).or(special);
         let Loot { block, tool, above, random } = c;
-        let base = if own.is_none() { self.table(name, Loot { block, tool, above, random: &mut *random }) } else { Vec::new() };
+        let base = if own.is_none() { self.table(name, Loot { block, tool: tool.clone(), above, random: &mut *random }) } else { Vec::new() };
         if own.is_none() && self.jar_loot.modifiers.is_empty() {
             return base;
         }

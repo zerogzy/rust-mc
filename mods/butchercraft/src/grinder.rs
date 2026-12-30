@@ -73,8 +73,8 @@ pub fn used(c: &mut BlockCtx, p: IVec3, id: BlockId, shift: bool) -> Interaction
 
 /// insertItem：挨个格子试，放进第一个空着又收得下的，返回剩下的。
 fn insert(c: &mut BlockCtx, p: IVec3, s: Stack) -> Slot {
-    let tip = *item(c, p, TIP);
-    if item(c, p, INPUT).is_none() && grind(Some(s), tip).is_some() {
+    let tip = item(c, p, TIP).clone();
+    if item(c, p, INPUT).is_none() && grind(Some(s.clone()), tip.clone()).is_some() {
         return feed(c, p, s);
     }
     let slot = if tip.is_none() && item_tag(&s, "butchercraft:grinder_attachment") {
@@ -90,8 +90,8 @@ fn insert(c: &mut BlockCtx, p: IVec3, s: Stack) -> Slot {
 
 /// 放料并照配方算好要摇几下（setupRecipe）；对不上的、放不下的还回来。
 fn feed(c: &mut BlockCtx, p: IVec3, s: Stack) -> Slot {
-    let tip = *item(c, p, TIP);
-    let Some(i) = grind(Some(s), tip) else { return Some(s) };
+    let tip = item(c, p, TIP).clone();
+    let Some(i) = grind(Some(s.clone()), tip.clone()) else { return Some(s) };
     let r = &recipes().grinder[i];
     let k = s.count.min(8);
     *item(c, p, INPUT) = s.with(k);
@@ -102,7 +102,7 @@ fn feed(c: &mut BlockCtx, p: IVec3, s: Stack) -> Slot {
 /// grind：没摇够就摇一下；够了出东西，剩下的料再放回去。
 fn turn(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let m = mill(c, p).clone();
-    let (input, casing) = (*item(c, p, INPUT), *item(c, p, CASING));
+    let (input, casing) = (item(c, p, INPUT).clone(), item(c, p, CASING).clone());
     let (Some(input), Some(recipe)) = (input, (m.recipe as usize).checked_sub(1).and_then(|i| recipes().grinder.get(i))) else { return InteractionResult::Pass };
     if m.extruder && casing.is_none() || input.count < m.used {
         return InteractionResult::Pass;
@@ -115,7 +115,7 @@ fn turn(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         return InteractionResult::Success;
     }
     for _ in 0..casing.map_or(1, |s| s.count) {
-        drop(c, p, id, recipe.out);
+        drop(c, p, id, recipe.out.clone());
     }
     *item(c, p, INPUT) = None;
     *item(c, p, CASING) = None;

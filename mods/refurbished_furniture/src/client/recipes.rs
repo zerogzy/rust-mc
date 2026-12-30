@@ -37,7 +37,7 @@ pub fn all() -> Vec<Category> {
     ] {
         let list = way.iter().map(|(i, o, t)| {
             plain(
-                vec![bare(at[0][0], at[0][1], Role::In, stacks(i)), bare(at[1][0], at[1][1], Role::Out, vec![*o])],
+                vec![bare(at[0][0], at[0][1], Role::In, stacks(i)), bare(at[1][0], at[1][1], Role::Out, vec![o.clone()])],
                 vec![Part::Image(A, 0.0, 0.0, [uv[0], uv[1], size[0], size[1]]), Part::Fill(A, bar[0], bar[1], [bar_uv[0], bar_uv[1], 24.0, 17.0], *t as u32, false), Part::Time(secs[0], secs[1], *t as u32)],
             )
         });
@@ -47,7 +47,7 @@ pub fn all() -> Vec<Category> {
     }
     let list = r.oven.iter().map(|(i, o, t)| {
         plain(
-            vec![bare(58.0, 5.0, Role::In, stacks(i)), bare(58.0, 41.0, Role::Out, vec![*o])],
+            vec![bare(58.0, 5.0, Role::In, stacks(i)), bare(58.0, 41.0, Role::Out, vec![o.clone()])],
             vec![
                 Part::Image(B, 0.0, 0.0, [177.0, 0.0, 79.0, 62.0]),
                 Part::Frames(B, 5.0, 10.0, [120.0, 0.0, 40.0, 40.0], 3, 2),
@@ -59,7 +59,7 @@ pub fn all() -> Vec<Category> {
     add("oven_baking", "light_stove", 79.0, 62.0, &["light_stove", "dark_stove"], list.collect());
     // 煎锅：自己的，加上营火能烤的；烤架就是营火那些
     let spatula = named(&["spatula"]);
-    let fry: Vec<_> = r.fry.iter().map(|(i, o, t)| (stacks(i), *o, *t)).collect();
+    let fry: Vec<_> = r.fry.iter().map(|(i, o, t)| (stacks(i), o.clone(), *t)).collect();
     let camp: Vec<(Vec<Stack>, Stack, u16)> = reg().items.iter().filter_map(|i| rules().campfire(i.id).map(|(o, t)| (stacks(&[i.id]), Stack::new(o, 1), t))).collect();
     let cook = |pan: bool, (i, o, t): &(Vec<Stack>, Stack, u16), own: bool| {
         let (image, bar, [ix, iy], [ox, oy], [sx, sy], at) = if pan {
@@ -71,19 +71,19 @@ pub fn all() -> Vec<Category> {
         if !own && let Some(c) = Stack::named("campfire", 1) {
             parts.push(Part::Icon(ox, 5.0, c));
         }
-        plain(vec![bare(ix, iy, Role::In, i.clone()), bare(ox, oy, Role::Out, vec![*o]), bare(sx, sy, Role::Show, spatula.clone())], parts)
+        plain(vec![bare(ix, iy, Role::In, i.clone()), bare(ox, oy, Role::Out, vec![o.clone()]), bare(sx, sy, Role::Show, spatula.clone())], parts)
     };
     let list = fry.iter().map(|f| cook(true, f, true)).chain(camp.iter().filter(|c| fry.iter().all(|f| !f.0.contains(&c.0[0]))).map(|c| cook(true, c, false)));
     add("frying_pan_cooking", "frying_pan", 124.0, 82.0, &["frying_pan"], list.collect());
     add("grill_cooking", "red_grill", 121.0, 79.0, &["red_grill"], camp.iter().map(|c| cook(false, c, false)).collect());
     let knives = named(&["knife"]);
     let list = r.slice.iter().map(|(i, o)| {
-        plain(vec![bare(25.0, 6.0, Role::In, stacks(i)), bare(111.0, 10.0, Role::Out, vec![*o]), bare(73.0, 11.0, Role::Show, knives.clone())], vec![Part::Image(A, 0.0, 0.0, [0.0, 36.0, 133.0, 36.0])])
+        plain(vec![bare(25.0, 6.0, Role::In, stacks(i)), bare(111.0, 10.0, Role::Out, vec![o.clone()]), bare(73.0, 11.0, Role::Show, knives.clone())], vec![Part::Image(A, 0.0, 0.0, [0.0, 36.0, 133.0, 36.0])])
     });
     add("cutting_board_slicing", "knife", 133.0, 36.0, &["oak_cutting_board"], list.collect());
     let list = r.combine.iter().map(|(l, o)| {
         let mut slots: Vec<RecipeSlot> = l.iter().enumerate().map(|(i, ids)| bare(25.0, 69.0 - i as f32 * 16.0, Role::In, stacks(ids))).collect();
-        slots.push(bare(77.0, 69.0, Role::Out, vec![*o]));
+        slots.push(bare(77.0, 69.0, Role::Out, vec![o.clone()]));
         plain(slots, vec![Part::Image(A, 0.0, 0.0, [157.0, 156.0, 99.0, 100.0])])
     });
     add("cutting_board_combining", "oak_cutting_board", 99.0, 100.0, &["oak_cutting_board"], list.collect());
@@ -97,7 +97,7 @@ pub fn all() -> Vec<Category> {
             parts.push(Part::Image(B, x - 1.0, y - 1.0, [0.0, 64.0, 18.0, 18.0]));
             slots.push(bare(x, y, Role::In, ids.iter().map(|&i| Stack::new(i, *c as u8)).collect()));
         }
-        slots.push(bare(96.0, 24.0, Role::Out, vec![b.out]));
+        slots.push(bare(96.0, 24.0, Role::Out, vec![b.out.clone()]));
         plain(slots, parts)
     });
     add("workbench_constructing", "workbench", 118.0, 64.0, &["workbench"], list.collect());

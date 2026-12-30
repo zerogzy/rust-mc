@@ -1,7 +1,7 @@
 //! 附了魔的工具用的官方方块表（openspec 变更 enchantment-loot，任务 2.2，design.md D2 和风险）。
 //! 从官方 26.3 jar 里读，找不到 jar 就失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
-use modtest::sim::components::patch_id;
+use modtest::sim::components::Comps;
 use modtest::sim::commands::nbt::Tag;
 use modtest::sim::item::{Slot, Stack};
 use modtest::sim::rules::{Loot, rules};
@@ -29,7 +29,7 @@ fn tool(name: &str, ench: &[(&str, i32)]) -> Slot {
     let mut s = Stack::named(name, 1).unwrap_or_else(|| panic!("没有 {name}"));
     if !ench.is_empty() {
         let c = ench.iter().map(|(id, n)| (format!("minecraft:{id}"), Tag::Int(*n))).collect();
-        s.comps = patch_id([("minecraft:enchantments".to_string(), Some(Tag::Compound(c)))].into());
+        s.comps = Comps::new([("minecraft:enchantments".to_string(), Some(Tag::Compound(c)))].into());
     }
     Some(s)
 }

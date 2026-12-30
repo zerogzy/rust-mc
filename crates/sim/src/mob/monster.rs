@@ -471,12 +471,12 @@ pub type Gear = [Slot; 6];
 
 impl Mob {
     pub fn gear(&self) -> Gear {
-        self.ext.as_ref().map_or([None; 6], |e| e.gear)
+        self.ext.as_ref().map_or([const { None }; 6], |e| e.gear.clone())
     }
 
     /// `getItemBySlot`
     pub fn item_by_slot(&self, s: EquipmentSlot) -> Slot {
-        self.ext.as_ref().and_then(|e| e.gear[s as usize])
+        self.ext.as_ref().and_then(|e| e.gear[s as usize].clone())
     }
 
     /// 六个装备格；一件都没有是 None。
@@ -557,9 +557,9 @@ impl Mob {
     pub(super) fn gear_bonus(&self, a: Attribute) -> f64 {
         let Some(e) = self.ext.as_ref().filter(|e| e.gear.iter().any(Option::is_some)) else { return 0.0 };
         if a == Attribute::AttackDamage {
-            return e.gear[0].map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
+            return e.gear[0].clone().map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
         }
-        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2]?.id).filter(|p| p.slot == k));
+        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2].clone()?.id).filter(|p| p.slot == k));
         match a {
             Attribute::Armor => worn.map(|p| p.defense as f64).sum(),
             Attribute::ArmorToughness => worn.map(|p| p.toughness as f64).sum(),

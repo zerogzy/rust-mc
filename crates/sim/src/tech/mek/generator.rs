@@ -83,7 +83,7 @@ impl Edits<'_> {
 
     /// EnergyInventorySlot.drainContainer：给电池格里的东西充电。
     pub(crate) fn mek_charge_slot(&mut self, p: IVec3, slot: usize) {
-        let Some(s) = self.lv.entities.get(&p).and_then(|b| b.items.get(slot).copied().flatten()) else { return };
+        let Some(s) = self.lv.entities.get(&p).and_then(|b| b.items.get(slot).cloned().flatten()) else { return };
         let Some((icap, irate)) = super::item_energy(s.name()) else { return };
         if s.count != 1 {
             return;

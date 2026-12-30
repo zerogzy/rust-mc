@@ -123,13 +123,13 @@ impl<'a> Hand<'a> {
 
 impl Hand<'_> {
     fn name(&self) -> &'static str {
-        self.held.map_or("", |s| s.name())
+        self.held.clone().map_or("", |s| s.name())
     }
 
     /// 用掉一个。
     pub fn spend(&mut self) {
         if !self.creative
-            && let Some(s) = *self.held
+            && let Some(s) = self.held.clone()
         {
             *self.held = s.with(s.count - 1);
         }
@@ -140,7 +140,7 @@ impl Hand<'_> {
         if self.creative {
             return false;
         }
-        let Some(s) = *self.held else { return false };
+        let Some(s) = self.held.clone() else { return false };
         *self.held = lv.wear(s, 1);
         self.held.is_none()
     }
@@ -383,7 +383,7 @@ impl Edits<'_> {
                 if !r.same_block(self.get(head), id) { Did::Done } else { Did::Bed(head) }
             }
             Kind::Campfire => {
-                let Some((s, (_, time))) = h.held.and_then(|s| Some((s, rules().campfire_cook(s.id)?))) else { return Did::Pass };
+                let Some((s, (_, time))) = h.held.clone().and_then(|s| Some((s.clone(), rules().campfire_cook(s.id)?))) else { return Did::Pass };
                 let be = self.entity(p);
                 let Some(i) = be.items.iter().position(|x| x.is_none()) else { return Did::Done };
                 be.items[i] = Some(Stack { count: 1, ..s });
@@ -393,8 +393,8 @@ impl Edits<'_> {
             }
             Kind::Books => {
                 let Some(i) = hit_cell(u, id, 3, 2) else { return Did::Pass };
-                let have = self.entity(p).items[i];
-                let book = h.held.filter(|s| rules().tag("bookshelf_books").contains(&s.id));
+                let have = self.entity(p).items[i].clone();
+                let book = h.held.clone().filter(|s| rules().tag("bookshelf_books").contains(&s.id));
                 match (have, book) {
                     (None, Some(s)) => {
                         let be = self.entity(p);
@@ -548,7 +548,7 @@ impl Edits<'_> {
         let name = r.block(id).name;
         // FlowerPotBlock 按物品放下去的方块找盆栽（大麻种子 → 大麻 → potted_hemp）
         let plant = |s: crate::item::Stack| r.item_of(s.id).and_then(|i| i.block).map_or(s.name(), |b| r.blocks[b as usize].name);
-        let into = h.held.and_then(|s| r.default_of(&content(plant(s))));
+        let into = h.held.clone().and_then(|s| r.default_of(&content(plant(s))));
         match (into, name == "flower_pot") {
             (Some(s), true) => {
                 self.set(p, s);
@@ -724,19 +724,19 @@ impl Edits<'_> {
     fn use_shelf(&mut self, u: &Use, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
         let Some(i) = hit_cell(u, id, 3, 1) else { return Did::Pass };
         if !on(id, "powered") {
-            let had = self.entity(p).items[i];
+            let had = self.entity(p).items[i].clone();
             if had.is_none() && h.held.is_none() {
                 return Did::Pass;
             }
-            let put = *h.held;
-            self.entity(p).items[i] = put;
-            *h.held = if h.creative && had.is_none() { put } else { had };
+            let put = h.held.clone();
+            self.entity(p).items[i] = put.clone();
+            *h.held = if h.creative && had.is_none() { put.clone() } else { had.clone() };
             self.lv.sound(p, if had.is_none() { "block.shelf.place_item" } else if put.is_none() { "block.shelf.take_item" } else { "block.shelf.single_swap" }, 1.0, 1.0);
             self.inventory_changed(p);
             return Did::Done;
         }
         // 通电：整排和快捷栏右边对齐着换
-        let Some(mut bar) = h.hotbar else { return Did::Pass };
+        let Some(mut bar) = h.hotbar.clone() else { return Did::Pass };
         let row = self.shelf_row(p, id);
         let start = 9 - row.len() * 3;
         for (k, &q) in row.iter().enumerate() {
@@ -863,7 +863,7 @@ impl Edits<'_> {
         if self.extract_compost(p) {
             return Did::Done;
         }
-        let Some(s) = h.held.filter(|s| rules().compost(s.id).is_some()) else { return Did::Pass };
+        let Some(s) = h.held.clone().filter(|s| rules().compost(s.id).is_some()) else { return Did::Pass };
         // 7 级的还没熟，放不进去，也算点过了。升不升级看运气，客户端不猜，等服务端（`level instanceof ServerLevel`）
         if num(id, "level") < 7
             && !self.lv.client_side
@@ -898,7 +898,7 @@ impl Edits<'_> {
                 self.lv.sound(p, "item.bottle.fill", 1.0, 1.0);
                 return Did::Done;
             }
-            _ if h.held.is_some_and(|s| crate::item::is_water_bottle(&s)) => match n {
+            _ if h.held.clone().is_some_and(|s| crate::item::is_water_bottle(&s)) => match n {
                 "cauldron" => (with(base("water_cauldron"), "level", "1"), "glass_bottle", "item.bottle.empty"),
                 "water_cauldron" if level < 3 => (with(id, "level", &(level + 1).to_string()), "glass_bottle", "item.bottle.empty"),
                 _ => return Did::Pass,
@@ -907,7 +907,7 @@ impl Edits<'_> {
                 // 洗掉潜影盒的颜色
                 if n == "water_cauldron"
                     && held.ends_with("_shulker_box")
-                    && let Some(s) = *h.held
+                    && let Some(s) = h.held.clone()
                 {
                     h.trade(Some(Stack { id: base("shulker_box"), ..s }));
                     self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
@@ -1011,7 +1011,7 @@ impl Edits<'_> {
             _ => {}
         }
         let Some((_, tool)) = held.split_once('_') else { return false };
-        if h.held.is_none_or(|s| s.durability() == 0) {
+        if h.held.clone().is_none_or(|s| s.durability() == 0) {
             return false;
         }
         match tool {
@@ -1141,7 +1141,7 @@ impl Edits<'_> {
                 return true;
             }
         }
-        self.dig_as(p, who.held, who.creative(), Some(who));
+        self.dig_as(p, who.held.clone(), who.creative(), Some(who));
         true
     }
 
@@ -1164,7 +1164,7 @@ impl Edits<'_> {
         }
         // 生存模式：采集判断和掉落列表用记下的状态，在移除之前算（读到的方块实体是这一格现在的）
         let survival = !who.creative();
-        let list = if survival && can_harvest(who.held, id) { self.drops(p, id, who.held) } else { Vec::new() };
+        let list = if survival && can_harvest(who.held.clone(), id) { self.drops(p, id, who.held.clone()) } else { Vec::new() };
         let block_entity = self.extra_at(p);
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         self.set(p, left);
@@ -1216,13 +1216,13 @@ impl Edits<'_> {
         if creative {
             self.quiet = Some(reg().state(id).block);
         }
-        if k == Kind::Mod
+        if (k == Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::PLAYER_WILL_DESTROY))
             && let Some(b) = crate::behavior::of_state(id)
         {
             b.player_will_destroy(&mut crate::behavior::BlockCtx { e: self }, id, p, creative);
         }
         // 剪刀剪绊线：先解除再拆
-        if k == Kind::Tripwire && tool.is_some_and(|t| t.name() == "shears") {
+        if k == Kind::Tripwire && tool.clone().is_some_and(|t| t.name() == "shears") {
             self.put(p, withb(id, "disarmed", true));
         }
         // 敲活塞头：底座一起没
@@ -1230,11 +1230,11 @@ impl Edits<'_> {
             let q = p + vec(opposite(facing_of(id)));
             let b = self.get(q);
             if kind(b) == Kind::Piston && on(b, "extended") {
-                self.destroy(q, b, tool, !creative);
+                self.destroy(q, b, tool.clone(), !creative);
             }
         }
         let full = creative && k == Kind::Shulker && self.lv.entities.get(&p).is_some_and(|b| b.items.iter().any(|s| s.is_some()));
-        let harvest = !creative && can_harvest(tool, id);
+        let harvest = !creative && can_harvest(tool.clone(), id);
         if self.get(p) != AIR {
             // TurtleEggBlock.playerDestroy：照常掉一次东西，再少一个蛋；创造模式不走这里，整窝没
             if k == Kind::TurtleEgg && num(id, "eggs") > 1 && !creative {

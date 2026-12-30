@@ -77,10 +77,9 @@ pub fn send(g: &mut Game, to: &ConnectionHandle) {
         let _ = to.send(ClientboundMoveVehicle { moving_to: PositionAndRotation { position: pos.to_array(), y_rot, x_rot } });
     }
     for Place { id, pos, turn } in walk.out.drain(..) {
-        let ([y_rot, x_rot], relatives) = match turn {
-            Some(turn) => (turn, Relative::NONE),
-            None => ([0.0; 2], Relative(Relative::Y_ROT.0 | Relative::X_ROT.0)),
-        };
+        let [(y_rel, y_rot), (x_rel, x_rot)] = turn.0;
+        let flag = |on: bool, f: Relative| if on { f } else { Relative::NONE };
+        let relatives = flag(y_rel, Relative::Y_ROT).union(flag(x_rel, Relative::X_ROT));
         let change = PositionMoveRotation { position: pos.to_array(), delta_movement: [0.0; 3], y_rot, x_rot };
         // 发不出去的已经断了
         let _ = to.send(ClientboundPlayerPosition { id, change, relatives });

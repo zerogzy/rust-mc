@@ -76,7 +76,7 @@ impl LocalPlayer for ClientPlayer<'_> {
         self.inv.selected_stack()
     }
     fn off_hand(&self) -> Option<Stack> {
-        self.inv.offhand
+        self.inv.offhand.clone()
     }
     fn can_hurt(&self) -> bool {
         self.player.mortal()
@@ -111,7 +111,7 @@ impl LocalPlayer for ClientPlayer<'_> {
         self.player.left_handed
     }
     fn armor(&self) -> [Option<Stack>; 4] {
-        self.inv.armor
+        self.inv.armor.clone()
     }
     fn is_scoping(&self) -> bool {
         self.player.scoping != 0
@@ -164,7 +164,7 @@ struct Rehearsal<'a, W> {
 impl<W: EditWorld> LevelAccess for Rehearsal<'_, W> {
     fn rehearse(&mut self, f: &mut dyn FnMut(&mut Edits, &Player, &PlayerItems)) {
         let before = self.lv.events.len();
-        f(&mut Edits::new(&crate::interact::Sight(self.w), self.lv), self.p, &PlayerItems::new(&self.inv.items, self.inv.offhand, self.inv.selected));
+        f(&mut Edits::new(&crate::interact::Sight(self.w), self.lv), self.p, &PlayerItems::new(&self.inv.items, self.inv.offhand.clone(), self.inv.selected));
         self.lv.events.truncate(before);
     }
 }

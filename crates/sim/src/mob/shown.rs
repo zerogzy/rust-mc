@@ -55,7 +55,7 @@ pub type Items = [Datum; item::COUNT];
 
 /// 什么都没有的一只：第一次只发和它不同的。
 pub fn blank() -> Items {
-    let mut i = [Datum::Int(0); item::COUNT];
+    let mut i = [const { Datum::Int(0) }; item::COUNT];
     for k in [item::HEALTH, item::MAX_HEALTH, item::RISE] {
         i[k] = Datum::Float(0.0);
     }
@@ -140,7 +140,7 @@ impl Mob {
         i[item::SPUR] = Int(spur.1 as i32);
         i[item::FIRE] = Int(self.on_fire() as i32);
         for (k, s) in self.gear().iter().enumerate() {
-            i[item::GEAR + k] = Item(*s);
+            i[item::GEAR + k] = Item(s.clone());
         }
         i
     }
@@ -184,7 +184,7 @@ impl Mob {
         self.spur = (0, int(item::SPUR) as u16);
         self.fire = int(item::FIRE) as i16;
         for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
-            self.set_item_slot(slot, if let Datum::Item(s) = i[item::GEAR + k] { s } else { None });
+            self.set_item_slot(slot, if let Datum::Item(s) = &i[item::GEAR + k] { s.clone() } else { None });
         }
     }
 

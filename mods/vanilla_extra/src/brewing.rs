@@ -50,7 +50,7 @@ impl Recipe for Brewing {
     }
 
     fn assemble(&self, _: &[Slot]) -> Slot {
-        Some(self.output)
+        Some(self.output.clone())
     }
 }
 
@@ -127,7 +127,7 @@ fn index() -> &'static Index {
 fn brewed(bottle: &Stack, reagent: &Stack) -> Option<Stack> {
     let list = index().by_reagent.get(&reagent.id)?;
     let potion = potion_in(bottle);
-    list.iter().find(|r| r.takes(bottle, potion)).map(|r| r.output)
+    list.iter().find(|r| r.takes(bottle, potion)).map(|r| r.output.clone())
 }
 
 pub fn is_reagent(s: &Stack) -> bool {
@@ -229,21 +229,21 @@ fn use_one(c: &mut BlockCtx, p: IVec3, s: Stack) -> Slot {
 /// `serverTick`。
 fn tick(c: &mut BlockCtx, p: IVec3, id: BlockId) {
     c.edits().entity(p);
-    let mut items: [Slot; 5] = std::array::from_fn(|i| c.items(p).get(i).copied().flatten());
+    let mut items: [Slot; 5] = std::array::from_fn(|i| c.items(p).get(i).cloned().flatten());
     let Some(mut stand) = c.data::<Stand>(p).cloned() else { return };
     let was = stand.clone();
     if stand.brew_time > 0 && stand.ingredient.is_none() {
-        stand.ingredient = items[INGREDIENT].map(|s| s.id);
+        stand.ingredient = items[INGREDIENT].clone().map(|s| s.id);
     }
     if stand.fuel <= 0
-        && let Some(fuel) = items[FUEL].filter(is_fuel)
+        && let Some(fuel) = items[FUEL].clone().filter(is_fuel)
     {
         (stand.fuel, stand.total_fuel, stand.speed_multiplier) = (FUEL_USES, FUEL_USES, 1.0);
         items[FUEL] = use_one(c, p, fuel);
-        c.set_item(p, FUEL, items[FUEL]);
+        c.set_item(p, FUEL, items[FUEL].clone());
     }
-    let reagent = items[INGREDIENT];
-    let brewable = reagent.is_some_and(|r| items[..3].iter().flatten().any(|b| brewed(b, &r).is_some()));
+    let reagent = items[INGREDIENT].clone();
+    let brewable = reagent.clone().is_some_and(|r| items[..3].iter().flatten().any(|b| brewed(b, &r).is_some()));
     if stand.brew_time > 0 {
         stand.brew_time -= 1;
         if stand.brew_time == 0 && brewable {
@@ -271,15 +271,15 @@ fn tick(c: &mut BlockCtx, p: IVec3, id: BlockId) {
 
 /// `doBrew`。
 fn finish(c: &mut BlockCtx, p: IVec3, items: &mut [Slot; 5]) {
-    let Some(reagent) = items[INGREDIENT] else { return };
+    let Some(reagent) = items[INGREDIENT].clone() else { return };
     for i in 0..3 {
-        if let Some(out) = items[i].and_then(|b| brewed(&b, &reagent)) {
+        if let Some(out) = items[i].clone().and_then(|b| brewed(&b, &reagent)) {
             items[i] = Some(out);
-            c.set_item(p, i, items[i]);
+            c.set_item(p, i, items[i].clone());
         }
     }
     items[INGREDIENT] = use_one(c, p, reagent);
-    c.set_item(p, INGREDIENT, items[INGREDIENT]);
+    c.set_item(p, INGREDIENT, items[INGREDIENT].clone());
     c.edits().lv.level_event(1035, p, 0);
 }
 
@@ -300,7 +300,7 @@ impl ItemHandler for Side {
     }
 
     fn get(&self, c: &HandlerView, i: usize) -> Slot {
-        c.items().get(self.slot(i)?).copied().flatten()
+        c.items().get(self.slot(i)?).cloned().flatten()
     }
 
     /// `canPlaceItem`。
@@ -317,7 +317,7 @@ impl ItemHandler for Side {
         let v = c.view();
         let Some(slot) = self.slot(i).filter(|_| self.is_valid(&v, i, s)) else { return 0 };
         let cur = self.get(&v, i);
-        if cur.is_some_and(|h| !h.same(s)) {
+        if cur.clone().is_some_and(|h| !h.same(s)) {
             return 0;
         }
         // 漏斗不看菜单里瓶子格一个的上限（`Container.getMaxStackSize`），反正一次只放一个、有东西就不放

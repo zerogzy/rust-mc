@@ -90,9 +90,9 @@ impl Icons {
         }
         look.tints.hash(&mut h);
         for (s, m) in &look.shown {
-            (s.id, s.tag, s.comps, m.to_cols_array().map(f32::to_bits)).hash(&mut h);
+            (s.id, s.tag, s.comps.clone(), m.to_cols_array().map(f32::to_bits)).hash(&mut h);
         }
-        let s = *s;
+        let s = s.clone();
         self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| match blockitem::paint_stack(&s, false, blockitem::At::Gui) {
             Some(p) => me.render_look(&p, n),
             None => Canvas::new(n, n).px,
@@ -107,7 +107,7 @@ impl Icons {
         for l in &m.layers {
             (l.texture.0, l.color).hash(&mut h);
         }
-        let s = *s;
+        let s = s.clone();
         let draw = |me: &Self, n| {
             let p = blockitem::paint_stack(&s, false, blockitem::At::Gui)?;
             // 不看世界里用的格子有没有空

@@ -55,7 +55,7 @@ fn gui(enchantments: Arc<Enchantments>) -> Gui {
 /// 一叠带着组件的东西。
 fn with(name: &str, comps: &str) -> Stack {
     let comps = sim::components::try_load(comps, usize::MAX).unwrap_or_else(|| panic!("{comps} 有读不懂的组件"));
-    assert_ne!(comps, 0, "前提：带着组件");
+    assert!(!comps.is_empty(), "前提：带着组件");
     Stack { comps, ..Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")) }
 }
 
@@ -165,7 +165,7 @@ fn enchanted_names_go_up_a_rarity() {
     }
     // 存着的不算附了魔；名字自己写了颜色的照自己的
     assert_eq!(name(r#"{"minecraft:stored_enchantments":{"minecraft:sharpness":5}}"#), 0xFFFF_FFFF);
-    let named = Stack { title: sim::item::title_id("甲"), ..with("iron_sword", &format!(r#"{{"minecraft:custom_name":{{"text":"甲","color":"red"}},{sharp}}}"#)) };
+    let named = Stack { title: sim::item::Name::new("甲"), ..with("iron_sword", &format!(r#"{{"minecraft:custom_name":{{"text":"甲","color":"red"}},{sharp}}}"#)) };
     assert_eq!(stack_lines(&g, &named)[0], line("§o甲", RED));
 }
 

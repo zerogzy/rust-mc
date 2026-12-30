@@ -106,7 +106,7 @@ impl App {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Survival);
         c.game.player.flying = false;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.items[0] = sim::item::Stack::named("diamond", 5);
         c.game.inv.selected = 0;
         c.game.drops.list.clear();
@@ -195,7 +195,7 @@ impl App {
                 let at = g.player.pos;
                 p.check(g.player.alive() && self.gui.as_ref().is_some_and(|g| g.death.is_none()), "死了直接重生，没有死亡界面");
                 p.check(at.floor().as_ivec3() == BED, &format!("重生在 spawnpoint 设的那一格（现在在 {at:.2}）"));
-                let n = g.inv.items[0].map_or(0, |s| s.count);
+                let n = g.inv.items[0].clone().map_or(0, |s| s.count);
                 p.check(n == 5 && g.drops.list.is_empty(), &format!("死了东西还在（{n} 个钻石，地上 {} 个掉落物）", g.drops.list.len()));
                 self.type_command("gamerule random_tick_speed", true);
             }
@@ -363,7 +363,7 @@ impl App {
     fn play_world(&mut self, p: &mut Play) {
         let chest = IVec3::new(4, 65, 9);
         let copy = chest - IVec3::X * 8;
-        let diamonds = |app: &Self, at: IVec3| app.camera.game.lv.entities.get(&at).and_then(|e| e.items.first().copied().flatten()).map_or(0, |s| s.count);
+        let diamonds = |app: &Self, at: IVec3| app.camera.game.lv.entities.get(&at).and_then(|e| e.items.first().cloned().flatten()).map_or(0, |s| s.count);
         match p.step {
             0 => self.type_command("fill 3 64 8 5 64 10 stone_bricks", true),
             1 => self.type_command("setblock 4 65 9 chest{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}", true),

@@ -27,7 +27,7 @@ pub struct Inventory {
 
 impl Default for Inventory {
     fn default() -> Self {
-        Self { items: [None; 36], armor: [None; 4], offhand: None, selected: 0, carried: None, craft: [None; 9], pop: [0; 36], extra: Default::default(), hands: Default::default(), death_dropped: false }
+        Self { items: [const { None }; 36], armor: [const { None }; 4], offhand: None, selected: 0, carried: None, craft: [const { None }; 9], pop: [0; 36], extra: Default::default(), hands: Default::default(), death_dropped: false }
     }
 }
 
@@ -40,7 +40,7 @@ impl Inventory {
     }
 
     pub fn selected_stack(&self) -> Slot {
-        self.items[self.selected]
+        self.items[self.selected].clone()
     }
 
     /// 原版 hasRemainingSpaceForItem。
@@ -55,13 +55,13 @@ impl Inventory {
 
     /// getSlotWithRemainingSpace：先看选中格，再看副手（40），再 0..36。
     fn slot_with_space(&self, id: &Stack) -> Option<usize> {
-        if Self::has_space(self.items[self.selected], id) {
+        if Self::has_space(self.items[self.selected].clone(), id) {
             return Some(self.selected);
         }
-        if Self::has_space(self.offhand, id) {
+        if Self::has_space(self.offhand.clone(), id) {
             return Some(40);
         }
-        (0..36).find(|&i| Self::has_space(self.items[i], id))
+        (0..36).find(|&i| Self::has_space(self.items[i].clone(), id))
     }
 
     pub fn free_slot(&self) -> Option<usize> {
@@ -79,7 +79,7 @@ impl Inventory {
             let slot = self.slot_with_space(&s).or_else(|| self.free_slot());
             if let Some(i) = slot {
                 let dst = self.slot_mut(i);
-                let have = dst.map_or(0, |d| d.count);
+                let have = dst.clone().map_or(0, |d| d.count);
                 let n = s.max().saturating_sub(have).min(s.count);
                 *dst = s.with(have + n);
                 s.count -= n;
@@ -107,7 +107,7 @@ impl Inventory {
         let mut last;
         loop {
             last = left;
-            left = self.add_resource(item, left);
+            left = self.add_resource(item.clone(), left);
             if left == 0 || left >= last {
                 break;
             }
@@ -122,7 +122,7 @@ impl Inventory {
     fn add_resource(&mut self, item: Stack, count: i32) -> i32 {
         let Some(i) = self.slot_with_space(&item).or_else(|| self.free_slot()) else { return count };
         let dst = self.slot_mut(i);
-        let have = dst.map_or(0, |d| d.count);
+        let have = dst.clone().map_or(0, |d| d.count);
         let n = (Self::slot_max(&item).saturating_sub(have) as i32).min(count);
         if n == 0 {
             return count;
@@ -138,7 +138,7 @@ impl Inventory {
     /// 带数据的（电脑的编号、标签）要整个一样才算有（ItemStack.isSameItemSameComponents）。
     pub fn add_and_pick(&mut self, s: Stack) {
         let same = |x: &Stack| x.id == s.id && x.tag == s.tag && x.title == s.title && x.comps == s.comps;
-        if let Some(i) = (0..36).find(|&i| self.items[i].is_some_and(|x| same(&x))) {
+        if let Some(i) = (0..36).find(|&i| self.items[i].clone().is_some_and(|x| same(&x))) {
             if i < 9 {
                 self.selected = i;
             } else {
@@ -150,7 +150,7 @@ impl Inventory {
         if self.items[self.selected].is_some()
             && let Some(j) = self.free_slot()
         {
-            self.items[j] = self.items[self.selected];
+            self.items[j] = self.items[self.selected].clone();
         }
         self.items[self.selected] = Some(Stack { count: 1, damage: 0, ..s });
     }
@@ -198,11 +198,11 @@ mod tests {
         inv.items[7] = Some(st("diamond", 63));
         inv.items[0] = Some(st("dirt", 1));
         assert!(inv.add_count(st("diamond", 1), 4 + 2 + 1 + 10, false));
-        assert_eq!(inv.items[5].unwrap().count, 64, "先叠选中格");
+        assert_eq!(inv.items[5].clone().unwrap().count, 64, "先叠选中格");
         assert_eq!(inv.offhand.unwrap().count, 64, "再叠副手");
-        assert_eq!(inv.items[7].unwrap().count, 64, "再叠第 0 到 35 格里能叠的");
-        assert_eq!(inv.items[1].unwrap().count, 10, "最后放第一个空格（第 0 格有泥土）");
-        assert_eq!(inv.items[1].unwrap().name(), "diamond");
+        assert_eq!(inv.items[7].clone().unwrap().count, 64, "再叠第 0 到 35 格里能叠的");
+        assert_eq!(inv.items[1].clone().unwrap().count, 10, "最后放第一个空格（第 0 格有泥土）");
+        assert_eq!(inv.items[1].clone().unwrap().name(), "diamond");
         assert_eq!(inv.pop[1], 5);
     }
 
@@ -211,7 +211,7 @@ mod tests {
     fn add_count_splits() {
         let mut inv = Inventory::default();
         assert!(inv.add_count(st("diamond", 3), 150, false));
-        assert_eq!([inv.items[0].unwrap().count, inv.items[1].unwrap().count, inv.items[2].unwrap().count], [64, 64, 22]);
+        assert_eq!([inv.items[0].clone().unwrap().count, inv.items[1].clone().unwrap().count, inv.items[2].clone().unwrap().count], [64, 64, 22]);
     }
 
     /// 一轮一个也没放进去就停：放进去了一部分也算不成功（原版返回 `count < lastSize`，看的是最后一轮）。
@@ -224,7 +224,7 @@ mod tests {
         assert!(!inv.add_count(st("diamond", 1), 100, false));
         assert_eq!(count(&inv, "diamond"), 64, "放进去的留着");
         let mut full = Inventory::default();
-        full.items = [Some(st("dirt", 64)); 36];
+        full.items = std::array::from_fn(|_| Some(st("dirt", 64)));
         assert!(!full.add_count(st("diamond", 1), 1, false));
         assert_eq!(count(&full, "diamond"), 0);
     }
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn add_count_infinite() {
         let mut inv = Inventory::default();
-        inv.items = [Some(st("dirt", 64)); 36];
+        inv.items = std::array::from_fn(|_| Some(st("dirt", 64)));
         assert!(inv.add_count(st("diamond", 1), 5, true));
         assert_eq!(count(&inv, "diamond"), 0);
     }

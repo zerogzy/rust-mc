@@ -30,8 +30,8 @@ fn recordable(s: &Stack) -> bool {
 pub fn recording(grid: &[Slot]) -> Option<usize> {
     let used: Vec<usize> = (0..grid.len()).filter(|&i| grid[i].is_some()).collect();
     let [a, b] = used[..] else { return None };
-    let blank = |i: usize| grid[i].is_some_and(|s| s.name() == "kaleidoscope_cookery:recipe_item" && record(&s).is_none());
-    let skewer = |i: usize| grid[i].is_some_and(|s| recordable(&s));
+    let blank = |i: usize| grid[i].clone().is_some_and(|s| s.name() == "kaleidoscope_cookery:recipe_item" && record(&s).is_none());
+    let skewer = |i: usize| grid[i].clone().is_some_and(|s| recordable(&s));
     if blank(a) && skewer(b) {
         Some(b)
     } else {
@@ -43,7 +43,7 @@ pub fn recording(grid: &[Slot]) -> Option<usize> {
 pub fn gather(bag: &[Slot], skip: usize, want: &[Vec<Sel>]) -> Result<[u8; 36], usize> {
     let mut used = [0u8; 36];
     for (k, slot) in want.iter().enumerate() {
-        let hit = (0..36).find(|&i| i != skip && bag[i].is_some_and(|s| s.count > used[i] && slot.iter().any(|x| x.hit(s.name()))));
+        let hit = (0..36).find(|&i| i != skip && bag[i].clone().is_some_and(|s| s.count > used[i] && slot.iter().any(|x| x.hit(s.name()))));
         used[hit.ok_or(k)?] += 1;
     }
     Ok(used)
@@ -54,7 +54,7 @@ fn craft(cx: &mut EditCx, book: &Stack, stick: usize) {
     let Some(r) = recorded(book) else { return };
     let Some(want) = wants(&r) else { return };
     let creative = cx.player.mode == GameMode::Creative;
-    if !cx.items.slots[stick].is_some_and(|s| s.name() == "stick") {
+    if !cx.items.slots[stick].clone().is_some_and(|s| s.name() == "stick") {
         return;
     }
     let used = match gather(&cx.items.slots, cx.items.selected, &want) {
@@ -73,10 +73,10 @@ fn craft(cx: &mut EditCx, book: &Stack, stick: usize) {
     };
     if !creative {
         for (i, n) in used.into_iter().enumerate().chain([(stick, 1)]) {
-            cx.items.slots[i] = cx.items.slots[i].and_then(|s| s.with(s.count.saturating_sub(n)));
+            cx.items.slots[i] = cx.items.slots[i].clone().and_then(|s| s.with(s.count.saturating_sub(n)));
         }
     }
-    let mut out = Stack { count: 1, ..r };
+    let mut out = Stack { count: 1, ..r.clone() };
     if own(&r) == "secret_skewer" {
         edit(&mut out, |x| {
             x.cooked = false;
@@ -115,7 +115,7 @@ pub fn hang(c: &mut BlockCtx, u: &mut ItemUse, clicked: IVec3, side: usize) -> I
 }
 
 pub fn use_block(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
-    let Some(book) = be(c, p).items[0] else { return InteractionResult::Pass };
+    let Some(book) = be(c, p).items[0].clone() else { return InteractionResult::Pass };
     match held(c) {
         Some(s) if s.name() == "stick" => {
             let off = offhand(c);

@@ -27,7 +27,7 @@ pub fn emit(out: &mut Verts, list: &[Flushed], cam: DVec3, pt: f32, light: impl 
         let m = Mat4::from_translation((f.pos - cam).as_vec3() - Vec3::Y * (0.35 * t - 0.1)) * Mat4::from_rotation_y((t * t * 1080.0).to_radians());
         let lit = light(f.pos);
         if crate::modmodels::is_solid(f.stack.id) {
-            out.solids.push(Solid { stack: f.stack, at: m * crate::modmodels::display(&f.stack, modapi::client::render::ItemDisplayContext::Fixed), light: lit });
+            out.solids.push(Solid { stack: f.stack.clone(), at: m * crate::modmodels::display(&f.stack, modapi::client::render::ItemDisplayContext::Fixed), light: lit });
         } else if let Some(look) = visuals().item(f.stack.id) {
             blockitem::emit(out, look, &(m * blockitem::display(&look.ground, false)), &Mat4::IDENTITY, lit, false);
         }

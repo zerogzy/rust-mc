@@ -52,7 +52,7 @@ pub fn on_hit(c: &mut BlockCtx, hit: &ThrownHit, lingering: bool) {
         // `ThrownLingeringPotion.onHitAsPotion`：砸中谁就在谁脚下
         let lv = &mut *c.edits().lv;
         let feet = hit.entity.and_then(|id| lv.bodies.iter().find(|b| b.id == id)).map(|b| b.bbox.center().with_y(b.bbox.min.y));
-        lv.clouds.push(Cloud::lingering(feet.unwrap_or(hit.pos), hit.item, hit.by));
+        lv.clouds.push(Cloud::lingering(feet.unwrap_or(hit.pos), hit.item.clone(), hit.by));
     } else if contents.has_effects() {
         splash(c, hit, contents, &own);
     }

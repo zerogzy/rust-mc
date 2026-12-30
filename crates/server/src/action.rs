@@ -67,7 +67,7 @@ pub(crate) fn creative(c: Creative, may_drop: impl FnOnce() -> bool, game: &mut 
 
 /// 有对应的包的写成包；没有的（老界面的……）返回 None。
 pub fn write(a: &Action, state_id: i32, lv: &Level) -> Option<AnyPacket> {
-    let item = |s: &Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s, lv));
+    let item = |s: &Slot| s.clone().map_or(ItemStack::EMPTY, |s| stack::write(&s, lv));
     let act = |action| -> AnyPacket { Arc::new(ServerboundPlayerAction { action, pos: [0; 3], direction: Direction::Down, sequence: 0 }) };
     Some(match a {
         Action::ContainerClick { container_id, slot_num, button_num, input } => Arc::new(ServerboundContainerClick {
@@ -322,7 +322,7 @@ pub fn handle(up: Upstream, game: &mut Game, w: &mut impl EditWorld, seen: &mut 
             seen.closed();
         }
         Action::SetCreativeModeSlot { slot_num, item } => {
-            if game.player.mode == GameMode::Creative && slot_num < 46 && item.is_none_or(|s| s.count <= s.max()) {
+            if game.player.mode == GameMode::Creative && slot_num < 46 && item.clone().is_none_or(|s| s.count <= s.max()) {
                 game.act(Action::SetCreativeModeSlot { slot_num, item }, w);
             }
         }

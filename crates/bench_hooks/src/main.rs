@@ -12,6 +12,8 @@
 //!
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
+//! `walkers`：1000 只猪在麦田里乱走，每刻多久（bridge-hooks）。
+//! `bridged <目录>`、`bridged-walkers <目录>`：同 `none`、`walkers`，装上 `<目录>/mods` 里的 jar，走兼容桥（bridge-hooks）；目录里要有 `java-home.txt`。
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
 //! `thrown`：200 瓶喷溅药水同时在天上飞，70 只生物散在中间，世界一刻多久（vanilla-extra-thrown-potions）。
 //! `clouds`：50 朵药水云，圈里没有生物、每朵圈里站着 4 只各量一遍。
@@ -358,7 +360,7 @@ fn thrown() {
                 lv.thrown.clear();
                 for k in 0..200 {
                     let a = k as f64 * 2.4;
-                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item, 0.05, 0);
+                    lv.throw_item(DVec3::new((k % 20) as f64 * 2.0, 80.0, (k / 20) as f64 * 3.0), DVec3::new(a.cos() * 0.2, 1.0, a.sin() * 0.2), item.clone(), 0.05, 0);
                 }
             }
             assert_eq!(lv.thrown.len(), 200, "都还在飞");
@@ -380,7 +382,7 @@ fn clouds() {
             lv.bodies = (0..200).map(|k| cow(k, at(k / 4) + DVec3::new(far + (k % 4) as f64 * 0.5, 0.0, 0.0))).collect();
             let (mean, worst) = world_ticks(&mut lv, 400, |lv, t| {
                 // 开头错开，不都在同一刻看圈里有谁
-                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item, 0) };
+                let new = |k: u32| sim::cloud::Cloud { age: (k % 5) as i32, ..sim::cloud::Cloud::lingering(at(k), item.clone(), 0) };
                 if t == 0 {
                     lv.clouds = (0..50).map(new).collect();
                 }
@@ -406,13 +408,13 @@ fn stands() {
     // 火药只变饮用型的，配方最多；喷溅型的水瓶一条都对不上
     let mut splash = item("splash_potion");
     sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut splash);
-    let stuck = [Some(splash), Some(splash), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
-    let load = [Some(water), Some(water), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
+    let stuck = [Some(splash.clone()), Some(splash.clone()), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
+    let load = [Some(water.clone()), Some(water.clone()), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
     let stand = reg().default_of("brewing_stand").expect("装了 vanilla_extra");
     let at = |k: i32| IVec3::new(k % 20 * 2, 64, k / 20 * 2);
     println!("== stands：200 个酿造台，世界每刻平均 / 最慢一刻（µs）==");
     for i in 0..ROUNDS {
-        for (name, load) in [("空着", None), ("对不上", Some(stuck)), ("在酿", Some(load))] {
+        for (name, load) in [("空着", None), ("对不上", Some(stuck.clone())), ("在酿", Some(load.clone()))] {
             let rules = modtest::RulesDir::new();
             let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
             let mut edit = |g: &mut modtest::Game, f: &mut dyn FnMut(&mut Edits)| {
@@ -427,7 +429,7 @@ fn stands() {
             g.tick(1);
             let (mut sum, mut worst) = (0.0, 0f64);
             for t in 0..802 {
-                if let Some(load) = load.filter(|_| t % 401 == 0) {
+                if let Some(load) = load.clone().filter(|_| t % 401 == 0) {
                     edit(&mut g, &mut |e| {
                         for k in 0..200 {
                             e.entity(at(k)).items = load.to_vec();
@@ -504,6 +506,54 @@ fn random_tick_round() -> f64 {
     let ns = start.elapsed().as_nanos() as f64 / TICKS as f64;
     assert!(v.map.values().any(|&b| b != v.wheat && r.block(b).name == "wheat"), "小麦一格也没长");
     ns
+}
+
+/// 1000 只猪在麦田里乱走（麦子能穿过去，每只每刻都要查身子碰着哪些格子），先走 100 刻再量 200 刻，返回每刻的纳秒数。
+/// 实体在方块里的回调（openspec 变更 bridge-hooks，design.md D9）走的就是这条路。
+fn walkers_round() -> f64 {
+    let r = reg();
+    let v = Field {
+        map: Map::default(),
+        dirt: r.default_of("dirt").unwrap(),
+        grass: r.default_of("grass_block").unwrap(),
+        farmland: r.default_of("farmland").unwrap(),
+        wheat: r.default_of("wheat").unwrap(),
+    };
+    let pos = DVec3::new(0.5, 64.0, 0.5);
+    let env = Env {
+        who: sim::mob::PLAYER,
+        pos,
+        eye: pos + DVec3::Y * 1.62,
+        bbox: Aabb::at_feet(pos, 0.6, 1.8),
+        seen: true,
+        prey: true,
+        sneaking: false,
+        held: None,
+        off: None,
+        worn: [None; 4],
+        look: DVec3::Z,
+        aim: None,
+        day: 6000.0,
+        radius: 8,
+        rain: false,
+        thunder: false,
+        clock: 6000,
+        time: 0,
+    };
+    let mut m = mobs();
+    for i in 0..1000 {
+        m.spawn(sim::mob::Kind::Pig, DVec3::new((i % 32) as f64 * 3.0 - 46.5, 64.0, (i / 32) as f64 * 3.0 - 46.5), false, true);
+    }
+    let mut tick = |n: usize| {
+        let start = Instant::now();
+        for _ in 0..n {
+            m.tick(&v, &env);
+            m.out = Default::default();
+        }
+        start.elapsed().as_nanos() as f64 / n as f64
+    };
+    tick(100);
+    tick(200)
 }
 
 /// 300 只生物时，数量快照每刻的纳秒数。
@@ -696,11 +746,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|thrown|clouds|stands|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|thrown|clouds|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters", "thrown", "clouds", "stands"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "thrown", "clouds", "stands", "walkers"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -709,6 +759,18 @@ fn main() {
     if case == "crowd" {
         HOOKS.set(None).ok();
         return crowd();
+    }
+    let walk = case.ends_with("walkers");
+    if let Some(dir) = case.starts_with("bridged").then(|| PathBuf::from(std::env::args().nth(2).expect("bridged 后面要跟目录"))) {
+        let java = modload::Java { java_dir: dir.clone(), ..Default::default() };
+        let h = modload::load(&dir.join("mods"), &dir.join("rules"), None, &java, &[]).expect("装模组");
+        assert!(jvmbridge::started(), "兼容桥没有起来，量的就不是装了 jar 的样子");
+        HOOKS.set(Some(Arc::new(h))).ok();
+    }
+    if walk {
+        HOOKS.set(None).ok();
+        println!("== {case} ==\nwalkers  {:>10.0} ns/刻   （1000 只，200 刻，{ROUNDS} 轮中位数）", median(walkers_round));
+        return;
     }
     if case == "enchanted" {
         let jar = std::env::args().nth(2).expect("后面要写官方 26.3 jar 的路径");
@@ -727,10 +789,10 @@ fn main() {
         return stands();
     }
     let rules = match case.as_str() {
-        "none" => None,
+        "none" | "bridged" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / thrown / clouds / stands）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / thrown / clouds / stands / walkers / bridged / bridged-walkers）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();

@@ -1243,7 +1243,7 @@ impl Mobs {
         let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
         let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
         let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
-        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| s.comps != 0)) else {
+        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps.is_empty())) else {
             return Killer { by, worn: Vec::new(), weapon: Vec::new() };
         };
         let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
@@ -1467,7 +1467,7 @@ impl Mobs {
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
         // 主手那件上的附魔
-        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0]).filter(|s| s.comps != 0).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
         let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
         let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
         // 直接碰到它的不是人的（箭、药水），没有手
@@ -1810,8 +1810,10 @@ impl Mobs {
         } else if m.has(flag::NO_AI) && m.ride.is_none() {
             // LivingEntity.aiStep：不是 isEffectiveAi 就不 travel，只和别的互相挤
             self.jostle(m, false);
+            self.inside_without_walk(w, m);
         } else if m.kind == Kind::Bee || m.has(flag::FLY) {
             self.fly(w, m);
+            self.inside_without_walk(w, m);
         } else {
             self.walk(w, m);
         }
@@ -1957,6 +1959,20 @@ impl Mobs {
         }
     }
 
+    /// 对身子碰着的、按方块登记过的每一格调回调（openspec 变更 bridge-hooks，design.md D9）。
+    #[inline(never)]
+    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        let b = m.bbox();
+        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+    }
+
+    /// 不走 [`Self::walk`] 的（没有 AI 的、飞的）：原版 `aiStep` 里 `applyEffectsFromBlocks` 不看有没有 AI。没有模组按方块登记时不看。
+    fn inside_without_walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        if crate::entity_inside::by_block() {
+            self.inside_blocks(w, m);
+        }
+    }
+
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
     fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let turn_of = self.tick + m.id as u64;
@@ -1964,10 +1980,18 @@ impl Mobs {
         self.jostle(m, ride.is_some());
         m.tick_spur();
         if ride.is_none() && self.class_travel(w, m) {
+            // 原版 `travel` 以后总要查身子碰着的方块
+            if crate::entity_inside::by_block() {
+                self.inside_blocks(w, m);
+            }
             return;
         }
         let still = m.on_ground && !m.wet && m.goal.is_none() && ride.is_none() && m.ext.as_ref().is_none_or(|e| e.strafe.is_none() && e.travel.is_none_or(|t| t == [0.0; 2])) && m.vel.x == 0.0 && m.vel.y <= 0.0 && m.vel.z == 0.0;
         if still && turn_of % 8 != 0 {
+            // 站着不动也每刻碰着身子里的方块；没有模组按方块登记时不看
+            if crate::entity_inside::by_block() {
+                self.inside_blocks(w, m);
+            }
             return;
         }
         // 往哪使劲
@@ -2104,7 +2128,7 @@ impl Mobs {
         let gravity = if m.modified(crate::attribute::GRAVITY) { gravity * m.attribute_value(crate::attribute::GRAVITY) / 0.08 } else { gravity };
         // 撞
         let want = m.vel;
-        let (mv, leafy) = self.slide(w, m, want);
+        let (mv, near) = self.slide(w, m, want);
         let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
         m.pos += mv;
         m.set(flag::BUMP, hit(mv));
@@ -2137,9 +2161,11 @@ impl Mobs {
         if m.wet && sinks {
             m.vel.y = sink(mv.y, gravity * 4.0);
         }
-        if leafy {
+        if near & world::blocks::flag::PASSABLE != 0 {
             let b = m.bbox();
             crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+        } else if near & world::blocks::flag::INSIDE != 0 {
+            self.inside_blocks(w, m);
         }
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
@@ -2147,11 +2173,11 @@ impl Mobs {
     }
 
     /// 它想挪 `want`，挡住以后能挪多少，迈得上台阶。第二个是 `collide::collect` 返回的。
-    fn slide(&mut self, w: &Land<impl View>, m: &Mob, want: DVec3) -> (DVec3, bool) {
+    fn slide(&mut self, w: &Land<impl View>, m: &Mob, want: DVec3) -> (DVec3, u32) {
         let step = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step);
         let bbox = m.bbox();
         let reach = bbox.expand_towards(want).expand_towards(DVec3::Y * if m.on_ground { step } else { 0.0 });
-        let leafy = collide::collect(w, &reach, Ctx::default(), &mut self.boxes);
+        let near = collide::collect(w, &reach, Ctx::default(), &mut self.boxes);
         self.border.walls(m.pos, &reach, &mut self.boxes);
         let mut mv = collide::collide_with_shapes(want, &bbox, &self.boxes);
         let hit = |a: DVec3| (a.x - want.x).abs() > 1e-5 || (a.z - want.z).abs() > 1e-5;
@@ -2165,7 +2191,7 @@ impl Mobs {
                 mv = s;
             }
         }
-        (mv, leafy)
+        (mv, near)
     }
 
     /// 摔了 `distance` 格，伤害乘 `k`（LivingEntity.causeFallDamage）。

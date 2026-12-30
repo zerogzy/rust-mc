@@ -50,7 +50,7 @@ fn 开关只改对的东西() {
     g.player.flying = false;
     g.inv.items[0] = Some(item("stone", 1));
     g.inv.extra.install(&SlotTable::of(&sim::hooks::build(&[&CURIOS], &Default::default()).unwrap()));
-    let wearing = |g: &Game| (g.inv.items, g.inv.armor, g.inv.extra.slots.clone());
+    let wearing = |g: &Game| (g.inv.items.clone(), g.inv.armor.clone(), g.inv.extra.slots.clone());
     g.inv.armor[3] = Some(item("stone", 1));
     *g.inv.extra.slot_mut(game::extra::BACK).expect("应有背饰格") = Some(item("stone", 1));
     let was = wearing(&g);
@@ -61,5 +61,5 @@ fn 开关只改对的东西() {
     ui(&mut g, &mut w, UiAct::Projector { off: false, settings: Settings { mb: Some("没有这种".into()), ..set.clone() } });
     assert_eq!(g.inv.items[0], Some(item("projector", 1)));
     ui(&mut g, &mut w, UiAct::Projector { off: false, settings: set });
-    assert_eq!(Settings::of(g.inv.items[0].unwrap().tag), Settings { rot: 2, mode: 1, ..Default::default() });
+    assert_eq!(Settings::of(&g.inv.items[0].clone().unwrap()), Settings { rot: 2, mode: 1, ..Default::default() });
 }

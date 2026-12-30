@@ -125,7 +125,7 @@ pub fn tick(c: &mut BlockCtx, o: IVec3, id: BlockId) {
         return;
     }
     let fluid = v.kind;
-    let have: Vec<Stack> = e.entity(o).items.iter().take(OUT).flatten().copied().collect();
+    let have: Vec<Stack> = e.entity(o).items.iter().take(OUT).flatten().cloned().collect();
     let ids: Vec<BlockId> = have.iter().map(|s| s.id).collect();
     let hit = recipes().barrel.iter().position(|r| r.fluid == fluid && matches(&r.ins, &ids));
     // BarrelRecipe.assemble：原料最少的那格有几个就出几瓶（最多 16）
@@ -265,12 +265,12 @@ fn add(c: &mut BlockCtx, o: IVec3, s: Stack) -> bool {
     }
     let cap = |t: &Stack| 16.min(t.max());
     let items = &mut c.edits().entity(o).items;
-    let same = (0..OUT).find(|&i| items[i].is_some_and(|t| t.same(&s) && t.count < cap(&t)));
+    let same = (0..OUT).find(|&i| items[i].clone().is_some_and(|t| t.same(&s) && t.count < cap(&t)));
     let Some(i) = same.or_else(|| (0..OUT).find(|&i| items[i].is_none())) else {
         say(c, "message.kaleidoscope_tavern.barrel.add_ingredient_no_space");
         return false;
     };
-    let have = items[i].map_or(0, |t| t.count);
+    let have = items[i].clone().map_or(0, |t| t.count);
     let put = (cap(&s) - have).min(s.count);
     items[i] = s.with(have + put);
     // 用掉放进去的那几个（创造模式也扣：原版 stack.shrink 不看模式）
@@ -285,8 +285,8 @@ fn info(c: &mut BlockCtx, o: IVec3) {
     if !v.brewing() {
         return say(c, "message.kaleidoscope_tavern.barrel.not_brewing");
     }
-    let out = c.edits().entity(o).items[OUT];
-    let (name, n) = out.map_or((Text::translatable("block.minecraft.air", &[]), 0), |s| (Text::ItemName(s), s.count));
+    let out = c.edits().entity(o).items[OUT].clone();
+    let (name, n) = out.map_or((Text::translatable("block.minecraft.air", &[]), 0), |s| (Text::ItemName(s.clone()), s.count));
     let mut args = vec![name, Text::Literal(n.to_string()), Text::translatable(level_key(v.level), &[])];
     let key = if v.maxed() {
         "message.kaleidoscope_tavern.barrel.brew_info.full"
@@ -351,7 +351,7 @@ fn find_carrier(e: &Edits, tap: IVec3, carrier: BlockId) -> Option<Under> {
     if reg().item_id(e.get(below)) == Some(carrier) {
         return Some(Under::Placed);
     }
-    e.lv.loose.iter().position(|l| l.stack.is_some_and(|s| s.id == carrier) && l.pos.floor().as_ivec3() == below).map(Under::Loose)
+    e.lv.loose.iter().position(|l| l.stack.clone().is_some_and(|s| s.id == carrier) && l.pos.floor().as_ivec3() == below).map(Under::Loose)
 }
 
 /// canTapExtract：酿着、有产物，下面摆着或掉着对的容器。不行时返回要说的话。
@@ -372,14 +372,14 @@ pub fn can_tap(e: &mut Edits, o: IVec3, tap: IVec3) -> Result<(), &'static str> 
 /// doTapExtract：取一瓶出来，下面摆着容器就换成酒，掉着的就扣一个、在下面摆一瓶（摆不下就掉出来）；取空了桶清零。
 pub fn extract(e: &mut Edits, o: IVec3, tap: IVec3) {
     let v = data::<Barrel>(e, o).clone();
-    let Some(out) = e.entity(o).items[OUT].filter(|_| v.brewing()) else { return };
+    let Some(out) = e.entity(o).items[OUT].clone().filter(|_| v.brewing()) else { return };
     let (Some(result), Some(carrier)) = (v.result(), v.carrier()) else { return };
     let below = tap + vec(DOWN);
     let was = e.get(below);
     let Some(under) = find_carrier(e, tap, carrier) else { return };
     e.entity(o).items[OUT] = out.with(out.count - 1);
     if let Under::Loose(k) = under
-        && let Some(l) = e.lv.loose[k].stack
+        && let Some(l) = e.lv.loose[k].stack.clone()
     {
         e.lv.loose[k].stack = l.with(l.count - 1);
     }

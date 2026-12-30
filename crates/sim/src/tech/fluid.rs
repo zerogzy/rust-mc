@@ -250,12 +250,12 @@ pub fn bucket_of(f: u16) -> Option<world::BlockId> {
 
 /// FluidUtils.fillFluidContainer（只认桶）：slot_in 的空桶装满 1000，放进 slot_out。
 pub fn fill_container(tank: &mut Tank, items: &mut [crate::item::Slot], slot_in: usize, slot_out: usize) -> bool {
-    let Some(s) = items[slot_in] else { return false };
+    let Some(s) = items[slot_in].clone() else { return false };
     if world::blocks::reg().items.iter().find(|i| i.id == s.id).map(|i| i.name) != Some("bucket") || tank.amount < 1000 {
         return false;
     }
     let Some(full) = bucket_of(tank.fluid) else { return false };
-    match items[slot_out] {
+    match items[slot_out].clone() {
         None => items[slot_out] = Some(crate::item::Stack::new(full, 1)),
         Some(o) if o.id == full && o.count < 1 => items[slot_out] = Some(crate::item::Stack::new(full, o.count + 1)),
         _ => return false,
@@ -267,7 +267,7 @@ pub fn fill_container(tank: &mut Tank, items: &mut [crate::item::Slot], slot_in:
 
 /// FluidUtils.interactWithFluidHandler（只认桶）：空桶从罐里舀 1000；满桶倒进罐里。返回动了没有。
 pub fn bucket_use(tank: &mut Tank, cap: i32, h: &mut crate::uses::Hand, can_fill: bool, can_drain: bool) -> bool {
-    let Some(s) = *h.held else { return false };
+    let Some(s) = h.held.clone() else { return false };
     let name = crate::item::name(s.id);
     if name == "bucket" {
         if !can_drain || tank.amount < 1000 {
@@ -306,10 +306,10 @@ mod tests {
         use crate::tech::{Tech, data_from_text, data_readable};
         let item = |n: &str| format!(r#"{{"Fluid":["{n}",5]}}"#);
         assert!(data_readable(&item("minecraft:water")));
-        assert_ne!(data_from_text(&item("minecraft:water")), 0);
+        assert!(data_from_text(&item("minecraft:water")).is_some());
         for _ in 0..2 {
             assert!(!data_readable(&item("rmc_test:never_seen")));
-            assert_eq!(data_from_text(&item("rmc_test:never_seen")), 0);
+            assert!(data_from_text(&item("rmc_test:never_seen")).is_none());
             assert_eq!(fluid("rmc_test:never_seen"), 0, "读过也不会变成有的");
         }
         assert!(!data_readable(r#"{"Fluid":["minecraft:water"]}"#));

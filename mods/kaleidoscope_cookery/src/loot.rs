@@ -31,7 +31,7 @@ pub fn register(r: &mut Registrar) {
         }
     });
     r.on::<BlockDrops>(Prio::Normal, |ev, ctx| {
-        if reg().block(ev.state).name != "short_grass" || !ev.actor.is_some_and(|a| is(a.armor[3], "kaleidoscope_cookery:straw_hat")) {
+        if reg().block(ev.state).name != "short_grass" || !ev.actor.is_some_and(|a| is(a.armor[3].clone(), "kaleidoscope_cookery:straw_hat")) {
             return;
         }
         let picked: Vec<&str> = SEEDS.iter().copied().filter(|_| ctx.random() < 0.125).collect();

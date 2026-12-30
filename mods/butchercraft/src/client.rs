@@ -186,7 +186,7 @@ fn turn([x, y, z]: [f32; 3]) -> Mat4 {
 /// MeatHookRenderer / ButcherBlockRenderer：这一步的模型，工具晃着；拿纸点过就只画肉。
 fn station(g: &mut dyn WorldGraphics, models: &HashMap<&'static str, StandaloneModel>, c: &BlockEntityRenderCtx) {
     let hook = kind(c.state) == K::Hook;
-    let Some(r) = c.items.first().copied().flatten().and_then(|s| cut(hook, s.id)) else { return };
+    let Some(r) = c.items.first().cloned().flatten().and_then(|s| cut(hook, s.id)) else { return };
     let d = c.data::<Station>().cloned().unwrap_or_default();
     let step = &r.steps[(d.stage as usize).min(r.steps.len() - 1)];
     let time = (c.game_time as f32 + c.partial_tick) * 3.0;
@@ -276,7 +276,7 @@ fn head(g: &mut dyn WorldGraphics, look: &HashMap<String, (&'static Boxes, World
 /// ButcherCraftArmorItem → HumanoidArmorLayer：哪个格子露哪几块照 setPartVisibility；头套还把身子那块也画出来。
 fn worn(g: &mut dyn WorldGraphics, look: &HashMap<&'static str, (usize, bool, &'static Boxes, WorldTexture)>, ctx: &WornCtx) {
     for (k, s) in ctx.armor.iter().enumerate() {
-        let Some(&(slot, hood, m, tex)) = s.and_then(|s| look.get(own(&s)?)).filter(|l| l.0 == k) else { continue };
+        let Some(&(slot, hood, m, tex)) = s.clone().and_then(|s| look.get(own(&s)?)).filter(|l| l.0 == k) else { continue };
         let q = ctx.model;
         m.draw(g, tex, ctx.light, &|part, _| {
             let (pose, shown): (&PartPose, bool) = match part {

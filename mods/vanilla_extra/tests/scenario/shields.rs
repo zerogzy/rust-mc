@@ -12,7 +12,7 @@ use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use sim::components;
 use sim::enchantment::ENCHANTMENTS;
-use sim::item::{Slot, Stack, insert, title_id};
+use sim::item::{Name, Slot, Stack, insert};
 use sim::item_use::{GRAY, hover_text};
 use sim::player::GameMode;
 use sim::rules::rules;
@@ -65,7 +65,7 @@ fn red_banner() -> Stack {
 
 /// 掉了 10 点耐久、叫"门"的盾牌。
 fn door() -> Stack {
-    let s = Stack { damage: 10, title: title_id("门"), ..shield() };
+    let s = Stack { damage: 10, title: Name::new("门"), ..shield() };
     assert!(layers(&s).is_empty() && base(&s).is_none(), "前提：盾牌上没有图案和底色");
     s
 }
@@ -120,7 +120,7 @@ fn 按底色叫名字() {
         assert_eq!(name(&dyed(c)), format!("item.minecraft.shield.{c}"));
     }
     // `ItemStack.getHoverName` 先看起的名字
-    assert_eq!(name(&Stack { title: title_id("门"), ..dyed("red") }), "门");
+    assert_eq!(name(&Stack { title: Name::new("门"), ..dyed("red") }), "门");
 }
 
 // vanilla-extra-shields / 盾牌物品 / 需求正文：提示框列出图案
@@ -268,7 +268,7 @@ fn assert_made(out: Slot, want: &Stack, why: &str) {
 #[test]
 fn 任意两格都能装饰() {
     let (shield, banner) = (door(), red_banner());
-    let mut want = Stack { damage: 10, title: title_id("门"), ..dyed("red") };
+    let mut want = Stack { damage: 10, title: Name::new("门"), ..dyed("red") };
     set_layers(&mut want, &two_layers());
 
     let mut tried = 0;
@@ -328,7 +328,7 @@ fn 旗帜用掉() {
 #[test]
 fn 没有图案的旗帜也行() {
     for color in ["blue"].into_iter().chain(COLORS) {
-        let want = Stack { damage: 10, title: title_id("门"), ..dyed(color) };
+        let want = Stack { damage: 10, title: Name::new("门"), ..dyed(color) };
         for items in [[door(), blank(color)], [blank(color), door()]] {
             let out = rules().craft(&grid(&items), 3);
             assert_made(out, &want, color);

@@ -36,15 +36,15 @@ pub fn relative(p: &Proc) -> f32 {
 
 /// getCurrentStack：没剥皮前是原木、剥了是去皮的、锯过（有锯片）是产物。
 pub fn current(p: &Proc, blade: bool) -> Stack {
-    let input = p.items[0];
+    let input = p.items[0].clone();
     let Some(r) = SAWMILL.get(p.r.max(0) as usize).filter(|_| p.r >= 0) else { return input };
     let rel = p.tick as f64 / SAWMILL_TIME as f64;
     if rel > SAW as f64 && blade {
-        r.out
+        r.out.clone()
     } else if rel < STRIP as f64 {
         input
     } else {
-        r.stripped.unwrap_or(input)
+        r.stripped.clone().unwrap_or(input)
     }
 }
 
@@ -60,7 +60,7 @@ pub fn is_blade(s: &Stack) -> bool {
 impl Edits<'_> {
     pub(crate) fn sawmill_tick(&mut self, m: IVec3, id: BlockId) {
         let on = self.mb_rs_enabled(m, id, Mb::Sawmill.rs_ports());
-        let blade = self.lv.entities[&m].items[0];
+        let blade = self.lv.entities[&m].items[0].clone();
         let mut secondaries = Vec::new();
         let mut finished = Vec::new();
         if on {
@@ -79,12 +79,12 @@ impl Edits<'_> {
                     if let Some(r) = SAWMILL.get(p.r.max(0) as usize).filter(|_| p.r >= 0) {
                         if p.extra & 1 == 0 && rel >= STRIP {
                             p.extra |= 1;
-                            secondaries.extend(r.strip_sec.iter().copied());
+                            secondaries.extend(r.strip_sec.iter().cloned());
                         }
                         if p.extra & 2 == 0 && rel >= SAW {
                             p.extra |= 2;
                             if blade.is_some() {
-                                secondaries.extend(r.sec.iter().copied());
+                                secondaries.extend(r.sec.iter().cloned());
                             }
                         }
                     }
@@ -100,7 +100,7 @@ impl Edits<'_> {
         for s in finished {
             self.mb_drop_at(m, id, PRIMARY_OUTPUT, s);
             // ItemUtils.damageStackableItem
-            if let Some(mut b) = self.lv.entities[&m].items[0] {
+            if let Some(mut b) = self.lv.entities[&m].items[0].clone() {
                 b.damage += BLADE_DAMAGE;
                 self.entity(m).items[0] = if b.damage >= b.durability() { None } else { Some(b) };
             }
@@ -146,7 +146,7 @@ impl Edits<'_> {
             return false;
         }
         if !simulate {
-            let mut p = Proc::in_world(recipe::sawmill(s).map_or(-1, |i| i as i32), vec![Stack { count: 1, ..*s }]);
+            let mut p = Proc::in_world(recipe::sawmill(s).map_or(-1, |i| i as i32), vec![Stack { count: 1, ..s.clone() }]);
             p.extra = 0;
             t.procs.push(p);
             t.v[1] += 1;
@@ -159,8 +159,8 @@ impl Edits<'_> {
     /// 右键：转着又有锯片 → 不让碰（空手潜行还挨一下）；潜行空手取锯片；拿锯片换上。
     pub(crate) fn sawmill_click(&mut self, m: IVec3, id: BlockId, h: &mut crate::uses::Hand) -> Option<crate::uses::Did> {
         use crate::uses::Did;
-        let blade = self.lv.entities[&m].items[0];
-        let held = *h.held;
+        let blade = self.lv.entities[&m].items[0].clone();
+        let held = h.held.clone();
         if self.mb_rs_enabled(m, id, Mb::Sawmill.rs_ports()) && blade.is_some() {
             if h.shift && held.is_none() && !h.creative {
                 let got = self.mb_extract(m, 80, false);
@@ -194,7 +194,7 @@ impl Edits<'_> {
 
     /// 活物碰到锯片（有锯片、没被红石关掉）：扣 80 FE，伤 7。
     pub(crate) fn sawmill_hurt(&mut self, m: IVec3, id: BlockId, body: &crate::Aabb) -> f32 {
-        if self.lv.entities.get(&m).and_then(|b| b.items.first().copied().flatten()).is_none() || !self.mb_rs_enabled(m, id, Mb::Sawmill.rs_ports()) {
+        if self.lv.entities.get(&m).and_then(|b| b.items.first().cloned().flatten()).is_none() || !self.mb_rs_enabled(m, id, Mb::Sawmill.rs_ports()) {
             return 0.0;
         }
         let [a, b, c, d, e, f] = BLADE_AABB;

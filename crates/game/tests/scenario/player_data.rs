@@ -376,7 +376,7 @@ fn 猫只吃主人喂的() {
     // 刚生过：吃了也不求偶，剩下的只有回血
     (m.owner, m.health, m.age) = (Some(owner), 3.0, 6000);
     let fish = st("cod", 1);
-    assert_eq!(click(&mut g, &mut w, PLAYER, id, fish), fish, "甲的鱼没少");
+    assert_eq!(click(&mut g, &mut w, PLAYER, id, fish.clone()), fish, "甲的鱼没少");
     assert_eq!(mob(&g, id).health, 3.0, "甲喂了不回血");
     assert_eq!(click(&mut g, &mut w, yi, id, fish), None, "乙的鱼吃掉了");
     assert!(mob(&g, id).health > 3.0, "乙喂了回血");

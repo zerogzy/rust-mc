@@ -90,7 +90,7 @@ impl Edits<'_> {
 
     /// interact：木桶先挡气体和太烫的；然后 FluidUtils.interactWithFluidHandler。
     pub(crate) fn barrel_use(&mut self, p: IVec3, metal: bool, h: &mut Hand) -> Option<bool> {
-        let held = (*h.held)?;
+        let held = h.held.clone()?;
         if !metal && let Some(f) = fluid::bucket_fluid(held.id) {
             if fluid::gaseous(f) {
                 h.say = Some(("chat.immersiveengineering.info.noGasAllowed", Vec::new()));
@@ -124,12 +124,12 @@ impl Edits<'_> {
     pub(crate) fn barrel_drop(&mut self, p: IVec3, id: BlockId) -> Option<Vec<Stack>> {
         let tank = self.tech_ref(p).and_then(|t| t.tanks.first().copied()).unwrap_or_default();
         let s = Stack::named(reg().block(id).name, 1)?;
-        Some(vec![if tank.is_empty() { s } else { Stack { tag: super::data_tag(&ItemData::Fluid(tank)), ..s } }])
+        Some(vec![if tank.is_empty() { s } else { s.with_tech(ItemData::Fluid(tank)) }])
     }
 
     /// onBEPlaced
     pub(crate) fn barrel_placed(&mut self, p: IVec3, item: Stack) {
-        if let Some(ItemData::Fluid(t)) = super::item_data(item.tag) {
+        if let Some(ItemData::Fluid(t)) = item.tech() {
             *self.barrel_tank(p) = *t;
         }
     }
