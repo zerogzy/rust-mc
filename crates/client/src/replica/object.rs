@@ -85,8 +85,10 @@ impl Objects {
                 Some(Thing::Tnt(t)) => step(&mut t.pos, &mut t.old),
                 Some(Thing::Thrown(t)) => step(&mut t.pos, &mut t.old),
                 Some(Thing::Timber(t)) => step(&mut t.pos, &mut t.old),
+                // 走一刻；刚说过半径的这一刻不走。散没散由服务端说
+                Some(Thing::Cloud(c)) if ticked && !fresh && !news => _ = c.grow_old(),
                 // 不会动的，或者位置写在状态里
-                Some(Thing::Frame(_) | Thing::Bolt(_) | Thing::Moving(..)) | None => {}
+                Some(Thing::Frame(_) | Thing::Bolt(_) | Thing::Moving(..) | Thing::Cloud(_)) | None => {}
             }
         }
     }
@@ -166,6 +168,7 @@ impl Objects {
             (Thing::Thrown(a), Some(Thing::Thrown(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
             _ => {}
         }
+        o.news |= matches!(now, Thing::Cloud(_));
         o.thing = Some(now);
         Ok(())
     }
@@ -177,6 +180,7 @@ impl Objects {
         lv.falling.clear();
         lv.tnt.clear();
         lv.thrown.clear();
+        lv.clouds.clear();
         lv.bolts.clear();
         lv.timber.clear();
         lv.moving.clear();
@@ -191,6 +195,7 @@ impl Objects {
                 Thing::Falling(f) => lv.falling.push(f.clone()),
                 Thing::Tnt(t) => lv.tnt.push(t.clone()),
                 Thing::Thrown(t) => lv.thrown.push(*t),
+                Thing::Cloud(c) => lv.clouds.push(c.clone()),
                 Thing::Bolt(b) => lv.bolts.push(b.clone()),
                 Thing::Timber(t) => lv.timber.push(t.clone()),
                 Thing::Moving(p, m) => _ = lv.moving.insert(*p, *m),

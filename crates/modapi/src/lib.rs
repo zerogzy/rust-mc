@@ -56,7 +56,7 @@ pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
-pub use sim::item_behavior::{ItemBehaviour, ItemCtx, StackClick};
+pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick};
 pub use world::blocks::{ArmorProps, FoodProps, Rarity};
 pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
@@ -66,7 +66,7 @@ pub use sim::block_entity::{BlockEntityType, OpenerFn};
 /// 种田的事件（farmers-dislikes-mod design.md D4）。
 pub use sim::hooks::{BellRing, BonemealEvent, ComposterExtract, FarmlandRandomTick};
 pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
-pub use sim::mob::{Mob, flag as mob_flag};
+pub use sim::mob::{Mob, flag as mob_flag, kind_of};
 pub use sim::damage_type::{By, DamageType, Scaling, Typed, intern as intern_damage_type};
 pub use sim::vitals::Cause;
 // mod-interaction-events：世界访问的命令、客户端到服务端的消息（design.md D11、D12）
@@ -152,7 +152,7 @@ pub mod dir {
 // mod-effects-particles：状态效果、粒子、爆炸（design.md D2、D8、D9）
 pub use sim::alchemy::{self, Potion, PotionContents};
 pub use sim::item::{is_water_bottle, water_bottle};
-pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps};
+pub use sim::effect::{EffectCtx, EffectTarget, MobEffect, MobEffectCategory, MobEffectInstance, MobEffectProps, Removed, is_instantaneous};
 pub use sim::hooks::ExplosionInteraction;
 pub use sim::particle::{ParticleCmd, ParticleType};
 // mod-menus：菜单类型（design.md D1）
@@ -186,7 +186,8 @@ pub use world::log::warn;
 pub use sim::item_use::{FinishUse, GRAY, HoverArg, HoverText, ItemUse, ReleaseUse};
 // kaleidoscope-tavern-mod：扔出去的物品和喷溅、方块的 `animate_tick`、效果带的玩家属性
 pub use sim::behavior::Animate;
-pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, splash};
+pub use sim::cloud::Cloud;
+pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, Touch, Touched, splash};
 /// 玩家的属性（效果的 [`MobEffectProps::attribute_modifier`]）；生物的是 [`Attribute`]。
 pub use sim::attribute::Attribute as PlayerAttribute;
 pub use sim::turn::{Mirror, Rotation};
@@ -194,7 +195,7 @@ pub use sim::turn::{Mirror, Rotation};
 pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
 /// `EntitySpawnReason`、`Difficulty`（vanilla-extra-mobs design.md D4）
 pub use sim::hooks::Why as EntitySpawnReason;
-pub use sim::gamerules::Difficulty;
+pub use sim::gamerules::{Difficulty, Rule};
 pub use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 pub use sim::mob::ext::EntityFields;
 // passable-foliage-mod：按标签去掉实体碰撞、实体在方块里的回调（`Registrar::no_collision_blocks`，design.md D1、D2）

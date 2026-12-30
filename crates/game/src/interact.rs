@@ -735,9 +735,10 @@ impl Interact {
         }, 1.0, 1.0, 0.0);
         p.tire(0.1);
         if p.mode != GameMode::Creative
-            && let Some(t) = tool.filter(|t| t.durability() > 0 && sim::item::weapon_of(name).is_some())
+            && let Some(t) = tool.filter(|t| t.durability() > 0)
+            && let n @ 1.. = sim::item::damage_per_attack(&t)
         {
-            let left = t.wear(if name.ends_with("_sword") || sim::item::own_weapon(name).is_some() { 1 } else { 2 });
+            let left = t.wear(n);
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }
@@ -1029,12 +1030,12 @@ impl Interact {
         if !creative && can_harvest(tool, id) {
             self.tired += 0.005;
         }
-        // Item.mineBlock：工具磨损（剑 2 点）
+        // Item.mineBlock：工具磨损
         if !creative
-            && reg().block(id).hardness != 0.0
             && let Some(t) = tool.filter(|t| t.durability() > 0)
+            && let n @ 1.. = sim::item::damage_per_block(&t, id)
         {
-            let left = t.wear(if t.name().ends_with("_sword") { 2 } else { 1 });
+            let left = t.wear(n);
             if left.is_none() {
                 self.events.push(Event::Sound("entity.item.break"));
             }
@@ -1304,7 +1305,7 @@ impl Interact {
                     return Some(Did::Done);
                 }
                 // 模组物品的 use：带行为的不再往下按名字找；没有结果时轮到另一只手
-                if let Some(x) = e.mod_item_use_with(hand.held, p, off, shift, Some(&items)) {
+                if let Some(x) = e.mod_item_use_with(hand.held, p, b.env.who, off, shift, Some(&items)) {
                     (modded, swing) = (true, x.result != InteractionResult::Consume);
                     if x.eat {
                         meal = eat_mod(*hand.held, off);

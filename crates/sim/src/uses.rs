@@ -49,6 +49,11 @@ impl Menu {
             Menu::Chest(p, _) | Menu::Ender(p) | Menu::Furnace(p) | Menu::Craft(p) | Menu::Cutter(p) | Menu::Hopper(p) | Menu::Dispenser(p) | Menu::Crafter(p) | Menu::Anvil(p) | Menu::Sign(p, _) | Menu::Device(p) | Menu::Config(p) | Menu::Mod(p, _) | Menu::Block(p, ..) => p,
         }
     }
+
+    /// 占着哪几格：双箱子是两格。
+    pub fn boxes(&self) -> [Option<IVec3>; 2] {
+        [Some(self.pos()), if let Menu::Chest(_, b) = *self { b } else { None }]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -243,16 +248,12 @@ impl Edits<'_> {
                 Did::Done
             }
             Kind::Lever => {
-                let now = !on(id, "powered");
-                self.set(p, withb(id, "powered", now));
-                self.lv.sound(p, "block.lever.click", 0.3, if now { 0.6 } else { 0.5 });
+                self.pull_lever(p, id);
                 Did::Done
             }
             Kind::Button => {
                 if !on(id, "powered") {
-                    self.set(p, withb(id, "powered", true));
-                    self.lv.schedule(p, if b.name.contains("stone") { 20 } else { 30 }, 0, false);
-                    self.lv.sound(p, format!("{}.click_on", sound_set(id)), 1.0, 1.0);
+                    self.press_button(p, id);
                 } else {
                     // 读档时已经按着的
                     self.lv.schedule(p, 1, 0, false);
@@ -748,6 +749,20 @@ impl Edits<'_> {
         h.hotbar = Some(bar);
         self.lv.sound(p, "block.shelf.multi_swap", 1.0, 1.0);
         Did::Done
+    }
+
+    /// `LeverBlock.pull`
+    pub(crate) fn pull_lever(&mut self, p: IVec3, id: BlockId) {
+        let now = !on(id, "powered");
+        self.set(p, withb(id, "powered", now));
+        self.lv.sound(p, "block.lever.click", 0.3, if now { 0.6 } else { 0.5 });
+    }
+
+    /// `ButtonBlock.press`
+    pub(crate) fn press_button(&mut self, p: IVec3, id: BlockId) {
+        self.set(p, withb(id, "powered", true));
+        self.lv.schedule(p, if reg().block(id).name.contains("stone") { 20 } else { 30 }, 0, false);
+        self.lv.sound(p, format!("{}.click_on", sound_set(id)), 1.0, 1.0);
     }
 
     /// `p` 的钟响一下，往 `dir` 晃（`BellBlock.attemptToRing`）。`by_player`：是不是玩家敲的，写进 [`crate::hooks::BellRing`]。
