@@ -206,6 +206,8 @@ mod scenario_mod_menus;
 #[cfg(test)]
 mod scenario_entity_menu;
 #[cfg(test)]
+mod scenario_villager_trading;
+#[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
 mod scenario_bridge_seat;

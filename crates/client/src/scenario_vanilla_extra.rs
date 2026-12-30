@@ -503,6 +503,69 @@ fn jar_zombie_villagers_wear_their_job() {
     });
 }
 
+// vanilla-extra-villager / 村民 / 样子
+#[test]
+fn jar_villagers_wear_their_job() {
+    use vanilla_extra::villager::Villager;
+    use vanilla_extra::zombie_villager::{PROFESSIONS, TYPES};
+    installed(here!("jar_villagers_wear_their_job"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut look = |ty: u8, profession: u8, baby: bool| {
+            let mut m = one("villager", baby);
+            let d = m.data_mut::<Villager>().expect("村民自己的字段");
+            (d.ty, d.profession, d.level) = (ty, profession, 3);
+            draw(&mut herd, &m).0
+        };
+        for (ty, (clothes, _)) in TYPES.iter().enumerate() {
+            for (profession, name) in PROFESSIONS.iter().enumerate() {
+                // 身体、衣服、职业、几级的徽章；小的只有身体和衣服
+                let want = match *name {
+                    "none" => 2,
+                    "nitwit" => 3,
+                    _ => 4,
+                };
+                assert_eq!(look(ty as u8, profession as u8, false).mobs.len(), want, "{clothes} 的 {name}");
+                assert_eq!(look(ty as u8, profession as u8, true).mobs.len(), 2, "{clothes} 的小 {name}");
+            }
+        }
+        // 脚踩着地；头顶（帽子外扩 0.51）离脚 34.51 像素，整个缩到 0.9375（`villagerLikeScale`）
+        let (lo, hi) = span(&points(&look(2, 5, false), &models, 0));
+        assert!(lo.y.abs() < 0.1 && (hi.y * 16.0 - 32.35).abs() < 0.2, "{lo} 到 {hi}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// entity-rendering / 几层贴在一起的先后 / 换了模型的那一层
+#[test]
+fn jar_later_layers_cover_earlier_ones() {
+    use vanilla_extra::villager::Villager;
+    use vanilla_extra::zombie_villager::PROFESSIONS;
+    installed(here!("jar_later_layers_cover_earlier_ones"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let (mut herd, _) = Herd::load_shared();
+        // 衣服那一层：铁匠的用有帽子的模型，农民、渔夫、图书管理员的用没帽子的，职业和徽章都用有帽子的
+        for name in ["armorer", "farmer", "fisherman", "librarian"] {
+            let profession = PROFESSIONS.iter().position(|p| *p == name).expect("有这种职业") as u8;
+            let mut villager = one("villager", false);
+            let d = villager.data_mut::<Villager>().expect("村民自己的字段");
+            (d.ty, d.profession, d.level) = (2, profession, 5);
+            let mut zombie = one("zombie_villager", false);
+            let d = &mut zombie.data_mut::<vanilla_extra::zombie::ZombieData>().expect("僵尸的字段").villager;
+            (d.ty, d.profession, d.level) = (2, Some(profession), 5);
+            for (m, dir) in [(villager, "villager"), (zombie, "zombie_villager")] {
+                let f = draw(&mut herd, &m).0;
+                let drawn: Vec<_> = f.draws.iter().flat_map(|d| &f.mobs[d.first as usize..(d.first + d.count) as usize]).map(|i| Some(i.uv)).collect();
+                let at = |path: String| herd.modded().texture_at(modapi::Identifier::of("minecraft", &format!("textures/entity/{dir}/{path}.png")).expect("名字合法"));
+                let want = [at(dir.into()), at("type/plains".into()), at(format!("profession/{name}")), at("profession_level/diamond".into())];
+                assert!(want.iter().all(Option::is_some), "前提：{dir} 的贴图都在图集里：{want:?}");
+                assert_eq!(drawn, want, "{dir} 的 {name}：应先画身体，再画衣服、职业、徽章");
+            }
+        }
+    });
+}
+
 // vanilla-extra-water-mobs / 样子 / 鱼
 #[test]
 fn jar_fish_have_a_look() {
