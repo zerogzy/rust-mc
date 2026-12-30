@@ -8,7 +8,7 @@
 pub mod behavior;
 pub mod memory;
 pub mod nav;
-mod schedule;
+pub mod schedule;
 pub mod sensing;
 pub mod sinks;
 

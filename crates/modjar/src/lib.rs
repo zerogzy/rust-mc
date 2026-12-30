@@ -349,6 +349,11 @@ pub fn set_official(jar: Option<std::path::PathBuf>) {
     let _ = OFFICIAL.set(jar);
 }
 
+/// 给没给过官方 jar 在哪（给的是"没有"也算给过）。
+pub fn official_given() -> bool {
+    OFFICIAL.get().is_some()
+}
+
 /// 官方 jar 里的这几个文件，次序和 `names` 一样，没有的是 None。没有官方 jar、打不开时整个是 None。
 pub fn read_official(names: &[String]) -> Option<Vec<Option<Vec<u8>>>> {
     let path = OFFICIAL.get()?.as_ref()?;
