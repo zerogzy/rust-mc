@@ -94,6 +94,12 @@ fn placement_type(k: Kind) -> SpawnPlacementType {
     }
 }
 
+/// 着着火的方块（`NodeEvaluator.isBurningBlock`）。
+pub(super) fn burning(id: BlockId) -> bool {
+    let r = reg();
+    r.tag(id, "fire") || matches!(r.block(id).name, "lava" | "magma_block" | "lava_cauldron") || (r.tag(id, "campfires") && r.is(id, "lit", "true"))
+}
+
 /// 会伤到它的方块（`EntityType.isBlockDangerous`）。
 fn dangerous(k: Kind, id: BlockId) -> bool {
     let r = reg();
@@ -102,8 +108,7 @@ fn dangerous(k: Kind, id: BlockId) -> bool {
     }
     let immune = types::get(k).is_some_and(|t| t.builder.fire_immune);
     let name = r.block(id).name;
-    let burning = || r.tag(id, "fire") || matches!(name, "lava" | "magma_block" | "lava_cauldron") || (r.tag(id, "campfires") && r.is(id, "lit", "true"));
-    !immune && burning() || matches!(name, "wither_rose" | "sweet_berry_bush" | "cactus" | "powder_snow")
+    !immune && burning(id) || matches!(name, "wither_rose" | "sweet_berry_bush" | "cactus" | "powder_snow")
 }
 
 /// `NaturalSpawner.isValidEmptySpawnBlock`。
