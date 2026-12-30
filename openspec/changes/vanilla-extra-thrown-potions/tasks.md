@@ -9,21 +9,21 @@
 
 ## 2. 扔和喷溅（thrown-potions）
 
-- [ ] 2.1 写接口：`ThrownHit` 的三个字段、`GoalCtx::throw_item`、给一片人和生物效果的入口。验证：`cargo check --workspace --all-targets`。
-- [ ] 2.2 子代理照规格写场景测试 `mods/vanilla_extra/tests/scenario/thrown_potions.rs`；「生物扔的」用 `crates/modtest` 的测试生物；「另一个客户端看见」放 `scenario_vanilla_extra.rs`。
-- [ ] 2.3 实现：扔、发射器、碎裂（D1、D2）、水（D2）、事件和粒子（D3）、酒馆的酒瓶改发颜色。验证：2.2 的测试，酒馆、农夫乐事、森罗厨房的场景测试。
-- [ ] 2.4 源码对照：只读子代理对照 `AbstractThrownPotion`、`ThrownSplashPotion`、`ThrowablePotionItem`、`LevelEventHandler.potionSplashParticles`、1053 / 1054。
+- [x] 2.1 写接口：`ThrownHit` 的三个字段、`GoalCtx::throw_item`、给一片人和生物效果的入口。验证：`cargo check --workspace --all-targets`。
+- [x] 2.2 子代理照规格写场景测试 `mods/vanilla_extra/tests/scenario/thrown_potions.rs`；「生物扔的」用 `crates/modtest` 的测试生物；「另一个客户端看见」放 `scenario_vanilla_extra.rs`。
+- [x] 2.3 实现：扔、发射器、碎裂（D1、D2）、水（D2）、事件和粒子（D3）、酒馆的酒瓶改发颜色。验证：2.2 的测试，酒馆、农夫乐事、森罗厨房的场景测试。
+- [x] 2.4 源码对照：只读子代理对照 `AbstractThrownPotion`、`ThrownSplashPotion`、`ThrowablePotionItem`、`LevelEventHandler.potionSplashParticles`、1053 / 1054。
 
 ## 3. 药水云（area-effect-cloud）
 
-- [ ] 3.1 子代理照规格写场景测试 `mods/vanilla_extra/tests/scenario/clouds.rs`；存档和「另一个客户端看到」各放 `server`、`client`。
-- [ ] 3.2 实现：`Level::clouds`、每刻、滞留药水留云、存档（D5）、同步（D4）、客户端的粒子。验证：3.1 的测试。
-- [ ] 3.3 源码对照：`AreaEffectCloud`、`ThrownLingeringPotion`。
+- [x] 3.1 子代理照规格写场景测试 `mods/vanilla_extra/tests/scenario/clouds.rs`；存档和「另一个客户端看到」各放 `server`、`client`。
+- [x] 3.2 实现：`Level::clouds`、每刻、滞留药水留云、存档（D5）、同步（D4）、客户端的粒子。验证：3.1 的测试。
+- [x] 3.3 源码对照：`AreaEffectCloud`、`ThrownLingeringPotion`。
 
 ## 4. 死的时候和蜘蛛网（mob-effect-behaviour）
 
-- [ ] 4.1 场景测试 `mods/vanilla_extra/tests/scenario/effect_behaviour.rs`。
-- [ ] 4.2 实现 D8 和蜘蛛网；渗浆、编织的粒子换成 `item_slime`、`item_cobweb`。验证：4.1 的测试；源码对照 `Weaving`、`Oozing`、`WindCharged` 三个类。
+- [x] 4.1 场景测试 `mods/vanilla_extra/tests/scenario/effect_behaviour.rs`。
+- [x] 4.2 实现 D8 和蜘蛛网；渗浆、编织的粒子换成 `item_slime`、`item_cobweb`。验证：4.1 的测试；源码对照 `Weaving`、`Oozing`、`WindCharged` 三个类。
 
 ## 5. 收尾
 
