@@ -9,7 +9,7 @@
 - `teleport` 现在不清 `sleep`，26.3 `ServerPlayer.teleportTo` 会叫醒，一起补上。
 - 退出（`session::leave`）和关世界（`session::close`）在存玩家之前先叫醒，照 26.3 `ServerPlayer.disconnect`。
 - 只在服务端写。客户端的影子 `Game` 从同步来的数据里得到 `sleep`，不走 `lie_down`，床的方块照服务端发的显示。
-- 惊醒看 `Vitals::roused`：过了各种免疫就算，挡住的、无敌时间里的也算（`hurtServer` 在算伤害之前叫 `stopSleeping`）。原来看 `hurt_time == 10`，那时已经减过一次，生物打的都醒不了。死了、成了旁观者的，每刻看一次。
+- 惊醒看 `Vitals::roused`：过了各种免疫、模组没取消就算，无敌时间里的也算（`hurtServer` 在算伤害之前叫 `stopSleeping`，NeoForge 的 `onEntityIncomingDamage` 又在它前面）。躺下时清掉，躺下以前挨的不算。原来看 `hurt_time == 10`，那时已经减过一次，生物打的都醒不了。死了、成了旁观者的，每刻看一次。
 - 已经躺着、死了的躺不下（`ServerPlayer.startSleepInBed`）。
 - 草床在 `settle_beds` 里拆：原版每种离开都走 `onStopSleeping`。
 - 程序崩溃时没清掉的床会一直是 `true`，见 debt.md。
