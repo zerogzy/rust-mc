@@ -229,6 +229,8 @@ impl Game {
             Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. } => {
                 let k = self.inv.selected;
                 std::mem::swap(&mut self.inv.items[k], &mut self.inv.offhand);
+                // 正用着的停下（`stopUsingItem`）
+                self.hands_on.stop_eating(&mut self.player);
             }
             Action::Ui(a) => self.ui_action(a, w),
             _ => {}

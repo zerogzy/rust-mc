@@ -482,7 +482,14 @@ impl Player {
                 Op::Hurt(d) => {
                     self.hurt(Cause::Magic, d);
                 }
-                Op::Heal(d) => self.vitals.heal_by(d),
+                Op::Heal(d) => {
+                    self.vitals.heal_by(d);
+                    // 「加」负的（瞬间治疗的等级大到移位溢出）：血最低是 0（LivingEntity.setHealth），到 0 就死
+                    if d < 0.0 && self.vitals.health <= 0.0 && self.alive() {
+                        self.vitals.health = 0.0;
+                        self.die(Cause::Magic);
+                    }
+                }
                 Op::Exhaustion(x) => self.vitals.exhaustion = x,
             }
         }

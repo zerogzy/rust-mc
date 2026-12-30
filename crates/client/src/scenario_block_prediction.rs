@@ -665,3 +665,21 @@ fn 点没有的绳结() {
     d.hear();
     assert!(d.s.clients[0].connection.closed().is_none());
 }
+
+// 审查意见（vanilla-extra-potions）：换手时服务端停下正在用的，客户端预测的手也要停；两只手拿的一样时，物品栏的更新看不出换过
+#[test]
+fn 换手时预测的手也停下() {
+    let mut d = Duo::new(Scheme::Quic, GameMode::Survival, "golden_apple");
+    d.inv.offhand = d.inv.items[0];
+    d.press_and_hold(10);
+    assert!(d.hand.hands().eating.is_some() && d.p.vitals.using, "前提：正在吃");
+    let swap = |action| ::game::Action::PlayerAction { action, pos: IVec3::ZERO, direction: IVec3::ZERO };
+    let mirrored = |d: &mut Duo| {
+        d.s.game.shadow_tick(&mut Stored(&mut d.s.store), d.hand.hands(), Vec::new());
+        d.s.game.hands_on.eating.is_some()
+    };
+    d.hand.sending(&[swap(::game::PlayerAct::DropItem)], &mut d.p);
+    assert!(mirrored(&mut d), "别的动作不停");
+    d.hand.sending(&[swap(::game::PlayerAct::SwapItemWithOffhand)], &mut d.p);
+    assert!(!mirrored(&mut d) && !d.p.vitals.using, "画面用的那份也停了");
+}

@@ -80,7 +80,7 @@ impl MobEffect for HealOrHarm {
             EffectTarget::Mob(m) => Some(m.id),
         };
         CALLS.with(|l| l.borrow_mut().push(InstantCall { effect: self.name, amplifier, scale, inverted, mob }));
-        let amount = |base: i32| (scale * (base << amplifier) as f64 + 0.5) as i32 as f32;
+        let amount = |base: i32| (scale * (base.wrapping_shl(amplifier as u32)) as f64 + 0.5) as i32 as f32;
         if self.harm == inverted { c.heal(amount(4)) } else { c.hurt(amount(6)) }
     }
 }

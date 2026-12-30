@@ -206,7 +206,7 @@ fn unknown_potion_in_a_save_is_kept() {
         let comps = components::load(saved);
         assert_eq!(components::save(comps), tag(saved).to_string(), "写回去和读进来的一样");
         // 联机发的是同样的文字，对面用 try_load 读，读不懂会断开，所以留着的也要读得回来
-        assert_eq!(components::try_load(saved), Some(comps), "联机的入口也读得懂");
+        assert_eq!(components::try_load(saved, usize::MAX), Some(comps), "联机的入口也读得懂");
         let s = Stack { comps, ..stack("rmc_test_a:flask", 1) };
         let c = contents(&s);
         assert_eq!(c.potion, None, "当成没有药水");

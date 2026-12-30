@@ -190,6 +190,8 @@ impl Controller {
     }
 
     fn send_actions(&mut self) {
+        let Game { hands_on, player, .. } = &mut self.game;
+        self.predictor.sending(hands_on.outbox.as_deref().unwrap_or_default(), player);
         send_actions(&mut self.game, &mut self.replica, &self.local);
     }
 

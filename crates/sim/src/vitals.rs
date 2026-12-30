@@ -703,7 +703,7 @@ impl Player {
         true
     }
 
-    fn die(&mut self, cause: Cause) {
+    pub(crate) fn die(&mut self, cause: Cause) {
         // CombatTracker：摔得高（> 5 格）时说从哪掉下来的
         let key = if cause != Cause::Fall || self.fall_distance <= 5.0 {
             format!("death.attack.{}", cause.id())

@@ -304,15 +304,15 @@ fn attribute_name(a: Attribute) -> String {
 
 /// `getColorOptional`：冒粒子的效果按等级加权，整数除。
 pub fn color_of(effects: impl Iterator<Item = MobEffectInstance>) -> Option<u32> {
-    let (mut sum, mut weight) = ([0u32; 3], 0u32);
+    let (mut sum, mut weight) = ([0u64; 3], 0u64);
     for e in effects.filter(|e| e.visible) {
-        let (c, k) = (effect::color(e.effect).unwrap_or(0), e.amplifier as u32 + 1);
+        let (c, k) = (effect::color(e.effect).unwrap_or(0) as u64, e.amplifier as u64 + 1);
         for (i, s) in sum.iter_mut().enumerate() {
             *s += k * (c >> (16 - 8 * i) & 0xFF);
         }
         weight += k;
     }
-    (weight > 0).then(|| sum.iter().fold(0, |c, s| c << 8 | s / weight))
+    (weight > 0).then(|| sum.iter().fold(0, |c, s| c << 8 | (s / weight) as u32))
 }
 
 /// 这一叠的时长打几折；没写是 1。

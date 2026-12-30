@@ -85,7 +85,11 @@ pub(crate) fn potion(id: u32) -> Option<Option<&'static PotionContents>> {
 
 /// 补丁写进存档的样子（`DataComponentPatch.CODEC` 的 SNBT）；没有补丁是空的。
 pub fn save(id: u32) -> String {
-    if id == 0 { String::new() } else { Tag::Compound(crate::commands::item_nbt::write_patch(patch(id))).to_string() }
+    if id == 0 { String::new() } else { write_text(patch(id)) }
+}
+
+fn write_text(p: &Patch) -> String {
+    Tag::Compound(crate::commands::item_nbt::write_patch(p)).to_string()
 }
 
 /// 存档里的样子 → 编号；读不懂的当没有。
@@ -93,10 +97,12 @@ pub fn load(s: &str) -> u32 {
     parse(s).map_or(0, |(p, _)| patch_id(p))
 }
 
-/// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉。
-pub fn try_load(s: &str) -> Option<u32> {
+/// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉；统一写法（[`save`]）超过 `max` 个 UTF-16 单位的也不收：
+/// 药水的效果短的写成长的，会长几倍，收下就发不出去了。不收的不占编号。
+pub fn try_load(s: &str, max: usize) -> Option<u32> {
     let (p, whole) = parse(s)?;
-    whole.then(|| patch_id(p))
+    let fits = s.len() <= max / 16 || write_text(&p).encode_utf16().count() <= max;
+    (whole && fits).then(|| patch_id(p))
 }
 
 /// 补丁，和是不是每一个组件都读懂了。
@@ -302,9 +308,13 @@ pub fn name_text(s: &Stack) -> Option<crate::text::Text> {
 
 /// 去掉玩家起的名字的样子，别的不变（铁砧比「改没改名」用）。
 pub fn unnamed(s: &Stack) -> Stack {
-    let mut p = patch(s.comps).clone();
-    p.remove("minecraft:custom_name");
-    Stack { title: 0, comps: patch_id(p), ..*s }
+    let mut s = Stack { title: 0, ..*s };
+    if patch(s.comps).contains_key("minecraft:custom_name") {
+        let mut p = patch(s.comps).clone();
+        p.remove("minecraft:custom_name");
+        s.comps = patch_id(p);
+    }
+    s
 }
 
 /// 书名；`title` 可以是文字，也可以是 {raw: 文字}。
