@@ -371,7 +371,7 @@ impl Level {
             difficulty: self.difficulty,
         };
         mobs.set_sky_darken(self.sky_darken());
-        mobs.dimension = self.dimension;
+        mobs.set_dimension(self.dimension);
         mobs.border = self.border.bounds();
         mobs.forceloads.clone_from(&self.forceloads);
     }

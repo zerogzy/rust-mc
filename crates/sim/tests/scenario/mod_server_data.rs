@@ -2,14 +2,15 @@
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。这里是「挂在服务器上的数据」3 个；「服务器上的数据随存档保存」和
 //! 「模组问得到维度」在 `crates/client/src/scenario_mod_server_data.rs`：世界每刻、服务端任务、当场改世界的一步由 `game` 触发，
-//! 本 crate 的测试够不着。
+//! 本 crate 的测试够不着；没有玩家的世界里生物的事件在这里。
 //!
 //! 约定同 `mod_attachments.rs`：模组列表里放 `modtest::TEST_A`，键用 `modtest::counter` 取，处理器从本线程的 `KEY` 里拿键。
 
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir, TEST_A, counter};
-use sim::hooks::{Actor, AttachKey, Cmd, Holder, ModDef, Prio, Registrar, UseItemOn};
+use sim::hooks::{Actor, AttachKey, Cmd, Holder, LivingIncomingDamage, ModDef, Prio, Registrar, UseItemOn};
 use sim::level::Level;
+use sim::mob::Kind;
 use sim::place::UP;
 use std::cell::Cell;
 
@@ -81,4 +82,29 @@ fn 处理器读和改() {
     }
     assert_eq!(g.lv.shared.attachments.get(k).copied(), Some(3), "右键 3 次以后服务器上的 rmc_test_a:counter");
     assert!(!g.lv.attachments.has_data(k), "世界上不应有 rmc_test_a:counter");
+}
+
+thread_local! {
+    /// 受伤事件里问到的维度。
+    static HURT_IN: Cell<Option<world::Identifier>> = const { Cell::new(None) };
+}
+
+fn note_hurt(r: &mut Registrar) {
+    r.on::<LivingIncomingDamage>(Prio::Normal, |_, ctx| HURT_IN.set(Some(ctx.dimension())));
+}
+const NOTE_HURT: ModDef = ModDef { id: "rmc_test_note_hurt", deps: &[], init: note_hurt };
+
+/// mod-server-data / 模组问得到维度 / 需求正文：世界里一个玩家都没有，生物的事件也问得到
+#[test]
+fn 没有玩家的世界里生物受伤() {
+    let (mut g, _r) = game(&[&NOTE_HURT]);
+    let cave = world::Identifier::parse("rmc_test:cave").unwrap();
+    g.lv.dimension = cave;
+    g.mobs.spawn(Kind::Cow, DVec3::new(0.5, 64.0, 0.5), false, false);
+    // 和 `game` 走一刻的次序一样
+    g.lv.brief_mobs(&mut g.mobs);
+    g.mobs.tick_all(&g.world, &[]);
+
+    assert!(g.mobs.hurt(&g.world, 0, 1.0, 0, None, 0.0), "前提：牛受了伤");
+    assert_eq!(HURT_IN.get(), Some(cave), "受伤事件的上下文给出的维度");
 }

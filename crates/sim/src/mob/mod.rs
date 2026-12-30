@@ -882,6 +882,11 @@ impl Mobs {
         self.out.events.extend(cmds.into_iter().map(Event::Cmd));
     }
 
+    /// 在哪个维度。事件上下文里的也马上换：没有玩家的世界不走 `tick_all` 里抄时间、天气的那一步，生物照样会受伤。
+    pub(crate) fn set_dimension(&mut self, dimension: world::Identifier) {
+        (self.dimension, self.hs.world.dimension) = (dimension, dimension);
+    }
+
     /// 生物、投射物和 `other` 里的不重号。放东西进来之前调。
     pub fn share_ids(&mut self, other: &Mobs) {
         (self.ids, self.shot_ids) = (other.ids.share(), other.shot_ids.share());
