@@ -35,7 +35,13 @@
 - `entityInside`：引擎只看走完以后身子碰着的格子，一刻里飞快穿过的不算；`getEntityInsideCollisionShape` 不问，一律按整格。
 - `animateTick`：里面读不到世界。
 - `onUseTick`：不能改方块。
-- `mobInteract`：手里的物品只有名字，没有组件和数量。
+- `mobInteract`：引擎不说是哪只手，一律当主手；手里的物品一次只能用掉一个、换成一个或磨损一点；读不到方块；`super.mobInteract` 喂掉的那一个，模组接着问手里的东西时还数在里面。
+- `finalizeSpawn`：读不到方块，改不了别的实体；`SpawnGroupData` 不传给一群里的下一只。
+- `travel`：参数里只有往前走多快，没有侧着走和往上；调了 `super.travel` 的由引擎在模组的方法返回以后才挪，写在 `super` 后面、要看挪完以后位置的代码看到的是挪之前的。
+- `playStepSound`：只有固定的一个名字，在石头上问的，音量和音调不起作用。
+- `receiveCanceled`：只管同一个模组的；引擎里事件一被取消，别的模组就收不到了。取消以后本模组后面几档的监听马上接着做，会赶在别的模组前面几档的前头。
+- `LivingIncomingDamageEvent.addReductionModifier`、`DamageContainer` 里护甲和格挡各减了多少：引擎没给，读到 0，改的不起作用。每个模组、每一档拿到的是新的一份 `DamageContainer`，数值接着上一个的。
+- `LivingEntity.setHealth`：只在死亡事件里有用。
 
 ## 和原版不一样的先后
 

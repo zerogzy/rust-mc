@@ -58,7 +58,7 @@
 
 **Goals:** 表里标"接"的都在原版的那个时候、照原版的意思调到；没重写的不多花时间。
 
-**Non-Goals:** 给引擎加新的回调点（D9 只把已有的三处放宽）；改引擎现有回调的先后。
+**Non-Goals:** 给引擎加新的回调点（D9 只把已有的几处放宽）；改引擎现有回调的先后。
 
 ## Decisions
 
@@ -90,6 +90,8 @@
 
 `EntityClass` 收的是 `fn`，带不了数据。照现有的 `ai_step`：函数里按 `kind` 找到 `TypeInfo`。没重写的不登记，引擎那边就是 None。
 
+`mobInteract` 里引擎不给手里那一叠，只按返回的 `Used` 结算：Java 里对它的改动记下来，变少算用掉一个，换成别的算换掉，磨损算磨损。`finalizeSpawn`、`mobInteract` 里引擎不收命令，对它自己的效果当场改在它身上，别的命令不做、写一次警告。
+
 ### D7 注册时问的
 
 `isSignalSource`、`useShapeForLightOcclusion` 每个状态问一次，放进 `registerBlock` 每个状态的那组数里（12 个变 14 个）。`getVoicePitch` 在原型上问，除以原版同一时刻的值得到倍数；`playStepSound` 在原型上调一次，记下它放的声音，一个都没放就是没有声音。
@@ -98,11 +100,15 @@
 
 `animateTick` 在客户端线程上，用客户端那一边的锁；其余都在服务端线程上，客户端预测会先做一遍的（放方块时的 `canSurvive`、`canBeReplaced`）走 `Sides.level()`。生物的回调都拿着那只的锁。不加新的共享静态表。（归档的 bridge-threading D9。）
 
-### D9 引擎现有的三处放宽
+### D9 引擎现有的几处放宽
 
-规划会话 2026-12-30 定的（甲方案）。条件：按标签登记的模组和原来一样，没装模组时不多花时间，引擎的改动单独提交。
+规划会话 2026-12-30 定的（甲方案；生物那一段、红石线、`/summon`、喂食是同一天写场景测试时发现、另外问过的）。条件：按标签登记的模组和原来一样，没装模组时不多花时间，引擎的改动单独提交。
 
 - `entity_inside.rs`：`InsideCtx` 多一个 `pos`；`Registrar::entity_inside_block(key, f)` 按方块登记，和按标签的进同一张表，后登记的说了算。没有登记时表还是空的，`run` 照旧第一步就返回。
+- 生物原来只在身边有能穿过去的方块（`PASSABLE`）时才跑 `entity_inside`，站着不动时八刻里有七刻整个跳过，碰着栅栏永远轮不到。按方块登记的方块状态带一位新的 `INSIDE`，`collide::collect` 顺手收集；带着它的、站着不动的（先看一个"有没有人按方块登记"的开关）只跑按方块登记的那些，按标签登记的在什么时候调一点不变。
+- `place.rs` 的 `wire_connects`：红石线也连有模组行为、状态又是信号源的方块（原版 `BlockBehaviour.shouldRedstoneWireConnectTo` 看的就是 `isSignalSource`）。移植版里 `vanilla_extra` 的讲台、`cc_system_devices` 的电脑也跟着连上，和它们的原版一样。
+- `/summon` 出来的生物，原因是新的 `Why::Command`（原版 `SummonCommand` 给的是 `COMMAND`），`Why::Summoned` 只剩处理器的命令召唤的。
+- 右键生物时实体类回调后面的那一半（喂食、驯服、骑……）挪成一个函数，`Interaction::super_mob_interact` 能调它、拿到结果：原版的喂食就在 `Animal.mobInteract` 里，模组调 `super.mobInteract` 要当场喂、看得到结果。不调它的实体类和原来一样。
 - `behavior.rs` 的 `over` 加 `PLAYER_WILL_DESTROY`（4096）、`SIGNAL`（8192）。`dig_as` 对标了前者的引擎类也调 `player_will_destroy`；`weak`、`strong` 对标了后者、状态又是信号源的引擎类也问 `get_signal`、`get_direct_signal`。先看状态上的 `SIGNAL_SOURCE`，普通方块不多查表。
 
 不做的另一条路：给 `BlockBehaviour` 加 `entity_inside` 方法。那样每个实体每格都要查行为表，现在的表没人登记时是空的。

@@ -7,7 +7,7 @@
 ## What Changes
 
 - 方块：`playerWillDestroy`、`canSurvive`、`canBeReplaced`、`stepOn`、`fallOn`、`animateTick`、`getSignal`、`getDirectSignal`、`isSignalSource`、`useShapeForLightOcclusion`、`entityInside` 由引擎在对应的时候调到 Java。
-- 引擎现有的三处回调放宽：实体在方块里的回调能按方块登记、带位置；门、楼梯、栅栏这些类的子类也调 `playerWillDestroy` 和给信号的方法（规划会话 2026-12-30 定）。
+- 引擎现有的几处放宽：实体在方块里的回调能按方块登记、带位置，生物也够得着栅栏；门、楼梯、栅栏这些类的子类也调 `playerWillDestroy` 和给信号的方法；红石线连有模组行为的信号源；`/summon` 的原因是 `COMMAND`；实体类能调引擎的喂食（规划会话 2026-12-30 定，design.md D9）。
 - 物品：`releaseUsing`、`onUseTick`、`getUseDuration`（连同 `startUsingItem`）、`getName`。
 - 生物：`finalizeSpawn`、`mobInteract`、`tick`、`customServerAiStep`、`travel`、`getSoundVolume`、`getVoicePitch`、`playStepSound`。
 - 事件：`LivingIncomingDamageEvent`、`LivingDamageEvent.Pre`；`LivingDeathEvent` 能取消；同一个模组里 `receiveCanceled` 的监听收得到取消了的事件。
