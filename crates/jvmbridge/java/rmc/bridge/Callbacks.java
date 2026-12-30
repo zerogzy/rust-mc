@@ -10,7 +10,9 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -145,6 +147,56 @@ final class Callbacks {
         });
     }
 
+    // ---- 引擎早就有的回调（openspec 变更 bridge-hooks） ----
+
+    static int canSurvive(int state, int x, int y, int z) {
+        return Ids.state(state).canSurvive(Sides.level(), new BlockPos(x, y, z)) ? 1 : 0;
+    }
+
+    /** 引擎只说手里的物品和潜没潜行：位置、点到的地方都是 0。 */
+    static int canBeReplaced(int state, int item, boolean sneaking, float yaw, float pitch) {
+        BlockPlaceContext c = new BlockPlaceContext(
+                hit(0, 0, 0, Direction.UP.get3DDataValue(), 0.5, 1.0, 0.5, false), BlockPos.ZERO, true, yaw, pitch, sneaking, new ItemStack(Ids.item(item)));
+        return Ids.state(state).canBeReplaced(c) ? 1 : 0;
+    }
+
+    /** 返回的状态引擎不用。 */
+    static void playerWillDestroy(int state, int x, int y, int z, float yaw, float pitch) {
+        BlockState s = Ids.state(state);
+        run(() -> s.getBlock().playerWillDestroy(Sides.level(), new BlockPos(x, y, z), s, player(yaw, pitch)));
+    }
+
+    static void fallOn(int state, int x, int y, int z, double distance, float yaw, float pitch) {
+        BlockState s = Ids.state(state);
+        run(() -> s.getBlock().fallOn(Sides.level(), s, new BlockPos(x, y, z), player(yaw, pitch), distance));
+    }
+
+    /** step：踩着它（stepOn），否则是身子在里面（entityInside）。px py pz 是实体的位置。 */
+    static void touch(int state, int x, int y, int z, boolean step, boolean isPlayer, double px, double py, double pz, float yaw, float pitch) {
+        BlockState s = Ids.state(state);
+        BlockPos pos = new BlockPos(x, y, z);
+        Entity entity = isPlayer ? player(yaw, pitch) : MobShell.touching(EntityType.rmcOf(Native.typeTouching()), new Vec3(px, py, pz));
+        if (step) {
+            s.getBlock().stepOn(Sides.level(), pos, s, entity);
+        } else {
+            s.entityInside(Sides.level(), pos, entity, InsideBlockEffectApplier.NOOP, true);
+        }
+    }
+
+    /** dir 照原版：从问的那一格指向这一格。 */
+    static int signal(int state, int x, int y, int z, int dir, boolean direct) {
+        BlockState s = Ids.state(state);
+        BlockPos pos = new BlockPos(x, y, z);
+        Direction d = Direction.from3DDataValue(dir);
+        return direct ? s.getDirectSignal(Sides.level(), pos, d) : s.getSignal(Sides.level(), pos, d);
+    }
+
+    static void animateTick(int state, int x, int y, int z) {
+        BlockState s = Ids.state(state);
+        Level level = Sides.level();
+        s.getBlock().animateTick(s, level, new BlockPos(x, y, z), level.getRandom());
+    }
+
     // ---- 方块实体、菜单、座位（compat-bridge-3 design.md D4～D7） ----
 
     static void beTick(int state, int x, int y, int z) {
@@ -230,6 +282,40 @@ final class Callbacks {
         if (left != held) {
             Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue(), left.rmcComps());
         }
+    }
+
+    /** remaining 是还剩几刻，照 LivingEntity.updateUsingItem 在减一之前。 */
+    static void itemUseTick(int item, int count, int damage, int comps, int remaining, float yaw, float pitch) {
+        Player player = player(yaw, pitch);
+        ItemStack held = ItemStack.rmcHeld(new int[] {item, count, damage, comps}, -1);
+        held.getItem().onUseTick(Sides.level(), player, held, remaining);
+    }
+
+    /** 松手或者用满了，used 是用了几刻（openspec 变更 bridge-hooks，design.md D4）。 */
+    static void itemRelease(int used, float yaw, float pitch) {
+        Player player = player(yaw, pitch);
+        ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
+        int remaining = held.getItem().getUseDuration(held, player) - used;
+        if (remaining <= 0) {
+            itemFinish(yaw, pitch);
+        } else {
+            held.getItem().releaseUsing(held, Sides.level(), player, remaining);
+        }
+    }
+
+    private static final java.util.Set<Item> NAMED_BADLY = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** 名字的翻译键；引擎只认翻译键，别的写一次日志、返回 null，用默认的名字。 */
+    static String itemName(int item, int count, int damage, int comps) {
+        ItemStack stack = ItemStack.rmcHeld(new int[] {item, count, damage, comps}, -1);
+        Component name = stack.getItem().getName(stack);
+        if (name.getContents() instanceof TranslatableContents t && t.getArgs().length == 0 && name.getSiblings().isEmpty()) {
+            return t.getKey();
+        }
+        if (NAMED_BADLY.add(stack.getItem())) {
+            Native.log(1, "物品 " + stack.getItem() + " 的 getName 返回的不是单个翻译键，引擎显示不了，用默认的名字");
+        }
+        return null;
     }
 
     static int itemUse(int hand, float yaw, float pitch) {

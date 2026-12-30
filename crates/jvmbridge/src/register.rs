@@ -1,7 +1,7 @@
 //! 把 Java 收集好的内容注册到模组接口（design.md D7、D8）。
 
 use crate::be;
-use crate::block::{JavaBlock, StateData};
+use crate::block::{ENTITY_INSIDE, JavaBlock, StateData};
 use crate::item::JavaItem;
 use crate::native::PUSH;
 use crate::vm;
@@ -34,8 +34,8 @@ pub struct BlockDef {
     pub flags: Vec<i32>,
     /// 音色、活塞反应、破坏声、踩声、放声、敲声、打开声、关上声。
     pub texts: Vec<String>,
-    /// 按引擎的状态顺序，每个 12 个数：轮廓、碰撞、遮挡的下标、挡光或 -1、发光、流体，转 90°、180°、270° 和南北翻、东西翻后的状态，
-    /// 有没有比较器读数。
+    /// 按引擎的状态顺序，每个 14 个数：轮廓、碰撞、遮挡的下标、挡光或 -1、发光、流体，转 90°、180°、270° 和南北翻、东西翻后的状态，
+    /// 有没有比较器读数、是不是信号源、光按不按遮挡形状算。
     pub states: Vec<i32>,
     pub shapes: Vec<Vec<Box6>>,
 }
@@ -138,12 +138,12 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
         count *= values.len();
         p = p.prop(Property::of(name, &values)).default_value(name, def);
     }
-    if d.states.len() != count * 12 {
+    if d.states.len() != count * 14 {
         return Err(bad("状态个数"));
     }
     let states = d
         .states
-        .chunks_exact(12)
+        .chunks_exact(14)
         .map(|s| {
             let shape = |i: i32| u16::try_from(i).ok().filter(|&i| (i as usize) < d.shapes.len()).ok_or_else(|| bad("形状下标"));
             let state = |i: i32| u32::try_from(i).ok().filter(|&i| (i as usize) < count).ok_or_else(|| bad("旋转、镜像后的状态"));
@@ -158,15 +158,21 @@ pub fn block(d: BlockDef) -> Result<Option<(u16, BlockId)>, String> {
                 },
                 turned: [state(s[6])?, state(s[7])?, state(s[8])?, state(s[9])?, state(s[10])?],
                 analog: s[11] != 0,
+                signal: s[12] != 0,
+                shape_light: s[13] != 0,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
     let door = (!open.is_empty()).then(|| DoorSet { open: leak(open), close: leak(close), by_hand: by_hand != 0 });
     with(|r| {
         let b = JavaBlock { id: format!("{}:{}", r.mod_id(), d.path), overrides: d.overrides, engine, states, shapes: d.shapes, door, failed: AtomicU32::new(0) };
+        let inside = b.overrides & ENTITY_INSIDE != 0;
         let key = r.block(&d.path, p, b);
         if key == BlockKey::NONE {
             return None;
+        }
+        if inside {
+            r.entity_inside_block(key, crate::block::entity_inside);
         }
         KEYS.with_borrow_mut(|k| k.push(key));
         Some((key.block, key.default))

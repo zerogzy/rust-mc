@@ -15,6 +15,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.Nameable;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
@@ -420,8 +421,43 @@ public abstract class Entity implements Nameable, TypedInstance<EntityType<?>> {
         this.hurtServer(ServerLevel.INSTANCE, source, damage);
     }
 
-    /** 伤害的种类引擎还分不了，都算魔法伤害。 */
+    /** 引擎正拿它踩着、碰着方块（stepOn、entityInside）：受伤、改速度当场做（openspec 变更 bridge-hooks，design.md D2）。 */
+    @Extra
+    public boolean rmcTouching() {
+        return false;
+    }
+
+    public void move(MoverType moverType, Vec3 delta) {
+        Todo.once("挪动玩家和引擎的生物（Entity.move）");
+    }
+
+    /** 引擎的脚步声是固定的名字，注册时问一次（openspec 变更 bridge-hooks，design.md D7）。 */
+    protected void playStepSound(BlockPos pos, BlockState blockState) {}
+
+    public Vec3 getDeltaMovement() {
+        double[] v = this.rmcTouching() ? Native.motionTouching() : null;
+        if (v == null) {
+            Todo.once("在 stepOn、entityInside 以外读实体的速度（Entity.getDeltaMovement）");
+            return Vec3.ZERO;
+        }
+        return new Vec3(v[0], v[1], v[2]);
+    }
+
+    public void setDeltaMovement(Vec3 deltaMovement) {
+        this.setDeltaMovement(deltaMovement.x, deltaMovement.y, deltaMovement.z);
+    }
+
+    public void setDeltaMovement(double xd, double yd, double zd) {
+        if (!this.rmcTouching() || !Native.setMotionTouching(xd, yd, zd)) {
+            Todo.once("在 stepOn、entityInside 以外改实体的速度（Entity.setDeltaMovement）");
+        }
+    }
+
+    /** 踩着、碰着方块时按来源的种类算；别的时候伤害的种类引擎还分不了，都算魔法伤害。 */
     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
+        if (this.rmcTouching() && Native.hurtTouching(source.getMsgId(), damage)) {
+            return true;
+        }
         if (!this.player("Entity.hurt")) {
             return false;
         }

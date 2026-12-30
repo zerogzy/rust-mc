@@ -16,7 +16,9 @@ use jni::NativeMethod;
 use jni::objects::{GlobalRef, JClass, JDoubleArray, JFloatArray, JIntArray, JObjectArray, JStaticMethodID, JString, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jboolean, jdouble, jfloat, jint, jvalue};
-use modapi::{Attribute, AttributeSupplier, EntityClass, EntityKey, EntityTypeBuilder, Goal, MobCategory, Sounds, SpawnCtx};
+use modapi::{Attribute, AttributeSupplier, EntityClass, EntityKey, EntityTypeBuilder, Goal, Interaction, MobCategory, Sounds, SpawnCtx, SpawnFinish, Used};
+use sim::hooks::{Cmd, Why};
+use sim::item::Slot;
 use serde_json::{Map, Value};
 use sim::mob::Act;
 use sim::mob::ai::{Flags, GoalBehaviour, GoalCtx, WalkTarget, build_goal};
@@ -35,6 +37,12 @@ const WALK_TARGET: u32 = 2;
 const DROP_LOOT: u32 = 4;
 const SAVE: u32 = 8;
 const READ: u32 = 16;
+const MOB_TICK: u32 = 32;
+const CUSTOM_STEP: u32 = 64;
+const TRAVEL: u32 = 128;
+const FINALIZE_SPAWN: u32 = 256;
+const INTERACT: u32 = 512;
+const SOUND_VOLUME: u32 = 1024;
 
 /// Goal 的方法，位置就是 Java 那边 `Mobs.GOAL_METHODS` 的位置和重写位。
 const CAN_USE: u8 = 0;
@@ -62,6 +70,8 @@ struct GoalInfo {
 struct TypeInfo {
     id: String,
     kind: Kind,
+    /// `registerMob` 的 overrides。
+    overrides: u32,
     goals: Vec<GoalInfo>,
     /// 写过日志的错：是什么事出的错。
     said: Mutex<HashSet<String>>,
@@ -223,9 +233,15 @@ enum Call {
     ShouldDropLoot,
     Save,
     SpawnRule,
+    Tick,
+    CustomStep,
+    Travel,
+    FinalizeSpawn,
+    Interact,
+    SoundVolume,
 }
 
-const SIGS: [(&str, &str); 8] = [
+const SIGS: [(&str, &str); 14] = [
     ("create", "(ILjava/lang/String;)I"),
     ("drop", "([I)V"),
     ("aiStep", "(I[D)V"),
@@ -234,6 +250,12 @@ const SIGS: [(&str, &str); 8] = [
     ("shouldDropLoot", "(I)Z"),
     ("save", "(I)Ljava/lang/String;"),
     ("spawnRule", "(IIII)Z"),
+    ("tick", "(I[D)V"),
+    ("customServerAiStep", "(I[D)V"),
+    ("travel", "(I[DF)Z"),
+    ("finalizeSpawn", "(I[DLjava/lang/String;IF)V"),
+    ("mobInteract", "(I[DFF)Z"),
+    ("soundVolume", "(I[D)F"),
 ];
 
 struct Methods {
@@ -382,19 +404,130 @@ fn java_goal(ctx: &mut GoalCtx, inner: Option<&mut Box<dyn GoalBehaviour>>, ti: 
     }
 }
 
-/// 重写的 `aiStep`。
+/// 走完以后：重写的 `aiStep`，再是重写的 `tick`（bridge-hooks design.md D5）。
 fn ai_step(ctx: &mut GoalCtx) {
     let Some((ti, t)) = type_of(ctx.mob().kind) else { return };
-    let Some(h) = ensure(ctx.mob(), ti, &t, true) else { return };
+    if t.overrides & AI_STEP != 0 {
+        step(ctx, ti, &t, Call::AiStep, "aiStep");
+    }
+    if t.overrides & MOB_TICK != 0 {
+        step(ctx, ti, &t, Call::Tick, "tick");
+    }
+}
+
+/// 重写的 `customServerAiStep`。
+fn custom_step(ctx: &mut GoalCtx) {
+    if let Some((ti, t)) = type_of(ctx.mob().kind) {
+        step(ctx, ti, &t, Call::CustomStep, "customServerAiStep");
+    }
+}
+
+fn step(ctx: &mut GoalCtx, ti: usize, t: &TypeInfo, which: Call, name: &str) {
+    let Some(h) = ensure(ctx.mob(), ti, t, true) else { return };
     let st = state(ctx.mob(), ctx.tick_count());
     let frame = Frame::Goal(std::ptr::from_mut(ctx).cast(), None);
-    let r = upcall(Call::AiStep, Some(frame), |env| {
+    let r = upcall(which, Some(frame), |env| {
         let a = doubles(env, &st)?;
         Ok(vec![JValue::Int(h).as_jni(), JValue::Object(&a).as_jni()])
     });
     if let Err(e) = r {
-        t.failed("aiStep", &e);
+        t.failed(name, &e);
     }
+}
+
+/// 重写的 `travel`；返回 false 的（调了 `super.travel`、出错）这一刻照引擎的走。
+fn travel(ctx: &mut GoalCtx) -> bool {
+    let Some((ti, t)) = type_of(ctx.mob().kind) else { return false };
+    let Some(h) = ensure(ctx.mob(), ti, &t, true) else { return false };
+    let st = state(ctx.mob(), ctx.tick_count());
+    let forward = if ctx.mob().goal.is_some() { ctx.attribute_value(Attribute::MovementSpeed) as f32 } else { 0.0 };
+    let frame = Frame::Goal(std::ptr::from_mut(ctx).cast(), None);
+    let r = upcall(Call::Travel, Some(frame), |env| {
+        let a = doubles(env, &st)?;
+        Ok(vec![JValue::Int(h).as_jni(), JValue::Object(&a).as_jni(), JValue::Float(forward).as_jni()])
+    })
+    .and_then(|v| v.z());
+    r.unwrap_or_else(|e| {
+        t.failed("travel", &e);
+        false
+    })
+}
+
+/// 重写的 `finalizeSpawn`。
+fn finalize_spawn(s: &mut SpawnFinish) {
+    let Some((ti, t)) = type_of(s.mob().kind) else { return };
+    let Some(h) = ensure(s.mob(), ti, &t, true) else { return };
+    let (st, d) = (state(s.mob(), 0), s.difficulty);
+    // `EntitySpawnReason` 的名字
+    let reason = match s.reason {
+        Why::Natural => "NATURAL",
+        Why::Egg => "SPAWN_ITEM_USE",
+        Why::Summoned => "MOB_SUMMONED",
+        Why::Command => "COMMAND",
+        Why::Reinforcement => "REINFORCEMENT",
+        Why::Jockey => "JOCKEY",
+        Why::Conversion => "CONVERSION",
+        Why::Triggered => "TRIGGERED",
+    };
+    let r = upcall(Call::FinalizeSpawn, Some(Frame::Finish(std::ptr::from_mut(s).cast())), |env| {
+        let (a, reason) = (doubles(env, &st)?, env.new_string(reason)?);
+        Ok(vec![
+            JValue::Int(h).as_jni(),
+            JValue::Object(&a).as_jni(),
+            JValue::Object(&reason).as_jni(),
+            JValue::Int(d.difficulty().id()).as_jni(),
+            JValue::Float(d.effective_difficulty()).as_jni(),
+        ])
+    });
+    if let Err(e) = r {
+        t.failed("finalizeSpawn", &e);
+    }
+}
+
+/// 玩家右键它的一次；`used` 是模组对手里那一叠做了什么。
+struct Touched<'x, 'a> {
+    i: &'x mut Interaction<'a>,
+    used: Used,
+    /// 调过 `super`，引擎那一半已经做了事：模组就算再返回 `PASS` 也不能再用手里的物品。
+    fed: bool,
+}
+
+/// 重写的 `mobInteract`；`Pass`（包括出错）接着走引擎的喂食。
+fn mob_interact(i: &mut Interaction) -> Used {
+    let Some((ti, t)) = type_of(i.mob().kind) else { return Used::Pass };
+    let Some(h) = ensure(i.mob(), ti, &t, true) else { return Used::Pass };
+    let (st, (yaw, pitch)) = (state(i.mob(), 0), crate::people::facing());
+    let mut touched = Touched { i, used: Used::Done, fed: false };
+    let r = upcall(Call::Interact, Some(Frame::Interact(std::ptr::from_mut(&mut touched).cast())), |env| {
+        let a = doubles(env, &st)?;
+        Ok(vec![JValue::Int(h).as_jni(), JValue::Object(&a).as_jni(), JValue::Float(yaw).as_jni(), JValue::Float(pitch).as_jni()])
+    })
+    .and_then(|v| v.z());
+    match r {
+        Ok(true) => touched.used,
+        Ok(false) if touched.fed => touched.used,
+        Ok(false) => Used::Pass,
+        Err(e) => {
+            t.failed("mobInteract", &e);
+            Used::Pass
+        }
+    }
+}
+
+/// 重写的 `getSoundVolume`；出错照原版的 1。
+fn sound_volume(m: &Mob) -> f32 {
+    let Some((ti, t)) = type_of(m.kind) else { return 1.0 };
+    let Some(h) = ensure(m, ti, &t, true) else { return 1.0 };
+    let st = state(m, 0);
+    let r = upcall(Call::SoundVolume, None, |env| {
+        let a = doubles(env, &st)?;
+        Ok(vec![JValue::Int(h).as_jni(), JValue::Object(&a).as_jni()])
+    })
+    .and_then(|v| v.f());
+    r.unwrap_or_else(|e| {
+        t.failed("getSoundVolume", &e);
+        1.0
+    })
 }
 
 /// 重写的 `getWalkTargetValue`。引擎不说是哪一只在挑，在原型上问（design.md D5）；出错照 `Animal`。
@@ -646,8 +779,8 @@ fn attribute(name: &str) -> Attribute {
 /// 注册一种生物。返回它在桥这边的下标；注册不上（重名、路径不合法，错误由 `modlist` 启动时一起报）是 -1。
 pub fn register(d: MobDef) -> Result<i32, String> {
     let bad = |what: &str| format!("生物 {} 的{what}不对", d.path);
-    let [width, height, eye, tracking, interval, far, baby_scale, baby_eye] = d.nums[..] else { return Err(bad("数值个数")) };
-    let [ambient, baby_ambient, hurt, death] = &d.sounds[..] else { return Err(bad("声音个数")) };
+    let [width, height, eye, tracking, interval, far, baby_scale, baby_eye, voice_pitch] = d.nums[..] else { return Err(bad("数值个数")) };
+    let [ambient, baby_ambient, hurt, death, step] = &d.sounds[..] else { return Err(bad("声音个数")) };
     let category = category(&d.category).ok_or_else(|| bad("类别"))?;
     let n = d.goal_ints.len() / 5;
     if d.goal_ints.len() != n * 5 || d.goal_texts.len() != n * 3 || d.goal_nums.len() != n * 4 || d.attr_names.as_ref().is_some_and(|a| a.len() != d.attr_values.len()) || n > 0xFFFF {
@@ -681,9 +814,26 @@ pub fn register(d: MobDef) -> Result<i32, String> {
         fields = fields.read(read);
     }
     class = class.fields(fields);
-    if d.overrides & AI_STEP != 0 {
+    // 没重写的不登记：引擎那边是 None，不进 JVM（bridge-hooks design.md D6）
+    if d.overrides & (AI_STEP | MOB_TICK) != 0 {
         class = class.ai_step(ai_step);
     }
+    if d.overrides & CUSTOM_STEP != 0 {
+        class = class.custom_server_ai_step(custom_step);
+    }
+    if d.overrides & TRAVEL != 0 {
+        class = class.travel(travel);
+    }
+    if d.overrides & FINALIZE_SPAWN != 0 {
+        class = class.finalize_spawn(finalize_spawn);
+    }
+    if d.overrides & INTERACT != 0 {
+        class = class.mob_interact(mob_interact);
+    }
+    if d.overrides & SOUND_VOLUME != 0 {
+        class = class.sound_volume(sound_volume);
+    }
+    class = class.voice_pitch(voice_pitch).step_sound(leak(step));
     if d.overrides & WALK_TARGET != 0 {
         class = class.walk_target_value(walk_target);
     }
@@ -711,7 +861,7 @@ pub fn register(d: MobDef) -> Result<i32, String> {
     if key == EntityKey::NONE {
         return Ok(-1);
     }
-    TYPES.write().unwrap_or_else(|e| e.into_inner()).push(Arc::new(TypeInfo { id: key.id.as_str().to_string(), kind: key.kind, goals, said: Mutex::new(HashSet::new()) }));
+    TYPES.write().unwrap_or_else(|e| e.into_inner()).push(Arc::new(TypeInfo { id: key.id.as_str().to_string(), kind: key.kind, overrides: d.overrides, goals, said: Mutex::new(HashSet::new()) }));
     KEYS.with_borrow_mut(|k| k.push((ti, key)));
     Ok(ti as i32)
 }
@@ -753,6 +903,10 @@ enum Frame {
     Walk(*const WalkTarget<'static>),
     /// 生成位置规则。
     Spawn(*const SpawnCtx<'static>),
+    /// 刚放下来（`finalizeSpawn`）。
+    Finish(*mut SpawnFinish<'static>),
+    /// 玩家右键它。
+    Interact(*mut Touched<'static, 'static>),
 }
 
 thread_local! {
@@ -792,6 +946,7 @@ pub fn block(p: IVec3) -> Option<BlockId> {
         Frame::Goal(c, _) => unsafe { &*c.cast::<GoalCtx>() }.block(p),
         Frame::Walk(w) => unsafe { &*w }.block(p),
         Frame::Spawn(s) => unsafe { &*s }.block(p),
+        Frame::Finish(_) | Frame::Interact(_) => return None,
     })
 }
 
@@ -808,6 +963,117 @@ pub fn random_float() -> Option<f32> {
         Frame::Goal(..) => with_goal(|c, _| c.random_float()),
         _ => Some((crate::native::spare_random() >> 8) as f32 / (1 << 24) as f32),
     }
+}
+
+/// 生物的回调里交一条命令；不在生物的回调里是 None，这种回调做不了的是 `Some(false)`。
+/// 刚放下来、被右键时引擎不收命令，只有对它自己的效果和它放的声音当场做。
+pub fn cmd(c: Cmd) -> Option<bool> {
+    let own = |m: &mut Mob, c: Cmd| match c {
+        Cmd::AddMobEffect { mob, effect } if mob == m.id => {
+            m.effects.retain(|x| x.effect != effect.effect);
+            m.effects.push(effect);
+            true
+        }
+        Cmd::RemoveMobEffect { mob, effect } if mob == m.id => {
+            m.effects.retain(|x| x.effect != effect);
+            true
+        }
+        _ => false,
+    };
+    Some(match top()? {
+        // SAFETY：同 with_goal
+        Frame::Goal(p, _) => {
+            unsafe { &mut *p.cast::<GoalCtx>() }.cmd(c);
+            true
+        }
+        Frame::Finish(s) => own(unsafe { &mut *s.cast::<SpawnFinish>() }.mob_mut(), c),
+        Frame::Interact(t) => {
+            let i = &mut *unsafe { &mut *t.cast::<Touched>() }.i;
+            match c {
+                Cmd::PlaySound { name, volume, pitch, .. } => {
+                    i.play_sound(leak(name.as_str().strip_prefix("minecraft:").unwrap_or(name.as_str())), volume, pitch);
+                    true
+                }
+                c => own(i.mob_mut(), c),
+            }
+        }
+        Frame::Walk(_) | Frame::Spawn(_) => false,
+    })
+}
+
+/// `mobInteract` 里手上是什么：引擎当场给的名字说了算；`last` 是上一次记下的样子，还是这种东西时用它的数量、磨损和组件。
+/// 不在 `mobInteract` 里就是 `last`。
+pub fn held(last: Slot) -> Slot {
+    let Some(Frame::Interact(t)) = top() else { return last };
+    // SAFETY：同 with_goal
+    let name = unsafe { &*t.cast::<Touched>() }.i.held?;
+    let now = sim::item::Stack::named(name, 1)?;
+    last.filter(|s| s.id == now.id).or(Some(now))
+}
+
+/// 模组在 `mobInteract` 里改了手里那一叠：`before` 变成 `after`。不在 `mobInteract` 里是 false。
+/// 引擎只认"用掉一个、换成一个、磨损一点"，别的变法按最接近的算。
+pub fn change_held(before: Slot, after: Slot) -> bool {
+    let Some(Frame::Interact(t)) = top() else { return false };
+    // SAFETY：同 with_goal
+    let t = unsafe { &mut *t.cast::<Touched>() };
+    // 原版物品用短名（同 `Interaction::held`）
+    let name = |s: sim::item::Stack| world::blocks::reg().item_of(s.id).map_or("air", |i| leak(i.ident.as_str().strip_prefix("minecraft:").unwrap_or(i.ident.as_str())));
+    t.used = match (before, after) {
+        (a, b) if a == b => return true,
+        (Some(a), Some(b)) if a.id == b.id && b.damage > a.damage => Used::Wear,
+        (Some(a), Some(b)) if a.id == b.id && b.count < a.count => Used::Spend,
+        (Some(_), None) => Used::Spend,
+        (Some(_), Some(b)) => Used::Trade(name(b)),
+        (None, Some(b)) => Used::Give(name(b)),
+        (None, None) => return true,
+    };
+    true
+}
+
+/// 正在回调的走桥生物的速度；别处是 None。
+pub fn motion() -> Option<DVec3> {
+    match top()? {
+        // SAFETY：同 with_goal
+        Frame::Finish(s) => Some(unsafe { &*s.cast::<SpawnFinish>() }.mob().vel),
+        Frame::Interact(t) => Some(unsafe { &*t.cast::<Touched>() }.i.mob().vel),
+        Frame::Goal(..) => with_goal(|c, _| c.delta_movement()),
+        _ => None,
+    }
+}
+
+/// 改它的速度；返回改没改成。
+pub fn set_motion(v: DVec3) -> bool {
+    match top() {
+        // SAFETY：同 with_goal
+        Some(Frame::Finish(s)) => unsafe { &mut *s.cast::<SpawnFinish>() }.mob_mut().vel = v,
+        Some(Frame::Interact(t)) => unsafe { &mut *t.cast::<Touched>() }.i.mob_mut().vel = v,
+        _ => return with_goal(|c, _| c.set_delta_movement(v)).is_some(),
+    }
+    true
+}
+
+extern "system" fn mob_set_pos<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble) {
+    guard(&mut env, |_| Ok(with_goal(|c, _| c.set_position(DVec3::new(x, y, z))).unwrap_or(())))
+}
+
+/// `Entity.move(SELF, d)`：挪 `d`，撞着的方向速度归零。
+extern "system" fn mob_move<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y: jdouble, z: jdouble) -> JDoubleArray<'a> {
+    crate::native::guard_obj(&mut env, |env| {
+        let d = DVec3::new(x, y, z);
+        let at = with_goal(|c, _| {
+            let vel = c.delta_movement();
+            c.set_delta_movement(d);
+            c.move_self();
+            let left = c.delta_movement();
+            c.set_delta_movement(DVec3::select(left.cmpeq(d), vel, DVec3::ZERO));
+            c.position()
+        });
+        match at {
+            Some(p) => doubles(env, &p.to_array()).map_err(err),
+            None => Ok(jni::objects::JObject::null().into()),
+        }
+    })
 }
 
 /// 在不在生物的回调里。
@@ -828,6 +1094,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("itemIds", "()[I", item_ids as *mut c_void),
         method("mobSuperGoal", "(I)Z", mob_super_goal as *mut c_void),
         method("mobSuperWalk", "(I)F", mob_super_walk as *mut c_void),
+        method("mobSuperInteract", "()Z", mob_super_interact as *mut c_void),
         method("mobMoveTo", "(DDDD)Z", mob_move_to as *mut c_void),
         method("mobStop", "()V", mob_stop as *mut c_void),
         method("mobNavDone", "()Z", mob_nav_done as *mut c_void),
@@ -836,6 +1103,8 @@ pub fn methods() -> Vec<NativeMethod> {
         method("mobJump", "()V", mob_jump as *mut c_void),
         method("mobHasTarget", "()Z", mob_has_target as *mut c_void),
         method("mobLight", "(III)I", mob_light as *mut c_void),
+        method("mobSetPos", "(DDD)V", mob_set_pos as *mut c_void),
+        method("mobMove", "(DDD)[D", mob_move as *mut c_void),
     ]
 }
 
@@ -933,6 +1202,21 @@ extern "system" fn mob_super_goal<'a>(mut env: Env<'a>, _: Class<'a>, m: jint) -
             })
         });
         Ok(r.flatten().unwrap_or(false) as jboolean)
+    })
+}
+
+/// `super.mobInteract`：引擎的喂食那一半，返回用没用掉。
+extern "system" fn mob_super_interact<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
+    guard(&mut env, |_| {
+        let Some(Frame::Interact(t)) = top() else { return Ok(0) };
+        // SAFETY：同 with_goal
+        let t = unsafe { &mut *t.cast::<Touched>() };
+        let u = t.i.super_mob_interact();
+        if matches!(u, Used::Pass) {
+            return Ok(0);
+        }
+        (t.used, t.fed) = (u, true);
+        Ok(1)
     })
 }
 

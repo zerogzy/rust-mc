@@ -137,6 +137,19 @@ public abstract class Level implements LevelAccessor {
         Native.playSound(x, y, z, sound.location().toString(), volume, pitch);
     }
 
+    /** 只在客户端放；服务端的世界里什么都不做，和原版一样。 */
+    public void playLocalSound(BlockPos pos, SoundEvent sound, SoundSource source, float volume, float pitch, boolean distanceDelay) {
+        this.playLocalSound(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, sound, source, volume, pitch, distanceDelay);
+    }
+
+    /** 引擎的声音没有按距离晚到的。 */
+    public void playLocalSound(double x, double y, double z, SoundEvent sound, SoundSource source, float volume, float pitch, boolean distanceDelay) {}
+
+    /** 引擎的粒子没有按远近少放的，和 addParticle 一样。 */
+    public void addAlwaysVisibleParticle(ParticleOptions particle, double x, double y, double z, double xd, double yd, double zd) {
+        this.addParticle(particle, x, y, z, xd, yd, zd);
+    }
+
     @Override
     public void levelEvent(Entity source, int type, BlockPos pos, int data) {
         Native.levelEvent(type, pos.getX(), pos.getY(), pos.getZ(), data);

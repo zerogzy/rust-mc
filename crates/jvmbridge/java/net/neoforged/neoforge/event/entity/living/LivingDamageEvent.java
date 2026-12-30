@@ -2,11 +2,42 @@ package net.neoforged.neoforge.event.entity.living;
 
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.rmc.Extra;
 
 public abstract class LivingDamageEvent extends LivingEvent {
     private LivingDamageEvent(LivingEntity entity) {
         super(entity);
+    }
+
+    /** 扣血之前，能改扣多少。 */
+    public static class Pre extends LivingDamageEvent {
+        private final DamageContainer container;
+
+        public Pre(LivingEntity entity, DamageContainer container) {
+            super(entity);
+            this.container = container;
+        }
+
+        public DamageContainer getContainer() {
+            return this.container;
+        }
+
+        public DamageSource getSource() {
+            return this.container.getSource();
+        }
+
+        public float getNewDamage() {
+            return this.container.getNewDamage();
+        }
+
+        public float getOriginalDamage() {
+            return this.container.getOriginalDamage();
+        }
+
+        public void setNewDamage(float newDamage) {
+            this.container.setNewDamage(newDamage);
+        }
     }
 
     /** 引擎给原来的伤害和实际扣掉的血；格挡掉的不知道，算 0。 */

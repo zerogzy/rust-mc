@@ -3,7 +3,9 @@ package net.rmc;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import net.neoforged.bus.api.Event;
@@ -33,14 +35,16 @@ public final class Bus implements IEventBus {
         final String mod;
         /** unregister 认的对象。 */
         final Object owner;
+        final boolean receiveCanceled;
         final Call call;
         boolean failed;
 
-        Listener(Class<?> type, EventPriority priority, String mod, Object owner, Call call) {
+        Listener(Class<?> type, EventPriority priority, String mod, Object owner, boolean receiveCanceled, Call call) {
             this.type = type;
             this.priority = priority;
             this.mod = mod;
             this.owner = owner;
+            this.receiveCanceled = receiveCanceled;
             this.call = call;
         }
     }
@@ -55,10 +59,10 @@ public final class Bus implements IEventBus {
 
     // ---- 登记 ----
 
-    private void add(Class<?> type, EventPriority priority, Object owner, Call call) {
+    private void add(Class<?> type, EventPriority priority, Object owner, boolean receiveCanceled, Call call) {
         this.check(type);
         String mod = this.modId != null ? this.modId : ModLoading.current();
-        this.listeners.add(new Listener(type, priority, mod, owner, call));
+        this.listeners.add(new Listener(type, priority, mod, owner, receiveCanceled, call));
         Events.added(this.modId != null, mod, type, priority);
     }
 
@@ -146,7 +150,8 @@ public final class Bus implements IEventBus {
     private void register(Object target, Method m, Class<?> type) {
         m.setAccessible(true);
         Object self = Modifier.isStatic(m.getModifiers()) ? null : target;
-        this.add(type, m.getAnnotation(SubscribeEvent.class).priority(), target, e -> {
+        SubscribeEvent how = m.getAnnotation(SubscribeEvent.class);
+        this.add(type, how.priority(), target, how.receiveCanceled(), e -> {
             try {
                 m.invoke(self, e);
             } catch (InvocationTargetException x) {
@@ -213,7 +218,7 @@ public final class Bus implements IEventBus {
     @Override
     @SuppressWarnings("unchecked")
     public <T extends Event> void addListener(EventPriority priority, boolean receiveCanceled, Class<T> eventType, Consumer<T> consumer) {
-        this.add(eventType, priority, consumer, e -> consumer.accept((T) e));
+        this.add(eventType, priority, consumer, receiveCanceled, e -> consumer.accept((T) e));
     }
 
     @Override
@@ -242,19 +247,50 @@ public final class Bus implements IEventBus {
         return e instanceof ICancellableEvent c && c.isCanceled();
     }
 
-    /** 引擎触发的：只给一个模组的一档监听（priority 是 null 时五档都给）。监听抛的异常写日志，不往外抛。 */
+    /** 取消了的只给说了 receiveCanceled 的。引擎触发的：只给一个模组的一档监听（priority 是 null 时五档都给）。监听抛的异常写日志，不往外抛。 */
     public void fire(Event event, String mod, EventPriority priority) {
+        if (priority == null) {
+            for (EventPriority p : PRIORITIES) {
+                this.tier(event, mod, p);
+            }
+            return;
+        }
+        // 上一次触发已经提前做到最后一档的：引擎接着叫后面的档时不再做；又从那一档或更前面叫起，就是新的一次触发
+        Map<String, EventPriority> ahead = AHEAD.get();
+        String key = mod + " " + event.getClass().getName();
+        EventPriority from = ahead.get(key);
+        if (from != null) {
+            if (priority.compareTo(from) > 0) {
+                return;
+            }
+            ahead.remove(key);
+        }
+        this.tier(event, mod, priority);
+        if (!canceled(event)) {
+            return;
+        }
+        // 引擎里一取消就不再往下传：本模组后面的档在这里接着做，说了 receiveCanceled 的才收得到
         for (EventPriority p : PRIORITIES) {
-            if (priority != null && p != priority) {
+            if (p.compareTo(priority) > 0) {
+                this.tier(event, mod, p);
+            }
+        }
+        if (!canceled(event)) {
+            ahead.put(key, priority);
+        }
+    }
+
+    /** 取消了、本模组后面的档已经接着做完、又改回不取消的：模组和事件 → 是从哪一档接着做的。一次触发只在一条线程上。 */
+    private static final ThreadLocal<Map<String, EventPriority>> AHEAD = ThreadLocal.withInitial(HashMap::new);
+
+    /** 一个模组的一档监听。 */
+    private void tier(Event event, String mod, EventPriority p) {
+        for (Listener l : this.listeners) {
+            if (canceled(event) && !l.receiveCanceled) {
                 continue;
             }
-            for (Listener l : this.listeners) {
-                if (canceled(event)) {
-                    return;
-                }
-                if (l.priority == p && l.type.isInstance(event) && mod.equals(l.mod)) {
-                    run(l, event);
-                }
+            if (l.priority == p && l.type.isInstance(event) && mod.equals(l.mod)) {
+                run(l, event);
             }
         }
     }
@@ -298,8 +334,8 @@ public final class Bus implements IEventBus {
     @Override
     public <T extends Event> T post(EventPriority phase, T event) {
         for (Listener l : this.listeners) {
-            if (canceled(event)) {
-                break;
+            if (canceled(event) && !l.receiveCanceled) {
+                continue;
             }
             if (l.priority == phase && l.type.isInstance(event)) {
                 try {

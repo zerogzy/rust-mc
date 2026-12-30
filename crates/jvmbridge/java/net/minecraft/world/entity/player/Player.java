@@ -218,6 +218,23 @@ public abstract class Player extends LivingEntity implements ContainerUser {
         }
     }
 
+    /** 不在 stepOn、entityInside 里时 Native 那边什么都不做，接着走别的路。 */
+    @Extra
+    @Override
+    public boolean rmcTouching() {
+        return this.live();
+    }
+
+    /** 时长是 0 的不开始（openspec 变更 bridge-hooks，design.md D4）。 */
+    @Override
+    public void startUsingItem(InteractionHand hand) {
+        ItemStack itemStack = this.getItemInHand(hand);
+        int ticks = itemStack.isEmpty() ? 0 : itemStack.getItem().getUseDuration(itemStack, this);
+        if (ticks > 0 && this.live()) {
+            Native.startUsing(ticks);
+        }
+    }
+
     // ---- 菜单（compat-bridge-3 design.md D5） ----
 
     /** 打不开时是空的；客户端那边原版也什么都不做。 */

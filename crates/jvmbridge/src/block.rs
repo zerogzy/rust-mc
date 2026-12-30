@@ -1,16 +1,17 @@
 //! 走桥的方块：[`JavaBlock`] 把引擎的回调转给 Java 的 `rmc.bridge.Callbacks`（design.md D8、D9）。
 
-use crate::context::{self, Frame};
-use crate::people::client_side;
+use crate::context::{self, AnimateWorld, Frame, TouchWorld};
+use crate::people::{self, client_side};
 use crate::vm::{self, Vm};
 use glam::IVec3;
 use jni::objects::{GlobalRef, JClass, JStaticMethodID, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::jvalue;
-use sim::behavior::{BlockBehaviour, BlockCtx, BlockView, DoorSet, FluidState, Hit, InteractionResult, Mirror, PlaceCtx, Player, Rotation, over};
+use sim::behavior::{Animate, BlockBehaviour, BlockCtx, BlockView, DoorSet, FluidState, Hit, InteractionResult, Mirror, PlaceCtx, Player, Rotation, over};
 use sim::capability::ComparatorCtx;
+use sim::entity_inside::{InsideCtx, InsideEntity};
 use sim::item::Slot;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicU32, Ordering};
 use world::BlockId;
 use world::blocks::{Box6, StateView};
@@ -30,17 +31,32 @@ pub struct StateData {
     pub fluid: FluidState,
     /// 转 90°、180°、270°，南北翻、东西翻后的状态，从这个方块的第一个状态数起。
     pub turned: [u32; 5],
+    /// `isSignalSource`。
+    pub signal: bool,
+    /// `useShapeForLightOcclusion`。
+    pub shape_light: bool,
     /// `hasAnalogOutputSignal`。
     pub analog: bool,
 }
 
-/// [`over`] 后面接着的一位：重写了四个参数的 `getAnalogOutputSignal`（`Commit.ANALOG`）。
-const ANALOG: u32 = 1 << 10;
+/// 引擎认得的位（[`over`]）；别的只给桥自己看，从 16 位起，和 `Commit.EXTRA` 一一对应（openspec 变更 bridge-hooks，design.md D1）。
+const ENGINE_BITS: u32 = (1 << 14) - 1;
+/// 重写了四个参数的 `getAnalogOutputSignal`。
+const ANALOG: u32 = 1 << 16;
+const CAN_BE_REPLACED: u32 = 1 << 17;
+const STEP_ON: u32 = 1 << 18;
+const ANIMATE_TICK: u32 = 1 << 19;
+/// `getSignal` 或者它默认去问的 `ownSignal`。
+const GET_SIGNAL: u32 = 1 << 20;
+const GET_DIRECT_SIGNAL: u32 = 1 << 21;
+pub const ENTITY_INSIDE: u32 = 1 << 22;
+/// 自己没重写 `canSurvive`，但有一个原版类重写了：引擎没有那个类的行为时也要问 Java。
+const INHERITED_SURVIVE: u32 = 1 << 23;
 
 pub struct JavaBlock {
     /// 完整 id，写日志用。
     pub id: String,
-    /// 重写了哪些方法（[`over`] 的位）。
+    /// 重写了哪些方法（[`over`] 的位，加上面几个桥自己的）。
     pub overrides: u32,
     /// 类链是引擎的原版类（不是 `ModBlock`）。
     pub engine: bool,
@@ -70,9 +86,16 @@ pub enum Call {
     Accepts,
     ScreenPaint,
     EntitiesTick,
+    CanSurvive,
+    CanBeReplaced,
+    PlayerWillDestroy,
+    FallOn,
+    Touch,
+    Signal,
+    AnimateTick,
 }
 
-const CALLS: usize = 15;
+const CALLS: usize = 22;
 
 const SIGS: [(&str, &str); CALLS] = [
     ("use", "(IIIIZIIDDDZFF)I"),
@@ -90,6 +113,13 @@ const SIGS: [(&str, &str); CALLS] = [
     ("menuAccepts", "(IIIIIII)I"),
     ("screenPaint", "(IIIIF)V"),
     ("entitiesTick", "(IZFF)I"),
+    ("canSurvive", "(IIII)I"),
+    ("canBeReplaced", "(IIZFF)I"),
+    ("playerWillDestroy", "(IIIIFF)V"),
+    ("fallOn", "(IIIIDFF)V"),
+    ("touch", "(IIIIZZDDDFF)V"),
+    ("signal", "(IIIIIZ)I"),
+    ("animateTick", "(IIII)V"),
 ];
 
 struct Methods {
@@ -183,6 +213,15 @@ impl JavaBlock {
         self.shapes[self.states[s.index()].shapes[k] as usize].clone()
     }
 
+    fn signal(&self, bit: u32, name: &str, c: &ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        if !self.has(bit) {
+            return 0;
+        }
+        let [a, b, d, e] = at(state, pos);
+        let r = call(Call::Signal, Frame::compare(c), &[a, b, d, e, JValue::Int(TO_JAVA[direction]), JValue::Bool((bit == GET_DIRECT_SIGNAL) as u8)]);
+        self.ok(bit, name, r).unwrap_or(0).clamp(0, 15) as u8
+    }
+
     fn call_use(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, hit: Hit, with_item: bool) -> Result<InteractionResult, String> {
         let (yaw, pitch, _) = c.player_look().unwrap_or_default();
         let hand = c.held().is_some_and(|h| h.0) as i32;
@@ -207,6 +246,41 @@ impl JavaBlock {
 
 fn at<'a>(state: BlockId, p: IVec3) -> [JValue<'a, 'a>; 4] {
     [JValue::Int(state as i32), JValue::Int(p.x), JValue::Int(p.y), JValue::Int(p.z)]
+}
+
+/// 实体踩着（`step`）、碰着一格。客户端自己走的一刻里算客户端，和原版一样两边都调。
+fn touch(entity: &mut dyn InsideEntity, state: BlockId, pos: IVec3, step: bool) -> Result<i32, String> {
+    let _client = matches!(people::role(), people::Role::Client { .. }).then(people::predicting);
+    let ([a, b, d, e], p, (yaw, pitch)) = (at(state, pos), crate::act::feet(entity), people::facing());
+    let player = entity.is_player();
+    let args = [
+        a,
+        b,
+        d,
+        e,
+        JValue::Bool(step as u8),
+        JValue::Bool(player as u8),
+        JValue::Double(p.x),
+        JValue::Double(p.y),
+        JValue::Double(p.z),
+        JValue::Float(yaw),
+        JValue::Float(pitch),
+    ];
+    call(Call::Touch, Frame::touch(&mut TouchWorld { entity, state, pos }), &args)
+}
+
+/// 重写了 `entityInside` 的方块按方块登记的回调。引擎只收函数指针，出过错的方块记在这里。
+pub fn entity_inside(c: &mut InsideCtx) {
+    if let Err(e) = touch(c.entity, c.state, c.pos, false) {
+        static FAILED: Mutex<Vec<u16>> = Mutex::new(Vec::new());
+        let r = world::blocks::reg();
+        let b = r.state(c.state).block;
+        let mut failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+        if !failed.contains(&b) {
+            failed.push(b);
+            world::log::error(format!("方块 {} 的 entityInside 出错，这次按没有重写处理（同样的错以后不再写）：{e}", r.block(c.state).ident));
+        }
+    }
 }
 
 /// Java 给的状态编号要在注册表里；不在时当出错。
@@ -309,6 +383,74 @@ impl BlockBehaviour for JavaBlock {
         self.ok(over::AFTER_REMOVAL, "affectNeighborsAfterRemoval", r);
     }
 
+    /// 出错时当放得下：引擎的原版类那一份在这里问不到（会再问回这里）。
+    fn can_survive(&self, c: &BlockView, state: BlockId, pos: IVec3) -> bool {
+        if !self.has(over::CAN_SURVIVE) && (self.engine || !self.has(INHERITED_SURVIVE)) {
+            return true;
+        }
+        let r = call(Call::CanSurvive, Frame::view(c), &at(state, pos));
+        self.ok(over::CAN_SURVIVE, "canSurvive", r).is_none_or(|v| v != 0)
+    }
+
+    fn can_be_replaced(&self, state: BlockId, item: BlockId, sneaking: bool) -> bool {
+        if !self.has(CAN_BE_REPLACED) {
+            return false;
+        }
+        let (yaw, pitch) = people::facing();
+        let args = [JValue::Int(state as i32), JValue::Int(item as i32), JValue::Bool(sneaking as u8), JValue::Float(yaw), JValue::Float(pitch)];
+        self.ok(CAN_BE_REPLACED, "canBeReplaced", call(Call::CanBeReplaced, None, &args)).is_some_and(|v| v != 0)
+    }
+
+    fn player_will_destroy(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, creative: bool) {
+        if !self.has(over::PLAYER_WILL_DESTROY) {
+            return;
+        }
+        let ([a, b, d, e], (yaw, pitch)) = (at(state, pos), people::facing());
+        let r = call(Call::PlayerWillDestroy, Frame::acted(c, Some(creative)), &[a, b, d, e, JValue::Float(yaw), JValue::Float(pitch)]);
+        self.ok(over::PLAYER_WILL_DESTROY, "playerWillDestroy", r);
+    }
+
+    fn fall_on(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, distance: f64) {
+        if !self.has(over::FALL_ON) {
+            return;
+        }
+        let ([a, b, d, e], (yaw, pitch)) = (at(state, pos), people::facing());
+        let r = call(Call::FallOn, Frame::acted(c, None), &[a, b, d, e, JValue::Double(distance), JValue::Float(yaw), JValue::Float(pitch)]);
+        self.ok(over::FALL_ON, "fallOn", r);
+    }
+
+    fn step_on(&self, entity: &mut dyn InsideEntity, state: BlockId, pos: IVec3) {
+        if self.has(STEP_ON) {
+            self.ok(STEP_ON, "stepOn", touch(entity, state, pos, true));
+        }
+    }
+
+    fn animate_tick(&self, a: &mut Animate, state: BlockId, pos: IVec3) {
+        let _client = people::predicting();
+        let r = call(Call::AnimateTick, Frame::animate(&mut AnimateWorld { a, state, pos }), &at(state, pos));
+        self.ok(ANIMATE_TICK, "animateTick", r);
+    }
+
+    fn animates(&self) -> bool {
+        self.has(ANIMATE_TICK)
+    }
+
+    fn is_signal_source(&self, s: &StateView) -> bool {
+        self.states[s.index()].signal
+    }
+
+    fn get_signal(&self, c: &ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        self.signal(GET_SIGNAL, "getSignal", c, state, pos, direction)
+    }
+
+    fn get_direct_signal(&self, c: &ComparatorCtx, state: BlockId, pos: IVec3, direction: usize) -> u8 {
+        self.signal(GET_DIRECT_SIGNAL, "getDirectSignal", c, state, pos, direction)
+    }
+
+    fn use_shape_for_light_occlusion(&self, s: &StateView) -> bool {
+        self.states[s.index()].shape_light
+    }
+
     fn random_tick(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
         if client_side() || !self.has(over::RANDOM_TICK) {
             return;
@@ -380,7 +522,7 @@ impl BlockBehaviour for JavaBlock {
     }
 
     fn overrides(&self) -> u32 {
-        if self.engine { self.overrides } else { 0 }
+        if self.engine { self.overrides & ENGINE_BITS } else { 0 }
     }
 
     fn door_set(&self) -> Option<DoorSet> {
@@ -400,5 +542,51 @@ mod tests {
         // 26.3 Direction：DOWN 0、UP 1、NORTH 2、SOUTH 3、WEST 4、EAST 5
         use sim::place::{DOWN, E, N, S, UP, W};
         assert_eq!(FROM_JAVA, [DOWN, UP, N, S, W, E]);
+    }
+
+    /// 重写位两边各写一份（bridge-hooks design.md D1）：Java 的和引擎的 `over`、这里的一致。
+    #[test]
+    fn override_bits_agree_with_java() {
+        const JAVA: &str = include_str!("../java/rmc/bridge/Commit.java");
+        // `NAME = 1 << n;`
+        let bit = |name: &str| {
+            let at = JAVA.split(&format!("private static final int {name} = 1 << ")).nth(1).unwrap_or_else(|| panic!("Commit.java 里没有 {name}"));
+            1u32 << at.split(';').next().unwrap().parse::<u32>().unwrap()
+        };
+        let called = JAVA.split("List<String> CALLED = List.of(").nth(1).unwrap().split(");").next().unwrap();
+        let called: Vec<&str> = called.split('"').skip(1).step_by(2).collect();
+        let at = |m: &str| 1u32 << called.iter().position(|c| *c == m).unwrap_or_else(|| panic!("CALLED 里没有 {m}"));
+        for (m, engine) in [
+            ("useItemOn", over::USE_ITEM_ON),
+            ("useWithoutItem", over::USE_WITHOUT_ITEM),
+            ("getStateForPlacement", over::PLACEMENT),
+            ("setPlacedBy", over::PLACED_BY),
+            ("updateShape", over::UPDATE_SHAPE),
+            ("neighborChanged", over::NEIGHBOR_CHANGED),
+            ("onPlace", over::ON_PLACE),
+            ("affectNeighborsAfterRemoval", over::AFTER_REMOVAL),
+            ("randomTick", over::RANDOM_TICK),
+            ("tick", over::TICK),
+            ("canSurvive", over::CAN_SURVIVE),
+            ("fallOn", over::FALL_ON),
+            ("playerWillDestroy", over::PLAYER_WILL_DESTROY),
+        ] {
+            assert_eq!(at(m), engine, "{m}");
+        }
+        assert_eq!(called.len(), 13, "CALLED 多出来的要在上面对一遍");
+        assert_eq!(bit("SIGNAL"), over::SIGNAL);
+        for (name, here) in [
+            ("ANALOG", ANALOG),
+            ("CAN_BE_REPLACED", CAN_BE_REPLACED),
+            ("STEP_ON", STEP_ON),
+            ("ANIMATE_TICK", ANIMATE_TICK),
+            ("GET_SIGNAL", GET_SIGNAL),
+            ("GET_DIRECT_SIGNAL", GET_DIRECT_SIGNAL),
+            ("ENTITY_INSIDE", ENTITY_INSIDE),
+            ("INHERITED_SURVIVE", INHERITED_SURVIVE),
+        ] {
+            assert_eq!(bit(name), here, "{name}");
+            assert_eq!(here & ENGINE_BITS, 0, "{name} 不该占引擎的位");
+        }
     }
 }

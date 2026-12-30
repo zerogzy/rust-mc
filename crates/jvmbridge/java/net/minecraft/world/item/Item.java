@@ -88,7 +88,7 @@ public class Item implements ItemLike {
         return InteractionResult.PASS;
     }
 
-    // 下面几个引擎还不会调（rmc.bridge.Commit 启动时写日志），留着让 super 有得调
+    // 下面有几个引擎还不会调（rmc.bridge.Commit 启动时写日志），留着让 super 有得调
 
     public ItemUseAnimation getUseAnimation(ItemStack itemStack) {
         Consumable consumable = this.properties.consumable();
