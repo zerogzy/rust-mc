@@ -1,6 +1,6 @@
 //! 命令用的战利品引擎和原版 26.3 的对照（openspec 变更 commands-items，任务 3.2）。
 //!
-//! 读本机的官方 jar，缺了直接失败，所以在 `tools/ci/test.ps1` 的本机清单里。对照数据 `data/loot_rolls.tsv` 由
+//! 读官方 jar，缺了直接失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。对照数据 `data/loot_rolls.tsv` 由
 //! `tools/命令导出/战利品.sh` 让原版自己按固定种子掷出来：同一个种子掷出的物品、个数、组件、次序都要一样。
 
 use modtest::commandhost::CommandGame;
