@@ -395,6 +395,36 @@ fn leaving_writes_at_once() {
     assert_eq!(r.stored(YI), Some(yi()), "文件里是离开时的样子");
 }
 
+// vanilla-extra-shields / 盾牌的耐久 / 挨了打马上离开：还没写回物品栏的耐久也存进去（头盔走的是同一条路）
+#[test]
+fn wear_is_saved_before_the_next_tick() {
+    use sim::blocking::Hit;
+    use sim::vitals::Cause;
+    // 盔甲是 vanilla_extra 的
+    let m = modlist::ALL.iter().copied().find(|m| m.id == "vanilla_extra").expect("模组列表里应有它");
+    crate::testkit::with_mods(concat!(module_path!(), "::wear_is_saved_before_the_next_tick"), &[m], || {
+        let mut r = Rig::new("pd-wear");
+        r.create();
+        let b = r.join(YI);
+        let batter = |g: &mut Game| {
+            // 只剩 1 点耐久，挨一下就坏
+            g.inv.armor[3] = Some(Stack { damage: 164, ..Stack::named("iron_helmet", 1).unwrap() });
+            g.player.vitals.worn.update([None, None, None, None, None, g.inv.armor[3]], &Default::default());
+            g.player.hurt_by(&|_: IVec3| world::AIR, Hit::new(Cause::Mob(Kind::Wolf), 4.0));
+            assert!(g.inv.armor[3].is_some(), "前提：还没写回去");
+        };
+        batter(r.game());
+        r.on(b, batter);
+        r.save();
+        assert!(r.game().inv.armor[3].is_none(), "存世界：房主的坏了");
+        assert!(r.on(b, |g| g.inv.armor[3].is_none()), "存世界：乙的坏了");
+        r.on(b, batter);
+        r.leave(b);
+        let b = r.join(YI);
+        assert!(r.on(b, |g| g.inv.armor[3].is_none()), "离开再进来，坏了的不会回来");
+    });
+}
+
 // player-data / 一个玩家一份存档 / 离开马上又进来
 #[test]
 fn leave_and_come_right_back() {
