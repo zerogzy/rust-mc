@@ -17,7 +17,7 @@ pub trait BlockMenu: Send + Sync {
     /// 看一眼世界，把算结果要用的抄下来（比如地图格里那张地图放大到几级）：打开时、每刻末尾、每次点的前后都会叫，
     /// 多叫几次结果要一样。`inputs` 是原料格现在的东西。
     fn refresh(&mut self, _inputs: &[Slot], _lv: &Level) {}
-    /// 原料格第 `input` 格收不收。只看是什么物品：`stack` 是一个新的，没有数量、名字、附魔。
+    /// 原料格第 `input` 格收不收。`stack` 的数量总是 1，编号、附魔都在。
     fn may_place(&self, _input: usize, _stack: &Stack) -> bool {
         true
     }

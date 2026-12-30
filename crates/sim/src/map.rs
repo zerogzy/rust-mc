@@ -2,9 +2,9 @@
 //!
 //! 只有拿在手里的那张在画，每刻画十六分之一；大比例尺的一个像素盖很多格，隔几格取一个样，画一刻的花费和小地图差不多。
 
-use crate::item::Slot;
+use crate::item::{Slot, Stack};
 use crate::level::{Level, View};
-use crate::rules::{ZOOM, map_id};
+use crate::rules::{LOCK, map_id};
 use glam::{DVec3, IVec3};
 use std::sync::LazyLock;
 use world::blocks::{flag, reg};
@@ -354,21 +354,34 @@ impl Level {
         self.maps.len() as u32
     }
 
-    /// 刚合成出来的“放大一级”：这时候才建一张新的。
+    /// 刚拿到手的“放大一级”“锁住”：这时候才建一张新的（`MapItem.onCraftedPostProcess`）。
     pub fn settle_map(&mut self, s: &mut Slot) {
-        let Some(s) = s.as_mut().filter(|s| s.tag & ZOOM != 0 && s.name() == "filled_map") else { return };
-        s.tag &= !ZOOM;
-        if let Some(m) = self.map(s.tag).filter(|m| m.scale < MAX_SCALE) {
-            let new = Map::new(m.center[0] as f64, m.center[1] as f64, m.scale + 1);
-            s.tag = self.add_map(new);
-        }
+        let Some(s) = s.as_mut().filter(|s| s.pending_map()) else { return };
+        let lock = s.tag & LOCK != 0;
+        s.tag = map_id(s.tag);
+        let Some(m) = self.map(s.tag) else { return };
+        let new = if lock {
+            Map { locked: true, ..m.clone() }
+        } else if m.scale < MAX_SCALE {
+            Map::new(m.center[0] as f64, m.center[1] as f64, m.scale + 1)
+        } else {
+            return;
+        };
+        s.tag = self.add_map(new);
+    }
+}
+
+impl Stack {
+    /// 是结果格里那种还没建新图的地图：编号带着标记位（[`ZOOM`](crate::rules::ZOOM)、[`LOCK`]）。
+    pub fn pending_map(&self) -> bool {
+        self.tag != map_id(self.tag) && self.name() == "filled_map"
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::item::Stack;
+    use crate::rules::ZOOM;
 
     #[test]
     fn draws_and_zooms() {

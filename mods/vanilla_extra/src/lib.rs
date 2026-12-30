@@ -12,6 +12,7 @@ pub mod animal;
 pub mod armor;
 pub mod banner;
 pub mod bat;
+pub mod cartography;
 pub mod cave_spider;
 pub mod client;
 pub mod creeper;

@@ -1,7 +1,7 @@
 //! 村民的工作方块里底层没有的九种（openspec 变更 vanilla-extra-workstations）。
 //!
 //! 照抄原版 26.3 net/minecraft/world/level/block/{SmokerBlock,BlastFurnaceBlock,LoomBlock,GrindstoneBlock,LecternBlock,
-//! BrewingStandBlock,CartographyTableBlock,SmithingTableBlock}.java，数值照 Blocks.java、Items.java
+//! BrewingStandBlock,SmithingTableBlock}.java（制图台在 `cartography.rs`），数值照 Blocks.java、Items.java
 //! 改动：烟熏炉、高炉用引擎的熔炉（design.md D1）；没有界面的右键只算“处理了”（D5）；讲台放不了书，讲台和酿造台
 //! 没有方块实体（debt.md）。
 
@@ -328,7 +328,9 @@ pub fn register(r: &mut Registrar) {
         r.vanilla_tab_accept("functional_blocks", item);
         item
     };
-    let b = r.block("cartography_table", wooden(), Table);
+    let menu = crate::cartography::menu(r);
+    crate::client::cartography::register(r, menu);
+    let b = r.block("cartography_table", wooden(), crate::cartography::CartographyTable(menu));
     add(r, b, WOOD_FUEL);
     let b = r.block("fletching_table", wooden(), FletchingTable);
     add(r, b, WOOD_FUEL);

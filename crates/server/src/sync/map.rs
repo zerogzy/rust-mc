@@ -111,7 +111,7 @@ impl Seen {
             s.waited += 1;
         }
         if decorations.is_some() || color_patch.is_some() {
-            let _ = to.send(ClientboundMapItemData { map_id: id as i32, scale: m.scale as i8, locked: false, decorations, color_patch });
+            let _ = to.send(ClientboundMapItemData { map_id: id as i32, scale: m.scale as i8, locked: m.locked, decorations, color_patch });
         }
     }
 }

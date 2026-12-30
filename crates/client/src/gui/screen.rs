@@ -1894,7 +1894,16 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             f.bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines));
         }
         "firework_star" if s.tag != 0 => sim::item::firework(s.tag).bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
-        "filled_map" if s.tag != 0 => lines.push((format!("#{}", sim::rules::map_id(s.tag)), 0xFFAA_AAAA)),
+        // MapId.addToTooltip：结果格里还没建新图的不写编号
+        "filled_map" if s.tag != 0 => {
+            let id = sim::rules::map_id(s.tag);
+            if !s.pending_map() {
+                lines.push((format!("#{id}"), 0xFFAA_AAAA));
+            }
+            if s.tag & sim::rules::LOCK != 0 || gui.locked_maps.contains(&id) {
+                lines.push((gui.tr("filled_map.locked"), 0xFFAA_AAAA));
+            }
+        }
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
         "toolbox" if s.tag != 0 => {
             let items = sim::tech::toolbox::contents(&crate::gui::PACKS.read().unwrap(), s);

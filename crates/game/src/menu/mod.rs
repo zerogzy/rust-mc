@@ -13,6 +13,8 @@ pub use device::Device;
 
 use crate::inventory::{Inventory, Slot, Stack, max_stack};
 use glam::IVec3;
+use sim::block_menu::BlockMenu;
+use sim::entity_menu::{EntityMenu, MenuItems};
 use sim::hooks::{Hooks, SlotTable};
 use sim::level::{BlockEntity, Kind, Level, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuType, MenuTypes, PLAYER_SLOTS, SlotAt};
@@ -102,9 +104,9 @@ pub struct Container {
     pub device: Option<Device>,
     /// 模组注册的菜单。
     ty: Option<MenuType>,
-    /// 对着生物的菜单的规则，只在权威一侧有。
+    /// 对着生物的菜单、对着方块的合成菜单的规则，只在权威一侧有。
     pub(crate) rule: Rule,
-    /// 对着生物的菜单多发给客户端的数据（`EntityMenu::extra`）。
+    /// 这两种菜单多发给客户端的数据（`EntityMenu::extra`、`BlockMenu::extra`）。
     pub payload: Vec<u8>,
 
     /// 合成、切石、铁砧的结果。
@@ -129,12 +131,54 @@ pub struct Container {
     fx: Vec<Fx>,
 }
 
-/// 对着生物的菜单的规则。抄一份容器给界面时不带它：规则只在权威一侧算，一次打开只有一份。
-pub(crate) struct Rule(pub Option<Box<dyn sim::entity_menu::EntityMenu>>);
+/// 有原料格的模组菜单的规则。抄一份容器给界面时不带它：规则只在权威一侧算，一次打开只有一份。
+pub(crate) enum Rule {
+    None,
+    Mob(Box<dyn EntityMenu>),
+    Block(Box<dyn BlockMenu>),
+}
 
 impl Clone for Rule {
     fn clone(&self) -> Self {
-        Self(None)
+        Self::None
+    }
+}
+
+impl Rule {
+    /// 客户端没有规则，先当作收，等服务端说。
+    fn may_place(&self, input: usize, s: &Stack) -> bool {
+        match self {
+            Self::None => true,
+            Self::Mob(r) => r.may_place(input, s),
+            Self::Block(r) => r.may_place(input, s),
+        }
+    }
+
+    /// None = 没有规则。
+    fn result(&mut self, inputs: &[Slot]) -> Option<Slot> {
+        match self {
+            Self::None => None,
+            Self::Mob(r) => Some(r.result(inputs)),
+            Self::Block(r) => Some(r.result(inputs)),
+        }
+    }
+
+    /// 没有规则时返回假。
+    fn take(&mut self, inputs: &mut [Slot]) -> bool {
+        match self {
+            Self::None => return false,
+            Self::Mob(r) => r.take(inputs),
+            Self::Block(r) => r.take(inputs),
+        }
+        true
+    }
+
+    fn button(&mut self, id: i32, items: &mut MenuItems) {
+        match self {
+            Self::None => {}
+            Self::Mob(r) => r.button(id, items),
+            Self::Block(r) => r.button(id, items),
+        }
     }
 }
 
@@ -173,7 +217,7 @@ impl Container {
             label: None,
             device: None,
             ty: None,
-            rule: Rule(None),
+            rule: Rule::None,
             payload: Vec::new(),
             result: None,
             pick: None,
@@ -197,7 +241,7 @@ impl Container {
     pub fn block(id: i32, menu: Menu, state: BlockId, hooks: &Hooks) -> Self {
         let mut c = Self::own(false, &SlotTable::of(hooks));
         (c.id, c.menu, c.state, c.block) = (id, Some(menu), state, reg().block(state).name);
-        if let Menu::Mod(_, key) | Menu::Entity(_, key) = menu {
+        if let Menu::Mod(_, key) | Menu::Entity(_, key) | Menu::Block(_, key) = menu {
             c.ty = MenuTypes::of(hooks).get(key).cloned();
             // 规则现算的（`MenuLogic`）：格子在打开时问它；它说打不开、格子指到物品栏外面的，当作没有这种菜单
             if let Some(t) = &mut c.ty
@@ -303,7 +347,14 @@ impl Container {
             self.bag.clone_from(&e.lv.ender);
         }
         self.slots = self.list();
+        let n = self.inputs();
+        if let Rule::Block(r) = &mut self.rule {
+            r.refresh(&inv.craft[..n], e.lv);
+        }
         self.calc(inv);
+        if let Rule::Block(r) = &self.rule {
+            self.payload = r.extra();
+        }
     }
 
     /// 刚打开、还没对着世界抄过时先照 `Level` 抄一份（机器的规则要等 [`Container::refresh`]）。
@@ -430,13 +481,10 @@ impl Container {
             }
             Some(Menu::Crafter(_)) => rules().craft(&self.bag, 3),
             Some(Menu::Device(_)) => self.device.as_ref().and_then(|d| d.out),
-            Some(Menu::Entity(..)) => {
+            Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();
-                match &mut self.rule.0 {
-                    Some(r) => r.result(&inv.craft[..n]),
-                    // 界面手里的那份没有规则：照抄来的
-                    None => self.result,
-                }
+                // 界面手里的那份没有规则：照抄来的
+                self.rule.result(&inv.craft[..n]).unwrap_or(self.result)
             }
             _ => None,
         };
@@ -568,8 +616,7 @@ impl Container {
     /// 能不能往这一格放：盔甲格放 WarBorn 护甲，胸口还能放鞘翅、背包；结果格、网格、摧毁格不能直接放；方块的格子各有规矩。
     pub fn may_place(&self, r: SlotRef, id: BlockId) -> bool {
         match r {
-            // 客户端没有规则，先当作收，等服务端说
-            SlotRef::Craft(k) => self.rule.0.as_ref().is_none_or(|l| l.may_place(k, &Stack::new(id, 1))),
+            SlotRef::Craft(k) => self.rule.may_place(k, &Stack::new(id, 1)),
             SlotRef::Inv(_) | SlotRef::Offhand => true,
             SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::item_behavior::of(id).is_some_and(|b| b.can_equip(sim::item_behavior::CHEST)) => true,
             SlotRef::Armor(k) => crate::wear::fits_armor(k, id),
@@ -593,6 +640,14 @@ impl Container {
         }
     }
 
+    /// 同 [`Self::may_place`]，手里有东西本身时用：原料格的规则能看编号、附魔（一个）。
+    fn accepts(&self, r: SlotRef, s: &Stack) -> bool {
+        match r {
+            SlotRef::Craft(k) => self.rule.may_place(k, &Stack { count: 1, ..*s }),
+            _ => self.may_place(r, s.id),
+        }
+    }
+
     /// 拖着平分时能不能算上这一格（canItemQuickReplace、canDragTo，还要够分）。`n` = 已经经过几格。
     pub fn drags(&self, inv: &Inventory, r: SlotRef, kind: u8, n: usize) -> bool {
         inv.carried.is_some_and(|c| self.takes(inv, r, &c) && (kind == 2 || c.count as usize > n))
@@ -600,7 +655,7 @@ impl Container {
 
     /// 拖着平分时这一格收不收 `c`。
     fn takes(&self, inv: &Inventory, r: SlotRef, c: &Stack) -> bool {
-        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(c) && s.count <= self.max_for(r, c))
+        self.accepts(r, c) && self.get_raw(inv, r).is_none_or(|s| s.same(c) && s.count <= self.max_for(r, c))
     }
 
     /// 点一下（AbstractContainerMenu.clicked）。`infinite` = 玩家现在是创造模式（`hasInfiniteMaterials`）：能不能凭空复制看它，
@@ -628,7 +683,7 @@ impl Container {
         }
         match (input, at) {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
-            (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, i),
+            (ContainerInput::QuickMove, Some(i)) => self.quick_move(inv, lv, i),
             (ContainerInput::Swap, Some(i)) if button < 9 || button == 40 => self.swap(inv, i, button as usize),
             (ContainerInput::Clone, Some(i)) if infinite && inv.carried.is_none() => {
                 inv.carried = self.get(inv, self.slots[i]).and_then(|s| s.with(s.max()));
@@ -637,6 +692,15 @@ impl Container {
             (ContainerInput::PickupAll, Some(i)) => self.pickup_all(inv, i, button),
             (ContainerInput::QuickCraft, _) => self.quick_craft(inv, lv, at, button, infinite),
             _ => {}
+        }
+        // 从结果格拿走的地图这就建新的（`Item.onCraftedPostProcess`）
+        inv.items.iter_mut().chain([&mut inv.offhand, &mut inv.carried]).for_each(|s| lv.settle_map(s));
+        for x in &mut self.fx {
+            if let Fx::Throw(s) = x {
+                let mut one = Some(*s);
+                lv.settle_map(&mut one);
+                *s = one.unwrap_or(*s);
+            }
         }
     }
 
@@ -746,7 +810,7 @@ impl Container {
         let max = |s: &Stack| self.max_for(r, s);
         match (cur, inv.carried) {
             (None, Some(c)) => {
-                if self.may_place(r, c.id) {
+                if self.accepts(r, &c) {
                     let n = if button == 0 { c.count } else { 1 }.min(max(&c));
                     self.set(inv, r, c.with(n));
                     inv.carried = c.with(c.count - n);
@@ -758,7 +822,7 @@ impl Container {
                 self.set(inv, r, s.with(s.count - n));
             }
             (Some(s), Some(c)) => {
-                if self.may_place(r, c.id) {
+                if self.accepts(r, &c) {
                     if s.same(&c) {
                         let room = max(&s).saturating_sub(s.count);
                         let n = if button == 0 { c.count.min(room) } else { 1u8.min(room) };
@@ -791,9 +855,11 @@ impl Container {
                 inv.craft[1] = inv.craft[1].and_then(|s| s.with(s.count - self.used.min(s.count)));
                 self.fx.push(Fx::Forged(p));
             }
-            Some(Menu::Entity(..)) => {
+            Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();
-                self.rule.0.as_mut()?.take(&mut inv.craft[..n]);
+                if !self.rule.take(&mut inv.craft[..n]) {
+                    return None;
+                }
             }
             _ => {
                 let n = self.grid_size();
@@ -816,10 +882,10 @@ impl Container {
     }
 
     /// quickMoveStack 的目标范围（格子编号，左闭右开，是否倒序）。
-    fn quick_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
-        let all = self.slots.len();
+    fn quick_ranges(&self, i: usize, s: &Stack) -> Vec<(usize, usize, bool)> {
+        let (all, id) = (self.slots.len(), s.id);
         if let Some(t) = &self.ty {
-            return (t.quick_move)(i, &Stack::new(id, 1)).into_iter().map(|m| (m.start.min(all), m.end.min(all), m.reverse)).filter(|m| m.0 < m.1).collect();
+            return (t.quick_move)(i, &Stack { count: 1, ..*s }).into_iter().map(|m| (m.start.min(all), m.end.min(all), m.reverse)).filter(|m| m.0 < m.1).collect();
         }
         if self.menu.is_none() {
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
@@ -871,7 +937,7 @@ impl Container {
             if let Some(d) = self.get_raw(inv, r)
                 && d.same(&s)
                 && d.count < self.max_for(r, &d)
-                && self.may_place(r, s.id)
+                && self.accepts(r, &s)
             {
                 let n = (self.max_for(r, &d) - d.count).min(s.count);
                 self.set(inv, r, d.with(d.count + n));
@@ -881,7 +947,7 @@ impl Container {
         if s.count > 0 {
             for &k in &order {
                 let r = self.slots[k];
-                if self.get_raw(inv, r).is_none() && self.may_place(r, s.id) {
+                if self.get_raw(inv, r).is_none() && self.accepts(r, &s) {
                     let n = s.count.min(self.max_for(r, &s));
                     self.set(inv, r, s.with(n));
                     s.count -= n;
@@ -892,7 +958,7 @@ impl Container {
         s
     }
 
-    fn quick_move(&mut self, inv: &mut Inventory, i: usize) {
+    fn quick_move(&mut self, inv: &mut Inventory, lv: &mut Level, i: usize) {
         let r = self.slots[i];
         if self.locked(r) || self.logic_move(inv, i) {
             return;
@@ -901,8 +967,16 @@ impl Container {
             // 一直做到材料用完或放不下
             let first = self.result;
             while let Some(o) = self.result.filter(|o| first.is_some_and(|f| f.same(o))) {
-                let Some(&(a, b, rev)) = self.quick_ranges(i, o.id).first() else { return };
-                let left = self.move_to(inv, o, a, b, rev);
+                let Some(&(a, b, rev)) = self.quick_ranges(i, &o).first() else { return };
+                let mut one = Some(o);
+                if o.pending_map() {
+                    // 每份各建一张新地图，不会和别的叠：没有空格子就不建
+                    if !(a..b).any(|k| self.get_raw(inv, self.slots[k]).is_none()) {
+                        return;
+                    }
+                    lv.settle_map(&mut one);
+                }
+                let left = self.move_to(inv, one.unwrap_or(o), a, b, rev);
                 if left.count == o.count {
                     return;
                 }
@@ -916,7 +990,7 @@ impl Container {
         for _ in 0..64 {
             let Some(s) = self.get_raw(inv, r) else { return };
             let mut left = s;
-            for (a, b, rev) in self.quick_ranges(i, s.id) {
+            for (a, b, rev) in self.quick_ranges(i, &s) {
                 left = self.move_to(inv, s, a, b, rev);
                 if left.count < s.count {
                     break;
@@ -956,14 +1030,14 @@ impl Container {
                 self.set(inv, r, None);
             }
             (Some(s), None) => {
-                if self.may_place(r, s.id) {
+                if self.accepts(r, &s) {
                     let n = s.count.min(self.max_for(r, &s));
                     self.set(inv, r, s.with(n));
                     self.set(inv, own, s.with(s.count - n));
                 }
             }
             (Some(s), Some(t)) => {
-                if self.may_place(r, s.id) {
+                if self.accepts(r, &s) {
                     let n = s.count.min(self.max_for(r, &s));
                     self.set(inv, r, s.with(n));
                     // 放不完的留在原处，换出来的另找地方放，放不下就丢出去
@@ -1051,7 +1125,7 @@ impl Container {
         if let Some(me) = inv.carried
             && let Some(b) = of(me.id)
         {
-            let room = |s: &Stack| if self.may_place(r, s.id) { self.max_for(r, s) } else { 0 };
+            let room = |s: &Stack| if self.accepts(r, s) { self.max_for(r, s) } else { 0 };
             let mut c = StackClick { me, other: cur, room: &room, sound: None };
             if b.override_stacked_on_other(&mut c) {
                 let StackClick { me, other, sound, .. } = c;
@@ -1240,23 +1314,24 @@ mod tests {
         let stone = Stack::new(world::STONE, 7);
         let mut inv = Inventory::default();
         inv.items[0] = Some(stone);
+        let mut lv = Level::new(1);
         let mut c = open(1, 3);
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], c.bag[1]), (None, Some(stone)));
         // 空格子：什么也不做，也不落到平常的搬法里
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], c.bag[1]), (None, Some(stone)));
 
         inv.items[0] = Some(stone);
         let mut c = open(2, 2);
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], c.bag.clone()), (Some(stone), vec![None; 2]), "方块实体没有第 2 格，东西不能没了");
 
         // 拿着开的那一格动不了
         let mut c = open(4, 3);
         c.held = Some(1);
         inv.items[1] = None;
-        c.quick_move(&mut inv, 3);
+        c.quick_move(&mut inv, &mut lv, 3);
         assert_eq!((inv.items[0], inv.items[1]), (Some(stone), None));
     }
 
