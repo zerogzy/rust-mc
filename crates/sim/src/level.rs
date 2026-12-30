@@ -216,7 +216,7 @@ pub fn kind(id: BlockId) -> Kind {
 pub struct BlockEntity {
     pub items: Vec<Slot>,
     /// 熔炉：剩余燃烧、这份燃料总共、烧了多久、要多久。漏斗：冷却。比较器：输出。营火：四格各烤了多久（总时长在 total）。
-    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
+    /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。架子：东西贴着底边摆是 1（`align_items_to_bottom`）。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
     pub data: [u16; 4],
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
@@ -1092,6 +1092,14 @@ impl Level {
     /// 照 26.3 `Level.levelEvent`；客户端认得哪些看 `fx.rs`。
     pub fn level_event(&mut self, event: u32, pos: IVec3, data: u32) {
         self.events.push(Event::LevelEvent { event, pos, data });
+    }
+
+    /// 正在处理的那个玩家拿走了酿好的 `s`（`CriteriaTriggers.BREWED_POTION`）；不是药水的不算。
+    pub fn brewed_potion(&mut self, s: &crate::item::Stack) {
+        use crate::commands::{Done, Trigger};
+        if crate::alchemy::PotionContents::of(s).is_some() {
+            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(*s), ..Done::default() });
+        }
     }
 
     pub fn sound_at(&mut self, pos: DVec3, name: impl Into<String>, volume: f32, pitch: f32) {

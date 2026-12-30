@@ -13,6 +13,7 @@ pub mod attach;
 pub mod attribute;
 pub mod behavior;
 pub mod block_entity;
+pub mod block_menu;
 pub mod blocking;
 pub mod border;
 pub mod cloud;

@@ -16,3 +16,6 @@ profile.workspace = true
 jobs.workspace = true
 # 场景测试 tests/scenario/vanilla_spawn.rs 用它的平地替身（earth-mod design.md D10）
 real_earth = { path = "../../mods/real_earth" }
+# 场景测试 tests/scenario/container_rules.rs：测试菜单和真的药水，在子进程里装
+modtest = { path = "../modtest" }
+vanilla_extra = { path = "../../mods/vanilla_extra" }

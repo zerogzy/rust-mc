@@ -369,3 +369,78 @@ fn 重复注册界面() {
         }
     });
 }
+
+// ---------------- 自带菜单的五格方块（openspec 变更 vanilla-extra-brewing，specs/container-rules/spec.md） ----------------
+
+/// 在装了 `modtest::testmenu::FIVE` 的子进程里跑。
+fn with_five(test: &str, body: impl FnOnce()) {
+    crate::testkit::with_mods(test, &[&modtest::testmenu::FIVE], body);
+}
+
+/// 在 [`P0`] 放一个 `five`，里面先放好 `items`。只能在 [`with_five`] 里调。
+fn five(items: &[(usize, Stack)]) -> Game {
+    let mut g = Game::with_hooks(shared(), 1);
+    let mut e = Edits::new(&g.world, &mut g.lv);
+    e.set(P0, reg().default_of("rmc_test_five:five").expect("登记过"));
+    for &(i, s) in items {
+        e.entity(P0).items[i] = Some(s);
+    }
+    e.flush();
+    let changed = e.finish();
+    drop(e);
+    for (q, b) in changed {
+        g.world.set(IVec3::from(q), b);
+    }
+    g
+}
+
+// container-rules / 自带菜单的方块实体 / 五格的方块实体（存档再读）
+#[test]
+fn own_menu_block_entity_survives_saving() {
+    use server::world::save::{LevelData, install_codecs};
+    use std::{collections::HashMap, sync::Arc};
+    with_five(concat!(module_path!(), "::own_menu_block_entity_survives_saving"), || {
+        install_codecs(&shared());
+        let st = |name: &str, n: u8| Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"));
+        let g = five(&[(0, st("stone", 7)), (3, st("dirt", 64)), (4, st("coal", 1))]);
+        let before = g.lv.entities[&P0].items.clone();
+        assert_eq!(before, [Some(st("stone", 7)), None, None, Some(st("dirt", 64)), Some(st("coal", 1))], "前提：正好五格");
+
+        let data: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap()).unwrap();
+        let mut back = Game::with_hooks(shared(), 1);
+        let column = HashMap::from([((P0.x & 15) as u32 | ((P0.z & 15) as u32) << 4 | (P0.y as u32) << 8, g.world.block(P0))]);
+        data.restore(&mut back.lv, &HashMap::from([((P0.x >> 4, P0.z >> 4), Arc::new(column))]));
+        assert_eq!(back.lv.entities.get(&P0).expect("读回来应有方块实体").items, before);
+    });
+}
+
+// container-rules / 空格子的图标 / 放了东西就没有图标
+#[test]
+fn jar_empty_slot_icon_goes_away() {
+    use crate::gui::canvas::Canvas;
+    with_five(concat!(module_path!(), "::jar_empty_slot_icon_goes_away"), || {
+        let jar = crate::paths::jar().expect("要本机的原版 jar，图标在里面");
+        let mut gui = Gui::new(Some(assets::Jar::open(&jar).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"))), None, "en_us");
+        gui.size = GUI;
+        let icon = gui.sprite(modtest::testmenu::FIVE_ICON.trim_start_matches("minecraft:")).expect("前提：原版有这个精灵");
+        let icon = [icon.x, icon.y, icon.x + icon.w, icon.y + icon.h].map(|v| v as f32);
+        let dirt = Stack::named("dirt", 1).expect("有泥土");
+        // 界面里画了几次图标，都画在哪；第 4 格下面是什么
+        let mut look = |items: &[(usize, Stack)]| {
+            let g = five(items);
+            let menu = Menu::Mod(P0, key_of("rmc_test_five:five"));
+            let mut sc = Screen::try_block(menu, g.world.block(P0), &g.lv, GUI, &BOOKS).expect("应打得开");
+            let mut cv = Canvas::new(1.0, gui.atlas.white);
+            sc.draw(&mut gui, &mut cv, &::game::Game::new(DVec3::ZERO, sim::player::GameMode::Survival), &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            // 一个四边形六个顶点，第一个是左上角，第三个是右下角
+            let quads = cv.verts.chunks(6).filter(|q| [q[0].uv, q[2].uv].concat() == icon);
+            let at: Vec<[f32; 2]> = quads.map(|q| q[0].pos).collect();
+            let (x, y) = center(80, 20);
+            (at, sc.under(&Inventory::default(), x, y))
+        };
+        // 第 4 格在 (80, 20)
+        assert_eq!(look(&[]), (vec![[ORIGIN.0 + 80.0, ORIGIN.1 + 20.0]], None), "空着时只有这一格画图标");
+        assert_eq!(look(&[(4, dirt)]), (vec![], Some(dirt)), "放了东西就不画了");
+        assert_eq!(look(&[(1, dirt)]).0.len(), 1, "别的格子有东西不影响");
+    });
+}

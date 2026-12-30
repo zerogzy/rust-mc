@@ -36,7 +36,7 @@ fn player(left_handed: bool) -> Player {
 fn holding(p: &Player, main: Option<Stack>, off: Option<Stack>) -> Hands {
     let mut h = Hands::default();
     for _ in 0..20 {
-        h.tick(p, main);
+        h.tick(p, 0, main);
         h.tick_off(off);
     }
     h
@@ -117,6 +117,91 @@ fn each_hand_moves_on_its_own() {
         h.scoping = true;
         assert!(first(&h, &p).is_empty());
     });
+}
+
+/// 拿稳了 `was` 以后换成 `now`（在快捷栏第 `slot` 格，原来在第 0 格），一刻以后主手多高、三刻里最低多高。
+fn dip(was: Stack, slot: usize, now: Stack) -> [f32; 2] {
+    let p = player(false);
+    let mut h = holding(&p, Some(was), None);
+    assert_eq!(h.height, 1.0, "前提：拿稳了");
+    let each = [0; 3].map(|_| {
+        h.tick(&p, slot, Some(now));
+        h.height
+    });
+    [each[0], each.into_iter().fold(1.0, f32::min)]
+}
+
+/// `FirstPersonHandsAndItems.shouldInstantlyReplaceVisibleItem`：同一种东西，内容或个数不一样也要落手；只差耐久、自己用掉几个不落。
+#[test]
+fn same_item_with_other_contents_dips() {
+    let pick = Stack::named("iron_pickaxe", 1).expect("有铁镐");
+    let named = Stack { title: sim::item::title_id("老伙计"), ..pick };
+    for slot in [0, 1] {
+        assert!(dip(pick, slot, named)[0] < 0.7, "第 {slot} 格：起了名的");
+        assert_eq!(dip(pick, slot, Stack { damage: 7, ..pick }), [1.0; 2], "第 {slot} 格：只差耐久");
+        assert_eq!(dip(pick, slot, pick), [1.0; 2], "第 {slot} 格：一样的");
+    }
+    let some = |n| Stack::named("stone", n).expect("有石头");
+    assert_eq!(dip(some(9), 0, some(8)), [1.0; 2], "用掉一个");
+    assert!(dip(some(9), 0, some(10))[0] < 0.7, "捡到一个");
+    // 换了格的，下一刻也还算换
+    assert!(dip(some(9), 1, some(8))[1] < 0.3, "换到只有 8 个的那格");
+}
+
+/// 副手一样；没有换格这回事。
+#[test]
+fn offhand_dips_for_other_contents_too() {
+    in_child(concat!(module_path!(), "::offhand_dips_for_other_contents_too"), || {
+        install_item_visuals();
+        let p = player(false);
+        let rest = both(&first(&holding(&p, stone(), stone()), &p))[1];
+        let after = |now: Stack| {
+            let mut h = holding(&p, stone(), stone());
+            h.tick_off(Some(now));
+            both(&first(&h, &p))[1].distance(rest)
+        };
+        let s = stone().unwrap();
+        assert!(after(Stack { title: sim::item::title_id("老伙计"), ..s }) > 0.05);
+        assert!(after(s) < 1e-5);
+    });
+}
+
+/// 背包（`BackpackItem.shouldCauseReequipAnimation`）：内容变了不落手，换格的那一刻落，下一刻直接换上。
+#[test]
+fn backpack_only_dips_when_the_slot_changes() {
+    crate::testkit::with_mods(concat!(module_path!(), "::backpack_only_dips_when_the_slot_changes"), &[&sophisticatedbackpacks::MOD], || {
+        let a = Stack::named("sophisticatedbackpacks:backpack", 1).expect("有背包");
+        let b = Stack { tag: a.tag + 1, ..a };
+        assert_eq!(dip(a, 0, b), [1.0; 2], "同一格里内容变了");
+        let [first, low] = dip(a, 1, b);
+        assert!(first < 0.7, "换了格：{first}");
+        assert_eq!(low, first, "只落一刻");
+        // 两个一模一样的也落
+        assert_eq!(dip(a, 1, a), [first; 2]);
+    });
+}
+
+/// 转、翻投影仪是改手上那一件（`ProjectorItem` 的 `settings.applyTo`），不落手；换到另一格的另一件要落。
+#[test]
+fn turning_the_projector_does_not_dip() {
+    let a = Stack::named("projector", 1).expect("有投影仪");
+    let b = Stack { tag: a.tag + 1, ..a };
+    assert_eq!(dip(a, 0, b), [1.0; 2]);
+    assert!(dip(a, 1, b)[0] < 0.7);
+}
+
+/// 换成另一张地图：手落到底以前画的还是原来那张。
+#[test]
+fn old_map_stays_until_the_hand_is_down() {
+    let p = player(false);
+    let map = |tag| Stack { tag, ..Stack::named("filled_map", 1).expect("有地图") };
+    let mut h = holding(&p, Some(map(1)), Some(map(1)));
+    let seen = [0; 3].map(|_| {
+        h.tick(&p, 0, Some(map(2)));
+        h.tick_off(Some(map(2)));
+        [false, true].map(|off| h.drawn(off).map(|s| s.tag))
+    });
+    assert_eq!(seen, [[Some(1); 2], [Some(1); 2], [Some(2); 2]]);
 }
 
 #[test]

@@ -119,6 +119,13 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         false
     }
 
+    /// 照 NeoForge `IItemExtension.shouldCauseReequipAnimation`：手上画着 `old`、拿着 `new`，手要不要落下去再升起来。
+    /// 每刻都问 `old` 的，一样的也问；只差耐久的到这里已经一样了。`slot_changed` = 这一刻换了快捷栏的格子。
+    fn should_cause_reequip_animation(&self, old: &Stack, new: &Stack, slot_changed: bool) -> bool {
+        let _ = slot_changed;
+        old != new
+    }
+
     /// 照 26.3 `BlockItem.updatePlacementContext`：方块物品改放到哪。`hit` 是点到的地方，`at` 是本来要放的格子和朝向；
     /// 返回 None 就不放，换了格子的，那一格要能换掉才放得下。
     fn update_placement_context(&self, v: &crate::behavior::BlockView, hit: &Hit, sneaking: bool, at: (IVec3, usize)) -> Option<(IVec3, usize)> {

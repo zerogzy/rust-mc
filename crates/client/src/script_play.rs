@@ -51,8 +51,9 @@ enum Step {
     Point(f32, f32),
     Click(f32, f32),
     Wheel(f32, f32, f32),
-    /// 在游戏里打开菜单的一页、关掉菜单。
+    /// 在游戏里打开菜单的一页。
     Page(String),
+    /// 关掉开着的容器界面（同按 Esc），没有就关掉菜单。`key` 不经过界面，开着容器时用它按物品栏键会直接换成物品栏。
     Close,
     /// 改几项设置，写法同 `options`，马上生效。
     Options(serde_json::Map<String, serde_json::Value>),
@@ -199,6 +200,7 @@ impl App {
                     m.open(page, g, &self.options);
                 }
             }
+            Some(Step::Close) if self.gui.as_ref().is_some_and(|g| g.screen.is_some()) => self.close_screen(),
             Some(Step::Close) => self.menu = None,
             Some(Step::HideGui(hide)) => self.hide_gui = hide,
             Some(Step::Options(map)) => {

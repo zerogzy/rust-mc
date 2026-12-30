@@ -786,7 +786,7 @@ impl ServerHooks for State {
                 online: self.online.len() as i32,
                 sample: sample.collect(),
             }),
-            version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+            version: StatusVersion::current(),
             favicon: self.favicon.clone(),
             enforces_secure_chat: false,
         })

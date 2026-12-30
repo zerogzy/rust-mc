@@ -37,10 +37,6 @@ fn rotation(t: &Tag) -> Option<(f32, f32)> {
     (v.0.is_finite() && v.1.is_finite()).then_some(v)
 }
 
-fn bool_of(t: &Tag) -> Option<bool> {
-    t.as_f64().map(|v| v != 0.0)
-}
-
 fn byte(v: bool) -> Tag {
     Tag::Byte(v as i8)
 }
@@ -61,7 +57,7 @@ fn field_tag(v: &Value) -> Option<Tag> {
 
 fn field_value(like: &Value, t: &Tag) -> Option<Value> {
     match like {
-        Value::Bool(_) => bool_of(t).map(Value::Bool),
+        Value::Bool(_) => Tag::as_bool(t).map(Value::Bool),
         Value::Number(n) if n.is_f64() => t.as_f64().map(Value::from),
         Value::Number(_) => t.as_f64().map(|v| Value::from(v as i64)),
         Value::String(_) => t.as_str().map(Value::from),
@@ -334,7 +330,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
     let pos = tag.get("Pos").and_then(vec3).map(|p| p.clamp(DVec3::new(-3.0000512e7, -2.0e7, -3.0000512e7), DVec3::new(3.0000512e7, 2.0e7, 3.0000512e7)));
     let vel = tag.get("Motion").and_then(vec3).map(|v| DVec3::select(v.abs().cmpgt(DVec3::splat(10.0)), DVec3::ZERO, v));
     let rot = tag.get("Rotation").and_then(rotation);
-    let ground = tag.get("OnGround").and_then(bool_of);
+    let ground = tag.get("OnGround").and_then(Tag::as_bool);
     let mut rest: Compound = tag.iter().filter(|(k, _)| !BASE.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     match id {
         EntityId::Player(_) => {}
@@ -342,10 +338,10 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
             let mut take = |k: &str| rest.remove(k);
             let num = |t: Option<Tag>| t.and_then(|t| t.as_f64());
             let (health, hurt, death) = (num(take("Health")), num(take("HurtTime")), num(take("DeathTime")));
-            let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(bool_of));
-            let (sit, sheared, color) = (take("Sitting").as_ref().and_then(bool_of), take("Sheared").as_ref().and_then(bool_of), num(take("Color")));
-            let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(bool_of));
-            let no_ai = take("NoAI").as_ref().and_then(bool_of).unwrap_or(false);
+            let (age, love, keep) = (num(take("Age")), num(take("InLove")), take("PersistenceRequired").as_ref().and_then(Tag::as_bool));
+            let (sit, sheared, color) = (take("Sitting").as_ref().and_then(Tag::as_bool), take("Sheared").as_ref().and_then(Tag::as_bool), num(take("Color")));
+            let (fire, left) = (num(take("Fire")), take("LeftHanded").as_ref().and_then(Tag::as_bool));
+            let no_ai = take("NoAI").as_ref().and_then(Tag::as_bool).unwrap_or(false);
             let equipment = take("equipment");
             let worn = |s: EquipmentSlot| super::item_nbt::read(equipment.as_ref()?.as_compound()?.get(s.name())?.as_compound()?);
             let gear = EquipmentSlot::ALL.map(worn);
@@ -355,7 +351,7 @@ pub(crate) fn load(cmds: &mut Commands, host: &mut dyn Host, id: EntityId, tag: 
                 Some(Tag::IntArray(u)) => <[i32; 4]>::try_from(u).ok(),
                 _ => None,
             };
-            let baby = take("IsBaby").as_ref().and_then(bool_of).unwrap_or(false);
+            let baby = take("IsBaby").as_ref().and_then(Tag::as_bool).unwrap_or(false);
             let fall = tag.get("fall_distance").and_then(Tag::as_f64);
             host.with_mobs(&mut |mobs, _| {
                 let Some(i) = mobs.find(n) else { return };
