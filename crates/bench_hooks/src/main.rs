@@ -347,7 +347,9 @@ fn villagers() {
             for k in 0..count as i32 {
                 let p = IVec3::new((k % side - side / 2) * 4, 64, (k / side - side / 2) * 4);
                 put.extend([(p + IVec3::X, half("foot")), (p + IVec3::new(1, 0, 1), half("head")), (p - IVec3::X, named("composter"))]);
-                g.mobs.spawn(kind, p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, false);
+                let id = g.mobs.spawn(kind, p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, false);
+                // 逛远了也不消失：几只就一直是几只
+                g.mobs.get_mut(id).expect("刚放的").set(sim::mob::flag::KEEP, true);
             }
             put.push((IVec3::new(2, 64, 2), named("bell")));
             let mut e = Edits::new(&g.world, &mut g.lv);
