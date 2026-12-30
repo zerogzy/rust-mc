@@ -591,9 +591,9 @@ mod tests {
         assert_eq!(picked(&v, v.baked_look(id)), [7], "没藏时就是它自己的");
 
         v.hide([id].into_iter());
-        let mut in_chunk = Vec::new();
+        let mut in_chunk: Vec<u32> = Vec::new();
         v.pick_models(id, 0, 0, 0, |m| in_chunk.push(m));
-        assert_eq!(in_chunk, []);
+        assert!(in_chunk.is_empty(), "{in_chunk:?}");
         assert_eq!(picked(&v, v.baked_look(id)), [7]);
     }
 }
