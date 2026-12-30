@@ -381,7 +381,9 @@ fn wire_connects(id: BlockId, d: Option<usize>) -> bool {
         "SculkSensorBlock",
         "LightningRodBlock",
     ];
-    d.is_some() && SOURCES.iter().any(|c| b.is(c))
+    // 模组方块照自己的 `isSignalSource`（`BlockBehaviour.shouldRedstoneWireConnectTo`）
+    let modded = || crate::behavior::any() && crate::behavior::of_state(id).is_some() && reg().state(id).flag(flag::SIGNAL_SOURCE);
+    d.is_some() && (SOURCES.iter().any(|c| b.is(c)) || modded())
 }
 
 /// 会长长的藤、海带：(头, 身子, 生长方向)。
