@@ -321,6 +321,53 @@ fn empty_map_copies() {
     assert_eq!(t.g.lv.maps.len(), 1, "复制的还是那一张图");
 }
 
+// vanilla-extra-maps / 探险地图的物品 / 制图台（openspec 变更 vanilla-extra-maps）
+//
+// 26.3 `CartographyTableMenu`：地图格收带 `map_id` 的；加纸要物品在标签 `extendable_maps` 里（官方 jar 里只有已填地图）；
+// 锁住、复制对哪种地图都行，结果是同一种物品，组件照搬
+#[test]
+fn explorer_maps_copy_and_lock_but_do_not_zoom() {
+    let mut t = Table::new();
+    let id = t.draw(2);
+    t.g.lv.maps[id as usize - 1].unlimited = true;
+    let mut one = Stack { tag: id, ..stack("plains_village_map", 1) };
+    let mark = sim::commands::snbt::parse(r#"{"+":{type:"minecraft:village_plains",x:20d,z:-10d,rotation:180f}}"#).expect("写法是对的");
+    sim::components::apply(&mut one, &[("minecraft:map_decorations".to_string(), Some(mark))].into());
+
+    t.load(one, stack("paper", 1));
+    assert_eq!(t.slot(RESULT), None, "加纸没有结果");
+    t.click(RESULT, 0, Pickup);
+    assert_eq!((t.g.inv.carried, t.slot(MAP), t.g.lv.maps.len()), (None, Some(one), 1), "什么也拿不到，原料还在");
+    t.g.inv.craft = Default::default();
+    t.load(map(id, 1), stack("paper", 1));
+    assert!(t.slot(RESULT).is_some(), "对照：同一张图的已填地图能放大");
+
+    t.g.inv.craft = Default::default();
+    t.load(one, stack("map", 1));
+    t.click(RESULT, 0, Pickup);
+    assert_eq!(t.g.inv.carried.take(), Some(Stack { count: 2, ..one }), "加空地图：两张同编号的，标记也在");
+    assert_eq!(t.g.lv.maps.len(), 1, "复制的还是那一张图");
+
+    t.load(one, stack("glass_pane", 1));
+    t.click(RESULT, 0, Pickup);
+    assert_eq!(t.g.inv.carried.take(), Some(Stack { tag: id + 1, ..one }), "加玻璃板：同一种物品，新编号");
+    let (was, new) = (t.drawn(id), t.drawn(id + 1));
+    assert!(new.locked && !was.locked, "新的锁住，原来的没有");
+    assert!(new.pixels == was.pixels, "画面一样");
+    assert_eq!((new.center, new.scale, new.unlimited), (was.center, 2, true), "中心、比例、不限距离都一样");
+}
+
+// vanilla-extra-maps / 探险地图的物品 / 制图台：按住 Shift 点背包里的，也进地图格
+#[test]
+fn explorer_maps_shift_into_the_map_slot() {
+    let mut t = Table::new();
+    let one = Stack { tag: t.draw(0), ..stack("plains_village_map", 1) };
+    t.g.inv.items[9] = Some(one);
+    assert_eq!(t.slot(BACKPACK), Some(one), "前提：在背包第一格");
+    t.click(BACKPACK, 0, QuickMove);
+    assert_eq!((t.slot(MAP), t.slot(BACKPACK)), (Some(one), None));
+}
+
 // vanilla-extra-cartography / 制图台做什么 / 放着不拿
 #[test]
 fn looking_at_the_result_makes_no_map() {

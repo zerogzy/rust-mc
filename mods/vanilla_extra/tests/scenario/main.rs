@@ -16,6 +16,8 @@ mod effect_behaviour;
 mod enchantments;
 mod enchantments_jar;
 mod enderman;
+mod exploration_maps;
+mod exploration_maps_jar;
 mod jar_villages;
 mod magma_cube;
 mod nether_wart;

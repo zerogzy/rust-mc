@@ -5,20 +5,25 @@ use crate::camera::Controller;
 use crate::gui::Gui;
 use crate::gui::canvas::Canvas;
 use crate::gui::screen::{Screen, stack_lines};
-use crate::testkit::{Flat, with_mods};
-use crate::things::mark_sprite;
+use crate::blockitem::Verts;
+use crate::interact::EditWorld;
+use crate::testkit::{Flat, in_child, with_mods};
+use crate::things::{Maps, Scene, mark_sprite};
 use glam::{DVec3, IVec3};
 use modtest::testai;
 use modtest::testbench::{MAP_BENCH, take_seen_maps};
 use protocol::game::hud::{ClientboundMapItemData, MapDecoration, MapPatch};
 use server::world::save::{self, LevelData, testkit};
+use sim::Blocks;
 use sim::item::Stack;
 use sim::level::Level;
 use sim::map::{Map, SIZE};
 use sim::menu::MenuTypes;
 use sim::player::GameMode;
+use sim::things::Frame;
 use sim::uses::Menu;
 use std::collections::HashMap;
+use world::{AIR, BlockId, STONE};
 
 struct Stage {
     c: Controller,
@@ -212,4 +217,308 @@ fn 展示框里只画展示框的标记() {
     let all = [0, 1, 6];
     assert!(all.iter().all(|&t| mark_sprite(t, false).is_some()), "手里的都画");
     assert_eq!(all.map(|t| mark_sprite(t, true).is_some()), [false, true, false]);
+}
+
+// ---------------- 探险地图（openspec 变更 vanilla-extra-maps，specs/map-sync、specs/vanilla-extra-maps） ----------------
+
+// map-sync / 物品带来的标记 / 展示框里（客户端这一半：框里画着目标的标记，不画玩家的）
+#[test]
+fn 每种标记的贴图和进不进展示框() {
+    // 照 26.3 `MapDecorationTypes` 登记的次序：贴图的名字、`showOnItemFrame`
+    let kinds = [
+        ("player", false),
+        ("frame", true),
+        ("red_marker", false),
+        ("blue_marker", false),
+        ("target_x", true),
+        ("target_point", true),
+        ("player_off_map", false),
+        ("player_off_limits", false),
+        ("woodland_mansion", true),
+        ("ocean_monument", true),
+        ("white_banner", true),
+        ("orange_banner", true),
+        ("magenta_banner", true),
+        ("light_blue_banner", true),
+        ("yellow_banner", true),
+        ("lime_banner", true),
+        ("pink_banner", true),
+        ("gray_banner", true),
+        ("light_gray_banner", true),
+        ("cyan_banner", true),
+        ("purple_banner", true),
+        ("blue_banner", true),
+        ("brown_banner", true),
+        ("green_banner", true),
+        ("red_banner", true),
+        ("black_banner", true),
+        ("red_x", true),
+        ("desert_village", true),
+        ("plains_village", true),
+        ("savanna_village", true),
+        ("snowy_village", true),
+        ("taiga_village", true),
+        ("jungle_temple", true),
+        ("swamp_hut", true),
+        ("trial_chambers", true),
+        ("abandoned_camp", true),
+        ("ancient_city", true),
+        ("desert_pyramid", true),
+        ("mineshaft", true),
+        ("warm_ocean_ruins", true),
+    ];
+    for (ty, (name, framed)) in (0..).zip(kinds) {
+        let name = format!("map/decorations/{name}");
+        assert_eq!(mark_sprite(ty, false), Some(name.as_str()), "手里的 {ty}");
+        assert_eq!(mark_sprite(ty, true), framed.then_some(name.as_str()), "展示框里的 {ty}");
+    }
+    assert_eq!(mark_sprite(40, false), None, "没有第 40 种");
+}
+
+// map-sync / 物品带来的标记 / 存盘再开；需求里的"没有这一项的旧存档 SHALL 当没有"
+#[test]
+fn 不限距离和物品上的标记随存档() {
+    let mut lv = Level::new(1);
+    for unlimited in [true, false] {
+        let mut m = Map::new(0.5, 0.5, 2);
+        m.unlimited = unlimited;
+        lv.add_map(m);
+    }
+    // 物品挂在展示框里，跟着世界存
+    let mut item = Stack::named("filled_map", 1).map(|m| Stack { tag: 1, ..m }).expect("物品表里有地图");
+    let mark = sim::commands::snbt::parse(r#"{"+":{type:"minecraft:village_plains",x:5000d,z:-10d,rotation:180f}}"#).expect("写法是对的");
+    sim::components::apply(&mut item, &[("minecraft:map_decorations".to_string(), Some(mark.clone()))].into());
+    lv.frames.push(Frame { pos: IVec3::new(3, 65, 5), dir: 1, glow: false, item: Some(item), rot: 0 });
+
+    let root = Root(testkit::temp_root("unlimited-maps"));
+    testkit::write(&root.0, "w", &HashMap::new(), testkit::world(&Default::default(), LevelData::capture(&lv, None))).expect("存得成");
+    let open = || {
+        let l = save::open(&root.0, "w").expect("打得开");
+        let mut back = Level::new(1);
+        l.world.as_ref().expect("应有 world.json").level.restore(&mut back, &l.edits);
+        back
+    };
+    let unlimited = |lv: &Level| lv.maps.iter().map(|m| m.unlimited).collect::<Vec<_>>();
+    let back = open();
+    assert_eq!(unlimited(&back), [true, false], "和存之前一样");
+    let framed = back.frames[0].item.expect("框里还有图");
+    assert_eq!(framed.tag, 1);
+    let got = sim::components::get(&framed, "minecraft:map_decorations").expect("标记还在");
+    assert!(sim::components::equal(&got, &mark), "{got}");
+
+    // 改成旧存档的样子：地图没有这一项。它是哪一项：两张图只差这个，假的不写。备份也删掉，免得读到它
+    let p = root.0.join("w").join("world.json");
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).expect("应有 world.json")).expect("应是 JSON");
+    let maps = v["level"]["maps"].as_array_mut().expect("应存着地图");
+    let without = maps[1].as_object().expect("地图是一个对象").clone();
+    let first = maps[0].as_object_mut().expect("地图是一个对象");
+    let before = first.len();
+    first.retain(|k, _| without.contains_key(k));
+    assert_eq!(first.len() + 1, before, "前提：不限距离的那张只多一项");
+    std::fs::write(&p, v.to_string()).expect("写得成");
+    let _ = std::fs::remove_file(root.0.join("w").join("world.json.bak"));
+    assert_eq!(unlimited(&open()), [false, false], "旧存档里的都不是");
+}
+
+/// 26.3 `Items` 里 `filled_map` 以外的 16 种 `MapItem`。
+const EXPLORER_MAPS: [&str; 16] = [
+    "abandoned_camp_map",
+    "buried_ancient_city_map",
+    "buried_mineshaft_map",
+    "buried_treasure_map",
+    "buried_trial_chambers_map",
+    "desert_pyramid_map",
+    "desert_village_map",
+    "jungle_pyramid_map",
+    "ocean_monument_map",
+    "plains_village_map",
+    "savanna_village_map",
+    "snowy_village_map",
+    "swamp_hut_map",
+    "taiga_village_map",
+    "warm_ocean_ruins_map",
+    "woodland_mansion_map",
+];
+
+// vanilla-extra-maps / 探险地图的物品 / 没装模组
+#[test]
+fn 没装模组就没有探险地图() {
+    let have = || EXPLORER_MAPS.iter().filter(|n| Stack::named(n, 1).is_some()).count();
+    in_child(concat!(module_path!(), "::没装模组就没有探险地图"), || {
+        assert!(Stack::named("filled_map", 1).is_some(), "前提：引擎自己有已填地图");
+        assert_eq!(have(), 0);
+    });
+}
+
+// vanilla-extra-maps / 探险地图的物品 / 没装模组：对照，装了的 16 种都有
+#[test]
+fn 装了模组有十六种探险地图() {
+    with_mods(concat!(module_path!(), "::装了模组有十六种探险地图"), &[&vanilla_extra::MOD], || {
+        for n in EXPLORER_MAPS {
+            assert!(Stack::named(n, 1).is_some(), "应有 {n}");
+        }
+    });
+}
+
+/// y < 64 是石头。画地图从 [`EditWorld::roof`] 往下看，不给的话从世界顶上一格一格找，很慢。
+struct Ground;
+
+impl Blocks for Ground {
+    fn block(&self, _: i32, y: i32, _: i32) -> BlockId {
+        if y < 64 { STONE } else { AIR }
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Ground {
+    fn apply(&mut self, _: &[([i32; 3], BlockId)]) -> bool {
+        false
+    }
+    fn roof(&self, _: i32, _: i32) -> i32 {
+        64
+    }
+}
+
+/// 编号 `tag` 的 `name`。
+fn numbered(name: &str, tag: u32) -> Stack {
+    Stack::named(name, 1).map(|m| Stack { tag, ..m }).unwrap_or_else(|| panic!("没有物品 {name}"))
+}
+
+const EXPLORER: &str = "plains_village_map";
+
+// vanilla-extra-maps / 探险地图的物品 / 拿在手里
+#[test]
+fn 拿着探险地图画地形() {
+    with_mods(concat!(module_path!(), "::拿着探险地图画地形"), &[&vanilla_extra::MOD], || {
+        let mut s = Stage::new();
+        let tag = s.c.game.lv.add_map(Map::new(0.5, 0.5, 0));
+        assert!(s.c.game.lv.map(tag).unwrap().pixels.iter().all(|p| *p == 0), "前提：还是空的");
+        (s.c.game.inv.items[0], s.c.game.inv.selected) = (Some(numbered(EXPLORER, tag)), 0);
+        for _ in 0..20 {
+            s.c.frame(0.05, &mut Ground, &mut s.fx);
+        }
+        let here = s.c.replica.maps.get(tag).expect("客户端收到了这张图");
+        // 图的中心是 (0, 0)，人在像素 (64, 64)；石头是 `MapColor` 11
+        let blank = (0..SIZE * SIZE).filter(|&i| {
+            let (x, z) = ((i % SIZE) as i32 - 64, (i / SIZE) as i32 - 64);
+            x * x + z * z <= 40 * 40 && here.pixels[i] >> 2 != 11
+        });
+        assert_eq!(blank.count(), 0, "人周围 40 格都画上了");
+        assert_eq!(here.marks.iter().map(|m| (m.ty, m.x, m.y)).collect::<Vec<_>>(), [(0, 1, 1)], "玩家的标记");
+    });
+}
+
+/// 第 1 号图整张送给客户端，画面全是 `9`。
+fn received(s: &mut Stage) {
+    let whole = MapPatch { start_x: 0, start_y: 0, width: 128, height: 128, map_colors: vec![9; SIZE * SIZE].into() };
+    s.got(ClientboundMapItemData { map_id: 1, scale: 0, locked: false, decorations: Some(Vec::new()), color_patch: Some(whole) });
+}
+
+/// 画着的图面：贴图是界面图集、不打明暗的那些顶点（`Maps::draw`）。`hand` 1 是手里的，0 是框里的。
+fn picture(v: &Verts, hand: u32) -> Vec<[f32; 3]> {
+    v.solid.iter().filter(|v| v.info == [3, 0, 2, hand]).map(|v| v.pos).collect()
+}
+
+// vanilla-extra-maps / 探险地图的物品 / 拿在手里：需求里的"拿在手里展开"：第一人称两只手、主手空着的副手，都画图面
+#[test]
+fn 第一人称手里展开探险地图() {
+    with_mods(concat!(module_path!(), "::第一人称手里展开探险地图"), &[&vanilla_extra::MOD], || {
+        let draw = |name: &str, off: bool| {
+            let mut s = Stage::new();
+            let item = Some(numbered(name, 1));
+            let inv = &mut s.c.game.inv;
+            inv.selected = 0;
+            if off { inv.offhand = item } else { inv.items[0] = item }
+            for _ in 0..20 {
+                s.c.frame(0.05, &mut Ground, &mut s.fx);
+            }
+            received(&mut s);
+            let (mut gui, mut maps, mut v) = (Gui::new(None, None, "zh_cn"), Maps::default(), Verts::default());
+            s.c.entity_vertices(s.c.game.player.pos, &mut v, |_, _, _| (15, 0), Some(&mut gui), &mut maps);
+            picture(&v, 1)
+        };
+        for off in [false, true] {
+            let want = draw("filled_map", off);
+            assert_eq!(want.len(), 6, "前提：已填地图画一张图面，副手 {off}");
+            assert_eq!(draw(EXPLORER, off), want, "画在同样的地方，副手 {off}");
+            assert_eq!(draw("stone", off), Vec::<[f32; 3]>::new(), "对照：别的东西没有图面，副手 {off}");
+        }
+    });
+}
+
+// vanilla-extra-maps / 探险地图的物品 / 展示框
+#[test]
+fn 展示框里的探险地图占满一格() {
+    with_mods(concat!(module_path!(), "::展示框里的探险地图占满一格"), &[&vanilla_extra::MOD], || {
+        let mut s = Stage::new();
+        received(&mut s);
+        let (pos, dir) = (IVec3::new(3, 65, 5), 1);
+        let cam = pos.as_dvec3() + 0.5 + sim::place::vec(dir).as_dvec3() * 3.0;
+        let mut draw = |item: Stack| {
+            s.c.game.lv.frames = vec![Frame { pos, dir, glow: false, item: Some(item), rot: 0 }];
+            let c = &s.c;
+            let p = &c.game.player;
+            let forward = -sim::place::vec(dir).as_vec3();
+            let scene = Scene { cam, forward, pt: 1.0, lv: &c.game.lv, entities: &c.replica.entities, maps: &c.replica.maps, player: p, first_person: true, home: DVec3::ZERO };
+            let (mut gui, mut maps, mut v) = (Gui::new(None, None, "zh_cn"), Maps::default(), Verts::default());
+            scene.emit(&mut v, &mut gui, &mut maps, |_, _, _| (15, 0));
+            picture(&v, 0)
+        };
+        assert_eq!(draw(numbered("stone", 0)), Vec::<[f32; 3]>::new(), "对照：别的东西没有图面");
+        let v = draw(numbered(EXPLORER, 1));
+        assert_eq!(v.len(), 6, "一张图面");
+        let (lo, normal) = ((pos.as_dvec3() - cam).as_vec3().to_array(), sim::place::vec(dir).to_array());
+        for k in (0..3).filter(|&k| normal[k] == 0) {
+            let (min, max) = v.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p[k]), b.max(p[k])));
+            assert!((min - lo[k]).abs() < 1e-4 && (max - lo[k] - 1.0).abs() < 1e-4, "第 {k} 个方向应从 {} 到 {}，实际 {min} 到 {max}", lo[k], lo[k] + 1.0);
+        }
+    });
+}
+
+// vanilla-extra-maps / 探险地图的物品：需求里的"提示框写编号"
+#[test]
+fn 探险地图的提示框() {
+    with_mods(concat!(module_path!(), "::探险地图的提示框"), &[&vanilla_extra::MOD], || {
+        const GRAY: u32 = 0xFFAA_AAAA;
+        let mut gui = Gui::new(None, None, "zh_cn");
+        gui.locked_maps.insert(1);
+        let lock = (gui.tr("filled_map.locked"), GRAY);
+        for name in EXPLORER_MAPS {
+            // 第一行是名字
+            let lines = |tag| stack_lines(&gui, &numbered(name, tag))[1..].to_vec();
+            assert_eq!(lines(2), [("#2".to_string(), GRAY)], "{name}");
+            assert_eq!(lines(1), [("#1".to_string(), GRAY), lock.clone()], "锁住的 {name}");
+            assert_eq!(lines(0), [], "还没有编号的 {name}");
+        }
+    });
+}
+
+// vanilla-extra-maps / 探险地图的物品 / 制图台：地图格里的图交给界面（26.3 `CartographyTableScreen` 按 `map_id` 找图，不看是哪种物品）
+#[test]
+fn 原料格里探险地图的图交给界面() {
+    with_mods(concat!(module_path!(), "::原料格里探险地图的图交给界面"), &[&testai::MOD, &vanilla_extra::MOD], || {
+        let hooks = crate::hooks::shared();
+        let mut s = Stage::new();
+        s.c.game.lv.set_hooks(hooks.clone());
+        received(&mut s);
+        let seen = Some((s.c.replica.maps.get(1).expect("前提：客户端收到了").version, 0, false));
+        let state = world::blocks::reg().default_of(MAP_BENCH).expect("前提：应有测试方块");
+        let menu = Menu::Block(IVec3::new(0, 65, 2), MenuTypes::of(&hooks).by_name(MAP_BENCH).expect("前提：应有菜单类型"), state);
+        s.w.0.insert(menu.pos().to_array(), state);
+        s.c.game.open_menu(menu, state, &mut s.w);
+        let mut sc = Screen::try_block(menu, state, &s.c.game.lv, (427.0, 240.0), &[[false; 2]; 4]).expect("登记了界面，应打开");
+        sc.c.clone_from(&s.c.game.menu);
+        let mut gui = Gui::new(None, None, "zh_cn");
+        gui.size = (427.0, 240.0);
+        for (item, want, what) in [(numbered(EXPLORER, 1), seen, "探险地图"), (numbered("paper", 0), None, "对照：纸")] {
+            s.c.game.inv.craft[..2].copy_from_slice(&[Some(item), None]);
+            // 和 main.rs 一样，画之前叫
+            sc.watch_maps(&s.c.game.inv, &s.c.replica.maps);
+            let mut cv = Canvas::new(1.0, gui.atlas.white);
+            sc.draw(&mut gui, &mut cv, &s.c.game, &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            assert_eq!(take_seen_maps(), [want, None], "{what}");
+        }
+    });
 }

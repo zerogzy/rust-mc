@@ -81,6 +81,23 @@ fn clicking_twice_adds_and_removes() {
     assert_eq!(g.inv.items[0], held(map), "地图还在手里");
 }
 
+// vanilla-extra-maps / 探险地图的物品：需求里的"和已填地图一样"：右键旗帜（26.3 `MapItem.useOn`，16 种都是 `MapItem`）
+#[test]
+fn explorer_maps_mark_banners_too() {
+    let (mut g, mut w) = game(GameMode::Survival);
+    let map = new_map(&mut g, 0.5, 0.5, 0);
+    stand(&mut g, &mut w, SPOT, named("red", "家"));
+    let item = Some(Stack { tag: map, ..stack("plains_village_map", 1) });
+    for want in [1, 0] {
+        go(&mut g, SPOT);
+        g.inv.items[0] = item;
+        use_on(&mut g, &mut w, SPOT, -IVec3::Z);
+        tick(&mut g, &mut w);
+        assert_eq!(marks(&g, map).len(), want, "点一下加上，再点一下去掉");
+    }
+    assert_eq!(g.inv.items[0], item, "地图还在手里");
+}
+
 // vanilla-extra-banners / 地图上的旗帜 / 加上再去掉
 // 需求里的"同色"：16 种颜色，立着的和贴墙的；没起名的标记没有名字
 #[test]
