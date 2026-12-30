@@ -4,23 +4,23 @@
 
 ## 1. 物品冷却
 
-- [ ] 1.1 先读 `docs/review-and-testing.md` 的稳定性能审查必查项；写 `ItemCooldowns` 的接口签名。验证：`cargo check --workspace` 通过。
-- [ ] 1.2 派子代理写「物品冷却」的场景测试。验证：能编译，因为没有实现而失败。
-- [ ] 1.3 实现：走刻、两端的检查、`cooldown` 包、格子上的盖层。验证：场景通过；`cargo test -p sim`、`-p game`、`-p server` 通过。
-- [ ] 1.4 提交前自查，派只读子代理对照源文件。验证：每个场景有测试，`git diff` 里没有删掉的断言，`review.md` 有意见和处理。
+- [x] 1.1 先读 `docs/review-and-testing.md` 的稳定性能审查必查项；写 `ItemCooldowns` 的接口签名。验证：`cargo check --workspace` 通过。
+- [x] 1.2 派子代理写「物品冷却」的场景测试。验证：能编译，因为没有实现而失败。
+- [x] 1.3 实现：走刻、两端的检查、`cooldown` 包、格子上的盖层。验证：场景通过；`cargo test -p sim`、`-p game`、`-p server` 通过。
+- [x] 1.4 提交前自查，派只读子代理对照源文件。验证：每个场景有测试，`git diff` 里没有删掉的断言，`review.md` 有意见和处理。
 
 ## 2. 盾牌物品和装饰
 
-- [ ] 2.1 派子代理写「盾牌物品」「给盾牌装饰」的场景测试。验证：同 1.2。
-- [ ] 2.2 登记前在官方 jar 的 `loot_table`、`recipe`、`tags`、`advancement` 里搜 `shield`，列出会跟着活过来的地方，写进 `review.md`。验证：列出的能力的测试通过。
-- [ ] 2.3 实现。验证：场景通过；`cargo test -p vanilla_extra` 通过。
-- [ ] 2.4 自查、源码对照。验证：同 1.4。
+- [x] 2.1 派子代理写「盾牌物品」「给盾牌装饰」的场景测试。验证：同 1.2。
+- [x] 2.2 登记前在官方 jar 的 `loot_table`、`recipe`、`tags`、`advancement` 里搜 `shield`，列出会跟着活过来的地方，写进 `review.md`。验证：列出的能力的测试通过。
+- [x] 2.3 实现。验证：场景通过；`cargo test -p vanilla_extra` 通过。
+- [x] 2.4 自查、源码对照。验证：同 1.4。
 
 ## 3. 画出来
 
-- [ ] 3.1 查引擎认不认 `using_item` 条件，定下 design.md D7，单独提交。验证：D7 不再有待定的话。
-- [ ] 3.2 实现模型、两套摆法、手臂。验证：`cargo test -p client`、`-p modapi` 通过，有摆法和手臂角度的单元测试。
-- [ ] 3.3 自查、源码对照。验证：同 1.4。
+- [x] 3.1 查引擎认不认 `using_item` 条件，定下 design.md D7，单独提交。验证：D7 不再有待定的话。
+- [x] 3.2 实现模型、两套摆法、手臂。验证：`cargo test -p client`、`-p modapi` 通过，有摆法和手臂角度的单元测试。
+- [x] 3.3 自查、源码对照。验证：同 1.4。
 
 ## 4. 挡伤害（等 `enchantment-effects` 合回 main）
 
