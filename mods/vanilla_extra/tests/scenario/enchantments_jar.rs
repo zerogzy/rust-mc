@@ -1,14 +1,14 @@
 //! 场景测试：enchantments 和 commands-items 的「enchant 命令」（openspec 变更 vanilla-extra-enchantments）里要读官方 26.3 jar 的。
 //! 找不到 jar 就失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
-use crate::enchantments::{check_book, check_refused, error, game, hold_sword, json, on_sword, tag};
+use crate::enchantments::{check_book, check_refused, error, game, hold_sword, json, on_sword, soul_game, tag};
 use modtest::commandhost::CommandGame;
 use modtest::sim;
 use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use std::path::PathBuf;
 
-fn jar() -> PathBuf {
+pub fn jar() -> PathBuf {
     assets::find_jar(None).expect("这组测试要本机的官方 26.3 jar")
 }
 
@@ -52,9 +52,10 @@ fn official_effects_are_understood() {
     assert_eq!(guard("minecraft:feather_falling", &hit(4, "minecraft:lava")), 0.0);
     let frost = &all.get("minecraft:frost_walker").expect("有冰霜行者").works;
     assert!(frost.immune(&hit(1, "minecraft:hot_floor"), &mut || 0.5) && !frost.immune(&hit(1, "minecraft:lava"), &mut || 0.5));
-    // 灵魂疾行冒粒子：在灵魂沙上走着，每 5 刻一次
-    let sand = world::blocks::reg().default_of("soul_sand").expect("有灵魂沙");
-    let soul = &all.get("minecraft:soul_speed").expect("有灵魂疾行").works;
+    // 灵魂疾行冒粒子：在它管的方块上走着，每 5 刻一次
+    let sand = world::blocks::reg().default_of("andesite").expect("有安山岩");
+    let souls = soul_game(&jar());
+    let soul = &souls.commands.enchantments().get("minecraft:soul_speed").expect("有灵魂疾行").works;
     let on = |below, ticks, x| {
         let mut b = Being::some_player();
         (b.on_ground, b.below, b.motion, b.ticks) = (true, Some(below), glam::DVec3::X * x, ticks);

@@ -7,7 +7,7 @@
 
 use crate::vanilla_extra::{kind, setup};
 use game::access::EditWorld;
-use game::{Action, Game, NoHost, Pointed};
+use game::{Action, Game, NoHost, Pointed, Show};
 use glam::DVec3;
 use modtest::commandhost::CommandGame;
 use modtest::sim;
@@ -74,6 +74,8 @@ pub const NONE: Ench<'static> = &[];
 pub struct Play {
     pub g: Game,
     pub w: Flat,
+    /// 最近一刻放了哪些声音（`Ticked::shows`）。
+    pub heard: Vec<String>,
     /// 数据包和规则的临时目录跟着它删。
     _packs: CommandGame,
 }
@@ -84,7 +86,7 @@ impl Play {
     }
 
     /// 用 `c` 的模组和命令引擎（附魔在里面）。
-    fn over(mut c: CommandGame) -> Self {
+    pub fn over(mut c: CommandGame) -> Self {
         let mut g = Game::new(FEET, GameMode::Survival);
         g.lv.set_hooks(c.host.game.hooks.clone());
         g.mobs.set_hooks(c.host.game.hooks.clone());
@@ -97,11 +99,12 @@ impl Play {
             assert!(g.lv.game_rules.set(rule, 0));
         }
         assert_eq!(g.lv.difficulty, Difficulty::Normal, "前提：普通难度，伤害不缩放");
-        Play { g, w: Flat::default(), _packs: c }
+        Play { g, w: Flat::default(), heard: Vec::new(), _packs: c }
     }
 
     pub fn tick(&mut self) {
-        self.g.tick(&mut self.w, &mut NoHost::default());
+        let t = self.g.tick(&mut self.w, &mut NoHost::default());
+        self.heard = t.shows.iter().filter_map(|s| if let Show::Sound { sound, .. } = s { Some(sound.to_string()) } else { None }).collect();
     }
 
     #[track_caller]
@@ -678,11 +681,19 @@ fn 打死了穿荆棘的不反伤() {
         assert!(p.g.lv.game_rules.set(Rule::KEEP_INVENTORY, keep));
         p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
         p.ready();
+        let chest = p.g.inv.armor[2];
         let id = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, 1.7));
         let mut back = 0;
         for _ in 0..TRIES {
-            let v = &mut p.g.player.vitals;
-            (v.health, v.cooldown, v.dead) = (20.0, 0, None);
+            let alive = |p: &mut Play| {
+                let v = &mut p.g.player.vitals;
+                (v.health, v.cooldown, v.dead) = (20.0, 0, None);
+            };
+            // 上一下打死时掉光了，再穿上
+            alive(&mut p);
+            p.g.inv.armor[2] = chest;
+            p.tick();
+            alive(&mut p);
             let m = p.g.mobs.get_mut(id).unwrap();
             (m.health, m.invul) = (HEALTH, 0);
             assert!(p.g.player.vitals.worn.list.len() == 1, "前提：荆棘还穿在身上");

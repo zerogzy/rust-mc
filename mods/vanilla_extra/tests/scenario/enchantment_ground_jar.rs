@@ -180,16 +180,16 @@ const FASTER: f32 = 1.615;
 
 // enchantment-effects / 踩着方块的附魔 / 灵魂疾行
 // 走稳以后每刻的位移 d = a + d × 方块的速度系数 × 0.6 × 0.91，a 和 `movement_speed` 成正比：
-// 灵魂沙的系数 0.4（`Blocks.SOUL_SAND`），没附魔时是石头上的 (1 − 0.546) / (1 − 0.4 × 0.546) = 0.58086；
-// 灵魂疾行还给 `movement_efficiency` 加 1，系数变成 1（`LivingEntity.getBlockSpeedFactor`），只剩快的 1.615 倍。灵魂土本来就不拖慢
+// 游戏里还没有灵魂沙、灵魂土，数据包把蜂蜜块、安山岩算进 `soul_speed_blocks` 代替。蜂蜜块的系数和灵魂沙一样是 0.4，没附魔时是石头上的 (1 − 0.546) / (1 − 0.4 × 0.546) = 0.58086；
+// 灵魂疾行还给 `movement_efficiency` 加 1，系数变成 1（`LivingEntity.getBlockSpeedFactor`），只剩快的 1.615 倍。安山岩和灵魂土一样不拖慢
 #[test]
 fn 灵魂疾行() {
-    for (soil, ench, ratio) in [("soul_sand", NONE, 0.58086), ("soul_sand", SOUL_SPEED, FASTER), ("soul_soil", NONE, 1.0), ("soul_soil", SOUL_SPEED, FASTER)] {
+    for (soil, ench, ratio) in [("honey_block", NONE, 0.58086), ("honey_block", SOUL_SPEED, FASTER), ("andesite", NONE, 1.0), ("andesite", SOUL_SPEED, FASTER)] {
         let what = format!("{soil}，{ench:?}");
-        let mut p = Play::new();
+        let mut p = on_souls();
         p.wear("feet", "diamond_boots", ench);
         p.ready();
-        // 石头 → 灵魂沙（z 从 10 到 39）→ 石头
+        // 石头 → 这种方块（z 从 10 到 39）→ 石头
         fill(&mut p, [-2, 63, 10], [2, 63, 39], id(soil));
         let stone = walk(&mut p, 9.0);
         near(value(&p, Attribute::MovementSpeed), 0.1);
@@ -208,10 +208,15 @@ fn 灵魂疾行() {
     }
 }
 
-/// 穿着灵魂疾行 III 站在一片灵魂土上。
+/// 蜂蜜块、安山岩当灵魂沙、灵魂土用的一局。
+fn on_souls() -> Play {
+    Play::over(crate::enchantments::soul_game(&crate::enchantments_jar::jar()))
+}
+
+/// 穿着灵魂疾行 III 站在一片当灵魂土用的安山岩上。
 fn on_soul_soil() -> Play {
-    let mut p = Play::new();
-    fill(&mut p, [-2, 63, -2], [2, 63, 2], id("soul_soil"));
+    let mut p = on_souls();
+    fill(&mut p, [-2, 63, -2], [2, 63, 2], id("andesite"));
     p.ready();
     near(value(&p, Attribute::MovementSpeed), 0.1);
     p.wear("feet", "diamond_boots", SOUL_SPEED);

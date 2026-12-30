@@ -209,11 +209,10 @@ fn 穿坏了() {
         helmet.damage = damage;
         p.ready();
         assert_eq!(p.g.player.vitals.guard_now().armor, 15.0, "前提：护甲值算着头盔");
-        p.g.player.sounds.clear();
         let lost = bite(&mut p, 3.0);
         assert_eq!(worn(&p), [Some(1), Some(1), Some(1), (!breaks).then_some(164)]);
-        let snapped = p.g.player.sounds.iter().filter(|s| s.0 == "entity.item.break").count();
-        assert_eq!(snapped, breaks as usize, "坏了响一声：{:?}", p.g.player.sounds);
+        let snapped = p.heard.iter().filter(|s| *s == "entity.item.break").count();
+        assert_eq!(snapped, breaks as usize, "坏了响一声：{:?}", p.heard);
         near(lost, after_armor(3.0, if breaks { 13.0 } else { 15.0 }));
         p.tick();
         assert_eq!(p.g.player.vitals.guard_now().armor, if breaks { 13.0 } else { 15.0 }, "护甲值跟着少");
