@@ -145,18 +145,46 @@ fn gear_is_craftable() {
     }
     assert_eq!(make(["", "stick", "string", "stick", "", "string", "", "stick", "string"]), Some(("bow", 1)));
     assert_eq!(make(["flint", "", "", "stick", "", "", "feather", "", ""]), Some(("arrow", 4)));
+    // vanilla-extra-potions / 酿造材料 / 合成闪烁的西瓜片
+    let (g, m) = ("gold_nugget", "melon_slice");
+    assert_eq!(make([g, g, g, g, m, g, g, g, g]), Some(("glistering_melon_slice", 1)));
 }
 
 // vanilla-extra-variants / 外观和掉落 / 掉落
 #[test]
 fn variant_drops() {
-    for (name, want) in [("stray", ["arrow", "bone"]), ("bogged", ["arrow", "bone"]), ("parched", ["arrow", "bone"]), ("cave_spider", ["spider_eye", "string"])] {
+    let bones = &["arrow", "bone", "tipped_arrow"][..];
+    for (name, want) in [("stray", bones), ("bogged", bones), ("parched", bones), ("cave_spider", &["spider_eye", "string"])] {
         let d = drops(name, true);
         assert_eq!(d.keys().copied().collect::<Vec<_>>(), want, "{name}");
     }
     let d = drops("husk", true);
     assert_eq!(d["rotten_flesh"].0, 2, "{d:?}");
     assert!(!d.contains_key("rabbit_foot"), "骑着骆驼尸壳的才掉：{d:?}");
+}
+
+// vanilla-extra-potions / 骷髅变种掉药箭 / 各掉各的
+#[test]
+fn skeleton_variants_drop_their_own_tipped_arrows() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    for (name, want) in [("stray", "minecraft:slowness"), ("bogged", "minecraft:poison"), ("parched", "minecraft:weakness")] {
+        let mut tipped = |by_player| -> Vec<_> {
+            let mut one = || {
+                let id = g.mobs.spawn(kind(name), DVec3::new(3.5, 64.0, 3.5), false, false);
+                g.kill(id, by_player)
+            };
+            (0..100).flat_map(|_| one()).filter(|s| s.name() == "tipped_arrow").collect()
+        };
+        assert_eq!(tipped(false).len(), 0, "{name}：不是玩家打死的不掉");
+        let list = tipped(true);
+        // 0 或 1 支，各一半
+        assert!((25..=75).contains(&list.len()), "{name}：{}", list.len());
+        for s in &list {
+            let potion = modapi::PotionContents::of(s).and_then(|c| c.potion).map(|p| p.get().id.as_str());
+            assert_eq!((s.count, potion), (1, Some(want)), "{name}");
+        }
+    }
 }
 
 // vanilla-extra-variants / 剪沼骸 / 剪一次

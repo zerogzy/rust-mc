@@ -638,9 +638,9 @@ fn sync_name(scr: &mut Screen, g: &Gui, p: &mut Port, tab: &Tab, out: &mut Vec<O
     }
     let u = &p.lv.upgrades[tab.u];
     let first = u.slots.first().copied().flatten();
-    scr.tab.plain = first.map_or(String::new(), |s| g.item_name(s.id));
-    let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.map(|s| (s.id, s.title)) != first.map(|s| (s.id, s.title)));
+    let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.map(|s| (s.id, s.title, s.comps)) != first.map(|s| (s.id, s.title, s.comps)));
     if stale {
+        scr.tab.plain = first.map_or(String::new(), |s| g.stack_name(&modapi::components::unnamed(&s)));
         let text = match first {
             None => String::new(),
             Some(s) if !u.text.is_empty() && scr.tab.name.is_none() => {

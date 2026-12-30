@@ -212,6 +212,11 @@ public final class Ids {
             Item i = ITEMS.get(id);
             if (i == null) {
                 String name = Native.itemName(id);
+                Item late = LATE.get(name);
+                if (late != null) {
+                    bindItem(late, id);
+                    return late;
+                }
                 int[] n = Native.itemInts(id);
                 Item.Properties p = new Item.Properties().setId(ResourceKey.create(Registries.ITEM, Identifier.parse(name)));
                 p = n[1] > 0 ? p.durability(n[1]) : p.stacksTo(n[0]);
@@ -219,6 +224,15 @@ public final class Ids {
                 bindItem(i, id);
             }
             return i;
+        }
+    }
+
+    /** 引擎里不一定有的原版物品：有的模组才登记，而 Items 装载的时候登记还没完。先建好，等引擎里有了再对上，一直是同一个对象。 */
+    private static final Map<String, Item> LATE = new HashMap<>();
+
+    public static Item late(String id, Item.Properties p) {
+        synchronized (ITEMS) {
+            return LATE.computeIfAbsent(id, k -> new Item(p.setId(ResourceKey.create(Registries.ITEM, Identifier.parse(k)))));
         }
     }
 
@@ -233,14 +247,27 @@ public final class Ids {
         if (item == Items.AIR) {
             return -1;
         }
-        Integer id;
-        synchronized (ITEMS) {
-            id = ITEM_IDS.get(item);
-        }
-        if (id == null) {
+        int id = idOrMissing(item);
+        if (id < 0) {
             throw new IllegalStateException(item + " 还没有注册到引擎里");
         }
         return id;
+    }
+
+    /** 同 id，引擎里没有时是 -1。 */
+    public static int idOrMissing(Item item) {
+        synchronized (ITEMS) {
+            Integer id = ITEM_IDS.get(item);
+            if (id != null) {
+                return id;
+            }
+            String name = item.toString();
+            int now = LATE.get(name) == item ? Native.itemByName(name) : -1;
+            if (now >= 0) {
+                bindItem(item, now);
+            }
+            return now;
+        }
     }
 
     // ---- 原版类的形状 ----

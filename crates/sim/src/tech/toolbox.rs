@@ -26,7 +26,7 @@ pub fn in_hand(p: IVec3) -> bool {
 
 /// ToolboxHandler.isFood：有食物属性，或者在 toolbox/food 标签里。
 pub fn is_food(s: &Stack) -> bool {
-    crate::vitals::food(s.name()).is_some() || in_tag("immersiveengineering:toolbox/food", s.id)
+    crate::vitals::is_food(s.name()) || in_tag("immersiveengineering:toolbox/food", s.id)
 }
 
 /// ToolboxHandler.isTool：toolbox/tools 标签，或者能当镐、斧、锹、锄、剪刀用。

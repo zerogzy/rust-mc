@@ -293,8 +293,12 @@ impl BlockBehaviour for Feeder {
 struct Placed;
 
 fn turn(c: &mut BlockCtx, p: IVec3, what: &str, n: u32, give: &str, sound: &str) -> InteractionResult {
+    turn_to(c, p, what, n, one(give), sound)
+}
+
+fn turn_to(c: &mut BlockCtx, p: IVec3, what: &str, n: u32, give: Slot, sound: &str) -> InteractionResult {
     c.set(p, bucket::placed_id(what, n));
-    trade(c, one(give));
+    trade(c, give);
     c.sound_at(p.as_dvec3() + 0.5, sound, 0.7, 1.0);
     InteractionResult::Success
 }
@@ -311,8 +315,8 @@ impl BlockBehaviour for Placed {
         let room = |c: &str| n < 3 && (n == 0 || what == c);
         match (s.name(), what) {
             ("glass_bottle", "milk") => turn(c, p, "milk", n - 1, "farmers_dislikes:milk_bottle", "item.bottle.fill"),
-            ("glass_bottle", "water") => turn(c, p, "water", n - 1, "farmers_dislikes:water_bottle", "item.bottle.fill"),
-            ("farmers_dislikes:water_bottle", _) if room("water") => turn(c, p, "water", n + 1, "glass_bottle", "item.bottle.empty"),
+            ("glass_bottle", "water") => turn_to(c, p, "water", n - 1, modapi::water_bottle(), "item.bottle.fill"),
+            _ if modapi::is_water_bottle(&s) && room("water") => turn(c, p, "water", n + 1, "glass_bottle", "item.bottle.empty"),
             ("farmers_dislikes:milk_bottle", _) if room("milk") => turn(c, p, "milk", n + 1, "glass_bottle", "item.bottle.empty"),
             (name, _) => match bucket::contents(name) {
                 Some((x, k)) if (k == 0) != (n == 0) => turn(c, p, x, k, bucket::name(what, n), "item.bucket.fill"),

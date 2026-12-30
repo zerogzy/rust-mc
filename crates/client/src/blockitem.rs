@@ -44,8 +44,13 @@ pub fn display(d: &Display, left: bool) -> Mat4 {
 
 /// 四边形的颜色（记号色换成那件物品自己的颜色），0..1。
 pub fn recolor(q: &Quad, colors: Option<[u32; 2]>) -> [f32; 3] {
+    recolor_tint(q.tint, colors)
+}
+
+/// 同 [`recolor`]，只给颜色（0xBBGGRR）：界面里的平面图标没有四边形。
+pub fn recolor_tint(tint: u32, colors: Option<[u32; 2]>) -> [f32; 3] {
     if let Some([main, accent]) = colors {
-        let c = match q.tint & 0xFF_FFFF {
+        let c = match tint & 0xFF_FFFF {
             world::visual::MAIN_MARK => Some(main),
             world::visual::ACCENT_MARK => Some(accent),
             _ => None,
@@ -54,7 +59,7 @@ pub fn recolor(q: &Quad, colors: Option<[u32; 2]>) -> [f32; 3] {
             return [c >> 16 & 255, c >> 8 & 255, c & 255].map(|v| v as f32 / 255.0);
         }
     }
-    q.tint_rgb()
+    [tint & 255, tint >> 8 & 255, tint >> 16 & 255].map(|v| v as f32 / 255.0)
 }
 
 pub fn quads(look: &ItemLook) -> impl Iterator<Item = &'static Quad> + '_ {
@@ -189,13 +194,17 @@ fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
 
 /// 把记号色换成给的颜色；没给颜色的层不染（-1 = 白）。
 pub fn marked(q: &Quad, spice: &[u32]) -> Quad {
-    let mut q = *q;
-    let i = (q.tint & 0xFF_FFFF).wrapping_sub(world::visual::TINT_MARK);
+    Quad { tint: marked_tint(q.tint, spice), ..*q }
+}
+
+/// 同 [`marked`]，只给颜色（0xBBGGRR）。
+pub fn marked_tint(tint: u32, spice: &[u32]) -> u32 {
+    let i = (tint & 0xFF_FFFF).wrapping_sub(world::visual::TINT_MARK);
     if i % 0x010001 == 0 && i / 0x010001 < 16 {
         let c = spice.get(i as usize / 0x010001).copied().unwrap_or(0xFF_FFFF);
-        q.tint = (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16;
+        return (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16;
     }
-    q
+    tint
 }
 
 /// 按 Paint 画：换色、加上储罐里的液体（按几成从上往下切掉）。

@@ -96,6 +96,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
             Cmd::RemoveEffect(e) => p.remove_effect(e),
             Cmd::AddEffect(e) => p.add_effect(e),
+            Cmd::InstantEffect { effect, amplifier, scale } => p.apply_instant(effect, amplifier, scale),
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand, ticks: 6 }),
             // ftb-essentials-mod（design.md D2）：头三种要动整局游戏或者要翻译，放进 `asks` 由 `Game::answer` 当场做

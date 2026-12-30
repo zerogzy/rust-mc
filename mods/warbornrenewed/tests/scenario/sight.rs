@@ -151,3 +151,17 @@ fn jammer_on_and_off() {
     t.press(REB);
     assert_eq!(back(&t), Stack::named("stone", 1));
 }
+
+// 审查意见（vanilla-extra-potions）：望远镜也是「正在用的」，两只手各一个时换手也放下（LivingEntity.stopUsingItem）
+#[test]
+fn swapping_hands_lowers_the_binocular() {
+    use game::{Action, PlayerAct};
+    let mut t = Stage::new();
+    t.g.inv.items[0] = own("binocular");
+    t.g.inv.offhand = own("binocular");
+    t.g.act(Action::UseItem, &mut t.w);
+    t.run(3);
+    assert!(t.g.hands_on.scoping.is_some(), "前提：正在看");
+    t.g.act(Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, pos: glam::IVec3::ZERO, direction: glam::IVec3::ZERO }, &mut t.w);
+    assert!(t.g.hands_on.scoping.is_none());
+}
