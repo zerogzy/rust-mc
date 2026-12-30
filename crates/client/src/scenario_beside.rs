@@ -716,7 +716,8 @@ fn 自己世界里的箭() {
     let item = id("stone");
     let shoot = move |g: &mut game::Game| {
         let mut shot = sim::mob::Shot::arrow_replica(9_000, at, item, 0.0, 45.0);
-        shot.vel = DVec3::new(0.0, 0.3, 0.3);
+        // 抛高一点，飞 2 秒左右：机器卡一下也看得到它落地
+        shot.vel = DVec3::new(0.0, 0.8, 0.2);
         g.mobs.shots = vec![shot];
     };
     s.beside().on_server(move |g, _| shoot(g)).expect("服务端在");
