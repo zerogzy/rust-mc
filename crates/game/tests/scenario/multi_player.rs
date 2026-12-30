@@ -667,7 +667,8 @@ fn 打中() {
 // multi-player / 玩家打玩家 / 打中（工具磨损 2；钻石锄、下界合金锄的伤害和速度跟空手一样，也磨损：`Item.Properties.hoe` 的 `Weapon(2)`）
 #[test]
 fn 锄头打人也磨损() {
-    for (name, worn) in [("iron_hoe", 2), ("diamond_hoe", 2), ("stone", 0)] {
+    // 剪刀有耐久，但不是武器
+    for (name, worn) in [("iron_hoe", 2), ("diamond_hoe", 2), ("shears", 0)] {
         let (mut g, mut w, yi) = duel(GameMode::Survival);
         g.inv.items[0] = st(name, 1);
         attack(&mut g, &mut w, yi);
