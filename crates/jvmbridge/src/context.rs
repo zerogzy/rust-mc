@@ -4,7 +4,7 @@
 use glam::IVec3;
 use sim::behavior::{BlockCtx, BlockView, PlaceCtx};
 use sim::capability::ComparatorCtx;
-use sim::hooks::{Actor, Cmd, Ctx};
+use sim::hooks::{Actor, Cmd, Ctx, TaskCx};
 use sim::item::Slot;
 use sim::item_use::{FinishUse, ItemUse};
 use sim::player::{GameMode, Player};
@@ -60,9 +60,15 @@ pub enum Frame {
     Event(*mut EventWorld<'static, 'static>),
     /// 比较器读数：只读，看得到方块实体。
     Compare(*const ComparatorCtx<'static, 'static>),
+    /// 两刻之间的任务：能读能写，看得到所有玩家（openspec 变更 bridge-threading，design.md D3）。
+    Level(*mut TaskCx<'static, 'static>),
 }
 
 impl Frame {
+    pub fn level(c: &mut TaskCx) -> Self {
+        Frame::Level(std::ptr::from_mut(c).cast())
+    }
+
     pub fn compare(c: &ComparatorCtx) -> Self {
         Frame::Compare(std::ptr::from_ref(c).cast())
     }
@@ -101,6 +107,24 @@ pub enum World<'x> {
     Finish(&'x mut FinishUse<'static, 'static>),
     Event(&'x mut EventWorld<'static, 'static>),
     Compare(&'x ComparatorCtx<'static, 'static>),
+    Level(&'x mut TaskCx<'static, 'static>),
+}
+
+/// 不是对玩家做的：没有人在场也要执行。
+fn of_world(c: &Cmd) -> bool {
+    matches!(
+        c,
+        Cmd::SetBlock(..)
+            | Cmd::Break(_)
+            | Cmd::Drop(..)
+            | Cmd::PlaySound { .. }
+            | Cmd::RemoveMob(_)
+            | Cmd::AddMobEffect { .. }
+            | Cmd::RemoveMobEffect { .. }
+            | Cmd::SpawnMob { .. }
+            | Cmd::Explode { .. }
+            | Cmd::Particles(_)
+    )
 }
 
 const NO_BLOCKS: &str = "finishUsingItem 里读写不了方块（兼容桥还不支持）";
@@ -114,6 +138,7 @@ impl World<'_> {
             World::Place(c) => c.view.get(p),
             World::Event(e) => e.get(p),
             World::Compare(c) => c.get(p),
+            World::Level(t) => t.edits.get(p),
             World::Finish(_) => return Err(NO_BLOCKS.into()),
         })
     }
@@ -123,6 +148,7 @@ impl World<'_> {
             World::Edit(c) | World::Use(c, _) => c.has_neighbor_signal(p),
             World::View(v) => v.has_neighbor_signal(p),
             World::Place(c) => c.view.has_neighbor_signal(p),
+            World::Level(t) => t.view().has_neighbor_signal(p),
             World::Event(_) => return Err("事件的监听里还查不了红石信号".into()),
             World::Compare(_) => return Err(COMPARE.into()),
             World::Finish(_) => return Err(NO_BLOCKS.into()),
@@ -134,6 +160,7 @@ impl World<'_> {
             World::Edit(c) | World::Use(c, _) => c.is_raining_at(p),
             World::View(v) => v.is_raining_at(p),
             World::Place(c) => c.view.is_raining_at(p),
+            World::Level(t) => t.view().is_raining_at(p),
             // 上下文里没有气候，沙漠、雪地也算下雨（debt.md）
             World::Event(e) => e.ctx.raining() && e.ctx.sees_sky(p),
             World::Compare(_) => return Err(COMPARE.into()),
@@ -146,6 +173,7 @@ impl World<'_> {
             World::Edit(c) | World::Use(c, _) => c.game_time(),
             World::View(v) => v.game_time(),
             World::Place(c) => c.view.game_time(),
+            World::Level(t) => t.view().game_time(),
             World::Finish(f) => f.game_time(),
             World::Event(_) | World::Compare(_) => LAST_TICK.load(Ordering::Relaxed),
         }
@@ -156,6 +184,7 @@ impl World<'_> {
         Some(match self {
             World::Edit(c) | World::Use(c, _) => c.random(n),
             World::Finish(f) => f.random(n),
+            World::Level(t) => t.level().random(n),
             World::Event(e) => ((e.ctx.random() as f64 * n as f64) as i32).min(n - 1),
             World::View(_) | World::Place(_) | World::Compare(_) => return None,
         })
@@ -165,6 +194,7 @@ impl World<'_> {
         Some(match self {
             World::Edit(c) | World::Use(c, _) => c.random_float(),
             World::Finish(f) => f.random_float(),
+            World::Level(t) => t.level().random_float(),
             World::Event(e) => e.ctx.random(),
             World::View(_) | World::Place(_) | World::Compare(_) => return None,
         })
@@ -177,7 +207,19 @@ impl World<'_> {
             World::Use(_, u) => u.cmd(c),
             World::Finish(f) => f.cmd(c),
             World::Event(e) => e.ctx.cmd(c),
+            World::Level(t) if of_world(&c) => t.edits.run(vec![c]),
+            World::Level(t) => t.cmds.push((crate::people::who(), c)),
             World::View(_) | World::Place(_) | World::Compare(_) => return false,
+        }
+        true
+    }
+
+    /// 交一条对玩家 `who` 做的命令，同 [`Self::cmd`]：不是正在处理的那个时写上是谁，这次回调一完就办。
+    pub fn cmd_to(&mut self, who: u32, c: Cmd) -> bool {
+        match self {
+            World::Level(t) => t.cmds.push((who, c)),
+            _ if who == crate::people::who() => return self.cmd(c),
+            _ => return self.cmd(Cmd::To(who, Box::new(c))),
         }
         true
     }
@@ -188,6 +230,7 @@ impl World<'_> {
             World::Use(_, u) => Some(u.player()),
             World::Finish(f) => Some(f.player()),
             World::Event(e) => e.actor.map(|a| a.player),
+            World::Level(t) => (*t.players).get(crate::people::who()),
             World::Edit(_) | World::View(_) | World::Place(_) | World::Compare(_) => None,
         }
     }
@@ -215,7 +258,7 @@ impl World<'_> {
             World::Use(_, u) => u.stack().filter(|_| u.offhand() == offhand),
             World::Finish(f) => f.stack(),
             World::Event(e) => e.actor.and_then(|a| if offhand { a.offhand } else { a.held }),
-            World::View(_) | World::Place(_) | World::Compare(_) => None,
+            World::View(_) | World::Place(_) | World::Compare(_) | World::Level(_) => None,
         }
     }
 
@@ -256,6 +299,11 @@ pub fn active() -> bool {
     STACK.with(|s| !s.borrow().is_empty())
 }
 
+/// 是不是在办两刻之间的任务：那里没有"做这件事的玩家"。
+pub fn in_task() -> bool {
+    STACK.with(|s| matches!(s.borrow().last(), Some(Frame::Level(_))))
+}
+
 /// 用栈顶的世界做一件事。`f` 里可以再引出回调（换方块引出别的方块的 `onPlace`），那时压的是新的一项。
 pub fn with<R>(f: impl FnOnce(World) -> Result<R, String>) -> Result<R, String> {
     let top = STACK.with(|s| s.borrow().last().copied()).ok_or("只能在世界的回调里读写世界")?;
@@ -269,6 +317,7 @@ pub fn with<R>(f: impl FnOnce(World) -> Result<R, String>) -> Result<R, String> 
         Frame::Finish(p) => World::Finish(unsafe { &mut *p }),
         Frame::Event(p) => World::Event(unsafe { &mut *p }),
         Frame::Compare(p) => World::Compare(unsafe { &*p }),
+        Frame::Level(p) => World::Level(unsafe { &mut *p }),
     })
 }
 

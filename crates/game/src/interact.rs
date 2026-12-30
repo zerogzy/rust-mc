@@ -735,7 +735,7 @@ impl Interact {
         }, 1.0, 1.0, 0.0);
         p.tire(0.1);
         if p.mode != GameMode::Creative
-            && let Some(t) = tool.filter(|t| t.durability() > 0 && weapon(name) != (1.0, 4.0))
+            && let Some(t) = tool.filter(|t| t.durability() > 0 && sim::item::weapon_of(name).is_some())
         {
             let left = t.wear(if name.ends_with("_sword") || sim::item::own_weapon(name).is_some() { 1 } else { 2 });
             if left.is_none() {
@@ -1516,8 +1516,7 @@ impl Interact {
             // Block.getCloneItemStack：模组的方块可以带着方块实体里的东西
             let pos = self.thing.is_none().then(|| self.hit_block(w)).flatten().map(|h| h.pos);
             let full = pos.and_then(|q| {
-                let state = at(w, q);
-                sim::behavior::of_state(state)?.get_clone_item_stack(state, lv.entities.get(&q))
+                sim::block_entity::clone_item(at(w, q), lv.entities.get(&q))
             });
             inv.add_and_pick(full.unwrap_or(Stack::new(id, 1)));
         } else if let Some(i) = (0..36).find(|&i| inv.items[i].is_some_and(|s| s.id == id)) {

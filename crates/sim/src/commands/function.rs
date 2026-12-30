@@ -310,7 +310,7 @@ impl TagBook {
         self.particles.contains(id)
     }
 
-    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>) -> Self {
+    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>, before: Option<&Self>) -> Self {
         let block = |id: &str| reg().find(id).is_some() || vanilla(Registry::Block, id);
         let item = |id: &str| reg().item(id).is_some() || vanilla(Registry::Item, id);
         Self {
@@ -320,7 +320,7 @@ impl TagBook {
             particles,
             numbers: Numbers::load(jar, packs),
             loot: Arc::default(),
-            dialogs: Arc::new(Dialogs::load(jar, packs, |all| listed(packs, "dialog", |id| all.contains_key(id)))),
+            dialogs: Arc::new(Dialogs::load(jar, packs, before.map(|b| &*b.dialogs), |all| listed(packs, "dialog", |id| all.contains_key(id)))),
             enchantments: Arc::default(),
         }
     }
@@ -330,6 +330,11 @@ impl TagBook {
 fn listed(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap<String, Vec<String>> {
     let mut all = HashMap::new();
     tag_files(packs, kind, &mut all);
+    members(&all, known, &format!("数据包的 {kind} 标签"))
+}
+
+/// 合并好的标签展开成 id。缺了必需条目的整个标签都没有（`TagLoader.tryBuildTag`），`what` 写在警告里。
+pub(super) fn members(all: &HashMap<String, Vec<Entry>>, known: impl Fn(&str) -> bool, what: &str) -> HashMap<String, Vec<String>> {
     let names: RefCell<Vec<String>> = RefCell::default();
     let index = |id: &str| {
         let mut names = names.borrow_mut();
@@ -340,7 +345,7 @@ fn listed(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap<S
             })
         })
     };
-    let built = world::tag::build(&all, index, &format!("数据包的 {kind} 标签"));
+    let built = world::tag::build(all, index, what);
     let names = names.into_inner();
     built.into_iter().filter_map(|(n, v)| Some((n, v?.into_iter().map(|i| names[i].clone()).collect()))).collect()
 }
@@ -381,7 +386,7 @@ fn contents(packs: &[Pack], kind: &str, known: impl Fn(&str) -> bool) -> HashMap
 }
 
 /// 把各个包的 `tags/<kind>/**.json` 合并进 `all`，返回写了哪些标签（`TagLoader.load`）。
-fn tag_files(packs: &[Pack], kind: &str, all: &mut HashMap<String, Vec<Entry>>) -> HashSet<String> {
+pub(super) fn tag_files(packs: &[Pack], kind: &str, all: &mut HashMap<String, Vec<Entry>>) -> HashSet<String> {
     let mut own = HashSet::new();
     for p in packs {
         for (id, file) in p.data(&format!("tags/{kind}"), ".json") {
@@ -436,11 +441,11 @@ impl Default for Setup {
 
 impl Library {
     /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
-    /// `enchants`：官方 jar 里的附魔算不算登记；`before` 是重读之前的，附魔的定义接着用它的，None 是刚打开世界。
+    /// `enchants`：官方 jar 里的附魔算不算登记；`before` 是重读之前的，对话框、伤害种类、附魔的定义接着用它的，None 是刚打开世界。
     pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup, enchants: bool, before: Option<&Library>) -> Self {
-        let mut book = TagBook::load(jar, &packs, particles);
+        let mut book = TagBook::load(jar, &packs, particles, before.map(|b| &*b.book));
         let packs = Arc::new(packs);
-        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| b.book.loot.definitions())));
+        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| &*b.book.loot)));
         book.loot.check(&book);
         book.enchantments = Arc::new(book.loot.enchantments(&book));
         let packs: &[Pack] = &packs;

@@ -35,7 +35,7 @@ use world::{AIR, BlockId};
 // ---------------- 测试模组 ----------------
 
 /// 没有属性的方块。`plain` 给不查警告的测试共用（各测试的规则表是分开的），其余每个只归一个测试。
-const PLAIN: [&str; 5] = ["plain", "loop_a", "loop_b", "potion", "survivor"];
+const PLAIN: [&str; 7] = ["plain", "loop_a", "loop_b", "potion", "survivor", "post", "wall_post"];
 /// 有布尔属性 `on` 的方块，当双层台阶用。
 const SLABS: [&str; 2] = ["slab", "old_slab"];
 
@@ -102,7 +102,8 @@ fn setup() {
             "condition": {"type": "minecraft:survives_explosion"},
             "entries": [item("rmc_test_c:survivor")],
         }]});
-        modjar::install(fake_jar(&dir.0, &[("blocks/survivor", table)])).expect("装全局 jar 表");
+        let always = json!({"type": "minecraft:block", "pools": [{"rolls": 1, "entries": [item("rmc_test_c:survivor")]}]});
+        modjar::install(fake_jar(&dir.0, &[("blocks/survivor", table), ("blocks/post", always)])).expect("装全局 jar 表");
         modtest::install_test_mods_with(&[&TEST_C]);
         rules();
     });
@@ -520,6 +521,30 @@ fn decaying_explosion_drops_fewer_than_destroyed() {
     assert_eq!(destroyed, 40 * 26, "前提：一圈方块每次都全炸掉");
     // 每个以 1/4 的概率存活：平均 260 个，标准差约 14
     assert!((190..=330).contains(&dropped), "炸掉 {destroyed} 个，应掉约四分之一，实际掉 {dropped} 个");
+}
+
+// mod-loot / 条件 / 爆炸里存活：贴墙的用立着的那种的表（`Blocks.wallVariant`），表里没写会炸没的就一个不少
+#[test]
+fn wall_variant_explodes_by_the_standing_table() {
+    setup();
+    let dir = RulesDir::new();
+    let mut g = Game::new(&[], dir.path()).unwrap();
+    let p = CELL + IVec3::X;
+    for name in ["post", "wall_post"] {
+        for i in 0..20 {
+            g.world.set(p, block(name));
+            let mut e = Edits::new(&g.world, &mut g.lv);
+            e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0);
+            e.flush();
+            let changed = e.finish();
+            drop(e);
+            for (p, id) in changed {
+                g.world.set(IVec3::from(p), id);
+            }
+            assert_eq!(at(&g.world, p), AIR, "前提：{name} 第 {i} 次炸掉了");
+            assert_eq!(take_survivors(&mut g), 1, "{name} 第 {i} 次");
+        }
+    }
 }
 
 // mod-loot / 条件 / 不支持的函数

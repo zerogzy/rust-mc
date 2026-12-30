@@ -15,11 +15,10 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use world::BlockId;
 
-/// 事件的编号，和 `rmc.bridge.Events` 一一对应。
+/// 事件的编号，和 `rmc.bridge.Events` 一一对应。每刻的在 [`crate::ticks`]。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
 enum Kind {
-    Tick,
     Break,
     Drops,
     Place,
@@ -40,8 +39,7 @@ enum Kind {
     Unload,
 }
 
-const KINDS: [Kind; 19] = [
-    Kind::Tick,
+const KINDS: [Kind; 18] = [
     Kind::Break,
     Kind::Drops,
     Kind::Place,
@@ -65,9 +63,11 @@ const KINDS: [Kind; 19] = [
 /// `EventPriority` 的先后。
 const PRIOS: [Prio; 5] = [Prio::First, Prio::Early, Prio::Normal, Prio::Late, Prio::Last];
 
-/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6）。只在 Rust 这边，不进 JVM；第一个走桥的模组登记一次。
+/// 不管有没有监听都要的：记刻数、记住要换玩家对象（D6），世界开了、关了时告诉 Java 服务端线程是哪条。除了最后这一件都只在 Rust
+/// 这边，不进 JVM；第一个走桥的模组登记一次。
 fn bookkeeping(r: &mut Registrar) {
     r.riders(people::Bridge);
+    r.tasks(crate::task::Queue);
     r.on::<LevelLoad>(Prio::First, |ev, _| {
         if people::following() {
             return;
@@ -75,19 +75,32 @@ fn bookkeeping(r: &mut Registrar) {
         LAST_TICK.store(ev.level.time, Ordering::Relaxed);
         people::new_world();
         crate::seat::clear();
-    });
-    crate::seat::listen(r);
-    r.on::<PlayerTick>(Prio::First, |ev, _| {
-        if !people::following() {
-            LAST_TICK.store(ev.tick, Ordering::Relaxed);
+        if people::ticks_world() {
+            crate::ticks::new_world();
+            // 以后走刻的就是这条线程：`MinecraftServer.getRunningThread()`
+            tell_threads("serverHere");
         }
-        people::tick(ev.tick);
     });
+    crate::ticks::listen(r);
+    crate::seat::listen(r);
+    r.on::<PlayerTick>(Prio::First, |ev, _| people::tick(ev.tick));
     r.on::<PlayerClone>(Prio::First, |ev, _| {
         if !people::following() {
             people::replace_later(ev.original_pos);
         }
     });
+}
+
+/// 调 `Threads` 里没有参数的 `what`：服务端线程开了、关了世界。
+fn tell_threads(what: &str) {
+    let Some(vm) = vm::get() else { return };
+    let told = vm.run(|env| {
+        let c = vm.class(env, "rmc.bridge.Threads")?;
+        env.call_static_method(&c, what, "()V", &[])?.v()
+    });
+    if let Err(e) = told {
+        world::log::error(format!("兼容桥记不下服务端线程（{what}）：{e}"));
+    }
 }
 
 // ---------------- 进 JVM ----------------
@@ -176,14 +189,6 @@ impl Sub {
     fn cancels(&self, ctx: &mut Ctx, actor: Option<&Actor>, a: Args) -> bool {
         self.fire(ctx, actor, a).is_some_and(|v| v[0] != 0)
     }
-
-    fn tick(&self, ctx: &mut Ctx, actor: &Actor, tick: u64) {
-        self.enter(ctx, Some(actor), |env, c, look| {
-            let args = [JValue::Object(self.name.as_obj()), JValue::Int(tick as i32), JValue::Bool(people::leads() as u8), JValue::Float(look[0]), JValue::Float(look[1])];
-            env.call_static_method(c, "tick", "(Ljava/lang/String;IZFF)V", &args)?;
-            Ok(())
-        });
-    }
 }
 
 // ---------------- 引擎的事件 → 数字 ----------------
@@ -248,12 +253,6 @@ pub fn subscribe(r: &mut Registrar, id: &'static str, first: bool) -> Result<(),
 
 fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
     match s.kind {
-        // 桥里每个玩家只有服务端那一个对象，跟着的线程再发一次，模组一刻就收到两次
-        Kind::Tick => r.on::<PlayerTick>(prio, move |ev, ctx| {
-            if !people::following() {
-                s.tick(ctx, ev.actor, ev.tick);
-            }
-        }),
         // 挖掉、掉落、放下这三个 NeoForge 只在服务端触发
         Kind::Break => r.on::<BreakBlock>(prio, move |ev, ctx| {
             if !people::client_side() {

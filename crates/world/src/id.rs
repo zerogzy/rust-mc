@@ -20,7 +20,7 @@ pub struct Identifier {
     /// 整个名字 `ns:path`（驻留的）。
     full: &'static str,
     /// `:` 在 `full` 里的位置。
-    colon: u16,
+    colon: u32,
 }
 
 /// 名字不合法。信息里含有被解析的整个字符串。
@@ -61,7 +61,7 @@ impl Identifier {
     /// 查已经驻留的名字，没有就返回 None，不新驻留。给不可信的输入用：驻留的名字永远不释放。
     pub fn get(s: &str) -> Option<Identifier> {
         let (ns, path) = split(s);
-        let colon = u16::try_from(ns.len()).ok()?;
+        let colon = u32::try_from(ns.len()).ok()?;
         let long;
         let key = if s.find(':').is_some_and(|i| i > 0) {
             s
@@ -106,7 +106,8 @@ impl Identifier {
 
     /// 已经检查过的命名空间和路径 → 驻留的名字。先在栈上拼出 `ns:path` 去查，第一次见到的名字才分配、驻留。
     fn intern(ns: &str, path: &str) -> Identifier {
-        let colon = u16::try_from(ns.len()).expect("命名空间太长");
+        // 原版不限长短（`Identifier.parse` 只查字符）；Java 的字符串也到不了 4 GiB
+        let colon = u32::try_from(ns.len()).expect("命名空间不到 4 GiB");
         let len = ns.len() + 1 + path.len();
         let mut buf = [0u8; 256];
         let long;
@@ -258,5 +259,20 @@ mod tests {
         let b = Identifier::parse(&format!("rmc_test_a:{path}")).unwrap();
         assert!(std::ptr::eq(a.as_str(), b.as_str()));
         assert_eq!(a.path(), path);
+    }
+
+    /// 命名空间多长都行（26.3 `Identifier.parse`、`tryParse` 只查字符）。
+    #[test]
+    fn namespace_has_no_length_limit() {
+        for len in [65_535, 65_536, 70_000] {
+            let ns = "n".repeat(len);
+            let s = format!("{ns}:x");
+            assert_eq!(Identifier::get(&s), None);
+            let id = Identifier::parse(&s).unwrap();
+            assert_eq!((id.namespace().len(), id.path()), (len, "x"));
+            assert_eq!([Identifier::try_parse(&s), Identifier::get(&s), Identifier::of(&ns, "x").ok()], [Some(id); 3]);
+            // 长的里面有不许用的字符，照样是错误
+            assert!(Identifier::parse(&format!("{ns}A:x")).is_err() && Identifier::try_parse(&format!("{ns}A:x")).is_none());
+        }
     }
 }

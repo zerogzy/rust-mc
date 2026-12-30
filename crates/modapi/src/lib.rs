@@ -273,7 +273,9 @@ pub use sim::rules::Recipe as BookRecipe;
 /// 物品组件（26.3 `ItemStack` 的 `DataComponentPatch`）和里面的值（sophisticatedbackpacks-mod design.md D2）。
 pub mod components {
     pub use sim::commands::nbt::{Compound, Tag};
-    pub use sim::components::{Patch, apply, get, patch, unnamed};
+    /// `load`、`save`：补丁的编号和存档里的 SNBT 互换。
+    /// `to_nbt`、`from_nbt`：和命令的 NBT 互换。
+    pub use sim::components::{Patch, apply, from_nbt, get, load, patch, save, to_nbt, unnamed};
 }
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

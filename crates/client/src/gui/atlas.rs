@@ -54,6 +54,11 @@ impl Atlas {
         r
     }
 
+    /// 只占地方不传内容：同一帧里先传空白再改写，两次拷贝会叠在同一块上，先后没有保证。
+    pub fn reserve(&mut self, w: u32, h: u32) -> Rect {
+        self.alloc(w, h).unwrap_or_default()
+    }
+
     /// 原地改写一块已有的区域（大小必须一样）。
     pub fn update(&mut self, r: Rect, rgba: Vec<u8>) {
         self.uploads.push(AtlasUpload { x: r.x, y: r.y, w: r.w, h: r.h, rgba });

@@ -80,6 +80,8 @@ fn type_id(id: BlockId) -> String {
         Kind::Daylight => "daylight_detector",
         Kind::Shelf => "shelf",
         Kind::Pot => "decorated_pot",
+        // 模组给原版方块挂的（旗帜）：类型的 id
+        Kind::Plain => return crate::block_entity::of_state(id).map_or(block.as_str(), |t| t.id.as_str()).to_string(),
         _ => return block.as_str().to_string(),
     };
     format!("minecraft:{vanilla}")
@@ -154,7 +156,11 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         Kind::Hopper => {
             c.insert("TransferCooldown".into(), Tag::Int(be.data[0] as i32));
         }
-        _ => {}
+        _ => {
+            if let Some((save, _)) = own_nbt(id) {
+                save(be, &mut c);
+            }
+        }
     }
     Some(c)
 }
@@ -232,6 +238,15 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
         }
         Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
-        _ => {}
+        _ => {
+            if let Some((_, load)) = own_nbt(id) {
+                load(be, c);
+            }
+        }
     }
+}
+
+/// 模组登记的类型自己的读写。
+fn own_nbt(id: BlockId) -> Option<(crate::block_entity::SaveNbtFn, crate::block_entity::LoadNbtFn)> {
+    crate::block_entity::of_state(id)?.ty.nbt
 }

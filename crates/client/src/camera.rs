@@ -162,6 +162,8 @@ impl Controller {
         let mut b = crate::interact::Beasts { env: g.mob_env(), mobs: &mut g.mobs, ride: g.ride };
         self.predictor.seen = self.replica.entities.shown(1.0);
         self.predictor.tick(&mut self.interact, &mut g.player, shift, &mut g.inv, &mut self.replica.chunk, &mut g.lv, &mut b);
+        let chunk = &self.replica.chunk;
+        self.replica.block_entities.foresee(self.predictor.placed.drain(..), |p| chunk.block(p.to_array()));
         if let Some(was) = &self.replica.entities.mounts.driving
             && let Some(m) = g.mobs.get_mut(was.id)
         {
@@ -427,6 +429,8 @@ impl Controller {
         }
         // 两刻之间改的（面板、按键、读档、等地形时照走的时间）
         self.news();
+        // 收完包、走刻之前办模组交给客户端的任务，照 `Minecraft.runTick` 的先后
+        jvmbridge::run_client_tasks();
         if !ready {
             if guests {
                 self.without_me(dt, w, fx);
@@ -476,6 +480,9 @@ impl Controller {
         }
         if !self.local.remote {
             self.rate_frame(dt, n.min(10), w, fx);
+            // 世界就在这条线程上：模组交给服务端的任务在两刻之间办
+            let left = std::time::Duration::from_secs_f64((tick - self.acc).max(0.0));
+            self.game.run_mod_tasks(w, std::time::Instant::now() + left);
         }
         self.pt = (self.acc / tick) as f32;
         self.compute_fov();

@@ -664,6 +664,19 @@ fn 打中() {
     assert_eq!((health(&g, PLAYER), pos(&g, PLAYER)), (20.0, FEET), "甲自己没事");
 }
 
+// multi-player / 玩家打玩家 / 打中（工具磨损 2；钻石锄、下界合金锄的伤害和速度跟空手一样，也磨损：`Item.Properties.hoe` 的 `Weapon(2)`）
+#[test]
+fn 锄头打人也磨损() {
+    // 剪刀有耐久，但不是武器
+    for (name, worn) in [("iron_hoe", 2), ("diamond_hoe", 2), ("shears", 0)] {
+        let (mut g, mut w, yi) = duel(GameMode::Survival);
+        g.inv.items[0] = st(name, 1);
+        attack(&mut g, &mut w, yi);
+        assert!(health(&g, yi) < 20.0, "前提：{name} 打中了");
+        assert_eq!(g.inv.items[0].map(|s| s.damage), Some(worn), "{name}");
+    }
+}
+
 // multi-player / 玩家打玩家 / 打中（死了的话死因是甲打的）
 #[test]
 fn 打死了死因是甲() {

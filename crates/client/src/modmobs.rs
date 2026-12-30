@@ -40,6 +40,9 @@ mod scenario_better_animals_plus;
 #[cfg(test)]
 #[path = "scenario_vanilla_extra.rs"]
 mod scenario_vanilla_extra;
+#[cfg(test)]
+#[path = "scenario_vanilla_extra_banners.rs"]
+mod scenario_vanilla_extra_banners;
 
 /// 一个层最多多少个零件（含根）：顶点里骨头号只占一个字节。
 pub const MAX_JOINTS: usize = 256;

@@ -1,4 +1,5 @@
-//! 走桥的菜单和界面（compat-bridge-3 design.md D5、D6）。菜单、界面的对象在 Java 的 `rmc.bridge.Menus`，一次只有一个。
+//! 走桥的菜单和界面（compat-bridge-3 design.md D5、D6）。菜单、界面的对象在 Java 的 `rmc.bridge.Menus`，服务端、客户端
+//! 各有自己的，每个人一次只有一个。
 
 use crate::be::{self, PER_SLOT};
 use crate::block::{self, Call};
@@ -7,7 +8,7 @@ use crate::item;
 use crate::native::{Class, Env, err, guard, guard_or, text};
 use crate::vm::{method, strings};
 use glam::{DVec3, IVec3};
-use jni::NativeMethod;
+use jni::{JNIEnv, NativeMethod};
 use jni::objects::{JIntArray, JObjectArray, JString, JValue};
 use jni::sys::{jboolean, jfloat, jint};
 use modapi::client::GuiGraphics;
@@ -25,68 +26,66 @@ static KEYS: Mutex<Vec<(String, MenuKey)>> = Mutex::new(Vec::new());
 
 /// 注册一种菜单：规则和界面都现问 Java。Java 那边没有登记界面的，在 `openMenu` 时就不打开。
 pub fn register(r: &mut Registrar, path: &str) {
-    let key = r.menu_type(path, MenuType::of_logic(Arc::new(JavaMenu)));
-    r.menu_screen(key, MenuScreen::painted(Arc::new(JavaScreen)));
-    KEYS.lock().unwrap_or_else(|e| e.into_inner()).push((format!("{}:{path}", r.mod_id()), key));
+    let id: Arc<str> = format!("{}:{path}", r.mod_id()).into();
+    let key = r.menu_type(path, MenuType::of_logic(Arc::new(JavaMenu { id: id.clone() })));
+    r.menu_screen(key, MenuScreen::painted(Arc::new(JavaScreen { id: id.clone() })));
+    KEYS.lock().unwrap_or_else(|e| e.into_inner()).push((id.to_string(), key));
 }
 
-/// 最近打开的菜单类型的完整 id（一次只有一个菜单），写日志用。
-static OPEN: Mutex<String> = Mutex::new(String::new());
-
-/// 出错：同一种菜单的同一个方法只写一次。
-fn failed(what: &str, e: &str) {
+/// 出错：同一种菜单（完整 id）的同一个方法只写一次。
+fn failed(id: &str, what: &str, e: &str) {
     static SAID: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-    let id = OPEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    let key = (id, what.to_string());
+    let key = (id.to_string(), what.to_string());
     if !said.contains(&key) {
-        world::log::error(format!("菜单 {} 的 {what} 出错（同样的错以后不再写）：{e}", key.0));
+        world::log::error(format!("菜单 {id} 的 {what} 出错（同样的错以后不再写）：{e}"));
         said.push(key);
     }
 }
 
-/// 调一个返回 int 数组的 `Callbacks` 方法；返回 null 时是 None。
-fn ints(name: &str, sig: &str, index: i32, items: Option<&[i32]>) -> Result<Option<Vec<i32>>, String> {
+/// Java 给的 int 数组；null 是 None。
+fn ints(env: &mut JNIEnv, a: JIntArray) -> jni::errors::Result<Option<Vec<i32>>> {
+    if a.is_null() {
+        return Ok(None);
+    }
+    let mut v = vec![0; env.get_array_length(&a)? as usize];
+    env.get_int_array_region(&a, 0, &mut v)?;
+    Ok(Some(v))
+}
+
+/// 调一个拿菜单 id、返回 int 数组的 `Callbacks` 方法。
+fn ask(name: &str, id: &str) -> Result<Option<Vec<i32>>, String> {
     item::call(None, |env, c| {
-        let a: JIntArray = match items {
-            Some(v) => {
-                let a = env.new_int_array(v.len() as i32)?;
-                env.set_int_array_region(&a, 0, v)?;
-                env.call_static_method(c, name, sig, &[JValue::Int(index), JValue::Object(&a)])?.l()?.into()
-            }
-            None => env.call_static_method(c, name, sig, &[])?.l()?.into(),
-        };
-        if a.is_null() {
-            return Ok(None);
-        }
-        let mut v = vec![0; env.get_array_length(&a)? as usize];
-        env.get_int_array_region(&a, 0, &mut v)?;
-        Ok(Some(v))
+        let s = env.new_string(id)?;
+        let a = env.call_static_method(c, name, "(Ljava/lang/String;)[I", &[JValue::Object(&s)])?.l()?;
+        ints(env, a.into())
     })
 }
 
 /// 不经过方块，让 Java 那边直接打开一种登记过界面的菜单；接着像平常一样用 [`MenuType`] 和 [`MenuScreen`] 打开界面。
 /// 给测试视图用：有的 jar 登记了菜单，但没有方块打开它。没有这种菜单、出错（写日志）时返回 false。
 pub fn show_menu(id: &str) -> bool {
-    *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = id.to_string();
     let r = item::call(None, |env, c| {
         let s = env.new_string(id)?;
         env.call_static_method(c, "showMenu", "(Ljava/lang/String;)Z", &[JValue::Object(&s)])?.z()
     });
     r.unwrap_or_else(|e| {
-        failed("构造函数", &e);
+        failed(id, "构造函数", &e);
         false
     })
 }
 
-struct JavaMenu;
+/// `id` 是完整的 id：客户端按它另造一个菜单（openspec 变更 bridge-threading，design.md D9）。
+struct JavaMenu {
+    id: Arc<str>,
+}
 
 impl JavaMenu {
     fn accepts(&self, index: usize, s: &Stack) -> u8 {
         let n = be::numbers(&Some(*s)).map(JValue::Int);
         let args = [JValue::Int(index as i32), n[0], n[1], n[2], n[3], n[4], n[5]];
         block::call(Call::Accepts, None, &args).unwrap_or_else(|e| {
-            failed("mayPlace", &e);
+            failed(&self.id, "mayPlace", &e);
             0
         }).clamp(0, 255) as u8
     }
@@ -94,13 +93,13 @@ impl JavaMenu {
 
 impl MenuLogic for JavaMenu {
     fn slots(&self) -> Option<Vec<MenuSlot>> {
-        match ints("menuSlots", "()[I", 0, None) {
+        match ask("menuSlots", &self.id) {
             Ok(v) => Some(v?.chunks_exact(4).map(|s| {
                 let (k, x, y) = (s[1] as u8, s[2] as i16, s[3] as i16);
                 if s[0] == 0 { MenuSlot::container(k, x, y) } else { MenuSlot::player(k, x, y) }
             }).collect()),
             Err(e) => {
-                failed("slots", &e);
+                failed(&self.id, "slots", &e);
                 None
             }
         }
@@ -116,7 +115,13 @@ impl MenuLogic for JavaMenu {
 
     fn quick_move(&self, index: usize, slots: &mut [Slot]) {
         let before: Vec<i32> = slots.iter().flat_map(be::numbers).collect();
-        let done = ints("menuQuickMove", "(I[I)[I", index as i32, Some(&before)).and_then(|v| {
+        let moved = item::call(None, |env, c| {
+            let a = env.new_int_array(before.len() as i32)?;
+            env.set_int_array_region(&a, 0, &before)?;
+            let a = env.call_static_method(c, "menuQuickMove", "(I[I)[I", &[JValue::Int(index as i32), JValue::Object(&a)])?.l()?;
+            ints(env, a.into())
+        });
+        let done = moved.and_then(|v| {
             let v = v.ok_or("没有返回格子")?;
             if v.len() != before.len() {
                 return Err(format!("返回了 {} 个数，要 {}", v.len(), before.len()));
@@ -126,7 +131,7 @@ impl MenuLogic for JavaMenu {
         match done {
             Ok(v) => slots.copy_from_slice(&v),
             // 这一下当没点
-            Err(e) => failed("quickMoveStack", &e),
+            Err(e) => failed(&self.id, "quickMoveStack", &e),
         }
     }
 
@@ -134,7 +139,7 @@ impl MenuLogic for JavaMenu {
         let args = [JValue::Double(eye.x), JValue::Double(eye.y), JValue::Double(eye.z)];
         block::call(Call::StillValid, Frame::edit(c), &args).map_or_else(
             |e| {
-                failed("stillValid", &e);
+                failed(&self.id, "stillValid", &e);
                 false
             },
             |v| v != 0,
@@ -189,14 +194,17 @@ fn play(g: &mut dyn GuiGraphics, ops: &[Op]) {
     }
 }
 
-struct JavaScreen;
+/// `id` 见 [`JavaMenu`]。
+struct JavaScreen {
+    id: Arc<str>,
+}
 
 impl MenuPainter for JavaScreen {
     fn open(&self) -> Option<(i32, i32)> {
-        match ints("screenOpen", "()[I", 0, None) {
+        match ask("screenOpen", &self.id) {
             Ok(v) => v.map(|v| (v[0], v[1])),
             Err(e) => {
-                failed("界面构造函数", &e);
+                failed(&self.id, "界面构造函数", &e);
                 None
             }
         }
@@ -223,15 +231,21 @@ impl MenuPainter for JavaScreen {
             block::call(Call::ScreenPaint, None, &args)
         };
         if let Err(e) = r {
-            failed("界面", &e);
+            failed(&self.id, "界面", &e);
         }
         OPS.with_borrow(|ops| play(g, &ops[..SLOTS_AT.get().unwrap_or(ops.len())]));
     }
 
-    /// Java 那边由方块实体的"关上"回调一起收拾（[`be::closed`]）。
+    /// 客户端的菜单跟着界面收掉；服务端的由方块实体的"关上"回调收拾（[`be::closed`]）。
     fn close(&self) {
         OPS.take();
         SLOTS_AT.set(None);
+        if crate::people::ticks_world() {
+            return;
+        }
+        if let Err(e) = item::call(None, |env, c| env.call_static_method(c, "screenClose", "()V", &[])?.v()) {
+            failed(&self.id, "removed", &e);
+        }
     }
 }
 
@@ -274,7 +288,6 @@ extern "system" fn open_menu<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jin
         let (p, id) = (IVec3::new(x, y, z), text(env, &ty)?);
         let key = KEYS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == id).map(|k| k.1);
         let key = key.ok_or_else(|| format!("菜单类型 {id} 没有注册到引擎"))?;
-        *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = id;
         open(p, |c| c.open_menu(p, key))
     })
 }
