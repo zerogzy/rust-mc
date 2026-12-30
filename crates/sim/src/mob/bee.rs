@@ -246,7 +246,9 @@ impl Mobs {
                     if m.target == env.who {
                         self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who);
                     } else if let Some(j) = self.find(m.target) {
-                        self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2);
+                        if self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2) {
+                            self.after_bite(w.0, m, j);
+                        }
                     }
                     self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
                     m.set(flag::STUNG, true);

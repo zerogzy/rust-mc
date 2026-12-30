@@ -1164,15 +1164,9 @@ impl Mobs {
         of(s, &self.enchantments, EquipmentSlot::MainHand)
     }
 
-    /// `LivingEntity.knockback`：往 `dir` 推，击退抗性照减。
-    pub fn push_back(&mut self, i: usize, power: f64, dir: DVec3) {
-        let m = &mut self.list[i];
-        let power = power * m.knockback_left();
-        if power > 0.0 {
-            let d = dir.with_y(0.0).normalize_or(DVec3::X) * power;
-            m.vel = DVec3::new(m.vel.x / 2.0 + d.x, if m.on_ground { (m.vel.y / 2.0 + power).min(0.4) } else { m.vel.y }, m.vel.z / 2.0 + d.z);
-            m.on_ground = false;
-        }
+    /// 受伤自带的一下之外再推一下，见 [`Mob::pushed`]。
+    pub fn push_back(&mut self, i: usize, power: f64, dir: DVec3, grounded: bool) {
+        self.list[i].pushed(power, dir, grounded);
     }
 
     /// 附魔打中以后的事落在 `id` 那只身上；`owner` 是附魔的主人。
@@ -1191,7 +1185,17 @@ impl Mobs {
     /// 同 [`Self::suffer`]，那一只正拿出来单独算。
     fn suffer_held(&mut self, v: &dyn View, m: &mut Mob, after: &After, owner: &Owner) {
         match *after {
-            After::Hurt { damage, ty } => self.wound(v, m, owner.cause(ty).0, damage),
+            After::Hurt { damage, ty } => {
+                let ((cause, from), health, grounded) = (owner.cause(ty), m.health, m.on_ground);
+                self.wound(v, m, cause, damage);
+                if m.health < health {
+                    m.remember_hurt(cause, owner.id);
+                    (m.attacker, m.attacked) = (owner.id, 100);
+                    if let Some(from) = from {
+                        m.pushed(0.4, m.pos - from, grounded);
+                    }
+                }
+            }
             After::Give(e) => self.add_effect(v, m, e),
             _ => m.mark(after),
         }

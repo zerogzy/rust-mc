@@ -218,6 +218,25 @@ fn 疾跑打的击退() {
     near_vec(p.g.player.delta, DVec3::new(0.0, 0.0, 0.12));
 }
 
+// 站在地上的生物平时带着一点往下的速度：第一下推到 −0.0784 / 2 + 0.4 = 0.3608，第二下照样算在地上，推满 0.4（`LivingEntity.knockback` 不改 `onGround`）
+#[test]
+fn 连着两下击退都算在地上() {
+    for sprinting in [false, true] {
+        let mut p = Play::armed("diamond_sword", FULL);
+        let (cow, beside) = (p.cow(AHEAD), p.cow(BESIDE));
+        for id in [cow, beside] {
+            p.g.mobs.get_mut(id).unwrap().vel.y = -0.0784;
+        }
+        p.g.player.sprinting = sprinting;
+        p.attack(cow);
+        // 站着打：正中的只有一下，旁边的横扫两下；疾跑：正中的两下，不横扫
+        let want = if sprinting { [0.4, -0.0784] } else { [0.3608, 0.4] };
+        for (id, want) in [cow, beside].into_iter().zip(want) {
+            assert!((p.vel(id).y - want).abs() < 1e-7, "疾跑 {sprinting}：{}，应是 {want}", p.vel(id).y);
+        }
+    }
+}
+
 // ---------------- 横扫 ----------------
 
 // 旁边的掉 1 点，从玩家那边推开 0.4，速度减半，再沿朝向（+z）推 0.4（`Player.doSweepAttack`）；够不着的没事
@@ -289,6 +308,15 @@ fn 抗性提升二级挨打() {
         assert_eq!(p.g.player.vitals.amp(Effect::Resistance), Some(1), "前提：抗性提升 II");
         near(p.bitten(4.0), want);
     }
+}
+
+// 饿的伤害标了 bypasses_effects，抗性提升减不了（`LivingEntity.getDamageAfterMagicAbsorb`）
+#[test]
+fn 抗性提升减不了饿() {
+    let mut p = Play::new();
+    p.g.player.affect(Effect::Resistance, 200, 1);
+    assert!(p.g.player.hurt(sim::vitals::Cause::Starve, 1.0));
+    assert_eq!(p.g.player.vitals.health, 19.0);
 }
 
 // ---------------- 耐久 ----------------

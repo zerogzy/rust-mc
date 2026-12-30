@@ -89,12 +89,16 @@ fn hurt(p: &mut Player, id: u32, (by, name): (u32, &str), cause: Cause, v: &dyn 
         mobs.quarrel(by, id);
         mobs.quarrel(id, by);
     }
-    // 被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类
+    blame(p, name);
+    true
+}
+
+/// 死了的话，被谁打死的接在冒号后面；名字前面的 @ 表示是玩家，不是生物种类。
+pub(crate) fn blame(p: &mut Player, name: &str) {
     if let Some(key) = p.vitals.dead.as_mut().filter(|k| !k.contains(':') && !name.is_empty()) {
         key.push_str(":@");
         key.push_str(name);
     }
-    true
 }
 
 /// 玩家 `by` 的箭射中了玩家 `id`（也可能是他自己）。

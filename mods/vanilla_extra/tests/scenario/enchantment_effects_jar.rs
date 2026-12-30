@@ -3,6 +3,7 @@
 //!
 //! 走 `game::Game` 的真路径：物品用 `item replace` 命令给，打人用 `Action::Attack`，挨打经世界的一刻结算。
 //! 没有附魔时的数值另有 `crates/game/tests/scenario/combat_numbers.rs` 钉着。
+//! 标了 `pub` 的辅助，`enchantment_wear_jar`（掉耐久、诅咒）也用。
 
 use crate::vanilla_extra::{kind, setup};
 use game::access::EditWorld;
@@ -33,7 +34,7 @@ fn jar() -> PathBuf {
 
 /// y < 64 是石头，改过的格子记在表里。
 #[derive(Default)]
-struct Flat(HashMap<[i32; 3], BlockId>);
+pub struct Flat(HashMap<[i32; 3], BlockId>);
 
 impl Blocks for Flat {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
@@ -53,7 +54,7 @@ impl EditWorld for Flat {
 
 const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 /// 玩家正前方（+z）2 格。
-const AHEAD: DVec3 = DVec3::new(0.5, 64.0, 2.5);
+pub const AHEAD: DVec3 = DVec3::new(0.5, 64.0, 2.5);
 /// 上面那格旁边 1 格，横扫够得着。
 const BESIDE: DVec3 = DVec3::new(1.5, 64.0, 2.5);
 /// 挨打的生物的血调到这么多，打不死。
@@ -64,21 +65,21 @@ const FULL: u32 = 30;
 const SLOTS: [&str; 4] = ["feet", "legs", "chest", "head"];
 
 /// 附魔的名字（不带命名空间）和等级。
-type Ench<'a> = &'a [(&'a str, i32)];
+pub type Ench<'a> = &'a [(&'a str, i32)];
 
 /// 没有附魔。
-const NONE: Ench<'static> = &[];
+pub const NONE: Ench<'static> = &[];
 
 /// 装着 `vanilla_extra`、附魔从 jar 里读的一局：生存的玩家站在 [`FEET`]，普通难度，不自然生成生物，不自己回血。
-struct Play {
-    g: Game,
-    w: Flat,
+pub struct Play {
+    pub g: Game,
+    pub w: Flat,
     /// 数据包和规则的临时目录跟着它删。
     _packs: CommandGame,
 }
 
 impl Play {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self::over(crate::enchantments::game(Some(&jar())))
     }
 
@@ -99,19 +100,19 @@ impl Play {
         Play { g, w: Flat::default(), _packs: c }
     }
 
-    fn tick(&mut self) {
+    pub fn tick(&mut self) {
         self.g.tick(&mut self.w, &mut NoHost::default());
     }
 
     #[track_caller]
-    fn ok(&mut self, line: &str) {
+    pub fn ok(&mut self, line: &str) {
         let o = self.g.execute(line, PermissionLevel::Gamemasters, &mut self.w);
         assert!(o.error.is_none() && o.results.iter().any(|r| r.0), "{line}：{:?} {:?}", o.error, o.results);
     }
 
     /// 主手换成 `item`，再 [`Self::ready`]。
     #[track_caller]
-    fn hold(&mut self, item: &str, ench: Ench) {
+    pub fn hold(&mut self, item: &str, ench: Ench) {
         self.ok(&format!("item replace entity @s weapon.mainhand with {}", text(item, ench)));
         carries(self.g.inv.items[0], item, ench);
         self.ready();
@@ -119,7 +120,7 @@ impl Play {
 
     /// 穿上一件；要再 [`Self::ready`] 才算进身上。
     #[track_caller]
-    fn wear(&mut self, slot: &str, item: &str, ench: Ench) {
+    pub fn wear(&mut self, slot: &str, item: &str, ench: Ench) {
         self.ok(&format!("item replace entity @s armor.{slot} with {}", text(item, ench)));
         let k = SLOTS.iter().position(|s| *s == slot).expect("盔甲格的名字");
         carries(self.g.inv.armor[k], item, ench);
@@ -127,7 +128,7 @@ impl Play {
 
     /// 四格都穿上 `material` 的，附魔都是 `ench`。
     #[track_caller]
-    fn dress(&mut self, material: &str, ench: Ench) {
+    pub fn dress(&mut self, material: &str, ench: Ench) {
         for (slot, piece) in SLOTS.iter().zip(["boots", "leggings", "chestplate", "helmet"]) {
             self.wear(slot, &format!("{material}_{piece}"), ench);
         }
@@ -144,7 +145,7 @@ impl Play {
 
     /// 清掉生物，玩家满血站回原地，等到蓄满力、受伤冷却过去。
     #[track_caller]
-    fn ready(&mut self) {
+    pub fn ready(&mut self) {
         self.g.mobs.list.clear();
         self.home();
         for _ in 0..=FULL {
@@ -157,7 +158,7 @@ impl Play {
     }
 
     /// 满血、不饿、静止地站在 [`FEET`]。
-    fn home(&mut self) {
+    pub fn home(&mut self) {
         let p = &mut self.g.player;
         (p.pos, p.old_pos, p.delta, p.fall_distance, p.on_ground) = (FEET, FEET, DVec3::ZERO, 0.0, true);
         (p.vitals.health, p.vitals.food, p.vitals.saturation) = (20.0, 20, 5.0);
@@ -172,11 +173,11 @@ impl Play {
         id
     }
 
-    fn cow(&mut self, at: DVec3) -> u32 {
+    pub fn cow(&mut self, at: DVec3) -> u32 {
         self.mob(Kind::Cow, at)
     }
 
-    fn attack(&mut self, id: u32) {
+    pub fn attack(&mut self, id: u32) {
         self.g.act(Action::Attack { entity: Pointed::Mob(id) }, &mut self.w);
     }
 
@@ -187,7 +188,7 @@ impl Play {
 
     /// 生物掉了多少血。
     #[track_caller]
-    fn lost(&self, id: u32) -> f32 {
+    pub fn lost(&self, id: u32) -> f32 {
         HEALTH - self.g.mobs.get(id).expect("生物没了").health
     }
 
@@ -210,7 +211,7 @@ impl Play {
 
     /// 从 13 格高摔到石头上，得到掉了几点血。不减伤时是 13 − 3 = 10（`LivingEntity.calculateFallDamage`）。
     #[track_caller]
-    fn fallen(&mut self) -> f32 {
+    pub fn fallen(&mut self) -> f32 {
         self.ready();
         let p = &mut self.g.player;
         let top = FEET + DVec3::Y * 13.0;
@@ -227,7 +228,7 @@ impl Play {
 
     /// 身上的火烧一下（`Entity.baseTick`：剩的刻数是 20 的倍数时 1 点 `minecraft:on_fire`），得到掉了几点血。
     #[track_caller]
-    fn burnt(&mut self) -> f32 {
+    pub fn burnt(&mut self) -> f32 {
         self.ready();
         // 直接写剩的刻数：火焰保护还会让 `ignite` 点得更短，那是另一个效果
         self.g.player.vitals.fire = 20;
@@ -312,21 +313,21 @@ fn probe(r: &mut Registrar) {
 }
 
 /// 命令里的物品写法。
-fn text(item: &str, ench: Ench) -> String {
+pub fn text(item: &str, ench: Ench) -> String {
     let list: Vec<String> = ench.iter().map(|(id, level)| format!("{id}:{level}")).collect();
     if list.is_empty() { item.to_string() } else { format!("{item}[enchantments={{{}}}]", list.join(",")) }
 }
 
 /// 这一格是 `item`，附魔正好是这些。
 #[track_caller]
-fn carries(s: Slot, item: &str, ench: Ench) {
+pub fn carries(s: Slot, item: &str, ench: Ench) {
     let s = s.unwrap_or_else(|| panic!("前提：有 {item}"));
     let want: Vec<(String, i32)> = ench.iter().map(|(id, level)| (format!("minecraft:{id}"), *level)).collect();
     assert_eq!((s.name(), read(&s, ENCHANTMENTS)), (item, want), "前提：物品和附魔");
 }
 
 #[track_caller]
-fn near(got: f32, want: f32) {
+pub fn near(got: f32, want: f32) {
     assert!((got - want).abs() < 1e-4, "是 {got}，应是 {want}");
 }
 
@@ -664,4 +665,95 @@ fn 荆棘() {
         // 均匀地取：130 次都不小于 2（或都不大于 4）的机会是 0.75^130，不到 1e-16
         assert!(back.iter().any(|b| b.zombie < 2.0) && back.iter().any(|b| b.zombie > 4.0), "反伤的大小是随机的");
     }
+}
+
+/// 0.55^40 不到 1e-10：40 下里一次也没触发的机会。
+const TRIES: usize = 40;
+
+// 审查 2.4 第 3 条：`ServerPlayer.die` 当场掉光装备，所以打死人的那一下不会被荆棘反伤；开着不掉落时照样反
+#[test]
+fn 打死了穿荆棘的不反伤() {
+    for keep in [0, 1] {
+        let mut p = Play::new();
+        assert!(p.g.lv.game_rules.set(Rule::KEEP_INVENTORY, keep));
+        p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
+        p.ready();
+        let id = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, 1.7));
+        let mut back = 0;
+        for _ in 0..TRIES {
+            let v = &mut p.g.player.vitals;
+            (v.health, v.cooldown, v.dead) = (20.0, 0, None);
+            let m = p.g.mobs.get_mut(id).unwrap();
+            (m.health, m.invul) = (HEALTH, 0);
+            assert!(p.g.player.vitals.worn.list.len() == 1, "前提：荆棘还穿在身上");
+            p.g.mobs.out.hit(kind("zombie"), id, 1000.0, AHEAD, PLAYER);
+            p.g.world_tick(&mut p.w, false);
+            assert!(!p.g.player.alive(), "前提：打死了");
+            back += (p.lost(id) > 0.0) as usize;
+        }
+        assert_eq!(back > 0, keep == 1, "不掉落 {keep}：反了 {back} 下");
+    }
+}
+
+// 审查 2.4 第 6 条：受伤冷却里补差额的那种，荆棘不推人（`hurtServer` 的 `tookFullDamage`）；平常推
+#[test]
+fn 冷却里的荆棘不推人() {
+    let mut p = Play::new();
+    p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
+    let chest = p.g.inv.armor[2].take();
+    let id = p.zombie(chest, 8.0);
+    for cooldown in [0, 15] {
+        let mut hurt = 0;
+        for _ in 0..TRIES {
+            let me = &mut p.g.player;
+            (me.vitals.health, me.vitals.cooldown, me.vitals.last_hurt, me.delta) = (20.0, cooldown, 0.5, DVec3::ZERO);
+            let m = p.g.mobs.get_mut(id).unwrap();
+            (m.health, m.invul) = (HEALTH, 0);
+            p.attack(id);
+            if p.g.player.vitals.health < 20.0 {
+                hurt += 1;
+                assert_eq!(p.g.player.delta != DVec3::ZERO, cooldown == 0, "冷却 {cooldown}");
+            }
+        }
+        assert!(hurt > 0, "前提：荆棘触发过，冷却 {cooldown}");
+    }
+}
+
+// 审查 2.4 第 5 条：装备的附魔给了最大生命，手里的东西掉耐久、换东西都不削血；脱下来才削到 20
+#[test]
+fn 装备加的最大生命() {
+    let mut c = crate::enchantments::game(Some(&jar()));
+    c.write(
+        "data/minecraft/enchantment/respiration.json",
+        r##"{"description":"x","supported_items":"#minecraft:enchantable/head_armor","weight":7,"max_level":3,"anvil_cost":1,"slots":["head"],
+            "min_cost":{"base":1,"per_level_above_first":11},"max_cost":{"base":21,"per_level_above_first":11},
+            "effects":{"minecraft:attributes":[{"id":"t:life","attribute":"minecraft:max_health","amount":20.0,"operation":"add_value"}]}}"##,
+    );
+    c.reopen();
+    let mut p = Play::over(c);
+    p.wear("head", "diamond_helmet", &[("respiration", 1)]);
+    p.hold("diamond_pickaxe", &[]);
+    p.g.player.vitals.health = 40.0;
+    p.tick();
+    assert_eq!((p.g.player.vitals.max_health(), p.g.player.vitals.health), (40.0, 40.0), "前提：上限 40");
+    p.g.inv.items[0].as_mut().unwrap().damage += 1;
+    p.tick();
+    assert_eq!(p.g.player.vitals.health, 40.0, "掉耐久");
+    p.g.inv.items[0] = sim::item::Stack::named("diamond_sword", 1);
+    p.tick();
+    assert_eq!(p.g.player.vitals.health, 40.0, "换手里的东西");
+    p.g.inv.armor[3] = None;
+    p.tick();
+    assert_eq!(p.g.player.vitals.health, 20.0, "脱下来");
+}
+
+// 审查 2.4 第 9 条：火焰附加 II 点着 160 刻，身上的 burning_time 照乘（`LivingEntity.igniteForTicks`）
+#[test]
+fn 生物的燃烧时间() {
+    let mut p = Play::new();
+    p.hold("diamond_sword", &[("fire_aspect", 2)]);
+    let id = p.mob(kind("zombie"), AHEAD);
+    p.g.mobs.get_mut(id).unwrap().set_attribute_base(sim::attribute::BURNING_TIME, Some(0.4));
+    p.attack(id);
+    assert_eq!(p.g.mobs.get(id).unwrap().fire, 64);
 }

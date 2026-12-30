@@ -150,7 +150,7 @@ impl Cause {
 
     /// 抗性提升减不了。
     pub fn bypasses_resistance(self) -> bool {
-        self == Cause::Void || self.tagged("bypasses_resistance")
+        matches!(self, Cause::Void | Cause::Starve) || self.tagged("bypasses_resistance") || self.tagged("bypasses_effects")
     }
 
     /// 附魔的保护减不了：饿的、监守者的声波（标签 `bypasses_effects`、`bypasses_enchantments`）。

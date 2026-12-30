@@ -74,6 +74,9 @@ impl P<'_> {
         for m in &made.missed {
             world::log::warn(format!("附魔 {id} 有一条效果不起作用，它的条件引擎算不了：{m}"));
         }
+        if made.idle > 0 && !id.starts_with("minecraft:") {
+            world::log::warn(format!("附魔 {id} 有 {} 条打中以后的效果引擎不做", made.idle));
+        }
         e.works = Works(Arc::new(made));
         Ok(e)
     }

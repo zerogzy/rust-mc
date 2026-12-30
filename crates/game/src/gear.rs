@@ -49,18 +49,17 @@ impl Gear {
         if !p.vitals.worn.update([inv.selected_stack(), inv.offhand, feet, legs, chest, head], all) {
             return;
         }
-        for (a, id) in self.added.drain(..) {
-            p.remove_attribute_modifier(a, id);
-        }
-        for h in &p.vitals.worn.list.clone() {
+        let mut new = Vec::new();
+        for h in &p.vitals.worn.list {
             for m in &h.enchantment.works.attributes {
                 // EnchantmentAttributeEffect.idForSlot
                 let id = Identifier::parse(&format!("{}/{}", m.id, h.slot.name()));
                 let (Some(a), Ok(id), Some(operation)) = (Attribute::from_id(&m.attribute), id, ModifierOperation::named(&m.operation)) else { continue };
-                p.add_attribute_modifier(a, AttributeModifier { id, amount: (m.amount)(h.level) as f64, operation }, false);
-                self.added.push((a, id));
+                new.push((a, AttributeModifier { id, amount: (m.amount)(h.level) as f64, operation }));
             }
         }
+        p.swap_attribute_modifiers(&self.added, &new);
+        self.added = new.iter().map(|(a, m)| (*a, m.id)).collect();
     }
 
     /// 每刻：算护甲和手里的武器、换了护甲出声。返回哪几格换了。

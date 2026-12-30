@@ -34,7 +34,7 @@ fn official_enchantments_registered() {
 /// 变更 enchantment-effects 任务 1.3：43 种的效果和条件全部认得、算得了，数值照 jar
 #[test]
 fn official_effects_are_understood() {
-    use sim::enchantment::{Scene, Value};
+    use sim::enchantment::{Being, Scene, Value};
     let g = modded();
     let all = g.commands.enchantments();
     let missed: Vec<_> = all.iter().filter(|e| !e.works.missed.is_empty()).map(|e| (e.id.clone(), e.works.missed.clone())).collect();
@@ -52,6 +52,17 @@ fn official_effects_are_understood() {
     assert_eq!(guard("minecraft:feather_falling", &hit(4, "minecraft:lava")), 0.0);
     let frost = &all.get("minecraft:frost_walker").expect("有冰霜行者").works;
     assert!(frost.immune(&hit(1, "minecraft:hot_floor"), &mut || 0.5) && !frost.immune(&hit(1, "minecraft:lava"), &mut || 0.5));
+    // 灵魂疾行冒粒子：在灵魂沙上走着，每 5 刻一次
+    let sand = world::blocks::reg().default_of("soul_sand").expect("有灵魂沙");
+    let soul = &all.get("minecraft:soul_speed").expect("有灵魂疾行").works;
+    let on = |below, ticks, x| {
+        let mut b = Being::some_player();
+        (b.on_ground, b.below, b.motion, b.ticks) = (true, Some(below), glam::DVec3::X * x, ticks);
+        b
+    };
+    let puffs = |b: Being| soul.tick[0].fits(&Scene { this: Some(b), ..empty(1) }, &mut || 0.5);
+    assert!(puffs(on(sand, 10, 0.1)) && !puffs(on(sand, 11, 0.1)) && !puffs(on(sand, 10, 0.0)));
+    assert!(!puffs(on(world::STONE, 10, 0.1)));
     assert!(all.get("minecraft:binding_curse").is_some_and(|e| e.works.prevent_armor_change));
     assert!(all.get("minecraft:vanishing_curse").is_some_and(|e| e.works.prevent_equipment_drop));
 }

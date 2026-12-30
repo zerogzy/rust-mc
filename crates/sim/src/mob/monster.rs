@@ -8,6 +8,7 @@
 use super::attributes::{AttributeModifier, ModifierOperation};
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use crate::attribute::BURNING_TIME;
 use crate::enchantment_helper::After;
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
@@ -446,6 +447,16 @@ impl Mob {
         self.ext.as_ref().map(|e| &e.gear).filter(|g| g.iter().any(Option::is_some))
     }
 
+    /// `LivingEntity.knockback`：往 `dir` 推，击退抗性照减。`grounded` = 挨打之前在不在地上：原版被推了，落地的标记这一刻不变。
+    pub(super) fn pushed(&mut self, power: f64, dir: DVec3, grounded: bool) {
+        let power = power * self.knockback_left();
+        if power > 0.0 {
+            let d = dir.with_y(0.0).normalize_or(DVec3::X) * power;
+            self.vel = DVec3::new(self.vel.x / 2.0 + d.x, if grounded { (self.vel.y / 2.0 + power).min(0.4) } else { self.vel.y }, self.vel.z / 2.0 + d.z);
+            self.on_ground = false;
+        }
+    }
+
     /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。
     pub(super) fn mark(&mut self, after: &After) {
         match *after {
@@ -513,6 +524,8 @@ impl Mob {
 
     /// `igniteForTicks`：烧得更久才改。
     pub fn ignite(&mut self, ticks: i16) {
+        // LivingEntity.igniteForTicks
+        let ticks = if self.ext.is_some() { (ticks as f64 * self.attribute_value(BURNING_TIME)).ceil() as i16 } else { ticks };
         self.fire = self.fire.max(ticks);
     }
 

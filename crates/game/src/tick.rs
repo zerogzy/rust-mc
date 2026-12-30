@@ -267,7 +267,7 @@ impl Game {
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                 // EnchantmentHelper.doPostAttackEffects：荆棘、生物手里的火焰附加
                 if let Some(&(_, mob)) = out.hit_by.iter().find(|b| b.0 == n) {
-                    self.as_player(who, |g| crate::aftermath::bitten(who, &mut g.player, &mut g.inv, &crate::access::Sight(&*w), &mut g.mobs, mob));
+                    self.as_player(who, |g| crate::aftermath::bitten(who, &g.lv, &mut g.player, &mut g.inv, &crate::access::Sight(&*w), &mut g.mobs, mob));
                 }
             }
         }

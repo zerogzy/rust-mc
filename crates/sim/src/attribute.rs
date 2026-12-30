@@ -389,6 +389,14 @@ impl Player {
         self.vitals.attribute_updated(a);
     }
 
+    /// 一批修饰符换成另一批（都不存档），全换完才看血、黄心超没超上限（`refreshDirtyAttributes`）。
+    pub fn swap_attribute_modifiers(&mut self, old: &[(Attribute, Identifier)], new: &[(Attribute, AttributeModifier)]) {
+        let v = &mut self.vitals;
+        old.iter().for_each(|(a, id)| _ = v.attrs.remove(*a, *id));
+        new.iter().for_each(|(a, m)| v.attrs.add(*a, *m, false));
+        old.iter().map(|x| x.0).chain(new.iter().map(|x| x.0)).for_each(|a| v.attribute_updated(a));
+    }
+
     pub fn remove_attribute_modifier(&mut self, a: Attribute, id: Identifier) -> bool {
         let gone = self.vitals.attrs.remove(a, id);
         if gone {

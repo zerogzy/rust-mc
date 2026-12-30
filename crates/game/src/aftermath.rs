@@ -5,10 +5,13 @@ use crate::inventory::Inventory;
 use sim::damage_type::By;
 use sim::enchantment::{Being, Target};
 use sim::enchantment_helper::{After, Held, Owner, Source, post_attack};
-use sim::level::View;
+use sim::gamerules::Rule;
+use sim::level::{Event, Level, View};
 use sim::mob::{Mob, Mobs, monster::EquipmentSlot};
 use sim::player::{GameMode, Player};
+use sim::particle::ParticleCmd;
 use sim::vitals::Cause;
+use world::Identifier;
 
 pub(crate) fn owner(id: u32, p: &Player) -> Owner {
     Owner { by: By::Player, id, pos: p.pos }
@@ -24,6 +27,12 @@ pub(crate) fn ahead(p: &Player) -> glam::DVec3 {
     glam::DVec3::new(-a.sin(), 0.0, a.cos())
 }
 
+/// 附魔多加了伤害时冒的粒子（`Player.magicCrit`）。原版跟着实体放 3 刻，这里一次放完。
+pub(crate) fn magic_crit(at: &sim::Aabb) -> Event {
+    let (size, particle) = (at.max - at.min, Identifier::parse("minecraft:enchanted_hit").expect("写死的名字"));
+    Event::Particles(ParticleCmd { particle, color: None, scale: 1.0, thing: None, pos: at.min + size * 0.5, count: 24, dist: size / 6.0, speed: 0.5 })
+}
+
 /// 一件事落在 `p` 身上。
 pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &After, owner: &Owner) {
     match *after {
@@ -31,8 +40,10 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
         After::Give(e) => p.add_effect(e),
         After::Hurt { damage, ty } => {
             let (cause, from) = owner.cause(ty);
+            // 受伤冷却里补差额的不推（`hurtServer` 的 `tookFullDamage`）
+            let full = p.vitals.cooldown <= 10 || cause.bypasses_cooldown();
             if p.hurt_in(v, cause, damage)
-                && let Some(from) = from
+                && let Some(from) = from.filter(|_| full)
             {
                 crate::tick::knock_back(p, from, 0.4);
             }
@@ -72,15 +83,21 @@ pub(crate) fn lands_on_victim(f: &sim::enchantment_helper::Follow) -> bool {
     (if matches!(f.after, After::Wear(..)) { f.owner } else { f.who }) == Target::Victim
 }
 
+/// 挨打的玩家身上起作用的附魔。打死了的东西已经掉了（`ServerPlayer.die`），除非不掉落。
+pub(crate) fn worn(p: &Player, lv: &Level) -> Vec<Held> {
+    if p.alive() || lv.game_rules.on(Rule::KEEP_INVENTORY) { p.vitals.worn.list.clone() } else { Vec::new() }
+}
+
 /// 玩家 `p` 被 `mob` 那只近身打伤了以后。
-pub(crate) fn bitten(me: u32, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, mob: u32) {
+pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, mob: u32) {
     let Some(m) = mobs.get(mob) else { return };
     let weapon = mobs.weapon(m, true);
-    if p.vitals.worn.list.is_empty() && weapon.is_empty() {
+    let worn = worn(p, lv);
+    if worn.is_empty() && weapon.is_empty() {
         return;
     }
     let (src, theirs, mine) = (Source::melee(Cause::Mob(m.kind), Being::mob(m)), mob_owner(m), owner(me, p));
-    let (worn, this) = (p.vitals.worn.list.clone(), Being::player(p));
+    let this = Being::player(p);
     for f in post_attack(&worn, &weapon, this, &src, &mut || p.vitals.rand()) {
         let by = if f.owner == Target::Victim { &mine } else { &theirs };
         if lands_on_victim(&f) { suffer(p, inv, v, &f.after, by) } else { mobs.suffer(v, mob, &f.after, by) }

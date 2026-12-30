@@ -5,6 +5,7 @@
 //! 所以写错了和原版一样整种附魔读不出来；写得对、但快照里没有的条件算不了，那一条效果不起作用，写警告。
 
 use super::ench::Leveled;
+use super::predicate::opt_doubles;
 use super::read::{P, R, boolean, float, id, list, map, need, opt, string, unknown};
 use crate::commands::entity::EType;
 use crate::commands::item_test::ItemPredicate;
@@ -12,6 +13,7 @@ use crate::commands::nbt::{Compound, Tag};
 use crate::damage_type::DamageType;
 use crate::item::Stack;
 use crate::vitals::Effect;
+use glam::DVec3;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -33,6 +35,11 @@ pub struct Being {
     pub riding: bool,
     /// 脚下影响走路的那一格（`getBlockPosBelowThatAffectsMyMovement`）。
     pub below: Option<BlockId>,
+    /// 一刻走多少（`getKnownMovement`）、已经落了多高。
+    pub motion: DVec3,
+    pub fall: f64,
+    /// 活了多少刻（`tickCount`）。
+    pub ticks: u64,
 }
 
 /// 算效果那一刻的情形（`LootContext`）。
@@ -144,11 +151,23 @@ pub struct Effects {
     pub prevent_armor_change: bool,
     /// 快照算不了、所以不起作用的。
     pub missed: Vec<String>,
+    /// 打中以后的效果里引擎不做的有几条。
+    pub idle: usize,
 }
 
 impl fmt::Debug for Effects {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Effects({:?})", self.values.keys())
+    }
+}
+
+impl Act {
+    /// 引擎一点也做不了：用得到它的物品游戏里还没有。光有声音、粒子不算做得了。
+    fn idle(&self) -> bool {
+        match self {
+            Act::All(l) => l.iter().any(Act::idle) && l.iter().all(|a| a.idle() || matches!(a, Act::Sound(_) | Act::Particles(_))),
+            a => matches!(a, Act::Other(_)),
+        }
     }
 }
 
@@ -226,7 +245,15 @@ impl P<'_> {
                     for t in list(t)? {
                         let c = map(t)?;
                         let (enchanted, affected) = (Target::read(need(c, "enchanted")?)?, Target::read(need(c, "affected")?)?);
-                        out.post_attack.extend(self.when(t, missed, &Self::act)?.map(|w| (enchanted, affected, w)));
+                        // 做不了的效果，条件算不算得了没有关系
+                        let own = &mut Vec::new();
+                        let w = self.when(t, own, &Self::act)?;
+                        if !self.act(need(c, "effect")?)?.idle() {
+                            missed.append(own);
+                            out.post_attack.extend(w.map(|w| (enchanted, affected, w)));
+                        } else {
+                            out.idle += 1;
+                        }
                     }
                 }
                 "location_changed" => out.location_changed = self.whens(t, missed, Self::act)?,
@@ -326,7 +353,7 @@ impl P<'_> {
             "ignite" => Act::Ignite(value("duration")?),
             "damage_entity" => Act::Damage { min: value("min_damage")?, max: value("max_damage")?, kind: self.damage_kind(&id(need(c, "damage_type")?)?)? },
             "apply_mob_effect" => Act::Give {
-                effects: self.set("mob_effect", need(c, "to_apply")?)?.iter().filter_map(|e| crate::effect::parse(e)).collect(),
+                effects: self.set("mob_effect", need(c, "to_apply")?)?.iter().map(|e| crate::commands::args::effect(e).ok_or_else(|| format!("引擎没有状态效果 {e}"))).collect::<R<_>>()?,
                 duration: [value("min_duration")?, value("max_duration")?],
                 amplifier: [value("min_amplifier")?, value("max_amplifier")?],
             },
@@ -445,6 +472,23 @@ impl P<'_> {
                     }
                     Arc::new(move |b| b.below.is_some_and(|x| test.state(x)))
                 }
+                // `MovementPredicate.matches`：按一秒走多少比
+                "movement" => {
+                    let c = map(t)?;
+                    let axis = [opt_doubles(c, "x")?, opt_doubles(c, "y")?, opt_doubles(c, "z")?];
+                    let (speed, flat, up, fall) = (opt_doubles(c, "speed")?, opt_doubles(c, "horizontal_speed")?, opt_doubles(c, "vertical_speed")?, opt_doubles(c, "fall_distance")?);
+                    Arc::new(move |b| {
+                        let v = b.motion * 20.0;
+                        axis.iter().zip(v.to_array()).all(|(b, v)| b.has(v)) && speed.has_square(v.length_squared()) && flat.has_square(v.x * v.x + v.z * v.z) && up.has(v.y.abs()) && fall.has(b.fall)
+                    })
+                }
+                "periodic_tick" => {
+                    let n = super::read::int(t)?;
+                    if n < 1 {
+                        return Err(Miss::Wrong(format!("Value must be positive: {n}")));
+                    }
+                    Arc::new(move |b| b.ticks % n as u64 == 0)
+                }
                 k => return Err(Miss::Unknown(format!("entity_properties 的 {k}"))),
             });
         }
@@ -457,7 +501,7 @@ impl P<'_> {
             let get: fn(&Being) -> bool = match k.as_str() {
                 "is_on_ground" => |b| b.on_ground,
                 "is_on_fire" => |b| b.on_fire,
-                "is_flying" => |b| b.flying,
+                "is_flying" => |b| b.flying || b.gliding,
                 "is_fall_flying" => |b| b.gliding,
                 "is_in_water" => |b| b.in_water,
                 _ => return Err(Miss::Unknown(format!("flags 的 {k}"))),
@@ -479,6 +523,15 @@ mod tests {
             i += 1;
             l[(i - 1) % l.len()]
         }
+    }
+
+    /// 有做得了的就不算做不了。
+    #[test]
+    fn idle_acts() {
+        let (other, sound) = (|| Act::Other("explode".into()), || Act::Sound(Compound::new()));
+        assert!(other().idle() && Act::All(vec![other(), sound()]).idle());
+        assert!(!sound().idle() && !Act::All(vec![sound()]).idle(), "只有声音的照样要算条件");
+        assert!(!Act::All(vec![other(), Act::Ignite(Arc::new(|_| 1.0))]).idle());
     }
 
     /// `RemoveBinomial.process`：小的一个个掷，大的用正态分布，两种平均都是 n × p。

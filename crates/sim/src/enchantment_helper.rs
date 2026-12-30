@@ -58,14 +58,15 @@ pub struct Worn {
 }
 
 impl Worn {
-    /// 返回起作用的附魔可能变了没有。
+    /// 返回起作用的附魔变了没有：只掉了耐久的不算。
     pub fn update(&mut self, gear: [Slot; 6], all: &Arc<Enchantments>) -> bool {
         if self.gear == gear && Arc::ptr_eq(&self.all, all) {
             return false;
         }
         (self.gear, self.all) = (gear, all.clone());
-        self.list = worn(&gear, all);
-        true
+        let was = std::mem::replace(&mut self.list, worn(&gear, all));
+        let key = |h: &Held| (Arc::as_ptr(&h.enchantment), h.level, h.slot);
+        !was.iter().map(key).eq(self.list.iter().map(key))
     }
 }
 
@@ -80,7 +81,7 @@ pub fn worn(gear: &[Slot; 6], all: &Enchantments) -> Vec<Held> {
 impl Being {
     /// 只知道是什么。
     pub(crate) fn plain(ty: EType) -> Self {
-        Being { ty, on_ground: false, on_fire: false, flying: false, gliding: false, in_water: false, riding: false, below: None }
+        Being { ty, on_ground: false, on_fire: false, flying: false, gliding: false, in_water: false, riding: false, below: None, motion: DVec3::ZERO, fall: 0.0, ticks: 0 }
     }
 
     /// 不知道是哪一个玩家。
@@ -93,11 +94,12 @@ impl Being {
     }
 
     pub fn player(p: &Player) -> Self {
-        Being { on_ground: p.on_ground, on_fire: p.vitals.fire > 0, flying: p.flying, gliding: p.gliding > 0, in_water: p.water > 0.0, ..Self::plain(EType::Player) }
+        Being { on_ground: p.on_ground, on_fire: p.vitals.fire > 0, flying: p.flying, gliding: p.gliding > 0, in_water: p.water > 0.0, motion: p.pos - p.old_pos, fall: p.fall_distance, ticks: p.tick_count as u64, ..Self::plain(EType::Player) }
     }
 
     pub fn mob(m: &Mob) -> Self {
-        Being { on_ground: m.on_ground, on_fire: m.on_fire(), ..Self::kind(m.kind) }
+        // 生物不记活了多少刻
+        Being { on_ground: m.on_ground, on_fire: m.on_fire(), in_water: m.wet, motion: m.vel, fall: m.fall as f64, ..Self::kind(m.kind) }
     }
 }
 

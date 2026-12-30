@@ -13,7 +13,7 @@
 use crate::inventory::{Inventory, Stack};
 use crate::action::{Action, Outcome, PlayerAct, Pointed};
 use crate::access::{EditWorld, Sight, edit, weapon};
-use crate::aftermath::{ahead, lands_on_victim, owner, struck_mob, suffer};
+use crate::aftermath::{ahead, lands_on_victim, magic_crit, owner, struck_mob, suffer};
 use crate::body::Seat;
 use glam::{DVec3, IVec3};
 use sim::attribute;
@@ -165,7 +165,6 @@ impl Eating {
 /// 横扫够到正中那一个身体外面多远（Player.sweepAttack）。
 pub(crate) const SWEEP: DVec3 = DVec3::new(1.0, 0.25, 1.0);
 
-/// 打出去的一下。
 /// 受伤自带的击退（`LivingEntity.dealDefaultKnockback`）；横扫沿朝向补的也是这么多。
 const KNOCK: f64 = 0.4;
 
@@ -188,6 +187,7 @@ pub(crate) struct Swept {
     tool: Option<Stack>,
 }
 
+/// 打出去的一下。
 #[derive(Clone, Copy)]
 pub(crate) struct Blow {
     pub damage: f32,
@@ -715,19 +715,23 @@ impl Interact {
         let all = b.mobs.enchantments.clone();
         let weapon = arms(tool, &all);
         let o = &b.mobs.list[i];
-        let (id, at, this, worn) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o));
-        let damage = blow.damage + blow.magic(&weapon, this, p);
+        let (id, at, this, worn, grounded) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o), o.on_ground);
+        let magic = blow.magic(&weapon, this, p);
+        let damage = blow.damage + magic;
         if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), KNOCK) {
             p.sound("entity.player.attack.nodamage", 1.0, 1.0, 0.0);
             return;
         }
         let push = blow.push(&weapon, this, p);
         self.push_off(p, push);
-        b.mobs.push_back(i, push, ahead(p));
+        b.mobs.push_back(i, push, ahead(p), grounded);
         let m = &b.mobs.list[i];
         if crit {
             let puff = sim::level::Event::Puff { kind: "crit", pos: m.pos + DVec3::Y * m.height() * 0.6, spread: DVec3::splat(m.width() * 0.5), count: 12 };
             b.mobs.out.events.push(puff);
+        }
+        if magic > 0.0 {
+            b.mobs.out.events.push(magic_crit(&at));
         }
         if blow.sweeps(p, name) {
             self.sweep_mobs(p, inv, w, b, &at, id, &blow);
@@ -766,10 +770,10 @@ impl Interact {
         for j in 0..b.mobs.list.len() {
             let o = &b.mobs.list[j];
             if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                let (id, worn, this) = (o.id, b.mobs.worn(o), Being::mob(o));
+                let (id, worn, this, grounded) = (o.id, b.mobs.worn(o), Being::mob(o), o.on_ground);
                 let damage = blow.swept(&weapon, this, p);
                 if b.mobs.hurt(&Sight(w), j, damage, b.env.who, Some(p.pos), KNOCK) {
-                    b.mobs.push_back(j, KNOCK, ahead(p));
+                    b.mobs.push_back(j, KNOCK, ahead(p), grounded);
                     struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &worn, &acts);
                 }
             }
@@ -1675,13 +1679,17 @@ impl crate::Game {
         let weapon = arms(tool, &self.lv.enchantments);
         let victim = self.body_of(id).unwrap();
         let (at, this) = (victim.bbox(), Being::player(victim));
-        let damage = blow.damage + blow.magic(&weapon, this, &mut self.player);
+        let magic = blow.magic(&weapon, this, &mut self.player);
+        let damage = blow.damage + magic;
         if self.hit_player(id, w, damage) {
             let push = blow.push(&weapon, this, &mut self.player);
             self.hands_on.push_off(&mut self.player, push);
             let dir = ahead(&self.player);
             if let Some(p) = self.body_of_mut(id) {
                 crate::tick::push_back(p, dir, push);
+            }
+            if magic > 0.0 {
+                self.lv.events.push(magic_crit(&at));
             }
             if blow.crit {
                 let size = at.max - at.min;
@@ -1730,16 +1738,17 @@ impl crate::Game {
         let weapon = tool.map_or_else(Vec::new, |t| in_slot(&t, &self.lv.enchantments, EquipmentSlot::MainHand));
         let me = self.id;
         let Some(o) = self.others.iter_mut().find(|o| o.present && o.id == id) else { return };
-        if weapon.is_empty() && o.player.vitals.worn.list.is_empty() {
+        let (worn, this) = (crate::aftermath::worn(&o.player, &self.lv), Being::player(&o.player));
+        if weapon.is_empty() && worn.is_empty() {
             return;
         }
-        let (worn, this) = (o.player.vitals.worn.list.clone(), Being::player(&o.player));
         let src = Source::melee(Cause::PlayerAttack, Being::player(&self.player));
         let (theirs, mine) = (owner(id, &o.player), owner(me, &self.player));
         for f in post_attack(&worn, &weapon, this, &src, &mut || self.player.vitals.rand()) {
-            let by = if f.owner == Target::Victim { &theirs } else { &mine };
+            let (by, name) = if f.owner == Target::Victim { (&theirs, &o.me.name) } else { (&mine, &self.cmd.me.name) };
             let (p, inv) = if lands_on_victim(&f) { (&mut o.player, &mut o.inv) } else { (&mut self.player, &mut self.inv) };
             suffer(p, inv, &Sight(w), &f.after, by);
+            crate::rivals::blame(p, name);
         }
     }
 

@@ -441,24 +441,33 @@ impl GoalCtx<'_> {
             let mobs = &mut *self.mobs;
             damage = enchantment_helper::change(&weapon, Value::Damage, this, &src, &mut || mobs.f(), damage);
         }
-        self.hurt_entity(e, damage)
+        self.strike_entity(e, damage, true)
     }
 
     /// `hurtServer(level, damageSources().mobAttack(this), damage)`
     pub fn hurt_entity(&mut self, e: EntityRef, damage: f32) -> bool {
+        self.strike_entity(e, damage, false)
+    }
+
+    /// 同 [`Self::hurt_entity`]，`effects` = 打伤了接着算附魔的事（`EnchantmentHelper.doPostAttackEffects`：荆棘、火焰附加）。
+    pub fn strike_entity(&mut self, e: EntityRef, damage: f32, effects: bool) -> bool {
         match e {
             EntityRef::Human(id) => {
                 if !self.can_attack(e) {
                     return false;
                 }
-                self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id);
+                if effects {
+                    self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id);
+                } else {
+                    self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
+                }
                 self.mobs.quarrel(id, self.m.id); // 狗来帮主人
                 true
             }
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
                 let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
-                if hurt {
+                if hurt && effects {
                     self.mobs.after_bite(self.w.0, self.m, j);
                 }
                 hurt
