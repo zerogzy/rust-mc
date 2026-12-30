@@ -254,6 +254,14 @@ fn raised_shields_use_the_blocking_display() {
         for (used, model) in [(None, idle), (Some(0), raised), (Some(40), raised)] {
             assert_eq!(paint(&shield, used).look.gui.trans[0], model as f32, "用了 {used:?} 刻");
         }
+        // 自己举着的时候，掉在地上的、挂在展示框里的、另一只手里的都不跟着变
+        crate::gui::USING.store((shield.id as u64) << 32 | 1, std::sync::atomic::Ordering::Relaxed);
+        for at in [crate::blockitem::At::Ground, crate::blockitem::At::Gui] {
+            assert_eq!(crate::blockitem::paint_stack(&shield, false, at).expect("画得出来").look.gui.trans[0], idle as f32, "没人拿着的");
+        }
+        let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        (p.holding, p.held_for) = (1, 7);
+        assert_eq!([false, true].map(|off| crate::gui::in_hand(&p, false, off, &shield)), [Some(7), None], "只有举着的那只手");
         let special = |s: &sim::item::Stack| crate::blockitem::special_of(s).expect("盾牌自己给四边形");
         let mut red = shield;
         sim::components::apply(&mut red, &[("minecraft:base_color".to_string(), Some(sim::commands::nbt::Tag::String("red".into())))].into());
@@ -287,6 +295,8 @@ fn the_blocking_client_knows_it() {
         d.press_and_hold(5);
         assert_eq!((d.p.holding, d.p.drawing_bow), (1, false), "举着");
         assert!(d.p.held_for >= 3, "举了 {} 刻", d.p.held_for);
+        let dips = d.hand.events.iter().filter(|e| matches!(e, crate::interact::Event::ItemUsed)).count();
+        assert_eq!(dips, 1, "举起来的那一下手先落下去");
     });
 }
 

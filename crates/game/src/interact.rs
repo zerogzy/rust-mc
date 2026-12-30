@@ -1421,6 +1421,10 @@ impl Interact {
                     *inv.hand(off) = held;
                 }
                 self.eating = meal.map(|e| Eating { slot: inv.selected, ..e });
+                // Minecraft.startUseItem：`useItem` 成了就 `itemUsed`，手先落下去再抬起来
+                if route == Route::Air {
+                    self.events.push(if off { Event::ItemUsedOff } else { Event::ItemUsed });
+                }
                 return;
             }
             if open_toolbox {

@@ -314,7 +314,7 @@ impl Hands {
                     verts.solids.push(crate::blockitem::Solid { stack, at, light });
                     return;
                 }
-                let Some(look) = crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand) else { return };
+                let Some(look) = crate::gui::held_by(crate::gui::in_hand(p, false, off, &stack), || crate::blockitem::paint_stack(&stack, false, crate::blockitem::At::Hand)) else { return };
                 m *= crate::blockitem::display(&look.first[left as usize], left);
                 crate::blockitem::emit_paint(verts, &look, &m, &to_world, light, true);
             }
