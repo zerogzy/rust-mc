@@ -590,9 +590,10 @@ impl Container {
                 self.fx.push(Fx::Do(crate::ui::Do::IeBlueprint(d.pos, n, input == ContainerInput::QuickMove)));
                 return;
             }
-            if self.ghost(r) {
-                return self.ghost_click(inv, r, if input == ContainerInput::Clone { 2 } else { button });
-            }
+        }
+        // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西
+        if let Some(r) = at.map(|i| self.slots[i]).filter(|&r| self.ghost(r) && self.bp_out(r).is_none()) {
+            return self.ghost_click(inv, r, button);
         }
         match (input, at) {
             (ContainerInput::Pickup, _) => self.pickup(inv, lv, at, button),
@@ -609,11 +610,13 @@ impl Container {
     }
 
     /// IEContainerMenu.clicked 的幽灵格：左键记手上那么多（右键 1 个），同样的往上加，空手点 / 中键 = 清掉；不超过格子上限。
+    /// 5 = 右键拖着经过：空着的才记手上那么多。左键拖着经过是 1，和右键点一样。
     fn ghost_click(&mut self, inv: &mut Inventory, r: SlotRef, button: u8) {
         let cur = self.get_raw(inv, r);
         let new = match (button, cur, inv.carried) {
             (2, _, _) => None,
             (0 | 1, Some(_), None) => None,
+            (5, None, Some(h)) => h.with(h.count.min(self.max_for(r, &h).max(1))),
             (0 | 1, c, Some(h)) => {
                 let max = self.max_for(r, &h).max(1);
                 let n = if button == 1 { 1 } else { h.count.min(max) };
@@ -955,7 +958,7 @@ impl Container {
     fn pickup_all(&mut self, inv: &mut Inventory, i: usize, button: u8) {
         let Some(c) = inv.carried else { return };
         let r = self.slots[i];
-        if self.get_raw(inv, r).is_some() && r != SlotRef::Result {
+        if self.get_raw(inv, r).is_some() && r != SlotRef::Result && !self.locked(r) {
             return;
         }
         let order: Vec<usize> = if button == 0 { (0..self.slots.len()).collect() } else { (0..self.slots.len()).rev().collect() };
@@ -1236,6 +1239,11 @@ mod tests {
             inv.carried = Some(Stack::new(world::STONE, 1));
             c.pickup_all(&mut inv, 2, 0);
             assert_eq!((c.bag[1], inv.carried), (left, Some(Stack::new(world::STONE, if locked { 1 } else { 8 }))), "双击");
+            // 双击的那一格有东西、又拿不出来，照样收拢别处的
+            let (mut c, mut inv) = fresh();
+            (inv.carried, inv.items[5]) = (Some(Stack::new(world::STONE, 1)), stone);
+            c.pickup_all(&mut inv, 1, 0);
+            assert_eq!((c.bag[1], inv.carried), (stone, Some(Stack::new(world::STONE, if locked { 8 } else { 1 }))), "双击它自己");
         }
     }
 }

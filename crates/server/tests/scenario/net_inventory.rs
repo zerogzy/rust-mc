@@ -820,11 +820,43 @@ fn 只能看的格子用按键也拿不出来() {
             press(&r, 0, button, input);
             r.pump();
             let out = r.g.drops.list.len() + r.g.inv.items.iter().chain([&r.g.inv.offhand]).flatten().filter(|s| s.name() == "diamond").count();
-            assert_eq!((r.boxed(AT)[0] == gem, out), (locked, !locked as usize), "{name}：{what}");
+            assert_eq!(out, !locked as usize, "{name}：{what}");
+            // 过滤格只看键号（`IEContainerMenu.clicked`）：0、1 空着手是清掉记的样子，40 什么也不做
+            assert_eq!(r.boxed(AT)[0] == gem, locked && button == 40, "{name}：{what}");
             assert_eq!(r.g.inv.items[1].is_some_and(|s| s.name() == "dirt"), locked || button != 1 || input != ContainerInput::Swap, "{name}：{what}");
             r.stays();
         }
     }
+}
+
+/// 空着的过滤格：数字键、拖着经过都不收真的东西（收进去就拿不回来了），拖着经过记下样子（`IEContainerMenu.clicked`）。
+#[test]
+fn 过滤格不收真的东西() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "sorter", &[]);
+    r.g.inv.items[0] = st("diamond", 64);
+    r.open(A, Menu::Device(AT));
+    for button in [0, 1, 40] {
+        press(&r, 0, button, ContainerInput::Swap);
+        r.pump();
+        assert_eq!((r.boxed(AT)[0], r.g.inv.items[0]), (None, st("diamond", 64)), "数字键 {button}");
+    }
+    // 左键、右键拖着经过第 0、1 格
+    for kind in [0, 1] {
+        r.g.inv.carried = st("dirt", 5);
+        for (slot, phase) in [(OUTSIDE, 0), (0, 1), (1, 1), (OUTSIDE, 2)] {
+            press(&r, slot, phase | kind << 2, ContainerInput::QuickCraft);
+        }
+        r.pump();
+        assert_eq!(r.g.inv.carried, st("dirt", 5), "拖，键 {kind}：手上的不少");
+        assert!(r.boxed(AT)[..2].iter().all(|s| s.is_some_and(|s| s.name() == "dirt")), "拖，键 {kind}：记下了样子");
+        // 空手点一下清掉
+        r.g.inv.carried = None;
+        (0..2).for_each(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+        r.pump();
+        assert_eq!((r.boxed(AT)[0], r.boxed(AT)[1], r.g.inv.carried), (None, None, None), "键 {kind}");
+    }
+    r.stays();
 }
 
 /// 拖着经过这几格，还没松手。
