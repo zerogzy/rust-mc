@@ -383,6 +383,7 @@ impl Game {
                 Fx::Forged(_) => {}
                 Fx::Crafted(out, grid) => sim::commands::crafted(&mut self.lv, out.name(), &grid),
                 Fx::Do(d) => self.home_do(d, w),
+                Fx::Took(f, s) => f(&mut self.lv, &s),
             }
         }
     }

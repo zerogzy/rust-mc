@@ -5,7 +5,7 @@
 //! 改动：附魔的光、盔甲纹饰没有；皮革只有没染过的颜色（debt.md）。
 
 use super::{layer, mc};
-use crate::armor::MATERIALS;
+use crate::armor::{MATERIALS, Material, TURTLE};
 use modapi::client::baked::{BakedRegistrar, WorldQuad, WorldTexture};
 use modapi::client::entity::{EntityModel, EntityRendererContext, LayerSubmit, LivingEntityRenderState, rgb};
 use modapi::client::entity::EntityRenderersRegistrar;
@@ -90,16 +90,24 @@ pub fn create_baby(slot: usize) -> LayerDefinition {
     LayerDefinition::create(mesh, 64, 64)
 }
 
-/// 贴图文件名：金的物品叫 golden，贴图叫 gold。
+fn materials() -> impl Iterator<Item = &'static Material> {
+    MATERIALS.iter().chain([&TURTLE])
+}
+
+/// 贴图文件名：金的物品叫 golden，贴图叫 gold；海龟壳的叫 turtle_scute。
 fn texture_name(material: &str) -> &str {
-    if material == "golden" { "gold" } else { material }
+    match material {
+        "golden" => "gold",
+        "turtle" => "turtle_scute",
+        m => m,
+    }
 }
 
 /// 是这六套里的哪一套（贴图文件名）、哪一格。
 fn worn(stack: &Stack, slot: usize) -> Option<&'static str> {
     let name = stack.name().trim_start_matches("minecraft:");
     let (material, piece) = name.rsplit_once('_')?;
-    (piece == LAYERS[slot]).then(|| MATERIALS.iter().find(|m| m.name == material).map(|m| texture_name(m.name)))?
+    (piece == LAYERS[slot]).then(|| materials().find(|m| m.name == material).map(|m| texture_name(m.name)))?
 }
 
 /// 要画的一遍：贴图、颜色。皮革两遍：染色的一层、不染的一层。
@@ -111,10 +119,15 @@ fn texture(kind: &str, name: &str) -> Identifier {
     mc(&format!("textures/entity/equipment/{kind}/{name}.png"))
 }
 
+/// 海龟壳只有头盔，没有护腿的贴图。
+fn has_texture(kind: &str, name: &str) -> bool {
+    (kind, name) != ("humanoid_leggings", "turtle_scute")
+}
+
 /// 怪物身上的盔甲贴图，渲染器都要声明。
 pub fn textures() -> Vec<Identifier> {
-    let names = MATERIALS.iter().map(|m| texture_name(m.name)).chain(["leather_overlay"]);
-    names.flat_map(|n| ["humanoid", "humanoid_leggings", "humanoid_baby"].map(|k| texture(k, n))).collect()
+    let names = materials().map(|m| texture_name(m.name)).chain(["leather_overlay"]);
+    names.flat_map(|n| ["humanoid", "humanoid_leggings", "humanoid_baby"].into_iter().filter(move |&k| has_texture(k, n)).map(move |k| texture(k, n))).collect()
 }
 
 /// `ArmorModelSet`：四格各一个模型，成体、幼体。
@@ -185,8 +198,8 @@ pub fn register(r: &mut Registrar) {
         r.register_layer_definition(layer(&format!("humanoid_baby_armor/{name}"), "main"), move || create_baby(slot));
     }
     let mut world = Vec::new();
-    for name in MATERIALS.iter().map(|m| texture_name(m.name)).chain(["leather_overlay"]) {
-        for kind in ["humanoid", "humanoid_leggings"] {
+    for name in materials().map(|m| texture_name(m.name)).chain(["leather_overlay"]) {
+        for kind in ["humanoid", "humanoid_leggings"].into_iter().filter(|k| has_texture(k, name)) {
             world.push(((kind, name), r.register_world_texture(&format!("entity/equipment/{kind}/{name}"))));
         }
     }
