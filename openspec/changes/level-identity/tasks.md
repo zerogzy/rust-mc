@@ -14,10 +14,10 @@
 
 ## 2. 编号
 
-- [ ] 2.1 写接口：`sim::ids::Ids`，`Mobs::share_ids`、`Drops::share_ids`、`Level::share_ids`。验证：`cargo check --workspace --tests` 通过。
-- [ ] 2.2 派子代理写「几个世界的实体不重号」的场景测试：生物、展示框放 `crates/sim/tests/scenario/levels.rs`，掉落物放 `crates/game` 的场景或 `crates/client` 已有掉落物场景的那一层。验证：能编译，因为没有实现而失败。
-- [ ] 2.3 实现和单元测试。验证：2.2 的场景通过；`cargo test -p sim`、`-p game` 通过。
-- [ ] 2.4 提交前自查，按稳定性能审查必查项过一遍（自然生成是热路径）。验证：同 1.4。
+- [x] 2.1 写接口：`sim::ids::Ids`，`Mobs::share_ids`、`Drops::share_ids`、`Level::share_ids`。验证：`cargo check --workspace --tests` 通过。
+- [x] 2.2 派子代理写「几个世界的实体不重号」的场景测试：生物、展示框放 `crates/sim/tests/scenario/levels.rs`，掉落物放 `crates/game` 的场景或 `crates/client` 已有掉落物场景的那一层。验证：能编译，因为没有实现而失败。
+- [x] 2.3 实现和单元测试。验证：2.2 的场景通过；`cargo test -p sim`、`-p game` 通过。
+- [x] 2.4 提交前自查，按稳定性能审查必查项过一遍（自然生成是热路径）。验证：同 1.4。
 - [ ] 2.5 用 `bench_hooks` 量挖方块、自然生成、随机刻，和本变更开始时的 main 比，按 `docs/review-and-testing.md`「性能怎么判定」跑。验证：`bench.md` 有两边的提交号和数字，差别在布局波动（4%）以内，超过的查明原因。
 
 ## 3. 挂在服务器上的数据和维度接口

@@ -31,6 +31,7 @@ mod global_state;
 mod interaction_events;
 mod item_behavior;
 mod leaves_vanilla;
+mod levels;
 mod mod_attachments;
 mod mod_block_entity;
 mod mod_capabilities;

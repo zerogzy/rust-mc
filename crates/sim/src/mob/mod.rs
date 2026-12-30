@@ -29,6 +29,7 @@ pub mod types;
 
 use crate::collide::{self, Aabb, Blocks, Ctx};
 use crate::commands::{Done, EntityId, Hit, Trigger};
+use crate::ids::Ids;
 use crate::item::Stack;
 use crate::level::{Event, View};
 use crate::vitals::Cause;
@@ -713,8 +714,8 @@ impl Grid {
 pub struct Mobs {
     pub list: Vec<Mob>,
     pub shots: Vec<Shot>,
-    next_shot: u32,
-    next_id: u32,
+    shot_ids: Ids,
+    ids: Ids,
     rng: u64,
     tick: u64,
     grid: Grid,
@@ -771,8 +772,8 @@ impl Mobs {
         Self {
             list: Vec::new(),
             shots: Vec::new(),
-            next_shot: 1,
-            next_id: 1,
+            shot_ids: Ids::default(),
+            ids: Ids::default(),
             rng: seed.wrapping_mul(0x2545_F491_4F6C_DD1D) | 1,
             tick: 0,
             grid: Grid::default(),
@@ -878,11 +879,16 @@ impl Mobs {
         self.out.events.extend(cmds.into_iter().map(Event::Cmd));
     }
 
+    /// 生物、投射物和 `other` 里的不重号。放东西进来之前调。
+    pub fn share_ids(&mut self, other: &Mobs) {
+        (self.ids, self.shot_ids) = (other.ids.share(), other.shot_ids.share());
+    }
+
     /// 从存档放回来。
     pub fn restore(&mut self, list: Vec<Mob>) {
         self.skip = true;
-        // 存的时候 Tie::Mob 写的是第几只
-        let base = self.next_id;
+        // 存的时候 Tie::Mob 写的是第几只。世界一个接一个读，这一批的编号是连着的
+        let base = self.ids.last() + 1;
         for mut m in list {
             if let Some(Tie::Mob(k)) = &mut m.leash {
                 *k += base;
@@ -915,8 +921,8 @@ impl Mobs {
     }
 
     pub(crate) fn add(&mut self, mut m: Mob) -> u32 {
-        m.id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.next();
+        m.id = id;
         m.enter_world();
         if m.health <= 0.0 {
             m.health = m.max_hp();
@@ -926,17 +932,17 @@ impl Mobs {
         m.egg = self.between(6000, 12000) as u16;
         m.full = self.n(6000) as u16;
         self.list.push(m);
-        self.next_id - 1
+        id
     }
 
     /// 原样放进一只（ServerLevel.addFreshEntity，`Cmd::AddMob` 用，mod-interaction-events D11）：只换一个新编号，
     /// 别的数据（计时、朝向）照给的，不动随机数。返回新编号。
     pub(crate) fn add_fresh(&mut self, mut m: Mob) -> u32 {
-        m.id = self.next_id;
-        self.next_id += 1;
+        let id = self.ids.next();
+        m.id = id;
         m.enter_world();
         self.list.push(m);
-        self.next_id - 1
+        id
     }
 
     /// 放一只。cold = 雪地里（皮毛不一样）。
@@ -1290,8 +1296,7 @@ impl Mobs {
 
     /// `kind`、`hatch` 见 [`Shot`]。
     fn launch(&mut self, pos: DVec3, vel: DVec3, item: BlockId, kind: Kind, hatch: bool) {
-        self.shots.push(Shot { id: self.next_shot, pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
-        self.next_shot += 1;
+        self.shots.push(Shot { id: self.shot_ids.next(), pos, old: pos, vel, item, kind, hatch, age: 0, arrow: None });
     }
 
     /// 扔一个蛋（`Spec::egg` 是它的那一种的；装着农夫琐事2 时鸡蛋只有摆在干草块上才孵得出来，见 tick_shots）。
