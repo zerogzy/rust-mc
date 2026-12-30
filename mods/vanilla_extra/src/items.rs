@@ -1,9 +1,10 @@
 //! 生物手里、掉出来要用的物品，底层没有的。
 //!
-//! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`
+//! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`，
+//! 和 `TURTLE_SCUTE`、`NETHER_WART`、`GLOWSTONE_DUST`、`RABBIT_FOOT`、`GLISTERING_MELON_SLICE`、`MAGMA_CREAM`
 //! 改动：没有附魔、药水箭和光灵箭（player-bow debt.md）。
 
-use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Registrar, ReleaseUse, Stack, bow_power_for_time};
+use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
 /// 弓的物品名。
 pub const BOW: &str = "minecraft:bow";
@@ -65,14 +66,17 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     // 只有物品，扔不出去（vanilla-extra-enderman debt.md）
     let pearl = r.item("ender_pearl", ItemProps::of().stacks_to(16));
     r.vanilla_tab_accept("tools_and_utilities", pearl);
-    r.vanilla_tab_accept("ingredients", pearl);
     // 吃了多少、中什么毒在引擎的食物表里（`sim::vitals::food`）
     let tropical = r.item("tropical_fish", ItemProps::of().food(FoodProps::of(1, 0.1)));
     let puffer = r.item("pufferfish", ItemProps::of().food(FoodProps::of(1, 0.1)));
     r.vanilla_tab_accept("food_and_drinks", tropical);
     r.vanilla_tab_accept("food_and_drinks", puffer);
-    r.vanilla_tab_accept("ingredients", puffer);
-    let cream = r.item("magma_cream", ItemProps::of());
-    r.vanilla_tab_accept("ingredients", cream);
+    // 酿造的材料，村民也买卖（次序照 CreativeModeTabs）；地狱疣种得下去要等酿造那个变更（vanilla-extra-potions debt.md）
+    let [scute, wart, dust, foot, melon, cream] = ["turtle_scute", "nether_wart", "glowstone_dust", "rabbit_foot", "glistering_melon_slice", "magma_cream"].map(|n| r.item(n, ItemProps::of()));
+    // 创造模式里按登记的附魔展开成几本（客户端 `Tab::stacks`），排在这一页最后
+    let book = r.item("enchanted_book", ItemProps::of().stacks_to(1).rarity(Rarity::Rare));
+    for item in [scute, pearl, wart, dust, foot, melon, puffer, cream, book] {
+        r.vanilla_tab_accept("ingredients", item);
+    }
     bow
 }

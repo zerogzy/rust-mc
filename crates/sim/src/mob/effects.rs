@@ -201,7 +201,7 @@ impl Mobs {
                         true
                     }
                     Effect::Mod(n) => match get(n) {
-                        Some(t) if t.behaviour.should_apply_effect_tick_this_tick(duration, amplifier) => self.effect_call(v, m, n, |b, c| b.apply_effect_tick(c, amplifier)),
+                        Some(t) if t.behaviour.should_apply_effect_tick_this_tick(clock, amplifier) => self.effect_call(v, m, n, |b, c| b.apply_effect_tick(c, amplifier)),
                         Some(_) => true,
                         None => false,
                     },
@@ -227,7 +227,11 @@ impl Mobs {
 
 fn heal(m: &mut Mob, n: f32) {
     if m.alive() && m.health > 0.0 {
-        m.health = (m.health + n).min(m.max_hp());
+        m.health = (m.health + n).clamp(0.0, m.max_hp());
+        // 「加」负的（瞬间治疗的等级大到移位溢出）加到 0：照 tickDeath 倒下，没走 die，不掉东西
+        if m.health <= 0.0 {
+            m.death = 1;
+        }
     }
 }
 

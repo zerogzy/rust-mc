@@ -34,7 +34,12 @@ pub(crate) fn patch(c: &Compound) -> Patch {
             Some(k) => (super::full_id(k), None),
             None => {
                 let id = super::full_id(k);
-                let v = components::check(&id, v.clone()).ok()?;
+                let v = match components::check_kept(&id, v.clone()) {
+                    Ok(v) => v,
+                    // 登记它的模组没装：原样留着，装回来还在（vanilla-extra-potions design.md D2）
+                    Err(_) if id == crate::alchemy::POTION_CONTENTS => v.clone(),
+                    Err(_) => return None,
+                };
                 (id, Some(v))
             }
         };

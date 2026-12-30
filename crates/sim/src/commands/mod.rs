@@ -21,7 +21,7 @@ mod entity;
 mod entity_nbt;
 mod exec;
 mod function;
-mod ids;
+pub(crate) mod ids;
 pub(crate) mod item_nbt;
 mod item_test;
 mod loot;
@@ -53,6 +53,7 @@ pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub(crate) use function::kind_in_vanilla_tag;
 pub use own::Own;
 pub use spectating::Watching;
 pub use scoreboard::Sidebar;
@@ -431,6 +432,12 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
     crate::components::name_text(s).unwrap_or_else(|| host.item_name(s.id))
 }
 
+/// 反馈里的一叠东西（`ItemStack.getDisplayName`）：方括号括着，稀有度的颜色，起过名的斜着。
+pub(crate) fn display_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
+    let italic = crate::text::Style { italic: (s.title != 0).then_some(true), ..Default::default() };
+    stack_name(host, s).styled(italic).bracketed().tinted(Some(crate::components::rarity(s).color() & 0xFF_FFFF))
+}
+
 /// 规则 `limited_crafting` 开着时，能不能用合成格里这些材料做出这种物品：要学会了这个原版配方
 /// （`RecipeCraftingHolder.setRecipeUsed`）。不是原版配方做的不管（commands-items design.md D11）。
 pub fn may_craft(known: &BTreeSet<String>, item: &str, grid: &[Slot]) -> bool {
@@ -554,7 +561,10 @@ impl Commands {
             self.vanilla = jar.and_then(|p| Some((p.to_path_buf(), Arc::new(Pack::open(p).map_err(world::log::warn).ok()?))));
         }
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
-        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup);
+        let enchants = hooks.ext::<crate::enchantment::Official>().is_some_and(|o| o.0);
+        // 读过一次就是重读：附魔的定义要重开世界才换
+        let before = (self.loads > 0).then_some(&self.lib);
+        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup, enchants, before);
         self.fresh = true;
         self.loads += 1;
         self.relisten();
@@ -655,6 +665,11 @@ impl Commands {
     /// 载入了的对话框。
     pub fn dialogs(&self) -> &std::sync::Arc<dialog::Dialogs> {
         &self.lib.book.dialogs
+    }
+
+    /// 登记了的附魔；重读数据包以后换一个新的 `Arc`。
+    pub fn enchantments(&self) -> &Arc<crate::enchantment::Enchantments> {
+        &self.lib.book.enchantments
     }
 
     /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。
