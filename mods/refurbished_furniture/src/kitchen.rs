@@ -131,7 +131,7 @@ fn pan_need(e: &mut Edits, p: IVec3) -> Option<u16> {
     if kind(e.get(p)) != K::Pan || e.peek(p).is_some_and(|h| h.turn) {
         return None;
     }
-    let s = (*e.slot(p, 0))?;
+    let s = e.slot(p, 0).as_ref()?;
     pan_recipe(s.id, true).map(|r| (r.1 / 2).max(1))
 }
 
@@ -385,10 +385,10 @@ pub fn use_board(c: &mut BlockCtx, p: IVec3) -> Did {
 
 /// 盘子：坐着就吃，不然放上去、拿下来。
 pub fn use_dish(c: &mut BlockCtx, p: IVec3, yaw: f32) -> Did {
-    let have = *c.edits().slot(p, 0);
-    if let Some(food) = have
+    let have = c.edits().slot(p, 0).clone();
+    if let Some(food) = &have
         && c.seated()
-        && c.eat(food)
+        && c.eat(food.clone())
     {
         if !c.creative() {
             *c.edits().slot(p, 0) = food.with(food.count - 1);
