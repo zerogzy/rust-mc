@@ -909,7 +909,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
             ctl(cv, bx - 2.0, by - 2.0, bw + 4.0, bh + 2.0, 28.0, if has { 99.0 } else { 115.0 });
             ctl(cv, l.x + 25.0, l.y + 45.0, 13.0, 13.0, 113.0, 203.0);
             ctl(cv, l.x + 62.0, l.y + 44.0, 14.0, 15.0, 56.0, 221.0);
-            if has && result(tab.f.kind, u, &scr.tab.plain).0.is_none() {
+            if has && result(tab.f.kind, u, &scr.tab.plain, &g.enchantments()).0.is_none() {
                 ctl(cv, l.x + 62.0, l.y + 44.0, 15.0, 15.0, 113.0, 216.0);
             }
             scr.tab.name_rect = [bx, by, bw, bh];
@@ -938,7 +938,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
         cv.blit(ICONS, x + 1.0, y + 1.0, 16.0, 16.0, iu, iv, WHITE);
     }
     // 格子里的东西
-    let res = result(tab.f.kind, u, &scr.tab.plain).0;
+    let res = result(tab.f.kind, u, &scr.tab.plain, &g.enchantments()).0;
     for &(x, y, w) in &l.slots {
         let s = match w {
             S::Filter(i) => u.filter.items.get(i).copied().flatten(),
@@ -1159,7 +1159,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &
     }
     // 格子
     if inv.carried.is_none() {
-        let res = result(tab.f.kind, u, &scr.tab.plain).0;
+        let res = result(tab.f.kind, u, &scr.tab.plain, &g.enchantments()).0;
         for &(x, y, w) in &l.slots {
             if !on_slot(mx, my, x, y) {
                 continue;

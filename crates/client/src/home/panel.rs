@@ -53,14 +53,14 @@ impl Panel {
     }
 
     /// 抄一份机器现在的样子。
-    pub fn sync(&mut self, e: &Edits, inv: &Inventory) {
+    pub fn sync(&mut self, e: &Edits, inv: &Inventory, all: &sim::enchantment::Enchantments) {
         if let Some(m) = &mut self.mek {
             return m.sync(e);
         }
         if let Some(ie) = &mut self.ie {
             ie.carrying = inv.carried.is_some();
             ie.carried = inv.carried;
-            return ie.sync(e);
+            return ie.sync(e, all);
         }
     }
 

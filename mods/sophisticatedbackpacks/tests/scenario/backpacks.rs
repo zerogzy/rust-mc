@@ -47,6 +47,36 @@ fn off_by_default() {
     assert!(out.status.success() && text.contains(&format!("{CHILD}-DONE")), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// 合成升级里修东西（`RepairItemRecipe`）：诅咒留着，别的附魔没有。附魔是服务端这个世界的。
+#[test]
+fn 合成升级修理只留诅咒() {
+    use sim::commands::nbt::{Compound, Tag};
+    use sim::enchantment::{ENCHANTMENTS, read};
+    let mut r = Rig::new(GameMode::Survival);
+    let mut c = modtest::commandhost::CommandGame::new();
+    let json = r#"{"description":"x","supported_items":["minecraft:iron_sword"],"weight":1,"max_level":1,"anvil_cost":1,"slots":["any"],
+        "min_cost":{"base":1,"per_level_above_first":0},"max_cost":{"base":2,"per_level_above_first":0}}"#;
+    c.write("data/t/enchantment/bad.json", json);
+    c.write("data/minecraft/tags/enchantment/curse.json", r#"{"values":["t:bad"]}"#);
+    c.reopen();
+    r.g.cmd.engine = std::mem::take(&mut c.commands);
+    let i = r.pack("backpack", &["crafting_upgrade"]);
+    act(&mut r, PackAct::Tab(1));
+    let list = Compound::from([("t:bad".to_string(), Tag::Int(1)), ("t:good".to_string(), Tag::Int(3))]);
+    let comps = sim::components::patch_id([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
+    let sword = st("iron_sword", 1).expect("前提：有铁剑");
+    {
+        let store = r.store();
+        let mut lv = store.lock();
+        let u = sophisticatedbackpacks::packs::upgrade_index(lv.backpacks[i].upgrades[0].unwrap().tag).expect("前提：装着合成升级");
+        lv.upgrades[u].slots[0] = Some(sim::item::Stack { comps, damage: 200, ..sword });
+        lv.upgrades[u].slots[1] = Some(sim::item::Stack { damage: 200, ..sword });
+    }
+    act(&mut r, PackAct::Click(Cell::Result, false));
+    let out = r.g.inv.carried.expect("修得出来");
+    assert_eq!((out.name(), read(&out, ENCHANTMENTS)), ("iron_sword", vec![("t:bad".to_string(), 1)]));
+}
+
 // sophisticatedbackpacks / 精妙背包是可选的模组 / 装上
 #[test]
 fn all_items_and_recipes() {

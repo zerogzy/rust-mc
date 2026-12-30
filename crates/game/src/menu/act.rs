@@ -116,8 +116,8 @@ impl<'a> Port<'a> {
 impl Game {
     /// 打开自己的物品栏。
     pub fn open_own(&mut self) {
-        let learned = self.menu.learned.take();
-        self.menu = Container { learned, ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
+        let (learned, enchantments) = (self.menu.learned.take(), self.lv.enchantments.clone());
+        self.menu = Container { learned, enchantments, ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
         self.menu.calc(&self.inv);
     }
 
@@ -149,7 +149,7 @@ impl Game {
             (c.label, c.rule) = (rule.title(), Rule::Block(rule));
         }
         c.viewed = menu.pos() != HERE;
-        c.learned = self.menu.learned.clone();
+        (c.learned, c.enchantments) = (self.menu.learned.clone(), self.lv.enchantments.clone());
         edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             if c.viewed {
@@ -435,7 +435,7 @@ impl Game {
 
     fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
-        self.menu.learned = c.learned.take();
+        (self.menu.learned, self.menu.enchantments) = (c.learned.take(), self.lv.enchantments.clone());
         c.removed(&mut self.inv);
         self.with_mob_menu(&mut c, |r, ctx| r.closed(ctx));
         if let Some(m) = c.menu.filter(|m| in_hand(m.pos())) {

@@ -1259,8 +1259,9 @@ impl Edits<'_> {
     fn craft(&mut self, p: IVec3, id: BlockId) {
         let o = reg().get(id, "orientation").unwrap_or("north_up");
         let f = dir_named(o.split('_').next().unwrap_or("north"));
+        let all = self.lv.enchantments.clone();
         let be = self.entity(p);
-        let Some(out) = rules().craft(&be.items, 3) else {
+        let Some(out) = rules().craft_in(&be.items, 3, &all) else {
             self.lv.sound(p, "block.crafter.fail", 1.0, 1.0);
             return;
         };

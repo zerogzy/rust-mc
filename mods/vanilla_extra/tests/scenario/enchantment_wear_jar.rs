@@ -124,6 +124,33 @@ pub fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
     s
 }
 
+// ---------------- 合成格修理 ----------------
+
+// `RepairItemRecipe`：一把新的，只留诅咒（等级取高的），别的附魔、名字、说明都没有；最大耐久取大的 300，
+// 剩下的 (300 − 200) + (250 − 230) 再加 300 的 5%，是 135，掉了 165
+#[test]
+fn 合成格修理只留诅咒() {
+    let mut p = Play::new();
+    let mut make = |own: &str| {
+        p.ok(&format!("item replace entity @s weapon.mainhand with iron_sword[{own}]"));
+        p.g.inv.items[0].take().expect("前提：有铁剑")
+    };
+    let a = make("enchantments={sharpness:3,vanishing_curse:1},max_damage=300,damage=200,custom_name=\"甲\",lore=[\"乙\"]");
+    let b = make("enchantments={sharpness:5,vanishing_curse:2,unbreaking:1},damage=230");
+    assert_eq!((a.durability(), a.damage, b.durability(), b.damage), (300, 200, 250, 230), "前提：两把的耐久");
+    for (a, b) in [(a, b), (b, a)] {
+        p.g.open_own();
+        (p.g.inv.craft[0], p.g.inv.craft[1]) = (Some(a), Some(b));
+        p.tick();
+        p.g.menu.calc(&p.g.inv);
+        let s = p.g.menu.result.expect("修得出来");
+        assert_eq!((s.name(), s.count, s.durability(), s.damage), ("iron_sword", 1, 300, 165));
+        assert_eq!(read(&s, ENCHANTMENTS), [("minecraft:vanishing_curse".to_string(), 2)]);
+        assert_eq!((s.title, sim::components::get(&s, "minecraft:lore")), (0, sim::components::get(&Stack::named("iron_sword", 1).unwrap(), "minecraft:lore")), "名字、说明不留");
+        p.g.inv.craft = Default::default();
+    }
+}
+
 // ---------------- 物品自己写的修饰符 ----------------
 
 // 写了 `attribute_modifiers` 组件，铁胸甲默认的 6 点护甲就没有了，只有写的（`ItemStack.forEachModifier`）；玩家和生物一样

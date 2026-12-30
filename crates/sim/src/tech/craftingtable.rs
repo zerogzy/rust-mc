@@ -16,11 +16,12 @@ pub const SLOTS: usize = 28;
 impl Edits<'_> {
     /// slotsChanged：按合成格重算产物。
     pub fn craft_table_update(&mut self, p: IVec3) {
+        let all = self.lv.enchantments.clone();
         let be = self.entity(p);
         if be.items.len() < SLOTS {
             be.items.resize(SLOTS, None);
         }
-        let out = rules().craft(&be.items[GRID0..OUT], 3);
+        let out = rules().craft_in(&be.items[GRID0..OUT], 3, &all);
         if be.items[OUT] != out {
             be.items[OUT] = out;
             self.lv.mark(p);

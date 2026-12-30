@@ -26,6 +26,8 @@ pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property
 
 pub use glam::{DVec3, IVec3, Mat4, Vec3};
 pub use sim::item::{Slot, Stack};
+/// 一个世界的附魔：服务端在 `Level::enchantments`，客户端用 [`client::GuiGraphics::enchantments`]。
+pub use sim::enchantment::Enchantments;
 /// 物品有没有标签 `tag`（照 `ItemStack.is(TagKey)`）；没写命名空间的当 `minecraft`。
 /// 引擎的物品标签只有配方用到的和模组带的，别的看同名的方块标签；两边都没有的标签算没有。
 pub fn item_tag(s: &Stack, tag: &str) -> bool {
