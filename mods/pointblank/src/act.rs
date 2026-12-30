@@ -180,8 +180,8 @@ fn long_gun(items: &mut PlayerItems) {
         return;
     }
     items.slots[PlayerItems::OFFHAND] = None;
-    if let Some(s) = off
-        && add(items, s) > 0
+    if let Some(s) = &off
+        && add(items, s.clone()) > 0
     {
         items.slots[PlayerItems::OFFHAND] = off;
     }
