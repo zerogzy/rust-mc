@@ -136,7 +136,7 @@ if ([IO.Path]::GetFileName($newExeFull).ToLowerInvariant() -ne $exeName) {
 $kind = switch ($exeName) { 'bench_hooks.exe' { 'sim' } 'client.exe' { 'client' } default { $null } }
 if (-not $kind) { Stop-Usage "不认识的基准 $exeName：只认 bench_hooks.exe（sim）和 client.exe（客户端），别的不知道输出怎么读" }
 # bench_hooks 每种情况打印的项（crates/bench_hooks/src/main.rs 的 main 末尾），顺序照它
-$simItems = @('dig', 'explode', 'spawn', 'census', 'randtick')
+$simItems = @('dig', 'explode', 'spawn', 'census', 'randtick', 'hit', 'hurt')
 # 从这里到客户端的检查结束，算 SHA256、查 WMI、编 GetSystemTimes 的声明，都吃 CPU，拿着锁做。中途报错退出时 finally 放锁：
 # 在常开的 pwsh 里用 .\bench.ps1 跑时，exit 只结束脚本、不结束进程，不放锁就一直占着。
 Enter-BenchLock

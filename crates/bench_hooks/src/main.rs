@@ -13,7 +13,9 @@
 //! 分三种情况各跑一遍：没有处理器（`Level` / `Mobs` 默认的空事件总线）；InControl 用空规则；InControl 用 10 条规则。
 //! 另有一种 `crowd`：100 个玩家站着时一刻多久，没有群系的世界和有群系的世界各量一遍（vanilla-biome-spawns）。
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
-//! 后两种用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
+//! `enchanted <官方 26.3 jar>`：装上 `vanilla_extra`，挨打的穿四件保护 IV，再加锋利 V 的伤害，每下多久（enchantment-effects）。
+//! 要点名才跑，不写参数时不跑它。
+//! `empty`、`ten` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
 // 量的是玩家拿到的那种编法：引擎在 engine.dll 里（openspec 变更 mod-dll，design.md D1）
@@ -420,6 +422,69 @@ fn hurt_round() -> f64 {
     start.elapsed().as_nanos() as f64 / HITS as f64
 }
 
+/// 都穿着四件保护 IV 的铁甲：玩家拿锋利 V 打僵尸、狼打玩家，各 10 万下，打印每下的纳秒数。
+fn enchanted(jar: &std::path::Path) {
+    use modtest::commandhost::CommandGame;
+    use sim::enchantment::{Being, Value};
+    use sim::enchantment_helper::{Source, change, on_item};
+    use sim::mob::monster::EquipmentSlot;
+    use sim::vitals::Cause;
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let mut c = CommandGame::with_mods(&[&vanilla_extra::MOD], Some(jar));
+    let all = c.commands.enchantments().clone();
+    assert!(!all.is_empty(), "没读到附魔");
+    let mut make = |item: &str, ench: &str| {
+        c.ok(&format!("item replace entity @s weapon.mainhand with {item}[enchantments={{{ench}}}]"));
+        c.host.items[0]
+    };
+    let sword = make("diamond_sword", "sharpness:5").expect("有剑");
+    let armor = ["boots", "leggings", "chestplate", "helmet"].map(|p| make(&format!("iron_{p}"), "protection:4"));
+    let zombie = sim::mob::Kind::named("minecraft:zombie").expect("装了 vanilla_extra");
+    let v = Stone::default();
+    let rounds = |f: &mut dyn FnMut() -> f64| {
+        f();
+        let mut l: Vec<f64> = (0..ROUNDS).map(|_| f()).collect();
+        l.sort_by(f64::total_cmp);
+        l[ROUNDS / 2]
+    };
+    let hit = rounds(&mut || {
+        let mut m = mobs();
+        m.enchantments = all.clone();
+        m.spawn(zombie, DVec3::new(0.5, 64.0, 2.5), false, false);
+        for (k, s) in armor.iter().enumerate() {
+            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], *s);
+        }
+        let from = DVec3::new(0.5, 64.0, 0.5);
+        let src = Source::melee(Cause::PlayerAttack, Being::some_player());
+        let start = Instant::now();
+        for _ in 0..HITS {
+            (m.list[0].health, m.list[0].invul) = (20.0, 0);
+            let damage = change(&on_item(&sword, &all, EquipmentSlot::MainHand), Value::Damage, Being::mob(&m.list[0]), &src, &mut || 0.5, 7.0);
+            assert!(m.hurt(&v, 0, damage, sim::mob::PLAYER, Some(from), 0.4));
+            m.out = Default::default();
+        }
+        start.elapsed().as_nanos() as f64 / HITS as f64
+    });
+    let hurt = rounds(&mut || {
+        let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+        let [a, b, c, d] = armor;
+        let start = Instant::now();
+        for _ in 0..HITS {
+            // 每下都当成刚换上，不然磨坏了；没换时 `update` 只比一遍六格
+            p.vitals.worn.update([None, None, a, b, c, d], &all);
+            p.vitals.guard.armor = 15.0;
+            (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
+            assert!(p.hurt_in(&v, Cause::Mob(sim::mob::Kind::Wolf), 7.0));
+            p.sounds.clear();
+            p.hurts.clear();
+        }
+        start.elapsed().as_nanos() as f64 / HITS as f64
+    });
+    println!("== enchanted ==");
+    println!("hit      {hit:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数）");
+    println!("hurt     {hurt:>10.1} ns/下   （{HITS} 下，{ROUNDS} 轮中位数，连每下重新穿上）");
+}
+
 fn median(f: fn() -> f64) -> f64 {
     f();
     let mut v: Vec<f64> = (0..ROUNDS).map(|_| f()).collect();
@@ -450,7 +515,7 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters]，不写就都跑（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|enchanted <jar>]，不写就跑前五种（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
@@ -463,6 +528,10 @@ fn main() {
     if case == "crowd" {
         HOOKS.set(None).ok();
         return crowd();
+    }
+    if case == "enchanted" {
+        let jar = std::env::args().nth(2).expect("后面要写官方 26.3 jar 的路径");
+        return enchanted(std::path::Path::new(&jar));
     }
     if case == "monsters" {
         return monsters();
