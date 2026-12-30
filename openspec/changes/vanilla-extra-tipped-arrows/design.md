@@ -13,7 +13,7 @@
 
 ## D2 射中给效果
 
-生物：射伤以后逐个效果走 `give_effect`，瞬时的也一样（`LivingEntity.addEffect`，不是 `applyInstantaneousEffect`）：加上 1 刻，下一次走效果时 `applyEffectTick`，伤害种类是没有来源的 `magic`，不算射箭的人打的。顺序照 `onHitEntity`：先算伤害、击退，再 `doPostHurtEffects`。
+生物：射伤以后逐个效果走 `put_effect`（刚被这一箭射死的也给，不看死活），瞬时的也一样（`LivingEntity.addEffect`，不是 `applyInstantaneousEffect`）：加上 1 刻，下一次走效果时 `applyEffectTick`，伤害种类是没有来源的 `magic`，不算射箭的人打的。顺序照 `onHitEntity`：先算伤害、击退，再 `doPostHurtEffects`。
 
 玩家：`Mobs::out` 里射中玩家是攒着、由 `Game` 结算的，效果跟在那一箭后面，射伤了才给。`shot_effects` 一支箭可以有几条；玩家射玩家的 `duel` 从 `Dart` 上带的那一支箭算。
 
