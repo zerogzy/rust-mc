@@ -151,8 +151,8 @@ pub fn cabinet(c: &mut BlockCtx, p: IVec3, id: BlockId, point: DVec3) -> Interac
             return Pass;
         }
         left = true;
-    } else if let Some(s) = bottle {
-        if is_odd(&s) {
+    } else if let Some(s) = &bottle {
+        if is_odd(s) {
             if l.is_some() || r.is_some() {
                 return Pass;
             }
