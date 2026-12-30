@@ -26,3 +26,6 @@ zip.workspace = true
 game = { path = "../game" }
 modtest = { path = "../modtest" }
 modlist = { path = "../modlist" }
+# 占满模组的后台线程池时世界照常生成（scenario_compat_bridge_threads），要真的服务端
+server = { path = "../server" }
+protocol = { path = "../protocol" }

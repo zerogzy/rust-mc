@@ -62,11 +62,12 @@ final class Callbacks {
 
     /** 能写世界的回调都包在这里面：碰过的方块实体在最外层结束时写回引擎，中途抛异常也写回（compat-bridge-3 design.md D3、D8）。 */
     private static int world(IntSupplier body) {
-        BlockEntities.enter();
+        BlockEntities here = Side.now().blockEntities;
+        here.enter();
         try {
             return body.getAsInt();
         } finally {
-            BlockEntities.leave();
+            here.leave();
         }
     }
 
@@ -77,20 +78,14 @@ final class Callbacks {
         });
     }
 
-    private static boolean using;
-
-    /** 在玩家的右键里：只有这时能开菜单。 */
-    static boolean using() {
-        return using;
-    }
-
     private static int use(IntSupplier body) {
-        boolean before = using;
-        using = true;
+        Side side = Side.now();
+        boolean before = side.using;
+        side.using = true;
         try {
             return world(body);
         } finally {
-            using = before;
+            side.using = before;
         }
     }
 
@@ -163,35 +158,43 @@ final class Callbacks {
 
     /** 这一格的界面关上了。 */
     static void closed(int x, int y, int z) {
-        run(() -> Menus.closed(new BlockPos(x, y, z)));
+        run(() -> menus().closed(new BlockPos(x, y, z)));
+    }
+
+    private static Menus menus() {
+        return Side.now().menus;
     }
 
     static int stillValid(double x, double y, double z) {
-        return world(() -> Menus.stillValid(x, y, z) ? 1 : 0);
+        return world(() -> menus().stillValid(x, y, z) ? 1 : 0);
     }
 
     static boolean showMenu(String id) {
-        return Menus.show(id);
+        return menus().show(id);
     }
 
-    static int[] menuSlots() {
-        return Menus.slots();
+    static int[] menuSlots(String id) {
+        return menus().slots(id);
     }
 
     static int menuAccepts(int index, int item, int count, int damage, int tag, int title, int comps) {
-        return Menus.accepts(index, item, count, damage, tag, title, comps);
+        return menus().accepts(index, item, count, damage, tag, title, comps);
     }
 
     static int[] menuQuickMove(int index, int[] items) {
-        return Menus.quickMove(index, items);
+        return menus().quickMove(index, items);
     }
 
-    static int[] screenOpen() {
-        return Menus.screenOpen();
+    static int[] screenOpen(String id) {
+        return menus().screenOpen(id);
+    }
+
+    static void screenClose() {
+        menus().screenClose();
     }
 
     static void screenPaint(int width, int height, int mouseX, int mouseY, float partial) {
-        Menus.screenPaint(width, height, mouseX, mouseY, partial);
+        menus().screenPaint(width, height, mouseX, mouseY, partial);
     }
 
     static int entitiesTick(int riding, boolean world, float yaw, float pitch) {

@@ -16,7 +16,7 @@ public interface IPayloadContext {
 
     void disconnect(Component reason);
 
-    /** 处理器本来就在世界的回调里跑，任务当场做完。 */
+    /** 在这一边自己的线程上时当场做完；登记在网络线程上的处理器交的，排到那条线程上做。 */
     CompletableFuture<Void> enqueueWork(Runnable task);
 
     <T> CompletableFuture<T> enqueueWork(Supplier<T> task);

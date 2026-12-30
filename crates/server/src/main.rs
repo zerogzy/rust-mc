@@ -59,7 +59,7 @@ fn main() -> ExitCode {
 /// Java 从 `<目录>/run/` 找。
 fn mods(dir: &Path, only: Option<&[&str]>) -> Result<Arc<Hooks>, String> {
     modjar::set_official(assets::find_jar(None));
-    let java = modload::Java { java_dir: dir.join("run"), ..Default::default() };
+    let java = modload::Java { java_dir: dir.join("run"), dedicated: true, ..Default::default() };
     let hooks = Arc::new(modload::load(&dir.join("mods"), &dir.join("rules"), only, &java, &[])?);
     // 模组附件里的物品、方块、生物和存档里的写法一样
     save::install_codecs(&hooks);
