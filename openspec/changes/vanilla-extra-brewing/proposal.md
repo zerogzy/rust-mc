@@ -20,7 +20,7 @@
 
 ## 影响
 
-- 能力：新增 `vanilla-extra-brewing`、`container-rules`、`official-recipe-folders`。
+- 能力：新增 `vanilla-extra-brewing`、`container-rules`、`official-recipe-folders`；改 `vanilla-extra-workstations`（酿造台有界面了）。
 - 代码：`crates/sim`（菜单、方块实体、配方加载、事件 1035）、`crates/game`（菜单的点击）、`crates/client`（声音）、`crates/modjar`、`mods/vanilla_extra`。
 - 联机：酿造台的数据走现有的方块实体同步，协议包不变。
 - 存档：酿造台多一份方块实体的数据；以前摆下的酿造台读出来是空的。

@@ -4,7 +4,7 @@
 
 ## D1 配方
 
-`vanilla_extra` 以 `minecraft` 命名空间登记配方类型 `brewing` 和同名的序列化器，解析成 `Brewing { input, reagent, output }`：材料是物品加可选的 `potion_contents.potions`（一个药水、一串或标签），产出带 `minecraft:potion_contents`。
+`vanilla_extra` 以 `minecraft` 命名空间登记配方类型 `brewing` 和同名的序列化器，解析成 `Brewing { input, reagent, output }`：材料是物品加可选的 `potion_contents.potions`（一个药水或一串），产出带 `minecraft:potion_contents`。
 
 官方 jar 现在只读「和物品同名」的那一条配方（`rules/jar.rs` 的 `official`）。加 `Registrar::official_recipes("brewing")`：把 `data/minecraft/recipe/brewing/` 下的 json 全读进来，走和模组 jar 一样的路。`modjar` 加 `list_official(前缀)`。读不到官方 jar 时照旧写一条警告，酿造台能开、什么也酿不了。
 
@@ -40,7 +40,7 @@
 
 类型标成 `not_container`，登记物品能力：上面只有第 3 格，下面 0 到 3，侧面 0、1、2、4（`getSlotsForFace`）。放：燃料格收燃料，材料格收材料，瓶子格收瓶子而且要空着。抽：第 3 格只能抽玻璃瓶，别的格随便抽（没酿好的也抽得走，原版就这样）。比较器按 `signal_from_container`。
 
-投掷器往酿造台里放走的也是这套规则。
+投掷器、合成器往酿造台里放走的也是这套规则。合成器原来只认容器和堆肥桶，加上物品处理器（NeoForge 给 `CrafterBlock` 的补丁）。
 
 ## D6 界面
 
@@ -56,6 +56,6 @@
 
 底层和别的线都没有烈焰棒、烈焰粉、旋风棒、恶魂之泪、幻翼膜、龙息、发酵蛛眼、海龟壳和灵魂沙：没有烈焰粉，酿造台没有燃料；没有灵魂沙，地狱疣没处种。都在 `items.rs`、`armor.rs`、`nether_wart.rs` 里登记。它们掉落的生物（烈焰人、恶魂、旋风人、幻翼、末影龙）还没有，从哪来写在 debt.md。
 
-灵魂沙的碰撞箱矮 2/16，但照原版仍算撑得住东西、导红石信号、画阴影（`getBlockSupportShape` 是整格、`isRedstoneConductor` 恒真、`getShadeBrightness` 0.2），这三样引擎都从碰撞箱推。加 `BlockProps::full_support()`，照整格算。水里的气泡柱、灵魂火引擎没有，记欠账。
+灵魂沙的碰撞箱矮 2/16，但照原版仍算撑得住东西、导红石信号、画阴影（`getBlockSupportShape` 是整格、`isRedstoneConductor` 恒真、`getShadeBrightness` 0.2），这三样引擎都从碰撞箱推。加 `BlockProps::full_support()`，照整格算。它也闷人、挡水（`isSuffocating` 恒真、`blocksMotion`），`full_support` 一起设。水里的气泡柱、灵魂火引擎没有，记欠账。
 
 海龟壳是 `Player.turtleHelmetTick`：挂在 `PlayerTick` 上，每刻一次。
