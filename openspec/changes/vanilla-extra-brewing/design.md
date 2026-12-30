@@ -14,7 +14,7 @@
 
 ## D2 酿造台的方块实体
 
-自己的数据 `BrewingStand { brew_time, total_brew_time, fuel, total_fuel, speed_multiplier, ingredient, bits }`；存档的键照原版 `BrewTime`、`total_brew_time`、`Fuel`、`total_fuel`、`speed_multiplier`，`ingredient` 和 `bits`（`lastPotionCount`）不存：读出来时材料取第 3 格现在的，瓶子的样子下一刻重算。
+自己的数据 `BrewingStand { brew_time, total_brew_time, fuel, total_fuel, speed_multiplier, ingredient }`；存档的键照原版 `BrewTime`、`total_brew_time`、`Fuel`、`total_fuel`、`speed_multiplier`，`ingredient` 不存：读出来时材料取第 3 格现在的。原版的 `lastPotionCount` 不要，每刻直接拿瓶子的样子和方块状态比。
 
 每刻照 `serverTick` 逐行搬，次序不变：先吃燃料，再看能不能酿，再走进度，最后改方块状态（`setBlock` 的标志是 2，不通知邻居）。保留的原版细节：
 
@@ -23,7 +23,7 @@
 - 燃料用完、`fuel` 到 0 时正在酿的这一次照样酿完。
 - 材料、燃料有合成剩余物的（龙息剩玻璃瓶）：格子空了就放进格子，没空就掉在旁边。
 
-燃料是物品组件 `brewing_fuel`（26.3 只有烈焰粉有，20 次、速度 1）。引擎没有这个组件，先写成 `sim::item::brewing_fuel(&Stack) -> Option<(次数, 速度)>`，只认烈焰粉；模组 jar 里带这个组件的物品也没有，欠账里记一句。
+燃料是物品组件 `brewing_fuel`（26.3 只有烈焰粉有，20 次、速度 1）。引擎没有这个组件，先在模组里写成 `is_fuel`，只认烈焰粉，次数和速度是常量；模组 jar 里带这个组件的物品也没有，欠账里记一句。
 
 ## D3 格子数
 
