@@ -168,6 +168,10 @@ impl Mobs {
             return;
         }
         let mut c = GoalCtx { mobs: self, w: Land(&view), env, m, disabled: brain.disabled };
+        if std::mem::take(&mut c.m.ext_mut().foe_left) {
+            brain.targets.stop_all(&mut c);
+            brain.goals.stop_all(&mut c);
+        }
         if now <= 1 || (now as u64 + id as u64) % 2 == 0 {
             brain.targets.tick(&mut c);
             brain.goals.tick(&mut c);

@@ -2,7 +2,7 @@
 
 ## 场景对照
 
-规格的 65 个场景各有一个同名的测试，函数上的注释写着「能力 / 需求 / 场景名」。
+规格的 67 个场景各有一个同名的测试，函数上的注释写着「能力 / 需求 / 场景名」。
 
 | 能力 / 需求 | 场景 | 测试文件 |
 |---|---|---|
@@ -20,7 +20,8 @@
 | mod-entity-brain / 行为 | 记忆条件不满足、时长到了、前面的先改了记忆、跑到一半重新建 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 一组行为 | 只跑一个、全部试一遍、按权重、停下时清记忆 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 活动和作息 | 作息表、要求不满足 | `sim` 的 `mod_entity_brain_jar.rs`（读官方 jar，在本机那一半） |
-| mod-entity-brain / 走向目标和看着目标 | 走到了、够不着、头转过去、走不动了、路上放了方块、停着时放了方块 | `sim` 的 `mod_entity_brain.rs` |
+| mod-entity-ai / 玩家走了就不追 | 编号给了下一个人 | `sim` 的 `scenario_mod_entity_ai.rs` 的 `forgets_who_left` |
+| mod-entity-brain / 走向目标和看着目标 | 走到了、够不着、头转过去、走不动了、路上放了方块、停着时放了方块、走远时放了方块 | `sim` 的 `mod_entity_brain.rs` |
 | mod-entity-brain / 随生物存档 | 存了再读、认不得的记忆、旧存档的生物 | `client` 的 `scenario_mod_entity_brain.rs` |
 | mod-entity-brain / 随生物存档 | 第一刻之前写记忆、记着的位置坏了 | `sim` 的 `mod_entity_brain.rs` |
 | mod-menus / 对着生物的菜单 | 右键打开、放原料出结果、专用服务器上的玩家、菜单的标题 | `client` 的 `scenario_entity_menu.rs` |
@@ -164,3 +165,16 @@
 | 打开时不先 `refresh` | 菜单的标题 |
 | 换界面时不关旧的 | 换成别的界面 |
 | 不告诉生物谁隐身了 | 隐身效果管用 |
+
+## 第三轮
+
+审第二轮以后的提交和合进来的 main（`da4839bc5`）。没有必须改的，合并没有冲突。
+
+| 意见 | 处理 |
+|---|---|
+| 玩家走了只清了 `target`，跑着的 `HurtByTargetGoal` 自己还记着他，下一刻又填回去 | 采纳：他是目标的，下次想之前先把跑着的 Goal 都停下；场景「编号给了下一个人」 |
+| 同上，`attacker` 没清，死在别处会算下一个人杀的 | 采纳 |
+| 北极熊、末影人的恼怒按编号记 | 原来就有，要加模组接口，记进 `debt.md` |
+| 路上的方块变了：一只生物因为玩家走远冻住时照样错过 | 采纳：冻住时也记上重新找；场景「走远时放了方块」 |
+| `坐家具` 的对照没写 | 对照的那次脚本写错了，重跑，结果补在下面 |
+| tasks 4.4 的场景数、design D8 少一句 | 采纳 |

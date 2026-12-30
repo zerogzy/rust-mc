@@ -574,3 +574,27 @@ fn 停着时放了方块() {
     assert!(mob(&g, id).pos.x < 7.0, "前提：还没走到墙跟前，实际在 {}", mob(&g, id).pos);
     assert!(brain(&g, id).has_memory(&PATH) && !blocked(&g), "路应换成绕过墙的");
 }
+
+/// 能力 mod-entity-brain / 需求「走向目标和看着目标」 / 场景「走远时放了方块」
+#[test]
+fn 走远时放了方块() {
+    let (mut g, _r) = game();
+    let id = spawn(&mut g, THINKER, AT);
+    let to = IVec3::new(14, 64, 0);
+    walk_to(&mut g, id, to, 1);
+    steps(&mut g, 5);
+    let blocked = |g: &Game| brain(g, id).memory(&PATH).is_some_and(|p| p.nodes().iter().any(|n| n.x == 8 && n.z.abs() <= 2));
+    assert!(blocked(&g), "前提：原来的路应从墙的位置过去");
+    let near = g.player.pos;
+    let stand = |g: &mut Game, p: DVec3| (g.player.pos, g.player.old_pos) = (p, p);
+    stand(&mut g, near + DVec3::X * 1000.0);
+    step(&mut g);
+    let frozen = mob(&g, id).pos;
+    wall(&mut g);
+    steps(&mut g, 3);
+    assert_eq!(mob(&g, id).pos, frozen, "前提：玩家走远了它不动");
+    stand(&mut g, near);
+    steps(&mut g, 30);
+    assert!(mob(&g, id).pos.x < 7.0, "前提：还没走到墙跟前，实际在 {}", mob(&g, id).pos);
+    assert!(brain(&g, id).has_memory(&PATH) && !blocked(&g), "路应换成绕过墙的");
+}

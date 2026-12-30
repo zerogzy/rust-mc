@@ -275,11 +275,16 @@ impl Mob {
     /// 这个玩家走了，编号会给下一个进来的人：记着他的都忘掉（原版记的是实体本身，不会认错人）。
     /// 看得见谁（`VisibleEntities`）那几条不管，感应器一秒重看一次。
     pub(super) fn forget_player(&mut self, who: u32) {
-        if self.target == who {
+        let fighting = self.target == who;
+        if fighting {
             self.target = 0;
+        }
+        if self.attacker == who {
+            self.attacker = 0;
         }
         let who = EntityRef::Human(who);
         let Some(e) = self.ext.as_mut() else { return };
+        e.foe_left |= fighting;
         e.last_damage_by = e.last_damage_by.filter(|&by| by != who);
         e.last_hurt_by = e.last_hurt_by.filter(|h| h.0 != who);
         if let Some(b) = &mut e.mind {

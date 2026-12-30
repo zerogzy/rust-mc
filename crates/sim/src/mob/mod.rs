@@ -1431,7 +1431,8 @@ impl Mobs {
             let d2 = flat2(players, m.pos);
             let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
             if d2 > radius * radius && !watched && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
-                // 冻住
+                // 冻住；这期间路上的方块变了没人告诉它，走起来重新找路
+                m.recompute_later();
                 m.still = true;
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地

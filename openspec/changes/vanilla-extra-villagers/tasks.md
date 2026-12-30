@@ -32,7 +32,7 @@
 - [x] 4.1 先 grep 出断言了 `Menu` 和 `write_menu` 旧形状的测试，列进 `review.md`，和实现一起改。验证：清单在 `review.md` 里。
 - [x] 4.2 接口：`Menu::Entity`、`Used::Open`、`EntityMenu`；测试模组加一只带菜单的生物。验证：`cargo check --workspace --all-targets` 退出码 0。
 - [x] 4.3 场景测试（子代理）：都放 `crates/client` 的 `scenario_entity_menu.rs`（`game` 不依赖测试模组）。验证：每个场景一个测试。
-- [x] 4.4 实现 D9。验证：七个场景通过；`cargo test -p game`、`-p server`、`-p client` 全过。
+- [x] 4.4 实现 D9。验证：九个场景通过；`cargo test -p game`、`-p server`、`-p client` 全过。
 - [x] 4.5 提交前自查。验证：同 1.5。
 
 ## 5. 收尾

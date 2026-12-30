@@ -140,6 +140,8 @@ pub struct Ext {
     pub(super) last_damage: Option<(Cause, u32)>,
     /// 那一次是谁打的（`DamageSource.getEntity`）；环境伤害是 None。
     pub(super) last_damage_by: Option<ai::EntityRef>,
+    /// 在打的玩家走了：跑着的 Goal 自己也记着他，下次想之前先都停下。
+    pub(super) foe_left: bool,
     /// 手里的东西用了几刻（`getTicksUsingItem`）。
     pub(super) using: u32,
     /// 这一刻往哪挪：左右、前后（`MoveControl.strafe`）。
@@ -176,6 +178,7 @@ impl Clone for Ext {
             last_hurt_by: self.last_hurt_by,
             last_damage: self.last_damage,
             last_damage_by: self.last_damage_by,
+            foe_left: false,
             look: self.look,
             seen: self.seen.clone(),
         }

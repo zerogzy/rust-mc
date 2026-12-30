@@ -67,7 +67,7 @@
 - `GoalCtx::create_path(to, reach)`、`create_path_any(targets, reach)` 返回 `NavPath`：路点、目标、够不够得着；`move_along(path, speed)`。多个目标一次找，先到哪个算哪个。
 - 哪里走得、加多少代价照 `PathType`（`path.rs` 的 `walk_cell`、`malus`），只给 `Finder::search` 用；引擎原来的 `find` 不变。
 - `PathNavigation` 的状态在 `Ext::nav`（`Nav`）：走不走得动照 `doStuckDetection`，引擎原来按撞墙次数算的那个对走着 `NavPath` 的不起作用。路点由 `Mobs` 移动那一步去数，和别的生物一样。
-- 路上的方块变了重新找路（`shouldRecomputePath`、`recomputePath`）：有带 `Brain` 的生物在走时（`Level::watch_shapes`），`Edits::put` 把碰撞箱变了的格子记下，下一刻开始时交给它们。没有这种生物时只多一次判断。
+- 路上的方块变了重新找路（`shouldRecomputePath`、`recomputePath`）：有带 `Brain` 的生物在走时（`Level::watch_shapes`），`Edits::put` 把碰撞箱变了的格子记下，下一刻开始时交给它们。没有这种生物时只多一次判断。停着、冻住的（没有玩家、走远了）收不到，再走起来直接重新找。
 
 ### D9 对着生物的菜单
 
