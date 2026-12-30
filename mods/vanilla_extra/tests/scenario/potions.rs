@@ -29,7 +29,7 @@ use world::{AIR, BlockId, STONE, reg};
 type Row = (&'static str, &'static str, &'static [(&'static str, i32, u8)]);
 
 /// 照 `Potions.java` 逐行抄，次序也一样。
-const POTIONS: [Row; 46] = [
+pub(crate) const POTIONS: [Row; 46] = [
     ("water", "water", &[]),
     ("mundane", "mundane", &[]),
     ("thick", "thick", &[]),
@@ -333,7 +333,7 @@ fn assert_hover(s: &Stack, want: &[(&str, u32)]) {
 }
 
 /// `/give @s <item>`，得到手里那一叠。
-fn give(what: &str) -> Stack {
+pub(crate) fn give(what: &str) -> Stack {
     setup();
     let mut g = CommandGame::new();
     g.ok(&format!("give @s {what}"));

@@ -23,6 +23,7 @@ mod polar_bear;
 mod potions;
 mod slime_bat;
 mod thrown_potions;
+mod tipped_arrows;
 mod variants;
 mod vanilla_extra;
 mod vanilla_extra_jar;
