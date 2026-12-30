@@ -514,8 +514,8 @@ pub(crate) fn shown(s: &Stack, component: &str) -> bool {
 }
 
 /// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`attribute_modifiers`、`unbreakable`，按这个先后）：
-/// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度。附魔的在这几行前面，见 [`crate::enchantment::tooltip`]。
-pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
+/// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度，`all` 是这个世界的附魔。附魔的名字在这几行前面，见 [`crate::enchantment::tooltip`]。
+pub fn tooltip(s: &Stack, base_speed: f64, all: &crate::enchantment::Enchantments, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
     if !s.comps.is_empty()
         && shown(s, "minecraft:lore")
@@ -528,7 +528,7 @@ pub fn tooltip(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> Strin
             out.push((text, color.unwrap_or(0xAA00AA), !upright));
         }
     }
-    out.extend(crate::item_modifiers::lines(s, base_speed, tr).into_iter().map(|(text, color)| (text, color, false)));
+    out.extend(crate::item_modifiers::lines(s, base_speed, all, tr).into_iter().map(|(text, color)| (text, color, false)));
     if entry(&s.comps).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
     }

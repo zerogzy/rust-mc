@@ -1,11 +1,13 @@
 //! 物品的属性修饰符写在提示框里的那几行：「在主手时：」「7 攻击伤害」（原版 26.3 `world/item/component/ItemAttributeModifiers`、
-//! `ItemStack.addAttributeTooltips`）。附魔加的修饰符（效率的挖掘效率）没写：附魔还没有效果。
+//! `ItemStack.addAttributeTooltips`），附魔给的也在里面。
 
 use crate::commands::full_id;
 use crate::commands::nbt::{Compound, Tag};
 use crate::components::get;
+use crate::enchantment::{ENCHANTMENTS, Enchantment, Enchantments, read};
 use crate::item::Stack;
 use crate::mob::attributes::ModifierOperation;
+use std::sync::Arc;
 use world::blocks::Item;
 
 pub(crate) const KEY: &str = "minecraft:attribute_modifiers";
@@ -54,29 +56,40 @@ pub(crate) fn of_item(item: &Item) -> Option<Tag> {
     (!out.is_empty()).then_some(Tag::List(out))
 }
 
-/// 提示框里这一叠的修饰符那几行：(字, 颜色)。`base_speed` 是玩家的基础攻击速度。
-pub fn lines(s: &Stack, base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
-    match get(s, KEY) {
-        Some(Tag::List(all)) if crate::components::shown(s, KEY) => rows(&all, base_speed, tr),
-        _ => Vec::new(),
+/// 提示框里这一叠的修饰符那几行：(字, 颜色)，物品自己的在前，附魔给的（效率的挖掘效率）在后。`base_speed` 是玩家的基础攻击速度，
+/// `all` 是这个世界的附魔。附魔书存着的附魔不算。几种附魔都给的，原版的先后看哈希表，这里按 id。
+pub fn lines(s: &Stack, base_speed: f64, all: &Enchantments, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
+    if !crate::components::shown(s, KEY) {
+        return Vec::new();
     }
+    let own = match get(s, KEY) {
+        Some(Tag::List(own)) => own,
+        _ => Vec::new(),
+    };
+    let enchanted: Vec<_> = read(s, ENCHANTMENTS).into_iter().filter_map(|(id, level)| Some((all.get(&id)?, level))).collect();
+    rows(&own, &enchanted, base_speed, tr)
 }
 
-fn rows(all: &[Tag], base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
+/// `ItemStack.addAttributeTooltips`：一组格子一段，标题写一次。附魔的看它的 `slots` 里有没有写着这一组
+/// （`EnchantmentHelper.forEachModifier`），写着 `armor` 的不会拆成四格。
+fn rows(own: &[Tag], enchanted: &[(&Arc<Enchantment>, i32)], base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     for group in GROUPS {
         let mut first = true;
-        for m in all.iter().filter_map(Tag::as_compound) {
+        let mut title = |out: &mut Vec<_>| {
+            if std::mem::take(&mut first) {
+                out.push((String::new(), GRAY));
+                out.push((tr(&format!("item.modifiers.{group}"), &[]), GRAY));
+            }
+        };
+        for m in own.iter().filter_map(Tag::as_compound) {
             let word = |k: &str| m.get(k).and_then(Tag::as_str);
             let display = m.get("display").and_then(Tag::as_compound);
             let kind = display.and_then(|d| d.get("type")).and_then(Tag::as_str).map(full_id);
             if word("slot").unwrap_or("any") != group || kind.as_deref() == Some("minecraft:hidden") {
                 continue;
             }
-            if std::mem::take(&mut first) {
-                out.push((String::new(), GRAY));
-                out.push((tr(&format!("item.modifiers.{group}"), &[]), GRAY));
-            }
+            title(&mut out);
             if kind.as_deref() == Some("minecraft:override") {
                 if let Some(text) = display.and_then(|d| d.get("value")) {
                     let (text, color) = crate::components::show(text, tr);
@@ -86,6 +99,14 @@ fn rows(all: &[Tag], base_speed: f64, tr: &dyn Fn(&str, &[String]) -> String) ->
             }
             let (Some(attribute), Some(amount), Some(op)) = (word("type"), m.get("amount").and_then(Tag::as_f64), word("operation").and_then(ModifierOperation::named)) else { continue };
             out.extend(line(&full_id(attribute), &full_id(word("id").unwrap_or_default()), amount, op, base_speed, tr));
+        }
+        for (e, level) in enchanted.iter().filter(|(e, _)| e.slots.iter().any(|s| s == group)) {
+            for m in &e.works.attributes {
+                title(&mut out);
+                let Some(op) = ModifierOperation::named(&m.operation) else { continue };
+                // EnchantmentAttributeEffect.idForSlot：名字后面接着格子，不会是武器自己的那两个
+                out.extend(line(&m.attribute, &format!("{}/{group}", m.id), (m.amount)(*level) as f64, op, base_speed, tr));
+            }
         }
     }
     out
@@ -144,13 +165,13 @@ mod tests {
     }
 
     fn of(s: &Stack) -> Vec<(String, u32)> {
-        lines(s, 4.0, &words)
+        lines(s, 4.0, &Enchantments::default(), &words)
     }
 
     /// 26.3 的这种物品默认的那几行。引擎没有的物品（下界合金的、盔甲）也查得到。
     fn default(name: &str) -> Vec<(String, u32)> {
         match crate::components::default_named(&format!("minecraft:{name}"), KEY) {
-            Some(Tag::List(all)) => rows(&all, 4.0, &words),
+            Some(Tag::List(all)) => rows(&all, &[], 4.0, &words),
             t => panic!("{name}：{t:?}"),
         }
     }
@@ -187,7 +208,7 @@ mod tests {
         }
         assert_eq!(of(&stack("diamond_sword")), weapon("7", "1.6"), "拿着的一叠也一样");
         assert_eq!(of(&stack("stone")), []);
-        assert_eq!(lines(&stack("iron_sword"), 10.0, &words)[3], weapon("6", "7.6")[3], "改了玩家的基础攻击速度");
+        assert_eq!(lines(&stack("iron_sword"), 10.0, &Enchantments::default(), &words)[3], weapon("6", "7.6")[3], "改了玩家的基础攻击速度");
     }
 
     /// 打架用的数值（`item::weapon_of`）和从 26.3 导出的默认组件一样。
@@ -242,10 +263,48 @@ mod tests {
         assert_eq!(of(&with("iron_sword", "minecraft:tooltip_display", r#"{"hidden_components":["minecraft:lore"]}"#)).len(), 4);
     }
 
+    /// 附魔给的属性（`EnchantmentHelper.forEachModifier`）：和物品自己的同一组的写在同一个标题下、它后面；数值照等级；
+    /// 一组一组看，写着 `armor` 的单独一段。附魔是客户端从网上收到的样子。
+    #[test]
+    fn enchantments_add_their_own() {
+        let one = |id: &str, slots: &str, effects: &str| {
+            let json = format!(
+                r#"{{"description":"x","supported_items":["minecraft:iron_sword"],"weight":1,"max_level":5,"anvil_cost":1,"slots":{slots},
+                    "min_cost":{{"base":1,"per_level_above_first":0}},"max_cost":{{"base":2,"per_level_above_first":0}},"effects":{{{effects}}}}}"#
+            );
+            let e = Enchantment::from_bytes(id, json.as_bytes()).unwrap_or_else(|e| panic!("{id}：{e}"));
+            Arc::new(Enchantment::from_bytes(id, &e.to_bytes()).unwrap_or_else(|e| panic!("{id} 再读一遍：{e}")))
+        };
+        let gives = |attribute: &str, amount: &str, op: &str| format!(r#"{{"id":"t:x","attribute":"minecraft:{attribute}","amount":{amount},"operation":"{op}"}}"#);
+        let linear = r#"{"type":"minecraft:linear","base":0.15,"per_level_above_first":0.1}"#;
+        let all = Enchantments::new(
+            vec![
+                one("t:a", r#"["mainhand"]"#, &format!(r#""minecraft:attributes":[{}]"#, gives("mining_efficiency", r#"{"type":"minecraft:levels_squared","added":1}"#, "add_value"))),
+                one("t:b", r#"["armor","mainhand"]"#, &format!(r#""minecraft:attributes":[{},{}]"#, gives("burning_time", linear, "add_multiplied_base"), gives("luck", "0", "add_value"))),
+                one("t:c", r#"["mainhand"]"#, r#""minecraft:damage":[]"#),
+                one("t:d", r#"["head"]"#, &format!(r#""attributes":[{}],"minecraft:attributes":[{}]"#, gives("luck", "3", "add_value"), gives("luck", "0", "add_value"))),
+            ],
+            Default::default(),
+        );
+        let text = |s: &Stack| lines(s, 4.0, &all, &words);
+        let title = |slot: &str| [(String::new(), GRAY), (format!("item.modifiers.{slot}"), GRAY)];
+        let dig = |n: &str| (format!("attribute.modifier.plus.0({n}, attribute.name.mining_efficiency)"), BLUE);
+        let burn = |n: &str| (format!("attribute.modifier.plus.1({n}, attribute.name.burning_time)"), RED);
+        let sword = |list: &str| with("iron_sword", "minecraft:enchantments", list);
+        assert_eq!(text(&sword(r#"{"t:a":3,"t:b":2,"t:c":1,"t:none":1}"#)), [&weapon("6", "1.6")[..], &[dig("10"), burn("25")], &title("armor"), &[burn("25")]].concat());
+        assert_eq!(text(&with("stick", "minecraft:enchantments", r#"{"t:a":1}"#)), [&title("mainhand")[..], &[dig("2")]].concat(), "自己没有修饰符的");
+        assert_eq!(text(&sword(r#"{"t:c":1}"#)), weapon("6", "1.6"), "不给属性的附魔");
+        assert_eq!(text(&with("stick", "minecraft:enchantments", r#"{"t:d":1}"#)), title("head"), "数值是 0 的不写，标题照写；写了两遍的算后一条");
+        assert_eq!(text(&with("stick", "minecraft:stored_enchantments", r#"{"t:a":1}"#)), [], "存着的不算");
+        let mut hidden = crate::components::patch(&sword(r#"{"t:a":1}"#).comps).clone();
+        hidden.insert("minecraft:tooltip_display".into(), Some(crate::commands::snbt::parse(r#"{hidden_components:["attribute_modifiers"]}"#).unwrap()));
+        assert_eq!(text(&Stack { comps: Comps::new(hidden), ..stack("iron_sword") }), [], "藏了修饰符，附魔的也不写");
+    }
+
     /// 提示框里：lore、修饰符、「无法破坏」这个先后（`ItemStack.addDetailsToTooltip`）。
     #[test]
     fn between_lore_and_unbreakable() {
-        let text = |s: &Stack| crate::components::tooltip(s, 4.0, &words).into_iter().map(|l| l.0).collect::<Vec<_>>();
+        let text = |s: &Stack| crate::components::tooltip(s, 4.0, &Enchantments::default(), &words).into_iter().map(|l| l.0).collect::<Vec<_>>();
         let own: Vec<String> = weapon("6", "1.6").into_iter().map(|l| l.0).collect();
         assert_eq!(text(&stack("iron_sword")), own, "没有补丁的也写");
         let patch = Patch::from([("minecraft:lore".into(), Some(Tag::List(vec![Tag::String("old".into())]))), ("minecraft:unbreakable".into(), Some(Tag::Compound(Compound::new())))]);
