@@ -20,7 +20,7 @@
 
 ### D2 共用的表 `sim::enchantment`
 
-`Enchantments`：排好的一列（`Holder` 的编号就是下标，附魔台的提示要用）加标签。每一条留着原始的 json，和解析好的说明、最高等级、花费、权重、铁砧花费、能附的物品、互斥、格子。由 `Commands` 在读完数据包时建一次，放在 `Arc` 里；`Level` 和客户端各拿一份 `Arc`。
+`Enchantments`：排好的一列（`Holder` 的编号就是下标，附魔台的提示要用）加标签。每一条是解析好的说明、最高等级、花费、权重、铁砧花费、能附的物品、互斥、格子，效果留着 json。由 `Commands` 在读完数据包时建一次，放在 `Arc` 里；客户端照收到的自己建一份。
 
 `commands/loot/ench.rs` 里的 `Enchantment` 挪过来，战利品、命令、以后的附魔台用同一个解析函数和同一个 `select`（`EnchantmentHelper.selectEnchantment`）。
 
@@ -32,7 +32,7 @@
 
 重新读数据包以后标签可能变了（原版发 `ClientboundUpdateTagsPacket`）：每个玩家记着给过的那一份，`Arc` 换了才比内容，内容变了才发 `ClientboundEnchantments`（整个换掉）。单人（服务端自己一条线程）走同一条路。
 
-什么时候读：照原版，附魔属于 `RegistryDataLoader.WORLD_REGISTRIES`，只在打开世界时读，`reload` 不换（规划会话按「一切以原版为准」定的）。标签是另一回事：`reload` 重读，`HolderSet.Named` 重绑到新的成员，没有了的标签还留着原来的成员。所以 `Loot` 留的是打开世界时各个文件的内容（`Definitions`），每次重读照新的标签重新解析，解析不了的用上一次的。对话框、伤害种类在原版里同样不重读，引擎现在会重读；那两样由规划会话另排修复，这里不动。
+什么时候读：照原版，附魔属于 `RegistryDataLoader.WORLD_REGISTRIES`，只在打开世界时读，`reload` 不换（规划会话按「一切以原版为准」定的）。标签是另一回事：`reload` 重读，`HolderSet.Named` 重绑到新的成员，没有了的标签还留着原来的成员。所以 `Loot` 留的是打开世界时各个文件的内容（`Definitions`），每次重读照新的标签重新解析，解析不了的用上一次的；打开世界时就读不出来的，重读也不冒出来。对话框、伤害种类在原版里同样不重读，引擎现在会重读；那两样由规划会话另排修复，这里不动。
 
 各端手里有什么、怎么查、失败怎样：
 
