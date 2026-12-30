@@ -12,13 +12,17 @@ pub mod animal;
 pub mod armor;
 pub mod banner;
 pub mod bat;
+pub mod brewing;
+pub mod cartography;
 pub mod cave_spider;
 pub mod client;
 pub mod creeper;
 pub mod enderman;
 pub mod fish;
+pub mod frosted_ice;
 pub mod husk;
 pub mod items;
+pub mod nether_wart;
 pub mod polar_bear;
 pub mod potions;
 pub mod removed;
@@ -42,13 +46,14 @@ pub const ID: &str = "vanilla_extra";
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         r.vanilla_enchantments();
-        let bow = items::register(r);
+        let turtle = armor::register(r);
+        let bow = items::register(r, turtle);
         let potions = potions::register(r);
-        armor::register(r);
         let banners = banner::register(r);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
+        frosted_ice::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
             polar_bear: polar_bear::register(r),

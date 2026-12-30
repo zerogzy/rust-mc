@@ -316,7 +316,7 @@ fn after_tick(c: &mut GoalCtx) {
 /// `dealDamage`；`getAttackDamage`：岩浆怪多 2 点。
 fn deal_damage(c: &mut GoalCtx, target: EntityRef) {
     let damage = c.attribute_value(Attribute::AttackDamage) as f32 + if magma(c.mob()) { 2.0 } else { 0.0 };
-    if c.mob().alive() && c.within_melee_range(target) && c.has_line_of_sight(target) && c.hurt_entity(target, damage) {
+    if c.mob().alive() && c.within_melee_range(target) && c.has_line_of_sight(target) && c.strike_entity(target, damage, true) {
         let pitch = spread(c) * 0.2 + 1.0;
         c.play_sound_if_hurt(target, "minecraft:entity.slime.attack", 1.0, pitch);
     }

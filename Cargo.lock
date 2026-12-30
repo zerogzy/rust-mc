@@ -421,6 +421,7 @@ dependencies = [
  "jvmbridge",
  "levelgen",
  "lz4_flex",
+ "modjar",
  "modload",
  "modtest",
  "protocol",
@@ -1762,11 +1763,13 @@ version = "0.1.3"
 dependencies = [
  "glam",
  "jobs",
+ "modtest",
  "profile",
  "real_earth",
  "serde",
  "serde_json",
  "sim",
+ "vanilla_extra",
  "world",
 ]
 

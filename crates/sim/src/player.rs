@@ -378,6 +378,10 @@ impl Player {
 
     /// 别的东西把他打飞、炸飞了，速度变成 `delta`。
     pub fn knocked(&mut self, delta: DVec3) {
+        // `Entity.setDeltaMovement`
+        if !delta.is_finite() {
+            return;
+        }
         (self.delta, self.knock, self.knock_pushed) = (delta, delta, self.pushed);
         self.knocks = self.knocks.wrapping_add(1);
     }

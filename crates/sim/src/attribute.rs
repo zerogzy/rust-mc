@@ -63,6 +63,7 @@ pub const ATTACK_SPEED: Attribute = Attribute::Other("minecraft:attack_speed");
 pub const BLOCK_BREAK_SPEED: Attribute = Attribute::Other("minecraft:block_break_speed");
 pub const BLOCK_INTERACTION_RANGE: Attribute = Attribute::Other("minecraft:block_interaction_range");
 pub const BURNING_TIME: Attribute = Attribute::Other("minecraft:burning_time");
+pub const SWEEPING_DAMAGE_RATIO: Attribute = Attribute::Other("minecraft:sweeping_damage_ratio");
 pub const CAMERA_DISTANCE: Attribute = Attribute::Other("minecraft:camera_distance");
 pub const ENTITY_INTERACTION_RANGE: Attribute = Attribute::Other("minecraft:entity_interaction_range");
 pub const EXPLOSION_KNOCKBACK_RESISTANCE: Attribute = Attribute::Other("minecraft:explosion_knockback_resistance");
@@ -386,6 +387,14 @@ impl Player {
     pub fn add_attribute_modifier(&mut self, a: Attribute, m: AttributeModifier, permanent: bool) {
         self.vitals.attrs.add(a, m, permanent);
         self.vitals.attribute_updated(a);
+    }
+
+    /// 一批修饰符换成另一批（都不存档），全换完才看血、黄心超没超上限（`refreshDirtyAttributes`）。
+    pub fn swap_attribute_modifiers(&mut self, old: &[(Attribute, Identifier)], new: &[(Attribute, AttributeModifier)]) {
+        let v = &mut self.vitals;
+        old.iter().for_each(|(a, id)| _ = v.attrs.remove(*a, *id));
+        new.iter().for_each(|(a, m)| v.attrs.add(*a, *m, false));
+        old.iter().map(|x| x.0).chain(new.iter().map(|x| x.0)).for_each(|a| v.attribute_updated(a));
     }
 
     pub fn remove_attribute_modifier(&mut self, a: Attribute, id: Identifier) -> bool {

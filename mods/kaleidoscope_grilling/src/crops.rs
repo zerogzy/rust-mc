@@ -146,7 +146,7 @@ pub fn wear(cx: &mut EditCx) {
         return;
     }
     if let Some(s) = cx.items.slots[i] {
-        cx.items.slots[i] = s.wear(1);
+        cx.items.slots[i] = cx.edits.lv.wear(s, 1);
         if cx.items.slots[i].is_none() {
             cx.edits.lv.sound_at(cx.player.pos, "entity.item.break", 0.8, 1.0);
         }

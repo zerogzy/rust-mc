@@ -6,12 +6,14 @@ mod test_layout;
 
 mod advancement_triggers;
 mod extra_slots;
+mod combat_numbers;
 mod commands_bossbar;
 mod commands_dialog;
 mod commands_online;
 mod commands_posteffect;
 mod commands_waypoint;
 mod commands_world_rules;
+mod container_rules;
 mod game_authority;
 mod game_mods;
 mod game_tick;

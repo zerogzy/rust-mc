@@ -58,6 +58,14 @@ fn fits(chunks: &impl Columns, p: IVec3, block: BlockId) -> bool {
 }
 
 impl BlockEntities {
+    /// 只放一格的，画它的测试用。
+    #[cfg(test)]
+    pub fn only(p: IVec3, block: BlockId, data: BlockEntity) -> Self {
+        let mut all = Self::default();
+        all.map.insert(p, Held { block, data: Arc::new(data), fits: true });
+        all
+    }
+
     pub fn get(&self, p: IVec3) -> Option<&BlockEntity> {
         self.map.get(&p).filter(|h| h.fits).map(|h| &*h.data)
     }
