@@ -12,6 +12,7 @@ pub mod attributes;
 pub mod bee;
 pub mod biome_spawns;
 mod brain;
+pub mod brain_ai;
 pub mod convert;
 mod effects;
 pub mod ext;
@@ -22,6 +23,7 @@ pub mod monster;
 mod natural;
 pub mod shown;
 mod path;
+pub mod poi;
 pub mod ridden;
 pub mod teams;
 mod touch;
@@ -730,17 +732,27 @@ pub struct Mobs {
     skip: bool,
     /// 在场玩家的编号和 UUID，拿着整局游戏的一方每刻写。
     pub people: Vec<(u32, [i32; 4])>,
+    /// 隐身的玩家，拿着整局游戏的一方每刻写。
+    pub invisible_players: Vec<u32>,
+    /// 上一刻碰撞箱变了的格子；没有带 `Brain` 的生物时是空的（`Level::brief_mobs` 每刻交来）。
+    pub(crate) shape_changes: Vec<IVec3>,
+    /// 这一刻有带 `Brain` 的生物走过。
+    pub(crate) minds: bool,
     /// (玩家, 他最近打的、最近打他的, 哪一刻)：狗帮主人。
     foes: Vec<(u32, u32, u64)>,
     pub out: Out,
     /// 世界的规则和难度里生物要用的（`Level::brief_mobs` 每刻抄来；默认是原版默认值）。
     pub world: crate::gamerules::ForMobs,
+    /// 世界的游戏刻（`Level::brief_mobs` 每刻抄来）。
+    pub game_time: i64,
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
     pub border: crate::border::Bounds,
     pub forceloads: std::collections::BTreeSet<(i32, i32)>,
     seed: u64,
     /// 知道的蜂巢和里面的蜜蜂。
     pub hives: HashMap<IVec3, bee::Hive>,
+    /// 兴趣点（vanilla-extra-villagers design.md D1）。单独装箱，理由同 `hs`。
+    pub poi: Box<poi::PoiManager>,
     /// 每个区块有人待过几刻（`InhabitedTime`，design.md D11）。
     pub inhabited: HashMap<(i32, i32), u64>,
     /// 上次有蜜蜂四处看花是哪一刻。
@@ -783,13 +795,18 @@ impl Mobs {
             seen: HashSet::new(),
             skip: false,
             people: Vec::new(),
+            invisible_players: Vec::new(),
+            shape_changes: Vec::new(),
+            minds: false,
             foes: Vec::new(),
             out: Out::default(),
             world: Default::default(),
+            game_time: 0,
             border: Default::default(),
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
+            poi: Default::default(),
             inhabited: HashMap::new(),
             sniffed: 0,
             freeze: false,
@@ -811,6 +828,7 @@ impl Mobs {
     /// 换上建好的事件总线。
     pub fn set_hooks(&mut self, hooks: std::sync::Arc<crate::hooks::Hooks>) {
         self.exts = Self::new_exts(&hooks);
+        self.poi.set_hooks(&hooks);
         self.hs.hooks = hooks;
     }
 
@@ -1334,6 +1352,10 @@ impl Mobs {
     pub fn forget(&mut self, who: u32) {
         self.foes.retain(|f| f.0 != who && f.1 != who);
         self.slain.retain(|s| s.0 != who);
+        // 走不到的、停着的生物不会自己发现他走了
+        for m in &mut self.list {
+            m.forget_player(who);
+        }
     }
 
     /// 编号是 id 的玩家这一刻的样子。
@@ -1360,23 +1382,37 @@ impl Mobs {
         self.players.extend_from_slice(players);
         self.laps.clear();
         // 时间、天气、半径每个玩家的都一样
-        let Some(world) = players.first() else { return };
+        let Some(world) = players.first() else { return self.skip_tick() };
         self.hs.world = world_of(world);
         if self.freeze {
-            return;
+            return self.skip_tick();
         }
         let mut laps = std::mem::take(&mut self.laps);
         let radius = (world.radius.min(RANGE) * 16) as f64;
         profile::lap!(laps, "mobs: prepare", self.prepare(v, players));
         profile::lap!(laps, "mobs: think and move", self.tick_each(v, players, radius));
         profile::lap!(laps, "mobs: rest", self.wrap_up(v, players, radius));
+        // 用完才清：交来不止一次的（测试里世界和生物各交一次）都看得到
+        self.shape_changes.clear();
         self.laps = laps;
+    }
+
+    /// 这一刻不走：交来的格子没有谁看，下一刻起先不记（`Level::watch_shapes`）。
+    fn skip_tick(&mut self) {
+        if self.minds {
+            // 正走着路的，再走起来时重新找：这段时间变了哪些格子没人记
+            self.list.iter_mut().for_each(Mob::recompute_later);
+        }
+        self.shape_changes.clear();
+        self.minds = false;
     }
 
     /// 每只生物走之前：生成、网格、模组的。
     fn prepare(&mut self, v: &impl View, players: &[Env]) {
         self.tick += 1;
         self.finder.budget = path::BUDGET;
+        self.finder.brain_budget = path::BRAIN_BUDGET;
+        self.minds = false;
         self.inhabit(v, players);
         self.populate(v, players);
         self.grid.build(&self.list);
@@ -1395,7 +1431,8 @@ impl Mobs {
             let d2 = flat2(players, m.pos);
             let watched = self.watchers.iter().any(|p| flat(*p, m.pos) <= radius * radius);
             if d2 > radius * radius && !watched && !kept(&self.forceloads, m.pos) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
-                // 冻住
+                // 冻住；这期间路上的方块变了没人告诉它，走起来重新找路
+                m.recompute_later();
                 m.still = true;
                 (m.old, m.yaw_o, m.head_o, m.pitch_o, m.stride_o) = (m.pos, m.yaw, m.head, m.pitch, m.stride);
                 // 牵着的人一下子走远了：绳子断在原地
@@ -1743,13 +1780,13 @@ impl Mobs {
                         m.vel.y = 0.42;
                         m.on_ground = false;
                     }
-                    m.stuck += 2;
+                    m.stuck = m.stuck.saturating_add(2);
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
                 }
-                if m.stuck > 24 {
-                    // 顶着墙走不动：换个地方
+                // 顶着墙走不动：换个地方。走着自己的 NavPath 的照原版另外判断（`Nav`）
+                if m.stuck > 24 && m.following().is_none() {
                     m.stuck = 0;
                     m.stop();
                 }
@@ -1971,6 +2008,7 @@ impl Mobs {
                     }
                     self.seen.insert(c);
                     self.settle_nests(v, c);
+                    self.poi.check_consistency(v, c);
                     self.note_boxes(v, c);
                     // 规则 `spawn_mobs` 关着时不放新的
                     if !self.skip && self.world.spawn {

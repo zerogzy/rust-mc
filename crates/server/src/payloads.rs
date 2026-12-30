@@ -50,10 +50,18 @@ impl CustomPacketPayload for HiddenPayload {
     const ID: &'static str = "rmc:extra_hidden";
 }
 
+/// 对着生物的菜单多发的数据（`EntityMenu::extra`）：哪个容器，内容。
+struct MenuExtraPayload(i32, Vec<u8>);
+
+impl CustomPacketPayload for MenuExtraPayload {
+    const ID: &'static str = "rmc:menu_extra";
+}
+
 /// 引擎自己发给客户端的，由客户端写进它的副本。
 pub enum Down {
     Out(Vec<UiOut>),
     Hidden(Vec<bool>),
+    MenuExtra(i32, Vec<u8>),
 }
 
 /// 收到的一条，和动作排在一条队里办。
@@ -83,9 +91,10 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
     let done = NetworkRegistry::setup_client(
         |e| register(e, hooks),
         |e| {
-            let hidden = down.clone();
+            let (hidden, extra) = (down.clone(), down.clone());
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
             e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
+            e.register(move |p: &MenuExtraPayload, ctx| extra(Down::MenuExtra(p.0, p.1.clone()), ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
                 let hooks = hooks.clone();
                 e.register_raw(t.name.as_str(), Arc::new(move |v, _| hooks.handle_client_payload(kind, v)));
@@ -103,6 +112,17 @@ fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
             put(ctx, Got::Creative(Creative { slot: None, item: p.0.clone() }))
         })
         .play_to_client(of(write_out, read_out))
+        .play_to_client(of(
+            |o, p: &MenuExtraPayload| {
+                o.write_var_int(p.0);
+                o.write_bytes(&p.1);
+                Ok(())
+            },
+            |i| {
+                let id = i.read_var_int()?;
+                Ok(MenuExtraPayload(id, i.read_bytes(i.remaining())?.to_vec()))
+            },
+        ))
         .play_to_client(of(
             |o, p: &HiddenPayload| {
                 o.write_var_int(p.0.len() as i32);
@@ -170,6 +190,10 @@ pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>) {
 
 pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: Vec<bool>) {
     let _ = connection.send_payloads_filtered(HiddenPayload(hidden));
+}
+
+pub(crate) fn send_menu_extra(connection: &ConnectionHandle, container: i32, data: Vec<u8>) {
+    let _ = connection.send_payloads_filtered(MenuExtraPayload(container, data));
 }
 
 fn write_ui(o: &mut FriendlyByteBuf, p: &UiPayload) -> Result<(), CodecError> {
