@@ -359,6 +359,20 @@ fn patterns_survive_saving() {
     assert_home(&clone_item(state, be).expect("取得到"));
 }
 
+// vanilla-extra-banners / 旗帜存着图案 / 存档：图案以外的组件（不祥旗帜的名字、稀有度、不显示图案的提示）也在
+#[test]
+fn other_components_survive_saving() {
+    let (mut g, mut w) = game(GameMode::Survival);
+    let held = ominous_banner().expect("取得到");
+    g.inv.items[0] = Some(held);
+    use_on(&mut g, &mut w, SPOT - IVec3::Y, IVec3::Y);
+    let (lv, edits) = save_and_open(LevelData::capture(&g.lv, None), &w.0);
+    let state = testkit::block_at(&edits, SPOT).expect("方块应存着");
+    let got = clone_item(state, lv.entities.get(&SPOT)).expect("取得到");
+    assert_eq!(components::get(&got, "minecraft:rarity"), Some(Tag::String("uncommon".into())));
+    assert_eq!(components::of_stack(&got), components::of_stack(&held));
+}
+
 // vanilla-extra-banners / 旗帜存着图案 / 旧存档里的旗帜
 #[test]
 fn old_saves_get_blank_banners() {
