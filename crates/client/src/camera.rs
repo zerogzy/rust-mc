@@ -685,7 +685,7 @@ impl Controller {
         fx.breaking(&*w);
         self.hands.eating = self.game.hands_on.eating.filter(|e| !e.still()).map(|e| (e.off, e.left, e.total()));
         self.hands.scoping = self.game.hands_on.scoping.is_some();
-        self.hands.tick(&self.game.player, self.game.inv.selected_stack());
+        self.hands.tick(&self.game.player, self.game.inv.selected, self.game.inv.selected_stack());
         // 副手的由模组画的，引擎不画它
         self.hands.tick_off(self.game.inv.offhand.filter(|s| !crate::modmodels::owns_hand(Some(*s), true)));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
@@ -925,7 +925,8 @@ impl Controller {
             let taken = own(self.game.inv.selected_stack()) || held.is_none() && own(self.game.inv.offhand);
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
                 let picture = |s: &sim::item::Stack| modapi::client::render::RenderContent::of(&self.game.lv.hooks).map_like(s);
-                let held = [self.game.inv.selected_stack(), self.game.inv.offhand].map(|s| s.map(|s| (s, picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
+                // 手落到底以前还画原来那张（`extractRenderState` 看的是 `mainHandItem`）
+                let held = [false, true].map(|off| self.hands.drawn(off)).map(|s| s.map(|s| (s, picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
                 let map = gui.filter(|_| held.iter().any(Option::is_some)).map(|gui| crate::hand::HeldMap { held, time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }
