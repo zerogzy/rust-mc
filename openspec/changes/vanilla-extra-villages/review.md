@@ -13,6 +13,7 @@
 | 老世界装上 | `crates/world/tests/scenario/vanilla_structures_data.rs` `old_world_then_villages` |
 | 第一次打开 | `crates/server/tests/scenario/village_chests.rs` `第一次打开`；专用服务端 `dedicated_world/village_loot.rs` `村庄的箱子和单人一样` |
 | 存盘再开 | `village_chests.rs` `存盘再开` |
+| 暂停时生成的村庄 | `crates/server/tests/scenario/integrated_server/village_paused.rs` `暂停时生成的箱子存盘再开` |
 
 规格 `vanilla-structures` 改过的两条需求：
 
@@ -26,10 +27,45 @@
 | 引擎没有的方块 | 同上 `unknown_blocks_are_skipped` |
 | 跨区块的片不断开 | 同上 `piece_across_chunks_is_whole` |
 | 泡在水里的方块 | `vanilla_structures_data.rs` `waterlogged_in_water` |
+| 挨着水的方块 | 同上 `waterlogged_from_existing_neighbour`、`waterlogged_through_another_fence`、`own_water_does_not_waterlog` |
+| 灌上水的营火和蜡烛 | 同上 `waterlogging_puts_out_fire` |
 | 地物片 | 同上 `feature_piece_placed_once` |
 | 箱子带战利品 | 同上 `chests_carry_loot` |
 
-上面的测试在 CI 52684155580（`c7f9afd08`）全部通过，两个 job 都成功。
+第 1 轮审查以后加的三个场景以外，上面的测试在 CI 52684155580（`c7f9afd08`）全部通过，两个 job 都成功。
+
+## 源码对照（任务 2.5）
+
+只读子代理对照 26.3 源码，六条不同，处理完才送统一审查：
+
+| 意见 | 处理 |
+|---|---|
+| `block_pile` 没做，干草堆等不出来 | 做了 `BlockPile` |
+| 同一种结构的几个起点的先后和原版不同 | `start_order.rs` 照 fastutil 的 `LongOpenHashSet` 算，和真的 jar 比过 3000 组随机数据 |
+| `/place template` 的战利品种子没取自命令的种子 | 改了 |
+| `/place` 盖在旧的方块实体上时留着旧数据 | 先清掉 |
+| 营火灌上水还亮着 | 灌水时 `lit=false` |
+| `/place` 不灌水 | 记进 `debt.md` |
+
+## 统一审查第 1 轮（`origin/main...c7f9afd08`）
+
+功能审查和稳定性能审查各一个子代理，只读。
+
+| 意见 | 采纳 | 处理 |
+|---|---|---|
+| 必须改：单人的服务端两刻之间、暂停时收的列，箱子的数据要等下一刻才载入；这时存盘退出或那一列被卸掉，箱子永远是空的。结构带的生物一样 | 是 | `Level::again`、`Level::settle`：每次收完列马上载入。加测试 |
+| 应该改：含水的测试只有"原来就是水源"，往旁边灌、排除自己写的水、营火蜡烛灭掉都没有测试 | 是 | 加测试 |
+| 必须做：没有性能数字 | 是 | `bench.md`（任务 3.1、3.2） |
+| 数据包自己的地物片不放，`debt.md` 没写 | 是 | 写进 `debt.md` |
+| 两处注释过时 | 是 | 改了 |
+| `structure_built` 少算内存 | 是 | `Built::bytes` 加上方块实体和单子 |
+| `bake` 把写了的格子全放进集合 | 是 | 只放有方块实体数据的格子 |
+| 存盘中途断电丢战利品；`generated.json` 写失败时战利品重出 | 只记 | 写的先后是原来就有的，要出磁盘错误或断电才碰得到，写进 `debt.md` |
+| 结构的缓存不随人数变大 | 只记 | 大小是原来定的，写进 `debt.md` |
+| `write_template` 占着缓存位时可能去生成邻居的地形 | 否 | 不会死锁、结果不变；只有区块边上能灌水的方块碰得到，先看 `bench.md` 的数字 |
+| 模组 DLL 要重编，自带生成器的模组要改一处签名 | 是 | 写进合并说明 |
+
+稳定性能审查写"数据和收列在同一刻里载入，在存盘之前"，没看到两刻之间那条路；以功能审查的为准，照代码核对过。
 
 ## 截图：原版该显示什么（拍之前写）
 
