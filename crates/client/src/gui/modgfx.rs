@@ -221,6 +221,32 @@ impl GuiGraphics for ModGfx<'_> {
             self.cv.xf = old;
         }
     }
+    fn framed_map(&mut self, id: u32, map: &dyn modapi::client::MapData) {
+        let mut maps = std::mem::take(&mut self.gui.maps);
+        let r = maps.rect(self.gui, id, map);
+        self.gui.maps = maps;
+        let Some(r) = r else { return };
+        self.cv.blit(r, 0.0, 0.0, 128.0, 128.0);
+        for (i, d) in map.decorations().into_iter().enumerate() {
+            let Some(r) = crate::things::mark_sprite(d.ty, true).and_then(|s| self.gui.tex(s)) else { continue };
+            let at = Vec2::new(d.x as f32, d.y as f32) / 2.0 + 64.0;
+            let old = self.cv.xf;
+            // 边长 8，挪开半个像素；贴图上下是反的（`innerBlit` 的 V1、V0 对调）
+            self.transform(Affine2::from_angle_translation((d.rot as f32 * 22.5).to_radians(), at));
+            self.transform(Affine2::from_scale_angle_translation(Vec2::new(4.0, -4.0), 0.0, Vec2::new(-0.5, 0.5)));
+            self.cv.blit(r, -1.0, -1.0, 2.0, 2.0);
+            self.cv.xf = old;
+            let Some(name) = map.decoration_name(i) else { continue };
+            let w = self.gui.text_width(&name);
+            if w > 0.0 {
+                let k = (25.0 / w).clamp(0.0, 6.0 / 9.0);
+                self.transform(Affine2::from_scale_angle_translation(Vec2::splat(k), 0.0, at + Vec2::new(-w * k / 2.0, 4.0)));
+                self.cv.fill(-1.0, -1.0, w, 9.0, 0x8000_0000);
+                self.gui.text(self.cv, &name, 0.0, 0.0, 0xFFFF_FFFF, false);
+                self.cv.xf = old;
+            }
+        }
+    }
     fn text(&mut self, s: &str, x: i32, y: i32, color: u32, shadow: bool) {
         self.gui.text(self.cv, s, x as f32, y as f32, color, shadow);
     }

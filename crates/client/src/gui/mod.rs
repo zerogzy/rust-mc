@@ -238,6 +238,8 @@ pub struct Gui {
     pub wheel_used: bool,
     /// 模组画的地图物品放在图集哪。
     pub maps: crate::things::Maps,
+    /// 收到过的地图里锁住的，开着界面时每帧更新（提示框用）。
+    pub locked_maps: std::collections::HashSet<u32>,
     /// 模组画的立体预览（[`item_preview`]）：控件的名字 → 边长、在图集里的位置。
     pub previews: std::collections::HashMap<String, (u32, atlas::Rect)>,
 }
@@ -318,6 +320,7 @@ impl Gui {
             mod_mouse_held: None,
             wheel_used: false,
             maps: Default::default(),
+            locked_maps: Default::default(),
             previews: Default::default(),
         };
         g.load_lang(lang);

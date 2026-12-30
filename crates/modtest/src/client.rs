@@ -23,6 +23,9 @@ pub enum DrawKind {
     /// `item`、`item_tooltip`：`name` 是物品名。
     Item,
     Tooltip,
+    /// `framed_map`：`name` 是地图的编号，`x`、`y` 是变换以后的左上角（取整），`u` 是变换以后的边长（没取整），
+    /// `w`、`h` 是取整的边长，`color` 是画面的 `version`（认得出是哪一张）。
+    Map,
     /// [`draw_hud`] 轮到原版层时记的标记，`name` 是层的 id（`minecraft:player_health`、`minecraft:food_level`）。
     Vanilla,
 }
@@ -64,12 +67,15 @@ pub struct Recorded {
     pub calls: Vec<Draw>,
     /// 接下来的调用记在哪个层名下。
     pub layer: Option<String>,
+    /// 现在的变换：(挪 x, 挪 y, 放大)，和 `push_pose` 记下的。只算进 [`DrawKind::Map`]，别的调用照原样记。
+    pose: (f32, f32, f32),
+    poses: Vec<(f32, f32, f32)>,
 }
 
 impl Recorded {
     /// 界面大小 width×height。
     pub fn new(width: i32, height: i32) -> Self {
-        Self { width, height, calls: Vec::new(), layer: None }
+        Self { width, height, calls: Vec::new(), layer: None, pose: (0.0, 0.0, 1.0), poses: Vec::new() }
     }
 
     /// 某个层画的调用，按顺序。
@@ -122,6 +128,25 @@ impl GuiGraphics for Recorded {
     }
     fn fill(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
         self.push(DrawKind::Fill,"", x0, y0, 0.0, 0.0, x1 - x0, y1 - y0, 0, 0, color, false);
+    }
+    fn push_pose(&mut self) {
+        self.poses.push(self.pose);
+    }
+    fn pop_pose(&mut self) {
+        self.pose = self.poses.pop().expect("pop_pose 比 push_pose 多");
+    }
+    fn pose_translate(&mut self, x: f32, y: f32) {
+        let (px, py, k) = self.pose;
+        self.pose = (px + x * k, py + y * k, k);
+    }
+    /// 只记两个方向一样的放大；不一样的 [`DrawKind::Map`] 记不下来，画地图用不着。
+    fn pose_scale(&mut self, x: f32, _y: f32) {
+        self.pose.2 *= x;
+    }
+    fn framed_map(&mut self, id: u32, map: &dyn modapi::client::MapData) {
+        let (x, y, k) = self.pose;
+        let side = 128.0 * k;
+        self.push(DrawKind::Map, &id.to_string(), x.round() as i32, y.round() as i32, side, 0.0, side.round() as i32, side.round() as i32, 0, 0, map.version(), false);
     }
     /// 没有语言文件：返回键，有参数时写成 `键(参数, 参数)`。
     fn translate(&mut self, key: &str, args: &[&str]) -> String {

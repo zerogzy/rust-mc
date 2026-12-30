@@ -206,6 +206,10 @@ mod scenario_mod_menus;
 #[cfg(test)]
 mod scenario_entity_menu;
 #[cfg(test)]
+mod scenario_block_menu;
+#[cfg(test)]
+mod scenario_cartography;
+#[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
 mod scenario_bridge_seat;
@@ -4256,6 +4260,9 @@ impl App {
                 if let Some(mut sc) = g.screen.take() {
                     let watched = sc.mod_menu_at().and_then(|p| self.camera.replica.block_entities.get(p)).cloned();
                     sc.watch(watched);
+                    sc.watch_maps(&self.camera.game.inv, &self.camera.replica.maps);
+                    g.locked_maps.clear();
+                    g.locked_maps.extend(self.camera.replica.maps.locked());
                     let mut pv = g.preview.take();
                     let held = self.camera.game.inv.selected_stack();
                     let gear = self.camera.gear();
