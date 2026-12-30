@@ -1,5 +1,5 @@
-# 全量测试的 CI 那一半（docs/review-and-testing.md「什么时候跑什么」）：release 编译，加上不依赖本机文件的全部测试。
-# 要读本机文件的测试（清单在 tools/ci/test.ps1）、端到端和跑分照旧在本机跑。
+# 全量测试的 CI 那一半（docs/review-and-testing.md「什么时候跑什么」）：release 编译，加上不依赖本机文件的全部测试
+# 和只读原版 jar 的测试。要读模组 jar 这类本机文件的测试（清单在 tools/ci/test.ps1）、端到端和跑分照旧在本机跑。
 name: 全量测试（CI 部分）
 
 on:
@@ -129,5 +129,9 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - name: 测试（不含要本机文件的）
+      # 只在这个 job 里下，release job（出附件的那个）碰不到它。不进缓存、不传附件；校验值不对或下载失败这个 job 就失败。
+      - name: 从 Mojang 官网下载原版 jar
+        run: ./tools/ci/get-vanilla-jar.ps1
+
+      - name: 测试（不含要模组 jar 等本机文件的）
         run: ./tools/ci/test.ps1 -Ci

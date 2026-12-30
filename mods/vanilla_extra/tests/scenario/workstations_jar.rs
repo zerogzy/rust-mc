@@ -1,5 +1,5 @@
 //! 场景测试：vanilla-extra-workstations（村民的工作方块）里要读官方 26.3 jar 的：掉落、合成、烧炼配方。
-//! 归本机跑（`tools/ci/test.ps1` 的清单），找不到 jar 就失败。
+//! 找不到 jar 就失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
 use crate::vanilla_extra::game;
 use crate::workstations::NAMES;
