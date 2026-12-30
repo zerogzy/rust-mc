@@ -809,7 +809,7 @@ impl Screen {
                 })
                 .collect();
             let args: Vec<&str> = args.iter().map(|a| a.as_str()).collect();
-            let msg = g.fill(&r.key, &args).replace("%d", args.first().copied().unwrap_or(""));
+            let msg = g.fill(&r.key, &args);
             if let Some(e) = self.error.as_mut() {
                 e.1 = msg;
             }

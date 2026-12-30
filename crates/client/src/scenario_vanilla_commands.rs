@@ -1068,6 +1068,29 @@ mod saved {
         assert_eq!(now, [(None, None, 3), (None, lore, 1), (a.clone(), None, 2), (a, None, 16)]);
     }
 
+    // enchantments / 存在物品上 / 存了再读
+    #[test]
+    fn enchanted_sword_survives_reopen() {
+        let want = sim::commands::snbt::parse(r#"{"minecraft:sharpness":5,"minecraft:unbreaking":3}"#).expect("SNBT");
+        let mut g = Game::new("enchantments-chest");
+        g.create();
+        g.load(2, 2);
+        let at = IVec3::new(2, 70, 2);
+        g.ok(r#"setblock 2 70 2 chest{Items:[{Slot:3b,id:"minecraft:iron_sword",count:1,components:{"minecraft:enchantments":{"minecraft:sharpness":5,"minecraft:unbreaking":3}}}]}"#);
+        let sword = g.camera().game.lv.entities[&at].items[3].expect("前提：第 3 格有铁剑");
+        assert_eq!((sword.name(), sim::components::get(&sword, "minecraft:enchantments")), ("iron_sword", Some(want.clone())), "前提：存之前附着魔");
+
+        g.close();
+        g.reopen();
+        g.load(2, 2);
+
+        let items = g.camera().game.lv.entities[&at].items.clone();
+        assert_eq!(items.iter().flatten().count(), 1, "箱子里只有这一叠");
+        let back = items[3].expect("第 3 格应有铁剑");
+        assert_eq!((back.name(), back.count), ("iron_sword", 1));
+        assert_eq!(sim::components::get(&back, "minecraft:enchantments"), Some(want));
+    }
+
     // commands-entities / 方块的 NBT / 箱子的战利品表
     //
     // 还没打开的箱子随存档记着 `LootTable`、`LootTableSeed`（`RandomizableContainer.trySaveLootTable`），读档以后打开照样装；

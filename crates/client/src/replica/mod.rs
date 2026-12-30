@@ -28,7 +28,7 @@ use crate::interact::EditWorld;
 use crate::predict::blocks::Confirmed;
 use glam::DVec3;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
-use protocol::game::commands::ClientboundTransfer;
+use protocol::game::commands::{ClientboundEnchantments, ClientboundTransfer};
 use protocol::game::login::{ClientCommandAction, ClientboundLogin, ClientboundRespawn, ServerboundClientCommand};
 use protocol::game::misc::ClientboundSetCamera;
 use protocol::game::motion::Poses;
@@ -75,6 +75,8 @@ pub struct Replica {
     pub own: own::Own,
     pub hud: hud::Hud,
     pub dialogs: dialog::Dialogs,
+    /// 服务端登记了的附魔。
+    pub enchantments: Arc<sim::enchantment::Enchantments>,
     pub waypoints: waypoint::Waypoints,
     /// 服务端叫从谁的眼睛看；是自己、是手里没有的实体时看自己的（`Controller::watch_tick`）。
     pub camera: Option<EntityId>,
@@ -131,6 +133,7 @@ impl Replica {
     /// 进了游戏阶段，配置阶段收到的是这些。
     pub fn joined(&mut self, registries: &RegistryAccess) {
         self.dialogs = dialog::Dialogs::new(server::sync::dialog::joined(registries));
+        self.enchantments = Arc::new(server::sync::enchantment::joined(registries));
     }
 
     /// 网络上的服务器：开世界要的都到了没有（世界多高、自己是谁、在哪）。
@@ -177,6 +180,10 @@ impl Replica {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {
+            return;
+        }
+        if let Some(p) = p.get::<ClientboundEnchantments>() {
+            self.enchantments = Arc::new(server::sync::enchantment::replaced(p));
             return;
         }
         if let Some(c) = p.get::<ClientboundSetCamera>() {

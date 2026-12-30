@@ -683,7 +683,7 @@ fn enchant_registered() {
         r#"{"description":"Zap","supported_items":"minecraft:iron_sword","weight":1,"max_level":2,"anvil_cost":1,"slots":["mainhand"],
             "min_cost":{"base":1,"per_level_above_first":1},"max_cost":{"base":10,"per_level_above_first":1}}"#,
     );
-    g.reload();
+    g.reopen();
     g.ok("summon marker ~ ~ ~");
     assert_eq!(key_args(&error(&mut g, "enchant @s t:zap 3")), ("commands.enchant.failed.level", vec!["3", "2"]));
     assert_eq!(key_args(&error(&mut g, "enchant @s t:zap 2")), ("commands.enchant.failed.itemless", vec![PLAYER_NAME]));

@@ -31,6 +31,8 @@ struct Single {
     st: Streamer,
     lod: LodStreamer,
     fx: crate::fx::Fx,
+    /// 收到过的列，后来卸掉的也在。
+    arrived: std::collections::HashSet<(i32, i32)>,
 }
 
 impl Single {
@@ -75,7 +77,7 @@ impl Single {
         c.local.beside = Some(Beside::new(server, extras));
         let st = Streamer::beside(terrain.clone(), VIEW, POOLS.clone());
         let lod = LodStreamer::new(terrain, ((VIEW - 1) * 16) as f32, 0, POOLS.clone());
-        let mut s = Single { c, st, lod, fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)) };
+        let mut s = Single { c, st, lod, fx: crate::fx::Fx::new(crate::sound::Sounds::without_device(None)), arrived: Default::default() };
         s.wait("脚下的区块到了，人站到地上", |s| s.c.replica.position.placed && s.c.game.player.on_ground);
         s
     }
@@ -94,11 +96,12 @@ impl Single {
         let extras = self.beside().take();
         let c = &mut self.c;
         let changes = c.local.chunks(&mut self.st.store, &mut c.replica);
+        self.arrived.extend(changes.iter().filter_map(|c| if let world::chunks::Change::Load(at, _) = c { Some(*at) } else { None }));
         self.st.receive(changes);
         for Extras { lights, tops, edits, .. } in extras {
-            // 说的那些列都已经收到了
+            // 说的那些列都已经收到了。光照还在算的时候人传送走了，列到了又卸掉，光照才到：这不算先到
             for l in &lights {
-                assert!(self.st.store.column(l.col.0, l.col.1).is_some(), "光照比列先到：{:?}", l.col);
+                assert!(self.arrived.contains(&l.col), "光照比列先到：{:?}", l.col);
             }
             self.st.give(lights, tops, edits);
         }

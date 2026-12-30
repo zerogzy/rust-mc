@@ -475,7 +475,7 @@ impl<'a> BlockCtx<'_, 'a> {
     /// 右键的玩家当场吃掉一个 `food`（不扣手里的）；不饿、又不是随时能吃的，返回 false。
     pub fn eat(&mut self, food: Stack) -> bool {
         let Some(u) = &mut self.e.using else { return false };
-        let ok = crate::vitals::food(food.name()).is_some_and(|f| u.hungry || f.always);
+        let ok = crate::vitals::is_food(food.name()) && crate::vitals::food(food.name()).is_some_and(|f| u.hungry || f.always);
         if ok {
             u.meal = Some(food);
         }

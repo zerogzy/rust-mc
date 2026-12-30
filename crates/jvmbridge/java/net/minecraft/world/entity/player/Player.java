@@ -181,7 +181,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
             return ItemStack.EMPTY;
         }
         int[] held = Native.held(hand.ordinal());
-        return held[0] < 0 || held[1] <= 0 ? ItemStack.EMPTY : new ItemStack(Ids.item(held[0]), held[1], held[2], hand.ordinal());
+        return held[0] < 0 || held[1] <= 0 ? ItemStack.EMPTY : ItemStack.rmcHeld(held, hand.ordinal());
     }
 
     @Override
@@ -190,9 +190,9 @@ public abstract class Player extends LivingEntity implements ContainerUser {
             return;
         }
         if (itemStack.isEmpty()) {
-            Native.setHeld(hand.ordinal(), -1, 0, 0);
+            Native.setHeld(hand.ordinal(), -1, 0, 0, 0);
         } else {
-            Native.setHeld(hand.ordinal(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.getDamageValue());
+            Native.setHeld(hand.ordinal(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.getDamageValue(), itemStack.rmcComps());
         }
     }
 

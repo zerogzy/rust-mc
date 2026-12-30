@@ -307,6 +307,8 @@ mod scenario_net_maps;
 #[cfg(test)]
 mod scenario_net_effects;
 #[cfg(test)]
+mod scenario_net_enchantments;
+#[cfg(test)]
 mod scenario_player_state;
 #[cfg(test)]
 mod scenario_net_inventory;
@@ -4056,7 +4058,7 @@ impl App {
         self.options_play_frame(el);
         self.parity_play(el);
         self.beside_play();
-        self.script_play();
+        self.script_play(el);
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
@@ -4176,6 +4178,9 @@ impl App {
                     g.text(&mut cv, &t, ((w - tw) / 2.0).floor(), (h / 2.0 - 20.0).floor(), 0xFFFF_FFFF, true);
                 }
                 g.shift = self.shift;
+                if !Arc::ptr_eq(&g.enchantments, &self.camera.replica.enchantments) {
+                    g.enchantments = self.camera.replica.enchantments.clone();
+                }
                 g.ctrl = self.ctrl;
                 if self.in_world && !self.hide_gui {
                     if !walk {

@@ -40,6 +40,7 @@ pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, sa
 pub mod testbe;
 pub mod testfx;
 pub use testfx::{FxCall, clear_fx_calls, fx_calls};
+pub mod testpotion;
 pub mod testmenu;
 pub mod testcap;
 pub mod testconfig;
@@ -124,6 +125,7 @@ fn init_a(r: &mut Registrar) {
     testfood::register(r);
     testbe::register(r);
     testfx::register(r);
+    testpotion::register(r);
     testmenu::register(r);
     testcap::register(r);
     testaction::register(r);
@@ -657,6 +659,7 @@ impl Game {
                 // mod-effects-particles D4、D8
                 Cmd::Potion(e, ticks, amp) => self.player.affect(e, ticks, amp),
                 Cmd::AddEffect(e) => self.player.add_effect(e),
+                Cmd::InstantEffect { effect, amplifier, scale } => self.player.apply_instant(effect, amplifier, scale),
                 Cmd::Freeze(n) => self.player.vitals.frozen = n,
                 _ => {}
             }

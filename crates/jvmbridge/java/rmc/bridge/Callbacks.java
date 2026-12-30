@@ -210,9 +210,9 @@ final class Callbacks {
         if (r instanceof InteractionResult.Success s && s.heldItemTransformedTo() != null) {
             ItemStack to = s.heldItemTransformedTo();
             if (to.isEmpty()) {
-                Native.transformHeld(-1, 0, 0);
+                Native.transformHeld(-1, 0, 0, 0);
             } else {
-                Native.transformHeld(Ids.id(to.getItem()), to.getCount(), to.getDamageValue());
+                Native.transformHeld(Ids.id(to.getItem()), to.getCount(), to.getDamageValue(), to.rmcComps());
             }
         }
         // 带了换成什么的不是那几个常量，按挥不挥手分
@@ -225,7 +225,7 @@ final class Callbacks {
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
         ItemStack left = held.getItem().finishUsingItem(held, Sides.level(), player);
         if (left != held) {
-            Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue());
+            Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue(), left.rmcComps());
         }
     }
 

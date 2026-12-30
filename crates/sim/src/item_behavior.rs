@@ -157,12 +157,24 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     fn append_hover_text(&self, stack: &Stack, t: &mut HoverText) {
         let _ = (stack, t);
     }
+
+    /// 照 26.3 `Item.getName(ItemStack)`：按内容起的名字的翻译键。None = 物品本来的名字（或者 `item_name`）；起过名的不问。
+    fn name(&self, stack: &Stack) -> Option<String> {
+        let _ = stack;
+        None
+    }
+
+    /// 创造模式物品栏里摆哪几样（代替 `CreativeModeTabs` 里往一页放同一种物品的好几种内容）。None = 就摆一个。
+    fn creative_stacks(&self, item: BlockId) -> Option<Vec<Stack>> {
+        let _ = item;
+        None
+    }
 }
 
 /// 行为被调用时拿到的东西：玩家的状态（只读）、确定的随机数、交出命令。
 pub struct ItemCtx<'a> {
     player: &'a Player,
-    item: BlockId,
+    stack: Stack,
     lv: &'a mut Level,
     cmds: Vec<Cmd>,
 }
@@ -170,12 +182,17 @@ pub struct ItemCtx<'a> {
 impl<'a> ItemCtx<'a> {
     /// 测试和 client 用：给这个玩家、这个物品（背包编号）建一个。
     pub fn new(player: &'a Player, item: BlockId, lv: &'a mut Level) -> Self {
-        Self { player, item, lv, cmds: Vec::new() }
+        Self { player, stack: Stack::new(item, 1), lv, cmds: Vec::new() }
     }
 
     /// 吃掉的物品（背包编号）。
     pub fn item(&self) -> BlockId {
-        self.item
+        self.stack.id
+    }
+
+    /// 吃之前手上的那一叠，带着内容。
+    pub fn stack(&self) -> &Stack {
+        &self.stack
     }
 
     /// 玩家的饥饿值（`FoodData.getFoodLevel`）。
@@ -245,13 +262,15 @@ pub fn of(item: BlockId) -> Option<&'static dyn ItemBehaviour> {
     BEHAVIOURS.get()?.get(i as usize)?.as_deref()
 }
 
+/// 行为按内容起的名字（[`ItemBehaviour::name`]）。
+pub fn name(s: &Stack) -> Option<String> {
+    of(s.id)?.name(s)
+}
+
 /// 模组物品自己带的食物数值折成 [`Food`]（`left` 是吃完换成的物品的名字）；没有食物数值时是 None。
-/// `sim::vitals::food` 查不到固定表时调它（design.md D1）。只看带命名空间的名字（模组物品的名字是完整 id），
-/// 原版和老模块的短名不查注册表。
+/// `sim::vitals::food` 查不到固定表时调它（design.md D1）。挂在 `minecraft` 名下的模组物品是短名，
+/// 一样查得到（vanilla-extra-potions design.md D5）。
 pub fn registered_food(name: &str) -> Option<Food> {
-    if !name.contains(':') {
-        return None;
-    }
     let r = world::blocks::reg();
     let f = r.item_of(r.item(name)?)?.food?;
     Some(Food {
@@ -272,8 +291,13 @@ pub fn still(item: BlockId) -> bool {
 
 /// 吃完时调物品行为（D3 的第 3 步），返回交出的命令（还没执行）。没带行为时返回空，只多一次判空。
 pub fn finish_using_item(p: &Player, item: BlockId, lv: &mut Level) -> Vec<Cmd> {
-    let Some(b) = of(item) else { return Vec::new() };
-    let mut c = ItemCtx::new(p, item, lv);
+    finish_using_stack(p, &Stack::new(item, 1), lv)
+}
+
+/// 同上，行为看得到这一叠的内容。
+pub fn finish_using_stack(p: &Player, held: &Stack, lv: &mut Level) -> Vec<Cmd> {
+    let Some(b) = of(held.id) else { return Vec::new() };
+    let mut c = ItemCtx { stack: *held, ..ItemCtx::new(p, held.id, lv) };
     b.finish_using_item(&mut c);
     c.finish()
 }
