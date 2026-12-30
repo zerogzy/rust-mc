@@ -35,7 +35,7 @@
 
 ### Requirement: 能不能被顶掉
 
-方块重写的 `canBeReplaced` SHALL 在玩家对着它放方块时起作用，`BlockPlaceContext` 里手上的物品和是不是潜行是对的。
+方块重写的 `canBeReplaced` SHALL 在玩家对着它放方块时起作用，`BlockPlaceContext` 里手上的物品和是不是潜行是对的。重写的说了算，本来能被顶掉的方块说不能就 SHALL 不能。
 
 #### Scenario: 叠层
 
@@ -63,7 +63,7 @@
 
 ### Requirement: 身子在方块里
 
-实体每刻移动以后，身子碰着重写了 `entityInside` 的方块的格子，SHALL 对每一格调一次，带着那一格的位置；玩家和生物都调，栅栏这些类的子类也一样。里面 `Entity.hurt` 的伤害 SHALL 照那种伤害来源结算，无敌时间照算。按标签登记的模组 SHALL 和原来一样。
+实体每刻移动以后，身子碰着重写了 `entityInside` 的方块的格子，SHALL 对每一格调一次，带着那一格的位置；玩家和生物都调，栅栏这些类的子类也一样；飞着的玩家、`travel` 里没调 `super` 的生物 SHALL 也算，旁观的不算。里面 `Entity.hurt` 的伤害 SHALL 照那种伤害来源结算，无敌时间照算。按标签登记的模组，除了飞着的玩家也算以外 SHALL 和原来一样。
 
 #### Scenario: 带刺的栅栏
 
@@ -77,7 +77,7 @@
 
 ### Requirement: 踩上去和摔上去
 
-玩家站在重写了 `stepOn` 的方块上，SHALL 每刻调一次；摔到重写了 `fallOn` 的方块上，SHALL 调一次，带着摔的距离。
+玩家站在重写了 `stepOn` 的方块上，SHALL 每刻调一次，哪一格照原版的 `getOnPosLegacy`；摔到重写了 `fallOn` 的方块上，SHALL 调一次，带着摔的距离。
 
 #### Scenario: 踩着
 
@@ -128,7 +128,7 @@
 
 ### Requirement: 按住使用的物品
 
-`Item.use` 里调 `Player.startUsingItem` SHALL 让玩家开始按住使用，时长是重写的 `getUseDuration`；按住时每刻调 `onUseTick`，松开时调 `releaseUsing`，剩下的刻数照 26.3。时长是 0 的 SHALL 不开始。
+`Item.use` 里调 `Player.startUsingItem` SHALL 让玩家开始按住使用，时长是重写的 `getUseDuration`；按住时每刻调 `onUseTick`，松开时调 `releaseUsing`，剩下的刻数照 26.3。时长是 0 的 SHALL 下一刻就用完、不调 `onUseTick`，负数的 SHALL 不开始（照 NeoForge）。吃得下的食物 SHALL 照引擎的吃法结算。
 
 #### Scenario: 拉弓
 
@@ -174,7 +174,7 @@
 
 ### Requirement: 右键生物
 
-玩家右键生物，拴绳和命名牌没有用上时，SHALL 调重写的 `mobInteract`。返回的结果用掉了的，SHALL 不再使用手里的物品；`PASS` 的照旧往下走；调 `super.mobInteract` SHALL 得到引擎的喂食。
+玩家右键生物，拴绳和命名牌没有用上时，SHALL 调重写的 `mobInteract`。返回的结果用掉了的，SHALL 不再使用手里的物品；`PASS` 的 SHALL 接着用手里的物品。引擎的喂食 SHALL 只在它调 `super.mobInteract` 时做，返回喂的结果。
 
 #### Scenario: 用掉
 

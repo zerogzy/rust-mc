@@ -48,3 +48,11 @@
 - 按住使用用满了，`finishUsingItem` 比原版晚一刻。
 - 生物的 `tick` 里写在 `super.tick()` 前面的代码，在移动以后才跑。
 - `getVoicePitch`、`playStepSound` 只在注册时问一次，随生物的样子变的不起作用。
+
+## 源码对照后留下的
+
+- 吃不下时模组还硬要 `startUsingItem` 的食物：按住用得起来，用满了不加饥饿值、不减数量。
+- `playStepSound` 里只调 `super` 的（原版放脚下方块的脚步声）：引擎的生物没有这一声，按没有脚步声算。
+- `DamageSources` 里引擎没有的种类（挤压、凋零、龙息、脱水、`/kill`）按 `generic` 扣血；`enderPearl()` 没有接。
+- `shouldRedstoneWireConnectTo`：引擎只看是不是信号源，重写了的在日志里说一声。
+- `setShouldCauseSideEffects`：引擎关不掉受伤的声音和击退。

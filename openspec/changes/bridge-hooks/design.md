@@ -80,7 +80,7 @@
 
 ### D4 按住使用
 
-`Player.startUsingItem(hand)` 问 `getUseDuration`，大于 0 就调引擎的 `start_using`。引擎用满了也调 `release_using`；用了的刻数等于时长时，桥调 `finishUsingItem`，否则调 `releaseUsing`，剩下的刻数是时长减去用了的。用满比原版晚一刻，写进 `debt.md`。
+`Player.startUsingItem(hand)` 问 `getUseDuration`，负数的不开始，别的调引擎的 `start_using`（0 当 1 刻，不调 `onUseTick`）；吃得下的食物改走引擎的吃，那条路才有结算。引擎用满了也调 `release_using`；用了的刻数等于时长时，桥调 `finishUsingItem`，否则调 `releaseUsing`，剩下的刻数是时长减去用了的。用满比原版晚一刻，写进 `debt.md`。
 
 ### D5 生物的 `tick` 放在走完以后
 
@@ -107,8 +107,12 @@
 - `entity_inside.rs`：`InsideCtx` 多一个 `pos`；`Registrar::entity_inside_block(key, f)` 按方块登记，和按标签的进同一张表，后登记的说了算。没有登记时表还是空的，`run` 照旧第一步就返回。
 - 生物原来只在身边有能穿过去的方块（`PASSABLE`）时才跑 `entity_inside`，站着不动时八刻里有七刻整个跳过，碰着栅栏永远轮不到。按方块登记的方块状态带一位新的 `INSIDE`，`collide::collect` 顺手收集；带着它的、站着不动的（先看一个"有没有人按方块登记"的开关）只跑按方块登记的那些，按标签登记的在什么时候调一点不变。
 - `place.rs` 的 `wire_connects`：红石线也连有模组行为、状态又是信号源的方块（原版 `BlockBehaviour.shouldRedstoneWireConnectTo` 看的就是 `isSignalSource`）。移植版里 `vanilla_extra` 的讲台、`cc_system_devices` 的电脑也跟着连上，和它们的原版一样。
+- `BlockBehaviour::can_be_replaced` 返回 `Option<bool>`：`Some` 说了算，`None` 照原来的规则（原版的重写就是最后的答案）。`kaleidoscope_cookery` 的蒸笼跟着改成 `Some(true)` / `None`，结果不变。
+- `entity_inside::run` 对飞着的玩家也跑，蛛网照旧拖不慢飞着的人（原版 `Player.makeStuckInBlock` 飞着时不做），只有旁观的不跑。`kaleidoscope_grilling` 的回调因此飞着也调，和原来的模组一样。
+- `stepOn` 用 `on_pos(w, 0.2)` 找脚下那一格（原版 `getOnPosLegacy`），和 `fallOn` 一样。
+- 自己写 `travel` 的生物，走完也查按方块登记的那些（原版 `travel` 以后总要查）。
 - `/summon` 出来的生物，原因是新的 `Why::Command`（原版 `SummonCommand` 给的是 `COMMAND`），`Why::Summoned` 只剩处理器的命令召唤的。
-- 右键生物时实体类回调后面的那一半（喂食、驯服、骑……）挪成一个函数，`Interaction::super_mob_interact` 能调它、拿到结果：原版的喂食就在 `Animal.mobInteract` 里，模组调 `super.mobInteract` 要当场喂、看得到结果。不调它的实体类和原来一样。
+- 右键生物时实体类回调后面的那一半（喂食、驯服、骑……）挪成一个函数，`Interaction::super_mob_interact` 能调它、拿到结果：原版的喂食就在 `Animal.mobInteract` 里，模组调 `super.mobInteract` 要当场喂、看得到结果。调过它、或者说了不要（`skip_engine`）的，引擎不再自己做一遍；桥对没调 `super` 的都说不要。两个都不调的实体类和原来一样。
 - `behavior.rs` 的 `over` 加 `PLAYER_WILL_DESTROY`（4096）、`SIGNAL`（8192）。`dig_as` 对标了前者的引擎类也调 `player_will_destroy`；`weak`、`strong` 对标了后者、状态又是信号源的引擎类也问 `get_signal`、`get_direct_signal`。先看状态上的 `SIGNAL_SOURCE`，普通方块不多查表。
 
 不做的另一条路：给 `BlockBehaviour` 加 `entity_inside` 方法。那样每个实体每格都要查行为表，现在的表没人登记时是空的。
