@@ -10,6 +10,7 @@ use game::access::edit as edit_world;
 use game::menu::{ContainerInput, SlotRef};
 use game::{Action, NoHost};
 use glam::IVec3;
+use modtest::commandhost::CommandGame;
 use modtest::sim;
 use modtest::{Game, RulesDir};
 use serde_json::Value;
@@ -629,6 +630,21 @@ fn a_stand_from_the_terrain_takes_items_at_once() {
     assert_eq!((n, slot(&g, FUEL)), (1, Some(stack("blaze_powder", 1))));
     g.tick(1);
     assert_eq!(progress(&g).1, 20, "也开始走每刻了");
+}
+
+// vanilla-extra-brewing / 酿造台存档 / 用命令看和改
+#[test]
+fn data_command_reads_and_writes_the_brewing() {
+    setup();
+    let mut c = CommandGame::new();
+    c.ok("setblock ~ ~ ~ brewing_stand");
+    c.ok("data merge block ~ ~ ~ {Fuel:7}");
+    let mut want = Stand::default();
+    want.fuel = 7;
+    assert_eq!(c.host.game.lv.entities[&IVec3::new(0, 64, 0)].extra.get::<Stand>(), Some(&want), "别的键不变");
+    for (key, value) in [("Fuel", 7), ("total_fuel", 0), ("BrewTime", 0), ("total_brew_time", 0), ("speed_multiplier", 1)] {
+        assert_eq!(c.ok(&format!("data get block ~ ~ ~ {key}")), value, "{key}");
+    }
 }
 
 // ---------------- 酿造的材料都有 ----------------

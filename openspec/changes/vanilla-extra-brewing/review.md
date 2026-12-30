@@ -21,7 +21,7 @@
 | 1. 合成器对着酿造台，产出扔在地上 | 采纳：`1c1ce862c` |
 | 2. 灵魂沙不闷人、不挡水 | 采纳：`804ef9f74` |
 | 3. `/loot insert` 不看格子收不收 | 所有模组方块实体都这样，记进 `debt.md` |
-| 4. `/data` 看不到 `Fuel`、`BrewTime` | 同上，记进 `debt.md` |
+| 4. `/data` 看不到 `Fuel`、`BrewTime` | main 上旗帜加了 `BlockEntityType::nbt`，合进来以后用它做了；测试 `data_command_reads_and_writes_the_brewing` |
 | 5. 进度 `brewed_potion` 的 `potion` 读法不对 | 采纳：`6037dda6e`，写测试的子代理又找出不认识的编号不报错，一起改了 |
 | 6. 声音不在方块中间；认不全的配方会配错 | 采纳：`a27ce3df7` |
 | 7. 其余小处 | 记进 `debt.md` |

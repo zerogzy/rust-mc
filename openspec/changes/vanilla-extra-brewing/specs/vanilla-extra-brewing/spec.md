@@ -117,12 +117,17 @@
 
 ### Requirement: 酿造台存档
 
-酿造的进度、燃料次数、五格的东西 SHALL 随存档，读出来接着酿。
+酿造的进度、燃料次数、五格的东西 SHALL 随存档，读出来接着酿；`/data` 看得到、改得了，键名照原版。
 
 #### Scenario: 酿到一半存档
 
 - **WHEN** 第 150 刻存档退出再进
 - **THEN** 再过 250 刻酿成，没有多用燃料
+
+#### Scenario: 用命令看和改
+
+- **WHEN** 对着空的酿造台 `/data merge block ~ ~ ~ {Fuel:7}`，再 `/data get block ~ ~ ~ Fuel`
+- **THEN** 得到 7，酿造台里就是 7 次燃料
 
 ### Requirement: 地狱疣
 

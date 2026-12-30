@@ -4,10 +4,11 @@
 //! world/inventory/BrewingStandMenu.java、world/item/crafting/{BrewingRecipe,PotionIngredient}.java
 //! 改动：配方按材料分好组再查；燃料组件 `brewing_fuel` 只认烈焰粉（debt.md）。
 
+use modapi::components::{Compound, Tag as Nbt};
 use modapi::dir::{DOWN, UP};
 use modapi::serde_json::Value;
 use modapi::{
-    BlockCtx, BlockEntityData, BlockEntityType, BlockId, BlockKey, HandlerView, IVec3, ItemHandler, MenuKey, MenuSlot, MenuType, MoveTo, Potion, PotionContents, Recipe, RecipeCx, RecipeType,
+    BlockCtx, BlockEntity, BlockEntityData, BlockEntityType, BlockId, BlockKey, HandlerView, IVec3, ItemHandler, MenuKey, MenuSlot, MenuType, MoveTo, Potion, PotionContents, Recipe, RecipeCx, RecipeType,
     Registrar, Slot, Stack, Tag, UPDATE_CLIENTS, item_tag, reg, rules,
 };
 use std::collections::{HashMap, HashSet};
@@ -163,15 +164,38 @@ impl Default for Stand {
     }
 }
 
+impl Stand {
+    /// `loadAdditional`；`get` 按键取一个数。
+    fn read(&mut self, get: impl Fn(&str) -> Option<f64>) {
+        let int = |k: &str, d: i32| get(k).map_or(d, |v| v as i32).max(0);
+        *self = Self {
+            brew_time: int("BrewTime", 0),
+            total_brew_time: int("total_brew_time", 400),
+            fuel: int("Fuel", 0),
+            total_fuel: int("total_fuel", FUEL_USES),
+            speed_multiplier: get("speed_multiplier").unwrap_or(1.0) as f32,
+            ingredient: None,
+        };
+    }
+}
+
+fn save_nbt(e: &BlockEntity, out: &mut Compound) {
+    let Some(s) = e.extra.get::<Stand>() else { return };
+    for (k, v) in [("BrewTime", s.brew_time), ("total_brew_time", s.total_brew_time), ("Fuel", s.fuel), ("total_fuel", s.total_fuel)] {
+        out.insert(k.into(), Nbt::Int(v));
+    }
+    out.insert("speed_multiplier".into(), Nbt::Float(s.speed_multiplier));
+}
+
+fn load_nbt(e: &mut BlockEntity, c: &Compound) {
+    if let Some(s) = e.extra.get_mut::<Stand>() {
+        s.read(|k| c.get(k).and_then(Nbt::as_f64));
+    }
+}
+
 impl BlockEntityData for Stand {
     fn load_additional(&mut self, input: &Tag) {
-        let int = |k: &str, d: i32| input.get(k).and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok()).unwrap_or(d).max(0);
-        self.brew_time = int("BrewTime", 0);
-        self.total_brew_time = int("total_brew_time", 400);
-        self.fuel = int("Fuel", 0);
-        self.total_fuel = int("total_fuel", FUEL_USES);
-        self.speed_multiplier = input.get("speed_multiplier").and_then(Value::as_f64).unwrap_or(1.0) as f32;
-        self.ingredient = None;
+        self.read(|k| input.get(k).and_then(Value::as_f64));
     }
 
     fn save_additional(&self, output: &mut Tag) {
@@ -363,6 +387,6 @@ pub fn register(r: &mut Registrar) -> MenuKey {
 }
 
 pub fn register_entity(r: &mut Registrar, block: BlockKey) {
-    r.block_entity("brewing_stand", BlockEntityType::with_menu(vec![block], 5, "container.brewing").not_container().copies_name().synced_data().data::<Stand>().ticker(tick));
+    r.block_entity("brewing_stand", BlockEntityType::with_menu(vec![block], 5, "container.brewing").not_container().copies_name().synced_data().data::<Stand>().nbt(save_nbt, load_nbt).ticker(tick));
     r.item_handler_block_entity("minecraft:brewing_stand", side);
 }

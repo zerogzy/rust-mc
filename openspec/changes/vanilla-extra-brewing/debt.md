@@ -30,7 +30,6 @@
 - 灵魂沙：水里不冒气泡柱，上面点不出灵魂火（引擎没有这两种方块）。
 - 数据包、模组 jar 里的酿造配方：药水写成标签、限定药水效果、产出带别的组件的，不读，写一条警告；官方的 279 条都没有。
 - 进度 `brewed_potion` 的 `effects` 条件不看（引擎的物品谓词 `potion_contents` 都不看）。
-- `/data` 看不到、改不了 `Fuel`、`BrewTime`：命令读写不了任何模组方块实体自己的数据。
 - `/loot insert`、`/loot replace block` 往酿造台放东西不看格子收不收：命令对所有模组方块实体都这样。
 - 模组登记的整格方块没有 `isSuffocating`、`blocksMotion`：陷在里面不掉血，水不当它是底。只给灵魂沙补了，别的要先分清哪些写了 `isSuffocating(never)`（玻璃这类）。
 - 龙息没用完时剩下的玻璃瓶照 `popResource` 掉，原版是 `Containers.dropItemStack`，蹦的方向不一样。
