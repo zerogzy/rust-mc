@@ -1324,6 +1324,11 @@ pub fn during_init<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// 全局注册表装好了没有；不碰它，不会触发自动装。
+pub fn installed() -> bool {
+    GLOBAL.get().is_some()
+}
+
 /// 装全局注册表，只能成功一次（design.md D3）。之前已经有代码取用过 [`super::reg`] 时也失败，
 /// 报错里写明那次取用的调用栈。
 pub fn install(r: Registry) -> Result<&'static Registry, String> {

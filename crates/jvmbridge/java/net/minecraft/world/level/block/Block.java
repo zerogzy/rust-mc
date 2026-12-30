@@ -80,6 +80,12 @@ public class Block extends BlockBehaviour implements ItemLike, IBlockExtension {
         return this.engineIndex;
     }
 
+    /** 登记好了：下标跟着登记的名字走，不看 Properties.setId（模组会抄错，原版里那只管译名和掉落表）。 */
+    @Extra
+    public void rmcBind(int index) {
+        this.engineIndex = index;
+    }
+
     public static int getId(BlockState blockState) {
         return blockState == null ? 0 : Ids.id(blockState);
     }
@@ -208,8 +214,11 @@ public class Block extends BlockBehaviour implements ItemLike, IBlockExtension {
 
     public void stepOn(Level level, BlockPos pos, BlockState onState, Entity entity) {}
 
+    /** 摔伤引擎自己算（openspec 变更 bridge-hooks，design.md 的表），这里什么都不做。 */
+    public void fallOn(Level level, BlockState state, BlockPos pos, Entity entity, double fallDistance) {}
+
+    /** 碎裂的声音和碎屑引擎拆的时候自己放，这里再放就是两遍。 */
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        this.spawnDestroyParticles(level, pos, state);
         return state;
     }
 

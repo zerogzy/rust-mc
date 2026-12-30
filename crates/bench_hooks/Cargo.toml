@@ -10,6 +10,8 @@ sim.workspace = true
 world.workspace = true
 glam.workspace = true
 incontrol = { path = "../../mods/incontrol" }
+jvmbridge = { path = "../jvmbridge" }
+modload = { path = "../modload" }
 assets = { path = "../assets" }
 modjar = { path = "../modjar" }
 modtest = { path = "../modtest" }

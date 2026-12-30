@@ -46,3 +46,18 @@ fn held_loop_goes_quiet() {
     m.stop_where(Some(7), None);
     assert_eq!((m.voices.len(), sound(m)), (1, 0.0));
 }
+
+/// 不是数的音量、音调、位置：那一声不放，别的照放，输出里没有 NaN。
+#[test]
+fn non_finite_voices_are_dropped() {
+    let bad: [fn(&mut Play); 3] = [|p| p.pitch = f32::NAN, |p| p.volume = f32::NAN, |p| p.pos = Some(Vec3::splat(f32::NAN))];
+    for spoil in bad {
+        let mut m = mixer();
+        spoil(&mut m.voices[0].p);
+        let m = Arc::new(Mutex::new(m));
+        let mut out = [0.0f32; 64];
+        fill(&m, &mut out, 2, 48000);
+        assert!(out.iter().all(|x| x.is_finite()) && out[2] > 0.0, "{out:?}");
+        assert_eq!(m.lock().unwrap().voices.len(), 2);
+    }
+}
