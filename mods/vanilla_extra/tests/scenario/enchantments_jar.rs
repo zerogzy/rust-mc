@@ -126,6 +126,33 @@ fn a_broken_tag_does_not_hurt_its_neighbours() {
     }
 }
 
+/// 能力 enchantments / 登记原版的附魔 / 写了没有的附魔：写得不对的标签文件留下空标签（`TagLoader.load`），不算没有
+#[test]
+fn a_malformed_tag_is_empty_not_missing() {
+    let mut g = modded();
+    let write = |name: &str, text: &str| g.write(&format!("data/t/tags/enchantment/{name}.json"), text);
+    write("bad_id", r#"{"values":["Bad Id"]}"#);
+    write("not_json", r#"{"values":["#);
+    write("uses_bad_id", r##"{"values":["#t:bad_id","minecraft:smite"]}"##);
+    write("uses_not_json", r##"{"values":["#t:not_json","minecraft:smite"]}"##);
+    g.reload();
+    let tagged = |t: &str| g.commands.enchantments().tagged(&format!("t:{t}")).map(|e| e.id.clone()).collect::<Vec<_>>();
+    assert_eq!(tagged("uses_bad_id"), ["minecraft:smite"]);
+    assert_eq!(tagged("uses_not_json"), Vec::<String>::new(), "连 JSON 都不是的才算没有");
+}
+
+/// 能力 enchantments / 登记原版的附魔 / 写了没有的附魔：同一个引用写十万遍，照样马上算完（每一遍都连的话要几分钟）
+#[test]
+fn a_reference_repeated_many_times() {
+    let mut g = modded();
+    let many = |r: &str| format!(r#"{{"values":[{}]}}"#, vec![format!("\"#t:{r}\""); 100_000].join(","));
+    g.write("data/t/tags/enchantment/x.json", r#"{"values":["minecraft:smite"]}"#);
+    g.write("data/t/tags/enchantment/y.json", &many("x"));
+    g.write("data/t/tags/enchantment/z.json", &many("y"));
+    g.reload();
+    assert_eq!(g.commands.enchantments().tagged("t:z").map(|e| e.id.clone()).collect::<Vec<_>>(), ["minecraft:smite"]);
+}
+
 /// 能力 enchantments / 登记原版的附魔 / 重读数据包不换附魔：没装模组时原版的附魔用到才读，那时标签坏着的，标签好了就好了
 #[test]
 fn first_used_while_a_tag_is_broken() {

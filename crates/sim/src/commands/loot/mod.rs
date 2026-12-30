@@ -35,7 +35,7 @@ use crate::item::{Slot, Stack};
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
 use modjar::pack::Pack;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use world::BlockId;
@@ -376,9 +376,11 @@ impl Loot {
         let mut uses: HashMap<&str, Vec<&str>> = HashMap::new();
         for required in [true, false] {
             for (t, entries) in &files {
-                for e in entries.iter().flatten().filter(|e| e.tag && e.required == required && files.contains_key(&e.id)) {
-                    if !reaches(&uses, &e.id, t) {
-                        uses.entry(t).or_default().push(&e.id);
+                // 同一个引用写几遍也只连一次（`HashMultimap`）
+                let refs: BTreeSet<&str> = entries.iter().flatten().filter(|e| e.tag && e.required == required).map(|e| e.id.as_str()).collect();
+                for r in refs {
+                    if files.contains_key(r) && !reaches(&uses, r, t) {
+                        uses.entry(t).or_default().push(r);
                     }
                 }
             }
@@ -400,14 +402,15 @@ impl Loot {
         lock(&self.tags).extend(made.into_iter().map(|(t, list)| ((dir.to_string(), t.to_string()), list)));
     }
 
-    /// 各个包里写的条目，照包的先后接起来；哪个包都没有是 None。
+    /// 各个包里写的条目，照包的先后接起来；哪个包都没有是 None。是 JSON、但写得不对的文件也算有，里面的不要（`TagLoader.load`）。
     fn tag_entries(&self, dir: &str, id: &str) -> Option<Vec<world::tag::Entry>> {
         let (ns, path) = id.split_once(':')?;
         let file = format!("data/{ns}/tags/{dir}/{path}.json");
         let mut all = None;
         for p in self.all_packs() {
-            let Some(f) = p.read(&file).and_then(|b| world::tag::parse(&json(&b).ok()?).ok()) else { continue };
+            let Some(j) = p.read(&file).and_then(|b| json(&b).ok()) else { continue };
             let entries: &mut Vec<_> = all.get_or_insert_default();
+            let Ok(f) = world::tag::parse(&j) else { continue };
             if f.replace {
                 entries.clear();
             }
