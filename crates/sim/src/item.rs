@@ -35,6 +35,11 @@ pub fn title_id(s: &str) -> u32 {
     i as u32 + 1
 }
 
+/// 这个名字登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_title_registered(s: &str) -> bool {
+    TITLES.read().unwrap().iter().any(|x| *x == s)
+}
+
 pub fn title_text(id: u32) -> &'static str {
     (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
 }
@@ -72,6 +77,11 @@ pub fn firework_id(f: &Firework) -> u32 {
         t.len() - 1
     });
     i as u32 + 1
+}
+
+/// 同 [`is_title_registered`]，查烟花。
+pub fn is_firework_registered(f: &Firework) -> bool {
+    FIREWORKS.read().unwrap().iter().any(|x| *x == f)
 }
 
 pub fn firework(id: u32) -> &'static Firework {

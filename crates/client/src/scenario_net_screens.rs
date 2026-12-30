@@ -914,7 +914,7 @@ fn rejected(list: &[(&'static str, Vec<u8>)]) {
     }
 }
 
-// net-screens / 不合规矩的动作不办 / 生存模式冒充创造（鼠标上那叠的组件读都不读：登记了的不释放，能一直发新的把内存占满）
+// net-screens / 不合规矩的动作不办 / 生存模式冒充创造（鼠标上那叠的组件只检查、不登记：登记了的不释放，能一直发新的把内存占满）
 #[test]
 fn 生存模式冒充创造时不登记组件() {
     for mode in ["survival", "creative"] {

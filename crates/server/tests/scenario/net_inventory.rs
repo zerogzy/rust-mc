@@ -747,7 +747,7 @@ fn 不是创造模式() {
     r.stays();
 }
 
-// net-inventory / 点击由服务端结算 / 不是创造模式（物品的组件读都不读：登记了的不释放，能一直发新的把内存占满）
+// net-inventory / 点击由服务端结算 / 不是创造模式（物品的组件只检查、不登记：登记了的不释放，能一直发新的把内存占满）
 #[test]
 fn 不是创造模式时不登记组件() {
     for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {

@@ -336,9 +336,38 @@ mod tests {
         assert_eq!(read(&ItemStack::EMPTY).unwrap(), Read::default());
     }
 
-    /// 只检查时名字、补丁、烟花、科技数据都不登记，别的照样读。
+    /// 从没见过的名字、补丁、烟花、科技数据，检查以后还是没登记；读了才登记（说明查得出来）。
     #[test]
-    fn 只检查的不登记() {
+    fn 没见过的只检查不登记() {
+        let text = |s: &str| {
+            let mut o = FriendlyByteBuf::new();
+            o.write_utf(s).unwrap();
+            o
+        };
+        let rocket = Firework { flight: 77, bursts: Vec::new() };
+        let mut bytes = FriendlyByteBuf::new();
+        write_firework(&mut bytes, &rocket).unwrap();
+        let (patch, joules) = ("{\"minecraft:custom_data\":{rmc_check_only:1}}", ItemData::Joules(987_654_321_123));
+        let n = &*NAMES;
+        type Seen<'a> = &'a dyn Fn() -> bool;
+        let cases: [(&str, Identifier, FriendlyByteBuf, Seen); 4] = [
+            ("stone", n.title, text("只检查的名字"), &|| sim::item::is_title_registered("只检查的名字")),
+            ("stone", n.patch, text(patch), &|| components::is_registered(patch)),
+            ("firework_rocket", n.firework, bytes, &|| sim::item::is_firework_registered(&rocket)),
+            ("energy_tablet", n.tech, text("{\"Joules\":987654321123}"), &|| sim::tech::is_data_registered(&joules)),
+        ];
+        for (item, name, data, seen) in cases {
+            let i = ItemStack { components: vec![(name, data.into_vec().into())], ..ItemStack::new(named(item).id, 1) };
+            check(&i).unwrap();
+            assert!(!seen(), "{name}：只检查的登记了");
+            read(&i).unwrap();
+            assert!(seen(), "{name}：读了应当登记");
+        }
+    }
+
+    /// 只检查时名字、补丁、烟花、科技数据都是 0，别的照样读。
+    #[test]
+    fn 只检查的读出来是_0() {
         let lv = Level::new(1);
         for s in samples() {
             let got = decode(&write(&s, &lv), false).unwrap().stack.unwrap();
