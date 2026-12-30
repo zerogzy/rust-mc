@@ -27,7 +27,7 @@ const SIZE: f32 = 0.666_666_7;
 /// 四个角（模型像素）和贴图坐标（一张图是 1）。
 type Face = ([Vec3; 4], [[f32; 2]; 4]);
 
-fn cube(tex: [i32; 2], at: [f32; 3], size: [f32; 3]) -> Vec<Face> {
+pub(super) fn cube(tex: [i32; 2], at: [f32; 3], size: [f32; 3]) -> Vec<Face> {
     let list = CubeListBuilder::create().tex_offs(tex[0], tex[1]).add_box(at[0], at[1], at[2], size[0], size[1], size[2]);
     list.get_cubes().iter().flat_map(cube_polygons).map(|(c, uv)| (c.map(Vec3::from), uv.map(|t| t.map(|v| v / 64.0)))).collect()
 }
@@ -98,15 +98,21 @@ fn state_of(state: modapi::BlockId) -> Option<(u8, bool, f32)> {
 
 /// 登记过的贴图。
 #[derive(Clone)]
-struct Textures {
-    base: WorldTexture,
+pub(super) struct Textures {
+    pub base: WorldTexture,
     /// 次序同 [`PATTERNS_IN_JAR`]。
     patterns: Vec<WorldTexture>,
 }
 
 impl Textures {
+    /// `entity/<dir>/` 下面的底图和全部图案。
+    pub fn register(r: &mut Registrar, dir: &str, base: &str) -> Self {
+        let base = r.register_world_texture(&format!("entity/{dir}/{base}"));
+        Self { base, patterns: PATTERNS_IN_JAR.iter().map(|p| r.register_world_texture(&format!("entity/{dir}/{p}"))).collect() }
+    }
+
     /// 底色一层，再是各层图案（`submitPatterns`）；贴图没登记过的图案跳过。
-    fn layers(&self, color: u8, layers: &[Layer]) -> Vec<TintedLayer> {
+    pub fn layers(&self, color: u8, layers: &[Layer]) -> Vec<TintedLayer> {
         let find = |name: &str| PATTERNS_IN_JAR.iter().position(|p| *p == name).map(|i| self.patterns[i]);
         let more = layers.iter().take(MAX_DRAWN).filter_map(|l| {
             let (Pattern::Id(id) | Pattern::Direct { asset_id: id, .. }) = &l.pattern;
@@ -154,9 +160,7 @@ fn draw(g: &mut dyn WorldGraphics, model: &Model, x_rot: f32, pose: Mat4, light:
 
 /// 返回画头上的旗帜用的，给生物的渲染器。
 pub fn register(r: &mut Registrar, items: &[ItemKey]) -> HeadBanner {
-    let base = r.register_world_texture("entity/banner/banner_base");
-    let patterns = PATTERNS_IN_JAR.iter().map(|p| r.register_world_texture(&format!("entity/banner/{p}"))).collect();
-    let t = Textures { base, patterns };
+    let t = Textures::register(r, "banner", "banner_base");
     let own = t.clone();
     let models = [Model::new(false), Model::new(true)];
     r.register_block_entity_renderer(TYPE, move |g, c| {

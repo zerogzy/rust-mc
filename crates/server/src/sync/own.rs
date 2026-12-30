@@ -6,7 +6,7 @@ use game::Game;
 use protocol::game::entity::{ClientboundEntityEvent, ClientboundHurtAnimation};
 use protocol::game::level::{ClientboundGameEvent, GameEventType};
 use protocol::game::login::{ClientboundRespawn, CommonPlayerSpawnInfo};
-use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
+use protocol::game::misc::{AttributeModifier, AttributeOperation, AttributeSnapshot, ClientboundCooldown, ClientboundSetExperience, ClientboundUpdateAttributes, MAX_ATTRIBUTE_MODIFIERS};
 use protocol::game::player::*;
 use protocol::game::types::GameType;
 use protocol::{Component, ConnectionHandle};
@@ -17,7 +17,10 @@ use sim::hooks::command::PermissionLevel;
 use sim::level::Level;
 use sim::mob::attributes::ModifierOperation;
 use sim::player::{GameMode, Player};
+use sim::cooldown::Cooldown;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
+use world::id::Identifier;
 
 /// 效果剩下的刻数两边各自往下数，差到这么多才重发。
 const EFFECT_DRIFT: i32 = 20;
@@ -57,6 +60,7 @@ pub struct Seen {
     hurt_time: i32,
     /// `Player::knocks` 数到几了。
     knocks: Option<u32>,
+    cooldowns: BTreeMap<String, Cooldown>,
     /// `Player::pushed` 发到哪了。
     pushed: Option<glam::DVec3>,
 }
@@ -223,6 +227,7 @@ impl Seen {
             self.xp = Some(xp);
         }
         self.hurt_time = v.hurt_time;
+        self.cooldowns(p, to);
         if self.knocks.is_some_and(|n| n != p.knocks) {
             let _ = to.send(ClientboundPlayerMotion { movement: p.knock.to_array() });
             self.pushed = Some(p.knock_pushed);
@@ -238,5 +243,21 @@ impl Seen {
         let message = if show { death_message(key, game.name_of(me)) } else { Component::literal("") };
         let _ = to.send(ClientboundPlayerCombatKill { player_id: wire(Class::Player, me),message: message.clone() });
         (show && before == Some(false)).then_some(message)
+    }
+
+    /// 开始、换了、结束的冷却各发一个（`ServerItemCooldowns`）；时长照原来的，不是还剩多少。
+    fn cooldowns(&mut self, p: &Player, to: &ConnectionHandle) {
+        let now = p.cooldowns.groups();
+        if self.cooldowns == *now {
+            return;
+        }
+        let ended = self.cooldowns.keys().filter(|k| !now.contains_key(*k)).map(|k| (k, 0));
+        let started = now.iter().filter(|(k, c)| self.cooldowns.get(*k) != Some(c)).map(|(k, c)| (k, c.end - c.start));
+        for (k, duration) in ended.chain(started) {
+            if let Some(cooldown_group) = Identifier::try_parse(k) {
+                let _ = to.send(ClientboundCooldown { cooldown_group, duration });
+            }
+        }
+        self.cooldowns = now.clone();
     }
 }

@@ -50,7 +50,7 @@ pub(crate) struct Duo {
     pub(crate) s: Stage,
     pub(crate) p: Player,
     inv: Inventory,
-    it: Interact,
+    pub(crate) it: Interact,
     pub(crate) hand: Predictor,
     lv: Level,
     pub(crate) mobs: sim::mob::Mobs,
@@ -131,7 +131,7 @@ impl Duo {
     }
 
     /// 服务端办了收到的，走一刻，发回去。
-    fn serve(&mut self) {
+    pub(crate) fn serve(&mut self) {
         self.arrive();
         let s = &mut self.s;
         s.server.requests(&mut s.game, &mut Stored(&mut s.store));

@@ -82,6 +82,15 @@ pub fn bounds(look: &ItemLook, m: &Mat4) -> (Vec3, Vec3) {
     if b.0.x > b.1.x { (Vec3::ZERO, Vec3::ZERO) } else { b }
 }
 
+/// 同 [`bounds`]，按内容现拼的面（旗帜、盾牌）也算上（`SpecialModelRenderer.getExtents`）。
+pub fn paint_bounds(p: &Paint, m: &Mat4) -> (Vec3, Vec3) {
+    if p.own.is_empty() {
+        return bounds(p.look, m);
+    }
+    let at = |q: [f32; 3]| m.transform_point3(q.into());
+    p.own.iter().flat_map(|q| q.pos).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |b, q| (b.0.min(at(q)), b.1.max(at(q))))
+}
+
 /// 把物品按矩阵 m 画成实体顶点（法线 = normal_m × 法线，normal_m 由调用者给，用来把相机空间的法线转回世界朝向）。
 /// light = (天空, 方块) / 15，hand = 是否第一人称手。
 /// 按记号色换色画。
@@ -184,7 +193,7 @@ fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
 
 /// 模组给这一叠选的模型和颜色；没登记过是 None。
 pub fn look_of(s: &sim::item::Stack, worn: bool) -> Option<modapi::client::item_model::ItemLook> {
-    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn, crate::gui::using(s))
+    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn, crate::gui::using())
 }
 
 fn paint_base(s: &sim::item::Stack, at: At) -> Option<Paint> {

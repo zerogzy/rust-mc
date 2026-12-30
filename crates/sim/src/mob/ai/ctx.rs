@@ -501,12 +501,7 @@ impl GoalCtx<'_> {
                 if !self.can_attack(e) {
                     return false;
                 }
-                if effects {
-                    self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id);
-                } else {
-                    self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
-                }
-                self.mobs.quarrel(id, self.m.id); // 狗来帮主人
+                self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id, effects);
                 true
             }
             EntityRef::Mob(id) => {

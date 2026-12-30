@@ -479,7 +479,7 @@ fn 受伤憋气和着火() {
         if let Some(v) = v {
             p.attr(&format!("explosion_knockback_resistance base set {v}"));
         }
-        p.g.lv.events.push(sim::level::Event::Explode { pos: DVec3::new(2.5, 64.5, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0, by: 0 });
+        p.g.lv.events.push(sim::level::Event::Explode { pos: DVec3::new(2.5, 64.5, 0.5), power: 2.0, seen: vec![1.0], loud: 4.0, by: 0, own: true });
         p.ticks(3);
         p.g.player.pos.x
     };

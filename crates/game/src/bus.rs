@@ -4,6 +4,7 @@
 use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
+use sim::commands::{Done, Hit, Trigger};
 use sim::enchantment_helper::on_item;
 use sim::hooks::command::Text;
 use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
@@ -217,7 +218,7 @@ pub fn settle_death(p: &mut Player, inv: &mut Inventory, lv: &mut Level) {
     }
     inv.death_dropped = true;
     // 挨最后一下掉的耐久先写回去，坏了的不掉出来
-    p.vitals.worn.settle(&mut inv.armor);
+    crate::gear::settle(p, inv);
     // 规则 `keep_inventory` 开着时不掉（`Player.dropEquipment`）
     if p.mode == sim::player::GameMode::Spectator || lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY) {
         return;
@@ -311,6 +312,10 @@ pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inven
 /// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
 pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     let hurts = std::mem::take(&mut p.hurts);
+    for cause in std::mem::take(&mut p.deflected) {
+        let hit = Hit { cause: Some(cause), blocked: true, ..Hit::default() };
+        lv.notes.add(Trigger::EntityHurtPlayer, || Done { hit: Some(hit), ..Done::default() });
+    }
     // 受伤时当场触发的事件（受伤前、扣血前、死亡）交出的命令排在前面（mod-entity-ai design.md D9）
     let mut cmds = p.take_bus_cmds();
     cmds.extend({

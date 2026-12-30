@@ -2,6 +2,7 @@
 //! 声音和粒子由本地一侧照表放（`fx::Fx::show`）。字段名照 26.3 的包（openspec 变更 authority-split D5）。
 
 use glam::{DVec3, IVec3};
+use sim::blocking::Hit;
 use sim::item::Stack;
 use sim::level::{Event as Lv, View};
 use sim::particle::ParticleCmd;
@@ -196,7 +197,7 @@ impl Game {
                         }
                     }
                 }
-                Lv::Explode { pos, power, seen, loud, by } => {
+                Lv::Explode { pos, power, seen, loud, by, own } => {
                     let bomber = bombers.iter().find(|b| b.0 == by);
                     out.push(Show::Explode { center: pos, radius: power, volume: loud });
                     // ServerExplosion.hurtEntities：受伤、被炸飞
@@ -207,7 +208,7 @@ impl Game {
                             let k = (1.0 - d) * i.and_then(|i| seen.get(i)).copied().unwrap_or(0.0) as f64;
                             // 规则 `pvp` 关着时人弄炸的谁都伤不到，连自己（`ServerPlayer.hurtServer`、`canHarmPlayer`）
                             if (pvp || bomber.is_none())
-                                && p.hurt_in(w, Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32)
+                                && p.hurt_by(w, Hit { from: own.then_some(pos), ..Hit::new(Cause::Explosion, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32) }).hit
                                 && let (Some((_, name)), Some(key)) = (bomber, p.vitals.dead.as_mut())
                                 && *key == "death.attack.explosion"
                             {
@@ -226,7 +227,7 @@ impl Game {
                     for (_, p) in crowd.iter_mut().filter(|c| c.1.mode != GameMode::Spectator) {
                         let mid = p.pos + DVec3::new(0.0, p.bbox().max.y - p.bbox().min.y, 0.0) * 0.5;
                         if let Some((d, push)) = sim::tech::mining::hit(pos, mid, intensity, 0.0) {
-                            p.hurt_in(w, Cause::Explosion, d);
+                            p.hurt_by(w, Hit::new(Cause::Explosion, d).from(pos));
                             if !p.flying {
                                 p.knocked(p.delta + push);
                             }
@@ -238,7 +239,7 @@ impl Game {
                 Lv::Crash { wood, leaves } => out.push(Show::Crash { wood, leaves }),
                 Lv::Trail { pos, vel } => out.push(Show::Trail { pos, vel }),
                 Lv::Firework { pos, vel, firework } => out.push(Show::Firework { pos, vel, firework }),
-                Lv::Burst { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Firework, damage)),
+                Lv::Burst { body, damage, at } => _ = hit(&mut crowd, body).map(|p| p.hurt_by(w, Hit::new(Cause::Firework, damage).from(at))),
                 Lv::Flare { body, damage } => _ = hit(&mut crowd, body).map(|p| p.flare(w, damage)),
                 Lv::Harm { body, cause, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, cause, damage)),
                 Lv::Swallow { min, max } => {

@@ -2,6 +2,7 @@
 //! （openspec 变更 commands-entity-actions design.md D2）。
 
 use super::Res;
+use crate::blocking::Hit;
 use crate::commands::args::Ty;
 use crate::commands::entity::{self, EntityId};
 use crate::commands::err;
@@ -122,7 +123,8 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
     let p = c.host.player_mut();
     p.world = world;
     let full =p.vitals.cooldown <= 10 || from.cause.bypasses_cooldown();
-    if !p.hurt(from.cause, amount) {
+    let hit = Hit { from: from.at, ..Hit::new(from.cause, amount) };
+    if !p.hurt_by(&|_: glam::IVec3| world::AIR, hit).hit {
         return false;
     }
     if full && push {

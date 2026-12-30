@@ -557,6 +557,7 @@ impl Interact {
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
         p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
         p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
+        p.mark_guarding(inv.selected_stack(), inv.offhand);
         p.drawing_bow = p.holding != 0 && self.eating.is_some_and(|e| Stack::named("minecraft:bow", 1).is_some_and(|b| b.id == e.id));
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
@@ -597,11 +598,19 @@ impl Interact {
         }
         // 模组物品按住用：松手、用满了时交给行为；换了手上的东西就算了
         if e.hold {
-            let Some(held) = inv.hand(e.off).clone().filter(|s| s.id == e.id) else {
+            // 用了至少一刻，`holding` 却空了：挨打时停下的（盾牌坏了、被斧头停用）
+            if e.left < e.total() && p.holding == 0 {
+                self.stop_eating(p);
+                return;
+            }
+            // 联机的客户端靠冷却知道盾牌被停用了（`BlocksAttacks.disable`）
+            let Some(held) = inv.hand(e.off).clone().filter(|s| s.id == e.id && !(sim::blocking::raises(s) && p.cooldowns.is_on_cooldown(s))) else {
                 self.stop_eating(p);
                 return;
             };
             if self.use_down && e.left > 0 {
+                // LivingEntity.updatingUsingItem：不管怎么用，每刻都算
+                lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
                 if let Some(b) = sim::item_behavior::of(e.id) {
                     b.on_use_tick(&held, p, lv, e.left);
                 }
@@ -695,10 +704,15 @@ impl Interact {
                 }
                 Pointed::Stand(i) if i < lv.stands.len() => {
                     let now = edit(w, lv, |e| e.use_stand(i, held.clone(), at));
-                    if let Some(now) = &now {
-                        *inv.hand(off) = if creative && now.is_none() { held } else { now.clone() };
+                    if let Some(now) = now {
+                        *inv.hand(off) = if creative && now.is_none() { held.clone() } else { now };
+                        self.swing(off);
                     }
-                    now.is_some()
+                    // ArmorStand.interact：除了命名牌，客户端都当用掉了，放不上去的也不再往下用（盾牌举不起来）
+                    if held.is_none_or(|s| s.name() != "name_tag") {
+                        return true;
+                    }
+                    false
                 }
                 Pointed::Knot(k) => {
                     if held.is_some_and(|s| s.name() == "shears") { b.mobs.cut(Tie::Post(k), true) } else { b.mobs.use_knot(k, b.env.who, shift) }
@@ -1273,8 +1287,9 @@ impl Interact {
             return;
         }
         // 使用物品事件：没指着方块、手里有东西时触发一次（主手有东西算主手，否则算副手），取消了这次不用
+        let ready = |s: &Stack| !p.cooldowns.is_on_cooldown(s);
         if hit.is_none()
-            && let Some((off, item)) = inv.selected_stack().map(|s| (false, s)).or(inv.offhand.clone().map(|s| (true, s)))
+            && let Some((off, item)) = inv.selected_stack().filter(ready).map(|s| (false, s)).or(inv.offhand.clone().filter(ready).map(|s| (true, s)))
         {
             let mut ev = sim::hooks::UseItem { off, item, actor: &crate::bus::actor(p, inv), cancel: false };
             if crate::bus::fire::<sim::hooks::UseItem>(lv, w, &mut ev) {
@@ -1290,6 +1305,8 @@ impl Interact {
         for off in [false, true] {
             let before = inv.hand(off).clone();
             let mut held = before.clone();
+            // 冷却中的东西等于没拿：方块自己的反应照走（ServerPlayerGameMode.useItemOn、useItem）
+            let cooling = before.clone().is_some_and(|s| p.cooldowns.is_on_cooldown(&s));
             let bar: [_; 9] = std::array::from_fn(|i| inv.items[i].clone());
             let seated = p.riding && b.ride.is_none();
             let mut hand = Hand { held: &mut held, creative, hungry: p.can_eat(false), ate: None, eye, give: Vec::new(), hotbar: (!off).then_some(bar.clone()), seated, meal: None, bag: (!off).then_some(inv.items.clone()), shift, say: None, hurt: (sim::vitals::Cause::InFire, 0.0), sel: inv.selected, effects: Vec::new() };
@@ -1314,6 +1331,9 @@ impl Interact {
                             route = Route::Block;
                             return Some(d);
                         }
+                    }
+                    if cooling {
+                        return Some(Did::Pass);
                     }
                     // ToolboxItem.useOn：潜行放成工具箱方块（东西带进去）
                     if shift
@@ -1375,6 +1395,9 @@ impl Interact {
                             }
                         }
                     }
+                }
+                if cooling {
+                    return Some(Did::Pass);
                 }
                 // Item.use：桶、睡莲叶，准星可以指着水
                 route = Route::Air;
@@ -1450,6 +1473,11 @@ impl Interact {
                     meal = Some(Eating { off, id: s.id, left: f.ticks, food: f, slot: 0, hold: false });
                     return Some(Did::Done);
                 }
+                // Item.use：带 `blocks_attacks` 的举起来，松手才放下（有行为的物品在 `ItemBehaviour::use_item` 里）
+                if sim::blocking::raises(&s) {
+                    meal = hold_mod(*hand.held, off, sim::blocking::USE_DURATION);
+                    return Some(Did::Done);
+                }
                 let source = match s.name() {
                     "bucket" | "glass_bottle" | "lily_pad" | "frogspawn" => {
                         let (from, dir, range) = ray(p, 1.0, reach(p), look);
@@ -1490,6 +1518,10 @@ impl Interact {
                     *inv.hand(off) = held;
                 }
                 self.eating = meal.map(|e| Eating { slot: inv.selected, ..e });
+                // Minecraft.startUseItem：`useItem` 成了就 `itemUsed`，手先落下去再抬起来
+                if route == Route::Air {
+                    self.events.push(if off { Event::ItemUsedOff } else { Event::ItemUsed });
+                }
                 return;
             }
             if open_toolbox {
@@ -1522,7 +1554,7 @@ impl Interact {
             }
             match did {
                 None => return,
-                Some(Did::Pass) if self.release(p, inv, w, lv, b, off, hit) => {
+                Some(Did::Pass) if !cooling && self.release(p, inv, w, lv, b, off, hit) => {
                     // SpawnEggItem.useOn
                     if let Some(h) = hit.filter(|_| before.clone().is_some_and(|s| sim::mob::Kind::of_spawn_egg(s.name()).is_some())) {
                         note_use(lv, &*w, h, before, inv.hand(off).clone(), Route::Item);
@@ -1624,7 +1656,7 @@ impl crate::Game {
     /// 收到玩家的一个动作。任何时候都能调，不用等到一刻的开头。
     pub fn act(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         // 别人刚打的：换盔甲之前先写回去
-        self.player.vitals.worn.settle(&mut self.inv.armor);
+        crate::gear::settle(&mut self.player, &mut self.inv);
         if let Some(out) = &mut self.hands_on.outbox
             && !matches!(a, Action::PlayerInput { .. })
         {
@@ -1644,6 +1676,15 @@ impl crate::Game {
     fn act_any(&mut self, a: Action, w: &mut impl EditWorld) -> Outcome {
         if a.is_menu() {
             self.menu_action(a, w);
+            // 正用着的那件不在手里了：当场停下
+            let p = &mut self.player;
+            if p.holding != 0 {
+                let off = p.holding == 2;
+                let id = |s: sim::item::Slot| s.map(|s| s.id);
+                if id(*self.inv.hand(off)) != id(p.vitals.worn.gear()[off as usize]) {
+                    p.holding = 0;
+                }
+            }
             return Outcome::default();
         }
         // 世界选项（openspec 变更 world-options D1）
@@ -1726,7 +1767,7 @@ impl crate::Game {
 
     /// 打中了别的玩家没有。规则 `pvp` 关着、对方创造或旁观时打不着。
     fn hit_player(&mut self, id: u32, w: &impl EditWorld, damage: f32) -> bool {
-        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, others: &mut self.others };
+        let mut rivals = crate::rivals::Rivals { me: self.id, name: &self.cmd.me.name, weapon: self.inv.selected_stack(), others: &mut self.others };
         rivals.hurt(id, &Sight(w), &self.lv, &mut self.mobs, self.player.pos, damage, KNOCK)
     }
 

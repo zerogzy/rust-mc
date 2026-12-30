@@ -26,7 +26,7 @@ impl ItemModel for BowModel {
     }
 }
 
-fn one(model: usize) -> ItemLook {
+pub(super) fn one(model: usize) -> ItemLook {
     ItemLook { parts: vec![ModelPart::new(model, [0xFF_FFFF; 2])], ..ItemLook::default() }
 }
 
