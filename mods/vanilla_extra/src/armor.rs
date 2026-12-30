@@ -59,7 +59,7 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     r.combat_tab_accept(turtle);
     // Player.turtleHelmetTick：给 200 刻。原版在效果倒数之后给，PlayerTick 在倒数之前，多给 1 刻
     r.on::<PlayerTick>(Prio::Normal, |ev, ctx| {
-        if ev.actor.armor[3].is_some_and(|s| s.name() == "turtle_helmet") && !eye_in_water(ev.actor.player, ctx) {
+        if ev.actor.armor[3].clone().is_some_and(|s| s.name() == "turtle_helmet") && !eye_in_water(ev.actor.player, ctx) {
             ctx.cmd(Cmd::AddEffect(MobEffectInstance::new(Effect::WaterBreathing, 201, 0).visible(false).show_icon(true)));
         }
     });

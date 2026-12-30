@@ -1233,7 +1233,7 @@ fn stand_with(g: &mut modtest::Game, at: glam::IVec3, items: &[(usize, sim::item
     let state = world::blocks::reg().default_of("brewing_stand").expect("有酿造台");
     let mut e = sim::place::Edits::new(&g.world, &mut g.lv);
     e.set(at, state);
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         e.entity(at).items[i] = Some(s);
     }
     e.flush();
@@ -1334,7 +1334,7 @@ fn half_done_brewing_survives_saving() {
         let at = glam::IVec3::new(3, 64, 5);
         let water = filled("potion", "water");
         let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
-        stand_with(&mut g, at, &[(0, water), (2, water), (3, some("nether_wart", 2)), (4, some("blaze_powder", 3))]);
+        stand_with(&mut g, at, &[(0, water.clone()), (2, water), (3, some("nether_wart", 2)), (4, some("blaze_powder", 3))]);
         g.tick(151);
         assert_eq!(brewed(&g.lv, at), (250, 19), "前提：酿到第 150 刻");
         let before = g.lv.entities[&at].items.clone();
@@ -1352,7 +1352,7 @@ fn half_done_brewing_survives_saving() {
         back.tick(1);
         let awkward = Some(filled("potion", "awkward"));
         assert_eq!(brewed(&back.lv, at), (0, 19), "没有多用燃料");
-        assert_eq!(back.lv.entities[&at].items, [awkward, None, awkward, Some(some("nether_wart", 1)), Some(some("blaze_powder", 2))]);
+        assert_eq!(back.lv.entities[&at].items, [awkward.clone(), None, awkward, Some(some("nether_wart", 1)), Some(some("blaze_powder", 2))]);
     });
 }
 
@@ -1373,9 +1373,9 @@ fn two_players_watch_the_same_stand() {
         p.server.execute_console("setblock 2 -60 2 minecraft:brewing_stand");
         p.run(5);
         for who in BOTH {
-            p.there(who, |g| g.inv.items = [None; 36]);
+            p.there(who, |g| g.inv.items = [const { None }; 36]);
         }
-        p.wait("两个人都空着手", |p| BOTH.iter().all(|w| p.client(w).c.game.inv.items == [None; 36]));
+        p.wait("两个人都空着手", |p| BOTH.iter().all(|w| p.client(w).c.game.inv.items == [const { None }; 36]));
         // 各自看着中间那根杆，按一下右键
         for who in BOTH {
             let r = p.client(who);
@@ -1391,7 +1391,7 @@ fn two_players_watch_the_same_stand() {
 
         // Alice 从物品栏里 Shift 点进去：水瓶、地狱疣、烈焰粉
         let things = [(9, filled("potion", "water"), 0), (10, some("nether_wart", 1), 3), (11, some("blaze_powder", 1), 4)];
-        p.there("Alice", |g| things.iter().for_each(|&(k, s, _)| g.inv.items[k] = Some(s)));
+        p.there("Alice", |g| things.iter().for_each(|(k, s, _)| g.inv.items[*k] = Some(s.clone())));
         p.wait("Alice 收到了东西", |p| p.client("Alice").c.game.inv.items[11].is_some());
         for (k, s, to) in things {
             let a = p.client("Alice");
@@ -1401,7 +1401,7 @@ fn two_players_watch_the_same_stand() {
             a.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::QuickMove });
             // 烈焰粉马上烧掉，燃料格又空了
             if to != 4 {
-                p.wait("Bob 看见放进来了", |p| p.client("Bob").c.replica.inventory.menu.bag.get(to) == Some(&Some(s)));
+                p.wait("Bob 看见放进来了", |p| p.client("Bob").c.replica.inventory.menu.bag.get(to) == Some(&Some(s.clone())));
             }
         }
         for who in BOTH {

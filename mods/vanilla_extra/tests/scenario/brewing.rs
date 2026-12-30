@@ -57,7 +57,7 @@ fn put(g: &mut Game, p: IVec3, i: usize, s: Slot) {
 
 fn stand_at(g: &mut Game, p: IVec3, items: &[(usize, Stack)]) {
     edit(g, |e| e.set(p, state("brewing_stand")));
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         put(g, p, i, Some(s));
     }
 }
@@ -71,7 +71,7 @@ fn with_stand(items: &[(usize, Stack)]) -> (Game, RulesDir) {
 }
 
 fn slot(g: &Game, i: usize) -> Slot {
-    g.lv.entities[&AT].items[i]
+    g.lv.entities[&AT].items[i].clone()
 }
 
 fn bottles(g: &Game) -> [Slot; 3] {
@@ -114,16 +114,16 @@ fn water_to_night_vision() {
     g.tick(1);
     assert_eq!((progress(&g), slot(&g, FUEL)), ((400, 19), None));
     g.tick(399);
-    assert_eq!((bottles(&g), dings(&g)), ([Some(water()); 3], 0), "还差一刻");
+    assert_eq!((bottles(&g), dings(&g)), (std::array::from_fn::<_, 3, _>(|_| Some(water())), 0), "还差一刻");
     g.tick(1);
-    assert_eq!(bottles(&g), [Some(brew("awkward")); 3]);
+    assert_eq!(bottles(&g), std::array::from_fn::<_, 3, _>(|_| Some(brew("awkward"))));
     assert_eq!((slot(&g, INGREDIENT), dings(&g)), (None, 1));
 
     put(&mut g, AT, INGREDIENT, Some(stack("golden_carrot", 1)));
     g.tick(400);
-    assert_eq!(bottles(&g), [Some(brew("awkward")); 3], "开始的那刻不算在 400 里");
+    assert_eq!(bottles(&g), std::array::from_fn::<_, 3, _>(|_| Some(brew("awkward"))), "开始的那刻不算在 400 里");
     g.tick(1);
-    assert_eq!(bottles(&g), [Some(brew("night_vision")); 3]);
+    assert_eq!(bottles(&g), std::array::from_fn::<_, 3, _>(|_| Some(brew("night_vision"))));
     assert_eq!((slot(&g, INGREDIENT), progress(&g), dings(&g)), (None, (0, 18), 2));
 }
 
@@ -131,7 +131,7 @@ fn water_to_night_vision() {
 #[test]
 fn only_matching_bottles_change() {
     let (night, glass) = (brew("night_vision"), stack("glass_bottle", 1));
-    let (mut g, _rules) = with_stand(&[(0, water()), (1, night), (2, glass), (INGREDIENT, stack("nether_wart", 1)), (FUEL, stack("blaze_powder", 1))]);
+    let (mut g, _rules) = with_stand(&[(0, water()), (1, night.clone()), (2, glass.clone()), (INGREDIENT, stack("nether_wart", 1)), (FUEL, stack("blaze_powder", 1))]);
     g.tick(401);
     assert_eq!(bottles(&g), [Some(brew("awkward")), Some(night), Some(glass)]);
 }
@@ -222,7 +222,7 @@ fn the_last_use_of_fuel_finishes_its_brew() {
 #[test]
 fn dragon_breath_leaves_its_bottle() {
     let glass = stack("glass_bottle", 1);
-    for (breaths, left, dropped) in [(1, glass, vec![]), (2, stack("dragon_breath", 1), vec![glass])] {
+    for (breaths, left, dropped) in [(1, glass.clone(), vec![]), (2, stack("dragon_breath", 1), vec![glass])] {
         let (mut g, _rules) = with_stand(&[(0, filled("splash_potion", "night_vision")), (INGREDIENT, stack("dragon_breath", breaths)), (FUEL, stack("blaze_powder", 1))]);
         g.tick(400);
         assert_eq!(g.drops(), [], "前提：还没酿好");
@@ -272,7 +272,7 @@ fn jar_every_official_recipe_brews() {
             let n = stands.len() as i32;
             let p = IVec3::new(n % 12 * 2 - 12, 65, n / 12 * 2 - 12);
             let mut items = vec![(INGREDIENT, stack(reagent, 1)), (FUEL, stack("blaze_powder", 1))];
-            items.extend(three.iter().enumerate().map(|(i, r)| (i, r.1)));
+            items.extend(three.iter().enumerate().map(|(i, r)| (i, r.1.clone())));
             stand_at(&mut g, p, &items);
             stands.push((p, three));
         }
@@ -281,8 +281,8 @@ fn jar_every_official_recipe_brews() {
     let mut wrong = Vec::new();
     for (p, three) in stands {
         for (i, (id, from, to)) in three.iter().enumerate() {
-            let got = g.lv.entities[&p].items[i];
-            if got != Some(*to) {
+            let got = g.lv.entities[&p].items[i].clone();
+            if got != Some(to.clone()) {
                 wrong.push(format!("{id}：放进去 {from:?}，应得到 {to:?}，实际是 {got:?}"));
             }
         }
@@ -310,7 +310,7 @@ impl Bench {
         g.lv.set_hooks(hooks);
         edit_world(&mut w, &mut g.lv, |e| {
             e.set(FRONT, state("brewing_stand"));
-            for &(i, s) in items {
+            for (i, s) in items.iter().cloned() {
                 e.entity(FRONT).items[i] = Some(s);
             }
         });
@@ -332,7 +332,7 @@ impl Bench {
     }
 
     fn slot(&self, i: usize) -> Slot {
-        self.g.lv.entities[&FRONT].items[i]
+        self.g.lv.entities[&FRONT].items[i].clone()
     }
 
     fn done(&self) -> bool {
@@ -346,11 +346,11 @@ fn each_slot_takes_its_own_things() {
     setup();
     let things = [water(), stack("nether_wart", 1), stack("blaze_powder", 1), stack("dirt", 1)];
     for (i, takes) in [(0, [true, false, false, false]), (1, [true, false, false, false]), (2, [true, false, false, false]), (INGREDIENT, [false, true, true, false]), (FUEL, [false, false, true, false])] {
-        for (thing, ok) in things.into_iter().zip(takes) {
+        for (thing, ok) in things.clone().into_iter().zip(takes) {
             let mut b = Bench::open(&[]);
-            b.g.inv.carried = Some(thing);
+            b.g.inv.carried = Some(thing.clone());
             b.click(SlotRef::Box(i), ContainerInput::Pickup);
-            let want = if ok { (Some(thing), None) } else { (None, Some(thing)) };
+            let want = if ok { (Some(thing.clone()), None) } else { (None, Some(thing.clone())) };
             assert_eq!((b.slot(i), b.g.inv.carried), want, "第 {i} 格放 {}", thing.name());
         }
     }
@@ -362,7 +362,7 @@ fn bottle_slots_hold_one_of_any_bottle() {
     setup();
     for one in [water(), filled("splash_potion", "water"), filled("lingering_potion", "water"), stack("glass_bottle", 1)] {
         let mut b = Bench::open(&[]);
-        b.g.inv.carried = Some(one);
+        b.g.inv.carried = Some(one.clone());
         b.click(SlotRef::Box(1), ContainerInput::Pickup);
         assert_eq!(b.slot(1), Some(one));
     }
@@ -382,9 +382,9 @@ fn blaze_powder_goes_to_fuel_first() {
     assert_eq!(b.slot(FUEL), powder(60), "前提：燃料格有 60 个");
     b.g.inv.items[9] = powder(64);
     b.click(SlotRef::Inv(9), ContainerInput::QuickMove);
-    assert_eq!((b.slot(FUEL), b.g.inv.items[9], b.slot(INGREDIENT)), (powder(64), powder(60), None));
+    assert_eq!((b.slot(FUEL), b.g.inv.items[9].clone(), b.slot(INGREDIENT)), (powder(64), powder(60), None));
     b.click(SlotRef::Inv(9), ContainerInput::QuickMove);
-    assert_eq!((b.slot(FUEL), b.g.inv.items[9], b.slot(INGREDIENT)), (powder(64), None, powder(60)));
+    assert_eq!((b.slot(FUEL), b.g.inv.items[9].clone(), b.slot(INGREDIENT)), (powder(64), None, powder(60)));
 }
 
 // vanilla-extra-brewing / 酿造台的菜单 / 一组玻璃瓶
@@ -394,7 +394,7 @@ fn a_stack_of_glass_bottles_fills_three_slots() {
     let mut b = Bench::open(&[]);
     b.g.inv.items[9] = Some(stack("glass_bottle", 10));
     b.click(SlotRef::Inv(9), ContainerInput::QuickMove);
-    assert_eq!([0, 1, 2].map(|i| b.slot(i)), [Some(stack("glass_bottle", 1)); 3]);
+    assert_eq!([0, 1, 2].map(|i| b.slot(i)), std::array::from_fn::<_, 3, _>(|_| Some(stack("glass_bottle", 1))));
     assert_eq!(b.g.inv.items[9], Some(stack("glass_bottle", 7)));
 }
 
@@ -405,22 +405,22 @@ fn shift_click_moves_the_vanilla_way() {
     setup();
     for (thing, to) in [(stack("nether_wart", 9), INGREDIENT), (water(), 0)] {
         let mut b = Bench::open(&[]);
-        b.g.inv.items[20] = Some(thing);
+        b.g.inv.items[20] = Some(thing.clone());
         b.click(SlotRef::Inv(20), ContainerInput::QuickMove);
-        assert_eq!((b.slot(to), b.g.inv.items[20]), (Some(thing), None), "{}", thing.name());
+        assert_eq!((b.slot(to), b.g.inv.items[20].clone()), (Some(thing.clone()), None), "{}", thing.name());
     }
     let dirt = stack("dirt", 5);
     let mut b = Bench::open(&[]);
-    b.g.inv.items[20] = Some(dirt);
+    b.g.inv.items[20] = Some(dirt.clone());
     b.click(SlotRef::Inv(20), ContainerInput::QuickMove);
-    assert_eq!((b.g.inv.items[0], b.g.inv.items[20]), (Some(dirt), None), "背包到快捷栏");
+    assert_eq!((b.g.inv.items[0].clone(), b.g.inv.items[20].clone()), (Some(dirt.clone()), None), "背包到快捷栏");
     b.click(SlotRef::Inv(0), ContainerInput::QuickMove);
-    assert_eq!((b.g.inv.items[0], b.g.inv.items[9]), (None, Some(dirt)), "快捷栏到背包");
+    assert_eq!((b.g.inv.items[0].clone(), b.g.inv.items[9].clone()), (None, Some(dirt)), "快捷栏到背包");
 
     let mut b = Bench::open(&[(0, brew("awkward")), (INGREDIENT, stack("sugar", 3))]);
     b.click(SlotRef::Box(0), ContainerInput::QuickMove);
     b.click(SlotRef::Box(INGREDIENT), ContainerInput::QuickMove);
-    assert_eq!((b.g.inv.items[8], b.g.inv.items[7]), (Some(brew("awkward")), Some(stack("sugar", 3))));
+    assert_eq!((b.g.inv.items[8].clone(), b.g.inv.items[7].clone()), (Some(brew("awkward")), Some(stack("sugar", 3))));
     assert_eq!((b.slot(0), b.slot(INGREDIENT)), (None, None));
 }
 
@@ -430,7 +430,7 @@ fn jar_taking_a_potion_counts() {
     setup();
     for input in [ContainerInput::Pickup, ContainerInput::QuickMove] {
         for (taken, counts) in [(stack("glass_bottle", 1), false), (brew("night_vision"), true)] {
-            let mut b = Bench::open(&[(0, taken)]);
+            let mut b = Bench::open(&[(0, taken.clone())]);
             b.g.cmd.engine = Commands::with_packs(Packs::open(None, None).with_jar(Some(jar())), &b.g.lv.hooks);
             b.tick();
             assert!(!b.done(), "前提：还没完成");
@@ -492,10 +492,10 @@ fn comparator_reads_how_full_it_is() {
 #[test]
 fn jar_breaking_it_drops_everything() {
     let inside = [brew("night_vision"), filled("splash_potion", "strong_healing"), filled("lingering_potion", "awkward"), stack("nether_wart", 7), stack("blaze_powder", 9)];
-    let all: Vec<(usize, Stack)> = inside.into_iter().enumerate().collect();
+    let all: Vec<(usize, Stack)> = inside.clone().into_iter().enumerate().collect();
     let (mut g, _rules) = with_stand(&all);
     let name = Name::new("药剂师");
-    edit(&mut g, |e| e.entity(AT).title = name);
+    edit(&mut g, |e| e.entity(AT).title = name.clone());
     g.lv.events.clear();
     assert!(g.dig(AT));
     assert_eq!(g.world.block(AT), AIR);
@@ -504,8 +504,8 @@ fn jar_breaking_it_drops_everything() {
         let i = drops.iter().position(|s| *s == want).unwrap_or_else(|| panic!("应掉出 {want:?}：{drops:?}"));
         drops.remove(i);
     }
-    let [stand] = drops[..] else { panic!("另外只掉酿造台自己：{drops:?}") };
-    assert_eq!((stand.name(), stand.count, stand.title), ("brewing_stand", 1, name));
+    let [stand] = &drops[..] else { panic!("另外只掉酿造台自己：{drops:?}") };
+    assert_eq!((stand.name(), stand.count, stand.title.clone()), ("brewing_stand", 1, name));
 }
 
 // ---------------- 漏斗 ----------------
@@ -515,13 +515,13 @@ fn hopper(g: &mut Game, p: IVec3, facing: &str, items: &[Stack]) {
     edit(g, |e| {
         e.set(p, reg().parse(&format!("minecraft:hopper[facing={facing},enabled=true]")).expect("有漏斗"));
         for (i, s) in items.iter().enumerate() {
-            e.entity(p).items[i] = Some(*s);
+            e.entity(p).items[i] = Some(s.clone());
         }
     });
 }
 
 fn held_by(g: &Game, p: IVec3) -> Vec<Stack> {
-    g.lv.entities[&p].items.iter().flatten().copied().collect()
+    g.lv.entities[&p].items.iter().flatten().cloned().collect()
 }
 
 // vanilla-extra-brewing / 漏斗和酿造台 / 全自动（下面的漏斗等酿好才放：26.3 从下面抽瓶子不看酿没酿，一开始就放着会把水瓶抽走）
@@ -533,14 +533,14 @@ fn hoppers_run_the_stand() {
     hopper(&mut g, side, "east", &[water(), water(), water(), stack("blaze_powder", 3)]);
     // 漏斗 8 刻一个：三瓶、三份烈焰粉（头一份马上烧掉）
     g.tick(60);
-    assert_eq!(bottles(&g), [Some(water()); 3]);
+    assert_eq!(bottles(&g), std::array::from_fn::<_, 3, _>(|_| Some(water())));
     assert_eq!((slot(&g, INGREDIENT), slot(&g, FUEL)), (Some(stack("nether_wart", 2)), Some(stack("blaze_powder", 2))));
     assert_eq!((held_by(&g, above), held_by(&g, side)), (vec![], vec![]));
     g.tick(400);
-    assert_eq!(bottles(&g), [Some(brew("awkward")); 3]);
+    assert_eq!(bottles(&g), std::array::from_fn::<_, 3, _>(|_| Some(brew("awkward"))));
     hopper(&mut g, below, "down", &[]);
     g.tick(40);
-    assert_eq!(held_by(&g, below), [brew("awkward"); 3]);
+    assert_eq!(held_by(&g, below), std::array::from_fn::<_, 3, _>(|_| brew("awkward")));
     // 剩下的那个材料、燃料都没被抽走
     assert_eq!(g.lv.entities[&AT].items, [None, None, None, Some(stack("nether_wart", 1)), Some(stack("blaze_powder", 2))]);
 }
@@ -554,7 +554,7 @@ fn hoppers_only_reach_their_own_slots() {
     hopper(&mut g, above, "down", &top);
     hopper(&mut g, side, "east", &west);
     g.tick(60);
-    assert_eq!(g.lv.entities[&AT].items, [None; 5]);
+    assert_eq!(g.lv.entities[&AT].items, [const { None }; 5]);
     assert_eq!((held_by(&g, above), held_by(&g, side)), (top.to_vec(), west.to_vec()));
 }
 
@@ -563,10 +563,10 @@ fn hoppers_only_reach_their_own_slots() {
 fn hoppers_do_not_add_to_a_full_stand() {
     let side = AT - IVec3::X;
     let glass = stack("glass_bottle", 1);
-    let (mut g, _rules) = with_stand(&[(0, glass), (1, glass), (2, glass)]);
+    let (mut g, _rules) = with_stand(&[(0, glass.clone()), (1, glass.clone()), (2, glass.clone())]);
     hopper(&mut g, side, "east", &[stack("glass_bottle", 4), water()]);
     g.tick(60);
-    assert_eq!(bottles(&g), [Some(glass); 3]);
+    assert_eq!(bottles(&g), std::array::from_fn::<_, 3, _>(|_| Some(glass.clone())));
     assert_eq!(held_by(&g, side), [stack("glass_bottle", 4), water()]);
 }
 
@@ -601,7 +601,7 @@ fn craft_powder_into(had: u8) -> (Slot, u32) {
     assert_eq!(held_by(&g, at), [], "前提：烈焰棒用掉了");
     let out = g.drops();
     assert!(out.iter().all(|s| s.name() == "blaze_powder"), "只扔合成出来的：{out:?}");
-    assert_eq!(bottles(&g), [None; 3]);
+    assert_eq!(bottles(&g), [const { None }; 3]);
     assert_eq!(slot(&g, INGREDIENT), None, "从侧面进不了材料格");
     (slot(&g, FUEL), out.iter().map(|s| u32::from(s.count)).sum())
 }
@@ -616,7 +616,7 @@ fn a_crafter_fills_the_fuel_slot() {
 #[test]
 fn a_crafter_throws_out_what_does_not_fit() {
     let full = Some(stack("blaze_powder", 64));
-    assert_eq!(craft_powder_into(63), (full, 1));
+    assert_eq!(craft_powder_into(63), (full.clone(), 1));
     assert_eq!(craft_powder_into(64), (full, 2));
 }
 

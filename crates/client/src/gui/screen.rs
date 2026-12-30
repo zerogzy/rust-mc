@@ -2285,7 +2285,7 @@ mod tests {
             sc.mouse_move(&mut p, x, y, false);
         }
         let b = &game.lv.entities[&at].items;
-        ([b[0], b[1], b[2]], game.inv.carried)
+        ([b[0].clone(), b[1].clone(), b[2].clone()], game.inv.carried)
     }
 
     /// 创造模式开着箱子，中键复制、中键拖着铺都管用；生存模式什么也不做（`AbstractContainerScreen.mouseClicked` 的 `cloning`）。

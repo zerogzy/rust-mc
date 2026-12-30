@@ -1075,7 +1075,7 @@ impl Level {
     pub fn brewed_potion(&mut self, s: &crate::item::Stack) {
         use crate::commands::{Done, Trigger};
         if crate::alchemy::PotionContents::of(s).is_some() {
-            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(*s), ..Done::default() });
+            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(s.clone()), ..Done::default() });
         }
     }
 

@@ -401,13 +401,13 @@ fn stands() {
     // 火药只变饮用型的，配方最多；喷溅型的水瓶一条都对不上
     let mut splash = item("splash_potion");
     sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:water"), ..Default::default() }.put(&mut splash);
-    let stuck = [Some(splash), Some(splash), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
-    let load = [Some(water), Some(water), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
+    let stuck = [Some(splash.clone()), Some(splash.clone()), Some(splash), Some(item("gunpowder")), Some(item("blaze_powder"))];
+    let load = [Some(water.clone()), Some(water.clone()), Some(water), Some(item("nether_wart")), Some(item("blaze_powder"))];
     let stand = reg().default_of("brewing_stand").expect("装了 vanilla_extra");
     let at = |k: i32| IVec3::new(k % 20 * 2, 64, k / 20 * 2);
     println!("== stands：200 个酿造台，世界每刻平均 / 最慢一刻（µs）==");
     for i in 0..ROUNDS {
-        for (name, load) in [("空着", None), ("对不上", Some(stuck)), ("在酿", Some(load))] {
+        for (name, load) in [("空着", None), ("对不上", Some(stuck.clone())), ("在酿", Some(load.clone()))] {
             let rules = modtest::RulesDir::new();
             let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
             let mut edit = |g: &mut modtest::Game, f: &mut dyn FnMut(&mut Edits)| {
@@ -422,7 +422,7 @@ fn stands() {
             g.tick(1);
             let (mut sum, mut worst) = (0.0, 0f64);
             for t in 0..802 {
-                if let Some(load) = load.filter(|_| t % 401 == 0) {
+                if let Some(load) = load.clone().filter(|_| t % 401 == 0) {
                     edit(&mut g, &mut |e| {
                         for k in 0..200 {
                             e.entity(at(k)).items = load.to_vec();

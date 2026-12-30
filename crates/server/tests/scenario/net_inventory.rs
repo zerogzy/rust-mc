@@ -1158,7 +1158,7 @@ fn 开着时拆了又放同一种() {
         r.pump();
         assert_eq!(r.g.inv.carried, st("diamond", 5), "{name}：点了不算");
         r.tick();
-        assert_eq!((r.g.menu.menu, r.g.inv.carried, r.g.inv.items[0]), (None, None, st("diamond", 5)), "{name}：关掉，东西回到背包");
+        assert_eq!((r.g.menu.menu, r.g.inv.carried.clone(), r.g.inv.items[0].clone()), (None, None, st("diamond", 5)), "{name}：关掉，东西回到背包");
         assert_eq!(r.g.lv.entities[&at].viewers, 1, "{name}：关的不是新的那个");
         r.stays();
     }

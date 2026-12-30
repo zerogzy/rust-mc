@@ -260,7 +260,7 @@ fn brewed_potion_checks_which_potion() {
             let (at, stand) = (IVec3::new(0, 64, 2), id("brewing_stand"));
             game::access::edit(&mut p.w, &mut p.g.lv, |e| {
                 e.set(at, stand);
-                e.entity(at).items[0] = Some(bottle);
+                e.entity(at).items[0] = Some(bottle.clone());
             });
             let key = sim::menu::MenuTypes::of(&p.g.lv.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单");
             p.g.open_menu(Menu::Mod(at, key), stand, &mut p.w);

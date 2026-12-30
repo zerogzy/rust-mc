@@ -143,7 +143,7 @@ fn 拖着时点别的只取消() {
         assert!(same(&g), "{what}：松手也不算");
         // 再点一下就算了
         click(&mut g, &mut w, 0, 0, Pickup);
-        assert_eq!((boxed(&g)[0], g.inv.carried), (st("stone", 10), None), "{what}：以后照常");
+        assert_eq!((boxed(&g)[0].clone(), g.inv.carried), (st("stone", 10), None), "{what}：以后照常");
     }
 }
 
@@ -168,7 +168,7 @@ fn 空着手松开只拖了一格的() {
     click(&mut g, &mut w, 0, 1, ContainerInput::QuickCraft);
     g.inv.carried = None;
     click(&mut g, &mut w, OUTSIDE, 2, ContainerInput::QuickCraft);
-    assert_eq!((boxed(&g)[0], g.inv.carried), (st("stone", 5), None));
+    assert_eq!((boxed(&g)[0].clone(), g.inv.carried), (st("stone", 5), None));
 }
 
 // game-authority / 容器的点击由动作驱动 / 编号对不上
@@ -228,15 +228,15 @@ fn 从工作台的结果格丢() {
             let i = num(&g, SlotRef::Craft(cell));
             click(&mut g, &mut w, i, 0, ContainerInput::Pickup);
         }
-        assert_eq!((g.menu.result, g.inv.carried), (st("stick", 4), None), "前提：原料摆好了，鼠标空着");
+        assert_eq!((g.menu.result.clone(), g.inv.carried.clone()), (st("stick", 4), None), "前提：原料摆好了，鼠标空着");
         assert!(g.drops.list.is_empty(), "前提：地上没有东西");
         let out = num(&g, SlotRef::Result);
         click(&mut g, &mut w, out, ctrl, ContainerInput::Throw);
-        assert_eq!(g.drops.list.iter().map(|d| Some(d.stack)).collect::<Vec<_>>(), fell, "按键 {ctrl}：丢出去的");
-        assert_eq!([g.inv.craft[0], g.inv.craft[3]], left, "按键 {ctrl}：剩下的原料");
+        assert_eq!(g.drops.list.iter().map(|d| Some(d.stack.clone())).collect::<Vec<_>>(), fell, "按键 {ctrl}：丢出去的");
+        assert_eq!([g.inv.craft[0].clone(), g.inv.craft[3].clone()], left, "按键 {ctrl}：剩下的原料");
         // 剩下的一块木板能做 1 个按钮：结果换成了另一种，不接着丢（上面丢出去的只有木棍）
         assert_eq!(g.menu.result, if ctrl == 0 { st("stick", 4) } else { st("oak_button", 1) }, "按键 {ctrl}：结果格");
-        assert_eq!((g.inv.carried, bag(&g)), (None, vec![]), "按键 {ctrl}：没有进物品栏");
+        assert_eq!((g.inv.carried.clone(), bag(&g)), (None, vec![]), "按键 {ctrl}：没有进物品栏");
     }
 }
 

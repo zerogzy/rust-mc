@@ -622,7 +622,7 @@ impl Container {
     pub fn may_place(&self, r: SlotRef, s: &Stack) -> bool {
         let id = s.id;
         match r {
-            SlotRef::Craft(k) => self.rule.may_place(k, &Stack { count: 1, ..*s }),
+            SlotRef::Craft(k) => self.rule.may_place(k, &Stack { count: 1, ..s.clone() }),
             SlotRef::Inv(_) | SlotRef::Offhand => true,
             SlotRef::Armor(2) if Some(id) == reg().item("elytra") || sim::item_behavior::of(id).is_some_and(|b| b.can_equip(sim::item_behavior::CHEST)) => true,
             SlotRef::Armor(k) => crate::wear::fits_armor(k, id),
@@ -699,9 +699,9 @@ impl Container {
         inv.items.iter_mut().chain([&mut inv.offhand, &mut inv.carried]).for_each(|s| lv.settle_map(s));
         for x in &mut self.fx {
             if let Fx::Throw(s) = x {
-                let mut one = Some(*s);
+                let mut one = Some(s.clone());
                 lv.settle_map(&mut one);
-                *s = one.unwrap_or(*s);
+                *s = one.unwrap_or(s.clone());
             }
         }
     }
@@ -1049,7 +1049,7 @@ impl Container {
             // 里面有东西就要先拿得出来
             (_, Some(_)) if self.locked(r) => {}
             (None, Some(t)) => {
-                self.set(inv, own, Some(t));
+                self.set(inv, own, Some(t.clone()));
                 self.set(inv, r, None);
                 self.took(r, t);
             }
@@ -1064,7 +1064,7 @@ impl Container {
                 if self.may_place(r, &s) {
                     let n = s.count.min(self.max_for(r, &s));
                     self.set(inv, r, s.with(n));
-                    self.took(r, t);
+                    self.took(r, t.clone());
                     // 放不完的留在原处，换出来的另找地方放，放不下就丢出去
                     if n < s.count {
                         self.set(inv, own, s.with(s.count - n));
@@ -1109,8 +1109,8 @@ impl Container {
         }
         if r == SlotRef::Result {
             // Ctrl+Q：还出同一种东西就接着丢，到原料用完
-            let first = self.result.map(|o| o.id);
-            while let Some(o) = self.result.filter(|o| Some(o.id) == first).and_then(|_| self.take_result(inv)) {
+            let first = self.result.clone().map(|o| o.id);
+            while let Some(o) = self.result.clone().filter(|o| Some(o.id) == first).and_then(|_| self.take_result(inv)) {
                 self.fx.push(Fx::Throw(o));
                 if !all {
                     break;
@@ -1183,20 +1183,20 @@ impl Container {
             if b.override_stacked_on_other(&mut c) {
                 let StackClick { me, other, sound, .. } = c;
                 inv.carried = Some(me);
-                self.set(inv, r, other);
+                self.set(inv, r, other.clone());
                 self.took_between(r, cur, other);
                 sound.into_iter().for_each(|(n, v)| self.sound(n, v));
                 return true;
             }
         }
-        if let Some(me) = cur
+        if let Some(me) = cur.clone()
             && let Some(b) = of(me.id)
         {
             let mut c = StackClick { me, other: inv.carried.clone(), room: &|s| s.max(), sound: None };
             if b.override_other_stacked_on_me(&mut c) {
                 let StackClick { me, other, sound, .. } = c;
                 inv.carried = other;
-                self.set(inv, r, Some(me));
+                self.set(inv, r, Some(me.clone()));
                 self.took_between(r, cur, Some(me));
                 sound.into_iter().for_each(|(n, v)| self.sound(n, v));
                 return true;

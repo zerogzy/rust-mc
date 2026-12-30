@@ -521,7 +521,7 @@ fn right_click_opens_the_brewing_stand() {
     let all = Game::new(&[&modtest::TEST_A, &modtest::TEST_B, &vanilla_extra::MOD], rules.path()).expect("启动成功");
     let menu = Menu::Mod(AT, sim::menu::MenuTypes::of(&all.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单"));
     for held in [Some(stack("stone", 5)), None] {
-        assert_eq!(opened(&mut g, AT, held), Some(menu), "拿着 {held:?}");
+        assert_eq!(opened(&mut g, AT, held.clone()), Some(menu), "拿着 {held:?}");
     }
     g.held = Some(stack("stone", 5));
     g.right_click(AT, E, point(AT, E, 0.5));

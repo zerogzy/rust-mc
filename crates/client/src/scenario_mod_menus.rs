@@ -382,7 +382,7 @@ fn five(items: &[(usize, Stack)]) -> Game {
     let mut g = Game::with_hooks(shared(), 1);
     let mut e = Edits::new(&g.world, &mut g.lv);
     e.set(P0, reg().default_of("rmc_test_five:five").expect("登记过"));
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         e.entity(P0).items[i] = Some(s);
     }
     e.flush();
@@ -440,7 +440,7 @@ fn jar_empty_slot_icon_goes_away() {
         };
         // 第 4 格在 (80, 20)
         assert_eq!(look(&[]), (vec![[ORIGIN.0 + 80.0, ORIGIN.1 + 20.0]], None), "空着时只有这一格画图标");
-        assert_eq!(look(&[(4, dirt)]), (vec![], Some(dirt)), "放了东西就不画了");
+        assert_eq!(look(&[(4, dirt.clone())]), (vec![], Some(dirt.clone())), "放了东西就不画了");
         assert_eq!(look(&[(1, dirt)]).0.len(), 1, "别的格子有东西不影响");
     });
 }

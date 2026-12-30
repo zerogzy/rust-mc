@@ -195,7 +195,7 @@ fn 原料格里地图的图交给界面() {
             ([map(9), None], [None, None], "没收到过的"),
         ];
         for (inputs, want, what) in cases {
-            s.c.game.inv.craft[..2].copy_from_slice(&inputs);
+            s.c.game.inv.craft[..2].clone_from_slice(&inputs);
             // 和 main.rs 一样，画之前叫
             sc.watch_maps(&s.c.game.inv, &s.c.replica.maps);
             let mut cv = Canvas::new(1.0, gui.atlas.white);

@@ -109,11 +109,11 @@ fn 挖方块掉几点耐久() {
         let (mut g, mut w) = (game(), Flat::default());
         w.apply(&[(FLOOR.to_array(), world::id_of(dug).unwrap())]);
         g.inv.items[0] = Stack::named(name, 1);
-        assert!(g.inv.items[0].is_some_and(|s| s.durability() > 0), "前提：{name} 有耐久");
+        assert!(g.inv.items[0].clone().is_some_and(|s| s.durability() > 0), "前提：{name} 有耐久");
         g.act(dig(PlayerAct::StartDestroyBlock), &mut w);
         (0..60).for_each(|_| if block(&w, FLOOR) != AIR { hands(&mut g, &mut w) });
         assert_eq!(block(&w, FLOOR), AIR, "前提：{name} 挖掉了 {dug}");
-        assert_eq!(g.inv.items[0].unwrap().damage, want, "{name} 挖 {dug}");
+        assert_eq!(g.inv.items[0].clone().unwrap().damage, want, "{name} 挖 {dug}");
     }
 }
 
