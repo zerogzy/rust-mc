@@ -129,7 +129,7 @@ fn 拖着平分() {
 #[test]
 fn 拖着时点别的只取消() {
     use ContainerInput::*;
-    for (what, slot, button, input) in [("左键", 2, 0, Pickup), ("右键", 2, 1, Pickup), ("点窗外", OUTSIDE, 0, Pickup), ("Shift", 2, 0, QuickMove), ("数字键", 2, 0, Swap), ("丢弃键", 2, 1, Throw), ("双击", 2, 0, PickupAll)] {
+    for (what, slot, button, input) in [("左键", 2, 0, Pickup), ("右键", 2, 1, Pickup), ("点窗外", OUTSIDE, 0, Pickup), ("哪一格也不是", -1, 0, Pickup), ("Shift", 2, 0, QuickMove), ("数字键", 2, 0, Swap), ("丢弃键", 2, 1, Throw), ("双击", 2, 0, PickupAll)] {
         let (mut g, mut w) = chest(&[(2, st("dirt", 3))]);
         g.inv.carried = st("stone", 10);
         click(&mut g, &mut w, OUTSIDE, 0, QuickCraft);

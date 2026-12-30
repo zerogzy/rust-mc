@@ -617,6 +617,10 @@ impl Container {
     fn clicked(&mut self, inv: &mut Inventory, lv: &mut Level, slot: i16, button: u8, input: ContainerInput, infinite: bool) {
         let at = usize::try_from(slot).ok().filter(|&i| i < self.slots.len());
         if at.is_none() && slot != OUTSIDE {
+            // -1 也算有效的编号（`isValidSlotIndex`）：什么也不点，正拖着的照样取消
+            if slot == -1 && input != ContainerInput::QuickCraft {
+                self.quick = None;
+            }
             return;
         }
         // 幽灵格不管哪种点法都自己办，只看键号（所以数字键、丢弃键在上面也是记一下、清掉），不动真的东西，也碰不到正拖着的
