@@ -251,9 +251,15 @@ pub fn slot_count(id: BlockId) -> usize {
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Conveyor(_)) => 1,
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Mek(_)) => crate::tech::mek::kind(id).map_or(0, crate::tech::mek::slots),
         // 模组方块按方块实体类型（mod-item-blockentity design.md D4）
-        Kind::Mod => crate::block_entity::slots_of(id),
+        k if may_have_type(k) => crate::block_entity::slots_of(id),
         k => slots(k),
     }
+}
+
+/// 可能属于模组登记的方块实体类型的：模组方块，和引擎自己没有方块实体的原版方块（模组能给它们挂上，
+/// vanilla-extra-banners design.md D1）。
+fn may_have_type(k: Kind) -> bool {
+    matches!(k, Kind::Mod | Kind::Plain)
 }
 
 /// 有东西要存 / 每刻要动的方块。
@@ -261,10 +267,10 @@ pub(crate) fn has_entity(k: Kind) -> bool {
     slots(k) > 0 || matches!(k, Kind::Sign | Kind::Comparator | Kind::Daylight | Kind::Tech)
 }
 
-/// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，模组方块（`Kind::Mod`）再查方块实体类型表（mod-item-blockentity design.md D4）。
+/// 这个方块状态带不带方块实体：[`has_entity`] 按类判断，别的再查方块实体类型表（mod-item-blockentity design.md D4）。
 pub fn has_entity_at(id: BlockId) -> bool {
     let k = kind(id);
-    has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some()
+    has_entity(k) || may_have_type(k) && crate::block_entity::of_state(id).is_some()
 }
 
 fn ticks(k: Kind) -> bool {
@@ -280,7 +286,7 @@ fn fresh(id: BlockId) -> BlockEntity {
     let k = kind(id);
     // 多方块的格子由 mb_prepare 在主方块上开
     let n = if k == Kind::IeMultiblock { 0 } else { slot_count(id) };
-    let extra = if k == Kind::Mod { crate::block_entity::fresh_extra(id) } else { Default::default() };
+    let extra = if may_have_type(k) { crate::block_entity::fresh_extra(id) } else { Default::default() };
     BlockEntity { items: vec![None; n], extra, ..Default::default() }
 }
 
@@ -1209,7 +1215,7 @@ impl Edits<'_> {
             if kind(was) == Kind::Moving && k != Kind::Moving {
                 self.lv.moving.remove(&p);
             }
-            if has_entity(k) || k == Kind::Mod && crate::block_entity::of_state(id).is_some() {
+            if has_entity_at(id) {
                 self.entity(p);
             }
             // 枝干断了，或者树根底下的地没了：交给管树的模组
@@ -1345,10 +1351,14 @@ impl Edits<'_> {
         if title != 0 {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
         }
-        if kind(id) == Kind::Mod
-            && crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_components)
-            && let Some(full) = crate::behavior::of_state(id).and_then(|b| b.get_clone_item_stack(id, self.lv.entities.get(&p)))
+        if may_have_type(kind(id))
+            && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
+            && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
+            if let Some(include) = t.ty.drops_components {
+                let kept = crate::components::patch(full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.comps = crate::components::patch_id(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+            }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
         }
         out

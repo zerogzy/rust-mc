@@ -9,7 +9,8 @@ use ash::vk;
 pub const ATLAS: [u32; 2] = [4096, 2048];
 pub const FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const VERT_BYTES: u64 = 4 * 1024 * 1024;
-const STAGING_BYTES: u64 = 8 * 1024 * 1024;
+/// 图集一帧最多传多少，超过的那几张不传。
+pub const GUI_UPLOAD_BYTES: u64 = 8 * 1024 * 1024;
 /// 地图图块：边长（像素）、最多同时留在显存里几块（80 MB，开了地图或小地图才分配）、一帧最多上传几块。
 pub const MAP_TILE: u32 = 256;
 pub const MAP_LAYERS: u32 = 320;
@@ -90,7 +91,7 @@ impl GuiRenderer {
         })?;
         let map = map_image(gpu, 1, 1)?;
         let verts = Buffer::new(gpu, VERT_BYTES * 2, vk::BufferUsageFlags::VERTEX_BUFFER, Location::Upload)?;
-        let staging = Buffer::new(gpu, STAGING_BYTES * 2, vk::BufferUsageFlags::TRANSFER_SRC, Location::Upload)?;
+        let staging = Buffer::new(gpu, GUI_UPLOAD_BYTES * 2, vk::BufferUsageFlags::TRANSFER_SRC, Location::Upload)?;
         let uniforms = Buffer::new(gpu, 512, vk::BufferUsageFlags::UNIFORM_BUFFER, Location::Upload)?;
         unsafe {
             let bindings = [
@@ -224,12 +225,12 @@ impl GuiRenderer {
     pub fn prepare(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, extent: vk::Extent2D, draw: &GuiDraw) {
         unsafe {
             // 图集上传。
-            let base = frame as u64 * STAGING_BYTES;
+            let base = frame as u64 * GUI_UPLOAD_BYTES;
             let mut cursor = 0u64;
             let mut copies = Vec::new();
             for u in &draw.uploads {
                 let n = u.rgba.len() as u64;
-                if n == 0 || cursor + n > STAGING_BYTES || u.x + u.w > ATLAS[0] || u.y + u.h > ATLAS[1] {
+                if n == 0 || cursor + n > GUI_UPLOAD_BYTES || u.x + u.w > ATLAS[0] || u.y + u.h > ATLAS[1] {
                     continue;
                 }
                 self.staging.write(base + cursor, &u.rgba);

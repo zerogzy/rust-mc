@@ -136,7 +136,10 @@ impl Looks {
 
     /// 换上各张表。启动时（`first`）先到的算数：已经有人拿后备外观做了东西的话，编号不能再变。
     pub fn install(self, first: bool) -> (gfx::TerrainAssets, Vec<assets::bake::Animation>) {
-        let b = self.baked;
+        let mut b = self.baked;
+        // 旗帜这类只由方块实体渲染器画（vanilla-extra-banners design.md D3）
+        let states = b.visuals.of_state.len() as world::BlockId;
+        b.visuals.hide((0..states).filter(|&id| sim::block_entity::renders_block(id)));
         particles::install(self.kinds);
         if let Some(c) = self.crosshair {
             CROSSHAIR.replace(c);

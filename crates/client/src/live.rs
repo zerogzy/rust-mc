@@ -52,7 +52,9 @@ pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i
 pub fn block_with(out: &mut Verts, id: BlockId, seed: IVec3, m: Mat4, light: [f32; 2], white: f32, turn: impl Fn(&world::visual::Quad) -> Option<Mat4>) {
     let v = visuals();
     let mut quads: Vec<&world::visual::Quad> = Vec::new();
-    match v.look(id) {
+    // 摆在世界里只由渲染器画的（旗帜），单独画这个方块时还用烘好的（`BuiltInBlockModels`）
+    let look = v.baked_look(id);
+    match look {
         Look::None => return,
         Look::Cube(_) => {
             // 整块的方块没有四边形表，用物品模型（摆法一样）
@@ -67,7 +69,7 @@ pub fn block_with(out: &mut Verts, id: BlockId, seed: IVec3, m: Mat4, light: [f3
             (nb[b.axis() * 2], nb[b.axis() * 2 + 1]) = (id, id);
             world::branch::mesh(b, nb, [false; 6], v.branches, |q| quads.push(&v.quads[q as usize]), |_| {});
         }
-        Look::Parts { .. } => v.pick_models(id, seed.x, seed.y, seed.z, |k| quads.extend(v.models[k as usize].iter().map(|e| &v.quads[e.quad as usize]))),
+        Look::Parts { .. } => v.pick_models_of(look, id, seed.x, seed.y, seed.z, |k| quads.extend(v.models[k as usize].iter().map(|e| &v.quads[e.quad as usize]))),
     }
     for q in quads {
         let m = turn(q).map_or(m, |t| m * t);
@@ -190,6 +192,8 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 let low = reg().is(id, "align_items_to_bottom", "true");
                 for (i, s) in be.items.iter().enumerate() {
                     let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
+                    // 按内容现拼的（旗帜的图案）
+                    let own = s.and_then(|s| blockitem::special_of(&s).is_some().then(|| blockitem::paint_stack(&s, false, blockitem::At::Gui))).flatten();
                     let item = shift(-0.5, -0.5, -0.5);
                     let (lo, hi) = blockitem::bounds(look, &item);
                     let y = -lo.y - if low { 0.0 } else { (hi.y - lo.y) / 2.0 };
@@ -197,7 +201,10 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                         * Mat4::from_scale(Vec3::splat(0.25))
                         * shift(0.0, y, 0.0)
                         * item;
-                    blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false);
+                    match own {
+                        Some(p) => blockitem::emit_paint(out, &p, &m, &Mat4::IDENTITY, lit, false),
+                        None => blockitem::emit(out, look, &m, &Mat4::IDENTITY, lit, false),
+                    }
                 }
             }
             _ => {}

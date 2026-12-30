@@ -22,7 +22,7 @@ pub use ash::vk;
 pub use backdrop::{Backdrop, Panorama};
 pub use context::{Gpu, InitError};
 pub use entity::{EntityVertex, SKIN_SHEET, Skin, SkinPatch};
-pub use gui::{ATLAS, AtlasUpload, GuiDraw, GuiVertex, MAP_LAYERS, MAP_TILE, MAP_UPLOADS};
+pub use gui::{ATLAS, AtlasUpload, GUI_UPLOAD_BYTES, GuiDraw, GuiVertex, MAP_LAYERS, MAP_TILE, MAP_UPLOADS};
 pub use models::{FxDraw, FxVertex, ModelDraw, ModelFrame, ModelTexture, ModelUploads, ModelVertex};
 pub use mobs::{MAX_BONES, MAX_MOBS, MobDraw, MobFrame, MobInstance, MobModels, Rows};
 pub use lightvol::{LightColumn, LightSource};
