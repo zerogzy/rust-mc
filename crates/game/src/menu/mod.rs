@@ -1137,6 +1137,12 @@ impl Container {
         self.fx.push(Fx::Throw(Stack { count: n, ..s }));
     }
 
+    /// 双击这一格算不算收拢（`canTakeItemForPickAll(EMPTY, slot)`）；不算的，第二下照平常点。
+    /// 结果格只有登记了 `pickup_all_result` 的算。
+    pub fn double_clicks(&self, r: SlotRef) -> bool {
+        self.ty.as_ref().map_or(r != SlotRef::Result, |t| t.pickup_all && (r != SlotRef::Result || t.pickup_all_result))
+    }
+
     fn pickup_all(&mut self, inv: &mut Inventory, i: usize, button: u8) {
         let Some(c) = inv.carried else { return };
         let r = self.slots[i];
@@ -1154,7 +1160,7 @@ impl Container {
                 let rr = self.slots[k];
                 if rr == SlotRef::Result && self.ty.as_ref().is_some_and(|t| t.pickup_all_result) {
                     // 结果要么整份拿走要么不拿（`Slot.tryRemove`）
-                    if let Some(s) = self.result.filter(|s| s.same(&c) && (pass == 1 || s.count < full) && s.count <= full - have) {
+                    if let Some(s) = self.result.filter(|s| s.same(&c) && s.count <= full - have) {
                         have += self.take_result(inv).map_or(0, |_| s.count);
                     }
                     continue;

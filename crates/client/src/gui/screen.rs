@@ -1205,11 +1205,15 @@ impl Screen {
         }
         let slot = self.hovered(mx, my);
         let out = self.outside(mx, my);
-        if self.double && button == 0 && slot.is_some() && self.quick.as_ref().is_none_or(|q| q.set.len() <= 1) {
+        if let Some(i) = slot
+            && self.double
+            && button == 0
+            && self.quick.as_ref().is_none_or(|q| q.set.len() <= 1)
+            && self.c.double_clicks(self.slots[i].0)
+        {
             self.double = false;
             self.quick = None;
             self.skip_release = false;
-            let i = slot.unwrap();
             if !matches!(self.slots[i].0, SlotRef::Grid(_)) {
                 self.pickup_all(port, i);
             }

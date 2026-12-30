@@ -314,6 +314,40 @@ fn 双击收拢结果整份拿() {
     });
 }
 
+/// 飞快地连点结果格（`mouseReleased` 先问 `canTakeItemForPickAll`）：不能双击收拢的每一下都再拿一份，能收拢的第二下起什么也不做。
+#[test]
+fn 连点结果格() {
+    with_mods(concat!(module_path!(), "::连点结果格"), &[&testai::MOD], || {
+        let hooks = crate::hooks::shared();
+        let types = MenuTypes::of(&hooks);
+        let block = |name| Menu::Block(AT, types.by_name(name).expect("前提：应有菜单类型"), bench());
+        let table = world::blocks::reg().default_of("crafting_table").expect("前提：应有工作台");
+        // 菜单，方块，原料，点几下，手上的，剩下的原料；背包里原来有 5 个和结果一样的，都不该动
+        let cases = [
+            (Menu::Craft(AT), table, st("oak_log", 10), 3, st("oak_planks", 12), st("oak_log", 7)),
+            // 用完了接着点：不把背包里的收上来
+            (Menu::Craft(AT), table, st("oak_log", 1), 3, st("oak_planks", 4), None),
+            (block(BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 3), st("cobblestone", 7)),
+            (block(PAIR_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 2), st("cobblestone", 9)),
+        ];
+        for (menu, state, input, clicks, carried, left) in cases {
+            let (mut g, mut w) = authority();
+            w.0.insert(AT.to_array(), state);
+            g.open_menu(menu, state, &mut w);
+            let spare = carried.map(|s| Stack { count: 5, ..s });
+            (g.inv.craft[0], g.inv.items[9]) = (input, spare);
+            let mut sc = Screen::try_block(menu, state, &g.lv, GUI, &BOOKS).expect("前提：有界面");
+            let mut gui = gui();
+            sc.update(&gui, &mut Port::new(&mut g, &mut w));
+            let at = center(&sc, SlotRef::Result);
+            for _ in 0..clicks {
+                press(&mut sc, &mut gui, &mut g, &mut w, at);
+            }
+            assert_eq!((g.inv.carried, g.inv.craft[0], g.inv.items[9]), (carried, left, spare), "{menu:?}，原料 {input:?}");
+        }
+    });
+}
+
 /// 能力 mod-menus / 需求「对着方块的合成菜单」 / 场景「按钮」
 #[test]
 fn 按钮() {
