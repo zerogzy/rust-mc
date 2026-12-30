@@ -8,7 +8,7 @@
 use crate::banners::stack;
 use crate::loom::{banner, circle, short, woven};
 use crate::vanilla_extra::game;
-use modapi::client::event::{ClientBus, MouseDraggedPre, MousePressedPre, MouseReleasedPre, MouseScrolledPre, ScreenDrag, ScreenInfo, ScreenMouse, ScreenScroll};
+use modapi::client::event::{ClientBus, MouseDraggedPre, MousePressedPre, MouseReleasedPre, MouseScrolledPost, ScreenDrag, ScreenInfo, ScreenMouse, ScreenScroll};
 use modapi::client::GuiGraphics;
 use modapi::client::menu::{BlockMenuView, MenuClick, MenuPainter, MenuPart, MenuScreens};
 use modtest::sim;
@@ -276,8 +276,8 @@ impl Ui {
 
     /// 滚轮，往上是正的。返回事件取消了没有。
     fn wheel(&self, dy: f64) -> bool {
-        assert!(self.bus().has::<MouseScrolledPre>(), "界面应收滚轮");
-        self.bus().fire::<MouseScrolledPre>(&mut ScreenScroll::new(SCREEN, (LEFT + 80) as f64, (TOP + 30) as f64, dy))
+        assert!(self.bus().has::<MouseScrolledPost>(), "界面应收滚轮");
+        self.bus().fire::<MouseScrolledPost>(&mut ScreenScroll::new(SCREEN, (LEFT + 80) as f64, (TOP + 30) as f64, dy))
     }
 
     /// 在 (x, y)（相对界面左上角）按下左键。

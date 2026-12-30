@@ -9,7 +9,7 @@ use super::banner::DIFFUSE;
 use crate::banner::{COLORS, Pattern, base_color, layers};
 use crate::loom::{dye_color, is_full, selectable};
 use modapi::client::GuiGraphics;
-use modapi::client::event::{ClientEvents, MouseDraggedPre, MouseReleasedPre, MouseScrolledPre};
+use modapi::client::event::{ClientEvents, MouseDraggedPre, MouseReleasedPre, MouseScrolledPost};
 use modapi::client::menu::{BlockMenuView, MenuClick, MenuPainter, MenuPart, MenuScreen, MenuScreenRegistrar};
 use modapi::{MenuKey, Prio, Registrar, Slot};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -220,7 +220,7 @@ pub fn register(r: &mut Registrar, menu: MenuKey) {
     });
     let p = painter.clone();
     r.on_client::<MouseReleasedPre>(Prio::Normal, move |_| p.lock().scrolling = false);
-    r.on_client::<MouseScrolledPre>(Prio::Normal, move |ev| {
+    r.on_client::<MouseScrolledPost>(Prio::Normal, move |ev| {
         let mut s = painter.lock();
         if let Some(rows) = s.offscreen().filter(|_| s.open) {
             let to = s.offs - ev.scroll_y as f32 / rows;
