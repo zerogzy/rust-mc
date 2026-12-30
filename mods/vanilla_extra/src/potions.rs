@@ -176,7 +176,15 @@ impl ItemBehaviour for Holder {
 
     /// `ThrowablePotionItem.createDispenseConfig`
     fn create_dispense_config(&self) -> Option<DispenseConfig> {
-        matches!(self.kind, Use::Throw { .. }).then_some(DispenseConfig { power: 1.1 * 1.25, uncertainty: 6.0 * 0.5, gravity: thrown::GRAVITY })
+        match self.kind {
+            Use::Drink => None,
+            Use::Throw { .. } => Some(DispenseConfig { power: 1.1 * 1.25, uncertainty: 6.0 * 0.5, gravity: thrown::GRAVITY }),
+            Use::Arrow => Some(crate::items::ARROW_DISPENSE),
+        }
+    }
+
+    fn is_arrow(&self) -> bool {
+        self.kind == Use::Arrow
     }
 
     fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {

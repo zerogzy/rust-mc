@@ -291,6 +291,12 @@ impl Game {
             }
             if p.hurt_in(&crate::access::Sight(&*w), cause, damage) {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                // 没有射的人（发射器），凶手是那支箭自己（`AbstractArrow.onHitEntity`）
+                if cause == sim::damage_type::arrow()
+                    && let Some(dead) = &mut p.vitals.dead
+                {
+                    dead.push_str(":minecraft:arrow");
+                }
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {
                     crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);

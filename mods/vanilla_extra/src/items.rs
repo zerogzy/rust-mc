@@ -3,18 +3,34 @@
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java 的 `BOW`、`ARROW`、`ENDER_PEARL`、`TROPICAL_FISH`、`PUFFERFISH`，
 //! 和 `TURTLE_SCUTE`、`NETHER_WART`、`GLOWSTONE_DUST`、`RABBIT_FOOT`、`GLISTERING_MELON_SLICE`、`MAGMA_CREAM`，
 //! `BLAZE_ROD` 到 `PHANTOM_MEMBRANE` 这些酿造材料
-//! 改动：没有药水箭和光灵箭（player-bow debt.md）。
+//! 改动：没有光灵箭（player-bow debt.md）。
 
-use modapi::{BlockCtx, Cmd, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
+use modapi::{BlockCtx, Cmd, DispenseConfig, FoodProps, InteractionResult, ItemBehaviour, ItemKey, ItemProps, ItemUse, Pickup, PlayerItems, Rarity, Registrar, ReleaseUse, Stack, bow_power_for_time};
 
 /// 弓的物品名。
 pub const BOW: &str = "minecraft:bow";
 /// 箭的物品名。
 pub const ARROW: &str = "minecraft:arrow";
 
-/// `ARROW_ONLY`。原版看标签 `#arrows`，引擎只有这一种箭。
+/// `ARROW_ONLY`。原版看标签 `#arrows`（箭、药箭、光灵箭，正好是所有 `ArrowItem`）。
 fn is_arrow(s: &Stack) -> bool {
-    s.name() == "arrow"
+    modapi::item_behaviour(s.id).is_some_and(|b| b.is_arrow())
+}
+
+/// 发射器射箭用默认的 `ProjectileItem.DispenseConfig`。
+pub(crate) const ARROW_DISPENSE: DispenseConfig = DispenseConfig { power: 1.1, uncertainty: 6.0, gravity: 0.05 };
+
+/// `ArrowItem`
+struct ArrowItem;
+
+impl ItemBehaviour for ArrowItem {
+    fn create_dispense_config(&self) -> Option<DispenseConfig> {
+        Some(ARROW_DISPENSE)
+    }
+
+    fn is_arrow(&self) -> bool {
+        true
+    }
 }
 
 /// 照抄 net/minecraft/world/item/BowItem.java、ProjectileWeaponItem.java。
@@ -40,7 +56,8 @@ impl ItemBehaviour for BowItem {
             if at.is_none() && !creative {
                 return;
             }
-            let Some(arrow) = modapi::reg().item(ARROW) else { return };
+            // 创造模式身上没有箭也射得出普通的
+            let Some(ammo) = at.and_then(|i| cx.items.slots[i]).or_else(|| modapi::reg().item(ARROW).map(|i| Stack::new(i, 1))) else { return };
             let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
             let bow = cx.items.slots[hand];
             // useAmmo：无限的不用箭，射出去的捡不起来
@@ -54,7 +71,8 @@ impl ItemBehaviour for BowItem {
                 *s = s.and_then(|s| s.with(s.count - n as u8));
             }
             let pickup = if free { Pickup::CreativeOnly } else { Pickup::Allowed };
-            let id = cx.mobs.shoot_arrow_by_player(cx.id, cx.player, arrow, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
+            let id = cx.mobs.shoot_arrow_by_player(cx.id, cx.player, ammo.id, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
+            cx.mobs.set_pickup_item(id, ammo);
             cx.mobs.fired_from(id, bow);
             if !creative {
                 cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| cx.edits.lv.wear(s, 1));
@@ -70,7 +88,7 @@ pub fn register(r: &mut Registrar, turtle: ItemKey) -> ItemKey {
     // Item.Properties().cookingFuel(COOKING_TIME_WOOD_ITEMS_SMALL).durability(384)
     let bow = r.item("bow", ItemProps::of().durability(384).cooking_fuel(300));
     r.behave(bow, BowItem);
-    let arrow = r.item("arrow", ItemProps::of());
+    let arrow = r.item_with("arrow", ItemProps::of(), ArrowItem);
     r.combat_tab_accept(bow);
     r.combat_tab_accept(arrow);
     // 只有物品，扔不出去（vanilla-extra-enderman debt.md）

@@ -136,7 +136,7 @@ impl PotionContents {
         };
         Self {
             potion: c.get("potion").and_then(Tag::as_str).and_then(|s| Potion::parse(&full_id(s))),
-            custom_color: c.get("custom_color").and_then(Tag::as_f64).map(|v| v as i64 as u32 & 0xFF_FFFF),
+            custom_color: c.get("custom_color").and_then(Tag::as_f64).map(|v| v as i64 as u32),
             custom_effects: effects,
             custom_name: c.get("custom_name").and_then(Tag::as_str).map(str::to_string),
         }
@@ -193,7 +193,12 @@ impl PotionContents {
 
     /// `getColor`，0xRRGGBB。
     pub fn color(&self) -> u32 {
-        self.custom_color.or_else(|| color_of(self.all_effects())).unwrap_or(BASE_POTION_COLOR)
+        self.argb() & 0xFF_FFFF
+    }
+
+    /// `getColor`，带最高 8 位：算出来的是不透明的，`custom_color` 照写的。
+    pub fn argb(&self) -> u32 {
+        self.custom_color.unwrap_or_else(|| 0xFF00_0000 | color_of(self.all_effects()).unwrap_or(BASE_POTION_COLOR))
     }
 
     /// `getName`：`prefix` 后面接药水的名字。

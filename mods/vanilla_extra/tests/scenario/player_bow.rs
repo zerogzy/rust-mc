@@ -156,6 +156,41 @@ fn offhand_arrows_go_first() {
     assert_eq!((g.inv.offhand.unwrap().count, count(&g, 9)), (1, 5));
 }
 
+/// 一叠迅捷之箭。
+fn swift(n: u8) -> Stack {
+    Stack { count: n, ..crate::potions::filled("tipped_arrow", "swiftness") }
+}
+
+// player-bow / 用哪支箭 / 药箭在前面（反过来放就射普通的）
+#[test]
+fn the_first_kind_of_arrow_goes() {
+    for tipped_first in [true, false] {
+        let (mut g, mut w) = archer(GameMode::Survival, 0);
+        let (tipped, plain) = if tipped_first { (9, 10) } else { (10, 9) };
+        g.inv.items[tipped] = Some(swift(5));
+        g.inv.items[plain] = st("arrow", 5);
+        shoot(&mut g, &mut w, 20);
+        let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
+        let want = if tipped_first { swift(1) } else { st("arrow", 1).unwrap() };
+        let a = s.arrow.unwrap();
+        assert_eq!((s.item, a.stack, a.pickup), (want.id, want, Pickup::Allowed));
+        assert_eq!((count(&g, tipped), count(&g, plain)), if tipped_first { (4, 5) } else { (5, 4) });
+    }
+}
+
+// player-bow / 用哪支箭 / 药箭在前面（创造模式：射出去的是它，不扣）
+#[test]
+fn creative_shoots_the_tipped_arrow_and_keeps_it() {
+    let (mut g, mut w) = archer(GameMode::Creative, 0);
+    g.inv.items[9] = Some(swift(5));
+    g.inv.items[10] = st("arrow", 5);
+    shoot(&mut g, &mut w, 20);
+    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
+    let a = s.arrow.unwrap();
+    assert_eq!((s.item, a.stack, a.pickup), (swift(1).id, swift(1), Pickup::CreativeOnly));
+    assert_eq!((g.inv.items[9], g.inv.items[10]), (Some(swift(5)), st("arrow", 5)));
+}
+
 // player-bow / 用哪支箭 / 创造模式
 #[test]
 fn creative_needs_no_arrows() {
@@ -260,6 +295,23 @@ fn picks_the_arrow_up() {
     assert!(arrows(&g).is_empty());
     let n: u32 = g.inv.items.iter().flatten().filter(|s| s.name() == "arrow").map(|s| s.count as u32).sum();
     assert_eq!(n, 1);
+}
+
+// player-bow / 捡箭 / 捡回药箭
+#[test]
+fn a_tipped_arrow_comes_back_the_same() {
+    let (mut g, mut w) = archer(GameMode::Survival, 0);
+    g.inv.items[9] = Some(swift(3));
+    g.player.x_rot = 40.0;
+    shoot(&mut g, &mut w, 20);
+    ticks(&mut g, &mut w, 15);
+    let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
+    assert!(s.arrow.unwrap().in_ground, "前提：扎在地上");
+    assert_eq!(g.inv.items[9], Some(swift(2)), "前提：用掉一支");
+    walk_over(&mut g, &mut w);
+    assert!(arrows(&g).is_empty());
+    assert_eq!(g.inv.items[9], Some(swift(3)), "和没射过的叠在一起");
+    assert_eq!(g.inv.items.iter().flatten().count(), 2, "只有弓和这一叠");
 }
 
 // player-bow / 捡箭 / 骷髅的箭

@@ -113,6 +113,7 @@ pub(crate) fn arrow(g: &mut crate::Game, w: &impl crate::access::EditWorld, (dam
             p.ignite(sim::mob::Dart::BURN);
         }
         if hurt(p, id, (by, &name), Cause::PlayerArrow, &crate::access::Sight(w), &g.lv, &mut g.mobs, from, damage, 0.4) {
+            sim::mob::Arrow::effects(&dart.stack).for_each(|e| p.add_effect(e));
             crate::aftermath::shot(g, &crate::access::Sight(w), id, Cause::PlayerArrow, dart);
         } else {
             p.vitals.fire = burning;

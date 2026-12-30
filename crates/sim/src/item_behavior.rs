@@ -89,6 +89,10 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     fn create_dispense_config(&self) -> Option<DispenseConfig> {
         None
     }
+    /// 是箭（26.3 `ArrowItem`）：弓认它当弹药，发射器射出去的是一支带着这件东西的箭，不是扔出去的东西。
+    fn is_arrow(&self) -> bool {
+        false
+    }
 
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
     fn finish_using(&self, f: &mut FinishUse) -> Slot {
