@@ -37,7 +37,7 @@
 
 ### Requirement: 写到一半断电
 
-存档写到一半断电以后，再打开 SHALL 是上一次存好的样子，或者这一次的，命令挂在实体上的数据 SHALL NOT 挂到别的实体上。
+存档写到一半断电以后 SHALL 打得开，`level.json` 和 `world.json` SHALL 用同一次存的（备份还在时），命令挂在实体上的数据 SHALL NOT 挂到别的实体上。
 
 #### Scenario: 只写了维度的文件
 
