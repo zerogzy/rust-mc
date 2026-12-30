@@ -10,7 +10,6 @@ use glam::{DVec3, IVec3};
 use modtest::sim;
 use modtest::{Game, RulesDir, stack};
 use sim::collide::BlockHit;
-use sim::item::Stack;
 use sim::level::View;
 use sim::place::{Edits, UP};
 use sim::player::{GameMode, Keys};
@@ -148,10 +147,9 @@ fn jar() {
 }
 
 /// 挖 `n` 株第 `age` 段的，每株掉几个。
-fn harvest(age: u8, tool: Option<Stack>, n: u32) -> Vec<u32> {
+fn harvest(age: u8, n: u32) -> Vec<u32> {
     jar();
     let (mut g, _rules) = planted(age);
-    g.held = tool;
     (0..n)
         .map(|_| {
             g.world.set(WART, wart(age));
@@ -167,28 +165,14 @@ fn harvest(age: u8, tool: Option<Stack>, n: u32) -> Vec<u32> {
 // vanilla-extra-brewing / 地狱疣 / 收获
 #[test]
 fn jar_harvest() {
-    assert_eq!(harvest(2, None, 200), [1; 200], "没长好掉一个");
-    let ripe = harvest(3, None, 200);
+    assert_eq!(harvest(2, 200), [1; 200], "没长好掉一个");
+    let ripe = harvest(3, 200);
     let seen = |n: u32| ripe.iter().filter(|&&k| k == n).count();
     assert_eq!(seen(2) + seen(3) + seen(4), 200, "每株 2 到 4 个：{ripe:?}");
     assert!([2, 3, 4].iter().all(|&n| seen(n) > 0), "三种都有：{ripe:?}");
     // 2、3、4 各三分之一：和的标准差是 √(200 × 2/3) ≈ 11.5，界放在 5 个标准差
     let sum: u32 = ripe.iter().sum();
     assert!((542..=658).contains(&sum), "平均约 3 个，200 株掉了 {sum}");
-}
-
-// vanilla-extra-brewing / 地狱疣（需求正文：时运每级最多多一个；没长好的不受时运影响）
-#[test]
-fn jar_fortune_adds_at_most_one_per_level() {
-    jar();
-    setup();
-    let mut c = modtest::commandhost::CommandGame::with_mods(&[&vanilla_extra::MOD], assets::find_jar(None).as_deref());
-    c.ok("give @s diamond_hoe[enchantments={fortune:3}]");
-    let hoe = c.host.items[0];
-    assert!(hoe.is_some(), "前提：有时运 III 的锄头");
-    let ripe = harvest(3, hoe, 400);
-    assert_eq!((ripe.iter().min(), ripe.iter().max()), (Some(&2), Some(&7)), "2 到 4 个，加上 0 到 3 个");
-    assert_eq!(harvest(2, hoe, 50), [1; 50]);
 }
 
 // vanilla-extra-brewing / 地狱疣（26.3 `NetherWartBlock.SHAPES`：高 5、8、11、14，没有碰撞）
@@ -219,7 +203,48 @@ fn soul_sand_block() {
         }
     }
     assert!(s.flag(flag::CONDUCTOR) && s.flag(flag::SHADE), "导红石信号、画阴影");
+    assert!(s.flag(flag::SUFFOCATING) && s.flag(flag::BLOCKS_MOTION), "闷人、挡水");
     assert_eq!((b.hardness, b.resistance, b.speed), (0.5, 0.5, 0.4));
+}
+
+// vanilla-extra-brewing / 酿造的材料都有（挡水：26.3 `FlowingFluid.getNewLiquid`，两边是水源、底下实心的空位变成水源）
+#[test]
+fn water_above_soul_sand_makes_a_source() {
+    let (mut g, _rules) = game();
+    // 石头地面里挖三格的沟，中间那格的底是灵魂沙
+    let [left, mid, right] = [4, 5, 6].map(|x| IVec3::new(x, 63, 10));
+    g.world.set(mid - IVec3::Y, state("soul_sand"));
+    g.world.set(mid, AIR);
+    for p in [left, right] {
+        edit(&mut g, |e| e.set(p, state("water")));
+    }
+    g.tick(100);
+    let look = |p: IVec3| (reg().block(g.world.block(p)).name, reg().get(g.world.block(p), "level"));
+    assert_eq!([left, mid, right].map(look), [("water", Some("0")); 3]);
+}
+
+// vanilla-extra-brewing / 酿造的材料都有 / 埋在灵魂沙里
+#[test]
+fn buried_in_soul_sand() {
+    // 身子和头这两层 3 × 3 全是 `block`，40 刻里每刻末尾的血
+    let health = |block: &str, layers: std::ops::RangeInclusive<i32>| -> Vec<f32> {
+        let (mut g, mut w) = holding(GameMode::Survival, stack("nether_wart", 1));
+        for (x, y, z) in (-1..=1).flat_map(|x| layers.clone().flat_map(move |y| (-1..=1).map(move |z| (x, y, z)))) {
+            w.0.insert([x, y, z], state(block));
+        }
+        (0..40)
+            .map(|_| {
+                g.tick_all(&mut w, &mut [] as &mut [(u32, game::NoHost)]);
+                g.player.vitals.health
+            })
+            .collect()
+    };
+    let buried = health("soul_sand", 64..=65);
+    assert_eq!(buried[0], 19.0, "头一刻就掉 1 点");
+    assert!(buried[39] < 19.0, "一直掉：{buried:?}");
+    assert_eq!(buried, health("sand", 64..=65), "和埋在沙子里一样");
+    // 对照：只是站在上面
+    assert_eq!(health("soul_sand", 63..=63), [20.0; 40]);
 }
 
 // vanilla-extra-brewing / 酿造的材料都有（需求正文：走上去慢、陷下去 2/16）

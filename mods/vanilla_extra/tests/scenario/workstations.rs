@@ -497,7 +497,7 @@ fn comparator_reads_nothing_from_an_empty_lectern() {
 // vanilla-extra-workstations / 没有界面的工作方块 / 右键
 #[test]
 fn right_click_without_a_screen() {
-    for (name, places) in [("cartography_table", false), ("smithing_table", false), ("loom", false), ("grindstone", false), ("brewing_stand", false), ("fletching_table", true)] {
+    for (name, places) in [("cartography_table", false), ("smithing_table", false), ("loom", false), ("grindstone", false), ("fletching_table", true)] {
         let (mut g, _rules) = game();
         let s = state(name, &[]);
         g.world.set(AT, s);
@@ -509,6 +509,22 @@ fn right_click_without_a_screen() {
         assert_eq!(opened(&mut g, AT, Some(stack("stone", 5))), None, "{name} 不开界面");
         assert_eq!(opened(&mut g, AT, None), None, "空手右键 {name} 不开界面");
     }
+}
+
+// vanilla-extra-brewing / 酿造台的菜单（需求正文：右键打开菜单；手里拿着方块也是，不放下去）
+#[test]
+fn right_click_opens_the_brewing_stand() {
+    let (mut g, _rules) = game();
+    let s = state("brewing_stand", &[]);
+    edit(&mut g, |e| e.set(AT, s));
+    let menu = Menu::Mod(AT, sim::menu::MenuTypes::of(&g.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单"));
+    for held in [Some(stack("stone", 5)), None] {
+        assert_eq!(opened(&mut g, AT, held), Some(menu), "拿着 {held:?}");
+    }
+    g.held = Some(stack("stone", 5));
+    g.right_click(AT, E, point(AT, E, 0.5));
+    assert_eq!((g.world.block(AT + vec(E)), g.held.map(|s| s.count)), (AIR, Some(5)), "石头没有放下");
+    assert_eq!(g.world.block(AT), s);
 }
 
 // ---------------- 敲钟 ----------------

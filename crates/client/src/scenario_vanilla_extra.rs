@@ -1359,6 +1359,7 @@ fn half_done_brewing_survives_saving() {
 // vanilla-extra-brewing / 酿造台的界面 / 两个人同时看
 #[test]
 fn two_players_watch_the_same_stand() {
+    use crate::options::Act;
     use crate::scenario_player_attachments::Party;
     use game::menu::{ContainerInput, SlotRef};
     use game::{Action, Show};
@@ -1371,11 +1372,22 @@ fn two_players_watch_the_same_stand() {
         let at = glam::IVec3::new(2, -60, 2);
         p.server.execute_console("setblock 2 -60 2 minecraft:brewing_stand");
         p.run(5);
-        let hit = sim::collide::BlockHit { pos: at, normal: glam::IVec3::Y, point: at.as_dvec3() + DVec3::new(0.5, 0.875, 0.5), inside: false };
         for who in BOTH {
-            p.client(who).act(Action::UseItemOn { hit });
+            p.there(who, |g| g.inv.items = [None; 36]);
         }
-        p.wait("两个人都打开了", |p| BOTH.iter().all(|w| p.client(w).c.replica.inventory.menu.id != 0));
+        p.wait("两个人都空着手", |p| BOTH.iter().all(|w| p.client(w).c.game.inv.items == [None; 36]));
+        // 各自看着中间那根杆，按一下右键
+        for who in BOTH {
+            let r = p.client(who);
+            let me = &mut r.c.game.player;
+            let d = at.as_dvec3() + DVec3::new(0.5, 0.5, 0.5) - (me.pos + DVec3::Y * me.eye_height_target() as f64);
+            me.y_rot = (-d.x).atan2(d.z).to_degrees() as f32;
+            me.x_rot = (-d.y).atan2(d.x.hypot(d.z)).to_degrees() as f32;
+            r.alone();
+            r.c.act(Act::Use, true);
+            r.c.act(Act::Use, false);
+        }
+        p.wait("两个人都打开了",|p| BOTH.iter().all(|w| p.client(w).c.replica.inventory.menu.id != 0));
 
         // Alice 从物品栏里 Shift 点进去：水瓶、地狱疣、烈焰粉
         let things = [(9, filled("potion", "water"), 0), (10, some("nether_wart", 1), 3), (11, some("blaze_powder", 1), 4)];

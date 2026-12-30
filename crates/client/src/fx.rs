@@ -97,7 +97,7 @@ impl Fx {
                     self.world.destroy_particles(pos.floor().as_ivec3(), id);
                 }
                 Show::LevelEvent { event: event @ (POTION_SPLASH | INSTANT_POTION_SPLASH), pos, data: color } => self.world.potion_splash(pos, color, event == INSTANT_POTION_SPLASH, eye),
-                Show::LevelEvent { event: BREWED, pos, .. } => self.sounds.play(SND_BLOCK, "block.brewing_stand.brew", Some(pos.as_vec3()), 1.0, 1.0),
+                Show::LevelEvent { event: BREWED, pos, .. } => self.sounds.play(SND_BLOCK, "block.brewing_stand.brew", Some((pos + 0.5).as_vec3()), 1.0, 1.0),
                 Show::LevelEvent { event: EXTINGUISH_FIRE, pos, .. } => {
                     let pitch = 2.6 + (self.sounds.rand() - self.sounds.rand()) * 0.8;
                     self.sounds.play(SND_BLOCK, "block.fire.extinguish", Some(pos.as_vec3()), 0.5, pitch);

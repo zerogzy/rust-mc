@@ -59,6 +59,9 @@ fn potion(v: &Value) -> Result<Potion, String> {
 /// `PotionIngredient`：物品，另外可以限定是哪几种药水。
 fn ingredient(v: &Value, cx: &RecipeCx) -> Result<(Vec<BlockId>, Vec<Potion>), String> {
     let items = cx.ingredient(&v["item"])?.iter().copied().collect();
+    if v.get("potion_contents").is_some_and(|c| c.get("effects").is_some()) {
+        return Err("材料限定了药水的效果，还不支持".into());
+    }
     let potions = match v.get("potion_contents").and_then(|c| c.get("potions")) {
         None => Vec::new(),
         Some(Value::Array(l)) => l.iter().map(potion).collect::<Result<_, _>>()?,
@@ -81,6 +84,9 @@ fn parse(v: &Value, cx: &RecipeCx) -> Result<Brewing, String> {
         for (key, value) in &c {
             if key != "minecraft:potion_contents" {
                 return Err(format!("产出带组件 {key}，还不支持"));
+            }
+            if let Some(k) = value.as_object().and_then(|o| o.keys().find(|k| *k != "potion")) {
+                return Err(format!("产出的药水写了 {k}，还不支持"));
             }
             let id = value.get("potion").unwrap_or(value);
             PotionContents::from(potion(id)?).put(&mut output);

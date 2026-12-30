@@ -582,6 +582,43 @@ fn hoppers_pull_only_glass_bottles_from_the_ingredient_slot() {
     assert_eq!((slot(&g, INGREDIENT), held_by(&g, below)), (None, vec![stack("glass_bottle", 1)]));
 }
 
+/// 合成器朝东对着酿造台的西侧，里面一根烈焰棒，通一次电。燃料格原来有 `had` 个；返回后来有什么、扔出来几个烈焰粉。
+fn craft_powder_into(had: u8) -> (Slot, u32) {
+    let had = (had > 0).then(|| (FUEL, stack("blaze_powder", had)));
+    let (mut g, _rules) = with_stand(had.as_slice());
+    // 存着燃料，酿造台自己不去用掉一个
+    fuel(&mut g, 20);
+    let at = AT - IVec3::X;
+    edit(&mut g, |e| {
+        e.set(at, reg().parse("minecraft:crafter[orientation=east_up,triggered=false,crafting=false]").expect("有合成器"));
+        e.entity(at).items[0] = Some(stack("blaze_rod", 1));
+    });
+    g.lv.events.clear();
+    edit(&mut g, |e| e.set(at + IVec3::Z, state("redstone_block")));
+    // 通电以后 4 刻才合成
+    g.tick(5);
+    assert_eq!(held_by(&g, at), [], "前提：烈焰棒用掉了");
+    let out = g.drops();
+    assert!(out.iter().all(|s| s.name() == "blaze_powder"), "只扔合成出来的：{out:?}");
+    assert_eq!(bottles(&g), [None; 3]);
+    assert_eq!(slot(&g, INGREDIENT), None, "从侧面进不了材料格");
+    (slot(&g, FUEL), out.iter().map(|s| u32::from(s.count)).sum())
+}
+
+// vanilla-extra-brewing / 漏斗和酿造台 / 合成器对着酿造台
+#[test]
+fn a_crafter_fills_the_fuel_slot() {
+    assert_eq!(craft_powder_into(0), (Some(stack("blaze_powder", 2)), 0));
+}
+
+// vanilla-extra-brewing / 漏斗和酿造台 / 合成器对着酿造台（26.3 `CrafterBlock.dispenseItem`：放不下的照样扔出来）
+#[test]
+fn a_crafter_throws_out_what_does_not_fit() {
+    let full = Some(stack("blaze_powder", 64));
+    assert_eq!(craft_powder_into(63), (full, 1));
+    assert_eq!(craft_powder_into(64), (full, 2));
+}
+
 // ---------------- 酿造的材料都有 ----------------
 
 // vanilla-extra-brewing / 酿造的材料都有 / 每种材料都拿得到物品（没有一条被跳过：见 jar_every_official_recipe_brews，条条都酿得出）
@@ -629,6 +666,8 @@ fn ingredient_properties() {
     assert_eq!((a.slot, a.defense, a.toughness), (3, 2.0, 0.0));
     assert_eq!(sim::rules::rules().fuel(item("blaze_rod")), 2400);
     assert_eq!(sim::rules::rules().remainder(item("dragon_breath")), Some(stack("glass_bottle", 1)));
+    // `ContextIntProviders.COMPOSTABLE_MEDIUM`：0.65
+    assert_eq!(sim::rules::rules().compost(item("nether_wart")), Some(65));
 }
 
 /// 戴着海龟壳的玩家，站在平地上。

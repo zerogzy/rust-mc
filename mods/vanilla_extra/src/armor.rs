@@ -3,7 +3,7 @@
 //! 照抄原版 26.3 net/minecraft/world/item/Items.java、equipment/ArmorMaterials.java、ArmorType.java 里这六套
 //! 改动：附魔能力、修理材料、皮革染色没有（debt.md）。
 
-use modapi::{ArmorProps, Cmd, Effect, ItemKey, ItemProps, MobEffectInstance, PlayerTick, Prio, Rarity, Registrar};
+use modapi::{ArmorProps, Cmd, Ctx, DVec3, Effect, ItemKey, ItemProps, MobEffectInstance, PlayerTick, Prio, Rarity, Registrar};
 
 /// `ArmorMaterial`：名字、耐久倍数、护甲值（脚、腿、胸、头）、韧性、穿上的声音。
 pub struct Material {
@@ -34,6 +34,14 @@ fn props(m: &Material, (_, slot, base): (&str, usize, u16)) -> ItemProps {
     ItemProps::of().armor(armor).durability(base * m.durability)
 }
 
+/// 眼睛现在在不在水里（`isEyeInFluid`）：`Player::eye_water` 在 `PlayerTick` 之后才算，还是上一刻的。
+fn eye_in_water(p: &modapi::player::Player, ctx: &Ctx) -> bool {
+    let eye = p.pos + DVec3::Y * f64::from(p.eye_height_target());
+    let at = eye.floor().as_ivec3();
+    let get = |p| ctx.block(p);
+    modapi::combat::fluid_of(get(at)).is_some_and(|f| f.water()) && eye.y <= f64::from(at.y) + f64::from(modapi::combat::fluid_height(&get, at))
+}
+
 /// 返回海龟壳。
 pub fn register(r: &mut Registrar) -> ItemKey {
     for m in &MATERIALS {
@@ -51,7 +59,7 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     r.combat_tab_accept(turtle);
     // Player.turtleHelmetTick：给 200 刻。原版在效果倒数之后给，PlayerTick 在倒数之前，多给 1 刻
     r.on::<PlayerTick>(Prio::Normal, |ev, ctx| {
-        if !ev.actor.player.eye_water && ev.actor.armor[3].is_some_and(|s| s.name() == "turtle_helmet") {
+        if ev.actor.armor[3].is_some_and(|s| s.name() == "turtle_helmet") && !eye_in_water(ev.actor.player, ctx) {
             ctx.cmd(Cmd::AddEffect(MobEffectInstance::new(Effect::WaterBreathing, 201, 0).visible(false).show_icon(true)));
         }
     });
