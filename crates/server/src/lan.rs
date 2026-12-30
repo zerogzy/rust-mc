@@ -189,7 +189,7 @@ impl ServerHooks for Hooks {
         Some(ServerStatus {
             description: Component::literal(self.motd.clone()),
             players: Some(StatusPlayers { max: MAX_PLAYERS as i32, online: sample.len() as i32, sample }),
-            version: StatusVersion { name: GAME_VERSION.into(), protocol: PROTOCOL_VERSION },
+            version: StatusVersion::current(),
             favicon: None,
             enforces_secure_chat: false,
         })

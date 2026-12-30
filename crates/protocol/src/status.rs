@@ -15,6 +15,7 @@ use crate::game::types::bytes;
 use crate::info::{ConnectionProtocol, PacketFlow, Received};
 use crate::packets::Protocols;
 use crate::uuid::GameProfile;
+use crate::{GAME_VERSION, PROTOCOL_MAJOR, PROTOCOL_MINOR};
 
 /// 样本最多几个玩家，照 `MinecraftServer.MAX_STATUS_PLAYER_SAMPLE`。
 pub const MAX_PLAYER_SAMPLE: usize = 12;
@@ -56,11 +57,31 @@ pub struct StatusPlayers {
     pub sample: Vec<GameProfile>,
 }
 
-/// 照 `ServerStatus.Version`。
+/// 照 `ServerStatus.Version`，协议的版本分大小两个号。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusVersion {
     pub name: String,
-    pub protocol: i32,
+    pub major: i32,
+    pub minor: i32,
+}
+
+impl StatusVersion {
+    /// 这个程序自己的版本。
+    pub fn current() -> StatusVersion {
+        StatusVersion { name: GAME_VERSION.into(), major: PROTOCOL_MAJOR, minor: PROTOCOL_MINOR }
+    }
+
+    /// 连不连得上：大小版本都要和自己的一样。
+    pub fn compatible(&self) -> bool {
+        (self.major, self.minor) == (PROTOCOL_MAJOR, PROTOCOL_MINOR)
+    }
+}
+
+/// 和 [`crate::HANDSHAKE_VERSION`] 同一种写法。
+impl fmt::Display for StatusVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}.{}", self.name, self.major, self.minor)
+    }
 }
 
 pub(crate) fn status_response() -> impl StreamCodec<Value = StatusResponse> {
@@ -85,7 +106,8 @@ pub(crate) fn status_response() -> impl StreamCodec<Value = StatusResponse> {
             COMPONENT.encode(o, &s.description)?;
             optional(players()).encode(o, &s.players)?;
             o.write_utf(&s.version.name)?;
-            o.write_var_int(s.version.protocol);
+            o.write_var_int(s.version.major);
+            o.write_var_int(s.version.minor);
             optional(bytes(MAX_FAVICON)).encode(o, &s.favicon)?;
             o.write_bool(s.enforces_secure_chat);
             Ok::<_, CodecError>(())
@@ -94,7 +116,7 @@ pub(crate) fn status_response() -> impl StreamCodec<Value = StatusResponse> {
             Ok(StatusResponse(ServerStatus {
                 description: COMPONENT.decode(i)?,
                 players: optional(players()).decode(i)?,
-                version: StatusVersion { name: i.read_utf()?, protocol: i.read_var_int()? },
+                version: StatusVersion { name: i.read_utf()?, major: i.read_var_int()?, minor: i.read_var_int()? },
                 favicon: optional(bytes(MAX_FAVICON)).decode(i)?,
                 enforces_secure_chat: i.read_bool()?,
             }))
