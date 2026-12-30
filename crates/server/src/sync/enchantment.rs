@@ -9,7 +9,7 @@ use std::sync::Arc;
 use world::Identifier;
 
 /// 客户端收下的附魔，等级加起来最多多少。原版没有上限；创造模式搜索页每种每级一本书，坏的服务器发几十万本会把客户端卡死。
-const MAX: usize = 8192;
+const MAX: usize = 32768;
 
 fn key() -> Identifier {
     Identifier::of(world::id::MINECRAFT, "enchantment").expect("合法的名字")

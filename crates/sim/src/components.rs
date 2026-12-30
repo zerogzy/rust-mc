@@ -582,7 +582,6 @@ mod tests {
     #[test]
     fn dropped_components_are_logged() {
         let log = world::log::Capture::start();
-        load("");
         load(r#"{"minecraft:max_stack_size":16,"minecraft:custom_data":{rmc_log:"good"}}"#);
         assert!(!log.has("rmc_log"), "读得懂的不写");
         let id = load(r#"{"minecraft:enchantments":{"minecraft:sharpness":0},"minecraft:custom_data":{rmc_log:"bad"}}"#);

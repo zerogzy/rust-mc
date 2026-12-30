@@ -97,11 +97,19 @@ fn a_broken_tag_does_not_hurt_its_neighbours() {
     write("a", r##"{"id":"#t:b","required":false},"#t:c""##);
     write("e", r##"{"id":"#t:b","required":false},"#t:d","minecraft:mending""##);
     write("f", r##""#t:c","minecraft:smite","#t:c""##);
-    // 绕回来的引用当作找不到；断在 p 那里的 q 换个地方引用照样好
+    // 绕回来的引用当作找不到；必需的先连，所以 p、q 断在 p 那里，从哪个标签问起都一样
     write("loop", r##""#t:loop","minecraft:sharpness""##);
     write("p", r##"{"id":"#t:q","required":false},"minecraft:sharpness""##);
     write("q", r##""#t:p","minecraft:smite""##);
     write("x", r##""#t:p","#t:q""##);
+    write("w", r##""#t:q","foo:nope""##);
+    write("z", r##"{"id":"#t:w","required":false},"#t:p""##);
+    // 十二个互相引用：每条路都走一遍的话有上亿条，打开世界就卡死
+    let ring: Vec<String> = (0..12).map(|i| format!("ring{i}")).collect();
+    for me in &ring {
+        let others: Vec<String> = ring.iter().filter(|r| *r != me).map(|r| format!(r##"{{"id":"#t:{r}","required":false}}"##)).collect();
+        write(me, &format!(r#"{},"minecraft:sharpness""#, others.join(",")));
+    }
     g.reload();
     let tagged = |t: &str| g.commands.enchantments().tagged(&format!("t:{t}")).map(|e| e.id.clone()).collect::<Vec<_>>();
     assert_eq!(tagged("a"), ["minecraft:sharpness"], "b 坏了，c 照样算");
@@ -109,9 +117,34 @@ fn a_broken_tag_does_not_hurt_its_neighbours() {
     assert_eq!(tagged("p"), ["minecraft:sharpness"]);
     assert_eq!(tagged("q"), ["minecraft:sharpness", "minecraft:smite"]);
     assert_eq!(tagged("x"), ["minecraft:sharpness", "minecraft:smite"]);
-    for t in ["b", "d", "e", "loop"] {
+    assert_eq!(tagged("z"), ["minecraft:sharpness"]);
+    for t in &ring {
+        assert_eq!(tagged(t), ["minecraft:sharpness"], "{t}");
+    }
+    for t in ["b", "d", "e", "loop", "w"] {
         assert_eq!(tagged(t), Vec::<String>::new(), "{t}");
     }
+}
+
+/// 能力 enchantments / 登记原版的附魔 / 重读数据包不换附魔：没装模组时原版的附魔用到才读，那时标签坏着的，标签好了就好了
+#[test]
+fn first_used_while_a_tag_is_broken() {
+    crate::vanilla_extra::setup();
+    let mut g = CommandGame::with_mods(&[], Some(&jar()));
+    let table = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:iron_sword","modifier":{"type":"minecraft:enchant_randomly","options":["minecraft:sharpness"]}}]}]}"#;
+    let set = "data/minecraft/tags/enchantment/exclusive_set/damage.json";
+    g.write("data/t/loot_table/sword.json", table);
+    g.write(set, r#"{"values":["foo:nope"]}"#);
+    g.reload();
+    let enchanted = |g: &mut CommandGame| {
+        let got = known(g.commands.roll_table(&mut g.host, "t:sword", None, 1).expect("表读得出来"));
+        assert_eq!(got.len(), 1, "一把剑");
+        has(&got[0], "minecraft:enchantments")
+    };
+    assert!(!enchanted(&mut g), "前提：锋利的互斥标签没有，读不出来");
+    g.write(set, r#"{"values":[]}"#);
+    g.reload();
+    assert!(enchanted(&mut g));
 }
 
 // ---------------- enchant 命令 ----------------

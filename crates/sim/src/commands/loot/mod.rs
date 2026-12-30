@@ -97,16 +97,6 @@ pub(crate) enum Made {
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 
-/// 展开一个标签时记的。
-struct Walk {
-    /// 正在展开的，外面的在前。
-    above: Vec<String>,
-    /// 算好的。
-    done: HashMap<String, Option<Arc<Vec<String>>>>,
-    /// 绕回到 `above` 里的第几个，取最靠外的；没有是 `usize::MAX`。
-    cut: usize,
-}
-
 /// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
 #[derive(Default)]
 pub(crate) struct Loot {
@@ -186,6 +176,20 @@ pub(super) fn crafted_by(item: &str, grid: &[&str]) -> Vec<String> {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// 顺着 `uses` 从 `from` 走得到 `to`，或者就是它。
+fn reaches(uses: &HashMap<&str, Vec<&str>>, from: &str, to: &str) -> bool {
+    let (mut todo, mut seen) = (vec![from], HashSet::new());
+    while let Some(t) = todo.pop() {
+        if t == to {
+            return true;
+        }
+        if seen.insert(t) {
+            todo.extend(uses.get(t).into_iter().flatten());
+        }
+    }
+    false
 }
 
 fn json(b: &[u8]) -> Result<serde_json::Value, String> {
@@ -344,66 +348,90 @@ impl Loot {
 
     /// 标签 `tags/<dir>/` 里的 id，展开了、按写的次序；没有这个标签是 None。
     pub fn tag(&self, dir: &str, id: &str) -> Option<Arc<Vec<String>>> {
-        let key = (dir.to_string(), id.to_string());
-        if let Some(t) = lock(&self.tags).get(&key) {
-            return t.clone();
-        }
-        let found = self.collect(dir, id, &mut Walk { above: Vec::new(), done: HashMap::new(), cut: usize::MAX });
-        lock(&self.tags).insert(key, found.clone());
-        found
+        self.known_tag(dir, id).unwrap_or_else(|| {
+            self.build_tags(dir, id);
+            self.known_tag(dir, id).flatten()
+        })
     }
 
-    /// 每个标签各算各的（`TagLoader.build`）：一个读不出来，不影响别处引用它里面的标签。绕回来的引用当作找不到。
-    fn collect(&self, dir: &str, id: &str, w: &mut Walk) -> Option<Arc<Vec<String>>> {
-        if let Some(i) = w.above.iter().position(|s| s == id) {
-            w.cut = w.cut.min(i);
-            return None;
-        }
-        if let Some(t) = w.done.get(id) {
-            return t.clone();
-        }
-        let at = w.above.len();
-        w.above.push(id.to_string());
-        let outside = std::mem::replace(&mut w.cut, usize::MAX);
-        let made = self.expand(dir, id, w).map(Arc::new);
-        w.above.pop();
-        if w.cut >= at {
-            w.done.insert(id.to_string(), made.clone());
-            w.cut = outside;
-        } else {
-            // 在更外面的标签那里断开过：换个地方引用，结果可能不一样，不记
-            w.cut = w.cut.min(outside);
-        }
-        made
+    /// 算过的；没算过是外层的 None。
+    fn known_tag(&self, dir: &str, id: &str) -> Option<Option<Arc<Vec<String>>>> {
+        lock(&self.tags).get(&(dir.to_string(), id.to_string())).cloned()
     }
 
-    fn expand(&self, dir: &str, id: &str, w: &mut Walk) -> Option<Vec<String>> {
+    /// 算出这个标签和它用到的全部标签，照 `TagLoader.build`、`DependencySorter`：先连必需的引用，再连不是必需的，
+    /// 会连成环的不连；每个标签等它引用的都算完了再算，只算一次。没连上的引用算的时候还没有，就是找不到。
+    /// 原版连的先后跟着哈希表走，这里按名字排：只有环里断在哪一处可能和原版不同，从哪个标签问起结果都一样。
+    fn build_tags(&self, dir: &str, id: &str) {
+        let mut files = BTreeMap::new();
+        let mut todo = vec![id.to_string()];
+        while let Some(t) = todo.pop() {
+            if files.contains_key(&t) || self.known_tag(dir, &t).is_some() {
+                continue;
+            }
+            let entries = self.tag_entries(dir, &t);
+            todo.extend(entries.iter().flatten().filter(|e| e.tag).map(|e| e.id.clone()));
+            files.insert(t, entries);
+        }
+        let mut uses: HashMap<&str, Vec<&str>> = HashMap::new();
+        for required in [true, false] {
+            for (t, entries) in &files {
+                for e in entries.iter().flatten().filter(|e| e.tag && e.required == required && files.contains_key(&e.id)) {
+                    if !reaches(&uses, &e.id, t) {
+                        uses.entry(t).or_default().push(&e.id);
+                    }
+                }
+            }
+        }
+        let mut made: HashMap<&str, Option<Arc<Vec<String>>>> = HashMap::new();
+        let mut seen = HashSet::new();
+        // 第二项：它引用的都算完了
+        let mut stack: Vec<(&str, bool)> = files.keys().map(|t| (t.as_str(), false)).collect();
+        while let Some((t, ready)) = stack.pop() {
+            if ready {
+                let get = |r: &str| made.get(r).cloned().or_else(|| self.known_tag(dir, r)).flatten();
+                let list = files[t].as_ref().and_then(|entries| self.expand(dir, t, entries, get)).map(Arc::new);
+                made.insert(t, list);
+            } else if seen.insert(t) {
+                stack.push((t, true));
+                stack.extend(uses.get(t).into_iter().flatten().map(|u| (*u, false)));
+            }
+        }
+        lock(&self.tags).extend(made.into_iter().map(|(t, list)| ((dir.to_string(), t.to_string()), list)));
+    }
+
+    /// 各个包里写的条目，照包的先后接起来；哪个包都没有是 None。
+    fn tag_entries(&self, dir: &str, id: &str) -> Option<Vec<world::tag::Entry>> {
         let (ns, path) = id.split_once(':')?;
         let file = format!("data/{ns}/tags/{dir}/{path}.json");
-        let mut found = false;
-        let mut entries = Vec::new();
+        let mut all = None;
         for p in self.all_packs() {
             let Some(f) = p.read(&file).and_then(|b| world::tag::parse(&json(&b).ok()?).ok()) else { continue };
+            let entries: &mut Vec<_> = all.get_or_insert_default();
             if f.replace {
                 entries.clear();
             }
             entries.extend(f.values);
-            found = true;
         }
+        all
+    }
+
+    /// `TagLoader.tryBuildTag`。`get`：引用的标签。
+    fn expand(&self, dir: &str, id: &str, entries: &[world::tag::Entry], get: impl Fn(&str) -> Option<Arc<Vec<String>>>) -> Option<Vec<String>> {
         let (mut out, mut have) = (Vec::new(), HashSet::new());
         for e in entries {
-            let members = if e.tag { self.collect(dir, &e.id, w) } else { (!self.missing(dir, &e.id)).then(|| Arc::new(vec![e.id.clone()])) };
+            let members = if e.tag { get(&e.id) } else { (!self.missing(dir, &e.id)).then(|| Arc::new(vec![e.id.clone()])) };
             match members {
                 Some(l) => out.extend(l.iter().filter(|m| have.insert((*m).clone())).cloned()),
                 None if e.required && dir == ENCHANTMENT && self.official() => {
-                    // `TagLoader.tryBuildTag`：缺一个必需的，整个标签就没有
+                    // 缺一个必需的，整个标签就没有
                     warn(format!("标签 {id} 里的 {e} 找不到，整个标签当作没有"));
                     return None;
                 }
                 None => {}
             }
         }
-        found.then_some(out)
+        Some(out)
     }
 
     /// 是附魔，而且没有这一份。别的注册表不查；没有官方 jar 时缺的可能是原版的，也不算。
