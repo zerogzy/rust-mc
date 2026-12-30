@@ -69,6 +69,12 @@ pub struct ParticleCmd {
 }
 
 impl ParticleCmd {
+    /// 碎屑是什么方块、物品的（`BlockParticleOption`、`ItemParticleOption`）。
+    pub fn of(mut self, thing: BlockId) -> Self {
+        self.thing = Some(thing);
+        self
+    }
+
     pub fn color(mut self, rgb: u32) -> Self {
         self.color = Some(rgb);
         self

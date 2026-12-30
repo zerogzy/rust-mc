@@ -7,15 +7,19 @@
 //! - [`GoalSelector`]：按优先级和标志挑 Goal；
 //! - `goals.rs`：内置的那些 Goal。
 
+mod act;
 pub(super) mod ctx;
 mod goals;
 mod hunt;
+mod moves;
+pub(super) mod swim;
 mod selector;
 
+pub use act::{pack_difference, unpack_difference};
 pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
 /// 照登记的一条建一份跑起来的（包着内置 Goal 的自定义 Goal 用，compat-bridge-4 design.md D4）。
 pub use goals::build as build_goal;
-pub use goals::{MeleeAttackGoal, NearestAttackableTargetGoal};
+pub use goals::{HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal};
 pub use hunt::{RangedBowAttackGoal, bow_power_for_time};
 pub use selector::{GoalSelector, RunningGoal};
 
@@ -133,7 +137,7 @@ impl Mobs {
         // 怪物的小的不会长大（`Monster` 不是 `AgeableMob`）
         let age = m.age;
         self.mature(m, 1);
-        if super::monster(m.kind) {
+        if super::goes_away(m.kind) {
             m.age = age;
             self.monster_step(w, m);
         }
@@ -180,6 +184,8 @@ impl Mobs {
         m.set(flag::RUN, m.goal.is_some() && matches!(m.act, Act::Flee | Act::Fight));
         let e = m.ext_mut();
         e.brain = Some(brain);
+        self.class_custom_step(w, env, m);
+        let e = m.ext_mut();
         // LookControl.tick：有要看的点就转过去，没有就转回身子的方向
         let look = e.look.take();
         e.look = look.filter(|l| l.1 > 1).map(|(p, n)| (p, n - 1));

@@ -286,6 +286,11 @@ impl Screen {
         self.label = label;
     }
 
+    /// 服务端随界面发来的标题，翻译好的（FTB 的垃圾桶、工作台）。
+    pub(crate) fn given_title(&self, tr: sim::text::Tr) -> Option<String> {
+        self.c.label.as_ref().map(|t| t.render(tr))
+    }
+
     /// 模组方块实体的箱子界面（mod-item-blockentity design.md D7）、模组菜单：标题的翻译键（类型注册时给的）。不是模组方块实体时是 None。
     pub(crate) fn mod_title(&self) -> Option<&'static str> {
         if !matches!(self.menu, Some(Menu::Chest(..) | Menu::Mod(..))) {
@@ -1649,7 +1654,7 @@ impl Screen {
         let name = match () {
             _ if self.c.title != 0 => sim::item::title_text(self.c.title).to_string(),
             _ if !self.label.is_empty() => self.label.clone(),
-            _ => gui.tr(title),
+            _ => self.given_title(&|key, args| crate::commands::fill(gui.tr(key), args)).unwrap_or_else(|| gui.tr(title)),
         };
         let w = gui.text_width(&name);
         let center = ((176.0 - w) / 2.0).floor();

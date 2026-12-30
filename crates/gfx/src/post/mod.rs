@@ -51,6 +51,8 @@ const CLOUD_TEXTURE: usize = 4;
 /// 半透明物体用的两个系统模块，见 glass.rs。
 const GLASS_RESOLVE: &str = include_str!("glass_resolve.wgsl");
 const GLASS_OVER: &str = include_str!("glass_over.wgsl");
+/// 光照模块可以自带的入口：半透明物体的还原底色、算光、盖到画面上一遍做完。没有这个入口的照三遍走。
+const GLASS_ENTRY: &str = "glass_over";
 const PARAMS_PER_FRAME: u64 = 64 * 1024;
 const PARAM_ALIGN: u64 = 256;
 
@@ -70,6 +72,8 @@ enum Freq {
     /// 参数变了才跑（大气查找表）。
     OnParams,
     Every,
+    /// 不跟着模块跑，由系统单独叫。
+    Never,
 }
 
 #[derive(Clone, Copy)]
@@ -115,6 +119,8 @@ fn plan(name: &str) -> (u32, Freq, Size) {
         "blur_v" => (21, Freq::Every, Size::Atlas),
         "bloom_up" => (22, Freq::Every, Size::HalfPad),
         "main" => (30, Freq::Every, Size::Full),
+        // 光照模块自带的半透明入口：由 record 在天空、云之后单独跑，不跟着模块跑。
+        GLASS_ENTRY => (31, Freq::Never, Size::Full),
         // half_*：半分辨率，在 main 之前跑。
         // checker_*：每行隔一个像素算一个。
         n if n.starts_with("checker_") => (24, Freq::Every, Size::Checker),
@@ -249,6 +255,8 @@ pub struct PostSystem {
     glass_over_sets: [[vk::DescriptorSet; 2]; 2],
     /// 这一帧有半透明物体时系统叠加层用的 [帧][方向]：多了半透明物体的底色、算完光的颜色、深度
     overlay_glass_sets: [[vk::DescriptorSet; 2]; 2],
+    /// 光照模块自带半透明入口（[`GLASS_ENTRY`]）时用的 [帧][方向]：绑的是半透明那套图，一遍做完上面三步
+    glass_one_sets: [[vk::DescriptorSet; 2]; 2],
     glass_resolve: Vec<Entry>,
     glass_over: Vec<Entry>,
     /// 模组的整屏效果（编不过的是空的，不跑），见 [`Self::set_effects`]。
@@ -447,6 +455,7 @@ impl PostSystem {
                 b(5, T::SAMPLED_IMAGE),
                 b(6, T::STORAGE_IMAGE),
                 b(7, T::SAMPLED_IMAGE),
+                b(8, T::STORAGE_IMAGE),
             ];
             let set_layout0 = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&b0), None)?;
             let mut b1 = Vec::new();
@@ -478,25 +487,25 @@ impl PostSystem {
             let set_layout1 = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&b1), None)?;
             let layout = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&[set_layout0, set_layout1]), None)?;
             let pool = dev.create_descriptor_pool(
-                &vk::DescriptorPoolCreateInfo::default().max_sets(20).pool_sizes(&[
-                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER, descriptor_count: 20 },
-                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 20 },
-                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 160 },
-                    vk::DescriptorPoolSize { ty: T::STORAGE_IMAGE, descriptor_count: 96 },
+                &vk::DescriptorPoolCreateInfo::default().max_sets(24).pool_sizes(&[
+                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER, descriptor_count: 24 },
+                    vk::DescriptorPoolSize { ty: T::UNIFORM_BUFFER_DYNAMIC, descriptor_count: 24 },
+                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 192 },
+                    vk::DescriptorPoolSize { ty: T::STORAGE_IMAGE, descriptor_count: 128 },
                     vk::DescriptorPoolSize { ty: T::STORAGE_BUFFER, descriptor_count: 4 },
                     vk::DescriptorPoolSize { ty: T::SAMPLER, descriptor_count: 8 },
                 ]),
                 None,
             )?;
-            let s0 = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout0; 16]))?;
+            let s0 = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout0; 20]))?;
             let s1 = dev.allocate_descriptor_sets(&vk::DescriptorSetAllocateInfo::default().descriptor_pool(pool).set_layouts(&[set_layout1; 2]))?;
             let sets0 = [[s0[0], s0[1]], [s0[2], s0[3]]];
             let sets1 = [s1[0], s1[1]];
 
             // 第 0 组里和屏幕无关的部分。
             for f in 0..2 {
-                // s0 里的排列：[帧][方向]、还原 [帧]、算光 [帧]、盖上 [帧][方向]、叠加层 [帧][方向]。
-                for set in [s0[f * 2], s0[f * 2 + 1], s0[4 + f], s0[6 + f], s0[8 + f * 2], s0[9 + f * 2], s0[12 + f * 2], s0[13 + f * 2]] {
+                // s0 里的排列：[帧][方向]、还原 [帧]、算光 [帧]、盖上 [帧][方向]、叠加层 [帧][方向]、一遍做完 [帧][方向]。
+                for set in [s0[f * 2], s0[f * 2 + 1], s0[4 + f], s0[6 + f], s0[8 + f * 2], s0[9 + f * 2], s0[12 + f * 2], s0[13 + f * 2], s0[16 + f * 2], s0[17 + f * 2]] {
                     let fb = [vk::DescriptorBufferInfo { buffer: frame_buf.handle, offset: f as u64 * FRAME_UNIFORM, range: FRAME_UNIFORM }];
                     let pb = [vk::DescriptorBufferInfo { buffer: params_buf.handle, offset: f as u64 * PARAMS_PER_FRAME, range: 4096 }];
                     dev.update_descriptor_sets(
@@ -530,6 +539,7 @@ impl PostSystem {
                 glass_light_sets: [s0[6], s0[7]],
                 glass_over_sets: [[s0[8], s0[9]], [s0[10], s0[11]]],
                 overlay_glass_sets: [[s0[12], s0[13]], [s0[14], s0[15]]],
+                glass_one_sets: [[s0[16], s0[17]], [s0[18], s0[19]]],
                 glass_resolve: Vec::new(),
                 glass_over: Vec::new(),
                 effects: Vec::new(),
@@ -869,8 +879,12 @@ impl PostSystem {
                 for d in 0..2 {
                     fill(self.sets0[f][d], (t.albedo, ro), (t.normal, ro), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
                     fill(self.glass_over_sets[f][d], (gl.albedo, g), (gl.lit, g), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
+                    let one = self.glass_one_sets[f][d];
+                    fill(one, (gl.color, ro), (gl.normal, ro), gl.depth, gl.light, t.hdr[d], t.hdr[1 - d]);
+                    let lit = img(gl.lit, g);
+                    self.device.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(one).dst_binding(8).descriptor_type(T::STORAGE_IMAGE).image_info(&lit)], &[]);
                     let set = self.overlay_glass_sets[f][d];
-                    fill(set, (gl.albedo, g), (gl.lit, g), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
+                    fill(set, (gl.color, ro), (gl.lit, g), t.depth, t.light, t.hdr[d], t.hdr[1 - d]);
                     // 叠加层只拿光照图的 a 认远景是第几级（深度图的 a 读出来是 1，当近景算），那一格换成半透明物体的深度
                     let z = img(gl.depth, dro);
                     self.device.update_descriptor_sets(&[vk::WriteDescriptorSet::default().dst_set(set).dst_binding(7).descriptor_type(T::SAMPLED_IMAGE).image_info(&z)], &[]);
@@ -956,12 +970,12 @@ impl PostSystem {
         }
     }
 
-    /// 全分辨率跑一组入口（系统模块用），后面带屏障。
-    fn run_full(&self, cmd: vk::CommandBuffer, entries: &[Entry], set: vk::DescriptorSet, parity: usize, params: u32) {
+    /// 全分辨率跑 `entries` 里叫 `name` 的入口（系统模块用），后面带屏障。
+    fn run_full(&self, cmd: vk::CommandBuffer, entries: &[Entry], name: &str, set: vk::DescriptorSet, parity: usize, params: u32) {
         let dev = &self.device;
         unsafe {
             dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, self.layout, 0, &[set, self.sets1[parity]], &[params]);
-            for en in entries.iter().filter(|e| e.name == "main") {
+            for en in entries.iter().filter(|e| e.name == name) {
                 dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, en.pipeline);
                 dev.cmd_dispatch(cmd, self.extent.width.div_ceil(en.wg[0].max(1)), self.extent.height.div_ceil(en.wg[1].max(1)), 1);
                 let b = [vk::MemoryBarrier2::default()
@@ -1101,8 +1115,10 @@ impl PostSystem {
         let runs = |m: &Module| m.enabled && !m.entries.is_empty();
         let light_at = if glass { self.modules.iter().rposition(|m| runs(m) && m.header.kind == "lighting") } else { None };
         let over_at = light_at.and_then(|_| self.modules.iter().rposition(|m| runs(m) && base_of(m)));
-        if light_at.is_some() {
-            self.run_full(cmd, &self.glass_resolve, self.glass_resolve_sets[frame], parity, 0);
+        // 光照模块自己带了半透明入口：还原底色、算光、盖上去在一遍里做完，中间两张图不用写
+        let one = light_at.is_some_and(|i| self.modules[i].entries.iter().any(|e| e.name == GLASS_ENTRY));
+        if light_at.is_some() && !one {
+            self.run_full(cmd, &self.glass_resolve, "main", self.glass_resolve_sets[frame], parity, 0);
         }
         unsafe {
             for i in 0..self.modules.len() {
@@ -1123,6 +1139,7 @@ impl PostSystem {
                         Freq::Every => true,
                         Freq::OnCompile => m.needs_compile_once,
                         Freq::OnParams => lut_changed || m.needs_compile_once,
+                        Freq::Never => false,
                     };
                     if !run {
                         continue;
@@ -1147,12 +1164,15 @@ impl PostSystem {
                         .dst_access_mask(vk::AccessFlags2::SHADER_READ | vk::AccessFlags2::SHADER_WRITE)];
                     dev.cmd_pipeline_barrier2(cmd, &vk::DependencyInfo::default().memory_barriers(&b));
                 }
-                if light_at == Some(i) {
-                    self.run_full(cmd, &self.modules[i].entries, self.glass_light_sets[frame], parity, offsets[i]);
+                if light_at == Some(i) && !one {
+                    self.run_full(cmd, &self.modules[i].entries, "main", self.glass_light_sets[frame], parity, offsets[i]);
                 }
                 let mut next = 1 - dir;
                 if over_at == Some(i) {
-                    self.run_full(cmd, &self.glass_over, self.glass_over_sets[frame][next], parity, 0);
+                    match light_at.filter(|_| one) {
+                        Some(l) => self.run_full(cmd, &self.modules[l].entries, GLASS_ENTRY, self.glass_one_sets[frame][next], parity, offsets[l]),
+                        None => self.run_full(cmd, &self.glass_over, "main", self.glass_over_sets[frame][next], parity, 0),
+                    }
                     next = 1 - next;
                 }
                 dev.cmd_write_timestamp2(cmd, vk::PipelineStageFlags2::COMPUTE_SHADER, queries, query_base + k * 2 + 1);
@@ -1172,7 +1192,7 @@ impl PostSystem {
         if flags >> 8 & 7 != 0
             && let Some(e) = self.effects.get((flags >> 11 & 7) as usize).filter(|e| !e.is_empty())
         {
-            self.run_full(cmd, e, self.sets0[frame][dir], parity, 0);
+            self.run_full(cmd, e, "main", self.sets0[frame][dir], parity, 0);
             dir = 1 - dir;
             plain = false;
         }
@@ -1384,6 +1404,16 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n\n"));
+    }
+
+    /// 默认的光照模块带着半透明入口：没有它画面照样对，只是悄悄退回三遍、变慢。跟着模块跑的入口里不能有它。
+    #[test]
+    fn 默认光照的半透明一遍做完() {
+        let light = super::BUILTIN.iter().find(|b| b.0 == super::DEFAULT_CHAIN[0]).unwrap();
+        let (h, m, _) = super::build_spirv(light.1).unwrap();
+        assert_eq!(h.kind, "lighting");
+        assert!(m.entry_points.iter().any(|e| e.name == super::GLASS_ENTRY), "{} 没有 {} 入口", light.0, super::GLASS_ENTRY);
+        assert!(matches!(super::plan(super::GLASS_ENTRY).1, super::Freq::Never));
     }
 }
 

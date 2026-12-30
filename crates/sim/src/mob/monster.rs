@@ -7,7 +7,7 @@
 
 use super::attributes::{AttributeModifier, ModifierOperation};
 use super::types::{self, Attribute, SpawnCtx};
-use super::{Env, Kind, Land, Mob, Mobs, flag, is_player, monster};
+use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
 use crate::item::{Slot, Stack};
@@ -28,6 +28,16 @@ const INHABIT_EVERY: u64 = 20;
 /// `Monster.checkMonsterSpawnRules`：够暗才行。和平难度、规则 `spawn_monsters` 引擎先看过了，脚下能不能站由放置类型管。
 pub fn check_monster_spawn_rules(c: &SpawnCtx) -> bool {
     is_dark_enough_to_spawn(c)
+}
+
+/// `Mob.checkMobSpawnRules`：脚下的方块站得住。
+pub fn check_mob_spawn_rules(c: &SpawnCtx) -> bool {
+    super::natural::valid_floor(c.kind, c.below)
+}
+
+/// `Monster.checkSurfaceMonstersSpawnRules`：还要看得见天。
+pub fn check_surface_monsters_spawn_rules(c: &SpawnCtx) -> bool {
+    check_monster_spawn_rules(c) && c.can_see_sky(c.pos)
 }
 
 /// `Monster.isDarkEnoughToSpawn`，数值是主世界的（`monster_spawn_block_light_limit` 0，`monster_spawn_light_level` 0 到 7 均匀）。
@@ -98,6 +108,12 @@ pub struct SpawnFinish<'a> {
     pub group: &'a mut GroupData,
 }
 
+impl<'a> SpawnFinish<'a> {
+    pub(super) fn new(mobs: &'a mut Mobs, mob: &'a mut Mob, difficulty: DifficultyInstance, reason: Why, group: &'a mut GroupData) -> Self {
+        Self { mobs, mob, difficulty, reason, group }
+    }
+}
+
 impl SpawnFinish<'_> {
     pub fn mob(&self) -> &Mob {
         self.mob
@@ -105,6 +121,11 @@ impl SpawnFinish<'_> {
 
     pub fn mob_mut(&mut self) -> &mut Mob {
         self.mob
+    }
+
+    /// 一群里的另一只（`SpawnGroupData` 里记着编号的）。
+    pub fn other_mut(&mut self, id: u32) -> Option<&mut Mob> {
+        self.mobs.get_mut(id)
     }
 
     /// `random.nextFloat()`
@@ -235,11 +256,11 @@ impl Mobs {
 
     // ---------------- 走远消失 ----------------
 
-    /// `Mob.checkDespawn`：怪物离最近的玩家超过 128 格当刻消失；超过 32 格、600 刻没动静以后每刻八百分之一。返回 true = 没了。
+    /// `Mob.checkDespawn`：怪物、蝙蝠离最近的玩家超过 128 格当刻消失；超过 32 格、600 刻没动静以后每刻八百分之一。返回 true = 没了。
     /// 事件处理器要留着的（`KEEP`）不消失。
     pub(super) fn check_despawn(&mut self, i: usize) -> bool {
         let m = &self.list[i];
-        if !m.alive() || m.has(flag::KEEP) || !monster(m.kind) {
+        if !m.alive() || super::persists(m) || !super::goes_away(m.kind) {
             return false;
         }
         let d2 = self.reach2(m.pos);
@@ -254,8 +275,8 @@ impl Mobs {
 
     /// 身子在水里，或者淋着雨（`Entity.isInWaterOrRain`）。
     pub(super) fn wet_or_rained(&self, w: &Land<impl View>, m: &Mob) -> bool {
-        // 站着不动的隔几刻才看一次水（`walk`），这里自己量
-        if m.wet || super::depth(w, m) > 0.0 {
+        // 站着不动的隔几刻才看一次水（`walk`），这里自己量；`Mob::wet` 连岩浆也算，不能用
+        if world::blocks::reg().state(w.0.block(m.cell())).water() && super::depth(w, m) > 0.0 {
             return true;
         }
         if !self.hs.world.rain {
@@ -295,8 +316,8 @@ impl Mobs {
     pub(super) fn monster_step(&mut self, w: &Land<impl View>, m: &mut Mob) {
         let eye = m.eye();
         let br = self.magic_light(w.0, eye);
-        // updateNoActionTime
-        if br > 0.5 {
+        // Monster.updateNoActionTime；史莱姆、蝙蝠不是 `Monster`
+        if br > 0.5 && types::get(m.kind).is_none_or(|t| !t.builder.class.no_pathfinder) {
             m.ext_mut().no_action += 2;
         }
         if burns_in_daylight(m.kind) && self.sun_burns(w, m, br, eye) {
@@ -461,6 +482,11 @@ impl Mob {
         types::get(self.kind).is_some_and(|t| t.builder.fire_immune)
     }
 
+    /// `isInvulnerableToBase` 里不怕火的那一条。
+    pub fn is_invulnerable_to(&self, cause: Cause) -> bool {
+        cause.rule_fire() && self.fire_immune()
+    }
+
     /// `isOnFire`
     pub fn on_fire(&self) -> bool {
         self.fire > 0 && !self.fire_immune()
@@ -476,7 +502,7 @@ impl Mob {
         let Some(t) = types::get(self.kind) else { return self.height() * 0.85 };
         let grown = t.builder.eye_height.map(|h| h as f64);
         let own = if self.baby() { t.builder.class.baby_eye_height.map(|h| h as f64).or(grown.map(|h| h * self.scale())) } else { grown };
-        own.unwrap_or_else(|| self.height() * 0.85)
+        own.map_or_else(|| self.height() * 0.85, |h| h * self.grown())
     }
 
     /// `getEyePosition`

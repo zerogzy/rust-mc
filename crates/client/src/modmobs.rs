@@ -236,6 +236,7 @@ impl ModMobs {
         let red = if state.has_red_overlay { 0.3 } else { -white };
         let base = setup_matrix(m, &state, rel, place) * e.renderer.setup_rotations(&state) * flip_matrix();
         let whole = rows(&base);
+        let light = [light[0], e.renderer.block_light_level(&state, light[1] * 15.0) / 15.0];
         let Entry { entity, renderer, models, .. } = e;
         let mut count = 0;
         // 画一遍：摆姿势、写骨头、实例进这个层的桶。身体和外加的层（羊毛、项圈）都走这里
@@ -271,7 +272,8 @@ impl ModMobs {
             layers[li].bucket[!near as usize].push(inst);
             count += 1;
         };
-        put(renderer.model(&state), tex, [1.0; 3], false);
+        let tint = renderer.model_tint(&state);
+        put(renderer.model(&state), tex, tint, false);
         renderer.submit_layers(&state, &mut |model, tex, color| put(model, tex, color, false));
         if let Some(eyes) = renderer.eyes_layer(&state) {
             put(renderer.model(&state), eyes, [1.0; 3], true);

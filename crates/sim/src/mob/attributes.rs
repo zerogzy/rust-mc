@@ -181,6 +181,11 @@ impl Mob {
         if self.modified(a) { self.attribute_value(a) } else { was }
     }
 
+    /// 换基础值（`AttributeInstance.setBaseValue`）；血比新的上限多时不在这里压。
+    pub fn set_base_value(&mut self, a: Attribute, v: f64) {
+        self.ext_mut().attrs.set_base(a, Some(v));
+    }
+
     /// 能摔多高不受伤。
     pub(super) fn safe_fall(&self) -> f32 {
         self.attribute_or(attribute::SAFE_FALL_DISTANCE, self.kind.spec().safe_fall as f64) as f32

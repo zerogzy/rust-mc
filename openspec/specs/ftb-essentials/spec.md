@@ -136,7 +136,7 @@ FTB Essentials 2101.1.10 的指令，作为模组 `ftbessentials` 提供：家�
 
 ### Requirement: 随身界面和帽子
 
-`/open anvil`、`/open crafting`、`/open stonecutter` SHALL 打开对应的界面，离开原地也不关。`/enderchest` SHALL 打开末影箱，`/trashcan` SHALL 打开四行的垃圾桶，关上时里面的东西没了。`/hat` SHALL 把主手的东西和头上的对换。
+`/open anvil`、`/open crafting`、`/open stonecutter` SHALL 打开对应的界面，离开原地也不关。`/enderchest` SHALL 打开末影箱，`/trashcan` SHALL 打开四行的垃圾桶，关上时里面的东西没了。界面的标题 SHALL 是指令给的那个（垃圾桶写"垃圾桶"，不写"箱子"），单人和联机一样。`/hat` SHALL 把主手的东西和头上的对换。
 
 #### Scenario: 随身工作台
 - **WHEN** 允许作弊的世界里发 `/open crafting`，走开 20 格
@@ -145,6 +145,10 @@ FTB Essentials 2101.1.10 的指令，作为模组 `ftbessentials` 提供：家�
 #### Scenario: 垃圾桶
 - **WHEN** 发 `/trashcan`，放进一个石头，关上，再打开
 - **THEN** 垃圾桶是空的，物品栏里也没有那个石头
+
+#### Scenario: 垃圾桶的标题
+- **WHEN** 发 `/trashcan`
+- **THEN** 客户端收到的标题是 `sidebar_button.ftbessentials.trash_can`，界面上写"垃圾桶"
 
 #### Scenario: 戴帽子
 - **WHEN** 主手拿着石头、头上是泥土，发 `/hat`

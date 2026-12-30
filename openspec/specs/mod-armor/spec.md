@@ -8,7 +8,7 @@
 
 ### Requirement: 物品能登记成护甲
 
-模组 SHALL 能在物品属性里写穿哪个盔甲格、护甲值、韧性、击退抗性和穿上的声音。这种物品 SHALL 只能放进那一格，右键 SHALL 和身上那件交换，盔甲格里的数值 SHALL 加起来减伤。
+模组 SHALL 能在物品属性里写穿哪个盔甲格、护甲值、韧性、击退抗性和穿上的声音。这种物品 SHALL 只能放进那一格，右键 SHALL 和身上那件交换，盔甲格里的数值 SHALL 加起来减伤。它默认的 `minecraft:equippable` 组件 SHALL 写着同一格，命令照它放。
 
 #### Scenario: 右键换上
 
@@ -19,6 +19,11 @@
 
 - **WHEN** 把胸甲往头盔格放
 - **THEN** 放不进去
+
+#### Scenario: 用命令穿上
+
+- **WHEN** 对自己执行 `item replace entity @s armor.chest with <模组的胸甲>`，再对 `armor.legs` 执行一次
+- **THEN** 胸甲格里是那件胸甲；护腿格放不进去
 
 ### Requirement: 换护甲的事件
 

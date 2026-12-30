@@ -1046,6 +1046,27 @@ impl<'a> Edits<'a> {
                     }
                     return id;
                 }
+                // 照抄 26.3 BellBlock.updateShape
+                "BellBlock" => {
+                    let (f, attachment) = (facing_of(id), r.get(id, "attachment"));
+                    let double = attachment == Some("double_wall");
+                    let held_by = match attachment {
+                        Some("floor") => DOWN,
+                        Some("ceiling") => UP,
+                        _ => f,
+                    };
+                    if d == held_by && !double && !self.survives(id, p) {
+                        return AIR;
+                    }
+                    // 看的是邻居背对钟的那一面，原版就是这样
+                    if double && axis(d) == axis(f) && !self.sturdy(p + vec(d), d, Support::Full) {
+                        return face(with(id, "attachment", "single_wall"), opposite(d));
+                    }
+                    if attachment == Some("single_wall") && d == opposite(f) && self.sturdy(p + vec(d), f, Support::Full) {
+                        return with(id, "attachment", "double_wall");
+                    }
+                    return id;
+                }
                 "DoorBlock" | "DoublePlantBlock" => {
                     let lower = r.is(id, "half", "lower");
                     if !h && lower == (d == UP) {

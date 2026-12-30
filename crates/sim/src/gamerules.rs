@@ -312,12 +312,14 @@ pub struct ForMobs {
     pub drops: bool,
     /// `pvp`
     pub pvp: bool,
+    /// `universal_anger`
+    pub universal_anger: bool,
     pub difficulty: Difficulty,
 }
 
 impl Default for ForMobs {
     fn default() -> Self {
-        Self { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, difficulty: Difficulty::Normal }
+        Self { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, universal_anger: false, difficulty: Difficulty::Normal }
     }
 }
 
@@ -365,6 +367,7 @@ impl Level {
             griefing: r.on(Rule::MOB_GRIEFING),
             drops: r.on(Rule::MOB_DROPS),
             pvp: r.on(Rule::PVP),
+            universal_anger: r.on(Rule::UNIVERSAL_ANGER),
             difficulty: self.difficulty,
         };
         mobs.set_sky_darken(self.sky_darken());

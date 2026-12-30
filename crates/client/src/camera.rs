@@ -415,7 +415,8 @@ impl Controller {
         let ready = if self.local.remote {
             self.news();
             self.place();
-            self.replica.position.placed && w.open(self.game.player.pos)
+            let pos = self.game.player.pos;
+            self.replica.position.placed && w.open(pos) && !self.local.beside.as_ref().is_some_and(|b| b.landing(pos))
         } else {
             self.game.ready(w)
         };
@@ -683,12 +684,25 @@ impl Controller {
         // 副手的由模组画的，引擎不画它
         self.hands.tick_off(self.game.inv.offhand.filter(|s| !crate::modmodels::owns_hand(Some(*s), true)));
         fx.world.tick(&*w, &self.game.player, self.game.lv.time);
+        self.mob_particles(fx);
         // 联机时影子不捡东西，照收到的包放
         let taken = std::mem::take(&mut self.replica.entities.taken);
         fx.picked(if self.local.remote { taken } else { t.picked });
         self.tick_nausea();
         self.mod_tick::<modapi::client::event::ClientTickPost>(&*w);
         self.take_out();
+    }
+
+    /// 生物每刻自己放的粒子（`aiStep` 里只在客户端做的那一段）。
+    fn mob_particles(&self, fx: &mut crate::fx::Fx) {
+        let p = &self.game.player;
+        let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
+        for m in self.replica.entities.mobs().iter().filter(|m| m.alive()) {
+            let Some(f) = sim::mob::types::get(m.kind).and_then(|t| t.builder.class.client_tick) else { continue };
+            let mut put = Vec::new();
+            f(m, &mut || fx.sounds.rand() as f64, &mut |c| put.push(c));
+            put.iter().for_each(|c| fx.world.put_particles(c, eye));
+        }
     }
 
     /// 模组的每刻事件。
@@ -883,13 +897,14 @@ impl Controller {
         self.game.inv.selected_stack()
     }
 
-    /// 第三人称画自己；第一人称画手（旁观模式都不画手）。light = 眼睛那一格的 (天空, 方块) / 15。
+    /// 第三人称画自己；第一人称画手（旁观模式都不画手）。`light` 查一格的 (天空, 方块)，查的是玩家眼睛那一格，不是镜头那一格。
     /// 返回两只手拿枪的位置（画了整个人的时候）。
-    pub fn entity_vertices(&self, cam_pos: DVec3, out: &mut crate::blockitem::Verts, light: [f32; 2], gui: Option<&mut crate::gui::Gui>, maps: &mut crate::things::Maps) -> Option<[Mat4; 2]> {
+    pub fn entity_vertices(&self, cam_pos: DVec3, out: &mut crate::blockitem::Verts, light: impl Fn(i32, i32, i32) -> (u8, u8), gui: Option<&mut crate::gui::Gui>, maps: &mut crate::things::Maps) -> Option<[Mat4; 2]> {
         use crate::player_model::{Show, build};
         let attack = self.attack();
         let held = self.held();
         let (p, pt) = (&self.game.player, self.pt);
+        let light = crate::people::light_of(p, pt, light);
         let body = self.mod_view().map_or(CameraBody::Hands, |v| v.body);
         let me = crate::modclient::ClientPlayer::new(&self.game.player, &self.game.inv);
         let mods = |layers| crate::modworld::ModRender { content: modapi::client::render::RenderContent::of(&self.game.lv.hooks), player: &me, layers };

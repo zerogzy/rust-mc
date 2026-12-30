@@ -4,6 +4,15 @@
 #[path = "../../../../tools/ci/test_layout.rs"]
 mod test_layout;
 
+mod enderman;
+mod magma_cube;
 mod player_bow;
+mod polar_bear;
+mod slime_bat;
+mod variants;
 mod vanilla_extra;
 mod vanilla_extra_jar;
+mod water_mobs;
+mod workstations;
+mod workstations_jar;
+mod zombie_villager;

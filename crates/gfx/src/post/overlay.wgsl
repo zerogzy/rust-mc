@@ -95,14 +95,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if depth < 0.9 {
             let far_fog = clamp((d - near) / (far - near), 0.0, 1.0);
             // 半透明物体不在 g_depth 里，按它自己的远近算雾，背景按背景的（原版每个面各算各的）。几层叠着的都按最近那层算。
-            // 这时 g_albedo 绑的是它的底色（a = 覆盖率），g_normal 是算完光的它，g_light 是它的深度。
+            // 这时 g_albedo 绑的是它叠加后的颜色（a = 覆盖率，截成半精度，和盖上去时一样），g_normal 是算完光的它，g_light 是它的深度。
             var a = 0.0;
             var near_fog = far_fog;
             var own = c;
             if P._unused.z > 0.5 {
                 let z = textureLoad(g_light, p, 0).r;
                 if z > 0.0 {
-                    a = textureLoad(g_albedo, p, 0).a;
+                    a = bitcast<f32>(bitcast<u32>(textureLoad(g_albedo, p, 0).a) & 0xffffe000u);
                     near_fog = min(far_fog, clamp((length(rel_pos(pixel_uv(id.xy), z)) - near) / (far - near), 0.0, 1.0));
                 }
                 // 盖上去以后颜色没再变过，画面里属于它的那一份就是它自己的颜色；不然拿画面的颜色代替

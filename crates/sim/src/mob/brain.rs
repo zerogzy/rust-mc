@@ -54,7 +54,12 @@ impl Mobs {
 
     /// 叫一声，照它现在的样子挑哪种。
     pub(super) fn say(&mut self, m: &Mob) {
-        let v = &m.kind.spec().voice;
+        if let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.ambient_sound) {
+            let name = f(m, &mut |n| self.n(n.max(1) as u32) as i32);
+            let (volume, pitch) = (m.voice().volume, self.voice_pitch(m));
+            return self.out.cry(m.pos, name, volume, pitch);
+        }
+        let v = &m.voice();
         let tame = m.has(flag::TAME);
         // 空着的那几种和平常一样
         let name = if m.target != 0 && !v.angry.is_empty() {
@@ -68,7 +73,7 @@ impl Mobs {
         } else {
             v.idle
         };
-        let pitch = self.pitch(m.baby());
+        let pitch = self.voice_pitch(m);
         self.out.cry(m.pos, name, v.volume, pitch);
     }
 
@@ -286,10 +291,13 @@ impl Mobs {
         if m.goal.is_some_and(|g| g.distance_squared(p) < 1.0) {
             return;
         }
+        if super::ai::swim::water_bound(m.kind) {
+            return self.swim_to(w, m, p);
+        }
         let (a, b) = (m.cell(), (p + DVec3::Y * 0.1).floor().as_ivec3());
         // 躲着太阳走的（`GroundPathNavigation.trimPath`）：自己在荫里时，路走到见天的地方为止
         let shade = m.ext.as_ref().is_some_and(|e| e.avoid_sun) && !super::monster::can_see_sky(w.0, (m.pos + DVec3::Y * 0.5).floor().as_ivec3());
-        if m.wet || !shade && path::line(w, m.kind, a, b, true).is_some_and(|y| (y - b.y).abs() <= 2) {
+        if m.wet || !shade && path::line(w, m.kind, a, b, !super::types::get(m.kind).is_some_and(|t| t.builder.class.sensitive_to_water)).is_some_and(|y| (y - b.y).abs() <= 2) {
             m.path.clear();
             m.goal = Some(p);
         } else if must && self.finder.budget > 60 && ((self.tick + m.id as u64) % 10 == 0 || m.goal.is_none()) {

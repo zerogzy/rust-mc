@@ -17,8 +17,9 @@
 use super::ai::{EntityRef, GoalBehaviour, GoalCtx, WalkTarget};
 use super::ext::EntityFields;
 use super::Mob;
+use super::convert::Interaction;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
-pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules, DropChances};
+pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_mob_spawn_rules, check_monster_spawn_rules, check_surface_monsters_spawn_rules, DropChances};
 use crate::vitals::{Cause, Effect};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
@@ -79,15 +80,19 @@ pub struct EntityTypeBuilder {
     /// 眼高；不写是 None（原版是高度的 0.85）。
     pub eye_height: Option<f32>,
     pub client_tracking_range: i32,
+    /// `spawnDimensionsScale`：生成时照几倍大看放不放得下。
+    pub spawn_dimensions_scale: f64,
     pub update_interval: i32,
     pub can_spawn_far_from_player: bool,
     pub fire_immune: bool,
+    /// 伤不到它的方块，方块标签（`EntityType.immuneTo`）。
+    pub immune_to: Option<&'static str>,
 }
 
 impl EntityTypeBuilder {
     /// `EntityType.Builder.of(factory, category)`。追踪范围 5、更新间隔 3 照原版 `Builder` 的默认值。
     pub fn of(class: EntityClass, category: MobCategory) -> Self {
-        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false }
+        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, spawn_dimensions_scale: 1.0, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false, immune_to: None }
     }
     pub fn sized(mut self, width: f32, height: f32) -> Self {
         self.size = [width, height];
@@ -101,6 +106,10 @@ impl EntityTypeBuilder {
         self.client_tracking_range = r;
         self
     }
+    pub fn spawn_dimensions_scale(mut self, n: f64) -> Self {
+        self.spawn_dimensions_scale = n;
+        self
+    }
     pub fn update_interval(mut self, n: i32) -> Self {
         self.update_interval = n;
         self
@@ -111,6 +120,10 @@ impl EntityTypeBuilder {
     }
     pub fn fire_immune(mut self) -> Self {
         self.fire_immune = true;
+        self
+    }
+    pub fn immune_to(mut self, tag: &'static str) -> Self {
+        self.immune_to = Some(tag);
         self
     }
 }
@@ -140,6 +153,11 @@ impl MobView<'_> {
     }
     pub fn is_on_fire(&self) -> bool {
         self.mob.on_fire()
+    }
+    /// 最近一次受伤的原因在伤害类型标签 `minecraft:panic_environmental_causes` 里。
+    pub fn burnt_by_surroundings(&self) -> bool {
+        let last = self.mob.ext.as_ref().and_then(|e| e.last_damage).map(|d| d.0);
+        matches!(last, Some(Cause::Cactus | Cause::Freeze | Cause::HotFloor | Cause::InFire | Cause::Lava | Cause::Lightning | Cause::OnFire))
     }
     pub fn health(&self) -> f32 {
         self.mob.health
@@ -238,6 +256,9 @@ pub struct Sounds {
     pub death: &'static str,
 }
 
+/// 客户端每刻放粒子：这只、`random.nextDouble()`、放一颗（`Level.addParticle`）。
+pub type ClientTick = fn(&Mob, &mut dyn FnMut() -> f64, &mut dyn FnMut(crate::particle::ParticleCmd));
+
 /// 实体类（Java 里继承 `Animal` 的那个类）登记的东西。
 #[derive(Clone, Debug)]
 pub struct EntityClass {
@@ -284,7 +305,62 @@ pub struct EntityClass {
     pub on_climbable: bool,
     /// `getStepSound`：脚步声的全名，空的是没有。
     pub step_sound: &'static str,
+    /// 重写的 `mobInteract`：玩家右键它；返回 `Pass` 的照旧往下走。
+    pub mob_interact: Option<fn(&mut Interaction) -> super::Used>,
+    /// `getWaterSlowDown`：水里水平方向每刻留多少。
+    pub water_slow_down: f64,
+    /// 没有 `FloatGoal` 的：在水里不往上浮，照 `travelInWater` 沉下去。
+    pub sinks: bool,
+    /// 个头随自己的字段变（`getDefaultDimensions` 里的 `scale`，史莱姆）：宽、高、眼高都乘它。
+    pub dimensions_scale: Option<fn(&Mob) -> f64>,
+    /// `AbstractCubeMob`：上面那个数就是它的个头，掉落表里问得到。
+    pub cube_mob: bool,
+    /// 重写的 `customServerAiStep`：Goal 都跑完、还没走的时候调。
+    pub custom_server_ai_step: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `remove`：死透了、正要没的那一刻调。
+    pub on_removed: Option<fn(&mut GoalCtx)>,
+    /// 重写的 `readAdditionalSaveData` 里读完字段以后做的事。
+    pub loaded: Option<fn(&mut Mob)>,
+    /// 重写的 `getHurtSound`、`getDeathSound`：看自己的样子挑。
+    pub sounds_by: Option<fn(&Mob) -> Sounds>,
+    /// 重写的 `getAmbientSound`：第二个参数是 `random.nextInt(n)`，空的是这回不叫。
+    pub ambient_sound: Option<fn(&Mob, &mut dyn FnMut(i32) -> i32) -> &'static str>,
+    /// 重写的 `getSoundVolume`。
+    pub sound_volume: Option<fn(&Mob) -> f32>,
+    /// 重写的 `getVoicePitch` 在原来的上面乘多少。
+    pub voice_pitch: f32,
+    /// 重写的 `isPushable`、`doPush`：谁也推不动它，它也不推别人。
+    pub not_pushable: bool,
+    /// 重写的 `checkFallDamage`：不记摔了多高。
+    pub no_fall_damage: bool,
+    /// 不是 `PathfinderMob`（直接继承 `Mob` 的）：生成时不挑亮暗。
+    pub no_pathfinder: bool,
+    /// 重写的 `hurtServer` 在 `super` 之前的那一段：返回 false 是这一下不算（末影人躲箭）。
+    pub incoming_hurt: Option<fn(&mut GoalCtx, Cause) -> bool>,
+    /// 重写的 `hurtServer` 里 `super` 之后的那一段：这一下没伤到（还在无敌时间里）也调。
+    pub after_hurt: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
+    /// 重写的 `setTarget` 在 `super` 之后的那一段。
+    pub on_set_target: Option<fn(&mut GoalCtx, Option<EntityRef>)>,
+    /// `isSensitiveToWater`：泡水、淋雨每刻受 1 点（溺水）。
+    pub sensitive_to_water: bool,
+    /// 重写的 `requiresCustomPersistence`：是真的时候离人多远也不消失。
+    pub custom_persistence: Option<fn(&Mob) -> bool>,
+    /// `aiStep` 里只在客户端做的那一段：每刻放的粒子。
+    pub client_tick: Option<ClientTick>,
+    /// `createNavigation` 给 `WaterBoundPathNavigation`：只在水里找路。
+    pub water_bound: bool,
+    /// 自己的 `MoveControl.tick`：参数是下一个路点和速度倍数，没有要去的地方是 None。
+    pub move_control: Option<MoveControlFn>,
+    /// 重写的 `travel`：自己挪；返回 false 的这一刻照引擎的走。
+    pub travel: Option<fn(&mut GoalCtx) -> bool>,
+    /// `getMaxSpawnClusterSize`
+    pub max_spawn_cluster: i32,
+    /// `canBeLeashed`
+    pub can_be_leashed: bool,
 }
+
+/// 见 [`EntityClass::move_control`]。
+pub type MoveControlFn = fn(&mut GoalCtx, Option<(glam::DVec3, f64)>);
 
 /// `shouldDropLoot` 的返回值：写死的，或者每次问（比如模组的配置，mod-config-commands design.md D4）。
 #[derive(Clone)]
@@ -339,7 +415,63 @@ impl EntityClass {
             can_be_affected: None,
             on_climbable: false,
             step_sound: "",
+            mob_interact: None,
+            sinks: false,
+            dimensions_scale: None,
+            cube_mob: false,
+            custom_server_ai_step: None,
+            on_removed: None,
+            loaded: None,
+            sounds_by: None,
+            ambient_sound: None,
+            sound_volume: None,
+            voice_pitch: 1.0,
+            not_pushable: false,
+            no_fall_damage: false,
+            no_pathfinder: false,
+            incoming_hurt: None,
+            after_hurt: None,
+            on_set_target: None,
+            sensitive_to_water: false,
+            custom_persistence: None,
+            client_tick: None,
+            water_bound: false,
+            move_control: None,
+            travel: None,
+            max_spawn_cluster: 4,
+            can_be_leashed: true,
+            water_slow_down: 0.8,
         }
+    }
+    /// 重写 `getWaterSlowDown`。
+    pub fn water_slow_down(mut self, k: f64) -> Self {
+        self.water_slow_down = k;
+        self
+    }
+    /// 只在水里找路。
+    pub fn water_bound(mut self) -> Self {
+        self.water_bound = true;
+        self
+    }
+    /// 自己的移动控制。
+    pub fn move_control(mut self, f: MoveControlFn) -> Self {
+        self.move_control = Some(f);
+        self
+    }
+    /// 重写 `travel`。
+    pub fn travel(mut self, f: fn(&mut GoalCtx) -> bool) -> Self {
+        self.travel = Some(f);
+        self
+    }
+    /// 重写 `getMaxSpawnClusterSize`。
+    pub fn max_spawn_cluster(mut self, n: i32) -> Self {
+        self.max_spawn_cluster = n;
+        self
+    }
+    /// 重写 `canBeLeashed`：拴不住。
+    pub fn not_leashable(mut self) -> Self {
+        self.can_be_leashed = false;
+        self
     }
     /// 重写 `finalizeSpawn`。登记了的类型小的由它自己定，引擎不再随机挑几只小的。
     pub fn finalize_spawn(mut self, f: fn(&mut SpawnFinish)) -> Self {
@@ -379,6 +511,106 @@ impl EntityClass {
     /// 撞着墙就往上爬。
     pub fn climbs_walls(mut self) -> Self {
         self.on_climbable = true;
+        self
+    }
+    /// 原版没给它登记 `FloatGoal`：在水里沉下去。引擎默认都往上浮。
+    pub fn sinks(mut self) -> Self {
+        self.sinks = true;
+        self
+    }
+    /// 个头随自己的字段变：宽、高、眼高都乘 `f`。
+    pub fn dimensions_scale(mut self, f: fn(&Mob) -> f64) -> Self {
+        self.dimensions_scale = Some(f);
+        self
+    }
+    /// 是 `AbstractCubeMob`：`dimensions_scale` 就是个头。
+    pub fn cube_mob(mut self) -> Self {
+        self.cube_mob = true;
+        self
+    }
+    /// 重写 `customServerAiStep`。
+    pub fn custom_server_ai_step(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.custom_server_ai_step = Some(f);
+        self
+    }
+    /// 重写 `remove`，只在死透了的时候调。
+    pub fn on_removed(mut self, f: fn(&mut GoalCtx)) -> Self {
+        self.on_removed = Some(f);
+        self
+    }
+    /// 读完存档里的字段以后做的事（`readAdditionalSaveData` 里的 `setSize`）；血随后照存档里的来。
+    pub fn loaded(mut self, f: fn(&mut Mob)) -> Self {
+        self.loaded = Some(f);
+        self
+    }
+    /// 重写 `getHurtSound`、`getDeathSound`。
+    pub fn sounds_by(mut self, f: fn(&Mob) -> Sounds) -> Self {
+        self.sounds_by = Some(f);
+        self
+    }
+    /// 重写 `getAmbientSound`。
+    pub fn ambient_sound(mut self, f: fn(&Mob, &mut dyn FnMut(i32) -> i32) -> &'static str) -> Self {
+        self.ambient_sound = Some(f);
+        self
+    }
+    /// 重写 `getSoundVolume`。
+    pub fn sound_volume(mut self, f: fn(&Mob) -> f32) -> Self {
+        self.sound_volume = Some(f);
+        self
+    }
+    /// 重写 `getVoicePitch`：原来的乘 `k`。
+    pub fn voice_pitch(mut self, k: f32) -> Self {
+        self.voice_pitch = k;
+        self
+    }
+    /// 重写 `isPushable`、`doPush`。
+    pub fn not_pushable(mut self) -> Self {
+        self.not_pushable = true;
+        self
+    }
+    /// 不是 `PathfinderMob`。
+    pub fn not_pathfinder(mut self) -> Self {
+        self.no_pathfinder = true;
+        self
+    }
+    /// 重写 `hurtServer` 里 `super` 之前的那一段。
+    pub fn incoming_hurt(mut self, f: fn(&mut GoalCtx, Cause) -> bool) -> Self {
+        self.incoming_hurt = Some(f);
+        self
+    }
+    /// 重写 `hurtServer` 里 `super` 之后的那一段。
+    pub fn after_hurt(mut self, f: fn(&mut GoalCtx, Cause, Option<EntityRef>)) -> Self {
+        self.after_hurt = Some(f);
+        self
+    }
+    /// 重写 `setTarget`。
+    pub fn on_set_target(mut self, f: fn(&mut GoalCtx, Option<EntityRef>)) -> Self {
+        self.on_set_target = Some(f);
+        self
+    }
+    /// 重写 `isSensitiveToWater`。
+    pub fn sensitive_to_water(mut self) -> Self {
+        self.sensitive_to_water = true;
+        self
+    }
+    /// 重写 `requiresCustomPersistence`。
+    pub fn custom_persistence(mut self, f: fn(&Mob) -> bool) -> Self {
+        self.custom_persistence = Some(f);
+        self
+    }
+    /// 客户端每刻放的粒子。
+    pub fn client_tick(mut self, f: ClientTick) -> Self {
+        self.client_tick = Some(f);
+        self
+    }
+    /// 重写 `checkFallDamage`。
+    pub fn no_fall_damage(mut self) -> Self {
+        self.no_fall_damage = true;
+        self
+    }
+    /// 重写 `mobInteract`。
+    pub fn mob_interact(mut self, f: fn(&mut Interaction) -> super::Used) -> Self {
+        self.mob_interact = Some(f);
         self
     }
     /// `getStepSound`
@@ -637,6 +869,10 @@ pub struct SpawnCtx<'a> {
     /// 天黑了多少（`Level.getSkyDarken`）。
     pub sky_darken: u8,
     pub thundering: bool,
+    /// 世界种子（`WorldGenLevel.getSeed`）。
+    pub seed: i64,
+    /// 累计的时刻，月相看它。
+    pub clock: i64,
     pub(crate) view: &'a dyn crate::level::View,
     /// 规则自己的随机数，和引擎的分开：规则掷不掷、掷几次不影响别的生物。
     rng: std::cell::Cell<u64>,
@@ -647,7 +883,7 @@ impl<'a> SpawnCtx<'a> {
     pub fn new(kind: Kind, pos: glam::IVec3, view: &'a dyn crate::level::View) -> Self {
         let [sky_light, block_light] = view.light(pos);
         let below = view.block(pos - glam::IVec3::Y);
-        Self { below, light: sky_light.max(block_light), night: false, kind, pos, sky_light, block_light, sky_darken: 0, thundering: false, view, rng: 1.into() }.seeded(0)
+        Self { below, light: sky_light.max(block_light), night: false, kind, pos, sky_light, block_light, sky_darken: 0, thundering: false, seed: 0, clock: 0, view, rng: 1.into() }.seeded(0)
     }
 
     /// 换上随机数的种子（再和位置混在一起）。
@@ -669,6 +905,32 @@ impl<'a> SpawnCtx<'a> {
         ((x >> 33) % n.max(1) as u64) as i32
     }
 
+    /// `random.nextFloat()`：0..1。
+    pub fn random_float(&self) -> f32 {
+        self.random_int(1 << 24) as f32 / (1 << 24) as f32
+    }
+
+    /// `getMaxLocalRawBrightness(pos)`：现在多亮，天黑、下雨都算。
+    pub fn max_local_raw_brightness(&self) -> i32 {
+        self.sky_light.saturating_sub(self.sky_darken).max(self.block_light) as i32
+    }
+
+    /// 这一格的群系是不是 `name`（群系名或 `#标签`）；没有群系的世界都不是。
+    pub fn biome_is(&self, name: &str) -> bool {
+        self.view.is_biome(self.pos, name) == Some(true)
+    }
+
+    /// `getSeaLevel`；没有群系的世界是 63。
+    pub fn sea_level(&self) -> i32 {
+        self.view.biome_data().map_or(63, |b| b.sea_level())
+    }
+
+    /// `getHeight(WORLD_SURFACE, x, z)`：这一列最高的不是空气的方块上面一格。
+    pub fn world_surface(&self) -> i32 {
+        let [x, z] = [self.pos.x, self.pos.z];
+        self.view.height().ys().rev().find(|&y| self.view.block(glam::IVec3::new(x, y, z)) != world::AIR).map_or(self.view.height().min_y(), |y| y + 1)
+    }
+
     /// 读一格方块（`LevelReader.getBlockState`）。
     pub fn block(&self, p: glam::IVec3) -> BlockId {
         self.view.block(p)
@@ -678,6 +940,11 @@ impl<'a> SpawnCtx<'a> {
     pub fn light_at(&self, p: glam::IVec3) -> u8 {
         let [sky, block] = self.view.light(p);
         sky.max(block)
+    }
+
+    /// `Level.canSeeSky`
+    pub fn can_see_sky(&self, p: glam::IVec3) -> bool {
+        super::monster::can_see_sky(self.view, p)
     }
 
     /// 脚下的方块在不在方块标签 `tag`（不带 `#`）里。

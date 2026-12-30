@@ -17,8 +17,8 @@ const NAMES: [&str; 4] = ["creeper", "skeleton", "spider", "zombie"];
 fn installed(test: &str, body: impl FnOnce()) {
     let m = modlist::ALL.iter().copied().find(|m| m.id == ID).expect("模组列表里应有它");
     with_mods(test, &[m], || {
-        // 火和带电的光圈的贴图：只要登记在册，放在哪一层不要紧
-        let sprites = ["block/fire_0", "block/fire_1", "entity/creeper/creeper_armor"].map(|n| (n.to_string(), (7, [1.0; 2])));
+        // 火、带电的光圈、史莱姆外壳的贴图：只要登记在册，放在哪一层不要紧
+        let sprites = ["block/fire_0", "block/fire_1", "entity/creeper/creeper_armor", "entity/slime/slime"].map(|n| (n.to_string(), (7, [1.0; 2])));
         crate::entities::SPRITES.first(sprites.into_iter().collect());
         body();
     });
@@ -66,6 +66,50 @@ fn jar_every_mob_has_a_look() {
             assert!((hi.y * 16.0 - tall).abs() < 0.2, "{name} 幼体 {baby}：应高 {tall} 像素，是 {}", hi.y * 16.0);
         }
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-variants / 外观和掉落 / 画得出来
+#[test]
+fn jar_every_variant_has_a_look() {
+    installed(here!("jar_every_variant_has_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        // 高（像素）照 26.3 的模型算：尸壳大 1.0625 倍，小的不放大；沼骸的蘑菇比头高 3，剪了就是骷髅；洞穴蜘蛛是蜘蛛的 0.7
+        let variants = [
+            ("husk", false, false, 32.5 * 1.0625, 1),
+            ("husk", true, false, 15.15, 1),
+            ("stray", false, false, 32.5, 2),
+            ("bogged", false, false, 35.0, 2),
+            ("bogged", false, true, 32.5, 2),
+            ("parched", false, false, 32.2, 1),
+            ("cave_spider", false, false, 13.0 * 0.7, 2),
+        ];
+        for (name, baby, sheared, tall, layers) in variants {
+            let mut m = one(name, baby);
+            m.set(flag::SHEARED, sheared);
+            let (f, _) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            assert!(lo.y > -0.15 && lo.y < 0.1, "{name} 幼体 {baby}：脚应踩在地上，在 {}", lo.y);
+            assert!((hi.y * 16.0 - tall).abs() < 0.2, "{name} 幼体 {baby} 剪过 {sheared}：应高 {tall} 像素，是 {}", hi.y * 16.0);
+            assert_eq!(f.mobs.len(), layers, "{name}：流浪者、沼骸外面多一层衣服，蜘蛛多一层发亮的眼睛");
+        }
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-variants / 骷髅变流浪者：发抖的左右一下一下地转
+#[test]
+fn converting_mobs_shake() {
+    installed(here!("converting_mobs_shake"), || {
+        let (mut herd, _) = Herd::load_shared();
+        let mut root = |converting: bool| {
+            let mut m = one("skeleton", false);
+            m.set(flag::CONVERTING, converting);
+            draw(&mut herd, &m).0.mobs[0].root
+        };
+        assert_ne!(root(true), root(false));
     });
 }
 
@@ -268,6 +312,374 @@ fn saved_mobs_come_back_the_same() {
         assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), mobs.list.iter().map(look).collect::<Vec<_>>());
         assert_eq!(look(&back.list[0]).5, Some((true, 20, 5)));
         assert!(back.list[3].baby());
+    });
+}
+
+// vanilla-extra-variants / 骷髅变流浪者 / 冻到一半存档；剪沼骸 / 剪一次（随存档）
+#[test]
+fn saved_variants_come_back_the_same() {
+    installed(here!("saved_variants_come_back_the_same"), || {
+        use server::world::save::{LevelData, PlayerData, WorldData};
+        use vanilla_extra::skeleton::SkeletonData;
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let mut mobs = Mobs::new(1);
+        mobs.set_hooks(hooks.clone());
+        for (n, name) in ["skeleton", "bogged"].into_iter().enumerate() {
+            let id = mobs.spawn(kind(name), DVec3::new(n as f64 * 3.0, 64.0, 0.5), false, false);
+            let d = mobs.get_mut(id).unwrap().data_mut::<SkeletonData>().unwrap();
+            if name == "skeleton" {
+                (d.freezing.affliction_time, d.freezing.conversion_time) = (140, Some(77));
+            } else {
+                d.sheared = true;
+            }
+        }
+        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
+        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
+        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        let mut back = Mobs::new(1);
+        back.set_hooks(hooks);
+        w.restore_mobs(&mut back);
+        let look = |m: &Mob| m.data::<SkeletonData>().map(|d| (d.freezing.affliction_time, d.freezing.conversion_time, d.sheared));
+        assert_eq!(back.list.iter().map(look).collect::<Vec<_>>(), [Some((140, Some(77), false)), Some((0, None, true))]);
+    });
+}
+
+// vanilla-extra-slime-bat / 样子
+#[test]
+fn jar_slimes_and_bats_have_a_look() {
+    installed(here!("jar_slimes_and_bats_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        for size in [1, 2, 4] {
+            let mut m = one("slime", false);
+            vanilla_extra::slime::set_size(&mut m, size);
+            let (f, verts) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            let n = size as f32;
+            // 里层 6 × 6 × 6，离地 1 像素
+            assert!((lo.y * 16.0 - n).abs() < 0.1 && (hi.y * 16.0 - 7.0 * n).abs() < 0.1 && (hi.x * 16.0 - 3.25 * n).abs() < 0.1, "大小 {size}：{lo} 到 {hi}");
+            // 外层一个 8 × 8 × 8 的半透明方块
+            assert_eq!(verts.glass.len(), 36, "大小 {size}");
+            let ends = verts.glass.iter().map(|v| v.pos[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+            assert!(ends.0.abs() < 0.01 && (ends.1 - 0.5 * n).abs() < 0.01, "大小 {size}：外层从 {} 到 {}", ends.0, ends.1);
+        }
+        // 26.3 AbstractCubeMob.tick：落地 targetSquish = -0.5，压扁，矮了宽了；起跳是 1.0，拉长，高了窄了
+        let mut m = one("slime", false);
+        let tall = |m: &Mob, herd: &mut Herd| span(&points(&draw(herd, m).0, &models, 0)).1;
+        let calm = tall(&m, &mut herd);
+        let mut squished = |by: f32| {
+            let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("史莱姆自己的字段");
+            (d.old_squish, d.squish) = (by, by);
+            tall(&m, &mut herd)
+        };
+        let (flat, long) = (squished(-0.5), squished(1.0));
+        assert!(flat.y < calm.y * 0.8 && flat.x > calm.x * 1.2, "{calm} → {flat}");
+        assert!(long.y > calm.y * 1.2 && long.x < calm.x * 0.8, "{calm} → {long}");
+        // 蝙蝠
+        let mut m = one("bat", false);
+        let mut shape = |m: &Mob, clock: f32| {
+            let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
+            herd.clock = clock;
+            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0)), &models, 0)
+        };
+        let mut moves = |m: &mut Mob, resting: bool| {
+            m.data_mut::<vanilla_extra::bat::BatData>().expect("蝙蝠自己的字段").resting = resting;
+            let a = shape(m, 3.0);
+            let b = shape(m, 7.0);
+            // 半秒一圈里最宽的时候（26.3 `BAT_FLYING`：0.076 秒翅膀摊平，0.15 秒翅尖已经折回来）
+            let wide = (0..20).map(|i| span(&shape(m, i as f32 * 0.5))).map(|(lo, hi)| hi.x - lo.x).fold(0.0f32, f32::max);
+            (a.iter().zip(&b).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max), wide)
+        };
+        let (still, hung) = moves(&mut m, true);
+        let (flap, open) = moves(&mut m, false);
+        assert!(still < 1e-4, "挂着的不动：{still}");
+        assert!(flap > 0.1, "飞着的扇翅膀：{flap}");
+        assert!(open > hung * 1.3, "挂着时翅膀合着：{hung}，飞着最宽 {open}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-magma-cube / 样子 / 分开的八片
+#[test]
+fn jar_magma_cubes_have_a_look() {
+    installed(here!("jar_magma_cubes_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut m = one("magma_cube", false);
+        let mut at = |squish: f32| {
+            let d = m.data_mut::<vanilla_extra::slime::SlimeData>().expect("岩浆怪自己的字段");
+            (d.old_squish, d.squish) = (squish, squish);
+            let p = points(&draw(&mut herd, &m).0, &models, 0);
+            let mut ys: Vec<f32> = p.iter().map(|v| v.y * 16.0).collect();
+            ys.sort_by(f32::total_cmp);
+            ys
+        };
+        let calm = at(0.0);
+        assert!(calm[0].abs() < 0.1 && (calm[calm.len() - 1] - 8.0).abs() < 0.1, "{} 到 {}", calm[0], calm[calm.len() - 1]);
+        // MagmaCubeModel.setupAnim：第 i 片往上挪 (4 - i) × 1.7 像素，再整个拉长 5/3 倍（大小 1、程度 1）
+        let long = at(1.0);
+        let (lo, hi) = (-3.0 * 1.7 * 5.0 / 3.0, (8.0 + 4.0 * 1.7) * 5.0 / 3.0);
+        assert!((long[0] - lo).abs() < 0.1 && (long[long.len() - 1] - hi).abs() < 0.1, "{} 到 {}，应是 {lo} 到 {hi}", long[0], long[long.len() - 1]);
+        // 片厚 1 像素，缝 1.7 像素；最上面两片之间没有芯
+        let gap = long.iter().copied().filter(|y| *y < hi - 5.0 / 3.0 - 0.1).fold(f32::MIN, f32::max);
+        assert!((hi - 5.0 / 3.0 - gap - 1.7 * 5.0 / 3.0).abs() < 0.1, "最上面那道缝下沿在 {gap}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-polar-bear / 北极熊的样子 / 站着和趴着
+#[test]
+fn jar_polar_bears_have_a_look() {
+    installed(here!("jar_polar_bears_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut shape = |m: &Mob| points(&draw(&mut herd, m).0, &models, 0);
+        let mut m = one("polar_bear", false);
+        let four = shape(&m);
+        let (lo, hi) = span(&four);
+        assert!(lo.y.abs() < 0.1 && (1.3..1.8).contains(&hi.y), "四脚着地：{lo} 到 {hi}");
+        m.data_mut::<vanilla_extra::polar_bear::PolarBearData>().expect("北极熊自己的字段").stand = [6, 6];
+        let tall = span(&shape(&m)).1.y;
+        assert!(tall > hi.y + 1.0, "站起来：{tall}，四脚着地：{}", hi.y);
+        let mut m = one("polar_bear", false);
+        (m.walk, m.stride, m.stride_o) = (2.0, 1.0, 1.0);
+        let swing = shape(&m).iter().zip(&four).map(|(a, b)| a.distance(*b)).fold(0.0f32, f32::max);
+        assert!(swing > 0.2, "走着时腿在摆：{swing}");
+        let cub = span(&shape(&one("polar_bear", true)));
+        assert!(cub.0.y.abs() < 0.1 && cub.1.y < hi.y * 0.5, "小的：{} 到 {}", cub.0, cub.1);
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-enderman / 末影人 / 样子
+#[test]
+fn jar_endermen_have_a_look() {
+    installed(here!("jar_endermen_have_a_look"), || {
+        // 抱着的方块照方块的样子画，后备的样子里只有这几种有面
+        crate::testkit::install_item_visuals();
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut m = one("enderman", false);
+        let (f, bare) = draw(&mut herd, &m);
+        let (lo, hi) = span(&points(&f, &models, 0));
+        assert!(lo.y.abs() < 0.1 && (2.7..3.0).contains(&hi.y), "站着：{lo} 到 {hi}");
+        let set = |m: &mut Mob, creepy: bool, carried: Option<&str>| {
+            let d = m.data_mut::<vanilla_extra::enderman::EndermanData>().expect("末影人自己的字段");
+            (d.creepy, d.carried) = (creepy, carried.map(|n| world::reg().default_of(n).unwrap()));
+        };
+        set(&mut m, true, None);
+        let open = span(&points(&draw(&mut herd, &m).0, &models, 0)).1;
+        assert!((open.y - hi.y - 5.0 / 16.0).abs() < 0.03, "张嘴头抬 5 像素：{} → {}", hi.y, open.y);
+        set(&mut m, false, Some(crate::testkit::ITEM_MODELS[0]));
+        let (_, held) = draw(&mut herd, &m);
+        assert!(held.solid.len() > bare.solid.len(), "抱着的方块多画几个面");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-zombie-villager / 衣服和职业 / 样子
+#[test]
+fn jar_zombie_villagers_wear_their_job() {
+    installed(here!("jar_zombie_villagers_wear_their_job"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        // 身体、衣服、职业、几级的徽章；小的只有身体和衣服
+        for (baby, profession, tall, layers) in [(false, 0, 34.5, 2), (false, 5, 34.5, 4), (false, 11, 34.5, 3), (true, 5, 16.3, 2)] {
+            let mut m = one("zombie_villager", baby);
+            m.data_mut::<vanilla_extra::zombie::ZombieData>().expect("僵尸的字段").villager.profession = Some(profession);
+            let (f, _) = draw(&mut herd, &m);
+            let (lo, hi) = span(&points(&f, &models, 0));
+            assert!(lo.y > -0.15 && lo.y < 0.1, "幼体 {baby}：脚在 {}", lo.y);
+            assert!((hi.y * 16.0 - tall).abs() < 0.2, "幼体 {baby}：应高 {tall} 像素，是 {}", hi.y * 16.0);
+            assert_eq!(f.mobs.len(), layers, "幼体 {baby} 职业 {profession}");
+        }
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-water-mobs / 样子 / 鱼
+#[test]
+fn jar_fish_have_a_look() {
+    use vanilla_extra::fish::{FishData, PATTERNS, pack_variant};
+    installed(here!("jar_fish_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut look = |name: &str, wet: bool, set: &dyn Fn(&mut FishData)| {
+            let mut m = one(name, false);
+            m.wet = wet;
+            set(m.data_mut::<FishData>().expect("鱼自己的字段"));
+            let (f, _) = draw(&mut herd, &m);
+            let hi = span(&points(&f, &models, 0)).1;
+            (hi.y * 16.0, f)
+        };
+        // 最高的那片鳍离脚多少像素，照 26.3 的模型算；河豚一上一下地漂，第 0 刻在最高，抬 1.28
+        let table = [("cod", 0, 0, 5.0), ("salmon", 0, 0, 4.25), ("salmon", 1, 0, 8.5), ("salmon", 2, 0, 12.75), ("tropical_fish", 0, 0, 6.5), ("tropical_fish", 1, 0, 12.0), ("pufferfish", 0, 0, 5.28), ("pufferfish", 0, 1, 8.99), ("pufferfish", 0, 2, 12.28)];
+        for (name, variant, puff, tall) in table {
+            let (hi, _) = look(name, true, &|d| (d.variant, d.puff) = (variant, puff));
+            assert!((hi - tall).abs() < 0.2, "{name} {variant} {puff}：应高 {tall} 像素，是 {hi}");
+        }
+        // 离了水侧躺着
+        assert!(look("salmon", false, &|_| ()).0 < 6.0);
+        // 热带鱼：底色一层，花纹一层，各染各的
+        for (_, p) in PATTERNS {
+            let (_, f) = look("tropical_fish", true, &|d| d.variant = pack_variant((p, 1, 7)));
+            assert_eq!(f.mobs.len(), 2);
+            for (i, dye) in [1, 7].into_iter().enumerate() {
+                assert_eq!(f.mobs[i].tint[..3], modapi::client::entity::dye_color(dye)[..], "第 {i} 层");
+            }
+        }
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-water-mobs / 样子 / 鱿鱼
+#[test]
+fn jar_squid_have_a_look() {
+    use vanilla_extra::squid::SquidData;
+    installed(here!("jar_squid_have_a_look"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        for name in ["squid", "glow_squid"] {
+            for (baby, tall) in [(false, 12.8), (true, 6.4)] {
+                let mut m = one(name, baby);
+                let (f, _) = draw(&mut herd, &m);
+                let (_, hi) = span(&points(&f, &models, 0));
+                assert!((hi.y * 16.0 - tall).abs() < 0.2, "{name} 幼体 {baby}：应高 {tall} 像素，是 {}", hi.y * 16.0);
+                // 横过来：身子朝前伸
+                m.data_mut::<SquidData>().expect("鱿鱼自己的字段").x_body_rot = [-90.0; 2];
+                let flat = span(&points(&draw(&mut herd, &m).0, &models, 0));
+                assert!(flat.1.z - flat.0.z > flat.1.y - flat.0.y, "横着游：{flat:?}");
+                // 触手张开：更宽
+                let d = m.data_mut::<SquidData>().unwrap();
+                (d.x_body_rot, d.tentacle_angle) = ([0.0; 2], [0.7; 2]);
+                let wide = span(&points(&draw(&mut herd, &m).0, &models, 0)).1.x;
+                assert!(wide > hi.x * 1.5, "{} → {wide}", hi.x);
+            }
+        }
+        // 发光的自己有光，刚挨了打没有
+        let mut m = one("glow_squid", false);
+        let mut lit = |dark: i32| {
+            m.data_mut::<SquidData>().unwrap().dark_ticks = dark;
+            draw(&mut herd, &m).0.mobs[0].light[1]
+        };
+        assert_eq!((lit(0), lit(100)), (1.0, 0.0));
+        assert!((lit(5) - 7.0 / 15.0).abs() < 1e-6, "快亮回来的时候半亮");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+/// 村民的九种工作方块。
+const WORKSTATIONS: [&str; 9] = ["smoker", "blast_furnace", "cartography_table", "fletching_table", "smithing_table", "loom", "grindstone", "lectern", "brewing_stand"];
+
+// vanilla-extra-workstations / 看得见 / 贴图读得到
+#[test]
+fn jar_workstations_have_textures() {
+    use world::visual::Look;
+    installed(here!("jar_workstations_have_textures"), || {
+        let path = crate::paths::jar().expect("要本机的原版 jar");
+        let jar = assets::Jar::open(&path).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"));
+        let log = world::log::Capture::start();
+        let missing = assets::bake::MISSING;
+        let baked = assets::bake::bake(&jar, &[missing.to_string()]).unwrap_or_else(|e| panic!("烘焙失败：{e}"));
+        let missing = baked.extra[missing].0;
+        let (r, v) = (world::blocks::reg(), &baked.visuals);
+        for name in WORKSTATIONS {
+            let b = r.find(name).unwrap_or_else(|| panic!("没有方块 {name}"));
+            for s in b.base..b.base + b.count {
+                let what = world::name_of(s);
+                // 这个状态每个候选模型用到的贴图层
+                let models: Vec<Vec<u32>> = match v.look(s) {
+                    Look::Cube(c) => c.list.iter().map(|(_, m)| m.iter().map(|&m| v.materials[m as usize].base).collect()).collect(),
+                    Look::Parts { parts, .. } => parts.iter().flat_map(|c| &c.list).map(|(_, m)| v.models[*m as usize].iter().map(|e| v.quads[e.quad as usize].layer).collect()).collect(),
+                    _ => Vec::new(),
+                };
+                assert!(!models.is_empty() && models.iter().all(|m| !m.is_empty()), "{what} 应有面");
+                assert!(models.iter().flatten().all(|&l| l != missing), "{what} 用到了缺失贴图");
+                assert_ne!(v.particle[s as usize].0, missing, "{what} 的碎屑是缺失贴图");
+            }
+            let item = r.item(name).unwrap_or_else(|| panic!("没有物品 {name}"));
+            let look = v.item(item).unwrap_or_else(|| panic!("物品 {name} 没有外观"));
+            assert!(!look.quads.is_empty(), "物品 {name} 应有面");
+            assert!(look.quads.iter().all(|&q| v.quads[q as usize].layer != missing), "物品 {name} 用到了缺失贴图");
+        }
+        let bad: Vec<String> = log.lines().into_iter().filter(|l| WORKSTATIONS.iter().any(|n| l.contains(n))).collect();
+        assert!(bad.is_empty(), "不该有它们的警告：{bad:?}");
+    });
+}
+
+// vanilla-extra-workstations / 烟熏炉和高炉 / 右键开界面（标题；右键打开哪个界面在模组的场景测试里）
+#[test]
+fn jar_smoker_and_blast_furnace_titles() {
+    use crate::gui::{Gui, canvas::Canvas, screen::Screen};
+    installed(here!("jar_smoker_and_blast_furnace_titles"), || {
+        let path = crate::paths::jar().expect("要本机的原版 jar，字体和译名在里面");
+        let mut g = Gui::new(Some(assets::Jar::open(&path).unwrap_or_else(|e| panic!("打不开原版 jar：{e}"))), None, "en_us");
+        g.size = (427.0, 240.0);
+        let at = glam::IVec3::new(0, 64, 0);
+        // 画出来的字：每个顶点取图集里的哪一点
+        let uvs = |cv: &Canvas| cv.verts.iter().map(|v| v.uv).collect::<Vec<_>>();
+        for (name, key) in [("smoker", "container.smoker"), ("blast_furnace", "container.blast_furnace")] {
+            let state = world::blocks::reg().default_of(name).unwrap_or_else(|| panic!("没有方块 {name}"));
+            let title = g.tr(key);
+            assert_ne!(title, key, "前提：原版语言文件里有 {key}");
+            let mut want = Canvas::new(1.0, g.atlas.white);
+            g.text(&mut want, &title, 0.0, 0.0, 0xFF40_4040, false);
+            let want = uvs(&want);
+            assert!(!want.is_empty(), "前提：标题画得出字");
+            let mut sc = Screen::block(sim::uses::Menu::Furnace(at), state, &sim::level::Level::new(1), g.size, &Default::default());
+            let mut cv = Canvas::new(1.0, g.atlas.white);
+            sc.draw(&mut g, &mut cv, &::game::Game::new(DVec3::ZERO, sim::player::GameMode::Survival), &mut |_: &mut Gui, _: &mut Canvas, _: [f32; 4], _: f32, _: (f32, f32)| {});
+            assert!(uvs(&cv).windows(want.len()).any(|w| w == want), "{name} 的界面上应写着“{title}”");
+        }
+    });
+}
+
+// vanilla-extra-workstations / 烟熏炉和高炉 / 存了再读
+#[test]
+fn half_done_blast_furnace_survives_saving() {
+    use modtest::sim::level::{BlockEntity, Level};
+    use server::world::save::LevelData;
+    use std::{collections::HashMap, sync::Arc};
+    installed(here!("half_done_blast_furnace_survives_saving"), || {
+        let hooks = crate::hooks::shared();
+        server::world::save::install_codecs(&hooks);
+        let r = world::blocks::reg();
+        let at = glam::IVec3::new(3, 64, 5);
+        let st = |name: &str, n: u8| sim::item::Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"));
+        let inside = |lv: &Level| {
+            let be = &lv.entities[&at];
+            ([0, 1, 2].map(|i| be.items[i].map(|s| (s.name(), s.count))), be.data)
+        };
+        let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
+        let state = r.default_of("blast_furnace").expect("没有方块 blast_furnace");
+        g.world.set(at, state);
+        g.lv.restore(at, sim::level::kind(state), BlockEntity { items: vec![Some(st("raw_iron", 3)), Some(st("coal", 2)), None], ..Default::default() });
+        g.tick(140);
+        let before = inside(&g.lv);
+        // 第 1 刻点着（800 刻），第 100 刻出了一个，第二个烧了 40 刻
+        assert_eq!(before.0, [Some(("raw_iron", 2)), Some(("coal", 1)), Some(("iron_ingot", 1))], "前提：烧到一半");
+        assert_eq!(before.1[..3], [661, 800, 40], "前提：剩余燃烧、这份燃料总共、进度");
+
+        let lit = sim::level::View::block(&g.world, at);
+        assert_eq!(r.get(lit, "lit"), Some("true"), "前提：点着");
+        let data: LevelData = serde_json::from_str(&serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap()).unwrap();
+        let mut back = modtest::Game::with_hooks(hooks, 1);
+        back.world.set(at, lit);
+        let column = HashMap::from([((at.x & 15) as u32 | ((at.z & 15) as u32) << 4 | (at.y as u32) << 8, lit)]);
+        data.restore(&mut back.lv, &HashMap::from([((at.x >> 4, at.z >> 4), Arc::new(column))]));
+        assert_eq!(inside(&back.lv), before, "读回来和存的时候一样");
+        back.tick(59);
+        assert_eq!(inside(&back.lv).0[2], Some(("iron_ingot", 1)), "还差一刻");
+        back.tick(1);
+        assert_eq!(inside(&back.lv).0, [Some(("raw_iron", 1)), Some(("coal", 1)), Some(("iron_ingot", 2))], "按时出铁锭");
     });
 }
 

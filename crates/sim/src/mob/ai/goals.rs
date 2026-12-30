@@ -2,7 +2,7 @@
 //! `ai/goal/target/` 下的同名类，数值都是那边的。
 
 use super::hunt::{FleeSun, LeapAtTarget, RestrictSun, WaterAvoidingRandomStroll};
-use super::{Act, EntityRef, Flags, GoalBehaviour, GoalCtx, TargetType, reduced_tick_delay};
+use super::{Act, EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, TargetType, reduced_tick_delay};
 use crate::mob::Env;
 use crate::mob::types::{Attribute, Goal, PanicWhen};
 use crate::vitals::Cause;
@@ -30,7 +30,9 @@ pub fn build(g: Goal) -> Option<Box<dyn GoalBehaviour>> {
         Goal::LeapAtTarget { yd } => Box::new(LeapAtTarget { yd, to: DVec3::ZERO }),
         Goal::NearestAttackableTarget { target, must_see } => Box::new(NearestAttackableTargetGoal::new(target, must_see)),
         Goal::HurtByTarget { ignore, alert_others } => {
-            Box::new(HurtByTarget { ignore: ignore.iter().map(|n| TargetType::named(n)).collect(), alert_others, stamp: None, base: TargetGoal::new(true) })
+            let mut goal = HurtByTargetGoal::new(ignore);
+            goal.alert_others = alert_others;
+            Box::new(goal)
         }
         Goal::Custom { new, .. } => new(),
         Goal::CustomWith { arg, new, .. } => new(arg),
@@ -395,6 +397,39 @@ impl MeleeAttackGoal {
     pub fn ticks_until_next_attack(&self) -> i32 {
         self.attack
     }
+
+    /// `isTimeToAttack`
+    pub fn is_time_to_attack(&self) -> bool {
+        self.attack <= 0
+    }
+
+    /// `resetAttackCooldown`
+    pub fn reset_attack_cooldown(&mut self) {
+        self.attack = 20;
+    }
+
+    /// `canPerformAttack`
+    pub fn can_perform_attack(&self, c: &GoalCtx, target: EntityRef) -> bool {
+        self.is_time_to_attack() && c.within_melee_range(target) && c.has_line_of_sight(target)
+    }
+
+    /// `tick`，最后一步换成 `check_and_perform_attack`（重写的 `checkAndPerformAttack`）。
+    pub fn tick_with(&mut self, c: &mut GoalCtx, check_and_perform_attack: impl FnOnce(&mut Self, &mut GoalCtx, &EntityView)) {
+        let Some((t, v)) = c.target().and_then(|t| Some((t, c.entity(t)?))) else { return };
+        c.look_at(v.eye);
+        self.recalc = (self.recalc - 1).max(0);
+        let sees = c.has_line_of_sight(t);
+        if (self.follow || sees) && self.recalc <= 0 && (self.pathed.is_none_or(|p| v.pos.distance_squared(p) >= 1.0) || c.random_float() < 0.05) {
+            self.pathed = Some(v.pos);
+            let d = v.pos.distance_squared(c.position());
+            self.recalc = 4 + c.random_int(7) + if d > 1024.0 { 10 } else if d > 256.0 { 5 } else { 0 };
+            if !c.move_to(v.pos, self.speed) {
+                self.recalc += 15;
+            }
+        }
+        self.attack = (self.attack - 1).max(0);
+        check_and_perform_attack(self, c, &v);
+    }
 }
 
 impl GoalBehaviour for MeleeAttackGoal {
@@ -432,23 +467,12 @@ impl GoalBehaviour for MeleeAttackGoal {
         c.stop_navigation();
     }
     fn tick(&mut self, c: &mut GoalCtx) {
-        let Some((t, v)) = c.target().and_then(|t| Some((t, c.entity(t)?))) else { return };
-        c.look_at(v.eye);
-        self.recalc = (self.recalc - 1).max(0);
-        let sees = c.has_line_of_sight(t);
-        if (self.follow || sees) && self.recalc <= 0 && (self.pathed.is_none_or(|p| v.pos.distance_squared(p) >= 1.0) || c.random_float() < 0.05) {
-            self.pathed = Some(v.pos);
-            let d = v.pos.distance_squared(c.position());
-            self.recalc = 4 + c.random_int(7) + if d > 1024.0 { 10 } else if d > 256.0 { 5 } else { 0 };
-            if !c.move_to(v.pos, self.speed) {
-                self.recalc += 15;
+        self.tick_with(c, |goal, c, v| {
+            if goal.can_perform_attack(c, v.entity) {
+                goal.reset_attack_cooldown();
+                c.do_hurt_target(v.entity);
             }
-        }
-        self.attack = (self.attack - 1).max(0);
-        if self.attack <= 0 && sees && c.within_melee_range(t) {
-            self.attack = 20;
-            c.do_hurt_target(t);
-        }
+        });
     }
     fn requires_update_every_tick(&self) -> bool {
         true
@@ -465,17 +489,24 @@ struct TargetGoal {
     unseen: i32,
     memory: i32,
     target: Option<EntityRef>,
+    /// 跟踪距离乘多少（重写的 `getFollowDistance`）。
+    follow: f64,
 }
 
 impl TargetGoal {
     fn new(must_see: bool) -> Self {
-        Self { must_see, unseen: 0, memory: 60, target: None }
+        Self { must_see, unseen: 0, memory: 60, target: None, follow: 1.0 }
+    }
+
+    /// `getFollowDistance`
+    fn follow_distance(&self, c: &GoalCtx) -> f64 {
+        c.attribute_value(Attribute::FollowRange) * self.follow
     }
 
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
         let Some(t) = c.target().or(self.target) else { return false };
         let Some(v) = c.entity(t).filter(|_| c.hostile_to(t)) else { return false };
-        let within = c.attribute_value(Attribute::FollowRange);
+        let within = self.follow_distance(c);
         if v.pos.distance_squared(c.position()) > within * within {
             return false;
         }
@@ -503,17 +534,45 @@ impl TargetGoal {
     }
 }
 
-/// `NearestAttackableTargetGoal`，间隔 10。
+/// `NearestAttackableTargetGoal`，间隔不写是 10。
 pub struct NearestAttackableTargetGoal {
+    /// `randomInterval`，已经折算成几次想一次。
+    interval: i32,
     what: TargetType,
     base: TargetGoal,
     found: Option<EntityRef>,
+    /// `TargetingConditions.Selector`：这个不算的跳过。
+    selector: Option<fn(&GoalCtx, &EntityView) -> bool>,
 }
 
 impl NearestAttackableTargetGoal {
     /// `target` 是实体类型的全名。
     pub fn new(target: &str, must_see: bool) -> Self {
-        Self { what: TargetType::named(target), base: TargetGoal::new(must_see), found: None }
+        Self { interval: reduced_tick_delay(10), what: TargetType::named(target), base: TargetGoal::new(must_see), found: None, selector: None }
+    }
+    /// 构造参数 `randomInterval`。
+    pub fn interval(mut self, ticks: i32) -> Self {
+        self.interval = reduced_tick_delay(ticks);
+        self
+    }
+    /// 重写的 `getFollowDistance`：原来的乘 `k`。
+    pub fn follow_distance(mut self, k: f64) -> Self {
+        self.base.follow = k;
+        self
+    }
+    pub fn selector(mut self, f: fn(&GoalCtx, &EntityView) -> bool) -> Self {
+        self.selector = Some(f);
+        self
+    }
+    /// 跟踪距离以内最近的一个：打得着、`must_see` 时看得见、`pick` 说算的。
+    pub fn find_nearest(&self, c: &GoalCtx, must_see: bool, pick: fn(&GoalCtx, &EntityView) -> bool) -> Option<EntityRef> {
+        let range = self.base.follow_distance(c);
+        c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see) && pick(c, v)).map(|v| v.entity)
+    }
+    /// `this.target = …; super.start()`
+    pub fn start_with(&mut self, c: &mut GoalCtx, t: EntityRef) {
+        self.found = Some(t);
+        self.start(c);
     }
 }
 
@@ -522,11 +581,12 @@ impl GoalBehaviour for NearestAttackableTargetGoal {
         Flags::TARGET
     }
     fn can_use(&mut self, c: &mut GoalCtx) -> bool {
-        if c.random_int(reduced_tick_delay(10)) != 0 {
+        if c.random_int(self.interval) != 0 {
             return false;
         }
-        let (range, must_see) = (c.attribute_value(Attribute::FollowRange), self.base.must_see);
-        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see)).map(|v| v.entity);
+        let (range, must_see) = (self.base.follow_distance(c), self.base.must_see);
+        let pick = self.selector;
+        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see) && pick.is_none_or(|f| f(c, v))).map(|v| v.entity);
         self.found.is_some()
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
@@ -542,7 +602,7 @@ impl GoalBehaviour for NearestAttackableTargetGoal {
 }
 
 /// `HurtByTargetGoal`
-struct HurtByTarget {
+pub struct HurtByTargetGoal {
     ignore: Vec<TargetType>,
     /// `setAlertOthers()`
     alert_others: bool,
@@ -550,7 +610,14 @@ struct HurtByTarget {
     base: TargetGoal,
 }
 
-impl GoalBehaviour for HurtByTarget {
+impl HurtByTargetGoal {
+    /// `ignore` 是实体类型的全名（`toIgnoreDamage`）。
+    pub fn new(ignore: &[&str]) -> Self {
+        Self { ignore: ignore.iter().map(|n| TargetType::named(n)).collect(), alert_others: false, stamp: None, base: TargetGoal::new(true) }
+    }
+}
+
+impl GoalBehaviour for HurtByTargetGoal {
     fn flags(&self) -> Flags {
         Flags::TARGET
     }
@@ -572,8 +639,7 @@ impl GoalBehaviour for HurtByTarget {
         c.set_target(Some(by));
         (self.base.target, self.stamp, self.base.memory) = (Some(by), Some(stamp), 300);
         if self.alert_others {
-            let within = c.attribute_value(Attribute::FollowRange);
-            c.alert_others(within, by);
+            c.alert_others_if(by, |_| true);
         }
         self.base.start();
     }

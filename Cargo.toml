@@ -5,7 +5,7 @@ members = ["crates/*", "mods/*", "mods/*/dll", "crates/modtest/ai_dll", "mods/re
 exclude = ["crates/engine"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 
 [workspace.dependencies]

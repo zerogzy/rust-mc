@@ -120,9 +120,9 @@ impl GoalCtx<'_> {
 
     /// 射一支箭（`ProjectileUtil.getMobArrow` 加 `Projectile.spawnProjectileUsingShoot`）：从 `from` 朝 `dir`，
     /// `pow` 每刻几格，`uncertainty` 偏多少，`power` 是拉弓的力气（基础伤害照 `setBaseDamageFromMob`）。
-    pub fn shoot_arrow(&mut self, from: DVec3, dir: DVec3, pow: f64, uncertainty: f64, power: f64) {
-        let Some(item) = reg().item("minecraft:arrow") else { return };
-        self.mobs.shoot_arrow(self.m, item, from, dir, pow, uncertainty, power);
+    pub fn shoot_arrow(&mut self, from: DVec3, dir: DVec3, pow: f64, uncertainty: f64, power: f64) -> Option<u32> {
+        let item = reg().item("minecraft:arrow")?;
+        Some(self.mobs.shoot_arrow(self.m, item, from, dir, pow, uncertainty, power))
     }
 
     /// 点着一个实体（`igniteForTicks`）。
@@ -134,6 +134,13 @@ impl GoalCtx<'_> {
                     o.ignite(ticks.clamp(0, i16::MAX as i32) as i16);
                 }
             }
+        }
+    }
+
+    /// 给射出去的箭加上效果（`Arrow.addEffect`）；`id` 是 [`Self::shoot_arrow`] 返回的。
+    pub fn add_arrow_effect(&mut self, id: u32, effect: crate::effect::MobEffectInstance) {
+        if let Some(a) = self.mobs.shots.iter_mut().find(|s| s.id == id).and_then(|s| s.arrow.as_mut()) {
+            a.effect = Some(effect);
         }
     }
 

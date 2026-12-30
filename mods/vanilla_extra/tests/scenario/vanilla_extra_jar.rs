@@ -1,5 +1,5 @@
 //! 场景测试：vanilla-extra（openspec 变更 vanilla-extra-mobs，specs/vanilla-extra/spec.md）里要读官方 26.3 jar 的。
-//! 归本机跑（`tools/ci/test.ps1` 的清单），找不到 jar 就失败。
+//! 找不到 jar 就失败；CI 上由 `tools/ci/get-vanilla-jar.ps1` 下载。
 
 use crate::vanilla_extra::{game, kind};
 use modapi::DVec3;
@@ -110,12 +110,15 @@ fn biome_lists_know_them() {
             unknown.extend(lists.of(c).iter().filter(|e| e.kind.is_none()).map(|e| e.id.clone()));
         }
     }
-    assert_eq!(unknown.len(), 42, "引擎不认识的：{unknown:?}");
+    assert_eq!(unknown.len(), 25, "引擎不认识的：{unknown:?}");
     let plains = s.get(world::BiomeKey::of("minecraft:plains")).unwrap().of(types::MobCategory::Monster);
     for name in ["zombie", "skeleton", "creeper", "spider"] {
         let id = format!("minecraft:{name}");
         assert_eq!(plains.iter().find(|e| e.id == id).unwrap_or_else(|| panic!("平原没有 {name}")).kind, Some(kind(name)));
     }
+    // vanilla-extra-variants / 自然生成 / 名单认得它们
+    let desert = s.get(world::BiomeKey::of("minecraft:desert")).unwrap().of(types::MobCategory::Monster);
+    assert_eq!(desert.iter().find(|e| e.id == "minecraft:husk").expect("沙漠有尸壳").kind, Some(kind("husk")));
 }
 
 // vanilla-extra / 盔甲 / 合成得出来
@@ -142,4 +145,125 @@ fn gear_is_craftable() {
     }
     assert_eq!(make(["", "stick", "string", "stick", "", "string", "", "stick", "string"]), Some(("bow", 1)));
     assert_eq!(make(["flint", "", "", "stick", "", "", "feather", "", ""]), Some(("arrow", 4)));
+}
+
+// vanilla-extra-variants / 外观和掉落 / 掉落
+#[test]
+fn variant_drops() {
+    for (name, want) in [("stray", ["arrow", "bone"]), ("bogged", ["arrow", "bone"]), ("parched", ["arrow", "bone"]), ("cave_spider", ["spider_eye", "string"])] {
+        let d = drops(name, true);
+        assert_eq!(d.keys().copied().collect::<Vec<_>>(), want, "{name}");
+    }
+    let d = drops("husk", true);
+    assert_eq!(d["rotten_flesh"].0, 2, "{d:?}");
+    assert!(!d.contains_key("rabbit_foot"), "骑着骆驼尸壳的才掉：{d:?}");
+}
+
+// vanilla-extra-variants / 剪沼骸 / 剪一次
+#[test]
+fn shearing_drops_two_mushrooms() {
+    use modtest::sim::level::{Event, View};
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    let id = g.mobs.spawn(kind("bogged"), DVec3::new(3.5, 64.0, 3.5), false, false);
+    let (i, env) = (g.mobs.find(id).unwrap(), g.env());
+    let mut n = [0, 0];
+    for k in 0..2 {
+        g.mobs.out.events.clear();
+        g.mobs.interact(i, Some("shears"), &env, &|p| View::block(&g.world, p));
+        for e in &g.mobs.out.events {
+            if let Event::Throw { stack, .. } = e {
+                assert!(["red_mushroom", "brown_mushroom"].contains(&stack.name()), "{}", stack.name());
+                n[k] += stack.count;
+            }
+        }
+    }
+    assert_eq!(n, [2, 0]);
+}
+
+// vanilla-extra-slime-bat / 裂开 / 掉落
+#[test]
+fn slime_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    assert_eq!((cube_drops(&mut g, "slime", 1, "slime_ball"), cube_drops(&mut g, "slime", 2, "slime_ball")), (vec![0, 1, 2], vec![0]), "只有最小的掉");
+    assert!(drops("bat", true).is_empty(), "蝙蝠什么都不掉");
+}
+
+/// 玩家打死 300 只这么大的，只许掉 `item`，掉过几个。
+fn cube_drops(g: &mut modtest::Game, name: &str, size: i32, item: &str) -> Vec<u32> {
+    let mut counts = std::collections::BTreeSet::new();
+    for _ in 0..300 {
+        let id = g.mobs.spawn(kind(name), DVec3::new(3.5, 64.0, 3.5), false, false);
+        vanilla_extra::slime::set_size(g.mobs.get_mut(id).unwrap(), size);
+        let drops = g.kill(id, true);
+        assert!(drops.iter().all(|s| s.name() == item), "{drops:?}");
+        counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
+    }
+    counts.into_iter().collect()
+}
+
+// vanilla-extra-magma-cube / 岩浆怪 / 掉落
+#[test]
+fn magma_cube_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    assert_eq!((cube_drops(&mut g, "magma_cube", 1, "magma_cream"), cube_drops(&mut g, "magma_cube", 2, "magma_cream")), (vec![0], vec![0, 1]), "大的才掉");
+}
+
+// vanilla-extra-polar-bear / 北极熊 / 掉落
+#[test]
+fn polar_bear_drops() {
+    let d = drops("polar_bear", true);
+    assert_eq!(d.keys().copied().collect::<Vec<_>>(), ["cod", "salmon"]);
+    let [(cod_max, cod), (salmon_max, salmon)] = [d["cod"], d["salmon"]];
+    assert_eq!((cod_max, salmon_max), (2, 2));
+    // 权重 3 比 1，每次 0 到 2 条：300 只里鳕鱼 225 ± 24、鲑鱼 75 ± 14
+    assert!((150..=300).contains(&cod) && (33..=117).contains(&salmon), "鳕鱼 {cod}，鲑鱼 {salmon}");
+}
+
+// vanilla-extra-enderman / 末影人 / 掉落
+#[test]
+fn enderman_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let (mut g, _rules) = game();
+    let mut counts = std::collections::BTreeSet::new();
+    for _ in 0..300 {
+        let id = g.mobs.spawn(kind("enderman"), DVec3::new(3.5, 64.0, 3.5), false, false);
+        let drops = g.kill(id, true);
+        assert!(drops.iter().all(|s| s.name() == "ender_pearl"), "{drops:?}");
+        counts.insert(drops.iter().map(|s| s.count as u32).sum::<u32>());
+    }
+    assert_eq!(counts.into_iter().collect::<Vec<_>>(), [0, 1]);
+}
+
+// vanilla-extra-water-mobs / 水里的生物 / 掉落
+#[test]
+fn water_mob_drops() {
+    for name in ["cod", "salmon", "tropical_fish", "pufferfish"] {
+        let d = drops(name, true);
+        assert_eq!(d.get(name), Some(&(1, 300)), "{name} 每条掉一条：{d:?}");
+        let bones = d.get("bone_meal").copied().unwrap_or_default();
+        // 5%
+        assert!(bones.0 == 1 && (3..40).contains(&bones.1), "{name}：{d:?}");
+        assert_eq!(d.len(), 2, "{name}：{d:?}");
+    }
+    for (name, sac) in [("squid", "ink_sac"), ("glow_squid", "glow_ink_sac")] {
+        let d = drops(name, true);
+        assert_eq!(d.len(), 1, "{d:?}");
+        let (most, all) = d[sac];
+        assert!(most == 3 && (500..700).contains(&all), "{name} 掉 1～3 个：{d:?}");
+    }
+}
+
+// vanilla-extra-zombie-villager / 僵尸村民 / 掉落
+#[test]
+fn zombie_villager_drops() {
+    assert!(assets::find_jar(None).is_some(), "这组测试要本机的官方 26.3 jar");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..20 {
+        seen.extend(drops("zombie_villager", true).into_keys());
+    }
+    assert!(seen.contains("rotten_flesh"), "{seen:?}");
+    assert!(seen.iter().all(|n| ["rotten_flesh", "iron_ingot", "carrot", "potato"].contains(n)), "{seen:?}");
 }

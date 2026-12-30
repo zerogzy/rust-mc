@@ -40,15 +40,17 @@ pub use sim::vitals::{Food, food};
 
 /// 实体类型（mod-entities design.md D3）：`EntityType.Builder`、属性、实体类（Goal、食物、幼体、掉落、叫声）、自然生成。
 pub use sim::mob::types::{
-    Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
+    Attribute, AttributeSupplier, BiomeLookup, BiomeModifierFn, ClientTick, EntityClass, EntityKey, EntityTypeBuilder, Goal, Heightmap, MobCategory, MobView, Operation, PanicWhen, Sounds, SpawnCtx, SpawnPlacementType, SpawnRule,
     SpawnerData, Band, SpawnTable, in_holder_set,
-    DropChances, DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_monster_spawn_rules,
+    DropChances, DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_mob_spawn_rules, check_monster_spawn_rules, check_surface_monsters_spawn_rules,
 };
 /// 用引擎自带的动物行为（better-animals-plus-mod design.md D1）：`EntityClass::wild`。
 pub use sim::mob::kind::{Fodder, Hostile, Shy, Spec, Tame, Voice, Wild};
 /// 给原有动物加行为（farmers-dislikes-mod design.md D1）：`Registrar::animal_ext`。
 pub use sim::mob::animal::{AnimalExt, Brain, Herd, Moment, Struck};
 pub use sim::mob::{Act, Env as Watcher, Used};
+/// 一种变成另一种、右键生物时实体类自己做的事（vanilla-extra-variants design.md D2、D3）。
+pub use sim::mob::convert::{ConversionTracker, Interaction};
 /// 服务端的世界（[`AnimalExt::survey`] 里只读）。
 pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
@@ -62,7 +64,7 @@ pub use sim::block_entity::{BlockEntityType, OpenerFn};
 
 // mod-interaction-events：交互事件（design.md D1）
 /// 种田的事件（farmers-dislikes-mod design.md D4）。
-pub use sim::hooks::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
+pub use sim::hooks::{BellRing, BonemealEvent, ComposterExtract, FarmlandRandomTick};
 pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
 pub use sim::mob::{Mob, flag as mob_flag};
 pub use sim::damage_type::{By, DamageType, Scaling, Typed, intern as intern_damage_type};
@@ -176,7 +178,7 @@ pub use sim::thrown::{SplashEffect, Thrown, ThrownHit, splash};
 pub use sim::attribute::Attribute as PlayerAttribute;
 pub use sim::turn::{Mirror, Rotation};
 // mod-entity-ai：Goal、实体字段、属性修饰符（design.md D1、D6、D8）
-pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
+pub use sim::mob::ai::{EntityRef, EntityView, Flags, GoalBehaviour, GoalCtx, RunningGoal, TargetType, WalkTarget, reduced_tick_delay, HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal, RangedBowAttackGoal, bow_power_for_time};
 /// `EntitySpawnReason`、`Difficulty`（vanilla-extra-mobs design.md D4）
 pub use sim::hooks::Why as EntitySpawnReason;
 pub use sim::gamerules::Difficulty;

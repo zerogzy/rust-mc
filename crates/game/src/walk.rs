@@ -191,9 +191,12 @@ impl Walk {
         self.out.push(Place { id: self.id, pos, turn });
     }
 
-    /// 被命令传送了。传到原地的也算，光看位置认不出来：照样告诉他，浮空的刻数清零（`ServerPlayer.teleportTo`）。
-    pub(crate) fn moved(&mut self) {
+    /// 被传送到 `p` 现在的地方了。当场就告诉他，不等那里的区块：区块没到的人不走刻，等到 [`Self::begin`] 才说的话，他一直
+    /// 留在原处。传到原地的也算，浮空的刻数清零（`ServerPlayer.teleportTo`、`ServerGamePacketListenerImpl.teleport`）。
+    pub(crate) fn moved(&mut self, p: &Player) {
         self.at = None;
+        self.begin(p, false);
+        self.at = Some((p.pos, [p.y_rot, p.x_rot]));
     }
 
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。

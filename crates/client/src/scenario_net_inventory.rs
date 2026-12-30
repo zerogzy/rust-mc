@@ -373,6 +373,30 @@ fn 打开箱子() {
     s.place("chest", &[], name);
     s.open(Menu::Chest(AT, None));
     assert_eq!(s.c.replica.inventory.menu.title, name);
+    assert_eq!(s.c.replica.inventory.menu.label, None);
+}
+
+// net-inventory / 开着的容器经包同步 / 指令给的标题
+#[test]
+fn 指令给的标题() {
+    use sim::hooks::{Cmd, server::VanillaMenu};
+    let mut s = Stage::new();
+    let title = sim::text::Text::translatable("sidebar_button.ftbessentials.trash_can", &[]);
+    s.c.game.lv.asks.push(Cmd::OpenMenu { menu: VanillaMenu::Generic9x4, title: Some(title) });
+    s.tick("打开的这一刻");
+    let mut menu = s.c.replica.inventory.menu.clone();
+    assert_eq!((menu.menu, menu.title), (Some(Menu::Chest(::game::menu::HERE, None)), 0), "前提：客户端开着四行的箱子");
+    // 界面照收到的容器画
+    let mut screen = crate::gui::screen::Screen::try_block(menu.menu.unwrap(), menu.state, &s.c.game.lv, (400.0, 300.0), &Default::default()).expect("有这个界面");
+    screen.c.clone_from(&menu);
+    let tr = |key: &str, _: &[String]| if key == "sidebar_button.ftbessentials.trash_can" { "垃圾桶".to_string() } else { key.to_string() };
+    assert_eq!(screen.given_title(&tr).as_deref(), Some("垃圾桶"));
+
+    // 之后开的普通箱子不带着它
+    s.close();
+    s.chest(&[]);
+    menu = s.c.replica.inventory.menu.clone();
+    assert_eq!((menu.label, menu.title), (None, 0));
 }
 
 // net-inventory / 开着的容器经包同步 / 熔炉在烧

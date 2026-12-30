@@ -11,6 +11,7 @@
 //!   client --world-preset <id>  不读存档的世界（自测、跑分）用这个世界预设，如 minecraft:normal；种子用 --seed
 //!   client --vsync              垂直同步
 //!   client --bench 10           基准：等视距内全部加载完，原地快速转视角 10 秒（含瞬间 180° 转身），写报告后退出
+//!   client --bench 10 --bench-view sea-down   镜头不转圈，照 bench_view.rs 里的一种看水面、看水下
 //!   client --no-java            不跑没有移植版的 Java 模组 jar（兼容桥）
 //!   client --no-occlusion       关掉遮挡剔除（对比用）
 //!   client --ui-test <页面>     直接打开某个菜单页面（title、options、video、keys…；in:pause 这样写是在世界里打开），截图检查用
@@ -21,6 +22,7 @@ extern crate game;
 #[cfg(not(test))]
 use engine as _;
 
+mod bench_view;
 mod border;
 mod bones;
 mod boxes;
@@ -459,6 +461,8 @@ struct Args {
     user: user::LaunchUser,
     vsync: bool,
     bench: Option<f32>,
+    /// 跑分时镜头怎么摆（bench_view.rs）；没写是原地转视角。
+    bench_view: Option<String>,
     out: Option<PathBuf>,
     view: Option<i32>,
     seed: i64,
@@ -549,12 +553,20 @@ fn number(arg: &str, v: Option<String>, most: u64) -> u64 {
 
 /// `words` 是挑走账号以后剩下的参数。
 fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
-    let mut a = Args { user, fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, shaderpack: None, datapacks: Vec::new() };
+    let mut a = Args { user, fov: None, eye: 87.0, size: (1600, 900), vsync: false, bench: None, bench_view: None, out: None, view: None, seed: 12345, occlusion: true, lod: None, jar: None, start: None, test_walk: false, fly: None, test_edit: false, test_mouse: false, ui_test: None, shot_at: None, perspective: 0, time: None, preset: None, offscreen: false, normal: false, world: None, earth: None, world_preset: None, server_thread: None, shaderpack: None, datapacks: Vec::new() };
     let mut it = words.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--vsync" => a.vsync = true,
             "--bench" => a.bench = it.next().and_then(|s| s.parse().ok()).or(Some(10.0)),
+            "--bench-view" => {
+                let v = it.next().unwrap_or_default();
+                if !bench_view::NAMES.contains(&v.as_str()) {
+                    eprintln!("--bench-view 不认得 {v}（只有 {}）", bench_view::NAMES.join("、"));
+                    std::process::exit(2);
+                }
+                a.bench_view = Some(v);
+            }
             "--fov" => a.fov = it.next().and_then(|s| s.parse().ok()),
             "--eye" => a.eye = it.next().and_then(|s| s.parse().ok()).unwrap_or(87.0),
             "--size" => a.size = it.next().and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or((1600, 900)),
@@ -599,6 +611,10 @@ fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
     }
     if a.world_preset.is_none() && a.ui_test.as_deref().is_some_and(|t| t.starts_with("terrain:")) {
         a.world_preset = Some(terrain_view::PRESET.into());
+    }
+    if a.bench_view.is_some() {
+        a.bench.get_or_insert(10.0);
+        a.world_preset.get_or_insert_with(|| terrain_view::PRESET.into());
     }
     structure_view::prepare(&mut a);
     commands_terrain_view::prepare(&mut a);
@@ -651,6 +667,10 @@ struct BenchReport {
     face_memory_mb: f32,
     measured_s: f32,
     topology: jobs::Topology,
+    /// `--bench-view` 是哪一种。
+    bench_view: Option<String>,
+    /// 各段、各光影模块的 GPU 毫秒数。
+    gpu_parts: std::collections::BTreeMap<String, f32>,
     summary: profile::Summary,
     turning: TurnStats,
     /// 会动的方块：有几块、模组每步耗时（毫秒）。
@@ -773,6 +793,8 @@ struct App {
     first_present: Option<Instant>,
     load_done: Option<f32>,
     bench: BenchPhase,
+    /// `--bench-view` 开始时脚在哪、俯仰多少。
+    bench_from: Option<(glam::DVec3, f32)>,
     title_timer: Instant,
     title_frames: u32,
     startup_ms: f32,
@@ -1169,9 +1191,13 @@ impl App {
         // 基准：加载完以后原地转视角（旁观模式，不受重力）。
         if let BenchPhase::Measuring(since) = self.bench {
             let t = (now - since).as_secs_f32();
-            let snaps = (t / 0.5).floor();
-            self.camera.game.player.y_rot = 120.0 * t + snaps * 180.0;
-            self.camera.game.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
+            if let Some(view) = self.args.bench_view.clone() {
+                self.bench_view_frame(&view, t);
+            } else {
+                let snaps = (t / 0.5).floor();
+                self.camera.game.player.y_rot = 120.0 * t + snaps * 180.0;
+                self.camera.game.player.x_rot = 10.0 - (t * 1.7).sin() * 40.0;
+            }
         }
         // 界面自测：加载完以后塞些东西、打开界面（给截图检查用）。
         if let Some(mode) = self.args.ui_test.clone().filter(|m| Page::parse(m).is_none() && !m.starts_with("beside:") && !m.starts_with("script:"))
@@ -1958,7 +1984,8 @@ impl App {
         let first_person = self.camera.camera_type == camera::CameraType::FirstPerson;
         let body = self.camera.shows_body();
         let shown = !(self.hide_gui && first_person);
-        let hands = if shown || body { self.camera.entity_vertices(cam_pos, &mut entities, eye_light, self.gui.as_mut(), &mut self.maps) } else { None };
+        let st = &self.streamer;
+        let hands = if shown || body { self.camera.entity_vertices(cam_pos, &mut entities, |x, y, z| st.light_at(x, y, z), self.gui.as_mut(), &mut self.maps) } else { None };
         {
             let p = &self.camera.game.player;
             let pt = self.camera.pt();
@@ -1972,7 +1999,8 @@ impl App {
             if let Some(g) = self.gui.as_mut().filter(|_| !self.hide_gui) {
                 people::emit_names(&mut entities, &self.camera.replica, g, eye, |x, y, z| st.light_at(x, y, z));
             }
-            self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            let sight = particles::Sight::new(&camera, self.renderer.as_ref().map_or(16.0 / 9.0, |r| r.extent().0 as f32 / r.extent().1.max(1) as f32));
+            self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, &sight, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
@@ -2139,7 +2167,7 @@ impl App {
                 let mut ev = Models {
                     player: &modclient::ClientPlayer::new(&self.camera.game.player, &self.camera.game.inv),
                     partial_tick: self.camera.pt(),
-                    camera: ModelCamera { pos: cam_pos, view: camera.view, clip, fov: camera.fov_y, aspect, light: eye_light },
+                    camera: ModelCamera { pos: cam_pos, view: camera.view, clip, fov: camera.fov_y, aspect, light: people::light_of(&self.camera.game.player, self.camera.pt(), |x, y, z| st.light_at(x, y, z)) },
                     first_person: first_person && shown,
                     hands: hands.or(grip),
                     body_seen: hands.is_some(),
@@ -4482,7 +4510,9 @@ impl App {
         }
         self.keep_icon(now, st.resident_sections);
         let from = *self.load_from.get_or_insert(now);
-        if self.load_done.is_none() && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
+        // 服务端在自己的线程上时，头几帧人还没站到该站的地方，旁边加载完了不算
+        let stood = (!self.camera.remote() || self.camera.replica.position.placed) && self.last_col == self.camera.column();
+        if self.load_done.is_none() && stood && self.streamer.settled() && (self.far_levels() == 0 || self.lod.settled()) && self.meshes_landed() {
             let ms = (now - from).as_secs_f32() * 1000.0;
             self.load_done = Some(ms);
             println!(
@@ -4577,7 +4607,14 @@ impl App {
     }
 
     fn finish_bench(&mut self, secs: f32, st: gfx::TerrainStats) {
+        if !self.bench_view_held() {
+            eprintln!("跑分视角：镜头被挪走了，这次不算");
+            std::process::exit(1);
+        }
+        let mut parts = std::collections::BTreeMap::new();
         if let Some(Ok((stages, modules))) = self.renderer.as_mut().map(|r| r.timings()) {
+            parts.extend(gfx::STAGES.iter().map(|n| n.to_string()).zip(stages));
+            parts.extend(modules.iter().map(|(n, ms)| (format!("光影/{n}"), *ms)));
             let v: Vec<String> = modules.iter().map(|(name, ms)| format!("{name} {ms:.2}")).collect();
             println!("光影模块 GPU ms：{}", v.join(" | "));
             let v: Vec<String> = gfx::STAGES.iter().zip(stages).map(|(n, t)| format!("{n} {t:.2}")).collect();
@@ -4607,6 +4644,8 @@ impl App {
             face_memory_mb: st.resident_faces as f32 * 8.0 / 1048576.0,
             measured_s: secs,
             topology: self.topo.clone(),
+            bench_view: self.args.bench_view.clone(),
+            gpu_parts: parts,
             summary,
             turning: TurnStats {
                 avg_draws: (a.0 / n) as f32,
@@ -6942,6 +6981,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         first_present: None,
         load_done: None,
         bench: BenchPhase::Loading,
+        bench_from: None,
         title_timer: Instant::now(),
         title_frames: 0,
         startup_ms: 0.0,
@@ -7029,6 +7069,10 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         }
         if let Err(e) = app.terrain_view_start() {
             eprintln!("原版地形视图：{e}");
+            std::process::exit(1);
+        }
+        if let Err(e) = app.bench_view_start() {
+            eprintln!("跑分视角：{e}");
             std::process::exit(1);
         }
         if let Err(e) = app.structure_view_start() {

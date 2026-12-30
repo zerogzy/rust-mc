@@ -7,13 +7,26 @@
 //!
 //! 一种生物一个文件；没有照到的写在各个文件头和变更的 `debt.md`。模型、贴图、声音、战利品表运行时从官方 jar 读。
 
+pub mod anger;
+pub mod animal;
 pub mod armor;
+pub mod bat;
+pub mod cave_spider;
 pub mod client;
 pub mod creeper;
+pub mod enderman;
+pub mod fish;
+pub mod husk;
 pub mod items;
+pub mod polar_bear;
 pub mod skeleton;
+pub mod skeletons;
+pub mod slime;
 pub mod spider;
+pub mod squid;
+pub mod workstations;
 pub mod zombie;
+pub mod zombie_villager;
 
 use modapi::{AttributeSupplier, EntityKey, EntityTypeBuilder, ItemProps, ModDef, Registrar};
 
@@ -26,12 +39,29 @@ pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         let bow = items::register(r);
         armor::register(r);
-        // 次序照 `EntityTypes`（按名字排）
-        let creeper = creeper::register(r);
-        let skeleton = skeleton::register(r);
-        let spider = spider::register(r);
-        let zombie = zombie::register(r);
-        client::register(r, bow, &client::Keys { creeper, skeleton, spider, zombie });
+        workstations::register(r);
+        // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
+        let keys = client::Keys {
+            polar_bear: polar_bear::register(r),
+            fish: client::fish::Keys { cod: fish::cod(r), pufferfish: fish::pufferfish(r), salmon: fish::salmon(r), tropical_fish: fish::tropical_fish(r) },
+            glow_squid: squid::glow_squid(r),
+            squid: squid::squid(r),
+            bat: bat::register(r),
+            bogged: skeletons::bogged(r),
+            cave_spider: cave_spider::register(r),
+            creeper: creeper::register(r),
+            enderman: enderman::register(r),
+            husk: husk::register(r),
+            magma_cube: slime::magma_cube(r),
+            parched: skeletons::parched(r),
+            skeleton: skeleton::register(r),
+            slime: slime::register(r),
+            spider: spider::register(r),
+            stray: skeletons::stray(r),
+            zombie: zombie::register(r),
+            zombie_villager: zombie_villager::register(r),
+        };
+        client::register(r, bow, &keys);
     });
 }
 

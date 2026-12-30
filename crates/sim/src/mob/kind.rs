@@ -61,7 +61,7 @@ impl Kind {
     /// 见 [`Wild::pushable`]。
     #[inline]
     pub(super) fn pushable(self) -> bool {
-        self.is_builtin() || super::types::get(self).and_then(|t| t.builder.class.wild).is_none_or(|w| w.pushable)
+        self.is_builtin() || super::types::get(self).is_none_or(|t| !t.builder.class.not_pushable && t.builder.class.wild.is_none_or(|w| w.pushable))
     }
 
     /// 生物种类一共几种：原有 8 种加装进来的模组类型。

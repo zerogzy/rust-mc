@@ -45,7 +45,7 @@ impl Mobs {
             if super::types::get(kind).is_some_and(|t| !t.builder.class.can_be_baby) {
                 return Used::Pass;
             }
-            let keep = !super::monster(kind);
+            let keep = !super::goes_away(kind);
             m.set(flag::KEEP, keep || m.has(flag::KEEP));
             let (v, c) = (m.variant, m.color);
             self.spawn(kind, pos, true, false);
@@ -57,6 +57,9 @@ impl Mobs {
         match self.touch_leash(i, h, env) {
             Used::Pass => {}
             u => return u,
+        }
+        if let Some(u) = self.class_interact(i, held, env) {
+            return u;
         }
         if let Some(u) = self.ask(&|p: IVec3| get(p), |x, herd| x.interact(herd, i, held, env)) {
             return u;
