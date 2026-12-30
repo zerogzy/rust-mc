@@ -516,7 +516,7 @@ impl PackMenu {
 
     /// 换升级格里的东西：先看行不行（不行就记下错误、返回 false），行的话换上、刷新样子。
     pub fn set_upgrade(&mut self, lv: &mut Packs, k: usize, new: Option<Stack>) -> bool {
-        if let Some(n) = new
+        if let Some(n) = &new
             && bp::upgrade_info(n.id).is_none()
         {
             return false;
@@ -678,19 +678,19 @@ impl PackMenu {
 
     /// Shift + 双击：同一边（背包 / 物品栏）里和刚才挪的一样的全挪过去（handleQuickMoveAll）。
     fn move_all(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell) {
-        let Some(m) = self.last_moved else { return };
-        let same = |s: &Stack| s.same(&Stack { count: s.count, ..m });
+        let Some(m) = self.last_moved.clone() else { return };
+        let same = |s: &Stack| s.same(&Stack { count: s.count, ..m.clone() });
         match h {
             Cell::Pack(_) => {
                 for i in 0..lv.backpacks[self.pack].active() {
-                    if lv.backpacks[self.pack].items[i].is_some_and(|(s, _)| same(&s)) {
+                    if lv.backpacks[self.pack].items[i].as_ref().is_some_and(|(s, _)| same(s)) {
                         self.quick_move(lv, inv, Cell::Pack(i));
                     }
                 }
             }
             Cell::Inv(_) => {
                 for i in (9..36).chain(0..9) {
-                    if inv.slots[i].is_some_and(|s| same(&s)) {
+                    if inv.slots[i].as_ref().is_some_and(&same) {
                         self.quick_move(lv, inv, Cell::Inv(i));
                     }
                 }

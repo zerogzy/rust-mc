@@ -372,14 +372,14 @@ fn pull(lv: &mut Packs, a: &Active, k: usize) -> bool {
             rules().smelt(s.id).is_some() && u.filter.matches(s, false)
         }
     };
-    let cur = u.slots[k];
-    let want = match cur {
-        Some(s) if s.count >= s.max() || !valid(&s) => return false,
-        Some(s) => Some(s),
-        None => chain.iter().find_map(|&j| lv.backpacks[j].items.iter().flatten().map(|c| c.0).find(|s| valid(s))),
+    let cur = u.slots[k].clone();
+    let want = match &cur {
+        Some(s) if s.count >= s.max() || !valid(s) => return false,
+        Some(s) => Some(s.clone()),
+        None => chain.iter().find_map(|&j| lv.backpacks[j].items.iter().flatten().map(|c| c.0.clone()).find(|s| valid(s))),
     };
     let Some(w) = want else { return false };
-    let room = w.max() - cur.map_or(0, |c| c.count);
+    let room = w.max() - cur.as_ref().map_or(0, |c| c.count);
     let got = lv.io_extract(a.pack, &w, room as u32) as u8;
     if got == 0 {
         return false;
