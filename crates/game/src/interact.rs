@@ -12,7 +12,7 @@
 
 use crate::inventory::{Inventory, Stack};
 use crate::action::{Action, Outcome, PlayerAct, Pointed};
-use crate::access::{EditWorld, Sight, edit, weapon};
+use crate::access::{EditWorld, Sight, edit};
 use crate::aftermath::{ahead, lands_on_victim, magic_crit, owner, struck_mob, suffer};
 use crate::body::Seat;
 use glam::{DVec3, IVec3};
@@ -717,7 +717,7 @@ impl Interact {
     fn strike(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, i: usize) {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
-        let blow = self.blow(p, name);
+        let blow = self.blow(p);
         let crit = blow.crit;
         let all = b.mobs.enchantments.clone();
         let weapon = arms(tool, &all);
@@ -748,10 +748,11 @@ impl Interact {
         self.follow_through(p, inv, &blow, name);
     }
 
-    /// 这一下的蓄力、暴击、疾跑击退、伤害；蓄力从头来。
-    pub(crate) fn blow(&mut self, p: &Player, name: &str) -> Blow {
-        let (damage, speed) = weapon(name);
+    /// 这一下的蓄力、暴击、疾跑击退、伤害；蓄力从头来。武器的数值是上一次 [`crate::gear::Gear::tick`] 记下的，
+    /// 和修饰符一起换：刚换了格子就打，算的还是原来那件（原版的属性在 `detectEquipmentUpdates` 里才换）。
+    pub(crate) fn blow(&mut self, p: &Player) -> Blow {
         let own = &p.vitals;
+        let (damage, speed) = own.weapon;
         let speed = own.attribute(attribute::ATTACK_SPEED, speed as f64 - 4.0, 1.0).map_or(speed, |v| v as f32);
         let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
         self.strength = 0;
@@ -1690,7 +1691,7 @@ impl crate::Game {
         }
         let tool = self.inv.selected_stack();
         let name = tool.map_or("", |s| s.name());
-        let blow = self.hands_on.blow(&self.player, name);
+        let blow = self.hands_on.blow(&self.player);
         let weapon = arms(tool, &self.lv.enchantments);
         let victim = self.body_of(id).unwrap();
         let (at, this) = (victim.bbox(), Being::player(victim));

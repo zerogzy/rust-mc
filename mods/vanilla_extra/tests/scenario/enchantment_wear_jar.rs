@@ -124,6 +124,81 @@ pub fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
     s
 }
 
+// ---------------- 物品自己写的修饰符 ----------------
+
+// 写了 `attribute_modifiers` 组件，铁胸甲默认的 6 点护甲就没有了，只有写的（`ItemStack.forEachModifier`）；玩家和生物一样
+#[test]
+fn 写了修饰符的护甲没有默认的护甲值() {
+    use sim::attribute::Attribute;
+    let own = "iron_chestplate[attribute_modifiers=[{id:\"t:a\",type:\"armor\",amount:2,operation:\"add_value\",slot:\"chest\"}]]";
+    let mut p = Play::new();
+    for (item, armor) in [("iron_chestplate", 6.0), (own, 2.0), ("iron_chestplate[attribute_modifiers=[]]", 0.0)] {
+        p.ready();
+        p.ok(&format!("item replace entity @s armor.chest with {item}"));
+        let chest = p.g.inv.armor[CHEST];
+        assert!(chest.is_some(), "前提：穿着 {item}");
+        let cow = p.cow(AHEAD);
+        p.g.mobs.get_mut(cow).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest);
+        p.tick();
+        let guard = p.g.player.vitals.guard_now().armor as f64;
+        assert_eq!((guard, p.g.mobs.get(cow).unwrap().attribute_value(Attribute::Armor)), (armor, armor), "{item}");
+    }
+}
+
+// 生物手里的：铁剑默认 +5；写了 +9 的只有 9；放下就没有了
+#[test]
+fn 生物手里的剑写的攻击伤害() {
+    use sim::attribute::Attribute;
+    let mut p = Play::new();
+    p.ready();
+    let own = "iron_sword[attribute_modifiers=[{id:\"t:a\",type:\"attack_damage\",amount:9,operation:\"add_value\",slot:\"mainhand\"}]]";
+    let id = p.mob(crate::vanilla_extra::kind("zombie"), glam::DVec3::new(0.5, 64.0, 12.5));
+    let base = p.g.mobs.get(id).unwrap().attribute_value(Attribute::AttackDamage);
+    for (item, add) in [("iron_sword", 5.0), (own, 9.0), ("air", 0.0)] {
+        p.ok(&format!("item replace entity @s weapon.mainhand with {item}"));
+        let s = p.g.inv.items[0].take();
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::MainHand, s);
+        p.tick();
+        assert_eq!(p.g.mobs.get(id).unwrap().attribute_value(Attribute::AttackDamage), base + add, "{item}");
+    }
+}
+
+// 头盔掉一点耐久也算换了一件：写的最大生命去掉再加上，血量不能跟着压下来（`refreshDirtyAttributes` 在全换完以后）；
+// 真的摘了才压到原来的最大生命
+#[test]
+fn 生物的头盔掉耐久不掉血() {
+    use sim::attribute::Attribute;
+    let mut p = Play::new();
+    p.ready();
+    p.ok("item replace entity @s weapon.mainhand with iron_helmet[attribute_modifiers=[{id:\"t:a\",type:\"max_health\",amount:20,operation:\"add_value\",slot:\"head\"}]]");
+    let s = p.g.inv.items[0].take().expect("前提：给了头盔");
+    let id = p.mob(crate::vanilla_extra::kind("zombie"), glam::DVec3::new(0.5, 64.0, 12.5));
+    let mut wear = |s: sim::item::Slot, health: f32| {
+        let m = p.g.mobs.get_mut(id).unwrap();
+        m.set_item_slot(modapi::EquipmentSlot::Head, s);
+        m.health = health;
+        p.tick();
+        let m = p.g.mobs.get(id).unwrap();
+        (m.attribute_value(Attribute::MaxHealth), m.health)
+    };
+    assert_eq!(wear(Some(s), 20.0), (40.0, 20.0), "戴上");
+    assert_eq!(wear(Some(sim::item::Stack { damage: 1, ..s }), 40.0), (40.0, 40.0), "掉了一点耐久");
+    assert_eq!(wear(None, 40.0), (20.0, 20.0), "摘了");
+}
+
+// 挨打打坏了，它写的护甲值跟着没有
+#[test]
+fn 打坏的护甲写的修饰符没了() {
+    let mut p = Play::new();
+    p.ready();
+    p.ok("item replace entity @s armor.head with iron_helmet[damage=164,attribute_modifiers=[{id:\"t:a\",type:\"armor\",amount:5,operation:\"add_value\",slot:\"head\"}]]");
+    p.tick();
+    assert_eq!(p.g.player.vitals.guard_now().armor, 5.0, "前提：写的算进去了");
+    assert!(bite(&mut p, 8.0) > 0.0, "前提：挨了打");
+    p.tick();
+    assert_eq!((p.g.inv.armor[HEAD], p.g.player.vitals.guard_now().armor), (None, 0.0));
+}
+
 // ---------------- 掉耐久 ----------------
 
 // enchantment-effects / 掉耐久 / 盔甲磨损

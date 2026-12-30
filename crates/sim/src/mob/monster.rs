@@ -484,21 +484,24 @@ impl Mob {
         self.vel *= DVec3::new(0.6, 1.0, 0.6);
     }
 
-    /// 装备换过以后，把附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
+    /// 装备换过以后，把物品自己写的、附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
     pub(super) fn gear_attributes(&mut self, all: &Arc<Enchantments>) {
         // 重新读了数据包，附魔也要换成新的
         let stale = |e: &Ext| e.gear != e.geared || !e.held.is_empty() && !e.geared_by.as_ref().is_some_and(|x| Arc::ptr_eq(x, all));
         let Some(e) = self.ext.as_mut().filter(|e| stale(e)) else { return };
+        let (gone, added) = crate::item_modifiers::changes(&e.geared, &e.gear);
         (e.geared, e.geared_by) = (e.gear, Some(all.clone()));
         e.held = crate::enchantment_helper::worn(&e.gear, all);
-        let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&e.held));
-        for (a, id) in old {
-            self.remove_modifier(a, id);
+        let enchanted = crate::enchantment_helper::attributes(&e.held);
+        let old = std::mem::replace(&mut e.from_gear, enchanted.iter().map(|(a, m)| (*a, m.id)).collect());
+        // 全换完再压血量（`refreshDirtyAttributes` 在这一刻后面）：掉一点耐久也算换了，先去掉再加上，中间不能把血压下来
+        for (a, id) in gone.into_iter().chain(old) {
+            e.attrs.remove(a, id);
         }
-        for (a, m) in new {
-            self.ext_mut().from_gear.push((a, m.id));
-            self.add_modifier(a, m, false);
+        for (a, m) in added.into_iter().chain(enchanted) {
+            e.attrs.add(a, m, false);
         }
+        self.attribute_updated(Attribute::MaxHealth);
     }
 
     /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。
@@ -531,13 +534,14 @@ impl Mob {
         self.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances)
     }
 
-    /// 穿着的、主手拿着的给属性 `a` 加多少（`ItemAttributeModifiers`，都是 `add_value`）。
+    /// 穿着的、主手拿着的给属性 `a` 加多少：物品默认的数值（`ItemAttributeModifiers`，都是 `add_value`）。
+    /// 物品自己写的由 [`Self::gear_attributes`] 加。
     pub(super) fn gear_bonus(&self, a: Attribute) -> f64 {
         let Some(e) = self.ext.as_ref().filter(|e| e.gear.iter().any(Option::is_some)) else { return 0.0 };
         if a == Attribute::AttackDamage {
-            return e.gear[0].map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
+            return crate::item_modifiers::weapon(e.gear[0].as_ref()).0 as f64 - 1.0;
         }
-        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2]?.id).filter(|p| p.slot == k));
+        let worn = (0..4).filter_map(|k| crate::armor::worn_in(&e.gear[k + 2], k));
         match a {
             Attribute::Armor => worn.map(|p| p.defense as f64).sum(),
             Attribute::ArmorToughness => worn.map(|p| p.toughness as f64).sum(),

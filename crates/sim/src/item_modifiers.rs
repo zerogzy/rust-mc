@@ -1,11 +1,15 @@
 //! 物品的属性修饰符写在提示框里的那几行：「在主手时：」「7 攻击伤害」（原版 26.3 `world/item/component/ItemAttributeModifiers`、
-//! `ItemStack.addAttributeTooltips`）。附魔加的修饰符（效率的挖掘效率）没写：附魔还没有效果。
+//! `ItemStack.addAttributeTooltips`），和写在组件里的修饰符怎么加到穿着、拿着它的人身上（`LivingEntity.collectEquipmentChanges`）。
+//! 提示框里没有附魔加的修饰符（效率的挖掘效率）。
 
+use crate::attribute::Attribute;
 use crate::commands::full_id;
 use crate::commands::nbt::{Compound, Tag};
-use crate::components::get;
-use crate::item::Stack;
-use crate::mob::attributes::ModifierOperation;
+use crate::components::{get, patch};
+use crate::item::{Slot, Stack};
+use crate::mob::attributes::{AttributeModifier, ModifierOperation};
+use crate::mob::monster::EquipmentSlot;
+use world::Identifier;
 use world::blocks::Item;
 
 pub(crate) const KEY: &str = "minecraft:attribute_modifiers";
@@ -52,6 +56,55 @@ pub(crate) fn of_item(item: &Item) -> Option<Tag> {
         }
     }
     (!out.is_empty()).then_some(Tag::List(out))
+}
+
+/// 物品默认的武器、护甲数值还算不算：自己写了修饰符组件的（战利品表、命令写的，或者去掉了）不算，坏了的也不算。
+pub fn has_defaults(s: &Stack) -> bool {
+    !(s.comps != 0 && patch(s.comps).contains_key(KEY)) && !broken(s)
+}
+
+/// 耐久掉光了还没碎（`ItemStack.isBroken`；命令给得出来）：什么修饰符都不起作用。
+fn broken(s: &Stack) -> bool {
+    s.damaged() && s.damage >= s.durability()
+}
+
+/// 主手拿着这一叠，物品默认的伤害、攻击速度（[`crate::item::weapon`]）；默认的不算时和空手一样，自己写的那些由 [`changes`] 加。
+pub fn weapon(s: Option<&Stack>) -> (f32, f32) {
+    crate::item::weapon(s.filter(|s| has_defaults(s)).map_or("", |s| s.name()))
+}
+
+/// 这一叠自己写的修饰符里，放在 `slot` 时起作用的（`ItemAttributeModifiers.forEach`）。
+fn own(s: &Stack, slot: EquipmentSlot) -> Vec<(Attribute, AttributeModifier)> {
+    if s.comps == 0 {
+        return Vec::new();
+    }
+    let Some(Some(Tag::List(all))) = patch(s.comps).get(KEY) else { return Vec::new() };
+    let one = |t: &Tag| {
+        let m = t.as_compound()?;
+        let word = |k: &str| m.get(k).and_then(Tag::as_str);
+        if !crate::enchantment_helper::fits(word("slot").unwrap_or("any"), slot) {
+            return None;
+        }
+        let (id, amount, operation) = (Identifier::parse(word("id")?).ok()?, m.get("amount")?.as_f64()?, ModifierOperation::named(word("operation")?)?);
+        Some((Attribute::from_id(&full_id(word("type")?))?, AttributeModifier { id, amount, operation }))
+    };
+    all.iter().filter_map(one).collect()
+}
+
+/// 要去掉的修饰符。
+pub type Gone = Vec<(Attribute, Identifier)>;
+/// 要加上的修饰符。
+pub type Added = Vec<(Attribute, AttributeModifier)>;
+
+/// 六个装备格（按 [`EquipmentSlot::ALL`]）从 `was` 换成 `now`，物品自己写的修饰符要去掉哪些、再加上哪些。
+/// 一格一格换，按名字去掉：两格的名字一样时只算一个，拿走一格的，另一格的也没了，要等那一格也变了才回来（原版也这样）。
+pub fn changes(was: &[Slot; 6], now: &[Slot; 6]) -> (Gone, Added) {
+    let (mut gone, mut added) = (Vec::new(), Vec::new());
+    for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate().filter(|(k, _)| was[*k] != now[*k]) {
+        gone.extend(was[k].iter().flat_map(|s| own(s, slot)).map(|(a, m)| (a, m.id)));
+        added.extend(now[k].iter().filter(|s| !broken(s)).flat_map(|s| own(s, slot)));
+    }
+    (gone, added)
 }
 
 /// 提示框里这一叠的修饰符那几行：(字, 颜色)。`base_speed` 是玩家的基础攻击速度。
