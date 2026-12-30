@@ -86,7 +86,7 @@ fn full(id: &str) -> String {
     if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") }
 }
 
-fn color_named(name: &str) -> Option<u8> {
+pub fn color_named(name: &str) -> Option<u8> {
     COLORS.iter().position(|c| *c == name).map(|i| i as u8)
 }
 
@@ -184,12 +184,7 @@ impl ItemBehaviour for BannerItem {
     }
 
     fn append_hover_text(&self, stack: &Stack, t: &mut HoverText) {
-        if hidden(stack) {
-            return;
-        }
-        for l in layers(stack).iter().take(6) {
-            t.translatable(&l.description(), GRAY);
-        }
+        hover_text(stack, t);
     }
 
     fn craft_special(&self, grid: &[Slot], _: usize) -> Slot {
@@ -216,6 +211,16 @@ impl ItemBehaviour for MapItem {
         }
         let tag = u.stack().map_or(0, |s| s.tag);
         if c.edits().lv.toggle_map_banner(tag, hit.pos, state) { InteractionResult::Success } else { InteractionResult::Fail }
+    }
+}
+
+/// 提示框里列图案（`BannerPatternLayers.addToTooltip`），旗帜和盾牌一样。
+pub fn hover_text(stack: &Stack, t: &mut HoverText) {
+    if hidden(stack) {
+        return;
+    }
+    for l in layers(stack).iter().take(6) {
+        t.translatable(&l.description(), GRAY);
     }
 }
 

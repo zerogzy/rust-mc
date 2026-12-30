@@ -1051,11 +1051,20 @@ impl Builder {
     /// 往已有的物品页 `tab`（`Registry::tabs` 的下标）末尾加一个物品（NeoForge `BuildCreativeModeTabContentsEvent.accept`，
     /// mod-entities design.md D6）。页不存在、编号不是物品时报错。
     pub fn append_to_tab(&mut self, tab: usize, item: BlockId) -> Result<(), String> {
+        self.insert_in_tab(tab, item, None)
+    }
+
+    /// 同 [`Self::append_to_tab`]，`before` 有的话插在它前面（NeoForge `insertBefore`）；页里没有它时报错。
+    pub fn insert_in_tab(&mut self, tab: usize, item: BlockId, before: Option<&str>) -> Result<(), String> {
         let r = &self.reg;
         let k = if item >= super::ITEM_BASE { r.extra.get((item - super::ITEM_BASE) as usize).copied() } else { r.states.get(item as usize).map(|s| r.item_of[s.block as usize]) };
         let k = k.filter(|&k| k != u16::MAX).ok_or_else(|| format!("编号 {item} 不是物品，加不进物品页"))?;
         let t = self.reg.tabs.get_mut(tab).ok_or_else(|| format!("没有第 {tab} 个物品页"))?;
-        t.push(k);
+        let at = match before {
+            Some(n) => t.iter().position(|&i| self.reg.items[i as usize].ident.as_str() == n).ok_or_else(|| format!("第 {tab} 个物品页里没有 {n}"))?,
+            None => t.len(),
+        };
+        t.insert(at, k);
         Ok(())
     }
 
