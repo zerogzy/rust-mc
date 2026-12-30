@@ -139,7 +139,7 @@ fn 穿墙() {
     let r = s.step(along(6.5));
     s.send(r);
     let out = s.tick();
-    assert!(matches!(out[..], [Place { pos, turn: None, .. }] if pos == along(4.6)), "{out:?}");
+    assert!(matches!(out[..], [Place { pos, turn: Turn::KEEP, .. }] if pos == along(4.6)), "{out:?}");
     assert_eq!(s.g.player.pos, along(4.6));
     // 照做以后接着走得动
     let r = s.step(along(4.0));
