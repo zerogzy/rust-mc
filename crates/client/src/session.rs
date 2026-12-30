@@ -77,7 +77,7 @@ pub(crate) fn create(n: &NewWorld) -> Create {
 /// `loaded` = None：不读写存档（基准、自测）。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
 pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, dir: &str) -> Result<Opened, String> {
     // 权威的世界就在这条线程上
-    jvmbridge::follows(false);
+    jvmbridge::set_role(jvmbridge::Role::Server);
     let half_cfg = half::Config {
         dir: (loaded.is_some() || new.is_some()).then(|| cfg.root.join(dir)),
         jar: crate::paths::jar(),
@@ -120,7 +120,7 @@ pub fn open(cfg: &Config, loaded: Option<save::Loaded>, new: Option<&NewWorld>, 
 /// `beside` = 服务端在同一个进程的另一条线程上：两边用同一批模组处理器，世界的事只由服务端那边触发，先告诉兼容桥这条线程是跟着的。
 /// 要在下面的 `fire_load` 之前说，不然桥会当成换了世界，把服务端正在用的玩家对象换掉。
 pub fn shadow(view: i32, pools: &Arc<jobs::Pools>, options: &Options, hooks: Arc<sim::hooks::Hooks>, beside: bool) -> Opened {
-    jvmbridge::follows(beside);
+    jvmbridge::set_role(jvmbridge::Role::Client { beside });
     let terrain = Arc::new(world::terrain_gen::Terrain::flat());
     let mut streamer = Streamer::new(terrain.clone(), view, pools.clone());
     let lod = LodStreamer::new(terrain.clone(), ((view - 1) * 16) as f32, 0, pools.clone());

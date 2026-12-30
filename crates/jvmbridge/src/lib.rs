@@ -25,6 +25,8 @@ mod render;
 mod seat;
 mod select;
 mod spawn;
+mod task;
+mod ticks;
 mod vm;
 
 use modjar::Jars;
@@ -34,7 +36,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub use menu::show_menu;
 pub use mob::{flush_dropped, wrapped_goal};
-pub use people::{Predicting, client_side, following, follows, predicting, riding, set_riding};
+pub use people::{Predicting, Role, client_side, predicting, riding, role, set_riding, set_role};
+pub use task::{drop_client_tasks, run_client_tasks};
 pub use vm::Info;
 
 /// [`load`] 的选项。
@@ -46,6 +49,8 @@ pub struct Options {
     pub java_dir: PathBuf,
     /// 给了就只在这些目录里找 Java 25，不看环境变量和 `run/`（测试用）。
     pub homes: Option<Vec<PathBuf>>,
+    /// 专用服务器：没有客户端，碰 `Minecraft`、`RenderSystem` 的模组和在原版里一样得到 `NoClassDefFoundError`。
+    pub dedicated: bool,
 }
 
 /// Rust 调进 Java 的次数。
@@ -176,6 +181,7 @@ fn boot(o: &Options) -> Result<&'static vm::Vm, String> {
         Some(h) => h.iter().map(|d| java_home::Place { what: "指定的目录".into(), dir: d.clone() }).collect(),
         None => java_home::places(&o.java_dir),
     };
+    classes::set_dedicated(o.dedicated);
     let home = java_home::find(&places, vm::JVM_DLL).map_err(|e| format!("没有找到能用的 Java。找过：{e}"))?;
     vm::start(&home)
 }

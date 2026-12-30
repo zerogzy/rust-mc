@@ -5,10 +5,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.rmc.Extra;
+import rmc.bridge.BlockEntities;
 
 /**
  * 客户端预测时的世界：读写的是预测的那一份，改了的方块等服务端确认，声音、掉落这些不算数。
- * 还没有自己的方块实体和实体：getBlockEntity 总是 null。
+ * 方块实体是客户端自己的一份，每次回调从引擎重抄，改了不写回；还没有自己的实体。
  */
 public class ClientLevel extends Level {
     @Extra
@@ -23,7 +24,7 @@ public class ClientLevel extends Level {
 
     @Override
     public BlockEntity getBlockEntity(BlockPos pos) {
-        return null;
+        return BlockEntities.onClient(pos);
     }
 
     /** 原版没有重写 LevelWriter 的这一个：客户端的实体只从服务端来。 */

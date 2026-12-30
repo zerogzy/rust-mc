@@ -26,7 +26,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, TryLockError};
 use world::BlockId;
 
 /// `registerMob` 里 overrides 的位。
@@ -132,15 +132,19 @@ impl JavaMob {
     }
 }
 
-/// 这只的副本的编号，没有就建；建不出来是 None（只写一次日志）。
-fn ensure(m: &Mob, ti: usize, t: &TypeInfo) -> Option<i32> {
+/// 这只的副本的编号，没有就建；建不出来是 None（只写一次日志）。别的线程正在建时，`wait` 是 false 的不等，当没有。
+fn ensure(m: &Mob, ti: usize, t: &TypeInfo, wait: bool) -> Option<i32> {
     let h = &m.data::<JavaMob>()?.0;
     match h.id.load(Ordering::Relaxed) {
         0 => {}
         id => return (id > 0).then_some(id),
     }
     // 建的时候一直拿着这把锁：模拟线程和渲染线程同时头一次碰这一只时，后到的等先到的建完，不会建出两个
-    let mut slot = h.saved.lock().unwrap_or_else(|e| e.into_inner());
+    let mut slot = match h.saved.try_lock() {
+        Ok(slot) => slot,
+        Err(TryLockError::WouldBlock) if !wait => return None,
+        Err(_) => h.saved.lock().unwrap_or_else(|e| e.into_inner()),
+    };
     match h.id.load(Ordering::Relaxed) {
         0 => {}
         id => return (id > 0).then_some(id),
@@ -170,10 +174,10 @@ fn ensure(m: &Mob, ti: usize, t: &TypeInfo) -> Option<i32> {
 }
 
 /// 画这一只要用的副本：没有就建（没走过一刻的、没有任何每刻回调的生物，第一次进 Java 就是画它的时候）。
-/// 不是走桥的生物、建不出来是 None。
+/// 不是走桥的生物、建不出来是 None；服务端正在建它时也是，这一帧不画，不等（openspec 变更 bridge-threading，design.md D9）。
 pub(crate) fn copy_for_render(m: &Mob) -> Option<i32> {
     let (ti, t) = type_of(m.kind)?;
-    ensure(m, ti, &t)
+    ensure(m, ti, &t, false)
 }
 
 /// 每次进 Java 前填进副本的 14 个数：位置、上一刻的位置、朝向、俯仰、存在几刻、在不在水里、落没落地、编号、是不是幼年、生命。
@@ -360,7 +364,7 @@ fn doubles<'e>(env: &mut jni::JNIEnv<'e>, v: &[f64]) -> jni::errors::Result<JDou
 /// 调这只生物的一条 Java Goal 的一个方法；出错、副本建不出来是 None。
 fn java_goal(ctx: &mut GoalCtx, inner: Option<&mut Box<dyn GoalBehaviour>>, ti: usize, index: usize, method: u8) -> Option<bool> {
     let t = type_at(ti)?;
-    let h = ensure(ctx.mob(), ti, &t)?;
+    let h = ensure(ctx.mob(), ti, &t, true)?;
     let st = state(ctx.mob(), ctx.tick_count());
     let frame = Frame::Goal(std::ptr::from_mut(ctx).cast(), inner.map(|i| std::ptr::from_mut::<dyn GoalBehaviour>(&mut **i)));
     let r = upcall(Call::Goal, Some(frame), |env| {
@@ -381,7 +385,7 @@ fn java_goal(ctx: &mut GoalCtx, inner: Option<&mut Box<dyn GoalBehaviour>>, ti: 
 /// 重写的 `aiStep`。
 fn ai_step(ctx: &mut GoalCtx) {
     let Some((ti, t)) = type_of(ctx.mob().kind) else { return };
-    let Some(h) = ensure(ctx.mob(), ti, &t) else { return };
+    let Some(h) = ensure(ctx.mob(), ti, &t, true) else { return };
     let st = state(ctx.mob(), ctx.tick_count());
     let frame = Frame::Goal(std::ptr::from_mut(ctx).cast(), None);
     let r = upcall(Call::AiStep, Some(frame), |env| {

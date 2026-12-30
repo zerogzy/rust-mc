@@ -60,33 +60,42 @@ public final class Events {
     private Events() {}
 
     // 和 Rust 的 event.rs 一一对应
-    private static final int TICK = 0;
-    private static final int BREAK = 1;
-    private static final int DROPS = 2;
-    private static final int PLACE = 3;
-    private static final int LEFT_BLOCK = 4;
-    private static final int RIGHT_BLOCK = 5;
-    private static final int RIGHT_ITEM = 6;
-    private static final int INTERACT = 7;
-    private static final int ATTACK = 8;
-    private static final int SPEED = 9;
-    private static final int CLONE = 10;
-    private static final int DAMAGE = 11;
-    private static final int DEATH = 12;
-    private static final int PICK_PRE = 13;
-    private static final int PICK_POST = 14;
-    private static final int TOSS = 15;
-    private static final int LOAD = 16;
-    private static final int SAVE = 17;
-    private static final int UNLOAD = 18;
+    private static final int BREAK = 0;
+    private static final int DROPS = 1;
+    private static final int PLACE = 2;
+    private static final int LEFT_BLOCK = 3;
+    private static final int RIGHT_BLOCK = 4;
+    private static final int RIGHT_ITEM = 5;
+    private static final int INTERACT = 6;
+    private static final int ATTACK = 7;
+    private static final int SPEED = 8;
+    private static final int CLONE = 9;
+    private static final int DAMAGE = 10;
+    private static final int DEATH = 11;
+    private static final int PICK_PRE = 12;
+    private static final int PICK_POST = 13;
+    private static final int TOSS = 14;
+    private static final int LOAD = 15;
+    private static final int SAVE = 16;
+    private static final int UNLOAD = 17;
+
+    // 每刻的，和 Rust 的 ticks.rs 一一对应，一个一位
+    private static final int SERVER_PRE = 1;
+    private static final int LEVEL_PRE = 1 << 1;
+    private static final int LEVEL_POST = 1 << 2;
+    private static final int SERVER_POST = 1 << 3;
+    private static final int PLAYER_PRE = 1 << 4;
+    private static final int PLAYER_POST = 1 << 5;
+
+    private static final Map<Class<?>, Integer> TICKS = Map.of(
+            ServerTickEvent.Pre.class, SERVER_PRE,
+            LevelTickEvent.Pre.class, LEVEL_PRE,
+            LevelTickEvent.Post.class, LEVEL_POST,
+            ServerTickEvent.Post.class, SERVER_POST,
+            PlayerTickEvent.Pre.class, PLAYER_PRE,
+            PlayerTickEvent.Post.class, PLAYER_POST);
 
     private static final Map<Class<?>, Integer> KINDS = Map.ofEntries(
-            Map.entry(ServerTickEvent.Pre.class, TICK),
-            Map.entry(ServerTickEvent.Post.class, TICK),
-            Map.entry(LevelTickEvent.Pre.class, TICK),
-            Map.entry(LevelTickEvent.Post.class, TICK),
-            Map.entry(PlayerTickEvent.Pre.class, TICK),
-            Map.entry(PlayerTickEvent.Post.class, TICK),
             Map.entry(BreakBlockEvent.class, BREAK),
             Map.entry(BlockDropsEvent.class, DROPS),
             Map.entry(BlockEvent.EntityPlaceEvent.class, PLACE),
@@ -124,13 +133,17 @@ public final class Events {
     private static final Set<String> SEALED = new HashSet<>();
     private static final Set<String> WARNED = new HashSet<>();
 
-    /** 每刻的六个事件要按先后触发，所以不分优先级，一次全做。 */
     private static int key(int kind, EventPriority p) {
-        return kind * 8 + (kind == TICK ? EventPriority.NORMAL : p).ordinal();
+        return kind * 8 + p.ordinal();
     }
 
     /** 登记了一个监听。 */
     public static synchronized void added(boolean modBus, String mod, Class<?> type, EventPriority priority) {
+        Integer tick = TICKS.get(type);
+        if (tick != null) {
+            Native.tickWanted(tick);
+            return;
+        }
         Integer kind = KINDS.get(type);
         if (kind == null) {
             // 模组自己的事件由模组自己触发，不用管
@@ -165,28 +178,24 @@ public final class Events {
         return (Bus) NeoForge.EVENT_BUS;
     }
 
-    /** 每刻每个玩家一次；world 是这一刻里的头一个玩家，服务端和世界的四个跟着他触发，六个按 NeoForge 的先后。 */
-    static void tick(String mod, int tick, boolean world, float yaw, float pitch) {
-        String before = ModLoading.enter(mod);
-        try {
-            Player p = Callbacks.player(yaw, pitch);
-            Bus bus = game();
-            MinecraftServer server = MinecraftServer.INSTANCE;
-            server.rmcTick(tick);
-            ServerLevel level = ServerLevel.INSTANCE;
-            if (world) {
-                bus.fire(new ServerTickEvent.Pre(HAS_TIME, server), mod, null);
-                bus.fire(new LevelTickEvent.Pre(HAS_TIME, level), mod, null);
-            }
-            bus.fire(new PlayerTickEvent.Pre(p), mod, null);
-            bus.fire(new PlayerTickEvent.Post(p), mod, null);
-            if (world) {
-                bus.fire(new LevelTickEvent.Post(HAS_TIME, level), mod, null);
-                bus.fire(new ServerTickEvent.Post(HAS_TIME, server), mod, null);
-            }
-        } finally {
-            ModLoading.enter(before);
-        }
+    /** 一刻里服务端和世界的四个点，which 是 TICKS 里的编号。 */
+    static void moment(int which) {
+        MinecraftServer server = MinecraftServer.INSTANCE;
+        ServerLevel level = ServerLevel.INSTANCE;
+        game().fireAll(switch (which) {
+            case SERVER_PRE -> new ServerTickEvent.Pre(HAS_TIME, server);
+            case LEVEL_PRE -> new LevelTickEvent.Pre(HAS_TIME, level);
+            case LEVEL_POST -> new LevelTickEvent.Post(HAS_TIME, level);
+            case SERVER_POST -> new ServerTickEvent.Post(HAS_TIME, server);
+            default -> throw new IllegalArgumentException("没有编号是 " + which + " 的每刻事件");
+        });
+    }
+
+    /** 每刻每个玩家一次。 */
+    static void playerTick(float yaw, float pitch) {
+        Player p = Callbacks.player(yaw, pitch);
+        game().fireAll(new PlayerTickEvent.Pre(p));
+        game().fireAll(new PlayerTickEvent.Post(p));
     }
 
     /**

@@ -12,8 +12,11 @@
 mod common;
 
 use common::*;
+use game::step::Budget;
 use glam::{DVec3, IVec3};
+use common::table::Table;
 use modtest::Game;
+use server::{DedicatedServer, Tuning, WorldSetup};
 use sim::hooks::{Actor, AttackEntity, BreakSpeed, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, LevelLoad, LevelSave, LevelUnload, TriState};
 use sim::item::Stack;
 use sim::level::View;
@@ -21,9 +24,10 @@ use sim::mob::{Kind, Mob, PLAYER};
 use sim::place::{E, UP};
 use sim::vitals::{Cause, Effect};
 use std::path::Path;
+use std::time::Duration;
 use world::blocks::reg;
 use world::log::Capture;
-use world::{AIR, BlockId};
+use world::{AIR, BlockId, STONE};
 
 /// 监听事件和登记配置的测试模组。
 const EVENTS: &str = "rmc_test_events";
@@ -438,6 +442,31 @@ fn startup_events_in_order() {
     });
 }
 
+// compat-bridge-events / 启动阶段的事件 / 两个模组的任务
+#[test]
+fn enqueued_work_waits_for_every_mod() {
+    in_child("enqueued_work_waits_for_every_mod", |dir| {
+        copy_test_jar(&subdir(dir, "mods"), "rmc_test_early");
+        let s = start_with(dir, EVENTS);
+        let got: Vec<String> = said(&s.log).into_iter().filter(|l| ["first ", "life FMLCommon", "enqueued", "life FMLClient"].iter().any(|p| l.starts_with(p))).collect();
+        assert_eq!(
+            got,
+            [
+                "first setup",
+                "first queued false false",
+                "life FMLCommonSetupEvent",
+                "first task",
+                "enqueued",
+                "first client true 早",
+                "life FMLClientSetupEvent",
+            ]
+        );
+        assert_eq!(count_lines(&s.log, &["rmc_test_early", "FMLCommonSetupEvent", "测试用的任务错误"]), 1, "抛的异常应写一条：{:#?}", s.log);
+        // 任务算在它自己的模组头上。引擎的订阅在这之前就定了，这时才登记的监听收不到（compat-bridge-2 的欠账），警告里要是它的名字
+        assert_eq!(count_lines(&s.log, &["模组 rmc_test_early 在启动以后才监听", "LevelEvent$Load"]), 1, "{:#?}", s.log);
+    });
+}
+
 // ---------------- 每刻和延后执行 ----------------
 
 // compat-bridge-events / 每刻和延后执行 / 每刻一次
@@ -451,7 +480,8 @@ fn ticks_fire_once_each() {
     assert_eq!(ticks.len(), 5 * 6, "每刻六个事件各一次：{ticks:#?}");
     let mut counts = Vec::new();
     for t in ticks.chunks(6) {
-        assert_eq!(t[..5], ["tick server.pre", "tick level.pre", "tick player.pre", "tick player.post", "tick level.post"], "一刻里的先后");
+        // 引擎的玩家在世界之前走（bridge-threading design.md D6）
+        assert_eq!(t[..5], ["tick server.pre", "tick player.pre", "tick player.post", "tick level.pre", "tick level.post"], "一刻里的先后");
         // "tick server.post <刻数> <是不是服务端线程组>"
         let n = t[5].strip_prefix("tick server.post ").and_then(|r| r.strip_suffix(" true"));
         counts.push(n.and_then(|n| n.parse::<i64>().ok()).unwrap_or_else(|| panic!("最后应是服务端线程组里的 server.post，是 {}", t[5])));
@@ -465,6 +495,80 @@ fn ticks_fire_once_each() {
     g.tick(2);
     assert_eq!(said_with(&log, "tick server.pre").len(), 2, "玩家死着时 server.pre 应照常");
     assert_eq!(said_with(&log, "tick server.post ").len(), 2, "玩家死着时 server.post 应照常");
+}
+
+// compat-bridge-events / 每刻和延后执行 / 世界走之前和之后
+#[test]
+fn world_moves_between_pre_and_post() {
+    in_child("world_moves_between_pre_and_post", |dir| {
+        copy_test_jar(&subdir(dir, "mods"), "rmc_test_early");
+        let s = start_with(dir, EVENTS);
+        // 四个事件点在 `Game::tick_all` 里的位置要用真的 Game 看
+        let mut t = Table::new(&s);
+        t.put(P, "rmc_test_early:flipper");
+        assert_eq!(t.block(P + IVec3::Y), AIR, "前提：上面一格先是空的");
+
+        let log = Capture::start();
+        t.ticks(1);
+        assert_eq!(t.block(P + IVec3::Y), STONE, "前提：这一刻换过了");
+        assert_eq!(
+            said_with(&log, "around "),
+            [
+                "around server.pre early Block{minecraft:air}",
+                "around server.pre events Block{minecraft:air}",
+                "around level.pre early Block{minecraft:air}",
+                "around level.pre events Block{minecraft:air}",
+                "around level.post early Block{minecraft:stone}",
+                "around level.post events Block{minecraft:stone}",
+                "around server.post early Block{minecraft:stone}",
+                "around server.post events Block{minecraft:stone}",
+            ]
+        );
+    });
+}
+
+// compat-bridge-events / 每刻和延后执行 / 没人在场
+#[test]
+fn ticks_fire_with_nobody_there() {
+    in_child("ticks_fire_with_nobody_there", |dir| {
+        let s = start_with(dir, EVENTS);
+        let home = subdir(dir, "server");
+        let text = "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nlevel-type=minecraft:flat\nview-distance=2\npause-when-empty-seconds=0\n";
+        std::fs::write(home.join("server.properties"), text).unwrap();
+        let setup = WorldSetup { hooks: s.hooks.clone(), ..WorldSetup::plain() };
+        let mut server = DedicatedServer::start(&home, Tuning { log: false, ..Tuning::default() }, setup).unwrap_or_else(|e| panic!("服务器起不来：{e}"));
+        let log = Capture::start();
+        for _ in 0..5 {
+            server.tick();
+        }
+        for kind in ["server.pre", "level.pre", "level.post", "server.post"] {
+            assert_eq!(said_with(&log, &format!("tick {kind}")).len(), 5, "{kind} 应每刻一次");
+        }
+        assert_eq!(said_with(&log, "tick player."), Vec::<String>::new(), "没有玩家");
+        // "tick server.post <刻数> <是不是服务端线程组>"
+        let counts: Vec<i64> = said_with(&log, "tick server.post ").iter().map(|l| l.split(' ').nth(2).unwrap().parse().unwrap()).collect();
+        assert!(counts.windows(2).all(|w| w[1] == w[0] + 1), "getTickCount 应每次加 1：{counts:?}");
+    });
+}
+
+// compat-bridge-events / 每刻和延后执行（正文：世界每走一刻各一次；补跑的刻和冻结着的刻也是，刻数每次打开世界从头数）
+#[test]
+fn catch_up_ticks_fire_the_world_events() {
+    let (s, _g) = shared(EVENTS);
+    // 上一次的世界走过几刻，刻数不接着数
+    Table::new(s).ticks(3);
+    let mut t = Table::new(s);
+    t.g.lv.tick.set_rate(100.0);
+    let budget = Budget::new(Duration::from_secs(30));
+    for (n, frozen) in [(1, false), (2, true)] {
+        t.g.lv.tick.set_frozen(frozen);
+        let before = t.g.lv.time;
+        let log = Capture::start();
+        assert!(t.g.extra_tick(&mut t.w, &mut 1.0, &budget).is_some(), "前提：要补跑一刻");
+        assert_eq!(t.g.lv.time, before + u64::from(!frozen), "前提：冻结着时世界不走");
+        let want = ["tick server.pre".into(), "tick level.pre".into(), "tick level.post".into(), format!("tick server.post {n} true")];
+        assert_eq!(said_with(&log, "tick "), want, "frozen={frozen}");
+    }
 }
 
 // compat-bridge-events / 每刻和延后执行 / 延后执行

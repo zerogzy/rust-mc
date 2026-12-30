@@ -2,7 +2,7 @@
 
 use crate::block::{FROM_JAVA, code};
 use crate::context::{self, World};
-use crate::register;
+use crate::{people, register};
 use crate::vm::{method, strings};
 use glam::{DVec3, IVec3};
 use jni::objects::{JClass, JFloatArray, JIntArray, JObject, JObjectArray, JString};
@@ -116,7 +116,8 @@ pub fn methods() -> Vec<NativeMethod> {
     all.extend(crate::spawn::methods());
     all.extend(crate::render::methods());
     all.extend(crate::payload::methods());
-    all.extend(crate::people::methods());
+    all.extend(crate::task::methods());
+    all.extend(crate::ticks::methods());
     all.extend([
         method("registerSpawnEgg", "(Ljava/lang/String;[I[FLjava/lang/String;)I", register_spawn_egg as *mut c_void),
         method("tabAccept", "(Ljava/lang/String;[I)V", tab_accept as *mut c_void),
@@ -155,16 +156,18 @@ pub fn methods() -> Vec<NativeMethod> {
         method("isRainingAt", "(III)Z", is_raining_at as *mut c_void),
         method("levelEvent", "(IIIII)V", level_event as *mut c_void),
         method("clientSide", "()Z", client_side as *mut c_void),
+        method("section", "(III)[I", section as *mut c_void),
+        method("inside", "()Z", inside as *mut c_void),
         method("gameTime", "()J", game_time as *mut c_void),
         method("nextInt", "(I)I", next_int as *mut c_void),
         method("nextFloat", "()F", next_float as *mut c_void),
-        method("held", "(I)[I", held as *mut c_void),
+        method("held", "(II)[I", held as *mut c_void),
         method("setHeld", "(IIIII)V", set_held as *mut c_void),
         method("shrinkHeld", "(II)V", shrink_held as *mut c_void),
         method("hurtHeld", "(II)V", hurt_held as *mut c_void),
-        method("give", "(III)V", give as *mut c_void),
-        method("creative", "()Z", creative as *mut c_void),
-        method("sneaking", "()Z", sneaking as *mut c_void),
+        method("give", "(IIII)V", give as *mut c_void),
+        method("creative", "(I)Z", creative as *mut c_void),
+        method("sneaking", "(I)Z", sneaking as *mut c_void),
         method("superUse", "(IIIIZ)I", super_use as *mut c_void),
         method("superPlacement", "(I)I", super_placement as *mut c_void),
         method("superUpdateShape", "(IIIIII)I", super_update_shape as *mut c_void),
@@ -462,6 +465,7 @@ fn not_here(what: &str) {
 fn edit<R: Default>(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx) -> R) -> Result<R, String> {
     context::with(|w| match w {
         World::Edit(c) | World::Use(c, _) => Ok(f(c)),
+        World::Level(t) => Ok(f(&mut t.level())),
         World::View(_) | World::Place(_) | World::Compare(_) => {
             read_only(what);
             Ok(R::default())
@@ -478,6 +482,7 @@ fn edit_or(what: &str, f: impl FnOnce(&mut sim::behavior::BlockCtx), cmds: impl 
     context::with(|mut w| {
         match &mut w {
             World::Edit(c) | World::Use(c, _) => f(c),
+            World::Level(t) => f(&mut t.level()),
             World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
             World::Finish(_) | World::Event(_) => {
                 for c in cmds() {
@@ -498,6 +503,20 @@ extern "system" fn get_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jin
             None => context::with(|w| w.get(p).map(|s| s as jint)),
         }
     })
+}
+
+/// 一个区段的 4096 格，给模组自己的线程成片地读（openspec 变更 bridge-threading，design.md D4）。
+extern "system" fn section<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> JIntArray<'a> {
+    guard_obj(&mut env, |env| {
+        let base = IVec3::new(x, y, z) * 16;
+        let cells = context::with(|w| (0..4096).map(|i| w.get(base + IVec3::new(i & 15, i >> 8, i >> 4 & 15)).map(|s| s as i32)).collect::<Result<Vec<_>, _>>())?;
+        int_array(env, &cells)
+    })
+}
+
+/// 这条线程现在是不是在引擎的回调里。
+extern "system" fn inside<'a>(_: Env<'a>, _: Class<'a>) -> jboolean {
+    (context::active() || crate::mob::active()) as jboolean
 }
 
 extern "system" fn set_block<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, flags: jint) -> jboolean {
@@ -626,9 +645,9 @@ extern "system" fn next_float<'a>(mut env: Env<'a>, _: Class<'a>) -> jfloat {
 
 // ---------------- 玩家 ----------------
 
-extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint) -> JIntArray<'a> {
+extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
-        let s = context::with(|w| Ok(w.held(hand == 1)))?;
+        let s = people::look(who as u32, |w| Some(w.held(hand == 1)), |s| s.held[(hand == 1) as usize])?.flatten();
         int_array(env, &s.map_or([-1, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.comps as i32]))
     })
 }
@@ -638,7 +657,7 @@ fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(
     context::with(|mut w| {
         match w {
             World::View(_) | World::Place(_) | World::Compare(_) => read_only(what),
-            World::Event(_) => not_here(what),
+            World::Event(_) | World::Level(_) => not_here(what),
             _ => {
                 let s = w.held(hand == 1);
                 w.set_held(hand == 1, f(s));
@@ -679,23 +698,24 @@ extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amo
                 }
                 World::Edit(_) | World::Use(..) => {}
                 World::View(_) | World::Place(_) | World::Compare(_) => read_only("hurtAndBreak"),
-                World::Finish(_) | World::Event(_) => not_here("hurtAndBreak"),
+                World::Finish(_) | World::Event(_) | World::Level(_) => not_here("hurtAndBreak"),
             }
             Ok(())
         })
     })
 }
 
-extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint, comps: jint) {
+extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, id: jint, count: jint, comps: jint) {
     guard(&mut env, |_| {
         item(id)?;
+        let who = who as u32;
         context::with(|mut w| {
             for s in piles(id, count, comps) {
                 match &mut w {
                     // 方块的右键走引擎原来的那条路
-                    World::Edit(c) => c.give(s),
+                    World::Edit(c) if who == people::who() => c.give(s),
                     w => {
-                        if !w.cmd(Cmd::Give(s)) {
+                        if !w.cmd_to(who, Cmd::Give(s)) {
                             read_only("placeItemBackInInventory");
                         }
                     }
@@ -710,12 +730,12 @@ extern "system" fn client_side<'a>(_: Env<'a>, _: Class<'a>) -> jboolean {
     crate::people::client_side() as jboolean
 }
 
-extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
-    guard(&mut env, |_| context::with(|w| Ok(w.creative() as jboolean)))
+extern "system" fn creative<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
+    guard(&mut env, |_| Ok(people::look(who as u32, |w| Some(w.creative()), |s| s.creative)?.unwrap_or(false) as jboolean))
 }
 
-extern "system" fn sneaking<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
-    guard(&mut env, |_| context::with(|w| Ok(w.sneaking() as jboolean)))
+extern "system" fn sneaking<'a>(mut env: Env<'a>, _: Class<'a>, who: jint) -> jboolean {
+    guard(&mut env, |_| Ok(people::look(who as u32, |w| Some(w.sneaking()), |s| s.sneaking)?.unwrap_or(false) as jboolean))
 }
 
 // ---------------- super（design.md D8） ----------------
@@ -747,6 +767,7 @@ extern "system" fn super_update_shape<'a>(mut env: Env<'a>, _: Class<'a>, id: ji
                 World::Edit(c) | World::Use(c, _) => c.view().vanilla_update_shape(id, p, d, n),
                 World::View(v) => v.vanilla_update_shape(id, p, d, n),
                 World::Place(c) => c.view.vanilla_update_shape(id, p, d, n),
+                World::Level(t) => t.view().vanilla_update_shape(id, p, d, n),
                 World::Finish(_) | World::Event(_) | World::Compare(_) => return Err("super.updateShape 只能在方块的回调里调".into()),
             } as jint)
         })
