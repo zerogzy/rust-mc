@@ -1,5 +1,5 @@
 //! 场景测试：开着暂停菜单时生成的村庄，箱子里的东西也要进存档（openspec 变更 vanilla-extra-villages，
-//! specs/vanilla-extra-villages/spec.md「村庄箱子里的东西」）。箱子、世界种子和对照的内容用 `village_chests.rs` 的。
+//! specs/vanilla-extra-villages/spec.md「暂停时生成的村庄」）。箱子、世界种子和对照的内容用 `village_chests.rs` 的。
 //!
 //! - 是 `integrated_server` 的子模块，用它的临时目录和客户端：真的单人服务端，在自己的线程上。
 //! - `set_for_thread` 管不到服务端的线程，所以用一个数据包启用村庄：里面只有官方 jar 自己的 `villages.json`，
@@ -55,7 +55,7 @@ fn chest_there(w: &StoreEdit) -> bool {
     w.store.column_loaded(p.x, p.z) && reg().block_ident(w.block(p.x, p.y, p.z)).as_str() == "minecraft:chest"
 }
 
-// vanilla-extra-villages / 村庄箱子里的东西 / 存盘再开（单人的服务端，暂停时生成的）
+// vanilla-extra-villages / 村庄箱子里的东西 / 暂停时生成的村庄
 #[test]
 fn 暂停时生成的箱子存盘再开() {
     // 没停过、没关过的世界里打开时的样子

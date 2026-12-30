@@ -1,5 +1,5 @@
 //! 场景测试：模组点名官方的结构集、含水、地物片、箱子的战利品，和老世界装上村庄（openspec 变更 vanilla-extra-villages，
-//! specs/vanilla-structures/spec.md 新加的四个场景，specs/vanilla-extra-villages/spec.md 的「老世界装上」）。
+//! specs/vanilla-structures/spec.md 新加的场景，specs/vanilla-extra-villages/spec.md 的「老世界装上」）。
 //!
 //! - 测试数据包由测试自己写进 `rmc-test-` 开头的临时目录，测完删；模板用 [`template`] 写成 gzip 的 NBT。
 //! - 自己的结构都放在 `local_modifications` 这个阶段：原版的结构没有一个在这个阶段（[`STEP`]），所以它是第 0 个，
@@ -347,9 +347,10 @@ fn waterlogged_in_water() {
     }
 }
 
-// 下面四个测试：原来不在水里的方块，旁边有水源时也灌上。该是什么照 26.3 `StructureTemplate.placeInWorld` 推：
+// 下面五个测试：原来不在水里的方块，旁边有水源时也灌上。该是什么照 26.3 `StructureTemplate.placeInWorld` 推：
 // 写之前那一格不是水源的，全部写完以后按 上、北、东、南、西 看邻居，有水源就灌上，一直重复到没有变化；这一片自己写的
-// 水源（`lockedFluids`）不算。片都是 7×7，要看的方块在正中间那一柱（[`mid`]），所以它们和邻居在同一个区块里，转了也是。
+// 水源（`lockedFluids`）不算。除了看区块边界的那个，片都是 7×7，要看的方块在正中间那一柱（[`mid`]），所以它们和邻居
+// 在同一个区块里，转了也是。
 
 /// 片里正中间那一柱、高 `y` 的格子。片的高度就是照这一柱的地面定的。
 const fn mid(y: i32) -> [i32; 3] {
@@ -367,37 +368,58 @@ const IGNORE: &str = "ignore_waterlogging";
 const DRY_FENCE: &str = "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]";
 const WET_FENCE: &str = "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=true,west=false]";
 
-/// 装着这些结构的生成器。数据包在生成器用完之前不能丢。
+/// 装着这些结构的生成器，模板都是 7×7×7。数据包在生成器用完之前不能丢。
 fn sea(name: &str, list: &[Sea]) -> (Temp, Arc<Terrain>) {
-    let oceans = ["ocean", "deep_ocean", "cold_ocean", "deep_cold_ocean", "lukewarm_ocean", "deep_lukewarm_ocean", "warm_ocean"].map(|b| format!("minecraft:{b}"));
-    let pack = new_pack(name);
-    for (id, cells, up, heightmap, liquid) in list {
-        let cells: Vec<Cell> = cells.iter().map(|&(p, block)| (p, block, None)).collect();
-        pack.write(&format!("data/rmc/structure/{id}.nbt"), &template([7, 7, 7], &cells));
-        pack.pool(id, single(id));
-        pack.structure(id, id, json!({ "biomes": oceans, "project_start_to_heightmap": heightmap, "start_height": { "absolute": up }, "liquid_settings": liquid }));
-    }
-    pack.set("sea", &list.iter().map(|s| s.0).collect::<Vec<_>>());
+    let pack = sea_pack(name, [7, 7, 7], list);
     let t = with_pack(&pack);
     (pack, t)
 }
 
+fn sea_pack(name: &str, size: [i32; 3], list: &[Sea]) -> Temp {
+    let oceans = ["ocean", "deep_ocean", "cold_ocean", "deep_cold_ocean", "lukewarm_ocean", "deep_lukewarm_ocean", "warm_ocean"].map(|b| format!("minecraft:{b}"));
+    let pack = new_pack(name);
+    for (id, cells, up, heightmap, liquid) in list {
+        let cells: Vec<Cell> = cells.iter().map(|&(p, block)| (p, block, None)).collect();
+        pack.write(&format!("data/rmc/structure/{id}.nbt"), &template(size, &cells));
+        pack.pool(id, single(id));
+        pack.structure(id, id, json!({ "biomes": oceans, "project_start_to_heightmap": heightmap, "start_height": { "absolute": up }, "liquid_settings": liquid }));
+    }
+    pack.set("sea", &list.iter().map(|s| s.0).collect::<Vec<_>>());
+    pack
+}
+
 /// 找一个 `rmc:<id>`，没有结构时正中间那一柱周围的水合 `ok` 的条件（问的是世界坐标是不是水源）。返回起点和那个区块。
 fn at_sea(t: &Terrain, id: &str, ok: impl Fn(&StructureStart, &dyn Fn(BlockPos) -> bool) -> bool) -> (Arc<StructureStart>, Made) {
+    let [one] = at_sea_each(t, id, |s, water| ok(s, water).then_some(0));
+    one
+}
+
+/// 同 [`at_sea`]，只从头找一遍，`N` 种情况各要一个：`which` 说这个起点是第几种，都不是给 None。
+fn at_sea_each<const N: usize>(t: &Terrain, id: &str, which: impl Fn(&StructureStart, &dyn Fn(BlockPos) -> bool) -> Option<usize>) -> [(Arc<StructureStart>, Made); N] {
+    let id = format!("rmc:{id}");
     let chunk = |s: &StructureStart| {
         let p = placed(s, mid(0));
         (p.x >> 4, p.z >> 4)
     };
-    let s = find(t, &format!("rmc:{id}"), |s| {
+    let mut found: [Option<At>; N] = [None; N];
+    find(t, &id, |s| {
         let (cx, cz) = chunk(s);
         let col = t.column(cx, cz, 0).expect("原版地形不用等数据");
-        ok(s, &|p| {
+        let kind = which(s, &|p| {
             assert_eq!((p.x >> 4, p.z >> 4), (cx, cz), "前提：只看同一个区块里的格子");
             col.get((p.x & 15) as usize, p.y, (p.z & 15) as usize) == water()
-        })
+        });
+        if let Some(i) = kind {
+            found[i].get_or_insert((s.chunk.x, s.chunk.z));
+        }
+        found.iter().all(Option::is_some)
     });
-    let made = Made::new(t, &[chunk(&s)]);
-    (s, made)
+    found.map(|c| {
+        let (x, z) = c.expect("找全了才停");
+        let s = t.structure_starts(x, z).into_iter().find(|s| *s.structure == *id).expect("刚找到的起点");
+        let made = Made::new(t, &[chunk(&s)]);
+        (s, made)
+    })
 }
 
 /// 北、东、南、西的邻居。
@@ -414,7 +436,9 @@ fn fence(wet: bool) -> (String, &'static str, &'static str) {
     soaked(known(if wet { WET_FENCE } else { DRY_FENCE }))
 }
 
-// vanilla-structures / 结构放进第一次生成的列 / 泡在水里的方块（原来是干的，挨着原有的水）
+// vanilla-structures / 结构放进第一次生成的列 / 挨着水的方块
+// 可能超过 2 秒的预算：要在真的原版地形里找海底的台阶（水正好只在一边，四个方向各要一个），得逐个起点生成一列来看，
+// 合条件的不多；换成假的地形就测不到生成器。四边和对照合在一遍里找，不各找一遍。
 #[test]
 fn waterlogged_from_existing_neighbour() {
     assert_ne!(fence(true), fence(false), "前提：引擎的栅栏分含水和不含水");
@@ -439,23 +463,25 @@ fn waterlogged_from_existing_neighbour() {
         assert_eq!(soaked(made.get(placed(&s, mid(0)))), fence(wet), "{id}：上面是原有的水");
     }
 
-    // 四边里只有一边是原有的水
-    for i in 0..4 {
-        let (s, made) = at_sea(&t, "covered", |s, water| {
-            let p = placed(s, mid(0));
-            !water(p) && sides(p).iter().enumerate().all(|(k, n)| water(n.1) == (k == i))
-        });
-        let p = placed(&s, mid(0));
-        assert_eq!(made.get(p.offset(0, 1, 0)), known("minecraft:stone"), "前提：上面压着石头");
-        assert_eq!(soaked(made.get(p)), fence(true), "只有{}边是原有的水", sides(p)[i].0);
-    }
-
-    // 对照：四边、上面都没有水的不灌
-    let (s, made) = at_sea(&t, "covered", |s, water| {
+    // 前四种：四边里只有这一边是原有的水。第五种是对照：四边都没有水
+    let five: [_; 5] = at_sea_each(&t, "covered", |s, water| {
         let p = placed(s, mid(0));
-        !water(p) && !sides(p).iter().any(|n| water(n.1))
+        let wet: Vec<usize> = sides(p).iter().enumerate().filter(|(_, n)| water(n.1)).map(|(i, _)| i).collect();
+        match wet[..] {
+            _ if water(p) => None,
+            [] => Some(4),
+            [i] => Some(i),
+            _ => None,
+        }
     });
-    assert_eq!(soaked(made.get(placed(&s, mid(0)))), fence(false), "上面和四边都没有水");
+    for (i, (s, made)) in five.iter().enumerate() {
+        let p = placed(s, mid(0));
+        assert_eq!(made.get(p.offset(0, 1, 0)), known("minecraft:stone"), "前提：上面压着石头");
+        match sides(p).get(i) {
+            Some((side, _)) => assert_eq!(soaked(made.get(p)), fence(true), "只有{side}边是原有的水"),
+            None => assert_eq!(soaked(made.get(p)), fence(false), "上面和四边都没有水"),
+        }
+    }
 
     // 站在海面上：只有下面是水，原版不看下面
     let (s, made) = at_sea(&t, "above", |s, water| {
@@ -465,7 +491,98 @@ fn waterlogged_from_existing_neighbour() {
     assert_eq!(soaked(made.get(placed(&s, mid(0)))), fence(false), "只有下面是原有的水");
 }
 
-// vanilla-structures / 结构放进第一次生成的列 / 泡在水里的方块（一格接一格灌过去）
+// vanilla-structures / 结构放进第一次生成的列 / 挨着水的方块（水在隔壁区块，design.md D4）
+// 可能超过 2 秒的预算：四条边各要一段往外变深的海底，每看一个起点要生成 5 列；先后两种次序又各要一个没用过的生成器。
+#[test]
+fn waterlogged_from_neighbour_chunk() {
+    // 四条边：名字、边上第 `a` 格在区块里的 (x, z)、往外一步
+    type Edge = (&'static str, fn(i32) -> (i32, i32), At);
+    const EDGES: [Edge; 4] = [("西", |a| (0, a), (-1, 0)), ("东", |a| (15, a), (1, 0)), ("北", |a| (a, 0), (0, -1)), ("南", |a| (a, 15), (0, 1))];
+    const HEIGHT: i32 = 8;
+    // 沿着边，栅栏和石头隔一格放一个，上下也错开：栅栏的上面、两旁、里面都是自己写的石头，只剩隔壁区块那一格。
+    // 最上面一层全是石头
+    let is_fence = |a: i32, y: i32| (2..=13).contains(&a) && (a + y) % 2 == 0 && y < HEIGHT - 1;
+    let mut cells = Vec::new();
+    for y in 0..HEIGHT {
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            let ring = x.min(15 - x).min(z.min(15 - z));
+            if ring <= 1 {
+                let fence = EDGES.iter().any(|(_, at, _)| (0..16).any(|a| at(a) == (x, z) && is_fence(a, y)));
+                cells.push(([x, y, z], if fence { DRY_FENCE } else { "minecraft:stone" }));
+            }
+        }
+    }
+    // 从海底往下 4 格到往上 3 格
+    let pack = sea_pack("border", [16, HEIGHT, 16], &[("border", cells, -3, FLOOR, APPLY)]);
+
+    // 片的西北角在 `o` 时的全部栅栏：第几条边、栅栏在哪、外面那一格在哪
+    let fences = |o: BlockPos| -> Vec<(usize, BlockPos, BlockPos)> {
+        let mut out = Vec::new();
+        for (i, (_, at, (dx, dz))) in EDGES.iter().enumerate() {
+            for (a, y) in (0..16).flat_map(|a| (0..HEIGHT).map(move |y| (a, y))).filter(|&(a, y)| is_fence(a, y)) {
+                let (x, z) = at(a);
+                let p = o.offset(x, y, z);
+                out.push((i, p, p.offset(*dx, 0, *dz)));
+            }
+        }
+        out
+    };
+    // 自己和四个邻居
+    let five = |(cx, cz): At| [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].map(|(x, z)| (cx + x, cz + z));
+
+    // 只找一遍：每条边都要有「外面是水」和「外面不是水」的栅栏。前一种还要认得出看错了区块：另外四个区块里同样位置的
+    // 那一格都不是水，所以正负号反了、x 和 z 换了、看成自己这个区块，都会变成干的。
+    // 只要没转的片：片正好占满一个区块，四条边都在里面；转了的只是换了位置，会跨到旁边的区块
+    let t = with_pack(&pack);
+    let mut seen: HashSet<(usize, bool)> = HashSet::new();
+    let mut chosen: Vec<(At, BlockPos)> = Vec::new();
+    find(&t, "rmc:border", |s| {
+        if s.pieces[0].rotation != Rotation::None {
+            return false;
+        }
+        let (c, o) = ((s.chunk.x, s.chunk.z), placed(s, [0, 0, 0]));
+        assert_eq!((o.x, o.z), (c.0 * 16, c.1 * 16), "前提：没转的片从区块的西北角开始");
+        let cols = five(c).map(|c| (c, t.column(c.0, c.1, 0).expect("原版地形不用等数据")));
+        // 区块 `c` 里、和 `p` 同样位置的那一格
+        let wet = |c: At, p: BlockPos| cols.iter().find(|k| k.0 == c).unwrap().1.get((p.x & 15) as usize, p.y, (p.z & 15) as usize) == water();
+        let before = seen.len();
+        for (i, p, q) in fences(o) {
+            let out = (q.x >> 4, q.z >> 4);
+            if wet(c, p) {
+                continue;
+            }
+            if !wet(out, q) {
+                seen.insert((i, false));
+            } else if cols.iter().all(|k| k.0 == out || !wet(k.0, q)) {
+                seen.insert((i, true));
+            }
+        }
+        if seen.len() > before {
+            chosen.push((c, o));
+        }
+        seen.len() == EDGES.len() * 2
+    });
+
+    // 两种次序各用一个新的生成器：先生成有栅栏的那个区块，先生成邻居
+    let (first, last) = (with_pack(&pack), with_pack(&pack));
+    for (c, o) in chosen {
+        let mut order = five(c).to_vec();
+        let own_first = Made::new(&first, &order);
+        order.reverse();
+        let own_last = Made::new(&last, &order);
+        for (i, p, q) in fences(o) {
+            // 原来就在水里的不看，`waterlogged_in_water` 查过
+            if own_first.plain(p) == water() {
+                continue;
+            }
+            let (side, wet) = (EDGES[i].0, own_first.plain(q) == water());
+            assert_eq!(soaked(own_first.get(p)), fence(wet), "{side}边的 {p:?}，隔壁区块的 {q:?} 是水：{wet}");
+            assert_eq!(own_last.get(p), own_first.get(p), "{side}边的 {p:?}：先生成隔壁区块，结果不该变");
+        }
+    }
+}
+
+// vanilla-structures / 结构放进第一次生成的列 / 挨着水的方块（一格接一格灌过去）
 #[test]
 fn waterlogged_through_another_fence() {
     // 三根叠着，从海底最上面一格往下；模板里先写下面的，所以每一遍只能多灌一根，要重复三遍
@@ -480,7 +597,7 @@ fn waterlogged_through_another_fence() {
     assert_eq!(got[2], fence(true), "第三根只挨着第二根：要一直重复到没有变化");
 }
 
-// vanilla-structures / 结构放进第一次生成的列 / 泡在水里的方块（模板自己写的水不算）
+// vanilla-structures / 结构放进第一次生成的列 / 挨着水的方块（模板自己写的水不算）
 #[test]
 fn own_water_does_not_waterlog() {
     let under = |top: &'static str| vec![(mid(0), DRY_FENCE), (mid(1), top)];
@@ -519,7 +636,7 @@ fn own_water_does_not_waterlog() {
     assert_eq!(soaked(made.get(placed(&s, mid(0)))), fence(true), "上面是自己写的水，旁边还有原有的水，要灌上");
 }
 
-// vanilla-structures / 结构放进第一次生成的列 / 泡在水里的方块（营火和蜡烛灌上水就灭）
+// vanilla-structures / 结构放进第一次生成的列 / 灌上水的营火和蜡烛
 #[test]
 fn waterlogging_puts_out_fire() {
     // `CampfireBlock.placeLiquid`、`CandleBlock.placeLiquid`：含水，`lit` 变成 false
