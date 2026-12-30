@@ -251,6 +251,18 @@ fn block_goes_when_its_support_goes() {
     assert_eq!(g.world.block(P), AIR, "支撑没了，应一起没了，是 {}", show(&g, P));
 }
 
+/// compat-bridge-hooks / 能不能待在这里（原版类怎么处理支撑没了：台阶不问 `canSurvive`，灯笼掉）
+#[test]
+fn support_loss_follows_the_vanilla_class() {
+    let (s, _g) = shared(MOD);
+    for (name, stays) in [("needs_floor_slab", true), ("lamp", false)] {
+        let mut g = game(s);
+        put(s, &mut g, &own(name), P);
+        assert!(g.dig(P - IVec3::Y), "应挖得掉下面的石头");
+        assert_eq!(is_block(s, &g, P, &own(name)), stays, "{name}：是 {}", show(&g, P));
+    }
+}
+
 /// compat-bridge-hooks / 能不能待在这里 / 带比较器输出的门
 #[test]
 fn comparator_door_survives_like_vanilla_door() {
@@ -479,6 +491,28 @@ fn flying_player_is_inside_too() {
     let log = Capture::start();
     g.walk(Keys::default(), 1);
     assert_eq!(said(&log.lines()), ["inside 3 64 0 false"], "飞着碰到也应调一次");
+}
+
+/// compat-bridge-hooks / 身子在方块里（`Entity.hurtServer` 的返回：无敌时间里是 false）
+#[test]
+fn hurt_server_tells_whether_it_landed() {
+    let (s, _g) = shared(MOD);
+    let mut g = by_the_fence(s);
+    g.world.set(FENCE, state(s, &own("spikes")));
+    g.world.set(PIG_FENCE, state(s, &own("spikes")));
+    let log = Capture::start();
+    g.walk(Keys::default(), 3);
+    assert_eq!(said(&log.lines()), ["hurt true", "hurt false", "hurt false"], "玩家");
+    drop(log);
+    let at = beside(PIG_FENCE, 0.9);
+    let pig = g.mobs.spawn(Kind::Pig, at, false, false);
+    let log = Capture::start();
+    for _ in 0..2 {
+        let i = g.mobs.find(pig).expect("猪应在");
+        (g.mobs.list[i].pos, g.mobs.list[i].vel) = (at, DVec3::ZERO);
+        g.mob_ticks(1);
+    }
+    assert_eq!(said(&log.lines()), ["hurt true", "hurt false"], "猪");
 }
 
 // ---------------- 踩上去和摔上去 ----------------

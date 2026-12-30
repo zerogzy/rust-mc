@@ -154,7 +154,7 @@ pub fn call(which: Call, frame: impl Into<Option<Frame>>, args: &[JValue]) -> Re
     let raw: Vec<jvalue> = args.iter().map(|a| a.as_jni()).collect();
     let ret = if SIGS[which as usize].1.ends_with('V') { Primitive::Void } else { Primitive::Int };
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
-    let _in = frame.into().map(context::enter);
+    let _in = context::enter(frame.into().unwrap_or(Frame::Blank));
     vm.run(|env| {
         // SAFETY：class 是 Callbacks 的全局引用；方法 id 是按 SIGS 的签名查到的，参数照签名给
         let v = unsafe {

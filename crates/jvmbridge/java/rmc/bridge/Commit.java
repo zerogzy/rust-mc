@@ -24,7 +24,9 @@ import net.minecraft.world.item.component.Consumable;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.SoundType;
@@ -179,8 +181,10 @@ final class Commit {
             close = name(g.type.fenceGateClose());
         }
         int overrides = 0;
+        // 这两类「靠着的没了就掉」写在原版类的 updateShape 里，引擎不认得它们
+        boolean falls = block instanceof LanternBlock || block instanceof FaceAttachedHorizontalDirectionalBlock;
         for (int i = 0; i < CALLED.size(); i++) {
-            if (overridden(block.getClass(), CALLED.get(i))) {
+            if (overridden(block.getClass(), CALLED.get(i)) || CALLED.get(i).equals("updateShape") && falls) {
                 overrides |= 1 << i;
             }
         }

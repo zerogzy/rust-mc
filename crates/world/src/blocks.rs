@@ -10,7 +10,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install};
+pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install, installed};
 /// 流体表（mod-fluids design.md D1、D2）。
 mod fluids;
 pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};

@@ -928,7 +928,7 @@ thread_local! {
     static STACK: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
 }
 
-struct Leave;
+pub(crate) struct Leave;
 
 impl Drop for Leave {
     fn drop(&mut self) {
@@ -939,6 +939,11 @@ impl Drop for Leave {
 fn enter(f: Frame) -> Leave {
     STACK.with(|s| s.borrow_mut().push(f));
     Leave
+}
+
+/// 压一项空白的：别的回调（方块、物品、事件）进来时，外面那只生物碰不得。
+pub(crate) fn shut() -> Leave {
+    enter(Frame::Blank)
 }
 
 fn top() -> Option<Frame> {
@@ -1121,6 +1126,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("mobSuperGoal", "(I)Z", mob_super_goal as *mut c_void),
         method("mobSuperWalk", "(I)F", mob_super_walk as *mut c_void),
         method("mobSuperInteract", "()Z", mob_super_interact as *mut c_void),
+        method("mobSuperFinalizeSpawn", "()V", mob_super_finalize_spawn as *mut c_void),
         method("mobMoveTo", "(DDDD)Z", mob_move_to as *mut c_void),
         method("mobStop", "()V", mob_stop as *mut c_void),
         method("mobNavDone", "()Z", mob_nav_done as *mut c_void),
@@ -1231,6 +1237,29 @@ extern "system" fn mob_super_goal<'a>(mut env: Env<'a>, _: Class<'a>, m: jint) -
     })
 }
 
+/// 这一群已经放了几只（`AgeableMobGroupData`），桥的生物共用的那一份。
+struct Herd(u32);
+
+/// `AgeableMob.finalizeSpawn` 自己的那一半：不是一群里第一只的，5% 是小的。
+extern "system" fn mob_super_finalize_spawn<'a>(mut env: Env<'a>, _: Class<'a>) {
+    guard(&mut env, |_| {
+        let Some(Frame::Finish(s)) = top() else { return Ok(()) };
+        // SAFETY：同 with_goal
+        let s = unsafe { &mut *s.cast::<SpawnFinish>() };
+        let before = match s.group.get_or_insert_with(|| Box::new(Herd(0))).downcast_mut::<Herd>() {
+            Some(h) => {
+                h.0 = h.0.saturating_add(1);
+                h.0 - 1
+            }
+            None => 0,
+        };
+        if before > 0 && s.random_float() <= 0.05 {
+            s.mob_mut().age = -24000;
+        }
+        Ok(())
+    })
+}
+
 /// `super.mobInteract`：引擎的喂食那一半，返回用没用掉。
 extern "system" fn mob_super_interact<'a>(mut env: Env<'a>, _: Class<'a>) -> jboolean {
     guard(&mut env, |_| {
@@ -1321,6 +1350,19 @@ mod tests {
             let _in = enter(Frame::Blank);
             assert!(!active());
             assert_eq!(block(IVec3::ZERO), None);
+        }
+        assert!(active());
+    }
+
+    /// 生物的回调里引出事件、方块的回调：外面那只生物也挡住，返回以后又是它。
+    #[test]
+    fn other_callbacks_hide_the_outer_mob() {
+        let _out = enter(Frame::Goal(std::ptr::null_mut(), None));
+        {
+            let _in = context::enter(context::Frame::View(std::ptr::null()));
+            assert!(context::active() && !active());
+            assert_eq!(block(IVec3::ZERO), None);
+            assert!(random_float().is_none());
         }
         assert!(active());
     }

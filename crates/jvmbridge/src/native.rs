@@ -330,7 +330,7 @@ extern "system" fn item_tag<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, tag: J
     guard(&mut env, |env| {
         let tag = text(env, &tag)?;
         // 注册阶段注册表还没装好，标签也没有（26.3 也是进世界时才有）
-        if !context::active() {
+        if !world::blocks::installed() {
             return Ok(0);
         }
         Ok(item_tags().get(&tag).is_some_and(|v| v.contains(&(id as BlockId))) as jboolean)

@@ -322,6 +322,31 @@ fn natural_spawns_are_finalized() {
     assert_eq!(said_with(&log, "finalize "), want, "每只各一次");
 }
 
+/// compat-bridge-hooks / 生物出生（调了 `super.finalizeSpawn` 的动物，一群里第一只以后有 5% 是小的，照原版 `AgeableMob`）
+#[test]
+fn herds_have_babies() {
+    let (s, _g) = shared(MOD);
+    let mut g = game(s);
+    let k = kind(s, "finalizer");
+    let mut herd: types::GroupData = None;
+    let babies: Vec<bool> = (0..400)
+        .map(|_| {
+            let id = g.mobs.spawn(k, AT, false, false);
+            g.mobs.finalize_spawn(id, sim::hooks::Why::Natural, &mut herd);
+            mob(&g, id).baby()
+        })
+        .collect();
+    let n = babies.iter().filter(|b| **b).count();
+    assert!(!babies[0], "第一只总是大的");
+    assert!((5..=45).contains(&n), "400 只里应有 5% 上下是小的，有 {n} 只");
+    // 各自单独放的（刷怪蛋）都是大的
+    for _ in 0..100 {
+        let id = g.mobs.spawn(k, AT, false, false);
+        g.mobs.finalize_spawn(id, sim::hooks::Why::Egg, &mut None);
+        assert!(!mob(&g, id).baby());
+    }
+}
+
 /// compat-bridge-hooks / 生物出生（需求正文：`summon` 放出的调一次，带着原因）
 ///
 /// 原版 26.3 `SummonCommand` 给的原因是 `COMMAND`；`MOB_SUMMONED` 是别的方块、效果招来的。
@@ -388,6 +413,18 @@ fn refusing_mob_is_not_fed() {
     interact(&mut t, id, two);
     assert_eq!(t.g.mobs.get(id).unwrap().love, 0, "没调 super，引擎不该自己喂");
     assert_eq!(*t.g.inv.hand(false), two, "小麦不该少");
+}
+
+/// compat-bridge-hooks / 右键生物（`mobInteract` 里问手里的东西有没有物品标签）
+#[test]
+fn item_tags_work_inside_mob_interact() {
+    let (s, _g) = shared(MOD);
+    for (item, want) in [("minecraft:iron_pickaxe", "pickaxe true"), ("minecraft:wheat", "pickaxe false")] {
+        let (mut t, id) = table_with(s, "refuser");
+        let log = Capture::start();
+        interact(&mut t, id, Some(stack(item, 1)));
+        assert!(log.lines().iter().any(|l| l.contains(want)), "{item} 应说 {want}：{:?}", log.lines());
+    }
 }
 
 /// compat-bridge-hooks / 右键生物（调了 `super` 以后出错：已经喂过的照样算用掉，不喂第二遍）

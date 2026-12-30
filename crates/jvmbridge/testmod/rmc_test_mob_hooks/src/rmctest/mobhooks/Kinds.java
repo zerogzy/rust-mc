@@ -8,6 +8,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -290,7 +291,7 @@ final class Kinds {
         }
     }
 
-    /** 不调 super，返回 PASS。 */
+    /** 不调 super，说手里的是不是镐，返回 PASS。 */
     static class Refuser extends Base {
         Refuser(EntityType<Refuser> type, Level level) {
             super(type, level);
@@ -298,6 +299,7 @@ final class Kinds {
 
         @Override
         protected InteractionResult mobInteract(Player player, InteractionHand hand) {
+            MobHooksMod.say("pickaxe " + player.getItemInHand(hand).is(ItemTags.PICKAXES));
             return InteractionResult.PASS;
         }
     }

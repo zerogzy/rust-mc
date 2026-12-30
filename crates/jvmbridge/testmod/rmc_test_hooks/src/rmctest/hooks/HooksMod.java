@@ -81,6 +81,9 @@ public class HooksMod {
         block("bad_step", BadStep::new);
         block("stubborn", Stubborn::new);
         block("weed", p -> new Block(p.replaceable()));
+        block("needs_floor_slab", NeedsFloorSlab::new);
+        block("lamp", net.minecraft.world.level.block.LanternBlock::new);
+        block("spikes", Spikes::new);
         block("stepped_fence", SteppedFence::new);
         block("fallen", Fallen::new);
         block("switch", Switch::new);
@@ -255,6 +258,33 @@ public class HooksMod {
         @Override
         public void stepOn(Level level, BlockPos pos, BlockState onState, Entity entity) {
             say("step " + at(pos));
+        }
+    }
+
+    /** 台阶，下面要是实心的面。原版台阶的 updateShape 不问 canSurvive：放下以后支撑没了还在。 */
+    static class NeedsFloorSlab extends net.minecraft.world.level.block.SlabBlock {
+        NeedsFloorSlab(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+            return floor(level, pos);
+        }
+    }
+
+    /** 碰着就扎，说 "hurt <伤没伤着>"。 */
+    static class Spikes extends FenceBlock {
+        Spikes(Properties p) {
+            super(p);
+        }
+
+        @Override
+        protected void entityInside(
+                BlockState state, Level level, BlockPos pos, Entity entity, InsideBlockEffectApplier effectApplier, boolean isPrecise) {
+            if (level instanceof net.minecraft.server.level.ServerLevel server) {
+                say("hurt " + entity.hurtServer(server, level.damageSources().cactus(), 2.0F));
+            }
         }
     }
 

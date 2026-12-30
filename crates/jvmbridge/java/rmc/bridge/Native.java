@@ -382,6 +382,9 @@ public final class Native {
     /** 右键生物时引擎的喂食那一半，返回用没用掉。不在 mobInteract 里是 false。 */
     public static native boolean mobSuperInteract();
 
+    /** AgeableMob.finalizeSpawn：一群里第一只以后的，5% 是小的。 */
+    public static native void mobSuperFinalizeSpawn();
+
     // 下面几个只在生物的回调（Goal、aiStep）里有用，别处什么都不做、返回 false
     public static native boolean mobMoveTo(double x, double y, double z, double speed);
 

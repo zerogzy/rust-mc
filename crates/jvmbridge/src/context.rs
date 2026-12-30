@@ -375,7 +375,7 @@ thread_local! {
 }
 
 /// 丢掉时弹出。
-pub struct Leave(());
+pub struct Leave(#[allow(dead_code)] crate::mob::Leave);
 
 impl Drop for Leave {
     fn drop(&mut self) {
@@ -384,10 +384,11 @@ impl Drop for Leave {
 }
 
 /// 压一项。调用方要一直拿着返回值，直到这次回调结束，而且期间不碰 `frame` 指的东西。
+/// 外面要是压着生物的回调，那一只也正借着，一起挡住。
 #[must_use]
 pub fn enter(frame: Frame) -> Leave {
     STACK.with(|s| s.borrow_mut().push(frame));
-    Leave(())
+    Leave(crate::mob::shut())
 }
 
 /// 在不在有世界的回调里。

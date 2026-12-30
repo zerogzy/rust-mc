@@ -63,7 +63,7 @@ pub fn call<R>(frame: Option<Frame>, f: impl FnOnce(&mut jni::JNIEnv, &JClass) -
     let c = class(vm)?;
     let _held = crate::people::sync(vm)?;
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
-    let _in = frame.map(context::enter);
+    let _in = context::enter(frame.unwrap_or(Frame::Blank));
     // SAFETY：这个全局引用就是一个类，一直有效
     vm.run(|env| f(env, &unsafe { JClass::from_raw(c.as_obj().as_raw()) }))
 }
