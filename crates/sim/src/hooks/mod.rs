@@ -20,7 +20,7 @@ use world::{BlockId, Identifier};
 
 mod interaction;
 mod farming;
-pub use farming::{BonemealEvent, ComposterExtract, FarmlandRandomTick};
+pub use farming::{BellRing, BonemealEvent, ComposterExtract, FarmlandRandomTick};
 mod payload;
 mod edit_step;
 mod mob_step;
@@ -186,6 +186,7 @@ impl Registrar<'_> {
             Ok(default) => {
                 b.flag_states(default, world::blocks::flag::ANALOG, &mut |s| behavior.has_analog_output_signal(s));
                 b.flag_states(default, world::blocks::flag::SIGNAL_SOURCE, &mut |s| behavior.is_signal_source(s));
+                b.flag_states(default, world::blocks::flag::SHAPE_LIGHT, &mut |s| behavior.use_shape_for_light_occlusion(s));
                 let block = b.registry().state(default).block;
                 self.behaviors.push((block, Box::new(behavior)));
                 BlockKey { id, block, default }
@@ -496,7 +497,9 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
             }
         })
         .collect();
-    if !tags.is_empty() {
+    // 模组补的原版方块（vanilla-extra-workstations design.md D3）：原版标签里本来就写着它们，重建一遍才算进去
+    let added = r.behaviors.iter().any(|(b, _)| content.registry().blocks[*b as usize].ident.namespace() == "minecraft");
+    if added || !tags.is_empty() {
         content.tags(&tags);
     }
     let mut registry = content.finish()?;
@@ -630,6 +633,7 @@ pub struct Hooks {
     bonemeal: Vec<Entry<BonemealEvent>>,
     farmland_tick: Vec<Entry<FarmlandRandomTick>>,
     composter_extract: Vec<Entry<ComposterExtract>>,
+    bell_ring: Vec<Entry<BellRing>>,
     /// 注册过的消息，按注册顺序（design.md D12）。
     payloads: std::sync::Arc<payload::Types>,
     /// 发出、还没送达的消息。
@@ -770,6 +774,7 @@ impl Hooks {
         sort::<BonemealEvent>(self);
         sort::<FarmlandRandomTick>(self);
         sort::<ComposterExtract>(self);
+        sort::<BellRing>(self);
     }
 }
 
@@ -842,6 +847,7 @@ event!(use_item_finish, UseItemFinish<'_>, |e| Some(e.actor));
 event!(bonemeal, BonemealEvent);
 event!(farmland_tick, FarmlandRandomTick);
 event!(composter_extract, ComposterExtract);
+event!(bell_ring, BellRing);
 
 // ---------------- 事件上下文和命令 ----------------
 

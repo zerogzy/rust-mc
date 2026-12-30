@@ -561,22 +561,32 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
     all
 }
 
-/// 注册到 `minecraft` 的模组生物的表（掉落，有的还有剪下来的），从官方 jar 读（vanilla-extra-mobs design.md D3）；模组 jar 里有同名的用模组的。
+/// 注册到 `minecraft` 的模组生物的表（掉落，有的还有剪下来的）、模组方块的表，从官方 jar 读（vanilla-extra-mobs design.md D3、
+/// vanilla-extra-workstations design.md D3）；模组 jar 里有同名的用模组的。
 fn official(j: &Value, all: &mut JarLoot) {
     let own = crate::mob::types::all().iter().filter(|t| t.id.namespace() == "minecraft");
-    let ids: Vec<String> = own.flat_map(|t| ["entities", "shearing"].map(|d| format!("minecraft:{d}/{}", t.id.path()))).filter(|id| !all.tables.contains_key(id)).collect();
+    let mobs = own.flat_map(|t| ["entities", "shearing"].map(|d| format!("minecraft:{d}/{}", t.id.path())));
+    let r = reg();
+    let added = r.blocks.iter().enumerate().filter(|(i, b)| b.ident.namespace() == "minecraft" && crate::behavior::of(*i as u16).is_some());
+    let blocks = added.map(|(_, b)| format!("minecraft:blocks/{}", b.ident.path()));
+    let ids: Vec<String> = mobs.chain(blocks).filter(|id| !all.tables.contains_key(id)).collect();
     if ids.is_empty() {
         return;
     }
     let names: Vec<String> = ids.iter().map(|id| format!("data/minecraft/loot_table/{}.json", &id["minecraft:".len()..])).collect();
     let Some(files) = modjar::read_official(&names) else {
-        warn(format!("读不到官方 jar，{} 种原版生物什么都不掉", ids.iter().filter(|id| id.starts_with("minecraft:entities/")).count()));
+        let count = |d: &str| ids.iter().filter(|id| id.starts_with(d)).count();
+        warn(format!("读不到官方 jar，{} 种原版生物、{} 种原版方块什么都不掉", count("minecraft:entities/"), count("minecraft:blocks/")));
         return;
     };
     for (id, bytes) in ids.into_iter().zip(files) {
         let Some(v) = bytes.and_then(|b| jar::parse(&b, &format!("战利品表 {id}"), "官方 jar")) else { continue };
-        match (Parse { j, block: false, official: true }).table(&v) {
+        let block = id.strip_prefix("minecraft:blocks/");
+        match (Parse { j, block: block.is_some(), official: true }).table(&v) {
             Ok(t) => {
+                if let Some(b) = block {
+                    all.blocks.insert(b.to_string(), id.clone());
+                }
                 all.tables.insert(id, t);
             }
             Err(e) => warn(format!("官方 jar 的战利品表 {id} 用了不支持的写法 {e}，这张表不掉东西")),
@@ -744,6 +754,8 @@ impl Parse<'_> {
             "minecraft:enchanted_count_increase" => FuncKind::Nothing,
             // 会带药水的物品引擎都没有，那一项已经空了
             "minecraft:set_potion" if self.official => FuncKind::Nothing,
+            // 起过的名字带在掉落上由引擎管（和引擎的熔炉、箱子一样），不走战利品表
+            "minecraft:copy_components" if self.official && self.block && v["source"] == "block_entity" && v["include"] == serde_json::json!(["minecraft:custom_name"]) => FuncKind::Nothing,
             _ => return Err(ty),
         };
         Ok(Func { kind, cond: self.cond_of(v)? })

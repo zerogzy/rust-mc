@@ -45,6 +45,7 @@ $localModules = [ordered]@{
         'vanilla_saplings'      # sim：原版 jar 里的树
         'vanilla_extra_jar'     # vanilla_extra：原版 jar 里的战利品表
         'banners_jar'           # vanilla_extra：原版 jar 里的旗帜图案和贴图
+        'workstations_jar'      # vanilla_extra：原版 jar 里的战利品表、合成和烧炼配方
     )
     'integration' = @(
         'mod_asset_errors'      # assets：原版 jar
