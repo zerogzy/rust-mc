@@ -68,6 +68,8 @@ pub struct SoundType {
 impl SoundType {
     /// 26.3 `SoundType.STONE`（`Properties.of()` 的默认声音）。
     pub const STONE: SoundType = SoundType { break_sound: "block.stone.break", step: "block.stone.step", place: "block.stone.place", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.NETHER_WART`。
+    pub const NETHER_WART: SoundType = SoundType { break_sound: "block.nether_wart.break", step: "block.stone.step", place: "item.nether_wart.plant", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.WOOD`。
     pub const WOOD: SoundType = SoundType { break_sound: "block.wood.break", step: "block.wood.step", place: "block.wood.place", hit: "block.wood.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.METAL`。

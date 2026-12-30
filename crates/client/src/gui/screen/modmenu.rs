@@ -102,6 +102,12 @@ impl Screen {
         (e.show)(&view).then_some(([l + x, t + y, l + x + w, t + y + h], e.kind, e.size as f32))
     }
 
+    /// 模组菜单的格子空着时画什么（`Slot.getNoItemIcon`）。
+    pub(super) fn mod_slot_icon(&self, r: SlotRef) -> Option<&'static str> {
+        let SlotRef::Box(k) = r else { return None };
+        self.mod_menu.as_ref()?.ty.slots.iter().find(|s| s.at == SlotAt::Container(k as u8))?.no_item_icon
+    }
+
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
         match self.c.title {
@@ -156,7 +162,8 @@ impl Screen {
         let hen = gui.hen.as_ref().map(|h| h.2);
         let mut g = ModGfx::new(gui, cv);
         g.blit(&look.texture, l, t, 0.0, 0.0, look.size.0, look.size.1, look.texture_size.0, look.texture_size.1, 0xFFFF_FFFF);
-        g.text(&title, l + look.title.0, t + look.title.1, look.label_color, false);
+        let x = if look.title_centered { (look.size.0 - g.text_width(&title)) / 2 } else { look.title.0 };
+        g.text(&title, l + x, t + look.title.1, look.label_color, false);
         g.text(&own, l + look.inventory_label.0, t + look.inventory_label.1, look.label_color, false);
         if let (Some(f), Some(b)) = (look.labels, &m.seen) {
             f(&mut g, &MenuView { left: l, top: t, items: &b.items, extra: &b.extra });

@@ -29,8 +29,10 @@ pub type OpenerFn = fn(&mut BlockCtx, IVec3);
 pub struct BlockEntityType {
     /// 带它的方块（`BlockEntityType.validBlocks`）。
     pub blocks: Vec<BlockKey>,
-    /// 格子数（`getContainerSize`）：9 的倍数，9..=54。
+    /// 格子数（`getContainerSize`）：9 的倍数，9..=54；有自己菜单的（[`Self::with_menu`]）1..=54 都行。
     pub slots: u8,
+    /// 有自己的菜单：不用箱子界面打开，格子数不必是 9 的倍数。
+    pub own_menu: bool,
     /// 容器标题的翻译键（`getDefaultName`）。
     pub title: &'static str,
     /// 没人开着时有人打开（`ContainerOpenersCounter.onOpen`）。
@@ -63,7 +65,12 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None }
+        Self { blocks, slots, own_menu: false, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None }
+    }
+
+    /// 有自己菜单的容器类型：右键里用 [`BlockCtx::open_menu`] 打开，格子数 1..=54。
+    pub fn with_menu(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
+        Self { own_menu: true, ..Self::new(blocks, slots, title) }
     }
 
     /// 画面要用格子里的东西或者自己的数据：给看得到它的客户端。不加的只给有几格，改过的客户端也看不到里面。
@@ -157,12 +164,15 @@ pub struct Table {
 const NONE: u16 = u16::MAX;
 
 impl Table {
-    /// 检查模组注册的类型（按注册顺序）并建表：格子数是 9 的倍数而且在 9..=54，列表里的方块都在 `reg` 里注册过（键和
+    /// 检查模组注册的类型（按注册顺序）并建表：格子数是 9 的倍数而且在 9..=54（有自己菜单的 1..=54），列表里的方块都在 `reg` 里注册过（键和
     /// 注册表对得上），一个方块最多属于一种类型。不过时返回的报错信息里含有出问题的类型的 id。
     pub fn build(list: &[(Identifier, BlockEntityType)], reg: &Registry) -> Result<Table, String> {
         let mut t = Table { types: Vec::with_capacity(list.len()), by_block: if list.is_empty() { Vec::new() } else { vec![NONE; reg.blocks.len()] } };
         for (id, ty) in list {
-            if ty.slots == 0 || ty.slots % 9 != 0 || ty.slots > 54 {
+            if ty.own_menu && !(1..=54).contains(&ty.slots) {
+                return Err(format!("方块实体类型 {id}：格子数 {} 不对，要在 1 到 54 之间", ty.slots));
+            }
+            if !ty.own_menu && (ty.slots == 0 || ty.slots % 9 != 0 || ty.slots > 54) {
                 return Err(format!("方块实体类型 {id}：格子数 {} 不对，要是 9 的倍数、9 到 54（ChestMenu 一排 9 格，最多 6 排）", ty.slots));
             }
             for k in &ty.blocks {
@@ -250,12 +260,12 @@ pub fn slots_of(state: BlockId) -> usize {
 impl BlockCtx<'_, '_> {
     /// 让做这件事的玩家打开 `pos` 这一格的容器（26.3 `Player.openMenu`），在右键处理（`use_item_on`、`use_without_item`）
     /// 里调。打开的是现有的箱子界面：9 列，排数 = 格子数 ÷ 9，标题是类型注册时给的翻译键（design.md D7）。
-    /// `pos` 不是带模组方块实体的方块时什么也不做（写一条警告）。
+    /// `pos` 不是带模组方块实体的方块、或者类型有自己的菜单时什么也不做（写一条警告）。
     pub fn open_container(&mut self, pos: IVec3) {
-        if of_state(self.e.get(pos)).is_some() {
+        if of_state(self.e.get(pos)).is_some_and(|t| !t.ty.own_menu) {
             self.e.open_menu = Some(crate::uses::Menu::Chest(pos, None));
         } else {
-            world::log::warn(format!("open_container：({},{},{}) 不是带模组方块实体的方块，不打开", pos.x, pos.y, pos.z));
+            world::log::warn(format!("open_container：({},{},{}) 不是带模组方块实体的方块，或者它有自己的菜单，不打开", pos.x, pos.y, pos.z));
         }
     }
 }
