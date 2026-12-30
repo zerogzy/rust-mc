@@ -8,6 +8,8 @@ use game::Action;
 use glam::{DVec3, IVec3};
 use sim::collide::BlockHit;
 use sim::level::Level;
+use sim::mob::{Kind, Mobs};
+use std::time::{Duration, Instant};
 use world::{AIR, Identifier, reg};
 
 const P: IVec3 = IVec3::new(0, 64, 0);
@@ -77,4 +79,74 @@ fn other_level_ticking_keeps_the_computer_on() {
     assert_eq!(r.opened(), id, "打开的还是那一台");
     r.line(TYPED);
     assert!(r.on(), "界面上也是开着的");
+}
+
+/// `id` 号电脑的标签：测试里的程序用它报告走到了哪一步。
+fn label(r: &Rig, id: u32) -> Option<String> {
+    let key = *KEY.get().expect("模组登记过");
+    r.g.lv.shared.attachments.get(key)?.lock().opened()?.host.state(id)?.2
+}
+
+/// 走 `n` 刻，每刻给电脑线程一点时间。
+fn ticks(r: &mut Rig, n: u32) {
+    for _ in 0..n {
+        r.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// 走到标签以 `start` 开头，返回标签。
+fn until(r: &mut Rig, id: u32, start: &str) -> String {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        ticks(r, 1);
+        match label(r, id) {
+            Some(l) if l.starts_with(start) => return l,
+            l => assert!(Instant::now() < end, "等不到标签 {start}，现在是 {l:?}"),
+        }
+    }
+}
+
+/// 睡半秒，再数雷达看得见几头牛。
+const SCAN: &str = r#"
+print("started")
+sleep(0.5)
+os.setComputerLabel("awake")
+local n = 0
+for _, e in ipairs(radar.scan(64).living) do
+    if e.type == "minecraft:cow" then n = n + 1 end
+end
+os.setComputerLabel("cows " .. n)
+"#;
+
+/// mod-server-data / 共用的模组数据在服务器上 / design.md D5：时钟只跟主世界走，雷达等电脑所在的世界走刻时再看
+#[test]
+fn radar_waits_for_the_level_of_the_computer() {
+    let mut r = Rig::new();
+    let id = r.open();
+    r.write(id, "go.lua", SCAN);
+    // 开好机以后把这个世界改成别的维度：主世界另外建一个，那边没有牛
+    r.g.lv.dimension = Identifier::parse("rmc_test:other").unwrap();
+    r.g.mobs.spawn(Kind::Cow, DVec3::new(4.5, 64.0, 4.5), false, false);
+    r.types("go");
+    r.enter();
+    r.line("started");
+    ticks(&mut r, 40);
+    assert_eq!(label(&r, id), None, "别的维度走了 40 刻，睡 10 刻的程序不应醒：时钟只跟主世界走");
+
+    let mut lv = Level::new(2);
+    lv.set_hooks(r.g.lv.hooks.clone());
+    (lv.time, lv.save_dir) = (r.g.lv.time, r.g.lv.save_dir.clone());
+    let mut w = Flat::default();
+    let mut mobs = Mobs::new(2);
+    mobs.set_hooks(r.g.lv.hooks.clone());
+    switch(&mut r, &mut lv, &mut w);
+    std::mem::swap(&mut r.g.mobs, &mut mobs);
+    until(&mut r, id, "awake");
+    ticks(&mut r, 20);
+    assert_eq!(label(&r, id).as_deref(), Some("awake"), "主世界走的时候，别的维度的雷达不应有结果");
+
+    switch(&mut r, &mut lv, &mut w);
+    std::mem::swap(&mut r.g.mobs, &mut mobs);
+    assert_eq!(until(&mut r, id, "cows"), "cows 1", "看见的是电脑所在的世界里的牛");
 }

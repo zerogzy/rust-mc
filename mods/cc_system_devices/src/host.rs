@@ -459,3 +459,36 @@ pub fn near(p: &modapi::player::Player, at: IVec3) -> bool {
 pub fn opens(user: &User) -> bool {
     !user.crouching
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 事和声音等电脑所在的世界；带着换了世界的跟着走，卸载了的不留。
+    #[test]
+    fn work_waits_for_the_level_of_its_computer() {
+        let [a, b] = ["rmc_test:a", "rmc_test:b"].map(|n| Identifier::try_parse(n).unwrap());
+        let mut m = Machines::new(None);
+        m.ping(1, Kind::Computer, a, 0, DVec3::ZERO);
+        m.ping(2, Kind::Pocket, b, 0, DVec3::ZERO);
+        let queue = |m: &mut Machines, computer: u32| {
+            m.waiting.0.push(Task { computer, id: 1, what: "radar.position", args: Vec::new() });
+            m.waiting.1.push(Sound { computer, name: "x".into(), volume: 1.0, pitch: 1.0 });
+        };
+        let take = |m: &mut Machines, d: Identifier| {
+            let (t, s) = m.take(d);
+            (t.iter().map(|t| t.computer).collect::<Vec<_>>(), s.iter().map(|s| s.computer).collect::<Vec<_>>())
+        };
+        queue(&mut m, 1);
+        queue(&mut m, 2);
+        assert_eq!(take(&mut m, a), (vec![1], vec![1]), "世界 a 只拿到 1 号的");
+        assert_eq!(take(&mut m, a), (vec![], vec![]), "2 号的还不归世界 a");
+        // 2 号被带到了世界 a
+        m.ping(2, Kind::Pocket, a, 1, DVec3::ZERO);
+        assert_eq!(take(&mut m, b), (vec![], vec![]), "2 号已经不在世界 b");
+        assert_eq!(take(&mut m, a), (vec![2], vec![2]), "2 号的事跟着它到了世界 a");
+        // 3 号没有加载
+        queue(&mut m, 3);
+        assert_eq!(take(&mut m, b), (vec![3], vec![3]), "没加载的给先走的那个世界，好回一句出错");
+    }
+}
