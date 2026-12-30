@@ -825,9 +825,12 @@ impl Edits<'_> {
 
     /// 往堆肥桶里放东西的声音和粒子（`levelEvent 1500`，`ComposterBlock.handleFill`），`up` 是升没升一级。
     pub fn compost_effects(&mut self, p: IVec3, up: bool) {
-        let n = num(self.get(p), "level");
+        // 客户端收到事件时方块还没改（改的方块这一刻最后才发），看的是升级以前的
+        let n = num(self.get(p), "level").saturating_sub(up as u32);
         self.lv.sound(p, if up { "block.composter.fill_success" } else { "block.composter.fill" }, 1.0, 1.0);
-        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, 0.3 + n.saturating_sub(up as u32) as f64 * 0.1, 0.5), DVec3::new(0.3, 0.1, 0.3), 10);
+        // 桶壁里面、从桶底往上 1/32 格到桶口，均匀地放（`ComposterBlock.SHAPES`：桶底在 max(1 + 2n, 2) 像素高）
+        let low = (1 + 2 * n).max(2) as f64 / 16.0 + 0.03125;
+        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, (low + 1.0) / 2.0, 0.5), DVec3::new(0.3125, (1.0 - low) / 2.0, 0.3125), 10);
     }
 
     /// 没有玩家也能往 `p` 的堆肥桶里放一个（`ComposterBlock.insertItem`）：放进去了 `s` 少一个，返回 true。
