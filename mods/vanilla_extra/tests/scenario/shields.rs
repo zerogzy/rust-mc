@@ -3,6 +3,7 @@
 
 use crate::banners::{game, line, stack, tick, use_on};
 use crate::vanilla_extra::setup;
+use game::menu::{ContainerInput, SlotRef};
 use game::{Action, PlayerAct};
 use glam::IVec3;
 use modtest::sim;
@@ -201,6 +202,45 @@ fn 按住右键举起来() {
             assert_eq!(g.player.holding, 0, "松手放下：{why}");
         }
     }
+}
+
+// vanilla-extra-shields / 盾牌物品（正文：Shift 点放到空着的副手，占着就照常在物品栏里挪）
+#[test]
+fn shift点放到副手() {
+    for taken in [false, true] {
+        let (mut g, mut w) = game(GameMode::Survival);
+        g.open_own();
+        let other = taken.then(|| stack("torch", 1));
+        (g.inv.items[9], g.inv.offhand) = (Some(shield()), other);
+        let (container_id, slot_num) = (g.menu.id, g.menu.slots.iter().position(|s| *s == SlotRef::Inv(9)).expect("有这一格") as i16);
+        g.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::QuickMove }, &mut w);
+        assert_eq!(g.inv.items[9], None, "挪走了，副手占着：{taken}");
+        assert_eq!(g.inv.offhand, other.or(Some(shield())), "副手占着：{taken}");
+        assert_eq!(g.inv.items[..9].contains(&Some(shield())), taken, "占着的去快捷栏");
+    }
+}
+
+// vanilla-extra-shields / 盾牌物品（正文：对着盔甲架按右键不举）
+#[test]
+fn 对着盔甲架不举() {
+    let (mut g, mut w) = game(GameMode::Survival);
+    let pos = glam::DVec3::new(0.5, 64.0, 2.5);
+    g.lv.stands.push(sim::things::Stand { pos, old: pos, vel: glam::DVec3::ZERO, yaw: 0.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
+    g.inv.items[0] = Some(shield());
+    g.act(Action::Interact { entity: game::Pointed::Stand(0), location: pos + glam::DVec3::Y }, &mut w);
+    tick(&mut g, &mut w);
+    assert_eq!((g.player.holding, g.inv.items[0]), (0, Some(shield())), "没举起来，也没放上去");
+}
+
+// vanilla-extra-shields / 盾牌物品（正文：创造模式里排在武器和盔甲之间）
+#[test]
+fn 创造模式里的次序() {
+    setup();
+    let r = world::reg();
+    let tab = r.tabs.iter().find(|t| t.iter().any(|&i| r.items[i as usize].ident.as_str() == "minecraft:shield")).expect("在某一页里");
+    let at = |n: &str| tab.iter().position(|&i| r.items[i as usize].ident.as_str() == format!("minecraft:{n}")).unwrap_or_else(|| panic!("这一页没有 {n}"));
+    assert!(at("netherite_axe") < at("shield") && at("shield") + 1 == at("leather_helmet"), "斧头、盾牌、皮革帽子");
+    assert!(at("golden_boots") < at("tnt") && at("egg") < at("bow"), "盔甲、TNT、鸡蛋、弓");
 }
 
 // ---------------- 给盾牌装饰 ----------------

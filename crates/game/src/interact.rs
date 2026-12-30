@@ -552,6 +552,8 @@ impl Interact {
                 return;
             };
             if self.use_down && e.left > 0 {
+                // LivingEntity.updatingUsingItem：不管怎么用，每刻都算
+                lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
                 if let Some(b) = sim::item_behavior::of(e.id) {
                     b.on_use_tick(&held, p, lv, e.left);
                 }
@@ -647,8 +649,13 @@ impl Interact {
                     let now = edit(w, lv, |e| e.use_stand(i, held, at));
                     if let Some(now) = now {
                         *inv.hand(off) = if creative && now.is_none() { held } else { now };
+                        self.swing(off);
                     }
-                    now.is_some()
+                    // ArmorStand.interact：除了命名牌，客户端都当用掉了，放不上去的也不再往下用（盾牌举不起来）
+                    if held.is_none_or(|s| s.name() != "name_tag") {
+                        return true;
+                    }
+                    false
                 }
                 Pointed::Knot(k) => {
                     if held.is_some_and(|s| s.name() == "shears") { b.mobs.cut(Tie::Post(k), true) } else { b.mobs.use_knot(k, b.env.who, shift) }

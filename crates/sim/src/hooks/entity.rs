@@ -124,6 +124,15 @@ impl Registrar<'_> {
 
     /// 同上，`tab` 是原版的页名（`CreativeModeTabs`）：`functional_blocks`、`redstone_blocks`、`tools_and_utilities`、`combat`、`food_and_drinks`、`ingredients`。
     pub fn vanilla_tab_accept(&mut self, tab: &str, item: ItemKey) {
+        self.tab_insert(tab, None, item);
+    }
+
+    /// 同上，插在页里已有的 `before`（完整 id）前面（NeoForge `BuildCreativeModeTabContentsEvent.insertBefore`）。
+    pub fn vanilla_tab_insert_before(&mut self, tab: &str, before: &str, item: ItemKey) {
+        self.tab_insert(tab, Some(before), item);
+    }
+
+    fn tab_insert(&mut self, tab: &str, before: Option<&str>, item: ItemKey) {
         if item == ItemKey::NONE {
             return; // 物品没注册成，错误已经记了
         }
@@ -137,7 +146,7 @@ impl Registrar<'_> {
             "ingredients" => 8,
             _ => return self.errors.push(format!("模组 {}：原版物品页 {tab} 不认识", self.mod_id)),
         };
-        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).append_to_tab(index, item.item) {
+        if let Err(e) = self.content.get_or_insert_with(Builder::vanilla).insert_in_tab(index, item.item, before) {
             self.errors.push(format!("模组 {}：{e}", self.mod_id));
         }
     }

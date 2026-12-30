@@ -58,6 +58,7 @@ fn decorate(grid: &[Slot]) -> Slot {
 pub fn register(r: &mut Registrar) -> ItemKey {
     let shield = r.item("shield", ItemProps::of().durability(336));
     r.behave(shield, ShieldItem);
-    r.combat_tab_accept(shield);
+    // CreativeModeTabs：武器后面是盾牌和盔甲，再后面才是 TNT
+    r.vanilla_tab_insert_before("combat", "minecraft:tnt", shield);
     shield
 }

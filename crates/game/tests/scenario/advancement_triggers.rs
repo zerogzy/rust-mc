@@ -214,6 +214,21 @@ fn 空手拉拉杆() {
 
 // ---------------- 吃 ----------------
 
+// vanilla-extra-shields：举着的时候每刻也触发 using_item（`LivingEntity.updatingUsingItem`）
+#[test]
+fn 举着也算在用() {
+    let mut p = Play::new(&[("using", "using_item", r#"{"item":{"items":"minecraft:stick"}}"#)]);
+    let mut stick = st("stick", 1).expect("有木棍");
+    sim::components::apply(&mut stick, &[("minecraft:blocks_attacks".to_string(), Some(sim::commands::nbt::Tag::compound()))].into());
+    p.hold(Some(stick));
+    p.tick(2);
+    assert!(!p.done("using"), "还没举");
+    p.g.act(Action::UseItem, &mut p.w);
+    p.tick(2);
+    assert_eq!(p.g.player.holding, 1, "前提：举着");
+    assert!(p.done("using"));
+}
+
 // advancements / 起作用的触发器 / 吃东西
 #[test]
 fn 吃东西() {

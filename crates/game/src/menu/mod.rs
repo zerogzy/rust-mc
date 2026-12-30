@@ -781,14 +781,18 @@ impl Container {
     }
 
     /// quickMoveStack 的目标范围（格子编号，左闭右开，是否倒序）。
-    fn quick_ranges(&self, i: usize, id: BlockId) -> Vec<(usize, usize, bool)> {
-        let all = self.slots.len();
+    fn quick_ranges(&self, i: usize, s: &Stack) -> Vec<(usize, usize, bool)> {
+        let (all, id) = (self.slots.len(), s.id);
         if let Some(t) = &self.ty {
             return (t.quick_move)(i, &Stack::new(id, 1)).into_iter().map(|m| (m.start.min(all), m.end.min(all), m.reverse)).filter(|m| m.0 < m.1).collect();
         }
         if self.menu.is_none() {
             // 护甲先穿到空着的那个盔甲格（InventoryMenu.quickMoveStack：第 8 − 格子号），能戴的再往饰品栏放（CuriosMenu.quickMoveStack）
             let mut v: Vec<_> = crate::wear::armor_slot(id).filter(|_| !self.creative && (9..46).contains(&i)).map(|k| (8 - k, 9 - k, false)).into_iter().collect();
+            // 副手空着时，`equippable` 说是副手的（盾牌）放过去
+            if !self.creative && (9..45).contains(&i) && sim::armor::equip_slot(s).is_some_and(|k| k == "offhand") {
+                v.push((45, 46, false));
+            }
             if (9..45).contains(&i) && all > 46 {
                 v.push((46, all, false));
             }
@@ -866,7 +870,7 @@ impl Container {
             // 一直做到材料用完或放不下
             let first = self.result;
             while let Some(o) = self.result.filter(|o| first.is_some_and(|f| f.same(o))) {
-                let (a, b, rev) = self.quick_ranges(i, o.id)[0];
+                let (a, b, rev) = self.quick_ranges(i, &o)[0];
                 let left = self.move_to(inv, o, a, b, rev);
                 if left.count == o.count {
                     return;
@@ -881,7 +885,7 @@ impl Container {
         for _ in 0..64 {
             let Some(s) = self.get_raw(inv, r) else { return };
             let mut left = s;
-            for (a, b, rev) in self.quick_ranges(i, s.id) {
+            for (a, b, rev) in self.quick_ranges(i, &s) {
                 left = self.move_to(inv, s, a, b, rev);
                 if left.count < s.count {
                     break;
