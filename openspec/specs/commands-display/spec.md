@@ -132,6 +132,10 @@
 - **WHEN** 开着对话框时执行 `/dialog clear @s`
 - **THEN** 对话框关上，返回 1
 
+#### Scenario: 重读数据包
+- **WHEN** 开着世界时改了一个对话框的标题、删掉一个、加了一个，又改了 `quick_actions` 标签，执行 `/reload`
+- **THEN** 对话框还是打开世界时的那些，内容不变，标签换成新的；重开世界以后对话框才换（`RegistryDataLoader.WORLD_REGISTRIES`）
+
 ### Requirement: 对话框界面
 对话框 SHALL 支持 `notice`、`confirmation`、`multi_action`、`dialog_list`、`server_links` 五种，正文的文字和物品，输入的文字、开关、单选、数值，内容放不下时能滚动。按下按钮后 SHALL 先照 `after_action` 关掉、留着或等回应，再执行按钮的动作。
 

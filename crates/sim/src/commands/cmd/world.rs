@@ -193,7 +193,7 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut tally = Tally::default();
     // `DamageSources.genericKill`：死亡消息是"被杀死了"，不是掉出世界。数据包把它写坏了也照样要死
     let book = c.cmds.lib.book.clone();
-    let cause = book.loot.damage_type("minecraft:generic_kill", &book).map_or(Cause::Void, |ty| Cause::Typed(Typed { ty, by: By::Nobody }));
+    let cause = book.loot.damage_type("minecraft:generic_kill").map_or(Cause::Void, |ty| Cause::Typed(Typed { ty, by: By::Nobody }));
     for e in c.entities_or_self(s, a, "targets")? {
         tally.add(Who::Shown(c.name(e)), 1);
         match e {
