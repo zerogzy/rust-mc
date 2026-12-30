@@ -15,6 +15,8 @@
 - [ ] 2.3 实现地狱疣。验证：CI 通过，提交。
 - [ ] 2.4 源码对照：只读子代理拿 `BrewingStandBlockEntity`、`BrewingStandMenu`、`BrewingStandBlock`、`NetherWartBlock` 逐个方法对照。验证：`review.md` 里有意见和处理。
 
+- [ ] 2.5 登记缺的九样材料、`BlockProps::full_support`、原版物品页 `natural_blocks`，子代理补场景测试。验证：CI 通过，提交。
+
 ## 3. 界面和联机
 
 - [ ] 3.1 实现界面。子代理写客户端场景测试（两个客户端看同一个酿造台）。验证：CI 通过，提交。

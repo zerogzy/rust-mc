@@ -51,3 +51,11 @@
 ## D7 地狱疣
 
 `NetherWartBlock`：`age` 0 到 3，形状高 5、8、11、14（1/16 格），随机刻 1/10 长一段，不看亮度；种在 `supports_nether_wart`（灵魂沙）上，骨粉不起作用。物品 `nether_wart` 改成放得下的（`createBlockItemWithCustomItemName`，名字仍是物品的），在“原材料”页的位置不变，另放一样到“自然方块”页。掉落照官方 jar 的战利品表。物品 id 不变，存档里的地狱疣照旧。
+
+## D8 缺的材料
+
+底层和别的线都没有烈焰棒、烈焰粉、旋风棒、恶魂之泪、幻翼膜、龙息、发酵蛛眼、海龟壳和灵魂沙：没有烈焰粉，酿造台没有燃料；没有灵魂沙，地狱疣没处种。都在 `items.rs`、`armor.rs`、`nether_wart.rs` 里登记。它们掉落的生物（烈焰人、恶魂、旋风人、幻翼、末影龙）还没有，从哪来写在 debt.md。
+
+灵魂沙的碰撞箱矮 2/16，但照原版仍算撑得住东西、导红石信号、画阴影（`getBlockSupportShape` 是整格、`isRedstoneConductor` 恒真、`getShadeBrightness` 0.2），这三样引擎都从碰撞箱推。加 `BlockProps::full_support()`，照整格算。水里的气泡柱、灵魂火引擎没有，记欠账。
+
+海龟壳是 `Player.turtleHelmetTick`：挂在 `PlayerTick` 上，每刻一次。
