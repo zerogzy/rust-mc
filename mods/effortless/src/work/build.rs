@@ -208,8 +208,8 @@ fn interact(op: &Op, world: BlockId, who: &Who, store: &mut Storage, selected: u
     if world == AIR {
         return Res::FailAir;
     }
-    let held = store.slots[selected];
-    if let Some(s) = held
+    let held = store.slots[selected].clone();
+    if let Some(s) = &held
         && s.durability() > 0
         && s.durability() - s.damage <= who.reserved
     {
