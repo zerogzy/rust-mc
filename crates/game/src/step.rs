@@ -161,6 +161,8 @@ impl Game {
         self.moment(Moment::LevelPre, w);
         if ran {
             self.world_part(w, &mut world);
+        } else {
+            self.lend_to_mobs();
         }
         laps.split("world", &mut since);
         for (id, alive, t) in &mut people {

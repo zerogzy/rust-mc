@@ -517,3 +517,194 @@ fn 拿着剑射死() {
         assert!(count(&d, "beef") > 0 && count(&d, "cooked_beef") == 0, "射死的掉生的：{d:?}");
     }
 }
+
+// ---------------- 和 26.3 源码对照以后补的 ----------------
+
+// enchantment-loot / 精准采集的别的作用 / 挖一窝龟蛋
+#[test]
+fn 挖一窝龟蛋() {
+    let mut c = field();
+    let (silk, plain) = (make(&mut c, "diamond_pickaxe", SILK), make(&mut c, "diamond_pickaxe", NONE));
+    let g = &mut c.host.game;
+    for (tool, each) in [(silk, vec![("turtle_egg", 1)]), (plain, vec![])] {
+        g.held = tool;
+        g.world.set(AT, reg().with(block("turtle_egg"), "eggs", "4"));
+        for left in [3, 2, 1, 0] {
+            g.lv.events.clear();
+            assert!(g.dig(AT), "前提：挖得动");
+            assert_eq!(list(&thrown(&mut g.lv.events)), each, "还剩 {left} 个时");
+            let now = View::block(&g.world, AT);
+            let eggs = if now == AIR { 0 } else { reg().get(now, "eggs").and_then(|n| n.parse().ok()).expect("还是龟蛋") };
+            assert_eq!(eggs, left);
+        }
+    }
+}
+
+/// 像玩家那样在 `game::Game` 里挖掉 [`AT`] 那一格，还没走刻。
+fn dig_in(p: &mut Play, tool: Slot) -> Vec<Stack> {
+    let from = p.g.lv.events.len();
+    let sight = game::access::Sight(&p.w);
+    let mut e = sim::place::Edits::new(&sight, &mut p.g.lv);
+    e.dig_quiet(AT, tool, false);
+    let l = e.finish();
+    drop(e);
+    game::access::EditWorld::apply(&mut p.w, &l);
+    p.g.lv.events[from..].iter().filter_map(|e| if let Event::Pop { stack, .. } = e { Some(*stack) } else { None }).collect()
+}
+
+/// [`AT`] 放一个住着 `n` 只蜜蜂的蜂巢，走一刻。
+fn nest_in(p: &mut Play, n: usize) {
+    game::access::EditWorld::apply(&mut p.w, &[(AT.to_array(), block("bee_nest"))]);
+    p.g.mobs.hives.insert(AT, Hive { bees: vec![Guest { min: 60_000, health: 10.0, ..Guest::default() }; n] });
+    p.tick();
+    assert_eq!(p.g.mobs.hives[&AT].bees.len(), n, "前提：都在里面");
+}
+
+// `BeehiveBlock.playerDestroy`：没有精准采集的当刻全放出来，不等 10 刻一次的检查，紧接着在原处放别的蜂巢也不会丢
+#[test]
+fn 拆了蜂巢蜜蜂当刻出来() {
+    let mut p = Play::new();
+    nest_in(&mut p, 3);
+    dig_in(&mut p, None);
+    p.tick();
+    assert_eq!(p.g.mobs.list.iter().filter(|m| m.kind == Kind::Bee).count(), 3);
+    assert!(p.g.mobs.hives.get(&AT).is_none_or(|h| h.bees.is_empty()));
+}
+
+// 冻结着时生物不动，人照样能搬蜂巢；这时存盘，蜜蜂只在物品里，不能世界里也有一份
+#[test]
+fn 冻结着搬蜂巢() {
+    let mut p = Play::new();
+    p.hold("diamond_axe", SILK);
+    let silk = p.g.inv.items[0];
+    nest_in(&mut p, 2);
+    p.g.lv.tick.set_frozen(true);
+    p.tick();
+    let got = dig_in(&mut p, silk);
+    assert!(matches!(get(&got[0], "minecraft:bees"), Some(Tag::List(l)) if l.len() == 2), "蜜蜂在物品里：{got:?}");
+    p.tick();
+    assert!(!p.g.mobs.hives.contains_key(&AT), "世界里不再记着");
+}
+
+// `BeehiveBlockEntity.applyImplicitComponents`：命令写了五只就住五只；原处还有没放出来的也不盖掉
+#[test]
+fn 物品里的蜜蜂一只不少() {
+    let mut c = field();
+    let silk = make(&mut c, "diamond_axe", SILK);
+    let g = &mut c.host.game;
+    let bee = Guest { min: 60_000, health: 10.0, ..Guest::default() };
+    g.mobs.hives.insert(AT, Hive { bees: vec![bee; 5] });
+    let item = dig_stacks(g, block("bee_nest"), silk)[0];
+    let (p, _) = g.place_stack(item, AT - IVec3::Y).expect("放得下");
+    assert_eq!((p, g.mobs.hives[&p].bees.len()), (AT, 5));
+    // 方块没了、还没轮到检查，又放回一个
+    g.world.set(AT, AIR);
+    g.place_stack(item, AT - IVec3::Y).expect("放得下");
+    assert_eq!(g.mobs.hives[&AT].bees.len(), 10);
+}
+
+// `HealOrHarmMobEffect`：扔的药水，直接碰到它的是药水，不是手里那把剑；抢夺看的是扔的人，照样算
+#[test]
+fn 药水毒死的不烤熟() {
+    let mut c = field();
+    let sword = make(&mut c, "diamond_sword", &[("fire_aspect", 2), ("looting", 3)]);
+    let g = &mut c.host.game;
+    arm(g, sword);
+    let potion = sim::damage_type::indirect_magic(sim::damage_type::By::Player);
+    let mut most = 0;
+    for _ in 0..200 {
+        g.mobs.spawn(Kind::Pig, NEAR, false, false);
+        assert!(g.mobs.hurt_from(&g.world, 0, 1000.0, potion, PLAYER, None, 0.0), "前提：打得着");
+        let d = list(&thrown(&mut g.mobs.out.events));
+        assert_eq!(count(&d, "cooked_porkchop"), 0, "{d:?}");
+        most = most.max(count(&d, "porkchop"));
+        wipe(g);
+    }
+    assert!(most > 3, "抢夺照样多掉：最多 {most} 块");
+}
+
+// `EnchantedCountIncreaseFunction` 认任何活的：僵尸拿着抢夺剑打死骷髅。官方最高 3 级，用命令给 255 级才一眼分得出
+#[test]
+fn 生物打死的也看它手里的() {
+    let mut c = field();
+    let sword = make(&mut c, "diamond_sword", &[("looting", 255)]);
+    let g = &mut c.host.game;
+    arm(g, None);
+    let mut most = 0;
+    for _ in 0..5 {
+        wipe(g);
+        let zombie = g.mobs.spawn(kind("zombie"), NEAR, false, false);
+        g.mobs.get_mut(zombie).unwrap().set_item_slot(EquipmentSlot::MainHand, sword);
+        let bones = g.mobs.spawn(kind("skeleton"), NEAR + DVec3::X, false, false);
+        // 骷髅先打它一下，它才还手
+        let (i, k) = (g.mobs.find(zombie).unwrap(), kind("skeleton"));
+        assert!(g.mobs.hurt_from(&g.world, i, 1.0, sim::vitals::Cause::Mob(k), bones, Some(NEAR + DVec3::X), 0.0));
+        g.mobs.get_mut(bones).unwrap().health = 1.0;
+        let mut d = Vec::new();
+        for _ in 0..200 {
+            g.mob_ticks(1);
+            d.extend(list(&thrown(&mut g.mobs.out.events)));
+            if g.mobs.get(bones).is_none_or(|m| !m.alive()) {
+                break;
+            }
+        }
+        assert!(g.mobs.get(bones).is_none_or(|m| !m.alive()), "前提：僵尸打死了骷髅");
+        most = most.max(count(&d, "bone"));
+    }
+    assert!(most > 20, "255 级抢夺，最多才掉 {most} 根骨头");
+}
+
+// `LootTable.createStackSplitter`：一叠放不下的分成几叠，不截掉
+#[test]
+fn 很高的抢夺分成几叠() {
+    let mut c = field();
+    let sword = make(&mut c, "diamond_sword", &[("looting", 255)]);
+    let g = &mut c.host.game;
+    arm(g, sword);
+    let all: Vec<Drops> = (0..20).map(|_| slay(g, Kind::Cow, None)).collect();
+    assert!(all.iter().any(|d| count(d, "leather") > 64), "{all:?}");
+    assert!(all.iter().flatten().all(|s| s.1 <= 64), "一叠最多 64 个");
+}
+
+// `Mob.dropCustomDeathLoot` 传给 `processEquipmentDropChance` 的是打死它的那个，
+// 所以 `enchanted: victim` 看的是打死它的那个身上的（原版就这样）
+#[test]
+fn 受害者那一半看打死它的() {
+    let mut c = field();
+    c.write(
+        "data/minecraft/enchantment/rmc_test_keep.json",
+        r##"{"description":"x","supported_items":"#minecraft:enchantable/head_armor","weight":1,"max_level":1,"anvil_cost":1,"slots":["head"],
+            "min_cost":{"base":1,"per_level_above_first":1},"max_cost":{"base":2,"per_level_above_first":1},
+            "effects":{"minecraft:equipment_drops":[{"enchanted":"victim","effect":{"type":"minecraft:add","value":1.0}}]}}"##,
+    );
+    c.reopen();
+    let (special, plain) = (make(&mut c, "iron_helmet", &[("rmc_test_keep", 1)]), make(&mut c, "iron_helmet", NONE));
+    let all = c.commands.enchantments().clone();
+    let g = &mut c.host.game;
+    g.lv.enchantments = all;
+    let zombie = kind("zombie");
+    for (mine, its, want) in [(None, special, 0.085), (special, plain, 1.0)] {
+        // `Game::armor` 从脚到头
+        g.armor = [None, None, None, mine];
+        arm(g, None);
+        let n = (0..2000).filter(|_| count(&slay(g, zombie, its), "iron_helmet") > 0).count();
+        share("头盔", n, 2000, want, 0.02);
+    }
+}
+
+// 数据包改了 `#minecraft:smelts_loot`：写死的表（牛）和 jar 的表（僵尸的土豆）都照改过的
+#[test]
+fn 数据包改了烤熟的标签() {
+    let mut c = field();
+    c.write("data/minecraft/tags/enchantment/smelts_loot.json", r#"{"values":["minecraft:sharpness"]}"#);
+    c.reopen();
+    let sword = make(&mut c, "diamond_sword", &[("sharpness", 1)]);
+    let all = c.commands.enchantments().clone();
+    let g = &mut c.host.game;
+    g.lv.enchantments = all;
+    arm(g, sword);
+    assert!(count(&slay(g, Kind::Cow, None), "cooked_beef") > 0);
+    let d: Drops = (0..5000).flat_map(|_| slay(g, kind("zombie"), None)).collect();
+    assert_eq!(count(&d, "potato"), 0, "没有生的");
+    assert!(count(&d, "baked_potato") > 0, "有烤熟的");
+}

@@ -1497,6 +1497,20 @@ impl Edits<'_> {
     /// 同 `destroy`；who = 玩家亲手挖的（掉落事件、方块被破坏事件里带上）。
     /// 掉东西时先算出列表、触发掉落事件，再按列表掉；方块改掉以后触发方块被破坏事件。
     pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
+        self.drop_by(p, id, tool, drop, who);
+        if kind(id) != Kind::Fire {
+            self.lv.events.push(Event::Broke { pos: p, id });
+        }
+        let left = self.leftover(id);
+        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
+        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
+        self.set(p, left);
+        self.set_flags = keep;
+        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
+    }
+
+    /// [`Self::destroy_by`] 里掉东西的那一段（`Block.playerDestroy`）：算掉落、过掉落事件、掉出来，方块不动。
+    pub(crate) fn drop_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
         // 生存模式的玩家挖掉、工具采集不了本来不掉东西的，掉落事件也照样触发（列表为空，mod-events「掉落事件」）
         let survival = who.is_some_and(|w| !w.creative());
         if drop || survival {
@@ -1513,15 +1527,6 @@ impl Edits<'_> {
                 }
             }
         }
-        if kind(id) != Kind::Fire {
-            self.lv.events.push(Event::Broke { pos: p, id });
-        }
-        let left = self.leftover(id);
-        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
-        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
-        self.set(p, left);
-        self.set_flags = keep;
-        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }
 
     pub fn pop(&mut self, p: IVec3, stack: Stack) {

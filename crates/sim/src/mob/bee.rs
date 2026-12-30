@@ -110,7 +110,7 @@ impl Hive {
         Tag::List(self.bees.iter().map(one).collect())
     }
 
-    /// 读不懂的、不是蜜蜂的跳过，多出来的不要（`storeBee`）。没写的照新生的蜜蜂。
+    /// 读不懂的、不是蜜蜂的跳过；命令写了三只以上的也全住进去（`storeBee` 不看满没满）。没写的照新生的蜜蜂。
     pub fn from_tag(t: &Tag) -> Self {
         let Tag::List(l) = t else { return Self::default() };
         let one = |t: &Tag| {
@@ -133,7 +133,7 @@ impl Hive {
                 flower,
             })
         };
-        Self { bees: l.iter().filter_map(one).take(ROOM).collect() }
+        Self { bees: l.iter().filter_map(one).collect() }
     }
 }
 
@@ -151,7 +151,10 @@ impl Mobs {
         for p in lv.hives_taken.drain(..) {
             self.hives.remove(&p);
         }
-        self.hives.extend(lv.hives_placed.drain(..));
+        // 原来那个没了、里面的还没放出来的（炸掉的、活塞推走的）留着，一起住，不丢
+        for (p, h) in lv.hives_placed.drain(..) {
+            self.hives.entry(p).or_default().bees.extend(h.bees);
+        }
     }
 
     /// 放下一个蜂箱：记住它，蜜蜂才找得到。

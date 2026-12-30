@@ -46,6 +46,8 @@ pub(crate) struct Deaths {
     pub direct: Option<Seen>,
     /// `attacker` 身上每种附魔的最高等级，只算这种附魔管的格子（`EnchantmentHelper.getEnchantmentLevel`）。
     pub levels: Vec<(String, i32)>,
+    /// 登记了的附魔：谓词里的附魔标签照它的算，数据包改过的也认。
+    pub enchantments: Option<std::sync::Arc<crate::enchantment::Enchantments>>,
 }
 
 /// 条件看得到的一个实体。
@@ -223,13 +225,23 @@ impl Leveled {
 
 /// `EnchantmentPredicate`：哪几种（`None` = 哪种都行）、等级的上下限。
 struct Enchanted {
-    ids: Option<Vec<String>>,
+    ids: Option<Vec<OneOf>>,
     levels: [i32; 2],
 }
 
+enum OneOf {
+    Id(String),
+    /// 标签（不带 `#`）和官方 jar 里它的成员；手边没有登记了的附魔时用后面的。
+    Tag(String, Vec<String>),
+}
+
 impl Enchanted {
-    fn fits(&self, have: &[(String, i32)]) -> bool {
-        have.iter().any(|(id, n)| self.ids.as_ref().is_none_or(|l| l.contains(id)) && (self.levels[0]..=self.levels[1]).contains(n))
+    fn fits(&self, have: &[(String, i32)], all: Option<&crate::enchantment::Enchantments>) -> bool {
+        let is = |o: &OneOf, id: &String| match o {
+            OneOf::Id(x) => x == id,
+            OneOf::Tag(t, l) => all.map_or_else(|| l.contains(id), |all| all.has_tag(t, id)),
+        };
+        have.iter().any(|(id, n)| self.ids.as_ref().is_none_or(|l| l.iter().any(|o| is(o, id))) && (self.levels[0]..=self.levels[1]).contains(n))
     }
 }
 
@@ -373,7 +385,7 @@ impl Cond {
             }
             Cond::Tool(names, enchanted) => match cx.tool {
                 None => false,
-                Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))) && (enchanted.is_empty() || { let have = enchants(tool.as_ref()); enchanted.iter().all(|e| e.fits(&have)) }),
+                Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))) && (enchanted.is_empty() || { let have = enchants(tool.as_ref()); enchanted.iter().all(|e| e.fits(&have, cx.deaths.enchantments.as_deref())) }),
             },
             Cond::Explosion => match cx.radius {
                 None => true,
@@ -387,7 +399,7 @@ impl Cond {
                     Who::Direct => &cx.deaths.direct,
                 };
                 let sized = |e: &Seen| size.is_none_or(|[lo, hi]| e.size.is_some_and(|n| (lo..=hi).contains(&n)));
-                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby) && sized(e) && weapon.iter().all(|w| w.fits(&e.weapon)))
+                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby) && sized(e) && weapon.iter().all(|w| w.fits(&e.weapon, cx.deaths.enchantments.as_deref())))
             }
         }
     }
@@ -732,12 +744,12 @@ fn enchanted(v: &Value) -> Result<Vec<Enchanted>, String> {
         return Err(format!("（物品谓词的 {k}）"));
     }
     let id = |s: &str| match s.strip_prefix('#') {
-        Some(t) => official_tag("enchantment", t).ok_or_else(|| format!("（附魔标签 {s} 读不到）")),
-        None => Ok(vec![full(s)]),
+        Some(t) => official_tag("enchantment", t).map(|l| OneOf::Tag(full(t), l)).ok_or_else(|| format!("（附魔标签 {s} 读不到）")),
+        None => Ok(OneOf::Id(full(s))),
     };
     let ids = |v: &Value| match v {
-        Value::String(s) => id(s),
-        Value::Array(l) => Ok(l.iter().map(|s| id(s.as_str().ok_or("（附魔谓词的 enchantments）")?)).collect::<Result<Vec<_>, String>>()?.concat()),
+        Value::String(s) => Ok(vec![id(s)?]),
+        Value::Array(l) => l.iter().map(|s| id(s.as_str().ok_or("（附魔谓词的 enchantments）")?)).collect::<Result<Vec<_>, String>>(),
         _ => Err("（附魔谓词的 enchantments）".to_string()),
     };
     let one = |v: &Value| -> Result<Enchanted, String> {
@@ -961,7 +973,7 @@ impl Parse<'_> {
         match v.as_str().map(full).as_deref() {
             Some("minecraft:tool/can_shear") => return Ok(Cond::Tool(Some(vec!["shears"]), Vec::new())),
             Some("minecraft:tool/can_silk_touch") => {
-                return Ok(Cond::Tool(None, vec![Enchanted { ids: Some(vec!["minecraft:silk_touch".into()]), levels: [1, i32::MAX] }]));
+                return Ok(Cond::Tool(None, vec![Enchanted { ids: Some(vec![OneOf::Id("minecraft:silk_touch".into())]), levels: [1, i32::MAX] }]));
             }
             _ => {}
         }

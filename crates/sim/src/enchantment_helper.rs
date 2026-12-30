@@ -222,7 +222,8 @@ pub fn change(list: &[Held], what: Value, this: Being, by: &Source, random: Rand
     list.iter().fold(v, |v, h| h.enchantment.works.change(what, &by.scene(h.level, this), random, v))
 }
 
-/// `EnchantmentHelper.processEquipmentDropChance`：先算死的那个身上的，再算打死它的。
+/// `EnchantmentHelper.processEquipmentDropChance`：先算 `victim`（参数 `entity` 身上的），再算打死它的。
+/// 26.3 的 `Mob.dropCustomDeathLoot` 传的 `entity` 就是打死它的那个。
 pub fn equipment_drop_chance(victim: &[Held], attacker: &[Held], this: Being, by: &Source, random: Random, chance: f32) -> f32 {
     let mut v = chance;
     for (list, side) in [(victim, Target::Victim), (attacker, Target::Attacker)] {

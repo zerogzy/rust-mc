@@ -512,7 +512,10 @@ impl GoalCtx<'_> {
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
                 let grounded = self.mobs.list[j].on_ground;
+                // 打死了要看它的种类和装备（抢夺），它自己这会儿不在列表里
+                self.mobs.striking = Some(Box::new(self.m.clone()));
                 let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
+                self.mobs.striking = None;
                 if hurt && effects {
                     self.mobs.extra_push(self.m, j, grounded);
                     self.mobs.after_bite(self.w.0, self.m, j);

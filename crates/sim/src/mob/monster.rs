@@ -389,10 +389,11 @@ impl Mobs {
             return;
         }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
-        let worn = if killer.by.attacker.is_some() { self.worn(m) } else { Vec::new() };
         for (s, mut chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
-            if chance != 0.0 && !(worn.is_empty() && killer.worn.is_empty()) {
-                chance = crate::enchantment_helper::equipment_drop_chance(&worn, &killer.worn, crate::enchantment::Being::mob(m), &killer.by, &mut || self.f(), chance);
+            // 26.3 传进 `processEquipmentDropChance` 的 `entity` 是打死它的那个，不是它自己：「受害者身上的」那一半
+            // 看的也是打死它的那个的装备，条件里的 `this` 也是
+            if chance != 0.0 && !killer.worn.is_empty() && let Some(this) = killer.by.attacker {
+                chance = crate::enchantment_helper::equipment_drop_chance(&killer.worn, &killer.worn, this, &killer.by, &mut || self.f(), chance);
             }
             // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
             let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);

@@ -681,9 +681,9 @@ impl Out {
         self.events.push(Event::Puff { kind, pos: m.pos + DVec3::Y * h * 0.6, spread: DVec3::new(w * 0.7, h * 0.4, w * 0.7), count });
     }
     pub(crate) fn drop(&mut self, pos: DVec3, name: &str, n: u32) {
-        if n > 0
-            && let Some(stack) = Stack::named(name, n.min(64) as u8)
-        {
+        // 一叠放不下的分成几叠（`LootTable.createStackSplitter`）
+        for k in (0..n).step_by(64) {
+            let Some(stack) = Stack::named(name, (n - k).min(64) as u8) else { return };
             self.events.push(Event::Throw { pos, vel: DVec3::new(0.0, 0.2, 0.0), stack });
         }
     }
@@ -790,6 +790,8 @@ pub struct Mobs {
     pub enchantments: Arc<Enchantments>,
     /// 每个玩家的装备，按 [`EquipmentSlot::ALL`] 排：抢夺这些打死时才看（`Game::mob_tick` 每刻抄来）。
     pub gear: HashMap<u32, [crate::item::Slot; 6]>,
+    /// 正在打别的生物的那一只，见 [`Mobs::striker`]。
+    striking: Option<Box<Mob>>,
     /// 世界的游戏刻（`Level::brief_mobs` 每刻抄来）。
     pub game_time: i64,
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
@@ -852,6 +854,7 @@ impl Mobs {
             border: Default::default(),
             enchantments: Arc::default(),
             gear: HashMap::new(),
+            striking: None,
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
@@ -1211,12 +1214,18 @@ impl Mobs {
         self.out.cry(pos, voice.hurt, voice.volume, pitch);
     }
 
+    /// 编号是 `by` 的生物。正在走自己这一刻的，列表里是空壳，看它打人时留下的那份。
+    fn striker(&self, by: u32) -> Option<&Mob> {
+        self.striking.as_deref().filter(|m| m.id == by).or_else(|| self.get(by))
+    }
+
     /// 打死生物的那一个身上的附魔。`by` 是 0 时没有。
     fn killer(&self, by: u32, cause: Cause) -> Killer {
-        let gear = if is_player(by) { self.gear.get(&by) } else { self.get(by).and_then(Mob::equipped) };
-        let attacker = if is_player(by) { Some(Being::some_player()) } else { self.get(by).map(Being::mob) };
+        let gear = if is_player(by) { self.gear.get(&by) } else { self.striker(by).and_then(Mob::equipped) };
+        let attacker = if is_player(by) { Some(Being::some_player()) } else { self.striker(by).map(Being::mob) };
         // 箭、炸药、药水碰死的，直接碰到它的不是人
-        let direct = !cause.is_projectile() && !cause.is_explosion() && cause != Cause::Magic;
+        let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
+        let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
         let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
         let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| s.comps != 0)) else {
             return Killer { by, worn: Vec::new(), weapon: Vec::new() };
@@ -1441,10 +1450,13 @@ impl Mobs {
     /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
-        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: Vec::new() };
-        let attacker = if is_player(by) { Some(Seen::player()) } else { self.get(by).map(seen) };
+        // 主手那件上的附魔
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0]).filter(|s| s.comps != 0).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
+        let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
+        // 直接碰到它的不是人的（箭、药水），没有手
         let direct = attacker.clone().map(|a| Seen { weapon: killer.weapon.clone(), ..a });
-        let deaths = Deaths { this: Some(seen(m)), direct, attacker, levels: killer.levels() };
+        let deaths = Deaths { this: Some(seen(m)), direct, attacker, levels: killer.levels(), enchantments: Some(self.enchantments.clone()) };
         // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
         let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
