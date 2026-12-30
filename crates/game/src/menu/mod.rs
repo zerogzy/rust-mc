@@ -564,8 +564,12 @@ impl Container {
 
     /// 拖着平分时能不能算上这一格（canItemQuickReplace、canDragTo，还要够分）。`n` = 已经经过几格。
     pub fn drags(&self, inv: &Inventory, r: SlotRef, kind: u8, n: usize) -> bool {
-        let Some(c) = inv.carried else { return false };
-        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(&c) && s.count <= self.max_for(r, &c)) && (kind == 2 || c.count as usize > n)
+        inv.carried.is_some_and(|c| self.takes(inv, r, &c) && (kind == 2 || c.count as usize > n))
+    }
+
+    /// 拖着平分时这一格收不收 `c`。
+    fn takes(&self, inv: &Inventory, r: SlotRef, c: &Stack) -> bool {
+        self.may_place(r, c.id) && self.get_raw(inv, r).is_none_or(|s| s.same(c) && s.count <= self.max_for(r, c))
     }
 
     /// 点一下（AbstractContainerMenu.clicked）。`infinite` = 玩家现在是创造模式（`hasInfiniteMaterials`）：能不能凭空复制看它，
@@ -659,6 +663,10 @@ impl Container {
         let mut left = c.count as i32;
         for &k in set {
             let r = self.slots[k];
+            // 经过以后里面可能换了东西
+            if !self.takes(inv, r, &c) {
+                continue;
+            }
             let have = self.get_raw(inv, r).map_or(0, |s| s.count);
             let new = (per as u32 + have as u32).min(self.max_for(r, &c) as u32) as u8;
             left -= new as i32 - have as i32;

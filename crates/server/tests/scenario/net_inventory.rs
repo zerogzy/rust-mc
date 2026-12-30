@@ -827,6 +827,26 @@ fn 只能看的格子用按键也拿不出来() {
     }
 }
 
+/// 拖着经过这几格，还没松手。
+fn drag(r: &Room, slots: &[i16]) {
+    press(r, OUTSIDE, 0, ContainerInput::QuickCraft);
+    slots.iter().for_each(|&s| press(r, s, 1, ContainerInput::QuickCraft));
+}
+
+/// 松手时每一格再查一遍（`AbstractContainerMenu.doClick` 的 QUICK_CRAFT 收尾）：拖的时候里面换了东西的跳过，不变成手上的。
+#[test]
+fn 拖完时格子里换了东西的跳过() {
+    let mut r = Room::new(GameMode::Survival);
+    r.g.inv.carried = st("diamond", 4);
+    drag(&r, &[37, 38]);
+    r.pump();
+    r.g.inv.items[1] = st("dirt", 63);
+    press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
+    r.pump();
+    assert_eq!([r.g.inv.items[1], r.g.inv.items[2], r.g.inv.carried], [st("dirt", 63), st("diamond", 2), st("diamond", 2)]);
+    r.stays();
+}
+
 // net-inventory / 点击由服务端结算 / 放得太多
 #[test]
 fn 放得太多() {
