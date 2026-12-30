@@ -11,3 +11,5 @@
 - 打人、挨打时的快照不填骑没骑东西、脚下是什么，只有踩方块的那条路填；数据包在 `damage` 这些里写 `vehicle`、`movement_affected_by`
   会算错，没有警告。官方的附魔不这样写。
 - 箭穿过岩浆、火不会着起来（26.3 `LavaFluid.entityInside`、`BaseFireBlock.entityInside`）：以前就这样。
+- 生物脚下的方块照正中间往下看（26.3 `Entity.getOnPos` 看撑着它的那块）：站在灵魂沙边上、中心悬空的生物，灵魂疾行不起作用。生物走路的减速以前就是这样看的。
+- 箭同一刻碰着好几只时只结算最近的一只；26.3 `hitTargetsOrDeflectSelf` 在末影人躲开以后接着算后面的，我们等到下一刻。
