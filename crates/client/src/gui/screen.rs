@@ -153,6 +153,8 @@ pub enum Action {
     Sound { name: &'static str, volume: f32, vary: bool },
     /// 按钮的咔哒声。
     Click,
+    /// 换一种的按钮声。
+    UiSound(&'static str),
     /// 机器面板上点了什么：交给权威一侧（画粒子的那一种在本地办）。
     Home(Do),
     /// 快捷栏上方的提示。
@@ -1033,7 +1035,7 @@ impl Screen {
             click => {
                 let press = match click {
                     MenuClick::Button(id) => Some((id, Action::Click)),
-                    MenuClick::ButtonWith(id, name) => Some((id, Action::Sound { name, volume: 1.0, vary: false })),
+                    MenuClick::ButtonWith(id, name) => Some((id, Action::UiSound(name))),
                     MenuClick::Pass | MenuClick::Handled => None,
                 };
                 if let Some((button_id, sound)) = press {

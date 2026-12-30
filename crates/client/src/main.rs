@@ -5868,6 +5868,7 @@ impl App {
                         sc.ui(&mut port, UiAct::Home(d));
                     }
                     Action::Click => self.fx.sounds.click(),
+                    Action::UiSound(name) => self.fx.sounds.ui(name),
                     Action::Sound { name, volume, vary } => {
                         let pitch = if vary { 0.8 + self.fx.world.rng.d() as f32 * 0.4 } else { 1.0 };
                         self.fx.sounds.play(options::SND_PLAYER, name, None, volume, pitch);
