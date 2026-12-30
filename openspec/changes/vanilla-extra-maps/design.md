@@ -14,7 +14,7 @@
 
 ### D1 哪些物品是地图
 
-原版 16 种都是 `MapItem`。物品属性加一项 `ItemProps::map()`（和望远镜的 `spyglass()` 一样写在属性里），按名字认 `filled_map` 的地方（画、发包、拿在手里、展示框、提示框、制图台的地图格）改成问 `sim::map::is_map`。只认 `filled_map` 的照旧：工作台的放大（`rules.rs`）、制图台的加纸放大（物品标签 `extendable_maps`）。工作台的复制认全部 17 种（`map_cloning.json` 用 `#clonable_maps`）。
+原版 16 种都是 `MapItem`。物品属性加一项 `ItemProps::map()`（和望远镜的 `spyglass()` 一样写在属性里），按名字认 `filled_map` 的地方（画、发包、拿在手里、展示框、提示框、制图台的地图格）改成问 `sim::map::is_map`。只认 `filled_map` 的照旧：工作台的放大（`rules.rs`）、制图台的加纸放大（物品标签 `extendable_maps`）。工作台的复制认全部 17 种（`map_cloning.json` 用 `#clonable_maps`），不看有没有编号。拿在手里时有编号的才展开，没有的画成普通物品（`FirstPersonHandsAndItemsRenderer` 看的是 `MAP_ID`）；这两条以前 `filled_map` 也不对，一起改。
 
 物品由 `vanilla_extra` 登记，不进底层；没装时 `is_map` 只有 `filled_map`，和现在一样。
 
@@ -32,7 +32,9 @@
 
 `Level` 记一份「结构 id + 起点区块」的集合（原版 `StructureStart.references`，最多 1）。函数在 `skip_existing_chunks` 为真时：先把战利品所在的那座（`destination` 里的、包围盒包住这一点的）记上，再找没记过的最近一座，找到的也记上。记上的随存档；旧存档是空的。
 
-`ChunkGenerator` 加 `locate_unclaimed_structure`（带「跳过哪些」），`/locate` 用的 `locate_structure` 变成「都不跳」的那一种；所在的那座由新加的 `structure_at` 找。集合放在 `Level` 里而不是生成器里：生成器的结果只由种子决定，多个线程共用。
+原版找的时候碰到一座就记一座（`tryAddReference`），所以要找的结构分在几个结构集里、同一圈各找到一座时，没选中的也记上了；同心环的也一样。原版自己的数据里一张地图只找一个结构集，数据包才看得出来。照原版做。
+
+`ChunkGenerator` 加 `locate_unclaimed_structure`（带「认下这一座」的函数，认不下的跳过），`/locate` 用的 `locate_structure` 变成「都认得下」的那一种；所在的那座由新加的 `structure_at` 找。集合放在 `Level` 里而不是生成器里：生成器的结果只由种子决定，多个线程共用。
 
 一个维度一份。多个世界那条线（`level-identity`）在改 `Level`，合的时候照它放每个维度数据的地方放。
 

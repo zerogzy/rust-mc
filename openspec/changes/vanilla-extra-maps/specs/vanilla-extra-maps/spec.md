@@ -2,7 +2,12 @@
 
 ### Requirement: 探险地图的物品
 
-装了 `vanilla_extra` 时 SHALL 有 26.3 的 16 种探险地图：`abandoned_camp_map`、`buried_ancient_city_map`、`buried_mineshaft_map`、`buried_treasure_map`、`buried_trial_chambers_map`、`desert_pyramid_map`、`desert_village_map`、`jungle_pyramid_map`、`ocean_monument_map`、`plains_village_map`、`savanna_village_map`、`snowy_village_map`、`swamp_hut_map`、`taiga_village_map`、`warm_ocean_ruins_map`、`woodland_mansion_map`。它们 SHALL 和已填地图一样：叠 64 个、拿在手里展开并接着画、挂进展示框画出来、提示框写编号。
+装了 `vanilla_extra` 时 SHALL 有 26.3 的 16 种探险地图：`abandoned_camp_map`、`buried_ancient_city_map`、`buried_mineshaft_map`、`buried_treasure_map`、`buried_trial_chambers_map`、`desert_pyramid_map`、`desert_village_map`、`jungle_pyramid_map`、`ocean_monument_map`、`plains_village_map`、`savanna_village_map`、`snowy_village_map`、`swamp_hut_map`、`taiga_village_map`、`warm_ocean_ruins_map`、`woodland_mansion_map`。它们 SHALL 和已填地图一样：叠 64 个、拿在手里展开并接着画、挂进展示框画出来、提示框写编号。没有编号的地图（探险地图和已填地图）拿在手里时 SHALL NOT 展开，画成普通物品。
+
+#### Scenario: 没有编号的
+
+- **WHEN** 拿着刚 `/give` 来的 `plains_village_map`，再换成刚 `/give` 来的 `filled_map`
+- **THEN** 第一人称里都是一件普通物品，没有双手展开的图
 
 #### Scenario: 拿在手里
 
@@ -33,6 +38,11 @@
 - **WHEN** 在工作台把它和两张空地图放在一起，再把它放在中间、周围放 8 张纸
 - **THEN** 前一次得到三张同编号的，后一次没有结果
 
+#### Scenario: 没有编号的也能在工作台复制
+
+- **WHEN** 在工作台把一张没有编号的 `plains_village_map` 和一张空地图放在一起；再换成没有编号的 `filled_map`；再把没有编号的 `filled_map` 放在中间、周围放 8 张纸
+- **THEN** 前两次各得到两张没有编号的同种地图，第三次没有结果
+
 ### Requirement: 探险地图指向结构
 
 战利品函数 `exploration_map` SHALL 照 26.3 `ExplorationMapFunction`：从战利品的位置起，在 `search_radius` 圈里找 `destination` 中最近的结构，把物品换成一张新图：以结构为准对齐、比例 `zoom`（默认 2）、不限距离，目标处有 `decoration`（默认 `mansion`）的标记。没有位置、找不到、世界没有结构时物品 SHALL 原样返回。
@@ -54,7 +64,7 @@
 
 ### Requirement: 同一座结构只给一次
 
-`skip_existing_chunks` 为真（默认）时，函数 SHALL 先把战利品所在的那座结构记成找过的，再找最近的、没记过的，并把它记上；为假时 SHALL NOT 看也不记。记过的 SHALL 随存档；没有这一项的旧存档 SHALL 当一座都没记过。`/locate` SHALL NOT 受影响。
+`skip_existing_chunks` 为真（默认）时，函数 SHALL 先把战利品所在的那座结构记成找过的，再找最近的、没记过的，并把它记上；几个结构集在同一圈各找到一座时，没选中的 SHALL 也记上。为假时 SHALL NOT 看也不记。记过的 SHALL 随存档；没有这一项的旧存档 SHALL 当一座都没记过。`/locate` SHALL NOT 受影响。
 
 #### Scenario: 连着两次
 
@@ -65,6 +75,11 @@
 
 - **WHEN** 战利品的位置在一座平原村庄的包围盒里
 - **THEN** 图指着的不是这一座
+
+#### Scenario: 没选中的也记上
+
+- **WHEN** `destination` 里的两种结构分在两个启用了的结构集里，同一圈各有一座
+- **THEN** 图指着近的那座，两座都记成找过的
 
 #### Scenario: 为假
 
