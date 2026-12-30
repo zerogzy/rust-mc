@@ -10,7 +10,7 @@
 - [x] 1.3 实现 D1～D5。验证：`cargo test -p sim --test scenario -- mod_poi::` 全过。
 - [x] 1.4 存档 D10 的 `poi`。验证：「随世界存档」四个场景通过，现有的旧存档测试照过。
 - [x] 1.5 提交前自查。验证：每个场景有测试，`git diff` 里没有删掉的断言。
-- [ ] 1.6 这一组提交后量 `bench_hooks` 的挖方块、爆炸。验证：`bench.md` 有和 main 比的数字；判法照 `docs/bench-noise.md`。
+- [x] 1.6 这一组提交后量 `bench_hooks` 的挖方块、爆炸。验证：`bench.md` 有和 main 比的数字；判法照 `docs/bench-noise.md`。
 - [x] 1.7 源码对照（只读子代理）：`village/poi/` 五个类。验证：意见和处理写进 `review.md`。
 
 ## 2. Brain
@@ -40,5 +40,5 @@
 - [x] 5.1 场景对照表写进 `review.md`；统一审查（功能、稳定性能各一个只读子代理）。验证：最后一轮没有要改实现的采纳意见。
 - [x] 5.2 变异检查：占位、门、菜单的距离各去掉一处。验证：守着它的测试失败，写进 `review.md`。
 - [ ] 5.3 用 merge 合最新的 main，全量测试（CI 两个 job、本机那一半）。验证：全过。
-- [ ] 5.4 端到端：这个变更玩家看不到新东西，不拍图；画面和试玩放在下一个变更（村民）。跑 `bench_hooks` 和 main 比。验证：`bench.md` 里在线内。
+- [x] 5.4 端到端：这个变更玩家看不到新东西，不拍图；画面和试玩放在下一个变更（村民）。跑 `bench_hooks` 和 main 比。验证：`bench.md` 里在线内。
 - [ ] 5.5 归档，`git merge --no-ff` 合回 main，推送，删分支，留言板报。验证：main 的 CI release 编译通过。
