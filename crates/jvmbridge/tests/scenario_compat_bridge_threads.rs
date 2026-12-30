@@ -8,7 +8,7 @@
 mod common;
 
 use common::table::{AT, Table};
-use common::{Started, TURN, copy_test_jar, count_lines, in_child, options, said, shared, start_with, subdir};
+use common::{Started, TURN, copy_test_jar, count_lines, in_child, options, said, shared, start_opts, subdir};
 use game::access::{EditWorld, edit};
 use game::step::Budget;
 use game::{Action, PlayerAct};
@@ -580,7 +580,7 @@ fn a_full_pool_does_not_stop_the_world() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     in_child("a_full_pool_does_not_stop_the_world", |dir| {
         copy_test_jar(&subdir(dir, "mods"), MOD);
-        let s = start_with(dir, &options());
+        let s = start_opts(dir, &options());
         let open = Opening {
             setup: WorldSetup { hooks: s.hooks.clone(), ..WorldSetup::plain() },
             saves: None,
@@ -770,7 +770,7 @@ fn a_dedicated_server_has_no_minecraft() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     in_child("a_dedicated_server_has_no_minecraft", |dir| {
         copy_test_jar(&subdir(dir, "mods"), MOD);
-        let s = start_with(dir, &jvmbridge::Options { dedicated: true, ..options() });
+        let s = start_opts(dir, &jvmbridge::Options { dedicated: true, ..options() });
         assert_eq!(Table::new(&s).ask("andesite"), ["minecraft NoClassDefFoundError"]);
     });
 }

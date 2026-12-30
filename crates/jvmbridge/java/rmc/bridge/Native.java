@@ -64,6 +64,12 @@ public final class Native {
     /** 物品 id 的编号，没有是 -1。 */
     public static native int itemByName(String id);
 
+    /** 装着的药水的 id；装不了药水的物品是 null，没有指名药水的是空串。 */
+    public static native String potion(int item, int comps);
+
+    /** 带着组件 comps 的物品换成药水 id 以后的组件编号；引擎没有这种药水是 -1。 */
+    public static native int withPotion(int item, int comps, String id);
+
     /** 物品的完整 id。 */
     public static native String itemName(int item);
 
@@ -115,7 +121,7 @@ public final class Native {
 
     public static native void playSound(double x, double y, double z, String sound, float volume, float pitch);
 
-    public static native void popResource(int x, int y, int z, int item, int count);
+    public static native void popResource(int x, int y, int z, int item, int count, int comps);
 
     public static native boolean hasNeighborSignal(int x, int y, int z);
 
@@ -135,12 +141,12 @@ public final class Native {
     public static native float nextFloat();
 
     // ---- 玩家。who 是他的实体编号（负数）：正在处理的那个现问，别人的是他最近一次的样子，最多晚一刻 ----
-    /** [物品编号或 -1, 数量, 已经磨损多少]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0]。 */
+    /** [物品编号或 -1, 数量, 已经磨损多少, 组件编号]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0, 0]。 */
     public static native int[] held(int who, int hand);
 
     // 下面三个只对做这件事的玩家，在右键的两个回调里
     /** Player.setItemInHand。item 是 -1 或 count 是 0 时清空。 */
-    public static native void setHeld(int hand, int item, int count, int damage);
+    public static native void setHeld(int hand, int item, int count, int damage, int comps);
 
     /** 用掉手里的 count 个（ItemStack.shrink）；创造模式也照减，要不要减由 Java 判断。 */
     public static native void shrinkHeld(int hand, int count);
@@ -149,7 +155,7 @@ public final class Native {
     public static native void hurtHeld(int hand, int amount);
 
     /** Inventory.placeItemBackInInventory。 */
-    public static native void give(int who, int item, int count);
+    public static native void give(int who, int item, int count, int comps);
 
     public static native boolean creative(int who);
 
@@ -287,7 +293,7 @@ public final class Native {
     public static native int superUseItem();
 
     /** Success.heldItemTransformedTo：用完以后手上换成它，item 是 -1 时换成空的。 */
-    public static native void transformHeld(int item, int count, int damage);
+    public static native void transformHeld(int item, int count, int damage, int comps);
 
     // ---- super：引擎里原版类的行为（design.md D8） ----
     /** 返回值同 Callbacks.use。withItem 为真是 useItemOn，假是 useWithoutItem。用的是当前这次右键的参数。 */

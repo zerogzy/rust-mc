@@ -115,6 +115,19 @@ public final class ItemStack implements TypedInstance<Item> {
         this.damage = now[2];
     }
 
+    /** Native.held 说的手上那一叠。 */
+    @Extra
+    public static ItemStack rmcHeld(int[] now, int hand) {
+        ItemStack out = new ItemStack(Ids.item(now[0]), now[1], now[2], hand);
+        out.comps = now[3];
+        return out;
+    }
+
+    @Extra
+    public int rmcComps() {
+        return this.isEmpty() ? 0 : this.comps;
+    }
+
     public boolean isEmpty() {
         return this == EMPTY || this.item == Items.AIR || this.count <= 0;
     }
@@ -191,7 +204,7 @@ public final class ItemStack implements TypedInstance<Item> {
         if (this.hand >= 0 && count < this.count) {
             Native.shrinkHeld(this.hand, this.count - Math.max(count, 0));
         } else if (this.hand >= 0 && count > this.count) {
-            Native.setHeld(this.hand, Ids.id(this.item), count, this.damage);
+            Native.setHeld(this.hand, Ids.id(this.item), count, this.damage, this.comps);
         }
         this.count = count;
     }
@@ -274,16 +287,16 @@ public final class ItemStack implements TypedInstance<Item> {
             value = this.item.properties.food;
         } else if (type == DataComponents.CONSUMABLE) {
             value = this.item.properties.consumable();
-        } else if (type == DataComponents.POTION_CONTENTS && this.item.toString().equals(WATER_BOTTLE)) {
-            value = new PotionContents(Potions.WATER);
+        } else if (type == DataComponents.POTION_CONTENTS) {
+            value = this.item.toString().equals(WATER_BOTTLE) ? new PotionContents(Potions.WATER) : this.potion();
         }
         return (T) value;
     }
 
-    /** 引擎里装水的瓶子是另一种物品，没有别的药水。 */
-    private static final String WATER_BOTTLE = "minecraft:water_bottle";
+    /** 没装原版扩展模组时没有药水，装水的瓶子是农夫琐事2 的（sim::item::WATER_BOTTLE）；它也没装就没有水瓶。 */
+    private static final String WATER_BOTTLE = "farmers_dislikes:water_bottle";
 
-    /** 只有磨损，和把药水设成水；别的组件引擎还存不了。返回原来的值。 */
+    /** 只有磨损，和指名的药水（没装原版扩展模组时只有水）；别的组件引擎还存不了。返回原来的值。 */
     public <T> T set(DataComponentType<T> type, T value) {
         T old = this.get(type);
         if (this.isEmpty()) {
@@ -291,12 +304,29 @@ public final class ItemStack implements TypedInstance<Item> {
         }
         if (type == DataComponents.DAMAGE && this.hand < 0) {
             this.damage = (Integer) value;
-        } else if (type == DataComponents.POTION_CONTENTS && this.hand < 0 && this.item == Items.POTION && ((PotionContents) value).is(Potions.WATER)) {
-            this.item = Ids.item(WATER_BOTTLE);
-        } else {
+        } else if (type != DataComponents.POTION_CONTENTS || this.hand >= 0 || !this.setPotion((PotionContents) value)) {
             Todo.once("改物品的组件 " + type + "（ItemStack.set）");
         }
         return old;
+    }
+
+    private PotionContents potion() {
+        int id = Ids.idOrMissing(this.item);
+        return id < 0 ? null : PotionContents.rmcOf(Native.potion(id, this.comps));
+    }
+
+    private boolean setPotion(PotionContents value) {
+        int id = Ids.idOrMissing(this.item);
+        int now = id >= 0 && value != null && value.potion().isPresent() ? Native.withPotion(id, this.comps, value.potion().get().getRegisteredName()) : -1;
+        if (now >= 0) {
+            this.comps = now;
+            return true;
+        }
+        if (value != null && this.item == Items.POTION && value.is(Potions.WATER) && Native.itemByName(WATER_BOTTLE) >= 0) {
+            this.item = Ids.item(WATER_BOTTLE);
+            return true;
+        }
+        return false;
     }
 
     private static DyeColor dye(Item item) {

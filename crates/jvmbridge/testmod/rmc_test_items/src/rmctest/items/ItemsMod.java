@@ -21,12 +21,15 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.component.Consumables;
 import net.minecraft.world.item.component.TooltipDisplay;
 import net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect;
 import net.minecraft.world.item.consume_effects.RemoveStatusEffectsConsumeEffect;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -136,6 +139,7 @@ public class ItemsMod {
         item("chisel", Chisel::new, p -> p.durability(50));
         item("glow_wand", GlowWand::new, NOTHING);
         item("labelled", Labelled::new, NOTHING);
+        item("potion_kit", PotionKit::new, NOTHING);
         ITEMS.register(bus);
     }
 
@@ -149,6 +153,32 @@ public class ItemsMod {
         public InteractionResult use(Level level, Player player, InteractionHand hand) {
             player.getItemInHand(hand).consume(1, player);
             return InteractionResult.SUCCESS.heldItemTransformedTo(new ItemStack(Items.GOLD_INGOT));
+        }
+    }
+
+    /** 对空使用：说出手上这一叠装的药水，再灌一瓶水，放到手上读回来、给玩家一瓶、掉一瓶、手里换成它。 */
+    static class PotionKit extends Item {
+        PotionKit(Properties p) {
+            super(p);
+        }
+
+        @Override
+        public InteractionResult use(Level level, Player player, InteractionHand hand) {
+            say(player, "given", player.getItemInHand(hand));
+            ItemStack water = new ItemStack(Items.POTION);
+            water.set(DataComponents.POTION_CONTENTS, new PotionContents(Potions.WATER));
+            say(player, "made", water);
+            player.setItemInHand(hand, water.copy());
+            say(player, "held", player.getItemInHand(hand));
+            player.addItem(water.copy());
+            Block.popResource(level, player.blockPosition(), water.copy());
+            return InteractionResult.SUCCESS.heldItemTransformedTo(water);
+        }
+
+        private static void say(Player player, String what, ItemStack stack) {
+            PotionContents c = stack.get(DataComponents.POTION_CONTENTS);
+            String has = c == null ? "none" : c.is(Potions.WATER) ? "water" : c.potion().map(p -> p.getRegisteredName()).orElse("empty");
+            player.sendSystemMessage(Component.literal(what + " " + stack.is(Items.POTION) + " " + has));
         }
     }
 

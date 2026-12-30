@@ -70,18 +70,27 @@ pub struct Started {
 /// 完整的启动，一个 Rust 模组也不装：扫 `<dir>/mods` → 桥 → 建注册表并冻结 → 从 `<dir>/config` 加载配置（随后触发启动阶段的事件）。
 /// 一个进程只能成功一次。
 pub fn start(dir: &Path) -> Started {
-    start_with(dir, &options())
+    launch(dir, &[], &options())
+}
+
+/// 同 [`start`]，另外装上 `rust` 这几个 Rust 模组。
+pub fn start_with(dir: &Path, rust: &[&str]) -> Started {
+    launch(dir, rust, &options())
 }
 
 /// 同 [`start`]，桥的选项另给。
-pub fn start_with(dir: &Path, o: &jvmbridge::Options) -> Started {
+pub fn start_opts(dir: &Path, o: &jvmbridge::Options) -> Started {
+    launch(dir, &[], o)
+}
+
+fn launch(dir: &Path, rust: &[&str], o: &jvmbridge::Options) -> Started {
     let log = Capture::start();
     let mut jars = Jars::scan(&dir.join("mods")).expect("扫模组目录");
     let bridged = jvmbridge::load(&mut jars, &[], o);
-    let ids: Vec<&str> = bridged.iter().map(|m| m.id).collect();
+    let ids: Vec<&str> = rust.iter().copied().chain(bridged.iter().map(|m| m.id)).collect();
     jars.check(&ids, &[]);
     modjar::install(jars).expect("装 jar 表");
-    let hooks = modlist::start_with(Some(&[]), &bridged, &Env { rules_dir: subdir(dir, "rules") }).unwrap_or_else(|e| panic!("启动失败：{e}"));
+    let hooks = modlist::start_with(Some(rust), &bridged, &Env { rules_dir: subdir(dir, "rules") }).unwrap_or_else(|e| panic!("启动失败：{e}"));
     hooks.load_configs(&subdir(dir, "config")).unwrap_or_else(|e| panic!("加载配置失败：{e}"));
     Started { bridged, hooks: Arc::new(hooks), log: log.lines() }
 }

@@ -203,7 +203,7 @@ public abstract class Player extends LivingEntity implements ContainerUser {
         int[] held = Native.held(this.rmcTarget(), hand.ordinal());
         // 别人手里的是一份抄件，改了不算
         int from = this.live() ? hand.ordinal() : -1;
-        return held[0] < 0 || held[1] <= 0 ? ItemStack.EMPTY : new ItemStack(Ids.item(held[0]), held[1], held[2], from);
+        return held[0] < 0 || held[1] <= 0 ? ItemStack.EMPTY : ItemStack.rmcHeld(held, from);
     }
 
     @Override
@@ -212,9 +212,9 @@ public abstract class Player extends LivingEntity implements ContainerUser {
             return;
         }
         if (itemStack.isEmpty()) {
-            Native.setHeld(hand.ordinal(), -1, 0, 0);
+            Native.setHeld(hand.ordinal(), -1, 0, 0, 0);
         } else {
-            Native.setHeld(hand.ordinal(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.getDamageValue());
+            Native.setHeld(hand.ordinal(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.getDamageValue(), itemStack.rmcComps());
         }
     }
 

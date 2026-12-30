@@ -3,7 +3,7 @@
 
 use crate::block::code;
 use crate::context::{self, World};
-use crate::native::{Class, Env, err, guard, guard_obj, guard_or, item, read_only, text};
+use crate::native::{Class, Env, err, guard, guard_obj, guard_or, read_only, text, whole};
 use crate::people;
 use crate::vm::method;
 use glam::{DVec3, IVec3};
@@ -12,12 +12,11 @@ use jni::objects::{JDoubleArray, JIntArray, JObject, JString};
 use jni::sys::{jboolean, jdouble, jfloat, jint};
 use sim::effect::MobEffectInstance;
 use sim::hooks::{Cmd, ExplosionInteraction};
-use sim::item::Stack;
 use sim::vitals::Effect;
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::sync::Mutex;
-use world::{BlockId, Identifier};
+use world::Identifier;
 
 pub fn methods() -> Vec<NativeMethod> {
     vec![
@@ -36,7 +35,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("playerNums", "(I)[D", player_nums as *mut c_void),
         method("superFinish", "()Z", super_finish as *mut c_void),
         method("superUseItem", "()I", super_use_item as *mut c_void),
-        method("transformHeld", "(III)V", transform_held as *mut c_void),
+        method("transformHeld", "(IIII)V", transform_held as *mut c_void),
     ]
 }
 
@@ -237,14 +236,9 @@ extern "system" fn super_use_item<'a>(mut env: Env<'a>, _: Class<'a>) -> jint {
 }
 
 /// `InteractionResult.Success.heldItemTransformedTo`；`id` 是 -1 时换成空的。
-extern "system" fn transform_held<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint, damage: jint) {
+extern "system" fn transform_held<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, count: jint, damage: jint, comps: jint) {
     guard(&mut env, |_| {
-        let s = if id < 0 || count <= 0 {
-            None
-        } else {
-            item(id)?;
-            Some(Stack { damage: damage.clamp(0, u16::MAX as i32) as u16, ..Stack::new(id as BlockId, count.min(255) as u8) })
-        };
+        let s = whole(id, count, damage, comps)?;
         context::with(|w| {
             if let World::Use(_, u) = w {
                 u.transform_to(s);

@@ -123,6 +123,13 @@ impl Predictor {
         }
     }
 
+    /// 影子攒下的动作要发出去了。换手时服务端停下正在用的（`stopUsingItem`），两只手拿的一样时从物品栏看不出换过，所以这边也停。
+    pub fn sending(&mut self, actions: &[Action], p: &mut Player) {
+        if actions.iter().any(|a| matches!(a, Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. })) {
+            self.hands.stop_eating(p);
+        }
+    }
+
     /// 裂纹画在哪、第几阶段。
     pub fn crack(&self) -> Option<(IVec3, u32)> {
         self.hands.crack()
