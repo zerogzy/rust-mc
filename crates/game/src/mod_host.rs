@@ -25,9 +25,9 @@ struct Server<'a, W> {
 impl<W: EditWorld> ServerView for Server<'_, W> {
     fn item(&self, slot: usize) -> Slot {
         match slot {
-            0..36 => self.inv.items[slot],
-            36..40 => self.inv.armor[slot - 36],
-            40 => self.inv.offhand,
+            0..36 => self.inv.items[slot].clone(),
+            36..40 => self.inv.armor[slot - 36].clone(),
+            40 => self.inv.offhand.clone(),
             _ => None,
         }
     }

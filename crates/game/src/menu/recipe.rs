@@ -85,7 +85,7 @@ pub static SPECIAL: LazyLock<Vec<(Recipe, Vec<Stack>)>> = LazyLock::new(|| {
     let dye: Vec<Stack> = dyes.iter().map(|&i| Stack::new(i, 1)).collect();
     let craft = |l: &[Vec<Stack>], w: usize| -> Vec<Stack> {
         let n = l.iter().map(Vec::len).max().unwrap_or(0);
-        let at = |k: usize| -> Vec<Slot> { l.iter().map(|s| s.get(k % s.len().max(1)).copied()).chain(std::iter::repeat(None)).take(w * w).collect() };
+        let at = |k: usize| -> Vec<Slot> { l.iter().map(|s| s.get(k % s.len().max(1)).cloned()).chain(std::iter::repeat(None)).take(w * w).collect() };
         (0..n).filter_map(|k| r.craft(&at(k), w)).collect()
     };
     let (powder, paper) = (one("gunpowder"), one("paper"));
@@ -116,7 +116,7 @@ pub static SPECIAL: LazyLock<Vec<(Recipe, Vec<Stack>)>> = LazyLock::new(|| {
             };
             let key: Vec<Ids> = l.iter().map(ids).collect();
             let (w, h) = if key.len() == 9 { (3, 3) } else { (0, 0) };
-            Some((Recipe { w, h, key, out: out[0], cook: 0, page: String::new(), group: String::new(), station: None }, out))
+            Some((Recipe { w, h, key, out: out[0].clone(), cook: 0, page: String::new(), group: String::new(), station: None }, out))
         })
         .collect()
 });

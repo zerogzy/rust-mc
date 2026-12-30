@@ -11,7 +11,7 @@ use sim::item::Slot;
 pub fn guard(inv: &Inventory) -> sim::vitals::Guard {
     let mut g = sim::vitals::Guard::default();
     for (k, s) in inv.armor.iter().enumerate() {
-        let Some(id) = s.map(|s| s.id) else { continue };
+        let Some(id) = s.clone().map(|s| s.id) else { continue };
         if let Some(a) = armor(id).filter(|a| a.slot == k) {
             g.armor += a.defense;
             g.toughness += a.toughness;
@@ -43,12 +43,12 @@ impl Gear {
         self.ticks += 1;
         let mut changes = Vec::new();
         for k in 0..4 {
-            let now = inv.armor[k];
-            let was = std::mem::replace(&mut self.last[k], now);
-            if now.map(|s| s.id) == was.map(|s| s.id) {
+            let now = inv.armor[k].clone();
+            let was = std::mem::replace(&mut self.last[k], now.clone());
+            if now.clone().map(|s| s.id) == was.clone().map(|s| s.id) {
                 continue;
             }
-            changes.push((k, was, now, self.ticks));
+            changes.push((k, was, now.clone(), self.ticks));
             // 进世界 20 刻以后，换了另一种东西才响；原版 Equipable 的声音只在穿上时响
             if self.ticks <= 20 {
                 continue;

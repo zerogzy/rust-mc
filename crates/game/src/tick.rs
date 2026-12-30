@@ -85,8 +85,8 @@ impl Game {
             prey: here && p.mode == GameMode::Survival,
             sneaking: p.crouching,
             held: inv.selected_stack().map(|s| s.name()),
-            off: inv.offhand.map(|s| s.name()),
-            worn: inv.armor.map(|s| s.map(|s| s.name())),
+            off: inv.offhand.clone().map(|s| s.name()),
+            worn: inv.armor.clone().map(|s| s.map(|s| s.name())),
             look: p.look_vector().as_dvec3(),
             aim: p.aim.filter(|_| here),
             day: day.rem_euclid(24000.0),
@@ -154,7 +154,7 @@ impl Game {
         self.mobs.watchers = self.watchers();
         self.mobs.set_spawn_point(self.world_spawn);
         if self.mobs.has_exts() {
-            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack)).collect();
+            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack.clone())).collect();
             self.mobs.survey(&self.lv, &items, &envs);
         }
         self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
@@ -351,7 +351,7 @@ impl Game {
         lv.clock = day.floor() as i64;
         let items = &mut self.drops.list;
         lv.loose.clear();
-        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack) }));
+        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack.clone()) }));
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let list = self.lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
         let writing = std::time::Instant::now();
@@ -364,7 +364,7 @@ impl Game {
         let (lv, items) = (&mut self.lv, &mut self.drops.list);
         let mut k = 0;
         items.retain_mut(|i| {
-            let l = lv.loose[k];
+            let l = lv.loose[k].clone();
             k += 1;
             if i.picked.is_some() {
                 return true;
@@ -372,7 +372,7 @@ impl Game {
             i.pos = l.pos;
             match l.stack {
                 Some(s) => {
-                    i.stack = s;
+                    i.stack = s.clone();
                     // 岩浆和火里烧掉
                     let hot = w.block(i.pos.x.floor() as i32, i.pos.y.floor() as i32, i.pos.z.floor() as i32);
                     let burn = world::blocks::reg().state(hot).lava() || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire");
@@ -485,7 +485,7 @@ impl Game {
                         let cell = sim::collide::Aabb::new(p.as_dvec3(), p.as_dvec3() + 1.0);
                         let mut idx = vec![i];
                         idx.extend((0..items.len()).filter(|&j| j != i && items[j].picked.is_none() && items[j].stack.count > 0 && items[j].bbox().intersects(&cell)));
-                        let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack).collect();
+                        let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack.clone()).collect();
                         if crate::access::edit(w, &mut self.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
                             for (&j, s) in idx.iter().zip(&stacks) {
                                 items[j].stack.count = s.count;
@@ -555,7 +555,7 @@ impl Game {
                     on_ground: it.on_ground,
                     fall: it.fall,
                     tick_count: it.tick_count,
-                    stack: Some(it.stack),
+                    stack: Some(it.stack.clone()),
                     age: it.age,
                     pickup_delay: it.pickup_delay,
                     no_magnet: it.no_magnet,
@@ -724,8 +724,8 @@ impl Game {
         // 飞一秒磨损一点
         if self.player.gliding > 0 && self.player.gliding % 20 == 0 && self.player.mortal() {
             let worn = self.inv.wings().is_some_and(|w| {
-                *w = w.and_then(|s| s.wear(1));
-                w.is_some_and(|s| s.broken())
+                *w = w.clone().and_then(|s| s.wear(1));
+                w.clone().is_some_and(|s| s.broken())
             });
             if worn {
                 self.player.sound("entity.item.break", 0.8, 1.0, 0.2);
@@ -739,7 +739,7 @@ impl Game {
         for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.extra.slots) {
             self.lv.settle_map(s);
         }
-        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
+        for s in [self.inv.selected_stack(), self.inv.offhand.clone()].into_iter().chain(self.inv.extra.slots.iter().cloned()).flatten().filter(|s| s.name() == "filled_map") {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)) {
                 let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
                 // 不用世界时间：冻结时它不走，加速时一刻走几下，总有几列轮不到

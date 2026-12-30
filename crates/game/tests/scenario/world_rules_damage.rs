@@ -67,7 +67,7 @@ fn game_at(pos: DVec3) -> Game {
     let mut g = Game::new(pos, GameMode::Survival);
     g.player.on_ground = true;
     g.spawned = true;
-    (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
     g
 }
 
@@ -280,7 +280,7 @@ fn fill(g: &mut Game) {
 /// 物品栏里每一格的东西：(第几格, 名字, 个数)；主栏 0..36，盔甲 36..40，副手 40。
 fn carried(g: &Game) -> Vec<(usize, &'static str, u8)> {
     let all = g.inv.items.iter().chain(&g.inv.armor).chain([&g.inv.offhand]);
-    all.enumerate().filter_map(|(i, s)| s.map(|s| (i, s.name(), s.count))).collect()
+    all.enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, s.name(), s.count))).collect()
 }
 
 /// 名字 → 总个数。
@@ -294,7 +294,7 @@ fn totals(list: impl Iterator<Item = Stack>) -> BTreeMap<&'static str, u32> {
 
 /// 地上的掉落物。
 fn on_ground(g: &Game) -> BTreeMap<&'static str, u32> {
-    totals(g.drops.list.iter().map(|i| i.stack))
+    totals(g.drops.list.iter().map(|i| i.stack.clone()))
 }
 
 /// 物品栏里有东西的玩家在 (40.5, 64, 40.5) 死了，过 3 刻。返回死前物品栏里的东西。

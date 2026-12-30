@@ -310,10 +310,10 @@ impl Drops {
             if it.picked.is_some() || it.stack.count == 0 || !ask && it.pickup_delay > 0 || !reach.intersects(&it.bbox()) {
                 continue;
             }
-            let (before, original) = (it.stack.count, it.stack);
+            let (before, original) = (it.stack.count, it.stack.clone());
             let mut kept = before;
             if ask {
-                let (can, rest) = crate::bus::pickup_pre(lv, w, p, inv, it.stack, it.pickup_delay);
+                let (can, rest) = crate::bus::pickup_pre(lv, w, p, inv, it.stack.clone(), it.pickup_delay);
                 // 处理器拿走了一部分
                 kept = rest;
                 let stays = match can {
@@ -337,7 +337,7 @@ impl Drops {
                 } else {
                     it.stack.count = left;
                 }
-                crate::bus::pickup_post(lv, w, p, inv, original, crate::inventory::Stack { count: left, ..original });
+                crate::bus::pickup_post(lv, w, p, inv, original.clone(), crate::inventory::Stack { count: left, ..original });
             }
         }
         picked

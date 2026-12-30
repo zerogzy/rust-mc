@@ -83,7 +83,7 @@ impl Play {
         let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         g.player.on_ground = true;
         g.player.flying = false;
-        (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+        (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
         let mut p = Self { g, w: Flat::default(), packs };
         p.load();
         for (id, ..) in list {
@@ -344,7 +344,7 @@ fn 摸生物() {
     assert!(!p.done("shear"));
     p.hold(st("shears", 1));
     p.touch(sheep);
-    assert_eq!(p.g.inv.items[0].map(|s| s.damage), Some(1), "前提：剪了毛");
+    assert_eq!(p.g.inv.items[0].clone().map(|s| s.damage), Some(1), "前提：剪了毛");
     assert!(p.done("shear"));
 }
 

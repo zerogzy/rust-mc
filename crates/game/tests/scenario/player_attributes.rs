@@ -51,7 +51,7 @@ impl Play {
         g.player.on_ground = true;
         g.spawned = true;
         (g.player.y_rot, g.player.x_rot) = (0.0, 0.0);
-        (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+        (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
         g.time.speed = 1.0;
         g.time.paused = false;
         assert!(g.lv.game_rules.set(Rule::SPAWN_MOBS, 0));

@@ -41,7 +41,7 @@ const FLOOR: IVec3 = IVec3::new(0, 63, 0);
 fn game() -> Game {
     let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     g.player.on_ground = true;
-    (g.inv.items, g.inv.offhand) = ([None; 36], None);
+    (g.inv.items, g.inv.offhand) = ([const { None }; 36], None);
     g
 }
 
@@ -98,7 +98,7 @@ fn 开始挖以后每刻推进_满了就碎() {
     }
     assert_eq!(n, 8, "铁镐挖石头 8 刻");
     assert!(g.lv.events.iter().any(|e| matches!(e, Lv::Pop { stack, .. } if stack.name() == "cobblestone")));
-    assert_eq!(g.inv.items[0].unwrap().damage, 1, "工具应磨损 1 点");
+    assert_eq!(g.inv.items[0].clone().unwrap().damage, 1, "工具应磨损 1 点");
 }
 
 // game-authority / 交互由动作驱动 / 中途放弃
@@ -128,7 +128,7 @@ fn 对着地面放石头() {
     let hit = BlockHit { pos, normal: IVec3::Y, point: DVec3::new(0.5, 64.0, 2.5), inside: false };
     let out = g.act(Action::UseItemOn { hit }, &mut w);
     assert_eq!(out.delay, Some(4), "按着右键每 4 刻一次");
-    assert_eq!((block(&w, pos + IVec3::Y), g.inv.items[0].unwrap().count), (STONE, 2));
+    assert_eq!((block(&w, pos + IVec3::Y), g.inv.items[0].clone().unwrap().count), (STONE, 2));
 }
 
 /// 饿着、拿着 3 个面包，开始吃。
@@ -148,9 +148,9 @@ fn 吃够时间() {
     for _ in 0..31 {
         hands(&mut g, &mut w);
     }
-    assert_eq!((g.player.vitals.food, g.inv.items[0].unwrap().count), (10, 3), "第 31 刻还没吃完");
+    assert_eq!((g.player.vitals.food, g.inv.items[0].clone().unwrap().count), (10, 3), "第 31 刻还没吃完");
     hands(&mut g, &mut w);
-    assert_eq!((g.player.vitals.food, g.inv.items[0].unwrap().count), (15, 2));
+    assert_eq!((g.player.vitals.food, g.inv.items[0].clone().unwrap().count), (15, 2));
 }
 
 // game-authority / 交互由动作驱动 / 松手就不吃
@@ -165,7 +165,7 @@ fn 松手就不吃() {
         hands(&mut g, &mut w);
     }
     assert!(g.hands_on.eating.is_none());
-    assert_eq!((g.player.vitals.food, g.inv.items[0].unwrap().count), (10, 3));
+    assert_eq!((g.player.vitals.food, g.inv.items[0].clone().unwrap().count), (10, 3));
 }
 
 // game-authority / 交互由动作驱动 / 打动物
@@ -195,5 +195,5 @@ fn 目标已经不在() {
         }
     }
     assert!(g.hands_on.events.is_empty() && g.hands_on.eating.is_none() && g.lv.events.is_empty());
-    assert_eq!((g.hands_on.attack_strength(), g.inv.items[0].unwrap().count, w.0.len()), (strength, 3, 0));
+    assert_eq!((g.hands_on.attack_strength(), g.inv.items[0].clone().unwrap().count, w.0.len()), (strength, 3, 0));
 }
