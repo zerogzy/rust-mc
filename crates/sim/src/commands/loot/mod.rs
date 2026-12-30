@@ -28,7 +28,7 @@ use super::advancement::Advancement;
 use super::entity::EntityId;
 use super::exec::Ctx;
 use super::full_id;
-use super::function::TagBook;
+use super::function::{TagBook, members, tag_files};
 use super::slots::{Place, SlotSource};
 use crate::components;
 use crate::damage_type::{self, DamageType};
@@ -42,6 +42,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use world::BlockId;
 use world::log::warn;
+use world::tag::Entry;
 
 /// 附魔的标签在 `tags/` 下的哪个目录。
 const ENCHANTMENT: &str = "enchantment";
@@ -58,13 +59,10 @@ pub(crate) enum Kind {
     Enchantment,
     /// 进度（变更 advancements）：全部由 `commands/advancement` 载入时读。
     Advancement,
-    /// 伤害种类（变更 commands-entity-actions）。
-    Damage,
 }
 
 impl Kind {
-    const ALL: [Kind; 9] =
-        [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement, Kind::Damage];
+    const ALL: [Kind; 8] = [Kind::Table, Kind::Predicate, Kind::Modifier, Kind::Slots, Kind::Int, Kind::Float, Kind::Enchantment, Kind::Advancement];
 
     /// 数据包里的目录，也是注册表的名字。
     pub fn dir(self) -> &'static str {
@@ -77,7 +75,6 @@ impl Kind {
             Kind::Float => "context_float_provider",
             Kind::Enchantment => "enchantment",
             Kind::Advancement => "advancement",
-            Kind::Damage => "damage_type",
         }
     }
 }
@@ -93,8 +90,6 @@ pub(crate) enum Made {
     Float(number::Float),
     Enchantment(Arc<Enchantment>),
     Advancement(Arc<Advancement>),
-    /// 标签还没填。
-    Damage(Arc<DamageType>),
 }
 
 type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
@@ -114,6 +109,10 @@ pub(crate) struct Loot {
     smelt: OnceLock<HashMap<String, (String, i32)>>,
     /// 能学会的配方：完整 id → 在配方书里有几条。
     recipes: OnceLock<BTreeMap<String, i32>>,
+    /// 打开世界时读到的伤害种类，不在 `files` 里。
+    damages: Arc<Damages>,
+    /// 伤害种类的标签，展开了的。
+    damage_tags: OnceLock<HashMap<String, Arc<Vec<String>>>>,
     /// 附魔的定义，不在 `files` 里。
     enchants: Arc<Definitions>,
     /// 刚打开世界，不是重读。
@@ -121,6 +120,26 @@ pub(crate) struct Loot {
     /// 官方 jar 里的附魔算不算登记（`Registrar::vanilla_enchantments`）。
     official_enchantments: bool,
 }
+
+/// 文件里的伤害种类，标签没填；写错了的是 None。
+pub(crate) type Damages = BTreeMap<String, Option<DamageType>>;
+
+/// 伤害种类只在打开世界时读（`RegistryDataLoader.WORLD_REGISTRIES`），标签每次重读。
+fn read_damages(vanilla: Option<&Pack>, packs: &[Pack]) -> Damages {
+    let mut files = BTreeMap::new();
+    for p in vanilla.into_iter().chain(packs) {
+        files.extend(p.data(DAMAGE_TYPE, ".json").map(|(id, file)| (id, (p, file))));
+    }
+    let read = |(id, (p, file)): (String, (&Pack, String))| {
+        let made = p.read(&file).ok_or_else(|| "读不出来".to_string()).and_then(|b| json(&b)).and_then(|v| read::damage_type(&id, &components::of_json(&v)));
+        let made = made.map_err(|e| warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", p.name))).ok();
+        (id, made)
+    };
+    files.into_iter().map(read).collect()
+}
+
+/// 伤害种类在数据包里的目录，也是注册表的名字。
+const DAMAGE_TYPE: &str = "damage_type";
 
 /// 原版能学会的配方：(名字, 几条, 工作台合成出来的物品)（`tools/命令导出/recipes.py` 导出）。
 fn vanilla_recipes() -> impl Iterator<Item = (&'static str, i32, Option<Crafting>)> {
@@ -199,10 +218,11 @@ fn json(b: &[u8]) -> Result<serde_json::Value, String> {
 }
 
 impl Loot {
-    /// `kept`：打开世界时读到的附魔；None 就是现在才打开，从这些包里读。
-    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, official_enchantments: bool, kept: Option<Arc<Definitions>>) -> Self {
-        let opening = kept.is_none();
-        let enchants = kept.unwrap_or_else(|| Arc::new(ench::definitions(vanilla.as_deref(), &packs)));
+    /// `before`：重读之前的，伤害种类和附魔的定义接着用它的；None 就是现在才打开世界，从这些包里读。
+    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, official_enchantments: bool, before: Option<&Loot>) -> Self {
+        let opening = before.is_none();
+        let damages = before.map_or_else(|| Arc::new(read_damages(vanilla.as_deref(), &packs)), |b| b.damages.clone());
+        let enchants = before.map_or_else(|| Arc::new(ench::definitions(vanilla.as_deref(), &packs)), |b| b.enchants.clone());
         let mut files = HashMap::new();
         for (i, p) in vanilla.iter().map(|p| &**p).chain(packs.iter()).enumerate() {
             let i = i + vanilla.is_none() as usize;
@@ -210,12 +230,7 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        Self { vanilla, packs, files, enchants, opening, official_enchantments, ..Self::default() }
-    }
-
-    /// 打开世界时读到的附魔，重读数据包时接着用。
-    pub fn definitions(&self) -> Arc<Definitions> {
-        self.enchants.clone()
+        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, ..Self::default() }
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
@@ -236,14 +251,17 @@ impl Loot {
                 self.get(*kind, id, book);
             }
         }
+        // 载入不了的标签也现在就说
+        self.damage_tags();
     }
 
     /// 全部读一遍：有几份，和写得不对的。
     pub fn check_all(&self, book: &TagBook) -> (usize, Vec<String>) {
         let all = || self.files.keys().map(|k| (k.0, &k.1)).chain(self.enchants.keys().map(|id| (Kind::Enchantment, id)));
         let mut bad: Vec<String> = all().filter(|(k, id)| self.get(*k, id, book).is_none()).map(|(k, id)| format!("{} {id}", k.dir())).collect();
+        bad.extend(self.damages.iter().filter(|d| d.1.is_none()).map(|(id, _)| format!("{DAMAGE_TYPE} {id}")));
         bad.sort();
-        (all().count(), bad)
+        (all().count() + self.damages.len(), bad)
     }
 
     /// 有没有这个文件（写没写错不管）。
@@ -324,24 +342,37 @@ impl Loot {
     }
 
     /// 伤害种类，标签填好。没有官方 jar 时原版的那些用导出的表；没有这种、文件写错了是 None。
-    pub fn damage_type(&self, id: &str, book: &TagBook) -> Option<&'static DamageType> {
+    pub fn damage_type(&self, id: &str) -> Option<&'static DamageType> {
         let known = damage_type::vanilla().iter().find(|t| t.id == id);
-        let mut t = match self.get(Kind::Damage, id, book) {
-            Some(Made::Damage(t)) => (*t).clone(),
-            _ if self.has(Kind::Damage, id) => return None,
-            _ => known?.clone(),
+        let mut t = match self.damages.get(id) {
+            Some(t) => t.clone()?,
+            None => known?.clone(),
         };
-        let listed = |tag: &str| {
-            let file = self.tag("damage_type", &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
-            file || !self.official() && known.is_some_and(|k| k.is(tag))
-        };
+        let listed = |tag: &str| self.tag(DAMAGE_TYPE, &format!("minecraft:{tag}")).is_some_and(|l| l.iter().any(|x| x == id));
         t.tags = damage_type::TAGS.into_iter().filter(|tag| listed(tag)).collect();
         Some(damage_type::intern(t))
     }
 
+    /// 伤害种类的标签照 `TagLoader` 展开：成员只能是打开世界时读到的。没有官方 jar 时原版的那些用导出的表。
+    fn damage_tags(&self) -> &HashMap<String, Arc<Vec<String>>> {
+        self.damage_tags.get_or_init(|| {
+            let mut all = HashMap::new();
+            match &self.vanilla {
+                Some(p) => _ = tag_files(std::slice::from_ref(&**p), DAMAGE_TYPE, &mut all),
+                None => {
+                    let entries = |l: Vec<String>| l.into_iter().map(|id| Entry { id, tag: false, required: true }).collect();
+                    all.extend(damage_type::vanilla_tags().into_iter().map(|(tag, l)| (tag, entries(l))));
+                }
+            }
+            tag_files(&self.packs, DAMAGE_TYPE, &mut all);
+            let known = |id: &str| self.damages.get(id).map_or_else(|| damage_type::vanilla().iter().any(|t| t.id == id), Option::is_some);
+            members(&all, known, "伤害种类标签").into_iter().map(|(n, l)| (n, Arc::new(l))).collect()
+        })
+    }
+
     /// 有哪些伤害种类（补全用）。
     pub fn damage_types(&self) -> Vec<&str> {
-        let mut v = self.ids(Kind::Damage);
+        let mut v: Vec<&str> = self.damages.keys().map(String::as_str).collect();
         v.extend(damage_type::vanilla().iter().map(|t| t.id.as_str()));
         v.sort_unstable();
         v.dedup();
@@ -350,6 +381,9 @@ impl Loot {
 
     /// 标签 `tags/<dir>/` 里的 id，展开了、按写的次序；没有这个标签是 None。
     pub fn tag(&self, dir: &str, id: &str) -> Option<Arc<Vec<String>>> {
+        if dir == DAMAGE_TYPE {
+            return self.damage_tags().get(id).cloned();
+        }
         self.known_tag(dir, id).unwrap_or_else(|| {
             self.build_tags(dir, id);
             self.known_tag(dir, id).flatten()

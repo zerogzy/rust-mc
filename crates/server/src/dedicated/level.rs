@@ -200,6 +200,9 @@ impl Level {
 
     /// 出错了：不再存，已经交给后台的等它写完。
     pub fn abandon(&mut self) {
+        if let Some(t) = self.game.lv.hooks.tasks() {
+            t.stopped();
+        }
         if let Some(mut s) = self.save.take() {
             s.finish();
         }
@@ -246,7 +249,7 @@ impl Level {
         if self.far > 0 {
             self.edit.store.far_tops(self.far);
         }
-        self.game.settle_structure_mobs(self.edit.store.spawned.drain(..));
+        self.settle();
         // 刻速改小了，等着的那次也提前（`onTickRateChanged`）
         let interval = autosave_interval(self.game.lv.tick.rate(), self.autosave);
         self.until_save = self.until_save.min(interval).saturating_sub(1);
@@ -257,6 +260,20 @@ impl Level {
             self.until_save = interval;
         }
         Step::Ran
+    }
+
+    /// 两刻之间收生成好的列（[`StoreEdit::again`]）。暂停的时候只走这里。
+    pub fn again(&mut self) {
+        self.edit.again();
+        self.settle();
+    }
+
+    /// 刚生成的列里结构带的生物和方块实体数据放进世界。每次收完列马上做：方块和"生成过"已经记下了，
+    /// 拖到下一次收列，中间存盘退出或者这一列被卸掉，箱子就永远是空的。
+    fn settle(&mut self) {
+        self.game.settle_structure_mobs(self.edit.store.spawned.drain(..));
+        let data = std::mem::take(&mut self.edit.store.block_data);
+        self.game.settle_structure_data(&mut self.edit, data);
     }
 
     /// 刻速超过 20 或在冲刺：这一刻里补跑只有世界的几刻，和单人的 `Controller::rate_frame` 一样。

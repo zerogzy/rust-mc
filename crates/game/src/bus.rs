@@ -71,7 +71,8 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
         }
         match c {
             Cmd::Give(s) => {
-                let left = inv.add(s, false);
+                // Inventory.add：创造模式放不下的直接没了
+                let left = inv.add(s, p.mode == sim::player::GameMode::Creative);
                 if let Some(s) = s.with(left) {
                     lv.events.push(Ev::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }
@@ -98,10 +99,11 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
             Cmd::SpawnAtPlayer { item, count, dy } => spawn_at(p, item, count, dy, lv),
             Cmd::RemoveEffect(e) => p.remove_effect(e),
             Cmd::AddEffect(e) => p.add_effect(e),
+            Cmd::InstantEffect { effect, amplifier, scale } => p.apply_instant(effect, amplifier, scale),
             Cmd::Freeze(ticks) => p.vitals.frozen = ticks.max(0),
             Cmd::Swing { offhand } => lv.events.push(Ev::Swing { offhand, ticks: 6 }),
             // ftb-essentials-mod（design.md D2）：头三种要动整局游戏或者要翻译，放进 `asks` 由 `Game::answer` 当场做
-            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_) | Cmd::EditMobs(_)) => lv.asks.push(c),
+            c @ (Cmd::Teleport { .. } | Cmd::OpenMenu { .. } | Cmd::Overlay(_) | Cmd::EditMobs(_) | Cmd::To(..)) => lv.asks.push(c),
             Cmd::SetHealth(h) => p.vitals.health = h.clamp(0.0, p.vitals.max_health()),
             Cmd::SetSaturation(s) => p.vitals.saturation = s.clamp(0.0, p.vitals.food as f32),
             Cmd::Eat { food, saturation } => {

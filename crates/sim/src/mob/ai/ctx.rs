@@ -57,6 +57,9 @@ impl View for Dyn<'_> {
     fn nests(&self, cx: i32, cz: i32) -> Vec<IVec3> {
         self.0.nests(cx, cz)
     }
+    fn blocks_in(&self, cx: i32, cz: i32, want: &dyn Fn(BlockId) -> bool) -> Vec<(IVec3, BlockId)> {
+        self.0.blocks_in(cx, cz, want)
+    }
 }
 
 /// 指着一个实体。
@@ -266,6 +269,11 @@ impl GoalCtx<'_> {
         e.last_damage.filter(|d| e.tick_count.saturating_sub(d.1) <= 40).map(|d| d.0)
     }
 
+    /// 最近一次受伤是谁打的（`DamageSource.getEntity`）；环境伤害是 None。
+    pub fn last_damage_attacker(&self) -> Option<EntityRef> {
+        self.m.ext.as_ref()?.last_damage_by
+    }
+
     /// 最近被谁打的、那是第几刻（`getLastHurtByMob`、`getLastHurtByMobTimestamp`）；100 刻后忘掉。
     pub fn last_hurt_by(&self) -> Option<(EntityRef, u32)> {
         self.m.ext.as_ref()?.last_hurt_by
@@ -318,9 +326,15 @@ impl GoalCtx<'_> {
 
     /// 活着的实体这一刻的样子；死了、不在了是 None。
     pub fn entity(&self, e: EntityRef) -> Option<EntityView> {
+        let dying = |id| self.mobs.get(id).is_some_and(|o| !o.alive());
+        self.present(e).filter(|_| !matches!(e, EntityRef::Mob(id) if dying(id)))
+    }
+
+    /// 同上，正在死、还没从世界里拿走的生物也算。
+    pub(in crate::mob) fn present(&self, e: EntityRef) -> Option<EntityView> {
         match e {
             EntityRef::Human(_) => self.human(e).map(view),
-            EntityRef::Mob(id) => self.mobs.get(id).filter(|o| o.alive()).map(|o| EntityView { entity: e, pos: o.pos, eye: eye_of(o), bbox: o.bbox() }),
+            EntityRef::Mob(id) => self.mobs.get(id).map(|o| EntityView { entity: e, pos: o.pos, eye: eye_of(o), bbox: o.bbox() }),
         }
     }
 
@@ -341,7 +355,7 @@ impl GoalCtx<'_> {
     }
 
     /// 能打、而且不是一个队的（`TargetingConditions.forCombat` 里的那两条）。
-    pub(super) fn hostile_to(&self, e: EntityRef) -> bool {
+    pub(in crate::mob) fn hostile_to(&self, e: EntityRef) -> bool {
         self.can_attack(e) && !self.mobs.teams.allied(self.m.id, e.id())
     }
 
@@ -374,9 +388,40 @@ impl GoalCtx<'_> {
         self.entity(e).is_some_and(|v| self.mobs.sees(&self.w, self.m, v.eye))
     }
 
-    /// `TargetingConditions.test`：距离（潜行打八折，至少 2 格）和看不看得见。
-    pub(super) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
-        let visible = if self.human(v.entity).is_some_and(|p| p.sneaking) { 0.8 } else { 1.0 };
+    /// `LivingEntity.getVisibilityPercent`：潜行、隐身（穿得越多越显眼）、戴着这种生物的头，都让它从更近才看得到。
+    fn visibility(&self, e: EntityRef) -> f64 {
+        let (sneaking, invisible, worn, head) = match e {
+            EntityRef::Human(id) => {
+                let Some(p) = self.human(e) else { return 1.0 };
+                (p.sneaking, self.mobs.invisible_players.contains(&id), p.worn.iter().flatten().count(), p.worn[3])
+            }
+            EntityRef::Mob(id) => {
+                let Some(o) = self.mobs.get(id) else { return 1.0 };
+                let [_, _, worn @ ..] = o.gear();
+                (false, o.invisible(), worn.iter().flatten().count(), worn[3].map(|s| s.name()))
+            }
+        };
+        let mut v = if sneaking { 0.8 } else { 1.0 };
+        if invisible {
+            v *= 0.7 * (worn as f64 / 4.0).max(0.1);
+        }
+        // Items 里 loweredMobVisibility 的四种头
+        let fooled: &[&str] = match head {
+            Some("skeleton_skull") => &["skeleton"],
+            Some("zombie_head") => &["zombie"],
+            Some("creeper_head") => &["creeper"],
+            Some("piglin_head") => &["piglin", "piglin_brute"],
+            _ => &[],
+        };
+        if !fooled.is_empty() && fooled.iter().any(|n| TargetType::named(&format!("minecraft:{n}")) == TargetType::Mob(self.m.kind)) {
+            v *= 0.5;
+        }
+        v
+    }
+
+    /// `TargetingConditions.test`：距离（照 [`Self::visibility`] 打折，至少 2 格）和看不看得见。
+    pub(in crate::mob) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
+        let visible = self.visibility(v.entity);
         v.pos.distance_squared(self.m.pos) <= (range * visible).max(2.0).powi(2) && (!must_see || self.has_line_of_sight(v.entity))
     }
 

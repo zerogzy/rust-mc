@@ -40,6 +40,7 @@ mod script_play;
 mod herd_view;
 mod camera;
 mod far;
+mod cloth;
 mod conveyor;
 mod pipe;
 mod coresample;
@@ -192,12 +193,18 @@ mod scenario_mod_effects;
 #[cfg(test)]
 mod scenario_mod_entity_ai;
 #[cfg(test)]
+mod scenario_mod_entity_brain;
+#[cfg(test)]
+mod scenario_mod_poi;
+#[cfg(test)]
 mod scenario_carryon_hit;
 #[cfg(test)]
 mod scenario_mod_particles;
 mod particles;
 #[cfg(test)]
 mod scenario_mod_menus;
+#[cfg(test)]
+mod scenario_entity_menu;
 #[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
@@ -1091,6 +1098,9 @@ impl App {
                 None => *game.absent_mobs.entry(m.id).or_default() += 1,
             }
         }
+        // 结构带的方块实体数据（箱子的战利品表这些）
+        let data = std::mem::take(&mut self.streamer.store.block_data);
+        self.camera.game.settle_structure_data(&mut WorldEdit(&mut self.streamer, &self.lod), data);
         if self.far_levels() > 0 || self.lod.tile_count() > 0 {
             self.lod.update((pos.x, pos.z), speed);
             for ev in self.lod.events.drain(..) {
@@ -1978,6 +1988,9 @@ impl App {
             *r = world::lod::radius(base, l as u32);
         }
         let (cam_pos, camera) = self.camera.camera(&WorldView(&self.streamer));
+        if let Some(g) = self.gui.as_mut() {
+            cloth::begin(&mut g.atlas);
+        }
         let mut entities = blockitem::Verts::default();
         let eye_light = {
             let (s, b) = self.streamer.light_at(cam_pos.x.floor() as i32, cam_pos.y.floor() as i32, cam_pos.z.floor() as i32);
@@ -2006,7 +2019,7 @@ impl App {
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
-                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.iter(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
+                modblockentity::emit(&mut entities, &self.camera.game.lv, self.camera.replica.block_entities.drawn(), |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, Some(&mut *g), |x, y, z| st.light_at(x, y, z));
                 live::thrown(&mut entities, &self.camera.game.lv, cam_pos, pt, |x, y, z| st.light_at(x, y, z));
                 // 命令的展示实体（commands-entity-data design.md D8）
                 let unseen = self.camera.unseen();
@@ -4027,6 +4040,10 @@ impl App {
             self.walk_max_dt = self.walk_max_dt.max(dt);
         }
         self.last_sim = Some(now);
+        // 模组交给客户端的任务（`Minecraft.runTick` 开头的 `runAllTasks`）；在世界里时要先收包，由 `Controller::frame` 办
+        if !self.in_world {
+            jvmbridge::run_client_tasks();
+        }
         self.loading_frame(dt);
         self.packs_play_frame(el);
         self.server_pack_frame();
@@ -4052,7 +4069,7 @@ impl App {
         self.options_play_frame(el);
         self.parity_play(el);
         self.beside_play();
-        self.script_play();
+        self.script_play(el);
         self.command_play_options(el);
         self.account_play(el);
         self.multiplayer_play(el);
@@ -4176,6 +4193,7 @@ impl App {
                     g.enchantments = self.camera.replica.enchantments.clone();
                 }
                 g.ctrl = self.ctrl;
+                g.attack_speed = p.vitals.attrs.base(sim::attribute::ATTACK_SPEED).unwrap_or(4.0);
                 if self.in_world && !self.hide_gui {
                     if !walk {
                         let me = modclient::ClientPlayer { level: Some(&level), ..modclient::ClientPlayer::new(p, &self.camera.game.inv) };
@@ -4308,6 +4326,7 @@ impl App {
                     let mut l = frame_level!(g);
                     out.map = modframe::fire::<modapi::client::frame::RenderFramePost>(bus, l.as_mut().map(|l| l as _), dt, covered);
                 }
+                cloth::flush(&mut g.atlas);
                 (out.verts, out.uploads) = (cv.verts, g.atlas.take_uploads());
                 out
             }
@@ -4933,6 +4952,8 @@ impl App {
         if !self.in_world {
             return;
         }
+        // 照 `Minecraft.disconnect` 的 `dropAllTasks`
+        jvmbridge::drop_client_tasks();
         // 服务端在自己的线程上：来客由它断开，存好了才回来
         if let Some(b) = self.camera.local.beside.take() {
             return b.close();
@@ -4941,6 +4962,7 @@ impl App {
         if self.camera.remote() {
             return self.camera.leave_server();
         }
+        self.camera.game.finish_mod_tasks(&mut WorldEdit(&mut self.streamer, &self.lod));
         // 先让来客知道，再慢慢存盘
         self.camera.game.unpublish();
         // 来客走了：关掉他开着的容器，存他的文件
@@ -5413,7 +5435,7 @@ impl App {
     fn open_block(&mut self, m: sim::uses::Menu) {
         let Some(g) = self.gui.as_mut() else { return };
         let p = m.pos();
-        let id = sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z);
+        let id = if matches!(m, sim::uses::Menu::Entity(..)) { world::AIR } else { sim::Blocks::block(&WorldView(&self.streamer), p.x, p.y, p.z) };
         {
             use home::page::HomePage;
             let page = match m {
@@ -5430,8 +5452,12 @@ impl App {
             g.sign = Some(gui::sign::SignEdit::new(p, back, id, s));
         } else {
             let Some(sc) = gui::screen::Screen::try_block(m, id, &self.camera.game.lv, g.size, &self.options.recipe_book) else { return };
-            g.screen = Some(sc);
             self.camera.game.open_menu(m, id, &mut WorldEdit(&mut self.streamer, &self.lod));
+            // 对着的生物这一刻没了：没打开，界面也不摆出来
+            if matches!(m, sim::uses::Menu::Entity(..)) && self.camera.game.menu.menu != Some(m) {
+                return;
+            }
+            g.screen = Some(sc);
         }
         self.camera.release_all();
         self.set_grab(false);
@@ -5803,7 +5829,8 @@ impl App {
             let mut w = WorldEdit(&mut self.streamer, &self.lod);
             let mut port = Port::new(&mut self.camera.game, &mut w);
             sc.close(&mut port);
-            if sc.creative {
+            // 开着时换成了生存的，创造的停在哪一页也记着
+            if sc.menu.is_none() {
                 g.creative_tab = sc.tab;
             }
             let books = sc.book.is_some();
@@ -6837,6 +6864,8 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
             std::process::exit(1);
         }
     };
+    // 走桥的模组从构造起就在客户端的线程上，和原版一样；世界也在这条线程上走的时候，打开世界时再换
+    jvmbridge::set_role(jvmbridge::Role::Client { beside: false });
     if let Err(e) = hooks::load(&paths::rules(), only.as_deref()).and_then(|()| modconfig::load()) {
         eprintln!("模组加载失败：{e}");
         std::process::exit(1);

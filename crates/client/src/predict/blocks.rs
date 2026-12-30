@@ -88,6 +88,8 @@ pub struct Predictor {
     pub out: Vec<AnyPacket>,
     /// 手的事件（敲、挥手、放下），画面用；要服务端说了才算的（打开界面、上床、骑）不在里面。
     pub events: Vec<Event>,
+    /// 预测时建出来的方块实体，画面要用的由调用方拿去（`BlockEntities::foresee`）。
+    pub placed: Vec<(IVec3, sim::level::BlockEntity)>,
 }
 
 /// 跑规则用的空世界，是客户端这边的。
@@ -101,7 +103,7 @@ impl Default for Predictor {
     fn default() -> Self {
         let mut hands = Hands::default();
         hands.record_digs();
-        Self { hands, scratch: scratch(),spent: Vec::new(), shift: false, seen: 0.0, out: Vec::new(), events: Vec::new() }
+        Self { hands, scratch: scratch(),spent: Vec::new(), shift: false, seen: 0.0, out: Vec::new(), events: Vec::new(), placed: Vec::new() }
     }
 }
 
@@ -120,6 +122,13 @@ impl Predictor {
         it.clicks(busy, self, p, inv, w, lv, b);
         if !busy {
             self.end(p, inv, w);
+        }
+    }
+
+    /// 影子攒下的动作要发出去了。换手时服务端停下正在用的（`stopUsingItem`），两只手拿的一样时从物品栏看不出换过，所以这边也停。
+    pub fn sending(&mut self, actions: &[Action], p: &mut Player) {
+        if actions.iter().any(|a| matches!(a, Action::PlayerAction { action: PlayerAct::SwapItemWithOffhand, .. })) {
+            self.hands.stop_eating(p);
         }
     }
 
@@ -208,7 +217,8 @@ impl Predictor {
     /// 规则在空世界里留下的都不要；手的事件留下画面自己能做的，包括只看手上那件物品的界面（工程师手册、勘测结果、投影仪）。
     fn discard(&mut self) {
         let (hooks, border, time) = (self.scratch.hooks.clone(), self.scratch.border.clone(), self.scratch.time);
-        if !self.scratch.events.is_empty() || !self.scratch.entities.is_empty() {
+        self.placed.extend(self.scratch.entities.drain());
+        if !self.scratch.events.is_empty() || !self.placed.is_empty() {
             self.scratch = scratch();
             (self.scratch.hooks, self.scratch.border, self.scratch.time) = (hooks, border, time);
         }

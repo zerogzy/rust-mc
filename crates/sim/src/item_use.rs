@@ -309,7 +309,7 @@ impl FinishUse<'_, '_> {
         let one = Stack { count: 1, ..s };
         let (_, cmds) = finish(self.player, self.lv, one, self.eat);
         self.cmds.extend(cmds);
-        self.cmds.extend(item_behavior::finish_using_item(self.player, s.id, self.lv));
+        self.cmds.extend(item_behavior::finish_using_stack(self.player, &s, self.lv));
         crate::vitals::food(s.name()).and_then(|f| f.left).and_then(|n| Stack::named(n, 1))
     }
 
@@ -411,6 +411,8 @@ pub enum HoverArg {
     Key { before: String, key: String, after: String },
     /// 翻译键，填一个现成的参数。
     Nested(String, String),
+    /// 翻译键，参数里还有要翻译的（`potion.withDuration` 里放 `potion.withAmplifier`）。
+    With(String, Vec<HoverArg>),
     /// 几段连成一个参数（`MutableComponent.append`）。
     Joined(Vec<HoverArg>),
 }

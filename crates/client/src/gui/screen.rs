@@ -19,6 +19,7 @@ use sim::level::Level;
 use sim::rules::rules;
 use sim::uses::Menu;
 use world::BlockId;
+use modapi::client::menu::MenuClick;
 use modapi::client::overlay::Station;
 use modapi::client::side_panel::{PanelAction, PanelView, SidePanel};
 use sim::hooks::{Hooks, SlotTable};
@@ -135,7 +136,7 @@ impl Tab {
                 } else if sim::item::name(id) == "blueprint" {
                     sim::tech::workbench::categories().into_iter().filter_map(sim::tech::workbench::blueprint).collect()
                 } else {
-                    vec![Stack::new(id, 1)]
+                    sim::item_behavior::of(id).and_then(|b| b.creative_stacks(id)).unwrap_or_else(|| vec![Stack::new(id, 1)])
                 }
             })
             .collect()
@@ -315,8 +316,22 @@ impl Screen {
         self.c.bag.len() / 9
     }
 
+    /// 开着物品栏时模式变了：换成另一种，重新开（`CreativeModeInventoryScreen.containerTick`、`InventoryScreen.containerTick`）。
+    /// 鼠标上拿着的不动，停在哪一页记着。旁边模组的面板开着时是模组的界面，不换，关上以后再换。
+    fn follow_mode(&mut self, creative: bool) {
+        if self.menu.is_some() || self.worn || self.creative == creative {
+            return;
+        }
+        if let Some(b) = &self.book {
+            self.books = [b.open, b.filter];
+        }
+        let actions = std::mem::take(&mut self.actions);
+        *self = Self { actions, ..Self::open_with(self.hooks.clone(), creative, self.tab, self.gui, &[self.books; 4]) };
+    }
+
     /// 抄一份权威那边现在的样子，重算名字框、配方书。界面上改了、权威那边要知道的（打开旁边的面板、名字、货架看哪面）在这里告诉它。
     pub fn update(&mut self, gui: &Gui, p: &mut Port) {
+        self.follow_mode(p.game().player.mode == sim::player::GameMode::Creative);
         self.refresh(p);
         let (worn, creative) = (self.side().is_some(), self.creative);
         if self.menu.is_none() && (self.c.worn, self.c.creative) != (worn, creative) {
@@ -334,7 +349,7 @@ impl Screen {
             let s = p.inv().craft[0];
             if self.name_for != s {
                 self.name_for = s;
-                self.plain = s.map_or(String::new(), |s| gui.item_name(s.id));
+                self.plain = s.map_or(String::new(), |s| gui.stack_name(&sim::components::unnamed(&s)));
                 self.name = Edit::new(&s.map_or(String::new(), |s| gui.stack_name(&s)), 50);
             }
             // AnvilScreen.onNameChanged：没起过名的和原来的名字一样就算没起
@@ -743,8 +758,8 @@ impl Screen {
         self.grid = self.tab.stacks(&gui.enchantments);
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
-            // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`），带组件的（附魔书）在这里也看后面几行
-            let lines = |s: &Stack| s.comps != 0 && stack_lines(gui, s).iter().skip(1).any(|l| l.0.to_lowercase().contains(&q));
+            // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`）：带组件的（附魔书）和按内容起名字的（药水）在这里看它的每一行
+            let lines = |s: &Stack| (s.comps != 0 || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
             self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
@@ -995,6 +1010,17 @@ impl Screen {
             self.name.click(gui, mx - x - 4.0, shift);
             self.skip_release = true;
             return;
+        }
+        match self.mod_menu_clicked(mx, my, button) {
+            MenuClick::Pass => {}
+            click => {
+                if let MenuClick::Button(button_id) = click {
+                    self.send(p, Act::ContainerButtonClick { container_id: self.c.id, button_id });
+                    self.actions.push(Action::Click);
+                }
+                (self.skip_release, self.double, self.last_click) = (true, false, None);
+                return;
+            }
         }
         if let Some(q) = self.panel.as_mut().filter(|q| button == 0 || button == 1 && q.right_clicks()) {
             let mut todo = Vec::new();
@@ -1600,7 +1626,7 @@ impl Screen {
             Menu::Hopper(_) => ("hopper", "container.hopper"),
             Menu::Dispenser(_) => ("dispenser", if self.c.block == "dropper" { "container.dropper" } else { "container.dispenser" }),
             Menu::Crafter(_) => ("crafter", "container.crafter"),
-            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) => return,
+            Menu::Device(_) | Menu::Config(_) | Menu::Mod(..) | Menu::Entity(..) => return,
             Menu::Anvil(_) | Menu::Sign(..) => ("anvil", "container.repair"),
         };
         if let Some(r) = gui.tex(&format!("gui/container/{tex}")) {
@@ -1715,23 +1741,6 @@ pub enum SlotKey {
     Drop,
 }
 
-/// 模组护甲的「穿在头上时：+N 盔甲值」（`ItemStack.addAttributeTooltips`）：空一行、“穿在 X 时：”、蓝色的 +N（击退抗性 ×10）。
-fn armor_lines(gui: &Gui, s: &Stack, out: &mut Vec<(String, u32)>) {
-    const GRAY: u32 = 0xFFAA_AAAA;
-    let Some(a) = world::reg().item_of(s.id).and_then(|i| i.armor) else { return };
-    let mods = [(a.defense as f64, "attribute.name.armor"), (a.toughness as f64, "attribute.name.armor_toughness"), (a.knockback_resistance as f64 * 10.0, "attribute.name.knockback_resistance")];
-    if mods.iter().all(|m| m.0 <= 0.0) {
-        return;
-    }
-    out.push((String::new(), GRAY));
-    out.push((gui.tr(&format!("item.modifiers.{}", ["feet", "legs", "chest", "head"][a.slot])), GRAY));
-    for (v, k) in mods.into_iter().filter(|m| m.0 > 0.0) {
-        let n = format!("{v:.2}");
-        let n = n.trim_end_matches('0').trim_end_matches('.');
-        out.push((gui.fill("attribute.modifier.plus.0", &[n, &gui.tr(k)]), 0xFF55_55FF));
-    }
-}
-
 /// 一叠东西的提示：名字、耐久、烟花配方……
 pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let words = |k: &str, a: &[String]| gui.words_of(k, a);
@@ -1759,6 +1768,10 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             With(k, args) => {
                 fn arg(gui: &Gui, a: &HoverArg) -> String {
                     match a {
+                        HoverArg::With(key, list) => {
+                            let list: Vec<String> = list.iter().map(|a| arg(gui, a)).collect();
+                            gui.fill(key, &list.iter().map(String::as_str).collect::<Vec<_>>())
+                        }
                         HoverArg::Key { before, key, after } => format!("{before}{}{after}", gui.tr(key)),
                         HoverArg::Nested(key, x) => gui.fill(key, &[x]),
                         HoverArg::Joined(list) => list.iter().map(|a| arg(gui, a)).collect(),
@@ -1777,7 +1790,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         // 整行斜的，画的地方只认开头的 §o
         lines.push((text.strip_prefix("§r").unwrap_or(&text).to_string(), color));
     }
-    for (text, color, italic) in sim::components::tooltip(s, &words) {
+    for (text, color, italic) in sim::components::tooltip(s, gui.attack_speed, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
@@ -1845,7 +1858,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
                         g.push(c);
                     }
                     let amt = format!("{}{g}.{fp}", if neg { "-" } else { "" });
-                    lines.push((gui.fill("desc.immersivepetroleum.info.survey_result.amount", &[&amt, &percentage.to_string()]).replace("%%", "%"), DARK));
+                    lines.push((gui.fill("desc.immersivepetroleum.info.survey_result.amount", &[&amt, &percentage.to_string()]), DARK));
                     lines.push((gui.fill("desc.immersivepetroleum.info.survey_result.expected", &[&expected.to_string()]), DARK));
                     (*x, *z)
                 }
@@ -1899,7 +1912,6 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         _ => {}
     }
-    armor_lines(gui, s, &mut lines);
     let hooks = gui.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);
     if let Some(p) = modapi::client::ClientContent::of(&hooks).side_panel() {
         let t = SlotTable::of(&hooks);
@@ -2154,6 +2166,40 @@ mod tests {
             assert_eq!((sc.page, sc.tab), (1, Tab::Items(tab.index)), "应翻到第 2 页、打开模组那一页");
             assert_eq!((sc.tab.key(), sc.tab.icon()), (tab.title.as_str(), Some(tab.icon)), "页名和图标应是模组给的");
         });
+    }
+
+    /// 开着物品栏时换模式，下一次更新就换成另一种，鼠标上拿着的还在（26.3 两个界面的 `containerTick`）。
+    #[test]
+    fn own_screen_follows_the_mode() {
+        use sim::player::GameMode::{self, *};
+        let mut game = ::game::Game::new(glam::DVec3::new(0.5, 64.0, 0.5), Creative);
+        let mut w = crate::testkit::Flat::default();
+        let mut gui = Gui::new(None, None, "zh_cn");
+        gui.size = (640.0, 360.0);
+        game.open_own();
+        let mut sc = Screen::open(true, Tab::Search, gui.size, &[[true, false]; 4]);
+        sc.search = "stone".into();
+        game.inv.carried = Stack::named("stone", 3);
+        let mut go = |sc: &mut Screen, mode: GameMode| {
+            game.player.set_mode(mode);
+            sc.update(&gui, &mut Port::new(&mut game, &mut w));
+            assert_eq!(game.inv.carried, Stack::named("stone", 3), "{mode:?}");
+            (sc.creative, sc.c.creative, sc.book.as_ref().map(|b| b.open), sc.w)
+        };
+        const CREATIVE: (bool, bool, Option<bool>, f32) = (true, true, None, 195.0);
+        const SURVIVAL: (bool, bool, Option<bool>, f32) = (false, false, Some(true), 176.0);
+        assert_eq!(go(&mut sc, Creative), CREATIVE);
+        assert_eq!(sc.search, "stone", "模式没变的不重开");
+        for mode in [Survival, Spectator] {
+            assert_eq!(go(&mut sc, mode), SURVIVAL, "{mode:?}");
+            assert_eq!(go(&mut sc, Creative), CREATIVE, "从 {mode:?} 换回来");
+            assert_eq!((sc.tab, sc.search.as_str()), (Tab::Search, ""), "还在那一页，搜的字清掉");
+        }
+        // 方块的界面不换
+        let table = reg().default_of("crafting_table").unwrap();
+        let mut sc = Screen::block(Menu::Craft(glam::IVec3::ZERO), table, &sim::level::Level::new(1), gui.size, &[[false; 2]; 4]);
+        sc.follow_mode(true);
+        assert!(!sc.creative && sc.menu.is_some());
     }
 
     #[test]

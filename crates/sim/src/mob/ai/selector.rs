@@ -92,6 +92,14 @@ impl GoalSelector {
         self.tick_running_goals(c, true);
     }
 
+    /// 在跑的都停下，还想做的下次重新开始。
+    pub(super) fn stop_all(&mut self, c: &mut GoalCtx) {
+        for g in self.goals.iter_mut().filter(|g| g.running) {
+            g.stop(c);
+        }
+        self.locked = [None; 4];
+    }
+
     /// `tickRunningGoals`：`all` 为假时只走标了每刻更新的。
     pub(super) fn tick_running_goals(&mut self, c: &mut GoalCtx, all: bool) {
         for g in &mut self.goals {

@@ -407,6 +407,10 @@ pub fn leave(sv: Option<&mut Save>, g: &mut Game, id: u32, w: &mut impl EditWorl
 
 /// 关闭世界：最后保存一次（有存档时），等后台线程写完。
 pub fn close<W: Stored>(sv: &mut Option<Save>, g: &mut Game, w: &mut W, info: Info) {
+    // 关容器、存盘之前就算停了（`MinecraftServer.runServer` 的 finally）：这以后交来的任务当场办，不排队
+    if let Some(t) = g.lv.hooks.tasks() {
+        t.stopped();
+    }
     // 关掉开着的容器、还躺着的先起来再存，同 [`leave`]；刚离开床、还没写的也写掉
     for id in g.ids() {
         g.as_player(id, |g| {

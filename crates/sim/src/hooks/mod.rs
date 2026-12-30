@@ -28,6 +28,8 @@ pub use edit_step::{EditCx, EditStep, PlayerItems};
 pub use mob_step::{LevelTick, LevelTickHandler, MobStep, MobsCx, Players};
 mod riders;
 pub use riders::Riders;
+mod tasks;
+pub use tasks::{Moment, MomentHandler, TaskCx, Tasks};
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
 pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
@@ -43,6 +45,7 @@ pub use time::{TimeCtx, TimeService};
 mod trees;
 pub use trees::TreeRules;
 mod menus;
+mod poi;
 mod generator;
 mod worldgen;
 pub(crate) use worldgen::holder_ids;
@@ -210,6 +213,31 @@ impl Registrar<'_> {
             return ItemKey::NONE; // 方块没注册成，错误已经记了
         }
         self.add_item(block.id, &props, Some(block.default))
+    }
+
+    /// 已经注册过的方块（原版的、排在前面的模组的），按完整 id 取，给它挂方块实体用（vanilla-extra-banners design.md D1）。
+    /// 没有这个方块时启动失败，报错带 id。引擎自己带方块实体的方块（箱子、熔炉……）挂了也不生效。
+    /// 挂在底层方块上的类型，`ticker` 和 `pre_remove_side_effects` 现在不会被调用。
+    pub fn existing_block(&mut self, id: &str) -> BlockKey {
+        let reg = self.content.get_or_insert_with(Builder::vanilla).registry();
+        let found = Identifier::parse(id).ok().and_then(|id| {
+            let default = reg.default_of(id.as_str())?;
+            Some(BlockKey { id, block: reg.state(default).block, default })
+        });
+        found.unwrap_or_else(|| {
+            self.errors.push(format!("模组 {}：没有方块 {id}", self.mod_id));
+            BlockKey::NONE
+        })
+    }
+
+    /// 已经注册过的物品，按完整 id 取，给它加行为、模型用。没有时同 [`Self::existing_block`]。
+    pub fn existing_item(&mut self, id: &str) -> ItemKey {
+        let reg = self.content.get_or_insert_with(Builder::vanilla).registry();
+        let found = Identifier::parse(id).ok().and_then(|id| Some(ItemKey { id, item: reg.item(id.as_str())? }));
+        found.unwrap_or_else(|| {
+            self.errors.push(format!("模组 {}：没有物品 {id}", self.mod_id));
+            ItemKey::NONE
+        })
     }
 
     fn add_item(&mut self, id: Identifier, props: &ItemProps, block: Option<BlockId>) -> ItemKey {
@@ -412,6 +440,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         }
     }
     menus::check(&mut r);
+    poi::check(&mut r);
     r.errors.extend(r.generators.check());
     if !r.errors.is_empty() {
         return Err(r.errors.join("\n"));
@@ -453,6 +482,9 @@ pub fn build_all(mods: &[&ModDef], env: &Env) -> Result<Built, String> {
 /// 同 [`build_all`]，数据文件（方块标签、群系修改器、群系标签）从给定的 jar 表读。
 pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<Built, String> {
     let mut r = run(mods, env)?;
+    if r.hooks.poi_types().is_some() {
+        r.ext::<crate::mob::poi::PoiTypes>().add_tags(entity::read_tags(jars, "point_of_interest_type"));
+    }
     let entities = std::mem::take(&mut r.entities.done);
     let spawns = entity::spawn_table(&r.entities.modifiers, &entities, jars);
     let spawn_modifiers = entity::spawn_modifiers(&r.entities.modifiers, jars);
@@ -509,6 +541,7 @@ impl Built {
         crate::block_entity::install(self.block_entities)?;
         crate::entity_inside::install(self.entity_inside)?;
         crate::effect::install(&self.hooks)?;
+        crate::alchemy::install(&self.hooks)?;
         data::install(self.hooks.data_types())?;
         if !self.entities.is_empty() {
             crate::mob::types::install(self.entities)?;
@@ -617,6 +650,10 @@ pub struct Hooks {
     level_ticks: Vec<LevelTickHandler>,
     /// 自己记着每个玩家的模组（兼容桥）。
     riders: Option<std::sync::Arc<dyn Riders>>,
+    /// 模组交给服务端线程、两刻之间办的事（兼容桥）。
+    tasks: Option<std::sync::Arc<dyn Tasks>>,
+    /// 每刻四个点的处理器（兼容桥）。
+    moments: Vec<MomentHandler>,
 }
 
 /// 派发时放在栈上的守卫（vanilla-parity design.md D1）：记着现在调到哪个模组的处理器。处理器 panic、守卫随着展开被丢掉时
@@ -1043,6 +1080,8 @@ pub enum Cmd {
     // ---- mod-effects-particles（design.md D4～D9） ----
     /// 给玩家加效果，带粒子、图标的开关（照 `LivingEntity.addEffect(MobEffectInstance)`）。玩家命令。
     AddEffect(crate::effect::MobEffectInstance),
+    /// 瞬时效果当场作用在玩家身上一次，`scale` 是强度（照 `MobEffect.applyInstantaneousEffect`）；不是瞬时的什么都不做。玩家命令。
+    InstantEffect { effect: Effect, amplifier: u8, scale: f64 },
     /// 把玩家的冻结刻数设成这个（照 `Entity.setTicksFrozen`）。玩家命令。
     Freeze(i32),
     /// 给编号是这个的生物加效果；不在、死了时什么都不做。世界命令，最迟在下一刻的生物更新之前生效。
@@ -1095,6 +1134,9 @@ pub enum Cmd {
     Edit(EditStep),
     /// 同 [`Cmd::Edit`]，还能动生物（pointblank-mod）。排在这一批别的命令后面做。
     EditMobs(MobStep),
+    /// 里面那条玩家命令对编号是这个的玩家做，不管现在在办谁的事（openspec 变更 bridge-threading，design.md D5）；
+    /// 不在场时什么都不做。排在这一批别的命令后面做。
+    To(u32, Box<Cmd>),
 }
 
 /// 爆炸怎么对待方块（照 26.3 `Level.ExplosionInteraction`）。

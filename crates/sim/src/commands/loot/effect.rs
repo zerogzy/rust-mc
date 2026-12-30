@@ -342,7 +342,7 @@ impl P<'_> {
     }
 
     fn damage_kind(&self, id: &str) -> R<&'static DamageType> {
-        self.book.loot.damage_type(id, self.book).ok_or_else(|| format!("Failed to get element {id}"))
+        self.book.loot.damage_type(id).ok_or_else(|| format!("Failed to get element {id}"))
     }
 
     /// `EnchantmentEntityEffect`

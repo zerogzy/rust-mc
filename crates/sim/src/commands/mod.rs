@@ -7,7 +7,7 @@
 mod advancement;
 mod args;
 mod attribute_nbt;
-mod block_nbt;
+pub(crate) mod block_nbt;
 mod clock;
 mod cmd;
 mod component;
@@ -21,7 +21,7 @@ pub(crate) mod entity;
 mod entity_nbt;
 mod exec;
 mod function;
-mod ids;
+pub(crate) mod ids;
 pub(crate) mod item_nbt;
 mod item_test;
 pub(crate) mod loot;
@@ -47,11 +47,13 @@ mod tree;
 mod usage;
 
 pub use advancement::{Done, Frame, Hit, Notes, Toast, Trigger};
+pub use block_nbt::load_structure_data;
 pub use cmd::poi_tags;
 pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub(crate) use function::kind_in_vanilla_tag;
 pub use own::Own;
 pub use spectating::Watching;
 pub use scoreboard::Sidebar;
@@ -560,7 +562,7 @@ impl Commands {
         }
         let vanilla = self.vanilla.as_ref().map(|v| v.1.clone());
         let enchants = hooks.ext::<crate::enchantment::Official>().is_some_and(|o| o.0);
-        // 读过一次就是重读：附魔的定义要重开世界才换
+        // 读过一次就是重读：对话框、伤害种类、附魔的定义要重开世界才换
         let before = (self.loads > 0).then_some(&self.lib);
         self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup, enchants, before);
         self.fresh = true;

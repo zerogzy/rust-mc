@@ -55,7 +55,23 @@ pub struct BlockEntityType {
     pub synced: bool,
     /// 上面那份里不带格子里的东西（只给有几格）。
     pub hide_items: bool,
+    /// 中键、[`Self::copies_components`] 拿到什么：原版方块没有模组的行为可问，写在类型上。
+    pub clone_item: Option<CloneItemFn>,
+    /// 方块不画烘好的模型，只由渲染器画（`RenderShape.INVISIBLE`）。
+    pub renders_block: bool,
+    /// 见 [`Self::drops_components`]；None = 全留。
+    pub drops_components: Option<&'static [&'static str]>,
+    /// 见 [`Self::nbt`]；没写的命令看不到自己的数据。
+    pub nbt: Option<(SaveNbtFn, LoadNbtFn)>,
 }
+
+/// 把方块实体自己的数据写进命令的 NBT。
+pub type SaveNbtFn = fn(&crate::level::BlockEntity, &mut crate::commands::nbt::Compound);
+/// 从命令的 NBT 读回来；没写的键回到默认值。
+pub type LoadNbtFn = fn(&mut crate::level::BlockEntity, &crate::commands::nbt::Compound);
+
+/// 照方块实体拿一个物品（`Block.getCloneItemStack`）：方块状态、这一格的方块实体。
+pub type CloneItemFn = fn(BlockId, Option<&crate::level::BlockEntity>) -> crate::item::Slot;
 
 /// 每刻回调（`BlockEntityTicker.tick`）：方块实体所在的格子、方块状态。
 pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
@@ -63,7 +79,31 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None }
+        Self { blocks, slots, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None, clone_item: None, renders_block: false, drops_components: None, nbt: None }
+    }
+
+    /// 中键和挖掉时掉的方块物品由 `f` 给（`getCloneItemStack` 加战利品表的 `copy_components`）。
+    pub fn clone_item(mut self, f: CloneItemFn) -> Self {
+        (self.clone_item, self.copies_components) = (Some(f), true);
+        self
+    }
+
+    /// 挖掉时掉的物品上只留这几种组件（战利品表里 `copy_components` 的 `include`）；中键不管。
+    pub fn drops_components(mut self, include: &'static [&'static str]) -> Self {
+        self.drops_components = Some(include);
+        self
+    }
+
+    /// 自己的数据在命令的 NBT 里怎么写、怎么读（`saveAdditional`、`loadAdditional` 加 `components`）。
+    pub fn nbt(mut self, save: SaveNbtFn, load: LoadNbtFn) -> Self {
+        self.nbt = Some((save, load));
+        self
+    }
+
+    /// 方块的样子全部由渲染器画，不画烘好的模型。
+    pub fn renders_block(mut self) -> Self {
+        self.renders_block = true;
+        self
     }
 
     /// 画面要用格子里的东西或者自己的数据：给看得到它的客户端。不加的只给有几格，改过的客户端也看不到里面。
@@ -235,6 +275,19 @@ pub fn exists(id: &str) -> bool {
 /// 类型 `id`（完整 id）说没说要给客户端（[`BlockEntityType::synced`]）；没有这种类型时是 None。
 pub fn is_synced(id: &str) -> Option<bool> {
     named(id).map(|r| r.ty.synced)
+}
+
+/// 中键点方块状态 `state` 拿到什么（`Block.getCloneItemStack`）：先问方块实体类型，再问方块行为；None = 方块自己的物品。
+pub fn clone_item(state: BlockId, entity: Option<&crate::level::BlockEntity>) -> crate::item::Slot {
+    match of_state(state).and_then(|t| t.ty.clone_item) {
+        Some(f) => f(state, entity),
+        None => crate::behavior::of_state(state)?.get_clone_item_stack(state, entity),
+    }
+}
+
+/// 方块状态 `state` 只由方块实体渲染器画。
+pub fn renders_block(state: BlockId) -> bool {
+    of_state(state).is_some_and(|t| t.ty.renders_block)
 }
 
 /// 方块状态 `state` 的方块实体的每刻回调。

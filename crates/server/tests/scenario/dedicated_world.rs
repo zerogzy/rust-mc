@@ -41,6 +41,7 @@ use world::wire::{Inbox, Incoming, Names, Update, View, decode};
 use world::{AIR, BlockId, Column, LevelHeight, STONE, reg};
 
 mod server_limits;
+mod village_loot;
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);

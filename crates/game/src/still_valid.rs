@@ -4,7 +4,7 @@
 use crate::access::{EditWorld, edit};
 use crate::menu::HERE;
 use crate::{Game, Out};
-use sim::level::{Kind, kind};
+use sim::level::{Kind, kind, slot_count};
 use sim::uses::Menu;
 
 /// 离方块多远还能开着它的界面。
@@ -14,6 +14,9 @@ impl Game {
     /// 开着的方块容器现在还开得住吗。自己的物品栏、指令开的随身界面一直算能，手上的工具箱要还在手上。
     pub fn menu_fits(&mut self, w: &mut impl EditWorld) -> bool {
         let Some(m) = self.menu.menu else { return true };
+        if let Menu::Entity(id, _) = m {
+            return self.mob_menu_fits(id);
+        }
         let p = m.pos();
         if p == HERE {
             return true;
@@ -23,18 +26,23 @@ impl Game {
         }
         let id = w.block(p.x, p.y, p.z);
         let k = kind(id);
+        // 换成了另一种容器就不算原来那个了（`Container.stillValidBlockEntity` 要同一个方块实体）：格子数对不上，放进去的会丢。
+        // 只比种类和格子数：炉子点着、铜箱子生锈换了方块状态，还是同一个
+        let open = self.menu.state;
+        let same = |q| kind(q) == kind(open) && slot_count(q) == slot_count(open);
         let ok = match m {
             Menu::Craft(_) => k == Kind::CraftingTable,
             Menu::Cutter(_) => k == Kind::Stonecutter,
             Menu::Anvil(_) => k == Kind::Anvil,
             Menu::Ender(_) => k == Kind::EnderChest,
+            _ if !same(id) => false,
             // 没有格子的多方块界面（无线电塔）
             _ if k == Kind::IeMultiblock => true,
             // 流体分拣器：没有格子
             _ if sim::tech::tk(id) == sim::tech::Tk::FluidSorter => true,
             // 大箱子两半都要在（`CompoundContainer.stillValid`）
-            Menu::Chest(_, Some(b)) => sim::level::slot_count(id) > 0 && sim::level::slot_count(w.block(b.x, b.y, b.z)) > 0,
-            _ => sim::level::slot_count(id) > 0,
+            Menu::Chest(_, Some(b)) => slot_count(id) > 0 && same(w.block(b.x, b.y, b.z)),
+            _ => slot_count(id) > 0,
         };
         // 规则现算的模组菜单另外问它自己（compat-bridge-3 design.md D5）
         ok && (p.as_dvec3() + 0.5).distance(self.player.pos) <= REACH && self.menu_still_valid(w)
@@ -47,7 +55,8 @@ impl Game {
             self.close_container(w);
             self.out.push(Out::Close);
         } else if self.menu.menu.is_some() {
-            let Self { menu, inv, lv, .. } = self;
+            let Self { menu, inv, lv, mobs, .. } = self;
+            Self::look_at_mob(mobs, menu);
             edit(w, lv, |e| menu.refresh(e, inv));
         }
     }

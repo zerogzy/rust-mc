@@ -178,8 +178,8 @@ impl StreamCodec for MapPatchCodec {
     }
 }
 
-/// 一张地图上最多多少个标记。原版没有上限，这里取够用的整数。
-pub const MAX_MAP_DECORATIONS: usize = 256;
+/// 一张地图上最多多少个标记。原版没有上限，这里取够用的整数：光旗帜就能加到 257 个。
+pub const MAX_MAP_DECORATIONS: usize = 1024;
 
 game_packet! {
     /// 一张地图的内容：比例、标记、改过的那一块颜色。

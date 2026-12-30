@@ -10,6 +10,7 @@
 pub mod anger;
 pub mod animal;
 pub mod armor;
+pub mod banner;
 pub mod bat;
 pub mod cave_spider;
 pub mod client;
@@ -20,6 +21,7 @@ pub mod frosted_ice;
 pub mod husk;
 pub mod items;
 pub mod polar_bear;
+pub mod potions;
 pub mod skeleton;
 pub mod skeletons;
 pub mod slime;
@@ -40,7 +42,11 @@ pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         r.vanilla_enchantments();
         let bow = items::register(r);
+        let potions = potions::register(r);
         armor::register(r);
+        let banners = banner::register(r);
+        // 战斗用品页的末尾是药箭（CreativeModeTabs）
+        r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
         frosted_ice::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
@@ -64,8 +70,11 @@ pub fn init(r: &mut Registrar) {
             zombie: zombie::register(r),
             zombie_villager: zombie_villager::register(r),
         };
-        client::register(r, bow, &keys);
+        client::register(r, bow, &banners, &keys);
+        client::potion::register(r, &potions);
     });
+    // 官方 jar 里的结构集，引擎自己一个都不启用（openspec 变更 vanilla-extra-villages）
+    r.enable_structure_sets(&["minecraft:villages"]);
 }
 
 /// 类型、属性、刷怪蛋（`<名字>_spawn_egg`）一起登记。

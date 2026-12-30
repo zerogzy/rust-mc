@@ -35,6 +35,11 @@ pub fn title_id(s: &str) -> u32 {
     i as u32 + 1
 }
 
+/// 这个名字登记过没有，不登记它。测试查有没有白登记用。
+pub fn is_title_registered(s: &str) -> bool {
+    TITLES.read().unwrap().iter().any(|x| *x == s)
+}
+
 pub fn title_text(id: u32) -> &'static str {
     (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
 }
@@ -74,6 +79,11 @@ pub fn firework_id(f: &Firework) -> u32 {
     i as u32 + 1
 }
 
+/// 同 [`is_title_registered`]，查烟花。
+pub fn is_firework_registered(f: &Firework) -> bool {
+    FIREWORKS.read().unwrap().iter().any(|x| *x == f)
+}
+
 pub fn firework(id: u32) -> &'static Firework {
     (id as usize).checked_sub(1).and_then(|i| FIREWORKS.read().unwrap().get(i).copied()).unwrap_or(&PLAIN_ROCKET)
 }
@@ -107,8 +117,23 @@ pub fn max_stack(id: BlockId) -> u8 {
     reg().item_of(id).map_or(64, |i| i.max_stack)
 }
 
-/// 农夫琐事2 的水瓶：原版的药水还没有，装着那个模组时从水里装瓶、家具的水箱、酒馆的摇酒壶都用它。
+/// 农夫琐事2 的水瓶：没装原版扩展模组（没有药水）时代替原版的水瓶。用 [`water_bottle`]、[`is_water_bottle`]，不直接比名字。
 pub const WATER_BOTTLE: &str = "farmers_dislikes:water_bottle";
+
+/// 一瓶水：有药水时是原版的水瓶（装着 `minecraft:water` 的 `potion`），没有时是农夫琐事2 的；都没有是空。
+pub fn water_bottle() -> Slot {
+    use crate::alchemy::Potion;
+    match (Potion::parse("minecraft:water"), reg().item("potion")) {
+        (Some(water), Some(item)) => Some(water.stack(item, 1)),
+        _ => Stack::named(WATER_BOTTLE, 1),
+    }
+}
+
+/// 这一叠是不是水瓶，两种都认。
+pub fn is_water_bottle(s: &Stack) -> bool {
+    let vanilla = || crate::alchemy::PotionContents::of(s).is_some_and(|c| c.is("minecraft:water"));
+    s.name() == WATER_BOTTLE || s.name() == "potion" && vanilla()
+}
 
 pub fn name(id: BlockId) -> &'static str {
     reg().item_of(id).map_or("", |i| i.name)
@@ -216,20 +241,25 @@ pub fn own_weapon(name: &str) -> Option<(f32, f32)> {
 
 /// 武器打一下多疼、每秒能打几下（Item 属性；空手 1、4）。
 pub fn weapon(name: &str) -> (f32, f32) {
+    weapon_of(name).unwrap_or((1.0, 4.0))
+}
+
+/// 同 [`weapon`]，不是工具、武器的是 None。钻石锄、下界合金锄的数值和空手一样，但是打了会磨损。
+pub fn weapon_of(name: &str) -> Option<(f32, f32)> {
     if let Some(w) = own_weapon(name) {
-        return w;
+        return Some(w);
     }
-    let Some((mat, tool)) = name.rsplit_once('_') else { return (1.0, 4.0) };
+    let (mat, tool) = name.rsplit_once('_')?;
     let k = match mat {
         "wooden" | "golden" => 0,
         "stone" | "copper" => 1,
         "iron" => 2,
         "diamond" => 3,
         "netherite" => 4,
-        _ => return (1.0, 4.0),
+        _ => return None,
     };
     let f = k as f32;
-    match tool {
+    Some(match tool {
         "sword" => (4.0 + f, 1.6),
         "axe" => ([7.0, 9.0, 9.0, 9.0, 10.0][k], match mat {
             "wooden" | "stone" | "copper" => 0.8,
@@ -238,9 +268,10 @@ pub fn weapon(name: &str) -> (f32, f32) {
         }),
         "pickaxe" => (2.0 + f, 1.2),
         "shovel" => (2.5 + f, 1.0),
-        "hoe" => (1.0, (1 + k) as f32),
-        _ => (1.0, 4.0),
-    }
+        // Items.java：钻石、下界合金都是 4
+        "hoe" => (1.0, (1.0 + f).min(4.0)),
+        _ => return None,
+    })
 }
 
 /// DyeColor.getTextureDiffuseColor。

@@ -211,15 +211,30 @@ public final class Renders {
      *
      * @param st 引擎填好的渲染状态：存在几刻、身体朝向、头的左右角、俯仰、走路动画的位置和速度、整只的缩放、幼体的缩放、
      *           死亡进度、是不是幼年、变不变红、partialTick、在不在水里
-     * @return [第几张贴图、第几个模型、每个零件 10 个数（9 个姿势、看不看得见）]；这只的副本还没建时是 null
+     * @return [第几张贴图、第几个模型、每个零件 10 个数（9 个姿势、看不看得见）]；这只的副本还没建时是 null。服务端正在碰它时
+     *         不等，用上一次的（还没画过也是 null）
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
     static float[] frame(int slot, int handle, float[] st) {
-        Slot s = slot(slot);
-        Mob mob = Mobs.copy(handle);
-        if (mob == null) {
+        Mobs.Copy c = Mobs.copy(handle);
+        if (c == null) {
             return null;
         }
+        if (c.lock.tryLock()) {
+            Side side = Side.now();
+            boolean before = side.sharing;
+            side.sharing = true;
+            try {
+                c.last = frame(slot(slot), c.mob, st);
+            } finally {
+                side.sharing = before;
+                c.lock.unlock();
+            }
+        }
+        return c.last;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static float[] frame(Slot s, Mob mob, float[] st) {
         LivingEntityRenderState state = s.state;
         state.entityType = mob.getType();
         state.ageInTicks = st[0];

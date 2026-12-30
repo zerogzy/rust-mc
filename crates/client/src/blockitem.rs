@@ -44,8 +44,13 @@ pub fn display(d: &Display, left: bool) -> Mat4 {
 
 /// 四边形的颜色（记号色换成那件物品自己的颜色），0..1。
 pub fn recolor(q: &Quad, colors: Option<[u32; 2]>) -> [f32; 3] {
+    recolor_tint(q.tint, colors)
+}
+
+/// 同 [`recolor`]，只给颜色（0xBBGGRR）：界面里的平面图标没有四边形。
+pub fn recolor_tint(tint: u32, colors: Option<[u32; 2]>) -> [f32; 3] {
     if let Some([main, accent]) = colors {
-        let c = match q.tint & 0xFF_FFFF {
+        let c = match tint & 0xFF_FFFF {
             world::visual::MAIN_MARK => Some(main),
             world::visual::ACCENT_MARK => Some(accent),
             _ => None,
@@ -54,7 +59,7 @@ pub fn recolor(q: &Quad, colors: Option<[u32; 2]>) -> [f32; 3] {
             return [c >> 16 & 255, c >> 8 & 255, c & 255].map(|v| v as f32 / 255.0);
         }
     }
-    q.tint_rgb()
+    [tint & 255, tint >> 8 & 255, tint >> 16 & 255].map(|v| v as f32 / 255.0)
 }
 
 pub fn quads(look: &ItemLook) -> impl Iterator<Item = &'static Quad> + '_ {
@@ -138,7 +143,24 @@ pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Pain
 
 /// 同 paint_at，给的是整叠（模组按组件选样子的要用它）。
 pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
-    modded(s, worn).or_else(|| paint_base(s.id, s.tag, at))
+    let mut p = modded(s, worn).or_else(|| paint_base(s.id, s.tag, at))?;
+    if let Some(m) = special_of(s) {
+        p.own = special_quads(&m, |base| crate::modworld::layered(base, &m.layers));
+    }
+    Some(p)
+}
+
+/// 模组给这一叠现拼的四边形（`SpecialModelRenderer`）。
+pub fn special_of(s: &sim::item::Stack) -> Option<modapi::client::special_model::SpecialModel> {
+    modapi::client::special_model::SpecialModels::of(&crate::hooks::shared())?.get(s)
+}
+
+/// `full`：底图的编号 → 叠好图案的编号。
+pub fn special_quads(m: &modapi::client::special_model::SpecialModel, full: impl Fn(u32) -> u32) -> Vec<Quad> {
+    let Some(base) = crate::modworld::sprite(m.base) else { return Vec::new() };
+    let full = full(base);
+    // 明暗按面自己的朝向（SHADE = 6 以上）
+    m.faces.iter().map(|f| Quad { pos: f.corners, uv: f.uv, layer: if f.layered { full } else { base }, flags: 7 << qflag::SHADE, tint: 0xFF_FFFF, pad: 0 }).collect()
 }
 
 /// 模组按内容选的样子（规格 mod-item-models）。
@@ -189,13 +211,17 @@ fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
 
 /// 把记号色换成给的颜色；没给颜色的层不染（-1 = 白）。
 pub fn marked(q: &Quad, spice: &[u32]) -> Quad {
-    let mut q = *q;
-    let i = (q.tint & 0xFF_FFFF).wrapping_sub(world::visual::TINT_MARK);
+    Quad { tint: marked_tint(q.tint, spice), ..*q }
+}
+
+/// 同 [`marked`]，只给颜色（0xBBGGRR）。
+pub fn marked_tint(tint: u32, spice: &[u32]) -> u32 {
+    let i = (tint & 0xFF_FFFF).wrapping_sub(world::visual::TINT_MARK);
     if i % 0x010001 == 0 && i / 0x010001 < 16 {
         let c = spice.get(i as usize / 0x010001).copied().unwrap_or(0xFF_FFFF);
-        q.tint = (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16;
+        return (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16;
     }
-    q
+    tint
 }
 
 /// 按 Paint 画：换色、加上储罐里的液体（按几成从上往下切掉）。
@@ -268,12 +294,12 @@ fn emit_quads<'a>(out: &mut Verts, list: impl Iterator<Item = &'a Quad>, m: &Mat
         let normal = normal_m.transform_vector3(nm * Vec3::from(q.shade_normal())).normalize_or_zero().to_array();
         let [r, g, b] = recolor(q, colors);
         let emit = (q.flags >> qflag::EMIT & 15) as f32 / 15.0;
-        let [tex, layer] = tex_info(q.layer);
+        let ([tex, layer], uv) = crate::cloth::place(q.layer, q.uv);
         let list = if q.flags & qflag::TRANSLUCENT != 0 { &mut out.glass } else { &mut out.solid };
         for i in [0, 1, 2, 2, 3, 0] {
             list.push(EntityVertex {
                 pos: m.transform_point3(q.pos[i].into()).to_array(),
-                uv: q.uv[i],
+                uv: uv[i],
                 normal,
                 color: [r, g, b, 1.0],
                 light: [light[0].max(emit), light[1].max(emit)],

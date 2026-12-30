@@ -45,6 +45,11 @@
 # shaders\vanilla\ 查 exe 旁边的那份，脚本自己加 --game-dir <根>\run。
 # 两种基准都在跑完后再算一次两个 exe 的 SHA256，跑的过程中被重新编译过就不出结论。
 #
+# -World <模板世界的目录>（只有客户端能用）：要量的东西得先摆好时用（一片旗帜、一个村庄）。目录名要以 rmc-test- 开头、里面有
+# world.json。跑分照旧不读写谁的存档：每一次运行之前都从模板新复制一份到这一边的 run\saves\rmc-test-<进程号>-bench\，脚本自己
+# 加 --world 指它，所以哪次运行都看不到上一次存下的东西；跑完（包括报错退出）删掉。模板本身不改，跑完再算一次内容，变了就不出结论。
+# 参数里照旧不许自己写 --world。
+#
 # 输出：进度写到标准错误，最后的 Markdown 写到标准输出；给了 -Out 就同时写进那个文件（文件不能已经存在）。
 # Markdown 里的路径写成相对主工作区上一级目录的（rust-mc\target\...、rust-mc-wt\main\target\...），系统临时目录写成 %TEMP%\，
 # 贴进 bench.md 推到公开仓库时不带本机的用户目录。
@@ -64,6 +69,7 @@ param(
     [double]$Seconds = 10,
     [string]$BaseRoot,
     [string]$NewRoot,
+    [string]$World,
     [string]$Affinity,
     [double]$WaitMinutes = 30,
     # 3 秒内全机忙的 CPU 秒（GetSystemTimes，含中断、DPC 和读不到的系统进程）。2026-12-24 本机没有编译、测试时连采 10 次是
@@ -161,7 +167,8 @@ function Split-Args([string]$Which, [string]$Text) {
     } else {
         foreach ($x in $a) {
             if ($x -in '--preset', '--out', '--bench', '--offscreen') { Stop-Usage "-$Which 里不要写 $x：脚本自己加，两边要一样" }
-            if ($x -eq '--world') { Stop-Usage "-$Which 里不要写 --world：跑分不读写存档" }
+            if ($x -eq '--world') { Stop-Usage "-$Which 里不要写 --world：跑分不读写存档；要在摆好的世界里跑，用 -World 给模板" }
+            if ($worldGiven -and $x -eq '--world-preset') { Stop-Usage "-$Which 里有 --world-preset，又给了 -World：不知道照哪个" }
         }
         # 远景默认是关的（以前默认 16 + 7 级）：没写就补上，两边负载才一样，也能和以前的数字比
         if ('--view' -notin $a) { $a += '--view', '16' }
@@ -169,8 +176,23 @@ function Split-Args([string]$Which, [string]$Text) {
     }
     , $a
 }
+$worldGiven = $PSBoundParameters.ContainsKey('World')   # 给了空串也算给了，下面报错，不当成没写
 $baseArgList = Split-Args 'BaseArgs' $BaseArgs
 $newArgList = Split-Args 'NewArgs' $NewArgs
+
+# 模板世界：只查，复制在每次运行之前（Copy-World）
+$templateFull = $null
+if ($worldGiven) {
+    if ($kind -ne 'client') { Stop-Usage '-World 只有客户端能用，bench_hooks 不开存档' }
+    if ([string]::IsNullOrWhiteSpace($World)) { Stop-Usage '-World 是空的：要给模板世界的目录' }
+    $w = if ([IO.Path]::IsPathRooted($World)) { $World } else { Join-Path (Get-Location).Path $World }
+    if (-not (Test-Path -LiteralPath $w -PathType Container)) { Stop-Usage "-World 指的目录不存在：$w" }
+    $templateFull = (Get-Item -LiteralPath $w).FullName.TrimEnd('\')
+    # 名字的规矩挡住把用户的存档当模板
+    if ((Split-Path $templateFull -Leaf) -cnotmatch '^rmc-test-[A-Za-z0-9_-]+$') { Stop-Usage "-World 的目录名要以 rmc-test- 开头，后面只有字母、数字、- 和 _（只认测试世界）：$templateFull" }
+    if (-not (Test-Path -LiteralPath (Join-Path $templateFull 'world.json') -PathType Leaf)) { Stop-Usage "-World 的目录里没有 world.json，不是一个世界：$templateFull" }
+    if (@(Get-Item -LiteralPath $templateFull -Force) + @(Get-ChildItem -LiteralPath $templateFull -Recurse -Force) | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) { Stop-Usage "-World 的目录是链接或里面有链接，复制出来可能还连着别处：$templateFull" }
+}
 
 if ($Out) {
     $outFull = if ([IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path (Get-Location).Path $Out }
@@ -258,6 +280,16 @@ if ($kind -eq 'client') {
     if ($hashes['对照vanilla'] -ne $hashes['改后vanilla']) { Stop-Usage '两边的 shaders\vanilla\ 内容不一样（文件或 SHA256 不同）' }
     if ($hashes['对照mods'] -ne $hashes['改后mods']) { Stop-Usage "两边 run\mods\ 里的 jar 不一样（对照：$($hashes['对照mods'])；改后：$($hashes['改后mods'])）" }
     $presetHash = $hashes['对照'].Substring(0, 12)
+    if ($templateFull) {
+        $templateDigest = Get-DirDigest $templateFull '*'
+        $worldCopy = "rmc-test-$PID-bench"
+        foreach ($r in $baseRootFull, $newRootFull) {
+            $c = Join-Path $r "run\saves\$worldCopy"
+            if (Test-Path -LiteralPath $c) { Stop-Usage "$c 已经有了，不知道是谁的，不覆盖" }
+        }
+        $baseArgList += '--world', $worldCopy
+        $newArgList += '--world', $worldCopy
+    }
 }
 } finally {
     Exit-BenchLock
@@ -268,6 +300,20 @@ function Test-UserFiles {
         $now = if (Test-Path -LiteralPath $f) { (Get-Item -LiteralPath $f).LastWriteTimeUtc } else { $null }
         if ($now -ne $presetInfo[$f]) { [Console]::Error.WriteLine("bench.ps1：跑完一次以后 $f 的修改时间变了（客户端写了用户的文件），不跑了，查原因"); exit 1 }
     }
+}
+
+# ---------- 模板世界 ----------
+# 删掉这一边的副本（名字里有本进程的号，开头查过原来没有）
+function Remove-World([string]$Root) {
+    $c = Join-Path $Root "run\saves\$worldCopy"
+    if (Test-Path -LiteralPath $c) { Remove-Item -LiteralPath $c -Recurse -Force -Confirm:$false }
+}
+# 换一份新的副本：上一次运行可能存过东西
+function Copy-World([string]$Root) {
+    Remove-World $Root
+    $saves = Join-Path $Root 'run\saves'
+    New-Item -ItemType Directory -Force -Path $saves | Out-Null
+    Copy-Item -LiteralPath $templateFull -Destination (Join-Path $saves $worldCopy) -Recurse -Force
 }
 
 # ---------- 等机器空下来 ----------
@@ -571,6 +617,7 @@ try {
         foreach ($s in $order) {
             Enter-BenchLock
             try {
+                if ($templateFull) { Copy-World $s.Root }   # 在等机器空下来之前，复制占的磁盘和 CPU 不算进这一次
                 $q = Wait-Quiet
                 if ($q -gt $quietMax) { $quietMax = $q }
                 $index++
@@ -598,6 +645,11 @@ try {
     }
 } finally {
     Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($templateFull) {
+        foreach ($s in $sides) {
+            try { Remove-World $s.Root } catch { Write-Status "bench.ps1：删不掉 $(Join-Path $s.Root "run\saves\$worldCopy")，要手工删：$($_.Exception.Message)" }
+        }
+    }
 }
 if ($unchecked -eq 2 * $results.Count) {
     [Console]::Error.WriteLine("bench.ps1：$($results.Count * 2) 次运行一次都没查到子进程的亲和性，确认不了钉核生效，不出结论。")
@@ -612,6 +664,10 @@ try {
             [Console]::Error.WriteLine("bench.ps1：跑的过程中 $($pair[0]) 变了（被重新编译或删掉），数字不知道是哪个 exe 的，不出结论")
             exit 1
         }
+    }
+    if ($templateFull -and (Get-DirDigest $templateFull '*') -ne $templateDigest) {
+        [Console]::Error.WriteLine("bench.ps1：跑的过程中模板世界 $templateFull 变了，各次运行的世界不一样，不出结论")
+        exit 1
     }
     $os = (Get-CimInstance Win32_OperatingSystem)
 } finally {
@@ -640,6 +696,10 @@ foreach ($s in $sides) {
     $md.Add(('- {0} `{1}`：`{2}`（修改时间 {3}，SHA256 `{4}`），参数 `{5}`{6}。' -f $role, $s.Label, (Format-ShownPath $s.Exe), $mtime, $h.Substring(0, 12), $argText, $rootText))
 }
 if ($kind -eq 'client') { $md.Add("- 两边 ``run\presets\上次.json`` 内容一样（SHA256 ``$presetHash``），``shaders\vanilla\``、``run\mods\`` 的文件一样；每次运行后 ``上次.json``、``run\options.json`` 的修改时间都没变。") }
+if ($templateFull) {
+    $digestHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($templateDigest))).Substring(0, 12)
+    $md.Add("- 在模板世界 ``$(Split-Path $templateFull -Leaf)`` 里跑（内容的 SHA256 ``$digestHash``）：每次运行之前两边都从它新复制一份，看不到上一次存下的东西；跑完副本删掉了，模板没变。")
+}
 if ($disturbed.Count) { $md.Add("- 作废的轮（跑完时有别的负载）：$(@($disturbed | ForEach-Object { "第 $($_.Round) 轮（$($_.Disturbed.TrimEnd('；'))）" }) -join '、')，已补跑，不进下表。") }
 if ($bad.Count) { $md.Add("- 作废的轮（某一项是这个 exe 中位数的 2 倍以上）：第 $($bad -join '、') 轮，已补跑，不进下表。") }
 $runs = 2 * $results.Count

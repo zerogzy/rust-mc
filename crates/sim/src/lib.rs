@@ -6,6 +6,7 @@
 // 排在最前面：里面的宏 `texts!` 后面的模块要用
 #[macro_use]
 pub mod text;
+pub mod alchemy;
 pub mod anvil;
 pub mod armor;
 pub mod attach;
@@ -23,6 +24,7 @@ pub mod enchantment;
 pub mod enchantment_ground;
 pub mod enchantment_helper;
 pub mod entity_inside;
+pub mod entity_menu;
 pub mod experience;
 pub mod firework;
 pub mod fluid;
@@ -32,6 +34,7 @@ mod grower;
 pub mod hooks;
 pub mod item;
 pub mod item_behavior;
+mod item_modifiers;
 pub mod item_use;
 pub mod level;
 pub mod loot;

@@ -49,6 +49,7 @@ impl Icons {
     /// 贴图换了：画过的图标都要重画，格子留着用（图集只进不出）。
     pub fn set_textures(&mut self, layers: Vec<Vec<u8>>, big: Vec<Vec<u8>>) {
         (self.layers, self.big) = (layers.into(), big.into());
+        crate::cloth::set_textures(self.big.clone());
         for x in self.slots.values_mut().flatten() {
             (x.key, x.used) = (FREE, 0);
         }
@@ -96,6 +97,24 @@ impl Icons {
             Some(p) => me.render_look(&p, n),
             None => Canvas::new(n, n).px,
         })
+    }
+
+    /// 模组按内容现拼四边形的（旗帜的图案）：按画出来的东西单独存一格。
+    pub fn special(&mut self, s: &Stack, m: &modapi::client::special_model::SpecialModel, scale: u32, atlas: &mut Atlas) -> Rect {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (s.id, m.base.0).hash(&mut h);
+        for l in &m.layers {
+            (l.texture.0, l.color).hash(&mut h);
+        }
+        let s = *s;
+        let draw = |me: &Self, n| {
+            let p = blockitem::paint_stack(&s, false, blockitem::At::Gui)?;
+            // 不看世界里用的格子有没有空
+            let own = blockitem::special_quads(m, |_| crate::cloth::CLOTH);
+            Some(me.render_with(&blockitem::Paint { own, ..p }, n, crate::modworld::layered_image(m)))
+        };
+        self.cached(h.finish() | 1 << 63, scale, atlas, &|me: &Self, n| draw(me, n).unwrap_or_else(|| Canvas::new(n, n).px))
     }
 
     /// 样子跟着 tag 走的物品（沉浸工程的岩芯样本）：由 tag 那一包定，包只增不改，按 (编号, tag) 存一格。
@@ -150,18 +169,20 @@ impl Icons {
     }
 
     fn render_look(&self, p: &blockitem::Paint, s: u32) -> Vec<u8> {
+        self.render_with(p, s, None)
+    }
+
+    /// `cloth`：叠好图案的那张图，不在贴图数组里。
+    fn render_with(&self, p: &blockitem::Paint, s: u32, cloth: Option<Vec<u8>>) -> Vec<u8> {
         let mut cv = Canvas::new(s, s);
         let look = p.look;
         let sf = s as f32;
         if !look.flat.is_empty() {
             for &(layer, tint) in &look.flat {
                 let Some(t) = self.texture(layer) else { continue };
-                // 记号色换成这件东西自己的颜色
-                let tint = match p.colors {
-                    Some([c, _]) if tint & 0xFF_FFFF == world::visual::MAIN_MARK => (c >> 16 & 255) | (c & 0xFF00) | (c & 255) << 16,
-                    _ => tint,
-                };
-                let c = [tint & 255, tint >> 8 & 255, tint >> 16 & 255].map(|v| v as f32 / 255.0);
+                // 记号色换成这件东西自己的颜色，和拿在手里的一样换
+                let tint = if p.spice.is_empty() { tint } else { blockitem::marked_tint(tint, &p.spice) };
+                let c = blockitem::recolor_tint(tint, p.colors);
                 let v = |x: f32, y: f32| V { x: x * sf, y: y * sf, z: 0.0, u: x, v: y, c };
                 cv.quad(&t, [v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)], true);
             }
@@ -183,7 +204,8 @@ impl Icons {
             if facing.z <= 1e-4 {
                 continue;
             }
-            let Some(t) = self.texture(q.layer) else { continue };
+            let cloth = cloth.as_ref().filter(|_| q.layer & (BIG | crate::cloth::CLOTH) == crate::cloth::CLOTH);
+            let Some(t) = cloth.map(|px| Texture { w: 64, h: 64, px }).or_else(|| self.texture(q.layer)) else { continue };
             let n = (nm * Vec3::from(q.shade_normal())).normalize_or_zero();
             let b = if look.side_light { ((L0.dot(n).max(0.0) + L1.dot(n).max(0.0)) * 0.6 + 0.4).min(1.0) } else { 1.0 };
             let c = blockitem::recolor(q, colors).map(|v| v * b);
@@ -203,5 +225,26 @@ impl Icons {
             cv.quad(t, *vs, true);
         }
         cv.px
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use world::visual::{ACCENT_MARK, ItemLook, MAIN_MARK, TINT_MARK};
+
+    /// 平面图标的每一层都换记号色：第 0、1 层用 `colors`，再往后用 `spice`；不是记号的照旧。
+    #[test]
+    fn flat_icons_recolour_every_layer() {
+        let icons = Icons { layers: Arc::new(vec![vec![255; 16 * 16 * 4]]), ..Icons::default() };
+        let pixel = |tint: u32| {
+            let look = Box::leak(Box::new(ItemLook { flat: vec![(0, tint)], ..ItemLook::default() }));
+            let p = blockitem::Paint { look, colors: Some([0x33_EBFF, 0xFF_FFFF]), fluids: Vec::new(), shown: Vec::new(), spice: vec![0xFF_FFFF, 0xFF_FFFF, 0x12_3456], own: Vec::new() };
+            icons.render_look(&p, 16)[..4].to_vec()
+        };
+        assert_eq!(pixel(MAIN_MARK), [0x33, 0xEB, 0xFF, 255], "药水的颜色");
+        assert_eq!(pixel(ACCENT_MARK), [255; 4], "瓶身不染");
+        assert_eq!(pixel(TINT_MARK + 2 * 0x01_0001), [0x12, 0x34, 0x56, 255]);
+        assert_eq!(pixel(0x56_3412), [0x12, 0x34, 0x56, 255], "0xBBGGRR");
     }
 }

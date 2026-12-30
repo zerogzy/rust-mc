@@ -694,7 +694,7 @@ impl Ty {
             }
             Ty::DamageType => {
                 let id = read_id(r)?;
-                if tags.loot.damage_type(&id, tags).is_none() {
+                if tags.loot.damage_type(&id).is_none() {
                     return Err(r.error("argument.resource.not_found", &[&id, "minecraft:damage_type"]));
                 }
                 Arg::Str(id)
@@ -825,7 +825,7 @@ impl Ty {
 pub(super) fn effect(id: &str) -> Option<Effect> {
     let (ns, path) = id.split_once(':')?;
     if ns == "minecraft" {
-        return Effect::parse(path).filter(|e| e.key().starts_with("effect.minecraft."));
+        return Effect::parse(path).filter(|e| e.key().starts_with("effect.minecraft.")).or_else(|| Effect::parse(id));
     }
     Effect::parse(id).or_else(|| Effect::parse(path).filter(|e| e.key() == format!("effect.{ns}.{}", path.replace('/', "."))))
 }

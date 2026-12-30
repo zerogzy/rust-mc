@@ -1250,11 +1250,9 @@ impl Edits<'_> {
             return;
         };
         let mut all = vec![out];
+        all.extend(rules().remaining(&be.items).into_iter().flatten());
         for s in be.items.iter_mut() {
-            if let Some(x) = *s {
-                all.extend(rules().remainder(x.id));
-                *s = x.with(x.count - 1);
-            }
+            *s = s.and_then(|x| x.with(x.count - 1));
         }
         self.set(p, withb(id, "crafting", true));
         self.lv.schedule(p, 6, 0, false);

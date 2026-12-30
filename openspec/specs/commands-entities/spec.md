@@ -256,6 +256,11 @@ NBT 的 `NoAI` 是真的生物 SHALL 照 `Mob.isEffectiveAi`：不想事、不�
 - **WHEN** 数据包有 `damage_type/laser.json`，`message_id` 是 `laser`，标签 `bypasses_armor` 里有 `t:laser`；穿着甲的玩家执行 `damage @s 100 t:laser`
 - **THEN** 玩家死了，死亡消息的键是 `death.attack.laser`
 
+#### Scenario: 重读数据包
+
+- **WHEN** 开着世界时改了一个伤害种类、删掉一个、加了一个，又把第一个放进 `bypasses_armor` 标签，执行 `/reload`
+- **THEN** 伤害种类还是打开世界时的那些，内容不变，但第一个不再减护甲；重开世界以后种类才换（`RegistryDataLoader.WORLD_REGISTRIES`）
+
 ### Requirement: 骑着的实体
 
 `ride <目标> mount <坐骑>` 和 `ride <目标> dismount` SHALL 照 `RideCommand`。骑着的 SHALL 每刻跟着坐骑，位置照原版的乘客点；坐骑没了、骑着的被传送时下来；传送坐骑时一起走；玩家按潜行下来。一个坐骑能有好几个乘客，能一层套一层。骑着的关系 SHALL 随存档，`execute on vehicle`、`passengers` 认得它。

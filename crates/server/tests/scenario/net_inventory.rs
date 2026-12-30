@@ -3,7 +3,7 @@
 //! 客户端的副本、图标弹跳、写进影子在 `client` 的场景测试里。
 
 use game::access::{EditWorld, edit};
-use game::menu::{Container, HERE, OUTSIDE, SlotRef};
+use game::menu::{Container, HERE, OUTSIDE, SlotRef, UiAct};
 use game::{Action, Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use net::{ClientConfig, Listener, ServerConfig};
@@ -587,6 +587,7 @@ fn 打开时带的数据读写一样() {
         Menu::Anvil(AT),
         Menu::Device(IVec3::new(-30_000_000, -64, 29_999_999)),
         Menu::Mod(AT, MenuKey::from_index(300)),
+        Menu::Entity(70_000, MenuKey::from_index(300)),
     ];
     use SlotRef::*;
     let slots = [Inv(0), Inv(35), Armor(3), Offhand, Craft(8), Result, Box(0), Box(500), Show, Extra(MAX_EXTRA - 1)];
@@ -745,6 +746,344 @@ fn 不是创造模式() {
     assert!(r.g.inv.items.iter().all(Option::is_none), "背包不变");
     assert_eq!(r.people[A].got, []);
     r.stays();
+}
+
+/// 从创造换成 `mode`，服务端还当他开着创造的物品栏：改过的客户端可以一直不说自己关了。
+fn left_creative(mode: GameMode) -> Room {
+    let mut r = Room::new(GameMode::Creative);
+    r.g.menu.turn(true, false);
+    r.g.player.set_mode(mode);
+    assert!(r.g.menu.creative, "前提：服务端还当他开着创造的物品栏");
+    r
+}
+
+/// 在开着的容器里点一下，编号都是对的。
+fn press(r: &Room, slot_num: i16, button_num: u8, container_input: ContainerInput) {
+    let (container_id, state_id) = (r.people[A].view.id, r.people[A].view.state_id);
+    r.send(A, ServerboundContainerClick { container_id, state_id, slot_num, button_num: button_num as _, container_input, changed_slots: Vec::new(), carried_item: ItemStack::EMPTY });
+}
+
+/// 中键复制看玩家现在的模式（`AbstractContainerMenu.clicked` 的 `hasInfiniteMaterials`）。
+#[test]
+fn 不是创造模式的中键点不出东西() {
+    for (mode, copied) in [(GameMode::Survival, None), (GameMode::Creative, st("stone", 64))] {
+        let mut r = left_creative(mode);
+        r.g.inv.items[0] = st("stone", 5);
+        press(&r, 36, 2, ContainerInput::Clone);
+        r.pump();
+        assert_eq!((r.g.inv.items[0], r.g.inv.carried), (st("stone", 5), copied), "{mode:?}");
+        // 箱子里也一样
+        r.g.inv.carried = None;
+        r.put(AT, "chest", &[(0, st("stone", 5))]);
+        r.open(A, chest(AT));
+        press(&r, 0, 2, ContainerInput::Clone);
+        r.pump();
+        assert_eq!((r.boxed(AT)[0], r.g.inv.carried), (st("stone", 5), copied), "{mode:?}：箱子里");
+        r.stays();
+    }
+}
+
+/// 中键拖着铺也看玩家现在的模式（`AbstractContainerMenu.isValidQuickcraftType`）。
+#[test]
+fn 不是创造模式的中键拖不出东西() {
+    for (mode, laid) in [(GameMode::Survival, None), (GameMode::Creative, st("stone", 64))] {
+        let mut r = left_creative(mode);
+        r.g.inv.carried = st("stone", 5);
+        // 开头、经过两格、结尾
+        for (slot, phase) in [(-999, 0), (37, 1), (38, 1), (-999, 2)] {
+            press(&r, slot, phase | 2 << 2, ContainerInput::QuickCraft);
+        }
+        r.pump();
+        assert_eq!([r.g.inv.items[1], r.g.inv.items[2]], [laid; 2], "{mode:?}");
+        r.stays();
+    }
+}
+
+// net-inventory / 点击由服务端结算 / 不是创造模式（物品的组件只检查、不登记：登记了的不释放，能一直发新的把内存占满）
+#[test]
+fn 不是创造模式时不登记组件() {
+    for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {
+        let creative = mode == GameMode::Creative;
+        let mut r = Room::new(mode);
+        let text = format!("{{\"minecraft:custom_data\":{{rmc_slot_{mode:?}:1}}}}");
+        let mut o = protocol::FriendlyByteBuf::new();
+        o.write_utf_max(&text, 1000).unwrap();
+        let name = world::Identifier::parse("rust_mc:patch").unwrap();
+        let sent = ItemStack { components: vec![(name, o.into_vec().into())], ..item("stone", 1) };
+        r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: sent });
+        r.pump();
+        assert_eq!(r.g.inv.items[0].is_some(), creative, "{mode:?}：创造模式的照样放得进");
+        assert_eq!(sim::components::is_registered(&text), creative, "{mode:?}");
+        r.stays();
+    }
+}
+
+/// 写坏的物品：每一种内容、什么模式都断开（原版在解包时断开，不看模式），同一批里后面的不办；没写坏的不断开。
+#[test]
+fn 创造模式放写坏的物品() {
+    for mode in [GameMode::Survival, GameMode::Spectator, GameMode::Creative] {
+        for good in crate::net_id_tables::every_component() {
+            for k in 0..good.components.len() {
+                let mut bad = good.clone();
+                let data = &bad.components[k].1;
+                bad.components[k].1 = data.slice(..data.len() - 1);
+                for (stack, broken) in [(&good, false), (&bad, true)] {
+                    let what = format!("{mode:?}，{}，写坏了：{broken}", good.components[k].0);
+                    let mut r = Room::new(mode);
+                    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: stack.clone() });
+                    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 37, item_stack: item("stone", 1) });
+                    // 不用 `pump`：它看见断开就算失败
+                    r.s.receive(&mut r.g, &mut EmbeddedHooks);
+                    r.s.requests(&mut r.g, &mut r.w);
+                    r.people[A].c.tick(&mut ());
+                    assert_eq!(r.people[A].c.closed().is_some(), broken, "{what}");
+                    let placed = mode == GameMode::Creative && !broken;
+                    assert_eq!([0, 1].map(|i| r.g.inv.items[i].is_some()), [placed; 2], "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// 只能看的格子（`Slot.mayPickup` 是假）：数字键、副手键、丢弃键也拿不出来（`AbstractContainerMenu.doClick` 的 SWAP、THROW）。
+/// 分拣器的过滤格只记样子，点一下记 64 个不扣手上的，拿得出来就是凭空多了 64 个。
+#[test]
+fn 只能看的格子用按键也拿不出来() {
+    let gem = st("diamond", 64);
+    for (name, locked) in [("sorter", true), ("chest", false)] {
+        let menu = if locked { Menu::Device(AT) } else { chest(AT) };
+        for (what, button, input) in [
+            ("数字键，快捷栏那格空着", 0, ContainerInput::Swap),
+            ("数字键，快捷栏那格有东西", 1, ContainerInput::Swap),
+            ("副手键", 40, ContainerInput::Swap),
+            ("丢一个", 0, ContainerInput::Throw),
+            ("丢一组", 1, ContainerInput::Throw),
+        ] {
+            let mut r = Room::new(GameMode::Survival);
+            r.put(AT, name, &[(0, gem)]);
+            r.g.inv.items[1] = st("dirt", 3);
+            r.open(A, menu);
+            assert_eq!((r.g.menu.slots[0], r.g.menu.locked(SlotRef::Box(0))), (SlotRef::Box(0), locked), "前提");
+            press(&r, 0, button, input);
+            r.pump();
+            let out = r.g.drops.list.len() + r.g.inv.items.iter().chain([&r.g.inv.offhand]).flatten().filter(|s| s.name() == "diamond").count();
+            assert_eq!(out, !locked as usize, "{name}：{what}");
+            // 过滤格只看键号（`IEContainerMenu.clicked`）：0、1 空着手是清掉记的样子，40 什么也不做
+            assert_eq!(r.boxed(AT)[0] == gem, locked && button == 40, "{name}：{what}");
+            assert_eq!(r.g.inv.items[1].is_some_and(|s| s.name() == "dirt"), locked || button != 1 || input != ContainerInput::Swap, "{name}：{what}");
+            r.stays();
+        }
+    }
+}
+
+/// 空着的过滤格：数字键、拖着经过都不收真的东西（收进去就拿不回来了），拖着经过记下样子（`IEContainerMenu.clicked`）。
+#[test]
+fn 过滤格不收真的东西() {
+    let mut r = Room::new(GameMode::Survival);
+    r.put(AT, "sorter", &[]);
+    r.g.inv.items[0] = st("diamond", 64);
+    r.open(A, Menu::Device(AT));
+    for button in [0, 1, 40] {
+        press(&r, 0, button, ContainerInput::Swap);
+        r.pump();
+        assert_eq!((r.boxed(AT)[0], r.g.inv.items[0]), (None, st("diamond", 64)), "数字键 {button}");
+    }
+    // 左键、右键拖着经过第 0、1 格
+    for kind in [0, 1] {
+        r.g.inv.carried = st("dirt", 5);
+        for (slot, phase) in [(OUTSIDE, 0), (0, 1), (1, 1), (OUTSIDE, 2)] {
+            press(&r, slot, phase | kind << 2, ContainerInput::QuickCraft);
+        }
+        r.pump();
+        assert_eq!(r.g.inv.carried, st("dirt", 5), "拖，键 {kind}：手上的不少");
+        assert!(r.boxed(AT)[..2].iter().all(|s| s.is_some_and(|s| s.name() == "dirt")), "拖，键 {kind}：记下了样子");
+        // 空手点一下清掉
+        r.g.inv.carried = None;
+        (0..2).for_each(|slot| press(&r, slot, 0, ContainerInput::Pickup));
+        r.pump();
+        assert_eq!((r.boxed(AT)[0], r.boxed(AT)[1], r.g.inv.carried), (None, None, None), "键 {kind}");
+    }
+    r.stays();
+}
+
+/// 数字键拿合成结果：退回来的空瓶不能被结果盖掉。蜂蜜瓶叠着放，用掉一个还剩一个，空瓶回不了原来的格子，要往背包里放。
+#[test]
+fn 数字键拿结果时退回来的瓶子还在() {
+    for button in [0, 3, 40] {
+        let mut r = Room::new(GameMode::Survival);
+        r.g.inv.craft[..4].fill(st("honey_bottle", 2));
+        r.pump();
+        press(&r, 0, button, ContainerInput::Swap);
+        r.pump();
+        let own = if button == 40 { r.g.inv.offhand } else { r.g.inv.items[button as usize] };
+        assert_eq!(own, st("honey_block", 1), "按键 {button}");
+        assert_eq!(r.g.inv.craft[..4], [st("honey_bottle", 1); 4], "按键 {button}");
+        let bottles: u32 = r.g.inv.items.iter().flatten().filter(|s| s.name() == "glass_bottle").map(|s| s.count as u32).sum();
+        assert_eq!(bottles, 4, "按键 {button}");
+        r.stays();
+    }
+}
+
+/// 拖着经过这几格，还没松手。
+fn drag(r: &Room, slots: &[i16]) {
+    press(r, OUTSIDE, 0, ContainerInput::QuickCraft);
+    slots.iter().for_each(|&s| press(r, s, 1, ContainerInput::QuickCraft));
+}
+
+/// 松手时每一格再查一遍（`AbstractContainerMenu.doClick` 的 QUICK_CRAFT 收尾）：拖的时候里面换了东西的跳过，不变成手上的。
+#[test]
+fn 拖完时格子里换了东西的跳过() {
+    let mut r = Room::new(GameMode::Survival);
+    r.g.inv.carried = st("diamond", 4);
+    drag(&r, &[37, 38]);
+    r.pump();
+    r.g.inv.items[1] = st("dirt", 63);
+    press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
+    r.pump();
+    assert_eq!([r.g.inv.items[1], r.g.inv.items[2], r.g.inv.carried], [st("dirt", 63), st("diamond", 2), st("diamond", 2)]);
+    r.stays();
+}
+
+/// 同一刻里先拆掉再点：界面还开着，点了不算（`handleContainerClick` 的 `stillValid`），东西一个不少。
+#[test]
+fn 刚拆掉的容器点不进去() {
+    let menus = [("furnace", Menu::Furnace(AT)), ("hopper", Menu::Hopper(AT)), ("dispenser", Menu::Dispenser(AT)), ("chest", chest(AT))];
+    for (name, menu) in menus {
+        for (what, button, input) in [("左键", 0, ContainerInput::Pickup), ("数字键", 0, ContainerInput::Swap), ("拖", 0, ContainerInput::QuickCraft)] {
+            for gone in [false, true] {
+                let mut r = Room::new(GameMode::Survival);
+                r.put(AT, name, &[]);
+                r.open(A, menu);
+                let swap = input == ContainerInput::Swap;
+                *(if swap { &mut r.g.inv.items[0] } else { &mut r.g.inv.carried }) = st("diamond", 5);
+                if gone {
+                    let block = r.w.block(AT.x, AT.y, AT.z);
+                    edit(&mut r.w, &mut r.g.lv, |e| e.destroy(AT, block, None, false));
+                }
+                if input == ContainerInput::QuickCraft {
+                    drag(&r, &[0]);
+                    press(&r, OUTSIDE, 2, input);
+                } else {
+                    press(&r, 0, button, input);
+                }
+                r.pump();
+                let kept = if swap { r.g.inv.items[0] } else { r.g.inv.carried };
+                assert_eq!(kept, if gone { st("diamond", 5) } else { None }, "{name}：{what}，拆掉了 {gone}");
+                if !gone {
+                    assert_eq!(r.boxed(AT)[0], st("diamond", 5), "前提：没拆掉时放得进去，{name}：{what}");
+                }
+                r.stays();
+                let have: u32 = r.g.inv.items.iter().flatten().filter(|s| s.name() == "diamond").map(|s| s.count as u32).sum();
+                assert_eq!(have, if gone { 5 } else { 0 }, "关掉以后回到背包，{name}：{what}");
+            }
+        }
+    }
+}
+
+/// 按钮、改名、照配方书摆、JEI 添燃料也一样先看 `stillValid`；后两样是从背包往里放，不看的话东西就没了。
+#[test]
+fn 刚拆掉的容器按钮和摆放都不算() {
+    let smelt = sim::rules::rules().book.iter().find(|r| r.cook > 0 && r.station.is_none() && r.out.name() == "stone").expect("应有烧石头的配方");
+    let recipe = game::menu::recipe::id_of(smelt).unwrap() as i32;
+    for gone in [false, true] {
+        let room = |name: &str, menu| {
+            let mut r = Room::new(GameMode::Survival);
+            r.put(AT, name, &[]);
+            r.open(A, menu);
+            r
+        };
+        let wreck = |r: &mut Room| {
+            if gone {
+                let block = r.w.block(AT.x, AT.y, AT.z);
+                edit(&mut r.w, &mut r.g.lv, |e| e.destroy(AT, block, None, false));
+            }
+        };
+        let mut r = room("stonecutter", Menu::Cutter(AT));
+        r.g.inv.craft[0] = st("stone", 1);
+        // 先按一下，让它记住现在切的是石头
+        r.send(A, ServerboundContainerButtonClick { container_id: r.people[A].view.id, button_id: 1 });
+        r.pump();
+        assert_eq!(r.g.menu.pick, Some(1), "前提：按钮管用");
+        wreck(&mut r);
+        r.send(A, ServerboundContainerButtonClick { container_id: r.people[A].view.id, button_id: 0 });
+        r.pump();
+        assert_eq!(r.g.menu.pick, Some(gone as usize), "按钮，拆掉了 {gone}");
+        r.stays();
+
+        let mut r = room("anvil", Menu::Anvil(AT));
+        wreck(&mut r);
+        r.send(A, ServerboundRenameItem { name: "x".into() });
+        r.pump();
+        assert_eq!(r.g.menu.name == "x", !gone, "改名，拆掉了 {gone}");
+        r.stays();
+
+        let mut r = room("furnace", Menu::Furnace(AT));
+        r.g.inv.items[0] = st("cobblestone", 8);
+        wreck(&mut r);
+        r.send(A, ServerboundPlaceRecipe { container_id: r.people[A].view.id, recipe, use_max_items: true });
+        r.pump();
+        assert_eq!(r.g.inv.items[0], if gone { st("cobblestone", 8) } else { None }, "配方书，拆掉了 {gone}");
+        r.stays();
+
+        let mut r = room("furnace", Menu::Furnace(AT));
+        r.g.inv.items[0] = st("coal", 8);
+        wreck(&mut r);
+        let act = UiAct::Fuel { item: st("coal", 1).unwrap().id, max: true };
+        server::action::ui(act, &mut r.g, &mut r.w, &mut None, &mut r.s.players[A].seen.inventory);
+        assert_eq!(r.g.inv.items[0], if gone { st("coal", 8) } else { None }, "燃料，拆掉了 {gone}");
+        r.stays();
+    }
+}
+
+/// 开着的时候那一格换成了另一种容器：不算原来那个了，点了不算，这一刻末尾关掉（`Container.stillValidBlockEntity`）。
+#[test]
+fn 开着时换成别的容器() {
+    let half = AT + IVec3::X;
+    // 开着哪种、换掉哪一格、换成什么、点原来的第几格
+    for (name, menu, at, to, slot) in [
+        ("hopper", Menu::Hopper(AT), AT, "furnace", 4),
+        ("dispenser", Menu::Dispenser(AT), AT, "hopper", 8),
+        ("chest", Menu::Chest(AT, Some(half)), half, "hopper", 53),
+        ("furnace", Menu::Furnace(AT), AT, "hopper", 0),
+    ] {
+        let mut r = Room::new(GameMode::Survival);
+        r.put(AT, name, &[]);
+        r.put(half, name, &[]);
+        r.open(A, menu);
+        r.tick();
+        assert_eq!(r.g.menu.menu, Some(menu), "前提：没换时一直开着，{name}");
+        r.g.inv.carried = st("diamond", 5);
+        r.put(at, to, &[]);
+        r.left(A, slot);
+        r.pump();
+        assert_eq!(r.g.inv.carried, st("diamond", 5), "{name} 换成 {to}");
+        r.tick();
+        assert_eq!((r.g.menu.menu, r.g.inv.carried, r.g.inv.items[0]), (None, None, st("diamond", 5)), "{name} 换成 {to}：关掉，东西回到背包");
+        r.stays();
+    }
+}
+
+/// 拖到一半箱子没了，格子少了 27 个：松手不算，东西还在手上。
+#[test]
+fn 拖到一半格子变少() {
+    // 松手后快捷栏第 8、9 格和手上各有什么；不越界由 game 的同名单元测试管，这里到不了那一步
+    let want = [None, None, st("diamond", 2)];
+    for slots in [&[61, 62][..], &[62], &[0, 1], &[0]] {
+        let mut r = Room::new(GameMode::Survival);
+        r.put(AT, "chest", &[]);
+        r.open(A, chest(AT));
+        r.g.inv.carried = st("diamond", 2);
+        drag(&r, slots);
+        r.pump();
+        let block = r.w.block(AT.x, AT.y, AT.z);
+        edit(&mut r.w, &mut r.g.lv, |e| e.destroy(AT, block, None, false));
+        // 这一刻还没走，界面还开着
+        press(&r, OUTSIDE, 2, ContainerInput::QuickCraft);
+        r.pump();
+        assert_eq!(r.w.block(AT.x, AT.y, AT.z), AIR, "前提：拆掉了");
+        assert_eq!([r.g.inv.items[7], r.g.inv.items[8], r.g.inv.carried], want, "{slots:?}");
+        r.stays();
+    }
 }
 
 // net-inventory / 点击由服务端结算 / 放得太多

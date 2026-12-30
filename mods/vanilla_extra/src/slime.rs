@@ -385,7 +385,8 @@ fn check_slime_spawn_rules(c: &SpawnCtx) -> bool {
 }
 
 pub fn register(r: &mut Registrar) -> EntityKey {
-    let class = cube(SlimeData::default).sounds_by(|m| if size(m) <= 1 { SMALL } else { BIG });
+    // 标签 immune_to_oozing（LivingEntity.canBeAffected）
+    let class = cube(SlimeData::default).sounds_by(|m| if size(m) <= 1 { SMALL } else { BIG }).can_be_affected(|e| e.name() != "minecraft:oozing");
     let key = crate::mob(r, "slime", sized(class).client_tracking_range(10), AttributeSupplier::monster());
     r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_slime_spawn_rules, Operation::And);
     key
