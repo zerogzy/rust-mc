@@ -186,7 +186,7 @@ fn spread(server: &mut DedicatedServer, mode: sim::player::GameMode, y: impl Fn(
         server.game_mut().as_player(id, |g| {
             g.player.set_mode(mode);
             (g.player.pos, g.player.old_pos) = (at, at);
-            g.moved(false);
+            g.moved(sim::commands::Turn::KEEP);
         });
     }
 }
@@ -236,7 +236,7 @@ fn bench(dir: &std::path::Path, rounds: usize, setup: WorldSetup) {
                 g.player.set_mode(sim::player::GameMode::Spectator);
                 let at = glam::DVec3::new(n as f64 * 1000.0, 120.0, 0.0);
                 (g.player.pos, g.player.old_pos) = (at, at);
-                g.moved(false);
+                g.moved(sim::commands::Turn::KEEP);
             });
         }
         // 生成、算光照、发完区块；再走 100 刻，让最后几批发出去

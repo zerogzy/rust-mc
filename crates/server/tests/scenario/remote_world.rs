@@ -309,6 +309,11 @@ fn 被传送就告诉他() {
     alice.walk(next, false);
     wait(&mut server, &mut alice, "传送以后采用他报的位置", |s, c| at(s, c) == next);
     assert_eq!(alice.teleports.len(), 2, "只传送了一次");
+
+    // spreadplayers 说的朝向是绝对的，和服务器以为的一样也说
+    let out = server.execute_console("spreadplayers 0 0 1 20 false Alice");
+    wait(&mut server, &mut alice, &format!("spreadplayers 以后又一次传送：{out:?}"), |_, c| c.teleports.len() == 3);
+    assert_told(&mut server, &alice, true);
 }
 
 // remote-world / 自己走路 / 传送以前报的不算

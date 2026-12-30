@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled, Turn};
 use sim::commands::share::SharedTree;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -187,8 +187,8 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn give(&mut self, s: Stack) -> u8 {
         self.g.inv.add(s, false)
     }
-    fn teleported(&mut self, turned: bool) {
-        self.g.moved(turned);
+    fn teleported(&mut self, turn: Turn) {
+        self.g.moved(turn);
     }
     fn message(&mut self, text: Text) {
         self.g.cmd.chat.push(text);

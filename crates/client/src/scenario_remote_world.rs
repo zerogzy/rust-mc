@@ -520,16 +520,23 @@ fn 传送到之前转了头() {
     let at = alice.settle(&mut server);
     let look = |r: &Remote| (r.c.game.player.y_rot, r.c.game.player.x_rot);
     let to = at + DVec3::X * 4.0;
-    // 没写朝向：转到哪还是哪；写了的照写的
-    for (tail, want) in [("", (40.0, 20.0)), (" 90 10", (90.0, 10.0))] {
+    // (tp 后面写的, 路上转到哪, 传送完该朝哪)：没写朝向的转到哪还是哪，相对的加在转过以后的上面，写了的照写的。
+    let cases = [
+        ("tp Alice {}", (40.0, 20.0), (40.0, 20.0)),
+        ("execute as Alice run tp @s {} ~10 ~", (60.0, 25.0), (70.0, 25.0)),
+        ("tp Alice {} 90 10", (-20.0, -5.0), (90.0, 10.0)),
+        ("tp Alice {} 90 10", (15.0, 30.0), (90.0, 10.0)),
+    ];
+    for (line, turned, want) in cases {
         alice.settle(&mut server);
         let was = alice.c.replica.position.last_teleport();
-        server.execute_console(&format!("tp Alice {:?} {:?} {:?}{tail}", to.x, to.y, to.z));
-        assert_eq!(alice.c.replica.position.last_teleport(), was, "前提：传送还没到");
-        (alice.c.game.player.y_rot, alice.c.game.player.x_rot) = (40.0, 20.0);
+        let line = line.replace("{}", &format!("{:?} {:?} {:?}", to.x, to.y, to.z));
+        let out = server.execute_console(&line);
+        assert_eq!(alice.c.replica.position.last_teleport(), was, "前提：传送还没到：{out:?}");
+        (alice.c.game.player.y_rot, alice.c.game.player.x_rot) = turned;
         alice.wait(&mut server, "传送到了", |_, r| r.c.replica.position.last_teleport() != was);
-        assert_eq!(look(&alice), want, "tp{tail}：客户端的朝向");
-        alice.wait(&mut server, "服务器那边的朝向也一样", |s, _| person(s, |g| (g.player.y_rot, g.player.x_rot)) == Some(want));
+        assert_eq!(look(&alice), want, "{line}：客户端的朝向");
+        alice.wait(&mut server, &format!("{line}：服务器那边的朝向也一样"), |s, _| person(s, |g| (g.player.y_rot, g.player.x_rot)) == Some(want));
     }
 }
 

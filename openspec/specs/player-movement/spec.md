@@ -39,7 +39,7 @@
 - **THEN** 服务端断开他
 
 ### Requirement: 服务端挪他
-服务端改了他的位置时 SHALL 告诉客户端新的位置，客户端照做之前发的移动 MUST NOT 算数。传送 SHALL 当刻就告诉，不等那里的区块（`ServerGamePacketListenerImpl.teleport`）。挪他时没有说朝向的（`tp` 没写朝向、下坐骑），客户端 MUST 保持自己的朝向（`Relative.ROTATION`）；说了的照说的转。
+服务端改了他的位置时 SHALL 告诉客户端新的位置，客户端照做之前发的移动 MUST NOT 算数。传送 SHALL 当刻就告诉，不等那里的区块（`ServerGamePacketListenerImpl.teleport`）。挪他时没有说朝向的（`tp` 没写朝向、下坐骑），客户端 MUST 保持自己的朝向（`Relative.ROTATION`）；`tp` 写相对朝向的加在客户端自己的朝向上；其余的（`tp` 写了朝向、`spreadplayers`、附身旁观、重生、躺下、起床、模组写了朝向）照服务端说的转。
 
 #### Scenario: 传送
 - **WHEN** 服务端把他挪到 50 格外，他挪之前发的一步这时才到
@@ -52,6 +52,10 @@
 #### Scenario: 传送到之前转了头
 - **WHEN** 服务端执行 `tp` 没写朝向，传送还在路上时他转到了 40、20
 - **THEN** 传送以后两边的朝向都是 40、20
+
+#### Scenario: 传送时写了相对的朝向
+- **WHEN** 服务端执行 `execute as <他> run tp @s <位置> ~10 ~`，传送还在路上时他转到了 60、25
+- **THEN** 传送以后两边的朝向都是 70、25
 
 #### Scenario: 传送时说了朝向
 - **WHEN** 服务端执行 `tp` 写了朝向 90、10，传送还在路上时他转到了别处
