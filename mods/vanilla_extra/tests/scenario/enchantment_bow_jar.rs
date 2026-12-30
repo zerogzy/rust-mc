@@ -474,25 +474,29 @@ fn 无限也要有一支箭() {
     }
 }
 
-// 审查 4.3 第 4 条：关了 `mob_griefing`，生物的火箭点不着 TNT 和营火（`Projectile.mayInteract`），蜡烛不看这条规则
+// 审查 4.3 第 4 条：关了 `mob_griefing`，生物的火箭点不着 TNT 和营火（`Projectile.mayInteract`），蜡烛不看这条规则；射箭的已经不在了也点得着
 #[test]
 fn 生物的火箭看不看规则() {
     let at = IVec3::new(0, 65, 5);
-    for griefing in [1, 0] {
+    for (griefing, gone) in [(1, false), (0, false), (0, true)] {
         for name in ["campfire", "candle_cake"] {
             let mut p = Play::new();
             assert!(p.g.lv.game_rules.set(sim::gamerules::Rule::MOB_GRIEFING, griefing));
             let id = reg().with(reg().default_of(name).unwrap(), "lit", "false");
             p.w.apply(&[(at.to_array(), id)]);
-            let zombie = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, -9.5));
             bow(&mut p, &[("flame", 1)], 1);
             shoot(&mut p, FULL, 2.0);
+            let zombie = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, -9.5));
+            if gone {
+                p.g.mobs.list.clear();
+            }
             p.g.mobs.shots.last_mut().unwrap().arrow.as_mut().unwrap().owner = zombie;
             for _ in 0..5 {
                 p.tick();
             }
+            assert_eq!(p.g.mobs.get(zombie).is_none(), gone, "前提：射箭的在不在");
             let lit = reg().is(p.w.block(at.x, at.y, at.z), "lit", "true");
-            assert_eq!(lit, griefing == 1 || name == "candle_cake", "{name}，规则 {griefing}");
+            assert_eq!(lit, griefing == 1 || gone || name == "candle_cake", "{name}，规则 {griefing}，不在了 {gone}");
         }
     }
 }
