@@ -10,7 +10,7 @@ use game::menu::{ContainerInput, SlotRef};
 use game::{Action, Game, NoHost, Out, PlayerAct, Pointed, Round, Someone};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
-use sim::commands::Me;
+use sim::commands::{Me, Turn};
 use sim::gamerules::Rule;
 use sim::hooks::command::PermissionLevel;
 use sim::item::{Slot, Stack};
@@ -599,6 +599,32 @@ fn 一半就够() {
     assert!(DAWN.contains(&now), "躺了两个就该跳到早上，现在是 {now}");
     for &id in &ids {
         assert_eq!(said(&mut g, id, "sleep.skipping_night").len(), 1, "{id} 收到的提示");
+    }
+}
+
+// player-movement / 服务端挪他 / 传送时说了朝向：躺下、起床的朝向和服务端以为的一样也说绝对的
+#[test]
+fn 躺下起床朝向总要说() {
+    let (mut g, mut w, ids) = night(&[GameMode::Survival; 2], 100);
+    (g.walks, g.spawned) = (Some(Default::default()), true);
+    let beside = g.player.pos;
+    let said = |g: &mut Game, w: &mut Flat| {
+        ticks(g, w, 2);
+        std::mem::take(&mut g.walks.as_mut().unwrap().out).into_iter().map(|p| p.turn).collect::<Vec<_>>()
+    };
+    said(&mut g, &mut w);
+    // 头一遍看起床以后朝哪，第二遍躺下以前就朝那边：服务端看来一直没有转过
+    let mut up = [0.0; 2];
+    for round in 0..2 {
+        (g.player.pos, g.player.y_rot, g.player.x_rot) = (beside, up[0], up[1]);
+        said(&mut g, &mut w);
+        lie(&mut g, &w, ids[0], 0);
+        assert_eq!(said(&mut g, &mut w), [Turn::to(up)], "第 {round} 遍躺下");
+        g.wake(&mut w);
+        let now = [g.player.y_rot, g.player.x_rot];
+        assert!(round == 0 || now == up, "前提：第二遍起床没有转");
+        up = now;
+        assert_eq!(said(&mut g, &mut w), [Turn::to(up)], "第 {round} 遍起床");
     }
 }
 
