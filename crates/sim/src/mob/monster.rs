@@ -494,14 +494,20 @@ impl Mob {
         e.held = crate::enchantment_helper::worn(&e.gear, all);
         let enchanted = crate::enchantment_helper::attributes(&e.held);
         let old = std::mem::replace(&mut e.from_gear, enchanted.iter().map(|(a, m)| (*a, m.id)).collect());
-        // 全换完再压血量（`refreshDirtyAttributes` 在这一刻后面）：掉一点耐久也算换了，先去掉再加上，中间不能把血压下来
+        let mut life = false;
         for (a, id) in gone.into_iter().chain(old) {
+            life |= a == Attribute::MaxHealth;
             e.attrs.remove(a, id);
         }
         for (a, m) in added.into_iter().chain(enchanted) {
+            life |= a == Attribute::MaxHealth;
             e.attrs.add(a, m, false);
         }
-        self.attribute_updated(Attribute::MaxHealth);
+        // 全换完再压血量（`refreshDirtyAttributes` 在这一刻后面）：掉一点耐久也算换了，先去掉再加上，中间不能把血压下来。
+        // 没动最大生命的不压：模组给的血可以比最大生命多
+        if life {
+            self.attribute_updated(Attribute::MaxHealth);
+        }
     }
 
     /// 附魔打中以后的事里只动这一只自己的：着火、装备掉耐久。

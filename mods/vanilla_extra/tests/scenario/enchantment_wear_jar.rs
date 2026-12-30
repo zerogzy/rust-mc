@@ -191,12 +191,15 @@ fn 生物手里的剑写的攻击伤害() {
 }
 
 // 头盔掉一点耐久也算换了一件：写的最大生命去掉再加上，血量不能跟着压下来（`refreshDirtyAttributes` 在全换完以后）；
-// 真的摘了才压到原来的最大生命
+// 真的摘了才压到原来的最大生命；换的东西不动最大生命时，比最大生命多的血（InControl 的 healthmultiply 给的）留着
 #[test]
 fn 生物的头盔掉耐久不掉血() {
     use sim::attribute::Attribute;
     let mut p = Play::new();
     p.ready();
+    // 夜里：不被太阳点着
+    p.g.time.set(18_000.0);
+    p.g.time.paused = true;
     p.ok("item replace entity @s weapon.mainhand with iron_helmet[attribute_modifiers=[{id:\"t:a\",type:\"max_health\",amount:20,operation:\"add_value\",slot:\"head\"}]]");
     let s = p.g.inv.items[0].take().expect("前提：给了头盔");
     let id = p.mob(crate::vanilla_extra::kind("zombie"), glam::DVec3::new(0.5, 64.0, 12.5));
@@ -211,6 +214,7 @@ fn 生物的头盔掉耐久不掉血() {
     assert_eq!(wear(Some(s), 20.0), (40.0, 20.0), "戴上");
     assert_eq!(wear(Some(sim::item::Stack { damage: 1, ..s }), 40.0), (40.0, 40.0), "掉了一点耐久");
     assert_eq!(wear(None, 40.0), (20.0, 20.0), "摘了");
+    assert_eq!(wear(sim::item::Stack::named("iron_helmet", 1), 60.0), (20.0, 60.0), "普通的头盔");
 }
 
 // 挨打打坏了，它写的护甲值跟着没有
