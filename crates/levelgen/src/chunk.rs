@@ -243,8 +243,23 @@ impl ChunkGenerator {
     }
 
     pub fn chunk_biomes(&self, cx: i32, cz: i32) -> ChunkBiomes {
-        let min = [cx * 4, self.settings.min_y >> 2, cz * 4];
-        let height = self.settings.height / 4;
+        self.biome_sections(cx, cz, 0, self.settings.height / 16)
+    }
+
+    /// 同 [`Self::chunk_biomes`]，只算查高度 `y` 的方块（[`Self::biome_with`]）用得到的那一两段。
+    /// 只有气候和两个群系一样近的地方，结果才可能和算整个区块的不一样。
+    pub fn chunk_biomes_at(&self, cx: i32, cz: i32, y: i32) -> ChunkBiomes {
+        // [`biome::zoom`] 取到的是 (y - 2) >> 2 和它上面一层
+        let low = ((y - 2) >> 2) - (self.settings.min_y >> 2);
+        let last = self.settings.height / 16 - 1;
+        let [from, to] = [low, low + 1].map(|q| (q >> 2).clamp(0, last));
+        self.biome_sections(cx, cz, from, to - from + 1)
+    }
+
+    /// 从下往上第 `from` 段起的 `count` 段（一段 16 格高）。
+    fn biome_sections(&self, cx: i32, cz: i32, from: i32, count: i32) -> ChunkBiomes {
+        let min = [cx * 4, (self.settings.min_y >> 2) + from * 4, cz * 4];
+        let height = count * 4;
         let volume = DensityVolume::new([4, height, 4], min.map(|v| v * 4), [4; 3]);
         let mut context = SamplerContext::cached();
         let size = volume.size();

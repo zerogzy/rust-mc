@@ -1679,7 +1679,7 @@ impl App {
                             // 要连 parcool 一起装
                             modapi::client::ClientContent::of(&c.game.lv.hooks).keys().iter().filter(|k| k.name() == "key.parcool.Crawl").for_each(|k| k.press());
                         }
-                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1),
+                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1).map(|s| Stack { tag: 1, ..s }),
                         _ => {}
                     }
                 }

@@ -12,7 +12,7 @@ type Res<T> = Result<T, CommandError>;
 fn sin_at(i: f64) -> f32 {
     ((i as i64 & 65535) as f64 / 10430.378350470453).sin() as f32
 }
-fn sin(a: f32) -> f32 {
+pub(crate) fn sin(a: f32) -> f32 {
     sin_at(a as f64 * 10430.378350470453)
 }
 fn cos(a: f32) -> f32 {

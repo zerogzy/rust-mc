@@ -108,7 +108,7 @@ impl Screen {
     /// 画之前给对着方块的合成菜单看原料格里地图的图；别的菜单不用。
     pub fn watch_maps(&mut self, inv: &Inventory, maps: &Pictures) {
         if let (Some(m), Some(Menu::Block(..))) = (&mut self.mod_menu, self.menu) {
-            let of = |s: &Slot| s.clone().filter(|s| s.name() == "filled_map").and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
+            let of = |s: &Slot| s.clone().filter(sim::map::is_map).and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
             m.maps = inv.craft[..m.ty.inputs()].iter().map(of).collect();
         }
     }

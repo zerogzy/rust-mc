@@ -1926,7 +1926,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         "firework_star" if s.tag != 0 => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         // MapId.addToTooltip：结果格里还没建新图的不写编号
-        "filled_map" if s.tag != 0 => {
+        _ if s.tag != 0 && sim::map::is_map(s) => {
             let id = sim::rules::map_id(s.tag);
             if !s.pending_map() {
                 lines.push((format!("#{id}"), 0xFFAA_AAAA));
