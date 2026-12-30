@@ -1305,6 +1305,8 @@ pub enum Why {
     Conversion,
     /// 别的事引起的，比如史莱姆死了裂开（`TRIGGERED`）。
     Triggered,
+    /// 结构的模板里带的（`STRUCTURE`）。
+    Structure,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

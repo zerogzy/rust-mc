@@ -598,6 +598,31 @@ fn spawn_one(cmds: &mut Commands, host: &mut dyn Host, ty: EType, pos: DVec3, nb
     Ok(Some(id))
 }
 
+impl Commands {
+    /// 结构模板里带的一只放进世界（`StructureTemplate.placeEntities`）：先载入模板里写的，再 `finalizeSpawn`，不会走远就消失。
+    /// 引擎没有这种生物时什么也不做，返回假。
+    pub fn load_structure_mob(&mut self, host: &mut dyn Host, m: &::world::generator::Mob) -> bool {
+        let Some(kind) = ::world::Identifier::try_parse(&m.id).and_then(crate::mob::kind_of) else { return false };
+        let mut nbt: Compound = m.nbt.iter().map(|(k, t)| (k.clone(), super::block_nbt::from_template(t))).collect();
+        nbt.remove("UUID");
+        if m.finalize && kind == Kind::Sheep {
+            // `Sheep.finalizeSpawn` 重新挑颜色：引擎自己的羊放出来时已经挑好了
+            nbt.remove("Color");
+        }
+        let Ok(Some(EntityId::Mob(id))) = spawn(self, host, EType::Mob(kind), DVec3::from_array(m.pos), &nbt) else { return true };
+        host.with_mobs(&mut |mobs, _| {
+            let Some(i) = mobs.find(id) else { return };
+            let b = &mut mobs.list[i];
+            (b.yaw, b.yaw_o, b.head, b.head_o) = (m.yaw, m.yaw, m.yaw, m.yaw);
+            b.set(flag::KEEP, true);
+            if m.finalize {
+                mobs.finalize_spawn(id, crate::hooks::Why::Structure, &mut None);
+            }
+        });
+        true
+    }
+}
+
 /// 记分板、反馈里把 UUID 的名字换成实体的名字。
 pub(crate) fn holder_name(cmds: &Commands, host: &dyn Host, name: &str) -> crate::text::Text {
     let thing = super::entities::parse_uuid(name).and_then(|u| cmds.by_uuid(u)).filter(|id| !id.is_player());

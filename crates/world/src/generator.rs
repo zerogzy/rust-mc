@@ -289,6 +289,19 @@ pub struct Mob {
     pub id: String,
     /// 世界坐标。
     pub pos: [f64; 3],
+    /// 跟着模板转好的朝向，0～360。
+    pub yaw: f32,
+    /// 模板里写的，原样带着（`Pos`、`Rotation` 是存模板时的）。
+    pub nbt: Arc<Compound>,
+    /// 载入以后还要 `finalizeSpawn`：拼图的片要，`/place template` 的不要（`StructurePlaceSettings.shouldFinalizeEntities`）。
+    pub finalize: bool,
+}
+
+impl Mob {
+    /// 没写 `id` 的给 `None`。
+    pub fn of(e: &structure::StructureEntityInfo, finalize: bool) -> Option<Self> {
+        Some(Self { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos, yaw: e.yaw, nbt: e.nbt.clone(), finalize })
+    }
 }
 
 /// 生成器的下载情况（[`ChunkGenerator::loading`]）。

@@ -176,6 +176,58 @@ fn locate(kind: &str, biome: &str) -> Chunk {
     panic!("前提不成立：三处找到的 {kind} 都是僵尸村庄")
 }
 
+/// `minecraft:villager` 的一只：职业、衣服、年龄。
+fn villager(m: &modapi::Mob) -> Option<(&'static str, u8, i32)> {
+    m.data::<vanilla_extra::villager::Villager>().map(|d| (d.profession_name(), d.ty, m.age))
+}
+
+// vanilla-structures / 结构里的生物 / 照模板里写的
+#[test]
+fn template_villagers() {
+    let at = [40, 70, 40];
+    // 模板里写的：FoodLevel 这些都是 0，只有下面几样不同
+    for (name, profession, age, yaw) in [("unemployed", "none", 0, 48.821_632), ("nitwit", "nitwit", 0, 48.821_632), ("baby", "none", -21359, 0.0f32)] {
+        // (镜像, 转几个 90°, 朝向)
+        for (mirror, turn, want) in [(0, 0, yaw), (0, 1, yaw + 90.0), (1, 0, 180.0 - yaw), (2, 0, -yaw)] {
+            let placed = WITH.generator().place_template(&format!("minecraft:village/plains/villagers/{name}"), at, mirror, turn, 1.0, 0).expect("有这个模板");
+            assert_eq!(placed.mobs.len(), 1, "前提：{name} 里有一个村民");
+            assert!(!placed.mobs[0].finalize, "`/place template` 的不做 finalizeSpawn");
+            for finalize in [false, true] {
+                let mut g = CommandGame::new();
+                let m = world::generator::Mob { finalize, ..placed.mobs[0].clone() };
+                assert!(g.commands.load_structure_mob(&mut g.host, &m));
+                let [v] = &g.host.game.mobs.list[..] else { panic!("该正好有一只") };
+                assert_eq!(villager(v), Some((profession, vanilla_extra::zombie_villager::PLAINS, age)), "{name}，finalize {finalize}");
+                let off = (v.yaw - want).rem_euclid(360.0);
+                assert!(off.min(360.0 - off) < 1e-3, "{name} 镜像 {mirror} 转 {turn}：朝 {}，该朝 {want}", v.yaw);
+                assert_eq!(v.pos.to_array(), m.pos);
+                assert!(v.has(modapi::mob_flag::KEEP), "走远不消失");
+            }
+        }
+    }
+}
+
+// vanilla-structures / 结构里的生物 / 生成出来的村庄里有村民
+#[test]
+fn village_has_villagers() {
+    let c = locate("village_plains", "minecraft:plains");
+    let b = WITH.structure_starts(c.0, c.1)[0].bounding_box;
+    let mut g = CommandGame::new();
+    let mut absent = Vec::new();
+    for (x, z) in (b.min.z >> 4..=b.max.z >> 4).flat_map(|z| (b.min.x >> 4..=b.max.x >> 4).map(move |x| (x, z))) {
+        for m in WITH.structures(x, z).map(|b| b.mobs).unwrap_or_default() {
+            assert!(m.finalize, "拼图的片带的要做 finalizeSpawn：{}", m.id);
+            if !g.commands.load_structure_mob(&mut g.host, &m) {
+                absent.push(m.id);
+            }
+        }
+    }
+    let all: Vec<_> = g.host.game.mobs.list.iter().filter_map(villager).collect();
+    assert!(!all.is_empty(), "村庄 {c:?} 里没有村民");
+    assert!(all.iter().all(|v| ["none", "nitwit"].contains(&v.0) && v.1 == vanilla_extra::zombie_villager::PLAINS), "{all:?}");
+    assert!(!absent.iter().any(|i| i == "minecraft:villager"), "{absent:?}");
+}
+
 // vanilla-extra-villages / 装上就有村庄 / 五种都找得到
 #[test]
 fn five_kinds_found() {

@@ -341,7 +341,7 @@ impl Game {
         }
     }
 
-    fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+    pub(crate) fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         self.with_server(w, None, f)
     }
 

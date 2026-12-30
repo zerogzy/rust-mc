@@ -271,7 +271,8 @@ impl Level {
     /// 刚生成的列里结构带的生物和方块实体数据放进世界。每次收完列马上做：方块和"生成过"已经记下了，
     /// 拖到下一次收列，中间存盘退出或者这一列被卸掉，箱子就永远是空的。
     fn settle(&mut self) {
-        self.game.settle_structure_mobs(self.edit.store.spawned.drain(..));
+        let mobs = std::mem::take(&mut self.edit.store.spawned);
+        self.game.settle_structure_mobs(&mut self.edit, mobs);
         let data = std::mem::take(&mut self.edit.store.block_data);
         self.game.settle_structure_data(&mut self.edit, data);
     }
@@ -371,7 +372,7 @@ mod tests {
         let (mut level, _) = Level::open(&dir, &p, &WorldSetup::plain()).unwrap();
         assert!(level.game.mobs.list.is_empty(), "前提：世界里没有生物");
         for id in ["minecraft:cat", "minecraft:no_such_mob"] {
-            level.edit.store.spawned.push(world::generator::Mob { id: id.into(), pos: [3.5, 64.0, 5.5] });
+            level.edit.store.spawned.push(world::generator::Mob { id: id.into(), pos: [3.5, 64.0, 5.5], yaw: 0.0, nbt: Default::default(), finalize: true });
         }
         level.tick(0, false);
         let found: Vec<_> = level.game.mobs.list.iter().map(|m| (m.kind, m.has(sim::mob::flag::KEEP))).collect();

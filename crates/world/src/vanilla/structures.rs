@@ -449,7 +449,7 @@ impl Structures {
                                 }
                                 entities.push(BlockData { pos: [b.pos.x, b.pos.y, b.pos.z], nbt: nbt.clone(), loot_seed: container.then_some(0) });
                             }
-                            mobs.extend(living.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+                            mobs.extend(living.iter().filter_map(|e| Mob::of(e, true)));
                         }
                         PiecePart::Feature { id, pos } => match g.decor.placed_feature(&id) {
                             Some(f) => {
@@ -671,13 +671,13 @@ impl Structures {
     fn collect(&self, g: &Gen, parts: Vec<PiecePart>, out: &mut Placed) {
         for part in parts {
             match part {
-                PiecePart::Template { blocks, entities, .. } => self.collect_template(g, blocks, &entities, out),
+                PiecePart::Template { blocks, entities, .. } => self.collect_template(g, blocks, &entities, true, out),
                 PiecePart::Feature { id, .. } => self.skip(format!("地物 {id}")),
             }
         }
     }
 
-    fn collect_template(&self, g: &Gen, blocks: Vec<structure::StructureBlockInfo>, entities: &[structure::StructureEntityInfo], out: &mut Placed) {
+    fn collect_template(&self, g: &Gen, blocks: Vec<structure::StructureBlockInfo>, entities: &[structure::StructureEntityInfo], finalize: bool, out: &mut Placed) {
         for b in blocks {
             let pos = [b.pos.x, b.pos.y, b.pos.z];
             match self.state(b.state) {
@@ -691,7 +691,7 @@ impl Structures {
                 None => self.skip(self.block_name(b.state).to_owned()),
             }
         }
-        out.mobs.extend(entities.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+        out.mobs.extend(entities.iter().filter_map(|e| Mob::of(e, finalize)));
     }
 
     fn placed(b: &BoundingBox) -> Placed {
@@ -740,7 +740,7 @@ impl Structures {
         let (x, y, z) = structure::template_size(data, id, structure::Rotation::None)?;
         let t = structure::place_template_mirrored(data, id, pos, mirror, rotation, integrity, seed).filter(|t| t.placed)?;
         let mut out = Self::placed(&BoundingBox::from_corners(pos, pos.offset(x, y, z)));
-        self.collect_template(g, t.blocks, &t.entities, &mut out);
+        self.collect_template(g, t.blocks, &t.entities, false, &mut out);
         // 战利品的种子也取自命令给的种子（`StructureBlockEntity.createRandom`）
         let mut random = levelgen::RandomSource::legacy(seed);
         out.entities.iter_mut().filter_map(|d| d.loot_seed.as_mut()).for_each(|s| *s = random.next_long());

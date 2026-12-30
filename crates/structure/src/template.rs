@@ -18,6 +18,8 @@ pub struct StructureBlockInfo {
 pub struct StructureEntityInfo {
     pub pos: [f64; 3],
     pub block_pos: BlockPos,
+    /// 朝向（`yRot`），跟着模板翻、转；俯仰不变，在 `nbt` 里。
+    pub yaw: f32,
     pub nbt: Arc<Compound>,
 }
 
@@ -108,7 +110,8 @@ impl StructureTemplate {
             let pos = e.get("pos").and_then(Tag::as_list).unwrap_or_default();
             let at = |i: usize| pos.get(i).and_then(Tag::as_double).unwrap_or(0.0);
             let block_pos = position(e.get("blockPos").and_then(Tag::as_list).unwrap_or_default())?;
-            out.entities.push(StructureEntityInfo { pos: [at(0), at(1), at(2)], block_pos, nbt: Arc::new(data.clone()) });
+            let yaw = data.get("Rotation").and_then(Tag::as_list).and_then(|r| r.first()?.as_double()).unwrap_or(0.0) as f32;
+            out.entities.push(StructureEntityInfo { pos: [at(0), at(1), at(2)], block_pos, yaw, nbt: Arc::new(data.clone()) });
         }
         Ok(out)
     }

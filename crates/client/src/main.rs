@@ -1088,18 +1088,8 @@ impl App {
             self.lod.top_changed(x, z, h, id);
         }
         // 刚生成的列里结构带的生物：引擎有的放一只、不会走远就消失，没有的跳过计数
-        for m in self.streamer.store.spawned.drain(..) {
-            let game = &mut self.camera.game;
-            match world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) {
-                Some(kind) => {
-                    game.mobs.spawn(kind, m.pos.into(), false, false);
-                    if let Some(mob) = game.mobs.list.last_mut() {
-                        mob.set(sim::mob::flag::KEEP, true);
-                    }
-                }
-                None => *game.absent_mobs.entry(m.id).or_default() += 1,
-            }
-        }
+        let mobs = std::mem::take(&mut self.streamer.store.spawned);
+        self.camera.game.settle_structure_mobs(&mut WorldEdit(&mut self.streamer, &self.lod), mobs);
         // 结构带的方块实体数据（箱子的战利品表这些）
         let data = std::mem::take(&mut self.streamer.store.block_data);
         self.camera.game.settle_structure_data(&mut WorldEdit(&mut self.streamer, &self.lod), data);

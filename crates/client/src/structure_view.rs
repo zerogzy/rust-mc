@@ -105,12 +105,16 @@ impl App {
                 eprintln!("结构视图 test：小屋要有木板和圆石，实际木板 {planks}、圆石 {cobble}");
                 ok = false;
             }
-            // 小屋没有门，模板里的猫出不去；村民引擎没有，只计数
+            // 小屋没有门，模板里的猫和村民出不去；没装 vanilla_extra 时村民引擎没有，只计数
             let (x, z) = (target.center.0 as f64, target.center.1 as f64);
             let cats = self.camera.game.mobs.list.iter().filter(|m| m.alive() && m.kind == sim::mob::Kind::Cat && (m.pos.x - x).abs() < 8.0 && (m.pos.z - z).abs() < 8.0).count();
-            let villagers = self.camera.game.absent_mobs.get("minecraft:villager").copied().unwrap_or(0);
+            let known = world::Identifier::try_parse("minecraft:villager").and_then(sim::mob::kind_of);
+            let villagers = match known {
+                Some(k) => self.camera.game.mobs.list.iter().filter(|m| m.alive() && m.kind == k && (m.pos.x - x).abs() < 8.0 && (m.pos.z - z).abs() < 8.0).count() as u64,
+                None => self.camera.game.absent_mobs.get("minecraft:villager").copied().unwrap_or(0) as u64,
+            };
             if cats == 0 || villagers == 0 {
-                eprintln!("结构视图 test：小屋里要有模板带的猫，村民要计进引擎没有的生物；实际猫 {cats} 只、村民计数 {villagers}");
+                eprintln!("结构视图 test：小屋里要有模板带的猫，村民也在（引擎没有时要计数）；实际猫 {cats} 只、村民 {villagers}");
                 ok = false;
             }
             if let Some((name, _)) = skipped.iter().find(|(name, _)| !ABSENT.contains(&name.as_str())) {
