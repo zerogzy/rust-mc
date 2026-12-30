@@ -3,7 +3,7 @@
 
 use super::{Res, spawnable};
 use crate::commands::args::Ty;
-use crate::commands::coords::{Anchor, Coords, anchored, look, wrap};
+use crate::commands::coords::{Anchor, Coords, Turn, anchored, look, wrap};
 use crate::commands::entity::{self, EntityId};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::source::Source;
@@ -127,8 +127,8 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 // ---------------- 传送 ----------------
 
-/// `performTeleport`。`keep`：这几个方向写的是相对坐标，速度留着；`rot` 没写时朝向不变。
-pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>) -> Res<()> {
+/// `performTeleport`。`keep`：这几个方向写的是相对坐标，速度留着；`rot` 没写时朝向不变，`rel` = 偏航、俯仰写的是不是相对的。
+pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>, rel: [bool; 2]) -> Res<()> {
     if !spawnable(pos.floor()) {
         return Err(err("commands.teleport.invalidPosition", &[]));
     }
@@ -147,11 +147,18 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
             (p.pos, p.old_pos, p.fall_distance) = (pos, pos, 0.0);
             p.delta = slow(p.delta, glide);
             p.on_ground |= !glide;
+            let was = [p.y_rot, p.x_rot];
+            let mut turn = Turn::KEEP;
             if let Some((yaw, pitch)) = rot {
                 (p.y_rot, p.x_rot) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
                 (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
+                // 相对的说差多少
+                turn = Turn::to([p.y_rot, p.x_rot]);
+                for (axis, to) in [yaw, pitch].into_iter().enumerate().filter(|a| rel[a.0]) {
+                    turn.0[axis] = (true, wrap(to - was[axis]));
+                }
             }
-            c.host.teleported();
+            c.host.teleported(turn);
         }),
         EntityId::Item(id) => {
             if let Some(mut v) = c.host.item(id) {
@@ -215,6 +222,11 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let pos = to.pos(s, c.host);
     let list = c.entities_or_self(s, a, "targets")?;
     let rot = a.opt_coords("rotation").map(|r| r.rotation(s));
+    // 坐标里先俯仰后偏航
+    let rel = match a.opt_coords("rotation") {
+        Some(Coords::World(v)) => [v[1].0, v[0].0],
+        _ => [false; 2],
+    };
     // LookAt.LookAtEntity 没写锚点时看脚
     let looked = match (a.opt_target("facingEntity"), a.opt_coords("facingLocation")) {
         (Some(t), _) => Some((c.entity(s, t)?, a.opt_anchor("facingAnchor").unwrap_or(Anchor::Feet))),
@@ -227,12 +239,12 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     };
     let mut tally = Tally::default();
     for e in list {
-        move_to(c, e, pos, keep, rot)?;
+        move_to(c, e, pos, keep, rot, rel)?;
         // LookAt.perform：挪过去以后，从来源的锚点那里看
         let target = looked.and_then(|(t, anchor)| entity::get(c.cmds, c.host, t).map(|t| anchored(&t, anchor))).or(point);
         if let (Some(target), Some(me)) = (target, entity::get(c.cmds, c.host, e)) {
             let r = look(anchored(&me, s.anchor), target);
-            move_to(c, e, pos, keep, Some(r))?;
+            move_to(c, e, pos, keep, Some(r), [false; 2])?;
         }
         tally.add(Who::Entity(e), 1);
     }
@@ -247,7 +259,7 @@ fn tp_entity(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut tally = Tally::default();
     for e in list {
         if let Some(t) = entity::get(c.cmds, c.host, to) {
-            move_to(c, e, t.pos, BVec3::FALSE, Some((t.yaw, t.pitch)))?;
+            move_to(c, e, t.pos, BVec3::FALSE, Some((t.yaw, t.pitch)), [false; 2])?;
         }
         tally.add(Who::Entity(e), 1);
     }

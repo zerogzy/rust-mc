@@ -86,7 +86,8 @@ fn hooks(mods: &[&ModDef]) -> Arc<Hooks> {
 impl Party {
     pub(crate) fn new(mods: &[&'static ModDef]) -> Party {
         let dir = TempDir::server("gamemode=survival");
-        let server = dir.start_with(hooks(mods));
+        let mut server = dir.start_with(hooks(mods));
+        crate::scenario_remote_world::no_spawns(&mut server);
         Party { clients: Vec::new(), server, mods: mods.to_vec(), dirs: vec![dir] }
     }
 
@@ -102,10 +103,13 @@ impl Party {
 
     #[track_caller]
     pub(crate) fn tp(&mut self, name: &'static str, x: i32) {
+        // 进来的地方可能正好就是 `x`，要等到真的传送过
+        let was = self.client(name).c.replica.position.last_teleport();
         self.server.execute_console(&format!("tp {name} {x}.5 -60 0.5"));
         self.wait("传送到了", |p| {
-            let me = &p.client(name).c.game.player;
-            me.on_ground && (me.pos.x - x as f64 - 0.5).abs() < 0.01 && (me.pos.y + 60.0).abs() < 0.01
+            let c = &p.client(name).c;
+            let me = &c.game.player;
+            c.replica.position.last_teleport() != was && me.on_ground && (me.pos.x - x as f64 - 0.5).abs() < 0.01 && (me.pos.y + 60.0).abs() < 0.01
         });
     }
 
