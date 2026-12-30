@@ -21,6 +21,8 @@ use sim::hooks::command::PermissionLevel;
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::player::{GameMode, Player};
 use sim::vitals::Effect;
+use std::collections::HashMap;
+use world::id::Identifier;
 
 /// 服务器乱说也不多算；再多的早就到顶速了。
 const MAX_ROCKETS: i32 = 64;
@@ -52,7 +54,8 @@ pub struct Own {
     hurt: Option<f32>,
     motion: Option<[f64; 3]>,
     attachments: Vec<ClientboundSyncAttachments>,
-    cooldowns: Vec<ClientboundCooldown>,
+    /// 还没写进影子的冷却：哪一组 → 多久，后到的算数。
+    cooldowns: HashMap<Identifier, i32>,
     /// 服务端知道的在不在飞。
     told_flying: bool,
 }
@@ -78,7 +81,7 @@ impl Default for Own {
             hurt: None,
             motion: None,
             attachments: Vec::new(),
-            cooldowns: Vec::new(),
+            cooldowns: HashMap::new(),
             told_flying: false,
         }
     }
@@ -161,7 +164,7 @@ impl Own {
             }
             self.attachments.push(a.clone());
         } else if let Some(c) = p.get::<ClientboundCooldown>() {
-            self.cooldowns.push(c.clone());
+            self.cooldowns.insert(c.cooldown_group.clone(), c.duration);
         } else if let Some(k) = p.get::<ClientboundPlayerCombatKill>() {
             self.died = Some(k.message.clone());
         } else if let Some(r) = p.get::<ClientboundRespawn>() {
@@ -199,7 +202,7 @@ impl Own {
             *p = new;
         }
         self.attachments.drain(..).for_each(|a| super::player::attach(p, &a, hooks));
-        self.cooldowns.drain(..).for_each(|c| p.cooldowns.add_group(c.cooldown_group.to_string(), c.duration));
+        std::mem::take(&mut self.cooldowns).into_iter().for_each(|(k, n)| p.cooldowns.add_group(k.to_string(), n));
         if let Some(m) = self.mode.take() {
             p.set_mode(m);
         }

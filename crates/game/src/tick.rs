@@ -542,6 +542,8 @@ impl Game {
     /// 玩家的身体走一刻：睡觉、移动、碰到的机器、落地、鞘翅磨损。`aim` = 准星指着哪一格。返回（移动前在哪，移动前在不在地上）。
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
+        // 走路、坐着、睡着、死了、自己在客户端走的都算（Player.tick）
+        self.player.cooldowns.tick();
         self.lv.brief(&mut self.player);
         self.player.install_ext(&self.lv.hooks);
         self.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));

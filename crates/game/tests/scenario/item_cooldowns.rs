@@ -243,3 +243,35 @@ fn 换成另一组还在冷却() {
     assert_eq!(r.g.inv.selected_stack(), named, "前提：手里换成了另一组");
     r.blocked_until_the_end(false);
 }
+
+// vanilla-extra-shields / 物品冷却 / 冷却中用不了（自己在客户端走路的人，专用服务器上都是）
+#[test]
+fn 联机的人冷却也会完() {
+    let bread = st("bread", 3);
+    let mut r = Rig::new(bread, None);
+    r.g.walks = Some(Default::default());
+    r.cool("bread");
+    r.blocked_until_the_end(false);
+}
+
+// vanilla-extra-shields / 物品冷却（正文：照 `ItemCooldowns` 每刻走，睡着、死了也走）
+#[test]
+fn 睡着和死了冷却照走() {
+    let bread = st("bread", 3);
+    let bed = IVec3::new(0, 64, 2);
+    let mut r = Rig::new(bread, None);
+    r.w.apply(&[(bed.to_array(), world::id_of("red_bed").expect("应有红床"))]);
+    r.g.sleep = Some((bed, 0));
+    r.cool("bread");
+    (0..50).for_each(|_| r.tick());
+    assert!(r.g.sleep.is_some(), "前提：还睡着");
+    assert_eq!(r.g.player.cooldowns.percent(&bread.unwrap(), 0.0), 0.5, "睡着走了 50 刻");
+
+    let mut r = Rig::new(bread, None);
+    r.cool("bread");
+    r.g.player.vitals.dead = Some(String::new());
+    r.g.player.vitals.health = 0.0;
+    (0..50).for_each(|_| r.tick());
+    assert!(!r.g.player.alive(), "前提：死着");
+    assert_eq!(r.g.player.cooldowns.percent(&bread.unwrap(), 0.0), 0.5, "死了走了 50 刻");
+}
