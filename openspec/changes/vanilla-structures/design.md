@@ -16,7 +16,7 @@
 
 ## D2 写死的结构
 
-`StructureData` 里 `other_kinds` 只记了步骤。认识的种类另外读成 `CodedStructure { id, biomes, step, spawn_overrides, kind }`，`kind` 是 `CodedKind { Shipwreck { beached }, BuriedTreasure }`，用 `coded(id)` 取；还不认识的种类照旧只记步骤，抽到时没有起点，也不接着抽别的。`structure()`、`structure_ids()` 仍然只给拼图式的，调用方和测试不变。两种都要的地方（抽选、`rank`、`spawn_overrides`、`/place`）走 `StructureData` 上按 id 的 `check_structure`、`generate_structure`、`settings`。这两种的 `terrain_adaptation` 官方都没写，写了也不读：它们不改地形。
+`StructureData` 里 `other_kinds` 只记了步骤。认识的种类另外读成 `CodedStructure { id, biomes, step, spawn_overrides, kind }`，`kind` 是 `CodedKind { Shipwreck { beached }, BuriedTreasure }`；还不认识的种类照旧只记步骤，抽到时没有起点，也不接着抽别的。`structure()`、`structure_ids()` 仍然只给拼图式的，调用方和测试不变。两种都要的地方（抽选、`rank`、`spawn_overrides`、`/place`）用 `StructureData::kind(id)` 取 `StructureKind { Jigsaw, Coded }`，上面有 `biomes`、`step`、`spawn_overrides`、`check`、`generate`。这两种的 `terrain_adaptation` 官方都没写，写了也不读：它们不改地形。
 
 `StructureStart` 加一个字段 `coded: Option<CodedPiece>`，和 `pieces` 只有一个有内容。`pieces` 的类型不变。`CodedPiece` 带包围盒；`reference_pos`、`spawn_boxes`、包围盒的并都把它算上。起点里的包围盒停在 y 90（原版算完起点时也是这样），真正的高度放的时候才定。原版放完以后把片的盒子挪到新高度，`StructureStart` 自己的盒子不动；用到 y 的只有 `getStructureAt` 和 `spawn_overrides`，这两种结构没有后者。
 
@@ -31,7 +31,7 @@
 - 高度取没有结构、没有地物的地形，和 `*_WG` 高度图一样；
 - `nextInt(3)` 用起点区块在这个结构上的随机数。
 
-原版先生成起点区块时就是这个结果。长或高超过 32 的模板（官方的没有）照原版在算起点时用四个角的高度定。
+原版先生成起点区块时就是这个结果。原版对长或高超过 32 的模板另有一套（算起点时用四个角的高度定），官方的船都没有这么大，只有数据包换掉模板才碰得到，这次不做：照普通的船定高度，出了起点周围 3×3 个区块的部分不放，记在 debt.md。
 
 沉船的 `StructurePlaceSettings` 没有 `knownShape`，放完要沿外皮和每一格按邻居更新形状，跨区块时原版的结果和先后有关。这里整条船一次算好再按区块切开：在起点区块为中心的 3×3 个没有结构的区块上放（四种转法都不出这个范围），改动记在按起点区块的缓存里，各区块的 `Built` 取落在自己那里的。原版每个区块只放落在自己那里的方块，放完就灌水、更新形状，所以这里也一个区块一遍：先起点区块，再照离它的远近，每一遍看得到前面几遍放下的，和导出器的次序一样。写方块、灌水、更新形状用 `levelgen` 里地物模板已经照抄的那一段，拆成公开函数，不写第二份。
 
@@ -39,7 +39,7 @@
 
 ## D4 埋藏的宝藏
 
-一格，在区块的 (9, 9)。放的时候要看周围的方块和当时的高度，前面步骤的湖和同一步骤里先放的结构都看得到，所以是装饰时的一个任务（`Task::Treasure`），不进 `Built`。周围只到相邻一格，出不了这个区块。
+一格，在区块的 (9, 9)。从 `OCEAN_FLOOR_WG` 的高度往下找，这张高度图停在没有结构和地物的地形上；找的时候看的是当时的方块，前面步骤的湖和同一步骤里先放的结构都看得到，所以是装饰时的一个任务（`Task::Treasure`），不进 `Built`。周围只到相邻一格，出不了这个区块。
 
 箱子放在哪一格要装饰时才知道，`Lists` 加一项「装饰时放下的方块实体」，`entities()` 并进来。箱子朝向照 `StructurePiece.reorient`。
 
