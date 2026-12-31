@@ -5,7 +5,7 @@
 ## 1. 灵魂土
 
 - [x] 1.1 子代理照规格写场景测试：`mods/vanilla_extra/tests/scenario/soul_soil.rs`（「灵魂土」三个场景；读战利品表的名字以 `jar_` 开头），`enchantment_ground_jar.rs` 照 D2 换成真的方块。验证：能编译，因为没有灵魂土而失败。
-- [ ] 1.2 实现 D1。验证：`cargo test -p vanilla_extra --test scenario -- soul_soil:: enchantment_ground_jar:: nether_wart::` 全过。
+- [x] 1.2 实现 D1。验证：`cargo test -p vanilla_extra --test scenario -- soul_soil:: enchantment_ground_jar:: nether_wart::` 全过。
 - [x] 1.3 提交前自查：规格的每个场景都有测试，没有改弱断言。验证：`git diff` 里删掉的断言行只有换方块名的。
 
 ## 2. 收尾
