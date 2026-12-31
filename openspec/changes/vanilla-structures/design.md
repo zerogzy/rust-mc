@@ -16,9 +16,9 @@
 
 ## D2 写死的结构
 
-`StructureData` 里 `other_kinds` 只记了步骤。改成 `StructureKind { Jigsaw(JigsawStructure), Shipwreck { beached }, BuriedTreasure }` 和共有的设置（群系、步骤、`terrain_adaptation`、`spawn_overrides`）；还不认识的种类照旧只记步骤，抽到时没有起点，也不接着抽别的。`structure()`、`structure_ids()` 仍然只给拼图式的，调用方和测试不变；另开 `kind(id)`。
+`StructureData` 里 `other_kinds` 只记了步骤。认识的种类另外读成 `CodedStructure { id, biomes, step, spawn_overrides, kind }`，`kind` 是 `CodedKind { Shipwreck { beached }, BuriedTreasure }`，用 `coded(id)` 取；还不认识的种类照旧只记步骤，抽到时没有起点，也不接着抽别的。`structure()`、`structure_ids()` 仍然只给拼图式的，调用方和测试不变。两种都要的地方（抽选、`rank`、`spawn_overrides`、`/place`）走 `StructureData` 上按 id 的 `check_structure`、`generate_structure`、`settings`。这两种的 `terrain_adaptation` 官方都没写，写了也不读：它们不改地形。
 
-`StructureStart` 加一个字段 `coded: Option<CodedPiece>`，和 `pieces` 只有一个有内容。`pieces` 的类型不变。`CodedPiece` 带包围盒；`reference_pos`、`spawn_boxes`、包围盒的并都把它算上。
+`StructureStart` 加一个字段 `coded: Option<CodedPiece>`，和 `pieces` 只有一个有内容。`pieces` 的类型不变。`CodedPiece` 带包围盒；`reference_pos`、`spawn_boxes`、包围盒的并都把它算上。起点里的包围盒停在 y 90（原版算完起点时也是这样），真正的高度放的时候才定。原版放完以后把片的盒子挪到新高度，`StructureStart` 自己的盒子不动；用到 y 的只有 `getStructureAt` 和 `spawn_overrides`，这两种结构没有后者。
 
 起点照 `Structure.onTopOfChunkCenter`：区块中间那一列（块坐标 +8）的高度图上最高一格实心的 y，在那里查群系。沉船用 `OCEAN_FLOOR_WG`，搁浅的用 `WORLD_SURFACE_WG`；宝藏用 `OCEAN_FLOOR_WG`。`couldValidBiomeExistOnTopOfChunkCenter` 只是提前排除，结果不变，不照抄。
 
@@ -33,7 +33,7 @@
 
 原版先生成起点区块时就是这个结果。长或高超过 32 的模板（官方的没有）照原版在算起点时用四个角的高度定。
 
-沉船的 `StructurePlaceSettings` 没有 `knownShape`，放完要沿外皮和每一格按邻居更新形状，跨区块时原版的结果和先后有关。这里整条船一次算好再按区块切开：在起点区块为中心的 3×3 个没有结构的区块上放（四种转法都不出这个范围），改动记在按起点区块的缓存里，各区块的 `Built` 取落在自己那里的。写方块、灌水、更新形状用 `levelgen` 里地物模板已经照抄的那一段，拆成公开函数，不写第二份。
+沉船的 `StructurePlaceSettings` 没有 `knownShape`，放完要沿外皮和每一格按邻居更新形状，跨区块时原版的结果和先后有关。这里整条船一次算好再按区块切开：在起点区块为中心的 3×3 个没有结构的区块上放（四种转法都不出这个范围），改动记在按起点区块的缓存里，各区块的 `Built` 取落在自己那里的。原版每个区块只放落在自己那里的方块，放完就灌水、更新形状，所以这里也一个区块一遍：先起点区块，再照离它的远近，每一遍看得到前面几遍放下的，和导出器的次序一样。写方块、灌水、更新形状用 `levelgen` 里地物模板已经照抄的那一段，拆成公开函数，不写第二份。
 
 战利品：照 `placeInWorld` 的次序，本区块里每个带数据的容器取一个种子，再照 `handleDataMarker` 每个标记取一个，写在标记下面那一格的箱子上。搁浅的船在起点区块先取掉那个 `nextInt(3)`。
 
