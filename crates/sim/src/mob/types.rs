@@ -87,12 +87,14 @@ pub struct EntityTypeBuilder {
     pub fire_immune: bool,
     /// 伤不到它的方块，方块标签（`EntityType.immuneTo`）。
     pub immune_to: Option<&'static str>,
+    /// 打死给几点经验（`Mob.xpReward`）；不写按 `category`：怪物 5，动物 1 到 3（装备不加），别的没有。
+    pub experience: Option<fn(&super::Mob) -> i32>,
 }
 
 impl EntityTypeBuilder {
     /// `EntityType.Builder.of(factory, category)`。追踪范围 5、更新间隔 3 照原版 `Builder` 的默认值。
     pub fn of(class: EntityClass, category: MobCategory) -> Self {
-        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, spawn_dimensions_scale: 1.0, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false, immune_to: None }
+        Self { class, category, size: [0.6, 1.8], eye_height: None, client_tracking_range: 5, spawn_dimensions_scale: 1.0, update_interval: 3, can_spawn_far_from_player: false, fire_immune: false, immune_to: None, experience: None }
     }
     pub fn sized(mut self, width: f32, height: f32) -> Self {
         self.size = [width, height];
@@ -124,6 +126,11 @@ impl EntityTypeBuilder {
     }
     pub fn immune_to(mut self, tag: &'static str) -> Self {
         self.immune_to = Some(tag);
+        self
+    }
+    /// 大于 0 的，身上每件装备再加 1 到 3（`Mob.getBaseExperienceReward`）。
+    pub fn experience(mut self, points: fn(&super::Mob) -> i32) -> Self {
+        self.experience = Some(points);
         self
     }
 }

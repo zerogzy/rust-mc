@@ -312,8 +312,9 @@ impl Game {
         self.own_events(w);
     }
 
-    /// 一个人捡掉落物。
+    /// 一个人捡掉落物、箭，最后碰一个经验球。
     fn pick_part<W: EditWorld>(&mut self, w: &mut W) -> Vec<DVec3> {
+        self.player.take_xp_delay = self.player.take_xp_delay.saturating_sub(1);
         if self.player.mode == GameMode::Spectator || !self.player.alive() {
             return Vec::new();
         }
@@ -321,6 +322,7 @@ impl Game {
         let creative = self.player.mode == GameMode::Creative;
         let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
         picked.extend(self.mobs.pick_arrows(&reach, creative, |item| sim::item::Stack::new(item, 1).with(1).is_some_and(|s| inv.add(s, creative) == 0)));
+        self.pick_orb(&*w);
         self.own_events(w);
         picked
     }
@@ -329,7 +331,7 @@ impl Game {
     fn last_part<W: EditWorld>(&mut self, w: &mut W) {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
-        crate::bus::settle_death(&mut self.player, &mut self.inv, &mut self.lv);
+        crate::bus::settle_death(&mut self.player, &mut self.inv, &*w, &mut self.lv);
         crate::gear::settle(&mut self.player, &mut self.inv);
         self.check_menu(w);
         self.own_events(w);
@@ -412,7 +414,7 @@ impl Game {
         self.ride_tick(w);
         self.moment(Moment::LevelPost, w);
         for id in self.ids() {
-            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &mut g.lv));
+            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &*w, &mut g.lv));
         }
         self.pass_time();
         t

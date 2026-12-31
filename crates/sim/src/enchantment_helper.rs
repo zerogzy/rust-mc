@@ -255,6 +255,25 @@ pub fn ammo_use(weapon: &Stack, all: &Enchantments, ammo: &Stack, random: Random
     on_item(weapon, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::AmmoUse, &of(h.level), random, v)) as u16
 }
 
+/// `EnchantmentHelper.modifyDurabilityToRepairFromXp`：`n` 点经验能修 `s` 几点耐久。
+pub fn repair_from_xp(s: &Stack, all: &Enchantments, random: Random, n: i32) -> i32 {
+    let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(s), active: None };
+    let v = on_item(s, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::RepairWithXp, &of(h.level), random, v));
+    (v as i32).max(0)
+}
+
+/// `EnchantmentHelper.processBlockExperience`：用 `s` 拆方块，给 `n` 点变成几点。
+pub fn block_experience(s: &Stack, all: &Enchantments, random: Random, n: i32) -> i32 {
+    let of = |level| Scene { level, this: None, attacker: None, direct: None, is_direct: false, damage: None, tool: Some(s), active: None };
+    on_item(s, all, EquipmentSlot::MainHand).iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::BlockExperience, &of(h.level), random, v)) as i32
+}
+
+/// `EnchantmentHelper.processMobExperience`：`list` 是打死它的身上的，给 `n` 点变成几点。
+pub fn mob_experience(list: &[Held], killed: Being, random: Random, n: i32) -> i32 {
+    let of = |level| Scene { level, this: Some(killed), attacker: None, direct: None, is_direct: false, damage: None, tool: None, active: None };
+    list.iter().fold(n as f32, |v, h| h.enchantment.works.change(Value::MobExperience, &of(h.level), random, v)) as i32
+}
+
 /// `EnchantmentHelper.onProjectileSpawned`：刚射出去的箭着火几刻。
 pub fn projectile_spawned(weapon: &[Held], random: Random) -> i32 {
     fn ticks(a: &Act, level: i32) -> i32 {

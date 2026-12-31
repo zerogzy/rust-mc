@@ -67,7 +67,7 @@ pub use sim::block_entity::{BlockEntityType, OpenerFn};
 // mod-interaction-events：交互事件（design.md D1）
 /// 种田的事件（farmers-dislikes-mod design.md D4）。
 pub use sim::hooks::{BellRing, BonemealEvent, ComposterExtract, FarmlandRandomTick};
-pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage, PlayerClone, TriState};
+pub use sim::hooks::{AttackEntity, BreakSpeed, DeathSource, EntityInteract, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, LevelChange, NearItem, NearbyItems, PickupXp, UseItemFinish, XpChange, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingExperienceDrop, LivingIncomingDamage, PlayerClone, TriState};
 pub use sim::mob::{Mob, flag as mob_flag, kind_of};
 pub use sim::damage_type::{By, DamageType, Scaling, Typed, intern as intern_damage_type};
 pub use sim::vitals::Cause;

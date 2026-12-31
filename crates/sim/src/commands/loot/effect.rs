@@ -135,6 +135,9 @@ pub enum Value {
     Knockback,
     ItemDamage,
     AmmoUse,
+    RepairWithXp,
+    BlockExperience,
+    MobExperience,
 }
 
 /// 一种附魔的全部效果。
@@ -241,6 +244,9 @@ impl P<'_> {
                 "knockback" => _ = out.values.insert(Value::Knockback, self.whens(t, missed, Self::change)?),
                 "item_damage" => _ = out.values.insert(Value::ItemDamage, self.whens(t, missed, Self::change)?),
                 "ammo_use" => _ = out.values.insert(Value::AmmoUse, self.whens(t, missed, Self::change)?),
+                "repair_with_xp" => _ = out.values.insert(Value::RepairWithXp, self.whens(t, missed, Self::change)?),
+                "block_experience" => _ = out.values.insert(Value::BlockExperience, self.whens(t, missed, Self::change)?),
+                "mob_experience" => _ = out.values.insert(Value::MobExperience, self.whens(t, missed, Self::change)?),
                 "damage_immunity" => out.immunity = self.whens(t, missed, |_, t| map(t).map(|_| ()))?,
                 "post_attack" => {
                     for t in list(t)? {
@@ -263,8 +269,8 @@ impl P<'_> {
                 "attributes" => out.attributes = list(t)?.iter().map(|t| self.attribute_effect(map(t)?)).collect::<R<_>>()?,
                 "prevent_equipment_drop" => out.prevent_equipment_drop = map(t).map(|_| true)?,
                 "prevent_armor_change" => out.prevent_armor_change = map(t).map(|_| true)?,
-                // 掉落物和经验的（别的变更），还有物品游戏里没有的
-                "equipment_drops" | "block_experience" | "mob_experience" | "repair_with_xp" | "armor_effectiveness" | "smash_damage_per_fallen_block" | "post_piercing_attack" | "hit_block"
+                // 掉落物的（别的变更），还有物品游戏里没有的
+                "equipment_drops" | "armor_effectiveness" | "smash_damage_per_fallen_block" | "post_piercing_attack" | "hit_block"
                 | "projectile_piercing" | "projectile_spread" | "projectile_count" | "trident_return_acceleration" | "trident_spin_attack_strength" | "trident_sound"
                 | "fishing_time_reduction" | "fishing_luck_bonus" | "crossbow_charge_time" | "crossbow_charging_sounds" => {}
                 _ => return unknown("enchantment_effect_component_type", &full),

@@ -207,8 +207,13 @@ pub(crate) fn attributes() -> AttributeSupplier {
         .add(SPAWN_REINFORCEMENTS_CHANCE, 0.0)
 }
 
+/// `Zombie.getBaseExperienceReward`：小的是 2.5 倍，去掉小数。
+pub fn xp(m: &Mob) -> i32 {
+    if m.baby() { 12 } else { 5 }
+}
+
 pub fn register(r: &mut Registrar) -> EntityKey {
-    let key = crate::mob(r, "zombie", EntityTypeBuilder::of(class(), MobCategory::Monster).sized(0.6, 1.95).eye_height(1.74).client_tracking_range(8), attributes());
+    let key = crate::mob(r, "zombie", EntityTypeBuilder::of(class(), MobCategory::Monster).sized(0.6, 1.95).eye_height(1.74).client_tracking_range(8).experience(xp), attributes());
     r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_monster_spawn_rules, Operation::And);
     key
 }

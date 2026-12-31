@@ -152,6 +152,7 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
             for (key, v) in [("lit_time_remaining", be.data[0]), ("lit_total_time", be.data[1]), ("cooking_time_spent", be.data[2]), ("cooking_total_time", be.data[3])] {
                 c.insert(key.into(), Tag::Int(v as i32));
             }
+            c.insert("RecipesUsed".into(), Tag::Compound(be.used.iter().map(|(id, n)| (id.as_str().to_string(), Tag::Int(*n))).collect()));
         }
         Kind::Hopper => {
             c.insert("TransferCooldown".into(), Tag::Int(be.data[0] as i32));
@@ -239,7 +240,13 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
             s.waxed = c.get("is_waxed").and_then(Tag::as_bool).unwrap_or(false);
             be.sign = Some(Box::new(s));
         }
-        Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
+        Kind::Furnace => {
+            be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")];
+            be.used = match c.get("RecipesUsed") {
+                Some(Tag::Compound(t)) => t.iter().filter_map(|(id, n)| Some((Name::new(&super::full_id(id)), n.as_f64()? as i32))).collect(),
+                _ => Vec::new(),
+            };
+        }
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
         Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_bool).unwrap_or(false) as u16,
         _ => {

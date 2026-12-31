@@ -719,7 +719,7 @@ fn 落沙和点燃的炸药自己落() {
     let mut f = Flying::new();
     let (sand, tnt) = (above(8.5, 40.0), above(-8.5, 40.0));
     f.s.game.lv.falling.push(Falling { pos: sand, old: sand, vel: DVec3::ZERO, id: SAND, time: 0, fall: 0.0, key: 0 });
-    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0 });
+    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0, by: 0 });
     let mut before = [sand.y, tnt.y];
     // 各自的位置、状态
     let mut sent = [[0; 2]; 2];
@@ -786,7 +786,7 @@ fn 世界停住时都不动() {
     let mut f = Flying::new();
     f.drop_at(above(8.5, 30.0));
     let tnt = above(-8.5, 30.0);
-    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0 });
+    f.s.game.lv.tnt.push(Tnt { pos: tnt, old: tnt, vel: DVec3::ZERO, fuse: 80, barrel: false, key: 0, by: 0 });
     // 两边都一样；返回掉落物在哪、引线多长
     let same = |f: &Flying, when: &str| {
         let (real, mine) = f.drops();

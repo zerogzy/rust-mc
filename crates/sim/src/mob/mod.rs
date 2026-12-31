@@ -757,6 +757,8 @@ pub struct Mobs {
     pub people: Vec<(u32, [i32; 4])>,
     /// 隐身的玩家，拿着整局游戏的一方每刻写。
     pub invisible_players: Vec<u32>,
+    /// 身上有改生物经验（`mob_experience`）的附魔的玩家，和那几种附魔。拿着整局游戏的一方每刻写。
+    pub xp_gear: Vec<(u32, Vec<Held>)>,
     /// 上一刻碰撞箱变了的格子；没有带 `Brain` 的生物时是空的（`Level::brief_mobs` 每刻交来）。
     pub(crate) shape_changes: Vec<IVec3>,
     /// 这一刻有带 `Brain` 的生物走过。
@@ -823,6 +825,7 @@ impl Mobs {
             skip: false,
             people: Vec::new(),
             invisible_players: Vec::new(),
+            xp_gear: Vec::new(),
             shape_changes: Vec::new(),
             minds: false,
             foes: Vec::new(),
@@ -1362,6 +1365,7 @@ impl Mobs {
         self.loot_table(m, by);
         // 掉落表以后（`dropAllDeathLoot`）
         self.drop_gear(m, by);
+        self.drop_xp(v, m, by);
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -1383,6 +1387,49 @@ impl Mobs {
                 self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
             }
         }
+    }
+
+    /// `LivingEntity.dropExperience`；规则 `mob_drops` 由 [`Self::loot`] 看过了。
+    fn drop_xp(&mut self, v: &dyn View, m: &Mob, by: u32) {
+        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        // 怪物小的也给（`Monster.shouldDropExperience`）
+        if !credit || m.baby() && !monster(m.kind) {
+            return;
+        }
+        let original = self.xp_reward(m, by);
+        let player = if is_player(by) { by } else { m.attacker };
+        let mut ev = crate::hooks::LivingExperienceDrop { entity: crate::hooks::Living::Mob(m), attacking_player: Some(player), original, amount: original, cancel: false };
+        self.fire::<crate::hooks::LivingExperienceDrop>(v, &mut ev, false);
+        if !ev.cancel && ev.amount > 0 {
+            self.out.events.push(Event::Xp { pos: m.pos, amount: ev.amount });
+        }
+    }
+
+    /// `LivingEntity.getExperienceReward`
+    fn xp_reward(&mut self, m: &Mob, killer: u32) -> i32 {
+        use types::MobCategory;
+        let animal = |s: &mut Self| 1 + s.n(3) as i32;
+        let base = match types::get(m.kind).map(|t| (t.builder.experience, t.builder.category)) {
+            Some((Some(points), _)) => self.with_gear_xp(m, points(m)),
+            Some((None, MobCategory::Monster)) => self.with_gear_xp(m, 5),
+            Some((None, MobCategory::Ambient | MobCategory::Misc)) => 0,
+            _ => animal(self),
+        };
+        // `EnchantmentHelper.processMobExperience`
+        let gear = if is_player(killer) { self.xp_gear.iter().find(|g| g.0 == killer).map(|g| g.1.clone()) } else { self.get(killer).map(|k| self.worn(k)) };
+        match gear {
+            Some(gear) if !gear.is_empty() => enchantment_helper::mob_experience(&gear, Being::mob(m), &mut || self.f(), base),
+            _ => base,
+        }
+    }
+
+    /// `Mob.getBaseExperienceReward`
+    fn with_gear_xp(&mut self, m: &Mob, points: i32) -> i32 {
+        if points <= 0 || m.equipped().is_none() {
+            return points;
+        }
+        let worn = m.gear().iter().zip(m.drop_chances().0).filter(|(s, chance)| s.is_some() && *chance <= 1.0).count();
+        (0..worn).fold(points, |n, _| n.saturating_add(1 + self.n(3) as i32))
     }
 
     fn loot_table(&mut self, m: &Mob, by: u32) {

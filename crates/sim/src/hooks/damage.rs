@@ -6,6 +6,7 @@
 //! | [`LivingDamagePre`] | `LivingDamageEvent.Pre` |
 //! | [`LivingDamagePost`] | `LivingDamageEvent.Post` |
 //! | [`LivingDeath`] | `LivingDeathEvent` |
+//! | [`LivingExperienceDrop`] | `LivingExperienceDropEvent` |
 //!
 //! 生物那一侧在 `Mobs::hurt_from`、`Mobs::wound` 里触发；玩家在 `Player::hurt_in` 里触发，要用的东西先放在
 //! [`DamageBus`] 里（`Player::hurt_in` 手里没有事件总线和物品栏）。
@@ -101,6 +102,22 @@ pub struct LivingDeath<'a> {
     pub set_health: Option<f32>,
 }
 
+/// 死了要给经验时（NeoForge `LivingExperienceDropEvent`），附魔已经算过。能取消：不给。本来就不该给的不触发；给 0 点的也触发。
+pub struct LivingExperienceDrop<'a> {
+    pub entity: Living<'a>,
+    /// 打死它的、最近打过它的玩家。死的是玩家时引擎没有记，总是 None。
+    pub attacking_player: Option<u32>,
+    pub original: i32,
+    /// 要给几点，能改；不大于 0 就不给。
+    pub amount: i32,
+    pub cancel: bool,
+}
+
+impl Cancel for LivingExperienceDrop<'_> {
+    fn cancelled(&self) -> bool {
+        self.cancel
+    }
+}
 impl Cancel for LivingIncomingDamage<'_> {
     fn cancelled(&self) -> bool {
         self.cancel

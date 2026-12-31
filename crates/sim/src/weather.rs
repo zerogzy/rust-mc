@@ -336,6 +336,10 @@ impl Edits<'_> {
                         l.stack = None;
                     }
                 }
+                for o in self.lv.orbs.iter_mut().filter(|o| near(o.pos, crate::orb::SIZE)) {
+                    o.hurt(5.0);
+                }
+                self.lv.orbs.retain(crate::orb::Orb::here);
                 for i in 0..self.lv.bodies.len() {
                     let c = self.lv.bodies[i].bbox;
                     if near((c.min + c.max).with_y(0.0) / 2.0 + DVec3::Y * c.min.y, c.max.y - c.min.y) {

@@ -35,10 +35,24 @@ pub(crate) fn parse(bytes: &[u8], what: &str, jar: &str) -> Option<Value> {
 pub(super) struct Extra {
     /// 切石：材料、产出。
     cut: Vec<(Ids, Stack)>,
-    /// 熔炉一族：炉子、材料、产出、刻数、配方书的页和组。
-    cook: Vec<(&'static str, Ids, Stack, u16, String, String)>,
+    /// 熔炉一族。
+    cook: Vec<Cook>,
     custom: Custom,
     loot: crate::loot::JarLoot,
+}
+
+/// 一条烧炼配方。
+struct Cook {
+    /// 完整 id。
+    name: String,
+    station: &'static str,
+    from: Ids,
+    out: Stack,
+    time: u16,
+    xp: f32,
+    /// 配方书的页和组。
+    page: String,
+    group: String,
 }
 
 /// 把 jar 里的数据并进规则表的 json `j`（`tags`、`shaped`、`loose`），其余的返回，由 [`Extra::add`] 加进建好的规则表。
@@ -60,12 +74,17 @@ impl Extra {
                 r.cut.entry(i).or_default().push(out.clone());
             }
         }
-        for (station, from, out, time, page, group) in self.cook {
+        for Cook { name, station, from, out, time, xp, page, group } in self.cook {
             // 两条都对得上时用第一条
             for &i in &from {
                 r.jar_cook.entry((station, i)).or_insert((out.clone(), time));
             }
             if station != "campfire" {
+                let id = crate::item::Name::new(&name);
+                r.cook_xp.entry(id).or_insert(xp);
+                for &i in &from {
+                    r.cooked.entry((station, i)).or_insert(id);
+                }
                 r.book.push(Recipe { w: 0, h: 0, key: vec![from], out, cook: time, page, group, station: Some(station) });
             }
         }
@@ -265,7 +284,7 @@ fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Ex
                     _ => None,
                 }
                 .filter(|s| reg().find(s).is_some());
-                let cook = |station: &'static str| cooking(j, &v).map(|(from, out, time)| (station, from, out, time, page.clone(), group.clone()));
+                let cook = |station: &'static str| cooking(j, &v).map(|(from, out, time, xp)| Cook { name: name.clone(), station, from, out, time, xp, page: page.clone(), group: group.clone() });
                 let done = match ty {
                     _ if let Some(s) = station => cook(s).map(|c| extra.cook.push(c)),
                     "minecraft:stonecutting" => ingredient_ids(j, &v["ingredient"]).and_then(|i| Ok((i, result_stack(&v["result"])?))).map(|c| extra.cut.push(c)),
@@ -392,10 +411,11 @@ pub(crate) fn item_ids(j: &Value, v: &Value) -> Result<Vec<BlockId>, String> {
     }
 }
 
-/// 烧炼配方（`AbstractCookingRecipe.cookingMapCodec`）；`cookingtime` 必须有。`experience` 不用（引擎没有经验）。
-fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16), Fail> {
+/// 烧炼配方（`AbstractCookingRecipe.cookingMapCodec`）；`cookingtime` 必须有，`experience` 缺了是 0。返回材料、产出、刻数、经验。
+fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16, f32), Fail> {
     let time = v["cookingtime"].as_f64().ok_or("没有 cookingtime")?;
-    Ok((ingredient_ids(j, &v["ingredient"])?, result_stack(&v["result"])?, time.clamp(1.0, u16::MAX as f64) as u16))
+    let xp = v["experience"].as_f64().unwrap_or(0.0) as f32;
+    Ok((ingredient_ids(j, &v["ingredient"])?, result_stack(&v["result"])?, time.clamp(1.0, u16::MAX as f64) as u16, xp))
 }
 
 #[cfg(test)]

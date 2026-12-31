@@ -244,7 +244,7 @@ impl Field {
 
 /// 站在 pos 的 n 号玩家的身子。
 fn body(n: u16, pos: DVec3) -> Body {
-    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), living: true, shift: false, on_ground: true, kind: None }
+    Body { id: player_id(n), bbox: Aabb::at_feet(pos, 0.6, 1.8), eye: 1.62, living: true, shift: false, on_ground: true, kind: None }
 }
 
 /// 按编号排好的两个身子（0 号在前）。

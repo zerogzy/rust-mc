@@ -358,7 +358,7 @@ impl Edits<'_> {
 
     /// 把站在路上的东西推走。
     fn shove(&mut self, p: IVec3, m: &Moving) {
-        if self.lv.bodies.is_empty() && self.lv.loose.is_empty() {
+        if self.lv.bodies.is_empty() && self.lv.loose.is_empty() && self.lv.orbs.is_empty() {
             return;
         }
         let shape = if m.source && !m.extending { return } else { reg().collision(m.id) };
@@ -388,13 +388,13 @@ impl Edits<'_> {
                 self.lv.bodies[i].bbox = bb.offset(delta);
                 self.lv.events.push(Event::Push { body: i, delta, launch: slime.then_some(m.dir) });
             }
-            for l in &mut self.lv.loose {
-                let bb = Aabb::at_feet(l.pos, 0.25, 0.25);
-                if l.stack.is_some() && bb.intersects(&sweep) {
+            let small = self.lv.loose.iter_mut().filter(|l| l.stack.is_some()).map(|l| (Aabb::at_feet(l.pos, 0.25, 0.25), &mut l.pos));
+            for (bb, pos) in small.chain(self.lv.orbs.iter_mut().map(|o| (o.bbox(), &mut o.pos))) {
+                if bb.intersects(&sweep) {
                     let ax = m.dir / 2;
                     let d = if m.dir % 2 == 0 { now.max[ax] - bb.min[ax] } else { bb.max[ax] - now.min[ax] };
                     if d > 0.0 {
-                        l.pos += v * (d.min(0.5) + 0.01);
+                        *pos += v * (d.min(0.5) + 0.01);
                     }
                 }
             }

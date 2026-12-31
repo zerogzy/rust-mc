@@ -121,7 +121,7 @@ fn class() -> EntityClass {
 }
 
 pub fn register(r: &mut Registrar) -> EntityKey {
-    let builder = EntityTypeBuilder::of(class(), MobCategory::Monster).sized(0.6, 1.95).eye_height(1.74).client_tracking_range(8);
+    let builder = EntityTypeBuilder::of(class(), MobCategory::Monster).sized(0.6, 1.95).eye_height(1.74).client_tracking_range(8).experience(zombie::xp);
     let key = crate::mob(r, "zombie_villager", builder, zombie::attributes());
     r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_monster_spawn_rules, Operation::And);
     key

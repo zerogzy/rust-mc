@@ -203,7 +203,7 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
             Thing::Stand(Stand { pos, old, vel, yaw, gear, hit: 0, on_ground: true, key })
         }
         2 => Thing::Falling(Falling { pos, old, vel, id: block(i)?, time: 0, fall: 0.0, key }),
-        3 => Thing::Tnt(Tnt { pos, old, vel, fuse: i.read_var_int()?, barrel: i.read_bool()?, key }),
+        3 => Thing::Tnt(Tnt { pos, old, vel, fuse: i.read_var_int()?, barrel: i.read_bool()?, key, by: 0 }),
         4 => {
             let life = i.read_var_int()? as u32;
             let gravity = i.read_double()?;
