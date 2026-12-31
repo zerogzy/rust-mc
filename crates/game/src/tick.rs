@@ -8,6 +8,9 @@ use sim::player::{GameMode, Keys, Options};
 use crate::{Game, Out};
 use crate::access::EditWorld;
 
+/// 没有人、没有强制加载的区块的世界，过几刻实体和方块实体就不走了（26.3 `ServerLevel.EMPTY_TIME_NO_TICK`）。
+const EMPTY_TIME: u32 = 300;
+
 /// 玩家会撞上的世界：方块，加上活塞正在推的方块。
 struct Solid<'a, W> {
     w: &'a W,
@@ -163,7 +166,11 @@ impl Game {
             let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack.clone())).collect();
             self.mobs.survey(&self.lv, &items, &envs);
         }
-        self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
+        if envs.is_empty() && !self.lv.forceloads.is_empty() {
+            self.mobs.tick_forced(&crate::access::Sight(&*w), &env);
+        } else {
+            self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
+        }
         let traps = std::time::Instant::now();
         // 沉浸工程：动物碰到带电的裸线
         if !self.lv.wirenet.is_empty() {
@@ -360,10 +367,33 @@ impl Game {
 
     /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。
     pub fn world_tick(&mut self, w: &mut impl EditWorld, shift: bool) {
-        self.lv.begin_tick();
-        self.schedule_tick(w);
+        self.level_step(w, shift, true);
+    }
+
+    /// 正轮到的世界走一刻。`main` = 是主世界：时间和排期函数只有它推进（`ServerLevel.tickTime`）。
+    /// 返回实体那一半走了没有：没有人、没有强制加载的区块，过了 [`EMPTY_TIME`] 刻就停下（`ServerLevel.tick` 的 `emptyTime`）。
+    pub(crate) fn level_step(&mut self, w: &mut impl EditWorld, shift: bool, main: bool) -> bool {
+        if main {
+            self.lv.begin_tick();
+            self.schedule_tick(w);
+        } else {
+            self.lv.begin_beside();
+        }
+        if self.crowd() > 0 || !self.lv.forced.is_empty() || !self.lv.forceloads.is_empty() {
+            self.empty = 0;
+        }
+        self.empty = self.empty.saturating_add(1);
+        let awake = self.empty < EMPTY_TIME;
         let day = self.time.now();
-        self.mob_tick(w, shift);
+        if awake {
+            self.mob_tick(w, shift);
+        } else {
+            // 处理器拿走、放回的生物不等它醒
+            let env = self.mob_env();
+            self.lv.brief_mobs(&mut self.mobs);
+            self.mobs.run_level_cmds(&mut self.lv);
+            self.mobs.run_effect_cmds(&crate::access::Sight(&*w), &env, &mut self.lv);
+        }
         self.own_clouds();
         // `LivingEntity.tickDeath`：死了 20 刻，拿走身体，效果这时才起作用
         let old = self.present.then_some((self.id, &mut self.player));
@@ -381,7 +411,7 @@ impl Game {
         lv.loose.clear();
         lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack.clone()) }));
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
-        let list = self.lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
+        let list = self.lv.tick_blocks(&crate::access::Sight(&*w), &centers, self.sim_radius, awake);
         let writing = std::time::Instant::now();
         if !list.is_empty() {
             w.apply(&list);
@@ -401,6 +431,9 @@ impl Game {
             match l.stack {
                 Some(s) => {
                     i.stack = s.clone();
+                    if !awake {
+                        return true;
+                    }
                     // 岩浆和火里烧掉
                     let hot = w.block(i.pos.x.floor() as i32, i.pos.y.floor() as i32, i.pos.z.floor() as i32);
                     let burn = world::blocks::reg().state(hot).lava() || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire");
@@ -477,6 +510,7 @@ impl Game {
         }
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
+        awake
     }
 
     /// 淋着雨没有。

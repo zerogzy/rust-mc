@@ -152,7 +152,8 @@ impl Mobs {
         let inside = players[0].night() || players[0].rain;
         let mut todo = Vec::new();
         for (&p, h) in &mut self.hives {
-            if flat2(players, p.as_dvec3()) > radius * radius || !w.column_loaded(p.x, p.z) {
+            // 方块实体：强制加载的区块里没有人也走
+            if flat2(players, p.as_dvec3()) > radius * radius && !super::kept(&self.forceloads, p.as_dvec3()) || !w.column_loaded(p.x, p.z) {
                 continue;
             }
             let mut ready = false;

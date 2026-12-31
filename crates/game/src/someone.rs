@@ -63,6 +63,11 @@ pub struct Someone {
 }
 
 impl Someone {
+    /// 空位子。当旁观的：世界里的事碰不到它。
+    pub(crate) fn nobody() -> Self {
+        Self { present: false, ..Self::new(Default::default(), GameMode::Spectator) }
+    }
+
     /// 新来的一个人，还没落脚。
     pub fn new(me: sim::commands::Me, mode: GameMode) -> Self {
         Self {
@@ -108,7 +113,7 @@ impl Someone {
 
 impl Game {
     /// 和 `s` 对换每人一份的东西。`Someone` 在这里穷举拆开：加了字段不换就编译不过。
-    fn trade(&mut self, s: &mut Someone) {
+    pub(crate) fn trade(&mut self, s: &mut Someone) {
         let Someone {
             id,
             present,
@@ -307,8 +312,7 @@ impl Game {
         }
         if self.id == id && self.present {
             let mut s = if self.others.is_empty() {
-                // 空位子当旁观的：世界里的事碰不到它
-                Someone { present: false, ..Someone::new(Default::default(), GameMode::Spectator) }
+                Someone::nobody()
             } else {
                 self.others.remove(0)
             };

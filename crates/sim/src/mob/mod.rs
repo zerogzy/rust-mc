@@ -1576,8 +1576,27 @@ impl Mobs {
         self.players.clear();
         self.players.extend_from_slice(players);
         self.laps.clear();
+        if players.is_empty() {
+            return self.skip_tick();
+        }
+        self.tick_near(v, players);
+    }
+
+    /// 没有玩家、有 `/forceload` 的区块的世界走一刻：只有那些区块里的走，不生成、不放动物、不因为离玩家远而消失
+    /// （`Mob.checkDespawn` 找不到最近的玩家就不管）。`world` 只用它的时间、天气、半径。
+    pub fn tick_forced(&mut self, v: &impl View, world: &Env) {
+        self.players.clear();
+        self.laps.clear();
+        // 离哪都远、谁也看不见的一个人：每只生物的 AI 总要理着一个
+        let far = DVec3::new(1.0e9, 0.0, 1.0e9);
+        let nobody = Env { who: 0, pos: far, eye: far, bbox: Aabb { min: far, max: far }, seen: false, prey: false, sneaking: false, held: None, off: None, worn: [None; 4], aim: None, ..*world };
+        self.tick_near(v, &[nobody]);
+    }
+
+    /// `players` 不空。`self.players` 空着时里面那个是假的（[`Self::tick_forced`]）。
+    fn tick_near(&mut self, v: &impl View, players: &[Env]) {
         // 时间、天气、半径每个玩家的都一样
-        let Some(world) = players.first() else { return self.skip_tick() };
+        let world = &players[0];
         self.hs.world = world_of(world, self.dimension);
         if self.freeze {
             return self.skip_tick();
@@ -1608,8 +1627,10 @@ impl Mobs {
         self.finder.budget = path::BUDGET;
         self.finder.brain_budget = path::BRAIN_BUDGET;
         self.minds = false;
-        self.inhabit(v, players);
-        self.populate(v, players);
+        if !self.players.is_empty() {
+            self.inhabit(v, players);
+            self.populate(v, players);
+        }
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
     }
@@ -1659,7 +1680,8 @@ impl Mobs {
         let far = radius + 40.0;
         let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
         let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
-        let gone = |m: &Mob| !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
+        let alone = self.players.is_empty();
+        let gone = |m: &Mob| !alone && !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();

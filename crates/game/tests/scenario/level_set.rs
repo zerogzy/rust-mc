@@ -546,3 +546,190 @@ fn handler_writes_to_its_own_level() {
     assert_eq!(block(&mut g, &mut w, cave(), AT), id("gold_block"), "rmc_test:cave 的 {AT}");
     assert_eq!(block(&mut g, &mut w, overworld(), AT), STONE, "主世界的 {AT} 不该变");
 }
+
+// ---------------- 补充：换世界的那一下、命令引擎看几个世界 ----------------
+
+/// 换在上面的是哪个：游戏和方块两边。
+fn now(g: &Game, w: &Worlds) -> (Identifier, Identifier) {
+    (g.lv.dimension, w.now)
+}
+
+// 补充：嵌套着换，每一层退出时回到进来时的那个；没开的世界不跑
+#[test]
+fn nested_levels_unwind_in_order() {
+    let (mut g, mut w) = game(&[], &[cave(), hills()]);
+    let ran = g.in_level(cave(), &mut w, |g, w| {
+        assert_eq!(now(g, w), (cave(), cave()));
+        g.in_level(hills(), w, |g, w| {
+            assert_eq!(now(g, w), (hills(), hills()));
+            // 主世界这时停在一边，照样换得上来；已经在上面的直接跑
+            g.in_level(overworld(), w, |g, w| assert_eq!(now(g, w), (overworld(), overworld()))).expect("主世界开着");
+            g.in_level(hills(), w, |g, w| assert_eq!(now(g, w), (hills(), hills()))).expect("山地在上面");
+            assert_eq!(now(g, w), (hills(), hills()));
+            g.lv.time += 5;
+        })
+        .expect("山地开着");
+        assert_eq!(now(g, w), (cave(), cave()));
+        g.lv.time
+    });
+    assert_eq!(now(&g, &w), (overworld(), overworld()));
+    assert_eq!(ran, Some(g.lv.time), "最里面改的时间一路带出来");
+    assert_eq!(g.lv.time, 5);
+    assert!(g.present, "玩家回到主世界");
+    assert_eq!(g.other_levels(), [cave(), hills()], "次序不变");
+    assert_eq!(g.in_level(dim("rmc_test:none"), &mut w, |_, _| panic!("没有这个世界")), None);
+    assert_eq!(now(&g, &w), (overworld(), overworld()));
+}
+
+// 补充：里面恐慌了也换得回来，共用的状态和玩家都在
+#[test]
+fn panic_inside_a_level_turns_back() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    g.lv.time = 77;
+    g.inv.items[0] = Stack::named("stone", 3);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        g.in_level(cave(), &mut w, |g, _| {
+            g.lv.time += 1;
+            panic!("故意的");
+        })
+    }));
+    assert!(r.is_err(), "恐慌应照样传出来");
+    assert_eq!(now(&g, &w), (overworld(), overworld()));
+    assert_eq!(g.lv.time, 78);
+    assert!(g.present, "玩家回到主世界");
+    assert_eq!(g.inv.items[0].as_ref().map(|s| (s.name(), s.count)), Some(("stone", 3)));
+    ticks(&mut g, &mut w, 1);
+}
+
+// 补充：换到没有人的世界时玩家的背包和末影箱收在一边，那边改的落不到玩家身上
+#[test]
+fn stand_in_never_touches_the_player() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    g.inv.items[0] = Stack::named("stone", 3);
+    g.lv.ender[0] = Stack::named("diamond", 2);
+    let me = g.id;
+    inside(&mut g, &mut w, cave(), |g, _| {
+        assert!(!g.present, "洞里没有人");
+        assert_ne!(g.id, me, "替身不用玩家的编号");
+        assert!(g.inv.items.iter().chain(&g.lv.ender).all(|s| s.is_none()), "替身两手空空");
+        g.inv.items[1] = Stack::named("dirt", 1);
+        g.lv.ender[1] = Stack::named("dirt", 1);
+    });
+    assert_eq!((g.id, g.present), (me, true));
+    let held = |v: &[sim::item::Slot]| v.iter().flatten().map(|s| (s.name().to_string(), s.count)).collect::<Vec<_>>();
+    assert_eq!(held(&g.inv.items), [("stone".to_string(), 3)]);
+    assert_eq!(held(&g.lv.ender), [("diamond".to_string(), 2)]);
+    // 替身收到的不攒着
+    ticks(&mut g, &mut w, 1);
+    inside(&mut g, &mut w, cave(), |g, _| assert!(g.inv.items.iter().chain(&g.lv.ender).all(|s| s.is_none()), "下一刻换了新的替身"));
+}
+
+/// 在 `d` 里跑一条命令，要不报错。
+fn run(g: &mut Game, w: &mut Worlds, d: Identifier, line: &str) -> sim::commands::Outcome {
+    let o = inside(g, w, d, |g, w| g.execute(line, PermissionLevel::Owners, w));
+    assert!(o.error.is_none(), "{line} 报错：{:?}", o.error);
+    o
+}
+
+// 补充：命令引擎每刻清掉不在了的实体的标签，别的世界的生物不算不在
+#[test]
+fn tags_of_mobs_elsewhere_are_kept() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let pig = inside(&mut g, &mut w, cave(), |g, _| g.mobs.spawn(Kind::Pig, DVec3::new(8.5, GROUND as f64, 8.5), false, false));
+    run(&mut g, &mut w, cave(), "tag @e[type=pig] add t");
+    ticks(&mut g, &mut w, 5);
+    assert_eq!(run(&mut g, &mut w, cave(), "execute if entity @e[tag=t]").results, [(true, 1)], "洞里那只猪的标签应还在");
+    // 真不在了的照样清：换一只编号一样的来看
+    let gone = inside(&mut g, &mut w, cave(), |g, _| {
+        let i = g.mobs.list.iter().position(|m| m.id == pig).expect("猪应还在");
+        g.mobs.list.remove(i)
+    });
+    ticks(&mut g, &mut w, 1);
+    inside(&mut g, &mut w, cave(), |g, _| g.mobs.list.push(gone));
+    assert_eq!(run(&mut g, &mut w, cave(), "execute if entity @e[type=pig]").results, [(true, 1)], "前提：猪放回去了");
+    assert_eq!(run(&mut g, &mut w, cave(), "execute unless entity @e[tag=t]").results, [(true, 1)], "不在过的那只标签应清掉了");
+}
+
+// 补充：队伍的碰撞规则管得到别的世界的生物
+#[test]
+fn teams_reach_mobs_elsewhere() {
+    // 两只猪叠着站，走 3 刻以后隔多远
+    let apart = |team: bool| {
+        let (mut g, mut w) = game(&[], &[cave()]);
+        force(&mut g, &mut w, cave());
+        for x in [8.4, 8.6] {
+            inside(&mut g, &mut w, cave(), |g, _| g.mobs.spawn(Kind::Pig, DVec3::new(x, GROUND as f64, 8.5), false, false));
+        }
+        if team {
+            for line in ["team add t", "team modify t collisionRule never", "team join t @e[type=pig]"] {
+                run(&mut g, &mut w, cave(), line);
+            }
+        }
+        ticks(&mut g, &mut w, 3);
+        inside(&mut g, &mut w, cave(), |g, _| (g.mobs.list[0].pos - g.mobs.list[1].pos).length())
+    };
+    assert!(apart(false) > 0.21, "前提：没有队伍的猪互相推开");
+    assert!((apart(true) - 0.2).abs() < 1e-6, "不碰撞的队伍里的猪不该互相推");
+}
+
+// 补充：没有人的世界里强制加载的区块，生物留着、照走，也不生成新的（怪物在 sim 的 scenario_world_rules_mobs）
+#[test]
+fn forced_chunks_without_players_keep_their_mobs() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    force(&mut g, &mut w, cave());
+    let pig = inside(&mut g, &mut w, cave(), |g, _| g.mobs.spawn(Kind::Pig, DVec3::new(8.5, 12.0, 8.5), false, false));
+    ticks(&mut g, &mut w, 40);
+    let (y, count) = inside(&mut g, &mut w, cave(), |g, _| (g.mobs.get(pig).map(|m| m.pos.y), g.mobs.list.len()));
+    assert!(y.is_some_and(|y| y < 12.0), "猪应还在，而且走过：{y:?}");
+    assert_eq!(count, 1, "没有玩家的世界不生成生物");
+}
+
+// 补充：没有人的世界里强制加载的区块，蜂巢是方块实体，照样走
+#[test]
+fn hives_tick_in_forced_chunks_without_players() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let hive = IVec3::new(8, GROUND, 8);
+    put(&mut g, &mut w, cave(), hive, "bee_nest");
+    force(&mut g, &mut w, cave());
+    inside(&mut g, &mut w, cave(), |g, _| {
+        g.mobs.hives.insert(hive, sim::mob::bee::Hive { bees: vec![sim::mob::bee::Guest { ticks: 0, min: 600, nectar: false, age: 0, health: 10.0, flower: None }] });
+    });
+    ticks(&mut g, &mut w, 5);
+    let stayed = inside(&mut g, &mut w, cave(), |g, _| g.mobs.hives[&hive].bees[0].ticks);
+    assert_eq!(stayed, 5, "巢里的蜜蜂应数着待了几刻");
+}
+
+/// 临时的 `datapacks` 目录，丢掉时删掉。
+struct Pack(std::path::PathBuf);
+
+impl Drop for Pack {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+// 补充：别的世界里漏斗碰到的战利品箱照样掷，掷在自己的世界里
+#[test]
+fn hopper_unpacks_a_loot_chest_elsewhere() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let dir = Pack(std::env::temp_dir().join(format!("rmc-test-level-loot-{}", std::process::id())));
+    let table = dir.0.join("a/data/t/loot_table");
+    std::fs::create_dir_all(&table).expect("建不了临时目录");
+    std::fs::write(dir.0.join("a/pack.mcmeta"), r#"{"pack":{"description":"","min_format":121,"max_format":121}}"#).expect("写不了文件");
+    let json = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stone","modifier":{"type":"minecraft:set_count","count":3}}]}]}"#;
+    std::fs::write(table.join("a.json"), json).expect("写不了文件");
+    g.cmd.engine = sim::commands::Commands::new(Some(dir.0.clone()), &g.lv.hooks);
+
+    force(&mut g, &mut w, cave());
+    run(&mut g, &mut w, cave(), r#"setblock 2 10 2 chest{LootTable:"t:a",LootTableSeed:5L}"#);
+    run(&mut g, &mut w, cave(), "setblock 2 9 2 hopper");
+    // 一次一个，每次隔 8 刻
+    ticks(&mut g, &mut w, 60);
+    let hopper = IVec3::new(2, 9, 2);
+    let got = inside(&mut g, &mut w, cave(), |g, _| {
+        let be = g.lv.entities.get(&hopper).expect("漏斗应有方块实体");
+        be.items.iter().flatten().map(|s| (s.name().to_string(), s.count)).collect::<Vec<_>>()
+    });
+    assert_eq!(got, [("stone".to_string(), 3)]);
+    assert!(g.lv.entities.get(&hopper).is_none(), "主世界的同一格没有东西");
+}

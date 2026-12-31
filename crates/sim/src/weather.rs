@@ -56,6 +56,15 @@ impl Weather {
     pub fn soak(&mut self) {
         self.wet = (self.wet + if self.is_raining() { 0.01 * self.rain } else { -0.002 }).clamp(0.0, 1.0);
     }
+    /// 换几个世界共用的那几个：在不在下、还剩多久（`WeatherData`）。强弱、闪电、地面湿度每个世界自己的。
+    pub(crate) fn pass_shared(&mut self, to: &mut Weather) {
+        use std::mem::swap;
+        swap(&mut self.raining, &mut to.raining);
+        swap(&mut self.thundering, &mut to.thundering);
+        swap(&mut self.rain_time, &mut to.rain_time);
+        swap(&mut self.thunder_time, &mut to.thunder_time);
+    }
+
     /// 睡着时天气也跟着快进（WeatherSleepEffect）。
     pub fn pass(&mut self, ticks: i32) {
         for t in [&mut self.rain_time, &mut self.thunder_time] {
@@ -98,8 +107,11 @@ impl Level {
         self.kind.has_skylight && !self.kind.has_ceiling && self.dimension.to_string() != "minecraft:the_end"
     }
 
-    /// ServerLevel.advanceWeatherCycle。
+    /// ServerLevel.advanceWeatherCycle。没有天气的世界什么都不动；倒计时是共用的，每个有天气的世界各走一次。
     pub(crate) fn advance_weather(&mut self) {
+        if !self.can_have_weather() {
+            return;
+        }
         let mut w = self.weather.clone();
         // 规则 `advance_weather` 关着时倒计时不走，雨和雷的强弱照样往现在的天气靠
         let advance = self.game_rules.on(Rule::ADVANCE_WEATHER);

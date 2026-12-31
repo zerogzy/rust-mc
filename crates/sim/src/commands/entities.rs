@@ -451,6 +451,8 @@ impl Commands {
                 EntityId::Item(n) => !items.contains(&n),
                 _ => false,
             };
+            // 在别的世界里的也还在
+            let gone = gone && !host.elsewhere(id);
             if gone {
                 self.forget(id);
             }

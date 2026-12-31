@@ -139,6 +139,14 @@ pub trait Host {
     fn player_mut(&mut self) -> &mut Player;
     fn mobs(&self) -> &Mobs;
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View));
+    /// 每个世界的生物各来一次。
+    fn each_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs)) {
+        self.with_mobs(&mut |mobs, _| f(mobs));
+    }
+    /// 这个实体在没轮到的世界里：现在看不见，但是还在。
+    fn elsewhere(&self, _id: EntityId) -> bool {
+        false
+    }
     /// 改方块；`f` 返回以后处理完受影响的邻居，写回世界。
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits));
     /// 时刻（`Level.getDefaultClockTime`）。
@@ -696,6 +704,14 @@ impl Commands {
         }
         self.name_transmitters(host);
         self.sync_teams(host);
+    }
+
+    /// 主世界以外的每个世界每刻一次：这个世界里的事记进进度、掷战利品箱、给发信号的生物 UUID。
+    /// 函数标签、钟、排期这些整个服务器一份的在 [`Self::tick`]。
+    pub fn level_tick(&mut self, host: &mut dyn Host) {
+        self.settle(host);
+        self.roll_chests(host);
+        self.name_transmitters(host);
     }
 
     /// 上一刻漏斗碰到的、拆掉的战利品箱：掷出来，装进去或者撒在地上。

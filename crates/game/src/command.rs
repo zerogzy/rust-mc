@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled, Turn};
+use sim::commands::{ARMOR_SLOT, Commands, EntityId, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled, Turn};
 use sim::commands::share::SharedTree;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -153,6 +153,12 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     }
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
         f(&mut self.g.mobs, &self.w)
+    }
+    fn each_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs)) {
+        self.g.all_mobs().for_each(f);
+    }
+    fn elsewhere(&self, id: EntityId) -> bool {
+        self.g.is_elsewhere(id)
     }
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
         crate::access::edit(self.w.0, &mut self.g.lv, |e| f(e));
@@ -370,6 +376,11 @@ impl Game {
         }
     }
 
+    /// 主世界以外的世界每刻一次，正轮到它的时候调（[`Commands::level_tick`]）。
+    pub(crate) fn level_commands(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.level_tick(host));
+    }
+
     /// 几个人在场时，一个人做完一段：引起的击杀、进度算他的。
     pub(crate) fn settle_own(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.settle_own(host));
@@ -402,6 +413,11 @@ impl Game {
     /// 大家都走完了：骑着东西的摆到坐骑上。
     pub(crate) fn ride_tick(&mut self, w: &mut impl EditWorld) {
         self.with_engine(w, |engine, host| engine.ride_tick(host));
+    }
+
+    /// 主世界以外的世界里骑着东西的摆到坐骑上；谁不在了由主世界的 [`Self::ride_tick`] 去掉。
+    pub(crate) fn place_riders(&mut self, w: &mut impl EditWorld) {
+        self.with_engine(w, |engine, host| engine.place(host));
     }
 
     /// 规则 `limited_crafting`：把学会的配方告诉合成格。

@@ -5,6 +5,7 @@
 
 use crate::access::EditWorld;
 use crate::{Drops, Game, Someone};
+use sim::commands::EntityId;
 use sim::level::Level;
 use sim::mob::Mobs;
 use std::mem::swap;
@@ -20,9 +21,18 @@ pub struct Parked {
     past: crate::past::Past,
     absent_mobs: std::collections::BTreeMap<String, u32>,
     empty: u32,
-    /// 在这个世界里的玩家。
-    present: bool,
+    /// 坐在 [`Game::player`] 那个位子上的人，和在这个世界里的别人。没有人时位子上是个替身（[`stand_in`]）：
+    /// 这个世界里要交给"正在处理的玩家"的东西落在它身上，碰不到别的世界的人。
+    seat: Someone,
     others: Vec<Someone>,
+}
+
+/// 替身的编号：留给玩家的倒数第二个，从 0 往上发的发不到它。空位子平常用的 [`sim::mob::PLAYER`] 是房主的，
+/// 最后一个是存档里「牵绳的人不在」用的。
+const STAND_IN: u32 = sim::mob::player_id(u16::MAX - 1);
+
+fn stand_in() -> Someone {
+    Someone { id: STAND_IN, ..Someone::nobody() }
 }
 
 /// 换回去的那一下放在析构里：中途恐慌也换得回来。
@@ -63,7 +73,7 @@ impl Game {
             past: Default::default(),
             absent_mobs: Default::default(),
             empty: 0,
-            present: false,
+            seat: stand_in(),
             others: Vec::new(),
         });
     }
@@ -71,6 +81,10 @@ impl Game {
     /// 没轮到的世界，按开的先后。
     pub fn other_levels(&self) -> Vec<Identifier> {
         self.elsewhere.iter().map(|p| p.lv.dimension).collect()
+    }
+
+    pub(crate) fn other_level(&self, k: usize) -> Identifier {
+        self.elsewhere[k].lv.dimension
     }
 
     /// 把 `dimension` 换上来跑 `f`，跑完换回去。没有这个世界是 None。可以嵌套，换回的是原来那个。
@@ -91,7 +105,14 @@ impl Game {
 
     /// 和 `elsewhere[k]` 对换每个世界一份的东西。`Parked` 在这里穷举拆开：加了字段不换就编译不过。
     fn turn(&mut self, k: usize) {
-        let Parked { lv, mobs, drops, beds, past, absent_mobs, empty, present, others } = &mut self.elsewhere[k];
+        // 正在处理的那个人的事里交出的消息，换人之前写上是给他的；替身没有名字，谁也收不到
+        self.lv.hooks.address_replies(&self.cmd.me.name);
+        self.show_me();
+        let mut seat = std::mem::replace(&mut self.elsewhere[k].seat, Someone::nobody());
+        // 在换世界之前：`Level::ender` 里是正坐着的人的，得先还给他
+        self.trade(&mut seat);
+        let Parked { lv, mobs, drops, beds, past, absent_mobs, empty, seat: place, others } = &mut self.elsewhere[k];
+        *place = seat;
         self.lv.pass_shared(lv);
         swap(&mut self.lv, lv);
         swap(&mut self.mobs, mobs);
@@ -101,17 +122,32 @@ impl Game {
         swap(&mut self.absent_mobs, absent_mobs);
         swap(&mut self.empty, empty);
         // 人留在自己的世界里，不然这个世界的生物看得见别处的人
-        swap(&mut self.present, present);
         swap(&mut self.others, others);
+        if self.present {
+            self.turned();
+        }
     }
 
-    /// 别的世界里有没有编号是 `id` 的生物。
-    pub(crate) fn mob_elsewhere(&self, id: u32) -> bool {
-        self.elsewhere.iter().any(|p| p.mobs.get(id).is_some())
+    /// 走完一刻：替身换个新的，它收到的那些不攒着。
+    pub(crate) fn renew_stand_in(&mut self) {
+        if self.id == STAND_IN && !self.present {
+            self.trade(&mut stand_in());
+        }
     }
 
-    /// 别的世界里有没有编号是 `id` 的掉落物。
-    pub(crate) fn item_elsewhere(&self, id: u32) -> bool {
-        self.elsewhere.iter().any(|p| p.drops.list.iter().any(|i| i.picked.is_none() && i.id == id))
+    /// 实体在没轮到的世界里。
+    pub(crate) fn is_elsewhere(&self, id: EntityId) -> bool {
+        self.elsewhere.iter().any(|p| match id {
+            EntityId::Mob(n) => p.mobs.get(n).is_some(),
+            EntityId::Item(n) => p.drops.list.iter().any(|i| i.picked.is_none() && i.id == n),
+            // 命令实体由命令引擎拿着，不分世界
+            EntityId::Thing(_) => false,
+            EntityId::Player(n) => (p.seat.present && p.seat.id == n) || p.others.iter().any(|o| o.present && o.id == n),
+        })
+    }
+
+    /// 每个世界的生物，正轮到的在前。
+    pub(crate) fn all_mobs(&mut self) -> impl Iterator<Item = &mut Mobs> {
+        std::iter::once(&mut self.mobs).chain(self.elsewhere.iter_mut().map(|p| &mut p.mobs))
     }
 }
