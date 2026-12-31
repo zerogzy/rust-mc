@@ -57,5 +57,5 @@ fn natural_blocks_page() {
     // 自然方块是第 2 页
     let page: Vec<&str> = reg().tabs[2].iter().map(|&k| reg().items[k as usize].name).collect();
     let sand = page.iter().position(|&n| n == "soul_sand").expect("前提：自然方块页有灵魂沙");
-    assert_eq!(page.get(sand + 1), Some(&"soul_soil"), "灵魂沙后面紧接着灵魂土");
+    assert_eq!(page.get(sand + 1..sand + 3), Some(&["soul_soil", "bone_block"][..]), "灵魂沙、灵魂土、骨块依次紧挨着");
 }

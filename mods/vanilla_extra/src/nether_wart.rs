@@ -56,13 +56,13 @@ pub fn register(r: &mut Registrar) -> ItemKey {
     let sand = BlockProps::of().map_color(BROWN).instrument("cow_bell").strength(0.5, 0.5).speed_factor(0.4).sound(SoundType::SOUL_SAND).full_support();
     let sand = r.block("soul_sand", sand, SoulSand);
     let sand = r.block_item(sand, ItemProps::of());
-    r.vanilla_tab_accept("natural_blocks", sand);
+    r.vanilla_tab_insert_before("natural_blocks", "minecraft:bone_block", sand);
     let soil = r.block("soul_soil", BlockProps::of().map_color(BROWN).strength(0.5, 0.5).sound(SoundType::SOUL_SOIL).full_support(), SoulSoil);
     let soil = r.block_item(soil, ItemProps::of());
-    r.vanilla_tab_accept("natural_blocks", soil);
+    r.vanilla_tab_insert_before("natural_blocks", "minecraft:bone_block", soil);
     let props = BlockProps::of().map_color(RED).no_collision().random_ticks().sound(SoundType::NETHER_WART).push_reaction(Push::Pop);
     let block = r.block("nether_wart", props.prop(Property::of("age", &["0", "1", "2", "3"])), NetherWart);
     let item = r.block_item(block, ItemProps::of().compostable(0.65));
-    r.vanilla_tab_accept("natural_blocks", item);
+    r.vanilla_tab_insert_before("natural_blocks", "minecraft:lily_pad", item);
     item
 }

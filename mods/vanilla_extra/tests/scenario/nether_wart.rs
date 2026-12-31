@@ -280,5 +280,8 @@ fn natural_blocks_page() {
     // 自然方块是第 2 页，原材料是第 8 页
     let page = |n: usize| -> Vec<&str> { reg().tabs[n].iter().map(|&k| reg().items[k as usize].name).filter(|n| ["soul_sand", "nether_wart"].contains(n)).collect() };
     assert_eq!(page(2), ["soul_sand", "nether_wart"]);
+    let all: Vec<&str> = reg().tabs[2].iter().map(|&k| reg().items[k as usize].name).collect();
+    let wart = all.iter().position(|&n| n == "nether_wart").unwrap();
+    assert_eq!(all.get(wart + 1), Some(&"lily_pad"), "地狱疣紧接着睡莲");
     assert_eq!(page(8), ["nether_wart"]);
 }
