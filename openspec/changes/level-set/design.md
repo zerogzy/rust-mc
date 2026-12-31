@@ -51,6 +51,7 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 - `begin_tick` 拆开：游戏刻加 1 只在主世界做，边界和天气每个世界做。
 - 天气照 `advanceWeatherCycle`：`Level::can_have_weather`（`has_skylight`、没有 `has_ceiling`、不是 `minecraft:the_end`）为假时什么都不动，雨和雷的强度一直是 0，`is_raining`、`is_thundering` 自然是 false。
 - 没人的世界停下（`emptyTime`）：每个世界数 `empty`，有玩家、`forced`、`forceloads` 就清零；满 300 以后跳过生物、掉落物和 `tick_world` 里实体和方块实体那几段。主世界也数。专用服务器原有的 `pause-when-empty-seconds` 照旧先起作用。
+- 没有玩家、有 `/forceload` 的区块的世界，那些区块里的生物和蜂巢照走（原版强制加载的区块里实体照走）。`Mobs::tick_all` 没有玩家时什么都不走，不改它；另加 `Mobs::tick_forced`，生物的 AI 要有一个理着的人，给一个离哪都远、谁也看不见的。这样的世界里不生成、不放动物，怪物也不因为离玩家远而消失（`Mob.checkDespawn` 找不到最近的玩家就不管）。主世界一个人都没有时一样。
 - 别的世界那一段产生的声音、粒子没有人看，丢掉。交给玩家的命令（`asks`、`open`）没有对象，也丢掉。
 - `StoreEdit` 每刻对每个世界收生成好的列、换强制加载的名单、放结构带的生物。
 
