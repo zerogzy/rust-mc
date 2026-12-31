@@ -31,8 +31,7 @@ pub struct FireworkData {
     pub bursts: Vec<(u8, Vec<u32>, Vec<u32>, bool, bool)>,
 }
 
-/// 物品的 `tag` 指着哪张表。那些表的编号每次开游戏都重排，两个进程的也不一样，
-/// 所以存档和网络都写内容；以后多一种，两边都照这里加（openspec 变更 net-id-tables，design.md D1）。
+/// 除了名字和组件，这种物品还能带什么。网络上不是这种的带了就是坏包（openspec 变更 net-id-tables，design.md D1）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TagKind {
     /// 烟花、火药星的配方（`Stack::firework`）。

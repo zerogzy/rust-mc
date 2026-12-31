@@ -619,7 +619,7 @@ impl Gui {
         let r = held_by(own_using(&s), || if s.broken() {
             self.icons.item_as(s.id, 1 + world::visual::BROKEN_ELYTRA as u32, self.scale, &mut self.atlas)
         } else if s.name() == "coresample" {
-            self.icons.tagged(s.id, s.tag, self.scale, &mut self.atlas)
+            self.icons.by_data(&s, self.scale, &mut self.atlas)
         } else if let Some(a) = oily(s.clone()) {
             self.icons.item_as(s.id, 1 + a as u32, self.scale, &mut self.atlas)
         } else if let Some(m) = crate::blockitem::special_of(&s) {
@@ -843,11 +843,11 @@ fn own_using(s: &Stack) -> Option<u32> {
 /// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥用。
 pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
 
-/// 看 tag 换模型的物品。
+/// 看带的数据换模型的物品。
 pub fn oily(s: Stack) -> Option<usize> {
     match s.name() {
         // 通用机械：编过的合成公式
-        "crafting_formula" if s.tag != 0 => world::tech::model_alt("mek/item/crafting_formula_encoded"),
+        "crafting_formula" if !s.no_content() => world::tech::model_alt("mek/item/crafting_formula_encoded"),
         _ => None,
     }
 }

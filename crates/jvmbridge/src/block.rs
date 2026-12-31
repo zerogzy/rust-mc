@@ -110,7 +110,7 @@ const SIGS: [(&str, &str); CALLS] = [
     ("analog", "(IIIII)I"),
     ("closed", "(III)V"),
     ("stillValid", "(DDD)I"),
-    ("menuAccepts", "(IIIIIII)I"),
+    ("menuAccepts", "(IIIIII)I"),
     ("screenPaint", "(IIIIF)V"),
     ("entitiesTick", "(IZFF)I"),
     ("canSurvive", "(IIII)I"),

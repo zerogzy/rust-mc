@@ -200,7 +200,7 @@ public class Block extends BlockBehaviour implements ItemLike, IBlockExtension {
 
     public static void popResource(Level level, BlockPos pos, ItemStack itemStack) {
         if (!itemStack.isEmpty()) {
-            Native.popResource(pos.getX(), pos.getY(), pos.getZ(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.rmcComps());
+            Native.popResource(pos.getX(), pos.getY(), pos.getZ(), Ids.id(itemStack.getItem()), itemStack.getCount(), itemStack.rmcData());
         }
     }
 

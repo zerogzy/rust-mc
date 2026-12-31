@@ -328,7 +328,7 @@ mod with_mods_tests {
         in_child(concat!(module_path!(), "::item_visuals_in_child"), || {
             install_item_visuals();
             let id = sim::item::Stack::named("furnace", 1).unwrap().id;
-            let look = crate::blockitem::paint_at(id, 0, false, crate::blockitem::At::Hand).unwrap();
+            let look = crate::blockitem::paint_stack(&sim::item::Stack::new(id, 1), false, crate::blockitem::At::Hand).unwrap();
             let mut v = crate::blockitem::Verts::default();
             crate::blockitem::emit_paint(&mut v, &look, &glam::Mat4::IDENTITY, &glam::Mat4::IDENTITY, [1.0, 0.0], false);
             assert_eq!(v.solid.len() + v.glass.len(), 36);

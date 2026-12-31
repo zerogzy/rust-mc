@@ -2,16 +2,15 @@
 
 use crate::block::{FROM_JAVA, code};
 use crate::context::{self, World};
-use crate::{people, register};
+use crate::{handle, people, register};
 use crate::vm::{method, strings};
 use glam::{DVec3, IVec3};
 use jni::objects::{JClass, JFloatArray, JIntArray, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::{JNIEnv, NativeMethod};
 use sim::alchemy::{Potion, PotionContents};
-use sim::components::Comps;
 use sim::hooks::Cmd;
-use sim::item::{Slot, Stack};
+use sim::item::{Data, Slot, Stack};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -267,9 +266,9 @@ extern "system" fn item_by_name<'a>(mut env: Env<'a>, _: Class<'a>, id: JString<
 }
 
 /// 这样东西装着什么药水：装不了药水的是 null，没有指名药水的是空串。
-extern "system" fn potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, comps: jint) -> JString<'a> {
+extern "system" fn potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, data: jint) -> JString<'a> {
     guard_obj(&mut env, |env| {
-        let s = Stack::new(item(id)?.id, 1).with_comps(Comps::of_number(comps as u32));
+        let s = Stack { data: handle::data(data)?, ..Stack::new(item(id)?.id, 1) };
         match PotionContents::of(&s) {
             Some(c) => env.new_string(c.potion.map_or("", |p| p.get().id.as_str())).map_err(err),
             None => Ok(JObject::null().into()),
@@ -277,13 +276,13 @@ extern "system" fn potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, comps: j
     })
 }
 
-/// 把这样东西的药水换成 `name`，返回新的组件编号；没有这种药水是 -1。
-extern "system" fn with_potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, comps: jint, name: JString<'a>) -> jint {
+/// 把这样东西的药水换成 `name`，返回新的句柄；没有这种药水是 -1。
+extern "system" fn with_potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, data: jint, name: JString<'a>) -> jint {
     guard_or(&mut env, -1, |env| {
         let Some(p) = Potion::parse(&text(env, &name)?) else { return Ok(-1) };
-        let mut s = Stack::new(item(id)?.id, 1).with_comps(Comps::of_number(comps as u32));
+        let mut s = Stack { data: handle::data(data)?, ..Stack::new(item(id)?.id, 1) };
         PotionContents { potion: Some(p), ..Default::default() }.put(&mut s);
-        Ok(s.comps().number() as jint)
+        Ok(handle::of(&s.data))
     })
 }
 
@@ -568,25 +567,26 @@ extern "system" fn play_sound<'a>(mut env: Env<'a>, _: Class<'a>, x: jdouble, y:
     })
 }
 
-extern "system" fn pop_resource<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, count: jint, comps: jint) {
+extern "system" fn pop_resource<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, id: jint, count: jint, data: jint) {
     guard(&mut env, |_| {
         item(id)?;
+        let data = handle::data(data)?;
         let p = IVec3::new(x, y, z);
         edit_or(
             "popResource",
             |c| {
-                for n in piles(id, count, comps) {
+                for n in piles(id, count, &data) {
                     c.drop(p, n);
                 }
             },
-            || piles(id, count, comps).into_iter().map(|s| Cmd::Drop(p, s)).collect(),
+            || piles(id, count, &data).into_iter().map(|s| Cmd::Drop(p, s)).collect(),
         )
     })
 }
 
-/// `count` 个带着组件 `comps` 的物品按最多叠多少拆成几叠；数量离谱时最多 64 叠。
-pub(crate) fn piles(id: jint, count: jint, comps: jint) -> Vec<Stack> {
-    let one = Stack::new(id as BlockId, 1).with_comps(Comps::of_number(comps as u32));
+/// `count` 个带着 `data` 的物品按最多叠多少拆成几叠；数量离谱时最多 64 叠。
+pub(crate) fn piles(id: jint, count: jint, data: &Data) -> Vec<Stack> {
+    let one = Stack { data: data.clone(), ..Stack::new(id as BlockId, 1) };
     let max = (one.max() as i32).max(1);
     let mut left = count.clamp(0, max * 64);
     let mut out = Vec::new();
@@ -658,7 +658,7 @@ extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jin
         if hand == 0 && !context::active() && who as u32 == people::who() {
             s = crate::mob::held(s);
         }
-        int_array(env, &s.map_or([-1, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.comps().number() as i32]))
+        int_array(env, &handle::held(&s))
     })
 }
 
@@ -687,17 +687,17 @@ fn change_held(hand: jint, what: &str, f: impl FnOnce(Slot) -> Slot) -> Result<(
 }
 
 /// Java 那边给的一叠；空的是 None。
-pub(crate) fn whole(id: jint, count: jint, damage: jint, comps: jint) -> Result<Slot, String> {
+pub(crate) fn whole(id: jint, count: jint, damage: jint, data: jint) -> Result<Slot, String> {
     if id < 0 || count <= 0 {
         return Ok(None);
     }
     item(id)?;
-    Ok(Some(Stack { damage: damage.clamp(0, u16::MAX as i32) as u16, ..Stack::new(id as BlockId, count.min(255) as u8) }.with_comps(Comps::of_number(comps as u32))))
+    Ok(Some(Stack { damage: damage.clamp(0, u16::MAX as i32) as u16, data: handle::data(data)?, ..Stack::new(id as BlockId, count.min(255) as u8) }))
 }
 
-extern "system" fn set_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, id: jint, count: jint, damage: jint, comps: jint) {
+extern "system" fn set_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, id: jint, count: jint, damage: jint, data: jint) {
     guard(&mut env, |_| {
-        let s = whole(id, count, damage, comps)?;
+        let s = whole(id, count, damage, data)?;
         change_held(hand, "setItemInHand", |_| s)
     })
 }
@@ -727,12 +727,13 @@ extern "system" fn hurt_held<'a>(mut env: Env<'a>, _: Class<'a>, hand: jint, amo
     })
 }
 
-extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, id: jint, count: jint, comps: jint) {
+extern "system" fn give<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, id: jint, count: jint, data: jint) {
     guard(&mut env, |_| {
         item(id)?;
+        let data = handle::data(data)?;
         let who = who as u32;
         context::with(|mut w| {
-            for s in piles(id, count, comps) {
+            for s in piles(id, count, &data) {
                 match &mut w {
                     // 方块的右键走引擎原来的那条路
                     World::Edit(c) if who == people::who() => c.give(s),

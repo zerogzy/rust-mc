@@ -3,6 +3,7 @@
 
 use crate::block::{self, Call};
 use crate::context::{self, Frame, World};
+use crate::handle;
 use crate::native::{Class, Env, err, guard, guard_obj, int_array, item, read_only, text};
 use crate::vm::method;
 use glam::IVec3;
@@ -11,8 +12,7 @@ use jni::objects::{JIntArray, JObject, JString, JValue};
 use jni::sys::jint;
 use sim::behavior::BlockCtx;
 use sim::block_entity::{BlockEntityData, Tag};
-use sim::components::Comps;
-use sim::item::{Name, Slot, Stack};
+use sim::item::{Slot, Stack};
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use world::BlockId;
 use world::blocks::reg;
 
-/// 一格东西是几个数：物品编号或 -1、数量、磨损、`tag`、`title`、`comps`。
-pub const PER_SLOT: usize = 6;
+/// 一格东西是几个数：物品编号或 -1、数量、磨损、`tag`、数据的句柄（[`handle`]）。
+pub const PER_SLOT: usize = 5;
 
 /// 方块实体上模组自己的数据：Java 的 `saveAdditional` 写出来的，引擎只存不看。
 #[derive(Clone, Debug)]
@@ -54,19 +54,18 @@ impl BlockEntityData for JavaData {
 }
 
 pub fn numbers(s: &Slot) -> [i32; PER_SLOT] {
-    s.clone().map_or([-1, 0, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, s.title().number() as i32, s.comps().number() as i32])
+    s.as_ref().map_or([-1, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, handle::of(&s.data)])
 }
 
-/// 反过来；物品编号不存在时报错，数量夹在 1..=255。
+/// 反过来；物品编号、句柄不存在时报错，数量夹在 1..=255。
 pub fn stack(n: &[i32]) -> Result<Slot, String> {
-    let &[id, count, damage, tag, title, comps] = n else { return Err(format!("一格东西要 {PER_SLOT} 个数，给了 {} 个", n.len())) };
+    let &[id, count, damage, tag, data] = n else { return Err(format!("一格东西要 {PER_SLOT} 个数，给了 {} 个", n.len())) };
     if id < 0 || count <= 0 {
         return Ok(None);
     }
     item(id)?;
     let damage = damage.clamp(0, u16::MAX as i32) as u16;
-    let s = Stack { damage, tag: tag as u32, ..Stack::new(id as BlockId, count.min(255) as u8) };
-    Ok(Some(s.with_title(Name::of_number(title as u32)).with_comps(Comps::of_number(comps as u32))))
+    Ok(Some(Stack { damage, tag: tag as u32, data: handle::data(data)?, ..Stack::new(id as BlockId, count.min(255) as u8) }))
 }
 
 // ---------------- 引擎 → Java ----------------
@@ -107,7 +106,7 @@ pub fn methods() -> Vec<NativeMethod> {
     vec![
         method("beRead", "(III)[I", be_read as *mut c_void),
         method("beData", "(III)Ljava/lang/String;", be_data as *mut c_void),
-        method("beSlot", "(IIIIIIIIII)V", be_slot as *mut c_void),
+        method("beSlot", "(IIIIIIIII)V", be_slot as *mut c_void),
         method("beSave", "(IIILjava/lang/String;)V", be_save as *mut c_void),
         method("beChanged", "(III)V", be_changed as *mut c_void),
         method("blockEntityName", "(III)Ljava/lang/String;", block_entity_name as *mut c_void),
@@ -182,9 +181,9 @@ extern "system" fn be_data<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint,
 }
 
 #[allow(clippy::too_many_arguments)]
-extern "system" fn be_slot<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, slot: jint, id: jint, count: jint, damage: jint, tag: jint, title: jint, comps: jint) {
+extern "system" fn be_slot<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint, slot: jint, id: jint, count: jint, damage: jint, tag: jint, data: jint) {
     guard(&mut env, |_| {
-        let s = stack(&[id, count, damage, tag, title, comps])?;
+        let s = stack(&[id, count, damage, tag, data])?;
         write("Container.setItem", |c| {
             c.set_item(IVec3::new(x, y, z), slot as usize, s);
         })
@@ -219,8 +218,11 @@ extern "system" fn block_entity_name<'a>(mut env: Env<'a>, _: Class<'a>, x: jint
     })
 }
 
-extern "system" fn title_text<'a>(mut env: Env<'a>, _: Class<'a>, title: jint) -> JString<'a> {
-    guard_obj(&mut env, |env| env.new_string(Name::of_number(title as u32).as_str()).map_err(err))
+extern "system" fn title_text<'a>(mut env: Env<'a>, _: Class<'a>, data: jint) -> JString<'a> {
+    guard_obj(&mut env, |env| {
+        let s = Stack { data: handle::data(data)?, ..Stack::new(0, 1) };
+        if s.title().is_empty() { Ok(JObject::null().into()) } else { env.new_string(s.title().as_str()).map_err(err) }
+    })
 }
 
 #[cfg(test)]
@@ -243,10 +245,11 @@ mod tests {
 
     #[test]
     fn empty_and_bad_stacks() {
-        assert_eq!(numbers(&None), [-1, 0, 0, 0, 0, 0]);
-        assert_eq!(stack(&[-1, 5, 0, 0, 0, 0]), Ok(None));
-        assert_eq!(stack(&[3, 0, 0, 0, 0, 0]), Ok(None));
+        assert_eq!(numbers(&None), [-1, 0, 0, 0, 0]);
+        assert_eq!(stack(&[-1, 5, 0, 0, 0]), Ok(None));
+        assert_eq!(stack(&[3, 0, 0, 0, 0]), Ok(None));
         assert!(stack(&[1, 1]).is_err());
-        assert!(stack(&[3, 1, 0, 0, 0]).is_err(), "加组件编号以前的五个数");
+        assert!(stack(&[3, 1, 0, 0, 0, 0]).is_err(), "换成句柄以前的六个数");
+        assert!(stack(&[3, 1, 0, 0, i32::MAX]).is_err(), "没有的句柄");
     }
 }

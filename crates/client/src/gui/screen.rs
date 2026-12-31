@@ -1924,7 +1924,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             lines.push((format!("{} {}", gui.tr("item.minecraft.firework_rocket.flight"), f.flight), 0xFFAA_AAAA));
             f.bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines));
         }
-        "firework_star" if s.tag != 0 => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
+        "firework_star" => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         // MapId.addToTooltip：结果格里还没建新图的不写编号
         "filled_map" if s.tag != 0 => {
             let id = sim::rules::map_id(s.tag);

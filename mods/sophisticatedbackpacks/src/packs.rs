@@ -257,7 +257,7 @@ impl Filter<Stack> {
             1 => origin(s.id) == origin(f.id),
             _ => s.id == f.id,
         };
-        same && (!self.durability || s.damage == f.damage) && (!self.components || (s.tag == f.tag && s.title() == f.title()))
+        same && (!self.durability || s.damage == f.damage) && (!self.components || (s.same_content(f) && s.title() == f.title()))
     }
 
     fn tag_match(&self, s: &Stack) -> bool {
@@ -600,7 +600,7 @@ impl Pack<Stack> {
 
     /// 记住的格子只放记住的那种（MemorySettingsCategory.matchesFilter）。
     pub fn slot_accepts(&self, slot: usize, s: &Stack) -> bool {
-        self.memorized(slot).is_none_or(|m| m.id == s.id && (!self.memory_nbt || m.tag == s.tag && m.title() == s.title() && m.damage == s.damage))
+        self.memorized(slot).is_none_or(|m| m.id == s.id && (!self.memory_nbt || m.same_content(s) && m.title() == s.title() && m.damage == s.damage))
     }
 
     /// BackpackInventoryHandler.isAllowed：背包里放背包要有递归升级，而且放进去的那个自己不能有递归升级。

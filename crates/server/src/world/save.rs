@@ -16,7 +16,7 @@
 pub mod players;
 
 pub use ::game::stored::{FireworkData, Item};
-use ::game::stored::{TagKind, kind};
+
 pub use players::{PlayerFile, UuidText};
 use ::game::Drops;
 use ::game::inventory::{Inventory, Slot, Stack};
@@ -154,17 +154,9 @@ fn region_of(c: Col) -> Region {
 
 pub fn pack(s: Slot) -> Option<Item> {
     s.map(|s| {
-        // 哪种物品的 tag 指着哪张表：和网络上的写法共用一个判断
-        let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
-        let f = is(TagKind::Firework).then(|| s.firework());
+        let f = (!s.firework_ref().is_plain()).then(|| s.firework());
         let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let tech = if is(TagKind::Tech) { sim::tech::data_text(&s) } else { String::new() };
-        let tag = if f.is_some() || !tech.is_empty() {
-            0
-        } else {
-            s.tag
-        };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: s.title().as_str().into(), firework, tech, components: sim::components::save(s.comps()) }
+        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag: s.tag, title: s.title().as_str().into(), firework, tech: sim::tech::data_text(&s), components: sim::components::save(s.comps()) }
     })
 }
 
@@ -204,14 +196,15 @@ pub fn unpack(i: &Option<Item>) -> Slot {
         return None;
     }
     let id = item_named(&i.id)?;
-    let s = Stack { damage: i.damage as u16, ..Stack::new(id, i.count) }.with_title(sim::item::Name::new(&i.title)).with_comps(sim::components::load(&i.components));
-    Some(match (sim::tech::data_from_text(&i.tech), &i.firework) {
-        (Some(d), _) => s.with_tech(d),
-        // 写了科技数据但读不懂
-        _ if !i.tech.is_empty() => s,
-        (_, Some(f)) => s.with_firework(&firework_of(f)),
-        _ => Stack { tag: i.tag, ..s },
-    })
+    let mut s = Stack { damage: i.damage as u16, tag: i.tag, ..Stack::new(id, i.count) }.with_title(sim::item::Name::new(&i.title)).with_comps(sim::components::load(&i.components));
+    // 读不懂的科技数据丢掉
+    if let Some(d) = sim::tech::data_from_text(&i.tech) {
+        s = s.with_tech(d);
+    }
+    if let Some(f) = &i.firework {
+        s = s.with_firework(&firework_of(f));
+    }
+    Some(s)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -1,8 +1,9 @@
 //! 一叠物品，以及往一排格子里放 / 取的通用规则（箱子、漏斗、物品栏共用）。
 
 use crate::components::Comps;
-use crate::tech::ItemData;
-use std::sync::RwLock;
+use crate::shared::{Kind, Shared, Table};
+use crate::tech::{ItemData, TechRef};
+use std::hash::{Hash, Hasher};
 use world::BlockId;
 use world::blocks::reg;
 
@@ -14,48 +15,113 @@ pub struct Stack {
     /// 已经用掉的耐久。
     pub damage: u16,
     /// 看是什么东西：潜影盒 = 里面装的（Level::packs 的编号），已填地图 = 哪张地图（Level::maps 的编号），
-    /// 烟花 = 配方（用 [`Stack::firework`]），科技物品 = 带的数据（用 [`Stack::tech`]）。0 = 没有。
+    /// 背包 = 哪个背包，也有拿它当开关的。0 = 没有。
     pub tag: u32,
-    /// 名字、组件。用方法读写（[`Stack::title`]、[`Stack::comps`]），要整份搬时才直接用它。
+    /// 名字、组件这些，没有的不占内存。
     pub data: Data,
 }
 
-/// 物品带的数据（openspec 变更 item-data-ownership，design.md D1）：默认是没有。
+/// 物品带的数据（openspec 变更 item-data-ownership，design.md D1）：默认是没有。内容相同的只存一份，最后一个不用了就释放。
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub struct Data(Option<Shared<Parts>>);
+
+/// 每样各自共享，所以比指针就是比内容，改一样不抄别的。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Data {
+struct Parts {
     title: Name,
     /// 和默认不一样的组件（openspec 变更 commands-items design.md D1）。
     comps: Comps,
+    firework: FireworkRef,
+    tech: TechRef,
+}
+
+impl Kind for Parts {
+    fn table() -> &'static Table<Self> {
+        static T: Table<Parts> = Table::new();
+        &T
+    }
+
+    fn same(&self, o: &Self) -> bool {
+        self == o
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        self.hash(h);
+    }
+}
+
+impl Data {
+    pub fn is_none(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn of(p: Parts) -> Self {
+        Self((p != Parts::default()).then(|| Shared::new(p)))
+    }
+
+    fn parts(&self) -> &Parts {
+        static NONE: Parts = Parts { title: Name(None), comps: Comps::NONE, firework: FireworkRef(None), tech: TechRef::NONE };
+        self.0.as_deref().unwrap_or(&NONE)
+    }
+}
+
+impl std::fmt::Debug for Data {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(p) => (**p).fmt(f),
+            None => f.write_str("-"),
+        }
+    }
+}
+
+/// 活着的数据各有几条。测试查有没有漏掉没释放的用；别的线程也在造的时候数不准。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Live {
+    /// 物品带的，几样合起来算一条。
+    pub data: usize,
+    pub names: usize,
+    pub patches: usize,
+    pub fireworks: usize,
+    pub tech: usize,
+}
+
+pub fn live_data() -> Live {
+    Live { data: Parts::table().live(), names: Text::table().live(), patches: crate::components::live(), fireworks: Firework::table().live(), tech: ItemData::table().live() }
 }
 
 /// 铁砧起的名字；默认是没起名。
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
-pub struct Name(u32);
+pub struct Name(Option<Shared<Text>>);
+
+struct Text(Box<str>);
+
+impl Kind for Text {
+    fn table() -> &'static Table<Self> {
+        static T: Table<Text> = Table::new();
+        &T
+    }
+
+    fn same(&self, o: &Self) -> bool {
+        self.0 == o.0
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        self.0.hash(h);
+    }
+}
 
 impl Name {
     /// 空的就是没起名。
     pub fn new(s: &str) -> Self {
-        Self(title_id(s))
+        Self((!s.is_empty()).then(|| Shared::new(Text(s.into()))))
     }
 
     pub fn as_str(&self) -> &str {
-        title_text(self.0)
+        self.0.as_ref().map_or("", |t| &t.0)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0 == 0
-    }
-
-    /// 兼容桥把名字当一个数交给 Java 用，别处不用。
-    #[doc(hidden)]
-    pub fn number(&self) -> u32 {
-        self.0
-    }
-
-    /// [`Self::number`] 反过来。
-    #[doc(hidden)]
-    pub fn of_number(n: u32) -> Self {
-        Self(n)
+        self.0.is_none()
     }
 }
 
@@ -65,32 +131,13 @@ impl std::fmt::Debug for Name {
     }
 }
 
-static TITLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
-
-/// 名字 → 编号；空的是 0。同一个名字只存一份。
-fn title_id(s: &str) -> u32 {
-    if s.is_empty() {
-        return 0;
-    }
-    let mut t = TITLES.write().unwrap();
-    let i = t.iter().position(|x| *x == s).unwrap_or_else(|| {
-        t.push(Box::leak(s.to_string().into_boxed_str()));
-        t.len() - 1
-    });
-    i as u32 + 1
-}
-
-/// 这个名字登记过没有，不登记它。测试查有没有白登记用。
+/// 有没有物品（或者别的什么）正拿着这个名字。测试用。
 pub fn is_title_registered(s: &str) -> bool {
-    TITLES.read().unwrap().iter().any(|x| *x == s)
-}
-
-fn title_text(id: u32) -> &'static str {
-    (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
+    Text::table().any(|t| *t.0 == *s)
 }
 
 /// 烟花的一次爆炸（FireworkExplosion）。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Burst {
     /// 0 小球 1 大球 2 星形 3 苦力怕脸 4 喷发。
     pub shape: u8,
@@ -102,23 +149,45 @@ pub struct Burst {
 }
 
 /// 烟花火箭（火药几份、装了几颗星）；烟火之星用第一颗。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Firework {
     pub flight: u8,
     pub bursts: Vec<Burst>,
 }
 
+static PLAIN_ROCKET: Firework = Firework { flight: 1, bursts: Vec::new() };
+
+impl Kind for Firework {
+    fn table() -> &'static Table<Self> {
+        static T: Table<Firework> = Table::new();
+        &T
+    }
+
+    fn same(&self, o: &Self) -> bool {
+        self == o
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        self.hash(h);
+    }
+}
+
 /// 共用的一份烟花配方；默认是最普通的（一份火药、没有星）。
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct FireworkRef(u32);
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+pub struct FireworkRef(Option<Shared<Firework>>);
 
 impl FireworkRef {
     pub fn new(f: &Firework) -> Self {
-        Self(firework_id(f))
+        Self((*f != PLAIN_ROCKET).then(|| Shared::new(f.clone())))
     }
 
     pub fn get(&self) -> &Firework {
-        firework(self.0)
+        self.0.as_deref().unwrap_or(&PLAIN_ROCKET)
+    }
+
+    /// 最普通的。
+    pub fn is_plain(&self) -> bool {
+        self.0.is_none()
     }
 }
 
@@ -128,29 +197,9 @@ impl std::fmt::Debug for FireworkRef {
     }
 }
 
-static FIREWORKS: RwLock<Vec<&'static Firework>> = RwLock::new(Vec::new());
-static PLAIN_ROCKET: Firework = Firework { flight: 1, bursts: Vec::new() };
-
-/// 配方 → 编号；一样的只存一份，最普通的（一份火药、没有星）是 0。
-fn firework_id(f: &Firework) -> u32 {
-    if *f == PLAIN_ROCKET {
-        return 0;
-    }
-    let mut t = FIREWORKS.write().unwrap();
-    let i = t.iter().position(|x| *x == f).unwrap_or_else(|| {
-        t.push(Box::leak(Box::new(f.clone())));
-        t.len() - 1
-    });
-    i as u32 + 1
-}
-
 /// 同 [`is_title_registered`]，查烟花。
 pub fn is_firework_registered(f: &Firework) -> bool {
-    FIREWORKS.read().unwrap().iter().any(|x| *x == f)
-}
-
-fn firework(id: u32) -> &'static Firework {
-    (id as usize).checked_sub(1).and_then(|i| FIREWORKS.read().unwrap().get(i).copied()).unwrap_or(&PLAIN_ROCKET)
+    Firework::table().any(|x| x == f)
 }
 
 /// 染料在烟花里的颜色（DyeColor.getFireworkColor）。
@@ -209,13 +258,20 @@ impl Stack {
         Self { id, count, damage: 0, tag: 0, data: Data::default() }
     }
 
+    /// 改带的数据，几样一起改只去重一次。
+    fn edit(&mut self, f: impl FnOnce(&mut Parts)) {
+        let mut p = self.data.parts().clone();
+        f(&mut p);
+        self.data = Data::of(p);
+    }
+
     /// 铁砧起的名字。
     pub fn title(&self) -> &Name {
-        &self.data.title
+        &self.data.parts().title
     }
 
     pub fn set_title(&mut self, t: Name) {
-        self.data.title = t;
+        self.edit(|p| p.title = t);
     }
 
     pub fn with_title(mut self, t: Name) -> Self {
@@ -225,11 +281,11 @@ impl Stack {
 
     /// 和默认不一样的组件。
     pub fn comps(&self) -> &Comps {
-        &self.data.comps
+        &self.data.parts().comps
     }
 
     pub fn set_comps(&mut self, c: Comps) {
-        self.data.comps = c;
+        self.edit(|p| p.comps = c);
     }
 
     pub fn with_comps(mut self, c: Comps) -> Self {
@@ -237,34 +293,37 @@ impl Stack {
         self
     }
 
-    /// 烟花、烟火之星的配方；没写的是最普通的。别的物品不要问，它们的 `tag` 是别的意思。
+    /// 烟花、烟火之星的配方；没写的是最普通的。
     pub fn firework(&self) -> &Firework {
-        firework(self.tag)
+        self.data.parts().firework.get()
     }
 
     /// 同 [`Self::firework`]，要留着的（飞着的火箭、效果）用这个。
-    pub fn firework_ref(&self) -> FireworkRef {
-        FireworkRef(self.tag)
+    pub fn firework_ref(&self) -> &FireworkRef {
+        &self.data.parts().firework
     }
 
     /// 换一份配方，别的不变。
-    pub fn with_firework(self, f: &Firework) -> Self {
-        Self { tag: firework_id(f), ..self }
+    pub fn with_firework(mut self, f: &Firework) -> Self {
+        self.edit(|p| p.firework = FireworkRef::new(f));
+        self
     }
 
-    /// 科技物品带的数据。别的物品不要问，它们的 `tag` 是别的意思，问了会拿到不相干的数据。
+    /// 科技物品带的数据。
     pub fn tech(&self) -> Option<&ItemData> {
-        crate::tech::item_data(self.tag)
+        self.data.parts().tech.get()
     }
 
     /// 换一份科技数据，别的不变。
-    pub fn with_tech(self, d: ItemData) -> Self {
-        Self { tag: crate::tech::data_tag(&d), ..self }
+    pub fn with_tech(mut self, d: ItemData) -> Self {
+        self.edit(|p| p.tech = TechRef::new(d));
+        self
     }
 
     /// 去掉科技数据，别的不变。
-    pub fn without_tech(self) -> Self {
-        Self { tag: 0, ..self }
+    pub fn without_tech(mut self) -> Self {
+        self.edit(|p| p.tech = TechRef::default());
+        self
     }
 
     /// 按物品名字造一叠；没有这个物品返回 None。
@@ -280,6 +339,18 @@ impl Stack {
     /// 能不能叠在一起。
     pub fn same(&self, o: &Stack) -> bool {
         self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.data == o.data
+    }
+
+    /// 数值、烟花配方、科技数据都一样，不看名字和组件（有的过滤只比这几样）。
+    pub fn same_content(&self, o: &Stack) -> bool {
+        let (a, b) = (self.data.parts(), o.data.parts());
+        self.tag == o.tag && a.firework == b.firework && a.tech == b.tech
+    }
+
+    /// 没有数值、烟花配方、科技数据；名字和组件不看。
+    pub fn no_content(&self) -> bool {
+        let p = self.data.parts();
+        self.tag == 0 && p.firework.is_plain() && p.tech == TechRef::NONE
     }
 
     pub fn name(&self) -> &'static str {

@@ -83,7 +83,7 @@ struct JavaMenu {
 impl JavaMenu {
     fn accepts(&self, index: usize, s: &Stack) -> u8 {
         let n = be::numbers(&Some(s.clone())).map(JValue::Int);
-        let args = [JValue::Int(index as i32), n[0], n[1], n[2], n[3], n[4], n[5]];
+        let args = [JValue::Int(index as i32), n[0], n[1], n[2], n[3], n[4]];
         block::call(Call::Accepts, None, &args).unwrap_or_else(|e| {
             failed(&self.id, "mayPlace", &e);
             0

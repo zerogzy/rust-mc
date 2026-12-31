@@ -45,12 +45,12 @@ fn star() -> Firework {
     Firework { flight: 1, bursts: vec![Burst { shape: 4, colors: vec![0xABCDEF], fade: vec![0x010203, 0x040506], trail: false, twinkle: true }] }
 }
 
-/// 起过名字的烟火之星：编号有两个，都是运行时登记的。
+/// 起过名字的烟火之星：带着两样数据。
 fn token() -> Stack {
     named("firework_star").with_firework(&star()).with_title(Name::new("老伙计"))
 }
 
-/// 是 [`token`] 那颗，只看内容，不看编号。
+/// 是 [`token`] 那颗。
 fn check_token(s: &Stack) {
     assert_eq!((s.name(), s.count, s.title().as_str()), ("firework_star", 1, "老伙计"));
     assert_eq!(s.firework(), &star());
@@ -128,9 +128,7 @@ fn component_names(i: &ItemStack) -> Vec<&'static str> {
 
 /// 子进程从这个环境变量拿包的字节（十六进制）。有它就是在子进程里。
 const CHILD: &str = "RMC_TEST_NET_ID_TABLES";
-/// 父进程里星、名字、烟花的编号。
-const CHILD_IDS: &str = "RMC_TEST_NET_ID_TABLES_IDS";
-/// 子进程全部查完以后印出来，后面是三个编号。
+/// 子进程全部查完以后印出来。
 const DONE: &str = "RMC-CHILD-DONE:";
 
 // net-id-tables / 物品堆写内容不写编号 / 两个进程的表不一样
@@ -139,16 +137,13 @@ fn 两个进程的表不一样() {
     if let Ok(hex) = std::env::var(CHILD) {
         let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("十六进制")).collect();
         let r = &mut ByteReader::new(&data);
-        // 先登记别的，直到编号都超过父进程的那三个。只在父进程里错开不够：别的测试可能已经先登记了那颗星
-        let theirs: Vec<u32> = std::env::var(CHILD_IDS).expect("父进程的编号").split_whitespace().map(|n| n.parse().expect("编号")).collect();
-        let past = |want: u32, make: &dyn Fn(u32) -> u32| assert!((1..=want + 1).any(|n| make(n) > want), "编号错不开");
-        past(theirs[1], &|n| Name::new(&format!("别的名字 {n}")).number());
-        past(theirs[0].max(theirs[2]), &|n| named("firework_rocket").with_firework(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }).tag);
+        let known = [sim::item::is_title_registered("老伙计"), sim::item::is_firework_registered(&star()), sim::item::is_firework_registered(&rocket())];
+        assert_eq!(known, [false; 3], "前提：这个进程里还没有这几样，内容只能从包里来");
         let mut next = || read(&decode(r)).expect("子进程应读得出来").stack.expect("不是空的");
         let (token, fire) = (next(), next());
         check_token(&token);
         assert_eq!((fire.name(), fire.count, fire.firework()), ("firework_rocket", 5, &rocket()));
-        println!("{DONE} {} {} {}", token.tag, token.title().number(), fire.tag);
+        println!("{DONE}");
         return;
     }
 
@@ -163,18 +158,12 @@ fn 两个进程的表不一样() {
     let out = Command::new(std::env::current_exe().expect("找不到测试程序"))
         .args([format!("{module}::两个进程的表不一样").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, hex)
-        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title().number(), fire.tag))
+
         .output()
         .expect("起不了子进程");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "子进程失败了：\n{stdout}\n{stderr}");
-    let (_, rest) = stdout.split_once(DONE).unwrap_or_else(|| panic!("子进程没有真的跑：\n{stdout}\n{stderr}"));
-    let theirs: Vec<u32> = rest.lines().next().unwrap_or_default().split_whitespace().map(|n| n.parse().expect("编号")).collect();
-    let ours = [token.tag, token.title().number(), fire.tag];
-    assert_eq!(theirs.len(), 3, "{rest}");
-    for (what, (a, b)) in ["星", "名字", "烟花"].iter().zip(ours.iter().zip(&theirs)) {
-        assert_ne!(a, b, "前提：{what} 在两个进程里的编号不一样，否则这个测试什么也没测到");
-    }
+    assert!(stdout.contains(DONE), "子进程没有真的跑：\n{stdout}\n{stderr}");
 }
 
 // net-id-tables / 物品堆写内容不写编号 / 每一种内容都到

@@ -31,7 +31,7 @@ import net.rmc.Todo;
  * 模组登记的客户端构造函数另造，它的容器只是个空架子，里面的东西由引擎在用到时抄进来。
  */
 public final class Menus {
-    private static final int PER_SLOT = 6;
+    private static final int PER_SLOT = 5;
 
     private final Side side;
     private AbstractContainerMenu menu;
@@ -298,16 +298,16 @@ public final class Menus {
     }
 
     /** 放得进时是这一格最多放几个，放不进是 0。 */
-    int accepts(int index, int item, int count, int damage, int tag, int title, int comps) {
+    int accepts(int index, int item, int count, int damage, int tag, int data) {
         if (this.menu == null) {
             return 0;
         }
-        ItemStack stack = ItemStack.rmcOf(new int[] {item, count, damage, tag, title, comps}, 0);
+        ItemStack stack = ItemStack.rmcOf(new int[] {item, count, damage, tag, data}, 0);
         Slot s = this.slot(index);
         return s.mayPlace(stack) ? s.getMaxStackSize(stack) : 0;
     }
 
-    /** Shift 点第 index 格。items 是全部格子现在的东西，每格六个数；返回搬完以后的。 */
+    /** Shift 点第 index 格。items 是全部格子现在的东西，每格五个数；返回搬完以后的。 */
     int[] quickMove(int index, int[] items) {
         if (this.menu == null) {
             return items;

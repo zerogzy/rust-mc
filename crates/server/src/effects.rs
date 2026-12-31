@@ -408,7 +408,7 @@ fn read_own(kind: u32, i: &mut ByteReader) -> Result<Show, CodecError> {
             if s.id != rocket().id {
                 return Err(bad(format!("{} 不是烟花火箭", s.name())));
             }
-            Show::Firework { pos, vel, firework: s.firework_ref() }
+            Show::Firework { pos, vel, firework: s.firework_ref().clone() }
         }
         FLUSHED => Show::Flushed { pos: get_vec(i)?, stack: stack::read_plain(i)? },
         PARKOUR => Show::Ext(match i.read_byte()? {

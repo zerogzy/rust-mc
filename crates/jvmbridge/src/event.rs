@@ -404,7 +404,7 @@ mod tests {
     /// 掉落表：没动的一叠保留名字，改数量、加新的、去掉的都照 Java 给的。
     #[test]
     fn drops_keep_what_java_does_not_know() {
-        let named = Stack::new(3, 2).with_title(sim::item::Name::of_number(7));
+        let named = Stack::new(3, 2).with_title(sim::item::Name::new("老伙计"));
         let out = drops(&[named.clone(), Stack::new(4, 1)], &[0, 3, 5, 0, -1, 9, 1, 2]);
         assert_eq!(out, [Stack { count: 5, ..named }, Stack { damage: 2, ..Stack::new(9, 1) }]);
     }

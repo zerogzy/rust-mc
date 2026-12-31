@@ -1,15 +1,17 @@
 //! 物品组件（openspec 变更 commands-items，design.md D1～D3），照原版 26.3 `core/component/{DataComponentPatch,PatchedDataComponentMap}`。
 //!
-//! [`Stack`](crate::item::Stack) 里只放补丁的编号（[`Comps`]，默认是没有）。同样的补丁只有一个编号，比编号就是比内容；
-//! 补丁不释放。耐久和名字的纯文字不在补丁里，在 `Stack` 自己的字段里。组件名都是全名（`minecraft:lore`）。
+//! [`Stack`](crate::item::Stack) 的数据里放共享的补丁（[`Comps`]，默认是没有）。同样的补丁只有一份，比指针就是比内容；
+//! 没有物品拿着就释放。耐久和名字的纯文字不在补丁里，`Stack` 另外记着。组件名都是全名（`minecraft:lore`）。
 
 use crate::alchemy::PotionContents;
 use crate::commands::nbt::{Compound, Tag};
 use crate::item::{Name, Stack};
+use crate::shared::{Kind, Shared, Table};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
-use std::sync::{LazyLock, OnceLock, RwLock};
+use std::hash::{Hash, Hasher};
+use std::sync::{LazyLock, OnceLock};
 use world::blocks::{Rarity, reg};
 
 /// `DataComponentPatch`：组件 → 值，`None` = 去掉默认的。
@@ -18,6 +20,8 @@ pub type Patch = BTreeMap<String, Option<Tag>>;
 /// 一份补丁和常用的几样（不用每次去翻）。
 struct Entry {
     patch: Patch,
+    /// 补丁写成的文字，内容一样就是它一样：`Tag` 里的小数没法直接比（NaN、正负 0）。
+    key: String,
     max_stack: Option<u8>,
     /// 外层 `None` = 照默认；里层 `None` = 去掉了。
     max_damage: Option<Option<u16>>,
@@ -26,39 +30,35 @@ struct Entry {
     potion: OnceLock<PotionContents>,
 }
 
-#[derive(Default)]
-struct Table {
-    list: Vec<&'static Entry>,
-    /// 补丁写成的文字 → 编号。
-    ids: HashMap<String, u32>,
-}
+impl Kind for Entry {
+    fn table() -> &'static Table<Self> {
+        static T: Table<Entry> = Table::new();
+        &T
+    }
 
-static TABLE: LazyLock<RwLock<Table>> = LazyLock::new(RwLock::default);
+    fn same(&self, o: &Self) -> bool {
+        self.key == o.key
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        self.key.hash(h);
+    }
+}
 
 /// 物品带的补丁；默认是没有。
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
-pub struct Comps(u32);
+pub struct Comps(Option<Shared<Entry>>);
 
 impl Comps {
+    pub(crate) const NONE: Self = Self(None);
+
     /// 空的补丁就是没有。
     pub fn new(p: Patch) -> Self {
-        Self(patch_id(p))
+        Self((!p.is_empty()).then(|| Shared::new(Entry::new(p))))
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0 == 0
-    }
-
-    /// 兼容桥把补丁当一个数交给 Java 用，别处不用。
-    #[doc(hidden)]
-    pub fn number(&self) -> u32 {
-        self.0
-    }
-
-    /// [`Self::number`] 反过来。
-    #[doc(hidden)]
-    pub fn of_number(n: u32) -> Self {
-        Self(n)
+        self.0.is_none()
     }
 }
 
@@ -68,39 +68,34 @@ impl std::fmt::Debug for Comps {
     }
 }
 
-/// 补丁 → 编号；空的是 0。
-fn patch_id(patch: Patch) -> u32 {
-    if patch.is_empty() {
-        return 0;
+impl Entry {
+    fn new(patch: Patch) -> Self {
+        let mut key = String::new();
+        for (k, v) in &patch {
+            let _ = match v {
+                Some(v) => write!(key, "{k}={v},"),
+                None => write!(key, "!{k},"),
+            };
+        }
+        let int = |k: &str| patch.get(k).map(|v| v.as_ref().map(Tag::as_i64));
+        Entry {
+            max_stack: int("minecraft:max_stack_size").map(|v| v.map_or(1, |v| v.clamp(1, 99) as u8)),
+            max_damage: int("minecraft:max_damage").map(|v| v.map(|v| v.clamp(1, u16::MAX as i64) as u16)),
+            unbreakable: matches!(patch.get("minecraft:unbreakable"), Some(Some(_))),
+            potion: OnceLock::new(),
+            key,
+            patch,
+        }
     }
-    let mut key = String::new();
-    for (k, v) in &patch {
-        let _ = match v {
-            Some(v) => write!(key, "{k}={v},"),
-            None => write!(key, "!{k},"),
-        };
-    }
-    let mut t = TABLE.write().unwrap_or_else(|e| e.into_inner());
-    if let Some(&id) = t.ids.get(&key) {
-        return id;
-    }
-    let int = |k: &str| patch.get(k).map(|v| v.as_ref().map(Tag::as_i64));
-    let entry = Entry {
-        max_stack: int("minecraft:max_stack_size").map(|v| v.map_or(1, |v| v.clamp(1, 99) as u8)),
-        max_damage: int("minecraft:max_damage").map(|v| v.map(|v| v.clamp(1, u16::MAX as i64) as u16)),
-        unbreakable: matches!(patch.get("minecraft:unbreakable"), Some(Some(_))),
-        potion: OnceLock::new(),
-        patch,
-    };
-    t.list.push(Box::leak(Box::new(entry)));
-    let id = t.list.len() as u32;
-    t.ids.insert(key, id);
-    id
 }
 
 fn entry(c: &Comps) -> Option<&Entry> {
-    let i = (c.0 as usize).checked_sub(1)?;
-    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.get(i).copied()
+    c.0.as_deref()
+}
+
+/// 活着的补丁有几份（[`crate::item::live_data`]）。
+pub(crate) fn live() -> usize {
+    Entry::table().live()
 }
 
 /// 补丁的内容；没有补丁的是空的。
@@ -149,12 +144,12 @@ pub fn load(s: &str) -> Comps {
 }
 
 /// 同 [`load`]，但是有一个组件读不懂就是 `None`，不悄悄扔掉；统一写法（[`save`]）超过 `max` 个 UTF-16 单位的也不收：
-/// 药水的效果短的写成长的，会长几倍，收下就发不出去了。不收的不占编号。
+/// 药水的效果短的写成长的，会长几倍，收下就发不出去了。
 pub fn try_load(s: &str, max: usize) -> Option<Comps> {
     accept(s, max).map(Comps::new)
 }
 
-/// [`try_load`] 收不收，不登记。
+/// [`try_load`] 收不收。
 pub fn readable(s: &str, max: usize) -> bool {
     accept(s, max).is_some()
 }
@@ -165,10 +160,10 @@ fn accept(s: &str, max: usize) -> Option<Patch> {
     (whole && fits).then_some(p)
 }
 
-/// 这份补丁（[`save`] 那样写的）登记过没有，不登记它。测试查有没有白登记用。
+/// 有没有物品正拿着这份补丁（[`save`] 那样写的）。测试用。
 pub fn is_registered(s: &str) -> bool {
     let p = parse(s).expect("补丁写得不对").0;
-    TABLE.read().unwrap_or_else(|e| e.into_inner()).list.iter().any(|e| e.patch == p)
+    Entry::table().any(|e| e.patch == p)
 }
 
 /// 补丁，和是不是每一个组件都读懂了。

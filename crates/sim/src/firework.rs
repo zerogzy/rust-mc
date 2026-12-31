@@ -26,7 +26,7 @@ impl crate::level::Level {
         let mut g = |k: f64| (self.float() as f64 - self.float() as f64) * k;
         let up = DVec3::new(g(0.0023 * 6.0), 0.05, g(0.0023 * 6.0));
         let lifetime = 10 * (1 + s.firework().flight as u32) + self.int(6) as u32 + self.int(7) as u32;
-        self.rockets.push(Rocket { pos, old: pos, vel: vel.unwrap_or(up), firework: s.firework_ref(), life: 0, lifetime, rider, angled: vel.is_some() });
+        self.rockets.push(Rocket { pos, old: pos, vel: vel.unwrap_or(up), firework: s.firework_ref().clone(), life: 0, lifetime, rider, angled: vel.is_some() });
     }
 }
 

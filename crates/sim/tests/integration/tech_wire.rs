@@ -90,11 +90,11 @@ fn setup(x: i32) -> Sim {
     let mut coil = Stack::named("wirecoil_copper", 4);
     let (ok, say) = s.click(&mut coil, IVec3::new(1, 10, 0), UP, DVec3::new(0.5, 1.0, 0.5));
     assert!(ok && say.is_none(), "{say:?}");
-    assert_ne!(coil.clone().unwrap().tag, 0, "线圈记住了第一头");
+    assert!(coil.as_ref().unwrap().tech().is_some(), "线圈记住了第一头");
     let (ok, say) = s.click(&mut coil, IVec3::new(x, 10, 0), UP, DVec3::new(0.5, 1.0, 0.5));
     assert!(ok && say.is_none(), "{say:?}");
     assert_eq!(coil.clone().unwrap().count, 3, "用掉一卷");
-    assert_eq!(coil.unwrap().tag, 0);
+    assert!(coil.unwrap().tech().is_none());
     assert_eq!(s.lv.wirenet.iter().count(), 1);
     s
 }

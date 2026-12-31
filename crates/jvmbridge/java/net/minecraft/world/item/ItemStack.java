@@ -61,10 +61,9 @@ public final class ItemStack implements TypedInstance<Item> {
     private int damage;
     /** 0 主手，1 副手，-1 不在手里。 */
     private final int hand;
-    /** 引擎的 Stack.tag（潜影盒里装的、哪张地图）、Stack.title（铁砧起的名字）和 Stack.comps（别的组件），只跟着搬。 */
+    /** 引擎的 Stack.tag（潜影盒里装的、哪张地图）和 Stack.data 的句柄（名字、组件；0 是没有），只跟着搬。 */
     private int tag;
-    private int title;
-    private int comps;
+    private int data;
 
     public ItemStack(ItemLike item) {
         this(item, 1);
@@ -82,7 +81,7 @@ public final class ItemStack implements TypedInstance<Item> {
         this.hand = hand;
     }
 
-    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, title, comps]。 */
+    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, 句柄]。 */
     @Extra
     public static ItemStack rmcOf(int[] n, int at) {
         if (n[at] < 0 || n[at + 1] <= 0) {
@@ -90,15 +89,14 @@ public final class ItemStack implements TypedInstance<Item> {
         }
         ItemStack out = new ItemStack(Ids.item(n[at]), n[at + 1], n[at + 2], -1);
         out.tag = n[at + 3];
-        out.title = n[at + 4];
-        out.comps = n[at + 5];
+        out.data = n[at + 4];
         return out;
     }
 
-    /** 反过来；空的是 [-1, 0, 0, 0, 0, 0]。 */
+    /** 反过来；空的是 [-1, 0, 0, 0, 0]。 */
     @Extra
     public int[] rmcNumbers() {
-        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, this.title, this.comps};
+        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, this.data};
     }
 
     @Extra
@@ -119,13 +117,13 @@ public final class ItemStack implements TypedInstance<Item> {
     @Extra
     public static ItemStack rmcHeld(int[] now, int hand) {
         ItemStack out = new ItemStack(Ids.item(now[0]), now[1], now[2], hand);
-        out.comps = now[3];
+        out.data = now[3];
         return out;
     }
 
     @Extra
-    public int rmcComps() {
-        return this.isEmpty() ? 0 : this.comps;
+    public int rmcData() {
+        return this.isEmpty() ? 0 : this.data;
     }
 
     public boolean isEmpty() {
@@ -147,8 +145,7 @@ public final class ItemStack implements TypedInstance<Item> {
         }
         ItemStack copy = new ItemStack(this.item, this.count, this.damage, -1);
         copy.tag = this.tag;
-        copy.title = this.title;
-        copy.comps = this.comps;
+        copy.data = this.data;
         return copy;
     }
 
@@ -165,9 +162,9 @@ public final class ItemStack implements TypedInstance<Item> {
         return a.getItem() == b.getItem();
     }
 
-    /** 引擎的组件是磨损、tag、名字和 comps；同样的组件编号相同。 */
+    /** 引擎的组件是磨损、tag 和 data；内容一样的句柄相同。 */
     public static boolean isSameItemSameComponents(ItemStack a, ItemStack b) {
-        return isSameItem(a, b) && (a.isEmpty() && b.isEmpty() || a.damage == b.damage && a.tag == b.tag && a.title == b.title && a.comps == b.comps);
+        return isSameItem(a, b) && (a.isEmpty() && b.isEmpty() || a.damage == b.damage && a.tag == b.tag && a.data == b.data);
     }
 
     public void limitSize(int maxStackSize) {
@@ -177,7 +174,8 @@ public final class ItemStack implements TypedInstance<Item> {
     }
 
     public Component getHoverName() {
-        return this.title != 0 && !this.isEmpty() ? Component.literal(Native.titleText(this.title)) : this.getItem().getName(this);
+        String title = this.data != 0 && !this.isEmpty() ? Native.titleText(this.data) : null;
+        return title != null ? Component.literal(title) : this.getItem().getName(this);
     }
 
     public ItemStack copyWithCount(int count) {
@@ -204,7 +202,7 @@ public final class ItemStack implements TypedInstance<Item> {
         if (this.hand >= 0 && count < this.count) {
             Native.shrinkHeld(this.hand, this.count - Math.max(count, 0));
         } else if (this.hand >= 0 && count > this.count) {
-            Native.setHeld(this.hand, Ids.id(this.item), count, this.damage, this.comps);
+            Native.setHeld(this.hand, Ids.id(this.item), count, this.damage, this.data);
         }
         this.count = count;
     }
@@ -312,14 +310,14 @@ public final class ItemStack implements TypedInstance<Item> {
 
     private PotionContents potion() {
         int id = Ids.idOrMissing(this.item);
-        return id < 0 ? null : PotionContents.rmcOf(Native.potion(id, this.comps));
+        return id < 0 ? null : PotionContents.rmcOf(Native.potion(id, this.data));
     }
 
     private boolean setPotion(PotionContents value) {
         int id = Ids.idOrMissing(this.item);
-        int now = id >= 0 && value != null && value.potion().isPresent() ? Native.withPotion(id, this.comps, value.potion().get().getRegisteredName()) : -1;
+        int now = id >= 0 && value != null && value.potion().isPresent() ? Native.withPotion(id, this.data, value.potion().get().getRegisteredName()) : -1;
         if (now >= 0) {
-            this.comps = now;
+            this.data = now;
             return true;
         }
         if (value != null && this.item == Items.POTION && value.is(Potions.WATER) && Native.itemByName(WATER_BOTTLE) >= 0) {

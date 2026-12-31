@@ -1,7 +1,7 @@
 //! 物品堆在网上的样子（openspec 变更 net-id-tables，design.md D1、D2、D4）。两端都用这一份。
 //!
-//! `Stack` 的 `title`、`comps`、`tag` 大多是本进程表里的编号，另一个进程的同一个编号是别的东西，所以这里写内容，
-//! 收到以后登记进自己的表、换成自己的编号。照原版 `ItemStack.STREAM_CODEC`：只写和默认不一样的，内容都放在组件里。
+//! 照原版 `ItemStack.STREAM_CODEC`：只写和默认不一样的，内容都放在组件里。装着的东西在 `Level::packs` 里，
+//! `Stack::tag` 是编号，另一个进程的同一个编号是别的东西，所以连里面的东西一起写。
 
 use game::stored::{TagKind, kind};
 use protocol::game::types::{ITEM_STACK, ItemStack};
@@ -147,13 +147,11 @@ pub fn plain(s: &Stack) -> ItemStack {
     if !s.comps().is_empty() {
         put(out_, n.patch, |o| o.write_utf_max(&components::save(s.comps()), MAX_TEXT));
     }
-    if s.tag == 0 {
-        return out;
-    }
     match kind(s) {
-        TagKind::Firework => put(out_, n.firework, |o| write_firework(o, s.firework())),
-        TagKind::Tech => put(out_, n.tech, |o| o.write_utf_max(&data_text(s), MAX_TEXT)),
-        TagKind::Number => put(out_, n.tag, |o| number(o, s.tag)),
+        TagKind::Firework if !s.firework_ref().is_plain() => put(out_, n.firework, |o| write_firework(o, s.firework())),
+        TagKind::Tech if s.tech().is_some() => put(out_, n.tech, |o| o.write_utf_max(&data_text(s), MAX_TEXT)),
+        TagKind::Number if s.tag != 0 => put(out_, n.tag, |o| number(o, s.tag)),
+        _ => {}
     }
     out
 }
@@ -365,8 +363,10 @@ mod tests {
             let i = ItemStack { components: vec![(name, data.into_vec().into())], ..ItemStack::new(named(item).id, 1) };
             check(&i).unwrap();
             assert!(!seen(), "{name}：只检查的登记了");
-            read(&i).unwrap();
+            let got = read(&i).unwrap();
             assert!(seen(), "{name}：读了应当登记");
+            drop(got);
+            assert!(!seen(), "{name}：没人用了应当释放");
         }
     }
 
@@ -376,8 +376,7 @@ mod tests {
         let lv = Level::new(1);
         for s in samples() {
             let got = decode(&write(&s, &lv), false).unwrap().stack.unwrap();
-            let tag = if kind(&s) == TagKind::Number { s.tag } else { 0 };
-            assert_eq!(got, Stack { tag, ..s.clone() }.with_title(Default::default()).with_comps(Default::default()), "{}", s.name());
+            assert_eq!(got, Stack { data: Default::default(), ..s.clone() }, "{}", s.name());
         }
     }
 

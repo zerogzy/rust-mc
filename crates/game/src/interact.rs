@@ -930,7 +930,7 @@ impl Interact {
             }
         } else if let Some(k) = crate::wear::armor_slot(s.id) {
             // Equipable.swapWithEquipmentSlot：一模一样的不换；身上原来那件到手里（创造模式身上空着时手里的不少）
-            if inv.armor[k].clone().is_some_and(|a| a.same(&s) && a.tag == s.tag) || p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[k], lv) {
+            if inv.armor[k].clone().is_some_and(|a| a.same(&s)) || p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[k], lv) {
                 return false;
             }
             let old = inv.armor[k].replace(s.with(1).unwrap_or(s));
@@ -1448,9 +1448,7 @@ impl Interact {
                 }
                 // ItemCraftingFormula.use：潜行右键清空公式
                 if s.name() == "crafting_formula" && hand.shift {
-                    if let Some(h) = hand.held.as_mut() {
-                        h.tag = 0;
-                    }
+                    *hand.held = hand.held.take().map(|h| Stack { tag: 0, ..h }.without_tech());
                     return Some(Did::Done);
                 }
                 // SurveyResultItem.use：扫描图才开界面
