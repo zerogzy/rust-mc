@@ -33,6 +33,7 @@ mod shield_blocking;
 mod shields;
 mod shields_jar;
 mod slime_bat;
+mod soul_soil;
 mod thrown_potions;
 mod variants;
 mod vanilla_extra;
