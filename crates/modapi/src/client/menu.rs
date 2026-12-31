@@ -34,6 +34,10 @@ pub trait MenuPainter: Send + Sync {
     fn mouse_clicked(&self, _mouse: (i32, i32), _button: u8) -> MenuClick {
         MenuClick::Pass
     }
+    /// 滚轮（`dy` 往上是正的），在面板、模组的滚轮监听之前问。返回 true = 用掉了（`Screen.mouseScrolled` 的返回值）。默认不管。
+    fn mouse_scrolled(&self, _mouse: (i32, i32), _dy: f64) -> bool {
+        false
+    }
     /// 界面里的输入框正在打字时在哪（x、y、宽、高，界面缩放以后的像素）：打出来的字不当快捷键用，输入法的候选框摆在旁边。
     /// 键和字从 `KeyPressedPre`、`CharTypedPre` 收。默认没有。
     fn typing(&self) -> Option<[i32; 4]> {
@@ -54,6 +58,8 @@ pub enum MenuClick {
     Handled,
     /// 把按钮编号发给服务端的菜单规则（`EntityMenu::button`、`BlockMenu::button`，26.3 `ServerboundContainerButtonClickPacket`），响一下按钮声。
     Button(i32),
+    /// 同上，按钮声换成这一种（`SimpleSoundInstance.forUI(…, 1.0F)`：界面那一类，音量 0.25，音调 1）。
+    ButtonWith(i32, &'static str),
 }
 
 /// 对着生物的菜单，界面能看的。

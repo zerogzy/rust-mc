@@ -138,7 +138,12 @@ impl Sounds {
 
     /// 按钮声（SoundEvents.UI_BUTTON_CLICK，forUI 音量 0.25）。
     pub fn click(&mut self) {
-        self.play(SND_UI, "ui.button.click", None, 0.25, 1.0);
+        self.ui("ui.button.click");
+    }
+
+    /// `SimpleSoundInstance.forUI(…, 1.0F)`
+    pub fn ui(&mut self, name: &str) {
+        self.play(SND_UI, name, None, 0.25, 1.0);
     }
 
     fn rand_range(&mut self, a: u32, b: u32) -> u32 {

@@ -23,6 +23,7 @@ pub mod fish;
 pub mod frosted_ice;
 pub mod husk;
 pub mod items;
+pub mod loom;
 pub mod nether_wart;
 pub mod polar_bear;
 pub mod potions;
