@@ -339,21 +339,34 @@ impl Structures {
             let mut out: Vec<Arc<StructureStart>> = Vec::new();
             for cz in rz << REGION..(rz + 1) << REGION {
                 for cx in rx << REGION..(rx + 1) << REGION {
-                    let first = out.len();
-                    for set in &self.loaded.sets {
-                        let members = &self.loaded.data.structure_set(set).expect("启用的结构集都在").structures;
-                        // 这个集里的结构已经在这个区块有起点了（别的集放的），整个集跳过
-                        if out[first..].iter().any(|s| members.iter().any(|(m, _)| *m == s.structure)) {
-                            continue;
-                        }
-                        if let Some((_, start)) = state.create_structure(set, ChunkPos::new(cx, cz)) {
-                            out.push(Arc::new(start));
-                        }
-                    }
+                    let here = self.each_set(|set| state.create_structure(set, ChunkPos::new(cx, cz)));
+                    out.extend(here.into_iter().map(|(_, start)| Arc::new(start)));
                 }
             }
             out
         })
+    }
+
+    /// 一个区块里照次序问每个启用的结构集放了什么；集里的结构已经在这个区块有起点了（别的集放的），整个集跳过。
+    fn each_set<T>(&self, start: impl Fn(&str) -> Option<(Arc<str>, T)>) -> Vec<(Arc<str>, T)> {
+        let mut out: Vec<(Arc<str>, T)> = Vec::new();
+        for set in &self.loaded.sets {
+            let members = &self.loaded.data.structure_set(set).expect("启用的结构集都在").structures;
+            if !out.iter().any(|(s, _)| members.iter().any(|(m, _)| m == s)) {
+                out.extend(start(set));
+            }
+        }
+        out
+    }
+
+    /// [`Self::starts_at`] 有哪些结构，不拼片，也不建整片的起点。
+    pub fn ids_at(&self, g: &Gen, cx: i32, cz: i32) -> Vec<Arc<str>> {
+        let land = Land(g);
+        self.ids(&self.state_for(&land, g), ChunkPos::new(cx, cz))
+    }
+
+    fn ids(&self, state: &ChunkGeneratorStructureState, c: ChunkPos) -> Vec<Arc<str>> {
+        self.each_set(|set| Some((state.structure_at(set, c)?, ()))).into_iter().map(|(id, ())| id).collect()
     }
 
     /// 起点在这个区块的结构。
@@ -564,16 +577,7 @@ impl Structures {
         column_writes(c, &|x, z| if grown(x, z) { self.list(g, x, z) } else { None })
     }
 
-    /// 结构 `id` 在这个区块的起点算不算数：有这个起点，而且这一列不是在没有这个结构集的时候生成的
-    /// （那时候生成的列里没有它，design.md D1、D8）。
-    fn present(&self, g: &Gen, id: &str, c: ChunkPos) -> bool {
-        if !self.starts_at(g, c.x, c.z).iter().any(|s| &*s.structure == id) {
-            return false;
-        }
-        self.had(g, id, (c.x, c.z))
-    }
-
-    /// 这一列生成的时候有没有放结构 `id` 的结构集；还没生成过的算有。
+    /// 这一列生成的时候有没有放结构 `id` 的结构集；还没生成过的算有。没有的，算得出起点，列里也没有它。
     fn had(&self, g: &Gen, id: &str, c: (i32, i32)) -> bool {
         let had = |set: &crate::generated::Set| self.loaded.data.sets_placing(id).iter().any(|p| set.iter().any(|n| n.strip_prefix(super::STRUCTURE_SET) == Some(*p)));
         g.past.set_of(c).is_none_or(had)
@@ -624,7 +628,12 @@ impl Structures {
         };
         // `getStructureGeneratingAt`
         let at = |set: &str, ids: &[&str], c: ChunkPos| {
-            let found = ids.iter().find(|id| self.present(g, id, c) && claim(id, (c.x, c.z)))?;
+            // 频率、排斥区先挡掉大多数候选区块。别的集也可能在这里放同一个结构，所以要找的集都问
+            if !scans.iter().any(|(s, _)| state.is_structure_chunk(s, c)) {
+                return None;
+            }
+            let here = self.ids(&state, c);
+            let found = ids.iter().find(|id| here.iter().any(|h| **h == ***id) && self.had(g, id, (c.x, c.z)) && claim(id, (c.x, c.z)))?;
             Some((found.to_string(), c, data.structure_set(set)?.placement.locate_pos(c)))
         };
         type Found = (String, ChunkPos, BlockPos);

@@ -5,7 +5,7 @@ use crate::geom::{BlockPos, ChunkPos};
 use crate::json::*;
 use crate::random::LegacyRandom;
 use crate::registry::{StructureData, Tags};
-use crate::structure::StructureStart;
+use crate::structure::{JigsawStructure, StructureStart};
 use crate::Terrain;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -270,16 +270,22 @@ impl<'a> ChunkGeneratorStructureState<'a> {
     /// 原版在这之前先看这个集里的结构有没有哪个已经在这个区块生成过（别的结构集也可能放它），有就跳过；那由调用方查。
     /// 挑中写死在代码里的结构时也是 `None`：它行不行这里不知道，不能接着挑别的。
     pub fn create_structure(&self, set: &str, chunk: ChunkPos) -> Option<(Arc<str>, StructureStart)> {
+        self.pick(set, chunk, |s| s.generate(self.data, self.terrain, self.seed, chunk, &|b| s.biomes.contains(b)))
+    }
+
+    /// [`Self::create_structure`] 挑中的是哪个结构，不拼片。
+    pub fn structure_at(&self, set: &str, chunk: ChunkPos) -> Option<Arc<str>> {
+        self.pick(set, chunk, |s| s.check(self.data, self.terrain, self.seed, chunk, &|b| s.biomes.contains(b)).then_some(())).map(|(name, ())| name)
+    }
+
+    /// 照权重一个个抽，`generate` 第一个给出结果的算数。
+    fn pick<T>(&self, set: &str, chunk: ChunkPos, generate: impl Fn(&JigsawStructure) -> Option<T>) -> Option<(Arc<str>, T)> {
         if !self.is_structure_chunk(set, chunk) {
             return None;
         }
         let mut options = self.data.structure_set(set)?.structures.clone();
-        let generate = |name: &Arc<str>| {
-            let s = self.data.structure(name)?;
-            Some((name.clone(), s.generate(self.data, self.terrain, self.seed, chunk, &|b| s.biomes.contains(b))?))
-        };
         if let [(only, _)] = &options[..] {
-            return generate(only);
+            return Some((only.clone(), generate(self.data.structure(only)?)?));
         }
         let mut random = LegacyRandom::large_feature(self.seed, chunk.x, chunk.z);
         let mut total: i32 = options.iter().map(|(_, w)| w).sum();
@@ -290,9 +296,8 @@ impl<'a> ChunkGeneratorStructureState<'a> {
                 n < 0
             })?;
             let (name, weight) = options.remove(i);
-            self.data.structure(&name)?;
-            if let Some(found) = generate(&name) {
-                return Some(found);
+            if let Some(found) = generate(self.data.structure(&name)?) {
+                return Some((name, found));
             }
             total -= weight;
         }

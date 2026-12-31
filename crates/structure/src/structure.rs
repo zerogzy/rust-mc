@@ -2,7 +2,7 @@
 
 use crate::geom::{BlockPos, BoundingBox, ChunkPos, Mirror, Rotation};
 pub use crate::jigsaw::JigsawJunction;
-use crate::jigsaw::Placement;
+use crate::jigsaw::{Placement, Stub};
 use crate::json::*;
 use crate::pool::{LiquidSettings, PoolAliasBinding, Projection, SinglePoolElement, StructurePoolElement};
 use crate::processor::{StructurePlaceSettings, StructureProcessor, process_block_infos};
@@ -158,8 +158,8 @@ impl JigsawStructure {
         Ok((structure, start))
     }
 
-    /// 在一个区块生成这个结构；生成不出来时 `None`。`valid_biome` 判断起点处的群系，一般是 `|b| self.biomes.contains(b)`。
-    pub fn generate(&self, data: &StructureData, terrain: &dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> Option<StructureStart> {
+    /// `Structure.findValidGenerationPoint`：挑好中心片、定下起点，查过起点处的群系，还没往外接。
+    fn begin<'a>(&'a self, data: &'a StructureData, terrain: &'a dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> Option<(Placement<'a>, Stub)> {
         let mut random = LegacyRandom::large_feature(seed, chunk.x, chunk.z);
         let context = WorldGenerationContext {
             min_y: terrain.min_y().max(terrain.gen_min_y()),
@@ -176,9 +176,18 @@ impl JigsawStructure {
         let placement = Placement { data, terrain, structure: self, aliases };
         let stub = placement.start(position, random, valid_biome)?;
         let p = stub.position;
-        if !valid_biome(terrain.biome(p.x >> 2, p.y >> 2, p.z >> 2)) {
-            return None;
-        }
+        valid_biome(terrain.biome(p.x >> 2, p.y >> 2, p.z >> 2)).then_some((placement, stub))
+    }
+
+    /// [`Self::generate`] 在这里生成得出来没有，不拼片。
+    pub fn check(&self, data: &StructureData, terrain: &dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> bool {
+        // 深度 0 的一片都没有，不算生成出来；别的至少有中心片
+        self.max_depth != 0 && self.begin(data, terrain, seed, chunk, valid_biome).is_some()
+    }
+
+    /// 在一个区块生成这个结构；生成不出来时 `None`。`valid_biome` 判断起点处的群系，一般是 `|b| self.biomes.contains(b)`。
+    pub fn generate(&self, data: &StructureData, terrain: &dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> Option<StructureStart> {
+        let (placement, stub) = self.begin(data, terrain, seed, chunk, valid_biome)?;
         let pieces = placement.finish(stub);
         let bounds = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
         let bounding_box = if self.terrain_adaptation == TerrainAdjustment::None { bounds } else { bounds.inflated_by(12) };
