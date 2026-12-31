@@ -50,7 +50,7 @@ fn tossed() -> Vec<Stack> {
 // ---------------- 测试模组 ----------------
 
 fn record_post(r: &mut Registrar) {
-    r.on::<ItemEntityPickupPost>(Prio::Normal, |ev, _| POST.with(|l| l.borrow_mut().push((ev.original_stack, ev.current_stack))));
+    r.on::<ItemEntityPickupPost>(Prio::Normal, |ev, _| POST.with(|l| l.borrow_mut().push((ev.original_stack.clone(), ev.current_stack.clone()))));
 }
 
 /// 两个事件都记下来，不改"能不能捡"。
@@ -95,7 +95,7 @@ const KEEP_FOUR: ModDef = ModDef { id: "keepfour", deps: &[], init: keep_four };
 fn magnet(r: &mut Registrar) {
     r.on::<NearbyItems>(Prio::Normal, |ev, _| {
         for it in &mut ev.items {
-            TOSSED.with(|l| l.borrow_mut().push(it.stack));
+            TOSSED.with(|l| l.borrow_mut().push(it.stack.clone()));
             it.stack.count = 0;
         }
     });
@@ -104,14 +104,14 @@ const MAGNET: ModDef = ModDef { id: "magnet", deps: &[], init: magnet };
 
 /// 丢出物品事件记下来，不取消。
 fn watch_toss(r: &mut Registrar) {
-    r.on::<ItemToss>(Prio::Normal, |ev, _| TOSSED.with(|l| l.borrow_mut().push(ev.stack)));
+    r.on::<ItemToss>(Prio::Normal, |ev, _| TOSSED.with(|l| l.borrow_mut().push(ev.stack.clone())));
 }
 const WATCH_TOSS: ModDef = ModDef { id: "watchtoss", deps: &[], init: watch_toss };
 
 /// 取消所有丢出物品事件（也记下来）。
 fn cancel_toss(r: &mut Registrar) {
     r.on::<ItemToss>(Prio::Normal, |ev, _| {
-        TOSSED.with(|l| l.borrow_mut().push(ev.stack));
+        TOSSED.with(|l| l.borrow_mut().push(ev.stack.clone()));
         ev.cancel = true;
     });
 }
@@ -156,7 +156,7 @@ fn held_total(g: &Rig, name: &str) -> u32 {
 
 /// 新出现的（下标 `from` 起）掉落物。
 fn new_drops(g: &Rig, from: usize) -> Vec<Stack> {
-    g.items.list[from.min(g.items.list.len())..].iter().map(|e| e.stack).collect()
+    g.items.list[from.min(g.items.list.len())..].iter().map(|e| e.stack.clone()).collect()
 }
 
 fn names(list: &[Stack]) -> Vec<(String, u8)> {
@@ -175,7 +175,7 @@ fn pickup_default_picks_up() {
     assert!(pre_count() >= 1, "\"捡起前\"应至少收到 1 次，收到 {} 次", pre_count());
     let post = posts();
     assert_eq!(post.len(), 1, "\"捡起后\"应收到 1 次：{:?}", post.iter().map(|(a, b)| (a.count, b.count)).collect::<Vec<_>>());
-    let (before, after) = post[0];
+    let (before, after) = post[0].clone();
     assert_eq!((before.name(), before.count), ("cobblestone", 3), "捡之前应是 3 个圆石");
     assert_eq!(after.count, 0, "地上应剩 0 个");
     assert_eq!(held_total(&g, "cobblestone"), 3, "物品栏里应有 3 个圆石");
@@ -221,7 +221,7 @@ fn pickup_partial_when_full() {
     tick_items(&mut g);
     let post = posts();
     assert_eq!(post.len(), 1, "\"捡起后\"应收到 1 次：{:?}", post.iter().map(|(a, b)| (a.count, b.count)).collect::<Vec<_>>());
-    let (before, after) = post[0];
+    let (before, after) = post[0].clone();
     assert_eq!((before.name(), before.count), ("cobblestone", 5), "捡之前应是 5 个圆石");
     assert_eq!(after.count, 3, "地上应剩 3 个");
 }
@@ -273,7 +273,7 @@ fn toss_by_drop_key() {
     hooks::drop_held(&mut g.items, &mut g.lv, &g.w, &g.p, &mut g.inv, 1);
     let t = tossed();
     assert_eq!(names(&t), vec![("cobblestone".to_string(), 1)], "处理器应收到 1 次，这叠是 1 个圆石");
-    assert_eq!(g.inv.items[sel].map(|s| (s.name(), s.count)), Some(("cobblestone", 4)), "主手应剩 4 个圆石");
+    assert_eq!(g.inv.items[sel].clone().map(|s| (s.name(), s.count)), Some(("cobblestone", 4)), "主手应剩 4 个圆石");
     assert_eq!(names(&new_drops(&g, before)), vec![("cobblestone".to_string(), 1)], "世界里应多了 1 个圆石的掉落物");
 }
 
@@ -287,7 +287,7 @@ fn toss_cancelled_item_gone() {
     let before = g.items.list.len();
     hooks::drop_held(&mut g.items, &mut g.lv, &g.w, &g.p, &mut g.inv, 1);
     assert_eq!(tossed().len(), 1, "取消的处理器应收到 1 次");
-    assert_eq!(g.inv.items[sel].map(|s| (s.name(), s.count)), Some(("cobblestone", 4)), "主手应剩 4 个圆石（拿走的不还回来）");
+    assert_eq!(g.inv.items[sel].clone().map(|s| (s.name(), s.count)), Some(("cobblestone", 4)), "主手应剩 4 个圆石（拿走的不还回来）");
     assert!(new_drops(&g, before).is_empty(), "世界里不应有新的掉落物：{:?}", names(&new_drops(&g, before)));
 }
 
@@ -323,10 +323,10 @@ fn toss_from_screen_outside() {
         s.mouse_up(&gui, &mut port, x, y, 0, false);
         std::mem::swap(&mut game.inv, &mut g.inv);
         std::mem::swap(&mut game.lv, &mut g.lv);
-        game.drops.list.iter().map(|d| d.stack).collect::<Vec<Stack>>()
+        game.drops.list.iter().map(|d| d.stack.clone()).collect::<Vec<Stack>>()
     };
     click(&mut s, &mut g, mx, my);
-    assert_eq!(g.inv.carried.map(|c| (c.name(), c.count)), Some(("cobblestone", 5)), "左键后手上应拿着 5 个圆石");
+    assert_eq!(g.inv.carried.clone().map(|c| (c.name(), c.count)), Some(("cobblestone", 5)), "左键后手上应拿着 5 个圆石");
     // 在界面外面（左上角）点左键
     let (left, _) = s.bounds();
     assert!(left > 2.0, "前提：界面左边 {left} 外面还有地方点");

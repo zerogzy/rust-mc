@@ -60,7 +60,7 @@ fn seen(v: i32) {
 /// `ping` 往服务端，`note` 往客户端，`both` 两个方向：服务端收到以后加 100 回给发来的人。
 /// `shout` 往服务端：收到以后用 `note` 发给手里有他脚下那一列的人，再加 1 发给离他 32 格以内的人，都除掉他。
 fn register(r: &mut Registrar, version: &str) -> Handles {
-    let ping = r.payloads(version).play_to_server("ping", VAR_INT, |v, who, _| SERVER.with(|l| l.borrow_mut().push((v, who.held.map(|s| s.name())))));
+    let ping = r.payloads(version).play_to_server("ping", VAR_INT, |v, who, _| SERVER.with(|l| l.borrow_mut().push((v, who.held.clone().map(|s| s.name())))));
     let note = r.payloads(version).play_to_client("note", VAR_INT, seen);
     let own: Arc<std::sync::OnceLock<Payload<i32>>> = Arc::default();
     let back = own.clone();

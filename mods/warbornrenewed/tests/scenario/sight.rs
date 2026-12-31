@@ -35,7 +35,7 @@ impl LocalPlayer for Me {
         0.0
     }
     fn main_hand(&self) -> Option<Stack> {
-        self.hand
+        self.hand.clone()
     }
     fn off_hand(&self) -> Option<Stack> {
         None
@@ -56,7 +56,7 @@ impl LocalPlayer for Me {
         true
     }
     fn armor(&self) -> [Slot; 4] {
-        self.armor
+        self.armor.clone()
     }
     fn is_scoping(&self) -> bool {
         self.scoping
@@ -67,7 +67,7 @@ impl Stage {
     /// 按一下这个键，走客户端的一刻，再走服务端的一刻。返回客户端当场放的声音。
     fn press(&mut self, key: &str) -> Vec<(String, f32)> {
         ClientContent::of(&self.hooks).keys().iter().find(|k| k.name() == key).expect("有这个键").press();
-        let me = Me { armor: self.g.inv.armor, ..Default::default() };
+        let me = Me { armor: self.g.inv.armor.clone(), ..Default::default() };
         ClientBus::of(&self.hooks).fire::<ClientTickPost>(&mut TickInfo { in_world: true, player: Some(&me), ..Default::default() });
         self.run(1);
         let sound = |a| match a {
@@ -79,7 +79,7 @@ impl Stage {
 
     /// 屏幕效果是第几种，0 = 没有。
     fn effect(&self, scoping: bool) -> u32 {
-        let me = Me { armor: self.g.inv.armor, hand: self.g.inv.selected_stack(), scoping };
+        let me = Me { armor: self.g.inv.armor.clone(), hand: self.g.inv.selected_stack(), scoping };
         ScreenEffects::pick(&self.hooks, &me).map_or(0, |e| e.1)
     }
 }
@@ -94,9 +94,9 @@ fn goggles_down_and_up() {
     t.g.inv.armor[3] = own("gpngv_nato_wood");
     assert_eq!(t.effect(false), 0);
     assert_eq!(t.press(NVG), [("warbornrenewed:vision.nvg_enable".to_string(), 0.95)]);
-    assert_eq!((t.g.inv.armor[3], t.effect(false)), (on(own("gpngv_nato_wood")), 1));
+    assert_eq!((t.g.inv.armor[3].clone(), t.effect(false)), (on(own("gpngv_nato_wood")), 1));
     assert_eq!(t.press(NVG), [("warbornrenewed:vision.nvg_disable".to_string(), 1.05)]);
-    assert_eq!((t.g.inv.armor[3], t.effect(false)), (own("gpngv_nato_wood"), 0));
+    assert_eq!((t.g.inv.armor[3].clone(), t.effect(false)), (own("gpngv_nato_wood"), 0));
     // 另外两种
     for (n, kind) in [("ratnik_10t_wood", 2), ("6b47_fc_b2200_sso", 3)] {
         t.g.inv.armor[3] = on(own(n));
@@ -105,7 +105,7 @@ fn goggles_down_and_up() {
     // 不是夜视仪的，什么都不做
     t.g.inv.armor[3] = own("6b47_emr");
     assert!(t.press(NVG).is_empty());
-    assert_eq!((t.g.inv.armor[3], t.effect(false)), (own("6b47_emr"), 0));
+    assert_eq!((t.g.inv.armor[3].clone(), t.effect(false)), (own("6b47_emr"), 0));
 }
 
 // warbornrenewed / 望远镜 / 举起和放下

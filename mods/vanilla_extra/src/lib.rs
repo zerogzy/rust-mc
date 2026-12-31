@@ -18,6 +18,7 @@ pub mod cave_spider;
 pub mod client;
 pub mod creeper;
 pub mod enderman;
+pub mod exploration_maps;
 pub mod fish;
 pub mod frosted_ice;
 pub mod husk;
@@ -52,7 +53,8 @@ pub fn init(r: &mut Registrar) {
         let turtle = armor::register(r);
         let bow = items::register(r, turtle);
         let potions = potions::register(r);
-        let banners = banner::register(r);
+        let maps = exploration_maps::register(r);
+        let banners = banner::register(r, &maps);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);

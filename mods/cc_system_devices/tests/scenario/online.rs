@@ -77,7 +77,7 @@ fn 口袋电脑() {
     r.types("type rom");
     r.enter();
     r.line("directory");
-    assert_eq!(item_state(&r.g.inv.items[0].unwrap()), (Some(id), true), "物品记着编号和开着");
+    assert_eq!(item_state(&r.g.inv.items[0].clone().unwrap()), (Some(id), true), "物品记着编号和开着");
     assert!(r.told.iter().any(|t| matches!(t, Tell::Looks(l) if l.iter().any(|l| l.0 == id && l.1 > 0))), "手上的模型亮着");
     // 关掉界面以后就不是他开着的了；手上那台接着看得到
     let last = r.rows();

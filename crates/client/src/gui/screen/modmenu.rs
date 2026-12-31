@@ -108,7 +108,7 @@ impl Screen {
     /// 画之前给对着方块的合成菜单看原料格里地图的图；别的菜单不用。
     pub fn watch_maps(&mut self, inv: &Inventory, maps: &Pictures) {
         if let (Some(m), Some(Menu::Block(..))) = (&mut self.mod_menu, self.menu) {
-            let of = |s: &Slot| s.filter(|s| s.name() == "filled_map").and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
+            let of = |s: &Slot| s.clone().filter(sim::map::is_map).and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
             m.maps = inv.craft[..m.ty.inputs()].iter().map(of).collect();
         }
     }
@@ -137,17 +137,14 @@ impl Screen {
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的、对着方块的合成菜单：规则给的标题（纯文字的发过来在 `title` 里），没有就是
     /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
+        if !self.c.title.is_empty() {
+            return self.c.title.as_str().to_string();
+        }
         if let Some(Menu::Entity(_, key) | Menu::Block(_, key, _)) = self.menu {
             let own = || MenuTypes::of(&crate::hooks::shared()).id(key).map_or_else(String::new, |i| gui.tr(&format!("container.{}.{}", i.namespace(), i.path())));
-            if self.c.title != 0 {
-                return sim::item::title_text(self.c.title).to_string();
-            }
             return self.given_title(&|key, args| crate::commands::fill(gui.tr(key), args)).unwrap_or_else(own);
         }
-        match self.c.title {
-            0 => self.mod_title().map_or_else(String::new, |k| gui.tr(k)),
-            t => sim::item::title_text(t).to_string(),
-        }
+        self.mod_title().map_or_else(String::new, |k| gui.tr(k))
     }
 
     /// 自己画的界面，格子上面的那一半。
@@ -194,11 +191,11 @@ impl Screen {
             }
             if let Some(Menu::Entity(entity, _)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];
-                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
+                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result.clone(), left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             if let Some(Menu::Block(pos, ..)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];
-                p.see_block(&BlockMenuView { pos, extra: &self.c.payload, inputs, maps: &m.maps, result: self.c.result, left: self.left as i32, top: self.top as i32 }, &inv.items);
+                p.see_block(&BlockMenuView { pos, extra: &self.c.payload, inputs, maps: &m.maps, result: self.c.result.clone(), left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             let part = MenuPart::Below { mouse: (gui.mouse.0 as i32, gui.mouse.1 as i32), partial: gui.partial };
             return p.draw(&mut ModGfx::new(gui, cv), part);

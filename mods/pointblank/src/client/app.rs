@@ -293,7 +293,7 @@ impl Shared {
             a.guns.reset();
         }
         let items = ev.level.items();
-        let (main, armed) = (items.selected_stack(), Guns::armed(items.selected_stack(), items.slots[modapi::PlayerItems::OFFHAND]));
+        let (main, armed) = (items.selected_stack(), Guns::armed(items.selected_stack(), items.slots[modapi::PlayerItems::OFFHAND].clone()));
         for (act, key) in keys {
             while key.consume_click() {
                 match act {
@@ -301,7 +301,7 @@ impl Shared {
                     KeyAct::Press(_) => {}
                     KeyAct::Interact => a.use_block |= armed,
                     KeyAct::Attachments => {
-                        if main.is_some_and(|s| stands(&s)) {
+                        if main.clone().is_some_and(|s| stands(&s)) {
                             a.guns.release();
                             a.snap.items = items.clone();
                             let shut = key.clone();
@@ -443,6 +443,6 @@ impl ItemRenderer for Solid {
         view::solid(&mut Paint(g), layer, s, pose, light);
     }
     fn owns_hand(&self, s: &Stack, first_person: bool) -> bool {
-        is_gun(s.id) || first_person && super::is_bomb(Slot::Some(*s))
+        is_gun(s.id) || first_person && super::is_bomb(Slot::Some(s.clone()))
     }
 }

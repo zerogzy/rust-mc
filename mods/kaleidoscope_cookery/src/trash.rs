@@ -45,11 +45,11 @@ pub fn use_trash(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
         return DONE;
     };
     let cells = &mut be(c, p).items[..TRASH];
-    let left = fill(cells, s);
+    let left = fill(cells, s.clone());
     if left == s.count {
         // 满了：往前挤一格，最早的那组没了
         cells.rotate_left(1);
-        cells[TRASH - 1] = Some(s);
+        cells[TRASH - 1] = Some(s.clone());
     }
     be(c, p).data[0] = time;
     c.set_held(if left == s.count { None } else { s.with(left) });
@@ -79,7 +79,7 @@ pub fn signal(c: &mut BlockCtx, p: IVec3, id: BlockId) {
 pub fn swallow(t: &mut LevelTick) {
     let e = &mut *t.edits;
     for k in 0..e.lv.loose.len() {
-        let (pos, Some(s)) = (e.lv.loose[k].pos, e.lv.loose[k].stack) else { continue };
+        let (pos, Some(s)) = (e.lv.loose[k].pos, e.lv.loose[k].stack.clone()) else { continue };
         let q = (pos + DVec3::new(0.0, 0.01, 0.0)).floor().as_ivec3();
         let id = e.get(q);
         if kind(id) != K::Trash || !on(id, "powered") || pos.y + 0.25 <= q.y as f64 + 15.0 / 16.0 {

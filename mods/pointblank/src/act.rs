@@ -93,7 +93,7 @@ pub fn spare(b: &Build, items: &PlayerItems, infinite: bool) -> u32 {
 fn spend(b: &Build, items: &mut PlayerItems, mut n: u32) {
     let ids = rounds(b);
     for s in &mut items.slots {
-        while n > 0 && s.is_some_and(|s| ids.contains(&s.id)) {
+        while n > 0 && s.clone().is_some_and(|s| ids.contains(&s.id)) {
             n -= take(s, n.min(255) as u8).map_or(n, |s| s.count as u32);
         }
     }
@@ -101,7 +101,7 @@ fn spend(b: &Build, items: &mut PlayerItems, mut n: u32) {
 
 /// 从一格里拿 `n` 个走。
 pub fn take(slot: &mut Slot, n: u8) -> Slot {
-    let s = (*slot)?;
+    let s = slot.clone()?;
     let k = n.min(s.count);
     *slot = s.with(s.count - k);
     s.with(k)
@@ -110,10 +110,10 @@ pub fn take(slot: &mut Slot, n: u8) -> Slot {
 /// 照 `Inventory.add`：先补有空的同样东西（手里的、副手的先来），再找空格。返回放不下的几个。
 pub fn add(items: &mut PlayerItems, mut s: Stack) -> u8 {
     while s.count > 0 {
-        let room = |t: &Slot| t.is_some_and(|t| t.same(&s) && t.count < t.max());
+        let room = |t: &Slot| t.clone().is_some_and(|t| t.same(&s) && t.count < t.max());
         let order = [items.selected, PlayerItems::OFFHAND].into_iter().chain(0..PlayerItems::OFFHAND);
         let Some(i) = order.into_iter().find(|&i| room(&items.slots[i])).or_else(|| (0..PlayerItems::OFFHAND).find(|&i| items.slots[i].is_none() && !(i == items.selected && items.hands_busy))) else { break };
-        let have = items.slots[i].map_or(0, |t| t.count);
+        let have = items.slots[i].clone().map_or(0, |t| t.count);
         let n = s.max().saturating_sub(have).min(s.count);
         if n == 0 {
             break;
@@ -143,7 +143,7 @@ fn eye_ok(p: &Player, eye: DVec3) -> bool {
 /// 手里的能不能和这种格子里的枪对调：那格有枪，或者空着而手里的放得进去（背上是别的就不行）。
 pub fn can_draw(items: &PlayerItems, slot: &str) -> bool {
     let Some(k) = items.extra.table().index(slot) else { return false };
-    match items.extra.slots[k] {
+    match items.extra.slots[k].clone() {
         Some(s) => is_gun(s.id),
         None => items.selected_stack().is_some_and(|s| is_gun(s.id) && items.extra.table().fits(k, s.id)),
     }
@@ -154,7 +154,7 @@ pub fn can_draw(items: &PlayerItems, slot: &str) -> bool {
 pub fn draw(items: &mut PlayerItems, slot: &str) -> bool {
     let Some(k) = items.extra.table().index(slot) else { return true };
     let held = items.selected_stack();
-    let armed = held.is_some_and(|s| is_gun(s.id) && items.extra.table().fits(k, s.id));
+    let armed = held.clone().is_some_and(|s| is_gun(s.id) && items.extra.table().fits(k, s.id));
     if armed || held.is_none() {
         std::mem::swap(&mut items.slots[items.selected], &mut items.extra.slots[k]);
         return true;
@@ -175,13 +175,13 @@ pub fn draw(items: &mut PlayerItems, slot: &str) -> bool {
 
 /// 长枪放不进副手：退回背包，背包满了才留着。
 fn long_gun(items: &mut PlayerItems) {
-    let off = items.slots[PlayerItems::OFFHAND];
-    if off_ok(off) {
+    let off = items.slots[PlayerItems::OFFHAND].clone();
+    if off_ok(off.clone()) {
         return;
     }
     items.slots[PlayerItems::OFFHAND] = None;
-    if let Some(s) = off
-        && add(items, s) > 0
+    if let Some(s) = &off
+        && add(items, s.clone()) > 0
     {
         items.slots[PlayerItems::OFFHAND] = off;
     }
@@ -234,7 +234,7 @@ pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'stati
         host.say(out);
     });
     r.on::<PlayerTick>(Prio::Normal, move |ev, ctx| {
-        if !off_ok(ev.actor.offhand) {
+        if !off_ok(ev.actor.offhand.clone()) {
             ctx.cmd(Cmd::edit(|cx| long_gun(cx.items)));
         }
     });
@@ -308,7 +308,7 @@ impl Host {
     /// 界面关了，手上拿着的放回去，放不下的扔出去。
     fn put_back(&self, cx: &mut EditCx) {
         let Some(s) = cx.items.carried.take() else { return };
-        let left = if cx.player.alive() { add(cx.items, s) } else { s.count };
+        let left = if cx.player.alive() { add(cx.items, s.clone()) } else { s.count };
         if let Some(s) = s.with(left) {
             throw(s, cx);
         }

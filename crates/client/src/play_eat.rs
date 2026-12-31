@@ -31,7 +31,7 @@ impl App {
         c.game.player.vitals.food = 6;
         c.game.player.vitals.saturation = 0.0;
         c.game.player.vitals.effects.clear();
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.inv.selected = 0;
         c.game.inv.items[0] = sim::item::Stack::named(FOOD, 4);
@@ -48,7 +48,7 @@ impl App {
         let Some(mut p) = self.eat_play.take() else { return };
         let t = self.camera.game.ticks;
         let c = &mut self.camera;
-        let count = c.game.inv.items[0].map_or(0, |s| s.count);
+        let count = c.game.inv.items[0].clone().map_or(0, |s| s.count);
         match (p.since, p.done) {
             // 等进了世界几刻再按下（第 20 刻）
             (None, _) if t >= 20 => {
@@ -70,7 +70,7 @@ impl App {
             (Some(_), Some(done)) if t >= done + 40 && !p.shot => {
                 p.shot = true;
                 let v = &c.game.player.vitals;
-                println!("吃东西试玩 饥饿值 {}，饱和 {:.1}，手里 {}", v.food, v.saturation, c.game.inv.items[0].map_or("空".to_string(), |s| format!("{} ×{}", s.name(), s.count)));
+                println!("吃东西试玩 饥饿值 {}，饱和 {:.1}，手里 {}", v.food, v.saturation, c.game.inv.items[0].clone().map_or("空".to_string(), |s| format!("{} ×{}", s.name(), s.count)));
                 for (e, ticks, amp) in &v.effects {
                     println!("吃东西试玩 效果 {e:?} 剩 {ticks} 刻 amplifier {amp}");
                 }

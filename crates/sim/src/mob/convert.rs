@@ -11,7 +11,8 @@ use crate::hooks::{Cmd, Why};
 use crate::item::Stack;
 use crate::menu::MenuKey;
 use super::ai::{EntityRef, GoalCtx};
-use glam::DVec3;
+use glam::{DVec3, IVec3};
+use world::BlockId;
 
 /// `ConversionTracker`：连着泡（冻）够 `total_affliction` 刻开始变，再过 `total_conversion` 刻变完；中间离开就从头来。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +88,7 @@ impl GoalCtx<'_> {
         (new.yaw, new.yaw_o, new.head, new.head_o, new.pitch, new.pitch_o) = (from.yaw, from.yaw_o, from.head, from.head_o, from.pitch, from.pitch_o);
         (new.hurt, new.invul, new.fire) = (from.hurt, from.invul, from.fire);
         let (a, b) = (new.ext_mut(), from.ext_mut());
-        (a.gear, a.drop_chances) = (b.gear, b.drop_chances);
+        (a.gear, a.drop_chances) = (b.gear.clone(), b.drop_chances);
         new.leash = from.leash.take();
         new.effects.clone_from(&from.effects);
         if from.baby() {
@@ -108,8 +109,13 @@ pub struct Interaction<'a> {
     pub(super) mobs: &'a mut Mobs,
     pub(super) i: usize,
     /// 手里拿着什么（原版物品不带命名空间）。
-    pub held: Option<&'a str>,
+    pub held: Option<&'static str>,
     pub env: &'a Env,
+    pub(super) get: &'a (dyn Fn(IVec3) -> BlockId + Sync),
+    /// 这一次右键掷好的两个随机数。
+    pub(super) rolls: (f32, f32),
+    /// 引擎自己的那一半已经做过，或者实体类说了不要：返回 `Pass` 时直接轮到手里的物品。
+    pub(super) settled: bool,
 }
 
 impl Interaction<'_> {
@@ -119,6 +125,18 @@ impl Interaction<'_> {
 
     pub fn mob_mut(&mut self) -> &mut Mob {
         &mut self.mobs.list[self.i]
+    }
+
+    /// `super.mobInteract`：做引擎自己的那一半（喂食、驯服、骑……），返回它的结果，引擎就不再做一遍。
+    /// 不调它、也不调 [`Self::skip_engine`] 的，返回 `Used::Pass` 时引擎照旧接着做。
+    pub fn super_mob_interact(&mut self) -> Used {
+        self.settled = true;
+        self.mobs.engine_interact(self.i, self.held, self.env, self.get, self.rolls)
+    }
+
+    /// 不要引擎自己的那一半：重写了 `mobInteract`、没调 `super` 的就是这样。
+    pub fn skip_engine(&mut self) {
+        self.settled = true;
     }
 
     /// 右键的玩家的实体编号。
@@ -156,8 +174,17 @@ impl Interaction<'_> {
 
 impl Mobs {
     /// 实体类重写的 `mobInteract`；没重写的返回 None。
-    pub(super) fn class_interact(&mut self, i: usize, held: Option<&str>, env: &Env) -> Option<Used> {
+    pub(super) fn class_interact(
+        &mut self,
+        i: usize,
+        held: Option<&'static str>,
+        env: &Env,
+        get: &(dyn Fn(IVec3) -> BlockId + Sync),
+        rolls: (f32, f32),
+    ) -> Option<Used> {
         let f = types::get(self.list[i].kind)?.builder.class.mob_interact?;
-        Some(f(&mut Interaction { mobs: self, i, held, env })).filter(|u| !matches!(u, Used::Pass))
+        let mut it = Interaction { mobs: self, i, held, env, get, rolls, settled: false };
+        let u = f(&mut it);
+        (it.settled || !matches!(u, Used::Pass)).then_some(u)
     }
 }

@@ -78,7 +78,7 @@ pub enum Show {
     Crash { wood: Vec<(DVec3, BlockId)>, leaves: Vec<(DVec3, BlockId)> },
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
-    Firework { pos: DVec3, vel: DVec3, tag: u32 },
+    Firework { pos: DVec3, vel: DVec3, firework: sim::item::FireworkRef },
     /// 被冲走的东西（`sim::level::Event::Swallow`）。
     Flushed { pos: DVec3, stack: Stack },
     /// 玩家扩展要冒的粒子。
@@ -238,7 +238,7 @@ impl Game {
                 Lv::Crush { body, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, Cause::Anvil, damage)),
                 Lv::Crash { wood, leaves } => out.push(Show::Crash { wood, leaves }),
                 Lv::Trail { pos, vel } => out.push(Show::Trail { pos, vel }),
-                Lv::Firework { pos, vel, tag } => out.push(Show::Firework { pos, vel, tag }),
+                Lv::Firework { pos, vel, firework } => out.push(Show::Firework { pos, vel, firework }),
                 Lv::Burst { body, damage, at } => _ = hit(&mut crowd, body).map(|p| p.hurt_by(w, Hit::new(Cause::Firework, damage).from(at))),
                 Lv::Flare { body, damage } => _ = hit(&mut crowd, body).map(|p| p.flare(w, damage)),
                 Lv::Harm { body, cause, damage } => _ = hit(&mut crowd, body).map(|p| p.hurt_in(w, cause, damage)),

@@ -70,7 +70,7 @@ impl LootCx<'_> {
 
     /// 手里的工具。
     pub fn tool(&self) -> Slot {
-        self.tool.flatten()
+        self.tool.clone().flatten()
     }
 
     /// 生物是不是玩家打死的。
@@ -297,7 +297,7 @@ impl Cond {
                         })
                     })
             }
-            Cond::Tool(names) => match cx.tool {
+            Cond::Tool(names) => match cx.tool.clone() {
                 None => false,
                 Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))),
             },
@@ -1024,7 +1024,7 @@ impl Rules {
         }
         let own = self.jar_loot.blocks.get(name);
         let Loot { block, tool, above, random } = c;
-        let base = if own.is_none() { self.table(name, Loot { block, tool, above, random: &mut *random }) } else { Vec::new() };
+        let base = if own.is_none() { self.table(name, Loot { block, tool: tool.clone(), above, random: &mut *random }) } else { Vec::new() };
         if own.is_none() && self.jar_loot.modifiers.is_empty() {
             return base;
         }

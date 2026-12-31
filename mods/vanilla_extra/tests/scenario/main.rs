@@ -20,6 +20,8 @@ mod enchantment_wear_jar;
 mod enchantments;
 mod enchantments_jar;
 mod enderman;
+mod exploration_maps;
+mod exploration_maps_jar;
 mod jar_villages;
 mod loom;
 mod loom_jar;

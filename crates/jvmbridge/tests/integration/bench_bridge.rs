@@ -89,10 +89,41 @@ fn bench() {
     let mut eat = || {
         g.player.vitals.food = 0;
         g.lv.events.clear();
-        std::hint::black_box(item_use::finish(&mut g.player, &mut g.lv, held, &mut |p, _, s| p.consume(s.name(), &f)));
+        std::hint::black_box(item_use::finish(&mut g.player, &mut g.lv, held.clone(), &mut |p, _, s| p.consume(s.name(), &f)));
     };
     eat();
     assert_eq!(jvmbridge::upcalls() - before, 1, "前提：吃完进一次 JVM");
     (0..WARM).for_each(|_| eat());
     time("一次吃完回调（finishUsingItem，里面调 super）", 20_000, eat);
+}
+
+/// 生物每刻回调的代价（openspec 变更 bridge-hooks 3.3）：1000 只猪、1000 只什么都没重写的、1000 只三个每刻的方法都重写成空的。
+#[test]
+#[ignore = "计时程序，不断言；跑法见文件头"]
+fn mobs() {
+    use glam::DVec3;
+    use sim::mob::Kind;
+    let dir = TempDir::new();
+    copy_test_jar(&subdir(&dir.0, "mods"), MOD);
+    let s = start(&dir.0);
+    const N: usize = 1000;
+    let mut tick = |name: &str| {
+        let mut g = game(&s);
+        let kind = Kind::named(name).expect("种类");
+        for i in 0..N {
+            // 都在 64 格以内：离得更远的会冻住，不走
+            g.mobs.spawn(kind, DVec3::new((i % 32) as f64 * 2.5 - 38.75, 64.0, (i / 32) as f64 * 2.5 - 38.75), false, true);
+        }
+        g.mob_ticks(300);
+        let before = jvmbridge::upcalls();
+        g.mob_ticks(1);
+        let calls = jvmbridge::upcalls() - before;
+        (time(&format!("走一刻，{N} 只 {name}，进 JVM {calls} 次"), 20, || g.mob_ticks(1)), calls)
+    };
+    tick("pig");
+    let (plain, calls) = tick("rmc_test_bench:plain");
+    assert_eq!(calls, 0, "没重写的不该进 JVM");
+    let (hollow, calls) = tick("rmc_test_bench:hollow");
+    assert_eq!(calls, 3 * N as u64, "前提：三个方法每只每刻各进一次");
+    println!("→ 每次回调 {:.0} 纳秒", (hollow - plain) / (3 * N) as f64);
 }

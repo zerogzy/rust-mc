@@ -44,7 +44,7 @@ fn game() -> (Game, RulesDir) {
     let mut mobs = Mobs::new(1);
     mobs.set_hooks(hooks.clone());
     let player = Player::new(DVec3::new(0.5, 64.0, -4.5), GameMode::Survival);
-    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() };
+    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [const { None }; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() };
     (g, rules)
 }
 
@@ -85,7 +85,7 @@ fn set(g: &mut Game, p: IVec3, id: BlockId) {
 /// `p` 这一格容器里的东西：(第几格, 物品名, 数量)。没有方块实体时 panic。
 fn contents(g: &Game, p: IVec3) -> Vec<(usize, &'static str, u8)> {
     let be = g.lv.entities.get(&p).unwrap_or_else(|| panic!("{p} 没有方块实体"));
-    be.items.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s.name(), s.count))).collect()
+    be.items.iter().enumerate().filter_map(|(i, s)| s.clone().map(|s| (i, s.name(), s.count))).collect()
 }
 
 /// 家具模组的 `example_chest`。
@@ -167,7 +167,7 @@ fn 柜台还是三排箱子() {
             ate: None,
             eye,
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,
@@ -212,7 +212,7 @@ fn comparator_reads(g: &mut Game, container: BlockId) -> (u16, Option<&'static s
     set(g, P0, modapi::AIR);
     set(g, P0, container);
     let stone = item("minecraft:stone", 64);
-    edit(g, |e| e.entity(P0).items.fill(Some(stone)));
+    edit(g, |e| e.entity(P0).items.fill(Some(stone.clone())));
     // facing 是输入那一面：朝西 = 读西边的 P0
     set(g, at, state("minecraft:comparator", &[("facing", "west")]));
     g.tick(4);

@@ -59,7 +59,7 @@ impl Panel {
         }
         if let Some(ie) = &mut self.ie {
             ie.carrying = inv.carried.is_some();
-            ie.carried = inv.carried;
+            ie.carried = inv.carried.clone();
             return ie.sync(e);
         }
     }

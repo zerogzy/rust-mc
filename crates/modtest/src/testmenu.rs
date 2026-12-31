@@ -123,7 +123,7 @@ pub fn clear_taken() {
 }
 
 fn note_taken(_: &mut Level, s: &Stack) {
-    TAKEN.with(|t| t.borrow_mut().push(*s));
+    TAKEN.with(|t| t.borrow_mut().push(s.clone()));
 }
 
 /// 只看组件：物品是什么不管，装着水就行。
@@ -140,7 +140,7 @@ struct Grabber;
 
 impl sim::item_behavior::ItemBehaviour for Grabber {
     fn override_stacked_on_other(&self, c: &mut sim::item_behavior::StackClick) -> bool {
-        c.other = c.other.and_then(|s| s.with(s.count.saturating_sub(2)));
+        c.other = c.other.clone().and_then(|s| s.with(s.count.saturating_sub(2)));
         true
     }
 }

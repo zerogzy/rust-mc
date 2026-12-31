@@ -307,9 +307,9 @@ impl Edits<'_> {
                 vec![(IVec3::new(0, 0, 1), v), (IVec3::new(2, 0, 1), v)]
             }
             Mb::AutoWorkbench => one(IVec3::new(1, 0, 2), inv(1, 16)),
-            Mb::Sawmill => one(IVec3::new(0, 1, 2), (wear(items.first().copied().flatten()) * 15.0).ceil() as u8),
+            Mb::Sawmill => one(IVec3::new(0, 1, 2), (wear(items.first().cloned().flatten()) * 15.0).ceil() as u8),
             Mb::ArcFurnace => {
-                let e = super::arcfurnace::ELECTRODES.map(|i| wear(items.get(i).copied().flatten()) as f64).fold(f64::INFINITY, f64::min);
+                let e = super::arcfurnace::ELECTRODES.map(|i| wear(items.get(i).cloned().flatten()) as f64).fold(f64::INFINITY, f64::min);
                 vec![(IVec3::new(0, 1, 4), inv(0, 12)), (IVec3::new(2, 4, 2), (e.max(0.0) as f32 * 15.0).ceil() as u8)]
             }
             // makeForSiloLike：主方块 (1,0,1) 按总量，每层一圈 8 格按这层装了多少
@@ -353,7 +353,7 @@ impl Edits<'_> {
         let k = mb_of(id)?;
         let (m, here) = self.mb_master(u.pos, id)?;
         self.mb_prepare(m, k);
-        let held = h.held.map(|s| s.name()).unwrap_or("");
+        let held = h.held.clone().map(|s| s.name()).unwrap_or("");
         // RedstoneControl.click
         if held == "ie_screwdriver" && k.rs_ports().contains(&here) {
             let t = self.tech(m);
@@ -364,14 +364,14 @@ impl Edits<'_> {
         }
         // MetalPressLogic.click：潜行空手取下模具；拿着模具换上
         if k == Mb::MetalPress {
-            let old = self.lv.entities[&m].items[0];
+            let old = self.lv.entities[&m].items[0].clone();
             let new = if h.shift && old.is_some() {
                 Some(None)
             } else {
-                h.held.filter(|s| recipe::is_mold(s.id)).map(|s| Some(Stack { count: 1, ..s }))
+                h.held.clone().filter(|s| recipe::is_mold(s.id)).map(|s| Some(Stack { count: 1, ..s }))
             };
             let Some(new) = new else { return Some(Did::Pass) };
-            self.entity(m).items[0] = new;
+            self.entity(m).items[0] = new.clone();
             if new.is_some() {
                 h.spend();
             }
@@ -457,10 +457,10 @@ impl Edits<'_> {
     /// getRecipe：原料有配方，产物放得下，杂酚油装得下。
     fn coke_recipe(&self, m: IVec3) -> Option<usize> {
         let be = self.lv.entities.get(&m)?;
-        let input = be.items[0]?;
+        let input = be.items[0].clone()?;
         let r = recipe::coke(&input)?;
         let rec = &COKE[r];
-        let out_ok = match be.items[1] {
+        let out_ok = match be.items[1].clone() {
             None => true,
             Some(o) => o.id == rec.out.id && o.count as u32 + rec.out.count as u32 <= 64,
         };
@@ -487,15 +487,15 @@ impl Edits<'_> {
                 if let Some(r) = self.coke_recipe(m) {
                     let rec = &COKE[r];
                     let be = self.lv.entities.get_mut(&m).unwrap();
-                    let item_space = be.items[1].map_or(64, |o| o.count as i32);
+                    let item_space = be.items[1].clone().map_or(64, |o| o.count as i32);
                     let tank = &mut be.tech.as_mut().unwrap().tanks[0];
                     let fluid_space = tank.space(12000);
                     let space = (item_space / rec.out.count as i32).min(if rec.creosote > 0 { fluid_space / rec.creosote } else { i32::MAX });
-                    let input = be.items[0].unwrap();
+                    let input = be.items[0].clone().unwrap();
                     let n = space.min((input.count as i32).min(rec.input.count as i32)).max(0);
                     be.items[0] = input.with(input.count - n as u8);
                     let made = rec.out.count as i32 * n;
-                    be.items[1] = match be.items[1] {
+                    be.items[1] = match be.items[1].clone() {
                         Some(o) => o.with((o.count as i32 + made).min(255) as u8),
                         None => Stack::new(rec.out.id, 0).with(made as u8),
                     };
@@ -541,11 +541,11 @@ impl Edits<'_> {
     fn furnace_recipe(&self, m: IVec3, k: Mb) -> Option<FRec> {
         let items = &self.lv.entities.get(&m)?.items;
         let r = match k {
-            Mb::AlloySmelter => FRec::Alloy(recipe::alloy(&items[0]?, &items[1]?)?),
-            _ => FRec::Blast(recipe::blast(&items[0]?)?),
+            Mb::AlloySmelter => FRec::Alloy(recipe::alloy(&items[0].clone()?, &items[1].clone()?)?),
+            _ => FRec::Blast(recipe::blast(&items[0].clone()?)?),
         };
         for (out, slot) in r.outputs(k) {
-            if let Some(cur) = items[slot]
+            if let Some(cur) = items[slot].clone()
                 && (cur.id != out.id || cur.count as u32 + out.count as u32 > 64)
             {
                 return None;
@@ -598,7 +598,7 @@ impl Edits<'_> {
         if burn <= 0 && self.furnace_recipe(m, k).is_some() {
             let fs = if k == Mb::AlloySmelter { 2 } else { 1 };
             let items = &mut self.lv.entities.get_mut(&m).unwrap().items;
-            if let Some(fuel) = items[fs] {
+            if let Some(fuel) = items[fs].clone() {
                 let added = if k == Mb::AlloySmelter { rules().fuel(fuel.id) as i32 } else { recipe::blast_fuel(&fuel) };
                 if added > 0 {
                     last = added;
@@ -623,7 +623,7 @@ impl Edits<'_> {
         // 改良高炉：每 8 刻把钢和炉渣往前后的容器里推
         if k == Mb::AdvBlastFurnace && self.lv.time % 8 == 0 {
             for (slot, at, face) in [(2, IVec3::new(1, 0, -1), IVec3::NEG_Z), (3, IVec3::new(1, 0, 3), IVec3::Z)] {
-                let Some(s) = self.lv.entities[&m].items[slot] else { continue };
+                let Some(s) = self.lv.entities[&m].items[slot].clone() else { continue };
                 let (Some(q), Some(side)) = (self.mb_abs(m, id, at), self.mb_dir(m, id, face)) else { continue };
                 if !self.is_container(q) {
                     continue;
@@ -640,12 +640,12 @@ impl Edits<'_> {
         let ings = r.inputs();
         let items = &mut self.lv.entities.get_mut(&m).unwrap().items;
         for &i in inputs {
-            let Some(s) = items[i] else { continue };
+            let Some(s) = items[i].clone() else { continue };
             let need = ings.iter().find(|g| g.test_size(&s)).map_or(0, |g| g.count);
             items[i] = s.with(s.count.saturating_sub(need));
         }
         for (out, slot) in r.outputs(k) {
-            items[slot] = match items[slot] {
+            items[slot] = match items[slot].clone() {
                 Some(c) => c.with(c.count + out.count),
                 None => Some(out),
             };
@@ -732,8 +732,8 @@ impl FRec {
     /// 产物和放到第几格。
     fn outputs(self, k: Mb) -> Vec<(Stack, usize)> {
         match self {
-            FRec::Blast(i) => [Some((BLAST[i].out, 2)), BLAST[i].slag.map(|s| (s, 3))].into_iter().flatten().collect(),
-            FRec::Alloy(i) => vec![(ALLOY[i].out, if k == Mb::AlloySmelter { 3 } else { 2 })],
+            FRec::Blast(i) => [Some((BLAST[i].out.clone(), 2)), BLAST[i].slag.clone().map(|s| (s, 3))].into_iter().flatten().collect(),
+            FRec::Alloy(i) => vec![(ALLOY[i].out.clone(), if k == Mb::AlloySmelter { 3 } else { 2 })],
         }
     }
 }
@@ -1252,7 +1252,7 @@ impl Edits<'_> {
             (Mb::ChunkLoader, 0, true) => super::chunkloader::is_paper(s),
             (Mb::Derrick, 0, true) => s.name() == "fluid_pipe",
             // FilteredItemStackhandler：原料格放同样的或者有配方的；哪一格都能抽
-            (Mb::Coker, 0, true) => self.lv.entities.get(&m).and_then(|b| b.items.first().copied().flatten()).is_some_and(|c| c.same(s)) || recipe::coking_item(s),
+            (Mb::Coker, 0, true) => self.lv.entities.get(&m).and_then(|b| b.items.first().cloned().flatten()).is_some_and(|c| c.same(s)) || recipe::coking_item(s),
             (Mb::Coker, _, false) => true,
             (Mb::ArcFurnace, 16..=22, false) => true,
             _ => false,
@@ -1276,7 +1276,7 @@ impl Edits<'_> {
                     return Some(Some(s));
                 }
                 self.mb_prepare(m, k);
-                let took = self.bottling_insert(m, &[s], false).map_or(0, |t| t[0]);
+                let took = self.bottling_insert(m, &[s.clone()], false).map_or(0, |t| t[0]);
                 Some(s.with(s.count - took))
             }
             Mb::Shelf => self.shelf_put(p, side, s),
@@ -1305,12 +1305,12 @@ impl Edits<'_> {
         match k {
             // INPUT_POS (0,1,0)
             Mb::MetalPress if here == IVec3::new(0, 1, 0) => {
-                let Some(mold) = self.lv.entities[&m].items[0] else { return Some(s) };
+                let Some(mold) = self.lv.entities[&m].items[0].clone() else { return Some(s) };
                 let Some(r) = recipe::press(mold.id, &s) else { return Some(s) };
                 let p = match r {
                     recipe::Press::Std(i) => {
                         let g = &recipe::PRESS[i].0.inputs[0];
-                        Proc::in_world(i as i32, vec![Stack { count: g.count, ..s }])
+                        Proc::in_world(i as i32, vec![Stack { count: g.count, ..s.clone() }])
                     }
                     recipe::Press::Pack(input, n, out) => {
                         let mut p = Proc::in_world(-1, vec![Stack { count: n, ..input }]);
@@ -1325,7 +1325,7 @@ impl Edits<'_> {
             // isInInput(pos, false)：顶层中间三格；整叠一起（setProcessStacking）
             Mb::Crusher if here.y == 2 && here.x > 0 && here.x < 4 => {
                 let Some(i) = recipe::crusher(&s) else { return Some(s) };
-                if self.proc_add(m, k, Proc::in_world(i as i32, vec![s]), simulate, true) { None } else { Some(s) }
+                if self.proc_add(m, k, Proc::in_world(i as i32, vec![s.clone()]), simulate, true) { None } else { Some(s) }
             }
             // InsertOnlyInventory：一次一根
             Mb::Sawmill if here == super::sawmill::INPUT => {
@@ -1353,9 +1353,9 @@ impl Edits<'_> {
             }
             return true;
         }
-        let Some(&first) = items.first() else { return false };
-        let left = self.mb_collide_item(p, first, body);
-        items[0].count = left.map_or(0, |x| x.count);
+        let Some(first) = items.first().cloned() else { return false };
+        let left = self.mb_collide_item(p, first.clone(), body);
+        items[0].count = left.as_ref().map_or(0, |x| x.count);
         left.is_none_or(|x| x.count != first.count)
     }
 
@@ -1368,7 +1368,7 @@ impl Edits<'_> {
             // MetalPressLogic.onEntityCollision：INPUT_POS 上，按配方要的数量拿（getDisplayStack）
             Mb::MetalPress if here == IVec3::new(0, 1, 0) => {
                 self.mb_prepare(m, k);
-                let mold = self.lv.entities[&m].items[0]?;
+                let mold = self.lv.entities[&m].items[0].clone()?;
                 let r = recipe::press(mold.id, &s)?;
                 let (p, n) = match r {
                     recipe::Press::Std(i) => {

@@ -175,12 +175,12 @@ impl ExtraSlots {
 
     /// 这种格子的第一格里的东西。
     pub fn get(&self, id: &str) -> Slot {
-        self.table.index(id).and_then(|k| self.slots[k])
+        self.table.index(id).and_then(|k| self.slots[k].clone())
     }
 
     /// 同上，关掉显示的当作没有。
     pub fn shown(&self, id: &str) -> Slot {
-        self.table.index(id).filter(|&k| !self.hidden[k]).and_then(|k| self.slots[k])
+        self.table.index(id).filter(|&k| !self.hidden[k]).and_then(|k| self.slots[k].clone())
     }
 
     pub fn slot_mut(&mut self, id: &str) -> Option<&mut Slot> {

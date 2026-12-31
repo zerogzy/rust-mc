@@ -34,7 +34,7 @@ impl ContainerScreen for ModScreen<'_, '_> {
     }
 
     fn carried(&self) -> Option<Stack> {
-        self.port.inv().carried
+        self.port.inv().carried.clone()
     }
 
     fn max_stack_size(&self, slot: usize, stack: &Stack) -> i32 {

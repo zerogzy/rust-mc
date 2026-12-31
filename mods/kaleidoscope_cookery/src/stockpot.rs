@@ -95,7 +95,7 @@ fn cook(c: &mut BlockCtx, p: IVec3) {
         None => (0, Some(odd_stew()), 300, "bowl".into()),
     };
     let b = be(c, p);
-    b.items[INS] = out;
+    b.items[INS] = out.clone();
     b.data[1] = time;
     b.data[2] = out.map_or(1, |s| s.count.min(9) as u16);
     let h = home(c, p);
@@ -115,7 +115,7 @@ pub fn use_stockpot(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResul
         return r;
     }
     let h = held(c);
-    let name = name_of(h);
+    let name = name_of(h.clone());
     if on(id, "has_lid") {
         let lid = be(c, p).items[LID].take().or_else(|| st("stockpot_lid", 1));
         match (h, lid) {
@@ -169,7 +169,7 @@ pub fn use_stockpot(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResul
 
 fn serve(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     let left = be(c, p).data[2];
-    let Some(mut out) = be(c, p).items[INS].filter(|_| left > 0) else { return InteractionResult::Pass };
+    let Some(mut out) = be(c, p).items[INS].clone().filter(|_| left > 0) else { return InteractionResult::Pass };
     let vessel = home(c, p).vessel.clone();
     if !vessel.is_empty() {
         if name_of(held(c)) != vessel {

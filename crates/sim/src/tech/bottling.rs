@@ -60,7 +60,7 @@ impl Edits<'_> {
         }
         if p.r < 0 {
             // FluidUtils.fillFluidContainer：空桶装 1000
-            let c = p.out.first().copied();
+            let c = p.out.first().cloned();
             let filled = c.filter(|c| c.name() == "bucket" && tank.amount >= 1000).and_then(|_| fluid::bucket_of(tank.fluid));
             if let Some(b) = filled {
                 tank.drain(1000, true);
@@ -85,8 +85,8 @@ impl Edits<'_> {
                 (Proc::in_world(r as i32, disp), take)
             }
             None if input.first().is_some_and(fluid_item) => {
-                let one = Stack { count: 1, ..input[0] };
-                let mut p = Proc::in_world(-1, vec![one]);
+                let one = Stack { count: 1, ..input[0].clone() };
+                let mut p = Proc::in_world(-1, vec![one.clone()]);
                 p.out = vec![one];
                 let mut take = vec![0; input.len()];
                 take[0] = 1;
@@ -99,7 +99,7 @@ impl Edits<'_> {
 
     /// 锤子右键：切换“允许灌不满”。
     pub(crate) fn bottling_click(&mut self, m: IVec3, h: &mut Hand) -> Option<Did> {
-        if h.held.map(|s| s.name()) != Some("hammer") {
+        if h.held.clone().map(|s| s.name()) != Some("hammer") {
             return None;
         }
         let t = self.tech(m);

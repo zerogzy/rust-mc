@@ -83,9 +83,9 @@ impl Table {
         for t in self.r.tick() {
             match t {
                 Tell::View { seq, view } if seq >= self.port.sent => {
-                    let was = (self.port.inv.slots, self.port.inv.carried);
+                    let was = (self.port.inv.slots.clone(), self.port.inv.carried.clone());
                     assert!(self.port.show(&view), "服务端发的都解得开");
-                    self.seen.corrected += (was != (self.port.inv.slots, self.port.inv.carried)) as u32;
+                    self.seen.corrected += (was != (self.port.inv.slots.clone(), self.port.inv.carried.clone())) as u32;
                 }
                 Tell::Upgrade(r) => {
                     self.seen.refused += r.is_err() as u32;
@@ -227,12 +227,12 @@ fn 界面先算的和服务端一样() {
         .enumerate()
     {
         port.act(a.clone());
-        let mine = (port.inv.slots, port.inv.carried, port.lv.backpacks[pack].clone());
+        let mine = (port.inv.slots.clone(), port.inv.carried.clone(), port.lv.backpacks[pack].clone());
         let t = r.tick();
         let Some(Tell::View { seq, view }) = t.iter().find(|t| matches!(t, Tell::View { .. })) else { panic!("{a:?} 应有回音：{t:?}") };
         assert_eq!(*seq, n as u32 + 1);
         assert!(port.show(view));
-        let theirs = (port.inv.slots, port.inv.carried, port.lv.backpacks[pack].clone());
+        let theirs = (port.inv.slots.clone(), port.inv.carried.clone(), port.lv.backpacks[pack].clone());
         assert_eq!(mine, theirs, "{a:?}");
     }
 }

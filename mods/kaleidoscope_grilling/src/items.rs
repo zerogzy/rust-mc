@@ -236,12 +236,12 @@ impl ItemBehaviour for Thing {
 
     /// 合成：空白菜谱加一串 = 串谱；一瓶调料单放 = 倒空的瓶子；三根折耳根加一壶特级辣椒油 = 凉拌折耳根。
     fn craft_special(&self, grid: &[Slot], _: usize) -> Slot {
-        let used: Vec<Stack> = grid.iter().copied().flatten().collect();
+        let used: Vec<Stack> = grid.iter().cloned().flatten().collect();
         match (self.act, self.it.name.as_str()) {
-            (Act::Book, _) => book::written(&grid[book::recording(grid)?]?).into(),
+            (Act::Book, _) => book::written(&grid[book::recording(grid)?].clone()?).into(),
             (Act::Bottle, "empty_seasoning_bottle") => {
-                let [s] = used[..] else { return None };
-                let full = spice::is_bottle(&s) && (own(&s) != "empty_seasoning_bottle" || !rec(&s).season.is_empty());
+                let [s] = &used[..] else { return None };
+                let full = spice::is_bottle(s) && (own(s) != "empty_seasoning_bottle" || !rec(s).season.is_empty());
                 full.then(|| make("empty_seasoning_bottle", 1))
             }
             (_, "houttuynia") => cold(&used).then(|| make("cold_houttuynia", 1)),
@@ -253,14 +253,14 @@ impl ItemBehaviour for Thing {
     fn remaining_items(&self, grid: &[Slot]) -> Option<Vec<Slot>> {
         let mut out = vec![None; grid.len()];
         if let Some(i) = book::recording(grid) {
-            out[i] = grid[i].and_then(|s| s.with(1));
+            out[i] = grid[i].clone().and_then(|s| s.with(1));
             return Some(out);
         }
-        if !cold(&grid.iter().copied().flatten().collect::<Vec<_>>()) {
+        if !cold(&grid.iter().cloned().flatten().collect::<Vec<_>>()) {
             return None;
         }
-        let i = (0..grid.len()).find(|&i| grid[i].is_some_and(|s| premium(&s)))?;
-        let pot = grid[i]?;
+        let i = (0..grid.len()).find(|&i| grid[i].clone().is_some_and(|s| premium(&s)))?;
+        let pot = grid[i].clone()?;
         let (n, ty) = oil_of(&pot);
         out[i] = Some(kaleidoscope_cookery::stove::oil_pot(Stack { count: 1, ..pot }, n - 2, ty));
         Some(out)

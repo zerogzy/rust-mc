@@ -10,6 +10,7 @@
 use crate::Game;
 use glam::DVec3;
 use sim::collide::Blocks;
+use sim::commands::Turn;
 use sim::mob::Mobs;
 use sim::level::View;
 use sim::player::remote::{REST, most_floating};
@@ -36,12 +37,12 @@ pub struct Report {
     pub horizontal_collision: bool,
 }
 
-/// 要告诉客户端的：到这里来，速度清零。`turn` 是 None 就保持他自己的朝向。
+/// 要告诉客户端的：到这里来，速度清零。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub id: i32,
     pub pos: DVec3,
-    pub turn: Option<[f32; 2]>,
+    pub turn: Turn,
 }
 
 /// 骑手报来的坐骑的一步（openspec 变更 net-mounts）。数都是有限的，收包的地方查过。
@@ -188,17 +189,45 @@ impl Walk {
         self.led.tick(most_floating(gravity));
     }
 
-    fn place(&mut self, pos: DVec3, turn: Option<[f32; 2]>) {
+    fn place(&mut self, pos: DVec3, turn: Turn) {
         self.id = self.id.wrapping_add(1);
         self.out.push(Place { id: self.id, pos, turn });
     }
 
     /// 被传送到 `p` 现在的地方了。当场就告诉他，不等那里的区块：区块没到的人不走刻，等到 [`Self::begin`] 才说的话，他一直
     /// 留在原处。传到原地的也算，浮空的刻数清零（`ServerPlayer.teleportTo`、`ServerGamePacketListenerImpl.teleport`）。
-    pub(crate) fn moved(&mut self, p: &Player) {
-        self.at = None;
-        self.begin(p, false);
+    ///
+    /// `turn` = 朝向怎么说；没写朝向的保持客户端自己的。
+    pub(crate) fn moved(&mut self, p: &Player, turn: Turn) {
+        // 附着时被传送的不附着了，朝向是对象的（`ServerPlayer.teleportTo` 先 `setCamera(this)`，那里说的是绝对的）
+        if std::mem::take(&mut self.watching) {
+            self.at = None;
+        }
+        self.sent(p, turn);
         self.at = Some((p.pos, [p.y_rot, p.x_rot]));
+    }
+
+    /// 下次告诉他在哪时朝向说绝对的。
+    pub(crate) fn face(&mut self) {
+        self.at = None;
+    }
+
+    /// 告诉他 `p` 现在在哪。相对的朝向只有上次说过以后服务端没有另外转过他才行，转过就说绝对的。
+    fn sent(&mut self, p: &Player, mut turn: Turn) {
+        let now = [p.y_rot, p.x_rot];
+        for (axis, (relative, by)) in turn.0.iter_mut().enumerate() {
+            // 他照上次说的加上 `by` 会朝哪，和服务端现在的差多少。偏航客户端不收回 ±180 以内，服务端收，差整圈不算；俯仰两边都截住
+            let off = self.at.map_or(f32::MAX, |(_, was)| match axis {
+                0 => (now[0] - *by - was[0].rem_euclid(360.0) + 180.0).rem_euclid(360.0) - 180.0,
+                _ => now[1] - (was[1] + *by).clamp(-90.0, 90.0),
+            });
+            if *relative && off.abs() > 1e-3 {
+                (*relative, *by) = (false, now[axis]);
+            }
+        }
+        self.place(p.pos, turn);
+        // `resetFlyingTicks`
+        (self.afloat.ticks, self.led.ticks) = (0, 0);
     }
 
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。
@@ -212,9 +241,7 @@ impl Walk {
     pub(crate) fn begin(&mut self, p: &Player, carried: bool) {
         let now = (p.pos, [p.y_rot, p.x_rot]);
         if self.at.is_none() || !carried && self.at != Some(now) {
-            self.place(now.0, Some(now.1));
-            // `resetFlyingTicks`
-            (self.afloat.ticks, self.led.ticks) = (0, 0);
+            self.sent(p, Turn::KEEP);
         }
     }
 
@@ -222,7 +249,7 @@ impl Walk {
     /// 不然他接着报附身之前的地方（`ServerPlayer.setCamera` 也传送一次）。
     pub(crate) fn watch(&mut self, p: &Player, now: bool) {
         if std::mem::replace(&mut self.watching, now) && !now {
-            self.place(p.pos, Some([p.y_rot, p.x_rot]));
+            self.place(p.pos, Turn::to([p.y_rot, p.x_rot]));
         }
         if now {
             self.queue.clear();
@@ -245,7 +272,7 @@ impl Walk {
                 let from = p.pos;
                 let fast = checked && (to - first).length_squared() - p.delta.length_squared() > most * steps as f64;
                 if fast || !p.moved_to(w, to, r.on_ground, r.horizontal_collision) {
-                    self.place(p.pos, None);
+                    self.place(p.pos, Turn::KEEP);
                 } else {
                     p.reported = Some(p.pos - from);
                     self.afloat.now = self.no_flight && p.floats(w);
@@ -293,7 +320,7 @@ impl Walk {
 impl Game {
     /// 手里有胡萝卜钓竿。
     pub(crate) fn holds_rod(&self) -> bool {
-        [self.inv.selected_stack(), self.inv.offhand].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
+        [self.inv.selected_stack(), self.inv.offhand.clone()].iter().flatten().any(|s| s.name() == "carrot_on_a_stick")
     }
 
     /// 自己正驾驶着的坐骑：往哪走听自己的。

@@ -166,7 +166,7 @@ fn snapshot(g: &Game) -> Vec<(IVec3, BlockId)> {
 fn hurt_and_break_ignores_items_without_durability() {
     let pebbles = stack("rmc_test_a:pebble", 3);
     let player = survivor();
-    let mut u = ItemUse::new(&player, Some(pebbles), false, false);
+    let mut u = ItemUse::new(&player, Some(pebbles.clone()), false, false);
     assert!(!u.hurt_and_break(5), "没有耐久的物品不会坏，应返回 false");
     assert_eq!(u.stack(), Some(pebbles), "这一叠应不变");
 }
@@ -177,7 +177,7 @@ fn hurt_without_breaking_stops_one_short() {
     let wand = stack("rmc_test_a:wand", 1);
     assert_eq!(wand.damage, 0, "前提：wand 是新的");
     let player = survivor();
-    let mut u = ItemUse::new(&player, Some(wand), false, false);
+    let mut u = ItemUse::new(&player, Some(wand.clone()), false, false);
     u.hurt_without_breaking(100);
     let left = u.stack().expect("物品应还在");
     assert_eq!((left.id, left.count, left.damage), (wand.id, 1, 2), "耐久 3 的 wand 最多损坏到 2");
@@ -268,7 +268,7 @@ fn vanilla_stairs_still_rotate() {
 fn placement_query_matches_real_placement() {
     let (mut g, _rules) = game_with_lone_stone();
     let stairs = stack("minecraft:oak_stairs", 2);
-    g.held = Some(stairs);
+    g.held = Some(stairs.clone());
     ask(&[Ask::Placement(stairs.id)], false);
     let fired = g.right_click(LONE, W, UPPER);
     assert!(!fired.cancelled, "前提：事件放行");
@@ -339,7 +339,7 @@ fn placement_query_blocked_by_player() {
 fn placement_query_leaves_world_alone() {
     let (mut g, _rules) = game_with_lone_stone();
     let stairs = stack("minecraft:oak_stairs", 2);
-    g.held = Some(stairs);
+    g.held = Some(stairs.clone());
     let before = snapshot(&g);
     assert_eq!(before.len(), 11 * 11 * 7);
     assert!(before.contains(&(BESIDE, AIR)), "前提：要放的那格在比较的范围里");

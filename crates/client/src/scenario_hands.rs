@@ -36,8 +36,8 @@ fn player(left_handed: bool) -> Player {
 fn holding(p: &Player, main: Option<Stack>, off: Option<Stack>) -> Hands {
     let mut h = Hands::default();
     for _ in 0..20 {
-        h.tick(p, 0, main);
-        h.tick_off(off);
+        h.tick(p, 0, main.clone());
+        h.tick_off(off.clone());
     }
     h
 }
@@ -125,7 +125,7 @@ fn dip(was: Stack, slot: usize, now: Stack) -> [f32; 2] {
     let mut h = holding(&p, Some(was), None);
     assert_eq!(h.height, 1.0, "前提：拿稳了");
     let each = [0; 3].map(|_| {
-        h.tick(&p, slot, Some(now));
+        h.tick(&p, slot, Some(now.clone()));
         h.height
     });
     [each[0], each.into_iter().fold(1.0, f32::min)]
@@ -135,11 +135,11 @@ fn dip(was: Stack, slot: usize, now: Stack) -> [f32; 2] {
 #[test]
 fn same_item_with_other_contents_dips() {
     let pick = Stack::named("iron_pickaxe", 1).expect("有铁镐");
-    let named = Stack { title: sim::item::title_id("老伙计"), ..pick };
+    let named = Stack { title: sim::item::Name::new("老伙计"), ..pick.clone() };
     for slot in [0, 1] {
-        assert!(dip(pick, slot, named)[0] < 0.7, "第 {slot} 格：起了名的");
-        assert_eq!(dip(pick, slot, Stack { damage: 7, ..pick }), [1.0; 2], "第 {slot} 格：只差耐久");
-        assert_eq!(dip(pick, slot, pick), [1.0; 2], "第 {slot} 格：一样的");
+        assert!(dip(pick.clone(), slot, named.clone())[0] < 0.7, "第 {slot} 格：起了名的");
+        assert_eq!(dip(pick.clone(), slot, Stack { damage: 7, ..pick.clone() }), [1.0; 2], "第 {slot} 格：只差耐久");
+        assert_eq!(dip(pick.clone(), slot, pick.clone()), [1.0; 2], "第 {slot} 格：一样的");
     }
     let some = |n| Stack::named("stone", n).expect("有石头");
     assert_eq!(dip(some(9), 0, some(8)), [1.0; 2], "用掉一个");
@@ -161,7 +161,7 @@ fn offhand_dips_for_other_contents_too() {
             both(&first(&h, &p))[1].distance(rest)
         };
         let s = stone().unwrap();
-        assert!(after(Stack { title: sim::item::title_id("老伙计"), ..s }) > 0.05);
+        assert!(after(Stack { title: sim::item::Name::new("老伙计"), ..s.clone() }) > 0.05);
         assert!(after(s) < 1e-5);
     });
 }
@@ -171,13 +171,13 @@ fn offhand_dips_for_other_contents_too() {
 fn backpack_only_dips_when_the_slot_changes() {
     crate::testkit::with_mods(concat!(module_path!(), "::backpack_only_dips_when_the_slot_changes"), &[&sophisticatedbackpacks::MOD], || {
         let a = Stack::named("sophisticatedbackpacks:backpack", 1).expect("有背包");
-        let b = Stack { tag: a.tag + 1, ..a };
-        assert_eq!(dip(a, 0, b), [1.0; 2], "同一格里内容变了");
-        let [first, low] = dip(a, 1, b);
+        let b = Stack { tag: a.tag + 1, ..a.clone() };
+        assert_eq!(dip(a.clone(), 0, b.clone()), [1.0; 2], "同一格里内容变了");
+        let [first, low] = dip(a.clone(), 1, b);
         assert!(first < 0.7, "换了格：{first}");
         assert_eq!(low, first, "只落一刻");
         // 两个一模一样的也落
-        assert_eq!(dip(a, 1, a), [first; 2]);
+        assert_eq!(dip(a.clone(), 1, a), [first; 2]);
     });
 }
 
@@ -185,8 +185,8 @@ fn backpack_only_dips_when_the_slot_changes() {
 #[test]
 fn turning_the_projector_does_not_dip() {
     let a = Stack::named("projector", 1).expect("有投影仪");
-    let b = Stack { tag: a.tag + 1, ..a };
-    assert_eq!(dip(a, 0, b), [1.0; 2]);
+    let b = Stack { tag: a.tag + 1, ..a.clone() };
+    assert_eq!(dip(a.clone(), 0, b.clone()), [1.0; 2]);
     assert!(dip(a, 1, b)[0] < 0.7);
 }
 

@@ -55,12 +55,12 @@ impl Mix {
 
     /// 摇出来的。
     pub fn result(&self) -> Slot {
-        self.slots()[SLOTS]
+        self.slots()[SLOTS].clone()
     }
 
     /// 写在物品上的；没有的是空的。
     pub fn of(s: &Stack) -> Mix {
-        let list = || match patch(s.comps).get(DATA)?.as_ref()?.as_compound()?.get(KEY)? {
+        let list = || match patch(&s.comps).get(DATA)?.as_ref()?.as_compound()?.get(KEY)? {
             Nbt::String(v) => Some(v.clone()),
             _ => None,
         };
@@ -73,7 +73,7 @@ impl Mix {
 
     /// 写到物品上，`custom_data` 里别人的不动。
     pub fn write(&self, mut s: Stack) -> Stack {
-        let mut data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+        let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
         if self.is_empty() {
             data.remove(KEY);
         } else {
@@ -105,7 +105,7 @@ pub fn shake(m: &Mix, used: u32) -> Slot {
         // handRecipe：配方对上就是那杯，对不上是特调
         89..99 => {
             let have: Vec<BlockId> = m.slots()[..SLOTS].iter().flatten().map(|s| s.id).collect();
-            recipes().shaker.iter().find(|r| matches(&r.ins, &have)).map(|r| r.out).or_else(|| st("signature_cocktail", 1))
+            recipes().shaker.iter().find(|r| matches(&r.ins, &have)).map(|r| r.out.clone()).or_else(|| st("signature_cocktail", 1))
         }
         _ => st("mystery_cocktail", 1),
     }
