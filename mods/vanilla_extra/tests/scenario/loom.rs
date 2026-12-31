@@ -11,7 +11,7 @@ use glam::IVec3;
 use modtest::{RulesDir, sim};
 use sim::commands::snbt;
 use sim::components;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::menu::{MenuKey, MenuTypes};
 use sim::player::GameMode;
 use sim::uses::Menu;
@@ -241,18 +241,18 @@ fn selectable_patterns() {
 #[test]
 fn keeps_everything_on_the_banner() {
     const LORE: &str = "minecraft:lore";
-    let mut home = Stack { title: title_id("家"), ..banner("blue", 2, 3) };
+    let mut home = Stack { title: Name::new("家"), ..banner("blue", 2, 3) };
     let lore = snbt::parse(r#"["旧"]"#).expect("写法是对的");
     components::apply(&mut home, &[(LORE.to_string(), Some(lore.clone()))].into());
     let mut t = Table::new();
     for color in COLORS {
-        t.load(&[home, stack(&format!("{color}_dye"), 1)]);
+        t.load(&[home.clone(), stack(&format!("{color}_dye"), 1)]);
         t.button(circle() as i32);
         let out = t.slot(RESULT).unwrap_or_else(|| panic!("{color}：应有结果"));
-        assert_eq!((out.name(), out.count, out.title), ("blue_banner", 1, home.title), "{color}：还是蓝旗，名字还在");
+        assert_eq!((out.name(), out.count, out.title), ("blue_banner", 1, home.title.clone()),"{color}：还是蓝旗，名字还在");
         assert_eq!(layers(&out), [layer("creeper", "red"), layer("border", "black"), layer("circle", color)], "{color}：新的一层在最上面");
         assert!(components::get(&out, LORE).is_some_and(|l| components::equal(&l, &lore)), "{color}：别的组件还在");
-        assert_eq!(t.slot(BANNER), Some(home), "{color}：放着的旗没有变");
+        assert_eq!(t.slot(BANNER), Some(home.clone()), "{color}：放着的旗没有变");
     }
 }
 
