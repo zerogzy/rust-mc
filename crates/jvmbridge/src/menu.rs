@@ -118,15 +118,18 @@ impl MenuLogic for JavaMenu {
         let moved = item::call(None, |env, c| {
             let a = env.new_int_array(before.len() as i32)?;
             env.set_int_array_region(&a, 0, &before)?;
-            let a = env.call_static_method(c, "menuQuickMove", "(I[I)[I", &[JValue::Int(index as i32), JValue::Object(&a)])?.l()?;
-            ints(env, a.into())
+            let a = env.call_static_method(c, "menuQuickMove", "(I[I)[Ljava/lang/Object;", &[JValue::Int(index as i32), JValue::Object(&a)])?.l()?;
+            let n = env.get_object_array_element(JObjectArray::from(a), 0)?;
+            let Some(v) = ints(env, n.into())? else { return Ok(None) };
+            // 返回的数组还引用着，句柄这时候都有效
+            Ok(Some(v.chunks_exact(PER_SLOT).map(be::stack).collect::<Result<Vec<_>, _>>()))
         });
         let done = moved.and_then(|v| {
-            let v = v.ok_or("没有返回格子")?;
-            if v.len() != before.len() {
-                return Err(format!("返回了 {} 个数，要 {}", v.len(), before.len()));
+            let v = v.ok_or("没有返回格子")??;
+            if v.len() != slots.len() {
+                return Err(format!("返回了 {} 格，要 {}", v.len(), slots.len()));
             }
-            v.chunks_exact(PER_SLOT).map(be::stack).collect::<Result<Vec<_>, _>>()
+            Ok(v)
         });
         match done {
             Ok(v) => slots.clone_from_slice(&v),

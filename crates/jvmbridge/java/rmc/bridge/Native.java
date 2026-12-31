@@ -70,6 +70,9 @@ public final class Native {
     /** 带着 data 的物品换成药水 id 以后的句柄；引擎没有这种药水是 -1。 */
     public static native int withPotion(int item, int data, String id);
 
+    /** 不再用这个句柄了，times 是一共收到过几次（ItemData）。 */
+    static native void dropData(int data, long times);
+
     /** 物品的完整 id。 */
     public static native String itemName(int item);
 

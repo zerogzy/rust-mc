@@ -25,7 +25,8 @@ use modtest::Game;
 use sim::behavior::{BlockCtx, Plain};
 use sim::block_entity::{self, BlockEntityType, Tag};
 use sim::hooks::{Env, LevelLoad, LevelUnload, ModDef, Registrar};
-use sim::item::{Name, Slot, Stack};
+use sim::components::{Comps, load};
+use sim::item::{Name, Slot, Stack, live_data};
 use sim::level::{BlockEntity, View, kind};
 use sim::menu::{MenuLogic, MenuSlot, MenuTypes, SlotAt};
 use sim::place::{Edits, UP, Use};
@@ -35,6 +36,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use world::blocks::{BlockProps, reg};
 use world::log::Capture;
 use world::{AIR, BlockId};
@@ -104,6 +106,11 @@ fn stack(name: &str, n: u8) -> Stack {
 
 fn cobble(n: u8) -> Stack {
     stack("minecraft:cobblestone", n)
+}
+
+/// 内容随 `n` 变的一份补丁。
+fn patched(n: usize) -> Comps {
+    load(&format!("{{\"minecraft:custom_data\":{{rmc_test:{n}}}}}"))
 }
 
 fn dirt(n: u8) -> Stack {
@@ -467,12 +474,13 @@ fn engine_sees_what_java_wrote() {
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 起过名字的物品挪一格
+// item-data / 兼容桥不留数据 / 从 Java 走一圈
 #[test]
 fn named_item_keeps_its_name_when_moved() {
     let (s, _l) = shared(MOD);
     let mut g = Play::new(s);
     set(&mut g, P, ours("bin"));
-    let sword = Stack { damage: 7, ..stack("minecraft:iron_sword", 1) }.with_title(Name::new("小刀"));
+    let sword = Stack { damage: 7, ..stack("minecraft:iron_sword", 1) }.with_title(Name::new("小刀")).with_comps(patched(1));
     // 没动过的格子也要原样不变，包括名字
     let other = cobble(6).with_title(Name::new("别动"));
     put(&mut g, P, 0, sword.clone());
@@ -482,6 +490,47 @@ fn named_item_keeps_its_name_when_moved() {
     assert_eq!(now, only(9, &[(1, sword), (5, other)]));
     let moved = now[1].clone().expect("第 1 格应有东西");
     assert_eq!((moved.name(), moved.title().as_str(), moved.damage), ("iron_sword", "小刀", 7));
+}
+
+// item-data / 兼容桥不留数据 / Java 不用了就释放
+#[test]
+fn java_lets_go_of_item_data() {
+    in_child("java_lets_go_of_item_data", |dir| {
+        const BENCH: &str = "rmc_test_bench";
+        // 每个 27 格，一共 1026 件
+        const CHESTS: usize = 38;
+        copy_test_jar(&subdir(dir, "mods"), BENCH);
+        let s = start(dir);
+        let mut g = Play::new(&s);
+        let at = |i: usize| IVec3::new(5 + i as i32 % 8, 64, 5 + i as i32 / 8);
+        (0..CHESTS).for_each(|i| set(&mut g, at(i), state(&format!("{BENCH}:chest"))));
+        g.tick(2);
+        let base = live_data();
+        let upcalls = jvmbridge::upcalls();
+        for round in 0..3 {
+            for (chest, i) in (0..CHESTS).flat_map(|c| (0..27).map(move |i| (c, i))) {
+                let n = (round * CHESTS + chest) * 27 + i;
+                put(&mut g, at(chest), i, cobble(1).with_title(Name::new(&format!("第 {n} 件"))).with_comps(patched(n)));
+            }
+            g.tick(3);
+            assert!(live_data().data >= base.data + CHESTS * 27, "前提：每件的数据都不一样");
+        }
+        // 多的一次是测试模组听的 PlayerTickEvent
+        assert_eq!(jvmbridge::upcalls() - upcalls, 3 * 3 * (CHESTS as u64 + 1), "前提：每个方块实体每刻读一遍");
+        for c in 0..CHESTS {
+            edit(&mut g, |e| {
+                e.entity(at(c)).items.fill(None);
+                e.inventory_changed(at(c));
+            });
+        }
+        g.tick(2);
+        let end = Instant::now() + Duration::from_secs(5);
+        while live_data() != base && Instant::now() < end {
+            use_block(&mut g, at(0), None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(live_data(), base, "5 秒以内应回到开始之前");
+    });
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 先撒东西再拆方块不会多出来
@@ -812,6 +861,18 @@ fn quick_move_with_no_room_changes_nothing() {
     let hand = [(36, dirt(5))];
     let before = menu_slots(&g, P, &hand);
     assert_eq!(shift_bin(&mut g, 36, &hand), before);
+}
+
+// item-data / 兼容桥不留数据 / 从 Java 走一圈
+#[test]
+fn shift_click_keeps_item_data() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    set(&mut g, P, ours("bin"));
+    let sword = Stack { damage: 7, ..stack("minecraft:iron_sword", 1) }.with_title(Name::new("小刀")).with_comps(patched(2));
+    put(&mut g, P, 0, sword.clone());
+    let after = shift_bin(&mut g, 0, &[]);
+    assert_eq!(after.into_iter().flatten().collect::<Vec<_>>(), [sword]);
 }
 
 // compat-bridge-menus / 还能不能开着 / 方块没了

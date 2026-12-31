@@ -299,25 +299,27 @@ public final class Menus {
 
     /** 放得进时是这一格最多放几个，放不进是 0。 */
     int accepts(int index, int item, int count, int damage, int tag, int data) {
+        ItemStack stack = ItemStack.rmcOf(new int[] {item, count, damage, tag, data}, 0, ItemData.of(data));
         if (this.menu == null) {
             return 0;
         }
-        ItemStack stack = ItemStack.rmcOf(new int[] {item, count, damage, tag, data}, 0);
         Slot s = this.slot(index);
         return s.mayPlace(stack) ? s.getMaxStackSize(stack) : 0;
     }
 
-    /** Shift 点第 index 格。items 是全部格子现在的东西，每格五个数；返回搬完以后的。 */
-    int[] quickMove(int index, int[] items) {
+    /** Shift 点第 index 格。items 是全部格子现在的东西，每格五个数；返回 [搬完以后的, 这些物品]，
+     * 后一个只为了让句柄活到引擎读完。 */
+    Object[] quickMove(int index, int[] items) {
+        ItemData[] data = ItemData.all(items, PER_SLOT - 1, PER_SLOT, null);
         if (this.menu == null) {
-            return items;
+            return new Object[] {items, data};
         }
         Player player = this.side.person.now();
         Inventory inventory = player.getInventory();
         this.moving = true;
         try {
             for (int i = 0; i < this.shown.length; i++) {
-                this.put(this.slot(i), ItemStack.rmcOf(items, i * PER_SLOT), inventory);
+                this.put(this.slot(i), ItemStack.rmcOf(items, i * PER_SLOT, ItemData.at(data, i)), inventory);
             }
             inventory.rmcLoaded(true);
             int real = this.shown[index];
@@ -330,10 +332,12 @@ public final class Menus {
                 }
             }
             int[] out = new int[items.length];
+            ItemStack[] moved = new ItemStack[this.shown.length];
             for (int i = 0; i < this.shown.length; i++) {
-                System.arraycopy(this.slot(i).getItem().rmcNumbers(), 0, out, i * PER_SLOT, PER_SLOT);
+                moved[i] = this.slot(i).getItem();
+                System.arraycopy(moved[i].rmcNumbers(), 0, out, i * PER_SLOT, PER_SLOT);
             }
-            return out;
+            return new Object[] {out, moved};
         } finally {
             inventory.rmcLoaded(false);
             this.moving = false;

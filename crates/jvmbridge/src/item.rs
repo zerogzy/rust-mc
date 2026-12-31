@@ -163,7 +163,7 @@ impl ItemBehaviour for JavaItem {
         if !self.has(over::USE_TICK) {
             return;
         }
-        let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(crate::handle::of(&s.data)), JValue::Int(left as i32), JValue::Float(p.y_rot), JValue::Float(p.x_rot)];
+        let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(crate::handle::give(&s.data)), JValue::Int(left as i32), JValue::Float(p.y_rot), JValue::Float(p.x_rot)];
         let mut h = HoldWorld { player: p, lv, stack: Some(s.clone()) };
         let r = call(Some(Frame::hold(&mut h)), |env, c| env.call_static_method(c, "itemUseTick", "(IIIIIFF)V", &args)?.v());
         self.ok(over::USE_TICK, "onUseTick", r);
@@ -184,7 +184,7 @@ impl ItemBehaviour for JavaItem {
             return None;
         }
         let r = call(None, |env, c| {
-            let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(crate::handle::of(&s.data))];
+            let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(crate::handle::give(&s.data))];
             let o = env.call_static_method(c, "itemName", "(IIII)Ljava/lang/String;", &args)?.l()?;
             if o.is_null() { Ok(None) } else { Ok(Some(String::from(env.get_string(&o.into())?))) }
         });

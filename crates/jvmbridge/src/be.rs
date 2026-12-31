@@ -54,7 +54,7 @@ impl BlockEntityData for JavaData {
 }
 
 pub fn numbers(s: &Slot) -> [i32; PER_SLOT] {
-    s.as_ref().map_or([-1, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, handle::of(&s.data)])
+    s.as_ref().map_or([-1, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, handle::give(&s.data)])
 }
 
 /// 反过来；物品编号、句柄不存在时报错，数量夹在 1..=255。

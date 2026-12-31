@@ -233,7 +233,7 @@ final class Callbacks {
         return menus().accepts(index, item, count, damage, tag, data);
     }
 
-    static int[] menuQuickMove(int index, int[] items) {
+    static Object[] menuQuickMove(int index, int[] items) {
         return menus().quickMove(index, items);
     }
 
@@ -268,6 +268,7 @@ final class Callbacks {
                 Native.transformHeld(-1, 0, 0, 0);
             } else {
                 Native.transformHeld(Ids.id(to.getItem()), to.getCount(), to.getDamageValue(), to.rmcData());
+                java.lang.ref.Reference.reachabilityFence(to);
             }
         }
         // 带了换成什么的不是那几个常量，按挥不挥手分
@@ -281,6 +282,7 @@ final class Callbacks {
         ItemStack left = held.getItem().finishUsingItem(held, Sides.level(), player);
         if (left != held) {
             Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue(), left.rmcData());
+            java.lang.ref.Reference.reachabilityFence(left);
         }
     }
 

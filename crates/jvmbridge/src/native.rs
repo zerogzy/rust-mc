@@ -135,6 +135,7 @@ pub fn methods() -> Vec<NativeMethod> {
         method("itemByName", "(Ljava/lang/String;)I", item_by_name as *mut c_void),
         method("potion", "(II)Ljava/lang/String;", potion as *mut c_void),
         method("withPotion", "(IILjava/lang/String;)I", with_potion as *mut c_void),
+        method("dropData", "(IJ)V", drop_data as *mut c_void),
         method("itemName", "(I)Ljava/lang/String;", item_name as *mut c_void),
         method("itemInts", "(I)[I", item_ints as *mut c_void),
         method("itemTag", "(ILjava/lang/String;)Z", item_tag as *mut c_void),
@@ -276,14 +277,18 @@ extern "system" fn potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, data: ji
     })
 }
 
-/// 把这样东西的药水换成 `name`，返回新的句柄；没有这种药水是 -1。
+/// 把这样东西的药水换成 `name`，返回新的句柄（给 Java 一次）；没有这种药水是 -1。
 extern "system" fn with_potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, data: jint, name: JString<'a>) -> jint {
     guard_or(&mut env, -1, |env| {
         let Some(p) = Potion::parse(&text(env, &name)?) else { return Ok(-1) };
         let mut s = Stack { data: handle::data(data)?, ..Stack::new(item(id)?.id, 1) };
         PotionContents { potion: Some(p), ..Default::default() }.put(&mut s);
-        Ok(handle::of(&s.data))
+        Ok(handle::give(&s.data))
     })
+}
+
+extern "system" fn drop_data<'a>(mut env: Env<'a>, _: Class<'a>, data: jint, times: jlong) {
+    guard(&mut env, |_| handle::take_back(data, times))
 }
 
 pub(crate) fn item(i: jint) -> Result<&'static world::blocks::Item, String> {

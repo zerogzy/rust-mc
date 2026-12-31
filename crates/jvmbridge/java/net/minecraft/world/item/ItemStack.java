@@ -2,6 +2,7 @@ package net.minecraft.world.item;
 
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.EncoderException;
+import java.lang.ref.Reference;
 import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.core.TypedInstance;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.ItemLike;
 import net.rmc.Extra;
 import net.rmc.Todo;
 import rmc.bridge.Ids;
+import rmc.bridge.ItemData;
 import rmc.bridge.Native;
 import rmc.bridge.People;
 
@@ -61,9 +63,9 @@ public final class ItemStack implements TypedInstance<Item> {
     private int damage;
     /** 0 主手，1 副手，-1 不在手里。 */
     private final int hand;
-    /** 引擎的 Stack.tag（潜影盒里装的、哪张地图）和 Stack.data 的句柄（名字、组件；0 是没有），只跟着搬。 */
+    /** 引擎的 Stack.tag（哪张地图）和 Stack.data（名字、组件、装着的东西；null 是没有），只跟着搬。 */
     private int tag;
-    private int data;
+    private ItemData data;
 
     public ItemStack(ItemLike item) {
         this(item, 1);
@@ -81,22 +83,22 @@ public final class ItemStack implements TypedInstance<Item> {
         this.hand = hand;
     }
 
-    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, 句柄]。 */
+    /** 从第 at 个数开始的 [物品, 数量, 磨损, tag, 句柄]；data 是句柄收下以后的。 */
     @Extra
-    public static ItemStack rmcOf(int[] n, int at) {
+    public static ItemStack rmcOf(int[] n, int at, ItemData data) {
         if (n[at] < 0 || n[at + 1] <= 0) {
             return EMPTY;
         }
         ItemStack out = new ItemStack(Ids.item(n[at]), n[at + 1], n[at + 2], -1);
         out.tag = n[at + 3];
-        out.data = n[at + 4];
+        out.data = data;
         return out;
     }
 
     /** 反过来；空的是 [-1, 0, 0, 0, 0]。 */
     @Extra
     public int[] rmcNumbers() {
-        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, this.data};
+        return this.isEmpty() ? new int[] {-1, 0, 0, 0, 0} : new int[] {Ids.id(this.item), this.count, this.damage, this.tag, ItemData.number(this.data)};
     }
 
     @Extra
@@ -109,6 +111,7 @@ public final class ItemStack implements TypedInstance<Item> {
     public void rmcRefresh() {
         // 连着手的只有正在处理的那个人的（Player.getItemInHand）
         int[] now = Native.held(People.current().rmcTarget(), this.hand);
+        ItemData.of(now[3]);
         this.count = now[0] < 0 ? 0 : now[1];
         this.damage = now[2];
     }
@@ -117,13 +120,19 @@ public final class ItemStack implements TypedInstance<Item> {
     @Extra
     public static ItemStack rmcHeld(int[] now, int hand) {
         ItemStack out = new ItemStack(Ids.item(now[0]), now[1], now[2], hand);
-        out.data = now[3];
+        out.data = ItemData.of(now[3]);
         return out;
     }
 
+    /** 句柄。交给本地方法的，后面要跟一句 Reference.reachabilityFence(这一叠)。 */
     @Extra
     public int rmcData() {
-        return this.isEmpty() ? 0 : this.data;
+        return this.isEmpty() ? 0 : ItemData.number(this.data);
+    }
+
+    @Extra
+    public ItemData rmcItemData() {
+        return this.isEmpty() ? null : this.data;
     }
 
     public boolean isEmpty() {
@@ -162,7 +171,7 @@ public final class ItemStack implements TypedInstance<Item> {
         return a.getItem() == b.getItem();
     }
 
-    /** 引擎的组件是磨损、tag 和 data；内容一样的句柄相同。 */
+    /** 引擎的组件是磨损、tag 和 data；内容一样的是同一个对象。 */
     public static boolean isSameItemSameComponents(ItemStack a, ItemStack b) {
         return isSameItem(a, b) && (a.isEmpty() && b.isEmpty() || a.damage == b.damage && a.tag == b.tag && a.data == b.data);
     }
@@ -174,7 +183,8 @@ public final class ItemStack implements TypedInstance<Item> {
     }
 
     public Component getHoverName() {
-        String title = this.data != 0 && !this.isEmpty() ? Native.titleText(this.data) : null;
+        String title = this.data != null && !this.isEmpty() ? Native.titleText(this.data.number) : null;
+        Reference.reachabilityFence(this);
         return title != null ? Component.literal(title) : this.getItem().getName(this);
     }
 
@@ -202,7 +212,8 @@ public final class ItemStack implements TypedInstance<Item> {
         if (this.hand >= 0 && count < this.count) {
             Native.shrinkHeld(this.hand, this.count - Math.max(count, 0));
         } else if (this.hand >= 0 && count > this.count) {
-            Native.setHeld(this.hand, Ids.id(this.item), count, this.damage, this.data);
+            Native.setHeld(this.hand, Ids.id(this.item), count, this.damage, ItemData.number(this.data));
+            Reference.reachabilityFence(this);
         }
         this.count = count;
     }
@@ -310,14 +321,17 @@ public final class ItemStack implements TypedInstance<Item> {
 
     private PotionContents potion() {
         int id = Ids.idOrMissing(this.item);
-        return id < 0 ? null : PotionContents.rmcOf(Native.potion(id, this.data));
+        PotionContents out = id < 0 ? null : PotionContents.rmcOf(Native.potion(id, ItemData.number(this.data)));
+        Reference.reachabilityFence(this);
+        return out;
     }
 
     private boolean setPotion(PotionContents value) {
         int id = Ids.idOrMissing(this.item);
-        int now = id >= 0 && value != null && value.potion().isPresent() ? Native.withPotion(id, this.data, value.potion().get().getRegisteredName()) : -1;
+        int now = id >= 0 && value != null && value.potion().isPresent() ? Native.withPotion(id, ItemData.number(this.data), value.potion().get().getRegisteredName()) : -1;
+        Reference.reachabilityFence(this);
         if (now >= 0) {
-            this.data = now;
+            this.data = ItemData.of(now);
             return true;
         }
         if (value != null && this.item == Items.POTION && value.is(Potions.WATER) && Native.itemByName(WATER_BOTTLE) >= 0) {
