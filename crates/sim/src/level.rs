@@ -619,6 +619,8 @@ pub struct Level {
     pub packs: Vec<Vec<Slot>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
+    /// 探险地图指过的结构：(结构 id, 起点区块)（26.3 `StructureStart.references`，最多 1）。
+    pub claimed_structures: std::collections::BTreeSet<(String, (i32, i32))>,
     pub moving: Map<IVec3, Moving>,
     pub falling: Vec<Falling>,
     pub tnt: Vec<Tnt>,
@@ -872,6 +874,7 @@ impl Level {
             mek_flow: Default::default(),
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
+            claimed_structures: Default::default(),
             seed,
             flat: false,
             reservoirs: Vec::new(),

@@ -8,6 +8,7 @@ mod cond;
 pub(crate) mod effect;
 mod ench;
 mod entry;
+mod explore;
 mod func;
 mod item;
 mod number;

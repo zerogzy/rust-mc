@@ -3,31 +3,35 @@
 //! 读本机的官方 jar，找不到 jar 就失败。数据里要的个数超过这种物品一叠的，照原版 `TradeCost.toItemCost` 压到一叠（书与笔写 2 个，要 1 个）。
 
 use crate::vanilla_extra::{game, kind};
+use crate::villages_jar::WITH;
 use modtest::commandhost::CommandGame;
 use modtest::sim::commands::Commands;
 use modtest::sim::commands::packs::Packs;
+use modtest::sim::components;
 use modtest::sim::trading::MerchantOffer;
 use std::collections::BTreeSet;
 use vanilla_extra::villager::Villager;
 use vanilla_extra::zombie_villager::TYPES;
 
-/// 还没有的物品，和哪条线做。那条线合进来以后这里去掉它，不然「还没有」那句就失败。
-const WAITING: [(&str, &str); 10] = [
-    // 村庄（探险地图）
-    ("plains_village_map", "村庄"),
-    ("desert_village_map", "村庄"),
-    ("savanna_village_map", "村庄"),
-    ("snowy_village_map", "村庄"),
-    ("taiga_village_map", "村庄"),
-    ("jungle_pyramid_map", "村庄"),
-    ("swamp_hut_map", "村庄"),
-    ("ocean_monument_map", "村庄"),
-    ("woodland_mansion_map", "村庄"),
-    ("buried_trial_chambers_map", "村庄"),
+/// 探险地图的交易。指向的结构找不到时原版丢掉这一笔（`filtered` 的 `on_fail: discard`），
+/// 所以在没有结构的世界里一笔也掷不出来；有村庄的世界见 [`village_maps`]。
+const UNLOCATABLE: [&str; 10] = [
+    "plains_village_map",
+    "desert_village_map",
+    "savanna_village_map",
+    "snowy_village_map",
+    "taiga_village_map",
+    "jungle_pyramid_map",
+    "swamp_hut_map",
+    "ocean_monument_map",
+    "woodland_mansion_map",
+    "buried_trial_chambers_map",
 ];
 
 /// 每种村民每一级掷几次：最长的一级有 37 笔、一次两笔，800 次里漏掉一笔的机会不到 10⁻¹⁷。
 const ROLLS: usize = 800;
+/// [`village_maps`] 每种村民最多掷几次：一次出两笔，这么多次足够掷全。
+const VILLAGE_ROLLS: usize = 100;
 
 /// 表里的一行。
 struct Row {
@@ -68,7 +72,7 @@ fn trade(o: &MerchantOffer, factor: &'static str) -> Trade {
     (a.stack.name(), a.count(), b.map_or("-", |c| c.stack.name()), b.map_or(0, |c| c.count()), o.result.name(), o.result.count as i32, o.max_uses, o.xp, factor)
 }
 
-/// 每一级、每种村民掷很多次：掷出来的都在表里，表里物品已经有的都掷得出来。
+/// 每一级、每种村民掷很多次：掷出来的都在表里，表里不用找结构的都掷得出来。
 fn check(job: &str) {
     let jar = assets::find_jar(None).expect("这组测试要本机的官方 26.3 jar");
     let (game, _rules) = game();
@@ -79,8 +83,8 @@ fn check(job: &str) {
     let id = g.mob(kind("villager"), modapi::DVec3::new(0.5, 64.0, 0.5));
 
     let lacks = |name: &str| world::blocks::reg().item(name).is_none();
-    for (item, line) in WAITING {
-        assert!(lacks(item), "{item}（{line}）已经有了，从 WAITING 里去掉");
+    for item in UNLOCATABLE {
+        assert!(!lacks(item), "{item} 应已经有了");
     }
     let rows = table(job);
     for (ty, (name, _)) in TYPES.iter().enumerate() {
@@ -101,12 +105,55 @@ fn check(job: &str) {
                 }
             }
             let missing: Vec<_> = mine.iter().enumerate().filter(|(i, _)| !seen.contains(i)).map(|(_, r)| r.trade).collect();
-            let waits = |t: &Trade| [t.0, t.2, t.4].iter().any(|i| WAITING.iter().any(|w| w.0 == *i));
-            let (wait, lost): (Vec<_>, Vec<_>) = missing.into_iter().partition(waits);
+            let maps = |t: &Trade| UNLOCATABLE.contains(&t.4);
+            let (absent, lost): (Vec<_>, Vec<_>) = missing.into_iter().partition(maps);
             assert!(lost.is_empty(), "{name} 的 {job} 第 {level} 级没掷出：{lost:?}");
-            assert_eq!(wait.len(), mine.iter().filter(|r| waits(&r.trade)).count(), "等着的那几笔不该出现：{name} 的 {job} 第 {level} 级");
+            assert_eq!(absent.len(), mine.iter().filter(|r| maps(&r.trade)).count(), "没有结构时地图不该出现：{name} 的 {job} 第 {level} 级");
         }
     }
+}
+
+/// 能力 villager-trading / 需求「一级里掷出哪几笔」 / 场景「每种职业的全部交易」
+/// 有村庄的世界里制图师第 2 级：五种村庄地图都掷得出来、带着地图；还不生成的结构的地图不出现。
+#[test]
+fn village_maps() {
+    let jar = assets::find_jar(None).expect("这组测试要本机的官方 26.3 jar");
+    let (game, _rules) = game();
+    let mut g = CommandGame::new();
+    g.host.game = game;
+    g.host.terrain = Some(WITH.clone());
+    let packs = Packs::open(Some(g.datapacks.clone()), None).with_jar(Some(jar));
+    g.commands = Commands::with_packs(packs, &g.host.game.hooks);
+    let id = g.mob(kind("villager"), modapi::DVec3::new(0.5, 64.0, 0.5));
+
+    let rows = table("cartographer");
+    let mut villages = BTreeSet::new();
+    for (ty, (name, _)) in TYPES.iter().enumerate() {
+        g.host.game.mobs.get_mut(id).and_then(|m| m.data_mut::<Villager>()).expect("村民有自己的字段").ty = ty as u8;
+        let mine: Vec<&Row> = rows.iter().filter(|r| r.level == 2 && (r.types.is_empty() || r.types.contains(name))).collect();
+        let want: BTreeSet<&str> = mine.iter().map(|r| r.trade.4).filter(|i| i.ends_with("_village_map")).collect();
+        let mut seen = BTreeSet::new();
+        for _ in 0..VILLAGE_ROLLS {
+            // 每一座只给一次，清掉记录免得越找越远
+            g.host.game.lv.claimed_structures.clear();
+            for o in g.commands.roll_offers(&mut g.host, id, "minecraft:cartographer/level_2") {
+                let item = o.result.name();
+                if !item.ends_with("_map") {
+                    continue;
+                }
+                assert!(want.contains(item), "{name} 掷出了不该有的地图：{o:?}");
+                assert!(mine.iter().any(|r| trade(&o, r.trade.8) == r.trade), "和表里的不一样：{o:?}");
+                assert!(components::get(&o.result, "minecraft:map_id").is_some(), "地图应带编号：{o:?}");
+                seen.insert(item);
+            }
+            if seen == want {
+                break;
+            }
+        }
+        assert_eq!(seen, want, "{name} 没掷全");
+        villages.extend(seen);
+    }
+    assert_eq!(villages.len(), 5, "五种村庄地图都要掷到过：{villages:?}");
 }
 
 macro_rules! jobs {

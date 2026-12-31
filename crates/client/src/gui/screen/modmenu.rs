@@ -108,7 +108,7 @@ impl Screen {
     /// 画之前给对着方块的合成菜单看原料格里地图的图；别的菜单不用。
     pub fn watch_maps(&mut self, inv: &Inventory, maps: &Pictures) {
         if let (Some(m), Some(Menu::Block(..))) = (&mut self.mod_menu, self.menu) {
-            let of = |s: &Slot| s.clone().filter(|s| s.name() == "filled_map").and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
+            let of = |s: &Slot| s.clone().filter(sim::map::is_map).and_then(|s| maps.shared(s.tag)).map(|p| p as Arc<dyn MapData>);
             m.maps = inv.craft[..m.ty.inputs()].iter().map(of).collect();
         }
     }
@@ -145,11 +145,6 @@ impl Screen {
         }
     }
 
-    /// 滚轮，自己画的界面用掉了没有。
-    pub(super) fn mod_menu_scrolled(&self, mx: f32, my: f32, dy: f32) -> bool {
-        self.painter().is_some_and(|p| p.mouse_scrolled((mx as i32, my as i32), dy))
-    }
-
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的、对着方块的合成菜单：规则给的标题（纯文字的发过来在 `title` 里），没有就是
     /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
@@ -172,6 +167,11 @@ impl Screen {
 
     fn painter(&self) -> Option<&dyn MenuPainter> {
         self.mod_menu.as_ref()?.look.painter.as_deref()
+    }
+
+    /// 自己画的界面用掉了滚轮没有。
+    pub(super) fn mod_menu_scrolled(&self, mx: f32, my: f32, dy: f32) -> bool {
+        self.painter().is_some_and(|p| p.mouse_scrolled((mx as i32, my as i32), dy as f64))
     }
 
     /// 自己画的界面里正在打字的输入框。
