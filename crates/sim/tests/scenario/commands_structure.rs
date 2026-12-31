@@ -573,6 +573,48 @@ fn place_structure() {
     assert_eq!(g.mob_count(), 0, "ws:plain 不带生物");
 }
 
+/// 能力 vanilla-coded-structures / 需求「放写死的结构」/ 场景「放一条沉船」
+///
+/// 两种结构照原版 `PlaceCommand` 放、不查群系，所以位置随便给；方块落在哪个高度由生成出来的地形定。
+#[test]
+fn place_shipwreck_and_buried_treasure() {
+    let data = PACKED.structure_data().expect("前提：地形读了结构数据");
+    for id in ["minecraft:shipwreck", "minecraft:buried_treasure"] {
+        assert!(data.all_structure_ids().contains(&id), "前提：注册表里有官方的 {id}");
+    }
+    let pos = IVec3::new(2005, 90, -2995);
+    // 写进世界、带战利品表的方块实体：(位置, 表)
+    let loot = |g: &Game| -> Vec<(IVec3, String)> {
+        let entities = &g.game.host.game.lv.entities;
+        g.world.written.keys().filter_map(|p| Some((*p, entities.get(p)?.loot.as_ref()?.0.clone()))).collect()
+    };
+    let place = |g: &mut Game, id: &str| {
+        let line = format!("place structure {id} {} {} {}", pos.x, pos.y, pos.z);
+        assert_eq!(g.ok(&line), (1, vec![format!("commands.place.structure.success({id}, {}, {}, {})", pos.x, pos.y, pos.z)]), "{line}");
+    };
+
+    let mut g = Game::new();
+    place(&mut g, "minecraft:shipwreck");
+    let planks = g.world.written.values().filter(|&&id| world::name_of(id).to_string().contains("_planks")).count();
+    assert!(planks > 0, "世界里该有船的木板");
+    let boxes = loot(&g);
+    assert!(!boxes.is_empty(), "该有带战利品表的箱子");
+    for (p, table) in boxes {
+        assert!(is(g.block(p), "chest"), "{p} 带战利品表的该是箱子，实际是 {}", world::name_of(g.block(p)));
+        assert!(table.starts_with("minecraft:chests/shipwreck_"), "{p} 的战利品表 {table}");
+    }
+
+    let mut g = Game::new();
+    place(&mut g, "minecraft:buried_treasure");
+    let column = ((pos.x >> 4) * 16 + 9, (pos.z >> 4) * 16 + 9);
+    let boxes = loot(&g);
+    assert_eq!(boxes.len(), 1, "宝藏只有一个箱子：{boxes:?}");
+    let (p, table) = &boxes[0];
+    assert_eq!((p.x, p.z), column, "箱子在那个区块的 (9, 9) 那一列");
+    assert!(is(g.block(*p), "chest"), "{p} 该是箱子");
+    assert_eq!(table, "minecraft:chests/buried_treasure");
+}
+
 /// 能力 vanilla-structures / 需求「放结构的命令」/ 场景「从模板池拼」
 ///
 /// 池 `ws:hut`、中心片里叫 `ws:hut_door` 的接口对到给的位置上（照原版落在低一格的地方，那一格是接口的 `final_state` 圆石），往外接出小间。

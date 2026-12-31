@@ -85,15 +85,15 @@ fn exported(name: &str) -> String {
 }
 
 /// 去掉注释行和空行。
-fn rows(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn rows(text: &str) -> impl Iterator<Item = &str> {
     text.lines().filter(|l| !l.starts_with('#') && !l.is_empty())
 }
 
-fn int(s: &str) -> i32 {
+pub(crate) fn int(s: &str) -> i32 {
     s.parse().unwrap_or_else(|_| panic!("对照数据：{s} 不是整数"))
 }
 
-fn pos3(t: &[&str]) -> [i32; 3] {
+pub(crate) fn pos3(t: &[&str]) -> [i32; 3] {
     [int(t[0]), int(t[1]), int(t[2])]
 }
 
@@ -130,17 +130,17 @@ type Cells = HashMap<(usize, i32), u16>;
 
 /// 导出的一个区块。格子用 (列, y) 指：列 = z * 16 + x，x、z 是区块里的 0..15。值是 `palette` 的下标。
 #[derive(Default)]
-struct Chunk {
-    cx: i32,
-    cz: i32,
-    why: String,
-    palette: Vec<String>,
+pub(crate) struct Chunk {
+    pub(crate) cx: i32,
+    pub(crate) cz: i32,
+    pub(crate) why: String,
+    pub(crate) palette: Vec<String>,
     /// 没有结构时整个区块：`plain[列 * ROWS + (y − MIN_Y)]`。
     plain: Vec<u16>,
     /// `beard`、`placed`、`feature` 三段的格子，见 `说明.md`。
-    cells: BTreeMap<String, Cells>,
+    pub(crate) cells: BTreeMap<String, Cells>,
     /// 周围区块也跑了以后和只跑自己的不一样的格子：原版可能的结果，一般一种，和区块的先后有关的有几种。
-    around: HashMap<(usize, i32), Vec<u16>>,
+    pub(crate) around: HashMap<(usize, i32), Vec<u16>>,
     /// 地物片写到邻居区块里的格子：世界坐标、原版可能的结果。
     spill: Vec<([i32; 3], Vec<u16>)>,
     /// 模板片写的方块实体，世界坐标。
@@ -159,7 +159,7 @@ fn run_of(s: &str) -> (u16, usize) {
     (int(state) as u16, int(n) as usize)
 }
 
-fn parse_blocks(text: &str) -> Vec<Chunk> {
+pub(crate) fn parse_blocks(text: &str) -> Vec<Chunk> {
     let mut lines = rows(text);
     let mut out = Vec::new();
     while let Some(head) = lines.next() {
@@ -225,7 +225,7 @@ impl Chunk {
     }
 
     /// 周围区块的结构都放完以后，原版这一格可能是什么、归哪一类。
-    fn want(&self, i: usize, y: i32) -> (&[u16], &'static str) {
+    pub(crate) fn want(&self, i: usize, y: i32) -> (&[u16], &'static str) {
         if let Some(v) = self.around.get(&(i, y)) {
             return (v, INCOMING);
         }
@@ -245,13 +245,13 @@ impl Chunk {
         self.spill.iter().find(|s| s.0 == [x, y, z]).map(|s| &s.1[..])
     }
 
-    fn at(&self, i: usize, y: i32) -> String {
+    pub(crate) fn at(&self, i: usize, y: i32) -> String {
         format!("({}, {y}, {})", self.cx * 16 + (i & 15) as i32, self.cz * 16 + (i >> 4) as i32)
     }
 }
 
 /// 原版的方块状态名 → 引擎的方块。引擎没有这种方块的给 None（替身见文件头）。
-fn to_engine(name: &str) -> Option<BlockId> {
+pub(crate) fn to_engine(name: &str) -> Option<BlockId> {
     let block = name.split('[').next().unwrap_or(name);
     if matches!(block, "minecraft:cave_air" | "minecraft:void_air") {
         return Some(AIR);
@@ -261,14 +261,14 @@ fn to_engine(name: &str) -> Option<BlockId> {
 }
 
 /// 引擎的一个区块：没结构的列，和结构带来的差别。
-struct Engine {
+pub(crate) struct Engine {
     col: Arc<Column>,
-    diff: HashMap<u32, BlockId>,
-    entities: Vec<BlockData>,
+    pub(crate) diff: HashMap<u32, BlockId>,
+    pub(crate) entities: Vec<BlockData>,
 }
 
 impl Engine {
-    fn make(t: &Terrain, cx: i32, cz: i32) -> Self {
+    pub(crate) fn make(t: &Terrain, cx: i32, cz: i32) -> Self {
         let col = t.column(cx, cz, 0).expect("原版地形不用等数据");
         let Baked { blocks, entities, .. } = t.structures(cx, cz).unwrap_or_default();
         Engine { col, diff: blocks.into_iter().collect(), entities }
@@ -280,17 +280,17 @@ impl Engine {
     }
 
     /// 有结构时（游戏里第一次生成的列）。
-    fn with(&self, i: usize, y: i32) -> BlockId {
+    pub(crate) fn with(&self, i: usize, y: i32) -> BlockId {
         self.diff.get(&cell((i & 15) as i32, y, (i >> 4) as i32)).copied().unwrap_or_else(|| self.plain(i, y))
     }
 }
 
 /// 每一类有几个和前几个例子。
 #[derive(Default)]
-struct Tally(BTreeMap<&'static str, (usize, Vec<String>)>);
+pub(crate) struct Tally(BTreeMap<&'static str, (usize, Vec<String>)>);
 
 impl Tally {
-    fn add(&mut self, kind: &'static str, example: String) {
+    pub(crate) fn add(&mut self, kind: &'static str, example: String) {
         let e = self.0.entry(kind).or_default();
         e.0 += 1;
         if e.1.len() < 12 {
@@ -303,7 +303,7 @@ impl Tally {
     }
 
     /// 一个不一样的都不能有。
-    fn check(&self, what: &str) {
+    pub(crate) fn check(&self, what: &str) {
         let report: String = self.0.iter().map(|(kind, (n, examples))| format!("  {kind}：{n}\n    {}\n", examples.join("\n    "))).collect();
         assert!(self.0.is_empty(), "{what}，和原版对不上：\n{report}");
     }

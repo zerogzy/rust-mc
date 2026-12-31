@@ -7,20 +7,29 @@ use structure::{BlockPos, BoundingBox, Direction, Rotation};
 
 use super::block_rules::update_from_neighbors;
 use super::blocks::{B, State};
-use super::data::{BlockSet, Loader};
+use super::data::{BlockSet, FeatureData, Loader};
 use super::edge::{Shape, update_shape_at_edge};
 use super::json::{Node, full_name};
 use super::kinds::Feature;
 use super::providers::Weighted;
 use super::random::WorldgenRandom;
-use super::world::{PosExt, World};
+use super::world::{PosExt, World, WorldGenLevel};
 use crate::{Error, RandomSource, mth};
 
+/// 模板里的一格。
 #[derive(Clone, Copy)]
-struct Info {
-    pos: BlockPos,
-    state: State,
-    has_nbt: bool,
+pub struct TemplateBlock {
+    pub pos: BlockPos,
+    pub state: State,
+    pub has_nbt: bool,
+}
+
+use TemplateBlock as Info;
+
+/// 照模板的次序放一片已经定好位置、转好状态的方块（`StructureTemplate.placeInWorld` 里没有 `knownShape` 的那种）：
+/// 灌水，再沿外皮和逐格照邻居更新形状。
+pub fn place_blocks(data: &FeatureData, level: &mut dyn WorldGenLevel, blocks: &[TemplateBlock]) {
+    write(&mut World { level, data }, blocks.iter().copied());
 }
 
 /// 一个结构模板：每个调色板一份方块。
@@ -86,43 +95,47 @@ impl Template {
         for block in &mut blocks {
             apply_rules(world, rules, block);
         }
-        let mut placed = Vec::new();
-        let (mut to_fill, mut locked) = (Vec::new(), Vec::new());
-        for block in blocks {
-            let fluid = world.get(block.pos).fluid();
-            let state = block.state.rotate(rotation);
-            if block.has_nbt {
-                world.set_default(block.pos, B.barrier);
-            }
-            if !world.set(block.pos, state) {
-                continue;
-            }
-            placed.push(block.pos);
-            if state.fluid().source {
-                locked.push(block.pos);
-            } else if state.get("waterlogged").is_some() {
-                if fluid.water && fluid.source {
-                    world.set(block.pos, state.with_flag("waterlogged", true));
-                }
-                if !fluid.source {
-                    to_fill.push(block.pos);
-                }
-            }
-        }
-        fill_with_water(world, to_fill, &locked);
-        let Some(first) = placed.first() else { return true };
-        let bounds = placed.iter().fold(BoundingBox::from_corners(*first, *first), |b, p| b.union(&BoundingBox::from_corners(*p, *p)));
-        let mut shape = Shape::new(bounds);
-        placed.iter().for_each(|p| shape.fill(*p));
-        update_shape_at_edge(world, &shape);
-        for pos in placed {
-            let old = world.get(pos);
-            let new = update_from_neighbors(world, old, pos);
-            if new != old {
-                world.set(pos, new);
-            }
-        }
+        write(world, blocks.into_iter().map(|b| Info { state: b.state.rotate(rotation), ..b }));
         true
+    }
+}
+
+/// 写方块、灌水、更新形状；`blocks` 的位置和状态都转好了。
+fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
+    let mut placed = Vec::new();
+    let (mut to_fill, mut locked) = (Vec::new(), Vec::new());
+    for Info { pos, state, has_nbt } in blocks {
+        let fluid = world.get(pos).fluid();
+        if has_nbt {
+            world.set_default(pos, B.barrier);
+        }
+        if !world.set(pos, state) {
+            continue;
+        }
+        placed.push(pos);
+        if state.fluid().source {
+            locked.push(pos);
+        } else if state.get("waterlogged").is_some() {
+            if fluid.water && fluid.source {
+                world.set(pos, state.with_flag("waterlogged", true));
+            }
+            if !fluid.source {
+                to_fill.push(pos);
+            }
+        }
+    }
+    fill_with_water(world, to_fill, &locked);
+    let Some(first) = placed.first() else { return };
+    let bounds = placed.iter().fold(BoundingBox::from_corners(*first, *first), |b, p| b.union(&BoundingBox::from_corners(*p, *p)));
+    let mut shape = Shape::new(bounds);
+    placed.iter().for_each(|p| shape.fill(*p));
+    update_shape_at_edge(world, &shape);
+    for pos in placed {
+        let old = world.get(pos);
+        let new = update_from_neighbors(world, old, pos);
+        if new != old {
+            world.set(pos, new);
+        }
     }
 }
 

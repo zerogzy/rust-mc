@@ -1,5 +1,6 @@
 //! 拼图式结构的定义和生成出来的片（`JigsawStructure`、`StructureStart`、`PoolElementStructurePiece`）。
 
+use crate::coded::CodedPiece;
 use crate::geom::{BlockPos, BoundingBox, ChunkPos, Mirror, Rotation};
 pub use crate::jigsaw::JigsawJunction;
 use crate::jigsaw::{Placement, Stub};
@@ -67,7 +68,7 @@ pub struct StructureSpawnOverride {
 }
 
 impl StructureSpawnOverride {
-    fn parse_all(v: &Value) -> R<Vec<Self>> {
+    pub(crate) fn parse_all(v: &Value) -> R<Vec<Self>> {
         let map = v.as_object().ok_or("spawn_overrides 不是对象")?;
         let one = |(category, o): (&String, &Value)| {
             let full = match text(field(o, "bounding_box")?)? {
@@ -191,7 +192,7 @@ impl JigsawStructure {
         let pieces = placement.finish(stub);
         let bounds = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
         let bounding_box = if self.terrain_adaptation == TerrainAdjustment::None { bounds } else { bounds.inflated_by(12) };
-        Some(StructureStart { structure: self.id.clone(), pieces, bounding_box, chunk, terrain_adaptation: self.terrain_adaptation })
+        Some(StructureStart { structure: self.id.clone(), pieces, coded: None, bounding_box, chunk, terrain_adaptation: self.terrain_adaptation })
     }
 }
 
@@ -238,7 +239,7 @@ pub fn generate_jigsaw(data: &StructureData, terrain: &dyn Terrain, seed: i64, p
     let stub = placement.start(position, random, &|_| true)?;
     let pieces = placement.finish(stub);
     let bounding_box = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
-    Some(StructureStart { structure: structure.id.clone(), pieces, bounding_box, chunk, terrain_adaptation: TerrainAdjustment::None })
+    Some(StructureStart { structure: structure.id.clone(), pieces, coded: None, bounding_box, chunk, terrain_adaptation: TerrainAdjustment::None })
 }
 
 /// [`place_template`] 的结果。
@@ -335,12 +336,13 @@ fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation,
     })
 }
 
-/// 一个生成出来的结构，至少有一片。
+/// 一个生成出来的结构：拼图式的至少有一片 `pieces`，写死的只有一片 `coded`。
 #[derive(Clone, Debug)]
 pub struct StructureStart {
     /// 结构的 id；[`generate_jigsaw`] 给的是空的。
     pub structure: Arc<str>,
     pub pieces: Vec<PoolElementStructurePiece>,
+    pub coded: Option<CodedPiece>,
     /// 全部片的范围；要改地形的往外扩 12 格。
     pub bounding_box: BoundingBox,
     pub chunk: ChunkPos,
@@ -350,7 +352,7 @@ pub struct StructureStart {
 impl StructureStart {
     /// 处理器里按距离算概率时的参照点：第一片的中心、底面。
     pub fn reference_pos(&self) -> BlockPos {
-        let b = &self.pieces[0].bounding_box;
+        let b = self.pieces.first().map_or(&self.bounding_box, |p| &p.bounding_box);
         BlockPos { y: b.min.y, ..b.center() }
     }
 }

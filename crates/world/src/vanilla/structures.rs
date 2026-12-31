@@ -1,4 +1,5 @@
-//! 数据包和模组 jar 里的拼图式结构（openspec 变更 terrain-structures，design.md D2～D5、D7、D9）。
+//! 数据包和模组 jar 里的拼图式结构（openspec 变更 terrain-structures，design.md D2～D5、D7、D9），和写死在代码里的
+//! 沉船、宝藏（vanilla-structures，design.md D2～D4）。
 //!
 //! 原版地形有两层：没结构的（`super` 里原来那一套）和有结构的（这里）。有结构的一层 = 地形的密度加上 `Beardifier`、
 //! 写进结构的方块、再在上面装饰。碰不到结构的区块两层是同一份，直接用没结构那层的。
@@ -12,19 +13,19 @@ use super::cache::Cache;
 use super::decor::{Job, Lists, Task, Write, column_writes};
 use super::known_block;
 use crate::biome::{SpawnBox, SpawnEntry, SpawnOverride};
-use crate::generator::{Baked, BlockData, FoundStructure, Mob, Placed};
+use crate::generator::{Baked, BlockData, Compound, FoundStructure, Mob, NbtTag, Placed};
 use crate::height::cell;
 use crate::{AIR, BlockId, Identifier};
 use levelgen::SamplerContext;
-use levelgen::feature::{FeatureChunk, State};
+use levelgen::feature::{FeatureChunk, Region, State, TemplateBlock, WorldGenLevel, WorldgenRandom, place_blocks, place_treasure};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use structure::placement::{Rings, ring_cache};
 use structure::{
-    Beardifier, BlockPos, BlockTable, BoundingBox, ChunkGeneratorStructureState, ChunkPos, Heightmap, Pack, PiecePart, StructureData, StructurePlacement, StructureStart, Terrain,
-    WorldView,
+    Beardifier, BlockPos, BlockTable, BoundingBox, ChunkGeneratorStructureState, ChunkPos, CodedPiece, Heightmap, Pack, PiecePart, ShipPiece, StructureData, StructurePlacement,
+    StructureStart, Terrain, WorldView,
 };
 
 /// 一个结构的起点管到周围几个区块（原版 `StructureStart` 的引用只记到 8 个区块远，再远的那部分不放）。
@@ -48,12 +49,12 @@ pub(super) struct Loaded {
 fn overrides(data: &StructureData) -> HashMap<Arc<str>, Arc<[SpawnOverride]>> {
     let mut out = HashMap::new();
     for id in data.all_structure_ids() {
-        let Some(s) = data.structure(id).filter(|s| !s.spawn_overrides.is_empty()) else { continue };
+        let Some(s) = data.kind(id).filter(|s| !s.spawn_overrides().is_empty()) else { continue };
         let one = |o: &structure::StructureSpawnOverride| {
             let spawns = o.spawns.iter().map(SpawnEntry::parse).collect::<Result<_, _>>()?;
             Ok::<_, String>(SpawnOverride { category: o.category.clone(), full: o.full, spawns })
         };
-        match s.spawn_overrides.iter().map(one).collect::<Result<Arc<[_]>, _>>() {
+        match s.spawn_overrides().iter().map(one).collect::<Result<Arc<[_]>, _>>() {
             Ok(l) => drop(out.insert(Arc::from(id), l)),
             Err(e) => crate::log::warn_once(format!("结构 {id} 的 spawn_overrides：{e}")),
         }
@@ -112,7 +113,7 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf], named: &BTreeSet<Identifier>) 
     }
     let on = |id: &str| data.structure_set_source(id) != Some(0) || named.iter().any(|n| n.as_str() == id);
     let sets: Vec<String> = data.structure_set_ids().into_iter().filter(|id| on(id)).map(String::from).collect();
-    let rank = data.all_structure_ids().into_iter().enumerate().filter_map(|(i, id)| data.structure(id).map(|s| (Arc::from(id), (s.step, i)))).collect();
+    let rank = data.all_structure_ids().into_iter().enumerate().filter_map(|(i, id)| data.kind(id).map(|s| (Arc::from(id), (s.step(), i)))).collect();
     let overrides = overrides(&data);
     let out = (!sets.is_empty()).then(|| Arc::new(Loaded { data, sets, rank, overrides }));
     *loaded = Some((key, out.clone()));
@@ -139,12 +140,40 @@ impl Built {
             size_of::<Task>()
                 + match t {
                     Task::Template(cells) => std::mem::size_of_val(cells.as_slice()),
-                    Task::Container | Task::Feature(..) => 0,
+                    Task::Container | Task::Feature(..) | Task::Sink | Task::Treasure { .. } => 0,
                 }
         });
         self.chunk.bytes() + self.before.as_ref().map_or(0, |c| c.bytes()) + self.entities.capacity() * size_of::<BlockData>() + tasks.sum::<usize>()
     }
 }
+
+/// 一条定了高度、放好了的沉船（openspec 变更 vanilla-structures，design.md D3）。
+struct Ship {
+    /// 每一格放完的样子，含被它改了形状的邻居。
+    cells: Vec<(BlockPos, State)>,
+    /// 带数据的方块，照模板的次序。
+    data: Vec<BlockData>,
+    /// 记号要写上战利品表的容器，照模板的次序。
+    marked: Vec<BlockData>,
+}
+
+impl Ship {
+    /// 方块实体的 NBT 和官方数据共用，不算。
+    fn bytes(&self) -> usize {
+        size_of::<Self>() + size_of_val(&*self.cells) + (self.data.capacity() + self.marked.capacity()) * size_of::<BlockData>()
+    }
+}
+
+fn block_data(p: BlockPos, nbt: Arc<Compound>, container: bool) -> BlockData {
+    BlockData { pos: [p.x, p.y, p.z], nbt, loot_seed: container.then_some(0) }
+}
+
+/// 只写了战利品表的箱子。
+fn loot_chest(p: BlockPos, table: &str) -> BlockData {
+    block_data(p, Arc::new(Compound::from([("LootTable".to_owned(), NbtTag::String(table.to_owned()))])), true)
+}
+
+const TREASURE_LOOT: &str = "minecraft:chests/buried_treasure";
 
 /// 能记战利品表的容器（实现 `RandomizableContainer` 的方块实体）：箱子、木桶、潜影盒、发射器、投掷器、漏斗、合成器、饰纹陶罐。
 fn holds_loot(block: &str) -> bool {
@@ -166,6 +195,8 @@ pub(super) struct Structures {
     origin: OnceLock<ChunkPos>,
     /// 每片（16×16 个区块）里的全部起点。
     regions: Cache<Vec<Arc<StructureStart>>>,
+    /// 起点在这个区块的沉船：(哪个结构, 船)。
+    ships: Cache<Vec<(Arc<str>, Arc<Ship>)>>,
     built: Cache<Built>,
     lists: Cache<Lists>,
     /// 结构的方块状态 → 地形用的方块状态的编号，第一次碰到时查。
@@ -261,6 +292,7 @@ impl Structures {
             rings: ring_cache(&loaded.data),
             origin: OnceLock::new(),
             regions: Cache::new(1024),
+            ships: Cache::new(256),
             built: Cache::new(1024),
             lists: Cache::new(1024),
             states: (0..states).map(|_| AtomicU32::new(UNKNOWN)).collect(),
@@ -275,9 +307,10 @@ impl Structures {
         &self.loaded.data
     }
 
-    pub fn work(&self) -> [crate::generator::Work; 3] {
+    pub fn work(&self) -> [crate::generator::Work; 4] {
         [
             self.regions.work("structure_regions", |r| r.capacity() * size_of::<Arc<StructureStart>>()),
+            self.ships.work("structure_ships", |s| s.iter().map(|(_, s)| s.bytes()).sum()),
             self.built.work("structure_built", Built::bytes),
             self.lists.work("structure_lists", Lists::bytes),
         ]
@@ -416,11 +449,85 @@ impl Structures {
         // 先把要用的备好，再去占位置（`Cache::get` 说的）
         let plain = g.bare(cx, cz);
         let _ready = g.chunk_biomes_many(&nine(cx, cz));
-        Some(self.built.get(cx, cz, || self.build(g, cx, cz, &refs, &plain)))
+        let ships: Vec<Option<Arc<Ship>>> = refs.iter().map(|s| self.ship(g, s)).collect();
+        Some(self.built.get(cx, cz, || self.build(g, cx, cz, &refs, &ships, &plain)))
+    }
+
+    /// 沉船的起点放好的船；别的结构给 `None`。
+    fn ship(&self, g: &Gen, start: &StructureStart) -> Option<Arc<Ship>> {
+        let Some(CodedPiece::Ship(_)) = &start.coded else { return None };
+        let (cx, cz) = (start.chunk.x, start.chunk.z);
+        let ships = self.ships.peek(cx, cz).unwrap_or_else(|| {
+            // 先把要用的备好，再去占位置（`Cache::get` 说的）
+            let (chunks, starts) = (g.bare_many(&nine(cx, cz)), self.starts_at(g, cx, cz));
+            self.ships.get(cx, cz, || {
+                let one = |s: &Arc<StructureStart>| match &s.coded {
+                    Some(CodedPiece::Ship(piece)) => Some((s.structure.clone(), Arc::new(self.launch(g, &s.structure, s.chunk, piece, std::array::from_fn(|i| chunks[i].clone()))))),
+                    _ => None,
+                };
+                starts.iter().filter_map(one).collect()
+            })
+        });
+        ships.iter().find(|(id, _)| *id == start.structure).map(|(_, s)| s.clone())
+    }
+
+    /// 在起点区块为中心的九个区块上放一条沉船。照原版一个区块一遍，每一遍只放落在那个区块里的方块，再灌水、更新形状；
+    /// 次序固定成先起点区块、再照远近（design.md D3）。
+    fn launch(&self, g: &Gen, id: &str, c: ChunkPos, piece: &ShipPiece, chunks: [Arc<FeatureChunk>; 9]) -> Ship {
+        profile::zone!("vanilla_structure_ship");
+        let data = &self.loaded.data;
+        let surface = |h, x: i32, z: i32| {
+            let (dx, dz) = (((x >> 4) - c.x + 1).clamp(0, 2), ((z >> 4) - c.z + 1).clamp(0, 2));
+            chunks[(dx + dz * 3) as usize].surface(h, x, z)
+        };
+        let sink = || {
+            let (step, index) = data.placement_index(id).unwrap_or_default();
+            let mut random = WorldgenRandom::new(0);
+            let seed = random.set_decoration_seed(g.seed as i64, c.x * 16, c.z * 16);
+            random.set_feature_seed(seed, index as i32, step as i32);
+            random.next_int_bounded(3)
+        };
+        let ship = piece.blocks(data, piece.floor(data, surface, sink));
+        let mut out = Ship { cells: Vec::new(), data: Vec::new(), marked: Vec::new() };
+        let mut blocks = Vec::with_capacity(ship.blocks.len());
+        for b in &ship.blocks {
+            let Some(state) = self.state(b.state) else {
+                self.skip(self.block_name(b.state).to_owned());
+                continue;
+            };
+            blocks.push(TemplateBlock { pos: b.pos, state, has_nbt: b.nbt.is_some() });
+            if let Some(nbt) = &b.nbt {
+                out.data.push(block_data(b.pos, nbt.clone(), holds_loot(self.block_name(b.state))));
+            }
+        }
+        for (p, table) in ship.loot {
+            // 下面不是容器的记号不取种子
+            if let Some(d) = out.data.iter().find(|d| d.pos == [p.x, p.y, p.z] && d.loot_seed.is_some()) {
+                let mut nbt = (*d.nbt).clone();
+                nbt.insert("LootTable".into(), NbtTag::String(table.into()));
+                out.marked.push(block_data(p, Arc::new(nbt), true));
+            }
+        }
+        // 更新形状不看群系
+        let biome = |x: i32, y: i32, z: i32| g.noise.noise_biome(x, y, z);
+        let mut region = Region::new(&g.features, chunks.clone(), g.seed as i64, g.sea_level, &biome);
+        let mut passes: Vec<(i32, i32)> = blocks.iter().map(|b| (b.pos.x >> 4, b.pos.z >> 4)).collect::<BTreeSet<_>>().into_iter().collect();
+        passes.sort_by_key(|&(x, z)| ((x - c.x).abs().max((z - c.z).abs()), z, x));
+        for at in passes {
+            let here: Vec<TemplateBlock> = blocks.iter().filter(|b| (b.pos.x >> 4, b.pos.z >> 4) == at).copied().collect();
+            place_blocks(&g.features, &mut region, &here);
+        }
+        out.cells = region.changes();
+        // 和地形本来一样的格子也是船的一部分：别的结构可能先写了那里
+        let changed: HashSet<BlockPos> = out.cells.iter().map(|c| c.0).collect();
+        out.cells.extend(blocks.iter().filter(|b| !changed.contains(&b.pos)).map(|b| (b.pos, region.get_block(b.pos))));
+        out.cells.shrink_to_fit();
+        out
     }
 
     /// 有结构那一层的地形：改过的地形上写进结构的方块（26.3 `StructureStart.placeInChunk`）。
-    fn build(&self, g: &Gen, cx: i32, cz: i32, refs: &[Arc<StructureStart>], plain: &FeatureChunk) -> Built {
+    /// `ships` 是 `refs` 里各个起点的沉船。
+    fn build(&self, g: &Gen, cx: i32, cz: i32, refs: &[Arc<StructureStart>], ships: &[Option<Arc<Ship>>], plain: &FeatureChunk) -> Built {
         profile::zone!("vanilla_structure_place");
         let starts: Vec<&StructureStart> = refs.iter().map(|s| &**s).collect();
         let beard = Beardifier::for_structures_in_chunk(&starts, ChunkPos::new(cx, cz));
@@ -433,7 +540,7 @@ impl Structures {
         let bounds = BoundingBox::new(cx * 16, min_y + 1, cz * 16, cx * 16 + 15, min_y + height - 1, cz * 16 + 15);
         let (mut mobs, mut entities, mut jobs) = (Vec::new(), Vec::new(), Vec::<Job>::new());
         let (mut featured, mut before) = (false, None);
-        for start in refs {
+        for (start, ship) in refs.iter().zip(ships) {
             let reference = start.reference_pos();
             let (step, index) = self.loaded.data.placement_index(&start.structure).unwrap_or_default();
             // 同一个结构的几个起点接着用同一个随机数
@@ -441,6 +548,30 @@ impl Structures {
                 jobs.push(Job { step, index, tasks: Vec::new() });
             }
             let tasks = &mut jobs.last_mut().expect("刚放进去").tasks;
+            match &start.coded {
+                Some(CodedPiece::Treasure { x, z }) => tasks.push(Task::Treasure { x: *x, z: *z }),
+                Some(CodedPiece::Ship(piece)) if piece.beached && (start.chunk.x, start.chunk.z) == (cx, cz) => tasks.push(Task::Sink),
+                _ => {}
+            }
+            if let Some(ship) = ship {
+                let here = |p: &[i32; 3]| (p[0] >> 4, p[2] >> 4) == (cx, cz);
+                let cells: Vec<(BlockPos, State)> = ship.cells.iter().filter(|c| here(&[c.0.x, c.0.y, c.0.z])).copied().collect();
+                if featured && before.is_none() && !cells.is_empty() {
+                    before = Some(Arc::new(chunk.clone()));
+                }
+                for (p, state) in &cells {
+                    chunk.set(&g.features, p.x, p.y, p.z, *state);
+                }
+                if featured {
+                    tasks.push(Task::Template(cells));
+                }
+                for d in ship.data.iter().chain(&ship.marked).filter(|d| here(&d.pos)) {
+                    if d.loot_seed.is_some() {
+                        tasks.push(Task::Container);
+                    }
+                    entities.push(d.clone());
+                }
+            }
             for piece in start.pieces.iter().filter(|p| p.bounding_box.intersects(&bounds)) {
                 let parts = piece.parts(&self.loaded.data, &View { s: self, chunk: &chunk, seed: g.seed as i64 }, reference, Some(bounds));
                 for part in parts {
@@ -556,19 +687,18 @@ impl Structures {
 
     /// 这个区块里方块实体的数据，容器的种子取好了的。同一格写了几次的只留最后一次。
     fn entities(&self, g: &Gen, cx: i32, cz: i32, built: &Built) -> Vec<BlockData> {
-        if built.entities.is_empty() {
+        let treasure = |j: &Job| j.tasks.iter().any(|t| matches!(t, Task::Treasure { .. }));
+        if built.entities.is_empty() && !built.jobs.iter().any(treasure) {
             return Vec::new();
         }
         let list = self.list(g, cx, cz).expect("碰到结构的区块都有清单");
         let mut seeds = list.loot.iter().copied();
-        let mut last: HashMap<[i32; 3], usize> = HashMap::new();
         let mut all: Vec<BlockData> = built.entities.clone();
-        for (i, d) in all.iter_mut().enumerate() {
-            if let Some(s) = &mut d.loot_seed {
-                *s = seeds.next().expect("一个容器一个种子");
-            }
-            last.insert(d.pos, i);
+        for s in all.iter_mut().filter_map(|d| d.loot_seed.as_mut()) {
+            *s = seeds.next().expect("一个容器一个种子");
         }
+        all.extend(list.chests.iter().map(|(p, seed)| BlockData { loot_seed: Some(*seed), ..loot_chest(BlockPos::new(p.x, p.y, p.z), TREASURE_LOOT) }));
+        let last: HashMap<[i32; 3], usize> = all.iter().enumerate().map(|(i, d)| (d.pos, i)).collect();
         all.into_iter().enumerate().filter(|(i, d)| last[&d.pos] == *i).map(|(_, d)| d).collect()
     }
 
@@ -591,7 +721,7 @@ impl Structures {
         let corners = |b: &BoundingBox| [[b.min.x, b.min.y, b.min.z], [b.max.x, b.max.y, b.max.z]];
         let one = |s: &Arc<StructureStart>| {
             let overrides = self.loaded.overrides.get(&s.structure).filter(|_| self.had(g, &s.structure, (cx, cz)))?.clone();
-            Some(SpawnBox { overrides, bounds: corners(&s.bounding_box), pieces: s.pieces.iter().map(|p| corners(&p.bounding_box)).collect() })
+            Some(SpawnBox { overrides, bounds: corners(&s.bounding_box), pieces: s.pieces.iter().map(|p| corners(&p.bounding_box)).chain(s.coded.iter().map(|_| corners(&s.bounding_box))).collect() })
         };
         self.refs(g, cx, cz).iter().filter_map(one).collect()
     }
@@ -720,9 +850,12 @@ impl Structures {
     pub fn place_structure(&self, g: &Gen, id: &str, pos: BlockPos) -> Option<Placed> {
         let data = &self.loaded.data;
         let land = Land(g);
-        let start = data.structure(id)?.generate(data, &land, g.seed as i64, ChunkPos::new(pos.x >> 4, pos.z >> 4), &|_| true)?;
+        let start = data.kind(id)?.generate(data, &land, g.seed as i64, ChunkPos::new(pos.x >> 4, pos.z >> 4), &|_| true)?;
         let (b, view, reference) = (start.bounding_box, Whole { s: self, g }, start.reference_pos());
         let mut out = Self::placed(&b);
+        if let Some(piece) = &start.coded {
+            self.place_coded(g, id, start.chunk, piece, &mut out);
+        }
         let (low, high) = (g.height.min_y(), g.height.min_y() + g.height.height());
         for cz in b.min.z >> 4..=b.max.z >> 4 {
             for cx in b.min.x >> 4..=b.max.x >> 4 {
@@ -735,7 +868,29 @@ impl Structures {
         Some(out)
     }
 
-    /// `/place jigsaw`（26.3 `JigsawPlacement.generateJigsaw`）。
+    /// 命令放写死的结构：和生成时同一段代码，放在生成出来的地形上。
+    fn place_coded(&self, g: &Gen, id: &str, c: ChunkPos, piece: &CodedPiece, out: &mut Placed) {
+        let chunks = nine(c.x, c.z).map(|(x, z)| self.terrain(g, x, z));
+        let cells = match piece {
+            CodedPiece::Ship(piece) => {
+                let ship = self.launch(g, id, c, piece, chunks);
+                // 同一格只留最后一次，战利品表盖过模板里的
+                let marked = |d: &BlockData| ship.marked.iter().any(|m| m.pos == d.pos);
+                out.entities.extend(ship.data.iter().filter(|d| !marked(d)).chain(&ship.marked).cloned());
+                ship.cells
+            }
+            &CodedPiece::Treasure { x, z } => {
+                let biome = |x: i32, y: i32, z: i32| g.noise.noise_biome(x, y, z);
+                let mut region = Region::new(&g.features, chunks, g.seed as i64, g.sea_level, &biome);
+                let chest = place_treasure(&g.features, &mut region, &mut WorldgenRandom::new(0), x, z);
+                out.entities.extend(chest.map(|(p, _)| loot_chest(p, TREASURE_LOOT)));
+                region.changes()
+            }
+        };
+        out.blocks.extend(cells.iter().map(|(p, s)| ([p.x, p.y, p.z], g.decor.block(*s))));
+    }
+
+    /// `/place jigsaw`（26.3`JigsawPlacement.generateJigsaw`）。
     pub fn place_jigsaw(&self, g: &Gen, pool: &str, target: &str, max_depth: i32, pos: BlockPos) -> Option<Placed> {
         let data = &self.loaded.data;
         let land = Land(g);

@@ -22,6 +22,7 @@ mod enchantments_jar;
 mod enderman;
 mod exploration_maps;
 mod exploration_maps_jar;
+mod jar_coded_structures;
 mod jar_villages;
 mod magma_cube;
 mod nether_wart;
