@@ -22,7 +22,7 @@
 
 ### D1 轮到哪个世界，就把它换上来
 
-`Game::elsewhere: Vec<Parked>` 放别的世界，`Parked { dimension, lv, mobs, drops, beds, past, absent_mobs, empty }`。`EditWorld` 加 `fn turn_to(&mut self, _to: Identifier) -> bool { false }`，`StoreEdit` 用同样的办法换自己的 `store`、`lights`、`centers`。
+`Game::elsewhere: Vec<Parked>` 放别的世界，`Parked { lv, mobs, drops, beds, past, absent_mobs, empty, seat, others }`。`EditWorld` 加 `fn turn_to(&mut self, _to: Identifier) -> bool { false }`，`StoreEdit` 用同样的办法换自己的 `store`、`lights`、`centers`。
 
 ```rust
 /// 把 `dimension` 换上来跑 `f`，跑完换回去。没有这个世界是 None。
@@ -30,7 +30,8 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 ```
 
 - 已经在上面的直接跑。可以嵌套，换回的是原来那个。
-- 换上别的世界时，不在那里的玩家先收起来（`present` 关掉、`others` 拿走），不然那个世界的生物会看见主世界的人。这个变更里玩家都在主世界，所以全收；`level-switch` 再按各人的维度分。
+- 人留在自己的世界里：`seat` 是坐在 `Game::player` 位子上的那个人，`others` 是那个世界的别人，换世界时一起换，不然那个世界的生物会看见主世界的人。没有人的世界，位子上是个替身（编号不和任何玩家重，`present` 是假的），那个世界交给“正在处理的玩家”的东西落在它身上，每刻换一个新的。这个变更里玩家都在主世界，别的世界都是替身；`level-switch` 再按各人的维度分。
+- 先换人再换共用的状态：`Level::ender` 装着正坐着的人的末影箱，得先还给他。
 - `Parked` 在换的函数里穷举拆开，加了字段忘记换就编译不过，和 `Someone` 一样。
 - 考虑过把 `Game`、`EditWorld` 改成按维度取：约 1200 处要改，和全部在做的线冲突。考虑过每个世界一个 `Game`：玩家、命令引擎、菜单只有一份，拆不开。
 
