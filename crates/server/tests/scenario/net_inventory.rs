@@ -188,7 +188,7 @@ impl View {
 
     /// 和轮到的这个人逐格相同。
     fn check(&self, g: &Game) {
-        let wire = |s: Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s, &g.lv));
+        let wire = |s: Slot| s.map_or(ItemStack::EMPTY, |s| stack::write(&s));
         assert_eq!(self.id, g.menu.id, "容器编号");
         assert_eq!(self.layout, g.menu.slots, "容器有哪些格子");
         for (i, &r) in self.layout.iter().enumerate() {
@@ -820,6 +820,20 @@ fn 不是创造模式时不登记组件() {
         assert_eq!(sim::components::is_registered(&text), creative, "{mode:?}");
         r.stays();
     }
+}
+
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 创造模式放进来的
+#[test]
+fn 创造模式放进来的潜影盒() {
+    let mut r = Room::new(GameMode::Creative);
+    let mut slots = vec![None; 27];
+    (slots[0], slots[13], slots[26]) = (st("stone", 64), st("diamond", 3), st("egg", 16));
+    let packet = stack::write(&st("shulker_box", 1).unwrap().with_contents(slots.clone()));
+    r.send(A, ServerboundSetCreativeModeSlot { slot_num: 36, item_stack: packet });
+    r.pump();
+    let got = r.g.inv.items[0].as_ref().expect("放进来了");
+    assert_eq!((got.name(), got.contents()), ("shulker_box", &slots[..]));
+    r.stays();
 }
 
 /// 写坏的物品：每一种内容、什么模式都断开（原版在解包时断开，不看模式），同一批里后面的不办；没写坏的不断开。

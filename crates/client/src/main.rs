@@ -1878,18 +1878,6 @@ impl App {
         }
         self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
-            if self.camera.remote() {
-                // 影子的表是空的，照收到的显示
-                self.camera.replica.items.show();
-            } else {
-                let lv = &self.camera.game.lv.packs;
-                let mut packs = gui::PACKS.write().unwrap();
-                if packs.len() > lv.len() {
-                    packs.clear();
-                }
-                let n = packs.len();
-                packs.extend_from_slice(&lv[n..]);
-            }
             g.time = self.camera.game.lv.time;
             self.camera.game.cmd.words = g.words();
         }
@@ -3324,13 +3312,13 @@ impl App {
             if let Some(&c) = first.get("shelf")
                 && let Some((m, _)) = e.mb_master(c, e.get(c))
             {
-                let tag = e.lv.pack(vec![sim::item::Stack::named("iron_ingot", 32), None, sim::item::Stack::named("coal", 16)]);
+                let inside = vec![sim::item::Stack::named("iron_ingot", 32), None, sim::item::Stack::named("coal", 16)];
                 let mut items = vec![None; 24];
                 for (i, n) in [(0, "crate"), (1, "reinforced_crate"), (2, "shulker_box"), (5, "red_shulker_box"), (6, "crate"), (8, "crate"), (9, "lime_shulker_box"), (13, "reinforced_crate"), (16, "blue_shulker_box"), (22, "crate")] {
                     items[i] = sim::item::Stack::named(n, 1);
                 }
                 if let Some(s) = &mut items[0] {
-                    s.tag = tag;
+                    s.set_contents(inside);
                 }
                 e.entity(m).items = items;
                 let id = e.get(m);
@@ -3871,9 +3859,8 @@ impl App {
             let mut items = vec![None; sim::tech::toolbox::SLOTS];
             items[1] = sim::item::Stack::named("apple", 3);
             items[5] = sim::item::Stack::named("ie_screwdriver", 1);
-            let tag = self.camera.game.lv.pack(items);
             let sel = self.camera.game.inv.selected;
-            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| sim::item::Stack { tag, ..s });
+            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| s.with_contents(items));
             self.open_toolbox(Some(sel));
         }
         if let Some(m) = cloche.filter(|_| view.split(',').any(|v| v == "cloche")) {

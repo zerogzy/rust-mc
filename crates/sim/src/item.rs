@@ -3,19 +3,19 @@
 use crate::components::Comps;
 use crate::shared::{Kind, Shared, Table};
 use crate::tech::{ItemData, TechRef};
+use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use world::BlockId;
 use world::blocks::reg;
 
 /// 编号：方块物品 = 那个方块的默认状态；其余从 blocks::ITEM_BASE 起。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Stack {
     pub id: BlockId,
     pub count: u8,
     /// 已经用掉的耐久。
     pub damage: u16,
-    /// 看是什么东西：潜影盒 = 里面装的（Level::packs 的编号），已填地图 = 哪张地图（Level::maps 的编号），
-    /// 背包 = 哪个背包，也有拿它当开关的。0 = 没有。
+    /// 看是什么东西：已填地图 = 哪张地图（Level::maps 的编号），背包 = 哪个背包，也有拿它当开关的。0 = 没有。
     pub tag: u32,
     /// 名字、组件这些，没有的不占内存。
     pub data: Data,
@@ -33,6 +33,7 @@ struct Parts {
     comps: Comps,
     firework: FireworkRef,
     tech: TechRef,
+    contents: Contents,
 }
 
 impl Kind for Parts {
@@ -60,7 +61,7 @@ impl Data {
     }
 
     fn parts(&self) -> &Parts {
-        static NONE: Parts = Parts { title: Name(None), comps: Comps::NONE, firework: FireworkRef(None), tech: TechRef::NONE };
+        static NONE: Parts = Parts { title: Name(None), comps: Comps::NONE, firework: FireworkRef(None), tech: TechRef::NONE, contents: Contents(None) };
         self.0.as_deref().unwrap_or(&NONE)
     }
 }
@@ -83,10 +84,89 @@ pub struct Live {
     pub patches: usize,
     pub fireworks: usize,
     pub tech: usize,
+    pub contents: usize,
 }
 
 pub fn live_data() -> Live {
-    Live { data: Parts::table().live(), names: Text::table().live(), patches: crate::components::live(), fireworks: Firework::table().live(), tech: ItemData::table().live() }
+    Live {
+        data: Parts::table().live(),
+        names: Text::table().live(),
+        patches: crate::components::live(),
+        fireworks: Firework::table().live(),
+        tech: ItemData::table().live(),
+        contents: Inside::table().live(),
+    }
+}
+
+/// 一件物品里最多几格（`ItemContainerContents.MAX_SIZE`）。
+pub const MAX_CONTENTS: usize = 256;
+
+/// 物品里装着的东西（潜影盒、木箱、工具箱……），照原版 `ItemContainerContents`：后面空着的格子不留，全空就是没有。
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
+struct Contents(Option<Shared<Inside>>);
+
+struct Inside(Vec<Slot>);
+
+impl Kind for Inside {
+    fn table() -> &'static Table<Self> {
+        static T: Table<Inside> = Table::new();
+        &T
+    }
+
+    // 里面的物品带的数据比指针、散列用记着的数，套多少层都不往下走
+    fn same(&self, o: &Self) -> bool {
+        self.0 == o.0
+    }
+
+    fn feed(&self, h: &mut impl Hasher) {
+        self.0.hash(h);
+    }
+}
+
+/// 一层一层自己丢的话，套得深会用光栈：里面的先排队，由最外面那次挨个丢。
+impl Drop for Inside {
+    fn drop(&mut self) {
+        thread_local!(static QUEUE: RefCell<Option<Vec<Slot>>> = const { RefCell::new(None) });
+        let mut items = std::mem::take(&mut self.0);
+        let first = QUEUE.try_with(|q| match &mut *q.borrow_mut() {
+            Some(l) => {
+                l.append(&mut items);
+                false
+            }
+            none => {
+                *none = Some(std::mem::take(&mut items));
+                true
+            }
+        });
+        // 线程正在退出、队列已经没了的，`items` 照常在这里丢
+        if !matches!(first, Ok(true)) {
+            return;
+        }
+        // 丢的时候会再进来往队列里加，不能还借着
+        while let Some(s) = QUEUE.with(|q| q.borrow_mut().as_mut().and_then(Vec::pop)) {
+            drop(s);
+        }
+        QUEUE.with(|q| *q.borrow_mut() = None);
+    }
+}
+
+impl Contents {
+    fn new(mut items: Vec<Slot>) -> Self {
+        items.truncate(items.iter().rposition(|s| s.is_some()).map_or(0, |i| i + 1));
+        items.shrink_to_fit();
+        debug_assert!(items.len() <= MAX_CONTENTS, "{} 格装不进一件物品", items.len());
+        Self((!items.is_empty()).then(|| Shared::new(Inside(items))))
+    }
+
+    fn slots(&self) -> &[Slot] {
+        self.0.as_ref().map_or(&[], |i| &i.0)
+    }
+}
+
+impl std::fmt::Debug for Contents {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.slots().fmt(f)
+    }
 }
 
 /// 铁砧起的名字；默认是没起名。
@@ -326,6 +406,39 @@ impl Stack {
         self
     }
 
+    /// 里面装着的东西，后面空着的格子不在里面；没装东西是空的。
+    pub fn contents(&self) -> &[Slot] {
+        self.data.parts().contents.slots()
+    }
+
+    /// 同 [`Self::contents`]，补上空格子凑够 `n` 格。
+    pub fn contents_sized(&self, n: usize) -> Vec<Slot> {
+        let mut v = self.contents().to_vec();
+        v.resize(n.max(v.len()), None);
+        v
+    }
+
+    /// 换掉里面装着的，都是空的就是没装东西。
+    pub fn set_contents(&mut self, items: Vec<Slot>) {
+        self.edit(|p| p.contents = Contents::new(items));
+    }
+
+    pub fn with_contents(mut self, items: Vec<Slot>) -> Self {
+        self.set_contents(items);
+        self
+    }
+
+    /// 换成和 `o` 装着的同一份，不用抄。
+    pub fn share_contents(&mut self, o: &Stack) {
+        let c = o.data.parts().contents.clone();
+        self.edit(|p| p.contents = c);
+    }
+
+    /// 同一份内容的标记：同一时刻内容一样的这个数一样。写存档、发消息时一份只写一次用。
+    pub fn contents_id(&self) -> usize {
+        self.contents().as_ptr() as usize
+    }
+
     /// 按物品名字造一叠；没有这个物品返回 None。
     pub fn named(name: &str, count: u8) -> Slot {
         reg().item(name).map(|id| Self::new(id, count))
@@ -341,16 +454,16 @@ impl Stack {
         self.id == o.id && self.damage == o.damage && self.tag == o.tag && self.data == o.data
     }
 
-    /// 数值、烟花配方、科技数据都一样，不看名字和组件（有的过滤只比这几样）。
+    /// 数值、烟花配方、科技数据、装着的东西都一样，不看名字和组件（有的过滤只比这几样）。
     pub fn same_content(&self, o: &Stack) -> bool {
         let (a, b) = (self.data.parts(), o.data.parts());
-        self.tag == o.tag && a.firework == b.firework && a.tech == b.tech
+        self.tag == o.tag && a.firework == b.firework && a.tech == b.tech && a.contents == b.contents
     }
 
-    /// 没有数值、烟花配方、科技数据；名字和组件不看。
+    /// 没有数值、烟花配方、科技数据，没装东西；名字和组件不看。
     pub fn no_content(&self) -> bool {
         let p = self.data.parts();
-        self.tag == 0 && p.firework.is_plain() && p.tech == TechRef::NONE
+        self.tag == 0 && p.firework.is_plain() && p.tech == TechRef::NONE && p.contents.0.is_none()
     }
 
     pub fn name(&self) -> &'static str {

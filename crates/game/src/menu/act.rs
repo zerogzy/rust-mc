@@ -216,7 +216,7 @@ impl Game {
         if self.menu.id != 0 {
             self.close_container(w);
         }
-        let items = toolbox::contents(&self.lv.packs, &s);
+        let items = s.contents_sized(toolbox::SLOTS);
         let at = toolbox::hand(self.id);
         self.lv.entities.insert(at, BlockEntity { items, title: s.title().clone(), ..Default::default() });
         self.open_menu(Menu::Device(at), id, w);
@@ -229,7 +229,7 @@ impl Game {
     pub(crate) fn toolbox_there(&self) -> bool {
         let held = self.menu.hand.map_or(self.inv.offhand.clone(), |i| self.inv.items[i].clone()).filter(|s| s.name() == "toolbox");
         let open = self.lv.entities.get(&toolbox::hand(self.id));
-        held.zip(open).is_some_and(|(s, b)| toolbox::contents(&self.lv.packs, &s) == b.items)
+        held.zip(open).is_some_and(|(s, b)| s.contents_sized(toolbox::SLOTS) == b.items)
     }
 
     /// 容器和界面的动作。
@@ -424,13 +424,12 @@ impl Game {
     /// 手上工具箱界面里的东西写回物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）。
     fn toolbox_writeback(&mut self, hand: Option<usize>) {
         let items = self.lv.entities.get(&toolbox::hand(self.id)).map_or_else(Vec::new, |b| b.items.clone());
-        let tag = self.lv.pack(items);
         let s = match hand {
             Some(i) => &mut self.inv.items[i],
             None => &mut self.inv.offhand,
         };
         if let Some(st) = s.as_mut().filter(|x| x.name() == "toolbox") {
-            st.tag = tag;
+            st.set_contents(items);
         }
     }
 

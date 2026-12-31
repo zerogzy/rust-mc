@@ -840,8 +840,6 @@ fn own_using(s: &Stack) -> Option<u32> {
     (v >> 32 == s.id as u64).then(|| (v as u32).checked_sub(1)).flatten()
 }
 
-/// Level.packs 的镜像（只增不改）：提示框看袋子里装了啥用。
-pub static PACKS: std::sync::RwLock<Vec<Vec<crate::inventory::Slot>>> = std::sync::RwLock::new(Vec::new());
 
 /// 看带的数据换模型的物品。
 pub fn oily(s: Stack) -> Option<usize> {

@@ -124,10 +124,10 @@ impl Thing {
         }
     }
 
-    fn write(&self, lv: &Level) -> Vec<u8> {
+    fn write(&self) -> Vec<u8> {
         let mut o = FriendlyByteBuf::new();
         let slot = |o: &mut FriendlyByteBuf, s: &Slot| {
-            let i = s.as_ref().map_or(ItemStack::EMPTY, |s| stack::write(s, lv));
+            let i = s.as_ref().map_or(ItemStack::EMPTY, stack::write);
             o.write_bytes(&stack::encode(&i));
         };
         match self {
@@ -286,7 +286,7 @@ impl Seen {
             let changed = match self.of.get_mut(&id) {
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
-                    let v = value(ALL, thing.write(lv));
+                    let v = value(ALL, thing.write());
                     let told = flies.map(|(m, kicks)| Told::new(&m, kicks));
                     self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, told, stamp });
                     let mut list = vec![v];
@@ -308,7 +308,7 @@ impl Seen {
                             o.write_double(t.angle);
                             value(ANGLE, o.into_vec())
                         }
-                        t => value(ALL, t.write(lv)),
+                        t => value(ALL, t.write()),
                     });
                     e.thing = thing;
                     v.into_iter().collect()

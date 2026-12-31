@@ -13,7 +13,6 @@ use protocol::{
 };
 use serde::{Deserialize, Serialize};
 use sim::hooks::{Hooks, PayloadFlow, PayloadValue};
-use sim::level::Level;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
@@ -168,21 +167,14 @@ pub fn send(connection: &ConnectionHandle, hooks: &Hooks, kind: usize, value: Pa
     }
 }
 
-/// 客户端：把界面的动作报给服务器。物品里面装的东西不带。
+/// 客户端：把界面的动作报给服务器。
 pub fn send_ui(connection: &ConnectionHandle, act: UiAct) {
     let _ = match act {
-        UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.map_or(ItemStack::EMPTY, |s| stack::plain(&s)))),
+        UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.as_ref().map_or(ItemStack::EMPTY, stack::write))),
         act => connection.send_payloads_filtered(UiPayload(act)),
     };
 }
 
-/// 同 [`send_ui`]，鼠标上的东西连里面装的一起带。
-pub fn send_ui_from(connection: &ConnectionHandle, act: UiAct, lv: &Level) {
-    match act {
-        UiAct::CreativeCarried(Some(s)) => _ = connection.send_payloads_filtered(CarriedPayload(stack::write(&s, lv))),
-        act => send_ui(connection, act),
-    }
-}
 
 pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>) {
     let _ = connection.send_payloads_filtered(OutPayload(out));

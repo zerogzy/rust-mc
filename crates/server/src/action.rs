@@ -18,7 +18,6 @@ use protocol::game::misc::ServerboundContainerSlotStateChanged;
 use protocol::game::player::*;
 use protocol::game::types::{Direction, ItemStack};
 use protocol::{AnyPacket, CodecError, Received};
-use sim::level::Level;
 use sim::player::{GameMode, Player};
 use sim::uses::Menu;
 use std::sync::Arc;
@@ -57,7 +56,7 @@ pub(crate) fn creative(c: Creative, may_drop: impl FnOnce() -> bool, game: &mut 
     if game.player.mode != GameMode::Creative || dropping && !may_drop() {
         return stack::check(&c.item);
     }
-    let item = stack::read(&c.item)?.stack;
+    let item = stack::read(&c.item)?;
     match c.slot {
         Some(slot_num) => handle(Upstream { action: Action::SetCreativeModeSlot { slot_num, item }, state_id: None }, game, w, seen),
         None => ui(UiAct::CreativeCarried(item), game, w, page, seen),
@@ -66,8 +65,8 @@ pub(crate) fn creative(c: Creative, may_drop: impl FnOnce() -> bool, game: &mut 
 }
 
 /// 有对应的包的写成包；没有的（老界面的……）返回 None。
-pub fn write(a: &Action, state_id: i32, lv: &Level) -> Option<AnyPacket> {
-    let item = |s: &Slot| s.clone().map_or(ItemStack::EMPTY, |s| stack::write(&s, lv));
+pub fn write(a: &Action, state_id: i32) -> Option<AnyPacket> {
+    let item = |s: &Slot| s.as_ref().map_or(ItemStack::EMPTY, stack::write);
     let act = |action| -> AnyPacket { Arc::new(ServerboundPlayerAction { action, pos: [0; 3], direction: Direction::Down, sequence: 0 }) };
     Some(match a {
         Action::ContainerClick { container_id, slot_num, button_num, input } => Arc::new(ServerboundContainerClick {

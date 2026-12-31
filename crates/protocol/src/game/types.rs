@@ -281,6 +281,14 @@ impl ItemStack {
 /// 一叠物品最多带多少个组件。
 const MAX_COMPONENTS: usize = 256;
 
+/// 装着的东西，里面的物品又可以装着东西。只有它不受 [`MAX_DATA`] 限制，只看整条消息多大（openspec 变更
+/// item-data-ownership，design.md D5）。
+const INSIDE: &str = "rust_mc:inside";
+
+fn max_component(id: Identifier) -> usize {
+    if id.as_str() == INSIDE { usize::MAX } else { MAX_DATA }
+}
+
 pub const ITEM_STACK: ItemStackCodec = ItemStackCodec;
 
 #[derive(Clone, Copy, Debug)]
@@ -302,24 +310,41 @@ impl StreamCodec for ItemStackCodec {
         o.write_count(v.components.len())?;
         for (id, data) in &v.components {
             o.write_identifier(*id)?;
-            DATA.encode(o, data)?;
+            if data.len() > max_component(*id) {
+                return Err(CodecError(format!("组件 {id} 有 {} 字节，超过上限 {MAX_DATA}", data.len())));
+            }
+            o.write_byte_array(data)?;
         }
         Ok(())
     }
 
     fn decode(&self, i: &mut ByteReader) -> Result<ItemStack, CodecError> {
+        let Some((item, count, n)) = self.decode_head(i)? else { return Ok(ItemStack::EMPTY) };
+        let mut components = Vec::with_capacity(n);
+        for _ in 0..n {
+            let (id, data) = self.decode_component(i)?;
+            components.push((id, Bytes::copy_from_slice(data)));
+        }
+        Ok(ItemStack { item, count, components })
+    }
+}
+
+/// 分开读，组件的内容不抄出来：盒子套盒子的一层层抄，套得深会抄几百遍。
+impl ItemStackCodec {
+    /// (物品, 数量, 后面有几个组件)；空的是 `None`。
+    pub fn decode_head(&self, i: &mut ByteReader) -> Result<Option<(u32, i32, usize)>, CodecError> {
         let count = i.read_var_int()?;
         if count <= 0 {
             // 空的只有一种写法，解出来再编回去是一样的。
-            return if count == 0 { Ok(ItemStack::EMPTY) } else { Err(CodecError::new("物品的数量是负数")) };
+            return if count == 0 { Ok(None) } else { Err(CodecError::new("物品的数量是负数")) };
         }
         let item = i.read_var_int()? as u32;
-        let n = i.read_count_max(MAX_COMPONENTS)?;
-        let mut components = Vec::with_capacity(n);
-        for _ in 0..n {
-            components.push((i.read_identifier()?, DATA.decode(i)?));
-        }
-        Ok(ItemStack { item, count, components })
+        Ok(Some((item, count, i.read_count_max(MAX_COMPONENTS)?)))
+    }
+
+    pub fn decode_component<'a>(&self, i: &mut ByteReader<'a>) -> Result<(Identifier, &'a [u8]), CodecError> {
+        let id = i.read_identifier()?;
+        Ok((id, i.read_byte_array_max(max_component(id))?))
     }
 }
 

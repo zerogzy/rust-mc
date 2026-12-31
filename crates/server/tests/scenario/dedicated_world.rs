@@ -584,6 +584,54 @@ fn 单人的存档拿来开服() {
     assert_eq!(kept, before, "房主没来过，他的文件不该变");
 }
 
+/// 在 `at` 放一个箱子，第 5 格放着 `s`，存盘重开，返回重开以后的这一格。
+fn chest_reopened(at: [i32; 3], s: Stack) -> Option<Stack> {
+    let dir = TempDir::new("level-seed=42");
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    loaded(&mut server, &mut [&mut bob], at);
+    // 同一个区域里的另一样东西：里面的东西读坏了的话它也没了
+    let mark = [at[0] + 1, at[1], at[2]];
+    set_block(&mut server, mark, "gold_block");
+    set_block(&mut server, at, "chest");
+    let e = server.game_mut().lv.entities.entry(at.into()).or_default();
+    e.items = vec![None; 27];
+    e.items[5] = Some(s);
+    leave(&mut server, &mut [], bob);
+    server.halt();
+    drop(server);
+
+    let mut server = dir.start();
+    let mut bob = join(&mut server, &mut [], "Bob", 2);
+    loaded(&mut server, &mut [&mut bob], at);
+    assert_eq!(server.block(mark[0], mark[1], mark[2]), Some(block("gold_block")), "这个区域读得出来");
+    server.game().lv.entities[&at.into()].items[5].clone()
+}
+
+// item-data / 容器里的东西存在物品上 / 存了再读
+#[test]
+fn 箱子里的潜影盒存了再读() {
+    let of = |name, n| Some(Stack::named(name, n).expect("有这件物品"));
+    let mut slots = vec![None; 27];
+    (slots[0], slots[13], slots[26]) = (of("stone", 64), of("diamond", 3), of("egg", 16));
+    let s = chest_reopened([5, 100, 5], of("shulker_box", 1).unwrap().with_contents(slots)).expect("潜影盒还在");
+    let list: Vec<_> = s.contents().iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i, s.name(), s.count))).collect();
+    assert_eq!((s.name(), list), ("shulker_box", vec![(0, "stone", 64), (13, "diamond", 3), (26, "egg", 16)]));
+}
+
+// item-data / 容器里的东西存在物品上 / 套得很深的存了再读
+#[test]
+fn 套得很深的存了再读() {
+    let gem = Stack::named("diamond", 3).unwrap();
+    let deep = (0..512).fold(gem, |s, _| Stack::named("shulker_box", 1).unwrap().with_contents(vec![None, Some(s)]));
+    let s = chest_reopened([5, 100, 5], deep).expect("最外面的还在");
+    let (mut depth, mut at) = (0, &s);
+    while let [None, Some(inner)] = at.contents() {
+        (depth, at) = (depth + 1, inner);
+    }
+    assert_eq!((depth, at.name(), at.count), (512, "diamond", 3));
+}
+
 // commands-world-rules / 强制加载的区块 / 远处照样走：专用服务器上离人 40 个区块的列加载着，去掉以后卸掉
 #[test]
 fn 强制加载的列() {

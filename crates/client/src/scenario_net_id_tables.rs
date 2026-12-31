@@ -1,66 +1,75 @@
-//! 场景测试：客户端收到物品堆以后（openspec 变更 net-id-tables，`specs/net-id-tables/spec.md`）。
+//! 场景测试：客户端收到物品堆以后（`openspec/specs/net-id-tables`、openspec 变更 item-data-ownership 的 `specs/item-data/spec.md`）。
 //! 编码自己的和连服务器的在 `crates/server/tests/scenario/net_id_tables.rs`。
-//!
-//! 收到的内容看 `replica.items.packs`：提示框读的 `gui::PACKS` 是整个进程共用的，别的测试也写，这里不碰。
 
-use crate::replica::Replica;
-use protocol::game::types::{ITEM_STACK, ItemStack};
+use crate::scenario_remote_world::{Remote, TempDir, person};
+use crate::testkit::in_child;
+use net::Scheme;
+use protocol::game::types::ITEM_STACK;
 use protocol::{ByteReader, FriendlyByteBuf, StreamCodec};
-use sim::item::{Slot, Stack};
-use sim::level::Level;
-use world::Identifier;
+use server::DedicatedServer;
+use sim::item::{Burst, Firework, Name, Slot, Stack, live_data};
 
 fn named(name: &str) -> Stack {
     Stack::named(name, 1).unwrap_or_else(|| panic!("前提：应有物品 {name}"))
 }
 
-/// 写成字节再解出来，像从网上收到的一样。
-fn over_the_wire(s: &Stack, lv: &Level) -> ItemStack {
-    let mut o = FriendlyByteBuf::new();
-    ITEM_STACK.encode(&mut o, &server::stack::write(s, lv)).unwrap_or_else(|e| panic!("写不成包：{e:?}"));
-    ITEM_STACK.decode(&mut ByteReader::new(&o.into_vec())).unwrap_or_else(|e| panic!("读不出来：{e:?}"))
-}
-
-// net-id-tables / 装着东西的物品带着内容 / 潜影盒的提示框
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 潜影盒的提示框
 #[test]
 fn 潜影盒的提示框() {
-    let (packet, tag) = {
-        let mut lv = Level::new(1);
-        lv.pack(vec![Some(named("dirt"))]);
+    let data = {
         let mut slots: Vec<Slot> = vec![None; 27];
         slots[0] = Some(Stack { count: 64, ..named("stone") });
         slots[13] = Some(Stack { count: 3, ..named("diamond") });
         slots[26] = Some(Stack { count: 16, ..named("egg") });
-        let tag = lv.pack(slots);
-        assert_eq!(tag, 2, "前提：前面还有一份别的");
-        (over_the_wire(&Stack { tag, ..named("shulker_box") }, &lv), tag)
-        // 服务端的世界到这里就丢了
+        let mut o = FriendlyByteBuf::new();
+        ITEM_STACK.encode(&mut o, &server::stack::write(&named("shulker_box").with_contents(slots))).unwrap_or_else(|e| panic!("写不成包：{e:?}"));
+        o.into_vec()
+        // 服务端的那一件到这里就丢了
     };
-    let mut replica = Replica::default();
-    assert!(replica.items.packs.is_empty(), "前提：还没收到过");
-    let s = replica.items.read(&packet).expect("读得出来").expect("不是空的");
-    assert_eq!((s.name(), s.tag), ("shulker_box", tag));
-    let list: Vec<_> = replica.items.packs[s.tag as usize - 1].iter().flatten().map(|s| (s.name(), s.count)).collect();
+    let packet = ITEM_STACK.decode(&mut ByteReader::new(&data)).unwrap_or_else(|e| panic!("读不出来：{e:?}"));
+    let s = server::stack::read(&packet).expect("读得出来").expect("不是空的");
+    assert_eq!(s.name(), "shulker_box");
+    let list: Vec<_> = s.contents().iter().flatten().map(|s| (s.name(), s.count)).collect();
     assert_eq!(list, [("stone", 64), ("diamond", 3), ("egg", 16)]);
-    assert!(replica.items.packs[0].is_empty(), "没收到过的那一份是空的");
 }
 
-// net-id-tables / 坏的物品堆不收：内容的编号太大时不照着它分内存
-#[test]
-fn 内容的编号太大() {
-    let packet = |n: i32| {
-        let mut o = FriendlyByteBuf::new();
-        // 1 份内容：编号、1 格、空的
-        [1, n, 1, 0].iter().for_each(|v| o.write_var_int(*v));
-        let name = Identifier::of("rust_mc", "inside").expect("合法的名字");
-        ItemStack { components: vec![(name, o.into_vec().into())], ..ItemStack::new(named("shulker_box").id, 1) }
-    };
-    let mut replica = Replica::default();
-    // -1 按无符号读是最大的编号
-    for n in [(1 << 20) + 1, i32::MAX, -1] {
-        assert!(replica.items.read(&packet(n)).is_err(), "{n}");
-        assert!(replica.items.packs.is_empty(), "{n} 不该留下东西");
+/// 第 `i` 件：名字、补丁、烟花、装着的东西轮着来，每件都不一样。
+fn special(i: usize) -> Stack {
+    match i % 4 {
+        0 => named("stick").with_title(Name::new(&format!("客户端看过 {i}"))),
+        1 => named("stick").with_comps(sim::components::load(&format!("{{\"minecraft:custom_data\":{{rmc_seen:{i}}}}}"))),
+        2 => named("firework_rocket").with_firework(&Firework { flight: 1, bursts: vec![Burst { shape: 0, colors: vec![i as u32], fade: vec![], trail: false, twinkle: false }] }),
+        _ => named("shulker_box").with_contents(vec![Some(named("stick").with_title(Name::new(&format!("盒子里 {i}"))))]),
     }
-    replica.items.read(&packet(5)).expect("前提：编号不大的收得下");
-    assert_eq!(replica.items.packs.len(), 5);
+}
+
+/// 物品栏换成这一批，等客户端手里也是；再清掉，等客户端也清了。
+fn show(r: &mut Remote, server: &mut DedicatedServer, ids: std::ops::Range<usize>) {
+    let mut items = [const { None }; 36];
+    ids.clone().zip(&mut items).for_each(|(i, slot)| *slot = Some(special(i)));
+    person(server, |g| g.inv.items = items.clone()).expect("在线");
+    r.wait(server, &format!("客户端看到 {ids:?}"), |_, r| r.c.replica.inventory.inv.items == items && r.c.game.inv.items == items);
+    drop(items);
+    person(server, |g| g.inv.items = [const { None }; 36]).expect("在线");
+    r.wait(server, &format!("客户端清掉 {ids:?}"), |_, r| r.c.replica.inventory.inv.items.iter().chain(&r.c.game.inv.items).all(Option::is_none));
+}
+
+// item-data / 没有物品拿着就释放 / 客户端看过又没了
+#[test]
+fn 客户端看过又没了() {
+    // 活着的条数是整个进程的，别的测试也在造
+    in_child(concat!(module_path!(), "::客户端看过又没了"), || {
+        let (dir, home) = (TempDir::server(""), TempDir::new());
+        let mut server = dir.start();
+        let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
+        r.settle(&mut server);
+        // 先走一遍：第一次用到时登记、一直留着的不算在后面
+        show(&mut r, &mut server, 0..36);
+        let base = live_data();
+        for k in 1..=28 {
+            show(&mut r, &mut server, k * 36..(k + 1) * 36);
+        }
+        // 服务端和客户端在同一个进程，两边都放开了才回得到原来
+        r.wait(&mut server, "活着的条数回到收到之前", |_, _| live_data() == base);
+    });
 }

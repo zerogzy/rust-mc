@@ -10,7 +10,6 @@ use protocol::game::entity::*;
 use protocol::game::types::{ITEM_STACK, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, StreamCodec, Uuid};
 use sim::item::Stack;
-use sim::level::Level;
 use sim::mob::{PLAYER, Shot};
 use std::collections::HashMap;
 
@@ -29,8 +28,8 @@ pub const ARROW: u32 = 1;
 pub const SHOT_MOTION: u8 = 0;
 pub const SHOT_FIRE: u8 = 1;
 
-pub(super) fn put_stack(s: &Stack, lv: &Level) -> DataValue {
-    DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s, lv)).into() }
+pub(super) fn put_stack(s: &Stack) -> DataValue {
+    DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s)).into() }
 }
 
 /// 读出来的交给 `stack::read` 换成自己的物品堆。
@@ -85,7 +84,7 @@ impl Seen {
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         for d in scene.drops.iter().filter(|d| near.sees(interest::DROP, d.pos)) {
-            self.item(d, scene.lv, to, ticked, near);
+            self.item(d, to, ticked, near);
         }
         for s in scene.shots.iter().filter(|s| near.sees(interest::SHOT, s.pos)) {
             self.shot(s, to, near);
@@ -95,13 +94,13 @@ impl Seen {
         remove(gone, to);
     }
 
-    fn item(&mut self, d: &ItemEntity, lv: &Level, to: &ConnectionHandle, ticked: bool, near: &Interest) {
+    fn item(&mut self, d: &ItemEntity, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         let id = wire(Class::Drop, d.id);
         let mut changed = Vec::new();
         let (m, flies) = (d.motion(), near.flight().map(|f| f.drop(d)));
         let e = self.drops.entry(id).or_insert_with(|| {
             let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
-            changed.extend([put_stack(&d.stack, lv), put_int(AGE, d.age)]);
+            changed.extend([put_stack(&d.stack), put_int(AGE, d.age)]);
             changed.extend(flies.map(|_| flight::put(MOTION, &m)));
             Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
         });
@@ -123,7 +122,7 @@ impl Seen {
         }
         if e.stack != d.stack {
             e.stack = d.stack.clone();
-            changed.push(put_stack(&d.stack, lv));
+            changed.push(put_stack(&d.stack));
         }
         if ticked {
             let halted = e.real_age == d.age;

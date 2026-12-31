@@ -456,7 +456,7 @@ impl Server {
                 }
                 let toasts = g.cmd.engine.take_toasts();
                 if !toasts.is_empty() {
-                    let _ = p.connection.send(crate::sync::advancement::write(toasts, &g.lv));
+                    let _ = p.connection.send(crate::sync::advancement::write(toasts));
                 }
             });
             for h in hints.drain(..) {

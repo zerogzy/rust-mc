@@ -539,11 +539,10 @@ fn 数据比界面先到() {
     const OPEN: PacketType = PacketType { flow: PacketFlow::Clientbound, id: "minecraft:open_screen" };
     with_mods(concat!(module_path!(), "::数据比界面先到"), &[&testai::MOD], || {
         let mut items = crate::replica::inventory::Items::default();
-        let mut stacks = Default::default();
         let mut open = |items: &mut crate::replica::inventory::Items, container_id| {
             let data = write_menu(&Menu::Entity(7, trade()), world::AIR, &[INPUT, SlotRef::Result]).expect("前提：这种菜单写得出来");
             let p = ClientboundAdvancedOpenScreen { container_id, title: Component::literal(""), data: data.into() };
-            assert!(items.packet(&Received { packet_type: OPEN, packet: Arc::new(p) }, &mut stacks), "前提：背包这一类认得这个包");
+            assert!(items.packet(&Received { packet_type: OPEN, packet: Arc::new(p) }), "前提：背包这一类认得这个包");
             assert_eq!(items.menu.id, container_id, "前提：界面开着");
         };
         items.menu_extra(1, b"1".to_vec());

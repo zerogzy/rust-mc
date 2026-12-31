@@ -1936,17 +1936,16 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             }
         }
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
-        "toolbox" if s.tag != 0 => {
-            let items = sim::tech::toolbox::contents(&crate::gui::PACKS.read().unwrap(), s);
-            let n = items.iter().flatten().count();
-            for t in items.iter().flatten().take(8) {
+        "toolbox" if !s.contents().is_empty() => {
+            let n = s.contents().iter().flatten().count();
+            for t in s.contents().iter().flatten().take(8) {
                 lines.push((format!("{} ×{}", gui.item_name(t.id), t.count), 0xFFAA_AAAA));
             }
             if n > 8 {
                 lines.push((format!("… +{}", n - 8), 0xFFAA_AAAA));
             }
         }
-        n if n.ends_with("shulker_box") && s.tag != 0 => {
+        n if n.ends_with("shulker_box") && !s.contents().is_empty() => {
             let t = gui.tr("container.shulkerBox");
             lines.push((format!("{t} …"), 0xFFAA_AAAA));
         }

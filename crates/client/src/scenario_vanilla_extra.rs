@@ -951,7 +951,7 @@ fn potions_too_long_to_send_are_refused() {
             p.components[0].1 = o.into_vec().into();
             server::stack::read(&p)
         };
-        let small = packet(10).expect("短的照收").stack.expect("是一个药水");
+        let small = packet(10).expect("短的照收").expect("是一个药水");
         assert_eq!(modapi::PotionContents::of(&small).map(|c| c.custom_effects.len()), Some(10));
         assert!(packet(20_000).is_err(), "写成长的有几十万个字");
     });

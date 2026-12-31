@@ -124,10 +124,10 @@ fn alone(test: &str, body: fn()) {
     assert!(out.contains("1 passed"), "子进程里没有跑到测试 {test}\n{text}");
 }
 
-/// 比 `b` 多 `data` 份数据，名字、补丁、烟花、科技数据各多 `parts` 份。
-fn plus(b: Live, data: usize, parts: [usize; 4]) -> Live {
-    let [names, patches, fireworks, tech] = parts;
-    Live { data: b.data + data, names: b.names + names, patches: b.patches + patches, fireworks: b.fireworks + fireworks, tech: b.tech + tech }
+/// 比 `b` 多 `data` 份数据，名字、补丁、烟花、科技数据、装着的东西各多 `parts` 份。
+fn plus(b: Live, data: usize, parts: [usize; 5]) -> Live {
+    let [names, patches, fireworks, tech, contents] = parts;
+    Live { data: b.data + data, names: b.names + names, patches: b.patches + patches, fireworks: b.fireworks + fireworks, tech: b.tech + tech, contents: b.contents + contents }
 }
 
 fn nth_name(i: usize) -> Name {
@@ -158,7 +158,14 @@ fn charged(i: usize) -> Stack {
     stack("energy_tablet", 1).with_tech(ItemData::Joules(i as i64 + 1))
 }
 
-/// 四样都带。
+/// 装着一格不带数据的东西，数量和格子各不相同。
+fn boxed(i: usize) -> Stack {
+    let mut items = vec![None; i / 64 + 1];
+    items[i / 64] = Some(stack("dirt", (i % 64) as u8 + 1));
+    stack("shulker_box", 1).with_contents(items)
+}
+
+/// 除了装着的东西，四样都带。
 fn full(i: usize) -> Stack {
     charged(i).with_title(nth_name(i)).with_comps(nth_patch(i)).with_firework(&nth_firework(i))
 }
@@ -178,7 +185,7 @@ fn 一样的内容叠得到一起() {
         assert_eq!((put(&mut slot, a), put(&mut slot, b)), (0, 0), "都放得下");
         let s = slot.as_ref().expect("格子里有东西");
         assert_eq!((s.count, s.title(), s.comps()), (6, &nth_name(1), &nth_patch(1)));
-        assert_eq!(live_data(), plus(base, 1, [1, 1, 0, 0]), "两叠只存一份");
+        assert_eq!(live_data(), plus(base, 1, [1, 1, 0, 0, 0]), "两叠只存一份");
     });
 }
 
@@ -202,7 +209,7 @@ fn 普通物品() {
         drop(full(0));
         let base = live_data();
         let other = named(1);
-        assert_eq!(live_data(), plus(base, 1, [1, 0, 0, 0]), "前提：带数据的数得到");
+        assert_eq!(live_data(), plus(base, 1, [1, 0, 0, 0, 0]), "前提：带数据的数得到");
         drop(other);
 
         let stone = stack("stone", 64);
@@ -240,19 +247,19 @@ fn box_drop_clear(g: &mut Game, make: fn(usize) -> Stack, ids: Range<usize>, mut
     seen("清掉以后", live_data());
 }
 
-/// 哪一样、怎么造第几件、每件带着的名字、补丁、烟花、科技数据各几份。
-type Row = (&'static str, fn(usize) -> Stack, [usize; 4]);
+/// 哪一样、怎么造第几件、每件带着的名字、补丁、烟花、科技数据、装着的东西各几份。
+type Row = (&'static str, fn(usize) -> Stack, [usize; 5]);
 
 // item-data / 没有物品拿着就释放 / 造了又丢
 #[test]
 fn 造了又丢() {
-    // 容器里的东西在任务第 3 组加进来
-    const KINDS: [Row; 5] = [
-        ("名字", named, [1, 0, 0, 0]),
-        ("补丁", patched, [0, 1, 0, 0]),
-        ("烟花", rocket, [0, 0, 1, 0]),
-        ("科技数据", charged, [0, 0, 0, 1]),
-        ("四样都带", full, [1, 1, 1, 1]),
+    const KINDS: [Row; 6] = [
+        ("名字", named, [1, 0, 0, 0, 0]),
+        ("补丁", patched, [0, 1, 0, 0, 0]),
+        ("烟花", rocket, [0, 0, 1, 0, 0]),
+        ("科技数据", charged, [0, 0, 0, 1, 0]),
+        ("四样都带", full, [1, 1, 1, 1, 0]),
+        ("装着的东西", boxed, [0, 0, 0, 0, 1]),
     ];
     const N: usize = 1000;
     alone("造了又丢", || {
@@ -289,7 +296,7 @@ fn 几个线程同时造和丢() {
         // 先造一遍别的 16 份：第一次用到时登记的东西不算在后面
         drop((KINDS..2 * KINDS).map(one_of).collect::<Vec<_>>());
         let base = live_data();
-        let all = plus(base, KINDS, [4; 4]);
+        let all = plus(base, KINDS, [4, 4, 4, 4, 0]);
         let start = Barrier::new(THREADS);
         // 各线程在这里换着拿：比的是别的线程造的
         let table: [Mutex<Option<Stack>>; KINDS] = std::array::from_fn(|_| Mutex::new(None));
@@ -319,4 +326,29 @@ fn 几个线程同时造和丢() {
         drop((sets, table));
         assert_eq!(live_data(), base, "全部丢掉以后");
     });
+}
+
+// item-data / 容器里的东西存在物品上：潜影盒和通用机械的机器挖下来带着里面的东西，再放下去每一格都在原来的位置
+#[test]
+fn 挖下来再放下去() {
+    let p = IVec3::new(0, 70, 0);
+    for name in ["shulker_box", "ultimate_energy_cube"] {
+        let mut g = Game::new(&[], RulesDir::new().path()).expect("空的规则");
+        let id = block(name);
+        let mut e = Edits::new(&g.world, &mut g.lv);
+        e.set(p, id);
+        e.unpack(p, stack(name, 1));
+        let items = &mut e.entity(p).items;
+        let last = items.len() - 1;
+        assert!(last > 0, "前提：{name} 不止一格");
+        items[last] = Some(named(1));
+        let put_in = items.clone();
+        let drops = e.drops(p, id, None);
+        assert_eq!(drops.len(), 1, "{name}：东西在物品里，不另外撒出来");
+        assert_eq!((drops[0].name(), drops[0].contents()), (name, &put_in[..]));
+        e.set(p, world::AIR);
+        e.set(p, id);
+        e.unpack(p, drops[0].clone());
+        assert_eq!(e.entity(p).items, put_in, "{name}：放下去以后");
+    }
 }

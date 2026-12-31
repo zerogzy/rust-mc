@@ -97,3 +97,20 @@ fn 改名只留新的() {
         assert_eq!(live_data(), base, "关掉以后");
     });
 }
+
+// item-data / 容器里的东西存在物品上：手上拿着东西右键物品栏里的工具箱，东西进到工具箱里，手上的没了；再放一次叠在一起
+#[test]
+fn 右键塞进工具箱() {
+    let (mut g, mut w) = (Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival), Flat::default());
+    let bread = |n| Stack::named("bread", n).expect("有面包");
+    g.inv.items[9] = Stack::named("toolbox", 1);
+    let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Inv(9)).expect("物品栏里有第 9 格") as i16;
+    let container_id = g.menu.id;
+    for total in [4, 8] {
+        g.inv.carried = Some(bread(4));
+        g.act(Action::ContainerClick { container_id, slot_num, button_num: 1, input: ContainerInput::Pickup }, &mut w);
+        assert_eq!(g.inv.carried, None, "手上的都塞进去了");
+        let inside: Vec<_> = g.inv.items[9].as_ref().expect("工具箱还在").contents().iter().flatten().cloned().collect();
+        assert_eq!(inside, [bread(total)]);
+    }
+}

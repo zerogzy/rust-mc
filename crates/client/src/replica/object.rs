@@ -1,7 +1,6 @@
 //! 展示框、盔甲架、落沙、TNT 这些的副本（openspec 变更 world-objects-sync）。发的一半在 `server/src/sync/object.rs`。
 
 use super::entity::Glide;
-use super::items::Items;
 use glam::DVec3;
 use protocol::game::entity::*;
 use protocol::{CodecError, Received};
@@ -113,7 +112,7 @@ impl Objects {
     }
 
     /// 是这一类的编号才认；`remove_entities` 一次只会是一类的。
-    pub fn packet(&mut self, p: &Received, items: &mut Items) -> bool {
+    pub fn packet(&mut self, p: &Received) -> bool {
         let mine = |id: i32| if let (Class::Object, k) = unwire(id) { Some(k) } else { None };
         if let Some(p) = p.get::<ClientboundAddEntity>() {
             let Some(k) = mine(p.id) else { return false };
@@ -121,7 +120,7 @@ impl Objects {
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             let Some(k) = mine(p.id) else { return false };
             for v in &p.packed_items {
-                if let Err(e) = self.data(k, v, items) {
+                if let Err(e) = self.data(k, v) {
                     eprintln!("物件 {k} 的状态读不出来：{e}");
                 }
             }
@@ -141,7 +140,7 @@ impl Objects {
         true
     }
 
-    fn data(&mut self, k: u32, v: &DataValue, items: &mut Items) -> Result<(), CodecError> {
+    fn data(&mut self, k: u32, v: &DataValue) -> Result<(), CodecError> {
         // 已经没了的：可靠的包按次序到，不会先说状态后说出现
         let Some(o) = self.of.get_mut(&k) else { return Ok(()) };
         if v.id == ANGLE {
@@ -159,7 +158,7 @@ impl Objects {
             }
             return Ok(());
         }
-        let mut now = read(o.ty, k, o.pos, v, |i| items.read(i))?;
+        let mut now = read(o.ty, k, o.pos, v, server::stack::read)?;
         // 样子变了，位置还是上一次的那两个，速度也是
         match (&mut now, &o.thing) {
             (Thing::Stand(a), Some(Thing::Stand(b))) => (a.pos, a.old) = (b.pos, b.old),

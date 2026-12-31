@@ -39,6 +39,8 @@ fn 旧存档读进来再存不变() {
     assert_eq!(before["drops"].as_array().map(Vec::len), Some(2), "前提：样本里有两样掉落物");
     assert_eq!(before["mobs"].as_array().map(Vec::len), Some(1), "前提：样本里有一头牛");
     assert_eq!(before["time"], 13000.375, "前提：样本里的时刻带小数");
+    // 装着的东西存在物品上以后没有这张表了（item-data-ownership）；样本里是空的，别的字段照旧要一样
+    assert_eq!(before["level"].as_object_mut().unwrap().remove("packs"), Some(serde_json::json!([])));
 
     let rules = modtest::RulesDir::new();
     let hooks = Arc::new(sim::hooks::build(&[], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap());

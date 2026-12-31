@@ -615,8 +615,6 @@ pub struct Level {
     pub(crate) conveyed: crate::tech::conveyor::Handled,
     /// 哪些格子换成画别的方块了（穿墙接线器的中间那格）；`None` = 照自己的画。画面一侧收区块变化之前取走。
     pub cover_changes: Map<IVec3, Option<BlockId>>,
-    /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
-    pub packs: Vec<Vec<Slot>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
     pub moving: Map<IVec3, Moving>,
@@ -832,7 +830,6 @@ impl Level {
             radios: HashMap::new(),
             conveyed: Default::default(),
             cover_changes: Default::default(),
-            packs: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
             moving: Default::default(),
@@ -1136,17 +1133,6 @@ impl Level {
         self.events.push(Event::Puff { kind, pos, spread, count });
     }
 
-    /// 把一堆东西存成一包，返回编号（都是空的返回 0）。
-    pub fn pack(&mut self, items: Vec<Slot>) -> u32 {
-        if items.iter().all(|s| s.is_none()) {
-            return 0;
-        }
-        if let Some(i) = self.packs.iter().position(|p| *p == items) {
-            return i as u32 + 1;
-        }
-        self.packs.push(items);
-        self.packs.len() as u32
-    }
 
     /// 要一直加载的列：区块加载器的和 `/forceload` 的。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
@@ -1450,8 +1436,7 @@ impl Edits<'_> {
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let tag = self.lv.pack(items);
-            return reg().item_id(id).map(|i| Stack { tag, ..Stack::new(i, 1) }.with_title(title)).into_iter().collect();
+            return reg().item_id(id).map(|i| Stack::new(i, 1).with_contents(items).with_title(title)).into_iter().collect();
         }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);

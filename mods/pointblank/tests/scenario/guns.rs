@@ -409,16 +409,15 @@ fn builds_survive_text_and_the_wire() {
     let text = stack::write(&b);
     assert_eq!(stack::read(&text).as_ref(), Some(&*b), "{text}");
 
-    let lv = sim::level::Level::new(1);
-    let i = server::stack::write(&s, &lv);
-    assert_eq!(server::stack::read(&i).expect("读得出来").stack, Some(s));
+    let i = server::stack::write(&s);
+    assert_eq!(server::stack::read(&i).expect("读得出来"), Some(s));
     // 每一把枪装上子弹
     let mut guns = 0;
     for d in data().defs.iter().filter(|d| d.gun.is_some()) {
         let mut s = Stack::new(d.id, 1);
         stack::change(&mut s, |b| b.load(1));
         guns += !s.comps().is_empty() as u32;
-        assert_eq!(server::stack::read(&server::stack::write(&s, &lv)).expect("读得出来").stack, Some(s), "{}", d.name);
+        assert_eq!(server::stack::read(&server::stack::write(&s)).expect("读得出来"), Some(s), "{}", d.name);
     }
     assert!(guns > 10, "前提：有枪装上了子弹");
 
