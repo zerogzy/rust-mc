@@ -5,7 +5,8 @@
 use game::Game;
 use game::walk::{Place, Rein, Report};
 use super::entity::{Class, unwire};
-use protocol::game::misc::ClientboundMoveVehicle;
+use protocol::game::misc::{ClientboundMoveVehicle, ClientboundPlayerLookAt, ClientboundPlayerRotation, EntityAnchor, LookAtEntity};
+use sim::commands::{Rotation, Turn};
 use glam::DVec3;
 use protocol::game::player::*;
 use protocol::game::types::{PositionMoveRotation, Relative};
@@ -76,7 +77,22 @@ pub fn send(g: &mut Game, to: &ConnectionHandle) {
     for (pos, [y_rot, x_rot]) in walk.pulled.drain(..) {
         let _ = to.send(ClientboundMoveVehicle { moving_to: PositionAndRotation { position: pos.to_array(), y_rot, x_rot } });
     }
-    for Place { id, pos, turn } in walk.out.drain(..) {
+    let mut rotations = walk.rotations.drain(..).peekable();
+    let mut places = walk.out.drain(..);
+    for i in 0..=places.len() {
+        while let Some((_, rotation)) = rotations.next_if(|(at, _)| *at == i) {
+            match rotation {
+                Rotation::Angles(Turn([(relative_y, y_rot), (relative_x, x_rot)])) => {
+                    let _ = to.send(ClientboundPlayerRotation { y_rot, relative_y, x_rot, relative_x });
+                }
+                Rotation::Look { eyes, at, target } => {
+                    let anchor = |eyes| if eyes { EntityAnchor::Eyes } else { EntityAnchor::Feet };
+                    let at_entity = target.map(|(id, eyes)| LookAtEntity { entity: super::entity::whose(id), to_anchor: anchor(eyes) });
+                    let _ = to.send(ClientboundPlayerLookAt { from_anchor: anchor(eyes), position: at.to_array(), at_entity });
+                }
+            }
+        }
+        let Some(Place { id, pos, turn }) = places.next() else { break };
         let [(y_rel, y_rot), (x_rel, x_rot)] = turn.0;
         let flag = |on: bool, f: Relative| if on { f } else { Relative::NONE };
         let relatives = flag(y_rel, Relative::Y_ROT).union(flag(x_rel, Relative::X_ROT));

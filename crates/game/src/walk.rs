@@ -69,6 +69,8 @@ pub struct Walk {
     /// 上一刻走完他在哪、朝哪；对不上就是服务端自己挪了他。None = 刚进来。
     at: Option<(DVec3, [f32; 2])>,
     pub out: Vec<Place>,
+    /// 每次转头之前有几次待发的传送。两种包共用可靠有序的动作通道。
+    pub rotations: Vec<(usize, sim::commands::Rotation)>,
     reins: Vec<Rein>,
     rein_seq: i32,
     /// 坐骑一共拉回过几次。
@@ -228,6 +230,11 @@ impl Walk {
         self.place(p.pos, turn);
         // `resetFlyingTicks`
         (self.afloat.ticks, self.led.ticks) = (0, 0);
+    }
+
+    pub(crate) fn rotated(&mut self, p: &Player, rotation: sim::commands::Rotation) {
+        self.rotations.push((self.out.len(), rotation));
+        self.looked([p.y_rot, p.x_rot]);
     }
 
     /// 他自己说朝着哪（`ServerboundLook`），不是服务端转了他。

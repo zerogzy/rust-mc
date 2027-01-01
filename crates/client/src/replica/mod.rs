@@ -173,7 +173,7 @@ impl Replica {
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
-        if self.inventory.packet(p) || self.position.packet(p) || self.hud.packet(p) || self.generator.packet(p) {
+        if self.inventory.packet(p) || self.position.receive(p, self.own.id(), Some(&self.entities)) || self.hud.packet(p) || self.generator.packet(p) {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {

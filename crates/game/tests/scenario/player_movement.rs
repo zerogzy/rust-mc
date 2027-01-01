@@ -244,6 +244,25 @@ fn 相对的朝向过了界也还是相对的() {
     }
 }
 
+// player-movement / 服务端挪他 / 相对俯仰跨过半圈只折回差值
+#[test]
+fn 相对俯仰跨过半圈() {
+    use sim::hooks::command::PermissionLevel;
+    for sign in [1.0, -1.0] {
+        let mut s = Stage::new();
+        let r = Report { turn: Some([0.0, sign * 80.0]), ..s.step(FEET) };
+        s.send(r);
+        assert_eq!(s.tick(), []);
+        assert_eq!(s.g.player.x_rot, sign * 80.0);
+        let cmd = format!("tp @s -20.5 64 0.5 ~ ~{}", sign * 110.0);
+        let out = s.g.execute(&cmd, PermissionLevel::Gamemasters, &mut Walled);
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert_eq!(s.g.player.x_rot, sign * 90.0);
+        let said = s.tick();
+        assert!(matches!(said[..], [Place { turn: Turn([(true, 0.0), (true, x)]), .. }] if x == sign * 110.0), "{said:?}");
+    }
+}
+
 // player-movement / 服务端挪他 / 传送时说了朝向：模组的传送
 #[test]
 fn 模组传送写的朝向当场就说() {

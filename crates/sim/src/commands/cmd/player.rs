@@ -127,6 +127,12 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 // ---------------- 传送 ----------------
 
+/// 原版 26.3 的 performTeleport 只折回传给实体的角度，calculateAbsolute 加回基准以后才截俯仰。
+fn teleport_pitch(was: f32, now: f32, to: f32, relative: bool) -> f32 {
+    let pitch = if relative { now + wrap(to - was) } else { wrap(to) };
+    pitch.clamp(-90.0, 90.0)
+}
+
 /// `performTeleport`。`keep`：这几个方向写的是相对坐标，速度留着；`rot` 没写时朝向不变，`rel` = 偏航、俯仰写的是不是相对的。
 pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>, rel: [bool; 2]) -> Res<()> {
     if !spawnable(pos.floor()) {
@@ -142,15 +148,20 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
     let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
     match e {
         EntityId::Player(_) => c.on(e, |c| {
+            // ServerPlayer.teleportTo：相对量取自睡下的位置和朝向，加在起床后的位置和朝向上。
+            let p = c.host.player();
+            let (before, was) = (p.pos, [p.y_rot, p.x_rot]);
+            c.host.wake_for_teleport();
             let p = c.host.player_mut();
+            let pos = DVec3::select(keep & p.pos.cmpne(before), p.pos + (pos - before), pos);
             let glide = p.gliding > 0;
             (p.pos, p.old_pos, p.fall_distance) = (pos, pos, 0.0);
             p.delta = slow(p.delta, glide);
             p.on_ground |= !glide;
-            let was = [p.y_rot, p.x_rot];
             let mut turn = Turn::KEEP;
             if let Some((yaw, pitch)) = rot {
-                (p.y_rot, p.x_rot) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
+                let facing = if rel[0] { p.y_rot + wrap(yaw - was[0]) } else { yaw };
+                (p.y_rot, p.x_rot) = (wrap(facing), teleport_pitch(was[1], p.x_rot, pitch, rel[1]));
                 (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
                 // 相对的说差多少
                 turn = Turn::to([p.y_rot, p.x_rot]);
@@ -170,7 +181,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
             if let Some(t) = c.cmds.thing_mut(id) {
                 t.pos = pos;
                 if let Some((yaw, pitch)) = rot {
-                    (t.yaw, t.pitch) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
+                    (t.yaw, t.pitch) = (wrap(yaw), teleport_pitch(t.pitch, t.pitch, pitch, rel[1]));
                 }
             }
         }
@@ -181,7 +192,8 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
             m.vel = slow(m.vel, false);
             if let Some((yaw, pitch)) = rot {
                 (m.yaw, m.yaw_o, m.head, m.head_o) = (wrap(yaw), wrap(yaw), wrap(yaw), wrap(yaw));
-                (m.pitch, m.pitch_o) = (wrap(pitch).clamp(-90.0, 90.0), wrap(pitch).clamp(-90.0, 90.0));
+                let pitch = teleport_pitch(m.pitch, m.pitch, pitch, rel[1]);
+                (m.pitch, m.pitch_o) = (pitch, pitch);
             }
             m.stop();
         }),
@@ -192,15 +204,15 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
 }
 
 /// `Entity.forceSetRotation`、`Entity.lookAt`：只转不动。
-pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32)) {
+pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32), how: crate::commands::Rotation) {
     let pitch = pitch.clamp(-90.0, 90.0);
     match e {
-        EntityId::Player(n) => {
-            if let Some(p) = c.host.body_mut(n) {
-                (p.y_rot, p.x_rot) = (yaw, pitch);
-                (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
-            }
-        }
+        EntityId::Player(_) => c.on(e, |c| {
+            let p = c.host.player_mut();
+            (p.y_rot, p.x_rot) = (yaw, pitch);
+            (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
+            c.host.rotated(how);
+        }),
         EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
             let Some(i) = mobs.find(id) else { return };
             let m = &mut mobs.list[i];
@@ -244,7 +256,8 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         let target = looked.and_then(|(t, anchor)| entity::get(c.cmds, c.host, t).map(|t| anchored(&t, anchor))).or(point);
         if let (Some(target), Some(me)) = (target, entity::get(c.cmds, c.host, e)) {
             let r = look(anchored(&me, s.anchor), target);
-            move_to(c, e, pos, keep, Some(r), [false; 2])?;
+            let how = crate::commands::Rotation::Look { eyes: s.anchor == Anchor::Eyes, at: target, target: looked.map(|(id, a)| (id, a == Anchor::Eyes)) };
+            turn(c, e, r, how);
         }
         tally.add(Who::Entity(e), 1);
     }
