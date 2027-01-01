@@ -56,7 +56,7 @@ pub struct Guest {
 impl Guest {
     /// 过了一刻。到 int 的上限就停住，存成物品、算年龄时都转成 int。
     fn wait(&mut self) {
-        self.ticks = (self.ticks + 1).min(i32::MAX as u32);
+        self.ticks = self.ticks.saturating_add(1).min(i32::MAX as u32);
     }
 }
 

@@ -897,7 +897,14 @@ impl HiveData {
     }
 
     fn back(&self) -> bee::Hive {
-        let bees = self.bees.iter().map(|g| bee::Guest { ticks: g.ticks, min: g.min, nectar: g.nectar, age: g.age, health: g.health, flower: g.flower.map(Into::into) }).collect();
+        let bees = self.bees.iter().map(|g| bee::Guest {
+            ticks: g.ticks.min(i32::MAX as u32),
+            min: g.min.min(i32::MAX as u32),
+            nectar: g.nectar,
+            age: g.age,
+            health: g.health,
+            flower: g.flower.map(Into::into),
+        }).collect();
         bee::Hive { bees }
     }
 }
