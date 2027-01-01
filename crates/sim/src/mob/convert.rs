@@ -155,6 +155,12 @@ impl Interaction<'_> {
         Used::Open(key)
     }
 
+    /// 见 [`super::ai::GoalCtx::roll_offers`]；在打开对着它的菜单之前办好。
+    pub fn roll_offers(&mut self, trade_set: &str, done: crate::trading::OffersDone) {
+        let mob = self.mob().id;
+        self.mobs.out.offers.push(crate::trading::OfferRequest { mob, trade_set: trade_set.into(), done });
+    }
+
     /// `Level.playSound`
     pub fn play_sound(&mut self, name: &'static str, volume: f32, pitch: f32) {
         let at = self.mob().pos;

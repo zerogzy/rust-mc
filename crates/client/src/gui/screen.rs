@@ -153,6 +153,8 @@ pub enum Action {
     Sound { name: &'static str, volume: f32, vary: bool },
     /// 按钮的咔哒声。
     Click,
+    /// 换一种的按钮声。
+    UiSound(&'static str),
     /// 机器面板上点了什么：交给权威一侧（画粒子的那一种在本地办）。
     Home(Do),
     /// 快捷栏上方的提示。
@@ -1031,9 +1033,14 @@ impl Screen {
         match self.mod_menu_clicked(mx, my, button) {
             MenuClick::Pass => {}
             click => {
-                if let MenuClick::Button(button_id) = click {
+                let press = match click {
+                    MenuClick::Button(id) => Some((id, Action::Click)),
+                    MenuClick::ButtonWith(id, name) => Some((id, Action::UiSound(name))),
+                    MenuClick::Pass | MenuClick::Handled => None,
+                };
+                if let Some((button_id, sound)) = press {
                     self.send(p, Act::ContainerButtonClick { container_id: self.c.id, button_id });
-                    self.actions.push(Action::Click);
+                    self.actions.push(sound);
                 }
                 (self.skip_release, self.double, self.last_click) = (true, false, None);
                 return;
@@ -1168,6 +1175,9 @@ impl Screen {
                 return;
             }
         }
+        if self.mod_menu_dragged(mx, my) {
+            return;
+        }
         if self.scrolling {
             self.drag_scroll(my);
             return;
@@ -1184,6 +1194,7 @@ impl Screen {
             self.skip_release = false;
             return;
         }
+        self.mod_menu_released();
         if self.scrolling {
             self.scrolling = false;
             return;
@@ -1198,11 +1209,15 @@ impl Screen {
         }
         let slot = self.hovered(mx, my);
         let out = self.outside(mx, my);
-        if self.double && button == 0 && slot.is_some() && self.quick.as_ref().is_none_or(|q| q.set.len() <= 1) {
+        if let Some(i) = slot
+            && self.double
+            && button == 0
+            && self.quick.as_ref().is_none_or(|q| q.set.len() <= 1)
+            && self.c.double_clicks(self.slots[i].0)
+        {
             self.double = false;
             self.quick = None;
             self.skip_release = false;
-            let i = slot.unwrap();
             if !matches!(self.slots[i].0, SlotRef::Grid(_)) {
                 self.pickup_all(port, i);
             }
@@ -1279,8 +1294,11 @@ impl Screen {
     }
 
     /// 滚轮；返回界面自己用掉了没有（照 `Screen.mouseScrolled` 的返回值，mod-client-ui D5：面板、切石机配方列表、
-    /// 创造模式物品网格能滚的算用掉）。
-    pub fn wheel(&mut self, _mx: f32, _my: f32, dy: f32) -> bool {
+    /// 创造模式物品网格能滚的、模组自己画的界面说用掉了的算用掉）。
+    pub fn wheel(&mut self, mx: f32, my: f32, dy: f32) -> bool {
+        if self.mod_menu_scrolled(mx, my, dy) {
+            return true;
+        }
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             p.wheel(dy, &mut todo);

@@ -209,10 +209,12 @@ impl Game {
     /// 点了床（ServerPlayer.startSleepInBed）。
     pub fn lie_down(&mut self, head: IVec3, w: &impl Blocks) {
         // 有人躺着（AbstractBedBlock.useWithoutItem）。别的玩家另外看一遍：同一刻里先点的那个，方块可能还没写。
-        // 原版床上是村民时把它赶下来、不说话（kickVillagerOutOfBed）：有村民以后接在这里
+        // 床上是村民的把它赶下来、不说话（kickVillagerOutOfBed）。
         let occupied = world::blocks::reg().get(w.block(head.x, head.y, head.z), "occupied") == Some("true");
         if occupied || self.others.iter().any(|o| o.present && o.sleep.is_some_and(|s| s.0 == head)) {
-            self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
+            if !self.mobs.kick_out_of_bed(head) {
+                self.out.push(Out::Say("block.minecraft.bed.occupied", Vec::new()));
+            }
             return;
         }
         // 已经躺着、死了的躺不下（ServerPlayer.startSleepInBed）：同一刻点了两张床，只算头一张

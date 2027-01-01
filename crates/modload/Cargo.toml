@@ -14,6 +14,8 @@ libloading = "0.8"
 memchr = "2"
 
 [dev-dependencies]
+# 找官方 26.3 jar
+assets.workspace = true
 # 测试程序不装模组文件，模组都静态连在里面（openspec 变更 mod-dll，design.md D5）
 modlist = { path = "../modlist" }
 # 场景测试现场拼假 jar

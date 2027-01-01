@@ -15,12 +15,13 @@
 //! `walkers`：1000 只猪在麦田里乱走，每刻多久（bridge-hooks）。
 //! `bridged <目录>`、`bridged-walkers <目录>`：同 `none`、`walkers`，装上 `<目录>/mods` 里的 jar，走兼容桥（bridge-hooks）；目录里要有 `java-home.txt`。
 //! `monsters`：装上 `vanilla_extra`，夜里平地上四种怪物共 70 只围着一个玩家，一刻多久（vanilla-extra-mobs）。
+//! `villagers`：20 只、100 只村民在各种活动里一刻多久，和同样多的僵尸比（vanilla-extra-villager-mob）。
 //! `thrown`：200 瓶喷溅药水同时在天上飞，70 只生物散在中间，世界一刻多久（vanilla-extra-thrown-potions）。
 //! `clouds`：50 朵药水云，圈里没有生物、每朵圈里站着 4 只各量一遍。
 //! `stands`：200 个酿造台，空着、材料对不上、正在酿各量一遍（vanilla-extra-brewing）；配方在官方 jar 里，找不到就停下。
 //! `enchanted <官方 26.3 jar>`：装上 `vanilla_extra`，挨打的穿四件保护 IV，再加锋利 V 的伤害，每下多久（enchantment-effects）。
 //! 要点名才跑，不写参数时不跑它。
-//! `crowd`、`monsters` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
+//! `crowd`、`monsters`、`villagers` 用 `build(&[&incontrol::MOD])` 建事件总线，所以也带着框架的两个遗留掉落处理器（游戏里就是这样）。
 //! 规则放在系统临时目录下的 `rmc-test-<进程号>-bench-*-rules`，跑完删掉。
 
 // 量的是玩家拿到的那种编法：引擎在 engine.dll 里（openspec 变更 mod-dll，design.md D1）
@@ -323,6 +324,76 @@ fn monsters() {
         let v: Vec<f64> = (0..400).map(|_| tick()).collect();
         let (sum, worst) = v.iter().fold((0.0, 0f64), |(s, w), &x| (s + x, w.max(x)));
         println!("{i}  {:>8.1} / {:>8.1}  {} 只", sum / 400.0 / 1000.0, worst / 1000.0, g.mobs.count());
+    }
+}
+
+/// 平地上 20 只、100 只村民散开（4 格一只，各有一张床、一个堆肥桶，中间一口钟），和同样多的僵尸比
+/// （vanilla-extra-villager-mob design.md D10）。先走 1200 刻占好床和工作，再量 400 刻。僵尸追不到玩家，只闲逛；
+/// 村民按住在一种活动里：作息表在官方 jar 里，这里不读。
+fn villagers() {
+    use sim::mob::brain_ai::Activity;
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    println!("== villagers：每刻平均 / 最慢一刻（µs）、每只（µs） ==");
+    let r = reg();
+    let named = |n: &str| r.default_of(n).unwrap_or_else(|| panic!("没有方块 {n}"));
+    let half = |part: &str| r.with(r.with(named("white_bed"), "facing", "south"), "part", part);
+    for count in [20usize, 100] {
+        for (what, name, activity) in [
+            ("僵尸闲逛", "minecraft:zombie", None),
+            ("村民闲逛", "minecraft:villager", Some(Activity::IDLE)),
+            ("村民干活", "minecraft:villager", Some(Activity::WORK)),
+            ("村民碰头", "minecraft:villager", Some(Activity::MEET)),
+            ("村民睡觉", "minecraft:villager", Some(Activity::REST)),
+        ] {
+            let rules = modtest::RulesDir::new();
+            let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
+            let kind = sim::mob::Kind::named(name).expect("有这种生物");
+            let side = (count as f64).sqrt().ceil() as i32;
+            let mut put = Vec::new();
+            for k in 0..count as i32 {
+                let p = IVec3::new((k % side - side / 2) * 4, 64, (k / side - side / 2) * 4);
+                put.extend([(p + IVec3::X, half("foot")), (p + IVec3::new(1, 0, 1), half("head")), (p - IVec3::X, named("composter"))]);
+                let id = g.mobs.spawn(kind, p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), false, false);
+                // 逛远了也不消失：几只就一直是几只
+                g.mobs.get_mut(id).expect("刚放的").set(sim::mob::flag::KEEP, true);
+            }
+            put.push((IVec3::new(2, 64, 2), named("bell")));
+            let mut e = Edits::new(&g.world, &mut g.lv);
+            put.iter().for_each(|&(p, b)| e.set(p, b));
+            e.flush();
+            let l = e.finish();
+            drop(e);
+            l.into_iter().for_each(|(p, b)| g.world.set(p.into(), b));
+            if activity.is_none() {
+                // 夜里：白天的僵尸晒着太阳，没量完就烧光了
+                (g.lv.clock, g.lv.day) = (18_000, 18_000.0);
+            }
+            let mut tick = |a: Option<Activity>| {
+                g.lv.time += 1;
+                let now = g.lv.time as i64;
+                if let Some(a) = a {
+                    for b in g.mobs.list.iter_mut().filter_map(|m| m.brain_mut()) {
+                        b.update_activity_from_schedule(6000, now + 2);
+                        b.set_active_activity_if_possible(a);
+                    }
+                }
+                let start = Instant::now();
+                g.mob_ticks(1);
+                let ns = start.elapsed().as_nanos() as f64;
+                g.mobs.out.edits.clear();
+                g.take_cmds();
+                g.lv.events.clear();
+                (ns, g.mobs.count())
+            };
+            // 找床、找工作都在闲逛里
+            (0..1000).for_each(|_| drop(tick(activity.map(|_| Activity::IDLE))));
+            (0..200).for_each(|_| drop(tick(activity)));
+            let v: Vec<_> = (0..400).map(|_| tick(activity)).collect();
+            let (sum, worst) = v.iter().fold((0.0, 0f64), |(s, w), x| (s + x.0, w.max(x.0)));
+            let mean = sum / 400.0 / 1000.0;
+            println!("{count:>4} 只 {what}  {mean:>8.1} / {:>8.1}  {:>6.2}  剩 {} 只", worst / 1000.0, mean / count as f64, v[399].1);
+            assert!(activity.is_some() || v[399].1 == count, "僵尸少了，这一行不算数");
+        }
     }
 }
 
@@ -695,11 +766,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|thrown|clouds|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters", "thrown", "clouds", "stands", "walkers"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds", "stands", "walkers"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -708,6 +779,9 @@ fn main() {
     if case == "crowd" {
         HOOKS.set(None).ok();
         return crowd();
+    }
+    if case == "villagers" {
+        return villagers();
     }
     let walk = case.ends_with("walkers");
     if let Some(dir) = case.starts_with("bridged").then(|| PathBuf::from(std::env::args().nth(2).expect("bridged 后面要跟目录"))) {
@@ -741,7 +815,7 @@ fn main() {
         "none" | "bridged" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / thrown / clouds / stands / walkers / bridged / bridged-walkers）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / villagers / thrown / clouds / stands / walkers / bridged / bridged-walkers）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();

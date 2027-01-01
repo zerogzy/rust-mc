@@ -86,7 +86,7 @@ pub struct CodedStructure {
 impl CodedStructure {
     /// 不认识的种类给 `None`。
     pub(crate) fn parse(name: &str, v: &Value, loader: &Loader) -> R<Option<CodedStructure>> {
-        let kind = match kind(v, "type")? {
+        let kind = match kind(v, "type")?.as_str() {
             "shipwreck" => CodedKind::Shipwreck { beached: field(v, "is_beached")?.as_bool().ok_or("is_beached 不是真假值")? },
             "buried_treasure" => CodedKind::BuriedTreasure,
             _ => return Ok(None),

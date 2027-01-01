@@ -1,4 +1,4 @@
-//! 怪物的模型和渲染器、穿着的盔甲、飞着的箭，制图台的界面。贴图都从官方 jar 读。
+//! 怪物的模型和渲染器、穿着的盔甲、飞着的箭，制图台、织布机的界面。贴图都从官方 jar 读。
 
 pub mod armor;
 pub mod arrow;
@@ -11,12 +11,15 @@ pub mod creeper;
 pub mod enderman;
 pub mod fish;
 pub mod humanoid;
+pub mod loom;
+pub mod merchant;
 pub mod polar_bear;
 pub mod potion;
 pub mod shield;
 pub mod slime;
 pub mod spider;
 pub mod squid;
+pub mod villager;
 pub mod zombie_villager;
 
 use modapi::client::model::ModelLayerLocation;
@@ -51,6 +54,7 @@ pub struct Keys {
     pub squid: EntityKey,
     pub stray: EntityKey,
     pub zombie: EntityKey,
+    pub villager: EntityKey,
     pub zombie_villager: EntityKey,
 }
 
@@ -64,8 +68,10 @@ pub fn register(r: &mut Registrar, bow: ItemKey, banners: &[ItemKey], k: &Keys) 
     enderman::register(r, k.enderman);
     fish::register(r, &k.fish);
     humanoid::register(r, k, &on_head);
+    merchant::register(r);
     polar_bear::register(r, k.polar_bear);
     slime::register(r, k.slime, k.magma_cube);
     spider::register(r, k.spider, k.cave_spider);
     squid::register(r, k.squid, k.glow_squid);
+    villager::register(r, k.villager);
 }

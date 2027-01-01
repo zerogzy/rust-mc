@@ -196,6 +196,8 @@ impl P<'_> {
             Kind::Float => Made::Float(self.float_direct(t)?),
             Kind::Enchantment => Made::Enchantment(std::sync::Arc::new(self.enchantment(id, t)?)),
             Kind::Advancement => Made::Advancement(std::sync::Arc::new(self.advancement(id, t)?)),
+            Kind::Trade => Made::Trade(std::sync::Arc::new(self.villager_trade(t)?)),
+            Kind::TradeSet => Made::TradeSet(std::sync::Arc::new(self.trade_set(t)?)),
         })
     }
 }

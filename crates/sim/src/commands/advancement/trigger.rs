@@ -463,8 +463,8 @@ impl P<'_> {
                 return never();
             }
             VillagerTrade => {
-                (r.who("villager")?, r.item("item")?);
-                return never();
+                let (villager, item) = (r.who("villager")?, r.item("item")?);
+                Arc::new(move |e, d| holds(&item, &d.item) && on(e, d.who.first().copied(), &villager))
             }
             Levitation => {
                 opt(r.c, "distance", |t| self.distance_test(t))?;
