@@ -5,7 +5,7 @@ use crate::packs::{self as bp, Active, Kind, Pack, Packs, flag, num};
 use modapi::building::sim::item::{name, weapon};
 use modapi::building::sim::rules::{can_harvest, mine_speed};
 use modapi::player::Player;
-use modapi::{AIR, BlockId, Cmd, DVec3, GameMode, IVec3, NearItem, PlayerItems, Slot, Stack, food, reg, rules};
+use modapi::{AIR, BlockId, Cmd, DVec3, GameMode, IVec3, NearItem, PlayerItems, Slot, Stack, WorldRules, food, reg};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -145,7 +145,7 @@ fn on_hand(worn: &[u32], lv: &Packs) -> Vec<usize> {
 }
 
 /// 每游戏刻：身上每个背包的升级都动一下（磁铁另见 [`magnets`]）。
-pub fn tick(now: u64, p: &Player, inv: &mut PlayerItems, lv: &mut Packs, cmds: &mut Vec<Cmd>) {
+pub fn tick(now: u64, p: &Player, inv: &mut PlayerItems, lv: &mut Packs, recipes: &WorldRules, cmds: &mut Vec<Cmd>) {
     if !p.alive() {
         return;
     }
@@ -168,9 +168,9 @@ pub fn tick(now: u64, p: &Player, inv: &mut PlayerItems, lv: &mut Packs, cmds: &
                     5
                 }
                 Kind::Smelting => {
-                    if lv.upgrades[a.up].cook() { 0 } else { 10 }
+                    if lv.upgrades[a.up].cook_in(recipes) { 0 } else { 10 }
                 }
-                Kind::AutoSmelting => auto_smelt(lv, &a),
+                Kind::AutoSmelting => auto_smelt(lv, &a, recipes),
                 Kind::Tank => tank(lv, &a),
                 _ => 0,
             };
@@ -326,7 +326,7 @@ fn refill(inv: &mut PlayerItems, lv: &mut Packs, a: &Active) {
 }
 
 /// AutoCookingUpgradeWrapper.tick：成品放回背包、从背包拿燃料和原料，再烧。返回冷却。
-fn auto_smelt(lv: &mut Packs, a: &Active) -> u64 {
+fn auto_smelt(lv: &mut Packs, a: &Active, recipes: &WorldRules) -> u64 {
     let mut cd = lv.work.auto.get(&a.up).copied().unwrap_or_default();
     // 成品（还有烧剩的空桶之类）放回背包
     if cd[0] > 0 {
@@ -335,7 +335,7 @@ fn auto_smelt(lv: &mut Packs, a: &Active) -> u64 {
         let mut moved = false;
         for k in [2, 1] {
             let Some(s) = lv.upgrades[a.up].slots[k].clone() else { continue };
-            if k == 1 && rules().fuel(s.id) > 0 {
+            if k == 1 && recipes.is_fuel(s.id) {
                 continue;
             }
             let left = lv.io_insert(a.pack, s.clone(), s.count as u32) as u8;
@@ -351,25 +351,25 @@ fn auto_smelt(lv: &mut Packs, a: &Active) -> u64 {
     for (k, i) in [(1usize, 1usize), (0, 2)] {
         if cd[i] > 0 {
             cd[i] -= 1;
-        } else if !pull(lv, a, k) {
+        } else if !pull(lv, a, k, recipes) {
             cd[i] = 60;
         }
     }
     lv.work.auto.insert(a.up, cd);
-    let burning = lv.upgrades[a.up].cook();
+    let burning = lv.upgrades[a.up].cook_in(recipes);
     let idle = !burning && cd.iter().all(|&c| c == 0) && lv.upgrades[a.up].num(num::COOK) == 0;
     if idle { 10 } else { 0 }
 }
 
 /// tryPullingGetUnsucessful：格子空就拿背包里第一样能用的一组，不满就补满。返回拿到没有。
-fn pull(lv: &mut Packs, a: &Active, k: usize) -> bool {
+fn pull(lv: &mut Packs, a: &Active, k: usize, recipes: &WorldRules) -> bool {
     let chain = lv.pack_chain(a.pack);
     let u = &lv.upgrades[a.up];
     let valid = |s: &Stack| {
         if k == 1 {
-            rules().fuel(s.id) > 0 && u.fuel.matches(s, true)
+            recipes.is_fuel(s.id) && u.fuel.matches(s, true)
         } else {
-            rules().smelt(s.id).is_some() && u.filter.matches(s, false)
+            recipes.cook_in("furnace", s.id).is_some() && u.filter.matches(s, false)
         }
     };
     let cur = u.slots[k].clone();

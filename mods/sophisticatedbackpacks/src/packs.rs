@@ -9,7 +9,7 @@ use crate::defs as wb;
 use modapi::building::sim::item::{dye_color, item_tags, max_stack, name, origin};
 use modapi::building::sim::place::Edits;
 use modapi::components::{self, Compound};
-use modapi::{AIR, AttachKey, BlockId, IVec3, SavedStacks, Slot, Stack, rules};
+use modapi::{AIR, AttachKey, BlockId, IVec3, SavedStacks, Slot, Stack, WorldRules, rules};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -1353,8 +1353,13 @@ fn slot_at(e: &Edits, p: IVec3, k: usize) -> Slot {
 }
 
 impl Upgrade<Stack> {
-    /// 熔炼升级每刻（CookingLogic.tick；按刻数算，和原版熔炉一样）：0 原料、1 燃料、2 成品。返回烧着没有。
+    /// 沿用基础配方表走一刻。
     pub fn cook(&mut self) -> bool {
+        self.cook_in(&WorldRules::default())
+    }
+
+    /// 熔炼升级每刻（CookingLogic.tick；按刻数算，和原版熔炉一样）：0 原料、1 燃料、2 成品。返回烧着没有。
+    pub fn cook_in(&mut self, recipes: &WorldRules) -> bool {
         if self.slots.len() < 3 {
             return false;
         }
@@ -1364,17 +1369,20 @@ impl Upgrade<Stack> {
         if burn > 0 {
             burn -= 1;
         }
-        let fits = input.clone().and_then(|s| rules().smelt(s.id)).filter(|o| out.clone().is_none_or(|s| s.id == o.0 && s.count < s.max()));
+        let fits = input.and_then(|s| recipes.cook_in("furnace", s.id)).filter(|(o, _)| {
+            let limit = o.max() as u16;
+            out.map_or(o.count as u16 <= limit, |s| s.same(o) && s.count as u16 + o.count as u16 <= limit)
+        });
         if burn > 0 || fuel.is_some() && input.is_some() {
             if burn == 0
                 && fits.is_some()
                 && let Some(f) = fuel
             {
-                let t = rules().fuel(f.id) as i64;
+                let t = recipes.fuel_in("furnace", f.id) as i64;
                 if t > 0 {
                     burn = t;
                     self.set_num(num::BURN_TOTAL, t);
-                    self.slots[1] = f.with(f.count - 1).or_else(|| rules().remainder(f.id));
+                    self.slots[1] = f.with(f.count - 1).or_else(|| recipes.remainder(f.id));
                 }
             }
             match fits {
@@ -1390,7 +1398,7 @@ impl Upgrade<Stack> {
                         }
                         self.slots[0] = s.with(s.count - 1);
                         let n = out.map_or(0, |x| x.count);
-                        self.slots[2] = Some(Stack::new(o, n + 1));
+                        self.slots[2] = Some(Stack { count: n + o.count, ..o });
                     }
                 }
                 _ => cook = 0,
@@ -1477,6 +1485,36 @@ mod tests {
         }
         assert_eq!(u.slots[2].clone().map(|s| (s.name(), s.count)), Some(("iron_ingot", 2)));
         assert!(u.slots[1].is_none());
+    }
+
+    #[test]
+    fn smelting_upgrade_uses_world_recipe() {
+        let hooks = install();
+        let pack = modtest::RulesDir::new();
+        std::fs::create_dir_all(pack.path().join("data/backpack_test/recipe")).unwrap();
+        pack.write(
+            "data/backpack_test/recipe/flint.json",
+            r#"{"type":"minecraft:smelting","ingredient":"minecraft:flint","result":{"id":"minecraft:glass","count":2},"cookingtime":4}"#,
+        );
+        let mut commands = sim::commands::Commands::new(None, hooks);
+        commands.load_packs(vec![modjar::pack::Pack::open(pack.path()).unwrap()], hooks);
+        let recipes = commands.world_rules();
+        let input = Stack::named("flint", 2).unwrap();
+        let fuel = Stack::named("coal", 1).unwrap();
+        assert_eq!(recipes.cook_in("furnace", input.id), Some((Stack::named("glass", 2).unwrap(), 4)));
+
+        let mut u = Upgrade::<Stack> { slots: vec![Some(input), Some(fuel), Stack::named("glass", 63)], ..Default::default() };
+        u.cook_in(recipes);
+        assert_eq!(u.slots, [Some(input), Some(fuel), Stack::named("glass", 63)]);
+
+        u.slots[2] = Stack::named("glass", 62);
+        for _ in 0..3 {
+            u.cook_in(recipes);
+        }
+        assert_eq!(u.slots[0], Some(input));
+        assert_eq!(u.slots[2], Stack::named("glass", 62));
+        u.cook_in(recipes);
+        assert_eq!(u.slots, [input.with(1), None, Stack::named("glass", 64)]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ use crate::packs::{self as bp, Filter, Info, Kind, Pack, Packs, Refusal, Upgrade
 use crate::work::{Where, add, bucket_fluid};
 use modapi::building::sim::anvil::forge;
 use modapi::building::sim::item::{max_stack, name};
-use modapi::{Enchantments, PlayerItems, Slot, Stack, WorldRules, rules};
+use modapi::{Enchantments, PlayerItems, Slot, Stack, WorldRules};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -193,11 +193,11 @@ fn real(kind: Kind) -> usize {
 }
 
 /// 这格能不能放这件东西（各个容器的 isItemValid）。None = 只能拿。
-fn accepts(kind: Kind, i: usize, s: &Stack) -> Option<bool> {
+fn accepts(kind: Kind, i: usize, s: &Stack, recipes: &WorldRules) -> Option<bool> {
     let id = name(s.id);
     match (kind, i) {
-        (Kind::Smelting | Kind::AutoSmelting, 0) => Some(rules().smelt(s.id).is_some()),
-        (Kind::Smelting | Kind::AutoSmelting, 1) => Some(rules().fuel(s.id) > 0),
+        (Kind::Smelting | Kind::AutoSmelting, 0) => Some(recipes.cook_in("furnace", s.id).is_some()),
+        (Kind::Smelting | Kind::AutoSmelting, 1) => Some(recipes.is_fuel(s.id)),
         (Kind::Smelting | Kind::AutoSmelting, _) => None,
         (Kind::Tank, 0) => Some(bucket_fluid(s.id).is_some()),
         (Kind::Tank, 1) => Some(id == "bucket"),
@@ -930,7 +930,7 @@ impl PackMenu {
         let u = &mut lv.upgrades[t.u];
         for pass in 0..2 {
             for k in 0..real(t.info.kind) {
-                if left == 0 || accepts(t.info.kind, k, &s) != Some(true) || k >= u.slots.len() {
+                if left == 0 || accepts(t.info.kind, k, &s, &self.recipes) != Some(true) || k >= u.slots.len() {
                     continue;
                 }
                 match u.slots[k].clone() {
@@ -1027,7 +1027,7 @@ impl PackMenu {
                 if k >= u.slots.len() {
                     u.slots.resize(k + 1, None);
                 }
-                let ok = if take_only(tab.info.kind, k) { None } else { inv.carried.clone().map_or(Some(true), |c| accepts(tab.info.kind, k, &c)) };
+                let ok = if take_only(tab.info.kind, k) { None } else { inv.carried.clone().map_or(Some(true), |c| accepts(tab.info.kind, k, &c, &self.recipes)) };
                 slot_click(&mut u.slots[k], &mut inv.carried, right, ok);
                 if tab.info.kind == Kind::Stonecutter {
                     let have = u.slots[0].clone().map(|s| s.id);

@@ -111,7 +111,7 @@ impl Host {
     fn tick(&self, now: u64, cx: &mut EditCx) {
         let (store, session) = (self.store_of(cx), self.session(cx));
         let mut lv = store.lock();
-        work::tick(now, cx.player, cx.items, &mut lv, &mut cx.cmds);
+        work::tick(now, cx.player, cx.items, &mut lv, &cx.edits.lv.recipes, &mut cx.cmds);
         let mut me = session.lock();
         self.show(&mut me, &mut lv, cx);
         me.worn = work::worn_packs(cx.items, &lv);
