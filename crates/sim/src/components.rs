@@ -520,7 +520,7 @@ pub fn hides_tooltip(s: &Stack) -> bool {
 }
 
 /// 这个组件（完整 id）在提示框里写不写（`TooltipDisplay.shows`）。
-pub(crate) fn shown(s: &Stack, component: &str) -> bool {
+pub fn shown(s: &Stack, component: &str) -> bool {
     let Some(Tag::Compound(c)) = get(s, "minecraft:tooltip_display") else { return true };
     let hidden = matches!(c.get("hidden_components"), Some(Tag::List(l)) if l.iter().filter_map(Tag::as_str).any(|k| crate::commands::full_id(k) == component));
     !hidden && !hides_tooltip(s)

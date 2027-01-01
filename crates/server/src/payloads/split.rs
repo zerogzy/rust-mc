@@ -39,36 +39,45 @@ pub(super) fn register(e: &mut RegisterPayloadHandlersEvent) {
 
 #[derive(Default)]
 pub(crate) struct Outgoing {
-    waiting: VecDeque<(&'static str, PayloadValue)>,
+    waiting: VecDeque<(&'static str, PayloadValue, bool)>,
     pieces: VecDeque<Part>,
 }
 
 impl Outgoing {
+    pub(crate) fn pending(&self) -> bool {
+        !self.pieces.is_empty() || !self.waiting.is_empty()
+    }
+
     pub(crate) fn push(&mut self, to: &ConnectionHandle, ty: &sim::hooks::PayloadType, value: PayloadValue) {
         let name = ty.name.as_str();
         if !to.has_channel_named(name) {
             return;
         }
         // 只替换队尾尚未开始发送、且模组确认已被新快照覆盖的消息。
-        if let Some((last, old)) = self.waiting.back_mut()
+        if let Some((last, old, _)) = self.waiting.back_mut()
             && *last == name && ty.supersedes.is_some_and(|replace| replace(old, &value))
         {
             *old = value;
         } else {
-            self.waiting.push_back((name, value));
+            self.waiting.push_back((name, value, ty.split));
         }
         self.flush(to);
     }
 
     // 每次只展开一条。连接队列限制在途字节，不限制单条消息的总大小。
     pub(crate) fn flush(&mut self, to: &ConnectionHandle) {
-        while (!self.pieces.is_empty() || !self.waiting.is_empty()) && to.queued_bytes() < 16 << 20 {
+        while self.pending() && to.queued_bytes() < 16 << 20 {
             if let Some(part) = self.pieces.pop_front() {
                 let _ = to.send_payload(part);
                 continue;
             }
-            let Some((name, value)) = self.waiting.pop_front() else { break };
+            let Some((name, value, split)) = self.waiting.pop_front() else { break };
             let mut msg = AnyPayload::raw(name, value);
+            // 后到的普通消息也要排队，但不能改变它原来的编码和派发方式。
+            if !split {
+                let _ = to.send_payloads_filtered(vec![msg]);
+                continue;
+            }
             let Ok(buf) = to.encode_payload(&mut msg) else {
                 to.disconnect(Component::translatable(TOO_BIG));
                 return;

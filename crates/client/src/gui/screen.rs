@@ -1964,7 +1964,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
                 lines.push((format!("… +{}", n - 8), 0xFFAA_AAAA));
             }
         }
-        n if n.ends_with("shulker_box") && !s.contents().is_empty() => {
+        n if n.ends_with("shulker_box") && !s.contents().is_empty() && sim::components::shown(s, "minecraft:container") => {
             // ItemContainerContents.addToTooltip：数有东西的格子，不把同一种合起来。
             let mut items = s.contents().iter().flatten();
             for item in items.by_ref().take(5) {
@@ -2396,6 +2396,26 @@ mod tests {
         }
         inv.items[0] = None;
         assert!(!sc.untold(&inv, i), "空格子");
+    }
+
+    /// 隐藏容器组件时，潜影盒提示保留名称，省略物品和剩余格数。
+    #[test]
+    fn 潜影盒提示能单独隐藏容器组件() {
+        let gui = Gui::new(None, None, "zh_cn");
+        let 物品 = Stack::named("stone", 3).expect("应有石头");
+        let 空盒 = Stack::named("shulker_box", 1).expect("应有潜影盒");
+        let 装满的盒 = 空盒.clone().with_contents(vec![Some(物品.clone()); 6]);
+        let 可见行 = stack_lines(&gui, &装满的盒);
+        let 物品行 = gui.fill("item.container.item_count", &["3", &gui.stack_name(&物品)]);
+        let 余量行 = format!("§o{}", gui.fill("item.container.more_items", &["1"]));
+        assert_eq!(可见行.iter().filter(|(文字, _)| 文字 == &物品行).count(), 5, "前提：列出前五格物品");
+        assert!(可见行.iter().any(|(文字, _)| 文字 == &余量行), "前提：还有一格的提示");
+
+        let 组件 = sim::components::load(r#"{"minecraft:tooltip_display":{hidden_components:["minecraft:container"]}}"#);
+        assert!(!组件.is_empty(), "前提：提示框组件能读入");
+        let 隐藏的盒 = 装满的盒.clone().with_comps(组件);
+        assert_eq!(隐藏的盒.contents(), 装满的盒.contents(), "隐藏提示不应清空盒中物品");
+        assert_eq!(stack_lines(&gui, &隐藏的盒), stack_lines(&gui, &空盒), "应保留盒子名称，省略容器的提示行");
     }
 
     #[test]

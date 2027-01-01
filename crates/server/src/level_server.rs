@@ -683,7 +683,7 @@ impl Server {
                 };
                 if his && local {
                     self.to_local.push((kind, value.clone()));
-                } else if his && hooks.payload_types().get(kind).is_some_and(|t| t.split) {
+                } else if his && hooks.payload_types().get(kind).is_some_and(|t| t.split || p.split.pending()) {
                     p.split.push(&p.connection, &hooks.payload_types()[kind], value.clone());
                 } else if his {
                     payloads::send(&p.connection, hooks, kind, value.clone());
