@@ -11,7 +11,7 @@ use crate::collide;
 use crate::hooks::Cmd;
 use crate::item::Stack;
 use crate::level::{Event, Level, View};
-use crate::mob::{Land, Mob, Mobs, types};
+use crate::mob::{Env, Land, Mob, Mobs, types};
 use crate::place::Edits;
 use crate::vitals::Cause;
 use glam::{DVec3, IVec3};
@@ -141,6 +141,20 @@ impl Mobs {
         let mut m = self.take_shell(i);
         self.class_after_hurt(v, &mut m, cause, by);
         self.list[i] = m;
+    }
+
+    /// 第 `i` 只刚被 `by` 亲手打死：问打的那一方（`killedEntity`）。返回假 = 不掉东西。
+    pub(in crate::mob) fn class_killed(&mut self, v: &dyn View, i: usize, cause: Cause, by: u32) -> bool {
+        // 打的那只正拿在外面单独算，种类从伤害的原因里看
+        let Cause::Mob(kind) = cause else { return true };
+        let Some(f) = types::get(kind).and_then(|t| t.builder.class.killed_entity) else { return true };
+        let Some(by) = EntityRef::from_id(by) else { return true };
+        let env = self.players.first().copied().unwrap_or_else(|| Env::nobody(&self.hs.world, self.list[i].pos));
+        let view = Dyn(v);
+        let mut m = self.take_shell(i);
+        let drops = f(&mut GoalCtx { mobs: self, w: Land(&view), env: &env, m: &mut m, disabled: Flags::NONE }, by);
+        self.list[i] = m;
+        drops
     }
 }
 

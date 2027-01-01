@@ -2,7 +2,7 @@
 //!
 //! 照抄原版 26.3 net/minecraft/world/entity/monster/zombie/ZombieVillager.java、
 //! world/entity/npc/villager/{VillagerType,VillagerProfession,VillagerData,VillagerDataHolder}.java
-//! 改动：治好变村民没做（引擎没有村民），见变更的 debt.md。
+//! 治好、和村民互相变在 `curing.rs`。
 
 use crate::zombie::{self, ZombieData};
 use modapi::{
@@ -47,6 +47,13 @@ pub struct VillagerData {
     pending: bool,
 }
 
+impl VillagerData {
+    /// 村民变过来的：样子定了。
+    pub fn of(ty: u8, profession: u8, level: u8) -> Self {
+        Self { ty, profession: Some(profession), level, finalized: true, pending: false }
+    }
+}
+
 impl Default for VillagerData {
     fn default() -> Self {
         Self { ty: PLAINS, profession: None, level: 1, finalized: false, pending: false }
@@ -61,6 +68,7 @@ fn fields() -> EntityFields {
     EntityFields::of(ZombieData::default)
         .save(|d, out| {
             zombie::save(d, out);
+            crate::curing::save(d, out);
             let v = d.villager;
             let name = |n: &str| format!("minecraft:{n}");
             let profession = PROFESSIONS[v.profession.unwrap_or(0) as usize];
@@ -69,6 +77,7 @@ fn fields() -> EntityFields {
         })
         .read(|d, input| {
             zombie::read(d, input);
+            crate::curing::read(d, input);
             let Some(v) = input.get("VillagerData") else { return };
             d.villager = VillagerData {
                 ty: type_named(v),
@@ -104,6 +113,11 @@ fn finalize_spawn(c: &mut SpawnFinish) {
 
 /// 第一刻：抽职业，照脚下的群系定样子。
 fn tick(c: &mut GoalCtx) {
+    dress(c);
+    crate::curing::tick(c);
+}
+
+fn dress(c: &mut GoalCtx) {
     let Some(v) = c.data::<ZombieData>().map(|d| d.villager) else { return };
     if v.profession.is_some() && !v.pending {
         return;
@@ -117,7 +131,15 @@ fn tick(c: &mut GoalCtx) {
 }
 
 fn class() -> EntityClass {
-    zombie::class().fields(fields()).tick(tick).finalize_spawn(finalize_spawn).step_sound("minecraft:entity.zombie_villager.step").sounds(SOUNDS).baby_sized(0.49, 0.98, 0.67)
+    zombie::class()
+        .fields(fields())
+        .tick(tick)
+        .finalize_spawn(finalize_spawn)
+        .mob_interact(crate::curing::interact)
+        .custom_persistence(|m| m.data::<ZombieData>().is_some_and(crate::curing::stays))
+        .step_sound("minecraft:entity.zombie_villager.step")
+        .sounds(SOUNDS)
+        .baby_sized(0.49, 0.98, 0.67)
 }
 
 pub fn register(r: &mut Registrar) -> EntityKey {

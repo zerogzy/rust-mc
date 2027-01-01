@@ -12,12 +12,12 @@
 use glam::{DVec3, IVec3};
 use modtest::testai::{self, BRUTE, COWARD, STALKER, TINKER, TinkerData};
 use modtest::{Game, RulesDir, TEST_A, counter};
-use sim::hooks::{AttachKey, Cmd, Holder, ModDef, PlayerTick, Prio, Registrar};
-use sim::level::View;
+use sim::hooks::{AttachKey, Cmd, Holder, LivingDeath, ModDef, PlayerTick, Prio, Registrar};
+use sim::level::{Event, View};
 use sim::mob::ai::{EntityRef, Flags, GoalBehaviour, GoalCtx};
 use sim::mob::attributes::{AttributeModifier, ModifierOperation};
 use sim::mob::ext::EntityFields;
-use sim::mob::types::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, Goal, MobCategory};
+use sim::mob::types::{Attribute, AttributeSupplier, EntityClass, EntityTypeBuilder, EquipmentSlot, Goal, MobCategory};
 use sim::mob::{Kind, Mob, Mobs, PLAYER};
 use sim::vitals::Cause;
 use std::cell::{Cell, RefCell};
@@ -236,6 +236,26 @@ fn init_g(r: &mut Registrar) {
     add("peaceful", brawler().can_attack(|_, kind| kind.is_some()), armed());
     let seeker = class().target_goal(1, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true });
     add("shy_seeker", seeker.can_attack(|_, kind| kind.is_some()), armed());
+
+    // 打死一只时问它：只会追着测试给的目标打
+    add("reaper", class().goal(1, Goal::MeleeAttack { speed: 1.0, follow_even_if_not_seen: false }).killed_entity(on_kill), armed());
+}
+
+thread_local! {
+    /// 本线程里 [`on_kill`] 的调用记录：(死的那只的种类, 打的那只)。
+    static KILLS: RefCell<Vec<(Kind, EntityRef)>> = const { RefCell::new(Vec::new()) };
+    /// [`on_kill`] 要不要把死的那只变成 `brute`。
+    static TURN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// `reaper` 的 `killed_entity`：照 [`TURN`] 把死的变成 `brute`（不带装备）、返回假，或者什么都不做、返回真。
+fn on_kill(c: &mut GoalCtx, by: EntityRef) -> bool {
+    KILLS.with(|k| k.borrow_mut().push((c.mob().kind, by)));
+    if !TURN.get() {
+        return true;
+    }
+    assert!(c.convert_to_bare(BRUTE, |_| ()).is_some(), "变得成 {BRUTE}");
+    false
 }
 
 // ---------------- 辅助 ----------------
@@ -1042,4 +1062,102 @@ fn class_rule_covers_picking_and_fighting() {
     g.prey = true;
     let id = spawn(&mut g, "rmc_test_g:shy_seeker", 5.5, 0.5);
     never_targets(&mut g, id, 200);
+}
+
+// ---------------- 打死一只时问打的那一方 ----------------
+
+/// 一只 `reaper` 旁边放一头只剩 1 点血、拿着木棍的牛，`reaper` 盯着它。牛死了一定掉 1～3 块牛肉。
+/// 返回 (一局, 规则目录, 牛, `reaper`)。
+fn reaper_and_cow(extra: &[&ModDef], turn: bool) -> (Game, RulesDir, u32, u32) {
+    let (mut g, rules) = game_with(extra);
+    KILLS.with(|k| k.borrow_mut().clear());
+    TURN.set(turn);
+    let cow = g.mobs.spawn(Kind::Cow, DVec3::new(6.5, 64.0, 5.5), false, false);
+    let m = mob_mut(&mut g, cow);
+    m.health = 1.0;
+    m.set_item_slot(EquipmentSlot::MainHand, Some(modtest::stack("stick", 1)));
+    let reaper = spawn(&mut g, "rmc_test_g:reaper", 5.5, 5.5);
+    assert_value(mob(&g, reaper), Attribute::AttackDamage, 3.0);
+    mob_mut(&mut g, reaper).target = cow;
+    (g, rules, cow, reaper)
+}
+
+fn kills() -> Vec<(Kind, EntityRef)> {
+    KILLS.with(|k| k.borrow().clone())
+}
+
+/// 到现在为止生物掉出来的东西。
+fn thrown(g: &Game) -> Vec<&'static str> {
+    g.mobs.out.events.iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some(stack.name()) } else { None }).collect()
+}
+
+/// 走到 `done` 为止，返回牛在那一刻之前站在哪。
+fn until_struck(g: &mut Game, cow: u32, done: impl Fn() -> bool) -> DVec3 {
+    for _ in 0..200 {
+        let at = mob(g, cow).pos;
+        g.mob_ticks(1);
+        if done() {
+            return at;
+        }
+    }
+    panic!("200 刻里 reaper 应打死牛一次");
+}
+
+// mod-entity-ai / 打死一只时问打的那一方 / 打死就变
+#[test]
+fn killed_entity_converts_or_lets_die() {
+    // 变成另一种、返回假
+    let (mut g, _rules, cow, reaper) = reaper_and_cow(&[], true);
+    let at = until_struck(&mut g, cow, || !kills().is_empty());
+    assert_eq!(kills(), [(Kind::Cow, EntityRef::Mob(reaper))], "只问一次：死的是牛，打的是 reaper");
+    assert!(g.mobs.get(cow).is_none(), "死的那只没了");
+    let new: Vec<&Mob> = g.mobs.list.iter().filter(|m| m.id != reaper).collect();
+    let [new] = new[..] else { panic!("应正好多一只：{} 只", new.len()) };
+    assert_eq!((new.kind, new.health, new.max_hp()), (kind(BRUTE), 40.0, 40.0), "是满血的另一种");
+    assert!(new.alive() && new.pos.distance(at) < 0.5, "在原地：牛在 {at}，它在 {}", new.pos);
+    assert!(new.gear().iter().all(Option::is_none), "手上是空的：{:?}", new.gear());
+    assert_eq!(thrown(&g), [""; 0], "没有掉东西");
+
+    // 什么都不做、返回真
+    let (mut g, _rules, cow, reaper) = reaper_and_cow(&[], false);
+    until_struck(&mut g, cow, || !kills().is_empty());
+    assert_eq!(kills(), [(Kind::Cow, EntityRef::Mob(reaper))], "也问了一次");
+    assert!(g.mobs.get(cow).is_none_or(|m| !m.alive()), "照常死");
+    let beef = thrown(&g).into_iter().filter(|n| *n == "beef").count();
+    assert_eq!(beef, 1, "照常掉一堆牛肉：{:?}", thrown(&g));
+    g.mob_ticks(25);
+    assert_eq!(g.mobs.list.iter().map(|m| m.id).collect::<Vec<_>>(), [reaper], "倒下以后没了，没有变成别的");
+}
+
+thread_local! {
+    /// [`SPARE`] 取消了几次死亡；取消时给多少血（None = 不给）。
+    static SPARED: Cell<u32> = const { Cell::new(0) };
+    static REVIVE: Cell<Option<f32>> = const { Cell::new(None) };
+}
+
+/// 死亡事件一律取消。
+static SPARE: ModDef = ModDef { id: "rmc_test_g_spare", deps: &[], init: init_spare };
+
+fn init_spare(r: &mut Registrar) {
+    r.on::<LivingDeath>(Prio::Normal, |ev, _| {
+        SPARED.set(SPARED.get() + 1);
+        (ev.cancel, ev.set_health) = (true, REVIVE.get());
+    });
+}
+
+// mod-entity-ai / 打死一只时问打的那一方 / design.md D1「事件取消了死亡的不调」（没有单独的场景）
+#[test]
+fn killed_entity_skipped_when_death_cancelled() {
+    for revive in [Some(5.0), None] {
+        SPARED.set(0);
+        REVIVE.set(revive);
+        let (mut g, _rules, cow, reaper) = reaper_and_cow(&[&SPARE], true);
+        until_struck(&mut g, cow, || SPARED.get() > 0);
+        assert!(kills().is_empty(), "给 {revive:?} 血：死亡取消了，不问：{:?}", kills());
+        assert!(g.mobs.list.iter().all(|m| [cow, reaper].contains(&m.id)), "没有变成别的");
+        assert_eq!(thrown(&g), [""; 0], "没有掉东西");
+        if let Some(h) = revive {
+            assert_eq!((mob(&g, cow).alive(), mob(&g, cow).health), (true, h), "牛活着");
+        }
+    }
 }

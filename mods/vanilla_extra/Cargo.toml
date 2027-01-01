@@ -8,6 +8,7 @@ edition.workspace = true
 [dependencies]
 modapi = { path = "../../crates/modapi" }
 glam = { workspace = true }
+serde = { workspace = true }
 
 [dev-dependencies]
 modtest = { path = "../../crates/modtest" }
