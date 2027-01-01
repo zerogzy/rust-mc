@@ -1180,6 +1180,9 @@ impl WorldData {
 
     /// 地形认不认得、生成器装没装。
     fn check(&self) -> Result<(), String> {
+        if self.saved == u64::MAX {
+            return Err("存档序号已用尽".into());
+        }
         let known: &[&str] = match (&self.generator, self.earth) {
             (Some(_), _) => &[GENERATED],
             (None, Some(_)) => &[EARTH],
@@ -1418,7 +1421,15 @@ fn read_dimension(dir: &Path, saved: u64) -> Result<Files, String> {
 fn read_level(p: &Path, saved: u64) -> Result<Option<DimensionData>, String> {
     let parse = |b: &[u8]| -> Result<DimensionData, Fail> {
         check_version(b)?;
-        Ok(serde_json::from_slice(b).map_err(|e| e.to_string())?)
+        let mut data: DimensionData = serde_json::from_slice(b).map_err(|e| e.to_string())?;
+        // 同 /forceload 的方块范围，防止后续转方块坐标、加邻居偏移时溢出。
+        let valid = -1_875_000..1_875_000;
+        let before = data.forceloads.len();
+        data.forceloads.retain(|(x, z)| valid.contains(x) && valid.contains(z));
+        if data.forceloads.len() != before {
+            world::log::warn(format!("{} 有越界的强制加载区块，已跳过", p.display()));
+        }
+        Ok(data)
     };
     let mut now = read(p, parse)?;
     if now.as_ref().is_some_and(|d| d.saved == saved) {
@@ -1593,7 +1604,12 @@ impl Save {
     pub fn submit(&mut self, mut world: WorldData, mut parts: Vec<Part>, mut players: Vec<(protocol::Uuid, PlayerFile)>) {
         self.collect();
         self.error = std::mem::take(&mut self.unwritten);
-        self.saved += 1;
+        let Some(next) = self.saved.checked_add(1) else {
+            self.error = true;
+            world::log::warn("存档序号已用尽，不能再写入".into());
+            return;
+        };
+        self.saved = next;
         world.saved = self.saved;
         for p in &mut parts {
             p.data.saved = self.saved;

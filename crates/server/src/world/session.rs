@@ -313,11 +313,13 @@ fn live_id(v: &Value, ids: &[(&str, Vec<u32>, Vec<u32>)], item: bool, mut n: usi
     };
     for span in levels.as_array()? {
         let count = usize::try_from(span[1 + usize::from(item)].as_u64()?).ok()?;
+        let name = span[0].as_str()?;
+        let list = ids.iter().find(|(id, ..)| *id == name).map(|(_, mobs, drops)| if item { drops } else { mobs });
+        if list.is_some_and(|l| l.len() != count) {
+            return None;
+        }
         if n < count {
-            let name = span[0].as_str()?;
-            let (_, mobs, drops) = ids.iter().find(|(id, ..)| *id == name)?;
-            let list = if item { drops } else { mobs };
-            return list.get(n).copied().filter(|_| list.len() == count);
+            return list?.get(n).copied();
         }
         n -= count;
     }
