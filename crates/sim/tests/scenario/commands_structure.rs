@@ -639,6 +639,23 @@ fn place_shipwreck_rolls_template_chest_before_marker() {
     assert_eq!(lv.random(), expected.random(), "命令随机源随后应到第三次抽取");
 }
 
+#[test]
+fn place_shipwreck_finishes_markers_before_next_chunk() {
+    // 原版导出的 (-9,35) 船，第一列一个补给箱，下一列两个箱子。
+    let mut g = Game::new();
+    g.game.host.game.lv = Level::new(12345);
+    let mut expected = Level::new(12345);
+    let mut draw = || i64::from(expected.random()) << 32 | i64::from(expected.random());
+    let rolls: [i64; 6] = std::array::from_fn(|_| draw());
+    g.ok("place structure minecraft:shipwreck -144 90 560");
+    let lv = &mut g.game.host.game.lv;
+    let seed = |p| lv.entities.get(&p).and_then(|d| d.loot.as_ref()).expect("原版箱子").1;
+    assert_eq!(seed(IVec3::new(-140, 53, 568)), rolls[1]);
+    assert_eq!(seed(IVec3::new(-142, 50, 584)), rolls[4]);
+    assert_eq!(seed(IVec3::new(-141, 53, 577)), rolls[5]);
+    assert_eq!(lv.random(), expected.random());
+}
+
 /// 能力 vanilla-structures / 需求「放结构的命令」/ 场景「从模板池拼」
 ///
 /// 池 `ws:hut`、中心片里叫 `ws:hut_door` 的接口对到给的位置上（照原版落在低一格的地方，那一格是接口的 `final_state` 圆石），往外接出小间。

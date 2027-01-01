@@ -18,7 +18,9 @@ const CAMP: &str = "minecraft:abandoned_camp_";
 const CITY: &str = "minecraft:ancient_city";
 type Coord = (i32, i32);
 
-static TERRAIN: LazyLock<Terrain> = LazyLock::new(|| {
+static TERRAIN: LazyLock<Terrain> = LazyLock::new(fresh);
+
+fn fresh() -> Terrain {
     setup();
     let r = installed();
     let p = r.preset("minecraft:normal").unwrap();
@@ -37,7 +39,7 @@ static TERRAIN: LazyLock<Terrain> = LazyLock::new(|| {
         packs: &[],
     };
     r.create(p.id, stem, &ctx).expect("用装了模组的登记处建地形")
-});
+}
 
 // vanilla-extra-structures / 启用的结构集 / 五个结构集
 #[test]
@@ -202,6 +204,15 @@ fn city_matches_vanilla() {
     });
     let wrong: Vec<_> = mismatches.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "和原版不同的段共 {} 个：\n{}", wrong.len(), wrong.join("\n"));
+    // 上面八线程正序请求，换未使用过的缓存倒序串行请求，重点核对交叠的幽匿片。
+    // 需重新生成所有受装饰次序影响的列，所以本用例超过两秒。
+    let reverse = fresh();
+    for &at in coords.iter().rev().filter(|at| hashes[*at].values().any(|h| h.len() == 2)) {
+        let e = Engine::make(&reverse, at.0, at.1);
+        for (&section, want) in &hashes[&at] {
+            assert_eq!(section_hash(&e, at, section, &palette), want[0], "倒序请求 {at:?} 段 {section}");
+        }
+    }
     assert_eq!(TERRAIN.structure_skipped(), Vec::<(String, u64)>::new(), "有引擎缺的方块");
 }
 
