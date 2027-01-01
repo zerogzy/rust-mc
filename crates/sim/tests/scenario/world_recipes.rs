@@ -183,6 +183,25 @@ fn replacing_smelting_keeps_smoking() {
     assert_eq!(game.commands.world_rules().cook_in("smoker", beef), None);
 }
 
+// world-recipes / 世界选用的配方 / 坏配方（界面同步上限）
+#[test]
+fn oversized_group_is_not_published() {
+    let mut game = CommandGame::new();
+    write_dirt_pair(&game, "rmc-test-length", "stone");
+    let json = serde_json::json!({
+        "type":"minecraft:crafting_shapeless", "ingredients":["minecraft:gravel"],
+        "result":{"id":"minecraft:glass"}, "group":"x".repeat(32768),
+    });
+    write_recipe(&game, "rmc-test-length", "world_test:long", &json.to_string());
+    game.reload();
+    assert_eq!(game.fail("recipe give @s world_test:long"), "recipe.notFound");
+    assert_craft(&game, &[ingredient("gravel")], 1, None);
+    let rules = game.commands.world_rules();
+    let remote = sim::rules::WorldRules::decode_recipes(rules.recipe_bytes().unwrap()).unwrap();
+    assert_eq!(remote.book.len(), rules.book.len());
+    assert_craft(&game, &[ingredient("dirt"), ingredient("dirt")], 2, Some(("stone", 1)));
+}
+
 // world-recipes / 世界选用的配方 / 坏配方
 #[test]
 fn malformed_recipe_is_reported_without_losing_valid_recipe() {

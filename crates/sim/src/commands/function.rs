@@ -465,6 +465,7 @@ impl Library {
         let packs = Arc::new(packs);
         let mut loot = Loot::new(vanilla, packs.clone(), vanilla_at, enchants, before.map(|b| &*b.book.loot));
         loot.load_fuels(&book);
+        loot.check_recipe_sync(before.map(|b| &*b.book.loot));
         book.loot = Arc::new(loot);
         book.loot.check(&book);
         book.enchantments = Arc::new(book.loot.enchantments(&book));

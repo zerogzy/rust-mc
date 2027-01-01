@@ -176,6 +176,10 @@ fn valid(ids: &[BlockId]) -> bool {
 impl Table {
     fn bounded(&self) -> bool {
         self.groups.iter().all(|&n| n <= MAX_ROWS)
+            && self.book.iter().all(|row| row.5.len() <= 256 && row.6.len() <= 32767
+                && row.2.iter().all(|ids| ids.len() <= MAX_ROWS))
+            && self.cut.iter().all(|(_, list)| list.len() <= MAX_ROWS)
+            && self.tags.iter().all(|(name, ids)| name.len() <= 32767 && ids.len() <= MAX_ROWS)
             && self.fast_base.len() <= MAX_ROWS
             && self.tags.iter().try_fold(0usize, |n, (_, ids)| n.checked_add(ids.len())).is_some_and(|n| n <= 1 << 20)
             && [self.book.len(), self.smelt.len(), self.camp.len(), self.cook.len(), self.cut.len(), self.tags.len(), self.fuel.len()]
