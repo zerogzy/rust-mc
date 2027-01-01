@@ -5,7 +5,11 @@
 
 use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes, no_collision, solid_boxes};
+use crate::enchantment::Value;
+use crate::enchantment_helper::{in_slot, repair_from_xp};
+use crate::item::Slot;
 use crate::level::{Level, roll_float};
+use crate::mob::monster::EquipmentSlot;
 use crate::place::Edits;
 use glam::{DVec3, IVec3};
 use world::blocks::reg;
@@ -357,6 +361,37 @@ impl Level {
         self.split_xp(pos, dir, amount, |p| w.column_loaded(p.x, p.z));
         for o in &mut self.orbs[from..] {
             unstick(w, &border, o);
+        }
+    }
+
+    /// `ExperienceOrb.repairPlayerItems`：`amount` 点经验先修装备着的、有经验修补的，返回剩几点。
+    /// `gear` 按 [`EquipmentSlot::ALL`] 排。
+    pub fn repair_with_xp(&mut self, mut gear: [&mut Slot; 6], mut amount: i32) -> i32 {
+        let all = self.enchantments.clone();
+        if all.is_empty() {
+            return amount;
+        }
+        loop {
+            // `getRandomItemWith`：一件上有几种这样的附魔就算几份
+            let mut found = Vec::new();
+            for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
+                let Some(s) = gear[k].as_ref().filter(|s| s.damaged()) else { continue };
+                found.extend(in_slot(s, &all, slot).iter().filter(|h| h.enchantment.works.has(Value::RepairWithXp)).map(|_| k));
+            }
+            if found.is_empty() {
+                return amount;
+            }
+            let Some(s) = gear[found[self.int(found.len() as i32) as usize]].as_mut() else { return amount };
+            let able = repair_from_xp(s, &all, &mut || roll_float(self.dice()), amount);
+            let repair = able.min(s.damage as i32);
+            if repair <= 0 {
+                return 0;
+            }
+            s.damage -= repair as u16;
+            amount = amount.wrapping_sub(repair.wrapping_mul(amount) / able);
+            if amount <= 0 {
+                return 0;
+            }
         }
     }
 

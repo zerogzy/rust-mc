@@ -31,11 +31,11 @@ pub use riders::Riders;
 mod tasks;
 pub use tasks::{Moment, MomentHandler, TaskCx, Tasks};
 pub use payload::{But, LatePayloads, Payload, PayloadFlow, PayloadTarget, PayloadType, PayloadValue, deliver_payload, deliver_payloads};
-pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, NearItem, NearbyItems, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, TriState, life_events};
+pub use interaction::{AttackEntity, BreakSpeed, EntityInteract, HURTS_MAX, ItemEntityPickupPost, ItemEntityPickupPre, ItemToss, LevelChange, NearItem, NearbyItems, PickupXp, UseItemFinish, Life, PlayerClone, PlayerLoggedIn, XpChange, TriState, life_events};
 /// 模组指令要用的服务端接口（ftb-essentials-mod）。
 pub mod server;
 pub(crate) mod damage;
-pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingIncomingDamage};
+pub use damage::{DamageBus, DeathSource, Living, LivingDamagePost, LivingDamagePre, LivingDeath, LivingExperienceDrop, LivingIncomingDamage};
 mod ext;
 mod entity;
 mod fluid;
@@ -629,6 +629,7 @@ pub struct Hooks {
     break_speed: Vec<Entry<BreakSpeed<'static>>>,
     living_damage_post: Vec<Entry<LivingDamagePost<'static>>>,
     living_death: Vec<Entry<LivingDeath<'static>>>,
+    living_experience_drop: Vec<Entry<LivingExperienceDrop<'static>>>,
     living_incoming_damage: Vec<Entry<LivingIncomingDamage<'static>>>,
     living_damage_pre: Vec<Entry<LivingDamagePre<'static>>>,
     player_clone: Vec<Entry<PlayerClone<'static>>>,
@@ -637,6 +638,9 @@ pub struct Hooks {
     item_pickup_post: Vec<Entry<ItemEntityPickupPost<'static>>>,
     nearby_items: Vec<Entry<NearbyItems<'static>>>,
     item_toss: Vec<Entry<ItemToss<'static>>>,
+    pickup_xp: Vec<Entry<PickupXp<'static>>>,
+    xp_change: Vec<Entry<XpChange<'static>>>,
+    level_change: Vec<Entry<LevelChange<'static>>>,
     use_item_finish: Vec<Entry<UseItemFinish<'static>>>,
     bonemeal: Vec<Entry<BonemealEvent>>,
     farmland_tick: Vec<Entry<FarmlandRandomTick>>,
@@ -774,6 +778,7 @@ impl Hooks {
         sort::<BreakSpeed>(self);
         sort::<LivingDamagePost>(self);
         sort::<LivingDeath>(self);
+        sort::<LivingExperienceDrop>(self);
         sort::<LivingIncomingDamage>(self);
         sort::<LivingDamagePre>(self);
         sort::<PlayerClone>(self);
@@ -782,6 +787,9 @@ impl Hooks {
         sort::<ItemEntityPickupPost>(self);
         sort::<NearbyItems>(self);
         sort::<ItemToss>(self);
+        sort::<PickupXp>(self);
+        sort::<XpChange>(self);
+        sort::<LevelChange>(self);
         sort::<UseItemFinish>(self);
         sort::<BonemealEvent>(self);
         sort::<FarmlandRandomTick>(self);
@@ -847,6 +855,7 @@ event!(attack_entity, AttackEntity<'_>, |e| Some(e.actor));
 event!(break_speed, BreakSpeed<'_>, |e| Some(e.actor));
 event!(living_damage_post, LivingDamagePost<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(living_death, LivingDeath<'_>, |e| e.entity.player(), |m| m.entity.mob());
+event!(living_experience_drop, LivingExperienceDrop<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(living_incoming_damage, LivingIncomingDamage<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(living_damage_pre, LivingDamagePre<'_>, |e| e.entity.player(), |m| m.entity.mob());
 event!(player_clone, PlayerClone<'_>, |e| Some(e.actor));
@@ -855,6 +864,9 @@ event!(item_pickup_pre, ItemEntityPickupPre<'_>, |e| Some(e.actor));
 event!(item_pickup_post, ItemEntityPickupPost<'_>, |e| Some(e.actor));
 event!(nearby_items, NearbyItems<'_>, |e| Some(e.actor));
 event!(item_toss, ItemToss<'_>, |e| Some(e.actor));
+event!(pickup_xp, PickupXp<'_>, |e| Some(e.actor));
+event!(xp_change, XpChange<'_>, |e| Some(e.actor));
+event!(level_change, LevelChange<'_>, |e| Some(e.actor));
 event!(use_item_finish, UseItemFinish<'_>, |e| Some(e.actor));
 event!(bonemeal, BonemealEvent);
 event!(farmland_tick, FarmlandRandomTick);

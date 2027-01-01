@@ -137,6 +137,10 @@ pub trait Host {
     fn view(&self) -> &dyn View;
     fn player(&self) -> &Player;
     fn player_mut(&mut self) -> &mut Player;
+    /// 给玩家经验。有模组的宿主在这里触发 `XpChange`、`LevelChange`。
+    fn gain(&mut self, g: crate::experience::Gain) {
+        self.player_mut().gain(g);
+    }
     fn mobs(&self) -> &Mobs;
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View));
     /// 改方块；`f` 返回以后处理完受影响的邻居，写回世界。

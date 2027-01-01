@@ -6,6 +6,7 @@ use crate::drops::Drops;
 use crate::inventory::Inventory;
 use sim::commands::{Done, Hit, Trigger};
 use sim::enchantment_helper::on_item;
+use sim::experience::Gain;
 use sim::hooks::command::Text;
 use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
 use sim::item::{Slot, Stack};
@@ -363,6 +364,27 @@ pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventor
     let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack: stack.clone(), pickup_delay, can_pickup: sim::hooks::TriState::Default };
     fire::<sim::hooks::ItemEntityPickupPre>(lv, w, &mut ev);
     (ev.can_pickup, ev.stack.count.min(stack.count))
+}
+
+/// 给玩家经验，先问 `XpChange`、`LevelChange`（experience-orbs design.md D4）。
+pub fn gain(lv: &mut Level, w: &impl EditWorld, p: &mut Player, inv: &Inventory, g: Gain) {
+    use sim::hooks::{LevelChange, XpChange};
+    if !lv.hooks.has::<XpChange>() && !lv.hooks.has::<LevelChange>() {
+        return p.gain(g);
+    }
+    p.gain_asking(g, &mut |p, g| {
+        let who = actor(p, inv);
+        match g {
+            Gain::Points(amount) => {
+                let mut ev = XpChange { actor: &who, amount, cancel: false };
+                (!fire::<XpChange>(lv, w, &mut ev)).then_some(ev.amount)
+            }
+            Gain::Levels(levels) => {
+                let mut ev = LevelChange { actor: &who, levels, cancel: false };
+                (!fire::<LevelChange>(lv, w, &mut ev)).then_some(ev.levels)
+            }
+        }
+    });
 }
 
 /// 捡东西之前问模组要不要拿附近的（[`sim::hooks::NearbyItems`]）。

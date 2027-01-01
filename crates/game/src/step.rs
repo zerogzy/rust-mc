@@ -312,8 +312,9 @@ impl Game {
         self.own_events(w);
     }
 
-    /// 一个人捡掉落物。
+    /// 一个人捡掉落物、箭，最后碰一个经验球。
     fn pick_part<W: EditWorld>(&mut self, w: &mut W) -> Vec<DVec3> {
+        self.player.take_xp_delay = self.player.take_xp_delay.saturating_sub(1);
         if self.player.mode == GameMode::Spectator || !self.player.alive() {
             return Vec::new();
         }
@@ -321,6 +322,7 @@ impl Game {
         let creative = self.player.mode == GameMode::Creative;
         let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
         picked.extend(self.mobs.pick_arrows(&reach, creative, |item| sim::item::Stack::new(item, 1).with(1).is_some_and(|s| inv.add(s, creative) == 0)));
+        self.pick_orb(&*w);
         self.own_events(w);
         picked
     }

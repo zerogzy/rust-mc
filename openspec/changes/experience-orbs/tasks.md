@@ -14,7 +14,7 @@
 ## 2. 捡和经验修补
 
 - [ ] 2.1 子代理写场景测试：`crates/game/tests/scenario/experience_orbs.rs`「捡经验球」「经验修补」，事件「取消捡」「改数量」。验证：同 1.2。
-- [ ] 2.2 实现 D4，`PickupXp`、`XpChange`、`LevelChange`。验证：2.1 通过，`player-experience` 原有的场景照旧通过。
+- [x] 2.2 实现 D4，`PickupXp`、`XpChange`、`LevelChange`。验证：2.1 通过，`player-experience` 原有的场景照旧通过。
 - [ ] 2.3 提交前自查，提交，源码对照（`Player.aiStep`、`repairPlayerItems`、`getRandomItemWith`、`PlayerXpEvent`）。验证：同 1.5、1.6。
 
 ## 3. 挖方块

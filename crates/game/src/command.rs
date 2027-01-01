@@ -129,6 +129,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn player_mut(&mut self) -> &mut Player {
         &mut self.g.player
     }
+    fn gain(&mut self, g: sim::experience::Gain) {
+        crate::bus::gain(&mut self.g.lv, &*self.w.0, &mut self.g.player, &self.g.inv, g);
+    }
     fn ids(&self) -> Vec<u32> {
         self.g.join_order()
     }

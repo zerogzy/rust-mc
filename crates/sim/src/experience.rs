@@ -43,8 +43,39 @@ impl Xp {
     }
 }
 
+/// 给（负数是扣）经验点或者等级。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gain {
+    Points(i32),
+    Levels(i32),
+}
+
+/// 每次给之前问一声给多少，None 是不给（NeoForge `PlayerXpEvent.XpChange`、`LevelChange` 触发的地方）。
+pub type Ask<'a> = &'a mut dyn FnMut(&Player, Gain) -> Option<i32>;
+
 impl Player {
     pub fn give_xp(&mut self, n: i32) {
+        self.gain(Gain::Points(n));
+    }
+
+    pub fn give_xp_levels(&mut self, n: i32) {
+        self.gain(Gain::Levels(n));
+    }
+
+    /// 不问模组，直接给。
+    pub fn gain(&mut self, g: Gain) {
+        self.gain_asking(g, &mut |_, (Gain::Points(n) | Gain::Levels(n))| Some(n));
+    }
+
+    pub fn gain_asking(&mut self, g: Gain, ask: Ask) {
+        match g {
+            Gain::Points(_) => self.add_points(g, ask),
+            Gain::Levels(_) => self.add_levels(g, ask),
+        }
+    }
+
+    fn add_points(&mut self, g: Gain, ask: Ask) {
+        let Some(n) = ask(self, g) else { return };
         let x = &mut self.xp;
         x.score = x.score.wrapping_add(n);
         x.progress += n as f32 / x.needed() as f32;
@@ -52,17 +83,18 @@ impl Player {
         while self.xp.progress < 0.0 {
             let left = self.xp.progress * self.xp.needed() as f32;
             let had = self.xp.level > 0;
-            self.give_xp_levels(-1);
+            self.add_levels(Gain::Levels(-1), ask);
             self.xp.progress = if had { 1.0 + left / self.xp.needed() as f32 } else { 0.0 };
         }
         while self.xp.progress >= 1.0 {
             self.xp.progress = (self.xp.progress - 1.0) * self.xp.needed() as f32;
-            self.give_xp_levels(1);
+            self.add_levels(Gain::Levels(1), ask);
             self.xp.progress /= self.xp.needed() as f32;
         }
     }
 
-    pub fn give_xp_levels(&mut self, n: i32) {
+    fn add_levels(&mut self, g: Gain, ask: Ask) {
+        let Some(n) = ask(self, g) else { return };
         let x = &mut self.xp;
         x.level = x.level.saturating_add(n);
         if x.level < 0 {
