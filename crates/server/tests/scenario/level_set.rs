@@ -1258,6 +1258,52 @@ fn 洞穴水流不覆盖相邻未加载列的石头() {
     }
 }
 
+// level-set / 没人的世界停下来 / 第五轮复核：只剩一个出口，邻列加载后要接着流。
+#[test]
+fn 洞穴水流等邻列加载后流进空气() {
+    const SOURCE: IVec3 = IVec3::new(15, 2, 8);
+    const ACROSS: IVec3 = IVec3::new(16, 2, 8);
+    let water = world::id_of("minecraft:water[level=0]").unwrap();
+    let flowing = world::id_of("minecraft:water[level=1]").unwrap();
+    let root = Root::new("set-fluid-open-outlet");
+    add_flat_cave(&root);
+    let mut r = With::default().open(&root);
+    let tick = |r: &mut Rig| r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+    let delay = r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forceloads.insert((0, 0)));
+        g.prepare_beside(w);
+        assert!(w.column_loaded(15, 8) && !w.column_loaded(16, 8));
+        assert_eq!(w.block(15, 1, 8), world::STONE);
+        game::access::edit(w, &mut g.lv, |e| {
+            for side in [-IVec3::X, IVec3::Z, -IVec3::Z] {
+                e.set(SOURCE + side, world::STONE);
+            }
+            e.set(SOURCE, water);
+        });
+        g.lv.waiting().into_iter().find(|&(_, _, pos, fluid, _)| pos == SOURCE && fluid).unwrap().0
+    });
+    assert!(delay > 0);
+    for _ in 0..=delay {
+        tick(&mut r);
+    }
+    r.in_level(CAVE, |g, w| {
+        assert_eq!(w.block(15, 2, 8), water);
+        assert!(!w.column_loaded(16, 8));
+        assert_eq!(block_at(w.store.edits(), ACROSS), None, "不能预先把未加载列当空气写入");
+        assert!(g.lv.forceloads.insert((1, 0)));
+        g.prepare_beside(w);
+        assert_eq!(w.block(16, 2, 8), AIR, "前提：出口确实是原生空气");
+    });
+    // 只加票，不在水源旁更新方块。
+    for _ in 0..=delay {
+        tick(&mut r);
+    }
+    r.in_level(CAVE, |_, w| {
+        assert_eq!(w.block(16, 2, 8), flowing, "加载邻列后水应流进唯一的出口");
+    });
+    r.close();
+}
+
 // level-set / 世界事件每个世界一次 / F3：直接清除未加载列的原生石头
 #[test]
 fn 洞穴未加载的原生石头能清除并存档() {
