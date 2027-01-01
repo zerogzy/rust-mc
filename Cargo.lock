@@ -4703,6 +4703,7 @@ dependencies = [
  "modtest",
  "serde",
  "serde_json",
+ "server",
  "sim",
  "world",
 ]
