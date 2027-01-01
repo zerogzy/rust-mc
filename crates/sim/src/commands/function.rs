@@ -463,7 +463,9 @@ impl Library {
     pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, particles: HashSet<String>, setup: Setup, enchants: bool, before: Option<&Library>) -> Self {
         let mut book = TagBook::load(jar, &packs, particles, before.map(|b| &*b.book));
         let packs = Arc::new(packs);
-        book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| &*b.book.loot)));
+        let mut loot = Loot::new(vanilla, packs.clone(), enchants, before.map(|b| &*b.book.loot));
+        loot.load_fuels(&book);
+        book.loot = Arc::new(loot);
         book.loot.check(&book);
         book.enchantments = Arc::new(book.loot.enchantments(&book));
         let packs: &[Pack] = &packs;

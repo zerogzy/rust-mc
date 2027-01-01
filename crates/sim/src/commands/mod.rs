@@ -521,8 +521,8 @@ impl Commands {
     }
 
     /// 当前存档启用的数据包合并后的规则。
-    pub fn world_rules(&self) -> &crate::rules::Rules {
-        self.lib.book.loot.world_rules()
+    pub fn world_rules(&self) -> &crate::rules::WorldRules {
+        &self.lib.book.loot.world_table
     }
 
     /// 载入了的数值提供器的名字：浮点的、整数的。

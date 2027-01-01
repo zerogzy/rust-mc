@@ -867,7 +867,7 @@ impl Edits<'_> {
 
     pub(crate) fn may_put(&self, p: IVec3, slot: usize, s: &Stack) -> bool {
         match kind(self.get(p)) {
-            Kind::Furnace => slot == 0 || slot == 1 && (rules().fuel(s.id) > 0 || s.name() == "bucket"),
+            Kind::Furnace => slot == 0 || slot == 1 && (self.lv.recipes.fuel(s.id) > 0 || s.name() == "bucket"),
             Kind::Shulker => !s.name().ends_with("shulker_box"),
             Kind::Books => rules().tag("bookshelf_books").contains(&s.id),
             Kind::IeMultiblock => self.mb_slot_ok(p, slot, s, true),
@@ -1298,13 +1298,14 @@ impl Edits<'_> {
         let o = reg().get(id, "orientation").unwrap_or("north_up");
         let f = dir_named(o.split('_').next().unwrap_or("north"));
         let all = self.lv.enchantments.clone();
+        let recipes = self.lv.recipes.clone();
         let be = self.entity(p);
-        let Some(out) = rules().craft_in(&be.items, 3, &all) else {
+        let Some(out) = recipes.craft_in(&be.items, 3, &all) else {
             self.lv.sound(p, "block.crafter.fail", 1.0, 1.0);
             return;
         };
         let mut all = vec![out];
-        all.extend(rules().remaining(&be.items).into_iter().flatten());
+        all.extend(recipes.remaining(&be.items).into_iter().flatten());
         for s in be.items.iter_mut() {
             *s = s.clone().and_then(|x| x.with(x.count - 1));
         }

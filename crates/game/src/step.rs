@@ -337,6 +337,7 @@ impl Game {
 
     /// 登记了的附魔、实体标签抄给世界（重读数据包时一起换，附魔总是新的 `Arc`，所以只比它）。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
     fn brief_enchantments(&mut self) {
+        self.sync_recipes();
         if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
             self.lv.enchantments = self.cmd.engine.enchantments().clone();
             self.lv.entity_tags = self.cmd.engine.entity_tags();

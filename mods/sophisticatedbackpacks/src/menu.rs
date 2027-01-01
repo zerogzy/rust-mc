@@ -6,7 +6,7 @@ use crate::packs::{self as bp, Filter, Info, Kind, Pack, Packs, Refusal, Upgrade
 use crate::work::{Where, add, bucket_fluid};
 use modapi::building::sim::anvil::forge;
 use modapi::building::sim::item::{max_stack, name};
-use modapi::{Enchantments, PlayerItems, Slot, Stack, rules};
+use modapi::{Enchantments, PlayerItems, Slot, Stack, WorldRules, rules};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -248,11 +248,15 @@ fn slot_click(slot: &mut Slot, carried: &mut Slot, right: bool, ok: Option<bool>
 
 /// 成品格现在出什么、要用掉第二格几个（铁砧）。`plain` = 铁砧第一格东西本来的名字，`all` = 这个世界的附魔（合成格修东西时留下诅咒）。
 pub fn result(kind: Kind, u: &Upgrade<Stack>, plain: &str, all: &Enchantments) -> (Slot, u8) {
+    result_in(kind, u, plain, all, &WorldRules::default())
+}
+
+pub fn result_in(kind: Kind, u: &Upgrade<Stack>, plain: &str, all: &Enchantments, recipes: &WorldRules) -> (Slot, u8) {
     match kind {
-        Kind::Crafting => (rules().craft_in(&u.slots[..9.min(u.slots.len())], 3, all), 0),
+        Kind::Crafting => (recipes.craft_in(&u.slots[..9.min(u.slots.len())], 3, all), 0),
         Kind::Stonecutter => {
             let r = u.num(num::RECIPE);
-            let out = u.slots.first().cloned().flatten().filter(|_| r > 0).and_then(|s| rules().cut(s.id).get(r as usize - 1).cloned());
+            let out = u.slots.first().cloned().flatten().filter(|_| r > 0).and_then(|s| recipes.cut(s.id).get(r as usize - 1).cloned());
             (out, 0)
         }
         Kind::Anvil => {
@@ -394,13 +398,14 @@ pub struct PackMenu {
     pub plain: String,
     /// 这个世界的附魔，两端各自在用之前填。
     pub enchantments: Arc<Enchantments>,
+    pub recipes: WorldRules,
     last_moved: Slot,
     pub fx: Vec<Fx>,
 }
 
 impl PackMenu {
     pub fn new(at: Where, pack: usize) -> Self {
-        Self { at, pack, plain: String::new(), enchantments: Default::default(), last_moved: None, fx: Vec::new() }
+        Self { at, pack, plain: String::new(), enchantments: Default::default(), recipes: Default::default(), last_moved: None, fx: Vec::new() }
     }
 
     /// 打开的背包还在不在原处（被扔了、换了就关界面）；`block` 是地上那一格放着的背包。
@@ -874,14 +879,14 @@ impl PackMenu {
 
     /// 做一次：用掉材料，返回成品和要还给玩家的剩余物（桶之类）。
     fn take_result(&self, lv: &mut Packs, t: &Open) -> Option<(Stack, Vec<Stack>)> {
-        let (out, used) = result(t.info.kind, &lv.upgrades[t.u], &self.plain, &self.enchantments);
+        let (out, used) = result_in(t.info.kind, &lv.upgrades[t.u], &self.plain, &self.enchantments, &self.recipes);
         let out = out?;
         let mut back = Vec::new();
         let refill = lv.upgrades[t.u].flag(flag::REFILL);
         match t.info.kind {
             Kind::Crafting => {
                 let before: Vec<Slot> = lv.upgrades[t.u].slots[..9].to_vec();
-                back = rules().consume(&mut lv.upgrades[t.u].slots[..9]);
+                back = self.recipes.consume(&mut lv.upgrades[t.u].slots[..9]);
                 if refill {
                     // 自动重填：用完的格子从背包里补一个一样的
                     for i in 0..9 {
@@ -970,7 +975,7 @@ impl PackMenu {
             Cell::Result => {
                 let to_inv = lv.upgrades[tab.u].flag(flag::SHIFT_INV);
                 for _ in 0..64 {
-                    let (Some(out), _) = result(tab.info.kind, &lv.upgrades[tab.u], &self.plain, &self.enchantments) else { break };
+                    let (Some(out), _) = result_in(tab.info.kind, &lv.upgrades[tab.u], &self.plain, &self.enchantments, &self.recipes) else { break };
                     // 放得下才做
                     let fits = if to_inv {
                         (0..36).any(|i| Some(i) != self.locked() && inv.slots[i].clone().is_none_or(|d| d.same(&out) && d.count as u32 + out.count as u32 <= d.max() as u32))
@@ -1032,7 +1037,7 @@ impl PackMenu {
                 }
             }
             Cell::Result => {
-                let (Some(r), _) = result(tab.info.kind, &lv.upgrades[tab.u], &self.plain, &self.enchantments) else { return };
+                let (Some(r), _) = result_in(tab.info.kind, &lv.upgrades[tab.u], &self.plain, &self.enchantments, &self.recipes) else { return };
                 let fits = inv.carried.clone().is_none_or(|c| c.same(&r) && c.count as u32 + r.count as u32 <= c.max() as u32);
                 if fits && let Some((r, back)) = self.take_result(lv, &tab) {
                     inv.carried = Some(inv.carried.clone().map_or(r.clone(), |c| Stack { count: c.count + r.count, ..c }));
@@ -1067,6 +1072,17 @@ impl PackMenu {
     }
 
     /// 界面上做的一件事。
+    pub fn set_recipes(&mut self, recipes: &WorldRules, lv: &mut Packs) {
+        if !self.recipes.same(recipes) {
+            self.recipes = recipes.clone();
+            if let Some(t) = open_tab(lv, self.pack)
+                && t.info.kind == Kind::Stonecutter
+            {
+                lv.upgrades[t.u].set_num(num::RECIPE, 0);
+            }
+        }
+    }
+
     pub fn act(&mut self, a: PackAct, creative: bool, inv: &mut PlayerItems, lv: &mut Packs) {
         let ok = |c: Cell| match c {
             Cell::Pack(i) => i < lv.backpacks[self.pack].items.len(),

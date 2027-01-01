@@ -47,6 +47,7 @@ pub struct Rules {
     pub(crate) loaded_recipes: std::collections::HashSet<String>,
     /// 世界覆盖了炉子配方时按各自的资源名拆开，高炉和烟熏炉不再从普通熔炉推算。
     split_cooking: bool,
+    fuel_overrides: HashMap<(&'static str, BlockId), u16>,
     /// 配方书：合成的在前，烧的在后。
     pub book: Vec<Recipe>,
     shaped: Vec<Shaped>,
@@ -96,6 +97,30 @@ pub fn build_with(jars: &modjar::Jars, types: &crate::hooks::DataTypes) -> Rules
 
 pub fn rules() -> &'static Rules {
     &RULES
+}
+
+/// 存档没改配方时沿用基础表。只在换表时复制引用。
+#[derive(Clone, Default)]
+pub struct WorldRules(pub(crate) Option<std::sync::Arc<Rules>>);
+
+impl WorldRules {
+    pub fn same(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl std::ops::Deref for WorldRules {
+    type Target = Rules;
+    fn deref(&self) -> &Rules {
+        match &self.0 {
+            Some(table) => table,
+            None => rules(),
+        }
+    }
 }
 
 /// 原版和老模块的规则（data/*.json 合在一起）。
@@ -233,7 +258,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default(), loaded_recipes: Default::default(), split_cooking: false }
+    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default(), loaded_recipes: Default::default(), split_cooking: false, fuel_overrides: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -525,8 +550,21 @@ impl Rules {
     /// 这种炉子（方块短名）里一份燃料烧多少刻：高炉、烟熏炉是熔炉的一半（26.3 `ContextIntProviders.cooking`，
     /// `LootPredicates.FAST_FURNACE`，整数除法）。
     pub fn fuel_in(&self, furnace: &str, id: BlockId) -> u16 {
+        if !self.fuel_overrides.is_empty()
+            && let Some(station) = ["furnace", "smoker", "blast_furnace"].into_iter().find(|s| *s == furnace)
+            && let Some(&ticks) = self.fuel_overrides.get(&(station, id))
+        {
+            return ticks;
+        }
         let t = self.fuel(id);
         if matches!(furnace, "blast_furnace" | "smoker") { t / 2 } else { t }
+    }
+
+    pub(crate) fn set_fuel(&mut self, station: &'static str, id: BlockId, ticks: u16) {
+        self.fuel_overrides.insert((station, id), ticks);
+        if station == "furnace" {
+            self.fuel.insert(id, ticks);
+        }
     }
 
     /// 堆肥成功的百分比。

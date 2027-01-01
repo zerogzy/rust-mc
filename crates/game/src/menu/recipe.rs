@@ -123,7 +123,11 @@ pub static SPECIAL: LazyLock<Vec<(Recipe, Vec<Stack>)>> = LazyLock::new(|| {
 
 /// 配方的编号：配方书里第几个，后面接着 [`SPECIAL`]。
 pub fn by_id(id: u32) -> Option<&'static Recipe> {
-    let (book, k) = (&rules().book, id as usize);
+    lookup(&rules().book, id)
+}
+
+pub fn lookup(book: &[Recipe], id: u32) -> Option<&Recipe> {
+    let k = id as usize;
     book.get(k).or_else(|| SPECIAL.get(k - book.len()).map(|s| &s.0))
 }
 
