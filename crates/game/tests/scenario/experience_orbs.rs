@@ -149,6 +149,17 @@ fn 一个一个捡() {
     assert_eq!(xp(&g.player), (2, 21));
 }
 
+// experience-orbs / 经验球怎么动 / 飞向玩家（真正的旁观者不吸引）
+#[test]
+fn 旁观者不吸引经验球() {
+    let mut g = game(GameMode::Spectator);
+    let at = FEET + DVec3::X * 4.0;
+    put(&mut g, at, 1, 1);
+    tick(&mut g);
+    assert_eq!(g.lv.orbs[0].following, None);
+    assert_eq!(g.lv.orbs[0].pos.x, at.x);
+}
+
 // experience-orbs / 捡经验球 / 捡不了
 #[test]
 fn 旁观的捡不了() {

@@ -189,7 +189,7 @@ impl Orb {
         let far = |p: &Near| p.pos.distance_squared(self.pos);
         let old = self.following.and_then(|id| players.iter().find(|p| p.id == id)).filter(|p| far(p) <= FOLLOW * FOLLOW);
         // 最近的那个死了就谁也不跟，不去找第二近的
-        let to = old.or_else(|| players.iter().filter(|p| far(p) < FOLLOW * FOLLOW).min_by(|a, b| far(a).total_cmp(&far(b))).filter(|p| p.alive));
+        let to = old.or_else(|| players.iter().filter(|p| far(p) < FOLLOW * FOLLOW).min_by(|a, b| far(a).total_cmp(&far(b)).then_with(|| a.id.cmp(&b.id))).filter(|p| p.alive));
         self.following = to.map(|p| p.id);
         if let Some(p) = to {
             let d = p.pos + DVec3::Y * (p.eye / 2.0) - self.pos;
@@ -666,6 +666,24 @@ impl Edits<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 26.3 ExperienceOrb.java:156–175 只在新选目标时检查存活；两端等距时按编号消除列表顺序差别。
+    #[test]
+    fn nearest_and_cached_target() {
+        let mut o = Orb::new(DVec3::ZERO, DVec3::ZERO, 1);
+        let a = Near { id: 1, pos: DVec3::X, eye: 1.62, alive: false };
+        let b = Near { id: 2, pos: DVec3::NEG_X * 2.0, alive: true };
+        o.follow(&[b, a]);
+        assert_eq!(o.following, None);
+        let live = Near { alive: true, ..a };
+        for pair in [[b, live], [live, b]] {
+            o.following = None;
+            o.follow(&pair.map(|p| Near { pos: p.pos.normalize(), ..p }));
+            assert_eq!(o.following, Some(a.id));
+        }
+        o.follow(&[a, b]);
+        assert_eq!(o.following, Some(a.id));
+    }
 
     /// `getExperienceValue`：每一档刚好够、差一点。
     #[test]
