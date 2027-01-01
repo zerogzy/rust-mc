@@ -39,9 +39,15 @@ fn rotate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         if let Some(r @ Coords::World(v)) = a.opt_coords("rotation") {
             // RotateCommand：按执行者算出目标，再减被转的实体原来的角度。和传送不同，差值不折回。
             let (y, x) = r.rotation(s);
-            let axis = |rel: bool, to: f32, was: f32| (rel, if rel { to - was } else { to });
-            let angles = Turn([axis(v[1].0, y, me.yaw), axis(v[0].0, x, me.pitch)]);
-            turn(c, who, (y, x), Rotation::Angles(angles));
+            // 两个有限角相减也可能溢出。照 Entity.setYRot、setXRot，只丢弃出错的那一轴。
+            let axis = |rel: bool, to: f32, was: f32| {
+                let by = if rel { to - was } else { to };
+                let value = if rel { was + by } else { by };
+                if value.is_finite() { (value, (rel, by)) } else { (was, (true, 0.0)) }
+            };
+            let (y, dy) = axis(v[1].0, y, me.yaw);
+            let (x, dx) = axis(v[0].0, x, me.pitch);
+            turn(c, who, (y, x), Rotation::Angles(Turn([dy, dx])));
         } else if let Some(at) = target.and_then(|(id, a)| entity::get(c.cmds, c.host, id).map(|t| anchored(&t, a)))
             .or_else(|| a.opt_coords("facingLocation").map(|p| p.pos(s, c.host)))
         {

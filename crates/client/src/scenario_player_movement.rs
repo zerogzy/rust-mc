@@ -104,6 +104,24 @@ fn 骑着也转头() {
     assert_eq!((s.g.player.y_rot, s.g.player.x_rot), (400.0, 70.0));
 }
 
+// player-movement / 服务端转头 / 相对角相减或相加溢出也不回报无穷
+#[test]
+fn 相对角溢出不回报无穷() {
+    use sim::hooks::command::PermissionLevel;
+    for (was, here) in [(-2e38_f32, 0.0), (0.0, 2e38_f32)] {
+        let mut s = Pair::new(FEET, Flat::default());
+        s.g.player.y_rot = was;
+        s.me.y_rot = here;
+        let out = s.g.execute("execute rotated 0 0 run rotate @s ~200000000000000000000000000000000000000 15", PermissionLevel::Gamemasters, &mut s.w);
+        assert!(out.error.is_none(), "{:?}", out.error);
+        s.serve();
+        assert!(s.me.y_rot.is_finite());
+        assert_eq!(s.me.x_rot, 15.0);
+        s.tick(Keys::default());
+        assert!(!s.lost);
+    }
+}
+
 // player-movement / 服务端转头 / 转向和传送按命令先后生效
 #[test]
 fn 转向和传送按命令先后生效() {

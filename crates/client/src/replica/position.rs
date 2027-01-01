@@ -100,7 +100,7 @@ impl Position {
         let mut places = self.teleports.drain(..);
         for i in 0..=places.len() {
             while let Some((_, rotation)) = rotations.next_if(|(at, _)| *at == i) {
-                (p.y_rot, p.x_rot) = match rotation {
+                let (yaw, pitch) = match rotation {
                     Rotation::Angles(Turn([(ry, y), (rx, x)])) => (
                         y + if ry { p.y_rot } else { 0.0 },
                         (x + if rx { p.x_rot } else { 0.0 }).clamp(-90.0, 90.0),
@@ -110,7 +110,12 @@ impl Position {
                         sim::commands::look(anchor(p, eyes), to)
                     }
                 };
-                (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
+                if yaw.is_finite() {
+                    (p.y_rot, p.y_head_rot, p.y_head_rot_o) = (yaw, yaw, yaw);
+                }
+                if pitch.is_finite() {
+                    p.x_rot = pitch;
+                }
                 // 客户端原来朝向就相同时也要回报，走现有的移动包重发机制。
                 self.again = REPEAT;
             }
