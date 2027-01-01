@@ -46,6 +46,51 @@ fn 伪装成大物品的年龄不更新掉落物() {
     }
 }
 
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（展示实体只接受编号为零的普通元数据）
+#[test]
+fn 展示实体只接受零号字段和零号序列化() {
+    use crate::replica::display::Display;
+    use protocol::game::entity::{ClientboundAddEntity, ClientboundSetEntityData, DataValue};
+    use protocol::game::types::MAX_DATA;
+    use protocol::{ConnectionProtocol, PacketFlow, Protocols, Uuid};
+    use server::sync::entity::{Class, wire};
+    use sim::commands::entities::ThingKind;
+    use sim::commands::nbt::{Compound, Tag};
+
+    let protocols = Protocols::game(Default::default()).expect("包表建得起来");
+    let play = protocols.get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None);
+    let id = wire(Class::Display, 1);
+    let ty = ThingKind::ALL.iter().position(|&kind| kind == ThingKind::TextDisplay).expect("应有文字展示实体") as u32;
+    let mut display = Display::default();
+    let add = ClientboundAddEntity { id, uuid: Uuid(1), ty, pos: [0.5, 64.0, 0.5], movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 };
+    let encoded = play.encode(&add).expect("生成包能编码");
+    assert!(display.packet(&play.decode(&encoded).expect("生成包能解码")));
+
+    for (field, serializer, yaw, padding, expected_yaw) in [
+        (0, 0, 10.0, 0, 10.0),
+        (0, DataValue::LARGE_ITEM, 40.0, 3 << 20, 10.0),
+        (1, 0, 20.0, 0, 10.0),
+        (0, 1, 30.0, 0, 10.0),
+        (0, 0, 50.0, 0, 50.0),
+    ] {
+        let mut nbt = Compound::new();
+        if padding != 0 {
+            nbt.insert("padding".to_owned(), Tag::ByteArray(vec![42; padding]));
+        }
+        let mut out = FriendlyByteBuf::new();
+        out.write_float(yaw);
+        out.write_float(0.0);
+        out.write_bool(false);
+        out.write_bytes(&Tag::Compound(nbt).to_bytes());
+        assert_eq!(out.len() > MAX_DATA, padding != 0, "前提：只有带字节数组的元数据超过 2 MiB");
+        let data = ClientboundSetEntityData { id, packed_items: vec![DataValue { id: field, serializer, value: out.into_vec().into() }] };
+        let encoded = play.encode(&data).expect("元数据包能编码");
+        assert!(display.packet(&play.decode(&encoded).expect("元数据能解码到展示实体入口")));
+        let thing = display.things().next().expect("合法元数据应建立展示实体副本");
+        assert_eq!(thing.yaw, expected_yaw, "字段编号 {field}、序列化编号 {serializer} 的更新结果不对");
+    }
+}
+
 // net-id-tables / 装着东西的物品把里面的写在自己身上 / 潜影盒的提示框
 #[test]
 fn 潜影盒的提示框() {
