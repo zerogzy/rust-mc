@@ -124,11 +124,11 @@ pub fn methods() -> Vec<NativeMethod> {
     ]
 }
 
-/// 读这一格走桥的方块实体。没有时是 None；这种回调里读不了时也是 None，写一次警告。
-fn read<R>(p: IVec3, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R>, String> {
+/// 没有方块实体才返回 None。当前回调读不了时用调用方给的标志，不能据此清缓存。
+fn read<R>(p: IVec3, unavailable: Option<R>, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R>, String> {
     if !context::active() {
         no_world();
-        return Ok(None);
+        return Ok(unavailable);
     }
     context::with(|w| {
         Ok(match w {
@@ -145,7 +145,7 @@ fn read<R>(p: IVec3, f: impl FnOnce(&JavaData, &[Slot]) -> R) -> Result<Option<R
             World::Compare(c) => c.data::<JavaData>(p).map(|d| f(d, c.items(p))),
             _ => {
                 no_world();
-                None
+                unavailable
             }
         })
     })
@@ -173,7 +173,7 @@ fn write(what: &str, f: impl FnOnce(&mut BlockCtx)) -> Result<(), String> {
 extern "system" fn be_read<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
         let mut pending = handle::Pending::default();
-        let v = read(IVec3::new(x, y, z), |d, items| {
+        let v = read(IVec3::new(x, y, z), Some(Ok(Vec::new())), |d, items| {
             let mut v = Vec::with_capacity(1 + items.len() * PER_SLOT);
             v.push(d.number);
             for s in items {
@@ -190,7 +190,7 @@ extern "system" fn be_read<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint,
 
 extern "system" fn be_data<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> JString<'a> {
     guard_obj(&mut env, |env| {
-        let s = read(IVec3::new(x, y, z), |d, _| serde_json::to_string(&d.tag))?;
+        let s = read(IVec3::new(x, y, z), None, |d, _| serde_json::to_string(&d.tag))?;
         let s = s.transpose().map_err(|e| e.to_string())?.unwrap_or_else(|| "{}".into());
         env.new_string(s).map_err(err)
     })

@@ -168,10 +168,10 @@ public final class BlockEntities {
         for (Entry e : List.copyOf(this.touched)) {
             BlockPos p = e.be.getBlockPos();
             int[] now = Native.beRead(p.getX(), p.getY(), p.getZ());
+            if (now != null && now.length == 0) continue;
             ItemData[] data = data(now, e);
             if (now == null || now[0] != e.number) {
                 drop(e);
-                this.touched.remove(e);
             } else {
                 read(e, now, data);
             }
@@ -207,6 +207,8 @@ public final class BlockEntities {
             return e.be;
         }
         int[] now = Native.beRead(where.getX(), where.getY(), where.getZ());
+        // 空数组表示这次回调没有世界可读，只有 null 才表示确实没有方块实体。
+        if (now != null && now.length == 0) return null;
         ItemData[] data = data(now, e);
         if (now == null) {
             if (e != null) {
@@ -262,6 +264,7 @@ public final class BlockEntities {
         for (Entry e : List.copyOf(this.cache.values())) {
             BlockPos p = e.be.getBlockPos();
             int[] now = e.touched ? null : Native.beRead(p.getX(), p.getY(), p.getZ());
+            if (now != null && now.length == 0) continue;
             data(now, e);
             if (!e.touched && (now == null || now[0] != e.number)) {
                 drop(e);
@@ -278,7 +281,11 @@ public final class BlockEntities {
     }
 
     private void drop(Entry e) {
-        this.cache.remove(e.be.getBlockPos(), e);
+        if (!this.cache.remove(e.be.getBlockPos(), e)) return;
+        if (e.touched) {
+            this.touched.remove(e);
+            e.touched = false;
+        }
         e.be.setRemoved();
     }
 

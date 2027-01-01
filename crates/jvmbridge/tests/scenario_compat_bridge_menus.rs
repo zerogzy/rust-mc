@@ -24,6 +24,7 @@ use modjar::Jars;
 use modtest::Game;
 use sim::behavior::{BlockCtx, Plain};
 use sim::block_entity::{self, BlockEntityType, Tag};
+use sim::hooks::command::Feedback;
 use sim::hooks::{Env, LevelLoad, LevelUnload, ModDef, Registrar};
 use sim::components::{Comps, load};
 use sim::item::{Name, Slot, Stack, live_data};
@@ -565,6 +566,77 @@ fn removing_java_chest_releases_item_data() {
         }
         assert_eq!(live_data(), base, "引擎拆箱后，Java 缓存应放开物品数据");
     });
+}
+
+/// 先让 Java 缓存一只有东西的箱子，再走真正的世界命令入口。
+fn command_with_cached_java_chest(line: &str, expected: BlockId) {
+    let (s, _l) = shared(MOD);
+    let mut t = table::Table::new(s);
+    let p = table::AT;
+    let chest = "rmc_test_menus:lifecycle_chest";
+    t.put(p, chest);
+    game::access::edit(&mut t.w, &mut t.g.lv, |e| {
+        e.entity(p).items[0] = Some(cobble(5));
+    });
+    assert_eq!(t.ask(chest), ["箱子读到 5 个，第 1 次"], "前提：Java 已读入箱子里的物品");
+    t.g.lv.events.clear();
+    t.g.set_world_allow_commands(true);
+
+    let log = Capture::start();
+    let feedback = t.g.run_line(line, &mut t.w);
+    assert!(matches!(feedback.as_slice(), [Feedback::Success(_)]), "命令应成功：{feedback:?}");
+    assert_eq!(t.block(p), expected, "命令应替换原来箱子所在的方块");
+    assert!(!t.g.lv.entities.contains_key(&p), "命令应清掉引擎里的箱子方块实体");
+    assert!(
+        !t.g.lv.events.iter().any(|e| matches!(e, sim::level::Event::Pop { .. } | sim::level::Event::Throw { .. })),
+        "箱里的东西不应掉出来",
+    );
+    assert_eq!(said(&log.lines()), ["箱子已移除"], "命令结束前应通知 Java 移除箱子一次");
+}
+
+#[test]
+fn strict_setblock_removes_cached_java_chest() {
+    command_with_cached_java_chest("/setblock 2 64 2 minecraft:air strict", AIR);
+}
+
+#[test]
+fn clone_clears_cached_java_chest_at_destination() {
+    // 平地的 y=63 是石头，复制到放箱子的那一格。
+    command_with_cached_java_chest("/clone 2 63 2 2 63 2 2 64 2", world::STONE);
+}
+
+#[test]
+fn unavailable_read_keeps_cached_java_chest() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    let chest = ours("lifecycle_chest");
+    set(&mut g, P, chest);
+    put(&mut g, P, 0, cobble(5));
+    let log = Capture::start();
+    use_block(&mut g, P, None);
+    assert_eq!(said(&log.lines()), ["箱子读到 5 个，第 1 次"], "前提：有读权限的回调能读到箱子");
+
+    set(&mut g, P + IVec3::Y, world::STONE);
+    assert_eq!(g.world.block(P), chest, "箱子仍在原地");
+    assert_eq!(items(&g, P), only(27, &[(0, cobble(5))]));
+    use_block(&mut g, P, None);
+    assert_eq!(
+        said(&log.lines()),
+        ["箱子读到 5 个，第 1 次", "只读回调没有读到箱子", "箱子读到 5 个，第 2 次"],
+        "只读回调应返回空，下一次能读时应接着用原来的 Java 对象",
+    );
+}
+
+#[test]
+fn java_replacement_calls_set_removed_once() {
+    let (s, _l) = shared(MOD);
+    let mut g = Play::new(s);
+    set(&mut g, P, ours("lifecycle_chest"));
+    let log = Capture::start();
+    // 剪刀回调先读自己的箱子，再从 Java 里换成另一种带方块实体的方块。
+    use_block(&mut g, P, Some(stack("minecraft:shears", 1)));
+    assert_eq!(g.world.block(P), ours("clock"), "Java 应已换上计时方块");
+    assert_eq!(said(&log.lines()), ["箱子已移除"], "同一次替换只应调用旧箱子的 setRemoved 一次");
 }
 
 // compat-bridge-block-entities / 格子和引擎是同一份 / 先撒东西再拆方块不会多出来

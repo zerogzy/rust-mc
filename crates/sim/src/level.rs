@@ -1274,6 +1274,14 @@ impl Edits<'_> {
         if f & fluid::WATER != 0 && kind(id) != Kind::Liquid { base("water") } else { AIR }
     }
 
+    pub(crate) fn invalidate_entity(&mut self, p: IVec3, was: BlockId) {
+        if kind(was) == Kind::Mod
+            && let Some(f) = crate::block_entity::of_state(was).and_then(|t| t.ty.invalidate)
+        {
+            f(&mut crate::behavior::BlockCtx { e: self }, p, was);
+        }
+    }
+
     /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。返回要不要接着做形状更新：有模组方块参与时由
     /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
     pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
@@ -1323,6 +1331,7 @@ impl Edits<'_> {
             {
                 f(&mut crate::behavior::BlockCtx { e: self }, p, was);
             }
+            self.invalidate_entity(p, was);
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
                 if let Some(t) = be.loot {
