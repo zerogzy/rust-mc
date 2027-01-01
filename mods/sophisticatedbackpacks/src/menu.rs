@@ -534,7 +534,10 @@ impl PackMenu {
                 // 新装上的卡第一次有自己的设置（编号写进 tag，拿下来也跟着走）
                 let mut new = new;
                 if let Some(s) = new.as_mut() {
-                    lv.upgrade_of(s);
+                    let upgrade = lv.upgrade_of(s);
+                    if let Some(i) = upgrade && bp::upgrade_info(s.id).is_some_and(|f| f.kind == Kind::Stonecutter) {
+                        lv.upgrades[i].set_num(num::RECIPE, 0);
+                    }
                 }
                 let p = &mut lv.backpacks[self.pack];
                 let old = p.upgrades[k].clone();

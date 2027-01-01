@@ -110,6 +110,17 @@ fn 背包切石拒绝同序号替换和停包后的旧结果() {
     assert_eq!(r.g.inv.carried, None, "停包前选中的成品不能取出");
     assert_eq!(r.g.inv.items, inventory);
     assert_eq!(state(&mut r).0, st("dirt", 1), "停包后取旧结果不扣料");
+
+    run(&mut r, r#"datapack enable "file/a-first""#);
+    select_first(&mut r, 1, 3);
+    let card = PackAct::Click(Cell::Up(0), false);
+    r.send(Ask::Act { seq: 1, revision: 3, act: card.clone() });
+    assert!(r.g.inv.carried.is_some());
+    run(&mut r, "reload");
+    r.send(Ask::Act { seq: 1, revision: 4, act: card });
+    assert_eq!(r.g.inv.carried, None);
+    r.send(Ask::Act { seq: 1, revision: 4, act: PackAct::Tab(1) });
+    assert_eq!(state(&mut r), (st("dirt", 1), 0), "拆下再装的卡不能沿用上次的序号");
 }
 
 fn act(r: &mut Rig, a: PackAct) -> Vec<Tell> {

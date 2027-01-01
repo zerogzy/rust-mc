@@ -364,6 +364,9 @@ impl ModScreen for PackScreen {
         let Some(mut p) = a.port.take() else { return };
         if let Some((_, s)) = self.inner.as_mut().filter(|i| i.0 == a.opened) {
             s.close(&mut p, &mut Vec::new());
+        } else {
+            // 等配方分片时没有布局，仍要通知服务端归还手上的物品。
+            p.act(PackAct::Close);
         }
     }
 }
