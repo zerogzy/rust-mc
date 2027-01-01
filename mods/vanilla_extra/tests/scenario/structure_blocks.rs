@@ -1,4 +1,4 @@
-//! 结构里的四种方块。玩家受伤走完整的游戏刻，点火、放方块走手持物品右键。
+//! 结构里的方块和点火。玩家受伤走完整的游戏刻，点火、放方块走手持物品右键。
 //! 掉落表、方块标签和 Play 的命令环境要读官方 26.3 jar。
 
 use crate::enchantment_effects_jar::{FEET, Play};
@@ -10,7 +10,7 @@ use modtest::commandhost::CommandGame;
 use modtest::sim;
 use modtest::{Game, block, stack};
 use sim::hooks::{DeathSource, Living, LivingDeath, ModDef, Prio, Registrar};
-use sim::level::View;
+use sim::level::{Event, View};
 use sim::mob::monster::check_mob_spawn_rules;
 use sim::mob::types::SpawnCtx;
 use sim::mob::Kind;
@@ -25,8 +25,11 @@ const AT: IVec3 = IVec3::new(3, 65, 0);
 
 /// 从相邻一格的指定面点进 AT。
 fn click(g: &mut Game, item: &str, face: usize) {
-    let on = AT - vec(face);
     g.held = Some(stack(item, 1));
+    click_face(g, AT - vec(face), face);
+}
+
+fn click_face(g: &mut Game, on: IVec3, face: usize) {
     g.right_click(on, face, on.as_dvec3() + 0.5 + vec(face).as_dvec3() * 0.5);
 }
 
@@ -47,12 +50,77 @@ fn replace(g: &mut Game, p: IVec3, state: BlockId) {
 // vanilla-extra-structures / 灵魂火 / 点出哪种火
 #[test]
 fn ignite() {
-    for (base, want) in [("soul_sand", "soul_fire"), ("stone", "fire")] {
+    for (base, want) in [("soul_sand", "soul_fire"), ("soul_soil", "soul_fire"), ("stone", "fire")] {
         let (mut g, _rules) = game();
-        g.world.set(AT - IVec3::Y, block(base));
-        click(&mut g, "flint_and_steel", UP);
-        assert_eq!(reg().block(g.world.block(AT)).name, want, "打火石点在 {base} 上");
+        let support = AT - IVec3::Y;
+        if base == "soul_soil" {
+            g.world.set(support - IVec3::Y, STONE);
+            g.world.set(support, AIR);
+            g.held = Some(stack("soul_soil", 1));
+            click_face(&mut g, support - IVec3::Y, UP);
+            assert_eq!(g.world.block(support), block("soul_soil"));
+            assert!(g.held.is_none(), "放下一块灵魂土");
+        } else {
+            g.world.set(support, block(base));
+        }
+        for (item, count, sound) in [("flint_and_steel", 1, "item.flintandsteel.use"), ("fire_charge", 2, "item.firecharge.use")] {
+            g.world.set(AT, AIR);
+            g.lv.events.clear();
+            let before = stack(item, count);
+            g.held = Some(before);
+            click_face(&mut g, support, UP);
+            assert_eq!(reg().block(g.world.block(AT)).name, want, "{item} 点在 {base} 上");
+            let mut after = before;
+            if item == "fire_charge" {
+                after.count -= 1;
+            } else {
+                after.damage += 1;
+            }
+            assert_eq!(g.held, Some(after), "{item} 点火成功的消耗");
+            assert!(g.lv.events.iter().any(|event| matches!(event,
+                Event::Sound { pos, name, volume, pitch }
+                    if *pos == AT.as_dvec3() + 0.5 && name == sound && *volume == 1.0 && (0.8..=1.2).contains(pitch)
+            )), "{item} 在火的位置发出点火声");
+
+            g.lv.events.clear();
+            click_face(&mut g, support, UP);
+            assert_eq!(reg().block(g.world.block(AT)).name, want);
+            assert_eq!(g.held, Some(after), "{item} 点不着时不消耗");
+            assert!(!g.lv.events.iter().any(|event| matches!(event, Event::Sound { name, .. } if name == sound)));
+        }
     }
+}
+
+// vanilla-extra-structures / 灵魂火 / 火焰弹点燃方块
+#[test]
+fn fire_charge_lights_blocks() {
+    let (mut g, _rules) = game();
+    g.world.set(AT - IVec3::Y, STONE);
+    for name in ["candle", "candle_cake", "campfire"] {
+        let unlit = reg().with(block(name), "lit", "false");
+        assert_eq!(reg().get(unlit, "lit"), Some("false"));
+        g.world.set(AT, unlit);
+        g.held = Some(stack("fire_charge", 1));
+        click_face(&mut g, AT, UP);
+        assert_eq!(g.world.block(AT), reg().with(unlit, "lit", "true"));
+        assert_eq!(reg().get(g.world.block(AT), "lit"), Some("true"));
+        assert_eq!(g.world.block(AT + IVec3::Y), AIR);
+        assert!(g.held.is_none(), "点燃 {name} 后火焰弹用完");
+    }
+
+    g.world.set(AT, block("tnt"));
+    g.held = Some(stack("fire_charge", 1));
+    g.lv.events.clear();
+    click_face(&mut g, AT, UP);
+    assert_eq!(g.world.block(AT), AIR);
+    assert_eq!(g.world.block(AT + IVec3::Y), AIR);
+    assert_eq!(g.lv.tnt.len(), 1);
+    assert!(g.held.is_none());
+    let sounds: Vec<_> = g.lv.events.iter().filter_map(|event| match event {
+        Event::Sound { name, .. } => Some(name.as_str()),
+        _ => None,
+    }).collect();
+    assert_eq!(sounds, ["entity.tnt.primed"]);
 }
 
 // vanilla-extra-structures / 灵魂火 / 下面换掉
