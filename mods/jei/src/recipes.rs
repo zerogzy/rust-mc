@@ -71,7 +71,7 @@ fn crafting(r: &'static BookRecipe, out: Vec<Stack>) -> Entry {
 fn build(src: &dyn RecipeSource) -> Vec<Category> {
     let r = rules();
     let all = src.items();
-    let mut fuels: Vec<(u16, BlockId)> = all.iter().map(|&i| (r.fuel(i), i)).filter(|f| f.0 > 0).collect();
+    let mut fuels: Vec<(i32, BlockId)> = all.iter().map(|&i| (r.fuel(i), i)).filter(|f| f.0 > 0).collect();
     fuels.sort_by_key(|f| f.0);
     let any_fuel: Vec<Stack> = fuels.iter().map(|f| Stack::new(f.1, 1)).collect();
     let mut out = Vec::new();
@@ -95,7 +95,7 @@ fn build(src: &dyn RecipeSource) -> Vec<Category> {
             let time = match b.station {
                 Some(s) if s == block => b.cook,
                 Some(_) => return None,
-                None => r.smelt_in(block, *b.key[0].first()?)?.1,
+                None => i32::from(r.smelt_in(block, *b.key[0].first()?)?.1),
             };
             let time = time as u32;
             Some(entry(

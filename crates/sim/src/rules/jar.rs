@@ -37,7 +37,7 @@ pub(super) struct Extra {
     /// 切石：材料、产出。
     cut: Vec<(Ids, Stack)>,
     /// 熔炉一族：炉子、材料、产出、刻数、配方书的页和组。
-    cook: Vec<(&'static str, Ids, Stack, u16, String, String)>,
+    cook: Vec<(&'static str, Ids, Stack, i32, String, String)>,
     custom: Custom,
     loaded: std::collections::HashSet<String>,
     loot: crate::loot::JarLoot,
@@ -398,7 +398,7 @@ fn split_sources(j: &mut Value, extra: &mut Extra, overridden: impl Fn(&str) -> 
         let Some(out) = row[2].as_str().and_then(|id| Stack::named(id, 1)) else { continue };
         let from = ids(j, row[1].as_str().unwrap_or_default());
         if !from.is_empty() {
-            let time = row[3].as_u64().unwrap_or(200) as u16 / 2;
+            let time = row[3].as_u64().unwrap_or(200) as i32 / 2;
             extra.cook.push((station, from, out, time, row[4].as_str().unwrap_or("misc").into(), row[5].as_str().unwrap_or_default().into()));
         }
     }
@@ -504,9 +504,9 @@ pub(crate) fn item_ids(j: &Value, v: &Value) -> Result<Vec<BlockId>, String> {
 }
 
 /// 烧炼配方（`AbstractCookingRecipe.cookingMapCodec`）；`cookingtime` 必须有。`experience` 不用（引擎没有经验）。
-fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16), Fail> {
+fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, i32), Fail> {
     let time = v["cookingtime"].as_f64().ok_or("没有 cookingtime")?;
-    Ok((ingredient_ids(j, &v["ingredient"])?, result_stack(&v["result"])?, time.clamp(1.0, u16::MAX as f64) as u16))
+    Ok((ingredient_ids(j, &v["ingredient"])?, result_stack(&v["result"])?, time.clamp(1.0, i32::MAX as f64) as i32))
 }
 
 #[cfg(test)]

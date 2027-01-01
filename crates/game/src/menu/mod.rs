@@ -656,7 +656,7 @@ impl Container {
                     }
             }
             SlotRef::Box(k) => match self.menu {
-                Some(Menu::Furnace(_)) => k == 0 || k == 1 && (self.recipes.fuel(id) > 0 || Some(id) == reg().item("bucket")),
+                Some(Menu::Furnace(_)) => k == 0 || k == 1 && (self.recipes.is_fuel(id) || Some(id) == reg().item("bucket")),
                 Some(Menu::Crafter(_)) => self.data[0] >> k & 1 == 0,
                 Some(Menu::Device(_)) => self.device.as_ref().is_some_and(|d| d.may_place(k, id)),
                 _ => !(self.shulker() && sim::item::name(id).ends_with("shulker_box")),
@@ -957,7 +957,7 @@ impl Container {
             Some(Menu::Furnace(_)) => {
                 if self.recipes.cook_in(self.block, id).is_some() {
                     vec![(0, 1, false)]
-                } else if self.recipes.fuel(id) > 0 {
+                } else if self.recipes.is_fuel(id) {
                     vec![(1, 2, false)]
                 } else {
                     vec![shuffle]
@@ -1260,7 +1260,10 @@ impl Container {
         let n = self.grid_size();
         let cook = recipe.cook > 0;
         if !match self.menu {
-            Some(Menu::Furnace(_)) => cook,
+            Some(Menu::Furnace(_)) => cook && match recipe.station {
+                Some(name) => name == self.block,
+                None => recipe.key[0].iter().any(|&i| recipes.smelt_in(self.block, i).is_some()),
+            },
             Some(Menu::Craft(_)) => !cook,
             None => !cook && !self.creative,
             _ => false,
@@ -1330,7 +1333,7 @@ impl Container {
     fn add_fuel(&mut self, inv: &mut Inventory, id: BlockId, max: bool) {
         let now = self.bag.get(1).cloned().flatten();
         let n = now.clone().map_or(0, |s| s.count);
-        if !matches!(self.menu, Some(Menu::Furnace(_))) || self.recipes.fuel(id) == 0 || now.is_some_and(|s| s.id != id) {
+        if !matches!(self.menu, Some(Menu::Furnace(_))) || !self.recipes.is_fuel(id) || now.is_some_and(|s| s.id != id) {
             return;
         }
         let want = if max { max_stack(id) } else { (n + 1).min(max_stack(id)) };

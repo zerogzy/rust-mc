@@ -867,7 +867,7 @@ impl Edits<'_> {
 
     pub(crate) fn may_put(&self, p: IVec3, slot: usize, s: &Stack) -> bool {
         match kind(self.get(p)) {
-            Kind::Furnace => slot == 0 || slot == 1 && (self.lv.recipes.fuel(s.id) > 0 || s.name() == "bucket"),
+            Kind::Furnace => slot == 0 || slot == 1 && (self.lv.recipes.is_fuel(s.id) || s.name() == "bucket"),
             Kind::Shulker => !s.name().ends_with("shulker_box"),
             Kind::Books => rules().tag("bookshelf_books").contains(&s.id),
             Kind::IeMultiblock => self.mb_slot_ok(p, slot, s, true),

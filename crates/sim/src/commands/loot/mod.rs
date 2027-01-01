@@ -578,7 +578,10 @@ impl Loot {
                     book, block: Some(block), scoreboard: &Default::default(), storage: &Default::default(),
                     this: None, target: None, clock: 0, raining: false, thundering: false, random: 0,
                 };
-                let ticks = cx.int(provider).unwrap_or(0).clamp(0, u16::MAX as i32) as u16;
+                let ticks = cx.int(provider).unwrap_or_else(|e| {
+                    warn(format!("燃料提供器 minecraft:cooking/{name} 在 {station} 求值失败，按 0 刻处理：{e}"));
+                    0
+                }).max(0);
                 for id in items.as_array().into_iter().flatten().filter_map(|v| world::blocks::reg().item(v.as_str()?)) {
                     rules.set_fuel(station, id, ticks);
                 }

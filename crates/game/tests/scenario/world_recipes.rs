@@ -303,8 +303,12 @@ fn 熔炉和营火分别按世界配方的炉种数量和时间结算() {
     let (mut g, mut w) = game(&packs);
     for (station, ingredient) in [("blast_furnace", "dirt"), ("smoker", "gravel")] {
         let id = st(ingredient, 1).unwrap().id;
-        assert_eq!(g.cmd.engine.world_rules().cook_in(station, id), Some((st("stone", 2).unwrap(), SMELT as u16)),
+        assert_eq!(g.cmd.engine.world_rules().cook_in(station, id), Some((st("stone", 2).unwrap(), SMELT as i32)),
             "前提：为 {station} 专门加载了 {ingredient} 配方");
+    }
+    let fast = [(AT - IVec3::X, "blast_furnace", "dirt"), (AT - IVec3::X * 2, "smoker", "gravel")];
+    for (pos, station, ingredient) in fast {
+        put(&mut g, &mut w, pos, block(station), &[st(ingredient, 1), st("coal", 1), None]);
     }
     let furnace = world::reg().with(block("furnace"), "lit", "false");
     let campfire = IVec3::new(2, 64, 0);
@@ -332,11 +336,17 @@ fn 熔炉和营火分别按世界配方的炉种数量和时间结算() {
     assert_eq!(items(&g, campfire), &[st("stick", 1), None, None, None]);
 
     ticks(&mut g, &mut w, SMELT - 1);
+    for (pos, _, ingredient) in fast {
+        assert_eq!(items(&g, pos), &[st(ingredient, 1), None, None]);
+    }
     assert_eq!(items(&g, AT), &[st("flint", 2), st("bucket", 1), None], "只扣燃料并留下空桶，原料尚未烧完");
     assert_eq!(g.lv.entities[&AT].data[1], BURN, "熔岩桶采用当前存档覆盖的燃烧时间");
     assert!(g.drops.list.is_empty(), "营火也还没完成");
     ticks(&mut g, &mut w, 1);
     assert_eq!(items(&g, AT), &[st("flint", 1), st("bucket", 1), st("glass", 3)], "第 4 刻烧完一整份");
+    for (pos, _, _) in fast {
+        assert_eq!(items(&g, pos), &[None, None, st("stone", 2)]);
+    }
     g.open_menu(Menu::Furnace(AT), furnace, &mut w);
     click(&mut g, &mut w, SlotRef::Box(2));
     assert_eq!(g.inv.carried, st("glass", 3), "从实际熔炉结果格拿到整份");
@@ -354,6 +364,32 @@ fn 熔炉和营火分别按世界配方的炉种数量和时间结算() {
         assert_eq!(items(&g, at), &input, "错误炉种或无效燃料时不扣料：{at}");
         assert_eq!(g.lv.entities[&at].data[0], 0, "对照熔炉没有点燃：{at}");
     }
+}
+
+// world-recipes / 世界里的制作和结算 / 炉子和营火
+#[test]
+fn 长时燃料和中途换配方() {
+    let packs = Packs::new();
+    packs.write("data/minecraft/context_int_provider/cooking/time_lava_bucket.json", json!({
+        "type":"minecraft:constant", "value":80000
+    }));
+    packs.recipe("long", cooking("minecraft:smelting", "minecraft:flint", "minecraft:glass", 1, 70000));
+    let (mut g, mut w) = game(&packs);
+    let furnace = block("furnace");
+    put(&mut g, &mut w, AT, furnace, &[st("flint", 2), st("lava_bucket", 1), None]);
+    ticks(&mut g, &mut w, 2);
+    assert_eq!(g.lv.entities[&AT].furnace_times(), [79999, 80000, 2, 70000]);
+    g.open_menu(Menu::Furnace(AT), furnace, &mut w);
+    assert_eq!(g.menu.data, [79999i32 as u16, 80000i32 as u16, 2, 70000i32 as u16]);
+    packs.recipe("long", cooking("minecraft:smelting", "minecraft:flint", "minecraft:stone", 1, 1));
+    run(&mut g, &mut w, "reload");
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.lv.entities[&AT].furnace_times(), [79998, 80000, 3, 70000]);
+    assert_eq!(items(&g, AT)[2], None);
+    disable(&mut g, &mut w);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.lv.entities[&AT].furnace_times(), [79997, 80000, 3, 70000]);
+    assert_eq!(items(&g, AT)[0], st("flint", 2));
 }
 
 fn select_cut(g: &mut Game, w: &mut Flat) {

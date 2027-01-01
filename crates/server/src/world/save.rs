@@ -392,8 +392,8 @@ struct Inside {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     items: Vec<Option<Item>>,
     #[serde(skip_serializing_if = "no_data")]
-    data: [u16; 4],
-    #[serde(skip_serializing_if = "no_data")]
+    data: [i32; 4],
+    #[serde(skip_serializing_if = "no_total")]
     total: [u16; 4],
     #[serde(skip_serializing_if = "Option::is_none")]
     sign: Option<SignData>,
@@ -430,7 +430,7 @@ impl Inside {
         Inside {
             pos: p.to_array(),
             items: b.items.iter().map(|s| pack(s.clone())).collect(),
-            data: b.data,
+            data: b.furnace_times(),
             total: b.total,
             sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
             title: b.title.as_str().into(),
@@ -446,7 +446,8 @@ impl Inside {
     fn back(&self, id: world::BlockId, hooks: &sim::hooks::Hooks) -> BlockEntity {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         // 模组方块按方块实体类型的格子数（mod-item-blockentity design.md D6；存档格式不变）
-        let n = match sim::level::kind(id) {
+        let k = sim::level::kind(id);
+        let n = match k {
             sim::level::Kind::Mod | sim::level::Kind::Plain => sim::block_entity::slots_of(id),
             k => sim::level::slots(k),
         };
@@ -456,7 +457,13 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        let mut b = BlockEntity { items, data: [0; 4], furnace: None, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) };
+        if k == sim::level::Kind::Furnace {
+            b.set_furnace_times(self.data);
+        } else {
+            b.data = self.data.map(|v| v as u16);
+        }
+        b
     }
 }
 
@@ -464,7 +471,11 @@ fn attachments(m: &Option<serde_json::Map<String, serde_json::Value>>, hooks: &s
     m.as_ref().map_or_else(Default::default, |m| sim::hooks::Attachments::load(m, hooks))
 }
 
-fn no_data(v: &[u16; 4]) -> bool {
+fn no_data(v: &[i32; 4]) -> bool {
+    *v == [0; 4]
+}
+
+fn no_total(v: &[u16; 4]) -> bool {
     *v == [0; 4]
 }
 
@@ -477,7 +488,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| !sim::tech::toolbox::in_hand(**p))
-            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.furnace_times()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -2058,6 +2069,26 @@ mod tests {
         assert_eq!(b.entities[&p].items, items);
         assert_eq!(b.waiting(), vec![(9, -1, p, true, TICK_VANILLA)]);
         assert_eq!(d.spawn, Some((p.to_array(), 90.0)));
+    }
+
+    #[test]
+    fn furnace_times_round_trip() {
+        let p = IVec3::new(0, 70, 0);
+        let id = world::blocks::reg().default_of("furnace").unwrap();
+        let column: ColumnEdits = [(world::height::cell(p.x, p.y, p.z), id)].into_iter().collect();
+        let edits = HashMap::from([((0, 0), Arc::new(column))]);
+        // 空炉的四个计时值低 16 位都是零，存档仍要保留完整值。
+        let times = [65_536, 131_072, 196_608, 262_144];
+        let mut furnace = BlockEntity { items: vec![None; 3], ..Default::default() };
+        furnace.set_furnace_times(times);
+        let mut lv = Level::new(1);
+        lv.restore(p, sim::level::kind(id), furnace);
+
+        let json = serde_json::to_string(&LevelData::capture(&lv, None)).unwrap();
+        let saved: LevelData = serde_json::from_str(&json).unwrap();
+        let mut restored = Level::new(1);
+        saved.restore(&mut restored, &edits);
+        assert_eq!(restored.entities[&p].furnace_times(), times);
     }
 
     /// 烟花、地图、展示框、盔甲架、拴绳、蜂巢。

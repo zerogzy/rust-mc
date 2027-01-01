@@ -219,6 +219,8 @@ pub struct BlockEntity {
     /// 熔炉：剩余燃烧、这份燃料总共、烧了多久、要多久。漏斗：冷却。比较器：输出。营火：四格各烤了多久（总时长在 total）。
     /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。架子：东西贴着底边摆是 1（`align_items_to_bottom`）。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
     pub data: [u16; 4],
+    /// 熔炉计时用完整整数；data 只保留菜单和渲染所见的低 16 位。
+    pub furnace: Option<Box<[i32; 4]>>,
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
     /// 起过名的箱子、熔炉……（Stack::title）。
@@ -314,6 +316,17 @@ fn ticks(k: Kind) -> bool {
 /// 这个方块状态的方块实体每刻要不要动：[`ticks`] 按类判断，模组方块看类型有没有每刻回调（mod-menus design.md D5）。
 fn ticks_at(k: Kind, id: BlockId) -> bool {
     ticks(k) || k == Kind::Mod && crate::block_entity::ticker_of(id).is_some()
+}
+
+impl BlockEntity {
+    pub fn furnace_times(&self) -> [i32; 4] {
+        self.furnace.as_deref().copied().unwrap_or_else(|| self.data.map(i32::from))
+    }
+
+    pub fn set_furnace_times(&mut self, times: [i32; 4]) {
+        self.data = times.map(|v| v as u16);
+        **self.furnace.get_or_insert_with(Default::default) = times;
+    }
 }
 
 fn fresh(id: BlockId) -> BlockEntity {
@@ -1942,32 +1955,41 @@ impl Edits<'_> {
         // 正在走刻的炉子已经登记过，不必为查询配方再借整个世界。
         let recipes = &self.lv.recipes;
         let be = self.lv.entities.entry(p).or_insert_with(|| fresh(id));
-        if be.data[0] == 0 && be.data[2] == 0 && (be.items[0].is_none() || be.items[1].is_none()) {
+        let mut timer = be.furnace_times();
+        if timer[0] == 0 && timer[2] == 0 && (be.items[0].is_none() || be.items[1].is_none()) {
             return;
         }
-        let was_lit = be.data[0] > 0;
+        let was_lit = timer[0] > 0;
         let mut dirty = false;
         if was_lit {
-            be.data[0] -= 1;
+            timer[0] -= 1;
         }
         let out = be.items[0].clone().and_then(|s| recipes.cook_in(reg().block(id).name, s.id));
-        let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
-        if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
-            if be.data[0] == 0 && fits.is_some() {
+        let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.same(&o.0) && s.count as u16 + o.0.count as u16 <= s.max() as u16));
+        if timer[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
+            if timer[0] <= 0 && let Some((_, time)) = fits {
+                // 换燃料时保留已完成的比例；重载本身不改正在烧的这一份。
+                if timer[3] > 0 && timer[2] < timer[3] {
+                    timer[2] = ((timer[2] as f32 / timer[3] as f32) * time as f32).ceil() as i32;
+                }
+                timer[3] = time;
                 let fuel = be.items[1].clone().unwrap();
                 let t = recipes.fuel_in(reg().block(id).name, fuel.id);
-                (be.data[0], be.data[1]) = (t, t);
+                (timer[0], timer[1]) = (t, t);
                 if t > 0 {
                     dirty = true;
                     be.items[1] = fuel.with(fuel.count - 1).or_else(|| recipes.remainder(fuel.id));
                 }
             }
             match fits {
-                Some((o, time)) if be.data[0] > 0 => {
-                    be.data[3] = time;
-                    be.data[2] += 1;
-                    if be.data[2] >= time {
-                        be.data[2] = 0;
+                Some((o, time)) if timer[0] > 0 => {
+                    if timer[3] <= 0 {
+                        timer[3] = time;
+                    }
+                    timer[2] = timer[2].saturating_add(1);
+                    if timer[2] >= timer[3] {
+                        timer[3] = time;
+                        timer[2] = 0;
                         let s = be.items[0].clone().unwrap();
                         // 湿海绵烘干时，燃料格里的空桶变成水桶
                         if s.name() == "wet_sponge" && be.items[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
@@ -1979,12 +2001,14 @@ impl Edits<'_> {
                         dirty = true;
                     }
                 }
-                _ => be.data[2] = 0,
+                None if out.is_none() && be.items[0].is_some() => {}
+                _ => timer[2] = 0,
             }
-        } else if be.data[2] > 0 {
-            be.data[2] = be.data[2].saturating_sub(2);
+        } else if timer[2] > 0 {
+            timer[2] = timer[2].saturating_sub(2).max(0);
         }
-        let lit = be.data[0] > 0;
+        be.set_furnace_times(timer);
+        let lit = timer[0] > 0;
         if lit != was_lit {
             self.set(p, withb(id, "lit", lit));
             dirty = true;

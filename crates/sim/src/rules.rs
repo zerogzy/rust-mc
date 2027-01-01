@@ -33,7 +33,7 @@ pub struct Recipe {
     pub key: Vec<Ids>,
     pub out: Stack,
     /// 烧多少刻；0 = 合成。
-    pub cook: u16,
+    pub cook: i32,
     /// building / redstone / equipment / food / blocks / misc。
     pub page: String,
     pub group: String,
@@ -47,7 +47,7 @@ pub struct Rules {
     pub(crate) loaded_recipes: std::collections::HashSet<String>,
     /// 世界覆盖了炉子配方时按各自的资源名拆开，高炉和烟熏炉不再从普通熔炉推算。
     split_cooking: bool,
-    fuel_overrides: HashMap<(&'static str, BlockId), u16>,
+    fuel_overrides: HashMap<(&'static str, BlockId), i32>,
     /// 配方书：合成的在前，烧的在后。
     pub book: Vec<Recipe>,
     shaped: Vec<Shaped>,
@@ -59,7 +59,7 @@ pub struct Rules {
     smelt: HashMap<BlockId, (BlockId, u16)>,
     campfire: HashMap<BlockId, (BlockId, u16)>,
     cut: HashMap<BlockId, Vec<Stack>>,
-    fuel: HashMap<BlockId, u16>,
+    fuel: HashMap<BlockId, i32>,
     compost: HashMap<BlockId, u8>,
     remain: HashMap<BlockId, BlockId>,
     tags: HashMap<String, Vec<BlockId>>,
@@ -67,7 +67,7 @@ pub struct Rules {
     /// 斧头右键：方块名 → (变成, 声音)。
     pub(crate) axe: HashMap<String, (String, String)>,
     /// 模组 jar 的烧炼配方：（炉子的方块短名，物品）→（产出，刻数）（mod-recipes-loot design.md D2）。
-    jar_cook: HashMap<(&'static str, BlockId), (Stack, u16)>,
+    jar_cook: HashMap<(&'static str, BlockId), (Stack, i32)>,
     /// 模组登记的配方类型的配方。
     pub(crate) custom: crate::recipes::Custom,
     /// 模组 jar 的战利品表和全局修改器。
@@ -225,7 +225,7 @@ fn from_json(mut j: Value) -> Rules {
         book.push(Recipe { w: 3, h: 3, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
     }
     for v in list(&j["smelt"]) {
-        book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]), station: None });
+        book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: i32::from(num(&v[2])), page: text(&v[3]), group: text(&v[4]), station: None });
     }
     let shaped = list(&j["shaped"])
         .iter()
@@ -249,9 +249,9 @@ fn from_json(mut j: Value) -> Rules {
     let remain = map(&j["remain"]).iter().filter_map(|(k, v)| Some((r.item(k)?, id(v)?))).collect();
     let axe = map(&j["axe"]).into_iter().map(|(k, v)| (k, (v[0].as_str().unwrap().into(), v[1].as_str().unwrap().into()))).collect();
     let (smelt, campfire) = (cook(&j["smelt"]), cook(&j["campfire"]));
-    let mut fuel: HashMap<BlockId, u16> = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v)))).collect();
+    let mut fuel: HashMap<BlockId, i32> = map(&j["fuel"]).iter().filter_map(|(k, v)| Some((r.item(k)?, i32::from(num(v))))).collect();
     // 模组物品自己带的燃烧刻数（ItemProps::cooking_fuel，mod-item-actions design.md D6）
-    fuel.extend(r.items.iter().filter(|i| i.fuel > 0).map(|i| (i.id, i.fuel)));
+    fuel.extend(r.items.iter().filter(|i| i.fuel > 0).map(|i| (i.id, i32::from(i.fuel))));
     let mut compost: HashMap<BlockId, u8> = map(&j["compost"]).iter().filter_map(|(k, v)| Some((r.item(k)?, num(v) as u8))).collect();
     compost.extend(r.items.iter().filter(|i| i.compost > 0).map(|i| (i.id, i.compost)));
     let loot = match j["loot"].take() {
@@ -543,13 +543,18 @@ impl Rules {
         self.tags.iter().map(|(k, v)| (k.as_str(), v.as_slice()))
     }
 
-    pub fn fuel(&self, id: BlockId) -> u16 {
+    /// 能否放进燃料格取决于燃料组件，实际燃烧时长在点火时按炉种取。
+    pub fn is_fuel(&self, id: BlockId) -> bool {
+        self.fuel.contains_key(&id)
+    }
+
+    pub fn fuel(&self, id: BlockId) -> i32 {
         self.fuel.get(&id).copied().unwrap_or(0)
     }
 
     /// 这种炉子（方块短名）里一份燃料烧多少刻：高炉、烟熏炉是熔炉的一半（26.3 `ContextIntProviders.cooking`，
     /// `LootPredicates.FAST_FURNACE`，整数除法）。
-    pub fn fuel_in(&self, furnace: &str, id: BlockId) -> u16 {
+    pub fn fuel_in(&self, furnace: &str, id: BlockId) -> i32 {
         if !self.fuel_overrides.is_empty()
             && let Some(station) = ["furnace", "smoker", "blast_furnace"].into_iter().find(|s| *s == furnace)
             && let Some(&ticks) = self.fuel_overrides.get(&(station, id))
@@ -560,7 +565,7 @@ impl Rules {
         if matches!(furnace, "blast_furnace" | "smoker") { t / 2 } else { t }
     }
 
-    pub(crate) fn set_fuel(&mut self, station: &'static str, id: BlockId, ticks: u16) {
+    pub(crate) fn set_fuel(&mut self, station: &'static str, id: BlockId, ticks: i32) {
         self.fuel_overrides.insert((station, id), ticks);
         if station == "furnace" {
             self.fuel.insert(id, ticks);
@@ -602,11 +607,11 @@ impl Rules {
 
     /// 这种炉子（方块短名）烧它出什么、烧多少刻：先看 [`Self::smelt_in`]，再看模组 jar 里这种炉子的配方，后者一次可以出
     /// 几个（mod-recipes-loot design.md D2）。
-    pub fn cook_in(&self, furnace: &str, id: BlockId) -> Option<(Stack, u16)> {
-        self.smelt_in(furnace, id).map(|(o, t)| (Stack::new(o, 1), t)).or_else(|| self.jar_cooked(furnace, id))
+    pub fn cook_in(&self, furnace: &str, id: BlockId) -> Option<(Stack, i32)> {
+        self.smelt_in(furnace, id).map(|(o, t)| (Stack::new(o, 1), i32::from(t))).or_else(|| self.jar_cooked(furnace, id))
     }
 
-    fn jar_cooked(&self, station: &str, id: BlockId) -> Option<(Stack, u16)> {
+    fn jar_cooked(&self, station: &str, id: BlockId) -> Option<(Stack, i32)> {
         if self.jar_cook.is_empty() {
             return None;
         }
@@ -616,7 +621,7 @@ impl Rules {
 
     /// 营火上烤它出什么、烤多少刻：先看 [`Self::campfire`]，再看模组 jar 的（mod-recipes-loot design.md D2）。
     pub fn campfire_cook(&self, id: BlockId) -> Option<(Stack, u16)> {
-        self.campfire(id).map(|(o, t)| (Stack::new(o, 1), t)).or_else(|| self.jar_cooked("campfire", id))
+        self.campfire(id).map(|(o, t)| (Stack::new(o, 1), t)).or_else(|| self.jar_cooked("campfire", id).map(|(s, t)| (s, t.min(u16::MAX as i32) as u16)))
     }
 
     /// 能当燃料的东西。

@@ -542,25 +542,27 @@ impl Edits<'_> {
             return 0;
         }
         let furnace = self.get(q);
+        let input = self.entity(q).items[0].as_ref().map(|s| s.id);
+        let output = input.and_then(|id| self.lv.recipes.cook_in("furnace", id));
         let be = self.entity(q);
-        let can_cook = be.items[0].clone().is_some_and(|s| {
-            rules().smelt_in("furnace", s.id).is_some_and(|(o, _)| {
-                be.items[2].clone().is_none_or(|e| e.id == o && e.count as u32 + 1 <= e.max() as u32)
-            })
+        let can_cook = output.is_some_and(|(o, _)| {
+            be.items[2].as_ref().is_none_or(|e| e.id == o.id && u16::from(e.count) + u16::from(o.count) <= u16::from(e.max()))
         });
         let mut used = 0;
         if can_cook || rs {
-            let burn = be.data[0] as i32;
+            let mut times = be.furnace_times();
+            let burn = times[0];
             if burn < 200 {
                 let ratio = HEATER_COST.max(1);
                 if burn == 0 && avail < ratio {
                     self.tech(p).v[d] = now.wrapping_add(20) & 0x7fff_ffff;
                     return 0;
                 }
-                let attempt = 4.min(200 - burn);
+                let attempt = 4.min(200i32.saturating_sub(burn));
                 let heat = avail.min(attempt * ratio) / ratio;
                 if heat > 0 {
-                    be.data[0] = (burn + heat) as u16;
+                    times[0] = burn + heat;
+                    be.set_furnace_times(times);
                     used += heat * ratio;
                     if !on(furnace, "lit") {
                         self.set(q, withb(furnace, "lit", true));
@@ -568,9 +570,11 @@ impl Edits<'_> {
                 }
             }
             let be = self.entity(q);
-            if can_cook && be.data[0] >= 200 && (be.data[2] as i32) < be.data[3] as i32 - 1 && avail - used > HEATER_SPEEDUP {
+            let mut times = be.furnace_times();
+            if can_cook && times[0] >= 200 && times[2] < times[3].saturating_sub(1) && avail - used > HEATER_SPEEDUP {
                 used += HEATER_SPEEDUP;
-                be.data[2] += 1;
+                times[2] += 1;
+                be.set_furnace_times(times);
             }
         }
         used

@@ -326,9 +326,9 @@ fn stonecutting_is_appended() {
 // ---------------- 炉子和营火：规则表 ----------------
 
 /// 熔炉、营火各自烧 `name` 的结果。
-fn stations(r: &Rules, name: &str) -> [Option<(Stack, u16)>; 2] {
+fn stations(r: &Rules, name: &str) -> [Option<(Stack, i32)>; 2] {
     let i = id(name);
-    [r.cook_in("furnace", i), r.campfire_cook(i)]
+    [r.cook_in("furnace", i), r.campfire_cook(i).map(|(s, t)| (s, i32::from(t)))]
 }
 
 // mod-recipes / 炉子和营火的配方 / 没有高炉和烟熏炉
@@ -351,7 +351,7 @@ fn each_type_has_its_own_station() {
         ("own_smelting", r#"{"type": "minecraft:smelting", "ingredient": "rmc_test_a:widget", "result": {"id": "minecraft:gold_ingot"}, "cookingtime": 41}"#),
         ("own_campfire", r#"{"type": "minecraft:campfire_cooking", "ingredient": "rmc_test_b:gadget", "result": {"id": "minecraft:gold_ingot"}, "cookingtime": 44}"#),
     ]);
-    let gold = |time: u16| Some((stack("gold_ingot", 1), time));
+    let gold = |time: i32| Some((stack("gold_ingot", 1), time));
     assert_eq!(stations(&r, "rmc_test_a:widget"), [gold(41), None], "smelting 只在熔炉");
     assert_eq!(stations(&r, "rmc_test_b:gadget"), [None, gold(44)], "campfire_cooking 只在营火");
 }

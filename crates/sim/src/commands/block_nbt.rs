@@ -15,6 +15,8 @@ use world::blocks::reg;
 pub(crate) const DYES: [&str; 16] =
     ["white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"];
 
+const FURNACE_TIMES: [&str; 4] = ["lit_time_remaining", "lit_total_time", "cooking_time_spent", "cooking_total_time"];
+
 /// 方块状态写的是哪种方块（完整 id）：`"stone"` 或者 `{id, properties}`（`BlockState.CODEC`）。
 pub(crate) fn state_id(t: &Tag) -> Option<String> {
     let id = match t {
@@ -149,8 +151,8 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
             c.insert("is_waxed".into(), Tag::Byte(s.waxed as i8));
         }
         Kind::Furnace => {
-            for (key, v) in [("lit_time_remaining", be.data[0]), ("lit_total_time", be.data[1]), ("cooking_time_spent", be.data[2]), ("cooking_total_time", be.data[3])] {
-                c.insert(key.into(), Tag::Int(v as i32));
+            for (key, v) in FURNACE_TIMES.into_iter().zip(be.furnace_times()) {
+                c.insert(key.into(), Tag::Int(v));
             }
         }
         Kind::Hopper => {
@@ -239,7 +241,7 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
             s.waxed = c.get("is_waxed").and_then(Tag::as_bool).unwrap_or(false);
             be.sign = Some(Box::new(s));
         }
-        Kind::Furnace => be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")],
+        Kind::Furnace => be.set_furnace_times(FURNACE_TIMES.map(|key| c.get(key).and_then(Tag::as_f64).map_or(0, |v| v as i32))),
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
         Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_bool).unwrap_or(false) as u16,
         _ => {

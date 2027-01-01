@@ -111,7 +111,7 @@ fn cooks_exactly_the_vanilla_recipes() {
             let got = rules().cook_in(furnace, item.id).map(|(s, time)| (s.id, s.count, time));
             let want = want.get(&item.id).map(|&(id, count)| (id, count, 100));
             if got != want {
-                let show = |r: Option<(BlockId, u8, u16)>| r.map(|(id, count, time)| format!("{count} 个 {}，{time} 刻", reg().full_id(id)));
+                let show = |r: Option<(BlockId, u8, i32)>| r.map(|(id, count, time)| format!("{count} 个 {}，{time} 刻", reg().full_id(id)));
                 wrong.push(format!("{furnace} 烧 {}：应是 {:?}，是 {:?}", item.name, show(want), show(got)));
             }
         }

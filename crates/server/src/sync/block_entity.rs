@@ -56,10 +56,10 @@ fn show(id: BlockId) -> Show {
     }
 }
 
-/// 给客户端的那一份：战利品表、附件、几个人开着都不给。
+/// 给客户端的那一份：熔炉只给短计时值，战利品表、附件、几个人开着都不给。
 fn shown(show: Show, b: &BlockEntity) -> BlockEntity {
     let watched = b.viewers > 0;
-    let mut b = BlockEntity { viewers: 0, serial: 0, attachments: Default::default(), loot: None, ..b.clone() };
+    let mut b = BlockEntity { viewers: 0, serial: 0, attachments: Default::default(), loot: None, furnace: None, ..b.clone() };
     if matches!(show, Show::Outside | Show::Data) {
         b.items.fill(None);
     }
