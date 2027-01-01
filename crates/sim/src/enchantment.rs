@@ -71,7 +71,7 @@ pub struct Enchantment {
     pub slots: Vec<String>,
     /// 效果组件原来的写法，同步给客户端用。
     pub effects: Compound,
-    /// 解释好的效果。只有服务端有；客户端收到的是空的。
+    /// 解释好的效果。全的只有服务端有；客户端收到的只有属性，提示框要写（[`crate::item_modifiers::lines`]）。
     pub works: Works,
 }
 
@@ -178,7 +178,9 @@ impl Enchantment {
             Tag::List(l) => l.iter().map(|t| t.as_str().map(str::to_string).ok_or_else(|| format!("Not a string: {t}"))).collect(),
             t => Err(format!("Not a list: {t}")),
         };
-        Self::parse(id, &t, &plain, &plain)
+        let mut e = Self::parse(id, &t, &plain, &plain)?;
+        e.works = Works(Arc::new(crate::commands::loot::effect::shown(&e.effects)?));
+        Ok(e)
     }
 
     /// `canEnchant`

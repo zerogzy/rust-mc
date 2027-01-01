@@ -1839,7 +1839,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         // 整行斜的，画的地方只认开头的 §o
         lines.push((text.strip_prefix("§r").unwrap_or(&text).to_string(), color));
     }
-    for (text, color, italic) in sim::components::tooltip(s, gui.attack_speed, &words) {
+    for (text, color, italic) in sim::components::tooltip(s, gui.attack_speed, &gui.enchantments, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000
