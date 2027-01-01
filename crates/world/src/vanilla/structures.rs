@@ -708,7 +708,11 @@ impl Structures {
         let built = self.built(g, cx, cz);
         let patches = self.patches(g, cx, cz);
         let patch = patches.as_ref().and_then(|p| p.chunk(cx, cz));
-        if patch.is_none() && let Some(before) = built.as_ref().and_then(|b| b.before.clone()) {
+        // 只有城市一个任务才可预置城市模板。宝藏等更早的任务必须先看到模板写入前的地形。
+        if let Some(b) = &built
+            && !patch.is_some_and(|p| matches!(b.jobs.as_slice(), [j] if (j.step, j.index) == p.job))
+            && let Some(before) = b.before.clone()
+        {
             chunks[4] = before;
         }
         Some(self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks, built.as_ref().map_or(&[], |b| &b.jobs), patch)))

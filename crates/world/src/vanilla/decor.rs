@@ -127,7 +127,7 @@ pub(super) struct Job {
     pub tasks: Vec<Task>,
 }
 
-/// 按原版次序一起放好的幽匿斑块落在本区块的部分。模板已经在地形里，只存差值。
+/// 按原版次序一起放好的幽匿斑块落在本区块的部分。单独的城市只存差值，混合任务还包含城市模板。
 pub(super) struct Patch {
     pub job: (u8, u32),
     pub cells: Vec<(levelgen::feature::BlockPos, State)>,
@@ -359,10 +359,21 @@ impl Decor {
         let (mut loot, mut chests) = (Vec::new(), Vec::new());
         // 26.3 `ChunkGenerator.applyBiomeDecoration` 里放结构的那一段
         let mut structures = |step: usize, seed: i64, random: &mut WorldgenRandom, level: &mut dyn WorldGenLevel| {
+            // 城市外一圈可能只有别的结构。按城市在本步骤的编号插入跨界写入，不能盖掉更晚的模板。
+            let mut pending = patch.filter(|p| p.job.0 as usize == step);
+            let apply = |level: &mut dyn WorldGenLevel, p: &Patch| {
+                for &(pos, state) in &p.cells {
+                    level.set_block(pos, state);
+                }
+            };
             for job in jobs.iter().filter(|j| j.step as usize == step) {
-                if let Some(p) = patch.filter(|p| p.job == (job.step, job.index)) {
-                    loot.extend_from_slice(&p.loot);
-                    continue;
+                if let Some(p) = pending.filter(|p| p.job.1 <= job.index) {
+                    pending = None;
+                    apply(level, p);
+                    if p.job.1 == job.index {
+                        loot.extend_from_slice(&p.loot);
+                        continue;
+                    }
                 }
                 random.set_feature_seed(seed, job.index as i32, step as i32);
                 for task in &job.tasks {
@@ -385,11 +396,8 @@ impl Decor {
                     }
                 }
             }
-            // 落在结构外一圈的格子所在的区块可以没有自己的任务。
-            if let Some(p) = patch.filter(|p| p.job.0 as usize == step) {
-                for &(pos, state) in &p.cells {
-                    level.set_block(pos, state);
-                }
+            if let Some(p) = pending {
+                apply(level, p);
             }
         };
         let wanted = biomes.iter().filter(|_| g.decorate).flat_map(|b| b.distinct());

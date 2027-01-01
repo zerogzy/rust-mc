@@ -114,11 +114,6 @@ impl Structures {
         let mut builds = BTreeMap::new();
         for &(a, b) in &area {
             let terrain = if let Some(built) = self.built(g, a, b) {
-                // 混合任务要按步骤放，不能预先看到后面的模板。整组一起退回普通装饰，
-                // 否则来源区块跳过地物，接收区块又不采用重放结果，跨界的幽匿就丢了。
-                if built.jobs.iter().any(|j| (j.step, j.index) != job) {
-                    return Some(self.sculk.get(kx, kz, || Patches(BTreeMap::new())));
-                }
                 let terrain = built.before.as_ref().unwrap_or(&built.chunk).clone();
                 builds.insert((a, b), built);
                 terrain
@@ -138,7 +133,19 @@ fn replay(
     let mut touched = HashSet::new();
     let biome = |x, y, z| g.noise.noise_biome(x, y, z);
     for at @ (cx, cz) in area {
-        let Some(tasks) = builds.get(&at).and_then(|b| b.jobs.iter().find(|j| (j.step, j.index) == job)) else { continue };
+        let Some(built) = builds.get(&at) else { continue };
+        let Some(tasks) = built.jobs.iter().find(|j| (j.step, j.index) == job) else { continue };
+        // 同区块还有别的结构时，装饰从第一片延迟的模板之前开始。重放时也只看城市之前的模板。
+        for earlier in built.jobs.iter().take_while(|j| (j.step, j.index) < job) {
+            for task in &earlier.tasks {
+                if let Task::Template(cells) = task {
+                    let chunk = chunks.get_mut(&at).unwrap();
+                    for &(p, s) in cells {
+                        Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
+                    }
+                }
+            }
+        }
         // 没有斑块的区块也得等轮到它再放模板，盖住前面从邻居蔓延过来的幽匿。
         if !group.contains(&at) {
             let chunk = chunks.get_mut(&at).unwrap();
@@ -146,6 +153,9 @@ fn replay(
                 if let Task::Template(cells) = task {
                     for &(p, s) in cells {
                         Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
+                        if built.jobs.len() > 1 {
+                            touched.insert(p);
+                        }
                     }
                 }
             }
@@ -184,7 +194,8 @@ fn replay(
     for p in touched {
         let at = (p.x >> 4, p.z >> 4);
         let state = chunks[&at].get(p.x, p.y, p.z);
-        if builds.get(&at).is_none_or(|b| b.chunk.get(p.x, p.y, p.z) != state) {
+        // 混合任务还要在城市那一步写回模板，即使它恰好等于所有结构放完后的状态。
+        if builds.get(&at).is_none_or(|b| b.jobs.len() > 1 || b.chunk.get(p.x, p.y, p.z) != state) {
             patches.get_mut(&at).unwrap().cells.push((p, state));
         }
     }
