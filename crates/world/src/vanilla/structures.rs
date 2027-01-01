@@ -706,7 +706,9 @@ impl Structures {
         let mut chunks = nine(cx, cz).map(|(x, z)| self.terrain(g, x, z));
         let _ready = g.chunk_biomes_many(&nine(cx, cz));
         let built = self.built(g, cx, cz);
-        let patches = self.patches(g, cx, cz);
+        // 混合任务必须按步骤放置，特别是查找宝藏时不能预先看到后面的模板。
+        let mixed = built.as_ref().is_some_and(|b| b.jobs.len() > 1);
+        let patches = if mixed { None } else { self.patches(g, cx, cz) };
         let patch = patches.as_ref().and_then(|p| p.chunk(cx, cz));
         if patch.is_none() && let Some(before) = built.as_ref().and_then(|b| b.before.clone()) {
             chunks[4] = before;
@@ -916,8 +918,9 @@ impl Structures {
             CodedPiece::Ship(piece) => {
                 let ship = self.launch(g, id, c, piece, chunks);
                 out.mobs.extend(ship.living.iter().filter_map(|e| Mob::of(e, false)));
-                // 命令按模板、记号的顺序取完种子再去重。
+                // PlaceCommand 按 z、x 遍历区块。每个区块先放模板再处理记号，稳定排序保留各自的次序。
                 out.entities.extend(ship.data.into_iter().chain(ship.marked));
+                out.entities.sort_by_key(|d| (d.pos[2] >> 4, d.pos[0] >> 4));
                 ship.cells
             }
             &CodedPiece::Treasure { x, z } => {

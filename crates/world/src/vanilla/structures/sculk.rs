@@ -21,9 +21,13 @@ fn has_feature(element: &StructurePoolElement) -> bool {
 
 fn centers(start: &StructureStart) -> impl Iterator<Item = Coord> + '_ {
     // 数据包能把地物换掉或放进列表。重放的是整项任务，必须包括耗用同一随机源的所有地物。
-    start.pieces.iter().filter_map(|piece| {
-        let at = (piece.position.x >> 4, piece.position.z >> 4);
-        (distance(at, (start.chunk.x, start.chunk.z)) <= super::REACH as u32 && has_feature(&piece.element)).then_some(at)
+    let (cx, cz) = (start.chunk.x, start.chunk.z);
+    start.pieces.iter().filter(|p| has_feature(&p.element)).flat_map(move |piece| {
+        // 列表里的地物会在片的包围盒碰到的每个区块各放一次，与 parts 的调用范围相同。
+        let b = piece.bounding_box;
+        let xs = (b.min.x >> 4).max(cx - super::REACH)..=(b.max.x >> 4).min(cx + super::REACH);
+        let zs = (b.min.z >> 4).max(cz - super::REACH)..=(b.max.z >> 4).min(cz + super::REACH);
+        zs.flat_map(move |z| xs.clone().map(move |x| (x, z)))
     })
 }
 
