@@ -515,7 +515,7 @@ fn 全量同步送到两个大容器和鼠标上的物品() {
     let mut view = View::new();
     let mut opened_chest = false;
     let mut full = false;
-    r.tick_observing(|p| {
+    let mut observe = |p: &Received| {
         if p.is::<ClientboundAdvancedOpenScreen>()
             || p.is::<ClientboundContainerSetContent>()
             || p.is::<ClientboundContainerSetSlot>()
@@ -531,7 +531,41 @@ fn 全量同步送到两个大容器和鼠标上的物品() {
                 _ => {}
             }
         }
-    });
+    };
+
+    let to = r.s.players[A].connection.clone();
+    assert_eq!(to.queued_bytes(), 0, "前提：打开箱子前发送队列为空");
+    let ticks = r.g.ticks;
+    // 只走一刻来生成这批包。打开包先占住接收队列，两条大包各要等队列空了才能进入。
+    r.tick_observing(&mut observe);
+    assert!(matches!(r.people[A].got.as_slice(), [Got::Open { menu, .. }] if *menu == chest(AT)), "第一次只收到打开箱子的包");
+    assert_eq!(to.transport().stats().queued_bytes, 0, "打开包读完后接收队列为空");
+    assert!(to.queued_bytes() > 8 * MIB, "两条大包都应已在发送队列里");
+
+    // 只推进连接，把已排队的包交给内存传输层。
+    r.s.listener_mut().tick(&mut EmbeddedHooks);
+    assert!(to.transport().stats().queued_bytes > 4 * MIB, "全量包应独占接收队列");
+    r.collect(&mut observe);
+    assert!(matches!(r.people[A].got.as_slice(), [Got::Content { .. }]), "第一次冲刷只送到全量包");
+    let snapshot = &r.people[A].view;
+    assert!(!snapshot.own[9].is_empty() && snapshot.own[10].is_empty(), "全量包只带第一件大容器");
+    assert_eq!(snapshot.carried, item("torch", 3), "全量包已经带上鼠标物品");
+    assert_eq!(to.transport().stats().queued_bytes, 0, "全量包读完后接收队列为空");
+    assert!(to.queued_bytes() > 4 * MIB, "第二件大容器仍在发送队列里");
+
+    r.s.listener_mut().tick(&mut EmbeddedHooks);
+    assert!(to.transport().stats().queued_bytes > 4 * MIB, "单格补发包应独占接收队列");
+    r.collect(&mut observe);
+    let person = &r.people[A];
+    assert!(matches!(person.got.as_slice(), [Got::Slot(i, _)] if person.view.layout[*i as usize] == SlotRef::Inv(10)), "第二次冲刷只补发背包第 10 格");
+    let queued = to.queued_bytes();
+    assert!(queued > 0 && queued <= 4 * MIB, "单格补发后只剩小包排队，实际 {queued} 字节");
+
+    r.s.listener_mut().tick(&mut EmbeddedHooks);
+    r.collect(&mut observe);
+    assert!(matches!(r.people[A].got.as_slice(), [Got::Data(0, _), Got::Data(1, _), Got::Data(2, _), Got::Data(3, _)]), "第三次冲刷按序送到四个容器数值");
+    assert_eq!(to.queued_bytes(), 0, "这批包已全部送到，队列为空");
+    assert_eq!(r.g.ticks, ticks + 1, "整批同步只走了一刻");
     assert!(full && view.id != 0, "打开箱子时应收到全量物品栏同步");
     for (slot, want) in [9, 10].into_iter().zip(boxes) {
         assert_eq!(stack::read(&view.own[slot]).expect("背包里的容器应当能还原"), Some(want), "背包第 {slot} 格");
