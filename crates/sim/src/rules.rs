@@ -196,9 +196,8 @@ fn from_json(mut j: Value) -> Rules {
             })
             .collect()
     };
-    if !world::old::all_on() {
-        drop_missing(&mut j, &|n| r.item(n).is_some(), &|v| !ing(v).is_empty());
-    }
+    // 即使老模组齐全，包也能把必需的材料标签替换成空表。
+    drop_missing(&mut j, &|n| r.item(n).is_some(), &|v| !ing(v).is_empty());
     // "blueprint#类别"：工程师蓝图带类别（BLUEPRINT_TYPE 组件）
     let out =|a: &Value, n: &Value| match a.as_str().and_then(|s| s.split_once('#')) {
         Some((name, cat)) if name == "blueprint" => crate::tech::workbench::blueprint(cat).map_or_else(|| panic!("没有蓝图"), |s| Stack { count: num(n) as u8, ..s }),

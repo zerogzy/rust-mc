@@ -547,6 +547,7 @@ impl Screen {
             ghost.extend(recipe::spots(r, w, w).iter().map(|&(cell, k)| Ghost { slot: SlotRef::Craft(cell), items: list(&r.key[k]) }));
         }
         if let Some(b) = &mut self.book {
+            ghost.retain(|g| !g.items.is_empty());
             b.ghost = ghost;
         }
     }

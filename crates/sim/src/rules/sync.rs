@@ -87,6 +87,7 @@ impl WorldRules {
         if a + b + c + d > t.book.len() { return None }
         for (i, Row(w, h, key, out, cook, page, group, s)) in t.book.into_iter().enumerate() {
             if key.is_empty() || key.len() > 9 || key.iter().any(|ids| !valid(ids))
+                || key.iter().all(|ids| ids.is_empty()) || i >= a && key.iter().any(|ids| ids.is_empty())
                 || page.len() > 256 || group.len() > 32767 || w > 3 || h > 3 {
                 return None;
             }
@@ -164,6 +165,10 @@ mod tests {
         let r = WorldRules::decode_recipes(&bytes).unwrap();
         assert_eq!(r.encode_recipes().unwrap(), bytes);
         assert!(WorldRules::decode_recipes(&bytes[..bytes.len() - 1]).is_none());
+        let mut t: Table = serde_json::from_slice(&bytes).unwrap();
+        let row = t.book.iter_mut().find(|r| r.4 > 0).unwrap();
+        row.2[0] = Box::default();
+        assert!(WorldRules::decode_recipes(&serde_json::to_vec(&t).unwrap()).is_none());
         let mut t: Table = serde_json::from_slice(&bytes).unwrap();
         t.book[0].3.0 = u32::MAX;
         assert!(WorldRules::decode_recipes(&serde_json::to_vec(&t).unwrap()).is_none());

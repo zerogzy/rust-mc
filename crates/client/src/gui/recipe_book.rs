@@ -459,6 +459,7 @@ impl Book {
                 let at = if self.kind > 0 { vec![(4, 0)] } else { spots(r, 3, 3) };
                 for (cell, k) in at {
                     let ids = &r.key[k];
+                    if ids.is_empty() { continue }
                     let (cx, cy) = (b[0] + 5.0 + (cell % 3) as f32 * 7.0, b[1] + 5.0 + (cell / 3) as f32 * 7.0);
                     Self::icon(gui, cv, ids[self.turn() % ids.len()], cx - 3.0, cy - 3.0, 6.0);
                 }

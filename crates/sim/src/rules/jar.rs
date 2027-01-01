@@ -198,7 +198,12 @@ fn missing_item(id: &str, what: &str) -> Fail {
 fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
     let one = |s: &str| -> Result<String, Fail> {
         match s.strip_prefix('#') {
-            Some(t) if find_tag(j, short(t)).is_some() => Ok(format!("#{}", short(t))),
+            Some(t) if find_tag(j, short(t)).is_some() => {
+                if ids(j, &format!("#{}", short(t))).is_empty() {
+                    return Err(format!("标签 {s} 没有可用的物品").into());
+                }
+                Ok(format!("#{}", short(t)))
+            }
             Some(_) => Err(format!("标签 {s} 不存在").into()),
             None if reg().item(s).is_some() => Ok(s.to_string()),
             None => Err(missing_item(s, "物品")),
@@ -535,6 +540,8 @@ mod tests {
     fn empty_pattern_is_not_a_free_recipe() {
         let recipe = json!({"pattern":["  "],"key":{},"result":{"id":"minecraft:stone"}});
         assert!(shaped(&Value::Null, &recipe).is_err());
+        let tags = json!({"tags":{"empty":[]}});
+        assert!(ingredient_ids(&tags, &json!("#minecraft:empty")).is_err());
     }
 
     /// 26.3 `ItemStackTemplate.CODEC`：count 缺省 1，写了要在 1..=99。
