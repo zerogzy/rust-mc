@@ -318,10 +318,19 @@ impl Game {
             }
             if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.map_or(from, |b| b.at()))).hit {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                // 没有射的人（发射器），凶手是那支箭自己（`AbstractArrow.onHitEntity`）
+                if cause == sim::damage_type::arrow()
+                    && let Some(dead) = &mut p.vitals.dead
+                {
+                    dead.push_str(":minecraft:arrow");
+                }
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {
                     crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
-                    self.mobs.quarrel(who, d.owner);
+                    // 发射器射的没有凶手
+                    if d.owner != 0 {
+                        self.mobs.quarrel(who, d.owner);
+                    }
                 }
                 self.lv.events.extend(back.map(|b| self.mobs.arrow_lands(b.at())));
             } else {

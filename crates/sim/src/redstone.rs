@@ -1235,10 +1235,16 @@ impl Edits<'_> {
             }
             _ => {
                 // `ProjectileDispenseBehavior.execute`，位置照 `DispenserBlock.getDispensePosition(source, 0.7, (0, 0.1, 0))`
-                let cfg = crate::item_behavior::of(s.id)?.create_dispense_config()?;
+                let own = crate::item_behavior::of(s.id)?;
+                let cfg = own.create_dispense_config()?;
                 let v = vec(f).as_dvec3();
                 let vel = self.lv.shoot(v, cfg.power, cfg.uncertainty);
-                self.lv.throw_item(p.as_dvec3() + 0.5 + v * 0.7 + DVec3::Y * 0.1, vel, s, cfg.gravity, 0);
+                let from = p.as_dvec3() + 0.5 + v * 0.7 + DVec3::Y * 0.1;
+                if own.is_arrow() {
+                    self.lv.dispensed_arrows.push((from, vel, s));
+                } else {
+                    self.lv.throw_item(from, vel, s, cfg.gravity, 0);
+                }
                 self.lv.puff("smoke", p.as_dvec3() + 0.5 + v * 0.6, DVec3::splat(0.1), 6);
                 Some(Ok(None))
             }

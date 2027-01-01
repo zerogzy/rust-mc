@@ -83,7 +83,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
                 if amount == 0.0 {
                     // 打中了，没掉血
                     if m.invul <= 10 {
-                        (m.hurt, m.invul, hit) = (10, 20, true);
+                        (m.hurt, m.invul, m.last_hurt, hit) = (10, 20, 0.0, true);
                     }
                     return;
                 }

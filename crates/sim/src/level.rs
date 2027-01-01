@@ -722,6 +722,8 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 对生物做的事（[`Level::touch`]），下一次生物更新之前做（`Mobs::run_effect_cmds`）。
     pub touched: Vec<crate::thrown::Touched>,
+    /// 发射器射出去的箭：(从哪, 速度, 哪一支)，在生物下一次更新之前放进去。
+    pub(crate) dispensed_arrows: Vec<(DVec3, DVec3, crate::item::Stack)>,
     /// 这一刻被拿走的死了的玩家，和身上的效果；等下一次 `tick_world` 让效果起作用。
     pub removed: Vec<(crate::effect::Removed, Vec<(crate::vitals::Effect, u8)>)>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
@@ -896,6 +898,7 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             touched: Vec::new(),
+            dispensed_arrows: Vec::new(),
             removed: Vec::new(),
             later: Vec::new(),
             asks: Vec::new(),

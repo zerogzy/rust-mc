@@ -59,7 +59,7 @@ pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
-pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick};
+pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick, of as item_behaviour};
 pub use world::blocks::{ArmorProps, FoodProps, Rarity};
 pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
