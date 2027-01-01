@@ -15,7 +15,7 @@ const DELAY: u8 = 2;
 impl Game {
     /// 身边有球就随机碰一个。活着、不旁观由调用方看。
     pub(crate) fn pick_orb<W: EditWorld>(&mut self, w: &W) {
-        if self.lv.orbs.is_empty() || self.player.vitals.health <= 0.0 {
+        if self.lv.orbs.is_empty() || self.player.vitals.health <= 0.0 || self.player.take_xp_delay != 0 {
             return;
         }
         let me = self.player.bbox();
@@ -41,16 +41,14 @@ impl Game {
             None if self.player.riding || self.seat.is_some() => me.inflate(DVec3::new(1.0, 0.0, 1.0)),
             None => me.inflate(DVec3::new(1.0, 0.5, 1.0)),
         };
-        let near = |o: &sim::orb::Orb| o.here() && area.intersects(&o.bbox());
+        let near = |o: &sim::orb::Orb| o.here() && area.intersects(&o.bbox()) && w.column_loaded(o.pos.x.floor() as i32, o.pos.z.floor() as i32);
         let n = self.lv.orbs.iter().filter(|o| near(o)).count();
         if n == 0 {
             return;
         }
         let k = self.lv.int(n as i32) as usize;
         let Some(i) = self.lv.orbs.iter().enumerate().filter(|(_, o)| near(o)).nth(k).map(|(i, _)| i) else { return };
-        if self.player.take_xp_delay == 0 {
-            self.touch_orb(w, i);
-        }
+        self.touch_orb(w, i);
     }
 
     /// `ExperienceOrb.playerTouch`

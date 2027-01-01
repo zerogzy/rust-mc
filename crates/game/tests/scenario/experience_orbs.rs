@@ -149,6 +149,33 @@ fn 一个一个捡() {
     assert_eq!(xp(&g.player), (2, 21));
 }
 
+#[test]
+fn 隔着卸载边界捡不到() {
+    struct Edge;
+    impl Blocks for Edge {
+        fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+            Flat.block(x, y, z)
+        }
+        fn column_loaded(&self, x: i32, _: i32) -> bool {
+            x < 16
+        }
+    }
+    impl EditWorld for Edge {
+        fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+            Flat.apply(list)
+        }
+    }
+    let mut g = game(GameMode::Survival);
+    g.player.pos.x = 15.9;
+    put(&mut g, FEET.with_x(16.1), 7, 1);
+    g.tick(&mut Edge, &mut NoHost::default());
+    assert_eq!(orbs(&g), [(7, 1)]);
+    assert_eq!(g.player.xp.total, 0);
+    tick(&mut g);
+    assert!(orbs(&g).is_empty());
+    assert_eq!(g.player.xp.total, 7);
+}
+
 // experience-orbs / 经验球怎么动 / 飞向玩家（真正的旁观者不吸引）
 #[test]
 fn 旁观者不吸引经验球() {
