@@ -599,6 +599,10 @@ impl LevelData {
         let unknown: std::collections::HashSet<usize> = self.tick_unknown.iter().copied().collect();
         let mut gone: std::collections::BTreeMap<&str, usize> = Default::default();
         for (i, &(d, p, at, f)) in self.ticks.iter().enumerate() {
+            if lv.time.checked_add(d).is_none() {
+                world::log::warn(format!("计划刻 {at:?} 的时间溢出，丢掉"));
+                continue;
+            }
             if !self.tick_types || (!f && unknown.contains(&i)) {
                 lv.schedule_saved(at.into(), d, p, f);
             } else if let Some(&name) = owners.get(&i).filter(|_| !f) {
@@ -2426,6 +2430,17 @@ mod tests {
         w.restore_mobs(&mut n);
         assert_eq!(n.hives, mobs.hives);
         assert_eq!((n.list[0].leash, n.list[1].leash), (Some(Tie::Post(post)), Some(Tie::Mob(n.list[0].id))));
+    }
+
+    #[test]
+    fn secondary_tick_delay_cannot_wrap() {
+        let mut lv = Level::new(1);
+        lv.time = 1;
+        let d = LevelData { ticks: vec![(u64::MAX, 0, [0, 5, 0], false), (6, 0, [1, 5, 0], false)], ..Default::default() };
+        d.restore(&mut lv, &HashMap::new());
+        let ticks = lv.waiting();
+        assert_eq!(ticks.len(), 1);
+        assert_eq!((ticks[0].0, ticks[0].2), (6, IVec3::new(1, 5, 0)));
     }
 
     #[test]

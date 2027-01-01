@@ -179,6 +179,16 @@ impl Types<'_> {
             if let Some(p) = need.iter().find(|p| settings.pointer(p).is_none()) {
                 return Err(format!("generator 里缺字段 {}", &p[1..]));
             }
+            if generator::installed().resolve_generator(generator).as_str() == "minecraft:noise" {
+                let source = &settings["biome_source"];
+                if source.get("type").and_then(Value::as_str).is_none_or(|s| Identifier::parse(s).is_err()) {
+                    return Err("generator 的 biome_source 缺少有效的 type".into());
+                }
+                let noise = &settings["settings"];
+                if !noise.is_object() && noise.as_str().is_none_or(|s| Identifier::parse(s).is_err()) {
+                    return Err("generator 的 settings 不是噪声设置或名字".into());
+                }
+            }
             if generator::installed().resolve_generator(generator) == generator::flat_id() {
                 world::flat::validate_layers(&settings["settings"])?;
             }
@@ -201,8 +211,8 @@ impl Types<'_> {
     fn find(&self, id: Identifier) -> Result<DimensionType, String> {
         let file = format!("data/{}/dimension_type/{}.json", id.namespace(), id.path());
         let read = |b: Vec<u8>| serde_json::from_slice(&b).map_err(|e| format!("{file} 不是 JSON：{e}")).and_then(|v| DimensionType::from_json(id, &v));
-        if let Some(b) = self.packs.iter().rev().find_map(|p| p.read(&file)) {
-            return read(b);
+        if let Some(pack) = self.packs.iter().rev().find(|p| p.has(&file)) {
+            return read(pack.read(&file).ok_or_else(|| format!("{} 读不出 {file}", pack.name))?);
         }
         let official = self.official.get_or_init(|| self.jar.and_then(|j| Pack::open(j).ok()));
         if let Some(b) = official.as_ref().and_then(|j| j.read(&file)) {
