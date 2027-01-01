@@ -72,6 +72,8 @@ impl SoundType {
     pub const NETHER_WART: SoundType = SoundType { break_sound: "block.nether_wart.break", step: "block.stone.step", place: "item.nether_wart.plant", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.SOUL_SAND`。
     pub const SOUL_SAND: SoundType = SoundType { break_sound: "block.soul_sand.break", step: "block.soul_sand.step", place: "block.soul_sand.place", hit: "block.soul_sand.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.SOUL_SOIL`。
+    pub const SOUL_SOIL: SoundType = SoundType { break_sound: "block.soul_soil.break", step: "block.soul_soil.step", place: "block.soul_soil.place", hit: "block.soul_soil.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.WOOD`。
     pub const WOOD: SoundType = SoundType { break_sound: "block.wood.break", step: "block.wood.step", place: "block.wood.place", hit: "block.wood.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.METAL`。
@@ -293,8 +295,8 @@ impl BlockProps {
         self
     }
 
-    /// 碰撞箱不是整格，但六面都撑得住东西、导红石信号、画阴影、闷人、挡水（灵魂沙：`getBlockSupportShape` 是整格、`isRedstoneConductor`
-    /// 和 `isSuffocating` 恒真、`getShadeBrightness` 0.2）。
+    /// 六面都撑得住东西、导红石信号、画阴影、闷人、挡水。碰撞箱不是整格的要写（灵魂沙：`getBlockSupportShape` 是整格、
+    /// `isRedstoneConductor` 和 `isSuffocating` 恒真、`getShadeBrightness` 0.2）；是整格的，闷人、挡水也只有写了才有（灵魂土）。
     pub fn full_support(mut self) -> Self {
         self.full_support = true;
         self
