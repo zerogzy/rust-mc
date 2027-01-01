@@ -44,6 +44,10 @@ pub(crate) struct Deaths {
     pub this: Option<Seen>,
     pub attacker: Option<Seen>,
     pub direct: Option<Seen>,
+    /// `attacker` 身上每种附魔的最高等级，只算这种附魔管的格子（`EnchantmentHelper.getEnchantmentLevel`）。
+    pub levels: Vec<(String, i32)>,
+    /// 登记了的附魔：谓词里的附魔标签照它的算，数据包改过的也认。
+    pub enchantments: Option<std::sync::Arc<crate::enchantment::Enchantments>>,
 }
 
 /// 条件看得到的一个实体。
@@ -55,6 +59,14 @@ pub(crate) struct Seen {
     /// 个头（`AbstractCubeMob.getSize`）；没有这回事的是 None。
     pub size: Option<i64>,
     pub fire: bool,
+    /// 手里那件上的附魔。
+    pub weapon: Vec<(String, i32)>,
+}
+
+impl Seen {
+    pub fn player() -> Self {
+        Self { id: "minecraft:player".into(), baby: false, size: None, fire: false, weapon: Vec::new() }
+    }
 }
 
 impl LootCx<'_> {
@@ -81,6 +93,11 @@ impl LootCx<'_> {
     /// 0..1 的随机数。
     pub fn random(&mut self) -> f64 {
         (self.random)()
+    }
+
+    /// `random.nextInt(n)`
+    fn below(&mut self, n: i64) -> i64 {
+        ((self.random() * n as f64) as i64).min(n - 1).max(0)
     }
 
     /// 掷另一张表，不过修改器（照 `AddTableLootModifier` 用的 `getRandomItemsRaw`）。没有这张表时是空的。
@@ -174,10 +191,67 @@ enum FuncKind {
     /// `set_random_potion`：从这些里抽一种。
     RandomPotion(Vec<crate::alchemy::Potion>),
     Sequence(Vec<Func>),
-    /// `binomial_with_bonus_count`，没有附魔时还掷 `extra` 次。
-    Binomial(i64, f64),
-    /// 没有附魔时数量不变的（`ore_drops`、`uniform_bonus_count`、`enchanted_count_increase`），和没有药水时官方表里的 `set_potion`。
+    /// `apply_bonus`：按工具上这种附魔的等级加。
+    Bonus(String, Bonus),
+    /// `enchanted_count_increase`：附魔、每级加多少、最多几个（0 = 不限）。
+    Increase(String, Num, i64),
+    /// 没有药水时官方表里的 `set_potion`。
     Nothing,
+}
+
+/// `ApplyBonusCount.Formula`
+enum Bonus {
+    OreDrops,
+    /// `bonusMultiplier`
+    Uniform(i64),
+    /// `extra`、`probability`：没有附魔时也掷 `extra` 次。
+    Binomial(i64, f64),
+}
+
+/// `LevelBasedValue` 里战利品表用到的两种。
+enum Leveled {
+    Constant(f64),
+    Linear { base: f64, above_first: f64 },
+}
+
+impl Leveled {
+    fn at(&self, level: i32) -> f64 {
+        match self {
+            Leveled::Constant(v) => *v,
+            Leveled::Linear { base, above_first } => base + above_first * f64::from(level - 1),
+        }
+    }
+}
+
+/// `EnchantmentPredicate`：哪几种（`None` = 哪种都行）、等级的上下限。
+struct Enchanted {
+    ids: Option<Vec<OneOf>>,
+    levels: [i32; 2],
+}
+
+enum OneOf {
+    Id(String),
+    /// 标签（不带 `#`）和官方 jar 里它的成员；手边没有登记了的附魔时用后面的。
+    Tag(String, Vec<String>),
+}
+
+impl Enchanted {
+    fn fits(&self, have: &[(String, i32)], all: Option<&crate::enchantment::Enchantments>) -> bool {
+        let is = |o: &OneOf, id: &String| match o {
+            OneOf::Id(x) => x == id,
+            OneOf::Tag(t, l) => all.map_or_else(|| l.contains(id), |all| all.has_tag(t, id)),
+        };
+        have.iter().any(|(id, n)| self.ids.as_ref().is_none_or(|l| l.iter().any(|o| is(o, id))) && (self.levels[0]..=self.levels[1]).contains(n))
+    }
+}
+
+/// 这件东西上的附魔（附魔书里存着的不算）。
+fn enchants(s: Option<&Stack>) -> Vec<(String, i32)> {
+    s.filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS))
+}
+
+fn level(have: &[(String, i32)], id: &str) -> i32 {
+    have.iter().find(|h| h.0 == id).map_or(0, |h| h.1)
 }
 
 enum Cond {
@@ -187,13 +261,17 @@ enum Cond {
     Chance(Num),
     KilledByPlayer,
     Block { blocks: Option<Vec<BlockId>>, state: Vec<(String, Match)> },
-    /// 工具是其中之一（物品的短名）；`None` = 谓词什么都没写。
-    Tool(Option<Vec<&'static str>>),
+    /// `random_chance_with_enchanted_bonus`：附魔、没有时的概率、有时的概率。
+    KillerChance(String, f64, Leveled),
+    /// `table_bonus`：附魔、每一级的概率。
+    ToolChance(String, Vec<f64>),
+    /// 工具是其中之一（物品的短名），带着这些附魔；`None` = 谓词没写物品。
+    Tool(Option<Vec<&'static str>>, Vec<Enchanted>),
     Explosion,
     TableId(String),
-    /// `entity_properties`：看哪个实体、类型（`None` = 没写）、着没着火、是不是幼体；`never` = 写了引擎里不会成立的
-    /// （坐骑：生物不骑生物；武器的附魔：没有附魔）。
-    Entity { who: Who, ids: Option<Vec<String>>, fire: Option<bool>, baby: Option<bool>, size: Option<[i64; 2]>, never: bool },
+    /// `entity_properties`：看哪个实体、类型（`None` = 没写）、着没着火、是不是幼体、手里那件的附魔；`never` = 写了引擎里不会成立的
+    /// （坐骑：生物不骑生物）。
+    Entity { who: Who, ids: Option<Vec<String>>, fire: Option<bool>, baby: Option<bool>, size: Option<[i64; 2]>, weapon: Vec<Enchanted>, never: bool },
 }
 
 /// `LootContext.EntityTarget`。
@@ -297,23 +375,31 @@ impl Cond {
                         })
                     })
             }
-            Cond::Tool(names) => match cx.tool.clone() {
+            Cond::KillerChance(id, plain, more) => {
+                let n = level(&cx.deaths.levels, id);
+                cx.random() < if n > 0 { more.at(n) } else { *plain }
+            }
+            Cond::ToolChance(id, chances) => {
+                let n = level(&enchants(cx.tool().as_ref()), id).max(0) as usize;
+                cx.random() < chances[n.min(chances.len() - 1)]
+            }
+            Cond::Tool(names, enchanted) => match cx.tool.clone() {
                 None => false,
-                Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))),
+                Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))) && (enchanted.is_empty() || { let have = enchants(tool.as_ref()); enchanted.iter().all(|e| e.fits(&have, cx.deaths.enchantments.as_deref())) }),
             },
             Cond::Explosion => match cx.radius {
                 None => true,
                 Some(r) => cx.random() <= 1.0 / r as f64,
             },
             Cond::TableId(id) => cx.table == *id,
-            Cond::Entity { who, ids, fire, baby, size, never } => {
+            Cond::Entity { who, ids, fire, baby, size, weapon, never } => {
                 let e = match who {
                     Who::This => &cx.deaths.this,
                     Who::Attacker => &cx.deaths.attacker,
                     Who::Direct => &cx.deaths.direct,
                 };
                 let sized = |e: &Seen| size.is_none_or(|[lo, hi]| e.size.is_some_and(|n| (lo..=hi).contains(&n)));
-                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby) && sized(e))
+                !never && e.as_ref().is_some_and(|e| ids.as_ref().is_none_or(|l| l.contains(&e.id)) && fire.is_none_or(|f| f == e.fire) && baby.is_none_or(|b| b == e.baby) && sized(e) && weapon.iter().all(|w| w.fits(&e.weapon, cx.deaths.enchantments.as_deref())))
             }
         }
     }
@@ -350,9 +436,26 @@ impl Func {
             FuncKind::RandomPotion(l) if l.is_empty() => {}
             FuncKind::RandomPotion(l) => p.potion = l.get((cx.random() * l.len() as f64) as usize).copied().or(p.potion),
             FuncKind::Sequence(l) => l.iter().for_each(|f| f.apply(p, cx)),
-            FuncKind::Binomial(extra, chance) => {
+            FuncKind::Bonus(id, formula) => {
                 if cx.tool.is_some() {
-                    p.n += binomial(*extra, *chance, cx);
+                    let n = i64::from(level(&enchants(cx.tool().as_ref()), id));
+                    // 等级是 0 的不掷随机数，结果一样
+                    match formula {
+                        Bonus::OreDrops if n > 0 => p.n *= (cx.below(n + 2) - 1).max(0) + 1,
+                        Bonus::Uniform(k) if n > 0 => p.n += cx.below(k * n + 1),
+                        Bonus::Binomial(extra, chance) => p.n += binomial(n + extra, *chance, cx),
+                        _ => {}
+                    }
+                }
+            }
+            FuncKind::Increase(id, count, limit) => {
+                let n = level(&cx.deaths.levels, id);
+                if n != 0 {
+                    // Math.round
+                    p.n += (f64::from(n) * count.get(cx) + 0.5).floor() as i64;
+                    if *limit > 0 {
+                        p.n = p.n.min(*limit);
+                    }
                 }
             }
             FuncKind::Nothing => {}
@@ -502,6 +605,8 @@ pub(crate) struct JarLoot {
     tables: HashMap<String, Table>,
     /// 方块名（[`world::blocks::Block::name`]）→ 表的全名。
     blocks: HashMap<String, String>,
+    /// 引擎原有的、官方的表提到附魔的方块：方块名 → 表的全名。工具上有附魔时才用（enchantment-loot design.md D2）。
+    enchanted: HashMap<String, String>,
     /// 按先后排好。
     modifiers: Vec<Modifier>,
 }
@@ -536,6 +641,9 @@ pub(crate) fn load(j: &Value, jars: &modjar::Jars, types: &DataTypes) -> JarLoot
         all.tables.insert(id, table);
     }
     official(j, &mut all);
+    if types.enchantments {
+        enchanted_blocks(j, &mut all);
+    }
     let cx = RecipeCx::new(j);
     // 同一个 id 后面的 jar 盖掉前面的（资源包的规矩）
     let mut mods: HashMap<String, Modifier> = HashMap::new();
@@ -601,15 +709,69 @@ fn official(j: &Value, all: &mut JarLoot) {
     }
 }
 
-/// 官方 jar 里实体类型标签 `tag`（不带 `#`）的成员，标签套标签的展开。读不到是 None。
-pub(crate) fn official_entity_tag(tag: &str) -> Option<Vec<String>> {
+/// 引擎原有的方块里官方的表提到附魔的（精准采集、时运），读一份进 `enchanted`。没有附魔时照旧用规则表里的内部写法。
+fn enchanted_blocks(j: &Value, all: &mut JarLoot) {
+    // 看全部方块，不看规则表：只有精准采集才掉的（玻璃、冰、蜂巢）规则表里没有
+    let names: Vec<&str> = reg().blocks.iter().filter(|b| b.ident.namespace() == "minecraft" && !all.blocks.contains_key(b.name)).map(|b| b.name).collect();
+    let files: Vec<String> = names.iter().map(|n| format!("data/minecraft/loot_table/blocks/{n}.json")).collect();
+    let Some(files) = modjar::read_official(&files) else {
+        warn("读不到官方 jar，附了魔的工具挖原版方块和没有附魔时掉的一样");
+        return;
+    };
+    for (name, bytes) in names.into_iter().zip(files) {
+        let Some(bytes) = bytes.filter(|b| ["tool/can_silk_touch", "minecraft:fortune"].iter().any(|w| b.windows(w.len()).any(|x| x == w.as_bytes()))) else { continue };
+        let id = format!("minecraft:blocks/{name}");
+        let Some(v) = jar::parse(&bytes, &format!("战利品表 {id}"), "官方 jar") else { continue };
+        match (Parse { j, block: true, official: true }).table(&v) {
+            Ok(t) => {
+                all.enchanted.insert(name.to_string(), id.clone());
+                all.tables.entry(id).or_insert(t);
+            }
+            Err(e) => warn(format!("官方 jar 的战利品表 {id} 用了不支持的写法 {e}，附了魔的工具挖它和没有附魔时掉的一样")),
+        }
+    }
+}
+
+/// `enchantment` 那一项的完整 id。
+fn enchantment(v: &Value) -> Result<String, String> {
+    v["enchantment"].as_str().map(full).ok_or_else(|| "（没有 enchantment）".to_string())
+}
+
+/// 物品谓词的 `predicates`：只认 `minecraft:enchantments`，一列 `EnchantmentPredicate`，每个都要对上。
+fn enchanted(v: &Value) -> Result<Vec<Enchanted>, String> {
+    let all = v.as_object().ok_or("（predicates 不是对象）")?;
+    if let Some(k) = all.keys().find(|k| full(k) != "minecraft:enchantments") {
+        return Err(format!("（物品谓词的 {k}）"));
+    }
+    let id = |s: &str| match s.strip_prefix('#') {
+        Some(t) => official_tag("enchantment", t).map(|l| OneOf::Tag(full(t), l)).ok_or_else(|| format!("（附魔标签 {s} 读不到）")),
+        None => Ok(OneOf::Id(full(s))),
+    };
+    let ids = |v: &Value| match v {
+        Value::String(s) => Ok(vec![id(s)?]),
+        Value::Array(l) => l.iter().map(|s| id(s.as_str().ok_or("（附魔谓词的 enchantments）")?)).collect::<Result<Vec<_>, String>>(),
+        _ => Err("（附魔谓词的 enchantments）".to_string()),
+    };
+    let one = |v: &Value| -> Result<Enchanted, String> {
+        let side = |k: &str, none: i32| v["levels"].get(k).map_or(Ok(none), |n| n.as_i64().map(|n| n as i32).ok_or("（附魔谓词的 levels）"));
+        let levels = match &v["levels"] {
+            Value::Null | Value::Object(_) => [side("min", i32::MIN)?, side("max", i32::MAX)?],
+            n => [n.as_i64().ok_or("（附魔谓词的 levels）")? as i32; 2],
+        };
+        Ok(Enchanted { ids: v.get("enchantments").map(ids).transpose()?, levels })
+    };
+    all.values().map(|l| l.as_array().ok_or("（附魔谓词不是列表）")).collect::<Result<Vec<_>, _>>()?.into_iter().flatten().map(one).collect()
+}
+
+/// 官方 jar 里 `tags/<dir>/` 下的标签 `tag`（不带 `#`）的成员，标签套标签的展开。读不到是 None。
+pub(crate) fn official_tag(dir: &str, tag: &str) -> Option<Vec<String>> {
     let (mut out, mut todo, mut seen) = (Vec::new(), vec![full(tag)], Vec::new());
     while let Some(t) = todo.pop() {
         if seen.contains(&t) {
             continue;
         }
         let path = t.strip_prefix("minecraft:")?;
-        let b = modjar::read_official(&[format!("data/minecraft/tags/entity_type/{path}.json")])?.pop()??;
+        let b = modjar::read_official(&[format!("data/minecraft/tags/{dir}/{path}.json")])?.pop()??;
         let v: Value = serde_json::from_slice(&b).ok()?;
         for e in v["values"].as_array()?.iter().filter_map(Value::as_str) {
             match e.strip_prefix('#') {
@@ -750,15 +912,20 @@ impl Parse<'_> {
             "minecraft:discard" => FuncKind::Discard,
             "minecraft:set_item" => FuncKind::SetItem(item(&v["item"])?),
             "minecraft:sequence" => FuncKind::Sequence(list(v, "functions")?.iter().map(|f| self.func(f)).collect::<Result<_, _>>()?),
-            "minecraft:apply_bonus" => match full(v["formula"].as_str().unwrap_or("")).as_str() {
-                "minecraft:ore_drops" | "minecraft:uniform_bonus_count" => FuncKind::Nothing,
-                "minecraft:binomial_with_bonus_count" => {
-                    let p = &v["parameters"];
-                    FuncKind::Binomial(p["extra"].as_i64().ok_or("（apply_bonus 的 extra）")?, p["probability"].as_f64().ok_or("（apply_bonus 的 probability）")?)
-                }
-                f => return Err(format!("（apply_bonus 的 formula {f}）")),
-            },
-            "minecraft:enchanted_count_increase" => FuncKind::Nothing,
+            "minecraft:apply_bonus" => {
+                let p = &v["parameters"];
+                let formula = match full(v["formula"].as_str().unwrap_or("")).as_str() {
+                    "minecraft:ore_drops" => Bonus::OreDrops,
+                    "minecraft:uniform_bonus_count" => Bonus::Uniform(p["bonusMultiplier"].as_i64().ok_or("（apply_bonus 的 bonusMultiplier）")?),
+                    "minecraft:binomial_with_bonus_count" => Bonus::Binomial(p["extra"].as_i64().ok_or("（apply_bonus 的 extra）")?, p["probability"].as_f64().ok_or("（apply_bonus 的 probability）")?),
+                    f => return Err(format!("（apply_bonus 的 formula {f}）")),
+                };
+                FuncKind::Bonus(enchantment(v)?, formula)
+            }
+            "minecraft:enchanted_count_increase" => {
+                let limit = v.get("limit").map_or(Ok(0), |l| l.as_i64().ok_or("（enchanted_count_increase 的 limit）"))?;
+                FuncKind::Increase(enchantment(v)?, num(&v["count"], false)?, limit)
+            }
             // 没有模组登记药水时官方表里会带药水的物品也没有，那一项已经空了
             "minecraft:set_potion" if self.official && !crate::alchemy::any() => FuncKind::Nothing,
             "minecraft:set_potion" if crate::alchemy::any() => {
@@ -779,6 +946,9 @@ impl Parse<'_> {
             }
             // 起过的名字带在掉落上由引擎管（和引擎的熔炉、箱子一样），不走战利品表
             "minecraft:copy_components" if self.official && self.block && v["source"] == "block_entity" && v["include"] == serde_json::json!(["minecraft:custom_name"]) => FuncKind::Nothing,
+            // 蜂巢、蜂箱里的蜜蜂和蜂蜜由 `Edits::drops` 写到物品上（enchantment-loot design.md D6）
+            "minecraft:copy_components" if self.official && self.block && v["source"] == "block_entity" && v["include"] == serde_json::json!(["minecraft:bees"]) => FuncKind::Nothing,
+            "minecraft:copy_state" if self.official && self.block && v["properties"] == serde_json::json!(["honey_level"]) => FuncKind::Nothing,
             _ => return Err(ty),
         };
         Ok(Func { kind, cond: self.cond_of(v)? })
@@ -799,16 +969,37 @@ impl Parse<'_> {
     }
 
     fn cond(&self, v: &Value) -> Result<Cond, String> {
+        // 引用：只认官方 jar 里的这两个（`data/minecraft/predicate/tool/`，enchantment-loot design.md D4）
+        match v.as_str().map(full).as_deref() {
+            Some("minecraft:tool/can_shear") => return Ok(Cond::Tool(Some(vec!["shears"]), Vec::new())),
+            Some("minecraft:tool/can_silk_touch") => {
+                return Ok(Cond::Tool(None, vec![Enchanted { ids: Some(vec![OneOf::Id("minecraft:silk_touch".into())]), levels: [1, i32::MAX] }]));
+            }
+            _ => {}
+        }
         let ty = kind_of(v)?;
         let terms = || list(v, "terms")?.iter().map(|c| self.cond(c)).collect::<Result<Vec<_>, String>>();
         Ok(match ty.as_str() {
             "minecraft:inverted" => Cond::Not(Box::new(self.cond(&v["term"])?)),
             "minecraft:any_of" => Cond::Any(terms()?),
             "minecraft:all_of" => Cond::All(terms()?),
-            "minecraft:random_chance" if !self.block => Cond::Chance(num(&v["chance"], false)?),
-            // 引擎没有附魔
-            "minecraft:random_chance_with_enchanted_bonus" => Cond::Chance(Num::Const(v["unenchanted_chance"].as_f64().ok_or("（unenchanted_chance）")?)),
-            "minecraft:table_bonus" => Cond::Chance(Num::Const(list(v, "chances")?.first().and_then(Value::as_f64).ok_or("（table_bonus 的 chances）")?)),
+            "minecraft:random_chance" if !self.block || self.official => Cond::Chance(num(&v["chance"], false)?),
+            "minecraft:random_chance_with_enchanted_bonus" => {
+                let more = &v["enchanted_chance"];
+                let more = match more.as_f64() {
+                    Some(n) => Leveled::Constant(n),
+                    None if kind_of(more)? == "minecraft:linear" => {
+                        let part = |k: &str| more[k].as_f64().ok_or_else(|| format!("（linear 的 {k}）"));
+                        Leveled::Linear { base: part("base")?, above_first: part("per_level_above_first")? }
+                    }
+                    None => return Err(format!("（enchanted_chance {more}）")),
+                };
+                Cond::KillerChance(enchantment(v)?, v["unenchanted_chance"].as_f64().ok_or("（unenchanted_chance）")?, more)
+            }
+            "minecraft:table_bonus" => {
+                let chances = list(v, "chances")?.iter().map(Value::as_f64).collect::<Option<Vec<_>>>().filter(|l| !l.is_empty());
+                Cond::ToolChance(enchantment(v)?, chances.ok_or("（table_bonus 的 chances）")?)
+            }
             "minecraft:killed_by_player" => Cond::KilledByPlayer,
             "minecraft:survives_explosion" => Cond::Explosion,
             "minecraft:match_tool" => self.tool(v)?,
@@ -824,15 +1015,26 @@ impl Parse<'_> {
         })
     }
 
-    /// `match_tool` 的谓词照 `ItemPredicate`：只认 `items`，不认识的键忽略（窗户马赛克玻璃的 `enchantments` 就是这样）。
+    /// `match_tool` 的谓词照 `ItemPredicate`：只认 `items` 和 `predicates` 里的附魔，不认识的键忽略（窗户马赛克玻璃的
+    /// `enchantments` 就是这样）。
     fn tool(&self, v: &Value) -> Result<Cond, String> {
-        let Some(p) = v.get("predicate") else { return Ok(Cond::Tool(None)) };
+        let Some(p) = v.get("predicate") else { return Ok(Cond::Tool(None, Vec::new())) };
         let p = p.as_object().ok_or("（match_tool 的谓词不是对象）")?;
-        if let Some(k) = ["count", "components", "predicates"].into_iter().find(|k| p.contains_key(*k)) {
+        if let Some(k) = ["count", "components"].into_iter().find(|k| p.contains_key(*k)) {
             return Err(format!("（match_tool 谓词的 {k}）"));
         }
+        let enchanted = p.get("predicates").map_or(Ok(Vec::new()), enchanted)?;
         let names = |l: Vec<BlockId>| l.into_iter().filter_map(|i| reg().item_of(i)).map(|i| i.name).collect();
-        Ok(Cond::Tool(p.get("items").map(|x| jar::item_ids(self.j, x)).transpose()?.map(names)))
+        Ok(Cond::Tool(p.get("items").map(|x| self.tool_items(x)).transpose()?.map(names), enchanted))
+    }
+
+    /// 谓词的 `items`。规则表里只有引擎用到的标签，官方的表用到别的（紫水晶簇的 `cluster_max_harvestables`）时从 jar 里读。
+    fn tool_items(&self, v: &Value) -> Result<Vec<BlockId>, String> {
+        jar::item_ids(self.j, v).or_else(|e| {
+            let tag = v.as_str().and_then(|s| s.strip_prefix('#')).filter(|_| self.official);
+            let all = tag.and_then(|t| official_tag("item", t)).ok_or(e)?;
+            Ok(all.iter().filter_map(|id| reg().item(id)).collect())
+        })
     }
 
     /// `entity_properties`（`LootItemEntityPropertyCondition`、`EntityPredicate`）：只认生物的表用到的几样。
@@ -843,12 +1045,12 @@ impl Parse<'_> {
             "direct_attacker" => Who::Direct,
             e => return Err(format!("（entity_properties 的 entity {e}）")),
         };
-        let (mut ids, mut fire, mut baby, mut size, mut never) = (None, None, None, None, false);
+        let (mut ids, mut fire, mut baby, mut size, mut weapon, mut never) = (None, None, None, None, Vec::new(), false);
         for (k, x) in v.get("predicate").and_then(Value::as_object).into_iter().flatten() {
             match full(k).as_str() {
                 "minecraft:entity_type" => {
                     let one = |s: &str| match s.strip_prefix('#') {
-                        Some(t) => official_entity_tag(t).ok_or_else(|| format!("（实体标签 {s} 读不到）")),
+                        Some(t) => official_tag("entity_type", t).ok_or_else(|| format!("（实体标签 {s} 读不到）")),
                         None => Ok(vec![full(s)]),
                     };
                     let names: Vec<&str> = x.as_array().map_or_else(|| x.as_str().into_iter().collect(), |l| l.iter().filter_map(Value::as_str).collect());
@@ -872,15 +1074,19 @@ impl Parse<'_> {
                         Some(n) => Some([n.as_i64().ok_or("（cube_mob 的 size 写法）")?; 2]),
                     }
                 }
-                // 生物不骑生物；引擎没有附魔，要附魔的武器就是没有
+                // 生物不骑生物
                 "minecraft:vehicle" => never = true,
                 // 只有青蛙的花色用到，引擎没有青蛙
                 "minecraft:components" if x.as_object().is_some_and(|o| o.keys().all(|k| k == "minecraft:frog/variant")) => never = true,
-                "minecraft:equipment" if x.pointer("/mainhand/predicates/minecraft:enchantments").is_some() => never = true,
+                // 只认主手的附魔
+                "minecraft:equipment" => match (x.as_object(), x.pointer("/mainhand/predicates")) {
+                    (Some(all), Some(p)) if all.len() == 1 && x["mainhand"].as_object().is_some_and(|m| m.len() == 1) => weapon = enchanted(p)?,
+                    _ => return Err("（entity_properties 的 equipment 写法）".into()),
+                },
                 k => return Err(format!("（entity_properties 的 {k}）")),
             }
         }
-        Ok(Cond::Entity { who, ids, fire, baby, size, never })
+        Ok(Cond::Entity { who, ids, fire, baby, size, weapon, never })
     }
 
     /// `match_block`（`BlockPredicate`）：`blocks`、`state`。
@@ -1019,10 +1225,13 @@ impl Rules {
     pub(crate) fn block_loot(&self, c: Loot, radius: Option<f32>) -> Vec<Stack> {
         let standing = self.standing_table(c.block);
         let name = standing.as_deref().unwrap_or(reg().block(c.block).name);
-        if self.jar_loot.is_empty() {
+        // 没有附魔的工具只多看这一眼
+        let special = || self.jar_loot.enchanted.get(name).filter(|_| !enchants(c.tool.as_ref()).is_empty());
+        let special = if c.tool.as_ref().is_some_and(|t| !t.comps.is_empty()) { special() } else { None };
+        if self.jar_loot.is_empty() && special.is_none() {
             return self.table(name, c);
         }
-        let own = self.jar_loot.blocks.get(name);
+        let own = self.jar_loot.blocks.get(name).or(special);
         let Loot { block, tool, above, random } = c;
         let base = if own.is_none() { self.table(name, Loot { block, tool: tool.clone(), above, random: &mut *random }) } else { Vec::new() };
         if own.is_none() && self.jar_loot.modifiers.is_empty() {
@@ -1032,7 +1241,9 @@ impl Rules {
             let id = reg().block_ident(block);
             format!("{}:blocks/{}", id.namespace(), standing.as_deref().unwrap_or(id.path()))
         });
-        let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new(), deaths: Deaths::default() };
+        // 附了魔的工具只有玩家拿着挖：雪的表要有 `this`
+        let deaths = Deaths { this: special.map(|_| Seen::player()), ..Deaths::default() };
+        let mut cx = LootCx { rules: self, table, block: Some(block), tool: Some(tool), by_player: false, radius, random, visiting: Vec::new(), deaths };
         let list = match own {
             Some(id) => cx.roll_table(id),
             None => base,
@@ -1043,13 +1254,23 @@ impl Rules {
     /// 贴墙的（火把、告示牌、旗帜、头颅、珊瑚扇）自己没有表时，用立着的那种的（`Blocks.wallVariant`）。
     fn standing_table(&self, block: BlockId) -> Option<String> {
         let own = reg().block(block).name;
-        let has = |n: &str| self.loot.contains_key(n) || self.jar_loot.blocks.contains_key(n);
+        let has = |n: &str| self.loot.contains_key(n) || self.jar_loot.blocks.contains_key(n) || self.jar_loot.enchanted.contains_key(n);
         (own.contains("wall_") && !has(own)).then(|| own.replacen("wall_", "", 1)).filter(|n| has(n))
     }
 
     /// 这个方块的掉落是不是按 jar 的表掷的。
     pub(crate) fn has_jar_block_loot(&self, block: BlockId) -> bool {
         !self.jar_loot.is_empty() && self.jar_loot.blocks.contains_key(self.standing_table(block).as_deref().unwrap_or(reg().block(block).name))
+    }
+
+    /// 工具附了魔时改用官方的表的方块（引擎原有的）。
+    pub fn enchanted_tables(&self) -> impl Iterator<Item = &str> {
+        self.jar_loot.enchanted.keys().map(String::as_str)
+    }
+
+    /// 这个名字的方块的掉落是不是一直按 jar 的表掷。
+    pub fn has_mod_table(&self, name: &str) -> bool {
+        self.jar_loot.blocks.contains_key(name)
     }
 
     /// 有没有全局修改器。
@@ -1101,7 +1322,8 @@ mod tests {
     fn entity_conditions() {
         let j = json!({ "tags": {} });
         let p = Parse { j: &j, block: false, official: true };
-        let deaths = Deaths { this: Some(Seen { id: "minecraft:zombie".into(), baby: true, fire: false, size: None }), attacker: Some(Seen { id: "minecraft:skeleton".into(), baby: false, fire: false, size: None }), direct: None };
+        let seen = |id: &str, baby: bool| Some(Seen { id: id.into(), baby, ..Seen::player() });
+        let deaths = Deaths { this: seen("minecraft:zombie", true), attacker: seen("minecraft:skeleton", false), ..Deaths::default() };
         for (who, predicate, want) in [
             ("this", json!({ "minecraft:flags": { "is_baby": true } }), true),
             ("this", json!({ "minecraft:flags": { "is_on_fire": true } }), false),

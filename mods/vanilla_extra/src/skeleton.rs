@@ -164,6 +164,7 @@ pub(crate) fn shoot(c: &mut GoalCtx, target: EntityRef, power: f32, effect: Opti
 fn finalize_spawn(c: &mut SpawnFinish) {
     c.populate_default_equipment_slots();
     c.equip(EquipmentSlot::MainHand, "bow");
+    c.populate_default_equipment_enchantments();
     let can_pick_up_loot = c.random_float() < 0.55 * c.difficulty.special_multiplier();
     if let Some(d) = c.mob_mut().data_mut::<SkeletonData>() {
         d.can_pick_up_loot = can_pick_up_loot;

@@ -17,13 +17,18 @@ use world::reg;
 /// 子进程的标记。
 const CHILD: &str = "RMC_TEST_RECIPE_FOLDER_CHILD";
 
-/// 在一个什么都还没装的进程里跑 `body`；`test` 是调它的测试函数的名字。
+/// [`fresh_in`]，`test` 是这个文件里调它的测试函数的名字。
 fn fresh(test: &str, body: fn()) {
+    fresh_in(&format!("official_recipe_folders::{test}"), body);
+}
+
+/// 在一个什么都还没装的进程里跑 `body`；`test` 是调它的测试函数，带着模块名。
+pub(crate) fn fresh_in(test: &str, body: fn()) {
     if std::env::var_os(CHILD).is_some() {
         return body();
     }
     let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
-        .args([format!("official_recipe_folders::{test}").as_str(), "--exact", "--nocapture", "--test-threads=1"])
+        .args([test, "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, "1")
         .output()
         .expect("跑不起子进程");
