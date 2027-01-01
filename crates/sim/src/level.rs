@@ -940,7 +940,8 @@ impl Level {
         swap(&mut self.packs, &mut to.packs);
         swap(&mut self.maps, &mut to.maps);
         swap(&mut self.ender, &mut to.ender);
-        swap(&mut self.notes, &mut to.notes);
+        // 监听条件跟着命令引擎走，待结算的进度事件留给原世界的玩家。
+        swap(&mut self.notes.on, &mut to.notes.on);
         self.weather.pass_shared(&mut to.weather);
     }
 
@@ -1595,7 +1596,7 @@ impl Edits<'_> {
                 _ => break,
             }
             let t = self.lv.heap.pop().unwrap().0;
-            if !self.loaded_at(t.pos) {
+            if !self.lv.kind.height.contains(t.pos.y) || !self.loaded_at(t.pos) {
                 self.lv.asleep.push(t);
                 continue;
             }

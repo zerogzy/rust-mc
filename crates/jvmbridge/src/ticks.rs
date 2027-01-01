@@ -36,7 +36,8 @@ pub fn new_world() {
 
 pub fn listen(r: &mut Registrar) {
     r.on_moment(|at, cx| {
-        if !people::ticks_world() {
+        // Java 目前只有主世界一个对象，次维度的事件等 level-mods 分开对象后再给。
+        if !people::ticks_world() || cx.edits.lv.dimension != world::dimension::overworld() {
             return;
         }
         // 事件里问不到世界，`getGameTime` 用它；世界走的时候才加 1
