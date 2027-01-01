@@ -1931,7 +1931,7 @@ fn known(version: u32) -> Result<(), Fail> {
     match version.cmp(&VERSION) {
         std::cmp::Ordering::Equal => Ok(()),
         std::cmp::Ordering::Greater => Err(Fail::Newer(format!("这个存档是更新版本的游戏建的（存档版本 {version}，这个游戏只认到 {VERSION}）"))),
-        std::cmp::Ordering::Less => Err(Fail::Older(format!("这个存档是旧格式的（存档版本 {version}，这个游戏只认 {VERSION}），打不开了，请新建世界"))),
+        std::cmp::Ordering::Less => Err(Fail::Older(format!("旧格式（版本 {version}），请新建世界"))),
     }
 }
 
@@ -2426,6 +2426,27 @@ mod tests {
         w.restore_mobs(&mut n);
         assert_eq!(n.hives, mobs.hives);
         assert_eq!((n.list[0].leash, n.list[1].leash), (Some(Tie::Post(post)), Some(Tie::Mob(n.list[0].id))));
+    }
+
+    #[test]
+    fn secondary_mob_indices_are_local() {
+        use sim::mob::{Kind, Mobs};
+        let mut source = Mobs::new(1);
+        for kind in [Kind::Cow, Kind::Pig, Kind::Cat] {
+            source.spawn(kind, glam::DVec3::ZERO, false, false);
+        }
+        let mut data = DimensionData::capture(&Drops::new(), LevelData::default(), &source);
+        data.mobs[0].kind = "rmc_test:gone".into();
+        data.mobs[1].on = Some(u32::MAX - 1);
+        data.mobs[1].leash = Some(TieData::Mob(u32::MAX - 1));
+        data.mobs[2].on = Some(1);
+        data.mobs[2].leash = Some(TieData::Mob(1));
+        let mut cave = Mobs::new(2);
+        cave.share_ids(&source);
+        let ids = data.restore_mobs(&mut cave);
+        assert_eq!(ids, [u32::MAX, 4, 5]);
+        assert_eq!((cave.list[0].on, cave.list[0].leash), (0, None));
+        assert_eq!((cave.list[1].on, cave.list[1].leash), (4, Some(Tie::Mob(4))));
     }
 
     #[test]
