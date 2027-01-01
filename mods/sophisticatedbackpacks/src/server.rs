@@ -36,11 +36,21 @@ struct Inner {
 }
 
 struct Opened {
+    revision: u32,
     menu: PackMenu,
     sent: Option<Box<View>>,
     /// 办到了客户端的第几件事、上次告诉他的是第几件。
     seq: u32,
     told: u32,
+}
+
+impl Opened {
+    fn refresh_recipes(&mut self, recipes: &modapi::WorldRules, lv: &mut Packs) {
+        if !self.menu.recipes.same(recipes) {
+            self.revision = self.revision.wrapping_add(1);
+            self.menu.set_recipes(recipes, lv);
+        }
+    }
 }
 
 impl Session {
@@ -100,9 +110,11 @@ impl Host {
             }
         }
         prepare(&mut lv, pack);
+        let mut menu = PackMenu::new(at, pack);
+        menu.set_recipes(&cx.edits.lv.recipes, &mut lv);
         lv.refresh_look(pack);
         let view = Box::new(View::new(at, pack, Saved(s), &lv, cx.items, creative(cx)));
-        session.lock().open = Some(Opened { menu: PackMenu::new(at, pack), sent: Some(view.clone()), seq: 0, told: 0 });
+        session.lock().open = Some(Opened { revision: 0, menu, sent: Some(view.clone()), seq: 0, told: 0 });
         self.tell.reply(Tell::Open(view));
         self.publish(&mut lv);
     }
@@ -136,7 +148,9 @@ impl Host {
         prepare(lv, pack);
         lv.refresh_look(pack);
         let Some(item) = item else { return };
-        let view = Box::new(View::new(at, pack, Saved(item), lv, cx.items, creative(cx)));
+        o.refresh_recipes(&cx.edits.lv.recipes, lv);
+        let mut view = Box::new(View::new(at, pack, Saved(item), lv, cx.items, creative(cx)));
+        view.revision = o.revision;
         if o.seq != o.told || o.sent.as_ref() != Some(&view) {
             o.told = o.seq;
             o.sent = Some(view.clone());
@@ -168,7 +182,7 @@ impl Host {
                     self.open(w, cx);
                 }
             }
-            Ask::Act { seq, ref act } => {
+            Ask::Act { seq, revision, ref act } => {
                 let (store, session) = (self.store_of(cx), self.session(cx));
                 let mut me = session.lock();
                 let Some(o) = &mut me.open else { return };
@@ -179,8 +193,12 @@ impl Host {
                     return;
                 }
                 o.menu.enchantments = cx.edits.lv.enchantments.clone();
-                o.menu.set_recipes(&cx.edits.lv.recipes, &mut lv);
-                o.menu.act(act.clone(), creative(cx), cx.items, &mut lv);
+                o.refresh_recipes(&cx.edits.lv.recipes, &mut lv);
+                if revision == o.revision || matches!(act, crate::menu::PackAct::Close | crate::menu::PackAct::Tab(_)) {
+                    o.menu.act(act.clone(), creative(cx), cx.items, &mut lv);
+                } else {
+                    o.sent = None;
+                }
                 o.seq = seq;
                 self.effects(o, cx);
                 if *act == crate::menu::PackAct::Close {

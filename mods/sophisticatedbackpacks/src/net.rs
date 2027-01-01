@@ -15,7 +15,7 @@ pub enum Ask {
     /// 按键打开身上第一个背包（BackpackOpenPayload）。
     Open,
     /// 界面上做的一件事，和它是第几件。
-    Act { seq: u32, act: PackAct },
+    Act { seq: u32, revision: u32, act: PackAct },
     /// 身上的背包都对着这个方块存取（InventoryInteractionPayload）。
     Interact { pos: [i32; 3], face: u8 },
     /// 照这个方块从背包里换合用的工具（BlockToolSwapPayload）。
@@ -46,6 +46,8 @@ pub enum Tell {
 /// 打开着的背包和玩家手里的东西。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct View {
+    /// 打开以后换了几次配方表。
+    pub revision: u32,
     pub at: Where,
     /// 第几个背包。
     pub pack: usize,
@@ -67,7 +69,7 @@ impl View {
         let body = &lv.backpacks[pack];
         let f = &mut |s: &modapi::Stack| Saved(s.clone());
         let ups = body.upgrades.iter().flatten().filter_map(|s| upgrade_index(s.tag)).filter_map(|u| Some((u, lv.upgrades.get(u)?.map(&mut *f)))).collect();
-        Self { at, pack, item, body: body.map(f), ups, slots: inv.slots.iter().map(|s| s.clone().map(Saved)).collect(), carried: inv.carried.clone().map(Saved), creative }
+        Self { revision: 0, at, pack, item, body: body.map(f), ups, slots: inv.slots.iter().map(|s| s.clone().map(Saved)).collect(), carried: inv.carried.clone().map(Saved), creative }
     }
 
     /// 客户端照它摆出来：只有这一个背包和它的卡，别的都空着。编号不对的是坏包，返回 None。

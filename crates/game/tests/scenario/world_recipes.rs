@@ -335,10 +335,15 @@ fn 熔炉和营火分别按世界配方的炉种数量和时间结算() {
     assert_eq!(g.inv.items[0], st("stick", 1), "营火只拿一个原料");
     assert_eq!(items(&g, campfire), &[st("stick", 1), None, None, None]);
 
-    ticks(&mut g, &mut w, SMELT - 1);
+    ticks(&mut g, &mut w, SMELT / 2 - 1);
     for (pos, _, ingredient) in fast {
         assert_eq!(items(&g, pos), &[st(ingredient, 1), None, None]);
     }
+    ticks(&mut g, &mut w, 1);
+    for (pos, _, _) in fast {
+        assert_eq!(items(&g, pos), &[None, None, st("stone", 2)], "快速炉种的默认速度为二倍");
+    }
+    ticks(&mut g, &mut w, SMELT / 2 - 1);
     assert_eq!(items(&g, AT), &[st("flint", 2), st("bucket", 1), None], "只扣燃料并留下空桶，原料尚未烧完");
     assert_eq!(g.lv.entities[&AT].data[1], BURN, "熔岩桶采用当前存档覆盖的燃烧时间");
     assert!(g.drops.list.is_empty(), "营火也还没完成");
@@ -390,6 +395,23 @@ fn 长时燃料和中途换配方() {
     ticks(&mut g, &mut w, 1);
     assert_eq!(g.lv.entities[&AT].furnace_times(), [79997, 80000, 3, 70000]);
     assert_eq!(items(&g, AT)[0], st("flint", 2));
+}
+
+// world-recipes / 世界里的制作和结算 / 炉子和营火
+#[test]
+fn 点火时才按速度提供器计算总时长() {
+    let packs = Packs::new();
+    packs.write("data/minecraft/context_float_provider/cooking/speed_default.json", json!({
+        "type":"minecraft:constant", "value":2.0
+    }));
+    packs.recipe("smelt", cooking("minecraft:smelting", "minecraft:flint", "minecraft:glass", 1, 5));
+    let (mut g, mut w) = game(&packs);
+    put(&mut g, &mut w, AT, block("furnace"), &[st("flint", 2), st("coal", 1), None]);
+    ticks(&mut g, &mut w, 2);
+    assert_eq!(g.lv.entities[&AT].furnace_times()[2..], [2, 3]);
+    assert_eq!(items(&g, AT)[2], None);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(items(&g, AT)[2], st("glass", 1));
 }
 
 fn select_cut(g: &mut Game, w: &mut Flat) {

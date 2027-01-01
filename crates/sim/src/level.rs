@@ -221,6 +221,8 @@ pub struct BlockEntity {
     pub data: [u16; 4],
     /// 熔炉计时用完整整数；data 只保留菜单和渲染所见的低 16 位。
     pub furnace: Option<Box<[i32; 4]>>,
+    /// 当前这份燃料点火时确定的烧制速度。
+    pub furnace_speed: Option<f32>,
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
     /// 起过名的箱子、熔炉……（Stack::title）。
@@ -1203,6 +1205,11 @@ impl Level {
 
     /// [`Self::begin_tick`] 以后余下的。
     pub fn tick_world(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
+        self.tick_world_with(view, centers, radius, None)
+    }
+
+    /// 服务端走世界刻时还要给燃料提供器当前的命令存储、记分板。
+    pub fn tick_world_with(&mut self, view: &dyn View, centers: &[IVec3], radius: i32, cmds: Option<&crate::commands::Commands>) -> Vec<([i32; 3], BlockId)> {
         use profile::lap;
         let mut laps = std::mem::take(&mut self.laps);
         laps.clear();
@@ -1216,7 +1223,7 @@ impl Level {
         e.lv.handling = false;
         lap!(laps, "bodies", e.bodies());
         lap!(laps, "lightning", e.tick_bolts());
-        lap!(laps, "block entities", e.block_entities());
+        lap!(laps, "block entities", e.block_entities(cmds));
         lap!(laps, "wires", e.tick_wires());
         lap!(laps, "mek networks", e.tick_mek_nets());
         lap!(laps, "pistons", e.move_pistons());
@@ -1900,7 +1907,7 @@ impl Edits<'_> {
 
     // ---------------- 方块实体 ----------------
 
-    fn block_entities(&mut self) {
+    fn block_entities(&mut self, cmds: Option<&crate::commands::Commands>) {
         if self.lv.tickers.is_empty() {
             return;
         }
@@ -1914,7 +1921,7 @@ impl Edits<'_> {
             }
             let id = self.get(p);
             match kind(id) {
-                Kind::Furnace => self.tick_furnace(p, id),
+                Kind::Furnace => self.tick_furnace(p, id, cmds),
                 Kind::Hopper => self.tick_hopper(p, id),
                 Kind::Campfire => self.tick_campfire(p, id),
                 Kind::Daylight => {
@@ -1951,7 +1958,9 @@ impl Edits<'_> {
         }
     }
 
-    fn tick_furnace(&mut self, p: IVec3, id: BlockId) {
+    fn tick_furnace(&mut self, p: IVec3, id: BlockId, cmds: Option<&crate::commands::Commands>) {
+        let station = reg().block(id).name;
+        let state = self.lv.world_info();
         // 正在走刻的炉子已经登记过，不必为查询配方再借整个世界。
         let recipes = &self.lv.recipes;
         let be = self.lv.entities.entry(p).or_insert_with(|| fresh(id));
@@ -1964,17 +1973,28 @@ impl Edits<'_> {
         if was_lit {
             timer[0] -= 1;
         }
-        let out = be.items[0].clone().and_then(|s| recipes.cook_in(reg().block(id).name, s.id));
+        let out = be.items[0].and_then(|s| {
+            let (o, ticks) = recipes.cook_in(station, s.id)?;
+            Some((o, recipes.cooking_time(station, s.id, ticks)))
+        });
+        let duration = |ticks: i32, speed: f32| if speed > 0.0 { (ticks as f32 / speed).ceil() as i32 } else { ticks };
         let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.same(&o.0) && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if timer[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if timer[0] <= 0 && let Some((_, time)) = fits {
+                let fuel = be.items[1].unwrap();
+                let default = (recipes.fuel_in(station, fuel.id), if matches!(station, "smoker" | "blast_furnace") { 2.0 } else { 1.0 });
+                let source = recipes.fuel_sources.get(&fuel.id);
+                let (t, speed) = if let Some(cmds) = cmds && (source.is_some() || recipes.speed_provider) {
+                    let random = u64::from(roll(&mut self.lv.rng)) << 32 | u64::from(roll(&mut self.lv.rng));
+                    cmds.ignite(id, source.map(String::as_str), recipes.speed_provider, state, random, default)
+                } else { default };
+                be.furnace_speed = Some(speed);
+                let time = duration(time, speed);
                 // 换燃料时保留已完成的比例；重载本身不改正在烧的这一份。
                 if timer[3] > 0 && timer[2] < timer[3] {
                     timer[2] = ((timer[2] as f32 / timer[3] as f32) * time as f32).ceil() as i32;
                 }
                 timer[3] = time;
-                let fuel = be.items[1].clone().unwrap();
-                let t = recipes.fuel_in(reg().block(id).name, fuel.id);
                 (timer[0], timer[1]) = (t, t);
                 if t > 0 {
                     dirty = true;
@@ -1983,6 +2003,7 @@ impl Edits<'_> {
             }
             match fits {
                 Some((o, time)) if timer[0] > 0 => {
+                    let time = duration(time, be.furnace_speed.unwrap_or(1.0));
                     if timer[3] <= 0 {
                         timer[3] = time;
                     }

@@ -69,20 +69,20 @@ fn 背包切石拒绝同序号替换和停包后的旧结果() {
         let upgrade = &lv.upgrades[tab.u];
         (upgrade.slots[0].clone(), upgrade.num(num::RECIPE))
     };
-    let select_first = |r: &mut Rig, count| {
-        act(r, PackAct::Recipe(1));
+    let select_first = |r: &mut Rig, count, revision| {
+        r.send(Ask::Act { seq: 1, revision, act: PackAct::Recipe(1) });
         assert_eq!(state(r), (st("dirt", count), 1), "前提：第 1 项已选中，原料仍在输入格");
         assert_eq!(r.g.inv.carried, None, "前提：光标为空，可以取成品");
     };
     let take = PackAct::Click(Cell::Result, false);
 
-    select_first(&mut r, 3);
+    select_first(&mut r, 3, 0);
     act(&mut r, take.clone());
     assert_eq!(r.g.inv.carried, Some(stone), "旧配方一次给三块石头");
     assert_eq!(state(&mut r).0, st("dirt", 2), "首次取出只扣一块泥土");
     act(&mut r, PackAct::Click(Cell::Inv(1), false));
 
-    select_first(&mut r, 2);
+    select_first(&mut r, 2, 0);
     act(&mut r, PackAct::Tab(0));
     run(&mut r, r#"datapack disable "file/a-first""#);
     act(&mut r, PackAct::Tab(1));
@@ -94,24 +94,26 @@ fn 背包切石拒绝同序号替换和停包后的旧结果() {
     assert_eq!(r.g.inv.items, inventory);
     assert_eq!(state(&mut r).0, st("dirt", 2), "同序号换配方后，旧操作不扣料");
 
-    select_first(&mut r, 2);
-    act(&mut r, take.clone());
+    act(&mut r, PackAct::Recipe(1));
+    assert_eq!(state(&mut r), (st("dirt", 2), 0), "迟到的旧选项不能误选玻璃");
+    select_first(&mut r, 2, 1);
+    r.send(Ask::Act { seq: 1, revision: 1, act: take.clone() });
     assert_eq!(r.g.inv.carried, Some(glass), "重新选中后一次给两块玻璃");
     assert_eq!(state(&mut r).0, st("dirt", 1), "新配方也只扣一块泥土");
-    act(&mut r, PackAct::Click(Cell::Inv(2), false));
+    r.send(Ask::Act { seq: 1, revision: 1, act: PackAct::Click(Cell::Inv(2), false) });
 
-    select_first(&mut r, 1);
+    select_first(&mut r, 1, 1);
     run(&mut r, r#"datapack disable "file/b-next""#);
     assert!(cuts(&r).is_empty(), "前提：停用最后一个包后没有泥土切石配方");
     let inventory = r.g.inv.items.clone();
-    act(&mut r, take);
+    r.send(Ask::Act { seq: 1, revision: 1, act: take });
     assert_eq!(r.g.inv.carried, None, "停包前选中的成品不能取出");
     assert_eq!(r.g.inv.items, inventory);
     assert_eq!(state(&mut r).0, st("dirt", 1), "停包后取旧结果不扣料");
 }
 
 fn act(r: &mut Rig, a: PackAct) -> Vec<Tell> {
-    r.send(Ask::Act { seq: 1, act: a })
+    r.send(Ask::Act { seq: 1, revision: 0, act: a })
 }
 
 // sophisticatedbackpacks / 精妙背包是可选的模组 / 没装
@@ -357,17 +359,17 @@ fn clicks_over_the_network() {
     let (_, slots, _) = v.unpack().expect("解得开");
     assert_eq!(slots[1], st("stone", 64), "带着他的物品栏");
 
-    r.remote(yi, "乙", Ask::Act { seq: 1, act: PackAct::Click(Cell::Inv(1), false) });
-    r.remote(yi, "乙", Ask::Act { seq: 2, act: PackAct::Click(Cell::Pack(0), false) });
+    r.remote(yi, "乙", Ask::Act { revision: 0, seq: 1, act: PackAct::Click(Cell::Inv(1), false) });
+    r.remote(yi, "乙", Ask::Act { revision: 0, seq: 2, act: PackAct::Click(Cell::Pack(0), false) });
     let t = to_yi(&round(&mut r));
     let Some(Tell::View { seq: 2, view }) = t.last() else { panic!("应告诉他算到了第 2 件：{t:?}") };
     let (lv, slots, carried) = view.unpack().unwrap();
     assert_eq!((slots[1].clone(), carried), (None, None));
     assert_eq!(lv.backpacks[pack].items[0].clone().map(|(s, n)| (s.name(), n)), Some(("stone", 64)));
-    r.remote(yi, "乙", Ask::Act { seq: 3, act: PackAct::Close });
+    r.remote(yi, "乙", Ask::Act { revision: 0, seq: 3, act: PackAct::Close });
     assert_eq!(r.store().lock().backpacks[pack].count(&st("stone", 1).unwrap()), 64, "服务器上也是");
     // 关上以后再发来的不算
-    r.remote(yi, "乙", Ask::Act { seq: 4, act: PackAct::Click(Cell::Pack(0), false) });
+    r.remote(yi, "乙", Ask::Act { revision: 0, seq: 4, act: PackAct::Click(Cell::Pack(0), false) });
     assert_eq!(r.store().lock().backpacks[pack].count(&st("stone", 1).unwrap()), 64);
 }
 

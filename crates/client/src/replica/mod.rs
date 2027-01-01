@@ -77,6 +77,9 @@ pub struct Replica {
     pub dialogs: dialog::Dialogs,
     /// 服务端登记了的附魔。
     pub enchantments: Arc<sim::enchantment::Enchantments>,
+    /// 当前连接完整收到的配方。
+    pub recipes: sim::rules::WorldRules,
+    pub recipe_sync: server::sync::recipes::Receiving,
     pub waypoints: waypoint::Waypoints,
     /// 服务端叫从谁的眼睛看；是自己、是手里没有的实体时看自己的（`Controller::watch_tick`）。
     pub camera: Option<EntityId>,
@@ -102,6 +105,8 @@ impl Replica {
             // 重新进配置阶段以后服务端会从头发一遍
             ClientEvent::Joined { registries, .. } => {
                 self.chunk.reset();
+                self.recipes = Default::default();
+                self.recipe_sync = Default::default();
                 self.generator.reset();
                 self.block_entities.clear();
                 self.poses.clear();
@@ -180,6 +185,14 @@ impl Replica {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {
+            return;
+        }
+        if let Some(p) = p.get::<protocol::game::inventory::ClientboundRecipes>() {
+            match self.recipe_sync.part(p) {
+                Ok(Some(table)) => self.recipes = table,
+                Ok(None) => {}
+                Err(why) => self.chunk.fault = Some(why),
+            }
             return;
         }
         if let Some(p) = p.get::<ClientboundEnchantments>() {

@@ -10,6 +10,8 @@ use super::menu::edit::Edit;
 use super::screen::{SlotRef, tooltip};
 use crate::inventory::{Slot, Stack};
 use ::game::menu::recipe::{assign, spots, stock};
+use sim::rules::WorldRules;
+#[cfg(test)]
 use sim::rules::rules;
 use world::BlockId;
 use world::blocks::reg;
@@ -29,7 +31,6 @@ const TABS: [&[Tab]; 4] = [
 ];
 
 struct Group {
-    page: &'static str,
     list: Vec<usize>,
 }
 
@@ -78,6 +79,8 @@ pub struct Book {
     page: usize,
     time: f32,
     last: Instant,
+    recipes: WorldRules,
+    grid: usize,
     groups: Vec<Group>,
     craftable: Vec<bool>,
     /// 这一页签里的（groups 的下标）。
@@ -94,30 +97,35 @@ fn over(m: (f32, f32), [x, y, w, h]: [f32; 4]) -> bool {
 }
 
 impl Book {
-    pub fn new(kind: usize, grid: usize, [open, filter]: [bool; 2]) -> Self {
+    fn groups(recipes: &WorldRules, kind: usize, grid: usize) -> Vec<Group> {
         let mut groups: Vec<Group> = Vec::new();
         let mut at: HashMap<(&str, &str), usize> = HashMap::new();
         let name = ["", "furnace", "blast_furnace", "smoker"][kind];
-        for (i, r) in rules().book.iter().enumerate() {
+        for (i, r) in recipes.book.iter().enumerate() {
             let fits = match (kind, r.cook) {
                 (0, 0) => if r.w > 0 { r.w <= grid && r.h <= grid } else { r.key.len() <= grid * grid },
                 (1.., 1..) if r.station.is_some() => r.station == Some(name),
-                (1.., 1..) => r.key[0].first().is_some_and(|&id| rules().smelt_in(name, id).is_some()),
+                (1.., 1..) => r.key[0].first().is_some_and(|&id| recipes.smelt_in(name, id).is_some()),
                 _ => false,
             };
             if !fits {
                 continue;
             }
             if r.group.is_empty() {
-                groups.push(Group { page: &r.page, list: vec![i] });
+                groups.push(Group { list: vec![i] });
             } else {
                 let k = *at.entry((&r.page, &r.group)).or_insert_with(|| {
-                    groups.push(Group { page: &r.page, list: vec![] });
+                    groups.push(Group { list: vec![] });
                     groups.len() - 1
                 });
                 groups[k].list.push(i);
             }
         }
+        groups
+    }
+
+    pub fn new(kind: usize, grid: usize, [open, filter]: [bool; 2], recipes: WorldRules) -> Self {
+        let groups = Self::groups(&recipes, kind, grid);
         Self {
             kind,
             open,
@@ -130,6 +138,8 @@ impl Book {
             page: 0,
             time: 0.0,
             last: Instant::now(),
+            recipes,
+            grid,
             groups,
             craftable: Vec::new(),
             shown: Vec::new(),
@@ -139,6 +149,22 @@ impl Book {
             placed: None,
             again: None,
         }
+    }
+
+    pub fn set_recipes(&mut self, recipes: &WorldRules) {
+        if self.recipes.same(recipes) {
+            return;
+        }
+        self.recipes.clone_from(recipes);
+        self.groups = Self::groups(recipes, self.kind, self.grid);
+        self.craftable.clear();
+        self.shown.clear();
+        self.shown_for = None;
+        self.stamp = None;
+        self.page = 0;
+        self.overlay = None;
+        self.again = None;
+        self.forget();
     }
 
     pub fn set_open(&mut self, on: bool) {
@@ -172,7 +198,7 @@ impl Book {
         if !same {
             self.stamp = Some(items.iter().chain(input).cloned().collect());
             let have = stock(items.iter().chain(input));
-            let book = &rules().book;
+            let book = &self.recipes.book;
             self.craftable = vec![false; book.len()];
             for &i in self.groups.iter().flat_map(|g| &g.list) {
                 self.craftable[i] = assign(&book[i].key, &have, 1).is_some();
@@ -184,13 +210,15 @@ impl Book {
         }
         let (page, q) = (TABS[self.kind][self.tab].0, want.2.as_str());
         let hit = |i: &usize| {
-            let id = rules().book[*i].out.id;
+            let id = self.recipes.book[*i].out.id;
             gui.item_name(id).to_lowercase().contains(q) || sim::item::name(id).contains(q)
         };
         self.shown = (0..self.groups.len())
             .filter(|&k| {
                 let g = &self.groups[k];
-                (page.is_empty() || g.page == page) && (q.is_empty() || g.list.iter().any(hit)) && (!self.filter || g.list.iter().any(|&i| self.craftable[i]))
+                (page.is_empty() || self.recipes.book[g.list[0]].page == page)
+                    && (q.is_empty() || g.list.iter().any(hit))
+                    && (!self.filter || g.list.iter().any(|&i| self.craftable[i]))
             })
             .collect();
         if self.page >= self.pages() || self.shown_for.as_ref().is_some_and(|w| w.0 != want.0) {
@@ -395,7 +423,7 @@ impl Book {
             if let Some(r) = gui.sprite(&n) {
                 cv.blit(r, bx, by, 25.0, 25.0);
             }
-            let out = |i: usize| rules().book[i].out.clone();
+            let out = |i: usize| self.recipes.book[i].out.clone();
             let s = out(e[self.turn() % e.len()]);
             let mut off = 4.0;
             if many && e.iter().all(|&i| out(i).id == s.id) {
@@ -427,7 +455,7 @@ impl Book {
                 if let Some(s) = gui.sprite(&n) {
                     cv.blit(s, b[0], b[1], b[2], b[3]);
                 }
-                let r = &rules().book[r];
+                let r = &self.recipes.book[r];
                 let at = if self.kind > 0 { vec![(4, 0)] } else { spots(r, 3, 3) };
                 for (cell, k) in at {
                     let ids = &r.key[k];
@@ -455,7 +483,7 @@ impl Book {
             if e.is_empty() {
                 return;
             }
-            let mut lines = vec![(gui.item_name(rules().book[e[self.turn() % e.len()]].out.id), WHITE)];
+            let mut lines = vec![(gui.item_name(self.recipes.book[e[self.turn() % e.len()]].out.id), WHITE)];
             if e.len() > 1 {
                 lines.push((gui.tr("gui.recipebook.moreRecipes"), WHITE));
             }

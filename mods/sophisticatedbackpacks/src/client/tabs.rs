@@ -5,10 +5,10 @@
 use super::screen::{CTL, Hit, ICONS, SLOTS, Screen, on_slot, over, truncate};
 use super::app::Port;
 use super::ui::{Canvas, Edit, Gui, In, Out, Tex};
-use crate::menu::{Button as B, Cell, PackAct, has_tab, result};
+use crate::menu::{Button as B, Cell, PackAct, has_tab, result_in};
 use crate::packs::{self as bp, Filter, Info, Kind, Packs, Upgrade, flag, num};
 use modapi::building::sim::item::item_tags;
-use modapi::{PlayerItems, Slot, Stack, rules};
+use modapi::{PlayerItems, Slot, Stack, WorldRules};
 
 const EMPTY_INPUT: Tex = Tex("sophisticatedbackpacks:textures/item/empty_tank_input_slot.png", 16, 16);
 const EMPTY_OUTPUT: Tex = Tex("sophisticatedbackpacks:textures/item/empty_tank_output_slot.png", 16, 16);
@@ -504,7 +504,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<O
             if scr.tab.cut_drag
                 && let Some((cx, cy)) = l.cutter
             {
-                let n = cut_list(&p.lv.upgrades[tab.u]).len();
+                let n = cut_list(&p.lv.upgrades[tab.u], &p.menu.recipes).len();
                 let hidden_rows = (n.div_ceil(4) as i64 - 3).max(0) as f32;
                 if hidden_rows > 0.0 {
                     let (sy, sh) = (cy + 22.0 + 1.0, 54.0);
@@ -581,7 +581,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<O
             if let Some((cx, cy)) = l.cutter
                 && over(mx, my, cx, cy, 81.0, 108.0)
             {
-                let n = cut_list(&p.lv.upgrades[tab.u]).len();
+                let n = cut_list(&p.lv.upgrades[tab.u], &p.menu.recipes).len();
                 let hidden_rows = n.div_ceil(4) as i64 - 3;
                 if hidden_rows > 0 {
                     let h = hidden_rows as f32;
@@ -664,13 +664,13 @@ fn name_box(l: &L) -> [f32; 4] {
 }
 
 /// 切石能出的东西。
-fn cut_list(u: &Upgrade<Stack>) -> &'static [Stack] {
-    u.slots.first().cloned().flatten().map_or(&[], |s| rules().cut(s.id))
+fn cut_list<'a>(u: &Upgrade<Stack>, recipes: &'a WorldRules) -> &'a [Stack] {
+    u.slots.first().cloned().flatten().map_or(&[], |s| recipes.cut(s.id))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn cutter_down(scr: &mut Screen, p: &mut Port, tab: &Tab, cx: f32, cy: f32, mx: f32, my: f32, out: &mut Vec<Out>) -> bool {
-    let list = cut_list(&p.lv.upgrades[tab.u]);
+    let list = cut_list(&p.lv.upgrades[tab.u], &p.menu.recipes);
     if list.is_empty() {
         return false;
     }
@@ -909,7 +909,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
             ctl(cv, bx - 2.0, by - 2.0, bw + 4.0, bh + 2.0, 28.0, if has { 99.0 } else { 115.0 });
             ctl(cv, l.x + 25.0, l.y + 45.0, 13.0, 13.0, 113.0, 203.0);
             ctl(cv, l.x + 62.0, l.y + 44.0, 14.0, 15.0, 56.0, 221.0);
-            if has && result(tab.f.kind, u, &scr.tab.plain, &g.enchantments()).0.is_none() {
+            if has && result_in(tab.f.kind, u, &scr.tab.plain, &g.enchantments(), &g.world_recipes()).0.is_none() {
                 ctl(cv, l.x + 62.0, l.y + 44.0, 15.0, 15.0, 113.0, 216.0);
             }
             scr.tab.name_rect = [bx, by, bw, bh];
@@ -938,7 +938,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
         cv.blit(ICONS, x + 1.0, y + 1.0, 16.0, 16.0, iu, iv, WHITE);
     }
     // 格子里的东西
-    let res = result(tab.f.kind, u, &scr.tab.plain, &g.enchantments()).0;
+    let res = result_in(tab.f.kind, u, &scr.tab.plain, &g.enchantments(), &g.world_recipes()).0;
     for &(x, y, w) in &l.slots {
         let s = match w {
             S::Filter(i) => u.filter.items.get(i).cloned().flatten(),
@@ -1019,7 +1019,8 @@ fn draw_cutter(scr: &Screen, g: &mut Gui, cv: &mut Canvas, u: &Upgrade<Stack>, c
     ctl(cv, cx, cy + 22.0, 66.0, 56.0, 29.0, 146.0);
     ctl(cv, cx + 67.0, cy + 22.0, 14.0, 56.0, 96.0, 146.0);
     ctl(cv, cx + 20.0, cy + 82.0, 26.0, 26.0, 71.0, 216.0);
-    let list = cut_list(u);
+    let recipes = g.world_recipes();
+    let list = cut_list(u, &recipes);
     let can = list.len() > 12;
     let slider = (scr.tab.cut_slider * 39.0).floor();
     ctl(cv, cx + 68.0, cy + 23.0 + slider, 12.0, 15.0, if can { 29.0 } else { 41.0 }, 131.0);
@@ -1146,7 +1147,8 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &
     }
     // 切石的配方
     if let Some((cx, cy)) = l.cutter {
-        let list = cut_list(u);
+        let recipes = g.world_recipes();
+        let list = cut_list(u, &recipes);
         for d in scr.tab.cut_off..(scr.tab.cut_off + 12).min(list.len()) {
             let v = d - scr.tab.cut_off;
             let (x, y) = (cx + (v % 4) as f32 * 16.0, cy + 22.0 + (v / 4) as f32 * 18.0 + 2.0);
@@ -1159,7 +1161,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &
     }
     // 格子
     if inv.carried.is_none() {
-        let res = result(tab.f.kind, u, &scr.tab.plain, &g.enchantments()).0;
+        let res = result_in(tab.f.kind, u, &scr.tab.plain, &g.enchantments(), &g.world_recipes()).0;
         for &(x, y, w) in &l.slots {
             if !on_slot(mx, my, x, y) {
                 continue;

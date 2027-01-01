@@ -1,0 +1,170 @@
+//! 只同步界面能用的成品和已展开的材料。不让服务端给客户端传文件或调用配方解析器。
+
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+pub const MAX_BYTES: usize = 8 << 20;
+const MAX_ROWS: usize = 65536;
+const STATIONS: [&str; 4] = ["furnace", "blast_furnace", "smoker", "campfire"];
+
+#[derive(Serialize, Deserialize)]
+struct Product(BlockId, u8, Option<String>);
+
+fn item(id: BlockId) -> bool {
+    reg().item_id(id) == Some(id)
+}
+
+impl Product {
+    fn from_stack(s: &Stack) -> Self {
+        Self(s.id, s.count, crate::tech::workbench::category(s).map(str::to_owned))
+    }
+
+    fn stack(self) -> Option<Stack> {
+        if !item(self.0) || !(1..=99).contains(&self.1) {
+            return None;
+        }
+        let Some(cat) = self.2 else { return Some(Stack::new(self.0, self.1)) };
+        // 只有内置蓝图带类别，不能让对端任意增加组件表。
+        rules().book.iter().map(|r| r.out).find(|s| s.id == self.0 && s.count == self.1
+            && crate::tech::workbench::category(s) == Some(cat.as_str()))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Row(usize, usize, Vec<Ids>, Product, i32, String, String, Option<u8>);
+
+#[derive(Serialize, Deserialize)]
+struct Table {
+    // 配方书里依次为有形、无序、转换、浸泡和烧炼。
+    groups: [usize; 4],
+    book: Vec<Row>,
+    split: bool,
+    cut: Vec<(BlockId, Vec<Product>)>,
+    smelt: Vec<(BlockId, (BlockId, u16))>,
+    camp: Vec<(BlockId, (BlockId, u16))>,
+    cook: Vec<(u8, BlockId, Product, i32)>,
+    fuel: Vec<(BlockId, [i32; 3])>,
+    tags: Vec<(String, Vec<BlockId>)>,
+}
+
+fn sorted<K: Copy + Ord, V, T>(map: &HashMap<K, V>, f: impl Fn(K, &V) -> T) -> Vec<T> {
+    let mut rows: Vec<_> = map.iter().collect();
+    rows.sort_unstable_by_key(|(k, _)| **k);
+    rows.into_iter().map(|(&k, v)| f(k, v)).collect()
+}
+
+fn station(name: &str) -> u8 {
+    STATIONS.iter().position(|&n| n == name).unwrap_or(STATIONS.len()) as u8
+}
+
+impl WorldRules {
+    pub fn encode_recipes(&self) -> Option<Vec<u8>> {
+        let mut tags: Vec<_> = self.tags.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        tags.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let t = Table {
+            groups: [self.shaped.len(), self.loose.len(), self.transmute.len(), self.imbue.len()],
+            book: self.book.iter().map(|r| Row(r.w, r.h, r.key.clone(), Product::from_stack(&r.out),
+                r.cook, r.page.clone(), r.group.clone(), r.station.map(station))).collect(),
+            split: self.split_cooking,
+            cut: sorted(&self.cut, |id, v| (id, v.iter().map(Product::from_stack).collect())),
+            smelt: sorted(&self.smelt, |id, &v| (id, v)),
+            camp: sorted(&self.campfire, |id, &v| (id, v)),
+            cook: sorted(&self.jar_cook, |(s, id), (out, time)| (station(s), id, Product::from_stack(out), *time)),
+            fuel: sorted(&self.fuel, |id, _| (id, [0, 1, 2].map(|i| self.fuel_in(STATIONS[i], id)))),
+            tags,
+        };
+        if !t.bounded() { return None }
+        serde_json::to_vec(&t).ok().filter(|v| v.len() <= MAX_BYTES)
+    }
+
+    pub fn decode_recipes(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > MAX_BYTES { return None }
+        let t: Table = serde_json::from_slice(bytes).ok()?;
+        if !t.bounded() { return None }
+        let mut r = Rules { split_cooking: t.split, remain: rules().remain.clone(), compost: rules().compost.clone(), ..Default::default() };
+        let [a, b, c, d] = t.groups;
+        if a + b + c + d > t.book.len() { return None }
+        for (i, Row(w, h, key, out, cook, page, group, s)) in t.book.into_iter().enumerate() {
+            if key.is_empty() || key.len() > 9 || key.iter().any(|ids| !valid(ids))
+                || page.len() > 256 || group.len() > 32767 || w > 3 || h > 3 {
+                return None;
+            }
+            let out = out.stack()?;
+            let station = match s {
+                Some(k @ 0..=2) if cook > 0 => Some(STATIONS[k as usize]),
+                Some(_) => return None,
+                None => None,
+            };
+            if i < a + b + c + d && cook != 0 { return None }
+            match i {
+                _ if i < a && w * h == key.len() => r.shaped.push(Shaped { w, h, key: key.clone(), out }),
+                _ if i < a => return None,
+                _ if i < a + b && (w, h) == (0, 0) => r.loose.push(Loose { items: key.clone(), out }),
+                _ if i < a + b => return None,
+                _ if i < a + b + c && (w, h, key.len()) == (0, 0, 2) => r.transmute.push((key[0].clone(), key[1].clone(), out.id)),
+                _ if i < a + b + c => return None,
+                _ if i < a + b + c + d && (w, h, key.len()) == (3, 3, 9) => r.imbue.push((key[4].clone(), key[0].clone(), out)),
+                _ if i < a + b + c + d => return None,
+                _ if cook > 0 && (w, h, key.len()) == (0, 0, 1) => {}
+                _ => return None,
+            }
+            r.book.push(Recipe { w, h, key, out, cook, page, group, station });
+        }
+        for (id, outputs) in t.cut {
+            if !item(id) || outputs.len() > MAX_ROWS { return None }
+            r.cut.insert(id, outputs.into_iter().map(Product::stack).collect::<Option<_>>()?);
+        }
+        for (rows, dest) in [(t.smelt, &mut r.smelt), (t.camp, &mut r.campfire)] {
+            for (id, (out, ticks)) in rows {
+                if !item(id) || !item(out) || ticks == 0 { return None }
+                dest.insert(id, (out, ticks));
+            }
+        }
+        for (s, id, out, ticks) in t.cook {
+            if !item(id) || ticks <= 0 { return None }
+            r.jar_cook.insert((*STATIONS.get(s as usize)?, id), (out.stack()?, ticks));
+        }
+        for (id, times) in t.fuel {
+            if !item(id) || times.iter().any(|&v| v < 0) { return None }
+            for (name, ticks) in STATIONS.into_iter().zip(times) {
+                r.set_fuel(name, id, ticks);
+            }
+        }
+        for (tag, ids) in t.tags {
+            if tag.len() > 32767 || !valid(&ids) { return None }
+            r.tags.insert(tag, ids);
+        }
+        Some(Self(Some(Arc::new(r))))
+    }
+}
+
+fn valid(ids: &[BlockId]) -> bool {
+    ids.len() <= MAX_ROWS && ids.iter().copied().all(item)
+}
+
+impl Table {
+    fn bounded(&self) -> bool {
+        self.groups.iter().all(|&n| n <= MAX_ROWS)
+            && [self.book.len(), self.smelt.len(), self.camp.len(), self.cook.len(), self.cut.len(), self.tags.len(), self.fuel.len()]
+                .into_iter().all(|n| n <= MAX_ROWS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let bytes = WorldRules::default().encode_recipes().unwrap();
+        let r = WorldRules::decode_recipes(&bytes).unwrap();
+        assert_eq!(r.encode_recipes().unwrap(), bytes);
+        assert!(WorldRules::decode_recipes(&bytes[..bytes.len() - 1]).is_none());
+        let mut t: Table = serde_json::from_slice(&bytes).unwrap();
+        t.book[0].3.0 = u32::MAX;
+        assert!(WorldRules::decode_recipes(&serde_json::to_vec(&t).unwrap()).is_none());
+        t.groups[0] = usize::MAX;
+        assert!(!t.bounded());
+    }
+}

@@ -566,12 +566,20 @@ impl Loot {
         let Some(rules) = self.world_table.0.as_mut().and_then(Arc::get_mut) else { return };
         let changed: HashSet<_> = self.packs.iter().flat_map(|p| p.data("context_int_provider", ".json"))
             .filter_map(|(name, _)| name.strip_prefix("minecraft:cooking/").map(str::to_owned)).collect();
+        rules.speed_provider = self.packs.iter().any(|p| p.data("context_float_provider", ".json")
+            .any(|(name, _)| name.starts_with("minecraft:cooking/")));
         if changed.is_empty() {
             return;
         }
         let data: serde_json::Value = serde_json::from_str(include_str!("../../../data/cooking_sources.json")).expect("炉子燃料表损坏");
         for (name, items) in data["fuel"].as_object().into_iter().flatten() {
-            let Some(provider) = book.numbers.get(Provider::Int, &format!("minecraft:cooking/{name}")) else { continue };
+            let source = format!("minecraft:cooking/{name}");
+            let Some(provider) = book.numbers.get(Provider::Int, &source) else {
+                if changed.contains(name) {
+                    warn(format!("燃料提供器 {source} 无法加载，保留内置燃烧时间"));
+                }
+                continue;
+            };
             for station in ["furnace", "blast_furnace", "smoker"] {
                 let Some(block) = world::blocks::reg().default_of(station) else { continue };
                 let mut cx = NumCtx {
@@ -583,6 +591,7 @@ impl Loot {
                     0
                 }).max(0);
                 for id in items.as_array().into_iter().flatten().filter_map(|v| world::blocks::reg().item(v.as_str()?)) {
+                    rules.fuel_sources.insert(id, source.clone());
                     rules.set_fuel(station, id, ticks);
                 }
             }

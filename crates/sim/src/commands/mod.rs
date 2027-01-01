@@ -525,6 +525,28 @@ impl Commands {
         &self.lib.book.loot.world_table
     }
 
+    /// AbstractFurnaceBlockEntity 点火时的方块、天气、存储和记分板上下文。
+    pub(crate) fn ignite(&self, block: world::BlockId, source: Option<&str>, speed: bool,
+        state: crate::hooks::World, random: u64, fallback: (i32, f32)) -> (i32, f32)
+    {
+        use numbers::{Kind, NumCtx};
+        let book = &self.lib.book;
+        let mut cx = NumCtx {
+            book, scoreboard: &self.scoreboard, storage: &self.storage, this: None, target: None,
+            block: Some(block), clock: state.clock, raining: state.rain, thundering: state.thunder, random,
+        };
+        let ticks = source.and_then(|name| book.numbers.get(Kind::Int, name)).map_or(fallback.0, |n| {
+            cx.int(n).unwrap_or(0).max(0)
+        });
+        let multiplier = if speed {
+            let branch = if fallback.1 == 2.0 { "minecraft:cooking/fast_speed_multiplier" } else { "minecraft:cooking/normal_speed_multiplier" };
+            book.numbers.get(Kind::Float, "minecraft:cooking/speed_default")
+                .or_else(|| book.numbers.get(Kind::Float, branch))
+                .map_or(fallback.1, |n| cx.float(n).ok().filter(|s| s.is_finite()).unwrap_or(1.0))
+        } else { fallback.1 };
+        (ticks, multiplier)
+    }
+
     /// 载入了的数值提供器的名字：浮点的、整数的。
     pub fn providers(&self) -> [Vec<&str>; 2] {
         [numbers::Kind::Float, numbers::Kind::Int].map(|k| self.lib.book.numbers.names(k))

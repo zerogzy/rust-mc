@@ -1,28 +1,49 @@
-//! 所有配方摆成一条条能画的样子（尺寸、位置照 JEI 的 VanillaPlugin）。和语言无关，第一次排版时才建。
+//! 所有配方摆成一条条能画的样子（尺寸、位置照 JEI 的 VanillaPlugin）。和语言无关，首次排版和换表时构建。
 
 use modapi::client::overlay::RecipeSource;
 use modapi::client::recipe_view::{Category, Entry, Part, Place, RecipeSlot, Role};
-use modapi::{BlockId, BookRecipe, Stack, rules};
+use modapi::{BlockId, BookRecipe, Stack, WorldRules, rules};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 static TABLE: OnceLock<Vec<Category>> = OnceLock::new();
 
-/// 全部分类；还没 [`init`] 时是空的。
+/// 默认规则的全部分类；还没 [`init`] 时是空的。
 pub fn table() -> &'static [Category] {
     TABLE.get().map_or(&[], |t| t)
 }
 
-/// 第一次调时建。规则表和物品表启动以后不变，所以一个进程只建一份。
+/// 第一次调时建默认表。
 pub fn init(src: &dyn RecipeSource) {
-    TABLE.get_or_init(|| build(src));
+    TABLE.get_or_init(|| build(src, &WorldRules::default()));
 }
 
 /// 书签里的“类/配方”是哪一类的第几条。
 pub fn find(key: &str) -> Option<(usize, usize)> {
+    find_in(table(), key)
+}
+
+/// 排版条目和它们使用的配方书一起持有，摆放下标只在这份书里解释。
+pub(crate) struct Table {
+    pub(crate) world: WorldRules,
+    pub(crate) categories: Vec<Category>,
+}
+
+impl Table {
+    pub(crate) fn new(src: &dyn RecipeSource, world: WorldRules) -> Self {
+        let categories = build(src, &world);
+        Self { world, categories }
+    }
+
+    pub(crate) fn find(&self, key: &str) -> Option<(usize, usize)> {
+        find_in(&self.categories, key)
+    }
+}
+
+fn find_in(table: &[Category], key: &str) -> Option<(usize, usize)> {
     let uid = key.split('/').next()?;
-    let c = table().iter().position(|c| c.uid == uid)?;
-    Some((c, table()[c].list.iter().position(|e| e.key(uid) == key)?))
+    let c = table.iter().position(|c| c.uid == uid)?;
+    Some((c, table[c].list.iter().position(|e| e.key(uid) == key)?))
 }
 
 fn slot(x: f32, y: f32, role: Role, items: Vec<Stack>) -> RecipeSlot {
@@ -49,7 +70,7 @@ fn cell(i: usize, w: usize, h: usize) -> usize {
     }
 }
 
-fn crafting(r: &'static BookRecipe, out: Vec<Stack>) -> Entry {
+fn crafting(r: &BookRecipe, out: Vec<Stack>, place: Option<Place>) -> Entry {
     let mut slots: Vec<RecipeSlot> = (0..9).map(|i| slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, vec![])).collect();
     let size = match r.key.len() {
         _ if r.w > 0 => (r.w, r.h),
@@ -64,16 +85,27 @@ fn crafting(r: &'static BookRecipe, out: Vec<Stack>) -> Entry {
     }
     slots.push(slot(95.0, 19.0, Role::Out, out));
     // 地图要的是那一张，没法自动摆
-    let place = (!r.key.iter().any(|k| k.iter().any(|&i| ["filled_map", "firework_star"].contains(&Stack::new(i, 1).name())))).then_some(Place::Recipe(r));
+    let place = place.filter(|_| !r.key.iter().any(|k| k.iter().any(|&i| ["filled_map", "firework_star"].contains(&Stack::new(i, 1).name()))));
     Entry { shapeless: r.w == 0, ..entry(slots, vec![Part::Arrow(61.0, 19.0)], place) }
 }
 
-fn build(src: &dyn RecipeSource) -> Vec<Category> {
-    let r = rules();
+fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
+    let default = r.same(&WorldRules::default());
+    // 先取配方书下标再分组，界面条目下标不参与摆放。
+    let book_place = |i: usize| {
+        if default {
+            Some(Place::Recipe(&rules().book[i]))
+        } else {
+            u32::try_from(i).ok().map(Place::WorldRecipe)
+        }
+    };
     let all = src.items();
-    let mut fuels: Vec<(i32, BlockId)> = all.iter().map(|&i| (r.fuel(i), i)).filter(|f| f.0 > 0).collect();
-    fuels.sort_by_key(|f| f.0);
-    let any_fuel: Vec<Stack> = fuels.iter().map(|f| Stack::new(f.1, 1)).collect();
+    let fuels_for = |block: &str| {
+        let burn = |i| if default { r.fuel(i) } else { r.fuel_in(block, i) };
+        let mut fuels: Vec<_> = all.iter().map(|&i| (burn(i), i)).filter(|f| f.0 > 0).collect();
+        fuels.sort_by_key(|f| f.0);
+        fuels
+    };
     let mut out = Vec::new();
     let mut add = |uid: &'static str, icon: &str, w: f32, h: f32, stations: &[&str], list: Vec<Entry>| {
         if let Some(icon) = Stack::named(icon, 1) {
@@ -82,26 +114,36 @@ fn build(src: &dyn RecipeSource) -> Vec<Category> {
         }
     };
 
-    let list = r.book.iter().filter(|b| b.cook == 0).map(|b| crafting(b, vec![b.out.clone()])).chain(src.special().into_iter().map(|(b, o)| crafting(b, o))).collect();
+    let list = r.book.iter().enumerate().filter(|(_, b)| b.cook == 0)
+        .map(|(i, b)| crafting(b, vec![b.out.clone()], book_place(i)))
+        .chain(src.special().into_iter().map(|(b, o)| crafting(b, o, Some(Place::Recipe(b)))))
+        .collect();
     add("crafting", "crafting_table", 116.0, 54.0, &["crafting_table", "crafter"], list);
 
     let cut = |&i: &BlockId| r.cut(i).iter().map(move |o| entry(vec![slot(1.0, 9.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o.clone()])], vec![Part::Arrow(26.0, 9.0)], None));
     add("stonecutting", "stonecutter", 82.0, 34.0, &["stonecutter"], all.iter().flat_map(cut).collect());
 
-    let furnaces = [("smelting", "furnace", 116.0), ("smoking", "smoker", 82.0), ("blasting", "blast_furnace", 82.0)];
-    for (uid, block, w) in furnaces {
-        let list = r.book.iter().filter(|b| b.cook > 0).filter_map(|b| {
+    let furnaces = [
+        ("smelting", "smelting_fuel", "furnace", 116.0, 1),
+        ("smoking", "smoking_fuel", "smoker", 82.0, 2),
+        ("blasting", "blasting_fuel", "blast_furnace", 82.0, 2),
+    ];
+    let fuels = furnaces.map(|(_, _, block, _, _)| fuels_for(block));
+    for ((uid, _, block, w, _), fuels) in furnaces.into_iter().zip(&fuels) {
+        let any_fuel: Vec<_> = fuels.iter().map(|&(_, i)| Stack::new(i, 1)).collect();
+        let list = r.book.iter().enumerate().filter(|(_, b)| b.cook > 0).filter_map(|(i, b)| {
+            let ingredients = b.key.first()?;
             // 模组 jar 的只归写明的那种炉子（mod-recipes-loot design.md D2）
             let time = match b.station {
                 Some(s) if s == block => b.cook,
                 Some(_) => return None,
-                None => i32::from(r.smelt_in(block, *b.key[0].first()?)?.1),
+                None => i32::from(r.smelt_in(block, *ingredients.first()?)?.1),
             };
             let time = time as u32;
             Some(entry(
-                vec![slot(1.0, 1.0, Role::In, stacks(&b.key[0])), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out.clone()])],
+                vec![slot(1.0, 1.0, Role::In, stacks(ingredients)), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out.clone()])],
                 vec![Part::Cook(if w == 82.0 { 26.0 } else { (w - 24.0) / 2.0 }, 17.0, time), Part::Flame(1.0, 20.0, 300), Part::Seconds(time / 20)],
-                Some(Place::Recipe(b)),
+                book_place(i),
             ))
         });
         add(uid, block, w, 54.0, &[block], list.collect());
@@ -123,11 +165,13 @@ fn build(src: &dyn RecipeSource) -> Vec<Category> {
     };
     add("compost", "composter", 120.0, 18.0, &["composter"], all.iter().filter_map(compost).collect());
 
-    for (uid, block, speed) in [("smelting_fuel", "furnace", 1), ("smoking_fuel", "smoker", 2), ("blasting_fuel", "blast_furnace", 2)] {
+    for ((_, uid, block, _, speed), fuels) in furnaces.into_iter().zip(&fuels) {
         let list = fuels.iter().map(|&(burn, i)| {
+            // 世界表给出该炉的实际耗时，默认表仍按原来的速度换算。
+            let time = if default { burn / speed } else { burn };
             entry(
                 vec![slot(1.0, 17.0, Role::In, stacks(&[i]))],
-                vec![Part::Flame(1.0, 0.0, (burn as u32 / speed).max(1)), Part::Count(burn as f32 / 200.0)],
+                vec![Part::Flame(1.0, 0.0, (time as u32).max(1)), Part::Count(burn as f32 / 200.0)],
                 Some(Place::Fuel(i)),
             )
         });
@@ -148,7 +192,7 @@ fn build(src: &dyn RecipeSource) -> Vec<Category> {
         for e in &mut c.list {
             let n = seen.entry(e.key(c.uid)).or_insert(0);
             e.nth = *n;
-            *n += 1;
+            *n = n.saturating_add(1);
         }
     }
     out

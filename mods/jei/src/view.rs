@@ -1,10 +1,11 @@
 //! 配方窗口（JEI 的 RecipesGui）：上面是分类页签，中间一页几条配方，左边是用什么方块做，每条右边有 + 和书签。
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::overlay::{BAR, GRAY, Hit, Look, R, RED, WHITE, center, fill, item, nine, part, sprite};
-use crate::recipes::table;
+use crate::recipes::Table;
 use modapi::client::GuiGraphics;
 use modapi::client::overlay::{RecipeSource, Station};
 use modapi::client::recipe_view::{Part, Place, Role};
@@ -33,6 +34,7 @@ struct Shown {
 }
 
 pub struct View {
+    table: Arc<Table>,
     /// 查的是什么；None = 全部配方。
     focus: Option<(BlockId, Role)>,
     /// (哪一类, 这一类里的哪几条)。
@@ -58,8 +60,9 @@ pub struct View {
 }
 
 impl View {
-    fn new(focus: Option<(BlockId, Role)>, cats: Vec<(usize, Vec<usize>)>) -> Option<Self> {
+    fn new(table: Arc<Table>, focus: Option<(BlockId, Role)>, cats: Vec<(usize, Vec<usize>)>) -> Option<Self> {
         (!cats.is_empty()).then(|| Self {
+            table,
             focus,
             cats,
             sel: 0,
@@ -82,24 +85,26 @@ impl View {
     }
 
     /// 做它的 / 用到它的。用途里先列它自己当工作方块的那几类（整类）。
-    pub fn of(id: BlockId, role: Role) -> Option<Self> {
-        let t = table();
+    pub fn of(table: Arc<Table>, id: BlockId, role: Role) -> Option<Self> {
+        let t = &table.categories;
         let station = |c: usize| role == Role::In && t[c].stations.iter().any(|s| s.id == id);
         let whole = (0..t.len()).filter(|&c| station(c)).map(|c| (c, (0..t[c].list.len()).collect::<Vec<_>>()));
         let some = (0..t.len()).filter(|&c| !station(c)).map(|c| (c, (0..t[c].list.len()).filter(|&e| t[c].list[e].has(id, role)).collect::<Vec<_>>()));
-        Self::new(Some((id, role)), whole.chain(some).filter(|c| !c.1.is_empty()).collect())
+        let cats = whole.chain(some).filter(|c| !c.1.is_empty()).collect();
+        Self::new(table, Some((id, role)), cats)
     }
 
     /// 这几类的全部配方。
-    pub fn all(uids: &[&str]) -> Option<Self> {
-        let t = table();
-        Self::new(None, uids.iter().filter_map(|u| t.iter().position(|c| c.uid == *u)).map(|c| (c, (0..t[c].list.len()).collect())).collect())
+    pub fn all(table: Arc<Table>, uids: &[&str]) -> Option<Self> {
+        let t = &table.categories;
+        let cats = uids.iter().filter_map(|u| t.iter().position(|c| c.uid == *u)).map(|c| (c, (0..t[c].list.len()).collect())).collect();
+        Self::new(table, None, cats)
     }
 
     /// 所有类的全部配方，停在现在这一类。
     pub fn everything(&self) -> Option<Self> {
         self.focus?;
-        let mut v = Self::all(&table().iter().map(|c| c.uid).collect::<Vec<_>>())?;
+        let mut v = Self::all(self.table.clone(), &self.table.categories.iter().map(|c| c.uid).collect::<Vec<_>>())?;
         v.sel = self.cats[self.sel].0;
         Some(v)
     }
@@ -126,6 +131,8 @@ impl View {
 
     fn select(&mut self, i: usize) {
         (self.sel, self.first, self.order, self.tab_page) = (i, 0, None, None);
+        // 下一次排版前不能用旧页的条目下标访问新分类。
+        self.shown.clear();
     }
 
     /// 翻页、换类。返回有没有动。
@@ -152,7 +159,7 @@ impl View {
 
     pub fn place(&self, i: usize) -> Option<Place> {
         let s = self.shown.get(i)?;
-        matches!(s.put, Some((_, Can::Yes))).then(|| table()[self.cats[self.sel].0].list[s.entry].place).flatten()
+        matches!(s.put, Some((_, Can::Yes))).then(|| self.table.categories[self.cats[self.sel].0].list[s.entry].place).flatten()
     }
 
     /// 窗口连同左边挂着的东西最左到哪。
@@ -170,7 +177,7 @@ impl View {
     }
 
     fn can(&self, e: usize, st: Station, src: &dyn RecipeSource) -> Can {
-        let entry = &table()[self.cats[self.sel].0].list[e];
+        let entry = &self.table.categories[self.cats[self.sel].0].list[e];
         let mut have = self.have.clone();
         let mut lack = Vec::new();
         for (i, s) in entry.slots.iter().enumerate().filter(|(_, s)| s.role == Role::In && !s.items.is_empty()) {
@@ -179,24 +186,26 @@ impl View {
                 None => lack.push(i),
             }
         }
-        match entry.place {
-            Some(Place::Recipe(r)) => {
-                if st == Station::Craft(2) && (r.w > 2 || r.h > 2 || r.key.len() > 4) {
-                    Can::TooLarge
-                } else if src.can_craft(r, &self.have) {
-                    Can::Yes
-                } else {
-                    Can::Missing(lack)
-                }
+        let recipe = match entry.place {
+            Some(Place::Recipe(r)) => Some(r),
+            Some(Place::WorldRecipe(i)) => self.table.world.book.get(i as usize),
+            Some(Place::Fuel(_)) if lack.is_empty() => return Can::Yes,
+            _ => None,
+        };
+        if let Some(r) = recipe {
+            if st == Station::Craft(2) && (r.w > 2 || r.h > 2 || r.key.len() > 4) {
+                return Can::TooLarge;
             }
-            Some(Place::Fuel(_)) if lack.is_empty() => Can::Yes,
-            _ => Can::Missing(lack),
+            if src.can_craft(r, &self.have) {
+                return Can::Yes;
+            }
         }
+        Can::Missing(lack)
     }
 
     /// RecipesGui.updateLayout。items = 手上有的东西（物品栏和合成格）。
     pub fn layout(&mut self, g: &mut dyn GuiGraphics, st: Station, items: &[Slot], src: &dyn RecipeSource, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) {
-        let t = table();
+        let t = &self.table.categories;
         let ci = self.cats[self.sel].0;
         let cat = &t[ci];
         if self.stamp != items {
@@ -293,7 +302,7 @@ impl View {
     }
 
     pub fn hit(&self, m: (f32, f32)) -> Option<Hit> {
-        let cat = &table()[self.cats[self.sel].0];
+        let cat = &self.table.categories[self.cats[self.sel].0];
         for (r, h) in self.nav.iter().zip([Hit::Category(-1), Hit::Category(1), Hit::RecipePage(-1), Hit::RecipePage(1)]) {
             if r.has(m) {
                 return Some(h);
@@ -333,7 +342,7 @@ impl View {
 
     /// 这一格现在显示哪个：查的就是它就一直显示它；和查的那一格一一对应的（染色之类）跟着它；别的一秒换一个。
     fn now(&self, e: usize, k: usize, time: Duration) -> Option<Stack> {
-        let slots = &table()[self.cats[self.sel].0].list[e].slots;
+        let slots = &self.table.categories[self.cats[self.sel].0].list[e].slots;
         let items = &slots[k].items;
         if items.is_empty() {
             return None;
@@ -351,13 +360,13 @@ impl View {
     pub fn stack(&self, h: Hit, time: Duration) -> Option<Stack> {
         match h {
             Hit::Slot(i, k) => self.now(self.shown.get(i)?.entry, k, time),
-            Hit::Station(i) => table()[self.cats[self.sel].0].stations.get(i).cloned(),
+            Hit::Station(i) => self.table.categories[self.cats[self.sel].0].stations.get(i).cloned(),
             _ => None,
         }
     }
 
     pub fn draw(&self, g: &mut dyn GuiGraphics, look: &Look, time: Duration, marked: &dyn Fn(usize, usize) -> bool, sort: [bool; 2]) {
-        let t = table();
+        let t = &self.table.categories;
         let ci = self.cats[self.sel].0;
         let cat = &t[ci];
         nine(g, "gui_background", self.area, 16.0);
@@ -506,7 +515,7 @@ impl View {
         let mut t = |k: &str, c: u32| (g.translate(k, &[]), c);
         let ci = self.cats[self.sel].0;
         match h {
-            Hit::Tab(i) => vec![t(&table()[self.cats[i].0].title, WHITE)],
+            Hit::Tab(i) => vec![t(&self.table.categories[self.cats[i].0].title, WHITE)],
             Hit::Title => vec![t("jei.show_all", GRAY)],
             Hit::First(i) => vec![t(&format!("jei.sort{i}.{}", if sort[i] { "on" } else { "off" }), WHITE)],
             Hit::Mark(i) => vec![t(if marked(ci, self.shown[i].entry) { "jei.mark.remove" } else { "jei.mark.add" }, WHITE)],
@@ -534,22 +543,45 @@ mod tests {
     use super::*;
     use crate::fake::Fake;
 
+    // world-recipes / 玩家看到的配方 / 重载时查询和摆放一起切换。
+    #[test]
+    fn 世界配方按原料和产物都能查到同一个摆放下标() {
+        let hooks = modtest::sim::hooks::Hooks::empty();
+        let pack = modtest::RulesDir::new();
+        std::fs::create_dir_all(pack.path().join("data/world_test/recipe")).unwrap();
+        pack.write("data/world_test/recipe/pair.json", r#"{"type":"minecraft:crafting_shaped","pattern":["DD"],"key":{"D":"minecraft:dirt"},"result":{"id":"minecraft:bedrock"}}"#);
+        let mut cmd = modtest::sim::commands::Commands::new(None, &hooks);
+        cmd.load_packs(vec![modtest::modjar::pack::Pack::open(pack.path()).unwrap()], &hooks);
+        let table = Arc::new(Table::new(&Fake, cmd.world_rules().clone()));
+        let id = |n: &str| Stack::named(n, 1).unwrap().id;
+        let out = View::of(table.clone(), id("bedrock"), Role::Out).unwrap();
+        let (cat, entries) = &out.cats[0];
+        let entry = &table.categories[*cat].list[entries[0]];
+        let Some(Place::WorldRecipe(i)) = entry.place else { panic!("缺少世界配方下标") };
+        assert_eq!(table.world.book[i as usize].key, [vec![id("dirt")].into_boxed_slice(), vec![id("dirt")].into_boxed_slice()]);
+        let uses = View::of(table.clone(), id("dirt"), Role::In).unwrap();
+        assert!(uses.cats.iter().any(|(c, list)| c == cat && list.contains(&entries[0])));
+        cmd.load_packs(vec![], &hooks);
+        let next = Arc::new(Table::new(&Fake, cmd.world_rules().clone()));
+        assert!(View::of(next, id("bedrock"), Role::Out).is_none());
+    }
+
     #[test]
     fn lookups() {
-        crate::recipes::init(&Fake);
+        let table = Arc::new(Table::new(&Fake, Fake.world_recipes()));
         let id = |n: &str| Stack::named(n, 1).unwrap().id;
-        let uids = |v: &View| v.cats.iter().map(|c| table()[c.0].uid).collect::<Vec<_>>();
-        let v = View::of(id("charcoal"), Role::Out).unwrap();
+        let uids = |v: &View| v.cats.iter().map(|c| v.table.categories[c.0].uid).collect::<Vec<_>>();
+        let v = View::of(table.clone(), id("charcoal"), Role::Out).unwrap();
         assert_eq!(uids(&v), ["smelting"]); // 原版产出木炭的配方只有熔炼（VanillaRecipeProvider 的 LOGS_THAT_BURN）
         // 按产出查、跨好几类时按表里的顺序排：原版铁锭能合成（铁块拆、铁粒合），也能熔炼（粗铁、铁矿石）
-        assert_eq!(uids(&View::of(id("iron_ingot"), Role::Out).unwrap()), ["crafting", "smelting"]);
-        assert!(View::of(id("bedrock"), Role::Out).is_none());
+        assert_eq!(uids(&View::of(table.clone(), id("iron_ingot"), Role::Out).unwrap()), ["crafting", "smelting"]);
+        assert!(View::of(table.clone(), id("bedrock"), Role::Out).is_none());
         // 熔炉的用途：它自己烧的那两类整类都列，还有拿它合成的（合成那类在表里更靠前，工作站的照样排前面）
-        assert_eq!(uids(&View::of(id("furnace"), Role::In).unwrap()), ["smelting", "smelting_fuel", "crafting"]);
+        assert_eq!(uids(&View::of(table.clone(), id("furnace"), Role::In).unwrap()), ["smelting", "smelting_fuel", "crafting"]);
         // 能用任何木板的配方：查橡木就一直显示橡木
-        let v = View::of(id("oak_planks"), Role::In).unwrap();
+        let v = View::of(table, id("oak_planks"), Role::In).unwrap();
         let (c, l) = &v.cats[0];
-        let stick = l.iter().position(|&e| table()[*c].list[e].out().unwrap().name() == "stick").unwrap();
+        let stick = l.iter().position(|&e| v.table.categories[*c].list[e].out().unwrap().name() == "stick").unwrap();
         for s in [0, 5, 9] {
             assert_eq!(v.now(l[stick], 1, Duration::from_secs(s)).unwrap().name(), "oak_planks");
         }
@@ -557,10 +589,10 @@ mod tests {
 
     #[test]
     fn plus_button() {
-        crate::recipes::init(&Fake);
+        let table = Arc::new(Table::new(&Fake, Fake.world_recipes()));
         let s = |n: &str, c: u8| Some(Stack::named(n, c).unwrap());
         let id = |n: &str| Stack::named(n, 1).unwrap().id;
-        let mut v = View::of(id("chest"), Role::Out).unwrap();
+        let mut v = View::of(table, id("chest"), Role::Out).unwrap();
         let e = v.cats[0].1[0];
         v.have = Fake.count(&[s("oak_planks", 5), s("birch_planks", 3)]);
         assert!(v.can(e, Station::Craft(3), &Fake) == Can::Yes);
