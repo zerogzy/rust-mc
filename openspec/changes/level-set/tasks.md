@@ -25,9 +25,9 @@
 - [x] 3.1 写接口：`Parked`、`Game::elsewhere`、`Game::in_level`、`EditWorld::turn_to`、`Level::can_have_weather`。验证：`cargo check --workspace --all-targets` 通过。
 - [x] 3.2 派子代理按 `specs/level-set` 的「几个世界每刻轮流走」「整个服务器共用的状态」「天气」「没人的世界停下来」、「世界事件每个世界一次」的「每刻」「处理器改方块」写场景测试，放 `crates/game/tests/scenario/level_set.rs`，用内存里的平地世界；天气的放 `crates/sim/tests/scenario/level_set.rs`。验证：能编译，因为没有实现而失败。
 - [x] 3.3 实现（design.md D1～D3、D6）和单元测试：每个共用的字段换得过去、嵌套的 `in_level`、中途 panic 换得回来、别的世界的生物标签不丢、别的世界里漏斗碰到的战利品箱照样掷。验证：3.2 的场景通过；`cargo test -p sim`、`-p game` 通过。
-- [ ] 3.4 提交前自查，按稳定性能审查必查项过一遍。验证：同 2.4。
-- [ ] 3.5 用 `bench_hooks` 量挖方块、爆炸、自然生成、随机刻，和 `227b81a75` 比。验证：`bench.md` 有两边的提交号和数字，差别在 4% 以内，超过的查明原因。
-- [ ] 3.6 源码对照：派只读子代理对照 `MinecraftServer.tickChildren`、`ServerLevel.tick`、`advanceWeatherCycle`、`tickTime`、`Level.canHaveWeather`。验证：`review.md` 有意见和处理。
+- [x] 3.4 提交前自查，按稳定性能审查必查项过一遍。验证：同 2.4。
+- [x] 3.5 用 `bench_hooks` 量挖方块、爆炸、自然生成、随机刻，和 `227b81a75` 比。验证：`bench.md` 有两边的提交号和数字，差别在 4% 以内，超过的查明原因。
+- [x] 3.6 源码对照：派只读子代理对照 `MinecraftServer.tickChildren`、`ServerLevel.tick`、`advanceWeatherCycle`、`tickTime`、`Level.canHaveWeather`。验证：`review.md` 有意见和处理。
 
 ## 4. 服务器开、存、关几个世界
 
