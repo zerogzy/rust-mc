@@ -417,6 +417,26 @@ fn 点火时才按速度提供器计算总时长() {
     assert_eq!(items(&g, AT)[2], st("glass", 1));
 }
 
+// world-recipes / 世界里的制作和结算 / 炉子和营火
+#[test]
+fn 燃烧时更换原料重算烧制时间() {
+    let packs = Packs::new();
+    packs.recipe("quick", cooking("minecraft:smelting", "minecraft:flint", "minecraft:glass", 1, 1));
+    let (mut g, mut w) = game(&packs);
+    put(&mut g, &mut w, AT, block("furnace"), &[st("flint", 1), st("coal", 1), None]);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(items(&g, AT)[2], st("glass", 1));
+    let be = g.lv.entities.get_mut(&AT).unwrap();
+    be.items[2] = None;
+    be.items[0] = st("cobblestone", 1);
+    ticks(&mut g, &mut w, 2);
+    assert_eq!(g.lv.entities[&AT].furnace_times()[2..], [2, 200]);
+    assert_eq!(items(&g, AT)[2], None);
+    g.lv.entities.get_mut(&AT).unwrap().items[0] = st("flint", 1);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(items(&g, AT)[2], st("glass", 1));
+}
+
 fn select_cut(g: &mut Game, w: &mut Flat) {
     g.act(Action::ContainerButtonClick { container_id: g.menu.id, button_id: 0 }, w);
 }

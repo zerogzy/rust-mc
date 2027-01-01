@@ -220,7 +220,7 @@ pub struct BlockEntity {
     /// 合成器：停用的格子（按位）。书架：最后动的那格 + 1。架子：东西贴着底边摆是 1（`align_items_to_bottom`）。鸡笼：饱几分、血 ×2；还有多久饿、掉血、下蛋（total）。
     pub data: [u16; 4],
     /// 熔炉计时用完整整数；data 只保留菜单和渲染所见的低 16 位。
-    pub furnace: Option<Box<[i32; 4]>>,
+    pub furnace: Option<Box<([i32; 4], Slot)>>,
     /// 当前这份燃料点火时确定的烧制速度。
     pub furnace_speed: Option<f32>,
     pub total: [u16; 4],
@@ -322,12 +322,12 @@ fn ticks_at(k: Kind, id: BlockId) -> bool {
 
 impl BlockEntity {
     pub fn furnace_times(&self) -> [i32; 4] {
-        self.furnace.as_deref().copied().unwrap_or_else(|| self.data.map(i32::from))
+        self.furnace.as_deref().map(|f| f.0).unwrap_or_else(|| self.data.map(i32::from))
     }
 
     pub fn set_furnace_times(&mut self, times: [i32; 4]) {
         self.data = times.map(|v| v as u16);
-        **self.furnace.get_or_insert_with(Default::default) = times;
+        **self.furnace.get_or_insert_with(Default::default) = (times, self.items.first().copied().flatten());
     }
 }
 
@@ -1965,6 +1965,17 @@ impl Edits<'_> {
         let recipes = &self.lv.recipes;
         let be = self.lv.entities.entry(p).or_insert_with(|| fresh(id));
         let mut timer = be.furnace_times();
+        // 菜单、漏斗和命令都能换原料。只在原料种类或组件改变时清进度，换表和叠加数量都不清。
+        if let Some(last) = be.furnace.as_deref().map(|f| f.1)
+            && !match (last, be.items[0]) {
+                (Some(a), Some(b)) => a.same(&b),
+                (None, None) => true,
+                _ => false,
+            }
+        {
+            timer[2..].fill(0);
+            be.set_furnace_times(timer);
+        }
         if timer[0] == 0 && timer[2] == 0 && (be.items[0].is_none() || be.items[1].is_none()) {
             return;
         }
@@ -2004,7 +2015,7 @@ impl Edits<'_> {
             match fits {
                 Some((o, time)) if timer[0] > 0 => {
                     let time = duration(time, be.furnace_speed.unwrap_or(1.0));
-                    if timer[3] <= 0 {
+                    if timer[2] == 0 || timer[3] <= 0 {
                         timer[3] = time;
                     }
                     timer[2] = timer[2].saturating_add(1);
@@ -2051,7 +2062,7 @@ impl Edits<'_> {
         for i in 0..4 {
             if let Some(s) = be.items[i].clone() {
                 if lit {
-                    be.data[i] += 1;
+                    be.data[i] = be.data[i].saturating_add(1);
                     if be.data[i] >= be.total[i] {
                         done.push(recipes.campfire_cook(s.id).map_or(s, |o| o.0));
                         be.items[i] = None;

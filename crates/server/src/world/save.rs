@@ -464,7 +464,7 @@ impl Inside {
         if k == sim::level::Kind::Furnace {
             b.set_furnace_times(self.data);
         } else {
-            b.data = self.data.map(|v| v as u16);
+            b.data = self.data.map(|v| u16::try_from(v).unwrap_or_default());
         }
         b
     }
