@@ -223,6 +223,31 @@ fn 睡着时被命令传送走() {
     }
 }
 
+// village-blocks / 床有没有人 / 相对传送从起床处算
+#[test]
+fn 相对传送从起床处算() {
+    for i in 0..2 {
+        let mut control = Rig::new();
+        control.sleep(i);
+        let (pos, yaw) = control.on(i, |g, w| {
+            g.wake(w);
+            (g.player.pos, g.player.y_rot)
+        });
+        for (tail, dy, dx) in [("", 0.0, 0.0), (" ~20 ~15", 20.0, 15.0)] {
+            let mut r = Rig::new();
+            r.sleep(i);
+            r.on(i, |g, w| {
+                let out = g.execute(&format!("tp @s ~ ~5 ~{tail}"), PermissionLevel::Gamemasters, w);
+                assert!(out.error.is_none(), "{:?}", out.error);
+                assert_eq!(g.player.pos, pos + DVec3::Y * 5.0);
+                assert_eq!((g.player.y_rot - yaw - dy).rem_euclid(360.0), 0.0);
+                assert_eq!(g.player.x_rot, dx);
+            });
+            r.assert_left(i, "相对传送以后");
+        }
+    }
+}
+
 // village-blocks / 床有没有人 / 睡着时离开（死后重生：死了过一会儿再点，和同一刻里马上点）
 #[test]
 fn 睡着时死后重生() {

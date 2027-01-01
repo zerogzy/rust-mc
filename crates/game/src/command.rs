@@ -187,6 +187,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn give(&mut self, s: Stack) -> u8 {
         self.g.inv.add(s, false)
     }
+    fn wake_for_teleport(&mut self) {
+        self.g.wake(self.w.0);
+    }
     fn teleported(&mut self, turn: Turn) {
         self.g.moved(turn);
     }
