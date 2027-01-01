@@ -246,6 +246,32 @@ const PLAIN: StackCodec = (
     },
 );
 
+/// 模组消息里的物品和普通物品栏用同一套组件编码。不能用存档里的内容表。
+pub type NetworkCodec = (fn(&Stack) -> Vec<u8>, fn(&[u8]) -> Slot);
+static NETWORK: std::sync::OnceLock<NetworkCodec> = std::sync::OnceLock::new();
+
+pub fn set_network_stack_codec(codec: NetworkCodec) {
+    let _ = NETWORK.set(codec);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NetworkStack(pub Stack);
+
+impl serde::Serialize for NetworkStack {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let codec = NETWORK.get().ok_or_else(|| serde::ser::Error::custom("没登记物品的网络编码"))?;
+        s.serialize_bytes(&(codec.0)(&self.0))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for NetworkStack {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let codec = NETWORK.get().ok_or_else(|| serde::de::Error::custom("没登记物品的网络编码"))?;
+        let bytes = Vec::<u8>::deserialize(d)?;
+        (codec.1)(&bytes).map(Self).ok_or_else(|| serde::de::Error::custom("模组消息里的物品不对"))
+    }
+}
+
 /// 一串能存进附件的物品（`ItemStack.save`、`ItemStack.parse`）。读档时认不出来的丢掉。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedStacks(pub Vec<Stack>);

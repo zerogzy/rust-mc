@@ -1023,16 +1023,17 @@ impl<'de> Deserialize<'de> for Saved {
 }
 
 mod one_shown {
-    use super::{Saved, Stack};
+    use super::Stack;
+    use modapi::NetworkStack;
     use modapi::AIR;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
     pub fn serialize<S: Serializer>(v: &Option<(Stack, u8, i8)>, s: S) -> Result<S::Ok, S::Error> {
-        v.clone().map(|(x, r, z)| (Saved(x), r, z)).serialize(s)
+        v.clone().map(|(x, r, z)| (NetworkStack(x), r, z)).serialize(s)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<(Stack, u8, i8)>, D::Error> {
-        let v = Option::<(Saved, u8, i8)>::deserialize(d)?;
+        let v = Option::<(NetworkStack, u8, i8)>::deserialize(d)?;
         Ok(v.filter(|v| v.0.0.id != AIR).map(|(x, r, z)| (x.0, r, z)))
     }
 }

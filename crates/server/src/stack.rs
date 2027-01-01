@@ -51,6 +51,17 @@ static NAMES: LazyLock<Names> = LazyLock::new(|| {
 /// 登记组件的名字。服务端读客户端发来的东西时只认登记过的名字，所以开始收包之前要调。
 pub fn init() {
     LazyLock::force(&NAMES);
+    sim::hooks::server::set_network_stack_codec((|s| encode(&write(s)), |bytes| {
+        if bytes.len() > MAX_ITEM {
+            return None;
+        }
+        let mut r = ByteReader::new(bytes);
+        let item = ITEM_STACK.decode(&mut r).ok()?;
+        if r.remaining() != 0 {
+            return None;
+        }
+        read(&item).ok()?
+    }));
 }
 
 

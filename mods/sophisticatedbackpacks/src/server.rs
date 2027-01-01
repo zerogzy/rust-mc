@@ -2,7 +2,8 @@
 
 use crate::menu::{Fx, PackMenu, prepare};
 use crate::net::{self, Ask, Tell, View};
-use crate::packs::{self as bp, Look, Packs, Saved, Store, StoreKey};
+use crate::packs::{self as bp, Look, Packs, Store, StoreKey};
+use modapi::NetworkStack;
 use crate::work::{self, Where};
 use modapi::building::sim::level::Event;
 use modapi::payload::{RegisterPayloads, of};
@@ -101,7 +102,7 @@ impl Host {
         }
         prepare(&mut lv, pack);
         lv.refresh_look(pack);
-        let view = Box::new(View::new(at, pack, Saved(s), &lv, cx.items, creative(cx)));
+        let view = Box::new(View::new(at, pack, NetworkStack(s), &lv, cx.items, creative(cx)));
         session.lock().open = Some(Opened { menu: PackMenu::new(at, pack), sent: Some(view.clone()), seq: 0, told: 0 });
         self.tell.reply(Tell::Open(view));
         self.publish(&mut lv);
@@ -136,7 +137,7 @@ impl Host {
         prepare(lv, pack);
         lv.refresh_look(pack);
         let Some(item) = item else { return };
-        let view = Box::new(View::new(at, pack, Saved(item), lv, cx.items, creative(cx)));
+        let view = Box::new(View::new(at, pack, NetworkStack(item), lv, cx.items, creative(cx)));
         if o.seq != o.told || o.sent.as_ref() != Some(&view) {
             o.told = o.seq;
             o.sent = Some(view.clone());

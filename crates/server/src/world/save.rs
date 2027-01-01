@@ -854,6 +854,7 @@ struct SnapshotData {
 /// 装上模组附件里物品、方块、生物的写法，和存档里别处的一样（烟花、枪、染色都留着，ftb-essentials-mod design.md D1、
 /// carryon-logic design.md D4）。方块、生物身上的附件按 `hooks`（启动时那份总线）认。读存档之前调，进程里第一次有效。
 pub fn install_codecs(hooks: &Arc<sim::hooks::Hooks>) {
+    crate::stack::init();
     use sim::hooks::{BlockSnapshot, SnapshotCodec};
     static HOOKS: std::sync::OnceLock<Arc<sim::hooks::Hooks>> = std::sync::OnceLock::new();
     let _ = HOOKS.set(hooks.clone());
