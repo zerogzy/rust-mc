@@ -7,7 +7,7 @@
 特殊配方（`Recipe.isSpecial`：`crafting_special_*`、`crafting_decorated_pot`、`brewing`）学不会，不写。
 
 另写一份烧炼配方的经验 crates/sim/data/vanilla_cooking.txt（openspec 变更 experience-orbs，design.md D7），每行：
-配方名 炉子 原料|原料… 成品 经验。
+配方名 炉子 原料|原料… 成品 经验。烧炼的 #标签 留到运行时和烧炼规则一起展开。
 """
 import json
 import sys
@@ -79,7 +79,9 @@ with zipfile.ZipFile(sys.argv[1]) as jar:
         elif kind in OTHER:
             lines.append(f"{name} 1")
             if kind in COOKING:
-                need = "|".join(dict.fromkeys(items(jar, r["ingredient"])))
+                raw = r["ingredient"]
+                ingredients = raw if isinstance(raw, list) else [raw]
+                need = "|".join("#" + short(t[1:]) if t.startswith("#") else short(t) for t in ingredients)
                 cooking.append(f"{name} {COOKING[kind]} {need} {short(r['result']['id'])} {r['experience']}")
         else:
             sys.exit(f"{file} 是没见过的种类 {kind}")

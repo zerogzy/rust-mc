@@ -243,7 +243,11 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
         Kind::Furnace => {
             be.data = [int("lit_time_remaining"), int("lit_total_time"), int("cooking_time_spent"), int("cooking_total_time")];
             be.used = match c.get("RecipesUsed") {
-                Some(Tag::Compound(t)) => t.iter().filter_map(|(id, n)| Some((Name::new(&super::full_id(id)), n.as_f64()? as i32))).collect(),
+                Some(Tag::Compound(t)) => {
+                    // 同一配方的短名与完整名只算一次，和存读经过映射表的结果一致。
+                    let used: std::collections::BTreeMap<_, _> = t.iter().filter_map(|(id, n)| Some((super::full_id(id), n.as_f64()? as i32))).collect();
+                    used.into_iter().map(|(id, n)| (Name::new(&id), n)).collect()
+                }
                 _ => Vec::new(),
             };
         }

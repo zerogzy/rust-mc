@@ -31,6 +31,18 @@ impl AttachmentSyncHandler<Carry> for CarrySync {
     }
 
     fn write(&self, value: &Carry, _: bool, out: &mut Vec<u8>) {
+        // 经验结算记录只随服务端存档，不给旁观客户端。不能动原快照，放回炉子还用得上。
+        let visible;
+        let value = if let Carry::Block(b) = value && b.entity.as_ref().is_some_and(|e| !e.used.is_empty()) {
+            let mut b = b.clone();
+            if let Some(e) = &mut b.entity {
+                std::sync::Arc::make_mut(e).used.clear();
+            }
+            visible = Carry::Block(b);
+            &visible
+        } else {
+            value
+        };
         match serde_json::to_vec(value) {
             Ok(v) => out.extend(v),
             Err(e) => eprintln!("carryon：搬着的东西写不出来，不发：{e}"),

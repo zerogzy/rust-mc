@@ -463,10 +463,12 @@ pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
     }
 }
 
-/// 玩家从炉子里拿走了用配方 `recipe` 烧成的，`items` 是炉子里现在的东西
+/// 玩家从炉子拿走成品，`recipes` 是这次一起结算的配方，`items` 是炉子里现在的东西
 /// （`AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience`）。
-pub fn smelted(lv: &mut Level, recipe: Name, items: &[Slot]) {
-    lv.notes.add(Trigger::RecipeCrafted, || Done { id: recipe.as_str().to_string(), items: items.iter().flatten().cloned().collect(), ..Done::default() });
+pub fn smelted(lv: &mut Level, recipes: Vec<Name>, items: &[Slot]) {
+    if !recipes.is_empty() {
+        lv.notes.add(Trigger::RecipeCrafted, || Done { smelted: Some(recipes.into_boxed_slice()), items: items.iter().flatten().cloned().collect(), ..Done::default() });
+    }
 }
 
 /// 没写命名空间的补上 `minecraft:`。

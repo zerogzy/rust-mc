@@ -128,6 +128,8 @@ pub struct Done {
     pub hit: Option<Hit>,
     /// 配方、战利品表的完整 id。
     pub id: String,
+    /// 同一次取出炉子成品结算的配方，要先全学会，再逐条触发合成。
+    pub smelted: Option<Box<[crate::item::Name]>>,
     /// 合成用掉的材料；物品栏变了时是身上全部的东西。
     pub items: Vec<Stack>,
     /// 物品栏里满的、空的、有东西的各几格。

@@ -97,15 +97,22 @@ const FURNACES: [&str; 3] = ["furnace", "blast_furnace", "smoker"];
 fn vanilla_cooking(r: &mut Rules) {
     for l in include_str!("../data/vanilla_cooking.txt").lines() {
         let mut f = l.split(' ');
-        let (Some(name), Some(station), Some(from), Some(_), Some(xp)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
+        let (Some(name), Some(station), Some(from), Some(out), Some(xp)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
             panic!("vanilla_cooking.txt 坏了：{l}")
         };
         let Some(station) = FURNACES.into_iter().find(|s| *s == station) else { continue };
         let xp = xp.parse().unwrap_or_else(|_| panic!("vanilla_cooking.txt 坏了：{l}"));
         let id = Name::new(&format!("minecraft:{name}"));
         r.cook_xp.insert(id, xp);
-        for i in from.split('|').filter_map(|n| reg().item(n)) {
-            r.cooked.entry((station, i)).or_insert(id);
+        // 与 from_json 一样按合入模组后的标签展开。多个标签重叠时以实际产物为准。
+        for n in from.split('|') {
+            let single = reg().item(n);
+            let inputs = n.strip_prefix('#').map_or(single.as_slice(), |t| r.tags.get(t).map_or(&[], Vec::as_slice));
+            for &i in inputs {
+                if r.smelt.get(&i).is_some_and(|&(o, _)| Some(o) == reg().item(out)) {
+                    r.cooked.entry((station, i)).or_insert(id);
+                }
+            }
         }
     }
 }
