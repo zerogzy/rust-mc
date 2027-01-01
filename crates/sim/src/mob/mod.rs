@@ -679,6 +679,8 @@ pub struct Out {
     pub hit_by: Vec<(usize, u32, bool)>,
     /// `hits` 里第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
+    /// `hits` 里第几条打伤了，就把那个玩家往上抛多少（没算击退抗性）。
+    pub hit_lifts: Vec<(usize, f64)>,
     /// `hits` 里第几条打伤了，才放的声音。
     pub hit_sounds: Vec<(usize, Event)>,
     /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
@@ -707,6 +709,10 @@ pub struct Out {
     pub asks: Vec<(u32, crate::hooks::Cmd)>,
     /// 等着掷的交易（vanilla-extra-villager-mob）：生物走完一刻、打开对着它的菜单之前办。
     pub offers: Vec<crate::trading::OfferRequest>,
+    /// 谁变成了谁（编号）：名字、标签由管着它们的一方带过去。
+    pub converted: Vec<(u32, u32)>,
+    /// 哪个玩家做到了什么、对哪几只（编号）：只算他的，和 [`Self::done`] 不一样。
+    pub achieved: Vec<(u32, Trigger, Vec<u32>)>,
     /// 捡走了地上的哪件东西（编号）几个。
     pub picked: Vec<(u32, u8)>,
 }
@@ -1255,7 +1261,8 @@ impl Mobs {
             }
             let fate = self.fate(v, &m, by);
             match fate {
-                harm::Fate::Die => self.loot(v, &m, by, cause),
+                harm::Fate::Die if self.class_killed(v, i, cause, by) => self.loot(v, &m, by, cause),
+                harm::Fate::Die => {}
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }
@@ -1898,7 +1905,8 @@ impl Mobs {
         if m.moved > m.next_step && m.on_ground {
             m.next_step = m.moved.floor() + 1.0;
             if d2 < 400.0 {
-                self.out.cry(m.pos, m.kind.spec().voice.step, 0.15, 1.0);
+                let volume = types::get(m.kind).map_or(0.15, |t| t.builder.class.step_volume);
+                self.out.cry(m.pos, m.kind.spec().voice.step, volume, 1.0);
             }
         }
     }
@@ -2177,28 +2185,23 @@ impl Mobs {
                     // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
                     m.set(flag::CLIMB, true);
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
-                    // 顶着跳不上去的墙：不跳，贴着它滑；滑不动才算走不动
-                    let mut slides = false;
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
-                    } else if m.on_ground && !sunk {
-                        if self.ledge(w, m, dir) {
-                            m.vel.y = 0.42;
-                            m.on_ground = false;
-                        } else {
-                            // 上一刻走的不到该走的 1/4（`PathNavigation.doStuckDetection` 的那个比例）
-                            slides = m.vel.with_y(0.0).length() >= push * 0.25;
-                        }
+                    } else if m.on_ground && !sunk && jump_clears(w, m, dir) {
+                        m.vel.y = 0.42;
+                        m.on_ground = false;
                     }
-                    if !slides {
-                        m.stuck = m.stuck.saturating_add(2);
+                    // 没有路点时用当刻的水平速度估算是否贴墙滑，比例和 `PathNavigation.doStuckDetection` 一样是 1/4。
+                    // 持续顶住约 100 刻才算走不动。
+                    if m.vel.with_y(0.0).length() < push * 0.25 {
+                        m.stuck = m.stuck.saturating_add(1);
                     }
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
                 }
                 // 顶着墙走不动：换个地方。走着自己的 NavPath 的照原版另外判断（`Nav`）
-                if m.stuck > 24 && m.following().is_none() {
+                if m.stuck > 75 && m.following().is_none() {
                     m.stuck = 0;
                     m.stop();
                 }
@@ -2634,12 +2637,22 @@ fn world_of(env: &Env, dimension: world::Identifier) -> crate::hooks::World {
     crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time, dimension }
 }
 
-/// 面前是不是树干。
 /// 会爬墙的模组类型（`EntityClass::on_climbable`）。
 fn climbs_walls(k: Kind) -> bool {
     types::get(k).is_some_and(|t| t.builder.class.on_climbable)
 }
 
+/// 顶着的东西迈不上去、跳一下过得去。原版只在下一个路点比迈得上的高时才跳（`MoveControl.tick`），走直线的没有路点，
+/// 就看顶着的东西；高墙、栅栏跳了也过不去，贴着走不跳。两个方向分开看：贴着侧墙时照样上得了前面的台阶。
+fn jump_clears(w: &Land<impl View>, m: &Mob, dir: DVec3) -> bool {
+    let step = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step);
+    // 收一点：挨着侧墙的，坐标的舍入会让它碰进墙里一点点
+    let b = m.bbox().deflate(1e-7);
+    let free = |d: DVec3, up: f64| collide::no_collision(w, &b.offset(d * 0.3 + DVec3::Y * up), Ctx::default());
+    [dir.with_z(0.0), dir.with_x(0.0)].into_iter().any(|d| !free(d, step) && (free(d, 1.0) || free(d, 1.2)))
+}
+
+/// 面前是不是树干。
 fn trunk(w: &Land<impl View>, m: &Mob) -> bool {
     let a = m.yaw.to_radians() as f64;
     let p = (m.pos + DVec3::new(-a.sin() * 0.6, 0.2, a.cos() * 0.6)).floor().as_ivec3();

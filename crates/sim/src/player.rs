@@ -406,6 +406,14 @@ impl Player {
         self.reported.unwrap_or(self.pos - self.old_pos)
     }
 
+    /// 往上抛 `up`，按击退抗性打折（`IronGolem.doHurtTarget`）。
+    pub fn throw_up(&mut self, up: f64) {
+        let k = 1.0 - self.vitals.guard_now().knockback as f64;
+        if k > 0.0 {
+            self.knocked(self.delta + DVec3::Y * up * k);
+        }
+    }
+
     pub fn may_fly(&self) -> bool {
         self.mode != GameMode::Survival || self.wings
     }

@@ -307,6 +307,12 @@ fn after_tick(c: &mut GoalCtx) {
         d.target_squish *= if d.magma { 0.9 } else { 0.6 };
     });
     if can_deal_damage(c) {
+        // `push`：碰着铁傀儡也打
+        for e in c.living_entities(DVec3::ZERO) {
+            if matches!(e, EntityRef::Mob(id) if c.other(id).is_some_and(|m| m.data::<crate::iron_golem::IronGolem>().is_some())) {
+                deal_damage(c, e);
+            }
+        }
         for p in c.touching_players() {
             deal_damage(c, p);
         }
@@ -412,6 +418,7 @@ fn cube(fields: fn() -> SlimeData) -> EntityClass {
         .goal(4, Goal::Custom { name: "CubeMobRandomDirectionGoal", new: || Box::new(RandomDirectionGoal::default()) })
         .goal(5, Goal::Custom { name: "CubeMobKeepOnJumpingGoal", new: || Box::new(KeepOnJumpingGoal) })
         .target_goal(1, Goal::Custom { name: "NearestAttackableTargetGoal", new: || Box::new(TargetGoal(modapi::NearestAttackableTargetGoal::new("minecraft:player", true).selector(|c, v| (v.pos.y - c.position().y).abs() <= 4.0))) })
+        .target_goal(3, Goal::Custom { name: "NearestAttackableTargetGoal", new: || Box::new(TargetGoal(modapi::NearestAttackableTargetGoal::new(crate::iron_golem::NAME, true))) })
         .fields(
             EntityFields::of(fields)
                 .save(|d, out| {

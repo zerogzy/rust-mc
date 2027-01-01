@@ -1410,7 +1410,7 @@ impl Edits<'_> {
         if loud && (a.flags | b.flags) & flag::ANALOG != 0 {
             self.analog_changed(p);
         }
-        if crate::behavior::any() {
+        if crate::behavior::any() || self.lv.hooks.block_calls.has_placed() {
             return self.mod_changed(p, was, id);
         }
         true

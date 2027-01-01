@@ -449,12 +449,14 @@ impl Game {
             // 像 client 的 Camera：打中玩家的在这里结算
             let [hit_effects, shot_effects] = [std::mem::take(&mut self.mobs.out.hit_effects), std::mem::take(&mut self.mobs.out.shot_effects)];
             let mut hit_sounds = std::mem::take(&mut self.mobs.out.hit_sounds);
+            let hit_lifts = std::mem::take(&mut self.mobs.out.hit_lifts);
             let (hit_by, shot_by) = (std::mem::take(&mut self.mobs.out.hit_by), std::mem::take(&mut self.mobs.out.shot_by));
             let ignite = std::mem::take(&mut self.mobs.out.ignite);
             self.mobs.out.shot_back.clear();
             for (n, hit) in std::mem::take(&mut self.mobs.out.hits).into_iter().enumerate() {
                 if self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1) {
                     hit_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));
+                    hit_lifts.iter().filter(|l| l.0 == n).for_each(|l| self.player.throw_up(l.1));
                     self.mobs.out.events.extend(hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                     hit_by.iter().filter(|b| b.0 == n).for_each(|b| self.mobs.landed(hit.3, b.1));
                     ignite.iter().filter(|e| e.0 == n).for_each(|e| self.player.ignite(e.1));

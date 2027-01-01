@@ -291,6 +291,23 @@ impl GoalCtx<'_> {
         }
     }
 
+    /// `level.getPlayerByUUID(who) != null`
+    pub fn is_online(&self, who: [i32; 4]) -> bool {
+        self.mobs.people.iter().any(|p| p.1 == who)
+    }
+
+    /// `CriteriaTriggers.CURED_ZOMBIE_VILLAGER.trigger(who, 自己, villager)`；`who` 不在场时没有。
+    pub fn cured_zombie_villager(&mut self, who: [i32; 4], villager: u32) {
+        if let Some(p) = self.mobs.people.iter().find(|p| p.1 == who) {
+            self.mobs.out.achieved.push((p.0, crate::commands::Trigger::CuredZombieVillager, vec![self.m.id, villager]));
+        }
+    }
+
+    /// 这个 UUID 的玩家（`EntityReference.getPlayer`）；不在场是 None。
+    pub fn player_by_uuid(&self, who: [i32; 4]) -> Option<super::ctx::EntityRef> {
+        self.mobs.people.iter().find(|p| p.1 == who).map(|p| super::ctx::EntityRef::Human(p.0))
+    }
+
     /// `makeSound`
     pub fn make_sound(&mut self, name: &'static str) {
         self.mobs.make_sound(self.m, name);

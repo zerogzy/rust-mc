@@ -550,6 +550,10 @@ impl NearestAttackableTargetGoal {
     pub fn new(target: &str, must_see: bool) -> Self {
         Self { interval: reduced_tick_delay(10), what: TargetType::named(target), base: TargetGoal::new(must_see), found: None, selector: None }
     }
+    /// 哪种生物都算，由 [`Self::selector`] 挑（构造参数 `Mob.class`）。
+    pub fn any_mob(must_see: bool) -> Self {
+        Self { what: TargetType::AnyMob, ..Self::new("", must_see) }
+    }
     /// 构造参数 `randomInterval`。
     pub fn interval(mut self, ticks: i32) -> Self {
         self.interval = reduced_tick_delay(ticks);
@@ -584,9 +588,11 @@ impl GoalBehaviour for NearestAttackableTargetGoal {
         if c.random_int(self.interval) != 0 {
             return false;
         }
-        let (range, must_see) = (self.base.follow_distance(c), self.base.must_see);
+        // `targetConditions` 不管 `mustSee` 都要看得见；`mustSee` 只管盯上以后看不见了放不放弃。
+        // 先问挑不挑它再看视线，和 `TargetingConditions.test` 一样：看视线贵
+        let range = self.base.follow_distance(c);
         let pick = self.selector;
-        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && c.targeting(v, range, must_see) && pick.is_none_or(|f| f(c, v))).map(|v| v.entity);
+        self.found = c.nearest(self.what, range, range, |c, v| c.hostile_to(v.entity) && pick.is_none_or(|f| f(c, v)) && c.targeting(v, range, true)).map(|v| v.entity);
         self.found.is_some()
     }
     fn can_continue_to_use(&mut self, c: &mut GoalCtx) -> bool {
@@ -628,6 +634,9 @@ impl GoalBehaviour for HurtByTargetGoal {
             (EntityRef::Mob(_), TargetType::Mob(k)) => c.kind_of(by) == Some(k),
             _ => false,
         });
+        if by.is_player() && c.universal_anger() {
+            return false;
+        }
         // HURT_BY_TARGETING：不看距离（range 是 -1）和看不看得见
         !ignored && c.hostile_to(by)
     }
