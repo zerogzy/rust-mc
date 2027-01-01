@@ -355,6 +355,26 @@ pub struct Tnt {
     pub by: u32,
 }
 
+#[derive(Clone, Copy)]
+enum BlockXp {
+    None,
+    Spawner,
+    Ore(i32, i32),
+    Mod,
+}
+
+// 同一方块的各状态共用经验范围。只缓存注册表的固定信息，模组覆盖和事件仍逐次判断。
+static BLOCK_XP: LazyLock<Vec<BlockXp>> = LazyLock::new(|| {
+    reg().blocks.iter().zip(KINDS.iter()).map(|(b, k)| match b.name {
+        "spawner" => BlockXp::Spawner,
+        name => match ore_xp(name) {
+            Some((lo, hi)) => BlockXp::Ore(lo, hi),
+            None if *k == Kind::Mod => BlockXp::Mod,
+            None => BlockXp::None,
+        },
+    }).collect()
+});
+
 /// 26.3 `Blocks` 里 `DropExperienceBlock`、`RedStoneOreBlock` 和幽匿那几种的 `xpRange`，两头都算。
 fn ore_xp(name: &str) -> Option<(i32, i32)> {
     Some(match name {
@@ -1614,20 +1634,15 @@ impl Edits<'_> {
     /// 用 `tool` 拆掉 `p` 的 `id` 给几点经验（26.3 各方块的 `spawnAfterBreak`），`block_experience` 算过了。
     #[inline]
     pub(crate) fn block_xp(&mut self, p: IVec3, id: BlockId, tool: &Slot) -> i32 {
-        let name = reg().block(id).name;
-        // SpawnerBlock.spawnAfterBreak：直接 popExperience，不过附魔（MC-273642）
-        if name == "spawner" {
-            return 15 + self.int(15) + self.int(15);
-        }
-        let ore = ore_xp(name);
-        let n = if let Some((lo, hi)) = ore {
-            lo + self.int(hi - lo + 1)
-        } else if (kind(id) == Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::EXP_DROP))
-            && let Some(b) = crate::behavior::of_state(id)
-        {
-            b.exp_drop(&mut crate::behavior::BlockCtx { e: self }, id, p, tool)
-        } else {
-            return 0;
+        let n = match BLOCK_XP[reg().state(id).block as usize] {
+            BlockXp::None if !crate::behavior::overridden(id, crate::behavior::over::EXP_DROP) => return 0,
+            // SpawnerBlock.spawnAfterBreak：直接 popExperience，不过附魔（MC-273642）
+            BlockXp::Spawner => return 15 + self.int(15) + self.int(15),
+            BlockXp::Ore(lo, hi) => lo + self.int(hi - lo + 1),
+            BlockXp::Mod | BlockXp::None => {
+                let Some(b) = crate::behavior::of_state(id) else { return 0 };
+                b.exp_drop(&mut crate::behavior::BlockCtx { e: self }, id, p, tool)
+            }
         };
         match tool {
             Some(s) => {
