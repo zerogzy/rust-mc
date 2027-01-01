@@ -72,7 +72,7 @@ fn frozen_command_kill_uses_current_rule_and_survives_save() {
     use sim::gamerules::Rule;
     for drops in [true, false] {
         let (mut g, mut w) = (fresh_game(), Flat::default());
-        let frozen = g.execute("tick freeze", PermissionLevel::Gamemasters, &mut w);
+        let frozen = g.execute("tick freeze", PermissionLevel::Admins, &mut w);
         assert!(frozen.error.is_none(), "{:?}", frozen.error);
         let mob = g.mobs.spawn(sim::mob::Kind::Cow, DVec3::new(5.5, 64.0, 0.5), false, false);
         let i = g.mobs.find(mob).unwrap();
