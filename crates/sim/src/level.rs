@@ -1920,8 +1920,8 @@ impl Edits<'_> {
         list.sort_by_key(|p| (p.y, p.x, p.z));
         let border = self.lv.border.bounds();
         for p in list {
-            // 世界边界外面的不走（`LevelChunk.isTicking`）
-            if !self.loaded_at(p) || !border.has_block(p) {
+            // 数据包临时改矮了世界时，高度外读到的空气不能把原来的方块实体清掉。
+            if !self.lv.kind.height.contains(p.y) || !self.loaded_at(p) || !border.has_block(p) {
                 continue;
             }
             let id = self.get(p);

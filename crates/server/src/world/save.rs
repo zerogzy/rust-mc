@@ -570,6 +570,9 @@ impl LevelData {
             let p = IVec3::from(b.pos);
             let Some(id) = at(p) else { continue };
             lv.restore(p, sim::level::kind(id), b.back(id, &hooks));
+            if !lv.kind.height.contains(p.y) {
+                continue;
+            }
             // 区块加载器：还在计时的接着强制加载（TicketController 的检查）
             if sim::tech::machine::mb_of(id) == Some(sim::tech::machine::Mb::ChunkLoader) && lv.entities.get(&p).and_then(|e| e.tech.as_ref()).is_some_and(|t| t.v[1] > 0) {
                 lv.forced.insert(p, sim::tech::chunkloader::chunks(p));
