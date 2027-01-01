@@ -460,10 +460,16 @@ impl P<'_> {
                     any.as_ref().is_none_or(|l| l.iter().any(has)) && !none.as_ref().is_some_and(|l| l.iter().any(has)) && all.as_ref().is_none_or(|l| l.iter().all(has))
                 })
             }
-            // 引擎的实体不带组件
+            // 实体只带写成一个 id 的组件（`villager/variant`），由实体类自己说（`EntityClass::component`）；别的都没有
             "components" | "predicates" => {
-                let empty = map(t)?.is_empty();
-                Arc::new(move |_, _, _| empty)
+                let wants: Vec<(String, Vec<String>)> = map(t)?.iter().map(|(k, v)| (crate::commands::full_id(k), ids(v).unwrap_or_default())).collect();
+                Arc::new(move |e, who, _| {
+                    let has = |key: &str| match who {
+                        EntityId::Mob(n) => e.c.host.mobs().get(n).and_then(|m| m.component(key)),
+                        _ => None,
+                    };
+                    wants.iter().all(|(k, l)| has(k).is_some_and(|v| l.contains(&v)))
+                })
             }
             "type_specific/player" => self.player(map(t)?)?,
             "type_specific/sheep" => {

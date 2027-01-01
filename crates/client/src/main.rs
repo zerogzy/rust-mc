@@ -210,9 +210,13 @@ mod scenario_mod_menus;
 #[cfg(test)]
 mod scenario_entity_menu;
 #[cfg(test)]
+mod scenario_villager_trading;
+#[cfg(test)]
 mod scenario_block_menu;
 #[cfg(test)]
 mod scenario_cartography;
+#[cfg(test)]
+mod scenario_loom;
 #[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
@@ -1094,18 +1098,8 @@ impl App {
             self.lod.top_changed(x, z, h, id);
         }
         // 刚生成的列里结构带的生物：引擎有的放一只、不会走远就消失，没有的跳过计数
-        for m in self.streamer.store.spawned.drain(..) {
-            let game = &mut self.camera.game;
-            match world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) {
-                Some(kind) => {
-                    game.mobs.spawn(kind, m.pos.into(), false, false);
-                    if let Some(mob) = game.mobs.list.last_mut() {
-                        mob.set(sim::mob::flag::KEEP, true);
-                    }
-                }
-                None => *game.absent_mobs.entry(m.id).or_default() += 1,
-            }
-        }
+        let mobs = std::mem::take(&mut self.streamer.store.spawned);
+        self.camera.game.settle_structure_mobs(&mut WorldEdit(&mut self.streamer, &self.lod), mobs);
         // 结构带的方块实体数据（箱子的战利品表这些）
         let data = std::mem::take(&mut self.streamer.store.block_data);
         self.camera.game.settle_structure_data(&mut WorldEdit(&mut self.streamer, &self.lod), data);
@@ -1679,7 +1673,7 @@ impl App {
                             // 要连 parcool 一起装
                             modapi::client::ClientContent::of(&c.game.lv.hooks).keys().iter().filter(|k| k.name() == "key.parcool.Crawl").for_each(|k| k.press());
                         }
-                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1),
+                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1).map(|s| Stack { tag: 1, ..s }),
                         _ => {}
                     }
                 }
@@ -2215,7 +2209,7 @@ impl App {
         let clock = (self.camera.game.ticks % 72_000) as f32 + pt;
         let held = std::mem::take(&mut entities.beasts);
         let unseen = self.camera.unseen();
-        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(&mut entities, self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z)));
+        let herd = self.herd.as_mut().map(|h| { h.clock = clock; h }).map(|h| h.frame(&mut entities, self.camera.replica.entities.mobs().iter().filter(|m| unseen != Some(sim::commands::EntityId::Mob(m.id))), &held, cam_pos, &camera, aspect, pt, shadow.is_some(), |x, y, z| st.light_at(x, y, z), |p| sim::Blocks::block(&view, p.x, p.y, p.z)));
         drop(view);
         // 沉浸工程画在世界里的提示（旋转台箭头、传送带象限、栈道叉）
         let ie_world = hit.map(|h| {
@@ -5871,6 +5865,7 @@ impl App {
                         sc.ui(&mut port, UiAct::Home(d));
                     }
                     Action::Click => self.fx.sounds.click(),
+                    Action::UiSound(name) => self.fx.sounds.ui(name),
                     Action::Sound { name, volume, vary } => {
                         let pitch = if vary { 0.8 + self.fx.world.rng.d() as f32 * 0.4 } else { 1.0 };
                         self.fx.sounds.play(options::SND_PLAYER, name, None, volume, pitch);

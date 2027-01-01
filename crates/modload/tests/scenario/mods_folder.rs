@@ -370,6 +370,20 @@ fn 没放模组文件的_jar_走桥() {
     });
 }
 
+// mod-entity-brain / 活动和作息 / 作息在装好模组时就读了，不等到第一只村民的那一刻
+#[test]
+fn 装好模组时作息已经读了() {
+    in_child("装好模组时作息已经读了", || {
+        let jar = assets::find_jar(None).expect("这个测试要官方 26.3 jar");
+        modjar::set_official(Some(jar));
+        let t = Temp::new();
+        t.write("vanilla_extra.dll", &dll("vanilla_extra"));
+        load(&t.0);
+        use sim::mob::brain_ai::{Schedule, VILLAGER_ACTIVITY};
+        assert!(Schedule::named(VILLAGER_ACTIVITY).is_some(), "装完模组、还没进世界，作息应已读好");
+    });
+}
+
 // vanilla-extra / 开关 / 默认不装、放模组文件
 #[test]
 fn 原版扩展模组默认不装_放了模组文件才装() {

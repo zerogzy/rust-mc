@@ -36,6 +36,7 @@ use crate::attribute::ATTACK_KNOCKBACK;
 use crate::enchantment::{Being, Enchantments, Target, Value};
 use crate::enchantment_ground::Did;
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::ids::Ids;
 use crate::item::Stack;
 use crate::level::{Event, View};
@@ -115,7 +116,12 @@ pub mod flag {
     pub const NO_AI: u32 = 1 << 22;
     /// 正在变成另一种（`isUnderWaterConverting`、`isFreezeConverting`）：画的时候发抖。
     pub const CONVERTING: u32 = 1 << 23;
+    /// 躺在床上睡觉（`Pose.SLEEPING`），村民用；原有动物打盹是 `SLEEP`。
+    pub const IN_BED: u32 = 1 << 24;
 }
+
+/// 躺着时的宽、高、眼高（`LivingEntity.SLEEPING_DIMENSIONS`）。
+const SLEEPING: f64 = 0.2;
 
 /// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
 const MAX_HEAD_YAW: f32 = 75.0;
@@ -160,6 +166,8 @@ pub struct Mob {
     pub death: u8,
     /// 刚受过伤，还有几刻不再受伤（`invulnerableTime`）。
     pub invul: u8,
+    /// 上一下没算护甲的伤害（`lastHurt`）：还在无敌时间里时，更重的一下只补差额。
+    pub last_hurt: f32,
     /// < 0 是小的（还要多少刻长大）；> 0 是刚生过。
     pub age: i32,
     pub love: u16,
@@ -234,6 +242,11 @@ pub struct Mob {
 }
 
 impl Mob {
+    /// 这只身上写成一个 id 的组件（`Entity.get`），由实体类说（[`types::EntityClass::component`]）。
+    pub fn component(&self, key: &str) -> Option<String> {
+        types::get(self.kind)?.builder.class.component?(self, key)
+    }
+
     #[inline]
     pub fn has(&self, f: u32) -> bool {
         self.flags & f != 0
@@ -294,10 +307,16 @@ impl Mob {
     }
     #[inline]
     pub fn width(&self) -> f64 {
+        if self.is_sleeping() {
+            return SLEEPING;
+        }
         self.baby_size().map_or_else(|| self.kind.spec().size[0] * self.scale() * self.grown(), |s| s[0] as f64)
     }
     #[inline]
     pub fn height(&self) -> f64 {
+        if self.is_sleeping() {
+            return SLEEPING;
+        }
         self.baby_size().map_or_else(|| self.kind.spec().size[1] * self.scale() * self.grown(), |s| s[1] as f64)
     }
     #[inline]
@@ -536,6 +555,30 @@ pub struct Env {
 }
 
 impl Env {
+    /// 一个玩家也不在场时用的：在 `pos`，看不见、打不着。
+    fn nobody(world: &crate::hooks::World, pos: DVec3) -> Self {
+        Self {
+            who: 0,
+            pos,
+            eye: pos,
+            bbox: Aabb::at_feet(pos, 0.0, 0.0),
+            seen: false,
+            prey: false,
+            sneaking: false,
+            held: None,
+            off: None,
+            worn: [None; 4],
+            look: DVec3::Z,
+            aim: None,
+            day: world.clock.rem_euclid(24_000) as f64,
+            radius: 0,
+            rain: world.rain,
+            thunder: world.thunder,
+            clock: world.clock,
+            time: world.time,
+        }
+    }
+
     pub fn night(&self) -> bool {
         (13000.0..23000.0).contains(&self.day)
     }
@@ -662,6 +705,10 @@ pub struct Out {
     pub edits: Vec<Box<dyn FnOnce(&mut crate::place::Edits) + Send>>,
     /// 让哪个玩家（实体编号）执行哪条命令（[`animal::Herd::tell`]）。
     pub asks: Vec<(u32, crate::hooks::Cmd)>,
+    /// 等着掷的交易（vanilla-extra-villager-mob）：生物走完一刻、打开对着它的菜单之前办。
+    pub offers: Vec<crate::trading::OfferRequest>,
+    /// 捡走了地上的哪件东西（编号）几个。
+    pub picked: Vec<(u32, u8)>,
 }
 
 impl Out {
@@ -807,6 +854,8 @@ pub struct Mobs {
     pub hives: HashMap<IVec3, bee::Hive>,
     /// 兴趣点（vanilla-extra-villagers design.md D1）。单独装箱，理由同 `hs`。
     pub poi: Box<poi::PoiManager>,
+    /// 地上的东西；有会捡的生物时，调 [`Self::tick_all`] 之前填（vanilla-extra-villager-mob design.md D8）。
+    pub ground: Vec<ai::GroundItem>,
     /// 每个区块有人待过几刻（`InhabitedTime`，design.md D11）。
     pub inhabited: HashMap<(i32, i32), u64>,
     /// 上次有蜜蜂四处看花是哪一刻。
@@ -865,6 +914,7 @@ impl Mobs {
             seed,
             hives: HashMap::new(),
             poi: Default::default(),
+            ground: Vec::new(),
             inhabited: HashMap::new(),
             sniffed: 0,
             freeze: false,
@@ -1110,6 +1160,11 @@ impl Mobs {
             self.list[i] = m;
             return false;
         }
+        if self.list[i].is_sleeping() {
+            let mut m = self.take_shell(i);
+            self.stop_sleeping(v, &mut m);
+            self.list[i] = m;
+        }
         if !self.class_incoming_at(v, i, cause) {
             return false;
         }
@@ -1129,6 +1184,8 @@ impl Mobs {
         }
         let raw = damage;
         let m = &mut self.list[i];
+        let Some((part, full)) = m.part_of(raw, cause) else { return false };
+        damage = part;
         damage = if cause.bypasses_armor() { damage } else { m.after_armor(damage) };
         // 虚空不吃抗性提升（bypasses_resistance）
         if !cause.bypasses_resistance() {
@@ -1138,14 +1195,14 @@ impl Mobs {
         if !worn.is_empty() {
             damage = enchantment_helper::after_protection(&worn, Being::mob(&self.list[i]), &Source::of(cause), &mut || self.f(), damage);
         }
-        let m = &self.list[i];
-        if m.invul > 10 && !cause.bypasses_cooldown() || damage <= 0.0 {
+        if damage <= 0.0 {
             return false;
         }
+        self.list[i].last_hurt = raw;
         if self.hs.hooks.has::<crate::hooks::LivingDamagePre>() {
             damage = self.aside(i, |s, m| s.damage_pre(v, m, cause, original, damage));
         }
-        self.strike(v, i, damage, invul, cause, by, from, knock);
+        self.strike(v, i, damage, full.then_some(invul), cause, by, from, knock);
         self.class_hurt(v, i, cause, by);
         if is_player(by) {
             self.out.note(Trigger::PlayerHurtEntity, &[self.list[i].id], Some(Hit::player(cause, raw)));
@@ -1157,10 +1214,13 @@ impl Mobs {
     }
 
     /// [`Self::hurt_from`] 的后一半：扣掉算好的伤害，击退、叫声、还手，死了掉东西。
+    /// `invul` = 以后无敌几刻；None 是无敌时间里补的差额，不变红、不击退、不叫。
     #[allow(clippy::too_many_arguments)]
-    fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: u8, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
+    fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: Option<u8>, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
         let m = &mut self.list[i];
-        (m.hurt, m.invul) = (10, invul);
+        if let Some(n) = invul {
+            (m.hurt, m.invul) = (10, n);
+        }
         m.health -= damage;
         m.wake();
         m.set(flag::SIT, false);
@@ -1172,7 +1232,7 @@ impl Mobs {
         // knockback：击退抗性把力气减到 0 就不动
         let left = m.knockback_left();
         let knock = knock * left;
-        if let Some(f) = from.filter(|_| left == 1.0 || knock > 0.0) {
+        if let Some(f) = from.filter(|_| invul.is_some() && (left == 1.0 || knock > 0.0)) {
             let d = (m.pos - f).with_y(0.0).normalize_or(DVec3::X);
             // LivingEntity.knockback
             m.vel = DVec3::new(m.vel.x / 2.0 + d.x * knock, if m.on_ground { (m.vel.y / 2.0 + knock).min(0.4) } else { m.vel.y }, m.vel.z / 2.0 + d.z * knock);
@@ -1190,7 +1250,9 @@ impl Mobs {
             m.stop();
             let m = m.clone();
             let pitch = self.pitch(baby) * tone;
-            self.out.cry(pos, voice.death, voice.volume, pitch);
+            if invul.is_some() {
+                self.out.cry(pos, voice.death, voice.volume, pitch);
+            }
             let fate = self.fate(v, &m, by);
             match fate {
                 harm::Fate::Die => self.loot(v, &m, by, cause),
@@ -1227,7 +1289,9 @@ impl Mobs {
             });
         }
         let pitch = self.pitch(baby) * tone;
-        self.out.cry(pos, voice.hurt, voice.volume, pitch);
+        if invul.is_some() {
+            self.out.cry(pos, voice.hurt, voice.volume, pitch);
+        }
     }
 
     /// 编号是 `by` 的生物。正在走自己这一刻的，列表里是空壳，看它打人时留下的那份。
@@ -1874,7 +1938,8 @@ impl Mobs {
         }
         let r = reg();
         // 点着多久：岩浆 15 秒（`Entity.lavaIgnite`），火 8 秒（`BaseFireBlock.entityInside`）
-        let (cause, damage) = if r.state(id).lava() {
+        // 炼药锅里的岩浆一样烫（`LavaCauldronBlock.entityInside`）
+        let (cause, damage) = if r.state(id).lava() || in_cauldron(id, c, &m.bbox()) == Some(Cauldron::Lava) {
             m.ignite(300);
             (Cause::Lava, 4.0)
         } else {
@@ -1904,6 +1969,7 @@ impl Mobs {
         if let Some(f) = m.kind.struck() {
             return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, 0, cause);
         }
+        self.stop_sleeping(v, m);
         if self.class_incoming(v, m, cause) {
             self.wound_taken(v, m, cause, damage);
             self.class_after_hurt(v, m, cause, 0);
@@ -1914,19 +1980,27 @@ impl Mobs {
     fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
         let original = damage;
         let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
+        let raw = damage;
+        let Some((damage, full)) = m.part_of(raw, cause) else { return };
         let damage = m.resist(if cause.bypasses_armor() { damage } else { m.after_armor(damage) });
         let worn = self.worn(m);
         let damage = enchantment_helper::after_protection(&worn, Being::mob(m), &Source::of(cause), &mut || self.f(), damage);
-        if damage <= 0.0 || m.invul > 10 {
+        if damage <= 0.0 {
             return;
         }
+        m.last_hurt = raw;
         let damage = self.damage_pre(v, m, cause, original, damage);
-        (m.hurt, m.invul, m.scare) = (10, invul, 100);
+        if full {
+            (m.hurt, m.invul) = (10, invul);
+        }
+        m.scare = 100;
         m.wake();
         m.health -= damage;
         m.remember_hurt(cause, 0);
         let voice = &m.voice();
-        self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
+        if full {
+            self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
+        }
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
@@ -1954,7 +2028,7 @@ impl Mobs {
 
     /// 和挤着它的互相推（`LivingEntity.pushEntities`），隔一刻一次。
     fn jostle(&mut self, m: &mut Mob, ridden: bool) {
-        if m.alive() && !m.has(flag::SLEEP) && (self.tick + m.id as u64) % 2 == 0 && m.kind.pushable() {
+        if m.alive() && !m.has(flag::SLEEP | flag::IN_BED) && (self.tick + m.id as u64) % 2 == 0 && m.kind.pushable() {
             self.crowd(m, ridden);
         }
     }
@@ -2054,11 +2128,9 @@ impl Mobs {
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 let sunk = m.wet && types::get(m.kind).is_some_and(|t| t.builder.class.sinks);
                 if sunk {
-                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）。
-                    // 走直线时没有路点，顶着的东西高一格能站上去就算
+                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）
                     let near = to.y - m.pos.y > m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step) && d.length_squared() < m.width().max(1.0);
-                    let ledge = || m.path.is_empty() && m.has(flag::BUMP) && collide::no_collision(w, &m.bbox().offset(dir * 0.3 + DVec3::Y), Ctx::default());
-                    if near || ledge() {
+                    if near || m.path.is_empty() && self.ledge(w, m, dir) {
                         m.vel.y += 0.04;
                     }
                 }
@@ -2066,13 +2138,22 @@ impl Mobs {
                     // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
                     m.set(flag::CLIMB, true);
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
+                    // 顶着跳不上去的墙：不跳，贴着它滑；滑不动才算走不动
+                    let mut slides = false;
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
                     } else if m.on_ground && !sunk {
-                        m.vel.y = 0.42;
-                        m.on_ground = false;
+                        if self.ledge(w, m, dir) {
+                            m.vel.y = 0.42;
+                            m.on_ground = false;
+                        } else {
+                            // 上一刻走的不到该走的 1/4（`PathNavigation.doStuckDetection` 的那个比例）
+                            slides = m.vel.with_y(0.0).length() >= push * 0.25;
+                        }
                     }
-                    m.stuck = m.stuck.saturating_add(2);
+                    if !slides {
+                        m.stuck = m.stuck.saturating_add(2);
+                    }
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
@@ -2170,6 +2251,24 @@ impl Mobs {
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
         }
+    }
+
+    /// 顶着的东西跳得上去。原版只在下一个路点比脚高时跳（`MoveControl.tick`），路点最多高 `getMobJumpHeight`；
+    /// 这里走直线没有路点，抬到能踩的高处再往 `dir` 走，比不抬走得远就算。
+    fn ledge(&mut self, w: &Land<impl View>, m: &Mob, dir: DVec3) -> bool {
+        if !m.has(flag::BUMP) {
+            return false;
+        }
+        let up = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step).max(1.125);
+        let (bbox, go) = (m.bbox(), dir * 0.3);
+        collide::collect(w, &bbox.expand_towards(go).expand_towards(DVec3::Y * up), Ctx::default(), &mut self.boxes);
+        let far = |from: &Aabb| collide::collide_with_shapes(go, from, &self.boxes).length_squared();
+        let flat = far(&bbox);
+        // 每个顶面各试一次，不只试最高的：两格高的门洞，高个子抬过了头会撞着门楣（`Entity.collectCandidateStepUpHeights`）
+        self.boxes.iter().any(|b| {
+            let h = b.max.y - bbox.min.y;
+            h > 0.0 && h < up + 1e-6 && far(&bbox.offset(collide::collide_with_shapes(DVec3::Y * h, &bbox, &self.boxes))) > flat + 1e-9
+        })
     }
 
     /// 它想挪 `want`，挡住以后能挪多少，迈得上台阶。第二个是 `collide::collect` 返回的。

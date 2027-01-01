@@ -5,7 +5,7 @@
 //! 所以写错了和原版一样整种附魔读不出来；写得对、但快照里没有的条件算不了，那一条效果不起作用，写警告。
 
 use super::disk::{Disk, Noise, Sparks};
-use super::ench::Leveled;
+use super::ench::{Leveled, leveled};
 use super::predicate::opt_doubles;
 use super::read::{P, R, boolean, float, id, list, map, need, opt, string, unknown};
 use crate::commands::entity::EType;
@@ -229,6 +229,27 @@ impl From<String> for Miss {
     }
 }
 
+/// `EnchantmentAttributeEffect`
+fn modifier(c: &Compound) -> R<Modifier> {
+    let operation = string(need(c, "operation")?)?;
+    if !["add_value", "add_multiplied_base", "add_multiplied_total"].contains(&operation.as_str()) {
+        return Err(format!("Unknown element name:{operation}"));
+    }
+    Ok(Modifier { id: id(need(c, "id")?)?, attribute: id(need(c, "attribute")?)?, amount: leveled(need(c, "amount")?)?, operation })
+}
+
+/// `effects` 里的 `attributes`。
+fn modifiers(t: &Tag) -> R<Vec<Modifier>> {
+    list(t)?.iter().map(|t| modifier(map(t)?)).collect()
+}
+
+/// 客户端用得到的效果：只有属性，提示框里要写。别的不看，也不管写得对不对，服务端查过了。
+/// 名字带命名空间和不带的都写了时，和服务端一样算后一条。
+pub(crate) fn shown(c: &Compound) -> R<Effects> {
+    let attributes = c.iter().filter(|(k, _)| crate::commands::full_id(k) == "minecraft:attributes").last().map(|(_, t)| modifiers(t)).transpose()?;
+    Ok(Effects { attributes: attributes.unwrap_or_default(), ..Effects::default() })
+}
+
 impl P<'_> {
     /// 附魔的 `effects`。
     pub(super) fn effects(&self, c: &Compound) -> R<Effects> {
@@ -262,7 +283,7 @@ impl P<'_> {
                 "location_changed" => out.location_changed = self.whens(t, missed, Self::act)?,
                 "tick" => out.tick = self.whens(t, missed, Self::act)?,
                 "projectile_spawned" => out.projectile_spawned = self.whens(t, missed, Self::act)?,
-                "attributes" => out.attributes = list(t)?.iter().map(|t| self.attribute_effect(map(t)?)).collect::<R<_>>()?,
+                "attributes" => out.attributes = modifiers(t)?,
                 "prevent_equipment_drop" => out.prevent_equipment_drop = map(t).map(|_| true)?,
                 "prevent_armor_change" => out.prevent_armor_change = map(t).map(|_| true)?,
                 "equipment_drops" => {
@@ -341,14 +362,6 @@ impl P<'_> {
         })
     }
 
-    fn attribute_effect(&self, c: &Compound) -> R<Modifier> {
-        let operation = string(need(c, "operation")?)?;
-        if !["add_value", "add_multiplied_base", "add_multiplied_total"].contains(&operation.as_str()) {
-            return Err(format!("Unknown element name:{operation}"));
-        }
-        Ok(Modifier { id: id(need(c, "id")?)?, attribute: id(need(c, "attribute")?)?, amount: self.leveled(need(c, "amount")?)?, operation })
-    }
-
     fn damage_kind(&self, id: &str) -> R<&'static DamageType> {
         self.book.loot.damage_type(id).ok_or_else(|| format!("Failed to get element {id}"))
     }
@@ -367,7 +380,7 @@ impl P<'_> {
                 amplifier: [value("min_amplifier")?, value("max_amplifier")?],
             },
             "change_item_damage" => Act::Wear(value("amount")?),
-            "attribute" => Act::Attribute(self.attribute_effect(c)?),
+            "attribute" => Act::Attribute(modifier(c)?),
             // 引擎做不了的写法当成没有
             k @ "replace_disk" => self.disk(c)?.map_or_else(|| Act::Other(k.to_string()), Act::ReplaceDisk),
             k @ "play_sound" => self.noise(c)?.map_or_else(|| Act::Other(k.to_string()), Act::Sound),

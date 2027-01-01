@@ -86,7 +86,7 @@ impl GoalCtx<'_> {
         let from = &mut *self.m;
         (new.old, new.vel, new.on_ground, new.fall) = (from.old, from.vel, from.on_ground, from.fall);
         (new.yaw, new.yaw_o, new.head, new.head_o, new.pitch, new.pitch_o) = (from.yaw, from.yaw_o, from.head, from.head_o, from.pitch, from.pitch_o);
-        (new.hurt, new.invul, new.fire) = (from.hurt, from.invul, from.fire);
+        (new.hurt, new.invul, new.last_hurt, new.fire) = (from.hurt, from.invul, from.last_hurt, from.fire);
         let (a, b) = (new.ext_mut(), from.ext_mut());
         (a.gear, a.drop_chances) = (b.gear.clone(), b.drop_chances);
         new.leash = from.leash.take();
@@ -153,6 +153,12 @@ impl Interaction<'_> {
     /// 把它的返回值当成 `mobInteract` 的返回值。
     pub fn open_menu(&self, key: MenuKey) -> Used {
         Used::Open(key)
+    }
+
+    /// 见 [`super::ai::GoalCtx::roll_offers`]；在打开对着它的菜单之前办好。
+    pub fn roll_offers(&mut self, trade_set: &str, done: crate::trading::OffersDone) {
+        let mob = self.mob().id;
+        self.mobs.out.offers.push(crate::trading::OfferRequest { mob, trade_set: trade_set.into(), done });
     }
 
     /// `Level.playSound`

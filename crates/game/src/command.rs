@@ -328,7 +328,20 @@ impl Game {
         self.name_people();
     }
 
-    fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+    /// 掷生物记下的交易（`GoalCtx::roll_offers`），交给各自的收件函数；生物没了的不管。
+    pub(crate) fn roll_offers(&mut self, asked: Vec<sim::trading::OfferRequest>, w: &mut impl EditWorld) {
+        if asked.is_empty() {
+            return;
+        }
+        let made = self.with_engine(w, |engine, host| asked.into_iter().map(|a| (engine.roll_offers(host, a.mob, &a.trade_set), a)).collect::<Vec<_>>());
+        for (offers, a) in made {
+            if let Some(m) = self.mobs.list.iter_mut().find(|m| m.id == a.mob) {
+                (a.done)(m, offers);
+            }
+        }
+    }
+
+    pub(crate) fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         self.with_server(w, None, f)
     }
 
@@ -404,8 +417,11 @@ impl Game {
         self.with_engine(w, |engine, host| engine.ride_tick(host));
     }
 
-    /// 规则 `limited_crafting`：把学会的配方告诉合成格。
+    /// 规则 `limited_crafting`：把学会的配方告诉合成格。重新读了数据包，附魔也换成新的。
     fn limit_crafting(&mut self) {
+        if !Arc::ptr_eq(&self.menu.enchantments, &self.lv.enchantments) {
+            (self.menu.enchantments, self.menu.grid_was) = (self.lv.enchantments.clone(), None);
+        }
         let on = self.lv.game_rules.on(sim::gamerules::Rule::LIMITED_CRAFTING);
         let now = on.then(|| self.cmd.engine.recipes());
         if self.menu.learned.as_ref().map(Arc::as_ptr) != now.as_ref().map(Arc::as_ptr) {

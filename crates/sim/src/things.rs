@@ -2,6 +2,7 @@
 //!
 //! 原版它们是实体，每个每刻都跑一遍；这里就是 Level 里的两个数组：展示框隔 10 刻看一眼墙还在不在，盔甲架只有悬空时才算下落。
 
+use crate::armor::{Equippable, SLOTS};
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
 use crate::item::{Slot, Stack};
 use crate::level::{Event, Kind, Level, kind};
@@ -22,7 +23,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn map(&self) -> Option<u32> {
-        self.item.clone().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| crate::rules::map_id(s.tag))
+        self.item.as_ref().filter(|s| s.tag != 0 && crate::map::is_map(s)).map(|s| crate::rules::map_id(s.tag))
     }
 
     pub fn bbox(&self) -> Aabb {
@@ -88,6 +89,19 @@ pub enum Target {
 }
 
 impl Level {
+    /// 发射器往 `cell` 里头一个穿得上的盔甲架上穿一件（`ArmorStand.canUseSlot`：没有胳膊，手里不收）。
+    pub(crate) fn dress_stand(&mut self, cell: &Aabb, e: &Equippable, s: Stack) -> bool {
+        let Some(k) = [("legs", LEGS), ("chest", CHEST), ("head", HEAD)].iter().find(|(n, _)| *n == SLOTS[e.slot]).map(|x| x.1) else { return false };
+        if !e.can_be_equipped_by("minecraft:armor_stand", &self.entity_tags) {
+            return false;
+        }
+        let Some(stand) = self.stands.iter_mut().find(|o| o.gear[k].is_none() && o.bbox().intersects(cell)) else { return false };
+        stand.gear[k] = Some(s);
+        let pos = stand.pos;
+        self.play_sound(pos, &e.sound, "neutral", 1.0, 1.0);
+        true
+    }
+
     /// 准星指着哪个：返回它和距离。
     pub fn pick_thing(&self, from: DVec3, dir: DVec3, range: f64) -> Option<(Target, f64)> {
         let to = from + dir * range;

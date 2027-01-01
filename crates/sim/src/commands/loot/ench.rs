@@ -1,7 +1,7 @@
 //! 战利品函数往物品上写附魔，照原版 26.3 `EnchantRandomlyFunction`、`EnchantmentHelper.enchantItem` 和 `LevelBasedValue`。
 //! 附魔的定义和挑选在 [`crate::enchantment`]。
 
-use super::read::{P, R, float, map, need, unknown};
+use super::read::{P, R, float, id, map, need, unknown};
 use super::{Env, Item, Kind};
 use crate::commands::nbt::Tag;
 use crate::enchantment::{BOOK, ENCHANTED_BOOK, Enchantment, Works, by_id, component_of, select};
@@ -82,48 +82,54 @@ impl P<'_> {
     }
 
     pub fn leveled(&self, t: &Tag) -> R<Leveled> {
-        if t.as_f64().is_some() {
-            let v = float(t)?;
-            return Ok(Arc::new(move |_| v));
-        }
-        let c = map(t)?;
-        let f = |k: &str| float(need(c, k)?);
-        let sub = |k: &str| self.leveled(need(c, k)?);
-        Ok(match self.kind(c, "type")?.as_str() {
-            "clamped" => {
-                let (v, min, max) = (sub("value")?, f("min")?, f("max")?);
-                if max <= min {
-                    return Err(format!("Max must be larger than min, min: {min}, max: {max}"));
-                }
-                Arc::new(move |l| v(l).clamp(min, max))
-            }
-            "fraction" => {
-                let (a, b) = (sub("numerator")?, sub("denominator")?);
-                Arc::new(move |l| match b(l) {
-                    0.0 => 0.0,
-                    b => a(l) / b,
-                })
-            }
-            "levels_squared" => {
-                let add = f("added")?;
-                Arc::new(move |l| l.wrapping_mul(l) as f32 + add)
-            }
-            "linear" => {
-                let (base, per) = (f("base")?, f("per_level_above_first")?);
-                Arc::new(move |l| base + per * (l - 1) as f32)
-            }
-            "exponent" => {
-                let (a, b) = (sub("base")?, sub("power")?);
-                Arc::new(move |l| (a(l) as f64).powf(b(l) as f64) as f32)
-            }
-            "lookup" => {
-                let values = super::read::all(need(c, "values")?, float)?;
-                let other = sub("fallback")?;
-                Arc::new(move |l| usize::try_from(l - 1).ok().and_then(|i| values.get(i).copied()).unwrap_or_else(|| other(l)))
-            }
-            k => return unknown("enchantment_level_based_value_type", k),
-        })
+        leveled(t)
     }
+}
+
+/// `LevelBasedValue.CODEC`
+pub(super) fn leveled(t: &Tag) -> R<Leveled> {
+    if t.as_f64().is_some() {
+        let v = float(t)?;
+        return Ok(Arc::new(move |_| v));
+    }
+    let c = map(t)?;
+    let f = |k: &str| float(need(c, k)?);
+    let sub = |k: &str| leveled(need(c, k)?);
+    let kind = id(need(c, "type")?)?;
+    Ok(match kind.strip_prefix("minecraft:").unwrap_or(&kind) {
+        "clamped" => {
+            let (v, min, max) = (sub("value")?, f("min")?, f("max")?);
+            if max <= min {
+                return Err(format!("Max must be larger than min, min: {min}, max: {max}"));
+            }
+            Arc::new(move |l| v(l).clamp(min, max))
+        }
+        "fraction" => {
+            let (a, b) = (sub("numerator")?, sub("denominator")?);
+            Arc::new(move |l| match b(l) {
+                0.0 => 0.0,
+                b => a(l) / b,
+            })
+        }
+        "levels_squared" => {
+            let add = f("added")?;
+            Arc::new(move |l| l.wrapping_mul(l) as f32 + add)
+        }
+        "linear" => {
+            let (base, per) = (f("base")?, f("per_level_above_first")?);
+            Arc::new(move |l| base + per * (l - 1) as f32)
+        }
+        "exponent" => {
+            let (a, b) = (sub("base")?, sub("power")?);
+            Arc::new(move |l| (a(l) as f64).powf(b(l) as f64) as f32)
+        }
+        "lookup" => {
+            let values = super::read::all(need(c, "values")?, float)?;
+            let other = sub("fallback")?;
+            Arc::new(move |l| usize::try_from(l - 1).ok().and_then(|i| values.get(i).copied()).unwrap_or_else(|| other(l)))
+        }
+        k => return unknown("enchantment_level_based_value_type", k),
+    })
 }
 
 impl Env<'_, '_> {
@@ -141,8 +147,8 @@ impl Env<'_, '_> {
         all.into_iter().filter_map(|id| loot.enchantment(id, &self.book)).collect()
     }
 
-    /// `EnchantRandomlyFunction`
-    pub(super) fn enchant_randomly(&mut self, i: Item, options: Option<&[String]>, only_compatible: bool) -> Item {
+    /// `EnchantRandomlyFunction`；`cost` 是 `include_additional_cost_component`。
+    pub(super) fn enchant_randomly(&mut self, i: Item, options: Option<&[String]>, only_compatible: bool, cost: bool) -> Item {
         let check = i.id != BOOK && only_compatible;
         let mut list = self.enchantments(options);
         list.retain(|e| !check || e.supports(&i.id));
@@ -153,6 +159,10 @@ impl Env<'_, '_> {
         let level = self.between(1, e.max_level);
         let mut out = book(i, false);
         upgrade(&mut out, &e.id, level);
+        if cost && self.p.trade {
+            let extra = 2 + self.rng.next_int_bounded(5 + level * 10) + 3 * level;
+            out.set(super::trade::ADDITIONAL_TRADE_COST, Some(Tag::Int(extra)));
+        }
         out
     }
 

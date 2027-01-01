@@ -295,7 +295,13 @@ pub fn place_template_mirrored(data: &StructureData, id: &str, pos: BlockPos, mi
             Mirror::LeftRight => [x, y, 1.0 - z],
             Mirror::FrontBack => [1.0 - x, y, z],
         };
-        StructureEntityInfo { pos: at, block_pos: mirror.pos(e.block_pos), nbt: e.nbt.clone() }
+        // Entity.mirror
+        let yaw = match mirror {
+            Mirror::None => e.yaw,
+            Mirror::LeftRight => 180.0 - e.yaw,
+            Mirror::FrontBack => -e.yaw,
+        };
+        StructureEntityInfo { pos: at, block_pos: mirror.pos(e.block_pos), yaw, nbt: e.nbt.clone() }
     };
     Some(PlacedTemplate { placed: true, blocks, entities: template.entities.iter().filter_map(|e| place_entity(&flip(e), pos, rotation, None)).collect() })
 }
@@ -316,13 +322,14 @@ fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation,
     let block_pos = e.block_pos.rotate(rotation).add(position);
     bounds.is_none_or(|b| b.contains(block_pos)).then(|| {
         let [x, y, z] = e.pos;
-        let (x, z) = match rotation {
-            Rotation::None => (x, z),
-            Rotation::Clockwise90 => (1.0 - z, x),
-            Rotation::Clockwise180 => (1.0 - x, 1.0 - z),
-            Rotation::Counterclockwise90 => (z, 1.0 - x),
+        // 朝向照 Entity.rotate
+        let (x, z, turn) = match rotation {
+            Rotation::None => (x, z, 0.0),
+            Rotation::Clockwise90 => (1.0 - z, x, 90.0),
+            Rotation::Clockwise180 => (1.0 - x, 1.0 - z, 180.0),
+            Rotation::Counterclockwise90 => (z, 1.0 - x, 270.0),
         };
-        StructureEntityInfo { pos: [x + position.x as f64, y + position.y as f64, z + position.z as f64], block_pos, nbt: e.nbt.clone() }
+        StructureEntityInfo { pos: [x + position.x as f64, y + position.y as f64, z + position.z as f64], block_pos, yaw: (e.yaw + turn).rem_euclid(360.0), nbt: e.nbt.clone() }
     })
 }
 

@@ -14,6 +14,7 @@ pub use device::Device;
 use crate::inventory::{Inventory, Slot, Stack, max_stack};
 use glam::IVec3;
 use sim::block_menu::BlockMenu;
+use sim::enchantment::Enchantments;
 use sim::entity_menu::{EntityMenu, MenuItems};
 use sim::hooks::{Hooks, SlotTable};
 use sim::level::{BlockEntity, Kind, Level, kind};
@@ -125,6 +126,8 @@ pub struct Container {
     pub grid_was: Option<Vec<Slot>>,
     /// 规则 `limited_crafting` 开着时玩家学会的配方；关着是 None。
     pub learned: Option<Arc<BTreeSet<String>>>,
+    /// 这个世界的附魔：合成格修东西时留下诅咒。
+    pub enchantments: Arc<Enchantments>,
     pub outs: Vec<Stack>,
     pub chosen: Option<BlockId>,
     /// 正拖着平分：哪个键、经过了哪几格。记格子本身不记第几个：松手前格子的多少、先后会变。
@@ -233,6 +236,7 @@ impl Container {
             used: 0,
             grid_was: None,
             learned: None,
+            enchantments: Default::default(),
             outs: Vec::new(),
             chosen: None,
             quick: None,
@@ -466,7 +470,7 @@ impl Container {
             None | Some(Menu::Craft(_)) => {
                 let n = self.grid_size();
                 if self.grid_was.as_deref() != Some(&inv.craft[..n]) {
-                    self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 });
+                    self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 }, &self.enchantments);
                     if let Some(known) = &self.learned {
                         self.outs.retain(|o| sim::commands::may_craft(known, o.name(), &inv.craft[..n]));
                     }
@@ -487,7 +491,7 @@ impl Container {
                 self.used = n;
                 out
             }
-            Some(Menu::Crafter(_)) => rules().craft(&self.bag, 3),
+            Some(Menu::Crafter(_)) => rules().craft_in(&self.bag, 3, &self.enchantments),
             Some(Menu::Device(_)) => self.device.as_ref().and_then(|d| d.out.clone()),
             Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();
@@ -1006,8 +1010,13 @@ impl Container {
                 if left.count == o.count {
                     return;
                 }
+                let n = self.inputs();
+                if let (Some(Menu::Entity(..)), Rule::Mob(rule)) = (self.menu, &mut self.rule) {
+                    rule.result_moved(&inv.craft[..n]);
+                }
                 self.take_result(inv);
-                if left.count > 0 {
+                // 交易的结果格当场又算一次，放不下的那几个就没了（`MerchantMenu.quickMoveStack`）
+                if left.count > 0 && !matches!(self.menu, Some(Menu::Entity(..))) {
                     self.fx.push(Fx::Throw(left));
                 }
             }
@@ -1137,10 +1146,16 @@ impl Container {
         self.fx.push(Fx::Throw(Stack { count: n, ..s }));
     }
 
+    /// 双击这一格算不算收拢（`canTakeItemForPickAll(EMPTY, slot)`）；不算的，第二下照平常点。
+    /// 结果格只有登记了 `pickup_all_result` 的算。
+    pub fn double_clicks(&self, r: SlotRef) -> bool {
+        self.ty.as_ref().map_or(r != SlotRef::Result, |t| t.pickup_all && (r != SlotRef::Result || t.pickup_all_result))
+    }
+
     fn pickup_all(&mut self, inv: &mut Inventory, i: usize, button: u8) {
         let Some(c) = inv.carried.clone() else { return };
         let r = self.slots[i];
-        if self.ty.as_ref().is_some_and(|t| !t.pickup_all) || self.get_raw(inv, r).is_some() && r != SlotRef::Result && !self.locked(r) {
+        if self.ty.as_ref().is_some_and(|t| !t.pickup_all) || r != SlotRef::Show && self.get(inv, r).is_some() && !self.locked(r) {
             return;
         }
         let order: Vec<usize> = if button == 0 { (0..self.slots.len()).collect() } else { (0..self.slots.len()).rev().collect() };
@@ -1152,6 +1167,13 @@ impl Container {
                     break;
                 }
                 let rr = self.slots[k];
+                if rr == SlotRef::Result && self.ty.as_ref().is_some_and(|t| t.pickup_all_result) {
+                    // 结果要么整份拿走要么不拿（`Slot.tryRemove`）
+                    if let Some(s) = self.result.filter(|s| s.same(&c) && s.count <= full - have) {
+                        have += self.take_result(inv).map_or(0, |_| s.count);
+                    }
+                    continue;
+                }
                 // 脱不下来的也不收（`Slot.mayPickup`）
                 if matches!(rr, SlotRef::Result | SlotRef::Show) || self.locked(rr) {
                     continue;

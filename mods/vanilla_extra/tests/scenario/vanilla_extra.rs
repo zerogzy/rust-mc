@@ -82,7 +82,7 @@ pub fn finalized(g: &mut Game, name: &str, d: f64) -> u32 {
 fn step(g: &mut Game) -> Vec<(f32, f32)> {
     g.mob_ticks(1);
     // 像 `Game::world_tick`：爆炸要知道玩家在哪
-    g.lv.bodies = vec![Body { id: sim::mob::PLAYER, bbox: g.player.bbox(), living: true, shift: false, on_ground: g.player.on_ground, kind: None }];
+    g.lv.bodies = vec![Body { id: sim::mob::PLAYER, bbox: g.player.bbox(), living: true, shift: false, on_ground: g.player.on_ground, kind: None, free: 0 }];
     let cmds = g.take_cmds();
     g.apply(cmds);
     let mut out = Vec::new();

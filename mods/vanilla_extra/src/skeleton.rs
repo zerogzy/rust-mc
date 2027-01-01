@@ -15,7 +15,7 @@ const SOUNDS: Sounds = Sounds {
     death: "minecraft:entity.skeleton.death",
 };
 
-/// 随存档的开关；捡东西还没做，只记着。
+/// 随存档的开关；捡东西还没做，只有发射器看它肯不肯穿。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkeletonData {
     pub can_pick_up_loot: bool,
@@ -68,6 +68,7 @@ pub(crate) fn class(bow: fn() -> Box<dyn GoalBehaviour>) -> EntityClass {
         .goal(6, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true })
+        .can_pick_up_loot(|m| m.data::<SkeletonData>().is_some_and(|d| d.can_pick_up_loot))
         .finalize_spawn(finalize_spawn)
         .sinks()
         .never_baby()

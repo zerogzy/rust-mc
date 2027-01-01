@@ -825,9 +825,12 @@ impl Edits<'_> {
 
     /// 往堆肥桶里放东西的声音和粒子（`levelEvent 1500`，`ComposterBlock.handleFill`），`up` 是升没升一级。
     pub fn compost_effects(&mut self, p: IVec3, up: bool) {
-        let n = num(self.get(p), "level");
+        // 客户端收到事件时方块还没改（改的方块这一刻最后才发），看的是升级以前的
+        let n = num(self.get(p), "level").saturating_sub(up as u32);
         self.lv.sound(p, if up { "block.composter.fill_success" } else { "block.composter.fill" }, 1.0, 1.0);
-        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, 0.3 + n.saturating_sub(up as u32) as f64 * 0.1, 0.5), DVec3::new(0.3, 0.1, 0.3), 10);
+        // 桶壁里面、从桶底往上 1/32 格到桶口，均匀地放（`ComposterBlock.SHAPES`：桶底在 max(1 + 2n, 2) 像素高）
+        let low = (1 + 2 * n).max(2) as f64 / 16.0 + 0.03125;
+        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, (low + 1.0) / 2.0, 0.5), DVec3::new(0.3125, (1.0 - low) / 2.0, 0.3125), 10);
     }
 
     /// 没有玩家也能往 `p` 的堆肥桶里放一个（`ComposterBlock.insertItem`）：放进去了 `s` 少一个，返回 true。
@@ -875,6 +878,23 @@ impl Edits<'_> {
         Did::Done
     }
 
+    /// 炼药锅少一级，没了就是空的（`LayeredCauldronBlock.lowerFillLevel`）。`id` 是少之前的样子。
+    fn lower_cauldron(&mut self, p: IVec3, id: BlockId) {
+        let level = num(id, "level");
+        self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+    }
+
+    /// 烧着的在 `p` 的炼药锅里灭了火（`LayeredCauldronBlock.handleEntityOnFireInside`）：少一级，细雪化成水。
+    pub fn douse_in_cauldron(&mut self, p: IVec3) {
+        let id = self.get(p);
+        match reg().block(id).name {
+            "water_cauldron" => self.lower_cauldron(p, id),
+            "powder_snow_cauldron" => self.lower_cauldron(p, with(base("water_cauldron"), "level", &num(id, "level").to_string())),
+            _ => return,
+        }
+        self.flush();
+    }
+
     fn use_cauldron(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
         let n = reg().block(id).name;
         let level = num(id, "level");
@@ -894,7 +914,7 @@ impl Edits<'_> {
             "glass_bottle" if n == "water_cauldron" => {
                 let Some(full) = crate::item::water_bottle() else { return Did::Pass };
                 h.trade(Some(full));
-                self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+                self.lower_cauldron(p, id);
                 self.lv.sound(p, "item.bottle.fill", 1.0, 1.0);
                 return Did::Done;
             }
@@ -904,14 +924,19 @@ impl Edits<'_> {
                 _ => return Did::Pass,
             },
             _ => {
-                // 洗掉潜影盒的颜色
+                // 洗掉潜影盒的颜色，不出声（`shulkerBoxInteraction`）
                 if n == "water_cauldron"
                     && held.ends_with("_shulker_box")
                     && let Some(s) = h.held.clone()
                 {
-                    h.trade(Some(Stack { id: base("shulker_box"), ..s }));
-                    self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
-                    self.lv.sound(p, "entity.generic.splash", 0.5, 1.2);
+                    let clean = Stack { id: base("shulker_box"), count: 1, ..s };
+                    // `createFilledResult(…, limitCreativeStackSize = false)`：创造模式手里的不少，洗好的照样给
+                    if h.creative {
+                        h.give.push(clean);
+                    } else {
+                        h.trade(Some(clean));
+                    }
+                    self.lower_cauldron(p, id);
                     return Did::Done;
                 }
                 return Did::Pass;

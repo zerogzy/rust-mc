@@ -318,6 +318,9 @@ pub struct LevelData {
     /// (位置, 朝向, 胸口和头上)
     stands: Vec<([f64; 3], f32, Vec<Option<Item>>)>,
     maps: Vec<MapData>,
+    /// 探险地图指过的结构：(结构 id, 起点区块)。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    claimed_structures: Vec<(String, (i32, i32))>,
     /// 沉浸工程的电线。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     wires: Vec<sim::tech::wire::SavedConn>,
@@ -347,6 +350,8 @@ struct MapData {
     banners: Vec<([i32; 3], String, String)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     locked: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unlimited: bool,
 }
 
 fn squeeze(px: &[u8]) -> String {
@@ -506,7 +511,9 @@ impl LevelData {
                 pixels: squeeze(&m.pixels),
                 banners: m.banners.iter().map(|b| (b.pos.into(), sim::map::COLORS16[b.color as usize & 15].to_string(), b.name.as_str().to_string())).collect(),
                 locked: m.locked,
+                unlimited: m.unlimited,
             }).collect(),
+            claimed_structures: lv.claimed_structures.iter().cloned().collect(),
             wires: lv.wirenet.save(),
             veins: lv.veins.clone(),
             vein_chunks: { let mut v: Vec<[i32; 2]> = lv.vein_chunks.iter().map(|&(x, z)| [x, z]).collect(); v.sort(); v },
@@ -587,12 +594,13 @@ impl LevelData {
         }
         for m in &self.maps {
             let mut x = sim::map::Map::at(m.center, m.scale);
-            (x.pixels, x.locked) = (stretch(&m.pixels), m.locked);
+            (x.pixels, x.locked, x.unlimited) = (stretch(&m.pixels), m.locked, m.unlimited);
             // 颜色认不出的当白的（`DyeColor.CODEC.lenientOptionalFieldOf`）
             let color = |c: &str| sim::map::COLORS16.iter().position(|n| *n == c).unwrap_or(0) as u8;
             x.banners = m.banners.iter().map(|(p, c, name)| sim::map::MapBanner { pos: (*p).into(), color: color(c), name: sim::item::Name::new(name) }).collect();
             lv.add_map(x);
         }
+        lv.claimed_structures = self.claimed_structures.iter().cloned().collect();
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
             let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
             lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0 });
@@ -869,6 +877,9 @@ struct MobData {
     /// `Brain` 的记忆，照原版的样子：`{"memories": {全名: {"value": …, "ttl": …}}}`（vanilla-extra-villagers design.md D10）。
     #[serde(rename = "Brain", default, skip_serializing_if = "Option::is_none")]
     brain: Option<serde_json::Value>,
+    /// 躺在哪张床上（原版的 `sleeping_pos`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sleeping_pos: Option<[i32; 3]>,
     /// 还要烧几刻（原版的 `Fire`）。
     #[serde(default, skip_serializing_if = "not_burning")]
     fire: i16,
@@ -1119,11 +1130,11 @@ impl MobData {
     fn of(m: &Mob) -> Self {
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
         let effect_ambient = m.effects.iter().filter(|e| e.ambient).map(|e| e.effect.name().into()).collect();
-        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases, brain } = m.save_ext();
+        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases, brain, sleeping_pos } = m.save_ext();
         let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
         let plain = sim::mob::monster::DropChances::default();
         let drop_chances = EquipmentSlot::ALL.into_iter().zip(m.drop_chances().0).zip(plain.0).filter(|((_, c), p)| c != p).map(|((s, c), _)| (s.name().to_string(), c)).collect();
-        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, sleeping_pos, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1149,7 +1160,7 @@ impl MobData {
                 .collect();
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
-            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone(), brain: d.brain.clone() }, hooks);
+            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone(), brain: d.brain.clone(), sleeping_pos: d.sleeping_pos }, hooks);
             m.fire = d.fire;
             for (slot, chance) in &d.drop_chances {
                 if let Some(s) = EquipmentSlot::named(slot) {

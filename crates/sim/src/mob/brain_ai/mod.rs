@@ -8,7 +8,7 @@
 pub mod behavior;
 pub mod memory;
 pub mod nav;
-mod schedule;
+pub mod schedule;
 pub mod sensing;
 pub mod sinks;
 
@@ -16,7 +16,7 @@ pub use behavior::{Behavior, BehaviorControl, BoxedBehavior, Conditions, DoNothi
 pub use memory::{GlobalPos, Memories, MemoryKey, MemoryModuleType, MemoryStatus, MemoryValue, PositionTracker, SavedMemory, WalkTarget};
 pub use nav::NavPath;
 pub use schedule::{BABY_VILLAGER_ACTIVITY, Schedule, VILLAGER_ACTIVITY};
-pub use sensing::{HurtBySensor, NearestLivingEntitySensor, PlayerSensor, Sensor, VisibleEntities};
+pub use sensing::{HurtBySensor, NearestItemSensor, NearestLivingEntitySensor, PlayerSensor, Sensor, VisibleEntities};
 pub use sinks::{LookAtTargetSink, MoveToTargetSink, close_doors, interact_with_door};
 
 use super::Mob;
@@ -369,6 +369,10 @@ impl GoalCtx<'_> {
         let Some(p) = super::types::get(self.m.kind).and_then(|t| t.builder.class.brain) else { return };
         let mut b = Brain::new(&p, self.m, packed, |n| self.mobs.n(n.max(1) as u32) as i32);
         b.serial = serial;
+        // 原版设了作息的（村民）建好就看一次：半夜读档的接着睡
+        if b.schedule.is_some() {
+            b.update_activity_from_schedule(self.clock(), self.game_time());
+        }
         self.m.ext_mut().mind = Some(Box::new(b));
     }
 
