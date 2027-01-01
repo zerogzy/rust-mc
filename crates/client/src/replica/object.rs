@@ -213,3 +213,45 @@ impl Objects {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::game::types::{ITEM_STACK, ItemStack, MAX_DATA};
+    use protocol::{FriendlyByteBuf, StreamCodec};
+
+    const KEY: u32 = 1;
+
+    fn 盔甲架() -> (Objects, DataValue) {
+        let mut objects = Objects::default();
+        objects.of.insert(KEY, Kept { ty: 1, pos: DVec3::ZERO, fresh: true, news: false, glide: Glide::default(), age: 0, thing: None });
+        let mut value = FriendlyByteBuf::new();
+        value.write_float(30.0);
+        for _ in 0..3 {
+            ITEM_STACK.encode(&mut value, &ItemStack::EMPTY).expect("空装备格应能编码");
+        }
+        let all = DataValue { id: ALL, serializer: 0, value: value.into_vec().into() };
+        objects.data(KEY, &all).expect("完整的盔甲架状态应能读入");
+        assert!(matches!(objects.iter().next(), Some((KEY, Thing::Stand(s))) if s.yaw == 30.0 && s.gear.iter().all(Option::is_none)));
+        (objects, all)
+    }
+
+    #[test]
+    fn 盔甲架拒绝不存在的装备格带大物品() {
+        let (mut objects, _) = 盔甲架();
+        let mut gear = DataValue { id: GEAR, serializer: DataValue::LARGE_ITEM, value: vec![0; MAX_DATA + 1].into() };
+        for field in GEAR + 3..=GEAR + 5 {
+            gear.id = field;
+            assert!(objects.data(KEY, &gear).is_err(), "不存在的装备字段 {field} 应拒绝大物品数据");
+        }
+    }
+
+    #[test]
+    fn 盔甲架拒绝完整状态后的填充字节() {
+        let (mut objects, mut all) = 盔甲架();
+        let mut padded = all.value.to_vec();
+        padded.push(0);
+        all.value = padded.into();
+        assert!(objects.data(KEY, &all).is_err(), "完整状态后的填充字节应报错");
+    }
+}
