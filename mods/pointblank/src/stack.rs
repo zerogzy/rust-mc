@@ -53,8 +53,7 @@ pub fn build(s: &Stack) -> Arc<Build> {
     {
         return b.clone();
     }
-    let Some(b) = read(t).filter(|b| b.id == s.id) else { return fresh(s.id) };
-    let b = Arc::new(b);
+    let b = read(t).filter(|b| b.id == s.id).map(Arc::new).unwrap_or_else(|| fresh(s.id));
     SEEN.write().unwrap_or_else(PoisonError::into_inner).insert(s.id, (t.clone(), b.clone()));
     b
 }
