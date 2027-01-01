@@ -83,7 +83,10 @@ fn 背包切石拒绝同序号替换和停包后的旧结果() {
     act(&mut r, PackAct::Click(Cell::Inv(1), false));
 
     select_first(&mut r, 2);
+    act(&mut r, PackAct::Tab(0));
     run(&mut r, r#"datapack disable "file/a-first""#);
+    act(&mut r, PackAct::Tab(1));
+    assert_eq!(state(&mut r), (st("dirt", 2), 0), "收起的切石升级也应清空旧序号");
     assert_eq!(cuts(&r), [glass.clone()], "前提：另一条配方现在占用第 1 项");
     let inventory = r.g.inv.items.clone();
     act(&mut r, take.clone());

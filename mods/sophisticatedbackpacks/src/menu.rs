@@ -1071,18 +1071,21 @@ impl PackMenu {
         lv.refresh_look(self.pack);
     }
 
-    /// 界面上做的一件事。
+    /// 配方序号只在本次加载有效，收起的升级页也要一起清空。
     pub fn set_recipes(&mut self, recipes: &WorldRules, lv: &mut Packs) {
         if !self.recipes.same(recipes) {
             self.recipes = recipes.clone();
-            if let Some(t) = open_tab(lv, self.pack)
-                && t.info.kind == Kind::Stonecutter
-            {
-                lv.upgrades[t.u].set_num(num::RECIPE, 0);
+            for (_, s, info) in lv.backpacks[self.pack].installed() {
+                if info.kind == Kind::Stonecutter
+                    && let Some(u) = bp::upgrade_index(s.tag).and_then(|i| lv.upgrades.get_mut(i))
+                {
+                    u.set_num(num::RECIPE, 0);
+                }
             }
         }
     }
 
+    /// 界面上做的一件事。
     pub fn act(&mut self, a: PackAct, creative: bool, inv: &mut PlayerItems, lv: &mut Packs) {
         let ok = |c: Cell| match c {
             Cell::Pack(i) => i < lv.backpacks[self.pack].items.len(),
