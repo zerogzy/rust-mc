@@ -88,6 +88,14 @@ fn large_award_preserves_points() {
     lv.award(&w, at, i32::MAX);
     assert_eq!(lv.orbs.iter().map(|o| i64::from(o.value) * i64::from(o.count)).sum::<i64>(), i64::from(i32::MAX));
     assert!(lv.orbs.iter().filter(|o| o.value == 2477).count() <= 40);
+
+    let w = Unloaded(w);
+    let mut lv = Level::new(1);
+    lv.add_orb(Orb::new(at, DVec3::ZERO, 2477));
+    Edits::new(&w, &mut lv).award(at, i32::MAX);
+    assert_eq!(lv.orbs[0].count, 1);
+    assert_eq!(lv.orbs[1..].iter().map(|o| i64::from(o.value) * i64::from(o.count)).sum::<i64>(), i64::from(i32::MAX));
+    assert!(lv.orbs[1..].iter().filter(|o| o.value == 2477).count() <= 40);
 }
 
 /// experience-orbs / 给经验 / 拆开

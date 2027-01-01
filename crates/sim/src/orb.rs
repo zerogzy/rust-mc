@@ -433,13 +433,14 @@ fn unstick(w: &impl Blocks, border: &Bounds, orb: &mut Orb) {
 
 /// 一次给出很多个最大档经验球时，只扫一遍旧球，之后只看刚脱困的新球。
 struct LargeAward {
+    start: usize,
     scanned: usize,
     first: [usize; 40],
 }
 
 impl LargeAward {
-    fn index(amount: i32) -> Option<Self> {
-        (amount >= VALUES[0] * 40).then(|| Self { scanned: 0, first: [usize::MAX; 40] })
+    fn index(amount: i32, start: usize) -> Option<Self> {
+        (amount >= VALUES[0] * 40).then(|| Self { start, scanned: 0, first: [usize::MAX; 40] })
     }
 }
 
@@ -479,7 +480,7 @@ impl Level {
     /// 同上，球大致往 `dir` 那边飞（`awardWithDirection`）；`dir` 是零就不管。
     pub fn award_toward(&mut self, w: &impl Blocks, pos: DVec3, dir: DVec3, mut amount: i32) {
         let border = self.border.bounds();
-        let mut index = LargeAward::index(amount);
+        let mut index = LargeAward::index(amount, self.orbs.len());
         while let Some(mut o) = self.next_orb(pos, dir, &mut amount, &mut index, |p| w.column_loaded(p.x, p.z)) {
             unstick(w, &border, &mut o);
             self.add_orb(o);
@@ -539,7 +540,8 @@ impl Level {
             let near = |o: &Orb| o.bbox().intersects(&around) && loaded(o.pos.floor().as_ivec3());
             let found = if let Some(cache) = index.as_mut().filter(|_| value == VALUES[0]) {
                 for (i, o) in self.orbs.iter().enumerate().skip(cache.scanned) {
-                    if o.here() && o.value == value && near(o) {
+                    // 同一笔新发的球可以相互叠放；未加载列里原有的球仍然冻结。
+                    if o.here() && o.value == value && (i >= cache.start || near(o)) {
                         let slot = &mut cache.first[(o.key % 40) as usize];
                         *slot = (*slot).min(i);
                     }
@@ -567,7 +569,7 @@ impl Edits<'_> {
             return;
         }
         let border = self.lv.border.bounds();
-        let mut index = LargeAward::index(amount);
+        let mut index = LargeAward::index(amount, self.lv.orbs.len());
         while let Some(mut o) = self.lv.next_orb(pos, DVec3::ZERO, &mut amount, &mut index, |p| self.world.loaded(p.x >> 4, p.z >> 4)) {
             unstick(self, &border, &mut o);
             self.lv.add_orb(o);
