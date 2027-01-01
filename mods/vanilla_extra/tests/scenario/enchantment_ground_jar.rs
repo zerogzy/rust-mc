@@ -488,7 +488,7 @@ fn 有点着的_tnt_的格子不结冰() {
     p.ready();
     lake(&mut p);
     let pos = DVec3::new(0.5, 63.0, 3.5);
-    p.g.lv.tnt.push(sim::level::Tnt { pos, old: pos, vel: DVec3::ZERO, fuse: 200, barrel: false, key: 0 });
+    p.g.lv.tnt.push(sim::level::Tnt { pos, old: pos, vel: DVec3::ZERO, fuse: 200, barrel: false, key: 0, by: 0 });
     stand(&mut p, SHORE);
     p.tick();
     assert!(p.g.lv.tnt[0].pos.distance(pos) < 0.2, "前提：TNT 没挪走");

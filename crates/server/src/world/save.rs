@@ -666,7 +666,7 @@ impl LevelData {
         lv.claimed_structures = self.claimed_structures.iter().cloned().collect();
         for (i, &(p, v, fuse)) in self.tnt.iter().enumerate() {
             let barrel = self.tnt_barrel.get(i).copied().unwrap_or(false);
-            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0 });
+            lv.tnt.push(Tnt { pos: p.into(), old: p.into(), vel: v.into(), fuse, barrel, key: 0, by: 0 });
         }
         // 药水已经不存在的（卸了模组）不要
         lv.clouds.extend(self.clouds.iter().filter_map(CloudData::load));

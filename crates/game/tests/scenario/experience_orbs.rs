@@ -339,3 +339,72 @@ fn 取消升级() {
     assert!(orbs(&g).is_empty(), "前提：捡了");
     assert_eq!(g.player.xp.level, 0);
 }
+// ---------------- 玩家的 TNT ----------------
+
+/// y < 64 是石头，改过的格子记在表里。
+#[derive(Default)]
+struct Changing(HashMap<[i32; 3], BlockId>);
+
+impl Blocks for Changing {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Changing {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.0.extend(list.iter().copied());
+        !list.is_empty()
+    }
+}
+
+/// TNT 在 (3, 64, 0)、红石矿紧挨着。`by_player`：拿打火石右键点 TNT 顶面；否则直接 `prime`（没有主人）。
+/// 走到爆炸的那一刻为止，返回那一刻末的经验球点数。
+fn blow_up_redstone(by_player: bool) -> i32 {
+    let mut g = game(GameMode::Survival);
+    let mut w = Changing::default();
+    let (tnt, ore) = (IVec3::new(3, 64, 0), IVec3::new(4, 64, 0));
+    let tnt_id = world::id_of("tnt").expect("有 TNT");
+    let ore_id = world::id_of("redstone_ore").expect("有红石矿");
+    w.apply(&[(tnt.to_array(), tnt_id), (ore.to_array(), ore_id)]);
+    assert!(g.lv.tnt.is_empty() && g.lv.orbs.is_empty(), "前提");
+    if by_player {
+        g.inv.items[0] = Stack::named("flint_and_steel", 1);
+        assert_eq!(g.inv.selected, 0, "前提：手上是 0 号格");
+        let hit = BlockHit { pos: tnt, normal: IVec3::Y, point: tnt.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false };
+        g.act(Action::UseItemOn { hit }, &mut w);
+    } else {
+        assert!(game::access::edit(&mut w, &mut g.lv, |e| e.prime(tnt, tnt_id, 80)), "前提：点着了");
+        w.apply(&[(tnt.to_array(), AIR)]);
+    }
+    assert_eq!(g.lv.tnt.len(), 1, "前提：有一个点着的 TNT");
+    assert_eq!(w.block(tnt.x, tnt.y, tnt.z), AIR, "前提：TNT 方块没了");
+    // 玩家走远，免得炸死、也免得把球捡走
+    g.player.pos = DVec3::new(20.5, 64.0, 0.5);
+    for _ in 0..100 {
+        g.tick(&mut w, &mut NoHost::default());
+        if g.lv.tnt.is_empty() {
+            break;
+        }
+    }
+    assert!(g.lv.tnt.is_empty(), "前提：炸了");
+    assert_eq!(w.block(ore.x, ore.y, ore.z), AIR, "前提：红石矿炸掉了");
+    assert_eq!(g.player.xp.total, 0, "前提：球还没被捡走");
+    g.lv.orbs.iter().map(|o| o.value * o.count).sum()
+}
+
+// experience-orbs / 挖方块给经验 / 玩家的 TNT
+#[test]
+fn 玩家点燃的TNT给经验() {
+    let n = blow_up_redstone(true);
+    assert!((1..=5).contains(&n), "一块红石矿 1 到 5 点：{n}");
+}
+
+// experience-orbs / 挖方块给经验 / 不给的（没有主人的 TNT 炸）
+#[test]
+fn 没有主人的TNT不给经验() {
+    assert_eq!(blow_up_redstone(false), 0);
+}

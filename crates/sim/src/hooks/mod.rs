@@ -1259,6 +1259,8 @@ pub struct BlockDrops<'a> {
     pub state: BlockId,
     /// 要掉的东西；改了就按改过的掉。
     pub drops: Vec<Stack>,
+    /// 给几点经验（NeoForge `BlockDropsEvent.getDroppedExperience`），附魔已经算过；改了就按改过的给。
+    pub xp: i32,
     /// 玩家挖掉的才有。
     pub actor: Option<&'a Actor<'a>>,
     /// 这一格方块实体自己的数据（NeoForge `BlockDropsEvent.getBlockEntity`），没有的是空的。

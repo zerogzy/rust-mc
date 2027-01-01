@@ -19,7 +19,7 @@
 
 ## 3. 挖方块
 
-- [ ] 3.1 先 grep 出断言了 `BlockDrops` 形状的测试和模组，和本组一起改。验证：清单写在提交说明里。
+- [x] 3.1 先 grep 出断言了 `BlockDrops` 形状的测试和模组，和本组一起改。验证：清单写在提交说明里。
 - [ ] 3.2 子代理写场景测试：「挖方块给经验」，事件「改掉落」的石头部分。验证：同 1.2。
 - [ ] 3.3 实现 D5。验证：3.2 通过，`cargo test -p sim`、`-p vanilla_extra` 照旧通过。
 - [ ] 3.4 提交前自查，提交，源码对照（`Block`、`DropExperienceBlock`、`RedStoneOreBlock`、`SpawnerBlock`、`BlockBehaviour.onExplosionHit`）。验证：同 1.5、1.6。

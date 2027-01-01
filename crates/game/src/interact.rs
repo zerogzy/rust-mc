@@ -1322,7 +1322,9 @@ impl Interact {
             let who = crate::bus::actor(p, inv);
             let items = crate::bus::items_of(inv);
             let mut route = Route::Item;
+            let by = b.env.who;
             let did = edit(w, lv, |e| {
+                e.by = by;
                 if let Some(h) = hit {
                     let u = make(h);
                     if !skip && (!off || hand.held.is_some()) {
