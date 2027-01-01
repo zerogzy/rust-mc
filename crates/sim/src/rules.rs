@@ -43,6 +43,8 @@ pub struct Recipe {
 }
 
 pub struct Rules {
+    /// 实际解析成功的资源名，命令和制作共用。
+    pub(crate) loaded_recipes: std::collections::HashSet<String>,
     /// 配方书：合成的在前，烧的在后。
     pub book: Vec<Recipe>,
     shaped: Vec<Shaped>,
@@ -229,7 +231,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
+    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default(), loaded_recipes: Default::default() }
 }
 
 /// 掉落表里要看的东西。

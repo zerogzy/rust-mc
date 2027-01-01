@@ -38,6 +38,7 @@ pub(super) struct Extra {
     /// 熔炉一族：炉子、材料、产出、刻数、配方书的页和组。
     cook: Vec<(&'static str, Ids, Stack, u16, String, String)>,
     custom: Custom,
+    loaded: std::collections::HashSet<String>,
     loot: crate::loot::JarLoot,
 }
 
@@ -48,7 +49,11 @@ pub(super) fn merge(j: &mut Value, jars: &modjar::Jars, types: &DataTypes) -> Ex
     }
     let mut extra = Extra::default();
     let files = jars.data_files("recipe").into_iter().map(|f| (format!("{}:{}", f.namespace, f.path), f.jar, f.bytes));
-    recipes(j, official(&types.official_recipes).into_iter().chain(files), types, &mut extra);
+    let mut files: Vec<_> = official(&types.official_recipes).into_iter().chain(files).collect();
+    let mut names = std::collections::HashSet::new();
+    files.reverse();
+    files.retain(|(name, _, _)| names.insert(name.clone()));
+    extra.loaded = recipes(j, files.into_iter().rev(), types, &mut extra);
     extra.loot = crate::loot::load(j, jars, types);
     // 作息也在官方 jar 里，和上面两样一起在启动时读
     crate::mob::brain_ai::schedule::load();
@@ -75,6 +80,7 @@ impl Extra {
             }
         }
         r.custom = self.custom;
+        r.loaded_recipes = self.loaded;
         r.jar_loot = self.loot;
     }
 }
@@ -283,7 +289,8 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
                     },
                 };
                 match done {
-                    Ok(()) => { valid.insert(name); }
+                    Ok(()) if station.is_some() || ty == "minecraft:stonecutting" => { valid.insert(name); }
+                    Ok(()) => {}
                     Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
                     Err(Fail::Cut) => {}
                 }
@@ -314,7 +321,7 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
 }
 
 /// 只在世界带来新配方或物品标签时构建。模组包已经在启用名单里，不能再叠一次。
-pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<WorldTable> {
+pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc<super::Rules>> {
     if !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some())) {
         return None;
     }
@@ -352,16 +359,10 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<WorldTable> {
     });
     let official = official(&types.official_recipes).into_iter().filter(|(id, _, _)| !sources.contains_key(id));
     let mut extra = Extra::default();
-    let valid = recipes(&mut j, official.chain(files), &types, &mut extra);
-    let rejected = sources.into_iter().filter_map(|(id, (i, _))| (!packs[i].is_mod() && !valid.contains(&id)).then_some(id)).collect();
+    extra.loaded = recipes(&mut j, official.chain(files), &types, &mut extra);
     let mut rules = super::from_json(j);
     extra.add(&mut rules);
-    Some(WorldTable { rules: std::sync::Arc::new(rules), rejected })
-}
-
-pub(crate) struct WorldTable {
-    pub rules: std::sync::Arc<super::Rules>,
-    pub rejected: std::collections::HashSet<String>,
+    Some(std::sync::Arc::new(rules))
 }
 
 /// `ShapedRecipePattern`：各行一样宽，图案里的字符都在 `key` 里（空格是空格子）。
