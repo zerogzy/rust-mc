@@ -386,6 +386,27 @@ fn 命令改别人的经验时奖励给目标() {
 }
 
 #[test]
+fn 独自捡球立刻离线时奖励跟人走() {
+    let mut g = hooked(|r| r.on::<PickupXp>(Prio::Normal, |_, ctx| {
+        ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));
+    }));
+    g.set_me(Me::new("Alice", 1));
+    put(&mut g, FEET, 7, 1);
+    tick(&mut g);
+    let id = g.id;
+    let gone = g.leave(id).unwrap();
+    assert_eq!(gone.player.xp.total, 7);
+    assert_eq!(gone.inv.items.iter().flatten().filter(|s| s.name() == "diamond").map(|s| i32::from(s.count)).sum::<i32>(), 1);
+    let mut b = Someone::new(Me::new("Bob", 2), GameMode::Survival);
+    b.player = Player::new(FEET, GameMode::Survival);
+    b.spawned = true;
+    b.inv = Default::default();
+    assert_eq!(g.join(b), id);
+    tick(&mut g);
+    assert!(!g.inv.items.iter().flatten().any(|s| s.name() == "diamond"));
+}
+
+#[test]
 fn 世界额外一刻的死亡奖励只归死者() {
     let mut g = hooked(|r| r.on::<LivingExperienceDrop>(Prio::Normal, |_, ctx| {
         ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));

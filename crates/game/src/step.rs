@@ -324,7 +324,13 @@ impl Game {
         let creative = self.player.mode == GameMode::Creative;
         let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
         picked.extend(self.mobs.pick_arrows(&reach, creative, |s| inv.add(s, creative) == 0));
+        let before = self.lv.events.len();
         self.pick_orb(&*w);
+        // 世界这一步已结束，独自捡球的人可能在下一刻之前退出，奖励必须随他存档。
+        if self.others.is_empty() && self.lv.events[before..].iter().any(|e| matches!(e, sim::level::Event::Cmd(_))) {
+            crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+            self.answer(w);
+        }
         self.own_events(w);
         picked
     }
