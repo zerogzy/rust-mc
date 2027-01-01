@@ -26,6 +26,7 @@ pub mod waypoint;
 use crate::game::{Game, Ticked};
 use crate::interact::EditWorld;
 use crate::predict::blocks::Confirmed;
+use ::game::menu::UiOut;
 use glam::DVec3;
 use protocol::game::chunk::ServerboundLevelGeneratorReady;
 use protocol::game::commands::{ClientboundEnchantments, ClientboundTransfer};
@@ -106,6 +107,9 @@ impl Replica {
             ClientEvent::Joined { registries, .. } => {
                 self.chunk.reset();
                 self.recipes = Default::default();
+                if self.recipe_sync.revision != 0 {
+                    self.clear_ghosts();
+                }
                 self.recipe_sync = Default::default();
                 self.generator.reset();
                 self.block_entities.clear();
@@ -151,6 +155,16 @@ impl Replica {
         self.login.as_ref().map(|l| l.common_player_spawn_info.is_flat)
     }
 
+    fn clear_ghosts(&mut self) {
+        self.inventory.outs.retain(|out| !matches!(out, UiOut::Ghost(_)));
+    }
+
+    fn receive_out(&mut self, out: Vec<UiOut>, revision: u32, container_id: i32) {
+        // 配方提示的下标只对当时的配方表和容器有效。
+        let current = revision == self.recipe_sync.revision && container_id == self.inventory.menu.id;
+        self.inventory.outs.extend(out.into_iter().filter(|out| current || !matches!(out, UiOut::Ghost(_))));
+    }
+
     /// 一个包：哪一类认就归哪一类。
     fn packet(&mut self, p: &Received) {
         // 已经要断开了，剩下的不看
@@ -181,7 +195,14 @@ impl Replica {
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
-        if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+        let container_id = self.inventory.menu.id;
+        if self.inventory.packet(p, &mut self.items) {
+            if self.inventory.menu.id != container_id {
+                self.clear_ghosts();
+            }
+            return;
+        }
+        if self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {
@@ -189,7 +210,10 @@ impl Replica {
         }
         if let Some(p) = p.get::<protocol::game::inventory::ClientboundRecipes>() {
             match self.recipe_sync.part(p) {
-                Ok(Some(table)) => self.recipes = table,
+                Ok(Some(table)) => {
+                    self.recipes = table;
+                    self.clear_ghosts();
+                }
                 Ok(None) => {}
                 Err(why) => self.chunk.fault = Some(why),
             }
@@ -226,9 +250,65 @@ impl Replica {
 pub fn down(d: Down, ctx: &mut PayloadContext) {
     let Some(to) = ctx.host::<Replica>() else { return };
     match d {
-        Down::Out(list) => to.inventory.outs.extend(list),
+        Down::Out { out, revision, container_id } => to.receive_out(out, revision, container_id),
         Down::Hidden(list) => to.inventory.inv.extra.hidden.iter_mut().zip(list).for_each(|(h, v)| *h = v),
         Down::MenuExtra(id, data) => to.inventory.menu_extra(id, data),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::game::inventory::{ClientboundContainerClose, ClientboundRecipes, RECIPE_PART};
+    use protocol::{PacketFlow, PacketType};
+
+    #[test]
+    fn 界面结果只过滤过期的配方提示() {
+        let mut to = Replica::default();
+        to.recipe_sync.revision = 2;
+        to.inventory.menu.id = 3;
+        to.receive_out(vec![UiOut::Ghost(4)], 2, 3);
+        to.receive_out(vec![UiOut::Ghost(5), UiOut::Say("提示")], 1, 3);
+        to.receive_out(vec![UiOut::Swing, UiOut::Ghost(6)], 2, 1);
+        assert_eq!(to.inventory.outs, vec![UiOut::Ghost(4), UiOut::Say("提示"), UiOut::Swing]);
+    }
+
+    #[test]
+    fn 容器编号改变时只清除配方提示() {
+        let mut to = Replica::default();
+        to.inventory.menu.id = 3;
+        let close = Received {
+            packet_type: PacketType { flow: PacketFlow::Clientbound, id: "minecraft:container_close" },
+            packet: Arc::new(ClientboundContainerClose { container_id: 3 }),
+        };
+        to.receive_out(vec![UiOut::Ghost(4), UiOut::Swing], 0, 3);
+        to.packet(&close);
+        assert_eq!(to.inventory.menu.id, 0);
+        assert_eq!(to.inventory.outs, vec![UiOut::Swing]);
+
+        to.receive_out(vec![UiOut::Ghost(5)], 0, 0);
+        to.packet(&close);
+        assert_eq!(to.inventory.outs, vec![UiOut::Swing, UiOut::Ghost(5)]);
+    }
+
+    #[test]
+    fn 配方版本改变时只清除配方提示() {
+        let mut to = Replica::default();
+        let data = to.recipes.encode_recipes().unwrap();
+        to.receive_out(vec![UiOut::Say("提示"), UiOut::Ghost(4)], 0, 0);
+        for (index, part) in data.chunks(RECIPE_PART).enumerate() {
+            to.packet(&Received {
+                packet_type: PacketType { flow: PacketFlow::Clientbound, id: "rmc:recipes" },
+                packet: Arc::new(ClientboundRecipes {
+                    revision: 1,
+                    offset: (index * RECIPE_PART) as u32,
+                    total: data.len() as u32,
+                    data: part.to_vec().into(),
+                }),
+            });
+        }
+        assert_eq!(to.recipe_sync.revision, 1);
+        assert_eq!(to.inventory.outs, vec![UiOut::Say("提示")]);
     }
 }
 

@@ -6,7 +6,7 @@ use crate::stack;
 use crate::sync::inventory::MAX_EXTRA;
 use game::menu::{UiAct, UiOut};
 use protocol::codec::of;
-use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::game::types::{ITEM_STACK, ItemStack, VAR_U32};
 use protocol::{
     AnyPacket, AnyPayload, ByteReader, CodecError, ConnectionHandle, CustomPacketPayload, FriendlyByteBuf, NetworkRegistry, PacketFlow, PayloadContext, RegisterPayloadHandlersEvent,
     StreamCodec,
@@ -36,8 +36,12 @@ impl CustomPacketPayload for CarriedPayload {
     const ID: &'static str = "rmc:creative_carried";
 }
 
-/// 动作办完，要界面一侧做的。
-struct OutPayload(Vec<UiOut>);
+/// 动作办完，要界面一侧做的，附上当时的配方版本和容器编号。
+struct OutPayload {
+    out: Vec<UiOut>,
+    revision: u32,
+    container_id: i32,
+}
 
 impl CustomPacketPayload for OutPayload {
     const ID: &'static str = "rmc:ui_out";
@@ -59,7 +63,7 @@ impl CustomPacketPayload for MenuExtraPayload {
 
 /// 引擎自己发给客户端的，由客户端写进它的副本。
 pub enum Down {
-    Out(Vec<UiOut>),
+    Out { out: Vec<UiOut>, revision: u32, container_id: i32 },
     Hidden(Vec<bool>),
     MenuExtra(i32, Vec<u8>),
 }
@@ -92,7 +96,7 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
         |e| register(e, hooks),
         |e| {
             let (hidden, extra) = (down.clone(), down.clone());
-            e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
+            e.register(move |p: &OutPayload, ctx| down(Down::Out { out: p.out.clone(), revision: p.revision, container_id: p.container_id }, ctx));
             e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             e.register(move |p: &MenuExtraPayload, ctx| extra(Down::MenuExtra(p.0, p.1.clone()), ctx));
             for (kind, t) in hooks.payload_types().iter().enumerate().filter(|(_, t)| t.flow.to_client()) {
@@ -184,8 +188,8 @@ pub fn send_ui_from(connection: &ConnectionHandle, act: UiAct, lv: &Level) {
     }
 }
 
-pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>) {
-    let _ = connection.send_payloads_filtered(OutPayload(out));
+pub(crate) fn send_out(connection: &ConnectionHandle, out: Vec<UiOut>, revision: u32, container_id: i32) {
+    let _ = connection.send_payloads_filtered(OutPayload { out, revision, container_id });
 }
 
 pub(crate) fn send_hidden(connection: &ConnectionHandle, hidden: Vec<bool>) {
@@ -224,7 +228,7 @@ enum Out {
 
 fn write_out(o: &mut FriendlyByteBuf, p: &OutPayload) -> Result<(), CodecError> {
     let list: Vec<Out> = p
-        .0
+        .out
         .iter()
         .map(|x| match x {
             UiOut::Sound { name, volume, vary } => Out::Sound(name.to_string(), *volume, *vary),
@@ -233,21 +237,27 @@ fn write_out(o: &mut FriendlyByteBuf, p: &OutPayload) -> Result<(), CodecError> 
             UiOut::Swing => Out::Swing,
         })
         .collect();
-    o.write_bytes(&serde_json::to_vec(&list).map_err(|e| CodecError(e.to_string()))?);
+    let json = serde_json::to_vec(&list).map_err(|e| CodecError(e.to_string()))?;
+    VAR_U32.encode(o, &p.revision)?;
+    o.write_var_int(p.container_id);
+    o.write_bytes(&json);
     Ok(())
 }
 
 fn read_out(i: &mut ByteReader) -> Result<OutPayload, CodecError> {
+    let revision = VAR_U32.decode(i)?;
+    let container_id = i.read_var_int()?;
     let list: Vec<Out> = serde_json::from_slice(i.read_bytes(i.remaining())?).map_err(|e| CodecError(format!("界面的结果：{e}")))?;
-    let one = |x| {
-        Ok(match x {
+    let out = list
+        .into_iter()
+        .map(|x| match x {
             Out::Sound(name, volume, vary) => UiOut::Sound { name: word(name), volume, vary },
             Out::Ghost(id) => UiOut::Ghost(id),
             Out::Say(k) => UiOut::Say(word(k)),
             Out::Swing => UiOut::Swing,
         })
-    };
-    list.into_iter().map(one).collect::<Result<_, _>>().map(OutPayload)
+        .collect();
+    Ok(OutPayload { out, revision, container_id })
 }
 
 /// `UiOut` 里的名字是 `'static` 的：见过的留着。服务器乱发也不会一直涨。
@@ -317,8 +327,12 @@ mod tests {
             UiOut::Swing,
         ];
         let mut out = FriendlyByteBuf::new();
-        write_out(&mut out, &OutPayload(all.clone())).unwrap();
+        let payload = OutPayload { out: all.clone(), revision: u32::MAX, container_id: 257 };
+        write_out(&mut out, &payload).unwrap();
         let bytes = out.into_vec();
-        assert_eq!(read_out(&mut ByteReader::new(&bytes)).unwrap().0, all);
+        let back = read_out(&mut ByteReader::new(&bytes)).unwrap();
+        assert_eq!(back.out, all);
+        assert_eq!(back.revision, payload.revision);
+        assert_eq!(back.container_id, payload.container_id);
     }
 }

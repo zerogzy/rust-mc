@@ -228,6 +228,7 @@ impl Seen {
     /// 下次整份重发（`sendAllDataToRemote`）：他那边和这边对不上了。
     pub fn resend(&mut self) {
         self.full = true;
+        self.touch();
     }
 
     /// 他自己关掉了，不用再告诉他。

@@ -284,6 +284,9 @@ impl Game {
     fn gear_part<W: EditWorld>(&mut self, w: &mut W, real: bool) {
         // 重生会换一个新的玩家，所以每刻照设置写一遍
         self.player.left_handed = self.client.left_handed;
+        if real {
+            self.sync_recipes();
+        }
         self.brief_enchantments();
         crate::gear::settle(&mut self.player, &mut self.inv);
         let changes = self.gear.tick(&mut self.player, &self.inv, &self.lv.enchantments);
@@ -337,7 +340,6 @@ impl Game {
 
     /// 登记了的附魔、实体标签抄给世界（重读数据包时一起换，附魔总是新的 `Arc`，所以只比它）。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
     fn brief_enchantments(&mut self) {
-        self.sync_recipes();
         if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
             self.lv.enchantments = self.cmd.engine.enchantments().clone();
             self.lv.entity_tags = self.cmd.engine.entity_tags();
@@ -422,6 +424,7 @@ impl Game {
 
     /// 世界这一步：生物、方块走一刻，再结算。
     fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
+        self.sync_recipes();
         self.brief_enchantments();
         let shift = self.hands_on.keys.shift;
         self.world_tick(w, shift);

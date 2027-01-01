@@ -12,8 +12,16 @@ pub struct Seen {
 }
 
 impl Seen {
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    pub fn changed(&self, now: &WorldRules) -> bool {
+        self.sent.as_ref().is_none_or(|r| !r.same(now))
+    }
+
     pub fn send(&mut self, now: &WorldRules, to: &ConnectionHandle) {
-        if self.sent.as_ref().is_some_and(|r| r.same(now)) {
+        if !self.changed(now) {
             return;
         }
         let Some(data) = now.encode_recipes() else {

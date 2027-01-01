@@ -212,7 +212,11 @@ impl Controller {
             sync.acknowledged = sync.revision;
         }
         self.game.lv.recipes = self.replica.recipes.clone();
-        self.game.menu.recipes = self.replica.recipes.clone();
+        if !self.game.menu.recipes.same(&self.replica.recipes) {
+            let result = self.game.menu.result.take();
+            self.game.menu.set_recipes(&self.replica.recipes, &self.game.inv);
+            self.game.menu.result = result;
+        }
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }

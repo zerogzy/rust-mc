@@ -632,15 +632,25 @@ impl Server {
             let mut seen = std::mem::take(&mut p.seen);
             p.turn(game, |g| {
                 seen.send_last(g, &p.connection, range(p), &self.flight, signals.as_ref());
+                let table = g.cmd.engine.world_rules();
+                if seen.recipes.changed(table) {
+                    // 先发新结果格，再在同一条可靠通道发配方表。收到最后一片就可以确认这份界面。
+                    g.menu.set_recipes(table, &g.inv);
+                    g.ui_out.retain(|o| !matches!(o, game::menu::UiOut::Ghost(_)));
+                    seen.inventory.resend();
+                }
                 if p.id.is_some() {
                     seen.inventory.send(g, &p.connection, ticked);
+                }
+                seen.recipes.send(table, &p.connection);
+                if p.id.is_some() {
                     if ticked {
                         seen.map.send(g, &p.connection);
                     }
                     // 共用一个 `Game` 的界面自己从里面取
                     if apart || !p.connection.is_memory_connection() {
                         if !g.ui_out.is_empty() {
-                            payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out));
+                            payloads::send_out(&p.connection, std::mem::take(&mut g.ui_out), seen.recipes.revision(), g.menu.id);
                         }
                     }
                 }

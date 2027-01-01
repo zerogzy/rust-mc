@@ -89,7 +89,6 @@ impl Seen {
     pub fn send_first(&mut self, game: &mut Game, to: &ConnectionHandle, ticked: bool) {
         self.dialog.send(game, to);
         self.enchantment.send(game, to);
-        self.recipes.send(game.cmd.engine.world_rules(), to);
         if ticked {
             self.level.tick();
         }
