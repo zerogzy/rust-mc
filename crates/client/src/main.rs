@@ -38,6 +38,7 @@ mod beside;
 mod beside_play;
 mod script_play;
 mod herd_view;
+mod orbs_view;
 mod camera;
 mod far;
 mod cloth;
@@ -644,6 +645,10 @@ fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
     roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
+    if let Err(e) = orbs_view::check_args(&a) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     beside_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
@@ -879,6 +884,8 @@ struct App {
     beside_play: Option<beside_play::BesidePlay>,
     /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
     film: Option<herd_view::Film>,
+    /// 经验球的静物和连拍。
+    orbs_film: Option<orbs_view::Film>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -4426,6 +4433,11 @@ impl App {
         {
             self.herd_shot(s);
         }
+        if self.orbs_film.as_ref().is_some_and(|f| f.takes())
+            && let Some(s) = shot.take()
+        {
+            self.orbs_shot(s);
+        }
         if self.script_play.as_ref().is_some_and(|p| p.takes())
             && let Some(s) = shot.take()
         {
@@ -7047,6 +7059,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         terrain_play: None,
         beside_play: None,
         film: None,
+        orbs_film: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,
