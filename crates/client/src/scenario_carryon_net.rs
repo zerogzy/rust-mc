@@ -169,3 +169,67 @@ fn 搬着东西死了() {
     p.wait("重生了", |p| p.client("Alice").c.game.player.alive());
     p.both_show("重生以后都没有", None);
 }
+
+// carryon / 别人看得见搬着的东西 / 大箱子只同步外观，放下后内容完整
+#[test]
+fn 搬着大箱子只同步外观() {
+    use protocol::game::types::MAX_DATA;
+    use sim::item::{Name, Stack};
+
+    server::world::save::install_codecs(&crate::hooks::shared());
+    let mut p = Party::new(&[&carryon::MOD]);
+    p.server.game_mut().mobs.list.clear();
+    p.enter("Alice", 0);
+    p.enter("Bob", 4);
+    p.wait("Bob 看得见 Alice", |p| p.seen("Bob", "Alice", |_, _| ()).is_some());
+
+    let stick = Stack::named("stick", 1).expect("应有木棍");
+    let long_name = "名".repeat(32_768);
+    let contents = (0..27).map(|slot| Some(stick.clone().with_title(Name::new(&format!("第 {slot} 格{long_name}"))))).collect();
+    let shulker = Stack::named("shulker_box", 1).expect("应有潜影盒").with_contents(contents);
+    let mut items = vec![None; 27];
+    items[0] = Some(shulker.clone());
+    p.server.execute_console(&format!("setblock {} {} {} chest", CHEST.x, CHEST.y, CHEST.z));
+    let state = p.server.block(CHEST.x, CHEST.y, CHEST.z).expect("服务器上已有箱子");
+    p.server.game_mut().lv.restore(CHEST, Kind::Chest, BlockEntity { items, ..Default::default() });
+    p.wait("Alice 看见地上的箱子", |p| p.client("Alice").block(CHEST.to_array()) == Some(state));
+
+    p.carry_key(true);
+    p.click(CHEST.as_dvec3() + 0.5);
+    p.wait("服务器上搬起来了", |p| p.carrying());
+    assert!(p.chests().is_empty(), "搬起来后地上应没有箱子");
+    let size = p.there("Alice", |g| {
+        let key = g.lv.hooks.attachment::<carryon::Carry>("carryon:carry").expect("应登记过");
+        let carry = g.player.attachments.get(key).expect("应有搬运附件");
+        assert!(matches!(carry, carryon::Carry::Block(b) if b.state == state && b.entity.is_some()), "服务端应搬着有方块实体的箱子");
+        serde_json::to_vec(carry).expect("应能按存档格式写出搬运附件").len()
+    });
+    assert!((MAX_DATA + 1..3 * 1024 * 1024).contains(&size), "前提：完整附件约 3 MiB，超过同步上限，实际为 {size} 字节");
+
+    p.carry_key(false);
+    p.both_show("两边都看见搬着大箱子", Some("chest"));
+    for viewer in ["Alice", "Bob"] {
+        let shown = p.seen(viewer, "Alice", |attachments, hooks| {
+            let key = hooks.attachment::<carryon::Carry>("carryon:carry").expect("应登记过");
+            match attachments.get(key)? {
+                carryon::Carry::Block(b) => Some((b.state, b.entity.is_none())),
+                _ => None,
+            }
+        });
+        assert_eq!(shown.flatten(), Some((state, true)), "{viewer} 应收到箱子的方块状态，且没有方块实体");
+    }
+
+    p.click(CHEST.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
+    p.wait("服务器上放下了", |p| !p.carrying());
+    p.both_show("两边都不再看见搬着的箱子", None);
+    assert_eq!(p.chests(), [CHEST]);
+    let chest = p.server.game().lv.entities.get(&CHEST).expect("放下的箱子应有方块实体");
+    assert_eq!(chest.items.len(), 27);
+    assert!(chest.items[1..].iter().all(Option::is_none), "箱子里应只有第一格装着东西");
+    let restored = chest.items[0].as_ref().expect("第一格应有潜影盒");
+    assert_eq!((restored.name(), restored.count), ("shulker_box", 1));
+    assert_eq!(restored.contents().len(), 27);
+    for (slot, (got, want)) in restored.contents().iter().zip(shulker.contents()).enumerate() {
+        assert!(got == want, "潜影盒第 {slot} 格的物品应完整保留");
+    }
+}
