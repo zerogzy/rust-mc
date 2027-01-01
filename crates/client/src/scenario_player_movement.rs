@@ -114,8 +114,13 @@ fn 相对角溢出不回报无穷() {
         s.me.y_rot = here;
         let out = s.g.execute("execute rotated 0 0 run rotate @s ~200000000000000000000000000000000000000 15", PermissionLevel::Gamemasters, &mut s.w);
         assert!(out.error.is_none(), "{:?}", out.error);
+        let want = if was == 0.0 { 2e38_f32 } else { was };
+        assert_eq!(s.g.player.y_rot, want);
+        let rotations = &s.g.walks.as_ref().unwrap().rotations;
+        assert!(matches!(rotations[..], [(0, sim::commands::Rotation::Angles(t))] if t.0[0] == (true, want - was)));
         s.serve();
         assert!(s.me.y_rot.is_finite());
+        assert_eq!(s.me.y_rot, here);
         assert_eq!(s.me.x_rot, 15.0);
         s.tick(Keys::default());
         assert!(!s.lost);

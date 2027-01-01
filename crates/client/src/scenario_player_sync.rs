@@ -63,6 +63,18 @@ fn 看自己时用收到包时的位置() {
     me.pos += DVec3::X;
     assert!(s.r.position.place(&mut me).is_empty());
     assert_eq!(me.x_rot, -90.0);
+
+    for cmd in ["tp @s 8.5 64 0.5 0 0", "rotate @s facing entity @s eyes"] {
+        let out = s.g.execute(cmd, sim::hooks::command::PermissionLevel::Gamemasters, &mut s.w);
+        assert!(out.error.is_none(), "{cmd}：{:?}", out.error);
+    }
+    s.s.send_positions(&mut s.g);
+    deliver(&mut s.c, &mut s.r);
+    let accepts = s.r.position.place(&mut me);
+    assert_eq!(accepts.len(), 1);
+    assert_eq!(accepts[0].x_rot, 0.0);
+    assert_eq!(me.pos, FEET + DVec3::X * 8.0);
+    assert_eq!(me.x_rot, -90.0);
 }
 
 fn st(name: &str) -> Slot {
