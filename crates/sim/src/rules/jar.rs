@@ -332,8 +332,8 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
 
 /// 只在世界带来新配方或物品标签时构建。模组包已经在启用名单里，不能再叠一次。
 pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc<super::Rules>> {
-    if !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some()
-        || ["context_int_provider", "context_float_provider"].into_iter().any(|dir| p.data(dir, ".json").any(|(id, _)| id.starts_with("minecraft:cooking/"))))) {
+    if !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some())
+        || ["context_int_provider", "context_float_provider"].into_iter().any(|dir| p.data(dir, ".json").any(|(id, _)| id.starts_with("minecraft:cooking/")))) {
         return None;
     }
     let types = crate::hooks::installed_data();
