@@ -68,7 +68,11 @@ impl WorldRules {
     }
 
     pub fn encode_recipes(&self) -> Option<Vec<u8>> {
-        let mut tags: Vec<_> = self.tags.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        // 原有标签里可能有多个名字指同一物品，收发两端都保留第一次出现的位置。
+        let mut tags: Vec<_> = self.tags.iter().map(|(k, v)| {
+            let mut seen = std::collections::HashSet::new();
+            (k.clone(), v.iter().copied().filter(|id| seen.insert(*id)).collect())
+        }).collect();
         tags.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut fast_base: Vec<_> = self.fast_base.iter().map(|&(s, id)| (station(s), id)).collect();
         fast_base.sort_unstable();
