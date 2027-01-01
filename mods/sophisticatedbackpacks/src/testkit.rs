@@ -114,7 +114,7 @@ pub fn game(mode: GameMode) -> Game {
 
 impl Rig {
     pub fn new(mode: GameMode) -> Self {
-        server::stack::init();
+        ::server::stack::init();
         let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         let hooks = install().clone();
         // 上一局没取走的
