@@ -284,24 +284,24 @@ impl CloudData {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "PascalCase")]
 struct OrbData {
-    #[serde(default, deserialize_with = "orb_field")]
+    #[serde(default, deserialize_with = "field_or_default")]
     pos: [f64; 3],
-    #[serde(default, deserialize_with = "orb_field")]
+    #[serde(default, deserialize_with = "field_or_default")]
     motion: [f64; 3],
     #[serde(default = "OrbData::full", deserialize_with = "orb_health")]
     health: i32,
-    #[serde(default, deserialize_with = "orb_field")]
+    #[serde(default, deserialize_with = "field_or_default")]
     age: i32,
-    #[serde(default, deserialize_with = "orb_field")]
+    #[serde(default, deserialize_with = "field_or_default")]
     value: i32,
-    #[serde(default = "OrbData::one", deserialize_with = "orb_field")]
+    #[serde(default = "OrbData::one", deserialize_with = "field_or_default")]
     count: i32,
-    #[serde(default, deserialize_with = "orb_field", skip_serializing_if = "OrbData::cold")]
+    #[serde(default, deserialize_with = "field_or_default", skip_serializing_if = "OrbData::cold")]
     fire: i32,
 }
 
 // 先把字段读完再试类型，避免坏向量剩下的元素影响同一存档里的其他数据。
-fn orb_field<'de, T: serde::de::DeserializeOwned + Default, D: serde::Deserializer<'de>>(d: D) -> Result<T, D::Error> {
+fn field_or_default<'de, T: serde::de::DeserializeOwned + Default, D: serde::Deserializer<'de>>(d: D) -> Result<T, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
@@ -475,7 +475,7 @@ struct Inside {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     loot: Option<(String, i64)>,
     /// 熔炉一族烧成过的配方（experience-orbs design.md D7）；没有就不写。
-    #[serde(rename = "RecipesUsed", default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(rename = "RecipesUsed", default, deserialize_with = "field_or_default", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     used: std::collections::BTreeMap<String, i32>,
     /// 蜂箱里的蜜蜂，只有模组带着走的那份有（carryon-logic design.md D2）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -543,7 +543,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| !sim::tech::toolbox::in_hand(**p))
-            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.data) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some() || !b.used.is_empty())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -1998,7 +1998,7 @@ mod tests {
     }
 
     #[test]
-    fn malformed_orb_fields_are_local() {
+    fn malformed_field_or_defaults_are_local() {
         let text = r#"{"time":37,"orbs":[{"Value":3},{"Pos":[1,2],"Motion":[1],"Count":4294967296,"Health":-4294967296,"Value":7},{"Pos":[1,2,3],"Value":17}]}"#;
         let data: LevelData = serde_json::from_str(text).unwrap();
         assert_eq!(data.time, 37);

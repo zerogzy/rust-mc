@@ -150,6 +150,39 @@ fn furnace_record_survives_save_and_load() {
     assert!(g.lv.entities[&AT].used.is_empty(), "给过就清空");
 }
 
+#[test]
+fn furnace_bad_recipe_counts_do_not_break_world() {
+    let (g, w) = smelted();
+    for bad in [serde_json::json!([]), serde_json::json!({(IRON): "坏"}), serde_json::json!({(IRON): 2147483648_i64})] {
+        let mut json = saved(&g);
+        json["blocks"][0]["RecipesUsed"] = bad;
+        let (g, _) = reload(json, w.block(AT.x, AT.y, AT.z));
+        assert_eq!(g.lv.entities[&AT].items[2], Stack::named("iron_ingot", 3));
+        assert!(g.lv.entities[&AT].used.is_empty());
+    }
+}
+
+#[test]
+fn replace_furnace_skips_xp() {
+    let (mut g, mut w) = smelted();
+    let line = format!("setblock {} {} {} stone replace", AT.x, AT.y, AT.z);
+    let o = g.execute(&line, PermissionLevel::Gamemasters, &mut w);
+    assert!(o.error.is_none(), "{:?}", o.error);
+    assert_eq!(w.block(AT.x, AT.y, AT.z), STONE);
+    assert!(g.lv.orbs.is_empty());
+}
+
+#[test]
+fn furnace_only_recipe_counts_survive() {
+    let (mut g, w) = smelted();
+    let b = g.lv.entities.get_mut(&AT).unwrap();
+    b.items.fill(None);
+    b.data.fill(0);
+    assert_eq!(b.used.len(), 1);
+    let (g, _) = reload(saved(&g), w.block(AT.x, AT.y, AT.z));
+    assert_eq!(g.lv.entities[&AT].used, [(sim::item::Name::new(IRON), 3)]);
+}
+
 /// experience-orbs / 熔炉给经验 / 存和读（没有 `RecipesUsed` 字段的旧存档照样能读，炉里的东西还在）
 #[test]
 fn furnace_save_without_recipes_used_still_loads() {

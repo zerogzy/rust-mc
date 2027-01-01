@@ -80,6 +80,7 @@ fn put_state(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], s
     {
         b.items.fill(None);
         b.loot = None;
+        b.used.clear();
     }
     if strict {
         // LevelChunk.setBlockState：不触发方块更新，方块实体照样换成新的
