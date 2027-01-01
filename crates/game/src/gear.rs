@@ -39,22 +39,25 @@ pub struct Gear {
 pub type Change = (usize, Slot, Slot, u32);
 
 impl Gear {
-    /// 装备上起作用的附魔，和它们给的属性（`EnchantmentHelper.forEachModifier`）。东西没换时什么都不做。
-    fn enchant(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) {
+    /// 装备上的物品自己写的属性、起作用的附魔和它们给的属性（`ItemStack.forEachModifier`）。东西没换时什么都不做。
+    fn modifiers(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) {
         let [feet, legs, chest, head] = inv.armor.clone();
-        if !p.vitals.worn.update([inv.selected_stack(), inv.offhand.clone(), feet, legs, chest, head], all) {
-            return;
+        let gear = [inv.selected_stack(), inv.offhand.clone(), feet, legs, chest, head];
+        let (mut old, mut new) = p.vitals.worn.swap_items(&gear);
+        if p.vitals.worn.update(gear, all) {
+            let list = attributes(&p.vitals.worn.list);
+            old.append(&mut self.added);
+            self.added = list.iter().map(|(a, m)| (*a, m.id)).collect();
+            new.extend(list);
         }
-        let new = attributes(&p.vitals.worn.list);
-        p.swap_attribute_modifiers(&self.added, &new);
-        self.added = new.iter().map(|(a, m)| (*a, m.id)).collect();
+        p.swap_attribute_modifiers(&old, &new);
     }
 
     /// 每刻：算护甲和手里的武器、换了护甲出声。返回哪几格换了。
     pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) -> Vec<Change> {
         p.vitals.guard = guard(inv);
-        p.vitals.weapon = crate::access::weapon(inv.selected_stack().map_or("", |s| s.name()));
-        self.enchant(p, inv, all);
+        p.vitals.weapon = sim::item_modifiers::weapon(inv.selected_stack().as_ref());
+        self.modifiers(p, inv, all);
         self.ticks += 1;
         let mut changes = Vec::new();
         for k in 0..4 {

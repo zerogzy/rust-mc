@@ -131,7 +131,8 @@ impl Table {
 fn eight_arrows_around_a_lingering_potion() {
     let grid = ring(lingering("swiftness"), arrow(1));
     assert_eq!(craft(grid.clone()), eight("swiftness"));
-    assert_eq!(rules().craft_all(&grid, 3), [eight("swiftness").expect("有八支")], "只有这一种产出");
+    let all = sim::enchantment::Enchantments::default();
+    assert_eq!(rules().craft_all(&grid, 3, &all), [eight("swiftness").expect("有八支")], "只有这一种产出");
 }
 
 // tipped-arrows / 合成药箭 / 迅捷之箭（在工作台里取出来）

@@ -394,6 +394,27 @@ fn 死后冒白烟() {
     }
 }
 
+// ---------------- 往堆肥桶里放东西 ----------------
+
+// ComposterBlock.handleFill：10 个 `composter` 粒子，均匀地放在桶里那一块，速度是正态分布乘 0.02
+#[test]
+fn 堆肥桶的粒子在桶里() {
+    let mut s = Stage::new(GameMode::Creative);
+    let (pos, spread) = (FEET + DVec3::new(4.0, 0.7, 0.0), DVec3::new(0.3125, 0.3, 0.3125));
+    let list = s.show(vec![Show::LevelParticles { particle: Particle::Named("composter"), pos, dist: spread, count: 10 }]);
+    s.fx.show(list, FEET);
+    s.known();
+    assert!(s.fx.world.queued().is_empty(), "不走旧的那条路");
+    let got: Vec<_> = s.fx.world.fx.iter().collect();
+    assert_eq!(got.len(), 10);
+    for (id, p) in got {
+        assert_eq!(id.as_str(), "minecraft:composter");
+        // 经过下行包，位置和散开的大小是 f32
+        assert!(((p.pos - pos).abs() - spread).max_element() < 1.0e-5, "在桶里：{}", p.pos - pos);
+        assert!((3..8).contains(&p.lifetime), "寿命 3～7 刻：{}", p.lifetime);
+    }
+}
+
 // ---------------- 坏的包不影响游戏 ----------------
 
 fn ding() -> ClientboundSound {

@@ -382,7 +382,7 @@ impl Screen {
         p.look(|e, inv| {
             c.refresh(e, inv);
             if let Some(q) = panel {
-                q.sync(e, inv);
+                q.sync(e, inv, &c.enchantments);
             }
         });
     }

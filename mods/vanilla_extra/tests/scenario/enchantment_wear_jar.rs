@@ -124,6 +124,114 @@ pub fn make(p: &mut Play, item: &str, ench: Ench) -> Slot {
     s
 }
 
+// ---------------- 合成格修理 ----------------
+
+// `RepairItemRecipe`：一把新的，只留诅咒（等级取高的），别的附魔、名字、说明都没有；最大耐久取大的 300，
+// 剩下的 (300 − 200) + (250 − 230) 再加 300 的 5%，是 135，掉了 165
+#[test]
+fn 合成格修理只留诅咒() {
+    let mut p = Play::new();
+    // 世界走过一刻，附魔才抄进来
+    p.ready();
+    let mut make = |own: &str| {
+        p.ok(&format!("item replace entity @s weapon.mainhand with iron_sword[{own}]"));
+        p.g.inv.items[0].take().expect("前提：有铁剑")
+    };
+    let a = make("enchantments={sharpness:3,vanishing_curse:1},max_damage=300,damage=200,custom_name=\"甲\",lore=[\"乙\"]");
+    let b = make("enchantments={sharpness:5,vanishing_curse:2,unbreaking:1},damage=230");
+    assert_eq!((a.durability(), a.damage, b.durability(), b.damage), (300, 200, 250, 230), "前提：两把的耐久");
+    for (a, b) in [(a.clone(), b.clone()), (b, a)] {
+        p.g.open_own();
+        (p.g.inv.craft[0], p.g.inv.craft[1]) = (Some(a), Some(b));
+        p.tick();
+        p.g.menu.calc(&p.g.inv);
+        let s = p.g.menu.result.as_ref().expect("修得出来");
+        assert_eq!((s.name(), s.count, s.durability(), s.damage), ("iron_sword", 1, 300, 165));
+        assert_eq!(read(s, ENCHANTMENTS), [("minecraft:vanishing_curse".to_string(), 2)]);
+        assert_eq!((s.title(), sim::components::get(s, "minecraft:lore")), (&sim::item::Name::default(), sim::components::get(&Stack::named("iron_sword", 1).unwrap(), "minecraft:lore")), "名字、说明不留");
+        p.g.inv.craft = Default::default();
+    }
+}
+
+// ---------------- 物品自己写的修饰符 ----------------
+
+// 写了 `attribute_modifiers` 组件，铁胸甲默认的 6 点护甲就没有了，只有写的（`ItemStack.forEachModifier`）；玩家和生物一样
+#[test]
+fn 写了修饰符的护甲没有默认的护甲值() {
+    use sim::attribute::Attribute;
+    let own = "iron_chestplate[attribute_modifiers=[{id:\"t:a\",type:\"armor\",amount:2,operation:\"add_value\",slot:\"chest\"}]]";
+    let mut p = Play::new();
+    for (item, armor) in [("iron_chestplate", 6.0), (own, 2.0), ("iron_chestplate[attribute_modifiers=[]]", 0.0)] {
+        p.ready();
+        p.ok(&format!("item replace entity @s armor.chest with {item}"));
+        let chest = p.g.inv.armor[CHEST].clone();
+        assert!(chest.is_some(), "前提：穿着 {item}");
+        let cow = p.cow(AHEAD);
+        p.g.mobs.get_mut(cow).unwrap().set_item_slot(modapi::EquipmentSlot::Chest, chest);
+        p.tick();
+        let guard = p.g.player.vitals.guard_now().armor as f64;
+        assert_eq!((guard, p.g.mobs.get(cow).unwrap().attribute_value(Attribute::Armor)), (armor, armor), "{item}");
+    }
+}
+
+// 生物手里的：铁剑默认 +5；写了 +9 的只有 9；放下就没有了
+#[test]
+fn 生物手里的剑写的攻击伤害() {
+    use sim::attribute::Attribute;
+    let mut p = Play::new();
+    p.ready();
+    let own = "iron_sword[attribute_modifiers=[{id:\"t:a\",type:\"attack_damage\",amount:9,operation:\"add_value\",slot:\"mainhand\"}]]";
+    let id = p.mob(crate::vanilla_extra::kind("zombie"), glam::DVec3::new(0.5, 64.0, 12.5));
+    let base = p.g.mobs.get(id).unwrap().attribute_value(Attribute::AttackDamage);
+    for (item, add) in [("iron_sword", 5.0), (own, 9.0), ("air", 0.0)] {
+        p.ok(&format!("item replace entity @s weapon.mainhand with {item}"));
+        let s = p.g.inv.items[0].take();
+        p.g.mobs.get_mut(id).unwrap().set_item_slot(modapi::EquipmentSlot::MainHand, s);
+        p.tick();
+        assert_eq!(p.g.mobs.get(id).unwrap().attribute_value(Attribute::AttackDamage), base + add, "{item}");
+    }
+}
+
+// 头盔掉一点耐久也算换了一件：写的最大生命去掉再加上，血量不能跟着压下来（`refreshDirtyAttributes` 在全换完以后）；
+// 真的摘了才压到原来的最大生命；换的东西不动最大生命时，比最大生命多的血（InControl 的 healthmultiply 给的）留着
+#[test]
+fn 生物的头盔掉耐久不掉血() {
+    use sim::attribute::Attribute;
+    let mut p = Play::new();
+    p.ready();
+    // 夜里：不被太阳点着
+    p.g.time.set(18_000.0);
+    p.g.time.paused = true;
+    p.ok("item replace entity @s weapon.mainhand with iron_helmet[attribute_modifiers=[{id:\"t:a\",type:\"max_health\",amount:20,operation:\"add_value\",slot:\"head\"}]]");
+    let s = p.g.inv.items[0].take().expect("前提：给了头盔");
+    let id = p.mob(crate::vanilla_extra::kind("zombie"), glam::DVec3::new(0.5, 64.0, 12.5));
+    let mut wear = |s: sim::item::Slot, health: f32| {
+        let m = p.g.mobs.get_mut(id).unwrap();
+        m.set_item_slot(modapi::EquipmentSlot::Head, s);
+        m.health = health;
+        p.tick();
+        let m = p.g.mobs.get(id).unwrap();
+        (m.attribute_value(Attribute::MaxHealth), m.health)
+    };
+    assert_eq!(wear(Some(s.clone()), 20.0), (40.0, 20.0), "戴上");
+    assert_eq!(wear(Some(sim::item::Stack { damage: 1, ..s }), 40.0), (40.0, 40.0), "掉了一点耐久");
+    assert_eq!(wear(None, 40.0), (20.0, 20.0), "摘了");
+    assert_eq!(wear(sim::item::Stack::named("iron_helmet", 1), 60.0), (20.0, 60.0), "普通的头盔");
+}
+
+// 挨打打坏了，它写的护甲值跟着没有
+#[test]
+fn 打坏的护甲写的修饰符没了() {
+    let mut p = Play::new();
+    p.ready();
+    p.ok("item replace entity @s armor.head with iron_helmet[damage=164,attribute_modifiers=[{id:\"t:a\",type:\"armor\",amount:5,operation:\"add_value\",slot:\"head\"}]]");
+    p.tick();
+    assert_eq!(p.g.player.vitals.guard_now().armor, 5.0, "前提：写的算进去了");
+    assert!(bite(&mut p, 8.0) > 0.0, "前提：挨了打");
+    p.tick();
+    assert_eq!((p.g.inv.armor[HEAD].as_ref(), p.g.player.vitals.guard_now().armor), (None, 0.0));
+}
+
 // ---------------- 掉耐久 ----------------
 
 // enchantment-effects / 掉耐久 / 盔甲磨损
@@ -451,7 +559,7 @@ fn 脱不下来() {
     lay(&mut p, GameMode::Survival, None);
     p.g.inv.items[0] = cursed.clone();
     click(&mut p, SlotRef::Inv(0), ContainerInput::Pickup, 0);
-    assert_eq!((p.g.inv.carried, p.g.inv.items[0].clone()), (cursed.clone(), None));
+    assert_eq!((p.g.inv.carried.as_ref(), p.g.inv.items[0].as_ref()), (cursed.as_ref(), None));
     (p.g.inv.carried, p.g.inv.items[0]) = (None, cursed.clone());
     p.g.act(Action::UseItem, &mut p.w);
     assert_eq!((p.g.inv.armor[HEAD].clone(), p.g.inv.items[0].clone()), (cursed, None));

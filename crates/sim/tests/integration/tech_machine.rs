@@ -510,7 +510,7 @@ fn assembler_chains_patterns() {
         be.items[30] = Stack::named("oak_planks", 1);
         be.items[33] = Stack::named("oak_planks", 1);
     });
-    assert_eq!(sim::tech::assembler::pattern_output(&s.lv.entities[&m].items, 1).map(|x| (x.name(), x.count)), Some(("stick", 4)));
+    assert_eq!(sim::tech::assembler::pattern_output(&s.lv.entities[&m].items, 1, &s.lv.enchantments).map(|x| (x.name(), x.count)), Some(("stick", 4)));
     s.tick(17);
     let names: Vec<_> = s.lv.entities[&m].items.iter().map(|x| x.clone().map(|s| (s.name(), s.count))).collect();
     assert_eq!(names[0], None, "{names:?}");

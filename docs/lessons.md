@@ -803,7 +803,7 @@
 
 - 现象：net-frame-slim 合入 main 时 `crates/protocol/src/lib.rs` 只在协议版本号上冲突，解完推上去，CI 报 `unresolved import protocol::ResourcePackPush`，release 和测试都编不过。
 - 原因：`git checkout --ours <文件>` 拿的是自己那边的整个文件，不是只选冲突的那几行；main 在同一个文件别处加的导出没有冲突，也一起没了。`rerere` 还会把这个错的结果记下来，下次自动用上。
-- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_VERSION`、`HANDSHAKE_VERSION` 两行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
+- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_MINOR`（大改动是 `PROTOCOL_MAJOR`）、`HANDSHAKE_VERSION` 那几行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
 ## 2026-12-28 CI 上偶发的失败，本机原样重跑一千多次都过，就把猜的修法当成修好了
 
 - 现象：`联机开火` 在 CI 上偶尔打不中。照日志猜是别的动物挡了枪口，关掉自然刷，14 条测试全过、CI 也全绿，差点报头。后来让子弹晚 40 刻到，这份"修好的"160 次全失败：牛躲人，自己跑开了。
