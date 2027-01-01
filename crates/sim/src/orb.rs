@@ -95,6 +95,14 @@ pub struct Take {
     pub by: u32,
 }
 
+#[derive(Default)]
+struct Contact {
+    flame: f32,
+    cactus: bool,
+    lava: bool,
+    water: bool,
+}
+
 impl Orb {
     pub fn new(pos: DVec3, delta: DVec3, value: i32) -> Self {
         Self { pos, old: pos, delta, on_ground: false, value, count: 1, age: 0, health: 5, tick: 0, fire: 0, following: None, key: 0, kicks: 0, stuck: None }
@@ -133,8 +141,9 @@ impl Orb {
         // 出现的那一刻由副本跳过。
         self.tick = self.tick.wrapping_add(1);
         self.pushed(w);
-        self.fly(w, border, players, None);
+        let (below, fall) = self.fly(w, border, players, None);
         self.touch(w);
+        self.finish_move(below, fall);
     }
 
     /// 被水流、岩浆流推（`Entity.updateFluidInteraction`；不是玩家的推力先归一）。
@@ -208,7 +217,7 @@ impl Orb {
     }
 
     /// `ExperienceOrb.tick` 去掉合并、消失的部分。`dice` 只有服务端有：岩浆里往哪边蹦、卡住了往外挤。
-    fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>) {
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>) -> (world::BlockId, f64) {
         let water = self.eye_in_water(w);
         let lava = crate::fluid::fluid_of(block(w, self.pos.floor().as_ivec3())).is_some_and(|f| f.lava());
         if water {
@@ -244,7 +253,11 @@ impl Orb {
             collect(w, &reach, Ctx::default(), &mut boxes);
         }
         border.walls(self.pos, &reach, &mut boxes);
-        let below = self.shift(w, &boxes);
+        (self.shift(w, &boxes), fall)
+    }
+
+    /// 接触方块的效果结算完再减速、反弹。
+    fn finish_move(&mut self, below: world::BlockId, fall: f64) {
         let mut drag = 0.98f32;
         if self.on_ground {
             drag *= reg().block(below).friction as f32;
@@ -304,18 +317,72 @@ impl Orb {
         below
     }
 
-    /// 黏住它的方块：下一步走得慢（`makeStuckInBlock`；甜浆果丛只管活物）。
-    fn touch(&mut self, w: &impl Blocks) {
-        for p in cells(&self.bbox(), 1.0e-5) {
+    /// `checkInsideBlocks`：快速移动时也要算途中穿过的格子，同一格只算一次。
+    fn touch(&mut self, w: &impl Blocks) -> Contact {
+        let mut contact = Contact::default();
+        let end = self.bbox();
+        let from = self.old;
+        let to = self.pos;
+        let mut visit = |p: IVec3| {
             let id = block(w, p);
+            if id == world::AIR {
+                return;
+            }
+            match reg().block(id).name {
+                "fire" => contact.flame = contact.flame.max(1.0),
+                "soul_fire" => contact.flame = contact.flame.max(2.0),
+                "cactus" => contact.cactus = true,
+                _ => {}
+            }
+            if let Some(f) = crate::fluid::fluid_of(id) {
+                let lo = p.as_dvec3();
+                let hi = lo + DVec3::new(1.0, crate::fluid::height(&|q| block(w, q), p) as f64, 1.0);
+                if swept(lo, hi, from, to).is_some() {
+                    contact.lava |= f.lava();
+                    contact.water |= f.water();
+                }
+            }
             self.stuck = match reg().block(id).name {
                 "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
                 "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
                 _ if crate::behavior::any() => crate::behavior::of_state(id).and_then(|b| b.stuck_multiplier(id)).or(self.stuck),
                 _ => self.stuck,
             };
+        };
+        let span = end.expand_towards(from - to);
+        let inside = end.deflate(1e-5);
+        let range = span.deflate(1e-5);
+        if inside.min.floor() == range.min.floor() && inside.max.floor() == range.max.floor() {
+            cells(&end, 1e-5).for_each(visit);
+        } else {
+            // 原版每刻最多沿途查 16 步，最后还检查终点。避免异常速度导致遍历巨大的包围盒。
+            let stop = from + (to - from).clamp_length_max(16.0);
+            let path = Aabb::at_feet(from, SIZE, SIZE).expand_towards(stop - from);
+            let mut hits = Vec::new();
+            for p in cells(&path, 1e-5) {
+                let lo = p.as_dvec3();
+                if let Some(t) = swept(lo, lo + 1.0, from, stop) {
+                    hits.push((t, p));
+                }
+            }
+            hits.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for &(_, p) in &hits {
+                visit(p);
+            }
+            if from.distance_squared(to) > 256.0 {
+                for p in cells(&end, 1e-5).filter(|p| !hits.iter().any(|h| h.1 == *p)) {
+                    visit(p);
+                }
+            }
         }
+        contact
     }
+}
+
+/// 把目标向外扩到球心刚好能碰到的位置，再求脚底中心线段的进入时刻。
+fn swept(lo: DVec3, hi: DVec3, from: DVec3, to: DVec3) -> Option<f64> {
+    let half = DVec3::new(SIZE / 2.0, 0.0, SIZE / 2.0);
+    Aabb::new(lo - half - DVec3::Y * SIZE, hi + half).deflate(1e-5).ray(from, to)
 }
 
 /// 从 `free` 里挖掉 `cut`，剩下的切成几个箱子。
@@ -515,11 +582,12 @@ impl Edits<'_> {
             }
             if o.here() {
                 let mut dice = *self.lv.dice();
-                o.fly(self, &border, &near, Some(&mut dice));
-                o.age = o.age.saturating_add(1);
+                let (below, fall) = o.fly(self, &border, &near, Some(&mut dice));
                 *self.lv.dice() = dice;
-                o.touch(self);
-                self.scorch(&mut o);
+                let contact = o.touch(self);
+                self.scorch(&mut o, contact);
+                o.finish_move(below, fall);
+                o.age = o.age.saturating_add(1);
                 if o.age >= LIFE {
                     o.count = 0;
                 }
@@ -550,16 +618,7 @@ impl Edits<'_> {
     }
 
     /// 碰到的方块伤它（`applyEffectsFromBlocks`）：岩浆、火、仙人掌；水和雨浇灭它。
-    fn scorch(&mut self, o: &mut Orb) {
-        let (mut flame, mut cactus) = (0.0f32, false);
-        for p in cells(&o.bbox(), 1.0e-5) {
-            match reg().block(self.get(p)).name {
-                "fire" => flame = flame.max(1.0),
-                "soul_fire" => flame = flame.max(2.0),
-                "cactus" => cactus = true,
-                _ => {}
-            }
-        }
+    fn scorch(&mut self, o: &mut Orb, Contact { flame, cactus, lava, water }: Contact) {
         if flame > 0.0 {
             o.fire = o.fire.max(160);
             o.hurt(flame);
@@ -567,14 +626,14 @@ impl Edits<'_> {
         if cactus {
             o.hurt(1.0);
         }
-        if self.in_lava(o) {
+        if lava {
             o.fire = o.fire.max(300);
             o.hurt(4.0);
             let pitch = 2.0 + self.float() * 0.4;
             self.lv.play_sound(o.pos, "entity.generic.burn", "ambient", 0.4, pitch);
         }
         let top = o.pos + DVec3::Y * SIZE;
-        if o.fire > 0 && (self.in_fluid(o, |f| f.water()) || self.raining_at(o.pos.floor().as_ivec3()) || self.raining_at(top.floor().as_ivec3())) {
+        if o.fire > 0 && (water || self.raining_at(o.pos.floor().as_ivec3()) || self.raining_at(top.floor().as_ivec3())) {
             o.fire = 0;
             let pitch = 1.6 + (self.float() - self.float()) * 0.4;
             self.lv.play_sound(o.pos, "entity.generic.extinguish_fire", "ambient", 0.7, pitch);

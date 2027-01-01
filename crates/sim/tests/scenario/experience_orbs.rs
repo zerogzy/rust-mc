@@ -153,6 +153,18 @@ fn award_zero_spawns_nothing() {
 
 // ---------------- 经验球怎么动 ----------------
 
+/// experience-orbs / 经验球怎么动 / 一刻穿过整格蛛网，下一步也会被黏住。
+#[test]
+fn crosses_web_in_one_tick() {
+    let (w, mut lv) = new();
+    w.set(IVec3::new(1, 66, 0), block("cobweb"));
+    put(&mut lv, DVec3::new(0.5, 66.5, 0.5), 1).delta.x = 2.0;
+    tick(&w, &mut lv, 1);
+    close(lv.orbs[0].pos.x, 2.5, "第一刻穿出蛛网");
+    tick(&w, &mut lv, 1);
+    close(lv.orbs[0].pos.x, 2.5 + 2.0 * f64::from(0.98f32) * 0.25, "第二刻水平速度只剩四分之一");
+}
+
 /// experience-orbs / 经验球怎么动 / 活塞推球时不能把球挤进另一边的石墙。
 #[test]
 fn piston_stops_at_wall() {
