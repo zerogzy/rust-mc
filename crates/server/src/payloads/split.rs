@@ -1,4 +1,5 @@
-//! 大物品界面走 NeoForge GenericPacketSplitter。只接收登记为可分片的客户端消息，
+//! 大物品界面照 NeoForge 26.3 的 network/filters/GenericPacketSplitter.java 和
+//! network/payload/SplitPacketPayload.java。只接收登记为可分片的客户端消息，
 //! 不把远端提供的字节当成任意游戏包重新派发。单人直送不用分片。
 
 use super::*;
@@ -36,60 +37,54 @@ pub(super) fn register(e: &mut RegisterPayloadHandlersEvent) {
     e.registrar("neoforge", "1").optional().play_to_client(of(write, read));
 }
 
-enum Pending {
-    Whole(AnyPayload, usize),
-    Piece(Part),
-}
-
 #[derive(Default)]
 pub(crate) struct Outgoing {
-    queue: VecDeque<Pending>,
-    bytes: usize,
+    waiting: VecDeque<(&'static str, PayloadValue)>,
+    pieces: VecDeque<Part>,
 }
 
 impl Outgoing {
-    pub(crate) fn push(&mut self, to: &ConnectionHandle, name: &'static str, value: PayloadValue) {
+    pub(crate) fn push(&mut self, to: &ConnectionHandle, ty: &sim::hooks::PayloadType, value: PayloadValue) {
+        let name = ty.name.as_str();
         if !to.has_channel_named(name) {
             return;
         }
-        let mut msg = AnyPayload::raw(name, value);
-        let Ok(buf) = to.encode_payload(&mut msg) else {
-            to.disconnect(Component::translatable(TOO_BIG));
-            return;
-        };
-        let limit = if to.is_memory_connection() { MEMORY } else { REMOTE };
-        if buf.len() > MAX {
-            to.disconnect(Component::translatable(TOO_BIG));
-            return;
-        }
-        if self.bytes + buf.len() > MAX {
-            to.disconnect(Component::translatable("disconnect.overflow"));
-            return;
-        }
-        self.bytes += buf.len();
-        if buf.len() <= limit {
-            self.queue.push_back(Pending::Whole(msg, buf.len()));
-        } else if !to.has_channel::<Part>() {
-            to.disconnect(Component::translatable(UNKNOWN));
+        // 只替换队尾尚未开始发送、且模组确认已被新快照覆盖的消息。
+        if let Some((last, old)) = self.waiting.back_mut()
+            && *last == name && ty.supersedes.is_some_and(|replace| replace(old, &value))
+        {
+            *old = value;
         } else {
-            parts(buf, limit, |part| self.queue.push_back(Pending::Piece(part)));
+            self.waiting.push_back((name, value));
         }
         self.flush(to);
     }
 
-    // 积压时留到下一刻。后来的同类消息不能插到首尾两片之间。
+    // 每次只展开一条。连接队列限制在途字节，不限制单条消息的总大小。
     pub(crate) fn flush(&mut self, to: &ConnectionHandle) {
-        while !self.queue.is_empty() && to.queued_bytes() < 16 << 20 {
-            match self.queue.pop_front() {
-                Some(Pending::Whole(msg, n)) => {
-                    self.bytes -= n;
-                    let _ = to.send_payloads_filtered(vec![msg]);
-                }
-                Some(Pending::Piece(part)) => {
-                    self.bytes -= part.data.len();
-                    let _ = to.send_payload(part);
-                }
-                None => break,
+        while (!self.pieces.is_empty() || !self.waiting.is_empty()) && to.queued_bytes() < 16 << 20 {
+            if let Some(part) = self.pieces.pop_front() {
+                let _ = to.send_payload(part);
+                continue;
+            }
+            let Some((name, value)) = self.waiting.pop_front() else { break };
+            let mut msg = AnyPayload::raw(name, value);
+            let Ok(buf) = to.encode_payload(&mut msg) else {
+                to.disconnect(Component::translatable(TOO_BIG));
+                return;
+            };
+            let limit = if to.is_memory_connection() { MEMORY } else { REMOTE };
+            if buf.len() > MAX {
+                to.disconnect(Component::translatable(TOO_BIG));
+                return;
+            }
+            if buf.len() <= limit {
+                let _ = to.send_payloads_filtered(vec![msg]);
+            } else if to.has_channel::<Part>() {
+                parts(buf, limit, |part| self.pieces.push_back(part));
+            } else {
+                to.disconnect(Component::translatable(UNKNOWN));
+                return;
             }
         }
     }

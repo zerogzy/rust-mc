@@ -256,7 +256,12 @@ fn throw(s: modapi::Stack, cx: &mut EditCx) {
 pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'static) -> (Host, Payload<Ask>) {
     let store = r.attachment("backpacks", AttachmentType::builder(Store::default).serialize().build());
     let session = r.attachment("session", AttachmentType::builder(Session::default).build());
-    let tell = r.payloads("1").split().play_to_client("tell", of(net::write, net::read), on_tell);
+    // 同一界面的较新全量视图包含前面各次操作的结果。开关界面和其他通知仍按顺序逐条送。
+    let tell = r.payloads("1").split().supersedes(|old, new| {
+        matches!((old.downcast_ref::<Tell>(), new.downcast_ref::<Tell>()),
+            (Some(Tell::View { seq: a, view: x }), Some(Tell::View { seq: b, view: y }))
+                if b >= a && x.at == y.at && x.pack == y.pack)
+    }).play_to_client("tell", of(net::write, net::read), on_tell);
     let mut p = r.payloads("1");
     let host = Host { store, session, tell };
     let h = host.clone();

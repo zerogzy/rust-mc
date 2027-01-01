@@ -31,7 +31,7 @@ pub trait RegisterPayloads<'e> {
 
 impl<'e> RegisterPayloads<'e> for Registrar<'e> {
     fn payloads<'r>(&'r mut self, version: &str) -> PayloadRegistrar<'r, 'e> {
-        PayloadRegistrar { r: self, version: version.trim().to_owned(), optional: false, at_once: false, split: false }
+        PayloadRegistrar { r: self, version: version.trim().to_owned(), optional: false, at_once: false, split: false, supersedes: None }
     }
 }
 
@@ -42,6 +42,7 @@ pub struct PayloadRegistrar<'r, 'e> {
     optional: bool,
     at_once: bool,
     split: bool,
+    supersedes: Option<fn(&PayloadValue, &PayloadValue) -> bool>,
 }
 
 /// 处理器什么时候调（照 NeoForge `HandlerThread`）。引擎里都在游戏线程上，差别只是等不等。
@@ -60,6 +61,12 @@ impl<'r, 'e> PayloadRegistrar<'r, 'e> {
     /// 后面登记的大型客户端消息按 NeoForge 的 GenericPacketSplitter 分片。
     pub fn split(mut self) -> Self {
         self.split = true;
+        self
+    }
+
+    /// 可分片的完整快照积压时，判断相邻的两条中是否只发后一条。
+    pub fn supersedes(mut self, f: fn(&PayloadValue, &PayloadValue) -> bool) -> Self {
+        self.supersedes = Some(f);
         self
     }
 
@@ -121,6 +128,7 @@ impl<'r, 'e> PayloadRegistrar<'r, 'e> {
             flow,
             at_once: self.at_once,
             split: self.split && flow == PayloadFlow::ToClient,
+            supersedes: self.supersedes,
             encode: Arc::new(move |v| {
                 let v = v.downcast_ref::<C::Value>().ok_or("内容的类型和登记的不一样")?;
                 let mut out = FriendlyByteBuf::new();
