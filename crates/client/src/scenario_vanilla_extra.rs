@@ -633,7 +633,7 @@ fn saved_iron_golem_comes_back_the_same() {
         let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
-        w.restore_mobs(&mut back);
+        w.overworld.restore_mobs(&mut back);
         let look = |m: &Mob| {
             let d = m.data::<IronGolem>().expect("铁傀儡自己的字段");
             (m.kind, m.pos, m.health, d.player_created, d.anger.time)
