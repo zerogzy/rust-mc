@@ -110,6 +110,10 @@ pub fn write(a: &Action, state_id: i32) -> Option<AnyPacket> {
 pub fn read(p: &Received) -> Option<Upstream> {
     let plain = |action| Some(Upstream { action, state_id: None });
     if let Some(p) = p.get::<ServerboundContainerClick>() {
+        crate::stack::check(&p.carried_item).ok()?;
+        for (_, item) in &p.changed_slots {
+            crate::stack::check(item).ok()?;
+        }
         let input = match p.container_input {
             ContainerInput::Pickup => Input::Pickup,
             ContainerInput::QuickMove => Input::QuickMove,

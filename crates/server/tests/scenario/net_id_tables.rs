@@ -361,6 +361,25 @@ fn 非物品数据仍限两兆字节() {
     assert!(DATA.decode(&mut ByteReader::new(&data)).is_err(), "通用 DATA 的解码上限仍是 2 MiB");
 }
 
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（掉落物年龄不能使用大物品序列化编号）
+#[test]
+fn 掉落物年龄拒绝物品序列化编号和多余字节() {
+    let play = clientbound_play();
+    let read_age = |serializer, value| {
+        let id = server::sync::entity::wire(server::sync::entity::Class::Drop, 1);
+        let packet = ClientboundSetEntityData { id, packed_items: vec![DataValue { id: item::AGE, serializer, value }] };
+        let encoded = play.encode(&packet).expect("前提：元数据包能编码");
+        let decoded = play.decode(&encoded).expect("前提：元数据包能解码到字段");
+        let data = decoded.get::<ClientboundSetEntityData>().expect("应当读到实体元数据包");
+        assert_eq!(data.packed_items, packet.packed_items, "前提：字段原样到了标量读取入口");
+        item::read_int(&data.packed_items[0])
+    };
+    assert_eq!(read_age(1, Bytes::from_static(&[42])).expect("正常年龄应当能读"), 42);
+    assert!(read_age(DataValue::LARGE_ITEM, Bytes::from_static(&[42])).is_err(), "合法的整数也不能用物品序列化编号");
+    assert!(read_age(1, Bytes::from_static(&[42, 0])).is_err(), "标量后面多一个字节也不能读");
+    assert!(read_age(DataValue::LARGE_ITEM, Bytes::from(vec![0; MAX_DATA + 1])).is_err(), "年龄不能借物品序列化编号绕过两兆字节上限");
+}
+
 // net-id-tables / 装着的东西的上限照原版 / 格数
 #[test]
 fn 格数() {
@@ -405,6 +424,49 @@ fn nested(n: usize) -> ItemStack {
 /// 在栈只有 256 KiB 的线程里跑：按层数递归的话会用完。
 fn on_small_stack(body: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new().stack_size(256 << 10).spawn(body).expect("起不了线程").join().expect("线程里的断言");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 点击包里的预测也要检查格数和层数
+#[test]
+fn 点击解包时检查预测物品的格数和层数() {
+    use protocol::game::inventory::{ContainerInput, ServerboundContainerClick};
+
+    let protocols = Protocols::game(Arc::default()).expect("包表建得起来");
+    let play = protocols.get(ConnectionProtocol::Play, PacketFlow::Serverbound).bind(None);
+    let boxed = |count: usize| {
+        let contents = raw(|o| {
+            o.write_var_int(count as i32);
+            for _ in 0..count {
+                ITEM_STACK.encode(o, &ItemStack::EMPTY).expect("空格能编码");
+            }
+        });
+        ItemStack { components: vec![(own("inside"), contents)], ..ItemStack::new(named("shulker_box").id, 1) }
+    };
+    for (limit, good, bad) in [("格数", boxed(MAX_CONTENTS), boxed(MAX_CONTENTS + 1)), ("层数", nested(MAX_DEPTH), nested(MAX_DEPTH + 1))] {
+        for carried in [false, true] {
+            for (stack, valid) in [(&good, true), (&bad, false)] {
+                let click = ServerboundContainerClick {
+                    container_id: 1,
+                    state_id: 7,
+                    slot_num: 0,
+                    button_num: 0,
+                    container_input: ContainerInput::Pickup,
+                    changed_slots: vec![(0, ItemStack::EMPTY), (1, if carried { ItemStack::EMPTY } else { stack.clone() })],
+                    carried_item: if carried { stack.clone() } else { ItemStack::EMPTY },
+                };
+                let encoded = play.encode(&click).expect("前提：点击包能编码");
+                let decoded = play.decode(&encoded).expect("前提：点击包能解码到动作入口");
+                assert_eq!(decoded.get::<ServerboundContainerClick>(), Some(&click));
+                let field = if carried { "鼠标上的物品" } else { "变化格的物品" };
+                if valid {
+                    let up = server::action::read(&decoded).expect("到上限的预测应当能读成动作");
+                    assert_eq!(up.state_id, Some(7));
+                } else {
+                    assert!(server::action::read(&decoded).is_none(), "{field}超出{limit}上限，应当在生成动作前拒绝");
+                }
+            }
+        }
+    }
 }
 
 // net-id-tables / 装着的东西的上限照原版 / 层数
