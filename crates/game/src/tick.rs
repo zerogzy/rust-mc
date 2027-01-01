@@ -41,7 +41,7 @@ pub(crate) fn people<'a>(present: bool, me: &'a mut sim::player::Player, others:
 
 /// 一只生物在 `Level::bodies` 里的样子。
 fn mob_body(m: &sim::mob::Mob) -> sim::level::Body {
-    sim::level::Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind) }
+    sim::level::Body { id: m.id, bbox: m.bbox(), eye: m.eye_height() as f64, living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind) }
 }
 
 /// LivingEntity.knockback：从 `from` 那边打来，力度 `power`；击退抗性（护甲材料）按比例减，减完没了就不动。
@@ -367,7 +367,7 @@ impl Game {
         let list = &mut self.lv.bodies;
         list.clear();
         // 先是不旁观、死了没过 20 刻的玩家（`tickDeath` 那时拿走身体）；事件里的下标按 [`players_in`] 分开
-        let body = |id: u32, p: &sim::player::Player, shift: bool| (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), living: p.alive(), shift, on_ground: p.on_ground, kind: None });
+        let body = |id: u32, p: &sim::player::Player, shift: bool| (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), eye: p.eye_height_target() as f64, living: p.alive(), shift, on_ground: p.on_ground, kind: None });
         if self.present {
             list.extend(body(self.id, &self.player, shift));
         }

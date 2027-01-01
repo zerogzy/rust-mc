@@ -28,6 +28,7 @@ use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::mob::monster::EquipmentSlot;
 use sim::mob::poi::PackedPoi;
 use sim::mob::{Mob, Tie, bee};
+use sim::orb::Orb;
 use sim::things::{Frame, Stand};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -279,6 +280,53 @@ impl CloudData {
     }
 }
 
+/// 一个经验球，键照 `ExperienceOrb.addAdditionalSaveData`。原版存成 short 的几个数按 i32 读：写坏的只截断，不让整个世界读不进来。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "PascalCase")]
+struct OrbData {
+    pos: [f64; 3],
+    #[serde(default)]
+    motion: [f64; 3],
+    #[serde(default = "OrbData::full")]
+    health: i32,
+    #[serde(default)]
+    age: i32,
+    #[serde(default)]
+    value: i32,
+    #[serde(default = "OrbData::one")]
+    count: i32,
+    #[serde(default, skip_serializing_if = "OrbData::cold")]
+    fire: i32,
+}
+
+impl OrbData {
+    fn full() -> i32 {
+        5
+    }
+
+    fn one() -> i32 {
+        1
+    }
+
+    fn cold(fire: &i32) -> bool {
+        *fire <= 0
+    }
+
+    fn of(o: &Orb) -> Self {
+        let short = |n: i32| n.clamp(i16::MIN as i32, i16::MAX as i32);
+        Self { pos: o.pos.to_array(), motion: o.delta.to_array(), health: short(o.health), age: short(o.age), value: short(o.value), count: o.count, fire: short(o.fire) }
+    }
+
+    fn load(&self) -> Orb {
+        // `Entity.load`：速度大过 10 的那一轴当 0
+        let delta = self.motion.map(|v| if v.abs() > 10.0 { 0.0 } else { v });
+        let mut o = Orb::new(self.pos.into(), delta.into(), self.value as i16 as i32);
+        [o.health, o.age, o.fire] = [self.health, self.age, self.fire].map(|n| n as i16 as i32);
+        o.count = if self.count > 0 { self.count } else { 1 };
+        o
+    }
+}
+
 /// 世界里自己会动的东西：箱子里装的、告示牌、等着的红石、下落的沙子……
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -307,6 +355,8 @@ pub struct LevelData {
     tnt_barrel: Vec<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     clouds: Vec<CloudData>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    orbs: Vec<OrbData>,
     /// (位置, 方块, 方向, 推出, 活塞自己, 进度, 上一刻进度)
     moving: Vec<([i32; 3], String, usize, bool, bool, f32, f32)>,
     /// 重生点：床头、朝向。
@@ -497,6 +547,7 @@ impl LevelData {
             tnt: lv.tnt.iter().map(|t| (t.pos.to_array(), t.vel.to_array(), t.fuse)).collect(),
             tnt_barrel: lv.tnt.iter().map(|t| t.barrel).collect(),
             clouds: lv.clouds.iter().filter_map(CloudData::of).collect(),
+            orbs: lv.orbs.iter().map(OrbData::of).collect(),
             moving: lv.moving.iter().map(|(p, m)| (p.to_array(), world::name_of(m.id), m.dir, m.extending, m.source, m.progress, m.old)).collect(),
             spawn: spawn.map(|(p, y)| (p.to_array(), y)),
             weather: {
@@ -607,6 +658,9 @@ impl LevelData {
         }
         // 药水已经不存在的（卸了模组）不要
         lv.clouds.extend(self.clouds.iter().filter_map(CloudData::load));
+        for o in &self.orbs {
+            lv.add_orb(o.load());
+        }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
             if let Some(id) = block_named(id, "推动中的方块") {
                 lv.moving.insert((*p).into(), Moving { id, dir: (*dir).min(5), extending: *extending, source: *source, progress: *progress, old: *old, born: 0, ticked: 0 });
@@ -1914,6 +1968,32 @@ mod tests {
                 assert!(t.abs() <= sim::cloud::MAX_TICKS - 1_000_000, "{n} 读成了 {t}");
             }
         }
+    }
+
+    /// 经验球：缺的键用默认、写坏的数截断，都读得进来。
+    #[test]
+    fn broken_orbs_still_load() {
+        let load = |text: &str| serde_json::from_str::<OrbData>(text).unwrap().load();
+        let o = load(r#"{"Pos":[1.5,64.0,2.5]}"#);
+        assert_eq!((o.pos, o.delta, o.value, o.count, o.age, o.health, o.fire), (glam::DVec3::new(1.5, 64.0, 2.5), glam::DVec3::ZERO, 0, 1, 0, 5, 0));
+        let o = load(r#"{"Pos":[0,0,0],"Motion":[11,-3,-10.5],"Health":70000,"Age":-70000,"Value":65539,"Count":-2,"Fire":40000}"#);
+        assert_eq!(o.delta, glam::DVec3::new(0.0, -3.0, 0.0), "快过 10 的那一轴当 0");
+        assert_eq!((o.value, o.count, o.age, o.health, o.fire), (3, 1, -4464, 4464, -25536));
+    }
+
+    /// 以前的存档没有经验球这一栏；有球的存了读回来一样。
+    #[test]
+    fn orbs_round_trip() {
+        let mut j = serde_json::to_value(LevelData::default()).unwrap();
+        assert!(j.as_object_mut().unwrap().remove("orbs").is_none(), "没有球就不写");
+        assert!(serde_json::from_value::<LevelData>(j).unwrap().orbs.is_empty());
+        let mut lv = Level::new(1);
+        let mut orb = Orb::new(glam::DVec3::new(-3.25, 70.5, 8.0), glam::DVec3::new(0.1, -0.2, 0.3), 37);
+        (orb.count, orb.age, orb.health, orb.fire) = (4, 5999, 3, 77);
+        lv.add_orb(orb.clone());
+        let text = serde_json::to_string(&LevelData::capture(&lv, None)).unwrap();
+        let back = serde_json::from_str::<LevelData>(&text).unwrap().orbs[0].load();
+        assert_eq!(back, orb);
     }
 
     /// 测试辅助自己对不对：写一个存档、读回来。

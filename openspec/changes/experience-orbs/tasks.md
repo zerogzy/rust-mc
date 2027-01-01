@@ -4,9 +4,9 @@
 
 ## 1. 经验球本身
 
-- [ ] 1.1 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项（存档、每刻的热路径）。写 D1、D2 的接口（`Orb`、`award`、`step`），函数体 `todo!()`。验证：`cargo check -p sim` 通过。
+- [x] 1.1 先读 `docs/review-and-testing.md`「审查循环」的稳定性能审查必查项（存档、每刻的热路径）。写 D1、D2 的接口（`Orb`、`award`、`step`），函数体 `todo!()`。验证：`cargo check -p sim` 通过。
 - [ ] 1.2 子代理写场景测试：`crates/sim/tests/scenario/experience_orbs.rs`「给经验」「经验球怎么动」（存和读放 `crates/server/tests/scenario/experience_orbs.rs`）。验证：能编译，因为没实现而失败。
-- [ ] 1.3 实现 `orb.rs`、每刻、存档。单元测试：11 种大小的拆法，存档里数值越界、缺字段。验证：1.2 通过；没有 `orbs` 的旧存档能读。
+- [x] 1.3 实现 `orb.rs`、每刻、存档。单元测试：11 种大小的拆法，存档里数值越界、缺字段。验证：1.2 通过；没有 `orbs` 的旧存档能读。
 - [ ] 1.4 `bench_hooks` 加 `orbs`。验证：`bench.md` 里有 2000 个球的每刻中位数，不超过 2 毫秒。
 - [ ] 1.5 提交前自查，提交。验证：本组场景都有测试，必查项逐条过完。
 - [ ] 1.6 源码对照（子代理，只读）：对 `ExperienceOrb`。验证：`review.md` 里有意见和处理。

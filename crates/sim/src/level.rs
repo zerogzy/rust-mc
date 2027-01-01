@@ -447,6 +447,8 @@ pub struct Body {
     /// 实体编号（玩家的见 `mob::player_id`）。
     pub id: u32,
     pub bbox: Aabb,
+    /// 眼睛离脚底多高。
+    pub eye: f64,
     pub living: bool,
     pub shift: bool,
     pub on_ground: bool,
@@ -629,6 +631,10 @@ pub struct Level {
     pub thrown: Vec<crate::thrown::Thrown>,
     /// 滞留药水留下的云。
     pub clouds: Vec<crate::cloud::Cloud>,
+    /// 经验球。
+    pub orbs: Vec<crate::orb::Orb>,
+    /// 这一刻谁碰了哪个球，告诉客户端用（声音、飞向玩家的那一下）；下一刻开头清空。
+    pub orb_takes: Vec<crate::orb::Take>,
     /// 这一刻通了电的刀片刺网那一片（insertEnergy 的范围；客户端拿去电身子碰到的活物，用完清空）。
     pub razor_shocks: Vec<crate::collide::Aabb>,
     /// 这一刻吸东西的电磁铁（客户端拿去拉掉落物，用完清空）。
@@ -843,6 +849,8 @@ impl Level {
             rockets: Vec::new(),
             thrown: Vec::new(),
             clouds: Vec::new(),
+            orbs: Vec::new(),
+            orb_takes: Vec::new(),
             razor_shocks: Vec::new(),
             magnets: Vec::new(),
             mb_cmp: Default::default(),
@@ -1201,6 +1209,7 @@ impl Level {
             e.mob_removed(&who, &effects);
         }
         lap!(laps, "clouds", e.tick_clouds());
+        lap!(laps, "orbs", e.tick_orbs());
         lap!(laps, "thrown", e.tick_thrown());
         lap!(laps, "things", e.tick_things());
         if !e.lv.timber.is_empty() {
@@ -1827,6 +1836,7 @@ impl Edits<'_> {
         let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
         self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by, own });
         self.blast_things(c, power as f64 * 1.5);
+        self.blast_orbs(c, power, true);
         let mut loot: Vec<(Stack, IVec3)> = Vec::new();
         for p in hit {
             let id = self.get(p);

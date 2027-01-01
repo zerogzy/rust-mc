@@ -1,0 +1,549 @@
+//! 经验球（26.3 `ExperienceOrb`，openspec 变更 experience-orbs，design.md D1、D2）。
+//!
+//! 照抄原版 26.3 net/minecraft/world/entity/ExperienceOrb.java 和 Entity.java 里它用到的几段（`baseTick`、`move`、
+//! `moveTowardsClosestSpace`、`unstuckIfPossible`）。受伤没有无敌时间，扣它自己的 `health`。
+
+use crate::border::Bounds;
+use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes, no_collision, solid_boxes};
+use crate::level::{Level, roll_float};
+use crate::place::Edits;
+use glam::{DVec3, IVec3};
+use world::blocks::reg;
+
+/// 球的碰撞箱是 0.5 见方。
+pub const SIZE: f64 = 0.5;
+
+/// 放多久消失，刻。
+pub const LIFE: i32 = 6000;
+
+/// 眼睛离脚底多高（`EntityDimensions` 的默认：高的 0.85）。
+const EYE: f64 = 0.425;
+
+const GRAVITY: f64 = 0.03;
+
+/// 多近才跟着玩家飞。
+const FOLLOW: f64 = 8.0;
+
+/// 拆成哪几种大小（`ExperienceOrb.getExperienceValue`）。
+const VALUES: [i32; 11] = [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3, 1];
+
+/// 一个经验球。`count` 个 `value` 点的叠在一起，一次捡一个。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Orb {
+    pub pos: DVec3,
+    pub old: DVec3,
+    pub delta: DVec3,
+    pub on_ground: bool,
+    /// 捡一个得多少点。
+    pub value: i32,
+    /// 叠了几个；0 是没了，等这一刻末尾拿走。
+    pub count: i32,
+    pub age: i32,
+    /// 挨打扣它，到 0 就没了。
+    pub health: i32,
+    /// 走过几刻（`tickCount`）。
+    pub tick: u32,
+    /// 还烧几刻（`remainingFireTicks`）。
+    pub fire: i32,
+    /// 正飞向哪个玩家。
+    pub following: Option<u32>,
+    /// 见 [`crate::object`]；生成时就编好，合并要看它除以 40 的余数。
+    pub key: u32,
+    /// 下一步位移乘几（`stuckSpeedMultiplier`）。
+    stuck: Option<DVec3>,
+}
+
+/// 球会跟着飞的玩家，不含旁观的。
+#[derive(Clone, Copy, Debug)]
+pub struct Near {
+    pub id: u32,
+    /// 脚底。
+    pub pos: DVec3,
+    /// 眼睛离脚底多高。
+    pub eye: f64,
+    pub alive: bool,
+}
+
+/// 碰箱压着哪些格（`Entity.checkInsideBlocks` 的范围）。
+fn cells(b: &Aabb, skin: f64) -> impl Iterator<Item = IVec3> + use<> {
+    let b = b.deflate(skin);
+    let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
+    (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).flat_map(move |z| (lo.x..=hi.x).map(move |x| IVec3::new(x, y, z))))
+}
+
+fn block(w: &impl Blocks, p: IVec3) -> world::BlockId {
+    w.block(p.x, p.y, p.z)
+}
+
+/// 整格都挡（`isCollisionShapeFullBlock`）。
+fn full(w: &impl Blocks, p: IVec3) -> bool {
+    matches!(solid_boxes(block(w, p)), [b] if *b == [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+}
+
+/// 玩家碰了一个球（`ClientboundTakeItemEntityPacket`）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Take {
+    /// 球的 [`Orb::key`]。
+    pub key: u32,
+    /// 玩家编号。
+    pub by: u32,
+}
+
+impl Orb {
+    pub fn new(pos: DVec3, delta: DVec3, value: i32) -> Self {
+        Self { pos, old: pos, delta, on_ground: false, value, count: 1, age: 0, health: 5, tick: 0, fire: 0, following: None, key: 0, stuck: None }
+    }
+
+    pub fn bbox(&self) -> Aabb {
+        Aabb::at_feet(self.pos, SIZE, SIZE)
+    }
+
+    /// 还在不在：捡完、并走、受伤没了、到点了的都不在。
+    pub fn here(&self) -> bool {
+        self.count > 0
+    }
+
+    /// `hurtServer`：血是整数，扣完取整。
+    pub fn hurt(&mut self, damage: f32) {
+        self.health = (self.health as f32 - damage) as i32;
+        if self.health <= 0 {
+            self.count = 0;
+        }
+    }
+
+    fn can_merge(&self, key: u32, value: i32) -> bool {
+        self.here() && self.value == value && self.key.abs_diff(key) % 40 == 0
+    }
+
+    /// 副本自己走一刻：不合并、不受伤、不消失，这些由服务端说。
+    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near]) {
+        self.old = self.pos;
+        if !w.column_loaded(self.pos.x.floor() as i32, self.pos.z.floor() as i32) {
+            return;
+        }
+        self.tick += 1;
+        // `firstTick`：客户端刚出现的那一刻不动
+        if self.tick == 1 {
+            return;
+        }
+        self.pushed(w);
+        self.fly(w, border, players, None);
+        self.touch(w);
+    }
+
+    /// 被水流、岩浆流推（`Entity.updateFluidInteraction`；不是玩家的推力先归一）。
+    fn pushed(&mut self, w: &impl Blocks) {
+        let b = self.bbox().deflate(0.001);
+        let get = |p: IVec3| block(w, p);
+        // 水、岩浆：流向加起来，泡了多深
+        let mut push = [(DVec3::ZERO, 0.0f64); 2];
+        for p in cells(&self.bbox(), 0.001) {
+            let Some(f) = crate::fluid::fluid_of(get(p)) else { continue };
+            let top = p.y as f64 + crate::fluid::height(&get, p) as f64;
+            if top < b.min.y {
+                continue;
+            }
+            let s = match (f.water(), f.lava()) {
+                (true, _) => &mut push[0],
+                (_, true) => &mut push[1],
+                _ => continue,
+            };
+            s.1 = s.1.max(top - self.pos.y);
+            s.0 += crate::fluid::flow(&get, p) * if s.1 < 0.4 { s.1 } else { 1.0 };
+        }
+        for ((v, _), scale) in push.into_iter().zip([0.014, 0.007 / 3.0]) {
+            if v.length_squared() < 1.0e-5 {
+                continue;
+            }
+            let mut v = v.normalize() * scale;
+            if self.delta.x.abs() < 0.003 && self.delta.z.abs() < 0.003 && v.length() < 0.0045 {
+                v = v.normalize() * 0.0045;
+            }
+            self.delta += v;
+        }
+    }
+
+    fn eye_in_water(&self, w: &impl Blocks) -> bool {
+        let eye = self.pos + DVec3::Y * EYE;
+        let p = eye.floor().as_ivec3();
+        crate::fluid::fluid_of(block(w, p)).is_some_and(|f| f.water()) && eye.y < p.y as f64 + crate::fluid::height(&|q| block(w, q), p) as f64
+    }
+
+    /// `followNearbyPlayer`。
+    fn follow(&mut self, players: &[Near]) {
+        let far = |p: &Near| p.pos.distance_squared(self.pos);
+        let old = self.following.and_then(|id| players.iter().find(|p| p.id == id)).filter(|p| far(p) <= FOLLOW * FOLLOW);
+        // 最近的那个死了就谁也不跟，不去找第二近的
+        let to = old.or_else(|| players.iter().filter(|p| far(p) < FOLLOW * FOLLOW).min_by(|a, b| far(a).total_cmp(&far(b))).filter(|p| p.alive));
+        self.following = to.map(|p| p.id);
+        if let Some(p) = to {
+            let d = p.pos + DVec3::Y * (p.eye / 2.0) - self.pos;
+            let power = 1.0 - d.length() / FOLLOW;
+            self.delta += d.normalize_or_zero() * (power * power * 0.1);
+        }
+    }
+
+    /// `moveTowardsClosestSpace`：卡在方块里时往最近的空处挤。
+    fn squeeze(&mut self, w: &impl Blocks, dice: &mut u64) {
+        let c = self.pos + DVec3::Y * (SIZE / 2.0);
+        let p = c.floor().as_ivec3();
+        let d = c - p.as_dvec3();
+        // 北、南、西、东、上；都堵着就往上
+        let ways = [(IVec3::NEG_Z, d.z), (IVec3::Z, 1.0 - d.z), (IVec3::NEG_X, d.x), (IVec3::X, 1.0 - d.x), (IVec3::Y, 1.0 - d.y)];
+        let mut best = (IVec3::Y, f64::MAX);
+        for way in ways {
+            if way.1 < best.1 && !full(w, p + way.0) {
+                best = way;
+            }
+        }
+        let speed = (roll_float(dice) * 0.2 + 0.1) as f64;
+        let way = best.0.as_dvec3();
+        self.delta = self.delta * 0.75 * (DVec3::ONE - way.abs()) + way * speed;
+    }
+
+    /// `ExperienceOrb.tick` 去掉合并、消失的部分。`dice` 只有服务端有：岩浆里往哪边蹦、卡住了往外挤。
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>) {
+        let colliding = !no_collision(w, &self.bbox(), Ctx::default());
+        if self.eye_in_water(w) {
+            self.delta = DVec3::new(self.delta.x * 0.99, (self.delta.y + 5.0e-4).min(0.06), self.delta.z * 0.99);
+        } else if !colliding {
+            self.delta.y -= GRAVITY;
+        }
+        if crate::fluid::fluid_of(block(w, self.pos.floor().as_ivec3())).is_some_and(|f| f.lava()) {
+            let mut side = || dice.as_deref_mut().map_or(0.0, |d| ((roll_float(d) - roll_float(d)) * 0.2) as f64);
+            self.delta = DVec3::new(side(), 0.2, side());
+        }
+        self.follow(players);
+        if let Some(dice) = dice
+            && self.following.is_none()
+            && colliding
+            && !no_collision(w, &self.bbox().offset(self.delta), Ctx::default())
+        {
+            self.squeeze(w, dice);
+        }
+        let fall = self.delta.y;
+        let landed = self.shift(w, border);
+        let mut drag = 0.98;
+        if self.on_ground {
+            drag *= reg().block(block(w, self.under())).friction as f64;
+        }
+        self.delta *= drag;
+        if landed && fall < -GRAVITY {
+            self.delta.y = -fall * 0.4;
+        }
+        self.age = self.age.saturating_add(1);
+    }
+
+    /// 踩着的那一格（`getBlockPosBelowThatAffectsMyMovement`）。
+    fn under(&self) -> IVec3 {
+        (self.pos - DVec3::Y * 0.999_999).floor().as_ivec3()
+    }
+
+    /// `Entity.move`；返回脚下撞到东西没有。
+    fn shift(&mut self, w: &impl Blocks, border: &Bounds) -> bool {
+        let mut want = self.delta;
+        if let Some(k) = self.stuck.take() {
+            want *= k;
+            self.delta = DVec3::ZERO;
+        }
+        let bb = self.bbox();
+        let reach = bb.expand_towards(want);
+        let mut boxes = Vec::new();
+        collect(w, &reach, Ctx::default(), &mut boxes);
+        border.walls(self.pos, &reach, &mut boxes);
+        let went = collide_with_shapes(want, &bb, &boxes);
+        self.pos += went;
+        let hit = |a: f64, b: f64| (a - b).abs() >= 1.0e-5;
+        if hit(want.x, went.x) {
+            self.delta.x = 0.0;
+        }
+        if hit(want.z, went.z) {
+            self.delta.z = 0.0;
+        }
+        let landed = want.y != went.y && want.y < 0.0;
+        if want.y != went.y {
+            self.delta.y = 0.0;
+        }
+        self.on_ground = landed;
+        // `getBlockSpeedFactor`
+        let at = reg().block(block(w, self.pos.floor().as_ivec3()));
+        let k = if at.speed != 1.0 || matches!(at.name, "water" | "bubble_column") { at.speed } else { reg().block(block(w, self.under())).speed };
+        self.delta.x *= k as f64;
+        self.delta.z *= k as f64;
+        landed
+    }
+
+    /// 黏住它的方块：下一步走得慢（`makeStuckInBlock`；甜浆果丛只管活物）。
+    fn touch(&mut self, w: &impl Blocks) {
+        for p in cells(&self.bbox(), 1.0e-5) {
+            let id = block(w, p);
+            self.stuck = match reg().block(id).name {
+                "cobweb" => Some(DVec3::new(0.25, 0.05, 0.25)),
+                "powder_snow" => Some(DVec3::new(0.9, 1.5, 0.9)),
+                _ if crate::behavior::any() => crate::behavior::of_state(id).and_then(|b| b.stuck_multiplier(id)).or(self.stuck),
+                _ => self.stuck,
+            };
+        }
+    }
+}
+
+/// 从 `free` 里挖掉 `cut`，剩下的切成几个箱子。
+fn carve(free: Vec<Aabb>, cut: &Aabb) -> Vec<Aabb> {
+    let mut out = Vec::new();
+    for mut b in free {
+        if !b.intersects(cut) {
+            out.push(b);
+            continue;
+        }
+        for ax in 0..3 {
+            if b.min[ax] < cut.min[ax] {
+                let mut low = b;
+                low.max[ax] = cut.min[ax];
+                out.push(low);
+                b.min[ax] = cut.min[ax];
+            }
+            if b.max[ax] > cut.max[ax] {
+                let mut high = b;
+                high.min[ax] = cut.max[ax];
+                out.push(high);
+                b.max[ax] = cut.max[ax];
+            }
+        }
+    }
+    out
+}
+
+/// `unstuckIfPossible`：刚生成就卡在方块里的，中心在 `SIZE` 见方里挪到最近的空处；没有空处就不动。
+fn unstick(w: &impl Blocks, border: &Bounds, orb: &mut Orb) {
+    if no_collision(w, &orb.bbox(), Ctx::default()) {
+        return;
+    }
+    let half = DVec3::splat(SIZE / 2.0);
+    let center = orb.pos + DVec3::Y * (SIZE / 2.0);
+    let allowed = Aabb::new(center - half, center + half);
+    let mut boxes = Vec::new();
+    collect(w, &allowed.inflate(DVec3::splat(SIZE)), Ctx::default(), &mut boxes);
+    let mut free = vec![allowed];
+    for b in boxes.iter().filter(|b| border.has_box(b)) {
+        free = carve(free, &b.inflate(half));
+    }
+    let far = |p: &DVec3| p.distance_squared(center);
+    if let Some(p) = free.iter().map(|b| center.clamp(b.min, b.max)).min_by(|a, b| far(a).total_cmp(&far(b))) {
+        orb.pos = p - DVec3::Y * (SIZE / 2.0);
+        orb.old = orb.pos;
+    }
+}
+
+impl Level {
+    /// 放一个球进世界，编上号。
+    pub fn add_orb(&mut self, mut orb: Orb) {
+        orb.key = self.objects.next();
+        self.orbs.push(orb);
+    }
+
+    /// 在 `pos` 放一个 `value` 点的球，不拆、不并、不动（繁殖）。
+    pub fn spawn_orb(&mut self, pos: DVec3, value: i32) {
+        self.add_orb(Orb::new(pos, DVec3::ZERO, value));
+    }
+
+    /// 在 `pos` 给出 `amount` 点经验，拆成几个球（`ExperienceOrb.award`）。
+    pub fn award(&mut self, w: &impl Blocks, pos: DVec3, amount: i32) {
+        self.award_toward(w, pos, DVec3::ZERO, amount);
+    }
+
+    /// 同上，球大致往 `dir` 那边飞（`awardWithDirection`）；`dir` 是零就不管。
+    pub fn award_toward(&mut self, w: &impl Blocks, pos: DVec3, dir: DVec3, amount: i32) {
+        let (from, border) = (self.orbs.len(), self.border.bounds());
+        self.split_xp(pos, dir, amount);
+        for o in &mut self.orbs[from..] {
+            unstick(w, &border, o);
+        }
+    }
+
+    /// 拆开、并进旁边已有的，剩下的生成新球，排在 `orbs` 末尾。
+    fn split_xp(&mut self, pos: DVec3, dir: DVec3, mut amount: i32) {
+        while let Some(&value) = VALUES.iter().find(|v| **v <= amount) {
+            amount -= value;
+            // `tryMergeToExisting`
+            let around = Aabb::new(pos - 0.5, pos + 0.5);
+            let key = self.int(40) as u32;
+            if let Some(o) = self.orbs.iter_mut().find(|o| o.can_merge(key, value) && o.bbox().intersects(&around)) {
+                o.count = o.count.saturating_add(1);
+                o.age = 0;
+                continue;
+            }
+            let mut r = || self.float() as f64;
+            let mut v = DVec3::new((r() * 0.2 - 0.1) * 2.0, r() * 0.2 * 2.0, (r() * 0.2 - 0.1) * 2.0);
+            if dir.dot(v) < 0.0 {
+                v = -v;
+            }
+            self.add_orb(Orb::new(pos + dir.normalize_or_zero() * (SIZE * 0.5), v, value));
+        }
+    }
+}
+
+impl Edits<'_> {
+    /// 见 [`Level::award`]。
+    pub fn award(&mut self, pos: DVec3, amount: i32) {
+        let (from, border) = (self.lv.orbs.len(), self.lv.border.bounds());
+        self.lv.split_xp(pos, DVec3::ZERO, amount);
+        for i in from..self.lv.orbs.len() {
+            let mut o = self.lv.orbs[i].clone();
+            unstick(self, &border, &mut o);
+            self.lv.orbs[i] = o;
+        }
+    }
+
+    pub(crate) fn tick_orbs(&mut self) {
+        self.lv.orb_takes.clear();
+        if self.lv.orbs.is_empty() {
+            return;
+        }
+        let near: Vec<Near> = self.lv.bodies.iter().filter(|b| b.is_player()).map(|b| Near { id: b.id, pos: b.bbox.feet(), eye: b.eye, alive: b.living }).collect();
+        let border = self.lv.border.bounds();
+        let mut list = std::mem::take(&mut self.lv.orbs);
+        for i in 0..list.len() {
+            let mut o = list[i].clone();
+            if !o.here() || !self.loaded_at(o.pos.floor().as_ivec3()) {
+                continue;
+            }
+            o.old = o.pos;
+            o.tick = o.tick.wrapping_add(1);
+            o.pushed(self);
+            self.smoulder(&mut o);
+            if o.pos.y < self.height.void() {
+                o.count = 0;
+            }
+            // `scanForMerges`：位置要到后面才变，先并后飞一样
+            if o.here() && o.tick % 20 == 1 {
+                let (around, key, value) = (o.bbox().inflate(DVec3::splat(0.5)), o.key, o.value);
+                for (_, other) in list.iter_mut().enumerate().filter(|(j, q)| *j != i && q.can_merge(key, value) && q.bbox().intersects(&around)) {
+                    o.count = o.count.saturating_add(other.count);
+                    o.age = o.age.min(other.age);
+                    other.count = 0;
+                }
+            }
+            if o.here() {
+                let mut dice = *self.lv.dice();
+                o.fly(self, &border, &near, Some(&mut dice));
+                *self.lv.dice() = dice;
+                o.touch(self);
+                self.scorch(&mut o);
+                if o.age >= LIFE {
+                    o.count = 0;
+                }
+            }
+            list[i] = o;
+        }
+        list.retain(Orb::here);
+        list.append(&mut self.lv.orbs);
+        self.lv.orbs = list;
+    }
+
+    /// 身上着着火（`Entity.baseTick`）。
+    fn smoulder(&mut self, o: &mut Orb) {
+        if o.fire > 0 {
+            if o.fire % 20 == 0 && !self.in_lava(o) {
+                o.hurt(1.0);
+            }
+            o.fire -= 1;
+        }
+    }
+
+    fn in_lava(&self, o: &Orb) -> bool {
+        self.in_fluid(o, |f| f.lava())
+    }
+
+    fn in_fluid(&self, o: &Orb, which: impl Fn(&crate::fluid::Fluid) -> bool) -> bool {
+        cells(&o.bbox(), 0.001).any(|p| crate::fluid::fluid_of(self.get(p)).is_some_and(|f| which(&f)) && p.y as f64 + crate::fluid::height(&|q| self.get(q), p) as f64 > o.pos.y)
+    }
+
+    /// 碰到的方块伤它（`applyEffectsFromBlocks`）：岩浆、火、仙人掌；水和雨浇灭它。
+    fn scorch(&mut self, o: &mut Orb) {
+        let (mut flame, mut cactus) = (0.0f32, false);
+        for p in cells(&o.bbox(), 1.0e-5) {
+            match reg().block(self.get(p)).name {
+                "fire" => flame = flame.max(1.0),
+                "soul_fire" => flame = flame.max(2.0),
+                "cactus" => cactus = true,
+                _ => {}
+            }
+        }
+        if flame > 0.0 {
+            o.fire = o.fire.max(160);
+            o.hurt(flame);
+        }
+        if cactus {
+            o.hurt(1.0);
+        }
+        if self.in_lava(o) {
+            o.fire = o.fire.max(300);
+            o.hurt(4.0);
+            let pitch = 2.0 + self.float() * 0.4;
+            self.lv.play_sound(o.pos, "entity.generic.burn", "ambient", 0.4, pitch);
+        }
+        let top = o.pos + DVec3::Y * SIZE;
+        if o.fire > 0 && (self.in_fluid(o, |f| f.water()) || self.raining_at(o.pos.floor().as_ivec3()) || self.raining_at(top.floor().as_ivec3())) {
+            o.fire = 0;
+            let pitch = 1.6 + (self.float() - self.float()) * 0.4;
+            self.lv.play_sound(o.pos, "entity.generic.extinguish_fire", "ambient", 0.7, pitch);
+        }
+    }
+
+    /// 爆炸、风爆推它，`hurts` 时还伤它（`ServerExplosion.hurtEntities`）。
+    pub(crate) fn blast_orbs(&mut self, c: DVec3, power: f32, hurts: bool) {
+        for i in 0..self.lv.orbs.len() {
+            let o = &self.lv.orbs[i];
+            if !crate::wind::reaches(c, power, o.pos) {
+                continue;
+            }
+            let seen = self.seen_percent(c, &o.bbox());
+            let k = (1.0 - o.pos.distance(c) / (power as f64 * 2.0)) * seen as f64;
+            let push = crate::wind::push(c, power, o.pos, EYE, seen, 0.0);
+            let o = &mut self.lv.orbs[i];
+            if hurts {
+                o.hurt(((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
+            }
+            o.delta += push.unwrap_or_default();
+        }
+        self.lv.orbs.retain(Orb::here);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `getExperienceValue`：每一档刚好够、差一点。
+    #[test]
+    fn splits_by_the_vanilla_sizes() {
+        let biggest = |n: i32| VALUES.iter().copied().find(|v| *v <= n);
+        for (i, &v) in VALUES.iter().enumerate() {
+            assert_eq!(biggest(v), Some(v));
+            assert_eq!(biggest(v - 1), VALUES.get(i + 1).copied(), "{v} 差一点");
+        }
+    }
+
+    /// 挖掉中间一块，剩下的不重叠、体积对得上、不碰挖掉的。
+    #[test]
+    fn carving_keeps_the_rest() {
+        let volume = |b: &Aabb| (b.max - b.min).element_product();
+        let cut = Aabb::new(DVec3::splat(0.25), DVec3::new(0.75, 2.0, 0.5));
+        let left = carve(vec![Aabb::new(DVec3::ZERO, DVec3::ONE)], &cut);
+        assert!((left.iter().map(volume).sum::<f64>() - (1.0 - 0.5 * 0.75 * 0.25)).abs() < 1e-12);
+        for (i, a) in left.iter().enumerate() {
+            assert!(!a.intersects(&cut));
+            assert!(left[i + 1..].iter().all(|b| !a.intersects(b)));
+        }
+    }
+
+    /// 血是整数，扣小数也往下取整。
+    #[test]
+    fn hurting_truncates() {
+        let mut o = Orb::new(DVec3::ZERO, DVec3::ZERO, 1);
+        o.hurt(0.5);
+        assert_eq!((o.health, o.here()), (4, true));
+        o.hurt(4.0);
+        assert!(!o.here());
+    }
+}
