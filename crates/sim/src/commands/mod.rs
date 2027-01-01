@@ -143,6 +143,8 @@ pub trait Host {
         self.player_mut().gain(g);
     }
     fn mobs(&self) -> &Mobs;
+    /// 命令造成伤害前，取攻击者此时的装备和掉落规则。
+    fn prepare_damage(&mut self, _by: u32) {}
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View));
     /// 改方块；`f` 返回以后处理完受影响的邻居，写回世界。
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits));

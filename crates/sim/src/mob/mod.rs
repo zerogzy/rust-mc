@@ -1520,7 +1520,7 @@ impl Mobs {
         let killer = self.killer(by, cause);
         self.loot_table(m, by, &killer);
         // 掉落表以后（`dropAllDeathLoot`）
-        self.drop_gear(m, by, &killer);
+        self.drop_gear(m, &killer);
         self.drop_xp(v, m, &killer);
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
@@ -1571,7 +1571,11 @@ impl Mobs {
             _ => animal(self),
         };
         // `EnchantmentHelper.processMobExperience`
-        enchantment_helper::mob_experience(&killer.worn, Being::mob(m), &mut || self.f(), base)
+        if killer.worn.iter().any(|h| h.enchantment.works.has(Value::MobExperience)) {
+            enchantment_helper::mob_experience(&killer.worn, Being::mob(m), &mut || self.f(), base)
+        } else {
+            base
+        }
     }
 
     /// `Mob.getBaseExperienceReward`
@@ -1622,7 +1626,7 @@ impl Mobs {
         let direct = attacker.clone().map(|a| Seen { weapon: killer.weapon.clone(), ..a });
         let deaths = Deaths { this: Some(seen(m)), direct, attacker, levels: killer.levels(), enchantments: Some(self.enchantments.clone()) };
         // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
-        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        let credit = m.player_credit.is_some() || m.local_credit.is_some();
         let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
         for stack in list {
             self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack });
@@ -1752,6 +1756,12 @@ impl Mobs {
 
     /// 玩家走了：编号会给下一个进来的人用，别把旧账算到他头上。
     pub fn forget(&mut self, who: u32) {
+        self.gear.remove(&who);
+        for shot in &mut self.shots {
+            if let Some(a) = &mut shot.arrow && a.owner == who {
+                a.owner = 0;
+            }
+        }
         self.foes.retain(|f| f.0 != who && f.1 != who);
         self.slain.retain(|s| s.0 != who);
         // 走不到的、停着的生物不会自己发现他走了
@@ -1851,7 +1861,10 @@ impl Mobs {
             }
             // 拿出来单独算，原处留个“死的”空壳，别的照样能查
             // 这一刻里它可能咬死另一只。空壳也要认得狼的主人，攻击者的经验附魔保留到这一步结束。
-            let shell = Mob { id: m.id, death: 1, pos: m.pos, kind: m.kind, owner: m.owner, flags: m.flags & flag::TAME, ..Mob::default() };
+            let mut shell = Mob { id: m.id, death: 1, pos: m.pos, kind: m.kind, owner: m.owner, flags: m.flags & flag::TAME, ..Mob::default() };
+            if let Some(gear) = m.equipped().filter(|g| g.iter().flatten().any(|s| !s.comps.is_empty())) {
+                shell.ext.get_or_insert_with(Default::default).gear.clone_from(gear);
+            }
             let mut m = std::mem::replace(m, shell);
             self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
             self.list[i] = m;

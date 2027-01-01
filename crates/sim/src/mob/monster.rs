@@ -8,7 +8,7 @@
 use super::attributes::{AttributeModifier, ModifierOperation};
 use super::ext::Ext;
 use super::types::{self, Attribute, SpawnCtx};
-use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use super::{Env, Kind, Land, Mob, Mobs, flag};
 use crate::armor::SADDLE;
 use crate::attribute::BURNING_TIME;
 use crate::enchantment::Enchantments;
@@ -391,8 +391,8 @@ impl Mobs {
     // ---------------- 掉手里的东西 ----------------
 
     /// `Mob.dropCustomDeathLoot`：原始概率决定是否要求玩家击杀和是否磨损，附魔只改掉落判定的概率。
-    pub(super) fn drop_gear(&mut self, m: &mut Mob, by: u32, killer: &super::Killer) {
-        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+    pub(super) fn drop_gear(&mut self, m: &mut Mob, killer: &super::Killer) {
+        let credit = m.player_credit.is_some() || m.local_credit.is_some();
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
         for (slot, mut chance) in EquipmentSlot::ALL.into_iter().zip(chances) {
             let Some(s) = m.item_by_slot(slot) else { continue };

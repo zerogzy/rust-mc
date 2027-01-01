@@ -407,7 +407,7 @@ impl Mobs {
                 Struck::Mob(j) => {
                     let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
                     let from = self.list[j].pos - vel;
-                    let (burning, worn) = (self.list[j].fire, self.worn(&self.list[j]));
+                    let burning = self.list[j].fire;
                     if dart.on_fire {
                         self.list[j].ignite(Dart::BURN as i16);
                     }
@@ -422,8 +422,11 @@ impl Mobs {
                             return false;
                         }
                         self.list[j].fire = burning;
-                    } else if !held.is_empty() || !worn.is_empty() {
-                        self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
+                    } else {
+                        let worn = self.worn(&self.list[j]);
+                        if !held.is_empty() || !worn.is_empty() {
+                            self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
+                        }
                     }
                     if hurt {
                         // 刚被这一箭射死的也给：消失时才起作用的效果（渗浆、盘丝、蓄风）要用

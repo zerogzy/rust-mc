@@ -179,6 +179,29 @@ fn 掉出来的装备不再给经验() {
     }
 }
 
+// experience-orbs / 打死生物给经验 / 别的生物补刀也按玩家的归属先掉装备再算经验
+#[test]
+fn 狼补刀时头盔掉出不再给经验() {
+    let (mut g, mut w) = arena();
+    let at = FEET + DVec3::X * 12.0;
+    let id = g.mobs.spawn(kind("zombie"), at, false, false);
+    let other = g.mobs.spawn(Kind::Wolf, at + DVec3::Z, false, false);
+    let m = g.mobs.get_mut(id).unwrap();
+    m.set_item_slot(EquipmentSlot::Head, Stack::named("iron_helmet", 1));
+    m.set_drop_chance(EquipmentSlot::Head, 1.0);
+    let i = g.mobs.find(id).unwrap();
+    assert!(g.mobs.hurt_from(&game::access::Sight(&w), i, 1.0, sim::vitals::Cause::PlayerAttack, g.id, None, 0.0));
+    for _ in 0..11 {
+        tick(&mut g, &mut w);
+    }
+    let i = g.mobs.find(id).unwrap();
+    assert!(g.mobs.hurt_from(&game::access::Sight(&w), i, 50.0, sim::vitals::Cause::Mob(Kind::Wolf), other, None, 0.0));
+    tick(&mut g, &mut w);
+    assert!(dead(&g, id));
+    assert!(g.drops.list.iter().any(|d| d.stack.name() == "iron_helmet"));
+    assert_eq!(points(&g), 5);
+}
+
 /// 把这只提到 20 格高、只剩 1 点血，走到它摔死的那一刻：(用了几刻, 那一刻末的经验)。
 fn fall_to_death(g: &mut Game, w: &mut Flat, id: u32) -> (u32, i32) {
     assert!(g.lv.orbs.is_empty(), "前提：还没有球");

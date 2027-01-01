@@ -739,7 +739,7 @@ impl Interact {
         let [feet, legs, chest, head] = inv.armor.clone();
         b.mobs.gear.insert(b.env.who, [tool.clone(), inv.offhand.clone(), feet, legs, chest, head]);
         let o = &b.mobs.list[i];
-        let (id, at, this, worn, grounded) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o), o.on_ground);
+        let (id, at, this, grounded) = (o.id, o.bbox(), Being::mob(o), o.on_ground);
         let magic = blow.magic(&weapon, this, p);
         let damage = blow.damage + magic;
         if !b.mobs.hurt(&Sight(w), i, damage, b.env.who, Some(p.pos), KNOCK) {
@@ -761,7 +761,7 @@ impl Interact {
             self.sweep_mobs(p, inv, w, b, &at, id, &blow);
             self.swept = Some(Swept { at, id, blow, tool });
         }
-        struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &worn, &active(&weapon, tool, &all));
+        struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &active(&weapon, tool, &all));
         self.follow_through(p, inv, &blow, name);
     }
 
@@ -795,11 +795,11 @@ impl Interact {
         for j in 0..b.mobs.list.len() {
             let o = &b.mobs.list[j];
             if o.id != id && Some(o.id) != b.ride && !o.has(sim::mob::flag::TAME) && o.pos.distance_squared(p.pos) < 9.0 && o.bbox().intersects(&near) {
-                let (id, worn, this, grounded) = (o.id, b.mobs.worn(o), Being::mob(o), o.on_ground);
+                let (id, this, grounded) = (o.id, Being::mob(o), o.on_ground);
                 let damage = blow.swept(&weapon, this, p);
                 if b.mobs.hurt(&Sight(w), j, damage, b.env.who, Some(p.pos), KNOCK) {
                     b.mobs.push_back(j, KNOCK, ahead(p), grounded);
-                    struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &worn, &acts);
+                    struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &acts);
                 }
             }
         }
@@ -1760,6 +1760,9 @@ impl crate::Game {
                 self.lv.events.push(sim::level::Event::Puff { kind: "crit", pos: at.min + size * DVec3::new(0.5, 0.6, 0.5), spread: DVec3::splat(size.x * 0.5), count: 12 });
             }
             if blow.sweeps(&self.player, name) {
+                self.mobs.world.drops = self.lv.game_rules.on(sim::gamerules::Rule::MOB_DROPS);
+                let [feet, legs, chest, head] = self.inv.armor.clone();
+                self.mobs.gear.insert(self.id, [tool.clone(), self.inv.offhand.clone(), feet, legs, chest, head]);
                 let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
                 self.hands_on.sweep_mobs(&mut self.player, &mut self.inv, w, &mut b, &at, id, &blow);
                 self.sweep_players(w, &Swept { at, id, blow, tool });

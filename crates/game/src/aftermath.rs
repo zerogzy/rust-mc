@@ -67,13 +67,16 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
     }
 }
 
-/// 玩家 `me` 打伤了第 `id` 只生物以后。`worn`、`this` 是它挨打时的样子，`weapon` 只有在主手起作用的。
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn struck_mob(me: u32, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, id: u32, worn: &[Held], weapon: &[Held]) {
-    let Some(m) = mobs.get(id).filter(|_| !worn.is_empty() || !weapon.is_empty()) else { return };
+/// 玩家 `me` 打伤第 `id` 只生物后，只看它还穿着的装备。`weapon` 只有在主手起作用的。
+pub(crate) fn struck_mob(me: u32, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, id: u32, weapon: &[Held]) {
+    let Some(m) = mobs.get(id) else { return };
+    let worn = mobs.worn(m);
+    if worn.is_empty() && weapon.is_empty() {
+        return;
+    }
     let (this, src) = (Being::mob(m), Source::melee(Cause::PlayerAttack, Being::player(p)));
     let (theirs, mine) = (mob_owner(m), owner(me, p));
-    for f in post_attack(worn, weapon, this, &src, &mut || p.vitals.rand()) {
+    for f in post_attack(&worn, weapon, this, &src, &mut || p.vitals.rand()) {
         let by = if f.owner == Target::Victim { &theirs } else { &mine };
         if lands_on_victim(&f) { mobs.suffer(v, id, &f.after, by) } else { suffer(p, inv, v, &f.after, by) }
     }

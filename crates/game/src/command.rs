@@ -166,6 +166,16 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn mobs(&self) -> &Mobs {
         &self.g.mobs
     }
+    fn prepare_damage(&mut self, by: u32) {
+        self.g.mobs.world.drops = self.g.lv.game_rules.on(sim::gamerules::Rule::MOB_DROPS);
+        let gear = self.g.people().find(|p| p.id == by).map(|p| {
+            let [feet, legs, chest, head] = p.inv.armor.clone();
+            [p.inv.selected_stack(), p.inv.offhand.clone(), feet, legs, chest, head]
+        });
+        if let Some(gear) = gear {
+            self.g.mobs.gear.insert(by, gear);
+        }
+    }
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
         f(&mut self.g.mobs, &self.w)
     }
