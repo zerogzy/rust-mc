@@ -411,8 +411,27 @@ impl Kind for ItemData {
     }
 
     fn feed(&self, h: &mut impl Hasher) {
-        // 0.0 和 -0.0 相等，写出来不一样
-        serde_json::to_string(self).unwrap_or_default().replace("-0.0", "0.0").hash(h);
+        std::mem::discriminant(self).hash(h);
+        match self {
+            Self::Joules(j) => j.hash(h),
+            Self::Stored { energy, sides } => (energy, sides).hash(h),
+            Self::Mek(c) => {
+                c.mek.energy.hash(h);
+                for t in &c.tanks {
+                    (t.fluid, t.amount).hash(h);
+                }
+            }
+            Self::Gen { tank, energy } => (tank.fluid, tank.amount, energy).hash(h),
+            Self::Fluid(t) => (t.fluid, t.amount).hash(h),
+            Self::Coresample { x, z, time, veins } => {
+                (x, z, time).hash(h);
+                let bits = |n: f64| if n == 0.0 { 0 } else { n.to_bits() };
+                for (name, n, a, b) in veins {
+                    (name, n, bits(*a), bits(*b)).hash(h);
+                }
+            }
+            _ => serde_json::to_string(self).unwrap_or_default().replace("-0.0", "0.0").hash(h),
+        }
     }
 }
 
