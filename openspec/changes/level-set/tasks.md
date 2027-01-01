@@ -31,10 +31,10 @@
 
 ## 4. 服务器开、存、关几个世界
 
-- [ ] 4.1 派子代理写余下的场景测试：1.2、2.2 留下来的，「开和关」「是不是超平坦看主世界」，放 `crates/server/tests/scenario/level_set.rs` 和 `level_storage.rs`；「世界停下来」放 `mods/cc_system_devices` 的场景测试。验证：能编译，因为没有实现而失败。
-- [ ] 4.2 实现（design.md D8）：`session.rs`、`dedicated/level.rs`、`StoreEdit::turn_to`，Java 桥只听主世界的。验证：4.1 除了电脑的场景通过；`cargo test -p server`、`-p jvmbridge` 通过（桥要本机 jar 的归本机那一半）。
-- [ ] 4.3 改方块电脑（design.md D9）。验证：「世界停下来」通过；`cargo test -p cc_system_devices` 通过。
-- [ ] 4.4 提交前自查，按稳定性能审查必查项过一遍（存档、关世界）。验证：同 1.5。
+- [x] 4.1 派子代理写余下的场景测试：1.2、2.2 留下来的，「开和关」「是不是超平坦看主世界」，放 `crates/server/tests/scenario/level_set.rs` 和 `level_storage.rs`；「世界停下来」放 `mods/cc_system_devices` 的场景测试。验证：能编译，因为没有实现而失败。
+- [x] 4.2 实现（design.md D8）：`session.rs`、`dedicated/level.rs`、`StoreEdit::turn_to`，Java 桥只听主世界的。验证：4.1 除了电脑的场景通过；`cargo test -p server`、`-p jvmbridge` 通过（桥要本机 jar 的归本机那一半）。
+- [x] 4.3 改方块电脑（design.md D9）。验证：「世界停下来」通过；`cargo test -p cc_system_devices` 通过。
+- [x] 4.4 提交前自查，按稳定性能审查必查项过一遍（存档、关世界）。验证：同 1.5。
 
 ## 5. 划出来的区块
 

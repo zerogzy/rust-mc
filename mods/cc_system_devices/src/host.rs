@@ -189,7 +189,23 @@ impl Machines {
         a
     }
 
-    /// 拿走 `dimension` 里的电脑要的事、要放的声音，别的世界的留着。已经卸载了的电脑的，哪个世界先走就给哪个。
+    /// 关掉这个世界里符合条件的电脑，同时丢掉它们还在排队的任务和声音。
+    pub(crate) fn close_where(&mut self, dimension: Identifier, close: impl Fn(u32, &Alive) -> bool) {
+        let gone: std::collections::HashSet<_> = self.alive.iter()
+            .filter(|(id, a)| a.dimension == dimension && close(**id, a))
+            .map(|(id, _)| *id).collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.waiting.0.retain(|t| !gone.contains(&t.computer));
+        self.waiting.1.retain(|s| !gone.contains(&s.computer));
+        for id in gone {
+            self.alive.remove(&id);
+            self.host.remove(id);
+        }
+    }
+
+    /// 拿走 `dimension` 里的电脑要的事、要放的声音，别的世界的留着。找不到电脑的交给先走的世界报错。
     fn take(&mut self, dimension: Identifier) -> (Vec<Task>, Vec<Sound>) {
         let (tasks, sounds) = self.host.take();
         self.waiting.0.extend(tasks);
@@ -405,11 +421,7 @@ pub fn level_tick(t: &mut LevelTick) {
         // 拆了的、换成别的的马上关（setRemoved）；没加载的等过时
         time.saturating_sub(a.last) > TIMEOUT || a.block.is_some_and(|p| e.loaded_at(p) && !(is_computer(e.get(p)) && unit(e, p).is_some_and(|u| u.id == Some(id))))
     };
-    let gone: Vec<u32> = m.alive.iter().filter(|(id, a)| a.dimension == dimension && stale(**id, a)).map(|(id, _)| *id).collect();
-    for id in gone {
-        m.alive.remove(&id);
-        m.host.remove(id);
-    }
+    m.close_where(dimension, stale);
     if dimension == overworld() {
         m.host.tick(e.lv.clock, time as i64);
     }
@@ -463,6 +475,25 @@ pub fn opens(user: &User) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_discards_waiting_work_in_just_one_level() {
+        let [a, b] = ["rmc_test:a", "rmc_test:b"].map(|n| Identifier::try_parse(n).unwrap());
+        let mut m = Machines::new(None);
+        for (computer, dimension) in [(1, a), (2, b), (3, a)] {
+            m.ping(computer, Kind::Computer, dimension, 0, DVec3::ZERO);
+            m.waiting.0.push(Task { computer, id: 1, what: "radar.position", args: Vec::new() });
+            m.waiting.1.push(Sound { computer, name: "x".into(), volume: 1.0, pitch: 1.0 });
+        }
+        m.close_where(a, |id, _| id == 1);
+        assert!(!m.alive.contains_key(&1) && m.alive.contains_key(&3));
+        assert_eq!(m.waiting.0.iter().map(|t| t.computer).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(m.waiting.1.iter().map(|s| s.computer).collect::<Vec<_>>(), [2, 3]);
+        m.close_where(a, |_, _| true);
+        assert_eq!(m.alive.keys().copied().collect::<Vec<_>>(), [2]);
+        assert_eq!(m.waiting.0.iter().map(|t| t.computer).collect::<Vec<_>>(), [2]);
+        assert_eq!(m.waiting.1.iter().map(|s| s.computer).collect::<Vec<_>>(), [2]);
+    }
 
     /// 事和声音等电脑所在的世界；带着换了世界的跟着走，卸载了的不留。
     #[test]

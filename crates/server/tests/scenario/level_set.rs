@@ -2,33 +2,36 @@
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写；没有对应场景的写「需求的说明」或者 design.md 的哪一条。
 //! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`restore`、`close`。维度用超平坦，不走刻。
-//! 这里只看名单、次序、维度类型和生成器，方块的那一半等能开几个世界以后再补。
+//! 既检查准备时的维度声明，也检查打开后各维度的方块和生命周期事件。
 //! 用到 [`JAR`] 的要官方 26.3 jar，没有就失败。
 
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use game::Game;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use serde_json::{Value, json};
 use server::WorldSetup;
 use server::world::save::testkit::pack_with_dimensions;
 use server::world::session::{self, Config, Create, Info, Owner, Place, Prepared};
 use server::world::{StoreEdit, save};
+use sim::Blocks;
 use sim::commands::Me;
+use sim::hooks::{Env, LevelLoad, LevelSave, LevelUnload, ModDef, Prio, build};
 use sim::player::GameMode;
 use world::generator::{ChunkGenerator, GeneratorContext, Registry, WorldPreset, set_for_thread};
 use world::terrain_gen::{Ground, Terrain};
 use world::{AIR, Column, Identifier, LevelHeight};
 
-use crate::level_storage::{Root, WORLD, assert_untouched, read_json, snapshot};
+use crate::level_storage::{Rig, Root, WORLD, assert_untouched, load_origin, read_json, snapshot};
 
 static JAR: LazyLock<PathBuf> = LazyLock::new(|| assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这组测试必须有它"));
 
-const OVERWORLD: &str = "minecraft:overworld";
-const CAVE: &str = "rmc_test:cave";
+pub(crate) const OVERWORLD: &str = "minecraft:overworld";
+pub(crate) const CAVE: &str = "rmc_test:cave";
+const HILLS: &str = "rmc_test:hills";
 
 // ---------------------------------------------------------------- 数据包
 
@@ -71,6 +74,11 @@ fn add_pack(root: &Root, name: &str, files: &[(&str, Value)]) -> PathBuf {
     pack_with_dimensions(&root.world().join("datapacks"), name, files)
 }
 
+/// 加一个自带维度类型的超平坦洞穴，地表在 y = 1。
+pub(crate) fn add_flat_cave(root: &Root) {
+    add_pack(root, "cave", &[("rmc_test/dimension/cave.json", flat(CAVE, &["bedrock", "stone"])), ("rmc_test/dimension_type/cave.json", cave_type())]);
+}
+
 // ---------------------------------------------------------------- 世界
 
 /// 这一局有哪些世界，主世界另放。
@@ -99,7 +107,7 @@ impl Worlds {
 
 /// 怎么打开世界。
 #[derive(Default)]
-struct With<'a> {
+pub(crate) struct With<'a> {
     jar: Option<PathBuf>,
     /// 模组 jar（目录也行）。
     mods: &'a [PathBuf],
@@ -112,11 +120,27 @@ impl With<'_> {
         Config { dir: Some(root.world()), jar: self.jar.clone(), extra_packs: self.mods, hooks: WorldSetup::plain().hooks, debug: None }
     }
 
-    fn prepare(&self, root: &Root) -> Result<Prepared, String> {
+    pub(crate) fn prepare(&self, root: &Root) -> Result<Prepared, String> {
+        self.prepare_seeded(root, &self.config(root), 7)
+    }
+
+    fn prepare_seeded(&self, root: &Root, cfg: &Config<'_>, seed: i64) -> Result<Prepared, String> {
         let preset = self.preset.unwrap_or("minecraft:flat").into();
-        let new = Create { name: WORLD.into(), seed: 7, mode: GameMode::Survival, allow_commands: false, difficulty: Default::default(), preset, settings: None };
-        let loaded = save::open(&root.0, WORLD).unwrap_or_else(|e| panic!("打不开存档：{e}"));
-        session::prepare(&self.config(root), Some(loaded), &new, WORLD)
+        let new = Create { name: WORLD.into(), seed, mode: GameMode::Survival, allow_commands: false, difficulty: Default::default(), preset, settings: None };
+        let loaded = save::open(&root.0, WORLD)?;
+        session::prepare(cfg, Some(loaded), &new, WORLD)
+    }
+
+    #[track_caller]
+    pub(crate) fn open(&self, root: &Root) -> Rig {
+        self.open_with(root, 7, WorldSetup::plain())
+    }
+
+    #[track_caller]
+    fn open_with(&self, root: &Root, seed: i64, setup: WorldSetup) -> Rig {
+        let cfg = Config { hooks: setup.hooks, ..self.config(root) };
+        let p = self.prepare_seeded(root, &cfg, seed).unwrap_or_else(|e| panic!("世界应打得开：{e}"));
+        Rig::restore(p, cfg, setup.pools)
     }
 
     /// 打开看有哪些世界，不存。
@@ -589,4 +613,149 @@ fn 带条件的维度文件() {
     off["neoforge:conditions"] = json!([{ "type": "neoforge:false" }]);
     add_pack(&root, "a", &[("rmc_test/dimension/cave.json", off), ("rmc_test/dimension_type/cave.json", cave_type())]);
     assert_generator(MODDED.look(&root).get(CAVE).1, &own);
+}
+
+// ---------------------------------------------------------------- 打开后的世界
+
+// level-set / 一局里有哪些世界 / 数据包加一个维度（加载方块）
+#[test]
+fn 数据包维度的方块() {
+    let root = Root::new("set-cave-blocks");
+    add_flat_cave(&root);
+    let mut r = With::default().open(&root);
+    assert_eq!(r.g.lv.dimension.as_str(), OVERWORLD);
+    assert_eq!(r.g.other_levels(), [Identifier::parse(CAVE).unwrap()]);
+    r.in_level(CAVE, |g, w| {
+        let h = g.lv.kind.height;
+        assert_eq!((h.min_y(), h.max_y(), g.lv.kind.has_skylight), (0, 127, false));
+        g.lv.forceloads.insert((0, 0));
+        load_origin(g, w);
+        assert_eq!([0, 1, 2].map(|y| w.block(0, y, 0)), [world::id_of("bedrock").unwrap(), world::STONE, AIR]);
+    });
+    r.close();
+}
+
+// level-set / 一局里有哪些世界 / 数据包拿掉了（存档目录和改过的方块）
+#[test]
+fn 数据包放回来还有改过的方块() {
+    let root = Root::new("set-cave-return");
+    let with = With { jar: Some(JAR.clone()), ..With::default() };
+    let files = [("rmc_test/dimension/cave.json", flat("minecraft:the_nether", &["bedrock", "stone"]))];
+    let pack = add_pack(&root, "cave", &files);
+    let at = IVec3::new(3, 1, 4);
+    let gold = world::id_of("gold_block").unwrap();
+    let mut r = with.open(&root);
+    r.in_level(CAVE, |g, w| {
+        assert_eq!(g.lv.kind.id.as_str(), "minecraft:the_nether");
+        load_origin(g, w);
+        assert_eq!(w.block(at.x, at.y, at.z), world::STONE, "前提：数据包生成了石头");
+        assert!(w.store.set_blocks(&[(at.to_array(), gold)]), "前提：石头换成了金块");
+    });
+    r.close();
+    let dir = root.world().join("dimensions/rmc_test/cave");
+    assert!(dir.join("region/r.0.0.bin").is_file(), "前提：洞穴的改动存进了区域文件");
+    let before = snapshot(&dir);
+
+    fs::remove_dir_all(&pack).unwrap();
+    let r = with.open(&root);
+    assert!(r.g.other_levels().is_empty(), "没有数据包时没有洞穴世界");
+    r.close();
+    assert!(dir.is_dir(), "不开洞穴也应留着它的存档目录");
+    assert_untouched(&dir, &before, "没有数据包时打开和存档");
+
+    add_pack(&root, "cave", &files);
+    let mut r = with.open(&root);
+    r.in_level(CAVE, |g, w| {
+        load_origin(g, w);
+        assert_eq!(w.block(at.x, at.y, at.z), gold, "数据包放回后读到了原来的改动");
+    });
+    r.close();
+}
+
+/// 噪声维度用普通主世界的群系来源，和普通预设对照。
+fn add_hills(root: &Root) {
+    let mut hills = noise(OVERWORLD, OVERWORLD);
+    hills["generator"]["biome_source"] = json!({"type": "minecraft:multi_noise", "preset": OVERWORLD});
+    add_pack(root, "hills", &[("rmc_test/dimension/hills.json", hills)]);
+}
+
+// level-set / 每个世界各用各的地形设置 / 两个世界的地形
+#[test]
+fn 两个世界的地形() {
+    const SEED: i64 = 12345;
+    let root = Root::new("set-terrain");
+    let reference = Root::new("set-terrain-normal");
+    add_hills(&root);
+    let with = With { jar: Some(JAR.clone()), ..With::default() };
+    let mut r = with.open_with(&root, SEED, WorldSetup::plain());
+    let normal = With { preset: Some("minecraft:normal"), ..with };
+    let mut plain = normal.open_with(&reference, SEED, WorldSetup::plain());
+    r.in_level(OVERWORLD, |g, w| {
+        load_origin(g, w);
+        let layers = ["bedrock", "dirt", "dirt", "grass_block"].map(|name| world::id_of(name).unwrap());
+        for x in 0..16 {
+            for z in 0..16 {
+                assert_eq!([-64, -63, -62, -61].map(|y| w.block(x, y, z)), layers, "主世界 ({x}, {z}) 的超平坦地层");
+                for y in -60..=319 {
+                    assert_eq!(w.block(x, y, z), AIR, "主世界 ({x}, {y}, {z}) 应是空气");
+                }
+            }
+        }
+    });
+    plain.in_level(OVERWORLD, |g, w| load_origin(g, w));
+    r.in_level(HILLS, |g, w| {
+        load_origin(g, w);
+        plain.in_level(OVERWORLD, |g_ref, w_ref| {
+            let h = g.lv.kind.height;
+            assert_eq!((h.min_y(), h.max_y()), (g_ref.lv.kind.height.min_y(), g_ref.lv.kind.height.max_y()));
+            for y in h.min_y()..=h.max_y() {
+                for x in 0..16 {
+                    for z in 0..16 {
+                        assert_eq!(w.block(x, y, z), w_ref.block(x, y, z), "同一种子的噪声地形在 ({x}, {y}, {z}) 不同");
+                    }
+                }
+            }
+        });
+    });
+    r.close();
+    plain.close();
+}
+
+// level-set / 是不是超平坦看主世界 / 主世界是超平坦
+#[test]
+fn 主世界是超平坦() {
+    let root = Root::new("set-flat-flag");
+    add_hills(&root);
+    let mut r = With { jar: Some(JAR.clone()), ..With::default() }.open(&root);
+    for name in [OVERWORLD, HILLS] {
+        r.in_level(name, |g, _| assert!(g.lv.flat, "{name} 的 flat 应随主世界"));
+    }
+    r.close();
+}
+
+// level-set / 世界事件每个世界一次 / 开和关
+#[test]
+fn 开和关() {
+    static SEEN: Mutex<Vec<(&str, Identifier)>> = Mutex::new(Vec::new());
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_level_lifecycle",
+        deps: &[],
+        init: |r| {
+            r.on::<LevelLoad>(Prio::Normal, |_, cx| SEEN.lock().unwrap().push(("加载", cx.dimension())));
+            r.on::<LevelSave>(Prio::Normal, |_, cx| SEEN.lock().unwrap().push(("保存", cx.dimension())));
+            r.on::<LevelUnload>(Prio::Normal, |_, cx| SEEN.lock().unwrap().push(("卸载", cx.dimension())));
+        },
+    };
+    let root = Root::new("set-lifecycle");
+    add_flat_cave(&root);
+    let hooks = Arc::new(build(&[&MOD], &Env::default()).unwrap());
+    let mut r = With::default().open_with(&root, 7, WorldSetup { hooks, ..WorldSetup::plain() });
+    let [main, cave] = [OVERWORLD, CAVE].map(|name| Identifier::parse(name).unwrap());
+    let loaded = [("加载", main), ("加载", cave)];
+    let saved = [("保存", main), ("保存", cave)];
+    assert_eq!(SEEN.lock().unwrap().as_slice(), loaded);
+    r.save();
+    assert_eq!(SEEN.lock().unwrap().as_slice(), [loaded, saved].concat(), "显式存档每个世界一次");
+    r.close();
+    assert_eq!(SEEN.lock().unwrap().as_slice(), [loaded, saved, saved, [("卸载", main), ("卸载", cave)]].concat(), "关世界时先最后保存，再依次卸载");
 }

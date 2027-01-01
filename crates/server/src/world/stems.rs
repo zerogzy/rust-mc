@@ -32,6 +32,7 @@ pub struct Other {
     pub json: Value,
     /// 维度类型在 `terrain.stem().dimension`。
     pub terrain: Arc<Terrain>,
+    pub(super) files: super::save::Files,
 }
 
 /// 新世界的预设里带的，或者存档里记着的。
@@ -115,16 +116,30 @@ fn skipped(why: &str) {
 }
 
 /// 给 `stems`（没有主世界）各建地形，照原来的次序。建不出来的跳过，写日志。
-pub fn build(stems: Vec<Stem>, preset: Identifier, seed: i64, packs: &[PathBuf], jar: Option<&Path>) -> Vec<Other> {
+pub(super) fn build(stems: Vec<Stem>, preset: Identifier, seed: i64, packs: &[PathBuf], jar: Option<&Path>, save: Option<&super::save::Save>) -> Result<Vec<Other>, String> {
     let mut out = Vec::new();
     for s in stems {
-        match super::save::terrain(preset, s.stem, seed, &[], &Generated::default(), packs, jar) {
-            Ok(terrain) => out.push(Other { id: s.id, json: s.json, terrain }),
+        let mut files = save.map(|sv| sv.read_other(s.id)).transpose()?.unwrap_or_default();
+        let bare = files.data.as_ref().map_or(&[][..], |d| d.bare.as_slice());
+        let flat = s.stem.generator == generator::flat_id();
+        let generated = files.generated.get_or_insert_with(|| {
+            if flat || files.edits.is_empty() { Generated::default() } else { Generated::legacy(files.edits.keys().copied()) }
+        });
+        match super::save::terrain(preset, s.stem, seed, bare, generated, packs, jar) {
+            Ok(terrain) => {
+                if !files.biomes.is_empty() {
+                    terrain.generator().load_biomes(&files.biomes);
+                }
+                if !flat {
+                    generated.set_current(terrain.feature_set());
+                }
+                out.push(Other { id: s.id, json: s.json, terrain, files });
+            }
             Err(e) if s.saved => skipped(&format!("维度 {}：{e}", s.id)),
             Err(e) => world::log::warn(format!("维度 {} 的地形还生成不了，这次不开：{e}", s.id)),
         }
     }
-    out
+    Ok(out)
 }
 
 fn parse(p: &Pack, file: &str) -> Result<Value, String> {

@@ -297,7 +297,7 @@ impl CloudData {
 pub struct LevelData {
     /// 这一项和 `packs`、`weather`、`maps` 是几个世界共用的：写盘前挪到 `world.json`（[`DimensionData::detach`]）。
     #[serde(skip_serializing_if = "is_default")]
-    time: u64,
+    pub(super) time: u64,
     blocks: Vec<Inside>,
     /// 全部计划刻，按到点次序排好（同一刻、同一优先级的先后次序读档后不变，26.3 `LevelChunkTicks.pack`）：
     /// (还有几刻, 优先级, 位置, 是不是液体)
@@ -799,7 +799,7 @@ pub struct DimensionData {
 /// 几个世界共用、内存里在 `Level` 上的（`world.json` 的 `shared`）。
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
-struct SharedLevel {
+pub(super) struct SharedLevel {
     time: u64,
     weather: WeatherData,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -851,7 +851,7 @@ impl DimensionData {
     }
 
     /// 共用的那几项拿走，剩下的才是这个维度的 `level.json`。
-    fn detach(&mut self) -> SharedLevel {
+    pub(super) fn detach(&mut self) -> SharedLevel {
         let l = &mut self.level;
         SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), packs: std::mem::take(&mut l.packs), maps: std::mem::take(&mut l.maps) }
     }
@@ -1327,6 +1327,7 @@ struct Failed {
 }
 
 pub struct Save {
+    pub(super) other_bare: HashMap<Identifier, Vec<Col>>,
     tx: Option<Sender<Job>>,
     /// 没写成功的，下次再写。
     failed: Receiver<Failed>,
@@ -1364,12 +1365,13 @@ pub struct Loaded {
 }
 
 /// 盘上一个维度的样子。没有的文件是空的。
-struct Files {
+#[derive(Default)]
+pub(super) struct Files {
     /// 没有 `level.json` 是 None。
-    data: Option<DimensionData>,
-    edits: HashMap<Col, Arc<ColumnEdits>>,
-    generated: Option<Generated>,
-    biomes: BiomeEdits,
+    pub(super) data: Option<DimensionData>,
+    pub(super) edits: HashMap<Col, Arc<ColumnEdits>>,
+    pub(super) generated: Option<Generated>,
+    pub(super) biomes: BiomeEdits,
 }
 
 /// 一个维度的目录（26.3 `DimensionType.getStorageFolder`）。`world` = 世界目录。
@@ -1491,7 +1493,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, biomes })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), other_bare: HashMap::new(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, biomes })
 }
 
 /// 写一件活。`world.json` 放最后，写成了才算存完；有 `level.json` 没写成时不写它，盘上还是上一次的。
@@ -1545,6 +1547,10 @@ fn write_part(dir: &Path, part: Part) -> (Lost, bool) {
 }
 
 impl Save {
+    pub(super) fn read_other(&self, id: Identifier) -> Result<Files, String> {
+        read_dimension(&dimension_dir(&self.dir, id), self.saved)
+    }
+
     /// 取好维度 `id` 这次要写的：主线程只复制引用，不等磁盘。只碰区块数据那一半。
     pub fn part(&mut self, id: Identifier, store: &mut world::chunks::ChunkStore, data: DimensionData) -> Part {
         self.collect();

@@ -126,7 +126,7 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
     let over = stems.all.first().is_some_and(|s| s.id == world::dimension::overworld()).then(|| stems.all.remove(0).stem);
     let covered = over.is_some().then(|| (preset, own.clone()));
     let terrain = save::terrain(preset, over.unwrap_or(own), seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
-    let others = stems::build(stems.all, terrain.preset(), seed, &sources, cfg.jar.as_deref());
+    let others = stems::build(stems.all, terrain.preset(), seed, &sources, cfg.jar.as_deref(), sv.as_ref())?;
     if let Some(sv) = &mut sv {
         (sv.dimensions, sv.covered) = (stems.keep, covered);
     }
@@ -183,7 +183,7 @@ impl Prepared {
     /// 把存档放进 `store` 和 `g`：先装事件总线再读档，然后是生物、玩家、掉落物、命令的数据。`g` 是刚建的，
     /// 0 号位的模式照 [`Self::mode`]。之后还要调 [`fire_load`]。
     pub fn restore(self, cfg: &Config, place: Place, time: Option<f64>, store: &mut ChunkStore, g: &mut Game) -> Opened {
-        let Prepared { save, seed, name, bare, terrain, others: _, mut saved, edits, generated, mode, allow_commands, difficulty, packs, recipe } = self;
+        let Prepared { mut save, seed, name, bare, terrain, others, mut saved, edits, generated, mode, allow_commands, difficulty, packs, recipe } = self;
         let bench = matches!(place, Place::Bench(_));
         let host = saved.as_ref().and_then(|w| w.singleplayer_uuid).map(|u| u.0);
         if place == Place::Nobody {
@@ -194,6 +194,7 @@ impl Prepared {
             }
         }
         let mut lv = sim::level::Level::new(seed as u64);
+        lv.threads = Some(sim::sweep::Threads::new(store.pools().clone()));
         lv.flat = terrain.stem().generator == world::generator::flat_id();
         lv.kind = std::sync::Arc::new(terrain.stem().dimension.clone());
         lv.save_dir = cfg.dir.clone();
@@ -217,11 +218,6 @@ impl Prepared {
         g.cmd.world = name.clone();
         g.cmd.debug_dir = cfg.debug.clone();
         g.cmd.local_time = Some(save::local_time);
-        let mut mob_ids = Vec::new();
-        if let Some(w) = &saved {
-            // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
-            mob_ids = w.overworld.restore_mobs(&mut g.mobs);
-        }
         g.spawn = saved.as_ref().and_then(|w| w.overworld.level.spawn).map(|(p, y)| (p.into(), y));
         // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
         (g.lv.default_mode, g.lv.difficulty) = (mode, difficulty);
@@ -237,6 +233,8 @@ impl Prepared {
             g.lv.border = sim::border::Border::restore(w.overworld.border.as_ref());
             g.lv.forceloads = w.overworld.forceloads.iter().copied().collect();
         }
+        g.lv.brief_mobs(&mut g.mobs);
+        let mob_ids = saved.as_ref().map(|w| w.overworld.restore_mobs(&mut g.mobs)).unwrap_or_default();
         let me = saved.as_ref().and_then(|w| w.player.as_ref());
         // 新世界现找世界出生点，进过的用存下来的
         g.world_spawn = match &saved {
@@ -250,11 +248,30 @@ impl Prepared {
         if place != Place::Nobody {
             stand(g, me, place, &terrain);
         }
-        if let Some(w) = &saved {
-            let drop_ids = w.overworld.restore_drops(&mut g.drops);
-            if let Some(v) = &w.commands {
-                g.cmd.engine.restore(v, &mob_ids, &drop_ids, g.lv.time);
+        let drop_ids = saved.as_ref().map(|w| w.overworld.restore_drops(&mut g.drops)).unwrap_or_default();
+        let mut ids = vec![(g.lv.dimension.as_str(), mob_ids, drop_ids)];
+        for Other { id, terrain, files, .. } in others {
+            let mut d = files.data.unwrap_or_default();
+            let mut lv = sim::level::Level::new(seed as u64);
+            lv.dimension = id;
+            lv.kind = Arc::new(terrain.stem().dimension.clone());
+            lv.set_hooks(cfg.hooks.clone());
+            // 计划刻存的是还差几刻，读档时按共用的游戏刻还原。
+            d.level.time = g.lv.time;
+            d.level.restore(&mut lv, &files.edits);
+            lv.border = sim::border::Border::restore(d.border.as_ref());
+            lv.forceloads = d.forceloads.iter().copied().collect();
+            let (mobs, drops) = g.add_level(lv);
+            ids.push((id.as_str(), d.restore_mobs(mobs), d.restore_drops(drops)));
+            let other = store.add_dimension(id, terrain);
+            other.load_edits(files.edits);
+            other.generated = files.generated.unwrap_or_default();
+            if let Some(sv) = &mut save {
+                sv.other_bare.insert(id, d.bare);
             }
+        }
+        if let Some(v) = saved.as_ref().and_then(|w| w.commands.as_ref()) {
+            g.cmd.engine.restore_with(v, g.lv.time, |item, n| live_id(v, &ids, item, n));
         }
         g.time.set(time.or(saved.as_ref().map(|w| w.time)).unwrap_or(0.0));
         Opened { save, seed, name, bare, host, recipe }
@@ -289,11 +306,50 @@ fn stand(g: &mut Game, me: Option<&PlayerData>, place: Place, terrain: &Terrain)
     }
 }
 
+/// 存档里每个维度各占一段；缺失、错代或长度不符的那一段不认，也不按盘上的数字分配内存。
+fn live_id(v: &Value, ids: &[(&str, Vec<u32>, Vec<u32>)], item: bool, mut n: usize) -> Option<u32> {
+    let Some(levels) = v.get("levels") else {
+        return if item { &ids.first()?.2 } else { &ids.first()?.1 }.get(n).copied();
+    };
+    for span in levels.as_array()? {
+        let count = usize::try_from(span[1 + usize::from(item)].as_u64()?).ok()?;
+        if n < count {
+            let name = span[0].as_str()?;
+            let (_, mobs, drops) = ids.iter().find(|(id, ..)| *id == name)?;
+            let list = if item { drops } else { mobs };
+            return list.get(n).copied().filter(|_| list.len() == count);
+        }
+        n -= count;
+    }
+    None
+}
+
+#[test]
+fn missing_dimension_leaves_a_gap_in_entity_indices() {
+    let ids = [("a", vec![3], vec![]), ("c", vec![5], vec![9])];
+    let v = serde_json::json!({"levels": [["a", 1, 0], ["b", 1, 2], ["c", 1, 1]]});
+    assert_eq!(live_id(&v, &ids, false, 1), None);
+    assert_eq!(live_id(&v, &ids, false, 2), Some(5));
+    assert_eq!(live_id(&v, &ids, true, 0), None);
+    assert_eq!(live_id(&v, &ids, true, 2), Some(9));
+    let broken = serde_json::json!({"levels": [["a", u64::MAX, 0]]});
+    assert_eq!(live_id(&broken, &ids, false, 0), None);
+}
+
+fn each_level<W: EditWorld>(g: &mut Game, w: &mut W, mut f: impl FnMut(&mut Game, &mut W)) {
+    f(g, w);
+    for id in g.other_levels() {
+        g.in_level(id, w, &mut f).expect("世界没有对应的区块仓库");
+    }
+}
+
 /// 世界加载事件（mod-registry design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
 pub fn fire_load(g: &mut Game, w: &mut impl EditWorld) {
     if g.lv.hooks.has::<sim::hooks::LevelLoad>() {
-        let cmds = g.lv.fire_world::<sim::hooks::LevelLoad>(&Sight(&*w), |level| sim::hooks::LevelLoad { level });
-        run(cmds, g, w);
+        each_level(g, w, |g, w| {
+            let cmds = g.lv.fire_world::<sim::hooks::LevelLoad>(&Sight(&*w), |level| sim::hooks::LevelLoad { level });
+            run(cmds, g, w);
+        });
     }
 }
 
@@ -357,7 +413,8 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     data.game_rules = (!plain).then(|| sim::gamerules::save(&g.lv));
     data.overworld.border = g.lv.border.save();
     data.overworld.forceloads = g.lv.forceloads.iter().copied().collect();
-    data.commands = Some(commands(g));
+    let (mut mobs, mut drops) = command_ids(g);
+    let mut spans = vec![(g.lv.dimension.as_str(), mobs.len(), drops.len())];
     for (i, m) in aside.into_iter().rev() {
         g.mobs.list.insert(i, m);
     }
@@ -382,21 +439,43 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
         }));
     }
     let own = data.detach();
-    let part = sv.part(world::dimension::overworld(), w.store_mut(), own);
-    sv.submit(data, vec![part], players);
+    let mut parts = vec![sv.part(world::dimension::overworld(), w.store_mut(), own)];
+    for id in g.other_levels() {
+        g.in_level(id, w, |g, w| {
+            sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
+            let mut d = save::DimensionData::capture(&g.drops, save::LevelData::capture(&g.lv, None), &g.mobs);
+            d.detach();
+            d.border = g.lv.border.save();
+            d.forceloads = g.lv.forceloads.iter().copied().collect();
+            d.bare = sv.other_bare.get(&id).cloned().unwrap_or_default();
+            parts.push(sv.part(id, w.store_mut(), d));
+            let (m, i) = command_ids(g);
+            spans.push((id.as_str(), m.len(), i.len()));
+            mobs.extend(m);
+            drops.extend(i);
+        }).expect("世界没有对应的区块仓库");
+    }
+    let mut commands = g.cmd.engine.save(&mobs, &drops, g.lv.time);
+    if spans.len() > 1 {
+        commands["levels"] = serde_json::json!(spans);
+    }
+    data.commands = Some(commands);
+    sv.submit(data, parts, players);
     // 世界保存事件：这次要写的已经交出去了，交出的命令照常执行，改的东西进下一次保存
     if g.lv.hooks.has::<sim::hooks::LevelSave>() {
-        let cmds = g.lv.fire_world::<sim::hooks::LevelSave>(&Sight(&*w), |level| sim::hooks::LevelSave { level });
-        run(cmds, g, w);
+        each_level(g, w, |g, w| {
+            let cmds = g.lv.fire_world::<sim::hooks::LevelSave>(&Sight(&*w), |level| sim::hooks::LevelSave { level });
+            run(cmds, g, w);
+        });
     }
 }
 
 /// 存进 `world.json` 的命令数据。生物的次序同 `DimensionData::capture`：活着的，照 `Mobs::list`。
-fn commands(g: &Game) -> Value {
+fn command_ids(g: &Game) -> (Vec<u32>, Vec<u32>) {
     let mobs: Vec<u32> = g.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
     // 会存进存档的掉落物，次序同 `DimensionData::capture`、`DimensionData::restore_drops`
     let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack.clone())).is_some()).map(|i| i.id).collect();
-    g.cmd.engine.save(&mobs, &drops, g.lv.time)
+    (mobs, drops)
 }
 
 /// 挨打掉的耐久平时一刻里才写回物品栏：写他的存档之前先写回去，不然坏了的盾牌重进又在。
@@ -466,7 +545,9 @@ pub fn close<W: Stored>(sv: &mut Option<Save>, g: &mut Game, w: &mut W, info: In
     }
     // 照 LevelEvent.Unload：之后世界不再保存，交出的命令丢掉
     if g.lv.hooks.has::<sim::hooks::LevelUnload>() {
-        let _ = g.lv.fire_world::<sim::hooks::LevelUnload>(&Sight(&*w), |level| sim::hooks::LevelUnload { level });
+        each_level(g, w, |g, w| {
+            let _ = g.lv.fire_world::<sim::hooks::LevelUnload>(&Sight(&*w), |level| sim::hooks::LevelUnload { level });
+        });
     }
     // 还没送达的客户端消息丢掉，不带进下一个世界（事件总线各个世界共用；mod-interaction-events D12）
     g.lv.hooks.clear_payloads();

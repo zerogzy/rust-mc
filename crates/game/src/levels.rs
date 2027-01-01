@@ -54,9 +54,9 @@ impl<W: EditWorld> Drop for Turned<'_, W> {
 
 impl Game {
     /// 多开一个世界，`lv.dimension` 是它的名字。编号和正轮到的世界共用，总线、线程、种子、存档目录也照它的；放东西进来之前调。
-    pub fn add_level(&mut self, mut lv: Level) {
+    pub fn add_level(&mut self, mut lv: Level) -> (&mut Mobs, &mut Drops) {
         assert!(lv.dimension != self.lv.dimension && self.elsewhere.iter().all(|p| p.lv.dimension != lv.dimension), "{} 已经开着了", lv.dimension);
-        let mut mobs = Mobs::new(1);
+        let mut mobs = Mobs::new(self.lv.seed);
         let mut drops = Drops::new();
         lv.share_ids(&self.lv);
         lv.prepare_weather(self.lv.weather.raining, self.lv.weather.thundering);
@@ -68,6 +68,9 @@ impl Game {
         lv.plants = self.lv.plants.clone();
         lv.save_dir = self.lv.save_dir.clone();
         (lv.seed, lv.flat) = (self.lv.seed, self.lv.flat);
+        self.lv.pass_shared(&mut lv);
+        lv.brief_mobs(&mut mobs);
+        self.lv.pass_shared(&mut lv);
         self.elsewhere.push(Parked {
             lv,
             mobs,
@@ -79,6 +82,8 @@ impl Game {
             seat: stand_in(),
             others: Vec::new(),
         });
+        let p = self.elsewhere.last_mut().unwrap();
+        (&mut p.mobs, &mut p.drops)
     }
 
     /// 没轮到的世界，按开的先后。

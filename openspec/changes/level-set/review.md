@@ -1,5 +1,106 @@
 # 审查记录
 
+## 规格场景对照
+
+勾选表示已有对应断言，或已核实删除、迁移。
+
+### `level-set`（新增）
+
+`crates/server/tests/scenario/level_set.rs`
+
+- [x] 数据包加一个维度 → `数据包加一个维度`、`数据包维度的方块`
+- [x] 次序 → `次序`
+- [x] 旧世界后来加了数据包 → `旧世界后来加了数据包`
+- [x] 数据包拿掉了 → `数据包拿掉了`、`数据包放回来还有改过的方块`
+- [x] 盖掉主世界的数据包拿掉了 → `盖掉主世界的数据包拿掉了`
+- [x] 存档里的维度建不出来 → `存档里的维度建不出来`
+- [x] 数据包里写错了 → `数据包里写错了`
+- [x] 引擎还生成不了的维度 → `引擎还生成不了的维度`
+- [x] 两个世界的地形 → `两个世界的地形`
+- [x] 开和关 → `开和关`
+- [x] 主世界是超平坦 → `主世界是超平坦` 断言两个维度的 `flat`。噪声维度玩家收到的 `is_flat` 尚无直接断言。
+
+`crates/game/tests/scenario/level_set.rs`
+
+- [x] 同一个位置互不相干 → `same_position_in_two_levels`
+- [x] 生物和掉落物 → `mobs_and_items_stay_in_their_level`
+- [x] 计划刻 → `button_pops_on_the_same_tick`
+- [x] 冻结 → `freeze_stops_every_level`
+- [x] 时间只走一遍 → `time_passes_once_for_three_levels`
+- [x] 规则在别的世界里改 → `difficulty_set_in_another_level`
+- [x] 边界各是各的 → `each_level_has_its_own_border`
+- [x] 没有天空的维度 → `no_rain_without_a_sky`
+- [x] 两个露天的维度 → `two_open_levels_count_down_twice`
+- [x] 停下和接着走 → `empty_level_stops_and_goes_on`
+- [x] 主世界有人时不停 → `level_with_a_player_never_stops`
+- [x] 每刻 → `moments_of_one_tick`
+- [x] 处理器改方块 → `handler_writes_to_its_own_level`
+
+`mods/cc_system_devices/tests/scenario/mod_server_data.rs`
+
+- [x] 世界停下来 → `computer_expires_when_its_level_stops` 断言洞穴电脑从运行名单移除、主世界电脑继续运行。`src/host.rs` 的 `closing_discards_waiting_work_in_just_one_level` 核对等待的任务和声音。
+
+### `level-storage`（新增）
+
+`crates/server/tests/scenario/level_storage.rs`
+
+- [x] 存在哪 → `两个维度存在哪`、`存在哪`（仅主世界）
+- [x] 存了再开 → `两个维度存了再开`
+- [x] 命令数据认得别的世界的生物 → `命令数据认得别的世界的生物`
+- [x] 一个维度的文件写不了 → `洞穴的区域文件写不了`、`一个维度的文件写不了`（仅主世界）
+- [x] 一个维度的 `level.json` 坏了 → `洞穴的level_json坏了`、`一个维度的level_json坏了`（仅主世界）
+- [x] 只写了维度的文件 → `只写了维度的文件`
+- [x] 备份也对不上 → `备份也对不上`
+- [x] 单人 → `单人不打开旧格式`
+- [x] 没写版本号 → `没写版本号`
+- [x] 专用服务器 → `专用服务器不打开旧格式`
+- [x] 不拿备份充数 → `不拿备份充数`
+
+### `reserved-chunks`（新增，任务 5.1 待补）
+
+计划放在 `crates/world/tests/scenario/reserved_chunks.rs`，当前无测试函数。
+
+- [ ] 是空的
+- [ ] 没点名的不加载
+- [ ] 没有生成记录
+
+- [ ] 改动存得下 → 计划放在 `crates/server/tests/scenario/level_storage.rs`，当前无对应测试函数。
+
+### `world-generator`（修改「存档记生成器」）
+
+`crates/client/src/scenario_world_generator.rs`
+
+- [x] 存了再开 → `jar_normal_world_survives_reopen`
+- [x] 旧存档（当前格式，缺生成器字段）→ `old_saves_open_as_before`
+- [x] 缺生成器 → `missing_generator_refuses_to_open`
+- [x] 新的超平坦 → `flat_saves_keep_their_layers`
+
+### `content-registry`
+
+`crates/client/src/scenario_content_registry.rs`
+
+- [x] **修改**「存档写全名」／方块名表写全名 → `方块名表写全名`
+- [x] **修改**「存档写全名」／物品写全名 → `物品写全名`
+- [x] **修改**「存档写全名」／写进去读回来一样 → `写进去读回来一样`、`游戏里开了再存一样`
+- [x] **修改**「存档写全名」／拒绝更新的存档 → `拒绝更新的存档`
+- [x] **新增**「旧设置里的名字」／旧设置里的物品名 → `旧设置里的物品名`，从已删除的「旧存档能读」迁入。
+- [x] **删除**「旧存档能读」／读版本 2 的样本存档 → 原 `读版本2的样本存档` 已删除。
+- [x] **删除**「旧存档能读」／旧存档再保存 → 原 `旧存档再保存` 已删除，当前格式的往返由 `游戏里开了再存一样` 覆盖。
+
+### `block-entity`
+
+`crates/client/src/scenario_block_entity.rs`
+
+- [x] **新增**「格子里的东西跟着世界存」／存下再读回来一样 → `存下再读回来一样`，从已删除的「格子里的东西随存档」迁入。
+- [x] **删除**「格子里的东西随存档」／存档版本号不变 → 原 `存档版本号不变` 已删除。
+- [x] **删除**「格子里的东西随存档」／旧存档读得出来 → 原 `旧存档读得出来` 已删除。
+
+### `game-authority`（删除「存档不变」）
+
+`crates/client/src/scenario_game_authority_save.rs`
+
+- [x] **删除**旧存档 → 原 `旧存档读进来再存不变` 已删除。当前格式的掉落物往返由 `存档里的掉落物` 覆盖，归属「掉落物归权威一侧」。
+
 ## 第 1 组
 
 - 实现写在场景测试前面（没有先看到测试失败）。补救：提交前做变异检查，逐处去掉「旧格式拒绝」「对得上的备份」「`level.json` 没写成就不写 `world.json`」「没写成的下次再写」，看守着它的测试各自失败，结果记在下面。
@@ -86,3 +187,10 @@
 - F5 不改，原有天气模型没有独立的强制晴天计时器。时钟、睡觉、实体和计划刻的先后、方块与流体共用限额、天气广播等原有差异留后续。
 - F6 采纳，读档和开新维度按天气资格和共享标志初始化本地强度。旧的浮点阈值不改。
 - 修正 `7ecd47330`。四个走刻复现先失败，修好后通过；两个天气复现先失败，修好后同树 CI 53130289498 两项通过。性能见 bench.md。
+
+## 第四组：开关、读写和电脑
+
+- 4.1 先跑场景，服务端 27 通过、10 失败，失败点是没有把次世界开起来（target/levels-red4.log）。电脑过时的场景先通过，原实现已经在空世界检查过时；等待队列和卸载另补单元测试。
+
+- 接通以后同一批服务端 37 个和电脑场景都通过。server、jvmbridge、cc_system_devices 合计 918 个通过，原有 3 个忽略不动（target/levels-crates4.log）。
+- 自查：各维度沿用第 1 组的代数、备份和失败重写。只对开着的世界取快照，先交写线程再发保存事件，收尾等线程退出再逐个卸载。移除数据包不会动那个目录；命令按存档里的名字、区间找实体，数量不符或代数不符不恢复标签，不按盘上给的长度分配，见 missing_dimension_leaves_a_gap_in_entity_indices。断电、区域写失败、文件损坏和重新放回数据包的场景通过。没新增 unsafe 或绘制资源；次世界光照中心排序，区块变化不送画面，生成仍在后台。没有放宽测试。

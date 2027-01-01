@@ -460,6 +460,27 @@ impl Game {
         }
         self.place_riders(w);
         self.moment(Moment::LevelPost, w);
+        if let Some((store, lights)) = w.secondary_store() {
+            let forced = self.lv.forced_columns();
+            let mut centers: Vec<_> = forced.iter().copied().collect();
+            centers.sort_unstable();
+            store.set_forced(forced);
+            store.update_all(&[]);
+            for change in &store.out {
+                lights.apply(change, store);
+            }
+            lights.update_all(&centers, store);
+            // 没有画面和收包的人。结构自带的生物和方块实体要在下一次存盘前落地。
+            store.out.clear();
+            store.changed.clear();
+            store.touched.clear();
+            store.top_changes.clear();
+            lights.out.clear();
+            let mobs = std::mem::take(&mut store.spawned);
+            let data = std::mem::take(&mut store.block_data);
+            self.settle_structure_mobs(w, mobs);
+            self.settle_structure_data(w, data);
+        }
         self.renew_stand_in();
     }
 

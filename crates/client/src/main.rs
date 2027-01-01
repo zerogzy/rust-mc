@@ -6536,12 +6536,26 @@ impl sim::Blocks for WorldEdit<'_> {
     }
 
     fn ceiling(&self, x: i32, z: i32) -> Option<i32> {
+        if self.0.store.dimension() != world::dimension::overworld() {
+            return None;
+        }
         Some(self.1.ceiling(x, z)?.max(self.0.edit_top(x, z) + 1))
     }
 }
 
 impl interact::EditWorld for WorldEdit<'_> {
+    fn turn_to(&mut self, to: world::Identifier) -> bool {
+        self.0.store.turn_to(to, &mut self.0.lights)
+    }
+
+    fn secondary_store(&mut self) -> Option<(&mut world::chunks::ChunkStore, &mut world::stream::Lights)> {
+        Some((&mut self.0.store, &mut self.0.lights))
+    }
+
     fn apply(&mut self, list: &[([i32; 3], world::BlockId)]) -> bool {
+        if self.0.store.dimension() != world::dimension::overworld() {
+            return self.0.store.set_blocks(list);
+        }
         self.0.set_blocks(list)
     }
 

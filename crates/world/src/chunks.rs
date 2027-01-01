@@ -96,6 +96,9 @@ struct Focus {
 }
 
 pub struct ChunkStore {
+    dimension: Identifier,
+    /// 只有正在用的仓库持有其余世界，换世界时这份名单留在外面。
+    others: Vec<(ChunkStore, crate::lights::Lights)>,
     terrain: Arc<Terrain>,
     height: LevelHeight,
     view: i32,
@@ -238,10 +241,38 @@ impl Columns for ChunkStore {
 }
 
 impl ChunkStore {
+    pub fn dimension(&self) -> Identifier {
+        self.dimension
+    }
+
+    /// 增加一个没有玩家的世界。生成线程池共用，收结果的队列、光照和列各自一份。
+    pub fn add_dimension(&mut self, id: Identifier, terrain: Arc<Terrain>) -> &mut ChunkStore {
+        let mut store = Self::new(terrain, self.view, self.pools.clone());
+        store.dimension = id;
+        let lights = crate::lights::Lights::new(store.height, self.pools.clone());
+        self.others.push((store, lights));
+        &mut self.others.last_mut().unwrap().0
+    }
+
+    pub fn turn_to(&mut self, to: Identifier, lights: &mut crate::lights::Lights) -> bool {
+        if self.dimension == to {
+            return true;
+        }
+        let Some(k) = self.others.iter().position(|(s, _)| s.dimension == to) else { return false };
+        let mut others = std::mem::take(&mut self.others);
+        let (store, light) = &mut others[k];
+        std::mem::swap(self, store);
+        std::mem::swap(lights, light);
+        self.others = others;
+        true
+    }
+
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
         let (tx, rx) = channel();
         Self {
             height: terrain.height(),
+            dimension: crate::dimension::overworld(),
+            others: Vec::new(),
             terrain,
             view,
             centers: Vec::new(),

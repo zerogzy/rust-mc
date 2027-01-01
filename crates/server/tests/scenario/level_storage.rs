@@ -2,27 +2,33 @@
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
 //! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`save`、`close`。世界是超平坦的，不读官方 jar，不走刻。
-//! 现在只有主世界：规格里说 `rmc_test:cave` 的场景先拿主世界代替，第二个维度的等能开几个世界以后再补。
+//! 双世界场景通过数据包打开洞穴，并从各自加载好的区块读写方块。
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use game::Game;
 use glam::{DVec3, IVec3};
 use serde_json::{Value, json};
+use server::world::save::dimension_dir;
 use server::world::save::testkit::{block_at, copy_sample, host_json, level_json, overworld_dir, temp_root};
-use server::world::session::{self, Config, Create, Info, Owner, Place};
+use server::world::session::{self, Config, Create, Info, Owner, Place, Prepared};
 use server::world::{StoreEdit, save};
 use server::{DedicatedServer, StartError, Tuning, WorldSetup};
 use sim::Blocks;
+use sim::border::Border;
 use sim::commands::{EntityId, Me};
 use sim::item::Stack;
+use sim::level::{self, BlockEntity, TICK_VANILLA};
 use sim::mob::Kind;
 use sim::player::GameMode;
 use world::chunks::Center;
-use world::{BlockId, reg};
+use world::{BlockId, Identifier, reg};
+
+use crate::level_set::{CAVE, OVERWORLD, With, add_flat_cave};
 
 /// 等一件一定会发生的事最多等多久。只是防止卡死，不是性能要求。
 const LONG: Duration = Duration::from_secs(60);
@@ -171,12 +177,12 @@ fn block(name: &str) -> BlockId {
 }
 
 /// 打开着的单人世界。
-struct Rig {
+pub(crate) struct Rig {
     save: Option<save::Save>,
     seed: i64,
     name: String,
     bare: Vec<(i32, i32)>,
-    g: Game,
+    pub(crate) g: Game,
     w: StoreEdit,
 }
 
@@ -188,6 +194,18 @@ impl Rig {
         let new = Create { name: WORLD.into(), seed: 7, mode: GameMode::Survival, allow_commands: false, difficulty: Default::default(), preset: "minecraft:flat".into(), settings: None };
         let loaded = save::open(&root.0, WORLD).unwrap_or_else(|e| panic!("打不开存档：{e}"));
         let prepared = session::prepare(&cfg, Some(loaded), &new, WORLD).unwrap_or_else(|e| panic!("建不了世界：{e}"));
+        let mut r = Self::restore(prepared, cfg, pools);
+        let end = Instant::now() + LONG;
+        while ![(0, 0), (-1, 0)].iter().all(|&(x, z)| r.w.column_loaded(x * 16, z * 16)) {
+            assert!(Instant::now() < end, "原点两边的列一直没加载好");
+            r.w.update(&[Center { col: (0, 0), speed: (0.0, 0.0) }]);
+            std::thread::yield_now();
+        }
+        r
+    }
+
+    /// 恢复世界并触发加载事件；需要方块的场景再按维度等列加载。
+    pub(crate) fn restore(prepared: Prepared, cfg: Config<'_>, pools: Arc<jobs::Pools>) -> Rig {
         let mut w = StoreEdit::new(prepared.terrain.clone(), 2, pools);
         let mut g = Game::new(DVec3::new(0.5, -60.0, 0.5), prepared.mode);
         let session::Opened { save, seed, name, bare, .. } = prepared.restore(&cfg, Place::Last, None, &mut w.store, &mut g);
@@ -196,13 +214,16 @@ impl Rig {
         let mut r = Rig { save, seed, name, bare, g, w };
         session::fire_load(&mut r.g, &mut r.w);
         r.g.set_me(Me::new("甲", 1));
-        let end = Instant::now() + LONG;
-        while ![(0, 0), (-1, 0)].iter().all(|&(x, z)| r.w.column_loaded(x * 16, z * 16)) {
-            assert!(Instant::now() < end, "原点两边的列一直没加载好");
-            r.w.update(&[Center { col: (0, 0), speed: (0.0, 0.0) }]);
-            std::thread::yield_now();
-        }
         r
+    }
+
+    #[track_caller]
+    pub(crate) fn in_level<R>(&mut self, name: &str, f: impl FnOnce(&mut Game, &mut StoreEdit) -> R) -> R {
+        let id = Identifier::parse(name).expect("前提：维度名有效");
+        self.g.in_level(id, &mut self.w, |g, w| {
+            assert_eq!(g.lv.dimension, id, "前提：切换到了 {name}");
+            f(g, w)
+        }).unwrap_or_else(|| panic!("{name} 应已打开"))
     }
 
     fn set(&mut self, p: IVec3, id: BlockId) {
@@ -221,7 +242,7 @@ impl Rig {
     }
 
     /// 存一次，不等写完。
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         let sv = self.save.as_mut().expect("世界开着");
         session::save(sv, &mut self.g, &mut self.w, Info { name: &self.name, seed: self.seed, bare: &self.bare, owner: Owner::Host });
     }
@@ -234,7 +255,7 @@ impl Rig {
     }
 
     /// 存一次，等写完，关掉。
-    fn close(mut self) {
+    pub(crate) fn close(mut self) {
         session::close(&mut self.save, &mut self.g, &mut self.w, Info { name: &self.name, seed: self.seed, bare: &self.bare, owner: Owner::Host });
         assert!(self.save.is_none(), "前提：存档写完、放开了");
     }
@@ -246,6 +267,19 @@ impl Drop for Rig {
         if let Some(mut s) = self.save.take() {
             s.finish();
         }
+    }
+}
+
+/// 用区块仓库的加载票等原点那一列。测试用的票只放在仓库里，不写进存档。
+pub(crate) fn load_origin(g: &Game, w: &mut StoreEdit) {
+    let mut forced = g.lv.forced_columns();
+    forced.insert((0, 0));
+    w.store.set_forced(forced);
+    let end = Instant::now() + LONG;
+    while !w.column_loaded(0, 0) {
+        assert!(Instant::now() < end, "{} 的 (0, 0) 一直没加载好", g.lv.dimension);
+        w.update(&[]);
+        std::thread::yield_now();
     }
 }
 
@@ -351,6 +385,246 @@ fn 一个维度的level_json坏了() {
         assert_eq!(bytes(&level), bad, "第 {n} 次：坏的 level.json 留着");
         assert_eq!(bytes(&bak), bad_bak, "第 {n} 次：坏的备份留着");
         assert!(bytes(&root.world().join("world.json")) == world_json, "第 {n} 次：world.json 没有动");
+    }
+}
+
+// ---------------------------------------------------------------- 两个实际打开的维度
+
+fn set_in(w: &mut StoreEdit, at: IVec3, id: BlockId) {
+    assert!(w.store.set_blocks(&[(at.to_array(), id)]), "前提：改了 {at} 的方块");
+}
+
+fn check_block(w: &StoreEdit, at: IVec3, id: BlockId) {
+    assert_eq!(w.block(at.x, at.y, at.z), id, "{at} 的方块");
+}
+
+// level-storage / 每个维度一个目录 / 存在哪（两个维度）
+#[test]
+fn 两个维度存在哪() {
+    let root = Root::new("level-two-dirs");
+    add_flat_cave(&root);
+    let with = With::default();
+    let edits = [(OVERWORLD, IVec3::new(2, 4, 3), block("gold_block")), (CAVE, IVec3::new(2, 4, 3), block("iron_block"))];
+    let mut r = with.open(&root);
+    for (name, at, id) in edits {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            set_in(w, at, id);
+            g.mobs.spawn(Kind::Pig, at.as_dvec3() + DVec3::Y, false, false);
+            g.drops.spawn_item(at.as_dvec3() + DVec3::X, DVec3::ZERO, Stack::named("cobblestone", 5).unwrap(), 10);
+        });
+    }
+    r.close();
+    let world = root.world();
+    for (name, _, _) in edits {
+        let dir = dimension_dir(&world, Identifier::parse(name).unwrap());
+        assert_eq!(dir, world.join("dimensions").join(name.replace(':', "/")));
+        assert!(dir.join("region/r.0.0.bin").is_file(), "{name} 应有自己的区域文件");
+        let level = read_json(&dir.join("level.json"));
+        for key in ["mobs", "drops"] {
+            assert_eq!(level[key].as_array().map(Vec::len), Some(1), "{name} 的 level.json 中应有一个 {key}");
+        }
+    }
+    assert!(!world.join("regions").exists(), "世界目录下没有 regions");
+    let world_json = read_json(&world.join("world.json"));
+    for key in ["mobs", "drops", "level"] {
+        assert!(world_json.get(key).is_none(), "world.json 里没有 {key}");
+    }
+
+    let mut r = with.open(&root);
+    for (name, at, id) in edits {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            check_block(w, at, id);
+        });
+    }
+    r.close();
+}
+
+// level-storage / 每个维度一个目录 / 存了再开
+#[test]
+fn 两个维度存了再开() {
+    let root = Root::new("level-two-roundtrip");
+    add_flat_cave(&root);
+    let with = With::default();
+    let worlds = [(OVERWORLD, IVec3::new(2, -60, 2), block("gold_block"), 3), (CAVE, IVec3::new(8, 2, 8), block("iron_block"), 6)];
+    let chest = block("chest");
+    let button = world::id_of("stone_button[face=floor,powered=true]").unwrap();
+    let mut r = with.open(&root);
+    for (name, at, marker, count) in worlds {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            let chest_at = at + IVec3::X;
+            let tick_at = at + IVec3::Z;
+            set_in(w, at, marker);
+            set_in(w, chest_at, chest);
+            let mut items = vec![None; level::slot_count(chest)];
+            items[0] = Stack::named("cobblestone", 5);
+            assert!(items[0].is_some(), "前提：有圆石这种物品");
+            g.lv.restore(chest_at, level::kind(chest), BlockEntity { items, ..Default::default() });
+            set_in(w, tick_at, button);
+            g.lv.schedule(tick_at, 7, 0, false);
+            let pos = at.as_dvec3() + DVec3::new(2.5, 0.0, 0.5);
+            g.mobs.spawn(Kind::Pig, pos, false, false);
+            g.drops.spawn_item(pos + DVec3::Z, DVec3::ZERO, Stack::named("cobblestone", count).unwrap(), 10);
+        });
+    }
+    r.g.lv.border.set_size(100.0);
+    r.in_level(CAVE, |g, _| {
+        g.lv.forceloads.insert((2, 3));
+    });
+    r.close();
+
+    let mut r = with.open(&root);
+    for (name, at, marker, count) in worlds {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            let chest_at = at + IVec3::X;
+            let tick_at = at + IVec3::Z;
+            check_block(w, at, marker);
+            check_block(w, chest_at, chest);
+            check_block(w, tick_at, button);
+            let items = &g.lv.entities.get(&chest_at).expect("原来的位置应有箱子数据").items;
+            assert_eq!(items[0], Stack::named("cobblestone", 5));
+            assert_eq!(items.iter().flatten().count(), 1, "箱子里只有这一叠");
+            assert_eq!(g.lv.waiting(), [(7, 0, tick_at, false, TICK_VANILLA)], "还差 7 刻的计划刻在原来的位置");
+            let pos = at.as_dvec3() + DVec3::new(2.5, 0.0, 0.5);
+            let mobs: Vec<_> = g.mobs.list.iter().map(|m| (m.kind, m.pos)).collect();
+            assert_eq!(mobs, [(Kind::Pig, pos)], "只有自己世界里原来的那只猪");
+            let drops: Vec<_> = g.drops.list.iter().map(|d| (d.pos, d.stack.name(), d.stack.count)).collect();
+            assert_eq!(drops, [(pos + DVec3::Z, "cobblestone", count)], "只有自己世界里原来的那叠掉落物");
+            if name == OVERWORLD {
+                assert_eq!(g.lv.border.size(), 100.0);
+                assert!(g.lv.forceloads.is_empty());
+            } else {
+                assert_eq!(g.lv.border.size(), Border::default().size());
+                assert_eq!(g.lv.forceloads.iter().copied().collect::<Vec<_>>(), [(2, 3)]);
+            }
+        });
+    }
+    r.close();
+}
+
+// level-storage / 每个维度一个目录 / 命令数据认得别的世界的生物
+#[test]
+fn 命令数据认得别的世界的生物() {
+    let root = Root::new("level-two-tags");
+    add_flat_cave(&root);
+    let with = With::default();
+    let animals = [(OVERWORLD, Kind::Cow, COW, "乙", "甲"), (CAVE, Kind::Pig, DVec3::new(3.5, 2.0, 10.5), "甲", "乙")];
+    let mut r = with.open(&root);
+    for (name, kind, pos, tag, _) in animals {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            let id = g.mobs.spawn(kind, pos, false, false);
+            assert!(g.cmd.engine.add_tag(EntityId::Mob(id), tag), "前提：在 {name} 加上了标签 {tag}");
+        });
+    }
+    r.close();
+
+    let mut r = with.open(&root);
+    for (name, kind, pos, tag, other) in animals {
+        r.in_level(name, |g, _| {
+            let [mob] = g.mobs.list.as_slice() else { panic!("{name} 应只有原来那只生物") };
+            assert_eq!((mob.kind, mob.pos), (kind, pos));
+            let tags = g.cmd.engine.tags(EntityId::Mob(mob.id)).expect("应读回生物的标签");
+            assert!(tags.contains(tag) && !tags.contains(other), "{name} 的生物应有 {tag}，不应有 {other}");
+        });
+    }
+    r.close();
+}
+
+// level-storage / 每个维度一个目录 / 一个维度的文件写不了（洞穴的区域文件）
+#[test]
+fn 洞穴的区域文件写不了() {
+    let root = Root::new("level-cave-occupied");
+    add_flat_cave(&root);
+    let with = With::default();
+    let at = IVec3::new(2, 4, 3);
+    let (old, new, main) = (block("iron_block"), block("diamond_block"), block("gold_block"));
+    let caves = root.world().join("dimensions/rmc_test/cave");
+    let region = caves.join("region/r.0.0.bin");
+    let mut r = with.open(&root);
+    r.in_level(CAVE, |g, w| {
+        load_origin(g, w);
+        set_in(w, at, old);
+    });
+    r.close();
+    let initial = bytes(&region);
+    assert!(!root.overworld("region/r.0.0.bin").exists(), "前提：主世界还没有区域文件");
+
+    let mut r = with.open(&root);
+    r.in_level(CAVE, |g, w| {
+        load_origin(g, w);
+        check_block(w, at, old);
+        set_in(w, at, new);
+        g.mobs.spawn(Kind::Pig, DVec3::new(5.5, 2.0, 5.5), false, false);
+    });
+    r.in_level(OVERWORLD, |g, w| {
+        load_origin(g, w);
+        set_in(w, at, main);
+        g.mobs.spawn(Kind::Cow, COW, false, false);
+    });
+    r.g.time.set(5000.0);
+    r.g.inv.items[0] = Stack::named("diamond", 7);
+    assert!(!r.failed(), "前提：还没有写不成的");
+    let occupied = Occupied::new(&region);
+    r.save();
+    let end = Instant::now() + LONG;
+    while !r.failed() {
+        assert!(Instant::now() < end, "洞穴的区域文件写不成，应报告存档失败");
+        std::thread::yield_now();
+    }
+    assert!(root.overworld("region/r.0.0.bin").is_file(), "主世界的区域文件照常写好");
+    assert_eq!(level_json(&root.0, WORLD)["mobs"].as_array().map(Vec::len), Some(1), "主世界的 level.json 写好了");
+    assert_eq!(read_json(&caves.join("level.json"))["mobs"].as_array().map(Vec::len), Some(1), "洞穴的 level.json 也写好了");
+    assert_eq!(read_json(&root.world().join("world.json"))["time"].as_f64(), Some(5000.0), "共用的 world.json 写好了");
+    assert_eq!(host_json(&root.0, WORLD)["items"][0]["id"], json!("minecraft:diamond"), "玩家数据写好了");
+
+    drop(occupied);
+    assert_eq!(bytes(&region), initial, "占着时洞穴的区域文件没有写成");
+    // 中间没有再改方块；关世界的存档要把上一次欠着的改动写好。
+    r.close();
+    let mut r = with.open(&root);
+    for (name, id) in [(OVERWORLD, main), (CAVE, new)] {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            check_block(w, at, id);
+        });
+    }
+    r.close();
+}
+
+// level-storage / 每个维度一个目录 / 一个维度的 `level.json` 坏了（洞穴的文件）
+#[test]
+fn 洞穴的level_json坏了() {
+    let root = Root::new("level-cave-garbage");
+    add_flat_cave(&root);
+    let with = With::default();
+    for _ in 0..2 {
+        let mut r = with.open(&root);
+        r.in_level(CAVE, |_, _| {});
+        r.close();
+    }
+    let caves = root.world().join("dimensions/rmc_test/cave");
+    let (level, bak) = (caves.join("level.json"), caves.join("level.json.bak"));
+    assert!(level.is_file() && bak.is_file(), "前提：洞穴的 level.json 和备份都已存好");
+    fs::write(&level, b"\x00\xff rmc-test cave").unwrap();
+    fs::write(&bak, b"{ rmc-test cave backup").unwrap();
+    let before = snapshot(&caves);
+    let world_json = bytes(&root.world().join("world.json"));
+
+    for _ in 0..2 {
+        let why = match with.prepare(&root) {
+            Err(why) => why,
+            Ok(mut p) => {
+                p.save.take().expect("前提：世界在用存档").finish();
+                panic!("洞穴的 level.json 和备份都坏了，世界不该打开");
+            }
+        };
+        assert!(slashes(&why).contains("dimensions/rmc_test/cave/level.json"), "原因里要有损坏文件的路径：{why}");
+        assert_untouched(&caves, &before, "打开失败后洞穴的文件");
+        assert_eq!(bytes(&root.world().join("world.json")), world_json, "打开失败后 world.json 的内容");
     }
 }
 

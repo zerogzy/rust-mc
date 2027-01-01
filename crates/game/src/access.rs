@@ -15,6 +15,10 @@ pub trait EditWorld: Blocks + Sync {
     fn turn_to(&mut self, _to: world::Identifier) -> bool {
         false
     }
+    /// 没有玩家的世界收列和算光用。测试用的简易世界没有后台任务。
+    fn secondary_store(&mut self) -> Option<(&mut world::chunks::ChunkStore, &mut world::stream::Lights)> {
+        None
+    }
     /// (天空光, 方块光)。
     fn light(&self, _p: IVec3) -> [u8; 2] {
         [15, 0]
@@ -164,6 +168,9 @@ impl EditWorld for Any<'_> {
     }
     fn turn_to(&mut self, to: world::Identifier) -> bool {
         self.0.turn_to(to)
+    }
+    fn secondary_store(&mut self) -> Option<(&mut world::chunks::ChunkStore, &mut world::stream::Lights)> {
+        self.0.secondary_store()
     }
     fn light(&self, p: IVec3) -> [u8; 2] {
         self.0.light(p)

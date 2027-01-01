@@ -116,6 +116,14 @@ impl Blocks for StoreEdit {
 }
 
 impl EditWorld for StoreEdit {
+    fn turn_to(&mut self, to: world::Identifier) -> bool {
+        self.store.turn_to(to, &mut self.lights)
+    }
+
+    fn secondary_store(&mut self) -> Option<(&mut ChunkStore, &mut Lights)> {
+        Some((&mut self.store, &mut self.lights))
+    }
+
     fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
         self.store.set_blocks(list)
     }

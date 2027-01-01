@@ -854,6 +854,11 @@ impl Commands {
 
     /// 读 [`Self::save`] 存的。读不懂的部分写日志、当成没有。数据包的名单（`datapacks`）要先给 [`Self::with_packs`]，这里不看。
     pub fn restore(&mut self, v: &Value, mobs: &[u32], items: &[u32], now: u64) {
+        self.restore_with(v, now, |item, n| if item { items } else { mobs }.get(n).copied());
+    }
+
+    /// 按存档中的下标找回实体。几个世界合存时，缺的世界仍占原来的位置。
+    pub fn restore_with(&mut self, v: &Value, now: u64, lookup: impl Fn(bool, usize) -> Option<u32>) {
         fn part<T: serde::de::DeserializeOwned + Default>(v: &Value, key: &str) -> T {
             let Some(v) = v.get(key) else { return T::default() };
             T::deserialize(v).unwrap_or_else(|e| {
@@ -898,11 +903,11 @@ impl Commands {
         let find = |key: &str| {
             let (kind, n) = key.split_once(':').unwrap_or((key, "0"));
             let n = n.parse::<usize>().ok()?;
-            let live = |list: &[u32]| list.get(n).copied().filter(|id| *id != u32::MAX);
+            let live = |item| lookup(item, n).filter(|id| *id != u32::MAX);
             match kind {
                 "player" => hosted.then_some(me),
-                "mob" => live(mobs).map(EntityId::Mob),
-                "item" => live(items).map(EntityId::Item),
+                "mob" => live(false).map(EntityId::Mob),
+                "item" => live(true).map(EntityId::Item),
                 "thing" => Some(EntityId::Thing(n as u32)),
                 _ => None,
             }
