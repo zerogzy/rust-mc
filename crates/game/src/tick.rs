@@ -182,13 +182,13 @@ impl Game {
         self.mobs.watchers = self.watchers();
         self.mobs.set_spawn_point(self.world_spawn);
         if self.mobs.has_exts() {
-            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack.clone())).collect();
+            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none() && w.column_loaded(i.pos.x.floor() as i32, i.pos.z.floor() as i32)).map(|i| (i.pos, i.stack.clone())).collect();
             self.mobs.survey(&self.lv, &items, &envs);
         }
         // 会捡东西的看得到地上的（vanilla-extra-villager-mob design.md D8）
         self.mobs.ground.clear();
         if self.mobs.wants_ground_items() {
-            let lying = self.drops.list.iter().filter(|i| i.picked.is_none() && i.stack.count > 0);
+            let lying = self.drops.list.iter().filter(|i| i.picked.is_none() && i.stack.count > 0 && w.column_loaded(i.pos.x.floor() as i32, i.pos.z.floor() as i32));
             self.mobs.ground.extend(lying.map(|i| sim::mob::ai::GroundItem { id: i.id, pos: i.pos, stack: i.stack.clone(), pickup_delay: i.pickup_delay }));
         }
         if envs.is_empty() && !self.lv.forceloads.is_empty() {
@@ -534,6 +534,9 @@ impl Game {
                     }
                     // 岩浆（炼药锅里的也算）和火里烧掉
                     let c = i.pos.floor().as_ivec3();
+                    if !w.column_loaded(c.x, c.z) {
+                        return true;
+                    }
                     let hot = w.block(c.x, c.y, c.z);
                     let burn = world::blocks::reg().state(hot).lava()
                         || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire")

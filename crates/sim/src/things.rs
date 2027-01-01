@@ -282,7 +282,7 @@ impl Edits<'_> {
         if self.lv.time % 10 == 0 {
             for i in (0..self.lv.frames.len()).rev() {
                 let f = self.lv.frames[i].clone();
-                if self.loaded_at(f.pos) && self.loaded_at(f.pos - vec(f.dir)) && !self.holds(f.pos, f.dir) {
+                if self.height.contains(f.pos.y) && self.height.contains((f.pos - vec(f.dir)).y) && self.loaded_at(f.pos) && self.loaded_at(f.pos - vec(f.dir)) && !self.holds(f.pos, f.dir) {
                     self.break_frame(i, true);
                 }
             }
