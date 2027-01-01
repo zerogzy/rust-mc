@@ -54,6 +54,7 @@ pub enum Part {
 #[derive(Clone, Copy)]
 pub enum Place {
     Recipe(&'static BookRecipe),
+    WorldRecipe(u32),
     Fuel(BlockId),
 }
 

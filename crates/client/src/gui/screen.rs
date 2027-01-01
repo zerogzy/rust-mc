@@ -16,7 +16,7 @@ use ::game::action::Action as Act;
 pub use ::game::menu::SlotRef;
 use ::game::menu::{Container, ContainerInput, OUTSIDE, Port, UiAct, UiOut, recipe};
 use sim::level::Level;
-use sim::rules::rules;
+use sim::rules::WorldRules;
 use sim::uses::Menu;
 use world::BlockId;
 use modapi::client::menu::MenuClick;
@@ -261,7 +261,7 @@ impl Screen {
             plain: String::new(),
             renamed: None,
             label: String::new(),
-            book: (!creative).then(|| Book::new(0, 2, books[0])),
+            book: (!creative).then(|| Book::new(0, 2, books[0], WorldRules::default())),
             panel: None,
             gui: gui_size,
             worn: false,
@@ -281,6 +281,7 @@ impl Screen {
         s.creative = false;
         s.menu = Some(menu);
         s.c = Container::block(0, menu, block, &crate::hooks::shared());
+        s.c.recipes.clone_from(&lv.recipes);
         s.c.peek(lv);
         let k = match (menu, s.c.block) {
             (Menu::Craft(_), _) => Some(0),
@@ -289,7 +290,7 @@ impl Screen {
             (Menu::Furnace(_), _) => Some(1),
             _ => None,
         };
-        s.book = k.map(|k| Book::new(k, 3, books[k]));
+        s.book = k.map(|k| Book::new(k, 3, books[k], s.c.recipes.clone()));
         if let Menu::Device(p) = menu {
             s.panel = Some(Panel::new(p, block));
         }
@@ -369,14 +370,47 @@ impl Screen {
         if let Some(name) = self.panel.as_ref().and_then(|p| p.ie()).and_then(|ie| ie.new_name()) {
             self.rename(p, name);
         }
+        self.update_book(gui, p.inv());
+    }
+
+    fn update_book(&mut self, gui: &Gui, inv: &Inventory) {
         let n = self.c.grid_size();
         if let Some(b) = &mut self.book {
-            b.update(gui, &p.inv().items, if b.kind == 0 { &p.inv().craft[..n] } else { &self.c.bag[..1] });
+            b.update(gui, &inv.items, if b.kind == 0 { &inv.craft[..n] } else { &self.c.bag[..1] });
         }
+    }
+
+    /// 换表后旧的配方下标和还没结束的点击手势都失效。
+    fn sync_recipes(&mut self, menu: &Container) -> bool {
+        if self.c.recipes.same(&menu.recipes) {
+            return false;
+        }
+        self.c.recipes.clone_from(&menu.recipes);
+        if let Some(b) = &mut self.book {
+            b.set_recipes(&menu.recipes);
+        }
+        if let Some(Some(b)) = &mut self.spare {
+            b.set_recipes(&menu.recipes);
+        }
+        if matches!(self.menu, Some(Menu::Cutter(_))) {
+            self.c.pick = menu.pick;
+            self.c.pick_for = menu.pick_for;
+            self.c.result.clone_from(&menu.result);
+            self.cut_for = menu.pick_for;
+            self.scroll = 0.0;
+        }
+        self.skip_release |= self.quick.is_some() || self.scrolling || self.pressed_tab.is_some() || self.double;
+        self.quick = None;
+        self.last_click = None;
+        self.double = false;
+        self.scrolling = false;
+        self.pressed_tab = None;
+        true
     }
 
     /// 照权威那边现在的样子抄一份，面板也跟着抄。
     fn refresh(&mut self, p: &mut Port) {
+        self.sync_recipes(&p.game().menu);
         self.c.clone_from(&p.game().menu);
         let (c, panel) = (&mut self.c, &mut self.panel);
         p.look(|e, inv| {
@@ -398,6 +432,7 @@ impl Screen {
     /// 发一个动作，把结果抄回来：当场就看得到。
     pub fn send(&mut self, p: &mut Port, a: Act) {
         p.send(a);
+        self.sync_recipes(&p.game().menu);
         for o in p.take_out() {
             self.out(p.inv(), o);
         }
@@ -480,6 +515,7 @@ impl Screen {
 
     /// 回车：再摆一次上次点的配方。
     pub fn again(&mut self, p: &mut Port, shift: bool) -> bool {
+        self.sync_recipes(&p.game().menu);
         let Some(r) = self.book.as_ref().filter(|b| b.open).and_then(|b| b.again) else { return false };
         if let Reply::Place(r, max) = self.book.as_mut().unwrap().choose(r, shift) {
             self.place(p, r as u32, max);
@@ -494,14 +530,17 @@ impl Screen {
 
     /// 原料不够：配方书上显示红色虚影。
     fn ghosts(&mut self, inv: &Inventory, id: u32) {
-        let (Some(r), true) = (recipe::by_id(id), self.book.is_some()) else { return };
+        let (Some(r), true) = (recipe::lookup(&self.c.recipes.book, id), self.book.is_some()) else { return };
         let (cook, n) = (r.cook > 0, self.c.grid_size());
         let list = |ids: &[BlockId]| ids.iter().map(|&i| Stack::new(i, 1)).collect::<Vec<_>>();
         let mut ghost = vec![Ghost { slot: if cook { SlotRef::Box(2) } else { SlotRef::Result }, items: vec![r.out.clone()] }];
         if cook {
             ghost.push(Ghost { slot: SlotRef::Box(0), items: list(&r.key[0]) });
             if self.get(inv, SlotRef::Box(1)).is_none() {
-                ghost.push(Ghost { slot: SlotRef::Box(1), items: list(&rules().fuels()) });
+                let fuels = self.c.recipes.fuels();
+                if !fuels.is_empty() {
+                    ghost.push(Ghost { slot: SlotRef::Box(1), items: list(&fuels) });
+                }
             }
         } else {
             let w = if n == 9 { 3 } else { 2 };
@@ -569,14 +608,34 @@ impl Screen {
         inv.items.iter().chain(own).cloned().collect()
     }
 
-    /// 配方查看的 “+”：把配方的料摆好。
+    /// 配方查看的 “+”：把基础表的配方或特殊配方的料摆好。
     pub fn place_recipe(&mut self, p: &mut Port, r: &'static sim::rules::Recipe, max: bool) {
+        let Some(id) = recipe::id_of(r) else {
+            if let Some(b) = &mut self.book {
+                b.forget();
+            }
+            return;
+        };
+        let base = WorldRules::default();
+        let current = &p.game().menu.recipes;
+        let id = if let Some(offset) = (id as usize).checked_sub(base.book.len()) {
+            let Ok(id) = u32::try_from(current.book.len() + offset) else { return };
+            id
+        } else if current.same(&base) {
+            id
+        } else {
+            return;
+        };
+        self.place_world_recipe(p, id, max);
+    }
+
+    /// 配方查看的 “+”：按当前世界配方表的编号摆料。
+    pub fn place_world_recipe(&mut self, p: &mut Port, id: u32, max: bool) {
+        self.sync_recipes(&p.game().menu);
         if let Some(b) = &mut self.book {
             b.forget();
         }
-        if let Some(id) = recipe::id_of(r) {
-            self.place(p, id, max);
-        }
+        self.place(p, id, max);
     }
 
     /// 配方查看的 “+”：往炉子里添燃料。
@@ -642,7 +701,7 @@ impl Screen {
         if on {
             if self.creative {
                 self.creative = false;
-                self.spare = Some(self.book.replace(Book::new(0, 2, self.books)));
+                self.spare = Some(self.book.replace(Book::new(0, 2, self.books, self.c.recipes.clone())));
             }
             if let Some(b) = self.book.as_mut().filter(|b| b.open) {
                 b.set_open(false);
@@ -983,6 +1042,9 @@ impl Screen {
 
     /// button：0 左 1 右 2 中。
     pub fn mouse_down(&mut self, gui: &mut Gui, p: &mut Port, mx: f32, my: f32, button: u8, shift: bool) {
+        if self.sync_recipes(&p.game().menu) {
+            self.update_book(gui, p.inv());
+        }
         if let Some(b) = &mut self.book {
             let reply = b.click(gui, (mx, my), button, shift);
             let mut used = !matches!(reply, Reply::Ignored);
@@ -1091,7 +1153,7 @@ impl Screen {
             let (x, y) = (mx - self.left, my - self.top);
             if (52.0..116.0).contains(&x) && (14.0..68.0).contains(&y) {
                 let k = self.cut_first(s.id) + ((y - 14.0) / 18.0) as usize * 4 + ((x - 52.0) / 16.0) as usize;
-                if k < rules().cut(s.id).len() {
+                if k < self.c.recipes.cut(s.id).len() {
                     self.send(p, Act::ContainerButtonClick { container_id: self.c.id, button_id: k as i32 });
                     self.sound("ui.stonecutter.select_recipe");
                 }
@@ -1167,6 +1229,7 @@ impl Screen {
     }
 
     pub fn mouse_move(&mut self, port: &mut Port, mx: f32, my: f32, _shift: bool) {
+        self.sync_recipes(&port.game().menu);
         let (left, top) = (self.left, self.top);
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
@@ -1190,6 +1253,7 @@ impl Screen {
     }
 
     pub fn mouse_up(&mut self, gui: &Gui, port: &mut Port, mx: f32, my: f32, button: u8, shift: bool) {
+        self.sync_recipes(&port.game().menu);
         if self.panel.as_mut().is_some_and(|p| p.release()) {
             self.skip_release = false;
             return;
@@ -1286,7 +1350,7 @@ impl Screen {
 
     /// 切石机列表比 3 行多出几行、现在从第几个开始。
     fn cut_rows(&self, id: BlockId) -> usize {
-        rules().cut(id).len().div_ceil(4).saturating_sub(3)
+        self.c.recipes.cut(id).len().div_ceil(4).saturating_sub(3)
     }
 
     fn cut_first(&self, id: BlockId) -> usize {
@@ -1380,6 +1444,9 @@ impl Screen {
 
     pub fn draw(&mut self, gui: &mut Gui, cv: &mut Canvas, game: &::game::Game, preview: &mut dyn FnMut(&mut Gui, &mut Canvas, [f32; 4], f32, (f32, f32))) {
         let inv = &game.inv;
+        if self.sync_recipes(&game.menu) {
+            self.update_book(gui, inv);
+        }
         let (gw, gh) = gui.size;
         let (mx, my) = gui.mouse;
         self.layout((gw, gh));
@@ -1396,7 +1463,7 @@ impl Screen {
         let view = super::overlay::view(self, inv, game.player.mode == sim::player::GameMode::Creative, at);
         for mut o in overlays.iter() {
             let g = &mut super::modgfx::ModGfx::new(gui, cv);
-            o.layout(g, &view, &super::overlay::Source);
+            o.layout(g, &view, &super::overlay::Source(game.menu.recipes.clone()));
             o.render(g, &view);
             if o.covers_screen() {
                 o.render_tooltip(g, &view);
@@ -1719,7 +1786,7 @@ impl Screen {
                 }
             }
             Menu::Cutter(_) => {
-                let list = self.c.pick_for.map_or(&[][..], |id| rules().cut(id));
+                let list = self.c.pick_for.map_or(&[][..], |id| self.c.recipes.cut(id));
                 let (rows, first) = self.c.pick_for.map_or((0, 0), |id| (self.cut_rows(id), self.cut_first(id)));
                 if let Some(r) = gui.sprite(if rows > 0 { "container/stonecutter/scroller" } else { "container/stonecutter/scroller_disabled" }) {
                     cv.blit(r, l + 119.0, t + 15.0 + (41.0 * self.scroll).floor(), 12.0, 15.0);

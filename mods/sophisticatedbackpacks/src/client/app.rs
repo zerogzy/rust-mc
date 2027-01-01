@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// 界面这边的一份背包和物品栏。
 pub struct Port {
+    revision: u32,
     pub lv: Packs,
     pub inv: PlayerItems,
     pub menu: PackMenu,
@@ -36,6 +37,7 @@ pub struct Port {
 impl Port {
     pub(super) fn new(v: &View, ask: Payload<Ask>) -> Option<Self> {
         let mut p = Self {
+            revision: v.revision,
             lv: Packs::default(),
             inv: PlayerItems::new(&[const { None }; 36], None, 0),
             menu: PackMenu::new(v.at, v.pack),
@@ -50,6 +52,7 @@ impl Port {
     /// 换成服务端说的样子；编号不对的是坏包，不要。
     pub(super) fn show(&mut self, v: &View) -> bool {
         let Some((lv, slots, carried)) = v.unpack().filter(|_| v.pack == self.menu.pack) else { return false };
+        self.revision = v.revision;
         (self.lv, self.inv.slots, self.inv.carried) = (lv, slots, carried);
         (self.item, self.creative) = (v.item.0.clone(), v.creative);
         true
@@ -61,7 +64,7 @@ impl Port {
         // 扔东西、声音、换不了卡的提示都等服务端
         self.menu.fx.clear();
         self.sent += 1;
-        self.ask.send_to_server(Ask::Act { seq: self.sent, act: a });
+        self.ask.send_to_server(Ask::Act { seq: self.sent, revision: self.revision, act: a });
     }
 }
 
@@ -262,6 +265,11 @@ impl ModScreen for PackScreen {
             return self.screens.close();
         };
         port.menu.enchantments = g.enchantments();
+        let table = g.world_recipes();
+        if !port.menu.recipes.same(&table) {
+            port.menu.set_recipes(&table, &mut port.lv);
+            self.queue.clear();
+        }
         let mouse = (mx as f32, my as f32);
         let pen = Pen::new(g);
         let (mut gui, mut cv) = pen.split(mouse, self.mods.shift, self.mods.ctrl);

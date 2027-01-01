@@ -17,6 +17,11 @@ use world::stream::Streamer;
 
 use crate::WorldEdit;
 use crate::beside::{Beside, Coming, PanelWorld, Plan, Ready, wait_login};
+
+/// 只供场景测试核对权威状态，禁止在游戏帧里等待服务端。
+pub(crate) fn inspect<R: Send + 'static>(b: &Beside, f: impl FnOnce(&mut ::game::Game, &mut server::world::StoreEdit) -> R + Send + 'static) -> R {
+    b.on_server(f).expect("单人服务端还在")
+}
 use crate::gui::menu::{Menu, Page};
 use crate::camera::Controller;
 use crate::options::Act;

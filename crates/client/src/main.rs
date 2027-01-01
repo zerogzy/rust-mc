@@ -322,6 +322,8 @@ mod scenario_net_effects;
 #[cfg(test)]
 mod scenario_net_enchantments;
 #[cfg(test)]
+mod scenario_world_recipes;
+#[cfg(test)]
 mod scenario_player_state;
 #[cfg(test)]
 mod scenario_net_inventory;
@@ -4191,6 +4193,7 @@ impl App {
                     g.text(&mut cv, &t, ((w - tw) / 2.0).floor(), (h / 2.0 - 20.0).floor(), 0xFFFF_FFFF, true);
                 }
                 g.shift = self.shift;
+                g.recipes = self.camera.game.lv.recipes.clone();
                 if !Arc::ptr_eq(&g.enchantments, &self.camera.replica.enchantments) {
                     g.enchantments = self.camera.replica.enchantments.clone();
                 }

@@ -473,7 +473,7 @@ impl Game {
         lv.loose.clear();
         lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack.clone()) }));
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
-        let list = self.lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
+        let list = self.lv.tick_world_with(&crate::access::Sight(&*w), &centers, self.sim_radius, Some(&self.cmd.engine));
         let writing = std::time::Instant::now();
         if !list.is_empty() {
             w.apply(&list);

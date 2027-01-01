@@ -151,6 +151,7 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
             c.insert("is_waxed".into(), Tag::Byte(s.waxed as i8));
         }
         Kind::Furnace => {
+            c.insert("speed_multiplier".into(), Tag::Float(be.furnace_speed.unwrap_or(1.0)));
             for (key, v) in FURNACE_TIMES.into_iter().zip(be.furnace_times()) {
                 c.insert(key.into(), Tag::Int(v));
             }
@@ -241,7 +242,10 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
             s.waxed = c.get("is_waxed").and_then(Tag::as_bool).unwrap_or(false);
             be.sign = Some(Box::new(s));
         }
-        Kind::Furnace => be.set_furnace_times(FURNACE_TIMES.map(|key| c.get(key).and_then(Tag::as_f64).map_or(0, |v| v as i32))),
+        Kind::Furnace => {
+            be.set_furnace_times(FURNACE_TIMES.map(|key| c.get(key).and_then(Tag::as_f64).map_or(0, |v| v as i32)));
+            be.furnace_speed = c.get("speed_multiplier").and_then(Tag::as_f64).map(|v| v as f32).filter(|s| s.is_finite());
+        }
         Kind::Hopper => be.data[0] = int("TransferCooldown"),
         Kind::Shelf => be.data[0] = c.get("align_items_to_bottom").and_then(Tag::as_bool).unwrap_or(false) as u16,
         _ => {

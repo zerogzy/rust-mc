@@ -116,6 +116,9 @@ impl GuiGraphics for ModGfx<'_> {
         use crate::options::{Bind, bind_name};
         bind_name(crate::modkeys::hid_key(key.bound_key()).map_or(Bind::None, Bind::Key), &|k| self.gui.tr(k))
     }
+    fn world_recipes(&self) -> sim::rules::WorldRules {
+        self.gui.recipes.clone()
+    }
     fn enchantments(&self) -> std::sync::Arc<sim::enchantment::Enchantments> {
         self.gui.enchantments.clone()
     }
