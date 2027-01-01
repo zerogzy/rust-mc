@@ -152,6 +152,7 @@ fn malformed_recipe_is_reported_without_losing_valid_recipe() {
     game.ok("reload");
 
     assert!(warnings.has(BAD), "日志没有指出坏配方 {BAD}：{:?}", warnings.lines());
+    assert!(warnings.lines().iter().any(|line| line.contains(BAD) && line.contains(PACK)));
     let reversed = [ingredient("gravel"), ingredient("dirt")];
     assert_craft(&game, &reversed, 2, Some(("glass", 2)));
     assert_eq!(game.ok("recipe give @s world_test:valid_shapeless"), 1);

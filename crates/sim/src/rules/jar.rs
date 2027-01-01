@@ -253,7 +253,7 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
         let Some(v) = parse(&bytes, &format!("配方 {name}"), &jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
         if let Err(e) = no_conditions(&v) {
-            warn(format!("配方 {name}（{ty}）用了不支持的 {e}，跳过"));
+            warn(format!("配方 {name}（{ty}，{jar}）用了不支持的 {e}，跳过"));
             continue;
         }
         let page = v["category"].as_str().unwrap_or("misc").to_string();
@@ -283,7 +283,7 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
                             parse(&name, &v, &cx, &mut extra.custom).map_err(|e| if cx.take_cut() { Fail::Cut } else { Fail::Bad(e) })
                         }
                         None => {
-                            warn(format!("配方 {name} 的类型 {ty} 还不支持，跳过"));
+                            warn(format!("配方 {name} 的类型 {ty} 还不支持，跳过（{jar}）"));
                             continue;
                         }
                     },
@@ -291,7 +291,7 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
                 match done {
                     Ok(()) if station.is_some() || ty == "minecraft:stonecutting" => { valid.insert(name); }
                     Ok(()) => {}
-                    Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
+                    Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}，{jar}）不加载：{e}")),
                     Err(Fail::Cut) => {}
                 }
                 continue;
@@ -314,7 +314,7 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
                 j[list].as_array_mut().expect("规则表没有配方表").push(r)
             }
             Err(Fail::Cut) => {}
-            Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
+            Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}，{jar}）不加载：{e}")),
         }
     }
     valid
@@ -355,7 +355,11 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc
     ordered.sort_unstable_by_key(|(_, source)| *source);
     let files = ordered.into_iter().filter_map(|(id, (index, file))| {
         let p = &packs[*index];
-        Some((id.clone(), p.name.clone(), p.read(file)?))
+        let bytes = p.read(file).or_else(|| {
+            warn(format!("配方 {id} 读不出来（{}）", p.name));
+            None
+        })?;
+        Some((id.clone(), p.name.clone(), bytes))
     });
     let official = official(&types.official_recipes).into_iter().filter(|(id, _, _)| !sources.contains_key(id));
     let mut extra = Extra::default();
