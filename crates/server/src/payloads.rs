@@ -178,7 +178,13 @@ pub fn send(connection: &ConnectionHandle, hooks: &Hooks, kind: usize, value: Pa
 /// 客户端：把界面的动作报给服务器。
 pub fn send_ui(connection: &ConnectionHandle, act: UiAct) {
     let _ = match act {
-        UiAct::CreativeCarried(s) => connection.send_payloads_filtered(CarriedPayload(s.as_ref().map_or(ItemStack::EMPTY, stack::write))),
+        UiAct::CreativeCarried(s) => {
+            let mut msg = AnyPayload::new(CarriedPayload(s.as_ref().map_or(ItemStack::EMPTY, stack::write)));
+            if connection.encode_payload(&mut msg).is_err() {
+                return;
+            }
+            connection.send_payloads_filtered(vec![msg])
+        }
         act => connection.send_payloads_filtered(UiPayload(act)),
     };
 }

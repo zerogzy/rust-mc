@@ -192,6 +192,7 @@ game_packet! {
         slot_num: i16 = SHORT,
         item_stack: ItemStack = ITEM_STACK,
     }
+    size(p) { 8 + p.item_stack.wire_bound() }
 }
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {

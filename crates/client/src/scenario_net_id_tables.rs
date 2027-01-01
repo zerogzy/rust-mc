@@ -243,6 +243,49 @@ fn 大背包视图整包计入排队字节() {
     assert!(to.queued_bytes() >= queued + size, "连接发送队列应计入第二条视图的字节");
 }
 
+fn 检查创造上传排队字节(发送: impl Fn(&protocol::ClientConnection, Stack)) {
+    use std::sync::Arc;
+
+    let hooks = Arc::new(sim::hooks::Hooks::default());
+    let registry = server::payloads::client_registry(&hooks, |_, _| {}).expect("应能登记鼠标物品通道");
+    let (_server, client) = server::Server::embedded_apart(protocol::GameProfile::offline("Alice"), &hooks, registry).expect("内存对端应能进入游戏");
+    let to = client.handle();
+    assert!(to.has_channel_named("rmc:creative_carried"));
+
+    let leaf = named("stick").with_title(Name::new(&"名".repeat(80 << 10)));
+    let container = named("shulker_box").with_contents(vec![Some(leaf); 27]);
+    let item = server::stack::write(&container);
+    let size = server::stack::encode(&item).len();
+    assert!(((6 << 20)..(7 << 20)).contains(&size), "前提：容器在物品包中有 {size} 字节");
+    server::stack::check(&item).expect("前提：服务端应能读这个容器");
+
+    // 服务端停读，第一条占住传输队列，同一通道上的第二条留在连接队列。
+    let before = to.transport().stats().queued_bytes;
+    发送(&client, container.clone());
+    let transport = to.transport().stats().queued_bytes;
+    assert!(transport >= before + size, "第一条上传应按物品大小占用传输队列");
+    let queued = to.queued_bytes();
+    发送(&client, container);
+    assert_eq!(to.transport().stats().queued_bytes, transport, "第二条上传应留在连接队列");
+    assert!(to.queued_bytes() >= queued + size, "连接队列应计入第二条上传的物品字节");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 创造槽位上传在停读时计入字节
+#[test]
+fn 创造槽位上传按物品大小排队() {
+    检查创造上传排队字节(|client, item| {
+        let action = ::game::Action::SetCreativeModeSlot { slot_num: 36, item: Some(item) };
+        let packet = server::action::write(&action, 0).expect("应能生成创造槽位包");
+        client.send_any(packet).expect("应能发送创造槽位包");
+    });
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 创造鼠标物品上传在停读时计入字节
+#[test]
+fn 创造鼠标物品上传按物品大小排队() {
+    检查创造上传排队字节(|client, item| server::payloads::send_ui(client.handle(), ::game::menu::UiAct::CreativeCarried(Some(item))));
+}
+
 /// 第 `i` 件：名字、补丁、烟花、装着的东西轮着来，每件都不一样。
 fn special(i: usize) -> Stack {
     match i % 4 {
