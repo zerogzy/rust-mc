@@ -1624,10 +1624,10 @@ impl Edits<'_> {
         {
             b.exp_drop(&mut crate::behavior::BlockCtx { e: self }, id, p, tool)
         } else {
-            0
+            return 0;
         };
         match tool {
-            Some(s) if n != 0 || ore.is_some() => {
+            Some(s) => {
                 let lv = &mut *self.lv;
                 let all = lv.enchantments.clone();
                 crate::enchantment_helper::block_experience(s, &all, &mut || lv.float(), n)
