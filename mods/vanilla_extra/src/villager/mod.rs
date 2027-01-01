@@ -6,13 +6,13 @@
 
 //! 村民（openspec 变更 vanilla-extra-villager-mob，规格 vanilla-extra-villager）。
 
-mod core;
+pub(crate) mod core;
 pub mod gossip;
 pub mod menu;
 mod panic;
 mod rest;
 mod sensors;
-mod social;
+pub(crate) mod social;
 mod work;
 
 pub use menu::{Extra, KEY as MENU};

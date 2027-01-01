@@ -42,7 +42,12 @@ impl Mob {
     /// 绳子系在身上哪（相对脚底，身体朝向 yaw）。
     pub fn collar(&self, yaw: f32) -> DVec3 {
         let (h, w) = (self.height(), self.width());
-        let (y, z) = if self.kind == Kind::Bee { (h * 0.5, w * 0.2) } else { (h * 0.85, w * 0.4) };
+        let own = super::types::get(self.kind).and_then(|t| t.builder.class.leash_height);
+        let (y, z) = match own {
+            Some(of_eye) => (self.eye_height() * of_eye, w * 0.4),
+            None if self.kind == Kind::Bee => (h * 0.5, w * 0.2),
+            None => (h * 0.85, w * 0.4),
+        };
         let a = yaw.to_radians() as f64;
         DVec3::new(-a.sin() * z, y, a.cos() * z)
     }

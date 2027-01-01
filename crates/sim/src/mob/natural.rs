@@ -112,9 +112,14 @@ fn dangerous(k: Kind, id: BlockId) -> bool {
 }
 
 /// `NaturalSpawner.isValidEmptySpawnBlock`。
-fn empty(k: Kind, id: BlockId) -> bool {
+pub(super) fn empty(k: Kind, id: BlockId) -> bool {
+    reg().state(id).fluid == 0 && empty_dry(k, id)
+}
+
+/// 同上，不看流体。
+pub(super) fn empty_dry(k: Kind, id: BlockId) -> bool {
     let s = reg().state(id);
-    !s.flag(block_flag::COLLISION_FULL) && !s.flag(block_flag::SIGNAL_SOURCE) && s.fluid == 0 && !reg().tag(id, "prevent_mob_spawning_inside") && !dangerous(k, id)
+    !s.flag(block_flag::COLLISION_FULL) && !s.flag(block_flag::SIGNAL_SOURCE) && !reg().tag(id, "prevent_mob_spawning_inside") && !dangerous(k, id)
 }
 
 /// 脚下的方块能不能站着生成（`BlockState.isValidSpawn`）：默认是顶面结实、亮度小于 14，几种方块另有规定。

@@ -740,6 +740,8 @@ fn 打死了穿荆棘的不反伤() {
     for keep in [0, 1] {
         let mut p = Play::new();
         assert!(p.g.lv.game_rules.set(Rule::KEEP_INVENTORY, keep));
+        // 白天僵尸会自燃，烧掉的血也会被计成反伤。
+        p.ok("time set midnight");
         p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
         p.ready();
         let chest = p.g.inv.armor[2].clone();
@@ -756,6 +758,7 @@ fn 打死了穿荆棘的不反伤() {
             p.tick();
             alive(&mut p);
             let m = p.g.mobs.get_mut(id).unwrap();
+            assert!(m.fire <= 0, "前提：僵尸没有着火");
             (m.health, m.invul) = (HEALTH, 0);
             assert!(p.g.player.vitals.worn.list.len() == 1, "前提：荆棘还穿在身上");
             p.g.mobs.out.hit(kind("zombie"), id, 1000.0, AHEAD, PLAYER, true);
