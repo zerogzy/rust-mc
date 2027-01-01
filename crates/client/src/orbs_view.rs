@@ -355,13 +355,13 @@ impl Film {
         let elapsed = now.saturating_sub(self.start);
         let gap = now.saturating_sub(self.last);
         let capture = match self.shots {
-            0 => true,
-            1..=2 => gap >= 4,
-            3 => self.saw_orb && gap >= 2,
-            4 => elapsed >= 14 && gap >= 3,
+            0 => self.stage == MINING || elapsed >= 4,
+            1..=2 => gap >= if self.stage == MINING { 4 } else { 5 },
+            3 => self.saw_orb && gap >= if self.stage == MINING { 2 } else { 6 },
+            4 => elapsed >= 14 && gap >= if self.stage == MINING { 3 } else { 7 },
             5 => self.saw_pickup.is_some() && !app.fx.orb_copies.is_empty() && gap >= 1,
-            6 => gap >= 1,
-            7 => gap >= 5 && self.settled(app),
+            6 => gap >= 2,
+            7 => gap >= 4 && self.settled(app),
             _ => return Ok(true),
         };
         if capture && !self.takes() {
