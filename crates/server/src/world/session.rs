@@ -92,6 +92,7 @@ pub struct Prepared {
 /// 读出来的和要新建的定下种子、地形。`new` 在没有存档时才用。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
 /// `dir_name` = 存档没写名字时用的。
 pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &str) -> Result<Prepared, String> {
+    let missing_generation = loaded.as_ref().is_some_and(|l| l.missing_generation);
     let (mut sv, saved, edits, mut generated, biomes) = match loaded {
         Some(l) => (Some(l.save), l.world, l.edits, l.generated, l.biomes),
         None => (None, None, Default::default(), Default::default(), BiomeEdits::default()),
@@ -125,7 +126,11 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
     // 数据包盖掉的主世界排在第一个，整个照数据包的，高度也是
     let over = stems.all.first().is_some_and(|s| s.id == world::dimension::overworld()).then(|| stems.all.remove(0).stem);
     let covered = over.is_some().then(|| (preset, own.clone()));
-    let terrain = save::terrain(preset, over.unwrap_or(own), seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
+    let stem = over.unwrap_or(own);
+    if missing_generation && stem.generator != world::generator::flat_id() && !edits.is_empty() {
+        generated = Generated::legacy(edits.keys().copied());
+    }
+    let terrain = save::terrain(preset, stem, seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
     let others = stems::build(stems.all, terrain.preset(), seed, &sources, cfg.jar.as_deref(), sv.as_ref())?;
     if let Some(sv) = &mut sv {
         (sv.dimensions, sv.covered) = (stems.keep, covered);
@@ -271,7 +276,8 @@ impl Prepared {
             }
         }
         if let Some(v) = saved.as_ref().and_then(|w| w.commands.as_ref()) {
-            g.cmd.engine.restore_with(v, g.lv.time, |item, n| live_id(v, &ids, item, n));
+            let valid = valid_spans(v, g.lv.dimension.as_str());
+            g.cmd.engine.restore_with(v, g.lv.time, |item, n| if valid { live_id(v, &ids, item, n) } else { None });
         }
         g.time.set(time.or(saved.as_ref().map(|w| w.time)).unwrap_or(0.0));
         Opened { save, seed, name, bare, host, recipe }
@@ -304,6 +310,14 @@ fn stand(g: &mut Game, me: Option<&PlayerData>, place: Place, terrain: &Terrain)
             g.ride = None;
         }
     }
+}
+
+fn valid_spans(v: &Value, first: &str) -> bool {
+    let Some(levels) = v.get("levels") else { return true };
+    let Some(spans) = levels.as_array() else { return false };
+    let mut seen = std::collections::HashSet::new();
+    spans.first().and_then(|s| s[0].as_str()) == Some(first)
+        && spans.iter().all(|s| s[0].as_str().is_some_and(|name| seen.insert(name)) && s[1].is_u64() && s[2].is_u64())
 }
 
 /// 存档里每个维度各占一段；缺失、错代或长度不符的那一段不认，也不按盘上的数字分配内存。
@@ -383,6 +397,9 @@ pub struct Info<'a> {
 
 /// 保存世界：取好这次要写的内容，交给后台线程写（主线程只复制引用，不等磁盘）。
 pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
+    if !sv.can_save() {
+        return;
+    }
     // 通用机械的网：缓冲写回各段再存
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
     settle_wear(g);

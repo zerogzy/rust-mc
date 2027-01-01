@@ -179,6 +179,9 @@ impl Types<'_> {
             if let Some(p) = need.iter().find(|p| settings.pointer(p).is_none()) {
                 return Err(format!("generator 里缺字段 {}", &p[1..]));
             }
+            if generator::installed().resolve_generator(generator) == generator::flat_id() {
+                world::flat::validate_layers(&settings["settings"])?;
+            }
             Ok(LevelStem { dimension, generator, settings })
         };
         let stem = read().map_err(|e| format!("维度 {id}：{e}"))?;

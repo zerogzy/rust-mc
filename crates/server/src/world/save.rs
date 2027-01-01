@@ -1225,11 +1225,24 @@ impl DimensionData {
             world::log::warn(format!("存档里有 {n} 只种类是 {name} 的生物，这种生物没有注册（模组卸掉了？），丢掉"));
         }
         let back: Vec<Option<Mob>> = list.iter().map(|d| MobData::back(d, mobs.hooks())).collect();
-        let kept: Vec<bool> = back.iter().map(Option::is_some).collect();
+        // 存盘的序号包括这次没有注册的生物。先换成留下来的那一批里的序号，再交给共享编号分配器。
+        let mut next = 0u32;
+        let kept: Vec<_> = back.iter().map(|m| m.as_ref().map(|_| {
+            let i = next;
+            next += 1;
+            i
+        })).collect();
+        let remap = |i: u32| kept.get(i as usize).copied().flatten();
         let old = mobs.list.len();
-        mobs.restore(back.into_iter().flatten().collect());
+        mobs.restore(back.into_iter().flatten().map(|mut m| {
+            if let Some(Tie::Mob(i)) = &m.leash {
+                m.leash = remap(*i).map(Tie::Mob);
+            }
+            m.on = m.on.checked_sub(1).and_then(remap).map_or(0, |i| i + 1);
+            m
+        }).collect());
         let mut ids = mobs.list[old..].iter().map(|m| m.id);
-        kept.into_iter().map(|k| if k { ids.next() } else { None }.filter(|_| !self.torn).unwrap_or(u32::MAX)).collect()
+        kept.into_iter().map(|k| k.and_then(|_| ids.next()).filter(|_| !self.torn).unwrap_or(u32::MAX)).collect()
     }
 }
 
@@ -1266,7 +1279,7 @@ impl MobData {
                 .filter_map(|(n, t, a, visible, icon)| Some(sim::effect::MobEffectInstance::new(sim::vitals::Effect::parse(n)?, *t, *a).visible(*visible).show_icon(*icon).ambient(d.effect_ambient.contains(n))))
                 .collect();
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
-            m.on = d.on.map_or(0, |i| i + 1);
+            m.on = d.on.and_then(|i| i.checked_add(1)).unwrap_or(0);
             m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone(), brain: d.brain.clone(), sleeping_pos: d.sleeping_pos }, hooks);
             m.fire = d.fire;
             for (slot, chance) in &d.drop_chances {
@@ -1375,6 +1388,7 @@ pub struct Loaded {
     pub edits: HashMap<Col, Arc<ColumnEdits>>,
     /// 主世界哪些列生成过（mod-worldgen design.md D6）。
     pub generated: Generated,
+    pub(super) missing_generation: bool,
     /// 主世界里命令改过的群系（commands-terrain design.md D3）。
     pub biomes: BiomeEdits,
 }
@@ -1496,11 +1510,8 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             w.adopt(f);
         }
     }
-    let generated = match (generated, &world) {
-        (Some(g), _) => g,
-        (None, Some(w)) if w.origin().generator()? != generator::flat_id() => Generated::legacy(edits.keys().copied()),
-        _ => Generated::default(),
-    };
+    let missing_generation = generated.is_none();
+    let generated = generated.unwrap_or_default();
 
     let (tx, rx) = channel::<Job>();
     let (ftx, failed) = channel::<Failed>();
@@ -1516,7 +1527,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), other_bare: HashMap::new(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, biomes })
+    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), other_bare: HashMap::new(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, missing_generation, biomes })
 }
 
 /// 写一件活。`world.json` 放最后，写成了才算存完；有 `level.json` 没写成时不写它，盘上还是上一次的。
@@ -1591,6 +1602,16 @@ impl Save {
         read_dimension(&dimension_dir(&self.dir, id), self.saved)
     }
 
+    /// 在取走脏标记以前检查；最大值是读档时拒绝的序号，不能写出去。
+    pub(super) fn can_save(&mut self) -> bool {
+        if self.saved < u64::MAX - 1 {
+            return true;
+        }
+        self.error = true;
+        world::log::warn("存档序号已用尽，不能再写入");
+        false
+    }
+
     /// 取好维度 `id` 这次要写的：主线程只复制引用，不等磁盘。只碰区块数据那一半。
     pub fn part(&mut self, id: Identifier, store: &mut world::chunks::ChunkStore, data: DimensionData) -> Part {
         self.collect();
@@ -1613,12 +1634,10 @@ impl Save {
     pub fn submit(&mut self, mut world: WorldData, mut parts: Vec<Part>, mut players: Vec<(protocol::Uuid, PlayerFile)>) {
         self.collect();
         self.error = std::mem::take(&mut self.unwritten);
-        let Some(next) = self.saved.checked_add(1) else {
-            self.error = true;
-            world::log::warn("存档序号已用尽，不能再写入");
+        if !self.can_save() {
             return;
-        };
-        self.saved = next;
+        }
+        self.saved += 1;
         world.saved = self.saved;
         for p in &mut parts {
             p.data.saved = self.saved;
