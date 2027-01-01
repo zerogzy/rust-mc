@@ -336,6 +336,8 @@ impl Game {
     }
 
     fn start(hooks: Arc<Hooks>, seed: u64) -> Self {
+        // 规则整个进程只装一次，别的测试可能在给官方 jar 之前就装好了
+        sim::mob::brain_ai::schedule::load();
         let mut lv = Level::new(seed);
         lv.set_hooks(hooks.clone());
         lv.clock = 6000;

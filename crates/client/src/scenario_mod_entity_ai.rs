@@ -234,7 +234,7 @@ fn 渲染状态读得到() {
         assert!(SEEN.lock().unwrap().is_empty(), "前提：还没画过");
         // 相机在原点、视线朝 −Z，带影子（近处不做视锥剔除），亮度满
         let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
-        let f = herd.frame(&mut Default::default(), mobs.list.iter(), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0));
+        let f = herd.frame(&mut Default::default(), mobs.list.iter(), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0), |_| world::AIR);
         assert_eq!(f.mobs.len(), 1, "前提：这一帧画了它");
         assert_eq!(*SEEN.lock().unwrap(), [Some(42)], "setup_anim 收到的渲染状态里 charge 应是 42");
     });

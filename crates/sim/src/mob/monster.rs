@@ -568,6 +568,14 @@ impl Mob {
 
     /// 眼睛有多高（`getEyeHeight`）：登记了的照登记的，没有的是身高的 0.85。
     pub fn eye_height(&self) -> f64 {
+        if self.is_sleeping() {
+            return super::SLEEPING;
+        }
+        self.standing_eye_height()
+    }
+
+    /// 站着时眼睛有多高（`getEyeHeight(Pose.STANDING)`）。
+    pub fn standing_eye_height(&self) -> f64 {
         let Some(t) = types::get(self.kind) else { return self.height() * 0.85 };
         let grown = t.builder.eye_height.map(|h| h as f64);
         let own = if self.baby() { t.builder.class.baby_eye_height.map(|h| h as f64).or(grown.map(|h| h * self.scale())) } else { grown };

@@ -115,7 +115,12 @@ pub mod flag {
     pub const NO_AI: u32 = 1 << 22;
     /// 正在变成另一种（`isUnderWaterConverting`、`isFreezeConverting`）：画的时候发抖。
     pub const CONVERTING: u32 = 1 << 23;
+    /// 躺在床上睡觉（`Pose.SLEEPING`），村民用；原有动物打盹是 `SLEEP`。
+    pub const IN_BED: u32 = 1 << 24;
 }
+
+/// 躺着时的宽、高、眼高（`LivingEntity.SLEEPING_DIMENSIONS`）。
+const SLEEPING: f64 = 0.2;
 
 /// 头往两边最多转多少度（`Mob.getMaxHeadYRot`）。
 const MAX_HEAD_YAW: f32 = 75.0;
@@ -234,6 +239,11 @@ pub struct Mob {
 }
 
 impl Mob {
+    /// 这只身上写成一个 id 的组件（`Entity.get`），由实体类说（[`types::EntityClass::component`]）。
+    pub fn component(&self, key: &str) -> Option<String> {
+        types::get(self.kind)?.builder.class.component?(self, key)
+    }
+
     #[inline]
     pub fn has(&self, f: u32) -> bool {
         self.flags & f != 0
@@ -294,10 +304,16 @@ impl Mob {
     }
     #[inline]
     pub fn width(&self) -> f64 {
+        if self.is_sleeping() {
+            return SLEEPING;
+        }
         self.baby_size().map_or_else(|| self.kind.spec().size[0] * self.scale() * self.grown(), |s| s[0] as f64)
     }
     #[inline]
     pub fn height(&self) -> f64 {
+        if self.is_sleeping() {
+            return SLEEPING;
+        }
         self.baby_size().map_or_else(|| self.kind.spec().size[1] * self.scale() * self.grown(), |s| s[1] as f64)
     }
     #[inline]
@@ -536,6 +552,30 @@ pub struct Env {
 }
 
 impl Env {
+    /// 一个玩家也不在场时用的：在 `pos`，看不见、打不着。
+    fn nobody(world: &crate::hooks::World, pos: DVec3) -> Self {
+        Self {
+            who: 0,
+            pos,
+            eye: pos,
+            bbox: Aabb::at_feet(pos, 0.0, 0.0),
+            seen: false,
+            prey: false,
+            sneaking: false,
+            held: None,
+            off: None,
+            worn: [None; 4],
+            look: DVec3::Z,
+            aim: None,
+            day: world.clock.rem_euclid(24_000) as f64,
+            radius: 0,
+            rain: world.rain,
+            thunder: world.thunder,
+            clock: world.clock,
+            time: world.time,
+        }
+    }
+
     pub fn night(&self) -> bool {
         (13000.0..23000.0).contains(&self.day)
     }
@@ -639,6 +679,10 @@ pub struct Out {
     pub edits: Vec<Box<dyn FnOnce(&mut crate::place::Edits) + Send>>,
     /// 让哪个玩家（实体编号）执行哪条命令（[`animal::Herd::tell`]）。
     pub asks: Vec<(u32, crate::hooks::Cmd)>,
+    /// 等着掷的交易（vanilla-extra-villager-mob）：生物走完一刻、打开对着它的菜单之前办。
+    pub offers: Vec<crate::trading::OfferRequest>,
+    /// 捡走了地上的哪件东西（编号）几个。
+    pub picked: Vec<(u32, u8)>,
 }
 
 impl Out {
@@ -780,6 +824,8 @@ pub struct Mobs {
     pub hives: HashMap<IVec3, bee::Hive>,
     /// 兴趣点（vanilla-extra-villagers design.md D1）。单独装箱，理由同 `hs`。
     pub poi: Box<poi::PoiManager>,
+    /// 地上的东西；有会捡的生物时，调 [`Self::tick_all`] 之前填（vanilla-extra-villager-mob design.md D8）。
+    pub ground: Vec<ai::GroundItem>,
     /// 每个区块有人待过几刻（`InhabitedTime`，design.md D11）。
     pub inhabited: HashMap<(i32, i32), u64>,
     /// 上次有蜜蜂四处看花是哪一刻。
@@ -836,6 +882,7 @@ impl Mobs {
             seed,
             hives: HashMap::new(),
             poi: Default::default(),
+            ground: Vec::new(),
             inhabited: HashMap::new(),
             sniffed: 0,
             freeze: false,
@@ -1080,6 +1127,11 @@ impl Mobs {
             f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), &mut m, by, cause);
             self.list[i] = m;
             return false;
+        }
+        if self.list[i].is_sleeping() {
+            let mut m = self.take_shell(i);
+            self.stop_sleeping(v, &mut m);
+            self.list[i] = m;
         }
         if !self.class_incoming_at(v, i, cause) {
             return false;
@@ -1867,6 +1919,7 @@ impl Mobs {
         if let Some(f) = m.kind.struck() {
             return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, 0, cause);
         }
+        self.stop_sleeping(v, m);
         if self.class_incoming(v, m, cause) {
             self.wound_taken(v, m, cause, damage);
             self.class_after_hurt(v, m, cause, 0);
@@ -1917,7 +1970,7 @@ impl Mobs {
 
     /// 和挤着它的互相推（`LivingEntity.pushEntities`），隔一刻一次。
     fn jostle(&mut self, m: &mut Mob, ridden: bool) {
-        if m.alive() && !m.has(flag::SLEEP) && (self.tick + m.id as u64) % 2 == 0 && m.kind.pushable() {
+        if m.alive() && !m.has(flag::SLEEP | flag::IN_BED) && (self.tick + m.id as u64) % 2 == 0 && m.kind.pushable() {
             self.crowd(m, ridden);
         }
     }

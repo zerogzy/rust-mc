@@ -13,17 +13,17 @@ use modapi::client::model::{CubeListBuilder, LayerDefinition, MeshDefinition, Pa
 use modapi::{Identifier, Mob, Registrar};
 use std::f32::consts::FRAC_PI_2;
 
-const LEVELS: [&str; 5] = ["stone", "iron", "gold", "emerald", "diamond"];
+pub const LEVELS: [&str; 5] = ["stone", "iron", "gold", "emerald", "diamond"];
 
-/// 职业的帽子（`VillagerMetadataSection.Hat`）；各地的衣服都没写，是 `NONE`。
+/// 职业的帽子（`VillagerMetadataSection.Hat`）；僵尸村民各地的衣服都没写，是 `NONE`。
 #[derive(PartialEq)]
-enum Hat {
+pub enum Hat {
     None,
     Partial,
     Full,
 }
 
-fn hat_of(profession: &str) -> Hat {
+pub fn hat_of(profession: &str) -> Hat {
     match profession {
         "butcher" => Hat::Partial,
         "farmer" | "fisherman" | "fletcher" | "librarian" | "shepherd" => Hat::Full,

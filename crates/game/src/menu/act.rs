@@ -137,10 +137,15 @@ impl Game {
         let hooks = self.lv.hooks.clone();
         let mut c = Container::block(self.menu_id, menu, state, &hooks);
         if let Menu::Entity(id, key) = menu {
+            // 右键时才要的交易，菜单看它之前掷好
+            let asked = std::mem::take(&mut self.mobs.out.offers);
+            self.roll_offers(asked, w);
             // 生物没了、没登记过这种菜单的，不打开
             let rule = c.mod_type().and(self.mobs.get(id)).and_then(|m| sim::entity_menu::open(m, key));
             let Some(rule) = rule else { return };
-            (c.label, c.rule) = (rule.title(), Rule::Mob(rule));
+            // 起过名字的用名字（`getDisplayName`）
+            let name = self.cmd.engine.named_as(sim::commands::EntityId::Mob(id));
+            (c.label, c.rule) = (name.or_else(|| rule.title()), Rule::Mob(rule));
             Self::look_at_mob(&self.mobs, &mut c);
         }
         if let Menu::Block(..) = menu {
@@ -390,7 +395,19 @@ impl Game {
             edit(w, &mut self.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
         }
         self.menu_effects(std::mem::take(&mut c.fx), w);
+        // 直接往格子里放东西的，这时才重算结果：规则要在办到生物身上之前知道
+        if let Some(Menu::Entity(..)) = c.menu {
+            edit(w, &mut self.lv, |e| c.refresh(e, &self.inv));
+        }
+        let before = self.mobs.out.done.len();
         self.with_mob_menu(&mut c, |r, ctx| r.commit(ctx));
+        // 做成的交易算点的这个人的：留到走刻才结的话分不清是谁
+        for (t, d) in self.mobs.out.done.split_off(before) {
+            self.lv.notes.add(t, || d);
+        }
+        // 升了级添的交易当场掷好：等到村民下一刻，中间存盘就丢了
+        let asked = std::mem::take(&mut self.mobs.out.offers);
+        self.roll_offers(asked, w);
         Self::look_at_mob(&self.mobs, &mut c);
         edit(w, &mut self.lv, |e| {
             if let (Some(Menu::Block(p, ..)), Rule::Block(rule)) = (c.menu, &mut c.rule) {

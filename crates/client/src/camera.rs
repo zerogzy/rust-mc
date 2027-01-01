@@ -925,7 +925,7 @@ impl Controller {
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
                 let picture = |s: &sim::item::Stack| modapi::client::render::RenderContent::of(&self.game.lv.hooks).map_like(s);
                 // 手落到底以前还画原来那张（`extractRenderState` 看的是 `mainHandItem`）
-                let held = [false, true].map(|off| self.hands.drawn(off)).map(|s| s.map(|s| (s.clone(), picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
+                let held = [false, true].map(|off| self.hands.drawn(off)).map(|s| s.map(|s| (s.clone(), picture(&s))).filter(|(s, p)| s.tag != 0 && sim::map::is_map(s) || p.is_some()));
                 let map = gui.filter(|_| held.iter().any(Option::is_some)).map(|gui| crate::hand::HeldMap { held, time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }

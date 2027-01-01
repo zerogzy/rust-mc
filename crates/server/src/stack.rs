@@ -92,7 +92,7 @@ pub fn write(s: &Stack, lv: &Level) -> ItemStack {
 /// 用包号的物品十几种，任何热食也是，列名单会漏。所以反过来：不是别的用法就当是，猜错了只是多发几个字节。
 fn pack_of(s: &Stack, lv: &Level) -> Option<u32> {
     let i = match kind(s) {
-        TagKind::Number if s.name() != "filled_map" => s.tag,
+        TagKind::Number if !sim::map::is_map(s) => s.tag,
         TagKind::Tech => match s.tech() {
             Some(ItemData::Mek(c)) => c.pack,
             _ => 0,
