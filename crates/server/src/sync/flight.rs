@@ -250,6 +250,16 @@ pub(super) fn put(slot: u8, m: &Motion) -> DataValue {
 /// 一个方向上一刻最多几格。再快的客户端走一步要看太多格子，会卡住。
 const FASTEST: f64 = 1000.0;
 
+/// 经验球每刻沿扫过的整个长方体收集碰撞盒。光限制每轴速度挡不住斜向的巨大体积。
+pub fn read_orb(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
+    let (vel, count) = read(v)?;
+    // 碰撞箱宽半格，取整、相邻格和这一刻加速度都算在余量内。
+    if (vel.abs().ceil() + 5.0).element_product() > 32768.0 {
+        return Err(CodecError(format!("经验球单刻碰撞范围过大：{vel}")));
+    }
+    Ok((vel, count))
+}
+
 /// [`put`] 写的：速度、走过几刻。
 pub fn read(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
     let mut i = ByteReader::new(&v.value);
@@ -286,6 +296,14 @@ mod tests {
             let (got, n) = read(&motion(vel, 80)).unwrap();
             assert_eq!((got.to_array().map(f64::to_bits), n), (vel.to_array().map(f64::to_bits), 80));
         }
+    }
+
+    #[test]
+    fn 经验球限制碰撞体积() {
+        assert!(read_orb(&motion(DVec3::splat(FASTEST), 0)).is_err());
+        assert!(read_orb(&motion(DVec3::splat(-FASTEST), 0)).is_err());
+        assert!(read_orb(&motion(DVec3::splat(10.0), 0)).is_ok());
+        assert!(read_orb(&motion(DVec3::X * FASTEST, 0)).is_ok());
     }
 
     #[test]

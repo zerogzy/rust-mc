@@ -202,7 +202,7 @@ impl Objects {
             return Ok(());
         }
         if v.id == MOTION {
-            let (vel, count) = flight::read(v)?;
+            let (vel, count) = if o.ty == 9 { flight::read_orb(v)? } else { flight::read(v)? };
             if let Some(t) = &mut o.thing {
                 // 位置在另一个包里，一批收齐了再放
                 t.set_motion(Motion { vel, count, ..t.motion() });
