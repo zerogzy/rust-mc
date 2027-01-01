@@ -723,7 +723,7 @@ pub struct PlayerData {
     pub flying: bool,
     selected: usize,
     /// 死亡结算后、重生之前也能退出。重连不能重复掉出经验和物品。
-    #[serde(default, deserialize_with = "field_or_default")]
+    #[serde(default, deserialize_with = "field_or_default", skip_serializing_if = "std::ops::Not::not")]
     death_dropped: bool,
     items: Vec<Option<Item>>,
     armor: Vec<Option<Item>>,

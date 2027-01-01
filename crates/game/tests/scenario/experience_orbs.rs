@@ -393,7 +393,8 @@ fn 世界额外一刻的死亡奖励只归死者() {
     g.set_me(Me::new("Alice", 1));
     let mut b = Someone::new(Me::new("Bob", 2), GameMode::Survival);
     b.player = Player::new(FEET, GameMode::Survival);
-    b.player.vitals.health = 0.0;
+    b.player.hurt(sim::vitals::Cause::Cactus, 1000.0);
+    assert!(!b.player.alive());
     b.spawned = true;
     b.inv = Default::default();
     let bob = g.join(b);
