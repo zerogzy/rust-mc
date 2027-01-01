@@ -875,6 +875,38 @@ fn shift_click_keeps_item_data() {
     assert_eq!(after.into_iter().flatten().collect::<Vec<_>>(), [sword]);
 }
 
+// item-data / 兼容桥不留数据 / Shift 搬走后释放数据
+#[test]
+fn shift_click_releases_item_data() {
+    in_child("shift_click_releases_item_data", |dir| {
+        const BENCH: &str = "rmc_test_bench";
+        let mods = subdir(dir, "mods");
+        copy_test_jar(&mods, MOD);
+        copy_test_jar(&mods, BENCH);
+        let s = start(dir);
+        let mut g = Play::new(&s);
+        set(&mut g, P, ours("bin"));
+        let gc = P - IVec3::X;
+        set(&mut g, gc, state(&format!("{BENCH}:chest")));
+        let base = live_data();
+
+        let sword = stack("minecraft:iron_sword", 1).with_title(Name::new("搬走的剑")).with_comps(patched(3));
+        put(&mut g, P, 0, sword.clone());
+        assert_eq!(live_data().data, base.data + 1, "前提：剑带着一条物品数据");
+        let after = shift_bin(&mut g, 0, &[]);
+        assert_eq!(after, only(45, &[(44, sword)]), "前提：剑已从容器搬到玩家那边");
+        drop(after);
+
+        // 用邻格请求回收，保持世界开启，也不重读或移除刚关上的容器。
+        let end = Instant::now() + Duration::from_secs(5);
+        while live_data() != base && Instant::now() < end {
+            use_block(&mut g, gc, None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(live_data(), base, "Shift 搬走并丢弃剑后，容器的 Java 缓存应已放开物品数据");
+    });
+}
+
 // compat-bridge-menus / 还能不能开着 / 方块没了
 #[test]
 fn still_valid_fails_when_block_is_gone() {

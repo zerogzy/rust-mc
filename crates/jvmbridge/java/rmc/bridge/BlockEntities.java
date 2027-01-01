@@ -328,6 +328,7 @@ public final class BlockEntities {
         Entry e = this.cache.get(pos);
         if (e != null) {
             e.seen = null;
+            e.data = null;
         }
     }
 
