@@ -113,7 +113,7 @@ impl Thing {
     pub fn same(&self, o: &Thing) -> bool {
         match (self, o) {
             (Thing::Frame(a), Thing::Frame(b)) => a == b,
-            (Thing::Stand(a), Thing::Stand(b)) => (a.yaw, a.gear.clone()) == (b.yaw, b.gear.clone()),
+            (Thing::Stand(a), Thing::Stand(b)) => a.yaw == b.yaw && a.gear == b.gear,
             (Thing::Falling(a), Thing::Falling(b)) => a.id == b.id,
             (Thing::Tnt(a), Thing::Tnt(b)) => (a.fuse, a.barrel) == (b.fuse, b.barrel),
             (Thing::Thrown(a), Thing::Thrown(b)) => (a.item.clone(), a.life) == (b.item.clone(), b.life),
@@ -126,7 +126,7 @@ impl Thing {
         }
     }
 
-    fn write(&self, extra: &mut Vec<DataValue>) -> Vec<u8> {
+    fn write(&self, deferred: &mut Option<usize>) -> Vec<u8> {
         let mut o = FriendlyByteBuf::new();
         let slot = |o: &mut FriendlyByteBuf, s: &Slot| {
             let i = s.as_ref().map_or(ItemStack::EMPTY, stack::write);
@@ -143,12 +143,16 @@ impl Thing {
             Thing::Stand(s) => {
                 o.write_float(s.yaw);
                 for (k, s) in s.gear.iter().enumerate() {
+                    if deferred.is_some() {
+                        o.write_byte(0);
+                        continue;
+                    }
                     let item = s.as_ref().map_or(ItemStack::EMPTY, stack::write);
                     if o.len() + stack::bound(&item) <= stack::MAX_ITEM + 16 {
                         o.write_bytes(&stack::encode(&item));
                     } else {
                         o.write_byte(0);
-                        extra.push(super::item::item_value(GEAR + k as u8, 0, stack::encode(&item)));
+                        *deferred = Some(k);
                     }
                 }
             }
@@ -202,7 +206,7 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
     };
     let dir = |i: &mut ByteReader| i.read_byte().and_then(|d| if d < 6 { Ok(d as usize) } else { Err(CodecError::new(format!("没有第 {d} 个朝向"))) });
     let (old, vel) = (pos, DVec3::ZERO);
-    Ok(match ty {
+    let thing = match ty {
         0 => Thing::Frame(Frame { pos: cell(i)?, dir: dir(i)?, glow: i.read_bool()?, rot: i.read_byte()? % 8, item: item(&ITEM_STACK.decode(i)?)? }),
         1 => {
             let yaw = i.read_float()?;
@@ -254,11 +258,31 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
             Thing::Cloud(Cloud { age, wait_time, duration, radius, radius_per_tick, key, ..Cloud::lingering(pos, item, 0) })
         }
         _ => return Err(CodecError::new(format!("没有第 {ty} 种物件"))),
-    })
+    };
+    if i.remaining() != 0 {
+        return Err(CodecError::new(format!("物件后面多出 {} 个字节", i.remaining())));
+    }
+    Ok(thing)
 }
 
 pub fn read_angle(v: &DataValue) -> Result<f64, CodecError> {
     ByteReader::new(&v.value).read_double()
+}
+
+/// 只记已经排进发送队列的装备。积压时下一刻再拿当前装备和它比。
+fn send_gear(id: i32, sent: &mut Stand, now: &Stand, to: &ConnectionHandle) {
+    for (k, (old, slot)) in sent.gear.iter_mut().zip(&now.gear).enumerate() {
+        if old == slot {
+            continue;
+        }
+        if to.queued_bytes() >= super::inventory::BUSY {
+            break;
+        }
+        let item = slot.as_ref().map_or(ItemStack::EMPTY, stack::write);
+        let v = super::item::item_value(GEAR + k as u8, 0, stack::encode(&item));
+        let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![v] });
+        *old = slot.clone();
+    }
 }
 
 struct Entry {
@@ -294,14 +318,14 @@ impl Seen {
             let value = |id: u8, value: Vec<u8>| {
                 if has_item { super::item::item_value(id, 0, value) } else { DataValue { id, serializer: 0, value: value.into() } }
             };
-            let mut extra = Vec::new();
+            let mut deferred = None;
             // 让他自己走的：现在怎么动、对不对得上
             let flies = near.flight().filter(|_| thing.flies()).map(|f| (thing.motion(), f.thing(key, &thing)));
             let changed = match self.of.get_mut(&id) {
                 None if has_item && to.queued_bytes() >= super::inventory::BUSY => continue,
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
-                    let v = value(ALL, thing.write(&mut extra));
+                    let v = value(ALL, thing.write(&mut deferred));
                     let told = flies.map(|(m, kicks)| Told::new(&m, kicks));
                     self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, told, stamp });
                     let mut list = vec![v];
@@ -317,6 +341,12 @@ impl Seen {
                     } else {
                         e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
                     }
+                    if let (Thing::Stand(sent), Thing::Stand(now)) = (&mut e.thing, &thing)
+                        && sent.yaw == now.yaw
+                    {
+                        send_gear(id, sent, now, to);
+                        continue;
+                    }
                     let dirty = !e.thing.same(&thing);
                     if dirty && has_item && to.queued_bytes() >= super::inventory::BUSY {
                         continue;
@@ -327,7 +357,7 @@ impl Seen {
                             o.write_double(t.angle);
                             value(ANGLE, o.into_vec())
                         }
-                        t => value(ALL, t.write(&mut extra)),
+                        t => value(ALL, t.write(&mut deferred)),
                     });
                     e.thing = thing;
                     v.into_iter().collect()
@@ -336,8 +366,10 @@ impl Seen {
             if !changed.is_empty() {
                 let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
             }
-            for v in extra {
-                let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![v] });
+            if let Some(k) = deferred && let Some(Entry { thing: Thing::Stand(sent), .. }) = self.of.get_mut(&id) {
+                let now = sent.clone();
+                sent.gear[k..].fill(None);
+                send_gear(id, sent, &now, to);
             }
         }
         remove(self.of.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);

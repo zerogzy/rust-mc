@@ -111,24 +111,19 @@ impl Seen {
     fn item(&mut self, d: &ItemEntity, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         let id = wire(Class::Drop, d.id);
         // 还没发的下次再建。已在视野里的保留上次发过的内容，避免误发移除。
-        if !d.stack.contents().is_empty() {
-            match self.drops.get_mut(&id) {
-                Some(e) if e.stack != d.stack && to.queued_bytes() >= super::inventory::BUSY => {
-                    e.stamp = self.stamp;
-                    return;
-                }
-                None if to.queued_bytes() >= super::inventory::BUSY => return,
-                _ => {}
-            }
-        }
         let mut changed = Vec::new();
         let (m, flies) = (d.motion(), near.flight().map(|f| f.drop(d)));
-        let e = self.drops.entry(id).or_insert_with(|| {
-            let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
-            changed.extend([put_stack(&d.stack), put_int(AGE, d.age)]);
-            changed.extend(flies.map(|_| flight::put(MOTION, &m)));
-            Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 }
-        });
+        use std::collections::hash_map::Entry as Cell;
+        let e = match self.drops.entry(id) {
+            Cell::Occupied(e) => e.into_mut(),
+            Cell::Vacant(_) if to.queued_bytes() >= super::inventory::BUSY => return,
+            Cell::Vacant(e) => {
+                let _ = to.send(add(id, 0, d.pos.to_array(), d.on_ground as i32));
+                changed.extend([put_stack(&d.stack), put_int(AGE, d.age)]);
+                changed.extend(flies.map(|_| flight::put(MOTION, &m)));
+                e.insert(Entry { at: Track::new(d.pos, [0.0; 2], d.on_ground), told: Told::new(&m, flies.flatten()), stack: d.stack.clone(), age: d.age, halted: false, real_age: d.age.wrapping_sub(1), taken: false, stamp: 0 })
+            }
+        };
         e.stamp = self.stamp;
         if e.taken {
             return;
@@ -145,7 +140,7 @@ impl Seen {
             let _ = to.send(ClientboundTakeItemEntity { item_id: id, player_id: wire(Class::Player, PLAYER), amount: d.stack.count as i32 });
             return;
         }
-        if e.stack != d.stack {
+        if e.stack != d.stack && to.queued_bytes() < super::inventory::BUSY {
             e.stack = d.stack.clone();
             changed.push(put_stack(&d.stack));
         }

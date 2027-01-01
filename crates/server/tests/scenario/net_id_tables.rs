@@ -413,6 +413,150 @@ fn 接收停住时大掉落物按队列余量补发() {
     assert!(client.closed().is_none() && to.transport().closed().is_none(), "连接应当保持打开");
 }
 
+/// 只读当前已经进接收队列的包，发送方由测试单独推进。
+fn 读取内存连接(client: &mut ClientConnection) -> Vec<protocol::Received> {
+    client.tick(&mut ());
+    let mut packets = Vec::new();
+    client.process(&mut packets, |packets, event| match event {
+        ClientEvent::Packet(p) => packets.push(p),
+        ClientEvent::Bundle(all) => packets.extend(all),
+        ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
+        _ => {}
+    });
+    packets
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（带大名字的普通掉落物也受排队限制）
+#[test]
+fn 接收停住时大名字的普通掉落物按余量补发() {
+    use server::sync::entity::{Class, wire};
+
+    const BUSY: usize = 16 << 20;
+    const DROPS: usize = 26;
+    let named_drop = named("stick").with_title(Name::new(&"名".repeat(1 << 18)));
+    let size = bytes(&stack::write(&named_drop)).len();
+    let bound = BUSY + size + (64 << 10);
+    assert!(named_drop.contents().is_empty() && size >= (768 << 10), "前提：单件普通物品仅名字就有约 768 KiB");
+    assert!(DROPS * size > bound, "前提：一批全发会超过排队上界");
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(feet, GameMode::Survival);
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    let to = server.players[0].connection.clone();
+    for i in 0..DROPS {
+        let pos = feet + DVec3::new((i % 5) as f64, 0.0, 3.0 + (i / 5) as f64);
+        g.drops.spawn_item(pos, DVec3::ZERO, named_drop.clone(), 20);
+    }
+    let expected: BTreeSet<_> = g.drops.list.iter().map(|d| wire(Class::Drop, d.id)).collect();
+    assert_eq!(expected.len(), DROPS, "前提：每件掉落物各有编号");
+
+    // 前两轮只推进服务端，以便在不读包的情况下检查积压以及再次比较。
+    let mut added = BTreeSet::new();
+    let mut received = BTreeSet::new();
+    for round in 0..=2 * DROPS {
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "普通掉落物排了 {queued} 字节，上界是 {bound} 字节");
+        if round < 2 {
+            assert!(queued >= BUSY, "前提：接收停住时已达到积压线");
+            continue;
+        }
+        for p in 读取内存连接(&mut client) {
+            if let Some(p) = p.get::<ClientboundAddEntity>().filter(|p| expected.contains(&p.id)) {
+                added.insert(p.id);
+            }
+            if let Some(p) = p.get::<ClientboundSetEntityData>().filter(|p| expected.contains(&p.id)) {
+                for entry in p.packed_items.iter().filter(|v| v.id == item::STACK) {
+                    assert!(added.contains(&p.id), "应先生成掉落物，再收到它的物品");
+                    let wire = item::read_stack(entry).expect("应当能读懂掉落物数据");
+                    let actual = stack::read(&wire).expect("应当能还原物品").expect("掉落物应带着物品");
+                    assert!(actual == named_drop, "掉落物 {} 的物品应带着完整名字", p.id);
+                    received.insert(p.id);
+                }
+            }
+        }
+        if received == expected && to.queued_bytes() == 0 {
+            break;
+        }
+    }
+    assert_eq!(received, expected, "恢复接收后全部掉落物的物品应到齐");
+    assert_eq!(to.queued_bytes(), 0, "应当排空发送队列");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（盔甲架的三件大装备分批更新）
+#[test]
+fn 接收停住时盔甲架的三件大装备分批更新() {
+    use protocol::game::inventory::ClientboundSetCursorItem;
+    use server::sync::entity::{Class, wire};
+    use server::sync::object::{self, ALL, GEAR, Thing};
+    use sim::things::Stand;
+
+    const MIB: usize = 1 << 20;
+    const BUSY: usize = 16 * MIB;
+    let inside = named("stick").with_title(Name::new(&"名".repeat(10923)));
+    let boxed = named("shulker_box").with_contents(vec![Some(inside); 224]);
+    // 直接设置三格，用带内容的物品覆盖同步的大包分支。
+    let gear = ["胸口", "头上", "腿上"].map(|title| Some(boxed.clone().with_title(Name::new(title))));
+    let sizes = gear.each_ref().map(|s| bytes(&stack::write(s.as_ref().unwrap())).len());
+    assert!(sizes.iter().all(|s| (7 * MIB..7 * MIB + (64 << 10)).contains(s)), "前提：每件装备约 7 MiB，实际 {sizes:?} 字节");
+    let bound = BUSY + sizes.into_iter().max().unwrap() + (64 << 10);
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let pos = feet + DVec3::Z * 3.0;
+    let mut g = Game::new(feet, GameMode::Survival);
+    g.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 0.0, gear: [None, None, None], hit: 0, on_ground: true, key: 0 });
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    let to = server.players[0].connection.clone();
+    server.receive(&mut g, &mut EmbeddedHooks);
+    server.send(&mut g);
+    let key = g.lv.stands[0].key;
+    let id = wire(Class::Object, key);
+    let initial = 读取内存连接(&mut client);
+    let add = initial.iter().find_map(|p| p.get::<ClientboundAddEntity>().filter(|p| p.id == id)).expect("前提：先收到空盔甲架的生成包");
+
+    let filler = stack::write(&boxed);
+    for _ in 0..2 {
+        to.send(ClientboundSetCursorItem { contents: filler.clone() }).expect("应当能预填发送队列");
+    }
+    let preload = to.queued_bytes();
+    assert!(preload < BUSY && preload + sizes[0] > BUSY, "前提：第一件装备就会越过积压线，已排 {preload} 字节");
+    assert!(preload + sizes.iter().sum::<usize>() > bound, "前提：三件一起发会超过排队上界");
+    g.lv.stands[0].gear = gear.clone();
+
+    let mut received = [None, None, None];
+    for round in 0..12 {
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "盔甲架装备排了 {queued} 字节，上界是 {bound} 字节");
+        if round == 0 {
+            assert!(queued >= BUSY, "前提：第一轮应已排入大装备");
+            continue;
+        }
+        for p in 读取内存连接(&mut client) {
+            if let Some(p) = p.get::<ClientboundSetEntityData>().filter(|p| p.id == id) {
+                for v in &p.packed_items {
+                    if v.id == ALL {
+                        let Thing::Stand(stand) = object::read(add.ty, key, pos, v, stack::read).expect("应当能还原盔甲架") else {
+                            panic!("应当收到盔甲架");
+                        };
+                        received = stand.gear;
+                    } else if let Some(dst) = v.id.checked_sub(GEAR).and_then(|k| received.get_mut(k as usize)) {
+                        let wire = item::read_stack(v).expect("应当能读懂单格装备数据");
+                        *dst = stack::read(&wire).expect("应当能还原单格装备");
+                    }
+                }
+            }
+        }
+        if received == gear && to.queued_bytes() == 0 {
+            break;
+        }
+    }
+    assert!(received == gear, "恢复接收后，三格都应收到各自的完整装备");
+    assert_eq!(to.queued_bytes(), 0, "应当排空发送队列");
+}
+
 // net-id-tables / 装着的东西的上限照原版 / 消息太大（非物品数据仍受原来的上限约束）
 #[test]
 fn 非物品数据仍限两兆字节() {
