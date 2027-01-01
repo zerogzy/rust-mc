@@ -11,12 +11,19 @@ use structure::pool::StructurePoolElement;
 
 type Coord = (i32, i32);
 
+fn has_feature(element: &StructurePoolElement) -> bool {
+    match element {
+        StructurePoolElement::Feature { .. } => true,
+        StructurePoolElement::List { elements, .. } => elements.iter().any(has_feature),
+        _ => false,
+    }
+}
+
 fn centers(start: &StructureStart) -> impl Iterator<Item = Coord> + '_ {
-    start.pieces.iter().filter_map(|piece| match &*piece.element {
-        StructurePoolElement::Feature { feature, .. } if &**feature == "minecraft:sculk_patch_ancient_city" => {
-            Some((piece.position.x >> 4, piece.position.z >> 4))
-        }
-        _ => None,
+    // 数据包能把地物换掉或放进列表。重放的是整项任务，必须包括耗用同一随机源的所有地物。
+    start.pieces.iter().filter_map(|piece| {
+        let at = (piece.position.x >> 4, piece.position.z >> 4);
+        (distance(at, (start.chunk.x, start.chunk.z)) <= super::REACH as u32 && has_feature(&piece.element)).then_some(at)
     })
 }
 
@@ -43,11 +50,17 @@ impl Patches {
 impl Structures {
     pub(super) fn patches(&self, g: &Gen, x: i32, z: i32) -> Option<Arc<Patches>> {
         let mut city = None;
+        let mut overlap = false;
         self.touching(g, [x - 1, z - 1], [x + 1, z + 1], |s| {
             if near_patch(s, x, z) {
+                overlap |= city.is_some();
                 city = Some(s.clone());
             }
         });
+        // 自定义结构集允许两座城的地物重叠。此时走普通的逐列装饰，不能拿其中一座的结果代替另一座。
+        if overlap {
+            return None;
+        }
         let city = city?;
         let job = self.loaded.data.placement_index(&city.structure)?;
         let start = (city.chunk.x, city.chunk.z);
@@ -69,7 +82,10 @@ impl Structures {
             i += 1;
         }
         let &(cx, cz) = group.iter().min_by_key(|&p| order(p))?;
-        if let Some(result) = self.sculk.peek(cx, cz) {
+        // 缓存键同时区分城市起点和组内第一片。每个方向最多偏移八个区块。
+        let key = |s: i32, c: i32| s * (2 * super::REACH + 1) + (c - s);
+        let (kx, kz) = (key(start.0, cx), key(start.1, cz));
+        if let Some(result) = self.sculk.peek(kx, kz) {
             return Some(result);
         }
         let mut area: Vec<_> = group.iter().flat_map(|&(a, b)| nine(a, b)).collect();
@@ -88,7 +104,7 @@ impl Structures {
             };
             chunks.insert((a, b), terrain);
         }
-        Some(self.sculk.get(cx, cz, || replay(g, job, area, &group, builds, chunks)))
+        Some(self.sculk.get(kx, kz, || replay(g, job, area, &group, builds, chunks)))
     }
 }
 
