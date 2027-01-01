@@ -1992,7 +1992,10 @@ impl Mobs {
             let bbox = m.bbox();
             let lo = (bbox.min + DVec3::splat(1.0e-6)).floor().as_ivec3();
             let hi = (bbox.max - DVec3::splat(1.0e-6)).floor().as_ivec3();
-            if !(lo.x..=hi.x).any(|x| (lo.z..=hi.z).any(|z| is_magma(IVec3::new(x, y, z)))) {
+            if lo.x == hi.x && lo.z == hi.z {
+                return;
+            }
+            if !(lo.x..=hi.x).any(|x| (lo.z..=hi.z).any(|z| (x != center.x || z != center.z) && is_magma(IVec3::new(x, y, z)))) {
                 return;
             }
             // 身体跨过格子边缘时，和玩家一样找离脚中心最近的支撑。
