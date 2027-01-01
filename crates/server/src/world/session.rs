@@ -270,6 +270,8 @@ impl Prepared {
             let (mobs, drops) = g.add_level(lv);
             ids.push((id.as_str(), d.restore_mobs(mobs), d.restore_drops(drops)));
             let other = store.add_dimension(id, terrain);
+            // 次维度的定义随数据包变化。即使熔炉熄火后和本次地形一样，读回物品时仍要能找到这格改动。
+            other.keep_base_edits = save.is_some();
             other.load_edits(files.edits);
             other.generated = files.generated.unwrap_or_default();
             if let Some(sv) = &mut save {
