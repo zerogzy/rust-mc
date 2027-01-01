@@ -2,7 +2,8 @@
 //!
 //! - 对照数据在 `tests/data/villages-vanilla/`，是 `tools/结构导出/Villages.java` 在原版的世界生成里只开
 //!   `minecraft:villages` 跑出来的（种子 12345，底层取法的 `minecraft:overworld`；格式和重新导出的命令见那里的 `说明.md`）。
-//! - 引擎这边：装了 `vanilla_extra` 的登记处（它启用 `minecraft:villages`），预设 `minecraft:normal`、同一个种子、不装包。
+//! - 引擎这边：装了 `vanilla_extra` 的登记处，启用村庄、废弃营地、远古城市、沉船、埋藏的宝藏五个结构集，
+//!   预设 `minecraft:normal`、同一个种子、不装包。
 //!   放在这个 crate 里是因为村庄用到它注册的方块（制图台等工作方块），引擎没有的方块照样算不一样。
 //!   "游戏里第一次生成的列" = 没结构的列（`column`）套上差别（`structures`）。
 //! - 原版那份只跑了 `applyBiomeDecoration` 里放结构的那一段，没有群系的地物。引擎用 `"features": false` 对应：
@@ -17,6 +18,7 @@
 //! - 要本机的官方 26.3 jar，没有就失败。
 
 use crate::vanilla_extra::setup;
+use crate::villages_jar::{assert_five_structure_sets, is_village};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -72,7 +74,9 @@ fn build(features: bool) -> Terrain {
     let generated = Generated::default();
     let ctx =
         GeneratorContext { seed: SEED, settings: &settings, dimension: &p.overworld.dimension, jar: Some(&JAR), bare: &[], generated: &generated, table: None, biome_tags: &r.biome_tags, packs: &[] };
-    r.create(p.id, stem, &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"))
+    let terrain = r.create(p.id, stem, &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"));
+    assert_five_structure_sets(&terrain);
+    terrain
 }
 
 /// 不放群系地物的，和游戏里默认的。
@@ -319,11 +323,11 @@ macro_rules! corners {
     }};
 }
 
-/// 起点在区块 (cx, cz) 的全部结构，一个一段文字：`@结构 id|起点区块|包围盒|片数`，后面一片一行
+/// 起点在区块 (cx, cz) 的全部村庄，一个一段文字：`@结构 id|起点区块|包围盒|片数`，后面一片一行
 /// （`元素|位置|旋转|包围盒|地面高差|接口;接口;`，同 `crates/structure/tests/common/mod.rs` 的 `piece_line`）。
 fn start_texts(cx: i32, cz: i32) -> Vec<String> {
     let mut out = Vec::new();
-    for s in BARE.structure_starts(cx, cz) {
+    for s in BARE.structure_starts(cx, cz).into_iter().filter(|s| is_village(&s.structure)) {
         let mut text = format!("@{}|{},{}|{}|{}", s.structure, s.chunk.x, s.chunk.z, corners!(s.bounding_box), s.pieces.len());
         for p in &s.pieces {
             let at = p.position;
@@ -357,7 +361,7 @@ fn jar_villages_near_origin_match_vanilla() {
     let mut engine = Vec::new();
     for cx in -NEAR * SPACING..(NEAR + 1) * SPACING {
         for cz in -NEAR * SPACING..(NEAR + 1) * SPACING {
-            for s in BARE.structure_starts(cx, cz) {
+            for s in BARE.structure_starts(cx, cz).into_iter().filter(|s| is_village(&s.structure)) {
                 let b = &s.bounding_box;
                 engine.push(((cx, cz), format!("{} {} {},{},{},{},{},{} {}", s.structure, s.pieces[0].element.text(), b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, s.pieces.len())));
             }
@@ -397,7 +401,7 @@ fn jar_village_pieces_match_vanilla() {
     for v in &vanilla {
         let (x, z) = v.split('|').nth(1).and_then(|c| c.split_once(',')).expect("对照数据：起点的开头不对");
         let mine = start_texts(int(x), int(z));
-        assert_eq!(mine.len(), 1, "区块 ({x}, {z}) 的起点该正好一个");
+        assert_eq!(mine.len(), 1, "区块 ({x}, {z}) 的村庄起点该正好一个");
         for (n, (a, b)) in mine[0].lines().zip(v.lines()).enumerate() {
             assert_eq!(a, b, "{} 第 {n} 行（左边引擎，右边原版）", v.lines().next().unwrap_or(""));
         }

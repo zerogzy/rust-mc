@@ -37,6 +37,7 @@ pub mod squid;
 pub mod thrown;
 pub mod trade_items;
 pub mod villager;
+mod structure_blocks;
 pub mod workstations;
 pub mod zombie;
 pub mod zombie_villager;
@@ -60,6 +61,7 @@ pub fn init(r: &mut Registrar) {
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
+        structure_blocks::register(r);
         trade_items::register(r);
         frosted_ice::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
@@ -88,8 +90,8 @@ pub fn init(r: &mut Registrar) {
         client::potion::register(r, &potions);
         client::shield::register(r, shield);
     });
-    // 官方 jar 里的结构集，引擎自己一个都不启用（openspec 变更 vanilla-extra-villages）
-    r.enable_structure_sets(&["minecraft:villages"]);
+    // 官方结构集由模组点名，引擎默认不开启。
+    r.enable_structure_sets(&["minecraft:villages", "minecraft:abandoned_camp", "minecraft:ancient_cities", "minecraft:shipwrecks", "minecraft:buried_treasures"]);
 }
 
 /// 类型、属性、刷怪蛋（`<名字>_spawn_egg`）一起登记。

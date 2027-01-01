@@ -2,8 +2,8 @@
 //! 「探险地图指向结构」「同一座结构只给一次」「水陆的轮廓」。
 //!
 //! - 战利品函数 `exploration_map` 都经 `/item modify`、`/loot give` 走到，不直接调里面的函数。
-//! - 世界是 `villages_jar::WITH`（种子 12345，启用村庄），全部测试共用；另建世界的有两处：固定的水陆图
-//!   要改群系，「没选中的也记上」要两个结构集，装上仓库里的测试数据包 `structures-pack`。
+//! - 默认世界是 `villages_jar::WITH`（种子 12345，启用五个结构集）。断言找不到宝藏的测试只启用村庄；固定的水陆图
+//!   要改群系，「没选中的也记上」装上仓库里的测试数据包 `structures-pack` 来启用测试用的两个结构集。
 //!   找不到官方 26.3 jar 就失败。
 //! - 期望的村庄在这里照 26.3 `ChunkGenerator.findNearestMapStructure`、`getNearestGeneratedStructure` 的次序用
 //!   `structure_starts` 自己找：从里往外一圈一圈，一圈里先 x 后 z，碰到的头一座就是。所以同一圈里后找到的可能更近，
@@ -27,9 +27,9 @@ use sim::player::GameMode;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use world::BiomeKey;
-use world::generator::installed;
+use world::generator::{Registry, installed};
 use world::terrain_gen::Terrain;
+use world::{BiomeKey, Identifier};
 
 type Chunk = (i32, i32);
 
@@ -45,6 +45,16 @@ const SMALL: &str = ",zoom:0";
 const SMALL_SAME: &str = ",zoom:0,skip_existing_chunks:false";
 
 // ---------------- 一局、走函数 ----------------
+
+/// 只启用村庄，供断言找不到埋藏宝藏的场景共用。
+static VILLAGES_ONLY: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
+    setup();
+    let mut registry = Registry::builtin();
+    registry.enable_structure_set(Identifier::parse("minecraft:villages").unwrap());
+    let terrain = build(&registry);
+    assert_eq!(terrain.structure_sets(), ["minecraft:villages"]);
+    terrain
+});
 
 /// 世界是 [`WITH`] 的一局，玩家在 (0.5, 64, 0.5)。
 fn game() -> CommandGame {
@@ -91,7 +101,7 @@ fn target(s: &Stack) -> (i32, i32) {
 
 /// 物品上的标记正好是这一个。
 #[track_caller]
-fn assert_mark(s: &Stack, kind: &str, (x, z): (i32, i32)) {
+pub(crate) fn assert_mark(s: &Stack, kind: &str, (x, z): (i32, i32)) {
     let want = snbt::parse(&format!(r#"{{"+":{{type:"minecraft:{kind}",x:{x}d,z:{z}d,rotation:180f}}}}"#)).expect("写法是对的");
     let got = components::get(s, DECORATIONS).expect("应有组件");
     assert!(components::equal(&got, &want), "{got} 应是 {want}");
@@ -144,8 +154,8 @@ fn village_in(region: Chunk) -> Option<Village> {
     }
     let span = SPACING - SEPARATION;
     let mut chunks = (0..span).flat_map(|z| (0..span).map(move |x| (region.0 * SPACING + x, region.1 * SPACING + z)));
-    let start = chunks.find_map(|(x, z)| WITH.structure_starts(x, z).into_iter().next());
-    let found = start.filter(|s| &*s.structure == PLAINS).map(|s| {
+    let start = chunks.find_map(|(x, z)| WITH.structure_starts(x, z).into_iter().find(|s| &*s.structure == PLAINS));
+    let found = start.map(|s| {
         let (a, b) = (s.bounding_box.min, s.bounding_box.max);
         Village { chunk: (s.chunk.x, s.chunk.z), min: [a.x, a.y, a.z], max: [b.x, b.y, b.z] }
     });
@@ -209,7 +219,7 @@ fn zoom_and_decoration() {
 fn unchanged_when_nothing_is_found() {
     let fresh = stack(ITEM, 1);
     let mut g = game();
-    // 埋藏的宝藏的结构集没有启用
+    g.host.terrain = Some(VILLAGES_ONLY.clone());
     assert_eq!(process_for(&mut g, "#minecraft:on_treasure_maps", ""), fresh, "找不到");
     g.host.terrain = Some(Arc::new(Terrain::flat()));
     assert_eq!(process(&mut g, ""), fresh, "世界没有结构");
@@ -218,13 +228,13 @@ fn unchanged_when_nothing_is_found() {
     assert!(g.host.game.lv.maps.is_empty(), "没有多出地图");
     assert!(g.host.game.lv.claimed_structures.is_empty(), "什么都没记");
 
-    g.host.terrain = Some(WITH.clone());
+    g.host.terrain = Some(VILLAGES_ONLY.clone());
     assert_ne!(process(&mut g, SMALL).tag, 0, "对照：同一局里找得到的有编号");
 }
 
 /// 掷一次 `table`，返回掷出来的东西。
 #[track_caller]
-fn roll(g: &mut CommandGame, table: &str) -> Vec<Stack> {
+pub(crate) fn roll(g: &mut CommandGame, table: &str) -> Vec<Stack> {
     g.host.items.fill(None);
     let line = format!("loot give @s loot {table}");
     let o = g.run(&line);
@@ -242,7 +252,7 @@ fn shipwreck_chest_without_treasure() {
         assert!(Stack::named(n, 1).is_some(), "前提：有物品 {n}");
     }
     let mut g = CommandGame::with_mods(&[&vanilla_extra::MOD], Some(&JAR));
-    g.host.terrain = Some(WITH.clone());
+    g.host.terrain = Some(VILLAGES_ONLY.clone());
     for i in 0..10 {
         let got = roll(&mut g, "minecraft:chests/shipwreck_map");
         assert!(got.iter().all(|s| s.name() != "buried_treasure_map"), "第 {i} 次：{got:?}");

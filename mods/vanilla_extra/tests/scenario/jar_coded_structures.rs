@@ -54,12 +54,12 @@ fn build() -> Terrain {
 
 static SHARED: LazyLock<Terrain> = LazyLock::new(build);
 
-fn exported(name: &str) -> String {
+pub(crate) fn exported(name: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/structures-vanilla").join(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("读不了对照数据 {}：{e}", path.display()))
 }
 
-static CHUNKS: LazyLock<Vec<Chunk>> = LazyLock::new(|| parse_blocks(&exported("blocks.txt")));
+pub(crate) static CHUNKS: LazyLock<Vec<Chunk>> = LazyLock::new(|| parse_blocks(&exported("blocks.txt")));
 
 /// `starts.txt` 里的一个起点。
 #[derive(Debug)]
@@ -154,7 +154,7 @@ fn full(table: &str) -> String {
     if table.contains(':') { table.to_owned() } else { format!("minecraft:{table}") }
 }
 
-fn engine_loot(e: &Engine) -> Vec<Loot> {
+pub(crate) fn engine_loot(e: &Engine) -> Vec<Loot> {
     let mut out: Vec<Loot> = e
         .entities
         .iter()
@@ -168,7 +168,7 @@ fn engine_loot(e: &Engine) -> Vec<Loot> {
 }
 
 /// `loot.txt` 里名字是这些结构的容器，按 (结构, 区块) 归好。
-fn vanilla_loot(names: &[String]) -> BTreeMap<(String, (i32, i32)), Vec<Loot>> {
+pub(crate) fn vanilla_loot(names: &[String]) -> BTreeMap<(String, (i32, i32)), Vec<Loot>> {
     let text = exported("loot.txt");
     let mut out: BTreeMap<(String, (i32, i32)), Vec<Loot>> = BTreeMap::new();
     for l in rows(&text) {

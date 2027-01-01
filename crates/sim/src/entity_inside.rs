@@ -39,6 +39,10 @@ pub trait InsideEntity {
     fn is_creative_flying(&self) -> bool {
         false
     }
+    /// 生物可被点着时延长着火时间，返回是否可以施加火焰接触效果。
+    fn ignite_for_ticks(&mut self, _ticks: i16) -> bool {
+        false
+    }
     /// 受一次这种伤害，返回伤没伤着（`Entity.hurtServer(level, source, amount)`）。
     fn hurt(&mut self, cause: Cause, amount: f32) -> bool;
 }
@@ -214,6 +218,7 @@ pub(crate) struct MobInside<'a> {
     pub mobs: &'a mut Mobs,
     pub v: &'a dyn View,
     pub m: &'a mut Mob,
+    pub predicting: bool,
 }
 
 impl InsideEntity for MobInside<'_> {
@@ -252,6 +257,13 @@ impl InsideEntity for MobInside<'_> {
     }
     fn is_stepping_carefully(&self) -> bool {
         false
+    }
+    fn ignite_for_ticks(&mut self, ticks: i16) -> bool {
+        if self.predicting || !self.m.alive() || self.m.fire_immune() {
+            return false;
+        }
+        self.m.ignite(ticks);
+        true
     }
     fn hurt(&mut self, cause: Cause, amount: f32) -> bool {
         // 真的受了的都会重新开始无敌时间，伤害改成 0 的也一样
