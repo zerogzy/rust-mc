@@ -95,6 +95,17 @@ fn hit<'a, 'p>(crowd: &'a mut [(Option<usize>, &'p mut sim::player::Player)], bo
 }
 
 impl Game {
+    /// 捡球奖励溢出和死亡掉落可能晚于本刻世界结算。快照不存事件队列，先生成物品实体。
+    pub fn settle_pending_drops(&mut self) {
+        for e in self.lv.events.extract_if(.., |e| matches!(e, Lv::Pop { .. } | Lv::Scatter { .. })) {
+            match e {
+                Lv::Pop { pos, stack } => self.drops.pop_resource(pos, stack),
+                Lv::Scatter { pos, stack } => self.drops.scatter_from(pos, stack),
+                _ => unreachable!(),
+            }
+        }
+    }
+
     /// 冻结时命令仍能杀死生物。存档不写事件队列，先把待发经验变成可持久化的球。
     pub fn settle_pending_xp(&mut self, w: &impl sim::Blocks) {
         let pending = |e: &mut Lv| matches!(e, Lv::Xp { .. });

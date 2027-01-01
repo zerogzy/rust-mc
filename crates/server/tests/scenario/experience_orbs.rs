@@ -68,6 +68,42 @@ fn bad_death_flag_keeps_inventory_and_progress() {
 }
 
 #[test]
+fn pickup_and_immediate_save_keep_overflow_and_death_drops_once() {
+    use server::world::save::{PlayerData, WorldData};
+    use sim::hooks::{Cmd, Env, ModDef, PickupXp, Prio, Registrar, build};
+    fn reward(r: &mut Registrar) {
+        r.on::<PickupXp>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::Give(Stack::named("diamond", 2).unwrap())));
+    }
+    fn lethal(r: &mut Registrar) {
+        r.on::<PickupXp>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::Damage(1000.0)));
+    }
+    for dies in [false, true] {
+        let (mut g, mut w) = (fresh_game(), Flat::default());
+        let m = ModDef { id: "rmc_test_xp", deps: &[], init: if dies { lethal } else { reward } };
+        g.lv.set_hooks(Arc::new(build(&[&m], &Env::default()).unwrap()));
+        g.inv.items.fill(Stack::named("stone", 64));
+        let slots = g.inv.items.len();
+        g.lv.add_orb(Orb::new(g.player.pos, DVec3::ZERO, 7));
+        g.tick(&mut w, &mut NoHost::default());
+        assert_eq!(g.player.alive(), !dies);
+        assert_eq!(g.inv.items.iter().flatten().count(), if dies { 0 } else { slots });
+        for _ in 0..2 {
+            g.settle_pending_xp(&w);
+            g.settle_pending_drops();
+            let player = PlayerData::capture(&g.player, &g.inv);
+            let snapshot = WorldData::capture("rmc-test-orbs", 1, 0.0, player, &g.drops, LevelData::capture(&g.lv, None), &g.mobs);
+            let data: WorldData = serde_json::from_str(&serde_json::to_string(&snapshot).unwrap()).unwrap();
+            let mut back = fresh_game();
+            data.restore_drops(&mut back.drops);
+            assert_eq!(back.drops.list.len(), if dies { slots } else { 1 });
+            for d in &back.drops.list {
+                assert_eq!((d.stack.name(), d.stack.count), if dies { ("stone", 64) } else { ("diamond", 2) });
+            }
+        }
+    }
+}
+
+#[test]
 fn frozen_command_kill_uses_current_rule_and_survives_save() {
     use sim::gamerules::Rule;
     for drops in [true, false] {
