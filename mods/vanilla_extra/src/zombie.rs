@@ -17,7 +17,7 @@ const LEADER_ZOMBIE_BONUS_ID: &str = "minecraft:leader_zombie_bonus";
 const CALLER_CHARGE_ID: &str = "minecraft:reinforcement_caller_charge";
 const CALLEE_CHARGE_ID: &str = "minecraft:reinforcement_callee_charge";
 
-/// 随存档的两个开关。捡东西、破门还没做，只记着。
+/// 随存档的两个开关。破门还没做，只记着；捡东西也没做，只有发射器看它肯不肯穿。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ZombieData {
     pub can_break_doors: bool,
@@ -95,6 +95,7 @@ pub(crate) fn class() -> EntityClass {
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: true })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true })
         .fields(EntityFields::of(ZombieData::default).save(save).read(read))
+        .can_pick_up_loot(|m| m.data::<ZombieData>().is_some_and(|d| d.can_pick_up_loot))
         .finalize_spawn(finalize_spawn)
         .do_hurt_target(do_hurt_target)
         .hurt_server(hurt_server)

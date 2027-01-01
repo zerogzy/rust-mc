@@ -414,7 +414,7 @@ fn world_ticks(lv: &mut Level, n: u32, mut before: impl FnMut(&mut Level, u32)) 
 
 /// 站在 `pos` 的一只牛。
 fn cow(k: u32, pos: DVec3) -> sim::level::Body {
-    sim::level::Body { id: 1 + k, bbox: Aabb::at_feet(pos, 0.9, 1.4), living: true, shift: false, on_ground: true, kind: Some(sim::mob::Kind::Cow) }
+    sim::level::Body { id: 1 + k, bbox: Aabb::at_feet(pos, 0.9, 1.4), living: true, shift: false, on_ground: true, kind: Some(sim::mob::Kind::Cow), free: 0 }
 }
 
 /// 200 瓶一起往上扔，飞 40 刻（一瓶都不碰到东西）再重扔，一共量 400 刻。

@@ -36,6 +36,7 @@ use crate::attribute::ATTACK_KNOCKBACK;
 use crate::enchantment::{Being, Enchantments, Target, Value};
 use crate::enchantment_ground::Did;
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::ids::Ids;
 use crate::item::Stack;
 use crate::level::{Event, View};
@@ -1878,7 +1879,8 @@ impl Mobs {
         }
         let r = reg();
         // 点着多久：岩浆 15 秒（`Entity.lavaIgnite`），火 8 秒（`BaseFireBlock.entityInside`）
-        let (cause, damage) = if r.state(id).lava() {
+        // 炼药锅里的岩浆一样烫（`LavaCauldronBlock.entityInside`）
+        let (cause, damage) = if r.state(id).lava() || in_cauldron(id, c, &m.bbox()) == Some(Cauldron::Lava) {
             m.ignite(300);
             (Cause::Lava, 4.0)
         } else {
@@ -2067,11 +2069,9 @@ impl Mobs {
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 let sunk = m.wet && types::get(m.kind).is_some_and(|t| t.builder.class.sinks);
                 if sunk {
-                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）。
-                    // 走直线时没有路点，顶着的东西高一格能站上去就算
+                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）
                     let near = to.y - m.pos.y > m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step) && d.length_squared() < m.width().max(1.0);
-                    let ledge = || m.path.is_empty() && m.has(flag::BUMP) && collide::no_collision(w, &m.bbox().offset(dir * 0.3 + DVec3::Y), Ctx::default());
-                    if near || ledge() {
+                    if near || m.path.is_empty() && self.ledge(w, m, dir) {
                         m.vel.y += 0.04;
                     }
                 }
@@ -2079,13 +2079,22 @@ impl Mobs {
                     // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
                     m.set(flag::CLIMB, true);
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
+                    // 顶着跳不上去的墙：不跳，贴着它滑；滑不动才算走不动
+                    let mut slides = false;
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
                     } else if m.on_ground && !sunk {
-                        m.vel.y = 0.42;
-                        m.on_ground = false;
+                        if self.ledge(w, m, dir) {
+                            m.vel.y = 0.42;
+                            m.on_ground = false;
+                        } else {
+                            // 上一刻走的不到该走的 1/4（`PathNavigation.doStuckDetection` 的那个比例）
+                            slides = m.vel.with_y(0.0).length() >= push * 0.25;
+                        }
                     }
-                    m.stuck = m.stuck.saturating_add(2);
+                    if !slides {
+                        m.stuck = m.stuck.saturating_add(2);
+                    }
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
@@ -2183,6 +2192,24 @@ impl Mobs {
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
         }
+    }
+
+    /// 顶着的东西跳得上去。原版只在下一个路点比脚高时跳（`MoveControl.tick`），路点最多高 `getMobJumpHeight`；
+    /// 这里走直线没有路点，抬到能踩的高处再往 `dir` 走，比不抬走得远就算。
+    fn ledge(&mut self, w: &Land<impl View>, m: &Mob, dir: DVec3) -> bool {
+        if !m.has(flag::BUMP) {
+            return false;
+        }
+        let up = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step).max(1.125);
+        let (bbox, go) = (m.bbox(), dir * 0.3);
+        collide::collect(w, &bbox.expand_towards(go).expand_towards(DVec3::Y * up), Ctx::default(), &mut self.boxes);
+        let far = |from: &Aabb| collide::collide_with_shapes(go, from, &self.boxes).length_squared();
+        let flat = far(&bbox);
+        // 每个顶面各试一次，不只试最高的：两格高的门洞，高个子抬过了头会撞着门楣（`Entity.collectCandidateStepUpHeights`）
+        self.boxes.iter().any(|b| {
+            let h = b.max.y - bbox.min.y;
+            h > 0.0 && h < up + 1e-6 && far(&bbox.offset(collide::collide_with_shapes(DVec3::Y * h, &bbox, &self.boxes))) > flat + 1e-9
+        })
     }
 
     /// 它想挪 `want`，挡住以后能挪多少，迈得上台阶。第二个是 `collide::collect` 返回的。

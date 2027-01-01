@@ -347,7 +347,8 @@ impl IeGui {
         self.hover_btn = self.mb == Mb::ArcFurnace && !self.carrying && inside([10.0, 10.0, 16.0, 16.0], [x, y]);
     }
 
-    pub fn sync(&mut self, e: &Edits) {
+    /// `all`：这个世界的附魔（联机时是服务端发来的），装配机的成品预览要用。
+    pub fn sync(&mut self, e: &Edits, all: &sim::enchantment::Enchantments) {
         if let Some(d) = &mut self.derrick {
             return d.sync(e);
         }
@@ -412,7 +413,7 @@ impl IeGui {
             && let Some(b) = e.lv.entities.get(&self.pos)
         {
             for i in 0..3 {
-                self.pattern_out[i] = sim::tech::assembler::pattern_output(&b.items, i);
+                self.pattern_out[i] = sim::tech::assembler::pattern_output(&b.items, i, all);
                 self.out_empty[i] = b.items.get(18 + i).is_none_or(|s| s.is_none());
             }
         }
