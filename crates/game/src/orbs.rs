@@ -15,13 +15,27 @@ const DELAY: u8 = 2;
 impl Game {
     /// 身边有球就随机碰一个。活着、不旁观由调用方看。
     pub(crate) fn pick_orb<W: EditWorld>(&mut self, w: &W) {
-        if self.lv.orbs.is_empty() {
+        if self.lv.orbs.is_empty() || self.player.vitals.health <= 0.0 {
             return;
         }
         let me = self.player.bbox();
-        let area = match self.ride.and_then(|id| self.mobs.get(id)) {
-            Some(m) => {
-                let v = m.bbox();
+        let vehicle = self.ride.and_then(|id| self.mobs.get(id)).map(|m| m.bbox()).or_else(|| {
+            use sim::commands::EntityId;
+            let engine = &self.cmd.engine;
+            match engine.rides(engine.myself())? {
+                EntityId::Mob(id) => Some(self.mobs.get(id)?.bbox()),
+                EntityId::Item(id) => Some(self.drops.list.iter().find(|d| d.id == id)?.bbox()),
+                EntityId::Thing(id) => {
+                    let t = engine.thing(id)?;
+                    let (width, height) = t.size();
+                    let half = DVec3::new(width * 0.5, 0.0, width * 0.5);
+                    Some(Aabb::new(t.pos - half, t.pos + half + DVec3::Y * height))
+                }
+                EntityId::Player(_) => None,
+            }
+        });
+        let area = match vehicle {
+            Some(v) => {
                 Aabb { min: me.min.min(v.min), max: me.max.max(v.max) }.inflate(DVec3::new(1.0, 0.0, 1.0))
             }
             None if self.player.riding || self.seat.is_some() => me.inflate(DVec3::new(1.0, 0.0, 1.0)),
@@ -49,12 +63,8 @@ impl Game {
             }
         }
         self.player.take_xp_delay = DELAY;
-        let o = &mut self.lv.orbs[i];
+        let o = &self.lv.orbs[i];
         let (key, value) = (o.key, o.value);
-        o.count -= 1;
-        if o.count <= 0 {
-            self.lv.orbs.remove(i);
-        }
         self.lv.orb_takes.push(Take { key, by: self.id });
         // 挨打掉的耐久先写回去，修的才是真的那件
         crate::gear::settle(&mut self.player, &mut self.inv);
@@ -63,6 +73,11 @@ impl Game {
         let left = self.lv.repair_with_xp([&mut inv.items[inv.selected], &mut inv.offhand, feet, legs, chest, head], value);
         if left > 0 {
             crate::bus::gain(&mut self.lv, w, &mut self.player, &self.inv, Gain::Points(left));
+        }
+        // 事件交出的命令等捡完才执行，期间球的下标不变。
+        self.lv.orbs[i].count -= 1;
+        if self.lv.orbs[i].count <= 0 {
+            self.lv.orbs.remove(i);
         }
     }
 }

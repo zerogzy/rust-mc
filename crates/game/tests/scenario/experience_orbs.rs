@@ -325,6 +325,39 @@ fn 命令给的也改数量() {
     assert_eq!(g.player.xp.total, 14);
 }
 
+#[test]
+fn 命令改别人的经验时奖励给目标() {
+    let mut g = hooked(|r| r.on::<XpChange>(Prio::Normal, |_, ctx| {
+        ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));
+    }));
+    g.set_me(Me::new("Alice", 1));
+    let mut b = Someone::new(Me::new("Bob", 2), GameMode::Survival);
+    b.player = Player::new(FEET, GameMode::Survival);
+    b.spawned = true;
+    b.inv = Default::default();
+    let bob = g.join(b);
+    let o = g.execute("experience add Bob 7", PermissionLevel::Gamemasters, &mut Flat);
+    assert!(o.error.is_none() && o.results.iter().any(|r| r.0), "{:?} {:?}", o.error, o.results);
+    g.tick_all(&mut Flat, &mut [] as &mut [(u32, NoHost)]);
+    let got = |g: &mut Game| {
+        let diamonds = g.inv.items.iter().flatten().filter(|s| s.name() == "diamond").map(|s| i32::from(s.count)).sum::<i32>();
+        (g.player.xp.total, diamonds)
+    };
+    assert_eq!(got(&mut g), (0, 0));
+    assert_eq!(g.as_player(bob, got), Some((7, 1)));
+}
+
+#[test]
+fn 生命值为零还没结算死亡时不捡球() {
+    let mut g = game(GameMode::Survival);
+    g.player.vitals.health = 0.0;
+    assert!(g.player.alive());
+    put(&mut g, FEET, 7, 1);
+    tick(&mut g);
+    assert_eq!(orbs(&g), [(7, 1)]);
+    assert_eq!(xp(&g.player), (0, 0));
+}
+
 // experience-orbs / 模组改经验 / 需求本身：`LevelChange` 能取消
 #[test]
 fn 取消升级() {
