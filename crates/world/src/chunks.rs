@@ -95,7 +95,34 @@ struct Focus {
     heading: (f32, f32),
 }
 
+#[derive(Default)]
+struct Reserved(Vec<((i32, i32), (i32, i32))>);
+
+impl Reserved {
+    fn add(&mut self, (x, z): (i32, i32), (u, v): (i32, i32)) {
+        self.0.push(((x.min(u), z.min(v)), (x.max(u), z.max(v))));
+    }
+
+    fn contains(&self, (x, z): (i32, i32)) -> bool {
+        self.0.iter().any(|&((a, b), (c, d))| a <= x && x <= c && b <= z && z <= d)
+    }
+}
+
+#[test]
+fn reserved_edges_and_negative_coordinates() {
+    let mut r = Reserved::default();
+    r.add((-2, 4), (-5, -6));
+    r.add((7, -8), (7, -8));
+    for p in [(-5, -6), (-2, -6), (-5, 4), (-2, 4), (-3, 0), (7, -8)] {
+        assert!(r.contains(p), "{p:?}");
+    }
+    for p in [(-6, 0), (-1, 0), (-3, -7), (-3, 5), (0, 0), (7, -7)] {
+        assert!(!r.contains(p), "{p:?}");
+    }
+}
+
 pub struct ChunkStore {
+    reserved: Reserved,
     dimension: Identifier,
     /// 只有正在用的仓库持有其余世界，换世界时这份名单留在外面。
     others: Vec<(ChunkStore, crate::lights::Lights)>,
@@ -241,6 +268,27 @@ impl Columns for ChunkStore {
 }
 
 impl ChunkStore {
+    /// 开世界时划出一片不生成地形的区块，两端都算。只有强制加载才拿到这一列。
+    pub fn reserve(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.reserved.add(from, to);
+        // 已派出去的生成任务收回来时也要丢掉。
+        let old = self.cols.keys().copied().filter(|&k| self.reserved.contains(k)).collect();
+        self.unload(old);
+    }
+
+    /// 空列做底，只放读档或玩家写过的格子。预览也不能问地形生成器。
+    fn reserved_column(&self, key: (i32, i32)) -> (Arc<Column>, Arc<Column>) {
+        let base = Arc::new(Column::with_height(self.height));
+        let mut col = base.clone();
+        if let Some(edits) = self.edits.get(&key) {
+            for (&k, &id) in edits.iter() {
+                let (x, y, z) = uncell(k);
+                Arc::make_mut(&mut col).set(x, y, z, id);
+            }
+        }
+        (base, col)
+    }
+
     pub fn dimension(&self) -> Identifier {
         self.dimension
     }
@@ -272,6 +320,7 @@ impl ChunkStore {
         Self {
             height: terrain.height(),
             dimension: crate::dimension::overworld(),
+            reserved: Reserved::default(),
             others: Vec::new(),
             terrain,
             view,
@@ -488,6 +537,9 @@ impl ChunkStore {
             match done {
                 Done::Gen(x, z, col, baked, boxes) => {
                     self.gen_inflight -= 1;
+                    if self.reserved.contains((x, z)) {
+                        continue;
+                    }
                     // 第一次生成的列：结构造成的差别并进改动（openspec 变更 terrain-structures，design.md D1）
                     if col.is_some()
                         && self.cols.contains_key(&(x, z))
@@ -545,7 +597,10 @@ impl ChunkStore {
         // 按距离补生成：范围 view+2（给边缘列当邻居）。几个中心轮着各补一列。
         let now = Instant::now();
         for f in &mut self.centers {
-            let has = |&(dx, dz): &(i32, i32)| self.cols.get(&(f.col.0 + dx, f.col.1 + dz)).is_some_and(|s| s.data.is_some());
+            let has = |&(dx, dz): &(i32, i32)| {
+                let key = (f.col.0 + dx, f.col.1 + dz);
+                self.reserved.contains(key) || self.cols.get(&key).is_some_and(|s| s.data.is_some())
+            };
             f.done += f.order[f.done..].iter().take_while(|o| has(o)).count();
         }
         let first = self.centers.iter().map(|f| f.done).min().unwrap_or(0);
@@ -561,17 +616,24 @@ impl ChunkStore {
                 }
                 if let Some(&(dx, dz)) = f.order.get(i) {
                     let key = (f.col.0 + dx, f.col.1 + dz);
-                    self.generate(key, now);
+                    if !self.reserved.contains(key) {
+                        self.generate(key, now);
+                    }
                 }
             }
         }
         // 强制加载的列
         let forced: Vec<(i32, i32)> = self.forced.iter().copied().collect();
         for key in forced {
-            if self.gen_inflight >= self.gen_limit {
-                break;
+            if self.reserved.contains(key) {
+                if !self.cols.contains_key(&key) {
+                    let (base, col) = self.reserved_column(key);
+                    self.cols.insert(key, Col { base: Some(base), data: Some(col.clone()), ..Col::default() });
+                    self.out.push(Change::Load(key, col));
+                }
+            } else if self.gen_inflight < self.gen_limit {
+                self.generate(key, now);
             }
-            self.generate(key, now);
         }
     }
 
@@ -769,7 +831,7 @@ impl ChunkStore {
 
     /// 离谁都远了，也不是强制加载的。
     fn too_far(&self, k: (i32, i32)) -> bool {
-        !self.in_view(k, self.view + 4) && !self.forced.contains(&k)
+        (self.reserved.contains(k) || !self.in_view(k, self.view + 4)) && !self.forced.contains(&k)
     }
 
     /// 同 [`Self::unload_far`]，只看这几处周围：视距和强制加载的没变时，别处没有要卸的。把全部的列和全部的中心都比一遍，
@@ -811,7 +873,8 @@ impl ChunkStore {
 
     /// 这一列是不是用现在这组地物生成的：拿到同一个种子的人自己生成，得到的一样。
     pub fn is_current(&self, c: (i32, i32)) -> bool {
-        self.generated.is_current(c)
+        // 划区只在服务器上登记，客户端照种子生成不出这列，得发整列。
+        !self.reserved.contains(c) && self.generated.is_current(c)
     }
 
     /// 有数据的全部列。
@@ -828,7 +891,10 @@ impl ChunkStore {
         if self.receives {
             return None;
         }
-        let first =self.generated.index_of(key).is_none();
+        if self.reserved.contains(key) {
+            return Some(self.reserved_column(key).1);
+        }
+        let first = self.generated.index_of(key).is_none();
         let Done::Gen(_, _, col, baked, _) = generate(&self.terrain, key, self.open.get(&key).copied().unwrap_or(0), first) else { return None };
         let mut col = col?;
         let mut put = |k: u32, id: BlockId| {

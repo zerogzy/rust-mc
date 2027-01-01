@@ -48,7 +48,7 @@ fn preset(name: &str, generator: &str) -> WorldPreset {
 }
 
 /// 按登记的预设建地形。
-fn create(r: &Registry, name: &str, jar: Option<&Path>) -> Terrain {
+pub(super) fn create(r: &Registry, name: &str, jar: Option<&Path>) -> Terrain {
     let p = r.preset(name).unwrap_or_else(|| panic!("没有预设 {name}"));
     let generated = Default::default();
     let ctx = GeneratorContext {

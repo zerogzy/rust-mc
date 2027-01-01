@@ -505,6 +505,67 @@ fn 两个维度存了再开() {
     r.close();
 }
 
+// reserved-chunks / 划出来的区块不归生成器管 / 改动存得下
+#[test]
+fn 保留区块的改动存得下() {
+    let root = Root::new("level-reserved-roundtrip");
+    let with = With::default();
+    let from = (10000, 10000);
+    let to = (10127, 10127);
+    let (cx, cz) = to;
+    let stone_at = IVec3::new(cx * 16 + 2, -61, cz * 16 + 3);
+    let chest_at = stone_at + IVec3::Y;
+    let open = || {
+        let mut r = with.open(&root);
+        r.w.store.reserve(from, to);
+        // 每次打开都重新划区，再点名加载矩形的结束角。
+        let mut forced = r.g.lv.forced_columns();
+        forced.insert(to);
+        r.w.store.set_forced(forced);
+        let end = Instant::now() + LONG;
+        while !r.w.column_loaded(stone_at.x, stone_at.z) {
+            assert!(Instant::now() < end, "保留区块 ({cx}, {cz}) 一直没加载好");
+            r.w.update(&[]);
+            std::thread::yield_now();
+        }
+        r
+    };
+
+    let mut r = open();
+    let stone = block("stone");
+    let chest = block("chest");
+    let cobblestone = Stack::named("cobblestone", 5).expect("前提：有圆石这种物品");
+    r.set(stone_at, stone);
+    r.set(chest_at, chest);
+    let mut items = vec![None; level::slot_count(chest)];
+    items[0] = Some(cobblestone.clone());
+    r.g.lv.restore(chest_at, level::kind(chest), BlockEntity { items, ..Default::default() });
+    r.close();
+
+    let r = open();
+    let height = r.g.lv.kind.height;
+    // 把加载回来的整列逐格核对，包括平坦地形本来会填的高度。
+    for y in height.min_y()..=height.max_y() {
+        for z in cz * 16..(cz + 1) * 16 {
+            for x in cx * 16..(cx + 1) * 16 {
+                let at = IVec3::new(x, y, z);
+                let expected = if at == stone_at {
+                    stone
+                } else if at == chest_at {
+                    chest
+                } else {
+                    world::AIR
+                };
+                check_block(&r.w, at, expected);
+            }
+        }
+    }
+    let items = &r.g.lv.entities.get(&chest_at).expect("原来的位置应有箱子数据").items;
+    assert_eq!(items.first().cloned().flatten(), Some(cobblestone), "第一格应有 5 个圆石");
+    assert_eq!(items.iter().flatten().count(), 1, "箱子里只有这一叠");
+    r.close();
+}
+
 // level-storage / 每个维度一个目录 / 命令数据认得别的世界的生物
 #[test]
 fn 命令数据认得别的世界的生物() {

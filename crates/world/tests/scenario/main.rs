@@ -14,6 +14,7 @@ mod growing_mask;
 mod levels;
 mod mod_resources;
 mod multi_player;
+mod reserved_chunks;
 mod spread_loading;
 mod vanilla_features;
 mod vanilla_features_far;

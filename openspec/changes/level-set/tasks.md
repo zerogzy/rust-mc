@@ -38,9 +38,9 @@
 
 ## 5. 划出来的区块
 
-- [ ] 5.1 写接口 `ChunkStore::reserve`；派子代理按 `specs/reserved-chunks` 写场景测试：前两个和「没有生成记录」放 `crates/world/tests/scenario/reserved_chunks.rs`，「改动存得下」放 `crates/server/tests/scenario/level_storage.rs`。验证：能编译，因为没有实现而失败。
-- [ ] 5.2 实现（design.md D10）和单元测试：边上的列、几片、负坐标。验证：5.1 的场景通过；`cargo test -p world`、`-p server` 通过。
-- [ ] 5.3 提交前自查。验证：同 2.4。
+- [x] 5.1 写接口 `ChunkStore::reserve`；派子代理按 `specs/reserved-chunks` 写场景测试：前两个和「没有生成记录」放 `crates/world/tests/scenario/reserved_chunks.rs`，「改动存得下」放 `crates/server/tests/scenario/level_storage.rs`。验证：能编译，因为没有实现而失败。
+- [x] 5.2 实现（design.md D10）和单元测试：边上的列、几片、负坐标。验证：5.1 的场景通过；`cargo test -p world`、`-p server` 通过。
+- [x] 5.3 提交前自查。验证：同 2.4。
 
 ## 6. 收尾
 

@@ -56,15 +56,15 @@
 - [x] 专用服务器 → `专用服务器不打开旧格式`
 - [x] 不拿备份充数 → `不拿备份充数`
 
-### `reserved-chunks`（新增，任务 5.1 待补）
+### `reserved-chunks`（新增）
 
-计划放在 `crates/world/tests/scenario/reserved_chunks.rs`，当前无测试函数。
+`crates/world/tests/scenario/reserved_chunks.rs`
 
-- [ ] 是空的
-- [ ] 没点名的不加载
-- [ ] 没有生成记录
+- [x] 是空的 → `forced_reserved_chunk_is_all_air`
+- [x] 没点名的不加载 → `player_view_does_not_load_reserved_chunks`、`removing_ticket_unloads_even_in_view`
+- [x] 没有生成记录 → `generated_save_omits_reserved_chunks`
 
-- [ ] 改动存得下 → 计划放在 `crates/server/tests/scenario/level_storage.rs`，当前无对应测试函数。
+- [x] 改动存得下 → `crates/server/tests/scenario/level_storage.rs` 的 `保留区块的改动存得下`。
 
 ### `world-generator`（修改「存档记生成器」）
 
@@ -194,3 +194,8 @@
 
 - 接通以后同一批服务端 37 个和电脑场景都通过。server、jvmbridge、cc_system_devices 合计 918 个通过，原有 3 个忽略不动（target/levels-crates4.log）。
 - 自查：各维度沿用第 1 组的代数、备份和失败重写。只对开着的世界取快照，先交写线程再发保存事件，收尾等线程退出再逐个卸载。移除数据包不会动那个目录；命令按存档里的名字、区间找实体，数量不符或代数不符不恢复标签，不按盘上给的长度分配，见 missing_dimension_leaves_a_gap_in_entity_indices。断电、区域写失败、文件损坏和重新放回数据包的场景通过。没新增 unsafe 或绘制资源；次世界光照中心排序，区块变化不送画面，生成仍在后台。没有放宽测试。
+
+## 第五组：划出来的区块
+
+- 空接口先跑，服务端在 −64 层读到基岩，世界测试先发现对照组用了厚平地。换成原版超平坦预设（没有改断言），区外草方块通过，区内读到基岩、视野加载、生成记录三条各自失败。见 target/levels-red5.log 和 levels-red5-flat.log。
+- 自查：划区随仓库，不写盘。强制加载只套用改动，预览同样跳过生成；拿掉加载票立即卸，按空气做底可以改回去。客户端不知道划区，不能按种子补地形，沿用发整列的路径。矩形比较用整数，不枚举整片，不加线程、锁、unsafe 或绘制资源。服务端存了再开逐格对照，world 和 server 共 815 个通过（target/levels-crates5.log），未改弱断言。
