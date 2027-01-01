@@ -24,7 +24,7 @@ fn alone(test: &str, body: fn()) {
     }
     let module = module_path!().split_once("::").expect("在测试程序的模块里").1;
     let out = std::process::Command::new(std::env::current_exe().expect("找不到测试二进制"))
-        .args([format!("{module}::{test}").as_str(), "--exact", "--nocapture", "--test-threads=1"])
+        .args([format!("{module}::{test}").as_str(), "--exact", "--nocapture"])
         .env(CHILD, "1")
         .output()
         .expect("跑不起子进程");

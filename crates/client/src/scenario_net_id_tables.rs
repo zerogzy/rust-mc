@@ -63,9 +63,10 @@ fn 客户端看过又没了() {
         let mut server = dir.start();
         let mut r = Remote::enter(&mut server, &home, Scheme::Quic);
         r.settle(&mut server);
-        // 先走一遍：第一次用到时登记、一直留着的不算在后面
-        show(&mut r, &mut server, 0..36);
         let base = live_data();
+        // 物品栏清空后仍可能留有热身物品的引用，等活着的条数回到热身前再开始。
+        show(&mut r, &mut server, 0..36);
+        r.wait(&mut server, "热身物品的数据全部释放", |_, _| live_data() == base);
         for k in 1..=28 {
             show(&mut r, &mut server, k * 36..(k + 1) * 36);
         }
