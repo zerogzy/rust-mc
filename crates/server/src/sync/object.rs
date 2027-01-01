@@ -338,7 +338,7 @@ impl Seen {
         self.of.values_mut().for_each(|e| e.at.since += 1);
     }
 
-    pub fn send(&mut self, lv: &Level, to: &ConnectionHandle, near: &Interest, tracks: impl Fn(u32) -> bool) {
+    pub fn send(&mut self, lv: &Level, to: &ConnectionHandle, near: &Interest, viewer: u32, players: &super::player::Seen) {
         // 只对已经见过这个球的连接发，且在移除之前发。额外同步只走内存连接。
         for take in lv.orb_takes.iter().skip(self.takes) {
             let item_id = wire(Class::Object, take.key);
@@ -357,7 +357,7 @@ impl Seen {
             let id = wire(Class::Object, key);
             // 只在这个连接的副本里隐藏超出视距的目标。目标回来时，差量比较会重发编号。
             if let Thing::Orb(o) = &mut thing {
-                o.following = o.following.filter(|&id| tracks(id));
+                o.following = o.following.filter(|&id| id == viewer || players.tracks(id));
             }
             let pos = thing.pos();
             let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
@@ -390,7 +390,9 @@ impl Seen {
                     } else {
                         e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
                     }
-                    let v = (!e.thing.same(&thing)).then(|| match &thing {
+                    // 同轮先移除旧人再生成新人，副本已清空目标。即使球又选中了同一编号也要重发。
+                    let replaced = matches!(&thing, Thing::Orb(o) if o.following.is_some_and(|id| players.added(id)));
+                    let v = (replaced || !e.thing.same(&thing)).then(|| match &thing {
                         Thing::Timber(t) => {
                             let mut o = FriendlyByteBuf::new();
                             o.write_double(t.angle);

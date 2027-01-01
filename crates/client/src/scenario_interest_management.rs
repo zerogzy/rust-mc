@@ -209,6 +209,20 @@ fn 球还在视距内时目标走远再回来() {
     assert_eq!(s.game.join(next), id);
     tick(&mut s);
     assert_eq!(s.clients[0].replica.objects.orb(key).unwrap().following, None);
+    // 先让球重新跟上丙，再在同一次广播之间换成丁并推进世界，权威目标编号恰好不变。
+    let follow = |s: &mut Stage| {
+        s.game.tick_all(&mut Stored(&mut s.store), &mut [] as &mut [(u32, NoHost)]);
+        assert_eq!(s.game.lv.orbs.iter().find(|o| o.key == key).unwrap().following, Some(id));
+        tick(s);
+        assert_eq!(s.clients[0].replica.objects.orb(key).unwrap().following, Some(id));
+    };
+    follow(&mut s);
+    s.game.leave(id).unwrap();
+    let mut replacement = Someone::new(Me::new("D", Uuid::offline_player("D").0), GameMode::Creative);
+    replacement.player = Player::new(at(62.0), GameMode::Creative);
+    replacement.spawned = true;
+    assert_eq!(s.game.join(replacement), id);
+    follow(&mut s);
 }
 
 // interest-management / 只发够近的实体 / 单人不变

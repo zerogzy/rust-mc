@@ -187,7 +187,7 @@ impl Task<'_> {
         entity.send(scene, self.to, ticked, &near, &self.mods);
         item.send(scene, self.to, ticked, &near);
         player.send(scene, self.viewer, self.to, &near);
-        object.send(scene.lv, self.to, &near, |id| id == self.viewer.id || player.tracks(id));
+        object.send(scene.lv, self.to, &near, self.viewer.id, player);
         display.send(scene.things, self.to, &near);
     }
 }
