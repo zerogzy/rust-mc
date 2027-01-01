@@ -209,7 +209,7 @@ impl DedicatedServer {
         let mut state = State {
             dir: dir.to_owned(),
             given: (level.game.cmd.engine.dialogs().clone(), level.game.cmd.engine.enchantments().clone()),
-            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::registries(&level.game.cmd.engine), resource_pack, ..Default::default() }),
+            data: Arc::new(ServerData { brand: "rust-mc".into(), registries: crate::sync::registries(&level.game.cmd.engine, &level.game.lv.kind), resource_pack, ..Default::default() }),
             player_list,
             names: NameCache::load(dir.join("usercache.json")),
             account_server: account_server.clone(),
@@ -350,7 +350,7 @@ impl DedicatedServer {
             return;
         }
         self.state.given = (engine.dialogs().clone(), engine.enchantments().clone());
-        self.state.data = Arc::new(ServerData { registries: crate::sync::registries(engine), ..(*self.state.data).clone() });
+        self.state.data = Arc::new(ServerData { registries: crate::sync::registries(engine, &self.level.game.lv.kind), ..(*self.state.data).clone() });
     }
 
     fn receive(&mut self) {

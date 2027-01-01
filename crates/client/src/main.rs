@@ -944,6 +944,44 @@ fn light_upload(col: [i32; 2], l: std::sync::Arc<world::light::ColumnLight>, win
     gfx::LightColumn { col, window, source: std::sync::Arc::new(LightRows(l)) }
 }
 
+/// 方块表给建筑高度，登录包给类型的名字，配置时收到的注册表给这个类型的天空光。
+fn remote_terrain(height: world::LevelHeight, id: world::Identifier, registries: &protocol::RegistryAccess) -> Result<world::terrain_gen::Terrain, String> {
+    let mut kind = world::dimension::DimensionType::new(id, height.min_y(), height.height())?;
+    let key = world::Identifier::parse("minecraft:dimension_type").unwrap();
+    if let Some(bytes) = registries.registry(key).and_then(|r| r.data(id)) {
+        let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("维度类型 {id} 读不出来：{e}"))?;
+        kind.has_skylight = data["has_skylight"].as_bool().ok_or_else(|| format!("维度类型 {id} 缺少有效的 has_skylight"))?;
+    }
+    Ok(world::terrain_gen::Terrain::remote(kind))
+}
+
+#[test]
+fn 远程主世界按登录时收到的类型算天空光() {
+    let mut kind = world::dimension::DimensionType::overworld();
+    for sky in [false, true] {
+        kind.has_skylight = sky;
+        let types = server::sync::level_registries(&kind);
+        let terrain = Arc::new(remote_terrain(kind.height, kind.id, &types).unwrap());
+        let mut s = Streamer::receiver(terrain, 2, Arc::new(jobs::pools_of(1)));
+        let column = Arc::new(world::Column::with_height(kind.height));
+        for x in -1..=1 {
+            for z in -1..=1 {
+                s.receive([world::chunks::Change::Load((x, z), column.clone())]);
+            }
+        }
+        let end = Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            s.lights.update((0, 0), &s.store);
+            if let Some(light) = s.lights.column(0, 0) {
+                assert_eq!(light.get(3, 120, 2) & 0xff, if sky { 0xf0 } else { 0 });
+                break;
+            }
+            assert!(Instant::now() < end, "远程列没有算完光照");
+            std::thread::yield_now();
+        }
+    }
+}
+
 fn light_window_origin(height: world::LevelHeight, y: i32, current: i32) -> i32 {
     let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
     // 整个世界都放得下，窗口固定在底部，初始窗口也要校正。
@@ -4809,7 +4847,8 @@ impl App {
         let height = s.replica.chunk.height().ok_or("服务器没说世界多高")?;
         let view = self.view.min(s.replica.chunk.radius.max(2));
         let mut o = session::shadow(view, &self.pools, &self.options, hooks::shared(), false);
-        o.terrain = Arc::new(world::terrain_gen::Terrain::elsewhere(height)?);
+        let kind = s.replica.login.as_ref().ok_or("服务器没说维度类型")?.common_player_spawn_info.dimension_type;
+        o.terrain = Arc::new(remote_terrain(height, kind, &s.registries)?);
         o.streamer = Streamer::receiver(o.terrain.clone(), view, self.pools.clone());
         let mut replica = s.replica;
         replica.generator.pools = Some(self.pools.clone());
