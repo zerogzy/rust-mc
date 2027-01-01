@@ -57,7 +57,7 @@ pub fn stems(known: Known, packs: &[PathBuf], jar: Option<&Path>) -> Result<Stem
         .iter()
         .filter_map(|p| Pack::open(p).inspect_err(|e| world::log::warn(format!("{e}，跳过"))).ok())
         .collect();
-    let types = Types { packs: &packs, jar };
+    let types = Types { packs: &packs, jar, official: Default::default(), known: Default::default() };
     let mut files: BTreeMap<Identifier, (&Pack, String)> = BTreeMap::new();
     for p in &packs {
         for (id, file) in p.data("dimension", ".json") {
@@ -151,6 +151,8 @@ fn parse(p: &Pack, file: &str) -> Result<Value, String> {
 struct Types<'a> {
     packs: &'a [Pack],
     jar: Option<&'a Path>,
+    official: std::cell::OnceCell<Option<Pack>>,
+    known: std::cell::RefCell<BTreeMap<Identifier, DimensionType>>,
 }
 
 impl Types<'_> {
@@ -185,12 +187,22 @@ impl Types<'_> {
 
     /// 按名字找：数据包和模组 jar（后面的盖掉前面的）、官方 jar、引擎自带的。
     fn named(&self, id: Identifier) -> Result<DimensionType, String> {
+        if let Some(t) = self.known.borrow().get(&id) {
+            return Ok(t.clone());
+        }
+        let t = self.find(id)?;
+        self.known.borrow_mut().insert(id, t.clone());
+        Ok(t)
+    }
+
+    fn find(&self, id: Identifier) -> Result<DimensionType, String> {
         let file = format!("data/{}/dimension_type/{}.json", id.namespace(), id.path());
         let read = |b: Vec<u8>| serde_json::from_slice(&b).map_err(|e| format!("{file} 不是 JSON：{e}")).and_then(|v| DimensionType::from_json(id, &v));
         if let Some(b) = self.packs.iter().rev().find_map(|p| p.read(&file)) {
             return read(b);
         }
-        if let Some(b) = self.jar.and_then(|j| Pack::open(j).ok()?.read(&file)) {
+        let official = self.official.get_or_init(|| self.jar.and_then(|j| Pack::open(j).ok()));
+        if let Some(b) = official.as_ref().and_then(|j| j.read(&file)) {
             return read(b);
         }
         [DimensionType::overworld(), DimensionType::tall()].into_iter().find(|d| d.id == id).ok_or_else(|| format!("没有维度类型 {id}"))
@@ -207,6 +219,15 @@ fn own_folder(id: Identifier) -> Result<(), String> {
     let bad = |s: &str| s.is_empty() || s.ends_with('.') || device(s);
     if bad(id.namespace()) || id.path().split('/').any(bad) {
         return Err("这个名字不能当目录名".into());
+    }
+    // 父维度不一定这次开着。目录也不能占住它在磁盘上的文件、备份、区域目录。
+    for part in id.path().split('/').skip(1) {
+        let file = ["level.json", "generated.json", "biomes.json"].iter().any(|name| {
+            matches!(part.strip_prefix(*name), Some("" | ".tmp" | ".bak" | ".damaged" | ".unfinished"))
+        });
+        if file || part == "region" {
+            return Err(format!("目录名 {part} 和上级维度的存档冲突"));
+        }
     }
     Ok(())
 }
