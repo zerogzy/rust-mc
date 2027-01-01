@@ -18,6 +18,8 @@ use world::blocks::reg;
 pub const MAX_DEPTH: usize = 512;
 /// 一件物品里装的东西最多写多少字节：整条消息最多 8 MiB，留一点给包里别的。
 pub const MAX_INSIDE: usize = (8 << 20) - (64 << 10);
+/// 给包头、编号和同一包里最多 4096 格的空物品留余量。
+pub(crate) const MAX_ITEM: usize = (8 << 20) - (8 << 10);
 /// 文字最多多长。
 const MAX_TEXT: usize = 1 << 18;
 /// 烟花最多几颗星、一颗星最多几种颜色。
@@ -58,11 +60,17 @@ fn bad(why: impl Into<String>) -> CodecError {
 
 // ---------------------------------------------------------------- 写
 
+/// ITEM_STACK 编码长度上界：每个变长整数按五字节，标识符按 UTF-8 字节数。
+pub(crate) fn bound(i: &ItemStack) -> usize {
+    if i.is_empty() { 1 } else { 15 + i.components.iter().map(|(id, b)| 10 + id.as_str().len() + b.len()).sum::<usize>() }
+}
+
 pub fn write(s: &Stack) -> ItemStack {
     let mut out = plain(s);
     if !s.contents().is_empty() {
+        let budget = MAX_INSIDE.min(MAX_ITEM.saturating_sub(bound(&out) + 10 + NAMES.inside.as_str().len()));
         put(&mut out, NAMES.inside, |o| {
-            o.write_bytes(&inside(s)?);
+            o.write_bytes(&inside(s, budget)?);
             Ok(())
         });
     }
@@ -81,8 +89,9 @@ struct Node {
 
 /// `s` 装着的东西写成字节。同一份内容在包里要展开，先从里往外算好每份多长（每份只算一次），太长、太深的不写：
 /// 不先算的话，几份互相套着的内容能写到内存用完。
-fn inside(s: &Stack) -> Result<Vec<u8>, CodecError> {
+fn inside(s: &Stack, budget: usize) -> Result<Vec<u8>, CodecError> {
     let mut nodes: Vec<Node> = Vec::new();
+    let mut left = budget;
     let mut done: HashMap<usize, usize> = HashMap::new();
     // 里面的先写：第一次看到时先把里面没写的排上，第二次看到时里面的都写好了
     let mut todo = vec![s];
@@ -94,14 +103,14 @@ fn inside(s: &Stack) -> Result<Vec<u8>, CodecError> {
                 continue;
             }
             done.insert(s.contents_id(), nodes.len());
-            nodes.push(node(s.contents(), |s| done[&s.contents_id()], &nodes)?);
+            // 每份暂存的字节在成品里至少出现一次。重复引用只在展开长度里多算。
+            let part = node(s.contents(), |s| done[&s.contents_id()], &nodes, left, budget)?;
+            left -= part.bytes.len();
+            nodes.push(part);
         }
         todo.pop();
     }
     let top = nodes.last().ok_or_else(|| bad("里面是空的"))?;
-    if top.depth > MAX_DEPTH || top.len > MAX_INSIDE {
-        return Err(bad(format!("里面的东西套了 {} 层、{} 字节", top.depth, top.len)));
-    }
     let mut out = Vec::with_capacity(top.len);
     // (第几份, 抄到哪里, 填到第几个洞)
     let mut at = vec![(nodes.len() - 1, 0, 0)];
@@ -120,11 +129,19 @@ fn inside(s: &Stack) -> Result<Vec<u8>, CodecError> {
 }
 
 /// `of` = 里面的物品装着的是第几个写好的。
-fn node(items: &[Slot], of: impl Fn(&Stack) -> usize, nodes: &[Node]) -> Result<Node, CodecError> {
+fn node(items: &[Slot], of: impl Fn(&Stack) -> usize, nodes: &[Node], left: usize, budget: usize) -> Result<Node, CodecError> {
     let mut o = FriendlyByteBuf::new();
     let (mut holes, mut len, mut depth) = (Vec::new(), 0usize, 0);
     o.write_count(items.len())?;
+    let check = |bytes: usize, nested: usize| {
+        if bytes > left || bytes.saturating_add(nested) > budget {
+            Err(bad(format!("里面的东西超过 {budget} 字节")))
+        } else {
+            Ok(())
+        }
+    };
     for s in items {
+        check(o.len(), len)?;
         let Some(s) = s else {
             ITEM_STACK.encode(&mut o, &ItemStack::EMPTY)?;
             continue;
@@ -141,13 +158,16 @@ fn node(items: &[Slot], of: impl Fn(&Stack) -> usize, nodes: &[Node]) -> Result<
         bytes.pop();
         o = FriendlyByteBuf::with(bytes, None);
         let k = of(s);
-        // 太长的反正不写，长度写成什么都行
-        o.write_var_int(i32::try_from(nodes[k].len).unwrap_or(i32::MAX));
+        o.write_var_int(nodes[k].len as i32);
         holes.push((o.len(), k));
         len = len.saturating_add(nodes[k].len);
         depth = depth.max(nodes[k].depth);
     }
-    len = len.saturating_add(o.len());
+    check(o.len(), len)?;
+    if depth >= MAX_DEPTH {
+        return Err(bad(format!("里面的东西超过 {MAX_DEPTH} 层")));
+    }
+    len += o.len();
     Ok(Node { bytes: o.into_vec(), holes, len, depth: depth + 1 })
 }
 
@@ -516,6 +536,19 @@ mod tests {
         assert!(start.elapsed().as_secs() < 5, "用了 {:?}", start.elapsed());
         assert_eq!(i, plain(&s), "只写是什么、几个");
         assert_eq!(read(&i).unwrap(), Some(named("crate")));
+    }
+
+    #[test]
+    fn 单份临时字节和展开长度各有限额() {
+        let s = named("stick").with_title(Name::new(&"名".repeat(1024)));
+        let leaf = named("crate").with_contents(vec![Some(s)]);
+        let n = inside(&leaf, MAX_INSIDE).unwrap().len();
+        assert!(node(leaf.contents(), |_| unreachable!(), &[], n - 1, MAX_INSIDE).is_err());
+        let pair = named("crate").with_contents(vec![Some(leaf.clone()), Some(leaf)]);
+        let full = inside(&pair, MAX_INSIDE).unwrap();
+        assert!(full.len() > 2 * n);
+        assert_eq!(inside(&pair, full.len()).unwrap(), full);
+        assert!(inside(&pair, full.len() - 1).is_err());
     }
 
     /// 写得下和写不下的分界，写出来的一定读得回来。
