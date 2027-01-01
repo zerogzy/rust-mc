@@ -38,7 +38,7 @@ fn value(p: &Play, a: Attribute) -> f32 {
 
 /// 按住左键挖一块 `name`，要几刻。前提是蓄好了、手上没有别的事。
 #[track_caller]
-fn dig(p: &mut Play, name: &str) -> u32 {
+pub(crate) fn dig(p: &mut Play, name: &str) -> u32 {
     // 挖完一块要歇 5 刻才挖下一块（`MultiPlayerGameMode.destroyDelay`），换一双手免得算进来
     p.g.hands_on = Default::default();
     p.w.apply(&[(ROCK.to_array(), id(name))]);
@@ -179,14 +179,25 @@ fn 只换了附魔() {
 const FASTER: f32 = 1.615;
 
 // enchantment-effects / 踩着方块的附魔 / 灵魂疾行
+// vanilla-extra-soul-soil / 灵魂疾行在灵魂沙和灵魂土上 / 走上去再走开
 // 走稳以后每刻的位移 d = a + d × 方块的速度系数 × 0.6 × 0.91，a 和 `movement_speed` 成正比：
-// 游戏里还没有灵魂沙、灵魂土，数据包把蜂蜜块、安山岩算进 `soul_speed_blocks` 代替。蜂蜜块的系数和灵魂沙一样是 0.4，没附魔时是石头上的 (1 − 0.546) / (1 − 0.4 × 0.546) = 0.58086；
-// 灵魂疾行还给 `movement_efficiency` 加 1，系数变成 1（`LivingEntity.getBlockSpeedFactor`），只剩快的 1.615 倍。安山岩和灵魂土一样不拖慢
+// 灵魂沙的系数是 0.4，没附魔时是石头上的 (1 − 0.546) / (1 − 0.4 × 0.546) = 0.58086；灵魂土不拖慢。
+// 灵魂疾行还给 `movement_efficiency` 加 1，系数变成 1（`LivingEntity.getBlockSpeedFactor`），只剩快的 1.615 倍。
+// 灵魂沙、灵魂土不装数据包；蜂蜜块（系数同灵魂沙）、安山岩（同灵魂土）由数据包加进 `soul_speed_blocks`
 #[test]
 fn 灵魂疾行() {
-    for (soil, ench, ratio) in [("honey_block", NONE, 0.58086), ("honey_block", SOUL_SPEED, FASTER), ("andesite", NONE, 1.0), ("andesite", SOUL_SPEED, FASTER)] {
+    for (pack, soil, ench, ratio) in [
+        (false, "soul_sand", NONE, 0.58086),
+        (false, "soul_sand", SOUL_SPEED, FASTER),
+        (false, "soul_soil", NONE, 1.0),
+        (false, "soul_soil", SOUL_SPEED, FASTER),
+        (true, "honey_block", NONE, 0.58086),
+        (true, "honey_block", SOUL_SPEED, FASTER),
+        (true, "andesite", NONE, 1.0),
+        (true, "andesite", SOUL_SPEED, FASTER),
+    ] {
         let what = format!("{soil}，{ench:?}");
-        let mut p = on_souls();
+        let mut p = if pack { with_tag_pack() } else { Play::new() };
         p.wear("feet", "diamond_boots", ench);
         p.ready();
         // 石头 → 这种方块（z 从 10 到 39）→ 石头
@@ -208,15 +219,15 @@ fn 灵魂疾行() {
     }
 }
 
-/// 蜂蜜块、安山岩当灵魂沙、灵魂土用的一局。
-fn on_souls() -> Play {
+/// 装着把蜂蜜块、安山岩加进 `soul_speed_blocks` 的数据包的一局。
+fn with_tag_pack() -> Play {
     Play::over(crate::enchantments::soul_game(&crate::enchantments_jar::jar()))
 }
 
-/// 穿着灵魂疾行 III 站在一片当灵魂土用的安山岩上。
+/// 穿着灵魂疾行 III 站在一片灵魂土上。
 fn on_soul_soil() -> Play {
-    let mut p = on_souls();
-    fill(&mut p, [-2, 63, -2], [2, 63, 2], id("andesite"));
+    let mut p = Play::new();
+    fill(&mut p, [-2, 63, -2], [2, 63, 2], id("soul_soil"));
     p.ready();
     near(value(&p, Attribute::MovementSpeed), 0.1);
     p.wear("feet", "diamond_boots", SOUL_SPEED);
@@ -292,6 +303,7 @@ fn 站着不动不重算() {
 }
 
 // enchantment-effects / 踩着方块的附魔（需求正文：照 `runLocationChangedEffects` 算）
+// vanilla-extra-soul-soil / 灵魂疾行在灵魂沙和灵魂土上 / 磨靴子
 // soul_speed.json 的第二条：站在灵魂土上每换一格有 4% 磨 1 点（`amount` 是常数，不乘等级）。磨了的靴子算换了装备，又算一遍
 // （`equipmentHasChanged` 比整叠），所以每格平均 0.04 / 0.96 = 0.0417 点，方差 0.04 / 0.96² = 0.0434。
 // 1000 格：平均 41.7，标准差 6.6，下面留 5 个、上面留 6 个标准差
