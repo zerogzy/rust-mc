@@ -114,3 +114,53 @@ fn 右键塞进工具箱() {
         assert_eq!(inside, [bread(total)]);
     }
 }
+
+/// 物品数据的槽号从 0 起，第 24 号槽在工具箱界面之外。
+const HIDDEN_TOOLBOX_SLOT: usize = 24;
+
+fn toolbox_with_diamond() -> Stack {
+    let mut contents = vec![None; HIDDEN_TOOLBOX_SLOT + 1];
+    contents[HIDDEN_TOOLBOX_SLOT] = Some(Stack::named("diamond", 1).expect("有钻石"));
+    Stack::named("toolbox", 1).expect("有工具箱").with_contents(contents)
+}
+
+#[test]
+fn 右键塞进工具箱保留隐藏格() {
+    let (mut g, mut w) = (Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative), Flat::default());
+    let toolbox = toolbox_with_diamond();
+    let bread = Stack::named("bread", 4).expect("有面包");
+    let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Inv(9)).expect("物品栏里有第 9 格") as i16;
+    g.act(Action::SetCreativeModeSlot { slot_num, item: Some(toolbox.clone()) }, &mut w);
+    assert_eq!(g.inv.items[9].as_ref(), Some(&toolbox), "前提：创造模式发来的工具箱含隐藏格");
+
+    g.inv.carried = Some(bread.clone());
+    let container_id = g.menu.id;
+    g.act(Action::ContainerClick { container_id, slot_num, button_num: 1, input: ContainerInput::Pickup }, &mut w);
+    assert_eq!(g.inv.carried, None, "面包应已塞进工具箱");
+    let mut expected = toolbox.contents().to_vec();
+    expected[0] = Some(bread);
+    assert_eq!(g.inv.items[9].as_ref().expect("工具箱还在").contents(), expected.as_slice());
+}
+
+#[test]
+fn 打开主副手的工具箱编辑时保留隐藏格() {
+    for (hand, creative_slot) in [(Some(0), 36), (None, 45)] {
+        let (mut g, mut w) = (Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative), Flat::default());
+        let toolbox = toolbox_with_diamond();
+        let bread = Stack::named("bread", 4).expect("有面包");
+        g.act(Action::SetCreativeModeSlot { slot_num: creative_slot, item: Some(toolbox.clone()) }, &mut w);
+        assert_eq!(g.inv.hand(hand.is_none()).as_ref(), Some(&toolbox), "前提：这一手的工具箱含隐藏格");
+        assert!(g.open_toolbox(hand, &mut w), "前提：打开了手上的工具箱");
+        let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Box(0)).expect("工具箱有第 0 格") as i16;
+        let container_id = g.menu.id;
+
+        g.inv.carried = Some(bread.clone());
+        g.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::Pickup }, &mut w);
+        assert_eq!(g.inv.carried, None, "面包应已放进工具箱");
+        g.act(Action::ContainerClose { container_id }, &mut w);
+        assert!(g.menu.menu.is_none(), "前提：工具箱已关上");
+        let mut expected = toolbox.contents().to_vec();
+        expected[0] = Some(bread);
+        assert_eq!(g.inv.hand(hand.is_none()).as_ref().expect("工具箱还在手上").contents(), expected.as_slice(), "手上槽号 {hand:?}");
+    }
+}

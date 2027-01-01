@@ -440,12 +440,13 @@ impl Game {
 
     /// 手上工具箱界面里的东西写回物品（ComponentItemHandler 直接改物品的 GENERIC_ITEMS）。
     fn toolbox_writeback(&mut self, hand: Option<usize>) {
-        let items = self.lv.entities.get(&toolbox::hand(self.id)).map_or_else(Vec::new, |b| b.items.clone());
+        let Some(mut items) = self.lv.entities.get(&toolbox::hand(self.id)).map(|b| b.items.clone()) else { return };
         let s = match hand {
             Some(i) => &mut self.inv.items[i],
             None => &mut self.inv.offhand,
         };
         if let Some(st) = s.as_mut().filter(|x| x.name() == "toolbox") {
+            items.extend_from_slice(st.contents().get(toolbox::SLOTS..).unwrap_or_default());
             st.set_contents(items);
         }
     }

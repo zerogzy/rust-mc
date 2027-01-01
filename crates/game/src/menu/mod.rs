@@ -1201,6 +1201,7 @@ impl Container {
             return;
         }
         inv.carried = c.with(c.count - n);
+        items.extend_from_slice(b.contents().get(sim::tech::toolbox::SLOTS..).unwrap_or_default());
         self.set(inv, r, Some(b.with_contents(items)));
         self.fx.push(Fx::Out(UiOut::Sound { name: "item.bundle.insert", volume: 0.8, vary: true }));
     }
