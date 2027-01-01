@@ -839,7 +839,7 @@ fn 洞穴里只有方块光没有天空光() {
         assert_eq!(w.lights().light_at(2, 10, 2), (0, 0));
         assert!(g.lv.forceloads.insert((0, 0)));
         g.prepare_beside(w);
-        assert!(w.store.set_block(2, 5, 2, world::id_of("glowstone").unwrap()));
+        assert!(w.store.set_block(2, 5, 2, world::id_of("lava").unwrap()));
         g.prepare_beside(w);
         assert_eq!(w.lights().light_at(3, 5, 2), (0, 14));
         assert_eq!(w.lights().light_at(3, 120, 2), (0, 0));

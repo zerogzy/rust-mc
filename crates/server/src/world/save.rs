@@ -2436,7 +2436,7 @@ mod tests {
     fn secondary_tick_delay_cannot_wrap() {
         let mut lv = Level::new(1);
         lv.time = 1;
-        let d = LevelData { ticks: vec![(u64::MAX, 0, [0, 5, 0], false), (6, 0, [1, 5, 0], false)], ..Default::default() };
+        let d = LevelData { time: 1, ticks: vec![(u64::MAX, 0, [0, 5, 0], false), (6, 0, [1, 5, 0], false)], ..Default::default() };
         d.restore(&mut lv, &HashMap::new());
         let ticks = lv.waiting();
         assert_eq!(ticks.len(), 1);

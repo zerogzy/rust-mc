@@ -87,7 +87,7 @@ fn ticket_light_follows_deferred_neighbor() {
     store.add_dimension(cave, flat());
     assert!(store.turn_to(cave, &mut lights));
     store.generated.set_current(Vec::new());
-    let glow = world::id_of("glowstone").unwrap();
+    let glow = world::id_of("lava").unwrap();
     assert!(store.set_block(16, 5, 8, glow));
     assert!(store.generated.dirty);
     assert_eq!(store.generated.index_of((1, 0)), None);

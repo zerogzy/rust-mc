@@ -207,7 +207,7 @@ fn 打死了掉下来() {
     let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&g.player, &Default::default()), &drops, LevelData::default(), &g.mobs);
     let root = Root(testkit::temp_root("enchanted-gear"));
     testkit::write(&root.0, "w", &Default::default(), world).expect("写得成");
-    let file = std::fs::read_to_string(root.0.join("w").join("world.json")).expect("应有 world.json");
+    let file = std::fs::read_to_string(testkit::overworld_dir(&root.0, "w").join("level.json")).expect("应有主世界 level.json");
     assert!(file.contains("protection"), "文件里写的是附魔的名字，不是这次运行的编号");
 
     let l = save::open(&root.0, "w").expect("打得开");
