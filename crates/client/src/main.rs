@@ -946,6 +946,10 @@ fn light_upload(col: [i32; 2], l: std::sync::Arc<world::light::ColumnLight>, win
 
 fn light_window_origin(height: world::LevelHeight, y: i32, current: i32) -> i32 {
     let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
+    // 整个世界都放得下，窗口固定在底部，初始窗口也要校正。
+    if top <= bottom {
+        return bottom;
+    }
     if (112..240).contains(&(y - current)) || (current == bottom && y < bottom + 112) || (current == top && y >= top) {
         return current;
     }
