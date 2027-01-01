@@ -459,8 +459,8 @@ impl P<'_> {
                 return never();
             }
             CuredZombieVillager => {
-                (r.who("zombie")?, r.who("villager")?);
-                return never();
+                let (zombie, villager) = (r.who("zombie")?, r.who("villager")?);
+                Arc::new(move |e, d| on(e, d.who.first().copied(), &zombie) && on(e, d.who.get(1).copied(), &villager))
             }
             VillagerTrade => {
                 let (villager, item) = (r.who("villager")?, r.item("item")?);

@@ -9,6 +9,7 @@ use crate::collide::{self, Ctx};
 use crate::hooks::Why;
 use crate::level::View;
 use crate::mob::monster::SpawnFinish;
+use crate::mob::types::Attribute;
 use crate::mob::{flag, turn};
 use glam::{DVec3, IVec3};
 use world::BlockId;
@@ -87,6 +88,22 @@ impl GoalCtx<'_> {
                 }
             }
             EntityRef::Mob(_) => self.mobs.out.cry(at, name, volume, pitch),
+        }
+    }
+
+    /// 紧跟在打 `e` 的那一下（[`GoalCtx::hurt_entity`]，打中了才调）后面：往上抛 `up`，按它的击退抗性打折。玩家等真受了伤才抛。
+    pub fn throw_up(&mut self, e: EntityRef, up: f64) {
+        match e {
+            EntityRef::Human(id) => {
+                if let Some(i) = self.mobs.out.hits.iter().rposition(|h| h.3 == id) {
+                    self.mobs.out.hit_lifts.push((i, up));
+                }
+            }
+            EntityRef::Mob(id) => {
+                if let Some(o) = self.mobs.get_mut(id) {
+                    o.vel.y += up * (1.0 - o.attribute_value(Attribute::KnockbackResistance)).max(0.0);
+                }
+            }
         }
     }
 

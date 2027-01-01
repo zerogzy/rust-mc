@@ -129,6 +129,14 @@ impl SpawnFinish<'_> {
         self.mob
     }
 
+    /// `Mob.finalizeSpawn`：看多远差一点点，二十只里一只左撇子。变身（`convert_to`）不自动做，原版接着调 `finalizeSpawn` 的自己调。
+    pub fn finalize_mob(&mut self) {
+        let bonus = self.mobs.triangle(0.0, 0.114_850_000_000_000_01);
+        let left = self.mobs.f() < 0.05;
+        self.mob.set(flag::LEFT_HANDED, left);
+        self.add_permanent_modifier(Attribute::FollowRange, "minecraft:random_spawn_bonus", bonus, ModifierOperation::AddMultipliedBase);
+    }
+
     /// 一群里的另一只（`SpawnGroupData` 里记着编号的）。
     pub fn other_mut(&mut self, id: u32) -> Option<&mut Mob> {
         self.mobs.get_mut(id)
@@ -238,10 +246,8 @@ impl Mobs {
         let Some(f) = types::get(self.list[i].kind).and_then(|t| t.builder.class.finalize_spawn) else { return };
         let mut m = self.take_shell(i);
         let difficulty = self.difficulty_at(m.pos);
-        let bonus = self.triangle(0.0, 0.114_850_000_000_000_01);
-        m.set(flag::LEFT_HANDED, self.f() < 0.05);
         let mut c = SpawnFinish { mobs: self, mob: &mut m, difficulty, reason, group };
-        c.add_permanent_modifier(Attribute::FollowRange, "minecraft:random_spawn_bonus", bonus, ModifierOperation::AddMultipliedBase);
+        c.finalize_mob();
         f(&mut c);
         self.list[i] = m;
     }

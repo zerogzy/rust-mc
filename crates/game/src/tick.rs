@@ -7,6 +7,7 @@ use sim::entity_inside::{Cauldron, in_cauldron};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::{Game, Out};
+use sim::commands::{Done, EntityId};
 use crate::access::EditWorld;
 
 /// 没有人、没有强制加载的区块的世界，过几刻实体和方块实体就不走了（26.3 `ServerLevel.EMPTY_TIME_NO_TICK`）。
@@ -308,6 +309,19 @@ impl Game {
             self.list_bodies(shift);
             crate::access::edit(w, &mut self.lv, |e| out.edits.into_iter().for_each(|f| f(e)));
         }
+        for (from, to) in out.converted {
+            self.with_engine(w, |engine, host| engine.converted(host, from, to));
+        }
+        if !out.achieved.is_empty() {
+            // 已经记下的先算完，换了人就算到别人头上了
+            self.settle_own(w);
+            for (who, t, mobs) in out.achieved {
+                self.as_player(who, |g| {
+                    g.lv.notes.add(t, || Done { who: mobs.into_iter().map(EntityId::Mob).collect(), ..Done::default() });
+                    g.settle_own(w);
+                });
+            }
+        }
         self.roll_offers(out.offers, w);
         // 模组的动物让玩家做的事
         for (who, c) in out.asks {
@@ -330,6 +344,9 @@ impl Game {
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 out.ignite.iter().filter(|e| e.0 == n).for_each(|e| p.ignite(e.1));
                 knock_back(p, from, 0.4);
+                for l in out.hit_lifts.iter().filter(|l| l.0 == n) {
+                    p.throw_up(l.1);
+                }
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                 if let Some((_, mob, _)) = by {
                     self.mobs.landed(who, mob);

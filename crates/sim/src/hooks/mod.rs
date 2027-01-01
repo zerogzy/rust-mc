@@ -40,6 +40,8 @@ mod ext;
 mod entity;
 mod fluid;
 mod inside;
+mod blocks;
+pub use blocks::{BlockSource, DispenseFn, OnPlaceFn};
 mod time;
 pub use time::{TimeCtx, TimeService};
 mod trees;
@@ -121,6 +123,8 @@ pub struct Registrar<'e> {
     generators: world::generator::Registry,
     /// 去掉实体碰撞的方块：(模组 id, 标签, 实体在里面时的回调)（见 `inside.rs`）。
     no_collision: Vec<crate::entity_inside::Entry>,
+    /// 方块被放上、发射器的回调（vanilla-extra-iron-golem，见 `blocks.rs`）。
+    block_calls: blocks::Pending,
 }
 
 /// 注册过的方块：完整 id 和编号（原版、老模块先注册，模组注册时编号已经定了，不用延迟解析，design.md D4）。
@@ -397,7 +401,12 @@ fn check(mods: &[&ModDef]) -> Result<(), String> {
 /// 检查：id 照 `Identifier.isValidNamespace`（非空、只有 `a-z0-9_.-`、不是 `..`），不是 `minecraft`，不重复，
 /// 依赖存在而且排在前面。
 pub fn build(mods: &[&ModDef], env: &Env) -> Result<Hooks, String> {
-    run(mods, env).map(|r| r.hooks)
+    let mut r = run(mods, env)?;
+    // 编号按装着的注册表算：这样建的总线用在它的世界里。没人登记时不去碰它，免得把注册表提前冻结
+    if !r.block_calls.is_empty() {
+        r.hooks.block_calls = r.block_calls.resolve(world::blocks::reg())?;
+    }
+    Ok(r.hooks)
 }
 
 /// 检查、初始化，返回初始化完的 [`Registrar`]（事件总线已经排好序）。模组初始化期间 `reg()` 给临时表（design.md D3）。
@@ -419,6 +428,7 @@ fn run<'e>(mods: &[&ModDef], env: &'e Env) -> Result<Registrar<'e>, String> {
         feature_types: Vec::new(),
         generators: world::generator::Registry::builtin(),
         no_collision: Vec::new(),
+        block_calls: Default::default(),
     };
     world::blocks::during_init(|| {
         for (i, m) in mods.iter().enumerate() {
@@ -511,6 +521,7 @@ pub fn build_all_in(mods: &[&ModDef], env: &Env, jars: &modjar::Jars) -> Result<
     }
     let mut registry = content.finish()?;
     let entity_inside = crate::entity_inside::table(&r.no_collision, &mut registry)?;
+    r.hooks.block_calls = std::mem::take(&mut r.block_calls).resolve(&registry)?;
     let mut behaviors: Vec<Option<Box<dyn BlockBehaviour>>> = Vec::new();
     behaviors.resize_with(registry.blocks.len(), || None);
     for (b, f) in r.behaviors {
@@ -621,6 +632,8 @@ pub struct Hooks {
     jar_resources: Vec<(&'static str, &'static str)>,
     /// 按类型存的扩展数据（mod-client-ui D1，见 `ext.rs`）。
     exts: ext::Exts,
+    /// 方块被放上、发射器的回调（vanilla-extra-iron-golem，见 `blocks.rs`）。
+    pub(crate) block_calls: blocks::Table,
     /// 模组 id，按列表里的位置（处理器 panic 时写日志用，openspec 变更 vanilla-parity 的 design.md D1）。
     mods: Vec<&'static str>,
     // mod-interaction-events（design.md D1）
@@ -1319,6 +1332,8 @@ pub enum Why {
     Jockey,
     /// 一种变成另一种（`CONVERSION`）。
     Conversion,
+    /// 僵尸围攻这类事件放的（`EVENT`）。
+    Event,
     /// 别的事引起的，比如史莱姆死了裂开（`TRIGGERED`）。
     Triggered,
     /// 结构的模板里带的（`STRUCTURE`）。

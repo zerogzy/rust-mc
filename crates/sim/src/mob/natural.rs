@@ -112,9 +112,14 @@ fn dangerous(k: Kind, id: BlockId) -> bool {
 }
 
 /// `NaturalSpawner.isValidEmptySpawnBlock`。
-fn empty(k: Kind, id: BlockId) -> bool {
+pub(super) fn empty(k: Kind, id: BlockId) -> bool {
+    reg().state(id).fluid == 0 && empty_dry(k, id)
+}
+
+/// 同上，不看流体。
+pub(super) fn empty_dry(k: Kind, id: BlockId) -> bool {
     let s = reg().state(id);
-    !s.flag(block_flag::COLLISION_FULL) && !s.flag(block_flag::SIGNAL_SOURCE) && s.fluid == 0 && !reg().tag(id, "prevent_mob_spawning_inside") && !dangerous(k, id)
+    !s.flag(block_flag::COLLISION_FULL) && !s.flag(block_flag::SIGNAL_SOURCE) && !reg().tag(id, "prevent_mob_spawning_inside") && !dangerous(k, id)
 }
 
 /// 脚下的方块能不能站着生成（`BlockState.isValidSpawn`）：默认是顶面结实、亮度小于 14，几种方块另有规定。
@@ -156,6 +161,11 @@ impl Mobs {
     /// 天黑了多少（`Level.getSkyDarken`）。
     pub(super) fn sky_darken(&self) -> u8 {
         self.nature.dark
+    }
+
+    /// `Level.isBrightOutside`
+    pub fn is_bright_outside(&self) -> bool {
+        self.sky_darken() < 4
     }
 
     /// 天黑了多少，`Level::brief_mobs` 每刻抄来。
@@ -279,6 +289,12 @@ impl Mobs {
         }
     }
 
+    /// `Monster.checkMonsterSpawnRules(kind, level, reason, p, random)`：模组自己放怪物的时候问。
+    pub fn check_spawn_rules(&self, v: &impl View, kind: Kind, p: IVec3) -> bool {
+        // `Mob.checkMobSpawnRules`：站得住；自然生成那边由位置的种类看过了
+        valid_floor(kind, v.block(p - IVec3::Y)) && self.rules_ok(v, kind, p, &[])
+    }
+
     /// `SpawnPlacements.checkSpawnRules`。
     pub(super) fn rules_ok(&self, v: &impl View, kind: Kind, p: IVec3, players: &[Env]) -> bool {
         if monster(kind) && !self.world.spawns_monsters() {
@@ -292,7 +308,7 @@ impl Mobs {
                 let mut c = types::SpawnCtx::new(kind, p, v).seeded(self.rng);
                 c.sky_darken = self.nature.dark;
                 (c.seed, c.clock) = (self.seed as i64, self.hs.world.clock);
-                (c.night, c.thundering) = players.first().map_or((false, false), |e| (e.night(), e.thunder));
+                (c.night, c.thundering) = players.first().map_or((false, self.hs.world.thunder), |e| (e.night(), e.thunder));
                 rule(&c)
             }),
             None => {

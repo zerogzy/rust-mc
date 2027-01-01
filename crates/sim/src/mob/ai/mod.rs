@@ -195,6 +195,9 @@ impl Mobs {
         e.brain = Some(brain);
         if class.brain.is_some() {
             GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE }.tick_brain();
+        } else if m.following().is_some() {
+            // 没有 `Brain` 的，Goal 用 `move_along` 走着的路也要看走没走动、方块变没变
+            GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE }.tick_navigation();
         }
         self.class_custom_step(w, env, m);
         self.pick_up_loot(&Land(&view), env, m);

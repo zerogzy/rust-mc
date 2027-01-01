@@ -207,6 +207,22 @@ static SEAT_MOD: sim::hooks::ModDef = sim::hooks::ModDef {
     init: |r| drop(r.block("stool", world::blocks::BlockProps::of(), Stool)),
 };
 
+// player-movement / 服务端转头 / 坐在实体上转头不起来
+#[test]
+fn 坐着也转头() {
+    let mut r = Rig::seated();
+    r.g.walks = Some(Default::default());
+    r.ticks(1);
+    r.g.walks.as_mut().unwrap().out.clear();
+    let out = r.g.execute("rotate @s 45 20", sim::hooks::command::PermissionLevel::Gamemasters, &mut r.w);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    r.ticks(1);
+    assert_eq!(r.on(), Some(1));
+    let walk = r.g.walks.as_ref().unwrap();
+    assert!(walk.out.is_empty());
+    assert!(matches!(walk.rotations[..], [(0, sim::commands::Rotation::Angles(t))] if t == sim::commands::Turn::to([45.0, 20.0])));
+}
+
 // compat-bridge-seats / 起来 / 正文：换到别的座位（模组的凳子）告诉原来的实体
 #[test]
 fn 换到凳子上_告诉一次() {

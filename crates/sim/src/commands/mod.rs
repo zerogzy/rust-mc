@@ -13,7 +13,7 @@ mod cmd;
 mod component;
 mod conditions;
 mod coords;
-pub use coords::Turn;
+pub use coords::{Rotation, Turn, look};
 mod criteria;
 pub mod dialog;
 pub mod display;
@@ -162,6 +162,10 @@ pub trait Host {
     fn selected(&self) -> usize;
     /// 放进物品栏，返回放不下的个数（`Inventory.add`）。
     fn give(&mut self, s: crate::item::Stack) -> u8;
+    /// 传送先取差值，再让睡着的玩家起床。
+    fn wake_for_teleport(&mut self) {}
+    /// 命令只转头，不挪位置。
+    fn rotated(&mut self, _rotation: Rotation) {}
     /// 玩家被传送了：位置和朝向已经改好，`turn` 是怎么告诉他的客户端。
     fn teleported(&mut self, _turn: Turn) {}
     /// 玩家的聊天栏多一行。
