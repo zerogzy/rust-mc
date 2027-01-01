@@ -74,6 +74,7 @@ pub(crate) fn class() -> EntityClass {
         .goal(6, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false })
         .target_goal(2, Goal::Custom { name: "SpiderTargetGoal", new: || Box::new(SpiderTargetGoal(NearestAttackableTargetGoal::new("minecraft:player", true))) })
+        .target_goal(3, Goal::Custom { name: "SpiderTargetGoal", new: || Box::new(SpiderTargetGoal(NearestAttackableTargetGoal::new(crate::iron_golem::NAME, true))) })
         .can_be_affected(|e| e != Effect::Poison)
         .climbs_walls()
         .step_sound("minecraft:entity.spider.step")

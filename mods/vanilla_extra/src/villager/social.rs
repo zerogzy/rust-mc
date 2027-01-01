@@ -2,7 +2,7 @@
 // InteractWith.java、VillageBoundRandomStroll.java、SetWalkTargetFromLookTarget.java、StrollAroundPoi.java、SocializeAtBell.java、
 // TradeWithVillager.java、VillagerMakeLove.java、JumpOnBed.java、PlayTagWithOtherKids.java、SetLookAndInteract.java、ShowTradesToPlayer.java，
 // 和 net/minecraft/world/entity/npc/villager/Villager.java 的 gossip、getBreedOffspring
-// 改动：给村庄英雄送礼等袭击那个变更；聊天时召唤铁傀儡等铁傀儡那个变更
+// 改动：给村庄英雄送礼等袭击那个变更
 
 //! 闲逛、聚会、聊天、生孩子、小孩玩。
 
@@ -34,7 +34,7 @@ pub fn village_bound_stroll(speed: f32, xz: i32, y: i32) -> OneShot {
 }
 
 /// `BehaviorUtils.findSectionClosestToVillage(level, section, 2)`；没有更近的是 None。
-fn closest_section(c: &GoalCtx, here: IVec3) -> Option<IVec3> {
+pub fn closest_section(c: &GoalCtx, here: IVec3) -> Option<IVec3> {
     let s = here.div_euclid(IVec3::splat(16));
     let from = c.poi().section_level(s);
     let near = (-2..=2).flat_map(|z| (-2..=2).flat_map(move |y| (-2..=2).map(move |x| s + IVec3::new(x, y, z))));
@@ -242,6 +242,7 @@ fn gossip(c: &mut GoalCtx, other: u32, now: i64) {
     if let Some(d) = c.other_mut(other).and_then(|o| o.data_mut::<Villager>()) {
         d.last_gossip = now;
     }
+    crate::iron_golem::spawn_golem_if_needed(c, now, 5);
 }
 
 /// `TradeWithVillager`
