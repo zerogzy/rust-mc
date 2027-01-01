@@ -46,7 +46,9 @@ struct Turned<'a, W: EditWorld> {
 impl<W: EditWorld> Drop for Turned<'_, W> {
     fn drop(&mut self) {
         self.g.turn(self.k);
-        self.w.turn_to(self.back);
+        let restored = self.w.turn_to(self.back);
+        // 正在展开时保留原来的错误，避免析构里再次恐慌导致进程中止。
+        assert!(restored || std::thread::panicking(), "换不回 {} 的方块仓库", self.back);
     }
 }
 
@@ -57,6 +59,7 @@ impl Game {
         let mut mobs = Mobs::new(1);
         let mut drops = Drops::new();
         lv.share_ids(&self.lv);
+        lv.prepare_weather(self.lv.weather.raining, self.lv.weather.thundering);
         mobs.share_ids(&self.mobs);
         drops.share_ids(&self.drops);
         lv.set_hooks(self.lv.hooks.clone());

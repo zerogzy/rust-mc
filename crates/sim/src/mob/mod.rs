@@ -1744,14 +1744,14 @@ impl Mobs {
         let void = w.height().void();
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
-            if m.pos.y >= void || !m.alive() || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            if m.pos.y >= void || !m.alive() || (alone && !kept(&forced, m.pos)) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 continue;
             }
             self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
         }
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
-        self.list.retain(|m| m.death < GONE &&!gone(m) && !(peaceful && monster(m.kind)));
+        self.list.retain(|m| m.death < GONE && !gone(m) && !(peaceful && monster(m.kind) && (!alone || kept(&forced, m.pos))));
         self.forceloads = forced;
     }
 
@@ -2251,6 +2251,11 @@ impl Mobs {
         let mut k = 0;
         while k < self.shots.len() {
             let mut s = self.shots[k];
+            // 没有玩家时只有强制加载的区块里的抛射物走刻。
+            if self.players.is_empty() && (!kept(&self.forceloads, s.pos) || !w.column_loaded(s.pos.x.floor() as i32, s.pos.z.floor() as i32)) {
+                k += 1;
+                continue;
+            }
             s.age += 1;
             if s.arrow.is_some() {
                 if self.tick_arrow(w, &mut s) {

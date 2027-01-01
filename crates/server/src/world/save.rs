@@ -554,8 +554,7 @@ impl LevelData {
             // ServerLevel.prepareWeather：正在下的直接下到最大
             let (s, w) = (&self.weather, &mut lv.weather);
             (w.raining, w.thundering, w.rain_time, w.thunder_time) = (s.raining, s.thundering, s.rain_time, s.thunder_time);
-            (w.rain, w.thunder, w.wet) = (s.raining as u8 as f32, s.thundering as u8 as f32, s.raining as u8 as f32);
-            w.old = [w.rain, w.thunder];
+            lv.prepare_weather(s.raining, s.thundering);
         }
         lv.packs = self.packs.iter().map(|v| items(v)).collect();
         lv.wirenet = sim::tech::wire::Net::load(&self.wires);
@@ -2275,6 +2274,20 @@ mod tests {
         assert!(v.get("server_data").is_none(), "{v}");
         serde_json::from_value::<WorldData>(v).unwrap().restore_shared(&mut lv);
         assert!(lv.shared.attachments.save().is_none());
+    }
+
+    #[test]
+    fn weatherless_restore_keeps_only_shared_weather() {
+        let mut source = Level::new(1);
+        source.weather.set(2, 600);
+        let data = LevelData::capture(&source, None);
+        for sky in [true, false] {
+            let mut lv = Level::new(1);
+            Arc::make_mut(&mut lv.kind).has_skylight = sky;
+            data.restore(&mut lv, &HashMap::new());
+            assert_eq!((lv.weather.raining, lv.weather.thundering, lv.weather.rain_time), (true, true, 600));
+            assert_eq!((lv.weather.is_raining(), lv.weather.is_thundering()), (sky, sky));
+        }
     }
 
     #[test]

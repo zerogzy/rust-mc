@@ -104,7 +104,17 @@ impl Level {
 
     /// 这个世界有没有天气（`Level.canHaveWeather`）：有天空、没有顶盖、不是末地。
     pub fn can_have_weather(&self) -> bool {
-        self.kind.has_skylight && !self.kind.has_ceiling && self.dimension.to_string() != "minecraft:the_end"
+        self.kind.has_skylight && !self.kind.has_ceiling && self.dimension.as_str() != "minecraft:the_end"
+    }
+
+    /// 开世界时按共用的天气设本地强度（`ServerLevel.prepareWeather`）。
+    pub fn prepare_weather(&mut self, raining: bool, thundering: bool) {
+        let rain = self.can_have_weather() && raining;
+        let w = &mut self.weather;
+        w.rain = rain as u8 as f32;
+        w.thunder = (rain && thundering) as u8 as f32;
+        w.wet = w.rain;
+        w.old = [w.rain, w.thunder];
     }
 
     /// ServerLevel.advanceWeatherCycle。没有天气的世界什么都不动；倒计时是共用的，每个有天气的世界各走一次。

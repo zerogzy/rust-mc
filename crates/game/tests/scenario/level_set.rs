@@ -672,6 +672,74 @@ fn teams_reach_mobs_elsewhere() {
     assert!((apart(true) - 0.2).abs() < 1e-6, "不碰撞的队伍里的猪不该互相推");
 }
 
+// level-set / 天气 / 开世界时已有雷雨，露天的世界立即下到最大
+#[test]
+fn prepare_existing_rain() {
+    let (mut g, mut w) = game(&[], &[]);
+    g.lv.weather.set(2, 600);
+    let mut lv = Level::new(1);
+    lv.dimension = hills();
+    w.add(&lv.kind, hills());
+    g.add_level(lv);
+    inside(&mut g, &mut w, hills(), |g, _| {
+        assert_eq!(g.lv.weather.levels(1.0), [1.0, 1.0]);
+        assert_eq!(g.lv.weather.rain_time, 600);
+    });
+}
+
+// level-set / 没人的世界停下来 / 冻结时有过加载票，重新走刻时从零数
+#[test]
+fn frozen_ticket_resets_empty_time() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    let item = throw(&mut g, &mut w, cave(), DVec3::new(8.5, 8.0, 8.5), "cobblestone", 5);
+    ticks(&mut g, &mut w, 310);
+    assert_eq!(age(&mut g, &mut w, cave(), item), 299);
+    assert!(g.execute("tick freeze", PermissionLevel::Owners, &mut w).error.is_none());
+    force(&mut g, &mut w, cave());
+    ticks(&mut g, &mut w, 1);
+    inside(&mut g, &mut w, cave(), |g, _| g.lv.forceloads.clear());
+    assert_eq!(age(&mut g, &mut w, cave(), item), 299);
+    assert!(g.execute("tick unfreeze", PermissionLevel::Owners, &mut w).error.is_none());
+    ticks(&mut g, &mut w, 300);
+    assert_eq!(age(&mut g, &mut w, cave(), item), 598);
+}
+
+// level-set / 几个世界每刻轮流走 / 已登记的世界没有方块仓库时不能跳过
+#[test]
+#[should_panic(expected = "rmc_test:cave")]
+fn missing_store_stops_tick() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    w.lands.remove(&cave());
+    ticks(&mut g, &mut w, 1);
+}
+
+// level-set / 几个世界每刻轮流走 / 换不回原来的仓库不能接着写
+#[test]
+#[should_panic(expected = "minecraft:overworld")]
+fn missing_store_on_return() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    inside(&mut g, &mut w, cave(), |_, w| { w.lands.remove(&overworld()); });
+}
+
+// level-set / 几个世界每刻轮流走 / 没人时只走强制加载区块里的抛射物
+#[test]
+fn forced_shots_stay_in_range() {
+    let (mut g, mut w) = game(&[], &[cave()]);
+    inside(&mut g, &mut w, cave(), |g, _| {
+        g.lv.forceloads.insert((0, 0));
+        for i in 0..2 {
+            let mut shot = sim::mob::Shot::replica(i + 1, DVec3::new(8.0 + 32.0 * i as f64, 20.0, 8.0), STONE);
+            shot.vel = DVec3::X;
+            g.mobs.shots.push(shot);
+        }
+    });
+    ticks(&mut g, &mut w, 1);
+    inside(&mut g, &mut w, cave(), |g, _| {
+        assert!(g.mobs.shots[0].pos.x > 8.0);
+        assert_eq!(g.mobs.shots[1].pos.x, 40.0);
+    });
+}
+
 // 补充：没有人的世界里强制加载的区块，生物留着、照走，也不生成新的（怪物在 sim 的 scenario_world_rules_mobs）
 #[test]
 fn forced_chunks_without_players_keep_their_mobs() {

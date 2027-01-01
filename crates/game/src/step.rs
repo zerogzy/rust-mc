@@ -162,6 +162,8 @@ impl Game {
         self.moment(Moment::LevelPre, w);
         if ran {
             awake = self.world_part(w, &mut world, true);
+        } else {
+            self.reset_empty_if_active();
         }
         laps.split("world", &mut since);
         for (id, alive, t) in &mut people {
@@ -384,6 +386,7 @@ impl Game {
             // 冻结着函数照跑，也照刻速跑（`MinecraftServer.tickChildren`）
             self.command_tick(w);
             self.moment(Moment::LevelPre, w);
+            self.reset_empty_if_active();
             self.moment(Moment::LevelPost, w);
             self.beside_ticks(w, false);
             Ticked::default()
@@ -433,11 +436,12 @@ impl Game {
     }
 
     /// 主世界走完，别的世界按开的先后各走一刻（`MinecraftServer.tickChildren`，openspec 变更 level-set D3）。
-    /// `ran` 是假的（冻结着）时只有世界的那两个时刻事件。
+    /// 冻结时仍处理命令、加载票和世界事件。
     fn beside_ticks<W: EditWorld>(&mut self, w: &mut W, ran: bool) {
         for k in 0..self.elsewhere.len() {
             let dimension = self.other_level(k);
-            self.in_level(dimension, w, |g, w| g.beside_tick(w, ran));
+            self.in_level(dimension, w, |g, w| g.beside_tick(w, ran))
+                .unwrap_or_else(|| panic!("找不到 {dimension} 的方块仓库"));
         }
     }
 
@@ -447,7 +451,9 @@ impl Game {
         self.level_commands(w);
         self.settle_beds(w);
         self.moment(Moment::LevelPre, w);
-        if ran && self.world_part(w, &mut Ticked::default(), false) {
+        if !ran {
+            self.reset_empty_if_active();
+        } else if self.world_part(w, &mut Ticked::default(), false) {
             self.drops.drift(&*w, &self.lv.border.bounds());
             self.drops.sweep(&self.lv);
             self.machine_items(w);

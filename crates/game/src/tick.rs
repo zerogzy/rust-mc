@@ -388,6 +388,13 @@ impl Game {
         self.level_step(w, shift, true);
     }
 
+    /// 有加载票就重新计时，冻结时也一样（`ServerLevel.tick`）。
+    pub(crate) fn reset_empty_if_active(&mut self) {
+        if self.crowd() > 0 || !self.lv.forced.is_empty() || !self.lv.forceloads.is_empty() {
+            self.empty = 0;
+        }
+    }
+
     /// 正轮到的世界走一刻。`main` = 是主世界：时间和排期函数只有它推进（`ServerLevel.tickTime`）。
     /// 返回实体那一半走了没有：没有人、没有强制加载的区块，过了 [`EMPTY_TIME`] 刻就停下（`ServerLevel.tick` 的 `emptyTime`）。
     pub(crate) fn level_step(&mut self, w: &mut impl EditWorld, shift: bool, main: bool) -> bool {
@@ -397,9 +404,7 @@ impl Game {
         } else {
             self.lv.begin_beside();
         }
-        if self.crowd() > 0 || !self.lv.forced.is_empty() || !self.lv.forceloads.is_empty() {
-            self.empty = 0;
-        }
+        self.reset_empty_if_active();
         self.empty = self.empty.saturating_add(1);
         let awake = self.empty < EMPTY_TIME;
         let day = self.time.now();
