@@ -73,13 +73,14 @@ pub struct Still {
     pub bones: Vec<Mat4>,
 }
 
-/// 一个登记的层：烘焙结果和它的面在顶点数组里的范围、这一帧的实例 [近的（也投影子）, 远的]。
+/// 一个登记的层：烘焙结果和它的面在顶点数组里的范围、这一帧的实例。
 struct Layer {
     at: ModelLayerLocation,
     root: ModelPart,
     first_quad: u32,
     quads: u32,
-    bucket: [Vec<MobInstance>; 2],
+    /// 第几个下标 = 是那一只的第几层（身体是 0）；每份是 [近的（也投影子）, 远的]。
+    buckets: Vec<[Vec<MobInstance>; 2]>,
 }
 
 /// 一个渲染器和它声明的贴图、见过的模型（根零件的地址 → 第几个层）。
@@ -108,7 +109,7 @@ impl ModMobs {
             let first_quad = (vertices.len() / 96) as u32;
             vertices.extend_from_slice(&baked.faces);
             parts.push(baked.parts);
-            layers.push(Layer { at: *at, root: baked.root, first_quad, quads: (baked.faces.len() / 96) as u32, bucket: Default::default() });
+            layers.push(Layer { at: *at, root: baked.root, first_quad, quads: (baked.faces.len() / 96) as u32, buckets: Vec::new() });
         }
         // 2. 每个类型（同类型取最后登记的）造渲染器（EntityRenderers.createEntityRenderers）
         let mut entries: Vec<Entry> = Vec::new();
@@ -181,11 +182,11 @@ impl ModMobs {
         let mut out = None;
         for l in &mut self.layers {
             // 身体最先画，骨头从 0 开始
-            if let Some(i) = l.bucket[1].iter().find(|i| i.info[0] == 0) {
+            if let Some(i) = l.buckets.first().and_then(|b| b[1].iter().find(|i| i.info[0] == 0)) {
                 let size = self.sizes.iter().find(|s| s.0 == i.uv).map_or([16; 2], |s| s.1);
                 out = Some(Still { quads: l.first_quad..l.first_quad + l.quads, uv: i.uv, size, root: mat(&i.root), bones: bones.iter().map(mat).collect() });
             }
-            l.bucket.iter_mut().for_each(Vec::clear);
+            l.buckets.iter_mut().flatten().for_each(Vec::clear);
         }
         out
     }
@@ -272,7 +273,11 @@ impl ModMobs {
             let first_bone = bones.len() as u32;
             bones.extend(mats.iter().map(rows));
             let inst = MobInstance { root: whole, uv, light, tint: [color[0], color[1], color[2], red], info: [first_bone, glow as u32, 0, 0] };
-            layers[li].bucket[!near as usize].push(inst);
+            let buckets = &mut layers[li].buckets;
+            if buckets.len() <= count {
+                buckets.resize_with(count + 1, Default::default);
+            }
+            buckets[count][!near as usize].push(inst);
             count += 1;
         };
         let tint = renderer.model_tint(&state);
@@ -285,23 +290,24 @@ impl ModMobs {
         count
     }
 
-    /// 把这一帧放进桶里的实例按层接进 `out`（每个有实例的层一次绘制，近的也进阴影），然后清空桶。
+    /// 把这一帧放进桶里的实例接进 `out`（近的也进阴影），然后清空桶。先画所有的身体，再画第一层、第二层：贴在一起的几层是后画的
+    /// 盖住先画的，结果和原版 `renderColoredCutoutModel` 写 `order` 一样。同是第几层、又是同一个模型的合成一次绘制。
     pub fn flush(&mut self, out: &mut MobFrame) {
-        for l in &mut self.layers {
-            let [near, far] = &mut l.bucket;
-            if near.is_empty() && far.is_empty() {
-                continue;
+        let deepest = self.layers.iter().map(|l| l.buckets.len()).max().unwrap_or(0);
+        for order in 0..deepest {
+            for l in &mut self.layers {
+                let Some([near, far]) = l.buckets.get_mut(order).filter(|b| !b.iter().all(Vec::is_empty)) else { continue };
+                let first = out.mobs.len() as u32;
+                out.mobs.extend_from_slice(near);
+                out.mobs.extend_from_slice(far);
+                let draw = MobDraw { name: "", first_quad: l.first_quad, quads: l.quads, first, count: (near.len() + far.len()) as u32 };
+                out.draws.push(draw);
+                if !near.is_empty() {
+                    out.casters.push(MobDraw { count: near.len() as u32, ..draw });
+                }
+                near.clear();
+                far.clear();
             }
-            let first = out.mobs.len() as u32;
-            out.mobs.extend_from_slice(near);
-            out.mobs.extend_from_slice(far);
-            let draw = MobDraw { name: "", first_quad: l.first_quad, quads: l.quads, first, count: (near.len() + far.len()) as u32 };
-            out.draws.push(draw);
-            if !near.is_empty() {
-                out.casters.push(MobDraw { count: near.len() as u32, ..draw });
-            }
-            near.clear();
-            far.clear();
         }
     }
 }

@@ -877,6 +877,9 @@ struct MobData {
     /// `Brain` 的记忆，照原版的样子：`{"memories": {全名: {"value": …, "ttl": …}}}`（vanilla-extra-villagers design.md D10）。
     #[serde(rename = "Brain", default, skip_serializing_if = "Option::is_none")]
     brain: Option<serde_json::Value>,
+    /// 躺在哪张床上（原版的 `sleeping_pos`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sleeping_pos: Option<[i32; 3]>,
     /// 还要烧几刻（原版的 `Fire`）。
     #[serde(default, skip_serializing_if = "not_burning")]
     fire: i16,
@@ -1127,11 +1130,11 @@ impl MobData {
     fn of(m: &Mob) -> Self {
         let effects = m.effects.iter().map(|e| (e.effect.name().into(), e.duration, e.amplifier, e.visible, e.show_icon)).collect();
         let effect_ambient = m.effects.iter().filter(|e| e.ambient).map(|e| e.effect.name().into()).collect();
-        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases, brain } = m.save_ext();
+        let sim::mob::ext::SavedExt { attachments, mod_data, modifiers, bases, brain, sleeping_pos } = m.save_ext();
         let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
         let plain = sim::mob::monster::DropChances::default();
         let drop_chances = EquipmentSlot::ALL.into_iter().zip(m.drop_chances().0).zip(plain.0).filter(|((_, c), p)| c != p).map(|((s, c), _)| (s.name().to_string(), c)).collect();
-        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, sleeping_pos, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1157,7 +1160,7 @@ impl MobData {
                 .collect();
             // 同 leash：先放第几只 + 1，Mobs.restore 换成编号
             m.on = d.on.map_or(0, |i| i + 1);
-            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone(), brain: d.brain.clone() }, hooks);
+            m.load_ext(&sim::mob::ext::SavedExt { attachments: d.attachments.clone(), mod_data: d.mod_data.clone(), modifiers: d.modifiers.clone(), bases: d.bases.clone(), brain: d.brain.clone(), sleeping_pos: d.sleeping_pos }, hooks);
             m.fire = d.fire;
             for (slot, chance) in &d.drop_chances {
                 if let Some(s) = EquipmentSlot::named(slot) {

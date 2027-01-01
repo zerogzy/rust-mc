@@ -272,7 +272,7 @@ macro_rules! plain_memory {
         }
     )*};
 }
-plain_memory!(bool, i32, i64);
+plain_memory!(bool, i32, u32, i64);
 
 impl MemoryValue for IVec3 {}
 impl MemoryValue for Cause {}
@@ -386,4 +386,7 @@ memories! {
     LAST_SLEPT: i64 = saved("last_slept");
     LAST_WOKEN: i64 = saved("last_woken");
     LAST_WORKED_AT_POI: i64 = saved("last_worked_at_poi");
+    /// 地上的哪一件（编号）。
+    NEAREST_VISIBLE_WANTED_ITEM: u32 = new("nearest_visible_wanted_item");
+    ITEM_PICKUP_COOLDOWN_TICKS: i32 = new("item_pickup_cooldown_ticks");
 }

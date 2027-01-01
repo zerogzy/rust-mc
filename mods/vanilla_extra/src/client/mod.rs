@@ -12,12 +12,14 @@ pub mod enderman;
 pub mod fish;
 pub mod humanoid;
 pub mod loom;
+pub mod merchant;
 pub mod polar_bear;
 pub mod potion;
 pub mod shield;
 pub mod slime;
 pub mod spider;
 pub mod squid;
+pub mod villager;
 pub mod zombie_villager;
 
 use modapi::client::model::ModelLayerLocation;
@@ -52,6 +54,7 @@ pub struct Keys {
     pub squid: EntityKey,
     pub stray: EntityKey,
     pub zombie: EntityKey,
+    pub villager: EntityKey,
     pub zombie_villager: EntityKey,
 }
 
@@ -65,8 +68,10 @@ pub fn register(r: &mut Registrar, bow: ItemKey, banners: &[ItemKey], k: &Keys) 
     enderman::register(r, k.enderman);
     fish::register(r, &k.fish);
     humanoid::register(r, k, &on_head);
+    merchant::register(r);
     polar_bear::register(r, k.polar_bear);
     slime::register(r, k.slime, k.magma_cube);
     spider::register(r, k.spider, k.cave_spider);
     squid::register(r, k.squid, k.glow_squid);
+    villager::register(r, k.villager);
 }

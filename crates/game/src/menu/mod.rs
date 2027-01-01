@@ -1006,8 +1006,13 @@ impl Container {
                 if left.count == o.count {
                     return;
                 }
+                let n = self.inputs();
+                if let (Some(Menu::Entity(..)), Rule::Mob(rule)) = (self.menu, &mut self.rule) {
+                    rule.result_moved(&inv.craft[..n]);
+                }
                 self.take_result(inv);
-                if left.count > 0 {
+                // 交易的结果格当场又算一次，放不下的那几个就没了（`MerchantMenu.quickMoveStack`）
+                if left.count > 0 && !matches!(self.menu, Some(Menu::Entity(..))) {
                     self.fx.push(Fx::Throw(left));
                 }
             }

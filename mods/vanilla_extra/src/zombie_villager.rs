@@ -32,7 +32,7 @@ pub const TYPES: [(&str, &[&str]); 7] = [
     ("swamp", &["swamp", "mangrove_swamp"]),
     ("taiga", &["old_growth_spruce_taiga", "old_growth_pine_taiga", "windswept_gravelly_hills", "windswept_hills", "taiga", "windswept_forest"]),
 ];
-const PLAINS: u8 = 2;
+pub const PLAINS: u8 = 2;
 
 /// `VillagerData`：[`TYPES`]、[`PROFESSIONS`] 里第几个，几级。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,7 +53,7 @@ impl Default for VillagerData {
     }
 }
 
-fn short<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+pub fn short<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?.as_str().map(|s| s.trim_start_matches("minecraft:"))
 }
 
@@ -71,8 +71,8 @@ fn fields() -> EntityFields {
             zombie::read(d, input);
             let Some(v) = input.get("VillagerData") else { return };
             d.villager = VillagerData {
-                ty: short(v, "type").and_then(|n| TYPES.iter().position(|t| t.0 == n)).map_or(PLAINS, |i| i as u8),
-                profession: Some(short(v, "profession").and_then(|n| PROFESSIONS.iter().position(|p| *p == n)).unwrap_or(0) as u8),
+                ty: type_named(v),
+                profession: Some(profession_named(v)),
                 level: v.get("level").and_then(Value::as_u64).unwrap_or(1).clamp(1, 5) as u8,
                 finalized: true,
                 pending: false,
@@ -125,4 +125,14 @@ pub fn register(r: &mut Registrar) -> EntityKey {
     let key = crate::mob(r, "zombie_villager", builder, zombie::attributes());
     r.spawn_placement(key, SpawnPlacementType::OnGround, Heightmap::MotionBlockingNoLeaves, check_monster_spawn_rules, Operation::And);
     key
+}
+
+/// 存档里 `VillagerData` 写的是哪一种（`type`）；认不得的是平原。
+pub fn type_named(v: &Value) -> u8 {
+    short(v, "type").and_then(|n| TYPES.iter().position(|t| t.0 == n)).map_or(PLAINS, |i| i as u8)
+}
+
+/// 同上，职业（`profession`）；认不得的是没有职业。
+pub fn profession_named(v: &Value) -> u8 {
+    short(v, "profession").and_then(|n| PROFESSIONS.iter().position(|p| *p == n)).unwrap_or(0) as u8
 }

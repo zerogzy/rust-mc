@@ -1175,6 +1175,9 @@ impl Screen {
                 return;
             }
         }
+        if self.mod_menu_dragged(mx, my) {
+            return;
+        }
         if self.scrolling {
             self.drag_scroll(my);
             return;
@@ -1191,6 +1194,7 @@ impl Screen {
             self.skip_release = false;
             return;
         }
+        self.mod_menu_released();
         if self.scrolling {
             self.scrolling = false;
             return;

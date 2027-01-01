@@ -141,8 +141,8 @@ impl Env<'_, '_> {
         all.into_iter().filter_map(|id| loot.enchantment(id, &self.book)).collect()
     }
 
-    /// `EnchantRandomlyFunction`
-    pub(super) fn enchant_randomly(&mut self, i: Item, options: Option<&[String]>, only_compatible: bool) -> Item {
+    /// `EnchantRandomlyFunction`；`cost` 是 `include_additional_cost_component`。
+    pub(super) fn enchant_randomly(&mut self, i: Item, options: Option<&[String]>, only_compatible: bool, cost: bool) -> Item {
         let check = i.id != BOOK && only_compatible;
         let mut list = self.enchantments(options);
         list.retain(|e| !check || e.supports(&i.id));
@@ -153,6 +153,10 @@ impl Env<'_, '_> {
         let level = self.between(1, e.max_level);
         let mut out = book(i, false);
         upgrade(&mut out, &e.id, level);
+        if cost && self.p.trade {
+            let extra = 2 + self.rng.next_int_bounded(5 + level * 10) + 3 * level;
+            out.set(super::trade::ADDITIONAL_TRADE_COST, Some(Tag::Int(extra)));
+        }
         out
     }
 

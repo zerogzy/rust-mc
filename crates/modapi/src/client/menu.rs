@@ -34,6 +34,12 @@ pub trait MenuPainter: Send + Sync {
     fn mouse_clicked(&self, _mouse: (i32, i32), _button: u8) -> MenuClick {
         MenuClick::Pass
     }
+    /// 按着键挪动鼠标；返回自己用掉了没有（用掉了就不拖着分东西）。默认不管。
+    fn mouse_dragged(&self, _mouse: (i32, i32)) -> bool {
+        false
+    }
+    /// 鼠标松开。
+    fn mouse_released(&self) {}
     /// 滚轮（`dy` 往上是正的），在面板、模组的滚轮监听之前问。返回 true = 用掉了（`Screen.mouseScrolled` 的返回值）。默认不管。
     fn mouse_scrolled(&self, _mouse: (i32, i32), _dy: f64) -> bool {
         false
@@ -71,6 +77,8 @@ pub struct EntityMenuView<'a> {
     /// 原料格里的东西。
     pub inputs: &'a [Slot],
     pub result: Slot,
+    /// 界面的标题（规则给的，已经是现在的语言）。
+    pub title: &'a str,
     pub left: i32,
     pub top: i32,
 }

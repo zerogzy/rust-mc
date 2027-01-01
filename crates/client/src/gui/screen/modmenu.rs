@@ -134,6 +134,17 @@ impl Screen {
         self.painter().map_or(MenuClick::Pass, |p| p.mouse_clicked((mx as i32, my as i32), button))
     }
 
+    /// 按着键挪动鼠标，自己画的界面用掉了没有。
+    pub(super) fn mod_menu_dragged(&self, mx: f32, my: f32) -> bool {
+        self.painter().is_some_and(|p| p.mouse_dragged((mx as i32, my as i32)))
+    }
+
+    pub(super) fn mod_menu_released(&self) {
+        if let Some(p) = self.painter() {
+            p.mouse_released();
+        }
+    }
+
     /// 模组菜单的标题：方块实体的自定义名字，没有就是类型的翻译键。对着生物的、对着方块的合成菜单：规则给的标题（纯文字的发过来在 `title` 里），没有就是
     /// `container.<命名空间>.<路径>`。
     pub(crate) fn mod_menu_title(&self, gui: &Gui) -> String {
@@ -191,7 +202,8 @@ impl Screen {
             }
             if let Some(Menu::Entity(entity, _)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];
-                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result.clone(), left: self.left as i32, top: self.top as i32 }, &inv.items);
+                let title = self.mod_menu_title(gui);
+                p.see_entity(&EntityMenuView { entity, extra: &self.c.payload, inputs, result: self.c.result.clone(), title: &title, left: self.left as i32, top: self.top as i32 }, &inv.items);
             }
             if let Some(Menu::Block(pos, ..)) = self.menu {
                 let inputs = &inv.craft[..m.ty.inputs()];

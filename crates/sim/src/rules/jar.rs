@@ -47,6 +47,8 @@ pub(super) fn merge(j: &mut Value, jars: &modjar::Jars, types: &DataTypes) -> Ex
     let mut extra = Extra::default();
     recipes(j, jars, types, &mut extra);
     extra.loot = crate::loot::load(j, jars, types);
+    // 作息也在官方 jar 里，和上面两样一起在启动时读
+    crate::mob::brain_ai::schedule::load();
     if let Some(m) = j.as_object_mut() {
         m.remove(SPARE);
     }
