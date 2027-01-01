@@ -1291,7 +1291,10 @@ impl Edits<'_> {
             self.entity(p).title = s.title().clone();
         }
         if !s.contents().is_empty() {
-            self.entity(p).items = s.contents_sized(slots(kind(self.get(p))));
+            let n = crate::level::slot_count(self.get(p));
+            if n > 0 {
+                self.entity(p).items = s.contents_sized(n);
+            }
         }
         if !s.comps().is_empty() {
             self.unpack_components(p, &s);
