@@ -123,7 +123,7 @@ impl Game {
                 Lv::Pop { pos, stack } => drops.pop_resource(pos, stack),
                 Lv::Throw { pos, vel, stack } => drops.spawn_item(pos, vel, stack, 10),
                 Lv::Xp { pos, amount } => self.lv.award(&sim::mob::Land(w), pos, amount),
-                Lv::Orb { pos, value } => self.lv.spawn_orb(pos, value),
+                Lv::Orb { pos, value } => self.lv.spawn_orb(&sim::mob::Land(w), pos, value),
                 Lv::Scatter { pos, stack } => drops.scatter_from(pos, stack),
                 Lv::Sound { pos, name, volume, pitch } => {
                     let source = if name.starts_with("entity.lightning") { Source::Weather } else { Source::Blocks };

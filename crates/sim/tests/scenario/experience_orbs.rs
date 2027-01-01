@@ -535,6 +535,23 @@ fn 没有主人的爆炸不给() {
     assert_eq!(n, 0);
 }
 
+#[test]
+fn 生物引起的爆炸不给矿石经验() {
+    assert!(!sim::mob::is_player(1));
+    assert_eq!(blast(1).1, 0);
+}
+
+#[test]
+fn 繁殖直接生成的球有初速度且会脱困() {
+    let (w, mut lv) = new();
+    let at = DVec3::new(0.5, 63.9, 0.5);
+    lv.spawn_orb(&w, at, 5);
+    let [o] = lv.orbs.as_slice() else { panic!("五点不拆") };
+    assert_eq!(o.value, 5);
+    assert!(o.delta.length_squared() > 0.0);
+    assert!(o.pos.y >= 64.0);
+}
+
 // ---------------- 模组改经验 ----------------
 
 fn change_block_xp(r: &mut Registrar) {

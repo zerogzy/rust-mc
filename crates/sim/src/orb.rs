@@ -343,9 +343,20 @@ impl Level {
         self.orbs.push(orb);
     }
 
-    /// 在 `pos` 放一个 `value` 点的球，不拆、不并、不动（繁殖）。
-    pub fn spawn_orb(&mut self, pos: DVec3, value: i32) {
-        self.add_orb(Orb::new(pos, DVec3::ZERO, value));
+    /// 繁殖的球不拆、不并，和其他新球一样带初速度、尝试脱困。
+    pub fn spawn_orb(&mut self, w: &impl Blocks, pos: DVec3, value: i32) {
+        let mut o = self.new_orb(pos, DVec3::ZERO, value);
+        unstick(w, &self.border.bounds(), &mut o);
+        self.add_orb(o);
+    }
+
+    fn new_orb(&mut self, pos: DVec3, dir: DVec3, value: i32) -> Orb {
+        let mut r = || self.float() as f64;
+        let mut v = DVec3::new((r() * 0.2 - 0.1) * 2.0, r() * 0.2 * 2.0, (r() * 0.2 - 0.1) * 2.0);
+        if dir.dot(v) < 0.0 {
+            v = -v;
+        }
+        Orb::new(pos + dir.normalize_or_zero() * (SIZE * 0.5), v, value)
     }
 
     /// 在 `pos` 给出 `amount` 点经验，拆成几个球（`ExperienceOrb.award`）。
@@ -413,12 +424,8 @@ impl Level {
                 o.age = 0;
                 continue;
             }
-            let mut r = || self.float() as f64;
-            let mut v = DVec3::new((r() * 0.2 - 0.1) * 2.0, r() * 0.2 * 2.0, (r() * 0.2 - 0.1) * 2.0);
-            if dir.dot(v) < 0.0 {
-                v = -v;
-            }
-            self.add_orb(Orb::new(pos + dir.normalize_or_zero() * (SIZE * 0.5), v, value));
+            let o = self.new_orb(pos, dir, value);
+            self.add_orb(o);
         }
     }
 }

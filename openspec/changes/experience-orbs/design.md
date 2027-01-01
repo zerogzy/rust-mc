@@ -18,7 +18,7 @@
 
 新文件 `crates/sim/src/orb.rs`：`Orb { pos, old, delta, on_ground, value, count, age, health, tick, fire, following, key }`。给经验的地方都在 sim，放 game 就要再过一次事件；放 `Level` 和 `clouds` 一致，区块没加载时停着、存档、编号（`name_objects`）都有现成的做法。
 
-- `Level::award(世界, pos, amount)`、`award_toward(世界, pos, 大致方向, amount)`（给附魔之瓶），`Edits` 上也有一个 `award(pos, amount)`；要看世界是因为卡在方块里的新球要挪到旁边的空处；`Level::spawn_orb(pos, value)` 只给繁殖和以后的交易用，不拆。
+- `Level::award(世界, pos, amount)`、`award_toward(世界, pos, 大致方向, amount)`（给附魔之瓶），`Edits` 上也有一个 `award(pos, amount)`；要看世界是因为卡在方块里的新球要挪到旁边的空处；`Level::spawn_orb(世界, pos, value)` 只给繁殖和以后的交易用，不拆，仍有初速度且会脱困。
 - 编号要在并球时用到（除以 40 的余数），所以生成时当场编号，不等 `name_objects`。
 - 存档照原版的键（`Pos`、`Motion`、`Health`、`Age`、`Value`、`Count`、`Fire`），short 的几个按 i32 读再截断，写坏的数不会让整个世界读不进来；`following`、`tick` 不存。
 - 跟着玩家飞要看眼睛多高，`Body` 加 `eye`。

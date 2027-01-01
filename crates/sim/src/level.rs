@@ -1586,7 +1586,8 @@ impl Edits<'_> {
         if name == "spawner" {
             return 15 + self.int(15) + self.int(15);
         }
-        let n = if let Some((lo, hi)) = ore_xp(name) {
+        let ore = ore_xp(name);
+        let n = if let Some((lo, hi)) = ore {
             lo + self.int(hi - lo + 1)
         } else if (kind(id) == Kind::Mod || crate::behavior::overridden(id, crate::behavior::over::EXP_DROP))
             && let Some(b) = crate::behavior::of_state(id)
@@ -1596,7 +1597,7 @@ impl Edits<'_> {
             0
         };
         match tool {
-            Some(s) if n != 0 => {
+            Some(s) if n != 0 || ore.is_some() => {
                 let lv = &mut *self.lv;
                 let all = lv.enchantments.clone();
                 crate::enchantment_helper::block_experience(s, &all, &mut || lv.float(), n)
@@ -1918,11 +1919,11 @@ impl Edits<'_> {
                 self.prime_by(p, id, f, by);
                 continue;
             }
-            self.blast = radius;
-            let mut list = self.drops(p, id, Stack::named("iron_pickaxe", 1));
-            self.blast = None;
             // BlockBehaviour.onExplosionHit：玩家引起的才给经验，工具是空的
-            let mut xp = if by != 0 { self.block_xp(p, id, &None) } else { 0 };
+            let mut xp = if crate::mob::is_player(by) { self.block_xp(p, id, &None) } else { 0 };
+            self.blast = radius;
+            let mut list = self.drops(p, id, None);
+            self.blast = None;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
                 let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, xp, actor: None, block_entity: self.extra_at(p) };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
@@ -2043,7 +2044,7 @@ impl Edits<'_> {
                         // setRecipeUsed
                         if let Some(id) = rules().cooked_by(reg().block(id).name, s.id) {
                             match be.used.iter_mut().find(|u| u.0 == id) {
-                                Some(u) => u.1 = u.1.saturating_add(1),
+                                Some(u) => u.1 = u.1.wrapping_add(1),
                                 None => be.used.push((id, 1)),
                             }
                         }

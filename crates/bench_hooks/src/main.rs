@@ -478,7 +478,7 @@ fn orbs() {
             lv.bodies = vec![sim::level::Body { id: sim::mob::PLAYER, eye: 1.62, bbox: Aabb::at_feet(DVec3::new(32.0, 64.0, 32.0), 0.6, 1.8), kind: None, ..cow(0, DVec3::ZERO) }];
             for k in 0..n {
                 let at = DVec3::new((k % 50) as f64 * 1.28 + 0.5, 64.0, (k / 50) as f64 * 1.6 + 0.5);
-                lv.spawn_orb(at, 1 + k as i32);
+                lv.add_orb(sim::orb::Orb::new(at, DVec3::ZERO, 1 + k as i32));
             }
             let (mean, worst) = world_ticks(&mut lv, 400, |_, _| {});
             assert_eq!(lv.orbs.len(), n as usize, "一个都不该并掉、消失");
