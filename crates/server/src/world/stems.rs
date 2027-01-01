@@ -181,8 +181,19 @@ impl Types<'_> {
             }
             if generator::installed().resolve_generator(generator).as_str() == "minecraft:noise" {
                 let source = &settings["biome_source"];
-                if source.get("type").and_then(Value::as_str).is_none_or(|s| Identifier::parse(s).is_err()) {
-                    return Err("generator 的 biome_source 缺少有效的 type".into());
+                let name = |v: &Value| v.as_str().and_then(|s| Identifier::parse(s).ok());
+                let kind = name(&source["type"]).ok_or("generator 的 biome_source 缺少有效的 type")?;
+                match kind.as_str() {
+                    "minecraft:fixed" if name(&source["biome"]).is_none() => {
+                        return Err("generator 的 biome_source 缺少有效的 biome".into());
+                    }
+                    "minecraft:multi_noise" if name(&source["preset"]).is_none() => {
+                        let entry = |v: &Value| name(&v["biome"]).is_some() && v["parameters"].is_object();
+                        if !source["biomes"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(entry)) {
+                            return Err("generator 的 biome_source 缺少有效的 preset 或 biomes".into());
+                        }
+                    }
+                    _ => {}
                 }
                 let noise = &settings["settings"];
                 if !noise.is_object() && noise.as_str().is_none_or(|s| Identifier::parse(s).is_err()) {
