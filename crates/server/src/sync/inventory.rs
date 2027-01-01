@@ -302,16 +302,36 @@ impl Seen {
     }
 
     fn whole(&mut self, c: &Container, inv: &Inventory, to: &ConnectionHandle) {
-        self.slots = c.slots.iter().map(|&r| c.get(inv, r)).collect();
-        for (&r, now) in c.slots.iter().zip(&self.slots) {
-            if let Some(k) = own_of(r) {
-                self.own[k] = now.clone();
-            }
-        }
+        self.slots.clear();
         self.carried = inv.carried.clone();
+        let carried_item = wire(&self.carried);
+        // 先给包头和每格的空物品各留够地方。装不下的格子随后单独发。
+        let mut left = ((8usize << 20) - 32 - c.slots.len()).saturating_sub(stack::bound(&carried_item));
+        let mut items = Vec::with_capacity(c.slots.len());
+        let mut later = Vec::new();
+        for (i, &r) in c.slots.iter().enumerate() {
+            let mut now = c.get(inv, r);
+            let item = wire(&now);
+            let extra = stack::bound(&item) - 1;
+            if extra <= left {
+                left -= extra;
+                items.push(item);
+            } else {
+                items.push(ItemStack::EMPTY);
+                later.push((i, r));
+            }
+            if let Some(k) = own_of(r) {
+                self.own[k] = now.take();
+            }
+            self.slots.push(if matches!(r, SlotRef::Extra(_)) { None } else { now });
+        }
         let state_id = self.next();
-        let items = self.slots.iter().map(wire).collect();
-        let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item: wire(&self.carried) });
+        let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item });
+        for (i, r) in later {
+            let state_id = self.next();
+            let item_stack = wire(&c.get(inv, r));
+            let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack });
+        }
     }
 
     fn changes(&mut self, c: &Container, inv: &Inventory, to: &ConnectionHandle) {

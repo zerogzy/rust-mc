@@ -9,8 +9,11 @@ use glam::{DVec3, IVec3};
 use net::{ClientConfig, Listener, ServerConfig};
 use protocol::game::inventory::*;
 use protocol::game::player::{ClientboundSetHeldSlot, ServerboundPickItemFromBlock};
-use protocol::game::types::ItemStack;
-use protocol::{ClientConnection, ClientEvent, ClientOptions, Component, GameProfile, HANDSHAKE_VERSION, Protocols, Received, ServerOptions};
+use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::{
+    ClientConnection, ClientEvent, ClientOptions, Component, ConnectionProtocol, FriendlyByteBuf, GameProfile, HANDSHAKE_VERSION, PacketFlow, Protocols, Received,
+    ServerOptions, StreamCodec,
+};
 use server::sync::inventory::{MAX_EXTRA, read_menu, write_menu};
 use server::{EmbeddedHooks, Server, stack};
 use sim::Blocks;
@@ -290,13 +293,17 @@ impl Room {
 
     /// 走一刻，照专用服务器的次序：收、办、走、打开右键点的容器、发。
     fn tick(&mut self) {
+        self.tick_observing(|_| {});
+    }
+
+    fn tick_observing(&mut self, observe: impl FnMut(&Received)) {
         self.s.receive(&mut self.g, &mut EmbeddedHooks);
         self.s.requests(&mut self.g, &mut self.w);
         let round = self.g.tick_all(&mut self.w, &mut [] as &mut [(u32, NoHost)]);
         server::action::opened(&mut self.g, &mut self.w, &round);
         self.s.chat(&mut self.g);
         self.s.send(&mut self.g);
-        self.collect();
+        self.collect(observe);
     }
 
     /// 两刻之间收发一次，不走刻。
@@ -306,11 +313,11 @@ impl Room {
         self.s.requests(&mut self.g, &mut self.w);
         self.s.chat(&mut self.g);
         self.s.send_changes(&mut self.g);
-        self.collect();
+        self.collect(|_| {});
         assert_eq!(self.g.ticks, ticks, "没有走刻");
     }
 
-    fn collect(&mut self) {
+    fn collect(&mut self, mut observe: impl FnMut(&Received)) {
         for p in &mut self.people {
             p.c.tick(&mut ());
             let mut list = Vec::new();
@@ -320,7 +327,7 @@ impl Room {
                 ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
                 _ => {}
             });
-            p.got = list.iter().filter_map(|r| p.view.take(r)).collect();
+            p.got = list.iter().inspect(|r| observe(r)).filter_map(|r| p.view.take(r)).collect();
         }
     }
 
@@ -480,6 +487,101 @@ fn 死亡和重生() {
 }
 
 // ---------------- 开着的容器经包同步 ----------------
+
+// net-inventory / 开着的容器经包同步 / 打开箱子（两件大容器随全量同步送到）
+#[test]
+fn 全量同步送到两个大容器和鼠标上的物品() {
+    const MIB: usize = 1 << 20;
+    let mut r = Room::new(GameMode::Survival);
+    let boxes = ["rmc-review1-full-left-", "rmc-review1-full-right-"].map(|prefix| {
+        let title = format!("{prefix}{}", "名".repeat(8 << 10));
+        let inside = st("stick", 1).unwrap().with_title(Name::new(&title));
+        let boxed = st("shulker_box", 1).unwrap().with_contents(vec![Some(inside); 192]);
+        let mut out = FriendlyByteBuf::new();
+        ITEM_STACK.encode(&mut out, &stack::write(&boxed)).expect("单件容器应当能编码");
+        let len = out.into_vec().len();
+        assert!(10 * len > 42 * MIB && len < 8 * MIB, "前提：单件大于 4.2 MiB 且放得进一条消息，实际 {len} 字节");
+        boxed
+    });
+    let carried = st("torch", 3);
+    r.g.inv.items[9] = Some(boxes[0].clone());
+    r.g.inv.items[10] = Some(boxes[1].clone());
+    r.g.inv.carried = carried.clone();
+    r.put(AT, "chest", &[]);
+    r.on(A, |g, w| g.open_menu(chest(AT), w.block(AT.x, AT.y, AT.z), w));
+
+    let protocols = Protocols::game(Arc::default()).expect("包表建得起来");
+    let play = protocols.get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None);
+    let mut view = View::new();
+    let mut opened_chest = false;
+    let mut full = false;
+    r.tick_observing(|p| {
+        if p.is::<ClientboundAdvancedOpenScreen>()
+            || p.is::<ClientboundContainerSetContent>()
+            || p.is::<ClientboundContainerSetSlot>()
+            || p.is::<ClientboundSetPlayerInventory>()
+            || p.is::<ClientboundSetCursorItem>()
+        {
+            let bytes = play.encode(&*p.packet).expect("收到的物品栏包应当能编码");
+            assert!(bytes.len() <= 8 * MIB, "物品栏包有 {} 字节，超过 8 MiB", bytes.len());
+            let packet = play.decode(&bytes).expect("物品栏包应当能解码");
+            match view.take(&packet) {
+                Some(Got::Open { menu, .. }) => opened_chest = menu == chest(AT),
+                Some(Got::Content { .. }) => full |= opened_chest,
+                _ => {}
+            }
+        }
+    });
+    assert!(full && view.id != 0, "打开箱子时应收到全量物品栏同步");
+    for (slot, want) in [9, 10].into_iter().zip(boxes) {
+        assert_eq!(stack::read(&view.own[slot]).expect("背包里的容器应当能还原"), Some(want), "背包第 {slot} 格");
+    }
+    assert_eq!(stack::read(&view.carried).expect("鼠标上的物品应当能还原"), carried);
+    r.stays();
+}
+
+// item-data / 没有物品拿着就释放 / 客户端看过又没了（全量同步后增量清空）
+#[test]
+fn 全量同步后增量清空释放名字() {
+    let chest_title = "rmc-review1-full-then-clear-chest";
+    let player_title = "rmc-review1-full-then-clear-player";
+    for title in [chest_title, player_title] {
+        assert!(!sim::item::is_title_registered(title), "前提：名字 {title} 还没用过");
+    }
+    let mut r = Room::new(GameMode::Survival);
+    let named_stick = |title| Some(st("stick", 1).unwrap().with_title(Name::new(title)));
+    r.put(AT, "chest", &[(0, named_stick(chest_title))]);
+    r.g.inv.items[9] = named_stick(player_title);
+    r.open(A, chest(AT));
+
+    let person = &r.people[A];
+    assert_whole(&person.got[1..]);
+    let Got::Content { items, .. } = &person.got[1] else { unreachable!("上面查过全量内容") };
+    let player_menu_slot = person.view.layout.iter().position(|slot| *slot == SlotRef::Inv(9)).expect("箱子界面应包含背包第 9 格");
+    let open_id = person.view.id;
+    for (slot, title) in [(0, chest_title), (player_menu_slot, player_title)] {
+        assert_eq!(person.view.slot(slot), &items[slot], "全量内容应写入客户端第 {slot} 格");
+        let shown = stack::read(&items[slot]).expect("应当能还原全量同步里的物品").expect("全量同步的格子里应有物品");
+        assert_eq!(shown.title().as_str(), title, "全量同步的第 {slot} 格");
+        assert!(sim::item::is_title_registered(title), "物品还活着时应查得到名字 {title}");
+    }
+
+    r.g.lv.entities.get_mut(&AT).expect("箱子还在").items[0] = None;
+    r.g.inv.items[9] = None;
+    r.tick();
+
+    let person = &r.people[A];
+    assert_eq!(person.view.id, open_id, "增量更新后箱子还开着");
+    assert_eq!(
+        person.got,
+        [Got::Slot(0, ItemStack::EMPTY), Got::Slot(player_menu_slot as i16, ItemStack::EMPTY)],
+        "只增量清掉箱子第 0 格和背包第 9 格"
+    );
+    for (slot, title) in [(&person.view.slots[0], chest_title), (&person.view.own[9], player_title)] {
+        assert!(stack::read(slot).expect("应当能读到清空后的格子").is_none(), "客户端原来放着 {title} 的格子已空");
+        assert!(!sim::item::is_title_registered(title), "箱子还开着时，清空的物品名 {title} 应当释放");
+    }
+}
 
 // net-inventory / 开着的容器经包同步 / 打开箱子（没起名的标题是空的，客户端照方块的名字写）
 #[test]
