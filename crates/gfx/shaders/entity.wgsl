@@ -151,7 +151,7 @@ fn fs_glass(v: VOut) -> GOut {
     let t = texel(v);
     let c = vec4(t.rgb, t.a * v.color.a);
     // 阴影随亮度渐隐，不走普通模型的 ALPHA_CUTOUT。
-    if c.a < select(0.1, 0.0, v.info.w == 4u) || textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0) > v.pos.z {
+    if (c.a < 0.1 && v.info.w != 4u) || c.a == 0.0 || textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0) > v.pos.z {
         discard;
     }
     var o = shade(v);
