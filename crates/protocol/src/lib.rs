@@ -61,7 +61,7 @@ pub use negotiation::{ModDifference, ModInfo, NegotiableNetworkComponent, Negoti
 pub use packets::{ClientInformation, Protocols, ResourcePackAction, ResourcePackPush, ResourcePackResponse};
 pub use payload::{
     AnyPayload, CustomPacketPayload, HandlerFn, HandlerThread, NetworkRegistry, PayloadContext, PayloadRegistrar, Payloads,
-    RegisterClientPayloadHandlersEvent, RegisterPayloadHandlersEvent, RegistrationError,
+    RegisterClientPayloadHandlersEvent, RegisterPayloadHandlersEvent, RegistrationError, SplitPacketPayload,
 };
 pub use registry::{
     KnownPack, Registry, RegistryAccess, RegistryAccessBuilder, RegistryEntry, RegistrySnapshot,

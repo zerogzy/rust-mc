@@ -16,6 +16,8 @@ use sim::hooks::{Hooks, PayloadFlow, PayloadValue};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+pub(crate) mod split;
+
 /// 界面的动作最多多少字节（openspec 变更 net-screens D2）。
 const MAX_UI: usize = 32 << 10;
 /// 客户端最多记多少个服务器发来的语言键、声音名。
@@ -91,6 +93,9 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
         |e| register(e, hooks),
         |e| {
             let (hidden, extra) = (down.clone(), down.clone());
+            if hooks.payload_types().iter().any(|t| t.split) {
+                split::receive(e, hooks.clone());
+            }
             e.register(move |p: &OutPayload, ctx| down(Down::Out(p.0.clone()), ctx));
             e.register(move |p: &HiddenPayload, ctx| hidden(Down::Hidden(p.0.clone()), ctx));
             e.register(move |p: &MenuExtraPayload, ctx| extra(Down::MenuExtra(p.0, p.1.clone()), ctx));
@@ -104,6 +109,9 @@ pub fn client_registry(hooks: &Arc<Hooks>, down: impl Fn(Down, &mut PayloadConte
 }
 
 fn register(e: &mut RegisterPayloadHandlersEvent, hooks: &Hooks) {
+    if hooks.payload_types().iter().any(|t| t.split) {
+        split::register(e);
+    }
     e.registrar("rmc", "1")
         .optional()
         .play_to_server(of(write_ui, read_ui), |p: &UiPayload, ctx| put(ctx, Got::Ui(p.0.clone())))

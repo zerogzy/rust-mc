@@ -63,6 +63,7 @@ pub struct ServerPlayer {
     load: Load,
     /// 他的脚步声和裂纹，告诉别人用。
     heard: Heard,
+    split: payloads::split::Outgoing,
 }
 
 impl ServerPlayer {
@@ -230,7 +231,7 @@ impl Server {
             match events.last().expect("刚放进去") {
                 ServerEvent::PlayerJoined { connection, profile, registries, .. } => {
                     let seen = Seen { dialog: dialog::Seen::new(registries), enchantment: enchantment::Seen::new(registries), ..Default::default() };
-                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen, acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default() });
+                    self.players.push(ServerPlayer { connection: connection.clone(), profile: profile.clone(), id: None, seen, acks: Acks::default(), page: None, aimed: 0.0, listed: Vec::new(), load: Load::default(), heard: Heard::default(), split: Default::default() });
                 }
                 ServerEvent::PlayerLeft { connection, .. } => self.players.retain(|p| p.connection != *connection),
                 // 这时他可能还没有编号，由拿到事件的一方在他进来以后办（[`Self::update_options`]）
@@ -666,7 +667,7 @@ impl Server {
         // 换人之前就写上了名字，剩下的是现在这个人的
         hooks.address_replies(&game.cmd.me.name);
         for (kind, to, value) in hooks.take_payloads_to_client() {
-            for p in &self.players {
+            for p in &mut self.players {
                 let local = self.embedded && p.id == Some(sim::mob::PLAYER);
                 let named = |name: &String| p.profile.name == *name || local && game.cmd.me.name == *name;
                 let his = match &to {
@@ -682,10 +683,15 @@ impl Server {
                 };
                 if his && local {
                     self.to_local.push((kind, value.clone()));
+                } else if his && hooks.payload_types().get(kind).is_some_and(|t| t.split) {
+                    p.split.push(&p.connection, hooks.payload_types()[kind].name.as_str(), value.clone());
                 } else if his {
                     payloads::send(&p.connection, hooks, kind, value.clone());
                 }
             }
+        }
+        for p in &mut self.players {
+            p.split.flush(&p.connection);
         }
     }
 

@@ -81,6 +81,37 @@ fn keep(h: Handles) {
 
 const ONE: ModDef = ModDef { id: "rmc_test_net", deps: &[], init: |r| keep(register(r, "1")) };
 const TWO: ModDef = ModDef { id: "rmc_test_net", deps: &[], init: |r| keep(register(r, "2")) };
+/// 两个各占 4.5 MiB 的箱子和紧随其后的小消息，经过真正的专用服连接。
+const LARGE: ModDef = ModDef {
+    id: "rmc_test_net",
+    deps: &[],
+    init: |r| {
+        use modapi::payload::{CodecError, Reader, Writer, of};
+        fn write(o: &mut Writer, n: &i32) -> Result<(), CodecError> {
+            o.write_var_int(*n);
+            if *n == 9 {
+                for slot in [17, 23] {
+                    o.write_byte_array(&vec![slot; 9 << 19])?;
+                }
+            }
+            Ok(())
+        }
+        fn read(i: &mut Reader) -> Result<i32, CodecError> {
+            let n = i.read_var_int()?;
+            if n == 9 {
+                for slot in [17, 23] {
+                    let b = i.read_byte_array()?;
+                    assert_eq!(b.len(), 9 << 19);
+                    assert!(b.iter().all(|&x| x == slot));
+                }
+            }
+            Ok(n)
+        }
+        let mut h = register(r, "1");
+        h.note = r.payloads("1").split().play_to_client("large", of(write, read), seen);
+        keep(h);
+    },
+};
 /// 消息和 [`ONE`] 一样，另外有人右键方块时用 `note` 给正在处理的玩家发 1。
 const CLICK: ModDef = ModDef {
     id: "rmc_test_net",
@@ -195,6 +226,24 @@ fn hold(server: &mut DedicatedServer, name: &str, slot: usize, item: &str) {
 }
 
 // ---------------------------------------------------------------- 联机时的消息
+
+#[test]
+fn 大物品界面分片后仍按顺序交付一次() {
+    let dir = TempDir::server("");
+    let (hooks, sender) = mods(&[&LARGE]);
+    let mut server = start(&dir, hooks);
+    let mut guest = Guest::enter(&mut server, "Alice", Scheme::Quic, &LARGE);
+    at_client();
+    for n in [7, 9, 11] {
+        sender.note.send_to_all_players(n);
+    }
+    let mut got = Vec::new();
+    guest.wait(&mut server, "两件大物品和后续消息", |_| {
+        got.extend(at_client());
+        got.contains(&11)
+    });
+    assert_eq!(got, [7, 9, 11]);
+}
 
 fn 送到服务端(scheme: Scheme) {
     let dir = TempDir::server("");

@@ -255,8 +255,8 @@ fn throw(s: modapi::Stack, cx: &mut EditCx) {
 pub fn register(r: &mut Registrar, on_tell: impl Fn(Tell) + Send + Sync + 'static) -> (Host, Payload<Ask>) {
     let store = r.attachment("backpacks", AttachmentType::builder(Store::default).serialize().build());
     let session = r.attachment("session", AttachmentType::builder(Session::default).build());
+    let tell = r.payloads("1").split().play_to_client("tell", of(net::write, net::read), on_tell);
     let mut p = r.payloads("1");
-    let tell = p.play_to_client("tell", of(net::write, net::read), on_tell);
     let host = Host { store, session, tell };
     let h = host.clone();
     let ask = p.play_to_server("ask", of(net::write, net::read), move |a: Ask, _, ctx| {

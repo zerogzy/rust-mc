@@ -95,8 +95,23 @@ impl View {
 }
 
 pub fn write<T: Serialize>(o: &mut Writer, v: &T) -> Result<(), CodecError> {
-    let b = modapi::serde_json::to_vec(v).map_err(|e| CodecError::new(e.to_string()))?;
-    o.write_byte_array(&b)
+    // 和 NeoForge 重组上限相同，避免超限界面先写出整份 JSON 才拒绝。
+    struct Limited(Vec<u8>);
+    impl std::io::Write for Limited {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes.len() > (128 << 20) - self.0.len() {
+                return Err(std::io::Error::other("背包界面超过 128 MiB"));
+            }
+            self.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut b = Limited(Vec::new());
+    modapi::serde_json::to_writer(&mut b, v).map_err(|e| CodecError::new(e.to_string()))?;
+    o.write_byte_array(&b.0)
 }
 
 pub fn read<T: DeserializeOwned>(i: &mut Reader) -> Result<T, CodecError> {

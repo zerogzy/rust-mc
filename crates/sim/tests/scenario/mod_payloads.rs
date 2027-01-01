@@ -145,6 +145,7 @@ fn late_type(name: &str) -> PayloadType {
         version: "3".into(),
         optional: true,
         at_once: false,
+        split: false,
         flow: PayloadFlow::ToServer,
         encode: Arc::new(|_| Err("用不到".into())),
         decode: Arc::new(|_| Err("用不到".into())),

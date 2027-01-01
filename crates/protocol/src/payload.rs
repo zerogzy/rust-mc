@@ -29,6 +29,16 @@ pub trait CustomPacketPayload: Any + Send + Sync {
     const ID: &'static str;
 }
 
+/// NeoForge SplitPacketPayload。状态字节和本片的数据在线上合成一个字节数组。
+pub struct SplitPacketPayload {
+    pub state: u8,
+    pub data: net::Bytes,
+}
+
+impl CustomPacketPayload for SplitPacketPayload {
+    const ID: &'static str = "neoforge:split";
+}
+
 /// 任意一种模组消息。
 #[derive(Clone)]
 pub struct AnyPayload {
@@ -510,7 +520,7 @@ impl CustomPayload {
     }
 
     pub(crate) fn size_hint(&self) -> usize {
-        self.id.len() + 64
+        self.id.len() + 64 + self.value.as_ref().and_then(|v| v.downcast_ref::<SplitPacketPayload>()).map_or(0, |p| p.data.len())
     }
 
     /// 名字加内容。登记里没有的只记下名字，内容不要。

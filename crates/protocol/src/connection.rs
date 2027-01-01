@@ -311,6 +311,13 @@ impl ConnectionHandle {
         }
     }
 
+    /// 分片以前按当前协议写完整的模组消息，包含包号和通道名。
+    pub fn encode_payload(&self, p: AnyPayload) -> Result<Vec<u8>, CodecError> {
+        let info = lock(&self.0.out).info.clone().ok_or_else(|| CodecError::new("还没有出站协议"))?;
+        let r = self.0.options.payloads.get(info.id(), p.id()).filter(|r| r.matches_flow(info.flow())).ok_or_else(|| CodecError::new("没有这个模组通道"))?;
+        info.encode(&CustomPayload::new(r.clone(), p))
+    }
+
     fn send_all(&self, payloads: Vec<AnyPayload>) -> Result<(), SendError> {
         let info = lock(&self.0.out).info.clone().ok_or(SendError::NoProtocol)?;
         let mut packets = Vec::with_capacity(payloads.len());

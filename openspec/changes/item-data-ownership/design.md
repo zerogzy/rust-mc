@@ -64,6 +64,10 @@ Point Blank 读过的枪不能一直留着整份组件补丁。出厂配置按�
 ## D11 第一轮审查后补的边界
 
 - 规划会话 2027-01-01 23:22 确认：超过 2 MiB 的物品用专用实体数据序列化编号，仍走 8 MiB 的消息。非物品的上限不变。装备合起来发不下时分包；物品栏全量先发放得下的格子，余下的逐格补。完整物品和包头、字段一起计预算，写容器边写边查累计长度，超限照 D5。
+
+## D12 多件大物品同在精妙背包界面
+
+规划会话 2027-01-02 01:13 定：按 NeoForge 26.3 的 `network/filters/GenericPacketSplitter.java`、`network/payload/SplitPacketPayload.java`、`common/config/NeoForgeLocalConfig.java` 分片。只给声明需要的客户端消息启用，精妙背包的 tell 里同时有整份物品栏和背包。单人直送不编码。内存连接按 2 MiB、网络连接按 8 MiB，片内扣掉 26 字节（包号、通道名、状态、最大 VarInt 和 int）。首片为 1，中间 0，末片 2。重组默认上限 128 MiB，至多 65535 片，超过就断开并给 `neoforge.network.packet_splitter.too_big`。只将完整的客户端消息交回原通道。既有帧格式不改。
 - 上次同步的玩家格只在玩家格缓存里保留。定长容器照 26.3 的 `ItemContainerContents.copyInto` 只投影前面放得下的格，货架改写箱子时保留没展现的尾巴。机器的格子不依赖是否同时带能量数据。
 - Java 收到句柄之前，由发放方负责归还。准备回调、同步或分配数组失败时撤销本次发放，开始调用 Java 后由接收方负责，不能在模组抛错后再还一次。正数编号用尽报错，不从头发。
 - 提示框照 `ItemContainerContents.addToTooltip` 按格子顺序列前五叠的数量和显示名，跳过空格，多出的按叠数另起一行。
