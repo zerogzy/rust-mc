@@ -267,12 +267,12 @@ impl Edits<'_> {
     /// 炸到的全掉下来。
     pub(crate) fn blast_things(&mut self, c: DVec3, r: f64) {
         for i in (0..self.lv.frames.len()).rev() {
-            if self.lv.frames[i].bbox().center().distance(c) < r {
+            if self.lv.frames[i].bbox().center().distance(c) < r && self.loaded_at(self.lv.frames[i].pos) {
                 self.break_frame(i, true);
             }
         }
         for i in (0..self.lv.stands.len()).rev() {
-            if self.lv.stands[i].bbox().center().distance(c) < r {
+            if self.lv.stands[i].bbox().center().distance(c) < r && self.loaded_at(self.lv.stands[i].pos.floor().as_ivec3()) {
                 self.break_stand(i, true);
             }
         }

@@ -1882,7 +1882,7 @@ impl Edits<'_> {
         let resistance = |id: BlockId| r.block(id).resistance.max(if r.state(id).fluid != 0 { 100.0 } else { 0.0 });
         let hit = if keep { Vec::new() } else { self.blast_shell(c, power, |id| (resistance(id) + 0.3) * 0.3) };
         // 玩家在前、生物在后，和 `bodies` 一样排；炸不到的不算，都是 0
-        let near = |b: &Body| (b.is_player() || b.living) && crate::wind::reaches(c, power, b.bbox.feet());
+        let near = |b: &Body| (b.is_player() || b.living && self.loaded_at(b.bbox.feet().floor().as_ivec3())) && crate::wind::reaches(c, power, b.bbox.feet());
         let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
         self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by, own });
         self.blast_things(c, power as f64 * 1.5);

@@ -531,7 +531,7 @@ impl Game {
         let items = &mut self.drops.list;
         lv.loose.clear();
         // 保留原下标，卸载列只占位，既不让漏斗收取也不参与写回。
-        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: (i.picked.is_none() && loaded(w, i.pos)).then_some(i.stack) }));
+        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: (i.picked.is_none() && loaded(w, i.pos)).then(|| i.stack.clone()) }));
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let list = self.lv.tick_blocks(&crate::access::Sight(&*w), &centers, self.sim_radius, awake);
         let writing = std::time::Instant::now();
@@ -608,7 +608,7 @@ impl Game {
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, damage, cause, 0, None, 0.0);
                 }
                 E::WindBurst { pos, power, ref seen, by } => {
-                    for (i, m) in self.mobs.list.iter_mut().enumerate().filter(|(_, m)| m.id != by) {
+                    for (i, m) in self.mobs.list.iter_mut().enumerate().filter(|(_, m)| m.id != by && loaded(w, m.pos)) {
                         // 这一刻刚生出来、还没量过的当成全露着
                         let seen = seen.get(n + i).copied().unwrap_or(1.0);
                         if let Some(v) = sim::wind::push(pos, power, m.pos, m.eye_height() as f64, seen, m.attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE)) {
@@ -619,7 +619,8 @@ impl Game {
                 E::Explode { pos, power, ref seen, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
-                        if d <= 1.0 {
+                        // seen 的下标不能压缩。遮挡率为零也有最低伤害，所以卸载列在这里也要跳过。
+                        if d <= 1.0 && loaded(w, self.mobs.list[i].pos) {
                             // 后面躲着的少受伤（`ServerExplosion.getSeenPercent`）；这一刻刚生出来、还没量过的当成全露着
                             let k = (1.0 - d) * seen.get(n + i).copied().unwrap_or(1.0) as f64;
                             let push = k * (1.0 - self.mobs.list[i].attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE));

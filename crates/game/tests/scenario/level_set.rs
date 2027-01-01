@@ -974,6 +974,75 @@ fn unloaded_razor_wire_does_not_hurt_cows() {
     }).unwrap();
 }
 
+// level-set / 没人的世界停下来 / F2（稳定性第 3 条）：边界的 TNT 只炸到已加载列的实体
+#[test]
+fn tnt_at_ticket_boundary_spares_unloaded_entities() {
+    use sim::place::{N, vec};
+    use sim::things::HEAD;
+
+    const BLAST: IVec3 = IVec3::new(15, 2, 8);
+    const LOADED_X: i32 = 14;
+    const UNLOADED_X: i32 = 16;
+    let (mut g, mut w) = ticket_game(&[]);
+    let helmet = Stack::named("carved_pumpkin", 1).expect("前提：有雕刻南瓜");
+    let diamond = Stack::named("diamond", 1).expect("前提：有钻石");
+    g.in_level(cave(), &mut w, |g, _| g.lv.forceloads.extend([(0, 0), (1, 0)])).unwrap();
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+
+    let [unloaded_cow, loaded_cow] = g.in_level(cave(), &mut w, |g, w| {
+        // 先放将要卸载的牛，让已加载的牛排在生物列表的下一项。
+        let cows = [UNLOADED_X, LOADED_X].map(|x| {
+            assert!(w.column_loaded(x, BLAST.z), "前提：两列最初都已加载");
+            let stand = IVec3::new(x, 2, 6);
+            let frame = IVec3::new(x, 2, 10);
+            edit(w, &mut g.lv, |e| {
+                assert!(e.put_stand(stand, 0.0), "前提：盔甲架已放下");
+                let i = e.lv.stands.len() - 1;
+                assert_eq!(e.use_stand(i, Some(helmet.clone()), stand.as_dvec3()), Some(None));
+                // 基岩背板不会被炸掉，展示框只会因为受到爆炸影响而脱落。
+                e.set(frame - vec(N), id("bedrock"));
+                assert!(e.hang(frame, N, false), "前提：展示框已挂上");
+                let i = e.lv.frames.len() - 1;
+                assert_eq!(e.use_frame(i, Some(diamond.clone())), (true, true));
+            });
+            g.mobs.spawn(Kind::Cow, DVec3::new(x as f64 + 0.5, 2.0, 8.5), false, false)
+        });
+        assert!(g.lv.forceloads.remove(&(1, 0)));
+        cows
+    }).unwrap();
+
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    let unloaded_before = g.in_level(cave(), &mut w, |g, w| {
+        assert!(w.column_loaded(BLAST.x, BLAST.z), "前提：TNT 所在的列仍加载着");
+        assert!(!w.column_loaded(UNLOADED_X, BLAST.z), "前提：撤票后相邻列已卸载");
+        assert!(g.mobs.get(loaded_cow).is_some_and(|cow| cow.alive()), "前提：已加载列的牛还活着");
+        let unloaded = g.mobs.get(unloaded_cow).expect("前提：卸载列的牛还在");
+        assert!(unloaded.alive(), "前提：卸载列的牛还活着");
+        let before = (unloaded.health, unloaded.pos, unloaded.vel);
+        assert_eq!((g.lv.stands.len(), g.lv.frames.len()), (2, 2), "前提：两列的盔甲架和展示框都在");
+        assert!(edit(w, &mut g.lv, |e| e.prime(BLAST, id("tnt"), 1)), "前提：TNT 已点着");
+        before
+    }).unwrap();
+
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    g.in_level(cave(), &mut w, |g, w| {
+        assert!(w.column_loaded(LOADED_X, BLAST.z));
+        assert!(!w.column_loaded(UNLOADED_X, BLAST.z));
+        assert!(g.lv.tnt.is_empty(), "引信应在这一刻走完");
+        // 一格外无遮挡的爆炸足以炸死牛；遮挡率错取成零只会扣一点血。
+        assert!(g.mobs.get(loaded_cow).is_none_or(|cow| !cow.alive()), "已加载列的牛应被近处的 TNT 炸死");
+        let cow = g.mobs.get(unloaded_cow).expect("卸载列的牛应该还在");
+        assert_eq!((cow.health, cow.pos, cow.vel), unloaded_before, "卸载列的牛不该受伤或被击退");
+
+        let [stand] = g.lv.stands.as_slice() else { panic!("只有卸载列的盔甲架应留下") };
+        assert_eq!(stand.pos, DVec3::new(16.5, 2.0, 6.5));
+        assert_eq!(stand.gear[HEAD].as_ref(), Some(&helmet), "卸载列的盔甲架应保留装备");
+        let [frame] = g.lv.frames.as_slice() else { panic!("只有卸载列的展示框应留下") };
+        assert_eq!(frame.pos, IVec3::new(UNLOADED_X, 2, 10));
+        assert_eq!(frame.item.as_ref(), Some(&diamond), "卸载列的展示框应保留物品");
+    }).unwrap();
+}
+
 // level-set / 没人的世界停下来 / S4：卸载列的冲压机不收掉落的铁锭
 #[test]
 fn unloaded_metal_press_does_not_take_ingots() {
