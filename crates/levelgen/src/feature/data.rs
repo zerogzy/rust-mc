@@ -69,6 +69,7 @@ known_tags! {
     fences wooden_fences shulker_boxes
     blocks_motion_in_heightmap blocks_motion_in_heightmap_no_leaves
     leaves logs replaceable_by_trees replaceable_by_mushrooms prevents_nearby_leaf_decay
+    sculk_replaceable sculk_replaceable_world_gen sculk_growth_inhibitors fire
 }
 
 /// 群系里和装饰有关的数据。
