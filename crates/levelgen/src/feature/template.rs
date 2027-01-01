@@ -2,7 +2,7 @@
 // net/minecraft/world/level/levelgen/structure/templatesystem/{StructureTemplate,RuleProcessor,ProcessorRule}.java 用得到的部分
 // 改动：没有实体和方块实体的内容；处理器只有 `rule`（官方地表的模板只用它），别的报不认识。
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use structure::nbt::{self, Compound, Tag};
 use structure::{BlockPos, BoundingBox, Direction, Rotation};
 
@@ -105,7 +105,6 @@ impl Template {
 fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
     let mut placed = Vec::new();
     let (mut to_fill, mut locked) = (Vec::new(), HashSet::new());
-    let mut pending = HashSet::new();
     for Info { pos, state, has_nbt } in blocks {
         let fluid = world.get(pos).fluid();
         if has_nbt {
@@ -121,13 +120,12 @@ fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
             if fluid.water && fluid.source {
                 world.set(pos, state.with_flag("waterlogged", true));
             }
-            // 只合并灌水队列里的重复位置，模板写入仍按原来的顺序逐次执行。
-            if !fluid.source && pending.insert(pos) {
+            if !fluid.source {
                 to_fill.push(pos);
             }
         }
     }
-    fill_with_water(world, to_fill, &locked);
+    fill_with_water(world, &to_fill, &locked);
     let Some(first) = placed.first() else { return };
     let bounds = placed.iter().fold(BoundingBox::from_corners(*first, *first), |b, p| b.union(&BoundingBox::from_corners(*p, *p)));
     let mut shape = Shape::new(bounds);
@@ -143,29 +141,40 @@ fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
 }
 
 /// 能含水的方块从旁边（模板外）的水源灌上水，一直灌到没有变化。
-fn fill_with_water(world: &mut World, mut to_fill: Vec<BlockPos>, locked: &HashSet<BlockPos>) {
+fn fill_with_water(world: &mut World, to_fill: &[BlockPos], locked: &HashSet<BlockPos>) {
     let sides = [Direction::Up, Direction::North, Direction::East, Direction::South, Direction::West];
-    let mut filled = true;
-    while filled && !to_fill.is_empty() {
-        filled = false;
-        to_fill.retain(|pos| {
-            let mut fluid = world.get(*pos).fluid();
-            for d in sides {
-                let near = pos.relative(d);
-                if !fluid.source && world.get(near).fluid().source && !locked.contains(&near) {
-                    fluid = world.get(near).fluid();
+    // 原版每轮按模板顺序重扫。首轮保留所有出现次数，随后只重看邻居刚变成水源的格子。
+    // 以轮次、原下标排序，不能按坐标去重：同一轮里第二次遇到它时水可能已经传到了。
+    let mut waiting = HashMap::<BlockPos, Vec<usize>>::new();
+    let mut ready = BTreeSet::new();
+    let mut first = (0..to_fill.len()).map(|i| (0usize, i));
+    while let Some((round, i)) = first.next().or_else(|| ready.pop_first()) {
+        let pos = to_fill[i];
+        let state = world.get(pos);
+        if state.fluid().source || state.get("waterlogged").is_none() {
+            continue;
+        }
+        // 第一个源即使是熔岩也结束这一项。到执行时才取邻居，保留上、北、东、南、西的优先级。
+        let source = sides.iter().find_map(|&d| {
+            let near = pos.relative(d);
+            let fluid = world.get(near).fluid();
+            (fluid.source && !locked.contains(&near)).then_some(fluid)
+        });
+        let Some(fluid) = source else {
+            waiting.entry(pos).or_default().push(i);
+            continue;
+        };
+        if !fluid.water || !world.set(pos, state.with_flag("waterlogged", true)) || locked.contains(&pos) {
+            continue;
+        }
+        for d in sides {
+            if let Some(indices) = waiting.remove(&pos.relative(d.opposite())) {
+                for j in indices {
+                    // 本轮已经扫过的下标等下一轮。水源不会消失，每项至多再查一次。
+                    ready.insert((round + usize::from(j <= i), j));
                 }
             }
-            if !fluid.source {
-                return true;
-            }
-            if fluid.water {
-                let state = world.get(*pos).with_flag("waterlogged", true);
-                world.set(*pos, state);
-            }
-            filled = true;
-            false
-        });
+        }
     }
 }
 

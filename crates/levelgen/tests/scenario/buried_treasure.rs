@@ -135,3 +135,122 @@ fn buried_treasure_without_suitable_block_places_nothing() {
     assert_eq!(place(&mut sea).map(|(p, seed)| (p.x, p.y, p.z, seed)), None);
     assert!(sea.changes.is_empty(), "不该动任何方块：{:?}", sea.changes.len());
 }
+
+/// 只存非空气的格子，所有经世界接口读取方块的调用都计数。
+struct CountingLevel {
+    cells: BTreeMap<BlockPos, State>,
+    reads: std::cell::Cell<usize>,
+    random: RandomSource,
+}
+
+impl CountingLevel {
+    fn new() -> Self {
+        Self {
+            cells: BTreeMap::new(),
+            reads: std::cell::Cell::new(0),
+            random: RandomSource::xoroshiro(0),
+        }
+    }
+}
+
+impl WorldGenLevel for CountingLevel {
+    fn min_y(&self) -> i32 {
+        MIN_Y
+    }
+    fn height(&self) -> i32 {
+        384
+    }
+    fn sea_level(&self) -> i32 {
+        63
+    }
+    fn seed(&self) -> i64 {
+        0
+    }
+    fn get_block(&self, pos: BlockPos) -> State {
+        self.reads.set(self.reads.get() + 1);
+        self.cells.get(&pos).copied().unwrap_or(State::AIR)
+    }
+    fn set_block(&mut self, pos: BlockPos, state: State) -> bool {
+        assert!((self.min_y()..self.min_y() + self.height()).contains(&pos.y), "写入的高度越界：{pos:?}");
+        if state == State::AIR {
+            self.cells.remove(&pos);
+        } else {
+            self.cells.insert(pos, state);
+        }
+        true
+    }
+    fn surface(&self, _: Heightmap, _: i32, _: i32) -> i32 {
+        unreachable!("按给定坐标放模板，无需查询高度图");
+    }
+    fn biome(&self, _: BlockPos) -> BiomeKey {
+        BiomeKey::of("minecraft:beach")
+    }
+    fn random(&mut self) -> &mut RandomSource {
+        &mut self.random
+    }
+}
+
+fn fence_data() -> FeatureData {
+    FeatureData::from_files([
+        ("data/minecraft/tags/block/fences.json", br##"{"values":["#minecraft:wooden_fences"]}"##.as_slice()),
+        ("data/minecraft/tags/block/wooden_fences.json", br#"{"values":["minecraft:oak_fence"]}"#.as_slice()),
+    ])
+    .expect("读不到橡木栅栏的标签")
+}
+
+/// 能力 vanilla-coded-structures / 沉船 / 重复位置影响水和熔岩的取舍
+#[test]
+fn template_waterlogging_keeps_duplicate_order() {
+    let mut level = CountingLevel::new();
+    let a = BlockPos::new(X, 64, Z);
+    let b = a.offset(0, 0, -1);
+    let c = a.offset(0, 0, 1);
+    let water_pos = b.offset(0, 0, -1);
+    let lava_pos = c.offset(1, 0, 0);
+    let water = state("minecraft:water[level=0]");
+    let lava = state("minecraft:lava[level=0]");
+    level.set_block(water_pos, water);
+    level.set_block(lava_pos, lava);
+
+    let dry = state("minecraft:oak_fence[waterlogged=false]");
+    let blocks = [a, b, a, c].map(|pos| TemplateBlock { pos, state: dry, has_nbt: false });
+    place_blocks(&fence_data(), &mut level, &blocks);
+
+    // 第一遍 B 先含水，第二个 A 接着含水，C 因而先读到北边的水源，再无须读东边的熔岩源。
+    let wet = state("minecraft:oak_fence[waterlogged=true]");
+    assert_eq!(level.get_block(a), wet.with("north", "true").with("south", "true"), "A 含水并连向南北两边");
+    assert_eq!(level.get_block(b), wet.with("south", "true"), "B 含水并连向南边的 A");
+    assert_eq!(level.get_block(c), wet.with("north", "true"), "C 取北边的水并连向 A");
+    assert_eq!(level.get_block(water_pos), water, "北边原有的水源保留");
+    assert_eq!(level.get_block(lava_pos), lava, "东边原有的熔岩源保留");
+    assert_eq!(level.cells.len(), 5, "只有三格栅栏和两格液体源");
+}
+
+/// 能力 vanilla-coded-structures / 沉船 / 逆序灌水的方块读取次数
+#[test]
+fn template_waterlogging_reverse_path_has_linear_reads() {
+    const LENGTH: i32 = 300;
+    let mut level = CountingLevel::new();
+    let water_pos = BlockPos::new(X, LENGTH + 1, Z);
+    let water = state("minecraft:water[level=0]");
+    level.set_block(water_pos, water);
+
+    // 从下往上提交，水只能从顶端逐格向下传。两端都留有邻居更新所需的高度余量。
+    let dry = state("minecraft:oak_fence[waterlogged=false]");
+    let blocks: Vec<_> = (1..=LENGTH)
+        .map(|y| TemplateBlock { pos: BlockPos::new(X, y, Z), state: dry, has_nbt: false })
+        .collect();
+    place_blocks(&fence_data(), &mut level, &blocks);
+    let reads = level.reads.get();
+
+    let wet = state("minecraft:oak_fence[waterlogged=true]");
+    for block in &blocks {
+        assert_eq!(level.get_block(block.pos), wet, "第 {} 层应是含水且四面不相连的栅栏", block.pos.y);
+    }
+    assert_eq!(level.get_block(water_pos), water, "顶端原有的水源保留");
+    assert_eq!(level.cells.len(), blocks.len() + 1, "只有竖列上的栅栏和顶端水源");
+
+    // 预算包含放置、灌水和形状更新。逐轮全扫仅遍历候选就要至少 45150 次读取。
+    let limit = 100 * blocks.len();
+    assert!(reads <= limit, "放置 {} 格读取了 {reads} 次，超过上限 {limit}", blocks.len());
+}
