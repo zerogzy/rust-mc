@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use game::{Game, NoHost};
 use glam::{DVec3, IVec3};
@@ -19,9 +19,10 @@ use server::world::save::testkit::{block_at, pack_with_dimensions};
 use server::world::session::{self, Config, Create, Info, Owner, Place, Prepared};
 use server::world::{StoreEdit, save};
 use sim::Blocks;
-use sim::commands::Me;
+use sim::commands::{EntityId, Me};
 use sim::hooks::{Env, LevelLoad, LevelSave, LevelUnload, ModDef, Prio, build};
 use sim::item::Stack;
+use sim::mob::Kind;
 use sim::player::GameMode;
 use world::generator::{ChunkGenerator, GeneratorContext, Registry, WorldPreset, set_for_thread};
 use world::terrain_gen::{Ground, Terrain};
@@ -374,6 +375,24 @@ fn 数据包里写错了() {
     add_pack(&root, "a", &[("rmc_test/dimension/bad.json", flat("rmc_test:none", &["stone"]))]);
     let why = With::default().refused(&root);
     assert!(why.contains("rmc_test:bad") && why.contains("rmc_test:none"), "原因里要有维度和维度类型的 id：{why}");
+}
+
+// level-set / 一局里有哪些世界 / 数据包里写错了（超平坦层的结构）
+#[test]
+fn 超平坦层的结构写错了就打不开() {
+    let root = Root::new("set-bad-flat-layers");
+    add_flat_cave(&root);
+    let with = With::default();
+    assert_eq!(with.look(&root).names(), [OVERWORLD, CAVE], "前提：完整的超平坦设置能打开");
+
+    // 只改 layers，分别写成字符串和元素不是对象的列表。
+    for layers in [json!("bad"), json!(["minecraft:stone"])] {
+        let mut cave = flat(CAVE, &["bedrock", "stone"]);
+        cave["generator"]["settings"]["layers"] = layers;
+        add_pack(&root, "cave", &[("rmc_test/dimension/cave.json", cave)]);
+        let why = with.refused(&root);
+        assert!(why.contains(CAVE) && why.contains("layers"), "应指出写错的维度和字段：{why}");
+    }
 }
 
 // level-set / 一局里有哪些世界 / 引擎还生成不了的维度
@@ -838,4 +857,108 @@ fn 洞穴第一刻写入未加载的方块能存下来() {
     assert_eq!(r.in_level(CAVE, |_, w| block_at(w.store.edits(), AT)), Some(gold), "洞穴第一刻写的金块应存下来");
     assert_eq!(r.in_level(OVERWORLD, |_, w| block_at(w.store.edits(), AT)), None, "主世界的同一位置应没有改动");
     r.close();
+}
+
+// level-set / 世界事件每个世界一次 / 处理器改方块（跨刻读、替换和清除）
+#[test]
+fn 洞穴未加载的方块能跨刻替换和清除() {
+    const AT: IVec3 = IVec3::new(0, 5, 0);
+    static STEP: AtomicUsize = AtomicUsize::new(0);
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_deferred_cave_edits",
+        deps: &[],
+        init: |r| {
+            let cave = Identifier::parse(CAVE).unwrap();
+            let gold = world::id_of("gold_block").unwrap();
+            let iron = world::id_of("iron_block").unwrap();
+            r.on_level_tick(move |ev| {
+                if ev.dimension() != cave {
+                    return;
+                }
+                match STEP.fetch_add(1, Ordering::Relaxed) {
+                    0 => {
+                        assert_eq!(ev.edits.get(AT), AIR, "前提：洞穴这一格原本是空气");
+                        ev.edits.set(AT, gold);
+                    }
+                    1 => {
+                        assert_eq!(ev.edits.get(AT), gold, "第二刻应读到上一刻写的金块");
+                        ev.edits.set(AT, iron);
+                    }
+                    2 => {
+                        assert_eq!(ev.edits.get(AT), iron, "第三刻应读到上一刻换上的铁块");
+                        ev.edits.set(AT, AIR);
+                    }
+                    _ => unreachable!("只推进三刻"),
+                }
+            });
+        },
+    };
+    let root = Root::new("set-deferred-cave-edits");
+    add_flat_cave(&root);
+    let hooks = Arc::new(build(&[&MOD], &Env::default()).unwrap());
+    let mut r = With::default().open_with(&root, 7, WorldSetup { hooks, ..WorldSetup::plain() });
+    r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forced_columns().is_empty(), "前提：洞穴没有强制加载票");
+        assert!(!w.column_loaded(AT.x, AT.z), "前提：洞穴原点还没加载");
+    });
+    for step in 1..=3 {
+        r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+        assert_eq!(STEP.load(Ordering::Relaxed), step, "每刻应触发一次洞穴处理器");
+        r.in_level(CAVE, |_, w| assert!(!w.column_loaded(AT.x, AT.z), "处理器读写时不应加载这一列"));
+    }
+    r.in_level(CAVE, |g, w| {
+        load_origin(g, w);
+        assert_eq!(w.block(AT.x, AT.y, AT.z), AIR, "加载后不应出现已经清掉的方块");
+    });
+    r.close();
+}
+
+// level-set / design.md D6：命令数据的维度分段表写错时不能串号
+#[test]
+fn 命令数据的维度分段写错了不会串标签() {
+    let root = Root::new("set-bad-command-spans");
+    add_flat_cave(&root);
+    let with = With::default();
+    let animals = [(OVERWORLD, Kind::Cow, "main_cow", "cave_pig"), (CAVE, Kind::Pig, "cave_pig", "main_cow")];
+    let mut r = with.open(&root);
+    for (name, kind, tag, _) in animals {
+        r.in_level(name, |g, w| {
+            load_origin(g, w);
+            let id = g.mobs.spawn(kind, DVec3::new(3.5, 5.0, 10.5), false, false);
+            assert!(g.cmd.engine.add_tag(EntityId::Mob(id), tag), "前提：给 {name} 的生物加了标签");
+        });
+    }
+    r.close();
+
+    let path = root.world().join("world.json");
+    let valid = read_json(&path);
+    assert_eq!(valid["commands"]["levels"], json!([[OVERWORLD, 1, 0], [CAVE, 1, 0]]));
+    let check = |r: &mut Rig, intact: bool| {
+        for (name, kind, own, other) in animals {
+            r.in_level(name, |g, _| {
+                let [mob] = g.mobs.list.as_slice() else { panic!("{name} 应只有存档里的那只生物") };
+                assert_eq!(mob.kind, kind);
+                let tags = g.cmd.engine.tags(EntityId::Mob(mob.id));
+                if intact {
+                    assert!(tags.is_some_and(|t| t.contains(own)), "正常存档应恢复 {name} 的标签 {own}");
+                    assert!(!tags.is_some_and(|t| t.contains(other)), "{name} 的生物不应拿到另一个维度的标签 {other}");
+                } else {
+                    assert!(tags.is_none(), "分段表无效时不应给 {name} 的生物恢复任何标签：{tags:?}");
+                }
+            });
+        }
+    };
+    let mut r = with.open(&root);
+    check(&mut r, true);
+    drop(r);
+
+    // 保留实体数量和存档序号，分别制造维度名重复和首段不是主世界的情况。
+    for names in [[OVERWORLD, OVERWORLD], [CAVE, OVERWORLD]] {
+        let mut broken = valid.clone();
+        broken["commands"]["levels"][0][0] = json!(names[0]);
+        broken["commands"]["levels"][1][0] = json!(names[1]);
+        fs::write(&path, serde_json::to_vec_pretty(&broken).unwrap()).unwrap();
+        let mut r = with.open(&root);
+        check(&mut r, false);
+    }
 }

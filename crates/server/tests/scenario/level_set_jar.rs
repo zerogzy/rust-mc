@@ -13,7 +13,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::level_storage::{Root, WORLD};
 
-/// 在模组目录里现场写一个 jar，维度和它引用的类型都只在归档里。
+/// 在模组目录里现场写一个 jar，两个维度和它们引用的类型都只在归档里。
 fn write_jar(path: &Path) {
     let entries = [
         ("META-INF/neoforge.mods.toml", "[[mods]]\nmodId=\"rmc_test_level_jar\"\nversion=\"1\"\n"),
@@ -28,6 +28,14 @@ fn write_jar(path: &Path) {
                     "layers": [{"block": "minecraft:stone", "height": 1}],
                     "structure_overrides": []
                 }
+            }
+        }"#),
+        ("data/rmc_test_level_jar/dimension/deep.json", r#"{
+            "type": "rmc_test_level_jar:low",
+            "generator": {
+                "type": "minecraft:noise",
+                "settings": "minecraft:nether",
+                "biome_source": {"type": "minecraft:multi_noise", "preset": "minecraft:nether"}
             }
         }"#),
         ("data/rmc_test_level_jar/dimension_type/low.json", r##"{
@@ -54,6 +62,7 @@ fn write_jar(path: &Path) {
 }
 
 // level-set / 一局里有哪些世界 / 需求的说明：维度类型在模组 jar 里找
+// level-set / 一局里有哪些世界 / 引擎还生成不了的维度
 #[test]
 fn 从模组归档找维度类型() {
     const CHILD_DIR: &str = "RMC_TEST_LEVEL_SET_JAR_DIR";
@@ -99,6 +108,7 @@ fn 从模组归档找维度类型() {
         preset: "minecraft:flat".into(),
         settings: None,
     };
+    let log = world::log::Capture::start();
     let prepared = session::prepare(&config, None, &new, WORLD).expect("应能打开引用模组维度类型的世界");
     let [cave] = prepared.others.as_slice() else {
         panic!("mod_data 应加一个维度，实际有 {} 个", prepared.others.len());
@@ -110,4 +120,10 @@ fn 从模组归档找维度类型() {
     assert_eq!(dimension.height.height(), 128);
     assert_eq!(dimension.logical_height, 96);
     assert!(!dimension.has_skylight, "归档里的维度类型没有天空光");
+    // 同一归档里的下界噪声维度应省略，并指出是哪一个维度和哪份地形设置。
+    let lines = log.lines();
+    assert!(
+        lines.iter().any(|l| l.contains("rmc_test_level_jar:deep") && l.contains("minecraft:nether")),
+        "日志应指出归档里不支持的维度和噪声设置：{lines:?}"
+    );
 }

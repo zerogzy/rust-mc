@@ -624,6 +624,35 @@ fn stand_in_never_touches_the_player() {
     inside(&mut g, &mut w, cave(), |g, _| assert!(g.inv.items.iter().chain(&g.lv.ender).all(|s| s.is_none()), "下一刻换了新的替身"));
 }
 
+// advancements / 起作用的触发器 / 繁殖（主世界的进度经过洞穴走刻后仍能结算，F1）
+#[test]
+fn bred_animals_with_a_second_level() {
+    let packs = modtest::commandhost::CommandGame::new();
+    packs.write("data/t/advancement/cow.json", r#"{"criteria":{"x":{"trigger":"minecraft:bred_animals"}}}"#);
+    let (mut g, mut w) = game(&[], &[cave()]);
+    g.cmd.engine = sim::commands::Commands::new(Some(packs.datapacks.clone()), &g.lv.hooks);
+    force(&mut g, &mut w, cave());
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.cmd.engine.advancement_done("t:cow"), Some(false), "前提：繁殖进度已载入，尚未完成");
+
+    for x in [3.0, 4.5] {
+        let id = g.mobs.spawn(Kind::Cow, DVec3::new(x, GROUND as f64, 3.5), false, false);
+        let i = g.mobs.find(id).expect("前提：主世界的牛在");
+        g.mobs.list[i].love = 600;
+    }
+    for n in 0.. {
+        assert!(n < 400, "400 刻后主世界还没生出小牛");
+        assert_eq!(g.cmd.engine.advancement_done("t:cow"), Some(false), "小牛出生前不能完成繁殖进度");
+        ticks(&mut g, &mut w, 1);
+        if g.mobs.list.iter().any(|m| m.kind == Kind::Cow && m.baby()) {
+            break;
+        }
+    }
+    // 小牛出生的那一刻还会轮到洞穴，下一刻主世界的命令引擎结算这次繁殖。
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.cmd.engine.advancement_done("t:cow"), Some(true), "主世界玩家应获得繁殖进度");
+}
+
 /// 在 `d` 里跑一条命令，要不报错。
 fn run(g: &mut Game, w: &mut Worlds, d: Identifier, line: &str) -> sim::commands::Outcome {
     let o = inside(g, w, d, |g, w| g.execute(line, PermissionLevel::Owners, w));

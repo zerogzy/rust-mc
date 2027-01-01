@@ -507,6 +507,7 @@ fn 两个维度存了再开() {
 }
 
 // level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（S1：熔炉里的物品和燃烧时间）
+// S2：高度之外的蜂巢和按钮弹起的计划刻也要保留。
 #[test]
 fn 主世界恢复高度后熔炉里的物品还在() {
     let root = Root::new("level-short-overworld-furnace");
@@ -515,6 +516,12 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     let furnace = world::id_of("furnace[facing=north,lit=true]").expect("前提：有点燃的熔炉");
     let iron = Stack::named("iron_ingot", 3).expect("前提：有铁锭这种物品");
     let items = vec![None, None, Some(iron)];
+    let button_at = at + IVec3::X;
+    let hive_at = at + IVec3::Z;
+    let button = world::id_of("stone_button[face=floor,powered=true]").unwrap();
+    let released = world::id_of("stone_button[face=floor,powered=false]").unwrap();
+    let nest = block("bee_nest");
+    let guest = sim::mob::bee::Guest { ticks: 5, min: 600, nectar: true, health: 10.0, ..Default::default() };
 
     let mut r = with.open(&root);
     load_origin(&r.g, &mut r.w);
@@ -523,6 +530,11 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：主世界走了一刻");
     let data = r.g.lv.entities[&at].data;
     assert_eq!(data[0], 19, "前提：熔炉确实在走刻");
+    r.set(button_at - IVec3::Y, world::STONE);
+    r.set(button_at, button);
+    r.g.lv.schedule(button_at, 20, 0, false);
+    r.set(hive_at, nest);
+    r.g.mobs.hives.insert(hive_at, sim::mob::bee::Hive { bees: vec![guest] });
     r.close();
     let world_json = root.world().join("world.json");
     let generation = read_json(&world_json)["saved"].as_u64().expect("前提：原高度的世界已存盘");
@@ -542,7 +554,15 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     assert_eq!((height.min_y(), height.max_y()), (0, 127), "前提：数据包把熔炉留在建筑高度之外");
     load_origin(&r.g, &mut r.w);
     check_block(&r.w, at, world::AIR);
+    check_block(&r.w, button_at, world::AIR);
+    check_block(&r.w, hive_at, world::AIR);
+    assert!(r.g.lv.waiting().contains(&(20, 0, button_at, false, TICK_VANILLA)), "前提：缩小高度后仍读到按钮的计划刻");
+    assert_eq!(r.g.mobs.hives[&hive_at].bees, [guest], "前提：缩小高度后仍读到巢里的蜜蜂");
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：熔炉所在的列加载后，主世界走了一刻");
+    // 让按钮的计划刻到期，也让蜂巢经过至少一次拆除检查。
+    for _ in 1..20 {
+        assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：缩小高度的主世界继续走刻");
+    }
     r.close();
     assert_eq!(read_json(&world_json)["saved"].as_u64(), Some(generation + 1), "前提：缩小高度后确实存了一次");
     fs::remove_dir_all(pack).unwrap();
@@ -555,6 +575,13 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     let saved = r.g.lv.entities.get(&at).expect("原来的位置应有熔炉数据");
     assert_eq!(saved.items, items, "恢复高度后应读回熔炉里的物品");
     assert_eq!(saved.data, data, "高度之外的熔炉不应消耗燃烧时间");
+    check_block(&r.w, hive_at, nest);
+    let hive = r.g.mobs.hives.get(&hive_at).expect("恢复高度后应读回原来的蜂巢数据");
+    assert_eq!(hive.bees, [guest], "高度之外的蜂巢应保留原来的蜜蜂和巢内时间");
+    check_block(&r.w, button_at, button);
+    assert!(r.g.lv.waiting().contains(&(0, 0, button_at, false, TICK_VANILLA)), "恢复高度后应读回已到期的按钮计划刻");
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：恢复高度的主世界走了一刻");
+    check_block(&r.w, button_at, released);
 }
 
 // reserved-chunks / 划出来的区块不归生成器管 / 改动存得下
