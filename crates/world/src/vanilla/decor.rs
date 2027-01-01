@@ -115,8 +115,8 @@ pub(super) struct Lists {
     trunks: Vec<(u16, u32)>,
     /// 这个区块里结构的容器的 `LootTableSeed`，照 [`Job`] 里容器的先后。
     pub loot: Vec<i64>,
-    /// 装饰时才定下位置的宝藏箱子，和它的 `LootTableSeed`。
-    pub chests: Vec<(IVec3, i64)>,
+    /// 宝藏箱子之前已写的方块实体数、箱子位置和种子。
+    pub chests: Vec<(usize, IVec3, i64)>,
 }
 
 /// 一个结构在一个区块里要用随机数的事，照片的先后（openspec 变更 vanilla-extra-villages，design.md D2）。
@@ -144,7 +144,7 @@ pub(super) enum Task {
     /// 搁浅的沉船在起点区块取走的 `nextInt(3)`；取出来的数在建结构时已经用过了（openspec 变更 vanilla-structures，design.md D3）。
     Sink,
     /// 在世界坐标 (x, z) 这一列埋一个宝藏（同一变更，design.md D4）。
-    Treasure { x: i32, z: i32 },
+    Treasure { x: i32, z: i32, after: usize },
 }
 
 /// 别的地物写了 `id` 的地方长不了树干：不是空气、不可替换、不在 `#minecraft:replaceable_by_trees` 里、也不是原木
@@ -216,7 +216,7 @@ impl Lists {
     /// 占多少内存。
     pub fn bytes(&self) -> usize {
         let listed: usize = self.by_chunk.iter().map(Vec::capacity).sum();
-        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.trunks.capacity() * size_of::<(u16, u32)>() + self.loot.capacity() * size_of::<i64>() + self.chests.capacity() * size_of::<(IVec3, i64)>() + self.cover.iter().flatten().count() * 512
+        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.trunks.capacity() * size_of::<(u16, u32)>() + self.loot.capacity() * size_of::<i64>() + self.chests.capacity() * size_of::<(usize, IVec3, i64)>() + self.cover.iter().flatten().count() * 512
     }
 
     /// 区块 `at` 的这张清单里第 `k` 棵树该不该整棵不写：树干底上方有排在前面的邻居的清单写的、挡高度图的方块，
@@ -379,7 +379,9 @@ impl Decor {
                         Task::Sink => {
                             random.next_int_bounded(3);
                         }
-                        &Task::Treasure { x, z } => chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (IVec3::new(p.x, p.y, p.z), seed))),
+                        &Task::Treasure { x, z, after } => {
+                            chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (after, IVec3::new(p.x, p.y, p.z), seed)));
+                        }
                     }
                 }
             }

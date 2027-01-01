@@ -572,7 +572,10 @@ impl Structures {
             }
             let tasks = &mut jobs.last_mut().expect("刚放进去").tasks;
             match &start.coded {
-                Some(CodedPiece::Treasure { x, z }) => tasks.push(Task::Treasure { x: *x, z: *z }),
+                Some(CodedPiece::Treasure { x, z }) => {
+                    featured = true;
+                    tasks.push(Task::Treasure { x: *x, z: *z, after: entities.len() });
+                }
                 Some(CodedPiece::Ship(piece)) if piece.beached && (start.chunk.x, start.chunk.z) == (cx, cz) => tasks.push(Task::Sink),
                 _ => {}
             }
@@ -723,7 +726,10 @@ impl Structures {
         for s in all.iter_mut().filter_map(|d| d.loot_seed.as_mut()) {
             *s = seeds.next().expect("一个容器一个种子");
         }
-        all.extend(list.chests.iter().map(|(p, seed)| BlockData { loot_seed: Some(*seed), ..loot_chest(BlockPos::new(p.x, p.y, p.z), TREASURE_LOOT) }));
+        // 倒着插入，不移动更早的下标。后续模板盖住宝藏时以模板为准。
+        for &(after, p, seed) in list.chests.iter().rev() {
+            all.insert(after, BlockData { loot_seed: Some(seed), ..loot_chest(BlockPos::new(p.x, p.y, p.z), TREASURE_LOOT) });
+        }
         let last: HashMap<[i32; 3], usize> = all.iter().enumerate().map(|(i, d)| (d.pos, i)).collect();
         all.into_iter().enumerate().filter(|(i, d)| last[&d.pos] == *i).map(|(_, d)| d).collect()
     }
