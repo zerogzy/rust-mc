@@ -43,9 +43,12 @@ pub(super) struct Extra {
 
 /// 把 jar 里的数据并进规则表的 json `j`（`tags`、`shaped`、`loose`），其余的返回，由 [`Extra::add`] 加进建好的规则表。
 pub(super) fn merge(j: &mut Value, jars: &modjar::Jars, types: &DataTypes) -> Extra {
-    item_tags(j, jars);
+    if !jars.jars.is_empty() {
+        item_tags(j, jars.data_files("tags/item"));
+    }
     let mut extra = Extra::default();
-    recipes(j, jars, types, &mut extra);
+    let files = jars.data_files("recipe").into_iter().map(|f| (format!("{}:{}", f.namespace, f.path), f.jar, f.bytes));
+    recipes(j, official(&types.official_recipes).into_iter().chain(files), types, &mut extra);
     extra.loot = crate::loot::load(j, jars, types);
     // 作息也在官方 jar 里，和上面两样一起在启动时读
     crate::mob::brain_ai::schedule::load();
@@ -91,12 +94,8 @@ fn find_tag<'a>(j: &'a Value, t: &str) -> Option<&'a Value> {
 /// 不在 `minecraft` 命名空间的物品（老模块加的）展开以后原样并回去；原版没有的标签当直接条目。写回规则表的只有规则表里原有的
 /// 标签和 jar 里有文件的标签，其余放进 [`SPARE`]（配方用到时再挪进来）。写回时标签名是短的，成员是完整 id。没有 jar 时
 /// 规则表不动。
-fn item_tags(j: &mut Value, jars: &modjar::Jars) {
+fn item_tags(j: &mut Value, files: Vec<modjar::DataFile>) {
     use world::tag::{Entry, vanilla_optional};
-    if jars.jars.is_empty() {
-        return;
-    }
-    let files = jars.data_files("tags/item");
     let r = reg();
     let full = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
     let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
@@ -242,9 +241,9 @@ fn official(dirs: &[String]) -> Vec<(String, String, Vec<u8>)> {
     names.iter().zip(found).filter_map(|(n, b)| Some((format!("minecraft:{n}"), "官方 jar".to_string(), b?))).collect()
 }
 
-fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Extra) {
-    let files = jars.data_files("recipe").into_iter().map(|f| (format!("{}:{}", f.namespace, f.path), f.jar, f.bytes));
-    for (name, jar, bytes) in official(&types.official_recipes).into_iter().chain(files) {
+fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u8>)>, types: &DataTypes, extra: &mut Extra) -> std::collections::HashSet<String> {
+    let mut valid = std::collections::HashSet::new();
+    for (name, jar, bytes) in files {
         let Some(v) = parse(&bytes, &format!("配方 {name}"), &jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
         if let Err(e) = no_conditions(&v) {
@@ -283,14 +282,17 @@ fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Ex
                         }
                     },
                 };
-                if let Err(Fail::Bad(e)) = done {
-                    warn(format!("配方 {name}（{ty}）不加载：{e}"));
+                match done {
+                    Ok(()) => { valid.insert(name); }
+                    Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
+                    Err(Fail::Cut) => {}
                 }
                 continue;
             }
         };
         match made {
             Ok((list, r)) => {
+                valid.insert(name);
                 // 材料（shaped 的第 2 项、loose 的第 1 项，是列表；transmute、imbue 的前两项，是字符串）用到的没写回的原版标签挪进规则表（design.md D9）
                 let used: Vec<String> = r.as_array().into_iter().flatten().flat_map(|v| v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice)).filter_map(Value::as_str).flat_map(|k| k.split('|')).filter_map(|t| t.strip_prefix('#')).map(str::to_string).collect();
                 for t in used {
@@ -308,6 +310,58 @@ fn recipes(j: &mut Value, jars: &modjar::Jars, types: &DataTypes, extra: &mut Ex
             Err(Fail::Bad(e)) => warn(format!("配方 {name}（{ty}）不加载：{e}")),
         }
     }
+    valid
+}
+
+/// 只在世界带来新配方或物品标签时构建。模组包已经在启用名单里，不能再叠一次。
+pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<WorldTable> {
+    if !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some())) {
+        return None;
+    }
+    let types = crate::hooks::installed_data();
+    let mut j = super::base();
+    let mut tags = Vec::new();
+    let mut sources = HashMap::new();
+    for (index, p) in packs.iter().enumerate() {
+        for (id, file) in p.data("tags/item", ".json") {
+            if let Some((ns, path)) = id.split_once(':')
+                && let Some(bytes) = p.read(&file)
+            {
+                tags.push(modjar::DataFile { namespace: ns.into(), path: path.into(), jar: p.name.clone(), bytes });
+            }
+        }
+        for (id, file) in p.data("recipe", ".json") {
+            sources.insert(id, (index, file));
+        }
+    }
+    item_tags(&mut j, tags);
+    // 内置表后面还拼了老模块的数据，只过滤导出时记录过名字的那一段。
+    let names: HashMap<String, Vec<String>> = serde_json::from_str(include_str!("../../data/recipe_ids.json")).expect("内置配方名表损坏");
+    for (kind, names) in names {
+        if let Some(rows) = j[&kind].as_array_mut() {
+            let mut names = names.into_iter();
+            rows.retain(|_| names.next().is_none_or(|path| !sources.contains_key(&format!("minecraft:{path}"))));
+        }
+    }
+    // 按包和文件名排好，同样的输入总能得到相同的配方书序号。
+    let mut ordered: Vec<_> = sources.iter().collect();
+    ordered.sort_unstable_by_key(|(_, source)| *source);
+    let files = ordered.into_iter().filter_map(|(id, (index, file))| {
+        let p = &packs[*index];
+        Some((id.clone(), p.name.clone(), p.read(file)?))
+    });
+    let official = official(&types.official_recipes).into_iter().filter(|(id, _, _)| !sources.contains_key(id));
+    let mut extra = Extra::default();
+    let valid = recipes(&mut j, official.chain(files), &types, &mut extra);
+    let rejected = sources.into_iter().filter_map(|(id, (i, _))| (!packs[i].is_mod() && !valid.contains(&id)).then_some(id)).collect();
+    let mut rules = super::from_json(j);
+    extra.add(&mut rules);
+    Some(WorldTable { rules: std::sync::Arc::new(rules), rejected })
+}
+
+pub(crate) struct WorldTable {
+    pub rules: std::sync::Arc<super::Rules>,
+    pub rejected: std::collections::HashSet<String>,
 }
 
 /// `ShapedRecipePattern`：各行一样宽，图案里的字符都在 `key` 里（空格是空格子）。
@@ -318,6 +372,9 @@ fn shaped(j: &Value, v: &Value) -> Result<(usize, Vec<String>, String, u64), Fai
         return Err(format!("pattern {rows:?} 不合 3×3 以内、各行一样宽").into());
     }
     let key = v["key"].as_object().ok_or("没有 key")?;
+    if rows.iter().all(|row| row.chars().all(|c| c == ' ')) {
+        return Err("配方图案全是空格".into());
+    }
     let mut cells = Vec::new();
     for c in rows.iter().flat_map(|r| r.chars()) {
         cells.push(match c {
@@ -415,6 +472,27 @@ fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16), Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_names_follow_the_recipe_rows() {
+        let rows: Value = serde_json::from_str(include_str!("../../data/rules.json")).unwrap();
+        let ids: HashMap<String, Vec<String>> = serde_json::from_str(include_str!("../../data/recipe_ids.json")).unwrap();
+        let mut seen = std::collections::HashSet::new();
+        for kind in ["shaped", "loose", "transmute", "smelt", "campfire", "cut"] {
+            assert_eq!(ids[kind].len(), rows[kind].as_array().unwrap().len(), "{kind}");
+            for name in &ids[kind] {
+                assert!(seen.insert(name), "重复的配方名 {name}");
+            }
+        }
+        let stick = ids["shaped"].iter().position(|n| n == "stick").unwrap();
+        assert_eq!(rows["shaped"][stick][2], "stick");
+    }
+
+    #[test]
+    fn empty_pattern_is_not_a_free_recipe() {
+        let recipe = json!({"pattern":["  "],"key":{},"result":{"id":"minecraft:stone"}});
+        assert!(shaped(&Value::Null, &recipe).is_err());
+    }
 
     /// 26.3 `ItemStackTemplate.CODEC`：count 缺省 1，写了要在 1..=99。
     #[test]

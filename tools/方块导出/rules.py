@@ -1,5 +1,6 @@
 # 把 jar 里的配方、掉落表、物品标签压成一份 rules.json（只留引擎里有的东西）。由 导出.sh 调用。
 import sys, json, zipfile, re, struct
+from pathlib import Path
 jar, blk, items_txt, out = sys.argv[1:5]
 z = zipfile.ZipFile(jar)
 names = z.namelist()
@@ -40,10 +41,12 @@ def ing(v):
     return v if v in have else None
 
 shaped, loose, trans, smelt, camp, cut = [], [], [], [], [], []
+ids = {k: [] for k in ("shaped", "loose", "transmute", "smelt", "campfire", "cut")}
 skipped = []
 for n in sorted(names):
     if not re.match(r"data/minecraft/recipe/.*\.json$", n): continue
     j = load(n)
+    name = n.removeprefix("data/minecraft/recipe/").removesuffix(".json")
     t = short(j["type"])
     res = j.get("result", {})
     o, k = short(res.get("id", "")), res.get("count", 1)
@@ -54,21 +57,31 @@ for n in sorted(names):
         if None in key.values(): skipped.append((o, j["key"])); continue
         pat = j["pattern"]
         shaped.append([len(pat[0]), [key.get(c, "") for row in pat for c in row], o, k] + book)
+        ids["shaped"].append(name)
     elif t == "crafting_shapeless":
         l = [ing(x) for x in j["ingredients"]]
         if None in l: skipped.append((o, j["ingredients"])); continue
         loose.append([l, o, k] + book)
+        ids["loose"].append(name)
     elif t == "crafting_transmute":
         a, b = ing(j["input"]), ing(j["material"])
-        if a and b: trans.append([a, b, o] + book)
+        if a and b:
+            trans.append([a, b, o] + book)
+            ids["transmute"].append(name)
     elif t in ("smelting", "campfire_cooking"):
         a = ing(j["ingredient"])
         # 一列物品里有引擎的，就整列照写：没有的读的时候略过，模组补上（盔甲）以后就能烧
         if a and isinstance(j["ingredient"], list): a = "|".join(map(short, j["ingredient"]))
-        if a: (smelt if t == "smelting" else camp).append([a, o, j["cookingtime"]] + book)
+        if a:
+            (smelt if t == "smelting" else camp).append([a, o, j["cookingtime"]] + book)
+            ids["smelt" if t == "smelting" else "campfire"].append(name)
     elif t == "stonecutting":
         a = ing(j["ingredient"])
-        if a: cut.append([a, o, k])
+        if a:
+            cut.append([a, o, k])
+            ids["cut"].append(name)
+# 世界数据包按资源名覆盖。各列顺序和 rules.json 对应，无覆盖时无需读这份表。
+Path(out).with_name("recipe_ids.json").write_text(json.dumps(ids, separators=(",", ":")), encoding="utf8")
 print("缺原料做不了：", " ".join(sorted({o for o, _ in skipped})))
 
 # ---- 掉落 ----

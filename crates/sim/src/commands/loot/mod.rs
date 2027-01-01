@@ -117,6 +117,7 @@ type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 /// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
 #[derive(Default)]
 pub(crate) struct Loot {
+    pub(crate) world_table: Option<crate::rules::jar::WorldTable>,
     vanilla: Option<Arc<Pack>>,
     packs: Arc<Vec<Pack>>,
     /// 在第几个包（0 是官方 jar，后面是 `packs`）的哪个文件。
@@ -250,7 +251,8 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, ..Self::default() }
+        let world_table = crate::rules::jar::world_table(&packs);
+        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, ..Self::default() }
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
@@ -549,12 +551,20 @@ impl Loot {
                     all.insert(id, shows.clamp(0, 8) as i32);
                 }
             }
+            if let Some(table) = &self.world_table {
+                all.retain(|id, _| !table.rejected.contains(id));
+            }
             all
         })
     }
 
     /// 熔炼配方（`RecipeType.SMELTING`）：(产物, 个数)。
     pub fn smelted(&self, id: &str) -> Option<(String, i32)> {
+        if let Some(table) = &self.world_table {
+            let registry = world::blocks::reg();
+            let (stack, _) = table.rules.cook_in("furnace", registry.item(id)?)?;
+            return Some((registry.item_ident(stack.id)?.as_str().to_owned(), i32::from(stack.count)));
+        }
         let all = self.smelt.get_or_init(|| {
             let mut all = HashMap::new();
             for p in self.all_packs() {

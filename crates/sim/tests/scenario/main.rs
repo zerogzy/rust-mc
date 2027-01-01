@@ -67,6 +67,7 @@ mod village_blocks;
 mod world_access;
 mod world_generator;
 mod world_height;
+mod world_recipes;
 mod world_rules_commands;
 mod world_rules_player;
 mod world_rules_table;
