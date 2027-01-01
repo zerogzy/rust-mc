@@ -47,7 +47,7 @@
 
 ### Requirement: 函数和数值
 
-`modifier` SHALL 认一个函数或函数的列表（按先后做），可以写在表、池、条目上，先做条目的，再做池的，最后做表的。支持 `minecraft:set_count`、`explosion_decay`、`limit_count`、`furnace_smelt`、`discard`、`set_item`、`sequence`、`apply_bonus`、`enchanted_count_increase`；引擎没有附魔，后两种按等级 0 算。函数自己的 `condition` 不成立时原样通过。数值支持常数、`uniform`、`binomial`、`from_float`、`from_int`、`add`、`sub`、`mul`、`min`、`max`。
+`modifier` SHALL 认一个函数或函数的列表（按先后做），可以写在表、池、条目上，先做条目的，再做池的，最后做表的。支持 `minecraft:set_count`、`explosion_decay`、`limit_count`、`furnace_smelt`、`discard`、`set_item`、`sequence`、`apply_bonus`、`enchanted_count_increase`；后两种的等级照 26.3 算：`apply_bonus` 看工具上的，`enchanted_count_increase` 看打死它的那一个装备上的；没有这种附魔时是 0。函数自己的 `condition` 不成立时原样通过。数值支持常数、`uniform`、`binomial`、`from_float`、`from_int`、`add`、`sub`、`mul`、`min`、`max`。
 
 #### Scenario: 双层台阶掉两个
 
@@ -79,9 +79,19 @@
 - **WHEN** 条目是 2 个泥土，带 `enchanted_count_increase`（`minecraft:looting`，每级 1）
 - **THEN** 掉 2 个
 
+#### Scenario: 三种时运的算法
+
+- **WHEN** 条目是 2 个泥土，带 `apply_bonus`（`minecraft:fortune`），`formula` 分别是 `ore_drops`、`uniform_bonus_count`（倍数 2）、`binomial_with_bonus_count`（`extra` 3、概率 1），工具有时运 III，各掷 500 次
+- **THEN** 分别掉 2、4、6、8 个之一，2～8 个，8 个
+
+#### Scenario: 抢夺的加成和上限
+
+- **WHEN** 条目是 2 个泥土，带 `enchanted_count_increase`（`minecraft:looting`，每级 1），打死它的剑有抢夺 III；再加上 `limit` 4
+- **THEN** 掉 5 个；加了上限的掉 4 个
+
 ### Requirement: 条件
 
-`condition` SHALL 认一个条件，可以写在池、条目、函数上，种类写在 `type` 里。支持 `minecraft:inverted`、`any_of`、`all_of`、`match_block`、`match_tool`、`survives_explosion`、`killed_by_player`、`table_bonus`、`random_chance_with_enchanted_bonus`、`neoforge:loot_table_id`；`minecraft:random_chance` 只在方块以外的表和全局修改器里支持。用到不支持的条件、函数、条目、数值的表 SHALL 不掉东西，日志写一条含有表名和那个写法的警告。
+`condition` SHALL 认一个条件，可以写在池、条目、函数上，种类写在 `type` 里。支持 `minecraft:inverted`、`any_of`、`all_of`、`match_block`、`match_tool`、`survives_explosion`、`killed_by_player`、`table_bonus`、`random_chance_with_enchanted_bonus`、`neoforge:loot_table_id`；按附魔算概率的两种用真的等级，`match_tool` 的谓词认 `items` 和 `minecraft:enchantments`。条件 SHALL 可以写成引用 `minecraft:tool/can_silk_touch`、`minecraft:tool/can_shear`。`minecraft:random_chance` 只在方块以外的表和全局修改器里支持。用到不支持的条件、函数、条目、数值的表 SHALL 不掉东西，日志写一条含有表名和那个写法的警告。
 
 #### Scenario: 组合条件
 
@@ -107,6 +117,16 @@
 
 - **WHEN** 一张方块表的 `modifier` 是 `minecraft:set_potion`
 - **THEN** 挖掉不掉东西，日志里有一条同时含有表名和 `minecraft:set_potion` 的警告
+
+#### Scenario: 要精准采集的模组方块
+
+- **WHEN** 模组方块的表里条目的条件是引用 `minecraft:tool/can_silk_touch`，另一张是 `match_tool` 写着 `minecraft:silk_touch` 至少 1 级
+- **THEN** 两种用精准采集的镐都掉，用没有附魔的都不掉
+
+#### Scenario: 按等级的概率
+
+- **WHEN** 条件是 `table_bonus`（`minecraft:fortune`，`chances` 是 0、0、0、1），工具有时运 III、时运 II
+- **THEN** 时运 III 每次都掉，时运 II 都不掉
 
 ### Requirement: 旧键不起作用
 

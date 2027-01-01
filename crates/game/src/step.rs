@@ -161,6 +161,8 @@ impl Game {
         self.moment(Moment::LevelPre, w);
         if ran {
             self.world_part(w, &mut world);
+        } else {
+            self.lend_to_mobs();
         }
         laps.split("world", &mut since);
         for (id, alive, t) in &mut people {
@@ -335,10 +337,11 @@ impl Game {
         self.own_events(w);
     }
 
-    /// 登记了的附魔抄给世界。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
+    /// 登记了的附魔、实体标签抄给世界（重读数据包时一起换，附魔总是新的 `Arc`，所以只比它）。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
     fn brief_enchantments(&mut self) {
         if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
             self.lv.enchantments = self.cmd.engine.enchantments().clone();
+            self.lv.entity_tags = self.cmd.engine.entity_tags();
         }
     }
 

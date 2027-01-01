@@ -36,6 +36,7 @@ use crate::attribute::ATTACK_KNOCKBACK;
 use crate::enchantment::{Being, Enchantments, Target, Value};
 use crate::enchantment_ground::Did;
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::ids::Ids;
 use crate::item::Stack;
 use crate::level::{Event, View};
@@ -644,6 +645,29 @@ fn focus<'a>(players: &'a [Env], people: &[(u32, [i32; 4])], m: &Mob) -> &'a Env
     of(m.target).or(held).or_else(owner).or_else(food).or_else(|| nearest(players, m.pos, |p| p.seen)).or_else(|| nearest(players, m.pos, |_| true)).unwrap_or(&players[0])
 }
 
+/// 打死生物的那一个，掉东西时看（enchantment-loot design.md D3）。
+struct Killer {
+    by: Source,
+    /// 身上起作用的附魔。
+    worn: Vec<Held>,
+    /// 直接打的那一下，手里那件上的附魔；箭射死的没有。
+    weapon: Vec<(String, i32)>,
+}
+
+impl Killer {
+    /// 每种附魔的最高等级（`EnchantmentHelper.getEnchantmentLevel`）。
+    fn levels(&self) -> Vec<(String, i32)> {
+        let mut out: Vec<(String, i32)> = Vec::new();
+        for h in &self.worn {
+            match out.iter_mut().find(|l| l.0 == h.enchantment.id) {
+                Some(l) => l.1 = l.1.max(h.level),
+                None => out.push((h.enchantment.id.clone(), h.level)),
+            }
+        }
+        out
+    }
+}
+
 /// 这一刻对外面做的事。
 #[derive(Default)]
 pub struct Out {
@@ -707,9 +731,9 @@ impl Out {
         self.events.push(Event::Puff { kind, pos: m.pos + DVec3::Y * h * 0.6, spread: DVec3::new(w * 0.7, h * 0.4, w * 0.7), count });
     }
     pub(crate) fn drop(&mut self, pos: DVec3, name: &str, n: u32) {
-        if n > 0
-            && let Some(stack) = Stack::named(name, n.min(64) as u8)
-        {
+        // 一叠放不下的分成几叠（`LootTable.createStackSplitter`）
+        for k in (0..n).step_by(64) {
+            let Some(stack) = Stack::named(name, (n - k).min(64) as u8) else { return };
             self.events.push(Event::Throw { pos, vel: DVec3::new(0.0, 0.2, 0.0), stack });
         }
     }
@@ -814,6 +838,10 @@ pub struct Mobs {
     pub world: crate::gamerules::ForMobs,
     /// 登记了的附魔（`Level::brief_mobs` 每刻抄来）。
     pub enchantments: Arc<Enchantments>,
+    /// 每个玩家的装备，按 [`EquipmentSlot::ALL`] 排：抢夺这些打死时才看（`Game::mob_tick` 每刻抄来）。
+    pub gear: HashMap<u32, [crate::item::Slot; 6]>,
+    /// 正在打别的生物的那一只，见 [`Mobs::striker`]。
+    striking: Option<Box<Mob>>,
     /// 世界的游戏刻（`Level::brief_mobs` 每刻抄来）。
     pub game_time: i64,
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
@@ -880,6 +908,8 @@ impl Mobs {
             border: Default::default(),
             dimension: world::dimension::overworld(),
             enchantments: Arc::default(),
+            gear: HashMap::new(),
+            striking: None,
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
@@ -1225,7 +1255,7 @@ impl Mobs {
             }
             let fate = self.fate(v, &m, by);
             match fate {
-                harm::Fate::Die => self.loot(v, &m, by),
+                harm::Fate::Die => self.loot(v, &m, by, cause),
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }
@@ -1262,6 +1292,26 @@ impl Mobs {
         if invul.is_some() {
             self.out.cry(pos, voice.hurt, voice.volume, pitch);
         }
+    }
+
+    /// 编号是 `by` 的生物。正在走自己这一刻的，列表里是空壳，看它打人时留下的那份。
+    fn striker(&self, by: u32) -> Option<&Mob> {
+        self.striking.as_deref().filter(|m| m.id == by).or_else(|| self.get(by))
+    }
+
+    /// 打死生物的那一个身上的附魔。`by` 是 0 时没有。
+    fn killer(&self, by: u32, cause: Cause) -> Killer {
+        let gear = if is_player(by) { self.gear.get(&by) } else { self.striker(by).and_then(Mob::equipped) };
+        let attacker = if is_player(by) { Some(Being::some_player()) } else { self.striker(by).map(Being::mob) };
+        // 箭、炸药、药水碰死的，直接碰到它的不是人
+        let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
+        let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
+        let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
+        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps.is_empty())) else {
+            return Killer { by, worn: Vec::new(), weapon: Vec::new() };
+        };
+        let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        Killer { by, worn: enchantment_helper::worn(gear, &self.enchantments), weapon }
     }
 
     /// 装备上起作用的附魔。
@@ -1416,15 +1466,16 @@ impl Mobs {
     }
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
-    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
+    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32, cause: Cause) {
         // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
         if !self.world.drops {
             return;
         }
         let from = self.out.events.len();
-        self.loot_table(m, by);
+        let killer = self.killer(by, cause);
+        self.loot_table(m, by, &killer);
         // 掉落表以后（`dropAllDeathLoot`）
-        self.drop_gear(m, by);
+        self.drop_gear(m, by, &killer);
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -1448,7 +1499,7 @@ impl Mobs {
         }
     }
 
-    fn loot_table(&mut self, m: &Mob, by: u32) {
+    fn loot_table(&mut self, m: &Mob, by: u32, killer: &Killer) {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
@@ -1460,28 +1511,32 @@ impl Mobs {
         if !m.kind.is_builtin() {
             if let Some(t) = types::get(m.kind).filter(|t| t.builder.class.drop_loot.now()) {
                 let path = t.builder.class.wild.and_then(|w| w.loot).map_or(t.id.path(), |f| f(m));
-                self.jar_loot(m, format!("{}:entities/{path}", t.id.namespace()), None, by);
+                self.jar_loot(m, format!("{}:entities/{path}", t.id.namespace()), None, by, killer);
             }
             return;
         }
         let from = self.out.events.len();
-        self.builtin_loot(m);
+        self.builtin_loot(m, killer);
         // 全局修改器（mod-recipes-loot design.md D8）
         if crate::rules::rules().has_loot_modifiers() {
             let base = self.out.events.split_off(from);
             let (thrown, rest): (Vec<_>, Vec<_>) = base.into_iter().partition(|e| matches!(e, Event::Throw { .. }));
             self.out.events.extend(rest);
             let base = thrown.into_iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some(stack) } else { None }).collect();
-            self.jar_loot(m, format!("minecraft:entities/{}", m.kind.spec().name), Some(base), by);
+            self.jar_loot(m, format!("minecraft:entities/{}", m.kind.spec().name), Some(base), by, killer);
         }
     }
 
     /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
-    fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
+    fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
-        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from) };
-        let attacker = if is_player(by) { Some(Seen { id: "minecraft:player".into(), baby: false, fire: false, size: None }) } else { self.get(by).map(seen) };
-        let deaths = Deaths { this: Some(seen(m)), direct: attacker.clone(), attacker };
+        // 主手那件上的附魔
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
+        let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
+        // 直接碰到它的不是人的（箭、药水），没有手
+        let direct = attacker.clone().map(|a| Seen { weapon: killer.weapon.clone(), ..a });
+        let deaths = Deaths { this: Some(seen(m)), direct, attacker, levels: killer.levels(), enchantments: Some(self.enchantments.clone()) };
         // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
         let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
@@ -1490,13 +1545,16 @@ impl Mobs {
         }
     }
 
-    fn builtin_loot(&mut self, m: &Mob) {
+    fn builtin_loot(&mut self, m: &Mob, killer: &Killer) {
         let pos = m.pos + DVec3::Y * 0.3;
-        // 表里的 `furnace_smelt`：着着火死的掉熟的
-        let hot = m.on_fire();
+        // 表里的 `furnace_smelt`：着着火死的、用 `smelts_loot` 里的附魔打死的掉熟的
+        let hot = m.on_fire() || killer.weapon.iter().any(|(id, _)| self.enchantments.has_tag("minecraft:smelts_loot", id));
+        // `enchanted_count_increase`：抢夺每级加 0～1，合起来四舍五入
+        let looting = killer.levels().iter().find(|l| l.0 == "minecraft:looting").map_or(0, |l| l.1);
         let mut give = |n: &str, a: u32, b: u32| {
             let k = self.between(a, b);
-            self.out.drop(pos, n, k);
+            let more = if looting > 0 { (looting as f32 * self.f() + 0.5) as u32 } else { 0 };
+            self.out.drop(pos, n, k + more);
         };
         match m.kind {
             Kind::Cow => {
@@ -1506,8 +1564,10 @@ impl Mobs {
             Kind::Pig => give(if hot { "cooked_porkchop" } else { "porkchop" }, 1, 3),
             Kind::Sheep => {
                 give(if hot { "cooked_mutton" } else { "mutton" }, 1, 2);
+                // 羊毛的表里没有抢夺
                 if !m.has(flag::SHEARED) {
-                    give(&format!("{}_wool", DYES[m.color as usize & 15]), 1, 1);
+                    let k = self.between(1, 1);
+                    self.out.drop(pos, &format!("{}_wool", DYES[m.color as usize & 15]), k);
                 }
             }
             Kind::Chicken => {
@@ -1878,7 +1938,8 @@ impl Mobs {
         }
         let r = reg();
         // 点着多久：岩浆 15 秒（`Entity.lavaIgnite`），火 8 秒（`BaseFireBlock.entityInside`）
-        let (cause, damage) = if r.state(id).lava() {
+        // 炼药锅里的岩浆一样烫（`LavaCauldronBlock.entityInside`）
+        let (cause, damage) = if r.state(id).lava() || in_cauldron(id, c, &m.bbox()) == Some(Cauldron::Lava) {
             m.ignite(300);
             (Cause::Lava, 4.0)
         } else {
@@ -1953,7 +2014,7 @@ impl Mobs {
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
-                    self.loot(v, m, 0);
+                    self.loot(v, m, 0, Cause::Generic);
                 }
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (m.death, m.health) = (0, h),
@@ -2067,11 +2128,9 @@ impl Mobs {
                 push = s * s * 0.98 * if wrap(want - m.yaw).abs() > 60.0 { 0.35 } else { 1.0 };
                 let sunk = m.wet && types::get(m.kind).is_some_and(|t| t.builder.class.sinks);
                 if sunk {
-                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）。
-                    // 走直线时没有路点，顶着的东西高一格能站上去就算
+                    // 下一步比脚高、就在跟前：往上游（`MoveControl.tick` 的跳，在水里是 `jumpInLiquid`）
                     let near = to.y - m.pos.y > m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step) && d.length_squared() < m.width().max(1.0);
-                    let ledge = || m.path.is_empty() && m.has(flag::BUMP) && collide::no_collision(w, &m.bbox().offset(dir * 0.3 + DVec3::Y), Ctx::default());
-                    if near || ledge() {
+                    if near || m.path.is_empty() && self.ledge(w, m, dir) {
                         m.vel.y += 0.04;
                     }
                 }
@@ -2079,13 +2138,22 @@ impl Mobs {
                     // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
                     m.set(flag::CLIMB, true);
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
+                    // 顶着跳不上去的墙：不跳，贴着它滑；滑不动才算走不动
+                    let mut slides = false;
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
                     } else if m.on_ground && !sunk {
-                        m.vel.y = 0.42;
-                        m.on_ground = false;
+                        if self.ledge(w, m, dir) {
+                            m.vel.y = 0.42;
+                            m.on_ground = false;
+                        } else {
+                            // 上一刻走的不到该走的 1/4（`PathNavigation.doStuckDetection` 的那个比例）
+                            slides = m.vel.with_y(0.0).length() >= push * 0.25;
+                        }
                     }
-                    m.stuck = m.stuck.saturating_add(2);
+                    if !slides {
+                        m.stuck = m.stuck.saturating_add(2);
+                    }
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
@@ -2183,6 +2251,24 @@ impl Mobs {
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
         }
+    }
+
+    /// 顶着的东西跳得上去。原版只在下一个路点比脚高时跳（`MoveControl.tick`），路点最多高 `getMobJumpHeight`；
+    /// 这里走直线没有路点，抬到能踩的高处再往 `dir` 走，比不抬走得远就算。
+    fn ledge(&mut self, w: &Land<impl View>, m: &Mob, dir: DVec3) -> bool {
+        if !m.has(flag::BUMP) {
+            return false;
+        }
+        let up = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step).max(1.125);
+        let (bbox, go) = (m.bbox(), dir * 0.3);
+        collide::collect(w, &bbox.expand_towards(go).expand_towards(DVec3::Y * up), Ctx::default(), &mut self.boxes);
+        let far = |from: &Aabb| collide::collide_with_shapes(go, from, &self.boxes).length_squared();
+        let flat = far(&bbox);
+        // 每个顶面各试一次，不只试最高的：两格高的门洞，高个子抬过了头会撞着门楣（`Entity.collectCandidateStepUpHeights`）
+        self.boxes.iter().any(|b| {
+            let h = b.max.y - bbox.min.y;
+            h > 0.0 && h < up + 1e-6 && far(&bbox.offset(collide::collide_with_shapes(DVec3::Y * h, &bbox, &self.boxes))) > flat + 1e-9
+        })
     }
 
     /// 它想挪 `want`，挡住以后能挪多少，迈得上台阶。第二个是 `collide::collect` 返回的。
