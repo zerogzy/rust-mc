@@ -298,6 +298,7 @@ impl Seen {
             // 让他自己走的：现在怎么动、对不对得上
             let flies = near.flight().filter(|_| thing.flies()).map(|f| (thing.motion(), f.thing(key, &thing)));
             let changed = match self.of.get_mut(&id) {
+                None if has_item && to.queued_bytes() >= super::inventory::BUSY => continue,
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
                     let v = value(ALL, thing.write(&mut extra));
@@ -316,7 +317,11 @@ impl Seen {
                     } else {
                         e.at.follow(id, pos, [0.0; 2], false, interest::EACH, to);
                     }
-                    let v = (!e.thing.same(&thing)).then(|| match &thing {
+                    let dirty = !e.thing.same(&thing);
+                    if dirty && has_item && to.queued_bytes() >= super::inventory::BUSY {
+                        continue;
+                    }
+                    let v = dirty.then(|| match &thing {
                         Thing::Timber(t) => {
                             let mut o = FriendlyByteBuf::new();
                             o.write_double(t.angle);

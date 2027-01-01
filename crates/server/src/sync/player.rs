@@ -167,7 +167,13 @@ impl Seen {
         let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();
         e.worn.resize(worn.len(), None);
         let mut bytes = changed.len() * 16;
-        for (k, (a, _)) in worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b) {
+        for (k, (a, old)) in worn.iter().zip(&mut e.worn).enumerate() {
+            if a == old {
+                continue;
+            }
+            if to.queued_bytes() >= super::inventory::BUSY {
+                break;
+            }
             let value = put_worn(k, a);
             let size = 12 + value.value.len();
             if bytes + size > (8 << 20) - 32 {
@@ -176,8 +182,9 @@ impl Seen {
             }
             bytes += size;
             changed.push(value);
+            *old = a.clone();
         }
-        (e.items, e.worn) = (items, worn);
+        e.items = items;
         e.at.glide(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });

@@ -337,6 +337,82 @@ fn 掉落物元数据带着三兆字节的容器() {
     assert!(client.closed().is_none(), "客户端应当还连着");
 }
 
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（接收停住时延后发送大掉落物）
+#[test]
+fn 接收停住时大掉落物按队列余量补发() {
+    use protocol::game::inventory::ClientboundSetCursorItem;
+    use server::sync::entity::{Class, wire};
+
+    const MIB: usize = 1 << 20;
+    const BUSY: usize = 16 * MIB;
+    const DROPS: usize = 6;
+    let title = format!("rmc-review1-dropped-container-{}", "名".repeat(8 << 10));
+    let inside = named("stick").with_title(Name::new(&title));
+    let boxed = named("shulker_box").with_contents(vec![Some(inside); 128]);
+    let contents = stack::write(&boxed);
+    let size = bytes(&contents).len();
+    assert!((3 * MIB..4 * MIB).contains(&size), "前提：单件容器有 3 MiB 多，实际 {size} 字节");
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(feet, GameMode::Survival);
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    let to = server.players[0].connection.clone();
+    // 六件容器本身放得进 16 MiB 加一件的上界，先用一条鼠标物品包占去一件的空间。
+    to.send(ClientboundSetCursorItem { contents }).expect("应当能预填发送队列");
+    let preload = to.queued_bytes();
+    let bound = BUSY + size + (64 << 10);
+    assert!((size..BUSY).contains(&preload), "前提：已占用一件容器的空间，实际排队 {preload} 字节");
+    assert!(preload + DROPS * size > bound, "前提：一次排入六件掉落物会超过上界");
+
+    for i in 0..DROPS {
+        let pos = feet + DVec3::new(i as f64, 0.0, 3.0);
+        g.drops.spawn_item(pos, DVec3::ZERO, boxed.clone(), 20);
+    }
+    let expected: BTreeSet<_> = g.drops.list.iter().map(|d| wire(Class::Drop, d.id)).collect();
+    assert_eq!(expected.len(), DROPS, "前提：六件掉落物各有编号");
+    for _ in 0..DROPS {
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "接收停住时排了 {queued} 字节，上界是 {bound} 字节");
+    }
+
+    let mut added = BTreeSet::new();
+    let mut received = BTreeSet::new();
+    for _ in 0..=2 * DROPS {
+        client.tick(&mut ());
+        let mut packets = Vec::new();
+        client.process(&mut packets, |packets, event| match event {
+            ClientEvent::Packet(p) => packets.push(p),
+            ClientEvent::Bundle(all) => packets.extend(all),
+            ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
+            _ => {}
+        });
+        for p in &packets {
+            if let Some(add) = p.get::<ClientboundAddEntity>().filter(|p| expected.contains(&p.id)) {
+                added.insert(add.id);
+            }
+            if let Some(data) = p.get::<ClientboundSetEntityData>().filter(|p| expected.contains(&p.id)) {
+                for entry in data.packed_items.iter().filter(|v| v.id == item::STACK) {
+                    assert!(added.contains(&data.id), "应先生成掉落物，再收到它的物品");
+                    let wire = item::read_stack(entry).expect("应当能读懂掉落物的物品元数据");
+                    let dropped = stack::read(&wire).expect("应当能还原掉落物的物品堆").expect("掉落物应当带着物品");
+                    assert_eq!(dropped, boxed, "掉落物 {} 应当带着完整容器", data.id);
+                    received.insert(data.id);
+                }
+            }
+        }
+        if received == expected {
+            break;
+        }
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+    }
+    assert_eq!(added, expected, "恢复接收后应生成全部掉落物");
+    assert_eq!(received, expected, "恢复接收后全部掉落物的物品元数据应到齐");
+    assert!(client.closed().is_none() && to.transport().closed().is_none(), "连接应当保持打开");
+}
+
 // net-id-tables / 装着的东西的上限照原版 / 消息太大（非物品数据仍受原来的上限约束）
 #[test]
 fn 非物品数据仍限两兆字节() {

@@ -110,6 +110,17 @@ impl Seen {
 
     fn item(&mut self, d: &ItemEntity, to: &ConnectionHandle, ticked: bool, near: &Interest) {
         let id = wire(Class::Drop, d.id);
+        // 还没发的下次再建。已在视野里的保留上次发过的内容，避免误发移除。
+        if !d.stack.contents().is_empty() {
+            match self.drops.get_mut(&id) {
+                Some(e) if e.stack != d.stack && to.queued_bytes() >= super::inventory::BUSY => {
+                    e.stamp = self.stamp;
+                    return;
+                }
+                None if to.queued_bytes() >= super::inventory::BUSY => return,
+                _ => {}
+            }
+        }
         let mut changed = Vec::new();
         let (m, flies) = (d.motion(), near.flight().map(|f| f.drop(d)));
         let e = self.drops.entry(id).or_insert_with(|| {
