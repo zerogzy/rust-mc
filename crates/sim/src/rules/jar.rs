@@ -77,6 +77,11 @@ impl Extra {
             }
         }
         for Cook { name, station, from, out, time, xp, page, group } in self.cook {
+            // 同名配方先登记的生效，产物、配方书和烧炼经验不能各取一半。
+            if station != "campfire" && r.cook_xp.contains_key(&name) {
+                warn(format!("烧炼配方 {name} 重名，跳过后登记的配方"));
+                continue;
+            }
             // 两条都对得上时用第一条
             for &i in &from {
                 r.jar_cook.entry((station, i)).or_insert((out.clone(), time));
@@ -444,6 +449,27 @@ fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16, f32), Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_cooking_id_keeps_first_recipe() {
+        let mut r = super::super::from_json(super::super::base());
+        super::super::vanilla_cooking(&mut r);
+        let name = r.cook_xp.keys().min().unwrap().clone();
+        let xp = r.cook_xp[&name];
+        let input = reg().item("diamond").unwrap();
+        assert!(r.cook_in("furnace", input).is_none());
+        let mut extra = Extra::default();
+        extra.cook.push(Cook {
+            name: name.clone(), station: "furnace", from: Box::new([input]),
+            out: Stack::named("iron_ingot", 1).unwrap(), time: 5, xp: 99.0, page: String::new(), group: String::new(),
+        });
+        let pages = r.book.len();
+        extra.add(&mut r);
+        assert_eq!(r.book.len(), pages);
+        assert_eq!(r.cook_xp[&name], xp);
+        assert!(r.cook_in("furnace", input).is_none());
+        assert!(r.cooked_by("furnace", input).is_none());
+    }
 
     #[test]
     fn legacy_smelt_does_not_borrow_jar_xp() {

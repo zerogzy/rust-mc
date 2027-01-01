@@ -2076,9 +2076,10 @@ impl Edits<'_> {
                         }
                         // setRecipeUsed
                         if let Some(id) = rules().cooked_by(reg().block(id).name, s.id) {
-                            match be.used.iter_mut().find(|u| u.0 == id.as_str()) {
+                            let name = id.as_str();
+                            match be.used.iter_mut().find(|u| u.0 == name) {
                                 Some(u) => u.1 = u.1.wrapping_add(1),
-                                None => be.used.push((id.as_str().to_owned(), 1)),
+                                None => be.used.push((name.to_owned(), 1)),
                             }
                         }
                         be.items[0] = s.with(s.count - 1);
