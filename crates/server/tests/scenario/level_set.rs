@@ -1192,6 +1192,72 @@ fn 洞穴未加载的方块能跨刻替换和清除() {
     r.close();
 }
 
+// level-set / 没人的世界停下来 / S2：水不能覆盖相邻未加载列的原生石头
+#[test]
+fn 洞穴水流不覆盖相邻未加载列的石头() {
+    const SOURCE: IVec3 = IVec3::new(15, 1, 8);
+    const ACROSS: IVec3 = IVec3::new(16, 1, 8);
+    const OPEN: IVec3 = IVec3::new(14, 1, 8);
+    let water = world::id_of("minecraft:water[level=0]").expect("前提：有水源");
+    let flowing = world::id_of("minecraft:water[level=1]").expect("前提：有流动的水");
+    let with = With::default();
+
+    for (tag, adjacent_loaded) in [("set-fluid-loaded-stone", true), ("set-fluid-unloaded-stone", false)] {
+        let root = Root::new(tag);
+        add_flat_cave(&root);
+        let mut r = with.open(&root);
+        let delay = r.in_level(CAVE, |g, w| {
+            assert!(g.lv.forceloads.insert((0, 0)));
+            if adjacent_loaded {
+                assert!(g.lv.forceloads.insert((1, 0)));
+            }
+            g.prepare_beside(w);
+            assert!(w.column_loaded(SOURCE.x, SOURCE.z));
+            assert_eq!(w.column_loaded(ACROSS.x, ACROSS.z), adjacent_loaded);
+            assert_eq!(w.block(SOURCE.x, SOURCE.y, SOURCE.z), world::STONE);
+            assert_eq!(block_at(w.store.edits(), ACROSS), None, "前提：邻列这格是原生地形");
+            if adjacent_loaded {
+                assert_eq!(w.block(ACROSS.x, ACROSS.y, ACROSS.z), world::STONE);
+            }
+
+            // 同列挖一个坑作为水流对照。即使未加载列被误认为是坑，水也会往同列流。
+            game::access::edit(w, &mut g.lv, |e| {
+                e.set(OPEN, AIR);
+                e.set(OPEN - IVec3::Y, AIR);
+                e.set(SOURCE, water);
+            });
+            g.lv.waiting().into_iter().find(|&(_, _, pos, fluid, _)| pos == SOURCE && fluid)
+                .expect("放入水源应排计划刻").0
+        });
+
+        for _ in 0..delay {
+            r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+        }
+        r.in_level(CAVE, |_, w| {
+            assert_eq!(w.column_loaded(ACROSS.x, ACROSS.z), adjacent_loaded, "邻列保存前应保持原加载状态");
+            assert_eq!(w.block(OPEN.x, OPEN.y, OPEN.z), flowing, "同列的坑应已流进水");
+            if adjacent_loaded {
+                assert_eq!(w.block(ACROSS.x, ACROSS.y, ACROSS.z), world::STONE, "已加载的石头应挡住水流");
+            }
+        });
+        r.close();
+
+        // 在未加载的对照里，存档前一直不给邻列加票，读档后才加载并检查石头。
+        let mut r = with.open(&root);
+        r.in_level(CAVE, |g, w| {
+            assert_eq!(w.column_loaded(ACROSS.x, ACROSS.z), adjacent_loaded);
+            if !adjacent_loaded {
+                assert!(g.lv.forceloads.insert((1, 0)));
+                g.prepare_beside(w);
+            }
+            assert!(w.column_loaded(ACROSS.x, ACROSS.z));
+            assert_eq!(w.block(ACROSS.x, ACROSS.y, ACROSS.z), world::STONE, "读档后邻列的原生石头应仍在");
+            assert_eq!(w.block(OPEN.x, OPEN.y, OPEN.z), flowing, "读档后同列的流水应仍在");
+        });
+        r.close();
+    }
+}
+
 // level-set / 世界事件每个世界一次 / F3：直接清除未加载列的原生石头
 #[test]
 fn 洞穴未加载的原生石头能清除并存档() {

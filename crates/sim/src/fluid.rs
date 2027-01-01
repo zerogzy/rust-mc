@@ -183,6 +183,10 @@ impl Edits<'_> {
 
     /// 这一格能不能往 d 方向流过去（不看流过去之后是什么）。
     fn may_pass(&self, id: BlockId, q: IVec3, d: usize, kind: u8) -> bool {
+        // 未加载列读到的空气可能是还没有生成的石头，寻路和实际扩散都不往那里走。
+        if !self.loaded_at(q) {
+            return false;
+        }
         let n = self.get(q);
         !fluid_of(n).is_some_and(|f| f.kind == kind && f.source) && holds_any(n) && passes(id, n, d)
     }
