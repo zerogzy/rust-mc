@@ -49,6 +49,10 @@ pub enum Move {
     Status(ServerboundMovePlayerStatusOnly),
 }
 
+fn anchor(p: &Player, eyes: bool) -> DVec3 {
+    if eyes { p.pos + DVec3::Y * p.eye_height_target() as f64 } else { p.pos }
+}
+
 impl Position {
     /// 照做过的最后一次传送的编号：没变就是服务器没有挪过人。
     pub fn last_teleport(&self) -> i32 {
@@ -57,22 +61,32 @@ impl Position {
 
     #[cfg(test)]
     pub fn packet(&mut self, p: &Received) -> bool {
-        self.receive(p, None)
+        self.receive(p, sim::mob::PLAYER, None)
     }
 
-    pub fn receive(&mut self, p: &Received, entities: Option<&super::entity::Entities>) -> bool {
+    pub fn receive(&mut self, p: &Received, me: u32, entities: Option<&super::entity::Entities>) -> bool {
         if let Some(t) = p.get::<ClientboundPlayerPosition>() {
             self.teleports.push(t.clone());
         } else if let Some(t) = p.get::<ClientboundPlayerRotation>() {
             let turn = Turn([(t.relative_y, t.y_rot), (t.relative_x, t.x_rot)]);
             self.rotations.push((self.teleports.len(), Rotation::Angles(turn)));
         } else if let Some(t) = p.get::<ClientboundPlayerLookAt>() {
-            let at = t.at_entity.as_ref().and_then(|e| {
-                let g = entities?.gaze(server::sync::entity::who(e.entity)?, 1.0)?;
-                Some(if matches!(e.to_anchor, EntityAnchor::Eyes) { g.eye } else { g.now })
+            use sim::commands::EntityId;
+            let target = t.at_entity.as_ref().and_then(|e| Some((server::sync::entity::who(e.entity)?, matches!(e.to_anchor, EntityAnchor::Eyes))));
+            let at = target.and_then(|(id, eyes)| {
+                let entities = entities?;
+                if let EntityId::Player(n) = id {
+                    // 锚点按当前姿势取，不用相机平滑过的眼高。
+                    let p = &entities.people.list().iter().find(|p| p.id == n)?.player;
+                    return Some(anchor(p, eyes));
+                }
+                let g = entities.gaze(id, 1.0)?;
+                Some(if eyes { g.eye } else { g.now })
             }).unwrap_or_else(|| DVec3::from_array(t.position));
             let eyes = matches!(t.from_anchor, EntityAnchor::Eyes);
-            self.rotations.push((self.teleports.len(), Rotation::Look { eyes, at, target: None }));
+            // 看自己的要先应用排在前面的传送。
+            let target = target.filter(|(id, _)| *id == EntityId::Player(me));
+            self.rotations.push((self.teleports.len(), Rotation::Look { eyes, at, target }));
         } else {
             return false;
         }
@@ -91,9 +105,9 @@ impl Position {
                         y + if ry { p.y_rot } else { 0.0 },
                         (x + if rx { p.x_rot } else { 0.0 }).clamp(-90.0, 90.0),
                     ),
-                    Rotation::Look { eyes, at, .. } => {
-                        let from = if eyes { p.pos + DVec3::Y * p.eye_height_target() as f64 } else { p.pos };
-                        sim::commands::look(from, at)
+                    Rotation::Look { eyes, at, target } => {
+                        let to = target.map_or(at, |(_, eyes)| anchor(p, eyes));
+                        sim::commands::look(anchor(p, eyes), to)
                     }
                 };
                 (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
