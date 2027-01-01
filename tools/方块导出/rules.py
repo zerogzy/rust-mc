@@ -8,6 +8,7 @@ def short(s): return s.replace("minecraft:", "")
 def load(p): return json.loads(z.read(p))
 
 items, remain, fuel, compost = [], {}, {}, {}
+fuel_sources = {}
 time = {}
 for n in names:
     m = re.match(r"data/minecraft/context_int_provider/cooking/(time_\w+)\.json", n)
@@ -17,7 +18,9 @@ for l in open(items_txt, encoding="utf8"):
     n, r, f, c = l.rstrip("\n").split("\t")
     items.append(n)
     if r != "-": remain[n] = r
-    if m := re.search(r"cooking/(time_\w+)", f): fuel[n] = time[m[1]]
+    if m := re.search(r"cooking/(time_\w+)", f):
+        fuel[n] = time[m[1]]
+        fuel_sources.setdefault(m[1], []).append(n)
     if m := re.search(r"compostable/(\w+)", c): compost[n] = chance[m[1]]
 have = set(items)
 
@@ -42,6 +45,7 @@ def ing(v):
 
 shaped, loose, trans, smelt, camp, cut = [], [], [], [], [], []
 ids = {k: [] for k in ("shaped", "loose", "transmute", "smelt", "campfire", "cut")}
+fast = {}
 skipped = []
 for n in sorted(names):
     if not re.match(r"data/minecraft/recipe/.*\.json$", n): continue
@@ -68,6 +72,11 @@ for n in sorted(names):
         if a and b:
             trans.append([a, b, o] + book)
             ids["transmute"].append(name)
+    elif t in ("blasting", "smoking"):
+        a = ing(j["ingredient"])
+        if a:
+            if isinstance(j["ingredient"], list): a = "|".join(map(short, j["ingredient"]))
+            fast[name] = ["blast_furnace" if t == "blasting" else "smoker", a, o, j["cookingtime"]] + book
     elif t in ("smelting", "campfire_cooking"):
         a = ing(j["ingredient"])
         # 一列物品里有引擎的，就整列照写：没有的读的时候略过，模组补上（盔甲）以后就能烧
@@ -82,6 +91,7 @@ for n in sorted(names):
             ids["cut"].append(name)
 # 世界数据包按资源名覆盖。各列顺序和 rules.json 对应，无覆盖时无需读这份表。
 Path(out).with_name("recipe_ids.json").write_text(json.dumps(ids, separators=(",", ":")), encoding="utf8")
+Path(out).with_name("cooking_sources.json").write_text(json.dumps({"fast": fast, "fuel": fuel_sources}, separators=(",", ":")), encoding="utf8")
 print("缺原料做不了：", " ".join(sorted({o for o, _ in skipped})))
 
 # ---- 掉落 ----

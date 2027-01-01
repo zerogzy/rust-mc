@@ -129,6 +129,22 @@ fn overrides_only_the_full_recipe_id() {
     assert_craft(&game, &brick, 1, Some(("stick", 1)));
 }
 
+// world-recipes / 世界选用的配方 / 精确覆盖（炉种分开）
+#[test]
+fn replacing_smelting_keeps_smoking() {
+    let mut game = CommandGame::new();
+    let beef = ingredient("beef").unwrap().id;
+    let cooked = ingredient("cooked_beef").unwrap();
+    write_shapeless(&game, "rmc-test-oven", "minecraft:cooked_beef", "gravel", "stone");
+    game.reload();
+    let table = game.commands.world_rules();
+    assert_eq!(table.cook_in("furnace", beef), None);
+    assert_eq!(table.cook_in("smoker", beef), Some((cooked, 100)));
+    write_shapeless(&game, "rmc-test-oven", "minecraft:cooked_beef_from_smoking", "clay_ball", "stone");
+    game.reload();
+    assert_eq!(game.commands.world_rules().cook_in("smoker", beef), None);
+}
+
 // world-recipes / 世界选用的配方 / 坏配方
 #[test]
 fn malformed_recipe_is_reported_without_losing_valid_recipe() {

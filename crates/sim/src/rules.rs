@@ -45,6 +45,8 @@ pub struct Recipe {
 pub struct Rules {
     /// 实际解析成功的资源名，命令和制作共用。
     pub(crate) loaded_recipes: std::collections::HashSet<String>,
+    /// 世界覆盖了炉子配方时按各自的资源名拆开，高炉和烟熏炉不再从普通熔炉推算。
+    split_cooking: bool,
     /// 配方书：合成的在前，烧的在后。
     pub book: Vec<Recipe>,
     shaped: Vec<Shaped>,
@@ -231,7 +233,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default(), loaded_recipes: Default::default() }
+    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default(), loaded_recipes: Default::default(), split_cooking: false }
 }
 
 /// 掉落表里要看的东西。
@@ -542,6 +544,9 @@ impl Rules {
 
     /// 这种炉子能不能烧它：高炉只烧矿和金属工具，烟熏炉只烧食物，都快一倍。
     pub fn smelt_in(&self, furnace: &str, id: BlockId) -> Option<(BlockId, u16)> {
+        if self.split_cooking && matches!(furnace, "blast_furnace" | "smoker") {
+            return None;
+        }
         let (out, time) = self.smelt(id)?;
         let n = crate::item::name(id);
         let ok = match furnace {
