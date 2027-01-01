@@ -447,8 +447,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     for id in g.other_levels() {
         g.in_level(id, w, |g, w| {
             sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
-            let mut d = save::DimensionData::capture(&g.drops, save::LevelData::capture(&g.lv, None), &g.mobs);
-            d.detach();
+            let mut d = save::DimensionData::capture(&g.drops, save::LevelData::local(&g.lv), &g.mobs);
             d.border = g.lv.border.save();
             d.forceloads = g.lv.forceloads.iter().copied().collect();
             d.bare = sv.other_bare.get(&id).cloned().unwrap_or_default();

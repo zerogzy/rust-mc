@@ -491,6 +491,15 @@ fn no_data(v: &[u16; 4]) -> bool {
 
 impl LevelData {
     pub fn capture(lv: &Level, spawn: Option<(IVec3, f32)>) -> Self {
+        Self::snapshot(lv, spawn, true)
+    }
+
+    /// 次世界只存自己这一份，不把共用的地图逐张压缩后再丢弃。
+    pub(super) fn local(lv: &Level) -> Self {
+        Self::snapshot(lv, None, false)
+    }
+
+    fn snapshot(lv: &Level, spawn: Option<(IVec3, f32)>, shared: bool) -> Self {
         let items = |v: &[Slot]| v.iter().map(|s| pack(s.clone())).collect::<Vec<_>>();
         let waiting = lv.waiting();
         let mut blocks: Vec<Inside> = lv
@@ -503,14 +512,14 @@ impl LevelData {
             .collect();
         blocks.sort_by_key(|b| b.pos);
         Self {
-            time: lv.time,
+            time: if shared { lv.time } else { 0 },
             blocks,
             ticks: waiting.iter().map(|&(d, p, at, f, _)| (d, p, at.to_array(), f)).collect(),
             tick_types: true,
             tick_blocks: waiting.iter().enumerate().filter(|(_, t)| t.4 < TICK_UNKNOWN).map(|(i, t)| (i, world::reg().blocks[t.4 as usize].ident.as_str().to_string())).collect(),
             tick_unknown: waiting.iter().enumerate().filter(|(_, t)| t.4 == TICK_UNKNOWN).map(|(i, _)| i).collect(),
-            packs: lv.packs.iter().map(|v| items(v)).collect(),
-            ender: items(&lv.ender),
+            packs: if shared { lv.packs.iter().map(|v| items(v)).collect() } else { Vec::new() },
+            ender: if shared { items(&lv.ender) } else { Vec::new() },
             falling: {
                 let logs = lv.timber.iter().flat_map(|t| t.logs()).map(|(p, id)| (p.to_array(), [0.0; 3], world::name_of(id), 0));
                 lv.falling.iter().map(|f| (f.pos.to_array(), f.vel.to_array(), world::name_of(f.id), f.time)).chain(logs).collect()
@@ -520,13 +529,13 @@ impl LevelData {
             clouds: lv.clouds.iter().filter_map(CloudData::of).collect(),
             moving: lv.moving.iter().map(|(p, m)| (p.to_array(), world::name_of(m.id), m.dir, m.extending, m.source, m.progress, m.old)).collect(),
             spawn: spawn.map(|(p, y)| (p.to_array(), y)),
-            weather: {
+            weather: if shared {
                 let w = &lv.weather;
                 WeatherData { raining: w.raining, thundering: w.thundering, rain_time: w.rain_time, thunder_time: w.thunder_time }
-            },
+            } else { WeatherData::default() },
             frames: lv.frames.iter().map(|f| (f.pos.to_array(), f.dir as u8, f.glow, pack(f.item.clone()), f.rot)).collect(),
             stands: lv.stands.iter().map(|s| (s.pos.to_array(), s.yaw, s.gear.iter().map(|g| pack(g.clone())).collect())).collect(),
-            maps: lv.maps.iter().map(|m| MapData {
+            maps: lv.maps.iter().take(if shared { lv.maps.len() } else { 0 }).map(|m| MapData {
                 center: m.center,
                 scale: m.scale,
                 pixels: squeeze(&m.pixels),
@@ -802,7 +811,7 @@ pub struct DimensionData {
 /// 几个世界共用、内存里在 `Level` 上的（`world.json` 的 `shared`）。
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
-pub(super) struct SharedLevel {
+struct SharedLevel {
     time: u64,
     weather: WeatherData,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -854,7 +863,7 @@ impl DimensionData {
     }
 
     /// 共用的那几项拿走，剩下的才是这个维度的 `level.json`。
-    pub(super) fn detach(&mut self) -> SharedLevel {
+    fn detach(&mut self) -> SharedLevel {
         let l = &mut self.level;
         SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), packs: std::mem::take(&mut l.packs), maps: std::mem::take(&mut l.maps) }
     }
