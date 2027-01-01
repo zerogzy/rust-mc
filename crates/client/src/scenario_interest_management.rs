@@ -947,12 +947,27 @@ fn 经验球落下时一样() {
 // experience-orbs / 联机的经验球 / 飞向玩家时一样
 #[test]
 fn 经验球飞向玩家时一样() {
+    // 独立按 26.3 ExperienceOrb.tick / followNearbyPlayer 和 Entity.move 逐刻推算：
+    // 先减 0.03，向半眼高 1.62F / 2 加单位方向 × (1 - 距离 / 8)² × 0.1。
+    // 移动撞地时竖直速度清零，空气阻力 0.98F，着地乘石头摩擦 0.6F（先作 float 乘法）。
+    // 撞地前速度低于 -0.03 时按 0.4 反弹。两种起点都在第 8、14 刻反弹，第 16 刻起贴地。
+    let remaining = attraction(6, 40);
+    assert!((remaining - 4.509359590807315).abs() < 1e-6, "第 40 刻水平距离 {remaining}");
+}
+
+#[test]
+fn 经验球从五格外飞近玩家() {
+    let remaining = attraction(5, 26);
+    assert!(remaining <= 2.5, "第 26 刻应飞到离玩家水平 2.5 格以内，实际还差 {remaining} 格");
+}
+
+fn attraction(start: i32, ticks: i32) -> f64 {
     let mut f = Flying::new();
     let feet = above(0.5, 0.0);
     f.s.game.player.pos = feet;
     f.s.game.player.on_ground = true;
-    // 球从玩家水平 6 格外静止起飞，双方之间的平台上方是空的。
-    let from = above(6.5, 1.0);
+    // 球从静止起飞，双方之间的平台上方是空的。
+    let from = above(start as f64 + 0.5, 1.0);
     let chunk = &f.s.clients[0].replica.chunk;
     for x in 0..=6 {
         assert_eq!(chunk.block([x, FLOOR - 1, 0]), STONE, "前提：X={x} 的平台是石头");
@@ -965,8 +980,8 @@ fn 经验球飞向玩家时一样() {
     assert_eq!((f.s.game.lv.orbs[0].pos, f.s.game.lv.orbs[0].delta), (from, DVec3::ZERO), "前提：球从静止开始");
 
     let mut remaining = from.x - feet.x;
-    assert_eq!(remaining, 6.0, "前提：球在吸引范围内，离玩家水平 6 格");
-    for t in 1..=40 {
+    assert_eq!(remaining, start as f64, "前提：球在吸引范围内，离玩家水平 {start} 格");
+    for t in 1..=ticks {
         f.step();
         let player = &f.s.game.player;
         assert_eq!(player.pos, feet, "前提：第 {t} 刻玩家站着没动");
@@ -978,10 +993,9 @@ fn 经验球飞向玩家时一样() {
         remaining = forward;
         let distance = mine.pos.distance(real.pos);
         assert!(distance < 0.05, "第 {t} 刻：副本在 {}，服务端在 {}，相差 {distance} 格", mine.pos, real.pos);
-        // 接近到 2.5 格就收尾，球仍在拾取范围之外。
-        if remaining <= 2.5 {
-            break;
+        if start == 5 && t < 26 {
+            assert!(remaining > 2.5, "第 {t} 刻过早进入 2.5 格：{remaining}");
         }
     }
-    assert!(remaining <= 2.5, "40 刻内应飞到离玩家水平 2.5 格以内，实际还差 {remaining} 格");
+    remaining
 }

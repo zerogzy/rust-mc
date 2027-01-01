@@ -206,17 +206,27 @@ impl Orb {
 
     /// `ExperienceOrb.tick` 去掉合并、消失的部分。`dice` 只有服务端有：岩浆里往哪边蹦、卡住了往外挤。
     fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>) {
-        let colliding = !no_collision(w, &self.bbox(), Ctx::default());
-        if self.eye_in_water(w) {
+        let water = self.eye_in_water(w);
+        let lava = crate::fluid::fluid_of(block(w, self.pos.floor().as_ivec3())).is_some_and(|f| f.lava());
+        if water {
             self.delta = DVec3::new(self.delta.x * 0.99, (self.delta.y + 5.0e-4).min(0.06), self.delta.z * 0.99);
-        } else if !colliding {
+        } else {
             self.delta.y -= GRAVITY;
         }
-        if crate::fluid::fluid_of(block(w, self.pos.floor().as_ivec3())).is_some_and(|f| f.lava()) {
+        if lava {
             let mut side = || dice.as_deref_mut().map_or(0.0, |d| ((roll_float(d) - roll_float(d)) * 0.2) as f64);
             self.delta = DVec3::new(side(), 0.2, side());
         }
         self.follow(players);
+        // 移动扫过的区域包含起点，通常查一次就能同时判定起点有没有卡住和这一步怎么碰撞。
+        let bb = self.bbox();
+        let mut boxes = Vec::new();
+        let mut reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
+        collect(w, &reach, Ctx::default(), &mut boxes);
+        let colliding = boxes.iter().any(|b| b.intersects(&bb));
+        if colliding && !water && !lava {
+            self.delta.y += GRAVITY;
+        }
         if let Some(dice) = dice
             && self.following.is_none()
             && colliding
@@ -225,12 +235,17 @@ impl Orb {
             self.squeeze(w, dice);
         }
         let fall = self.delta.y;
-        let landed = self.shift(w, border);
-        let mut drag = 0.98;
-        if self.on_ground {
-            drag *= reg().block(block(w, self.under())).friction as f64;
+        if colliding {
+            reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
+            collect(w, &reach, Ctx::default(), &mut boxes);
         }
-        self.delta *= drag;
+        border.walls(self.pos, &reach, &mut boxes);
+        let landed = self.shift(w, &boxes);
+        let mut drag = 0.98f32;
+        if self.on_ground {
+            drag *= reg().block(block(w, self.under())).friction as f32;
+        }
+        self.delta *= f64::from(drag);
         if landed && fall < -GRAVITY {
             self.delta.y = -fall * 0.4;
         }
@@ -242,18 +257,14 @@ impl Orb {
     }
 
     /// `Entity.move`；返回脚下撞到东西没有。
-    fn shift(&mut self, w: &impl Blocks, border: &Bounds) -> bool {
+    fn shift(&mut self, w: &impl Blocks, boxes: &[Aabb]) -> bool {
         let mut want = self.delta;
         if let Some(k) = self.stuck.take() {
             want *= k;
             self.delta = DVec3::ZERO;
         }
         let bb = self.bbox();
-        let reach = bb.expand_towards(want);
-        let mut boxes = Vec::new();
-        collect(w, &reach, Ctx::default(), &mut boxes);
-        border.walls(self.pos, &reach, &mut boxes);
-        let went = collide_with_shapes(want, &bb, &boxes);
+        let went = collide_with_shapes(want, &bb, boxes);
         self.pos += went;
         let hit = |a: f64, b: f64| (a - b).abs() >= 1.0e-5;
         if hit(want.x, went.x) {
@@ -449,6 +460,8 @@ impl Edits<'_> {
         let near: Vec<Near> = self.lv.bodies.iter().filter(|b| b.is_player()).map(|b| Near { id: b.id, pos: b.bbox.feet(), eye: b.eye, alive: b.living }).collect();
         let border = self.lv.border.bounds();
         let mut list = std::mem::take(&mut self.lv.orbs);
+        // 点数和编号余数这一刻不会变。只在有球扫描时建索引，组内仍按原顺序，位置读实时的。
+        let mut groups = std::collections::HashMap::<(i32, u32), Vec<usize>>::new();
         for i in 0..list.len() {
             let mut o = list[i].clone();
             if !o.here() || !self.loaded_at(o.pos.floor().as_ivec3()) {
@@ -464,7 +477,16 @@ impl Edits<'_> {
             // `scanForMerges`：位置要到后面才变，先并后飞一样
             if o.here() && o.tick % 20 == 1 {
                 let (around, key, value) = (o.bbox().inflate(DVec3::splat(0.5)), o.key, o.value);
-                for (_, other) in list.iter_mut().enumerate().filter(|(j, q)| *j != i && q.can_merge(key, value) && q.bbox().intersects(&around) && self.loaded_at(q.pos.floor().as_ivec3())) {
+                if groups.is_empty() {
+                    for (j, q) in list.iter().enumerate() {
+                        groups.entry((q.value, q.key % 40)).or_default().push(j);
+                    }
+                }
+                for &j in &groups[&(value, key % 40)] {
+                    let other = &mut list[j];
+                    if j == i || !other.here() || !other.bbox().intersects(&around) || !self.loaded_at(other.pos.floor().as_ivec3()) {
+                        continue;
+                    }
                     o.count = o.count.saturating_add(other.count);
                     o.age = o.age.min(other.age);
                     other.count = 0;
