@@ -258,13 +258,19 @@ impl Edits<'_> {
         if left != Some(s) {
             for (k, &i) in list.iter().enumerate() {
                 if let Some(c) = &mut self.entity(m).items[i] {
-                    c.set_contents(std::mem::take(&mut boxes[k]));
+                    store_visible(c, std::mem::take(&mut boxes[k]));
                 }
             }
             self.lv.mark(m);
         }
         Some(left)
     }
+}
+
+/// 创造模式放来的箱子可能装了更多格，只改货架能看到的部分。
+fn store_visible(c: &mut Stack, mut slots: Vec<Slot>) {
+    slots.extend_from_slice(c.contents().get(SLOTS..).unwrap_or_default());
+    c.set_contents(slots);
 }
 
 impl crate::level::Level {
@@ -276,7 +282,7 @@ impl crate::level::Level {
             let new: Vec<Slot> = bag[k * SLOTS..(k + 1) * SLOTS].to_vec();
             if c.contents_sized(SLOTS) != new {
                 if let Some(c) = &mut self.entities.get_mut(&m).unwrap().items[i] {
-                    c.set_contents(new);
+                    store_visible(c, new);
                 }
                 self.mark(m);
                 changed = true;

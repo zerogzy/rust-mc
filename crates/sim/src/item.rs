@@ -411,10 +411,10 @@ impl Stack {
         self.data.parts().contents.slots()
     }
 
-    /// 同 [`Self::contents`]，补上空格子凑够 `n` 格。
+    /// 照 ItemContainerContents.copyInto，取前 `n` 格，不够补空格。
     pub fn contents_sized(&self, n: usize) -> Vec<Slot> {
-        let mut v = self.contents().to_vec();
-        v.resize(n.max(v.len()), None);
+        let mut v = self.contents()[..n.min(self.contents().len())].to_vec();
+        v.resize(n, None);
         v
     }
 

@@ -352,3 +352,49 @@ fn 挖下来再放下去() {
         assert_eq!(e.entity(p).items, put_in, "{name}：放下去以后");
     }
 }
+
+// item-data / 容器里的东西存在物品上 / 按格数取出容器内容（补充回归）
+#[test]
+fn 只取前二十七格且原物品不变() {
+    let mut slots = vec![None; 28];
+    slots[0] = Some(named(1));
+    slots[13] = Some(named(2));
+    slots[26] = Some(named(3));
+    slots[27] = Some(named(4));
+    let source = stack("shulker_box", 1).with_contents(slots.clone());
+
+    assert_eq!(source.contents(), slots.as_slice(), "前提：原物品第 28 格有东西");
+    assert_eq!(source.contents_sized(27).as_slice(), &slots[..27], "只取前 27 格，空格照留");
+    assert_eq!(source.contents(), slots.as_slice(), "取出内容后原物品的 28 格都应保留");
+}
+
+// item-data / 容器里的东西存在物品上 / 挖下来再放下去（通用机械的物品栏独立于科技数据）
+#[test]
+fn 能量立方有无能量数据都还原物品栏() {
+    let p = IVec3::new(0, 70, 0);
+    let name = "ultimate_energy_cube";
+    let id = block(name);
+    for joules in [None, Some(1234)] {
+        let mut g = Game::new(&[], RulesDir::new().path()).expect("空的规则");
+        let mut e = Edits::new(&g.world, &mut g.lv);
+        e.set(p, id);
+        e.unpack(p, stack(name, 1));
+        let mut slots = e.entity(p).items.clone();
+        assert!(slots.len() > 1 && slots.iter().all(Option::is_none), "前提：有至少两格空槽");
+        *slots.last_mut().expect("有最后一格") = Some(named(1));
+        let mut source = stack(name, 1).with_contents(slots.clone());
+        if let Some(joules) = joules {
+            source = source.with_tech(ItemData::Joules(joules));
+        }
+        assert_eq!(source.tech(), joules.map(ItemData::Joules).as_ref(), "前提：物品带着指定的科技数据");
+        assert_eq!(source.contents(), slots.as_slice(), "前提：物品带着独立的物品栏");
+
+        e.set(p, world::AIR);
+        e.set(p, id);
+        e.unpack(p, source.clone());
+        assert_eq!(e.entity(p).items, slots, "科技数据 {joules:?}：每一格都应还原");
+        assert_eq!(e.mek(p).energy, joules.unwrap_or(0), "科技数据 {joules:?}：还原能量");
+        *e.entity(p).items.last_mut().expect("有最后一格") = None;
+        assert_eq!(source.contents(), slots.as_slice(), "改方块实体的物品栏以后，原物品内容不变");
+    }
+}

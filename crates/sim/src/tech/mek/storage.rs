@@ -297,12 +297,12 @@ impl Edits<'_> {
                 let t = self.tech(p);
                 t.mek = Some(Box::new(c.mek));
                 t.tanks = c.tanks;
-                if !item.contents().is_empty() {
-                    self.entity(p).items = item.contents_sized(super::slots(k));
-                }
             }
             Some(ItemData::Joules(j)) => self.mek(p).energy = *j,
             _ => {}
+        }
+        if !item.contents().is_empty() {
+            self.entity(p).items = item.contents_sized(super::slots(k));
         }
         // 创造能量立方：一直是满的
         if k == Kind::Cube(Tier::Creative) {
