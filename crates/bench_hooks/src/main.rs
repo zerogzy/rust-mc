@@ -18,6 +18,7 @@
 //! `villagers`：20 只、100 只村民在各种活动里一刻多久，和同样多的僵尸比（vanilla-extra-villager-mob）。
 //! `thrown`：200 瓶喷溅药水同时在天上飞，70 只生物散在中间，世界一刻多久（vanilla-extra-thrown-potions）。
 //! `clouds`：50 朵药水云，圈里没有生物、每朵圈里站着 4 只各量一遍。
+//! `arrows`：200 支箭，普通的、药箭，在飞、扎着各量一遍（vanilla-extra-tipped-arrows）。
 //! `stands`：200 个酿造台，空着、材料对不上、正在酿各量一遍（vanilla-extra-brewing）；配方在官方 jar 里，找不到就停下。
 //! `enchanted <官方 26.3 jar>`：装上 `vanilla_extra`，挨打的穿四件保护 IV，再加锋利 V 的伤害，每下多久（enchantment-effects）。
 //! 要点名才跑，不写参数时不跑它。
@@ -439,6 +440,47 @@ fn thrown() {
     }
 }
 
+/// 200 支箭：在飞的朝天射，每 40 刻重射一遍；扎着的朝脚下射，等它们都扎稳了再量。射的那一下不算在里面。
+fn arrows() {
+    modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
+    let plain = Stack::new(world::id_of("arrow").expect("装了 vanilla_extra"), 1);
+    let mut tipped = Stack::new(world::id_of("tipped_arrow").expect("装了 vanilla_extra"), 1);
+    sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:poison"), ..Default::default() }.put(&mut tipped);
+    println!("== arrows：200 支箭，每刻平均 / 最慢一刻（µs）==");
+    for i in 0..ROUNDS {
+        for (name, item) in [("普通", plain), ("药箭", tipped)] {
+            for (how, pitch) in [("在飞", -90.0), ("扎着", 90.0)] {
+                let rules = modtest::RulesDir::new();
+                let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
+                g.player.x_rot = pitch;
+                let shoot = |g: &mut modtest::Game| {
+                    g.mobs.shots.clear();
+                    for _ in 0..200 {
+                        let id = g.mobs.shoot_arrow_by_player(sim::mob::PLAYER, &g.player, item.id, 3.0, 1.0, false, sim::mob::Pickup::Allowed);
+                        g.mobs.set_pickup_item(id, item);
+                    }
+                };
+                shoot(&mut g);
+                (0..20).for_each(|_| g.mob_ticks(1));
+                let (mut sum, mut worst) = (0.0, 0f64);
+                for t in 0..400 {
+                    if pitch < 0.0 && t % 40 == 0 {
+                        shoot(&mut g);
+                    }
+                    let start = Instant::now();
+                    g.mob_ticks(1);
+                    let ns = start.elapsed().as_nanos() as f64;
+                    g.lv.events.clear();
+                    (sum, worst) = (sum + ns, worst.max(ns));
+                }
+                let stuck = g.mobs.shots.iter().filter(|s| s.arrow.is_some_and(|a| a.in_ground)).count();
+                assert_eq!((g.mobs.shots.len(), stuck), (200, if pitch < 0.0 { 0 } else { 200 }), "量的是要量的那种");
+                println!("{i} {name} {how}  {:>8.1} / {:>8.1}", sum / 400.0 / 1000.0, worst / 1000.0);
+            }
+        }
+    }
+}
+
 /// 50 朵云。有生物时每朵圈里 4 只；散了、用掉了就在下一刻换新的，所以一直是 50 朵。
 fn clouds() {
     modtest::install_test_mods_with(&[&vanilla_extra::MOD]);
@@ -766,11 +808,11 @@ impl Drop for Rules {
 }
 
 fn main() {
-    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
+    // 用法：bench_hooks [none|empty|ten|crowd|monsters|villagers|thrown|clouds|arrows|stands|walkers|enchanted <jar>]，不写就跑 enchanted 以外的（每种一个子进程，事件总线各建各的）
     let arg = std::env::args().nth(1);
     let Some(case) = arg else {
         let me = std::env::current_exe().expect("找不到自己");
-        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds", "stands", "walkers"] {
+        for c in ["none", "empty", "ten", "crowd", "monsters", "villagers", "thrown", "clouds", "arrows", "stands", "walkers"] {
             let ok = std::process::Command::new(&me).arg(c).status().expect("跑子进程").success();
             assert!(ok, "{c} 这种情况失败了");
         }
@@ -805,6 +847,9 @@ fn main() {
     if case == "thrown" {
         return thrown();
     }
+    if case == "arrows" {
+        return arrows();
+    }
     if case == "clouds" {
         return clouds();
     }
@@ -815,7 +860,7 @@ fn main() {
         "none" | "bridged" => None,
         "empty" => Some(Rules::new("empty", &[])),
         "ten" => Some(Rules::new("ten", &TEN)),
-        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / villagers / thrown / clouds / stands / walkers / bridged / bridged-walkers）"),
+        c => panic!("不认识的情况 {c}（none / empty / ten / crowd / monsters / villagers / thrown / clouds / arrows / stands / walkers / bridged / bridged-walkers）"),
     };
     let h = rules.as_ref().map(|r| Arc::new(build(&[&incontrol::MOD], &HookEnv { rules_dir: r.0.clone() }).expect("模组列表")));
     HOOKS.set(h).ok();

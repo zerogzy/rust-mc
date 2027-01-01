@@ -123,7 +123,7 @@ fn events(shows: &[Show]) -> Vec<(u32, IVec3, u32)> {
 }
 
 /// 有没有响过这个声音：(类别, 音量)。
-fn heard(shows: &[Show], name: &str) -> Vec<(Source, f32)> {
+pub(crate) fn heard(shows: &[Show], name: &str) -> Vec<(Source, f32)> {
     shows.iter().filter_map(|s| if let Show::Sound { sound, source, volume, .. } = s { (sound == name).then_some((*source, *volume)) } else { None }).collect()
 }
 
