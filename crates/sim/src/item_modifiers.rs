@@ -349,9 +349,9 @@ mod tests {
         assert_eq!(text(&sword(r#"{"t:c":1}"#)), weapon("6", "1.6"), "不给属性的附魔");
         assert_eq!(text(&with("stick", "minecraft:enchantments", r#"{"t:d":1}"#)), title("head"), "数值是 0 的不写，标题照写；写了两遍的算后一条");
         assert_eq!(text(&with("stick", "minecraft:stored_enchantments", r#"{"t:a":1}"#)), [], "存着的不算");
-        let mut hidden = crate::components::patch(&sword(r#"{"t:a":1}"#).comps).clone();
+        let mut hidden = crate::components::patch(sword(r#"{"t:a":1}"#).comps()).clone();
         hidden.insert("minecraft:tooltip_display".into(), Some(crate::commands::snbt::parse(r#"{hidden_components:["attribute_modifiers"]}"#).unwrap()));
-        assert_eq!(text(&Stack { comps: Comps::new(hidden), ..stack("iron_sword") }), [], "藏了修饰符，附魔的也不写");
+        assert_eq!(text(&stack("iron_sword").with_comps(Comps::new(hidden))), [], "藏了修饰符，附魔的也不写");
     }
 
     /// 提示框里：lore、修饰符、「无法破坏」这个先后（`ItemStack.addDetailsToTooltip`）。
