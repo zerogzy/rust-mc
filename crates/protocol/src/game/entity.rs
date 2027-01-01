@@ -183,6 +183,8 @@ pub struct DataValue {
 impl DataValue {
     /// 照 `SynchedEntityData.MAX_ID_VALUE`：255 在原版是结束符，不能当编号。
     pub const MAX_ID: u8 = 254;
+    /// 只有装着东西的大物品用这个编号，别的同步数据仍限 2 MiB。
+    pub const LARGE_ITEM: u32 = 256;
 }
 
 pub fn data_value() -> impl StreamCodec<Value = DataValue> {
@@ -194,9 +196,14 @@ pub fn data_value() -> impl StreamCodec<Value = DataValue> {
         move |o, v: &DataValue| {
             o.write_byte(check(v.id)?);
             VAR_U32.encode(o, &v.serializer)?;
-            DATA.encode(o, &v.value)
+            if v.serializer == DataValue::LARGE_ITEM { bytes(8 << 20).encode(o, &v.value) } else { DATA.encode(o, &v.value) }
         },
-        move |i| Ok(DataValue { id: check(i.read_byte()?)?, serializer: VAR_U32.decode(i)?, value: DATA.decode(i)? }),
+        move |i| {
+            let id = check(i.read_byte()?)?;
+            let serializer = VAR_U32.decode(i)?;
+            let value = if serializer == DataValue::LARGE_ITEM { bytes(8 << 20).decode(i)? } else { DATA.decode(i)? };
+            Ok(DataValue { id, serializer, value })
+        },
     )
 }
 

@@ -6,7 +6,7 @@ use protocol::game::entity::*;
 use protocol::{CodecError, Received};
 use server::sync::entity::{Class, unwire};
 use server::sync::flight::{self, Fly, Motion};
-use server::sync::object::{ANGLE, MOTION, Thing, read, read_angle};
+use server::sync::object::{ANGLE, GEAR, MOTION, Thing, read, read_angle};
 use sim::border::Bounds;
 use sim::collide::Blocks;
 use sim::level::Level;
@@ -155,6 +155,14 @@ impl Objects {
                 // 位置在另一个包里，一批收齐了再放
                 t.set_motion(Motion { vel, count, ..t.motion() });
                 o.glide.on = true;
+            }
+            return Ok(());
+        }
+        if let Some(slot) = v.id.checked_sub(GEAR) {
+            if let Some(Thing::Stand(s)) = &mut o.thing
+                && let Some(dst) = s.gear.get_mut(slot as usize)
+            {
+                *dst = server::stack::read(&server::sync::item::read_stack(v)?)?;
             }
             return Ok(());
         }

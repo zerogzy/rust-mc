@@ -5,7 +5,7 @@ use super::{Scene, Viewer};
 use super::entity::{Class, Track, remove, wire};
 use super::interest::{self, Interest};
 use super::inventory::MAX_EXTRA;
-use super::item::put_stack;
+use super::item::item_value;
 use game::inventory::Inventory;
 use game::someone::Person;
 use protocol::game::entity::*;
@@ -58,8 +58,8 @@ fn put_int(id: usize, n: i32) -> DataValue {
 }
 
 fn put_worn(k: usize, s: &Slot) -> DataValue {
-    let value = s.as_ref().map(|s| put_stack(s).value).unwrap_or_default();
-    DataValue { id: (WORN + k) as u8, serializer: 1, value }
+    let value = s.as_ref().map(|s| crate::stack::encode(&crate::stack::write(s))).unwrap_or_default();
+    item_value((WORN + k) as u8, 1, value)
 }
 
 pub fn read(v: &DataValue) -> Result<Value, CodecError> {
@@ -161,7 +161,17 @@ impl Seen {
         let (items, worn) = (b.shown(), worn(p.inv));
         let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();
         e.worn.resize(worn.len(), None);
-        changed.extend(worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_worn(k, a)));
+        let mut bytes = changed.len() * 16;
+        for (k, (a, _)) in worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b) {
+            let value = put_worn(k, a);
+            let size = 12 + value.value.len();
+            if bytes + size > (8 << 20) - 32 {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: std::mem::take(&mut changed) });
+                bytes = 0;
+            }
+            bytes += size;
+            changed.push(value);
+        }
         (e.items, e.worn) = (items, worn);
         e.at.glide(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);
         if !changed.is_empty() {

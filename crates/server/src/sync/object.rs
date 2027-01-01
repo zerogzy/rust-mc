@@ -26,6 +26,8 @@ use world::blocks::reg;
 pub const ALL: u8 = 0;
 pub const ANGLE: u8 = 1;
 pub const MOTION: u8 = 2;
+/// 盔甲架的装备同一条消息发不下时，后续三项分别补各格。
+pub const GEAR: u8 = 3;
 /// 一棵树最多多少格，读的时候防着乱写的数。
 const MAX_CELLS: usize = 1 << 17;
 /// 扔出去的东西每刻最多加速多少。原版最大的是 0.07（附魔之瓶）。
@@ -124,7 +126,7 @@ impl Thing {
         }
     }
 
-    fn write(&self) -> Vec<u8> {
+    fn write(&self, extra: &mut Vec<DataValue>) -> Vec<u8> {
         let mut o = FriendlyByteBuf::new();
         let slot = |o: &mut FriendlyByteBuf, s: &Slot| {
             let i = s.as_ref().map_or(ItemStack::EMPTY, stack::write);
@@ -140,7 +142,15 @@ impl Thing {
             }
             Thing::Stand(s) => {
                 o.write_float(s.yaw);
-                s.gear.iter().for_each(|s| slot(&mut o, s));
+                for (k, s) in s.gear.iter().enumerate() {
+                    let item = s.as_ref().map_or(ItemStack::EMPTY, stack::write);
+                    if o.len() + stack::bound(&item) <= stack::MAX_ITEM + 16 {
+                        o.write_bytes(&stack::encode(&item));
+                    } else {
+                        o.write_byte(0);
+                        extra.push(super::item::item_value(GEAR + k as u8, 0, stack::encode(&item)));
+                    }
+                }
             }
             Thing::Falling(f) => o.write_var_int(f.id as i32),
             Thing::Tnt(t) => {
@@ -280,13 +290,17 @@ impl Seen {
             }
             let id = wire(Class::Object, key);
             let pos = thing.pos();
-            let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
+            let has_item = matches!(thing, Thing::Stand(_) | Thing::Frame(_) | Thing::Thrown(_) | Thing::Cloud(_));
+            let value = |id: u8, value: Vec<u8>| {
+                if has_item { super::item::item_value(id, 0, value) } else { DataValue { id, serializer: 0, value: value.into() } }
+            };
+            let mut extra = Vec::new();
             // 让他自己走的：现在怎么动、对不对得上
             let flies = near.flight().filter(|_| thing.flies()).map(|f| (thing.motion(), f.thing(key, &thing)));
             let changed = match self.of.get_mut(&id) {
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
-                    let v = value(ALL, thing.write());
+                    let v = value(ALL, thing.write(&mut extra));
                     let told = flies.map(|(m, kicks)| Told::new(&m, kicks));
                     self.of.insert(id, Entry { at: Track::new(pos, [0.0; 2], false), thing, told, stamp });
                     let mut list = vec![v];
@@ -308,7 +322,7 @@ impl Seen {
                             o.write_double(t.angle);
                             value(ANGLE, o.into_vec())
                         }
-                        t => value(ALL, t.write()),
+                        t => value(ALL, t.write(&mut extra)),
                     });
                     e.thing = thing;
                     v.into_iter().collect()
@@ -316,6 +330,9 @@ impl Seen {
             };
             if !changed.is_empty() {
                 let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });
+            }
+            for v in extra {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![v] });
             }
         }
         remove(self.of.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);

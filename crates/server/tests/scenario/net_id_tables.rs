@@ -2,15 +2,20 @@
 //! 「两个进程的表不一样」把这个测试程序再起一次；连服务器的用真的专用服务器和 QUIC 客户端，只用回环地址，端口由系统分配。
 //! 「潜影盒的提示框」是客户端的事，在 `crates/client/src/scenario_net_id_tables.rs`。
 
+use game::Game;
+use glam::DVec3;
 use net::{Address, Bytes, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
-use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::game::entity::{ClientboundAddEntity, ClientboundSetEntityData, DataValue};
+use protocol::game::types::{DATA, ITEM_STACK, ItemStack, MAX_DATA};
 use protocol::{
-    ByteReader, ClientConnection, ClientEvent, ClientOptions, CodecError, Component, FriendlyByteBuf, HANDSHAKE_VERSION, Protocols, RegistryAccess, RegistrySnapshot,
-    StreamCodec,
+    ByteReader, ClientConnection, ClientEvent, ClientOptions, CodecError, Component, ConnectionProtocol, FriendlyByteBuf, GameProfile, HANDSHAKE_VERSION, PacketFlow,
+    ProtocolInfo, Protocols, RegistryAccess, RegistrySnapshot, StreamCodec,
 };
 use server::stack::{self, MAX_DEPTH, write};
-use server::{DedicatedServer, Tuning, WorldSetup};
+use server::sync::item;
+use server::{DedicatedServer, EmbeddedHooks, Server, Tuning, WorldSetup};
 use sim::item::{Burst, Firework, MAX_CONTENTS, Name, Slot, Stack};
+use sim::player::GameMode;
 use sim::tech::mek::{Mek, storage::Carried};
 use sim::tech::ItemData;
 use sim::components;
@@ -280,6 +285,81 @@ fn 很多个装着东西的盒子() {
 }
 
 // ---------------- 装着的东西的上限照原版 ----------------
+
+fn clientbound_play() -> Arc<ProtocolInfo> {
+    Protocols::game(Arc::default()).expect("包表建得起来").get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None)
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（掉落物的一条物品元数据未超过消息上限）
+#[test]
+fn 掉落物元数据带着三兆字节的容器() {
+    const MIB: usize = 1 << 20;
+    let title = format!("rmc-review1-dropped-container-{}", "名".repeat(8 << 10));
+    let inside = named("stick").with_title(Name::new(&title));
+    let boxed = named("shulker_box").with_contents(vec![Some(inside); 128]);
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(feet, GameMode::Survival);
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    g.drops.spawn_item(feet + DVec3::Z * 3.0, DVec3::ZERO, boxed.clone(), 20);
+    server.receive(&mut g, &mut EmbeddedHooks);
+    server.send(&mut g);
+    client.tick(&mut ());
+    let mut packets = Vec::new();
+    client.process(&mut packets, |packets, event| match event {
+        ClientEvent::Packet(p) => packets.push(p),
+        ClientEvent::Bundle(all) => packets.extend(all),
+        ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
+        _ => {}
+    });
+
+    let mut added = packets.iter().filter_map(|p| p.get::<ClientboundAddEntity>());
+    let id = added.next().expect("应当收到掉落物的生成包").id;
+    assert!(added.next().is_none(), "前提：只生成了一个掉落物");
+    let play = clientbound_play();
+    let mut recovered = Vec::new();
+    for p in packets.iter().filter_map(|p| p.get::<ClientboundSetEntityData>()).filter(|p| p.id == id) {
+        let encoded = play.encode(p).expect("应当能编码收到的掉落物元数据包");
+        assert!(encoded.len() <= 8 * MIB, "掉落物元数据包有 {} 字节", encoded.len());
+        let packet = play.decode(&encoded).expect("应当能解码掉落物元数据包");
+        let metadata = packet.get::<ClientboundSetEntityData>().expect("解出来的仍是实体元数据包");
+        assert_eq!(metadata.id, id);
+        for entry in &metadata.packed_items {
+            if entry.id == item::STACK {
+                assert!((3 * MIB..4 * MIB).contains(&entry.value.len()), "物品元数据有 {} 字节，前提是 3 MiB 以上", entry.value.len());
+                let wire = item::read_stack(entry).expect("应当能读懂掉落物的物品元数据");
+                let dropped = stack::read(&wire).expect("应当能还原掉落物的物品堆").expect("掉落物应当带着物品");
+                recovered.push(dropped);
+            }
+        }
+    }
+    assert_eq!(recovered, [boxed], "应当收到掉落物的完整物品堆");
+    assert!(client.closed().is_none(), "客户端应当还连着");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（非物品数据仍受原来的上限约束）
+#[test]
+fn 非物品数据仍限两兆字节() {
+    const LIMIT: usize = 2 << 20;
+    assert_eq!(MAX_DATA, LIMIT);
+
+    let play = clientbound_play();
+    let value = Bytes::from(vec![0x2a; LIMIT]);
+    let mut packet = ClientboundSetEntityData { id: 1, packed_items: vec![DataValue { id: 0, serializer: 0, value: value.clone() }] };
+    let encoded = play.encode(&packet).expect("正好 2 MiB 的非物品元数据应当能编码");
+    let decoded = play.decode(&encoded).expect("正好 2 MiB 的非物品元数据应当能解码");
+    assert!(decoded.get::<ClientboundSetEntityData>().expect("实体元数据包").packed_items[0].value == value, "非物品元数据应当完整");
+
+    packet.packed_items[0].value = Bytes::from(vec![0x2a; LIMIT + 1]);
+    let oversized = &packet.packed_items[0].value;
+    assert!(play.encode(&packet).is_err(), "非物品元数据多一个字节也不能编码");
+    assert!(DATA.encode(&mut FriendlyByteBuf::new(), oversized).is_err(), "通用 DATA 的编码上限仍是 2 MiB");
+    let data = raw(|out| {
+        out.write_var_int(oversized.len() as i32);
+        out.write_bytes(oversized);
+    });
+    assert!(DATA.decode(&mut ByteReader::new(&data)).is_err(), "通用 DATA 的解码上限仍是 2 MiB");
+}
 
 // net-id-tables / 装着的东西的上限照原版 / 格数
 #[test]

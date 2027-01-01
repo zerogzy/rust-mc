@@ -30,7 +30,12 @@ pub const SHOT_FIRE: u8 = 1;
 pub const SHOT_COLOR: u8 = 2;
 
 pub(super) fn put_stack(s: &Stack) -> DataValue {
-    DataValue { id: STACK, serializer: 0, value: stack::encode(&stack::write(s)).into() }
+    item_value(STACK, 0, stack::encode(&stack::write(s)))
+}
+
+pub(super) fn item_value(id: u8, serializer: u32, value: Vec<u8>) -> DataValue {
+    let serializer = if value.len() > protocol::game::types::MAX_DATA { DataValue::LARGE_ITEM } else { serializer };
+    DataValue { id, serializer, value: value.into() }
 }
 
 /// 读出来的交给 `stack::read` 换成自己的物品堆。
