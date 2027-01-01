@@ -794,7 +794,10 @@ impl Structures {
             if !scans.iter().any(|(s, _)| state.is_structure_chunk(s, c)) {
                 return None;
             }
-            let here = self.ids(&state, c);
+            let here = match self.regions.peek(c.x >> REGION, c.z >> REGION) {
+                Some(region) => region.iter().filter(|s| s.chunk == c).map(|s| s.structure.clone()).collect(),
+                None => self.ids(&state, c),
+            };
             let found = ids.iter().find(|id| here.iter().any(|h| **h == ***id) && self.had(g, id, (c.x, c.z)) && claim(id, (c.x, c.z)))?;
             Some((found.to_string(), c, data.structure_set(set)?.placement.locate_pos(c)))
         };
