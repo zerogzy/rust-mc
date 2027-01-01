@@ -1503,34 +1503,51 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
 /// 有没写成的就返回。
 fn write_job(dir: &Path, job: Job) -> Option<Failed> {
     let mut bad = Failed::default();
-    for (id, f) in &job.players {
-        if let Err(e) = players::write_one(dir, *id, f) {
-            eprintln!("存档失败（玩家 {id}）：{e}");
-            bad.players.push(*id);
-        }
-    }
     let mut whole = true;
-    if let Some(WorldJob { parts, world }) = job.world {
+    let world = job.world.map(|WorldJob { parts, world }| {
+        let mut staged = Vec::new();
         for part in parts {
             let id = part.id;
-            let (lost, level) = write_part(&dimension_dir(dir, id), part);
+            let home = dimension_dir(dir, id);
+            let (lost, level) = write_part(&home, part);
             whole &= level;
+            if level {
+                staged.push(home.join("level.json"));
+            }
             if !lost.regions.is_empty() || lost.generated || lost.biomes {
                 bad.dimensions.push((id, lost));
             }
         }
-        if whole {
-            let ok = serde_json::to_vec_pretty(&world).map_err(|e| e.to_string()).and_then(|b| write(&dir.join("world.json"), &b).map_err(|e| e.to_string()));
-            if let Err(e) = ok {
-                eprintln!("存档失败（world.json）：{e}");
+        // 有一个维度的临时文件没写好，其他维度的正式文件和备份都留在原来那一代。
+        for p in staged {
+            if !whole {
+                let _ = fs::remove_file(suffix(&p, ".tmp"));
+            } else if let Err(e) = publish(&p) {
+                eprintln!("存档失败（{}）：{e}", p.display());
                 whole = false;
             }
+        }
+        world
+    });
+    for (id, f) in &job.players {
+        if !whole {
+            bad.players.push(*id);
+        } else if let Err(e) = players::write_one(dir, *id, f) {
+            eprintln!("存档失败（玩家 {id}）：{e}");
+            bad.players.push(*id);
+        }
+    }
+    if whole && let Some(world) = world {
+        let ok = serde_json::to_vec_pretty(&world).map_err(|e| e.to_string()).and_then(|b| write(&dir.join("world.json"), &b).map_err(|e| e.to_string()));
+        if let Err(e) = ok {
+            eprintln!("存档失败（world.json）：{e}");
+            whole = false;
         }
     }
     (!whole || !bad.dimensions.is_empty() || !bad.players.is_empty()).then_some(bad)
 }
 
-/// 写一个维度。返回没写成的，和 `level.json` 写成了没有。
+/// 写一个维度。返回没写成的，和 `level.json` 的临时文件写成了没有。
 fn write_part(dir: &Path, part: Part) -> (Lost, bool) {
     let rdir = dir.join("region");
     // 建不了的话下面每个文件都写不成，各自报
@@ -1540,7 +1557,7 @@ fn write_part(dir: &Path, part: Part) -> (Lost, bool) {
     let biomes = part.biomes.is_some_and(|b| !put(dir.join("biomes.json"), b.encode()));
     let regions = part.regions.into_iter().filter(|(r, cols)| !put(rdir.join(format!("r.{}.{}.bin", r.0, r.1)), encode(cols))).map(|r| r.0).collect();
     let level = match serde_json::to_vec_pretty(&part.data) {
-        Ok(b) => put(dir.join("level.json"), b),
+        Ok(b) => stage(&dir.join("level.json"), &b).inspect_err(|e| eprintln!("存档失败（{}/level.json）：{e}", dir.display())).is_ok(),
         Err(e) => {
             eprintln!("存档失败（{}）：{e}", dir.display());
             false
@@ -1826,11 +1843,19 @@ fn suffix(p: &Path, s: &str) -> PathBuf {
 }
 
 fn write(p: &Path, data: &[u8]) -> std::io::Result<()> {
+    stage(p, data)?;
+    publish(p)
+}
+
+fn stage(p: &Path, data: &[u8]) -> std::io::Result<()> {
     let tmp = suffix(p, ".tmp");
     let mut f = fs::File::create(&tmp)?;
     f.write_all(data)?;
-    f.sync_all()?;
-    drop(f);
+    f.sync_all()
+}
+
+fn publish(p: &Path) -> std::io::Result<()> {
+    let tmp = suffix(p, ".tmp");
     if p.exists() {
         fs::rename(p, suffix(p, ".bak"))?;
     }
