@@ -79,6 +79,28 @@ fn forced_reserved_chunk_is_all_air() {
 }
 
 #[test]
+fn ordinary_column_next_to_unloaded_reservation_gets_light() {
+    let mut store = reserved_store(pools());
+    let mut lights = world::stream::Lights::new(store.height(), store.pools().clone());
+    let (cx, cz) = OUTSIDE;
+    let cols: Vec<_> = (cx - 1..=cx + 1).flat_map(|x| (cz - 1..=cz + 1).map(move |z| (x, z))).filter(|&c| !reserved(c)).collect();
+    load_forced(&mut store, &cols);
+    let (x, z) = (cx * 16 + 14, cz * 16 + 8);
+    assert!(store.set_block(x, 0, z, world::id_of("torch").unwrap()));
+    for change in &store.out {
+        lights.apply(change, &store);
+    }
+    lights.update(OUTSIDE, &store);
+    assert!(lights.computed > 0);
+    update_until(|| {
+        lights.update(OUTSIDE, &store);
+        lights.lit(OUTSIDE).is_some()
+    });
+    assert_eq!(lights.light_at(x + 1, 0, z).1, 13);
+    assert_eq!(store.columns().count(), cols.len());
+}
+
+#[test]
 fn torch_in_isolated_reserved_column() {
     let mut store = reserved_store(pools());
     let mut lights = world::stream::Lights::new(store.height(), store.pools().clone());

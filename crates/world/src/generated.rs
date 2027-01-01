@@ -159,6 +159,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn forget_area_across_regions() {
+        let keep = [(-34, -1), (32, 0), (0, 2), (0, -33)];
+        let clear = [(-33, -32), (-32, -1), (0, 0), (31, 1)];
+        let mut g = Generated::legacy(keep.into_iter().chain(clear));
+        g.dirty = false;
+        g.forget_area((31, 1), (-33, -32));
+        assert!(g.dirty);
+        let back = Generated::decode(&g.encode()).unwrap();
+        for c in keep {
+            assert!(back.set_of(c).is_some(), "{c:?}");
+        }
+        for c in clear {
+            assert!(back.set_of(c).is_none(), "{c:?}");
+        }
+    }
+
+    #[test]
     fn write_and_read_back() {
         let mut g = Generated::legacy([(3, 3), (-1, -40)]);
         g.set_current(vec!["a:b".into(), "!minecraft:ore_coal_lower".into()]);

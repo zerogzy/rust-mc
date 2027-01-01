@@ -1615,7 +1615,7 @@ impl Save {
         self.error = std::mem::take(&mut self.unwritten);
         let Some(next) = self.saved.checked_add(1) else {
             self.error = true;
-            world::log::warn("存档序号已用尽，不能再写入".into());
+            world::log::warn("存档序号已用尽，不能再写入");
             return;
         };
         self.saved = next;

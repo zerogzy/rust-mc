@@ -448,6 +448,7 @@ impl Game {
 
     /// 正轮到的不是主世界，走一刻。画面和声音没有人看，不留。
     fn beside_tick<W: EditWorld>(&mut self, w: &mut W, ran: bool) {
+        self.prepare_beside(w);
         self.mobs.take_census(&mut self.lv);
         self.level_commands(w);
         self.settle_beds(w);
@@ -461,6 +462,11 @@ impl Game {
         }
         self.place_riders(w);
         self.moment(Moment::LevelPost, w);
+        self.renew_stand_in();
+    }
+
+    /// 强制加载的列在恢复运转的第一刻就得可用，掉落物等不能少走几刻。
+    fn prepare_beside<W: EditWorld>(&mut self, w: &mut W) {
         if let Some((store, lights)) = w.secondary_store() {
             let forced = self.lv.forced_columns();
             let mut centers: Vec<_> = forced.iter().copied().collect();
@@ -482,7 +488,6 @@ impl Game {
             self.settle_structure_mobs(w, mobs);
             self.settle_structure_data(w, data);
         }
-        self.renew_stand_in();
     }
 
     /// 世界这一步：生物、方块走一刻，再结算。返回实体那一半走了没有（[`Self::level_step`]）。

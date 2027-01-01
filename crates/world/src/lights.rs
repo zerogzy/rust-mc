@@ -35,6 +35,8 @@ pub struct Lit {
 #[derive(Default)]
 struct State {
     pending: bool,
+    job: u64,
+    started: u64,
     lit: bool,
     /// 最近一次影响这一列光照（自己或周围 8 列被改）的改动序号；在途任务比它旧就作废重来。
     dirty: u64,
@@ -78,8 +80,9 @@ pub struct Lights {
 }
 
 fn neighborhood(src: &impl Columns, (x, z): (i32, i32)) -> Option<Neighborhood> {
-    let row = |dz: i32| Some([src.column(x - 1, z + dz)?, src.column(x, z + dz)?, src.column(x + 1, z + dz)?]);
-    Some(Neighborhood([row(-1)?, row(0)?, row(1)?]))
+    let center = src.column(x, z)?;
+    let row = |z| Some([src.light_neighbor(x - 1, z)?, src.light_neighbor(x, z)?, src.light_neighbor(x + 1, z)?]);
+    Some(Neighborhood([row(z - 1)?, [src.light_neighbor(x - 1, z)?, center, src.light_neighbor(x + 1, z)?], row(z + 1)?]))
 }
 
 /// 自己和周围 8 列。
@@ -96,6 +99,13 @@ impl Lights {
         Self { height, centers: Vec::new(), cols: Default::default(), window, inflight: 0, limit: pools.fast_threads * 12, tx, rx: Mutex::new(rx), pools, out: Vec::new(), relighting: false, given: false, computed: 0 }
     }
 
+    /// 没有玩家的维度只算票所在的列。中心按坐标排序，用二分查找。
+    pub(crate) fn for_tickets(height: LevelHeight, pools: Arc<jobs::Pools>) -> Self {
+        let mut lights = Self::new(height, pools);
+        lights.window = vec![(0, 0)];
+        lights
+    }
+
     /// 改过方块以后重算的还没都回来。
     pub fn relighting(&self) -> bool {
         self.relighting
@@ -110,11 +120,23 @@ impl Lights {
 
     /// 在哪一个窗口里。
     fn near(&self, k: (i32, i32)) -> bool {
+        if self.window.len() == 1 {
+            return self.centers.binary_search(&k).is_ok();
+        }
         self.centers.iter().any(|&c| in_light_window(c, k))
     }
 
     /// 数据那一半发生了一件事。`src` 是改完以后的数据。
     pub fn apply(&mut self, change: &Change, src: &impl Columns) {
+        // 邻列在占位列和真实地形之间切换。旧结果按任务号丢弃，哪怕方块改动序号没变。
+        if self.window.len() == 1 && let Change::Load(key, _) | Change::Unload(key) = change {
+            for k in ring(*key) {
+                if let Some(s) = self.cols.get_mut(&k) {
+                    s.lit = false;
+                    s.pending = false;
+                }
+            }
+        }
         match change {
             // 这一列之前要是被旁边的改动标过，留着那个序号
             Change::Load(..) => {}
@@ -167,7 +189,9 @@ impl Lights {
             centers.clone_into(&mut self.centers);
             return;
         }
-        if centers != self.centers {
+        if self.window.len() == 1 {
+            centers.clone_into(&mut self.centers);
+        } else if centers != self.centers {
             let old = std::mem::replace(&mut self.centers, centers.to_vec());
             // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。只看走开的中心原来的窗口：
             // 把全部的列和全部的中心都比一遍，人多时每刻都要好几毫秒（openspec 变更 spread-load）。
@@ -187,15 +211,15 @@ impl Lights {
         }
         // 换下来的、作废的：一份一两百 KB，放到池里去释放，不让主线程等堆的锁（openspec 变更 crowd-tick）
         let mut stale = Vec::new();
-        while let Ok((x, z, rev, light)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
+        while let Ok((x, z, job, light)) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
             self.inflight -= 1;
             let near = self.near((x, z));
             let Some(s) = self.cols.get_mut(&(x, z)) else { continue };
-            if !s.pending {
+            if !s.pending || s.job != job {
                 continue;
             }
             s.pending = false;
-            if rev < s.dirty {
+            if s.started < s.dirty {
                 s.lit = false; // 算的时候方块被改了：重算
                 stale.push(Arc::new(light));
                 continue;
@@ -211,7 +235,16 @@ impl Lights {
             self.pools.fast.spawn(move || drop(stale));
         }
         // 几个中心轮着来，都先算近的
-        if self.inflight < self.limit {
+        if self.window.len() == 1 {
+            for &key in centers {
+                if self.inflight >= self.limit {
+                    break;
+                }
+                if !self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
+                    self.spawn(key, src);
+                }
+            }
+        } else if self.inflight < self.limit {
             for (i, n) in self.unlit(centers) {
                 if self.inflight >= self.limit {
                     break;
@@ -243,12 +276,14 @@ impl Lights {
         let Some(n) = neighborhood(src, key) else { return };
         let s = self.cols.entry(key).or_default();
         s.pending = true;
-        let rev = s.dirty;
+        s.started = s.dirty;
         self.inflight += 1;
         self.computed += 1;
+        s.job = self.computed;
+        let job = s.job;
         let tx = self.tx.clone();
         self.pools.fast.spawn(move || {
-            let _ = tx.send((key.0, key.1, rev, crate::light::light_column(&n)));
+            let _ = tx.send((key.0, key.1, job, crate::light::light_column(&n)));
         });
     }
 
