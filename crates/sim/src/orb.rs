@@ -28,6 +28,11 @@ const GRAVITY: f64 = 0.03;
 /// 多近才跟着玩家飞。
 const FOLLOW: f64 = 8.0;
 
+/// 副本收包和预测移动共用的碰撞查询上限，包含包围盒和边缘格。
+pub fn safe_sweep(vel: DVec3) -> bool {
+    vel.is_finite() && (vel.abs().ceil() + 5.0).element_product() <= 32768.0
+}
+
 /// 拆成哪几种大小（`ExperienceOrb.getExperienceValue`）。
 const VALUES: [i32; 11] = [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3, 1];
 
@@ -203,7 +208,9 @@ impl Orb {
 
     // 晚加入时最近者可能已经不是球的目标。副本只按服务端选定的人加速，不用上刻生命值重选。
     fn follow_replica(&mut self, players: &[Near]) {
-        self.pull(self.following.and_then(|id| players.iter().find(|p| p.id == id)));
+        // 传送前后的玩家位置与球可能分两次到达；超距就等位置对齐，不改服务端指定的编号。
+        let target = self.following.and_then(|id| players.iter().find(|p| p.id == id));
+        self.pull(target.filter(|p| p.pos.distance_squared(self.pos) <= FOLLOW * FOLLOW));
     }
 
     fn pull(&mut self, to: Option<&Near>) {
@@ -250,6 +257,9 @@ impl Orb {
             self.follow(players);
         } else {
             self.follow_replica(players);
+            if !safe_sweep(self.delta) {
+                self.delta = DVec3::ZERO;
+            }
         }
         // 移动扫过的区域包含起点，通常查一次就能同时判定起点有没有卡住和这一步怎么碰撞。
         let bb = self.bbox();
@@ -734,6 +744,10 @@ mod tests {
         o.following = Some(old.id);
         o.follow_replica(&[near]);
         assert_eq!((o.following, o.delta), (Some(old.id), DVec3::ZERO));
+        for pos in [DVec3::X * 80.0, DVec3::Y * 20_000_000.0] {
+            o.follow_replica(&[near, Near { pos, ..old }]);
+            assert_eq!((o.following, o.delta), (Some(old.id), DVec3::ZERO));
+        }
         o.follow_replica(&[near, old]);
         assert!(o.delta.x < 0.0);
         let before = o.delta;

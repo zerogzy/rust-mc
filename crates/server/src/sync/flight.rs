@@ -254,7 +254,7 @@ const FASTEST: f64 = 1000.0;
 pub fn read_orb(v: &DataValue) -> Result<(DVec3, i32), CodecError> {
     let (vel, count) = read(v)?;
     // 碰撞箱宽半格，取整、相邻格和这一刻加速度都算在余量内。
-    if (vel.abs().ceil() + 5.0).element_product() > 32768.0 {
+    if !sim::orb::safe_sweep(vel) {
         return Err(CodecError(format!("经验球单刻碰撞范围过大：{vel}")));
     }
     Ok((vel, count))
