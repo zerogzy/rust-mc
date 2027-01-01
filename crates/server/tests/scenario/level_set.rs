@@ -537,6 +537,31 @@ fn 维度类型写在哪() {
     assert_eq!(*written, inline, "直接写的内容原样留着");
 }
 
+// level-set / design.md D4 / S4：优先数据包的维度类型读不出来时拒绝打开
+#[test]
+fn 优先的维度类型太大时不能退回旧定义() {
+    const TYPE: &str = "rmc_test:shared";
+    const FILE: &str = "rmc_test/dimension_type/shared.json";
+    let root = Root::new("set-unreadable-type-override");
+    let with = With::default();
+    add_pack(&root, "a_base", &[("rmc_test/dimension/cave.json", flat(TYPE, &["stone"])), (FILE, cave_type())]);
+    assert_eq!(heights(with.look(&root).get(CAVE).1), (0, 128), "前提：低优先级的类型可用");
+
+    let mut higher = cave_type();
+    (higher["height"], higher["logical_height"]) = (json!(256), json!(256));
+    let pack = add_pack(&root, "z_override", &[(FILE, higher.clone())]);
+    assert_eq!(heights(with.look(&root).get(CAVE).1), (0, 256), "前提：两个包都启用时采用高优先级的类型");
+
+    // 只补 JSON 空白，让同一份定义超过单个条目的读取上限。
+    let mut padded = serde_json::to_vec(&higher).unwrap();
+    let limit = modjar::pack::MAX_FILE as usize;
+    assert!(padded.len() <= limit);
+    padded.resize(limit + 1, b' ');
+    fs::write(pack.join("data").join(FILE), padded).unwrap();
+    let why = with.refused(&root);
+    assert!(why.contains(CAVE) && (why.contains(TYPE) || why.contains(FILE)), "应指出受影响的维度和读不出的类型：{why}");
+}
+
 // level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了
 #[test]
 fn 盖掉主世界的数据包拿掉了() {
@@ -614,6 +639,16 @@ fn 噪声设置不对的维度() {
         add_pack(&root, "a", &[("rmc_test/dimension/deep.json", dim)]);
         let e = with.refused(&root);
         assert!(e.contains("rmc_test:deep") && e.contains(field), "{e}");
+    }
+
+    // F5：字段存在但类型不对，也应在读维度声明时拒绝。
+    for field in ["biome_source", "settings"] {
+        let root = Root::new(&format!("set-null-noise-{field}"));
+        let mut dim = ok.clone();
+        dim["generator"][field] = Value::Null;
+        add_pack(&root, "a", &[("rmc_test/dimension/deep.json", dim)]);
+        let why = with.refused(&root);
+        assert!(why.contains("rmc_test:deep") && why.contains(field), "应指出写错的维度和字段：{why}");
     }
 }
 
@@ -794,6 +829,157 @@ fn 洞穴重新强制加载的当刻掉落物接着走() {
     r.close();
 }
 
+#[test]
+fn 洞穴里只有方块光没有天空光() {
+    let root = Root::new("set-cave-light");
+    add_flat_cave(&root);
+    let mut r = With::default().open(&root);
+    r.in_level(CAVE, |g, w| {
+        assert!(!g.lv.kind.has_skylight);
+        assert_eq!(w.lights().light_at(2, 10, 2), (0, 0));
+        assert!(g.lv.forceloads.insert((0, 0)));
+        g.prepare_beside(w);
+        assert!(w.store.set_block(2, 5, 2, world::id_of("glowstone").unwrap()));
+        g.prepare_beside(w);
+        assert_eq!(w.lights().light_at(3, 5, 2), (0, 14));
+        assert_eq!(w.lights().light_at(3, 120, 2), (0, 0));
+    });
+    r.close();
+}
+
+// level-set / 没人的世界停下来 / F2、S2：未加载列的岩浆不能烧掉掉落物
+#[test]
+fn 洞穴未加载列里的钻石不会被岩浆烧掉() {
+    const LOADED: IVec3 = IVec3::new(0, 2, 0);
+    const UNLOADED: IVec3 = IVec3::new(32, 2, 0);
+    static STEP: AtomicUsize = AtomicUsize::new(0);
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_cave_drop_lava",
+        deps: &[],
+        init: |r| {
+            let cave = Identifier::parse(CAVE).unwrap();
+            let lava = world::id_of("lava").expect("前提：有岩浆方块");
+            r.on_level_tick(move |ev| {
+                if ev.dimension() != cave {
+                    return;
+                }
+                let block = match STEP.fetch_add(1, Ordering::Relaxed) {
+                    1 => lava,
+                    2 => AIR,
+                    _ => return,
+                };
+                for at in [LOADED, UNLOADED] {
+                    ev.edits.set(at, block);
+                }
+            });
+        },
+    };
+    let root = Root::new("set-unloaded-drop-lava");
+    add_flat_cave(&root);
+    let hooks = Arc::new(build(&[&MOD], &Env::default()).unwrap());
+    let mut r = With::default().open_with(&root, 7, WorldSetup { hooks, ..WorldSetup::plain() });
+    let tick = |r: &mut Rig| r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+    let lava = world::id_of("lava").unwrap();
+    let diamond = Stack::named("diamond", 1).expect("前提：有钻石物品");
+    let pos = |p: IVec3| p.as_dvec3() + DVec3::splat(0.5);
+    r.in_level(CAVE, |g, _| {
+        assert!(g.lv.forceloads.insert((0, 0)));
+        assert!(g.lv.forceloads.insert((2, 0)));
+    });
+    tick(&mut r);
+    let [loaded_id, unloaded_id] = r.in_level(CAVE, |g, w| {
+        let ids = [LOADED, UNLOADED].map(|p| {
+            assert!(w.column_loaded(p.x, p.z), "前提：两列最初都已加载");
+            assert_eq!(w.block(p.x, p.y, p.z), AIR);
+            g.drops.spawn_item(pos(p), DVec3::ZERO, diamond, 0);
+            g.drops.list.last().unwrap().id
+        });
+        assert!(g.lv.forceloads.remove(&(2, 0)));
+        ids
+    });
+
+    // 处理器在刻末写岩浆，下一刻先判定烧毁，再由处理器清除岩浆。
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(w.column_loaded(LOADED.x, LOADED.z));
+        assert!(!w.column_loaded(UNLOADED.x, UNLOADED.z), "前提：远列已撤票卸载");
+        for p in [LOADED, UNLOADED] {
+            assert_eq!(w.block(p.x, p.y, p.z), lava, "前提：处理器已写入岩浆");
+        }
+        for (id, at) in [(loaded_id, LOADED), (unloaded_id, UNLOADED)] {
+            let drop = g.drops.list.iter().find(|d| d.id == id).expect("前提：伤害判定前钻石还在");
+            assert_eq!(drop.pos.floor().as_ivec3(), at, "前提：这一刻钻石和岩浆在同一格");
+        }
+    });
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(!g.drops.list.iter().any(|d| d.id == loaded_id), "已加载列里的钻石应被岩浆烧掉");
+        assert!(!w.column_loaded(UNLOADED.x, UNLOADED.z));
+        assert_eq!(w.block(UNLOADED.x, UNLOADED.y, UNLOADED.z), AIR, "恢复加载前岩浆已清除");
+        assert!(g.lv.forceloads.insert((2, 0)));
+    });
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(w.column_loaded(UNLOADED.x, UNLOADED.z));
+        assert_eq!(w.block(UNLOADED.x, UNLOADED.y, UNLOADED.z), AIR);
+        let drop = g.drops.list.iter().find(|d| d.id == unloaded_id).expect("远列重新加载后应还有原来的钻石");
+        assert_eq!((drop.stack, drop.age, drop.picked), (diamond, 1, None));
+    });
+    r.close();
+}
+
+// level-set / 没人的世界停下来 / S2：强制加载列里的生物不能捡相邻未加载列的物品
+#[test]
+fn 洞穴生物只能捡已加载列里的面包() {
+    use sim::mob::types::{self, AttributeSupplier, EntityClass, EntityTypeBuilder, MobCategory};
+
+    // 只注册会捡面包的测试生物，走游戏自己的掉落物快照和生物拾取流程。
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_cave_pickup",
+        deps: &[],
+        init: |r| {
+            let class = EntityClass::animal().picks_up(|_, stack| stack.name() == "bread", |_, stack| stack.count);
+            let key = r.entity_type("collector", EntityTypeBuilder::of(class, MobCategory::Creature).sized(0.6, 1.8));
+            r.entity_attributes(key, AttributeSupplier::animal());
+        },
+    };
+    let built = sim::hooks::build_all(&[&MOD], &Env::default()).unwrap();
+    types::install(built.entities).unwrap();
+    let kind = Kind::named("rmc_test_cave_pickup:collector").expect("前提：会捡面包的生物已登记");
+    let root = Root::new("set-unloaded-drop-pickup");
+    add_flat_cave(&root);
+    let mut r = With::default().open(&root);
+    let tick = |r: &mut Rig| r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+    let bread = Stack::named("bread", 1).expect("前提：有面包物品");
+    let [near, across] = r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forceloads.insert((0, 0)));
+        g.prepare_beside(w);
+        assert!(w.column_loaded(15, 0));
+        assert!(!w.column_loaded(16, 0));
+        let mob = g.mobs.spawn(kind, DVec3::new(15.5, 2.0, 0.5), false, false);
+        g.mobs.get_mut(mob).unwrap().set(sim::mob::flag::NO_AI, true);
+        [15.25, 16.25].map(|x| {
+            g.drops.spawn_item(DVec3::new(x, 2.0, 0.5), DVec3::ZERO, bread, 0);
+            g.drops.list.last().unwrap().id
+        })
+    });
+
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(!w.column_loaded(16, 0));
+        assert!(!g.drops.list.iter().any(|d| d.id == near), "前提：生物这一刻确实捡走了同列的面包");
+        let drop = g.drops.list.iter().find(|d| d.id == across).expect("相邻未加载列的面包应还在");
+        assert_eq!((drop.stack, drop.age, drop.picked), (bread, 0, None));
+        assert!(g.lv.forceloads.insert((1, 0)));
+    });
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(w.column_loaded(16, 0));
+        assert!(!g.drops.list.iter().any(|d| d.id == across), "相邻列加载后，生物应能捡走同一份面包");
+    });
+    r.close();
+}
+
 // level-set / 世界事件每个世界一次 / 开和关
 #[test]
 fn 开和关() {
@@ -910,6 +1096,57 @@ fn 洞穴未加载的方块能跨刻替换和清除() {
         load_origin(g, w);
         assert_eq!(w.block(AT.x, AT.y, AT.z), AIR, "加载后不应出现已经清掉的方块");
     });
+    r.close();
+}
+
+// level-set / 世界事件每个世界一次 / F3：直接清除未加载列的原生石头
+#[test]
+fn 洞穴未加载的原生石头能清除并存档() {
+    const AT: IVec3 = IVec3::new(0, 1, 0);
+    static WROTE: AtomicBool = AtomicBool::new(false);
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_clear_cave_terrain",
+        deps: &[],
+        init: |r| {
+            let cave = Identifier::parse(CAVE).unwrap();
+            r.on_level_tick(move |ev| {
+                if ev.dimension() == cave && !WROTE.swap(true, Ordering::Relaxed) {
+                    ev.edits.set(AT, AIR);
+                }
+            });
+        },
+    };
+    let root = Root::new("set-clear-unloaded-stone");
+    add_flat_cave(&root);
+    let with = With::default();
+    let hooks = Arc::new(build(&[&MOD], &Env::default()).unwrap());
+    let mut r = with.open_with(&root, 7, WorldSetup { hooks, ..WorldSetup::plain() });
+    r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forced_columns().is_empty());
+        assert!(!w.column_loaded(AT.x, AT.z));
+        assert_eq!(block_at(w.store.edits(), AT), None, "前提：这一格从未改过");
+    });
+    r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+    assert!(WROTE.load(Ordering::Relaxed), "洞穴处理器应已请求清除原生方块");
+
+    let check = |r: &mut Rig| {
+        r.in_level(CAVE, |g, w| {
+            assert!(!w.column_loaded(AT.x, AT.z));
+            assert!(g.lv.forceloads.insert((0, 0)));
+            g.prepare_beside(w);
+            assert!(w.column_loaded(AT.x, AT.z));
+            assert_eq!(w.block(AT.x + 1, AT.y, AT.z), world::STONE, "同一层未改动的邻格仍应是石头");
+            assert_eq!(w.block(AT.x, AT.y, AT.z), AIR, "显式清除的原生石头加载后应是空气");
+            assert!(g.lv.forceloads.remove(&(0, 0)));
+            g.prepare_beside(w);
+        });
+    };
+    check(&mut r);
+    r.close();
+
+    // 重新打开时不装处理器，由仓库恢复上次写入的空气。
+    let mut r = with.open(&root);
+    check(&mut r);
     r.close();
 }
 

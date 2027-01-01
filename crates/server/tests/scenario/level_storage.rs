@@ -21,10 +21,13 @@ use server::{DedicatedServer, StartError, Tuning, WorldSetup};
 use sim::Blocks;
 use sim::border::Border;
 use sim::commands::{EntityId, Me};
+use sim::gamerules::Rule;
 use sim::item::Stack;
-use sim::level::{self, BlockEntity, TICK_VANILLA};
+use sim::level::{self, BlockEntity, Moving, TICK_VANILLA};
 use sim::mob::Kind;
+use sim::place::dir_of;
 use sim::player::GameMode;
+use sim::things::Frame;
 use world::chunks::Center;
 use world::generated::Generated;
 use world::{BlockId, Identifier, reg};
@@ -506,8 +509,74 @@ fn 两个维度存了再开() {
     r.close();
 }
 
-// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（S1：熔炉里的物品和燃烧时间）
+/// 安装把主世界建筑高度缩到 0～127 的超平坦数据包。
+fn pack_short_overworld(root: &Root, settings: Value) -> PathBuf {
+    let short_overworld = json!({
+        "type": {
+            "has_skylight": false, "has_ceiling": true, "has_ender_dragon_fight": false,
+            "coordinate_scale": 1.0, "min_y": 0, "height": 128, "logical_height": 128,
+            "infiniburn": "#minecraft:infiniburn_overworld", "ambient_light": 0.0,
+            "monster_spawn_light_level": 7, "monster_spawn_block_light_limit": 0
+        },
+        "generator": { "type": "minecraft:flat", "settings": settings }
+    });
+    pack_with_dimensions(&root.world().join("datapacks"), "short-overworld", &[("minecraft/dimension/overworld.json", short_overworld)])
+}
+
+// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（第三轮 F1：熔炉熄火后与临时地形相同）
+#[test]
+fn 熔炉熄火后与临时地形相同仍保留物品() {
+    let root = Root::new("level-short-overworld-furnace-layer");
+    let with = With::default();
+    let at = IVec3::new(2, 4, 3);
+    let lit = world::id_of("furnace[facing=north,lit=true]").unwrap();
+    let unlit = world::id_of("furnace[facing=north,lit=false]").unwrap();
+    let items = vec![None, None, Some(Stack::named("iron_ingot", 3).unwrap())];
+
+    let mut r = with.open(&root);
+    load_origin(&r.g, &mut r.w);
+    check_block(&r.w, at, world::AIR);
+    r.set(at, lit);
+    r.g.lv.restore(at, level::kind(lit), BlockEntity { items: items.clone(), data: [1, 20, 0, 0], ..Default::default() });
+    r.close();
+
+    // 在默认的四层上加一层熔炉，让熄火后的方块与同层的临时地形相同。
+    let mut settings = world::flat::default_settings()["settings"].clone();
+    settings["layers"].as_array_mut().unwrap().push(json!({ "block": "minecraft:furnace", "height": 1 }));
+    let pack = pack_short_overworld(&root, settings);
+    let mut r = with.open(&root);
+    load_origin(&r.g, &mut r.w);
+    check_block(&r.w, at + IVec3::X, unlit);
+    check_block(&r.w, at, lit);
+    let saved = r.g.lv.entities.get(&at).expect("前提：读回点燃的熔炉数据");
+    assert_eq!(saved.items, items);
+    assert_eq!(saved.data[0], 1);
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：主世界走了一刻");
+    check_block(&r.w, at, unlit);
+    r.close();
+
+    let mut r = with.open(&root);
+    load_origin(&r.g, &mut r.w);
+    check_block(&r.w, at, unlit);
+    let saved = r.g.lv.entities.get(&at).expect("数据包仍启用时，重开应读回熄火的熔炉数据");
+    assert_eq!(saved.items, items);
+    assert_eq!(saved.data[0], 0);
+    r.close();
+
+    fs::remove_dir_all(pack).unwrap();
+    let mut r = with.open(&root);
+    load_origin(&r.g, &mut r.w);
+    check_block(&r.w, at + IVec3::X, world::AIR);
+    check_block(&r.w, at, unlit);
+    let saved = r.g.lv.entities.get(&at).expect("移除数据包后应读回熄火的熔炉数据");
+    assert_eq!(saved.items, items);
+    assert_eq!(saved.data[0], 0);
+    r.close();
+}
+
+// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（熔炉里的物品和燃烧时间）
 // S2：高度之外的蜂巢和按钮弹起的计划刻也要保留。
+// 第三轮 S1：高度之外的活塞暂停移动，展示框留在墙上并保留所装物品。
 #[test]
 fn 主世界恢复高度后熔炉里的物品还在() {
     let root = Root::new("level-short-overworld-furnace");
@@ -522,6 +591,15 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     let released = world::id_of("stone_button[face=floor,powered=false]").unwrap();
     let nest = block("bee_nest");
     let guest = sim::mob::bee::Guest { ticks: 5, min: 600, nectar: true, health: 10.0, ..Default::default() };
+    let moving_at = at + IVec3::X * 4;
+    let moving_block = world::id_of("moving_piston[facing=east,type=normal]").unwrap();
+    let diamond_block = block("diamond_block");
+    let movement = Moving { id: diamond_block, dir: dir_of(IVec3::X), extending: true, source: false, progress: 0.5, old: 0.0, born: 0, ticked: 0 };
+    let wall_at = at + IVec3::Z * 4;
+    let frame = Frame {
+        pos: wall_at + IVec3::X, dir: dir_of(IVec3::X), glow: false,
+        item: Some(Stack::named("diamond", 1).unwrap()), rot: 3,
+    };
 
     let mut r = with.open(&root);
     load_origin(&r.g, &mut r.w);
@@ -535,20 +613,17 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     r.g.lv.schedule(button_at, 20, 0, false);
     r.set(hive_at, nest);
     r.g.mobs.hives.insert(hive_at, sim::mob::bee::Hive { bees: vec![guest] });
+    // 写入被活塞推出一半的钻石块和挂在墙上的展示框。
+    r.set(moving_at, moving_block);
+    r.g.lv.moving.insert(moving_at, movement);
+    r.set(wall_at, world::STONE);
+    r.g.lv.frames.push(frame);
+    assert!(r.g.lv.game_rules.set(Rule::ENTITY_DROPS, 0));
     r.close();
     let world_json = root.world().join("world.json");
     let generation = read_json(&world_json)["saved"].as_u64().expect("前提：原高度的世界已存盘");
 
-    let short_overworld = json!({
-        "type": {
-            "has_skylight": false, "has_ceiling": true, "has_ender_dragon_fight": false,
-            "coordinate_scale": 1.0, "min_y": 0, "height": 128, "logical_height": 128,
-            "infiniburn": "#minecraft:infiniburn_overworld", "ambient_light": 0.0,
-            "monster_spawn_light_level": 7, "monster_spawn_block_light_limit": 0
-        },
-        "generator": { "type": "minecraft:flat", "settings": world::flat::default_settings()["settings"] }
-    });
-    let pack = pack_with_dimensions(&root.world().join("datapacks"), "short-overworld", &[("minecraft/dimension/overworld.json", short_overworld)]);
+    let pack = pack_short_overworld(&root, world::flat::default_settings()["settings"].clone());
     let mut r = with.open(&root);
     let height = r.g.lv.kind.height;
     assert_eq!((height.min_y(), height.max_y()), (0, 127), "前提：数据包把熔炉留在建筑高度之外");
@@ -556,10 +631,15 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     check_block(&r.w, at, world::AIR);
     check_block(&r.w, button_at, world::AIR);
     check_block(&r.w, hive_at, world::AIR);
+    check_block(&r.w, moving_at, world::AIR);
+    check_block(&r.w, wall_at, world::AIR);
     assert!(r.g.lv.waiting().contains(&(20, 0, button_at, false, TICK_VANILLA)), "前提：缩小高度后仍读到按钮的计划刻");
     assert_eq!(r.g.mobs.hives[&hive_at].bees, [guest], "前提：缩小高度后仍读到巢里的蜜蜂");
+    assert_eq!(r.g.lv.moving.get(&moving_at), Some(&movement), "前提：缩小高度后仍读到移动中的方块");
+    assert_eq!(r.g.lv.frames, [frame], "前提：缩小高度后仍读到展示框和其中的物品");
+    assert!(!r.g.lv.game_rules.on(Rule::ENTITY_DROPS), "前提：实体掉落已关闭");
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：熔炉所在的列加载后，主世界走了一刻");
-    // 让按钮的计划刻到期，也让蜂巢经过至少一次拆除检查。
+    // 让按钮的计划刻到期，并跨过活塞落定和蜂巢、展示框的支撑检查。
     for _ in 1..20 {
         assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：缩小高度的主世界继续走刻");
     }
@@ -578,10 +658,18 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     check_block(&r.w, hive_at, nest);
     let hive = r.g.mobs.hives.get(&hive_at).expect("恢复高度后应读回原来的蜂巢数据");
     assert_eq!(hive.bees, [guest], "高度之外的蜂巢应保留原来的蜜蜂和巢内时间");
+    check_block(&r.w, moving_at, moving_block);
+    assert_eq!(r.g.lv.moving.get(&moving_at), Some(&movement), "恢复高度后应读回活塞推动的方块和原来的进度");
+    check_block(&r.w, wall_at, world::STONE);
+    assert_eq!(r.g.lv.frames, [frame], "恢复高度后应读回原来的展示框和其中的物品");
     check_block(&r.w, button_at, button);
     assert!(r.g.lv.waiting().contains(&(0, 0, button_at, false, TICK_VANILLA)), "恢复高度后应读回已到期的按钮计划刻");
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：恢复高度的主世界走了一刻");
     check_block(&r.w, button_at, released);
+    check_block(&r.w, moving_at, moving_block);
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：恢复高度的主世界又走了一刻");
+    check_block(&r.w, moving_at, diamond_block);
+    assert!(!r.g.lv.moving.contains_key(&moving_at), "钻石块落定后应清掉移动记录");
 }
 
 // reserved-chunks / 划出来的区块不归生成器管 / 改动存得下

@@ -112,6 +112,26 @@ fn ticket_light_follows_deferred_neighbor() {
 }
 
 #[test]
+fn remote_reserved_boundary_lights_without_players() {
+    let mut store = reserved_store(pools());
+    let mut lights = world::stream::Lights::new(store.height(), store.pools().clone());
+    load_forced(&mut store, &[FROM]);
+    let (x, z) = (FROM.0 * 16, FROM.1 * 16);
+    assert!(store.set_block(x, 0, z, world::id_of("torch").unwrap()));
+    for change in &store.out {
+        lights.apply(change, &store);
+    }
+    lights.update_all(&[], &store);
+    assert_eq!(lights.computed, 1);
+    update_until(|| {
+        lights.update_all(&[], &store);
+        lights.lit(FROM).is_some()
+    });
+    assert_eq!(lights.light_at(x + 1, 0, z).1, 13);
+    assert_eq!(store.columns().count(), 1);
+}
+
+#[test]
 fn ordinary_column_next_to_unloaded_reservation_gets_light() {
     let mut store = reserved_store(pools());
     let mut lights = world::stream::Lights::new(store.height(), store.pools().clone());

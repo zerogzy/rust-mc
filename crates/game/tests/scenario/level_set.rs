@@ -627,10 +627,13 @@ fn stand_in_never_touches_the_player() {
 // advancements / 起作用的触发器 / 繁殖（主世界的进度经过洞穴走刻后仍能结算，F1）
 #[test]
 fn bred_animals_with_a_second_level() {
-    let packs = modtest::commandhost::CommandGame::new();
-    packs.write("data/t/advancement/cow.json", r#"{"criteria":{"x":{"trigger":"minecraft:bred_animals"}}}"#);
+    let packs = Pack(std::env::temp_dir().join(format!("rmc-test-level-bred-{}", std::process::id())));
+    let folder = packs.0.join("a/data/t/advancement");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(packs.0.join("a/pack.mcmeta"), r#"{"pack":{"description":"","min_format":121,"max_format":121}}"#).unwrap();
+    std::fs::write(folder.join("cow.json"), r#"{"criteria":{"x":{"trigger":"minecraft:bred_animals"}}}"#).unwrap();
     let (mut g, mut w) = game(&[], &[cave()]);
-    g.cmd.engine = sim::commands::Commands::new(Some(packs.datapacks.clone()), &g.lv.hooks);
+    g.cmd.engine = sim::commands::Commands::new(Some(packs.0.clone()), &g.lv.hooks);
     force(&mut g, &mut w, cave());
     ticks(&mut g, &mut w, 1);
     assert_eq!(g.cmd.engine.advancement_done("t:cow"), Some(false), "前提：繁殖进度已载入，尚未完成");
