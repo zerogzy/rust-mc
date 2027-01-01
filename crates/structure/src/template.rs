@@ -113,7 +113,8 @@ impl StructureTemplate {
             let angles = data.get("Rotation").and_then(Tag::as_list).unwrap_or_default();
             let angle = |i: usize| angles.get(i).and_then(Tag::as_double).unwrap_or(0.0) as f32;
             let (yaw, pitch) = (angle(0), angle(1));
-            if !pos.into_iter().all(f64::is_finite) || !yaw.is_finite() || !pitch.is_finite() || !data.values().all(finite_tag) {
+            // 实体的实际位置和整数锚点分别读取，两者都要限制在模板坐标范围内。
+            if !pos.into_iter().all(|v| v.abs() <= f64::from(MAX_COORDINATE)) || !yaw.is_finite() || !pitch.is_finite() || !data.values().all(finite_tag) {
                 continue;
             }
             let block_pos = e.get("blockPos").and_then(Tag::as_list).unwrap_or_default();
@@ -282,6 +283,8 @@ mod tests {
             entities.push(entity(bad_pos, block_pos.clone(), angles));
         }
         entities.extend([
+            entity([1.0, -f64::MAX, 3.0], block_pos.clone(), angles),
+            entity([f64::from(MAX_COORDINATE) + 0.5, 2.0, 3.0], block_pos.clone(), angles),
             entity(pos, block_pos.clone(), [f64::NAN, angles[1]]),
             entity(pos, block_pos.clone(), [f64::MAX, angles[1]]),
             entity(pos, block_pos.clone(), [angles[0], -f64::MAX]),
