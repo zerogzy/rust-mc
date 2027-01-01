@@ -178,9 +178,9 @@ impl Film {
     fn pose(&self) -> (DVec3, f32, f32) {
         if self.stage < MINING {
             if self.stage % 2 == 0 {
-                (DVec3::new(0.5, 64.0, 1.5), 0.0, 12.0)
+                if self.witness { (DVec3::new(2.5, 64.0, 1.5), 15.95, 12.0) } else { (DVec3::new(0.5, 64.0, 1.5), 0.0, 12.0) }
             } else {
-                (DVec3::new(0.5, 64.0, 5.5), 0.0, 27.0)
+                if self.witness { (DVec3::new(2.5, 64.0, 5.5), 33.69, 23.0) } else { (DVec3::new(0.5, 64.0, 5.5), 0.0, 27.0) }
             }
         } else if self.witness {
             (DVec3::new(4.5, 64.0, 2.5), 90.0, 14.0)
@@ -214,7 +214,12 @@ impl Film {
             command(app, &format!("tp {target} {x} {y} {z} {yaw} {pitch}"))?;
             if self.sync.is_some() {
                 command(app, &format!("gamemode spectator {WITNESS}"))?;
-                let (x, z, yaw, pitch) = if self.stage < MINING { (x, z, yaw, pitch) } else { (4.5, 2.5, 90.0, 14.0) };
+                // 两个旁观者不能叠在一个点，否则另一人的头会挡住镜头。
+                let (x, z, yaw, pitch) = match self.stage {
+                    0 | 2 => (2.5, 1.5, 15.95, 12.0),
+                    1 | 3 => (2.5, 5.5, 33.69, 23.0),
+                    _ => (4.5, 2.5, 90.0, 14.0),
+                };
                 command(app, &format!("tp {WITNESS} {x} {y} {z} {yaw} {pitch}"))?;
             }
         }
@@ -315,13 +320,14 @@ impl Film {
     }
 
     fn record(&mut self, app: &mut App) -> Result<bool, String> {
+        app.camera.replica.chat.lines.clear();
         let now = app.camera.game.ticks;
         let orbs = &app.camera.game.lv.orbs;
         if self.stage < MINING {
             if self.shots == 1 {
                 return Ok(true);
             }
-            if !self.takes() && orbs.len() == VALUES.len()
+            if now.saturating_sub(self.start) >= 35 && !self.takes() && orbs.len() == VALUES.len()
                 && VALUES.iter().all(|value| orbs.iter().any(|o| o.value == *value && o.pos.y < 64.025))
             {
                 self.shot(app, now)?;
