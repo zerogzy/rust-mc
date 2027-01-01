@@ -253,7 +253,7 @@ pub fn with_note<T: Serialize>(mut s: Stack, key: &str, v: Option<&T>) -> Stack 
     s
 }
 
-/// 装在物品里的几格东西，空格也留着位置。
+/// 旧存档把格子写在自定义数据里，只读旧格式。
 #[derive(Default, Serialize, Deserialize)]
 struct Packed(Vec<(u8, SavedStacks)>);
 
@@ -261,6 +261,9 @@ const ITEMS: &str = "kaleidoscope_cookery:items";
 
 /// 物品里装的 `n` 格。
 pub fn unpack(s: &Stack, n: usize) -> Vec<Slot> {
+    if !s.contents().is_empty() {
+        return s.contents_sized(n);
+    }
     let mut out = vec![None; n];
     for (i, x) in note::<Packed>(s, ITEMS).unwrap_or_default().0 {
         if let Some(slot) = out.get_mut(i as usize) {
@@ -272,14 +275,13 @@ pub fn unpack(s: &Stack, n: usize) -> Vec<Slot> {
 
 /// 把几格东西装进物品，全空就什么也不写。
 pub fn pack(s: Stack, items: &[Slot]) -> Stack {
-    let list: Vec<_> = items.iter().enumerate().filter_map(|(i, x)| Some((i as u8, SavedStacks(vec![x.clone()?])))).collect();
-    let some = !list.is_empty();
-    with_note(s, ITEMS, some.then_some(&Packed(list)))
+    let s = if note::<Packed>(&s, ITEMS).is_some() { with_note::<Packed>(s, ITEMS, None) } else { s };
+    s.with_contents(items.to_vec())
 }
 
 /// 物品里装着东西没有。
 pub fn packed(s: &Stack) -> bool {
-    note::<serde_json::Value>(s, ITEMS).is_some()
+    !s.contents().is_empty() || note::<serde_json::Value>(s, ITEMS).is_some()
 }
 
 /// `canFitInsideContainerItems`：潜影盒、收纳袋、便当袋这些不能再装进别的。

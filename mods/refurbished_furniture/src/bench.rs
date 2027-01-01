@@ -193,12 +193,18 @@ fn write(s: &mut Stack, key: &str, value: String) {
 /// 包成一个包裹。
 pub fn wrap(p: &Parcel) -> Slot {
     let mut s = Stack::named("refurbished_furniture:package", 1)?;
-    write(&mut s, PARCEL, serde_json::to_string(p).ok()?);
+    write(&mut s, PARCEL, serde_json::json!({"from": p.from, "note": p.note}).to_string());
+    s.set_contents(p.items.0.iter().cloned().map(Some).collect());
     Some(s)
 }
 
 pub fn unwrap(s: &Stack) -> Option<Parcel> {
-    serde_json::from_str(&read(s, PARCEL)?).ok()
+    let mut p: Parcel = serde_json::from_str(&read(s, PARCEL)?).ok()?;
+    // 旧包裹仍从附言旁读出物品，新包裹随容器组件传输。
+    if !s.contents().is_empty() {
+        p.items = SavedStacks(s.contents().iter().flatten().cloned().collect());
+    }
+    Some(p)
 }
 
 /// 拆包裹：里面的东西都掉出来。
