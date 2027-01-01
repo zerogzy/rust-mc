@@ -578,11 +578,16 @@ impl Commands {
 
     /// 读启用的数据包（`MinecraftServer.reloadResources`）。
     fn read_packs(&mut self, hooks: &Hooks) {
-        self.load_packs(self.packs.load(), hooks);
+        let (packs, vanilla_at) = self.packs.load();
+        self.load_ordered(packs, vanilla_at, hooks);
     }
 
     /// 换成这些数据包里的函数，后面的盖掉前面的。
     pub fn load_packs(&mut self, packs: Vec<Pack>, hooks: &Hooks) {
+        self.load_ordered(packs, Some(0), hooks);
+    }
+
+    fn load_ordered(&mut self, packs: Vec<Pack>, vanilla_at: Option<usize>, hooks: &Hooks) {
         let particles = crate::particle::types(hooks).iter().map(|t| t.id.as_str().to_string()).collect();
         // 停用了 `vanilla` 包的没有；换了 jar 才重新打开
         let jar = self.packs.jar();
@@ -593,7 +598,7 @@ impl Commands {
         let enchants = hooks.ext::<crate::enchantment::Official>().is_some_and(|o| o.0);
         // 读过一次就是重读：对话框、伤害种类、附魔的定义要重开世界才换
         let before = (self.loads > 0).then_some(&self.lib);
-        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, particles, self.lib.setup, enchants, before);
+        self.lib = function::Library::load(self.packs.jar(), vanilla, packs, vanilla_at, particles, self.lib.setup, enchants, before);
         self.fresh = true;
         self.loads += 1;
         self.relisten();

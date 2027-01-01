@@ -157,9 +157,13 @@ impl Packs {
     }
 
     /// 打开启用的包。
-    pub(super) fn load(&self) -> Vec<Pack> {
+    pub(super) fn load(&self) -> (Vec<Pack>, Option<usize>) {
         let mut out = Vec::new();
+        let mut vanilla = None;
         for id in &self.config.enabled {
+            if id == VANILLA {
+                vanilla = Some(out.len());
+            }
             if id == MOD_DATA {
                 out.extend(modjar::get().jars.iter().map(Pack::of_mod));
             }
@@ -169,7 +173,7 @@ impl Packs {
                 Err(e) => world::log::warn(format!("{e}，跳过")),
             }
         }
-        out
+        (out, vanilla)
     }
 }
 

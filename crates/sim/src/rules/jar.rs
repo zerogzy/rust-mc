@@ -268,6 +268,10 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
         }
         let page = v["category"].as_str().unwrap_or("misc").to_string();
         let group = v["group"].as_str().unwrap_or("").to_string();
+        if page.len() > 256 || group.len() > 32767 {
+            warn(format!("配方 {name}（{jar}）的分类或分组太长，跳过"));
+            continue;
+        }
         let made = match ty {
             "minecraft:crafting_shaped" => shaped(j, &v).map(|(w, key, out, n)| ("shaped", json!([w, key, out, n, page, group]))),
             "minecraft:crafting_shapeless" => shapeless(j, &v).map(|(key, out, n)| ("loose", json!([key, out, n, page, group]))),
@@ -331,8 +335,8 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
 }
 
 /// 只在世界带来新配方或物品标签时构建。模组包已经在启用名单里，不能再叠一次。
-pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc<super::Rules>> {
-    if !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some())
+pub(crate) fn world_table(packs: &[modjar::pack::Pack], vanilla_at: Option<usize>) -> Option<std::sync::Arc<super::Rules>> {
+    if vanilla_at == Some(0) && !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some())
         || ["context_int_provider", "context_float_provider"].into_iter().any(|dir| p.data(dir, ".json").any(|(id, _)| id.starts_with("minecraft:cooking/")))) {
         return None;
     }
@@ -352,9 +356,17 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc
             sources.insert(id, (index, file));
         }
     }
+    let split_cooking = !tags.is_empty();
     item_tags(&mut j, tags);
     let mut extra = Extra::default();
-    split_sources(&mut j, &mut extra, |id| sources.contains_key(id));
+    extra.split_cooking = split_cooking;
+    split_sources(&mut j, &mut extra, |id| {
+        let Some(at) = vanilla_at else { return true };
+        if sources.get(id).is_some_and(|(i, _)| *i < at) {
+            sources.remove(id);
+        }
+        sources.contains_key(id)
+    })?;
     // 按包和文件名排好，同样的输入总能得到相同的配方书序号。
     let mut ordered: Vec<_> = sources.iter().collect();
     ordered.sort_unstable_by_key(|(_, source)| *source);
@@ -374,12 +386,18 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc
 }
 
 /// 导出表后接 mob_rules.json 的原版补项。老模组自己起的名字不拿原版物品名猜。
-fn split_sources(j: &mut Value, extra: &mut Extra, overridden: impl Fn(&str) -> bool) {
-    let mut names: HashMap<String, Vec<String>> = serde_json::from_str(include_str!("../../data/recipe_ids.json")).expect("内置配方名表损坏");
-    let more: Value = serde_json::from_str(include_str!("../../data/mob_rules.json")).expect("附加规则坏了");
-    for (kind, out) in [("shaped", 2), ("loose", 1)] {
-        names.entry(kind.into()).or_default().extend(more[kind].as_array().into_iter().flatten().filter_map(|row| row[out].as_str().map(str::to_owned)));
+fn split_sources(j: &mut Value, extra: &mut Extra, mut overridden: impl FnMut(&str) -> bool) -> Option<()> {
+    let mut names: HashMap<String, Vec<String>> = serde_json::from_str(include_str!("../../data/recipe_ids.json"))
+        .map_err(|e| warn(format!("内置配方名表损坏：{e}"))).ok()?;
+    let base: Value = serde_json::from_str(include_str!("../../data/rules.json")).ok()?;
+    for kind in ["shaped", "loose", "transmute", "smelt", "campfire", "cut"] {
+        if names.get(kind).map(Vec::len) != base[kind].as_array().map(Vec::len) {
+            warn(format!("内置配方名表 {kind} 与配方条数不符"));
+            return None;
+        }
     }
+    names.entry("shaped".into()).or_default().extend(["compass", "clock", "map", "item_frame", "armor_stand", "lead", "saddle", "carrot_on_a_stick"].map(str::to_owned));
+    names.entry("loose".into()).or_default().extend(["firework_rocket_simple", "glow_item_frame"].map(str::to_owned));
     for (kind, names) in names {
         if let Some(rows) = j[&kind].as_array_mut() {
             let mut names = names.into_iter();
@@ -390,26 +408,36 @@ fn split_sources(j: &mut Value, extra: &mut Extra, overridden: impl Fn(&str) -> 
             });
         }
     }
-    let sources: Value = serde_json::from_str(include_str!("../../data/cooking_sources.json")).expect("炉子配方名表损坏");
-    let fast = sources["fast"].as_object().expect("没有快速烧炼配方");
-    let replaced = |path: &str| overridden(&format!("minecraft:{path}"));
-    extra.split_cooking |= fast.keys().any(|p| replaced(p));
+    let sources: Value = serde_json::from_str(include_str!("../../data/cooking_sources.json"))
+        .map_err(|e| warn(format!("炉子配方名表损坏：{e}"))).ok()?;
+    let fast = sources["fast"].as_object().or_else(|| { warn("没有快速烧炼配方"); None })?;
+    let replaced: std::collections::HashSet<_> = fast.keys().filter(|path| overridden(&format!("minecraft:{path}"))).collect();
+    extra.split_cooking |= !replaced.is_empty();
     if !extra.split_cooking {
-        return;
+        return Some(());
     }
     for (name, row) in fast {
-        if replaced(name) {
+        if replaced.contains(name) {
             continue;
         }
-        let station = if row[0] == "smoker" { "smoker" } else { "blast_furnace" };
+        let station = match row[0].as_str() {
+            Some("smoker") => "smoker",
+            Some("blast_furnace") => "blast_furnace",
+            _ => { warn(format!("快速烧炼配方 {name} 炉种无效")); return None }
+        };
         let Some(out) = row[2].as_str().and_then(|id| Stack::named(id, 1)) else { continue };
         let from = ids(j, row[1].as_str().unwrap_or_default());
         if !from.is_empty() {
             extra.fast_base.extend(from.iter().map(|&id| (station, id)));
-            let time = row[3].as_u64().unwrap_or(200) as i32 / 2;
+            let Some(time) = row[3].as_i64().and_then(|n| i32::try_from(n).ok()).filter(|&n| n >= 2) else {
+                warn(format!("快速烧炼配方 {name} 时间无效"));
+                return None;
+            };
+            let time = time / 2;
             extra.cook.push((station, from, out, time, row[4].as_str().unwrap_or("misc").into(), row[5].as_str().unwrap_or_default().into()));
         }
     }
+    Some(())
 }
 
 /// `ShapedRecipePattern`：各行一样宽，图案里的字符都在 `key` 里（空格是空格子）。

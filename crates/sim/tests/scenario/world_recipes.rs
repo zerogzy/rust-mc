@@ -129,6 +129,44 @@ fn overrides_only_the_full_recipe_id() {
     assert_craft(&game, &brick, 1, Some(("stick", 1)));
 }
 
+// world-recipes / 世界选用的配方 / 包顺序和重载（原版也参与排序）
+#[test]
+fn vanilla_priority_and_disable() {
+    let mut game = CommandGame::new();
+    let planks = [ingredient("oak_planks"), ingredient("oak_planks")];
+    write_shapeless(&game, "rmc-test-order", "minecraft:stick", "gravel", "stone");
+    game.reload();
+    game.ok(r#"datapack disable "file/rmc-test-order""#);
+    game.ok(r#"datapack enable "file/rmc-test-order" first"#);
+    assert_craft(&game, &planks, 1, Some(("stick", 4)));
+    assert_craft(&game, &[ingredient("gravel")], 1, None);
+    game.ok("datapack disable vanilla");
+    assert_craft(&game, &planks, 1, None);
+    assert_craft(&game, &[ingredient("gravel")], 1, Some(("stone", 1)));
+    assert_eq!(game.fail("recipe give @s minecraft:clock"), "recipe.notFound");
+    game.ok("datapack enable vanilla last");
+    assert_craft(&game, &planks, 1, Some(("stick", 4)));
+    assert_eq!(game.ok("recipe give @s minecraft:clock"), 1);
+}
+
+// world-recipes / 世界选用的配方 / 精确覆盖（手写补项和炉种）
+#[test]
+fn supplemental_ids_and_station_tags() {
+    let mut game = CommandGame::new();
+    let rocket = |g: &CommandGame| g.commands.world_rules().book.iter().any(|r| r.out.name() == "firework_rocket");
+    assert!(rocket(&game));
+    write_shapeless(&game, "rmc-test-rocket", "minecraft:firework_rocket_simple", "gravel", "stone");
+    game.reload();
+    assert!(!rocket(&game));
+    let mut other = CommandGame::new();
+    other.write_pack("rmc-test-tag", "data/minecraft/tags/item/smelts_to_glass.json", r#"{"values":["minecraft:raw_iron_block"]}"#);
+    other.reload();
+    let table = other.commands.world_rules();
+    let raw = ingredient("raw_iron_block").unwrap().id;
+    assert_eq!(table.cook_in("furnace", raw).unwrap().0.name(), "glass");
+    assert!(table.cook_in("blast_furnace", raw).is_none());
+}
+
 // world-recipes / 世界选用的配方 / 精确覆盖（炉种分开）
 #[test]
 fn replacing_smelting_keeps_smoking() {

@@ -118,6 +118,7 @@ type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 #[derive(Default)]
 pub(crate) struct Loot {
     generation: u32,
+    vanilla_at: Option<usize>,
     pub(crate) world_table: crate::rules::WorldRules,
     vanilla: Option<Arc<Pack>>,
     packs: Arc<Vec<Pack>>,
@@ -239,7 +240,7 @@ fn json(b: &[u8]) -> Result<serde_json::Value, String> {
 
 impl Loot {
     /// `before`：重读之前的，伤害种类和附魔的定义接着用它的；None 就是现在才打开世界，从这些包里读。
-    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, official_enchantments: bool, before: Option<&Loot>) -> Self {
+    pub fn new(vanilla: Option<Arc<Pack>>, packs: Arc<Vec<Pack>>, vanilla_at: Option<usize>, official_enchantments: bool, before: Option<&Loot>) -> Self {
         let opening = before.is_none();
         let damages = before.map_or_else(|| Arc::new(read_damages(vanilla.as_deref(), &packs)), |b| b.damages.clone());
         let enchants = before.map_or_else(|| Arc::new(ench::definitions(vanilla.as_deref(), &packs)), |b| b.enchants.clone());
@@ -251,11 +252,11 @@ impl Loot {
             }
         }
         let generation = before.map_or(1, |old| old.generation.wrapping_add(1).max(1));
-        let mut world_table = crate::rules::WorldRules(crate::rules::jar::world_table(&packs));
+        let mut world_table = crate::rules::WorldRules(crate::rules::jar::world_table(&packs, vanilla_at));
         if let Some(rules) = world_table.0.as_mut().and_then(Arc::get_mut) {
             rules.generation = generation;
         }
-        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, generation, ..Self::default() }
+        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, generation, vanilla_at, ..Self::default() }
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
@@ -539,9 +540,13 @@ impl Loot {
     /// 能学会的配方（`RecipeManager.getLearnableRecipes`）：完整 id → 配方书里有几条。
     pub fn recipes(&self) -> &BTreeMap<String, i32> {
         self.recipes.get_or_init(|| {
-            let mut all: BTreeMap<String, i32> = vanilla_recipes().map(|(n, shows, _)| (full_id(n), shows)).collect();
+            let mut all = BTreeMap::new();
             let rules = self.world_rules();
-            for p in self.packs.iter() {
+            for i in 0..=self.packs.len() {
+                if self.vanilla_at == Some(i) {
+                    all.extend(vanilla_recipes().map(|(n, shows, _)| (full_id(n), shows)));
+                }
+                let Some(p) = self.packs.get(i) else { break };
                 for (id, _) in p.data("recipe", ".json") {
                     if rules.loaded_recipes.contains(&id) {
                         all.insert(id, 1);
@@ -592,8 +597,11 @@ impl Loot {
         if changed.is_empty() {
             return;
         }
-        let data: serde_json::Value = serde_json::from_str(include_str!("../../../data/cooking_sources.json")).expect("炉子燃料表损坏");
-        for (name, items) in data["fuel"].as_object().into_iter().flatten() {
+        let Ok(data) = serde_json::from_str::<serde_json::Value>(include_str!("../../../data/cooking_sources.json")) else {
+            return warn("炉子燃料表损坏，保留内置燃烧时间");
+        };
+        let Some(fuel) = data["fuel"].as_object() else { return warn("炉子燃料表缺少 fuel") };
+        for (name, items) in fuel {
             let source = format!("minecraft:cooking/{name}");
             let Some(provider) = book.numbers.get(Provider::Int, &source) else {
                 if changed.contains(name) {
