@@ -393,6 +393,8 @@ struct Inside {
     items: Vec<Option<Item>>,
     #[serde(skip_serializing_if = "no_data")]
     data: [i32; 4],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speed_multiplier: Option<f32>,
     #[serde(skip_serializing_if = "no_total")]
     total: [u16; 4],
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -431,6 +433,7 @@ impl Inside {
             pos: p.to_array(),
             items: b.items.iter().map(|s| pack(s.clone())).collect(),
             data: b.furnace_times(),
+            speed_multiplier: b.furnace_speed,
             total: b.total,
             sign: b.sign.as_ref().map(|s| SignData { text: s.text.clone(), color: s.color, glow: s.glow, waxed: s.waxed }),
             title: b.title.as_str().into(),
@@ -457,7 +460,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        let mut b = BlockEntity { items, data: [0; 4], furnace: None, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) };
+        let mut b = BlockEntity { items, data: [0; 4], furnace: None, furnace_speed: self.speed_multiplier, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) };
         if k == sim::level::Kind::Furnace {
             b.set_furnace_times(self.data);
         } else {

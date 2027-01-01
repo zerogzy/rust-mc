@@ -34,6 +34,7 @@ pub(crate) fn parse(bytes: &[u8], what: &str, jar: &str) -> Option<Value> {
 #[derive(Default)]
 pub(super) struct Extra {
     split_cooking: bool,
+    fast_base: std::collections::HashSet<(&'static str, BlockId)>,
     /// 切石：材料、产出。
     cut: Vec<(Ids, Stack)>,
     /// 熔炉一族：炉子、材料、产出、刻数、配方书的页和组。
@@ -68,6 +69,7 @@ pub(super) fn merge(j: &mut Value, jars: &modjar::Jars, types: &DataTypes) -> Ex
 impl Extra {
     pub(super) fn add(self, r: &mut super::Rules) {
         r.split_cooking = self.split_cooking;
+        r.fast_base = self.fast_base;
         for (from, out) in self.cut {
             for &i in &from {
                 r.cut.entry(i).or_default().push(out.clone());
@@ -326,7 +328,7 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
 /// 只在世界带来新配方或物品标签时构建。模组包已经在启用名单里，不能再叠一次。
 pub(crate) fn world_table(packs: &[modjar::pack::Pack]) -> Option<std::sync::Arc<super::Rules>> {
     if !packs.iter().any(|p| !p.is_mod() && (p.data("recipe", ".json").next().is_some() || p.data("tags/item", ".json").next().is_some()
-        || p.data("context_int_provider", ".json").any(|(id, _)| id.starts_with("minecraft:cooking/")))) {
+        || ["context_int_provider", "context_float_provider"].into_iter().any(|dir| p.data(dir, ".json").any(|(id, _)| id.starts_with("minecraft:cooking/"))))) {
         return None;
     }
     let types = crate::hooks::installed_data();
@@ -398,6 +400,7 @@ fn split_sources(j: &mut Value, extra: &mut Extra, overridden: impl Fn(&str) -> 
         let Some(out) = row[2].as_str().and_then(|id| Stack::named(id, 1)) else { continue };
         let from = ids(j, row[1].as_str().unwrap_or_default());
         if !from.is_empty() {
+            extra.fast_base.extend(from.iter().map(|&id| (station, id)));
             let time = row[3].as_u64().unwrap_or(200) as i32 / 2;
             extra.cook.push((station, from, out, time, row[4].as_str().unwrap_or("misc").into(), row[5].as_str().unwrap_or_default().into()));
         }
