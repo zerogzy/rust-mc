@@ -838,7 +838,7 @@ impl HiveData {
     }
 
     fn back(&self) -> bee::Hive {
-        let bees = self.bees.iter().map(|g| bee::Guest { ticks: g.ticks, min: g.min, nectar: g.nectar, age: g.age, health: g.health, flower: g.flower.map(Into::into) }).take(bee::ROOM).collect();
+        let bees = self.bees.iter().map(|g| bee::Guest { ticks: g.ticks, min: g.min, nectar: g.nectar, age: g.age, health: g.health, flower: g.flower.map(Into::into) }).collect();
         bee::Hive { bees }
     }
 }
@@ -2144,14 +2144,14 @@ mod tests {
         d.restore(&mut b, &HashMap::new());
         assert_eq!((&b.frames, &b.stands), (&lv.frames, &lv.stands));
         assert_eq!((b.maps[0].center, b.maps[0].scale, &b.maps[0].pixels), (lv.maps[0].center, 2, &lv.maps[0].pixels));
-        // 牛拴在栅栏上，猪拴在牛身上，蜜蜂有巢
+        // 牛拴在栅栏上，猪拴在牛身上，蜂巢里有五只蜜蜂（命令给的能超过三只）
         let mut mobs = sim::mob::Mobs::new(1);
         let (cow, post) = (mobs.spawn(sim::mob::Kind::Cow, at, false, false), IVec3::new(2, 64, 2));
         mobs.spawn(sim::mob::Kind::Pig, at, false, false);
         mobs.list[0].leash = Some(Tie::Post(post));
         mobs.list[1].leash = Some(Tie::Mob(cow));
         mobs.add_hive(post);
-        mobs.hives.get_mut(&post).unwrap().bees = vec![bee::Guest { ticks: 5, min: 600, nectar: true, health: 10.0, flower: Some(post), ..Default::default() }];
+        mobs.hives.get_mut(&post).unwrap().bees = vec![bee::Guest { ticks: 5, min: 600, nectar: true, health: 10.0, flower: Some(post), ..Default::default() }; 5];
         let p = sim::player::Player::new(at, sim::player::GameMode::Survival);
         let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Inventory::default()), &Drops::new(), LevelData::default(), &mobs);
         let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();

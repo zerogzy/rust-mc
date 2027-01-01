@@ -84,7 +84,7 @@ pub fn build(jars: &modjar::Jars) -> Rules {
 /// （mod-recipes-loot design.md D1）。
 pub fn build_with(jars: &modjar::Jars, types: &crate::hooks::DataTypes) -> Rules {
     let mut j = base();
-    let extra = jar::merge(&mut j, jars, types);
+    let extra = modjar::with_official(|| jar::merge(&mut j, jars, types));
     let mut r = from_json(j);
     extra.add(&mut r);
     r
@@ -873,6 +873,39 @@ mod tests {
         assert!(r.cut(id("stone")).len() > 3);
         assert_eq!(r.rust("copper_block"), Some("exposed_copper"));
         assert_eq!(r.wax("copper_block"), Some("waxed_copper_block"));
+    }
+
+    // enchantment-loot / 附了魔的工具挖方块 / 没有附魔的不变
+    /// 全部引擎原有的方块，每种状态用几样没有附魔的工具各掷 4 次，掉的东西合成一个数，和加附魔之前（`43c50c59d`）的一样。
+    #[test]
+    fn plain_drops_stay_the_same() {
+        let r = reg();
+        let tools = ["", "diamond_pickaxe", "wooden_pickaxe", "iron_shovel", "shears", "diamond_sword"].map(|n| Stack::named(n, 1));
+        // FNV-1a
+        let mut sum = 0xcbf2_9ce4_8422_2325_u64;
+        let mut add = |b: &[u8]| b.iter().for_each(|x| sum = (sum ^ u64::from(*x)).wrapping_mul(0x100_0000_01b3));
+        let mut rolls = 0;
+        for id in 0..r.states.len() as BlockId {
+            if !rules().loot.contains_key(r.block(id).name) {
+                continue;
+            }
+            for (k, tool) in tools.iter().enumerate() {
+                for turn in 0..4 {
+                    let mut s = u64::from(id) * 64 + k as u64 * 8 + turn;
+                    let mut random = || {
+                        s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                        (s >> 33) as f64 / (1_u64 << 31) as f64
+                    };
+                    for d in rules().drops(Loot { block: id, tool: tool.clone(), above: &|_| id, random: &mut random }) {
+                        add(d.name().as_bytes());
+                        add(&[d.count]);
+                    }
+                    add(&[0xFF]);
+                    rolls += 1;
+                }
+            }
+        }
+        assert_eq!((rolls, sum), (3_044_136, 13_487_073_713_559_699_631), "掷的次数和掉落");
     }
 
     #[test]

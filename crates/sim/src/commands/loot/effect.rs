@@ -147,6 +147,8 @@ pub struct Effects {
     pub location_changed: Vec<When<Act>>,
     pub tick: Vec<When<Act>>,
     pub projectile_spawned: Vec<When<Act>>,
+    /// 改怪物身上装备掉落的概率：(附在谁身上时算, 效果)。
+    pub equipment_drops: Vec<(Target, When<Change>)>,
     pub attributes: Vec<Modifier>,
     pub prevent_equipment_drop: bool,
     pub prevent_armor_change: bool,
@@ -284,8 +286,14 @@ impl P<'_> {
                 "attributes" => out.attributes = modifiers(t)?,
                 "prevent_equipment_drop" => out.prevent_equipment_drop = map(t).map(|_| true)?,
                 "prevent_armor_change" => out.prevent_armor_change = map(t).map(|_| true)?,
-                // 掉落物和经验的（别的变更），还有物品游戏里没有的
-                "equipment_drops" | "block_experience" | "mob_experience" | "repair_with_xp" | "armor_effectiveness" | "smash_damage_per_fallen_block" | "post_piercing_attack" | "hit_block"
+                "equipment_drops" => {
+                    for t in list(t)? {
+                        let enchanted = Target::read(need(map(t)?, "enchanted")?)?;
+                        out.equipment_drops.extend(self.when(t, missed, &Self::change)?.map(|w| (enchanted, w)));
+                    }
+                }
+                // 经验的（别的变更），还有物品游戏里没有的
+                "block_experience" | "mob_experience" | "repair_with_xp" | "armor_effectiveness" | "smash_damage_per_fallen_block" | "post_piercing_attack" | "hit_block"
                 | "projectile_piercing" | "projectile_spread" | "projectile_count" | "trident_return_acceleration" | "trident_spin_attack_strength" | "trident_sound"
                 | "fishing_time_reduction" | "fishing_luck_bonus" | "crossbow_charge_time" | "crossbow_charging_sounds" => {}
                 _ => return unknown("enchantment_effect_component_type", &full),

@@ -4,6 +4,7 @@
 //! 方向约定跟原版一样：`d` = 从用电的一方指向供电的一方。
 
 use crate::armor::Equippable;
+use crate::commands::nbt::Tag;
 use crate::item::{Slot, Stack};
 use crate::level::{Event, Kind, kind, slots};
 use crate::place::{DOWN, E, Edits, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
@@ -1291,6 +1292,26 @@ impl Edits<'_> {
         }
         if !s.contents().is_empty() {
             self.entity(p).items = s.contents_sized(slots(kind(self.get(p))));
+        }
+        if !s.comps().is_empty() {
+            self.unpack_components(p, &s);
+        }
+    }
+
+    /// 放下去的物品带着的 `block_state`（`BlockItem.updateBlockStateFromTag`）和蜜蜂。
+    fn unpack_components(&mut self, p: IVec3, s: &Stack) {
+        let was = self.get(p);
+        if let Some(Tag::Compound(c)) = crate::components::get(s, "minecraft:block_state") {
+            let now = c.iter().fold(was, |id, (k, v)| v.as_str().map_or(id, |v| with(id, k, v)));
+            if now != was {
+                self.set(p, now);
+            }
+        }
+        if kind(was) == Kind::Beehive
+            && !self.lv.client_side
+            && let Some(bees) = crate::components::get(s, "minecraft:bees")
+        {
+            self.lv.hives_placed.push((p, crate::mob::bee::Hive::from_tag(&bees)));
         }
     }
 
