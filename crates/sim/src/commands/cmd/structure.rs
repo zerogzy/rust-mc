@@ -121,6 +121,20 @@ fn place_structure(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let Some(placed) = generator(c).and_then(|g| g.place_structure(&id, pos.to_array())) else { return Err(err("commands.place.structure.failed", &[])) };
     check_loaded(c, IVec3::from_array(placed.min), IVec3::from_array(placed.max))?;
+    // 替换模板的尺寸可能比实际内容小。清空容器和抽随机数之前，先查所有实际落点。
+    let view = c.host.view();
+    let cells = placed.blocks.iter().map(|b| b.0).chain(placed.entities.iter().map(|d| d.pos));
+    if cells.into_iter().any(|[x, _, z]| !view.loaded(x >> 4, z >> 4))
+        || placed.mobs.iter().any(|m| !view.loaded(m.pos[0].floor() as i32 >> 4, m.pos[2].floor() as i32 >> 4))
+    {
+        return Err(err("argument.pos.unloaded", &[]));
+    }
+    if generator(c).and_then(|g| g.structure_data()).is_some_and(|d| d.is_beached_ship(&id)) {
+        // ShipwreckPiece.postProcess 在模板前抽一次下沉量。船底高度仍按生成时的固定次序算。
+        c.host.edit(&mut |e| {
+            e.lv.random();
+        });
+    }
     put(c, &placed, true);
     let [x, y, z] = xyz(pos);
     c.success(s, "commands.place.structure.success", &[&id, &x, &y, &z]);

@@ -363,6 +363,10 @@ impl StructureData {
     pub fn kind(&self, id: &str) -> Option<StructureKind<'_>> {
         self.structures.get(id).map(StructureKind::Jigsaw).or_else(|| self.coded.get(id).map(StructureKind::Coded))
     }
+    /// 命令放搁浅的船要先抽下沉量。按结构配置判断，数据包可以另取名字。
+    pub fn is_beached_ship(&self, id: &str) -> bool {
+        matches!(self.kind(id), Some(StructureKind::Coded(s)) if matches!(s.kind, crate::CodedKind::Shipwreck { beached: true }))
+    }
     /// 拼图式结构的 id，照原版注册表的次序（[`registry_order`]）。
     pub fn structure_ids(&self) -> Vec<&str> {
         self.structure_order.iter().map(|(id, _)| id.as_str()).filter(|id| self.structures.contains_key(*id)).collect()
