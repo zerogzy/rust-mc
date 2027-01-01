@@ -114,6 +114,17 @@ fn buried_treasure_next_to_water() {
     assert_eq!(changed, want, "别的格子没有动");
 }
 
+/// 世界顶层是石头时，箱子的位置已经越界，不能生成战利品或消耗种子。
+#[test]
+fn treasure_above_build_height_has_no_loot() {
+    let data = FeatureData::from_files(std::iter::empty::<(&str, &[u8])>()).unwrap();
+    let mut sea = Sea::new("minecraft:stone");
+    sea.top = MIN_Y + HEIGHT;
+    let mut random = WorldgenRandom::new(12345);
+    assert_eq!(place_treasure(&data, &mut sea, &mut random, X, Z), None);
+    assert_eq!(random.next_long(), WorldgenRandom::new(12345).next_long());
+}
+
 /// 能力 vanilla-coded-structures / 埋藏的宝藏：一直到底都没有合适的方块，什么也不放。
 #[test]
 fn buried_treasure_without_suitable_block_places_nothing() {

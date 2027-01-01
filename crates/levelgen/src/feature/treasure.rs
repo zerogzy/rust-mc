@@ -29,11 +29,13 @@ pub fn place_treasure(data: &FeatureData, level: &mut dyn WorldGenLevel, random:
                 world.set(side, if hanging { below } else { cover });
             }
         }
-        if current.block() == B.chest {
+        if pos.y >= world.level.min_y() + world.level.height() || current.block() == B.chest {
             return None;
         }
         let chest = reorient(world, pos);
-        world.set(pos, chest);
+        if !world.set(pos, chest) || world.get(pos).block() != B.chest {
+            return None;
+        }
         return Some((pos, random.next_long()));
     }
     None
