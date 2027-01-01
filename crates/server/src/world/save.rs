@@ -499,6 +499,13 @@ impl LevelData {
         Self::snapshot(lv, None, false)
     }
 
+    /// 只为确实有数据要存的方块保留地形，不能让整层空熔炉都变成改动。
+    pub(super) fn retain_blocks(&self, lv: &Level, store: &mut world::chunks::ChunkStore) {
+        for b in &self.blocks {
+            store.retain_container(b.pos, lv.generated_entities.get(&IVec3::from(b.pos)).copied());
+        }
+    }
+
     fn snapshot(lv: &Level, spawn: Option<(IVec3, f32)>, shared: bool) -> Self {
         let items = |v: &[Slot]| v.iter().map(|s| pack(s.clone())).collect::<Vec<_>>();
         let waiting = lv.waiting();

@@ -421,6 +421,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
         }
     }
     let level = save::LevelData::capture(&g.lv, g.spawn);
+    level.retain_blocks(&g.lv, w.store_mut());
     let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
     match &sv.covered {
         Some((preset, stem)) => data.set_terrain(*preset, stem),
@@ -474,6 +475,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
             sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
             g.lend_to_mobs();
             let mut d = save::DimensionData::capture(&g.drops, save::LevelData::local(&g.lv), &g.mobs);
+            d.level.retain_blocks(&g.lv, w.store_mut());
             d.border = g.lv.border.save();
             d.forceloads = g.lv.forceloads.iter().copied().collect();
             d.bare = sv.other_bare.get(&id).cloned().unwrap_or_default();

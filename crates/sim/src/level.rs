@@ -603,6 +603,8 @@ pub struct Level {
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
     pub entities: Map<IVec3, BlockEntity>,
+    /// 地形自带、首次取用时才建数据的方块。存盘前列可能已经卸载，记住当时的方块状态。
+    pub generated_entities: Map<IVec3, BlockId>,
     pub(crate) tickers: Set<IVec3>,
     /// 通用机械多方块：每格属于哪个主方块（multi.rs；不存档，读档后主方块重新成形）。
     pub mek_parts: std::collections::HashMap<IVec3, IVec3>,
@@ -836,6 +838,7 @@ impl Level {
             unknown_ticks: 0,
             asleep: Vec::new(),
             entities: Default::default(),
+            generated_entities: Default::default(),
             tickers: Default::default(),
             mek_parts: Default::default(),
             sensors: Default::default(),
@@ -1366,6 +1369,7 @@ impl Edits<'_> {
             {
                 f(&mut crate::behavior::BlockCtx { e: self }, p, was);
             }
+            self.lv.generated_entities.remove(&p);
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
                 if let Some(t) = be.loot {
@@ -1470,6 +1474,9 @@ impl Edits<'_> {
         let id = self.get(p);
         if ticks_at(kind(id), id) {
             self.lv.tickers.insert(p);
+        }
+        if !self.lv.client_side && self.edited(p).is_none() && !self.lv.entities.contains_key(&p) && has_entity_at(id) {
+            self.lv.generated_entities.insert(p, id);
         }
         self.lv.entities.entry(p).or_insert_with(|| fresh(id))
     }

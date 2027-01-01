@@ -640,6 +640,86 @@ fn 洞穴熔炉熄火后与临时地形相同仍保留物品() {
     reopen(world::AIR);
 }
 
+/// 漏斗从上方给地形自带的熔炉送一块圆石，再用两种地形读同一份存档。
+fn check_generated_furnace_roundtrip(root: &Root, pack: PathBuf, dimension: &str, at: IVec3) {
+    let with = With::default();
+    let mut r = with.open(root);
+    let unlit = world::id_of("furnace[facing=north,lit=false]").unwrap();
+    let hopper = world::id_of("minecraft:hopper[facing=down,enabled=true]").expect("前提：有启用的漏斗");
+    let cobble = Stack::named("cobblestone", 1).expect("前提：有圆石物品");
+    let hopper_at = at + IVec3::Y;
+    let neighbor = at + IVec3::X;
+
+    r.in_level(dimension, |g, w| {
+        assert!(g.lv.forceloads.insert((0, 0)), "前提：让原点列保持加载并走刻");
+        load_origin(g, w);
+        check_block(w, at, unlit);
+        check_block(w, neighbor, unlit);
+        check_block(w, hopper_at, world::AIR);
+        assert!(g.lv.entities.get(&at).is_none_or(|be| be.items.iter().all(Option::is_none)), "前提：生成的熔炉是空的");
+
+        set_in(w, hopper_at, hopper);
+        let mut items = vec![None; level::slot_count(hopper)];
+        items[0] = Some(cobble.clone());
+        g.lv.restore(hopper_at, level::kind(hopper), BlockEntity { items, ..Default::default() });
+        let cell = world::height::cell(at.x, at.y, at.z);
+        assert!(!w.store.edits().get(&(0, 0)).is_some_and(|edits| edits.contains_key(&cell)), "前提：熔炉所在格没有方块改动");
+    });
+
+    let expected = vec![Some(cobble), None, None];
+    let check_furnace = |g: &Game, w: &StoreEdit| {
+        check_block(w, at, unlit);
+        let furnace = g.lv.entities.get(&at).expect("应有熔炉数据");
+        assert_eq!(furnace.items, expected, "只有原料格里有一块圆石");
+        assert_eq!(furnace.data[0], 0, "没有燃料，熔炉始终未点燃");
+    };
+
+    // 从主世界走一刻，由漏斗自己的方块实体刻送入原料。
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：从主世界推进了一刻");
+    r.in_level(dimension, |g, w| {
+        check_furnace(g, w);
+        assert!(g.lv.entities[&hopper_at].items.iter().all(Option::is_none), "漏斗已送出圆石");
+    });
+    r.close();
+
+    let reopen = |base: BlockId| {
+        let mut r = with.open(root);
+        r.in_level(dimension, |g, w| {
+            load_origin(g, w);
+            check_block(w, neighbor, base);
+            check_furnace(g, w);
+        });
+    };
+    // 第一次重开只读，移除数据包后仍从同一次保存恢复。
+    reopen(unlit);
+    fs::remove_dir_all(pack).unwrap();
+    reopen(world::AIR);
+}
+
+// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（第五轮 F1、S1：熔炉只收到原料）
+#[test]
+fn 主世界生成的熔炉收到原料后重开仍保留物品() {
+    let root = Root::new("level-overworld-generated-furnace");
+    let mut settings = world::flat::default_settings()["settings"].clone();
+    settings["layers"].as_array_mut().unwrap().push(json!({ "block": "minecraft:furnace", "height": 1 }));
+    let pack = pack_short_overworld(&root, settings);
+    check_generated_furnace_roundtrip(&root, pack, OVERWORLD, IVec3::new(3, 4, 3));
+}
+
+// level-set / 一局里有哪些世界 / 同一个 id 以数据包的为准（第五轮 F1、S1：洞穴熔炉只收到原料）
+#[test]
+fn 洞穴生成的熔炉收到原料后重开仍保留物品() {
+    let root = Root::new("level-cave-generated-furnace");
+    add_flat_cave(&root);
+    // 移除覆盖包后，原包继续提供洞穴及其两层地形。
+    let datapacks = root.world().join("datapacks");
+    let dim_file = "rmc_test/dimension/cave.json";
+    let mut cave = read_json(&datapacks.join("cave/data").join(dim_file));
+    cave["generator"]["settings"]["layers"].as_array_mut().unwrap().push(json!({ "block": "minecraft:furnace", "height": 1 }));
+    let pack = pack_with_dimensions(&datapacks, "cave-furnace-override", &[(dim_file, cave)]);
+    check_generated_furnace_roundtrip(&root, pack, CAVE, IVec3::new(3, 2, 3));
+}
+
 // level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（熔炉里的物品和燃烧时间）
 // S2：高度之外的蜂巢和按钮弹起的计划刻也要保留。
 // 第三轮 S1：高度之外的活塞暂停移动，展示框留在墙上并保留所装物品。

@@ -474,6 +474,19 @@ impl ChunkStore {
         &self.edits
     }
 
+    /// 原生容器只有内容变了，状态没变。把状态补进区域，读档时才能把内容装回正确的方块。
+    pub fn retain_container(&mut self, [x, y, z]: [i32; 3], original: Option<BlockId>) {
+        let col = (x >> 4, z >> 4);
+        let k = cell(x, y, z);
+        if !self.height.contains(y) || self.edits.get(&col).is_some_and(|e| e.contains_key(&k)) {
+            return;
+        }
+        if let Some(id) = self.block(x, y, z).or(original).filter(|&id| id != AIR) {
+            Arc::make_mut(self.edits.entry(col).or_default()).insert(k, id);
+            self.dirty_regions.insert((col.0 >> 5, col.1 >> 5));
+        }
+    }
+
     /// 读档：放进改动（必须在第一次 update 之前）。
     pub fn load_edits(&mut self, edits: HashMap<(i32, i32), Arc<ColumnEdits>>) {
         self.tops = edits.keys().copied().collect();
