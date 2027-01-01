@@ -90,4 +90,7 @@ pub fn register(r: &mut Registrar) {
     let item = r.block_item(magma, ItemProps::of());
     r.vanilla_tab_accept("natural_blocks", item);
     r.vanilla_tab_accept("functional_blocks", item);
+
+    let charge = r.item("fire_charge", ItemProps::of());
+    r.vanilla_tab_accept("tools_and_utilities", charge);
 }
