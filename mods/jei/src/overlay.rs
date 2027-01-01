@@ -2,7 +2,7 @@
 //! 排版每帧重算（很便宜），输入用上一帧排好的位置；搜索结果、能不能做只在变了的时候算。
 
 use crate::config::{Config, full_name};
-use crate::recipes::{self, table};
+use crate::recipes::Table;
 use crate::search::{Name, Query};
 use crate::view::View;
 use crate::{Dir, sprite_size};
@@ -13,8 +13,9 @@ use modapi::client::overlay::{ContainerOverlay, ContainerView, OverlayCtx, Recip
 use modapi::client::recipe_view::Role;
 use modapi::client::screen::{ScreenCtx, Screens};
 use modapi::client::{GuiGraphics, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
-use modapi::{BlockId, Stack, reg, rules};
+use modapi::{BlockId, Stack, reg};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub const WHITE: u32 = 0xFFFF_FFFF;
@@ -171,6 +172,7 @@ pub struct Jei {
     cfg_read: bool,
     /// cfg 改过，关界面时存。
     dirty: bool,
+    recipes: Option<Arc<Table>>,
     items: Vec<BlockId>,
     names: Vec<Name>,
     /// 搜索结果（items 的下标）和它是按哪个词算的。
@@ -208,6 +210,7 @@ impl Jei {
             cfg: Config::default(),
             cfg_read: false,
             dirty: false,
+            recipes: None,
             items: Vec::new(),
             names: Vec::new(),
             found: Vec::new(),
@@ -252,9 +255,27 @@ impl Jei {
 
     // ---------------- 排版 ----------------
 
+    /// 换表时清掉所有从上一份配方书派生的界面状态。
+    fn refresh_recipes(&mut self, src: &dyn RecipeSource) {
+        let world = src.world_recipes();
+        if self.recipes.as_ref().is_some_and(|t| t.world.same(&world)) {
+            return;
+        }
+        self.close();
+        self.names.clear();
+        self.items.clear();
+        self.found.clear();
+        self.found_for = None;
+        self.marks.clear();
+        self.marks_read = false;
+        self.history.clear();
+        self.grids = Default::default();
+        self.recipes = Some(Arc::new(Table::new(src, world)));
+    }
+
     /// 设置、名字表（每次打开界面重取，换了语言也对）、书签、搜索结果。
     fn refresh(&mut self, g: &mut dyn GuiGraphics, src: &dyn RecipeSource) {
-        recipes::init(src);
+        self.refresh_recipes(src);
         if !self.cfg_read
             && let Some(d) = self.dir.lock().unwrap_or_else(|e| e.into_inner()).as_deref()
         {
@@ -263,15 +284,15 @@ impl Jei {
         }
         if self.names.is_empty() {
             self.items = src.items();
-            let mut tags: HashMap<BlockId, Vec<&'static str>> = HashMap::new();
-            for (t, l) in rules().tags() {
-                l.iter().for_each(|&i| tags.entry(i).or_default().push(t));
+            let mut tags: HashMap<BlockId, Vec<String>> = HashMap::new();
+            for (t, l) in self.recipes.as_ref().unwrap().world.tags() {
+                l.iter().for_each(|&i| tags.entry(i).or_default().push(t.to_owned()));
             }
             let mut name = |&id: &BlockId| {
                 let mut tags = tags.remove(&id).unwrap_or_default();
                 // 放得下方块、但有自己编号的物品（米种出水稻）没有方块状态可查
                 if id < ITEM_BASE {
-                    tags.extend(reg().tag_names(id));
+                    tags.extend(reg().tag_names(id).map(str::to_owned));
                 }
                 let s = Stack::new(id, 1);
                 Name { local: g.item_name(&s).to_lowercase(), id: s.name(), tags }
@@ -281,10 +302,11 @@ impl Jei {
         }
         if !self.marks_read {
             self.marks_read = true;
+            let table = self.recipes.as_ref().unwrap();
             let read = |n: &String| {
-                let recipe = if n.contains('/') { Some(recipes::find(n)?) } else { None };
+                let recipe = if n.contains('/') { Some(table.find(n)?) } else { None };
                 let stack = match recipe {
-                    Some((c, e)) => table()[c].list[e].out()?,
+                    Some((c, e)) => table.categories[c].list[e].out()?,
                     None => Stack::new(reg().item(n)?, 1),
                 };
                 Some(Mark { name: n.clone(), stack, recipe })
@@ -366,7 +388,8 @@ impl Jei {
 
     /// 怎么做（Out）/ 能做什么（In）。收藏的配方直接翻到那一条。
     fn look(&mut self, s: Stack, role: Role, recipe: Option<(usize, usize)>) {
-        if !self.show_view(View::of(s.id, role)) {
+        let Some(table) = self.recipes.clone() else { return };
+        if !self.show_view(View::of(table, s.id, role)) {
             return;
         }
         self.history.retain(|h| h.id != s.id);
@@ -379,10 +402,16 @@ impl Jei {
 
     fn toggle_mark(&mut self, name: String, stack: Stack, recipe: Option<(usize, usize)>) {
         match self.marks.iter().position(|m| m.name == name) {
-            Some(i) => drop(self.marks.remove(i)),
-            None => self.marks.push(Mark { name, stack, recipe }),
+            Some(i) => {
+                self.marks.remove(i);
+                self.cfg.list.retain(|n| *n != name);
+            }
+            None => {
+                // 保留当前世界里找不到、换回原世界还能用的书签。
+                self.cfg.list.push(name.clone());
+                self.marks.push(Mark { name, stack, recipe });
+            }
         }
-        self.cfg.list = self.marks.iter().map(|m| m.name.clone()).collect();
         self.dirty = true;
         if let Some(v) = &mut self.view {
             v.resort();
@@ -390,9 +419,11 @@ impl Jei {
     }
 
     fn mark_recipe(&mut self, c: usize, e: usize) {
-        let entry = &table()[c].list[e];
-        if let Some(s) = entry.out() {
-            self.toggle_mark(entry.key(table()[c].uid), s, Some((c, e)));
+        let Some(cat) = self.recipes.as_ref().and_then(|t| t.categories.get(c)) else { return };
+        if let Some(entry) = cat.list.get(e)
+            && let Some(s) = entry.out()
+        {
+            self.toggle_mark(entry.key(cat.uid), s, Some((c, e)));
         }
     }
 
@@ -435,7 +466,7 @@ impl Jei {
             Hit::Page(w, d) => self.grids[w as usize].turn(d),
             Hit::Arrow => {
                 let l = self.arrow.take().map_or(vec![], |a| a.1);
-                self.show_view(View::all(&l));
+                self.show_view(self.recipes.clone().and_then(|t| View::all(t, &l)));
                 click = false;
             }
             Hit::First(i) => {
@@ -454,6 +485,7 @@ impl Jei {
                     use modapi::client::recipe_view::Place;
                     match p {
                         Place::Recipe(r) => cx.actions.place_recipe(r, shift),
+                        Place::WorldRecipe(i) => cx.actions.place_world_recipe(i, shift),
                         Place::Fuel(item) => cx.actions.add_fuel(item, shift),
                     }
                     self.close();
@@ -570,12 +602,14 @@ impl ContainerOverlay for Jei {
                 let h = Hit::Item(w, i);
                 let Some((s, recipe)) = self.stack_of(h) else { continue };
                 item(g, Stack { count: 1, ..s }, r.x + 1.0, r.y + 1.0, look.hover == Some(h));
-                if let Some((c, _)) = recipe {
+                if let Some((c, _)) = recipe
+                    && let Some(cat) = self.recipes.as_ref().and_then(|t| t.categories.get(c))
+                {
                     // 收藏的是配方：右下角画上是哪一类
                     g.push_pose();
                     g.pose_translate(r.x + 9.0, r.y + 9.0);
                     g.pose_scale(0.5, 0.5);
-                    g.item(&Stack { count: 1, ..table()[c].icon.clone() }, 0, 0);
+                    g.item(&Stack { count: 1, ..cat.icon.clone() }, 0, 0);
                     g.pop_pose();
                 }
             }
@@ -805,6 +839,7 @@ pub fn center(g: &mut dyn GuiGraphics, s: &str, r: R, max: f32) {
 mod tests {
     use super::*;
     use crate::fake::Fake;
+    use crate::recipes;
     use modapi::client::key::Mods;
     use modapi::client::overlay::Station;
     use modapi::{BookRecipe, Slot};
@@ -819,6 +854,9 @@ mod tests {
     impl modapi::client::overlay::ContainerActions for Did {
         fn place_recipe(&mut self, r: &'static BookRecipe, max: bool) {
             self.placed.push((r.out.clone(), max));
+        }
+        fn place_world_recipe(&mut self, _: u32, _: bool) {
+            panic!("默认表应走原有的摆放入口");
         }
         fn add_fuel(&mut self, _: BlockId, _: bool) {}
         fn set_creative_carried(&mut self, s: Slot) {
@@ -876,6 +914,7 @@ mod tests {
     // jei / 物品列表和搜索、配方窗口、书签和查询历史、作弊模式
     #[test]
     fn click_through() {
+        recipes::init(&Fake);
         let mut b = Bench::new(None);
         // 界面自己的地方不归它
         assert!(!b.with(|j, cx| j.mouse_pressed(MOUSE_LEFT, cx)));

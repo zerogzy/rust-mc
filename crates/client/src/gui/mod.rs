@@ -198,6 +198,7 @@ pub struct Gui {
     pub page: Option<crate::page::Page>,
     /// 服务端登记了的附魔，每帧从副本拿（提示框、创造模式的附魔书用）。
     pub enchantments: Arc<sim::enchantment::Enchantments>,
+    pub recipes: sim::rules::WorldRules,
     /// 玩家的物品冷却，和这一刻走了多少，每帧抄一份。
     pub cooldowns: (sim::cooldown::ItemCooldowns, f32),
     /// Shift 按着（说明文字用）。
@@ -302,6 +303,7 @@ impl Gui {
             chat: Default::default(),
             page: None,
             enchantments: Default::default(),
+            recipes: Default::default(),
             cooldowns: Default::default(),
             shift: false,
             ctrl: false,

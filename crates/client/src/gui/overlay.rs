@@ -60,6 +60,9 @@ struct Actions<'a, 'b> {
 }
 
 impl ContainerActions for Actions<'_, '_> {
+    fn place_world_recipe(&mut self, id: u32, max: bool) {
+        self.sc.place_world_recipe(self.port, id, max);
+    }
     fn place_recipe(&mut self, r: &'static Recipe, max: bool) {
         self.sc.place_recipe(self.port, r, max);
     }
@@ -105,9 +108,12 @@ pub fn key_input(code: winit::keyboard::KeyCode, shift: bool, ctrl: bool, alt: b
 }
 
 /// 引擎手里的配方资料。
-pub struct Source;
+pub struct Source(pub sim::rules::WorldRules);
 
 impl RecipeSource for Source {
+    fn world_recipes(&self) -> sim::rules::WorldRules {
+        self.0.clone()
+    }
     fn items(&self) -> Vec<BlockId> {
         Tab::Search.items()
     }

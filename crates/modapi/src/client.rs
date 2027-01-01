@@ -206,6 +206,10 @@ pub trait GuiGraphics {
     fn tooltip_lines(&mut self, stack: &Stack) -> Vec<(String, u32)> {
         vec![(self.item_name(stack), 0xFFFF_FFFF)]
     }
+    /// 当前世界的配方。
+    fn world_recipes(&self) -> crate::WorldRules {
+        Default::default()
+    }
     /// 服务端发来的附魔（照 `ClientLevel.registryAccess` 里的附魔注册表）。默认没有。
     fn enchantments(&self) -> std::sync::Arc<sim::enchantment::Enchantments> {
         Default::default()

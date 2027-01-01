@@ -367,6 +367,6 @@ pub fn with_inv<R>(sc: &mut crate::gui::screen::Screen, inv: &mut crate::invento
 
 /// 配方查看（`mods/jei`）里列的全部分类，资料用客户端真的那份。
 pub fn recipe_table() -> &'static [modapi::client::recipe_view::Category] {
-    jei::recipes::init(&crate::gui::overlay::Source);
+    jei::recipes::init(&crate::gui::overlay::Source(Default::default()));
     jei::recipes::table()
 }

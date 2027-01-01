@@ -84,6 +84,7 @@ impl ServerPlayer {
 enum Incoming {
     Say(Request),
     Act(Upstream),
+    Recipes(u32),
     Creative(Creative),
     Payload(Got),
 }
@@ -269,6 +270,10 @@ impl Server {
                         }
                         continue;
                     }
+                    if let Some(r) = packet.get::<protocol::game::inventory::ServerboundRecipeRevision>() {
+                        self.inbox.push((connection.clone(), Incoming::Recipes(r.revision)));
+                        continue;
+                    }
                     if let Some(i) = Creative::of(packet).map(Incoming::Creative).or_else(|| action::read(packet).map(Incoming::Act)) {
                         self.inbox.push((connection.clone(), i));
                         continue;
@@ -322,7 +327,17 @@ impl Server {
                     }
                     continue;
                 }
+                Incoming::Recipes(revision) => {
+                    p.seen.recipes.confirm(revision);
+                    continue;
+                }
                 Incoming::Act(up) => {
+                    if matches!(up.action, Action::PlaceRecipe { .. } | Action::ContainerButtonClick { .. } | Action::ContainerClick { .. })
+                        && !p.seen.recipes.current(game.cmd.engine.world_rules())
+                    {
+                        p.seen.inventory.resend();
+                        continue;
+                    }
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match up.action {
                             Action::Ui(a) => action::ui(a, g, w, &mut p.page, &mut p.seen.inventory),
@@ -332,6 +347,12 @@ impl Server {
                     continue;
                 }
                 Incoming::Payload(got) => {
+                    if matches!(got, Got::Ui(game::menu::UiAct::Choose(_) | game::menu::UiAct::Fuel { .. }))
+                        && !p.seen.recipes.current(game.cmd.engine.world_rules())
+                    {
+                        p.seen.inventory.resend();
+                        continue;
+                    }
                     if let Some(who) = p.id {
                         game.as_player(who, |g| match got {
                             Got::Mod(kind, value) => g.payload(kind, &value, &p.profile.name, w),

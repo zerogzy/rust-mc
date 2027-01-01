@@ -262,6 +262,11 @@ impl ModScreen for PackScreen {
             return self.screens.close();
         };
         port.menu.enchantments = g.enchantments();
+        let table = g.world_recipes();
+        if !port.menu.recipes.same(&table) {
+            port.menu.set_recipes(&table, &mut port.lv);
+            self.queue.clear();
+        }
         let mouse = (mx as f32, my as f32);
         let pen = Pen::new(g);
         let (mut gui, mut cv) = pen.split(mouse, self.mods.shift, self.mods.ctrl);

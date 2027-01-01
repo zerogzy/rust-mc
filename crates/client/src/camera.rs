@@ -205,6 +205,14 @@ impl Controller {
         self.send_actions();
         self.replica.inventory.shadow(&mut self.game, &self.replica.items);
         self.game.menu.enchantments = self.replica.enchantments.clone();
+        // 先把旧页面积下的操作送出，换表以后才确认新版本。确认和点击在同一条可靠有序通道。
+        let sync = &mut self.replica.recipe_sync;
+        if sync.revision != sync.acknowledged {
+            let _ = self.local.connection.send(protocol::game::inventory::ServerboundRecipeRevision { revision: sync.revision });
+            sync.acknowledged = sync.revision;
+        }
+        self.game.lv.recipes = self.replica.recipes.clone();
+        self.game.menu.recipes = self.replica.recipes.clone();
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }
