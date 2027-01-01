@@ -60,7 +60,7 @@
 
 `EntityTypeBuilder` 加 `experience(fn(&Mob) -> i32)`，对应 `Mob.xpReward`。没写的按类别：怪物 5，动物和水生动物 1 到 3，`Ambient`、`Misc`（蝙蝠、村民、铁傀儡）0；内置的种类都是动物。`vanilla_extra` 里和默认不一样的照原版登记：僵尸一族小的 12，史莱姆和岩浆怪按大小。装备加的 1 到 3 只对基数大于 0、写了 `experience` 的和怪物，动物的不加（子类改写了整个方法）；六格里有东西、掉落几率不超过 1 的都算，鞍不算。
 
-记功劳用已有的 `attacker`、`attacked`（掉落的 `killed_by_player` 也看它）。先后照 NeoForge：掉落表、装备、经验（`LivingExperienceDrop`），再是掉落事件。攻击者的 `mob_experience`：生物自己有装备；玩家的由 `Game::mob_tick` 每刻把有这种附魔的抄进 `Mobs::xp_gear`，原版没有这种附魔，所以一般是空的。
+玩家功劳独立于最后的攻击者 `attacker`，其他生物补刀不覆盖，每刻递减。存档用可选的玩家 UUID 和剩余刻数，离线后不把编号交给下一人。先后照 NeoForge：掉落表、装备、经验（`LivingExperienceDrop`），再是掉落事件。装备实际掉出来就清空对应格子，之后只算还穿戴着的装备。攻击者的 `mob_experience`：生物自己有装备；玩家的由 `Game::mob_tick` 每刻把有这种附魔的抄进 `Mobs::xp_gear`，原版没有这种附魔，所以一般是空的。
 
 生物在自己的模块里算，拿不到 `&mut Level`，发 `Event::Xp { pos, amount }`，由 `Game::settle` 调 `award`。繁殖发 `Event::Orb { pos, value }`，调 `spawn_orb`，不拆。
 

@@ -537,6 +537,51 @@ fn 没有主人的TNT不给经验() {
     assert_eq!(blow_up_redstone(false), 0);
 }
 
+#[test]
+fn 玩家离开后点着的炸药不再归他() {
+    let mut g = game(GameMode::Survival);
+    let mut w = Changing::default();
+    let p = IVec3::new(3, 64, 0);
+    let id = world::id_of("tnt").unwrap();
+    w.apply(&[(p.to_array(), id)]);
+    assert!(game::access::edit(&mut w, &mut g.lv, |e| e.prime_by(p, id, 80, PLAYER)));
+    assert_eq!(g.lv.tnt[0].by, PLAYER);
+    g.lv.forget(PLAYER);
+    assert_eq!(g.lv.tnt[0].by, 0);
+}
+
+#[test]
+fn 玩家点燃的炸药炸死牛给经验() {
+    let mut g = game(GameMode::Survival);
+    let mut w = Changing::default();
+    let at = FEET + DVec3::X * 12.0;
+    let id = g.mobs.spawn(Kind::Cow, at, false, false);
+    g.mobs.get_mut(id).unwrap().health = 0.5;
+    assert!(game::access::edit(&mut w, &mut g.lv, |e| e.prime_by(at.floor().as_ivec3(), world::id_of("tnt").unwrap(), 1, PLAYER)));
+    g.tick(&mut w, &mut NoHost::default());
+    assert!(!g.mobs.get(id).unwrap().alive());
+    assert!((1..=3).contains(&given(&g)));
+}
+
+#[test]
+fn 生物补刀不覆盖玩家功劳() {
+    let mut g = game(GameMode::Survival);
+    let at = FEET + DVec3::X * 12.0;
+    let id = g.mobs.spawn(Kind::Cow, at, false, false);
+    let other = g.mobs.spawn(Kind::Wolf, at + DVec3::Z, false, false);
+    let i = g.mobs.find(id).unwrap();
+    let view = game::access::Sight(&Flat);
+    assert!(g.mobs.hurt_from(&view, i, 1.0, sim::vitals::Cause::PlayerAttack, PLAYER, None, 0.0));
+    for _ in 0..11 {
+        tick(&mut g);
+    }
+    let i = g.mobs.find(id).unwrap();
+    assert!(g.mobs.hurt_from(&view, i, 50.0, sim::vitals::Cause::Mob(Kind::Wolf), other, None, 0.0));
+    assert!(!g.mobs.get(id).unwrap().alive());
+    tick(&mut g);
+    assert!((1..=3).contains(&given(&g)));
+}
+
 // ---------------- 熔炉给经验 ----------------
 
 use game::PlayerAct;

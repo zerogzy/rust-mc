@@ -359,13 +359,14 @@ impl Mobs {
     // ---------------- 掉手里的东西 ----------------
 
     /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%。
-    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32) {
+    pub(super) fn drop_gear(&mut self, m: &mut Mob, by: u32) {
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
         if !credit {
             return;
         }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
-        for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+        for (slot, chance) in EquipmentSlot::ALL.into_iter().zip(chances) {
+            let Some(s) = m.item_by_slot(slot) else { continue };
             // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
             let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
             if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
@@ -379,6 +380,7 @@ impl Mobs {
                 s.damage
             };
             self.out.events.push(Event::Throw { pos: m.pos + DVec3::Y * 0.3, vel: DVec3::new(0.0, 0.2, 0.0), stack: Stack { damage, ..s } });
+            m.set_item_slot(slot, None);
         }
     }
 }

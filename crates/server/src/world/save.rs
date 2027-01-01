@@ -922,6 +922,9 @@ struct MobData {
     /// 驯服它的玩家；以前的存档没有，算 0 号位的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     owner: Option<UuidText>,
+    /// 上次伤害它的玩家和剩余刻数。只存 UUID，免得读档后指向别人。
+    #[serde(default, deserialize_with = "field_or_default", skip_serializing_if = "Option::is_none")]
+    player_credit: Option<(UuidText, u16)>,
     /// 摞在第几只头上。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     on: Option<u32>,
@@ -1204,7 +1207,7 @@ impl MobData {
         let equipment = EquipmentSlot::ALL.into_iter().filter_map(|s| Some((s.name().to_string(), pack(m.item_by_slot(s))?))).collect();
         let plain = sim::mob::monster::DropChances::default();
         let drop_chances = EquipmentSlot::ALL.into_iter().zip(m.drop_chances().0).zip(plain.0).filter(|((_, c), p)| c != p).map(|((s, c), _)| (s.name().to_string(), c)).collect();
-        MobData { fire: m.fire, equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, sleeping_pos, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
+        MobData { fire: m.fire, player_credit: m.player_credit.map(|(id, n)| (id.into(), n)), equipment, drop_chances, attachments, mod_data, modifiers, bases, brain, sleeping_pos, effects, effect_ambient, leash: None, owner: m.owner.map(Into::into), on: None, hive: m.bee.hive.map(|p| p.to_array()), kind: m.kind.spec().name.into(), pos: m.pos.to_array(), yaw: m.yaw, health: m.health, age: m.age, love: m.love, variant: m.variant, color: m.color, flags: m.flags }    }
 
     /// 附件按 `hooks` 里登记的类型认。
     fn back(d: &MobData, hooks: &sim::hooks::Hooks) -> Option<Mob> {
@@ -1221,6 +1224,7 @@ impl MobData {
                 TieData::Mob(i) => Tie::Mob(i),
             });
             m.owner = d.owner.map(Into::into);
+            m.player_credit = d.player_credit.filter(|c| c.1 > 0).map(|(id, n)| (id.into(), n.min(100)));
             m.bee.hive = d.hive.map(Into::into);
             // 这次启动没有的效果跳过
             m.effects = d
@@ -2061,11 +2065,13 @@ mod tests {
         assert!(plain.get("fire").is_none() && plain.get("equipment").is_none() && plain.get("drop_chances").is_none(), "平常的不写：{plain}");
         let m = mobs.get_mut(id).unwrap();
         m.ignite(100);
+        m.player_credit = Some(([1, 2, 3, 4], 56));
         m.set_item_slot(EquipmentSlot::MainHand, sim::item::Stack::named("iron_sword", 1));
         m.set_drop_chance(EquipmentSlot::MainHand, 2.0);
         let text = serde_json::to_string(&MobData::of(m)).unwrap();
         let back = MobData::back(&serde_json::from_str(&text).unwrap(), mobs.hooks()).unwrap();
         assert_eq!(back.fire, 100);
+        assert_eq!(back.player_credit, Some(([1, 2, 3, 4], 56)));
         assert_eq!(back.item_by_slot(EquipmentSlot::MainHand).map(|s| s.name()), Some("iron_sword"));
         assert_eq!(back.item_by_slot(EquipmentSlot::OffHand), None);
         assert_eq!(back.drop_chances().0, mobs.get(id).unwrap().drop_chances().0);

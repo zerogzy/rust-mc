@@ -475,14 +475,14 @@ impl Game {
                         }
                     }
                 }
-                E::Explode { pos, power, ref seen, .. } => {
+                E::Explode { pos, power, ref seen, by, .. } => {
                     for i in 0..self.mobs.list.len() {
                         let d = self.mobs.list[i].pos.distance(pos) / (power as f64 * 2.0);
                         if d <= 1.0 {
                             // 后面躲着的少受伤（`ServerExplosion.getSeenPercent`）；这一刻刚生出来、还没量过的当成全露着
                             let k = (1.0 - d) * seen.get(n + i).copied().unwrap_or(1.0) as f64;
                             let push = k * (1.0 - self.mobs.list[i].attribute_value(sim::attribute::EXPLOSION_KNOCKBACK_RESISTANCE));
-                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, 0, Some(pos), push);
+                            self.mobs.hurt_from(&crate::access::Sight(&*w), i, ((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32, Cause::Explosion, by, Some(pos), push);
                         }
                     }
                 }

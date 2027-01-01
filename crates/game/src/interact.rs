@@ -735,6 +735,16 @@ impl Interact {
         let crit = blow.crit;
         let all = b.mobs.enchantments.clone();
         let weapon = arms(tool, &all);
+        // 同一刻换武器再出手，不能拿上一刻的装备给经验。
+        b.mobs.xp_gear.retain(|g| g.0 != b.env.who);
+        if !all.is_empty() {
+            let [feet, legs, chest, head] = inv.armor.clone();
+            let mut gear = sim::enchantment_helper::worn(&[tool.clone(), inv.offhand.clone(), feet, legs, chest, head], &all);
+            gear.retain(|h| h.enchantment.works.has(sim::enchantment::Value::MobExperience));
+            if !gear.is_empty() {
+                b.mobs.xp_gear.push((b.env.who, gear));
+            }
+        }
         let o = &b.mobs.list[i];
         let (id, at, this, worn, grounded) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o), o.on_ground);
         let magic = blow.magic(&weapon, this, p);

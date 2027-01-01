@@ -145,6 +145,8 @@ fn 有装备的僵尸多给() {
             let m = g.mobs.get_mut(id).unwrap();
             m.set_item_slot(EquipmentSlot::Head, Stack::named("iron_helmet", 1));
             m.set_item_slot(EquipmentSlot::MainHand, Stack::named("iron_sword", 1));
+            m.set_drop_chance(EquipmentSlot::Head, 0.0);
+            m.set_drop_chance(EquipmentSlot::MainHand, 0.0);
             assert!(m.item_by_slot(EquipmentSlot::Head).is_some() && m.item_by_slot(EquipmentSlot::MainHand).is_some(), "前提：戴上、拿上了");
             assert!(m.drop_chances().0.iter().all(|&c| c <= 1.0), "前提：掉落几率不超过 1");
             kill(&mut g, &mut w, id)
@@ -152,6 +154,29 @@ fn 有装备的僵尸多给() {
         .collect();
     assert!(got.iter().all(|n| (7..=11).contains(n)), "{got:?}");
     assert!(got.contains(&7) && got.contains(&11), "两头都应出现过：{got:?}");
+}
+
+// experience-orbs / 打死生物给经验 / 装备已经掉出来
+#[test]
+fn 掉出来的装备不再给经验() {
+    for sword in [1.0, 0.0] {
+        let (mut g, mut w) = arena();
+        let id = weak(&mut g, kind("zombie"), false);
+        let m = g.mobs.get_mut(id).unwrap();
+        m.set_item_slot(EquipmentSlot::Head, Stack::named("iron_helmet", 1));
+        m.set_item_slot(EquipmentSlot::MainHand, Stack::named("iron_sword", 1));
+        m.set_drop_chance(EquipmentSlot::Head, 1.0);
+        m.set_drop_chance(EquipmentSlot::MainHand, sword);
+        let n = kill(&mut g, &mut w, id);
+        let dropped = |name: &str| g.drops.list.iter().any(|d| d.stack.name() == name);
+        assert!(dropped("iron_helmet"));
+        assert_eq!(dropped("iron_sword"), sword == 1.0);
+        if sword == 1.0 {
+            assert_eq!(n, 5);
+        } else {
+            assert!((6..=8).contains(&n), "{n}");
+        }
+    }
 }
 
 /// 把这只提到 20 格高、只剩 1 点血，走到它摔死的那一刻：(用了几刻, 那一刻末的经验)。

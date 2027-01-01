@@ -185,6 +185,10 @@ pub struct Mob {
     /// 上一个打它的（PLAYER 或动物编号，0 = 没有；`LivingEntity.lastHurtByMob`），还记多久。
     pub attacker: u32,
     attacked: u16,
+    /// 玩家功劳独立于最后一击。离线和读档后只凭 UUID 认人，不能复用旧编号。
+    pub player_credit: Option<([i32; 4], u16)>,
+    /// 还没登记 UUID 的单机或测试环境。
+    local_credit: Option<(u32, u16)>,
     /// 受惊还剩多少刻。
     pub scare: u16,
     pub cooldown: u8,
@@ -1182,10 +1186,38 @@ impl Mobs {
         true
     }
 
+    fn credit_player(&self, by: u32) -> Option<u32> {
+        if is_player(by) {
+            return Some(by);
+        }
+        let wolf = self.get(by).filter(|m| m.kind == Kind::Wolf && m.has(flag::TAME))?;
+        match wolf.owner {
+            None => Some(PLAYER),
+            Some(uuid) => self.people.iter().find(|p| p.1 == uuid).map(|p| p.0),
+        }
+    }
+
+    fn remember_player(people: &[(u32, [i32; 4])], m: &mut Mob, who: u32) {
+        m.player_credit = people.iter().find(|p| p.0 == who).map(|p| (p.1, 100));
+        m.local_credit = m.player_credit.is_none().then_some((who, 100));
+    }
+
+    fn credited(&self, m: &Mob) -> Option<u32> {
+        let (uuid, _) = match m.player_credit {
+            Some(c) => c,
+            None => return m.local_credit.map(|c| c.0),
+        };
+        self.people.iter().find(|p| p.1 == uuid).map(|p| p.0)
+    }
+
     /// [`Self::hurt_from`] 的后一半：扣掉算好的伤害，击退、叫声、还手，死了掉东西。
     #[allow(clippy::too_many_arguments)]
     fn strike(&mut self, v: &dyn View, i: usize, damage: f32, invul: u8, cause: Cause, by: u32, from: Option<DVec3>, knock: f64) {
+        let credit = self.credit_player(by);
         let m = &mut self.list[i];
+        if let Some(who) = credit {
+            Self::remember_player(&self.people, m, who);
+        }
         (m.hurt, m.invul) = (10, invul);
         m.health -= damage;
         m.wake();
@@ -1214,12 +1246,22 @@ impl Mobs {
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            let m = m.clone();
+            let mut m = m.clone();
             let pitch = self.pitch(baby) * tone;
             self.out.cry(pos, voice.death, voice.volume, pitch);
             let fate = self.fate(v, &m, by);
             match fate {
-                harm::Fate::Die => self.loot(v, &m, by),
+                harm::Fate::Die => {
+                    self.loot(v, &mut m, by);
+                    // 死亡动画也不再显示已掉出的装备。
+                    if self.list[i].equipped().is_some() {
+                        for slot in monster::EquipmentSlot::ALL {
+                            if m.item_by_slot(slot).is_none() {
+                                self.list[i].set_item_slot(slot, None);
+                            }
+                        }
+                    }
+                }
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }
@@ -1297,6 +1339,9 @@ impl Mobs {
                 self.wound(v, m, cause, damage);
                 if m.health < health {
                     m.remember_hurt(cause, owner.id);
+                    if let Some(who) = self.credit_player(owner.id) {
+                        Self::remember_player(&self.people, m, who);
+                    }
                     (m.attacker, m.attacked) = (owner.id, 100);
                     if let Some(from) = from {
                         m.pushed(0.4, m.pos - from, grounded);
@@ -1408,7 +1453,7 @@ impl Mobs {
     }
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
-    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
+    fn loot(&mut self, v: &dyn View, m: &mut Mob, by: u32) {
         // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
         if !self.world.drops {
             return;
@@ -1443,14 +1488,13 @@ impl Mobs {
 
     /// `LivingEntity.dropExperience`；规则 `mob_drops` 由 [`Self::loot`] 看过了。
     fn drop_xp(&mut self, v: &dyn View, m: &Mob, by: u32) {
-        let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
+        let credit = m.player_credit.is_some() || m.local_credit.is_some();
         // 怪物小的也给（`Monster.shouldDropExperience`）
         if !credit || m.baby() && !monster(m.kind) {
             return;
         }
         let original = self.xp_reward(m, by);
-        let player = if is_player(by) { by } else { m.attacker };
-        let mut ev = crate::hooks::LivingExperienceDrop { entity: crate::hooks::Living::Mob(m), attacking_player: Some(player), original, amount: original, cancel: false };
+        let mut ev = crate::hooks::LivingExperienceDrop { entity: crate::hooks::Living::Mob(m), attacking_player: self.credited(m), original, amount: original, cancel: false };
         self.fire::<crate::hooks::LivingExperienceDrop>(v, &mut ev, false);
         if !ev.cancel && ev.amount > 0 {
             self.out.events.push(Event::Xp { pos: m.pos, amount: ev.amount });
@@ -1468,7 +1512,7 @@ impl Mobs {
             _ => animal(self),
         };
         // `EnchantmentHelper.processMobExperience`
-        let gear = if is_player(killer) { self.xp_gear.iter().find(|g| g.0 == killer).map(|g| g.1.clone()) } else { self.get(killer).map(|k| self.worn(k)) };
+        let gear = self.xp_gear.iter().find(|g| g.0 == killer).map(|g| g.1.clone()).or_else(|| self.get(killer).map(|k| self.worn(k)));
         match gear {
             Some(gear) if !gear.is_empty() => enchantment_helper::mob_experience(&gear, Being::mob(m), &mut || self.f(), base),
             _ => base,
@@ -1742,9 +1786,12 @@ impl Mobs {
                 m.target = 0;
             }
             // 拿出来单独算，原处留个“死的”空壳，别的照样能查
-            let shell = Mob { id: m.id, death: 1, pos: m.pos, ..Mob::default() };
+            // 这一刻里它可能咬死另一只。空壳也要认得狼的主人，攻击者的经验附魔保留到这一步结束。
+            let shell = Mob { id: m.id, death: 1, pos: m.pos, kind: m.kind, owner: m.owner, flags: m.flags & flag::TAME, ..Mob::default() };
             let mut m = std::mem::replace(m, shell);
+            let before = self.xp_gear.len();
             self.tick_one(&w, focus(players, &self.people, &m), &mut m, d2);
+            self.xp_gear.truncate(before);
             self.list[i] = m;
         }
     }
@@ -1782,6 +1829,17 @@ impl Mobs {
 
     /// env = 它理的那个玩家，d2 = 离最近的玩家多远。
     fn tick_one(&mut self, w: &Land<impl View>, env: &Env, m: &mut Mob, d2: f64) {
+        // 乘客和远处低频思考的动物也要每刻扣一次。
+        fn decay<T>(credit: &mut Option<(T, u16)>) {
+            if let Some((_, left)) = credit {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    *credit = None;
+                }
+            }
+        }
+        decay(&mut m.player_credit);
+        decay(&mut m.local_credit);
         m.remember();
         let led = m.led.take();
         if let Some(from) = led {
@@ -1789,6 +1847,9 @@ impl Mobs {
         }
         m.still = false;
         m.gear_attributes(&self.enchantments);
+        if let Some(e) = m.ext.as_ref().filter(|e| e.held.iter().any(|h| h.enchantment.works.has(Value::MobExperience))) {
+            self.xp_gear.push((m.id, e.held.clone()));
+        }
         self.ground_part(w, m);
         m.hurt = m.hurt.saturating_sub(1);
         m.invul = m.invul.saturating_sub(1);

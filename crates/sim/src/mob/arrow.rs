@@ -387,11 +387,14 @@ impl Mobs {
             if a.fire > 0 {
                 // 射它的已经不在了也行（`Projectile.mayInteract`）
                 let may = is_player(a.owner) || self.world.griefing || self.get(a.owner).is_none();
+                let by = if is_player(a.owner) { a.owner } else { 0 };
                 let c = (s.pos + DVec3::from_array(vel.to_array().map(|x| if x == 0.0 { 0.0 } else { x.signum() })) * 0.055).floor().as_ivec3();
                 self.out.edits.push(Box::new(move |e| {
                     let id = e.get(c);
                     if id != world::AIR && (may || matches!(kind(id), LevelKind::Candle | LevelKind::CandleCake)) {
+                        let before = std::mem::replace(&mut e.by, by);
                         e.ignite(c);
+                        e.by = before;
                     }
                 }));
             }
