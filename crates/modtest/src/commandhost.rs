@@ -20,7 +20,7 @@ use world::BlockId;
 pub struct CommandGame {
     pub commands: Commands,
     pub host: TestHost,
-    datapacks: PathBuf,
+    pub datapacks: PathBuf,
     _rules: RulesDir,
 }
 
@@ -73,7 +73,7 @@ impl CommandGame {
             None => Commands::new(Some(datapacks.clone()), &game.hooks),
             Some(j) => Commands::with_packs(Packs::open(Some(datapacks.clone()), None).with_jar(Some(j.to_path_buf())), &game.hooks),
         };
-        let host = TestHost { game, items: [None; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None, debug: datapacks.with_extension("debug"), more_usage: Vec::new() };
+        let host = TestHost { game, items: [const { None }; MAIN_SLOTS], chat: Vec::new(), titles: Vec::new(), drops: Vec::new(), next_drop: 0, clock_part: 0.0, riding: None, world_spawn: None, respawn: None, terrain: None, debug: datapacks.with_extension("debug"), more_usage: Vec::new() };
         Self { commands, host, datapacks, _rules: rules }
     }
 
@@ -313,10 +313,10 @@ impl Host for TestHost {
     }
     fn slot(&self, i: usize) -> Slot {
         match i {
-            OFFHAND_SLOT => self.game.offhand,
+            OFFHAND_SLOT => self.game.offhand.clone(),
             // Game 的盔甲是脚、腿、胸、头的次序（同 client 的 Inventory::armor）
-            ARMOR_SLOT.. => self.game.armor[ARMOR_SLOT + 3 - i],
-            _ => self.items[i],
+            ARMOR_SLOT.. => self.game.armor[ARMOR_SLOT + 3 - i].clone(),
+            _ => self.items[i].clone(),
         }
     }
     fn set_slot(&mut self, i: usize, s: Slot) {
@@ -325,14 +325,14 @@ impl Host for TestHost {
             ARMOR_SLOT.. => self.game.armor[ARMOR_SLOT + 3 - i] = s,
             _ => self.items[i] = s,
         }
-        self.game.held = self.items[0];
+        self.game.held = self.items[0].clone();
     }
     fn selected(&self) -> usize {
         0
     }
     fn give(&mut self, s: Stack) -> u8 {
         let left = sim::item::insert(&mut self.items, s);
-        self.game.held = self.items[0];
+        self.game.held = self.items[0].clone();
         left
     }
     fn message(&mut self, text: Text) {
@@ -367,7 +367,7 @@ impl Host for TestHost {
     }
     fn set_item(&mut self, v: &ItemView) {
         if let Some(d) = self.drops.iter_mut().find(|d| d.id == v.id) {
-            *d = *v;
+            *d = v.clone();
         }
     }
     fn add_item(&mut self, v: ItemView) -> Option<u32> {

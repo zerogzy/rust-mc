@@ -105,7 +105,7 @@ impl Gui {
         if !content.has_tooltip_handlers() {
             return Vec::new();
         }
-        let mut ev = modapi::client::GatherTooltip::new(*stack, self.shift);
+        let mut ev = modapi::client::GatherTooltip::new(stack.clone(), self.shift);
         content.fire_gather_tooltip(&mut ev);
         ev.into_components()
     }
@@ -260,7 +260,7 @@ impl GuiGraphics for ModGfx<'_> {
         self.cv.fill(x0 as f32, y0 as f32, x1 as f32, y1 as f32, color);
     }
     fn item(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
-        self.gui.item(self.cv, *stack, x as f32, y as f32, 0.0);
+        self.gui.item(self.cv, stack.clone(), x as f32, y as f32, 0.0);
     }
     fn item_tooltip(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
         let lines = super::screen::stack_lines(self.gui, stack);

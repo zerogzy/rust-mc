@@ -60,7 +60,7 @@ pub(crate) fn of_item(item: &Item) -> Option<Tag> {
 
 /// 物品默认的武器、护甲数值还算不算：自己写了修饰符组件的（战利品表、命令写的，或者去掉了）不算，坏了的也不算。
 pub fn has_defaults(s: &Stack) -> bool {
-    !(s.comps != 0 && patch(s.comps).contains_key(KEY)) && !broken(s)
+    !(!s.comps.is_empty() && patch(&s.comps).contains_key(KEY)) && !broken(s)
 }
 
 /// 耐久掉光了还没碎（`ItemStack.isBroken`；命令给得出来）：什么修饰符都不起作用。
@@ -75,10 +75,10 @@ pub fn weapon(s: Option<&Stack>) -> (f32, f32) {
 
 /// 这一叠自己写的修饰符里，放在 `slot` 时起作用的（`ItemAttributeModifiers.forEach`）。
 fn own(s: &Stack, slot: EquipmentSlot) -> Vec<(Attribute, AttributeModifier)> {
-    if s.comps == 0 {
+    if s.comps.is_empty() {
         return Vec::new();
     }
-    let Some(Some(Tag::List(all))) = patch(s.comps).get(KEY) else { return Vec::new() };
+    let Some(Some(Tag::List(all))) = patch(&s.comps).get(KEY) else { return Vec::new() };
     let one = |t: &Tag| {
         let m = t.as_compound()?;
         let word = |k: &str| m.get(k).and_then(Tag::as_str);
@@ -186,7 +186,7 @@ fn number(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::{Patch, patch_id};
+    use crate::components::{Comps, Patch};
 
     fn words(k: &str, a: &[String]) -> String {
         if a.is_empty() { k.to_string() } else { format!("{k}({})", a.join(", ")) }
@@ -210,7 +210,7 @@ mod tests {
 
     fn with(name: &str, key: &str, value: &str) -> Stack {
         let v = crate::components::of_json(&serde_json::from_str(value).unwrap());
-        Stack { comps: patch_id(Patch::from([(key.to_string(), Some(v))])), ..stack(name) }
+        Stack { comps: Comps::new(Patch::from([(key.to_string(), Some(v))])), ..stack(name) }
     }
 
     fn weapon(damage: &str, speed: &str) -> Vec<(String, u32)> {
@@ -302,13 +302,13 @@ mod tests {
         let own: Vec<String> = weapon("6", "1.6").into_iter().map(|l| l.0).collect();
         assert_eq!(text(&stack("iron_sword")), own, "没有补丁的也写");
         let patch = Patch::from([("minecraft:lore".into(), Some(Tag::List(vec![Tag::String("old".into())]))), ("minecraft:unbreakable".into(), Some(Tag::Compound(Compound::new())))]);
-        let s = Stack { comps: patch_id(patch), ..stack("iron_sword") };
+        let s = Stack { comps: Comps::new(patch), ..stack("iron_sword") };
         assert_eq!(text(&s), [&["old".to_string()][..], &own, &["item.unbreakable".to_string()]].concat());
         // `tooltip_display` 藏起来的不写，三样各管各的
         let hide = |display: &str| {
-            let mut p = crate::components::patch(s.comps).clone();
+            let mut p = crate::components::patch(&s.comps).clone();
             p.insert("minecraft:tooltip_display".into(), Some(crate::commands::snbt::parse(display).unwrap()));
-            text(&Stack { comps: patch_id(p), ..s })
+            text(&Stack { comps: Comps::new(p), ..s.clone() })
         };
         assert_eq!(hide(r#"{hidden_components:["lore"]}"#), [&own[..], &["item.unbreakable".to_string()]].concat());
         assert_eq!(hide(r#"{hidden_components:["minecraft:unbreakable"]}"#), [&["old".to_string()][..], &own].concat());

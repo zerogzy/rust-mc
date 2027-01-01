@@ -135,6 +135,12 @@ fn set_block(server: &mut DedicatedServer, [x, y, z]: [i32; 3], name: &str) {
 
 // ---------------------------------------------------------------- 客户端
 
+/// 不自然刷生物。对准什么再点一下的测试，有人进来之前都要调：刷出来的牛羊走到准星前面，右键就点到它身上，等的事一直不来。
+pub(crate) fn no_spawns(server: &mut DedicatedServer) {
+    let out = server.execute_console("gamerule spawn_mobs false");
+    assert!(!server.game().lv.game_rules.on(sim::gamerules::Rule::SPAWN_MOBS), "关上了：{out:?}");
+}
+
 /// Alice 的客户端，进了服务器的世界。
 pub(crate) struct Remote {
     pub(crate) c: Controller,
@@ -511,6 +517,35 @@ fn 摔下来() {
     assert_eq!(alice.settle(&mut server).y, -60.0);
 }
 
+// player-movement / 服务端挪他 / 传送到之前转了头
+#[test]
+fn 传送到之前转了头() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let mut alice = Remote::enter(&mut server, &home, Scheme::Quic);
+    let at = alice.settle(&mut server);
+    let look = |r: &Remote| (r.c.game.player.y_rot, r.c.game.player.x_rot);
+    let to = at + DVec3::X * 4.0;
+    // (tp 后面写的, 路上转到哪, 传送完该朝哪)：没写朝向的转到哪还是哪，相对的加在转过以后的上面，写了的照写的。
+    let cases = [
+        ("tp Alice {}", (40.0, 20.0), (40.0, 20.0)),
+        ("execute as Alice rotated as @s run tp @s {} ~10 ~", (60.0, 25.0), (70.0, 25.0)),
+        ("tp Alice {} 90 10", (-20.0, -5.0), (90.0, 10.0)),
+        ("tp Alice {} 90 10", (15.0, 30.0), (90.0, 10.0)),
+    ];
+    for (line, turned, want) in cases {
+        alice.settle(&mut server);
+        let was = alice.c.replica.position.last_teleport();
+        let line = line.replace("{}", &format!("{:?} {:?} {:?}", to.x, to.y, to.z));
+        let out = server.execute_console(&line);
+        assert_eq!(alice.c.replica.position.last_teleport(), was, "前提：传送还没到：{out:?}");
+        (alice.c.game.player.y_rot, alice.c.game.player.x_rot) = turned;
+        alice.wait(&mut server, "传送到了", |_, r| r.c.replica.position.last_teleport() != was);
+        assert_eq!(look(&alice), want, "{line}：客户端的朝向");
+        alice.wait(&mut server, &format!("{line}：服务器那边的朝向也一样"), |s, _| person(s, |g| (g.player.y_rot, g.player.x_rot)) == Some(want));
+    }
+}
+
 // ---------------------------------------------------------------- 离开服务器的世界
 
 // remote-world / 离开服务器的世界 / 服务器关了
@@ -600,8 +635,8 @@ fn 看得见展示框和盔甲架() {
         // 背后要有东西挂着，没有的话服务器每 10 刻查一次支撑，查到就拆掉
         set_block(&mut server, (frame.pos + glam::IVec3::Z).to_array(), "stone");
         let lv = &mut server.game_mut().lv;
-        lv.frames.push(frame);
-        lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 90.0, gear: [None; 3], hit: 0, on_ground: true, key: 0 });
+        lv.frames.push(frame.clone());
+        lv.stands.push(Stand { pos: at, old: at, vel: DVec3::ZERO, yaw: 90.0, gear: [const { None }; 3], hit: 0, on_ground: true, key: 0 });
         lv.tnt.push(sim::level::Tnt { pos: at + DVec3::Y * 40.0, old: at + DVec3::Y * 40.0, vel: DVec3::ZERO, fuse: 30000, barrel: false, key: 0 });
         // 引信很长：这里的刻比真的时间快得多，按平常的 80 刻，包还没到客户端就炸完了。看见以后再叫它炸
 

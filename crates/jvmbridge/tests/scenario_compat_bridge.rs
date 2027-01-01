@@ -692,7 +692,7 @@ fn tool_wears() {
     put(&mut g, "rmc_test_java:carved", P);
     assert_eq!(prop(&g, P, "carved"), Some("false"));
     g.held = hold("iron_pickaxe", 1);
-    assert_eq!(g.held.unwrap().damage, 0, "镐是新的");
+    assert_eq!(g.held.clone().unwrap().damage, 0, "镐是新的");
     click(&mut g, P, UP);
     assert_eq!(prop(&g, P, "carved"), Some("true"), "拿镐右键应换状态");
     let pick = g.held.expect("镐还在手里");

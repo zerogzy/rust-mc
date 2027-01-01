@@ -11,7 +11,7 @@ use game::{Action, Game, NoHost, Show};
 use glam::IVec3;
 use modtest::{RulesDir, sim};
 use sim::Blocks;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::map::{Map, MapBanner};
 use sim::menu::{MenuKey, MenuTypes};
 use sim::player::GameMode;
@@ -107,7 +107,7 @@ impl Table {
     #[track_caller]
     fn load(&mut self, map: Stack, additional: Stack) {
         for (slot, s) in [(MAP, map), (ADDITIONAL, additional)] {
-            assert_eq!(self.put(slot, s), None, "前提：{} 放得进第 {slot} 格", s.name());
+            assert_eq!(self.put(slot, s.clone()), None, "前提：{} 放得进第 {slot} 格", s.name());
             assert_eq!(self.slot(slot), Some(s));
         }
     }
@@ -117,7 +117,7 @@ impl Table {
         let mut m = Map::new(0.5, 0.5, scale);
         // 有画过的，也有没画到的
         m.pixels.iter_mut().enumerate().for_each(|(i, p)| *p = (i % 7) as u8 * 4);
-        m.banners = vec![MapBanner { pos: IVec3::new(3, 64, 5), color: 14, name: title_id("家") }];
+        m.banners = vec![MapBanner { pos: IVec3::new(3, 64, 5), color: 14, name: Name::new("家") }];
         self.g.lv.add_map(m)
     }
 
@@ -168,8 +168,8 @@ fn what_the_slots_accept() {
         (RESULT, stack("paper", 1), false),
     ];
     for (slot, s, takes) in cases {
-        let left = t.put(slot, s);
-        let want = if takes { (Some(s), None) } else { (None, Some(s)) };
+        let left = t.put(slot, s.clone());
+        let want = if takes { (Some(s.clone()), None) } else { (None, Some(s.clone())) };
         assert_eq!((t.slot(slot), left), want, "往第 {slot} 格放 {} {}", s.name(), s.tag);
         t.g.inv.craft = Default::default();
     }
@@ -212,14 +212,14 @@ fn shift_clicks() {
     let mut t = Table::new();
     let id = t.draw(0);
     let (m, paper, stone) = (map(id, 1), stack("paper", 1), stack("stone", 7));
-    t.g.inv.items[9..12].copy_from_slice(&[Some(m), Some(paper), Some(stone)]);
+    t.g.inv.items[9..12].clone_from_slice(&[Some(m.clone()), Some(paper.clone()), Some(stone.clone())]);
 
     t.click(BACKPACK, 0, QuickMove);
     assert_eq!((t.slot(MAP), t.slot(BACKPACK)), (Some(m), None), "地图进地图格");
     t.click(BACKPACK + 1, 0, QuickMove);
     assert_eq!((t.slot(ADDITIONAL), t.slot(BACKPACK + 1)), (Some(paper), None), "纸进材料格");
     t.click(BACKPACK + 2, 0, QuickMove);
-    assert_eq!((t.slot(HOTBAR), t.slot(BACKPACK + 2)), (Some(stone), None), "石头从背包到快捷栏");
+    assert_eq!((t.slot(HOTBAR), t.slot(BACKPACK + 2)), (Some(stone.clone()), None), "石头从背包到快捷栏");
     t.click(HOTBAR, 0, QuickMove);
     assert_eq!((t.slot(BACKPACK), t.slot(HOTBAR)), (Some(stone), None), "石头从快捷栏到背包");
 
@@ -227,7 +227,7 @@ fn shift_clicks() {
     assert_eq!(t.have(), [(id + 1, 1)], "结果进物品栏，是新的一张");
     // 倒着找空格子（moveItemStackTo(stack, 3, 39, true)）
     assert_eq!(t.slot(HOTBAR + 8), Some(map(id + 1, 1)), "快捷栏最后一格");
-    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL), t.slot(RESULT)], [None; 3], "三格都空了");
+    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL), t.slot(RESULT)], [const { None }; 3], "三格都空了");
     assert_eq!(t.drawn(id + 1).scale, 1);
 }
 
@@ -243,7 +243,7 @@ fn shift_takes_a_new_map_each_time() {
         assert_eq!(t.drawn(n).scale, 1, "{n} 号");
     }
     assert_eq!(t.g.lv.maps.len(), 4, "正好多三张");
-    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [None; 2], "两个原料格都空了");
+    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [const { None }; 2], "两个原料格都空了");
 }
 
 // ---------------- 制图台做什么 ----------------
@@ -262,7 +262,7 @@ fn paper_zooms_out() {
     assert!(new.pixels.iter().all(|&p| p == 0), "画面是空的");
     assert_eq!(new.center, Map::new(0.5, 0.5, 1).center, "对齐到大一级的格子");
     assert_eq!(*t.drawn(id), was, "原来那张没有变");
-    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [None; 2], "各用掉一个");
+    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [const { None }; 2], "各用掉一个");
 }
 
 // vanilla-extra-cartography / 制图台做什么 / 放大到头
@@ -273,7 +273,7 @@ fn level_four_is_the_end() {
     t.load(map(four, 1), stack("paper", 1));
     assert_eq!(t.slot(RESULT), None);
     t.click(RESULT, 0, Pickup);
-    assert_eq!((t.g.inv.carried, t.slot(MAP)), (None, Some(map(four, 1))), "什么也拿不到，原料还在");
+    assert_eq!((t.g.inv.carried.clone(), t.slot(MAP)), (None, Some(map(four, 1))), "什么也拿不到，原料还在");
     t.g.inv.craft = Default::default();
     t.load(map(three, 1), stack("paper", 1));
     assert!(t.slot(RESULT).is_some(), "对照：第 3 级的还能放大");
@@ -293,7 +293,7 @@ fn glass_pane_locks() {
     assert!(new.pixels == was.pixels, "画面一样");
     assert_eq!((new.center, new.scale, &new.banners), (was.center, 2, &was.banners), "中心、比例、旗帜标记一样");
     assert_eq!(*t.drawn(id), was, "原来那张没有变，也没有锁");
-    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [None; 2], "各用掉一个");
+    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [const { None }; 2], "各用掉一个");
 }
 
 // vanilla-extra-cartography / 制图台做什么 / 锁住的只能复制
@@ -321,6 +321,53 @@ fn empty_map_copies() {
     assert_eq!(t.g.lv.maps.len(), 1, "复制的还是那一张图");
 }
 
+// vanilla-extra-maps / 复制、锁住探险地图 / 制图台（openspec 变更 vanilla-extra-maps）
+//
+// 26.3 `CartographyTableMenu`：地图格收带 `map_id` 的；加纸要物品在标签 `extendable_maps` 里（官方 jar 里只有已填地图）；
+// 锁住、复制对哪种地图都行，结果是同一种物品，组件照搬
+#[test]
+fn explorer_maps_copy_and_lock_but_do_not_zoom() {
+    let mut t = Table::new();
+    let id = t.draw(2);
+    t.g.lv.maps[id as usize - 1].unlimited = true;
+    let mut one = Stack { tag: id, ..stack("plains_village_map", 1) };
+    let mark = sim::commands::snbt::parse(r#"{"+":{type:"minecraft:village_plains",x:20d,z:-10d,rotation:180f}}"#).expect("写法是对的");
+    sim::components::apply(&mut one, &[("minecraft:map_decorations".to_string(), Some(mark))].into());
+
+    t.load(one, stack("paper", 1));
+    assert_eq!(t.slot(RESULT), None, "加纸没有结果");
+    t.click(RESULT, 0, Pickup);
+    assert_eq!((t.g.inv.carried, t.slot(MAP), t.g.lv.maps.len()), (None, Some(one), 1), "什么也拿不到，原料还在");
+    t.g.inv.craft = Default::default();
+    t.load(map(id, 1), stack("paper", 1));
+    assert!(t.slot(RESULT).is_some(), "对照：同一张图的已填地图能放大");
+
+    t.g.inv.craft = Default::default();
+    t.load(one, stack("map", 1));
+    t.click(RESULT, 0, Pickup);
+    assert_eq!(t.g.inv.carried.take(), Some(Stack { count: 2, ..one }), "加空地图：两张同编号的，标记也在");
+    assert_eq!(t.g.lv.maps.len(), 1, "复制的还是那一张图");
+
+    t.load(one, stack("glass_pane", 1));
+    t.click(RESULT, 0, Pickup);
+    assert_eq!(t.g.inv.carried.take(), Some(Stack { tag: id + 1, ..one }), "加玻璃板：同一种物品，新编号");
+    let (was, new) = (t.drawn(id), t.drawn(id + 1));
+    assert!(new.locked && !was.locked, "新的锁住，原来的没有");
+    assert!(new.pixels == was.pixels, "画面一样");
+    assert_eq!((new.center, new.scale, new.unlimited), (was.center, 2, true), "中心、比例、不限距离都一样");
+}
+
+// vanilla-extra-maps / 复制、锁住探险地图 / 制图台：按住 Shift 点背包里的，也进地图格
+#[test]
+fn explorer_maps_shift_into_the_map_slot() {
+    let mut t = Table::new();
+    let one = Stack { tag: t.draw(0), ..stack("plains_village_map", 1) };
+    t.g.inv.items[9] = Some(one);
+    assert_eq!(t.slot(BACKPACK), Some(one), "前提：在背包第一格");
+    t.click(BACKPACK, 0, QuickMove);
+    assert_eq!((t.slot(MAP), t.slot(BACKPACK)), (Some(one), None));
+}
+
 // vanilla-extra-cartography / 制图台做什么 / 放着不拿
 #[test]
 fn looking_at_the_result_makes_no_map() {
@@ -346,10 +393,10 @@ fn thrown_results_are_already_new() {
     t.load(map(id, 1), stack("glass_pane", 1));
     assert!(t.g.drops.list.is_empty(), "前提：地上没有东西");
     t.click(RESULT, 0, Throw);
-    let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack).collect();
+    let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack.clone()).collect();
     assert_eq!(fell, [map(id + 1, 1)], "掉在地上的已经是新编号");
     assert!(t.drawn(id + 1).locked, "锁住的");
-    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [None; 2], "各用掉一个");
+    assert_eq!([t.slot(MAP), t.slot(ADDITIONAL)], [const { None }; 2], "各用掉一个");
 }
 
 // vanilla-extra-cartography / 制图台做什么 / 按着 Ctrl 丢结果
@@ -362,10 +409,10 @@ fn ctrl_drop_throws_until_the_inputs_run_out() {
         t.load(map(id, 3), stack("map", 2));
         assert!(t.g.drops.list.is_empty(), "前提：地上没有东西");
         t.click(RESULT, ctrl, Throw);
-        let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack).collect();
+        let fell: Vec<Stack> = t.g.drops.list.iter().map(|d| d.stack.clone()).collect();
         assert_eq!(fell, vec![map(id, 2); times], "按键 {ctrl}：每份 2 张，同一编号");
         assert_eq!((t.slot(MAP), t.slot(ADDITIONAL)), (Some(map(id, maps)), empties), "按键 {ctrl}：剩下的原料");
-        assert_eq!((t.g.inv.carried, t.have()), (None, vec![]), "按键 {ctrl}：没有拿到手里");
+        assert_eq!((t.g.inv.carried.clone(), t.have()), (None, vec![]), "按键 {ctrl}：没有拿到手里");
         assert_eq!(t.g.lv.maps.len(), 1, "按键 {ctrl}：还是那一张图");
     }
 }
@@ -380,9 +427,9 @@ fn every_way_of_taking_makes_the_new_map_at_once() {
         t.click(RESULT, button, input);
         let inv = &t.g.inv;
         let got = match (button, input) {
-            (_, Copy) => inv.carried,
-            (40, _) => inv.offhand,
-            (k, _) => inv.items[k as usize],
+            (_, Copy) => inv.carried.clone(),
+            (40, _) => inv.offhand.clone(),
+            (k, _) => inv.items[k as usize].clone(),
         };
         assert_eq!(got.map(|s| (s.name(), s.tag)), Some(("filled_map", id + 1)), "{input:?} {button}：已经是新编号");
         assert_eq!(t.drawn(id + 1).scale, 1, "{input:?} {button}");

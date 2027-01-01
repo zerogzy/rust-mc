@@ -153,6 +153,8 @@ pub enum Action {
     Sound { name: &'static str, volume: f32, vary: bool },
     /// 按钮的咔哒声。
     Click,
+    /// 换一种的按钮声。
+    UiSound(&'static str),
     /// 机器面板上点了什么：交给权威一侧（画粒子的那一种在本地办）。
     Home(Do),
     /// 快捷栏上方的提示。
@@ -349,16 +351,16 @@ impl Screen {
             (self.cut_for, self.scroll) = (self.c.pick_for, 0.0);
         }
         if matches!(self.menu, Some(Menu::Anvil(_))) {
-            let s = p.inv().craft[0];
+            let s = p.inv().craft[0].clone();
             if self.name_for != s {
-                self.name_for = s;
-                self.plain = s.map_or(String::new(), |s| gui.stack_name(&sim::components::unnamed(&s)));
-                self.name = Edit::new(&s.map_or(String::new(), |s| gui.stack_name(&s)), 50);
+                self.name_for = s.clone();
+                self.plain = s.clone().map_or(String::new(), |s| gui.stack_name(&sim::components::unnamed(&s)));
+                self.name = Edit::new(&s.clone().map_or(String::new(), |s| gui.stack_name(&s)), 50);
             }
             // AnvilScreen.onNameChanged：空着的不发；没起过名的和原来的名字一样就算没起
             if let Some(s) = s {
                 let mut name = self.name.text();
-                if s.title == 0 && name == self.plain {
+                if s.title.is_empty() && name == self.plain {
                     name.clear();
                 }
                 self.rename(p, name);
@@ -495,7 +497,7 @@ impl Screen {
         let (Some(r), true) = (recipe::by_id(id), self.book.is_some()) else { return };
         let (cook, n) = (r.cook > 0, self.c.grid_size());
         let list = |ids: &[BlockId]| ids.iter().map(|&i| Stack::new(i, 1)).collect::<Vec<_>>();
-        let mut ghost = vec![Ghost { slot: if cook { SlotRef::Box(2) } else { SlotRef::Result }, items: vec![r.out] }];
+        let mut ghost = vec![Ghost { slot: if cook { SlotRef::Box(2) } else { SlotRef::Result }, items: vec![r.out.clone()] }];
         if cook {
             ghost.push(Ghost { slot: SlotRef::Box(0), items: list(&r.key[0]) });
             if self.get(inv, SlotRef::Box(1)).is_none() {
@@ -564,7 +566,7 @@ impl Screen {
             Station::Furnace(_) => &self.c.bag[..1],
             Station::None => &[],
         };
-        inv.items.iter().chain(own).copied().collect()
+        inv.items.iter().chain(own).cloned().collect()
     }
 
     /// 配方查看的 “+”：把配方的料摆好。
@@ -770,7 +772,7 @@ impl Screen {
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
             // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`）：带组件的（附魔书）和按内容起名字的（药水）在这里看它的每一行
-            let lines = |s: &Stack| (s.comps != 0 || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
+            let lines = |s: &Stack| (!s.comps.is_empty() || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
             self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
@@ -783,7 +785,7 @@ impl Screen {
     fn get(&self, inv: &Inventory, r: SlotRef) -> Slot {
         let SlotRef::Grid(k) = r else { return self.c.get(inv, r) };
         let row = (self.scroll * self.rows() as f32 + 0.5) as usize;
-        self.grid.get(k + row * 9).copied()
+        self.grid.get(k + row * 9).cloned()
     }
 
     fn ghost(&self, r: SlotRef) -> bool {
@@ -849,7 +851,7 @@ impl Screen {
             return None;
         }
         let &(_, x, y) = self.slots.iter().find(|s| s.0 == SlotRef::Result)?;
-        let now = self.c.result.map(|r| r.id);
+        let now = self.c.result.clone().map(|r| r.id);
         Some(modapi::client::CraftingResults {
             x: (self.left + x) as i32,
             y: (self.top + y) as i32,
@@ -859,7 +861,7 @@ impl Screen {
     }
 
     pub(super) fn select_crafting_result(&mut self, p: &mut Port, i: usize) {
-        if let Some(o) = self.crafting_results().and_then(|r| r.list.get(i).copied()) {
+        if let Some(o) = self.crafting_results().and_then(|r| r.list.get(i).cloned()) {
             self.ui(p, UiAct::Choose(o.id));
         }
     }
@@ -875,7 +877,7 @@ impl Screen {
         if !self.on_items() {
             return self.click(p, i, 0, ContainerInput::PickupAll);
         }
-        let Some(c) = p.inv().carried.filter(|_| self.get(p.inv(), self.slots[i].0).is_none()) else { return };
+        let Some(c) = p.inv().carried.clone().filter(|_| self.get(p.inv(), self.slots[i].0).is_none()) else { return };
         let full = c.max();
         let mut have = c.count;
         for pass in 0..2 {
@@ -915,14 +917,14 @@ impl Screen {
             self.throw_out(p, button);
             return true;
         };
-        let now = p.inv().carried;
+        let now = p.inv().carried.clone();
         let new = match self.slots[i].0 {
             SlotRef::Bin if shift => {
                 self.ui(p, UiAct::CreativeClear);
                 return true;
             }
             SlotRef::Bin => None,
-            r @ SlotRef::Grid(_) => match (now, self.get(p.inv(), r)) {
+            r @ SlotRef::Grid(_) => match (now.clone(), self.get(p.inv(), r)) {
                 (None, s) if clone => s.and_then(|s| s.with(s.max())),
                 _ if clone => return true,
                 (Some(c), Some(s)) if c.same(&s) && button == 0 => c.with(if shift { c.max() } else { (c.count + 1).min(c.max()) }),
@@ -1031,9 +1033,14 @@ impl Screen {
         match self.mod_menu_clicked(mx, my, button) {
             MenuClick::Pass => {}
             click => {
-                if let MenuClick::Button(button_id) = click {
+                let press = match click {
+                    MenuClick::Button(id) => Some((id, Action::Click)),
+                    MenuClick::ButtonWith(id, name) => Some((id, Action::UiSound(name))),
+                    MenuClick::Pass | MenuClick::Handled => None,
+                };
+                if let Some((button_id, sound)) = press {
                     self.send(p, Act::ContainerButtonClick { container_id: self.c.id, button_id });
-                    self.actions.push(Action::Click);
+                    self.actions.push(sound);
                 }
                 (self.skip_release, self.double, self.last_click) = (true, false, None);
                 return;
@@ -1080,7 +1087,7 @@ impl Screen {
                 return;
             }
         }
-        if let (Some(Menu::Cutter(_)), Some(s)) = (self.menu, p.inv().craft[0]) {
+        if let (Some(Menu::Cutter(_)), Some(s)) = (self.menu, p.inv().craft[0].clone()) {
             let (x, y) = (mx - self.left, my - self.top);
             if (52.0..116.0).contains(&x) && (14.0..68.0).contains(&y) {
                 let k = self.cut_first(s.id) + ((y - 14.0) / 18.0) as usize * 4 + ((x - 52.0) / 16.0) as usize;
@@ -1168,6 +1175,9 @@ impl Screen {
                 return;
             }
         }
+        if self.mod_menu_dragged(mx, my) {
+            return;
+        }
         if self.scrolling {
             self.drag_scroll(my);
             return;
@@ -1184,6 +1194,7 @@ impl Screen {
             self.skip_release = false;
             return;
         }
+        self.mod_menu_released();
         if self.scrolling {
             self.scrolling = false;
             return;
@@ -1198,11 +1209,15 @@ impl Screen {
         }
         let slot = self.hovered(mx, my);
         let out = self.outside(mx, my);
-        if self.double && button == 0 && slot.is_some() && self.quick.as_ref().is_none_or(|q| q.set.len() <= 1) {
+        if let Some(i) = slot
+            && self.double
+            && button == 0
+            && self.quick.as_ref().is_none_or(|q| q.set.len() <= 1)
+            && self.c.double_clicks(self.slots[i].0)
+        {
             self.double = false;
             self.quick = None;
             self.skip_release = false;
-            let i = slot.unwrap();
             if !matches!(self.slots[i].0, SlotRef::Grid(_)) {
                 self.pickup_all(port, i);
             }
@@ -1279,8 +1294,11 @@ impl Screen {
     }
 
     /// 滚轮；返回界面自己用掉了没有（照 `Screen.mouseScrolled` 的返回值，mod-client-ui D5：面板、切石机配方列表、
-    /// 创造模式物品网格能滚的算用掉）。
-    pub fn wheel(&mut self, _mx: f32, _my: f32, dy: f32) -> bool {
+    /// 创造模式物品网格能滚的、模组自己画的界面说用掉了的算用掉）。
+    pub fn wheel(&mut self, mx: f32, my: f32, dy: f32) -> bool {
+        if self.mod_menu_scrolled(mx, my, dy) {
+            return true;
+        }
         if let Some(p) = &mut self.panel {
             let mut todo = Vec::new();
             p.wheel(dy, &mut todo);
@@ -1467,7 +1485,7 @@ impl Screen {
             cv.blit(r, l + x - 4.0, t + y - 4.0, 24.0, 24.0);
         }
         let quick_set: Vec<usize> = self.quick.as_ref().map(|q| q.set.clone()).unwrap_or_default();
-        let mut remainder = inv.carried.map(|c| c.count as i32).unwrap_or(0);
+        let mut remainder = inv.carried.clone().map(|c| c.count as i32).unwrap_or(0);
         for (k, &(r, x, y)) in self.slots.iter().enumerate() {
             if x < -1000.0 || self.hidden() {
                 continue;
@@ -1484,7 +1502,7 @@ impl Screen {
             }
             if quick_set.len() > 1
                 && quick_set.contains(&k)
-                && let (Some(c), Some(q)) = (inv.carried, &self.quick)
+                && let (Some(c), Some(q)) = (inv.carried.clone(), &self.quick)
             {
                 let have = s.map_or(0, |s| s.count);
                 let per = match q.kind {
@@ -1557,7 +1575,7 @@ impl Screen {
             side.tooltip(g, &v, if let Some(SlotRef::Extra(k)) = empty { Some(k) } else { None })
         });
         // 手上拿的
-        if let Some(c) = inv.carried {
+        if let Some(c) = inv.carried.clone() {
             if quick_set.len() > 1 {
                 let n = remainder.max(0) as u8;
                 let r = gui.icons.item(c.id, gui.scale, &mut gui.atlas);
@@ -1713,13 +1731,13 @@ impl Screen {
                     if let Some(r) = gui.sprite(&format!("container/stonecutter/{n}")) {
                         cv.blit(r, x, y + 1.0, 16.0, 18.0);
                     }
-                    gui.item(cv, *s, x, y + 2.0, 0.0);
+                    gui.item(cv, s.clone(), x, y + 2.0, 0.0);
                 }
             }
             _ => {}
         }
         let name = match () {
-            _ if self.c.title != 0 => sim::item::title_text(self.c.title).to_string(),
+            _ if !self.c.title.is_empty() => self.c.title.as_str().to_string(),
             _ if !self.label.is_empty() => self.label.clone(),
             _ => self.given_title(&|key, args| crate::commands::fill(gui.tr(key), args)).unwrap_or_else(|| gui.tr(title)),
         };
@@ -1778,13 +1796,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let own = sim::components::name(s, &words);
     let color = gui.name_color(s);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
-    let mut lines = vec![(if s.title != 0 { format!("§o{name}") } else { name }, color)];
+    let mut lines = vec![(if s.title.is_empty() { name } else { format!("§o{name}") }, color)];
     // SurveyResultItem.getName：金色
-    if s.name() == "survey_result" && s.title == 0 {
+    if s.name() == "survey_result" && s.title.is_empty() {
         lines[0].1 = 0xFFFF_AA00;
     }
     // ProjectorItem.getName：金色；选了多方块是“投影仪：名字”
-    if s.name() == "projector" && s.title == 0 {
+    if s.name() == "projector" && s.title.is_empty() {
         if let Some(n) = crate::projector::name(gui, s) {
             lines[0].0 = n;
         }
@@ -1852,7 +1870,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         "projector" => crate::projector::lines(gui, s, &mut lines),
         // OilCanItem.appendHoverText
-        "oil_can" => match sim::tech::item_data(s.tag) {
+        "oil_can" => match s.tech() {
             Some(sim::tech::ItemData::Fluid(t)) if !t.is_empty() => {
                 lines.push((format!("{}: {}/8000mB", crate::home::ie::fluid_title(gui, t.fluid), t.amount), 0xFFAA_AAAA));
             }
@@ -1862,7 +1880,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         "survey_result" => {
             use sim::tech::reservoir::Survey;
             const DARK: u32 = 0xFF55_5555;
-            let d = match sim::tech::item_data(s.tag) {
+            let d = match s.tech() {
                 Some(sim::tech::ItemData::Survey(d)) => d,
                 _ => return lines,
             };
@@ -1898,19 +1916,19 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         }
         // CoresampleItem.appendHoverText（getCoresampleInfo，灰色；产量、饱和度深灰）
         "coresample" => {
-            if let Some(d) = sim::tech::item_data(s.tag) {
+            if let Some(d) = s.tech() {
                 lines.extend(crate::coresample::lines(gui, d, gui.time, 0xFFAA_AAAA));
             }
         }
         // LogicCircuitBoardItem.appendHoverText：指令一行
         "logic_circuit" => {
-            if let Some(sim::tech::ItemData::Circuit(i)) = sim::tech::item_data(s.tag) {
+            if let Some(sim::tech::ItemData::Circuit(i)) = s.tech() {
                 lines.push((crate::home::circuit::instr_text(gui, &i), 0xFFFF_FFFF));
             }
         }
         // StripCurtainBlock.appendHoverText：带颜色的才写（FontUtils.withAppendColoredColour）
         "strip_curtain" => {
-            if let Some(sim::tech::ItemData::Colour(c)) = sim::tech::item_data(s.tag) {
+            if let Some(sim::tech::ItemData::Colour(c)) = s.tech() {
                 lines.push((format!("{}§#{c:06x}#{c:06x}", gui.tr("desc.immersiveengineering.info.colour")), 0xFFFF_FFFF));
             }
         }
@@ -1920,13 +1938,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             lines.push((gui.tr("desc.immersiveengineering.info.electrodeIntegrity").replacen("%s", &format!("{:.2}", 100.0 * f), 1), 0xFFAA_AAAA));
         }
         "firework_rocket" => {
-            let f = sim::item::firework(s.tag);
+            let f = s.firework();
             lines.push((format!("{} {}", gui.tr("item.minecraft.firework_rocket.flight"), f.flight), 0xFFAA_AAAA));
             f.bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines));
         }
-        "firework_star" if s.tag != 0 => sim::item::firework(s.tag).bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
+        "firework_star" if s.tag != 0 => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         // MapId.addToTooltip：结果格里还没建新图的不写编号
-        "filled_map" if s.tag != 0 => {
+        _ if s.tag != 0 && sim::map::is_map(s) => {
             let id = sim::rules::map_id(s.tag);
             if !s.pending_map() {
                 lines.push((format!("#{id}"), 0xFFAA_AAAA));
@@ -2285,7 +2303,7 @@ mod tests {
             sc.mouse_move(&mut p, x, y, false);
         }
         let b = &game.lv.entities[&at].items;
-        ([b[0], b[1], b[2]], game.inv.carried)
+        ([b[0].clone(), b[1].clone(), b[2].clone()], game.inv.carried)
     }
 
     /// 创造模式开着箱子，中键复制、中键拖着铺都管用；生存模式什么也不做（`AbstractContainerScreen.mouseClicked` 的 `cloning`）。
@@ -2363,7 +2381,7 @@ mod tests {
         let i = sc.slots.iter().position(|s| s.0 == SlotRef::Inv(0)).unwrap();
         for (display, hidden) in [("{hide_tooltip:true}", true), ("{hide_tooltip:false}", false), (r#"{hidden_components:["lore"]}"#, false)] {
             let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{display}}}"));
-            assert_ne!(comps, 0, "前提：{display} 读得懂");
+            assert!(!comps.is_empty(), "前提：{display} 读得懂");
             inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
             assert_eq!(sc.untold(&inv, i), hidden, "{display}");
         }
@@ -2374,14 +2392,14 @@ mod tests {
     #[test]
     fn anvil_names() {
         let pick = Stack::named("iron_pickaxe", 1).unwrap();
-        assert_eq!(forge(Some(pick), None, "铁镐", "铁镐").0, None); // 没改
-        let named = forge(Some(pick), None, "老伙计", "铁镐").0.unwrap();
-        assert_eq!(sim::item::title_text(named.title), "老伙计");
-        assert_eq!(forge(Some(named), None, "老伙计", "铁镐").0, None);
-        assert_eq!(forge(Some(named), None, "", "铁镐").0, Some(pick)); // 清空 = 去掉名字
-        let worn = Stack { damage: 200, ..pick };
+        assert_eq!(forge(Some(pick.clone()), None, "铁镐", "铁镐").0, None); // 没改
+        let named = forge(Some(pick.clone()), None, "老伙计", "铁镐").0.unwrap();
+        assert_eq!(named.title.as_str(), "老伙计");
+        assert_eq!(forge(Some(named.clone()), None, "老伙计", "铁镐").0, None);
+        assert_eq!(forge(Some(named), None, "", "铁镐").0, Some(pick.clone())); // 清空 = 去掉名字
+        let worn = Stack { damage: 200, ..pick.clone() };
         let iron = Stack::named("iron_ingot", 8);
-        let (out, n) = forge(Some(worn), iron, "新的", "铁镐");
+        let (out, n) = forge(Some(worn), iron.clone(), "新的", "铁镐");
         assert_eq!((out.unwrap().damage, n), (200u16.saturating_sub(62 * 4), 4));
         assert!(forge(Some(pick), iron, "新的", "铁镐").0.is_none());
     }

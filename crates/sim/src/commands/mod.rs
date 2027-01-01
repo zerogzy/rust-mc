@@ -13,6 +13,7 @@ mod cmd;
 mod component;
 mod conditions;
 mod coords;
+pub use coords::Turn;
 mod criteria;
 pub mod dialog;
 pub mod display;
@@ -151,8 +152,8 @@ pub trait Host {
     fn selected(&self) -> usize;
     /// 放进物品栏，返回放不下的个数（`Inventory.add`）。
     fn give(&mut self, s: crate::item::Stack) -> u8;
-    /// 玩家被传送了：位置已经改好。
-    fn teleported(&mut self) {}
+    /// 玩家被传送了：位置和朝向已经改好，`turn` 是怎么告诉他的客户端。
+    fn teleported(&mut self, _turn: Turn) {}
     /// 玩家的聊天栏多一行。
     fn message(&mut self, text: Text);
     fn title(&mut self, t: Titled);
@@ -435,7 +436,7 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
 
 /// 反馈里的一叠东西（`ItemStack.getDisplayName`）：方括号括着，稀有度的颜色，起过名的斜着。
 pub(crate) fn display_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
-    let italic = crate::text::Style { italic: (s.title != 0).then_some(true), ..Default::default() };
+    let italic = crate::text::Style { italic: (!s.title.is_empty()).then_some(true), ..Default::default() };
     stack_name(host, s).styled(italic).bracketed().tinted(Some(crate::components::rarity(s).color() & 0xFF_FFFF))
 }
 
@@ -455,7 +456,7 @@ fn crafted_by(item: &str, grid: &[Slot]) -> Vec<String> {
 /// 玩家从合成格里拿走了 `out`，`grid` 是扣掉之前的材料（`RecipeCraftingHolder.awardUsedRecipes`）。
 pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
     if let Some(id) = crafted_by(out, grid).into_iter().next() {
-        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().copied().flatten().collect(), ..Done::default() });
+        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().cloned().flatten().collect(), ..Done::default() });
     }
 }
 

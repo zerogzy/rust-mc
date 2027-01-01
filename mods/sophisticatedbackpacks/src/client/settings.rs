@@ -412,7 +412,7 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, l
     for (v, &i) in scr.cells.iter().enumerate() {
         let Some((x, y)) = scr.cell_pos(v) else { continue };
         let memo = p.memorized(i);
-        match (memo, p.items[i]) {
+        match (memo.clone(), p.items[i].clone()) {
             (Some(m), _) => g.item(cv, Stack { count: 1, ..m }, x, y),
             (None, Some((s, n))) => scr.draw_cell(g, cv, s, n, x, y, None),
             _ => {}
@@ -431,7 +431,7 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, l
     scr.draw_bar(cv, p);
     for i in 0..36 {
         let (x, y) = scr.inv_pos(i);
-        if let Some(s) = inv.slots[i] {
+        if let Some(s) = inv.slots[i].clone() {
             g.item(cv, s, x, y);
         }
         if on_slot(mx, my, x, y) {
@@ -475,7 +475,7 @@ pub fn draw(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, l
         }
     }
     // 手上拿着的（设置界面拿不起东西，这里只是保险）
-    if let Some(c) = inv.carried {
+    if let Some(c) = inv.carried.clone() {
         g.item(cv, c, mx - 8.0, my - 8.0);
     }
     // 提示
@@ -491,8 +491,8 @@ fn tips(scr: &Screen, st: &State, g: &mut Gui, lv: &Packs, inv: &PlayerItems, ho
     let p = &lv.backpacks[scr.pack];
     if let Some(h) = hover {
         let s = match h {
-            Hit::Pack(i) => p.items[i].map(|c| c.0).or(p.memorized(i)),
-            Hit::Inv(i) => inv.slots[i],
+            Hit::Pack(i) => p.items[i].clone().map(|c| c.0).or(p.memorized(i)),
+            Hit::Inv(i) => inv.slots[i].clone(),
             _ => None,
         };
         return s.map(|s| g.lines(&s));

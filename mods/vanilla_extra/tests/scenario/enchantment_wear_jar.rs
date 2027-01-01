@@ -148,7 +148,7 @@ fn 合成格修理只留诅咒() {
         let s = p.g.menu.result.expect("修得出来");
         assert_eq!((s.name(), s.count, s.durability(), s.damage), ("iron_sword", 1, 300, 165));
         assert_eq!(read(&s, ENCHANTMENTS), [("minecraft:vanishing_curse".to_string(), 2)]);
-        assert_eq!((s.title, sim::components::get(&s, "minecraft:lore")), (0, sim::components::get(&Stack::named("iron_sword", 1).unwrap(), "minecraft:lore")), "名字、说明不留");
+        assert_eq!((s.title, sim::components::get(&s, "minecraft:lore")), (sim::item::Name::default(), sim::components::get(&Stack::named("iron_sword", 1).unwrap(), "minecraft:lore")), "名字、说明不留");
         p.g.inv.craft = Default::default();
     }
 }

@@ -1,7 +1,7 @@
 //! 配方、掉落表、燃料、堆肥、工具。数据在 data/rules.json（tools/方块导出/rules.py 从 jar 里压出来的）。
 
 use crate::commands::nbt::{Compound, Tag};
-use crate::components::{Patch, patch_id};
+use crate::components::{Comps, Patch};
 use crate::enchantment::{CURSE, ENCHANTMENTS, Enchantments, read};
 use crate::item::{Slot, Stack};
 use serde_json::Value;
@@ -49,6 +49,8 @@ pub struct Rules {
     loose: Vec<Loose>,
     /// 潜影盒染色：内容物跟着走。
     transmute: Vec<(Ids, Ids, BlockId)>,
+    /// 正中间一瓶药水、周围八格材料，药水的内容跟着走（26.3 `ImbueRecipe`）：(中间, 周围, 产出)。
+    imbue: Vec<(Ids, Ids, Stack)>,
     smelt: HashMap<BlockId, (BlockId, u16)>,
     campfire: HashMap<BlockId, (BlockId, u16)>,
     cut: HashMap<BlockId, Vec<Stack>>,
@@ -129,7 +131,7 @@ fn drop_missing(j: &mut Value, known: &dyn Fn(&str) -> bool, any_of: &dyn Fn(&Va
         }
     }
     // (哪一种, 产物在第几项)；前面的都是原料
-    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
+    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("imbue", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
     for (k, at) in kinds {
         if let Value::Array(a) = &mut j[k] {
             a.retain(|v| {
@@ -188,6 +190,11 @@ fn from_json(mut j: Value) -> Rules {
     for v in list(&j["transmute"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0]), ing(&v[1])], out: Stack::new(must(&v[2]), 1), cook: 0, page: text(&v[3]), group: text(&v[4]), station: None });
     }
+    for v in list(&j["imbue"]) {
+        let (source, material) = (ing(&v[0]), ing(&v[1]));
+        let key = (0..9).map(|i| if i == 4 { source.clone() } else { material.clone() }).collect();
+        book.push(Recipe { w: 3, h: 3, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
+    }
     for v in list(&j["smelt"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]), station: None });
     }
@@ -209,6 +216,7 @@ fn from_json(mut j: Value) -> Rules {
         }
     }
     let transmute = list(&j["transmute"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), must(&v[2]))).collect();
+    let imbue = list(&j["imbue"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), out(&v[2], &v[3]))).collect();
     let remain = map(&j["remain"]).iter().filter_map(|(k, v)| Some((r.item(k)?, id(v)?))).collect();
     let axe = map(&j["axe"]).into_iter().map(|(k, v)| (k, (v[0].as_str().unwrap().into(), v[1].as_str().unwrap().into()))).collect();
     let (smelt, campfire) = (cook(&j["smelt"]), cook(&j["campfire"]));
@@ -221,7 +229,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
+    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -250,7 +258,7 @@ impl Loot<'_> {
         match v {
             Value::Null | Value::Bool(true) => true,
             Value::Bool(false) => false,
-            Value::String(s) => self.tool.is_some_and(|t| t.name() == s || s == "pickaxe" && t.name().ends_with("_pickaxe")),
+            Value::String(s) => self.tool.clone().is_some_and(|t| t.name() == s || s == "pickaxe" && t.name().ends_with("_pickaxe")),
             v => {
                 if let Some(l) = v["all"].as_array() {
                     l.iter().all(|x| self.cond(x))
@@ -371,7 +379,7 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
 /// 这一叠能不能当这样原料。写着农夫琐事2 的水瓶（代替原版水瓶的）时，原版的水瓶也算。
 fn takes(want: &Ids, s: &Stack) -> bool {
     // 每个配方的每一格都问，便宜的先问
-    want.contains(&s.id) || s.comps != 0 && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
+    want.contains(&s.id) || !s.comps.is_empty() && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
 }
 
 /// 无序配方逐个配对；原料最多 9 个，简单回溯就够。
@@ -438,7 +446,7 @@ fn repaired(a: &Stack, b: &Stack, all: &Enchantments) -> Slot {
     if !curses.is_empty() {
         patch.insert(ENCHANTMENTS.to_string(), Some(Tag::Compound(curses)));
     }
-    Some(Stack { damage: (max as u32).saturating_sub(left) as u16, comps: patch_id(patch), ..new })
+    Some(Stack { damage: (max as u32).saturating_sub(left) as u16, comps: Comps::new(patch), ..new })
 }
 
 fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
@@ -450,27 +458,29 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     if w >= 2 && items.iter().any(|s| s.name() == "strip_curtain") {
         return crate::tech::curtain::craft(items);
     }
-    use crate::item::{Burst, Firework, firework, firework_dye, firework_id};
+    use crate::item::{Burst, Firework, firework_dye};
     let count = |n: &str| items.iter().filter(|s| s.name() == n).count();
-    let (maps, stars, powder) = (count("filled_map"), count("firework_star"), count("gunpowder"));
-    if maps == 1 {
-        let m = items.iter().find(|s| s.name() == "filled_map")?;
-        if m.tag == 0 || m.tag != map_id(m.tag) {
+    let (stars, powder) = (count("firework_star"), count("gunpowder"));
+    // 复制认物品标签 `clonable_maps`（全部地图），放大只认 `extendable_maps`（`filled_map`）
+    if items.iter().filter(|s| crate::map::is_map(s)).count() == 1 {
+        let m = items.iter().find(|s| crate::map::is_map(s))?;
+        if m.tag != map_id(m.tag) {
             return None;
         }
+        // 没有编号的也能复制，放大要有图（`MapExtendingRecipe.matches`）
         let blank = count("map");
         if blank > 0 && blank + 1 == items.len() {
-            return Some(Stack { count: blank as u8 + 1, ..*m });
+            return Some(Stack { count: blank as u8 + 1, ..m.clone() });
         }
-        let ring = w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].is_some_and(|s| s.name() == "filled_map");
-        return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..*m });
+        let ring = m.tag != 0 && w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].as_ref().is_some_and(|s| s.name() == "filled_map");
+        return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..m.clone() });
     }
     let dyes: Vec<u32> = items.iter().filter_map(|s| firework_dye(s.name())).collect();
     if stars == 1 && !dyes.is_empty() && dyes.len() + 1 == items.len() {
         let s = items.iter().find(|s| s.name() == "firework_star")?;
-        let mut f = firework(s.tag).clone();
+        let mut f = s.firework().clone();
         f.bursts.first_mut()?.fade = dyes;
-        return Some(Stack { count: 1, tag: firework_id(&f), ..*s });
+        return Some(Stack { count: 1, ..s.clone() }.with_firework(&f));
     }
     if powder == 1 && stars == 0 && !dyes.is_empty() {
         // data/minecraft/recipe/firework_star.json；火焰弹、荧石粉现在游戏里没有
@@ -486,11 +496,11 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
             return None;
         }
         let b = Burst { shape: shapes.first().copied().unwrap_or(0), colors: dyes, fade: Vec::new(), trail: trail > 0, twinkle: twinkle > 0 };
-        return Some(Stack { tag: firework_id(&Firework { flight: 1, bursts: vec![b] }), ..Stack::named("firework_star", 1)? });
+        return Some(Stack::named("firework_star", 1)?.with_firework(&Firework { flight: 1, bursts: vec![b] }));
     }
     if (1..=3).contains(&powder) && count("paper") == 1 && powder + 1 + stars == items.len() {
-        let bursts = items.iter().filter(|s| s.name() == "firework_star").filter_map(|s| firework(s.tag).bursts.first().cloned()).collect();
-        return Some(Stack { tag: firework_id(&Firework { flight: powder as u8, bursts }), ..Stack::named("firework_rocket", 3)? });
+        let bursts = items.iter().filter(|s| s.name() == "firework_star").filter_map(|s| s.firework().bursts.first().cloned()).collect();
+        return Some(Stack::named("firework_rocket", 3)?.with_firework(&Firework { flight: powder as u8, bursts }));
     }
     None
 }
@@ -556,7 +566,7 @@ impl Rules {
             return None;
         }
         let station = ["furnace", "blast_furnace", "smoker", "campfire"].into_iter().find(|s| *s == station)?;
-        self.jar_cook.get(&(station, id)).copied()
+        self.jar_cook.get(&(station, id)).cloned()
     }
 
     /// 营火上烤它出什么、烤多少刻：先看 [`Self::campfire`]，再看模组 jar 的（mod-recipes-loot design.md D2）。
@@ -631,14 +641,14 @@ impl Rules {
                 (0..rh * rw).all(|i| {
                     let (x, y) = (i % rw, i / rw);
                     let k = &s.key[y * rw + if flip { rw - 1 - x } else { x }];
-                    match grid[(y0 + y) * w + x0 + x] {
+                    match &grid[(y0 + y) * w + x0 + x] {
                         None => k.is_empty(),
-                        Some(g) => takes(k, &g),
+                        Some(g) => takes(k, g),
                     }
                 })
             };
             if matches(false) || matches(true) {
-                let mut out = s.out;
+                let mut out = s.out.clone();
                 if let Some(b) = crate::item_behavior::of(out.id) {
                     b.assembled(&mut out, grid);
                 }
@@ -647,26 +657,39 @@ impl Rules {
                 }
             }
         }
-        let items: Vec<Stack> = grid.iter().flatten().copied().collect();
+        let items: Vec<Stack> = grid.iter().flatten().cloned().collect();
         if let Some(s) = special(grid, w, &items)
             && !f(s)
         {
             return;
         }
         for l in self.loose.iter().filter(|l| l.items.len() == items.len() && fit(&l.items, &mut vec![false; items.len()], &items)) {
-            if !f(l.out) {
+            if !f(l.out.clone()) {
                 return;
             }
         }
-        if let [a, b] = items[..] {
-            for (from, with, out) in &self.transmute {
-                for (a, b) in [(a, b), (b, a)] {
-                    if from.contains(&a.id) && with.contains(&b.id) && a.id != *out && !f(Stack { id: *out, count: 1, ..a }) {
+        if items.len() == 9 && (rw, rh) == (3, 3) {
+            for (source, material, out) in &self.imbue {
+                if items.iter().enumerate().all(|(i, s)| takes(if i == 4 { source } else { material }, s)) {
+                    let mut out = out.clone();
+                    if let Some(c) = crate::alchemy::PotionContents::of(&items[4]) {
+                        c.put(&mut out);
+                    }
+                    if !f(out) {
                         return;
                     }
                 }
             }
-            if let Some(s) = repaired(&a, &b, all) {
+        }
+        if let [a, b] = &items[..] {
+            for (from, with, out) in &self.transmute {
+                for (a, b) in [(a, b), (b, a)] {
+                    if from.contains(&a.id) && with.contains(&b.id) && a.id != *out && !f(Stack { id: *out, count: 1, ..a.clone() }) {
+                        return;
+                    }
+                }
+            }
+            if let Some(s) = repaired(a, b, all) {
                 f(s);
             }
         }
@@ -684,19 +707,19 @@ impl Rules {
                 let key = |x: usize, y: usize| &s.key[y * rw + if flip { rw - 1 - x } else { x }];
                 let ok = (0..rh * rw).all(|i| {
                     let (x, y) = (i % rw, i / rw);
-                    match grid[(y0 + y) * w + x0 + x] {
+                    match &grid[(y0 + y) * w + x0 + x] {
                         None => key(x, y).is_empty(),
-                        Some(g) => takes(key(x, y), &g),
+                        Some(g) => takes(key(x, y), g),
                     }
                 });
                 if ok {
-                    let q = (0..grid.len()).map(|i| grid[i].map(|_| key(i % w - x0, i / w - y0).clone())).collect();
+                    let q = (0..grid.len()).map(|i| grid[i].as_ref().map(|_| key(i % w - x0, i / w - y0).clone())).collect();
                     return Some((self.craft_in(grid, w, all)?, q));
                 }
             }
         }
         let cells: Vec<usize> = (0..grid.len()).filter(|&i| grid[i].is_some()).collect();
-        let items: Vec<Stack> = cells.iter().map(|&i| grid[i].unwrap()).collect();
+        let items: Vec<Stack> = cells.iter().map(|&i| grid[i].clone().unwrap()).collect();
         let out = self.craft_in(grid, w, all)?;
         for l in self.loose.iter().filter(|l| l.items.len() == items.len() && l.out.id == out.id) {
             let mut used = vec![false; items.len()];
@@ -709,15 +732,15 @@ impl Rules {
                 return Some((out, q));
             }
         }
-        Some((out, grid.iter().map(|g| g.map(|g| Box::from([g.id]) as Ids)).collect()))
+        Some((out, grid.iter().map(|g| g.clone().map(|g| Box::from([g.id]) as Ids)).collect()))
     }
 
     /// 合成一次以后每格留下什么（`CraftingRecipe.getRemainingItems`），和格子一一对应。
     pub fn remaining(&self, grid: &[Slot]) -> Vec<Slot> {
         let own = grid.iter().flatten().find_map(|s| crate::item_behavior::of(s.id)?.remaining_items(grid));
         let left = |(i, s): (usize, &Slot)| {
-            let g = (*s)?;
-            own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).copied().flatten())
+            let g = s.as_ref()?;
+            own.as_ref().map_or_else(|| self.remainder(g.id), |v| v.get(i).cloned().flatten())
         };
         grid.iter().enumerate().map(left).collect()
     }
@@ -727,7 +750,7 @@ impl Rules {
         let mut spill = Vec::new();
         let left = self.remaining(grid);
         for (s, left) in grid.iter_mut().zip(left) {
-            let Some(g) = *s else { continue };
+            let Some(g) = s.clone() else { continue };
             *s = g.with(g.count - 1);
             if let Some(r) = left {
                 match s {
@@ -831,16 +854,16 @@ mod tests {
         assert_eq!(out(3, &["gunpowder", "red_dye", "charcoal"]), None);
         assert_eq!(out(3, &["gunpowder", "red_dye", "glow_ink_sac"]), None);
         let star = r.craft(&grid(3, &["gunpowder", "red_dye", "diamond", "creeper_head"]), 3).unwrap();
-        let b = &crate::item::firework(star.tag).bursts[0];
+        let b = &star.firework().bursts[0];
         assert!(star.name() == "firework_star" && b.shape == 3 && b.trail && !b.twinkle && b.colors == [0xB3312C]);
         let mut g = grid(3, &["gunpowder", "gunpowder", "paper"]);
         g[3] = Some(star);
         let rocket = r.craft(&g, 3).unwrap();
-        let f = crate::item::firework(rocket.tag);
+        let f = rocket.firework();
         assert!(rocket.count == 3 && f.flight == 2 && f.bursts.len() == 1);
         let map = Stack { tag: 5, ..Stack::named("filled_map", 1).unwrap() };
         let mut g = grid(3, &["paper"; 9]);
-        g[4] = Some(map);
+        g[4] = Some(map.clone());
         assert_eq!(r.craft(&g, 3).unwrap().tag, 5 | ZOOM);
         let mut g = grid(2, &["map", "map"]);
         g[2] = Some(map);

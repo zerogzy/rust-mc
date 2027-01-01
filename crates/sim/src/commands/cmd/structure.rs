@@ -8,9 +8,8 @@ use crate::commands::exec::Ctx;
 use crate::commands::source::Source;
 use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{err, full_id};
-use crate::mob::flag;
 use ::world::generator::{BlockData, ChunkGenerator, Placed};
-use glam::{DVec3, IVec3};
+use glam::IVec3;
 use std::collections::HashSet;
 
 /// `LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS`
@@ -103,15 +102,7 @@ fn put(c: &mut Ctx, placed: &Placed, roll_loot: bool) {
         }
     });
     for m in &placed.mobs {
-        let Some(kind) = ::world::Identifier::try_parse(&m.id).and_then(crate::mob::kind_of) else { continue };
-        let pos = DVec3::from_array(m.pos);
-        c.host.with_mobs(&mut |mobs, v| {
-            let p = pos.floor().as_ivec3();
-            let id = mobs.spawn(kind, pos, false, v.climate(p.x, p.z).cold(p.y));
-            if let Some(i) = mobs.find(id) {
-                mobs.list[i].set(flag::KEEP, true);
-            }
-        });
+        c.cmds.load_structure_mob(c.host, m);
     }
 }
 

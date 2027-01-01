@@ -47,7 +47,7 @@ fn run(g: &mut Game, line: &str) {
 fn made(g: &mut Game) -> Option<(&'static str, u8)> {
     g.command_tick(&mut Flat);
     g.menu.calc(&g.inv);
-    g.menu.result.map(|s| (s.name(), s.count))
+    g.menu.result.clone().map(|s| (s.name(), s.count))
 }
 
 /// 合成格修东西时哪些附魔是诅咒，看这个世界的（`RepairItemRecipe`）：打开、关上界面那一刻就认，重新读了数据包也跟着换。
@@ -57,7 +57,7 @@ fn 修理留下的诅咒看这个世界的附魔() {
     use sim::enchantment::{CURSE, ENCHANTMENTS, Enchantments, read};
     let curse = |id: &str| std::sync::Arc::new(Enchantments::new(Vec::new(), [(CURSE.to_string(), vec![id.to_string()])].into()));
     let list = Compound::from([("t:a".to_string(), Tag::Int(1)), ("t:b".to_string(), Tag::Int(1))]);
-    let comps = sim::components::patch_id([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
+    let comps = sim::components::Comps::new([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
     let sword = Stack { comps, damage: 200, ..Stack::named("iron_sword", 1).expect("前提：有铁剑") };
     // 摆上两把，马上算结果
     let kept = |g: &mut Game| {

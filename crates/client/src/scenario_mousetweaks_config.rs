@@ -84,7 +84,7 @@ impl Rig {
         g.size = UI;
         let pos = glam::IVec3::new(0, 64, 0);
         let mut items = vec![None; 27];
-        for &(k, s) in chest {
+        for (k, s) in chest.iter().cloned() {
             items[k] = s;
         }
         let mut lv = sim::level::Level::new(1);
@@ -93,7 +93,7 @@ impl Rig {
         let sc = Screen::block(sim::uses::Menu::Chest(pos, None), block, &lv, UI, &[[false; 2]; 4]);
         assert_eq!(sc.chest_rows(), 3, "前提：开的是 27 格的箱子界面");
         let mut r = Self { hooks, g, sc, inv: Inventory::default(), lv };
-        for &(k, s) in chest {
+        for (k, s) in chest.iter().cloned() {
             assert_eq!(r.stack(SlotRef::Box(k)), s, "前提：箱子第 {k} 格里是放进去的东西");
         }
         r
@@ -290,7 +290,7 @@ fn bad_value_uses_default_and_keeps_file() {
     // 对照：默认配置下拖着放有效；关掉以后是原版的平分，说明这个操作分得出有效和无效
     assert_eq!(drag(Rig::new(None, &[])), tweaked, "对照：默认配置下三格依次有 1、2、1 个，手上剩 5 个");
     let off = defaults_but("RMBTweak", "0");
-    assert_eq!(drag(Rig::new(Some(&off), &[])), ([st("stone", 1); 3], st("stone", 6)), "对照：RMBTweak=0 时是原版的平分，三格各 1 个，手上剩 6 个");
+    assert_eq!(drag(Rig::new(Some(&off), &[])), (std::array::from_fn::<_, 3, _>(|_| st("stone", 1)), st("stone", 6)), "对照：RMBTweak=0 时是原版的平分，三格各 1 个，手上剩 6 个");
 
     let dir = ConfigDir::new();
     let bad = "RMBTweak=abc\n";
@@ -313,10 +313,10 @@ fn stones() -> [(usize, Slot); 3] {
 fn default_left_drags() -> (Vec<Slot>, Vec<Slot>) {
     let mut r = Rig::new(None, &stones());
     let plain = r.left_drag(false);
-    assert_eq!((r.first3(), r.inv.carried), ([None; 3], st("stone", 7)), "对照：默认配置下左键拖把同种的都收到手上");
+    assert_eq!((r.first3(), r.inv.carried), ([const { None }; 3], st("stone", 7)), "对照：默认配置下左键拖把同种的都收到手上");
     let mut r = Rig::new(None, &stones());
     let shift = r.left_drag(true);
-    assert_eq!((r.first3(), r.inv.carried), ([None; 3], None), "对照：默认配置下按着 Shift 划过的都挪走");
+    assert_eq!((r.first3(), r.inv.carried), ([const { None }; 3], None), "对照：默认配置下按着 Shift 划过的都挪走");
     (plain, shift)
 }
 
@@ -358,7 +358,7 @@ fn extra_wheel_search_order() {
         }
         r.wheel(SlotRef::Box(0), 1.0);
         assert_eq!(r.stack(SlotRef::Box(0)), st("oak_planks", 6), "两种顺序都拉了 1 个到箱子第 0 格");
-        [12, 20, 3].map(|k| r.inv.items[k])
+        [12, 20, 3].map(|k| r.inv.items[k].clone())
     };
     let default = run(None);
     let first = run(Some(&defaults_but("WheelSearchOrder", "0")));

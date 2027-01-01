@@ -3,6 +3,7 @@
 use gfx::EntityVertex;
 use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use sim::level::Level;
+use sim::map::MarkKind;
 use sim::mob::{Kind, Mob, Tie, flag, leash};
 use sim::player::Player;
 use sim::things::{CHEST, Frame, HEAD, Stand};
@@ -14,10 +15,10 @@ use crate::player_model::{Cube, PartPose, emit_cube};
 use crate::replica::maps::Pictures;
 use modapi::client::MapData;
 
-/// 地图标记的种类，见 [`sim::map::MarkKind`]。
-pub const PLAYER: u32 = sim::map::MarkKind::Player as u32;
-pub const OFF_MAP: u32 = sim::map::MarkKind::PlayerOffMap as u32;
-pub const FRAME: u32 = sim::map::MarkKind::Frame as u32;
+/// 地图标记的种类，见 [`MarkKind`]。
+pub const PLAYER: u32 = MarkKind::Player as u32;
+pub const OFF_MAP: u32 = MarkKind::PlayerOffMap as u32;
+pub const FRAME: u32 = MarkKind::Frame as u32;
 
 /// 展示框里的小东西、盔甲架、蜜蜂画到多远；地图墙看得远一些。
 const FAR: f64 = 64.0;
@@ -43,18 +44,25 @@ pub fn textures() -> Vec<String> {
         "entity/bee/bee_angry_nectar_baby",
         "map/map_background",
         "map/map_background_checkerboard",
-        "map/decorations/player",
-        "map/decorations/player_off_map",
-        "map/decorations/frame",
     ]
     .iter()
-    .chain(&BANNER_MARKS)
+    .chain(&MARKS)
     .map(|s| s.to_string())
     .collect()
 }
 
-/// 各色旗帜的标记，次序同 [`sim::map::MarkKind::BANNERS`]。
-const BANNER_MARKS: [&str; 16] = [
+/// 每种标记的贴图，次序同 [`MarkKind`]（`MapDecorationType.assetId`）。
+const MARKS: [&str; 40] = [
+    "map/decorations/player",
+    "map/decorations/frame",
+    "map/decorations/red_marker",
+    "map/decorations/blue_marker",
+    "map/decorations/target_x",
+    "map/decorations/target_point",
+    "map/decorations/player_off_map",
+    "map/decorations/player_off_limits",
+    "map/decorations/woodland_mansion",
+    "map/decorations/ocean_monument",
     "map/decorations/white_banner",
     "map/decorations/orange_banner",
     "map/decorations/magenta_banner",
@@ -71,7 +79,25 @@ const BANNER_MARKS: [&str; 16] = [
     "map/decorations/green_banner",
     "map/decorations/red_banner",
     "map/decorations/black_banner",
+    "map/decorations/red_x",
+    "map/decorations/desert_village",
+    "map/decorations/plains_village",
+    "map/decorations/savanna_village",
+    "map/decorations/snowy_village",
+    "map/decorations/taiga_village",
+    "map/decorations/jungle_temple",
+    "map/decorations/swamp_hut",
+    "map/decorations/trial_chambers",
+    "map/decorations/abandoned_camp",
+    "map/decorations/ancient_city",
+    "map/decorations/desert_pyramid",
+    "map/decorations/mineshaft",
+    "map/decorations/warm_ocean_ruins",
 ];
+
+/// 挂在展示框里不画的（`MapDecorationType.showOnItemFrame` 是假）。
+const HAND_ONLY: [u32; 5] =
+    [MarkKind::Player as u32, MarkKind::RedMarker as u32, MarkKind::BlueMarker as u32, MarkKind::PlayerOffMap as u32, MarkKind::PlayerOffLimits as u32];
 
 /// 一张贴图在哪个数组第几层、占左上角多大。
 fn sprite(name: &str) -> Option<([u32; 2], [f32; 2])> {
@@ -139,13 +165,7 @@ fn quad(out: &mut Vec<EntityVertex>, p: [Vec3; 4], uv: [[f32; 2]; 4], n: Vec3, l
 
 /// 这种标记的贴图；不画是 None。`framed` = 图挂在展示框里（`MapDecorationType.showOnItemFrame`）。
 pub fn mark_sprite(ty: u32, framed: bool) -> Option<&'static str> {
-    match ty {
-        PLAYER if !framed => Some("map/decorations/player"),
-        OFF_MAP if !framed => Some("map/decorations/player_off_map"),
-        FRAME => Some("map/decorations/frame"),
-        // 旗帜在展示框里也画
-        _ => BANNER_MARKS.get(ty.checked_sub(sim::map::MarkKind::WhiteBanner as u32)? as usize).copied(),
-    }
+    MARKS.get(ty as usize).copied().filter(|_| !framed || !HAND_ONLY.contains(&ty))
 }
 
 /// 画过的地图在界面图集里占着的格子；不够时换掉最久没看的。
@@ -429,7 +449,7 @@ impl Scene<'_> {
         if let Some(look) = visuals().alts.get(FRAMES + f.glow as usize * 2 + map.is_some() as usize) {
             blockitem::emit(out, look, &(m * shift(-0.5, -0.5, -0.5)), &Mat4::IDENTITY, light, false);
         }
-        let Some(item) = f.item else { return };
+        let Some(item) = f.item.clone() else { return };
         let lit = if f.glow { [light[0], 1.0] } else { light };
         let m = m * shift(0.0, 0.0, 0.4375);
         if let Some(tag) = map {
@@ -437,10 +457,10 @@ impl Scene<'_> {
             maps.draw(out, gui, self.maps, tag, &m, sim::place::vec(f.dir).as_vec3(), lit, 0);
             return;
         }
-        if crate::iedyn::frame_blueprint(out, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
+        if crate::iedyn::frame_blueprint(out, item.clone(), f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
             return;
         }
-        if crate::iedyn::frame_survey(out, gui, item, f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
+        if crate::iedyn::frame_survey(out, gui, item.clone(), f.rot, m, lit, (f.pos.as_dvec3() + 0.5).distance_squared(self.cam)) {
             return;
         }
         if crate::modmodels::is_solid(item.id) {
@@ -482,16 +502,16 @@ impl Scene<'_> {
         part(root * PartPose { x: -1.9, y: 12.0, x_rot: one, z_rot: one, ..Default::default() }.matrix(), cube(8.0, 0.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { x: 1.9, y: 12.0, x_rot: -one, z_rot: -one, ..Default::default() }.matrix() * mirror(), cube(40.0, 16.0, [-1.0, 0.0, -1.0], [2.0, 11.0, 2.0], 0.0));
         part(root * PartPose { y: 12.0, y_rot: -s.yaw.to_radians(), ..Default::default() }.matrix(), cube(0.0, 32.0, [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0], 0.0));
-        if s.gear[CHEST].is_some_and(|g| g.name() == "elytra") {
+        if s.gear[CHEST].clone().is_some_and(|g| g.name() == "elytra") {
             elytra(all, &root, Vec3::new(0.261_799_4, 0.0, -0.261_799_4), 0.0, light, None);
         }
         let b = crate::outfit::stand_body(root);
         let model = crate::player_model::Pose::parts_to_humanoid(b.parts);
-        let armor = [None, s.gear[sim::things::LEGS], s.gear[CHEST], s.gear[HEAD]];
+        let armor = [None, s.gear[sim::things::LEGS].clone(), s.gear[CHEST].clone(), s.gear[HEAD].clone()];
         let ctx = modapi::client::worn::WornCtx { wearer: modapi::client::worn::Wearer::ArmorStand, pose: b.root, model: &model, head: b.head, body: b.body, light, armor, extra: &[] };
         crate::curio::worn_layers(out, modapi::client::render::RenderContent::of(&self.lv.hooks), self.cam, ctx);
-        if let Some(look) = s.gear[HEAD].filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none())).and_then(|g| visuals().item(g.id)) {
-            let skull = s.gear[HEAD].is_some_and(|g| g.name() != "carved_pumpkin");
+        if let Some(look) = s.gear[HEAD].clone().filter(|g| world::reg().item_of(g.id).is_none_or(|i| i.armor.is_none())).and_then(|g| visuals().item(g.id)) {
+            let skull = s.gear[HEAD].clone().is_some_and(|g| g.name() != "carved_pumpkin");
             let m = if skull {
                 // CustomHeadLayer：头颅比头大一点
                 head * Mat4::from_scale(Vec3::new(-1.1875, -1.1875, 1.1875)) * shift(-0.5, 0.0, -0.5)

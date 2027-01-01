@@ -313,8 +313,8 @@ fn 烟花的推力() {
     let dir = TempDir::new();
     let mut s = Single::open(&dir);
     s.beside().post(|g, _| {
-        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 40, rider: g.id, angled: false };
-        g.lv.rockets.extend([rocket; 2]);
+        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, firework: Default::default(), life: 0, lifetime: 40, rider: g.id, angled: false };
+        g.lv.rockets.extend(std::array::from_fn::<_, 2, _>(|_| rocket.clone()));
     });
     s.wait("两枚在推", |s| s.c.game.player.boost == 2);
     s.wait("烧完了", |s| s.c.game.player.boost == 0);
@@ -462,7 +462,7 @@ fn 装着搬运模组() {
         let at = (s.c.game.player.pos + DVec3::Z * 2.0).floor().as_ivec3();
         s.put(at.to_array(), "chest");
         s.beside().post(move |g, _| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             let mut items = vec![None; 27];
             items[0] = sim::item::Stack::named("diamond", 3);
             g.lv.restore(at, sim::level::Kind::Chest, sim::level::BlockEntity { items, ..Default::default() });
@@ -705,4 +705,43 @@ fn 先告诉新位置() {
     assert_eq!(out.flatten(), Some(vec![700_000.5]), "当场排好了要告诉他的");
     s.wait("客户端到了", |s| s.c.game.player.pos.x == 700_000.5);
     assert!(s.c.replica.position.last_teleport() > before);
+}
+
+// 复现：单人的房主每刻只收到箭的位置，收不到朝向和扎着没有，箭不低头，扎进去不抖，药箭扎着还照飞着的冒粒子
+#[test]
+fn 自己世界里的箭() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let at = s.c.game.player.pos + DVec3::new(2.0, 2.0, 2.0);
+    let item = id("stone");
+    let shoot = move |g: &mut game::Game| {
+        // 抛的角度是 76 度。朝向是慢慢跟过去的，开头比它陡，才会从头到尾只往下低
+        let mut shot = sim::mob::Shot::arrow_replica(9_000, at, item, 0.0, 80.0);
+        // 抛高一点，飞 2 秒左右：机器卡一下也看得到它落地
+        shot.vel = DVec3::new(0.0, 0.8, 0.2);
+        g.mobs.shots = vec![shot];
+    };
+    s.beside().on_server(move |g, _| shoot(g)).expect("服务端在");
+    let arrow = |s: &Single| s.c.replica.entities.shots().first().and_then(|x| x.arrow);
+    s.wait("看见箭", |s| arrow(s).is_some());
+    let (mut pitch, mut shakes) = (vec![], vec![]);
+    s.wait("箭扎在地上，抖完了", |s| {
+        let a = arrow(s).expect("箭还在");
+        if a.in_ground {
+            shakes.push(a.shake);
+        } else {
+            assert_eq!(a.shake, 0, "飞着不抖");
+            pitch.push(a.x_rot);
+        }
+        a.in_ground && a.shake == 0
+    });
+    assert!(pitch.len() > 5, "前提：看它飞了 {} 帧", pitch.len());
+    assert!(pitch.is_sorted_by(|a, b| a >= b) && pitch.last().unwrap() < &0.0, "往下掉时低头：{pitch:?}");
+    shakes.dedup();
+    assert_eq!(shakes, [7, 6, 5, 4, 3, 2, 1, 0], "从 7 刻抖到 0");
+    let there = s.beside().on_server(|g, _| g.mobs.shots[0].arrow.unwrap()).unwrap();
+    let here = arrow(&s).unwrap();
+    assert_eq!((here.y_rot, here.x_rot), (there.y_rot, there.x_rot), "朝向和服务端一样");
+    let ground = here.ground;
+    s.wait("数着扎了几刻，药箭每 5 刻才冒一个", |s| arrow(s).unwrap().ground > ground + 5);
 }

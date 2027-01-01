@@ -80,7 +80,8 @@ fn 洗潜影盒() {
     let wash = |mode, count| {
         let (mut g, mut w) = game(mode, filled("water_cauldron", 3));
         // 带着名字：换了颜色别的都留着（`transmuteCopy`）
-        let dyed = Stack { title: 7, count, ..Stack::named("red_shulker_box", 1).unwrap() };
+        let title = sim::item::Name::new("染色潜影盒");
+        let dyed = Stack { title: title.clone(), count, ..Stack::named("red_shulker_box", 1).unwrap() };
         g.inv.items[0] = Some(dyed);
         let hit = BlockHit { pos: POT, normal: IVec3::NEG_X, point: POT.as_dvec3() + DVec3::new(0.0, 0.5, 0.5), inside: false };
         g.act(Action::UseItemOn { hit }, &mut w);
@@ -88,7 +89,7 @@ fn 洗潜影盒() {
         let sounds: Vec<_> = g.lv.events.iter().filter_map(|e| if let Lv::Sound { name, .. } = e { Some(name.to_string()) } else { None }).collect();
         assert!(sounds.is_empty(), "洗的时候不出声：{sounds:?}");
         let clean = g.inv.items.iter().flatten().find(|s| s.name() == "shulker_box").expect("洗好的在物品栏里");
-        assert_eq!(clean.title, 7, "名字还在");
+        assert_eq!(clean.title, title, "名字还在");
         items(&g)
     };
     assert_eq!(wash(GameMode::Survival, 1), [(0, "shulker_box", 1)]);

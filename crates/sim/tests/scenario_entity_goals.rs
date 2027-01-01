@@ -104,7 +104,7 @@ fn mob(g: &Game, id: u32) -> &sim::mob::Mob {
 fn feed(g: &mut Game, id: u32) -> Used {
     let env = g.env();
     let i = g.mobs.find(id).unwrap_or_else(|| panic!("找得到编号 {id} 的生物"));
-    let held = g.held.map(|s| s.name());
+    let held = g.held.clone().map(|s| s.name());
     let world = &g.world;
     let used = g.mobs.interact(i, held, &env, &|p| View::block(world, p));
     if used == Used::Spend {
@@ -129,7 +129,7 @@ fn hit(g: &mut Game, id: u32) {
 }
 
 fn held_count(g: &Game, name: &str) -> u8 {
-    match g.held {
+    match g.held.clone() {
         Some(s) => {
             assert_eq!(s.name(), name, "手里应是 {name}");
             s.count

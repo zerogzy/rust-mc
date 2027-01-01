@@ -100,7 +100,7 @@ fn player_slot(c: &Ctx, i: i32) -> Option<usize> {
 pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
     match who {
         EntityId::Player(_) => c.on(who, |c| match i {
-            ENDER..=226 => Some(c.host.level().ender.get((i - ENDER) as usize).copied().flatten()),
+            ENDER..=226 => Some(c.host.level().ender.get((i - ENDER) as usize).cloned().flatten()),
             BODY | SADDLE => Some(None),
             _ => player_slot(c, i).map(|n| c.host.slot(n)),
         }),
@@ -147,7 +147,7 @@ fn set_entity_item(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
             if let Some(at) = EquipmentSlot::named(key) {
                 c.host.with_mobs(&mut |mobs, _| {
                     if let Some(m) = mobs.get_mut(n) {
-                        m.set_item_slot(at, s);
+                        m.set_item_slot(at, s.clone());
                     }
                 });
                 return true;
@@ -237,7 +237,7 @@ impl SlotRef {
             Place::Entity(who) => entity_item(c, who, self.slot),
             Place::Block(p) => {
                 let i = usize::try_from(self.slot).ok().filter(|i| self.place.size(c).is_some_and(|n| *i < n))?;
-                Some(c.host.level().entities.get(&p).and_then(|b| b.items.get(i).copied().flatten()))
+                Some(c.host.level().entities.get(&p).and_then(|b| b.items.get(i).cloned().flatten()))
             }
         }
     }
@@ -274,7 +274,7 @@ impl SlotRef {
                     let id = e.world.block(p);
                     let b = e.lv.entities.entry(p).or_default();
                     b.items.resize(b.items.len().max(crate::level::slot_count(id)), None);
-                    b.items[i] = s;
+                    b.items[i] = s.clone();
                 });
                 true
             }

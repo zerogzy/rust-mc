@@ -36,7 +36,7 @@ impl Game {
         }
         for p in self.people() {
             // Inventory::armor 是脚、腿、胸、头
-            let range = signal_range(p.player, p.inv.armor[3]);
+            let range = signal_range(p.player, p.inv.armor[3].clone());
             if range > 0.0 {
                 let who = EntityId::Player(p.id);
                 let (color, style) = engine.waypoint_icon(who);

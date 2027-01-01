@@ -60,7 +60,7 @@ impl Seen {
             let line = g.translate(if self.pot.hot { "container.farmersdelight.cooking_pot.heated" } else { "container.farmersdelight.cooking_pot.not_heated" }, &[]);
             g.tooltip(&[(line, WHITE)], mx, my);
         }
-        if let Some(meal) = self.meal.filter(|_| self.over(MEAL)) {
+        if let Some(meal) = self.meal.clone().filter(|_| self.over(MEAL)) {
             let mut lines = vec![(g.item_name(&meal), WHITE)];
             if let Some(bowl) = Stack::named(&self.pot.vessel, 1) {
                 let bowl = g.item_name(&bowl);
@@ -81,7 +81,7 @@ impl MenuPainter for Painter {
         let mut s = self.lock();
         (s.left, s.top) = (view.left, view.top);
         s.pot = view.data::<Pot>().cloned().unwrap_or_default();
-        s.meal = view.items.get(6).copied().flatten();
+        s.meal = view.items.get(6).cloned().flatten();
     }
 
     fn draw(&self, g: &mut dyn GuiGraphics, part: MenuPart) {

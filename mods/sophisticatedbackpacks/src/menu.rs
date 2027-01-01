@@ -166,7 +166,7 @@ pub fn open_tab(lv: &Packs, pack: usize) -> Option<Open> {
 /// 打开界面时：装着的卡都有自己的设置（老存档里的卡、创造模式拿的卡）。
 pub fn prepare(lv: &mut Packs, pack: usize) {
     for k in 0..lv.backpacks[pack].upgrades.len() {
-        if let Some(mut s) = lv.backpacks[pack].upgrades[k] {
+        if let Some(mut s) = lv.backpacks[pack].upgrades[k].clone() {
             if bp::upgrade_info(s.id).is_some() {
                 lv.upgrade_of(&mut s);
                 let u = bp::upgrade_index(s.tag).unwrap_or(0);
@@ -214,7 +214,7 @@ fn take_only(kind: Kind, k: usize) -> bool {
 /// 点普通格子（Slot 的 PICKUP）：拿、放、叠、换。
 fn slot_click(slot: &mut Slot, carried: &mut Slot, right: bool, ok: Option<bool>) {
     let can_put = |_: &Stack| ok.unwrap_or(false);
-    match (*carried, *slot) {
+    match (carried.clone(), slot.clone()) {
         (None, Some(s)) => {
             let k = if right { s.count.div_ceil(2) } else { s.count };
             *carried = s.with(k);
@@ -252,11 +252,11 @@ pub fn result(kind: Kind, u: &Upgrade<Stack>, plain: &str, all: &Enchantments) -
         Kind::Crafting => (rules().craft_in(&u.slots[..9.min(u.slots.len())], 3, all), 0),
         Kind::Stonecutter => {
             let r = u.num(num::RECIPE);
-            let out = u.slots.first().copied().flatten().filter(|_| r > 0).and_then(|s| rules().cut(s.id).get(r as usize - 1).copied());
+            let out = u.slots.first().cloned().flatten().filter(|_| r > 0).and_then(|s| rules().cut(s.id).get(r as usize - 1).cloned());
             (out, 0)
         }
         Kind::Anvil => {
-            forge(u.slots.first().copied().flatten(), u.slots.get(1).copied().flatten(), &u.text, plain)
+            forge(u.slots.first().cloned().flatten(), u.slots.get(1).cloned().flatten(), &u.text, plain)
         }
         _ => (None, 0),
     }
@@ -339,7 +339,7 @@ fn setting(page: Setting, p: &mut Pack<Stack>, i: usize, b: u16) {
         Setting::Memory => {
             // MemorySettingsCategory.selectSlot：格子里有东西才记
             if b == 0 && p.memorized(i).is_none() {
-                if let Some((s, _)) = p.items[i] {
+                if let Some((s, _)) = p.items[i].clone() {
                     p.memory.push((k, Stack { count: 1, ..s }));
                 }
             } else if b == 1 {
@@ -373,7 +373,7 @@ fn setting_button(p: &mut Pack<Stack>, id: u8, b: u16) {
             // selectSlots(0, 格数)：有东西的格子都记住
             for i in 0..p.active() {
                 if p.memorized(i).is_none()
-                    && let Some((s, _)) = p.items[i]
+                    && let Some((s, _)) = p.items[i].clone()
                 {
                     p.memory.push((i as u16, Stack { count: 1, ..s }));
                 }
@@ -430,7 +430,7 @@ impl PackMenu {
             if n == 0 {
                 break;
             }
-            if let Some(d) = inv.slots[i]
+            if let Some(d) = inv.slots[i].clone()
                 && d.same(&s)
                 && (d.count as u32) < max
             {
@@ -463,17 +463,17 @@ impl PackMenu {
     fn quick_move(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell) {
         match h {
             Cell::Pack(i) => {
-                let Some((s, n)) = lv.backpacks[self.pack].items[i] else { return };
-                let left = self.merge_inv(inv, s, n);
-                lv.backpacks[self.pack].items[i] = (left > 0).then_some((s, left));
+                let Some((s, n)) = lv.backpacks[self.pack].items[i].clone() else { return };
+                let left = self.merge_inv(inv, s.clone(), n);
+                lv.backpacks[self.pack].items[i] = (left > 0).then_some((s.clone(), left));
                 self.last_moved = Some(s);
             }
             Cell::Inv(i) => {
                 if Some(i) == self.locked() {
                     return;
                 }
-                let Some(s) = inv.slots[i] else { return };
-                self.last_moved = Some(s);
+                let Some(s) = inv.slots[i].clone() else { return };
+                self.last_moved = Some(s.clone());
                 // 升级卡先往升级格放
                 if bp::upgrade_info(s.id).is_some() {
                     let p = &lv.backpacks[self.pack];
@@ -488,15 +488,15 @@ impl PackMenu {
                 if lv.backpacks[self.pack].flags & SHIFT_TAB != 0 && self.merge_tab(lv, inv, i) {
                     return;
                 }
-                let left = self.merge_pack(lv, s, s.count as u32);
+                let left = self.merge_pack(lv, s.clone(), s.count as u32);
                 inv.slots[i] = s.with(left as u8);
                 if left == s.count as u32 {
                     self.merge_tab(lv, inv, i);
                 }
             }
             Cell::Up(k) => {
-                let Some(s) = lv.backpacks[self.pack].upgrades[k] else { return };
-                if self.merge_inv(inv, s, 1) == 0 {
+                let Some(s) = lv.backpacks[self.pack].upgrades[k].clone() else { return };
+                if self.merge_inv(inv, s.clone(), 1) == 0 {
                     if !self.set_upgrade(lv, k, None) {
                         // 不让拿：退回去
                         self.take_back(inv, s);
@@ -510,8 +510,8 @@ impl PackMenu {
     /// 刚放进物品栏的一个东西拿回来（升级格不让拿时）。
     fn take_back(&self, inv: &mut PlayerItems, s: Stack) {
         for i in (0..36).rev() {
-            if inv.slots[i].is_some_and(|d| d.same(&s)) {
-                inv.slots[i] = inv.slots[i].and_then(|d| d.with(d.count - 1));
+            if inv.slots[i].clone().is_some_and(|d| d.same(&s)) {
+                inv.slots[i] = inv.slots[i].clone().and_then(|d| d.with(d.count - 1));
                 return;
             }
         }
@@ -519,12 +519,12 @@ impl PackMenu {
 
     /// 换升级格里的东西：先看行不行（不行就记下错误、返回 false），行的话换上、刷新样子。
     pub fn set_upgrade(&mut self, lv: &mut Packs, k: usize, new: Option<Stack>) -> bool {
-        if let Some(n) = new
+        if let Some(n) = &new
             && bp::upgrade_info(n.id).is_none()
         {
             return false;
         }
-        match lv.upgrade_change(self.pack, k, new) {
+        match lv.upgrade_change(self.pack, k, new.clone()) {
             Ok(()) => {
                 // 新装上的卡第一次有自己的设置（编号写进 tag，拿下来也跟着走）
                 let mut new = new;
@@ -532,8 +532,8 @@ impl PackMenu {
                     lv.upgrade_of(s);
                 }
                 let p = &mut lv.backpacks[self.pack];
-                let old = p.upgrades[k];
-                p.upgrades[k] = new;
+                let old = p.upgrades[k].clone();
+                p.upgrades[k] = new.clone();
                 if old.is_some() && old.map(|s| s.id) != new.map(|s| s.id) && p.tab as usize == k + 1 {
                     p.tab = 0;
                 }
@@ -551,8 +551,8 @@ impl PackMenu {
     fn click(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell, right: bool) {
         match h {
             Cell::Up(k) => {
-                let slot = lv.backpacks[self.pack].upgrades[k];
-                match inv.carried {
+                let slot = lv.backpacks[self.pack].upgrades[k].clone();
+                match inv.carried.clone() {
                     // 降级转换卡（StackUpgradeConversionItem）在本引擎没有，略过
                     Some(c) if bp::upgrade_info(c.id).is_some() => {
                         if slot.is_none() {
@@ -574,8 +574,8 @@ impl PackMenu {
                 }
             }
             Cell::Pack(i) => {
-                let cell = lv.backpacks[self.pack].items[i];
-                match (inv.carried, cell) {
+                let cell = lv.backpacks[self.pack].items[i].clone();
+                match (inv.carried.clone(), cell) {
                     (None, Some((s, n))) => {
                         let mut k = n.min(max_stack(s.id) as u32);
                         if right {
@@ -588,21 +588,21 @@ impl PackMenu {
                     (Some(c), None) => {
                         if self.may_place(lv, i, &c) {
                             let want = if right { 1 } else { c.count as u32 };
-                            let left = lv.backpacks[self.pack].put(i, c, want);
+                            let left = lv.backpacks[self.pack].put(i, c.clone(), want);
                             inv.carried = c.with(c.count - (want - left) as u8);
                         }
                     }
                     (Some(c), Some((s, n))) => {
                         if self.may_place(lv, i, &c) {
-                            if s.same(&Stack { count: s.count, ..c }) {
+                            if s.same(&Stack { count: s.count, ..c.clone() }) {
                                 let want = if right { 1 } else { c.count as u32 };
-                                let left = lv.backpacks[self.pack].put(i, c, want);
+                                let left = lv.backpacks[self.pack].put(i, c.clone(), want);
                                 inv.carried = c.with(c.count - (want - left) as u8);
                             } else if c.count as u32 <= lv.backpacks[self.pack].stack_limit(c.id) && n <= max_stack(s.id) as u32 {
                                 lv.backpacks[self.pack].items[i] = Some((Stack { count: 1, ..c }, c.count as u32));
                                 inv.carried = s.with(n as u8);
                             }
-                        } else if s.same(&Stack { count: s.count, ..c }) {
+                        } else if s.same(&Stack { count: s.count, ..c.clone() }) {
                             let k = n.min(max_stack(c.id).saturating_sub(c.count) as u32);
                             lv.backpacks[self.pack].take(i, k);
                             inv.carried = c.with(c.count + k as u8);
@@ -615,7 +615,7 @@ impl PackMenu {
                     return;
                 }
                 let slot = &mut inv.slots[i];
-                match (inv.carried, *slot) {
+                match (inv.carried.clone(), slot.clone()) {
                     (None, Some(s)) => {
                         let k = if right { s.count.div_ceil(2) } else { s.count };
                         inv.carried = s.with(k);
@@ -645,7 +645,7 @@ impl PackMenu {
 
     /// 双击收集（PICKUP_ALL）：先收不满的格子，再收满的；背包格、物品栏、升级格。
     fn collect(&mut self, lv: &mut Packs, inv: &mut PlayerItems) {
-        let Some(c) = inv.carried else { return };
+        let Some(c) = inv.carried.clone() else { return };
         let max = c.max();
         let mut have = c.count;
         for pass in 0..2 {
@@ -653,8 +653,8 @@ impl PackMenu {
                 if have >= max {
                     break;
                 }
-                if let Some((s, n)) = lv.backpacks[self.pack].items[i]
-                    && s.same(&Stack { count: s.count, ..c })
+                if let Some((s, n)) = lv.backpacks[self.pack].items[i].clone()
+                    && s.same(&Stack { count: s.count, ..c.clone() })
                     && (pass == 1 || n != max as u32)
                 {
                     let k = n.min((max - have) as u32);
@@ -666,7 +666,7 @@ impl PackMenu {
                 if have >= max || Some(i) == self.locked() {
                     continue;
                 }
-                if let Some(s) = inv.slots[i]
+                if let Some(s) = inv.slots[i].clone()
                     && s.same(&c)
                     && (pass == 1 || s.count != s.max())
                 {
@@ -681,19 +681,19 @@ impl PackMenu {
 
     /// Shift + 双击：同一边（背包 / 物品栏）里和刚才挪的一样的全挪过去（handleQuickMoveAll）。
     fn move_all(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell) {
-        let Some(m) = self.last_moved else { return };
-        let same = |s: &Stack| s.same(&Stack { count: s.count, ..m });
+        let Some(m) = self.last_moved.clone() else { return };
+        let same = |s: &Stack| s.same(&Stack { count: s.count, ..m.clone() });
         match h {
             Cell::Pack(_) => {
                 for i in 0..lv.backpacks[self.pack].active() {
-                    if lv.backpacks[self.pack].items[i].is_some_and(|(s, _)| same(&s)) {
+                    if lv.backpacks[self.pack].items[i].as_ref().is_some_and(|(s, _)| same(s)) {
                         self.quick_move(lv, inv, Cell::Pack(i));
                     }
                 }
             }
             Cell::Inv(_) => {
                 for i in (9..36).chain(0..9) {
-                    if inv.slots[i].is_some_and(|s| same(&s)) {
+                    if inv.slots[i].as_ref().is_some_and(&same) {
                         self.quick_move(lv, inv, Cell::Inv(i));
                     }
                 }
@@ -705,7 +705,7 @@ impl PackMenu {
 
     /// 拖着分东西（QUICK_CRAFT）松手：平分（左键）/ 每格一个（右键）/ 每格一组（中键，创造）。
     fn spread(&mut self, lv: &mut Packs, inv: &mut PlayerItems, button: u16, slots: Vec<Cell>) {
-        let Some(c) = inv.carried else { return };
+        let Some(c) = inv.carried.clone() else { return };
         // 放着别的、收不下的不算（canItemQuickReplace、mayPlace），按下的那一格也要看；不够分的后几格也不算
         let most = if button == 2 { usize::MAX } else { c.count as usize };
         let slots: Vec<Cell> = slots.into_iter().filter(|&h| self.can_drag_to(lv, inv, h, &c)).take(most).collect();
@@ -721,17 +721,17 @@ impl PackMenu {
         for h in slots {
             match h {
                 Cell::Pack(i) => {
-                    let cell = lv.backpacks[self.pack].items[i];
+                    let cell = lv.backpacks[self.pack].items[i].clone();
                     let have = cell.map_or(0, |c| c.1);
                     let limit = lv.backpacks[self.pack].stack_limit(c.id);
                     let k = per.min(limit.saturating_sub(have)).min(if button == 2 { per } else { left as u32 });
-                    lv.backpacks[self.pack].put(i, c, k);
+                    lv.backpacks[self.pack].put(i, c.clone(), k);
                     if button != 2 {
                         left -= k as u8;
                     }
                 }
                 Cell::Inv(i) => {
-                    let have = inv.slots[i].map_or(0, |s| s.count as u32);
+                    let have = inv.slots[i].clone().map_or(0, |s| s.count as u32);
                     let k = per.min((c.max() as u32).saturating_sub(have)).min(if button == 2 { per } else { left as u32 });
                     inv.slots[i] = c.with((have + k) as u8);
                     if button != 2 {
@@ -749,9 +749,9 @@ impl PackMenu {
     pub fn can_drag_to(&self, lv: &Packs, inv: &PlayerItems, h: Cell, c: &Stack) -> bool {
         match h {
             Cell::Pack(i) => {
-                self.may_place(lv, i, c) && lv.backpacks[self.pack].items[i].is_none_or(|(s, _)| s.same(&Stack { count: s.count, ..*c }))
+                self.may_place(lv, i, c) && lv.backpacks[self.pack].items[i].clone().is_none_or(|(s, _)| s.same(&Stack { count: s.count, ..c.clone() }))
             }
-            Cell::Inv(i) => Some(i) != self.locked() && inv.slots[i].is_none_or(|s| s.same(c)),
+            Cell::Inv(i) => Some(i) != self.locked() && inv.slots[i].clone().is_none_or(|s| s.same(c)),
             _ => false,
         }
     }
@@ -762,22 +762,22 @@ impl PackMenu {
             if Some(i) == self.locked() {
                 continue;
             }
-            let Some(s) = inv.slots[i] else { continue };
+            let Some(s) = inv.slots[i].clone() else { continue };
             if filter && lv.backpacks[self.pack].count(&s) == 0 {
                 continue;
             }
-            let left = self.merge_pack(lv, s, s.count as u32);
+            let left = self.merge_pack(lv, s.clone(), s.count as u32);
             inv.slots[i] = s.with(left as u8);
         }
     }
 
     /// 背包 → 物品栏：不筛选时只往 9..36 放（mergeIntoPlayerInventory(…, 9)），筛选时从 0 起、只搬物品栏里已经有的。
     fn to_inv(&mut self, lv: &mut Packs, inv: &mut PlayerItems, filter: bool) {
-        let have: Vec<Stack> = (0..36).filter_map(|i| inv.slots[i]).collect();
+        let have: Vec<Stack> = (0..36).filter_map(|i| inv.slots[i].clone()).collect();
         let start = if filter { 0 } else { 9 };
         for i in 0..lv.backpacks[self.pack].active() {
-            let Some((s, n)) = lv.backpacks[self.pack].items[i] else { continue };
-            if filter && !have.iter().any(|h| h.same(&Stack { count: h.count, ..s })) {
+            let Some((s, n)) = lv.backpacks[self.pack].items[i].clone() else { continue };
+            if filter && !have.iter().any(|h| h.same(&Stack { count: h.count, ..s.clone() })) {
                 continue;
             }
             let max = max_stack(s.id) as u32;
@@ -787,9 +787,9 @@ impl PackMenu {
                 if Some(j) == self.locked() {
                     continue;
                 }
-                match inv.slots[j] {
+                match inv.slots[j].clone() {
                     None => empty.push(j),
-                    Some(d) if d.same(&Stack { count: d.count, ..s }) && n2 > 0 => {
+                    Some(d) if d.same(&Stack { count: d.count, ..s.clone() }) && n2 > 0 => {
                         let k = (max - d.count as u32).min(n2);
                         inv.slots[j] = d.with(d.count + k as u8);
                         n2 -= k;
@@ -810,7 +810,7 @@ impl PackMenu {
     }
 
     fn toggle(&mut self, lv: &mut Packs, k: usize) {
-        let Some(mut s) = lv.backpacks[self.pack].upgrades[k] else { return };
+        let Some(mut s) = lv.backpacks[self.pack].upgrades[k].clone() else { return };
         if let Some(u) = lv.upgrade_of(&mut s) {
             lv.upgrades[u].off = !lv.upgrades[u].off;
         }
@@ -820,13 +820,13 @@ impl PackMenu {
     fn drop(&mut self, lv: &mut Packs, inv: &mut PlayerItems, h: Cell, all: bool) {
         let s = match h {
             Cell::Pack(i) => {
-                let Some((s, n)) = lv.backpacks[self.pack].items[i] else { return };
+                let Some((s, n)) = lv.backpacks[self.pack].items[i].clone() else { return };
                 let k = if all { n.min(max_stack(s.id) as u32) } else { 1 };
                 lv.backpacks[self.pack].take(i, k);
                 s.with(k as u8)
             }
             Cell::Inv(i) if Some(i) != self.locked() => {
-                let Some(s) = inv.slots[i] else { return };
+                let Some(s) = inv.slots[i].clone() else { return };
                 let k = if all { s.count } else { 1 };
                 inv.slots[i] = s.with(s.count - k);
                 s.with(k)
@@ -842,8 +842,8 @@ impl PackMenu {
         }
         match h {
             Cell::Pack(i) => {
-                let cell = lv.backpacks[self.pack].items[i];
-                let held = inv.slots[j];
+                let cell = lv.backpacks[self.pack].items[i].clone();
+                let held = inv.slots[j].clone();
                 match (held, cell) {
                     (None, Some((s, n))) => {
                         let k = n.min(max_stack(s.id) as u32);
@@ -852,7 +852,7 @@ impl PackMenu {
                     }
                     (Some(c), None) => {
                         if self.may_place(lv, i, &c) {
-                            let left = lv.backpacks[self.pack].put(i, c, c.count as u32);
+                            let left = lv.backpacks[self.pack].put(i, c.clone(), c.count as u32);
                             inv.slots[j] = c.with(left as u8);
                         }
                     }
@@ -885,7 +885,7 @@ impl PackMenu {
                 if refill {
                     // 自动重填：用完的格子从背包里补一个一样的
                     for i in 0..9 {
-                        if let Some(b) = before[i]
+                        if let Some(b) = before[i].clone()
                             && lv.upgrades[t.u].slots[i].is_none()
                             && lv.backpacks[self.pack].extract(&b, 1) == 1
                         {
@@ -896,8 +896,8 @@ impl PackMenu {
             }
             Kind::Stonecutter => {
                 let u = &mut lv.upgrades[t.u];
-                let input = u.slots[0];
-                u.slots[0] = input.and_then(|s| s.with(s.count - 1));
+                let input = u.slots[0].clone();
+                u.slots[0] = input.clone().and_then(|s| s.with(s.count - 1));
                 if refill
                     && lv.upgrades[t.u].slots[0].is_none()
                     && let Some(s) = input
@@ -909,7 +909,7 @@ impl PackMenu {
             Kind::Anvil => {
                 let u = &mut lv.upgrades[t.u];
                 u.slots[0] = None;
-                u.slots[1] = u.slots[1].and_then(|s| s.with(s.count - used.min(s.count)));
+                u.slots[1] = u.slots[1].clone().and_then(|s| s.with(s.count - used.min(s.count)));
                 u.text.clear();
             }
             _ => return None,
@@ -920,7 +920,7 @@ impl PackMenu {
     /// Shift 点玩家物品栏第 i 格：往打开的页的真格子里放。放进去了返回 true。
     fn merge_tab(&self, lv: &mut Packs, inv: &mut PlayerItems, i: usize) -> bool {
         let Some(t) = open_tab(lv, self.pack) else { return false };
-        let Some(s) = inv.slots[i] else { return false };
+        let Some(s) = inv.slots[i].clone() else { return false };
         let mut left = s.count;
         let u = &mut lv.upgrades[t.u];
         for pass in 0..2 {
@@ -928,7 +928,7 @@ impl PackMenu {
                 if left == 0 || accepts(t.info.kind, k, &s) != Some(true) || k >= u.slots.len() {
                     continue;
                 }
-                match u.slots[k] {
+                match u.slots[k].clone() {
                     Some(d) if pass == 0 && d.same(&s) => {
                         let n = left.min(d.max().saturating_sub(d.count));
                         u.slots[k] = d.with(d.count + n);
@@ -961,10 +961,10 @@ impl PackMenu {
                 }
             }
             Cell::Real(k) => {
-                let Some(s) = lv.upgrades[tab.u].slots.get(k).copied().flatten() else { return };
+                let Some(s) = lv.upgrades[tab.u].slots.get(k).cloned().flatten() else { return };
                 // 先回背包，放不下再进物品栏
-                let left = self.merge_pack(lv, s, s.count as u32);
-                let left = if left > 0 { self.merge_inv(inv, s, left) } else { 0 };
+                let left = self.merge_pack(lv, s.clone(), s.count as u32);
+                let left = if left > 0 { self.merge_inv(inv, s.clone(), left) } else { 0 };
                 lv.upgrades[tab.u].slots[k] = s.with(left as u8);
             }
             Cell::Result => {
@@ -973,16 +973,16 @@ impl PackMenu {
                     let (Some(out), _) = result(tab.info.kind, &lv.upgrades[tab.u], &self.plain, &self.enchantments) else { break };
                     // 放得下才做
                     let fits = if to_inv {
-                        (0..36).any(|i| Some(i) != self.locked() && inv.slots[i].is_none_or(|d| d.same(&out) && d.count as u32 + out.count as u32 <= d.max() as u32))
+                        (0..36).any(|i| Some(i) != self.locked() && inv.slots[i].clone().is_none_or(|d| d.same(&out) && d.count as u32 + out.count as u32 <= d.max() as u32))
                     } else {
                         let mut probe = lv.backpacks[self.pack].clone();
-                        probe.insert(out, out.count as u32) == 0
+                        probe.insert(out.clone(), out.count as u32) == 0
                     };
                     if !fits {
                         break;
                     }
                     let Some((out, back)) = self.take_result(lv, &tab) else { break };
-                    let left = if to_inv { self.merge_inv(inv, out, out.count as u32) } else { self.merge_pack(lv, out, out.count as u32) };
+                    let left = if to_inv { self.merge_inv(inv, out.clone(), out.count as u32) } else { self.merge_pack(lv, out.clone(), out.count as u32) };
                     if left > 0 {
                         let _ = add(inv, Stack { count: left as u8, ..out });
                     }
@@ -1006,7 +1006,7 @@ impl PackMenu {
             Cell::Filter(i) => {
                 let u = &mut lv.upgrades[tab.u];
                 if let Some(f) = u.filter.items.get_mut(i) {
-                    *f = ghost(inv.carried);
+                    *f = ghost(inv.carried.clone());
                 }
                 if tab.info.kind == Kind::Refill && i < u.filter.items.len() && u.targets.len() <= i {
                     u.targets.resize(i + 1, 0);
@@ -1014,7 +1014,7 @@ impl PackMenu {
             }
             Cell::Fuel(i) => {
                 if let Some(f) = lv.upgrades[tab.u].fuel.items.get_mut(i) {
-                    *f = ghost(inv.carried);
+                    *f = ghost(inv.carried.clone());
                 }
             }
             Cell::Real(k) if k < real(tab.info.kind) => {
@@ -1022,10 +1022,10 @@ impl PackMenu {
                 if k >= u.slots.len() {
                     u.slots.resize(k + 1, None);
                 }
-                let ok = if take_only(tab.info.kind, k) { None } else { inv.carried.map_or(Some(true), |c| accepts(tab.info.kind, k, &c)) };
+                let ok = if take_only(tab.info.kind, k) { None } else { inv.carried.clone().map_or(Some(true), |c| accepts(tab.info.kind, k, &c)) };
                 slot_click(&mut u.slots[k], &mut inv.carried, right, ok);
                 if tab.info.kind == Kind::Stonecutter {
-                    let have = u.slots[0].map(|s| s.id);
+                    let have = u.slots[0].clone().map(|s| s.id);
                     if have.is_none() {
                         u.set_num(num::RECIPE, 0);
                     }
@@ -1033,9 +1033,9 @@ impl PackMenu {
             }
             Cell::Result => {
                 let (Some(r), _) = result(tab.info.kind, &lv.upgrades[tab.u], &self.plain, &self.enchantments) else { return };
-                let fits = inv.carried.is_none_or(|c| c.same(&r) && c.count as u32 + r.count as u32 <= c.max() as u32);
+                let fits = inv.carried.clone().is_none_or(|c| c.same(&r) && c.count as u32 + r.count as u32 <= c.max() as u32);
                 if fits && let Some((r, back)) = self.take_result(lv, &tab) {
-                    inv.carried = Some(inv.carried.map_or(r, |c| Stack { count: c.count + r.count, ..c }));
+                    inv.carried = Some(inv.carried.clone().map_or(r.clone(), |c| Stack { count: c.count + r.count, ..c }));
                     for b in back {
                         let _ = add(inv, b);
                     }
@@ -1049,7 +1049,7 @@ impl PackMenu {
     /// 拿着桶点储罐（TankClickPayload）：满桶倒进去，空桶装出来。
     fn tank_click(&self, lv: &mut Packs, inv: &mut PlayerItems, u: usize) {
         let cap = lv.tank_capacity(self.pack);
-        let Some(c) = inv.carried else { return };
+        let Some(c) = inv.carried.clone() else { return };
         let t = &mut lv.upgrades[u];
         if let Some(fl) = bucket_fluid(c.id) {
             let amount = t.num(num::TANK);
@@ -1092,8 +1092,8 @@ impl PackMenu {
             }
             PackAct::Clone(c) if creative && inv.carried.is_none() => {
                 let s = match c {
-                    Cell::Pack(i) => lv.backpacks[self.pack].items[i].map(|c| c.0),
-                    Cell::Inv(i) => inv.slots[i],
+                    Cell::Pack(i) => lv.backpacks[self.pack].items[i].clone().map(|c| c.0),
+                    Cell::Inv(i) => inv.slots[i].clone(),
                     _ => None,
                 };
                 inv.carried = s.and_then(|s| s.with(s.max()));
@@ -1101,7 +1101,7 @@ impl PackMenu {
             PackAct::Swap(c, j) if inv.carried.is_none() => self.swap(lv, inv, c, j),
             PackAct::Drop(c, all) if inv.carried.is_none() => self.drop(lv, inv, c, all),
             PackAct::Throw(one) => {
-                if let Some(c) = inv.carried {
+                if let Some(c) = inv.carried.clone() {
                     let k = if one { 1 } else { c.count };
                     self.fx.extend(c.with(k).map(Fx::Throw));
                     inv.carried = c.with(c.count - k);
@@ -1110,7 +1110,7 @@ impl PackMenu {
             PackAct::PutBack => self.put_back(inv),
             PackAct::Sort(names) => {
                 let p = &mut lv.backpacks[self.pack];
-                let names: Vec<(Stack, String)> = names.into_iter().filter_map(|(i, n)| Some((p.items.get(i as usize).copied().flatten()?.0, n))).collect();
+                let names: Vec<(Stack, String)> = names.into_iter().filter_map(|(i, n)| Some((p.items.get(i as usize).cloned().flatten()?.0, n))).collect();
                 p.sort(&|s| names.iter().find(|n| n.0.same(s)).map_or(String::new(), |n| n.1.clone()));
             }
             PackAct::SortBy => {
@@ -1168,7 +1168,7 @@ impl PackMenu {
 
     fn put_back(&mut self, inv: &mut PlayerItems) {
         if let Some(s) = inv.carried.take() {
-            let left = add(inv, s);
+            let left = add(inv, s.clone());
             self.fx.extend(s.with(left).map(Fx::Throw));
         }
     }

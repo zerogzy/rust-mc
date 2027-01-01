@@ -346,8 +346,8 @@ impl Jei {
         let plain = |s: Stack| (s, None);
         match h {
             Hit::Item(Which::List, i) => Some(plain(Stack::new(self.items[*self.found.get(i)?], 1))),
-            Hit::Item(Which::Marks, i) => self.marks.get(i).map(|m| (m.stack, m.recipe)),
-            Hit::Item(Which::History, i) => self.history.get(i).copied().map(plain),
+            Hit::Item(Which::Marks, i) => self.marks.get(i).map(|m| (m.stack.clone(), m.recipe)),
+            Hit::Item(Which::History, i) => self.history.get(i).cloned().map(plain),
             Hit::Slot(..) | Hit::Station(_) => self.view.as_ref()?.stack(h, self.start.elapsed()).map(plain),
             _ => None,
         }
@@ -399,10 +399,10 @@ impl Jei {
     // ---------------- 输入 ----------------
 
     fn act(&mut self, h: Hit, button: i32, cx: &mut OverlayCtx) {
-        let (creative, carried, shift) = (cx.view.creative, cx.view.carried, cx.view.shift);
+        let (creative, carried, shift) = (cx.view.creative, cx.view.carried.clone(), cx.view.shift);
         let cheat = self.cheating(creative);
         let panel = matches!(h, Hit::Item(..) | Hit::Blank) && !self.open();
-        if cheat && panel && carried.is_some_and(|a| self.stack_of(h).is_none_or(|(b, _)| !a.same(&b))) {
+        if cheat && panel && carried.clone().is_some_and(|a| self.stack_of(h).is_none_or(|(b, _)| !a.same(&b))) {
             cx.actions.set_creative_carried(None); // 点在列表上 = 删掉手上的
             return;
         }
@@ -488,7 +488,7 @@ impl Jei {
             _ => return false,
         }
         let mine = self.hit(v.mouse).and_then(|h| self.stack_of(h));
-        let Some((s, recipe)) = mine.or(v.under.filter(|_| !self.open()).map(|s| (s, None))) else { return false };
+        let Some((s, recipe)) = mine.or(v.under.clone().filter(|_| !self.open()).map(|s| (s, None))) else { return false };
         match (key, recipe) {
             (KEY_R, _) => self.look(s, Role::Out, recipe),
             (KEY_U, _) => self.look(s, Role::In, None),
@@ -575,7 +575,7 @@ impl ContainerOverlay for Jei {
                     g.push_pose();
                     g.pose_translate(r.x + 9.0, r.y + 9.0);
                     g.pose_scale(0.5, 0.5);
-                    g.item(&Stack { count: 1, ..table()[c].icon }, 0, 0);
+                    g.item(&Stack { count: 1, ..table()[c].icon.clone() }, 0, 0);
                     g.pop_pose();
                 }
             }
@@ -818,7 +818,7 @@ mod tests {
     }
     impl modapi::client::overlay::ContainerActions for Did {
         fn place_recipe(&mut self, r: &'static BookRecipe, max: bool) {
-            self.placed.push((r.out, max));
+            self.placed.push((r.out.clone(), max));
         }
         fn add_fuel(&mut self, _: BlockId, _: bool) {}
         fn set_creative_carried(&mut self, s: Slot) {
@@ -854,7 +854,7 @@ mod tests {
             self.v.mouse = at;
             assert!(self.with(|j, cx| j.mouse_pressed(button, cx)), "{at:?} 应归配方查看");
             assert!(self.with(|j, cx| j.mouse_released(button, cx)));
-            self.v.carried = self.did.carried;
+            self.v.carried = self.did.carried.clone();
             self.frame();
         }
         fn key(&mut self, key: i32, inventory: bool) -> bool {
@@ -904,7 +904,7 @@ mod tests {
         (b.v.creative, b.j.cfg.cheat) = (true, true);
         b.click(first, MOUSE_LEFT);
         b.click(first, MOUSE_LEFT);
-        assert_eq!(b.did.carried.map(|s| (s.name(), s.count)), Some(("crafting_table", 2)));
+        assert_eq!(b.did.carried.clone().map(|s| (s.name(), s.count)), Some(("crafting_table", 2)));
         b.j.search = EditBox::new("", 128);
         b.frame();
         let first = b.first();

@@ -1207,7 +1207,7 @@ pub struct Actor<'a> {
 impl<'a> Actor<'a> {
     /// 只拿着主手这一样。
     pub fn new(player: &'a Player, held: Slot) -> Self {
-        Self { player, held, offhand: None, armor: [None; 4] }
+        Self { player, held, offhand: None, armor: [const { None }; 4] }
     }
 
     /// 创造模式。
@@ -1217,7 +1217,7 @@ impl<'a> Actor<'a> {
 
     /// 只留名字和位置的样子（给生物事件用）。
     pub fn who(&self) -> Who {
-        Who { pos: self.player.pos, held: self.held.map(|s| s.name()), off: self.offhand.map(|s| s.name()), worn: self.armor.map(|s| s.map(|s| s.name())) }
+        Who { pos: self.player.pos, held: self.held.clone().map(|s| s.name()), off: self.offhand.clone().map(|s| s.name()), worn: self.armor.clone().map(|s| s.map(|s| s.name())) }
     }
 }
 
@@ -1311,6 +1311,8 @@ pub enum Why {
     Egg,
     /// 处理器的命令召唤的（`EntitySpawnReason.MOB_SUMMONED`）。
     Summoned,
+    /// `/summon`（`COMMAND`）。
+    Command,
     /// 挨打的僵尸叫来的（`REINFORCEMENT`）。
     Reinforcement,
     /// 骑着、被骑着一起来的（`JOCKEY`）。
@@ -1319,6 +1321,8 @@ pub enum Why {
     Conversion,
     /// 别的事引起的，比如史莱姆死了裂开（`TRIGGERED`）。
     Triggered,
+    /// 结构的模板里带的（`STRUCTURE`）。
+    Structure,
 }
 
 /// 生物出现在世界里之前。能取消：不出现；刷怪蛋不消耗。

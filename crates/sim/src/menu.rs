@@ -176,13 +176,15 @@ pub struct MenuType {
     pub logic: Option<Arc<dyn MenuLogic>>,
     /// 双击能把同样的东西都收到手上（`canTakeItemForPickAll`）。
     pub pickup_all: bool,
+    /// 双击也从结果格里拿：原版没改 `canTakeItemForPickAll` 的菜单（织布机）。
+    pub pickup_all_result: bool,
     /// 有的话是对着方块的合成菜单：打开时造一份规则。
     pub block_rule: Option<BlockMenuFn>,
 }
 
 impl MenuType {
     pub fn new(slots: Vec<MenuSlot>, quick_move: QuickMoveFn) -> Self {
-        Self { slots, quick_move, logic: None, pickup_all: true, block_rule: None }
+        Self { slots, quick_move, logic: None, pickup_all: true, pickup_all_result: false, block_rule: None }
     }
 
     /// 对着方块的合成菜单（[`crate::block_menu`]）：每个玩家打开时造一份规则，方块不用带方块实体。
@@ -199,6 +201,12 @@ impl MenuType {
     /// 双击什么也不收（`canTakeItemForPickAll` 总是假的，`MerchantMenu`）。
     pub fn no_pickup_all(mut self) -> Self {
         self.pickup_all = false;
+        self
+    }
+
+    /// 双击收拢时结果格也算（`canTakeItemForPickAll` 总是真的，`LoomMenu`）。
+    pub fn pickup_all_result(mut self) -> Self {
+        self.pickup_all_result = true;
         self
     }
 

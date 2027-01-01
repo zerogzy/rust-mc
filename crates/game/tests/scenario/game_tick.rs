@@ -254,7 +254,7 @@ fn 方块拆了就关() {
     assert!(closed(&g), "界面应收到关闭的通知");
     // 带旧编号的点击不处理
     g.inv.items[0] = Stack::named("stone", 10);
-    let before = g.inv.items;
+    let before = g.inv.items.clone();
     g.act(Action::ContainerClick { container_id: id, slot_num: 0, button_num: 0, input: game::menu::ContainerInput::Pickup }, &mut w);
     assert_eq!(g.inv.items, before);
     assert!(g.inv.carried.is_none());

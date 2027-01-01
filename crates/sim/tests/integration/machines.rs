@@ -214,7 +214,7 @@ fn sand_furnace_hopper() {
         e.entity(v([3, 12, 3])).items[1] = Stack::named("coal", 1);
     });
     s.run(1200);
-    let got = s.lv.entities[&v([3, 10, 3])].items[0];
+    let got = s.lv.entities[&v([3, 10, 3])].items[0].clone();
     assert_eq!(got.map(|s| (s.name(), s.count)), Some(("glass", 5)), "{:?}", s.lv.entities);
     assert_eq!(s.prop([3, 12, 3], "lit"), "true");
     // 比较器读箱子

@@ -37,9 +37,9 @@ impl Port {
     pub(super) fn new(v: &View, ask: Payload<Ask>) -> Option<Self> {
         let mut p = Self {
             lv: Packs::default(),
-            inv: PlayerItems::new(&[None; 36], None, 0),
+            inv: PlayerItems::new(&[const { None }; 36], None, 0),
             menu: PackMenu::new(v.at, v.pack),
-            item: v.item.0,
+            item: v.item.0.clone(),
             creative: v.creative,
             sent: 0,
             ask,
@@ -51,7 +51,7 @@ impl Port {
     pub(super) fn show(&mut self, v: &View) -> bool {
         let Some((lv, slots, carried)) = v.unpack().filter(|_| v.pack == self.menu.pack) else { return false };
         (self.lv, self.inv.slots, self.inv.carried) = (lv, slots, carried);
-        (self.item, self.creative) = (v.item.0, v.creative);
+        (self.item, self.creative) = (v.item.0.clone(), v.creative);
         true
     }
 

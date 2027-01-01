@@ -72,8 +72,8 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, id: BlockId) {
         let (lo, hi) = (mid + DVec3::new(-0.8125, 1.0, -0.8125), mid + DVec3::new(0.8125, 1.5, 0.8125));
         for k in 0..c.edits().lv.loose.len() {
             let l = &c.edits().lv.loose[k];
-            let Some(s) = l.stack.filter(|_| l.pos.cmpge(lo).all() && l.pos.cmple(hi).all()) else { continue };
-            let n = put(c, p, s);
+            let Some(s) = l.stack.clone().filter(|_| l.pos.cmpge(lo).all() && l.pos.cmple(hi).all()) else { continue };
+            let n = put(c, p, s.clone());
             if n > 0 {
                 c.edits().lv.loose[k].stack = s.with(s.count - n);
                 break;
@@ -82,7 +82,7 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, id: BlockId) {
     }
     // 磨的时候飞碎屑
     if time % 5 == 2
-        && let Some(s) = { let b = be(c, p); b.items[1].or(b.items[0]) }
+        && let Some(s) = { let b = be(c, p); b.items[1].clone().or(b.items[0].clone()) }
     {
         let (sn, cs) = home(c, p).angle.to_radians().sin_cos();
         bits(c, s.id, mid + DVec3::new(sn as f64, 1.0, cs as f64), 5);
@@ -126,7 +126,7 @@ impl ItemHandler for Hopper {
     }
 
     fn get(&self, v: &HandlerView, _: usize) -> Slot {
-        v.items().first().copied().flatten()
+        v.items().first().cloned().flatten()
     }
 
     fn is_valid(&self, _: &HandlerView, _: usize, s: &Stack) -> bool {
@@ -135,7 +135,7 @@ impl ItemHandler for Hopper {
 
     fn insert(&self, h: &mut HandlerCtx, _: usize, s: &Stack, n: u32) -> u32 {
         let p = h.pos;
-        put(&mut h.level(), p, Stack { count: n.min(s.count as u32) as u8, ..*s }) as u32
+        put(&mut h.level(), p, Stack { count: n.min(s.count as u32) as u8, ..s.clone() }) as u32
     }
 
     fn extract(&self, _: &mut HandlerCtx, _: usize, _: &Stack, _: u32) -> u32 {

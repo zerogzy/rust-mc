@@ -39,6 +39,7 @@ pub fn item_tag(s: &Stack, tag: &str) -> bool {
 pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
+pub use world::blocks::ITEM_BASE;
 pub use world::{AIR, BlockId, id_of};
 pub use sim::vitals::{Food, food, is_food};
 
@@ -60,7 +61,7 @@ pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
-pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick};
+pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick, of as item_behaviour};
 pub use world::blocks::{ArmorProps, FoodProps, Rarity};
 pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
@@ -96,7 +97,7 @@ pub mod building {
             pub use sim::collide::{pick_block, pick_fluid};
         }
         pub mod item {
-            pub use sim::item::{Slot, Stack, damage_per_block, dye_color,item_tags, max_stack, name, origin, put, title_id, title_text, weapon};
+            pub use sim::item::{Name, Slot, Stack, damage_per_block, dye_color, item_tags, max_stack, name, origin, put, weapon};
         }
         pub mod level {
             pub use sim::level::{Event, slot_count};
@@ -165,7 +166,7 @@ pub use sim::menu::{MenuKey, MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, Q
 pub use sim::entity_menu::{EntityMenu, EntityMenuCtx, MenuItems};
 // vanilla-extra-cartography：对着方块的合成菜单、锁住的地图（design.md D1～D3）
 pub use sim::block_menu::BlockMenu;
-pub use sim::map::{MAX_SCALE as MAX_MAP_SCALE, Map};
+pub use sim::map::{MAX_SCALE as MAX_MAP_SCALE, Map, is_map};
 pub use sim::rules::{LOCK as MAP_LOCK, ZOOM as MAP_ZOOM, map_id};
 // mod-menus：方块实体自己的数据、每刻（D4、D5），物品能力和比较器（D7、D8）
 pub use sim::block_entity::{BlockEntityData, Extra, Tag, TickerFn};
@@ -175,6 +176,7 @@ pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTy
 /// 原版的 `Brain`：记忆、感应器、行为、活动、作息（design.md D6～D8），登记用 `EntityClass::brain`。
 /// 单独一个模块：这里的 `Brain`、`WalkTarget` 和上面引擎自己的重名。
 pub use sim::mob::brain_ai as brain;
+pub use sim::trading;
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;
@@ -289,9 +291,9 @@ pub use sim::rules::Recipe as BookRecipe;
 /// 物品组件（26.3 `ItemStack` 的 `DataComponentPatch`）和里面的值（sophisticatedbackpacks-mod design.md D2）。
 pub mod components {
     pub use sim::commands::nbt::{Compound, Tag};
-    /// `load`、`save`：补丁的编号和存档里的 SNBT 互换。
+    /// `load`、`save`：补丁和存档里的 SNBT 互换。
     /// `to_nbt`、`from_nbt`：和命令的 NBT 互换。
-    pub use sim::components::{Patch, apply, from_nbt, get, load, patch, save, to_nbt, unnamed};
+    pub use sim::components::{Comps, Patch, apply, from_nbt, get, load, patch, save, to_nbt, unnamed};
 }
 /// 客户端扩展点（mod-client-ui）。
 pub mod client;

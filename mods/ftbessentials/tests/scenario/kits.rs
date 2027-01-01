@@ -125,13 +125,13 @@ fn chest(g: &mut Game, w: &mut Flat, at: IVec3, items: &[Slot]) {
     w.apply(&[(at.to_array(), id)]);
     let mut all = vec![None; slot_count(id)];
     assert_eq!(all.len(), 27, "前提：单个箱子 27 格");
-    all[..items.len()].copy_from_slice(items);
+    all[..items.len()].clone_from_slice(items);
     g.lv.restore(at, kind(id), BlockEntity { items: all, ..Default::default() });
 }
 
 /// 箱子里有东西的格子。
 fn inside(g: &Game, at: IVec3) -> Vec<Stack> {
-    g.lv.entities[&at].items.iter().flatten().copied().collect()
+    g.lv.entities[&at].items.iter().flatten().cloned().collect()
 }
 
 /// 看着箱子的中间。
@@ -167,7 +167,7 @@ fn 没有权限领() {
     let (mut g, mut w) = game();
     stone_kit(&mut g, &mut w, "a", "");
     g.inv.items[4] = st("dirt", 7);
-    let before = g.inv.items;
+    let before = g.inv.items.clone();
     g.allow_commands = false;
     expect(&mut g, &mut w, "/give_me_kit a", "ftbessentials.kit.no_permission|a", RED);
     assert_eq!(g.inv.items, before, "物品栏不变");
@@ -178,11 +178,11 @@ fn 没有权限领() {
 fn 物品栏满了() {
     let (mut g, mut w) = game();
     stone_kit(&mut g, &mut w, "a", "");
-    g.inv.items = [st("dirt", 64); 36];
+    g.inv.items = std::array::from_fn::<_, 36, _>(|_| st("dirt", 64));
     expect(&mut g, &mut w, "/give_me_kit a", "ftbessentials.kit.gave_to_players|a|1", YELLOW);
     // 掉落物在这一刻结算时出现
     tick(&mut g, &mut w);
-    assert_eq!(g.inv.items, [st("dirt", 64); 36], "物品栏不变");
+    assert_eq!(g.inv.items, std::array::from_fn::<_, 36, _>(|_| st("dirt", 64)), "物品栏不变");
     let dropped: Vec<_> = g.drops.list.iter().filter(|i| i.stack.name() == "stone").collect();
     assert_eq!(dropped.iter().map(|i| u32::from(i.stack.count)).sum::<u32>(), 3, "3 个石头都掉出来");
     for i in dropped {
@@ -209,7 +209,7 @@ fn 从箱子建放进箱子() {
 fn 放不下() {
     let (mut g, mut w) = game();
     stone_kit(&mut g, &mut w, "b", "");
-    let full = [st("dirt", 64); 27];
+    let full = std::array::from_fn::<_, 27, _>(|_| st("dirt", 64));
     chest(&mut g, &mut w, CHEST_A, &full);
     look_at(&mut g, CHEST_A);
     expect(&mut g, &mut w, "/kit put_in_block_inv b", "ftbessentials.kit.not_enough_space", RED);
@@ -224,11 +224,11 @@ fn 放不下时放进去的留着() {
     g.inv.items[1] = st("sand", 3);
     expect(&mut g, &mut w, "/kit create_from_player_inv b", "ftbessentials.kit.created|b", YELLOW);
     // 只空最后一格
-    chest(&mut g, &mut w, CHEST_A, &[st("dirt", 64); 26]);
+    chest(&mut g, &mut w, CHEST_A, &std::array::from_fn::<_, 26, _>(|_| st("dirt", 64)));
     look_at(&mut g, CHEST_A);
     expect(&mut g, &mut w, "/kit put_in_block_inv b", "ftbessentials.kit.not_enough_space", RED);
     let items = &g.lv.entities[&CHEST_A].items;
-    assert_eq!(items[..26], [st("dirt", 64); 26]);
+    assert_eq!(items[..26], std::array::from_fn::<_, 26, _>(|_| st("dirt", 64)));
     assert_eq!(items[26], st("stone", 5), "石头已经放进去了");
 }
 

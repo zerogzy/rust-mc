@@ -155,7 +155,7 @@ fn game() -> (Game, Flat) {
     g.lv.set_hooks(Arc::new(build(&[&MOD], &Env::default()).unwrap_or_else(|e| panic!("测试模组应通过启动检查：{e}"))));
     g.player.flying = false;
     g.player.on_ground = true;
-    (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+    (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
     LOGINS.set(0);
     UUIDS.with_borrow_mut(Vec::clear);
     (g, Flat::default())
@@ -333,7 +333,7 @@ fn 物品栏编号超出() {
     run(&mut g, &mut w, "/rmctest set 5");
     assert_eq!(g.inv.items[5], Stack::named("dirt", 5), "前提：编号对的放得进去");
     g.inv.items[35] = Stack::named("stone", 7);
-    let all = |g: &Game| (g.inv.items, g.inv.armor, g.inv.offhand, g.inv.carried);
+    let all = |g: &Game| (g.inv.items.clone(), g.inv.armor.clone(), g.inv.offhand.clone(), g.inv.carried.clone());
     let before = all(&g);
     run(&mut g, &mut w, "/rmctest set 99");
     assert_eq!(all(&g), before);

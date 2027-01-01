@@ -110,12 +110,12 @@ fn putting_on_a_helmet() {
     t.run(25);
     assert_eq!(t.heard(), [""; 0], "刚进世界不出声");
     let old = own("press_helmet");
-    t.g.inv.armor[3] = old;
+    t.g.inv.armor[3] = old.clone();
     t.g.inv.items[0] = own("6b47_emr");
     t.run(1);
     t.heard();
     t.g.act(Action::UseItem, &mut t.w);
-    assert_eq!((t.g.inv.armor[3], t.g.inv.items[0]), (own("6b47_emr"), old));
+    assert_eq!((t.g.inv.armor[3].clone(), t.g.inv.items[0].clone()), (own("6b47_emr"), old));
     t.run(1);
     let guard = t.g.player.vitals.guard;
     assert_eq!((guard.armor, guard.toughness), (2.0, 0.5));

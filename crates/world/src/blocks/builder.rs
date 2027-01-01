@@ -334,6 +334,8 @@ pub struct ItemProps {
     pub armor: Option<ArmorProps>,
     /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
     pub spyglass: bool,
+    /// 已填地图那样的（26.3 物品类 `MapItem`）：编号指着一张地图。
+    pub map: bool,
     /// 稀有度（`rarity`，warbornrenewed-mod）：名字的颜色。
     pub rarity: Rarity,
     /// 拿在主手里打一下多疼、每秒能打几下（`attributes` 里的攻击伤害、攻击速度，加好了空手的 1 和 4）；None = 和空手一样。
@@ -413,11 +415,17 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
     }
 }
 
 impl ItemProps {
+    /// 已填地图那样的（`MapItem::new`）：能拿着看、挂进展示框，拿在手里接着画。
+    pub fn map(mut self) -> Self {
+        self.map = true;
+        self
+    }
+
     pub fn of() -> Self {
         Self::default()
     }
@@ -987,7 +995,7 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
+        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, map: props.map, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
         r.item_names.insert(id.short(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
@@ -1322,6 +1330,11 @@ pub fn during_init<R>(f: impl FnOnce() -> R) -> R {
     IN_INIT.with(|c| c.set(c.get() + 1));
     let _leave = Leave;
     f()
+}
+
+/// 全局注册表装好了没有；不碰它，不会触发自动装。
+pub fn installed() -> bool {
+    GLOBAL.get().is_some()
 }
 
 /// 装全局注册表，只能成功一次（design.md D3）。之前已经有代码取用过 [`super::reg`] 时也失败，

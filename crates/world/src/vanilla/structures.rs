@@ -12,7 +12,7 @@ use super::cache::Cache;
 use super::decor::{Job, Lists, Task, Write, column_writes};
 use super::known_block;
 use crate::biome::{SpawnBox, SpawnEntry, SpawnOverride};
-use crate::generator::{Baked, BlockData, Mob, Placed};
+use crate::generator::{Baked, BlockData, FoundStructure, Mob, Placed};
 use crate::height::cell;
 use crate::{AIR, BlockId, Identifier};
 use levelgen::SamplerContext;
@@ -449,7 +449,7 @@ impl Structures {
                                 }
                                 entities.push(BlockData { pos: [b.pos.x, b.pos.y, b.pos.z], nbt: nbt.clone(), loot_seed: container.then_some(0) });
                             }
-                            mobs.extend(living.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+                            mobs.extend(living.iter().filter_map(|e| Mob::of(e, true)));
                         }
                         PiecePart::Feature { id, pos } => match g.decor.placed_feature(&id) {
                             Some(f) => {
@@ -592,9 +592,16 @@ impl Structures {
         self.refs(g, cx, cz).iter().filter_map(one).collect()
     }
 
-    /// 离 `from` 最近的 `wanted` 里的结构：(结构 id, 报的位置)。照 26.3 `ChunkGenerator.findNearestMapStructure`：
+    /// 包围盒包住 `pos` 的、`wanted` 里的结构：(结构 id, 起点区块)。照 26.3 `StructureManager.getStructureAt`。
+    pub fn at(&self, g: &Gen, wanted: &[&str], pos: BlockPos) -> Option<(String, (i32, i32))> {
+        let refs = self.refs(g, pos.x >> 4, pos.z >> 4);
+        let s = refs.iter().find(|s| wanted.contains(&&*s.structure) && s.bounding_box.contains(pos) && self.had(g, &s.structure, (s.chunk.x, s.chunk.z)))?;
+        Some((s.structure.to_string(), (s.chunk.x, s.chunk.z)))
+    }
+
+    /// 离 `from` 最近的、`wanted` 里的、`claim(结构 id, 起点区块)` 认得下的结构；碰到一座问一次。照 26.3 `ChunkGenerator.findNearestMapStructure`：
     /// 同心环的逐个比；随机分布的从里往外一圈一圈找（一圈是 `spacing` 个区块，只走边），哪一圈找到了就停，最多 `radius` 圈。
-    pub fn locate(&self, g: &Gen, wanted: &[&str], from: BlockPos, radius: i32) -> Option<(String, BlockPos)> {
+    pub fn locate(&self, g: &Gen, wanted: &[&str], from: BlockPos, radius: i32, claim: &dyn Fn(&str, (i32, i32)) -> bool) -> Option<FoundStructure> {
         let data = &self.loaded.data;
         // 选址方式（一个结构集一个）→ 要找的结构，都照碰到的先后
         let mut scans: Vec<(&str, Vec<&str>)> = Vec::new();
@@ -617,12 +624,13 @@ impl Structures {
         };
         // `getStructureGeneratingAt`
         let at = |set: &str, ids: &[&str], c: ChunkPos| {
-            let found = ids.iter().find(|id| self.present(g, id, c))?;
-            Some((found.to_string(), data.structure_set(set)?.placement.locate_pos(c)))
+            let found = ids.iter().find(|id| self.present(g, id, c) && claim(id, (c.x, c.z)))?;
+            Some((found.to_string(), c, data.structure_set(set)?.placement.locate_pos(c)))
         };
-        let mut nearest: Option<(f64, (String, BlockPos))> = None;
-        let mut closer = |found: (String, BlockPos)| {
-            let d = dist(found.1);
+        type Found = (String, ChunkPos, BlockPos);
+        let mut nearest: Option<(f64, Found)> = None;
+        let mut closer = |found: Found| {
+            let d = dist(found.2);
             if nearest.as_ref().is_none_or(|n| d < n.0) {
                 nearest = Some((d, found));
             }
@@ -631,7 +639,7 @@ impl Structures {
         for (set, ids) in &scans {
             match &data.structure_set(set)?.placement {
                 StructurePlacement::ConcentricRings { .. } => {
-                    let mut best: Option<(f64, (String, BlockPos))> = None;
+                    let mut best: Option<(f64, Found)> = None;
                     for &c in state.ring_positions(set).unwrap_or(&[]) {
                         let d = dist(BlockPos::new(c.x * 16 + 8, 32, c.z * 16 + 8));
                         if best.as_ref().is_none_or(|b| d < b.0)
@@ -664,20 +672,20 @@ impl Structures {
                 break;
             }
         }
-        nearest.map(|n| n.1)
+        nearest.map(|(_, (id, c, p))| FoundStructure { id, chunk: (c.x, c.z), pos: [p.x, p.y, p.z] })
     }
 
     /// 片的各部分 → 要放的方块和实体（`/place` 用）。引擎没有的方块、地物片都不放，计数。
     fn collect(&self, g: &Gen, parts: Vec<PiecePart>, out: &mut Placed) {
         for part in parts {
             match part {
-                PiecePart::Template { blocks, entities, .. } => self.collect_template(g, blocks, &entities, out),
+                PiecePart::Template { blocks, entities, .. } => self.collect_template(g, blocks, &entities, true, out),
                 PiecePart::Feature { id, .. } => self.skip(format!("地物 {id}")),
             }
         }
     }
 
-    fn collect_template(&self, g: &Gen, blocks: Vec<structure::StructureBlockInfo>, entities: &[structure::StructureEntityInfo], out: &mut Placed) {
+    fn collect_template(&self, g: &Gen, blocks: Vec<structure::StructureBlockInfo>, entities: &[structure::StructureEntityInfo], finalize: bool, out: &mut Placed) {
         for b in blocks {
             let pos = [b.pos.x, b.pos.y, b.pos.z];
             match self.state(b.state) {
@@ -691,7 +699,7 @@ impl Structures {
                 None => self.skip(self.block_name(b.state).to_owned()),
             }
         }
-        out.mobs.extend(entities.iter().filter_map(|e| Some(Mob { id: e.nbt.get("id")?.as_str()?.to_owned(), pos: e.pos })));
+        out.mobs.extend(entities.iter().filter_map(|e| Mob::of(e, finalize)));
     }
 
     fn placed(b: &BoundingBox) -> Placed {
@@ -740,7 +748,7 @@ impl Structures {
         let (x, y, z) = structure::template_size(data, id, structure::Rotation::None)?;
         let t = structure::place_template_mirrored(data, id, pos, mirror, rotation, integrity, seed).filter(|t| t.placed)?;
         let mut out = Self::placed(&BoundingBox::from_corners(pos, pos.offset(x, y, z)));
-        self.collect_template(g, t.blocks, &t.entities, &mut out);
+        self.collect_template(g, t.blocks, &t.entities, false, &mut out);
         // 战利品的种子也取自命令给的种子（`StructureBlockEntity.createRandom`）
         let mut random = levelgen::RandomSource::legacy(seed);
         out.entities.iter_mut().filter_map(|d| d.loot_seed.as_mut()).for_each(|s| *s = random.next_long());

@@ -64,7 +64,7 @@ impl Edits<'_> {
     }
 
     fn batcher_slot(&self, p: IVec3, k: usize) -> Slot {
-        self.lv.entities.get(&p).and_then(|b| b.items.get(k).copied().flatten())
+        self.lv.entities.get(&p).and_then(|b| b.items.get(k).cloned().flatten())
     }
 
     /// isFilterMatched：缓冲格和过滤同样、够数。
@@ -80,9 +80,9 @@ impl Edits<'_> {
         if side != opposite(self.batcher_facing(p)) {
             return Some(s);
         }
-        let mut left = Some(s);
+        let mut left = Some(s.clone());
         for i in 0..N {
-            let Some(cur) = left else { break };
+            let Some(cur) = left.clone() else { break };
             let Some(f) = self.batcher_slot(p, i) else { continue };
             if !same(&f, &cur) {
                 continue;
@@ -98,10 +98,10 @@ impl Edits<'_> {
             if n == 0 {
                 continue;
             }
-            self.entity(p).items[N + i] = Some(Stack { count: have + n, ..cur });
+            self.entity(p).items[N + i] = Some(Stack { count: have + n, ..cur.clone() });
             left = cur.with(cur.count - n);
         }
-        if left.map(|x| x.count) != Some(s.count) {
+        if left.clone().map(|x| x.count) != Some(s.count) {
             self.inventory_changed(p);
         }
         left
@@ -128,7 +128,7 @@ impl Edits<'_> {
                 continue;
             }
             let Some(out) = self.batcher_slot(p, N + i) else { continue };
-            let left = self.put_into(q, opposite(f), Stack { count: fs.count, ..out });
+            let left = self.put_into(q, opposite(f), Stack { count: fs.count, ..out.clone() });
             let moved = fs.count - left.map_or(0, |x| x.count);
             self.entity(p).items[N + i] = out.with(out.count.saturating_sub(moved));
             sent = true;

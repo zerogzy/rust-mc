@@ -402,7 +402,7 @@ pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
     }
     // addGiveAction：`Inventory.add` 不成功就在玩家身上 `spawnAtLocation` 一整份（原模组这样，放进去一部分也再掉一整份）
     if let Some((s, count)) = pick(&acts.give, ctx) {
-        ctx.cmd(Cmd::InventoryAdd { item: s, count, or_else: vec![Cmd::SpawnAtPlayer { item: s, count, dy: 1.05 }] });
+        ctx.cmd(Cmd::InventoryAdd { item: s.clone(), count, or_else: vec![Cmd::SpawnAtPlayer { item: s, count, dy: 1.05 }] });
     }
     // addDropAction：一个掉落物装下全部；我们一个最多 255 个，拆成几条，最多 DROP_SPLIT_MAX 条
     if let Some((s, count)) = pick(&acts.drop, ctx) {
@@ -412,7 +412,7 @@ pub fn commands(acts: &Acts, at: IVec3, ctx: &mut Ctx) {
                 break;
             }
             let n = left.min(255);
-            ctx.cmd(Cmd::Drop(at, Stack { count: n as u8, ..s }));
+            ctx.cmd(Cmd::Drop(at, Stack { count: n as u8, ..s.clone() }));
             left -= n;
         }
         if left > 0 {
@@ -848,7 +848,7 @@ mod tests {
         let (rng, cmds) = run(r#"{"give": {"item": "minecraft:diamond", "count": 100}}"#);
         assert_eq!(rng, 7, "只有一项不抽随机数");
         let s = Stack::named("diamond", 1).unwrap();
-        assert_eq!(cmds, [Cmd::InventoryAdd { item: s, count: 100, or_else: vec![Cmd::SpawnAtPlayer { item: s, count: 100, dy: 1.05 }] }]);
+        assert_eq!(cmds, [Cmd::InventoryAdd { item: s.clone(), count: 100, or_else: vec![Cmd::SpawnAtPlayer { item: s, count: 100, dy: 1.05 }] }]);
         // 几项时抽一次随机数，只交一条
         let (rng, cmds) = run(r#"{"give": ["minecraft:diamond", "minecraft:emerald"]}"#);
         assert_ne!(rng, 7);

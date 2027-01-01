@@ -162,3 +162,21 @@ fn cow_is_cushioned() {
     assert!(m.on_ground && m.pos.y < 65.0, "{}", m.pos);
     assert_eq!(m.health, full);
 }
+
+// passable-foliage / 在树叶里 / 创造模式飞着
+#[test]
+fn creative_flight_is_not_slowed() {
+    let fly = |in_leaves: bool| {
+        let mut g = game();
+        if in_leaves {
+            leaves(&g, 70..76, 24);
+        }
+        g.player.mode = sim::player::GameMode::Creative;
+        g.player.flying = true;
+        g.player.pos = DVec3::new(0.5, 72.0, 0.5);
+        g.walk(Keys { forward: true, ..Keys::default() }, 20);
+        assert!(g.player.flying, "前提：还在飞");
+        g.player.pos
+    };
+    assert_eq!(fly(true), fly(false), "照原件：创造模式飞着的不管");
+}

@@ -32,7 +32,7 @@ impl Edits<'_> {
     pub fn craft_table_take(&mut self, p: IVec3) -> Option<(Stack, Vec<Stack>)> {
         self.craft_table_update(p);
         let be = self.entity(p);
-        let out = be.items[OUT]?;
+        let out = be.items[OUT].clone()?;
         let spill = rules().consume(&mut be.items[GRID0..OUT]);
         self.craft_table_update(p);
         Some((out, spill))

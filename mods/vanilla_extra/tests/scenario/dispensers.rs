@@ -111,7 +111,7 @@ fn spat(g: &mut Game, w: &mut Flat, s: Stack, why: &str) {
 fn with(name: &str, equippable: &str) -> Stack {
     let mut s = stack(name, 1);
     s.comps = components::load(&format!(r#"{{"minecraft:equippable":{equippable}}}"#));
-    assert_ne!(s.comps, 0, "前提：组件写上了：{equippable}");
+    assert!(!s.comps.is_empty(), "前提：组件写上了：{equippable}");
     s
 }
 

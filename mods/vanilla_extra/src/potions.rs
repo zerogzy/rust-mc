@@ -176,7 +176,15 @@ impl ItemBehaviour for Holder {
 
     /// `ThrowablePotionItem.createDispenseConfig`
     fn create_dispense_config(&self) -> Option<DispenseConfig> {
-        matches!(self.kind, Use::Throw { .. }).then_some(DispenseConfig { power: 1.1 * 1.25, uncertainty: 6.0 * 0.5, gravity: thrown::GRAVITY })
+        match self.kind {
+            Use::Drink => None,
+            Use::Throw { .. } => Some(DispenseConfig { power: 1.1 * 1.25, uncertainty: 6.0 * 0.5, gravity: thrown::GRAVITY }),
+            Use::Arrow => Some(crate::items::ARROW_DISPENSE),
+        }
+    }
+
+    fn is_arrow(&self) -> bool {
+        self.kind == Use::Arrow
     }
 
     fn on_projectile_hit(&self, c: &mut BlockCtx, hit: &ThrownHit) {
@@ -198,7 +206,7 @@ impl ItemBehaviour for Holder {
             Some(_) => {
                 u.consume(1);
                 for item in Stack::named("glass_bottle", 1) {
-                    u.cmd(Cmd::InventoryAdd { item, count: 1, or_else: vec![Cmd::SpawnAtPlayer { item, count: 1, dy: 1.05 }] });
+                    u.cmd(Cmd::InventoryAdd { item: item.clone(), count: 1, or_else: vec![Cmd::SpawnAtPlayer { item, count: 1, dy: 1.05 }] });
                 }
             }
             None => u.transform_to(Stack::named("glass_bottle", 1)),
@@ -216,7 +224,8 @@ impl ItemBehaviour for Holder {
     fn finish_using_item(&self, c: &mut ItemCtx) {
         let Some(contents) = PotionContents::of(c.stack()) else { return };
         let scale = alchemy::duration_scale(c.stack());
-        contents.consumed(scale).for_each(|x| c.cmd(x));
+        let list: Vec<_> = contents.consumed(scale).collect();
+        list.into_iter().for_each(|x| c.cmd(x));
     }
 }
 

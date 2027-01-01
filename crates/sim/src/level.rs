@@ -222,7 +222,7 @@ pub struct BlockEntity {
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
     /// 起过名的箱子、熔炉……（Stack::title）。
-    pub title: u32,
+    pub title: crate::item::Name,
     /// 有几个人开着。
     pub viewers: u8,
     /// 头一次有人打开时编的号，0 = 还没编；认得出后来那一格是不是换了一个（[`Level::serial`]）。不存、不发，拷贝到别处的归零。
@@ -512,8 +512,8 @@ pub enum Event {
     Ring { pos: IVec3, dir: usize },
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
-    /// 烟花炸开（item::firework 的编号）。
-    Firework { pos: DVec3, vel: DVec3, tag: u32 },
+    /// 烟花炸开，带着它的配方。
+    Firework { pos: DVec3, vel: DVec3, firework: crate::item::FireworkRef },
     /// 掏了蜂巢，又没有烟熏着。
     Rouse { pos: IVec3 },
     /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
@@ -625,6 +625,8 @@ pub struct Level {
     pub packs: Vec<Vec<Slot>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
+    /// 探险地图指过的结构：(结构 id, 起点区块)（26.3 `StructureStart.references`，最多 1）。
+    pub claimed_structures: std::collections::BTreeSet<(String, (i32, i32))>,
     pub moving: Map<IVec3, Moving>,
     pub falling: Vec<Falling>,
     pub tnt: Vec<Tnt>,
@@ -726,6 +728,8 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 对生物做的事（[`Level::touch`]），下一次生物更新之前做（`Mobs::run_effect_cmds`）。
     pub touched: Vec<crate::thrown::Touched>,
+    /// 发射器射出去的箭：(从哪, 速度, 哪一支)，在生物下一次更新之前放进去。
+    pub(crate) dispensed_arrows: Vec<(DVec3, DVec3, crate::item::Stack)>,
     /// 这一刻被拿走的死了的玩家，和身上的效果；等下一次 `tick_world` 让效果起作用。
     pub removed: Vec<(crate::effect::Removed, Vec<(crate::vitals::Effect, u8)>)>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
@@ -879,6 +883,7 @@ impl Level {
             mek_flow: Default::default(),
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
+            claimed_structures: Default::default(),
             seed,
             flat: false,
             reservoirs: Vec::new(),
@@ -900,6 +905,7 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             touched: Vec::new(),
+            dispensed_arrows: Vec::new(),
             removed: Vec::new(),
             later: Vec::new(),
             asks: Vec::new(),
@@ -1131,7 +1137,7 @@ impl Level {
     pub fn brewed_potion(&mut self, s: &crate::item::Stack) {
         use crate::commands::{Done, Trigger};
         if crate::alchemy::PotionContents::of(s).is_some() {
-            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(*s), ..Done::default() });
+            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(s.clone()), ..Done::default() });
         }
     }
 
@@ -1449,10 +1455,10 @@ impl Edits<'_> {
 
     /// 这个方块现在敲掉会掉什么。
     pub fn drops(&mut self, p: IVec3, id: BlockId, tool: Slot) -> Vec<Stack> {
-        let mut title = self.lv.entities.get(&p).map_or(0, |b| b.title);
+        let mut title = self.lv.entities.get(&p).map_or_else(Default::default, |b| b.title.clone());
         // 模组方块的名字只在类型写明时抄回物品（mod-menus design.md D6）
-        if title != 0 && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
-            title = 0;
+        if !title.is_empty() && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
+            title = Default::default();
         }
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
@@ -1482,23 +1488,23 @@ impl Edits<'_> {
         let near: Vec<BlockId> = (-1..=1).map(|d| self.get(p + IVec3::new(0, d, 0))).collect();
         let radius = self.blast;
         let lv = &mut *self.lv;
-        let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
+        let mut out = rules().drops_exploded(Loot { block: id, tool: tool.clone(), above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
         if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
         }
-        if title != 0 {
-            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
+        if !title.is_empty() {
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
         }
         if may_have_type(kind(id))
             && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
             && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
             if let Some(include) = t.ty.drops_components {
-                let kept = crate::components::patch(full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
-                full.comps = crate::components::patch_id(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
             }
-            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
+            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full.clone() });
         }
         out
     }
@@ -1939,11 +1945,11 @@ impl Edits<'_> {
         if was_lit {
             be.data[0] -= 1;
         }
-        let out = be.items[0].and_then(|s| rules().cook_in(reg().block(id).name, s.id));
-        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
+        let out = be.items[0].clone().and_then(|s| rules().cook_in(reg().block(id).name, s.id));
+        let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
-                let fuel = be.items[1].unwrap();
+                let fuel = be.items[1].clone().unwrap();
                 let t = rules().fuel_in(reg().block(id).name, fuel.id);
                 (be.data[0], be.data[1]) = (t, t);
                 if t > 0 {
@@ -1957,13 +1963,13 @@ impl Edits<'_> {
                     be.data[2] += 1;
                     if be.data[2] >= time {
                         be.data[2] = 0;
-                        let s = be.items[0].unwrap();
+                        let s = be.items[0].clone().unwrap();
                         // 湿海绵烘干时，燃料格里的空桶变成水桶
-                        if s.name() == "wet_sponge" && be.items[1].is_some_and(|f| f.name() == "bucket" && f.count == 1) {
+                        if s.name() == "wet_sponge" && be.items[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
                             be.items[1] = Stack::named("water_bucket", 1);
                         }
                         be.items[0] = s.with(s.count - 1);
-                        let n = be.items[2].map_or(0, |x| x.count);
+                        let n = be.items[2].clone().map_or(0, |x| x.count);
                         be.items[2] = Some(Stack { count: n + o.count, ..o });
                         dirty = true;
                     }
@@ -1992,7 +1998,7 @@ impl Edits<'_> {
         let mut done = Vec::new();
         let be = self.entity(p);
         for i in 0..4 {
-            if let Some(s) = be.items[i] {
+            if let Some(s) = be.items[i].clone() {
                 if lit {
                     be.data[i] += 1;
                     if be.data[i] >= be.total[i] {

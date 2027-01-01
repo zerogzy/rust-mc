@@ -25,9 +25,9 @@ struct Server<'a, W> {
 impl<W: EditWorld> ServerView for Server<'_, W> {
     fn item(&self, slot: usize) -> Slot {
         match slot {
-            0..36 => self.inv.items[slot],
-            36..40 => self.inv.armor[slot - 36],
-            40 => self.inv.offhand,
+            0..36 => self.inv.items[slot].clone(),
+            36..40 => self.inv.armor[slot - 36].clone(),
+            40 => self.inv.offhand.clone(),
             _ => None,
         }
     }
@@ -158,13 +158,9 @@ impl Game {
         for c in std::mem::take(&mut self.lv.asks) {
             match c {
                 Cmd::Teleport { pos, rot } => {
-                    self.teleport(pos.x, Some(pos.y), pos.z);
+                    self.teleport_facing(pos.x, Some(pos.y), pos.z, rot);
                     // 落在说好的地方：不找空地、不往上挪
                     self.settle = false;
-                    if let Some([yaw, pitch]) = rot {
-                        let p = &mut self.player;
-                        (p.y_rot, p.x_rot, p.y_body_rot, p.y_body_rot_o) = (yaw, pitch.clamp(-90.0, 90.0), yaw, yaw);
-                    }
                 }
                 Cmd::OpenMenu { menu, title } => {
                     let (menu, block) = match menu {

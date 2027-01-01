@@ -27,7 +27,7 @@ impl LootModifier for Village {
 pub fn register(r: &mut Registrar) {
     r.loot_modifier("village_pepper", |_, _| Ok(Village));
     r.on::<BlockDrops>(Prio::Normal, |ev, ctx| {
-        let hat = ev.actor.is_some_and(|a| is(a.armor[3], "kaleidoscope_cookery:straw_hat"));
+        let hat = ev.actor.is_some_and(|a| is(a.armor[3].clone(), "kaleidoscope_cookery:straw_hat"));
         if reg().block(ev.state).name != "short_grass" || !hat {
             return;
         }
@@ -50,7 +50,7 @@ pub fn register(r: &mut Registrar) {
     });
     // 拿厨刀右键龙蛋：刮一份粉，蛋照样跑
     r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
-        if !ev.cancel && reg().block(ev.state).name == "dragon_egg" && knife(ev.actor.held) {
+        if !ev.cancel && reg().block(ev.state).name == "dragon_egg" && knife(ev.actor.held.clone()) {
             let p = ev.pos;
             ctx.cmd(Cmd::edit(move |cx| {
                 cx.edits.pop(p, make("dragon_egg_powder", 1));

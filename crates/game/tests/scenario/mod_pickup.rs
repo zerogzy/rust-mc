@@ -44,7 +44,7 @@ fn after(init: fn(&mut Registrar), at: DVec3) -> (u32, u32) {
     g.spawned = true;
     g.player.on_ground = true;
     g.inv = Default::default();
-    g.inv.items = [None; 36];
+    g.inv.items = [const { None }; 36];
     g.drops.spawn_item(at, DVec3::ZERO, st("stone", 10).unwrap(), 0);
     g.tick(&mut Flat, &mut NoHost::default());
     let sum = |i: &mut dyn Iterator<Item = &Stack>| i.filter(|s| s.name() == "stone").map(|s| s.count as u32).sum();
