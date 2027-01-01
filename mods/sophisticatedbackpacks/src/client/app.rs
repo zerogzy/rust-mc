@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// 界面这边的一份背包和物品栏。
 pub struct Port {
+    generation: u32,
     revision: u32,
     pub lv: Packs,
     pub inv: PlayerItems,
@@ -37,6 +38,7 @@ pub struct Port {
 impl Port {
     pub(super) fn new(v: &View, ask: Payload<Ask>) -> Option<Self> {
         let mut p = Self {
+            generation: v.generation,
             revision: v.revision,
             lv: Packs::default(),
             inv: PlayerItems::new(&[const { None }; 36], None, 0),
@@ -53,6 +55,7 @@ impl Port {
     pub(super) fn show(&mut self, v: &View) -> bool {
         let Some((lv, slots, carried)) = v.unpack().filter(|_| v.pack == self.menu.pack) else { return false };
         self.revision = v.revision;
+        self.generation = v.generation;
         (self.lv, self.inv.slots, self.inv.carried) = (lv, slots, carried);
         (self.item, self.creative) = (v.item.0.clone(), v.creative);
         true
@@ -266,9 +269,16 @@ impl ModScreen for PackScreen {
         };
         port.menu.enchantments = g.enchantments();
         let table = g.world_recipes();
+        if port.generation != table.generation {
+            // 模组消息和配方分片到达顺序不定。不能给旧页面的点击盖上新版本。
+            self.queue.clear();
+            self.inner = None;
+            return;
+        }
         if !port.menu.recipes.same(&table) {
             port.menu.set_recipes(&table, &mut port.lv);
             self.queue.clear();
+            self.inner = None;
         }
         let mouse = (mx as f32, my as f32);
         let pen = Pen::new(g);

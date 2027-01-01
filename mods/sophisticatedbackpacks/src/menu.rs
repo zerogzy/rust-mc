@@ -1073,14 +1073,13 @@ impl PackMenu {
 
     /// 配方序号只在本次加载有效，收起的升级页也要一起清空。
     pub fn set_recipes(&mut self, recipes: &WorldRules, lv: &mut Packs) {
-        if !self.recipes.same(recipes) {
-            self.recipes = recipes.clone();
-            for (_, s, info) in lv.backpacks[self.pack].installed() {
-                if info.kind == Kind::Stonecutter
-                    && let Some(u) = bp::upgrade_index(s.tag).and_then(|i| lv.upgrades.get_mut(i))
-                {
-                    u.set_num(num::RECIPE, 0);
-                }
+        // 新开背包时即使回到了基础表，存下来的旧序号也不能再用。
+        self.recipes = recipes.clone();
+        for (_, s, info) in lv.backpacks[self.pack].installed() {
+            if info.kind == Kind::Stonecutter
+                && let Some(u) = bp::upgrade_index(s.tag).and_then(|i| lv.upgrades.get_mut(i))
+            {
+                u.set_num(num::RECIPE, 0);
             }
         }
     }

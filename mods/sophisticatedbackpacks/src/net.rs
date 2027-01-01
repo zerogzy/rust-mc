@@ -48,6 +48,8 @@ pub enum Tell {
 pub struct View {
     /// 打开以后换了几次配方表。
     pub revision: u32,
+    /// 等配方通道装好同一批数据再接收输入。
+    pub generation: u32,
     pub at: Where,
     /// 第几个背包。
     pub pack: usize,
@@ -69,7 +71,7 @@ impl View {
         let body = &lv.backpacks[pack];
         let f = &mut |s: &modapi::Stack| Saved(s.clone());
         let ups = body.upgrades.iter().flatten().filter_map(|s| upgrade_index(s.tag)).filter_map(|u| Some((u, lv.upgrades.get(u)?.map(&mut *f)))).collect();
-        Self { revision: 0, at, pack, item, body: body.map(f), ups, slots: inv.slots.iter().map(|s| s.clone().map(Saved)).collect(), carried: inv.carried.clone().map(Saved), creative }
+        Self { revision: 0, generation: 0, at, pack, item, body: body.map(f), ups, slots: inv.slots.iter().map(|s| s.clone().map(Saved)).collect(), carried: inv.carried.clone().map(Saved), creative }
     }
 
     /// 客户端照它摆出来：只有这一个背包和它的卡，别的都空着。编号不对的是坏包，返回 None。

@@ -113,7 +113,8 @@ impl Host {
         let mut menu = PackMenu::new(at, pack);
         menu.set_recipes(&cx.edits.lv.recipes, &mut lv);
         lv.refresh_look(pack);
-        let view = Box::new(View::new(at, pack, Saved(s), &lv, cx.items, creative(cx)));
+        let mut view = Box::new(View::new(at, pack, Saved(s), &lv, cx.items, creative(cx)));
+        view.generation = menu.recipes.generation;
         session.lock().open = Some(Opened { revision: 0, menu, sent: Some(view.clone()), seq: 0, told: 0 });
         self.tell.reply(Tell::Open(view));
         self.publish(&mut lv);
@@ -151,6 +152,7 @@ impl Host {
         o.refresh_recipes(&cx.edits.lv.recipes, lv);
         let mut view = Box::new(View::new(at, pack, Saved(item), lv, cx.items, creative(cx)));
         view.revision = o.revision;
+        view.generation = o.menu.recipes.generation;
         if o.seq != o.told || o.sent.as_ref() != Some(&view) {
             o.told = o.seq;
             o.sent = Some(view.clone());
