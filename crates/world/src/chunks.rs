@@ -271,6 +271,7 @@ impl ChunkStore {
     /// 开世界时划出一片不生成地形的区块，两端都算。只有强制加载才拿到这一列。
     pub fn reserve(&mut self, from: (i32, i32), to: (i32, i32)) {
         self.reserved.add(from, to);
+        self.generated.forget_area(from, to);
         // 已派出去的生成任务收回来时也要丢掉。
         let old = self.cols.keys().copied().filter(|&k| self.reserved.contains(k)).collect();
         self.unload(old);

@@ -1498,7 +1498,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
     }
     let generated = match (generated, &world) {
         (Some(g), _) => g,
-        (None, Some(w)) if w.earth.is_some() || w.generator.is_some() => Generated::legacy(edits.keys().copied()),
+        (None, Some(w)) if w.origin().generator()? != generator::flat_id() => Generated::legacy(edits.keys().copied()),
         _ => Generated::default(),
     };
 
