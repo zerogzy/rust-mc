@@ -708,7 +708,7 @@ mod tests {
     fn nearest_and_cached_target() {
         let mut o = Orb::new(DVec3::ZERO, DVec3::ZERO, 1);
         let a = Near { id: 1, pos: DVec3::X, eye: 1.62, alive: false };
-        let b = Near { id: 2, pos: DVec3::NEG_X * 2.0, alive: true };
+        let b = Near { id: 2, pos: DVec3::NEG_X * 2.0, eye: 1.62, alive: true };
         o.follow(&[b, a]);
         assert_eq!(o.following, None);
         let live = Near { alive: true, ..a };
