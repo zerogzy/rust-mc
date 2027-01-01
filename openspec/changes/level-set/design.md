@@ -82,7 +82,7 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 - `sweep` 把已经不在的实体忘掉。它要看全部世界的名单，不然别的世界的生物第一刻就丢了标签。`Host` 加一个方法说"别的世界里有没有这个编号"。
 - `roll_chests` 和 `notice` 用 `Level` 里排着的东西，每个世界各做一次。
 
-存档时生物和掉落物的名单按世界的次序接起来，读的时候一样接。
+存档时生物和掉落物的名单按世界的次序接起来。多个世界时命令数据另记每段的维度名和两种实体的数量。读取时按存档里的分段找回本次的编号，数据包增删或换序也不会串号。缺维度、数量不符、存档序号不符时这一段不认；不根据文件中的数量分配内存。没有分段表时只认主世界。
 
 ### D7 存档
 
@@ -102,6 +102,8 @@ pub fn in_level<W: EditWorld, R>(&mut self, dimension: Identifier, w: &mut W, f:
 `session::prepare`、`Prepared::restore`、`save`、`close` 里对每个世界做一遍，主世界最先。`share_ids` 在放东西进去之前调。`Level::brief_mobs` 抄一次，让生物在第一刻之前就知道自己在哪个维度。结构、存档记录、模组的群系标签都按世界给。
 
 `fire_load`、`LevelSave`、`LevelUnload` 用 `in_level` 对每个世界触发。Java 桥的 `bookkeeping` 和转发给 Java 的加载、保存、卸载现在只有一个世界对象，只听主世界的，别的世界的等 `level-mods`。
+
+没有画面的 `StoreEdit` 和同线程单人的 `WorldEdit` 都持有区块仓库和光照。把别的维度的仓库和光照放在当前 `ChunkStore` 的列表里，对换时把列表留在最外面。次世界没有玩家，加载中心为空，按自己的强制加载名单收列，收完当场结算结构，不往主世界的画面和网络送。
 
 ### D9 方块电脑
 
