@@ -417,6 +417,7 @@ public class Structures {
         try (PrintWriter w = Terrain.open(file)) {
             w.println(head);
             lines.forEach(w::println);
+            if (w.checkError()) throw new IOException("写入失败：" + file);
         }
     }
 
@@ -517,10 +518,15 @@ public class Structures {
         write(out.resolve("city.txt"), head, cityOut);
         write(out.resolve("locate.txt"), head, located);
         write(out.resolve("order.txt"), head, orders);
-        try (PrintWriter w = Terrain.open(out.resolve("blocks.txt"))) { w.println(head); w.print(blocks); }
+        try (PrintWriter w = Terrain.open(out.resolve("blocks.txt"))) {
+            w.println(head);
+            w.print(blocks);
+            if (w.checkError()) throw new IOException("写入失败：blocks.txt");
+        }
         try (PrintWriter w = Terrain.open(out.resolve("说明.md"))) {
             w.print(README.stripIndent());
             w.print("\n这次导出的结果：\n\n```\n" + String.join("\n", orders) + "\n```\n\n远古城市 " + one.size() + " 段里和装饰先后有关的 " + unsure + " 段。\n");
+            if (w.checkError()) throw new IOException("写入失败：说明.md");
         }
         System.err.println("完成，" + (System.nanoTime() - begin) / 1000000000 + " 秒");
     }
