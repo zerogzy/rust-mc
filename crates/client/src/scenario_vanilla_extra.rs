@@ -614,7 +614,7 @@ fn jar_iron_golems_have_a_look() {
 #[test]
 fn saved_iron_golem_comes_back_the_same() {
     installed(here!("saved_iron_golem_comes_back_the_same"), || {
-        use server::world::save::{LevelData, PlayerData, WorldData};
+        use server::world::save::{DimensionData, LevelData};
         use vanilla_extra::iron_golem::IronGolem;
         let hooks = crate::hooks::shared();
         server::world::save::install_codecs(&hooks);
@@ -628,12 +628,12 @@ fn saved_iron_golem_comes_back_the_same() {
             let d = m.data_mut::<IronGolem>().expect("铁傀儡自己的字段");
             (d.player_created, d.anger.time) = (made, anger);
         }
-        let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let w = WorldData::capture("", 7, 0.0, PlayerData::capture(&p, &Default::default()), &game::Drops::new(), LevelData::default(), &mobs);
-        let w: WorldData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+        // 生物随维度的 level.json 写出，world.json 不包含生物。
+        let w = DimensionData::capture(&game::Drops::new(), LevelData::default(), &mobs);
+        let w: DimensionData = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
         let mut back = Mobs::new(1);
         back.set_hooks(hooks);
-        w.overworld.restore_mobs(&mut back);
+        w.restore_mobs(&mut back);
         let look = |m: &Mob| {
             let d = m.data::<IronGolem>().expect("铁傀儡自己的字段");
             (m.kind, m.pos, m.health, d.player_created, d.anger.time)
