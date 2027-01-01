@@ -6,6 +6,7 @@ mod test_layout;
 
 mod advancement_triggers;
 mod experience_orbs;
+mod cauldrons;
 mod extra_slots;
 mod combat_numbers;
 mod commands_bossbar;

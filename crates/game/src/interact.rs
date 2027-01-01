@@ -12,7 +12,7 @@
 
 use crate::inventory::{Inventory, Stack};
 use crate::action::{Action, Outcome, PlayerAct, Pointed};
-use crate::access::{EditWorld, Sight, edit, weapon};
+use crate::access::{EditWorld, Sight, edit};
 use crate::aftermath::{ahead, lands_on_victim, magic_crit, owner, struck_mob, suffer};
 use crate::body::Seat;
 use glam::{DVec3, IVec3};
@@ -411,7 +411,7 @@ impl Interact {
     }
 
     /// 这一格在出生点保护里，他不能动（`DedicatedServer.isUnderSpawnProtection`）。
-    fn guarded(&self, p: IVec3) -> bool {
+    pub(crate) fn guarded(&self, p: IVec3) -> bool {
         self.guard.is_some_and(|(spawn, radius)| (p.x - spawn.x).abs().max((p.z - spawn.z).abs()) <= radius)
     }
 
@@ -731,20 +731,13 @@ impl Interact {
     fn strike(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, i: usize) {
         let tool = inv.selected_stack();
         let name = tool.map_or("", |t| t.name());
-        let blow = self.blow(p, name);
+        let blow = self.blow(p);
         let crit = blow.crit;
         let all = b.mobs.enchantments.clone();
         let weapon = arms(tool, &all);
         // 同一刻换武器再出手，不能拿上一刻的装备给经验。
-        b.mobs.xp_gear.retain(|g| g.0 != b.env.who);
-        if !all.is_empty() {
-            let [feet, legs, chest, head] = inv.armor.clone();
-            let mut gear = sim::enchantment_helper::worn(&[tool.clone(), inv.offhand.clone(), feet, legs, chest, head], &all);
-            gear.retain(|h| h.enchantment.works.has(sim::enchantment::Value::MobExperience));
-            if !gear.is_empty() {
-                b.mobs.xp_gear.push((b.env.who, gear));
-            }
-        }
+        let [feet, legs, chest, head] = inv.armor.clone();
+        b.mobs.gear.insert(b.env.who, [tool.clone(), inv.offhand.clone(), feet, legs, chest, head]);
         let o = &b.mobs.list[i];
         let (id, at, this, worn, grounded) = (o.id, o.bbox(), Being::mob(o), b.mobs.worn(o), o.on_ground);
         let magic = blow.magic(&weapon, this, p);
@@ -772,10 +765,11 @@ impl Interact {
         self.follow_through(p, inv, &blow, name);
     }
 
-    /// 这一下的蓄力、暴击、疾跑击退、伤害；蓄力从头来。
-    pub(crate) fn blow(&mut self, p: &Player, name: &str) -> Blow {
-        let (damage, speed) = weapon(name);
+    /// 这一下的蓄力、暴击、疾跑击退、伤害；蓄力从头来。武器的数值是上一次 [`crate::gear::Gear::tick`] 记下的，
+    /// 和修饰符一起换：刚换了格子就打，算的还是原来那件（原版的属性在 `detectEquipmentUpdates` 里才换）。
+    pub(crate) fn blow(&mut self, p: &Player) -> Blow {
         let own = &p.vitals;
+        let (damage, speed) = own.weapon;
         let speed = own.attribute(attribute::ATTACK_SPEED, speed as f64 - 4.0, 1.0).map_or(speed, |v| v as f32);
         let k = ((self.strength as f32 + 0.5) * speed / 20.0).min(1.0);
         self.strength = 0;
@@ -1745,7 +1739,7 @@ impl crate::Game {
         }
         let tool = self.inv.selected_stack();
         let name = tool.map_or("", |s| s.name());
-        let blow = self.hands_on.blow(&self.player, name);
+        let blow = self.hands_on.blow(&self.player);
         let weapon = arms(tool, &self.lv.enchantments);
         let victim = self.body_of(id).unwrap();
         let (at, this) = (victim.bbox(), Being::player(victim));

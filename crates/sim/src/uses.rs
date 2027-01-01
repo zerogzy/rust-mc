@@ -825,9 +825,12 @@ impl Edits<'_> {
 
     /// 往堆肥桶里放东西的声音和粒子（`levelEvent 1500`，`ComposterBlock.handleFill`），`up` 是升没升一级。
     pub fn compost_effects(&mut self, p: IVec3, up: bool) {
-        let n = num(self.get(p), "level");
+        // 客户端收到事件时方块还没改（改的方块这一刻最后才发），看的是升级以前的
+        let n = num(self.get(p), "level").saturating_sub(up as u32);
         self.lv.sound(p, if up { "block.composter.fill_success" } else { "block.composter.fill" }, 1.0, 1.0);
-        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, 0.3 + n.saturating_sub(up as u32) as f64 * 0.1, 0.5), DVec3::new(0.3, 0.1, 0.3), 10);
+        // 桶壁里面、从桶底往上 1/32 格到桶口，均匀地放（`ComposterBlock.SHAPES`：桶底在 max(1 + 2n, 2) 像素高）
+        let low = (1 + 2 * n).max(2) as f64 / 16.0 + 0.03125;
+        self.lv.puff("composter", p.as_dvec3() + DVec3::new(0.5, (low + 1.0) / 2.0, 0.5), DVec3::new(0.3125, (1.0 - low) / 2.0, 0.3125), 10);
     }
 
     /// 没有玩家也能往 `p` 的堆肥桶里放一个（`ComposterBlock.insertItem`）：放进去了 `s` 少一个，返回 true。
@@ -875,6 +878,23 @@ impl Edits<'_> {
         Did::Done
     }
 
+    /// 炼药锅少一级，没了就是空的（`LayeredCauldronBlock.lowerFillLevel`）。`id` 是少之前的样子。
+    fn lower_cauldron(&mut self, p: IVec3, id: BlockId) {
+        let level = num(id, "level");
+        self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+    }
+
+    /// 烧着的在 `p` 的炼药锅里灭了火（`LayeredCauldronBlock.handleEntityOnFireInside`）：少一级，细雪化成水。
+    pub fn douse_in_cauldron(&mut self, p: IVec3) {
+        let id = self.get(p);
+        match reg().block(id).name {
+            "water_cauldron" => self.lower_cauldron(p, id),
+            "powder_snow_cauldron" => self.lower_cauldron(p, with(base("water_cauldron"), "level", &num(id, "level").to_string())),
+            _ => return,
+        }
+        self.flush();
+    }
+
     fn use_cauldron(&mut self, p: IVec3, id: BlockId, h: &mut Hand) -> Did {
         let n = reg().block(id).name;
         let level = num(id, "level");
@@ -894,7 +914,7 @@ impl Edits<'_> {
             "glass_bottle" if n == "water_cauldron" => {
                 let Some(full) = crate::item::water_bottle() else { return Did::Pass };
                 h.trade(Some(full));
-                self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
+                self.lower_cauldron(p, id);
                 self.lv.sound(p, "item.bottle.fill", 1.0, 1.0);
                 return Did::Done;
             }
@@ -904,14 +924,19 @@ impl Edits<'_> {
                 _ => return Did::Pass,
             },
             _ => {
-                // 洗掉潜影盒的颜色
+                // 洗掉潜影盒的颜色，不出声（`shulkerBoxInteraction`）
                 if n == "water_cauldron"
                     && held.ends_with("_shulker_box")
                     && let Some(s) = h.held.clone()
                 {
-                    h.trade(Some(Stack { id: base("shulker_box"), ..s }));
-                    self.set(p, if level > 1 { with(id, "level", &(level - 1).to_string()) } else { base("cauldron") });
-                    self.lv.sound(p, "entity.generic.splash", 0.5, 1.2);
+                    let clean = Stack { id: base("shulker_box"), count: 1, ..s };
+                    // `createFilledResult(…, limitCreativeStackSize = false)`：创造模式手里的不少，洗好的照样给
+                    if h.creative {
+                        h.give.push(clean);
+                    } else {
+                        h.trade(Some(clean));
+                    }
+                    self.lower_cauldron(p, id);
                     return Did::Done;
                 }
                 return Did::Pass;
@@ -1181,10 +1206,25 @@ impl Edits<'_> {
                     self.pop(p, stack);
                 }
             }
+            self.empty_hive(p, id, who.held);
             self.pop_xp(p, xp);
         }
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: Some(who) });
         self.flush();
+    }
+
+    /// `BeehiveBlock.playerDestroy`：生存模式挖掉了 `p` 的蜂巢（别的方块不管）。精准采集的带着蜜蜂搬走，不放它们出来，
+    /// 附近的也不生气；别的工具当场全放出来，不等生物那边查到蜂巢没了，不然紧接着放回一个会把它们盖掉。
+    fn empty_hive(&mut self, p: IVec3, id: BlockId, tool: Slot) {
+        if kind(id) != Kind::Beehive {
+            return;
+        }
+        if !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_bee_spawns_when_mining")) {
+            self.lv.events.push(crate::level::Event::Rouse { pos: p });
+        } else if let Some(i) = self.lv.hives.iter().position(|h| h.0 == p) {
+            self.lv.hives.swap_remove(i);
+            self.lv.hives_taken.push(p);
+        }
     }
 
     /// 不是玩家亲手挖的（建造工具、测试场景、连带拆掉的）：照玩家挖的规则拆，不触发破坏方块事件，掉落事件不带玩家。
@@ -1221,12 +1261,18 @@ impl Edits<'_> {
         let full = creative && k == Kind::Shulker && self.lv.entities.get(&p).is_some_and(|b| b.items.iter().any(|s| s.is_some()));
         let harvest = !creative && can_harvest(tool.clone(), id);
         if self.get(p) != AIR {
-            if k == Kind::TurtleEgg && num(id, "eggs") > 1 {
+            // TurtleEggBlock.playerDestroy：照常掉一次东西，再少一个蛋；创造模式不走这里，整窝没
+            if k == Kind::TurtleEgg && num(id, "eggs") > 1 && !creative {
+                self.drop_by(p, id, tool, harvest, who);
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id });
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
                 self.destroy_by(p, id, tool, harvest || full, who);
-                if !creative && crate::level::is_ice(id) && {
+                if !creative {
+                    self.empty_hive(p, id, tool);
+                }
+                // IceBlock.playerDestroy：只有服务端做，客户端预测时先是空气
+                if !creative && !self.lv.client_side && crate::level::is_ice(id) && !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_ice_melting")) && {
                     let below = self.get(p + vec(DOWN));
                     reg().state(below).flag(flag::BLOCKS_MOTION) || kind(below) == Kind::Liquid
                 } {

@@ -144,7 +144,7 @@ impl GoalCtx<'_> {
     /// 给射出去的箭加上效果（`Arrow.addEffect`）；`id` 是 [`Self::shoot_arrow`] 返回的。
     pub fn add_arrow_effect(&mut self, id: u32, effect: crate::effect::MobEffectInstance) {
         if let Some(a) = self.mobs.shots.iter_mut().find(|s| s.id == id).and_then(|s| s.arrow.as_mut()) {
-            a.effect = Some(effect);
+            a.add_effect(effect);
         }
     }
 

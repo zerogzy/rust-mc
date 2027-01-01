@@ -54,6 +54,7 @@ pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use function::EntityTags;
 pub(crate) use function::kind_in_vanilla_tag;
 pub use own::Own;
 pub use spectating::Watching;
@@ -683,6 +684,11 @@ impl Commands {
     /// 登记了的附魔；重读数据包以后换一个新的 `Arc`。
     pub fn enchantments(&self) -> &Arc<crate::enchantment::Enchantments> {
         &self.lib.book.enchantments
+    }
+
+    /// 现在的实体标签；重读数据包以后要重新拿。
+    pub fn entity_tags(&self) -> EntityTags {
+        EntityTags(self.lib.book.clone())
     }
 
     /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。

@@ -396,7 +396,19 @@ impl Game {
 
     /// 玩家挖掉一格（`Edits::dig`）。被取消是 false。
     pub fn dig(&mut self, p: IVec3) -> bool {
-        self.edit(|e, who| e.dig(p, who))
+        // 像 `Game::mob_tick`：蜂巢里有谁，挖之前抄给 `Level`
+        self.mobs.lend_hives(&mut self.lv, &[self.player.pos, p.as_dvec3()]);
+        let dug = self.edit(|e, who| e.dig(p, who));
+        self.mobs.take_hives(&mut self.lv);
+        dug
+    }
+
+    /// 玩家对着 `on` 的顶面放这一叠，物品带着的也还原（`Edits::place_as`、`Edits::unpack`）。
+    pub fn place_stack(&mut self, s: Stack, on: IVec3) -> Option<(IVec3, BlockId)> {
+        let (p, _) = self.place(s.id, on)?;
+        self.edit(|e, _| e.unpack(p, s));
+        self.mobs.take_hives(&mut self.lv);
+        Some((p, self.world.block(p)))
     }
 
     /// 玩家对着 `on` 的顶面放 `item`（`Edits::place_as`）。被取消或放不下是 None。
@@ -423,6 +435,8 @@ impl Game {
             let env = self.env();
             // 像 client：这一刻的规则和难度先抄给生物（commands-rules D1）
             self.lv.brief_mobs(&mut self.mobs);
+            let [feet, legs, chest, head] = self.armor;
+            self.mobs.gear = [(sim::mob::PLAYER, [self.held, self.offhand, feet, legs, chest, head])].into();
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
@@ -450,7 +464,7 @@ impl Game {
             for (n, (cause, damage, from, who)) in std::mem::take(&mut self.mobs.out.shot).into_iter().enumerate() {
                 if self.hurt_player(cause, damage) {
                     shot_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));
-                    shot_by.iter().filter(|b| b.0 == n).for_each(|b| self.mobs.quarrel(who, b.1.owner));
+                    shot_by.iter().filter(|b| b.0 == n && b.1.owner != 0).for_each(|b| self.mobs.quarrel(who, b.1.owner));
                 }
                 self.shot.push((cause, damage, from));
             }

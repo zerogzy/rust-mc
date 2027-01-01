@@ -14,6 +14,7 @@ pub use device::Device;
 use crate::inventory::{Inventory, Slot, Stack, max_stack};
 use glam::IVec3;
 use sim::block_menu::BlockMenu;
+use sim::enchantment::Enchantments;
 use sim::entity_menu::{EntityMenu, MenuItems};
 use sim::hooks::{Hooks, SlotTable};
 use sim::level::{BlockEntity, Kind, Level, kind};
@@ -125,6 +126,8 @@ pub struct Container {
     pub grid_was: Option<Vec<Slot>>,
     /// 规则 `limited_crafting` 开着时玩家学会的配方；关着是 None。
     pub learned: Option<Arc<BTreeSet<String>>>,
+    /// 这个世界的附魔：合成格修东西时留下诅咒。
+    pub enchantments: Arc<Enchantments>,
     pub outs: Vec<Stack>,
     pub chosen: Option<BlockId>,
     /// 正拖着平分：哪个键、经过了哪几格。记格子本身不记第几个：松手前格子的多少、先后会变。
@@ -235,6 +238,7 @@ impl Container {
             used: 0,
             grid_was: None,
             learned: None,
+            enchantments: Default::default(),
             outs: Vec::new(),
             chosen: None,
             quick: None,
@@ -468,7 +472,7 @@ impl Container {
             None | Some(Menu::Craft(_)) => {
                 let n = self.grid_size();
                 if self.grid_was.as_deref() != Some(&inv.craft[..n]) {
-                    self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 });
+                    self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 }, &self.enchantments);
                     if let Some(known) = &self.learned {
                         self.outs.retain(|o| sim::commands::may_craft(known, o.name(), &inv.craft[..n]));
                     }
@@ -489,7 +493,7 @@ impl Container {
                 self.used = n;
                 out
             }
-            Some(Menu::Crafter(_)) => rules().craft(&self.bag, 3),
+            Some(Menu::Crafter(_)) => rules().craft_in(&self.bag, 3, &self.enchantments),
             Some(Menu::Device(_)) => self.device.as_ref().and_then(|d| d.out.clone()),
             Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();

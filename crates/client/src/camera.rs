@@ -204,6 +204,7 @@ impl Controller {
         }
         self.send_actions();
         self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.game.menu.enchantments = self.replica.enchantments.clone();
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
     }
@@ -642,6 +643,7 @@ impl Controller {
         fx.show(self.replica.effects.take(), eye);
         fx.picked_orbs(&mut self.replica.objects.takes);
         self.game.lv.clouds.iter().for_each(|c| fx.world.cloud(c, eye));
+        self.replica.entities.tick_arrows(|at, color, n| fx.world.arrow_puff(at, color, n, eye));
         self.game.lv.thrown.iter().filter(|t| t.in_water(&*w)).for_each(|t| fx.world.thrown_bubbles(t, eye));
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));

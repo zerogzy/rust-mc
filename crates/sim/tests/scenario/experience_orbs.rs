@@ -53,7 +53,7 @@ fn put(lv: &mut Level, pos: DVec3, value: i32) -> &mut Orb {
 
 /// 一个站在 `pos` 的玩家。
 fn player(pos: DVec3) -> Body {
-    Body { id: sim::mob::player_id(0), bbox: Aabb::at_feet(pos, 0.6, 1.8), eye: EYE, living: true, shift: false, on_ground: false, kind: None }
+    Body { id: sim::mob::player_id(0), bbox: Aabb::at_feet(pos, 0.6, 1.8), eye: EYE, living: true, shift: false, on_ground: false, kind: None, free: 0 }
 }
 
 /// 把 x、z 在 `-r..=r`、y 在 `ys` 的一块填成 `id`。

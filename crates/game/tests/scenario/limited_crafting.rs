@@ -50,6 +50,41 @@ fn made(g: &mut Game) -> Option<(&'static str, u8)> {
     g.menu.result.clone().map(|s| (s.name(), s.count))
 }
 
+/// 合成格修东西时哪些附魔是诅咒，看这个世界的（`RepairItemRecipe`）：打开、关上界面那一刻就认，重新读了数据包也跟着换。
+#[test]
+fn 修理留下的诅咒看这个世界的附魔() {
+    use sim::commands::nbt::{Compound, Tag};
+    use sim::enchantment::{CURSE, ENCHANTMENTS, Enchantments, read};
+    let curse = |id: &str| std::sync::Arc::new(Enchantments::new(Vec::new(), [(CURSE.to_string(), vec![id.to_string()])].into()));
+    let list = Compound::from([("t:a".to_string(), Tag::Int(1)), ("t:b".to_string(), Tag::Int(1))]);
+    let comps = sim::components::Comps::new([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
+    let sword = Stack { comps, damage: 200, ..Stack::named("iron_sword", 1).expect("前提：有铁剑") };
+    // 摆上两把，马上算结果
+    let kept = |g: &mut Game| {
+        (g.inv.craft[0], g.inv.craft[1]) = (Some(sword), Some(sword));
+        g.menu.calc(&g.inv);
+        let s = g.menu.result.expect("修得出来");
+        read(&s, ENCHANTMENTS).into_iter().map(|e| e.0).collect::<Vec<_>>()
+    };
+    let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    g.inv = Default::default();
+    g.lv.enchantments = curse("t:a");
+    g.open_own();
+    assert_eq!(kept(&mut g), ["t:a"], "打开物品栏");
+
+    g.lv.enchantments = curse("t:b");
+    g.command_tick(&mut Flat);
+    assert_eq!(kept(&mut g), ["t:b"], "换了数据包，格子里的没动过");
+
+    g.lv.enchantments = curse("t:a");
+    g.open_menu(sim::uses::Menu::Craft(glam::IVec3::new(0, 64, 2)), world::id_of("crafting_table").unwrap(), &mut Flat);
+    assert_eq!(kept(&mut g), ["t:a"], "打开工作台");
+
+    g.lv.enchantments = curse("t:b");
+    g.close_container(&mut Flat);
+    assert_eq!(kept(&mut g), ["t:b"], "关上工作台");
+}
+
 /// 能力 commands-items / recipe 命令 / 只能合成学会的
 #[test]
 fn only_learned_recipes_craft() {
