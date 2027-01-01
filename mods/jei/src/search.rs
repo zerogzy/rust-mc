@@ -4,7 +4,7 @@
 pub struct Name {
     pub local: String,
     pub id: &'static str,
-    pub tags: Vec<String>,
+    pub tags: Vec<std::sync::Arc<str>>,
 }
 
 struct Word {
@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn words() {
-        let n = |local: &str, id: &'static str, tags: &[&'static str]| Name { local: local.into(), id, tags: tags.iter().map(|s| s.to_string()).collect() };
+        let n = |local: &str, id: &'static str, tags: &[&'static str]| Name { local: local.into(), id, tags: tags.iter().copied().map(std::sync::Arc::from).collect() };
         let all = [n("橡木原木", "oak_log", &["logs"]), n("橡木木板", "oak_planks", &["planks"]), n("red stone", "redstone", &[])];
         let hits = |q: &str| all.iter().filter(|n| Query::parse(q).hit(n)).map(|n| n.id).collect::<Vec<_>>();
         assert_eq!(hits(""), ["oak_log", "oak_planks", "redstone"]);

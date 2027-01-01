@@ -131,8 +131,10 @@ impl WorldRules {
                 r.set_fuel(name, id, ticks);
             }
         }
-        for (tag, ids) in t.tags {
+        for (tag, mut ids) in t.tags {
             if tag.len() > 32767 || !valid(&ids) { return None }
+            let mut seen = std::collections::HashSet::new();
+            ids.retain(|&id| seen.insert(id));
             r.tags.insert(tag, ids);
         }
         Some(Self(Some(Arc::new(r))))
@@ -146,6 +148,7 @@ fn valid(ids: &[BlockId]) -> bool {
 impl Table {
     fn bounded(&self) -> bool {
         self.groups.iter().all(|&n| n <= MAX_ROWS)
+            && self.tags.iter().try_fold(0usize, |n, (_, ids)| n.checked_add(ids.len())).is_some_and(|n| n <= 1 << 20)
             && [self.book.len(), self.smelt.len(), self.camp.len(), self.cook.len(), self.cut.len(), self.tags.len(), self.fuel.len()]
                 .into_iter().all(|n| n <= MAX_ROWS)
     }

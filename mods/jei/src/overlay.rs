@@ -284,15 +284,16 @@ impl Jei {
         }
         if self.names.is_empty() {
             self.items = src.items();
-            let mut tags: HashMap<BlockId, Vec<String>> = HashMap::new();
+            let mut tags: HashMap<BlockId, Vec<Arc<str>>> = HashMap::new();
             for (t, l) in self.recipes.as_ref().unwrap().world.tags() {
-                l.iter().for_each(|&i| tags.entry(i).or_default().push(t.to_owned()));
+                let tag: Arc<str> = Arc::from(t);
+                l.iter().for_each(|&i| tags.entry(i).or_default().push(tag.clone()));
             }
             let mut name = |&id: &BlockId| {
                 let mut tags = tags.remove(&id).unwrap_or_default();
                 // 放得下方块、但有自己编号的物品（米种出水稻）没有方块状态可查
                 if id < ITEM_BASE {
-                    tags.extend(reg().tag_names(id).map(str::to_owned));
+                    tags.extend(reg().tag_names(id).map(Arc::from));
                 }
                 let s = Stack::new(id, 1);
                 Name { local: g.item_name(&s).to_lowercase(), id: s.name(), tags }
