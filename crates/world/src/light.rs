@@ -27,6 +27,8 @@ pub struct ColumnLight {
     pub h: i32,
     /// 世界的最低一层。
     pub min_y: i32,
+    /// 最高一段以上的空气是否有天空光。
+    pub skylight: bool,
     pub data: Vec<u16>,
 }
 
@@ -39,7 +41,7 @@ impl ColumnLight {
         }
         let y = y - self.base;
         if y >= self.h {
-            OPEN
+            if self.skylight { OPEN } else { 0 }
         } else if y < 0 {
             DARK
         } else {
@@ -233,5 +235,5 @@ pub(crate) fn dimension_light(n: &Neighborhood, skylight: bool) -> ColumnLight {
             }
         }
     }
-    ColumnLight { base: height.section_y(low) * 16, h: h as i32, min_y: height.min_y(), data: out }
+    ColumnLight { base: height.section_y(low) * 16, h: h as i32, min_y: height.min_y(), skylight, data: out }
 }
