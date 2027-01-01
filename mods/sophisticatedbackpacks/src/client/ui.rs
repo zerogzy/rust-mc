@@ -63,6 +63,10 @@ impl Gui<'_, '_> {
     pub fn text_width(&self, s: &str) -> f32 {
         self.pen.0.borrow_mut().text_width(s) as f32
     }
+    /// 这个世界的附魔。
+    pub fn enchantments(&self) -> std::sync::Arc<modapi::Enchantments> {
+        self.pen.0.borrow().enchantments()
+    }
     /// 这种东西本来的名字。
     pub fn item_name(&self, id: BlockId) -> String {
         self.pen.0.borrow_mut().item_name(&Stack::new(id, 1))

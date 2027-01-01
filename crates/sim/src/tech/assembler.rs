@@ -5,6 +5,7 @@
 
 use super::fluid::{self, Fs, Tank};
 use super::machine::Mb;
+use crate::enchantment::Enchantments;
 use crate::item::Stack;
 use crate::place::Edits;
 use crate::rules::{Ids, rules};
@@ -46,8 +47,8 @@ fn grid(items: &[Option<Stack>], p: usize) -> Vec<Option<Stack>> {
 
 /// getQueries：每格一条；格子要的是“装着液体、合完剩空桶”的桶，就改成要液体。
 /// 返回产物和每条（要什么、合完这格剩下什么）。
-fn queries(g: &[Option<Stack>]) -> Option<(Stack, Vec<(Query, Option<Stack>)>)> {
-    let (out, q) = rules().craft_match(g, 3)?;
+fn queries(g: &[Option<Stack>], all: &Enchantments) -> Option<(Stack, Vec<(Query, Option<Stack>)>)> {
+    let (out, q) = rules().craft_match(g, 3, all)?;
     let mut qs = Vec::new();
     for (i, k) in q.into_iter().enumerate() {
         let Some(k) = k else { continue };
@@ -95,7 +96,7 @@ impl Edits<'_> {
         let mut buffer: Vec<(usize, Vec<Stack>)> = Vec::new();
         for p in 0..PATTERNS {
             let g = grid(&self.lv.entities[&m].items, p);
-            let Some((out, qs)) = queries(&g) else { continue };
+            let Some((out, qs)) = queries(&g, &self.lv.enchantments) else { continue };
             if !self.assembler_fits(m, 18 + p, &out) {
                 continue;
             }
@@ -218,8 +219,8 @@ impl Edits<'_> {
 }
 
 /// 配方的产物（界面画灰色的那个用）。
-pub fn pattern_output(items: &[Option<Stack>], p: usize) -> Option<Stack> {
-    rules().craft(&grid(items, p), 3)
+pub fn pattern_output(items: &[Option<Stack>], p: usize, all: &Enchantments) -> Option<Stack> {
+    rules().craft_in(&grid(items, p), 3, all)
 }
 
 /// consumeIngredients：液体先从罐里扣，不够就当成要 1 个装着它的桶；物品从前面合出来的、缓冲格、产物格里拿。

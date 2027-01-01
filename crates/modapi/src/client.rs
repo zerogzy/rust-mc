@@ -206,6 +206,10 @@ pub trait GuiGraphics {
     fn tooltip_lines(&mut self, stack: &Stack) -> Vec<(String, u32)> {
         vec![(self.item_name(stack), 0xFFFF_FFFF)]
     }
+    /// 服务端发来的附魔（照 `ClientLevel.registryAccess` 里的附魔注册表）。默认没有。
+    fn enchantments(&self) -> std::sync::Arc<sim::enchantment::Enchantments> {
+        Default::default()
+    }
     /// 一件物品的立体样子，画在 `[x, y, 边长, 边长]` 里，物品本身 `size` 像素大，先绕 y 再绕 x 转 `rot`（[绕 x, 绕 y]，度）
     /// （照 `submitPictureInPictureRenderState`）。`id` 是这个控件的名字：一个名字只留一张图。默认不画。
     fn item_preview(&mut self, _id: &str, _stack: &Stack, _rect: [i32; 3], _size: f32, _rot: [f32; 2]) {}

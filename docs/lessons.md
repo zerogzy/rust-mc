@@ -803,7 +803,7 @@
 
 - 现象：net-frame-slim 合入 main 时 `crates/protocol/src/lib.rs` 只在协议版本号上冲突，解完推上去，CI 报 `unresolved import protocol::ResourcePackPush`，release 和测试都编不过。
 - 原因：`git checkout --ours <文件>` 拿的是自己那边的整个文件，不是只选冲突的那几行；main 在同一个文件别处加的导出没有冲突，也一起没了。`rerere` 还会把这个错的结果记下来，下次自动用上。
-- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_VERSION`、`HANDSHAKE_VERSION` 两行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
+- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_MINOR`（大改动是 `PROTOCOL_MAJOR`）、`HANDSHAKE_VERSION` 那几行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
 ## 2026-12-28 CI 上偶发的失败，本机原样重跑一千多次都过，就把猜的修法当成修好了
 
 - 现象：`联机开火` 在 CI 上偶尔打不中。照日志猜是别的动物挡了枪口，关掉自然刷，14 条测试全过、CI 也全绿，差点报头。后来让子弹晚 40 刻到，这份"修好的"160 次全失败：牛躲人，自己跑开了。
@@ -1177,3 +1177,9 @@
 - 现象：沉船的起点和模板都对，全量测试里却有 999 格和原版不同。补完楼梯和栅栏还剩 3 格门。
 - 原因：原版沉船没设 `knownShape`，灌水后还按邻居更新形状。地物放模板的函数原来只碰到少数几种方块，复用它时漏查了新模板用到的邻居规则。
 - 做法：新接一种模板时先核对放置设置，再按方块和属性归类逐格差异，查对应的 `updateShape`。跨区块要按同一次序分区块放，换次序另导一份，分清次序和实现造成的差异。
+
+## 2026-12-31 箭的画法两次都是测试全过、画面不对
+
+- 现象：vanilla-extra-tipped-arrows 里，射出去的箭画成了朝着相机的图标（12-29 起就这样）；修好以后写了"扎进去抖 7 刻"，测试通过，单人里却一动不动，留言板上已经写了"箭会抖"。
+- 原因：画法用全名 `minecraft:arrow` 登记，用短名 `arrow` 查，查不到就默默退回图标。抖动的测试里两个人都连着网络，而单人的房主走另一条路（跟踪范围不限，`Interest::flight` 是 None），只收到位置，不收扎着没有。
+- 做法：客户端照服务端的状态画的东西，除了联机的测试，再用 `scenario_beside.rs` 的 `Single` 测一遍单人。会动的动作拍近景，一刻里拍几张；看不出来时用 `/tick rate 2` 放慢再拍。看过图再说"好了"。
