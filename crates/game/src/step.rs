@@ -164,6 +164,7 @@ impl Game {
             awake = self.world_part(w, &mut world, true);
         } else {
             self.reset_empty_if_active();
+            self.lend_to_mobs();
         }
         laps.split("world", &mut since);
         for (id, alive, t) in &mut people {
@@ -455,6 +456,7 @@ impl Game {
         self.moment(Moment::LevelPre, w);
         if !ran {
             self.reset_empty_if_active();
+            self.lend_to_mobs();
         } else if self.world_part(w, &mut Ticked::default(), false) {
             self.drops.drift(&*w, &self.lv.border.bounds());
             self.drops.sweep(&self.lv);

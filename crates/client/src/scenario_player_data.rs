@@ -684,3 +684,31 @@ fn 骑着时保存坐骑不多不少() {
     assert_eq!(count(&mut r), 2);
     r.close();
 }
+
+// enchantment-loot / 精准采集的别的作用 / 带着蜜蜂搬走（对照：放下就退出，没等到下一刻，蜜蜂照样存下来；命令写坏的血量不弄坏存档）
+#[test]
+fn 刚放下蜂巢就存盘() {
+    let mut r = Rig::new("pd-hive");
+    r.create();
+    let p = IVec3::new(0, 64, 0);
+    let bee = |health: &str| format!(r#"{{"entity_data":{{"id":"minecraft:bee","Health":{health}}},"ticks_in_hive":0,"min_ticks_in_hive":600}}"#);
+    let bees = [bee("10.0"), bee("1e300")].join(",");
+    let comps = sim::components::try_load(&format!(r#"{{"minecraft:bees":[{bees}]}}"#), usize::MAX).expect("读得懂");
+    let nest = Stack { comps, ..Stack::named("bee_nest", 1).expect("物品表里应有蜂巢") };
+    let o = r.opened();
+    let world = crate::WorldEdit(&mut o.streamer, &o.lod);
+    let sight = ::game::access::Sight(&world);
+    let mut e = sim::place::Edits::new(&sight, &mut o.camera.game.lv);
+    e.set(p, world::blocks::reg().default_of("bee_nest").expect("方块表里应有蜂巢"));
+    e.unpack(p, nest);
+    e.flush();
+    e.finish();
+    drop(e);
+    assert!(!r.game().mobs.hives.contains_key(&p), "前提：还没走一刻，蜜蜂还没住进去");
+    r.close();
+
+    r.reopen(JIA);
+    let home: Vec<_> = r.game().mobs.hives.get(&p).expect("蜂巢应存下来").bees.iter().map(|b| b.health).collect();
+    assert_eq!(home, [10.0, 10.0]);
+    r.close();
+}

@@ -6,6 +6,7 @@
 
 use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
+use crate::commands::nbt::Tag;
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, num, on, vec, with, withb};
 use crate::gamerules::Rule;
@@ -714,6 +715,10 @@ pub struct Level {
     pub(crate) poi: Option<std::sync::Arc<crate::mob::poi::States>>,
     /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
     pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
+    /// 人附近的蜂巢里有谁（`Mobs::lend_hives` 每刻抄来）；连蜜蜂搬走的、从物品放下来的（`Mobs::take_hives` 拿走）。
+    pub(crate) hives: Vec<(IVec3, crate::mob::bee::Hive)>,
+    pub(crate) hives_taken: Vec<IVec3>,
+    pub(crate) hives_placed: Vec<(IVec3, crate::mob::bee::Hive)>,
     /// 有带 `Brain` 的生物时，记下碰撞箱变了的格子给它们重新找路（`ServerLevel.sendBlockUpdated`）。
     pub(crate) watch_shapes: bool,
     pub(crate) shape_changes: Vec<IVec3>,
@@ -893,6 +898,9 @@ impl Level {
             client_side: false,
             poi: None,
             poi_changes: Vec::new(),
+            hives: Vec::new(),
+            hives_taken: Vec::new(),
+            hives_placed: Vec::new(),
             watch_shapes: false,
             shape_changes: Vec::new(),
             res_none: Default::default(),
@@ -1522,6 +1530,13 @@ impl Edits<'_> {
         if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
         }
+        // 表里的 `copy_components`、`copy_state`：精准采集的蜂巢、蜂箱带着蜜蜂和蜂蜜
+        if kind(id) == Kind::Beehive && tool.is_some_and(|t| crate::enchantment::read(&t, crate::enchantment::ENCHANTMENTS).iter().any(|e| e.0 == "minecraft:silk_touch")) {
+            let bees = self.lv.hives.iter().find(|h| h.0 == p).map(|h| h.1.clone()).unwrap_or_default().to_tag();
+            let honey = Tag::Compound([("honey_level".to_string(), Tag::String(crate::place::num(id, "honey_level").to_string()))].into());
+            let more = [("minecraft:bees".to_string(), Some(bees)), ("minecraft:block_state".to_string(), Some(honey))].into();
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| crate::components::apply(s, &more));
+        }
         if !title.is_empty() {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
         }
@@ -1551,6 +1566,20 @@ impl Edits<'_> {
     /// 同 `destroy`；who = 玩家亲手挖的（掉落事件、方块被破坏事件里带上）。
     /// 掉东西时先算出列表、触发掉落事件，再按列表掉；方块改掉以后触发方块被破坏事件。
     pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
+        self.drop_by(p, id, tool, drop, who);
+        if kind(id) != Kind::Fire {
+            self.lv.events.push(Event::Broke { pos: p, id });
+        }
+        let left = self.leftover(id);
+        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
+        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
+        self.set(p, left);
+        self.set_flags = keep;
+        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
+    }
+
+    /// [`Self::destroy_by`] 里掉东西的那一段（`Block.playerDestroy`）：算掉落、过掉落事件、掉出来，方块不动。
+    pub(crate) fn drop_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
         // 生存模式的玩家挖掉、工具采集不了本来不掉东西的，掉落事件也照样触发（列表为空，mod-events「掉落事件」）
         let survival = who.is_some_and(|w| !w.creative());
         if drop || survival {
@@ -1567,15 +1596,6 @@ impl Edits<'_> {
                 }
             }
         }
-        if kind(id) != Kind::Fire {
-            self.lv.events.push(Event::Broke { pos: p, id });
-        }
-        let left = self.leftover(id);
-        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
-        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
-        self.set(p, left);
-        self.set_flags = keep;
-        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }
 
     pub fn pop(&mut self, p: IVec3, stack: Stack) {

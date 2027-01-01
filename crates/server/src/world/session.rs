@@ -407,6 +407,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     // 通用机械的网：缓冲写回各段再存
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
     settle_wear(g);
+    g.lend_to_mobs();
     let player = PlayerData::of(g);
     // 有人骑着的坐骑写在骑手的文件里，不写进世界，不然再打开时多一只（`Entity.shouldBeSaved`）
     let ridden: Vec<u32> = g.riders().map(|r| r.1).collect();
@@ -468,6 +469,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     for id in g.other_levels() {
         g.in_level(id, w, |g, w| {
             sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
+            g.lend_to_mobs();
             let mut d = save::DimensionData::capture(&g.drops, save::LevelData::local(&g.lv), &g.mobs);
             d.border = g.lv.border.save();
             d.forceloads = g.lv.forceloads.iter().copied().collect();

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 const GRAY: u32 = 0xFFAA_AAAA;
 const RED: u32 = 0xFFFF_5555;
+const BLUE: u32 = 0xFF55_55FF;
 /// 材料页（`itemGroup.ingredients`）。
 const INGREDIENTS: Tab = Tab::Items(8);
 
@@ -112,6 +113,49 @@ fn jar_tooltip_order_color_level() {
         g.enchantments = all;
         let want = [line("Curse of Vanishing", RED), line("Sharpness V", GRAY), line("Unbreaking III", GRAY), line("Mending", GRAY)];
         assert_eq!(extra_lines(&g, FOUR), want);
+    });
+}
+
+// enchantments / 提示框里的附魔 / 先后、颜色、等级（附了魔的蜂巢：几只蜜蜂在附魔上面，蜂蜜在下面，照 `ItemStack.addDetailsToTooltip`）
+#[test]
+fn tooltip_of_an_enchanted_hive() {
+    let g = gui(some());
+    let hive = with("bee_nest", r#"{"minecraft:enchantments":{"minecraft:mending":1},"minecraft:bees":[],"minecraft:block_state":{"honey_level":"3"}}"#);
+    let lines: Vec<_> = stack_lines(&g, &hive).into_iter().map(|l| l.0).collect();
+    let at = |t: &str| lines.iter().position(|l| l.contains(t)).unwrap_or_else(|| panic!("没有 {t}：{lines:?}"));
+    let (bees, ench, honey) = (at("container.beehive.bees"), at("经验修补"), at("container.beehive.honey"));
+    assert!(bees < ench && ench < honey, "{lines:?}");
+}
+
+/// 附魔给的属性写在名字下面的那几行，标题和物品自己的修饰符一样。
+#[test]
+fn tooltip_attributes() {
+    let json = r#"{"description":{"translate":"enchantment.minecraft.unbreaking"},"supported_items":["minecraft:stick"],"weight":1,"max_level":5,"anvil_cost":1,"slots":["mainhand"],
+        "min_cost":{"base":1,"per_level_above_first":1},"max_cost":{"base":10,"per_level_above_first":1},
+        "effects":{"minecraft:attributes":[{"id":"t:dig","attribute":"minecraft:mining_efficiency","amount":{"type":"minecraft:levels_squared","added":1},"operation":"add_value"}]}}"#;
+    let dig = Enchantment::from_bytes("t:dig", json.as_bytes()).unwrap_or_else(|e| panic!("读不懂：{e:?}"));
+    let mut g = gui(Arc::new(Enchantments::new(vec![Arc::new(dig)], BTreeMap::new())));
+    let mut lang = (*g.lang).clone();
+    lang.extend([("item.modifiers.mainhand", "在主手时："), ("attribute.modifier.plus.0", "+%s %s"), ("attribute.name.mining_efficiency", "挖掘效率")].map(|(k, v)| (k.to_string(), v.to_string())));
+    g.lang = Arc::new(lang);
+    let lines = stack_lines(&g, &with("stick", r#"{"minecraft:enchantments":{"t:dig":3}}"#));
+    assert_eq!(lines[1..], [line("耐久 III", GRAY), line("", GRAY), line("在主手时：", GRAY), line("+10 挖掘效率", BLUE)]);
+}
+
+/// 官方的附魔经过网上那一趟（`to_bytes`、`from_bytes`）以后，属性那几行照样有。
+#[test]
+fn jar_tooltip_attributes() {
+    in_child(concat!(module_path!(), "::jar_tooltip_attributes"), || {
+        let all = official();
+        let path = assets::find_jar(None).expect("要本机的官方 26.3 jar");
+        let mut g = Gui::new(Some(assets::Jar::open(&path).expect("打不开官方 jar")), None, "en_us");
+        let sent = all.iter().map(|e| Arc::new(Enchantment::from_bytes(&e.id, &e.to_bytes()).unwrap_or_else(|x| panic!("{} 读不懂：{x:?}", e.id))));
+        g.enchantments = Arc::new(Enchantments::new(sent.collect(), all.tags().clone()));
+        let lines = |comps: &str| stack_lines(&g, &with("stick", comps))[1..].to_vec();
+        let dig = [line("Efficiency V", GRAY), line("", GRAY), line("When in Main Hand:", GRAY), line("+26 Mining Efficiency", BLUE)];
+        assert_eq!(lines(r#"{"minecraft:enchantments":{"minecraft:efficiency":5}}"#), dig);
+        let wet = [line("Aqua Affinity", GRAY), line("", GRAY), line("When on Head:", GRAY), line("+400% Submerged Mining Speed", BLUE)];
+        assert_eq!(lines(r#"{"minecraft:enchantments":{"minecraft:aqua_affinity":1}}"#), wet);
     });
 }
 
