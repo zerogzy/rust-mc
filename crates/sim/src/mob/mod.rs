@@ -1310,7 +1310,7 @@ impl Mobs {
         let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps().is_empty())) else {
             return Killer { by, worn: Vec::new(), weapon: Vec::new() };
         };
-        let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let weapon = gear[0].as_ref().filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS));
         Killer { by, worn: enchantment_helper::worn(gear, &self.enchantments), weapon }
     }
 
