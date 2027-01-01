@@ -62,7 +62,7 @@ fn bad(why: impl Into<String>) -> CodecError {
 
 /// ITEM_STACK 编码长度上界：每个变长整数按五字节，标识符按 UTF-8 字节数。
 pub(crate) fn bound(i: &ItemStack) -> usize {
-    if i.is_empty() { 1 } else { 15 + i.components.iter().map(|(id, b)| 10 + id.as_str().len() + b.len()).sum::<usize>() }
+    i.wire_bound()
 }
 
 pub fn write(s: &Stack) -> ItemStack {

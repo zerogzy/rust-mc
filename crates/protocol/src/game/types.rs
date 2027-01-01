@@ -267,6 +267,11 @@ pub struct ItemStack {
 }
 
 impl ItemStack {
+    /// 计入队列的线上大小上界，包含组件名和内容。
+    pub fn wire_bound(&self) -> usize {
+        if self.is_empty() { 1 } else { 15 + self.components.iter().map(|(id, b)| 10 + id.as_str().len() + b.len()).sum::<usize>() }
+    }
+
     pub const EMPTY: ItemStack = ItemStack { item: 0, count: 0, components: Vec::new() };
 
     pub fn new(item: u32, count: i32) -> ItemStack {

@@ -214,6 +214,9 @@ impl Default for Seen {
     }
 }
 
+// 一次整包和补发的一格各不超过 8 MiB。队列积压时先不展开新的物品，下一刻从差异继续。
+const BUSY: usize = 16 << 20;
+
 impl Seen {
     pub fn state_id(&self) -> i32 {
         self.state_id
@@ -251,6 +254,9 @@ impl Seen {
             return;
         }
         let (c, inv) = (&game.menu, &game.inv);
+        if to.queued_bytes() >= BUSY {
+            return;
+        }
         // 发不出去的已经断了，下一刻会收到他离开的事件；下同
         if self.id != c.id && c.id == 0 {
             let _ = to.send(ClientboundContainerClose { container_id: self.id });
@@ -273,6 +279,9 @@ impl Seen {
         for k in 0..own_count {
             let now = own(inv, k);
             if self.own[k] != now {
+                if to.queued_bytes() >= BUSY {
+                    break;
+                }
                 let _ = to.send(ClientboundSetPlayerInventory { slot: to_wire(k), contents: wire(&now) });
                 self.own[k] = now;
             }
@@ -308,9 +317,10 @@ impl Seen {
         // 先给包头和每格的空物品各留够地方。装不下的格子随后单独发。
         let mut left = ((8usize << 20) - 32 - c.slots.len()).saturating_sub(stack::bound(&carried_item));
         let mut items = Vec::with_capacity(c.slots.len());
-        let mut later = Vec::new();
+        let mut later = None;
         for (i, &r) in c.slots.iter().enumerate() {
-            let mut now = c.get(inv, r);
+            // 第一格放不下的随整包补发。后面先留空，不展开，下一刻按实际内容补。
+            let mut now = if later.is_none() { c.get(inv, r) } else { None };
             let item = wire(&now);
             let extra = stack::bound(&item) - 1;
             if extra <= left {
@@ -318,7 +328,7 @@ impl Seen {
                 items.push(item);
             } else {
                 items.push(ItemStack::EMPTY);
-                later.push((i, r));
+                later = Some((i, item));
             }
             if let Some(k) = own_of(r) {
                 self.own[k] = now.take();
@@ -327,9 +337,8 @@ impl Seen {
         }
         let state_id = self.next();
         let _ = to.send(ClientboundContainerSetContent { container_id: c.id, state_id, items, carried_item });
-        for (i, r) in later {
+        if let Some((i, item_stack)) = later {
             let state_id = self.next();
-            let item_stack = wire(&c.get(inv, r));
             let _ = to.send(ClientboundContainerSetSlot { container_id: c.id, state_id, slot: i as i16, item_stack });
         }
     }
@@ -342,6 +351,9 @@ impl Seen {
                 None => &mut self.slots[i],
             };
             if *was != now {
+                if to.queued_bytes() >= BUSY {
+                    return;
+                }
                 let item_stack = wire(&now);
                 *was = now;
                 let state_id = self.next();

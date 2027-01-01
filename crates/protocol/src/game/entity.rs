@@ -240,7 +240,7 @@ game_packet! {
         entity: i32 = VAR_INT,
         slots: Vec<(EquipmentSlot, ItemStack)> = list_max(equipment(), ClientboundSetEquipment::MAX_SLOTS),
     }
-    size(p) { 8 + p.slots.len() * 64 }
+    size(p) { 8 + p.slots.iter().map(|(_, s)| 5 + s.wire_bound()).sum::<usize>() }
 }
 
 impl ClientboundSetEquipment {

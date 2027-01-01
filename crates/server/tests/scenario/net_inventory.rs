@@ -540,6 +540,83 @@ fn 全量同步送到两个大容器和鼠标上的物品() {
     r.stays();
 }
 
+/// 用同一份名字造出需要在线上展开的容器。
+fn box_with_titles(slots: usize, title_chars: usize) -> Stack {
+    let title = "名".repeat(title_chars);
+    let inside = st("stick", 1).expect("应有木棍").with_title(Name::new(&title));
+    st("shulker_box", 1).expect("应有潜影盒").with_contents(vec![Some(inside); slots])
+}
+
+// net-inventory / 背包经包同步 / 接收停住时全量和增量包都按物品字节计账
+#[test]
+fn 接收停住时物品组件计入排队字节() {
+    let mut r = Room::new(GameMode::Survival);
+    let boxed = box_with_titles(8, 4 << 10);
+    let payload: usize = stack::write(&boxed).components.iter().map(|(_, bytes)| bytes.len()).sum();
+    assert!(payload > 64 << 10, "前提：组件远大于包头和格子号");
+    r.put(AT, "chest", &[(0, Some(boxed.clone()))]);
+    r.g.inv.carried = Some(boxed.clone());
+    r.on(A, |g, w| g.open_menu(chest(AT), w.block(AT.x, AT.y, AT.z), w));
+    let to = r.s.players[A].connection.clone();
+
+    // 先只推进发送方，计量之后再让对端读取。
+    let check = |r: &mut Room, what: &str, copies: usize| {
+        let before = to.queued_bytes();
+        r.s.send(&mut r.g);
+        let added = to.queued_bytes().saturating_sub(before);
+        assert!(added >= copies * payload, "{what}排队只记了 {added} 字节，应至少计入 {} 字节组件", copies * payload);
+        r.collect(|_| {});
+        r.same();
+    };
+    check(&mut r, "全量的格子和鼠标", 2);
+    r.g.inv.items[9] = Some(boxed.clone());
+    check(&mut r, "单格增量", 1);
+    r.g.inv.offhand = Some(boxed.clone());
+    check(&mut r, "界面外的背包格增量", 1);
+    r.g.inv.carried = Some(boxed.with_title(Name::new("换名后")));
+    check(&mut r, "鼠标增量", 1);
+}
+
+// net-inventory / 开着的容器经包同步 / 接收停住时分批补发全量包放不下的物品
+#[test]
+fn 接收停住时大容器按队列余量补发() {
+    const MIB: usize = 1 << 20;
+    const BOXES: usize = 5;
+    let mut r = Room::new(GameMode::Survival);
+    let boxed = box_with_titles(192, 8 << 10);
+    let mut out = FriendlyByteBuf::new();
+    ITEM_STACK.encode(&mut out, &stack::write(&boxed)).expect("前提：单件大容器能编码");
+    let size = out.len();
+    drop(out);
+    assert!((4 * MIB + 1..5 * MIB).contains(&size), "前提：一条消息只装得下一件，4 MiB 接收队列也只能单独收一件，实际 {size} 字节");
+    let slots: Vec<_> = (0..BOXES).map(|i| (i, Some(boxed.clone()))).collect();
+    r.put(AT, "chest", &slots);
+    r.on(A, |g, w| g.open_menu(chest(AT), w.block(AT.x, AT.y, AT.z), w));
+    let to = r.s.players[A].connection.clone();
+
+    // 两层队列合计达到 16 MiB 时应暂停补发。给越线的一件及包头留出余量。
+    let bound = 16 * MIB + size + (64 << 10);
+    assert!(BOXES * size > bound, "前提：一次展开所有格子会超过排队上界");
+    for _ in 0..BOXES {
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.send(&mut r.g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "接收方停住时排了 {queued} 字节，上界是 {bound} 字节");
+    }
+    r.collect(|_| {});
+    let received = |r: &Room| (0..BOXES).filter(|&i| !r.people[A].view.slot(i).is_empty()).count();
+    assert!(received(&r) <= 1, "发送端未再推进就读到了多件大容器，接收队列容量被绕过");
+    for _ in 0..=2 * BOXES {
+        if received(&r) == BOXES {
+            break;
+        }
+        r.tick();
+    }
+    assert_eq!(received(&r), BOXES, "恢复接收后，所有延期的格子都应到齐");
+    r.same();
+    r.stays();
+}
+
 // item-data / 没有物品拿着就释放 / 客户端看过又没了（全量同步后增量清空）
 #[test]
 fn 全量同步后增量清空释放名字() {
@@ -766,6 +843,45 @@ fn 当场看得到() {
     r.same();
     r.pump();
     assert_eq!(r.people[A].got, [], "没有再点就不再发");
+}
+
+// net-inventory / 点击由服务端结算 / 拒绝写坏的预测物品
+#[test]
+fn 写坏的预测物品不触发点击() {
+    let mut r = stone_chest();
+    let mut malformed = item("shulker_box", 1);
+    let inside = world::Identifier::of("rust_mc", "inside").expect("组件名合法");
+    // 写了有一格，但没有写这一格的物品。
+    malformed.components.push((inside, net::Bytes::from_static(&[1])));
+    assert!(stack::check(&malformed).is_err(), "前提：预测中的容器内容截断了");
+
+    let v = &r.people[A].view;
+    let click = ServerboundContainerClick {
+        container_id: v.id,
+        state_id: v.state_id,
+        slot_num: 0,
+        button_num: 0,
+        container_input: ContainerInput::Pickup,
+        changed_slots: vec![(0, ItemStack::EMPTY)],
+        carried_item: item("stone", 64),
+    };
+    for carried in [false, true] {
+        let mut bad = click.clone();
+        if carried {
+            bad.carried_item = malformed.clone();
+        } else {
+            bad.changed_slots[0].1 = malformed.clone();
+        }
+        r.send(A, bad);
+        r.pump();
+        assert!(r.people[A].got.is_empty(), "坏预测不应触发物品同步，坏的是鼠标上的物品：{carried}");
+        assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (st("stone", 64), None), "坏预测不应移动石头");
+    }
+    r.send(A, click);
+    r.pump();
+    assert_eq!((r.boxed(AT)[0].clone(), r.g.inv.carried.clone()), (None, st("stone", 64)), "同一个点击带合法预测时应当拿起石头");
+    r.same();
+    r.stays();
 }
 
 // net-inventory / 点击由服务端结算 / 编号对不上
