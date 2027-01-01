@@ -74,9 +74,9 @@ impl Worn {
         if !self.broke && self.gear == gear && Arc::ptr_eq(&self.all, all) {
             return false;
         }
-        (self.gear, self.all) = (gear.clone(), all.clone());
+        (self.gear, self.all) = (gear, all.clone());
         let broke = std::mem::take(&mut self.broke);
-        let was = std::mem::replace(&mut self.list, worn(&gear, all));
+        let was = std::mem::replace(&mut self.list, worn(&self.gear, all));
         let key = |h: &Held| (Arc::as_ptr(&h.enchantment), h.level, h.slot);
         broke || !was.iter().map(key).eq(self.list.iter().map(key))
     }
@@ -105,7 +105,7 @@ impl Worn {
         let n = (damage / 4.0).max(1.0) as u16;
         let mut broken = 0;
         for k in slots {
-            if self.gear[k + 2].clone().is_some_and(|s| wears_when_hurt(&s, cause)) && self.lose(k + 2, n, random) {
+            if self.gear[k + 2].as_ref().is_some_and(|s| wears_when_hurt(s, cause)) && self.lose(k + 2, n, random) {
                 broken += 1;
             }
         }
@@ -136,9 +136,9 @@ impl Worn {
         let slots = [main, off].into_iter().chain(armor);
         for (pending, slot) in std::mem::take(&mut self.pending).into_iter().zip(slots) {
             if let Some((id, n)) = pending
-                && slot.clone().is_some_and(|s| s.id == id)
+                && slot.as_ref().is_some_and(|s| s.id == id)
             {
-                *slot = slot.clone().and_then(|s| s.wear(n));
+                *slot = slot.take().and_then(|s| s.wear(n));
             }
         }
     }
@@ -150,7 +150,8 @@ impl Worn {
 
     /// 玩家手里、身上的东西掉 `n` 点耐久（`ItemStack.hurtAndBreak`）。
     pub fn wear(&self, s: Stack, n: u16, random: Random) -> Slot {
-        s.clone().wear(durability_change(&s, &self.all, random, n))
+        let n = durability_change(&s, &self.all, random, n);
+        s.wear(n)
     }
 }
 

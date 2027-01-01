@@ -44,8 +44,8 @@ impl Inventory {
     }
 
     /// 原版 hasRemainingSpaceForItem。
-    fn has_space(s: Slot, o: &Stack) -> bool {
-        s.is_some_and(|s| s.same(o) && s.count < Self::slot_max(&s))
+    fn has_space(s: &Slot, o: &Stack) -> bool {
+        s.as_ref().is_some_and(|s| s.same(o) && s.count < Self::slot_max(s))
     }
 
     /// 一格最多放几个：`Container.getMaxStackSize(ItemStack)`，物品自己的上限和 99 取小。
@@ -55,13 +55,13 @@ impl Inventory {
 
     /// getSlotWithRemainingSpace：先看选中格，再看副手（40），再 0..36。
     fn slot_with_space(&self, id: &Stack) -> Option<usize> {
-        if Self::has_space(self.items[self.selected].clone(), id) {
+        if Self::has_space(&self.items[self.selected], id) {
             return Some(self.selected);
         }
-        if Self::has_space(self.offhand.clone(), id) {
+        if Self::has_space(&self.offhand, id) {
             return Some(40);
         }
-        (0..36).find(|&i| Self::has_space(self.items[i].clone(), id))
+        self.items.iter().position(|s| Self::has_space(s, id))
     }
 
     pub fn free_slot(&self) -> Option<usize> {
@@ -79,7 +79,7 @@ impl Inventory {
             let slot = self.slot_with_space(&s).or_else(|| self.free_slot());
             if let Some(i) = slot {
                 let dst = self.slot_mut(i);
-                let have = dst.clone().map_or(0, |d| d.count);
+                let have = dst.as_ref().map_or(0, |d| d.count);
                 let n = s.max().saturating_sub(have).min(s.count);
                 *dst = s.with(have + n);
                 s.count -= n;
@@ -122,7 +122,7 @@ impl Inventory {
     fn add_resource(&mut self, item: Stack, count: i32) -> i32 {
         let Some(i) = self.slot_with_space(&item).or_else(|| self.free_slot()) else { return count };
         let dst = self.slot_mut(i);
-        let have = dst.clone().map_or(0, |d| d.count);
+        let have = dst.as_ref().map_or(0, |d| d.count);
         let n = (Self::slot_max(&item).saturating_sub(have) as i32).min(count);
         if n == 0 {
             return count;
@@ -138,7 +138,7 @@ impl Inventory {
     /// 带数据的（电脑的编号、标签）要整个一样才算有（ItemStack.isSameItemSameComponents）。
     pub fn add_and_pick(&mut self, s: Stack) {
         let same = |x: &Stack| x.id == s.id && x.tag == s.tag && x.data == s.data;
-        if let Some(i) = (0..36).find(|&i| self.items[i].clone().is_some_and(|x| same(&x))) {
+        if let Some(i) = self.items.iter().position(|s| s.as_ref().is_some_and(&same)) {
             if i < 9 {
                 self.selected = i;
             } else {

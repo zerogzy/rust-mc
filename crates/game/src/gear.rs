@@ -56,14 +56,17 @@ impl Gear {
     /// 每刻：算护甲和手里的武器、换了护甲出声。返回哪几格换了。
     pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) -> Vec<Change> {
         p.vitals.guard = guard(inv);
-        p.vitals.weapon = sim::item_modifiers::weapon(inv.selected_stack().as_ref());
+        p.vitals.weapon = sim::item_modifiers::weapon(inv.items[inv.selected].as_ref());
         self.modifiers(p, inv, all);
         self.ticks += 1;
         let mut changes = Vec::new();
         for k in 0..4 {
-            let now = inv.armor[k].clone();
+            let now = &inv.armor[k];
+            if now == &self.last[k] {
+                continue;
+            }
             let was = std::mem::replace(&mut self.last[k], now.clone());
-            if now.clone().map(|s| s.id) == was.clone().map(|s| s.id) {
+            if now.as_ref().map(|s| s.id) == was.as_ref().map(|s| s.id) {
                 continue;
             }
             changes.push((k, was, now.clone(), self.ticks));
@@ -71,16 +74,19 @@ impl Gear {
             if self.ticks <= 20 {
                 continue;
             }
-            let Some(id) = now.map(|s| s.id).filter(|&id| fits_armor(k, id)) else { continue };
+            let Some(id) = now.as_ref().map(|s| s.id).filter(|&id| fits_armor(k, id)) else { continue };
             // 彩灯串不是护甲，也响皮革的
             if let Some(name) = armor(id).map_or(Some("item.armor.equip_leather"), |a| a.equip_sound) {
                 p.sound(name, 1.0, 1.0, 0.0);
             }
         }
         // LivingEntity.onEquipItem：副手换上 `equippable` 说是副手的（盾牌）也响。掉耐久不算换
-        let (now, was) = (inv.offhand.clone(), std::mem::replace(&mut self.last_off, inv.offhand.clone()));
-        let same = |a: Stack, b: Stack| a.same(&Stack { damage: a.damage, ..b });
-        if self.ticks > 20 && now.is_some_and(|s| was.is_none_or(|o| !same(s.clone(), o)) && sim::armor::equip_slot(&s).is_some_and(|k| k == "offhand")) {
+        if inv.offhand == self.last_off {
+            return changes;
+        }
+        let was = std::mem::replace(&mut self.last_off, inv.offhand.clone());
+        let same = |a: &Stack, b: Stack| a.same(&Stack { damage: a.damage, ..b });
+        if self.ticks > 20 && inv.offhand.as_ref().is_some_and(|s| was.is_none_or(|o| !same(s, o)) && sim::armor::equip_slot(s).is_some_and(|k| k == "offhand")) {
             p.sound("item.armor.equip_generic", 1.0, 1.0, 0.0);
         }
         changes
