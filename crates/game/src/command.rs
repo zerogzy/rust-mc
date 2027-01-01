@@ -167,14 +167,7 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         &self.g.mobs
     }
     fn prepare_damage(&mut self, by: u32) {
-        self.g.mobs.world.drops = self.g.lv.game_rules.on(sim::gamerules::Rule::MOB_DROPS);
-        let gear = self.g.people().find(|p| p.id == by).map(|p| {
-            let [feet, legs, chest, head] = p.inv.armor.clone();
-            [p.inv.selected_stack(), p.inv.offhand.clone(), feet, legs, chest, head]
-        });
-        if let Some(gear) = gear {
-            self.g.mobs.gear.insert(by, gear);
-        }
+        self.g.prepare_mob_damage(by);
     }
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View)) {
         f(&mut self.g.mobs, &self.w)
@@ -353,6 +346,18 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
 pub type Lines = Vec<(String, u32)>;
 
 impl Game {
+    /// 命令和模组都能在生物停刻时击杀，按动手时的规则和装备结算。
+    pub(crate) fn prepare_mob_damage(&mut self, by: u32) {
+        self.mobs.world.drops = self.lv.game_rules.on(sim::gamerules::Rule::MOB_DROPS);
+        let gear = self.people().find(|p| p.id == by).map(|p| {
+            let [feet, legs, chest, head] = p.inv.armor.clone();
+            [p.inv.selected_stack(), p.inv.offhand.clone(), feet, legs, chest, head]
+        });
+        if let Some(gear) = gear {
+            self.mobs.gear.insert(by, gear);
+        }
+    }
+
     /// 本地玩家是谁：命令里的名字和 UUID。
     pub fn set_me(&mut self, me: sim::commands::Me) {
         self.cmd.engine.me = me.clone();

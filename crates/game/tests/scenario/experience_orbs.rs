@@ -407,6 +407,41 @@ fn 独自捡球立刻离线时奖励跟人走() {
 }
 
 #[test]
+fn 停刻时模组击杀按动手人的装备和最新规则结算() {
+    use sim::hooks::Cmd;
+    for drops in [true, false] {
+        let mut g = game(GameMode::Survival);
+        g.set_me(Me::new("Alice", 1));
+        let mut b = Someone::new(Me::new("Bob", 2), GameMode::Survival);
+        b.player = Player::new(FEET, GameMode::Survival);
+        b.spawned = true;
+        b.inv = Default::default();
+        b.inv.items[0] = Stack::named("iron_sword", 1);
+        let bob = g.join(b);
+        let frozen = g.execute("tick freeze", PermissionLevel::Admins, &mut Flat);
+        assert!(frozen.error.is_none(), "{:?}", frozen.error);
+        let mob = g.mobs.spawn(Kind::Cow, FEET + DVec3::X * 5.0, false, false);
+        g.mobs.world.drops = !drops;
+        g.mobs.gear.remove(&bob);
+        assert!(g.lv.game_rules.set(Rule::MOB_DROPS, i32::from(drops)));
+        let kill = Cmd::edit_mobs(move |cx| {
+            assert_eq!(cx.id, bob);
+            assert_eq!(cx.mobs.world.drops, drops);
+            assert_eq!(cx.mobs.gear[&bob][0].as_ref().unwrap().name(), "iron_sword");
+            let i = cx.mobs.find(mob).unwrap();
+            assert!(cx.mobs.hurt(&*cx.edits, i, 99999.0, cx.id, None, 0.0));
+        });
+        g.lv.asks.push(Cmd::To(bob, Box::new(kill)));
+        g.tick_all(&mut Flat, &mut [] as &mut [(u32, NoHost)]);
+        assert!(!g.lv.tick.runs());
+        assert!(!g.mobs.get(mob).unwrap().alive());
+        g.settle_pending_xp(&Flat);
+        let n = g.lv.orbs.iter().map(|o| o.count * o.value).sum::<i32>();
+        assert!(if drops { (1..=3).contains(&n) } else { n == 0 }, "掉落 {drops}，给了 {n}");
+    }
+}
+
+#[test]
 fn 世界额外一刻的死亡奖励只归死者() {
     let mut g = hooked(|r| r.on::<LivingExperienceDrop>(Prio::Normal, |_, ctx| {
         ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));

@@ -189,6 +189,7 @@ impl Game {
 
     /// 模组连着生物一起改的一步（pointblank-mod）。
     fn edit_mobs(&mut self, step: &sim::hooks::MobStep, w: &mut impl EditWorld) {
+        self.prepare_mob_damage(self.id);
         let mut items = crate::bus::items_of(&self.inv);
         let (past, who) = (&self.past, self.id);
         let past = |id: u32, seen: f64| past.seen_by(who, seen)?.of(id);
