@@ -783,7 +783,7 @@ fn enchanted(jar: &std::path::Path) {
             let mut lv = level();
             lv.enchantments = all.clone();
             let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-            let who = Actor::new(&player, pick);
+            let who = Actor::new(&player, pick.clone());
             let start = Instant::now();
             for i in 0..DIGS {
                 let p = IVec3::new((i % 100) as i32, 63 - (i / 10_000) as i32, ((i / 100) % 100) as i32);
