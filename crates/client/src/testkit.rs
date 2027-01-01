@@ -81,9 +81,11 @@ impl std::ops::DerefMut for Interact {
 /// 交互场景的测试台（mod-interaction-events）：一个玩家、物品栏、测试世界（y < 64 是石头）、`Level`、`Mobs`、
 /// 交互状态和掉落物。`Level` 和 `Mobs` 装上同一套事件总线。玩家站在 (0.5, 64, 0.5) 的石头上，朝 +Z（`y_rot` = 0）。
 ///
-/// 每刻只走交互（`Interact::tick`，结尾执行 `lv.events` 里的玩家命令），不走生物的 AI、玩家物理。
+/// 每刻只走交互（`Interact::tick`，结尾执行 `lv.events` 里的玩家命令）和换装备（`Gear::tick`，照游戏里的先后在交互后面），
+/// 不走生物的 AI、玩家物理。
 pub struct Rig {
     pub p: sim::player::Player,
+    pub gear: ::game::gear::Gear,
     pub inv: crate::inventory::Inventory,
     pub w: Flat,
     pub lv: sim::level::Level,
@@ -103,7 +105,7 @@ impl Rig {
         mobs.set_hooks(hooks);
         let mut p = sim::player::Player::new(DVec3::new(0.5, 64.0, 0.5), mode);
         (p.y_rot, p.x_rot, p.on_ground) = (0.0, 0.0, true);
-        Self { p, inv: Default::default(), w: Flat::default(), lv, mobs, it: Default::default(), items: crate::game::Drops::new(), shift: false }
+        Self { p, gear: Default::default(), inv: Default::default(), w: Flat::default(), lv, mobs, it: Default::default(), items: crate::game::Drops::new(), shift: false }
     }
 
     /// 在玩家正前方 2 格（脚底 (0.5, 64, 2.5)）放一只生物，准星对准它的身体中间。返回它的编号。
@@ -131,6 +133,7 @@ impl Rig {
         let shift = self.shift;
         carry_key(&mut self.p, &self.lv.hooks, shift);
         self.it.tick(&mut self.p, shift, &mut self.inv, &mut self.w, &mut self.lv, &mut nobody(&mut self.mobs));
+        self.gear.tick(&mut self.p, &self.inv, &self.lv.enchantments);
     }
 
     /// 按下一次右键，走一刻（之后下一刻就能再右键）。

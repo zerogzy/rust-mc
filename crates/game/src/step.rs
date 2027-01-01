@@ -161,6 +161,8 @@ impl Game {
         self.moment(Moment::LevelPre, w);
         if ran {
             self.world_part(w, &mut world);
+        } else {
+            self.lend_to_mobs();
         }
         laps.split("world", &mut since);
         for (id, alive, t) in &mut people {
@@ -285,7 +287,7 @@ impl Game {
         // 重生会换一个新的玩家，所以每刻照设置写一遍
         self.player.left_handed = self.client.left_handed;
         self.brief_enchantments();
-        self.player.vitals.worn.settle(&mut self.inv.armor);
+        crate::gear::settle(&mut self.player, &mut self.inv);
         let changes = self.gear.tick(&mut self.player, &self.inv, &self.lv.enchantments);
         if real {
             let who = crate::bus::actor(&self.player, &self.inv);
@@ -320,7 +322,7 @@ impl Game {
         let mut picked = self.drops.pick_up(&*w, &self.player, &mut self.inv, &mut self.lv, self.player.mode == GameMode::Creative);
         let creative = self.player.mode == GameMode::Creative;
         let (reach, inv) = (self.player.bbox().inflate(DVec3::new(1.0, 0.5, 1.0)), &mut self.inv);
-        picked.extend(self.mobs.pick_arrows(&reach, creative, |item| sim::item::Stack::new(item, 1).with(1).is_some_and(|s| inv.add(s, creative) == 0)));
+        picked.extend(self.mobs.pick_arrows(&reach, creative, |s| inv.add(s, creative) == 0));
         self.own_events(w);
         picked
     }
@@ -330,15 +332,16 @@ impl Game {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
         crate::bus::settle_death(&mut self.player, &mut self.inv, &mut self.lv);
-        self.player.vitals.worn.settle(&mut self.inv.armor);
+        crate::gear::settle(&mut self.player, &mut self.inv);
         self.check_menu(w);
         self.own_events(w);
     }
 
-    /// 登记了的附魔抄给世界。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
+    /// 登记了的附魔、实体标签抄给世界（重读数据包时一起换，附魔总是新的 `Arc`，所以只比它）。没有人准备好时世界照样走，生物的装备要看它，所以不等到 [`Self::gear_part`]。
     fn brief_enchantments(&mut self) {
         if !std::sync::Arc::ptr_eq(&self.lv.enchantments, self.cmd.engine.enchantments()) {
             self.lv.enchantments = self.cmd.engine.enchantments().clone();
+            self.lv.entity_tags = self.cmd.engine.entity_tags();
         }
     }
 

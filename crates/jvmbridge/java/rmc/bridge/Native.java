@@ -285,6 +285,27 @@ public final class Native {
     /** 读完文件以后第 index 项的值，列表是每个元素一段。 */
     public static native String[] configRead(int index);
 
+    // ---- 踩着、碰着方块的实体（openspec 变更 bridge-hooks，design.md D2） ----
+    /** 受一次伤，source 是 DamageType 的 msgId；返回伤没伤着；不在 stepOn、entityInside 里时返回 -1、什么都不做。 */
+    public static native int hurtTouching(String source, float amount);
+
+    /** 速度；不在这种回调里是 null。 */
+    public static native double[] motionTouching();
+
+    public static native boolean setMotionTouching(double x, double y, double z);
+
+    /** 是哪种生物。 */
+    static native String typeTouching();
+
+    /** Player.startUsingItem：开始按住用，最多 ticks 刻。只在用物品的回调里有用。 */
+    public static native void startUsing(int ticks);
+
+    /** 正在回调的走桥生物：挪到这里；不在它的回调里什么都不做。 */
+    public static native void mobSetPos(double x, double y, double z);
+
+    /** 正在回调的走桥生物：照 Entity.move 挪这么多，返回挪完的位置；不在它的回调里是 null。 */
+    public static native double[] mobMove(double x, double y, double z);
+
     // ---- 物品的 super（compat-bridge-2 design.md D7） ----
     /** 吃完的默认结算：饥饿值、饱和、数量减 1。不在吃完的回调里时返回 false、什么都不做。 */
     public static native boolean superFinish();
@@ -321,13 +342,13 @@ public final class Native {
      * 注册一种生物。
      *
      * @param category MobCategory 的名字
-     * @param nums 宽、高、眼高、跟踪范围、更新间隔、离玩家远也生成、幼年的倍数（0 是没重写）、幼年的眼高
+     * @param nums 宽、高、眼高、跟踪范围、更新间隔、离玩家远也生成、幼年的倍数（0 是没重写）、幼年的眼高、音调乘多少
      * @param goalInts 每条 5 个：选择器（0 行为、1 目标）、优先级、方式（0 引擎的、1 包着引擎的、2 全在 Java）、重写了哪些方法、标志位
      * @param goalTexts 每条 3 个：引擎那条的种类名、类名、文字参数
      * @param goalNums 每条 4 个数
      * @param food isFood 说是的物品
-     * @param sounds 平时、幼年平时、受伤、死亡；没有是空串
-     * @param overrides 位：aiStep 1、getWalkTargetValue 2、shouldDropLoot 4、addAdditionalSaveData 8、readAdditionalSaveData 16
+     * @param sounds 平时、幼年平时、受伤、死亡、脚步；没有是空串
+     * @param overrides 位：aiStep 1、getWalkTargetValue 2、shouldDropLoot 4、addAdditionalSaveData 8、readAdditionalSaveData 16，后面的见 Mobs.CALLED
      * @return 这种生物在桥这边的下标；没注册上是 -1
      */
     static native int registerMob(String path, String category, float[] nums, String[] attrNames, double[] attrValues, int[] goalInts,
@@ -357,6 +378,12 @@ public final class Native {
 
     /** 引擎的落脚点打分：0 Animal、1 Monster。不在落脚点打分的回调里是 0。 */
     public static native float mobSuperWalk(int kind);
+
+    /** 右键生物时引擎的喂食那一半，返回用没用掉。不在 mobInteract 里是 false。 */
+    public static native boolean mobSuperInteract();
+
+    /** AgeableMob.finalizeSpawn：一群里第一只以后的，5% 是小的。返回现在是不是小的。 */
+    public static native boolean mobSuperFinalizeSpawn();
 
     // 下面几个只在生物的回调（Goal、aiStep）里有用，别处什么都不做、返回 false
     public static native boolean mobMoveTo(double x, double y, double z, double speed);

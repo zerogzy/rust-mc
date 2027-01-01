@@ -302,7 +302,7 @@ impl Eff {
         }
         let eye = Self::eye(p);
         let held = inv.selected_stack();
-        let name = held.map_or("", |s| s.name());
+        let name = held.clone().map_or("", |s| s.name());
         let empty_bucket = name == "bucket";
         let full_bucket = name.ends_with("_bucket") && name != "bucket" || reg().mod_bucket(name).is_some();
         let item = held.map_or(world::AIR, |s| s.id);

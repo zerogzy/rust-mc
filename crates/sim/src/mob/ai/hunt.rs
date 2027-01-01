@@ -126,10 +126,14 @@ impl GoalCtx<'_> {
         Some(self.mobs.shoot_arrow(self.m, item, from, dir, pow, uncertainty, power))
     }
 
-    /// 点着一个实体（`igniteForTicks`）。
+    /// 紧跟在打 `e` 的那一下（[`GoalCtx::super_do_hurt_target`]）后面：点着它（`igniteForTicks`），玩家要真打伤了才着。
     pub fn ignite(&mut self, e: EntityRef, ticks: i32) {
         match e {
-            EntityRef::Human(id) => self.mobs.out.ignite.push((id, ticks)),
+            EntityRef::Human(id) => {
+                if let Some(i) = self.mobs.out.hits.iter().rposition(|h| h.3 == id) {
+                    self.mobs.out.ignite.push((i, ticks));
+                }
+            }
             EntityRef::Mob(id) => {
                 if let Some(o) = self.mobs.get_mut(id) {
                     o.ignite(ticks.clamp(0, i16::MAX as i32) as i16);
@@ -141,7 +145,7 @@ impl GoalCtx<'_> {
     /// 给射出去的箭加上效果（`Arrow.addEffect`）；`id` 是 [`Self::shoot_arrow`] 返回的。
     pub fn add_arrow_effect(&mut self, id: u32, effect: crate::effect::MobEffectInstance) {
         if let Some(a) = self.mobs.shots.iter_mut().find(|s| s.id == id).and_then(|s| s.arrow.as_mut()) {
-            a.effect = Some(effect);
+            a.add_effect(effect);
         }
     }
 
@@ -156,7 +160,7 @@ impl GoalCtx<'_> {
         let who = crate::effect::Removed { id: m.id, pos: m.pos, bbox: m.bbox(), player: false };
         let effects: Vec<_> = m.effects.iter().map(|x| (x.effect, x.amplifier)).collect();
         self.mobs.out.edits.push(Box::new(move |e| {
-            e.explode_with(who.pos, power, 4.0, interaction, 0);
+            e.explode_with(who.pos, power, 4.0, interaction, 0, true);
             e.lv.clouds.extend(cloud);
             e.mob_removed(&who, &effects);
         }));

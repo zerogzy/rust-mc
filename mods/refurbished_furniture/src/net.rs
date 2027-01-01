@@ -119,7 +119,7 @@ fn make(cx: &mut EditCx, p: IVec3, all: bool) {
     if !all {
         let Some(out) = bench::result(cx.edits, p, &cx.items.slots[..36]) else { return };
         // 拿到鼠标上：叠得上才拿
-        let have = match cx.items.carried {
+        let have = match cx.items.carried.clone() {
             None => 0,
             Some(c) if c.same(&out) && c.count as u32 + out.count as u32 <= c.max() as u32 => c.count,
             _ => return,
@@ -134,7 +134,7 @@ fn make(cx: &mut EditCx, p: IVec3, all: bool) {
         let Some(out) = bench::result(cx.edits, p, &cx.items.slots[..36]) else { return };
         // 先在一份拷贝上试：扣了材料以后放不放得下
         let mut trial = cx.items.clone();
-        if stow(&mut trial, out) > 0 {
+        if stow(&mut trial, out.clone()) > 0 {
             return;
         }
         if bench::make(cx.edits, p, &mut cx.items.slots[..36]).is_none() {

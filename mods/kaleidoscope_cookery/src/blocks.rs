@@ -264,8 +264,8 @@ impl BlockBehaviour for Piece {
     }
 
     /// 蒸笼上能再叠一个。
-    fn can_be_replaced(&self, id: BlockId, item: BlockId, _: bool) -> bool {
-        self.k == K::Steamer && on(id, "half") && reg().item_id(id) == Some(item)
+    fn can_be_replaced(&self, id: BlockId, item: BlockId, _: bool) -> Option<bool> {
+        (self.k == K::Steamer && on(id, "half") && reg().item_id(id) == Some(item)).then_some(true)
     }
 
     fn can_survive(&self, v: &BlockView, id: BlockId, p: IVec3) -> bool {
@@ -449,7 +449,7 @@ pub fn fill(c: &mut BlockCtx, p: IVec3, s: &modapi::Stack) {
         K::Recipe => recipe_item::placed(c, p, s),
         K::Fruit => {
             let items = unpack(s, shelf::BASKET);
-            be(c, p).items[..shelf::BASKET].copy_from_slice(&items);
+            be(c, p).items[..shelf::BASKET].clone_from_slice(&items);
         }
         _ => {}
     }
@@ -460,7 +460,7 @@ fn drops(ev: &mut BlockDrops, items: &[Slot], data: &[u16; 4]) {
     let id = ev.state;
     let own = |ev: &mut BlockDrops, f: &dyn Fn(modapi::Stack) -> modapi::Stack| {
         let name = reg().block(id).name;
-        ev.drops.iter_mut().filter(|s| s.name() == name).for_each(|s| *s = f(*s));
+        ev.drops.iter_mut().filter(|s| s.name() == name).for_each(|s| *s = f(s.clone()));
     };
     match kind(id) {
         K::Bite2 if num(id, "position") == 0 => ev.drops.clear(),
@@ -471,7 +471,7 @@ fn drops(ev: &mut BlockDrops, items: &[Slot], data: &[u16; 4]) {
         K::Teapot => ev.drops = teapot::drops(items, data),
         K::Banner => ev.drops = trash::banner_drop(data).into_iter().collect(),
         K::Steamer => ev.drops = steamer::drops(id, items),
-        K::Recipe => ev.drops = items.first().copied().flatten().into_iter().collect(),
+        K::Recipe => ev.drops = items.first().cloned().flatten().into_iter().collect(),
         K::Fruit => own(ev, &|s| pack(s, &items[..shelf::BASKET.min(items.len())])),
         K::OilPot => own(ev, &|s| stove::oil_pot(s, data[0], data[1] as u8)),
         K::Plate | K::Stack | K::Cup | K::Teacup => ev.drops = deco::drops(id),

@@ -74,7 +74,7 @@ static WORN: ModDef = ModDef {
     init: |r| {
         r.register_worn_layer(|_, ctx| {
             let extra = ctx.extra.iter().map(|(id, _)| id.clone()).collect();
-            SEEN.lock().unwrap().push((ctx.wearer, ctx.armor[3].map(|s| s.name()), extra));
+            SEEN.lock().unwrap().push((ctx.wearer, ctx.armor[3].clone().map(|s| s.name()), extra));
         });
     },
 };
@@ -91,7 +91,7 @@ fn people_and_stands() {
     let hooks = Arc::new(build(&[&WORN], &Env::default()).unwrap());
     let helmet = Stack::named("stone", 1);
     assert!(helmet.is_some());
-    let gear = |other| crate::curio::Gear { armor: [None, None, None, helmet], extra: vec![("mymod:back".into(), helmet.unwrap())], other, ..Default::default() };
+    let gear = |other| crate::curio::Gear { armor: [None, None, None, helmet.clone()], extra: vec![("mymod:back".into(), helmet.clone().unwrap())], other, ..Default::default() };
     let p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
     let bare = ModRender::none();
     let mods = ModRender { content: RenderContent::of(&hooks), player: bare.player, layers: true };
@@ -129,7 +129,7 @@ static ARMORY: ModDef = ModDef {
         r.item("vest", ItemProps::of().armor(plate(2, 3.0)));
         r.item("cap", ItemProps::of().armor(plate(3, 2.0)));
         r.on::<EquipmentChange>(Prio::Normal, |ev, _| {
-            CHANGES.lock().unwrap().push((ev.slot, ev.from.map(|s| s.name()), ev.to.map(|s| s.name())));
+            CHANGES.lock().unwrap().push((ev.slot, ev.from.clone().map(|s| s.name()), ev.to.clone().map(|s| s.name())));
         });
     },
 };
@@ -158,7 +158,7 @@ fn using_armor_swaps_it() {
         assert_eq!(g.player.vitals.guard.armor, 3.0, "前提：先穿着护甲值 3 的");
         g.act(Action::UseItem, &mut w);
         g.tick(&mut w, &mut NoHost::default());
-        assert_eq!((g.inv.armor[2], g.inv.items[0]), (own("plate"), own("vest")));
+        assert_eq!((g.inv.armor[2].clone(), g.inv.items[0].clone()), (own("plate"), own("vest")));
         assert_eq!((g.player.vitals.guard.armor, g.player.vitals.guard.toughness), (5.0, 1.0));
     });
 }
@@ -172,7 +172,7 @@ fn armor_only_fits_its_slot() {
             let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Armor(k)).expect("有盔甲格") as i16;
             let container_id = g.menu.id;
             g.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::Pickup }, &mut w);
-            (g.inv.carried, g.inv.armor[k])
+            (g.inv.carried.clone(), g.inv.armor[k].clone())
         };
         assert_eq!(put(&mut g, 3), (own("plate"), None), "头盔格不收胸甲");
         assert_eq!(put(&mut g, 2), (None, own("plate")));

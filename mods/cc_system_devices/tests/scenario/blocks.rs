@@ -44,7 +44,7 @@ fn 拆了再放() {
     let got = loose(&mut r);
     assert_eq!(got.iter().map(|s| item_state(s).0).collect::<Vec<_>>(), [Some(id)]);
     assert_eq!(r.at(AT), AIR);
-    r.g.inv.items[r.g.inv.selected] = Some(got[0]);
+    r.g.inv.items[r.g.inv.selected] = Some(got[0].clone());
     r.g.player.pos = FEET;
     let hit = sim::collide::BlockHit { pos: AT - IVec3::Y, normal: IVec3::Y, point: AT.as_dvec3() + glam::DVec3::new(0.5, 0.0, 0.5), inside: false };
     r.g.act(game::Action::UseItemOn { hit }, &mut r.w);

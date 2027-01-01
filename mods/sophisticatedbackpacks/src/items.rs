@@ -36,7 +36,7 @@ impl BlockBehaviour for Backpack {
     fn use_without_item(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3, player: &modapi::Player, _: Hit) -> InteractionResult {
         if player.crouching {
             let Some((_, None)) = c.held() else { return InteractionResult::Pass };
-            let s = c.items(pos).first().copied().flatten();
+            let s = c.items(pos).first().cloned().flatten();
             c.set_item(pos, 0, None);
             c.set(pos, if reg().is(state, "waterlogged", "true") { modapi::id_of("water").unwrap_or(AIR) } else { AIR });
             c.set_held(s);
@@ -68,7 +68,7 @@ impl ItemBehaviour for BackpackItem {
         let Some(block) = reg().default_of(name(s.id)) else { return InteractionResult::Fail };
         let p = u.player();
         let how = Use { pos: hit.pos, face: hit.face, point: hit.point, inside: hit.inside, yaw: p.y_rot, pitch: p.x_rot, shift: true };
-        let Some((pos, _)) = c.edits().place_as(block, how, &Actor::new(p, Some(s))) else { return InteractionResult::Fail };
+        let Some((pos, _)) = c.edits().place_as(block, how, &Actor::new(p, Some(s.clone()))) else { return InteractionResult::Fail };
         // 创造模式手上的不少：放下的是复制的一份（getBackpackCopy）
         if u.creative() {
             lv.copy_pack(&mut s);
@@ -128,7 +128,7 @@ impl ItemBehaviour for BackpackItem {
 /// 产物接着用原料里那件的内容。
 fn keep(out: &mut Stack, grid: &[Slot], from: impl Fn(&Stack) -> bool) {
     if let Some(g) = grid.iter().flatten().find(|g| from(g)) {
-        (out.tag, out.title, out.comps) = (g.tag, g.title, g.comps);
+        (out.tag, out.title, out.comps) = (g.tag, g.title.clone(), g.comps.clone());
     }
 }
 

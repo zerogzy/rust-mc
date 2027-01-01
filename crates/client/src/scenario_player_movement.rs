@@ -81,6 +81,73 @@ impl Pair {
 
 const FEET: DVec3 = DVec3::new(0.5, 64.0, 0.5);
 
+// player-movement / 服务端转头 / 骑着也转，相对轴按客户端收到时的朝向算
+#[test]
+fn 骑着也转头() {
+    use sim::hooks::command::PermissionLevel;
+    let mut s = Pair::new(FEET, Flat::default());
+    let cow = s.g.mobs.spawn(sim::mob::Kind::Cow, FEET, false, false);
+    s.g.ride = Some(cow);
+    s.serve();
+    assert_eq!(s.g.ride, Some(cow), "前提：坐稳了");
+    let out = s.g.execute("rotate @s ~370 ~110", PermissionLevel::Gamemasters, &mut s.w);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    (s.me.y_rot, s.me.x_rot) = (30.0, -40.0);
+    s.serve();
+    assert_eq!(s.g.ride, Some(cow));
+    assert_eq!((s.me.y_rot, s.me.x_rot), (400.0, 70.0));
+    assert_eq!((s.me.pos, s.corrected), (FEET, 1));
+    let report = s.position.walk(&s.me, Keys::default()).expect("转了要报");
+    assert_eq!((report.y_rot, report.x_rot), (400.0, 70.0));
+    s.conn.send(report).unwrap();
+    s.serve();
+    assert_eq!((s.g.player.y_rot, s.g.player.x_rot), (400.0, 70.0));
+}
+
+// player-movement / 服务端转头 / 相对角相减或相加溢出也不回报无穷
+#[test]
+fn 相对角溢出不回报无穷() {
+    use sim::hooks::command::PermissionLevel;
+    for (was, here) in [(-2e38_f32, 0.0), (0.0, 2e38_f32)] {
+        let mut s = Pair::new(FEET, Flat::default());
+        s.g.player.y_rot = was;
+        s.me.y_rot = here;
+        let out = s.g.execute("execute rotated 0 0 run rotate @s ~200000000000000000000000000000000000000 15", PermissionLevel::Gamemasters, &mut s.w);
+        assert!(out.error.is_none(), "{:?}", out.error);
+        let want = if was == 0.0 { 2e38_f32 } else { was };
+        assert_eq!(s.g.player.y_rot, want);
+        let rotations = &s.g.walks.as_ref().unwrap().rotations;
+        assert!(matches!(rotations[..], [(0, sim::commands::Rotation::Angles(t))] if t.0[0] == (true, want - was)));
+        s.serve();
+        assert!(s.me.y_rot.is_finite());
+        assert_eq!(s.me.y_rot, here);
+        assert_eq!(s.me.x_rot, 15.0);
+        s.tick(Keys::default());
+        assert!(!s.lost);
+    }
+}
+
+// player-movement / 服务端转头 / 转向和传送按命令先后生效
+#[test]
+fn 转向和传送按命令先后生效() {
+    use sim::hooks::command::PermissionLevel;
+    let mut s = Pair::new(FEET, Flat::default());
+    for cmd in ["rotate @s 10 20", "tp @s 3.5 64 0.5 ~5 ~10", "rotate @s ~20 -15"] {
+        let out = s.g.execute(cmd, PermissionLevel::Gamemasters, &mut s.w);
+        assert!(out.error.is_none(), "{cmd}：{:?}", out.error);
+    }
+    s.serve();
+    assert_eq!(s.me.pos, FEET + DVec3::X * 3.0);
+    assert_eq!((s.me.y_rot, s.me.x_rot), (35.0, -15.0));
+    assert_eq!(s.corrected, 2);
+    let out = s.g.execute("rotate @s facing 3.5 64 10.5", PermissionLevel::Gamemasters, &mut s.w);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    s.me.pos.x += 10.0;
+    s.serve();
+    assert_eq!((s.me.y_rot, s.me.x_rot), (45.0, 0.0));
+    assert_eq!(s.corrected, 2);
+}
+
 // player-movement / 移动由客户端算 / 走一段两边一样
 #[test]
 fn 走一段两边一样() {

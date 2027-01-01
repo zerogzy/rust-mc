@@ -77,7 +77,7 @@ fn top(p: IVec3) -> DVec3 {
 
 /// 主手里的 (物品, 数量)。
 fn held(g: &Game) -> Option<(BlockId, u8)> {
-    g.held.map(|s| (s.id, s.count))
+    g.held.clone().map(|s| (s.id, s.count))
 }
 
 /// 用完把 `toggle_also_sets` 设回 None（断言失败时也设回，免得影响同一线程后面的测试）。
@@ -114,7 +114,7 @@ fn 拿着方块右键方块的反应优先() {
     let (mut g, _r) = game(&[]);
     toggle_off_at_p0(&g);
     let dirt = stack("minecraft:dirt", 64);
-    g.held = Some(dirt);
+    g.held = Some(dirt.clone());
     g.right_click(P0, UP, top(P0));
     assert!(prop(&g, P0, "rmc_test_a:toggle", "on"), "on 应变成真");
     let above = g.world.block(P0 + IVec3::Y);
@@ -129,7 +129,7 @@ fn 潜行时拿着东西跳过方块的反应() {
     let (mut g, _r) = game(&[]);
     toggle_off_at_p0(&g);
     let dirt = stack("minecraft:dirt", 64);
-    g.held = Some(dirt);
+    g.held = Some(dirt.clone());
     g.sneak(true);
     g.right_click(P0, UP, top(P0));
     assert!(!prop(&g, P0, "rmc_test_a:toggle", "on"), "潜行时 on 应还是假");
@@ -163,7 +163,7 @@ fn use_item_on自己处理() {
     g.world.set(P0, before);
     let was = prop(&g, P0, "rmc_test_a:keyhole", "locked");
     let diamond = stack("minecraft:diamond", 5);
-    g.held = Some(diamond);
+    g.held = Some(diamond.clone());
     g.right_click(P0, UP, top(P0));
     assert_eq!(prop(&g, P0, "rmc_test_a:keyhole", "locked"), !was, "locked 应取反");
     assert_eq!(held(&g), Some((diamond.id, 5)), "手里应还是 5 个钻石");

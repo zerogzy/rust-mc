@@ -77,6 +77,128 @@ fn cow_follows_wheat_around_a_wall() {
     assert!(d < 4.0, "离人还有 {d}，在 {}", m.list[0].pos);
 }
 
+/// 受惊的牛撞着两格高的玻璃墙不往上跳（`MoveControl.tick`：下一个路点比脚高才跳），也不会顶着墙不走了。
+#[test]
+fn scared_cow_does_not_jump_at_a_wall() {
+    let mut v = Flat::default();
+    let glass = world::id_of("glass").unwrap();
+    for k in -4..=4 {
+        for p in [(k, -4), (k, 4), (-4, k), (4, k)] {
+            for y in 64..66 {
+                v.0.insert(IVec3::new(p.0, y, p.1), glass);
+            }
+        }
+    }
+    let (mut bumps, mut cells) = (0, HashSet::new());
+    for n in 0..8 {
+        let mut m = empty();
+        m.spawn(Kind::Cow, at(0.5 + n as f64 * 0.1, 0.5), false, false);
+        let mut e = env(at(0.5, 60.5));
+        e.prey = false;
+        for _ in 0..600 {
+            m.list[0].scare = 100;
+            m.tick(&v, &e);
+            let c = &m.list[0];
+            assert!(c.pos.y == 64.0, "跳起来了：{}", c.pos);
+            bumps += c.has(flag::BUMP) as u32;
+            cells.insert((n, c.cell()));
+        }
+    }
+    assert!(bumps > 20, "前提：撞着过墙，{bumps} 刻");
+    // 里面是 7 × 7，每只都到处跑
+    assert!(cells.len() > 8 * 20, "一共只到过 {} 格", cells.len());
+}
+
+/// 一格高的台阶照样跳上去。
+#[test]
+fn cow_jumps_up_a_block() {
+    let (mut v, mut m) = (Flat::default(), empty());
+    for x in -6..=6 {
+        for z in -6..=4 {
+            v.0.insert(IVec3::new(x, 64, z), world::STONE);
+        }
+    }
+    m.spawn(Kind::Cow, at(0.5, 8.5), false, false);
+    let mut e = env(DVec3::new(0.5, 65.0, 0.5));
+    (e.held, e.sneaking) = (Some("wheat"), true);
+    for _ in 0..300 {
+        m.tick(&v, &e);
+    }
+    let pos = m.list[0].pos;
+    assert!(pos.y == 65.0 && pos.distance(e.pos) < 4.0, "在 {pos}");
+}
+
+/// 斜着顶着墙、还在贴着墙滑，不算走不动。
+#[test]
+fn sliding_along_a_wall_is_not_stuck() {
+    let (mut v, mut m) = (Flat::default(), empty());
+    for x in -12..=12 {
+        for y in 64..66 {
+            v.0.insert(IVec3::new(x, y, 2), world::STONE);
+        }
+    }
+    m.spawn(Kind::Cow, at(-6.5, 0.5), false, false);
+    let mut e = env(at(0.5, 60.5));
+    e.prey = false;
+    let (mut bumps, mut stuck) = (0, 0);
+    for _ in 0..100 {
+        let c = &mut m.list[0];
+        // 一直朝墙那边斜着走
+        c.path.clear();
+        (c.pace, c.goal) = (1.0, Some(c.pos + DVec3::new(8.0, 0.0, 8.0)));
+        m.tick(&v, &e);
+        bumps += m.list[0].has(flag::BUMP) as u32;
+        stuck = stuck.max(m.list[0].stuck);
+    }
+    let pos = m.list[0].pos;
+    assert!(bumps > 20 && pos.x > -4.0, "前提：顶着墙 {bumps} 刻，走到 {pos}");
+    // 刚撞上的那一两刻还没滑起来
+    assert!(stuck <= 6, "攒了 {stuck}");
+}
+
+/// 顶着什么才跳：最多高 1.125 格（`WalkNodeEvaluator.getMobJumpHeight`），贴着旁边的墙也照样看前面。
+#[test]
+fn what_a_cow_jumps_onto() {
+    let id = |n: &str| world::id_of(n).unwrap_or_else(|| panic!("前提：有方块 {n}"));
+    let snow = |n: &str| world::reg().with(id("snow"), "layers", n);
+    let stone = world::STONE;
+    // 连着北边的栅栏，横杆伸到牛跟前
+    let fence = world::reg().with(id("oak_fence"), "north", "true");
+    // 门楣：底面高 66.5，站在 65 上的牛离它只有 0.1
+    let lintel = world::reg().with(id("stone_slab"), "type", "top");
+    // 牛宽 0.9、高 1.4，南边 z = 1 是前面，东边 x = 1 是旁边。(说明, 脚高, 放什么, 往东偏多少, 跳不跳)
+    let cases: [(&str, f64, Vec<([i32; 3], BlockId)>, f64, bool); 13] = [
+        ("矮门洞", 64.0, vec![([0, 64, 1], stone), ([0, 66, 1], lintel)], 0.0, true),
+        ("从土径上矮门洞", 63.9375, vec![([0, 63, 0], id("dirt_path")), ([0, 64, 1], stone), ([0, 66, 1], lintel)], 0.0, true),
+        ("一格", 64.0, vec![([0, 64, 1], stone)], 0.0, true),
+        ("两格", 64.0, vec![([0, 64, 1], stone), ([0, 65, 1], stone)], 0.0, false),
+        ("栅栏", 64.0, vec![([0, 64, 1], fence)], 0.0, false),
+        ("从土径上一格", 63.9375, vec![([0, 63, 0], id("dirt_path")), ([0, 64, 1], stone)], 0.0, true),
+        ("方块上铺着地毯", 64.0, vec![([0, 64, 1], stone), ([0, 65, 1], id("white_carpet"))], 0.0, true),
+        ("方块上两层雪", 64.0, vec![([0, 64, 1], stone), ([0, 65, 1], snow("2"))], 0.0, true),
+        ("方块上三层雪", 64.0, vec![([0, 64, 1], stone), ([0, 65, 1], snow("3"))], 0.0, false),
+        ("头顶矮", 64.0, vec![([0, 64, 1], stone), ([0, 66, 0], stone)], 0.0, false),
+        ("贴着墙斜着上一格", 64.0, vec![([0, 64, 1], stone), ([1, 64, 0], stone), ([1, 65, 0], stone)], 0.3, true),
+        ("贴着墙，前面也是墙", 64.0, vec![([0, 64, 1], stone), ([0, 65, 1], stone), ([1, 64, 0], stone), ([1, 65, 0], stone)], 0.3, false),
+        ("前面空着", 64.0, vec![], 0.0, false),
+    ];
+    for (what, y, blocks, east, want) in cases {
+        let (mut v, mut m) = (Flat::default(), empty());
+        v.0.extend(blocks.into_iter().map(|(p, b)| (IVec3::from_array(p), b)));
+        // 顶着前面和旁边的，离 1 只差一点
+        m.spawn(Kind::Cow, DVec3::new(0.549, y, 0.549), false, false);
+        let mut cow = m.list[0].clone();
+        assert_eq!(cow.width(), 0.9, "前提");
+        cow.set(flag::BUMP, true);
+        let dir = DVec3::new(east, 0.0, 1.0).normalize();
+        let blocked = !collide::no_collision(&Land(&v), &cow.bbox().offset(dir * 0.3), Ctx::default());
+        assert_eq!(blocked, what != "前面空着", "前提：{what}");
+        assert_eq!(m.ledge(&Land(&v), &cow, dir), want, "{what}");
+        cow.set(flag::BUMP, false);
+        assert!(!m.ledge(&Land(&v), &cow, dir), "{what}：没顶着");
+    }
+}
+
 #[test]
 fn breeding_shearing_taming() {
     let (v, mut m) = (Flat::default(), empty());
@@ -269,10 +391,18 @@ fn bees_make_honey_and_sting() {
     // 拆了巢：全出来追着蜇，蜇完会死
     v.0.remove(&hive);
     m.out.hits.clear();
+    m.out.hit_by.clear();
+    let mut stings = 0;
     for _ in 0..400 {
         m.tick(&v, &e);
+        // 和游戏里一样：打伤了告诉它
+        let by = std::mem::take(&mut m.out.hit_by);
+        for (i, h) in std::mem::take(&mut m.out.hits).into_iter().enumerate() {
+            stings += 1;
+            by.iter().filter(|b| b.0 == i).for_each(|b| m.landed(h.3, b.1));
+        }
     }
-    assert!(m.hives.is_empty() && m.out.hits.len() == 3, "蜇了 {}", m.out.hits.len());
+    assert!(m.hives.is_empty() && stings == 3, "蜇了 {stings}");
     for _ in 0..1400 {
         m.tick(&v, &e);
     }
@@ -405,4 +535,36 @@ fn finds_the_same_path_far_from_the_origin() {
         assert!(near.1, "前提：原点附近走得到 {to}");
         assert_eq!(find(20_000_001, to), near, "去 {to}");
     }
+}
+
+// enchantment-loot / 抢夺、火焰附加烤熟掉落（没有附魔时不变）
+/// 牛、猪、羊、鸡各掷 200 次，着火的、没着火的，掉的东西合成一个数，和加抢夺之前（`43c50c59d`）的一样。
+#[test]
+fn plain_animal_drops_stay_the_same() {
+    // FNV-1a
+    let mut sum = 0xcbf2_9ce4_8422_2325_u64;
+    let mut add = |b: &[u8]| b.iter().for_each(|x| sum = (sum ^ u64::from(*x)).wrapping_mul(0x100_0000_01b3));
+    let mut piles = 0;
+    for kind in [Kind::Cow, Kind::Pig, Kind::Sheep, Kind::Chicken] {
+        for fire in [0, 100] {
+            let mut m = empty();
+            m.spawn(kind, at(0.5, 0.5), false, false);
+            m.list[0].fire = fire;
+            let dead = m.list[0].clone();
+            assert_eq!(dead.on_fire(), fire > 0, "前提：着没着火");
+            for _ in 0..200 {
+                m.out.events.clear();
+                let nobody = m.killer(0, Cause::Generic);
+                m.builtin_loot(&dead, &nobody);
+                for e in &m.out.events {
+                    let Event::Throw { stack, .. } = e else { continue };
+                    add(stack.name().as_bytes());
+                    add(&[stack.count]);
+                    piles += 1;
+                }
+                add(&[0xFF]);
+            }
+        }
+    }
+    assert_eq!((piles, sum), (2504, 7_131_881_942_206_152_849), "掉了几堆、掉落");
 }

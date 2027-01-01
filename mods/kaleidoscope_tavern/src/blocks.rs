@@ -403,7 +403,7 @@ pub fn register(r: &mut Registrar, open: Open) -> Vec<(&'static str, BlockKey)> 
             ev.drops.clear();
             return;
         }
-        let mixed = |item: &str| st(item, 1).map(|s| ev.block_entity.get::<Mix>().map_or(s, |m| m.write(s)));
+        let mixed = |item: &str| st(item, 1).map(|s| ev.block_entity.get::<Mix>().map_or(s.clone(), |m| m.write(s)));
         match kind(id) {
             // 熟的葡萄三成机会多一串青的
             K::Grape if ctx.random() < 0.3 => ev.drops.extend(st("green_grape", 1)),

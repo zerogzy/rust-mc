@@ -36,8 +36,8 @@ fn player(left_handed: bool) -> Player {
 fn holding(p: &Player, main: Option<Stack>, off: Option<Stack>) -> Hands {
     let mut h = Hands::default();
     for _ in 0..20 {
-        h.tick(p, 0, main);
-        h.tick_off(off);
+        h.tick(p, 0, main.clone());
+        h.tick_off(off.clone());
     }
     h
 }
@@ -125,7 +125,7 @@ fn dip(was: Stack, slot: usize, now: Stack) -> [f32; 2] {
     let mut h = holding(&p, Some(was), None);
     assert_eq!(h.height, 1.0, "前提：拿稳了");
     let each = [0; 3].map(|_| {
-        h.tick(&p, slot, Some(now));
+        h.tick(&p, slot, Some(now.clone()));
         h.height
     });
     [each[0], each.into_iter().fold(1.0, f32::min)]
@@ -135,11 +135,11 @@ fn dip(was: Stack, slot: usize, now: Stack) -> [f32; 2] {
 #[test]
 fn same_item_with_other_contents_dips() {
     let pick = Stack::named("iron_pickaxe", 1).expect("有铁镐");
-    let named = Stack { title: sim::item::title_id("老伙计"), ..pick };
+    let named = Stack { title: sim::item::Name::new("老伙计"), ..pick.clone() };
     for slot in [0, 1] {
-        assert!(dip(pick, slot, named)[0] < 0.7, "第 {slot} 格：起了名的");
-        assert_eq!(dip(pick, slot, Stack { damage: 7, ..pick }), [1.0; 2], "第 {slot} 格：只差耐久");
-        assert_eq!(dip(pick, slot, pick), [1.0; 2], "第 {slot} 格：一样的");
+        assert!(dip(pick.clone(), slot, named.clone())[0] < 0.7, "第 {slot} 格：起了名的");
+        assert_eq!(dip(pick.clone(), slot, Stack { damage: 7, ..pick.clone() }), [1.0; 2], "第 {slot} 格：只差耐久");
+        assert_eq!(dip(pick.clone(), slot, pick.clone()), [1.0; 2], "第 {slot} 格：一样的");
     }
     let some = |n| Stack::named("stone", n).expect("有石头");
     assert_eq!(dip(some(9), 0, some(8)), [1.0; 2], "用掉一个");
@@ -161,7 +161,7 @@ fn offhand_dips_for_other_contents_too() {
             both(&first(&h, &p))[1].distance(rest)
         };
         let s = stone().unwrap();
-        assert!(after(Stack { title: sim::item::title_id("老伙计"), ..s }) > 0.05);
+        assert!(after(Stack { title: sim::item::Name::new("老伙计"), ..s.clone() }) > 0.05);
         assert!(after(s) < 1e-5);
     });
 }
@@ -171,13 +171,13 @@ fn offhand_dips_for_other_contents_too() {
 fn backpack_only_dips_when_the_slot_changes() {
     crate::testkit::with_mods(concat!(module_path!(), "::backpack_only_dips_when_the_slot_changes"), &[&sophisticatedbackpacks::MOD], || {
         let a = Stack::named("sophisticatedbackpacks:backpack", 1).expect("有背包");
-        let b = Stack { tag: a.tag + 1, ..a };
-        assert_eq!(dip(a, 0, b), [1.0; 2], "同一格里内容变了");
-        let [first, low] = dip(a, 1, b);
+        let b = Stack { tag: a.tag + 1, ..a.clone() };
+        assert_eq!(dip(a.clone(), 0, b.clone()), [1.0; 2], "同一格里内容变了");
+        let [first, low] = dip(a.clone(), 1, b);
         assert!(first < 0.7, "换了格：{first}");
         assert_eq!(low, first, "只落一刻");
         // 两个一模一样的也落
-        assert_eq!(dip(a, 1, a), [first; 2]);
+        assert_eq!(dip(a.clone(), 1, a), [first; 2]);
     });
 }
 
@@ -185,8 +185,8 @@ fn backpack_only_dips_when_the_slot_changes() {
 #[test]
 fn turning_the_projector_does_not_dip() {
     let a = Stack::named("projector", 1).expect("有投影仪");
-    let b = Stack { tag: a.tag + 1, ..a };
-    assert_eq!(dip(a, 0, b), [1.0; 2]);
+    let b = Stack { tag: a.tag + 1, ..a.clone() };
+    assert_eq!(dip(a.clone(), 0, b.clone()), [1.0; 2]);
     assert!(dip(a, 1, b)[0] < 0.7);
 }
 
@@ -225,10 +225,32 @@ fn third_person_draws_both_hands() {
     });
 }
 
+// vanilla-extra-shields / 盾牌的样子：看的是画出来的那一叠，物品栏里的小人（没有模组的玩家数据）也一样
+#[test]
+fn the_raised_hand_blocks() {
+    for left in [false, true] {
+        for off in [false, true] {
+            let mut p = player(left);
+            let mut blocks = [false; 2];
+            blocks[off as usize] = true;
+            let arms = |p: &Player| {
+                let h = pose(p, 1.0, 0.0, Arms { holding: [true; 2], blocks, swing_off: false }, false, &ModRender::none()).humanoid();
+                [h.right_arm.x_rot, h.left_arm.x_rot]
+            };
+            let idle = arms(&p);
+            p.holding = off as u8 + 1;
+            let up = arms(&p);
+            let arm = (left != off) as usize;
+            assert!(up[arm] < idle[arm] - 0.5, "左撇子 {left}、副手 {off}：举着的那只抬起来，{idle:?} → {up:?}");
+            assert_eq!(up[1 - arm], idle[1 - arm], "另一只照旧");
+        }
+    }
+}
+
 #[test]
 fn the_arm_that_holds_or_swings_moves() {
     let arms = |left: bool, attack: f32, holding: [bool; 2], swing_off: bool| {
-        let h = pose(&player(left), 1.0, attack, Arms { holding, swing_off }, false, &ModRender::none()).humanoid();
+        let h = pose(&player(left), 1.0, attack, Arms { holding, swing_off, ..Arms::default() }, false, &ModRender::none()).humanoid();
         [h.right_arm.x_rot, h.left_arm.x_rot]
     };
     for left in [false, true] {

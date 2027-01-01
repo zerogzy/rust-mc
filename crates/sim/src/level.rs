@@ -6,6 +6,7 @@
 
 use crate::border::Bounds;
 use crate::collide::{Aabb, Blocks, Ctx, collect, collide_with_shapes};
+use crate::commands::nbt::Tag;
 use crate::item::{Slot, Stack};
 use crate::place::{DOWN, Edits, HORIZONTAL, UP, base, facing_of, num, on, vec, with, withb};
 use crate::gamerules::Rule;
@@ -222,7 +223,7 @@ pub struct BlockEntity {
     pub total: [u16; 4],
     pub sign: Option<Box<Sign>>,
     /// 起过名的箱子、熔炉……（Stack::title）。
-    pub title: u32,
+    pub title: crate::item::Name,
     /// 有几个人开着。
     pub viewers: u8,
     /// 头一次有人打开时编的号，0 = 还没编；认得出后来那一格是不是换了一个（[`Level::serial`]）。不存、不发，拷贝到别处的归零。
@@ -452,6 +453,8 @@ pub struct Body {
     pub on_ground: bool,
     /// 哪种生物；玩家是 None。
     pub kind: Option<crate::mob::Kind>,
+    /// 发射器能往哪几格穿：空着，而且他肯（`canUseSlot`、`canDispenserEquipIntoSlot`）。第几位是 [`crate::armor::SLOTS`] 里第几格。
+    pub free: u8,
 }
 
 impl Body {
@@ -492,7 +495,8 @@ pub enum Event {
     Push { body: usize, delta: DVec3, launch: Option<usize> },
     /// seen = 各个玩家有多少露在爆炸面前（0..1），次序和 `Level::bodies` 开头的玩家一样。
     /// by = 哪个玩家弄炸的（实体编号，0 = 不是人弄的，或者不知道）。
-    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32, by: u32 },
+    /// own = 有实体弄炸它（TNT、苦力怕、人）；没有的，举着盾牌也挡不住。
+    Explode { pos: DVec3, power: f32, seen: Vec<f32>, loud: f32, by: u32, own: bool },
     /// 火药桶的定向采矿爆炸（DirectionalMiningExplosion）：intensity = 冲击波 / 8，伤害、击退照它的 damageEntities。
     Mine { pos: DVec3, intensity: f32 },
     /// 铁砧砸到了第几个 Body（只算玩家）。
@@ -509,14 +513,14 @@ pub enum Event {
     Ring { pos: IVec3, dir: usize },
     /// 烟花火箭屁股后面的火花。
     Trail { pos: DVec3, vel: DVec3 },
-    /// 烟花炸开（item::firework 的编号）。
-    Firework { pos: DVec3, vel: DVec3, tag: u32 },
+    /// 烟花炸开，带着它的配方。
+    Firework { pos: DVec3, vel: DVec3, firework: crate::item::FireworkRef },
     /// 掏了蜂巢，又没有烟熏着。
     Rouse { pos: IVec3 },
     /// 物品栏上面的一行字（语言文件里的键；参数以 @ 开头的也是键）。
     Note { key: &'static str, args: Vec<String> },
-    /// 烟花炸到了第几个 Body。
-    Burst { body: usize, damage: f32 },
+    /// 烟花炸到了第几个 Body；`at` 是烟花在哪炸的。
+    Burst { body: usize, damage: f32, at: DVec3 },
     /// 冲走这一块里的掉落物（家具模组的马桶）。
     Swallow { min: DVec3, max: DVec3 },
     /// 末影人传送走了（`levelEvent(2018)`）：从哪一格到哪一格撒一路粒子。
@@ -546,6 +550,8 @@ pub enum Event {
     Play { pos: DVec3, name: String, volume: f32, pitch: f32, source: u8 },
     /// `stopsound`：停掉这一类的、这个名字的（完整 id）；没写的不限。
     StopSound { source: Option<u8>, name: Option<String> },
+    /// 发射器给玩家或生物 `who`（实体编号）穿上的一件，穿在 [`crate::armor::SLOTS`] 第几格；`at` = 发射器前面那一格。
+    Equip { who: u32, slot: usize, stack: Stack, at: IVec3 },
 }
 
 /// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
@@ -579,6 +585,8 @@ impl PartialOrd for Tick {
 pub struct Level {
     /// 登记了的附魔；持有命令引擎的一方每刻放进来。
     pub enchantments: Arc<crate::enchantment::Enchantments>,
+    /// 实体标签，和附魔一起放进来。
+    pub entity_tags: crate::commands::EntityTags,
     /// 游戏刻。
     pub time: u64,
     /// 一天里的时刻 0..24000。
@@ -618,6 +626,8 @@ pub struct Level {
     pub packs: Vec<Vec<Slot>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
+    /// 探险地图指过的结构：(结构 id, 起点区块)（26.3 `StructureStart.references`，最多 1）。
+    pub claimed_structures: std::collections::BTreeSet<(String, (i32, i32))>,
     pub moving: Map<IVec3, Moving>,
     pub falling: Vec<Falling>,
     pub tnt: Vec<Tnt>,
@@ -705,6 +715,10 @@ pub struct Level {
     pub(crate) poi: Option<std::sync::Arc<crate::mob::poi::States>>,
     /// 上次 [`Self::brief_mobs`] 以后兴趣点变了的格子：位置、原来的、现在的。
     pub(crate) poi_changes: Vec<(IVec3, Option<crate::mob::poi::PoiKey>, Option<crate::mob::poi::PoiKey>)>,
+    /// 人附近的蜂巢里有谁（`Mobs::lend_hives` 每刻抄来）；连蜜蜂搬走的、从物品放下来的（`Mobs::take_hives` 拿走）。
+    pub(crate) hives: Vec<(IVec3, crate::mob::bee::Hive)>,
+    pub(crate) hives_taken: Vec<IVec3>,
+    pub(crate) hives_placed: Vec<(IVec3, crate::mob::bee::Hive)>,
     /// 有带 `Brain` 的生物时，记下碰撞箱变了的格子给它们重新找路（`ServerLevel.sendBlockUpdated`）。
     pub(crate) watch_shapes: bool,
     pub(crate) shape_changes: Vec<IVec3>,
@@ -719,6 +733,8 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 对生物做的事（[`Level::touch`]），下一次生物更新之前做（`Mobs::run_effect_cmds`）。
     pub touched: Vec<crate::thrown::Touched>,
+    /// 发射器射出去的箭：(从哪, 速度, 哪一支)，在生物下一次更新之前放进去。
+    pub(crate) dispensed_arrows: Vec<(DVec3, DVec3, crate::item::Stack)>,
     /// 这一刻被拿走的死了的玩家，和身上的效果；等下一次 `tick_world` 让效果起作用。
     pub removed: Vec<(crate::effect::Removed, Vec<(crate::vitals::Effect, u8)>)>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
@@ -809,6 +825,7 @@ impl Level {
     pub fn new(seed: u64) -> Self {
         Self {
             enchantments: Arc::default(),
+            entity_tags: Default::default(),
             time: 0,
             day: 6000.0,
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
@@ -871,6 +888,7 @@ impl Level {
             mek_flow: Default::default(),
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
+            claimed_structures: Default::default(),
             seed,
             flat: false,
             reservoirs: Vec::new(),
@@ -880,6 +898,9 @@ impl Level {
             client_side: false,
             poi: None,
             poi_changes: Vec::new(),
+            hives: Vec::new(),
+            hives_taken: Vec::new(),
+            hives_placed: Vec::new(),
             watch_shapes: false,
             shape_changes: Vec::new(),
             res_none: Default::default(),
@@ -892,6 +913,7 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             touched: Vec::new(),
+            dispensed_arrows: Vec::new(),
             removed: Vec::new(),
             later: Vec::new(),
             asks: Vec::new(),
@@ -1123,7 +1145,7 @@ impl Level {
     pub fn brewed_potion(&mut self, s: &crate::item::Stack) {
         use crate::commands::{Done, Trigger};
         if crate::alchemy::PotionContents::of(s).is_some() {
-            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(*s), ..Done::default() });
+            self.notes.add(Trigger::BrewedPotion, || Done { item: Some(s.clone()), ..Done::default() });
         }
     }
 
@@ -1441,10 +1463,10 @@ impl Edits<'_> {
 
     /// 这个方块现在敲掉会掉什么。
     pub fn drops(&mut self, p: IVec3, id: BlockId, tool: Slot) -> Vec<Stack> {
-        let mut title = self.lv.entities.get(&p).map_or(0, |b| b.title);
+        let mut title = self.lv.entities.get(&p).map_or_else(Default::default, |b| b.title.clone());
         // 模组方块的名字只在类型写明时抄回物品（mod-menus design.md D6）
-        if title != 0 && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
-            title = 0;
+        if !title.is_empty() && kind(id) == Kind::Mod && !crate::block_entity::of_state(id).is_some_and(|t| t.ty.copies_name) {
+            title = Default::default();
         }
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
@@ -1474,23 +1496,30 @@ impl Edits<'_> {
         let near: Vec<BlockId> = (-1..=1).map(|d| self.get(p + IVec3::new(0, d, 0))).collect();
         let radius = self.blast;
         let lv = &mut *self.lv;
-        let mut out = rules().drops_exploded(Loot { block: id, tool, above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
+        let mut out = rules().drops_exploded(Loot { block: id, tool: tool.clone(), above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
         if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
         }
-        if title != 0 {
-            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title);
+        // 表里的 `copy_components`、`copy_state`：精准采集的蜂巢、蜂箱带着蜜蜂和蜂蜜
+        if kind(id) == Kind::Beehive && tool.is_some_and(|t| crate::enchantment::read(&t, crate::enchantment::ENCHANTMENTS).iter().any(|e| e.0 == "minecraft:silk_touch")) {
+            let bees = self.lv.hives.iter().find(|h| h.0 == p).map(|h| h.1.clone()).unwrap_or_default().to_tag();
+            let honey = Tag::Compound([("honey_level".to_string(), Tag::String(crate::place::num(id, "honey_level").to_string()))].into());
+            let more = [("minecraft:bees".to_string(), Some(bees)), ("minecraft:block_state".to_string(), Some(honey))].into();
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| crate::components::apply(s, &more));
+        }
+        if !title.is_empty() {
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
         }
         if may_have_type(kind(id))
             && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
             && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
             if let Some(include) = t.ty.drops_components {
-                let kept = crate::components::patch(full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
-                full.comps = crate::components::patch_id(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
             }
-            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full });
+            out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full.clone() });
         }
         out
     }
@@ -1508,6 +1537,20 @@ impl Edits<'_> {
     /// 同 `destroy`；who = 玩家亲手挖的（掉落事件、方块被破坏事件里带上）。
     /// 掉东西时先算出列表、触发掉落事件，再按列表掉；方块改掉以后触发方块被破坏事件。
     pub(crate) fn destroy_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
+        self.drop_by(p, id, tool, drop, who);
+        if kind(id) != Kind::Fire {
+            self.lv.events.push(Event::Broke { pos: p, id });
+        }
+        let left = self.leftover(id);
+        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
+        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
+        self.set(p, left);
+        self.set_flags = keep;
+        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
+    }
+
+    /// [`Self::destroy_by`] 里掉东西的那一段（`Block.playerDestroy`）：算掉落、过掉落事件、掉出来，方块不动。
+    pub(crate) fn drop_by(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>) {
         // 生存模式的玩家挖掉、工具采集不了本来不掉东西的，掉落事件也照样触发（列表为空，mod-events「掉落事件」）
         let survival = who.is_some_and(|w| !w.creative());
         if drop || survival {
@@ -1524,15 +1567,6 @@ impl Edits<'_> {
                 }
             }
         }
-        if kind(id) != Kind::Fire {
-            self.lv.events.push(Event::Broke { pos: p, id });
-        }
-        let left = self.leftover(id);
-        // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
-        let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
-        self.set(p, left);
-        self.set_flags = keep;
-        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
     }
 
     pub fn pop(&mut self, p: IVec3, stack: Stack) {
@@ -1757,7 +1791,7 @@ impl Edits<'_> {
 
     /// loud：多响（平常 4；别的是榴弹、火箭，画面特效由枪那边放）。by：哪个玩家弄炸的，0 = 不是人弄的。
     pub fn explode_by(&mut self, c: DVec3, power: f32, loud: f32, by: u32) {
-        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt, by);
+        self.explode_with(c, power, loud, crate::hooks::ExplosionInteraction::Tnt, by, true);
     }
 
     /// 从 `c` 往四面八方射线，打得到哪些格（`ServerExplosion.calculateExplodedPositions`），从下往上排好；`block` 是穿过这种方块去掉多少。
@@ -1796,7 +1830,7 @@ impl Edits<'_> {
     }
 
     /// 带对方块的影响（`Level.ExplosionInteraction`，mod-effects-particles design.md D8）。
-    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction, by: u32) {
+    pub fn explode_with(&mut self, c: DVec3, power: f32, loud: f32, interaction: crate::hooks::ExplosionInteraction, by: u32, own: bool) {
         use crate::hooks::ExplosionInteraction as I;
         // 哪种爆炸掉的东西会少看规则（`ServerLevel.explode` 的 `getDestroyType`）；生物的爆炸在 `mob_griefing` 关着时不动方块
         let gr = &self.lv.game_rules;
@@ -1821,7 +1855,7 @@ impl Edits<'_> {
         // 玩家在前、生物在后，和 `bodies` 一样排；炸不到的不算，都是 0
         let near = |b: &Body| (b.is_player() || b.living) && crate::wind::reaches(c, power, b.bbox.feet());
         let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
-        self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by });
+        self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by, own });
         self.blast_things(c, power as f64 * 1.5);
         let mut loot: Vec<(Stack, IVec3)> = Vec::new();
         for p in hit {
@@ -1931,11 +1965,11 @@ impl Edits<'_> {
         if was_lit {
             be.data[0] -= 1;
         }
-        let out = be.items[0].and_then(|s| rules().cook_in(reg().block(id).name, s.id));
-        let fits = out.filter(|o| be.items[2].is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
+        let out = be.items[0].clone().and_then(|s| rules().cook_in(reg().block(id).name, s.id));
+        let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
-                let fuel = be.items[1].unwrap();
+                let fuel = be.items[1].clone().unwrap();
                 let t = rules().fuel_in(reg().block(id).name, fuel.id);
                 (be.data[0], be.data[1]) = (t, t);
                 if t > 0 {
@@ -1949,13 +1983,13 @@ impl Edits<'_> {
                     be.data[2] += 1;
                     if be.data[2] >= time {
                         be.data[2] = 0;
-                        let s = be.items[0].unwrap();
+                        let s = be.items[0].clone().unwrap();
                         // 湿海绵烘干时，燃料格里的空桶变成水桶
-                        if s.name() == "wet_sponge" && be.items[1].is_some_and(|f| f.name() == "bucket" && f.count == 1) {
+                        if s.name() == "wet_sponge" && be.items[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
                             be.items[1] = Stack::named("water_bucket", 1);
                         }
                         be.items[0] = s.with(s.count - 1);
-                        let n = be.items[2].map_or(0, |x| x.count);
+                        let n = be.items[2].clone().map_or(0, |x| x.count);
                         be.items[2] = Some(Stack { count: n + o.count, ..o });
                         dirty = true;
                     }
@@ -1984,7 +2018,7 @@ impl Edits<'_> {
         let mut done = Vec::new();
         let be = self.entity(p);
         for i in 0..4 {
-            if let Some(s) = be.items[i] {
+            if let Some(s) = be.items[i].clone() {
                 if lit {
                     be.data[i] += 1;
                     if be.data[i] >= be.total[i] {

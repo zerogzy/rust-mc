@@ -112,8 +112,8 @@ fn search_look_and_place() {
     let put = b.spot("jei.transfer");
     b.click(put);
     assert!(!b.covered());
-    assert!(b.game.inv.craft[..4].iter().all(|s| s.is_some_and(|s| s.count == 1)), "四块木板应摆进合成格：{:?}", b.game.inv.craft);
-    assert_eq!(b.game.inv.items[0].map(|s| s.count), Some(5));
+    assert!(b.game.inv.craft[..4].iter().all(|s| s.clone().is_some_and(|s| s.count == 1)), "四块木板应摆进合成格：{:?}", b.game.inv.craft);
+    assert_eq!(b.game.inv.items[0].clone().map(|s| s.count), Some(5));
 }
 
 // jei / 配方窗口 / 每一类每一页都画得出来
@@ -187,7 +187,7 @@ fn every_recipe_is_listed() {
     }
     // 摆法和合成规则对得上：照格子摆一遍，合出来的就是写的那样
     for e in &t[0].list {
-        let grid: Vec<Option<Stack>> = e.slots[..9].iter().map(|s| s.items.first().copied()).collect();
+        let grid: Vec<Option<Stack>> = e.slots[..9].iter().map(|s| s.items.first().cloned()).collect();
         if grid.iter().flatten().any(|s| ["filled_map", "firework_star"].contains(&s.name())) {
             continue; // 要看里面装的是什么
         }

@@ -44,7 +44,7 @@ impl Edits<'_> {
                 t.v[1] -= 1;
             }
             if t.v[1] <= 0 {
-                let paper = self.lv.entities[&m].items[0];
+                let paper = self.lv.entities[&m].items[0].clone();
                 if let Some(p) = paper {
                     self.entity(m).items[0] = p.with(p.count - 1);
                     self.tech(m).v[1] = 20 * PAPER_SECONDS;

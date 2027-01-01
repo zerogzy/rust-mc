@@ -35,9 +35,11 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -78,6 +80,8 @@ public final class Events {
     private static final int LOAD = 15;
     private static final int SAVE = 16;
     private static final int UNLOAD = 17;
+    private static final int INCOMING = 18;
+    private static final int DAMAGE_PRE = 19;
 
     // 每刻的，和 Rust 的 ticks.rs 一一对应，一个一位
     private static final int SERVER_PRE = 1;
@@ -108,6 +112,8 @@ public final class Events {
             Map.entry(PlayerEvent.Clone.class, CLONE),
             Map.entry(LivingDamageEvent.Post.class, DAMAGE),
             Map.entry(LivingDeathEvent.class, DEATH),
+            Map.entry(LivingIncomingDamageEvent.class, INCOMING),
+            Map.entry(LivingDamageEvent.Pre.class, DAMAGE_PRE),
             Map.entry(ItemEntityPickupEvent.Pre.class, PICK_PRE),
             Map.entry(ItemEntityPickupEvent.Post.class, PICK_POST),
             Map.entry(ItemTossEvent.class, TOSS),
@@ -261,19 +267,27 @@ public final class Events {
             case CLONE:
                 return post(mod, prio, new PlayerEvent.Clone(player, People.previous(), i[0] != 0));
             case DAMAGE: {
-                // 来源，生物的后面接种类
-                String[] s = text.split(" ", 2);
-                LivingEntity who = i[0] < 0 ? player : mob(i[0], d, s[1]);
-                return post(mod, prio, new LivingDamageEvent.Post(who, DamageSources.rmcOf(s[0]), (float) d[6], (float) d[7]));
+                return post(mod, prio, new LivingDamageEvent.Post(
+                        hurt(i[0], d, text, player), DamageSources.rmcOf(text.split(" ", 2)[0]), (float) d[6], (float) d[7]));
             }
             case DEATH: {
                 LivingEntity who = i[0] < 0 ? player : mob(i[0], d, text);
                 var e = new LivingDeathEvent(who, DamageSources.rmcOf(i[0] < 0 ? text : i[1] != 0 ? "player" : "generic"));
+                // 取消了又给了血量的活下来：引擎要这个血量
+                float health = who.rmcWhileDying(() -> game().fire(e, mod, prio));
+                return new int[] {e.isCanceled() ? 1 : 0, Float.floatToRawIntBits(health)};
+            }
+            case INCOMING: {
+                DamageContainer c = container(d, text);
+                c.setPostAttackInvulnerabilityTicks(i[1]);
+                var e = new LivingIncomingDamageEvent(hurt(i[0], d, text, player), c);
                 game().fire(e, mod, prio);
-                if (e.isCanceled()) {
-                    Todo.once("取消死亡（LivingDeathEvent.setCanceled）");
-                }
-                return GO;
+                return new int[] {e.isCanceled() ? 1 : 0, Float.floatToRawIntBits(c.getNewDamage()), c.getPostAttackInvulnerabilityTicks()};
+            }
+            case DAMAGE_PRE: {
+                DamageContainer c = container(d, text);
+                game().fire(new LivingDamageEvent.Pre(hurt(i[0], d, text, player), c), mod, prio);
+                return new int[] {0, Float.floatToRawIntBits(c.getNewDamage())};
             }
             case PICK_PRE: {
                 var e = new ItemEntityPickupEvent.Pre(player, onGround(player.position(), stack(i, 0)));
@@ -300,6 +314,18 @@ public final class Events {
     private static int[] post(String mod, EventPriority prio, Event e) {
         game().fire(e, mod, prio);
         return e instanceof ICancellableEvent c && c.isCanceled() ? CANCEL : GO;
+    }
+
+    /** 受伤的是谁。text 是来源，生物的后面接种类。 */
+    private static LivingEntity hurt(int id, double[] d, String text, Player player) {
+        return id < 0 ? player : mob(id, d, text.split(" ", 2)[1]);
+    }
+
+    /** d：第 6 个是现在的伤害，第 7 个是一开始的。 */
+    private static DamageContainer container(double[] d, String text) {
+        DamageContainer c = new DamageContainer(DamageSources.rmcOf(text.split(" ", 2)[0]), (float) d[7]);
+        c.setNewDamage(Math.max((float) d[6], 0.0F));
+        return c;
     }
 
     private static MobShell mob(int id, double[] d, String type) {

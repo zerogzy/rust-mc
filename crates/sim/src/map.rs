@@ -2,6 +2,7 @@
 //!
 //! 只有拿在手里的那张在画，每刻画十六分之一；大比例尺的一个像素盖很多格，隔几格取一个样，画一刻的花费和小地图差不多。
 
+use crate::commands::nbt::Tag;
 use crate::item::{Slot, Stack};
 use crate::level::{Level, View};
 use crate::rules::{LOCK, map_id};
@@ -9,6 +10,9 @@ use glam::{DVec3, IVec3};
 use std::sync::LazyLock;
 use world::blocks::{flag, reg};
 use world::{AIR, BlockId};
+
+/// 物品上带着标记的组件。
+pub const DECORATIONS: &str = "minecraft:map_decorations";
 
 pub const SIZE: usize = 128;
 /// 最大放大到 1:16。
@@ -29,6 +33,13 @@ pub struct Map {
     pub banners: Vec<MapBanner>,
     /// 锁住的不再画（`MapItemSavedData.locked`）。
     pub locked: bool,
+    /// 标记在图外多远都画在边上（`unlimitedTracking`），探险地图是这样。
+    pub unlimited: bool,
+}
+
+/// 这叠东西是地图：`filled_map`，或者模组登记成地图的（`ItemProps::map`）。编号可能还是 0。
+pub fn is_map(s: &Stack) -> bool {
+    s.name() == "filled_map" || reg().item_of(s.id).is_some_and(|i| i.map)
 }
 
 /// 加在图上的一面旗帜（`MapBanner`）。
@@ -37,17 +48,21 @@ pub struct MapBanner {
     pub pos: IVec3,
     /// `DyeColor` 的编号。
     pub color: u8,
-    /// 起的名字（[`crate::item::title_text`]），0 是没有。
-    pub name: u32,
+    /// 起的名字，空的是没有。
+    pub name: crate::item::Name,
 }
 
 impl MapBanner {
+    fn center(&self) -> DVec3 {
+        self.pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
+    }
+
     /// `pos` 那一格是带方块实体的旗帜时，它的标记是什么（`MapBanner.fromWorld`）。
     pub fn from_world(pos: IVec3, state: BlockId, entity: Option<&crate::level::BlockEntity>) -> Option<Self> {
         let name = reg().block(state).name;
         let color = name.strip_suffix("_wall_banner").or_else(|| name.strip_suffix("_banner"))?;
         let color = crate::commands::block_nbt::DYES.iter().position(|c| *c == color)? as u8;
-        crate::level::has_entity_at(state).then(|| Self { pos, color, name: entity.map_or(0, |e| e.title) })
+        crate::level::has_entity_at(state).then(|| Self { pos, color, name: entity.map_or_else(Default::default, |e| e.title.clone()) })
     }
 }
 
@@ -62,9 +77,16 @@ const TRACKED_LIMIT: usize = 256;
 #[repr(u8)]
 pub enum MarkKind {
     Player = 0,
-    Frame = 1,
-    PlayerOffMap = 6,
-    WhiteBanner = 10,
+    Frame,
+    RedMarker,
+    BlueMarker,
+    TargetX,
+    TargetPoint,
+    PlayerOffMap,
+    PlayerOffLimits,
+    WoodlandMansion,
+    OceanMonument,
+    WhiteBanner,
     OrangeBanner,
     MagentaBanner,
     LightBlueBanner,
@@ -80,6 +102,20 @@ pub enum MarkKind {
     GreenBanner,
     RedBanner,
     BlackBanner,
+    RedX,
+    DesertVillage,
+    PlainsVillage,
+    SavannaVillage,
+    SnowyVillage,
+    TaigaVillage,
+    JungleTemple,
+    SwampHut,
+    TrialChambers,
+    AbandonedCamp,
+    AncientCity,
+    DesertPyramid,
+    Mineshaft,
+    OceanRuinWarm,
 }
 
 impl MarkKind {
@@ -91,6 +127,58 @@ impl MarkKind {
             RedBanner, BlackBanner,
         ]
     };
+
+    /// 旗帜以外的种类在注册表里的名字（`MapDecorationTypes`）。
+    const NAMES: [(MarkKind, &str); 24] = {
+        use MarkKind::*;
+        [
+            (Player, "player"),
+            (Frame, "frame"),
+            (RedMarker, "red_marker"),
+            (BlueMarker, "blue_marker"),
+            (TargetX, "target_x"),
+            (TargetPoint, "target_point"),
+            (PlayerOffMap, "player_off_map"),
+            (PlayerOffLimits, "player_off_limits"),
+            (WoodlandMansion, "mansion"),
+            (OceanMonument, "monument"),
+            (RedX, "red_x"),
+            (DesertVillage, "village_desert"),
+            (PlainsVillage, "village_plains"),
+            (SavannaVillage, "village_savanna"),
+            (SnowyVillage, "village_snowy"),
+            (TaigaVillage, "village_taiga"),
+            (JungleTemple, "jungle_temple"),
+            (SwampHut, "swamp_hut"),
+            (TrialChambers, "trial_chambers"),
+            (AbandonedCamp, "abandoned_camp"),
+            (AncientCity, "ancient_city"),
+            (DesertPyramid, "desert_pyramid"),
+            (Mineshaft, "mineshaft"),
+            (OceanRuinWarm, "ocean_ruin_warm"),
+        ]
+    };
+
+    /// 注册表里叫 `id`（完整 id）的那一种。
+    pub fn by_id(id: &str) -> Option<Self> {
+        let name = id.strip_prefix("minecraft:")?;
+        match name.strip_prefix("banner_") {
+            Some(color) => COLORS16.iter().position(|c| *c == color).map(|i| Self::BANNERS[i]),
+            None => Self::NAMES.iter().find(|(_, n)| *n == name).map(|(k, _)| *k),
+        }
+    }
+}
+
+/// 物品上带的标记（组件 `minecraft:map_decorations`）：(键, 种类, 世界坐标, 朝向)。种类认不出的不要。
+pub fn static_marks(s: &Stack) -> Vec<(String, MarkKind, DVec3, f64)> {
+    let Some(Tag::Compound(all)) = crate::components::get(s, DECORATIONS) else { return Vec::new() };
+    let one = |(key, v): (&String, &Tag)| {
+        let c = v.as_compound()?;
+        let number = |k: &str| c.get(k).and_then(Tag::as_f64);
+        let kind = MarkKind::by_id(&crate::commands::full_id(c.get("type")?.as_str()?))?;
+        Some((key.clone(), kind, DVec3::new(number("x")?, 0.0, number("z")?), number("rotation")?))
+    };
+    all.iter().filter_map(one).collect()
 }
 
 /// 图上的一个标记（MapDecoration）。
@@ -166,7 +254,7 @@ impl Map {
     }
 
     pub fn at(center: [i32; 2], scale: u8) -> Self {
-        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new(), locked: false }
+        Self { center, scale: scale.min(MAX_SCALE), pixels: vec![0; SIZE * SIZE], version: 1, step: 0, banners: Vec::new(), locked: false, unlimited: false }
     }
 
     /// 世界坐标在图上的哪（−64..64 在图里）。
@@ -175,36 +263,41 @@ impl Map {
         [((p.x - self.center[0] as f64) * k) as f32, ((p.z - self.center[1] as f64) * k) as f32]
     }
 
-    /// 一个玩家的标记；太远了没有（playerDecorationTypeAndRotation）。
-    pub fn player_mark(&self, p: DVec3, yaw: f32) -> Option<Mark> {
+    /// 世界坐标 `p` 上的一个标记（`calculateDecorationLocationAndType`）：图外的只有 [`Self::unlimited`] 的图画，画在边上；
+    /// 玩家在图外换成另外两种，不限距离的图多远都有。
+    pub fn mark(&self, kind: MarkKind, p: DVec3, yaw: f64) -> Option<Mark> {
         let [x, y] = self.spot(p);
-        let kind = if inside(x, y) {
-            MarkKind::Player
-        } else if x.abs() < 320.0 && y.abs() < 320.0 {
-            MarkKind::PlayerOffMap
-        } else {
-            return None;
+        let kind = match kind {
+            _ if inside(x, y) => kind,
+            MarkKind::Player if x.abs() < 320.0 && y.abs() < 320.0 => MarkKind::PlayerOffMap,
+            _ if !self.unlimited => return None,
+            MarkKind::Player => MarkKind::PlayerOffLimits,
+            _ => kind,
         };
-        Some(Mark { kind, x: clamp(x), y: clamp(y), rot: rotation(yaw as f64) })
+        Some(Mark { kind, x: clamp(x), y: clamp(y), rot: rotation(yaw) })
     }
 
-    /// 挂着这张图的展示框的标记，图里才有。`dir` 是框朝哪（我们的方向编号）。
+    /// 一个玩家的标记。
+    pub fn player_mark(&self, p: DVec3, yaw: f32) -> Option<Mark> {
+        self.mark(MarkKind::Player, p, yaw as f64)
+    }
+
+    /// 挂着这张图的展示框的标记。`dir` 是框朝哪（我们的方向编号）。
     pub fn frame_mark(&self, pos: IVec3, dir: usize) -> Option<Mark> {
         // Direction.get2DDataValue × 90；朝上朝下的是 -1
         const YAW: [f64; 6] = [270.0, 90.0, -90.0, -90.0, 0.0, 180.0];
-        let [x, y] = self.spot(pos.as_dvec3());
-        inside(x, y).then(|| Mark { kind: MarkKind::Frame, x: clamp(x), y: clamp(y), rot: rotation(YAW[dir]) })
+        self.mark(MarkKind::Frame, pos.as_dvec3(), YAW[dir])
     }
 
-    /// 一面旗帜的标记和名字，图里才有。
-    pub fn banner_mark(&self, b: &MapBanner) -> Option<(Mark, u32)> {
-        let [x, y] = self.spot(b.pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
-        inside(x, y).then(|| (Mark { kind: MarkKind::BANNERS[b.color as usize & 15], x: clamp(x), y: clamp(y), rot: rotation(180.0) }, b.name))
+    /// 一面旗帜的标记和名字。
+    pub fn banner_mark(&self, b: &MapBanner) -> Option<(Mark, crate::item::Name)> {
+        Some((self.mark(MarkKind::BANNERS[b.color as usize & 15], b.center(), 180.0)?, b.name.clone()))
     }
 
-    /// 拿着图右键一面旗帜（`toggleBanner`）：已经有一样的去掉，没有的加上；什么都没变是假。
+    /// 拿着图右键一面旗帜（`toggleBanner`）：已经有一样的去掉，没有的加上；什么都没变是假。图外的加不上，不限距离的图也一样。
     pub fn toggle_banner(&mut self, b: MapBanner) -> bool {
-        if self.banner_mark(&b).is_none() {
+        let [x, y] = self.spot(b.center());
+        if !inside(x, y) {
             return false;
         }
         if let Some(i) = self.banners.iter().position(|o| *o == b) {
@@ -236,7 +329,7 @@ impl Map {
         self.banners.retain(|b| {
             let [ix, iy] = pixel(b.pos.x, b.pos.z);
             let drawn = ix & 15 == step && ix > px - radius && ix < px + radius && iy >= py - radius - 1 && iy < py + radius;
-            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(*b)
+            !drawn || !v.loaded(b.pos.x >> 4, b.pos.z >> 4) || now(b.pos) == Some(b.clone())
         });
     }
 
@@ -363,7 +456,7 @@ impl Level {
         let new = if lock {
             Map { locked: true, ..m.clone() }
         } else if m.scale < MAX_SCALE {
-            Map::new(m.center[0] as f64, m.center[1] as f64, m.scale + 1)
+            Map { unlimited: m.unlimited, ..Map::new(m.center[0] as f64, m.center[1] as f64, m.scale + 1) }
         } else {
             return;
         };
@@ -374,7 +467,7 @@ impl Level {
 impl Stack {
     /// 是结果格里那种还没建新图的地图：编号带着标记位（[`ZOOM`](crate::rules::ZOOM)、[`LOCK`]）。
     pub fn pending_map(&self) -> bool {
-        self.tag != map_id(self.tag) && self.name() == "filled_map"
+        self.tag != map_id(self.tag) && is_map(self)
     }
 }
 
@@ -413,7 +506,7 @@ mod tests {
         assert_eq!(m.frame_mark(IVec3::new(64, 70, 5), 1), None);
         let mut s = Stack::named("filled_map", 1).map(|s| Stack { tag: id | ZOOM, ..s });
         lv.settle_map(&mut s);
-        let big = lv.map(s.unwrap().tag).unwrap();
+        let big = lv.map(s.clone().unwrap().tag).unwrap();
         assert_eq!((s.unwrap().tag, big.scale, big.center), (2, 1, [64, 64]));
         for _ in 0..16 {
             lv.maps[1].update(&w, at);

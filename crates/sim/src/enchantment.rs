@@ -34,6 +34,7 @@ impl crate::hooks::Registrar<'_> {
     /// （《内容取舍》），所以要有模组打开。
     pub fn vanilla_enchantments(&mut self) {
         self.ext::<Official>().0 = true;
+        self.ext::<crate::hooks::DataTypes>().enchantments = true;
     }
 }
 
@@ -71,7 +72,7 @@ pub struct Enchantment {
     pub slots: Vec<String>,
     /// 效果组件原来的写法，同步给客户端用。
     pub effects: Compound,
-    /// 解释好的效果。只有服务端有；客户端收到的是空的。
+    /// 解释好的效果。全的只有服务端有；客户端收到的只有属性，提示框要写（[`crate::item_modifiers::lines`]）。
     pub works: Works,
 }
 
@@ -178,7 +179,9 @@ impl Enchantment {
             Tag::List(l) => l.iter().map(|t| t.as_str().map(str::to_string).ok_or_else(|| format!("Not a string: {t}"))).collect(),
             t => Err(format!("Not a list: {t}")),
         };
-        Self::parse(id, &t, &plain, &plain)
+        let mut e = Self::parse(id, &t, &plain, &plain)?;
+        e.works = Works(Arc::new(crate::commands::loot::effect::shown(&e.effects)?));
+        Ok(e)
     }
 
     /// `canEnchant`
@@ -205,19 +208,28 @@ pub(crate) fn by_id(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// 登记了的附魔和它们的标签。
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Enchantments {
     /// 按 [`by_id`] 排；下标就是编号（`IdMap`）。
     list: Vec<Arc<Enchantment>>,
     /// 标签 → 成员的 id，按写的次序。
     tags: BTreeMap<String, Vec<String>>,
+    /// 附魔提供器，打开世界时读的；只有服务端有。
+    pub providers: BTreeMap<String, crate::enchantment_provider::Provider>,
+}
+
+/// 比两端都有的：提供器只在服务端，不算。
+impl PartialEq for Enchantments {
+    fn eq(&self, other: &Self) -> bool {
+        self.list == other.list && self.tags == other.tags
+    }
 }
 
 impl Enchantments {
     pub fn new(mut list: Vec<Arc<Enchantment>>, tags: BTreeMap<String, Vec<String>>) -> Self {
         list.sort_by(|a, b| by_id(&a.id, &b.id));
         list.dedup_by(|a, b| a.id == b.id);
-        Self { list, tags }
+        Self { list, tags, providers: BTreeMap::new() }
     }
 
     pub fn get(&self, id: &str) -> Option<&Arc<Enchantment>> {
@@ -308,7 +320,7 @@ fn root_style(t: &Tag) -> Style {
 pub fn create_book(id: &str, level: i32) -> Option<Stack> {
     let book = Stack::named(ENCHANTED_BOOK, 1)?;
     let stored = Tag::Compound(Compound::from([(id.to_string(), Tag::Int(level.min(255)))]));
-    Some(Stack { comps: components::patch_id(BTreeMap::from([(STORED_ENCHANTMENTS.to_string(), Some(stored))])), ..book })
+    Some(Stack { comps: components::Comps::new(BTreeMap::from([(STORED_ENCHANTMENTS.to_string(), Some(stored))])), ..book })
 }
 
 /// `EnchantmentHelper.getAvailableEnchantmentResults`

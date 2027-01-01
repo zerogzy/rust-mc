@@ -176,3 +176,11 @@
 | 模板里引擎不认的键（`HandItems`、猫的 `variant`）都留在命令那边：`/data get` 查到假的样子，每只多占一份存档，每刻的清理也不能提前走 | 采纳：只留 `CustomName`、`Invulnerable`，复查时补上 `/loot … kill` 会读的 `DeathLootTable`；测试 `template_others` |
 | 僵尸村民的衣服、羊的颜色没有测试；专用服务器那条用的是空的 NBT | 采纳：`template_others`，`结构带的生物由服务端放` 换成带年龄和血的 |
 | `/place template` 的猫不照模板的花色 | 记在 debt.md，以前就这样 |
+
+### 反复跑
+
+`买东西：走了的玩家` 原来 144 次里失败 7 次：服务端传送玩家时说了旧的绝对朝向，把刚转的头拧回去，点偏了。这是游戏的 bug，在 `fix/teleport-keeps-view`（main `64793f20b`）里修，合进来以后 600 次里失败 0 次（CI 52817907007）。
+
+### 合回前全量测试
+
+在合入 main `90a54da4a` 后的 `2b0effb51` 上，协议为 53.4，CI 52878118865 的 `release` 和 `test` 均通过，本机文件测试 209 项通过、0 项失败。村民交易对照覆盖无结构时不出售探险地图，`village_maps` 的 14 项测试通过。

@@ -53,7 +53,7 @@ impl Rig {
     }
 
     fn result(&self) -> Option<&'static str> {
-        self.sc.c.result.map(|s| s.name())
+        self.sc.c.result.clone().map(|s| s.name())
     }
 
     /// 结果格左上角在屏幕上的位置。

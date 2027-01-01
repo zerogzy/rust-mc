@@ -653,7 +653,7 @@ fn paths_shapes_and_carving() {
                 assert_eq!(region(r.outline(before)), full, "{name} 放下时的轮廓");
 
                 let new = hold(tool);
-                assert_eq!(new.unwrap().damage, 0, "工具是新的");
+                assert_eq!(new.clone().unwrap().damage, 0, "工具是新的");
                 click(&mut g, P, new, 0.5, 0.5);
                 let after = g.world.block(P);
                 assert!(r.same_block(after, b.base), "右键后应还是 {name}，是 {}", r.full_id(after));

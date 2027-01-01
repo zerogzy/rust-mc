@@ -26,7 +26,7 @@ pub fn draw(g: &mut dyn GuiGraphics, p: &dyn LocalPlayer, pt: f32, aimed: Option
     let mut x = cx - 28.0;
     for s in m.slots()[..SLOTS].iter().flatten() {
         match color_of(s) {
-            None => gui.item(&mut cv, *s, x, cy + 26.0),
+            None => gui.item(&mut cv, s.clone(), x, cy + 26.0),
             Some(c) => cv.blit(GEM, x, cy + 32.0, 16.0, 16.0, 0.0, 0.0, 0xFF00_0000 | COLOR_RGB[c as usize]),
         }
         x += 20.0;

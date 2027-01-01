@@ -18,15 +18,18 @@ pub mod cave_spider;
 pub mod client;
 pub mod creeper;
 pub mod enderman;
+pub mod exploration_maps;
 pub mod fish;
 pub mod frosted_ice;
 pub mod husk;
 pub mod iron_golem;
 pub mod items;
+pub mod loom;
 pub mod nether_wart;
 pub mod polar_bear;
 pub mod potions;
 pub mod removed;
+pub mod shield;
 pub mod skeleton;
 pub mod skeletons;
 pub mod slime;
@@ -49,10 +52,12 @@ pub const ID: &str = "vanilla_extra";
 pub fn init(r: &mut Registrar) {
     r.in_namespace("minecraft", |r| {
         r.vanilla_enchantments();
+        let shield = shield::register(r);
         let turtle = armor::register(r);
         let bow = items::register(r, turtle);
         let potions = potions::register(r);
-        let banners = banner::register(r);
+        let maps = exploration_maps::register(r);
+        let banners = banner::register(r, &maps);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
@@ -83,6 +88,7 @@ pub fn init(r: &mut Registrar) {
         };
         client::register(r, bow, &banners, &keys);
         client::potion::register(r, &potions);
+        client::shield::register(r, shield);
     });
     // 官方 jar 里的结构集，引擎自己一个都不启用（openspec 变更 vanilla-extra-villages）
     r.enable_structure_sets(&["minecraft:villages"]);

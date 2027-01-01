@@ -71,7 +71,7 @@ fn no_slot(slots: &SlotsArg, keys: &[&'static str; 3]) -> crate::hooks::command:
 
 /// 一次要写的几格。写的时候从后往前，收纳袋里少一样时前面的编号不会挪。
 fn write(c: &mut Ctx, list: Vec<(SlotRef, Slot)>) -> i32 {
-    list.into_iter().rev().filter(|(at, s)| at.set(c, *s)).count() as i32
+    list.into_iter().rev().filter(|(at, s)| at.set(c, s.clone())).count() as i32
 }
 
 /// `replace`、`fill`、`override`
@@ -110,7 +110,7 @@ fn set(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         // replace 用完就停，fill 从头再来，override 余下的清空
         let n = if fill || over { l.len() } else { l.len().min(items.len()) };
         selected += n;
-        let put = l.into_iter().take(n).enumerate().map(|(i, at)| (at, if fill { items[i % items.len()] } else { items.get(i).copied().flatten() })).collect();
+        let put = l.into_iter().take(n).enumerate().map(|(i, at)| (at, if fill { items[i % items.len()].clone() } else { items.get(i).cloned().flatten() })).collect();
         let done = write(c, put);
         tally.add(shown(c, who), done);
     }

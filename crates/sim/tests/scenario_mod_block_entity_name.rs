@@ -8,7 +8,7 @@
 
 use glam::{DVec3, IVec3};
 use modtest::{Game, RulesDir, TEST_A, block, stack};
-use sim::item::{Stack, title_id, title_text};
+use sim::item::{Name, Stack};
 use sim::level::View;
 use sim::place::Edits;
 use std::io::Write as _;
@@ -91,7 +91,7 @@ fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits) -> R) -> R {
 
 /// 用改名为 `零件` 的方块物品把 `name` 放在 `p`（客户端放好方块后调 `Edits::unpack`），确认方块实体记住了名字。
 fn place_named(g: &mut Game, p: IVec3, name: &str) {
-    let named = Stack { title: title_id("零件"), ..stack(name, 1) };
+    let named = Stack { title: Name::new("零件"), ..stack(name, 1) };
     let b = block(name);
     edit(g, |e| {
         e.set(p, b);
@@ -99,7 +99,7 @@ fn place_named(g: &mut Game, p: IVec3, name: &str) {
     });
     assert_eq!(g.world.block(p), b, "前提：{p} 应已放下 {name}");
     let be = g.lv.entities.get(&p).unwrap_or_else(|| panic!("前提：{p} 的 {name} 应有方块实体"));
-    assert_eq!(title_text(be.title), "零件", "前提：{name} 的方块实体应记住名字 零件");
+    assert_eq!(be.title.as_str(), "零件", "前提：{name} 的方块实体应记住名字 零件");
 }
 
 /// `p` 这一格的方块 `name` 掉的那一个方块物品。
@@ -108,7 +108,7 @@ fn dropped(g: &mut Game, p: IVec3, name: &str) -> Stack {
     let list = edit(g, |e| e.drops(p, b, None));
     let want = stack(name, 1).id;
     assert_eq!(list.iter().map(|s| (s.id, s.count)).collect::<Vec<_>>(), vec![(want, 1)], "{name} 应掉一个自己的方块物品，实际：{list:?}");
-    list[0]
+    list[0].clone()
 }
 
 // ---------------- 自定义名字 ----------------
@@ -125,7 +125,7 @@ fn 写明的掉落带名字() {
     place_named(&mut g, p, "rmc_test_a:bin");
     place_named(&mut g, q, "rmc_test_a:crate");
     let bin = dropped(&mut g, p, "rmc_test_a:bin");
-    assert_eq!(title_text(bin.title), "零件", "bin 掉的物品名字应是 零件");
+    assert_eq!(bin.title.as_str(), "零件", "bin 掉的物品名字应是 零件");
     let krate = dropped(&mut g, q, "rmc_test_a:crate");
-    assert_eq!(krate.title, 0, "crate 掉的物品不应有自定义名字，实际是 {}", title_text(krate.title));
+    assert_eq!(krate.title.as_str(), "", "crate 掉的物品不应有自定义名字");
 }

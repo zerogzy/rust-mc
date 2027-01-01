@@ -12,7 +12,7 @@ type Res<T> = Result<T, CommandError>;
 fn sin_at(i: f64) -> f32 {
     ((i as i64 & 65535) as f64 / 10430.378350470453).sin() as f32
 }
-fn sin(a: f32) -> f32 {
+pub(crate) fn sin(a: f32) -> f32 {
     sin_at(a as f64 * 10430.378350470453)
 }
 fn cos(a: f32) -> f32 {
@@ -87,6 +87,13 @@ impl Coords {
 /// （`Relative.Y_ROT`、`X_ROT`）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turn(pub [(bool, f32); 2]);
+
+/// 只转头。看实体时也带上服务端算出的坐标，客户端没有这个实体时用。
+#[derive(Clone, Copy, Debug)]
+pub enum Rotation {
+    Angles(Turn),
+    Look { eyes: bool, at: DVec3, target: Option<(entity::EntityId, bool)> },
+}
 
 impl Turn {
     /// 保持他自己的（`Relative.ROTATION`）。
@@ -188,7 +195,7 @@ pub(crate) fn read_rotation(r: &mut Reader) -> Res<Coords> {
 }
 
 /// 从 `from` 看 `to` 的 (偏航, 俯仰)（`CommandSourceStack.facing`、`Entity.lookAt`）。
-pub(crate) fn look(from: DVec3, to: DVec3) -> (f32, f32) {
+pub fn look(from: DVec3, to: DVec3) -> (f32, f32) {
     let d = to - from;
     let flat = (d.x * d.x + d.z * d.z).sqrt();
     let deg = |a: f64| a.to_degrees() as f32;

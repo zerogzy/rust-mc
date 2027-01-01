@@ -147,6 +147,8 @@ mod scenario_item_actions_pilots;
 #[cfg(test)]
 mod scenario_item_actions_use;
 #[cfg(test)]
+mod scenario_item_cooldowns;
+#[cfg(test)]
 mod scenario_ls_spooky_foods;
 mod play_eat;
 mod play_effects;
@@ -213,6 +215,8 @@ mod scenario_villager_trading;
 mod scenario_block_menu;
 #[cfg(test)]
 mod scenario_cartography;
+#[cfg(test)]
+mod scenario_loom;
 #[cfg(test)]
 mod scenario_mod_models;
 #[cfg(test)]
@@ -1404,7 +1408,7 @@ impl App {
                     self.camera.game.player.pos = glam::DVec3::new(0.5, 64.0, 0.5);
                     if m.starts_with("book:") {
                         self.options.recipe_book = [[true, false]; 4];
-                        self.camera.game.inv.craft = [None; 9];
+                        self.camera.game.inv.craft = [const { None }; 9];
                         self.camera.game.inv.items[9] = Stack::named("oak_planks", 12);
                         self.camera.game.inv.items[10] = Stack::named("stick", 12);
                     }
@@ -1669,7 +1673,7 @@ impl App {
                             // 要连 parcool 一起装
                             modapi::client::ClientContent::of(&c.game.lv.hooks).keys().iter().filter(|k| k.name() == "key.parcool.Crawl").for_each(|k| k.press());
                         }
-                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1),
+                        "map" => c.game.inv.items[1] = Stack::named("filled_map", 1).map(|s| Stack { tag: 1, ..s }),
                         _ => {}
                     }
                 }
@@ -1756,7 +1760,7 @@ impl App {
         if self.args.ui_test.as_deref() == Some("things:fire")
             && self.edit_test.0 == 1
             && self.camera.game.lv.rockets.len() < 3
-            && let Some(s) = self.camera.game.inv.items[3]
+            && let Some(s) = self.camera.game.inv.items[3].clone()
         {
             let x = self.camera.game.ticks as f64 * 7.0 % 40.0 - 20.0;
             self.camera.game.lv.launch(glam::DVec3::new(x, 64.0, 34.0), None, &s, 0);
@@ -1946,12 +1950,12 @@ impl App {
             self.open_manual();
         }
         if let Some(off) = self.camera.projector.take()
-            && let Some(s) = *self.camera.game.inv.hand(off)
+            && let Some(s) = self.camera.game.inv.hand(off).clone()
         {
             self.open_page(page::Page::Projector(Box::new(projector::ProjectorPage::new(off, s))));
         }
-        if let Some(tag) = self.camera.survey.take()
-            && let Some(sim::tech::ItemData::Survey(d)) = sim::tech::item_data(tag)
+        if let Some(s) = self.camera.survey.take()
+            && let Some(sim::tech::ItemData::Survey(d)) = s.tech()
             && let Some(p) = survey::SurveyPage::new(d)
         {
             self.open_page(page::Page::Survey(Box::new(p)));
@@ -2034,7 +2038,7 @@ impl App {
                     projector::emit(&mut entities, &self.camera.game.inv, &get, target, p.y_rot, cam_pos, t, &mut rng);
                 }
                 // 沉浸原油 LubricatorGhostRenderer：手里拿着自动润滑器
-                if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand].iter().flatten().any(|s| s.name() == "auto_lubricator") {
+                if [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand.clone()].iter().flatten().any(|s| s.name() == "auto_lubricator") {
                     iedyn::lube_ghosts(&mut entities, &self.camera.replica.block_entities, &|q: glam::IVec3| sim::Blocks::block(&view, q.x, q.y, q.z), cam_pos, pp.floor().as_ivec3());
                 }
                 let scene = things::Scene { cam: cam_pos, forward: camera.view.transpose().transform_vector3(glam::Vec3::NEG_Z), pt, lv: &self.camera.game.lv, entities: &self.camera.replica.entities, maps: &self.camera.replica.maps, player: p, first_person: first_person && !body,
@@ -2052,7 +2056,7 @@ impl App {
                 aimed: self.camera.interact.mob(),
                 hit: self.camera.interact.hit().map(|h| (h.pos, sim::Blocks::block(&WorldView(st), h.pos.x, h.pos.y, h.pos.z))),
                 player: &self.camera.game.player,
-                held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand],
+                held: [self.camera.game.inv.selected_stack(), self.camera.game.inv.offhand.clone()],
             });
             // 听者 = 相机
             self.fx.sounds.set_listener(cam_pos.as_vec3(), q * glam::Vec3::X);
@@ -2477,7 +2481,7 @@ impl App {
             ..Default::default()
         };
         let inv = &self.camera.game.inv;
-        let hands = [inv.selected_stack(), inv.offhand].map(|h| h.map(|h| (h.name(), shaderpacks::light_of(h.id))));
+        let hands = [inv.selected_stack(), inv.offhand.clone()].map(|h| h.map(|h| (h.name(), shaderpacks::light_of(h.id))));
         s.held = self.packs.held.values(hands);
         shaderpacks::clock(&mut s);
         s
@@ -2521,7 +2525,7 @@ impl App {
     /// 展示框、盔甲架、拴绳、鞍、蜜蜂、地图、滑翔、烟花各摆一份（截图检查用）。
     fn things_scene(&mut self, what: &str) {
         use glam::{DVec3, IVec3};
-        use sim::item::{Burst, Firework, Stack, firework_id};
+        use sim::item::{Burst, Firework, Stack};
         use sim::mob::{Kind, flag, leash::Tie};
         use sim::things::{Frame, Stand};
         let r = world::blocks::reg();
@@ -2540,13 +2544,13 @@ impl App {
         }
         let id = c.game.lv.add_map(map);
         let chart = st("filled_map").map(|s| Stack { tag: id, ..s });
-        let wall = [st("diamond_pickaxe"), st("compass"), st("clock"), chart, st("oak_log"), st("poppy"), None, st("elytra"), st("firework_rocket"), st("saddle")];
+        let wall = [st("diamond_pickaxe"), st("compass"), st("clock"), chart.clone(), st("oak_log"), st("poppy"), None, st("elytra"), st("firework_rocket"), st("saddle")];
         for (i, item) in wall.into_iter().enumerate() {
             for (y, glow, rot) in [(67, false, 0), (65, true, i as u8 % 8)] {
-                c.game.lv.frames.push(Frame { pos: IVec3::new(5 - i as i32, y, 9), dir: 5, glow, item, rot });
+                c.game.lv.frames.push(Frame { pos: IVec3::new(5 - i as i32, y, 9), dir: 5, glow, item: item.clone(), rot });
             }
         }
-        for (k, item) in [st("iron_sword"), chart].into_iter().enumerate() {
+        for (k, item) in [st("iron_sword"), chart.clone()].into_iter().enumerate() {
             c.game.lv.frames.push(Frame { pos: IVec3::new(k as i32 * 2, 64, 6), dir: 2, glow: false, item, rot: 0 });
         }
         let gear = [[None, None, None], [st("elytra"), st("carved_pumpkin"), None], [None, st("creeper_head"), None], [st("elytra"), st("player_head"), None], [st("warbornrenewed:jpc"), st("warbornrenewed:gpngv_nato_wood"), st("warbornrenewed:ghillie_legs_jungle")]];
@@ -2583,8 +2587,8 @@ impl App {
             self.streamer.set_block(-9 - i as i32 * 2, 65, 5, id);
         }
         let big = Firework { flight: 1, bursts: vec![Burst { shape: 1, colors: vec![0xB3312C, 0xEB8844], fade: vec![0x6689D3], trail: true, twinkle: true }, Burst { shape: 2, colors: vec![0xF0F0F0], ..Default::default() }] };
-        let rocket = Stack::named("firework_rocket", 64).map(|s| Stack { tag: firework_id(&big), ..s });
-        c.game.inv.items[..9].copy_from_slice(&[chart, st("compass"), st("clock"), rocket, st("lead"), st("saddle"), st("item_frame"), st("armor_stand"), st("carrot_on_a_stick")]);
+        let rocket = Stack::named("firework_rocket", 64).map(|s| s.with_firework(&big));
+        c.game.inv.items[..9].clone_from_slice(&[chart, st("compass"), st("clock"), rocket, st("lead"), st("saddle"), st("item_frame"), st("armor_stand"), st("carrot_on_a_stick")]);
         c.game.inv.items[10] = st("honeycomb");
         c.game.inv.items[11] = st("honey_bottle");
         c.game.inv.items[12] = st("map");
@@ -2635,7 +2639,7 @@ impl App {
         for (d, s) in c.game.inv.extra.slots.iter_mut().zip([if what == "wings" { st("elytra") } else { st("pointblank:ak47") }, st("pointblank:glock17"), map, st("compass"), st("clock")]) {
             *d = s;
         }
-        c.game.inv.items[..5].copy_from_slice(&[st("elytra"), st("pointblank:m1911a1"), st("pointblank:awm"), st("clock"), st("stone")]);
+        c.game.inv.items[..5].clone_from_slice(&[st("elytra"), st("pointblank:m1911a1"), st("pointblank:awm"), st("clock"), st("stone")]);
         c.game.player.set_mode(if what == "creative" { GameMode::Creative } else { GameMode::Survival });
         c.game.player.flying = false;
         c.game.inv.selected = 4;
@@ -2732,7 +2736,7 @@ impl App {
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
         // 通用准备给的副手基岩、地上的草方块掉落都清掉：主手不管时右键会改用副手，掉落物会混进打印
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.drops.list.clear();
         for (i, n) in ["mcwwindows:oak_window2", "mcwwindows:oak_window", "mcwwindows:oak_blinds", "mcwwindows:oak_shutter", "mcwwindows:red_curtain", "mcwwindows:end_brick_gothic", "iron_axe"].into_iter().enumerate() {
@@ -3129,7 +3133,7 @@ impl App {
                 be.items[0] = sim::item::Stack::named(soil, 1);
                 be.items[1] = sim::item::Stack::named(seed, 1);
                 be.items[2] = sim::item::Stack::named("bone_meal", 8);
-                let (soil, seed) = (be.items[0], be.items[1]);
+                let (soil, seed) = (be.items[0].clone(), be.items[1].clone());
                 let t = e.tech(q);
                 t.energy = sim::tech::cloche::ENERGY;
                 t.tanks = vec![sim::tech::fluid::Tank { fluid: sim::tech::fluid::water(), amount: 3000 }];
@@ -3376,10 +3380,10 @@ impl App {
                 e.ie_placed(q, s);
                 // 旁边摆一个岩芯样本（两种矿）、木箱里放一份
                 let d = sim::tech::ItemData::Coresample { x: 23, z: 13, time: 0, veins: vec![("mineral/banded_iron".into(), 300, 0.8, 0.6), ("mineral/silt".into(), 0, 0.4, 0.4)] };
-                let sample = sim::item::Stack::named("coresample", 1).map(|s| sim::item::Stack { tag: sim::tech::data_tag(&d), ..s });
+                let sample = sim::item::Stack::named("coresample", 1).map(|s| s.with_tech(d));
                 let cs = st("coresample", &[("facing", "south")]);
                 e.set(q + IVec3::new(2, 0, 0), cs);
-                e.entity(q + IVec3::new(2, 0, 0)).items = vec![sample];
+                e.entity(q + IVec3::new(2, 0, 0)).items = vec![sample.clone()];
                 if let Some(c) = ie_crate {
                     e.entity(c).items[1] = sample;
                 }
@@ -3724,15 +3728,15 @@ impl App {
             }
         });
         let scan = self.camera.game.lv.survey(-18, 40);
-        let tag = sim::tech::data_tag(&sim::tech::ItemData::Survey(scan));
-        self.camera.game.lv.frames.push(sim::things::Frame { pos: IVec3::new(-20, Y + 1, 44), dir: 3, glow: false, item: sim::item::Stack::named("survey_result", 1).map(|s| sim::item::Stack { tag, ..s }), rot: 0 });
+        let paper = sim::item::Stack::named("survey_result", 1).map(|s| s.with_tech(sim::tech::ItemData::Survey(scan)));
+        self.camera.game.lv.frames.push(sim::things::Frame { pos: IVec3::new(-20, Y + 1, 44), dir: 3, glow: false, item: paper.clone(), rot: 0 });
         for name in ["derrick", "dist", "hydro", "coker"] {
             if let Some(&m) = ip.get(name).filter(|_| view.split(',').any(|v| v == name)) {
                 self.open_block(sim::uses::Menu::Device(m));
             }
         }
         if view.split(',').any(|v| v == "survey")
-            && let Some(sim::tech::ItemData::Survey(d)) = sim::tech::item_data(tag)
+            && let Some(sim::tech::ItemData::Survey(d)) = paper.as_ref().and_then(|s| s.tech())
             && let Some(p) = survey::SurveyPage::new(d)
         {
             self.open_page(page::Page::Survey(Box::new(p)));
@@ -3784,7 +3788,7 @@ impl App {
         // 投影仪：快捷栏第 9 格放一个已放下的抽油机投影（第一层先摆两块对的、一块错的）；projector 视图开选择界面
         {
             let st = sim::tech::projector::Settings { mb: Some("pumpjack".into()), pos: Some([-24, Y, 64]), mode: 1, rot: 0, mirror: false };
-            self.camera.game.inv.items[8] = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
+            self.camera.game.inv.items[8] = sim::item::Stack::named("projector", 1).map(|s| st.on(s));
             if let Some(mb) = st.structure() {
                 let infos = sim::tech::projector::projection(mb, 0, false);
                 interact::edit(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, |e| {
@@ -3798,8 +3802,8 @@ impl App {
             }
             if view.split(',').any(|v| v == "projector") {
                 let st = sim::tech::projector::Settings { mb: Some("distillation_tower".into()), ..sim::tech::projector::Settings::default() };
-                let s = sim::item::Stack::named("projector", 1).map(|s| sim::item::Stack { tag: st.tag(), ..s });
-                self.camera.game.inv.items[self.camera.game.inv.selected] = s;
+                let s = sim::item::Stack::named("projector", 1).map(|s| st.on(s));
+                self.camera.game.inv.items[self.camera.game.inv.selected] = s.clone();
                 if let Some(s) = s {
                     self.open_page(page::Page::Projector(Box::new(projector::ProjectorPage::new(false, s))));
                 }
@@ -4191,6 +4195,7 @@ impl App {
                     g.enchantments = self.camera.replica.enchantments.clone();
                 }
                 g.ctrl = self.ctrl;
+                g.cooldowns = (p.cooldowns.clone(), self.camera.pt());
                 g.attack_speed = p.vitals.attrs.base(sim::attribute::ATTACK_SPEED).unwrap_or(4.0);
                 if self.in_world && !self.hide_gui {
                     if !walk {
@@ -4205,7 +4210,7 @@ impl App {
                             let id = sim::Blocks::block(&WorldView(&self.streamer), h.pos.x, h.pos.y, h.pos.z);
                             let face = world::blocks::DIR_VEC.iter().position(|v| glam::IVec3::from(*v) == h.normal).unwrap_or(2);
                             let held = self.camera.game.inv.selected_stack();
-                            let lines = ieoverlay::block_lines(g, &self.camera.replica.block_entities, h.pos, id, face, h.point - h.pos.as_dvec3(), held);
+                            let lines = ieoverlay::block_lines(g, &self.camera.replica.block_entities, h.pos, id, face, h.point - h.pos.as_dvec3(), held.clone());
                             ieoverlay::draw(g, &mut cv, &lines);
                             if held.is_some_and(|s| s.name() == "voltmeter") {
                                 let v = ieoverlay::Volt::read(&mut WorldEdit(&mut self.streamer, &self.lod), &mut self.camera.game.lv, &self.camera.replica.block_entities, h.pos);
@@ -4269,7 +4274,7 @@ impl App {
                     g.partial = self.camera.pt();
                     sc.draw(g, &mut cv, &self.camera.game, &mut |g2, c, rect, size, mouse| {
                         if let Some(pp) = pv.as_mut() {
-                            pp.draw(g2, c, rect, size, mouse, p, held, gear.clone(), self.wardrobe.as_ref());
+                            pp.draw(g2, c, rect, size, mouse, p, held.clone(), gear.clone(), self.wardrobe.as_ref());
                         }
                     });
                     let mouse = g.mouse;
@@ -5860,6 +5865,7 @@ impl App {
                         sc.ui(&mut port, UiAct::Home(d));
                     }
                     Action::Click => self.fx.sounds.click(),
+                    Action::UiSound(name) => self.fx.sounds.ui(name),
                     Action::Sound { name, volume, vary } => {
                         let pitch = if vary { 0.8 + self.fx.world.rng.d() as f32 * 0.4 } else { 1.0 };
                         self.fx.sounds.play(options::SND_PLAYER, name, None, volume, pitch);

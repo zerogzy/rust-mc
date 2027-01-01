@@ -48,7 +48,7 @@ fn frame(map: Option<Fake>, additional: Slot) -> Recorded {
     let item = map.is_some().then(|| Stack { tag: ID, ..stack("filled_map", 1) });
     let data = map.map(|m| Arc::new(m) as Arc<dyn MapData>);
     let view = BlockMenuView { pos: glam::IVec3::ZERO, extra: &[], inputs: &[item, additional], maps: &[data, None], result: None, left: LEFT, top: TOP };
-    painter.see_block(&view, &[None; 36]);
+    painter.see_block(&view, &[const { None }; 36]);
     let mut rec = Recorded::new(427, 240);
     painter.draw(&mut rec, MenuPart::Below { mouse: (0, 0), partial: 0.0 });
     painter.draw(&mut rec, MenuPart::Above);

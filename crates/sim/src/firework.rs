@@ -1,7 +1,7 @@
 //! 烟花火箭（FireworkRocketEntity）：自己往上窜，连在滑翔的人身上时推着人走（推力在 Player::glide 里），到点炸开。
 
 use crate::collide::raycast;
-use crate::item::{Stack, firework};
+use crate::item::{FireworkRef, Stack};
 use crate::level::{Event, Kind, kind};
 use crate::place::Edits;
 use glam::{DVec3, IVec3};
@@ -11,8 +11,7 @@ pub struct Rocket {
     pub pos: DVec3,
     pub old: DVec3,
     pub vel: DVec3,
-    /// item::firework 的编号。
-    pub tag: u32,
+    pub firework: FireworkRef,
     pub life: u32,
     pub lifetime: u32,
     /// 连在哪个玩家身上（实体编号，0 = 没连着）。
@@ -26,8 +25,8 @@ impl crate::level::Level {
     pub fn launch(&mut self, pos: DVec3, vel: Option<DVec3>, s: &Stack, rider: u32) {
         let mut g = |k: f64| (self.float() as f64 - self.float() as f64) * k;
         let up = DVec3::new(g(0.0023 * 6.0), 0.05, g(0.0023 * 6.0));
-        let lifetime = 10 * (1 + firework(s.tag).flight as u32) + self.int(6) as u32 + self.int(7) as u32;
-        self.rockets.push(Rocket { pos, old: pos, vel: vel.unwrap_or(up), tag: s.tag, life: 0, lifetime, rider, angled: vel.is_some() });
+        let lifetime = 10 * (1 + s.firework().flight as u32) + self.int(6) as u32 + self.int(7) as u32;
+        self.rockets.push(Rocket { pos, old: pos, vel: vel.unwrap_or(up), firework: s.firework_ref(), life: 0, lifetime, rider, angled: vel.is_some() });
     }
 }
 
@@ -40,7 +39,7 @@ impl Edits<'_> {
     }
 
     fn fly(&mut self, r: &mut Rocket) -> bool {
-        let stars = !firework(r.tag).bursts.is_empty();
+        let stars = !r.firework.get().bursts.is_empty();
         r.old = r.pos;
         if r.life == 0 {
             self.lv.events.push(Event::Sound { pos: r.pos, name: "entity.firework_rocket.launch".into(), volume: 3.0, pitch: 1.0 });
@@ -80,12 +79,12 @@ impl Edits<'_> {
         if r.life <= r.lifetime && !hit {
             return true;
         }
-        self.lv.events.push(Event::Firework { pos: r.pos, vel: r.vel, tag: r.tag });
+        self.lv.events.push(Event::Firework { pos: r.pos, vel: r.vel, firework: r.firework.clone() });
         if !stars {
             return false;
         }
         // dealExplosionDamage：5 格以内、看得见的
-        let power = 5.0 + firework(r.tag).bursts.len() as f32 * 2.0;
+        let power = 5.0 + r.firework.get().bursts.len() as f32 * 2.0;
         let (at, n) = (r.pos, self.lv.bodies.len());
         for body in 0..n {
             let b = self.lv.bodies[body];
@@ -100,7 +99,7 @@ impl Edits<'_> {
             });
             if seen {
                 let damage = if own { power } else { power * ((5.0 - d) / 5.0).sqrt() as f32 };
-                self.lv.events.push(Event::Burst { body, damage });
+                self.lv.events.push(Event::Burst { body, damage, at });
             }
         }
         false

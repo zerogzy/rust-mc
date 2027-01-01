@@ -1,7 +1,9 @@
 //! 权威状态的一刻：生物、世界、玩家的身体、掉落物碰到的机器。各步的先后由 `camera::Controller::frame` 排。
 
 use glam::{DVec3, IVec3};
+use sim::blocking::Hit;
 use sim::collide::Blocks;
+use sim::entity_inside::{Cauldron, in_cauldron};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::{Game, Out};
@@ -40,7 +42,24 @@ pub(crate) fn people<'a>(present: bool, me: &'a mut sim::player::Player, others:
 
 /// 一只生物在 `Level::bodies` 里的样子。
 fn mob_body(m: &sim::mob::Mob) -> sim::level::Body {
-    sim::level::Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind) }
+    sim::level::Body { id: m.id, bbox: m.bbox(), living: m.alive(), shift: false, on_ground: m.on_ground, kind: Some(m.kind), free: m.dispenser_slots() }
+}
+
+/// 玩家的装备格，按 `sim::armor::SLOTS` 的编号；马铠、鞍这些玩家没有的格子是 None。
+fn gear_slot(inv: &mut crate::inventory::Inventory, slot: usize) -> Option<&mut sim::item::Slot> {
+    match slot {
+        0 => Some(&mut inv.items[inv.selected]),
+        1 => Some(&mut inv.offhand),
+        2..=5 => Some(&mut inv.armor[slot - 2]),
+        _ => None,
+    }
+}
+
+/// 玩家空着哪几格，见 `Body::free`。
+fn free_slots(inv: &crate::inventory::Inventory) -> u8 {
+    let [feet, legs, chest, head] = inv.armor;
+    let gear = [inv.items[inv.selected], inv.offhand, feet, legs, chest, head];
+    gear.iter().enumerate().filter(|(_, s)| s.is_none()).fold(0, |n, (i, _)| n | 1 << i)
 }
 
 /// LivingEntity.knockback：从 `from` 那边打来，力度 `power`；击退抗性（护甲材料）按比例减，减完没了就不动。
@@ -90,8 +109,8 @@ impl Game {
             prey: here && p.mode == GameMode::Survival,
             sneaking: p.crouching,
             held: inv.selected_stack().map(|s| s.name()),
-            off: inv.offhand.map(|s| s.name()),
-            worn: inv.armor.map(|s| s.map(|s| s.name())),
+            off: inv.offhand.clone().map(|s| s.name()),
+            worn: inv.armor.clone().map(|s| s.map(|s| s.name())),
             look: p.look_vector().as_dvec3(),
             aim: p.aim.filter(|_| here),
             day: day.rem_euclid(24000.0),
@@ -150,6 +169,7 @@ impl Game {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
+        self.lend_gear();
         let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
         self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
         self.brief_all();
@@ -159,7 +179,7 @@ impl Game {
         self.mobs.watchers = self.watchers();
         self.mobs.set_spawn_point(self.world_spawn);
         if self.mobs.has_exts() {
-            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack)).collect();
+            let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack.clone())).collect();
             self.mobs.survey(&self.lv, &items, &envs);
         }
         // 会捡东西的看得到地上的（vanilla-extra-villager-mob design.md D8）
@@ -286,50 +306,65 @@ impl Game {
         // Bee.doHurtTarget：中毒多久看难度（普通 10 秒、困难 18 秒，简单不中毒）
         let poison = self.lv.difficulty.bee_poison();
         for (n, (kind, damage, from, who)) in out.hits.into_iter().enumerate() {
+            let by = out.hit_by.iter().find(|b| b.0 == n).copied();
+            let weapon = by.and_then(|b| self.mobs.get(b.1)).and_then(|m| m.item_by_slot(sim::mob::monster::EquipmentSlot::MainHand));
             let Some(p) = self.body_of_mut(who) else { continue };
-            if p.hurt_in(&crate::access::Sight(&*w), sim::vitals::Cause::Mob(kind), damage) {
+            let hit = Hit::new(sim::vitals::Cause::Mob(kind), damage).from(from).with(weapon, p);
+            if p.hurt_by(&crate::access::Sight(&*w), hit).hit {
                 if kind == sim::mob::Kind::Bee && poison > 0 {
                     p.affect(sim::vitals::Effect::Poison, poison, 0);
                 }
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                out.ignite.iter().filter(|e| e.0 == n).for_each(|e| p.ignite(e.1));
                 knock_back(p, from, 0.4);
                 for l in out.hit_lifts.iter().filter(|l| l.0 == n) {
                     p.throw_up(l.1);
                 }
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
+                if let Some((_, mob, _)) = by {
+                    self.mobs.landed(who, mob);
+                }
                 // EnchantmentHelper.doPostAttackEffects：荆棘、生物手里的火焰附加
-                if let Some(&(_, mob)) = out.hit_by.iter().find(|b| b.0 == n) {
+                if let Some((_, mob, true)) = by {
                     self.as_player(who, |g| crate::aftermath::bitten(who, &g.lv, &mut g.player, &mut g.inv, &crate::access::Sight(&*w), &mut g.mobs, mob));
                 }
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
             let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1);
+            let back = out.shot_back.iter().find(|b| b.0 == n).map(|b| b.1);
             let Some(p) = self.body_of_mut(who) else { continue };
             let burning = p.vitals.fire;
             if dart.is_some_and(|d| d.on_fire) {
                 p.ignite(sim::mob::Dart::BURN);
             }
-            if p.hurt_in(&crate::access::Sight(&*w), cause, damage) {
+            if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.map_or(from, |b| b.at()))).hit {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                // 没有射的人（发射器），凶手是那支箭自己（`AbstractArrow.onHitEntity`）
+                if cause == sim::damage_type::arrow()
+                    && let Some(dead) = &mut p.vitals.dead
+                {
+                    dead.push_str(":minecraft:arrow");
+                }
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {
                     crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
+                    // 发射器射的没有凶手
+                    if d.owner != 0 {
+                        self.mobs.quarrel(who, d.owner);
+                    }
                 }
+                self.lv.events.extend(back.map(|b| self.mobs.arrow_lands(b.at())));
             } else {
                 p.vitals.fire = burning;
+                self.lv.events.extend(back.and_then(|b| self.mobs.arrow_bounces(b)));
             }
         }
-        for (damage, from, who, dart) in out.duel {
-            crate::rivals::arrow(self, w, (damage, from), who, &dart);
+        for (damage, from, who, dart, back) in out.duel {
+            crate::rivals::arrow(self, w, (damage, from), who, &dart, back);
         }
         for (who, after, owner) in out.back {
             self.as_player(who, |g| crate::aftermath::suffer(&mut g.player, &mut g.inv, &crate::access::Sight(&*w), &after, &owner));
-        }
-        for (who, ticks) in out.ignite {
-            if let Some(p) = self.body_of_mut(who) {
-                p.ignite(ticks);
-            }
         }
         let pushed = |who: u32| out.push.iter().filter(|p| p.0 == who).map(|p| p.1).sum::<DVec3>().clamp_length_max(0.2);
         if self.ride.is_none() && self.seat.is_none() && !self.player.flying {
@@ -363,13 +398,60 @@ impl Game {
         let list = &mut self.lv.bodies;
         list.clear();
         // 先是不旁观、死了没过 20 刻的玩家（`tickDeath` 那时拿走身体）；事件里的下标按 [`players_in`] 分开
-        let body = |id: u32, p: &sim::player::Player, shift: bool| (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), living: p.alive(), shift, on_ground: p.on_ground, kind: None });
+        let body = |id: u32, p: &sim::player::Player, inv: &crate::inventory::Inventory, shift: bool| {
+            (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), living: p.alive(), shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
+        };
         if self.present {
-            list.extend(body(self.id, &self.player, shift));
+            list.extend(body(self.id, &self.player, &self.inv, shift));
         }
-        list.extend(self.others.iter().filter(|o| o.present).filter_map(|o| body(o.id, &o.player, o.hands_on.keys.shift)));
+        list.extend(self.others.iter().filter(|o| o.present).filter_map(|o| body(o.id, &o.player, &o.inv, o.hands_on.keys.shift)));
         // 动物排在玩家后面：踩压力板、被活塞推、被药水溅到。在场的都在旁观、一个人也没有时照样算
         list.extend(self.mobs.list.iter().map(mob_body));
+    }
+
+    /// 发射器这一刻给谁穿了什么（`EquipmentDispenseItemBehavior`）。那一格在同一刻里被别的东西占了、人不在了，就掉在发射器前面。
+    fn wear_dispensed(&mut self) {
+        use sim::level::Event as E;
+        if !self.lv.events.iter().any(|e| matches!(e, E::Equip { .. })) {
+            return;
+        }
+        let (worn, rest) = std::mem::take(&mut self.lv.events).into_iter().partition(|e| matches!(e, E::Equip { .. }));
+        self.lv.events = rest;
+        for e in Vec::into_iter(worn) {
+            let E::Equip { who, slot, stack, at } = e else { continue };
+            let done = if sim::mob::is_player(who) { self.dress(who, slot, stack) } else { self.dress_mob(who, slot, stack) };
+            if !done {
+                self.lv.events.push(E::Pop { pos: at, stack });
+            }
+        }
+    }
+
+    fn dress(&mut self, who: u32, slot: usize, stack: sim::item::Stack) -> bool {
+        let put = |g: &mut Self| {
+            let Some(place) = gear_slot(&mut g.inv, slot).filter(|s| s.is_none() && g.player.alive()) else { return false };
+            *place = Some(stack);
+            // 护甲、副手的盾牌换上时 `Gear::tick` 会响，别的（头颅、鞘翅）在这里响
+            if slot != 1 && sim::armor::armor(stack.id).is_none() && let Some(e) = sim::armor::Equippable::of(&stack) {
+                g.player.sound(e.sound.trim_start_matches("minecraft:"), 1.0, 1.0, 0.0);
+            }
+            true
+        };
+        self.as_player(who, put).unwrap_or(false)
+    }
+
+    fn dress_mob(&mut self, who: u32, slot: usize, stack: sim::item::Stack) -> bool {
+        let Some(m) = self.mobs.get_mut(who) else { return false };
+        if !m.wear_dispensed(slot, stack) {
+            return false;
+        }
+        // `Pig.getEquipSound`：鞍用猪自己的
+        let saddle = slot == sim::armor::SADDLE && m.kind == sim::mob::Kind::Pig;
+        let source = if sim::mob::monster(m.kind) { "hostile" } else { "neutral" };
+        let name = if saddle { Some("minecraft:entity.pig.saddle".to_string()) } else { sim::armor::Equippable::of(&stack).map(|e| e.sound) };
+        if let Some(name) = name {
+            self.lv.play_sound(m.pos, &name, source, 1.0, 1.0);
+        }
+        true
     }
 
     /// 世界自己走一刻，发生的事留在 `lv.events` 里等 [`Game::settle`]。
@@ -393,7 +475,7 @@ impl Game {
         lv.clock = day.floor() as i64;
         let items = &mut self.drops.list;
         lv.loose.clear();
-        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack) }));
+        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack.clone()) }));
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let list = self.lv.tick_world(&crate::access::Sight(&*w), &centers, self.sim_radius);
         let writing = std::time::Instant::now();
@@ -406,7 +488,7 @@ impl Game {
         let (lv, items) = (&mut self.lv, &mut self.drops.list);
         let mut k = 0;
         items.retain_mut(|i| {
-            let l = lv.loose[k];
+            let l = lv.loose[k].clone();
             k += 1;
             if i.picked.is_some() {
                 return true;
@@ -414,10 +496,13 @@ impl Game {
             i.pos = l.pos;
             match l.stack {
                 Some(s) => {
-                    i.stack = s;
-                    // 岩浆和火里烧掉
-                    let hot = w.block(i.pos.x.floor() as i32, i.pos.y.floor() as i32, i.pos.z.floor() as i32);
-                    let burn = world::blocks::reg().state(hot).lava() || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire");
+                    i.stack = s.clone();
+                    // 岩浆（炼药锅里的也算）和火里烧掉
+                    let c = i.pos.floor().as_ivec3();
+                    let hot = w.block(c.x, c.y, c.z);
+                    let burn = world::blocks::reg().state(hot).lava()
+                        || matches!(world::blocks::reg().block(hot).name, "fire" | "soul_fire")
+                        || in_cauldron(hot, c, &i.bbox()) == Some(Cauldron::Lava);
                     !burn || s.name().starts_with("netherite") || s.name() == "ancient_debris"
                 }
                 None => false,
@@ -431,6 +516,7 @@ impl Game {
             crate::bus::apply(due, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         }
         self.answer(w);
+        self.wear_dispensed();
         let n = players_in(&self.lv);
         for e in &self.lv.events {
             use sim::level::Event as E;
@@ -449,7 +535,7 @@ impl Game {
                     self.mobs.thunder_hit(body - n);
                     self.mobs.hurt_from(&crate::access::Sight(&*w), body - n, 5.0, Cause::Lightning, 0, None, 0.0);
                 }
-                E::Crush { body, damage } | E::Burst { body, damage } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
+                E::Crush { body, damage } | E::Burst { body, damage, .. } | E::Flare { body, damage } | E::Harm { body, damage, .. } if body >= n && body - n < self.mobs.list.len() => {
                     // 原因和玩家那边一样（`fx.rs`）
                     let cause = match *e {
                         E::Crush { .. } => Cause::Anvil,
@@ -489,8 +575,27 @@ impl Game {
             let Some(env) = self.mob_envs().into_iter().min_by(|a, b| far(a).total_cmp(&far(b))) else { continue };
             self.mobs.rouse(&crate::access::Sight(&*w), &env, p);
         }
+        self.lend_hives();
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
+    }
+
+    /// 每个人的装备抄给生物。
+    fn lend_gear(&mut self) {
+        self.mobs.gear = self.ids().into_iter().filter_map(|id| Some((id, *self.body_of(id)?.vitals.worn.gear()))).collect();
+    }
+
+    fn lend_hives(&mut self) {
+        let near: Vec<_> = self.mob_envs().iter().map(|e| e.pos).collect();
+        self.mobs.lend_hives(&mut self.lv, &near);
+    }
+
+    /// 冻结着的一刻（`/tick freeze`）：生物不动，人照样换装备、搬蜂巢，记的账当刻两边对上，这时存盘蜜蜂才不多不少。
+    /// 存盘之前也调：刚放下蜂巢、没等到下一刻就退出的，蜜蜂已经住进去了。
+    pub fn lend_to_mobs(&mut self) {
+        self.lend_gear();
+        self.mobs.take_hives(&mut self.lv);
+        self.lend_hives();
     }
 
     /// 淋着雨没有。
@@ -527,7 +632,7 @@ impl Game {
                         let cell = sim::collide::Aabb::new(p.as_dvec3(), p.as_dvec3() + 1.0);
                         let mut idx = vec![i];
                         idx.extend((0..items.len()).filter(|&j| j != i && items[j].picked.is_none() && items[j].stack.count > 0 && items[j].bbox().intersects(&cell)));
-                        let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack).collect();
+                        let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack.clone()).collect();
                         if crate::access::edit(w, &mut self.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
                             for (&j, s) in idx.iter().zip(&stacks) {
                                 items[j].stack.count = s.count;
@@ -597,7 +702,7 @@ impl Game {
                     on_ground: it.on_ground,
                     fall: it.fall,
                     tick_count: it.tick_count,
-                    stack: Some(it.stack),
+                    stack: Some(it.stack.clone()),
                     age: it.age,
                     pickup_delay: it.pickup_delay,
                     no_magnet: it.no_magnet,
@@ -635,6 +740,8 @@ impl Game {
     /// 玩家的身体走一刻：睡觉、移动、碰到的机器、落地、鞘翅磨损。`aim` = 准星指着哪一格。返回（移动前在哪，移动前在不在地上）。
     pub fn body_tick(&mut self, w: &mut impl EditWorld, keys: Keys, opts: &Options, alive: bool, aim: Option<IVec3>) -> (DVec3, bool) {
         self.sleep_tick(w);
+        // 走路、坐着、睡着、死了、自己在客户端走的都算（Player.tick）
+        self.player.cooldowns.tick();
         self.lv.brief(&mut self.player);
         self.player.install_ext(&self.lv.hooks);
         self.inv.extra.install(&sim::hooks::SlotTable::of(&self.lv.hooks));
@@ -753,6 +860,10 @@ impl Game {
         if roused || !self.player.alive() || self.player.mode == GameMode::Spectator {
             self.wake(w);
         }
+        // 烧着站进炼药锅：锅少一级，他不能动的那一格不少（`mayInteract`）；客户端不猜（`level instanceof ServerLevel`）
+        if let Some(p) = self.player.vitals.doused.take().filter(|&p| !self.lv.client_side && self.lv.border.bounds().has_block(p) && !self.hands_on.guarded(p)) {
+            crate::access::edit(w, &mut self.lv, |e| e.douse_in_cauldron(p));
+        }
         if let Some((at, d)) = self.player.landed.take() {
             // 踩坏耕地；有的模组方块摔进去就坐在里面
             let sit = crate::access::edit(w, &mut self.lv, |e| e.fall_on(at, d));
@@ -767,8 +878,8 @@ impl Game {
         if self.player.gliding > 0 && self.player.gliding % 20 == 0 && self.player.mortal() {
             let me = &mut self.player;
             let worn = self.inv.wings().is_some_and(|w| {
-                *w = w.and_then(|s| me.wear(s, 1));
-                w.is_some_and(|s| s.broken())
+                *w = w.clone().and_then(|s| me.wear(s, 1));
+                w.clone().is_some_and(|s| s.broken())
             });
             if worn {
                 self.player.sound("entity.item.break", 0.8, 1.0, 0.2);
@@ -782,7 +893,7 @@ impl Game {
         for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.extra.slots) {
             self.lv.settle_map(s);
         }
-        for s in [self.inv.selected_stack(), self.inv.offhand].into_iter().chain(self.inv.extra.slots.iter().copied()).flatten().filter(|s| s.name() == "filled_map") {
+        for s in [self.inv.selected_stack(), self.inv.offhand.clone()].into_iter().chain(self.inv.extra.slots.iter().cloned()).flatten().filter(sim::map::is_map) {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)).filter(|m| !m.locked) {
                 let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
                 // 不用世界时间：冻结时它不走，加速时一刻走几下，总有几列轮不到

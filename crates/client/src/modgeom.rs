@@ -147,7 +147,7 @@ mod tests {
         let hooks = build(&[&PAINTER], &Env::default()).unwrap();
         let mut v = Verts::default();
         let player = Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
-        let seen = Seen { mobs: &[], aimed: 0, hit: None, player: &player, held: [None; 2] };
+        let seen = Seen { mobs: &[], aimed: 0, hit: None, player: &player, held: [const { None }; 2] };
         submit(ClientBus::of(&hooks), &mut v, None, DVec3::new(9.0, 64.0, 0.0), 0.0, &|_| [1.0, 1.0], seen);
         assert_eq!((v.glass.len(), v.solid.len()), (6, 6));
         assert_eq!((v.glass[0].color, v.glass[0].pos), ([1.0, 0.0, 0.0, 0.5], [1.0, 0.0, 0.0]));

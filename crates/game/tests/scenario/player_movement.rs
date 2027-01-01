@@ -139,7 +139,7 @@ fn 穿墙() {
     let r = s.step(along(6.5));
     s.send(r);
     let out = s.tick();
-    assert!(matches!(out[..], [Place { pos, turn: None, .. }] if pos == along(4.6)), "{out:?}");
+    assert!(matches!(out[..], [Place { pos, turn: Turn::KEEP, .. }] if pos == along(4.6)), "{out:?}");
     assert_eq!(s.g.player.pos, along(4.6));
     // 照做以后接着走得动
     let r = s.step(along(4.0));
@@ -241,6 +241,25 @@ fn 相对的朝向过了界也还是相对的() {
         for (axis, (t, w)) in turn.into_iter().zip(want).enumerate() {
             assert!(t.0 == w.0 && (t.1 - w.1).abs() < 1e-3, "{was:?} {tail} 第 {axis} 个：{turn:?}");
         }
+    }
+}
+
+// player-movement / 服务端挪他 / 相对俯仰跨过半圈只折回差值
+#[test]
+fn 相对俯仰跨过半圈() {
+    use sim::hooks::command::PermissionLevel;
+    for sign in [1.0, -1.0] {
+        let mut s = Stage::new();
+        let r = Report { turn: Some([0.0, sign * 80.0]), ..s.step(FEET) };
+        s.send(r);
+        assert_eq!(s.tick(), []);
+        assert_eq!(s.g.player.x_rot, sign * 80.0);
+        let cmd = format!("tp @s -20.5 64 0.5 ~ ~{}", sign * 110.0);
+        let out = s.g.execute(&cmd, PermissionLevel::Gamemasters, &mut Walled);
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert_eq!(s.g.player.x_rot, sign * 90.0);
+        let said = s.tick();
+        assert!(matches!(said[..], [Place { turn: Turn([(true, 0.0), (true, x)]), .. }] if x == sign * 110.0), "{said:?}");
     }
 }
 

@@ -1,7 +1,7 @@
 //! 烟花炸开的样子（FireworkParticles）：一支火箭的几颗星隔两刻一颗地炸，闪光、火花、拖尾、变色、闪烁。
 
 use glam::DVec3;
-use sim::item::{Burst, firework};
+use sim::item::{Burst, FireworkRef};
 
 use crate::entities::{Kind, Particle, World};
 use crate::options::SND_NEUTRAL;
@@ -10,7 +10,7 @@ use crate::sound::Sounds;
 pub struct Show {
     pos: DVec3,
     vel: DVec3,
-    tag: u32,
+    firework: FireworkRef,
     life: u32,
 }
 
@@ -26,13 +26,14 @@ fn rgb(c: u32) -> [f32; 3] {
 }
 
 impl Show {
-    pub fn new(pos: DVec3, vel: DVec3, tag: u32) -> Self {
-        Self { pos, vel, tag, life: 0 }
+    pub fn new(pos: DVec3, vel: DVec3, firework: FireworkRef) -> Self {
+        Self { pos, vel, firework, life: 0 }
     }
 
     /// 一刻。返回 false = 放完了。
     pub fn tick(&mut self, w: &mut World, snd: &mut Sounds, ear: DVec3) -> bool {
-        let list = &firework(self.tag).bursts;
+        let firework = self.firework.clone();
+        let list = &firework.get().bursts;
         let n = list.len() as u32;
         let far = if self.pos.distance_squared(ear) >= 256.0 { "_far" } else { "" };
         let pitch = |s: &mut Sounds| 0.95 + s.rand() * 0.1;

@@ -337,7 +337,7 @@ impl App {
             // 开着的方块容器里的东西
             "box": screen.filter(|s| s.menu.is_some()).map(|s| s.c.bag.iter().flatten().map(|s| s.name()).collect::<Vec<_>>()),
             // 手里的东西带的组件
-            "components": g.inv.selected_stack().map(|s| sim::components::save(s.comps)),
+            "components": g.inv.selected_stack().map(|s| sim::components::save(&s.comps)),
             // 服务器挪过人（传送、拉回）就变
             "teleport": self.camera.replica.position.last_teleport(),
             // 画面里活着的牛在哪

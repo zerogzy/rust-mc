@@ -120,7 +120,7 @@ fn coke_oven_makes_coke() {
     assert!(t[0] > 0 && t[1] > 0, "{t:?}");
     s.tick(t[0] as usize * 2 + 4);
     let be = &s.lv.entities[&m];
-    assert_eq!(be.items[1].map(|x| (x.name(), x.count)), Some(("coal_coke", 2)));
+    assert_eq!(be.items[1].clone().map(|x| (x.name(), x.count)), Some(("coal_coke", 2)));
     let tank = be.tech.as_ref().unwrap().tanks[0];
     assert_eq!(sim::tech::fluid::fluid_name(tank.fluid), "immersiveengineering:creosote");
     assert!(tank.amount > 0);
@@ -129,11 +129,11 @@ fn coke_oven_makes_coke() {
     s.lv.entities.get_mut(&m).unwrap().tech.as_mut().unwrap().tanks[0].amount = 1500;
     s.lv.entities.get_mut(&m).unwrap().items[2] = Stack::named("bucket", 1);
     s.tick(1);
-    assert_eq!(s.lv.entities[&m].items[3].map(|x| x.name()), Some("creosote_bucket"));
+    assert_eq!(s.lv.entities[&m].items[3].clone().map(|x| x.name()), Some("creosote_bucket"));
 }
 
 fn stack_of(s: &Sim, m: IVec3, i: usize) -> Option<(&'static str, u8)> {
-    s.lv.entities[&m].items[i].map(|x| (x.name(), x.count))
+    s.lv.entities[&m].items[i].clone().map(|x| (x.name(), x.count))
 }
 
 /// 高炉：铁锭 + 焦煤 → 钢锭和炉渣（1200 刻一块）。
@@ -307,7 +307,7 @@ fn sawmill_cuts_logs() {
     let p = pops(&s);
     assert!(p.contains(&("oak_planks", 6)), "{p:?}");
     assert_eq!(p.iter().filter(|x| x.0 == "dust_wood").count(), 2, "剥皮一份、锯开一份 {p:?}");
-    let b = s.lv.entities[&m].items[0].unwrap();
+    let b = s.lv.entities[&m].items[0].clone().unwrap();
     assert_eq!(b.damage, 5);
 }
 
@@ -366,7 +366,7 @@ fn refinery_makes_biodiesel() {
     let t = s.lv.entities[&m].tech.as_ref().unwrap();
     assert_eq!(sim::tech::fluid::fluid_name(t.tanks[2].fluid), "immersiveengineering:biodiesel", "{:?}", t.tanks);
     assert!(t.tanks[2].amount >= 16 * 18, "{:?}", t.tanks);
-    assert_eq!(s.lv.entities[&m].items[0].map(|x| x.count), Some(1), "催化剂不消耗");
+    assert_eq!(s.lv.entities[&m].items[0].clone().map(|x| x.count), Some(1), "催化剂不消耗");
 }
 
 /// 搅拌机：水 + 红石粉 → 红石酸（一边搅一边换）；用掉一份粉。
@@ -398,7 +398,7 @@ fn mixer_makes_redstone_acid() {
     let t = s.lv.entities[&m].tech.as_ref().unwrap();
     let acid = t.tanks.iter().find(|x| fluid_name(x.fluid) == "immersiveengineering:redstone_acid").map_or(0, |x| x.amount);
     assert!(acid >= 250, "{:?}", t.tanks);
-    assert!(s.lv.entities[&m].items[0].is_some_and(|x| x.count < 2), "红石粉没扣");
+    assert!(s.lv.entities[&m].items[0].clone().is_some_and(|x| x.count < 2), "红石粉没扣");
 }
 
 /// 灌装机：水 + 混凝土粉 → 混凝土；空桶装满水。
@@ -450,7 +450,7 @@ fn arc_furnace_makes_steel() {
         be.items[1] = Stack::named("raw_iron", 1);
         be.items[12] = Stack::named("dust_coke", 1);
         for i in 23..26 {
-            be.items[i] = Some(e);
+            be.items[i] = Some(e.clone());
         }
     });
     for _ in 0..102 {
@@ -458,13 +458,13 @@ fn arc_furnace_makes_steel() {
         s.tick(1);
     }
     let items = &s.lv.entities[&m].items;
-    let names: Vec<_> = items.iter().map(|x| x.map(|s| (s.name(), s.count))).collect();
+    let names: Vec<_> = items.iter().map(|x| x.clone().map(|s| (s.name(), s.count))).collect();
     assert!(names[16..22].iter().any(|x| *x == Some(("ingot_steel", 1))), "{names:?}");
     assert!(names[16..22].iter().any(|x| matches!(x, Some(("iron_ingot", 1..=2)))), "{names:?}");
     assert_eq!(names[22], Some(("slag", 1)), "{names:?}");
     assert_eq!(names[12], None, "焦炭粉用掉");
     assert_eq!(names[0], Some(("iron_ingot", 1)), "第二个铁锭没有焦炭粉了");
-    let d = items[23].unwrap().damage;
+    let d = items[23].clone().unwrap().damage;
     assert!((50..=52).contains(&d), "电极磨损 {d}");
 }
 
@@ -489,7 +489,7 @@ fn arc_furnace_recycles() {
         s.lv.entities.get_mut(&m).unwrap().tech.as_mut().unwrap().energy = 64000;
         s.tick(1);
     }
-    let names: Vec<_> = s.lv.entities[&m].items.iter().map(|x| x.map(|s| (s.name(), s.count))).collect();
+    let names: Vec<_> = s.lv.entities[&m].items.iter().map(|x| x.clone().map(|s| (s.name(), s.count))).collect();
     assert_eq!(names[0], None, "{names:?}");
     assert!(names[16..22].contains(&Some(("iron_ingot", 1))), "{names:?}");
     assert!(names[16..22].contains(&Some(("iron_nugget", 4))), "{names:?}");
@@ -510,9 +510,9 @@ fn assembler_chains_patterns() {
         be.items[30] = Stack::named("oak_planks", 1);
         be.items[33] = Stack::named("oak_planks", 1);
     });
-    assert_eq!(sim::tech::assembler::pattern_output(&s.lv.entities[&m].items, 1).map(|x| (x.name(), x.count)), Some(("stick", 4)));
+    assert_eq!(sim::tech::assembler::pattern_output(&s.lv.entities[&m].items, 1, &s.lv.enchantments).map(|x| (x.name(), x.count)), Some(("stick", 4)));
     s.tick(17);
-    let names: Vec<_> = s.lv.entities[&m].items.iter().map(|x| x.map(|s| (s.name(), s.count))).collect();
+    let names: Vec<_> = s.lv.entities[&m].items.iter().map(|x| x.clone().map(|s| (s.name(), s.count))).collect();
     assert_eq!(names[0], None, "{names:?}");
     assert_eq!(names[18], Some(("oak_planks", 2)), "{names:?}");
     assert_eq!(names[19], Some(("stick", 4)), "{names:?}");
@@ -554,7 +554,7 @@ fn workbench_blueprint() {
     let got = s.edit(|e| e.desk_take(m, wb::recipes("components").iter().position(|&r| wb::BLUEPRINT[r].out.name() == "component_iron").unwrap()));
     assert_eq!(got.map(|x| x.name()), Some("component_iron"));
     let it = &s.lv.entities[&m].items;
-    assert_eq!((it[1].map(|x| x.count), it[2].map(|x| x.count)), (Some(1), Some(1)));
+    assert_eq!((it[1].clone().map(|x| x.count), it[2].clone().map(|x| x.count)), (Some(1), Some(1)));
     // 料不够了，产物格空了
     assert!(it[wb::OUT0..].iter().all(|x| x.is_none()));
     // 打掉：两半都没
@@ -582,7 +582,7 @@ fn auto_workbench_crafts() {
     s.lv.events.clear();
     s.tick(17);
     let it = &s.lv.entities[&m].items;
-    assert_eq!((it[1].map(|x| x.count), it[2]), (Some(2), None), "扣了一份");
+    assert_eq!((it[1].clone().map(|x| x.count), it[2].clone()), (Some(2), None), "扣了一份");
     assert_eq!(s.lv.entities[&m].tech.as_ref().unwrap().procs.len(), 1);
     s.tick(200);
     let got: Vec<_> = s.lv.events.iter().filter_map(|e| if let sim::level::Event::Pop { stack, .. } = e { Some(stack.name()) } else { None }).collect();
@@ -610,7 +610,7 @@ fn silo_stores_and_outputs() {
     assert!(s.lv.entities[&bottom].items.iter().all(|x| x.is_none()));
     let stored = s.lv.entities[&m].tech.as_ref().unwrap().v[0];
     assert!(stored >= 9, "漏斗塞进去了 {stored}");
-    assert_eq!(s.lv.entities[&m].items[0].map(|x| x.name()), Some("cobblestone"));
+    assert_eq!(s.lv.entities[&m].items[0].clone().map(|x| x.name()), Some("cobblestone"));
     // 反过来（螺丝刀）：没信号也出
     s.edit(|e| e.tech(m).v[7] = 0);
     s.tick(16);
@@ -639,7 +639,7 @@ fn tank_buckets() {
     };
     let mut held = Stack::named("water_bucket", 1);
     click(&mut s, &mut held);
-    assert_eq!(held.map(|x| x.name()), Some("bucket"));
+    assert_eq!(held.clone().map(|x| x.name()), Some("bucket"));
     assert_eq!(s.lv.entities[&m].tech.as_ref().unwrap().tanks[0].amount, 1000);
     click(&mut s, &mut held);
     assert_eq!(held.map(|x| x.name()), Some("water_bucket"));
@@ -765,9 +765,9 @@ fn crate_seals() {
     s.edit(|e| {
         e.set(p, AIR);
         e.set(p, c);
-        e.unpack(p, drops[0]);
+        e.unpack(p, drops[0].clone());
     });
-    assert_eq!(s.lv.entities[&p].items[3].map(|x| (x.name(), x.count)), Some(("iron_ingot", 5)));
+    assert_eq!(s.lv.entities[&p].items[3].clone().map(|x| (x.name(), x.count)), Some(("iron_ingot", 5)));
     assert_eq!(click_with(&mut s, p, &mut held, false).clone(), sim::uses::Did::Open(sim::uses::Menu::Device(p)), "放下后应该没封");
 }
 
@@ -788,9 +788,9 @@ fn shelf_takes_crates_and_hoppers() {
         e.entity(top + IVec3::Y).items[0] = Stack::named("coal", 3);
     });
     s.tick(60);
-    let c = s.lv.entities[&m].items.iter().flatten().next().copied().unwrap();
+    let c = s.lv.entities[&m].items.iter().flatten().next().cloned().unwrap();
     let inside = sim::tech::crates::contents(&s.lv.packs, &c);
-    assert_eq!(inside[0].map(|x| (x.name(), x.count)), Some(("coal", 3)), "{inside:?}");
+    assert_eq!(inside[0].clone().map(|x| (x.name(), x.count)), Some(("coal", 3)), "{inside:?}");
     let mut hand = None;
     click_with(&mut s, top, &mut hand, true);
     assert_eq!(hand.map(|x| x.name()), Some("crate"));
@@ -868,8 +868,8 @@ fn sample_drill_takes_core() {
     s.tick(205);
     let t = s.lv.entities[&p].tech.as_ref().unwrap();
     assert_eq!(t.v[0], 0);
-    let sample = s.lv.entities[&p].items[0].expect("样本");
-    match sim::tech::item_data(sample.tag) {
+    let sample = s.lv.entities[&p].items[0].clone().expect("样本");
+    match sample.tech() {
         Some(sim::tech::ItemData::Coresample { x, z, veins, .. }) => {
             assert_eq!((*x, *z), (0, 0));
             assert_eq!(veins.len(), 1);
@@ -935,7 +935,7 @@ fn windmill_turns_dynamo() {
     assert!(e >= 14 * 120 && e <= 14 * 260, "{e}");
     // 打掉带着帆
     let drops = s.edit(|e| e.drops(w, e.get(w), None));
-    match sim::tech::item_data(drops[0].tag) {
+    match drops[0].tech() {
         Some(sim::tech::ItemData::Sails(1)) => {}
         o => panic!("{o:?}"),
     }
@@ -982,7 +982,7 @@ fn heater_runs_furnace() {
     assert!(world::blocks::reg().get(s.map.block(p), "active") == Some("true"));
     s.tick(400);
     let be = &s.lv.entities[&(p + IVec3::X)];
-    assert_eq!(be.items[2].map(|x| (x.name(), x.count)), Some(("iron_ingot", 2)));
+    assert_eq!(be.items[2].clone().map(|x| (x.name(), x.count)), Some(("iron_ingot", 2)));
     assert!(energy(&s, p) < 32000);
 }
 
@@ -1000,7 +1000,7 @@ fn charger_fills_capacitor() {
     click_with(&mut s, p, &mut held, false);
     assert!(held.is_none());
     s.tick(10);
-    let it = s.lv.entities[&p].items[0].unwrap();
+    let it = s.lv.entities[&p].items[0].clone().unwrap();
     let (e, max) = sim::tech::power::item_energy(&it).unwrap();
     assert_eq!(max, 100_000);
     assert_eq!(e, 2560);
@@ -1040,7 +1040,7 @@ struct Drop {
 fn ride(s: &mut Sim, drops: &mut [Drop], n: usize) {
     for t in 0..n {
         for d in drops.iter_mut() {
-            let Some(st) = d.stack.filter(|x| x.count > 0) else { continue };
+            let Some(st) = d.stack.clone().filter(|x| x.count > 0) else { continue };
             d.delta.y -= 0.04;
             let old_y = d.pos.y;
             d.pos += d.delta;
@@ -1287,7 +1287,7 @@ fn sorter_routes_items() {
     let coal = chest_count(&s, c + IVec3::X) + chest_count(&s, c - IVec3::X);
     assert_eq!(coal, 4, "{:?} {:?}", names(&s, c + IVec3::X), names(&s, c - IVec3::X));
     // 过滤格不能被漏斗当货抽走
-    assert_eq!(s.lv.entities[&c].items[16].map(|x| x.count), Some(1));
+    assert_eq!(s.lv.entities[&c].items[16].clone().map(|x| x.count), Some(1));
 }
 
 /// 流体分拣器：上面木桶往下推水；下面那面过滤岩浆 → 不进下面的桶；改成水 → 进。
@@ -1331,7 +1331,7 @@ fn batcher_sends_batches() {
     let mut got = names(&s, c + IVec3::X);
     got.sort();
     assert_eq!(got, vec![("coal", 2), ("iron_ingot", 4)]);
-    assert_eq!(s.lv.entities[&c].items[9].map(|x| x.count), Some(4));
+    assert_eq!(s.lv.entities[&c].items[9].clone().map(|x| x.count), Some(4));
     assert_eq!(s.lv.entities[&c].items[10], None);
 }
 
@@ -1595,13 +1595,13 @@ fn machine_interface_reads_squeezer() {
         s.lv.entities.get_mut(&m).unwrap().tech.as_mut().unwrap().energy = 16000;
         s.tick(1);
     }
-    assert_eq!(s.lv.entities[&m].items[0].map(|x| x.count), Some(3), "有信号还在榨");
+    assert_eq!(s.lv.entities[&m].items[0].clone().map(|x| x.count), Some(3), "有信号还在榨");
     s.edit(|e| e.mif_change(mi, [0; 16]));
     for _ in 0..100 {
         s.lv.entities.get_mut(&m).unwrap().tech.as_mut().unwrap().energy = 16000;
         s.tick(1);
     }
-    assert_ne!(s.lv.entities[&m].items[0].map(|x| x.count), Some(3), "没信号也不榨");
+    assert_ne!(s.lv.entities[&m].items[0].clone().map(|x| x.count), Some(3), "没信号也不榨");
     // 拆了机器：设置清空
     s.map.0.write().unwrap().insert(IVec3::new(2, 21, 2), STONE);
     s.tick(1);
@@ -1637,7 +1637,7 @@ fn cloche_grows_wheat() {
     let t = s.lv.entities[&p].tech.clone().unwrap();
     // 骨粉 1.3：640 / 1.3 ≈ 493 刻长够
     assert_eq!(t.tanks[0].amount, 3750, "喝了一口水");
-    assert_eq!(s.lv.entities[&p].items[2].map(|x| x.count), Some(3), "吃了一个骨粉");
+    assert_eq!(s.lv.entities[&p].items[2].clone().map(|x| x.count), Some(3), "吃了一个骨粉");
     let got: u32 = s.lv.entities.get(&chest).map_or(0, |b| b.items.iter().flatten().filter(|x| x.name() == "wheat").map(|x| x.count as u32).sum());
     let inside: u32 = s.lv.entities[&p].items[3..].iter().flatten().filter(|x| x.name() == "wheat").map(|x| x.count as u32).sum();
     assert_eq!(got + inside, 2, "小麦 {:?}", s.lv.entities[&p].items);
@@ -1852,8 +1852,8 @@ fn seismic_survey_fires() {
     });
     assert_eq!(give.len(), 1);
     assert_eq!(give[0].name(), "survey_result");
-    assert!(matches!(sim::tech::item_data(give[0].tag), Some(sim::tech::ItemData::Survey(_))));
-    assert_eq!(s.lv.entities[&p].items[0].map(|s| s.name()), Some("empty_shell"));
+    assert!(matches!(give[0].tech(), Some(sim::tech::ItemData::Survey(_))));
+    assert_eq!(s.lv.entities[&p].items[0].clone().map(|s| s.name()), Some("empty_shell"));
 }
 
 fn thrown(s: &Sim, name: &str) -> u32 {
@@ -2033,7 +2033,7 @@ fn auto_lubricator_and_oil_can() {
     let mut can = Stack::named("oil_can", 1);
     let u = Use { pos: lp + IVec3::Y, face: 2, point: (lp + IVec3::Y).as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     s.edit(|e| assert_eq!(e.use_item_on(&u, &mut mk(&mut can)), sim::uses::Did::Done));
-    let had = match sim::tech::item_data(can.unwrap().tag) {
+    let had = match can.clone().unwrap().tech() {
         Some(sim::tech::ItemData::Fluid(t)) => t.amount,
         o => panic!("{o:?}"),
     };
@@ -2041,7 +2041,7 @@ fn auto_lubricator_and_oil_can() {
     // 抹到粉碎机上：用 3 × 100
     let u = Use { pos: top, face: 2, point: top.as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
     s.edit(|e| assert_eq!(e.use_item_on(&u, &mut mk(&mut can)), sim::uses::Did::Done));
-    match sim::tech::item_data(can.unwrap().tag) {
+    match can.unwrap().tech() {
         Some(sim::tech::ItemData::Fluid(t)) => assert_eq!(t.amount, had - 300),
         o => panic!("{o:?}"),
     }
@@ -2062,13 +2062,13 @@ fn projector_places_multiblock() {
             let st = Settings { mb: Some("crusher".into()), pos: None, mode: 1, rot: q, mirror };
             let click = IVec3::new(0, 9, 0);
             // 不潜行：记下位置（朝北看：往前挪半个结构）
-            let mut held = Some(Stack { tag: st.tag(), ..Stack::named("projector", 1).unwrap() });
+            let mut held = Some(st.on(Stack::named("projector", 1).unwrap()));
             let u = Use { pos: click, face: 2, point: click.as_dvec3() + 0.5, inside: false, yaw: 180.0, pitch: 0.0, shift: false };
             s.edit(|e| assert_eq!(e.use_item_on(&u, &mut mk(&mut held)), sim::uses::Did::Done));
-            let placed = Settings::of(held.unwrap().tag).pos.expect("没记下位置");
+            let placed = Settings::of(&held.unwrap()).pos.expect("没记下位置");
             assert_eq!(placed[1], 10);
             // 创造模式潜行：摆好
-            let mut held = Some(Stack { tag: st.tag(), ..Stack::named("projector", 1).unwrap() });
+            let mut held = Some(st.on(Stack::named("projector", 1).unwrap()));
             let u = Use { shift: true, ..u };
             s.edit(|e| {
                 let mut h = mk(&mut held);

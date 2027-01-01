@@ -26,7 +26,7 @@ impl ItemModel for BowModel {
     }
 }
 
-fn one(model: usize) -> ItemLook {
+pub(super) fn one(model: usize) -> ItemLook {
     ItemLook { parts: vec![ModelPart::new(model, [0xFF_FFFF; 2])], ..ItemLook::default() }
 }
 
@@ -50,7 +50,7 @@ fn shift(x: f32, y: f32, z: f32) -> Mat4 {
 fn first_person(ev: &mut RenderHand, g: &mut dyn WorldGraphics) {
     let off = ev.hand == InteractionHand::OffHand;
     let Some((_, used)) = ev.state.player.using_item().filter(|u| u.0 == off) else { return };
-    let Some(stack) = ev.stack.filter(|s| is_bow(Some(*s))) else { return };
+    let Some(stack) = ev.stack.clone().filter(|s| is_bow(Some(s.clone()))) else { return };
     let left = off != ev.state.player.left_handed();
     let i = if left { -1.0 } else { 1.0 };
     let m = shift(i * 0.56, -0.52, -0.72) * pull(i, used as f32 + ev.partial_tick - 1.0);

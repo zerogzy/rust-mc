@@ -17,7 +17,7 @@ use protocol::game::level::ClientboundSound;
 use protocol::game::show::ClientboundShow;
 use protocol::game::types::{SoundHolder, SoundSource};
 use sim::collide::{BlockHit, Blocks};
-use sim::item::{Burst, Firework, Stack, firework_id};
+use sim::item::{Burst, Firework, FireworkRef, Stack};
 use sim::level::{Event, Level};
 use sim::particle::ParticleCmd;
 use sim::player::GameMode;
@@ -166,9 +166,9 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
     let (a, b, at) = (DVec3::new(2.25, 65.5, -1.75), DVec3::new(-0.5, 0.125, 0.75), IVec3::new(-2, 65, 3));
     let diamond = reg().item("minecraft:diamond").expect("应有钻石");
     // 包里写的是内容，所以这几样要真的登记过
-    let firework = firework_id(&Firework { flight: 2, bursts: vec![Burst { shape: 1, colors: vec![0xFF], fade: vec![0xFF00], trail: true, twinkle: true }] });
-    let (title, comps) = (sim::item::title_id("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
-    assert!(title != 0 && comps != 0, "前提：登记得上");
+    let firework = FireworkRef::new(&Firework { flight: 2, bursts: vec![Burst { shape: 1, colors: vec![0xFF], fade: vec![0xFF00], trail: true, twinkle: true }] });
+    let (title, comps) = (sim::item::Name::new("老伙计"), sim::components::load(r#"{"minecraft:max_stack_size":7}"#));
+    assert!(!title.is_empty() && !comps.is_empty(), "前提：登记得上");
     let id = |s: &str| Identifier::parse(s).expect("写死的名字");
     let plain = ParticleCmd { particle: id("rmc_test:spark"), color: None, scale: 1.0, thing: None, pos: a, count: 0, dist: b, speed: 0.25 };
     let sound = |source, sound: &str| Show::Sound { sound: sound.into(), source, pos: a, volume: 0.75, pitch: 1.25, spread: 0.0 };
@@ -195,7 +195,7 @@ fn every(chest: IVec3, bell: IVec3) -> Vec<Show> {
         Show::Lid { pos: chest, open: false },
         Show::Crash { wood: vec![(a, STONE), (b, STONE)], leaves: vec![(b, STONE)] },
         Show::Trail { pos: a, vel: b },
-        Show::Firework { pos: a, vel: b, tag: firework },
+        Show::Firework { pos: a, vel: b, firework },
         Show::Flushed { pos: a, stack: Stack { count: 5, damage: 6, tag: 7, title, comps, id: diamond } },
         Show::Ext(Fx::Dust { pos: a, v: b, id: STONE, at }),
         Show::Ext(Fx::EndRod { pos: a, v: b }),
@@ -277,7 +277,7 @@ fn 渲染代码不直接读() {
 /// 10 格外一次威力 3 的爆炸。返回客户端拿到的里面和爆炸有关的，和照着放以后冒了几团烟。
 fn explode(loud: f32) -> (Vec<Show>, usize) {
     let mut s = Stage::new(GameMode::Creative);
-    s.c.game.lv.events.push(Event::Explode { pos: FEET + DVec3::X * 10.0, power: 3.0, seen: vec![0.0], loud, by: 0 });
+    s.c.game.lv.events.push(Event::Explode { pos: FEET + DVec3::X * 10.0, power: 3.0, seen: vec![0.0], loud, by: 0, own: true });
     let list = s.step();
     let p = &s.c.game.player;
     let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
@@ -352,8 +352,8 @@ fn 开箱子和敲钟分得清() {
 /// 放一个三颗星、不闪烁的烟花，之后每一刻新冒出几个闪光（炸一颗星一个）。
 fn bursts(s: &mut Stage) -> Vec<usize> {
     let star = Burst { shape: 0, colors: vec![0xB3312C], fade: Vec::new(), trail: false, twinkle: false };
-    let tag = firework_id(&Firework { flight: 1, bursts: vec![star; 3] });
-    s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, tag });
+    let firework = FireworkRef::new(&Firework { flight: 1, bursts: vec![star; 3] });
+    s.c.game.lv.events.push(Event::Firework { pos: DVec3::new(0.5, 72.0, 8.5), vel: DVec3::ZERO, firework });
     let flashes = (0..8).map(|_| {
         s.frame();
         // 新粒子在这一刻末尾才加进去，加进去的那一刻年龄是 0
@@ -391,6 +391,27 @@ fn 死后冒白烟() {
         assert!(p.color[0] >= 0.7 && p.color.iter().all(|&c| c == p.color[0]), "灰白的：{:?}", p.color);
         // 位置往回退了 10 倍速度（正态分布乘 0.02，几乎都在 5 倍以内）
         assert!(((p.pos - pos).abs() - spread).max_element() < 1.0, "在身子周围：{}", p.pos - pos);
+    }
+}
+
+// ---------------- 往堆肥桶里放东西 ----------------
+
+// ComposterBlock.handleFill：10 个 `composter` 粒子，均匀地放在桶里那一块，速度是正态分布乘 0.02
+#[test]
+fn 堆肥桶的粒子在桶里() {
+    let mut s = Stage::new(GameMode::Creative);
+    let (pos, spread) = (FEET + DVec3::new(4.0, 0.7, 0.0), DVec3::new(0.3125, 0.3, 0.3125));
+    let list = s.show(vec![Show::LevelParticles { particle: Particle::Named("composter"), pos, dist: spread, count: 10 }]);
+    s.fx.show(list, FEET);
+    s.known();
+    assert!(s.fx.world.queued().is_empty(), "不走旧的那条路");
+    let got: Vec<_> = s.fx.world.fx.iter().collect();
+    assert_eq!(got.len(), 10);
+    for (id, p) in got {
+        assert_eq!(id.as_str(), "minecraft:composter");
+        // 经过下行包，位置和散开的大小是 f32
+        assert!(((p.pos - pos).abs() - spread).max_element() < 1.0e-5, "在桶里：{}", p.pos - pos);
+        assert!((3..8).contains(&p.lifetime), "寿命 3～7 刻：{}", p.lifetime);
     }
 }
 

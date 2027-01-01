@@ -1,20 +1,22 @@
 // 照抄原版 26.3 net/minecraft/world/entity/projectile/arrow/AbstractArrow.java（tick、stepMoveAndHit、onHitEntity、onHitBlock、
 // tickDespawn、startFalling、setBaseDamageFromMob、tryPickup），net/minecraft/world/entity/projectile/Projectile.java 的
-// getMovementToShoot、checkLeftOwner、lerpRotation，ProjectileUtil.computeMargin
-// 改动：没有穿透、无重力；打在玩家身上当成一定打得伤，创造模式的才弹开
+// getMovementToShoot、checkLeftOwner、lerpRotation，ProjectileUtil.computeMargin；带药水的照 arrow/Arrow.java
+// 改动：没有穿透、无重力；打没打伤玩家要等算伤害的那边说了，才弹开或者出声（[`Rebound`]）
 
 //! 射出去的箭（openspec 变更 vanilla-extra-mobs，design.md D8）。[`Shot`] 带上 [`Arrow`] 就是箭，飞的那一步两端都算。
 
 use super::{Kind, types, Land, Mob, Mobs, Shot, is_player, nearest};
 use crate::collide::{self, Aabb, Blocks, Ctx};
-use crate::level::{Kind as LevelKind, View, kind};
+use crate::level::{Event, Kind as LevelKind, View, kind};
 use crate::enchantment::{Being, Target, Value};
 use crate::enchantment_helper::{self, After, Held, Owner, Source};
-use crate::damage_type::By;
+use crate::damage_type::{self, By};
 use crate::item::Slot;
 use crate::vitals::Cause;
 use super::monster::EquipmentSlot;
+use crate::alchemy::{self, PotionContents};
 use crate::effect::MobEffectInstance;
+use crate::item::Stack;
 use glam::{DVec3, IVec3};
 use world::BlockId;
 use world::blocks::reg;
@@ -48,13 +50,18 @@ pub struct Arrow {
     pub x_rot: f32,
     pub x_rot_o: f32,
     pub pickup: Pickup,
-    /// 射中了加的效果（`Arrow.addEffect`）。
-    pub effect: Option<MobEffectInstance>,
+    /// 射出去的是哪一支（`pickupItemStack`）：捡起来是它，药水也写在它上面。
+    pub stack: Stack,
+    /// 药水的颜色（`ID_EFFECT_COLOR`，[`PotionContents::argb`]），没有药水是 −1。跟着 [`Self::set_stack`] 变；客户端的副本照发来的。
+    pub color: i32,
+    /// 扎着几刻了（`inGroundTime`），冒粒子、抖动用；只有客户端的副本数它。
+    pub ground: u16,
     /// 射它的弓那时的样子（`firedFromWeapon`）：力量、冲击看它，之后手里换了什么不管。
     pub weapon: Slot,
     /// 还着火几刻。
     pub fire: i16,
-    shake: u8,
+    /// 刚扎进去还要抖几刻（`shakeTime`）；客户端的副本自己数。
+    pub shake: u8,
     /// 谁射的（生物或者玩家的编号，0 = 没有）。
     pub owner: u32,
     left_owner: bool,
@@ -64,9 +71,51 @@ pub struct Arrow {
 }
 
 impl Arrow {
-    fn new(vel: DVec3, base_damage: f64, owner: u32) -> Self {
+    fn new(vel: DVec3, base_damage: f64, owner: u32, item: BlockId) -> Self {
         let (y, x) = rotation(vel);
-        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, effect: None, weapon: None, fire: 0, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
+        let mut a = Self::plain((y, x), base_damage, owner, Stack::new(item, 1));
+        a.set_stack(a.stack);
+        a
+    }
+
+    /// `Arrow.setPickupItemStack`
+    pub fn set_stack(&mut self, stack: Stack) {
+        self.stack = Stack { count: 1, ..stack };
+        self.color = self.potion().map_or(-1, |c| c.argb() as i32);
+    }
+
+    /// 带的药水；`PotionContents.EMPTY` 算没有。
+    fn potion(&self) -> Option<&PotionContents> {
+        PotionContents::of(&self.stack).filter(|c| **c != PotionContents::default())
+    }
+
+    /// `Arrow.addEffect`：在这一支上另加一个效果。
+    pub fn add_effect(&mut self, effect: MobEffectInstance) {
+        let (mut s, mut c) = (self.stack, PotionContents::of(&self.stack).cloned().unwrap_or_default());
+        c.custom_effects.push(effect);
+        c.put(&mut s);
+        self.set_stack(s);
+    }
+
+    /// 射伤了要给的效果（`Arrow.doPostHurtEffects`），时长打过折。瞬时的也是加上去，下一次走效果时才作用。
+    pub fn effects(stack: &Stack) -> impl Iterator<Item = MobEffectInstance> + use<'_> {
+        let scale = alchemy::duration_scale(stack);
+        PotionContents::of(stack).into_iter().flat_map(move |c| c.scaled_effects(scale))
+    }
+
+    fn plain((y, x): (f32, f32), base_damage: f64, owner: u32, stack: Stack) -> Self {
+        Self { base_damage, crit: false, in_ground: false, y_rot: y, y_rot_o: y, x_rot: x, x_rot_o: x, pickup: Pickup::Disallowed, stack, color: -1, ground: 0, weapon: None, fire: 0, shake: 0, owner, left_owner: false, state: world::AIR, life: 0 }
+    }
+}
+
+/// 射中玩家的箭，没打伤他时弹回去的样子。
+#[derive(Clone, Copy, Debug)]
+pub struct Rebound(Shot);
+
+impl Rebound {
+    /// 碰着他的地方。
+    pub fn at(&self) -> DVec3 {
+        self.0.pos
     }
 }
 
@@ -78,6 +127,8 @@ pub struct Dart {
     pub owner: u32,
     pub vel: DVec3,
     pub on_fire: bool,
+    /// 是哪一支（[`Arrow::effects`]）。
+    pub stack: Stack,
 }
 
 impl Dart {
@@ -110,10 +161,44 @@ pub(crate) fn in_water(w: &impl Blocks, p: DVec3) -> bool {
 }
 
 impl Shot {
+    /// 打不伤的弹开（`ProjectileDeflection.REVERSE`，再乘 0.2），走完这一刻剩下的。Some = 弹不动了，没了；里面是掉出来的箭。
+    /// `r` = 0..1 的随机数，箭身转 170～190 度。
+    fn deflect(&mut self, a: &mut Arrow, r: f32) -> Option<Option<Event>> {
+        self.vel *= -0.1;
+        (a.y_rot, a.y_rot_o) = (a.y_rot + 170.0 + r * 20.0, a.y_rot_o + 170.0 + r * 20.0);
+        if self.vel.length_squared() < 1.0e-7 {
+            let drop = Event::Throw { pos: self.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack: a.stack };
+            return Some((a.pickup == Pickup::Allowed).then_some(drop));
+        }
+        self.vel = self.vel * 0.99 - DVec3::Y * GRAVITY;
+        None
+    }
+
     /// 客户端的副本：一支箭，朝向照发来的。
     pub fn arrow_replica(id: u32, pos: DVec3, item: BlockId, y_rot: f32, x_rot: f32) -> Shot {
-        let arrow = Arrow { y_rot, y_rot_o: y_rot, x_rot, x_rot_o: x_rot, ..Arrow::new(DVec3::Z, 0.0, 0) };
+        let arrow = Arrow { y_rot, y_rot_o: y_rot, x_rot, x_rot_o: x_rot, ..Arrow::new(DVec3::Z, 0.0, 0, item) };
         Shot { arrow: Some(arrow), ..Shot::replica(id, pos, item) }
+    }
+
+    /// 副本用：照发来的扎着没有。刚扎进去、自己还没算到的开始抖（`onSyncedDataUpdated`）；`fresh` = 第一次见到，扎着的也不抖。
+    pub fn land(&mut self, in_ground: bool, fresh: bool) {
+        if let Some(a) = self.arrow.as_mut().filter(|a| in_ground && !a.in_ground && !fresh && a.shake == 0) {
+            a.shake = SHAKE;
+        }
+        self.stick(in_ground);
+    }
+
+    /// 副本用：不自己飞的（单人的房主），朝向（偏航、俯仰）和扎着没有照发来的。`ticked` = 走完了一刻。
+    pub fn follow(&mut self, [y, x]: [f32; 2], in_ground: bool, fresh: bool, ticked: bool) {
+        self.land(in_ground, fresh);
+        let Some(a) = &mut self.arrow else { return };
+        if ticked {
+            (a.y_rot_o, a.x_rot_o) = (a.y_rot, a.x_rot);
+        }
+        (a.y_rot, a.x_rot) = (y, x);
+        if fresh {
+            (a.y_rot_o, a.x_rot_o) = (y, x);
+        }
     }
 
     /// 副本和预测用：照发来的扎着没有。
@@ -180,7 +265,7 @@ impl Mobs {
         let base = power * 2.0 + self.triangle(self.world.difficulty.id() as f64 * 0.11, 0.57425);
         self.launch(from, vel, item, by.kind, false);
         let s = self.shots.last_mut().unwrap();
-        s.arrow = Some(Arrow::new(vel, base, by.id));
+        s.arrow = Some(Arrow::new(vel, base, by.id, item));
         let id = s.id;
         self.fired_from(id, by.item_by_slot(EquipmentSlot::MainHand));
         id
@@ -213,12 +298,30 @@ impl Mobs {
         self.launch(from, shot + own, item, Kind::Cow, false);
         let s = self.shots.last_mut().unwrap();
         // 朝向在加上人的速度以前就定了
-        s.arrow = Some(Arrow { crit, pickup, ..Arrow::new(shot, 2.0, who) });
+        s.arrow = Some(Arrow { crit, pickup, ..Arrow::new(shot, 2.0, who, item) });
         s.id
     }
 
+    /// 发射器射一支（`ArrowItem.asProjectile`）：没有射的人，谁都捡得起来。
+    pub(crate) fn dispense_arrow(&mut self, from: DVec3, vel: DVec3, stack: Stack) {
+        self.launch(from, vel, stack.id, Kind::Cow, false);
+        let mut a = Arrow { pickup: Pickup::Allowed, ..Arrow::new(vel, 2.0, 0, stack.id) };
+        a.set_stack(stack);
+        self.shots.last_mut().unwrap().arrow = Some(a);
+    }
+
+    /// 刚射出去的 `id` 是 `stack` 里的一支（`setPickupItemStack`）。
+    pub fn set_pickup_item(&mut self, id: u32, stack: Stack) {
+        if let Some(s) = self.shots.iter_mut().rev().find(|s| s.id == id)
+            && let Some(a) = s.arrow.as_mut()
+        {
+            a.set_stack(stack);
+            s.item = stack.id;
+        }
+    }
+
     /// `playerTouch`：玩家碰着的、捡得起来的箭。`take` 把箭放进物品栏，放不下返回 false。返回捡起来的在哪。
-    pub fn pick_arrows(&mut self, reach: &Aabb, creative: bool, mut take: impl FnMut(BlockId) -> bool) -> Vec<DVec3> {
+    pub fn pick_arrows(&mut self, reach: &Aabb, creative: bool, mut take: impl FnMut(Stack) -> bool) -> Vec<DVec3> {
         let mut picked = Vec::new();
         self.shots.retain(|s| {
             let Some(a) = s.arrow.filter(|a| a.in_ground && a.shake == 0) else { return true };
@@ -227,7 +330,7 @@ impl Mobs {
             let got = reach.intersects(&b)
                 && match a.pickup {
                     Pickup::Disallowed => false,
-                    Pickup::Allowed => take(s.item),
+                    Pickup::Allowed => take(a.stack),
                     Pickup::CreativeOnly => creative,
                 };
             if got {
@@ -255,8 +358,12 @@ impl Mobs {
             } else {
                 a.life += 1;
                 // 扎着够久，药效没了
-                if a.life >= 600 {
-                    a.effect = None;
+                if a.life >= 600
+                    && a.potion().is_some()
+                    && let Some(plain) = world::blocks::reg().item("minecraft:arrow")
+                {
+                    a.set_stack(Stack::new(plain, 1));
+                    s.item = plain;
                 }
             }
             s.arrow = Some(a);
@@ -283,7 +390,7 @@ impl Mobs {
             // 先碰着的是它，后面那堵墙这一刻还没碰到：暴击、扎着的方块都不算数
             (a.in_ground, a.crit, a.shake, a.state) = (false, flying.crit, flying.shake, flying.state);
             let shot_by_player = is_player(a.owner);
-            let cause = if shot_by_player { Cause::PlayerArrow } else { Cause::Arrow(s.kind) };
+            let cause = if shot_by_player { Cause::PlayerArrow } else if a.owner == 0 { damage_type::arrow() } else { Cause::Arrow(s.kind) };
             let held = self.bow(a.weapon);
             let this = match struck {
                 Struck::Mob(j) => Being::mob(&self.list[j]),
@@ -295,7 +402,7 @@ impl Mobs {
             if a.crit {
                 damage += self.n(damage as u32 / 2 + 2) as f64;
             }
-            let dart = Dart { weapon: a.weapon, owner: a.owner, vel, on_fire: a.fire > 0 };
+            let dart = Dart { weapon: a.weapon, owner: a.owner, vel, on_fire: a.fire > 0, stack: a.stack };
             let hurt = match struck {
                 Struck::Mob(j) => {
                     let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
@@ -318,43 +425,42 @@ impl Mobs {
                     } else if !held.is_empty() || !worn.is_empty() {
                         self.after_arrow(w.0, j, &dart, (&worn, &held), this, &src);
                     }
-                    if let Some(e) = a.effect.filter(|_| hurt) {
-                        self.give_effect(w.0, self.list[j].id, e);
+                    if hurt {
+                        // 刚被这一箭射死的也给：消失时才起作用的效果（渗浆、盘丝、蓄风）要用
+                        Arrow::effects(&a.stack).for_each(|e| self.put_effect(w.0, j, e));
                     }
                     hurt
                 }
                 Struck::Player(who) => {
                     let p = self.player(who).copied();
-                    // 玩家打玩家不看难度，看 `pvp`
-                    let hurt = p.is_some_and(|p| if shot_by_player { p.prey && self.world.pvp } else { self.can_hit(&p) });
+                    // 玩家打玩家不看难度，看 `pvp`；发射器射的和平难度也照样伤人
+                    let hurt = p.is_some_and(|p| if shot_by_player { p.prey && self.world.pvp } else if a.owner == 0 { p.prey } else { self.can_hit(&p) });
                     if let Some(p) = p.filter(|_| hurt) {
+                        // 打没打伤要等他那边算完：声音、弹不弹开都到那时候（[`Mobs::arrow_lands`]、[`Mobs::arrow_bounces`]）
+                        let back = Rebound(Shot { pos: at, vel, arrow: Some(a), ..*s });
                         if shot_by_player {
-                            self.out.duel.push((damage as f32, p.pos - vel, who, dart));
+                            self.out.duel.push((damage as f32, p.pos - vel, who, dart, back));
                         } else {
-                            self.out.shot_effects.extend(a.effect.map(|e| (self.out.shot.len(), e)));
-                            self.out.shot_by.push((self.out.shot.len(), dart));
+                            let n = self.out.shot.len();
+                            self.out.shot_back.push((n, back));
+                            self.out.shot_effects.extend(Arrow::effects(&a.stack).map(|e| (n, e)));
+                            self.out.shot_by.push((n, dart));
                             self.out.shot.push((cause, damage as f32, p.pos - vel, who));
-                            self.quarrel(who, a.owner);
                         }
+                        return true;
                     }
-                    hurt
+                    false
                 }
             };
             if hurt {
                 self.arrow_sound(at);
                 return true;
             }
-            // 打不伤的弹开（`ProjectileDeflection.REVERSE`，再乘 0.2）
-            (s.pos, s.vel) = (at, vel * -0.1);
-            if s.vel.length_squared() < 1.0e-7 {
-                if a.pickup == Pickup::Allowed
-                    && let Some(stack) = crate::item::Stack::new(s.item, 1).with(1)
-                {
-                    self.out.events.push(crate::level::Event::Throw { pos: s.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack });
-                }
+            (s.pos, s.vel) = (at, vel);
+            if let Some(drop) = s.deflect(&mut a, self.f()) {
+                self.out.events.extend(drop);
                 return true;
             }
-            s.vel = s.vel * 0.99 - DVec3::Y * GRAVITY;
         } else if hit_wall {
             self.arrow_sound(s.pos);
             // TntBlock、CampfireBlock、AbstractCandleBlock 的 onProjectileHit：带着火的点着它们；生物射的 TNT 和营火要看 mob_griefing
@@ -399,8 +505,28 @@ impl Mobs {
     }
 
     fn arrow_sound(&mut self, at: DVec3) {
+        let sound = self.arrow_lands(at);
+        self.out.events.push(sound);
+    }
+
+    /// 箭扎进去的声音。
+    pub fn arrow_lands(&mut self, at: DVec3) -> Event {
         let pitch = 1.2 / (self.f() * 0.2 + 0.9);
-        self.out.cry(at, "entity.arrow.hit", 1.0, pitch);
+        Event::Cry { pos: at, name: "entity.arrow.hit", volume: 1.0, pitch }
+    }
+
+    /// 没打伤玩家的箭弹开，接着飞；弹不动的没了，捡得起来的掉在地上。
+    pub fn arrow_bounces(&mut self, back: Rebound) -> Option<Event> {
+        let mut s = back.0;
+        let mut a = s.arrow?;
+        match s.deflect(&mut a, self.f()) {
+            Some(drop) => drop,
+            None => {
+                s.arrow = Some(a);
+                self.shots.push(s);
+                None
+            }
+        }
     }
 
     /// 这一步路上最先碰着的活物，和碰在哪（`findHitEntities`）。

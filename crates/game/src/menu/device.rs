@@ -58,7 +58,7 @@ impl Device {
         let mek = mk::kind(id).filter(|k| matches!(k, mk::Kind::Cube(_) | mk::Kind::FluidTank(_) | mk::Kind::Solar));
         let be = e.lv.entities.get(&pos);
         let own = be.map_or(&[][..], |b| &b.items[..]);
-        let at = |i: usize| own.get(i).copied().flatten();
+        let at = |i: usize| own.get(i).cloned().flatten();
         let tech = be.and_then(|b| b.tech.as_ref());
         let shelf = sim::tech::crates::shelf_menu(pos, id).filter(|_| mb.is_some());
         let mut d = Self {
@@ -78,7 +78,7 @@ impl Device {
         };
         if let Some((m, list)) = shelf {
             let items = e.lv.entities.get(&m).map_or(&[][..], |b| &b.items[..]);
-            d.crates = list.map(|i| items.get(i).copied().flatten().is_some());
+            d.crates = list.map(|i| items.get(i).cloned().flatten().is_some());
         }
         match (mek, mb) {
             (Some(_), _) => {}
@@ -197,8 +197,8 @@ impl Device {
             (Mb::CircuitTable, 1) => n == "electron_tube",
             (Mb::CircuitTable, 2) => sim::tech::logic::is_solder(&s),
             // ClocheMenu：土和种子要凑得成配方；肥料格只放肥料；产物格不能放
-            (Mb::Cloche, 0) => sim::tech::cloche::valid_combination(self.cloche[1], Some(s)),
-            (Mb::Cloche, 1) => sim::tech::cloche::valid_combination(Some(s), self.cloche[0]),
+            (Mb::Cloche, 0) => sim::tech::cloche::valid_combination(self.cloche[1].clone(), Some(s)),
+            (Mb::Cloche, 1) => sim::tech::cloche::valid_combination(Some(s), self.cloche[0].clone()),
             (Mb::Cloche, 2) => sim::tech::cloche::fertilizer(&s) > 0.0,
             // ShelfSlot.mayPlace：那一面、有箱子
             (Mb::Shelf, _) => k / 27 < 8 && (k / 27 >= 4) == self.backside && self.crates[k / 27] && sim::tech::crates::allowed(&s),

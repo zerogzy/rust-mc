@@ -120,7 +120,7 @@ pub fn clear_rendered() {
 /// `bin` 的渲染器：把第 0 格的东西画在方块上面。
 fn render_bin(g: &mut dyn WorldGraphics, c: &BlockEntityRenderCtx) {
     RENDERED.with(|l| l.borrow_mut().push(c.pos));
-    if let Some(s) = c.items.first().copied().flatten() {
+    if let Some(s) = c.items.first().cloned().flatten() {
         g.item(&s, ItemDisplayContext::Ground, c.pose * Mat4::from_translation(Vec3::new(0.5, 1.25, 0.5)), c.light);
     }
 }

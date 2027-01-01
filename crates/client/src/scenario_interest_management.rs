@@ -162,7 +162,7 @@ fn 调范围() {
 #[test]
 fn 各类的范围() {
     let mut s = stage(12);
-    s.game.lv.stands.push(Stand { pos: at(170.0), old: at(170.0), vel: DVec3::ZERO, yaw: 0.0, gear: [None; 3], hit: 0, on_ground: true, key: 7 });
+    s.game.lv.stands.push(Stand { pos: at(170.0), old: at(170.0), vel: DVec3::ZERO, yaw: 0.0, gear: [const { None }; 3], hit: 0, on_ground: true, key: 7 });
     s.game.drops.spawn_item(at(110.0), DVec3::ZERO, Stack::new(world::STONE, 1), 10);
     let mut bob = Someone::new(Me::new("B", Uuid::offline_player("B").0), GameMode::Creative);
     bob.player = Player::new(at(200.0), GameMode::Creative);
@@ -701,7 +701,7 @@ fn 扔出去的瓶子自己飞() {
     let (mut before, mut sent) = (from, 0);
     for t in 0..=30u32 {
         let packets = f.step();
-        let real = f.s.game.lv.thrown[0];
+        let real = f.s.game.lv.thrown[0].clone();
         sent += told(&packets, wire(Class::Object, real.key), object::MOTION).pairs();
         assert!(real.pos.distance(before) > 0.3, "前提：第 {t} 刻在飞");
         assert_eq!(real.life, t + 1, "前提：飞一刻数一刻");

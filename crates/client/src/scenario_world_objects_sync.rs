@@ -65,10 +65,10 @@ impl Stage {
                 }
             };
         }
-        moving!(stands, "盔甲架", s => (s.key, s.yaw, s.gear));
+        moving!(stands, "盔甲架", s => (s.key, s.yaw, s.gear.clone()));
         moving!(falling, "落沙", f => (f.key, f.id));
         moving!(tnt, "TNT", t => (t.key, t.fuse, t.barrel));
-        moving!(thrown, "扔出去的", t => (t.key, t.item, t.life));
+        moving!(thrown, "扔出去的", t => (t.key, t.item.clone(), t.life));
         let bolts = |l: &Level| by(&l.bolts, |b| [b.seed as i64, 0, 0, 0]).iter().map(|b| (b.seed, b.pos)).collect::<Vec<_>>();
         assert_eq!(bolts(&copy), bolts(real), "{when}：闪电");
         assert_eq!(copy.timber.len(), real.timber.len(), "{when}：倒下的树");
@@ -124,14 +124,14 @@ fn 展示框里换东西() {
     let mut s = Stage::new();
     furnish(&mut s);
     s.tick();
-    let sword = Stack::named("diamond_sword", 1).map(|x| Stack { title: sim::item::title_id("斩铁"), damage: 7, ..x });
-    s.act(|e| assert!(e.use_frame(0, sword).0, "前提：放得进去"));
+    let sword = Stack::named("diamond_sword", 1).map(|x| Stack { title: sim::item::Name::new("斩铁"), damage: 7, ..x });
+    s.act(|e| assert!(e.use_frame(0, sword.clone()).0, "前提：放得进去"));
     s.tick();
     s.same("放进去以后");
     s.act(|e| _ = (e.use_frame(0, None), e.use_frame(0, None)));
     s.tick();
     s.same("转了以后");
-    let f = s.shadow().frames[0];
+    let f = s.shadow().frames[0].clone();
     assert_eq!((f.item, f.rot), (sword, 2));
 }
 

@@ -4,6 +4,7 @@
 use crate::access::{EditWorld, Sight, edit};
 use crate::drops::Drops;
 use crate::inventory::Inventory;
+use sim::commands::{Done, Hit, Trigger};
 use sim::enchantment_helper::on_item;
 use sim::hooks::command::Text;
 use sim::hooks::{Actor, Cancel, Cmd, EditCx, Event, PlayerItems};
@@ -14,7 +15,7 @@ use sim::player::Player;
 
 /// 事件里的玩家：主手、副手、四格盔甲从物品栏拿。
 pub fn actor<'a>(p: &'a Player, inv: &Inventory) -> Actor<'a> {
-    Actor { player: p, held: inv.selected_stack(), offhand: inv.offhand, armor: inv.armor }
+    Actor { player: p, held: inv.selected_stack(), offhand: inv.offhand.clone(), armor: inv.armor.clone() }
 }
 
 /// 在 client 触发一个事件（第 1 层）。交出的命令放进 `lv.events`（`Event::Cmd`），这一刻里由 `drain` 执行。
@@ -72,7 +73,7 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
         match c {
             Cmd::Give(s) => {
                 // Inventory.add：创造模式放不下的直接没了
-                let left = inv.add(s, p.mode == sim::player::GameMode::Creative);
+                let left = inv.add(s.clone(), p.mode == sim::player::GameMode::Creative);
                 if let Some(s) = s.with(left) {
                     lv.events.push(Ev::Pop { pos: p.pos.floor().as_ivec3(), stack: s });
                 }
@@ -168,18 +169,18 @@ pub fn apply(cmds: Vec<Cmd>, p: &mut Player, inv: &mut Inventory, w: &mut impl E
 /// 物品栏拿给模组改的那一份。
 pub fn items_of(inv: &Inventory) -> PlayerItems {
     PlayerItems {
-        armor: inv.armor,
-        carried: inv.carried,
+        armor: inv.armor.clone(),
+        carried: inv.carried.clone(),
         extra: inv.extra.clone(),
         hands_busy: inv.hands.busy,
-        ..PlayerItems::new(&inv.items, inv.offhand, inv.selected)
+        ..PlayerItems::new(&inv.items, inv.offhand.clone(), inv.selected)
     }
 }
 
 /// 改完写回来。
 pub(crate) fn put_items(inv: &mut Inventory, items: PlayerItems) {
-    inv.items.copy_from_slice(&items.slots[..36]);
-    inv.offhand = items.slots[PlayerItems::OFFHAND];
+    inv.items.clone_from_slice(&items.slots[..36]);
+    inv.offhand = items.slots[PlayerItems::OFFHAND].clone();
     (inv.armor, inv.carried, inv.extra) = (items.armor, items.carried, items.extra);
 }
 
@@ -200,7 +201,7 @@ pub fn spawn_at(p: &Player, item: sim::item::Stack, count: i32, dy: f32, lv: &mu
         let n = left.min(255);
         let vx = lv.float() as f64 * 0.2 - 0.1;
         let vz = lv.float() as f64 * 0.2 - 0.1;
-        lv.events.push(Ev::Throw { pos, vel: glam::DVec3::new(vx, 0.2, vz), stack: sim::item::Stack { count: n as u8, ..item } });
+        lv.events.push(Ev::Throw { pos, vel: glam::DVec3::new(vx, 0.2, vz), stack: sim::item::Stack { count: n as u8, ..item.clone() } });
         left -= n;
     }
     if left > 0 {
@@ -217,7 +218,7 @@ pub fn settle_death(p: &mut Player, inv: &mut Inventory, lv: &mut Level) {
     }
     inv.death_dropped = true;
     // 挨最后一下掉的耐久先写回去，坏了的不掉出来
-    p.vitals.worn.settle(&mut inv.armor);
+    crate::gear::settle(p, inv);
     // 规则 `keep_inventory` 开着时不掉（`Player.dropEquipment`）
     if p.mode == sim::player::GameMode::Spectator || lv.game_rules.on(sim::gamerules::Rule::KEEP_INVENTORY) {
         return;
@@ -311,6 +312,10 @@ pub fn attack_entity(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inven
 /// 按受伤 → 死亡 → 重生触发，交出的命令当场执行。重生时 `Controller::respawn` 已经把旧玩家记进 `life`。
 pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventory, w: &mut impl EditWorld, lv: &mut Level, note: &mut Option<Text>) {
     let hurts = std::mem::take(&mut p.hurts);
+    for cause in std::mem::take(&mut p.deflected) {
+        let hit = Hit { cause: Some(cause), blocked: true, ..Hit::default() };
+        lv.notes.add(Trigger::EntityHurtPlayer, || Done { hit: Some(hit), ..Done::default() });
+    }
     // 受伤时当场触发的事件（受伤前、扣血前、死亡）交出的命令排在前面（mod-entity-ai design.md D9）
     let mut cmds = p.take_bus_cmds();
     cmds.extend({
@@ -321,7 +326,7 @@ pub fn life_tick(life: &mut sim::hooks::Life, p: &mut Player, inv: &mut Inventor
         apply(cmds, p, inv, w, lv, note);
     }
     // 命令可能换了手上的东西、附件，做完再同步给下一次受伤用
-    p.sync_bus(lv, inv.selected_stack(), inv.offhand, inv.armor);
+    p.sync_bus(lv, inv.selected_stack(), inv.offhand.clone(), inv.armor.clone());
 }
 
 /// 客户端到服务端的消息送达（design.md D12）：每刻在 [`life_tick`] 之后、[`player_tick`] 之前调，经
@@ -355,7 +360,7 @@ impl crate::Game {
 /// 调用方先判过有人订阅。
 pub fn pickup_pre(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: Stack, pickup_delay: u32) -> (sim::hooks::TriState, u8) {
     let who = actor(p, inv);
-    let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack, pickup_delay, can_pickup: sim::hooks::TriState::Default };
+    let mut ev = sim::hooks::ItemEntityPickupPre { actor: &who, stack: stack.clone(), pickup_delay, can_pickup: sim::hooks::TriState::Default };
     fire::<sim::hooks::ItemEntityPickupPre>(lv, w, &mut ev);
     (ev.can_pickup, ev.stack.count.min(stack.count))
 }
@@ -369,7 +374,7 @@ pub fn nearby_items(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &P
     let near = |it: &&mut crate::drops::ItemEntity| {
         it.stack.count > 0 && it.picked.is_none() && !it.no_magnet && (it.pos - p.pos).abs().max_element() <= NearbyItems::REACH
     };
-    let list = items.list.iter_mut().filter(near).map(|it| NearItem { pos: it.pos, stack: it.stack }).collect();
+    let list = items.list.iter_mut().filter(near).map(|it| NearItem { pos: it.pos, stack: it.stack.clone() }).collect();
     let who = actor(p, inv);
     let mut ev = NearbyItems { actor: &who, items: list };
     fire::<NearbyItems>(lv, w, &mut ev);
@@ -393,7 +398,7 @@ pub fn pickup_post(lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Invento
 pub fn toss(items: &mut Drops, lv: &mut Level, w: &impl EditWorld, p: &Player, inv: &Inventory, stack: Stack) -> bool {
     if lv.hooks.has::<sim::hooks::ItemToss>() {
         let who = actor(p, inv);
-        if fire::<sim::hooks::ItemToss>(lv, w, &mut sim::hooks::ItemToss { actor: &who, stack, cancel: false }) {
+        if fire::<sim::hooks::ItemToss>(lv, w, &mut sim::hooks::ItemToss { actor: &who, stack: stack.clone(), cancel: false }) {
             return false;
         }
     }

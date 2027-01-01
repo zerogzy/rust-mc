@@ -105,7 +105,7 @@ impl Gui {
         if !content.has_tooltip_handlers() {
             return Vec::new();
         }
-        let mut ev = modapi::client::GatherTooltip::new(*stack, self.shift);
+        let mut ev = modapi::client::GatherTooltip::new(stack.clone(), self.shift);
         content.fire_gather_tooltip(&mut ev);
         ev.into_components()
     }
@@ -115,6 +115,9 @@ impl GuiGraphics for ModGfx<'_> {
     fn key_name(&mut self, key: &modapi::client::KeyMapping) -> String {
         use crate::options::{Bind, bind_name};
         bind_name(crate::modkeys::hid_key(key.bound_key()).map_or(Bind::None, Bind::Key), &|k| self.gui.tr(k))
+    }
+    fn enchantments(&self) -> std::sync::Arc<sim::enchantment::Enchantments> {
+        self.gui.enchantments.clone()
     }
     fn gui_width(&self) -> i32 {
         self.gui.size.0 as i32
@@ -257,7 +260,7 @@ impl GuiGraphics for ModGfx<'_> {
         self.cv.fill(x0 as f32, y0 as f32, x1 as f32, y1 as f32, color);
     }
     fn item(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
-        self.gui.item(self.cv, *stack, x as f32, y as f32, 0.0);
+        self.gui.item(self.cv, stack.clone(), x as f32, y as f32, 0.0);
     }
     fn item_tooltip(&mut self, stack: &modapi::Stack, x: i32, y: i32) {
         let lines = super::screen::stack_lines(self.gui, stack);

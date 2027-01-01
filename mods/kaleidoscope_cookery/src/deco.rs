@@ -77,7 +77,7 @@ pub const ON_TABLE: usize = 4;
 /// `TableBlock.useWithOther`：最多摆 4 样，空手拿走最后放的。
 pub fn use_table(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let h = held(c);
-    if is_carpet(h) {
+    if is_carpet(h.clone()) {
         return lay_carpet(c, p, id, ON_TABLE, 0.75);
     }
     let last = be(c, p).items[..ON_TABLE].iter().rposition(Option::is_some);
@@ -103,8 +103,8 @@ pub fn use_table(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
 /// `useWithCarpets`：铺地毯，换颜色把原来的弹出来。
 fn lay_carpet(c: &mut BlockCtx, p: IVec3, id: BlockId, slot: usize, up: f64) -> InteractionResult {
     let h = held(c);
-    let old = be(c, p).items[slot];
-    if on(id, "has_carpet") && old.is_some() && name_of(old) == name_of(h) {
+    let old = be(c, p).items[slot].clone();
+    if on(id, "has_carpet") && old.is_some() && name_of(old.clone()) == name_of(h.clone()) {
         return PASS;
     }
     if let Some(o) = old {
@@ -195,7 +195,7 @@ pub fn use_plate(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let (max, give) = plate(id);
     let count = num(id, "servings");
     let h = held(c);
-    if count < max && give.len() == 1 && name_of(h) == give[0] {
+    if count < max && give.len() == 1 && name_of(h.clone()) == give[0] {
         spend(c, 1);
         sound(c, p, "entity.item_frame.add_item", 1.0, 1.0);
         c.set(p, set_num(id, "servings", count + 1));
@@ -220,7 +220,7 @@ pub fn plate_food(id: BlockId) -> &'static [&'static str] {
 pub fn use_stack(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let count = num(id, "count");
     let h = held(c);
-    if name_of(h) == reg().block(id).name && count < max_num(id, "count") {
+    if name_of(h.clone()) == reg().block(id).name && count < max_num(id, "count") {
         c.set(p, set_num(id, "count", count + 1));
         placed(c, p, id);
         spend(c, 1);
@@ -262,7 +262,7 @@ pub fn use_cup(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let count = num(id, "cup_count");
     let h = held(c);
     // 拿茶壶倒：空杯子变成那种茶（多出来的空杯还给人）
-    if is_teapot(h) {
+    if is_teapot(h.clone()) {
         let Some(t) = poured(h) else { return DONE };
         let max = max_num(t, "cup_count");
         if let Some(s) = own(id, count.saturating_sub(max)) {
@@ -272,7 +272,7 @@ pub fn use_cup(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         c.set(p, face(set_num(set_num(t, "cup_count", count.min(max)), "tea_count", 1), facing_of(id)));
         return DONE;
     }
-    if let Some(t) = tea_block(h) {
+    if let Some(t) = tea_block(h.clone()) {
         if count < max_num(t, "cup_count") {
             c.set(p, face(set_num(set_num(t, "cup_count", count + 1), "tea_count", 1), facing_of(id)));
             placed(c, p, id);
@@ -280,7 +280,7 @@ pub fn use_cup(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
         }
         return DONE;
     }
-    if name_of(h) == "kaleidoscope_cookery:empty_cup" {
+    if name_of(h.clone()) == "kaleidoscope_cookery:empty_cup" {
         if count < 4 {
             c.set(p, set_num(id, "cup_count", count + 1));
             placed(c, p, id);
@@ -301,18 +301,18 @@ pub fn use_cup(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
 pub fn use_teacup(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult {
     let (cups, teas, max) = (num(id, "cup_count"), num(id, "tea_count"), max_num(id, "cup_count"));
     let h = held(c);
-    if teas < cups && poured(h).is_some_and(|b| same_block(b, id)) {
+    if teas < cups && poured(h.clone()).is_some_and(|b| same_block(b, id)) {
         c.set(p, set_num(id, "tea_count", teas + 1));
         teapot::pour(c, p);
         return DONE;
     }
-    if name_of(h) == "kaleidoscope_cookery:empty_cup" && cups < max {
+    if name_of(h.clone()) == "kaleidoscope_cookery:empty_cup" && cups < max {
         c.set(p, set_num(id, "cup_count", cups + 1));
         placed(c, p, id);
         spend(c, 1);
         return DONE;
     }
-    if name_of(h) == reg().block(id).name {
+    if name_of(h.clone()) == reg().block(id).name {
         if cups < max {
             c.set(p, set_num(set_num(id, "cup_count", cups + 1), "tea_count", teas + 1));
             placed(c, p, id);

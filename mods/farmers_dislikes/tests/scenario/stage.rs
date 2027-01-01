@@ -182,7 +182,7 @@ impl Farm {
     pub fn click(&mut self, id: u32, held: Slot, sneak: bool) -> Slot {
         self.hold(held, sneak);
         self.g.act(Action::Interact { entity: Pointed::Mob(id), location: DVec3::ZERO }, &mut self.w);
-        self.g.inv.items[self.g.inv.selected]
+        self.g.inv.items[self.g.inv.selected].clone()
     }
 
     pub fn hit(&mut self, id: u32) {
@@ -195,7 +195,7 @@ impl Farm {
         self.hold(held, sneak);
         let hit = BlockHit { pos: p, normal: IVec3::Y, point: p.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), inside: false };
         self.g.act(Action::UseItemOn { hit }, &mut self.w);
-        self.g.inv.items[self.g.inv.selected]
+        self.g.inv.items[self.g.inv.selected].clone()
     }
 
     pub fn hold(&mut self, held: Slot, sneak: bool) {

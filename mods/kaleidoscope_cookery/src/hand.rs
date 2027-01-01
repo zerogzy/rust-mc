@@ -235,7 +235,7 @@ const DATA: &str = "minecraft:custom_data";
 
 /// 记在物品 `custom_data` 里的一条。
 pub fn note<T: serde::de::DeserializeOwned>(s: &Stack, key: &str) -> Option<T> {
-    match patch(s.comps).get(DATA)?.as_ref()?.as_compound()?.get(key)? {
+    match patch(&s.comps).get(DATA)?.as_ref()?.as_compound()?.get(key)? {
         Nbt::String(v) => serde_json::from_str(v).ok(),
         _ => None,
     }
@@ -243,7 +243,7 @@ pub fn note<T: serde::de::DeserializeOwned>(s: &Stack, key: &str) -> Option<T> {
 
 /// 写一条到物品上，None 是去掉；`custom_data` 里别人的不动。
 pub fn with_note<T: Serialize>(mut s: Stack, key: &str, v: Option<&T>) -> Stack {
-    let mut data = patch(s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut data = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     match v.and_then(|v| serde_json::to_string(v).ok()) {
         Some(v) => data.insert(key.into(), Nbt::String(v)),
         None => data.remove(key),
@@ -264,7 +264,7 @@ pub fn unpack(s: &Stack, n: usize) -> Vec<Slot> {
     let mut out = vec![None; n];
     for (i, x) in note::<Packed>(s, ITEMS).unwrap_or_default().0 {
         if let Some(slot) = out.get_mut(i as usize) {
-            *slot = x.0.first().copied();
+            *slot = x.0.first().cloned();
         }
     }
     out
@@ -272,7 +272,7 @@ pub fn unpack(s: &Stack, n: usize) -> Vec<Slot> {
 
 /// 把几格东西装进物品，全空就什么也不写。
 pub fn pack(s: Stack, items: &[Slot]) -> Stack {
-    let list: Vec<_> = items.iter().enumerate().filter_map(|(i, x)| Some((i as u8, SavedStacks(vec![(*x)?])))).collect();
+    let list: Vec<_> = items.iter().enumerate().filter_map(|(i, x)| Some((i as u8, SavedStacks(vec![x.clone()?])))).collect();
     let some = !list.is_empty();
     with_note(s, ITEMS, some.then_some(&Packed(list)))
 }

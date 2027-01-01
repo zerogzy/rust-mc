@@ -297,7 +297,7 @@ pub fn register(r: &mut Registrar, blocks: &[(&'static str, BlockKey)]) {
 
     r.on::<UseItemOn>(Prio::Normal, |ev, ctx| {
         let cake = tag(ev.state, "farmersdelight:drops_cake_slice") || reg().block(ev.state).name == "cake";
-        if ev.cancel || !cake || !knife(ev.actor.held) {
+        if ev.cancel || !cake || !knife(ev.actor.held.clone()) {
             return;
         }
         ev.cancel = true;

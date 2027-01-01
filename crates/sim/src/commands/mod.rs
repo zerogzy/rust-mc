@@ -13,7 +13,7 @@ mod cmd;
 mod component;
 mod conditions;
 mod coords;
-pub use coords::Turn;
+pub use coords::{Rotation, Turn, look};
 mod criteria;
 pub mod dialog;
 pub mod display;
@@ -54,6 +54,7 @@ pub use component::{Line, clickable, shown};
 pub(crate) use component::color as text_color;
 pub use entities::{ItemView, Thing, ThingKind};
 pub use entity::EntityId;
+pub use function::EntityTags;
 pub(crate) use function::kind_in_vanilla_tag;
 pub use own::Own;
 pub use spectating::Watching;
@@ -151,6 +152,10 @@ pub trait Host {
     fn selected(&self) -> usize;
     /// 放进物品栏，返回放不下的个数（`Inventory.add`）。
     fn give(&mut self, s: crate::item::Stack) -> u8;
+    /// 传送先取差值，再让睡着的玩家起床。
+    fn wake_for_teleport(&mut self) {}
+    /// 命令只转头，不挪位置。
+    fn rotated(&mut self, _rotation: Rotation) {}
     /// 玩家被传送了：位置和朝向已经改好，`turn` 是怎么告诉他的客户端。
     fn teleported(&mut self, _turn: Turn) {}
     /// 玩家的聊天栏多一行。
@@ -435,7 +440,7 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
 
 /// 反馈里的一叠东西（`ItemStack.getDisplayName`）：方括号括着，稀有度的颜色，起过名的斜着。
 pub(crate) fn display_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
-    let italic = crate::text::Style { italic: (s.title != 0).then_some(true), ..Default::default() };
+    let italic = crate::text::Style { italic: (!s.title.is_empty()).then_some(true), ..Default::default() };
     stack_name(host, s).styled(italic).bracketed().tinted(Some(crate::components::rarity(s).color() & 0xFF_FFFF))
 }
 
@@ -455,7 +460,7 @@ fn crafted_by(item: &str, grid: &[Slot]) -> Vec<String> {
 /// 玩家从合成格里拿走了 `out`，`grid` 是扣掉之前的材料（`RecipeCraftingHolder.awardUsedRecipes`）。
 pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
     if let Some(id) = crafted_by(out, grid).into_iter().next() {
-        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().copied().flatten().collect(), ..Done::default() });
+        lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().cloned().flatten().collect(), ..Done::default() });
     }
 }
 
@@ -671,6 +676,11 @@ impl Commands {
     /// 登记了的附魔；重读数据包以后换一个新的 `Arc`。
     pub fn enchantments(&self) -> &Arc<crate::enchantment::Enchantments> {
         &self.lib.book.enchantments
+    }
+
+    /// 现在的实体标签；重读数据包以后要重新拿。
+    pub fn entity_tags(&self) -> EntityTags {
+        EntityTags(self.lib.book.clone())
     }
 
     /// 把 `level` 能用、`keep` 要的命令加进要发给客户端的树；`out` 里已经有的同名命令（模组的）不加。

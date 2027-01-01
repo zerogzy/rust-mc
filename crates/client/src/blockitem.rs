@@ -82,6 +82,15 @@ pub fn bounds(look: &ItemLook, m: &Mat4) -> (Vec3, Vec3) {
     if b.0.x > b.1.x { (Vec3::ZERO, Vec3::ZERO) } else { b }
 }
 
+/// 同 [`bounds`]，按内容现拼的面（旗帜、盾牌）也算上（`SpecialModelRenderer.getExtents`）。
+pub fn paint_bounds(p: &Paint, m: &Mat4) -> (Vec3, Vec3) {
+    if p.own.is_empty() {
+        return bounds(p.look, m);
+    }
+    let at = |q: [f32; 3]| m.transform_point3(q.into());
+    p.own.iter().flat_map(|q| q.pos).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |b, q| (b.0.min(at(q)), b.1.max(at(q))))
+}
+
 /// 把物品按矩阵 m 画成实体顶点（法线 = normal_m × 法线，normal_m 由调用者给，用来把相机空间的法线转回世界朝向）。
 /// light = (天空, 方块) / 15，hand = 是否第一人称手。
 /// 按记号色换色画。
@@ -143,7 +152,7 @@ pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Pain
 
 /// 同 paint_at，给的是整叠（模组按组件选样子的要用它）。
 pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
-    let mut p = modded(s, worn).or_else(|| paint_base(s.id, s.tag, at))?;
+    let mut p = modded(s, worn).or_else(|| paint_base(s, at))?;
     if let Some(m) = special_of(s) {
         p.own = special_quads(&m, |base| crate::modworld::layered(base, &m.layers));
     }
@@ -172,7 +181,7 @@ fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
         .shown
         .iter()
         .filter_map(|(s, m)| {
-            let p = modded(s, false).or_else(|| paint_base(s.id, s.tag, At::Gui))?;
+            let p = modded(s, false).or_else(|| paint_base(s, At::Gui))?;
             Some((p.look, p.colors, *m * display(&p.look.fixed, false)))
         })
         .collect();
@@ -184,26 +193,26 @@ fn modded(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
 
 /// 模组给这一叠选的模型和颜色；没登记过是 None。
 pub fn look_of(s: &sim::item::Stack, worn: bool) -> Option<modapi::client::item_model::ItemLook> {
-    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn, crate::gui::using(s))
+    modapi::client::item_model::ItemModels::of(&crate::hooks::shared())?.look(s, worn, crate::gui::using())
 }
 
-fn paint_base(id: world::BlockId, tag: u32, at: At) -> Option<Paint> {
-    let v = visuals();
+fn paint_base(s: &sim::item::Stack, at: At) -> Option<Paint> {
+    let (id, v) = (s.id, visuals());
     let look = |id| if at == At::Gui { v.item(id) } else { v.item_at(id, at == At::Ground) };
-    if let Some(a) = crate::gui::oily(sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }) {
+    if let Some(a) = crate::gui::oily(s.clone()) {
         return v.alts.get(a).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
     // ModelConveyor：按盖板拼传送带
     if sim::tech::conveyor::conv_named(sim::item::name(id)).is_some() {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(id, tag) });
+        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::conveyor::item_quads(s) });
     }
     // ModelCoresample：按样本里的矿种拼柱子
     if sim::item::name(id) == "coresample" {
-        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(tag) });
+        return look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: crate::coresample::quads(s) });
     }
     // IEItemColorHandler：条帘 tintindex 1 = COLOR
     if sim::item::name(id) == "strip_curtain" {
-        let c = sim::tech::curtain::colour_of(tag);
+        let c = sim::tech::curtain::colour_of(s);
         return look(id).map(|look| Paint { look, colors: Some([c, c]), fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() });
     }
     look(id).map(|look| Paint { look, colors: None, fluids: Vec::new(), shown: Vec::new(), spice: Vec::new(), own: Vec::new() })

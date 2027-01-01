@@ -22,7 +22,7 @@ pub(in crate::commands) struct Watch {
 
 impl Default for Watch {
     fn default() -> Self {
-        Self { slots: [None; ALL_SLOTS], effects: Vec::new(), asleep: false, riding: false, falling: None, ticks: 0 }
+        Self { slots: [const { None }; ALL_SLOTS], effects: Vec::new(), asleep: false, riding: false, falling: None, ticks: 0 }
     }
 }
 
@@ -100,18 +100,18 @@ impl Commands {
 
         let now: [Slot; ALL_SLOTS] = std::array::from_fn(|i| host.slot(i));
         if now != w.slots {
-            let items: Vec<Stack> = now.iter().copied().flatten().collect();
+            let items: Vec<Stack> = now.iter().cloned().flatten().collect();
             let full = items.iter().filter(|s| s.count >= s.max()).count() as i32;
             let used = items.len() as i32;
             let slots = [full, now.len() as i32 - used + EXTRA_EMPTY, used];
             for (new, old) in now.iter().zip(&w.slots).filter(|(a, b)| a != b) {
                 if let (Some(n), Some(o)) = (new, old)
                     && n.damage > o.damage
-                    && n.same(&Stack { damage: n.damage, ..*o })
+                    && n.same(&Stack { damage: n.damage, ..o.clone() })
                 {
-                    add(Trigger::ItemDurabilityChanged, Done { item: *old, worn: n.damage as i32, ..Done::default() });
+                    add(Trigger::ItemDurabilityChanged, Done { item: old.clone(), worn: n.damage as i32, ..Done::default() });
                 }
-                add(Trigger::InventoryChanged, Done { item: *new, items: items.clone(), slots, ..Done::default() });
+                add(Trigger::InventoryChanged, Done { item: new.clone(), items: items.clone(), slots, ..Done::default() });
             }
             w.slots = now;
         }

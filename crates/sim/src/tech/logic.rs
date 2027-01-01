@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use world::BlockId;
 use world::blocks::reg;
 
-use super::{ItemData, Tk, data_tag, item_data, tk};
+use super::{ItemData, Tk, tk};
 use crate::item::Stack;
 use crate::place::{Edits, vec};
 
@@ -81,8 +81,8 @@ impl Instr {
 }
 
 /// 电路板上的指令。
-pub fn instr_of(s: &Stack) -> Option<&'static Instr> {
-    match item_data(s.tag)? {
+pub fn instr_of(s: &Stack) -> Option<&Instr> {
+    match s.tech()? {
         ItemData::Circuit(i) => Some(i),
         _ => None,
     }
@@ -91,8 +91,7 @@ pub fn instr_of(s: &Stack) -> Option<&'static Instr> {
 /// LogicCircuitBoardItem.buildCircuitBoard（名字 = CUSTOM_NAME，走物品自己的名字）。
 pub fn circuit_board(i: &Instr, name: &str) -> Option<Stack> {
     let s = Stack::named("logic_circuit", 1)?;
-    let title = if name.is_empty() { 0 } else { crate::item::title_id(name) };
-    Some(Stack { tag: data_tag(&ItemData::Circuit(i.clone())), title, ..s })
+    Some(Stack { title: crate::item::Name::new(name), ..s }.with_tech(ItemData::Circuit(i.clone())))
 }
 
 /// IETags.circuitSolder：铜线、铅线。
@@ -105,14 +104,14 @@ fn bits(x: i32) -> [bool; 16] {
 }
 
 impl Edits<'_> {
-    fn logic_instrs(&self, p: IVec3) -> Vec<&'static Instr> {
+    fn logic_instrs(&self, p: IVec3) -> Vec<&Instr> {
         self.lv.entities.get(&p).map_or_else(Vec::new, |b| b.items.iter().flatten().filter_map(instr_of).collect())
     }
 
     /// updateOutputs：寄存器清零，按顺序跑一遍；输出变了就让贴着的捆绑接线器重算。
     pub(crate) fn logic_update(&mut self, p: IVec3) {
-        let instrs = self.logic_instrs(p);
         let v = self.tech(p).v;
+        let instrs = self.logic_instrs(p);
         let inputs = v[..6].iter().fold(0, |a, &b| a | b);
         let mut reg = [false; REGISTERS];
         let mut outs = [false; 16];
@@ -161,12 +160,12 @@ impl Edits<'_> {
         if let Some(b) = self.lv.entities.get_mut(&p) {
             b.items.clear();
         }
-        Some(vec![if list.is_empty() { s } else { Stack { tag: data_tag(&ItemData::Circuits(list)), ..s } }])
+        Some(vec![if list.is_empty() { s } else { s.with_tech(ItemData::Circuits(list)) }])
     }
 
     /// onBEPlaced：照记下的指令做好电路板放回去。
     pub(crate) fn logic_placed(&mut self, p: IVec3, item: Stack) {
-        let Some(ItemData::Circuits(list)) = item_data(item.tag) else { return };
+        let Some(ItemData::Circuits(list)) = item.tech() else { return };
         let boards: Vec<Option<Stack>> = list.iter().map(|i| circuit_board(i, "")).collect();
         let be = self.entity(p);
         be.items.resize(UNIT_SLOTS, None);
@@ -182,7 +181,7 @@ impl Edits<'_> {
     fn table_instr(&self, m: IVec3) -> Option<Instr> {
         let v = self.tech_ref(m)?.v;
         let op = (v[0] - 1) as usize;
-        let edit = self.lv.entities.get(&m).and_then(|b| b.items.get(3).copied().flatten()).as_ref().and_then(instr_of).map(|i| i.op as usize);
+        let edit = self.lv.entities.get(&m).and_then(|b| b.items.get(3).cloned().flatten()).as_ref().and_then(instr_of).map(|i| i.op as usize);
         let op = edit.unwrap_or(op);
         let n = OPS.get(op)?.1;
         Instr::new(op, v[1] as usize, &[v[2] as usize, v[3] as usize][..n])
@@ -190,7 +189,7 @@ impl Edits<'_> {
 
     /// 改写：第 3 格放着电路板。
     fn table_editing(&self, m: IVec3) -> bool {
-        self.lv.entities.get(&m).and_then(|b| b.items.get(3).copied().flatten()).is_some_and(|s| instr_of(&s).is_some())
+        self.lv.entities.get(&m).and_then(|b| b.items.get(3).cloned().flatten()).is_some_and(|s| instr_of(&s).is_some())
     }
 
     /// canAssemble：电够 5000；改写只要有板，新做要三样料都够。
@@ -202,7 +201,7 @@ impl Edits<'_> {
         if self.table_editing(m) {
             return true;
         }
-        (0..3).all(|k| items.get(k).copied().flatten().map_or(0, |s| s.count as i32) >= i.cost(k))
+        (0..3).all(|k| items.get(k).cloned().flatten().map_or(0, |s| s.count as i32) >= i.cost(k))
     }
 
     /// updateOutput：产物格显示做得出来的那块。
@@ -212,13 +211,13 @@ impl Edits<'_> {
             be.items.resize(TABLE_SLOTS, None);
         }
         // 改写格放进一块板（slotClicked → updateButtons → 发指令）：按板上的设好，名字用板的名字
-        let edit = be.items[3].filter(|s| instr_of(s).is_some());
+        let edit = be.items[3].clone().filter(|s| instr_of(s).is_some());
         let key = edit.as_ref().and_then(instr_of).map_or(0, |i| 1 + i.op as i32 + ((i.out as i32) << 4) + i.ins.iter().enumerate().fold(0, |a, (k, &r)| a | (r as i32) << (9 + 5 * k)));
         if self.tech(m).v[4] != key {
             self.tech(m).v[4] = key;
             if let Some(s) = edit {
                 let i = instr_of(&s).cloned();
-                let name = if s.title != 0 { crate::item::title_text(s.title).to_string() } else { String::new() };
+                let name = s.title.as_str().to_string();
                 self.table_set(m, i, &name);
                 return;
             }
@@ -254,14 +253,14 @@ impl Edits<'_> {
     /// 拿走产物（NewOutput.onTake → consumeInputs）：扣电、扣料（改写只扣那块旧板）。
     pub fn table_take(&mut self, m: IVec3) -> Option<Stack> {
         self.table_tick(m);
-        let out = self.lv.entities.get(&m)?.items.get(TABLE_OUT).copied().flatten()?;
+        let out = self.lv.entities.get(&m)?.items.get(TABLE_OUT).cloned().flatten()?;
         let i = self.table_instr(m)?;
         let edit = self.table_editing(m);
         self.tech(m).energy -= ASSEMBLY_ENERGY;
         let be = self.entity(m);
         let take: Vec<(usize, i32)> = if edit { vec![(3, 1)] } else { (0..3).map(|k| (k, i.cost(k))).collect() };
         for (k, n) in take {
-            if let Some(s) = be.items[k] {
+            if let Some(s) = be.items[k].clone() {
                 let left = s.count as i32 - n;
                 be.items[k] = if left > 0 { s.with(left as u8) } else { None };
             }

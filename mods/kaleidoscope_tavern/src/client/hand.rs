@@ -34,7 +34,7 @@ fn shift(x: f32, y: f32, z: f32) -> Mat4 {
 fn first_person(ev: &mut RenderHand, g: &mut dyn WorldGraphics) {
     let off = ev.hand == InteractionHand::OffHand;
     let Some((_, used)) = ev.state.player.using_item().filter(|u| u.0 == off) else { return };
-    let (Some(pose), Some(stack)) = (pose_of(ev.stack), ev.stack) else { return };
+    let (Some(pose), Some(stack)) = (pose_of(ev.stack.clone()), ev.stack.clone()) else { return };
     // 这只手在左边
     let left = off != ev.state.player.left_handed();
     let i = if left { -1.0 } else { 1.0 };
@@ -80,7 +80,7 @@ fn arms(p: &mut HumanoidPose, s: &HumanoidRenderState) {
 
 /// StringLightsLayer：身体骨骼 → (0, −0.1875, −0.4375) → 转 Y180 → 缩放 (−0.625, −0.625, 0.625) → 物品的 head 摆法。
 fn lights(g: &mut dyn WorldGraphics, c: &WornCtx) {
-    let Some(s) = c.armor[2].filter(|s| c.body && own(s).is_some_and(|n| kind_named(n) == K::Lights)) else { return };
+    let Some(s) = c.armor[2].clone().filter(|s| c.body && own(s).is_some_and(|n| kind_named(n) == K::Lights)) else { return };
     let b = c.model.body;
     let body = c.pose * Mat4::from_translation(Vec3::new(b.x, b.y, b.z) / 16.0) * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, b.z_rot, b.y_rot, b.x_rot));
     let head = shift(0.0, -12.25 / 16.0, -1.0 / 16.0) * Mat4::from_rotation_y(-PI);

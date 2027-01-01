@@ -55,7 +55,7 @@ fn open(block: &str, menu: fn(IVec3) -> Menu, items: &[(usize, Slot)]) -> (Game,
     let id = world::id_of(block).unwrap();
     w.apply(&[(AT.to_array(), id)]);
     let mut v = vec![None; sim::level::slot_count(id)];
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         v[i] = s;
     }
     if !v.is_empty() {
@@ -85,7 +85,7 @@ fn boxed(g: &Game) -> &[Slot] {
 
 /// 物品栏 36 格里有东西的。
 fn bag(g: &Game) -> Vec<Stack> {
-    g.inv.items.iter().flatten().copied().collect()
+    g.inv.items.iter().flatten().cloned().collect()
 }
 
 // game-authority / 容器的点击由动作驱动 / 拿起和放下
@@ -94,9 +94,9 @@ fn 拿起和放下() {
     let (mut g, mut w) = chest(&[(0, st("stone", 10))]);
     let (a, b) = (num(&g, SlotRef::Box(0)), num(&g, SlotRef::Box(1)));
     click(&mut g, &mut w, a, 0, ContainerInput::Pickup);
-    assert_eq!((g.inv.carried, boxed(&g)[0]), (st("stone", 10), None), "拿起来以后");
+    assert_eq!((g.inv.carried.clone(), boxed(&g)[0].clone()), (st("stone", 10), None), "拿起来以后");
     click(&mut g, &mut w, b, 0, ContainerInput::Pickup);
-    assert_eq!((boxed(&g)[0], boxed(&g)[1], g.inv.carried), (None, st("stone", 10), None));
+    assert_eq!((boxed(&g)[0].clone(), boxed(&g)[1].clone(), g.inv.carried), (None, st("stone", 10), None));
 }
 
 // game-authority / 容器的点击由动作驱动 / Shift 搬走
@@ -143,7 +143,7 @@ fn 拖着时点别的只取消() {
         assert!(same(&g), "{what}：松手也不算");
         // 再点一下就算了
         click(&mut g, &mut w, 0, 0, Pickup);
-        assert_eq!((boxed(&g)[0], g.inv.carried), (st("stone", 10), None), "{what}：以后照常");
+        assert_eq!((boxed(&g)[0].clone(), g.inv.carried), (st("stone", 10), None), "{what}：以后照常");
     }
 }
 
@@ -168,7 +168,7 @@ fn 空着手松开只拖了一格的() {
     click(&mut g, &mut w, 0, 1, ContainerInput::QuickCraft);
     g.inv.carried = None;
     click(&mut g, &mut w, OUTSIDE, 2, ContainerInput::QuickCraft);
-    assert_eq!((boxed(&g)[0], g.inv.carried), (st("stone", 5), None));
+    assert_eq!((boxed(&g)[0].clone(), g.inv.carried), (st("stone", 5), None));
 }
 
 // game-authority / 容器的点击由动作驱动 / 编号对不上
@@ -183,7 +183,7 @@ fn 编号对不上() {
     for input in [ContainerInput::Pickup, ContainerInput::QuickMove, ContainerInput::Throw] {
         g.act(Action::ContainerClick { container_id: old, slot_num: a, button_num: 0, input }, &mut w);
     }
-    assert_eq!((boxed(&g)[0], g.inv.carried, bag(&g)), (st("stone", 10), None, vec![]));
+    assert_eq!((boxed(&g)[0].clone(), g.inv.carried.clone(), bag(&g)), (st("stone", 10), None, vec![]));
     assert!(g.drops.list.is_empty());
     // 对照：编号对得上的同一个点击有效
     click(&mut g, &mut w, a, 0, ContainerInput::Pickup);
@@ -197,11 +197,11 @@ fn 不收的放不进去() {
     g.inv.carried = st("stone", 10);
     let fuel = num(&g, SlotRef::Box(1));
     click(&mut g, &mut w, fuel, 0, ContainerInput::Pickup);
-    assert_eq!((boxed(&g)[1], g.inv.carried), (None, st("stone", 10)));
+    assert_eq!((boxed(&g)[1].clone(), g.inv.carried), (None, st("stone", 10)));
     // 对照：同一格收煤
     g.inv.carried = st("coal", 10);
     click(&mut g, &mut w, fuel, 0, ContainerInput::Pickup);
-    assert_eq!((boxed(&g)[1], g.inv.carried), (st("coal", 10), None));
+    assert_eq!((boxed(&g)[1].clone(), g.inv.carried), (st("coal", 10), None));
 }
 
 // game-authority / 容器的点击由动作驱动 / 合成
@@ -211,9 +211,9 @@ fn 合成() {
     g.inv.carried = st("oak_log", 1);
     let (grid, out) = (num(&g, SlotRef::Craft(0)), num(&g, SlotRef::Result));
     click(&mut g, &mut w, grid, 0, ContainerInput::Pickup);
-    assert_eq!((g.inv.craft[0], g.menu.result), (st("oak_log", 1), st("oak_planks", 4)), "放进去以后结果格当场就有");
+    assert_eq!((g.inv.craft[0].clone(), g.menu.result.clone()), (st("oak_log", 1), st("oak_planks", 4)), "放进去以后结果格当场就有");
     click(&mut g, &mut w, out, 0, ContainerInput::Pickup);
-    assert_eq!((g.inv.carried, g.inv.craft[0]), (st("oak_planks", 4), None));
+    assert_eq!((g.inv.carried, g.inv.craft[0].clone()), (st("oak_planks", 4), None));
 }
 
 // 在工作台的结果格上按丢弃键：不按 Ctrl 丢一份，按着 Ctrl 一直丢到出不来同一种东西
@@ -228,15 +228,15 @@ fn 从工作台的结果格丢() {
             let i = num(&g, SlotRef::Craft(cell));
             click(&mut g, &mut w, i, 0, ContainerInput::Pickup);
         }
-        assert_eq!((g.menu.result, g.inv.carried), (st("stick", 4), None), "前提：原料摆好了，鼠标空着");
+        assert_eq!((g.menu.result.clone(), g.inv.carried.clone()), (st("stick", 4), None), "前提：原料摆好了，鼠标空着");
         assert!(g.drops.list.is_empty(), "前提：地上没有东西");
         let out = num(&g, SlotRef::Result);
         click(&mut g, &mut w, out, ctrl, ContainerInput::Throw);
-        assert_eq!(g.drops.list.iter().map(|d| Some(d.stack)).collect::<Vec<_>>(), fell, "按键 {ctrl}：丢出去的");
-        assert_eq!([g.inv.craft[0], g.inv.craft[3]], left, "按键 {ctrl}：剩下的原料");
+        assert_eq!(g.drops.list.iter().map(|d| Some(d.stack.clone())).collect::<Vec<_>>(), fell, "按键 {ctrl}：丢出去的");
+        assert_eq!([g.inv.craft[0].clone(), g.inv.craft[3].clone()], left, "按键 {ctrl}：剩下的原料");
         // 剩下的一块木板能做 1 个按钮：结果换成了另一种，不接着丢（上面丢出去的只有木棍）
         assert_eq!(g.menu.result, if ctrl == 0 { st("stick", 4) } else { st("oak_button", 1) }, "按键 {ctrl}：结果格");
-        assert_eq!((g.inv.carried, bag(&g)), (None, vec![]), "按键 {ctrl}：没有进物品栏");
+        assert_eq!((g.inv.carried.clone(), bag(&g)), (None, vec![]), "按键 {ctrl}：没有进物品栏");
     }
 }
 
@@ -247,14 +247,14 @@ fn 关界面() {
     g.inv.carried = st("stone", 10);
     g.inv.craft[0] = st("oak_log", 3);
     g.act(Action::ContainerClose { container_id: 0 }, &mut w);
-    assert_eq!((g.inv.carried, g.inv.craft[0]), (None, None));
+    assert_eq!((g.inv.carried.clone(), g.inv.craft[0].clone()), (None, None));
     let mut got: Vec<(&str, u8)> = bag(&g).iter().map(|s| (s.name(), s.count)).collect();
     got.sort();
     assert_eq!(got, [("oak_log", 3), ("stone", 10)]);
     assert!(g.drops.list.is_empty(), "放得下就不丢");
 
     // 物品栏满了：丢在地上
-    g.inv.items = [st("dirt", 64); 36];
+    g.inv.items = std::array::from_fn::<_, 36, _>(|_| st("dirt", 64));
     g.inv.carried = st("stone", 10);
     g.inv.craft[0] = st("oak_log", 3);
     g.act(Action::ContainerClose { container_id: 0 }, &mut w);
@@ -282,9 +282,9 @@ fn 添燃料只收燃料() {
     (g.inv.items[0], g.inv.items[1]) = (st("stone", 3), st("coal", 3));
     let add = |name: &str| Action::Ui(UiAct::Fuel { item: st(name, 1).unwrap().id, max: true });
     g.act(add("stone"), &mut w);
-    assert_eq!((boxed(&g)[1], g.inv.items[0]), (None, st("stone", 3)));
+    assert_eq!((boxed(&g)[1].clone(), g.inv.items[0].clone()), (None, st("stone", 3)));
     g.act(add("coal"), &mut w);
-    assert_eq!((boxed(&g)[1], g.inv.items[1]), (st("coal", 3), None));
+    assert_eq!((boxed(&g)[1].clone(), g.inv.items[1].clone()), (st("coal", 3), None));
 }
 
 // game-authority / 其余界面经过渡动作 / 机器的按钮
@@ -321,11 +321,11 @@ fn 丢和换手() {
     let act = |action| Action::PlayerAction { action, pos: IVec3::ZERO, direction: IVec3::ZERO };
     let dropped = |g: &Game| g.drops.list.iter().map(|d| (d.stack.name(), d.stack.count)).collect::<Vec<_>>();
     g.act(act(PlayerAct::DropItem), &mut w);
-    assert_eq!((g.inv.items[2], dropped(&g)), (st("stone", 9), vec![("stone", 1)]));
+    assert_eq!((g.inv.items[2].clone(), dropped(&g)), (st("stone", 9), vec![("stone", 1)]));
     g.act(act(PlayerAct::SwapItemWithOffhand), &mut w);
-    assert_eq!((g.inv.items[2], g.inv.offhand), (st("dirt", 4), st("stone", 9)));
+    assert_eq!((g.inv.items[2].clone(), g.inv.offhand.clone()), (st("dirt", 4), st("stone", 9)));
     g.act(act(PlayerAct::DropAllItems), &mut w);
-    assert_eq!((g.inv.items[2], dropped(&g)), (None, vec![("stone", 1), ("dirt", 4)]));
+    assert_eq!((g.inv.items[2].clone(), dropped(&g)), (None, vec![("stone", 1), ("dirt", 4)]));
     g.act(act(PlayerAct::DropItem), &mut w);
     assert_eq!(dropped(&g).len(), 2, "手上空着不丢");
 }
@@ -336,7 +336,7 @@ fn 手上的放回物品栏() {
     let (mut g, mut w) = game();
     g.inv.carried = st("sand", 2);
     g.act(Action::Ui(UiAct::PutBack), &mut w);
-    assert_eq!((g.inv.carried, bag(&g)), (None, vec![st("sand", 2).unwrap()]));
+    assert_eq!((g.inv.carried.clone(), bag(&g)), (None, vec![st("sand", 2).unwrap()]));
 }
 
 // 界面关掉时手上的放不下：丢在地上，不能没了
@@ -346,5 +346,5 @@ fn 放不回去的丢在地上() {
     g.inv.items.fill(st("dirt", 64));
     g.inv.carried = st("sand", 2);
     g.act(Action::Ui(UiAct::PutBack), &mut w);
-    assert_eq!((g.inv.carried, g.drops.list.iter().map(|d| d.stack).collect::<Vec<_>>()), (None, vec![st("sand", 2).unwrap()]));
+    assert_eq!((g.inv.carried, g.drops.list.iter().map(|d| d.stack.clone()).collect::<Vec<_>>()), (None, vec![st("sand", 2).unwrap()]));
 }

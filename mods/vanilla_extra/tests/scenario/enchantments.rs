@@ -18,7 +18,7 @@ pub fn game(jar: Option<&Path>) -> CommandGame {
     CommandGame::with_mods(&[&vanilla_extra::MOD], jar)
 }
 
-/// 同 [`game`]，数据包把蜂蜜块（和灵魂沙一样拖慢到 0.4）和安山岩也算成灵魂疾行管的方块：灵魂沙、灵魂土游戏里还没有。
+/// 同 [`game`]，数据包把蜂蜜块（和灵魂沙一样拖慢到 0.4）和安山岩也加进灵魂疾行管的方块：测数据包能往这个标签里加。
 pub fn soul_game(jar: &Path) -> CommandGame {
     let mut c = game(Some(jar));
     c.write("data/minecraft/tags/block/soul_speed_blocks.json", r#"{"values":["minecraft:honey_block","minecraft:andesite"]}"#);
@@ -60,7 +60,7 @@ pub fn hold_sword(g: &mut CommandGame) {
 
 /// 手里的铁剑的附魔。
 pub fn on_sword(g: &CommandGame) -> Option<Tag> {
-    let s = g.host.items[0].expect("手里没有东西");
+    let s = g.host.items[0].clone().expect("手里没有东西");
     assert_eq!((s.name(), s.count), ("iron_sword", 1));
     get(&s, ENCHANTMENTS)
 }
@@ -75,7 +75,7 @@ pub fn error(g: &mut CommandGame, line: &str) -> (String, Vec<String>) {
 pub fn check_refused(g: &mut CommandGame) {
     hold_sword(g);
     assert_eq!(g.ok("enchant @s sharpness 2"), 1);
-    let before = g.host.items[0];
+    let before = g.host.items[0].clone();
     assert_eq!(on_sword(g), Some(tag(r#"{"minecraft:sharpness":2}"#)), "前提：手里是锋利 2 的铁剑");
     let too_high = ("commands.enchant.failed.level".to_string(), vec!["6".to_string(), "5".to_string()]);
     assert_eq!(error(g, "enchant @s sharpness 6"), too_high);

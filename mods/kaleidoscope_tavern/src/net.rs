@@ -59,7 +59,7 @@ pub fn serve(a: &Ask, cx: &mut EditCx) {
         Ask::Write { pos, text, align } => write_text(cx.edits, IVec3::from(*pos), text, *align, cx.player.pos),
         Ask::Clear => {
             let i = cx.items.selected;
-            if let Some(s) = cx.items.slots[i].filter(|s| own(s) == Some("shaker") && !Mix::of(s).is_empty()) {
+            if let Some(s) = cx.items.slots[i].clone().filter(|s| own(s) == Some("shaker") && !Mix::of(s).is_empty()) {
                 cx.items.slots[i] = Some(Mix::default().write(s));
                 cx.edits.lv.sound_at(cx.player.pos, "item.bottle.fill", 1.0, 1.0);
             }

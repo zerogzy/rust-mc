@@ -5,6 +5,7 @@
 
 use super::fluid::{self, Fs, Tank};
 use super::machine::Mb;
+use crate::enchantment::Enchantments;
 use crate::item::Stack;
 use crate::place::Edits;
 use crate::rules::{Ids, rules};
@@ -41,18 +42,18 @@ impl Query {
 
 /// 配方第 p 个的 9 格。
 fn grid(items: &[Option<Stack>], p: usize) -> Vec<Option<Stack>> {
-    (0..9).map(|j| items.get(PATTERN0 + p * 9 + j).copied().flatten()).collect()
+    (0..9).map(|j| items.get(PATTERN0 + p * 9 + j).cloned().flatten()).collect()
 }
 
 /// getQueries：每格一条；格子要的是“装着液体、合完剩空桶”的桶，就改成要液体。
 /// 返回产物和每条（要什么、合完这格剩下什么）。
-fn queries(g: &[Option<Stack>]) -> Option<(Stack, Vec<(Query, Option<Stack>)>)> {
-    let (out, q) = rules().craft_match(g, 3)?;
+fn queries(g: &[Option<Stack>], all: &Enchantments) -> Option<(Stack, Vec<(Query, Option<Stack>)>)> {
+    let (out, q) = rules().craft_match(g, 3, all)?;
     let mut qs = Vec::new();
     for (i, k) in q.into_iter().enumerate() {
         let Some(k) = k else { continue };
-        let rem = g[i].and_then(|s| rules().remainder(s.id));
-        let bucket = rem.filter(|r| r.name() == "bucket").and_then(|_| k.iter().find_map(|&id| fluid::bucket_fluid(id)));
+        let rem = g[i].clone().and_then(|s| rules().remainder(s.id));
+        let bucket = rem.clone().filter(|r| r.name() == "bucket").and_then(|_| k.iter().find_map(|&id| fluid::bucket_fluid(id)));
         qs.push((bucket.map_or(Query::Items(k), Query::Fluid), rem));
     }
     Some((out, qs))
@@ -72,12 +73,12 @@ impl Edits<'_> {
         }
         let outs = self.assembler_craft(m);
         for (p, results) in &outs {
-            for (i, &r) in results.iter().enumerate() {
-                self.assembler_output(m, id, r, *p, i == 0);
+            for (i, r) in results.iter().enumerate() {
+                self.assembler_output(m, id, r.clone(), *p, i == 0);
             }
         }
         for i in 0..PATTERNS {
-            let Some(s) = self.lv.entities[&m].items[18 + i] else { continue };
+            let Some(s) = self.lv.entities[&m].items[18 + i].clone() else { continue };
             if !self.assembler_ingredient(m, &s, i) {
                 let left = self.assembler_push(m, id, s);
                 self.entity(m).items[18 + i] = left;
@@ -95,7 +96,7 @@ impl Edits<'_> {
         let mut buffer: Vec<(usize, Vec<Stack>)> = Vec::new();
         for p in 0..PATTERNS {
             let g = grid(&self.lv.entities[&m].items, p);
-            let Some((out, qs)) = queries(&g) else { continue };
+            let Some((out, qs)) = queries(&g, &self.lv.enchantments) else { continue };
             if !self.assembler_fits(m, 18 + p, &out) {
                 continue;
             }
@@ -116,7 +117,7 @@ impl Edits<'_> {
             self.tech(m).tanks = tanks;
             // getRemainingItems：罐里出的液体不留空桶
             let mut list = vec![out];
-            list.extend(qs.iter().zip(&tank_fed).filter(|(_, fed)| !**fed).filter_map(|((_, r), _)| *r));
+            list.extend(qs.iter().zip(&tank_fed).filter(|(_, fed)| !**fed).filter_map(|((_, r), _)| r.clone()));
             buffer.push((p, list));
             self.lv.mark(m);
         }
@@ -126,7 +127,7 @@ impl Edits<'_> {
 
     /// canInsertOnto。
     fn assembler_fits(&self, m: IVec3, slot: usize, s: &Stack) -> bool {
-        match self.lv.entities[&m].items[slot] {
+        match self.lv.entities[&m].items[slot].clone() {
             None => true,
             Some(e) => e.same(s) && e.count as u32 + s.count as u32 <= e.max() as u32,
         }
@@ -162,14 +163,14 @@ impl Edits<'_> {
                 return false;
             }
             let x = &mut e.entity(m).items[i];
-            *x = Some(x.map_or(s, |c| Stack { count: c.count + s.count, ..c }));
+            *x = Some(x.clone().map_or(s.clone(), |c| Stack { count: c.count + s.count, ..c }));
             true
         };
         if main {
             put(self, 18 + p, s);
             return;
         }
-        if (0..21).any(|i| put(self, i, s)) {
+        if (0..21).any(|i| put(self, i, s.clone())) {
             return;
         }
         // 原版这里把同一份放进每个空格（复制物品），这里只放第一个空格
@@ -218,8 +219,8 @@ impl Edits<'_> {
 }
 
 /// 配方的产物（界面画灰色的那个用）。
-pub fn pattern_output(items: &[Option<Stack>], p: usize) -> Option<Stack> {
-    rules().craft(&grid(items, p), 3)
+pub fn pattern_output(items: &[Option<Stack>], p: usize, all: &Enchantments) -> Option<Stack> {
+    rules().craft_in(&grid(items, p), 3, all)
 }
 
 /// consumeIngredients：液体先从罐里扣，不够就当成要 1 个装着它的桶；物品从前面合出来的、缓冲格、产物格里拿。
@@ -244,7 +245,7 @@ fn consume(qs: &[(Query, Option<Stack>)], buffer: &mut [(usize, Vec<Stack>)], it
         }
         for x in items.iter_mut() {
             if need > 0
-                && let Some(s) = *x
+                && let Some(s) = x.clone()
                 && q.matches(&s)
             {
                 let take = need.min(s.count);

@@ -217,6 +217,8 @@ pub enum Show {
 pub struct Arms {
     /// 主手、副手拿着东西。
     pub holding: [bool; 2],
+    /// 主手、副手拿的东西举起来是挡（`blocks_attacks`）。
+    pub blocks: [bool; 2],
     /// 正在挥的是副手。
     pub swing_off: bool,
 }
@@ -230,14 +232,40 @@ impl From<bool> for Arms {
 
 impl From<[bool; 2]> for Arms {
     fn from(holding: [bool; 2]) -> Self {
-        Self { holding, swing_off: false }
+        Self { holding, ..Self::default() }
+    }
+}
+
+/// `HumanoidModel.poseBlockingArm`：举着挡的那只胳膊的 (x_rot, y_rot)。`x_rot` 是只有走路摆动时的。
+fn blocking_arm(x_rot: f32, head: &PartPose, right: bool) -> (f32, f32) {
+    use std::f32::consts::{FRAC_PI_6, PI};
+    let side = if right { -FRAC_PI_6 } else { FRAC_PI_6 };
+    (x_rot * 0.5 - 0.942_477_9 + head.x_rot.clamp(-PI * 4.0 / 9.0, 0.436_332_32), side + head.y_rot.clamp(-FRAC_PI_6, FRAC_PI_6))
+}
+
+#[cfg(test)]
+mod blocking_arm_tests {
+    use super::*;
+
+    fn close(a: (f32, f32), b: (f32, f32)) {
+        assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-5, "{a:?} 应是 {b:?}");
+    }
+
+    // vanilla-extra-shields / 盾牌的样子：手臂跟着头转，转到头为止
+    #[test]
+    fn follows_the_head_within_limits() {
+        let look = |x: f32, y: f32| PartPose { x_rot: x, y_rot: y, ..PartPose::offset(0.0, 0.0, 0.0) };
+        close(blocking_arm(0.0, &look(0.0, 0.0), true), (-0.942_478, -0.523_599));
+        close(blocking_arm(0.4, &look(0.1, 0.2), false), (-0.642_478, 0.723_599));
+        close(blocking_arm(0.0, &look(1.5, 1.5), true), (-0.506_146, 0.0));
+        close(blocking_arm(0.0, &look(-1.5, -1.5), true), (-2.338_741, -1.047_198));
     }
 }
 
 /// `attack` = 挥手进度（0 = 没在挥）。
 /// `moves` = 做模组换的动作（第三人称）。
 pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool, mods: &crate::modworld::ModRender) -> Pose {
-    let Arms { holding, swing_off } = arms.into();
+    let Arms { holding, blocks, swing_off } = arms.into();
     let crouch = p.is_crouching_pose();
     let body_rot = rot_lerp(pt, p.y_body_rot_o, p.y_body_rot);
     let head_rot = rot_lerp(pt, p.y_head_rot_o, p.y_head_rot);
@@ -289,6 +317,10 @@ pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool
         // HumanoidModel.poseRightArm、poseLeftArm（ArmPose.ITEM）：拿着东西手往前抬
         for (off, _) in [false, true].into_iter().zip(holding).filter(|h| h.1) {
             let arm = if p.left_handed != off { &mut left_arm } else { &mut right_arm };
+            if p.holding == off as u8 + 1 && blocks[off as usize] {
+                (arm.x_rot, arm.y_rot) = blocking_arm(arm.x_rot, &head, p.left_handed == off);
+                continue;
+            }
             arm.x_rot = arm.x_rot * 0.5 - pi / 10.0;
             arm.y_rot = 0.0;
         }
@@ -352,7 +384,9 @@ pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool
             let q = |x: f32| -65.0 * x + x * x;
             head.x_rot = rot_lerp_rad(swim, head.x_rot, -pi / 4.0);
             let sp = walk_pos % 26.0;
-            if sp < 14.0 {
+            if p.holding != 0 {
+                // 用着东西的手不划水（state.isUsingItem）
+            } else if sp < 14.0 {
                 left_arm.x_rot = rot_lerp_rad(swim, left_arm.x_rot, 0.0);
                 right_arm.x_rot = lerp(swim, right_arm.x_rot, 0.0);
                 left_arm.y_rot = rot_lerp_rad(swim, left_arm.y_rot, pi);
@@ -432,7 +466,8 @@ pub fn pose(p: &Player, pt: f32, attack: f32, arms: impl Into<Arms>, moves: bool
 pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: glam::DVec3, show: Show, attack: f32, held: Option<sim::item::Stack>, gear: crate::curio::Gear, light: [f32; 2], cam_yaw: f32, moves: bool, mods: &crate::modworld::ModRender) -> [Mat4; 2] {
     let out = &mut verts.solid;
     let start = out.len();
-    let arms = Arms { holding: [held.is_some(), gear.offhand.is_some()], swing_off: gear.swing_off };
+    let hands = [held, gear.offhand];
+    let arms = Arms { holding: hands.map(|s| s.is_some()), blocks: [0, 1].map(|k| p.holding == k as u8 + 1 && hands[k].is_some_and(|s| sim::blocking::raises(&s))), swing_off: gear.swing_off };
     let pose = pose(p, pt, attack, arms, moves, mods);
     let Pose { root, sink, head, body, right_arm, left_arm, right_leg, left_leg } = pose;
     let at = (p.pos_at(pt as f64) - cam_pos).as_vec3();
@@ -496,19 +531,14 @@ pub fn build(verts: &mut crate::blockitem::Verts, p: &Player, pt: f32, cam_pos: 
     });
     // ItemInHandLayer：主手、副手各在自己那只胳膊上
     for (off, held) in [(false, held), (true, gear.offhand)] {
-        let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(*h), false))) else { continue };
+        let Some(s) = held.filter(|h| show_body && !(mods.player.is_local() && crate::modmodels::owns_hand(Some(h.clone()), false))) else { continue };
         let left = p.left_handed != off;
         let hand = hands[left as usize];
         if crate::modmodels::is_solid(s.id) {
             use modapi::client::render::ItemDisplayContext::{ThirdPersonLeftHand, ThirdPersonRightHand};
             let at = hand * crate::modmodels::display(&s, if left { ThirdPersonLeftHand } else { ThirdPersonRightHand });
             verts.solids.push(crate::blockitem::Solid { stack: s, at, light });
-        } else if let Some(look) = {
-            let paint = || crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand);
-            // 用着的是哪只手：别人的看它自己，自己的另一只手也不算在用
-            let this = off as u8 + 1;
-            if gear.other || p.holding != 0 && p.holding != this { crate::gui::held_by((p.holding == this).then_some(p.held_for), paint) } else { paint() }
-        } {
+        } else if let Some(look) = crate::gui::held_by(crate::gui::in_hand(p, gear.other, off, &s), || crate::blockitem::paint_stack(&s, false, crate::blockitem::At::Hand)) {
             let m = hand * crate::blockitem::display(&look.third[left as usize], left);
             crate::blockitem::emit_paint(verts, &look, &m, &Mat4::IDENTITY, light, false);
         }

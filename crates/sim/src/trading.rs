@@ -45,7 +45,7 @@ impl ItemCost {
 
     /// 是不是这种物品（不看个数）。
     pub fn test(&self, s: &Slot) -> bool {
-        s.is_some_and(|s| s.id == self.stack.id && self.components.iter().all(|(k, want)| components::get(&s, k).as_ref().zip(want.as_ref()).is_some_and(|(a, b)| components::equal(a, b))))
+        s.as_ref().is_some_and(|s| s.id == self.stack.id && self.components.iter().all(|(k, want)| components::get(s, k).as_ref().zip(want.as_ref()).is_some_and(|(a, b)| components::equal(a, b))))
     }
 
     fn write(&self) -> Value {
@@ -112,12 +112,12 @@ impl MerchantOffer {
     }
 
     pub fn satisfied_by(&self, a: &Slot, b: &Slot) -> bool {
-        if !self.base_cost_a.test(a) || a.map_or(0, |s| s.count as i32) < self.cost_a_count() {
+        if !self.base_cost_a.test(a) || a.as_ref().map_or(0, |s| s.count as i32) < self.cost_a_count() {
             return false;
         }
         match &self.cost_b {
             None => b.is_none(),
-            Some(c) => c.test(b) && b.is_some_and(|s| s.count as i32 >= c.count()),
+            Some(c) => c.test(b) && b.as_ref().is_some_and(|s| s.count as i32 >= c.count()),
         }
     }
 
@@ -126,9 +126,9 @@ impl MerchantOffer {
         if !self.satisfied_by(a, b) {
             return false;
         }
-        *a = a.and_then(|s| s.with(s.count - self.cost_a_count() as u8));
+        *a = a.take().and_then(|s| s.with(s.count - self.cost_a_count() as u8));
         if let Some(c) = &self.cost_b {
-            *b = b.and_then(|s| s.with(s.count - c.stack.count));
+            *b = b.take().and_then(|s| s.with(s.count - c.stack.count));
         }
         true
     }

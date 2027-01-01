@@ -189,12 +189,12 @@ impl Objects {
             match t {
                 Thing::Frame(f) => {
                     lv.objects.set(Ident::Frame(f.pos, f.dir), k);
-                    lv.frames.push(*f);
+                    lv.frames.push(f.clone());
                 }
-                Thing::Stand(s) => lv.stands.push(*s),
+                Thing::Stand(s) => lv.stands.push(s.clone()),
                 Thing::Falling(f) => lv.falling.push(f.clone()),
                 Thing::Tnt(t) => lv.tnt.push(t.clone()),
-                Thing::Thrown(t) => lv.thrown.push(*t),
+                Thing::Thrown(t) => lv.thrown.push(t.clone()),
                 Thing::Cloud(c) => lv.clouds.push(c.clone()),
                 Thing::Bolt(b) => lv.bolts.push(b.clone()),
                 Thing::Timber(t) => lv.timber.push(t.clone()),

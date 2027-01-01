@@ -86,7 +86,7 @@ fn full(id: &str) -> String {
     if id.contains(':') { id.to_string() } else { format!("minecraft:{id}") }
 }
 
-fn color_named(name: &str) -> Option<u8> {
+pub fn color_named(name: &str) -> Option<u8> {
     COLORS.iter().position(|c| *c == name).map(|i| i as u8)
 }
 
@@ -131,7 +131,7 @@ impl BlockEntityData for Banner {
         if !self.layers.is_empty() {
             let mut probe = Stack::new(modapi::AIR, 1);
             set_layers(&mut probe, &self.layers);
-            output.insert("patterns".into(), components::save(probe.comps).into());
+            output.insert("patterns".into(), components::save(&probe.comps).into());
         }
         if !self.rest.is_empty() {
             output.insert("components".into(), self.rest.clone().into());
@@ -145,7 +145,7 @@ fn save_nbt(e: &BlockEntity, out: &mut Compound) {
     if !b.layers.is_empty() {
         out.insert("patterns".into(), Nbt::List(b.layers.iter().map(Layer::write).collect()));
     }
-    let rest = components::to_nbt(components::load(&b.rest));
+    let rest = components::to_nbt(&components::load(&b.rest));
     if !rest.is_empty() {
         out.insert("components".into(), Nbt::Compound(rest));
     }
@@ -158,7 +158,7 @@ fn load_nbt(e: &mut BlockEntity, c: &Compound) {
         Some(Nbt::List(l)) => l.iter().map(Layer::read).collect::<Option<_>>().unwrap_or_default(),
         _ => Vec::new(),
     };
-    b.rest = c.get("components").and_then(Nbt::as_compound).map_or(String::new(), |c| components::save(components::from_nbt(c)));
+    b.rest = c.get("components").and_then(Nbt::as_compound).map_or(String::new(), |c| components::save(&components::from_nbt(c)));
 }
 
 /// 旗帜的战利品表里 `copy_components` 抄哪几种（`data/minecraft/loot_table/blocks/white_banner.json`）。
@@ -170,12 +170,12 @@ struct BannerItem;
 impl ItemBehaviour for BannerItem {
     /// `BlockItem.updateCustomBlockEntityTag` 之后的 `BlockEntity.applyComponentsFromItemStack`。
     fn update_custom_block_entity_tag(&self, c: &mut BlockCtx, pos: IVec3, stack: &Stack) {
-        let mut rest = *stack;
+        let mut rest = stack.clone();
         // 名字由引擎记在方块实体的 `title` 里
         components::apply(&mut rest, &Patch::from([(PATTERNS.to_string(), Some(Nbt::List(Vec::new()))), ("minecraft:custom_name".to_string(), None)]));
         c.edits().entity(pos);
         if let Some(b) = c.data::<Banner>(pos) {
-            *b = Banner { layers: layers(stack), rest: components::save(rest.comps) };
+            *b = Banner { layers: layers(stack), rest: components::save(&rest.comps) };
         }
     }
 
@@ -184,23 +184,18 @@ impl ItemBehaviour for BannerItem {
     }
 
     fn append_hover_text(&self, stack: &Stack, t: &mut HoverText) {
-        if hidden(stack) {
-            return;
-        }
-        for l in layers(stack).iter().take(6) {
-            t.translatable(&l.description(), GRAY);
-        }
+        hover_text(stack, t);
     }
 
     fn craft_special(&self, grid: &[Slot], _: usize) -> Slot {
         let source = duplicate(grid)?;
-        grid[source]?.with(1)
+        grid[source].clone()?.with(1)
     }
 
     fn remaining_items(&self, grid: &[Slot]) -> Option<Vec<Slot>> {
         let source = duplicate(grid)?;
         let mut left = vec![None; grid.len()];
-        left[source] = grid[source].and_then(|s| s.with(1));
+        left[source] = grid[source].clone().and_then(|s| s.with(1));
         Some(left)
     }
 }
@@ -216,6 +211,16 @@ impl ItemBehaviour for MapItem {
         }
         let tag = u.stack().map_or(0, |s| s.tag);
         if c.edits().lv.toggle_map_banner(tag, hit.pos, state) { InteractionResult::Success } else { InteractionResult::Fail }
+    }
+}
+
+/// 提示框里列图案（`BannerPatternLayers.addToTooltip`），旗帜和盾牌一样。
+pub fn hover_text(stack: &Stack, t: &mut HoverText) {
+    if hidden(stack) {
+        return;
+    }
+    for l in layers(stack).iter().take(6) {
+        t.translatable(&l.description(), GRAY);
     }
 }
 
@@ -284,7 +289,7 @@ fn clone_item(state: BlockId, entity: Option<&BlockEntity>) -> Slot {
         s.comps = components::load(&b.rest);
         set_layers(&mut s, &b.layers);
     }
-    s.title = e.title;
+    s.title = e.title.clone();
     Some(s)
 }
 
@@ -326,8 +331,8 @@ pub const PATTERN_ITEMS: [(&str, Rarity); 10] = [
     ("guster", Rarity::Rare),
 ];
 
-/// 返回 16 种旗帜物品，按 [`COLORS`] 的次序。
-pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
+/// 返回 16 种旗帜物品，按 [`COLORS`] 的次序。`maps` 是已填地图以外的地图，也能右键旗帜。
+pub fn register(r: &mut Registrar, maps: &[ItemKey]) -> Vec<ItemKey> {
     let mut blocks = Vec::new();
     let mut items = Vec::new();
     for c in COLORS {
@@ -340,7 +345,9 @@ pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
     // 原版没有格子；引擎最少 9 格，不当容器就谁也碰不到（design.md D1）
     r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item).drops_components(&DROPPED).nbt(save_nbt, load_nbt).renders_block());
     let map = r.existing_item("minecraft:filled_map");
-    r.behave(map, MapItem);
+    for &map in [map].iter().chain(maps) {
+        r.behave(map, MapItem);
+    }
     for (name, rarity) in PATTERN_ITEMS {
         let item = r.item(&format!("{name}_banner_pattern"), ItemProps::of().stacks_to(1).rarity(rarity));
         r.vanilla_tab_accept("ingredients", item);

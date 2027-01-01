@@ -1,14 +1,16 @@
 //! 走桥的物品（compat-bridge-2 design.md D7）：模组重写了的 `Item` 方法由引擎回调 Java，没重写的不进 JVM。
 
 use crate::block::{TO_JAVA, result};
-use crate::context::{self, Frame};
+use crate::context::{self, Frame, HoldWorld};
 use crate::vm;
 use jni::objects::{GlobalRef, JClass, JObjectArray, JValue};
 use sim::behavior::{BlockCtx, Hit, InteractionResult};
 use sim::item::{Slot, Stack};
 use sim::item_behavior::ItemBehaviour;
-use sim::item_use::{FinishUse, HoverText, ItemUse};
+use sim::item_use::{FinishUse, HoverText, ItemUse, ReleaseUse};
+use sim::level::Level;
 use sim::mob::Mob;
+use sim::player::Player;
 use std::cell::Cell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -20,6 +22,9 @@ pub mod over {
     pub const USE_ON: u32 = 1 << 2;
     pub const INTERACT: u32 = 1 << 3;
     pub const HOVER: u32 = 1 << 4;
+    pub const USE_TICK: u32 = 1 << 5;
+    pub const RELEASE: u32 = 1 << 6;
+    pub const NAME: u32 = 1 << 7;
 }
 
 thread_local! {
@@ -58,7 +63,7 @@ pub fn call<R>(frame: Option<Frame>, f: impl FnOnce(&mut jni::JNIEnv, &JClass) -
     let c = class(vm)?;
     let _held = crate::people::sync(vm)?;
     crate::UPCALLS.fetch_add(1, Ordering::Relaxed);
-    let _in = frame.map(context::enter);
+    let _in = context::enter(frame.unwrap_or(Frame::Blank));
     // SAFETY：这个全局引用就是一个类，一直有效
     vm.run(|env| f(env, &unsafe { JClass::from_raw(c.as_obj().as_raw()) }))
 }
@@ -152,6 +157,38 @@ impl ItemBehaviour for JavaItem {
         })
         .map(result);
         self.ok(over::INTERACT, "interactLivingEntity", r).unwrap_or(InteractionResult::Pass)
+    }
+
+    fn on_use_tick(&self, s: &Stack, p: &Player, lv: &mut Level, left: u32) {
+        if !self.has(over::USE_TICK) {
+            return;
+        }
+        let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(s.comps.number() as i32), JValue::Int(left as i32), JValue::Float(p.y_rot), JValue::Float(p.x_rot)];
+        let mut h = HoldWorld { player: p, lv, stack: Some(*s) };
+        let r = call(Some(Frame::hold(&mut h)), |env, c| env.call_static_method(c, "itemUseTick", "(IIIIIFF)V", &args)?.v());
+        self.ok(over::USE_TICK, "onUseTick", r);
+    }
+
+    /// 用满了的是 `finishUsingItem`，提前松手的是 `releaseUsing`；Java 那边按 `getUseDuration` 分（design.md D4）。
+    fn release_using(&self, r: &mut ReleaseUse) {
+        if !self.has(over::RELEASE | over::FINISH) {
+            return;
+        }
+        let args = [JValue::Int(r.used() as i32), JValue::Float(r.player().y_rot), JValue::Float(r.player().x_rot)];
+        let out = call(Some(Frame::release(r)), |env, c| env.call_static_method(c, "itemRelease", "(IFF)V", &args)?.v());
+        self.ok(over::RELEASE, "releaseUsing", out);
+    }
+
+    fn name(&self, s: &Stack) -> Option<String> {
+        if !self.has(over::NAME) {
+            return None;
+        }
+        let r = call(None, |env, c| {
+            let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(s.comps.number() as i32)];
+            let o = env.call_static_method(c, "itemName", "(IIII)Ljava/lang/String;", &args)?.l()?;
+            if o.is_null() { Ok(None) } else { Ok(Some(String::from(env.get_string(&o.into())?))) }
+        });
+        self.ok(over::NAME, "getName", r).flatten()
     }
 
     fn append_hover_text(&self, s: &Stack, t: &mut HoverText) {

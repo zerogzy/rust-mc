@@ -4,7 +4,7 @@
 use super::entities::flat;
 use super::ids::{Registry, vanilla};
 use super::nbt::{Compound, Tag};
-use crate::item::{title_id, title_text};
+use crate::item::Name;
 use crate::level::{BlockEntity, Kind, Sign, has_entity_at, kind};
 use crate::place::Edits;
 use glam::IVec3;
@@ -138,8 +138,8 @@ pub(crate) fn save(e: &mut Edits, p: IVec3) -> Option<Compound> {
         });
         c.insert("Items".into(), Tag::List(items.collect()));
     }
-    if be.title != 0 {
-        c.insert("CustomName".into(), Tag::String(title_text(be.title).to_string()));
+    if !be.title.is_empty() {
+        c.insert("CustomName".into(), Tag::String(be.title.as_str().to_string()));
     }
     match k {
         Kind::Sign => {
@@ -222,10 +222,10 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
             }
         }
     }
-    be.title = c.get("CustomName").map_or(0, |t| {
+    be.title = c.get("CustomName").map_or(Name::default(), |t| {
         let mut out = (String::new(), None);
         flat(t, &mut out);
-        title_id(&out.0)
+        Name::new(&out.0)
     });
     let int = |key: &str| c.get(key).and_then(Tag::as_f64).map_or(0, |v| v.clamp(0.0, u16::MAX as f64) as u16);
     match k {

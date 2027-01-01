@@ -299,7 +299,7 @@ pub fn register(r: &mut Registrar, menus: Menus, puffs: Puffs) -> Vec<(&'static 
     r.on::<BlockDrops>(Prio::Normal, |ev, _| {
         let Some(h) = ev.block_entity.get::<Home>().filter(|h| bench::painted(&h.image)) else { return };
         for s in ev.drops.iter_mut().filter(|s| is_own(s, "door_mat")) {
-            *s = bench::mat(&h.image).and_then(|m| m.with(s.count)).unwrap_or(*s);
+            *s = bench::mat(&h.image).and_then(|m| m.with(s.count)).unwrap_or(s.clone());
         }
     });
     list
@@ -419,7 +419,7 @@ impl ItemHandler for Shelf {
     }
 
     fn get(&self, c: &HandlerView, index: usize) -> Slot {
-        c.items().get(self.from + index).copied().flatten().filter(|_| index < self.n)
+        c.items().get(self.from + index).cloned().flatten().filter(|_| index < self.n)
     }
 
     fn capacity(&self, _: &HandlerView, _: usize, stack: Option<&Stack>) -> u32 {
@@ -428,7 +428,7 @@ impl ItemHandler for Shelf {
 
     fn is_valid(&self, c: &HandlerView, _: usize, stack: &Stack) -> bool {
         match self.k {
-            K::Jar => c.items().first().is_none_or(|f| f.is_none_or(|f| f.same(stack))),
+            K::Jar => c.items().first().is_none_or(|f| f.clone().is_none_or(|f| f.same(stack))),
             k => may_place(k, self.from, stack),
         }
     }
@@ -439,7 +439,7 @@ impl ItemHandler for Shelf {
             return 0;
         }
         let cur = self.get(&v, index);
-        if cur.is_some_and(|s| !s.same(stack)) {
+        if cur.clone().is_some_and(|s| !s.same(stack)) {
             return 0;
         }
         let have = cur.map_or(0, |s| s.count as u32);

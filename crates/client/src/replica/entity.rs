@@ -259,6 +259,8 @@ pub struct Entities {
     mobs: List<Mob, Items>,
     drops: List<ItemEntity, DropState>,
     shots: List<Shot, Glide>,
+    /// 刚失效的药箭：在哪、什么颜色，等着冒粒子。
+    spent: Vec<(DVec3, u32)>,
     /// 刚被捡走的在哪，放声音用；画面取走就清空。
     pub taken: Vec<DVec3>,
     pub people: super::player::People,
@@ -284,6 +286,24 @@ impl Entities {
 
     pub fn drops(&self) -> &[ItemEntity] {
         &self.drops.of
+    }
+
+    /// 箭走一刻自己的事：扎着的抖动少一刻；药箭这一刻冒的（`Arrow.tick`、`handleEntityEvent`）交给 `f`：在哪、什么颜色、几个。
+    pub fn tick_arrows(&mut self, mut f: impl FnMut(DVec3, u32, u32)) {
+        self.spent.drain(..).for_each(|(p, c)| f(p, c, 20));
+        for s in &mut self.shots.of {
+            let Some(a) = s.arrow.as_mut() else { continue };
+            // 刚扎进去的那一刻不减
+            if !a.in_ground || a.ground > 0 {
+                a.shake = a.shake.saturating_sub(1);
+            }
+            let n = if a.in_ground { (a.ground % 5 == 0) as u32 } else { 2 };
+            a.ground = if a.in_ground { a.ground.wrapping_add(1) } else { 0 };
+            // `custom_color` 没写最高 8 位的，粒子是全透明的
+            if n > 0 && a.color != -1 && a.color as u32 >> 24 != 0 {
+                f(s.pos, a.color as u32, n);
+            }
+        }
     }
 
     pub fn shots(&self) -> &[Shot] {
@@ -401,7 +421,11 @@ impl Entities {
             if glide.on && !b.waiting() {
                 glide.rest(ticked, s.pos, &mut s.old);
             } else {
+                let fresh = b.fresh;
                 (s.old, s.pos) = step(s.old, s.pos, b, beat);
+                if !glide.on {
+                    s.follow([b.turn[0], b.turn[2]], b.on_ground, fresh, ticked);
+                }
             }
         }
     }
@@ -514,7 +538,8 @@ impl Entities {
             (Class::Shot, id) => {
                 let item = p.data as u32;
                 let s = if p.ty == item::ARROW { Shot::arrow_replica(id, pos, item, p.y_rot, p.x_rot) } else { Shot::replica(id, pos, item) };
-                self.shots.put(s, body, Glide::default());
+                // `data` 是哪种物品，不是着没着地
+                self.shots.put(s, Body { on_ground: false, ..body }, Glide::default());
             }
             (Class::Object | Class::Knot | Class::Display, _) => {}
             (Class::Player, id) => self.people.add(id, p, body),
@@ -560,12 +585,24 @@ impl Entities {
                     }
                     return Ok(());
                 }
+                if v.id == item::SHOT_COLOR {
+                    let (color, pos) = (item::read_int(v)? as i32, self.shots.of[i].pos);
+                    if let Some(a) = self.shots.of[i].arrow.as_mut() {
+                        // 颜色没了 = 扎得太久药失效了（`Arrow.handleEntityEvent` 的 0）
+                        if a.color != -1 && color == -1 {
+                            self.spent.push((pos, a.color as u32));
+                        }
+                        a.color = color;
+                    }
+                    return Ok(());
+                }
                 if v.id != item::SHOT_MOTION {
                     return Err(CodecError(format!("扔出去的没有第 {} 项状态", v.id)));
                 }
                 let (vel, stuck) = flight::read(v)?;
                 self.shots.of[i].vel = vel;
-                self.shots.of[i].stick(stuck != 0);
+                let fresh = self.shots.bodies[i].fresh;
+                self.shots.of[i].land(stuck != 0, fresh);
                 self.shots.states[i].on = true;
             }
             (Class::Object | Class::Knot | Class::Display, _) => {}

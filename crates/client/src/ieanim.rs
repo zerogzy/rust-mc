@@ -244,7 +244,7 @@ pub fn tick(lv: &Level, seen: &BlockEntities, get: impl Fn(IVec3) -> BlockId, ou
                 }
                 if st != 0 {
                     a.angle = (a.angle + 36.0) % 360.0;
-                    let blade = be.items.first().copied().flatten().is_some();
+                    let blade = be.items.first().cloned().flatten().is_some();
                     if let Some(pr) = t.procs.iter().find(|pr| sim::tech::sawmill::sawing(pr)) {
                         let b = sim::tech::sawmill::BLADE_AABB;
                         let (lo, hi) = (at(DVec3::new(b[0], b[1], b[2])), at(DVec3::new(b[3], b[4], b[5])));

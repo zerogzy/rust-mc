@@ -116,8 +116,8 @@ impl<'a> Port<'a> {
 impl Game {
     /// 打开自己的物品栏。
     pub fn open_own(&mut self) {
-        let learned = self.menu.learned.take();
-        self.menu = Container { learned, ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
+        let (learned, enchantments) = (self.menu.learned.take(), self.lv.enchantments.clone());
+        self.menu = Container { learned, enchantments, ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
         self.menu.calc(&self.inv);
     }
 
@@ -154,7 +154,7 @@ impl Game {
             (c.label, c.rule) = (rule.title(), Rule::Block(rule));
         }
         c.viewed = menu.pos() != HERE;
-        c.learned = self.menu.learned.clone();
+        (c.learned, c.enchantments) = (self.menu.learned.clone(), self.lv.enchantments.clone());
         edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             if c.viewed {
@@ -215,7 +215,7 @@ impl Game {
 
     /// 打开手上的工具箱（`slot` = 快捷栏第几格，None = 副手）：东西先摊到一个临时的方块实体里。不是工具箱时返回 false。
     pub fn open_toolbox(&mut self, slot: Option<usize>, w: &mut impl EditWorld) -> bool {
-        let held = slot.map_or(self.inv.offhand, |i| self.inv.items[i]);
+        let held = slot.map_or(self.inv.offhand.clone(), |i| self.inv.items[i].clone());
         let (Some(s), Some(id)) = (held, world::id_of("toolbox_block")) else { return false };
         // 先关掉开着的：开着的也是手上的工具箱时，关掉会拆那个临时的方块实体
         if self.menu.id != 0 {
@@ -232,7 +232,7 @@ impl Game {
     /// 开着的那只工具箱还在手上：里面的东西每次改完都写回物品，所以两边一样。丢掉了、换成了别的还接着拿的话，
     /// 东西会变成两份。
     pub(crate) fn toolbox_there(&self) -> bool {
-        let held = self.menu.hand.map_or(self.inv.offhand, |i| self.inv.items[i]).filter(|s| s.name() == "toolbox");
+        let held = self.menu.hand.map_or(self.inv.offhand.clone(), |i| self.inv.items[i].clone()).filter(|s| s.name() == "toolbox");
         let open = self.lv.entities.get(&toolbox::hand(self.id));
         held.zip(open).is_some_and(|(s, b)| toolbox::contents(&self.lv.packs, &s) == b.items)
     }
@@ -247,7 +247,7 @@ impl Game {
             }
             Action::ContainerClose { container_id } if container_id == id => self.close_menu(w),
             Action::ContainerButtonClick { container_id, button_id } if container_id == id => self.menu_do(w, |c, inv, _| match c.menu {
-                Some(Menu::Cutter(_)) if inv.craft[0].is_some_and(|s| (button_id as usize) < sim::rules::rules().cut(s.id).len()) => c.pick = Some(button_id as usize),
+                Some(Menu::Cutter(_)) if inv.craft[0].clone().is_some_and(|s| (button_id as usize) < sim::rules::rules().cut(s.id).len()) => c.pick = Some(button_id as usize),
                 // 货架翻面：1 = 看背面
                 Some(Menu::Device(_)) => {
                     if let Some(d) = c.device.as_mut().filter(|d| d.shelf.is_some()) {
@@ -266,7 +266,7 @@ impl Game {
             Action::RenameItem { name } => {
                 if let Some(Menu::Device(p)) = self.menu.menu.filter(|_| sim::tech::crates::is_crate(self.menu.state)) {
                     // 木箱改名（CrateMenu.receiveMessageFromScreen）
-                    let t = sim::item::title_id(&name.chars().take(50).collect::<String>());
+                    let t = sim::item::Name::new(&name.chars().take(50).collect::<String>());
                     if let Some(b) = self.lv.entities.get_mut(&p).filter(|b| b.title != t) {
                         b.title = t;
                         edit(w, &mut self.lv, |e| e.inventory_changed(p));
@@ -297,7 +297,13 @@ impl Game {
                     self.menu_do(w, |c, inv, _| c.set(inv, r, item));
                 }
             }
-            Action::SetCarriedItem { slot } if (0..9).contains(&slot) => self.inv.selected = slot as usize,
+            Action::SetCarriedItem { slot } if (0..9).contains(&slot) => {
+                // 主手正用着的当场停下，这一刻后面挨的打就挡不住了
+                if slot as usize != self.inv.selected && self.player.holding == 1 {
+                    self.player.holding = 0;
+                }
+                self.inv.selected = slot as usize;
+            }
             Action::PlayerAction { action: act @ (PlayerAct::DropItem | PlayerAct::DropAllItems), .. } => {
                 let n = if act == PlayerAct::DropAllItems { u8::MAX } else { 1 };
                 bus::drop_held(&mut self.drops, &mut self.lv, w, &self.player, &mut self.inv, n);
@@ -307,6 +313,7 @@ impl Game {
                 std::mem::swap(&mut self.inv.items[k], &mut self.inv.offhand);
                 // 正用着的停下（`stopUsingItem`）
                 self.hands_on.stop_eating(&mut self.player);
+                self.player.holding = 0;
             }
             Action::Ui(a) => self.ui_action(a, w),
             _ => {}
@@ -325,7 +332,7 @@ impl Game {
             UiAct::Projector { off, settings } => self.set_projector(off, settings),
             UiAct::PutBack => {
                 if let Some(s) = self.inv.carried.take() {
-                    let left = self.inv.add(s, false);
+                    let left = self.inv.add(s.clone(), false);
                     self.menu_effects(s.with(left).map(Fx::Throw).into_iter().collect(), w);
                 }
             }
@@ -452,7 +459,7 @@ impl Game {
 
     fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
-        self.menu.learned = c.learned.take();
+        (self.menu.learned, self.menu.enchantments) = (c.learned.take(), self.lv.enchantments.clone());
         c.removed(&mut self.inv);
         self.with_mob_menu(&mut c, |r, ctx| r.closed(ctx));
         if let Some(m) = c.menu.filter(|m| in_hand(m.pos())) {

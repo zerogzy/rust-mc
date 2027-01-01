@@ -65,7 +65,7 @@ fn level(g: &Game, p: IVec3) -> &'static str {
 /// 放一个容器，前几格装上东西。
 fn put_with(g: &mut Game, p: IVec3, id: BlockId, items: &[Slot]) {
     put(g, p, id);
-    edit(g, |e| e.entity(p).items[..items.len()].copy_from_slice(items));
+    edit(g, |e| e.entity(p).items[..items.len()].clone_from_slice(items));
 }
 
 /// 容器里有什么：(名字, 几个)，空格不算。
@@ -194,8 +194,8 @@ fn 合成器() {
     let mut g = game();
     let crafter = BIN + IVec3::Y;
     let hay = Some(stack("hay_block", 1));
-    let mut grid = [None; 9];
-    grid[0] = hay;
+    let mut grid = [const { None }; 9];
+    grid[0] = hay.clone();
     // 干草捆拆成 9 个小麦
     let out = sim::rules::rules().craft(&grid, 3).expect("前提：有干草捆拆小麦的配方");
     assert_eq!((out.name(), out.count), ("wheat", 9), "前提：合成出一堆");
@@ -209,6 +209,23 @@ fn 合成器() {
     let left = g.drops();
     assert!(left.iter().all(|s| s.name() == "wheat"), "扔出来的都是小麦：{left:?}");
     assert_eq!(left.iter().map(|s| s.count as u32).sum::<u32>(), 8, "剩下的 8 个扔了出来");
+}
+
+/// 合成器修东西（`RepairItemRecipe`）：诅咒留着，别的附魔没有。
+#[test]
+fn 合成器修理只留诅咒() {
+    use sim::commands::nbt::{Compound, Tag};
+    use sim::enchantment::{CURSE, ENCHANTMENTS, Enchantments, read};
+    let mut g = game();
+    g.lv.enchantments = std::sync::Arc::new(Enchantments::new(Vec::new(), [(CURSE.to_string(), vec!["t:curse".to_string()])].into()));
+    let list = Compound::from([("t:curse".to_string(), Tag::Int(1)), ("t:other".to_string(), Tag::Int(3))]);
+    let comps = sim::components::Comps::new([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
+    let sword = stack("iron_sword", 1);
+    let crafter = BIN + IVec3::Y;
+    put_with(&mut g, crafter, state("crafter", &[("orientation", "down_north"), ("triggered", "false")]), &[Some(Stack { comps, damage: 200, ..sword }), Some(Stack { damage: 200, ..sword })]);
+    fire(&mut g, crafter);
+    let out = g.drops();
+    assert_eq!(out.iter().map(|s| (s.name(), read(s, ENCHANTMENTS))).collect::<Vec<_>>(), [("iron_sword", vec![("t:curse".to_string(), 1)])]);
 }
 
 // village-blocks / 往堆肥桶里放（正文：从下面放不进去）
@@ -225,7 +242,7 @@ fn 客户端右键不改桶() {
     let mut g = game();
     put(&mut g, BIN, bin(0));
     g.held = seed().map(|s| Stack { count: 5, ..s });
-    let held = |g: &Game| g.held.map(|s| (s.name(), s.count));
+    let held = |g: &Game| g.held.clone().map(|s| (s.name(), s.count));
     let top = BIN.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
     g.lv.client_side = true;
     for _ in 0..5 {
@@ -237,6 +254,26 @@ fn 客户端右键不改桶() {
     g.lv.client_side = false;
     g.right_click(BIN, UP, top);
     assert_eq!((level(&g, BIN), held(&g)), ("1", Some(("wheat_seeds", 4))), "对照：服务端");
+}
+
+// village-blocks / 往堆肥桶里放（粒子：`ComposterBlock.handleFill`，在桶壁里面、升级以前的桶底往上 1/32 格到桶口）
+#[test]
+fn 粒子在桶里() {
+    // 桶底在几像素高（`ComposterBlock.SHAPES`）：0 级 2 像素，n 级 1 + 2n
+    for (n, floor) in [(0, 2.0), (1, 3.0), (6, 13.0)] {
+        let mut g = game();
+        put(&mut g, BIN, bin(n));
+        // 蛋糕一定升级（ComposterBlock.bootStrap）
+        g.held = Some(stack("cake", 1));
+        g.lv.events.clear();
+        g.right_click(BIN, UP, BIN.as_dvec3() + DVec3::new(0.5, 1.0, 0.5));
+        assert_eq!(level(&g, BIN), (n + 1).to_string(), "前提：升了一级");
+        let puffs: Vec<_> = g.lv.events.iter().filter_map(|e| if let Event::Puff { kind, pos, spread, count } = e { Some((*kind, *pos, *spread, *count)) } else { None }).collect();
+        let [("composter", pos, spread, 10)] = puffs[..] else { panic!("{n} 级：应是 10 个堆肥粒子，是 {puffs:?}") };
+        let (lo, hi) = (pos - spread - BIN.as_dvec3(), pos + spread - BIN.as_dvec3());
+        let (want_lo, want_hi) = (DVec3::new(0.1875, floor / 16.0 + 0.03125, 0.1875), DVec3::new(0.8125, 1.0, 0.8125));
+        assert!(lo.abs_diff_eq(want_lo, 1.0e-9) && hi.abs_diff_eq(want_hi, 1.0e-9), "{n} 级：{lo} 到 {hi}");
+    }
 }
 
 // ---------------- 从堆肥桶里拿 ----------------
@@ -274,7 +311,7 @@ fn 不吸桶里的掉落物() {
     // 桶底 2/16 厚，躺在桶底上
     let pos = BIN.as_dvec3() + DVec3::new(0.5, 0.125, 0.5);
     g.lv.loose = vec![Loose { pos, stack: Some(stack("dirt", 1)) }];
-    let lying = |g: &Game| g.lv.loose.iter().filter_map(|l| l.stack).map(|s| (s.name(), s.count)).collect::<Vec<_>>();
+    let lying = |g: &Game| g.lv.loose.iter().filter_map(|l| l.stack.clone()).map(|s| (s.name(), s.count)).collect::<Vec<_>>();
     g.tick(40);
     assert_eq!(inside(&mut g, hopper), [], "漏斗还是空的");
     assert_eq!(lying(&g), [("dirt", 1)], "掉落物还在");
@@ -348,7 +385,7 @@ fn place(name: &str, on: IVec3, face: usize, yaw: f32, pitch: f32) -> BlockId {
     g.world.set(on, STONE);
     (g.player.y_rot, g.player.x_rot) = (yaw, pitch);
     let u = Use { pos: on, face, point: on.as_dvec3() + 0.5 + vec(face).as_dvec3() * 0.5, inside: false, yaw, pitch, shift: false };
-    let who = Actor { player: &g.player, held: Some(stack(name, 1)), offhand: None, armor: [None; 4] };
+    let who = Actor { player: &g.player, held: Some(stack(name, 1)), offhand: None, armor: [const { None }; 4] };
     let mut e = Edits::new(&g.world, &mut g.lv);
     let (p, id) = e.place_as(block(name), u, &who).unwrap_or_else(|| panic!("前提：{name} 放得下"));
     assert_eq!(p, on + vec(face), "前提：{name} 贴着点的那一面放");

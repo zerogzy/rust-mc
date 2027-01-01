@@ -349,7 +349,7 @@ fn bag(items: &[Slot]) -> Slot {
 }
 
 fn inside(s: &Slot) -> Vec<(&'static str, u8)> {
-    lunch::items(&s.expect("袋子还在")).iter().filter_map(short).collect()
+    lunch::items(&s.clone().expect("袋子还在")).iter().filter_map(short).collect()
 }
 
 /// 场景「装便当」
@@ -636,7 +636,7 @@ fn 鼠标上的袋子点格子() {
     r.g.inv.carried = bag(&[]);
     r.g.inv.items[9] = st("bread", 10);
     r.slot_click(SlotRef::Inv(9), 1);
-    assert_eq!((r.g.inv.items[9], inside(&r.g.inv.carried)), (None, vec![("bread", 10)]));
+    assert_eq!((r.g.inv.items[9].clone(), inside(&r.g.inv.carried)), (None, vec![("bread", 10)]));
     r.slot_click(SlotRef::Inv(10), 1);
     assert_eq!((short(&r.g.inv.items[10]), inside(&r.g.inv.carried)), (Some(("bread", 10)), vec![]));
     // 袋子在格子里，拿着东西右键它
@@ -647,5 +647,5 @@ fn 鼠标上的袋子点格子() {
     // 装不进的不动
     r.g.inv.carried = st("stone", 5);
     r.slot_click(SlotRef::Inv(11), 1);
-    assert_eq!(inside(&if short(&r.g.inv.carried).is_some_and(|s| s.0 == "stone") { r.g.inv.items[11] } else { r.g.inv.carried }), [("apple", 5)]);
+    assert_eq!(inside(&if short(&r.g.inv.carried).is_some_and(|s| s.0 == "stone") { r.g.inv.items[11].clone() } else { r.g.inv.carried }), [("apple", 5)]);
 }

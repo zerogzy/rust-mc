@@ -17,7 +17,7 @@ pub fn offset(s: &Stack) -> i32 {
     if s.tag == 0 || s.name() != "balloon" {
         return 0;
     }
-    match super::item_data(s.tag) {
+    match s.tech() {
         Some(ItemData::BalloonOffset(n)) => *n as i32,
         _ => 0,
     }
@@ -26,7 +26,7 @@ pub fn offset(s: &Stack) -> i32 {
 /// BlockItemBalloon.increaseOffset：+1，到 5 回 0。
 pub fn next_offset(s: Stack) -> Stack {
     let n = (offset(&s) + 1) % 5;
-    Stack { tag: if n == 0 { 0 } else { super::data_tag(&ItemData::BalloonOffset(n as u8)) }, ..s }
+    if n == 0 { s.without_tech() } else { s.with_tech(ItemData::BalloonOffset(n as u8)) }
 }
 
 /// getConnectionOffset：另一头在下面、且够陡（水平 / 竖直 < 2.5）就从正中间下面出线，不然从朝那边的侧面出。
@@ -73,7 +73,7 @@ impl Edits<'_> {
             }
             return Some(true);
         }
-        let name = h.held.map_or("", |s| s.name());
+        let name = h.held.clone().map_or("", |s| s.name());
         let dye = name.strip_suffix("_dye").and_then(|c| crate::uses::DYES.iter().position(|d| *d == c))?;
         let style = self.tech_ref(p).map_or(0, |t| t.v[0]);
         let k = 1 + target(style, u.face, u.point - p.as_dvec3());
