@@ -319,11 +319,11 @@ impl OrbData {
     }
 
     fn cold(fire: &i32) -> bool {
-        *fire <= 0
+        *fire == 0
     }
 
     fn of(o: &Orb) -> Self {
-        let short = |n: i32| n.clamp(i16::MIN as i32, i16::MAX as i32);
+        let short = |n: i32| n as i16 as i32;
         Self { pos: o.pos.to_array(), motion: o.delta.to_array(), health: short(o.health), age: short(o.age), value: short(o.value), count: o.count, fire: short(o.fire) }
     }
 
@@ -2018,6 +2018,16 @@ mod tests {
         let o = serde_json::from_str::<OrbData>(r#"{"Pos":[1e100,-1e90,-1e80],"Value":1}"#).unwrap().load();
         assert_eq!(o.pos.to_array(), [30_000_512.0, -20_000_000.0, -30_000_512.0]);
         assert_eq!(o.old, o.pos);
+    }
+
+    /// 原版按有符号短整数存储，负的着火计时也要保留。
+    #[test]
+    fn orb_signed_shorts() {
+        let mut orb = Orb::new(glam::DVec3::ZERO, glam::DVec3::ZERO, 65537);
+        (orb.fire, orb.age, orb.health) = (-1, 65538, 65539);
+        let text = serde_json::to_string(&OrbData::of(&orb)).unwrap();
+        let back = serde_json::from_str::<OrbData>(&text).unwrap().load();
+        assert_eq!((back.fire, back.age, back.health, back.value), (-1, 2, 3, 1));
     }
 
     /// 以前的存档没有经验球这一栏；有球的存了读回来一样。
