@@ -389,8 +389,8 @@ public class Structures {
         哈希是 FNV-1a 64：段里按 y、z、x 的次序，每格一行状态文本的 UTF-8 加一个 `\\n`。状态文本先换成引擎的替身：深板岩 → `minecraft:stone`，
         `cave_air`、`void_air` → `minecraft:air`，可疑的沙子 → `minecraft:sand`，别的照原样。引擎多出来、少掉的属性没有处理，读的一方要自己对上 palette。
         只有一个哈希的段两种先后一样。
-        幽匿会跨区块蔓延，有两个哈希的段随先后变：blocks.txt 里单个区块的结果（只跑它周围 3×3）在这些段上可能两个哈希都对不上，
-        比哈希时只能要求只有一个哈希的段一字不差。地形没有含水层，城市掏出来的地下空间里有水。
+        幽匿会跨区块蔓延，有两个哈希的段随先后变。城市的 blocks.txt 里 around 取生成整座城的第一次结果，只给一个状态；
+        和第一个哈希是同一次生成。全部段都要对照。地形没有含水层，城市掏出来的地下空间里有水。
 
         ## loot.txt
 
@@ -505,7 +505,7 @@ public class Structures {
                 .max(Comparator.comparingInt((Long k) -> w.getValue().get(k)))
                 .ifPresent(k -> picked.put(k, w.getKey()));
         }
-        for (var e : picked.entrySet()) blocks.append(Villages.chunk(new Villages.Village(city), land, ChunkPos.getX(e.getKey()), ChunkPos.getZ(e.getKey()), e.getValue()));
+        for (var e : picked.entrySet()) blocks.append(Villages.chunk(new Villages.Village(city), land, ChunkPos.getX(e.getKey()), ChunkPos.getZ(e.getKey()), e.getValue(), run.cells()));
         System.err.println("远古城市完成，" + (System.nanoTime() - begin) / 1000000000 + " 秒");
 
         List<String> located = locate();

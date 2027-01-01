@@ -12709,7 +12709,7 @@ blockentity 1
 151 -44 -205 minecraft:chest 0
 end
 chunk 12 -15 minecraft:ancient_city@11,-11：地物片写得最多
-palette minecraft:bedrock minecraft:deepslate[axis=y] minecraft:stone minecraft:packed_ice minecraft:air minecraft:snow_block minecraft:dirt minecraft:ice minecraft:water[level=0] minecraft:deepslate_bricks minecraft:cracked_deepslate_bricks minecraft:cobbled_deepslate minecraft:deepslate_tiles minecraft:chiseled_deepslate minecraft:cracked_deepslate_tiles minecraft:cobbled_deepslate_stairs[facing=south,half=bottom,shape=straight,waterlogged=true] minecraft:cobbled_deepslate_stairs[facing=south,half=bottom,shape=outer_right,waterlogged=true] minecraft:blue_wool minecraft:dark_oak_log[axis=x] minecraft:dark_oak_log[axis=y] minecraft:cobbled_deepslate_stairs[facing=west,half=bottom,shape=straight,waterlogged=true] minecraft:sculk minecraft:sculk_vein[down=false,east=false,north=false,south=false,up=true,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=true,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=true,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=true,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=true,east=false,north=true,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=true,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=false,east=false,north=false,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=false,south=true,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=false,east=false,north=true,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=true,south=true,up=true,waterlogged=true,west=false] minecraft:sculk_sensor[power=0,sculk_sensor_phase=inactive,waterlogged=true] minecraft:sculk_vein[down=true,east=true,north=false,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_shrieker[can_summon=true,shrieking=false,waterlogged=true] minecraft:sculk_vein[down=true,east=false,north=false,south=true,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=true,waterlogged=true,west=true] minecraft:sculk_vein[down=false,east=true,north=true,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_catalyst[bloom=false] minecraft:sculk_vein[down=false,east=true,north=false,south=true,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=true,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=true,east=true,north=false,south=false,up=true,waterlogged=true,west=false] minecraft:sculk_vein[down=true,east=false,north=false,south=true,up=true,waterlogged=true,west=false] minecraft:deepslate_tile_slab[type=bottom,waterlogged=true] minecraft:cobbled_deepslate_stairs[facing=east,half=bottom,shape=outer_right,waterlogged=true] minecraft:cobbled_deepslate_stairs[facing=east,half=bottom,shape=straight,waterlogged=true] minecraft:sculk_vein[down=false,east=false,north=false,south=false,up=true,waterlogged=true,west=true]
+palette minecraft:bedrock minecraft:deepslate[axis=y] minecraft:stone minecraft:packed_ice minecraft:air minecraft:snow_block minecraft:dirt minecraft:ice minecraft:water[level=0] minecraft:deepslate_bricks minecraft:cracked_deepslate_bricks minecraft:cobbled_deepslate minecraft:deepslate_tiles minecraft:chiseled_deepslate minecraft:cracked_deepslate_tiles minecraft:cobbled_deepslate_stairs[facing=south,half=bottom,shape=straight,waterlogged=true] minecraft:cobbled_deepslate_stairs[facing=south,half=bottom,shape=outer_right,waterlogged=true] minecraft:blue_wool minecraft:dark_oak_log[axis=x] minecraft:dark_oak_log[axis=y] minecraft:cobbled_deepslate_stairs[facing=west,half=bottom,shape=straight,waterlogged=true] minecraft:sculk minecraft:sculk_vein[down=false,east=false,north=false,south=false,up=true,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=true,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=true,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=true,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=true,east=false,north=true,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=true,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=false,east=false,north=false,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=false,north=false,south=true,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=false,east=false,north=true,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=false,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=true,south=true,up=true,waterlogged=true,west=false] minecraft:sculk_sensor[power=0,sculk_sensor_phase=inactive,waterlogged=true] minecraft:sculk_vein[down=true,east=true,north=false,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_shrieker[can_summon=true,shrieking=false,waterlogged=true] minecraft:sculk_vein[down=true,east=false,north=false,south=true,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=true,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=false,up=true,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=false,south=true,up=true,waterlogged=true,west=false] minecraft:sculk_vein[down=false,east=true,north=false,south=true,up=false,waterlogged=true,west=true] minecraft:sculk_vein[down=true,east=false,north=true,south=false,up=false,waterlogged=true,west=false] minecraft:sculk_vein[down=true,east=true,north=false,south=false,up=true,waterlogged=true,west=false] minecraft:deepslate_tile_slab[type=bottom,waterlogged=true] minecraft:cobbled_deepslate_stairs[facing=east,half=bottom,shape=outer_right,waterlogged=true] minecraft:cobbled_deepslate_stairs[facing=east,half=bottom,shape=straight,waterlogged=true] minecraft:sculk_vein[down=false,east=false,north=false,south=false,up=true,waterlogged=true,west=true] minecraft:sculk_vein[down=false,east=true,north=true,south=false,up=false,waterlogged=true,west=false]
 0 1*2 0*2 1*60 2 1*2 2*3 1 2*155 3*4 4*153
 0*2 1 0 1*66 2*158 3*3 4*153
 0*2 1*65 2 1*2 2*156 3*4 4*154
@@ -13632,7 +13632,7 @@ spill 480
 193 -51 -244 8 8
 194 -51 -244 8 8
 195 -51 -244 8 8
-196 -51 -244 46 46 8
+196 -51 -244 45 45 8
 182 -51 -243 24 24 8
 183 -51 -243 8 8
 184 -51 -243 8 8
@@ -13659,7 +13659,7 @@ spill 480
 188 -51 -242 8 11
 189 -51 -242 8 11
 190 -51 -242 8 11 21
-191 -51 -242 8 8 47
+191 -51 -242 8 8 46
 192 -51 -242 8 11
 193 -51 -242 8 11
 194 -51 -242 8 11
@@ -13673,8 +13673,8 @@ spill 480
 185 -51 -241 8 8
 186 -51 -241 8 11
 187 -51 -241 8 11
-188 -51 -241 24 24 46
-189 -51 -241 24 24 46
+188 -51 -241 24 24 45
+189 -51 -241 24 24 45
 190 -51 -241 8 8 24
 191 -51 -241 8 8
 192 -51 -241 8 8 27
@@ -13691,7 +13691,7 @@ spill 480
 185 -51 -240 8 8
 186 -51 -240 8 11
 187 -51 -240 8 11
-188 -51 -240 24 24 48
+188 -51 -240 24 24 43
 189 -51 -240 - 9 21
 190 -51 -240 24 9 21
 191 -51 -240 8 10 21
@@ -13705,7 +13705,7 @@ spill 480
 189 -51 -239 24 11
 190 -51 -239 8 11 21
 191 -51 -239 8 10 21
-181 -51 -238 24 49
+181 -51 -238 24 47
 182 -51 -238 8 8
 183 -51 -238 8 8
 184 -51 -238 8 8
@@ -13716,7 +13716,7 @@ spill 480
 189 -51 -238 8 10
 190 -51 -238 8 9 21
 191 -51 -238 8 8
-180 -51 -237 24 49
+180 -51 -237 24 47
 181 -51 -237 8 4
 182 -51 -237 8 8
 183 -51 -237 8 8
@@ -13728,7 +13728,7 @@ spill 480
 189 -51 -237 8 10
 190 -51 -237 8 9 21
 191 -51 -237 8 10 21
-180 -51 -236 24 49
+180 -51 -236 24 47
 181 -51 -236 8 8
 182 -51 -236 8 8
 183 -51 -236 8 8
@@ -13823,10 +13823,10 @@ spill 480
 190 -51 -227 8 8
 191 -51 -227 8 8
 188 -51 -226 24 24 8
-189 -51 -226 8 50
+189 -51 -226 8 48
 190 -51 -226 8 15
 191 -51 -226 8 15
-189 -51 -225 24 51
+189 -51 -225 24 49
 190 -51 -225 8 11
 191 -51 -225 25 11
 190 -51 -224 24 11
@@ -13834,7 +13834,7 @@ spill 480
 186 -50 -247 24 24 8
 186 -50 -246 8 8
 187 -50 -246 24 24 8
-188 -50 -246 46 46 8
+188 -50 -246 45 45 8
 189 -50 -246 21 21 1
 190 -50 -246 21 21 1
 187 -50 -245 8 8
@@ -13859,7 +13859,7 @@ spill 480
 194 -50 -241 - 8 24
 197 -50 -241 - 8 24
 199 -50 -241 32 11
-189 -50 -240 - 8 52
+189 -50 -240 - 8 50
 190 -50 -240 - 8
 191 -50 -240 25 25 8
 189 -50 -239 - 8 24
@@ -13899,11 +13899,11 @@ spill 480
 189 -49 -239 - 8 27
 190 -49 -239 - 8
 191 -49 -239 - 8
-189 -48 -247 43 43 8
+189 -48 -247 51 51 8
 190 -48 -246 24 24 8
 192 -48 -242 - 11 21
 193 -48 -242 - 11 21
-191 -48 -241 - 8 46
+191 -48 -241 - 8 45
 192 -48 -241 - 8
 193 -48 -241 - 8
 194 -48 -241 - 8 27
@@ -13923,71 +13923,53 @@ spill 480
 193 -46 -243 - 8 32
 192 -46 -241 - 8 27
 193 -46 -241 - 8 27
-around 64
-192 -52 -240 21 1
-198 -52 -240 1 21
-199 -52 -239 1 21
-196 -52 -235 1 21
-192 -51 -240 22 41
-195 -51 -240 21 11
-198 -51 -240 24 8
-199 -51 -240 26 22
-200 -51 -240 11 21
-192 -51 -239 21 10
-199 -51 -239 24 8
-200 -51 -239 28 32
-194 -51 -238 9 21
-193 -51 -237 9 21
-194 -51 -237 9 21
-195 -51 -237 9 21
-196 -51 -237 9 21
-193 -51 -236 9 21
-194 -51 -236 10 21
-195 -51 -236 9 21
-196 -51 -236 9 21
-193 -51 -235 9 21
-194 -51 -235 9 21
-195 -51 -235 9 21
-197 -51 -235 9 21
-193 -51 -234 9 21
-194 -51 -234 9 21
-195 -51 -234 10 21
-196 -51 -234 9 21
-192 -51 -233 21 9
-193 -51 -233 9 21
-194 -51 -233 9 21
-196 -51 -233 10 21
-192 -51 -232 21 11
-192 -51 -227 24 8
-192 -50 -240 9 21
-193 -50 -240 23 8
-198 -50 -240 25 43
-192 -50 -239 27 24
-194 -50 -239 8 24
-195 -50 -239 24 8
-195 -50 -238 8 24
-196 -50 -238 8 24
-193 -50 -237 24 8
-197 -50 -237 8 24
-192 -50 -236 8 44
-193 -50 -236 24 8
-197 -50 -236 8 24
-193 -50 -235 24 8
-195 -50 -235 8 37
-198 -50 -235 32 41
-193 -50 -234 24 8
-197 -50 -234 25 38
-192 -50 -233 32 41
-193 -50 -233 24 8
-195 -50 -233 8 24
-193 -50 -232 11 21
-194 -50 -232 11 21
-195 -50 -232 11 21
-192 -49 -240 9 21
-193 -49 -233 8 32
-194 -49 -233 8 32
-195 -49 -232 8 45
-199 -47 -231 8 44
+around 46
+192 -52 -240 1
+192 -51 -240 8
+193 -51 -240 9
+195 -51 -240 11
+192 -51 -239 10
+193 -51 -238 21
+193 -51 -237 21
+193 -51 -236 21
+193 -51 -235 21
+194 -51 -235 21
+193 -51 -234 21
+194 -51 -234 21
+193 -51 -233 21
+194 -51 -233 21
+192 -51 -232 11
+192 -51 -227 8
+193 -50 -240 8
+194 -50 -240 8
+192 -50 -239 24
+195 -50 -239 8
+193 -50 -238 8
+194 -50 -238 24
+193 -50 -237 8
+194 -50 -237 24
+192 -50 -236 37
+193 -50 -236 8
+194 -50 -236 24
+193 -50 -235 8
+195 -50 -235 24
+193 -50 -234 8
+195 -50 -234 24
+193 -50 -233 8
+195 -50 -233 24
+196 -50 -233 41
+193 -50 -232 21
+194 -50 -232 21
+195 -50 -232 21
+193 -49 -233 32
+194 -49 -233 32
+192 -49 -232 43
+195 -49 -232 44
+192 -48 -233 32
+192 -47 -233 32
+192 -46 -233 32
+192 -46 -231 27
+192 -45 -232 24
 blockentity 4
 199 -47 -232 minecraft:sculk_shrieker 1
 198 -47 -231 minecraft:sculk_shrieker 1

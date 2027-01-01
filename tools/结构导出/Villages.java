@@ -477,6 +477,11 @@ public class Villages {
     }
 
     static String chunk(Village v, Land land, int cx, int cz, String why) throws Exception {
+        return chunk(v, land, cx, cz, why, null);
+    }
+
+    /** 城市核对整座的段哈希时，逐格结果也取生成整座后的同一次快照。 */
+    static String chunk(Village v, Land land, int cx, int cz, String why, Map<BlockPos, BlockState> whole) throws Exception {
         Terrain.Palette pal = new Terrain.Palette();
         StringBuilder body = new StringBuilder();
         ProtoChunk bare = Terrain.terrain(cx, cz, false);
@@ -501,9 +506,11 @@ public class Villages {
         }
         int unsure = 0;
         List<String> around = new ArrayList<>(), spill = new ArrayList<>();
+        if (whole != null) for (BlockPos p : whole.keySet()) if (home(p, cx, cz)) inside.add(p);
         for (BlockPos p : inside) {
             Set<BlockState> ends = new LinkedHashSet<>();
-            for (Result r : all) ends.add(r.at(land, p));
+            if (whole != null) ends.add(whole.getOrDefault(p, land.block(p)));
+            else for (Result r : all) ends.add(r.at(land, p));
             if (ends.equals(Set.of(own.at(land, p)))) continue;
             if (ends.size() > 1) unsure++;
             around.add(words(p) + ends.stream().map(s -> " " + pal.of(s)).collect(Collectors.joining()));
