@@ -12,6 +12,11 @@ use crate::access::EditWorld;
 /// 没有人、没有强制加载的区块的世界，过几刻实体和方块实体就不走了（26.3 `ServerLevel.EMPTY_TIME_NO_TICK`）。
 const EMPTY_TIME: u32 = 300;
 
+/// 延迟写入的方块在卸载后也能读到，碰撞和收取前还要看实体中心所在的列。
+fn loaded(w: &impl Blocks, pos: DVec3) -> bool {
+    w.column_loaded(pos.x.floor() as i32, pos.z.floor() as i32)
+}
+
 /// 玩家会撞上的世界：方块，加上活塞正在推的方块。
 struct Solid<'a, W> {
     w: &'a W,
@@ -201,7 +206,7 @@ impl Game {
         if !self.lv.wirenet.is_empty() {
             for i in 0..self.mobs.list.len() {
                 let m = &self.mobs.list[i];
-                if !m.alive() || !self.lv.wirenet.touches(&m.bbox()) {
+                if !m.alive() || !loaded(w, m.pos) || !self.lv.wirenet.touches(&m.bbox()) {
                     continue;
                 }
                 let (body, pos) = (m.bbox(), m.pos);
@@ -227,19 +232,20 @@ impl Game {
             }
         }
         // 每只身子碰到的方块都要看，生物多时几条线程一起看；下面都不挪生物，看一遍就够
-        let look = |mobs: &[sim::mob::Mob]| mobs.iter().map(|m| touches(&*w, &m.bbox())).collect::<Vec<_>>();
+        let look = |mobs: &[sim::mob::Mob]| mobs.iter().map(|m| loaded(&*w, m.pos).then(|| touches(&*w, &m.bbox()))).collect::<Vec<_>>();
         let touched = match &self.lv.threads {
             Some(t) if self.mobs.list.len() >= MANY => t.pools.tick_map(&self.mobs.list, 32, look).concat(),
             _ => look(&self.mobs.list),
         };
         for i in 0..touched.len() {
+            let Some((razor, _)) = touched[i] else { continue };
             let m = &self.mobs.list[i];
             if !m.alive() {
                 continue;
             }
             let body = m.bbox();
             let shocked = shocks.iter().any(|a| a.intersects(&body));
-            if touched[i].0 {
+            if razor {
                 let m = &mut self.mobs.list[i];
                 m.vel.x /= 5.0;
                 m.vel.z /= 5.0;
@@ -252,7 +258,7 @@ impl Game {
         // 沉浸工程：动物掉进粉碎机
         for i in 0..touched.len() {
             let m = &self.mobs.list[i];
-            if !m.alive() || !touched[i].1 {
+            if !m.alive() || !matches!(touched[i], Some((_, true))) {
                 continue;
             }
             let body = m.bbox();
@@ -507,7 +513,8 @@ impl Game {
         lv.clock = day.floor() as i64;
         let items = &mut self.drops.list;
         lv.loose.clear();
-        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: i.picked.is_none().then_some(i.stack.clone()) }));
+        // 保留原下标，卸载列只占位，既不让漏斗收取也不参与写回。
+        lv.loose.extend(items.iter().map(|i| Loose { pos: i.pos, stack: (i.picked.is_none() && loaded(w, i.pos)).then_some(i.stack) }));
         let centers: Vec<IVec3> = self.ids().iter().filter_map(|&id| self.body_of(id)).map(|p| p.pos.floor().as_ivec3()).collect();
         let list = self.lv.tick_blocks(&crate::access::Sight(&*w), &centers, self.sim_radius, awake);
         let writing = std::time::Instant::now();
@@ -522,7 +529,7 @@ impl Game {
         items.retain_mut(|i| {
             let l = lv.loose[k].clone();
             k += 1;
-            if i.picked.is_some() {
+            if i.picked.is_some() || !loaded(w, i.pos) {
                 return true;
             }
             i.pos = l.pos;
@@ -650,11 +657,11 @@ impl Game {
     /// 掉在沉浸工程机器上的物品（MultiblockPartBlock.entityInside → onEntityCollision）：冲压机、粉碎机、锯木机、灌装机收进去。
     pub fn machine_items(&mut self, w: &mut impl EditWorld) {
         self.belt_items(w);
-        self.magnet_items();
+        self.magnet_items(w);
         let items = &mut self.drops.list;
         let mut i = 0;
         while i < items.len() {
-            if items[i].picked.is_some() || items[i].stack.count == 0 {
+            if items[i].picked.is_some() || items[i].stack.count == 0 || !loaded(w, items[i].pos) {
                 i += 1;
                 continue;
             }
@@ -663,14 +670,16 @@ impl Game {
             'cells: for x in lo.x..=hi.x {
                 for y in lo.y..=hi.y {
                     for z in lo.z..=hi.z {
-                        if !is_machine(w.block(x, y, z)) {
+                        if !w.column_loaded(x, z) || !is_machine(w.block(x, y, z)) {
                             continue;
                         }
                         let p = IVec3::new(x, y, z);
                         // 同一格里的别的掉落物（getEntitiesOfClass(ItemEntity, 这一格)）
                         let cell = sim::collide::Aabb::new(p.as_dvec3(), p.as_dvec3() + 1.0);
                         let mut idx = vec![i];
-                        idx.extend((0..items.len()).filter(|&j| j != i && items[j].picked.is_none() && items[j].stack.count > 0 && items[j].bbox().intersects(&cell)));
+                        idx.extend((0..items.len()).filter(|&j| {
+                            j != i && items[j].picked.is_none() && items[j].stack.count > 0 && items[j].bbox().intersects(&cell) && loaded(w, items[j].pos)
+                        }));
                         let mut stacks: Vec<_> = idx.iter().map(|&j| items[j].stack.clone()).collect();
                         if crate::access::edit(w, &mut self.lv, |e| e.mb_collide_items(p, &mut stacks, &bb)) {
                             for (&j, s) in idx.iter().zip(&stacks) {
@@ -687,12 +696,12 @@ impl Game {
     }
 
     /// 电磁铁（ElectromagnetBlockEntity.tickServer → performMagnetAttraction）：这一刻吸的磁铁把范围里的掉落物往跟前拉。
-    fn magnet_items(&mut self) {
+    fn magnet_items(&mut self, w: &impl Blocks) {
         let magnets = std::mem::take(&mut self.lv.magnets);
         for m in &magnets {
             for it in self.drops.list.iter_mut() {
                 // MAGNET_SOURCE_PREDICATE：没在拾取冷却、刚吸到跟前的 40 刻里不吸、已经被别的磁铁吸着的不吸、传送带上的不吸
-                if it.stack.count == 0 || it.picked.is_some() || it.pickup_delay > 0 || !it.bbox().intersects(&m.area) {
+                if it.stack.count == 0 || it.picked.is_some() || it.pickup_delay > 0 || !it.bbox().intersects(&m.area) || !loaded(w, it.pos) {
                     continue;
                 }
                 if it.magnet.1 > 0 && it.tick_count.wrapping_sub(it.magnet.1) < sim::tech::magnet::COOLDOWN {
@@ -724,6 +733,9 @@ impl Game {
         }
         crate::access::edit(w, &mut self.lv, |e| {
             for it in items.iter_mut() {
+                if !e.loaded_at(it.pos.floor().as_ivec3()) {
+                    continue;
+                }
                 let Some(f) = it.on_belt.take() else { continue };
                 let bb = it.bbox().deflate(1.0e-5);
                 let (lo, hi) = (bb.min.floor().as_ivec3(), bb.max.floor().as_ivec3());
@@ -751,7 +763,10 @@ impl Game {
                 for x in lo.x..=hi.x {
                     for y in lo.y..=hi.y {
                         for z in lo.z..=hi.z {
-                            e.conveyor_collide(IVec3::new(x, y, z), &mut body);
+                            let p = IVec3::new(x, y, z);
+                            if e.loaded_at(p) {
+                                e.conveyor_collide(p, &mut body);
+                            }
                         }
                     }
                 }
@@ -963,6 +978,9 @@ fn touches(w: &impl sim::collide::Blocks, bb: &sim::collide::Aabb) -> (bool, boo
     let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
     let cells = (lo.x..=hi.x).flat_map(|x| (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).map(move |z| (x, y, z))));
     cells.fold((false, false), |(razor, machine), (x, y, z)| {
+        if !w.column_loaded(x, z) {
+            return (razor, machine);
+        }
         let id = w.block(x, y, z);
         (razor || sim::tech::tk(id) == sim::tech::Tk::RazorWire, machine || is_machine(id))
     })
