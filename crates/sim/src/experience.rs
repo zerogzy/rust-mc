@@ -21,9 +21,9 @@ impl Xp {
     /// 从 `level` 级升一级要多少点。
     pub fn needed(&self) -> i32 {
         match self.level {
-            l if l >= 30 => 112i32.wrapping_add((l - 30).wrapping_mul(9)),
+            l if l >= 30 => 112i32.saturating_add((l - 30).saturating_mul(9)),
             l if l >= 15 => 37 + (l - 15) * 5,
-            l => 7 + l * 2,
+            l => 7 + l.max(0) * 2,
         }
     }
 
@@ -82,14 +82,24 @@ impl Player {
         x.total = x.total.wrapping_add(n).max(0);
         while self.xp.progress < 0.0 {
             let left = self.xp.progress * self.xp.needed() as f32;
-            let had = self.xp.level > 0;
+            let before = self.xp.level;
             self.add_levels(Gain::Levels(-1), ask);
-            self.xp.progress = if had { 1.0 + left / self.xp.needed() as f32 } else { 0.0 };
+            self.xp.progress = if before > 0 { 1.0 + left / self.xp.needed() as f32 } else { 0.0 };
+            if self.xp.level >= before {
+                self.xp.progress = self.xp.progress.rem_euclid(1.0).fract();
+                break;
+            }
         }
         while self.xp.progress >= 1.0 {
+            let before = self.xp.level;
             self.xp.progress = (self.xp.progress - 1.0) * self.xp.needed() as f32;
             self.add_levels(Gain::Levels(1), ask);
             self.xp.progress /= self.xp.needed() as f32;
+            // 事件取消、改成零或反向时，余下整级不再逐个尝试。大数减一可能舍入回原值。
+            if self.xp.level <= before {
+                self.xp.progress = self.xp.progress.fract();
+                break;
+            }
         }
     }
 
@@ -122,6 +132,27 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_levels_terminate_for_large_grants() {
+        for (level, amount) in [(0, 234881024), (1, i32::MIN), (0, i32::MAX)] {
+            for reply in [None, Some(0)] {
+                let mut p = Player::new(glam::DVec3::ZERO, crate::player::GameMode::Survival);
+                p.xp.level = level;
+                let mut calls = 0;
+                p.gain_asking(Gain::Points(amount), &mut |_, g| match g {
+                    Gain::Points(n) => Some(n),
+                    Gain::Levels(_) => {
+                        calls += 1;
+                        assert_eq!(calls, 1);
+                        reply
+                    }
+                });
+                assert_eq!((calls, p.xp.level), (1, level));
+                assert!((0.0..1.0).contains(&p.xp.progress));
+            }
+        }
+    }
 
     #[test]
     fn needed_per_level() {
