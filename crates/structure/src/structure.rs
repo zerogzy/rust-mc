@@ -67,6 +67,9 @@ pub struct StructureSpawnOverride {
     pub spawns: Vec<Value>,
 }
 
+// 自然生成每个区块、每类试三群，即使一直放不成也最多试 3 × 64 次。
+const MAX_SPAWN_COUNT: u32 = 64;
+
 impl StructureSpawnOverride {
     pub(crate) fn parse_all(v: &Value) -> R<Vec<Self>> {
         let map = v.as_object().ok_or("spawn_overrides 不是对象")?;
@@ -76,8 +79,24 @@ impl StructureSpawnOverride {
                 "piece" => false,
                 b => return Err(format!("spawn_overrides 的 bounding_box 没有 {b}")),
             };
-            let spawns = field(o, "spawns")?.as_array().ok_or("spawn_overrides 的 spawns 不是列表")?.clone();
-            Ok(Self { category: category.clone(), full, spawns })
+            let spawns = field(o, "spawns")?.as_array().ok_or("spawn_overrides 的 spawns 不是列表")?;
+            let uint = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+            spawns.iter().try_fold(0u32, |total, entry| {
+                let count = &entry["count"];
+                // 数量的三种写法和使用名单的 SpawnEntry::parse 一样。
+                let range = match count["type"].as_str() {
+                    None => uint(count).map(|n| (n, n)),
+                    Some("minecraft:constant") => uint(&count["value"]).map(|n| (n, n)),
+                    Some("minecraft:uniform") => uint(&count["min_inclusive"]).zip(uint(&count["max_inclusive"])),
+                    Some(_) => None,
+                };
+                if !range.is_some_and(|(min, max)| 1 <= min && min <= max && max <= MAX_SPAWN_COUNT) {
+                    return Err(format!("spawn_overrides 的 {category} 有无效的 count {count}，须在 1～{MAX_SPAWN_COUNT}"));
+                }
+                let weight = uint(&entry["weight"]).ok_or_else(|| format!("spawn_overrides 的 {category} 有无效的 weight"))?;
+                total.checked_add(weight).ok_or_else(|| format!("spawn_overrides 的 {category} 权重加起来太大"))
+            })?;
+            Ok(Self { category: category.clone(), full, spawns: spawns.clone() })
         };
         map.iter().map(one).collect()
     }
@@ -450,5 +469,55 @@ impl PoolElementStructurePiece {
             entities: template.entities.iter().filter_map(place).collect(),
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn spawn_override_counts_are_bounded() {
+        let parse = |count| {
+            StructureSpawnOverride::parse_all(&json!({
+                "monster": {"bounding_box": "full", "spawns": [{"type": "minecraft:zombie", "weight": 1, "count": count}]}
+            }))
+        };
+        for count in [
+            json!(1),
+            json!({"type": "minecraft:constant", "value": MAX_SPAWN_COUNT}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": MAX_SPAWN_COUNT}),
+        ] {
+            let parsed = parse(count.clone()).unwrap();
+            assert_eq!(parsed[0].spawns[0]["count"], count);
+        }
+        for count in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            json!(u32::MAX),
+            json!({"type": "minecraft:constant", "value": MAX_SPAWN_COUNT + 1}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": MAX_SPAWN_COUNT + 1}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 0, "max_inclusive": 1}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 2, "max_inclusive": 1}),
+        ] {
+            assert!(parse(count.clone()).unwrap_err().contains("count"), "应当拒绝 {count}");
+        }
+    }
+
+    #[test]
+    fn spawn_override_weights_are_summed_per_category() {
+        let entry = |weight| json!({"type": "minecraft:zombie", "weight": weight, "count": 1});
+        let parse = |second_weight| {
+            StructureSpawnOverride::parse_all(&json!({
+                "creature": {"bounding_box": "full", "spawns": [entry(1)]},
+                "monster": {"bounding_box": "piece", "spawns": [entry(u32::MAX - 1), entry(second_weight)]},
+                "ambient": {"bounding_box": "full", "spawns": []}
+            }))
+        };
+        let parsed = parse(1).unwrap();
+        assert!(parsed.iter().find(|o| o.category == "ambient").unwrap().spawns.is_empty());
+        assert!(parse(2).unwrap_err().contains("权重加起来太大"));
     }
 }
