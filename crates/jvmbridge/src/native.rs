@@ -283,7 +283,10 @@ extern "system" fn with_potion<'a>(mut env: Env<'a>, _: Class<'a>, id: jint, dat
         let Some(p) = Potion::parse(&text(env, &name)?) else { return Ok(-1) };
         let mut s = Stack { data: handle::data(data)?, ..Stack::new(item(id)?.id, 1) };
         PotionContents { potion: Some(p), ..Default::default() }.put(&mut s);
-        Ok(handle::give(&s.data))
+        let mut pending = handle::Pending::default();
+        let n = pending.give(&s.data)?;
+        pending.handoff();
+        Ok(n)
     })
 }
 
@@ -663,7 +666,10 @@ extern "system" fn held<'a>(mut env: Env<'a>, _: Class<'a>, who: jint, hand: jin
         if hand == 0 && !context::active() && who as u32 == people::who() {
             s = crate::mob::held(s);
         }
-        int_array(env, &handle::held(&s))
+        let mut pending = handle::Pending::default();
+        let a = int_array(env, &handle::held(s.as_ref(), &mut pending)?)?;
+        pending.handoff();
+        Ok(a)
     })
 }
 

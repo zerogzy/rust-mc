@@ -83,7 +83,6 @@ pub enum Call {
     Analog,
     Closed,
     StillValid,
-    Accepts,
     ScreenPaint,
     EntitiesTick,
     CanSurvive,
@@ -95,7 +94,7 @@ pub enum Call {
     AnimateTick,
 }
 
-const CALLS: usize = 22;
+const CALLS: usize = 21;
 
 const SIGS: [(&str, &str); CALLS] = [
     ("use", "(IIIIZIIDDDZFF)I"),
@@ -110,7 +109,6 @@ const SIGS: [(&str, &str); CALLS] = [
     ("analog", "(IIIII)I"),
     ("closed", "(III)V"),
     ("stillValid", "(DDD)I"),
-    ("menuAccepts", "(IIIIII)I"),
     ("screenPaint", "(IIIIF)V"),
     ("entitiesTick", "(IZFF)I"),
     ("canSurvive", "(IIII)I"),

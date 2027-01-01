@@ -2,8 +2,9 @@
 
 use crate::block::{TO_JAVA, result};
 use crate::context::{self, Frame, HoldWorld};
+use crate::handle::{self, Pending};
 use crate::vm;
-use jni::objects::{GlobalRef, JClass, JObjectArray, JValue};
+use jni::objects::{GlobalRef, JClass, JObjectArray, JValue, JValueOwned};
 use sim::behavior::{BlockCtx, Hit, InteractionResult};
 use sim::item::{Slot, Stack};
 use sim::item_behavior::ItemBehaviour;
@@ -66,6 +67,23 @@ pub fn call<R>(frame: Option<Frame>, f: impl FnOnce(&mut jni::JNIEnv, &JClass) -
     let _in = context::enter(frame.unwrap_or(Frame::Blank));
     // SAFETY：这个全局引用就是一个类，一直有效
     vm.run(|env| f(env, &unsafe { JClass::from_raw(c.as_obj().as_raw()) }))
+}
+
+/// 先查方法，免得把找不到方法时的异常当成模组抛的。进了 Java 就算抛错也由 Java 归还。
+pub(crate) fn dispatch<'local>(
+    env: &mut jni::JNIEnv<'local>,
+    class: &JClass,
+    name: &str,
+    sig: &str,
+    args: &[JValue],
+    pending: Pending,
+) -> jni::errors::Result<JValueOwned<'local>> {
+    env.get_static_method_id(class, name, sig)?;
+    let result = env.call_static_method(class, name, sig, args);
+    if matches!(&result, Ok(_) | Err(jni::errors::Error::JavaException)) {
+        pending.handoff();
+    }
+    result
 }
 
 fn call_int(frame: Frame, name: &str, sig: &str, args: &[JValue]) -> Result<InteractionResult, String> {
@@ -163,9 +181,15 @@ impl ItemBehaviour for JavaItem {
         if !self.has(over::USE_TICK) {
             return;
         }
-        let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(crate::handle::give(&s.data)), JValue::Int(left as i32), JValue::Float(p.y_rot), JValue::Float(p.x_rot)];
-        let mut h = HoldWorld { player: p, lv, stack: Some(s.clone()) };
-        let r = call(Some(Frame::hold(&mut h)), |env, c| env.call_static_method(c, "itemUseTick", "(IIIIIFF)V", &args)?.v());
+        let mut pending = Pending::default();
+        let r = handle::held(Some(s), &mut pending).and_then(|n| {
+            let [id, count, damage, data] = n.map(JValue::Int);
+            let args = [id, count, damage, data, JValue::Int(left as i32), JValue::Float(p.y_rot), JValue::Float(p.x_rot)];
+            let mut h = HoldWorld { player: p, lv, stack: Some(s.clone()) };
+            call(Some(Frame::hold(&mut h)), |env, c| {
+                dispatch(env, c, "itemUseTick", "(IIIIIFF)V", &args, pending)?.v()
+            })
+        });
         self.ok(over::USE_TICK, "onUseTick", r);
     }
 
@@ -183,10 +207,13 @@ impl ItemBehaviour for JavaItem {
         if !self.has(over::NAME) {
             return None;
         }
-        let r = call(None, |env, c| {
-            let args = [JValue::Int(s.id as i32), JValue::Int(s.count as i32), JValue::Int(s.damage as i32), JValue::Int(crate::handle::give(&s.data))];
-            let o = env.call_static_method(c, "itemName", "(IIII)Ljava/lang/String;", &args)?.l()?;
-            if o.is_null() { Ok(None) } else { Ok(Some(String::from(env.get_string(&o.into())?))) }
+        let mut pending = Pending::default();
+        let r = handle::held(Some(s), &mut pending).and_then(|n| {
+            let args = n.map(JValue::Int);
+            call(None, |env, c| {
+                let o = dispatch(env, c, "itemName", "(IIII)Ljava/lang/String;", &args, pending)?.l()?;
+                if o.is_null() { Ok(None) } else { Ok(Some(String::from(env.get_string(&o.into())?))) }
+            })
         });
         self.ok(over::NAME, "getName", r).flatten()
     }

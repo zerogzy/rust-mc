@@ -53,8 +53,11 @@ impl BlockEntityData for JavaData {
     }
 }
 
-pub fn numbers(s: &Slot) -> [i32; PER_SLOT] {
-    s.as_ref().map_or([-1, 0, 0, 0, 0], |s| [s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, handle::give(&s.data)])
+pub(crate) fn numbers(s: Option<&Stack>, pending: &mut handle::Pending) -> Result<[i32; PER_SLOT], String> {
+    match s {
+        Some(s) => Ok([s.id as i32, s.count as i32, s.damage as i32, s.tag as i32, pending.give(&s.data)?]),
+        None => Ok([-1, 0, 0, 0, 0]),
+    }
 }
 
 /// 反过来；物品编号、句柄不存在时报错，数量夹在 1..=255。
@@ -162,13 +165,19 @@ fn write(what: &str, f: impl FnOnce(&mut BlockCtx)) -> Result<(), String> {
 
 extern "system" fn be_read<'a>(mut env: Env<'a>, _: Class<'a>, x: jint, y: jint, z: jint) -> JIntArray<'a> {
     guard_obj(&mut env, |env| {
+        let mut pending = handle::Pending::default();
         let v = read(IVec3::new(x, y, z), |d, items| {
             let mut v = Vec::with_capacity(1 + items.len() * PER_SLOT);
             v.push(d.number);
-            v.extend(items.iter().flat_map(numbers));
-            v
-        })?;
-        v.map_or_else(|| Ok(JObject::null().into()), |v| int_array(env, &v))
+            for s in items {
+                v.extend(numbers(s.as_ref(), &mut pending)?);
+            }
+            Ok::<_, String>(v)
+        })?.transpose()?;
+        let Some(v) = v else { return Ok(JObject::null().into()) };
+        let a = int_array(env, &v)?;
+        pending.handoff();
+        Ok(a)
     })
 }
 
@@ -245,7 +254,7 @@ mod tests {
 
     #[test]
     fn empty_and_bad_stacks() {
-        assert_eq!(numbers(&None), [-1, 0, 0, 0, 0]);
+        assert_eq!(numbers(None, &mut handle::Pending::default()), Ok([-1, 0, 0, 0, 0]));
         assert_eq!(stack(&[-1, 5, 0, 0, 0]), Ok(None));
         assert_eq!(stack(&[3, 0, 0, 0, 0]), Ok(None));
         assert!(stack(&[1, 1]).is_err());
