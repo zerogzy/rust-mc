@@ -40,6 +40,7 @@ fn 联机时点得了桶() {
     installed(concat!(module_path!(), "::联机时点得了桶"), || {
         let (dir, home) = (TempDir::server(""), TempDir::new());
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, crate::hooks::shared());
         let at = r.settle(&mut server);
         server.execute_console("gamemode survival Alice");

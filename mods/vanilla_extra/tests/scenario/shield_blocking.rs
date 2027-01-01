@@ -528,7 +528,7 @@ fn 箭弹回去() {
 // vanilla-extra-shields / 挡住以后怎样 / 着火的箭；弹回去的箭 / 毒箭
 #[test]
 fn 着火的箭和毒箭() {
-    let poison = |a: &mut Arrow| a.effect = Some(MobEffectInstance::new(Effect::Poison, 200, 0));
+    let poison = |a: &mut Arrow| a.add_effect(MobEffectInstance::new(Effect::Poison, 200, 0));
     let burning = |a: &mut Arrow| a.fire = 100;
     for by_player in [false, true] {
         for held in [None, Some(shield())] {

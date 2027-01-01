@@ -182,7 +182,7 @@ pub fn load_structure_data(e: &mut Edits, d: &world::generator::BlockData) {
     load(e, IVec3::from_array(d.pos), &c);
 }
 
-fn from_template(t: &world::generator::NbtTag) -> Tag {
+pub(super) fn from_template(t: &world::generator::NbtTag) -> Tag {
     use world::generator::NbtTag as T;
     match t {
         T::Byte(v) => Tag::Byte(*v),

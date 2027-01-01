@@ -18,10 +18,12 @@ pub mod cave_spider;
 pub mod client;
 pub mod creeper;
 pub mod enderman;
+pub mod exploration_maps;
 pub mod fish;
 pub mod frosted_ice;
 pub mod husk;
 pub mod items;
+pub mod loom;
 pub mod nether_wart;
 pub mod polar_bear;
 pub mod potions;
@@ -33,6 +35,8 @@ pub mod slime;
 pub mod spider;
 pub mod squid;
 pub mod thrown;
+pub mod trade_items;
+pub mod villager;
 pub mod workstations;
 pub mod zombie;
 pub mod zombie_villager;
@@ -51,10 +55,12 @@ pub fn init(r: &mut Registrar) {
         let turtle = armor::register(r);
         let bow = items::register(r, turtle);
         let potions = potions::register(r);
-        let banners = banner::register(r);
+        let maps = exploration_maps::register(r);
+        let banners = banner::register(r, &maps);
         // 战斗用品页的末尾是药箭（CreativeModeTabs）
         r.combat_tab_accept(potions.tipped_arrow);
         workstations::register(r);
+        trade_items::register(r);
         frosted_ice::register(r);
         // 怪物的次序照 `EntityTypes`（按名字排），动物、水里的放在最前面
         let keys = client::Keys {
@@ -74,6 +80,7 @@ pub fn init(r: &mut Registrar) {
             slime: slime::register(r),
             spider: spider::register(r),
             stray: skeletons::stray(r),
+            villager: villager::register(r),
             zombie: zombie::register(r),
             zombie_villager: zombie_villager::register(r),
         };

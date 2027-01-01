@@ -36,7 +36,9 @@ fn hooks() -> (Arc<Hooks>, Shared) {
 }
 
 fn start(dir: &TempDir) -> DedicatedServer {
-    dir.start_with(hooks().0)
+    let mut server = dir.start_with(hooks().0);
+    crate::scenario_remote_world::no_spawns(&mut server);
+    server
 }
 
 /// 装着轻松建造的 Alice。

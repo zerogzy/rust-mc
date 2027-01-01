@@ -35,7 +35,7 @@ fn jar() -> std::path::PathBuf {
     assets::find_jar(None).expect("酿造配方在官方 26.3 jar 里，这组测试要它")
 }
 
-fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits) -> R) -> R {
+pub(crate) fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits) -> R) -> R {
     let mut e = Edits::new(&g.world, &mut g.lv);
     let r = f(&mut e);
     e.flush();
@@ -520,7 +520,7 @@ fn hopper(g: &mut Game, p: IVec3, facing: &str, items: &[Stack]) {
     });
 }
 
-fn held_by(g: &Game, p: IVec3) -> Vec<Stack> {
+pub(crate) fn held_by(g: &Game, p: IVec3) -> Vec<Stack> {
     g.lv.entities[&p].items.iter().flatten().cloned().collect()
 }
 

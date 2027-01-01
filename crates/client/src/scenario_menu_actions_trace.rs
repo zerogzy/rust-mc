@@ -121,7 +121,7 @@ impl Table {
                 match a {
                     Action::Home(d) => sc.ui(&mut Port::new(&mut self.g, &mut self.w), UiAct::Home(d)),
                     Action::Click => self.sounds.push("click".into()),
-                    Action::Sound { name, .. } => self.sounds.push(name.into()),
+                    Action::UiSound(name) | Action::Sound { name, .. } => self.sounds.push(name.into()),
                     Action::Say(_) => {}
                 }
             }

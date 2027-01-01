@@ -46,6 +46,8 @@ pub struct Rules {
     loose: Vec<Loose>,
     /// 潜影盒染色：内容物跟着走。
     transmute: Vec<(Ids, Ids, BlockId)>,
+    /// 正中间一瓶药水、周围八格材料，药水的内容跟着走（26.3 `ImbueRecipe`）：(中间, 周围, 产出)。
+    imbue: Vec<(Ids, Ids, Stack)>,
     smelt: HashMap<BlockId, (BlockId, u16)>,
     campfire: HashMap<BlockId, (BlockId, u16)>,
     cut: HashMap<BlockId, Vec<Stack>>,
@@ -126,7 +128,7 @@ fn drop_missing(j: &mut Value, known: &dyn Fn(&str) -> bool, any_of: &dyn Fn(&Va
         }
     }
     // (哪一种, 产物在第几项)；前面的都是原料
-    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
+    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("imbue", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
     for (k, at) in kinds {
         if let Value::Array(a) = &mut j[k] {
             a.retain(|v| {
@@ -185,6 +187,11 @@ fn from_json(mut j: Value) -> Rules {
     for v in list(&j["transmute"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0]), ing(&v[1])], out: Stack::new(must(&v[2]), 1), cook: 0, page: text(&v[3]), group: text(&v[4]), station: None });
     }
+    for v in list(&j["imbue"]) {
+        let (source, material) = (ing(&v[0]), ing(&v[1]));
+        let key = (0..9).map(|i| if i == 4 { source.clone() } else { material.clone() }).collect();
+        book.push(Recipe { w: 3, h: 3, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
+    }
     for v in list(&j["smelt"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]), station: None });
     }
@@ -206,6 +213,7 @@ fn from_json(mut j: Value) -> Rules {
         }
     }
     let transmute = list(&j["transmute"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), must(&v[2]))).collect();
+    let imbue = list(&j["imbue"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), out(&v[2], &v[3]))).collect();
     let remain = map(&j["remain"]).iter().filter_map(|(k, v)| Some((r.item(k)?, id(v)?))).collect();
     let axe = map(&j["axe"]).into_iter().map(|(k, v)| (k, (v[0].as_str().unwrap().into(), v[1].as_str().unwrap().into()))).collect();
     let (smelt, campfire) = (cook(&j["smelt"]), cook(&j["campfire"]));
@@ -218,7 +226,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
+    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -423,17 +431,19 @@ fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     }
     use crate::item::{Burst, Firework, firework_dye};
     let count = |n: &str| items.iter().filter(|s| s.name() == n).count();
-    let (maps, stars, powder) = (count("filled_map"), count("firework_star"), count("gunpowder"));
-    if maps == 1 {
-        let m = items.iter().find(|s| s.name() == "filled_map")?;
-        if m.tag == 0 || m.tag != map_id(m.tag) {
+    let (stars, powder) = (count("firework_star"), count("gunpowder"));
+    // 复制认物品标签 `clonable_maps`（全部地图），放大只认 `extendable_maps`（`filled_map`）
+    if items.iter().filter(|s| crate::map::is_map(s)).count() == 1 {
+        let m = items.iter().find(|s| crate::map::is_map(s))?;
+        if m.tag != map_id(m.tag) {
             return None;
         }
+        // 没有编号的也能复制，放大要有图（`MapExtendingRecipe.matches`）
         let blank = count("map");
         if blank > 0 && blank + 1 == items.len() {
             return Some(Stack { count: blank as u8 + 1, ..m.clone() });
         }
-        let ring = w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].clone().is_some_and(|s| s.name() == "filled_map");
+        let ring = m.tag != 0 && w == 3 && items.len() == 9 && count("paper") == 8 && grid[4].as_ref().is_some_and(|s| s.name() == "filled_map");
         return ring.then_some(Stack { count: 1, tag: m.tag | ZOOM, ..m.clone() });
     }
     let dyes: Vec<u32> = items.iter().filter_map(|s| firework_dye(s.name())).collect();
@@ -622,6 +632,19 @@ impl Rules {
         for l in self.loose.iter().filter(|l| l.items.len() == items.len() && fit(&l.items, &mut vec![false; items.len()], &items)) {
             if !f(l.out.clone()) {
                 return;
+            }
+        }
+        if items.len() == 9 && (rw, rh) == (3, 3) {
+            for (source, material, out) in &self.imbue {
+                if items.iter().enumerate().all(|(i, s)| takes(if i == 4 { source } else { material }, s)) {
+                    let mut out = out.clone();
+                    if let Some(c) = crate::alchemy::PotionContents::of(&items[4]) {
+                        c.put(&mut out);
+                    }
+                    if !f(out) {
+                        return;
+                    }
+                }
             }
         }
         if let [a, b] = &items[..] {

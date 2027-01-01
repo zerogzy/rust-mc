@@ -22,7 +22,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn map(&self) -> Option<u32> {
-        self.item.clone().filter(|s| s.name() == "filled_map" && s.tag != 0).map(|s| crate::rules::map_id(s.tag))
+        self.item.as_ref().filter(|s| s.tag != 0 && crate::map::is_map(s)).map(|s| crate::rules::map_id(s.tag))
     }
 
     pub fn bbox(&self) -> Aabb {

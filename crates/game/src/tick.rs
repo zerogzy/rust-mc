@@ -163,6 +163,12 @@ impl Game {
             let items: Vec<_> = self.drops.list.iter().filter(|i| i.picked.is_none()).map(|i| (i.pos, i.stack.clone())).collect();
             self.mobs.survey(&self.lv, &items, &envs);
         }
+        // 会捡东西的看得到地上的（vanilla-extra-villager-mob design.md D8）
+        self.mobs.ground.clear();
+        if self.mobs.wants_ground_items() {
+            let lying = self.drops.list.iter().filter(|i| i.picked.is_none() && i.stack.count > 0);
+            self.mobs.ground.extend(lying.map(|i| sim::mob::ai::GroundItem { id: i.id, pos: i.pos, stack: i.stack.clone(), pickup_delay: i.pickup_delay }));
+        }
         self.mobs.tick_all(&crate::access::Sight(&*w), &envs);
         let traps = std::time::Instant::now();
         // 沉浸工程：动物碰到带电的裸线
@@ -241,6 +247,17 @@ impl Game {
                 }
             });
         }
+        // 生物捡走的
+        for (id, n) in out.picked {
+            if let Some(i) = self.drops.list.iter().position(|i| i.id == id) {
+                match self.drops.list[i].stack.with(self.drops.list[i].stack.count.saturating_sub(n)) {
+                    Some(s) => self.drops.list[i].stack = s,
+                    None => {
+                        self.drops.list.remove(i);
+                    }
+                }
+            }
+        }
         // 动物吃掉地上的
         for (p, name) in out.eaten {
             let items = &mut self.drops.list;
@@ -259,6 +276,7 @@ impl Game {
             self.list_bodies(shift);
             crate::access::edit(w, &mut self.lv, |e| out.edits.into_iter().for_each(|f| f(e)));
         }
+        self.roll_offers(out.offers, w);
         // 模组的动物让玩家做的事
         for (who, c) in out.asks {
             self.as_player(who, |g| {
@@ -300,10 +318,19 @@ impl Game {
             }
             if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.clone().map_or(from, |b| b.at()))).hit {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
+                // 没有射的人（发射器），凶手是那支箭自己（`AbstractArrow.onHitEntity`）
+                if cause == sim::damage_type::arrow()
+                    && let Some(dead) = &mut p.vitals.dead
+                {
+                    dead.push_str(":minecraft:arrow");
+                }
                 knock_back(p, from, 0.4);
                 if let Some(d) = dart {
                     crate::aftermath::shot(self, &crate::access::Sight(&*w), who, cause, &d);
-                    self.mobs.quarrel(who, d.owner);
+                    // 发射器射的没有凶手
+                    if d.owner != 0 {
+                        self.mobs.quarrel(who, d.owner);
+                    }
                 }
                 self.lv.events.extend(back.map(|b| self.mobs.arrow_lands(b.at())));
             } else {
@@ -770,7 +797,7 @@ impl Game {
         for s in self.inv.items.iter_mut().chain([&mut self.inv.offhand, &mut self.inv.carried]).chain(&mut self.inv.extra.slots) {
             self.lv.settle_map(s);
         }
-        for s in [self.inv.selected_stack(), self.inv.offhand.clone()].into_iter().chain(self.inv.extra.slots.iter().cloned()).flatten().filter(|s| s.name() == "filled_map") {
+        for s in [self.inv.selected_stack(), self.inv.offhand.clone()].into_iter().chain(self.inv.extra.slots.iter().cloned()).flatten().filter(sim::map::is_map) {
             if let Some(m) = self.lv.maps.get_mut((s.tag as usize).wrapping_sub(1)).filter(|m| !m.locked) {
                 let (sight, entities) = (crate::access::Sight(w), &self.lv.entities);
                 // 不用世界时间：冻结时它不走，加速时一刻走几下，总有几列轮不到

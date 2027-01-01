@@ -336,6 +336,8 @@ impl Game {
     }
 
     fn start(hooks: Arc<Hooks>, seed: u64) -> Self {
+        // 规则整个进程只装一次，别的测试可能在给官方 jar 之前就装好了
+        sim::mob::brain_ai::schedule::load();
         let mut lv = Level::new(seed);
         lv.set_hooks(hooks.clone());
         lv.clock = 6000;
@@ -448,7 +450,7 @@ impl Game {
             for (n, (cause, damage, from, who)) in std::mem::take(&mut self.mobs.out.shot).into_iter().enumerate() {
                 if self.hurt_player(cause, damage) {
                     shot_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));
-                    shot_by.iter().filter(|b| b.0 == n).for_each(|b| self.mobs.quarrel(who, b.1.owner));
+                    shot_by.iter().filter(|b| b.0 == n && b.1.owner != 0).for_each(|b| self.mobs.quarrel(who, b.1.owner));
                 }
                 self.shot.push((cause, damage, from));
             }

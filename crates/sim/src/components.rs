@@ -241,6 +241,24 @@ pub(crate) fn of_json(v: &Value) -> Tag {
     }
 }
 
+/// NBT → json（`NbtOps` 转 `JsonOps`）。
+pub(crate) fn to_json(t: &Tag) -> Value {
+    match t {
+        Tag::Byte(n) => (*n).into(),
+        Tag::Short(n) => (*n).into(),
+        Tag::Int(n) => (*n).into(),
+        Tag::Long(n) => (*n).into(),
+        Tag::Float(n) => (*n).into(),
+        Tag::Double(n) => (*n).into(),
+        Tag::String(s) => s.clone().into(),
+        Tag::ByteArray(l) => l.iter().copied().collect(),
+        Tag::IntArray(l) => l.iter().copied().collect(),
+        Tag::LongArray(l) => l.iter().copied().collect(),
+        Tag::List(l) => l.iter().map(to_json).collect(),
+        Tag::Compound(c) => Value::Object(c.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()),
+    }
+}
+
 fn known(set: &HashSet<&'static str>, id: &str) -> bool {
     id.strip_prefix("minecraft:").is_some_and(|n| set.contains(n))
 }
@@ -309,12 +327,21 @@ pub fn get(s: &Stack, key: &str) -> Option<Tag> {
     match key {
         "minecraft:damage" if s.damage > 0 => return Some(Tag::Int(s.damage as i32)),
         "minecraft:custom_name" => return custom_name(s),
+        MAP_ID if crate::map::is_map(s) => return map_number(s),
         _ => {}
     }
     match patch(s.comps()).get(key) {
         Some(v) => v.clone(),
         None => default_of(s.id, key),
     }
+}
+
+/// 地图的编号在 `Stack::tag` 里，不在补丁里（1 起，没有 0 号）；不是地图的物品照普通组件留在补丁里。
+const MAP_ID: &str = "minecraft:map_id";
+
+fn map_number(s: &Stack) -> Option<Tag> {
+    let id = crate::rules::map_id(s.tag);
+    (id != 0).then_some(Tag::Int(id as i32))
 }
 
 /// 起的名字：纯文字以 `title` 为准（铁砧改的是它），文字没变时用补丁里带颜色的那份。
@@ -416,6 +443,10 @@ pub fn apply(s: &mut Stack, more: &Patch) {
                 now.remove(k);
                 continue;
             }
+            (MAP_ID, v) if crate::map::is_map(s) => {
+                s.tag = v.as_ref().map_or(0, |v| crate::rules::map_id(v.as_i64().clamp(0, i32::MAX as i64) as u32));
+                continue;
+            }
             ("minecraft:damage", None) => s.damage = 0,
             ("minecraft:custom_name", v) => {
                 s.set_title(v.as_ref().map_or(Name::default(), |t| Name::new(&plain(t))));
@@ -443,11 +474,17 @@ pub fn apply(s: &mut Stack, more: &Patch) {
     s.set_comps(Comps::new(now));
 }
 
-/// 物品身上和默认不一样的全部组件（`ItemStack.getComponentsPatch`），耐久和名字也在里面。
+/// 物品身上和默认不一样的全部组件（`ItemStack.getComponentsPatch`），耐久、名字、地图的编号也在里面。
 pub fn of_stack(s: &Stack) -> Patch {
     let mut p = patch(s.comps()).clone();
     if s.damage > 0 {
         p.insert("minecraft:damage".into(), Some(Tag::Int(s.damage as i32)));
+    }
+    if crate::map::is_map(s) {
+        match map_number(s) {
+            Some(id) => drop(p.insert(MAP_ID.into(), Some(id))),
+            None => drop(p.remove(MAP_ID)),
+        }
     }
     match custom_name(s) {
         Some(t) => drop(p.insert("minecraft:custom_name".into(), Some(t))),

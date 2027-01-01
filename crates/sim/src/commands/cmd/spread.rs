@@ -5,7 +5,7 @@ use super::Res;
 use super::player::move_to;
 use crate::commands::Host;
 use crate::commands::args::Ty;
-use crate::commands::entity::EntityId;
+use crate::commands::entity::{self, EntityId};
 use crate::commands::err;
 use crate::commands::exec::Ctx;
 use crate::commands::nbt::{java_fixed, java_float};
@@ -171,7 +171,9 @@ fn spread(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let mut total = 0.0;
     for (&e, &i) in who.iter().zip(&place) {
         // 位置出了世界时原版只是不传送
-        let _ = move_to(c, e, feet[i], BVec3::FALSE, None);
+        // 给玩家的朝向是绝对的，就是服务端这边的（`Set.of()`）
+        let rot = entity::get(c.cmds, c.host, e).filter(|_| e.is_player()).map(|t| (t.yaw, t.pitch));
+        let _ = move_to(c, e, feet[i], BVec3::FALSE, rot, [false; 2]);
         total += (0..n).filter(|&j| j != i).map(|j| dist(spots[i], spots[j])).fold(f64::MAX, f64::min);
     }
     let average = if who.len() < 2 { 0.0 } else { total / who.len() as f64 };

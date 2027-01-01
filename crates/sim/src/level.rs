@@ -617,6 +617,8 @@ pub struct Level {
     pub cover_changes: Map<IVec3, Option<BlockId>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
+    /// 探险地图指过的结构：(结构 id, 起点区块)（26.3 `StructureStart.references`，最多 1）。
+    pub claimed_structures: std::collections::BTreeSet<(String, (i32, i32))>,
     pub moving: Map<IVec3, Moving>,
     pub falling: Vec<Falling>,
     pub tnt: Vec<Tnt>,
@@ -718,6 +720,8 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 对生物做的事（[`Level::touch`]），下一次生物更新之前做（`Mobs::run_effect_cmds`）。
     pub touched: Vec<crate::thrown::Touched>,
+    /// 发射器射出去的箭：(从哪, 速度, 哪一支)，在生物下一次更新之前放进去。
+    pub(crate) dispensed_arrows: Vec<(DVec3, DVec3, crate::item::Stack)>,
     /// 这一刻被拿走的死了的玩家，和身上的效果；等下一次 `tick_world` 让效果起作用。
     pub removed: Vec<(crate::effect::Removed, Vec<(crate::vitals::Effect, u8)>)>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
@@ -869,6 +873,7 @@ impl Level {
             mek_flow: Default::default(),
             mek_flow_uid: 0,
             vein_chunks: Default::default(),
+            claimed_structures: Default::default(),
             seed,
             flat: false,
             reservoirs: Vec::new(),
@@ -890,6 +895,7 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             touched: Vec::new(),
+            dispensed_arrows: Vec::new(),
             removed: Vec::new(),
             later: Vec::new(),
             asks: Vec::new(),

@@ -3,11 +3,11 @@
 //! 照抄原版 26.3 net/minecraft/world/inventory/CartographyTableMenu.java、world/level/block/CartographyTableBlock.java
 //! 改动：写成本项目的 `BlockMenu`；放大、锁住的结果用编号上的标记位表示（原版是 `MAP_POST_PROCESSING` 组件），新地图由引擎在拿走时建。
 
-use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockMenu, Hit, IVec3, Identifier, InteractionResult, Level, MAP_LOCK, MAP_ZOOM, MAX_MAP_SCALE, MenuKey, MenuSlot, MenuType, MoveTo, Player, Registrar, Slot, Stack, Text, map_id};
+use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockMenu, Hit, IVec3, Identifier, InteractionResult, Level, MAP_LOCK, MAP_ZOOM, MAX_MAP_SCALE, MenuKey, MenuSlot, MenuType, MoveTo, Player, Registrar, Slot, Stack, Text, is_map, map_id};
 
 /// 带编号的地图（`has(DataComponents.MAP_ID)`）。
 fn numbered(s: &Stack) -> bool {
-    s.name() == "filled_map" && map_id(s.tag) != 0
+    is_map(s) && map_id(s.tag) != 0
 }
 
 /// 物品标签 `extendable_maps`：只有 `filled_map`。

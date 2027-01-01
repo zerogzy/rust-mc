@@ -331,8 +331,8 @@ pub const PATTERN_ITEMS: [(&str, Rarity); 10] = [
     ("guster", Rarity::Rare),
 ];
 
-/// 返回 16 种旗帜物品，按 [`COLORS`] 的次序。
-pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
+/// 返回 16 种旗帜物品，按 [`COLORS`] 的次序。`maps` 是已填地图以外的地图，也能右键旗帜。
+pub fn register(r: &mut Registrar, maps: &[ItemKey]) -> Vec<ItemKey> {
     let mut blocks = Vec::new();
     let mut items = Vec::new();
     for c in COLORS {
@@ -345,7 +345,9 @@ pub fn register(r: &mut Registrar) -> Vec<ItemKey> {
     // 原版没有格子；引擎最少 9 格，不当容器就谁也碰不到（design.md D1）
     r.block_entity("banner", BlockEntityType::new(blocks, 9, "block.minecraft.banner").not_container().data::<Banner>().synced_data().copies_name().clone_item(clone_item).drops_components(&DROPPED).nbt(save_nbt, load_nbt).renders_block());
     let map = r.existing_item("minecraft:filled_map");
-    r.behave(map, MapItem);
+    for &map in [map].iter().chain(maps) {
+        r.behave(map, MapItem);
+    }
     for (name, rarity) in PATTERN_ITEMS {
         let item = r.item(&format!("{name}_banner_pattern"), ItemProps::of().stacks_to(1).rarity(rarity));
         r.vanilla_tab_accept("ingredients", item);

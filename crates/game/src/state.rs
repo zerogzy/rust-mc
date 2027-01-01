@@ -285,16 +285,13 @@ impl Game {
 
     /// 刚生成的列里结构带的生物（`ChunkStore::spawned`）：引擎有的放一只，不会走远就消失；没有的跳过、计数
     /// （规格 vanilla-structures「结构里的生物」）。
-    pub fn settle_structure_mobs(&mut self, mobs: impl IntoIterator<Item = world::generator::Mob>) {
-        for m in mobs {
-            let Some(kind) = world::Identifier::parse(&m.id).ok().and_then(sim::mob::kind_of) else {
-                *self.absent_mobs.entry(m.id).or_default() += 1;
-                continue;
-            };
-            self.mobs.spawn(kind, m.pos.into(), false, false);
-            if let Some(mob) = self.mobs.list.last_mut() {
-                mob.set(sim::mob::flag::KEEP, true);
-            }
+    pub fn settle_structure_mobs(&mut self, w: &mut impl crate::access::EditWorld, mobs: Vec<world::generator::Mob>) {
+        if mobs.is_empty() {
+            return;
+        }
+        let absent = self.with_engine(w, |engine, host| mobs.into_iter().filter(|m| !engine.load_structure_mob(host, m)).collect::<Vec<_>>());
+        for m in absent {
+            *self.absent_mobs.entry(m.id).or_default() += 1;
         }
     }
 

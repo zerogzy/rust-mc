@@ -378,6 +378,161 @@ fn 两个人的标记() {
     }
 }
 
+// ---------------- 物品带来的标记（openspec 变更 vanilla-extra-maps，specs/map-sync/spec.md） ----------------
+//
+// 组件在哪种地图上都一样，这里没装 vanilla_extra，用 `filled_map`。坐标照 26.3 `MapItemSavedData`：图的中心是 (0, 0)，
+// 一个像素一格；`clampMapCoordinate` 是 (byte)(d × 2 + 0.5)，d ≤ −63 是 −128，d ≥ 63 是 127；转角 (180 + 8) × 16 / 360 = 8.36，截成 8。
+
+/// `mansion` 在 `map_decoration_type` 里的编号。
+const MANSION: u32 = 8;
+const OFF_LIMITS: u32 = 7;
+
+impl Rig {
+    /// `who` 手里拿着那张图，带着这些目标标记：(种类, x, z)。
+    fn give_aimed(&mut self, who: usize, targets: &[(&str, i32, i32)]) {
+        self.give(who);
+        // 原版的键是 `+`；多几个的往后编
+        let one = |(i, (ty, x, z)): (usize, &(&str, i32, i32))| {
+            let key = if i == 0 { "+".to_string() } else { format!("t{i}") };
+            format!(r#""{key}":{{type:"minecraft:{ty}",x:{x}d,z:{z}d,rotation:180f}}"#)
+        };
+        let all = targets.iter().enumerate().map(one).collect::<Vec<_>>().join(",");
+        let tag = sim::commands::snbt::parse(&format!("{{{all}}}")).expect("写法是对的");
+        self.on(who, |g| {
+            let s = g.inv.items[0].as_mut().expect("刚给的");
+            sim::components::apply(s, &[("minecraft:map_decorations".to_string(), Some(tag))].into());
+        });
+    }
+
+    /// 把 `who` 手里的挂到墙上。
+    fn hang(&mut self, who: usize, pos: IVec3) {
+        let (item, dir) = (self.on(who, |g| g.inv.items[0].take()), 1);
+        assert!(item.is_some(), "前提：手里有");
+        // 背后要有实心的方块，不然框自己掉下来
+        self.w.apply(&[((pos - sim::place::vec(dir)).to_array(), STONE)]);
+        self.g.lv.frames.push(Frame { pos, dir, glow: false, item, rot: 0 });
+    }
+}
+
+// map-sync / 物品带来的标记 / 目标在图里
+#[test]
+fn 目标在图里() {
+    let mut r = Rig::new();
+    r.give_aimed(0, &[("mansion", 20, -10)]);
+    r.ticks(6);
+    // 20 × 2 + 0.5 截成 40；−10 × 2 + 0.5 = −19.5 截成 −19
+    assert_eq!(r.marks(0), [(PLAYER, 1, 1), (MANSION, 40, -19)]);
+    let m = r.people[0].marks.iter().find(|m| m.ty == MANSION).expect("上面有");
+    assert_eq!((m.rot, &m.name), (8, &None), "转角 8，没有名字");
+    assert!(r.people[1].marks.is_empty(), "没带着的人不发");
+}
+
+// map-sync / 物品带来的标记 / 目标在图里：需求里的"种类用 26.3 `map_decoration_type` 注册表的编号"
+#[test]
+fn 目标的种类() {
+    // 照 26.3 `MapDecorationTypes` 登记的次序，从 0 数；玩家、展示框、旗帜的不会是目标
+    let kinds = [
+        ("target_x", 4),
+        ("target_point", 5),
+        ("mansion", 8),
+        ("monument", 9),
+        ("red_x", 26),
+        ("village_desert", 27),
+        ("village_plains", 28),
+        ("village_savanna", 29),
+        ("village_snowy", 30),
+        ("village_taiga", 31),
+        ("jungle_temple", 32),
+        ("swamp_hut", 33),
+        ("trial_chambers", 34),
+        ("abandoned_camp", 35),
+        ("ancient_city", 36),
+        ("desert_pyramid", 37),
+        ("mineshaft", 38),
+        ("ocean_ruin_warm", 39),
+    ];
+    let mut r = Rig::new();
+    // 每种一个，x 各不相同，认得出是哪一个
+    let targets: Vec<_> = kinds.iter().zip(1..).map(|((name, _), i)| (*name, i, 0)).collect();
+    r.give_aimed(0, &targets);
+    r.ticks(6);
+    let want: Vec<_> = std::iter::once((PLAYER, 1, 1)).chain(kinds.iter().zip(1..).map(|((_, ty), i)| (*ty, i * 2, 0))).collect();
+    assert_eq!(r.marks(0), want);
+}
+
+// map-sync / 物品带来的标记 / 目标在图外
+#[test]
+fn 目标在图外() {
+    let mut r = Rig::new();
+    for (x, z, mark) in [(500, -10, (127, -19)), (-500, 30, (-128, 60)), (7, -900, (14, -128)), (4000, 4000, (127, 127))] {
+        r.g.lv.maps[0].unlimited = true;
+        r.give_aimed(0, &[("mansion", x, z)]);
+        r.ticks(6);
+        assert_eq!(r.marks(0), [(PLAYER, 1, 1), (MANSION, mark.0, mark.1)], "({x}, {z}) 在朝着它的那条边上");
+        r.g.lv.maps[0].unlimited = false;
+        r.ticks(6);
+        assert_eq!(r.marks(0), [(PLAYER, 1, 1)], "({x}, {z})：没记不限距离的没有");
+    }
+}
+
+// map-sync / 物品带来的标记 / 人走得很远
+#[test]
+fn 不限距离的图走得很远() {
+    let mut r = Rig::new();
+    r.g.lv.maps[0].unlimited = true;
+    r.give(0);
+    // `decorationTypeForPlayerOutsideMap`：两个方向都不到 320 是 player_off_map
+    for (x, ty) in [(164.5, OFF_MAP), (319.5, OFF_MAP), (320.5, OFF_LIMITS), (5000.5, OFF_LIMITS)] {
+        r.on(0, |g| g.player.pos.x = x);
+        r.ticks(6);
+        assert_eq!(r.marks(0), [(ty, 127, 1)], "x = {x}");
+    }
+    // 对照：没记的那种，同一个地方没有标记
+    r.g.lv.maps[0].unlimited = false;
+    r.ticks(6);
+    assert_eq!(r.marks(0), []);
+}
+
+// map-sync / 物品带来的标记 / 展示框里（服务端这一半：标记里有框和目标；框里不画玩家的在客户端）
+#[test]
+fn 展示框里的目标() {
+    let mut r = Rig::new();
+    r.g.lv.maps[0].unlimited = true;
+    r.give_aimed(0, &[("mansion", 20, -10)]);
+    r.hang(0, IVec3::new(3, 65, 5));
+    r.ticks(10);
+    assert_eq!(r.marks(1), [(FRAME, 6, 10), (MANSION, 40, -19)], "没带这张图的人");
+}
+
+// map-sync / 物品带来的标记：需求里的"标记在图外时 SHALL 画在边上"：展示框的标记也一样（`calculateDecorationLocationAndType`）
+#[test]
+fn 图外的展示框() {
+    let mut r = Rig::new();
+    r.g.lv.maps[0].unlimited = true;
+    r.give(0);
+    r.hang(0, IVec3::new(200, 65, 5));
+    r.ticks(10);
+    assert_eq!(r.marks(1), [(FRAME, 127, 10)]);
+    r.g.lv.maps[0].unlimited = false;
+    // 只看展示框的人 10 刻看一次，变了的标记第五次才发
+    r.ticks(50);
+    assert_eq!(r.marks(1), [], "对照：没记的没有");
+}
+
+// map-sync / 物品带来的标记：两个人、一个展示框里都是同一张，目标只画一次（26.3 按键 `+` 存，一张图一个）
+#[test]
+fn 几张一样的只画一个目标() {
+    let mut r = Rig::new();
+    for who in [0, 1] {
+        r.give_aimed(who, &[("mansion", 20, -10)]);
+    }
+    let held = r.on(0, |g| g.inv.items[0].clone());
+    r.hang(0, IVec3::new(3, 65, 5));
+    r.on(0, |g| g.inv.items[0] = held);
+    r.ticks(20);
+    assert_eq!(r.marks(0), [(PLAYER, 1, 1), (PLAYER, 7, 1), (FRAME, 6, 10), (MANSION, 40, -19)]);
+}
+
 // map-sync / 地图的标记由包更新 / 走出图外
 #[test]
 fn 走出图外() {

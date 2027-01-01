@@ -296,6 +296,11 @@ pub struct FinishUse<'a, 'e> {
 }
 
 impl FinishUse<'_, '_> {
+    /// `FoodData.eat(food, modifier)`
+    pub fn feed(&mut self, food: i32, modifier: f32) {
+        self.player.feed(food, modifier);
+    }
+
     /// 默认结算（`Consumable.onConsume`）：加饥饿值、饱和和食物效果，减 1 个（创造模式不减）。
     pub fn consume(&mut self) {
         let Some(s) = self.stack.clone() else { return };

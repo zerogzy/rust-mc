@@ -641,6 +641,7 @@ impl Controller {
         let eye = p.pos + DVec3::Y * p.eye_height_target() as f64;
         fx.show(self.replica.effects.take(), eye);
         self.game.lv.clouds.iter().for_each(|c| fx.world.cloud(c, eye));
+        self.replica.entities.tick_arrows(|at, color, n| fx.world.arrow_puff(at, color, n, eye));
         self.game.lv.thrown.iter().filter(|t| t.in_water(&*w)).for_each(|t| fx.world.thrown_bubbles(t, eye));
         fx.tick(p.pos);
         fx.lids.tick(|p| w.block(p.x, p.y, p.z));
@@ -925,7 +926,7 @@ impl Controller {
             if self.game.player.mode != GameMode::Spectator && self.game.sleep.is_none() && !taken {
                 let picture = |s: &sim::item::Stack| modapi::client::render::RenderContent::of(&self.game.lv.hooks).map_like(s);
                 // 手落到底以前还画原来那张（`extractRenderState` 看的是 `mainHandItem`）
-                let held = [false, true].map(|off| self.hands.drawn(off)).map(|s| s.map(|s| (s.clone(), picture(&s))).filter(|(s, p)| s.name() == "filled_map" || p.is_some()));
+                let held = [false, true].map(|off| self.hands.drawn(off)).map(|s| s.map(|s| (s.clone(), picture(&s))).filter(|(s, p)| s.tag != 0 && sim::map::is_map(s) || p.is_some()));
                 let map = gui.filter(|_| held.iter().any(Option::is_some)).map(|gui| crate::hand::HeldMap { held, time: self.game.lv.time, gui, maps, seen: &self.replica.maps });
                 self.hands.build(out, &self.game.player, self.pt, self.shake(self.pt), light, map, &mods(false));
             }

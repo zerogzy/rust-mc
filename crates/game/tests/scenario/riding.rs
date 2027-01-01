@@ -8,7 +8,7 @@ use game::access::EditWorld;
 use game::{Action, Game, NoHost};
 use glam::DVec3;
 use sim::Blocks;
-use sim::commands::{Commands, Outcome};
+use sim::commands::{Commands, Outcome, Turn};
 use sim::gamerules::Rule;
 use sim::hooks::command::{Feedback, PermissionLevel};
 use sim::mob::{Kind, Mob};
@@ -214,6 +214,22 @@ fn 旁观附着跟着猪() {
     assert!(only(&g, Kind::Pig).pos.distance(from) > 2.0, "前提：猪走开了几格");
     assert_eq!(ok(&mut g, "spectate"), ["commands.spectate.success.stopped"]);
     free(&mut g);
+}
+
+// player-movement / 服务端挪他 / 传送时说了朝向：附着时被传送，当场就说绝对的（`setCamera(this)`），以后不再说一遍
+#[test]
+fn 附着时被传送只说一次() {
+    let mut g = watching();
+    (g.walks, g.spawned) = (Some(Default::default()), true);
+    tick(&mut g);
+    g.walks.as_mut().unwrap().out.clear();
+    let turn = [g.player.y_rot, g.player.x_rot];
+    ok(&mut g, "tp @s 20.5 70.0 0.5");
+    for _ in 0..3 {
+        tick(&mut g);
+    }
+    let said = std::mem::take(&mut g.walks.as_mut().unwrap().out);
+    assert_eq!(said.iter().map(|p| (p.pos, p.turn)).collect::<Vec<_>>(), [(DVec3::new(20.5, 70.0, 0.5), Turn::to(turn))]);
 }
 
 // commands-entities / spectate 命令 / 按潜行

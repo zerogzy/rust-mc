@@ -251,6 +251,7 @@ fn 专用服务器上的玩家() {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
         let at = r.settle(&mut server);
         let id = remote::person(&mut server, |g| {
@@ -508,6 +509,7 @@ fn 数据变了() {
     with_mods(concat!(module_path!(), "::数据变了"), &[&testai::MOD], || {
         let dir = TempDir::thick("");
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut alice = Guest::enter(&mut server, "Alice", ALICE);
         let mob = server.game_mut().mobs.spawn(kind(), SPOT, false, false);
         fields(&mut server, mob).number = 1;
@@ -569,6 +571,7 @@ fn 菜单的标题() {
     with_mods(concat!(module_path!(), "::菜单的标题"), &[&testai::MOD], || {
         let dir = TempDir::thick("");
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut alice = Guest::enter(&mut server, "Alice", ALICE);
         let mob = server.game_mut().mobs.spawn(kind(), SPOT, false, false);
         let gui = gui();
@@ -596,6 +599,7 @@ fn 没开着就按() {
     with_mods(concat!(module_path!(), "::没开着就按"), &[&testai::MOD], || {
         let dir = TempDir::thick("");
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut alice = Guest::enter(&mut server, "Alice", ALICE);
         let mut bob = Guest::enter(&mut server, "Bob", BOB);
         let mob = server.game_mut().mobs.spawn(kind(), SPOT, false, false);

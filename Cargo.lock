@@ -2826,6 +2826,7 @@ dependencies = [
 name = "modload"
 version = "0.1.3"
 dependencies = [
+ "assets",
  "jvmbridge",
  "libloading",
  "memchr",
