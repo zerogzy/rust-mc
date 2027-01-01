@@ -118,7 +118,9 @@ type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 #[derive(Default)]
 pub(crate) struct Loot {
     generation: u32,
-    vanilla_at: Option<usize>,
+    // 未装包的默认命令库仍提供原版配方。
+    vanilla_disabled: bool,
+    vanilla_at: usize,
     pub(crate) world_table: crate::rules::WorldRules,
     vanilla: Option<Arc<Pack>>,
     packs: Arc<Vec<Pack>>,
@@ -256,7 +258,8 @@ impl Loot {
         if let Some(rules) = world_table.0.as_mut().and_then(Arc::get_mut) {
             rules.generation = generation;
         }
-        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, generation, vanilla_at, ..Self::default() }
+        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, generation,
+            vanilla_disabled: vanilla_at.is_none(), vanilla_at: vanilla_at.unwrap_or(0), ..Self::default() }
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
@@ -543,7 +546,7 @@ impl Loot {
             let mut all = BTreeMap::new();
             let rules = self.world_rules();
             for i in 0..=self.packs.len() {
-                if self.vanilla_at == Some(i) {
+                if !self.vanilla_disabled && self.vanilla_at == i {
                     all.extend(vanilla_recipes().map(|(n, shows, _)| (full_id(n), shows)));
                 }
                 let Some(p) = self.packs.get(i) else { break };
