@@ -706,9 +706,7 @@ impl Structures {
         let mut chunks = nine(cx, cz).map(|(x, z)| self.terrain(g, x, z));
         let _ready = g.chunk_biomes_many(&nine(cx, cz));
         let built = self.built(g, cx, cz);
-        // 混合任务必须按步骤放置，特别是查找宝藏时不能预先看到后面的模板。
-        let mixed = built.as_ref().is_some_and(|b| b.jobs.len() > 1);
-        let patches = if mixed { None } else { self.patches(g, cx, cz) };
+        let patches = self.patches(g, cx, cz);
         let patch = patches.as_ref().and_then(|p| p.chunk(cx, cz));
         if patch.is_none() && let Some(before) = built.as_ref().and_then(|b| b.before.clone()) {
             chunks[4] = before;

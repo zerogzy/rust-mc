@@ -95,11 +95,30 @@ impl Structures {
         let mut area: Vec<_> = group.iter().flat_map(|&(a, b)| nine(a, b)).collect();
         area.sort_unstable_by_key(order);
         area.dedup();
+        // 另一座城的斑块只碰到这组的边缘时，中心也要和边缘一起退回普通装饰。
+        let (mut lo, mut hi) = ([cx, cz], [cx, cz]);
+        for &(a, b) in &group {
+            lo = [lo[0].min(a - 2), lo[1].min(b - 2)];
+            hi = [hi[0].max(a + 2), hi[1].max(b + 2)];
+        }
+        self.touching(g, lo, hi, |s| {
+            if s.structure == city.structure && s.chunk != city.chunk {
+                overlap |= centers(s).any(|p| group.iter().any(|&q| distance(p, q) <= 2));
+            }
+        });
+        if overlap {
+            return Some(self.sculk.get(kx, kz, || Patches(BTreeMap::new())));
+        }
         // 只取下层的地形和模板，不取装饰清单。占缓存位置以前把依赖备齐。
         let mut chunks = BTreeMap::new();
         let mut builds = BTreeMap::new();
         for &(a, b) in &area {
             let terrain = if let Some(built) = self.built(g, a, b) {
+                // 混合任务要按步骤放，不能预先看到后面的模板。整组一起退回普通装饰，
+                // 否则来源区块跳过地物，接收区块又不采用重放结果，跨界的幽匿就丢了。
+                if built.jobs.iter().any(|j| (j.step, j.index) != job) {
+                    return Some(self.sculk.get(kx, kz, || Patches(BTreeMap::new())));
+                }
                 let terrain = built.before.as_ref().unwrap_or(&built.chunk).clone();
                 builds.insert((a, b), built);
                 terrain
