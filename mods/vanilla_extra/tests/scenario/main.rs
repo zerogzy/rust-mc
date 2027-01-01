@@ -42,6 +42,7 @@ mod shield_blocking;
 mod shields;
 mod shields_jar;
 mod slime_bat;
+mod soul_soil;
 mod structure_blocks;
 mod thrown_potions;
 mod tipped_arrows;

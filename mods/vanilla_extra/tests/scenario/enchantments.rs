@@ -18,7 +18,7 @@ pub fn game(jar: Option<&Path>) -> CommandGame {
     CommandGame::with_mods(&[&vanilla_extra::MOD], jar)
 }
 
-/// 同 [`game`]，数据包把蜂蜜块（和灵魂沙一样拖慢到 0.4）和安山岩也算成灵魂疾行管的方块：灵魂沙、灵魂土游戏里还没有。
+/// 同 [`game`]，数据包把蜂蜜块（和灵魂沙一样拖慢到 0.4）和安山岩也加进灵魂疾行管的方块：测数据包能往这个标签里加。
 pub fn soul_game(jar: &Path) -> CommandGame {
     let mut c = game(Some(jar));
     c.write("data/minecraft/tags/block/soul_speed_blocks.json", r#"{"values":["minecraft:honey_block","minecraft:andesite"]}"#);
