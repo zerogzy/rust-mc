@@ -441,14 +441,24 @@ impl World {
 
     /// 生物死后冒的白烟（`LivingEntity.makePoofParticles`）：`pos` 往各个方向 `spread` 以内均匀地放，往外飘。
     pub fn poof(&mut self, pos: DVec3, spread: DVec3, count: u32, eye: DVec3) {
-        let id = crate::particles::vanilla_id("poof");
+        self.scatter("poof", pos, spread, count, 10.0, eye);
+    }
+
+    /// 往堆肥桶里放东西（`ComposterBlock.handleFill`）：`pos` 往各个方向 `spread` 以内均匀地放。
+    pub fn compost(&mut self, pos: DVec3, spread: DVec3, count: u32, eye: DVec3) {
+        self.scatter("composter", pos, spread, count, 0.0, eye);
+    }
+
+    /// 速度是正态分布乘 0.02，位置往回退 `back` 倍速度。
+    fn scatter(&mut self, name: &str, pos: DVec3, spread: DVec3, count: u32, back: f64, eye: DVec3) {
+        let id = crate::particles::vanilla_id(name);
         for _ in 0..count {
             let r = &mut self.rng;
             let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
             let v = DVec3::new(gauss(), gauss(), gauss()) * 0.02;
             let mut side = || r.d() * 2.0 - 1.0;
             let off = DVec3::new(side(), side(), side()) * spread;
-            self.fx.add(id, None, pos + off - v * 10.0, v, eye);
+            self.fx.add(id, None, pos + off - v * back, v, eye);
         }
     }
 
@@ -514,7 +524,7 @@ impl World {
                     let c = |o: f32| (((t + o) * std::f32::consts::TAU).sin() * 0.65 + 0.35).max(0.0);
                     Particle { kind: Kind::Note, pos, old: pos, delta: DVec3::new(0.0, 0.2, 0.0), lifetime: 6, size: 0.15, color: [c(0.0), c(1.0 / 3.0), c(2.0 / 3.0)], ..base }
                 }
-                "happy" | "composter" => Particle { kind: Kind::Happy, color: [1.0; 3], size: 0.1 * (k * 0.5 + 0.5), lifetime: (8.0 * life) as u32 + 8, ..base },
+                "happy" =>Particle { kind: Kind::Happy, color: [1.0; 3], size: 0.1 * (k * 0.5 + 0.5), lifetime: (8.0 * life) as u32 + 8, ..base },
                 "wax_on" => Particle { kind: Kind::Glow, color: [0.91, 0.55, 0.08], lifetime: 10 + (k * 10.0) as u32, ..base },
                 "wax_off" => Particle { kind: Kind::Glow, color: [1.0, 0.9, 1.0], lifetime: 10 + (k * 10.0) as u32, ..base },
                 "scrape" => Particle { kind: Kind::Glow, color: [0.29, 0.58, 0.51], lifetime: 10 + (k * 10.0) as u32, ..base },
@@ -721,6 +731,16 @@ impl World {
             // 等着的时候一半是白的
             let color = if waiting && r.d() < 0.5 { 0xFF_FFFF } else { color };
             self.fx.add_always(id, Some(color), c.pos + DVec3::new(angle.cos() * d, 0.0, angle.sin() * d), DVec3::ZERO, eye);
+        }
+    }
+
+    /// 药箭冒 `n` 个粒子，散在它半格见方的盒子里（`Arrow.makeParticle`）。
+    pub fn arrow_puff(&mut self, at: DVec3, color: u32, n: u32, eye: DVec3) {
+        let id = Identifier::parse("minecraft:entity_effect").expect("原版的名字");
+        for _ in 0..n {
+            let r = &mut self.rng;
+            let off = DVec3::new((r.d() - 0.5) * 0.5, r.d() * 0.5, (r.d() - 0.5) * 0.5);
+            self.fx.add(id, Some(color & 0xFF_FFFF), at + off, DVec3::ZERO, eye);
         }
     }
 

@@ -128,6 +128,10 @@ pub struct Ext {
     pub(super) mind: Option<Box<super::brain_ai::Brain>>,
     /// 还没建 `mind` 时，存档里它的记忆。
     pub(super) packed_mind: Option<Value>,
+    /// 躺在哪张床上（`sleeping_pos`）；睡没睡看 `flag::IN_BED`。
+    pub(super) sleeping: Option<glam::IVec3>,
+    /// 有人要它从床上起来，下一刻办（[`crate::mob::Mobs::kick_out_of_bed`]）。
+    pub(super) kicked: bool,
     // ----下面的不进存档，进世界时清空 ----
     /// 附魔给的属性是照这身装备算的，挂上了哪些。
     pub(super) geared: super::monster::Gear,
@@ -187,6 +191,8 @@ impl Clone for Ext {
             brain: None,
             mind: None,
             packed_mind: self.packed_mind(),
+            sleeping: self.sleeping,
+            kicked: false,
             nav: None,
             tick_count: self.tick_count,
             no_action: self.no_action,
@@ -232,6 +238,8 @@ pub struct SavedExt {
     pub bases: Vec<(String, f64)>,
     /// `Brain` 的记忆（原版的 `Brain`）：`{"memories": {…}}`。
     pub brain: Option<Value>,
+    /// 躺在哪张床上（`sleeping_pos`）。
+    pub sleeping_pos: Option<[i32; 3]>,
 }
 
 impl Mob {
@@ -266,7 +274,7 @@ impl Mob {
         m
     }
 
-    fn init_fields(&mut self) {
+    pub(super) fn init_fields(&mut self) {
         let Some(class) = types::get(self.kind).map(|t| &t.builder.class) else { return };
         let e = self.ext_mut();
         if e.fields.is_none() {
@@ -432,6 +440,7 @@ impl Mob {
             modifiers,
             bases,
             brain: e.packed_mind(),
+            sleeping_pos: e.sleeping.map(Into::into),
         }
     }
 
@@ -446,6 +455,10 @@ impl Mob {
         }
         if let Some(data) = &s.mod_data {
             self.load_fields(data);
+        }
+        // 躺着的标志在 `flags` 里
+        if let Some(p) = s.sleeping_pos {
+            self.ext_mut().sleeping = Some(p.into());
         }
         if s.brain.is_some() {
             self.ext_mut().packed_mind = s.brain.clone();

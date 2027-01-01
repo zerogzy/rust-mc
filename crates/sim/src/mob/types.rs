@@ -20,6 +20,7 @@ use super::Mob;
 use super::convert::Interaction;
 use super::kind::{BUILTIN, Kind, Spec, Wild};
 pub use super::monster::{DifficultyInstance, EquipmentSlot, GroupData, SpawnFinish, check_mob_spawn_rules, check_monster_spawn_rules, check_surface_monsters_spawn_rules, DropChances};
+use crate::item::Stack;
 use crate::vitals::{Cause, Effect};
 use std::sync::OnceLock;
 use world::{BlockId, Identifier};
@@ -305,6 +306,8 @@ pub struct EntityClass {
     pub on_climbable: bool,
     /// `getStepSound`：脚步声的全名，空的是没有。
     pub step_sound: &'static str,
+    /// 拿刷怪蛋点在它（前一个）身上生的小的，字段怎么来（`SpawnEggItem.spawnOffspringFromSpawnEgg` 的 `getBreedOffspring(level, this)`）。
+    pub egg_offspring: Option<fn(&Mob, &mut Mob, &mut dyn FnMut(i32) -> i32)>,
     /// 重写的 `mobInteract`：玩家右键它；返回 `Pass` 的照旧往下走。
     pub mob_interact: Option<fn(&mut Interaction) -> super::Used>,
     /// `getWaterSlowDown`：水里水平方向每刻留多少。
@@ -349,6 +352,8 @@ pub struct EntityClass {
     pub sensitive_to_water: bool,
     /// 重写的 `requiresCustomPersistence`：是真的时候离人多远也不消失。
     pub custom_persistence: Option<fn(&Mob) -> bool>,
+    /// `canPickUpLoot`：肯不肯捡东西。发射器只给肯捡的穿；没给的不肯。
+    pub can_pick_up_loot: Option<fn(&Mob) -> bool>,
     /// `aiStep` 里只在客户端做的那一段：每刻放的粒子。
     pub client_tick: Option<ClientTick>,
     /// `createNavigation` 给 `WaterBoundPathNavigation`：只在水里找路。
@@ -361,11 +366,17 @@ pub struct EntityClass {
     pub max_spawn_cluster: i32,
     /// `canBeLeashed`
     pub can_be_leashed: bool,
+    /// 重写的 `wantsToPickUp`：地上的这一件捡不捡。
+    pub wants_to_pick_up: Option<fn(&GoalCtx, &Stack) -> bool>,
+    /// `canPickUpLoot` 的才登记。重写的 `pickUpItem`：放进自己的格子，返回拿了几个。
+    pub pick_up_item: Option<fn(&mut GoalCtx, Stack) -> u8>,
     /// `brainProvider`：有原版那种 `Brain` 的，在 `custom_server_ai_step` 之前走一刻（vanilla-extra-villagers design.md D6）。
     pub brain: Option<super::brain_ai::BrainProvider>,
     /// `Player.openMenu(entity)`：对着这只生物能开的菜单（vanilla-extra-villagers design.md D9），右键处理里用
     /// [`Interaction::open_menu`] 打开。
     pub menus: Vec<crate::entity_menu::EntityMenuEntry>,
+    /// 重写的 `get(DataComponentType)`：这只身上写成一个 id 的组件（`minecraft:villager/variant`），实体谓词里问得到。
+    pub component: Option<fn(&Mob, &str) -> Option<String>>,
 }
 
 /// 见 [`EntityClass::move_control`]。
@@ -424,6 +435,7 @@ impl EntityClass {
             can_be_affected: None,
             on_climbable: false,
             step_sound: "",
+            egg_offspring: None,
             mob_interact: None,
             sinks: false,
             dimensions_scale: None,
@@ -445,16 +457,25 @@ impl EntityClass {
             on_set_target: None,
             sensitive_to_water: false,
             custom_persistence: None,
+            can_pick_up_loot: None,
             client_tick: None,
             water_bound: false,
             move_control: None,
             travel: None,
             max_spawn_cluster: 4,
             can_be_leashed: true,
+            wants_to_pick_up: None,
+            pick_up_item: None,
             brain: None,
             menus: Vec::new(),
+            component: None,
             water_slow_down: 0.8,
         }
+    }
+    /// 重写 `get(DataComponentType)`。
+    pub fn component(mut self, f: fn(&Mob, &str) -> Option<String>) -> Self {
+        self.component = Some(f);
+        self
     }
     /// 重写 `getWaterSlowDown`。
     pub fn water_slow_down(mut self, k: f64) -> Self {
@@ -541,6 +562,11 @@ impl EntityClass {
         self.cube_mob = true;
         self
     }
+    /// 会捡地上的东西（`setCanPickUpLoot(true)`）：捡哪些（`wantsToPickUp`）、怎么捡（`pickUpItem`，返回拿了几个）。
+    pub fn picks_up(mut self, wants: fn(&GoalCtx, &Stack) -> bool, pick: fn(&mut GoalCtx, Stack) -> u8) -> Self {
+        (self.wants_to_pick_up, self.pick_up_item) = (Some(wants), Some(pick));
+        self
+    }
     /// 重写 `customServerAiStep`。
     pub fn custom_server_ai_step(mut self, f: fn(&mut GoalCtx)) -> Self {
         self.custom_server_ai_step = Some(f);
@@ -621,6 +647,11 @@ impl EntityClass {
         self.custom_persistence = Some(f);
         self
     }
+    /// `canPickUpLoot`：肯不肯捡东西。
+    pub fn can_pick_up_loot(mut self, f: fn(&Mob) -> bool) -> Self {
+        self.can_pick_up_loot = Some(f);
+        self
+    }
     /// 客户端每刻放的粒子。
     pub fn client_tick(mut self, f: ClientTick) -> Self {
         self.client_tick = Some(f);
@@ -629,6 +660,11 @@ impl EntityClass {
     /// 重写 `checkFallDamage`。
     pub fn no_fall_damage(mut self) -> Self {
         self.no_fall_damage = true;
+        self
+    }
+    /// 见 [`Self::egg_offspring`]。
+    pub fn egg_offspring(mut self, f: fn(&Mob, &mut Mob, &mut dyn FnMut(i32) -> i32)) -> Self {
+        self.egg_offspring = Some(f);
         self
     }
     /// 重写 `mobInteract`。

@@ -471,6 +471,7 @@ fn finalize_spawn(s: &mut SpawnFinish) {
         Why::Jockey => "JOCKEY",
         Why::Conversion => "CONVERSION",
         Why::Triggered => "TRIGGERED",
+        Why::Structure => "STRUCTURE",
     };
     let r = upcall(Call::FinalizeSpawn, Some(Frame::Finish(std::ptr::from_mut(s).cast())), |env| {
         let (a, reason) = (doubles(env, &st)?, env.new_string(reason)?);

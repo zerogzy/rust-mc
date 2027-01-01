@@ -7,6 +7,7 @@
 use super::Mob;
 use super::types::{self, Attribute};
 use crate::attribute::{self, Attrs, TABLE};
+use crate::vitals::Cause;
 use world::Identifier;
 
 /// 修饰符怎么算（`AttributeModifier.Operation`）。
@@ -189,6 +190,15 @@ impl Mob {
     /// 能摔多高不受伤。
     pub(super) fn safe_fall(&self) -> f32 {
         self.attribute_or(attribute::SAFE_FALL_DISTANCE, self.kind.spec().safe_fall as f64) as f32
+    }
+
+    /// 没算护甲的 `raw` 这一下要扣多少、是不是完整的一下（`LivingEntity.hurtServer`）：还在无敌时间里时，
+    /// 不比上一下重的不算，更重的只补差额。
+    pub(super) fn part_of(&self, raw: f32, cause: Cause) -> Option<(f32, bool)> {
+        if self.invul <= 10 || cause.bypasses_cooldown() {
+            return Some((raw, true));
+        }
+        (raw > self.last_hurt).then(|| (raw - self.last_hurt, false))
     }
 
     /// 护甲挡掉以后剩下的伤害。没有护甲时原样返回。

@@ -342,14 +342,20 @@ impl P<'_> {
             // ---- 附魔 ----
             "enchant_with_levels" => {
                 let (levels, options) = (self.int(need(c, "levels")?)?, self.options(c, "enchantment")?);
+                let cost = opt(c, "include_additional_cost_component", boolean)?.unwrap_or(false);
                 Arc::new(move |e, i| {
                     let levels = e.int(&levels);
-                    e.enchant_with_levels(i, levels, options.as_deref())
+                    let mut out = e.enchant_with_levels(i, levels, options.as_deref());
+                    if cost && e.p.trade && !out.empty() && levels > 0 {
+                        out.set(super::trade::ADDITIONAL_TRADE_COST, Some(Tag::Int(levels)));
+                    }
+                    out
                 })
             }
             "enchant_randomly" => {
                 let (options, only) = (self.options(c, "enchantment")?, opt(c, "only_compatible", boolean)?.unwrap_or(true));
-                Arc::new(move |e, i| e.enchant_randomly(i, options.as_deref(), only))
+                let cost = opt(c, "include_additional_cost_component", boolean)?.unwrap_or(false);
+                Arc::new(move |e, i| e.enchant_randomly(i, options.as_deref(), only, cost))
             }
             "set_enchantments" => {
                 let one = |(k, t): (&String, &Tag)| {

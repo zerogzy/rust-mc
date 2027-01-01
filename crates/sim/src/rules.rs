@@ -1,5 +1,8 @@
 //! 配方、掉落表、燃料、堆肥、工具。数据在 data/rules.json（tools/方块导出/rules.py 从 jar 里压出来的）。
 
+use crate::commands::nbt::{Compound, Tag};
+use crate::components::{Comps, Patch};
+use crate::enchantment::{CURSE, ENCHANTMENTS, Enchantments, read};
 use crate::item::{Slot, Stack};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -46,6 +49,8 @@ pub struct Rules {
     loose: Vec<Loose>,
     /// 潜影盒染色：内容物跟着走。
     transmute: Vec<(Ids, Ids, BlockId)>,
+    /// 正中间一瓶药水、周围八格材料，药水的内容跟着走（26.3 `ImbueRecipe`）：(中间, 周围, 产出)。
+    imbue: Vec<(Ids, Ids, Stack)>,
     smelt: HashMap<BlockId, (BlockId, u16)>,
     campfire: HashMap<BlockId, (BlockId, u16)>,
     cut: HashMap<BlockId, Vec<Stack>>,
@@ -79,7 +84,7 @@ pub fn build(jars: &modjar::Jars) -> Rules {
 /// （mod-recipes-loot design.md D1）。
 pub fn build_with(jars: &modjar::Jars, types: &crate::hooks::DataTypes) -> Rules {
     let mut j = base();
-    let extra = jar::merge(&mut j, jars, types);
+    let extra = modjar::with_official(|| jar::merge(&mut j, jars, types));
     let mut r = from_json(j);
     extra.add(&mut r);
     r
@@ -126,7 +131,7 @@ fn drop_missing(j: &mut Value, known: &dyn Fn(&str) -> bool, any_of: &dyn Fn(&Va
         }
     }
     // (哪一种, 产物在第几项)；前面的都是原料
-    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
+    let kinds = [("shaped", 2), ("loose", 1), ("transmute", 2), ("imbue", 2), ("smelt", 1), ("campfire", 1), ("cut", 1)];
     for (k, at) in kinds {
         if let Value::Array(a) = &mut j[k] {
             a.retain(|v| {
@@ -185,6 +190,11 @@ fn from_json(mut j: Value) -> Rules {
     for v in list(&j["transmute"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0]), ing(&v[1])], out: Stack::new(must(&v[2]), 1), cook: 0, page: text(&v[3]), group: text(&v[4]), station: None });
     }
+    for v in list(&j["imbue"]) {
+        let (source, material) = (ing(&v[0]), ing(&v[1]));
+        let key = (0..9).map(|i| if i == 4 { source.clone() } else { material.clone() }).collect();
+        book.push(Recipe { w: 3, h: 3, key, out: out(&v[2], &v[3]), cook: 0, page: text(&v[4]), group: text(&v[5]), station: None });
+    }
     for v in list(&j["smelt"]) {
         book.push(Recipe { w: 0, h: 0, key: vec![ing(&v[0])], out: Stack::new(must(&v[1]), 1), cook: num(&v[2]), page: text(&v[3]), group: text(&v[4]), station: None });
     }
@@ -206,6 +216,7 @@ fn from_json(mut j: Value) -> Rules {
         }
     }
     let transmute = list(&j["transmute"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), must(&v[2]))).collect();
+    let imbue = list(&j["imbue"]).iter().map(|v| (ing(&v[0]), ing(&v[1]), out(&v[2], &v[3]))).collect();
     let remain = map(&j["remain"]).iter().filter_map(|(k, v)| Some((r.item(k)?, id(v)?))).collect();
     let axe = map(&j["axe"]).into_iter().map(|(k, v)| (k, (v[0].as_str().unwrap().into(), v[1].as_str().unwrap().into()))).collect();
     let (smelt, campfire) = (cook(&j["smelt"]), cook(&j["campfire"]));
@@ -218,7 +229,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
+    Rules { book, shaped, loose, transmute, imbue, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -412,6 +423,32 @@ pub fn map_id(tag: u32) -> u32 {
     tag & !(ZOOM | LOCK)
 }
 
+/// 两把同样的工具合成一把（`RepairItemRecipe`）：一件新的，最大耐久取大的那个，剩下的耐久相加再加 5%；
+/// 附魔只留诅咒，等级取高的；名字和别的组件都不留。
+fn repaired(a: &Stack, b: &Stack, all: &Enchantments) -> Slot {
+    let (own, other) = (a.durability(), b.durability());
+    if a.id != b.id || a.count != 1 || b.count != 1 || own == 0 || other == 0 {
+        return None;
+    }
+    let new = Stack::new(a.id, 1);
+    let max = own.max(other);
+    let left = own.saturating_sub(a.damage) as u32 + other.saturating_sub(b.damage) as u32 + max as u32 * 5 / 100;
+    let mut curses = Compound::new();
+    for (id, level) in [a, b].into_iter().flat_map(|s| read(s, ENCHANTMENTS)).filter(|(id, _)| all.has_tag(CURSE, id)) {
+        if curses.get(&id).is_none_or(|t| t.as_i64() < level as i64) {
+            curses.insert(id, Tag::Int(level));
+        }
+    }
+    let mut patch = Patch::new();
+    if max != new.durability() {
+        patch.insert("minecraft:max_damage".to_string(), Some(Tag::Int(max as i32)));
+    }
+    if !curses.is_empty() {
+        patch.insert(ENCHANTMENTS.to_string(), Some(Tag::Compound(curses)));
+    }
+    Some(Stack { damage: (max as u32).saturating_sub(left) as u16, comps: Comps::new(patch), ..new })
+}
+
 fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
     // 模组物品自己的特殊配方
     if let Some(s) = items.iter().find_map(|s| crate::item_behavior::of(s.id)?.craft_special(grid, w)) {
@@ -566,10 +603,15 @@ impl Rules {
         self.axe.iter().find(|(k, v)| !k.starts_with("waxed_") && v.1 == "item.axe.scrape" && v.0 == name).map(|(k, _)| k.as_str())
     }
 
-    /// w 列的合成格里摆着这些，能合成什么。
+    /// 同 [`Self::craft_in`]，不在哪个世界里（配方书、现算的配方表）：不知道哪些附魔是诅咒，修出来的一个附魔也不留。
     pub fn craft(&self, grid: &[Slot], w: usize) -> Slot {
+        self.craft_in(grid, w, &Enchantments::default())
+    }
+
+    /// w 列的合成格里摆着这些，能合成什么。`all` = 这个世界的附魔。
+    pub fn craft_in(&self, grid: &[Slot], w: usize, all: &Enchantments) -> Slot {
         let mut out = None;
-        self.crafts(grid, w, &mut |s| {
+        self.crafts(grid, w, all, &mut |s| {
             out = Some(s);
             false
         });
@@ -577,9 +619,9 @@ impl Rules {
     }
 
     /// 同一摆法能合出来的所有东西（不重样）。平时只有一种；多了就让人挑（Polymorph）。
-    pub fn craft_all(&self, grid: &[Slot], w: usize) -> Vec<Stack> {
+    pub fn craft_all(&self, grid: &[Slot], w: usize, all: &Enchantments) -> Vec<Stack> {
         let mut out: Vec<Stack> = Vec::new();
-        self.crafts(grid, w, &mut |s| {
+        self.crafts(grid, w, all, &mut |s| {
             if !out.iter().any(|o| o.same(&s) && o.count == s.count) {
                 out.push(s);
             }
@@ -589,7 +631,7 @@ impl Rules {
     }
 
     /// 挨个把能合出来的交给 f，它说 false 就停。
-    fn crafts(&self, grid: &[Slot], w: usize, f: &mut dyn FnMut(Stack) -> bool) {
+    fn crafts(&self, grid: &[Slot], w: usize, all: &Enchantments, f: &mut dyn FnMut(Stack) -> bool) {
         let full: Vec<(usize, usize)> = (0..grid.len()).filter(|&i| grid[i].is_some()).map(|i| (i % w, i / w)).collect();
         let Some(x0) = full.iter().map(|p| p.0).min() else { return };
         let (x1, y0, y1) = full.iter().fold((0, usize::MAX, 0), |a, p| (a.0.max(p.0), a.1.min(p.1), a.2.max(p.1)));
@@ -626,6 +668,19 @@ impl Rules {
                 return;
             }
         }
+        if items.len() == 9 && (rw, rh) == (3, 3) {
+            for (source, material, out) in &self.imbue {
+                if items.iter().enumerate().all(|(i, s)| takes(if i == 4 { source } else { material }, s)) {
+                    let mut out = out.clone();
+                    if let Some(c) = crate::alchemy::PotionContents::of(&items[4]) {
+                        c.put(&mut out);
+                    }
+                    if !f(out) {
+                        return;
+                    }
+                }
+            }
+        }
         if let [a, b] = &items[..] {
             for (from, with, out) in &self.transmute {
                 for (a, b) in [(a, b), (b, a)] {
@@ -634,18 +689,15 @@ impl Rules {
                     }
                 }
             }
-            // 两把同样的工具合成一把：耐久相加再加 5%。
-            let max = a.durability();
-            if max > 0 && a.id == b.id && a.count == 1 && b.count == 1 {
-                let left = (max - a.damage) + (max - b.damage) + max / 20;
-                f(Stack { damage: max.saturating_sub(left), title: Default::default(), ..a.clone() });
+            if let Some(s) = repaired(a, b, all) {
+                f(s);
             }
         }
     }
 
     /// 合成出什么、每格对上的是哪样原料（装配机的 DefaultAssemblerAdapter.getQueriedInputs 用）。
     /// 有形状的按位置、没形状的按 RecipeMatcher 的配对；特殊配方、染色、修工具就按格子里的那件。
-    pub fn craft_match(&self, grid: &[Slot], w: usize) -> Option<(Stack, Vec<Option<Ids>>)> {
+    pub fn craft_match(&self, grid: &[Slot], w: usize, all: &Enchantments) -> Option<(Stack, Vec<Option<Ids>>)> {
         let full: Vec<(usize, usize)> = (0..grid.len()).filter(|&i| grid[i].is_some()).map(|i| (i % w, i / w)).collect();
         let x0 = full.iter().map(|p| p.0).min()?;
         let (x1, y0, y1) = full.iter().fold((0, usize::MAX, 0), |a, p| (a.0.max(p.0), a.1.min(p.1), a.2.max(p.1)));
@@ -662,13 +714,13 @@ impl Rules {
                 });
                 if ok {
                     let q = (0..grid.len()).map(|i| grid[i].as_ref().map(|_| key(i % w - x0, i / w - y0).clone())).collect();
-                    return Some((self.craft(grid, w)?, q));
+                    return Some((self.craft_in(grid, w, all)?, q));
                 }
             }
         }
         let cells: Vec<usize> = (0..grid.len()).filter(|&i| grid[i].is_some()).collect();
         let items: Vec<Stack> = cells.iter().map(|&i| grid[i].clone().unwrap()).collect();
-        let out = self.craft(grid, w)?;
+        let out = self.craft_in(grid, w, all)?;
         for l in self.loose.iter().filter(|l| l.items.len() == items.len() && l.out.id == out.id) {
             let mut used = vec![false; items.len()];
             let mut pick = vec![usize::MAX; items.len()];
@@ -821,6 +873,39 @@ mod tests {
         assert!(r.cut(id("stone")).len() > 3);
         assert_eq!(r.rust("copper_block"), Some("exposed_copper"));
         assert_eq!(r.wax("copper_block"), Some("waxed_copper_block"));
+    }
+
+    // enchantment-loot / 附了魔的工具挖方块 / 没有附魔的不变
+    /// 全部引擎原有的方块，每种状态用几样没有附魔的工具各掷 4 次，掉的东西合成一个数，和加附魔之前（`43c50c59d`）的一样。
+    #[test]
+    fn plain_drops_stay_the_same() {
+        let r = reg();
+        let tools = ["", "diamond_pickaxe", "wooden_pickaxe", "iron_shovel", "shears", "diamond_sword"].map(|n| Stack::named(n, 1));
+        // FNV-1a
+        let mut sum = 0xcbf2_9ce4_8422_2325_u64;
+        let mut add = |b: &[u8]| b.iter().for_each(|x| sum = (sum ^ u64::from(*x)).wrapping_mul(0x100_0000_01b3));
+        let mut rolls = 0;
+        for id in 0..r.states.len() as BlockId {
+            if !rules().loot.contains_key(r.block(id).name) {
+                continue;
+            }
+            for (k, tool) in tools.iter().enumerate() {
+                for turn in 0..4 {
+                    let mut s = u64::from(id) * 64 + k as u64 * 8 + turn;
+                    let mut random = || {
+                        s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                        (s >> 33) as f64 / (1_u64 << 31) as f64
+                    };
+                    for d in rules().drops(Loot { block: id, tool: *tool, above: &|_| id, random: &mut random }) {
+                        add(d.name().as_bytes());
+                        add(&[d.count]);
+                    }
+                    add(&[0xFF]);
+                    rolls += 1;
+                }
+            }
+        }
+        assert_eq!((rolls, sum), (3_044_136, 13_487_073_713_559_699_631), "掷的次数和掉落");
     }
 
     #[test]

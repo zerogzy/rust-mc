@@ -7,6 +7,7 @@ use crate::blocking::{Hit, Hurt};
 use crate::collide::{Aabb, Blocks, Ctx, no_collision};
 use crate::enchantment::Being;
 use crate::enchantment_helper::{self, Source, Worn};
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::level::View;
 use crate::player::{GameMode, Player, WIDTH};
 use glam::{DVec3, IVec3};
@@ -454,6 +455,8 @@ pub struct Vitals {
     pub asleep: bool,
     /// 挨了打，睡着的要醒（`LivingEntity.hurtServer` 里的 `stopSleeping`）；`Game::body_tick` 取走。
     pub roused: bool,
+    /// 这一刻在哪个炼药锅里灭了火，那个锅要少一级；`Game::body_tick` 取走。
+    pub doused: Option<IVec3>,
     /// 溺水时冒一串泡泡。
     pub bubbles: bool,
     pub rng: u64,
@@ -490,6 +493,7 @@ impl Default for Vitals {
             using: false,
             asleep: false,
             roused: false,
+            doused: None,
             bubbles: false,
             rng: 0x2545_F491_4F6C_DD1D,
             guard: Guard::default(),
@@ -994,6 +998,7 @@ impl Player {
         let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
         let moved = (self.pos - self.old_pos).abs();
         let (mut snow, mut fire, mut extinguish) = (false, false, self.water > 0.0 || self.rained);
+        let (mut lava, mut pot) = (self.lava > 0.0, None);
         for x in lo.x..=hi.x {
             for y in lo.y..=hi.y {
                 for z in lo.z..=hi.z {
@@ -1023,7 +1028,11 @@ impl Player {
                             extinguish = true;
                             snow |= IVec3::new(x, y, z) == self.pos.floor().as_ivec3();
                         }
-                        _ => {}
+                        _ => match in_cauldron(id, IVec3::new(x, y, z), &b) {
+                            Some(Cauldron::Lava) => lava = true,
+                            Some(Cauldron::Douse) => (extinguish, pot) = (true, Some(IVec3::new(x, y, z))),
+                            None => {}
+                        },
                     }
                 }
             }
@@ -1039,12 +1048,15 @@ impl Player {
             }
             self.harm(w, Cause::InFire, 1.0);
         }
-        if self.lava > 0.0 {
+        if lava {
             self.ignite(300);
             if self.harm(w, Cause::Lava, 4.0) {
                 self.sound("entity.generic.burn", 0.4, 2.2, 0.2);
             }
-        } else if extinguish {
+        }
+        // 炼药锅里灭火要用掉一级（`LayeredCauldronBlock.entityInside`）；刚烧死的不算（`Entity.checkInsideBlocks`）
+        self.vitals.doused = pot.filter(|_| self.vitals.fire > 0 && self.alive());
+        if extinguish && !lava {
             self.vitals.fire = self.vitals.fire.min(0);
         }
         if before > 0 && self.vitals.fire <= 0 {

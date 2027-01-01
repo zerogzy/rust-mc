@@ -28,6 +28,8 @@ pub use world::blocks::{BlockProps, CreativeTab, ItemProps, OffsetType, Property
 
 pub use glam::{DVec3, IVec3, Mat4, Vec3};
 pub use sim::item::{Slot, Stack};
+/// 一个世界的附魔：服务端在 `Level::enchantments`，客户端用 [`client::GuiGraphics::enchantments`]。
+pub use sim::enchantment::Enchantments;
 /// 物品有没有标签 `tag`（照 `ItemStack.is(TagKey)`）；没写命名空间的当 `minecraft`。
 /// 引擎的物品标签只有配方用到的和模组带的，别的看同名的方块标签；两边都没有的标签算没有。
 pub fn item_tag(s: &Stack, tag: &str) -> bool {
@@ -37,6 +39,7 @@ pub fn item_tag(s: &Stack, tag: &str) -> bool {
 pub use sim::mob::Kind;
 pub use sim::vitals::Effect;
 pub use world::blocks::reg;
+pub use world::blocks::ITEM_BASE;
 pub use world::{AIR, BlockId, id_of};
 pub use sim::vitals::{Food, food, is_food};
 
@@ -58,7 +61,7 @@ pub use sim::level::Level;
 /// 群系修改器的解析函数拿到的 json（[`BiomeModifierFn`]）。
 pub use serde_json;
 // 物品行为（mod-item-blockentity）
-pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick};
+pub use sim::item_behavior::{DispenseConfig, ItemBehaviour, ItemCtx, StackClick, of as item_behaviour};
 pub use world::blocks::{ArmorProps, FoodProps, Rarity};
 pub use sim::hooks::EquipmentChange;
 // 方块实体和通用容器（mod-item-blockentity，design.md D4、D7）
@@ -173,6 +176,7 @@ pub use sim::mob::poi::{Occupancy, PoiKey, PoiManager, PoiRecord, PoiType, PoiTy
 /// 原版的 `Brain`：记忆、感应器、行为、活动、作息（design.md D6～D8），登记用 `EntityClass::brain`。
 /// 单独一个模块：这里的 `Brain`、`WalkTarget` 和上面引擎自己的重名。
 pub use sim::mob::brain_ai as brain;
+pub use sim::trading;
 // mod-config-commands：配置和指令
 pub use sim::hooks::PlayerLoggedIn;
 pub use sim::hooks::command::ChatFormatting;

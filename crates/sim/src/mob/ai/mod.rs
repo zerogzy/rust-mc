@@ -11,6 +11,7 @@ mod act;
 pub(super) mod ctx;
 mod goals;
 mod hunt;
+mod living;
 mod moves;
 pub(super) mod swim;
 mod selector;
@@ -20,6 +21,7 @@ pub use ctx::{EntityRef, EntityView, GoalCtx, TargetType, WalkTarget};
 /// 照登记的一条建一份跑起来的（包着内置 Goal 的自定义 Goal 用，compat-bridge-4 design.md D4）。
 pub use goals::build as build_goal;
 pub use goals::{HurtByTargetGoal, MeleeAttackGoal, NearestAttackableTargetGoal};
+pub use living::GroundItem;
 pub use hunt::{RangedBowAttackGoal, bow_power_for_time};
 pub use selector::{GoalSelector, RunningGoal};
 
@@ -156,6 +158,7 @@ impl Mobs {
             e.last_hurt_by = None;
         }
         let mut brain = e.brain.take().unwrap_or_else(|| Box::new(Brain::new(class)));
+        self.check_bed(w.0, m);
         let view = Dyn(w.0);
         if let Some(f) = class.tick {
             f(&mut GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE });
@@ -165,6 +168,8 @@ impl Mobs {
         }
         if m.has(flag::NO_AI) {
             m.ext_mut().brain = Some(brain); // 不跑 serverAiStep，去掉 NoAI 以后接着来
+            // 捡东西在 aiStep 里，没有 AI 的也捡
+            self.pick_up_loot(&Land(&view), env, m);
             return;
         }
         let mut c = GoalCtx { mobs: self, w: Land(&view), env, m, disabled: brain.disabled };
@@ -192,6 +197,7 @@ impl Mobs {
             GoalCtx { mobs: self, w: Land(&view), env, m, disabled: Flags::NONE }.tick_brain();
         }
         self.class_custom_step(w, env, m);
+        self.pick_up_loot(&Land(&view), env, m);
         let e = m.ext_mut();
         // LookControl.tick：有要看的点就转过去，没有就转回身子的方向
         let look = e.look.take();
@@ -213,7 +219,8 @@ impl Mobs {
     /// 同上，`m` 已经从 `list` 里拿出来了。
     pub(super) fn class_hurt_taken(&mut self, v: &dyn View, m: &mut Mob, cause: crate::vitals::Cause, by: u32) {
         let Some(f) = types::get(m.kind).and_then(|t| t.builder.class.hurt_server) else { return };
-        let Some(env) = self.players.first().copied() else { return };
+        // 没人在场时（专用服务器的控制台）照样要办：占着的位子要放开
+        let env = self.players.first().copied().unwrap_or_else(|| Env::nobody(&self.hs.world, m.pos));
         let view = Dyn(v);
         f(&mut GoalCtx { mobs: self, w: Land(&view), env: &env, m, disabled: Flags::NONE }, cause, hunt::attacker(by));
     }

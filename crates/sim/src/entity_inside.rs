@@ -158,6 +158,32 @@ fn each(w: &impl Blocks, b: &Aabb, entity: &mut dyn InsideEntity, only_blocks: b
     }
 }
 
+/// 装着东西的炼药锅对碰着它的实体做什么。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cauldron {
+    /// 点着、烫（`LavaCauldronBlock.entityInside`）。
+    Lava,
+    /// 水和细雪：灭火（`LayeredCauldronBlock.entityInside`）。
+    Douse,
+}
+
+/// 盒子 `b` 碰着 `p` 那个炼药锅（方块是 `id`）没有：里面装的东西和锅自己都算（`getEntityInsideCollisionShape`）。
+/// 空的、不是炼药锅的是 None。
+pub fn in_cauldron(id: BlockId, p: IVec3, b: &Aabb) -> Option<Cauldron> {
+    let r = reg();
+    // 里面的东西有几像素高
+    let (what, top) = match r.block(id).name {
+        "lava_cauldron" => (Cauldron::Lava, 15),
+        "water_cauldron" | "powder_snow_cauldron" => (Cauldron::Douse, 6 + 3 * r.get(id, "level")?.parse::<i32>().ok()?),
+        _ => return None,
+    };
+    let p = p.as_dvec3();
+    let touches = |lo: DVec3, hi: DVec3| b.intersects(&Aabb::new(p + lo, p + hi));
+    let content = touches(DVec3::new(2.0, 4.0, 2.0) / 16.0, DVec3::new(14.0, top as f64, 14.0) / 16.0);
+    let shell = || r.collision(id).iter().any(|&[x0, y0, z0, x1, y1, z1]| touches(DVec3::new(x0 as f64, y0 as f64, z0 as f64), DVec3::new(x1 as f64, y1 as f64, z1 as f64)));
+    (content || shell()).then_some(what)
+}
+
 /// 玩家，带着它所在的世界。
 pub(crate) struct PlayerInside<'a, W: Blocks> {
     pub p: &'a mut Player,
@@ -285,5 +311,30 @@ mod tests {
         assert!(has(white, flag::PASSABLE) && has(red, flag::PASSABLE));
         assert!(has(white, flag::INSIDE) && !has(red, flag::INSIDE), "按标签登记的不带 INSIDE，生物照原来的时候调");
         assert!(table(&[], &mut r).unwrap().is_empty(), "没有登记时表是空的，每刻不用查");
+    }
+
+    /// `getEntityInsideCollisionShape`：水、细雪 6 + 3 × 级数像素高，岩浆 15 像素高，锅壁也算。
+    #[test]
+    fn cauldron_shapes() {
+        let r = reg();
+        let id = |name: &str| world::id_of(name).unwrap();
+        let level = |name: &str, n: &str| r.with(id(name), "level", n);
+        let at = IVec3::new(3, 64, -2);
+        // 中间一根细柱，底在 `y` 像素高
+        let above = |id, y: f64| in_cauldron(id, at, &Aabb::at_feet(at.as_dvec3() + DVec3::new(0.5, y / 16.0, 0.5), 0.2, 1.0));
+        let all = [
+            (id("lava_cauldron"), 15.0, Cauldron::Lava),
+            (level("water_cauldron", "1"), 9.0, Cauldron::Douse),
+            (level("water_cauldron", "3"), 15.0, Cauldron::Douse),
+            (level("powder_snow_cauldron", "2"), 12.0, Cauldron::Douse),
+        ];
+        for (id, top, what) in all {
+            assert_eq!((above(id, top - 0.1), above(id, top + 0.1)), (Some(what), None), "{} 应到 {top} 像素", r.block(id).name);
+            // 高出里面的东西、卡在锅壁里
+            let wall = Aabb::at_feet(at.as_dvec3() + DVec3::new(0.0, 15.5 / 16.0, 0.5), 0.1, 1.0);
+            assert_eq!(in_cauldron(id, at, &wall), Some(what), "锅壁");
+        }
+        assert_eq!(above(id("cauldron"), 5.0), None, "空的");
+        assert_eq!(above(id("stone"), 5.0), None);
     }
 }

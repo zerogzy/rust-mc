@@ -3,7 +3,7 @@
 //! 照抄原版 26.3 net/minecraft/world/level/block/{SmokerBlock,BlastFurnaceBlock,LoomBlock,GrindstoneBlock,LecternBlock,
 //! BrewingStandBlock,SmithingTableBlock}.java，数值照 Blocks.java、Items.java
 //! 改动：烟熏炉、高炉用引擎的熔炉（design.md D1）；没有界面的右键只算“处理了”（D5）；讲台放不了书，没有
-//! 方块实体（debt.md）。酿造台的方块实体和菜单在 `brewing.rs`，制图台的右键和菜单在 `cartography.rs`。
+//! 方块实体（debt.md）。酿造台的方块实体和菜单在 `brewing.rs`，制图台的右键和菜单在 `cartography.rs`，织布机的菜单在 `loom.rs`。
 
 use modapi::dir::{DIR_NAMES, DOWN, UP, opposite, vec};
 use modapi::{
@@ -127,11 +127,12 @@ struct FletchingTable;
 impl BlockBehaviour for FletchingTable {}
 
 /// `LoomBlock`。
-struct Loom;
+struct Loom(MenuKey);
 
 impl BlockBehaviour for Loom {
-    fn use_without_item(&self, _: &mut BlockCtx, _: BlockId, _: IVec3, _: &Player, _: Hit) -> InteractionResult {
-        InteractionResult::Consume
+    fn use_without_item(&self, c: &mut BlockCtx, _: BlockId, pos: IVec3, _: &Player, _: Hit) -> InteractionResult {
+        c.open_menu(pos, self.0);
+        InteractionResult::Success
     }
 
     fn get_state_for_placement(&self, c: &PlaceCtx) -> Option<BlockId> {
@@ -350,7 +351,9 @@ pub fn register(r: &mut Registrar) {
     let props = BlockProps::of().map_color(METAL).strength(2.0, 6.0).sound(SoundType::STONE).requires_correct_tool_for_drops().push_reaction(Push::Block);
     let b = r.block("grindstone", props.prop(Property::of("face", &["floor", "wall", "ceiling"])).default_value("face", "wall").prop(horizontal()), Grindstone);
     add(r, b, 0);
-    let b = r.block("loom", wooden().prop(horizontal()), Loom);
+    let menu = crate::loom::menu(r);
+    crate::client::loom::register(r, menu);
+    let b = r.block("loom", wooden().prop(horizontal()), Loom(menu));
     add(r, b, WOOD_FUEL);
     let b = r.block("smoker", furnace("SmokerBlock>AbstractFurnaceBlock>BaseEntityBlock>Block>BlockBehaviour"), Furnace::Smoker);
     add(r, b, 0);
