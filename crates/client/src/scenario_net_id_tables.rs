@@ -1,6 +1,7 @@
 //! 场景测试：客户端收到物品堆以后（`openspec/specs/net-id-tables`、openspec 变更 item-data-ownership 的 `specs/item-data/spec.md`）。
 //! 编码自己的和连服务器的在 `crates/server/tests/scenario/net_id_tables.rs`。
 
+use crate::gui::{Gui, screen::stack_lines};
 use crate::scenario_remote_world::{Remote, TempDir, person};
 use crate::testkit::in_child;
 use net::Scheme;
@@ -31,6 +32,36 @@ fn 潜影盒的提示框() {
     assert_eq!(s.name(), "shulker_box");
     let list: Vec<_> = s.contents().iter().flatten().map(|s| (s.name(), s.count)).collect();
     assert_eq!(list, [("stone", 64), ("diamond", 3), ("egg", 16)]);
+}
+
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 潜影盒的提示框
+#[test]
+fn 潜影盒提示框跳过空格且只列前五叠() {
+    let path = assets::find_jar(None).expect("要本机的官方 26.3 jar");
+    let gui = Gui::new(Some(assets::Jar::open(&path).expect("打不开官方 jar")), None, "en_us");
+    // 原版 26.3 ItemContainerContents.addToTooltip 使用这两个键，数量在名字前面。
+    let item_count = "item.container.item_count";
+    let more_items = "item.container.more_items";
+    assert!(gui.words().contains_key(item_count) && gui.words().contains_key(more_items), "前提：载入了原版提示框翻译");
+
+    let entries = [(2, "丙", 7), (4, "甲", 1), (7, "乙", 12), (9, "戊", 4), (14, "丁", 19), (19, "己", 48), (26, "庚", 64)];
+    let shulker = named("shulker_box");
+    let empty = stack_lines(&gui, &shulker);
+    assert_eq!(empty.len(), 1, "前提：空潜影盒只有名字一行");
+    for (filled, shown, remaining) in [(3, 3, None), (5, 5, None), (7, 5, Some("2"))] {
+        let mut slots = vec![None; 27];
+        for &(slot, title, count) in &entries[..filled] {
+            slots[slot] = Some(Stack { count, ..named("stick").with_title(Name::new(title)) });
+        }
+        let lines = stack_lines(&gui, &shulker.clone().with_contents(slots));
+        assert_eq!(lines.first(), empty.first(), "第一行仍是潜影盒的名字");
+        let mut expected: Vec<_> = entries[..shown].iter().map(|&(_, title, count)| gui.fill(item_count, &[&count.to_string(), title])).collect();
+        if let Some(remaining) = remaining {
+            expected.push(gui.fill(more_items, &[remaining]));
+        }
+        let actual: Vec<_> = lines[1..].iter().map(|(text, _)| text.replace("§o", "").replace("§r", "")).collect();
+        assert_eq!(actual, expected, "装了 {filled} 叠：按槽位列出名字和数量，超过五叠时另列剩余叠数");
+    }
 }
 
 /// 第 `i` 件：名字、补丁、烟花、装着的东西轮着来，每件都不一样。

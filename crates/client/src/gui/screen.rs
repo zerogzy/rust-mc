@@ -1964,8 +1964,17 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             }
         }
         n if n.ends_with("shulker_box") && !s.contents().is_empty() => {
-            let t = gui.tr("container.shulkerBox");
-            lines.push((format!("{t} …"), 0xFFAA_AAAA));
+            // ItemContainerContents.addToTooltip：数有东西的格子，不把同一种合起来。
+            let mut items = s.contents().iter().flatten();
+            for item in items.by_ref().take(5) {
+                let name = gui.stack_name(item);
+                lines.push((gui.fill("item.container.item_count", &[&item.count.to_string(), &name]), 0xFFAA_AAAA));
+            }
+            let more = items.count();
+            if more > 0 {
+                let t = gui.fill("item.container.more_items", &[&more.to_string()]);
+                lines.push((format!("§o{t}"), 0xFFAA_AAAA));
+            }
         }
         _ => {}
     }
