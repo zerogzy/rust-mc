@@ -2061,6 +2061,17 @@ impl Edits<'_> {
                 cells.push(((l.pos + DVec3::new(0.0, 0.01, 0.0)).floor().as_ivec3(), usize::MAX));
             }
         }
+        // 球可能跨格，按碰撞箱列出触碰的格子。只有木压力板、测重板和绊线响应。
+        for o in &self.lv.orbs {
+            if !self.loaded_at(o.pos.floor().as_ivec3()) {
+                continue;
+            }
+            for p in crate::orb::cells(&o.bbox(), 1e-7) {
+                if matches!(kind(self.get(p)), Kind::Plate | Kind::Weighted | Kind::Tripwire) {
+                    cells.push((p, usize::MAX));
+                }
+            }
+        }
         for &(p, i) in &cells {
             let id = self.get(p);
             if id == AIR {

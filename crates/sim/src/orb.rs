@@ -65,7 +65,7 @@ pub struct Near {
 }
 
 /// 碰箱压着哪些格（`Entity.checkInsideBlocks` 的范围）。
-fn cells(b: &Aabb, skin: f64) -> impl Iterator<Item = IVec3> + use<> {
+pub(crate) fn cells(b: &Aabb, skin: f64) -> impl Iterator<Item = IVec3> + use<> {
     let b = b.deflate(skin);
     let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
     (lo.y..=hi.y).flat_map(move |y| (lo.z..=hi.z).flat_map(move |z| (lo.x..=hi.x).map(move |x| IVec3::new(x, y, z))))
@@ -354,20 +354,20 @@ impl Level {
     /// 同上，球大致往 `dir` 那边飞（`awardWithDirection`）；`dir` 是零就不管。
     pub fn award_toward(&mut self, w: &impl Blocks, pos: DVec3, dir: DVec3, amount: i32) {
         let (from, border) = (self.orbs.len(), self.border.bounds());
-        self.split_xp(pos, dir, amount);
+        self.split_xp(pos, dir, amount, |p| w.column_loaded(p.x, p.z));
         for o in &mut self.orbs[from..] {
             unstick(w, &border, o);
         }
     }
 
     /// 拆开、并进旁边已有的，剩下的生成新球，排在 `orbs` 末尾。
-    fn split_xp(&mut self, pos: DVec3, dir: DVec3, mut amount: i32) {
+    fn split_xp(&mut self, pos: DVec3, dir: DVec3, mut amount: i32, loaded: impl Fn(IVec3) -> bool) {
         while let Some(&value) = VALUES.iter().find(|v| **v <= amount) {
             amount -= value;
             // `tryMergeToExisting`
             let around = Aabb::new(pos - 0.5, pos + 0.5);
             let key = self.int(40) as u32;
-            if let Some(o) = self.orbs.iter_mut().find(|o| o.can_merge(key, value) && o.bbox().intersects(&around)) {
+            if let Some(o) = self.orbs.iter_mut().find(|o| o.can_merge(key, value) && o.bbox().intersects(&around) && loaded(o.pos.floor().as_ivec3())) {
                 o.count = o.count.saturating_add(1);
                 o.age = 0;
                 continue;
@@ -386,7 +386,7 @@ impl Edits<'_> {
     /// 见 [`Level::award`]。
     pub fn award(&mut self, pos: DVec3, amount: i32) {
         let (from, border) = (self.lv.orbs.len(), self.lv.border.bounds());
-        self.lv.split_xp(pos, DVec3::ZERO, amount);
+        self.lv.split_xp(pos, DVec3::ZERO, amount, |p| self.world.loaded(p.x >> 4, p.z >> 4));
         for i in from..self.lv.orbs.len() {
             let mut o = self.lv.orbs[i].clone();
             unstick(self, &border, &mut o);
@@ -417,7 +417,7 @@ impl Edits<'_> {
             // `scanForMerges`：位置要到后面才变，先并后飞一样
             if o.here() && o.tick % 20 == 1 {
                 let (around, key, value) = (o.bbox().inflate(DVec3::splat(0.5)), o.key, o.value);
-                for (_, other) in list.iter_mut().enumerate().filter(|(j, q)| *j != i && q.can_merge(key, value) && q.bbox().intersects(&around)) {
+                for (_, other) in list.iter_mut().enumerate().filter(|(j, q)| *j != i && q.can_merge(key, value) && q.bbox().intersects(&around) && self.loaded_at(q.pos.floor().as_ivec3())) {
                     o.count = o.count.saturating_add(other.count);
                     o.age = o.age.min(other.age);
                     other.count = 0;
@@ -494,7 +494,7 @@ impl Edits<'_> {
     pub(crate) fn blast_orbs(&mut self, c: DVec3, power: f32, hurts: bool) {
         for i in 0..self.lv.orbs.len() {
             let o = &self.lv.orbs[i];
-            if !crate::wind::reaches(c, power, o.pos) {
+            if !crate::wind::reaches(c, power, o.pos) || !self.loaded_at(o.pos.floor().as_ivec3()) {
                 continue;
             }
             let seen = self.seen_percent(c, &o.bbox());

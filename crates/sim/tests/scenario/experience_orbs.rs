@@ -308,3 +308,41 @@ fn stays_still_in_unloaded_chunk() {
     assert_eq!(lv.orbs.len(), 1);
     assert_eq!((lv.orbs[0].pos, lv.orbs[0].delta), (start, DVec3::ZERO));
 }
+
+/// experience-orbs / 经验球怎么动 / 合并（不能吸走隔壁未加载列的球）
+#[test]
+fn merge_stops_at_unloaded_column() {
+    struct Edge(Flat);
+    impl View for Edge {
+        fn block(&self, p: IVec3) -> BlockId {
+            View::block(&self.0, p)
+        }
+        fn loaded(&self, cx: i32, _: i32) -> bool {
+            cx == 0
+        }
+    }
+    let (w, mut lv) = new();
+    put(&mut lv, DVec3::new(15.9, 64.0, 0.5), 3).key = 1;
+    put(&mut lv, DVec3::new(16.1, 64.0, 0.5), 3).key = 41;
+    let frozen = lv.orbs[1].clone();
+    let edge = Edge(w);
+    lv.tick(&edge, IVec3::new(0, 64, 0), 0);
+    assert_eq!(lv.orbs.len(), 2);
+    assert_eq!(lv.orbs[1], frozen);
+    tick(&edge.0, &mut lv, 1);
+    assert_eq!(lv.orbs.len(), 1);
+    assert_eq!(lv.orbs[0].count, 2);
+}
+
+/// experience-orbs / 经验球怎么动 / 落下和弹起（球自己能触发木压力板）
+#[test]
+fn orb_triggers_wooden_plate() {
+    for (plate, powered) in [("oak_pressure_plate", true), ("stone_pressure_plate", false)] {
+        let (w, mut lv) = new();
+        let at = IVec3::new(0, 64, 0);
+        w.set(at, block(plate));
+        put(&mut lv, at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 1);
+        tick(&w, &mut lv, 1);
+        assert_eq!(world::blocks::reg().is(View::block(&w, at), "powered", "true"), powered, "{plate}");
+    }
+}
