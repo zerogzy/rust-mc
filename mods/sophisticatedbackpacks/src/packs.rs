@@ -1387,6 +1387,7 @@ impl Upgrade<Stack> {
             }
             match fits {
                 Some((o, time)) if burn > 0 => {
+                    let time = recipes.nominal_time("furnace", time);
                     self.set_num(num::COOK_TOTAL, time as i64);
                     cook += 1;
                     if cook >= time as i64 {

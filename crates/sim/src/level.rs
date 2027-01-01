@@ -1977,7 +1977,7 @@ impl Edits<'_> {
             let (o, ticks) = recipes.cook_in(station, s.id)?;
             Some((o, recipes.cooking_time(station, s.id, ticks)))
         });
-        let duration = |ticks: i32, speed: f32| if speed > 0.0 { (ticks as f32 / speed).ceil() as i32 } else { ticks };
+        let duration = crate::rules::Rules::duration;
         let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.same(&o.0) && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if timer[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if timer[0] <= 0 && let Some((_, time)) = fits {

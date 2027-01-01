@@ -139,7 +139,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
                 Some(_) => return None,
                 None => i32::from(r.smelt_in(block, *ingredients.first()?)?.1),
             };
-            let time = time as u32;
+            let time = r.display_time(block, *ingredients.first()?, time) as u32;
             Some(entry(
                 vec![slot(1.0, 1.0, Role::In, stacks(ingredients)), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out.clone()])],
                 vec![Part::Cook(if w == 82.0 { 26.0 } else { (w - 24.0) / 2.0 }, 17.0, time), Part::Flame(1.0, 20.0, 300), Part::Seconds(time / 20)],
@@ -171,7 +171,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
             let time = if default { burn / speed } else { burn };
             entry(
                 vec![slot(1.0, 17.0, Role::In, stacks(&[i]))],
-                vec![Part::Flame(1.0, 0.0, (time as u32).max(1)), Part::Count(burn as f32 / 200.0)],
+                vec![Part::Flame(1.0, 0.0, (time as u32).max(1)), Part::Count(time as f32 / r.nominal_time(block, 200).max(1) as f32)],
                 Some(Place::Fuel(i)),
             )
         });

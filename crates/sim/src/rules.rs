@@ -55,6 +55,7 @@ pub struct Rules {
     /// 燃料槽和界面只看组件与参考值，点火再用实际上下文求值。
     pub(crate) fuel_sources: HashMap<BlockId, String>,
     pub(crate) speed_provider: bool,
+    pub(crate) speeds: HashMap<&'static str, f32>,
     fast_base: std::collections::HashSet<(&'static str, BlockId)>,
     /// 配方书：合成的在前，烧的在后。
     pub book: Vec<Recipe>,
@@ -628,6 +629,21 @@ impl Rules {
         } else {
             ticks
         }
+    }
+
+    /// 没有实际点火上下文时，配方查看和背包升级用该炉种的参考倍率。
+    pub fn nominal_time(&self, station: &'static str, ticks: i32) -> i32 {
+        let fallback = if matches!(station, "blast_furnace" | "smoker") { 2.0 } else { 1.0 };
+        let speed = self.speeds.get(station).copied().unwrap_or(fallback);
+        Self::duration(ticks, speed)
+    }
+
+    pub fn display_time(&self, station: &'static str, id: BlockId, ticks: i32) -> i32 {
+        self.nominal_time(station, self.cooking_time(station, id, ticks))
+    }
+
+    pub(crate) fn duration(ticks: i32, speed: f32) -> i32 {
+        if speed > 0.0 { (ticks as f32 / speed).ceil() as i32 } else { ticks }
     }
 
     fn jar_cooked(&self, station: &str, id: BlockId) -> Option<(Stack, i32)> {

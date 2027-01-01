@@ -407,6 +407,9 @@ fn 点火时才按速度提供器计算总时长() {
     packs.recipe("smelt", cooking("minecraft:smelting", "minecraft:flint", "minecraft:glass", 1, 5));
     let (mut g, mut w) = game(&packs);
     put(&mut g, &mut w, AT, block("furnace"), &[st("flint", 2), st("coal", 1), None]);
+    let bytes = g.lv.recipes.encode_recipes().unwrap();
+    let client = sim::rules::WorldRules::decode_recipes(&bytes).unwrap();
+    assert_eq!(client.nominal_time("furnace", 5), 3);
     ticks(&mut g, &mut w, 2);
     assert_eq!(g.lv.entities[&AT].furnace_times()[2..], [2, 3]);
     assert_eq!(items(&g, AT)[2], None);

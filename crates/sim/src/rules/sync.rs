@@ -41,6 +41,8 @@ struct Table {
     groups: [usize; 4],
     book: Vec<Row>,
     split: bool,
+    speeds: [Option<f32>; 3],
+    fast_base: Vec<(u8, BlockId)>,
     cut: Vec<(BlockId, Vec<Product>)>,
     smelt: Vec<(BlockId, (BlockId, u16))>,
     camp: Vec<(BlockId, (BlockId, u16))>,
@@ -68,12 +70,16 @@ impl WorldRules {
     pub fn encode_recipes(&self) -> Option<Vec<u8>> {
         let mut tags: Vec<_> = self.tags.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         tags.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut fast_base: Vec<_> = self.fast_base.iter().map(|&(s, id)| (station(s), id)).collect();
+        fast_base.sort_unstable();
         let t = Table {
             generation: self.generation,
             groups: [self.shaped.len(), self.loose.len(), self.transmute.len(), self.imbue.len()],
             book: self.book.iter().map(|r| Row(r.w, r.h, r.key.clone(), Product::from_stack(&r.out),
                 r.cook, r.page.clone(), r.group.clone(), r.station.map(station))).collect(),
             split: self.split_cooking,
+            speeds: [0, 1, 2].map(|i| self.speeds.get(STATIONS[i]).copied()),
+            fast_base,
             cut: sorted(&self.cut, |id, v| (id, v.iter().map(Product::from_stack).collect())),
             smelt: sorted(&self.smelt, |id, &v| (id, v)),
             camp: sorted(&self.campfire, |id, &v| (id, v)),
@@ -91,6 +97,16 @@ impl WorldRules {
         if !t.bounded() { return None }
         let mut r = Rules { generation: t.generation, split_cooking: t.split, remain: rules().remain.clone(), compost: rules().compost.clone(), ..Default::default() };
         let [a, b, c, d] = t.groups;
+        for (name, speed) in STATIONS.into_iter().zip(t.speeds) {
+            if let Some(speed) = speed {
+                if !speed.is_finite() { return None }
+                r.speeds.insert(name, speed);
+            }
+        }
+        for (s, id) in t.fast_base {
+            if !matches!(s, 1 | 2) || !item(id) { return None }
+            r.fast_base.insert((STATIONS[s as usize], id));
+        }
         if a + b + c + d > t.book.len() { return None }
         for (i, Row(w, h, key, out, cook, page, group, s)) in t.book.into_iter().enumerate() {
             if key.is_empty() || key.len() > 9 || key.iter().any(|ids| !valid(ids))
@@ -156,6 +172,7 @@ fn valid(ids: &[BlockId]) -> bool {
 impl Table {
     fn bounded(&self) -> bool {
         self.groups.iter().all(|&n| n <= MAX_ROWS)
+            && self.fast_base.len() <= MAX_ROWS
             && self.tags.iter().try_fold(0usize, |n, (_, ids)| n.checked_add(ids.len())).is_some_and(|n| n <= 1 << 20)
             && [self.book.len(), self.smelt.len(), self.camp.len(), self.cook.len(), self.cut.len(), self.tags.len(), self.fuel.len()]
                 .into_iter().all(|n| n <= MAX_ROWS)

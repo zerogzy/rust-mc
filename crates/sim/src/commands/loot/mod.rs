@@ -573,6 +573,22 @@ impl Loot {
             .filter_map(|(name, _)| name.strip_prefix("minecraft:cooking/").map(str::to_owned)).collect();
         rules.speed_provider = self.packs.iter().any(|p| p.data("context_float_provider", ".json")
             .any(|(name, _)| name.starts_with("minecraft:cooking/")));
+        if rules.speed_provider {
+            for station in ["furnace", "blast_furnace", "smoker"] {
+                let Some(block) = world::blocks::reg().default_of(station) else { continue };
+                let branch = if station == "furnace" { "minecraft:cooking/normal_speed_multiplier" } else { "minecraft:cooking/fast_speed_multiplier" };
+                let mut cx = NumCtx {
+                    book, block: Some(block), scoreboard: &Default::default(), storage: &Default::default(),
+                    this: None, target: None, clock: 0, raining: false, thundering: false, random: 0,
+                };
+                if let Some(n) = book.numbers.get(Provider::Float, "minecraft:cooking/speed_default").or_else(|| book.numbers.get(Provider::Float, branch)) {
+                    match cx.float(n) {
+                        Ok(speed) if speed.is_finite() => { rules.speeds.insert(station, speed); }
+                        _ => warn(format!("烧制速度提供器在 {station} 求值失败，界面沿用默认倍率")),
+                    }
+                }
+            }
+        }
         if changed.is_empty() {
             return;
         }
