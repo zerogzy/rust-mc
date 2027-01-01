@@ -611,7 +611,7 @@ impl Rules {
             "smoker" => self.campfire(id).is_some(),
             _ => return Some((out, time)),
         };
-        ok.then_some((out, time / 2))
+        ok.then_some((out, (time / 2).max(1)))
     }
 
     /// 这种炉子（方块短名）烧它出什么、烧多少刻：先看 [`Self::smelt_in`]，再看模组 jar 里这种炉子的配方，后者一次可以出

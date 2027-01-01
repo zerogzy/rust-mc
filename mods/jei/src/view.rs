@@ -486,14 +486,16 @@ impl View {
             Part::Plus(x, y) => sprite(g, "recipe_plus_sign", ox + x, oy + y),
             Part::Cook(x, y, n) => {
                 sprite(g, "recipe_arrow", ox + x, oy + y);
-                let w = (ticks % n as u64 * 22 / n as u64) as f32;
+                let period = u64::from(n.max(1));
+                let w = (ticks % period * 22 / period) as f32;
                 if w > 0.0 {
                     part(g, "recipe_arrow_filled", ox + x, oy + y, [0.0, 0.0, w, 16.0]);
                 }
             }
             Part::Flame(x, y, n) => {
                 sprite(g, "flame_empty", ox + x, oy + y);
-                let gone = (ticks % n as u64 * 14 / n as u64) as f32;
+                let period = u64::from(n.max(1));
+                let gone = (ticks % period * 14 / period) as f32;
                 part(g, "flame", ox + x, oy + y + gone, [0.0, gone, 14.0, 14.0 - gone]);
             }
             Part::Seconds(n) => {

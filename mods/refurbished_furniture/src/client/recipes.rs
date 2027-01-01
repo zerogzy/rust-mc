@@ -21,7 +21,7 @@ pub fn all() -> Vec<Category> {
     let own = |n: &str| Stack::named(&format!("{NS}{n}"), 1);
     let named = |l: &[&str]| l.iter().filter_map(|n| own(n)).collect::<Vec<_>>();
     // 画在底图上的格子
-    let bare = |x: f32, y: f32, role: Role, items: Vec<Stack>| RecipeSlot { x, y, role, big: false, bare: true, items };
+    let bare = |x: f32, y: f32, role: Role, items: Vec<Stack>| RecipeSlot { x, y, role, big: false, bare: true, items: items.into() };
     let plain = |slots, parts| Entry { slots, parts, shapeless: false, nth: 0, place: None };
     let mut out = Vec::new();
     let mut add = |uid: &'static str, icon: &str, w: f32, h: f32, stations: &[&str], list: Vec<Entry>| {

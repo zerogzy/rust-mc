@@ -998,7 +998,7 @@ pub fn printing() -> Category {
                 slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, items)
             })
             .collect();
-        slots.push(slot(95.0, 10.0, Role::Out, vec![Stack { count: p.count as u8, ..Stack::new(p.id, 1) }]));
+        slots.push(slot(95.0, 10.0, Role::Out, [Stack { count: p.count as u8, ..Stack::new(p.id, 1) }].into()));
         Entry { slots, parts: vec![Part::Arrow(61.0, 10.0)], shapeless: false, place: None, nth: 0 }
     });
     Category {

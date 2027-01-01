@@ -4,6 +4,7 @@
 
 use crate::BookRecipe;
 use crate::{BlockId, Hooks, Registrar, Stack};
+use std::sync::Arc;
 
 /// 一格的用途（照 `RecipeIngredientRole`）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,7 +24,7 @@ pub struct RecipeSlot {
     /// 底图上已经画了格子。
     pub bare: bool,
     /// 能放的东西，一秒换一个。
-    pub items: Vec<Stack>,
+    pub items: Arc<[Stack]>,
 }
 
 /// 格子以外画的东西。贴图写完整的名字（`minecraft:textures/….png`），都是 256×256 的。

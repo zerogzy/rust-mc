@@ -4,7 +4,7 @@ use modapi::client::overlay::RecipeSource;
 use modapi::client::recipe_view::{Category, Entry, Part, Place, RecipeSlot, Role};
 use modapi::{BlockId, BookRecipe, Stack, WorldRules, rules};
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 static TABLE: OnceLock<Vec<Category>> = OnceLock::new();
 
@@ -46,7 +46,7 @@ fn find_in(table: &[Category], key: &str) -> Option<(usize, usize)> {
     Some((c, table[c].list.iter().position(|e| e.key(uid) == key)?))
 }
 
-fn slot(x: f32, y: f32, role: Role, items: Vec<Stack>) -> RecipeSlot {
+fn slot(x: f32, y: f32, role: Role, items: Arc<[Stack]>) -> RecipeSlot {
     RecipeSlot { x, y, role, big: role == Role::Out, bare: false, items }
 }
 
@@ -54,7 +54,7 @@ fn entry(slots: Vec<RecipeSlot>, parts: Vec<Part>, place: Option<Place>) -> Entr
     Entry { slots, parts, shapeless: false, place, nth: 0 }
 }
 
-fn stacks(ids: &[BlockId]) -> Vec<Stack> {
+fn stacks(ids: &[BlockId]) -> Arc<[Stack]> {
     ids.iter().map(|&i| Stack::new(i, 1)).collect()
 }
 
@@ -71,7 +71,8 @@ fn cell(i: usize, w: usize, h: usize) -> usize {
 }
 
 fn crafting(r: &BookRecipe, out: Vec<Stack>, place: Option<Place>) -> Entry {
-    let mut slots: Vec<RecipeSlot> = (0..9).map(|i| slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, vec![])).collect();
+    let empty: Arc<[Stack]> = [].into();
+    let mut slots: Vec<RecipeSlot> = (0..9).map(|i| slot((i % 3 * 18 + 1) as f32, (i / 3 * 18 + 1) as f32, Role::In, Arc::clone(&empty))).collect();
     let size = match r.key.len() {
         _ if r.w > 0 => (r.w, r.h),
         5.. => (3, 3),
@@ -83,7 +84,7 @@ fn crafting(r: &BookRecipe, out: Vec<Stack>, place: Option<Place>) -> Entry {
             s.items = stacks(k);
         }
     }
-    slots.push(slot(95.0, 19.0, Role::Out, out));
+    slots.push(slot(95.0, 19.0, Role::Out, out.into()));
     // 地图要的是那一张，没法自动摆
     let place = place.filter(|_| !r.key.iter().any(|k| k.iter().any(|&i| ["filled_map", "firework_star"].contains(&Stack::new(i, 1).name()))));
     Entry { shapeless: r.w == 0, ..entry(slots, vec![Part::Arrow(61.0, 19.0)], place) }
@@ -120,7 +121,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
         .collect();
     add("crafting", "crafting_table", 116.0, 54.0, &["crafting_table", "crafter"], list);
 
-    let cut = |&i: &BlockId| r.cut(i).iter().map(move |o| entry(vec![slot(1.0, 9.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o.clone()])], vec![Part::Arrow(26.0, 9.0)], None));
+    let cut = |&i: &BlockId| r.cut(i).iter().map(move |o| entry(vec![slot(1.0, 9.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, [o.clone()].into())], vec![Part::Arrow(26.0, 9.0)], None));
     add("stonecutting", "stonecutter", 82.0, 34.0, &["stonecutter"], all.iter().flat_map(cut).collect());
 
     let furnaces = [
@@ -130,7 +131,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
     ];
     let fuels = furnaces.map(|(_, _, block, _, _)| fuels_for(block));
     for ((uid, _, block, w, _), fuels) in furnaces.into_iter().zip(&fuels) {
-        let any_fuel: Vec<_> = fuels.iter().map(|&(_, i)| Stack::new(i, 1)).collect();
+        let any_fuel: Arc<[Stack]> = fuels.iter().map(|&(_, i)| Stack::new(i, 1)).collect();
         let list = r.book.iter().enumerate().filter(|(_, b)| b.cook > 0).filter_map(|(i, b)| {
             let ingredients = b.key.first()?;
             // 模组 jar 的只归写明的那种炉子（mod-recipes-loot design.md D2）
@@ -141,7 +142,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
             };
             let time = r.display_time(block, *ingredients.first()?, time) as u32;
             Some(entry(
-                vec![slot(1.0, 1.0, Role::In, stacks(ingredients)), slot(1.0, 37.0, Role::Show, any_fuel.clone()), slot(w - 21.0, 19.0, Role::Out, vec![b.out.clone()])],
+                vec![slot(1.0, 1.0, Role::In, stacks(ingredients)), slot(1.0, 37.0, Role::Show, Arc::clone(&any_fuel)), slot(w - 21.0, 19.0, Role::Out, [b.out.clone()].into())],
                 vec![Part::Cook(if w == 82.0 { 26.0 } else { (w - 24.0) / 2.0 }, 17.0, time), Part::Flame(1.0, 20.0, 300), Part::Seconds(time / 20)],
                 book_place(i),
             ))
@@ -152,7 +153,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
     let camp = |&i: &BlockId| {
         let (o, time) = r.campfire_cook(i)?;
         Some(entry(
-            vec![slot(1.0, 1.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, vec![o])],
+            vec![slot(1.0, 1.0, Role::In, stacks(&[i])), slot(61.0, 9.0, Role::Out, [o].into())],
             vec![Part::Cook(26.0, 7.0, time as u32), Part::Flame(1.0, 20.0, 300), Part::Seconds(time as u32 / 20)],
             None,
         ))
@@ -179,7 +180,7 @@ fn build(src: &dyn RecipeSource, r: &WorldRules) -> Vec<Category> {
     }
 
     let anvil = src.anvil().into_iter().map(|(a, b, o)| {
-        let mut slots = vec![slot(1.0, 1.0, Role::In, vec![a]), slot(50.0, 1.0, Role::In, b), slot(108.0, 1.0, Role::Out, vec![o])];
+        let mut slots = vec![slot(1.0, 1.0, Role::In, [a].into()), slot(50.0, 1.0, Role::In, b.into()), slot(108.0, 1.0, Role::Out, [o].into())];
         slots[2].big = false;
         entry(slots, vec![Part::Plus(27.0, 3.0), Part::Arrow(76.0, 1.0)], None)
     });
