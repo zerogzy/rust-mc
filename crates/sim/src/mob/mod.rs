@@ -811,6 +811,11 @@ impl Grid {
     }
 }
 
+enum PlayerCredit {
+    Online(u32),
+    Owner([i32; 4]),
+}
+
 pub struct Mobs {
     pub list: Vec<Mob>,
     pub shots: Vec<Shot>,
@@ -1219,28 +1224,32 @@ impl Mobs {
         true
     }
 
-    fn credit_player(&self, by: u32) -> Option<u32> {
+    fn credit_player(&self, by: u32) -> Option<PlayerCredit> {
         if is_player(by) {
-            return Some(by);
+            return Some(PlayerCredit::Online(by));
         }
         if by == 0 {
             return None;
         }
         let wolf = self.get(by).filter(|m| m.kind == Kind::Wolf && m.has(flag::TAME))?;
-        match wolf.owner {
-            None => Some(PLAYER),
-            Some(uuid) => self.people.iter().find(|p| p.1 == uuid).map(|p| p.0),
-        }
+        // LivingEntity.java:1375–1388 直接记狼主人的 UUID，结算事件时才查他在不在线。
+        Some(wolf.owner.map_or(PlayerCredit::Online(PLAYER), PlayerCredit::Owner))
     }
 
-    fn remember_player(people: &[(u32, [i32; 4])], m: &mut Mob, who: u32) {
-        if let Some(&(_, uuid)) = people.iter().find(|p| p.0 == who) {
-            m.player_credit = Some((uuid, 100));
-            m.local_credit = None;
-        } else {
-            m.player_credit = None;
-            m.local_credit = Some((who, 100));
-        }
+    fn remember_player(people: &[(u32, [i32; 4])], m: &mut Mob, credit: PlayerCredit) {
+        let uuid = match credit {
+            PlayerCredit::Owner(uuid) => uuid,
+            PlayerCredit::Online(who) => {
+                let Some(&(_, uuid)) = people.iter().find(|p| p.0 == who) else {
+                    m.player_credit = None;
+                    m.local_credit = Some((who, 100));
+                    return;
+                };
+                uuid
+            }
+        };
+        m.player_credit = Some((uuid, 100));
+        m.local_credit = None;
     }
 
     fn credited(&self, m: &Mob) -> Option<u32> {

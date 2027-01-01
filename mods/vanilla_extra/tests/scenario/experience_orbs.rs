@@ -106,6 +106,39 @@ fn kill_many(name: Kind, baby: bool, n: usize) -> Vec<i32> {
         .collect()
 }
 
+// ExperienceOrb.java:156–175 缓存目标只看距离和旁观状态。
+#[test]
+fn 死亡动画结束保留目标直到离线() {
+    let (mut g, mut w) = arena();
+    let mut orb = sim::orb::Orb::new(FEET + DVec3::X * 5.0, DVec3::ZERO, 3);
+    orb.following = Some(g.id);
+    g.lv.orbs.push(orb);
+    g.player.vitals.health = 0.0;
+    g.player.vitals.death_time = 21;
+    tick(&mut g, &mut w);
+    assert!(!g.lv.bodies.iter().any(|b| b.id == g.id));
+    assert_eq!(g.lv.orbs[0].following, Some(g.id));
+    g.lv.orbs[0].pos.x += 10000.0;
+    g.lv.forget(g.id);
+    assert_eq!(g.lv.orbs[0].following, None);
+}
+
+#[test]
+fn 主人离线的驯狼击杀仍给经验() {
+    let (mut g, mut w) = arena();
+    let at = FEET + DVec3::X * 12.0;
+    let id = g.mobs.spawn(kind("zombie"), at, false, false);
+    let other = g.mobs.spawn(Kind::Wolf, at + DVec3::Z, false, false);
+    let wolf = g.mobs.get_mut(other).unwrap();
+    wolf.set(sim::mob::flag::TAME, true);
+    wolf.owner = Some([1, 2, 3, 4]);
+    let i = g.mobs.find(id).unwrap();
+    assert!(g.mobs.hurt_from(&game::access::Sight(&w), i, 50.0, sim::vitals::Cause::Mob(Kind::Wolf), other, None, 0.0));
+    assert_eq!(g.mobs.get(id).unwrap().player_credit, Some(([1, 2, 3, 4], 100)));
+    tick(&mut g, &mut w);
+    assert_eq!(points(&g), 5);
+}
+
 // experience-orbs / 打死生物给经验 / 各种生物（牛）
 #[test]
 fn 牛给一到三点() {

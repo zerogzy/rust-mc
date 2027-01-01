@@ -66,7 +66,7 @@ pub struct Rules {
     /// 熔炉一族烧的是哪条配方：（炉子的方块短名，物品）→ 完整 id；老模块的烧炼没有 id，不在里面（experience-orbs design.md D7）。
     cooked: HashMap<(&'static str, BlockId), Name>,
     /// 上面那些配方烧成一次给几点经验（`AbstractCookingRecipe.experience`）。
-    cook_xp: HashMap<Name, f32>,
+    cook_xp: HashMap<String, f32>,
     /// 模组登记的配方类型的配方。
     pub(crate) custom: crate::recipes::Custom,
     /// 模组 jar 的战利品表和全局修改器。
@@ -112,7 +112,7 @@ fn vanilla_cooking(r: &mut Rules) {
             continue;
         };
         let id = Name::new(&format!("minecraft:{name}"));
-        r.cook_xp.insert(id, xp);
+        r.cook_xp.insert(id.as_str().to_owned(), xp);
         // 与 from_json 一样按合入模组后的标签展开。多个标签重叠时以实际产物为准。
         for n in from.split('|') {
             let single = reg().item(n);
@@ -604,7 +604,7 @@ impl Rules {
     }
 
     /// 这条烧炼配方烧成一次给几点经验；没有这条配方是 None。
-    pub(crate) fn cook_xp(&self, recipe: &Name) -> Option<f32> {
+    pub(crate) fn cook_xp(&self, recipe: &str) -> Option<f32> {
         self.cook_xp.get(recipe).copied()
     }
 

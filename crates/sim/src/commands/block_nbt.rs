@@ -246,7 +246,7 @@ pub(crate) fn load(e: &mut Edits, p: IVec3, c: &Compound) {
                 Some(Tag::Compound(t)) => {
                     // 同一配方的短名与完整名只算一次，和存读经过映射表的结果一致。
                     let used: std::collections::BTreeMap<_, _> = t.iter().filter_map(|(id, n)| Some((super::full_id(id), n.as_f64()? as i32))).collect();
-                    used.into_iter().map(|(id, n)| (Name::new(&id), n)).collect()
+                    used.into_iter().collect()
                 }
                 _ => Vec::new(),
             };

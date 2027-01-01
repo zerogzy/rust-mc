@@ -140,7 +140,8 @@ pub(crate) struct Film {
     saw_stack: bool,
     collector: u32,
     xp: i32,
-    truth: Option<Receiver<Option<(i32, u16)>>>,
+    truth: Option<Receiver<Option<(u64, i32, u16)>>>,
+    sampled: Option<(u64, i32, u16)>,
 }
 
 impl Film {
@@ -319,7 +320,7 @@ impl Film {
         Ok(true)
     }
 
-    fn record(&mut self, app: &mut App) -> Result<bool, String> {
+    fn record(&mut self, app: &mut App, server: &Server<'_>) -> Result<bool, String> {
         app.camera.replica.chat.lines.clear();
         let now = app.camera.game.ticks;
         let orbs = &app.camera.game.lv.orbs;
@@ -361,7 +362,7 @@ impl Film {
             4 => elapsed >= 14 && gap >= if self.stage == MINING { 3 } else { 7 },
             5 => self.saw_pickup.is_some() && !app.fx.orb_copies.is_empty() && gap >= 1,
             6 => gap >= 2,
-            7 => gap >= 4 && self.settled(app),
+            7 => gap >= 4 && self.settled(app) && self.verify(app, server)?,
             _ => return Ok(true),
         };
         if capture && !self.takes() {
@@ -402,11 +403,24 @@ impl Film {
             return if c.player.xp.total == self.xp { Ok(true) } else { Err("旁观者的经验变了".into()) };
         }
         let damage = c.inv.selected_stack().map(|s| s.damage);
+        // 服务端回调走进程内通道，可能先于同刻的经验包。只采样一次，等副本走完该刻再对账和拍照。
+        if let Some((time, total, worn)) = self.sampled {
+            if c.lv.time < time {
+                return Ok(false);
+            }
+            if total != c.player.xp.total || Some(worn) != damage {
+                return Err(format!("经验或工具耐久不同步：服务端第 {time} 刻 {total} {worn}，客户端第 {} 刻 {} {damage:?}", c.lv.time, c.player.xp.total));
+            }
+            return Ok(true);
+        }
         if let Some(truth) = &self.truth {
             use std::sync::mpsc::TryRecvError;
             return match truth.try_recv() {
-                Ok(Some((total, worn))) if total == c.player.xp.total && Some(worn) == damage => Ok(true),
-                Ok(got) => Err(format!("经验或工具耐久不同步：服务端 {got:?}，客户端 {} {damage:?}", c.player.xp.total)),
+                Ok(Some(sample)) => {
+                    self.sampled = Some(sample);
+                    Ok(false)
+                }
+                Ok(None) => Err("服务端没有拾取者或手持工具".into()),
                 Err(TryRecvError::Empty) => Ok(false),
                 Err(TryRecvError::Disconnected) => Err("服务端没有返回拾取结果".into()),
             };
@@ -414,7 +428,7 @@ impl Film {
         let (tx, rx) = channel();
         let id = self.collector;
         server.post(app, Box::new(move |g| {
-            let seen = g.people().find(|p| p.id == id).and_then(|p| p.inv.selected_stack().map(|s| (p.player.xp.total, s.damage)));
+            let seen = g.people().find(|p| p.id == id).and_then(|p| p.inv.selected_stack().map(|s| (g.lv.time, p.player.xp.total, s.damage)));
             let _ = tx.send(seen);
         }))?;
         self.truth = Some(rx);
@@ -437,7 +451,7 @@ impl Film {
                 let ready = if self.witness && self.marked("ready") { true } else { self.ready(app) };
                 ready && self.trigger(app, server)?
             }
-            Step::Film => self.record(app)?,
+            Step::Film => self.record(app, server)?,
             Step::Verify => self.verify(app, server)?,
             Step::Finish => {
                 if !self.witness && !self.marked("done") {
@@ -449,6 +463,7 @@ impl Film {
                 self.saw_pickup = None;
                 self.saw_stack = false;
                 self.truth = None;
+                self.sampled = None;
                 self.since = Instant::now();
                 self.step = Step::Setup;
                 return Ok(false);
@@ -491,7 +506,7 @@ impl App {
             Film {
                 sync, witness, stage: 0, step: Step::Setup, since: Instant::now(), teleport: 0, start: 0, last: 0,
                 shots: 0, pending: None, saving: Vec::new(), attacking: false, saw_orb: false, saw_pickup: None,
-                saw_stack: false, collector: 0, xp: 0, truth: None,
+                saw_stack: false, collector: 0, xp: 0, truth: None, sampled: None,
             }
         };
         self.hide_gui = film.stage < MINING;

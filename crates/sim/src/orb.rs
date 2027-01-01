@@ -141,8 +141,8 @@ impl Orb {
         // 出现的那一刻由副本跳过。
         self.tick = self.tick.wrapping_add(1);
         self.pushed(w);
-        let (below, fall) = self.fly(w, border, players, None);
-        self.touch(w);
+        let (below, fall) = self.fly(w, border, players, None, &mut Vec::new());
+        self.touch(w, &mut Vec::new());
         self.finish_move(below, fall);
     }
 
@@ -217,7 +217,7 @@ impl Orb {
     }
 
     /// `ExperienceOrb.tick` 去掉合并、消失的部分。`dice` 只有服务端有：岩浆里往哪边蹦、卡住了往外挤。
-    fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>) -> (world::BlockId, f64) {
+    fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>, boxes: &mut Vec<Aabb>) -> (world::BlockId, f64) {
         let water = self.eye_in_water(w);
         let lava = crate::fluid::fluid_of(block(w, self.pos.floor().as_ivec3())).is_some_and(|f| f.lava());
         if water {
@@ -233,9 +233,8 @@ impl Orb {
         self.follow(players);
         // 移动扫过的区域包含起点，通常查一次就能同时判定起点有没有卡住和这一步怎么碰撞。
         let bb = self.bbox();
-        let mut boxes = Vec::new();
         let mut reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
-        collect(w, &reach, Ctx::default(), &mut boxes);
+        collect(w, &reach, Ctx::default(), boxes);
         let colliding = boxes.iter().any(|b| b.intersects(&bb));
         if colliding && !water && !lava {
             self.delta.y += GRAVITY;
@@ -250,10 +249,10 @@ impl Orb {
         let fall = self.delta.y;
         if colliding {
             reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
-            collect(w, &reach, Ctx::default(), &mut boxes);
+            collect(w, &reach, Ctx::default(), boxes);
         }
-        border.walls(self.pos, &reach, &mut boxes);
-        (self.shift(w, &boxes), fall)
+        border.walls(self.pos, &reach, boxes);
+        (self.shift(w, boxes), fall)
     }
 
     /// 接触方块的效果结算完再减速、反弹。
@@ -318,7 +317,7 @@ impl Orb {
     }
 
     /// `checkInsideBlocks`：快速移动时也要算途中穿过的格子，同一格只算一次。
-    fn touch(&mut self, w: &impl Blocks) -> Contact {
+    fn touch(&mut self, w: &impl Blocks, hits: &mut Vec<(f64, IVec3)>) -> Contact {
         let mut contact = Contact::default();
         let end = self.bbox();
         let from = self.old;
@@ -358,7 +357,7 @@ impl Orb {
             // 原版每刻最多沿途查 16 步，最后还检查终点。避免异常速度导致遍历巨大的包围盒。
             let stop = from + (to - from).clamp_length_max(16.0);
             let path = Aabb::at_feet(from, SIZE, SIZE).expand_towards(stop - from);
-            let mut hits = Vec::new();
+            hits.clear();
             for p in cells(&path, 1e-5) {
                 let lo = p.as_dvec3();
                 if let Some(t) = swept(lo, lo + 1.0, from, stop) {
@@ -366,7 +365,7 @@ impl Orb {
                 }
             }
             hits.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            for &(_, p) in &hits {
+            for &(_, p) in hits.iter() {
                 visit(p);
             }
             if from.distance_squared(to) > 256.0 {
@@ -488,10 +487,10 @@ impl Level {
     }
 
     /// 用 `recipe` 烧成 `n` 次该给几点，小数按几率进一（`AbstractFurnaceBlockEntity.createExperience`）；没有这条配方是 None。
-    pub fn smelt_xp(&mut self, recipe: &crate::item::Name, n: i32) -> Option<i32> {
+    pub fn smelt_xp(&mut self, recipe: &str, n: i32) -> Option<i32> {
         let all = n as f32 * crate::rules::rules().cook_xp(recipe)?;
         if !(0.0..i32::MAX as f32).contains(&all) {
-            world::log::warn(format!("烧炼配方 {} 的累计经验超出范围，跳过", recipe.as_str()));
+            world::log::warn(format!("烧炼配方 {recipe} 的累计经验超出范围，跳过"));
             return None;
         }
         let part = all - all.floor();
@@ -564,6 +563,9 @@ impl Level {
 impl Edits<'_> {
     /// 见 [`Level::award`]。
     pub fn award(&mut self, pos: DVec3, mut amount: i32) {
+        if self.lv.client_side {
+            return;
+        }
         let border = self.lv.border.bounds();
         let mut index = LargeAward::index(amount);
         while let Some(mut o) = self.lv.next_orb(pos, DVec3::ZERO, &mut amount, &mut index, |p| self.world.loaded(p.x >> 4, p.z >> 4)) {
@@ -576,11 +578,14 @@ impl Edits<'_> {
         if self.lv.orbs.is_empty() {
             return;
         }
-        let near: Vec<Near> = self.lv.bodies.iter().filter(|b| b.is_player()).map(|b| Near { id: b.id, pos: b.bbox.feet(), eye: b.eye, alive: b.living }).collect();
+        let near: Vec<Near> = self.lv.bodies.iter().filter(|b| b.is_player())
+            .map(|b| Near { id: b.id, pos: b.bbox.feet(), eye: b.eye, alive: b.living })
+            .chain(self.lv.dead_orb_targets.iter().copied()).collect();
         let border = self.lv.border.bounds();
         let mut list = std::mem::take(&mut self.lv.orbs);
         // 点数和编号余数这一刻不会变。只在有球扫描时建索引，组内仍按原顺序，位置读实时的。
         let mut groups = std::collections::HashMap::<(i32, u32), Vec<usize>>::new();
+        let (mut boxes, mut hits) = (Vec::new(), Vec::new());
         for i in 0..list.len() {
             let mut o = list[i].clone();
             if !o.here() || !self.loaded_at(o.pos.floor().as_ivec3()) {
@@ -613,9 +618,9 @@ impl Edits<'_> {
             }
             if o.here() {
                 let mut dice = *self.lv.dice();
-                let (below, fall) = o.fly(self, &border, &near, Some(&mut dice));
+                let (below, fall) = o.fly(self, &border, &near, Some(&mut dice), &mut boxes);
                 *self.lv.dice() = dice;
-                let contact = o.touch(self);
+                let contact = o.touch(self, &mut hits);
                 self.scorch(&mut o, contact);
                 o.finish_move(below, fall);
                 o.age = o.age.saturating_add(1);

@@ -79,8 +79,16 @@ with zipfile.ZipFile(sys.argv[1]) as jar:
         elif kind in OTHER:
             lines.append(f"{name} 1")
             if kind in COOKING:
-                raw = r["ingredient"]
+                raw = r.get("ingredient")
                 ingredients = raw if isinstance(raw, list) else [raw]
+                if not ingredients or not all(isinstance(t, str) and t.lstrip("#") for t in ingredients):
+                    sys.exit(f"{file} 的烧炼原料无效：{raw!r}")
+                result = r.get("result")
+                if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not result["id"]:
+                    sys.exit(f"{file} 的烧炼产物无效：{result!r}")
+                xp = r.get("experience")
+                if type(xp) not in (int, float) or not 0 <= xp < 2**31 - 1:
+                    sys.exit(f"{file} 的烧炼经验无效：{xp!r}")
                 need = "|".join("#" + short(t[1:]) if t.startswith("#") else short(t) for t in ingredients)
                 cooking.append(f"{name} {COOKING[kind]} {need} {short(r['result']['id'])} {r['experience']}")
         else:

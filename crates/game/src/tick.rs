@@ -397,8 +397,13 @@ impl Game {
     fn list_bodies(&mut self, shift: bool) {
         let list = &mut self.lv.bodies;
         list.clear();
+        let dead = &mut self.lv.dead_orb_targets;
+        dead.clear();
         // 先是不旁观、死了没过 20 刻的玩家（`tickDeath` 那时拿走身体）；事件里的下标按 [`players_in`] 分开
-        let body = |id: u32, p: &sim::player::Player, inv: &crate::inventory::Inventory, shift: bool| {
+        let mut body = |id: u32, p: &sim::player::Player, inv: &crate::inventory::Inventory, shift: bool| {
+            if p.mode != GameMode::Spectator && p.vitals.death_time >= 20 {
+                dead.push(sim::orb::Near { id, pos: p.pos, eye: p.eye_height_target() as f64, alive: false });
+            }
             (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), eye: p.eye_height_target() as f64, living: p.alive(), shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
         };
         if self.present {

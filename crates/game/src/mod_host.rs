@@ -144,6 +144,8 @@ impl Game {
 
     fn run_cmds(&mut self, cmds: Vec<Cmd>, w: &mut impl EditWorld) {
         crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        // 指定玩家的命令可能致死。事件给这个人的奖励不能留到换人以后执行。
+        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.answer(w);
     }
 

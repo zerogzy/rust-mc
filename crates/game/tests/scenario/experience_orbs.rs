@@ -386,6 +386,26 @@ fn 命令改别人的经验时奖励给目标() {
 }
 
 #[test]
+fn 世界额外一刻的死亡奖励只归死者() {
+    let mut g = hooked(|r| r.on::<LivingExperienceDrop>(Prio::Normal, |_, ctx| {
+        ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));
+    }));
+    g.set_me(Me::new("Alice", 1));
+    let mut b = Someone::new(Me::new("Bob", 2), GameMode::Survival);
+    b.player = Player::new(FEET, GameMode::Survival);
+    b.player.vitals.health = 0.0;
+    b.spawned = true;
+    b.inv = Default::default();
+    let bob = g.join(b);
+    g.world_only_tick(&mut Flat);
+    let got = |g: &mut Game| g.inv.items.iter().flatten().filter(|s| s.name() == "diamond").map(|s| i32::from(s.count)).sum::<i32>();
+    assert_eq!(g.as_player(bob, got), Some(1));
+    g.tick_all(&mut Flat, &mut [] as &mut [(u32, NoHost)]);
+    assert_eq!(got(&mut g), 0);
+    assert_eq!(g.as_player(bob, got), Some(1));
+}
+
+#[test]
 fn 生命值为零还没结算死亡时不捡球() {
     let mut g = game(GameMode::Survival);
     g.player.vitals.health = 0.0;

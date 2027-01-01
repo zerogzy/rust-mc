@@ -417,7 +417,13 @@ impl Game {
         self.ride_tick(w);
         self.moment(Moment::LevelPost, w);
         for id in self.ids() {
-            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &*w, &mut g.lv));
+            self.as_player(id, |g| {
+                if !g.player.alive() && !g.inv.death_dropped {
+                    crate::bus::settle_death(&mut g.player, &mut g.inv, &*w, &mut g.lv);
+                    // LivingExperienceDrop 的玩家命令要在换回房主之前执行。
+                    g.own_events(w);
+                }
+            });
         }
         self.pass_time();
         t

@@ -18,6 +18,14 @@ pub struct Xp {
 }
 
 impl Xp {
+    /// 损坏的进度不能当成整级数循环发放。高等级合法点数转成浮点时可能恰好舍入到 1。
+    pub fn sanitize(&mut self) {
+        self.level = self.level.max(0);
+        if !(0.0..=1.0).contains(&self.progress) {
+            self.progress = 0.0;
+        }
+    }
+
     /// 从 `level` 级升一级要多少点。
     pub fn needed(&self) -> i32 {
         match self.level {
@@ -77,6 +85,7 @@ impl Player {
     fn add_points(&mut self, g: Gain, ask: Ask) {
         let Some(n) = ask(self, g) else { return };
         let x = &mut self.xp;
+        x.sanitize();
         x.score = x.score.wrapping_add(n);
         x.progress += n as f32 / x.needed() as f32;
         x.total = x.total.wrapping_add(n).max(0);

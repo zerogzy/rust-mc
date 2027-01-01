@@ -52,6 +52,12 @@ fn 经验球两刻之间到包不能提前再飞一步() {
     assert_eq!(objects.orb(1).unwrap().pos, pos + DVec3::Y);
     objects.settle(true);
     assert!(!objects.of[&1].news);
+    let Some(Thing::Orb(orb)) = &mut objects.of.get_mut(&1).unwrap().thing else { panic!() };
+    orb.following = Some(42);
+    objects.forget_player(41);
+    assert_eq!(objects.orb(1).unwrap().following, Some(42));
+    objects.forget_player(42);
+    assert_eq!(objects.orb(1).unwrap().following, None);
 }
 
 #[derive(Default)]
@@ -84,12 +90,12 @@ impl Objects {
 
     /// 一刻的包收完、[`Self::settle`] 之前：没收到新位置的落沙、TNT、瓶子自己走一刻，和服务端算的一样
     /// （openspec 变更 net-entity-pace）。
-    pub fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[sim::orb::Near]) {
+    pub fn fly<'a>(&mut self, w: &impl Blocks, border: &Bounds, players: impl Fn() -> &'a [sim::orb::Near]) {
         for o in self.of.values_mut().filter(|o| !o.fresh) {
             if let Some(Thing::Orb(orb)) = &mut o.thing {
                 orb.age = orb.age.saturating_add(1);
                 if o.glide.on && !o.news {
-                    orb.replay(w, border, players);
+                    orb.replay(w, border, players());
                     o.glide.went = true;
                 }
             } else if o.glide.on && !o.news && let Some(t) = &mut o.thing {
@@ -182,6 +188,11 @@ impl Objects {
                 }
             }
         } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {
+            for &wire in &p.entity_ids {
+                if let (Class::Player, id) = unwire(wire) {
+                    self.forget_player(id);
+                }
+            }
             if p.entity_ids.first().and_then(|&id| mine(id)).is_none() {
                 return false;
             }
@@ -190,6 +201,14 @@ impl Objects {
             return false;
         }
         true
+    }
+
+    fn forget_player(&mut self, id: u32) {
+        for o in self.of.values_mut() {
+            if let Some(Thing::Orb(orb)) = &mut o.thing && orb.following == Some(id) {
+                orb.following = None;
+            }
+        }
     }
 
     fn data(&mut self, k: u32, v: &DataValue, items: &mut Items) -> Result<(), CodecError> {

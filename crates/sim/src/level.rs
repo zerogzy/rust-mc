@@ -237,7 +237,7 @@ pub struct BlockEntity {
     /// 还没装的战利品表和种子（commands-items design.md D10）：第一次打开时才掷。
     pub loot: Option<(String, i64)>,
     /// 熔炉一族：哪条配方（完整 id）烧成了几次，经验还没给（`AbstractFurnaceBlockEntity.recipesUsed`，experience-orbs design.md D7）。不发给客户端。
-    pub used: Vec<(crate::item::Name, i32)>,
+    pub used: Vec<(String, i32)>,
     /// 蜂箱里的蜜蜂，只在搬走的那份拷贝里有（[`crate::hooks::BlockSnapshot`]）；摆在世界里时记在 `Mobs::hives`。
     pub hive: Option<Box<crate::mob::bee::Hive>>,
 }
@@ -689,6 +689,8 @@ pub struct Level {
     pub events: Vec<Event>,
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
+    /// 死亡动画结束后仍在线的非旁观玩家。没有碰撞体，经验球仍能看见。
+    pub dead_orb_targets: Vec<crate::orb::Near>,
     /// [`Edits::bodies`] 用的，留着地方不用每刻重新要。
     body_cells: Vec<(IVec3, usize)>,
     pub loose: Vec<Loose>,
@@ -902,6 +904,7 @@ impl Level {
             notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
+            dead_orb_targets: Vec::new(),
             body_cells: Vec::new(),
             loose: Vec::new(),
             updates: Default::default(),
@@ -1592,7 +1595,7 @@ impl Edits<'_> {
         let survival = who.is_some_and(|w| !w.creative());
         if drop || survival {
             let mut list = if drop { self.drops(p, id, tool.clone()) } else { Vec::new() };
-            let mut xp = if drop { self.block_xp(p, id, &tool) } else { 0 };
+            let mut xp = if drop && !self.lv.client_side { self.block_xp(p, id, &tool) } else { 0 };
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
                 let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, xp, actor: who, block_entity: self.extra_at(p) };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
@@ -1638,7 +1641,7 @@ impl Edits<'_> {
 
     /// `Block.popExperience`：规则 `block_drops` 关着时不给。
     pub(crate) fn pop_xp(&mut self, p: IVec3, amount: i32) {
-        if amount > 0 && self.lv.game_rules.on(Rule::BLOCK_DROPS) {
+        if amount > 0 && !self.lv.client_side && self.lv.game_rules.on(Rule::BLOCK_DROPS) {
             self.award(p.as_dvec3() + 0.5, amount);
         }
     }
@@ -2073,9 +2076,9 @@ impl Edits<'_> {
                         }
                         // setRecipeUsed
                         if let Some(id) = rules().cooked_by(reg().block(id).name, s.id) {
-                            match be.used.iter_mut().find(|u| u.0 == id) {
+                            match be.used.iter_mut().find(|u| u.0 == id.as_str()) {
                                 Some(u) => u.1 = u.1.wrapping_add(1),
-                                None => be.used.push((id, 1)),
+                                None => be.used.push((id.as_str().to_owned(), 1)),
                             }
                         }
                         be.items[0] = s.with(s.count - 1);

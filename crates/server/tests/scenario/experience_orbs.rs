@@ -214,7 +214,7 @@ fn furnace_only_recipe_counts_survive() {
     b.data.fill(0);
     assert_eq!(b.used.len(), 1);
     let (g, _) = reload(saved(&g), w.block(AT.x, AT.y, AT.z));
-    assert_eq!(g.lv.entities[&AT].used, [(sim::item::Name::new(IRON), 3)]);
+    assert_eq!(g.lv.entities[&AT].used, [(IRON.to_owned(), 3)]);
 }
 
 /// experience-orbs / 熔炉给经验 / 存和读（没有 `RecipesUsed` 字段的旧存档照样能读，炉里的东西还在）

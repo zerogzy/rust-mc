@@ -83,9 +83,12 @@ impl Extra {
             }
             if station != "campfire" {
                 let id = crate::item::Name::new(&name);
-                r.cook_xp.entry(id).or_insert(xp);
+                r.cook_xp.entry(name).or_insert(xp);
                 for &i in &from {
-                    r.cooked.entry((station, i)).or_insert(id);
+                    // cook_in 优先用旧表。旧模块没登记配方名时不能借用 jar 的经验。
+                    if r.smelt_in(station, i).is_none() {
+                        r.cooked.entry((station, i)).or_insert(id);
+                    }
                 }
                 r.book.push(Recipe { w: 0, h: 0, key: vec![from], out, cook: time, page, group, station: Some(station) });
             }
@@ -441,6 +444,22 @@ fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16, f32), Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_smelt_does_not_borrow_jar_xp() {
+        let mut r = super::super::from_json(super::super::base());
+        let input = reg().item("iron_ore").unwrap();
+        let (out, time) = r.smelt_in("furnace", input).unwrap();
+        let mut extra = Extra::default();
+        extra.cook.push(Cook {
+            name: "test:overlap".into(), station: "furnace", from: Box::new([input]),
+            out: Stack::named("diamond", 1).unwrap(), time: 5, xp: 99.0, page: String::new(), group: String::new(),
+        });
+        extra.add(&mut r);
+        let (actual, duration) = r.cook_in("furnace", input).unwrap();
+        assert_eq!((actual.id, duration), (out, time));
+        assert!(r.cooked_by("furnace", input).is_none());
+    }
 
     #[test]
     fn invalid_cooking_xp() {

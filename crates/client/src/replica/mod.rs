@@ -127,14 +127,13 @@ impl Replica {
     pub fn fly(&mut self, me: &sim::player::Player) {
         let (w, border) = (Confirmed(&self.chunk), self.level.border.bounds());
         self.entities.fly(&w, &border);
-        let mut players = Vec::new();
-        if self.objects.iter().any(|(_, t)| matches!(t, server::sync::object::Thing::Orb(_))) {
+        let players = std::cell::OnceCell::<Vec<_>>::new();
+        self.objects.fly(&w, &border, || players.get_or_init(|| {
             let all = std::iter::once((self.own.id(), me)).chain(self.entities.people.list().iter().map(|p| (p.id, &p.player)));
-            players.extend(all.filter(|(_, p)| p.mode != sim::player::GameMode::Spectator).map(|(id, p)| sim::orb::Near {
+            all.filter(|(_, p)| p.mode != sim::player::GameMode::Spectator).map(|(id, p)| sim::orb::Near {
                 id, pos: p.pos, eye: p.eye_height_target() as f64, alive: p.alive(),
-            }));
-        }
-        self.objects.fly(&w, &border, &players);
+            }).collect()
+        }));
     }
 
     /// 进了游戏阶段，配置阶段收到的是这些。

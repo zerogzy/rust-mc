@@ -448,7 +448,7 @@ impl Game {
             // 没有这条配方了（模组拿掉了）
             let Some(amount) = self.lv.smelt_xp(&id, n) else { continue };
             self.lv.award(w, self.player.pos, amount);
-            recipes.push(id);
+            recipes.push(sim::item::Name::new(&id));
         }
         sim::commands::smelted(&mut self.lv, recipes, &items);
     }

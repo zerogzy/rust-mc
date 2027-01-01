@@ -312,6 +312,23 @@ fn recipe_counts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collecti
     }).collect())
 }
 
+// 数组里混进坏记录也只跳过这一条，不让整个世界回退到备份。
+fn orb_records<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<OrbData>, D::Error> {
+    let serde_json::Value::Array(entries) = serde_json::Value::deserialize(d)? else {
+        eprintln!("存档的经验球列表不是数组，已跳过");
+        return Ok(Vec::new());
+    };
+    let mut orbs = Vec::new();
+    for (i, entry) in entries.into_iter().enumerate() {
+        if entry.is_object() && let Ok(orb) = serde_json::from_value(entry) {
+            orbs.push(orb);
+        } else {
+            eprintln!("存档的经验球记录 {i} 损坏，已跳过");
+        }
+    }
+    Ok(orbs)
+}
+
 fn orb_health<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_else(|_| OrbData::full()))
 }
@@ -374,7 +391,7 @@ pub struct LevelData {
     tnt_barrel: Vec<bool>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     clouds: Vec<CloudData>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "orb_records", skip_serializing_if = "Vec::is_empty")]
     orbs: Vec<OrbData>,
     /// (位置, 方块, 方向, 推出, 活塞自己, 进度, 上一刻进度)
     moving: Vec<([i32; 3], String, usize, bool, bool, f32, f32)>,
@@ -529,7 +546,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), used: self.used.iter().map(|(id, n)| (sim::item::Name::new(id), *n)).collect(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), used: self.used.iter().map(|(id, n)| (id.clone(), *n)).collect(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 
@@ -1043,6 +1060,7 @@ impl PlayerData {
         let effect = sim::vitals::Effect::parse;
         p.fall_distance = d.fall;
         p.xp = d.xp.clone();
+        p.xp.sanitize();
         p.vitals = sim::vitals::Vitals {
             health: d.health,
             absorption: d.absorption,
@@ -2002,6 +2020,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bad_orb_record_keeps_neighbors() {
+        for (records, expected) in [(r#"[{"Value":3},null,7,[],{"Value":5}]"#, vec![3, 5]), ("false", vec![])] {
+            let data: LevelData = serde_json::from_str(&format!(r#"{{"tnt_barrel":[true],"orbs":{records}}}"#)).unwrap();
+            assert_eq!(data.tnt_barrel, [true]);
+            assert_eq!(data.orbs.iter().map(|o| o.load().value).collect::<Vec<_>>(), expected);
+        }
+    }
+
     /// 经验球：缺的键用默认、写坏的数截断，都读得进来。
     #[test]
     fn broken_orbs_still_load() {
@@ -2148,6 +2175,17 @@ mod tests {
         delete(&root, "旧世界").unwrap();
         assert!(list(&root).is_empty());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn corrupt_progress_does_not_convert_to_levels() {
+        let mut p = sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival);
+        p.xp.progress = 1e38;
+        p.xp.level = -1;
+        PlayerData::capture(&p, &Inventory::default()).restore_vitals(&mut p);
+        assert_eq!((p.xp.progress, p.xp.level), (0.0, 0));
+        p.give_xp(7);
+        assert_eq!((p.xp.progress, p.xp.level), (0.0, 1));
     }
 
     #[test]
