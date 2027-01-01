@@ -699,7 +699,12 @@ impl LevelData {
         // 药水已经不存在的（卸了模组）不要
         lv.clouds.extend(self.clouds.iter().filter_map(CloudData::load));
         for o in &self.orbs {
-            lv.add_orb(o.load());
+            let orb = o.load();
+            if orb.value > 0 {
+                lv.add_orb(orb);
+            } else {
+                eprintln!("存档的经验球点数无效，已跳过：{}", orb.value);
+            }
         }
         for (p, id, dir, extending, source, progress, old) in &self.moving {
             if let Some(id) = block_named(id, "推动中的方块") {
@@ -718,7 +723,7 @@ pub struct PlayerData {
     pub flying: bool,
     selected: usize,
     /// 死亡结算后、重生之前也能退出。重连不能重复掉出经验和物品。
-    #[serde(default)]
+    #[serde(default, deserialize_with = "field_or_default")]
     death_dropped: bool,
     items: Vec<Option<Item>>,
     armor: Vec<Option<Item>>,

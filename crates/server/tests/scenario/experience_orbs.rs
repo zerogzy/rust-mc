@@ -43,6 +43,31 @@ fn save_without_orbs_still_loads() {
 }
 
 #[test]
+fn bad_values_do_not_create_invisible_orbs() {
+    let lv = load(r#"{"orbs":[{"Value":3},{"Value":0},{"Value":-1},{"Value":32768},{"Value":7}]}"#);
+    assert_eq!(lv.orbs.iter().map(|o| o.value).collect::<Vec<_>>(), [3, 7]);
+}
+
+#[test]
+fn bad_death_flag_keeps_inventory_and_progress() {
+    use server::world::save::PlayerData;
+    let mut g = fresh_game();
+    g.inv.items[0] = Stack::named("diamond", 2);
+    g.player.give_xp(23);
+    let mut player = serde_json::to_value(PlayerData::capture(&g.player, &g.inv)).unwrap();
+    for value in [serde_json::json!([]), serde_json::json!("坏"), serde_json::Value::Null] {
+        player["death_dropped"] = value;
+        let data: PlayerData = serde_json::from_value(player.clone()).unwrap();
+        let mut back = fresh_game();
+        data.restore_vitals(&mut back.player);
+        assert!(data.restore(&mut back.inv).is_empty());
+        assert_eq!(back.player.xp.total, 23);
+        assert_eq!(back.inv.items[0], g.inv.items[0]);
+        assert!(!back.inv.death_dropped);
+    }
+}
+
+#[test]
 fn reconnect_before_respawn_pays_once() {
     use server::world::save::PlayerData;
     let at = DVec3::new(0.5, 64.0, 0.5);
