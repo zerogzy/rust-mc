@@ -113,7 +113,7 @@ impl StructureTemplate {
             let angles = data.get("Rotation").and_then(Tag::as_list).unwrap_or_default();
             let angle = |i: usize| angles.get(i).and_then(Tag::as_double).unwrap_or(0.0) as f32;
             let (yaw, pitch) = (angle(0), angle(1));
-            if !pos.into_iter().all(f64::is_finite) || !yaw.is_finite() || !pitch.is_finite() {
+            if !pos.into_iter().all(f64::is_finite) || !yaw.is_finite() || !pitch.is_finite() || !data.values().all(finite_tag) {
                 continue;
             }
             let block_pos = e.get("blockPos").and_then(Tag::as_list).unwrap_or_default();
@@ -145,6 +145,17 @@ impl StructureTemplate {
 
     pub(crate) fn jigsaws(&self, position: BlockPos, rotation: Rotation) -> &[JigsawBlockInfo] {
         self.palette_at(position).map_or(&[], |p| &self.jigsaws[p][rotation as usize])
+    }
+}
+
+// 实体的血量、属性等也会进存档。非有限值序列化成 null，再打开世界时读不回来。
+fn finite_tag(tag: &Tag) -> bool {
+    match tag {
+        Tag::Float(n) => n.is_finite(),
+        Tag::Double(n) => n.is_finite(),
+        Tag::List(l) => l.iter().all(finite_tag),
+        Tag::Compound(c) => c.values().all(finite_tag),
+        _ => true,
     }
 }
 
@@ -260,6 +271,11 @@ mod tests {
         let block_pos = Tag::List(vec![Tag::Int(1), Tag::Int(2), Tag::Int(3)]);
         let angles = [45.0, -15.0];
         let mut entities = Vec::new();
+        let mut bad_health = entity(pos, block_pos.clone(), angles);
+        if let Tag::Compound(e) = &mut bad_health && let Some(Tag::Compound(data)) = e.get_mut("nbt") {
+            data.insert("Health".into(), Tag::Float(f32::NAN));
+        }
+        entities.push(bad_health);
         for (axis, value) in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].into_iter().enumerate() {
             let mut bad_pos = pos;
             bad_pos[axis] = value;
