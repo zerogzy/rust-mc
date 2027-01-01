@@ -239,6 +239,17 @@ impl Orb {
         self.delta = self.delta * 0.75 * (DVec3::ONE - way.abs()) + way * speed;
     }
 
+    /// 两次收集碰撞盒前都按 shift 实际要用的位移复核，细雪会放大竖直分量。
+    fn sweep(&mut self, replica: bool) -> DVec3 {
+        let step = self.delta * self.stuck.unwrap_or(DVec3::ONE);
+        if replica && !safe_sweep(step) {
+            self.delta = DVec3::ZERO;
+            self.stuck = None;
+            return DVec3::ZERO;
+        }
+        step
+    }
+
     /// `ExperienceOrb.tick` 去掉合并、消失的部分。`dice` 只有服务端有：岩浆里往哪边蹦、卡住了往外挤。
     fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], mut dice: Option<&mut u64>, boxes: &mut Vec<Aabb>) -> (world::BlockId, f64) {
         let water = self.eye_in_water(w);
@@ -263,7 +274,8 @@ impl Orb {
         }
         // 移动扫过的区域包含起点，通常查一次就能同时判定起点有没有卡住和这一步怎么碰撞。
         let bb = self.bbox();
-        let mut reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
+        let replica = dice.is_none();
+        let mut reach = bb.expand_towards(self.sweep(replica));
         collect(w, &reach, Ctx::default(), boxes);
         let colliding = boxes.iter().any(|b| b.intersects(&bb));
         if colliding && !water && !lava {
@@ -276,11 +288,11 @@ impl Orb {
         {
             self.squeeze(w, dice);
         }
-        let fall = self.delta.y;
         if colliding {
-            reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
+            reach = bb.expand_towards(self.sweep(replica));
             collect(w, &reach, Ctx::default(), boxes);
         }
+        let fall = self.delta.y;
         border.walls(self.pos, &reach, boxes);
         (self.shift(w, boxes), fall)
     }
@@ -734,6 +746,22 @@ impl Edits<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replica_limits_effective_powder_snow_sweep() {
+        let snow = DVec3::new(0.9, 1.5, 0.9);
+        let mut o = Orb::new(DVec3::ZERO, DVec3::splat(27.0), 1);
+        o.stuck = Some(snow);
+        assert!(safe_sweep(o.delta));
+        assert!(!safe_sweep(o.delta * snow));
+        assert_eq!(o.sweep(false), DVec3::splat(27.0) * snow);
+        assert_eq!(o.sweep(true), DVec3::ZERO);
+        assert_eq!((o.delta, o.stuck), (DVec3::ZERO, None));
+        o.stuck = Some(snow);
+        o.delta = DVec3::Y;
+        assert_eq!(o.sweep(true), DVec3::Y * 1.5);
+        assert_eq!(o.stuck, Some(snow));
+    }
 
     /// 26.3 ExperienceOrb.java:156–175 只在新选目标时检查存活；两端等距时按编号消除列表顺序差别。
     #[test]
