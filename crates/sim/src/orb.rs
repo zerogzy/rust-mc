@@ -21,7 +21,7 @@ pub const SIZE: f64 = 0.5;
 pub const LIFE: i32 = 6000;
 
 /// 眼睛离脚底多高（`EntityDimensions` 的默认：高的 0.85）。
-const EYE: f64 = 0.425;
+const EYE: f64 = 0.425f32 as f64;
 
 const GRAVITY: f64 = 0.03;
 
@@ -111,6 +111,9 @@ impl Orb {
 
     /// `hurtServer`：血是整数，扣完取整。
     pub fn hurt(&mut self, damage: f32) {
+        if !self.here() {
+            return;
+        }
         self.health = (self.health as f32 - damage) as i32;
         if self.health <= 0 {
             self.count = 0;
@@ -209,13 +212,14 @@ impl Orb {
         let water = self.eye_in_water(w);
         let lava = crate::fluid::fluid_of(block(w, self.pos.floor().as_ivec3())).is_some_and(|f| f.lava());
         if water {
-            self.delta = DVec3::new(self.delta.x * 0.99, (self.delta.y + 5.0e-4).min(0.06), self.delta.z * 0.99);
+            let drag = f64::from(0.99f32);
+            self.delta = DVec3::new(self.delta.x * drag, (self.delta.y + f64::from(5.0e-4f32)).min(f64::from(0.06f32)), self.delta.z * drag);
         } else {
             self.delta.y -= GRAVITY;
         }
         if lava {
             let mut side = || dice.as_deref_mut().map_or(0.0, |d| ((roll_float(d) - roll_float(d)) * 0.2) as f64);
-            self.delta = DVec3::new(side(), 0.2, side());
+            self.delta = DVec3::new(side(), f64::from(0.2f32), side());
         }
         self.follow(players);
         // 移动扫过的区域包含起点，通常查一次就能同时判定起点有没有卡住和这一步怎么碰撞。
@@ -253,7 +257,7 @@ impl Orb {
 
     /// 踩着的那一格（`getBlockPosBelowThatAffectsMyMovement`）。
     fn under(&self) -> IVec3 {
-        (self.pos - DVec3::Y * 0.999_999).floor().as_ivec3()
+        (self.pos - DVec3::Y * f64::from(0.999_999f32)).floor().as_ivec3()
     }
 
     /// `Entity.move`；返回脚下撞到东西没有。
@@ -362,7 +366,12 @@ impl Level {
     }
 
     fn new_orb(&mut self, pos: DVec3, dir: DVec3, value: i32) -> Orb {
-        let mut r = || self.float() as f64;
+        // nextDouble 用 53 位，不能把 nextFloat 扩成 double。
+        let mut r = || {
+            let high = self.random() >> 6;
+            let low = self.random() >> 5;
+            ((u64::from(high) << 27) | u64::from(low)) as f64 / (1u64 << 53) as f64
+        };
         let mut v = DVec3::new((r() * 0.2 - 0.1) * 2.0, r() * 0.2 * 2.0, (r() * 0.2 - 0.1) * 2.0);
         if dir.dot(v) < 0.0 {
             v = -v;
@@ -376,11 +385,11 @@ impl Level {
     }
 
     /// 同上，球大致往 `dir` 那边飞（`awardWithDirection`）；`dir` 是零就不管。
-    pub fn award_toward(&mut self, w: &impl Blocks, pos: DVec3, dir: DVec3, amount: i32) {
-        let (from, border) = (self.orbs.len(), self.border.bounds());
-        self.split_xp(pos, dir, amount, |p| w.column_loaded(p.x, p.z));
-        for o in &mut self.orbs[from..] {
-            unstick(w, &border, o);
+    pub fn award_toward(&mut self, w: &impl Blocks, pos: DVec3, dir: DVec3, mut amount: i32) {
+        let border = self.border.bounds();
+        while let Some(mut o) = self.next_orb(pos, dir, &mut amount, |p| w.column_loaded(p.x, p.z)) {
+            unstick(w, &border, &mut o);
+            self.add_orb(o);
         }
     }
 
@@ -423,10 +432,10 @@ impl Level {
         }
     }
 
-    /// 拆开、并进旁边已有的，剩下的生成新球，排在 `orbs` 末尾。
-    fn split_xp(&mut self, pos: DVec3, dir: DVec3, mut amount: i32, loaded: impl Fn(IVec3) -> bool) {
-        while let Some(&value) = VALUES.iter().find(|v| **v <= amount) {
-            amount -= value;
+    /// 先并进旁边已有的，遇到新球就让调用者脱困再放进世界，下一次合并看脱困后的位置。
+    fn next_orb(&mut self, pos: DVec3, dir: DVec3, amount: &mut i32, loaded: impl Fn(IVec3) -> bool) -> Option<Orb> {
+        while let Some(&value) = VALUES.iter().find(|v| **v <= *amount) {
+            *amount -= value;
             // `tryMergeToExisting`
             let around = Aabb::new(pos - 0.5, pos + 0.5);
             let key = self.int(40) as u32;
@@ -435,21 +444,19 @@ impl Level {
                 o.age = 0;
                 continue;
             }
-            let o = self.new_orb(pos, dir, value);
-            self.add_orb(o);
+            return Some(self.new_orb(pos, dir, value));
         }
+        None
     }
 }
 
 impl Edits<'_> {
     /// 见 [`Level::award`]。
-    pub fn award(&mut self, pos: DVec3, amount: i32) {
-        let (from, border) = (self.lv.orbs.len(), self.lv.border.bounds());
-        self.lv.split_xp(pos, DVec3::ZERO, amount, |p| self.world.loaded(p.x >> 4, p.z >> 4));
-        for i in from..self.lv.orbs.len() {
-            let mut o = self.lv.orbs[i].clone();
+    pub fn award(&mut self, pos: DVec3, mut amount: i32) {
+        let border = self.lv.border.bounds();
+        while let Some(mut o) = self.lv.next_orb(pos, DVec3::ZERO, &mut amount, |p| self.world.loaded(p.x >> 4, p.z >> 4)) {
             unstick(self, &border, &mut o);
-            self.lv.orbs[i] = o;
+            self.lv.add_orb(o);
         }
     }
 
@@ -513,7 +520,7 @@ impl Edits<'_> {
     /// 身上着着火（`Entity.baseTick`）。
     fn smoulder(&mut self, o: &mut Orb) {
         if o.fire > 0 {
-            if o.fire % 20 == 0 && !self.in_lava(o) {
+            if o.fire % 20 == 0 && (o.tick == 1 || !self.in_lava(o)) {
                 o.hurt(1.0);
             }
             o.fire -= 1;

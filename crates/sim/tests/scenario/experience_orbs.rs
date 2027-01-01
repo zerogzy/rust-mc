@@ -235,6 +235,9 @@ fn floats_up_in_water() {
         tick(&w, &mut lv, 1);
         assert_eq!(lv.orbs.len(), 1);
         let vy = lv.orbs[0].delta.y;
+        if t == 1 {
+            assert_eq!(vy, f64::from(5.0e-4f32) * f64::from(0.98f32));
+        }
         assert!(vy <= 0.06, "第 {t} 刻竖直速度 {vy} 超过 0.06");
     }
     let o = &lv.orbs[0];
@@ -253,6 +256,7 @@ fn hops_and_burns_in_lava() {
     tick(&w, &mut lv, 1);
     assert_eq!(lv.orbs.len(), 1, "进岩浆的这一刻还没烧完");
     close(lv.orbs[0].delta.y, 0.2 * DRAG, "进岩浆那一刻的竖直速度");
+    assert_eq!(lv.orbs[0].delta.y, f64::from(0.2f32) * f64::from(0.98f32));
     // 远不到 6000 刻，没了就是烧掉的
     tick(&w, &mut lv, 100);
     assert!(lv.orbs.is_empty(), "应被烧掉：{:?}", lv.orbs);
