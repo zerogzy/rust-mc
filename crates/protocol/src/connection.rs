@@ -186,6 +186,7 @@ struct Shared {
     setup: Mutex<Option<Arc<NetworkPayloadSetup>>>,
     /// 处理器说完成了的配置任务，等 `tick` 来取。
     finished: Mutex<Vec<Identifier>>,
+    split: Mutex<crate::SplitBuffer>,
     latency: AtomicU32,
 }
 
@@ -312,10 +313,19 @@ impl ConnectionHandle {
     }
 
     /// 分片以前按当前协议写完整的模组消息，包含包号和通道名。
-    pub fn encode_payload(&self, p: AnyPayload) -> Result<Vec<u8>, CodecError> {
+    pub fn encode_payload(&self, p: &mut AnyPayload) -> Result<net::Bytes, CodecError> {
         let info = lock(&self.0.out).info.clone().ok_or_else(|| CodecError::new("还没有出站协议"))?;
         let r = self.0.options.payloads.get(info.id(), p.id()).filter(|r| r.matches_flow(info.flow())).ok_or_else(|| CodecError::new("没有这个模组通道"))?;
-        info.encode(&CustomPayload::new(r.clone(), p))
+        let bytes = net::Bytes::from(info.encode(&CustomPayload::new(r.clone(), p.clone()))?);
+        let mut input = ByteReader::new(&bytes);
+        input.read_var_int()?;
+        p.encoded = Some(bytes.slice(bytes.len() - input.remaining()..));
+        Ok(bytes)
+    }
+
+    /// 只在收一片时持锁。拼好后放开锁再交给模组。
+    pub fn split_buffer(&self) -> std::sync::MutexGuard<'_, crate::SplitBuffer> {
+        lock(&self.0.split)
     }
 
     fn send_all(&self, payloads: Vec<AnyPayload>) -> Result<(), SendError> {
@@ -342,7 +352,7 @@ impl ConnectionHandle {
         self.has_channel_named(T::ID)
     }
 
-    fn has_channel_named(&self, id: &str) -> bool {
+    pub fn has_channel_named(&self, id: &str) -> bool {
         let protocol = lock(&self.0.out).info.as_ref().map(|i| i.id());
         protocol.is_some_and(|p| self.has_channel_in(p, id))
     }
@@ -485,6 +495,7 @@ pub struct Connection {
 impl Drop for Connection {
     /// 句柄可能还留在别处，所以这里主动关。
     fn drop(&mut self) {
+        *self.handle.split_buffer() = Default::default();
         self.handle.0.net.close("");
     }
 }
@@ -509,6 +520,7 @@ impl Connection {
             profile: OnceLock::new(),
             setup: Mutex::default(),
             finished: Mutex::default(),
+            split: Mutex::default(),
             latency: AtomicU32::new(0),
         };
         Connection {

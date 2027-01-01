@@ -3,7 +3,7 @@
 
 use super::*;
 use net::Bytes;
-use protocol::{Component, ConnectionProtocol, Protocols, RegisterClientPayloadHandlersEvent, SplitPacketPayload as Part};
+use protocol::{Component, ConnectionProtocol, Protocols, RegisterClientPayloadHandlersEvent, SplitBuffer as Incoming, SplitPacketPayload as Part};
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
@@ -49,18 +49,17 @@ pub(crate) struct Outgoing {
 
 impl Outgoing {
     pub(crate) fn push(&mut self, to: &ConnectionHandle, name: &'static str, value: PayloadValue) {
-        let msg = AnyPayload::raw(name, value);
-        let Ok(buf) = to.encode_payload(msg.clone()) else {
+        if !to.has_channel_named(name) {
+            return;
+        }
+        let mut msg = AnyPayload::raw(name, value);
+        let Ok(buf) = to.encode_payload(&mut msg) else {
             to.disconnect(Component::translatable(TOO_BIG));
             return;
         };
         let limit = if to.is_memory_connection() { MEMORY } else { REMOTE };
         if buf.len() > MAX {
             to.disconnect(Component::translatable(TOO_BIG));
-            return;
-        }
-        if self.queue.is_empty() && buf.len() <= limit {
-            let _ = to.send_payloads_filtered(vec![msg]);
             return;
         }
         if self.bytes + buf.len() > MAX {
@@ -73,7 +72,7 @@ impl Outgoing {
         } else if !to.has_channel::<Part>() {
             to.disconnect(Component::translatable(UNKNOWN));
         } else {
-            parts(buf.into(), limit, |part| self.queue.push_back(Pending::Piece(part)));
+            parts(buf, limit, |part| self.queue.push_back(Pending::Piece(part)));
         }
         self.flush(to);
     }
@@ -105,13 +104,11 @@ fn parts(mut buf: Bytes, limit: usize, mut send: impl FnMut(Part)) {
     }
 }
 
-#[derive(Default)]
-struct Incoming {
-    data: Vec<u8>,
-    count: usize,
+trait Assemble {
+    fn append(&mut self, p: &Part) -> Result<Option<Vec<u8>>, &'static str>;
 }
 
-impl Incoming {
+impl Assemble for Incoming {
     fn append(&mut self, p: &Part) -> Result<Option<Vec<u8>>, &'static str> {
         if p.state == FIRST {
             *self = Self::default();
@@ -129,7 +126,7 @@ impl Incoming {
     }
 }
 
-fn dispatch(hooks: &Hooks, bytes: &[u8]) -> Option<()> {
+fn dispatch(hooks: &Hooks, connection: &ConnectionHandle, bytes: &[u8]) -> Option<()> {
     // 标准游戏包表的包号和模组通道表无关。只允许重新派发 custom_payload。
     static ID: OnceLock<Option<i32>> = OnceLock::new();
     let id = ID.get_or_init(|| {
@@ -142,6 +139,9 @@ fn dispatch(hooks: &Hooks, bytes: &[u8]) -> Option<()> {
         return None;
     }
     let name = i.read_utf().ok()?;
+    if !connection.has_channel_named(&name) {
+        return None;
+    }
     let (kind, t) = hooks.payload_types().iter().enumerate().find(|(_, t)| t.split && t.flow.to_client() && t.name.as_str() == name)?;
     let v = (t.decode)(i.read_bytes(i.remaining()).ok()?).ok()?;
     hooks.handle_client_payload(kind, &v);
@@ -149,18 +149,10 @@ fn dispatch(hooks: &Hooks, bytes: &[u8]) -> Option<()> {
 }
 
 pub(super) fn receive(e: &mut RegisterClientPayloadHandlersEvent, hooks: Arc<Hooks>) {
-    let pending = Mutex::new((None, Incoming::default()));
     e.register(move |part: &Part, ctx| {
-        let result = {
-            let mut state = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let id = Some(ctx.connection().id());
-            if state.0 != id {
-                *state = (id, Incoming::default());
-            }
-            state.1.append(part)
-        };
+        let result = ctx.connection().split_buffer().append(part);
         match result {
-            Ok(Some(bytes)) if dispatch(&hooks, &bytes).is_none() => ctx.disconnect(Component::translatable(UNKNOWN)),
+            Ok(Some(bytes)) if dispatch(&hooks, ctx.connection(), &bytes).is_none() => ctx.disconnect(Component::translatable(UNKNOWN)),
             Err(key) => ctx.disconnect(Component::translatable(key)),
             _ => {}
         }
