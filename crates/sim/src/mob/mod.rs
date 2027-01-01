@@ -1418,13 +1418,8 @@ impl Mobs {
         match *after {
             After::Hurt { damage, ty } => {
                 let ((cause, from), health, grounded) = (owner.cause(ty), m.health, m.on_ground);
-                self.wound(v, m, cause, damage);
+                self.wound_by(v, m, cause, damage, owner.id);
                 if m.health < health {
-                    m.remember_hurt(cause, owner.id);
-                    if let Some(who) = self.credit_player(owner.id) {
-                        Self::remember_player(&self.people, m, who);
-                    }
-                    (m.attacker, m.attacked) = (owner.id, 100);
                     if let Some(from) = from {
                         m.pushed(0.4, m.pos - from, grounded);
                     }
@@ -2092,6 +2087,10 @@ impl Mobs {
 
     /// 环境伤害（m 正拿在手里，不在数组里）。
     pub(crate) fn wound(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+        self.wound_by(v, m, cause, damage, 0);
+    }
+
+    fn wound_by(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32, by: u32) {
         let damage = crate::hooks::damage::sane(damage);
         if damage <= 0.0 || !m.alive() || m.is_invulnerable_to(cause) {
             return;
@@ -2101,17 +2100,17 @@ impl Mobs {
             return;
         }
         if let Some(f) = m.kind.struck() {
-            return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, 0, cause);
+            return f(&mut animal::Herd::new(self, &ai::ctx::Dyn(v)), m, by, cause);
         }
         self.stop_sleeping(v, m);
         if self.class_incoming(v, m, cause) {
-            self.wound_taken(v, m, cause, damage);
-            self.class_after_hurt(v, m, cause, 0);
+            self.wound_taken(v, m, cause, damage, by);
+            self.class_after_hurt(v, m, cause, by);
         }
     }
 
     /// [`Self::wound`] 的后一半：真的受这一下。
-    fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32) {
+    fn wound_taken(&mut self, v: &dyn View, m: &mut Mob, cause: Cause, damage: f32, by: u32) {
         let original = damage;
         let Some((damage, invul)) = self.incoming(v, m, cause, damage) else { return };
         let raw = damage;
@@ -2130,7 +2129,14 @@ impl Mobs {
         m.scare = 100;
         m.wake();
         m.health -= damage;
-        m.remember_hurt(cause, 0);
+        m.remember_hurt(cause, by);
+        // 荆棘可能当场致死。和 strike 一样，先记归属，再算战利品与经验。
+        if by != 0 && damage > 0.0 {
+            if let Some(who) = self.credit_player(by) {
+                Self::remember_player(&self.people, m, who);
+            }
+            (m.attacker, m.attacked) = (by, 100);
+        }
         let voice = &m.voice();
         if full {
             self.out.cry(m.pos, if m.health <= 0.0 { voice.death } else { voice.hurt }, voice.volume, 1.0);
@@ -2138,7 +2144,7 @@ impl Mobs {
         if m.health <= 0.0 {
             m.death = 1;
             m.stop();
-            match self.fate(v, m, 0) {
+            match self.fate(v, m, by) {
                 harm::Fate::Die => {
                     // getKillCredit：刚被玩家打过的算玩家的
                     if is_player(m.attacker) && m.attacked > 0 {
@@ -2148,7 +2154,7 @@ impl Mobs {
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
-                    self.loot(v, m, 0, Cause::Generic);
+                    self.loot(v, m, by, if by == 0 { Cause::Generic } else { cause });
                 }
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (m.death, m.health) = (0, h),
@@ -2157,7 +2163,7 @@ impl Mobs {
         if damage > 0.0 {
             self.damage_post(v, m, cause, original, damage);
         }
-        self.class_hurt_taken(v, m, cause, 0);
+        self.class_hurt_taken(v, m, cause, by);
     }
 
     /// 和挤着它的互相推（`LivingEntity.pushEntities`），隔一刻一次。
