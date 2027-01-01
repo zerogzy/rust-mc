@@ -236,6 +236,16 @@ fn hit_then_fall(wait: u32) -> (u32, i32) {
     (wait + t, xp)
 }
 
+// experience-orbs / 打死生物给经验 / 谁打死的。先量同样高度的自由落体用时，再安排起跳时刻。
+#[test]
+fn 摔死归属逐刻边界() {
+    let (fall, _) = hit_then_fall(0);
+    assert!(fall < 50);
+    for (at, expected) in [(50, 5), (99, 5), (100, 0), (101, 0), (150, 0)] {
+        assert_eq!(hit_then_fall(at - fall), (at, expected), "挨打后第 {at} 刻摔死");
+    }
+}
+
 // experience-orbs / 打死生物给经验 / 谁打死的（自己摔死）
 #[test]
 fn 自己摔死不给() {
