@@ -305,6 +305,13 @@ fn field_or_default<'de, T: serde::de::DeserializeOwned + Default, D: serde::Des
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
+fn recipe_counts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collections::BTreeMap<String, i32>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_object().into_iter().flatten().filter_map(|(key, n)| {
+        Some((key.clone(), i32::try_from(n.as_i64()?).ok()?))
+    }).collect())
+}
+
 fn orb_health<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_else(|_| OrbData::full()))
 }
@@ -475,7 +482,7 @@ struct Inside {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     loot: Option<(String, i64)>,
     /// 熔炉一族烧成过的配方（experience-orbs design.md D7）；没有就不写。
-    #[serde(rename = "RecipesUsed", default, deserialize_with = "field_or_default", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(rename = "RecipesUsed", default, deserialize_with = "recipe_counts", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     used: std::collections::BTreeMap<String, i32>,
     /// 蜂箱里的蜜蜂，只有模组带着走的那份有（carryon-logic design.md D2）。
     #[serde(default, skip_serializing_if = "Option::is_none")]

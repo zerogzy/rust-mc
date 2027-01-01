@@ -187,6 +187,16 @@ fn furnace_bad_recipe_counts_do_not_break_world() {
 }
 
 #[test]
+fn keep_valid_counts_beside_bad_recipe() {
+    let (g, w) = smelted();
+    let mut json = saved(&g);
+    json["blocks"][0]["RecipesUsed"] = serde_json::json!({(IRON): 3, "custom:unknown": 4, "custom:bad": "坏"});
+    let (g, _) = reload(json, w.block(AT.x, AT.y, AT.z));
+    let back = saved(&g);
+    assert_eq!(back["blocks"][0]["RecipesUsed"], serde_json::json!({(IRON): 3, "custom:unknown": 4}));
+}
+
+#[test]
 fn replace_furnace_skips_xp() {
     let (mut g, mut w) = smelted();
     let line = format!("setblock {} {} {} stone replace", AT.x, AT.y, AT.z);
