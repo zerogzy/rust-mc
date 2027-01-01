@@ -1,7 +1,7 @@
 //! 场景测试：一局里有哪些世界（openspec 变更 level-set，`specs/level-set/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写；没有对应场景的写「需求的说明」或者 design.md 的哪一条。
-//! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`restore`、`close`。维度用超平坦，不走刻。
+//! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`restore`、`close`。需要推进的场景走游戏刻。
 //! 既检查准备时的维度声明，也检查打开后各维度的方块和生命周期事件。
 //! 用到 [`JAR`] 的要官方 26.3 jar，没有就失败。
 
@@ -9,17 +9,19 @@ use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use game::Game;
+use game::{Game, NoHost};
 use glam::{DVec3, IVec3};
 use serde_json::{Value, json};
 use server::WorldSetup;
-use server::world::save::testkit::pack_with_dimensions;
+use server::world::save::testkit::{block_at, pack_with_dimensions};
 use server::world::session::{self, Config, Create, Info, Owner, Place, Prepared};
 use server::world::{StoreEdit, save};
 use sim::Blocks;
 use sim::commands::Me;
 use sim::hooks::{Env, LevelLoad, LevelSave, LevelUnload, ModDef, Prio, build};
+use sim::item::Stack;
 use sim::player::GameMode;
 use world::generator::{ChunkGenerator, GeneratorContext, Registry, WorldPreset, set_for_thread};
 use world::terrain_gen::{Ground, Terrain};
@@ -733,6 +735,46 @@ fn 主世界是超平坦() {
     r.close();
 }
 
+// level-set / 没人的世界停下来 / 停下和接着走
+#[test]
+fn 洞穴重新强制加载的当刻掉落物接着走() {
+    let root = Root::new("set-reactivate-drop");
+    add_flat_cave(&root);
+    let mut r = With::default().open(&root);
+    let id = r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forceloads.insert((0, 0)));
+        load_origin(g, w);
+        let cobble = Stack::named("cobblestone", 5).expect("前提：有圆石这种物品");
+        g.drops.spawn_item(DVec3::new(8.5, 2.0, 8.5), DVec3::ZERO, cobble, 10);
+        g.drops.list.last().unwrap().id
+    });
+    let age = |g: &Game| {
+        g.drops.list.iter().find(|drop| drop.id == id).expect("洞穴里应还有那叠圆石").age
+    };
+    let tick = |r: &mut Rig| r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+
+    tick(&mut r);
+    let before = r.in_level(CAVE, |g, _| age(g));
+    assert_eq!(before, 1, "前提：强制加载时圆石的 age 加了 1");
+    r.in_level(CAVE, |g, _| assert!(g.lv.forceloads.remove(&(0, 0))));
+    for _ in 0..400 {
+        tick(&mut r);
+    }
+    let stopped = r.in_level(CAVE, |g, w| {
+        assert!(!w.column_loaded(0, 0), "前提：撤票后洞穴原点已卸载");
+        age(g)
+    });
+    assert!(stopped >= before && stopped - before <= 300, "撤票后 age 从 {before} 变成了 {stopped}");
+
+    // 只恢复强制加载票，让游戏刻自己加载这一列。
+    r.in_level(CAVE, |g, _| assert!(g.lv.forceloads.insert((0, 0))));
+    for _ in 0..10 {
+        tick(&mut r);
+    }
+    assert_eq!(r.in_level(CAVE, |g, _| age(g)), stopped + 10, "恢复强制加载的当刻起，圆石每刻 age 加 1");
+    r.close();
+}
+
 // level-set / 世界事件每个世界一次 / 开和关
 #[test]
 fn 开和关() {
@@ -758,4 +800,42 @@ fn 开和关() {
     assert_eq!(SEEN.lock().unwrap().as_slice(), [loaded, saved].concat(), "显式存档每个世界一次");
     r.close();
     assert_eq!(SEEN.lock().unwrap().as_slice(), [loaded, saved, saved, [("卸载", main), ("卸载", cave)]].concat(), "关世界时先最后保存，再依次卸载");
+}
+
+// level-set / 世界事件每个世界一次 / 处理器改方块
+#[test]
+fn 洞穴第一刻写入未加载的方块能存下来() {
+    const AT: IVec3 = IVec3::new(0, 5, 0);
+    static WROTE: AtomicBool = AtomicBool::new(false);
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_first_cave_tick",
+        deps: &[],
+        init: |r| {
+            let cave = Identifier::parse(CAVE).unwrap();
+            r.on_level_tick(move |ev| {
+                if ev.dimension() == cave && !WROTE.swap(true, Ordering::Relaxed) {
+                    ev.edits.set(AT, world::id_of("gold_block").unwrap());
+                }
+            });
+        },
+    };
+    let root = Root::new("set-first-cave-tick");
+    add_flat_cave(&root);
+    let hooks = Arc::new(build(&[&MOD], &Env::default()).unwrap());
+    let with = With::default();
+    let mut r = with.open_with(&root, 7, WorldSetup { hooks, ..WorldSetup::plain() });
+    r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forced_columns().is_empty(), "前提：洞穴没有强制加载票");
+        assert!(!w.column_loaded(AT.x, AT.z), "前提：洞穴原点还没加载");
+    });
+    r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+    assert!(WROTE.load(Ordering::Relaxed), "洞穴第一刻应触发处理器");
+    r.close();
+
+    // 不装处理器重新打开，直接读仓库从存档恢复的方块改动。
+    let mut r = with.open(&root);
+    let gold = world::id_of("gold_block").unwrap();
+    assert_eq!(r.in_level(CAVE, |_, w| block_at(w.store.edits(), AT)), Some(gold), "洞穴第一刻写的金块应存下来");
+    assert_eq!(r.in_level(OVERWORLD, |_, w| block_at(w.store.edits(), AT)), None, "主世界的同一位置应没有改动");
+    r.close();
 }

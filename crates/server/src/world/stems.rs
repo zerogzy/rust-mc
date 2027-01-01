@@ -230,6 +230,16 @@ mod tests {
     }
 
     #[test]
+    fn storage_paths_cannot_be_dimension_names() {
+        for name in ["overworld/level.json", "overworld/level.json.bak", "a/b/biomes.json.tmp/c", "c/region/r.0.0.bin", "a/generated.json.unfinished"] {
+            assert!(own_folder(id(name)).is_err(), "{name}");
+        }
+        for name in ["region", "level.json", "a/level.jsons", "a/b/c"] {
+            assert!(own_folder(id(name)).is_ok(), "{name}");
+        }
+    }
+
+    #[test]
     fn later_pack_wins_and_order_is_vanilla() {
         let root = super::super::save::testkit::temp_root("stems");
         let a = pack(&root, "a", &[

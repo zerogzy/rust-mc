@@ -334,6 +334,8 @@ fn missing_dimension_leaves_a_gap_in_entity_indices() {
     assert_eq!(live_id(&v, &ids, true, 2), Some(9));
     let broken = serde_json::json!({"levels": [["a", u64::MAX, 0]]});
     assert_eq!(live_id(&broken, &ids, false, 0), None);
+    let shifted = serde_json::json!({"levels": [["a", 0, 0], ["c", 1, 1]]});
+    assert_eq!(live_id(&shifted, &ids, false, 0), None, "前一段的长度不对时不能把标签给下一段");
 }
 
 fn each_level<W: EditWorld>(g: &mut Game, w: &mut W, mut f: impl FnMut(&mut Game, &mut W)) {

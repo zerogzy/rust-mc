@@ -79,6 +79,26 @@ fn forced_reserved_chunk_is_all_air() {
 }
 
 #[test]
+fn torch_in_isolated_reserved_column() {
+    let mut store = reserved_store(pools());
+    let mut lights = world::stream::Lights::new(store.height(), store.pools().clone());
+    load_forced(&mut store, &[CENTER]);
+    let (x, z) = (CENTER.0 * 16 + 8, CENTER.1 * 16 + 8);
+    assert!(store.set_block(x, 0, z, world::id_of("torch").unwrap()));
+    for change in &store.out {
+        lights.apply(change, &store);
+    }
+    lights.update(CENTER, &store);
+    assert!(lights.computed > 0, "没有玩家加载周围八列也要能算光");
+    update_until(|| {
+        lights.update(CENTER, &store);
+        lights.lit(CENTER).is_some()
+    });
+    assert_eq!(lights.light_at(x + 1, 0, z).1, 13);
+    assert_eq!(store.columns().count(), 1);
+}
+
+#[test]
 fn removing_ticket_unloads_even_in_view() {
     let mut store = reserved_store(pools());
     assert_eq!(store.peek(CENTER.0, CENTER.1).unwrap().get(0, -61, 0), AIR);

@@ -1,7 +1,7 @@
 //! 场景测试：每个维度一个目录、写到一半断电、旧格式的世界不打开（openspec 变更 level-set，`specs/level-storage/spec.md`）。
 //!
 //! 每个测试函数上方的注释按「能力 / 需求 / 场景名」写。
-//! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`save`、`close`。世界是超平坦的，不读官方 jar，不走刻。
+//! 在临时目录里真的建世界、存、关、重新打开，走 `session` 的 `prepare`、`save`、`close`。世界是超平坦的，不读官方 jar。
 //! 双世界场景通过数据包打开洞穴，并从各自加载好的区块读写方块。
 
 use std::collections::BTreeMap;
@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use game::Game;
+use game::{Game, NoHost};
 use glam::{DVec3, IVec3};
 use serde_json::{Value, json};
 use server::world::save::dimension_dir;
-use server::world::save::testkit::{block_at, copy_sample, host_json, level_json, overworld_dir, temp_root};
+use server::world::save::testkit::{block_at, copy_sample, host_json, level_json, overworld_dir, pack_with_dimensions, temp_root};
 use server::world::session::{self, Config, Create, Info, Owner, Place, Prepared};
 use server::world::{StoreEdit, save};
 use server::{DedicatedServer, StartError, Tuning, WorldSetup};
@@ -26,6 +26,7 @@ use sim::level::{self, BlockEntity, TICK_VANILLA};
 use sim::mob::Kind;
 use sim::player::GameMode;
 use world::chunks::Center;
+use world::generated::Generated;
 use world::{BlockId, Identifier, reg};
 
 use crate::level_set::{CAVE, OVERWORLD, With, add_flat_cave};
@@ -505,6 +506,57 @@ fn 两个维度存了再开() {
     r.close();
 }
 
+// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（S1：熔炉里的物品和燃烧时间）
+#[test]
+fn 主世界恢复高度后熔炉里的物品还在() {
+    let root = Root::new("level-short-overworld-furnace");
+    let with = With::default();
+    let at = IVec3::new(2, 150, 3);
+    let furnace = world::id_of("furnace[facing=north,lit=true]").expect("前提：有点燃的熔炉");
+    let iron = Stack::named("iron_ingot", 3).expect("前提：有铁锭这种物品");
+    let items = vec![None, None, Some(iron)];
+
+    let mut r = with.open(&root);
+    load_origin(&r.g, &mut r.w);
+    r.set(at, furnace);
+    r.g.lv.restore(at, level::kind(furnace), BlockEntity { items: items.clone(), data: [20, 20, 0, 0], ..Default::default() });
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：主世界走了一刻");
+    let data = r.g.lv.entities[&at].data;
+    assert_eq!(data[0], 19, "前提：熔炉确实在走刻");
+    r.close();
+    let world_json = root.world().join("world.json");
+    let generation = read_json(&world_json)["saved"].as_u64().expect("前提：原高度的世界已存盘");
+
+    let short_overworld = json!({
+        "type": {
+            "has_skylight": false, "has_ceiling": true, "has_ender_dragon_fight": false,
+            "coordinate_scale": 1.0, "min_y": 0, "height": 128, "logical_height": 128,
+            "infiniburn": "#minecraft:infiniburn_overworld", "ambient_light": 0.0,
+            "monster_spawn_light_level": 7, "monster_spawn_block_light_limit": 0
+        },
+        "generator": { "type": "minecraft:flat", "settings": world::flat::default_settings()["settings"] }
+    });
+    let pack = pack_with_dimensions(&root.world().join("datapacks"), "short-overworld", &[("minecraft/dimension/overworld.json", short_overworld)]);
+    let mut r = with.open(&root);
+    let height = r.g.lv.kind.height;
+    assert_eq!((height.min_y(), height.max_y()), (0, 127), "前提：数据包把熔炉留在建筑高度之外");
+    load_origin(&r.g, &mut r.w);
+    check_block(&r.w, at, world::AIR);
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：熔炉所在的列加载后，主世界走了一刻");
+    r.close();
+    assert_eq!(read_json(&world_json)["saved"].as_u64(), Some(generation + 1), "前提：缩小高度后确实存了一次");
+    fs::remove_dir_all(pack).unwrap();
+
+    let mut r = with.open(&root);
+    let height = r.g.lv.kind.height;
+    assert_eq!((height.min_y(), height.max_y()), (-64, 319));
+    load_origin(&r.g, &mut r.w);
+    check_block(&r.w, at, furnace);
+    let saved = r.g.lv.entities.get(&at).expect("原来的位置应有熔炉数据");
+    assert_eq!(saved.items, items, "恢复高度后应读回熔炉里的物品");
+    assert_eq!(saved.data, data, "高度之外的熔炉不应消耗燃烧时间");
+}
+
 // reserved-chunks / 划出来的区块不归生成器管 / 改动存得下
 #[test]
 fn 保留区块的改动存得下() {
@@ -518,6 +570,9 @@ fn 保留区块的改动存得下() {
     let open = || {
         let mut r = with.open(&root);
         r.w.store.reserve(from, to);
+        // 超平坦默认不记生成记录，打开记录后先加载普通列作对照。
+        r.w.store.generated.set_current(Vec::new());
+        load_origin(&r.g, &mut r.w);
         // 每次打开都重新划区，再点名加载矩形的结束角。
         let mut forced = r.g.lv.forced_columns();
         forced.insert(to);
@@ -541,6 +596,8 @@ fn 保留区块的改动存得下() {
     items[0] = Some(cobblestone.clone());
     r.g.lv.restore(chest_at, level::kind(chest), BlockEntity { items, ..Default::default() });
     r.close();
+    // 模拟缺失生成记录，读档时按玩家改过的列补记，划区后仍不能留下这一列的标记。
+    fs::remove_file(root.overworld("generated.json")).unwrap();
 
     let r = open();
     let height = r.g.lv.kind.height;
@@ -564,6 +621,9 @@ fn 保留区块的改动存得下() {
     assert_eq!(items.first().cloned().flatten(), Some(cobblestone), "第一格应有 5 个圆石");
     assert_eq!(items.iter().flatten().count(), 1, "箱子里只有这一叠");
     r.close();
+    let generated = Generated::decode(&bytes(&root.overworld("generated.json"))).expect("应读回生成记录");
+    assert!(generated.index_of((0, 0)).is_some(), "普通列应有生成记录");
+    assert_eq!(generated.index_of(to), None, "第二次关世界后，保留列仍没有生成记录");
 }
 
 // level-storage / 每个维度一个目录 / 命令数据认得别的世界的生物
@@ -654,6 +714,65 @@ fn 洞穴的区域文件写不了() {
         });
     }
     r.close();
+}
+
+// level-storage / 写到一半断电 / 只写了维度的文件（S2：洞穴写失败时主世界的物品转移）
+#[test]
+fn 洞穴的level_json写失败后钻石不丢不重() {
+    let with = With::default();
+    let at = IVec3::new(2, -60, 3);
+    let chest = block("chest");
+    let diamond = Stack::named("diamond", 1).expect("前提：有钻石这种物品");
+
+    for (tag, deposit) in [("level-failed-deposit", true), ("level-failed-withdraw", false)] {
+        let root = Root::new(tag);
+        add_flat_cave(&root);
+        let cave = dimension_dir(&root.world(), Identifier::parse(CAVE).unwrap());
+        let path = cave.join("level.json");
+        let before = if deposit { (Some(diamond), None) } else { (None, Some(diamond)) };
+        let after = (before.1, before.0);
+
+        let mut r = with.open(&root);
+        load_origin(&r.g, &mut r.w);
+        r.set(at, chest);
+        r.g.inv.items[0] = before.0;
+        let mut items = vec![None; level::slot_count(chest)];
+        items[0] = before.1;
+        r.g.lv.restore(at, level::kind(chest), BlockEntity { items, ..Default::default() });
+        r.close();
+        let cave_before = bytes(&path);
+
+        let mut r = with.open(&root);
+        load_origin(&r.g, &mut r.w);
+        check_block(&r.w, at, chest);
+        let player_slot = &mut r.g.inv.items[0];
+        let chest_slot = &mut r.g.lv.entities.get_mut(&at).expect("前提：读回了主世界的箱子").items[0];
+        assert_eq!((*player_slot, *chest_slot), before, "{tag}：前提是转移前的存档已写好");
+        std::mem::swap(player_slot, chest_slot);
+        assert_eq!((*player_slot, *chest_slot), after, "{tag}：前提是钻石已转移");
+
+        // 用非空目录占住临时文件路径，直到最后一次保存的线程结束。
+        let tmp = cave.join("level.json.tmp");
+        fs::create_dir(&tmp).unwrap();
+        let blocker = tmp.join("占着");
+        fs::write(&blocker, b"x").unwrap();
+        r.save();
+        r.save.as_mut().expect("前提：世界在用存档").finish();
+        assert!(r.failed(), "{tag}：应报告最后一次保存失败");
+        assert_eq!(bytes(&path), cave_before, "{tag}：洞穴的 level.json 没写成");
+        drop(r);
+        fs::remove_file(blocker).unwrap();
+        fs::remove_dir(tmp).unwrap();
+
+        let mut r = with.open(&root);
+        load_origin(&r.g, &mut r.w);
+        check_block(&r.w, at, chest);
+        let chest_items = &r.g.lv.entities.get(&at).expect("应读回主世界的箱子").items;
+        let diamonds: u32 = r.g.inv.items.iter().chain(chest_items).flatten().filter(|s| s.id == diamond.id).map(|s| u32::from(s.count)).sum();
+        assert_eq!(diamonds, 1, "{tag}：重开后玩家物品栏和箱子合起来应恰好有一颗钻石");
+        let restored = (r.g.inv.items[0], chest_items[0]);
+        assert!(restored == before || restored == after, "{tag}：玩家和箱子应一起恢复到同一次保存的状态，实际为 {restored:?}");
+    }
 }
 
 // level-storage / 每个维度一个目录 / 一个维度的 `level.json` 坏了（洞穴的文件）

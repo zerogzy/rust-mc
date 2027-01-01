@@ -217,6 +217,11 @@ fn 旧存档没有数据() {
         assert!(region.is_some(), "前提：有区域文件");
         assert_eq!(testkit::region_version(&root.0, "w"), region, "区域文件的存档版本号不应变");
 
+        // 两份存档走同一个写入器，再用固定值核对当前格式的版本号。
+        assert_eq!(world_json(&root.0, "w")["version"], serde_json::json!(4), "world.json 应是版本 4");
+        assert_eq!(testkit::level_json(&root.0, "w")["version"], serde_json::json!(4), "level.json 应是版本 4");
+        assert_eq!(testkit::region_version(&root.0, "w"), Some(4), "区域文件应是版本 4");
+
         // 去掉这份数据，就是旧存档的样子
         testkit::edit_level(&root.0, "w", |j| {
             let list = j["level"]["blocks"].as_array_mut().expect("前提：level.json 里有 level.blocks");

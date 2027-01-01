@@ -95,6 +95,11 @@
 - [x] **删除**「格子里的东西随存档」／存档版本号不变 → 原 `存档版本号不变` 已删除。
 - [x] **删除**「格子里的东西随存档」／旧存档读得出来 → 原 `旧存档读得出来` 已删除。
 
+### `mod-menus`、`mod-worldgen`（修改兼容范围）
+
+- [x] 方块实体自己的数据随存档 → `crates/client/src/scenario_mod_block_entity.rs` 的 `存下再读回来`、`旧存档没有数据`，`crates/sim/tests/scenario/mod_block_entity.rs` 的 `换方块就没了`。
+- [x] 已生成的区块不动 → `crates/client/src/scenario_mod_worldgen_save.rs` 的 `后装的地物不进去过的区块`、`再存再开还是一样`、`旧存档`、`记录坏了`。
+
 ### `game-authority`（删除「存档不变」）
 
 `crates/client/src/scenario_game_authority_save.rs`
