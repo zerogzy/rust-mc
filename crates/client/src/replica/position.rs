@@ -4,6 +4,8 @@
 use glam::DVec3;
 use protocol::Received;
 use protocol::game::player::*;
+use protocol::game::misc::{ClientboundPlayerLookAt, ClientboundPlayerRotation, EntityAnchor};
+use sim::commands::{Rotation, Turn};
 use protocol::game::types::Relative;
 use sim::player::{Keys, Player};
 
@@ -18,6 +20,8 @@ const REPEAT: u32 = 3;
 pub struct Position {
     /// 收到还没照做的传送。
     pub teleports: Vec<ClientboundPlayerPosition>,
+    /// 按收到的先后穿插在传送之间。单独转头不算进服时的第一次定位。
+    rotations: Vec<(usize, Rotation)>,
     /// 传送过一次，知道自己在哪了。
     pub placed: bool,
     at: DVec3,
@@ -45,22 +49,77 @@ pub enum Move {
     Status(ServerboundMovePlayerStatusOnly),
 }
 
+fn anchor(p: &Player, eyes: bool) -> DVec3 {
+    if eyes { p.pos + DVec3::Y * p.eye_height_target() as f64 } else { p.pos }
+}
+
 impl Position {
     /// 照做过的最后一次传送的编号：没变就是服务器没有挪过人。
     pub fn last_teleport(&self) -> i32 {
         self.teleport
     }
 
+    #[cfg(test)]
     pub fn packet(&mut self, p: &Received) -> bool {
-        let Some(t) = p.get::<ClientboundPlayerPosition>() else { return false };
-        self.teleports.push(t.clone());
+        self.receive(p, sim::mob::PLAYER, None)
+    }
+
+    pub fn receive(&mut self, p: &Received, me: u32, entities: Option<&super::entity::Entities>) -> bool {
+        if let Some(t) = p.get::<ClientboundPlayerPosition>() {
+            self.teleports.push(t.clone());
+        } else if let Some(t) = p.get::<ClientboundPlayerRotation>() {
+            let turn = Turn([(t.relative_y, t.y_rot), (t.relative_x, t.x_rot)]);
+            self.rotations.push((self.teleports.len(), Rotation::Angles(turn)));
+        } else if let Some(t) = p.get::<ClientboundPlayerLookAt>() {
+            use sim::commands::EntityId;
+            let target = t.at_entity.as_ref().and_then(|e| Some((server::sync::entity::who(e.entity)?, matches!(e.to_anchor, EntityAnchor::Eyes))));
+            let at = target.and_then(|(id, eyes)| {
+                let entities = entities?;
+                if let EntityId::Player(n) = id {
+                    // 锚点按当前姿势取，不用相机平滑过的眼高。
+                    let p = &entities.people.list().iter().find(|p| p.id == n)?.player;
+                    return Some(anchor(p, eyes));
+                }
+                let g = entities.gaze(id, 1.0)?;
+                Some(if eyes { g.eye } else { g.now })
+            }).unwrap_or_else(|| DVec3::from_array(t.position));
+            let eyes = matches!(t.from_anchor, EntityAnchor::Eyes);
+            // 看自己的要先应用排在前面的传送。
+            let target = target.filter(|(id, _)| *id == EntityId::Player(me));
+            self.rotations.push((self.teleports.len(), Rotation::Look { eyes, at, target }));
+        } else {
+            return false;
+        }
         true
     }
 
     /// 照收到的传送挪过去，返回要回的（照 `PositionMoveRotation.calculateAbsolute`）。
     pub fn place(&mut self, p: &mut Player) -> Vec<ServerboundAcceptTeleportation> {
         let mut out = Vec::new();
-        for t in self.teleports.drain(..) {
+        let mut rotations = self.rotations.drain(..).peekable();
+        let mut places = self.teleports.drain(..);
+        for i in 0..=places.len() {
+            while let Some((_, rotation)) = rotations.next_if(|(at, _)| *at == i) {
+                let (yaw, pitch) = match rotation {
+                    Rotation::Angles(Turn([(ry, y), (rx, x)])) => (
+                        y + if ry { p.y_rot } else { 0.0 },
+                        (x + if rx { p.x_rot } else { 0.0 }).clamp(-90.0, 90.0),
+                    ),
+                    Rotation::Look { eyes, at, target } => {
+                        let to = target.map_or(at, |(_, eyes)| anchor(p, eyes));
+                        sim::commands::look(anchor(p, eyes), to)
+                    }
+                };
+                if yaw.is_finite() {
+                    (p.y_rot, p.y_head_rot, p.y_head_rot_o) = (yaw, yaw, yaw);
+                }
+                if pitch.is_finite() {
+                    p.x_rot = pitch;
+                }
+                // 客户端原来朝向就相同时也要回报，走现有的移动包重发机制。
+                self.again = REPEAT;
+            }
+            let Some(t) = places.next() else { break };
             let has = |f: Relative| t.relatives.0 & f.0 != 0;
             let base = DVec3::new(if has(Relative::X) { p.pos.x } else { 0.0 }, if has(Relative::Y) { p.pos.y } else { 0.0 }, if has(Relative::Z) { p.pos.z } else { 0.0 });
             let v = DVec3::new(if has(Relative::DELTA_X) { p.delta.x } else { 0.0 }, if has(Relative::DELTA_Y) { p.delta.y } else { 0.0 }, if has(Relative::DELTA_Z) { p.delta.z } else { 0.0 });
