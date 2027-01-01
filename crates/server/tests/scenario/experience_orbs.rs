@@ -42,6 +42,30 @@ fn save_without_orbs_still_loads() {
     assert!(lv.orbs.is_empty());
 }
 
+#[test]
+fn reconnect_before_respawn_pays_once() {
+    use server::world::save::PlayerData;
+    let at = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(at, GameMode::Survival);
+    let w = Flat::default();
+    g.player.xp.level = 10;
+    g.player.hurt(sim::vitals::Cause::Cactus, 1000.0);
+    assert!(!g.player.alive());
+    game::bus::settle_death(&mut g.player, &mut g.inv, &w, &mut g.lv);
+    for _ in 0..2 {
+        let player = serde_json::to_string(&PlayerData::capture(&g.player, &g.inv)).unwrap();
+        let world = serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap();
+        let data: PlayerData = serde_json::from_str(&player).unwrap();
+        g = Game::new(at, GameMode::Survival);
+        g.lv = load(&world);
+        data.restore_vitals(&mut g.player);
+        assert!(data.restore(&mut g.inv).is_empty());
+        assert!(!g.player.alive());
+        game::bus::settle_death(&mut g.player, &mut g.inv, &w, &mut g.lv);
+        assert_eq!(g.lv.orbs.iter().map(|o| o.count * o.value).sum::<i32>(), 70);
+    }
+}
+
 // ---------------- 熔炉给经验 ----------------
 
 use game::access::EditWorld;

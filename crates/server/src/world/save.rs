@@ -693,6 +693,9 @@ pub struct PlayerData {
     pub mode: String,
     pub flying: bool,
     selected: usize,
+    /// 死亡结算后、重生之前也能退出。重连不能重复掉出经验和物品。
+    #[serde(default)]
+    death_dropped: bool,
     items: Vec<Option<Item>>,
     armor: Vec<Option<Item>>,
     offhand: Option<Item>,
@@ -983,6 +986,7 @@ impl PlayerData {
             .into(),
             flying: p.flying,
             selected: inv.selected,
+            death_dropped: !p.alive() && inv.death_dropped,
             items: inv.items.iter().map(|s| pack(s.clone())).collect(),
             armor: inv.armor.iter().map(|s| pack(s.clone())).collect(),
             offhand: pack(inv.offhand.clone()),
@@ -1057,6 +1061,7 @@ impl PlayerData {
 
     /// 恢复物品栏；放不下的返回出去（扔在脚边）。
     pub fn restore(&self, inv: &mut Inventory) -> Vec<Stack> {
+        inv.death_dropped = self.death_dropped && self.vitals.as_ref().is_some_and(|v| v.dead.is_some());
         for (d, s) in inv.items.iter_mut().zip(&self.items) {
             *d = unpack(s);
         }
