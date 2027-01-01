@@ -127,6 +127,12 @@ fn clear(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 // ---------------- 传送 ----------------
 
+/// 原版 26.3 的 performTeleport 只折回传给实体的角度，calculateAbsolute 加回基准以后才截俯仰。
+fn teleport_pitch(was: f32, to: f32, relative: bool) -> f32 {
+    let base = if relative { was } else { 0.0 };
+    (base + wrap(to - base)).clamp(-90.0, 90.0)
+}
+
 /// `performTeleport`。`keep`：这几个方向写的是相对坐标，速度留着；`rot` 没写时朝向不变，`rel` = 偏航、俯仰写的是不是相对的。
 pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Option<(f32, f32)>, rel: [bool; 2]) -> Res<()> {
     if !spawnable(pos.floor()) {
@@ -150,7 +156,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
             let was = [p.y_rot, p.x_rot];
             let mut turn = Turn::KEEP;
             if let Some((yaw, pitch)) = rot {
-                (p.y_rot, p.x_rot) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
+                (p.y_rot, p.x_rot) = (wrap(yaw), teleport_pitch(p.x_rot, pitch, rel[1]));
                 (p.y_head_rot, p.y_head_rot_o) = (p.y_rot, p.y_rot);
                 // 相对的说差多少
                 turn = Turn::to([p.y_rot, p.x_rot]);
@@ -170,7 +176,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
             if let Some(t) = c.cmds.thing_mut(id) {
                 t.pos = pos;
                 if let Some((yaw, pitch)) = rot {
-                    (t.yaw, t.pitch) = (wrap(yaw), wrap(pitch).clamp(-90.0, 90.0));
+                    (t.yaw, t.pitch) = (wrap(yaw), teleport_pitch(t.pitch, pitch, rel[1]));
                 }
             }
         }
@@ -181,7 +187,8 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
             m.vel = slow(m.vel, false);
             if let Some((yaw, pitch)) = rot {
                 (m.yaw, m.yaw_o, m.head, m.head_o) = (wrap(yaw), wrap(yaw), wrap(yaw), wrap(yaw));
-                (m.pitch, m.pitch_o) = (wrap(pitch).clamp(-90.0, 90.0), wrap(pitch).clamp(-90.0, 90.0));
+                let pitch = teleport_pitch(m.pitch, pitch, rel[1]);
+                (m.pitch, m.pitch_o) = (pitch, pitch);
             }
             m.stop();
         }),
