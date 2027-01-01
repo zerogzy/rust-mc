@@ -442,6 +442,34 @@ fn 停刻时模组击杀按动手人的装备和最新规则结算() {
 }
 
 #[test]
+fn 单人死亡当刻离线不把奖励留给下一人() {
+    for extra in [false, true] {
+        let mut g = hooked(|r| r.on::<LivingExperienceDrop>(Prio::Normal, |_, ctx| {
+            ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));
+        }));
+        g.set_me(Me::new("Alice", 1));
+        g.player.hurt(sim::vitals::Cause::Cactus, 1000.0);
+        assert!(!g.player.alive());
+        if extra {
+            g.world_only_tick(&mut Flat);
+        } else {
+            tick(&mut g);
+        }
+        let id = g.id;
+        let gone = g.leave(id).unwrap();
+        assert!(gone.inv.death_dropped);
+        assert_eq!(gone.inv.items.iter().flatten().filter(|s| s.name() == "diamond").map(|s| i32::from(s.count)).sum::<i32>(), 1);
+        let mut b = Someone::new(Me::new("Bob", 2), GameMode::Survival);
+        b.player = Player::new(FEET, GameMode::Survival);
+        b.spawned = true;
+        b.inv = Default::default();
+        assert_eq!(g.join(b), id);
+        tick(&mut g);
+        assert!(!g.inv.items.iter().flatten().any(|s| s.name() == "diamond"));
+    }
+}
+
+#[test]
 fn 世界额外一刻的死亡奖励只归死者() {
     let mut g = hooked(|r| r.on::<LivingExperienceDrop>(Prio::Normal, |_, ctx| {
         ctx.cmd(sim::hooks::Cmd::Give(Stack::named("diamond", 1).unwrap()));
