@@ -513,15 +513,21 @@ impl Structures {
         let mut region = Region::new(&g.features, chunks.clone(), g.seed as i64, g.sea_level, &biome);
         let mut passes: Vec<(i32, i32)> = blocks.iter().map(|b| (b.pos.x >> 4, b.pos.z >> 4)).collect::<BTreeSet<_>>().into_iter().collect();
         passes.sort_by_key(|&(x, z)| ((x - c.x).abs().max((z - c.z).abs()), z, x));
+        let originals: HashMap<_, _> = out.data.iter().map(|d| (d.pos, &d.nbt)).collect();
+        let last: HashMap<_, _> = ship.loot.iter().enumerate().map(|(i, &(p, _))| (p, i)).collect();
         for at in passes {
             let here: Vec<TemplateBlock> = blocks.iter().filter(|b| (b.pos.x >> 4, b.pos.z >> 4) == at).copied().collect();
             place_blocks(&g.features, &mut region, &here);
             // 记号找实际放下的容器，模板不带 NBT 的箱子也要取种子。
             let local = |p: BlockPos| (p.x >> 4, p.z >> 4) == at && inside(p);
-            for &(p, table) in &ship.loot {
+            for (i, &(p, table)) in ship.loot.iter().enumerate() {
                 if local(p) && holds_loot(region.get_block(p).block().name()) {
-                    let data = out.data.iter().find(|d| d.pos == [p.x, p.y, p.z]);
-                    let mut nbt = data.map(|d| (*d.nbt).clone()).unwrap_or_default();
+                    // 重复记号都取种子，但只有最后一个需要带上原容器的数据。
+                    if last[&p] != i {
+                        out.marked.push(loot_chest(p, table));
+                        continue;
+                    }
+                    let mut nbt = originals.get(&[p.x, p.y, p.z]).map(|d| (***d).clone()).unwrap_or_default();
                     nbt.insert("LootTable".into(), NbtTag::String(table.into()));
                     out.marked.push(block_data(p, Arc::new(nbt), true));
                 }
@@ -874,7 +880,13 @@ impl Structures {
         let (b, view, reference) = (start.bounding_box, Whole { s: self, g }, start.reference_pos());
         let mut out = Self::placed(&b);
         if let Some(piece) = &start.coded {
+            // 沉船只在起点周围九个区块内写入，命令检查加载范围也只看这些区块。
+            for (i, c) in [(0, start.chunk.x), (2, start.chunk.z)] {
+                out.min[i] = out.min[i].max(c * 16 - 16);
+                out.max[i] = out.max[i].min(c * 16 + 31);
+            }
             self.place_coded(g, id, start.chunk, piece, &mut out);
+            return Some(out);
         }
         let (low, high) = (g.height.min_y(), g.height.min_y() + g.height.height());
         for cz in b.min.z >> 4..=b.max.z >> 4 {
@@ -895,9 +907,8 @@ impl Structures {
             CodedPiece::Ship(piece) => {
                 let ship = self.launch(g, id, c, piece, chunks);
                 out.mobs.extend(ship.living.iter().filter_map(|e| Mob::of(e, false)));
-                // 同一格只留最后一次，战利品表盖过模板里的
-                let marked = |d: &BlockData| ship.marked.iter().any(|m| m.pos == d.pos);
-                out.entities.extend(ship.data.iter().filter(|d| !marked(d)).chain(&ship.marked).cloned());
+                // 命令按模板、记号的顺序取完种子再去重。
+                out.entities.extend(ship.data.into_iter().chain(ship.marked));
                 ship.cells
             }
             &CodedPiece::Treasure { x, z } => {

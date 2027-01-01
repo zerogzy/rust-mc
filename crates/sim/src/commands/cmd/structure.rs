@@ -10,7 +10,7 @@ use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{err, full_id};
 use ::world::generator::{BlockData, ChunkGenerator, Placed};
 use glam::IVec3;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// `LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS`
 const SEARCH_RADIUS: i32 = 100;
@@ -85,20 +85,22 @@ pub(super) fn check_loaded(c: &Ctx, min: IVec3, max: IVec3) -> Res<()> {
 /// 写进世界：方块照先后放（不看邻居、不通知邻居，和世界生成时一样），再载入方块实体的数据，
 /// 引擎有的生物放下去、不会自己消失。`roll_loot`：容器的战利品种子取世界的随机数，不用 `placed` 里的。
 fn put(c: &mut Ctx, placed: &Placed, roll_loot: bool) {
-    let with_data: HashSet<[i32; 3]> = placed.entities.iter().map(|d| d.pos).collect();
+    let last: HashMap<_, _> = placed.entities.iter().enumerate().map(|(i, d)| (d.pos, i)).collect();
     c.host.edit(&mut |e| {
         for &(p, id) in &placed.blocks {
             let at = IVec3::from_array(p);
             // 要载入数据的格子不留原来的方块实体（`placeInWorld` 先放一个屏障）
-            if with_data.contains(&p) && e.lv.entities.contains_key(&at) {
+            if last.contains_key(&p) && e.lv.entities.contains_key(&at) {
                 super::clone::blank(e, at, id);
             }
             e.put(at, id);
         }
-        for d in &placed.entities {
+        for (i, d) in placed.entities.iter().enumerate() {
             let mut roll = || e.lv.random() as i64;
             let loot_seed = d.loot_seed.map(|s| if roll_loot { roll() << 32 | roll() } else { s });
-            crate::commands::load_structure_data(e, &BlockData { loot_seed, ..d.clone() });
+            if last[&d.pos] == i {
+                crate::commands::load_structure_data(e, &BlockData { loot_seed, ..d.clone() });
+            }
         }
     });
     for m in &placed.mobs {
