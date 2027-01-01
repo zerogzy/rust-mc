@@ -1,6 +1,7 @@
 //! 结构里的方块和点火。玩家受伤走完整的游戏刻，点火、放方块走手持物品右键。
 //! 掉落表、方块标签和 Play 的命令环境要读官方 26.3 jar。
 
+use crate::banners::{at, game as play_game, use_on};
 use crate::enchantment_effects_jar::{FEET, Play};
 use crate::vanilla_extra::{game, kind, setup};
 use game::Action;
@@ -15,7 +16,7 @@ use sim::mob::monster::check_mob_spawn_rules;
 use sim::mob::types::SpawnCtx;
 use sim::mob::Kind;
 use sim::place::{E, Edits, UP, vec};
-use sim::player::Keys;
+use sim::player::{GameMode, Keys};
 use sim::rules::mine_speed;
 use sim::vitals::Cause;
 use std::cell::Cell;
@@ -121,6 +122,33 @@ fn fire_charge_lights_blocks() {
         _ => None,
     }).collect();
     assert_eq!(sounds, ["entity.tnt.primed"]);
+}
+
+// vanilla-extra-structures / 灵魂火 / 火焰弹点火失败时不试副手（功能审查第 3 轮）
+#[test]
+fn failed_fire_charge_stops_offhand_placement() {
+    let (mut g, mut w) = play_game(GameMode::Survival);
+    let normal = -IVec3::X;
+    let target = AT + normal;
+    let cobblestone = block("cobblestone");
+    let offhand = Some(stack("cobblestone", 1));
+    w.apply(&[(AT.into(), STONE)]);
+
+    // 点悬空石头的侧面。目标格下方是空气，能放圆石，但没有火的支撑。
+    assert_eq!(at(&w, target - IVec3::Y), AIR);
+    g.inv.offhand = offhand;
+    use_on(&mut g, &mut w, AT, normal);
+    assert_eq!(at(&w, target), cobblestone, "主手空着时副手能在这里放圆石");
+    assert_eq!(g.inv.offhand, None, "放下圆石后副手应清空");
+
+    w.apply(&[(target.into(), AIR)]);
+    let charge = Some(stack("fire_charge", 2));
+    g.inv.items[0] = charge;
+    g.inv.offhand = offhand;
+    use_on(&mut g, &mut w, AT, normal);
+    assert_eq!(at(&w, target), AIR, "点火失败后不能再试副手放置");
+    assert_eq!(g.inv.items[0], charge, "点火失败不消耗火焰弹");
+    assert_eq!(g.inv.offhand, offhand, "点火失败不消耗副手的圆石");
 }
 
 // vanilla-extra-structures / 灵魂火 / 下面换掉
