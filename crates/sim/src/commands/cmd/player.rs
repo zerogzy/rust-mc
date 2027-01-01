@@ -204,15 +204,15 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
 }
 
 /// `Entity.forceSetRotation`、`Entity.lookAt`：只转不动。
-pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32)) {
+pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32), how: crate::commands::Rotation) {
     let pitch = pitch.clamp(-90.0, 90.0);
     match e {
-        EntityId::Player(n) => {
-            if let Some(p) = c.host.body_mut(n) {
-                (p.y_rot, p.x_rot) = (yaw, pitch);
-                (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
-            }
-        }
+        EntityId::Player(_) => c.on(e, |c| {
+            let p = c.host.player_mut();
+            (p.y_rot, p.x_rot) = (yaw, pitch);
+            (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
+            c.host.rotated(how);
+        }),
         EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
             let Some(i) = mobs.find(id) else { return };
             let m = &mut mobs.list[i];
@@ -256,7 +256,8 @@ fn tp_pos(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         let target = looked.and_then(|(t, anchor)| entity::get(c.cmds, c.host, t).map(|t| anchored(&t, anchor))).or(point);
         if let (Some(target), Some(me)) = (target, entity::get(c.cmds, c.host, e)) {
             let r = look(anchored(&me, s.anchor), target);
-            turn(c, e, r);
+            let how = crate::commands::Rotation::Look { eyes: s.anchor == Anchor::Eyes, at: target, target: looked.map(|(id, a)| (id, a == Anchor::Eyes)) };
+            turn(c, e, r, how);
         }
         tally.add(Who::Entity(e), 1);
     }

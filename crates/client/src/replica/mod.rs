@@ -176,7 +176,7 @@ impl Replica {
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
-        if self.inventory.packet(p, &mut self.items) || self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+        if self.inventory.packet(p, &mut self.items) || self.position.receive(p, Some(&self.entities)) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {

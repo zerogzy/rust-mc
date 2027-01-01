@@ -190,6 +190,11 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn wake_for_teleport(&mut self) {
         self.g.wake(self.w.0);
     }
+    fn rotated(&mut self, rotation: sim::commands::Rotation) {
+        if let Some(walk) = &mut self.g.walks {
+            walk.rotated(&self.g.player, rotation);
+        }
+    }
     fn teleported(&mut self, turn: Turn) {
         self.g.moved(turn);
     }

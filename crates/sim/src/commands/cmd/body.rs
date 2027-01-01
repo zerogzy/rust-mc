@@ -4,7 +4,7 @@
 use super::Res;
 use super::player::turn;
 use crate::commands::args::Ty;
-use crate::commands::coords::{Anchor, anchored, look};
+use crate::commands::coords::{Anchor, Coords, Rotation, Turn, anchored, look};
 use crate::commands::entities::ThingKind;
 use crate::commands::entity::{self, EType, EntityId};
 use crate::commands::{err, err_with};
@@ -31,20 +31,23 @@ pub fn nodes() -> Vec<Node> {
 
 fn rotate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.entity(s, a.target("target")?)?;
-    // 相对的是执行者的朝向，不是目标自己的
-    let mut rot = a.opt_coords("rotation").map(|r| r.rotation(s));
-    let at = match a.opt_target("facingEntity") {
-        Some(t) => {
-            let t = c.entity(s, t)?;
-            entity::get(c.cmds, c.host, t).map(|t| anchored(&t, a.opt_anchor("facingAnchor").unwrap_or(Anchor::Feet)))
-        }
-        None => a.opt_coords("facingLocation").map(|p| p.pos(s, c.host)),
+    let target = match a.opt_target("facingEntity") {
+        Some(t) => Some((c.entity(s, t)?, a.opt_anchor("facingAnchor").unwrap_or(Anchor::Feet))),
+        None => None,
     };
-    if let (Some(at), Some(me)) = (at, entity::get(c.cmds, c.host, who)) {
-        rot = Some(look(anchored(&me, s.anchor), at));
-    }
-    if let Some(rot) = rot {
-        turn(c, who, rot);
+    if let Some(me) = entity::get(c.cmds, c.host, who) {
+        if let Some(r @ Coords::World(v)) = a.opt_coords("rotation") {
+            // RotateCommand：按执行者算出目标，再减被转的实体原来的角度。和传送不同，差值不折回。
+            let (y, x) = r.rotation(s);
+            let axis = |rel: bool, to: f32, was: f32| (rel, if rel { to - was } else { to });
+            let angles = Turn([axis(v[1].0, y, me.yaw), axis(v[0].0, x, me.pitch)]);
+            turn(c, who, (y, x), Rotation::Angles(angles));
+        } else if let Some(at) = target.and_then(|(id, a)| entity::get(c.cmds, c.host, id).map(|t| anchored(&t, a)))
+            .or_else(|| a.opt_coords("facingLocation").map(|p| p.pos(s, c.host)))
+        {
+            let how = Rotation::Look { eyes: s.anchor == Anchor::Eyes, at, target: target.map(|(id, a)| (id, a == Anchor::Eyes)) };
+            turn(c, who, look(anchored(&me, s.anchor), at), how);
+        }
     }
     let name = c.name(who);
     c.success_with(s, "commands.rotate.success", vec![name]);
