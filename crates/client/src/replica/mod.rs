@@ -77,6 +77,8 @@ pub struct Replica {
     pub dialogs: dialog::Dialogs,
     /// 服务端登记了的附魔。
     pub enchantments: Arc<sim::enchantment::Enchantments>,
+    /// 当前连接完整收到的配方。
+    pub recipes: sim::rules::WorldRules,
     pub waypoints: waypoint::Waypoints,
     /// 服务端叫从谁的眼睛看；是自己、是手里没有的实体时看自己的（`Controller::watch_tick`）。
     pub camera: Option<EntityId>,
