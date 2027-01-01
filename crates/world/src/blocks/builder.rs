@@ -72,6 +72,8 @@ impl SoundType {
     pub const NETHER_WART: SoundType = SoundType { break_sound: "block.nether_wart.break", step: "block.stone.step", place: "item.nether_wart.plant", hit: "block.stone.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.SOUL_SAND`。
     pub const SOUL_SAND: SoundType = SoundType { break_sound: "block.soul_sand.break", step: "block.soul_sand.step", place: "block.soul_sand.place", hit: "block.soul_sand.hit", volume: 1.0, pitch: 1.0 };
+    /// 26.3 `SoundType.SOUL_SOIL`。
+    pub const SOUL_SOIL: SoundType = SoundType { break_sound: "block.soul_soil.break", step: "block.soul_soil.step", place: "block.soul_soil.place", hit: "block.soul_soil.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.WOOD`。
     pub const WOOD: SoundType = SoundType { break_sound: "block.wood.break", step: "block.wood.step", place: "block.wood.place", hit: "block.wood.hit", volume: 1.0, pitch: 1.0 };
     /// 26.3 `SoundType.METAL`。
@@ -293,8 +295,8 @@ impl BlockProps {
         self
     }
 
-    /// 碰撞箱不是整格，但六面都撑得住东西、导红石信号、画阴影、闷人、挡水（灵魂沙：`getBlockSupportShape` 是整格、`isRedstoneConductor`
-    /// 和 `isSuffocating` 恒真、`getShadeBrightness` 0.2）。
+    /// 六面都撑得住东西、导红石信号、画阴影、闷人、挡水。碰撞箱不是整格的要写（灵魂沙：`getBlockSupportShape` 是整格、
+    /// `isRedstoneConductor` 和 `isSuffocating` 恒真、`getShadeBrightness` 0.2）；是整格的，闷人、挡水也只有写了才有（灵魂土）。
     pub fn full_support(mut self) -> Self {
         self.full_support = true;
         self
@@ -334,6 +336,8 @@ pub struct ItemProps {
     pub armor: Option<ArmorProps>,
     /// 右键一直举着看（`ItemUseAnimation.SPYGLASS`，warbornrenewed-mod D4）。
     pub spyglass: bool,
+    /// 已填地图那样的（26.3 物品类 `MapItem`）：编号指着一张地图。
+    pub map: bool,
     /// 稀有度（`rarity`，warbornrenewed-mod）：名字的颜色。
     pub rarity: Rarity,
     /// 拿在主手里打一下多疼、每秒能打几下（`attributes` 里的攻击伤害、攻击速度，加好了空手的 1 和 4）；None = 和空手一样。
@@ -413,11 +417,17 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
+        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
     }
 }
 
 impl ItemProps {
+    /// 已填地图那样的（`MapItem::new`）：能拿着看、挂进展示框，拿在手里接着画。
+    pub fn map(mut self) -> Self {
+        self.map = true;
+        self
+    }
+
     pub fn of() -> Self {
         Self::default()
     }
@@ -987,7 +997,7 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
+        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, map: props.map, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
         r.item_names.insert(id.short(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
@@ -1051,11 +1061,20 @@ impl Builder {
     /// 往已有的物品页 `tab`（`Registry::tabs` 的下标）末尾加一个物品（NeoForge `BuildCreativeModeTabContentsEvent.accept`，
     /// mod-entities design.md D6）。页不存在、编号不是物品时报错。
     pub fn append_to_tab(&mut self, tab: usize, item: BlockId) -> Result<(), String> {
+        self.insert_in_tab(tab, item, None)
+    }
+
+    /// 同 [`Self::append_to_tab`]，`before` 有的话插在它前面（NeoForge `insertBefore`）；页里没有它时报错。
+    pub fn insert_in_tab(&mut self, tab: usize, item: BlockId, before: Option<&str>) -> Result<(), String> {
         let r = &self.reg;
         let k = if item >= super::ITEM_BASE { r.extra.get((item - super::ITEM_BASE) as usize).copied() } else { r.states.get(item as usize).map(|s| r.item_of[s.block as usize]) };
         let k = k.filter(|&k| k != u16::MAX).ok_or_else(|| format!("编号 {item} 不是物品，加不进物品页"))?;
         let t = self.reg.tabs.get_mut(tab).ok_or_else(|| format!("没有第 {tab} 个物品页"))?;
-        t.push(k);
+        let at = match before {
+            Some(n) => t.iter().position(|&i| self.reg.items[i as usize].ident.as_str() == n).ok_or_else(|| format!("第 {tab} 个物品页里没有 {n}"))?,
+            None => t.len(),
+        };
+        t.insert(at, k);
         Ok(())
     }
 
@@ -1313,6 +1332,11 @@ pub fn during_init<R>(f: impl FnOnce() -> R) -> R {
     IN_INIT.with(|c| c.set(c.get() + 1));
     let _leave = Leave;
     f()
+}
+
+/// 全局注册表装好了没有；不碰它，不会触发自动装。
+pub fn installed() -> bool {
+    GLOBAL.get().is_some()
 }
 
 /// 装全局注册表，只能成功一次（design.md D3）。之前已经有代码取用过 [`super::reg`] 时也失败，

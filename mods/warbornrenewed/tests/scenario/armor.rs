@@ -110,12 +110,12 @@ fn putting_on_a_helmet() {
     t.run(25);
     assert_eq!(t.heard(), [""; 0], "刚进世界不出声");
     let old = own("press_helmet");
-    t.g.inv.armor[3] = old;
+    t.g.inv.armor[3] = old.clone();
     t.g.inv.items[0] = own("6b47_emr");
     t.run(1);
     t.heard();
     t.g.act(Action::UseItem, &mut t.w);
-    assert_eq!((t.g.inv.armor[3], t.g.inv.items[0]), (own("6b47_emr"), old));
+    assert_eq!((t.g.inv.armor[3].clone(), t.g.inv.items[0].clone()), (own("6b47_emr"), old));
     t.run(1);
     let guard = t.g.player.vitals.guard;
     assert_eq!((guard.armor, guard.toughness), (2.0, 0.5));
@@ -123,6 +123,18 @@ fn putting_on_a_helmet() {
     t.g.inv.armor[3] = None;
     t.run(1);
     assert_eq!(t.heard(), ["armor.helmet_unequip"]);
+}
+
+// 模组登记的护甲默认带组件 `equippable`，发射器照它给人穿
+#[test]
+fn dispensers_know_the_slot() {
+    hooks();
+    for p in PIECES {
+        let s = own(p.name).unwrap();
+        let e = sim::armor::Equippable::of(&s).unwrap_or_else(|| panic!("{} 应能穿", p.name));
+        assert_eq!((sim::armor::SLOTS[e.slot], e.dispensable), (["feet", "legs", "chest", "head"][p.slot], true), "{}", p.name);
+    }
+    assert!(sim::armor::Equippable::of(&own(BINOCULAR).unwrap()).is_none(), "望远镜不能穿");
 }
 
 // warbornrenewed / 护甲 / 饰品格不减伤

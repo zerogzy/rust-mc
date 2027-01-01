@@ -23,6 +23,8 @@ import net.minecraft.server.packs.repository.*;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.util.Util;
 import net.minecraft.util.context.ContextKeySet;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.flag.*;
 import net.minecraft.world.item.*;
@@ -67,6 +69,31 @@ public class LootDump {
         if (name.equals("silk")) s.enchant(all.getOrThrow(Enchantments.SILK_TOUCH), 1);
         if (name.equals("fortune")) s.enchant(all.getOrThrow(Enchantments.FORTUNE), 3);
         return name.equals("hand") ? ItemStack.EMPTY : s;
+    }
+
+    static class Local extends DifficultyInstance {
+        final float k;
+        Local(float k) { super(Difficulty.HARD, 0L, 0L, 0.0F); this.k = k; }
+        @Override public float getSpecialMultiplier() { return k; }
+    }
+
+    // 生物生成时的装备照 minecraft:mob_spawn_equipment 附魔（EnchantmentHelper.enchantItemFromProvider）。每行：
+    //   <物品> <区域难度的系数> <种子> <附魔=等级，逗号分开，按 id 排；没有写 ->
+    static String spawnEnchants() {
+        List<String> items = new ArrayList<>(List.of("bow", "iron_sword", "iron_spear", "iron_shovel"));
+        for (String m : new String[] {"leather", "copper", "golden", "chainmail", "iron", "diamond"})
+            for (String p : new String[] {"helmet", "chestplate", "leggings", "boots"}) items.add(m + "_" + p);
+        StringBuilder out = new StringBuilder();
+        for (String item : items) for (float k : new float[] {0.0F, 0.3F, 0.5F, 0.77F, 1.0F}) for (long seed = 1; seed <= 12; seed++) {
+            Item kind = BuiltInRegistries.ITEM.getOptional(Identifier.parse(item)).orElseThrow();
+            ItemStack s = new ItemStack(kind);
+            EnchantmentHelper.enchantItemFromProvider(s, registries, net.minecraft.world.item.enchantment.providers.VanillaEnchantmentProviders.MOB_SPAWN_EQUIPMENT,
+                new Local(k), net.minecraft.util.RandomSource.create(seed));
+            TreeSet<String> have = new TreeSet<>();
+            for (var e : s.getEnchantments().entrySet()) have.add(e.getKey().unwrapKey().orElseThrow().identifier() + "=" + e.getIntValue());
+            out.append("minecraft:").append(item).append('\t').append(k).append('\t').append(seed).append('\t').append(have.isEmpty() ? "-" : String.join(",", have)).append('\n');
+        }
+        return out.toString();
     }
 
     public static void main(String[] a) throws Exception {
@@ -148,6 +175,12 @@ public class LootDump {
             System.err.println("只有 " + tables.size() + " 张表、跳过 " + skipped.size() + " 张，和 26.3 对不上，不写");
             System.exit(1);
         }
+        String spawned = spawnEnchants();
+        if (spawned.lines().filter(l -> !l.endsWith("\t-")).count() < 1000) {
+            System.err.println("生成时的附魔几乎都是空的，不写");
+            System.exit(1);
+        }
+        Files.write(Path.of(a[1]), spawned.getBytes(StandardCharsets.UTF_8));
         Files.write(Path.of(a[0]), out.toString().getBytes(StandardCharsets.UTF_8));
         System.out.println(tables.size() + " 张表，写了 " + lines + " 行，跳过 " + skipped.size() + " 张");
         System.exit(0);

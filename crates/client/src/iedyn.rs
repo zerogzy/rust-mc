@@ -66,7 +66,7 @@ pub fn emit_tech(out: &mut Verts, p: IVec3, id: BlockId, be: &BlockEntity, base:
         }
         // CoresampleRenderer：样本斜 45° 插在架子上（renderStatic FIXED）
         sim::tech::Tk::Coresample => {
-            let Some(s) = be.items.first().copied().flatten() else { return };
+            let Some(s) = be.items.first().cloned().flatten() else { return };
             let Some(p) = blockitem::paint(s.id, s.tag, false) else { return };
             let yaw = match reg().get(id, "facing") {
                 Some("north") => std::f32::consts::PI,
@@ -119,7 +119,7 @@ pub fn emit_tech(out: &mut Verts, p: IVec3, id: BlockId, be: &BlockEntity, base:
         }
         // ChargingStationRenderer：放着的东西缩小立在台子上（renderStatic FIXED）
         sim::tech::Tk::Charger => {
-            let Some(s) = be.items.first().copied().flatten() else { return };
+            let Some(s) = be.items.first().cloned().flatten() else { return };
             let Some(p) = blockitem::paint(s.id, s.tag, false) else { return };
             let f = reg().get(id, "facing").unwrap_or("south");
             let m = base
@@ -434,7 +434,7 @@ fn machines(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, be: &BlockEnt
         // MetalPressRenderer：活塞压下去、模具、传送中的东西
         Mb::MetalPress => {
             let mut piston = 0.0f32;
-            let mold = be.items.first().copied().flatten();
+            let mold = be.items.first().cloned().flatten();
             let mut shift = Vec::new();
             for pr in &t.procs {
                 let (max, _) = k.shown(pr);
@@ -461,7 +461,7 @@ fn machines(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, be: &BlockEnt
             }
             let mi = m * tr(-1.25, -0.35, 0.0);
             for (pr, sh) in t.procs.iter().zip(shift) {
-                let Some(&s) = k.shown(pr).1.first() else { continue };
+                let Some(s) = k.shown(pr).1.first().cloned() else { continue };
                 let drop = if piston > 0.92 { 0.92 - piston } else { 0.0 };
                 item(out, s, mi * tr(2.5 * sh, drop, 0.0) * Mat4::from_rotation_x(-FRAC_PI_2) * Mat4::from_scale(Vec3::new(0.625, 0.625, 1.0)), light);
             }
@@ -489,7 +489,7 @@ fn machines(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, be: &BlockEnt
         // SawmillRenderer：锯片转、木头从左走到右
         Mb::Sawmill => {
             let m = base * tr(0.5, 0.0, 0.5) * mirror_m(id) * Mat4::from_rotation_y(dir_y(f));
-            let blade = be.items.first().copied().flatten().is_some();
+            let blade = be.items.first().cloned().flatten().is_some();
             if blade {
                 let spin = a.angle + if t.v[0] != 0 { 36.0 * pt } else { 0.0 };
                 draw(out, "ie/dyn/sawmill_blade", &(m * tr(1.0, 0.125, -0.5) * Mat4::from_rotation_z(spin.to_radians())), light);
@@ -557,7 +557,7 @@ fn machines(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, be: &BlockEnt
         Mb::AutoWorkbench => auto_workbench(out, id, be, t, base, light, far),
         // ArcFurnaceRenderer：插着的电极（在干活多画 active）、倒钢水
         Mb::ArcFurnace => {
-            let parts: Vec<String> = (0..3).filter(|&i| be.items.get(sim::tech::arcfurnace::ELECTRODES.start + i).copied().flatten().is_some()).map(|i| format!("electrode{}", i + 1)).collect();
+            let parts: Vec<String> = (0..3).filter(|&i| be.items.get(sim::tech::arcfurnace::ELECTRODES.start + i).cloned().flatten().is_some()).map(|i| format!("electrode{}", i + 1)).collect();
             if parts.is_empty() {
                 return;
             }
@@ -704,7 +704,7 @@ fn machines(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, be: &BlockEnt
         }
         // SiloRenderer：四面画存的那样东西（GUI 样子压扁）和数量
         Mb::Silo => {
-            let Some(s) = be.items.first().copied().flatten() else { return };
+            let Some(s) = be.items.first().cloned().flatten() else { return };
             let Some(look) = blockitem::paint(s.id, s.tag, false) else { return };
             let label = t.v[0].to_string();
             let w = gui.text_width(&label) * 0.28125;
@@ -1066,7 +1066,7 @@ fn auto_workbench(out: &mut Verts, id: BlockId, be: &BlockEntity, t: &sim::tech:
     }
     m = m * rot_facing(f) * tr(0.5, 0.5, 0.5);
     let part = |out: &mut Verts, g: &str, m: Mat4| draw(out, &format!("ie/dyn/auto_workbench_animated_{g}"), &(m * tr(-0.5, -0.5, -0.5)), light);
-    if be.items.first().copied().flatten().is_some() {
+    if be.items.first().cloned().flatten().is_some() {
         part(out, "blueprint", m);
     }
     part(out, "lift", m * tr(0.0, lift, 0.0));
@@ -1081,7 +1081,7 @@ fn auto_workbench(out: &mut Verts, id: BlockId, be: &BlockEntity, t: &sim::tech:
             continue;
         }
         if list.len() < 2 {
-            item(out, list[0], m * tr(d[1], d[2], d[3]) * Mat4::from_rotation_x(d[4]) * scale, light);
+            item(out, list[0].clone(), m * tr(d[1], d[2], d[3]) * Mat4::from_rotation_x(d[4]) * scale, light);
             continue;
         }
         let size = list.len();
@@ -1104,12 +1104,12 @@ fn auto_workbench(out: &mut Verts, id: BlockId, be: &BlockEntity, t: &sim::tech:
                 }
             }
             // 原版这里一律 Math.toRadians(localAngle)（不在开头那段时 localAngle 已经是弧度，照抄）
-            item(out, *s, m * tr(lx, ly, lz) * Mat4::from_rotation_x(la.to_radians()) * scale, light);
+            item(out, s.clone(), m * tr(lx, ly, lz) * Mat4::from_rotation_x(la.to_radians()) * scale, light);
         }
     }
     // 选中的配方的线稿（离主方块中心 1000 以内，平方）
     if far < 1000.0
-        && let Some(cat) = be.items.first().copied().flatten().as_ref().and_then(sim::tech::workbench::category)
+        && let Some(cat) = be.items.first().cloned().flatten().as_ref().and_then(sim::tech::workbench::category)
         && let Some(&r) = sim::tech::workbench::recipes(cat).get(usize::try_from(t.v[1] - 1).unwrap_or(usize::MAX))
         && let Some(lines) = crate::bplines::get(sim::tech::workbench::BLUEPRINT[r].out.name())
     {
@@ -1132,7 +1132,7 @@ fn desk(out: &mut Verts, id: BlockId, be: &BlockEntity, base: Mat4, light: [f32;
     let t = base * tr(0.5, 0.5, 0.5) * Mat4::from_rotation_y(angle);
     let flat = Mat4::from_rotation_y(PI) * Mat4::from_rotation_x(FRAC_PI_2);
     let mut ingredients = true;
-    if let Some(s) = be.items.first().copied().flatten() {
+    if let Some(s) = be.items.first().cloned().flatten() {
         if s.name() == "blueprint" {
             if far < 120.0
                 && let Some(cat) = sim::tech::workbench::category(&s)
@@ -1147,7 +1147,7 @@ fn desk(out: &mut Verts, id: BlockId, be: &BlockEntity, base: Mat4, light: [f32;
     }
     if ingredients {
         for i in 1..sim::tech::workbench::INPUTS.min(be.items.len()) {
-            let Some(s) = be.items[i] else { continue };
+            let Some(s) = be.items[i].clone() else { continue };
             let (dx, dz) = if i < 5 { (-0.5 + if i == 2 { -0.0625 } else if i == 4 { 0.03215 } else { 0.0 }, i as f32 * 0.25 - 0.625) } else { (-1.25, -0.125 + (i - 5) as f32 * -0.25) };
             item(out, s, t * flat * tr(dx, dz, -0.515) * Mat4::from_scale(Vec3::splat(0.25)), light);
         }
@@ -1182,7 +1182,7 @@ pub fn frame_survey(out: &mut Verts, gui: &mut Gui, s: sim::item::Stack, rot: u8
     if s.name() != "survey_result" || far >= 1000.0 * 1000.0 {
         return false;
     }
-    let Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { data, .. })) = sim::tech::item_data(s.tag) else { return false };
+    let Some(sim::tech::ItemData::Survey(sim::tech::reservoir::Survey::Scan { data, .. })) = s.tech() else { return false };
     const N: usize = 65;
     if data.len() != N * N {
         return false;
@@ -1261,11 +1261,11 @@ fn top_layer(id: BlockId) -> Option<u32> {
 
 fn cloche(out: &mut Verts, be: &BlockEntity, base: Mat4, light: [f32; 2]) {
     use sim::tech::cloche::{self as c, Render};
-    let soil = be.items.first().copied().flatten();
-    let seed = be.items.get(1).copied().flatten();
+    let soil = be.items.first().cloned().flatten();
+    let seed = be.items.get(1).cloned().flatten();
     // 土：泥土类（ClocheRecipe.soilTextureList）用湿耕地，别的用土那个方块的顶面；没放土 = 模型自己的防腐木
     if let Some(look) = alt("ie/dyn/cloche_soil") {
-        let layer = soil.and_then(|s| {
+        let layer = soil.clone().and_then(|s| {
             let n = sim::item::name(s.id);
             if matches!(n, "dirt" | "coarse_dirt" | "grass_block" | "dirt_path") {
                 return reg().default_of("farmland").map(|f| reg().with(f, "moisture", "7")).and_then(top_layer);

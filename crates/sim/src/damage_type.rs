@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// 引擎看的标签（不带 `minecraft:`）。
-pub const TAGS: [&str; 15] = [
+pub const TAGS: [&str; 16] = [
     "burn_from_stepping",
     "bypasses_armor",
     "damages_helmet",
@@ -17,6 +17,7 @@ pub const TAGS: [&str; 15] = [
     "bypasses_enchantments",
     "bypasses_invulnerability",
     "bypasses_resistance",
+    "bypasses_shield",
     "is_drowning",
     "is_explosion",
     "is_fall",
@@ -112,6 +113,13 @@ pub fn indirect_magic(by: By) -> Cause {
     static TY: OnceLock<&'static DamageType> = OnceLock::new();
     let ty = TY.get_or_init(|| vanilla().iter().find(|t| t.id == "minecraft:indirect_magic").expect("原版的伤害种类里有它"));
     Cause::Typed(Typed { ty, by })
+}
+
+/// 发射器射的箭，没有射的人：原版是 `damageSources().arrow(箭, 箭)`，死亡消息里写箭，由算伤害的那边接上。
+pub fn arrow() -> Cause {
+    static TY: OnceLock<&'static DamageType> = OnceLock::new();
+    let ty = TY.get_or_init(|| vanilla().iter().find(|t| t.id == "minecraft:arrow").expect("原版的伤害种类里有它"));
+    Cause::Typed(Typed { ty, by: By::Nobody })
 }
 
 /// 原版的 51 种（`tools/命令导出/damage_types.py` 导出），按 id 排。
@@ -241,7 +249,7 @@ mod tests {
         // 对着官方 jar 的 damage_type/lava.json、sonic_boom.json 和 tags/damage_type/
         let lava = get("minecraft:lava");
         assert_eq!((lava.message_id.as_str(), lava.exhaustion, lava.scaling, lava.sound), ("lava", 0.1, Scaling::ByMob, "entity.player.hurt_on_fire"));
-        assert_eq!(lava.tags, ["is_fire", "no_knockback"]);
+        assert_eq!(lava.tags, ["bypasses_shield", "is_fire", "no_knockback"]);
         assert_eq!((get("minecraft:sonic_boom").scaling, get("minecraft:sonic_boom").is("bypasses_armor")), (Scaling::Always, true));
         // 官方 jar 的 tags/damage_type/ 有 36 个，没成员的只有一个
         let tags = vanilla_tags();

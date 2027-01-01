@@ -17,7 +17,7 @@ const LEADER_ZOMBIE_BONUS_ID: &str = "minecraft:leader_zombie_bonus";
 const CALLER_CHARGE_ID: &str = "minecraft:reinforcement_caller_charge";
 const CALLEE_CHARGE_ID: &str = "minecraft:reinforcement_callee_charge";
 
-/// 随存档的两个开关。捡东西、破门还没做，只记着。
+/// 随存档的两个开关。破门还没做，只记着；捡东西也没做，只有发射器看它肯不肯穿。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ZombieData {
     pub can_break_doors: bool,
@@ -100,6 +100,7 @@ pub(crate) fn class() -> EntityClass {
         .target_goal(3, Goal::NearestAttackableTarget { target: "minecraft:villager", must_see: false })
         .target_goal(3, Goal::NearestAttackableTarget { target: crate::iron_golem::NAME, must_see: true })
         .fields(EntityFields::of(ZombieData::default).save(save).read(read))
+        .can_pick_up_loot(|m| m.data::<ZombieData>().is_some_and(|d| d.can_pick_up_loot))
         .finalize_spawn(finalize_spawn)
         .do_hurt_target(do_hurt_target)
         .hurt_server(hurt_server)
@@ -112,9 +113,8 @@ pub(crate) fn class() -> EntityClass {
 
 pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
     let k = c.difficulty.special_multiplier();
-    // 变过来的照带原来的，也不换装备
-    let conversion = c.reason == EntitySpawnReason::Conversion;
-    let can_pick_up_loot = !conversion && c.random_float() < 0.55 * k;
+    // 变过来的不掷，照原来的
+    let can_pick_up_loot = (c.reason != EntitySpawnReason::Conversion).then(|| c.random_float() < 0.55 * k);
     // 一群的第一只定整群大小
     let is_baby = match c.group.as_ref().and_then(|g| g.downcast_ref::<ZombieGroupData>()) {
         Some(g) => g.is_baby,
@@ -128,15 +128,13 @@ pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
         c.mob_mut().set_baby(true);
     }
     let mut can_break_doors = c.random_float() < k * 0.1;
-    if !conversion {
+    if c.reason != EntitySpawnReason::Conversion {
         populate_default_equipment_slots(c);
+        c.populate_default_equipment_enchantments();
     }
     can_break_doors |= handle_attributes(c, k);
     if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
-        d.can_break_doors = can_break_doors;
-        if !conversion {
-            d.can_pick_up_loot = can_pick_up_loot;
-        }
+        (d.can_break_doors, d.can_pick_up_loot) = (can_break_doors, can_pick_up_loot.unwrap_or(d.can_pick_up_loot));
     }
 }
 

@@ -11,6 +11,7 @@
 
 pub mod pack;
 
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -349,6 +350,52 @@ pub fn set_official(jar: Option<std::path::PathBuf>) {
     let _ = OFFICIAL.set(jar);
 }
 
+thread_local! {
+    /// [`with_official`] 里这个线程打开着的官方 jar：外层是在不在里面，内层是打开了没有。
+    static OPEN: RefCell<Option<Option<zip::ZipArchive<BufReader<File>>>>> = const { RefCell::new(None) };
+    static OPENED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// `f` 里这个线程读官方 jar 只打开一次，用到才打开，做完就关。官方 jar 有三万多个条目，每打开一次都要读一遍目录，
+/// 一次要读好几回的（规则表：配方、战利品表、表里的标签）包在这里面。
+pub fn with_official<R>(f: impl FnOnce() -> R) -> R {
+    /// `f` 恐慌时也关掉。
+    struct Close;
+    impl Drop for Close {
+        fn drop(&mut self) {
+            OPEN.set(None);
+        }
+    }
+    if OPEN.with_borrow(Option::is_some) {
+        return f();
+    }
+    OPEN.set(Some(None));
+    let _close = Close;
+    f()
+}
+
+/// 这个线程去打开过几次官方 jar，没打开成的也算（测试看）。
+pub fn official_opened() -> usize {
+    OPENED.get()
+}
+
+/// 拿打开的官方 jar 做一件事。没有官方 jar、打不开时是 None。
+fn official<R>(f: impl FnOnce(&mut zip::ZipArchive<BufReader<File>>) -> R) -> Option<R> {
+    let open = || {
+        OPENED.set(OPENED.get() + 1);
+        zip::ZipArchive::new(BufReader::new(File::open(OFFICIAL.get()?.as_ref()?).ok()?)).ok()
+    };
+    OPEN.with_borrow_mut(|kept| match kept {
+        Some(z) => {
+            if z.is_none() {
+                *z = open();
+            }
+            z.as_mut().map(f)
+        }
+        None => open().as_mut().map(f),
+    })
+}
+
 /// 给没给过官方 jar 在哪（给的是"没有"也算给过）。
 pub fn official_given() -> bool {
     OFFICIAL.get().is_some()
@@ -356,9 +403,7 @@ pub fn official_given() -> bool {
 
 /// 官方 jar 里的这几个文件，次序和 `names` 一样，没有的是 None。没有官方 jar、打不开时整个是 None。
 pub fn read_official(names: &[String]) -> Option<Vec<Option<Vec<u8>>>> {
-    let path = OFFICIAL.get()?.as_ref()?;
-    let mut z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
-    Some(
+    official(|z| {
         names
             .iter()
             .map(|n| {
@@ -366,15 +411,13 @@ pub fn read_official(names: &[String]) -> Option<Vec<Option<Vec<u8>>>> {
                 z.by_name(n).ok()?.take(MAX_ENTRY + 1).read_to_end(&mut b).ok()?;
                 (b.len() as u64 <= MAX_ENTRY).then_some(b)
             })
-            .collect(),
-    )
+            .collect()
+    })
 }
 
 /// 官方 jar 里以 `prefix` 开头的文件，按路径排。没有官方 jar、打不开时是 None。
 pub fn list_official(prefix: &str) -> Option<Vec<String>> {
-    let path = OFFICIAL.get()?.as_ref()?;
-    let z = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(path).ok()?)).ok()?;
-    let mut v: Vec<String> = z.file_names().filter(|n| n.starts_with(prefix) && !n.ends_with('/')).map(str::to_string).collect();
+    let mut v: Vec<String> = official(|z| z.file_names().filter(|n| n.starts_with(prefix) && !n.ends_with('/')).map(str::to_string).collect())?;
     v.sort();
     Some(v)
 }

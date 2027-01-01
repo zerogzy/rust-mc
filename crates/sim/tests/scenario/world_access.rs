@@ -142,7 +142,7 @@ fn game(mods: &[&ModDef], rules: &RulesDir) -> Game {
 /// （取消时也照样执行）交给 `Game::apply`。返回事件是否被取消。
 fn interact(g: &mut Game, id: u32) -> bool {
     let i = g.mobs.find(id).expect("要右键的生物在世界里");
-    let who = sim::hooks::Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = sim::hooks::Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut ev = EntityInteract { actor: &who, target: &g.mobs.list[i], cancel: false };
     let cmds = g.lv.fire::<EntityInteract>(&g.world, &mut ev);
     let cancelled = ev.cancel;
@@ -535,7 +535,7 @@ fn read_be_before_cmds_run() {
     let fired = click(&mut g, p);
     assert_eq!(fired.cmds, vec![Cmd::RemoveBlock(p)], "前提：处理器先交出了拿走 {p} 的命令");
     let be = seen().expect("交出拿走命令之后读，应该仍然读到箱子的方块实体");
-    assert_eq!(be.items.first().copied().flatten(), Some(stack("cobblestone", 3)), "交出拿走命令之后读，第 0 格应该仍然是 3 个圆石");
+    assert_eq!(be.items.first().cloned().flatten(), Some(stack("cobblestone", 3)), "交出拿走命令之后读，第 0 格应该仍然是 3 个圆石");
 }
 
 // ---------------- 整格拿走 ----------------
@@ -623,8 +623,8 @@ fn set_be_move_elsewhere() {
     assert!(!g.lv.entities.contains_key(&from), "原来那格 {from} 不该还有方块实体");
     assert_eq!(g.world.block(to), east, "新的一格 {to} 应该是朝东的箱子，现在是 {}", reg().full_name(g.world.block(to)));
     let be = g.lv.entities.get(&to).expect("新的一格应该有方块实体");
-    assert_eq!(be.items.first().copied().flatten(), Some(stack("cobblestone", 3)), "新的一格第 0 格应该是 3 个圆石");
-    assert_eq!(be.items.get(5).copied().flatten(), Some(stack("iron_sword", 1)), "新的一格第 5 格应该是 1 把铁剑");
+    assert_eq!(be.items.first().cloned().flatten(), Some(stack("cobblestone", 3)), "新的一格第 0 格应该是 3 个圆石");
+    assert_eq!(be.items.get(5).cloned().flatten(), Some(stack("iron_sword", 1)), "新的一格第 5 格应该是 1 把铁剑");
     assert_eq!(count(&PLACES), 0, "摆放命令不该触发放置事件");
 }
 

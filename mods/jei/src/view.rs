@@ -345,13 +345,13 @@ impl View {
             l.next().filter(|_| l.next().is_none()).map(|x| x.0)
         };
         let i = find(k).or_else(|| (0..slots.len()).filter(|&j| slots[j].items.len() == items.len()).find_map(find));
-        Some(items[i.unwrap_or(time.as_secs() as usize) % items.len()])
+        Some(items[i.unwrap_or(time.as_secs() as usize) % items.len()].clone())
     }
 
     pub fn stack(&self, h: Hit, time: Duration) -> Option<Stack> {
         match h {
             Hit::Slot(i, k) => self.now(self.shown.get(i)?.entry, k, time),
-            Hit::Station(i) => table()[self.cats[self.sel].0].stations.get(i).copied(),
+            Hit::Station(i) => table()[self.cats[self.sel].0].stations.get(i).cloned(),
             _ => None,
         }
     }
@@ -428,7 +428,7 @@ impl View {
             nine(g, "recipe_catalyst_slot_background", R::new(r.x + 5.0, r.y + 5.0, 18.0, r.h - 10.0), 4.0);
             for (i, s) in cat.stations.iter().enumerate() {
                 let r = self.station(i);
-                item(g, *s, r.x, r.y, look.hover == Some(Hit::Station(i)));
+                item(g, s.clone(), r.x, r.y, look.hover == Some(Hit::Station(i)));
             }
         }
         for &(r, k) in &self.tabs {
@@ -472,7 +472,7 @@ impl View {
                 let w = g.text_width(&s) as f32;
                 g.text(&s, (ox + x - (w / 2.0).floor()) as i32, (oy + y) as i32, DIM, false);
             }
-            Part::Icon(x, y, s) => g.item(&s, (ox + x) as i32, (oy + y) as i32),
+            Part::Icon(x, y, ref s) => g.item(s, (ox + x) as i32, (oy + y) as i32),
             Part::Arrow(x, y) => sprite(g, "recipe_arrow", ox + x, oy + y),
             Part::Plus(x, y) => sprite(g, "recipe_plus_sign", ox + x, oy + y),
             Part::Cook(x, y, n) => {

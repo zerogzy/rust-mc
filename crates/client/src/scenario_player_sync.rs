@@ -26,6 +26,57 @@ pub(crate) struct Stage {
     pub(crate) r: Replica,
 }
 
+// player-sync / 远端玩家的姿势 / 看向潜行玩家的眼睛取当前姿势
+#[test]
+fn 看向潜行玩家的眼睛() {
+    let mut s = Stage::new();
+    let other = s.join("Bob", FEET + DVec3::Z);
+    s.g.walks = Some(Default::default());
+    s.press(other, Keys { shift: true, ..Default::default() });
+    for _ in 0..4 {
+        s.tick();
+    }
+    assert_eq!(s.copy(other).unwrap().player.pose, Pose::Crouching);
+    let out = s.g.execute("rotate @s facing entity Bob eyes", sim::hooks::command::PermissionLevel::Gamemasters, &mut s.w);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    s.s.send_positions(&mut s.g);
+    deliver(&mut s.c, &mut s.r);
+    let mut me = Player::new(FEET, GameMode::Survival);
+    s.r.position.place(&mut me);
+    assert_eq!(me.x_rot, -(1.27_f32 as f64).atan().to_degrees() as f32);
+}
+
+// player-movement / 服务端转头 / 看自己时用收到包时的位置
+#[test]
+fn 看自己时用收到包时的位置() {
+    let mut s = Stage::new();
+    s.g.walks = Some(Default::default());
+    s.tick();
+    s.s.send_positions(&mut s.g);
+    deliver(&mut s.c, &mut s.r);
+    let mut me = Player::new(FEET, GameMode::Survival);
+    assert_eq!(s.r.position.place(&mut me).len(), 1);
+    let out = s.g.execute("rotate @s facing entity @s eyes", sim::hooks::command::PermissionLevel::Gamemasters, &mut s.w);
+    assert!(out.error.is_none(), "{:?}", out.error);
+    s.s.send_positions(&mut s.g);
+    deliver(&mut s.c, &mut s.r);
+    me.pos += DVec3::X;
+    assert!(s.r.position.place(&mut me).is_empty());
+    assert_eq!(me.x_rot, -90.0);
+
+    for cmd in ["tp @s 8.5 64 0.5 0 0", "rotate @s facing entity @s eyes"] {
+        let out = s.g.execute(cmd, sim::hooks::command::PermissionLevel::Gamemasters, &mut s.w);
+        assert!(out.error.is_none(), "{cmd}：{:?}", out.error);
+    }
+    s.s.send_positions(&mut s.g);
+    deliver(&mut s.c, &mut s.r);
+    let accepts = s.r.position.place(&mut me);
+    assert_eq!(accepts.len(), 1);
+    assert_eq!(accepts[0].x_rot, 0.0);
+    assert_eq!(me.pos, FEET + DVec3::X * 8.0);
+    assert_eq!(me.x_rot, -90.0);
+}
+
 fn st(name: &str) -> Slot {
     let s = Stack::named(name, 1);
     assert!(s.is_some(), "物品表里应有 {name}");
@@ -131,7 +182,7 @@ fn 同一个编号换了人() {
     s.tick();
     s.sees(&[bing], "换成丙");
     let c = s.copy(bing).unwrap();
-    assert_eq!((c.uuid, c.player.pos, c.inv.armor[3]), (uuid("丙"), DVec3::new(9.5, 64.0, 2.5), None));
+    assert_eq!((c.uuid, c.player.pos, c.inv.armor[3].clone()), (uuid("丙"), DVec3::new(9.5, 64.0, 2.5), None));
     assert_eq!(names(&s.r, FEET, 1.0).iter().map(|n| n.0.as_str()).collect::<Vec<_>>(), ["丙"]);
 }
 
@@ -244,7 +295,7 @@ fn 换手里的东西和护甲() {
     });
     s.tick();
     let p = s.copy(yi).unwrap();
-    assert_eq!((p.inv.selected_stack(), p.inv.extra.slots[0]), (st("iron_sword"), st("elytra")));
+    assert_eq!((p.inv.selected_stack(), p.inv.extra.slots[0].clone()), (st("iron_sword"), st("elytra")));
     s.on(yi, |g, _| {
         g.inv.selected = 3;
         g.inv.offhand = st("torch");
@@ -253,7 +304,7 @@ fn 换手里的东西和护甲() {
     });
     s.tick();
     let p = s.copy(yi).unwrap();
-    assert_eq!((p.inv.selected_stack(), p.inv.offhand), (st("poppy"), st("torch")));
+    assert_eq!((p.inv.selected_stack(), p.inv.offhand.clone()), (st("poppy"), st("torch")));
     assert_eq!(p.inv.armor, [st("hazmat_boots"), None, st("elytra"), None]);
     assert_eq!(p.inv.extra.slots[0], None, "藏起来的看不见");
 }

@@ -106,7 +106,7 @@ impl Rig {
     /// 像玩家那样把 `s` 放进合成格的第 `k` 格：拿在手上左键点那一格，放完手上应是空的。
     fn put_in_craft(&mut self, k: usize, s: Slot) {
         assert_eq!(self.inv.carried, None, "前提：放之前手上是空的");
-        self.inv.carried = s;
+        self.inv.carried = s.clone();
         self.down(SlotRef::Craft(k), 0, false);
         self.up(SlotRef::Craft(k), 0, false);
         assert_eq!(self.inv.carried, None, "前提：放进合成格第 {k} 格以后手上是空的");
@@ -148,7 +148,7 @@ fn rmb_drag_three_and_back() {
     r.drag_to(SlotRef::Inv(11), false);
     r.drag_to(SlotRef::Inv(10), false);
     r.up(SlotRef::Inv(10), 1, false);
-    assert_eq!([9, 10, 11].map(|k| r.inv.items[k]), [st("stone", 1), st("stone", 2), st("stone", 1)], "第 9、10、11 格依次有 1、2、1 个石头");
+    assert_eq!([9, 10, 11].map(|k| r.inv.items[k].clone()), [st("stone", 1), st("stone", 2), st("stone", 1)], "第 9、10、11 格依次有 1、2、1 个石头");
     assert_eq!(r.inv.carried, st("stone", 5), "手上剩 5 个石头");
 }
 
@@ -275,7 +275,7 @@ fn wheel_down_on_result() {
 fn wheel_down_no_room() {
     let mut r = Rig::new(&["mousetweaks"]);
     let others = [st("stone", 1), st("dirt", 1), st("sand", 1), st("cobblestone", 1)];
-    for (k, s) in others.into_iter().enumerate() {
+    for (k, s) in others.clone().into_iter().enumerate() {
         r.put_in_craft(k, s);
     }
     assert_eq!(r.craft(), others, "前提：合成格的 4 格各有 1 个不同的物品");
@@ -298,7 +298,7 @@ fn vanilla_rmb_drag_splits() {
     r.drag_to(SlotRef::Inv(10), false);
     assert!([9, 10, 11].iter().all(|&k| r.inv.items[k].is_none()), "松开之前这三格都是空的：{:?}", &r.inv.items[9..12]);
     r.up(SlotRef::Inv(10), 1, false);
-    assert_eq!([9, 10, 11].map(|k| r.inv.items[k]), [st("stone", 1); 3], "松开以后三格各有 1 个石头");
+    assert_eq!([9, 10, 11].map(|k| r.inv.items[k].clone()), std::array::from_fn::<_, 3, _>(|_| st("stone", 1)), "松开以后三格各有 1 个石头");
     assert_eq!(r.inv.carried, st("stone", 6), "手上剩 6 个石头");
 }
 

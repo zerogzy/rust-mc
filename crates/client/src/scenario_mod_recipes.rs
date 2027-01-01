@@ -177,14 +177,14 @@ fn stonecutter_screen_makes_mod_item() {
         let before = sim::rules::build(&modtest::modjar::Jars::empty()).cut(stone).len();
         let n = rules().cut(stone).len();
         assert_eq!(n, before + 1, "石头的切石产出应比没有 jar 时多 1 项");
-        assert_eq!(rules().cut(stone).last().copied(), st("rmc_test_a:widget", 2), "最后一项应是 2 个 rmc_test_a:widget");
+        assert_eq!(rules().cut(stone).last().cloned(), st("rmc_test_a:widget", 2), "最后一项应是 2 个 rmc_test_a:widget");
 
         let mut c = Cutter { g: gui(), sc: open(Menu::Cutter, "stonecutter"), inv: Inventory::default() };
         with_inv(&mut c.sc, &mut c.inv, |sc, port| sc.update(&c.g, port));
         // 放 1 个石头：拿在手上左键点原料格
         c.inv.carried = st("stone", 1);
         c.click_slot(SlotRef::Craft(0));
-        assert_eq!((c.inv.carried, c.inv.craft[0]), (None, st("stone", 1)), "石头应放进原料格，手上空了");
+        assert_eq!((c.inv.carried.clone(), c.inv.craft[0].clone()), (None, st("stone", 1)), "石头应放进原料格，手上空了");
         assert_eq!(c.result(), None, "还没选配方，结果格是空的");
 
         // 列表一行 4 个、露出 3 行（原版 `StonecutterScreen`）：滚到底，点最后一项
@@ -237,7 +237,7 @@ fn search_furnace_book(g: &mut Gui, query: &str) -> Vec<(&'static str, u8)> {
         // RecipeBookPage：5 列 4 行，每格 25×25，从 (11, 31) 开始
         let m = (x + 11.0 + 25.0 * (i % 5) as f32 + 12.0, y + 31.0 + 25.0 * (i / 5) as f32 + 12.0);
         if let Reply::Place(r, _) = book.click(g, m, 0, false) {
-            let s = rules().book[r].out;
+            let s = rules().book[r].out.clone();
             out.push((s.name(), s.count));
         }
     }

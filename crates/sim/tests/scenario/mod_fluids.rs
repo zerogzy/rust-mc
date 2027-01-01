@@ -502,7 +502,7 @@ fn dispense(item: &str, front: BlockId) -> (Game, Vec<(&'static str, u8)>) {
     edit(&mut g, |e| e.entity(p).items[0] = Some(s));
     put(&mut g, p - IVec3::X, block("redstone_block"));
     g.tick(8);
-    let left = edit(&mut g, |e| e.entity(p).items.iter().filter_map(|&s| named(s)).collect());
+    let left = edit(&mut g, |e| e.entity(p).items.iter().filter_map(|s| named(s.clone())).collect());
     (g, left)
 }
 

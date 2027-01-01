@@ -35,9 +35,9 @@ pub struct FireworkData {
 /// 所以存档和网络都写内容；以后多一种，两边都照这里加（openspec 变更 net-id-tables，design.md D1）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TagKind {
-    /// 烟花、火药星的配方（`sim::item::firework`）。
+    /// 烟花、火药星的配方（`Stack::firework`）。
     Firework,
-    /// 科技物品带的数据（`sim::tech::item_data`）。
+    /// 科技物品带的数据（`Stack::tech`）。
     Tech,
     /// 数值本身，或者世界里的第几份。
     Number,

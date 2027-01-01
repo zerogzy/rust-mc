@@ -266,6 +266,17 @@ pub(crate) fn kind_in_vanilla_tag(kind: crate::mob::Kind, tag: &str) -> bool {
     id.strip_prefix("minecraft:").is_some_and(|n| vanilla_entity_tags().get(tag).is_some_and(|l| l.contains(&n)))
 }
 
+/// 这个世界的实体标签：数据包里的，和原版自带的。
+#[derive(Clone, Default)]
+pub struct EntityTags(pub(super) Arc<TagBook>);
+
+impl EntityTags {
+    /// `kind`（完整 id）在不在标签 `tag`（完整 id，不带 #）里。
+    pub fn has(&self, tag: &str, kind: &str) -> bool {
+        self.0.kind_ids(tag).is_some_and(|l| l.iter().any(|k| k == kind))
+    }
+}
+
 impl TagBook {
     /// 认得的附魔（全名）：原版的，和这个世界的数据包、模组里的。只认名字，不管登没登记。
     pub fn knows_enchantment(&self, id: &str) -> bool {
@@ -396,14 +407,17 @@ pub(super) fn tag_files(packs: &[Pack], kind: &str, all: &mut HashMap<String, Ve
         for (id, file) in p.data(&format!("tags/{kind}"), ".json") {
             let read = p.read(&file).ok_or_else(|| "读不出来".to_string());
             let json = read.and_then(|b| serde_json::from_slice(modjar::strip_bom(&b)).map_err(|e| e.to_string()));
-            match json.and_then(|j| world::tag::parse(&j)) {
-                Ok(f) => {
-                    let list = all.entry(id.clone()).or_default();
+            // 原版先记下有这个标签，再解析格式：是 JSON 但写得不对的，标签照样有，只是里面的不要
+            let file_of = json.and_then(|j: serde_json::Value| {
+                own.insert(id.clone());
+                Ok((all.entry(id.clone()).or_default(), world::tag::parse(&j)?))
+            });
+            match file_of {
+                Ok((list, f)) => {
                     if f.replace {
                         list.clear();
                     }
                     list.extend(f.values);
-                    own.insert(id);
                 }
                 Err(e) => warn(format!("数据包 {} 的 {file} 不是合格的标签文件：{e}，跳过", p.name)),
             }
@@ -451,7 +465,12 @@ impl Library {
         let packs = Arc::new(packs);
         book.loot = Arc::new(Loot::new(vanilla, packs.clone(), enchants, before.map(|b| &*b.book.loot)));
         book.loot.check(&book);
-        book.enchantments = Arc::new(book.loot.enchantments(&book));
+        let mut enchantments = book.loot.enchantments(&book);
+        if !enchantments.is_empty() {
+            // 附魔提供器和附魔一样是打开世界时定下的，`/reload` 不重读
+            enchantments.providers = before.map_or_else(|| book.loot.enchantment_providers(), |b| b.book.enchantments.providers.clone());
+        }
+        book.enchantments = Arc::new(enchantments);
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
         let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();

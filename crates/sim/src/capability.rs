@@ -63,7 +63,7 @@ pub trait ItemHandler: Send + Sync + 'static {
 
     /// 第 `index` 格是什么、多少（`getResource`、`getAmountAsLong`）。
     fn get(&self, c: &HandlerView, index: usize) -> Slot {
-        c.items().get(index).copied().flatten()
+        c.items().get(index).cloned().flatten()
     }
 
     /// 第 `index` 格最多放多少 `stack`（`getCapacityAsLong`）；`stack` 是 None 时按空格子算。
@@ -85,7 +85,7 @@ pub trait ItemHandler: Send + Sync + 'static {
             return 0;
         }
         let cur = self.get(&v, index);
-        if cur.is_some_and(|s| !s.same(stack)) {
+        if cur.clone().is_some_and(|s| !s.same(stack)) {
             return 0;
         }
         let have = cur.map_or(0, |s| s.count as u32);
@@ -254,8 +254,8 @@ impl Edits<'_> {
             return false;
         }
         for i in 0..self.entity(p).items.len() {
-            let Some(s) = self.entity(p).items[i] else { continue };
-            if self.handler_insert(q, Some(side), &Stack { count: 1, ..s }) == 1 {
+            let Some(s) = self.entity(p).items[i].clone() else { continue };
+            if self.handler_insert(q, Some(side), &Stack { count: 1, ..s.clone() }) == 1 {
                 self.entity(p).items[i] = s.with(s.count - 1);
                 return true;
             }
@@ -268,8 +268,8 @@ impl Edits<'_> {
         let n = h.size(&HandlerView { e: self, pos: q });
         for i in 0..n {
             let Some(s) = h.get(&HandlerView { e: self, pos: q }, i) else { continue };
-            let one = Stack { count: 1, ..s };
-            if crate::item::insert(&mut self.entity(p).items.clone(), one) != 0 {
+            let one = Stack { count: 1, ..s.clone() };
+            if crate::item::insert(&mut self.entity(p).items.clone(), one.clone()) != 0 {
                 continue;
             }
             if h.extract(&mut HandlerCtx { e: self, pos: q }, i, &s, 1) == 1 {

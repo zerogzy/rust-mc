@@ -216,5 +216,3 @@ pub fn edit<R>(w: &mut impl EditWorld, lv: &mut Level, f: impl FnOnce(&mut Edits
     }
     r
 }
-
-pub use sim::item::weapon;

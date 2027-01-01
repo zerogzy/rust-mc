@@ -83,7 +83,7 @@ impl Play {
         let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
         g.player.on_ground = true;
         g.player.flying = false;
-        (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+        (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
         let mut p = Self { g, w: Flat::default(), packs };
         p.load();
         for (id, ..) in list {
@@ -260,7 +260,7 @@ fn brewed_potion_checks_which_potion() {
             let (at, stand) = (IVec3::new(0, 64, 2), id("brewing_stand"));
             game::access::edit(&mut p.w, &mut p.g.lv, |e| {
                 e.set(at, stand);
-                e.entity(at).items[0] = Some(bottle);
+                e.entity(at).items[0] = Some(bottle.clone());
             });
             let key = sim::menu::MenuTypes::of(&p.g.lv.hooks).by_name("minecraft:brewing_stand").expect("酿造台有菜单");
             p.g.open_menu(Menu::Mod(at, key), stand, &mut p.w);
@@ -302,6 +302,21 @@ fn brewed_potion_rejects_malformed_conditions() {
 }
 
 // ---------------- 吃 ----------------
+
+// vanilla-extra-shields：举着的时候每刻也触发 using_item（`LivingEntity.updatingUsingItem`）
+#[test]
+fn 举着也算在用() {
+    let mut p = Play::new(&[("using", "using_item", r#"{"item":{"items":"minecraft:stick"}}"#)]);
+    let mut stick = st("stick", 1).expect("有木棍");
+    sim::components::apply(&mut stick, &[("minecraft:blocks_attacks".to_string(), Some(sim::commands::nbt::Tag::compound()))].into());
+    p.hold(Some(stick));
+    p.tick(2);
+    assert!(!p.done("using"), "还没举");
+    p.g.act(Action::UseItem, &mut p.w);
+    p.tick(2);
+    assert_eq!(p.g.player.holding, 1, "前提：举着");
+    assert!(p.done("using"));
+}
 
 // advancements / 起作用的触发器 / 吃东西
 #[test]
@@ -433,7 +448,7 @@ fn 摸生物() {
     assert!(!p.done("shear"));
     p.hold(st("shears", 1));
     p.touch(sheep);
-    assert_eq!(p.g.inv.items[0].map(|s| s.damage), Some(1), "前提：剪了毛");
+    assert_eq!(p.g.inv.items[0].clone().map(|s| s.damage), Some(1), "前提：剪了毛");
     assert!(p.done("shear"));
 }
 

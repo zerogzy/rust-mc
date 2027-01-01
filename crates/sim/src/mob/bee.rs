@@ -7,6 +7,7 @@
 use super::animal::Moment;
 use super::{Act, Env, Kind, Land, Mob, Mobs, flag, flat2, nearest, turn};
 use crate::collide::{self, Blocks, Ctx};
+use crate::commands::nbt::{Compound, Tag};
 use crate::level::{self, View};
 use crate::place::{facing_of, num, vec, with};
 use crate::vitals::Cause;
@@ -52,6 +53,13 @@ pub struct Guest {
     pub flower: Option<IVec3>,
 }
 
+impl Guest {
+    /// 过了一刻。到 int 的上限就停住，存成物品、算年龄时都转成 int。
+    fn wait(&mut self) {
+        self.ticks = (self.ticks + 1).min(i32::MAX as u32);
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hive {
     pub bees: Vec<Guest>,
@@ -87,7 +95,85 @@ pub fn smoky(get: impl Fn(IVec3) -> world::BlockId, p: IVec3) -> bool {
     false
 }
 
+/// 物品上的 `minecraft:bees`（`BeehiveBlockEntity.Occupant.CODEC`），只写引擎的蜜蜂有的那几样。
+impl Hive {
+    pub fn to_tag(&self) -> Tag {
+        let one = |g: &Guest| {
+            let mut bee = Compound::from([
+                ("id".to_string(), Tag::String("minecraft:bee".into())),
+                ("Health".into(), Tag::Float(g.health)),
+                ("Age".into(), Tag::Int(g.age)),
+                ("HasNectar".into(), Tag::Byte(g.nectar as i8)),
+            ]);
+            if let Some(f) = g.flower {
+                bee.insert("flower_pos".into(), Tag::IntArray(f.to_array().to_vec()));
+            }
+            Tag::Compound(Compound::from([
+                ("entity_data".to_string(), Tag::Compound(bee)),
+                ("ticks_in_hive".into(), Tag::Int(g.ticks as i32)),
+                ("min_ticks_in_hive".into(), Tag::Int(g.min as i32)),
+            ]))
+        };
+        Tag::List(self.bees.iter().map(one).collect())
+    }
+
+    /// 读不懂的、不是蜜蜂的跳过；命令写了三只以上的也全住进去（`storeBee` 不看满没满）。没写的照新生的蜜蜂。
+    pub fn from_tag(t: &Tag) -> Self {
+        let Tag::List(l) = t else { return Self::default() };
+        let one = |t: &Tag| {
+            let c = t.as_compound()?;
+            let bee = c.get("entity_data")?.as_compound()?;
+            if crate::commands::full_id(bee.get("id")?.as_str()?) != "minecraft:bee" {
+                return None;
+            }
+            // 原版是 int
+            let ticks = |k: &str, or: u32| c.get(k).and_then(Tag::as_f64).map_or(or, |v| (v as u32).min(i32::MAX as u32));
+            let flower = match bee.get("flower_pos") {
+                Some(Tag::IntArray(p)) if p.len() == 3 => Some(IVec3::new(p[0], p[1], p[2])),
+                _ => None,
+            };
+            Some(Guest {
+                ticks: ticks("ticks_in_hive", 0),
+                min: ticks("min_ticks_in_hive", 600),
+                nectar: bee.get("HasNectar").and_then(Tag::as_f64).is_some_and(|v| v != 0.0),
+                age: bee.get("Age").and_then(Tag::as_f64).map_or(0, |v| v as i32),
+                // `LivingEntity.setHealth` 夹在 0 和上限之间；无穷大、NaN 写进存档会读不回来
+                health: bee.get("Health").and_then(Tag::as_f64).filter(|v| !v.is_nan()).map_or(10.0, |v| v.clamp(0.0, 10.0) as f32),
+                flower,
+            })
+        };
+        Self { bees: l.iter().filter_map(one).collect() }
+    }
+}
+
+impl Mob {
+    /// 刺伤了（`Bee.doHurtTarget`）：刺没了，不再追。
+    pub(super) fn lose_sting(&mut self) {
+        self.set(flag::STUNG, true);
+        (self.target, self.goal) = (0, None);
+    }
+}
+
 impl Mobs {
+    /// 把人 `who` 附近的蜂巢里有谁抄给 `Level`：精准采集挖下来的要装进物品（enchantment-loot design.md D6）。
+    /// 每刻生物走完以后调。没抄到的照没有精准采集算，蜜蜂出来，不会丢。
+    pub fn lend_hives(&self, lv: &mut level::Level, who: &[DVec3]) {
+        lv.hives.clear();
+        let near = |p: &IVec3| who.iter().any(|w| w.distance_squared(p.as_dvec3()) < 256.0);
+        lv.hives.extend(self.hives.iter().filter(|(p, _)| near(p)).map(|(p, h)| (*p, h.clone())));
+    }
+
+    /// 上面那一份里被人连蜜蜂搬走的不再记，从物品放下来的住进去。
+    pub fn take_hives(&mut self, lv: &mut level::Level) {
+        for p in lv.hives_taken.drain(..) {
+            self.hives.remove(&p);
+        }
+        // 原来那个没了、里面的还没放出来的（炸掉的、活塞推走的）留着，一起住，不丢
+        for (p, h) in lv.hives_placed.drain(..) {
+            self.hives.entry(p).or_default().bees.extend(h.bees);
+        }
+    }
+
     /// 放下一个蜂箱：记住它，蜜蜂才找得到。
     pub fn add_hive(&mut self, p: IVec3) {
         self.hives.entry(p).or_default();
@@ -149,7 +235,7 @@ impl Mobs {
             }
             let mut ready = false;
             for g in &mut h.bees {
-                g.ticks += 1;
+                g.wait();
                 ready |= g.ticks > g.min;
             }
             // x、z 一正一负时异或是负的，转成 u64 很大，加法会溢出
@@ -242,18 +328,19 @@ impl Mobs {
                 let at = pos + DVec3::Y * height * 0.6;
                 m.goal = Some(at);
                 let d = at - m.pos;
-                if d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
+                if m.cooldown == 0 && d.with_y(0.0).length() < (width + m.width()) * 0.5 + 0.35 && d.y.abs() < height * 0.7 {
+                    m.cooldown = 20;
                     if m.target == env.who {
-                        self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who);
+                        // 打没打伤要等他那边算完（[`Mobs::landed`]）
+                        self.out.hit(Kind::Bee, m.id, 2.0, m.pos, env.who, true);
                     } else if let Some(j) = self.find(m.target) {
                         // `Bee.doHurtTarget` 自己写了一份，没有 `causeExtraKnockback`
                         if self.hurt_from(w.0, j, 2.0, Cause::Mob(m.kind), m.id, Some(m.pos), 0.2) {
                             self.after_bite(w.0, m, j);
+                            self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
+                            m.lose_sting();
                         }
                     }
-                    self.out.cry(m.pos, "entity.bee.sting", 1.0, 1.0);
-                    m.set(flag::STUNG, true);
-                    (m.target, m.goal) = (0, None);
                 }
                 return;
             }
@@ -516,4 +603,29 @@ impl Mobs {
 /// BEE_ATTRACTIVE：花（两格高的只认上半截）。
 fn blooming(id: world::BlockId) -> bool {
     id != world::AIR && reg().tag(id, "bee_attractive") && reg().get(id, "half") != Some("lower")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bees_on_an_item_stay_in_range() {
+        let one = |health: f64, ticks: i64| {
+            let bee = Compound::from([("id".to_string(), Tag::String("bee".into())), ("Health".into(), Tag::Double(health))]);
+            Tag::Compound(Compound::from([("entity_data".to_string(), Tag::Compound(bee)), ("ticks_in_hive".into(), Tag::Long(ticks))]))
+        };
+        let hive = Hive::from_tag(&Tag::List(vec![one(1e300, i64::MAX), one(-5.0, -1), one(f64::NAN, 7), one(4.0, 8)]));
+        let got: Vec<_> = hive.bees.iter().map(|g| (g.health, g.ticks)).collect();
+        assert_eq!(got, [(10.0, i32::MAX as u32), (0.0, 0), (10.0, 7), (4.0, 8)]);
+    }
+
+    #[test]
+    fn waiting_stops_at_the_int_limit() {
+        let mut g = Guest { ticks: i32::MAX as u32 - 1, ..Guest::default() };
+        g.wait();
+        assert_eq!(g.ticks, i32::MAX as u32);
+        g.wait();
+        assert_eq!(g.ticks, i32::MAX as u32);
+    }
 }

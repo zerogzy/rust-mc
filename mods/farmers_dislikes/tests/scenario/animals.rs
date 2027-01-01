@@ -225,7 +225,7 @@ fn caged_hen_lays() {
     let held = f.click(hen, stack(&own("chicken_cage"), 1), false);
     f.run(2);
     assert!(!f.alive(hen), "装进去了");
-    let full = f.g.inv.items.iter().flatten().copied().find(|s| s.name() == own("chicken_cage")).expect("拿到装着鸡的笼子");
+    let full = f.g.inv.items.iter().flatten().cloned().find(|s| s.name() == own("chicken_cage")).expect("拿到装着鸡的笼子");
     assert!(held.is_none_or(|s| s.tag != 0) && full.tag != 0);
     f.g.inv = Default::default();
     let (floor, p) = (IVec3::new(2, 64, 0), IVec3::new(2, 65, 0));
@@ -236,7 +236,7 @@ fn caged_hen_lays() {
     f.hold(None, false);
     f.g.lv.entities.get_mut(&p).expect("笼子有方块实体").items[0] = stack("wheat_seeds", 64);
     f.run(40000);
-    let seeds = f.items(p)[0].map_or(0, |s| s.count);
+    let seeds = f.items(p)[0].clone().map_or(0, |s| s.count);
     assert!(seeds < 64, "没吃");
     assert!(!f.items(floor).is_empty(), "前提：漏斗有方块实体");
     let below: Vec<_> = f.items(floor).into_iter().flatten().map(|s| s.name()).collect();
@@ -438,7 +438,7 @@ fn rat_robs_and_cat_hunts() {
     f.chest(p, "bread", 5);
     let rat = f.spawn(kind("rat"), at(5.5, 3.5));
     f.run(900);
-    assert!(f.items(p)[0].is_none_or(|s| s.name() != "bread"), "没翻：{:?}", f.mob(rat).pos);
+    assert!(f.items(p)[0].clone().is_none_or(|s| s.name() != "bread"), "没翻：{:?}", f.mob(rat).pos);
     let lids: Vec<bool> = f.shows.iter().filter_map(|s| if let Show::Lid { open, .. } = s { Some(*open) } else { None }).collect();
     assert_eq!(lids, [true, false], "箱子开合过一次");
     let near = f.mob(rat).pos + DVec3::X * 4.0;

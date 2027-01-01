@@ -414,7 +414,7 @@ impl GoalCtx<'_> {
             EntityRef::Mob(id) => {
                 let Some(o) = self.mobs.get(id) else { return 1.0 };
                 let [_, _, worn @ ..] = o.gear();
-                (false, o.invisible(), worn.iter().flatten().count(), worn[3].map(|s| s.name()))
+                (false, o.invisible(), worn.iter().flatten().count(), worn[3].clone().map(|s| s.name()))
             }
         };
         let mut v = if sneaking { 0.8 } else { 1.0 };
@@ -517,18 +517,16 @@ impl GoalCtx<'_> {
                 if !self.can_attack(e) {
                     return false;
                 }
-                if effects {
-                    self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id);
-                } else {
-                    self.mobs.out.hits.push((self.m.kind, damage, self.m.pos, id));
-                }
-                self.mobs.quarrel(id, self.m.id); // 狗来帮主人
+                self.mobs.out.hit(self.m.kind, self.m.id, damage, self.m.pos, id, effects);
                 true
             }
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
                 let grounded = self.mobs.list[j].on_ground;
+                // 打死了要看它的种类和装备（抢夺），它自己这会儿不在列表里
+                self.mobs.striking = Some(Box::new(self.m.clone()));
                 let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
+                self.mobs.striking = None;
                 if hurt && effects {
                     self.mobs.extra_push(self.m, j, grounded);
                     self.mobs.after_bite(self.w.0, self.m, j);

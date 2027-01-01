@@ -54,6 +54,9 @@ impl Mob {
 impl Mobs {
     /// 执行 [`Mobs::run_level_cmds`] 留下的命令：生成生物、给生物加去效果。紧跟在它后面调，在生物更新之前。
     pub fn run_effect_cmds(&mut self, v: &dyn View, env: &Env, lv: &mut Level) {
+        for (from, vel, stack) in std::mem::take(&mut lv.dispensed_arrows) {
+            self.dispense_arrow(from, vel, stack);
+        }
         for t in std::mem::take(&mut lv.touched) {
             self.touch(v, t);
         }
@@ -147,10 +150,15 @@ impl Mobs {
     /// 给一只加效果；没有这只、已经死了的不管。
     pub(crate) fn give_effect(&mut self, v: &dyn View, mob: u32, effect: MobEffectInstance) {
         if let Some(i) = self.find(mob).filter(|&i| self.list[i].alive()) {
-            let mut m = self.take_shell(i);
-            self.add_effect(v, &mut m, effect);
-            self.list[i] = m;
+            self.put_effect(v, i, effect);
         }
+    }
+
+    /// 给第 `i` 只加效果，死了的也加（`LivingEntity.addEffect` 不看死活）。
+    pub(super) fn put_effect(&mut self, v: &dyn View, i: usize, effect: MobEffectInstance) {
+        let mut m = self.take_shell(i);
+        self.add_effect(v, &mut m, effect);
+        self.list[i] = m;
     }
 
     /// 把第 `i` 只拿出来单独算，原处留一个“死的”空壳（同 `Mobs::tick`）。

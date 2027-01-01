@@ -20,9 +20,14 @@ use world::{BiomeKey, reg};
 type P = (i32, i32, i32);
 type Chunk = (i32, i32);
 
-static JAR: LazyLock<PathBuf> = LazyLock::new(|| assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这组测试必须有它"));
+pub static JAR: LazyLock<PathBuf> = LazyLock::new(|| assets::find_jar(None).expect("找不到官方 26.3 客户端 jar，这组测试必须有它"));
 
-fn build(r: &Registry) -> Arc<Terrain> {
+pub fn build(r: &Registry) -> Arc<Terrain> {
+    build_with(r, &[])
+}
+
+/// 同 [`build`]，再装上这几个数据包。
+pub fn build_with(r: &Registry, packs: &[PathBuf]) -> Arc<Terrain> {
     let p = r.preset("minecraft:normal").expect("没有预设 minecraft:normal");
     let generated = Generated::default();
     let ctx = GeneratorContext {
@@ -34,13 +39,13 @@ fn build(r: &Registry) -> Arc<Terrain> {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs: &[],
+        packs,
     };
     Arc::new(r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}")))
 }
 
-/// 装了 `vanilla_extra` 的世界，各个测试共用。
-static WITH: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
+/// 装了 `vanilla_extra` 的世界，各个测试共用（`exploration_maps_jar.rs` 也用）。
+pub static WITH: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
     setup();
     build(&installed())
 });
@@ -52,7 +57,7 @@ static PLACE: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
 });
 
 /// 八个线程分着算，结果的次序同 `list`。
-fn spread<T: Sync, R: Send>(list: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub fn spread<T: Sync, R: Send>(list: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let f = &f;
     std::thread::scope(|s| {
         let threads: Vec<_> = list.chunks(list.len().div_ceil(8).max(1)).map(|part| s.spawn(move || part.iter().map(f).collect::<Vec<R>>())).collect();

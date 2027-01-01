@@ -441,14 +441,24 @@ impl World {
 
     /// 生物死后冒的白烟（`LivingEntity.makePoofParticles`）：`pos` 往各个方向 `spread` 以内均匀地放，往外飘。
     pub fn poof(&mut self, pos: DVec3, spread: DVec3, count: u32, eye: DVec3) {
-        let id = crate::particles::vanilla_id("poof");
+        self.scatter("poof", pos, spread, count, 10.0, eye);
+    }
+
+    /// 往堆肥桶里放东西（`ComposterBlock.handleFill`）：`pos` 往各个方向 `spread` 以内均匀地放。
+    pub fn compost(&mut self, pos: DVec3, spread: DVec3, count: u32, eye: DVec3) {
+        self.scatter("composter", pos, spread, count, 0.0, eye);
+    }
+
+    /// 速度是正态分布乘 0.02，位置往回退 `back` 倍速度。
+    fn scatter(&mut self, name: &str, pos: DVec3, spread: DVec3, count: u32, back: f64, eye: DVec3) {
+        let id = crate::particles::vanilla_id(name);
         for _ in 0..count {
             let r = &mut self.rng;
             let mut gauss = || (-2.0 * (1.0 - r.d()).ln()).sqrt() * (std::f64::consts::TAU * r.d()).cos();
             let v = DVec3::new(gauss(), gauss(), gauss()) * 0.02;
             let mut side = || r.d() * 2.0 - 1.0;
             let off = DVec3::new(side(), side(), side()) * spread;
-            self.fx.add(id, None, pos + off - v * 10.0, v, eye);
+            self.fx.add(id, None, pos + off - v * back, v, eye);
         }
     }
 
@@ -514,7 +524,7 @@ impl World {
                     let c = |o: f32| (((t + o) * std::f32::consts::TAU).sin() * 0.65 + 0.35).max(0.0);
                     Particle { kind: Kind::Note, pos, old: pos, delta: DVec3::new(0.0, 0.2, 0.0), lifetime: 6, size: 0.15, color: [c(0.0), c(1.0 / 3.0), c(2.0 / 3.0)], ..base }
                 }
-                "happy" | "composter" => Particle { kind: Kind::Happy, color: [1.0; 3], size: 0.1 * (k * 0.5 + 0.5), lifetime: (8.0 * life) as u32 + 8, ..base },
+                "happy" =>Particle { kind: Kind::Happy, color: [1.0; 3], size: 0.1 * (k * 0.5 + 0.5), lifetime: (8.0 * life) as u32 + 8, ..base },
                 "wax_on" => Particle { kind: Kind::Glow, color: [0.91, 0.55, 0.08], lifetime: 10 + (k * 10.0) as u32, ..base },
                 "wax_off" => Particle { kind: Kind::Glow, color: [1.0, 0.9, 1.0], lifetime: 10 + (k * 10.0) as u32, ..base },
                 "scrape" => Particle { kind: Kind::Glow, color: [0.29, 0.58, 0.51], lifetime: 10 + (k * 10.0) as u32, ..base },
@@ -721,6 +731,16 @@ impl World {
             // 等着的时候一半是白的
             let color = if waiting && r.d() < 0.5 { 0xFF_FFFF } else { color };
             self.fx.add_always(id, Some(color), c.pos + DVec3::new(angle.cos() * d, 0.0, angle.sin() * d), DVec3::ZERO, eye);
+        }
+    }
+
+    /// 药箭冒 `n` 个粒子，散在它半格见方的盒子里（`Arrow.makeParticle`）。
+    pub fn arrow_puff(&mut self, at: DVec3, color: u32, n: u32, eye: DVec3) {
+        let id = Identifier::parse("minecraft:entity_effect").expect("原版的名字");
+        for _ in 0..n {
+            let r = &mut self.rng;
+            let off = DVec3::new((r.d() - 0.5) * 0.5, r.d() * 0.5, (r.d() - 0.5) * 0.5);
+            self.fx.add(id, Some(color & 0xFF_FFFF), at + off, DVec3::ZERO, eye);
         }
     }
 
@@ -1050,7 +1070,7 @@ impl World {
             let age = it.age as f32 + pt;
             let bob = (age / 10.0 + it.bob_offs).sin() * 0.1 + 0.1;
             let spin = age / 20.0 + it.bob_offs;
-            emit_item(out, it.stack, Mat4::from_translation((pos - cam_pos).as_vec3()), bob, spin, l);
+            emit_item(out, it.stack.clone(), Mat4::from_translation((pos - cam_pos).as_vec3()), bob, spin, l);
         }
         // 粒子（SingleQuadParticle 公告板，TerrainParticle 的 UV 取 1/4 块，U 方向反着取）
         for p in &self.particles {
@@ -1094,13 +1114,13 @@ pub fn emit_item(out: &mut Verts, stack: Stack, origin: glam::Mat4, bob: f32, sp
         let mut r = Rng::new(stack.id as u64 * 2_654_435_761 + 1);
         for k in 0..rendered_amount(stack.count) {
             let o = if k > 0 { Vec3::new(r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0) * 0.15 } else { Vec3::ZERO };
-            out.solids.push(blockitem::Solid { stack, at: at * Mat4::from_translation(o) * ground, light: l });
+            out.solids.push(blockitem::Solid { stack: stack.clone(), at: at * Mat4::from_translation(o) * ground, light: l });
         }
         return;
     }
     let Some(look) = blockitem::paint_stack(&stack, false, blockitem::At::Ground) else { return };
     let ground = blockitem::display(&look.ground, false);
-    let (lo, hi) = blockitem::bounds(&look, &ground);
+    let (lo, hi) = blockitem::paint_bounds(&look, &ground);
     let depth = hi.z - lo.z;
     let mut base = origin * Mat4::from_translation(Vec3::new(0.0, bob - lo.y + 0.0625, 0.0)) * Mat4::from_rotation_y(spin);
     // 多份副本：随机数用物品 id 当种子（每帧一样，位置稳定）

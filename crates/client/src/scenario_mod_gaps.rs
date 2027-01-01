@@ -45,7 +45,7 @@ impl GuiGraphics for Items {
     }
     fn fill(&mut self, _: i32, _: i32, _: i32, _: i32, _: u32) {}
     fn item(&mut self, s: &Stack, _: i32, _: i32) {
-        self.0.push(*s);
+        self.0.push(s.clone());
     }
 }
 
@@ -77,11 +77,11 @@ fn 背包打得开() {
             let mut bag = Stack::named(&format!("{PACKS}:backpack"), 1).expect("有这件物品");
             let mut packs = store.lock();
             let i = packs.pack_of(&mut bag).unwrap();
-            packs.backpacks[i].items[0] = Some((inside, 3));
-            g.inv.items = [None; 36];
+            packs.backpacks[i].items[0] = Some((inside.clone(), 3));
+            g.inv.items = [const { None }; 36];
             (g.inv.items[0], g.inv.selected) = (Some(bag), 0);
         });
-        r.wait(&mut server, "手里拿着背包", |_, r| r.c.game.inv.selected == 0 && r.c.game.inv.items[0].is_some_and(|s| s.name() == format!("{PACKS}:backpack")));
+        r.wait(&mut server, "手里拿着背包", |_, r| r.c.game.inv.selected == 0 && r.c.game.inv.items[0].clone().is_some_and(|s| s.name() == format!("{PACKS}:backpack")));
 
         let shows = |s: &mut Box<dyn Screen>| {
             assert_eq!(s.id(), format!("{PACKS}:backpack"));
@@ -139,10 +139,10 @@ fn put(r: &mut Remote, server: &mut DedicatedServer, p: IVec3, name: &str) {
 #[track_caller]
 fn give(r: &mut Remote, server: &mut DedicatedServer, s: Stack) {
     person(server, |g| {
-        g.inv.items = [None; 36];
-        (g.inv.items[0], g.inv.selected) = (Some(s), 0);
+        g.inv.items = [const { None }; 36];
+        (g.inv.items[0], g.inv.selected) = (Some(s.clone()), 0);
     });
-    r.wait(server, "手里拿着", |_, r| r.c.game.inv.selected == 0 && r.c.game.inv.items[0].is_some_and(|h| h.id == s.id));
+    r.wait(server, "手里拿着", |_, r| r.c.game.inv.selected == 0 && r.c.game.inv.items[0].clone().is_some_and(|h| h.id == s.id));
 }
 
 /// 对着 `to` 按一下右键。
@@ -250,18 +250,18 @@ fn 手册勘测结果投影仪() {
         r.wait(server, "翻开手册", |_, r| r.c.manual);
 
         let scan = Survey::Scan { x: 7, z: -9, data: vec![3; SCAN_SIZE * SCAN_SIZE], found: vec![0; (SCAN_SIZE * SCAN_SIZE).div_ceil(64)] };
-        let tag = sim::tech::data_tag(&sim::tech::ItemData::Survey(scan.clone()));
-        give(r, server, Stack { tag, ..Stack::named("survey_result", 1).expect("有勘测结果") });
+        let scan = sim::tech::ItemData::Survey(scan);
+        give(r, server, Stack::named("survey_result", 1).expect("有勘测结果").with_tech(scan.clone()));
         click(r, sky);
         r.wait(server, "打开勘测结果", |_, r| r.c.survey.is_some());
-        assert_eq!(sim::tech::item_data(r.c.survey.unwrap()), Some(&sim::tech::ItemData::Survey(scan)));
+        assert_eq!(r.c.survey.as_ref().unwrap().tech(), Some(&scan));
 
         give(r, server, Stack::named("projector", 1).expect("有投影仪"));
         click(r, sky);
         r.wait(server, "打开投影仪", |_, r| r.c.projector == Some(false));
         let settings = sim::tech::projector::Settings { mb: Some("pumpjack".into()), mode: 1, ..Default::default() };
         r.act(::game::Action::Ui(::game::menu::UiAct::Projector { off: false, settings: settings.clone() }));
-        r.wait(server, "选好的写回物品", |_, r| r.c.game.inv.items[0].is_some_and(|s| sim::tech::projector::Settings::of(s.tag) == settings));
+        r.wait(server, "选好的写回物品", |_, r| r.c.game.inv.items[0].clone().is_some_and(|s| sim::tech::projector::Settings::of(&s) == settings));
     });
 }
 
@@ -279,10 +279,10 @@ fn 工具箱() {
             items[16] = Some(s);
             Stack { tag: g.lv.pack(items), ..Stack::named("toolbox", 1).expect("有工具箱") }
         };
-        let mine = person(server, |g| full(g, inside)).unwrap();
+        let mine = person(server, |g| full(g, inside.clone())).unwrap();
         give(r, server, mine);
         click(r, sky);
-        r.wait(server, "打开工具箱", |_, r| r.c.replica.inventory.menu.id != 0 && r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside)));
+        r.wait(server, "打开工具箱", |_, r| r.c.replica.inventory.menu.id != 0 && r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside.clone())));
 
         // 乙也开着他自己的
         let g = server.game_mut();
@@ -291,24 +291,24 @@ fn 工具箱() {
         g.as_player(yi, |g| {
             // 站到一边：默认落下来的地方可能正好在 Alice 的准星前面，下面那一下右键就点到乙身上
             g.place(feet.as_dvec3() - DVec3::X * 12.0, 0.0, 0.0);
-            g.inv.items[0] = Some(full(g, other));
+            g.inv.items[0] = Some(full(g, other.clone()));
             assert!(g.open_toolbox(Some(0), &mut crate::testkit::Flat::default()));
         });
         let id = r.c.replica.inventory.menu.id;
         r.act(Action::ContainerClick { container_id: id, slot_num: 16, button_num: 0, input: QuickMove });
         r.wait(server, "钻石挪到物品栏", |_, r| r.c.game.inv.items.iter().flatten().any(|s| s.id == inside.id && s.count == 5));
-        let left = person(server, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].unwrap())).unwrap();
+        let left = person(server, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].clone().unwrap())).unwrap();
         assert!(left.iter().all(|s| s.is_none()), "写回了物品：{left:?}");
-        let his = server.game_mut().as_player(yi, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].unwrap())).unwrap();
+        let his = server.game_mut().as_player(yi, |g| sim::tech::toolbox::contents(&g.lv.packs, &g.inv.items[0].clone().unwrap())).unwrap();
         assert_eq!(his[16], Some(other), "乙的没动");
 
         // 重新装一箱，开着的时候丢掉，同一刻里再拿
         r.act(Action::ContainerClose { container_id: id });
         r.wait(server, "关上", |s, r| r.c.replica.inventory.menu.id == 0 && person(s, |g| g.menu.menu.is_none()).unwrap());
-        let again = person(server, |g| full(g, inside)).unwrap();
+        let again = person(server, |g| full(g, inside.clone())).unwrap();
         give(r, server, again);
         click(r, sky);
-        r.wait(server, "又打开", |_, r| r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside)));
+        r.wait(server, "又打开", |_, r| r.c.replica.inventory.menu.bag.get(16) == Some(&Some(inside.clone())));
         let id = r.c.replica.inventory.menu.id;
         person(server, |g| {
             let w = &mut crate::testkit::Flat::default();

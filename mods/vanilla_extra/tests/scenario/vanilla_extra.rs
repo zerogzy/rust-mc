@@ -82,7 +82,7 @@ pub fn finalized(g: &mut Game, name: &str, d: f64) -> u32 {
 fn step(g: &mut Game) -> Vec<(f32, f32)> {
     g.mob_ticks(1);
     // 像 `Game::world_tick`：爆炸要知道玩家在哪
-    g.lv.bodies = vec![Body { id: sim::mob::PLAYER, bbox: g.player.bbox(), living: true, shift: false, on_ground: g.player.on_ground, kind: None }];
+    g.lv.bodies = vec![Body { id: sim::mob::PLAYER, bbox: g.player.bbox(), living: true, shift: false, on_ground: g.player.on_ground, kind: None, free: 0 }];
     let cmds = g.take_cmds();
     g.apply(cmds);
     let mut out = Vec::new();
@@ -228,6 +228,9 @@ fn burning_zombie_ignites_and_calls_for_help() {
     for _ in 0..600 {
         let m = g.mobs.get_mut(id).unwrap();
         (m.fire, m.health) = (100, 20.0);
+        // 打伤了才着：`mob_ticks` 不走玩家的刻，无敌时间在这里减，不然只有第一下算；血补满，免得没几下就死了
+        let v = &mut g.player.vitals;
+        (v.health, v.cooldown) = (20.0, (v.cooldown - 1).max(0));
         g.mob_ticks(1);
         lit |= g.player.vitals.fire > 0;
     }

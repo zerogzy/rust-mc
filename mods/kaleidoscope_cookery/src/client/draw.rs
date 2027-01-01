@@ -112,7 +112,7 @@ impl Swaps {
 /// PotBlockEntityRender：料平摊在锅里，每样按随机角度转开；盛起来不用碗的菜只画成品。
 fn pot(g: &mut dyn WorldGraphics, look: &Swaps, c: &BlockEntityRenderCtx) {
     let done = matches!(c.numbers[0], 2 | 3) && c.data::<Home>().is_none_or(|h| h.vessel.is_empty());
-    let list: Vec<Stack> = if done { c.items.get(9).copied().flatten().into_iter().collect() } else { c.items.iter().take(9).flatten().copied().collect() };
+    let list: Vec<Stack> = if done { c.items.get(9).cloned().flatten().into_iter().collect() } else { c.items.iter().take(9).flatten().cloned().collect() };
     let mut r = Seq::at(c.pos);
     let mut m = c.pose * shift(0.5, 0.1, 0.5) * ry(-deg(c.state)) * rx(-90.0) * scale(0.5);
     for (i, s) in list.iter().enumerate() {
@@ -138,7 +138,7 @@ fn stockpot(g: &mut dyn WorldGraphics, look: &Swaps, faces: &HashMap<String, Sta
         },
         2 => (named(cook.and_then(|r| r.cooking_texture.as_ref()), "default_cooking"), 0xFF_FFFF, 0.38),
         3 => {
-            let max = c.items.get(9).copied().flatten().map_or(1, |s| s.count.clamp(1, 9)) as f32;
+            let max = c.items.get(9).cloned().flatten().map_or(1, |s| s.count.clamp(1, 9)) as f32;
             (named(cook.and_then(|r| r.finished_texture.as_ref()), "default_finished"), 0xFF_FFFF, 0.065 + 0.315 / max * left as f32)
         }
         _ => return,
@@ -179,7 +179,7 @@ fn mill(g: &mut dyn WorldGraphics, look: &Swaps, t: WorldTexture, c: &BlockEntit
             _ => Move::default(),
         })
     });
-    let Some(s) = c.items.get(1).copied().flatten().or(c.items.first().copied().flatten()) else { return };
+    let Some(s) = c.items.get(1).cloned().flatten().or(c.items.first().cloned().flatten()) else { return };
     let mut r = Seq::at(c.pos);
     for i in 0..s.count.min(8) {
         let a = i as f32 * 45.0 + r.below(15);
@@ -201,7 +201,7 @@ fn carpet(g: &mut dyn WorldGraphics, models: &HashMap<String, StandaloneModel>, 
 }
 
 fn carpet_color(c: &BlockEntityRenderCtx, slot: usize) -> Option<&'static str> {
-    c.items.get(slot).copied().flatten().filter(|_| on(c.state, "has_carpet"))?.name().strip_suffix("_carpet")
+    c.items.get(slot).cloned().flatten().filter(|_| on(c.state, "has_carpet"))?.name().strip_suffix("_carpet")
 }
 
 /// TableBlockEntityRender：桌布，和桌上摆的一到四样。
@@ -217,7 +217,7 @@ fn table(g: &mut dyn WorldGraphics, models: &HashMap<String, StandaloneModel>, c
         &[[0.25, 0.0, -0.2], [-0.25, 0.01, 0.0], [0.24, 0.02, 0.2]],
         &[[0.25, 0.0, -0.3], [-0.24, 0.01, -0.1], [0.24, 0.02, 0.1], [-0.25, 0.03, 0.3]],
     ];
-    let shown: Vec<Stack> = c.items.iter().take(4).flatten().copied().collect();
+    let shown: Vec<Stack> = c.items.iter().take(4).flatten().cloned().collect();
     let Some(layout) = shown.len().checked_sub(1).and_then(|n| AT.get(n)) else { return };
     for (s, o) in shown.iter().zip(*layout) {
         let low = if reg().as_block(s.id).is_some() { 0.25 } else { 0.0 };
@@ -269,7 +269,7 @@ fn fruit(g: &mut dyn WorldGraphics, c: &BlockEntityRenderCtx) {
         let mut at = row * shift(0.0, 0.0, 0.32 * i as f32);
         for j in 0..4 {
             let k = i * 4 + j;
-            let Some(s) = c.items.get(k).copied().flatten() else { continue };
+            let Some(s) = c.items.get(k).cloned().flatten() else { continue };
             at *= shift(0.15, 0.0, 0.0);
             let m = at * shift(0.0, 0.0, if k % 2 == 0 { -0.01 } else { 0.01 }) * ry(-90.0) * rx(30.0) * scale(0.375);
             g.item(&s, ItemDisplayContext::Fixed, m, c.light);
@@ -289,8 +289,8 @@ fn racks(g: &mut dyn WorldGraphics, c: &BlockEntityRenderCtx) {
 
 /// ShawarmaSpitBlockEntityRender：一圈八个，通着电转。
 fn spit(g: &mut dyn WorldGraphics, c: &BlockEntityRenderCtx) {
-    let Some(cooked) = c.items.get(1).copied().flatten() else { return };
-    let s = c.items[0].unwrap_or(cooked);
+    let Some(cooked) = c.items.get(1).cloned().flatten() else { return };
+    let s = c.items[0].clone().unwrap_or(cooked);
     let mut at = c.pose;
     if on(c.state, "powered") {
         let ms = ((c.game_time as f64 + c.partial_tick as f64) * 50.0) % 3600.0;
@@ -359,7 +359,7 @@ fn banner(g: &mut dyn WorldGraphics, cloth: &[WorldTexture], art: &HashMap<&'sta
 
 /// RecipeBlockEntityRender：贴着的菜谱上记的那道菜，半大，贴在纸面上。
 fn recipe(g: &mut dyn WorldGraphics, c: &BlockEntityRenderCtx) {
-    let Some(dish) = c.items.first().copied().flatten().and_then(|s| recipe_item::record(&s)).and_then(|r| r.output.0.first().copied()) else { return };
+    let Some(dish) = c.items.first().cloned().flatten().and_then(|s| recipe_item::record(&s)).and_then(|r| r.output.0.first().cloned()) else { return };
     let face = reg().get(c.state, "face").unwrap_or("wall");
     let turns = match face {
         "floor" => 0.0,
@@ -393,7 +393,7 @@ fn part(root: Mat4, p: &PartPose) -> Mat4 {
 /// 草帽（StrawHatModel，放大到 1.275）和农夫装（HumanoidArmorLayer：腿用里层那张图，往外胀 0.5，别的胀 1）。
 fn worn(g: &mut dyn WorldGraphics, hats: [WorldTexture; 2], farmer: [WorldTexture; 2], c: &WornCtx) {
     let m: &HumanoidPose = c.model;
-    let wears = |slot: usize| c.armor[slot].and_then(|s| s.name().strip_prefix(NS));
+    let wears = |slot: usize| c.armor[slot].clone().and_then(|s| s.name().strip_prefix(NS));
     let hat = match wears(3) {
         Some("straw_hat") => Some(hats[0]),
         Some("straw_hat_flower") => Some(hats[1]),

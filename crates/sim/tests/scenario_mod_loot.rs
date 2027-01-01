@@ -10,7 +10,9 @@
 //! - 假 jar 在系统临时目录下的 `rmc-test-*` 里用 `zip` 现场拼，[`Temp`] 丢掉时删；表都在 `data/rmc_test_c/loot_table/` 下。
 //! - 掷表的测试各自用 [`rules_of`] 建规则表（不碰全局的 `rules()`），"挖掉" = `Rules::drops`，
 //!   "带半径 4 的爆炸炸掉" = `Rules::drops_exploded(.., Some(4.0))`。
-//! - 走真实爆炸的两个测试用全局规则表：[`setup`] 装一次全局 jar 表（只有 `survivor` 的表）和测试模组 `rmc_test_c`。
+//! - 走真实爆炸、真打死生物的测试用全局规则表：[`setup`] 装一次全局 jar 表（`survivor`、`post` 和两种生物的表）和
+//!   测试模组 `rmc_test_c`。
+//! - 有附魔的物品用 [`enchanted`] 造（openspec 变更 enchantment-loot 的四个场景用）。
 //! - 随机数用固定种子的 [`Rng`]。
 //! - 警告用 `world::log::Capture` 收。它看得到并行测试的警告，所以查警告的测试各用自己的方块名，按表名筛。
 
@@ -19,15 +21,18 @@ use modtest::modjar::{self, Jars};
 use modtest::{Flat, Game, RulesDir};
 use serde_json::{Value, json};
 use sim::Blocks;
+use sim::enchantment::{ENCHANTMENTS, Enchantment, Enchantments, read};
 use sim::hooks::{Env, ModDef, Registrar};
 use sim::item::{Slot, Stack};
+use sim::mob::Kind;
+use sim::mob::types::{AttributeSupplier, EntityClass, EntityTypeBuilder, MobCategory};
 use sim::place::Edits;
 use sim::rules::{Loot, Rules, build_with, rules};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use world::blocks::{BlockProps, ItemProps, Property, reg};
 use world::log::Capture;
 use world::{AIR, BlockId};
@@ -38,6 +43,8 @@ use world::{AIR, BlockId};
 const PLAIN: [&str; 7] = ["plain", "loop_a", "loop_b", "potion", "survivor", "post", "wall_post"];
 /// 有布尔属性 `on` 的方块，当双层台阶用。
 const SLABS: [&str; 2] = ["slab", "old_slab"];
+/// 掉落看抢夺的生物：没有上限的、上限 4 的。
+const MOBS: [&str; 2] = ["looted", "looted_capped"];
 
 static TEST_C: ModDef = ModDef { id: "rmc_test_c", deps: &[], init: init_c };
 
@@ -49,6 +56,10 @@ fn init_c(r: &mut Registrar) {
     for name in SLABS {
         let b = r.block(name, BlockProps::of().prop(Property::bool("on")), sim::behavior::Plain);
         r.block_item(b, ItemProps::of());
+    }
+    for name in MOBS {
+        let t = r.entity_type(name, EntityTypeBuilder::of(EntityClass::animal().should_drop_loot(true), MobCategory::Creature));
+        r.entity_attributes(t, AttributeSupplier::animal());
     }
 }
 
@@ -103,7 +114,20 @@ fn setup() {
             "entries": [item("rmc_test_c:survivor")],
         }]});
         let always = json!({"type": "minecraft:block", "pools": [{"rolls": 1, "entries": [item("rmc_test_c:survivor")]}]});
-        modjar::install(fake_jar(&dir.0, &[("blocks/survivor", table), ("blocks/post", always)])).expect("装全局 jar 表");
+        let looted = |more: Value| {
+            let mut bonus = json!({"type": "minecraft:enchanted_count_increase", "enchantment": "minecraft:looting", "count": 1});
+            bonus.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            json!({"type": "minecraft:entity", "pools": [{"rolls": 1, "entries": [
+                {"type": "minecraft:item", "name": "minecraft:dirt", "modifier": [set_count(2), bonus]},
+            ]}]})
+        };
+        let tables = [
+            ("blocks/survivor", table),
+            ("blocks/post", always),
+            ("entities/looted", looted(json!({}))),
+            ("entities/looted_capped", looted(json!({"limit": 4}))),
+        ];
+        modjar::install(fake_jar(&dir.0, &tables)).expect("装全局 jar 表");
         modtest::install_test_mods_with(&[&TEST_C]);
         rules();
     });
@@ -166,6 +190,14 @@ fn block(name: &str) -> BlockId {
 
 fn tool(name: &str) -> Slot {
     Some(Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")))
+}
+
+/// 一件 `name`，附着 `level` 级的 `ench`（全名）。
+fn enchanted(name: &str, ench: &str, level: i32) -> Slot {
+    let comps = sim::components::load(&json!({"minecraft:enchantments": {ench: level}}).to_string());
+    let s = Stack { comps, ..tool(name).unwrap() };
+    assert_eq!(read(&s, ENCHANTMENTS), [(ench.to_string(), level)], "前提：{name} 附上了魔");
+    Some(s)
 }
 
 /// 玩家拿 `tool` 挖掉 `b`。
@@ -402,6 +434,75 @@ fn enchanted_bonus_is_level_zero() {
     assert_eq!(dig_plain(&rules), [("dirt", 2)]);
 }
 
+// mod-loot / 函数和数值 / 三种时运的算法
+#[test]
+fn fortune_formulas() {
+    // 掷 500 次，出过哪些个数
+    let counts = |formula: &str, parameters: Value, seed: u64| {
+        let rules = plain(json!([{"rolls": 1, "entries": [{
+            "type": "minecraft:item",
+            "name": "minecraft:dirt",
+            "modifier": [set_count(2), {
+                "type": "minecraft:apply_bonus",
+                "enchantment": "minecraft:fortune",
+                "formula": formula,
+                "parameters": parameters,
+            }],
+        }]}]));
+        let (b, pick, mut rng) = (block("plain"), enchanted("iron_pickaxe", "minecraft:fortune", 3), Rng(seed));
+        let mut seen = BTreeSet::new();
+        for i in 0..500 {
+            let d = dig(&rules, b, pick, &mut rng);
+            assert!(d.len() == 1 && d[0].0 == "dirt", "{formula} 第 {i} 次应掉一堆泥土，实际 {d:?}");
+            seen.insert(d[0].1);
+        }
+        seen
+    };
+    let got = [
+        counts("minecraft:ore_drops", json!({}), 14),
+        counts("minecraft:uniform_bonus_count", json!({"bonusMultiplier": 2}), 15),
+        counts("minecraft:binomial_with_bonus_count", json!({"extra": 3, "probability": 1.0}), 16),
+    ];
+    // 每种个数的概率至少 1/7，500 次里都该出过
+    let want = [BTreeSet::from([2, 4, 6, 8]), (2..=8).collect(), BTreeSet::from([8])];
+    assert_eq!(got, want, "依次是 ore_drops、uniform_bonus_count、binomial_with_bonus_count");
+}
+
+/// 登记了抢夺（只管主手）的附魔表。
+fn looting() -> Arc<Enchantments> {
+    let e = json!({
+        "description": "x", "supported_items": ["minecraft:iron_sword"], "weight": 2, "max_level": 3, "anvil_cost": 4, "slots": ["mainhand"],
+        "min_cost": {"base": 15, "per_level_above_first": 9}, "max_cost": {"base": 65, "per_level_above_first": 9},
+    });
+    let e = Enchantment::from_bytes("minecraft:looting", e.to_string().as_bytes()).expect("读抢夺");
+    Arc::new(Enchantments::new(vec![Arc::new(e)], BTreeMap::new()))
+}
+
+// mod-loot / 函数和数值 / 抢夺的加成和上限
+#[test]
+fn looting_bonus_and_limit() {
+    setup();
+    let dir = RulesDir::new();
+    let mut g = Game::new(&[&TEST_C], dir.path()).unwrap();
+    g.lv.enchantments = looting();
+    // 玩家主手拿着 `sword` 打死一只
+    let mut kill = |name: &str, sword: Slot| {
+        let kind = Kind::named(&format!("rmc_test_c:{name}")).unwrap_or_else(|| panic!("没有生物 {name}"));
+        let id = g.spawn_egg(kind, DVec3::new(2.5, 64.0, 0.5)).expect("刷怪蛋放得出来");
+        g.held = sword;
+        // 走一刻，生物那边才看得到附魔的注册表和玩家手里的剑
+        g.mob_ticks(1);
+        assert!(g.mobs.get(id).is_some_and(|m| m.alive()), "前提：打之前 {name} 活着");
+        let got = list(g.kill(id, true));
+        assert!(g.mobs.get(id).is_none_or(|m| !m.alive()), "前提：打死了 {name}");
+        got
+    };
+    // 对照：没有附魔的剑
+    assert_eq!(kill("looted", tool("iron_sword")), [("dirt", 2)], "没有附魔的剑");
+    assert_eq!(kill("looted", enchanted("iron_sword", "minecraft:looting", 3)), [("dirt", 5)], "抢夺 III");
+    assert_eq!(kill("looted_capped", enchanted("iron_sword", "minecraft:looting", 3)), [("dirt", 4)], "抢夺 III，上限 4");
+}
+
 // ---------------- 条件 ----------------
 
 // mod-loot / 条件 / 组合条件
@@ -508,7 +609,7 @@ fn decaying_explosion_drops_fewer_than_destroyed() {
             g.world.set(p, b);
         }
         let mut e = Edits::new(&g.world, &mut g.lv);
-        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0);
+        e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0, true);
         e.flush();
         let changed = e.finish();
         drop(e);
@@ -534,7 +635,7 @@ fn wall_variant_explodes_by_the_standing_table() {
         for i in 0..20 {
             g.world.set(p, block(name));
             let mut e = Edits::new(&g.world, &mut g.lv);
-            e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0);
+            e.explode_with(CENTER, 4.0, 4.0, sim::hooks::ExplosionInteraction::Block, 0, true);
             e.flush();
             let changed = e.finish();
             drop(e);
@@ -559,6 +660,39 @@ fn unsupported_function_drops_nothing() {
     assert_eq!(dig(&rules, block("potion"), None, &mut Rng(11)), [], "用了不支持的函数的表不掉东西");
     let n = log.lines().iter().filter(|l| l.contains("rmc_test_c:blocks/potion") && l.contains("minecraft:set_potion")).count();
     assert_eq!(n, 1, "日志里应有一条同时含表名和 minecraft:set_potion 的警告，收到的：{:#?}", log.lines());
+}
+
+// mod-loot / 条件 / 要精准采集的模组方块
+#[test]
+fn silk_touch_only() {
+    let by_predicate = json!({"type": "minecraft:match_tool", "predicate": {"predicates": {
+        "minecraft:enchantments": [{"enchantments": "minecraft:silk_touch", "levels": {"min": 1}}],
+    }}});
+    let silk = enchanted("iron_pickaxe", "minecraft:silk_touch", 1);
+    for (what, cond) in [("引用 can_silk_touch", json!("minecraft:tool/can_silk_touch")), ("match_tool 写着精准采集", by_predicate)] {
+        let rules = plain(json!([{"rolls": 1, "entries": [
+            {"type": "minecraft:item", "name": "rmc_test_c:plain", "condition": cond},
+        ]}]));
+        let (b, mut rng) = (block("plain"), Rng(17));
+        assert_eq!(dig(&rules, b, silk, &mut rng), [("rmc_test_c:plain", 1)], "{what}：精准采集的镐");
+        assert_eq!(dig(&rules, b, tool("iron_pickaxe"), &mut rng), [], "{what}：没有附魔的镐");
+    }
+}
+
+// mod-loot / 条件 / 按等级的概率
+#[test]
+fn table_bonus_by_level() {
+    let rules = plain(json!([{
+        "rolls": 1,
+        "condition": {"type": "minecraft:table_bonus", "enchantment": "minecraft:fortune", "chances": [0.0, 0.0, 0.0, 1.0]},
+        "entries": [item("minecraft:dirt")],
+    }]));
+    let (b, mut rng) = (block("plain"), Rng(18));
+    let [two, three] = [2, 3].map(|l| enchanted("iron_pickaxe", "minecraft:fortune", l));
+    for i in 0..100 {
+        assert_eq!(dig(&rules, b, three, &mut rng), [("dirt", 1)], "时运 III 第 {i} 次");
+        assert_eq!(dig(&rules, b, two, &mut rng), [], "时运 II 第 {i} 次");
+    }
 }
 
 // ---------------- 旧键不起作用 ----------------

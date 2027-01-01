@@ -45,7 +45,7 @@ pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
 pub use sim::text::fill;
 
 fn view(i: &crate::drops::ItemEntity) -> ItemView {
-    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
+    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack.clone(), age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
 }
 
 /// 借着可写的世界，又能当 [`View`] 看。
@@ -167,10 +167,10 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn slot(&self, i: usize) -> Slot {
         let inv = &self.g.inv;
         match i {
-            OFFHAND_SLOT => inv.offhand,
+            OFFHAND_SLOT => inv.offhand.clone(),
             // Inventory::armor 是脚、腿、胸、头
-            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i],
-            _ => inv.items[i],
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i].clone(),
+            _ => inv.items[i].clone(),
         }
     }
     fn set_slot(&mut self, i: usize, s: Slot) {
@@ -186,6 +186,14 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     }
     fn give(&mut self, s: Stack) -> u8 {
         self.g.inv.add(s, false)
+    }
+    fn wake_for_teleport(&mut self) {
+        self.g.wake(self.w.0);
+    }
+    fn rotated(&mut self, rotation: sim::commands::Rotation) {
+        if let Some(walk) = &mut self.g.walks {
+            walk.rotated(&self.g.player, rotation);
+        }
     }
     fn teleported(&mut self, turn: Turn) {
         self.g.moved(turn);
@@ -280,7 +288,7 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
             // 挪了地方：不从旧位置滑过去
             (i.old, i.old_y) = (v.pos, v.pos.y);
         }
-        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack, v.age, v.pickup_delay, v.on_ground);
+        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack.clone(), v.age, v.pickup_delay, v.on_ground);
     }
     fn add_item(&mut self, v: ItemView) -> Option<u32> {
         let drops = &mut self.g.drops;
@@ -417,8 +425,11 @@ impl Game {
         self.with_engine(w, |engine, host| engine.ride_tick(host));
     }
 
-    /// 规则 `limited_crafting`：把学会的配方告诉合成格。
+    /// 规则 `limited_crafting`：把学会的配方告诉合成格。重新读了数据包，附魔也换成新的。
     fn limit_crafting(&mut self) {
+        if !Arc::ptr_eq(&self.menu.enchantments, &self.lv.enchantments) {
+            (self.menu.enchantments, self.menu.grid_was) = (self.lv.enchantments.clone(), None);
+        }
         let on = self.lv.game_rules.on(sim::gamerules::Rule::LIMITED_CRAFTING);
         let now = on.then(|| self.cmd.engine.recipes());
         if self.menu.learned.as_ref().map(Arc::as_ptr) != now.as_ref().map(Arc::as_ptr) {

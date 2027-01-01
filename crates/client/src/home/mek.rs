@@ -95,7 +95,7 @@ impl MekGui {
         if !matches!(k, Kind::Cube(_) | Kind::FluidTank(_) | Kind::Solar) {
             return None;
         }
-        Some(Self { pos, k, block: world::blocks::reg().block(id).name, facing: mk::facing(id), mek: Mek::default(), tank: Tank::default(), near: [None; 6], looks: Vec::new(), win: None, mouse: [-1.0; 2], ready: false })
+        Some(Self { pos, k, block: world::blocks::reg().block(id).name, facing: mk::facing(id), mek: Mek::default(), tank: Tank::default(), near: [const { None }; 6], looks: Vec::new(), win: None, mouse: [-1.0; 2], ready: false })
     }
 
     fn tier(&self) -> Tier {
@@ -567,7 +567,7 @@ impl MekGui {
             let d = cfg.map_or(dt::NONE, |c| c.sides[r]);
             let state = if inside([bx, by, 22.0, 22.0], m) { 2 } else { 1 };
             button_bg(g, cv, x0 + bx, y0 + by, 22.0, 22.0, state, button_tint(dt::COLOR[d as usize]));
-            if let Some(s) = self.near[r] {
+            if let Some(s) = self.near[r].clone() {
                 g.item(cv, s, x0 + bx + 3.0, y0 + by + 3.0, 0.0);
             }
         }
@@ -611,7 +611,7 @@ impl MekGui {
                 if inside([bx, by, 22.0, 22.0], m) {
                     let d = self.mek.cfg(cur).map_or(dt::NONE, |c| c.sides[r]);
                     let mut v = vec![(g.tr(&format!("side.mekanism.{}", SIDE_KEY[r])), WHITE), (g.tr(&format!("side_data.mekanism.{}", dt::KEYS[d as usize])), 0xFF00_0000 | dt::COLOR[d as usize])];
-                    if let Some(s) = self.near[r] {
+                    if let Some(s) = self.near[r].clone() {
                         v.push((g.item_name(s.id), WHITE));
                     }
                     return v;

@@ -85,7 +85,7 @@ pub fn stage(what: &str, cx: &mut EditCx, tell: &Payload<Tell>) {
     put(cx, 7, 0, 10, "oak_bath", &[("type", "head")]);
     let mut fill = |n: &str, l: &[(usize, Option<Stack>)]| {
         let b = cx.edits.entity(at[n]);
-        l.iter().for_each(|(i, s)| b.items[*i] = *s);
+        l.iter().for_each(|(i, s)| b.items[*i] = s.clone());
     };
     fill("light_electricity_generator", &[(0, st("coal", 20))]);
     fill("light_stove", &[(0, st("beef", 5)), (1, st("raw_vegetable_pizza", 2)), (3, st("cooked_beef", 2))]);
@@ -121,7 +121,7 @@ pub fn stage(what: &str, cx: &mut EditCx, tell: &Payload<Tell>) {
         st("wrench", 1), st("spatula", 1), st("knife", 1), bench::mat(&MATS[2]), st("television_remote", 1), st("light_stove", 1), st("oak_chair", 1), st("cheese_sandwich", 3),
         st("raw_meatlovers_pizza", 1),
     ];
-    cx.items.slots[..9].copy_from_slice(&hand);
+    cx.items.slots[..9].clone_from_slice(&hand);
     cx.items.selected = slot(what);
     let page = match what.split('=').next().unwrap_or_default() {
         "computer" => Some((Page::Computer, at["computer"])),

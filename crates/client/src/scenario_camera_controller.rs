@@ -31,7 +31,7 @@ fn built(mods: &[&'static ModDef]) -> Hooks {
 }
 
 fn ask(hooks: &Hooks, first: bool, p: &Player) -> Option<CameraView> {
-    update(first, hooks, &Flat::default(), p, 1.0, 0.0, [None; 2], 70.0)
+    update(first, hooks, &Flat::default(), p, 1.0, 0.0, [const { None }; 2], 70.0)
 }
 
 #[test]

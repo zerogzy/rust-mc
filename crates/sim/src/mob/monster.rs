@@ -9,9 +9,11 @@ use super::attributes::{AttributeModifier, ModifierOperation};
 use super::ext::Ext;
 use super::types::{self, Attribute, SpawnCtx};
 use super::{Env, Kind, Land, Mob, Mobs, flag, is_player};
+use crate::armor::SADDLE;
 use crate::attribute::BURNING_TIME;
 use crate::enchantment::Enchantments;
 use crate::enchantment_helper::After;
+use crate::entity_inside::{Cauldron, in_cauldron};
 use crate::gamerules::Difficulty;
 use crate::hooks::Why;
 use crate::item::{Slot, Stack};
@@ -193,6 +195,30 @@ impl SpawnFinish<'_> {
         }
     }
 
+    /// `Mob.populateDefaultEquipmentEnchantments`：手里的和每件盔甲按区域难度附魔，照附魔提供器
+    /// `minecraft:mob_spawn_equipment`。没有登记附魔的什么都不做，随机数也不取。
+    pub fn populate_default_equipment_enchantments(&mut self) {
+        let all = self.mobs.enchantments.clone();
+        if all.is_empty() {
+            return;
+        }
+        self.enchant_spawned_equipment(&all, EquipmentSlot::MainHand, 0.25);
+        for slot in [EquipmentSlot::Feet, EquipmentSlot::Legs, EquipmentSlot::Chest, EquipmentSlot::Head] {
+            self.enchant_spawned_equipment(&all, slot, 0.5);
+        }
+    }
+
+    fn enchant_spawned_equipment(&mut self, all: &crate::enchantment::Enchantments, slot: EquipmentSlot, chance: f32) {
+        let k = self.difficulty.special_multiplier();
+        let Some(mut s) = self.mob.item_by_slot(slot) else { return };
+        if self.random_float() >= chance * k {
+            return;
+        }
+        let Some(p) = all.providers.get(crate::enchantment_provider::MOB_SPAWN_EQUIPMENT) else { return };
+        p.enchant(&mut s, all, &mut levelgen::RandomSource::legacy(self.mobs.u64() as i64), k);
+        self.mob.set_item_slot(slot, Some(s));
+    }
+
     /// 加一个随存档的修饰符，同一个 id 的换掉（`addOrReplacePermanentModifier`）。
     pub fn add_permanent_modifier(&mut self, a: Attribute, id: &str, amount: f64, operation: ModifierOperation) {
         self.mob.add_modifier(a, AttributeModifier { id: Identifier::parse(id).expect("修饰符的 id 写错了"), amount, operation }, true);
@@ -305,7 +331,7 @@ impl Mobs {
         })
     }
 
-    /// `Entity.baseTick` 里着火的几段：碰着火和岩浆点着，每 20 刻烧一点，进水、淋雨灭掉。`m` 是拿出来单独算的那只，活着才调。
+    /// `Entity.baseTick` 里着火的几段：碰着火和岩浆点着，每 20 刻烧一点，进水、进炼药锅、淋雨灭掉。`m` 是拿出来单独算的那只，活着才调。
     pub(super) fn burn(&mut self, w: &Land<impl View>, m: &mut Mob) {
         if m.fire <= 0 {
             return;
@@ -319,7 +345,13 @@ impl Mobs {
             self.wound(w.0, m, Cause::OnFire, 1.0);
         }
         m.fire -= 1;
-        if self.wet_or_rained(w, m) {
+        // 站在有水、有细雪的炼药锅里：灭掉，锅少一级（`LayeredCauldronBlock.entityInside`）；刚烧死的不算（`Entity.checkInsideBlocks`）
+        let c = m.cell();
+        let pot = m.fire > 0 && m.alive() && in_cauldron(w.0.block(c), c, &m.bbox()) == Some(Cauldron::Douse);
+        if pot {
+            self.out.edits.push(Box::new(move |e| e.douse_in_cauldron(c)));
+        }
+        if self.wet_or_rained(w, m) || pot {
             m.fire = 0;
             let pitch = 1.6 + (self.f() - self.f()) * 0.4;
             self.out.cry(m.pos, "entity.generic.extinguish_fire", 0.7, pitch);
@@ -364,21 +396,27 @@ impl Mobs {
 
     // ---------------- 掉手里的东西 ----------------
 
-    /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%。
-    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32) {
+    /// `Mob.dropCustomDeathLoot`：原始概率决定是否要求玩家击杀和是否磨损，附魔只改掉落判定的概率。
+    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32, killer: &super::Killer) {
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
-        if !credit {
-            return;
-        }
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
-        for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+        for (s, mut chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+            if chance == 0.0 {
+                continue;
+            }
+            let preserved = chance > 1.0;
+            // 26.3 传进 `processEquipmentDropChance` 的 `entity` 是打死它的那个，不是它自己：「受害者身上的」那一半
+            // 看的也是打死它的那个的装备，条件里的 `this` 也是
+            if !killer.worn.is_empty() && let Some(this) = killer.by.attacker {
+                chance = crate::enchantment_helper::equipment_drop_chance(&killer.worn, &killer.worn, this, &killer.by, &mut || self.f(), chance);
+            }
             // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
             let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
-            if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
+            if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || !(credit || preserved) || self.f() >= chance {
                 continue;
             }
             let max = s.durability() as u32;
-            let damage = if max > 0 {
+            let damage = if max > 0 && !preserved {
                 let k = 1 + self.n(max.saturating_sub(3).max(1));
                 (max - self.n(k)) as u16
             } else {
@@ -448,12 +486,12 @@ pub type Gear = [Slot; 6];
 
 impl Mob {
     pub fn gear(&self) -> Gear {
-        self.ext.as_ref().map_or([None; 6], |e| e.gear)
+        self.ext.as_ref().map_or([const { None }; 6], |e| e.gear.clone())
     }
 
     /// `getItemBySlot`
     pub fn item_by_slot(&self, s: EquipmentSlot) -> Slot {
-        self.ext.as_ref().and_then(|e| e.gear[s as usize])
+        self.ext.as_ref().and_then(|e| e.gear[s as usize].clone())
     }
 
     /// 六个装备格；一件都没有是 None。
@@ -483,20 +521,29 @@ impl Mob {
         self.vel *= DVec3::new(0.6, 1.0, 0.6);
     }
 
-    /// 装备换过以后，把附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
+    /// 装备换过以后，把物品自己写的、附魔给的属性换成新的（`stopLocationBasedEffects`、`forEachModifier`），不进存档。
     pub(super) fn gear_attributes(&mut self, all: &Arc<Enchantments>) {
         // 重新读了数据包，附魔也要换成新的
         let stale = |e: &Ext| e.gear != e.geared || !e.held.is_empty() && !e.geared_by.as_ref().is_some_and(|x| Arc::ptr_eq(x, all));
         let Some(e) = self.ext.as_mut().filter(|e| stale(e)) else { return };
+        let (gone, added) = crate::item_modifiers::changes(&e.geared, &e.gear);
         (e.geared, e.geared_by) = (e.gear, Some(all.clone()));
         e.held = crate::enchantment_helper::worn(&e.gear, all);
-        let (old, new) = (std::mem::take(&mut e.from_gear), crate::enchantment_helper::attributes(&e.held));
-        for (a, id) in old {
-            self.remove_modifier(a, id);
+        let enchanted = crate::enchantment_helper::attributes(&e.held);
+        let old = std::mem::replace(&mut e.from_gear, enchanted.iter().map(|(a, m)| (*a, m.id)).collect());
+        let mut life = false;
+        for (a, id) in gone.into_iter().chain(old) {
+            life |= a == Attribute::MaxHealth;
+            e.attrs.remove(a, id);
         }
-        for (a, m) in new {
-            self.ext_mut().from_gear.push((a, m.id));
-            self.add_modifier(a, m, false);
+        for (a, m) in added.into_iter().chain(enchanted) {
+            life |= a == Attribute::MaxHealth;
+            e.attrs.add(a, m, false);
+        }
+        // 全换完再压血量（`refreshDirtyAttributes` 在这一刻后面）：掉一点耐久也算换了，先去掉再加上，中间不能把血压下来。
+        // 没动最大生命的不压：模组给的血可以比最大生命多
+        if life {
+            self.attribute_updated(Attribute::MaxHealth);
         }
     }
 
@@ -525,18 +572,48 @@ impl Mob {
         self.ext_mut().drop_chances.0[s as usize] = chance;
     }
 
+    /// 发射器能往哪几格穿（[`crate::level::Body::free`]）：肯捡东西的，空着的格子；猪还有鞍（`Pig.canDispenserEquipIntoSlot`）。
+    pub fn dispenser_slots(&self) -> u8 {
+        let picks = types::get(self.kind).and_then(|t| t.builder.class.can_pick_up_loot).is_some_and(|f| f(self));
+        let mut free = 0;
+        if picks {
+            free = self.gear().iter().enumerate().filter(|(_, s)| s.is_none()).fold(0, |n, (i, _)| n | 1 << i);
+        }
+        if self.kind == Kind::Pig && !self.baby() && !self.has(flag::SADDLE) {
+            free |= 1 << SADDLE;
+        }
+        free
+    }
+
+    /// 发射器给它穿上一件：一定掉（`setGuaranteedDrop`），也不再消失（`setPersistenceRequired`）。那一格不空时是 false。
+    pub fn wear_dispensed(&mut self, slot: usize, s: Stack) -> bool {
+        if !self.alive() || self.dispenser_slots() >> slot & 1 == 0 {
+            return false;
+        }
+        match EquipmentSlot::ALL.get(slot) {
+            Some(&k) => {
+                self.set_item_slot(k, Some(s));
+                self.set_drop_chance(k, 2.0);
+            }
+            None => self.set(flag::SADDLE, true),
+        }
+        self.set(flag::KEEP, true);
+        true
+    }
+
     /// `getDropChances`，按 [`EquipmentSlot::ALL`]。
     pub fn drop_chances(&self) -> DropChances {
         self.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances)
     }
 
-    /// 穿着的、主手拿着的给属性 `a` 加多少（`ItemAttributeModifiers`，都是 `add_value`）。
+    /// 穿着的、主手拿着的给属性 `a` 加多少：物品默认的数值（`ItemAttributeModifiers`，都是 `add_value`）。
+    /// 物品自己写的由 [`Self::gear_attributes`] 加。
     pub(super) fn gear_bonus(&self, a: Attribute) -> f64 {
         let Some(e) = self.ext.as_ref().filter(|e| e.gear.iter().any(Option::is_some)) else { return 0.0 };
         if a == Attribute::AttackDamage {
-            return e.gear[0].map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
+            return crate::item_modifiers::weapon(e.gear[0].as_ref()).0 as f64 - 1.0;
         }
-        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2]?.id).filter(|p| p.slot == k));
+        let worn = (0..4).filter_map(|k| crate::armor::worn_in(&e.gear[k + 2], k));
         match a {
             Attribute::Armor => worn.map(|p| p.defense as f64).sum(),
             Attribute::ArmorToughness => worn.map(|p| p.toughness as f64).sum(),

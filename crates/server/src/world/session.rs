@@ -308,6 +308,8 @@ pub struct Info<'a> {
 pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     // 通用机械的网：缓冲写回各段再存
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
+    settle_wear(g);
+    g.lend_to_mobs();
     let player = PlayerData::of(g);
     // 有人骑着的坐骑写在骑手的文件里，不写进世界，不然再打开时多一只（`Entity.shouldBeSaved`）
     let ridden: Vec<u32> = g.riders().map(|r| r.1).collect();
@@ -351,7 +353,10 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
         }
     }
     for id in others {
-        players.extend(g.as_player(id, |g| (uuid(g), PlayerFile::of(g))));
+        players.extend(g.as_player(id, |g| {
+            settle_wear(g);
+            (uuid(g), PlayerFile::of(g))
+        }));
     }
     sv.submit(w.store_mut(), data, players);
     // 世界保存事件：这次要写的已经交出去了，交出的命令照常执行，改的东西进下一次保存
@@ -365,8 +370,13 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
 fn commands(g: &Game) -> Value {
     let mobs: Vec<u32> = g.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
     // 会存进存档的掉落物，次序同 `WorldData::capture`、`WorldData::restore_drops`
-    let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack)).is_some()).map(|i| i.id).collect();
+    let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack.clone())).is_some()).map(|i| i.id).collect();
     g.cmd.engine.save(&mobs, &drops, g.lv.time)
+}
+
+/// 挨打掉的耐久平时一刻里才写回物品栏：写他的存档之前先写回去，不然坏了的盾牌重进又在。
+fn settle_wear(g: &mut Game) {
+    game::gear::settle(&mut g.player, &mut g.inv);
 }
 
 /// 正换在上面的那个人的 UUID。
@@ -395,6 +405,7 @@ pub fn leave(sv: Option<&mut Save>, g: &mut Game, id: u32, w: &mut impl EditWorl
     let Some((who, file, ride)) = g.as_player(id, |g| {
         g.close_container(w);
         g.wake(w); // 照 ServerPlayer.disconnect，不然床一直算有人
+        settle_wear(g);
         (uuid(g), PlayerFile::of(g), g.ride.take())
     }) else {
         return;

@@ -28,7 +28,7 @@ pub fn used(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
     let shift = shift(c);
     let hand = held(c);
     let e = c.edits();
-    let have = e.entity(p).items[0];
+    let have = e.entity(p).items[0].clone();
     let Some(s) = hand else {
         let Some(t) = have else { return Pass };
         let k = if shift { 64 } else { 1 }.min(t.count);
@@ -55,7 +55,7 @@ pub fn used(c: &mut BlockCtx, p: IVec3) -> InteractionResult {
         return Success;
     }
     // addIngredient：一格最多放到物品自己的上限
-    if have.is_some_and(|x| !x.same(&s)) {
+    if have.clone().is_some_and(|x| !x.same(&s)) {
         return Pass;
     }
     let n = have.map_or(0, |x| x.count);
@@ -89,7 +89,7 @@ pub fn press(e: &mut Edits, p: IVec3, id: BlockId, distance: f64) -> bool {
         return false;
     }
     let at = p.as_dvec3() + 0.5;
-    let s = e.entity(p).items[0];
+    let s = e.entity(p).items[0].clone();
     let v = data::<Tub>(e, p).clone();
     let Some(s) = s else {
         effect(e, at, if v.amount > 0 { Press::Good } else { Press::Bad }, None);

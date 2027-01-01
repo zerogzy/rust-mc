@@ -221,11 +221,11 @@ impl MenuPainter for Painter {
     fn mouse_released(&self) {
         self.state().is_dragging = false;
     }
-    fn mouse_scrolled(&self, _mouse: (i32, i32), dy: f32) -> bool {
+    fn mouse_scrolled(&self, _mouse: (i32, i32), dy: f64) -> bool {
         let mut s = self.state();
         if s.can_scroll() {
             let max = (s.menu.offers.0.len() - BUTTONS) as i32;
-            s.scroll_off = ((s.scroll_off as f32 - dy) as i32).clamp(0, max) as usize;
+            s.scroll_off = ((s.scroll_off as f32 - dy as f32) as i32).clamp(0, max) as usize;
         }
         true
     }

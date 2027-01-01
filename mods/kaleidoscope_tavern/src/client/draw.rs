@@ -147,7 +147,7 @@ fn rack(g: &mut dyn WorldGraphics, c: &BlockEntityRenderCtx) {
     let turned = c.pose * shift(0.5, 0.0, 0.5) * ry(180.0 - deg(c.state));
     let rot = turned * shift(-0.5, 0.0, -0.5);
     let stack = |x: f32, y: f32, z: f32, s: f32, yr: f32, xr: f32| rot * shift(x, y, z) * ry(yr) * rx(xr) * scale(s) * shift(-0.5, 0.0, -0.5);
-    let single = c.items.first().is_some_and(|s| s.is_some_and(|s| is_odd(&s)));
+    let single = c.items.first().is_some_and(|s| s.clone().is_some_and(|s| is_odd(&s)));
     for (i, s) in c.items.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))) {
         let m = match k {
             K::Holder => stack(0.5, 0.125, 0.75, 0.95, 0.0, -45.0),

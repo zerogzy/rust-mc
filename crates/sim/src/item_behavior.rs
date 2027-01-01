@@ -58,10 +58,11 @@ pub trait ItemBehaviour: Send + Sync + 'static {
         InteractionResult::Pass
     }
 
-    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]）。
+    /// 照 26.3 `Item.use`（`use` 是关键字）：对空使用。默认是食物就开始吃（[`ItemUse::start_consuming`]），带
+    /// `blocks_attacks` 的举起来挡。
     fn use_item(&self, c: &mut BlockCtx, u: &mut ItemUse) -> InteractionResult {
         let _ = c;
-        u.start_consuming()
+        if u.stack().is_some_and(|s| crate::blocking::raises(&s)) { u.start_using(crate::blocking::USE_DURATION) } else { u.start_consuming() }
     }
 
     /// 照 26.3 `Item.interactLivingEntity`：拿着它右键一只生物，生物自己没有反应时调。默认 `Pass`。
@@ -88,6 +89,10 @@ pub trait ItemBehaviour: Send + Sync + 'static {
     /// 照 26.3 `ProjectileItem.createDispenseConfig`：发射器把它当扔出去的东西射（[`Level::throw_item`]）。默认不是，照普通东西吐出来。
     fn create_dispense_config(&self) -> Option<DispenseConfig> {
         None
+    }
+    /// 是箭（26.3 `ArrowItem`）：弓认它当弹药，发射器射出去的是一支带着这件东西的箭，不是扔出去的东西。
+    fn is_arrow(&self) -> bool {
+        false
     }
 
     /// 照 26.3 `Item.finishUsingItem`：吃完时调，返回吃完以后手上的物品。默认做默认结算（[`FinishUse::consume`]）。
@@ -317,7 +322,7 @@ pub fn finish_using_item(p: &Player, item: BlockId, lv: &mut Level) -> Vec<Cmd> 
 /// 同上，行为看得到这一叠的内容。
 pub fn finish_using_stack(p: &Player, held: &Stack, lv: &mut Level) -> Vec<Cmd> {
     let Some(b) = of(held.id) else { return Vec::new() };
-    let mut c = ItemCtx { stack: *held, ..ItemCtx::new(p, held.id, lv) };
+    let mut c = ItemCtx { stack: held.clone(), ..ItemCtx::new(p, held.id, lv) };
     b.finish_using_item(&mut c);
     c.finish()
 }

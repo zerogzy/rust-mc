@@ -55,7 +55,7 @@ pub type Items = [Datum; item::COUNT];
 
 /// 什么都没有的一只：第一次只发和它不同的。
 pub fn blank() -> Items {
-    let mut i = [Datum::Int(0); item::COUNT];
+    let mut i = [const { Datum::Int(0) }; item::COUNT];
     for k in [item::HEALTH, item::MAX_HEALTH, item::RISE] {
         i[k] = Datum::Float(0.0);
     }
@@ -107,7 +107,7 @@ impl Mob {
             // 手里的东西在里面；模组的字段单独一项（[`Mob::mod_data`]）
             ext: _,
             // 不发：画面和声音用不到（驯服了没有看 `flags`）
-            owner: _, invul: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _, steady: _,
+            owner: _, invul: _, last_hurt: _, fall: _, act: _, goal: _, pace: _, path: _, stuck: _, grudge: _, attacker: _, attacked: _, scare: _, egg: _, full: _, gaze: _, look: _, look_left: _, steady: _,
             moved: _, next_step: _, ride: _, led: _, mating: _, bee: _, order: _, effects: _,
             // 只有副本有
             seen_max: _,
@@ -140,7 +140,7 @@ impl Mob {
         i[item::SPUR] = Int(spur.1 as i32);
         i[item::FIRE] = Int(self.on_fire() as i32);
         for (k, s) in self.gear().iter().enumerate() {
-            i[item::GEAR + k] = Item(*s);
+            i[item::GEAR + k] = Item(s.clone());
         }
         i
     }
@@ -184,7 +184,7 @@ impl Mob {
         self.spur = (0, int(item::SPUR) as u16);
         self.fire = int(item::FIRE) as i16;
         for (k, slot) in EquipmentSlot::ALL.into_iter().enumerate() {
-            self.set_item_slot(slot, if let Datum::Item(s) = i[item::GEAR + k] { s } else { None });
+            self.set_item_slot(slot, if let Datum::Item(s) = &i[item::GEAR + k] { s.clone() } else { None });
         }
     }
 

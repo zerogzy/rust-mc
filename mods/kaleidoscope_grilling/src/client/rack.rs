@@ -57,7 +57,7 @@ pub struct Painter(pub Shared);
 
 impl Panel {
     fn slot(&self, i: usize) -> Slot {
-        self.items.get(i).copied().flatten()
+        self.items.get(i).cloned().flatten()
     }
 
     fn over_deposit(&self, m: (f32, f32)) -> bool {
@@ -292,7 +292,7 @@ impl Screen for Shortcut {
         let (p, (w, h)) = (self.progress(), self.size);
         let a = self.app.lock();
         let Some(seen) = &a.seen else { return };
-        let at = |i: usize| seen.items.get(i).copied().flatten();
+        let at = |i: usize| seen.items.get(i).cloned().flatten();
         let (cx, cy, s) = (w / 2.0, h / 2.0, 0.84 + p * 0.16);
         g.push_pose();
         g.pose_translate(cx, cy + (1.0 - p) * 10.0);

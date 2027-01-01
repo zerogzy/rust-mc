@@ -139,9 +139,10 @@ fn 不会开门的() {
 fn 后面还有同伴() {
     let (mut g, _r) = game();
     room(&g, Some("oak_door"));
-    // 一前一后紧跟着；目标错开，到了以后不互相挤
+    // 一前一后跟着；目标错开，到了以后不互相挤。前一只要在门前站一秒等门开，后一只不能这时候就追上来：
+    // 会把它挤到边上，让开着的门板挡住，变成后一只先过门
     let front = put_mob(&mut g, THINKER, DVec3::new(-1.5, 64.0, 0.5));
-    let back = put_mob(&mut g, THINKER, DVec3::new(-3.0, 64.0, 0.5));
+    let back = put_mob(&mut g, THINKER, DVec3::new(-4.0, 64.0, 0.5));
     let goals = [(front, OUT - IVec3::Z * 2), (back, OUT + IVec3::Z * 2)];
     land(&mut g);
     for (id, to) in goals {

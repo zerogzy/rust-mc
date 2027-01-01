@@ -117,7 +117,7 @@ fn open(c: &mut BlockCtx, p: IVec3, id: BlockId) -> Option<&'static str> {
             let lava = match k {
                 From::Barrel => {
                     let (q, s, _) = source(e, p, id);
-                    e.entity(barrel::origin(q, s)).items[barrel::OUT].is_some_and(|x| own(&x) == Some("molotov"))
+                    e.entity(barrel::origin(q, s)).items[barrel::OUT].clone().is_some_and(|x| own(&x) == Some("molotov"))
                 }
                 k => matches!(k, From::Lava | From::Honey),
             };

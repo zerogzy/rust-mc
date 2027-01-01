@@ -296,7 +296,7 @@ const MUZZLE: f64 = 3.5;
 impl Guns {
     /// 左右键归枪管。
     pub fn armed(main: Slot, off: Slot) -> bool {
-        gun_id(main).is_some() || is_bomb(main) || main.is_none() && gun_id(off).is_some()
+        gun_id(main.clone()).is_some() || is_bomb(main.clone()) || main.is_none() && gun_id(off).is_some()
     }
 
     /// 换世界、死了重来。
@@ -398,7 +398,7 @@ impl Guns {
         let now = self.now;
         let quiet = std::mem::take(&mut self.fresh);
         let here = p.alive() && p.mode != GameMode::Spectator;
-        let (hand, side) = (inv.selected_stack().filter(|_| here), inv.slots[PlayerItems::OFFHAND].filter(|s| here && off_ok(Some(*s))));
+        let (hand, side) = (inv.selected_stack().filter(|_| here), inv.slots[PlayerItems::OFFHAND].clone().filter(|s| here && off_ok(Some(s.clone()))));
         let moved = self.slot != inv.selected;
         self.slot = inv.selected;
         if moved {
@@ -408,8 +408,8 @@ impl Guns {
             self.leap = Leap::default();
             self.lock.down(None);
         }
-        for (off, s) in [(false, hand), (true, side)] {
-            let id = gun_id(s);
+        for (off, s) in [(false, hand.clone()), (true, side.clone())] {
+            let id = gun_id(s.clone());
             let old = self.hand(off).as_ref().map(|h| h.id);
             if old == id && (off || !moved || id.is_none()) {
                 continue;
@@ -424,8 +424,8 @@ impl Guns {
                 self.want = None;
             }
         }
-        if is_bomb(hand) != self.bomb.is_some() || is_bomb(hand) && moved {
-            self.bomb = if is_bomb(hand) { Bomb::new(now, quiet) } else { None };
+        if is_bomb(hand.clone()) != self.bomb.is_some() || is_bomb(hand.clone()) && moved {
+            self.bomb = if is_bomb(hand.clone()) { Bomb::new(now, quiet) } else { None };
         }
         for (off, s) in [(false, hand), (true, side)] {
             if let (Some(h), Some(s)) = (self.hand(off), s)
@@ -496,7 +496,7 @@ impl Guns {
 
     /// 手里那把装的东西变了：照格子里的来。
     fn again(&mut self, off: bool, inv: &PlayerItems) {
-        let s = if off { inv.slots[PlayerItems::OFFHAND] } else { inv.selected_stack() };
+        let s = if off { inv.slots[PlayerItems::OFFHAND].clone() } else { inv.selected_stack() };
         if let (Some(h), Some(s)) = (self.hand(off), s)
             && h.id == s.id
             && !(h.comps == s.comps && (h.b.endless() || h.m.ammo == h.b.loaded()))

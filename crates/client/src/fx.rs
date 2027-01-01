@@ -146,6 +146,7 @@ impl Fx {
                 }
                 Show::StopSound { source, sound } => self.sounds.stop(source.map(usize::from), sound.as_deref()),
                 Show::LevelParticles { particle: Particle::Named("poof"), pos, dist, count } => self.world.poof(pos, dist, count, eye),
+                Show::LevelParticles { particle: Particle::Named("composter"), pos, dist, count } => self.world.compost(pos, dist, count, eye),
                 Show::LevelParticles { particle: Particle::Named(name), pos, dist, count } => self.world.puff(name, pos, dist, count),
                 Show::LevelParticles { particle: Particle::Item(id), pos, count, .. } => self.world.bits(pos, id, count),
                 Show::Particles(c) => self.world.put_particles(&c, eye),
@@ -173,7 +174,7 @@ impl Fx {
                     let (a, b) = (self.sounds.rand(), self.sounds.rand());
                     self.world.spark(Kind::Star, pos, vel + DVec3::new(a as f64 - 0.5, 0.0, b as f64 - 0.5) * 0.15, [1.0; 3]);
                 }
-                Show::Firework { pos, vel, tag } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, tag)),
+                Show::Firework { pos, vel, firework } => self.world.shows.push(crate::fireworks::Show::new(pos, vel, firework)),
                 Show::Flushed { pos, stack } => self.flushed.push(crate::flushed::Flushed { pos, stack, age: 0 }),
                 Show::Ext(f) => {
                     use sim::player::ext::ExtParticle as P;

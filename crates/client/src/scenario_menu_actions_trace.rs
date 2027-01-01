@@ -119,7 +119,7 @@ impl Table {
                 match a {
                     Action::Home(d) => sc.ui(&mut Port::new(&mut self.g, &mut self.w), UiAct::Home(d)),
                     Action::Click => self.sounds.push("click".into()),
-                    Action::Sound { name, .. } => self.sounds.push(name.into()),
+                    Action::UiSound(name) | Action::Sound { name, .. } => self.sounds.push(name.into()),
                     Action::Say(_) => {}
                 }
             }
@@ -244,7 +244,7 @@ impl Table {
             ate: None,
             eye: DVec3::new(0.5, 65.62, 0.5),
             give: Vec::new(),
-            hotbar: Some([None; 9]),
+            hotbar: Some([const { None }; 9]),
             seated: false,
             meal: None,
             bag: None,
