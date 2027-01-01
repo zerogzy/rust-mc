@@ -95,6 +95,18 @@ fn hit<'a, 'p>(crowd: &'a mut [(Option<usize>, &'p mut sim::player::Player)], bo
 }
 
 impl Game {
+    /// 冻结时命令仍能杀死生物。存档不写事件队列，先把待发经验变成可持久化的球。
+    pub fn settle_pending_xp(&mut self, w: &impl sim::Blocks) {
+        let pending = |e: &mut Lv| matches!(e, Lv::Xp { .. });
+        let xp: Vec<_> = self.lv.events.extract_if(.., pending)
+            .chain(self.mobs.out.events.extract_if(.., pending)).collect();
+        for event in xp {
+            if let Lv::Xp { pos, amount } = event {
+                self.lv.award(w, pos, amount);
+            }
+        }
+    }
+
     /// 结算 `lv.events` 里的事。w = 世界（玩家受伤事件的上下文用）。
     pub fn settle(&mut self, w: &dyn View) -> Vec<Show> {
         let mut out = Vec::new();

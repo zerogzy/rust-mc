@@ -306,6 +306,7 @@ pub struct Info<'a> {
 
 /// 保存世界：取好这次要写的内容，交给后台线程写（主线程只复制引用，不等磁盘）。
 pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
+    g.settle_pending_xp(&*w);
     // 通用机械的网：缓冲写回各段再存
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
     settle_wear(g);

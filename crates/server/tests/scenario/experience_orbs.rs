@@ -68,6 +68,31 @@ fn bad_death_flag_keeps_inventory_and_progress() {
 }
 
 #[test]
+fn frozen_command_kill_uses_current_rule_and_survives_save() {
+    use sim::gamerules::Rule;
+    for drops in [true, false] {
+        let (mut g, mut w) = (fresh_game(), Flat::default());
+        let frozen = g.execute("tick freeze", PermissionLevel::Gamemasters, &mut w);
+        assert!(frozen.error.is_none(), "{:?}", frozen.error);
+        let mob = g.mobs.spawn(sim::mob::Kind::Cow, DVec3::new(5.5, 64.0, 0.5), false, false);
+        let i = g.mobs.find(mob).unwrap();
+        assert!(g.mobs.hurt_from(&game::access::Sight(&w), i, 1.0, sim::vitals::Cause::PlayerAttack, g.id, None, 0.0));
+        g.mobs.world.drops = !drops;
+        assert!(g.lv.game_rules.set(Rule::MOB_DROPS, i32::from(drops)));
+        let killed = g.execute("kill @e[type=minecraft:cow]", PermissionLevel::Gamemasters, &mut w);
+        assert!(killed.error.is_none(), "{:?}", killed.error);
+        assert!(!g.mobs.get(mob).unwrap().alive());
+        g.settle_pending_xp(&w);
+        let points = |lv: &Level| lv.orbs.iter().map(|o| o.count * o.value).sum::<i32>();
+        let n = points(&g.lv);
+        assert!(if drops { (1..=3).contains(&n) } else { n == 0 }, "掉落 {drops}，给了 {n}");
+        g.settle_pending_xp(&w);
+        let back = load(&serde_json::to_string(&LevelData::capture(&g.lv, None)).unwrap());
+        assert_eq!(points(&back), n);
+    }
+}
+
+#[test]
 fn reconnect_before_respawn_pays_once() {
     use server::world::save::PlayerData;
     let at = DVec3::new(0.5, 64.0, 0.5);
