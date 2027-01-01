@@ -153,8 +153,9 @@ impl Drop for Inside {
 impl Contents {
     fn new(mut items: Vec<Slot>) -> Self {
         items.truncate(items.iter().rposition(|s| s.is_some()).map_or(0, |i| i + 1));
+        // ItemContainerContents 构造时也检查。网络和存档在读入时先处理超限输入。
+        assert!(items.len() <= MAX_CONTENTS, "{} 格装不进一件物品", items.len());
         items.shrink_to_fit();
-        debug_assert!(items.len() <= MAX_CONTENTS, "{} 格装不进一件物品", items.len());
         Self((!items.is_empty()).then(|| Shared::new(Inside(items))))
     }
 
@@ -700,5 +701,34 @@ mod tests {
         assert_eq!(of("iron_pickaxe", r#"{"!minecraft:weapon":{},"!minecraft:tool":{}}"#), (0, 0));
         // 没写数的是 1
         assert_eq!(of("elytra", r#"{"minecraft:weapon":{},"minecraft:tool":{rules:[]}}"#), (1, 1));
+    }
+}
+
+#[cfg(test)]
+mod contents_limit_regression {
+    use super::Stack;
+
+    #[test]
+    fn with_contents_keeps_slot_256_and_trims_empty_tail() {
+        let mut expected = vec![None; 256];
+        expected[0] = Some(Stack::new(world::STONE, 1));
+        expected[255] = Some(Stack::new(world::STONE, 2));
+
+        // 原版 fromItems 按最后一个非空格确定长度，再检查容量。
+        for input_len in [256, 300] {
+            let mut slots = expected.clone();
+            slots.resize(input_len, None);
+            let stack = Stack::new(world::STONE, 1).with_contents(slots);
+            assert_eq!(stack.contents(), expected.as_slice(), "输入有 {input_len} 格");
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn with_contents_rejects_occupied_slot_257() {
+        // 发布构建也必须守住容量上限，否则发包与存档不能保留这格。
+        let mut slots = vec![None; 257];
+        slots[256] = Some(Stack::new(world::STONE, 1));
+        Stack::new(world::STONE, 1).with_contents(slots);
     }
 }
