@@ -584,6 +584,8 @@ impl PartialOrd for Tick {
 pub struct Level {
     /// 登记了的附魔；持有命令引擎的一方每刻放进来。
     pub enchantments: Arc<crate::enchantment::Enchantments>,
+    /// 数据包重载后替换，所有机器共用。
+    pub recipes: crate::rules::WorldRules,
     /// 实体标签，和附魔一起放进来。
     pub entity_tags: crate::commands::EntityTags,
     /// 游戏刻。
@@ -820,6 +822,7 @@ impl Level {
     pub fn new(seed: u64) -> Self {
         Self {
             enchantments: Arc::default(),
+            recipes: Default::default(),
             entity_tags: Default::default(),
             time: 0,
             day: 6000.0,
@@ -1936,7 +1939,9 @@ impl Edits<'_> {
     }
 
     fn tick_furnace(&mut self, p: IVec3, id: BlockId) {
-        let be = self.entity(p);
+        // 正在走刻的炉子已经登记过，不必为查询配方再借整个世界。
+        let recipes = &self.lv.recipes;
+        let be = self.lv.entities.entry(p).or_insert_with(|| fresh(id));
         if be.data[0] == 0 && be.data[2] == 0 && (be.items[0].is_none() || be.items[1].is_none()) {
             return;
         }
@@ -1945,16 +1950,16 @@ impl Edits<'_> {
         if was_lit {
             be.data[0] -= 1;
         }
-        let out = be.items[0].clone().and_then(|s| rules().cook_in(reg().block(id).name, s.id));
+        let out = be.items[0].clone().and_then(|s| recipes.cook_in(reg().block(id).name, s.id));
         let fits = out.filter(|o| be.items[2].clone().is_none_or(|s| s.id == o.0.id && s.count as u16 + o.0.count as u16 <= s.max() as u16));
         if be.data[0] > 0 || be.items[1].is_some() && be.items[0].is_some() {
             if be.data[0] == 0 && fits.is_some() {
                 let fuel = be.items[1].clone().unwrap();
-                let t = rules().fuel_in(reg().block(id).name, fuel.id);
+                let t = recipes.fuel_in(reg().block(id).name, fuel.id);
                 (be.data[0], be.data[1]) = (t, t);
                 if t > 0 {
                     dirty = true;
-                    be.items[1] = fuel.with(fuel.count - 1).or_else(|| rules().remainder(fuel.id));
+                    be.items[1] = fuel.with(fuel.count - 1).or_else(|| recipes.remainder(fuel.id));
                 }
             }
             match fits {
@@ -1996,13 +2001,14 @@ impl Edits<'_> {
     fn tick_campfire(&mut self, p: IVec3, id: BlockId) {
         let lit = on(id, "lit");
         let mut done = Vec::new();
-        let be = self.entity(p);
+        let recipes = &self.lv.recipes;
+        let be = self.lv.entities.entry(p).or_insert_with(|| fresh(id));
         for i in 0..4 {
             if let Some(s) = be.items[i].clone() {
                 if lit {
                     be.data[i] += 1;
                     if be.data[i] >= be.total[i] {
-                        done.push(rules().campfire_cook(s.id).map_or(s, |o| o.0));
+                        done.push(recipes.campfire_cook(s.id).map_or(s, |o| o.0));
                         be.items[i] = None;
                     }
                 } else {

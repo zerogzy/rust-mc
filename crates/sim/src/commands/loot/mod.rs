@@ -117,7 +117,7 @@ type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 /// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
 #[derive(Default)]
 pub(crate) struct Loot {
-    pub(crate) world_table: Option<Arc<crate::rules::Rules>>,
+    pub(crate) world_table: crate::rules::WorldRules,
     vanilla: Option<Arc<Pack>>,
     packs: Arc<Vec<Pack>>,
     /// 在第几个包（0 是官方 jar，后面是 `packs`）的哪个文件。
@@ -249,7 +249,7 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        let world_table = crate::rules::jar::world_table(&packs);
+        let world_table = crate::rules::WorldRules(crate::rules::jar::world_table(&packs));
         Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, ..Self::default() }
     }
 
@@ -557,9 +557,32 @@ impl Loot {
     }
 
     pub(crate) fn world_rules(&self) -> &crate::rules::Rules {
-        match &self.world_table {
-            Some(table) => table,
-            None => crate::rules::rules(),
+        &self.world_table
+    }
+
+    /// CookingFuel 的燃烧刻数取自数字提供器。按炉种分别求值，常量不能再除以二。
+    pub(super) fn load_fuels(&mut self, book: &TagBook) {
+        use super::numbers::{Kind as Provider, NumCtx};
+        let Some(rules) = self.world_table.0.as_mut().and_then(Arc::get_mut) else { return };
+        let changed: HashSet<_> = self.packs.iter().flat_map(|p| p.data("context_int_provider", ".json"))
+            .filter_map(|(name, _)| name.strip_prefix("minecraft:cooking/").map(str::to_owned)).collect();
+        if changed.is_empty() {
+            return;
+        }
+        let data: serde_json::Value = serde_json::from_str(include_str!("../../../data/cooking_sources.json")).expect("炉子燃料表损坏");
+        for (name, items) in data["fuel"].as_object().into_iter().flatten() {
+            let Some(provider) = book.numbers.get(Provider::Int, &format!("minecraft:cooking/{name}")) else { continue };
+            for station in ["furnace", "blast_furnace", "smoker"] {
+                let Some(block) = world::blocks::reg().default_of(station) else { continue };
+                let mut cx = NumCtx {
+                    book, block: Some(block), scoreboard: &Default::default(), storage: &Default::default(),
+                    this: None, target: None, clock: 0, raining: false, thundering: false, random: 0,
+                };
+                let ticks = cx.int(provider).unwrap_or(0).clamp(0, u16::MAX as i32) as u16;
+                for id in items.as_array().into_iter().flatten().filter_map(|v| world::blocks::reg().item(v.as_str()?)) {
+                    rules.set_fuel(station, id, ticks);
+                }
+            }
         }
     }
 }

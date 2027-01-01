@@ -117,7 +117,7 @@ impl Game {
     /// 打开自己的物品栏。
     pub fn open_own(&mut self) {
         let (learned, enchantments) = (self.menu.learned.take(), self.lv.enchantments.clone());
-        self.menu = Container { learned, enchantments, ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
+        self.menu = Container { learned, enchantments, recipes: self.lv.recipes.clone(), ..Container::own(self.player.mode == GameMode::Creative, self.inv.extra.table()) };
         self.menu.calc(&self.inv);
     }
 
@@ -155,6 +155,7 @@ impl Game {
         }
         c.viewed = menu.pos() != HERE;
         (c.learned, c.enchantments) = (self.menu.learned.clone(), self.lv.enchantments.clone());
+        c.recipes = self.lv.recipes.clone();
         edit(w, &mut self.lv, |e| {
             c.refresh(e, &self.inv);
             if c.viewed {
@@ -239,6 +240,7 @@ impl Game {
 
     /// 容器和界面的动作。
     pub(crate) fn menu_action(&mut self, a: Action, w: &mut impl EditWorld) {
+        self.menu.set_recipes(&self.lv.recipes, &self.inv);
         let creative = self.player.mode == GameMode::Creative;
         let id = self.menu.id;
         match a {
@@ -247,7 +249,7 @@ impl Game {
             }
             Action::ContainerClose { container_id } if container_id == id => self.close_menu(w),
             Action::ContainerButtonClick { container_id, button_id } if container_id == id => self.menu_do(w, |c, inv, _| match c.menu {
-                Some(Menu::Cutter(_)) if inv.craft[0].clone().is_some_and(|s| (button_id as usize) < sim::rules::rules().cut(s.id).len()) => c.pick = Some(button_id as usize),
+                Some(Menu::Cutter(_)) if inv.craft[0].clone().is_some_and(|s| (button_id as usize) < c.recipes.cut(s.id).len()) => c.pick = Some(button_id as usize),
                 // 货架翻面：1 = 看背面
                 Some(Menu::Device(_)) => {
                     if let Some(d) = c.device.as_mut().filter(|d| d.shelf.is_some()) {
@@ -460,6 +462,7 @@ impl Game {
     fn close_menu(&mut self, w: &mut impl EditWorld) {
         let mut c = std::mem::replace(&mut self.menu, Container::own(false, self.inv.extra.table()));
         (self.menu.learned, self.menu.enchantments) = (c.learned.take(), self.lv.enchantments.clone());
+        self.menu.recipes = self.lv.recipes.clone();
         c.removed(&mut self.inv);
         self.with_mob_menu(&mut c, |r, ctx| r.closed(ctx));
         if let Some(m) = c.menu.filter(|m| in_hand(m.pos())) {

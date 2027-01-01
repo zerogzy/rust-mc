@@ -40,5 +40,6 @@ mod vanilla_spawn;
 mod village_blocks;
 mod world_border;
 mod world_options;
+mod world_recipes;
 mod world_rules_damage;
 mod world_void;

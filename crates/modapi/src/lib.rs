@@ -285,7 +285,7 @@ pub use world::blocks::{FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey
 // mod-recipes-loot：配方类型、战利品修改器、规则表
 pub use sim::loot::{LootCx, LootModifier};
 pub use sim::recipes::{Recipe, RecipeCx, RecipeHolder, RecipeType};
-pub use sim::rules::{Ids, rules};
+pub use sim::rules::{Ids, WorldRules, rules};
 /// 配方表里的一条（`rules().book`）：原版的和模组 jar 的，合成和熔炼都在里面（jei-mod design.md D2）。
 pub use sim::rules::Recipe as BookRecipe;
 /// 物品组件（26.3 `ItemStack` 的 `DataComponentPatch`）和里面的值（sophisticatedbackpacks-mod design.md D2）。

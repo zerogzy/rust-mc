@@ -179,6 +179,7 @@ impl Host {
                     return;
                 }
                 o.menu.enchantments = cx.edits.lv.enchantments.clone();
+                o.menu.set_recipes(&cx.edits.lv.recipes, &mut lv);
                 o.menu.act(act.clone(), creative(cx), cx.items, &mut lv);
                 o.seq = seq;
                 self.effects(o, cx);

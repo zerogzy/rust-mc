@@ -383,7 +383,7 @@ impl Edits<'_> {
                 if !r.same_block(self.get(head), id) { Did::Done } else { Did::Bed(head) }
             }
             Kind::Campfire => {
-                let Some((s, (_, time))) = h.held.clone().and_then(|s| Some((s.clone(), rules().campfire_cook(s.id)?))) else { return Did::Pass };
+                let Some((s, (_, time))) = h.held.clone().and_then(|s| Some((s.clone(), self.lv.recipes.campfire_cook(s.id)?))) else { return Did::Pass };
                 let be = self.entity(p);
                 let Some(i) = be.items.iter().position(|x| x.is_none()) else { return Did::Done };
                 be.items[i] = Some(Stack { count: 1, ..s });

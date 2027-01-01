@@ -19,6 +19,94 @@ const YELLOW: u32 = 0xFED83D;
 /// 站着的那块石头。
 const FLOOR: IVec3 = IVec3::new(1, 63, 1);
 
+// world-recipes / 世界里的制作和结算 / 两种切石界面（精妙背包切石升级）
+#[test]
+fn 背包切石拒绝同序号替换和停包后的旧结果() {
+    let packs = modtest::RulesDir::new();
+    for (pack, recipe, output, count) in [
+        ("a-first", "first_cut", "minecraft:stone", 3),
+        ("b-next", "next_cut", "minecraft:glass", 2),
+    ] {
+        let dir = packs.path().join(pack);
+        let recipes = dir.join("data/world_test/recipe");
+        std::fs::create_dir_all(&recipes).expect("创建数据包的配方目录");
+        std::fs::write(
+            dir.join("pack.mcmeta"),
+            r#"{"pack":{"description":"背包切石场景","min_format":107,"max_format":107}}"#,
+        )
+        .expect("写入数据包元数据");
+        let data = serde_json::json!({
+            "type": "minecraft:stonecutting",
+            "ingredient": "minecraft:dirt",
+            "result": {"id": output, "count": count},
+        });
+        std::fs::write(recipes.join(format!("{recipe}.json")), data.to_string()).expect("写入切石配方");
+    }
+
+    let mut r = Rig::new(GameMode::Survival);
+    r.g.cmd.engine = sim::commands::Commands::new(Some(packs.path().to_path_buf()), &r.hooks);
+    let run = |r: &mut Rig, line: &str| {
+        let outcome = r.g.execute(line, sim::hooks::command::PermissionLevel::Gamemasters, &mut r.w);
+        assert!(outcome.error.is_none(), "{line} 报错：{:?}", outcome.error);
+        assert!(outcome.results.iter().any(|&(ok, _)| ok), "{line} 未成功：{:?}", outcome.feedback);
+    };
+    run(&mut r, "reload");
+    let dirt = st("dirt", 1).unwrap().id;
+    let stone = st("stone", 3).unwrap();
+    let glass = st("glass", 2).unwrap();
+    let cuts = |r: &Rig| r.g.cmd.engine.world_rules().cut(dirt).to_vec();
+    assert_eq!(cuts(&r), [stone.clone(), glass.clone()], "前提：两条不同配方按包顺序排列");
+
+    let pack = r.pack("backpack", &["stonecutter_upgrade"]);
+    act(&mut r, PackAct::Tab(1));
+    r.g.inv.items[1] = st("dirt", 3);
+    act(&mut r, PackAct::Click(Cell::Inv(1), false));
+    act(&mut r, PackAct::Click(Cell::Real(0), false));
+    let state = |r: &mut Rig| {
+        let store = r.store();
+        let lv = store.lock();
+        let tab = sophisticatedbackpacks::menu::open_tab(&lv, pack).expect("切石升级页仍开着");
+        let upgrade = &lv.upgrades[tab.u];
+        (upgrade.slots[0].clone(), upgrade.num(num::RECIPE))
+    };
+    let select_first = |r: &mut Rig, count| {
+        act(r, PackAct::Recipe(1));
+        assert_eq!(state(r), (st("dirt", count), 1), "前提：第 1 项已选中，原料仍在输入格");
+        assert_eq!(r.g.inv.carried, None, "前提：光标为空，可以取成品");
+    };
+    let take = PackAct::Click(Cell::Result, false);
+
+    select_first(&mut r, 3);
+    act(&mut r, take.clone());
+    assert_eq!(r.g.inv.carried, Some(stone), "旧配方一次给三块石头");
+    assert_eq!(state(&mut r).0, st("dirt", 2), "首次取出只扣一块泥土");
+    act(&mut r, PackAct::Click(Cell::Inv(1), false));
+
+    select_first(&mut r, 2);
+    run(&mut r, r#"datapack disable "file/a-first""#);
+    assert_eq!(cuts(&r), [glass.clone()], "前提：另一条配方现在占用第 1 项");
+    let inventory = r.g.inv.items.clone();
+    act(&mut r, take.clone());
+    assert_eq!(r.g.inv.carried, None, "旧选择既不能取石头，也不能误取玻璃");
+    assert_eq!(r.g.inv.items, inventory);
+    assert_eq!(state(&mut r).0, st("dirt", 2), "同序号换配方后，旧操作不扣料");
+
+    select_first(&mut r, 2);
+    act(&mut r, take.clone());
+    assert_eq!(r.g.inv.carried, Some(glass), "重新选中后一次给两块玻璃");
+    assert_eq!(state(&mut r).0, st("dirt", 1), "新配方也只扣一块泥土");
+    act(&mut r, PackAct::Click(Cell::Inv(2), false));
+
+    select_first(&mut r, 1);
+    run(&mut r, r#"datapack disable "file/b-next""#);
+    assert!(cuts(&r).is_empty(), "前提：停用最后一个包后没有泥土切石配方");
+    let inventory = r.g.inv.items.clone();
+    act(&mut r, take);
+    assert_eq!(r.g.inv.carried, None, "停包前选中的成品不能取出");
+    assert_eq!(r.g.inv.items, inventory);
+    assert_eq!(state(&mut r).0, st("dirt", 1), "停包后取旧结果不扣料");
+}
+
 fn act(r: &mut Rig, a: PackAct) -> Vec<Tell> {
     r.send(Ask::Act { seq: 1, act: a })
 }

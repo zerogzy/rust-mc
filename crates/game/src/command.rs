@@ -350,7 +350,17 @@ impl Game {
         let mut engine = std::mem::take(&mut self.cmd.engine);
         let r = f(&mut engine, &mut Seen { g: self, w: World(w), server });
         self.cmd.engine = engine;
+        self.sync_recipes();
         r
+    }
+
+    /// 命令和下一次点击可能在同一刻，不能等到走世界刻才清掉旧预览。
+    pub(crate) fn sync_recipes(&mut self) {
+        let table = self.cmd.engine.world_rules();
+        if !self.lv.recipes.same(table) {
+            self.lv.recipes = table.clone();
+        }
+        self.menu.set_recipes(table, &self.inv);
     }
 
     /// 执行一行原版命令（不带 `/`）。`say`、`tellraw` 的话留在 `cmd.chat` 里。

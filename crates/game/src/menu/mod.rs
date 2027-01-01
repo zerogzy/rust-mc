@@ -22,7 +22,7 @@ use sim::menu::{MenuLogic, MenuSlot, MenuType, MenuTypes, MoveTo, PLAYER_SLOTS, 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use sim::place::Edits;
-use sim::rules::rules;
+use sim::rules::WorldRules;
 use sim::uses::Menu;
 use world::BlockId;
 use world::blocks::reg;
@@ -128,6 +128,7 @@ pub struct Container {
     pub learned: Option<Arc<BTreeSet<String>>>,
     /// 这个世界的附魔：合成格修东西时留下诅咒。
     pub enchantments: Arc<Enchantments>,
+    pub recipes: WorldRules,
     pub outs: Vec<Stack>,
     pub chosen: Option<BlockId>,
     /// 正拖着平分：哪个键、经过了哪几格。记格子本身不记第几个：松手前格子的多少、先后会变。
@@ -237,6 +238,7 @@ impl Container {
             grid_was: None,
             learned: None,
             enchantments: Default::default(),
+            recipes: Default::default(),
             outs: Vec::new(),
             chosen: None,
             quick: None,
@@ -463,6 +465,17 @@ impl Container {
         if matches!(self.menu, Some(Menu::Craft(_))) { 9 } else { 4 }
     }
 
+    /// 重载后同一序号可能已经是另一条配方。
+    pub fn set_recipes(&mut self, recipes: &WorldRules, inv: &Inventory) {
+        if !self.recipes.same(recipes) {
+            self.recipes = recipes.clone();
+            self.grid_was = None;
+            self.chosen = None;
+            self.pick = None;
+            self.calc(inv);
+        }
+    }
+
     /// 算结果格。每帧都会来问，摆的东西没变就不用再翻一遍配方。
     pub fn calc(&mut self, inv: &Inventory) {
         self.result = match self.menu {
@@ -470,7 +483,7 @@ impl Container {
             None | Some(Menu::Craft(_)) => {
                 let n = self.grid_size();
                 if self.grid_was.as_deref() != Some(&inv.craft[..n]) {
-                    self.outs = rules().craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 }, &self.enchantments);
+                    self.outs = self.recipes.craft_all(&inv.craft[..n], if n == 9 { 3 } else { 2 }, &self.enchantments);
                     if let Some(known) = &self.learned {
                         self.outs.retain(|o| sim::commands::may_craft(known, o.name(), &inv.craft[..n]));
                     }
@@ -483,7 +496,7 @@ impl Container {
                 if id != self.pick_for {
                     (self.pick_for, self.pick) = (id, None);
                 }
-                id.zip(self.pick).and_then(|(id, k)| rules().cut(id).get(k).cloned())
+                id.zip(self.pick).and_then(|(id, k)| self.recipes.cut(id).get(k).cloned())
             }
             Some(Menu::Anvil(_)) => {
                 // 换了一叠名字也留着，由界面再发（`AnvilMenu.itemName`）
@@ -491,7 +504,7 @@ impl Container {
                 self.used = n;
                 out
             }
-            Some(Menu::Crafter(_)) => rules().craft_in(&self.bag, 3, &self.enchantments),
+            Some(Menu::Crafter(_)) => self.recipes.craft_in(&self.bag, 3, &self.enchantments),
             Some(Menu::Device(_)) => self.device.as_ref().and_then(|d| d.out.clone()),
             Some(Menu::Entity(..) | Menu::Block(..)) => {
                 let n = self.inputs();
@@ -643,7 +656,7 @@ impl Container {
                     }
             }
             SlotRef::Box(k) => match self.menu {
-                Some(Menu::Furnace(_)) => k == 0 || k == 1 && (rules().fuel(id) > 0 || Some(id) == reg().item("bucket")),
+                Some(Menu::Furnace(_)) => k == 0 || k == 1 && (self.recipes.fuel(id) > 0 || Some(id) == reg().item("bucket")),
                 Some(Menu::Crafter(_)) => self.data[0] >> k & 1 == 0,
                 Some(Menu::Device(_)) => self.device.as_ref().is_some_and(|d| d.may_place(k, id)),
                 _ => !(self.shulker() && sim::item::name(id).ends_with("shulker_box")),
@@ -884,7 +897,7 @@ impl Container {
             _ => {
                 let n = self.grid_size();
                 self.fx.push(Fx::Crafted(out.clone(), inv.craft[..n].to_vec()));
-                for s in rules().consume(&mut inv.craft[..n]) {
+                for s in self.recipes.consume(&mut inv.craft[..n]) {
                     self.give(inv, s);
                 }
             }
@@ -942,15 +955,15 @@ impl Container {
         }
         match self.menu {
             Some(Menu::Furnace(_)) => {
-                if rules().cook_in(self.block, id).is_some() {
+                if self.recipes.cook_in(self.block, id).is_some() {
                     vec![(0, 1, false)]
-                } else if rules().fuel(id) > 0 {
+                } else if self.recipes.fuel(id) > 0 {
                     vec![(1, 2, false)]
                 } else {
                     vec![shuffle]
                 }
             }
-            Some(Menu::Cutter(_)) if rules().cut(id).is_empty() => vec![shuffle],
+            Some(Menu::Cutter(_)) if self.recipes.cut(id).is_empty() => vec![shuffle],
             Some(Menu::Craft(_) | Menu::Cutter(_) | Menu::Anvil(_)) => vec![(0, n, false), shuffle],
             _ => vec![(0, n, false)],
         }
@@ -1242,7 +1255,8 @@ impl Container {
 
     /// 照配方把原料从物品栏挪进格子（ServerPlaceRecipe）。不够就让界面显示红色虚影。
     fn place_recipe(&mut self, inv: &mut Inventory, id: u32, max: bool, creative: bool) {
-        let Some(recipe) = recipe::by_id(id) else { return };
+        let recipes = self.recipes.clone();
+        let Some(recipe) = recipe::lookup(&recipes.book, id) else { return };
         let n = self.grid_size();
         let cook = recipe.cook > 0;
         if !match self.menu {
@@ -1316,7 +1330,7 @@ impl Container {
     fn add_fuel(&mut self, inv: &mut Inventory, id: BlockId, max: bool) {
         let now = self.bag.get(1).cloned().flatten();
         let n = now.clone().map_or(0, |s| s.count);
-        if !matches!(self.menu, Some(Menu::Furnace(_))) || rules().fuel(id) == 0 || now.is_some_and(|s| s.id != id) {
+        if !matches!(self.menu, Some(Menu::Furnace(_))) || self.recipes.fuel(id) == 0 || now.is_some_and(|s| s.id != id) {
             return;
         }
         let want = if max { max_stack(id) } else { (n + 1).min(max_stack(id)) };
