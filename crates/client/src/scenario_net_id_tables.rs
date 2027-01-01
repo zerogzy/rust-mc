@@ -141,6 +141,108 @@ fn 潜影盒提示框跳过空格且只列前五叠() {
     }
 }
 
+fn 背包视图(shulker: Stack) -> sophisticatedbackpacks::net::Tell {
+    use modapi::NetworkStack;
+    use sophisticatedbackpacks::net::{Tell, View};
+    use sophisticatedbackpacks::{packs::Pack, work::Where};
+
+    Tell::View {
+        seq: 17,
+        view: Box::new(View {
+            at: Where::Main(0),
+            pack: 1,
+            item: NetworkStack(named("stick")),
+            body: Pack { items: vec![Some((NetworkStack(shulker), 1))], ..Pack::default() },
+            ups: vec![],
+            slots: vec![],
+            carried: None,
+            creative: false,
+        }),
+    }
+}
+
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 背包视图里的嵌套潜影盒
+#[test]
+fn 背包视图按物品包编码并拒绝损坏的内层内容() {
+    use server::stack;
+    use sophisticatedbackpacks::net::{Tell, read, write};
+
+    stack::init();
+    let inner = named("shulker_box").with_contents(vec![Some(named("diamond").with_title(Name::new("盒中物品")))]);
+    let outer = named("shulker_box").with_contents(vec![None, Some(inner.clone())]);
+    let view = 背包视图(outer.clone());
+    let mut out = FriendlyByteBuf::new();
+    write(&mut out, &view).expect("背包视图应能编码");
+    let bytes = out.into_vec();
+    let mut input = ByteReader::new(&bytes);
+    assert_eq!(read::<Tell>(&mut input).expect("背包视图应能解码"), view);
+    assert_eq!(input.remaining(), 0);
+
+    let mut input = ByteReader::new(&bytes);
+    let mut json: serde_json::Value = serde_json::from_slice(input.read_byte_array().unwrap()).unwrap();
+    let slot = &mut json["View"]["view"]["body"]["items"][0][0];
+    let mut item = stack::write(&outer);
+    assert_eq!(*slot, serde_json::json!(stack::encode(&item)), "视图里的物品字节应和物品包完全一致");
+
+    // 只增加内盒的格数，保留内外两层组件长度，让解码在读取内盒第二格时失败。
+    let inner_item = stack::write(&inner);
+    let inner_contents = &inner_item.components[0].1;
+    let contents = &mut item.components[0].1;
+    assert!(contents.ends_with(inner_contents));
+    let first = contents.len() - inner_contents.len();
+    let mut broken = contents.to_vec();
+    assert_eq!(broken[first], 1, "前提：内盒只写了一格");
+    broken[first] = 2;
+    *contents = broken.into();
+    *slot = serde_json::json!(stack::encode(&item));
+    let mut out = FriendlyByteBuf::new();
+    out.write_byte_array(&serde_json::to_vec(&json).unwrap()).unwrap();
+    let error = read::<Tell>(&mut ByteReader::new(&out.into_vec())).expect_err("内盒缺少一格，整个视图应拒收");
+    assert!(error.0.contains("模组消息里的物品不对"), "应在读取物品时失败：{error:?}");
+}
+
+// mod-payloads / 大物品界面的发送 / 整包在接收端停读时计入排队字节
+#[test]
+fn 大背包视图整包计入排队字节() {
+    use std::sync::Arc;
+
+    use modapi::payload::{RegisterPayloads, of};
+    use protocol::{AnyPayload, GameProfile};
+    use sim::hooks::{Env, ModDef, build};
+    use sophisticatedbackpacks::net::{Tell, read, write};
+
+    const VIEW: ModDef = ModDef {
+        id: "rmc_test_pack_queue",
+        deps: &[],
+        init: |r| {
+            r.payloads("1").split().play_to_client("tell", of(write::<Tell>, read::<Tell>), |_| {});
+        },
+    };
+    const CHANNEL: &str = "rmc_test_pack_queue:tell";
+    const MIB: usize = 1 << 20;
+    let hooks = Arc::new(build(&[&VIEW], &Env::default()).expect("应能登记视图通道"));
+    let registry = server::payloads::client_registry(&hooks, |_, _| {}).expect("客户端应能登记视图通道");
+    let (server, _peer) = server::Server::embedded_apart(GameProfile::offline("Alice"), &hooks, registry).expect("内存对端应能进入游戏");
+    let to = &server.players[0].connection;
+    assert!(to.has_channel_named(CHANNEL));
+
+    let leaf = named("stick").with_title(Name::new(&"名".repeat(16 << 10)));
+    let view = 背包视图(named("shulker_box").with_contents(vec![Some(leaf); 27]));
+    let mut packet = AnyPayload::raw(CHANNEL, Arc::new(view));
+    let size = to.encode_payload(&mut packet).expect("视图应能编码").len();
+    assert!((4 * MIB..=7 * MIB).contains(&size), "前提：整包有 {size} 字节");
+
+    // 直接走远端整包使用的发送入口；内存对端停读，第一条占满传输队列。
+    let before = to.transport().stats().queued_bytes;
+    to.send_payloads_filtered(vec![packet.clone()]).expect("第一条视图应能发送");
+    let transport = to.transport().stats().queued_bytes;
+    assert!(transport >= before + size, "第一条视图应占住传输队列");
+    let queued = to.queued_bytes();
+    to.send_payloads_filtered(vec![packet]).expect("第二条视图应能排队");
+    assert_eq!(to.transport().stats().queued_bytes, transport, "第二条视图应留在连接发送队列");
+    assert!(to.queued_bytes() >= queued + size, "连接发送队列应计入第二条视图的字节");
+}
+
 /// 第 `i` 件：名字、补丁、烟花、装着的东西轮着来，每件都不一样。
 fn special(i: usize) -> Stack {
     match i % 4 {

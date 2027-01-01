@@ -245,6 +245,46 @@ fn 大物品界面分片后仍按顺序交付一次() {
     assert_eq!(got, [7, 9, 11]);
 }
 
+// mod-payloads / 可选消息 / 对端没有可分片通道时跳过编码
+#[test]
+fn 对端没有可分片通道时跳过编码() {
+    use modapi::payload::of;
+
+    const OPTIONAL_SPLIT: ModDef = ModDef {
+        id: "rmc_test_net",
+        deps: &[],
+        init: |r| {
+            let mut h = register(r, "1");
+            let codec = of(
+                |o, n: &i32| {
+                    assert_eq!(*n, 1, "没有协商通道时不应调用编码器");
+                    o.write_var_int(*n + 100);
+                    Ok(())
+                },
+                |i| i.read_var_int(),
+            );
+            h.both = r.payloads("1").optional().split().play_to_client("optional_split", codec, seen);
+            keep(h);
+        },
+    };
+
+    let dir = TempDir::server("");
+    let (hooks, h) = mods(&[&OPTIONAL_SPLIT]);
+    let mut server = start(&dir, hooks);
+    let mut alice = Guest::enter(&mut server, "Alice", Scheme::Quic, &OPTIONAL_SPLIT);
+    assert!(alice.s.connection.handle().has_channel_named("rmc_test_net:optional_split"));
+    at_client();
+    h.both.send_to_all_players(1);
+    h.note.send_to_all_players(10);
+    assert_eq!(until(&mut alice, &mut server, 10), [101, 10], "有通道时应当编码并送到");
+
+    let mut bob = Guest::enter(&mut server, "Bob", Scheme::Quic, &ONE);
+    assert!(!bob.s.connection.handle().has_channel_named("rmc_test_net:optional_split"));
+    h.both.send_to(PayloadTarget::Player("Bob".into()), 2);
+    h.note.send_to_all_players(20);
+    assert_eq!(until(&mut bob, &mut server, 20), [20], "普通消息仍应送到");
+}
+
 fn 送到服务端(scheme: Scheme) {
     let dir = TempDir::server("");
     let mut server = start(&dir, mods(&[&ONE]).0);
