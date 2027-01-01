@@ -635,6 +635,89 @@ fn 全量包放不下时补回已同步的饰品() {
     assert_eq!(received, accessory, "截断后的饰品格应恢复到已同步的内容");
 }
 
+// net-inventory / 背包经包同步 / 全量包越过积压线后饰品改回原值
+#[test]
+fn 全量包越过积压线后饰品改回原值() {
+    use sim::hooks::{Env, ModDef, SlotTable, SlotType, build};
+
+    const EXTRA_SLOT: i32 = 64;
+    const BUSY: usize = 16 << 20;
+    let mut r = Room::new(GameMode::Survival);
+    let rings = ModDef { id: "rmc_test_busy_rings", deps: &[], init: |r| r.player_slots(SlotType::new("ring").fits(|id| id == STONE)) };
+    r.g.lv.set_hooks(Arc::new(build(&[&rings], &Env::default()).expect("应当能登记饰品格")));
+    r.g.inv.extra.install(&SlotTable::of(&r.g.lv.hooks));
+    r.g.open_own();
+    let original = st("stone", 1);
+    let changed = st("stone", 2);
+    r.g.inv.extra.slots[0] = original.clone();
+    r.tick();
+    let original_wire = item("stone", 1);
+    let changed_wire = item("stone", 2);
+    assert!(r.people[A].got.iter().any(|p| matches!(p, Got::Own(EXTRA_SLOT, s) if *s == original_wire)), "前提：客户端已经收到原饰品");
+
+    let to = r.s.players[A].connection.clone();
+    let boxed = box_with_titles(192, 8 << 10);
+    let filler = stack::write(&boxed);
+    let size = stack::encode(&filler).len();
+    for _ in 0..3 {
+        to.send(ClientboundSetCursorItem { contents: filler.clone() }).expect("应当能预填发送队列");
+    }
+    let preload = to.queued_bytes();
+    assert!((BUSY.saturating_sub(size)..BUSY).contains(&preload), "前提：只差一件大物品就到积压线，已排 {preload} 字节");
+
+    r.g.inv.extra.slots[0] = changed;
+    r.g.inv.items[9] = Some(boxed);
+    r.on(A, |g, w| {
+        g.act(Action::Ui(UiAct::View { creative: false, worn: true }), w);
+    });
+    let layout = r.g.menu.slots.clone();
+    let extra = layout.iter().position(|&s| s == SlotRef::Extra(0)).expect("饰品页应有这一格");
+    r.people[A].view.switch(0, layout);
+    r.s.send(&mut r.g);
+    let queued = to.queued_bytes();
+    assert!((BUSY..=BUSY + size + (64 << 10)).contains(&queued), "前提：全量包越过积压线，实际排队 {queued} 字节");
+    r.g.inv.extra.slots[0] = original;
+
+    let observe = |got: &[Got], received: &mut ItemStack| {
+        let mut full = false;
+        for p in got {
+            match p {
+                Got::Content { items, .. } => {
+                    *received = items[extra].clone();
+                    full |= *received == changed_wire;
+                }
+                Got::Slot(i, s) if *i as usize == extra => *received = s.clone(),
+                Got::Own(EXTRA_SLOT, s) => *received = s.clone(),
+                _ => {}
+            }
+        }
+        full
+    };
+    let mut received = original_wire.clone();
+    let mut saw_full = false;
+    // 只冲刷已排队的包，确认全量包确实把客户端改成了第二个值。
+    for _ in 0..8 {
+        r.s.listener_mut().tick(&mut EmbeddedHooks);
+        r.collect(|_| {});
+        saw_full |= observe(&r.people[A].got, &mut received);
+        if to.queued_bytes() == 0 {
+            break;
+        }
+    }
+    assert_eq!(to.queued_bytes(), 0, "应当排空这批包");
+    assert!(saw_full && received == changed_wire, "前提：全量包已经把客户端改成第二个饰品");
+    for _ in 0..4 {
+        r.s.receive(&mut r.g, &mut EmbeddedHooks);
+        r.s.send(&mut r.g);
+        r.collect(|_| {});
+        observe(&r.people[A].got, &mut received);
+        if received == original_wire {
+            break;
+        }
+    }
+    assert_eq!(received, original_wire, "排空后应当把客户端的饰品改回原值");
+}
+
 // net-inventory / 背包经包同步 / 接收停住时全量和增量包都按物品字节计账
 #[test]
 fn 接收停住时物品组件计入排队字节() {

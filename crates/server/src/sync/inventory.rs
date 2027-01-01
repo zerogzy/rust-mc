@@ -184,6 +184,8 @@ pub struct Seen {
     carried: Slot,
     data: [u16; 4],
     own: Vec<Slot>,
+    /// 整包也会写客户端饰品格，独立的背包更新送到后才能取消补发。
+    pending_extra: u64,
     selected: usize,
     /// 模组加的格子藏不藏起来，最多 [`MAX_EXTRA`] 个。
     hidden: Vec<bool>,
@@ -205,6 +207,7 @@ impl Default for Seen {
             carried: None,
             data: [0; 4],
             own: vec![None; OWN],
+            pending_extra: 0,
             selected: 0,
             hidden: Vec::new(),
             payload: None,
@@ -278,12 +281,14 @@ impl Seen {
         self.own.resize(own_count, None);
         for k in 0..own_count {
             let now = own(inv, k);
-            if self.own[k] != now {
+            let bit = if k >= OWN { 1u64 << (k - OWN) } else { 0 };
+            if self.own[k] != now || self.pending_extra & bit != 0 {
                 if to.queued_bytes() >= BUSY {
                     break;
                 }
                 let _ = to.send(ClientboundSetPlayerInventory { slot: to_wire(k), contents: wire(&now) });
                 self.own[k] = now;
+                self.pending_extra &= !bit;
             }
         }
         for (k, value) in c.data.into_iter().enumerate().filter(|_| c.id != 0) {
@@ -333,9 +338,8 @@ impl Seen {
             }
             if let Some(k) = own_of(r) {
                 self.own[k] = now.take();
-            } else if deferred && let SlotRef::Extra(k) = r && let Some(old) = self.own.get_mut(OWN + k) {
-                // 整包的空位也会清掉客户端的饰品。让后面的背包比较按空位补发。
-                *old = None;
+            } else if let SlotRef::Extra(k) = r && k < MAX_EXTRA && self.own.get(OWN + k) != Some(&now) {
+                self.pending_extra |= 1u64 << k;
             }
             self.slots.push(if matches!(r, SlotRef::Extra(_)) { None } else { now });
         }
