@@ -64,6 +64,9 @@ impl Gui<'_, '_> {
         self.pen.0.borrow_mut().text_width(s) as f32
     }
     /// 这个世界的附魔。
+    pub fn world_recipes(&self) -> modapi::WorldRules {
+        self.pen.0.borrow().world_recipes()
+    }
     pub fn enchantments(&self) -> std::sync::Arc<modapi::Enchantments> {
         self.pen.0.borrow().enchantments()
     }

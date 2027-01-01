@@ -191,6 +191,27 @@ game_packet! {
     }
 }
 
+/// 和菜单动作排在同一条可靠队伍里，分片收全才允许使用这版下标。
+pub const RECIPE_PART: usize = 32 << 10;
+
+game_packet! {
+    /// 服务端已经展开材料标签的配方表。
+    "rmc:recipes" ClientboundRecipes {
+        revision: u32 = VAR_U32,
+        offset: u32 = VAR_U32,
+        total: u32 = VAR_U32,
+        data: Bytes = bytes(RECIPE_PART),
+    }
+    size(p) { 16 + p.data.len() }
+}
+
+game_packet! {
+    /// 此包之后的动作使用这一版配方下标。
+    "rmc:recipe_revision" ServerboundRecipeRevision {
+        revision: u32 = VAR_U32,
+    }
+}
+
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
     b.add::<ClientboundOpenScreen>(PLAYER_ACTION)
         .add::<ClientboundAdvancedOpenScreen>(PLAYER_ACTION)
@@ -200,6 +221,7 @@ pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ClientboundContainerSetSlot>(PLAYER_ACTION)
         .add::<ClientboundSetCursorItem>(PLAYER_ACTION)
         .add::<ClientboundSetPlayerInventory>(PLAYER_ACTION)
+        .add::<ClientboundRecipes>(PLAYER_ACTION.compress())
 }
 
 pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
@@ -209,6 +231,7 @@ pub(super) fn serverbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {
         .add::<ServerboundPlaceRecipe>(PLAYER_ACTION)
         .add::<ServerboundRenameItem>(PLAYER_ACTION)
         .add::<ServerboundSetCreativeModeSlot>(PLAYER_ACTION)
+        .add::<ServerboundRecipeRevision>(PLAYER_ACTION)
 }
 
 pub(super) fn samples() -> Vec<Sample> {
@@ -223,6 +246,8 @@ pub(super) fn samples() -> Vec<Sample> {
     };
     let stone = ItemStack::new(1, 64);
     vec![
+        s2c(ClientboundRecipes { revision: 1, offset: 0, total: 3, data: Bytes::from_static(b"abc") }),
+        c2s(ServerboundRecipeRevision { revision: 1 }),
         s2c(ClientboundOpenScreen { container_id: 3, ty: 2, title: Component::translatable("container.chest") }),
         s2c(ClientboundOpenScreen { container_id: i32::MAX, ty: u32::MAX, title: Component::literal("我的箱子") }),
         s2c(ClientboundAdvancedOpenScreen { container_id: 7, title: Component::literal(""), data: net::Bytes::from_static(&[2, 9, 0, 1]) }),

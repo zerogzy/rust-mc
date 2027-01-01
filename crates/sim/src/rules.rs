@@ -82,6 +82,7 @@ pub struct Rules {
 static RULES: LazyLock<Rules> = LazyLock::new(|| build(modjar::get()));
 
 pub(crate) mod jar;
+pub mod sync;
 
 /// 用模组 jar 表 `jars` 建规则表：原版和老模块的规则，加上 jar 里 `data/<ns>/recipe/` 的 `crafting_shaped`、
 /// `crafting_shapeless`、切石、烧炼、模组登记的类型的配方，`data/<ns>/loot_table/` 的战利品表和 `loot_modifiers/` 的全局修改器，

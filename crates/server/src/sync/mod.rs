@@ -17,6 +17,7 @@ pub mod flight;
 pub mod sketch;
 pub mod interest;
 pub mod inventory;
+pub mod recipes;
 pub mod item;
 pub mod level;
 pub mod map;
@@ -57,6 +58,7 @@ pub struct Seen {
     pub display: display::Seen,
     pub dialog: dialog::Seen,
     pub enchantment: enchantment::Seen,
+    pub recipes: recipes::Seen,
     pub camera: camera::Seen,
     pub waypoint: waypoint::Seen,
     /// 不在 [`Self::send`] 里发：不在 `Game` 里的人没有背包，见 `Server::send`。
@@ -87,6 +89,7 @@ impl Seen {
     pub fn send_first(&mut self, game: &mut Game, to: &ConnectionHandle, ticked: bool) {
         self.dialog.send(game, to);
         self.enchantment.send(game, to);
+        self.recipes.send(game.cmd.engine.world_rules(), to);
         if ticked {
             self.level.tick();
         }

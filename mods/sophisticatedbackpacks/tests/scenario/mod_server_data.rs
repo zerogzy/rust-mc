@@ -25,11 +25,11 @@ fn backpack_contents_are_shared_between_levels() {
     r.g.inv.items[0] = own("backpack");
     r.g.inv.items[1] = st("stone", 5);
     assert_eq!(stones_in_pack(&mut r), 0, "前提：背包本来是空的");
-    r.send(Ask::Act { seq: 1, act: PackAct::Quick(Cell::Inv(1)) });
-    r.send(Ask::Act { seq: 2, act: PackAct::Close });
+    r.send(Ask::Act { revision: 0, seq: 1, act: PackAct::Quick(Cell::Inv(1)) });
+    r.send(Ask::Act { revision: 0, seq: 2, act: PackAct::Close });
     assert_eq!(r.g.inv.items[1], None, "前提：石头离开了物品栏");
     assert_eq!(stones_in_pack(&mut r), 5, "前提：在世界甲里重新打开，石头在背包里");
-    r.send(Ask::Act { seq: 1, act: PackAct::Close });
+    r.send(Ask::Act { revision: 0, seq: 1, act: PackAct::Close });
 
     // 轮到世界乙走，玩家带着背包过去
     let mut other = Level::new(2);

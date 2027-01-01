@@ -195,6 +195,7 @@ impl Table {
                         }
                         self.screen(sc, |sc, _, inv| match p {
                             Place::Recipe(r) => sc.place_recipe(inv, r, shift),
+                            Place::WorldRecipe(i) => sc.place_world_recipe(inv, i, shift),
                             Place::Fuel(i) => sc.add_fuel(inv, i, shift),
                         });
                     }

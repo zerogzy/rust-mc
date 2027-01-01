@@ -49,6 +49,10 @@ pub struct ContainerView {
 
 /// 引擎手里的配方资料。
 pub trait RecipeSource {
+    /// 此次排版所用的配方表，切服和重载后旧下标失效。
+    fn world_recipes(&self) -> crate::WorldRules {
+        Default::default()
+    }
     /// 创造栏里的全部物品，照原版的先后。
     fn items(&self) -> Vec<BlockId>;
     /// 不在配方表里、由代码合成的（烟火、地图），和各能合出什么。
@@ -65,6 +69,8 @@ pub trait RecipeSource {
 
 /// 能让容器界面做的事。
 pub trait ContainerActions {
+    /// 按排版时的配方书下标摆料，换表后旧下标失效。
+    fn place_world_recipe(&mut self, world: &crate::WorldRules, id: u32, max: bool);
     /// 把配方的料摆进合成格或炉子；`max` 是尽量多摆（照 `handlePlaceRecipe`）。
     fn place_recipe(&mut self, r: &'static BookRecipe, max: bool);
     /// 往炉子里放这种燃料。
