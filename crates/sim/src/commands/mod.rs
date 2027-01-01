@@ -532,12 +532,14 @@ impl Commands {
         use numbers::{Kind, NumCtx};
         let book = &self.lib.book;
         let mut cx = NumCtx {
+            budget: Some((65536, 0)),
             book, scoreboard: &self.scoreboard, storage: &self.storage, this: None, target: None,
             block: Some(block), clock: state.clock, raining: state.rain, thundering: state.thunder, random,
         };
         let ticks = source.and_then(|name| book.numbers.get(Kind::Int, name)).map_or(fallback.0, |n| {
             cx.int(n).unwrap_or(0).max(0)
         });
+        cx.budget = Some((65536, 0));
         let multiplier = if speed {
             let branch = if fallback.1 == 2.0 { "minecraft:cooking/fast_speed_multiplier" } else { "minecraft:cooking/normal_speed_multiplier" };
             book.numbers.get(Kind::Float, "minecraft:cooking/speed_default")

@@ -583,6 +583,7 @@ impl Loot {
                 let Some(block) = world::blocks::reg().default_of(station) else { continue };
                 let branch = if station == "furnace" { "minecraft:cooking/normal_speed_multiplier" } else { "minecraft:cooking/fast_speed_multiplier" };
                 let mut cx = NumCtx {
+                    budget: Some((65536, 0)),
                     book, block: Some(block), scoreboard: &Default::default(), storage: &Default::default(),
                     this: None, target: None, clock: 0, raining: false, thundering: false, random: 0,
                 };
@@ -612,6 +613,7 @@ impl Loot {
             for station in ["furnace", "blast_furnace", "smoker"] {
                 let Some(block) = world::blocks::reg().default_of(station) else { continue };
                 let mut cx = NumCtx {
+                    budget: Some((65536, 0)),
                     book, block: Some(block), scoreboard: &Default::default(), storage: &Default::default(),
                     this: None, target: None, clock: 0, raining: false, thundering: false, random: 0,
                 };

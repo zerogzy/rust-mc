@@ -38,7 +38,7 @@ pub(super) fn eval<T>(c: &mut Ctx, s: &Source, a: &Args, f: impl for<'x> FnOnce(
     let level = c.host.level_mut();
     let random = [level.int(i32::MAX), level.int(i32::MAX)].iter().fold(0u64, |v, n| v << 32 | *n as u64);
     let (raining, thundering) = (level.weather.is_raining(), level.weather.is_thundering());
-    let mut ctx = NumCtx { book: &c.cmds.lib.book, scoreboard: &c.cmds.scoreboard, storage: &c.cmds.storage, this, target, block, clock, raining, thundering, random };
+    let mut ctx = NumCtx { budget: None, book: &c.cmds.lib.book, scoreboard: &c.cmds.scoreboard, storage: &c.cmds.storage, this, target, block, clock, raining, thundering, random };
     Ok(f(&mut ctx, a.provider("provider")?))
 }
 

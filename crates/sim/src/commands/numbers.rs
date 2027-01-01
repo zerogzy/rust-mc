@@ -149,6 +149,8 @@ pub(crate) struct Numbers {
 
 /// 算的时候能看到的东西（`LootContext`）。
 pub(crate) struct NumCtx<'a> {
+    /// 炉子自动求值时限制展开量和嵌套层数。命令沿用原来的求值方式。
+    pub budget: Option<(u32, u32)>,
     /// 标签和别的提供器。
     pub book: &'a TagBook,
     pub scoreboard: &'a Scoreboard,
@@ -551,6 +553,22 @@ fn sin_at(i: f64) -> f32 {
 }
 
 impl<'a> NumCtx<'a> {
+    pub(super) fn bounded<T>(&mut self, run: impl FnOnce(&mut Self) -> Val<T>) -> Val<T> {
+        let Some((work, depth)) = &mut self.budget else { return run(self) };
+        if *depth >= 32 || *work == 0 {
+            *work = 0;
+            return Err("提供器嵌套或求值量超出上限".into());
+        }
+        *depth += 1;
+        *work -= 1;
+        let result = run(self);
+        if let Some((work, depth)) = &mut self.budget {
+            *depth -= 1;
+            if *work == 0 { return Err("提供器求值量超出上限".into()) }
+        }
+        result
+    }
+
     fn num(&self, r: &'a R, kind: Kind) -> Val<&'a Num> {
         match r {
             Ref::Inline(n) => Ok(n),
@@ -635,6 +653,10 @@ impl<'a> NumCtx<'a> {
     }
 
     pub fn float(&mut self, n: &'a Num) -> Val<f32> {
+        self.bounded(|cx| cx.eval_float(n))
+    }
+
+    fn eval_float(&mut self, n: &'a Num) -> Val<f32> {
         Ok(match n {
             Num::Float(v) => *v,
             Num::Int(v) => *v as f32,
@@ -714,6 +736,10 @@ impl<'a> NumCtx<'a> {
     }
 
     pub fn int(&mut self, n: &'a Num) -> Val<i32> {
+        self.bounded(|cx| cx.eval_int(n))
+    }
+
+    fn eval_int(&mut self, n: &'a Num) -> Val<i32> {
         let exact = |v: Option<i32>| v.ok_or_else(|| OVERFLOW.to_string());
         Ok(match n {
             Num::Int(v) => *v,
@@ -799,6 +825,10 @@ impl<'a> NumCtx<'a> {
                 let (n, p) = (self.int_ref(n)?, self.float_ref(p)?);
                 if !p.is_finite() {
                     return Err(format!("Invalid value: {}", float_text(p)));
+                }
+                if let Some((work, _)) = &mut self.budget {
+                    *work = work.saturating_sub(n.max(0) as u32);
+                    if *work == 0 { return Err("二项分布次数超出求值上限".into()) }
                 }
                 (0..n).filter(|_| self.next_float() < p).count() as i32
             }

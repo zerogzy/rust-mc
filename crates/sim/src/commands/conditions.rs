@@ -165,6 +165,10 @@ impl<'a> NumCtx<'a> {
     }
 
     pub fn test(&mut self, c: &'a Cond) -> bool {
+        self.bounded(|cx| Ok(cx.eval_condition(c))).unwrap_or(false)
+    }
+
+    fn eval_condition(&mut self, c: &'a Cond) -> bool {
         match c {
             Cond::AllOf(l) => l.iter().all(|r| self.test_ref(r)),
             Cond::AnyOf(l) => l.iter().any(|r| self.test_ref(r)),

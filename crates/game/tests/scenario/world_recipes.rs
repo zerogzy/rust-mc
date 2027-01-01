@@ -437,6 +437,20 @@ fn 燃烧时更换原料重算烧制时间() {
     assert_eq!(items(&g, AT)[2], st("glass", 1));
 }
 
+// world-recipes / 世界里的制作和结算 / 炉子和营火
+#[test]
+fn 自动求值拒绝超量燃料提供器() {
+    let packs = Packs::new();
+    packs.write("data/minecraft/context_int_provider/cooking/time_lava_bucket.json", json!({
+        "type":"minecraft:binomial", "n":1000000, "p":1.0
+    }));
+    let (mut g, mut w) = game(&packs);
+    put(&mut g, &mut w, AT, block("furnace"), &[st("cobblestone", 1), st("lava_bucket", 1), None]);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.lv.entities[&AT].furnace_times()[0], 0);
+    assert_eq!(items(&g, AT)[1], st("lava_bucket", 1));
+}
+
 fn select_cut(g: &mut Game, w: &mut Flat) {
     g.act(Action::ContainerButtonClick { container_id: g.menu.id, button_id: 0 }, w);
 }
