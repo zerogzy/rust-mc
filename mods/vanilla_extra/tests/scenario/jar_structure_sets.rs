@@ -216,6 +216,100 @@ fn city_matches_vanilla() {
     assert_eq!(TERRAIN.structure_skipped(), Vec::<(String, u64)>::new(), "有引擎缺的方块");
 }
 
+// vanilla-extra-structures / 启用的结构集 / 混合结构任务保留跨区块的幽匿
+#[test]
+fn city_sculk_crosses_mixed_job_boundary() {
+    const RECEIVER: Coord = (11, -15);
+    const SOURCE: Coord = (12, -15);
+    const TREASURE: &str = "rmc_test:zz_boundary_treasure";
+
+    let pack = modtest::RulesDir::new();
+    for kind in ["structure", "structure_set"] {
+        std::fs::create_dir_all(pack.path().join("data/rmc_test/worldgen").join(kind)).expect("建边界测试的数据包目录");
+    }
+    // 宝藏只碰到起点区块，且不调整地形。它所在的生成步骤早于城市，不改变城市在本步骤内的编号。
+    pack.write(
+        "data/rmc_test/worldgen/structure/zz_boundary_treasure.json",
+        r##"{
+            "type": "minecraft:buried_treasure",
+            "biomes": "#minecraft:is_overworld",
+            "step": "underground_structures",
+            "spawn_overrides": {"misc": {"bounding_box": "piece", "spawns": []}}
+        }"##,
+    );
+    // 种子 12345 在 64×64 的散布格 (0,-1) 里依次抽到偏移 11、49。
+    pack.write(
+        "data/rmc_test/worldgen/structure_set/zz_boundary_treasure.json",
+        r#"{
+            "structures": [{"structure": "rmc_test:zz_boundary_treasure", "weight": 1}],
+            "placement": {"type": "minecraft:random_spread", "spacing": 64, "separation": 0, "salt": 23717, "spread_type": "linear", "frequency": 1.0}
+        }"#,
+    );
+
+    setup();
+    let expected = to_engine("minecraft:sculk").expect("前提：登记了幽匿方块");
+    let registry = installed();
+    let preset = registry.preset("minecraft:normal").expect("前提：登记了普通世界预设");
+    let mut stem = preset.overworld.clone();
+    stem.settings["features"] = serde_json::json!(false);
+    let settings = stem.settings.clone();
+    let generated = Generated::default();
+    let packs = [pack.path().to_owned()];
+    let ctx = GeneratorContext {
+        seed: 12345,
+        settings: &settings,
+        dimension: &preset.overworld.dimension,
+        jar: Some(&JAR),
+        bare: &[],
+        generated: &generated,
+        table: None,
+        biome_tags: &registry.biome_tags,
+        packs: &packs,
+    };
+    let generate = |order: [Coord; 2]| {
+        let terrain = registry.create(preset.id, stem.clone(), &ctx).expect("建带边界测试数据包的世界");
+        assert!(terrain.structure_sets().iter().any(|id| id == TREASURE), "前提：启用了自定义宝藏结构集");
+        let chunks: BTreeMap<_, _> = order.into_iter().map(|at| (at, Engine::make(&terrain, at.0, at.1))).collect();
+
+        // 生成后再查结构引用，让两种请求次序都从未使用过的缓存开始。
+        let city = terrain.structure_starts(11, -11).into_iter().find(|s| &*s.structure == CITY).expect("前提：有导出的远古城市");
+        let treasure = terrain.structure_starts(RECEIVER.0, RECEIVER.1).into_iter().find(|s| &*s.structure == TREASURE).expect("前提：接收区块有自定义宝藏起点");
+        assert!(treasure.coded.is_some(), "前提：宝藏有代码放置任务");
+        let receiver = terrain.spawn_boxes(RECEIVER.0, RECEIVER.1);
+        assert_eq!(receiver.len(), 2, "前提：接收区块有两种结构引用");
+        assert_eq!(receiver[0].bounds, [[185, 90, -231]; 2], "前提：宝藏任务先放，包围盒局限在接收区块");
+        let (lo, hi) = (city.bounding_box.min, city.bounding_box.max);
+        let city_bounds = [[lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z]];
+        assert_eq!(receiver[1].bounds, city_bounds, "前提：接收区块也有城市任务");
+        let source = terrain.spawn_boxes(SOURCE.0, SOURCE.1);
+        assert_eq!(source.iter().map(|b| b.bounds).collect::<Vec<_>>(), [city_bounds], "前提：来源区块只有城市的结构引用");
+        let patches_at = |at| {
+            city.pieces
+                .iter()
+                .filter(|p| {
+                    let pos = p.bounding_box.min;
+                    (pos.x >> 4, pos.z >> 4) == at && p.element.text() == "feature:minecraft:sculk_patch_ancient_city"
+                })
+                .count()
+        };
+        assert_eq!(patches_at(SOURCE), 2, "前提：来源区块有两个幽匿地物片");
+        assert_eq!(patches_at(RECEIVER), 0, "前提：接收区块的幽匿来自邻居");
+
+        // blocks.txt 中来源区块的 spill 段记录了 (184,-52,-240)，来源写的状态 21 是幽匿方块。
+        assert_eq!(chunks[&RECEIVER].with(8, -52), expected, "请求次序 {order:?} 丢掉了跨界的幽匿");
+        chunks
+    };
+    let forward = generate([RECEIVER, SOURCE]);
+    let reverse = generate([SOURCE, RECEIVER]);
+    for at in [RECEIVER, SOURCE] {
+        for y in -64..0 {
+            for i in 0..256 {
+                assert_eq!(forward[&at].with(i, y), reverse[&at].with(i, y), "区块 {at:?} 第 {i} 列 y={y} 随请求次序改变");
+            }
+        }
+    }
+}
+
 // vanilla-extra-structures / 启用的结构集 / 远古城市里不刷怪
 #[test]
 fn no_spawns_in_city() {
