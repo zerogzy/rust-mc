@@ -17,6 +17,25 @@ const FILE: &str = "data/minecraft/timeline/villager_schedule.json";
 /// 作息里会出现的活动。
 const KNOWN: [Activity; 5] = [Activity::IDLE, Activity::WORK, Activity::PLAY, Activity::REST, Activity::MEET];
 
+/// 官方 jar 里的几条作息。装规则时读好（[`load`]），走刻的时候只查：打开官方 jar 要几百毫秒，不能放在刻里。
+static ALL: OnceLock<Vec<(String, Schedule)>> = OnceLock::new();
+
+/// 有登记了 `Brain` 的生物时把作息读进来，整个进程只读一次；读不了时写一条警告，都是空的。装规则时调；
+/// 还没给过官方 jar 在哪时什么也不做（测试里规则可能先装好，建一局时再调一次）。
+pub fn load() {
+    if !modjar::official_given() || !crate::mob::types::all().iter().any(|t| t.builder.class.brain.is_some()) {
+        return;
+    }
+    ALL.get_or_init(|| {
+        let read = modjar::read_official(&[FILE.into()]).and_then(|mut l| l.pop()?);
+        let parsed = read.ok_or_else(|| "官方 jar 里没有这个文件，或者没有官方 jar".to_string()).and_then(|b| Schedule::parse(&b));
+        parsed.unwrap_or_else(|e| {
+            world::log::warn(format!("作息 {FILE} 读不了，生物一直是闲着：{e}"));
+            Vec::new()
+        })
+    });
+}
+
 /// 一条作息。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Schedule {
@@ -26,18 +45,9 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// 官方 jar 里叫 `name` 的那条；没有官方 jar、文件读不了时是 None，写一条警告。
+    /// 官方 jar 里叫 `name` 的那条；没有官方 jar、文件读不了时是 None。
     pub fn named(name: &str) -> Option<&'static Schedule> {
-        static ALL: OnceLock<Vec<(String, Schedule)>> = OnceLock::new();
-        let all = ALL.get_or_init(|| {
-            let read = modjar::read_official(&[FILE.into()]).and_then(|mut l| l.pop()?);
-            let parsed = read.ok_or_else(|| "官方 jar 里没有这个文件，或者没有官方 jar".to_string()).and_then(|b| Self::parse(&b));
-            parsed.unwrap_or_else(|e| {
-                world::log::warn(format!("作息 {FILE} 读不了，生物一直是闲着：{e}"));
-                Vec::new()
-            })
-        });
-        all.iter().find(|s| s.0 == name).map(|s| &s.1)
+        ALL.get()?.iter().find(|s| s.0 == name).map(|s| &s.1)
     }
 
     fn parse(json: &[u8]) -> Result<Vec<(String, Schedule)>, String> {

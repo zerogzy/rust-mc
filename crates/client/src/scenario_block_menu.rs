@@ -16,7 +16,7 @@ use ::game::menu::{Port, SlotRef};
 use ::game::{Action, Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use modtest::testai;
-use modtest::testbench::{BENCH, MISSING, SWITCH};
+use modtest::testbench::{BENCH, MISSING, PAIR_BENCH, PLAIN_BENCH, SWITCH};
 use net::Scheme;
 use server::DedicatedServer;
 use sim::commands::Me;
@@ -290,6 +290,83 @@ fn 两个人各开各的() {
         let seen = |g: &mut Game, id| g.as_player(id, |g| (g.menu.menu, g.menu.get(&g.inv, INPUT), result(g))).expect("在场");
         assert_eq!(seen(&mut g, a), (open, st("cobblestone", 5), st("dirt", 1)), "前提：甲的放进去了");
         assert_eq!(seen(&mut g, b), (open, None, None), "乙的原料格应还是空的");
+    });
+}
+
+/// 双击收拢从结果格拿（`MenuType::pickup_all_result`）：来回两遍各拿一整份，放不下一整份就不拿（`Slot.tryRemove`）。
+/// 没有单独的场景：织布机的一份只有 1 面旗，碰不到"放不下一整份"。
+#[test]
+fn 双击收拢结果整份拿() {
+    with_mods(concat!(module_path!(), "::双击收拢结果整份拿"), &[&testai::MOD], || {
+        let pair = MenuTypes::of(&crate::hooks::shared()).by_name(PAIR_BENCH).expect("前提：应有菜单类型");
+        for (held, after, left) in [(10, 14, 3), (61, 63, 4), (63, 63, 5)] {
+            let (mut g, mut w) = authority();
+            g.open_menu(Menu::Block(AT, pair, bench()), bench(), &mut w);
+            g.inv.carried = st("cobblestone", 5);
+            let container_id = g.menu.id;
+            click_input(&mut g, &mut w, container_id);
+            assert_eq!((g.menu.get(&g.inv, INPUT), result(&g)), (st("cobblestone", 5), st("dirt", 2)), "前提：放进去了");
+            g.inv.carried = st("dirt", held);
+            // 第 2 格是空的背包格
+            g.act(Action::ContainerClick { container_id, slot_num: 2, button_num: 0, input: ::game::menu::ContainerInput::PickupAll }, &mut w);
+            assert_eq!((g.inv.carried, g.menu.get(&g.inv, INPUT)), (st("dirt", after), st("cobblestone", left)), "手上原来 {held} 个");
+        }
+    });
+}
+
+/// 飞快地连点结果格（`mouseReleased` 先问 `canTakeItemForPickAll`）：不能双击收拢的每一下都再拿一份，能收拢的第二下起什么也不做。
+#[test]
+fn 连点结果格() {
+    with_mods(concat!(module_path!(), "::连点结果格"), &[&testai::MOD], || {
+        let hooks = crate::hooks::shared();
+        let types = MenuTypes::of(&hooks);
+        let block = |name| Menu::Block(AT, types.by_name(name).expect("前提：应有菜单类型"), bench());
+        let table = world::blocks::reg().default_of("crafting_table").expect("前提：应有工作台");
+        // 菜单，方块，原料，点几下，手上的，剩下的原料；背包里原来有 5 个和结果一样的，都不该动
+        let cases = [
+            (Menu::Craft(AT), table, st("oak_log", 10), 3, st("oak_planks", 12), st("oak_log", 7)),
+            // 用完了接着点：不把背包里的收上来
+            (Menu::Craft(AT), table, st("oak_log", 1), 3, st("oak_planks", 4), None),
+            (block(BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 3), st("cobblestone", 7)),
+            (block(PLAIN_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 6), st("cobblestone", 7)),
+            (block(PAIR_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 2), st("cobblestone", 9)),
+        ];
+        for (menu, state, input, clicks, carried, left) in cases {
+            let (mut g, mut w) = authority();
+            w.0.insert(AT.to_array(), state);
+            g.open_menu(menu, state, &mut w);
+            let spare = carried.map(|s| Stack { count: 5, ..s });
+            (g.inv.craft[0], g.inv.items[9]) = (input, spare);
+            let mut sc = Screen::try_block(menu, state, &g.lv, GUI, &BOOKS).expect("前提：有界面");
+            let mut gui = gui();
+            sc.update(&gui, &mut Port::new(&mut g, &mut w));
+            let at = center(&sc, SlotRef::Result);
+            for _ in 0..clicks {
+                press(&mut sc, &mut gui, &mut g, &mut w, at);
+            }
+            assert_eq!((g.inv.carried, g.inv.craft[0], g.inv.items[9]), (carried, left, spare), "{menu:?}，原料 {input:?}");
+        }
+    });
+}
+
+/// 整个菜单都不能双击收拢的（`MerchantMenu`）：飞快地点两下背包里的一叠，拿起来又放回去；能的第二下是收拢，还在手上。
+#[test]
+fn 连点背包里的一叠() {
+    with_mods(concat!(module_path!(), "::连点背包里的一叠"), &[&testai::MOD], || {
+        let types = crate::hooks::shared();
+        for (name, held, kept) in [(BENCH, None, st("dirt", 5)), (PLAIN_BENCH, st("dirt", 5), None)] {
+            let menu = Menu::Block(AT, MenuTypes::of(&types).by_name(name).expect("前提：应有菜单类型"), bench());
+            let (mut g, mut w) = authority();
+            g.open_menu(menu, bench(), &mut w);
+            g.inv.items[9] = st("dirt", 5);
+            let mut sc = Screen::try_block(menu, bench(), &g.lv, GUI, &BOOKS).expect("前提：有界面");
+            let mut gui = gui();
+            let at = center(&sc, SlotRef::Inv(9));
+            for _ in 0..2 {
+                press(&mut sc, &mut gui, &mut g, &mut w, at);
+            }
+            assert_eq!((g.inv.carried, g.inv.items[9]), (held, kept), "{name}");
+        }
     });
 }
 

@@ -178,6 +178,7 @@ impl Host {
                 if !o.menu.still_there(cx.items, at) {
                     return;
                 }
+                o.menu.enchantments = cx.edits.lv.enchantments.clone();
                 o.menu.act(act.clone(), creative(cx), cx.items, &mut lv);
                 o.seq = seq;
                 self.effects(o, cx);

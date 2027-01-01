@@ -146,6 +146,7 @@ impl Fx {
                 }
                 Show::StopSound { source, sound } => self.sounds.stop(source.map(usize::from), sound.as_deref()),
                 Show::LevelParticles { particle: Particle::Named("poof"), pos, dist, count } => self.world.poof(pos, dist, count, eye),
+                Show::LevelParticles { particle: Particle::Named("composter"), pos, dist, count } => self.world.compost(pos, dist, count, eye),
                 Show::LevelParticles { particle: Particle::Named(name), pos, dist, count } => self.world.puff(name, pos, dist, count),
                 Show::LevelParticles { particle: Particle::Item(id), pos, count, .. } => self.world.bits(pos, id, count),
                 Show::Particles(c) => self.world.put_particles(&c, eye),

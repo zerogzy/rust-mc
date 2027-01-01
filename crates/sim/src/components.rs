@@ -246,6 +246,24 @@ pub(crate) fn of_json(v: &Value) -> Tag {
     }
 }
 
+/// NBT → json（`NbtOps` 转 `JsonOps`）。
+pub(crate) fn to_json(t: &Tag) -> Value {
+    match t {
+        Tag::Byte(n) => (*n).into(),
+        Tag::Short(n) => (*n).into(),
+        Tag::Int(n) => (*n).into(),
+        Tag::Long(n) => (*n).into(),
+        Tag::Float(n) => (*n).into(),
+        Tag::Double(n) => (*n).into(),
+        Tag::String(s) => s.clone().into(),
+        Tag::ByteArray(l) => l.iter().copied().collect(),
+        Tag::IntArray(l) => l.iter().copied().collect(),
+        Tag::LongArray(l) => l.iter().copied().collect(),
+        Tag::List(l) => l.iter().map(to_json).collect(),
+        Tag::Compound(c) => Value::Object(c.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()),
+    }
+}
+
 fn known(set: &HashSet<&'static str>, id: &str) -> bool {
     id.strip_prefix("minecraft:").is_some_and(|n| set.contains(n))
 }

@@ -28,7 +28,7 @@ pub struct Held {
 }
 
 /// `EquipmentSlotGroup.test`
-fn fits(group: &str, slot: EquipmentSlot) -> bool {
+pub(crate) fn fits(group: &str, slot: EquipmentSlot) -> bool {
     use EquipmentSlot::*;
     match group {
         "any" => true,
@@ -58,6 +58,8 @@ pub fn in_slot(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> 
 pub struct Worn {
     /// 按 [`EquipmentSlot::ALL`] 排。
     gear: [Slot; 6],
+    /// 物品自己写的修饰符现在照哪六件加着。和 `gear` 分开：挨打掉的耐久、打坏的不先改它，不然坏了的那件的去不掉。
+    applied: [Slot; 6],
     all: Arc<Enchantments>,
     pub list: Vec<Held>,
     /// 挨打掉的耐久，还没写回物品栏的，次序同 `gear`；`gear` 里的已经掉过了。
@@ -77,6 +79,14 @@ impl Worn {
         let was = std::mem::replace(&mut self.list, worn(&gear, all));
         let key = |h: &Held| (Arc::as_ptr(&h.enchantment), h.level, h.slot);
         broke || !was.iter().map(key).eq(self.list.iter().map(key))
+    }
+
+    /// 装备换成 `gear`：物品自己写的修饰符要去掉哪些、加上哪些（[`crate::item_modifiers::changes`]）。
+    pub fn swap_items(&mut self, gear: &[Slot; 6]) -> (crate::item_modifiers::Gone, crate::item_modifiers::Added) {
+        if self.applied == *gear {
+            return Default::default();
+        }
+        crate::item_modifiers::changes(&std::mem::replace(&mut self.applied, *gear), gear)
     }
 
     /// 六个装备格，按 [`EquipmentSlot::ALL`]。

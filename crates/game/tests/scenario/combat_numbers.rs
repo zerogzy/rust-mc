@@ -192,6 +192,126 @@ fn 打有护甲的生物() {
     near(p.lost(cow), 3.78);
 }
 
+// ---------------- 物品自己写的修饰符（组件 `attribute_modifiers`） ----------------
+
+impl Play {
+    /// 等到蓄满力，打一头新的牛，得到掉了几点血。
+    fn hit(&mut self) -> f32 {
+        for _ in 0..=FULL {
+            self.tick();
+        }
+        let cow = self.cow(AHEAD);
+        self.attack(cow);
+        let lost = self.lost(cow);
+        self.g.mobs.list.retain(|m| m.id != cow);
+        lost
+    }
+
+    /// 装备格 `slot` 换成 `item`，带着这几个修饰符：(名字, 属性, 加多少, 哪一格起作用)。
+    #[track_caller]
+    fn give(&mut self, slot: &str, item: &str, list: &[(&str, &str, f64, &str)]) {
+        let one = |(id, kind, amount, at): &(&str, &str, f64, &str)| format!("{{id:\"t:{id}\",type:\"{kind}\",amount:{amount}d,operation:\"add_value\",slot:\"{at}\"}}");
+        let list: Vec<String> = list.iter().map(one).collect();
+        self.ok(&format!("item replace entity @s {slot} with {item}[attribute_modifiers=[{}]]", list.join(",")));
+    }
+}
+
+// 战利品表写上去的，打人时算数（`SetAttributesFunction`、`LivingEntity.collectEquipmentChanges`）：木棍 1 + 9
+#[test]
+fn 战利品表写的攻击伤害() {
+    let mut p = Play::new();
+    p.ok(
+        "loot replace entity @s weapon.mainhand loot {pools:[{rolls:1,entries:[{type:\"item\",name:\"stick\",modifier:\
+         {type:\"set_attributes\",modifiers:[{id:\"t:a\",attribute:\"attack_damage\",amount:9,operation:\"add_value\",slot:\"mainhand\"}]}}]}]}",
+    );
+    assert_eq!(p.g.inv.items[0].map(|s| s.name()), Some("stick"), "前提：拿着木棍");
+    assert_eq!(p.hit(), 10.0);
+    p.g.inv.items[0] = Stack::named("stick", 1);
+    assert_eq!(p.hit(), 1.0, "换成普通的木棍");
+}
+
+// 写了组件，物品默认的伤害、攻击速度就没有了：不是 7 + 2，是 1 + 2；速度是空手的 4，蓄 5 刻就满（剑只有 0.44）。空的组件和空手一样
+#[test]
+fn 写了修饰符的剑没有默认的伤害() {
+    for (list, want) in [(&[("a", "attack_damage", 2.0, "mainhand")][..], 3.0), (&[], 1.0)] {
+        let mut p = Play::new();
+        p.give("weapon.mainhand", "diamond_sword", list);
+        p.charge(5);
+        let cow = p.cow(AHEAD);
+        p.attack(cow);
+        assert_eq!(p.lost(cow), want);
+        let v = &p.g.player;
+        assert_eq!((v.attribute_value(Attribute::AttackDamage), v.attribute_value(sim::attribute::ATTACK_SPEED)), (want as f64, 4.0));
+    }
+}
+
+// 攻击速度 4 − 3 = 1，蓄 5 刻：k = 5.5 / 20 = 0.275，1 × (0.2 + 0.275² × 0.8) = 0.2605
+#[test]
+fn 物品写的攻击速度() {
+    let mut p = Play::new();
+    p.give("weapon.mainhand", "stick", &[("a", "attack_speed", -3.0, "mainhand")]);
+    p.charge(5);
+    let cow = p.cow(AHEAD);
+    p.attack(cow);
+    near(p.lost(cow), 0.2605);
+}
+
+// 刚换了格子就打：属性要到这一刻后面才换（`detectEquipmentUpdates`），打的、蓄力算的都还是原来那件
+#[test]
+fn 换了格子马上打() {
+    for (first, second) in [("diamond_sword", "stick"), ("stick", "diamond_sword")] {
+        let mut p = Play::new();
+        p.ok(&format!("item replace entity @s hotbar.1 with {second}"));
+        let list = &[("a", "attack_damage", 20.0, "mainhand")];
+        match first {
+            "stick" => p.give("weapon.mainhand", first, list),
+            _ => p.ok(&format!("item replace entity @s weapon.mainhand with {first}")),
+        }
+        p.charge(FULL);
+        let cow = p.cow(AHEAD);
+        p.g.inv.selected = 1;
+        p.attack(cow);
+        assert_eq!(p.lost(cow), if first == "stick" { 21.0 } else { 7.0 }, "{first} 换成 {second}");
+    }
+}
+
+// `ItemStack.isBroken`：耐久掉光了还没碎的，默认的、写的修饰符都不起作用
+#[test]
+fn 坏了的剑和空手一样() {
+    let own = "attribute_modifiers=[{id:\"t:a\",type:\"attack_damage\",amount:9d,operation:\"add_value\",slot:\"mainhand\"}]";
+    for (item, want) in [("iron_sword[damage=249]".to_string(), 6.0), ("iron_sword[damage=250]".to_string(), 1.0), (format!("iron_sword[damage=249,{own}]"), 10.0), (format!("iron_sword[damage=250,{own}]"), 1.0)] {
+        let mut p = Play::new();
+        p.ok(&format!("item replace entity @s weapon.mainhand with {item}"));
+        assert_eq!(p.hit(), want, "{item}");
+    }
+}
+
+// `EquipmentSlotGroup.test`：只在写的那一格起作用
+#[test]
+fn 修饰符只在写的那格起作用() {
+    for (group, main, off, head) in [("mainhand", 5.0, 1.0, 1.0), ("offhand", 1.0, 5.0, 1.0), ("hand", 5.0, 5.0, 1.0), ("head", 1.0, 1.0, 5.0), ("armor", 1.0, 1.0, 5.0), ("any", 5.0, 5.0, 5.0)] {
+        for (slot, want) in [("weapon.mainhand", main), ("weapon.offhand", off), ("armor.head", head)] {
+            let mut p = Play::new();
+            p.give(slot, "stick", &[("a", "attack_damage", 4.0, group)]);
+            assert_eq!(p.hit(), want, "写着 {group}，放在 {slot}");
+        }
+    }
+}
+
+// 两格的修饰符名字一样只算一个；拿走一格的，按名字去掉，另一格的也没了，等那一格换了东西才再加（原版就这样）
+#[test]
+fn 两格的修饰符重名() {
+    let mut p = Play::new();
+    let list = &[("a", "attack_damage", 4.0, "any")];
+    p.give("weapon.mainhand", "stick", list);
+    p.give("weapon.offhand", "stick", list);
+    assert_eq!(p.hit(), 5.0, "只算一个");
+    p.g.inv.offhand = None;
+    assert_eq!(p.hit(), 1.0, "按名字去掉");
+    p.give("weapon.mainhand", "bone", list);
+    assert_eq!(p.hit(), 5.0, "主手换了一件");
+}
+
 // ---------------- 打生物：击退 ----------------
 
 // 往后 0.4、往上 0.4

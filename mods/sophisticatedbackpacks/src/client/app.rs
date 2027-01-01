@@ -261,6 +261,7 @@ impl ModScreen for PackScreen {
             // 背包不在原处了，或者被别的界面盖过
             return self.screens.close();
         };
+        port.menu.enchantments = g.enchantments();
         let mouse = (mx as f32, my as f32);
         let pen = Pen::new(g);
         let (mut gui, mut cv) = pen.split(mouse, self.mods.shift, self.mods.ctrl);

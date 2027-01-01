@@ -6,6 +6,7 @@
 //! - 方块 `map_bench` 和同名的菜单：两个原料格什么都收，不出东西；界面只记下看到的地图（[`take_seen_maps`]）。
 //! - 菜单 `bench`：格子 0 是原料格、1 是结果格，2 到 28 是背包，29 到 37 是快捷栏。原料格只收圆石；1 个圆石换 1 个泥土，
 //!   按过按钮 [`SWITCH`] 以后换 1 个沙砾。Shift 点前两个格子倒着搬进玩家的 36 格，点玩家的格子试原料格。双击不收东西。
+//! - 菜单 `pair_bench`（没有方块）：同样的格子，1 个圆石换 2 个泥土，双击收拢也从结果格拿；`plain_bench` 一样，但结果格照默认的，不拿。
 //! - 多发的数据是这一次打开以来规则收到的按钮编号，照先后，逗号隔开。
 //! - 界面自己画：左上角 (4, 4) 到 (20, 20) 按下发编号 [`SWITCH`]，(24, 4) 到 (40, 20) 发没有的编号 [`MISSING`]。
 
@@ -19,6 +20,10 @@ use std::sync::{Arc, Mutex};
 pub const BENCH: &str = "rmc_test_ai:bench";
 /// 看原料格里地图的那一种，方块和菜单同名。
 pub const MAP_BENCH: &str = "rmc_test_ai:map_bench";
+/// 一份结果有 2 个、双击收拢时结果格也算的那一种，只有菜单。
+pub const PAIR_BENCH: &str = "rmc_test_ai:pair_bench";
+/// 同上，双击收拢照默认的。
+pub const PLAIN_BENCH: &str = "rmc_test_ai:plain_bench";
 /// 按了以后结果换成沙砾。
 pub const SWITCH: i32 = 1;
 /// 规则里没有的按钮。
@@ -95,6 +100,18 @@ impl BlockMenu for MapBench {
     fn take(&mut self, _inputs: &mut [Slot]) {}
 }
 
+/// `pair_bench` 的规则：1 个圆石换 2 个泥土。
+struct PairBench;
+
+impl BlockMenu for PairBench {
+    fn result(&mut self, inputs: &[Slot]) -> Slot {
+        inputs[0].filter(|s| s.name() == "cobblestone").and_then(|_| Stack::named("dirt", 2))
+    }
+    fn take(&mut self, inputs: &mut [Slot]) {
+        inputs[0] = inputs[0].and_then(|s| s.with(s.count - 1));
+    }
+}
+
 /// 界面看到的一张地图：(`version`, `scale`, `locked`)。
 pub type SeenMap = (u32, u8, bool);
 
@@ -140,4 +157,13 @@ pub(crate) fn register(r: &mut Registrar) {
     r.menu_screen(key, MenuScreen::painted(Arc::new(MapPainter)));
     let block = r.block("map_bench", BlockProps::of(), Opens(key));
     r.block_item(block, ItemProps::of());
+
+    let pair = || {
+        let slots = vec![MenuSlot::input(0, 36, 37), MenuSlot::result(120, 37)];
+        MenuType::new(slots, quick_move).standard_inventory_slots(8, 84).block_rule(|| Box::new(PairBench))
+    };
+    for (path, ty) in [("pair_bench", pair().pickup_all_result()), ("plain_bench", pair())] {
+        let key = r.menu_type(path, ty);
+        r.menu_screen(key, MenuScreen::painted(Arc::new(MapPainter)));
+    }
 }

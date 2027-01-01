@@ -115,6 +115,13 @@ pub fn indirect_magic(by: By) -> Cause {
     Cause::Typed(Typed { ty, by })
 }
 
+/// 发射器射的箭，没有射的人：原版是 `damageSources().arrow(箭, 箭)`，死亡消息里写箭，由算伤害的那边接上。
+pub fn arrow() -> Cause {
+    static TY: OnceLock<&'static DamageType> = OnceLock::new();
+    let ty = TY.get_or_init(|| vanilla().iter().find(|t| t.id == "minecraft:arrow").expect("原版的伤害种类里有它"));
+    Cause::Typed(Typed { ty, by: By::Nobody })
+}
+
 /// 原版的 51 种（`tools/命令导出/damage_types.py` 导出），按 id 排。
 pub fn vanilla() -> &'static [DamageType] {
     static ALL: OnceLock<Vec<DamageType>> = OnceLock::new();
