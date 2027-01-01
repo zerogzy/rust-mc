@@ -82,6 +82,20 @@ fn jar_the_whole_folder_is_loaded() {
         assert_eq!(list.len(), 279);
         assert_eq!(list.iter().map(|h| h.id.clone()).collect::<BTreeSet<_>>(), files, "id 是 minecraft:brewing/<文件名>");
         assert!(list.iter().all(|h| h.value.0["type"] == "minecraft:brewing"), "交给序列化器的是整份 json");
+
+        // world-recipes 只换通用配方。模组机器仍按启动时加载的配方表工作。
+        let before = list[0].value.0.clone();
+        let path = format!("data/minecraft/recipe/{}.json", list[0].id.trim_start_matches("minecraft:"));
+        let dir = RulesDir::new();
+        std::fs::create_dir_all(dir.path().join(&path).parent().unwrap()).unwrap();
+        dir.write(&path, r#"{"type":"minecraft:brewing","test_override":true}"#);
+        let hooks = sim::hooks::Hooks::empty();
+        let mut commands = sim::commands::Commands::new(None, &hooks);
+        commands.load_packs(vec![modjar::pack::Pack::open(dir.path()).unwrap()], &hooks);
+        assert!(!commands.world_rules().same(&Default::default()));
+        let unchanged = rules().recipes(*TYPE.get().unwrap());
+        assert_eq!(unchanged.len(), 279);
+        assert_eq!(unchanged[0].value.0, before);
     });
 }
 
