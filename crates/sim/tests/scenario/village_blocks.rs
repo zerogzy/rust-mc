@@ -211,6 +211,23 @@ fn 合成器() {
     assert_eq!(left.iter().map(|s| s.count as u32).sum::<u32>(), 8, "剩下的 8 个扔了出来");
 }
 
+/// 合成器修东西（`RepairItemRecipe`）：诅咒留着，别的附魔没有。
+#[test]
+fn 合成器修理只留诅咒() {
+    use sim::commands::nbt::{Compound, Tag};
+    use sim::enchantment::{CURSE, ENCHANTMENTS, Enchantments, read};
+    let mut g = game();
+    g.lv.enchantments = std::sync::Arc::new(Enchantments::new(Vec::new(), [(CURSE.to_string(), vec!["t:curse".to_string()])].into()));
+    let list = Compound::from([("t:curse".to_string(), Tag::Int(1)), ("t:other".to_string(), Tag::Int(3))]);
+    let comps = sim::components::Comps::new([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
+    let sword = stack("iron_sword", 1);
+    let crafter = BIN + IVec3::Y;
+    put_with(&mut g, crafter, state("crafter", &[("orientation", "down_north"), ("triggered", "false")]), &[Some(Stack { comps, damage: 200, ..sword }), Some(Stack { damage: 200, ..sword })]);
+    fire(&mut g, crafter);
+    let out = g.drops();
+    assert_eq!(out.iter().map(|s| (s.name(), read(s, ENCHANTMENTS))).collect::<Vec<_>>(), [("iron_sword", vec![("t:curse".to_string(), 1)])]);
+}
+
 // village-blocks / 往堆肥桶里放（正文：从下面放不进去）
 #[test]
 fn 从下面放不进() {
@@ -237,6 +254,26 @@ fn 客户端右键不改桶() {
     g.lv.client_side = false;
     g.right_click(BIN, UP, top);
     assert_eq!((level(&g, BIN), held(&g)), ("1", Some(("wheat_seeds", 4))), "对照：服务端");
+}
+
+// village-blocks / 往堆肥桶里放（粒子：`ComposterBlock.handleFill`，在桶壁里面、升级以前的桶底往上 1/32 格到桶口）
+#[test]
+fn 粒子在桶里() {
+    // 桶底在几像素高（`ComposterBlock.SHAPES`）：0 级 2 像素，n 级 1 + 2n
+    for (n, floor) in [(0, 2.0), (1, 3.0), (6, 13.0)] {
+        let mut g = game();
+        put(&mut g, BIN, bin(n));
+        // 蛋糕一定升级（ComposterBlock.bootStrap）
+        g.held = Some(stack("cake", 1));
+        g.lv.events.clear();
+        g.right_click(BIN, UP, BIN.as_dvec3() + DVec3::new(0.5, 1.0, 0.5));
+        assert_eq!(level(&g, BIN), (n + 1).to_string(), "前提：升了一级");
+        let puffs: Vec<_> = g.lv.events.iter().filter_map(|e| if let Event::Puff { kind, pos, spread, count } = e { Some((*kind, *pos, *spread, *count)) } else { None }).collect();
+        let [("composter", pos, spread, 10)] = puffs[..] else { panic!("{n} 级：应是 10 个堆肥粒子，是 {puffs:?}") };
+        let (lo, hi) = (pos - spread - BIN.as_dvec3(), pos + spread - BIN.as_dvec3());
+        let (want_lo, want_hi) = (DVec3::new(0.1875, floor / 16.0 + 0.03125, 0.1875), DVec3::new(0.8125, 1.0, 0.8125));
+        assert!(lo.abs_diff_eq(want_lo, 1.0e-9) && hi.abs_diff_eq(want_hi, 1.0e-9), "{n} 级：{lo} 到 {hi}");
+    }
 }
 
 // ---------------- 从堆肥桶里拿 ----------------

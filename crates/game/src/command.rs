@@ -433,8 +433,11 @@ impl Game {
         self.with_engine(w, |engine, host| engine.place(host));
     }
 
-    /// 规则 `limited_crafting`：把学会的配方告诉合成格。
+    /// 规则 `limited_crafting`：把学会的配方告诉合成格。重新读了数据包，附魔也换成新的。
     fn limit_crafting(&mut self) {
+        if !Arc::ptr_eq(&self.menu.enchantments, &self.lv.enchantments) {
+            (self.menu.enchantments, self.menu.grid_was) = (self.lv.enchantments.clone(), None);
+        }
         let on = self.lv.game_rules.on(sim::gamerules::Rule::LIMITED_CRAFTING);
         let now = on.then(|| self.cmd.engine.recipes());
         if self.menu.learned.as_ref().map(Arc::as_ptr) != now.as_ref().map(Arc::as_ptr) {

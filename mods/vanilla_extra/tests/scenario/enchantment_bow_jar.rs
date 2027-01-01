@@ -403,7 +403,7 @@ fn 玩家中着火的箭() {
         (m.health, m.invul, m.fire) = (20.0, 0, 0);
         let vel = DVec3::new(0.0, 0.0, -2.0);
         let out = &mut p.g.mobs.out;
-        out.shot_by.push((out.shot.len(), Dart { weapon: None, owner: id, vel, on_fire: true }));
+        out.shot_by.push((out.shot.len(), Dart { weapon: None, owner: id, vel, on_fire: true, stack: Stack::named("arrow", 1).expect("有箭") }));
         out.shot.push((Cause::Arrow(kind("zombie")), 4.0, DVec3::new(0.5, 64.0, 2.5), PLAYER));
         p.g.world_tick(&mut p.w, false);
         assert!(p.g.player.vitals.health < 20.0, "前提：打伤了");
@@ -454,6 +454,19 @@ fn 无限() {
         p.tick();
     }
     assert!(arrows(&p).is_empty(), "创造模式捡得起来");
+}
+
+// player-bow / 附了魔的弓 / 无限（药箭照样用掉、捡得回来：infinity.json 的条件是 `match_tool` `minecraft:arrow`）
+#[test]
+fn 无限不省药箭() {
+    let mut p = Play::new();
+    let ammo = crate::potions::filled("tipped_arrow", "swiftness");
+    bow(&mut p, INFINITY, 0);
+    p.g.inv.items[9] = Some(Stack { count: 2, ..ammo });
+    shoot(&mut p, FULL, 40.0);
+    assert_eq!(p.g.inv.items[9], Some(ammo), "少一支");
+    let a = arrows(&p)[0].arrow.unwrap();
+    assert_eq!((a.stack, a.pickup), (ammo, Pickup::Allowed));
 }
 
 // player-bow / 附了魔的弓 / 无限（身上一支都没有时拉不开弓）：`BowItem.use` 只看有没有箭，不看附魔

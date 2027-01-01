@@ -452,6 +452,8 @@ pub struct Body {
     pub on_ground: bool,
     /// 哪种生物；玩家是 None。
     pub kind: Option<crate::mob::Kind>,
+    /// 发射器能往哪几格穿：空着，而且他肯（`canUseSlot`、`canDispenserEquipIntoSlot`）。第几位是 [`crate::armor::SLOTS`] 里第几格。
+    pub free: u8,
 }
 
 impl Body {
@@ -547,6 +549,8 @@ pub enum Event {
     Play { pos: DVec3, name: String, volume: f32, pitch: f32, source: u8 },
     /// `stopsound`：停掉这一类的、这个名字的（完整 id）；没写的不限。
     StopSound { source: Option<u8>, name: Option<String> },
+    /// 发射器给玩家或生物 `who`（实体编号）穿上的一件，穿在 [`crate::armor::SLOTS`] 第几格；`at` = 发射器前面那一格。
+    Equip { who: u32, slot: usize, stack: Stack, at: IVec3 },
 }
 
 /// 计划刻的排刻方块（[`Tick::owner`]）：原版方块和老模块排的（不记是哪个方块）。
@@ -580,6 +584,8 @@ impl PartialOrd for Tick {
 pub struct Level {
     /// 登记了的附魔；持有命令引擎的一方每刻放进来。
     pub enchantments: Arc<crate::enchantment::Enchantments>,
+    /// 实体标签，和附魔一起放进来。
+    pub entity_tags: crate::commands::EntityTags,
     /// 游戏刻。
     pub time: u64,
     /// 一天里的时刻 0..24000。
@@ -722,6 +728,8 @@ pub struct Level {
     pub mob_cmds: Vec<crate::hooks::Cmd>,
     /// 对生物做的事（[`Level::touch`]），下一次生物更新之前做（`Mobs::run_effect_cmds`）。
     pub touched: Vec<crate::thrown::Touched>,
+    /// 发射器射出去的箭：(从哪, 速度, 哪一支)，在生物下一次更新之前放进去。
+    pub(crate) dispensed_arrows: Vec<(DVec3, DVec3, crate::item::Stack)>,
     /// 这一刻被拿走的死了的玩家，和身上的效果；等下一次 `tick_world` 让效果起作用。
     pub removed: Vec<(crate::effect::Removed, Vec<(crate::vitals::Effect, u8)>)>,
     /// 延后执行的命令：(还剩几刻, 命令)，按交出的先后（mod-effects-particles design.md D6）。只在内存里，不存档。
@@ -812,6 +820,7 @@ impl Level {
     pub fn new(seed: u64) -> Self {
         Self {
             enchantments: Arc::default(),
+            entity_tags: Default::default(),
             time: 0,
             day: 6000.0,
             rng: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
@@ -896,6 +905,7 @@ impl Level {
             hook_rng: crate::hooks::rng_seed(seed, 0x6A09_E667_F3BC_C909),
             mob_cmds: Vec::new(),
             touched: Vec::new(),
+            dispensed_arrows: Vec::new(),
             removed: Vec::new(),
             later: Vec::new(),
             asks: Vec::new(),

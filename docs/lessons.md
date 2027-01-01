@@ -803,7 +803,7 @@
 
 - 现象：net-frame-slim 合入 main 时 `crates/protocol/src/lib.rs` 只在协议版本号上冲突，解完推上去，CI 报 `unresolved import protocol::ResourcePackPush`，release 和测试都编不过。
 - 原因：`git checkout --ours <文件>` 拿的是自己那边的整个文件，不是只选冲突的那几行；main 在同一个文件别处加的导出没有冲突，也一起没了。`rerere` 还会把这个错的结果记下来，下次自动用上。
-- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_VERSION`、`HANDSHAKE_VERSION` 两行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
+- 做法：版本号冲突时拿 main 的那份（`git checkout origin/main -- crates/protocol/src/lib.rs`），再改 `PROTOCOL_MINOR`（大改动是 `PROTOCOL_MAJOR`）、`HANDSHAKE_VERSION` 那几行；提交前看 `git diff origin/main -- <冲突的文件>`，只该剩自己改的。解错过的用 `git rerere forget <文件>` 清掉。
 ## 2026-12-28 CI 上偶发的失败，本机原样重跑一千多次都过，就把猜的修法当成修好了
 
 - 现象：`联机开火` 在 CI 上偶尔打不中。照日志猜是别的动物挡了枪口，关掉自然刷，14 条测试全过、CI 也全绿，差点报头。后来让子弹晚 40 刻到，这份"修好的"160 次全失败：牛躲人，自己跑开了。
@@ -1171,3 +1171,9 @@
 - 现象：盾牌的变更把"点着人"改成跟着真的打伤以后，全量测试里 `burning_zombie_ignites_and_calls_for_help` 失败，600 刻一次都没点着。先猜是人早早死了，只补满血，还是失败。
 - 原因：`modtest::Game::mob_ticks` 只走生物，不走玩家的刻，`vitals.cooldown` 受伤以后一直是 20，只有第一下打得伤人。测试台种子固定，那一下没点着就每次都没点着，看着像偶发，其实次次一样。同一个变更里存耐久的测试也在无敌时间上错过一次。
 - 做法：用 `mob_ticks` 等玩家挨好几下的测试，每刻自己把 `cooldown` 减一，或者打之前清零。测试台上碰概率的失败，换很多个种子量出比例（`Game::with_seed`）再说原因，同一个种子重复跑多少遍都是同一局。
+
+## 2026-12-31 箭的画法两次都是测试全过、画面不对
+
+- 现象：vanilla-extra-tipped-arrows 里，射出去的箭画成了朝着相机的图标（12-29 起就这样）；修好以后写了"扎进去抖 7 刻"，测试通过，单人里却一动不动，留言板上已经写了"箭会抖"。
+- 原因：画法用全名 `minecraft:arrow` 登记，用短名 `arrow` 查，查不到就默默退回图标。抖动的测试里两个人都连着网络，而单人的房主走另一条路（跟踪范围不限，`Interest::flight` 是 None），只收到位置，不收扎着没有。
+- 做法：客户端照服务端的状态画的东西，除了联机的测试，再用 `scenario_beside.rs` 的 `Single` 测一遍单人。会动的动作拍近景，一刻里拍几张；看不出来时用 `/tick rate 2` 放慢再拍。看过图再说"好了"。
