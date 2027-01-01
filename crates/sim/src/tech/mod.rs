@@ -416,7 +416,12 @@ impl Kind for ItemData {
             Self::Joules(j) => j.hash(h),
             Self::Stored { energy, sides } => (energy, sides).hash(h),
             Self::Mek(c) => {
-                c.mek.energy.hash(h);
+                let m = &c.mek;
+                (m.energy, &m.cfg, m.rs, m.powered, m.powered_last, m.delay, m.active).hash(h);
+                // 浮点相等时散列也要相等，包括正负零。
+                let scale = if m.scale == 0.0 { 0 } else { m.scale.to_bits() };
+                (&m.n, m.received, scale, &m.transit).hash(h);
+                c.tanks.len().hash(h);
                 for t in &c.tanks {
                     (t.fluid, t.amount).hash(h);
                 }
@@ -488,4 +493,63 @@ pub fn is_data_registered(d: &ItemData) -> bool {
 /// [`data_from_text`] 读不读得懂。
 pub fn data_readable(s: &str) -> bool {
     serde_json::from_str::<ItemData>(s).is_ok()
+}
+
+#[cfg(test)]
+mod mek_hash_regression {
+    use super::{ItemData, mek};
+    use crate::shared::Kind;
+    use std::collections::HashSet;
+    use std::hash::{DefaultHasher, Hasher};
+
+    fn carried(mek: mek::Mek) -> ItemData {
+        ItemData::Mek(Box::new(mek::storage::Carried { mek, tanks: Vec::new() }))
+    }
+
+    fn feed_hash(data: &ItemData) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        Kind::feed(data, &mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn equal_energy_hashes_vary_with_machine_counters() {
+        const CASES: usize = 256;
+        let hashes: HashSet<_> = (0..CASES)
+            .map(|n| feed_hash(&carried(mek::Mek { energy: 1000, n: vec![n as i64], ..Default::default() })))
+            .collect();
+
+        // 允许少量碰撞。漏掉机器计数时，这批样本只会得到一种散列。
+        assert!(hashes.len() >= CASES * 3 / 4, "{CASES} 种计数只得到 {} 种散列", hashes.len());
+    }
+
+    #[test]
+    fn equal_energy_hashes_vary_with_side_configuration() {
+        const CASES: usize = 1 << 6;
+        let hashes: HashSet<_> = (0..CASES)
+            .map(|mask| {
+                let sides = std::array::from_fn(|side| {
+                    if mask & (1 << side) == 0 { mek::dt::INPUT } else { mek::dt::OUTPUT }
+                });
+                let mut machine = mek::Mek { energy: 1000, ..Default::default() };
+                machine.cfg[mek::Trans::Item as usize] = Some(mek::Cfg { sides, eject: false });
+                feed_hash(&carried(machine))
+            })
+            .collect();
+
+        // 六个面的输入与输出各自变化，电量和机器计数保持相同。
+        assert!(hashes.len() >= CASES * 3 / 4, "{CASES} 种面配置只得到 {} 种散列", hashes.len());
+    }
+
+    #[test]
+    fn signed_zero_scale_preserves_equality_and_hash() {
+        let positive = 0.0_f32;
+        let negative = -0.0_f32;
+        assert_ne!(positive.to_bits(), negative.to_bits());
+
+        let positive = carried(mek::Mek { energy: 1000, scale: positive, ..Default::default() });
+        let negative = carried(mek::Mek { energy: 1000, scale: negative, ..Default::default() });
+        assert!(Kind::same(&positive, &negative), "正零和负零应视为相同的比例");
+        assert_eq!(feed_hash(&positive), feed_hash(&negative));
+    }
 }
