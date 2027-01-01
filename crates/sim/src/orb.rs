@@ -244,24 +244,37 @@ impl Orb {
             collect(w, &reach, Ctx::default(), &mut boxes);
         }
         border.walls(self.pos, &reach, &mut boxes);
-        let landed = self.shift(w, &boxes);
+        let below = self.shift(w, &boxes);
         let mut drag = 0.98f32;
         if self.on_ground {
-            drag *= reg().block(block(w, self.under())).friction as f32;
+            drag *= reg().block(below).friction as f32;
         }
         self.delta *= f64::from(drag);
-        if landed && fall < -GRAVITY {
+        if self.on_ground && fall < -GRAVITY {
             self.delta.y = -fall * 0.4;
         }
     }
 
     /// 踩着的那一格（`getBlockPosBelowThatAffectsMyMovement`）。
-    fn under(&self) -> IVec3 {
-        (self.pos - DVec3::Y * f64::from(0.999_999f32)).floor().as_ivec3()
+    fn under(&self, boxes: &[Aabb], went: DVec3) -> IVec3 {
+        let below = (self.pos - DVec3::Y * f64::from(0.999_999f32)).floor().as_ivec3();
+        if !self.on_ground {
+            return below;
+        }
+        // findSupportingBlock：脚下薄片碰到的方块里选中心最近的，平局按 Y、Z、X 取大。
+        // 刚跨出边沿时还要看水平移动前的支撑。复用本次扫过的碰撞盒。
+        let support = |pos: DVec3| {
+            let foot = Aabb::at_feet(pos - DVec3::Y * 1e-6, SIZE, 1e-6);
+            let dist = |p: &IVec3| (p.as_dvec3() + 0.5).distance_squared(self.pos);
+            boxes.iter().filter(|b| b.intersects(&foot)).map(|b| b.center().floor().as_ivec3()).min_by(|a, b| {
+                dist(a).total_cmp(&dist(b)).then_with(|| (b.y, b.z, b.x).cmp(&(a.y, a.z, a.x)))
+            })
+        };
+        support(self.pos).or_else(|| support(self.pos - went.with_y(0.0))).map_or(below, |p| IVec3::new(p.x, below.y, p.z))
     }
 
-    /// `Entity.move`；返回脚下撞到东西没有。
-    fn shift(&mut self, w: &impl Blocks, boxes: &[Aabb]) -> bool {
+    /// `Entity.move`；返回决定移动速度和摩擦的方块。
+    fn shift(&mut self, w: &impl Blocks, boxes: &[Aabb]) -> world::BlockId {
         let mut want = self.delta;
         if let Some(k) = self.stuck.take() {
             want *= k;
@@ -284,10 +297,11 @@ impl Orb {
         self.on_ground = landed;
         // `getBlockSpeedFactor`
         let at = reg().block(block(w, self.pos.floor().as_ivec3()));
-        let k = if at.speed != 1.0 || matches!(at.name, "water" | "bubble_column") { at.speed } else { reg().block(block(w, self.under())).speed };
+        let below = block(w, self.under(boxes, went));
+        let k = if at.speed != 1.0 || matches!(at.name, "water" | "bubble_column") { at.speed } else { reg().block(below).speed };
         self.delta.x *= k as f64;
         self.delta.z *= k as f64;
-        landed
+        below
     }
 
     /// 黏住它的方块：下一步走得慢（`makeStuckInBlock`；甜浆果丛只管活物）。

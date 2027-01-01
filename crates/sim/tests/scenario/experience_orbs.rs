@@ -153,6 +153,18 @@ fn award_zero_spawns_nothing() {
 
 // ---------------- 经验球怎么动 ----------------
 
+/// experience-orbs / 经验球怎么动 / 球心在空处、边缘还踩着浮冰时用浮冰摩擦。
+#[test]
+fn supported_by_ice_at_ledge() {
+    let (w, mut lv) = new();
+    w.set(IVec3::new(0, 63, 0), block("packed_ice"));
+    w.set(IVec3::new(1, 63, 0), AIR);
+    put(&mut lv, DVec3::new(1.1, 64.0, 0.5), 1).delta.z = 0.1;
+    tick(&w, &mut lv, 1);
+    assert!(lv.orbs[0].on_ground);
+    assert_eq!(lv.orbs[0].delta.z, 0.1 * f64::from(0.98f32 * 0.98f32));
+}
+
 /// experience-orbs / 经验球怎么动 / 落下和弹起
 #[test]
 fn falls_and_bounces() {
