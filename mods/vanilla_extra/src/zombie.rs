@@ -107,7 +107,8 @@ pub(crate) fn class() -> EntityClass {
 
 pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
     let k = c.difficulty.special_multiplier();
-    let can_pick_up_loot = c.random_float() < 0.55 * k;
+    // 变过来的不掷，照原来的
+    let can_pick_up_loot = (c.reason != EntitySpawnReason::Conversion).then(|| c.random_float() < 0.55 * k);
     // 一群的第一只定整群大小
     let is_baby = match c.group.as_ref().and_then(|g| g.downcast_ref::<ZombieGroupData>()) {
         Some(g) => g.is_baby,
@@ -121,10 +122,13 @@ pub(crate) fn finalize_spawn(c: &mut SpawnFinish) {
         c.mob_mut().set_baby(true);
     }
     let mut can_break_doors = c.random_float() < k * 0.1;
-    populate_default_equipment_slots(c);
+    if c.reason != EntitySpawnReason::Conversion {
+        populate_default_equipment_slots(c);
+        c.populate_default_equipment_enchantments();
+    }
     can_break_doors |= handle_attributes(c, k);
     if let Some(d) = c.mob_mut().data_mut::<ZombieData>() {
-        (d.can_break_doors, d.can_pick_up_loot) = (can_break_doors, can_pick_up_loot);
+        (d.can_break_doors, d.can_pick_up_loot) = (can_break_doors, can_pick_up_loot.unwrap_or(d.can_pick_up_loot));
     }
 }
 

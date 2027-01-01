@@ -169,6 +169,7 @@ impl Game {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
+        self.lend_gear();
         let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
         self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
         self.brief_all();
@@ -571,8 +572,27 @@ impl Game {
             let Some(env) = self.mob_envs().into_iter().min_by(|a, b| far(a).total_cmp(&far(b))) else { continue };
             self.mobs.rouse(&crate::access::Sight(&*w), &env, p);
         }
+        self.lend_hives();
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
+    }
+
+    /// 每个人的装备抄给生物。
+    fn lend_gear(&mut self) {
+        self.mobs.gear = self.ids().into_iter().filter_map(|id| Some((id, *self.body_of(id)?.vitals.worn.gear()))).collect();
+    }
+
+    fn lend_hives(&mut self) {
+        let near: Vec<_> = self.mob_envs().iter().map(|e| e.pos).collect();
+        self.mobs.lend_hives(&mut self.lv, &near);
+    }
+
+    /// 冻结着的一刻（`/tick freeze`）：生物不动，人照样换装备、搬蜂巢，记的账当刻两边对上，这时存盘蜜蜂才不多不少。
+    /// 存盘之前也调：刚放下蜂巢、没等到下一刻就退出的，蜜蜂已经住进去了。
+    pub fn lend_to_mobs(&mut self) {
+        self.lend_gear();
+        self.mobs.take_hives(&mut self.lv);
+        self.lend_hives();
     }
 
     /// 淋着雨没有。

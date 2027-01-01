@@ -531,8 +531,15 @@ pub(crate) fn shown(s: &Stack, component: &str) -> bool {
     !hidden && !hides_tooltip(s)
 }
 
-/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`attribute_modifiers`、`unbreakable`，按这个先后）：
-/// (字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度，`all` 是这个世界的附魔。附魔的名字在这几行前面，见 [`crate::enchantment::tooltip`]。
+/// 蜂巢里有几只蜜蜂（`Bees.addToTooltip`）：(字, 颜色)。`ItemStack.addDetailsToTooltip` 里排在附魔前面。
+pub fn bees_tooltip(s: &Stack, tr: &dyn Fn(&str, &[String]) -> String) -> Option<(String, u32)> {
+    let Some(Tag::List(l)) = get(s, "minecraft:bees") else { return None };
+    shown(s, "minecraft:bees").then(|| (tr("container.beehive.bees", &[l.len().to_string(), crate::mob::bee::ROOM.to_string()]), 0xAAAAAA))
+}
+
+/// 提示框里组件写的那几行（`ItemStack.addDetailsToTooltip` 里的 `lore`、`attribute_modifiers`、`unbreakable`、`block_state`，
+/// 按这个先后）：(字, 颜色, 斜不斜)。`base_speed` 是玩家的基础攻击速度，`all` 是这个世界的附魔。
+/// 附魔的名字在这几行前面，见 [`crate::enchantment::tooltip`]。
 pub fn tooltip(s: &Stack, base_speed: f64, all: &crate::enchantment::Enchantments, tr: &dyn Fn(&str, &[String]) -> String) -> Vec<(String, u32, bool)> {
     let mut out = Vec::new();
     if !s.comps.is_empty()
@@ -549,6 +556,12 @@ pub fn tooltip(s: &Stack, base_speed: f64, all: &crate::enchantment::Enchantment
     out.extend(crate::item_modifiers::lines(s, base_speed, all, tr).into_iter().map(|(text, color)| (text, color, false)));
     if entry(&s.comps).is_some_and(|e| e.unbreakable) && shown(s, "minecraft:unbreakable") {
         out.push((tr("item.unbreakable", &[]), 0x5555FF, false));
+    }
+    if let Some(Tag::Compound(c)) = get(s, "minecraft:block_state")
+        && let Some(honey) = c.get("honey_level").and_then(Tag::as_str)
+        && shown(s, "minecraft:block_state")
+    {
+        out.push((tr("container.beehive.honey", &[honey.to_string(), "5".into()]), 0xAAAAAA, false));
     }
     out
 }

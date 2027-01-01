@@ -46,6 +46,11 @@ pub fn on_item(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> 
     read(s, ENCHANTMENTS).into_iter().filter_map(|(id, level)| Some(Held { enchantment: all.get(&id)?.clone(), level, slot })).collect()
 }
 
+/// `EnchantmentHelper.hasTag`：物品上有没有标签 `tag` 里的附魔。
+pub fn has_tag(s: &Stack, all: &Enchantments, tag: &str) -> bool {
+    !s.comps.is_empty() && read(s, ENCHANTMENTS).iter().any(|(id, _)| all.has_tag(tag, id))
+}
+
 /// 物品放在 `slot` 时起作用的附魔（`matchingSlot`）。
 pub fn in_slot(s: &Stack, all: &Enchantments, slot: EquipmentSlot) -> Vec<Held> {
     let mut l = on_item(s, all, slot);
@@ -241,6 +246,22 @@ impl Source {
 /// `modifyDamage`、`modifyKnockback` 这一类：`list` 里的附魔依次改 `v`。`this` 是挨打的。
 pub fn change(list: &[Held], what: Value, this: Being, by: &Source, random: Random, v: f32) -> f32 {
     list.iter().fold(v, |v, h| h.enchantment.works.change(what, &by.scene(h.level, this), random, v))
+}
+
+/// `EnchantmentHelper.processEquipmentDropChance`：先算 `victim`（参数 `entity` 身上的），再算打死它的。
+/// 26.3 的 `Mob.dropCustomDeathLoot` 传的 `entity` 就是打死它的那个。
+pub fn equipment_drop_chance(victim: &[Held], attacker: &[Held], this: Being, by: &Source, random: Random, chance: f32) -> f32 {
+    let mut v = chance;
+    for (list, side) in [(victim, Target::Victim), (attacker, Target::Attacker)] {
+        for h in list {
+            for (_, w) in h.enchantment.works.equipment_drops.iter().filter(|d| d.0 == side) {
+                if w.fits(&by.scene(h.level, this), random) {
+                    v = (w.effect)(h.level, random, v);
+                }
+            }
+        }
+    }
+    v
 }
 
 /// `EnchantmentHelper.isImmuneToDamage`
