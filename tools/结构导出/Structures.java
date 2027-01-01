@@ -38,7 +38,6 @@ import net.minecraft.world.level.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.*;
-import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.storage.ChunkScanAccess;
 import net.minecraft.world.level.levelgen.*;
@@ -120,31 +119,6 @@ public class Structures {
     }
 
     // ---------- 装饰 ----------
-
-    /**
-     * Villages.Land，另给 Region 补上原版 FEATURES 这一步的几样（正在生成的步骤、中心区块、写入半径）：
-     * 远古城市的幽匿地物会调 WorldGenRegion.findBlocksIn，它要读这几个字段。
-     */
-    static class Land extends Villages.Land {
-        @Override Region run(int cx, int cz) throws Exception {
-            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) chunk(cx + dx, cz + dz);
-            Region level = Terrain.region(chunks, cx, cz);
-            var step = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
-            Region.set(WorldGenRegion.class, level, "generatingStep", step);
-            number(level, "centerChunkX", cx);
-            number(level, "centerChunkZ", cz);
-            number(level, "writeRadius", step.blockStateWriteRadius());
-            level.before = new Villages.Writes();
-            WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(0L));
-            long seed = Terrain.decorationSeed(random, cx, cz);
-            for (int i = 0; i < GenerationStep.Decoration.values().length; i++) Terrain.placeStructures(level, chunk(cx, cz), random, seed, i, null);
-            return level;
-        }
-
-        static void number(Region level, String field, int value) throws ReflectiveOperationException {
-            Region.UNSAFE.putInt(level, Region.UNSAFE.objectFieldOffset(WorldGenRegion.class.getDeclaredField(field)), value);
-        }
-    }
 
     /** 照一种先后全部装饰完：写过的格子最后是什么；每个区块刚装饰完时它里面的容器。 */
     record Run(Map<BlockPos, BlockState> cells, List<Loot> loot) {}
@@ -460,7 +434,7 @@ public class Structures {
 
         for (Terrain.Start found : Stream.of(ships, treasures, camps).flatMap(List::stream).toList()) {
             around(found);
-            Villages.Land land = new Land();
+            Villages.Land land = new Villages.Land();
             boolean ship = ships.contains(found), chest = treasures.contains(found), camp = camps.contains(found);
             List<int[]> chunks = chunks(found, 0);
             if (ship) orders.addAll(compare(land, found, chunks));
@@ -500,7 +474,7 @@ public class Structures {
 
         // 远古城市
         around(city);
-        Villages.Land land = new Land();
+        Villages.Land land = new Villages.Land();
         List<int[]> chunks = chunks(city, 1), back = new ArrayList<>(chunks);
         Collections.reverse(back);
         BoundingBox b = pieces(city);

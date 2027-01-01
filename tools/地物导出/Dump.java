@@ -38,7 +38,7 @@ public class Dump {
     static final Set<String> UNDERGROUND = Set.of("lake_lava_surface", "lake_lava_underground", "rooted_sulfur_spring", "sulfur_pool", "amethyst_geode",
         "large_dripstone", "fossil_lower", "fossil_upper", "monster_room", "monster_room_deep", "underwater_magma", "cave_vines", "classic_vines_cave_feature",
         "glow_lichen", "lush_caves_ceiling_vegetation", "lush_caves_clay", "lush_caves_vegetation", "rooted_azalea_tree", "spore_blossom", "dripstone_cluster",
-        "pointed_dripstone", "sculk_patch_deep_dark", "sculk_vein", "sulfur_spike", "sulfur_spike_cluster", "spring_lava", "spring_lava_frozen", "spring_water");
+        "pointed_dripstone", "sculk_vein", "sulfur_spike", "sulfur_spike_cluster", "spring_lava", "spring_lava_frozen", "spring_water");
     static final Set<Class<?>> DONE = Set.of(TreeFeature.class, SimpleBlockFeature.class, RandomSelectorFeature.class, OverlayFeature.class, FallenTreeFeature.class,
         WeightedRandomSelectorFeature.class, DiskFeature.class, BlockColumnFeature.class, CoralTreeFeature.class, CoralClawFeature.class, TemplateFeature.class,
         SimpleRandomSelectorFeature.class, BambooFeature.class, IcebergFeature.class, RandomBooleanSelectorFeature.class, VegetationPatchFeature.class,
@@ -99,6 +99,8 @@ public class Dump {
             if (s.isFaceSturdy(none, at, d)) f |= 1 << (6 + d.ordinal());
             if (Block.isFaceFull(collision, d)) f |= 1 << (12 + d.ordinal());
         }
+        // 幽匿斑块用六面的碰撞标记判定整格碰撞箱。逐状态核实，免得新方块让两种判法分岔。
+        if (s.isCollisionShapeFullBlock(none, at) != (((f >> 12) & 63) == 63)) throw new IllegalStateException("碰撞箱不是整格却六面全满，或反之：" + s);
         if (s.isFaceSturdy(none, at, Direction.UP, SupportType.CENTER)) f |= 1 << 18;
         if (!collision.getFaceShape(Direction.UP).isEmpty()) f |= 1 << 19;
         if (s.isFaceSturdy(none, at, Direction.DOWN, SupportType.CENTER)) f |= 1 << 20;
@@ -418,7 +420,8 @@ public class Dump {
         Map<String, String> out = new TreeMap<>();
         var registry = Gen.world.lookupOrThrow(Registries.FEATURE);
         for (var h : registry.listElements().sorted(Comparator.comparing(x -> path(x.key()))).toList()) {
-            if (!done(h.value())) continue;
+            // 这两个序列只依赖斑块和简单方块。其他序列还可能用到这里没有加载的结构模板。
+            if (!done(h.value()) && !Set.of("sculk_patch_ancient_city", "sculk_patch_deep_dark").contains(path(h.key()))) continue;
             StringBuilder s = new StringBuilder();
             for (String t : TERRAINS) {
                 var biome = Gen.<Biome>get(Registries.BIOME, BIOMES.get(t));
