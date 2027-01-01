@@ -68,6 +68,7 @@ pub(crate) fn class(bow: fn() -> Box<dyn GoalBehaviour>) -> EntityClass {
         .goal(6, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true })
+        .target_goal(3, Goal::NearestAttackableTarget { target: crate::iron_golem::NAME, must_see: true })
         .can_pick_up_loot(|m| m.data::<SkeletonData>().is_some_and(|d| d.can_pick_up_loot))
         .finalize_spawn(finalize_spawn)
         .sinks()

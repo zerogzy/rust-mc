@@ -35,11 +35,12 @@ use world::{AIR, BiomeKey, BlockId, Column, STONE};
 
 // ---------------- 世界 ----------------
 
-/// y < 64 是石头；`biome` = 到处都是哪个群系，None = 没有群系。
+/// y < 64 是石头；`biome` = 到处都是哪个群系，None = 没有群系；`shade` = 到处晒不到太阳。
 #[derive(Default)]
 pub(crate) struct Flat {
     cells: HashMap<[i32; 3], BlockId>,
     biome: Option<(Arc<Biomes>, &'static str)>,
+    pub(crate) shade: bool,
 }
 
 impl Blocks for Flat {
@@ -55,6 +56,9 @@ impl EditWorld for Flat {
     fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
         self.cells.extend(list.iter().copied());
         !list.is_empty()
+    }
+    fn light(&self, _: IVec3) -> [u8; 2] {
+        [if self.shade { 14 } else { 15 }, 0]
     }
     /// 从写过的方块拼出这一列：玩家走近时引擎照它把兴趣点对一遍。
     fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {

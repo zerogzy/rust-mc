@@ -317,6 +317,9 @@ impl Game {
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 out.ignite.iter().filter(|e| e.0 == n).for_each(|e| p.ignite(e.1));
                 knock_back(p, from, 0.4);
+                for l in out.hit_lifts.iter().filter(|l| l.0 == n) {
+                    p.throw_up(l.1);
+                }
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                 if let Some((_, mob, _)) = by {
                     self.mobs.landed(who, mob);

@@ -33,6 +33,11 @@ impl GoalCtx<'_> {
         self.mobs.world.universal_anger
     }
 
+    /// 规则 `forgive_dead_players` 开着，`e` 是个死了、还没重生的玩家（`NeutralMob.playerDied`）。旁观的分不出来，一起算。
+    pub fn forgives(&self, e: EntityRef) -> bool {
+        self.mobs.world.forgive_dead_players && e.is_player() && self.entity(e).is_none() && self.mobs.player(e.id()).is_some()
+    }
+
     /// 规则 `mob_drops`。
     pub fn mob_drops(&self) -> bool {
         self.mobs.world.drops

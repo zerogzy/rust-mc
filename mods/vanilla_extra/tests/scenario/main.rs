@@ -28,6 +28,8 @@ mod experience_orbs;
 mod exploration_maps;
 mod exploration_maps_jar;
 mod jar_villages;
+mod iron_golem;
+mod iron_golem_jar;
 mod loom;
 mod loom_jar;
 mod loom_screen;

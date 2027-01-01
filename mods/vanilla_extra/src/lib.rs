@@ -22,6 +22,7 @@ pub mod exploration_maps;
 pub mod fish;
 pub mod frosted_ice;
 pub mod husk;
+pub mod iron_golem;
 pub mod items;
 pub mod loom;
 pub mod nether_wart;
@@ -74,6 +75,7 @@ pub fn init(r: &mut Registrar) {
             creeper: creeper::register(r),
             enderman: enderman::register(r),
             husk: husk::register(r),
+            iron_golem: iron_golem::register(r),
             magma_cube: slime::magma_cube(r),
             parched: skeletons::parched(r),
             skeleton: skeleton::register(r),

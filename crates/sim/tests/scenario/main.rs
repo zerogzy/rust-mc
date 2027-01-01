@@ -38,6 +38,7 @@ mod mob_hurt_cooldown;
 mod levels;
 mod mod_attachments;
 mod mod_block_entity;
+mod mod_block_hooks;
 mod mod_capabilities;
 mod mod_commands;
 mod mod_config;
