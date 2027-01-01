@@ -491,7 +491,7 @@ impl LevelData {
             .iter()
             // 手上工具箱开着时的临时格子不存（东西已经写回物品了）
             .filter(|(p, _)| !sim::tech::toolbox::in_hand(**p))
-            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.furnace_times()) || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
+            .filter(|(_, b)| b.sign.is_some() || !b.title.is_empty() || b.items.iter().any(|s| s.is_some()) || !no_data(&b.furnace_times()) || b.furnace_speed.is_some() || b.tech.as_ref().is_some_and(|t| t.worth()) || b.attachments.save().is_some() || b.extra.save().is_some() || b.loot.is_some())
             .map(|(p, b)| Inside::of(*p, b))
             .collect();
         blocks.sort_by_key(|b| b.pos);
@@ -2092,6 +2092,16 @@ mod tests {
         let mut restored = Level::new(1);
         saved.restore(&mut restored, &edits);
         assert_eq!(restored.entities[&p].furnace_times(), times);
+
+        // 命令只写了倍率，空炉没有任何计时值。
+        let furnace = BlockEntity { furnace_speed: Some(2.5), items: vec![None; 3], ..Default::default() };
+        let mut lv = Level::new(1);
+        lv.restore(p, sim::level::kind(id), furnace);
+        let json = serde_json::to_string(&LevelData::capture(&lv, None)).unwrap();
+        let saved: LevelData = serde_json::from_str(&json).unwrap();
+        let mut restored = Level::new(1);
+        saved.restore(&mut restored, &edits);
+        assert_eq!(restored.entities[&p].furnace_speed, Some(2.5));
     }
 
     /// 烟花、地图、展示框、盔甲架、拴绳、蜂巢。
