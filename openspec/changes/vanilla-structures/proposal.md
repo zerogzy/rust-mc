@@ -28,6 +28,8 @@
 
 ### Modified Capabilities
 
+- `vanilla-extra-villages`：「装上就有村庄」核对启用的全部五个结构集，五个集同时启用时仍按种子 12345 核对村庄起点、各片、方块和容器种子。
+
 - `vanilla-structures`：「读数据包和模组 jar 里的结构」里，沉船和埋藏的宝藏也有起点了，别的非拼图式结构仍然没有。
 
 ## Impact
