@@ -470,6 +470,7 @@ fn finalize_spawn(s: &mut SpawnFinish) {
         Why::Reinforcement => "REINFORCEMENT",
         Why::Jockey => "JOCKEY",
         Why::Conversion => "CONVERSION",
+        Why::Event => "EVENT",
         Why::Triggered => "TRIGGERED",
         Why::Structure => "STRUCTURE",
     };

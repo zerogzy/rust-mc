@@ -709,6 +709,10 @@ pub struct Out {
     pub asks: Vec<(u32, crate::hooks::Cmd)>,
     /// 等着掷的交易（vanilla-extra-villager-mob）：生物走完一刻、打开对着它的菜单之前办。
     pub offers: Vec<crate::trading::OfferRequest>,
+    /// 谁变成了谁（编号）：名字、标签由管着它们的一方带过去。
+    pub converted: Vec<(u32, u32)>,
+    /// 哪个玩家做到了什么、对哪几只（编号）：只算他的，和 [`Self::done`] 不一样。
+    pub achieved: Vec<(u32, Trigger, Vec<u32>)>,
     /// 捡走了地上的哪件东西（编号）几个。
     pub picked: Vec<(u32, u8)>,
 }
@@ -1257,7 +1261,8 @@ impl Mobs {
             }
             let fate = self.fate(v, &m, by);
             match fate {
-                harm::Fate::Die => self.loot(v, &m, by, cause),
+                harm::Fate::Die if self.class_killed(v, i, cause, by) => self.loot(v, &m, by, cause),
+                harm::Fate::Die => {}
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }

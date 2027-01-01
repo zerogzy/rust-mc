@@ -47,7 +47,7 @@ impl GoalCtx<'_> {
 
     /// `Level.isBrightOutside`
     pub fn is_bright_outside(&self) -> bool {
-        self.mobs.sky_darken() < 4
+        self.mobs.is_bright_outside()
     }
 
     /// `getLightLevelDependentMagicValue`：眼睛那一格多亮，0..1。
@@ -265,7 +265,8 @@ impl GoalCtx<'_> {
                 continue;
             }
             let v = weight(self, p);
-            if best.is_none_or(|b| v > b.0) {
+            // 负无穷的不要（`RandomPos.generateRandomPos`）
+            if v > best.map_or(f32::NEG_INFINITY, |b| b.0) {
                 best = Some((v, p));
             }
         }
