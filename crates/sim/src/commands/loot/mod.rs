@@ -117,7 +117,7 @@ type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 /// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
 #[derive(Default)]
 pub(crate) struct Loot {
-    pub(crate) world_table: Option<crate::rules::jar::WorldTable>,
+    pub(crate) world_table: Option<Arc<crate::rules::Rules>>,
     vanilla: Option<Arc<Pack>>,
     packs: Arc<Vec<Pack>>,
     /// 在第几个包（0 是官方 jar，后面是 `packs`）的哪个文件。
@@ -126,8 +126,6 @@ pub(crate) struct Loot {
     /// 写得不对的，和原因。
     bad: Mutex<Vec<(Kind, String, String)>>,
     tags: Mutex<Tags>,
-    /// 熔炼配方：物品 id → (产物, 个数)。
-    smelt: OnceLock<HashMap<String, (String, i32)>>,
     /// 能学会的配方：完整 id → 在配方书里有几条。
     recipes: OnceLock<BTreeMap<String, i32>>,
     /// 打开世界时读到的伤害种类，不在 `files` 里。
@@ -537,22 +535,15 @@ impl Loot {
     pub fn recipes(&self) -> &BTreeMap<String, i32> {
         self.recipes.get_or_init(|| {
             let mut all: BTreeMap<String, i32> = vanilla_recipes().map(|(n, shows, _)| (full_id(n), shows)).collect();
+            let rules = self.world_rules();
             for p in self.packs.iter() {
-                for (id, file) in p.data("recipe", ".json") {
-                    let Some(v) = p.read(&file).and_then(|b| json(&b).ok()) else { continue };
-                    let Some(kind) = v["type"].as_str().map(full_id) else { continue };
-                    let kind = kind.strip_prefix("minecraft:").unwrap_or(&kind);
-                    if kind.starts_with("crafting_special_") || matches!(kind, "crafting_decorated_pot" | "brewing") {
+                for (id, _) in p.data("recipe", ".json") {
+                    if rules.loaded_recipes.contains(&id) {
+                        all.insert(id, 1);
+                    } else {
                         all.remove(&id);
-                        continue;
                     }
-                    let n = &v["material_count"];
-                    let shows = if n.is_object() { n["max"].as_i64().unwrap_or(8) - n["min"].as_i64().unwrap_or(1) + 1 } else { 1 };
-                    all.insert(id, shows.clamp(0, 8) as i32);
                 }
-            }
-            if let Some(table) = &self.world_table {
-                all.retain(|id, _| !table.rejected.contains(id));
             }
             all
         })
@@ -560,39 +551,16 @@ impl Loot {
 
     /// 熔炼配方（`RecipeType.SMELTING`）：(产物, 个数)。
     pub fn smelted(&self, id: &str) -> Option<(String, i32)> {
-        if let Some(table) = &self.world_table {
-            let registry = world::blocks::reg();
-            let (stack, _) = table.rules.cook_in("furnace", registry.item(id)?)?;
-            return Some((registry.item_ident(stack.id)?.as_str().to_owned(), i32::from(stack.count)));
+        let registry = world::blocks::reg();
+        let (stack, _) = self.world_rules().cook_in("furnace", registry.item(id)?)?;
+        Some((registry.item_ident(stack.id)?.as_str().to_owned(), i32::from(stack.count)))
+    }
+
+    pub(crate) fn world_rules(&self) -> &crate::rules::Rules {
+        match &self.world_table {
+            Some(table) => table,
+            None => crate::rules::rules(),
         }
-        let all = self.smelt.get_or_init(|| {
-            let mut all = HashMap::new();
-            for p in self.all_packs() {
-                for (_, file) in p.data("recipe", ".json") {
-                    let Some(v) = p.read(&file).and_then(|b| json(&b).ok()).filter(|v| v["type"].as_str().is_some_and(|t| full_id(t) == "minecraft:smelting")) else { continue };
-                    let out = &v["result"];
-                    let Some(to) = out.as_str().or_else(|| out["id"].as_str()) else { continue };
-                    let made = (full_id(to), out["count"].as_i64().unwrap_or(1) as i32);
-                    // 26.3 是 id、`#标签` 或一串 id；1.21.1 是 {item}、{tag}
-                    let one = |v: &serde_json::Value| -> Vec<String> {
-                        let tag = v.as_str().and_then(|s| s.strip_prefix('#')).or_else(|| v["tag"].as_str());
-                        match tag {
-                            Some(t) => self.tag("item", &full_id(t)).map(|l| l.to_vec()).unwrap_or_default(),
-                            None => v.as_str().or_else(|| v["item"].as_str()).map(full_id).into_iter().collect(),
-                        }
-                    };
-                    let from = match &v["ingredient"] {
-                        serde_json::Value::Array(l) => l.iter().flat_map(one).collect(),
-                        v => one(v),
-                    };
-                    for f in from {
-                        all.entry(f).or_insert_with(|| made.clone());
-                    }
-                }
-            }
-            all
-        });
-        all.get(id).cloned()
     }
 }
 
