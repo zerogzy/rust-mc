@@ -34,9 +34,9 @@
 
 ## 5. 熔炉
 
-- [ ] 5.1 导出 `vanilla_cooking.txt`。验证：两次导出一样；条数和官方 jar 里四种烧炼配方一样多；故意给错的 jar 路径时非 0 退出。
+- [x] 5.1 导出 `vanilla_cooking.txt`。验证：两次导出一样；条数和官方 jar 里四种烧炼配方一样多；故意给错的 jar 路径时非 0 退出。
 - [ ] 5.2 子代理写场景测试：「熔炉给经验」。验证：同 1.2。
-- [ ] 5.3 实现 D7。验证：5.2 通过；没有 `RecipesUsed` 的旧存档能读。
+- [x] 5.3 实现 D7。验证：5.2 通过；没有 `RecipesUsed` 的旧存档能读。
 - [ ] 5.4 提交前自查，提交，源码对照（`AbstractFurnaceBlockEntity`、`FurnaceResultSlot`）。验证：同 1.5、1.6。
 
 ## 6. 联机和画面

@@ -235,6 +235,8 @@ pub struct BlockEntity {
     pub extra: crate::block_entity::Extra,
     /// 还没装的战利品表和种子（commands-items design.md D10）：第一次打开时才掷。
     pub loot: Option<(String, i64)>,
+    /// 熔炉一族：哪条配方（完整 id）烧成了几次，经验还没给（`AbstractFurnaceBlockEntity.recipesUsed`，experience-orbs design.md D7）。不发给客户端。
+    pub used: Vec<(crate::item::Name, i32)>,
     /// 蜂箱里的蜜蜂，只在搬走的那份拷贝里有（[`crate::hooks::BlockSnapshot`]）；摆在世界里时记在 `Mobs::hives`。
     pub hive: Option<Box<crate::mob::bee::Hive>>,
 }
@@ -1354,6 +1356,12 @@ impl Edits<'_> {
                     // 没打开过的战利品箱：掷出来再撒
                     self.lv.loot_spill.push((p, t));
                 }
+                // AbstractFurnaceBlockEntity.preRemoveSideEffects；不看规则 block_drops
+                for (id, n) in &be.used {
+                    if let Some(amount) = self.lv.smelt_xp(id, *n) {
+                        self.award(p.as_dvec3() + 0.5, amount);
+                    }
+                }
                 let mut items = be.items;
                 match kind(was) {
                     // 工程师工作台：蓝图能做的那些格子只是显示
@@ -2031,6 +2039,13 @@ impl Edits<'_> {
                         // 湿海绵烘干时，燃料格里的空桶变成水桶
                         if s.name() == "wet_sponge" && be.items[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
                             be.items[1] = Stack::named("water_bucket", 1);
+                        }
+                        // setRecipeUsed
+                        if let Some(id) = rules().cooked_by(reg().block(id).name, s.id) {
+                            match be.used.iter_mut().find(|u| u.0 == id) {
+                                Some(u) => u.1 = u.1.saturating_add(1),
+                                None => be.used.push((id, 1)),
+                            }
                         }
                         be.items[0] = s.with(s.count - 1);
                         let n = be.items[2].clone().map_or(0, |x| x.count);

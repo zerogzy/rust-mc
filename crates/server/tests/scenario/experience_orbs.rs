@@ -41,3 +41,126 @@ fn save_without_orbs_still_loads() {
     assert_eq!(lv.time, 5, "别的数据照常读");
     assert!(lv.orbs.is_empty());
 }
+
+// ---------------- 熔炉给经验 ----------------
+
+use game::access::EditWorld;
+use game::menu::{ContainerInput, SlotRef};
+use game::{Action, Game, NoHost};
+use glam::IVec3;
+use sim::Blocks;
+use sim::hooks::command::PermissionLevel;
+use sim::item::Stack;
+use sim::level::{BlockEntity, kind, slot_count};
+use sim::player::GameMode;
+use sim::uses::Menu;
+use std::sync::Arc;
+use world::{AIR, BlockId, STONE};
+
+/// y < 64 是石头，改过的格子记在表里。
+#[derive(Default)]
+struct Flat(HashMap<[i32; 3], BlockId>);
+
+impl Blocks for Flat {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        self.0.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
+    }
+    fn column_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+}
+
+impl EditWorld for Flat {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.0.extend(list.iter().copied());
+        !list.is_empty()
+    }
+}
+
+const AT: IVec3 = IVec3::new(0, 64, 2);
+const IRON: &str = "minecraft:iron_ingot_from_smelting_raw_iron";
+
+fn fresh_game() -> Game {
+    let mut g = Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
+    g.player.on_ground = true;
+    g.spawned = true;
+    g.inv = Default::default();
+    g.time.speed = 1.0;
+    g.time.paused = false;
+    assert!(g.lv.game_rules.set(sim::gamerules::Rule::SPAWN_MOBS, 0));
+    g.open_own();
+    g
+}
+
+/// 熔炉里真的烧好 3 个铁锭。
+fn smelted() -> (Game, Flat) {
+    let (mut g, mut w) = (fresh_game(), Flat::default());
+    let id = world::id_of("furnace").expect("应有熔炉");
+    w.apply(&[(AT.to_array(), id)]);
+    let mut items = vec![Stack::named("raw_iron", 3), Stack::named("coal", 1)];
+    items.resize(slot_count(id), None);
+    g.lv.restore(AT, kind(id), BlockEntity { items, ..Default::default() });
+    for _ in 0..650 {
+        g.tick(&mut w, &mut NoHost::default());
+    }
+    assert_eq!(g.lv.entities[&AT].items[2], Stack::named("iron_ingot", 3), "前提：烧好了");
+    (g, w)
+}
+
+/// 世界数据写成的 JSON。
+fn saved(g: &Game) -> serde_json::Value {
+    serde_json::to_value(LevelData::capture(&g.lv, None)).expect("写不出世界数据")
+}
+
+/// 读进一局新的；方块改动只有熔炉那一格。
+fn reload(json: serde_json::Value, furnace: BlockId) -> (Game, Flat) {
+    let data: LevelData = serde_json::from_str(&json.to_string()).unwrap_or_else(|e| panic!("读不出世界数据：{e}\n{json}"));
+    let (mut g, mut w) = (fresh_game(), Flat::default());
+    w.apply(&[(AT.to_array(), furnace)]);
+    let column = HashMap::from([(world::height::cell(AT.x, AT.y, AT.z), furnace)]);
+    data.restore(&mut g.lv, &HashMap::from([((AT.x >> 4, AT.z >> 4), Arc::new(column))]));
+    (g, w)
+}
+
+/// 打开熔炉、点一下成品格，返回给了多少经验（进了玩家的加上还在球里的）。
+fn take(g: &mut Game, w: &mut Flat) -> i32 {
+    let id = w.block(AT.x, AT.y, AT.z);
+    g.open_menu(Menu::Furnace(AT), id, w);
+    let slot_num = g.menu.slots.iter().position(|&s| s == SlotRef::Box(2)).expect("应有成品格") as i16;
+    let container_id = g.menu.id;
+    g.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::Pickup }, w);
+    assert_eq!(g.inv.carried, Stack::named("iron_ingot", 3), "前提：拿走了");
+    g.player.xp.total + g.lv.orbs.iter().map(|o| o.value * o.count).sum::<i32>()
+}
+
+/// experience-orbs / 熔炉给经验 / 存和读
+#[test]
+fn furnace_record_survives_save_and_load() {
+    let (g, w) = smelted();
+    let furnace = w.block(AT.x, AT.y, AT.z);
+    let (mut g, mut w) = reload(saved(&g), furnace);
+
+    let line = format!("data get block {} {} {} RecipesUsed.\"{IRON}\"", AT.x, AT.y, AT.z);
+    let o = g.execute(&line, PermissionLevel::Gamemasters, &mut w);
+    assert!(o.error.is_none(), "{line}：{:?}", o.error);
+    assert_eq!(o.results, [(true, 3)], "{line}");
+
+    let n = take(&mut g, &mut w);
+    assert!(n == 2 || n == 3, "3 × 0.7：{n}");
+    assert!(g.lv.entities[&AT].used.is_empty(), "给过就清空");
+}
+
+/// experience-orbs / 熔炉给经验 / 存和读（没有 `RecipesUsed` 字段的旧存档照样能读，炉里的东西还在）
+#[test]
+fn furnace_save_without_recipes_used_still_loads() {
+    let (g, w) = smelted();
+    let furnace = w.block(AT.x, AT.y, AT.z);
+    let mut json = saved(&g);
+    let block = json["blocks"][0].as_object_mut().expect("应存了熔炉");
+    assert!(block.remove("RecipesUsed").is_some(), "前提：新存档里有这个字段，去掉就是旧存档的样子");
+
+    let (mut g, mut w) = reload(json, furnace);
+    assert_eq!(g.lv.entities[&AT].items[2], Stack::named("iron_ingot", 3), "炉里的东西还在");
+    assert!(g.lv.entities[&AT].used.is_empty());
+    assert_eq!(take(&mut g, &mut w), 0, "没有记录就不给");
+}

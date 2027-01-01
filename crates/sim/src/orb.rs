@@ -364,6 +364,14 @@ impl Level {
         }
     }
 
+    /// 用 `recipe` 烧成 `n` 次该给几点，小数按几率进一（`AbstractFurnaceBlockEntity.createExperience`）；没有这条配方是 None。
+    pub fn smelt_xp(&mut self, recipe: &crate::item::Name, n: i32) -> Option<i32> {
+        let all = n as f32 * crate::rules::rules().cook_xp(recipe)?;
+        let part = all - all.floor();
+        let more = part != 0.0 && self.float() < part;
+        Some((all.floor() as i32).saturating_add(more as i32))
+    }
+
     /// `ExperienceOrb.repairPlayerItems`：`amount` 点经验先修装备着的、有经验修补的，返回剩几点。
     /// `gear` 按 [`EquipmentSlot::ALL`] 排。
     pub fn repair_with_xp(&mut self, mut gear: [&mut Slot; 6], mut amount: i32) -> i32 {

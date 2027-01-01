@@ -474,6 +474,9 @@ struct Inside {
     /// 还没装的战利品表和种子（commands-items design.md D10）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     loot: Option<(String, i64)>,
+    /// 熔炉一族烧成过的配方（experience-orbs design.md D7）；没有就不写。
+    #[serde(rename = "RecipesUsed", default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    used: std::collections::BTreeMap<String, i32>,
     /// 蜂箱里的蜜蜂，只有模组带着走的那份有（carryon-logic design.md D2）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hive: Option<HiveData>,
@@ -500,6 +503,7 @@ impl Inside {
             attachments: b.attachments.save(),
             extra: b.extra.save(),
             loot: b.loot.clone(),
+            used: b.used.iter().map(|(id, n)| (id.as_str().to_string(), *n)).collect(),
             hive: b.hive.as_deref().map(|h| HiveData::of(p, h)),
         }
     }
@@ -518,7 +522,7 @@ impl Inside {
         if let Some(m) = &self.extra {
             extra.load(m);
         }
-        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
+        BlockEntity { items, data: self.data, total: self.total, sign, viewers: 0, serial: 0, title: sim::item::Name::new(&self.title), tech: self.tech.clone(), attachments: attachments(&self.attachments, hooks), extra, loot: self.loot.clone(), used: self.used.iter().map(|(id, n)| (sim::item::Name::new(id), *n)).collect(), hive: self.hive.as_ref().map(|h| Box::new(h.back())) }
     }
 }
 

@@ -63,7 +63,7 @@ pub use tree::Parsed;
 
 use crate::hooks::Hooks;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
-use crate::item::Slot;
+use crate::item::{Name, Slot};
 use crate::level::{Level, View};
 use crate::mob::{Mobs, PLAYER};
 use crate::place::Edits;
@@ -461,6 +461,12 @@ pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
     if let Some(id) = crafted_by(out, grid).into_iter().next() {
         lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().cloned().flatten().collect(), ..Done::default() });
     }
+}
+
+/// 玩家从炉子里拿走了用配方 `recipe` 烧成的，`items` 是炉子里现在的东西
+/// （`AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience`）。
+pub fn smelted(lv: &mut Level, recipe: Name, items: &[Slot]) {
+    lv.notes.add(Trigger::RecipeCrafted, || Done { id: recipe.as_str().to_string(), items: items.iter().flatten().cloned().collect(), ..Done::default() });
 }
 
 /// 没写命名空间的补上 `minecraft:`。

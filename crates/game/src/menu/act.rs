@@ -434,7 +434,20 @@ impl Game {
                 Fx::Crafted(out, grid) => sim::commands::crafted(&mut self.lv, out.name(), &grid),
                 Fx::Do(d) => self.home_do(d, w),
                 Fx::Took(f, s) => f(&mut self.lv, &s),
+                Fx::Smelted(p) => self.award_smelted(p, w),
             }
+        }
+    }
+
+    /// 炉子记着的配方在玩家脚下给经验，并让玩家学会，然后清空（`AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience`）。
+    fn award_smelted(&mut self, p: IVec3, w: &mut impl EditWorld) {
+        let Some(be) = self.lv.entities.get_mut(&p).filter(|b| !b.used.is_empty()) else { return };
+        let (used, items) = (std::mem::take(&mut be.used), be.items.clone());
+        for (id, n) in used {
+            // 没有这条配方了（模组拿掉了）
+            let Some(amount) = self.lv.smelt_xp(&id, n) else { continue };
+            self.lv.award(w, self.player.pos, amount);
+            sim::commands::smelted(&mut self.lv, id, &items);
         }
     }
 

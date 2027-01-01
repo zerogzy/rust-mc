@@ -503,3 +503,176 @@ fn 玩家点燃的TNT给经验() {
 fn 没有主人的TNT不给经验() {
     assert_eq!(blow_up_redstone(false), 0);
 }
+
+// ---------------- 熔炉给经验 ----------------
+
+use game::PlayerAct;
+use game::menu::{ContainerInput, SlotRef};
+use sim::item::Slot;
+use sim::level::{BlockEntity, kind, slot_count};
+use sim::uses::Menu;
+
+/// 熔炉在哪；漏斗在它正下方。
+const AT: IVec3 = IVec3::new(0, 64, 2);
+const UNDER: IVec3 = IVec3::new(0, 63, 2);
+const IRON: &str = "minecraft:iron_ingot_from_smelting_raw_iron";
+const DYE: &str = "minecraft:green_dye";
+
+/// 在 `at` 放下 `block`，里面前几格装上 `items`。
+fn place(g: &mut Game, w: &mut Changing, at: IVec3, block: &str, items: Vec<Slot>) {
+    let id = world::id_of(block).expect("应有这个方块");
+    w.apply(&[(at.to_array(), id)]);
+    let mut v = items;
+    v.resize(slot_count(id), None);
+    g.lv.restore(at, kind(id), BlockEntity { items: v, ..Default::default() });
+}
+
+fn run_ticks(g: &mut Game, w: &mut Changing, n: usize) {
+    for _ in 0..n {
+        g.tick(w, &mut NoHost::default());
+    }
+}
+
+/// 生存模式的玩家和一个装好原料、燃料的熔炉，走 `ticks` 刻。`hopper`：下面接一个漏斗。
+fn smelt(raw: u8, coal: u8, hopper: bool, ticks: usize) -> (Game, Changing) {
+    let mut g = game(GameMode::Survival);
+    g.open_own();
+    let mut w = Changing::default();
+    if hopper {
+        place(&mut g, &mut w, UNDER, "hopper", vec![]);
+    }
+    place(&mut g, &mut w, AT, "furnace", vec![Stack::named("raw_iron", raw), Stack::named("coal", coal), None]);
+    run_ticks(&mut g, &mut w, ticks);
+    (g, w)
+}
+
+fn open_furnace(g: &mut Game, w: &mut Changing) {
+    let id = w.block(AT.x, AT.y, AT.z);
+    g.open_menu(Menu::Furnace(AT), id, w);
+}
+
+/// 在开着的熔炉界面里点 `r` 这一格。
+fn click(g: &mut Game, w: &mut Changing, r: SlotRef, button_num: u8, input: ContainerInput) {
+    let slot_num = g.menu.slots.iter().position(|&s| s == r).unwrap_or_else(|| panic!("容器里应有 {r:?}")) as i16;
+    let container_id = g.menu.id;
+    g.act(Action::ContainerClick { container_id, slot_num, button_num, input }, w);
+}
+
+fn furnace_slot(g: &Game, i: usize) -> Option<(&str, u8)> {
+    g.lv.entities[&AT].items[i].as_ref().map(|s| (s.name(), s.count))
+}
+
+/// 炉子记着的 (配方, 次数)，按配方排序。
+fn record(g: &Game) -> Vec<(&str, i32)> {
+    let mut v: Vec<_> = g.lv.entities[&AT].used.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+    v.sort();
+    v
+}
+
+/// 到现在一共给出的经验：已经进了玩家的加上还在球里的（球可能出生在玩家身上、走一刻就被捡走，两处都要算）。
+fn given(g: &Game) -> i32 {
+    g.player.xp.total + g.lv.orbs.iter().map(|o| o.value * o.count).sum::<i32>()
+}
+
+/// experience-orbs / 熔炉给经验 / 拿成品
+#[test]
+fn 拿成品() {
+    let (mut g, mut w) = smelt(10, 2, false, 2100);
+    assert_eq!(furnace_slot(&g, 2), Some(("iron_ingot", 10)), "前提：烧好了 10 个");
+    assert_eq!(record(&g), [(IRON, 10)]);
+    assert_eq!(given(&g), 0, "拿之前不给");
+    assert!(!g.cmd.engine.knows_recipe(IRON), "前提：还没学会");
+
+    open_furnace(&mut g, &mut w);
+    click(&mut g, &mut w, SlotRef::Box(2), 0, ContainerInput::Pickup);
+    assert_eq!(g.inv.carried, Stack::named("iron_ingot", 10), "前提：拿走了");
+    assert_eq!(given(&g), 7);
+    assert_eq!(record(&g), [], "给过就清空");
+    run_ticks(&mut g, &mut w, 1);
+    assert!(g.cmd.engine.knows_recipe(IRON), "拿成品学会用过的配方");
+
+    // 再放一块生铁烧好拿走（上一炉剩下的火还够）
+    let before = given(&g);
+    g.inv.carried = Stack::named("raw_iron", 1);
+    click(&mut g, &mut w, SlotRef::Box(0), 0, ContainerInput::Pickup);
+    run_ticks(&mut g, &mut w, 250);
+    assert_eq!(furnace_slot(&g, 2), Some(("iron_ingot", 1)), "前提：又烧好 1 个");
+    assert_eq!(given(&g), before, "拿之前不给");
+    assert!(g.inv.carried.is_none(), "前提：鼠标空着");
+    click(&mut g, &mut w, SlotRef::Box(2), 0, ContainerInput::Pickup);
+    let got = given(&g) - before;
+    assert!(got == 0 || got == 1, "0.7 点按几率进一：{got}");
+    assert_eq!(record(&g), []);
+}
+
+/// experience-orbs / 熔炉给经验 / 拿成品（shift、数字键、丢出去各给一次并清空记录）
+#[test]
+fn 成品格的几种拿法都只给一次() {
+    use ContainerInput::*;
+    for (what, button, input) in [("shift", 0, QuickMove), ("数字键", 3, Swap), ("丢一个", 0, Throw), ("丢一叠", 1, Throw)] {
+        let (mut g, mut w) = smelt(3, 1, false, 650);
+        assert_eq!((furnace_slot(&g, 2), record(&g), given(&g)), (Some(("iron_ingot", 3)), vec![(IRON, 3)], 0), "{what}：前提");
+        open_furnace(&mut g, &mut w);
+        click(&mut g, &mut w, SlotRef::Box(2), button, input);
+        assert_ne!(furnace_slot(&g, 2), Some(("iron_ingot", 3)), "{what}：前提：拿动了");
+        let n = given(&g);
+        assert!(n == 2 || n == 3, "{what}：3 × 0.7：{n}");
+        assert_eq!(record(&g), [], "{what}");
+        // 格里还有剩的也好、空了也好，再来一次不再给
+        click(&mut g, &mut w, SlotRef::Box(2), button, input);
+        assert_eq!(given(&g), n, "{what}：再拿一次");
+    }
+}
+
+/// experience-orbs / 熔炉给经验 / 拿成品（需求本身：每条配方各按自己的经验算）
+#[test]
+fn 两条配方都给() {
+    // 漏斗把铁锭抽走（记录留着），才烧得进另一种成品
+    let (mut g, mut w) = smelt(3, 1, true, 700);
+    assert_eq!((furnace_slot(&g, 2), record(&g)), (None, vec![(IRON, 3)]), "前提：铁锭抽走了");
+    let o = g.execute("setblock 0 63 2 stone", PermissionLevel::Gamemasters, &mut w);
+    assert!(o.error.is_none() && w.block(UNDER.x, UNDER.y, UNDER.z) == STONE, "前提：漏斗拆了：{:?}", o.error);
+
+    open_furnace(&mut g, &mut w);
+    g.inv.carried = Stack::named("cactus", 2);
+    click(&mut g, &mut w, SlotRef::Box(0), 0, ContainerInput::Pickup);
+    run_ticks(&mut g, &mut w, 450);
+    assert_eq!(furnace_slot(&g, 2), Some(("green_dye", 2)), "前提：烧好了染料");
+    assert_eq!(record(&g), [(DYE, 2), (IRON, 3)]);
+    assert_eq!(given(&g), 0, "前提：还没给过");
+
+    click(&mut g, &mut w, SlotRef::Box(2), 0, ContainerInput::Pickup);
+    // 铁锭 3 × 0.7 给 2 或 3，染料 2 × 1.0 给 2
+    let n = given(&g);
+    assert!(n == 4 || n == 5, "{n}");
+    assert_eq!(record(&g), []);
+}
+
+/// experience-orbs / 熔炉给经验 / 漏斗和拆掉
+#[test]
+fn 漏斗抽走不给拆掉时给() {
+    let (mut g, mut w) = smelt(10, 2, true, 2200);
+    assert_eq!(furnace_slot(&g, 2), None, "前提：成品抽光了");
+    let taken: u32 = g.lv.entities[&UNDER].items.iter().flatten().filter(|s| s.name() == "iron_ingot").map(|s| s.count as u32).sum();
+    assert_eq!(taken, 10, "前提：10 个都在漏斗里");
+    assert_eq!((given(&g), g.lv.orbs.len()), (0, 0), "抽的时候没有经验球");
+    assert_eq!(record(&g), [(IRON, 10)], "记着的留着");
+
+    g.inv.items[0] = Stack::named("iron_pickaxe", 1);
+    g.act(Action::PlayerAction { action: PlayerAct::StartDestroyBlock, pos: AT, direction: IVec3::NEG_Z }, &mut w);
+    for _ in 0..200 {
+        if w.block(AT.x, AT.y, AT.z) == AIR {
+            break;
+        }
+        if !g.hands_begin(&mut w) {
+            g.hands_end(&mut w);
+        }
+    }
+    assert_eq!(w.block(AT.x, AT.y, AT.z), AIR, "前提：熔炉挖掉了");
+    assert_eq!(given(&g), 7);
+    assert_eq!(g.player.xp.total, 0, "前提：还没捡");
+    let center = AT.as_dvec3() + DVec3::splat(0.5);
+    for o in &g.lv.orbs {
+        assert!(o.pos.distance(center) < 1e-6, "球应出在方块中心：{}", o.pos);
+    }
+}

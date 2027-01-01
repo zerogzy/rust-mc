@@ -1,6 +1,6 @@
 //! 配方、掉落表、燃料、堆肥、工具。数据在 data/rules.json（tools/方块导出/rules.py 从 jar 里压出来的）。
 
-use crate::item::{Slot, Stack};
+use crate::item::{Name, Slot, Stack};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -58,6 +58,10 @@ pub struct Rules {
     pub(crate) axe: HashMap<String, (String, String)>,
     /// 模组 jar 的烧炼配方：（炉子的方块短名，物品）→（产出，刻数）（mod-recipes-loot design.md D2）。
     jar_cook: HashMap<(&'static str, BlockId), (Stack, u16)>,
+    /// 熔炉一族烧的是哪条配方：（炉子的方块短名，物品）→ 完整 id；老模块的烧炼没有 id，不在里面（experience-orbs design.md D7）。
+    cooked: HashMap<(&'static str, BlockId), Name>,
+    /// 上面那些配方烧成一次给几点经验（`AbstractCookingRecipe.experience`）。
+    cook_xp: HashMap<Name, f32>,
     /// 模组登记的配方类型的配方。
     pub(crate) custom: crate::recipes::Custom,
     /// 模组 jar 的战利品表和全局修改器。
@@ -81,8 +85,29 @@ pub fn build_with(jars: &modjar::Jars, types: &crate::hooks::DataTypes) -> Rules
     let mut j = base();
     let extra = jar::merge(&mut j, jars, types);
     let mut r = from_json(j);
+    vanilla_cooking(&mut r);
     extra.add(&mut r);
     r
+}
+
+/// 能烧炼的炉子（方块短名）；营火不记配方、不给经验。
+const FURNACES: [&str; 3] = ["furnace", "blast_furnace", "smoker"];
+
+/// 原版烧炼配方的 id 和经验（data/vanilla_cooking.txt，tools/命令导出/recipes.py 导出）。
+fn vanilla_cooking(r: &mut Rules) {
+    for l in include_str!("../data/vanilla_cooking.txt").lines() {
+        let mut f = l.split(' ');
+        let (Some(name), Some(station), Some(from), Some(_), Some(xp)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
+            panic!("vanilla_cooking.txt 坏了：{l}")
+        };
+        let Some(station) = FURNACES.into_iter().find(|s| *s == station) else { continue };
+        let xp = xp.parse().unwrap_or_else(|_| panic!("vanilla_cooking.txt 坏了：{l}"));
+        let id = Name::new(&format!("minecraft:{name}"));
+        r.cook_xp.insert(id, xp);
+        for i in from.split('|').filter_map(|n| reg().item(n)) {
+            r.cooked.entry((station, i)).or_insert(id);
+        }
+    }
 }
 
 pub fn rules() -> &'static Rules {
@@ -218,7 +243,7 @@ fn from_json(mut j: Value) -> Rules {
         Value::Object(m) => m.into_iter().collect(),
         _ => unreachable!("rules.json 没有掉落表"),
     };
-    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
+    Rules { book, shaped, loose, transmute, smelt, campfire, cut, fuel, compost, remain, tags, loot, axe, jar_cook: HashMap::new(), cooked: HashMap::new(), cook_xp: HashMap::new(), custom: Default::default(), jar_loot: Default::default() }
 }
 
 /// 掉落表里要看的东西。
@@ -522,6 +547,17 @@ impl Rules {
     /// 几个（mod-recipes-loot design.md D2）。
     pub fn cook_in(&self, furnace: &str, id: BlockId) -> Option<(Stack, u16)> {
         self.smelt_in(furnace, id).map(|(o, t)| (Stack::new(o, 1), t)).or_else(|| self.jar_cooked(furnace, id))
+    }
+
+    /// 这种炉子（方块短名）烧它用的是哪条配方，先后同 [`Self::cook_in`]；没有 id 的老模块配方是 None。
+    pub(crate) fn cooked_by(&self, furnace: &str, id: BlockId) -> Option<Name> {
+        let station = FURNACES.into_iter().find(|s| *s == furnace)?;
+        self.cooked.get(&(station, id)).cloned()
+    }
+
+    /// 这条烧炼配方烧成一次给几点经验；没有这条配方是 None。
+    pub(crate) fn cook_xp(&self, recipe: &Name) -> Option<f32> {
+        self.cook_xp.get(recipe).copied()
     }
 
     fn jar_cooked(&self, station: &str, id: BlockId) -> Option<(Stack, u16)> {
