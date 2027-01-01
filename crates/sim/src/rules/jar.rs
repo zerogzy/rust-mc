@@ -428,13 +428,27 @@ pub(crate) fn item_ids(j: &Value, v: &Value) -> Result<Vec<BlockId>, String> {
 /// 烧炼配方（`AbstractCookingRecipe.cookingMapCodec`）；`cookingtime` 必须有，`experience` 缺了是 0。返回材料、产出、刻数、经验。
 fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, u16, f32), Fail> {
     let time = v["cookingtime"].as_f64().ok_or("没有 cookingtime")?;
-    let xp = v["experience"].as_f64().unwrap_or(0.0) as f32;
+    let xp = match v.get("experience") {
+        None => 0.0,
+        Some(x) => x.as_f64().ok_or("experience 不是数值")? as f32,
+    };
+    if !(0.0..i32::MAX as f32).contains(&xp) {
+        return Err("experience 超出范围".into());
+    }
     Ok((ingredient_ids(j, &v["ingredient"])?, result_stack(&v["result"])?, time.clamp(1.0, u16::MAX as f64) as u16, xp))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_cooking_xp() {
+        for xp in [json!(-1), json!(1e100), json!("0.5")] {
+            let v = json!({"cookingtime": 200, "experience": xp});
+            assert!(matches!(cooking(&Value::Null, &v), Err(Fail::Bad(msg)) if msg.contains("experience")));
+        }
+    }
 
     /// 26.3 `ItemStackTemplate.CODEC`：count 缺省 1，写了要在 1..=99。
     #[test]

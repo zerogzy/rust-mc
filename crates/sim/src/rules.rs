@@ -102,11 +102,15 @@ const FURNACES: [&str; 3] = ["furnace", "blast_furnace", "smoker"];
 fn vanilla_cooking(r: &mut Rules) {
     for l in include_str!("../data/vanilla_cooking.txt").lines() {
         let mut f = l.split(' ');
-        let (Some(name), Some(station), Some(from), Some(out), Some(xp)) = (f.next(), f.next(), f.next(), f.next(), f.next()) else {
-            panic!("vanilla_cooking.txt 坏了：{l}")
+        let (Some(name), Some(station), Some(from), Some(out), Some(xp), None) = (f.next(), f.next(), f.next(), f.next(), f.next(), f.next()) else {
+            world::log::warn(format!("烧炼配方字段数不对，跳过：{l}"));
+            continue;
         };
         let Some(station) = FURNACES.into_iter().find(|s| *s == station) else { continue };
-        let xp = xp.parse().unwrap_or_else(|_| panic!("vanilla_cooking.txt 坏了：{l}"));
+        let Some(xp) = xp.parse::<f32>().ok().filter(|&v| (0.0..i32::MAX as f32).contains(&v)) else {
+            world::log::warn(format!("烧炼经验不在范围内，跳过：{l}"));
+            continue;
+        };
         let id = Name::new(&format!("minecraft:{name}"));
         r.cook_xp.insert(id, xp);
         // 与 from_json 一样按合入模组后的标签展开。多个标签重叠时以实际产物为准。

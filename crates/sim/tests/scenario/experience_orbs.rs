@@ -80,6 +80,16 @@ fn values(lv: &Level) -> Vec<i32> {
 
 // ---------------- 给经验 ----------------
 
+/// experience-orbs / 给经验 / 大量发放仍按点数和编号余数合并
+#[test]
+fn large_award_preserves_points() {
+    let (w, mut lv) = new();
+    let at = DVec3::new(0.5, 66.0, 0.5);
+    lv.award(&w, at, i32::MAX);
+    assert_eq!(lv.orbs.iter().map(|o| i64::from(o.value) * i64::from(o.count)).sum::<i64>(), i64::from(i32::MAX));
+    assert!(lv.orbs.iter().filter(|o| o.value == 2477).count() <= 40);
+}
+
 /// experience-orbs / 给经验 / 拆开
 #[test]
 fn award_splits_into_sizes() {

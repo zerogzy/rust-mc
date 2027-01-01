@@ -432,6 +432,18 @@ fn unstick(w: &impl Blocks, border: &Bounds, orb: &mut Orb) {
     }
 }
 
+/// 一次给出很多个最大档经验球时，只扫一遍旧球，之后只看刚脱困的新球。
+struct LargeAward {
+    scanned: usize,
+    first: [usize; 40],
+}
+
+impl LargeAward {
+    fn index(amount: i32) -> Option<Self> {
+        (amount >= VALUES[0] * 40).then(|| Self { scanned: 0, first: [usize::MAX; 40] })
+    }
+}
+
 impl Level {
     /// 放一个球进世界，编上号。
     pub fn add_orb(&mut self, mut orb: Orb) {
@@ -468,7 +480,8 @@ impl Level {
     /// 同上，球大致往 `dir` 那边飞（`awardWithDirection`）；`dir` 是零就不管。
     pub fn award_toward(&mut self, w: &impl Blocks, pos: DVec3, dir: DVec3, mut amount: i32) {
         let border = self.border.bounds();
-        while let Some(mut o) = self.next_orb(pos, dir, &mut amount, |p| w.column_loaded(p.x, p.z)) {
+        let mut index = LargeAward::index(amount);
+        while let Some(mut o) = self.next_orb(pos, dir, &mut amount, &mut index, |p| w.column_loaded(p.x, p.z)) {
             unstick(w, &border, &mut o);
             self.add_orb(o);
         }
@@ -477,6 +490,10 @@ impl Level {
     /// 用 `recipe` 烧成 `n` 次该给几点，小数按几率进一（`AbstractFurnaceBlockEntity.createExperience`）；没有这条配方是 None。
     pub fn smelt_xp(&mut self, recipe: &crate::item::Name, n: i32) -> Option<i32> {
         let all = n as f32 * crate::rules::rules().cook_xp(recipe)?;
+        if !(0.0..i32::MAX as f32).contains(&all) {
+            world::log::warn(format!("烧炼配方 {} 的累计经验超出范围，跳过", recipe.as_str()));
+            return None;
+        }
         let part = all - all.floor();
         let more = part != 0.0 && self.float() < part;
         Some((all.floor() as i32).saturating_add(more as i32))
@@ -514,13 +531,26 @@ impl Level {
     }
 
     /// 先并进旁边已有的，遇到新球就让调用者脱困再放进世界，下一次合并看脱困后的位置。
-    fn next_orb(&mut self, pos: DVec3, dir: DVec3, amount: &mut i32, loaded: impl Fn(IVec3) -> bool) -> Option<Orb> {
+    fn next_orb(&mut self, pos: DVec3, dir: DVec3, amount: &mut i32, index: &mut Option<LargeAward>, loaded: impl Fn(IVec3) -> bool) -> Option<Orb> {
         while let Some(&value) = VALUES.iter().find(|v| **v <= *amount) {
             *amount -= value;
             // `tryMergeToExisting`
             let around = Aabb::new(pos - 0.5, pos + 0.5);
             let key = self.int(40) as u32;
-            if let Some(o) = self.orbs.iter_mut().find(|o| o.can_merge(key, value) && o.bbox().intersects(&around) && loaded(o.pos.floor().as_ivec3())) {
+            let near = |o: &Orb| o.bbox().intersects(&around) && loaded(o.pos.floor().as_ivec3());
+            let found = if let Some(cache) = index.as_mut().filter(|_| value == VALUES[0]) {
+                for (i, o) in self.orbs.iter().enumerate().skip(cache.scanned) {
+                    if o.here() && o.value == value && near(o) {
+                        let slot = &mut cache.first[(o.key % 40) as usize];
+                        *slot = (*slot).min(i);
+                    }
+                }
+                cache.scanned = self.orbs.len();
+                self.orbs.get_mut(cache.first[key as usize])
+            } else {
+                self.orbs.iter_mut().find(|o| o.can_merge(key, value) && near(o))
+            };
+            if let Some(o) = found {
                 o.count = o.count.saturating_add(1);
                 o.age = 0;
                 continue;
@@ -535,7 +565,8 @@ impl Edits<'_> {
     /// 见 [`Level::award`]。
     pub fn award(&mut self, pos: DVec3, mut amount: i32) {
         let border = self.lv.border.bounds();
-        while let Some(mut o) = self.lv.next_orb(pos, DVec3::ZERO, &mut amount, |p| self.world.loaded(p.x >> 4, p.z >> 4)) {
+        let mut index = LargeAward::index(amount);
+        while let Some(mut o) = self.lv.next_orb(pos, DVec3::ZERO, &mut amount, &mut index, |p| self.world.loaded(p.x >> 4, p.z >> 4)) {
             unstick(self, &border, &mut o);
             self.lv.add_orb(o);
         }
