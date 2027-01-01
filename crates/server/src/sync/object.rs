@@ -125,7 +125,7 @@ impl Thing {
             (Thing::Moving(p, a), Thing::Moving(q, b)) => (p, a) == (q, b),
             // 自己缩的那点他自己算，被用掉才再发
             (Thing::Cloud(a), Thing::Cloud(b)) => a.uses == b.uses,
-            (Thing::Orb(a), Thing::Orb(b)) => a.value == b.value,
+            (Thing::Orb(a), Thing::Orb(b)) => (a.value, a.following) == (b.value, b.following),
             _ => false,
         }
     }
@@ -149,7 +149,11 @@ impl Thing {
                 s.gear.iter().for_each(|s| slot(&mut o, s));
             }
             Thing::Falling(f) => o.write_var_int(f.id as i32),
-            Thing::Orb(orb) => o.write_var_int(orb.value),
+            Thing::Orb(orb) => {
+                o.write_var_int(orb.value);
+                // 玩家编号从 u32::MAX 倒排，线上用 1 起的序号，0 表示没有目标。
+                o.write_var_int(orb.following.map_or(0, |id| id.wrapping_neg() as i32));
+            }
             Thing::Tnt(t) => {
                 o.write_var_int(t.fuse);
                 o.write_bool(t.barrel);
@@ -259,6 +263,11 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
                 return Err(CodecError::new(format!("经验球点数越界：{value}")));
             }
             let mut orb = sim::orb::Orb::new(pos, vel, value);
+            let target = (i.read_var_int()? as u32).wrapping_neg();
+            if target != 0 && !sim::mob::is_player(target) {
+                return Err(CodecError::new("经验球的跟随目标不是玩家"));
+            }
+            orb.following = (target != 0).then_some(target);
             orb.key = key;
             Thing::Orb(orb)
         }
@@ -283,6 +292,7 @@ fn orb_wire_round_trip() {
         let mut o = sim::orb::Orb::new(pos, DVec3::Y, n);
         o.count = 7;
         o.age = 90;
+        o.following = Some(sim::mob::player_id(2));
         let t = Thing::Orb(o);
         assert_eq!(t.ty(), 9);
         let v = DataValue { id: ALL, serializer: 0, value: t.write(&lv).into() };
@@ -295,6 +305,10 @@ fn orb_wire_round_trip() {
             assert!(read(t.ty(), 42, bad, &v, |_| unreachable!()).is_err());
         }
         let Thing::Orb(b) = result.unwrap() else { panic!("应是经验球") };
+        assert_eq!(b.following, Some(sim::mob::player_id(2)));
+        let mut released = b.clone();
+        released.following = None;
+        assert!(!t.same(&Thing::Orb(released)));
         assert_eq!((b.key, b.pos, b.value, b.count, b.age, b.delta), (42, pos, n, 1, 0, DVec3::ZERO));
     }
 }

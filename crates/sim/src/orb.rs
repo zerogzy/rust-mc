@@ -103,6 +103,13 @@ struct Contact {
     water: bool,
 }
 
+/// 一刻内所有副本复用同一对缓冲。
+#[derive(Default)]
+pub struct ReplayScratch {
+    boxes: Vec<Aabb>,
+    hits: Vec<(f64, IVec3)>,
+}
+
 impl Orb {
     pub fn new(pos: DVec3, delta: DVec3, value: i32) -> Self {
         Self { pos, old: pos, delta, on_ground: false, value, count: 1, age: 0, health: 5, tick: 0, fire: 0, following: None, key: 0, kicks: 0, stuck: None }
@@ -133,7 +140,7 @@ impl Orb {
     }
 
     /// 副本自己走一刻：不合并、不受伤、不消失，这些由服务端说。
-    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near]) {
+    pub fn replay(&mut self, w: &impl Blocks, border: &Bounds, players: &[Near], scratch: &mut ReplayScratch) {
         self.old = self.pos;
         if !w.column_loaded(self.pos.x.floor() as i32, self.pos.z.floor() as i32) {
             return;
@@ -141,8 +148,8 @@ impl Orb {
         // 出现的那一刻由副本跳过。
         self.tick = self.tick.wrapping_add(1);
         self.pushed(w);
-        let (below, fall) = self.fly(w, border, players, None, &mut Vec::new());
-        self.touch(w, &mut Vec::new());
+        let (below, fall) = self.fly(w, border, players, None, &mut scratch.boxes);
+        self.touch(w, &mut scratch.hits);
         self.finish_move(below, fall);
     }
 
@@ -191,6 +198,15 @@ impl Orb {
         // 最近的那个死了就谁也不跟，不去找第二近的
         let to = old.or_else(|| players.iter().filter(|p| far(p) < FOLLOW * FOLLOW).min_by(|a, b| far(a).total_cmp(&far(b)).then_with(|| a.id.cmp(&b.id))).filter(|p| p.alive));
         self.following = to.map(|p| p.id);
+        self.pull(to);
+    }
+
+    // 晚加入时最近者可能已经不是球的目标。副本只按服务端选定的人加速，不用上刻生命值重选。
+    fn follow_replica(&mut self, players: &[Near]) {
+        self.pull(self.following.and_then(|id| players.iter().find(|p| p.id == id)));
+    }
+
+    fn pull(&mut self, to: Option<&Near>) {
         if let Some(p) = to {
             let d = p.pos + DVec3::Y * (p.eye / 2.0) - self.pos;
             let power = 1.0 - d.length() / FOLLOW;
@@ -230,7 +246,11 @@ impl Orb {
             let mut side = || dice.as_deref_mut().map_or(0.0, |d| ((roll_float(d) - roll_float(d)) * 0.2) as f64);
             self.delta = DVec3::new(side(), f64::from(0.2f32), side());
         }
-        self.follow(players);
+        if dice.is_some() {
+            self.follow(players);
+        } else {
+            self.follow_replica(players);
+        }
         // 移动扫过的区域包含起点，通常查一次就能同时判定起点有没有卡住和这一步怎么碰撞。
         let bb = self.bbox();
         let mut reach = bb.expand_towards(self.delta * self.stuck.unwrap_or(DVec3::ONE));
@@ -706,6 +726,22 @@ mod tests {
     use super::*;
 
     /// 26.3 ExperienceOrb.java:156–175 只在新选目标时检查存活；两端等距时按编号消除列表顺序差别。
+    #[test]
+    fn late_replica_keeps_authoritative_target() {
+        let mut o = Orb::new(DVec3::ZERO, DVec3::ZERO, 1);
+        let near = Near { id: 1, pos: DVec3::X, eye: 1.62, alive: true };
+        let old = Near { id: 2, pos: -DVec3::X * 3.0, eye: 1.62, alive: false };
+        o.following = Some(old.id);
+        o.follow_replica(&[near]);
+        assert_eq!((o.following, o.delta), (Some(old.id), DVec3::ZERO));
+        o.follow_replica(&[near, old]);
+        assert!(o.delta.x < 0.0);
+        let before = o.delta;
+        o.following = None;
+        o.follow_replica(&[near]);
+        assert_eq!(o.delta, before);
+    }
+
     #[test]
     fn nearest_and_cached_target() {
         let mut o = Orb::new(DVec3::ZERO, DVec3::ZERO, 1);

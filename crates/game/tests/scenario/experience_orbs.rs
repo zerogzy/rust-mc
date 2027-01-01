@@ -413,6 +413,7 @@ fn 生命值为零还没结算死亡时不捡球() {
     put(&mut g, FEET, 7, 1);
     tick(&mut g);
     assert_eq!(orbs(&g), [(7, 1)]);
+    assert_eq!(g.lv.orbs[0].following, None);
     assert_eq!(xp(&g.player), (0, 0));
 }
 

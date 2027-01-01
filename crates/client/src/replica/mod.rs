@@ -131,7 +131,7 @@ impl Replica {
         self.objects.fly(&w, &border, || players.get_or_init(|| {
             let all = std::iter::once((self.own.id(), me)).chain(self.entities.people.list().iter().map(|p| (p.id, &p.player)));
             all.filter(|(_, p)| p.mode != sim::player::GameMode::Spectator).map(|(id, p)| sim::orb::Near {
-                id, pos: p.pos, eye: p.eye_height_target() as f64, alive: p.alive(),
+                id, pos: p.pos, eye: p.eye_height_target() as f64, alive: p.alive() && p.vitals.health > 0.0,
             }).collect()
         }));
     }

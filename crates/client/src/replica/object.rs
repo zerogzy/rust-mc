@@ -91,11 +91,12 @@ impl Objects {
     /// 一刻的包收完、[`Self::settle`] 之前：没收到新位置的落沙、TNT、瓶子自己走一刻，和服务端算的一样
     /// （openspec 变更 net-entity-pace）。
     pub fn fly<'a>(&mut self, w: &impl Blocks, border: &Bounds, players: impl Fn() -> &'a [sim::orb::Near]) {
+        let mut scratch = sim::orb::ReplayScratch::default();
         for o in self.of.values_mut().filter(|o| !o.fresh) {
             if let Some(Thing::Orb(orb)) = &mut o.thing {
                 orb.age = orb.age.saturating_add(1);
                 if o.glide.on && !o.news {
-                    orb.replay(w, border, players());
+                    orb.replay(w, border, players(), &mut scratch);
                     o.glide.went = true;
                 }
             } else if o.glide.on && !o.news && let Some(t) = &mut o.thing {
@@ -244,9 +245,9 @@ impl Objects {
             (Thing::Tnt(a), Some(Thing::Tnt(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
             (Thing::Thrown(a), Some(Thing::Thrown(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
             (Thing::Orb(a), Some(Thing::Orb(b))) => {
-                let value = a.value;
+                let (value, following) = (a.value, a.following);
                 a.clone_from(b);
-                a.value = value;
+                (a.value, a.following) = (value, following);
             }
             _ => {}
         }

@@ -418,7 +418,7 @@ impl Game {
             if p.mode != GameMode::Spectator && p.vitals.death_time >= 20 {
                 dead.push(sim::orb::Near { id, pos: p.pos, eye: p.eye_height_target() as f64, alive: false });
             }
-            (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), eye: p.eye_height_target() as f64, living: p.alive(), shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
+            (p.mode != GameMode::Spectator && p.vitals.death_time < 20).then(|| sim::level::Body { id, bbox: p.bbox(), eye: p.eye_height_target() as f64, living: p.alive() && p.vitals.health > 0.0, shift, on_ground: p.on_ground, kind: None, free: free_slots(inv) })
         };
         if self.present {
             list.extend(body(self.id, &self.player, &self.inv, shift));
