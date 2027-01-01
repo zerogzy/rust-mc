@@ -833,3 +833,209 @@ fn hopper_unpacks_a_loot_chest_elsewhere() {
     assert_eq!(got, [("stone".to_string(), 3)]);
     assert!(g.lv.entities.get(&hopper).is_none(), "主世界的同一格没有东西");
 }
+
+/// 把真实区块仓库接到游戏刻，加载票、延迟写入和读取都由仓库处理。
+struct TicketWorld {
+    store: world::chunks::ChunkStore,
+    lights: world::lights::Lights,
+}
+
+impl Blocks for TicketWorld {
+    fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
+        if !self.store.height().contains(y) {
+            return AIR;
+        }
+        self.store.block(x, y, z).unwrap_or(AIR)
+    }
+
+    fn column_loaded(&self, x: i32, z: i32) -> bool {
+        self.store.column_loaded(x, z)
+    }
+
+    fn height(&self) -> LevelHeight {
+        self.store.height()
+    }
+}
+
+impl EditWorld for TicketWorld {
+    fn apply(&mut self, list: &[([i32; 3], BlockId)]) -> bool {
+        self.store.set_blocks(list)
+    }
+
+    fn turn_to(&mut self, to: Identifier) -> bool {
+        self.store.turn_to(to, &mut self.lights)
+    }
+
+    fn secondary_store(&mut self) -> Option<(&mut world::chunks::ChunkStore, &mut world::lights::Lights)> {
+        Some((&mut self.store, &mut self.lights))
+    }
+
+    fn light(&self, p: IVec3) -> [u8; 2] {
+        let (sky, block) = self.lights.light_at(p.x, p.y, p.z);
+        [sky, block]
+    }
+}
+
+fn ticket_game(mods: &[&ModDef]) -> (Game, TicketWorld) {
+    use world::generator::{GeneratorContext, LevelStem, Registry, flat_id};
+    use world::terrain_gen::Terrain;
+
+    let (mut g, mut flat) = game(mods, &[cave()]);
+    let dimension = inside(&mut g, &mut flat, cave(), |g, _| (*g.lv.kind).clone());
+    // 和服务端的卸载岩浆场景一样，洞穴在 y=0 铺基岩、y=1 铺石头。
+    let stem = LevelStem {
+        dimension,
+        generator: flat_id(),
+        settings: serde_json::json!({"settings": {"layers": [
+            {"block": "minecraft:bedrock", "height": 1},
+            {"block": "minecraft:stone", "height": 1}
+        ]}}),
+    };
+    let context = GeneratorContext {
+        seed: 1,
+        settings: &stem.settings,
+        dimension: &stem.dimension,
+        jar: None,
+        bare: &[],
+        generated: &Default::default(),
+        table: None,
+        biome_tags: &Default::default(),
+        packs: &[],
+    };
+    let terrain = Registry::builtin().create(flat_id(), stem.clone(), &context).expect("前提：洞穴超平坦可生成");
+    let main = Arc::new(Terrain::flat());
+    g.lv.kind = Arc::new(main.stem().dimension.clone());
+    let pools = Arc::new(jobs::pools_of(1));
+    let lights = world::lights::Lights::new(main.height(), pools.clone());
+    let mut store = world::chunks::ChunkStore::new(main, 1, pools);
+    store.add_dimension(cave(), Arc::new(terrain));
+    (g, TicketWorld { store, lights })
+}
+
+// level-set / 没人的世界停下来 / F4：卸载列的刀片刺网不扎牛
+#[test]
+fn unloaded_razor_wire_does_not_hurt_cows() {
+    const LOADED: IVec3 = IVec3::new(8, 2, 8);
+    const UNLOADED: IVec3 = IVec3::new(40, 2, 8);
+    // 刺网和冲压机都在内置的科技注册表里，无须在场景进程中安装模组。
+    const WIRE: &str = "immersiveengineering:razor_wire";
+    static MOD: ModDef = ModDef {
+        id: "rmc_test_cave_razor_wire",
+        deps: &[],
+        init: |r| {
+            r.on_level_tick(|ev| {
+                if ev.dimension() == cave() && !ev.edits.lv.forceloads.contains(&(2, 0)) && ev.edits.get(LOADED) == AIR {
+                    for at in [LOADED, UNLOADED] {
+                        ev.edits.set(at, id(WIRE));
+                    }
+                }
+            });
+        },
+    };
+    let (mut g, mut w) = ticket_game(&[&MOD]);
+    g.in_level(cave(), &mut w, |g, _| g.lv.forceloads.extend([(0, 0), (2, 0)])).unwrap();
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    let [(loaded, loaded_health), (unloaded, unloaded_health)] = g.in_level(cave(), &mut w, |g, w| {
+        let cows = [LOADED, UNLOADED].map(|at| {
+            assert!(w.column_loaded(at.x, at.z), "前提：两列最初都已加载");
+            assert_eq!(w.block(at.x, at.y, at.z), AIR);
+            let cow = g.mobs.spawn(Kind::Cow, at.as_dvec3() + DVec3::new(0.5, 0.15, 0.5), false, false);
+            (cow, g.mobs.get(cow).unwrap().health)
+        });
+        assert!(g.lv.forceloads.remove(&(2, 0)));
+        cows
+    }).unwrap();
+
+    // 撤票的这刻末尾写刺网，下一刻生物碰撞才读到它。
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    g.in_level(cave(), &mut w, |g, w| {
+        assert!(w.column_loaded(LOADED.x, LOADED.z));
+        assert!(!w.column_loaded(UNLOADED.x, UNLOADED.z));
+        for (at, cow, health) in [(LOADED, loaded, loaded_health), (UNLOADED, unloaded, unloaded_health)] {
+            assert!(reg().same_block(w.block(at.x, at.y, at.z), id(WIRE)), "前提：处理器写入的刺网可读");
+            let cow = g.mobs.get(cow).expect("前提：碰到刺网前牛还在");
+            assert_eq!(cow.health, health);
+            let cell = sim::Aabb::new(at.as_dvec3(), at.as_dvec3() + 1.0);
+            assert!(cell.intersects(&cow.bbox().deflate(1e-5)), "前提：牛的碰撞箱和刺网在同一格");
+        }
+    }).unwrap();
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    g.in_level(cave(), &mut w, |g, _| {
+        assert_eq!(
+            g.mobs.get(loaded).expect("已加载列的牛应还在").health,
+            loaded_health - sim::tech::razor::damage(0),
+            "已加载列里的牛应被刺网扎一下"
+        );
+        assert_eq!(
+            g.mobs.get(unloaded).expect("卸载列的牛应还在").health,
+            unloaded_health,
+            "卸载列里的牛不该被刺网扎"
+        );
+    }).unwrap();
+}
+
+// level-set / 没人的世界停下来 / S4：卸载列的冲压机不收掉落的铁锭
+#[test]
+fn unloaded_metal_press_does_not_take_ingots() {
+    use sim::tech::machine::Mb;
+    use sim::tech::multiblock::{find, layout};
+
+    const ORIGIN: IVec3 = IVec3::new(40, 2, 8);
+    const PORT: IVec3 = IVec3::new(0, 1, 0);
+    let template = find("metal_press").expect("前提：有金属冲压机模板");
+    let (mut g, mut w) = ticket_game(&[]);
+    g.in_level(cave(), &mut w, |g, _| assert!(g.lv.forceloads.insert((2, 0)))).unwrap();
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    let master = ORIGIN + template.master;
+    let input = ORIGIN + PORT;
+    let pos = input.as_dvec3() + DVec3::new(0.5, 0.25, 0.5);
+    let ingot = Stack::named("iron_ingot", 1).expect("前提：有铁锭");
+    let (item, input_state) = g.in_level(cave(), &mut w, |g, w| {
+        let (blocks, trigger) = layout(template, ORIGIN, false, 0);
+        assert!(blocks.iter().all(|(p, _)| w.column_loaded(p.x, p.z)), "前提：整台冲压机所在的列已加载");
+        let blocks: Vec<_> = blocks.into_iter().map(|(p, state)| (p.to_array(), state)).collect();
+        assert!(w.apply(&blocks), "前提：模板方块已摆入区块仓库");
+        let use_at = Use { pos: trigger, face: sim::place::S, point: trigger.as_dvec3() + 0.5, inside: false, yaw: 0.0, pitch: 0.0, shift: false };
+        let input_state = edit(w, &mut g.lv, |e| {
+            assert!(e.ie_hammer(&use_at), "前提：按模板摆放的冲压机能成形");
+            let state = e.get(input);
+            assert_eq!(e.mb_master(input, state), Some((master, PORT)), "前提：铁锭要放在真实的送料口");
+            e.mb_prepare(master, Mb::MetalPress);
+            state
+        });
+        assert_eq!(w.block(input.x, input.y, input.z), input_state);
+        assert!(g.lv.entities[&master].items[0].is_none(), "前提：冲压机没有模具");
+        g.drops.spawn_item(pos, DVec3::ZERO, ingot.clone(), 10);
+        assert!(g.lv.forceloads.remove(&(2, 0)));
+        (g.drops.list.last().unwrap().id, input_state)
+    }).unwrap();
+
+    let assert_waiting = |g: &mut Game, w: &mut TicketWorld| {
+        g.in_level(cave(), w, |g, w| {
+            assert!(!w.column_loaded(input.x, input.z), "前提：撤票后送料口所在的列已卸载");
+            assert_eq!(w.block(input.x, input.y, input.z), input_state, "前提：卸载后仍能读到已成形的送料口");
+            let drop = g.drops.list.iter().find(|d| d.id == item).expect("卸载列的冲压机不该吃掉铁锭");
+            assert!(drop.stack.same(&ingot));
+            assert_eq!((drop.stack.count, drop.pos, drop.age), (ingot.count, pos, 0));
+            assert!(g.lv.entities[&master].tech.as_ref().unwrap().procs.is_empty(), "卸载列的冲压机不该开始加工");
+        }).unwrap();
+    };
+
+    // 最后一张票撤掉后的宽限期内，空模具的送料口仍不该吃掉铁锭。
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    assert_waiting(&mut g, &mut w);
+    g.in_level(cave(), &mut w, |g, _| {
+        let mold = Stack::named("mold_plate", 1).expect("前提：有压板模具");
+        g.lv.entities.get_mut(&master).unwrap().items[0] = Some(mold);
+    }).unwrap();
+    // 装模具后仍要等加载，恢复加载才会收下同一枚铁锭。
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    assert_waiting(&mut g, &mut w);
+    g.in_level(cave(), &mut w, |g, _| assert!(g.lv.forceloads.insert((2, 0)))).unwrap();
+    assert!(g.tick(&mut w, &mut NoHost).ran);
+    g.in_level(cave(), &mut w, |g, w| {
+        assert!(w.column_loaded(input.x, input.z));
+        assert!(!g.drops.list.iter().any(|d| d.id == item), "重新加载后冲压机应收下铁锭");
+        assert_eq!(g.lv.entities[&master].tech.as_ref().unwrap().procs.len(), 1, "应该开始一份冲压工序");
+    }).unwrap();
+}

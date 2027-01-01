@@ -27,7 +27,7 @@ use sim::level::{self, BlockEntity, Moving, TICK_VANILLA};
 use sim::mob::Kind;
 use sim::place::dir_of;
 use sim::player::GameMode;
-use sim::things::Frame;
+use sim::things::{Frame, Stand};
 use world::chunks::Center;
 use world::generated::Generated;
 use world::{BlockId, Identifier, reg};
@@ -511,16 +511,21 @@ fn 两个维度存了再开() {
 
 /// 安装把主世界建筑高度缩到 0～127 的超平坦数据包。
 fn pack_short_overworld(root: &Root, settings: Value) -> PathBuf {
-    let short_overworld = json!({
+    pack_flat_overworld(root, "short-overworld", 0, 128, settings)
+}
+
+/// 安装指定建筑高度和地层的主世界超平坦数据包。
+fn pack_flat_overworld(root: &Root, name: &str, min_y: i32, height: i32, settings: Value) -> PathBuf {
+    let overworld = json!({
         "type": {
             "has_skylight": false, "has_ceiling": true, "has_ender_dragon_fight": false,
-            "coordinate_scale": 1.0, "min_y": 0, "height": 128, "logical_height": 128,
+            "coordinate_scale": 1.0, "min_y": min_y, "height": height, "logical_height": height,
             "infiniburn": "#minecraft:infiniburn_overworld", "ambient_light": 0.0,
             "monster_spawn_light_level": 7, "monster_spawn_block_light_limit": 0
         },
         "generator": { "type": "minecraft:flat", "settings": settings }
     });
-    pack_with_dimensions(&root.world().join("datapacks"), "short-overworld", &[("minecraft/dimension/overworld.json", short_overworld)])
+    pack_with_dimensions(&root.world().join("datapacks"), name, &[("minecraft/dimension/overworld.json", overworld)])
 }
 
 // level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（第三轮 F1：熔炉熄火后与临时地形相同）
@@ -572,6 +577,67 @@ fn 熔炉熄火后与临时地形相同仍保留物品() {
     assert_eq!(saved.items, items);
     assert_eq!(saved.data[0], 0);
     r.close();
+}
+
+// level-set / 一局里有哪些世界 / 需求的说明：同一个 id 以数据包的为准（第四轮 F1、S2：洞穴熔炉）
+#[test]
+fn 洞穴熔炉熄火后与临时地形相同仍保留物品() {
+    let root = Root::new("level-cave-furnace-layer");
+    add_flat_cave(&root);
+    let with = With::default();
+    let at = IVec3::new(2, 2, 3);
+    let lit = world::id_of("furnace[facing=north,lit=true]").unwrap();
+    let unlit = world::id_of("furnace[facing=north,lit=false]").unwrap();
+    let items = vec![None, None, Some(Stack::named("iron_ingot", 3).unwrap())];
+
+    let mut r = with.open(&root);
+    r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forceloads.insert((0, 0)), "前提：存下强制加载票，让无人的洞穴也走刻");
+        load_origin(g, w);
+        check_block(w, at, world::AIR);
+        set_in(w, at, lit);
+        g.lv.restore(at, level::kind(lit), BlockEntity { items: items.clone(), data: [1, 20, 0, 0], ..Default::default() });
+    });
+    r.close();
+
+    // 保留原包的维度类型和两层地形，让后来启用的包在上面铺一层熔炉。
+    let datapacks = root.world().join("datapacks");
+    let dim_file = "rmc_test/dimension/cave.json";
+    let mut cave = read_json(&datapacks.join("cave/data").join(dim_file));
+    cave["generator"]["settings"]["layers"].as_array_mut().unwrap().push(json!({ "block": "minecraft:furnace", "height": 1 }));
+    let pack = pack_with_dimensions(&datapacks, "cave-furnace-override", &[(dim_file, cave)]);
+    let mut r = with.open(&root);
+    r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forceloads.contains(&(0, 0)), "前提：读回洞穴的强制加载票");
+        load_origin(g, w);
+        check_block(w, at + IVec3::X, unlit);
+        check_block(w, at, lit);
+        let saved = g.lv.entities.get(&at).expect("前提：读回点燃的熔炉数据");
+        assert_eq!(saved.items, items);
+        assert_eq!(saved.data[0], 1);
+    });
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：从主世界推进了一刻");
+    r.in_level(CAVE, |g, w| {
+        check_block(w, at, unlit);
+        assert_eq!(g.lv.entities[&at].data[0], 0, "洞穴的熔炉应耗尽燃烧时间");
+    });
+    r.close();
+
+    let reopen = |base: BlockId| {
+        let mut r = with.open(&root);
+        r.in_level(CAVE, |g, w| {
+            load_origin(g, w);
+            check_block(w, at + IVec3::X, base);
+            check_block(w, at, unlit);
+            let saved = g.lv.entities.get(&at).expect("重开洞穴应读回熄火的熔炉数据");
+            assert_eq!(saved.items, items);
+            assert_eq!(saved.data[0], 0);
+        });
+        r.close();
+    };
+    reopen(unlit);
+    fs::remove_dir_all(pack).unwrap();
+    reopen(world::AIR);
 }
 
 // level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（熔炉里的物品和燃烧时间）
@@ -670,6 +736,58 @@ fn 主世界恢复高度后熔炉里的物品还在() {
     assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：恢复高度的主世界又走了一刻");
     check_block(&r.w, moving_at, diamond_block);
     assert!(!r.g.lv.moving.contains_key(&moving_at), "钻石块落定后应清掉移动记录");
+}
+
+// level-set / 一局里有哪些世界 / 盖掉主世界的数据包拿掉了（第四轮 F3、S3：抬高底部后的虚空）
+#[test]
+fn 主世界抬高底部后照常处理虚空中的实体和玩家() {
+    let root = Root::new("level-raised-overworld-void");
+    let with = With::default();
+    let player_at = DVec3::new(2.5, -60.0, 3.5);
+    let stand_at = DVec3::new(5.5, -60.0, 6.5);
+    let drop_at = DVec3::new(8.5, -60.0, 9.5);
+    let diamond = Stack::named("diamond", 1).expect("前提：有钻石这种物品");
+    let elytra = Stack::named("elytra", 1).expect("前提：有鞘翅这种装备");
+    let gear = [Some(elytra), None, None];
+
+    let mut r = with.open(&root);
+    assert_eq!(r.g.lv.kind.height.min_y(), -64, "前提：原来是普通超平坦世界");
+    load_origin(&r.g, &mut r.w);
+    r.g.place(player_at, 0.0, 0.0);
+    r.g.lv.stands.push(Stand { pos: stand_at, old: stand_at, vel: DVec3::ZERO, yaw: 0.0, gear, hit: 0, on_ground: true, key: 0 });
+    r.g.drops.spawn_item(drop_at, DVec3::ZERO, diamond, 10);
+    r.close();
+
+    let pack = pack_flat_overworld(&root, "raised-overworld", 16, 384, world::flat::default_settings()["settings"].clone());
+    let mut r = with.open(&root);
+    let height = r.g.lv.kind.height;
+    assert_eq!((height.min_y(), height.max_y(), height.void()), (16, 399, -48.0), "前提：数据包抬高了建筑底部和虚空界线");
+    load_origin(&r.g, &mut r.w);
+    let [stand] = r.g.lv.stands.as_slice() else { panic!("前提：走刻前读回了唯一的盔甲架") };
+    assert_eq!((stand.pos, stand.gear), (stand_at, gear));
+    let [drop] = r.g.drops.list.as_slice() else { panic!("前提：走刻前读回了唯一的掉落物") };
+    assert_eq!((drop.pos, drop.stack), (drop_at, diamond));
+    assert_eq!(r.g.player.mode, GameMode::Survival);
+    assert_eq!(r.g.player.pos, player_at, "应把玩家读回原来的位置");
+    assert_eq!(r.g.player.vitals.health, 20.0, "前提：玩家走刻之前满血");
+
+    // 三者都在虚空界线以下，加载所在列后走一刻。
+    assert!(r.g.tick(&mut r.w, &mut NoHost).ran, "前提：抬高底部的主世界走了一刻");
+    assert!(r.g.lv.stands.is_empty(), "盔甲架应在虚空中被丢弃");
+    assert!(r.g.drops.list.is_empty(), "钻石应被丢弃，盔甲架的装备也不应掉出来");
+    assert!(r.g.player.pos.y < height.void(), "玩家仍应在虚空界线以下");
+    assert_eq!(r.g.player.vitals.health, 16.0, "生存玩家应受到 4 点虚空伤害");
+    let pos = r.g.player.pos;
+    r.close();
+
+    fs::remove_dir_all(pack).unwrap();
+    let r = with.open(&root);
+    assert_eq!(r.g.lv.kind.height.min_y(), -64, "移除数据包后应恢复原来的建筑底部");
+    assert!(r.g.lv.stands.is_empty(), "被丢弃的盔甲架及其装备不应重新出现");
+    assert!(r.g.drops.list.is_empty(), "被丢弃的钻石不应重新出现");
+    assert_eq!(r.g.player.pos, pos, "应读回受伤时存下的位置");
+    assert_eq!(r.g.player.vitals.health, 16.0, "应读回受到虚空伤害后的生命值");
+    r.close();
 }
 
 // reserved-chunks / 划出来的区块不归生成器管 / 改动存得下

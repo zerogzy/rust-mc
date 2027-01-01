@@ -2223,6 +2223,13 @@ mod tests {
         vec![((-33, 40), Arc::new(a)), ((5, -1), Arc::new(b))]
     }
 
+    #[test]
+    fn 蜂巢计时读回时限制到原版整数范围() {
+        let guest = bee::Guest { ticks: u32::MAX, min: u32::MAX, ..Default::default() };
+        let hive = HiveData::of(IVec3::ZERO, &bee::Hive { bees: vec![guest] }).back();
+        assert_eq!((hive.bees[0].ticks, hive.bees[0].min), (i32::MAX as u32, i32::MAX as u32));
+    }
+
     /// 写坏的大刻数读回来，往后走很多刻也还在包收得下的范围里（`sync/object.rs`）。
     #[test]
     fn broken_cloud_ticks_leave_room() {

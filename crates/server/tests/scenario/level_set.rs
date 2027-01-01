@@ -652,6 +652,37 @@ fn 噪声设置不对的维度() {
     }
 }
 
+// level-set / design.md D4 / F6：生物群系来源缺必填字段时拒绝打开
+#[test]
+fn 生物群系来源缺字段就打不开() {
+    const DEEP: &str = "rmc_test:biome_source";
+    const FILE: &str = "rmc_test/dimension/biome_source.json";
+    let with = With { jar: Some(JAR.clone()), ..With::default() };
+    for (field, source) in [
+        ("biome", json!({ "type": "minecraft:fixed", "biome": "minecraft:plains" })),
+        ("preset", json!({ "type": "minecraft:multi_noise", "preset": "minecraft:nether" })),
+    ] {
+        let root = Root::new(&format!("set-biome-source-{field}"));
+        let mut dim = noise(OVERWORLD, OVERWORLD);
+        dim["generator"]["biome_source"] = source;
+        add_pack(&root, "a", &[(FILE, dim.clone())]);
+        {
+            // 来源写得对时，只跳过引擎还不支持的维度。
+            let log = world::log::Capture::start();
+            assert_eq!(with.look(&root).names(), [OVERWORLD]);
+            let lines = log.lines();
+            let source_type = dim["generator"]["biome_source"]["type"].as_str().unwrap();
+            assert!(lines.iter().any(|line| line.contains(DEEP) && line.contains(source_type)), "应警告并跳过 {source_type}：{lines:?}");
+        }
+
+        // 保留生成器和噪声设置，只去掉来源自己的必填字段。
+        assert!(dim["generator"]["biome_source"].as_object_mut().unwrap().remove(field).is_some());
+        add_pack(&root, "a", &[(FILE, dim)]);
+        let why = with.refused(&root);
+        assert!(why.contains(DEEP) && why.contains("biome_source"), "去掉 {field} 后应指出写错的维度和字段：{why}");
+    }
+}
+
 // level-set / design.md D4：带条件的维度文件跳过，存档里同一个 id 的接着用
 #[test]
 fn 带条件的维度文件() {
@@ -843,6 +874,10 @@ fn 洞穴里只有方块光没有天空光() {
         g.prepare_beside(w);
         assert_eq!(w.lights().light_at(3, 5, 2), (0, 14));
         assert_eq!(w.lights().light_at(3, 120, 2), (0, 0));
+        // 客户端上传的是原始列，不经过 light_at。
+        let col = w.lights().column(0, 0).unwrap();
+        assert_eq!(col.get(3, 5, 2) & 0xff, 14);
+        assert_eq!(col.get(3, 120, 2) & 0xff, 0);
     });
     r.close();
 }
@@ -924,6 +959,64 @@ fn 洞穴未加载列里的钻石不会被岩浆烧掉() {
         assert_eq!(w.block(UNLOADED.x, UNLOADED.y, UNLOADED.z), AIR);
         let drop = g.drops.list.iter().find(|d| d.id == unloaded_id).expect("远列重新加载后应还有原来的钻石");
         assert_eq!((drop.stack, drop.age, drop.picked), (diamond, 1, None));
+    });
+    r.close();
+}
+
+// level-set / 没人的世界停下来 / F5、S5：漏斗不能吸相邻未加载列里的掉落物
+#[test]
+fn 洞穴漏斗只能吸已加载列里的掉落物() {
+    const EDGE: IVec3 = IVec3::new(15, 5, 8);
+    const CONTROL: IVec3 = IVec3::new(15, 5, 12);
+    const ACROSS: DVec3 = DVec3::new(16.0625, 6.0, 8.5);
+
+    let root = Root::new("set-unloaded-drop-hopper");
+    add_flat_cave(&root);
+    let mut r = With::default().open(&root);
+    let tick = |r: &mut Rig| r.in_level(OVERWORLD, |g, w| assert!(g.tick(w, &mut NoHost).ran));
+    let hopper = world::id_of("minecraft:hopper[facing=down,enabled=true]").expect("前提：有启用的漏斗");
+    let diamond = Stack::named("diamond", 3).expect("前提：有钻石物品");
+    let cobble = Stack::named("cobblestone", 2).expect("前提：有圆石物品");
+    let contents = |g: &Game, at| {
+        g.lv.entities.get(&at).expect("漏斗应有方块实体").items.iter().flatten().copied().collect::<Vec<_>>()
+    };
+
+    let [across_id, control_id] = r.in_level(CAVE, |g, w| {
+        assert!(g.lv.forceloads.insert((0, 0)));
+        assert!(g.lv.forceloads.insert((1, 0)));
+        g.prepare_beside(w);
+        assert!(w.column_loaded(15, 8) && w.column_loaded(16, 8), "前提：两列最初都已加载");
+        for at in [EDGE, CONTROL] {
+            assert!(w.store.set_block(at.x, at.y, at.z, hopper));
+            g.lv.restore(at, sim::level::kind(hopper), sim::level::BlockEntity { items: vec![None; 5], ..Default::default() });
+        }
+        // 钻石中心在邻列，但宽 0.25 的碰撞箱伸进漏斗上方。先放钻石，再放同列对照的圆石。
+        let ids = [(ACROSS, diamond), (DVec3::new(15.9375, 6.0, 12.5), cobble)].map(|(pos, stack)| {
+            g.drops.spawn_item(pos, DVec3::ZERO, stack, 0);
+            g.drops.list.last().unwrap().id
+        });
+        assert!(g.lv.forceloads.remove(&(1, 0)));
+        ids
+    });
+
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(w.column_loaded(15, 8) && !w.column_loaded(16, 8), "前提：漏斗列仍加载，钻石所在列已卸载");
+        assert_eq!(contents(g, CONTROL), [cobble], "对照漏斗应吸到同列的圆石");
+        assert!(!g.drops.list.iter().any(|d| d.id == control_id), "圆石应从掉落物列表移除");
+        assert!(contents(g, EDGE).is_empty(), "边界漏斗不能吸未加载列里的钻石");
+        let drop = g.drops.list.iter().find(|d| d.id == across_id).expect("未加载列里应保留原来的钻石");
+        assert_eq!((drop.pos, drop.stack, drop.age, drop.picked), (ACROSS, diamond, 0, None));
+        assert!(g.lv.forceloads.insert((1, 0)));
+    });
+
+    // 只恢复邻列的票，原来的钻石在重新加载的当刻就能被吸走。
+    tick(&mut r);
+    r.in_level(CAVE, |g, w| {
+        assert!(w.column_loaded(16, 8), "前提：邻列已重新加载");
+        assert_eq!(contents(g, EDGE), [diamond], "边界漏斗应吸到原来整叠钻石");
+        assert!(!g.drops.list.iter().any(|d| d.id == across_id), "钻石应从掉落物列表移除");
+        assert_eq!(contents(g, CONTROL), [cobble], "对照漏斗里的圆石仍在");
     });
     r.close();
 }

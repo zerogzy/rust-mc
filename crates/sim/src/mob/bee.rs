@@ -628,5 +628,8 @@ mod tests {
         assert_eq!(g.ticks, i32::MAX as u32);
         g.wait();
         assert_eq!(g.ticks, i32::MAX as u32);
+        g.ticks = u32::MAX;
+        g.wait();
+        assert_eq!(g.ticks, i32::MAX as u32);
     }
 }

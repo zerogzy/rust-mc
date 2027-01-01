@@ -944,16 +944,31 @@ fn light_upload(col: [i32; 2], l: std::sync::Arc<world::light::ColumnLight>, win
     gfx::LightColumn { col, window, source: std::sync::Arc::new(LightRows(l)) }
 }
 
+fn light_window_origin(height: world::LevelHeight, y: i32, current: i32) -> i32 {
+    let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
+    if (112..240).contains(&(y - current)) || (current == bottom && y < bottom + 112) || (current == top && y >= top) {
+        return current;
+    }
+    ((y - 144).div_euclid(64) * 64).clamp(bottom, top)
+}
+
+#[test]
+fn 矮世界的光照窗口从世界底部开始() {
+    for min in [-64, 0, 16] {
+        for size in [128, 256] {
+            let height = world::LevelHeight::new(min, size).unwrap();
+            for y in [min + 4, 120, height.max_y()] {
+                assert_eq!(light_window_origin(height, y, 0), min);
+            }
+        }
+    }
+}
+
 impl App {
     /// 相机上下走远了：光照换一段高度，全部重传。
     fn move_light_window(&mut self) {
         let y = self.camera.game.player.pos.y as i32;
-        let height = self.streamer.height();
-        let (bottom, top) = (height.min_y(), height.end() - gfx::lightvol::HEIGHT as i32);
-        if (112..240).contains(&(y - self.light_window)) || (self.light_window == bottom && y < bottom + 112) || (self.light_window == top && y >= top) {
-            return;
-        }
-        let w = ((y - 144).div_euclid(64) * 64).clamp(bottom, top);
+        let w = light_window_origin(self.streamer.height(), y, self.light_window);
         if w != self.light_window {
             self.light_window = w;
             self.pending.clear_lights();

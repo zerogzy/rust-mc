@@ -327,6 +327,15 @@ mod tests {
     use crate::level::View;
 
     #[test]
+    fn 展示框的支撑坐标越界时跳过检查() {
+        let mut lv = Level::new(1);
+        lv.time = 10;
+        lv.frames.push(Frame { pos: IVec3::new(i32::MIN, 64, 0), dir: 0, glow: false, item: None, rot: 0 });
+        Edits::new(&|_: IVec3| world::AIR, &mut lv).tick_things();
+        assert_eq!(lv.frames.len(), 1);
+    }
+
+    #[test]
     fn frames_and_stands() {
         let stone = reg().default_of("stone").unwrap();
         let w = move |p: IVec3| if p.y < 64 || p.z < 0 && p.y < 70 { stone } else { world::AIR };
