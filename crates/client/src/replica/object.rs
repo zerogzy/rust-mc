@@ -6,7 +6,7 @@ use protocol::game::entity::*;
 use protocol::{CodecError, Received};
 use server::sync::entity::{Class, unwire};
 use server::sync::flight::{self, Fly, Motion};
-use server::sync::object::{ANGLE, GEAR, MOTION, Thing, read, read_angle};
+use server::sync::object::{ALL, ANGLE, GEAR, MOTION, Thing, read, read_angle};
 use sim::border::Bounds;
 use sim::collide::Blocks;
 use sim::level::Level;
@@ -143,6 +143,9 @@ impl Objects {
     fn data(&mut self, k: u32, v: &DataValue) -> Result<(), CodecError> {
         // 已经没了的：可靠的包按次序到，不会先说状态后说出现
         let Some(o) = self.of.get_mut(&k) else { return Ok(()) };
+        if v.serializer == DataValue::LARGE_ITEM && !(v.id == ALL && matches!(o.ty, 0 | 1 | 4 | 8) || o.ty == 1 && (GEAR..GEAR + 6).contains(&v.id)) {
+            return Err(CodecError::new("这个实体状态不能带大物品"));
+        }
         if v.id == ANGLE {
             if let Some(Thing::Timber(t)) = &mut o.thing {
                 (t.angle_o, t.angle) = (t.angle, read_angle(v)?);

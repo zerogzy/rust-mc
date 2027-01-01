@@ -14,6 +14,38 @@ fn named(name: &str) -> Stack {
     Stack::named(name, 1).unwrap_or_else(|| panic!("前提：应有物品 {name}"))
 }
 
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（客户端不应用伪装成物品的年龄）
+#[test]
+fn 伪装成大物品的年龄不更新掉落物() {
+    use crate::replica::entity::Entities;
+    use net::Bytes;
+    use protocol::game::entity::{ClientboundAddEntity, ClientboundSetEntityData, DataValue};
+    use protocol::{ConnectionProtocol, PacketFlow, Protocols, Uuid};
+    use server::sync::entity::{Class, wire};
+    use server::sync::item;
+
+    let protocols = Protocols::game(Default::default()).expect("包表建得起来");
+    let play = protocols.get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None);
+    let id = wire(Class::Drop, 1);
+    let mut entities = Entities::default();
+    let add = ClientboundAddEntity { id, uuid: Uuid(1), ty: 0, pos: [0.5, 64.0, 0.5], movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 };
+    let encoded = play.encode(&add).expect("生成包能编码");
+    assert!(entities.packet(&play.decode(&encoded).expect("生成包能解码")));
+    assert_eq!(entities.drops().len(), 1, "前提：客户端有这件掉落物");
+
+    for (serializer, value, age) in [
+        (1, Bytes::from_static(&[37]), 37),
+        (DataValue::LARGE_ITEM, Bytes::from_static(&[99]), 37),
+        (1, Bytes::from_static(&[99, 0]), 37),
+        (1, Bytes::from_static(&[38]), 38),
+    ] {
+        let data = ClientboundSetEntityData { id, packed_items: vec![DataValue { id: item::AGE, serializer, value }] };
+        let encoded = play.encode(&data).expect("元数据包能编码");
+        assert!(entities.packet(&play.decode(&encoded).expect("元数据能解码到实体入口")));
+        assert_eq!(entities.drops()[0].age, age, "年龄应只随合法的标量更新，序列化编号 {serializer}");
+    }
+}
+
 // net-id-tables / 装着东西的物品把里面的写在自己身上 / 潜影盒的提示框
 #[test]
 fn 潜影盒的提示框() {

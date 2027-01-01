@@ -546,6 +546,13 @@ impl Entities {
     }
 
     fn data(&mut self, id: i32, v: &DataValue) -> Result<(), CodecError> {
+        if v.serializer == DataValue::LARGE_ITEM {
+            match unwire(id) {
+                (Class::Shot, _) => return Err(CodecError::new("飞行状态不能带大物品")),
+                (Class::Drop, _) if v.id != item::STACK => return Err(CodecError::new("掉落物的这个状态不能带大物品")),
+                _ => {}
+            }
+        }
         match unwire(id) {
             (Class::Mob, id) => {
                 let Ok(i) = self.mobs.find(id) else { return Ok(()) };

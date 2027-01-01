@@ -52,7 +52,15 @@ fn put_int(id: u8, n: u32) -> DataValue {
 }
 
 pub fn read_int(v: &DataValue) -> Result<u32, CodecError> {
-    ByteReader::new(&v.value).read_var_int().map(|n| n as u32)
+    if v.serializer != 1 {
+        return Err(CodecError::new("整数的序列化编号不对"));
+    }
+    let mut i = ByteReader::new(&v.value);
+    let n = i.read_var_int()?;
+    if i.remaining() != 0 {
+        return Err(CodecError::new("整数后面有多余数据"));
+    }
+    Ok(n as u32)
 }
 
 struct Entry {

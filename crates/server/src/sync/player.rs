@@ -65,7 +65,12 @@ fn put_worn(k: usize, s: &Slot) -> DataValue {
 pub fn read(v: &DataValue) -> Result<Value, CodecError> {
     let id = v.id as usize;
     if id < item::COUNT {
-        return Ok(Value::Item(id, ByteReader::new(&v.value).read_var_int()?));
+        let mut i = ByteReader::new(&v.value);
+        let n = i.read_var_int()?;
+        if v.serializer != 0 || i.remaining() != 0 {
+            return Err(CodecError::new("玩家整数状态的编码不对"));
+        }
+        return Ok(Value::Item(id, n));
     }
     match id.checked_sub(WORN) {
         Some(k) if k < WORN_MAX => Ok(Value::Worn(k, if v.value.is_empty() { None } else { Some(super::item::read_stack(v)?) })),
