@@ -1221,6 +1221,9 @@ impl Mobs {
         if is_player(by) {
             return Some(by);
         }
+        if by == 0 {
+            return None;
+        }
         let wolf = self.get(by).filter(|m| m.kind == Kind::Wolf && m.has(flag::TAME))?;
         match wolf.owner {
             None => Some(PLAYER),
@@ -1229,8 +1232,13 @@ impl Mobs {
     }
 
     fn remember_player(people: &[(u32, [i32; 4])], m: &mut Mob, who: u32) {
-        m.player_credit = people.iter().find(|p| p.0 == who).map(|p| (p.1, 100));
-        m.local_credit = m.player_credit.is_none().then_some((who, 100));
+        if let Some(&(_, uuid)) = people.iter().find(|p| p.0 == who) {
+            m.player_credit = Some((uuid, 100));
+            m.local_credit = None;
+        } else {
+            m.player_credit = None;
+            m.local_credit = Some((who, 100));
+        }
     }
 
     fn credited(&self, m: &Mob) -> Option<u32> {
