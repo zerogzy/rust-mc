@@ -28,6 +28,15 @@ pub const RETRY: Duration = Duration::from_millis(150);
 pub trait Columns {
     fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>>;
 
+    /// 划区里强制加载、可能远离玩家的列，也要算光。
+    fn reserved_tickets(&self) -> Vec<(i32, i32)> {
+        Vec::new()
+    }
+
+    fn reserved_center(&self, _key: (i32, i32)) -> bool {
+        false
+    }
+
     /// 只给算光的邻列用，不把占位列算作已加载。
     fn light_neighbor(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         self.column(cx, cz)
@@ -127,6 +136,8 @@ fn reserved_edges_and_negative_coordinates() {
 }
 
 pub struct ChunkStore {
+    /// 原地形被数据包临时覆盖时，和临时地形相同的改动也要写盘。
+    pub keep_base_edits: bool,
     reserved: Reserved,
     dimension: Identifier,
     /// 只有正在用的仓库持有其余世界，换世界时这份名单留在外面。
@@ -267,6 +278,19 @@ fn generate(t: &Terrain, key: (i32, i32), open: u128, first: bool) -> Done {
 }
 
 impl Columns for ChunkStore {
+    fn reserved_tickets(&self) -> Vec<(i32, i32)> {
+        if self.reserved.0.is_empty() {
+            return Vec::new();
+        }
+        let mut keys: Vec<_> = self.forced.iter().copied().filter(|&k| self.reserved.contains(k)).collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    fn reserved_center(&self, key: (i32, i32)) -> bool {
+        self.reserved.contains(key)
+    }
+
     fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {
         ChunkStore::column(self, cx, cz)
     }
@@ -310,7 +334,7 @@ impl ChunkStore {
     pub fn add_dimension(&mut self, id: Identifier, terrain: Arc<Terrain>) -> &mut ChunkStore {
         let mut store = Self::new(terrain, self.view, self.pools.clone());
         store.dimension = id;
-        let lights = crate::lights::Lights::for_tickets(store.height, self.pools.clone());
+        let lights = crate::lights::Lights::for_tickets(store.height, self.pools.clone()).with_skylight(store.terrain.stem().dimension.has_skylight);
         self.others.push((store, lights));
         &mut self.others.last_mut().unwrap().0
     }
@@ -334,6 +358,7 @@ impl ChunkStore {
             height: terrain.height(),
             dimension: crate::dimension::overworld(),
             reserved: Reserved::default(),
+            keep_base_edits: false,
             others: Vec::new(),
             terrain,
             view,
@@ -851,7 +876,7 @@ impl ChunkStore {
             // 改回原样的格子不用记。
             let k = cell(x, y, z);
             let e = Arc::make_mut(self.edits.entry(key).or_default());
-            if col.base.as_ref().is_some_and(|b| b.get(lx, y, lz) == id) {
+            if !self.keep_base_edits && col.base.as_ref().is_some_and(|b| b.get(lx, y, lz) == id) {
                 e.remove(&k);
             } else {
                 e.insert(k, id);

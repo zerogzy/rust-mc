@@ -147,6 +147,10 @@ impl Area {
 }
 
 pub fn light_column(n: &Neighborhood) -> ColumnLight {
+    dimension_light(n, true)
+}
+
+pub(crate) fn dimension_light(n: &Neighborhood, skylight: bool) -> ColumnLight {
     profile::zone!("light_column");
     let info: &[Info] = &INFO;
     // 最高的非空区段往上再留一段空气，更高的地方全是露天。
@@ -174,7 +178,7 @@ pub fn light_column(n: &Neighborhood) -> ColumnLight {
     let mut block = vec![0u8; a.ids.len()];
     // 露天的格子：往下走到第一个挡光的面为止。
     let mut floor = vec![0usize; DY];
-    for c in 0..DY {
+    for c in 0..if skylight { DY } else { 0 } {
         let mut above = AIR;
         let mut y = h;
         while y > 0 {
@@ -193,7 +197,7 @@ pub fn light_column(n: &Neighborhood) -> ColumnLight {
     }
     // 种子：露天柱子里，旁边柱子的露天部分比它高的那一段，和最下面一格。
     let mut queue = Vec::new();
-    for c in 0..DY {
+    for c in 0..if skylight { DY } else { 0 } {
         let (x, z) = (c % W, c / W);
         let f = floor[c];
         if f >= h {

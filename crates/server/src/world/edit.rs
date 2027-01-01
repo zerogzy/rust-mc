@@ -35,7 +35,8 @@ pub struct StoreEdit {
 impl StoreEdit {
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> StoreEdit {
         let height = terrain.height();
-        StoreEdit { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools), screen: false, centers: Vec::new(), laps: Default::default() }
+        let lights = Lights::new(height, pools.clone()).with_skylight(terrain.stem().dimension.has_skylight);
+        StoreEdit { store: ChunkStore::new(terrain, view, pools), lights, screen: false, centers: Vec::new(), laps: Default::default() }
     }
 
     pub fn lights(&self) -> &Lights {

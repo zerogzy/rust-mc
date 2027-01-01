@@ -1951,7 +1951,7 @@ impl Edits<'_> {
                 Kind::Hopper => self.tick_hopper(p, id),
                 Kind::Campfire => self.tick_campfire(p, id),
                 Kind::Daylight => {
-                    if self.lv.time % 20 == 0 {
+                    if self.lv.kind.has_skylight && self.lv.time % 20 == 0 {
                         self.daylight(p, id);
                     }
                 }

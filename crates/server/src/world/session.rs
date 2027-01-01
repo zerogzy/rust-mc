@@ -214,6 +214,7 @@ impl Prepared {
             w.restore_shared(&mut lv);
         }
         store.load_edits(edits);
+        store.keep_base_edits = save.as_ref().is_some_and(|s| s.covered.is_some());
         store.generated = generated;
         g.allow_commands = allow_commands;
         g.lv = lv;
