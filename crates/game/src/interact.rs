@@ -1028,6 +1028,8 @@ impl Interact {
             if stopped {
                 self.strength = 0;
             } else {
+                // 两刻之间也能改规则再出手，致死和横扫当场算掉落，等 mob_tick 再同步就晚了。
+                b.mobs.world.drops = lv.game_rules.on(sim::gamerules::Rule::MOB_DROPS);
                 self.strike(p, inv, &*w, b, i);
             }
             self.events.push(Event::ResetSwap);

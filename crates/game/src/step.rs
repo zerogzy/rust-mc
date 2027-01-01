@@ -331,7 +331,7 @@ impl Game {
     fn last_part<W: EditWorld>(&mut self, w: &mut W) {
         self.inv.tick();
         // 这一刻里不管怎么死的，物品栏都在这一刻掉出去（26.3 `ServerPlayer.die` 当场掉，vanilla-parity design.md D3）
-        crate::bus::settle_death(&mut self.player, &mut self.inv, &mut self.lv);
+        crate::bus::settle_death(&mut self.player, &mut self.inv, &*w, &mut self.lv);
         crate::gear::settle(&mut self.player, &mut self.inv);
         self.check_menu(w);
         self.own_events(w);
@@ -414,7 +414,7 @@ impl Game {
         self.ride_tick(w);
         self.moment(Moment::LevelPost, w);
         for id in self.ids() {
-            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &mut g.lv));
+            self.as_player(id, |g| crate::bus::settle_death(&mut g.player, &mut g.inv, &*w, &mut g.lv));
         }
         self.pass_time();
         t

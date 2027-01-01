@@ -401,7 +401,7 @@ pub fn magma_cube(r: &mut Registrar) -> EntityKey {
 }
 
 fn sized(class: EntityClass) -> EntityTypeBuilder {
-    EntityTypeBuilder::of(class, MobCategory::Monster).sized(0.52, 0.52).eye_height(0.325).spawn_dimensions_scale(4.0)
+    EntityTypeBuilder::of(class, MobCategory::Monster).sized(0.52, 0.52).eye_height(0.325).spawn_dimensions_scale(4.0).experience(|m| m.cube_size().unwrap_or(1))
 }
 
 /// `AbstractCubeMob`

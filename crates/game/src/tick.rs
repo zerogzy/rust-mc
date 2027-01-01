@@ -153,6 +153,9 @@ impl Game {
         self.lv.brief_mobs(&mut self.mobs);
         let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
         self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
+        let on_mobs = |h: &&sim::enchantment_helper::Held| h.enchantment.works.has(sim::enchantment::Value::MobExperience);
+        let xp_gear = |id| self.body_of(id).map(|p| (id, p.vitals.worn.list.iter().filter(on_mobs).cloned().collect::<Vec<_>>()));
+        self.mobs.xp_gear = self.ids().into_iter().filter_map(xp_gear).filter(|g| !g.1.is_empty()).collect();
         self.brief_all();
         // 处理器交出的生物拿走、放回（mod-interaction-events D11），在生物更新之前
         self.mobs.run_level_cmds(&mut self.lv);

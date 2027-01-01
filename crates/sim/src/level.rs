@@ -489,6 +489,10 @@ pub struct Loose {
 pub enum Event {
     /// 碎了：声音和碎屑。
     Broke { pos: IVec3, id: BlockId },
+    /// 给经验，拆成一个个球（[`Level::award`]）。
+    Xp { pos: DVec3, amount: i32 },
+    /// 一个球，不拆（[`Level::spawn_orb`]）。
+    Orb { pos: DVec3, value: i32 },
     /// 掉东西（随机弹一下）。
     Pop { pos: IVec3, stack: Stack },
     /// 扔出去（投掷器……）。

@@ -339,6 +339,101 @@ fn 取消升级() {
     assert!(orbs(&g).is_empty(), "前提：捡了");
     assert_eq!(g.player.xp.level, 0);
 }
+
+/// 玩家空手打死面前的一头牛，走一刻：(掉的经验, 掉没掉牛肉)。
+fn kill_cow(mut g: Game) -> (i32, bool) {
+    let id = g.mobs.spawn(Kind::Cow, FEET + DVec3::Z * 1.5, false, false);
+    let m = g.mobs.get_mut(id).expect("刚放的牛");
+    (m.health, m.on_ground) = (0.1, true);
+    assert!(g.lv.orbs.is_empty() && g.drops.list.is_empty(), "前提");
+    g.act(Action::Attack { entity: Pointed::Mob(id) }, &mut Flat);
+    // 站远，免得把球和肉捡走
+    g.player.pos = FEET + DVec3::X * 30.0;
+    tick(&mut g);
+    assert!(g.mobs.get(id).is_none_or(|m| !m.alive()), "前提：打死了");
+    assert_eq!(g.player.xp.total, 0, "前提：球没被捡走");
+    let beef = g.drops.list.iter().any(|d| d.stack.name() == "beef");
+    (g.lv.orbs.iter().map(|o| o.value * o.count).sum(), beef)
+}
+
+/// 生物的事件也要换上同一条总线。
+fn mob_hooked(init: fn(&mut Registrar)) -> Game {
+    let mut g = hooked(init);
+    let hooks = g.lv.hooks.clone();
+    g.mobs.set_hooks(hooks);
+    g
+}
+
+// experience-orbs / 模组改经验 / 改掉落
+#[test]
+fn 取消牛的经验肉照掉() {
+    let (n, beef) = kill_cow(game(GameMode::Survival));
+    assert!((1..=3).contains(&n) && beef, "对照：没有模组时给经验、掉肉：{n} {beef}");
+
+    let g = mob_hooked(|r| r.on::<LivingExperienceDrop>(Prio::Normal, |ev, _| ev.cancel = true));
+    assert_eq!(kill_cow(g), (0, true));
+}
+
+// experience-orbs / 模组改经验 / 改掉落（需求里写的：`LivingExperienceDrop` 里改点数）
+#[test]
+fn 改牛的经验() {
+    let g = mob_hooked(|r| {
+        r.on::<LivingExperienceDrop>(Prio::Normal, |ev, _| {
+            assert!(ev.attacking_player.is_some() && (1..=3).contains(&ev.original), "{:?} {}", ev.attacking_player, ev.original);
+            ev.amount = 50;
+        })
+    });
+    assert_eq!(kill_cow(g), (50, true));
+}
+
+// ---------------- 繁殖给经验 ----------------
+
+/// 喂两头挨着的牛、玩家走远，走到小牛出生的那一刻：那一刻末的球 (点数, 个数)。
+fn breed(mob_drops: bool) -> Vec<(i32, i32)> {
+    let mut g = game(GameMode::Survival);
+    assert!(g.lv.game_rules.set(Rule::MOB_DROPS, mob_drops as i32));
+    g.inv.items[0] = Stack::named("wheat", 2);
+    assert_eq!(g.inv.selected, 0, "前提：手上是 0 号格");
+    let cows = [FEET + DVec3::new(-0.6, 0.0, 2.0), FEET + DVec3::new(0.6, 0.0, 2.0)].map(|at| {
+        let id = g.mobs.spawn(Kind::Cow, at, false, false);
+        g.mobs.get_mut(id).expect("刚放的牛").on_ground = true;
+        id
+    });
+    for id in cows {
+        let location = g.mobs.get(id).expect("牛还在").pos;
+        g.act(Action::Interact { entity: Pointed::Mob(id), location }, &mut Flat);
+        assert!(g.mobs.get(id).is_some_and(|m| m.love > 0), "前提：喂上了");
+    }
+    assert!(g.inv.items[0].is_none() && g.lv.orbs.is_empty(), "前提：两个麦子都用掉了，还没有球");
+    g.player.pos = FEET + DVec3::X * 30.0;
+    for _ in 0..600 {
+        tick(&mut g);
+        if g.mobs.list.len() > 2 {
+            assert!(g.mobs.list.iter().any(|m| m.baby()), "生的是小牛");
+            assert_eq!(g.player.xp.total, 0, "前提：球没被捡走");
+            return orbs(&g);
+        }
+        assert!(g.lv.orbs.is_empty(), "生下来以前没有球");
+    }
+    panic!("600 刻没有生下小牛");
+}
+
+// experience-orbs / 繁殖给经验 / 喂牛
+#[test]
+fn 喂牛给一个球() {
+    for _ in 0..5 {
+        let got = breed(true);
+        let [(value, count)] = got[..] else { panic!("应正好一个球：{got:?}") };
+        assert!(count == 1 && (1..=7).contains(&value), "{got:?}");
+    }
+}
+
+// experience-orbs / 繁殖给经验 / 喂牛（`mob_drops` 关着）
+#[test]
+fn 规则关着繁殖不给() {
+    assert_eq!(breed(false), []);
+}
+
 // ---------------- 玩家的 TNT ----------------
 
 /// y < 64 是石头，改过的格子记在表里。

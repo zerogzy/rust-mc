@@ -122,6 +122,8 @@ impl Game {
                 Lv::Broke { pos, id } => out.push(Show::LevelEvent { event: DESTROY_BLOCK, pos: center(pos), data: id }),
                 Lv::Pop { pos, stack } => drops.pop_resource(pos, stack),
                 Lv::Throw { pos, vel, stack } => drops.spawn_item(pos, vel, stack, 10),
+                Lv::Xp { pos, amount } => self.lv.award(&sim::mob::Land(w), pos, amount),
+                Lv::Orb { pos, value } => self.lv.spawn_orb(pos, value),
                 Lv::Scatter { pos, stack } => drops.scatter_from(pos, stack),
                 Lv::Sound { pos, name, volume, pitch } => {
                     let source = if name.starts_with("entity.lightning") { Source::Weather } else { Source::Blocks };
