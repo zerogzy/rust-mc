@@ -369,6 +369,10 @@ pub fn fire_load(g: &mut Game, w: &mut impl EditWorld) {
             run(cmds, g, w);
         });
     }
+    // 加载事件划好保留区之后、进入第一帧之前，备齐读档带回来的强制列。
+    for id in g.other_levels() {
+        g.in_level(id, w, |g, w| g.prepare_beside(w)).expect("世界没有对应的区块仓库");
+    }
 }
 
 /// 执行世界事件交出的命令（方块命令、世界和方块实体的附件、玩家命令）。

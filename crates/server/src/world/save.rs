@@ -2519,7 +2519,6 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// 主世界的 `level.json` 不见了：照样打得开，日志里有警告。
     #[test]
     fn exhausted_generation_and_out_of_bounds_tickets() {
         use testkit::*;
@@ -2531,12 +2530,18 @@ mod tests {
         assert_eq!(got.overworld.forceloads, [(-1_875_000, 1_874_999)]);
         let p = root.join("w/world.json");
         let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&p).unwrap()).unwrap();
+        data["saved"] = serde_json::json!(u64::MAX - 1);
+        fs::write(&p, data.to_string()).unwrap();
+        let mut last = open(&root, "w").unwrap();
+        assert!(!last.save.can_save());
+        drop(last);
         data["saved"] = serde_json::json!(u64::MAX);
         fs::write(&p, data.to_string()).unwrap();
         assert!(open(&root, "w").is_err());
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// 主世界的 `level.json` 不见了：照样打得开，日志里有警告。
     #[test]
     fn missing_level_json_warns() {
         use testkit::*;

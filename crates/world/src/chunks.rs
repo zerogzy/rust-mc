@@ -549,8 +549,19 @@ impl ChunkStore {
         forced.sort_unstable();
         let secondary = self.dimension != crate::dimension::overworld() && !self.receives;
         // 无玩家的维度只生成有票的列。并行生成，按坐标收齐再开始这一刻。
-        let mut ready = if secondary { self.prepare_forced(&forced) } else { Vec::new() }.into_iter();
-        while let Some(done) = ready.next().or_else(|| self.rx.get_mut().expect("只有一条线程收").try_recv().ok()) {
+        let mut batches = forced[..if secondary { forced.len() } else { 0 }].chunks(self.gen_limit.max(1));
+        let mut ready = Vec::new().into_iter();
+        loop {
+            let done = if let Some(done) = ready.next() {
+                done
+            } else if let Some(batch) = batches.next() {
+                ready = self.prepare_forced(batch).into_iter();
+                continue;
+            } else if let Ok(done) = self.rx.get_mut().expect("只有一条线程收").try_recv() {
+                done
+            } else {
+                break;
+            };
             match done {
                 Done::Gen(x, z, col, baked, boxes) => {
                     self.gen_inflight -= 1;
@@ -815,6 +826,9 @@ impl ChunkStore {
                 let edits = Arc::make_mut(self.edits.entry(key).or_default());
                 if edits.insert(cell(x, y, z), id) != Some(id) {
                     self.dirty_regions.insert((key.0 >> 5, key.1 >> 5));
+                    // 要把空的生成记录也写出去，否则重开时会把未生成的列当旧列。
+                    self.generated.dirty |= self.generated.tracking() && self.generated.index_of(key).is_none();
+                    relight.push([x, y, z]);
                     deferred = true;
                 }
                 continue;
@@ -855,15 +869,15 @@ impl ChunkStore {
                 cols.push(key);
             }
         }
-        if blocks.is_empty() && cols.is_empty() {
-            return deferred;
+        if blocks.is_empty() && cols.is_empty() && !deferred {
+            return false;
         }
-        let hit = !blocks.is_empty();
+        let hit = !blocks.is_empty() || deferred;
         if hit {
             self.rev += 1;
         }
         self.push_blocks(cols, blocks, relight);
-        hit || deferred
+        hit
     }
 
     /// 换一批强制加载的列；不再强制、又在视距外的卸掉。
@@ -911,12 +925,17 @@ impl ChunkStore {
         }
     }
 
-    /// 世界坐标取方块；没加载的地方返回 None。
+    /// 世界坐标取方块；次维度尚未加载时也能读回处理器先前写过的格子。
     #[inline]
     pub fn block(&self, x: i32, y: i32, z: i32) -> Option<BlockId> {
-        let s = self.cols.get(&(x >> 4, z >> 4))?;
-        let c = s.data.as_ref()?;
-        Some(c.get((x & 15) as usize, y, (z & 15) as usize))
+        let key = (x >> 4, z >> 4);
+        if let Some(c) = self.cols.get(&key).and_then(|s| s.data.as_ref()) {
+            return Some(c.get((x & 15) as usize, y, (z & 15) as usize));
+        }
+        if self.dimension == crate::dimension::overworld() || !self.height.contains(y) {
+            return None;
+        }
+        self.edits.get(&key)?.get(&cell(x, y, z)).copied()
     }
 
     /// 一列的方块（带玩家改动和挖开后露出来的矿）。None = 还没加载（不是空气）。给物理线程读地形用。

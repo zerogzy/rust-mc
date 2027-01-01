@@ -78,6 +78,39 @@ fn forced_reserved_chunk_is_all_air() {
     }
 }
 
+// level-set / 世界事件每个世界一次 / 处理器改方块：邻列没加载，强制列也要在模拟前读到新的亮度。
+#[test]
+fn ticket_light_follows_deferred_neighbor() {
+    let mut store = ChunkStore::new(flat(), VIEW, pools());
+    let mut lights = world::stream::Lights::new(store.height(), store.pools().clone());
+    let cave = world::Identifier::parse("rmc_test:cave").unwrap();
+    store.add_dimension(cave, flat());
+    assert!(store.turn_to(cave, &mut lights));
+    store.generated.set_current(Vec::new());
+    let glow = world::id_of("glowstone").unwrap();
+    assert!(store.set_block(16, 5, 8, glow));
+    assert!(store.generated.dirty);
+    assert_eq!(store.generated.index_of((1, 0)), None);
+    store.set_forced([(0, 0)].into_iter().collect());
+    let mut step = |store: &mut ChunkStore, expected| {
+        store.update_all(&[]);
+        for change in std::mem::take(&mut store.out) {
+            lights.apply(&change, store);
+        }
+        lights.update((0, 0), store);
+        assert_eq!(lights.light_at(15, 5, 8).1, expected);
+        assert_eq!(store.columns().count(), 1);
+        assert!(!store.column_loaded(16, 8));
+    };
+    step(&mut store, 14);
+    assert!(store.set_block(16, 5, 8, AIR));
+    step(&mut store, 0);
+    assert!(store.set_block(16, 5, 8, glow));
+    step(&mut store, 14);
+    step(&mut store, 14);
+    assert_eq!(lights.computed, 3);
+}
+
 #[test]
 fn ordinary_column_next_to_unloaded_reservation_gets_light() {
     let mut store = reserved_store(pools());

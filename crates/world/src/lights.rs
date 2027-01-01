@@ -128,14 +128,28 @@ impl Lights {
 
     /// 数据那一半发生了一件事。`src` 是改完以后的数据。
     pub fn apply(&mut self, change: &Change, src: &impl Columns) {
-        // 邻列在占位列和真实地形之间切换。旧结果按任务号丢弃，哪怕方块改动序号没变。
-        if self.window.len() == 1 && let Change::Load(key, _) | Change::Unload(key) = change {
-            for k in ring(*key) {
-                if let Some(s) = self.cols.get_mut(&k) {
-                    s.lit = false;
-                    s.pending = false;
+        if self.window.len() == 1 {
+            // 没有视距窗口，未加载邻列不留记录。第一次加载时总会按最新邻域算。
+            let mut invalidate = |key| {
+                for k in ring(key) {
+                    if let Some(s) = self.cols.get_mut(&k) {
+                        s.lit = false;
+                    }
+                }
+            };
+            match change {
+                Change::Load(key, _) => invalidate(*key),
+                Change::Unload(key) => {
+                    invalidate(*key);
+                    self.cols.remove(key);
+                }
+                Change::Blocks { relight, .. } => {
+                    for [x, _, z] in relight {
+                        invalidate((x >> 4, z >> 4));
+                    }
                 }
             }
+            return;
         }
         match change {
             // 这一列之前要是被旁边的改动标过，留着那个序号
@@ -183,6 +197,33 @@ impl Lights {
         self.update_all(&[center], src);
     }
 
+    /// 模拟要读这一刻的亮度。和地形一样按批并行，整批收齐才开始模拟。
+    fn light_tickets(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
+        centers.clone_into(&mut self.centers);
+        for batch in centers.chunks(self.limit.max(1)) {
+            let mut jobs = Vec::new();
+            for &key in batch {
+                if !self.cols.get(&key).is_some_and(|s| s.lit) && let Some(n) = neighborhood(src, key) {
+                    jobs.push((key, n, None));
+                }
+            }
+            if jobs.is_empty() {
+                continue;
+            }
+            self.pools.fast.scope(|scope| {
+                for (_, n, result) in &mut jobs {
+                    scope.spawn(move |_| *result = Some(Arc::new(crate::light::light_column(n))));
+                }
+            });
+            self.computed += jobs.len() as u64;
+            for (key, _, light) in jobs {
+                let state = self.cols.entry(key).or_default();
+                state.light = light;
+                state.lit = true;
+            }
+        }
+    }
+
     /// 同 [`Self::update`]，几个玩家各在一处（专用服务器）。
     pub fn update_all(&mut self, centers: &[(i32, i32)], src: &impl Columns) {
         if self.given {
@@ -190,8 +231,9 @@ impl Lights {
             return;
         }
         if self.window.len() == 1 {
-            centers.clone_into(&mut self.centers);
-        } else if centers != self.centers {
+            return self.light_tickets(centers, src);
+        }
+        if centers != self.centers {
             let old = std::mem::replace(&mut self.centers, centers.to_vec());
             // 离开窗口的列以后回来要重算；只被标过、没有数据也没有结果的不留。只看走开的中心原来的窗口：
             // 把全部的列和全部的中心都比一遍，人多时每刻都要好几毫秒（openspec 变更 spread-load）。
@@ -235,16 +277,7 @@ impl Lights {
             self.pools.fast.spawn(move || drop(stale));
         }
         // 几个中心轮着来，都先算近的
-        if self.window.len() == 1 {
-            for &key in centers {
-                if self.inflight >= self.limit {
-                    break;
-                }
-                if !self.cols.get(&key).is_some_and(|s| s.lit || s.pending) {
-                    self.spawn(key, src);
-                }
-            }
-        } else if self.inflight < self.limit {
+        if self.inflight < self.limit {
             for (i, n) in self.unlit(centers) {
                 if self.inflight >= self.limit {
                     break;

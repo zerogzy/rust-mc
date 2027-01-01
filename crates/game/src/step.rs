@@ -466,7 +466,7 @@ impl Game {
     }
 
     /// 强制加载的列在恢复运转的第一刻就得可用，掉落物等不能少走几刻。
-    fn prepare_beside<W: EditWorld>(&mut self, w: &mut W) {
+    pub fn prepare_beside<W: EditWorld>(&mut self, w: &mut W) {
         if let Some((store, lights)) = w.secondary_store() {
             let forced = self.lv.forced_columns();
             let mut centers: Vec<_> = forced.iter().copied().collect();
