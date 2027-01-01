@@ -581,6 +581,60 @@ fn box_with_titles(slots: usize, title_chars: usize) -> Stack {
     st("shulker_box", 1).expect("应有潜影盒").with_contents(vec![Some(inside); slots])
 }
 
+// net-inventory / 背包经包同步 / 饰品页的全量包放不下时补回已同步的饰品
+#[test]
+fn 全量包放不下时补回已同步的饰品() {
+    use sim::hooks::{Env, ModDef, SlotTable, SlotType, build};
+
+    const EXTRA_SLOT: i32 = 64;
+    const MIB: usize = 1 << 20;
+    let mut r = Room::new(GameMode::Survival);
+    let rings = ModDef { id: "rmc_test_overflow_rings", deps: &[], init: |r| r.player_slots(SlotType::new("ring").fits(|id| id == STONE)) };
+    r.g.lv.set_hooks(Arc::new(build(&[&rings], &Env::default()).expect("应当能登记饰品格")));
+    r.g.inv.extra.install(&SlotTable::of(&r.g.lv.hooks));
+    r.g.open_own();
+    r.g.inv.extra.slots[0] = st("stone", 1);
+    let accessory = item("stone", 1);
+    r.tick();
+    assert!(r.people[A].got.iter().any(|p| matches!(p, Got::Own(EXTRA_SLOT, s) if *s == accessory)), "前提：翻页前已同步饰品");
+
+    let boxed = box_with_titles(192, 8 << 10);
+    let size = stack::encode(&stack::write(&boxed)).len();
+    assert!((4 * MIB..5 * MIB).contains(&size), "前提：全量包只能放下一件大容器，单件有 {size} 字节");
+    r.g.inv.items[9] = Some(boxed.clone());
+    r.g.inv.items[10] = Some(boxed);
+    r.on(A, |g, w| {
+        g.act(Action::Ui(UiAct::View { creative: false, worn: true }), w);
+    });
+    let index = |slot| r.g.menu.slots.iter().position(|&s| s == slot).expect("饰品页应有这一格");
+    let (first, second, extra) = (index(SlotRef::Inv(9)), index(SlotRef::Inv(10)), index(SlotRef::Extra(0)));
+    assert!(first < second && second < extra, "前提：饰品格排在第二件大容器之后");
+    r.people[A].view.switch(0, r.g.menu.slots.clone());
+
+    let mut received = accessory.clone();
+    let mut saw_full = false;
+    for _ in 0..8 {
+        r.tick();
+        for p in &r.people[A].got {
+            match p {
+                Got::Content { id: 0, items, .. } => {
+                    assert!(!items[first].is_empty() && items[second].is_empty(), "前提：全量包在第二件大容器处截断");
+                    received = items[extra].clone();
+                    saw_full = true;
+                }
+                Got::Slot(i, s) if *i as usize == extra => received = s.clone(),
+                Got::Own(EXTRA_SLOT, s) => received = s.clone(),
+                _ => {}
+            }
+        }
+        if saw_full && received == accessory {
+            break;
+        }
+    }
+    assert!(saw_full, "翻到饰品页应收到全量包");
+    assert_eq!(received, accessory, "截断后的饰品格应恢复到已同步的内容");
+}
+
 // net-inventory / 背包经包同步 / 接收停住时全量和增量包都按物品字节计账
 #[test]
 fn 接收停住时物品组件计入排队字节() {

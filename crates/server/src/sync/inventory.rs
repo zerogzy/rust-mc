@@ -215,7 +215,7 @@ impl Default for Seen {
 }
 
 // 一次整包和补发的一格各不超过 8 MiB。队列积压时先不展开新的物品，下一刻从差异继续。
-const BUSY: usize = 16 << 20;
+pub(super) const BUSY: usize = 16 << 20;
 
 impl Seen {
     pub fn state_id(&self) -> i32 {
@@ -320,7 +320,8 @@ impl Seen {
         let mut later = None;
         for (i, &r) in c.slots.iter().enumerate() {
             // 第一格放不下的随整包补发。后面先留空，不展开，下一刻按实际内容补。
-            let mut now = if later.is_none() { c.get(inv, r) } else { None };
+            let deferred = later.is_some();
+            let mut now = if deferred { None } else { c.get(inv, r) };
             let item = wire(&now);
             let extra = stack::bound(&item) - 1;
             if extra <= left {
@@ -332,6 +333,9 @@ impl Seen {
             }
             if let Some(k) = own_of(r) {
                 self.own[k] = now.take();
+            } else if deferred && let SlotRef::Extra(k) = r && let Some(old) = self.own.get_mut(OWN + k) {
+                // 整包的空位也会清掉客户端的饰品。让后面的背包比较按空位补发。
+                *old = None;
             }
             self.slots.push(if matches!(r, SlotRef::Extra(_)) { None } else { now });
         }
