@@ -466,6 +466,11 @@ impl PoiManager {
         self.levels.get(&s).map_or(MAX_VILLAGE_DISTANCE + 1, |l| *l as i32)
     }
 
+    /// 属于 `#minecraft:village` 的类型，不用每次按名字找。
+    pub fn village_types(&self) -> &[PoiKey] {
+        &self.village
+    }
+
     /// 在不在村庄里（`ServerLevel.isVillage`）。
     pub fn is_village(&self, p: IVec3) -> bool {
         self.is_close_to_village(p, 1)

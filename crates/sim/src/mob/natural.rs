@@ -163,6 +163,11 @@ impl Mobs {
         self.nature.dark
     }
 
+    /// `Level.isBrightOutside`
+    pub fn is_bright_outside(&self) -> bool {
+        self.sky_darken() < 4
+    }
+
     /// 天黑了多少，`Level::brief_mobs` 每刻抄来。
     pub fn set_sky_darken(&mut self, dark: u8) {
         self.nature.dark = dark;
@@ -284,6 +289,12 @@ impl Mobs {
         }
     }
 
+    /// `Monster.checkMonsterSpawnRules(kind, level, reason, p, random)`：模组自己放怪物的时候问。
+    pub fn check_spawn_rules(&self, v: &impl View, kind: Kind, p: IVec3) -> bool {
+        // `Mob.checkMobSpawnRules`：站得住；自然生成那边由位置的种类看过了
+        valid_floor(kind, v.block(p - IVec3::Y)) && self.rules_ok(v, kind, p, &[])
+    }
+
     /// `SpawnPlacements.checkSpawnRules`。
     pub(super) fn rules_ok(&self, v: &impl View, kind: Kind, p: IVec3, players: &[Env]) -> bool {
         if monster(kind) && !self.world.spawns_monsters() {
@@ -297,7 +308,7 @@ impl Mobs {
                 let mut c = types::SpawnCtx::new(kind, p, v).seeded(self.rng);
                 c.sky_darken = self.nature.dark;
                 (c.seed, c.clock) = (self.seed as i64, self.hs.world.clock);
-                (c.night, c.thundering) = players.first().map_or((false, false), |e| (e.night(), e.thunder));
+                (c.night, c.thundering) = players.first().map_or((false, self.hs.world.thunder), |e| (e.night(), e.thunder));
                 rule(&c)
             }),
             None => {

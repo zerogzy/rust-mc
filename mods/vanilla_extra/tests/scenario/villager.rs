@@ -35,17 +35,25 @@ use world::{AIR, BiomeKey, BlockId, Column, STONE};
 
 // ---------------- 世界 ----------------
 
-/// y < 64 是石头；`biome` = 到处都是哪个群系，None = 没有群系；`shade` = 到处晒不到太阳。
+/// y < 64 是石头；`biome` = 到处都是哪个群系，None = 没有群系；`shade` = 到处晒不到太阳；
+/// `surface` = 地面高度照方块算（在地面上放怪物的要用），不然每一列都算到世界顶上。
 #[derive(Default)]
 pub(crate) struct Flat {
     cells: HashMap<[i32; 3], BlockId>,
     biome: Option<(Arc<Biomes>, &'static str)>,
     pub(crate) shade: bool,
+    pub(crate) surface: bool,
+    /// 地面那一层（y = 63）换成这四种，按 x + z 轮着来。
+    pub(crate) top: Option<[BlockId; 4]>,
 }
 
 impl Blocks for Flat {
     fn block(&self, x: i32, y: i32, z: i32) -> BlockId {
-        self.cells.get(&[x, y, z]).copied().unwrap_or(if y < 64 { STONE } else { AIR })
+        self.cells.get(&[x, y, z]).copied().unwrap_or(match self.top {
+            Some(top) if y == 63 => top[(x + z).rem_euclid(4) as usize],
+            _ if y < 64 => STONE,
+            _ => AIR,
+        })
     }
     fn column_loaded(&self, _: i32, _: i32) -> bool {
         true
@@ -59,6 +67,12 @@ impl EditWorld for Flat {
     }
     fn light(&self, _: IVec3) -> [u8; 2] {
         [if self.shade { 14 } else { 15 }, 0]
+    }
+    fn roof(&self, x: i32, z: i32) -> i32 {
+        if !self.surface {
+            return self.height().end();
+        }
+        self.cells.iter().filter(|(p, id)| (p[0], p[2]) == (x, z) && **id != AIR).map(|(p, _)| p[1] + 1).fold(64, i32::max)
     }
     /// 从写过的方块拼出这一列：玩家走近时引擎照它把兴趣点对一遍。
     fn column(&self, cx: i32, cz: i32) -> Option<Arc<Column>> {

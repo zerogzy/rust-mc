@@ -7,6 +7,7 @@ use sim::entity_inside::{Cauldron, in_cauldron};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::{Game, Out};
+use sim::commands::{Done, EntityId};
 use crate::access::EditWorld;
 
 /// 玩家会撞上的世界：方块，加上活塞正在推的方块。
@@ -294,6 +295,19 @@ impl Game {
             // 名单还是上一刻的：换成现在的，后面量谁露出几成、说第几个，才和 `mobs.list` 对得上，刚放出来的也数得到
             self.list_bodies(shift);
             crate::access::edit(w, &mut self.lv, |e| out.edits.into_iter().for_each(|f| f(e)));
+        }
+        for (from, to) in out.converted {
+            self.with_engine(w, |engine, host| engine.converted(host, from, to));
+        }
+        if !out.achieved.is_empty() {
+            // 已经记下的先算完，换了人就算到别人头上了
+            self.settle_own(w);
+            for (who, t, mobs) in out.achieved {
+                self.as_player(who, |g| {
+                    g.lv.notes.add(t, || Done { who: mobs.into_iter().map(EntityId::Mob).collect(), ..Done::default() });
+                    g.settle_own(w);
+                });
+            }
         }
         self.roll_offers(out.offers, w);
         // 模组的动物让玩家做的事

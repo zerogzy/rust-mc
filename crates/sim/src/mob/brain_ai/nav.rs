@@ -119,7 +119,7 @@ impl GoalCtx<'_> {
     }
 
     /// `PathNavigation.tick`：身边的方块变了就重新找路，走不动了就停。路点由 `Mobs` 移动那一步去数。
-    pub(super) fn tick_navigation(&mut self) {
+    pub(in crate::mob) fn tick_navigation(&mut self) {
         self.mobs.minds = true;
         let delayed = self.m.nav_mut().delayed;
         if delayed || self.m.following().is_some_and(|p| self.blocks_changed(p)) {
@@ -366,6 +366,12 @@ impl GoalCtx<'_> {
     /// 这一格是不是生物会开关的门（标签 `mob_interactable_doors`）；是的话开着没有。
     pub fn mob_door(&self, p: IVec3) -> Option<bool> {
         path::mob_door(self.block(p))
+    }
+
+    /// `DoorBlock.isWoodenDoor`：能用手开的门。
+    pub fn is_wooden_door(&self, p: IVec3) -> bool {
+        let id = self.block(p);
+        path::is_door(id) && crate::uses::opens_by_hand(id)
     }
 
     /// `DoorBlock.setOpen`：开、关一扇门，有声音，另一半跟着变。这一刻的生物都走完才真的动。

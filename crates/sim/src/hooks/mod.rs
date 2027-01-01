@@ -1346,6 +1346,8 @@ pub enum Why {
     Jockey,
     /// 一种变成另一种（`CONVERSION`）。
     Conversion,
+    /// 僵尸围攻这类事件放的（`EVENT`）。
+    Event,
     /// 别的事引起的，比如史莱姆死了裂开（`TRIGGERED`）。
     Triggered,
     /// 结构的模板里带的（`STRUCTURE`）。
