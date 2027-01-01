@@ -4420,10 +4420,12 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                    self.script_play = None;
                     std::process::exit(1);
                 }
                 if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) || self.script_play.as_ref().is_some_and(|p| p.errors > 0) {
                     self.end_session();
+                    self.script_play = None;
                     beside_play::clean();
                     std::process::exit(1);
                 }

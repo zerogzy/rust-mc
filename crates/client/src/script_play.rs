@@ -2,7 +2,8 @@
 //!
 //! 没写 `connect` 时开一个平地世界；写了就从标题画面连过去，
 //! 可以开两个客户端互相看。世界在临时目录（`rmc-test-` 开头），做完就删，不读也不写用户的设置。
-//! `connect: "item-data"` 启动本机临时专用服务器；单人测物品数据时加 `--server-thread`，两边都装 `--mods vanilla_extra,sophisticatedbackpacks`。
+//! `connect: "item-data"` 启动本机临时专用服务器。两份物品脚本按 `--size 1280x720 --mods vanilla_extra,sophisticatedbackpacks` 写；
+//! 单人由 `beside_play::prepare` 启动服务端线程。
 //!
 //! ```json
 //! { "options": {"mainHand": "left"}, "connect": "127.0.0.1:25565",
@@ -132,7 +133,7 @@ pub(crate) fn load(a: &Args, o: &mut Options) -> Option<ScriptPlay> {
 }
 
 /// 两条试玩路径共用的六格快捷栏，按脚本检查的顺序摆放。
-fn item_data() -> Result<[Slot; 6], String> {
+fn sample_stacks() -> Result<[Slot; 6], String> {
     let stack = |name, count| Stack::named(name, count).ok_or_else(|| format!("没有物品 {name}（背包需要 --mods sophisticatedbackpacks）"));
     let sharpness = sim::components::try_load(r#"{"minecraft:enchantments":{"minecraft:sharpness":2}}"#, usize::MAX).ok_or("读不出锋利 II")?;
     let sword = stack("diamond_sword", 1)?.with_title(Name::new("斩铁")).with_comps(sharpness);
@@ -237,7 +238,7 @@ impl App {
                 p.host.as_ref().ok_or("没有本机临时专用服务器")?.console.send(line).map_err(|_| "服务器停了")?;
             }
             Some(Step::ItemData) => {
-                let expected = item_data()?;
+                let expected = sample_stacks()?;
                 let items = expected.clone();
                 if let Some(host) = &p.host {
                     host.jobs.send(Box::new(move |g| {
