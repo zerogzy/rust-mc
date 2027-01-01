@@ -615,6 +615,30 @@ fn place_shipwreck_and_buried_treasure() {
     assert_eq!(table, "minecraft:chests/buried_treasure");
 }
 
+/// vanilla-coded-structures「放写死的结构」，D3/D4 的沉船战利品抽取次序。
+#[test]
+fn place_shipwreck_rolls_template_chest_before_marker() {
+    const COMMAND_SEED: u64 = 12345;
+    let mut g = Game::new();
+    g.game.host.game.lv = Level::new(COMMAND_SEED);
+    let mut expected = Level::new(COMMAND_SEED);
+    // 结构导出 loot.txt 的 shipwreck@11,10 只有一个补给箱。先为模板箱子取种子，再由补给标记覆盖。
+    let mut draw = || i64::from(expected.random()) << 32 | i64::from(expected.random());
+    let _template_seed = draw();
+    let marker_seed = draw();
+
+    g.ok("place structure minecraft:shipwreck 176 90 160");
+
+    let lv = &mut g.game.host.game.lv;
+    let mut chests = g.world.written.keys().filter(|&&p| is(g.world.block(p), "chest"));
+    let chest = chests.next().expect("沉船该有一个补给箱");
+    assert!(chests.next().is_none(), "沉船只该有一个箱子");
+    let (table, seed) = lv.entities.get(chest).and_then(|entity| entity.loot.as_ref()).expect("补给箱该有战利品数据");
+    assert_eq!(table, "minecraft:chests/shipwreck_supply");
+    assert_eq!(*seed, marker_seed, "补给箱用第二次抽取的种子");
+    assert_eq!(lv.random(), expected.random(), "命令随机源随后应到第三次抽取");
+}
+
 /// 能力 vanilla-structures / 需求「放结构的命令」/ 场景「从模板池拼」
 ///
 /// 池 `ws:hut`、中心片里叫 `ws:hut_door` 的接口对到给的位置上（照原版落在低一格的地方，那一格是接口的 `final_state` 圆石），往外接出小间。
