@@ -161,6 +161,15 @@ impl Lights {
             }
             return;
         }
+        // 划区边缘之前可能借了空邻列。普通邻列换入换出后用新的邻域重算。
+        if !self.reserved.is_empty() && let Change::Load(key, _) | Change::Unload(key) = change {
+            for k in ring(*key) {
+                if self.reserved.binary_search(&k).is_ok() && let Some(s) = self.cols.get_mut(&k) {
+                    s.lit = false;
+                    s.pending = false;
+                }
+            }
+        }
         match change {
             // 这一列之前要是被旁边的改动标过，留着那个序号
             Change::Load(..) => {}
