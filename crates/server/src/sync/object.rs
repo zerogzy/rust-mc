@@ -338,7 +338,7 @@ impl Seen {
         self.of.values_mut().for_each(|e| e.at.since += 1);
     }
 
-    pub fn send(&mut self, lv: &Level, to: &ConnectionHandle, near: &Interest) {
+    pub fn send(&mut self, lv: &Level, to: &ConnectionHandle, near: &Interest, tracks: impl Fn(u32) -> bool) {
         // 只对已经见过这个球的连接发，且在移除之前发。额外同步只走内存连接。
         for take in lv.orb_takes.iter().skip(self.takes) {
             let item_id = wire(Class::Object, take.key);
@@ -349,12 +349,16 @@ impl Seen {
         self.takes = lv.orb_takes.len();
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
-        for (key, thing) in list(lv).filter(|(_, t)| near.sees(t.range(), t.pos())) {
+        for (key, mut thing) in list(lv).filter(|(_, t)| near.sees(t.range(), t.pos())) {
             // 两次编号之间新来的，下一次再发
             if key == 0 {
                 continue;
             }
             let id = wire(Class::Object, key);
+            // 只在这个连接的副本里隐藏超出视距的目标。目标回来时，差量比较会重发编号。
+            if let Thing::Orb(o) = &mut thing {
+                o.following = o.following.filter(|&id| tracks(id));
+            }
             let pos = thing.pos();
             let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
             // 让他自己走的：现在怎么动、对不对得上

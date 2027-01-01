@@ -186,8 +186,8 @@ impl Task<'_> {
         let near = interest::Interest::new(self.broadcast, self.viewer.player.pos, chunk, flight);
         entity.send(scene, self.to, ticked, &near, &self.mods);
         item.send(scene, self.to, ticked, &near);
-        object.send(scene.lv, self.to, &near);
-        display.send(scene.things, self.to, &near);
         player.send(scene, self.viewer, self.to, &near);
+        object.send(scene.lv, self.to, &near, |id| id == self.viewer.id || player.tracks(id));
+        display.send(scene.things, self.to, &near);
     }
 }

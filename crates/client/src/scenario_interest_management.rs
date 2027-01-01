@@ -182,6 +182,35 @@ fn 各类的范围() {
     assert_eq!(look(0.0), (0, 0, 0));
 }
 
+#[test]
+fn 球还在视距内时目标走远再回来() {
+    let mut s = stage(4);
+    let mut bob = Someone::new(Me::new("B", Uuid::offline_player("B").0), GameMode::Creative);
+    bob.player = Player::new(at(62.0), GameMode::Creative);
+    bob.spawned = true;
+    let id = s.game.join(bob);
+    let mut orb = sim::orb::Orb::new(at(58.0), DVec3::ZERO, 3);
+    orb.following = Some(id);
+    s.game.lv.add_orb(orb);
+    let key = s.game.lv.orbs[0].key;
+    let mut look = |x: f64| {
+        s.game.player.pos = at(x);
+        tick(&mut s);
+        let r = &s.clients[0].replica;
+        (r.entities.people.list().len(), r.objects.orb(key).unwrap().following)
+    };
+    assert_eq!(look(0.0), (1, Some(id)));
+    assert_eq!(look(-4.0), (0, None));
+    assert_eq!(look(0.0), (1, Some(id)));
+    s.game.leave(id).unwrap();
+    let mut next = Someone::new(Me::new("C", Uuid::offline_player("C").0), GameMode::Creative);
+    next.player = Player::new(at(62.0), GameMode::Creative);
+    next.spawned = true;
+    assert_eq!(s.game.join(next), id);
+    tick(&mut s);
+    assert_eq!(s.clients[0].replica.objects.orb(key).unwrap().following, None);
+}
+
 // interest-management / 只发够近的实体 / 单人不变
 #[test]
 fn 单人不变() {
