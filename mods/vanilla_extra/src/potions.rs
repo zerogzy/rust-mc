@@ -206,7 +206,7 @@ impl ItemBehaviour for Holder {
             Some(_) => {
                 u.consume(1);
                 for item in Stack::named("glass_bottle", 1) {
-                    u.cmd(Cmd::InventoryAdd { item, count: 1, or_else: vec![Cmd::SpawnAtPlayer { item, count: 1, dy: 1.05 }] });
+                    u.cmd(Cmd::InventoryAdd { item: item.clone(), count: 1, or_else: vec![Cmd::SpawnAtPlayer { item, count: 1, dy: 1.05 }] });
                 }
             }
             None => u.transform_to(Stack::named("glass_bottle", 1)),
@@ -224,7 +224,8 @@ impl ItemBehaviour for Holder {
     fn finish_using_item(&self, c: &mut ItemCtx) {
         let Some(contents) = PotionContents::of(c.stack()) else { return };
         let scale = alchemy::duration_scale(c.stack());
-        contents.consumed(scale).for_each(|x| c.cmd(x));
+        let list: Vec<_> = contents.consumed(scale).collect();
+        list.into_iter().for_each(|x| c.cmd(x));
     }
 }
 

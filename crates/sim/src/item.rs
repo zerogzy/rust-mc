@@ -1,5 +1,7 @@
 //! 一叠物品，以及往一排格子里放 / 取的通用规则（箱子、漏斗、物品栏共用）。
 
+use crate::components::Comps;
+use crate::tech::ItemData;
 use std::sync::RwLock;
 use world::BlockId;
 use world::blocks::reg;
@@ -12,18 +14,55 @@ pub struct Stack {
     /// 已经用掉的耐久。
     pub damage: u16,
     /// 看是什么东西：潜影盒 = 里面装的（Level::packs 的编号），已填地图 = 哪张地图（Level::maps 的编号），
-    /// 烟花 = 配方（firework 的编号）。0 = 没有。
+    /// 烟花 = 配方（用 [`Stack::firework`]），科技物品 = 带的数据（用 [`Stack::tech`]）。0 = 没有。
     pub tag: u32,
-    /// 铁砧起的名字（title_text 的编号，0 = 没起名）。
-    pub title: u32,
-    /// 和默认不一样的组件（`components::patch` 的编号，0 = 没有；openspec 变更 commands-items design.md D1）。
-    pub comps: u32,
+    /// 铁砧起的名字。
+    pub title: Name,
+    /// 和默认不一样的组件（openspec 变更 commands-items design.md D1）。
+    pub comps: Comps,
+}
+
+/// 铁砧起的名字；默认是没起名。
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Name(u32);
+
+impl Name {
+    /// 空的就是没起名。
+    pub fn new(s: &str) -> Self {
+        Self(title_id(s))
+    }
+
+    pub fn as_str(&self) -> &str {
+        title_text(self.0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0 == 0
+    }
+
+    /// 兼容桥把名字当一个数交给 Java 用，别处不用。
+    #[doc(hidden)]
+    pub fn number(&self) -> u32 {
+        self.0
+    }
+
+    /// [`Self::number`] 反过来。
+    #[doc(hidden)]
+    pub fn of_number(n: u32) -> Self {
+        Self(n)
+    }
+}
+
+impl std::fmt::Debug for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_str().fmt(f)
+    }
 }
 
 static TITLES: RwLock<Vec<&'static str>> = RwLock::new(Vec::new());
 
 /// 名字 → 编号；空的是 0。同一个名字只存一份。
-pub fn title_id(s: &str) -> u32 {
+fn title_id(s: &str) -> u32 {
     if s.is_empty() {
         return 0;
     }
@@ -40,7 +79,7 @@ pub fn is_title_registered(s: &str) -> bool {
     TITLES.read().unwrap().iter().any(|x| *x == s)
 }
 
-pub fn title_text(id: u32) -> &'static str {
+fn title_text(id: u32) -> &'static str {
     (id as usize).checked_sub(1).and_then(|i| TITLES.read().unwrap().get(i).copied()).unwrap_or("")
 }
 
@@ -63,11 +102,31 @@ pub struct Firework {
     pub bursts: Vec<Burst>,
 }
 
+/// 共用的一份烟花配方；默认是最普通的（一份火药、没有星）。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct FireworkRef(u32);
+
+impl FireworkRef {
+    pub fn new(f: &Firework) -> Self {
+        Self(firework_id(f))
+    }
+
+    pub fn get(&self) -> &Firework {
+        firework(self.0)
+    }
+}
+
+impl std::fmt::Debug for FireworkRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
+}
+
 static FIREWORKS: RwLock<Vec<&'static Firework>> = RwLock::new(Vec::new());
 static PLAIN_ROCKET: Firework = Firework { flight: 1, bursts: Vec::new() };
 
 /// 配方 → 编号；一样的只存一份，最普通的（一份火药、没有星）是 0。
-pub fn firework_id(f: &Firework) -> u32 {
+fn firework_id(f: &Firework) -> u32 {
     if *f == PLAIN_ROCKET {
         return 0;
     }
@@ -84,7 +143,7 @@ pub fn is_firework_registered(f: &Firework) -> bool {
     FIREWORKS.read().unwrap().iter().any(|x| *x == f)
 }
 
-pub fn firework(id: u32) -> &'static Firework {
+fn firework(id: u32) -> &'static Firework {
     (id as usize).checked_sub(1).and_then(|i| FIREWORKS.read().unwrap().get(i).copied()).unwrap_or(&PLAIN_ROCKET)
 }
 
@@ -141,7 +200,37 @@ pub fn name(id: BlockId) -> &'static str {
 
 impl Stack {
     pub fn new(id: BlockId, count: u8) -> Self {
-        Self { id, count, damage: 0, tag: 0, title: 0, comps: 0 }
+        Self { id, count, damage: 0, tag: 0, title: Name::default(), comps: Comps::default() }
+    }
+
+    /// 烟花、烟火之星的配方；没写的是最普通的。别的物品不要问，它们的 `tag` 是别的意思。
+    pub fn firework(&self) -> &Firework {
+        firework(self.tag)
+    }
+
+    /// 同 [`Self::firework`]，要留着的（飞着的火箭、效果）用这个。
+    pub fn firework_ref(&self) -> FireworkRef {
+        FireworkRef(self.tag)
+    }
+
+    /// 换一份配方，别的不变。
+    pub fn with_firework(self, f: &Firework) -> Self {
+        Self { tag: firework_id(f), ..self }
+    }
+
+    /// 科技物品带的数据。别的物品不要问，它们的 `tag` 是别的意思，问了会拿到不相干的数据。
+    pub fn tech(&self) -> Option<&ItemData> {
+        crate::tech::item_data(self.tag)
+    }
+
+    /// 换一份科技数据，别的不变。
+    pub fn with_tech(self, d: ItemData) -> Self {
+        Self { tag: crate::tech::data_tag(&d), ..self }
+    }
+
+    /// 去掉科技数据，别的不变。
+    pub fn without_tech(self) -> Self {
+        Self { tag: 0, ..self }
     }
 
     /// 按物品名字造一叠；没有这个物品返回 None。
@@ -150,8 +239,8 @@ impl Stack {
     }
 
     /// 同一种东西，换个数量；0 个就是空格子。
-    pub fn with(self, count: u8) -> Slot {
-        (count > 0).then_some(Self { count, ..self })
+    pub fn with(&self, count: u8) -> Slot {
+        (count > 0).then(|| Self { count, ..self.clone() })
     }
 
     /// 能不能叠在一起。
@@ -164,12 +253,12 @@ impl Stack {
     }
 
     pub fn max(&self) -> u8 {
-        crate::components::max_stack(self.comps).unwrap_or_else(|| max_stack(self.id))
+        crate::components::max_stack(&self.comps).unwrap_or_else(|| max_stack(self.id))
     }
 
     /// 耐久，0 = 用不坏。
     pub fn durability(&self) -> u16 {
-        crate::components::durability(self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
+        crate::components::durability(&self.comps, reg().item_of(self.id).map_or(0, |i| i.durability))
     }
 
     /// 掉过耐久（`ItemStack.isDamaged`）：没有耐久的物品不算，有的模组拿 `damage` 记别的东西（酒的等级）。
@@ -216,7 +305,7 @@ pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
     for empty in [false, true] {
         for d in slots.iter_mut() {
             if s.count > 0 && d.is_none() == empty {
-                s.count = put(d, s);
+                s.count = put(d, s.clone());
             }
         }
     }
@@ -225,7 +314,7 @@ pub fn insert(slots: &mut [Slot], mut s: Stack) -> u8 {
 
 /// 从一格拿走最多 n 个。
 pub fn take(slot: &mut Slot, n: u8) -> Slot {
-    let s = (*slot)?;
+    let s = slot.clone()?;
     let k = n.min(s.count);
     *slot = s.with(s.count - k);
     s.with(k)
@@ -270,7 +359,7 @@ pub fn damage_per_block(s: &Stack, id: BlockId) -> u16 {
 
 /// 有这个组件就照它，没写数的是 1；补丁里去掉了的是 0。原版物品的默认组件是导出的，别的物品照 `own`。
 fn component_wear(s: &Stack, component: &str, field: &str, own: fn(&world::blocks::Item) -> u8) -> u16 {
-    let patched = crate::components::patch(s.comps).get(component);
+    let patched = crate::components::patch(&s.comps).get(component);
     match crate::components::get(s, component) {
         Some(v) => v.as_compound().and_then(|c| c.get(field)).map_or(1, |n| n.as_i64().clamp(0, u16::MAX as i64) as u16),
         None if patched.is_some() => 0,

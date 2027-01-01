@@ -79,7 +79,7 @@ fn arrows(g: &Game) -> Vec<Shot> {
 }
 
 fn count(g: &Game, slot: usize) -> u8 {
-    g.inv.items[slot].map_or(0, |s| s.count)
+    g.inv.items[slot].clone().map_or(0, |s| s.count)
 }
 
 fn person(name: &str, uuid: u128, pos: DVec3) -> Someone {
@@ -100,7 +100,7 @@ fn full_draw() {
     assert!(s.vel.z > 2.9 && s.vel.x.abs() < 0.1, "朝着看的方向：{:?}", s.vel);
     let a = s.arrow.unwrap();
     assert!(a.crit && a.pickup == Pickup::Allowed, "{a:?}");
-    assert_eq!((count(&g, 9), g.inv.items[0].unwrap().damage), (4, 1));
+    assert_eq!((count(&g, 9), g.inv.items[0].clone().unwrap().damage), (4, 1));
 }
 
 // player-bow / 拉弓射箭 / 点一下就松
@@ -110,7 +110,7 @@ fn tap_does_nothing() {
     shoot(&mut g, &mut w, 2);
     ticks(&mut g, &mut w, 3);
     assert!(arrows(&g).is_empty());
-    assert_eq!((count(&g, 9), g.inv.items[0].unwrap().damage), (5, 0));
+    assert_eq!((count(&g, 9), g.inv.items[0].clone().unwrap().damage), (5, 0));
 }
 
 // player-bow / 拉弓射箭 / 拉到一半
@@ -153,7 +153,7 @@ fn offhand_arrows_go_first() {
     g.inv.offhand = st("arrow", 2);
     shoot(&mut g, &mut w, 20);
     assert_eq!(arrows(&g).len(), 1);
-    assert_eq!((g.inv.offhand.unwrap().count, count(&g, 9)), (1, 5));
+    assert_eq!((g.inv.offhand.clone().unwrap().count, count(&g, 9)), (1, 5));
 }
 
 /// 一叠迅捷之箭。
@@ -198,7 +198,7 @@ fn creative_needs_no_arrows() {
     shoot(&mut g, &mut w, 20);
     let [s] = arrows(&g)[..] else { panic!("应有一支箭") };
     assert_eq!(s.arrow.unwrap().pickup, Pickup::CreativeOnly);
-    assert_eq!(g.inv.items[0].unwrap().damage, 0);
+    assert_eq!(g.inv.items[0].clone().unwrap().damage, 0);
 }
 
 // player-bow / 玩家的箭 / 打中僵尸

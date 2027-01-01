@@ -251,7 +251,7 @@ impl Panel {
                 }
                 let on = self.home.powered;
                 let r = (self.home.recipe as usize).checked_sub(1).filter(|&r| on && self.able.get(r) == Some(&true));
-                self.out = r.map(|r| recipes().bench[r].out);
+                self.out = r.map(|r| recipes().bench[r].out.clone());
                 let only = ONLY.load(Relaxed);
                 self.list = (0..recipes().bench.len())
                     .filter(|&i| {
@@ -508,13 +508,13 @@ impl Panel {
             let (bx, by) = (x + (k % 6) as f32 * 20.0, y + (k / 6) as f32 * 20.0 - self.scroll);
             let (u, v) = (if on && self.able[i] { 216.0 } else { 236.0 }, if i + 1 == self.home.recipe as usize { 20.0 } else { 0.0 });
             cv.blit(tex, bx, by, 20.0, 20.0, u, v, WHITE);
-            g.item(cv, recipes().bench[i].out, bx + 2.0, by + 2.0);
+            g.item(cv, recipes().bench[i].out.clone(), bx + 2.0, by + 2.0);
         }
         cv.unclip();
         if !on {
             cv.fill(x, y, x + w, y + h, 0xAA00_0000);
         }
-        if let Some(s) = self.out {
+        if let Some(s) = self.out.clone() {
             g.item(cv, s, l + RESULT[0], t + RESULT[1]);
         }
         if inside(RESULT, at) {
@@ -588,7 +588,7 @@ impl Panel {
                     return self.recipe_tip(g, cv, r);
                 }
                 if inside(RESULT, at) {
-                    v = self.out.map_or_else(Vec::new, |s| g.lines(&s));
+                    v = self.out.clone().map_or_else(Vec::new, |s| g.lines(&s));
                 } else if inside(HELP, at) {
                     v = help("workbench_info");
                 } else if inside(FILTER, at) {
@@ -683,7 +683,7 @@ impl Panel {
         g.text(cv, &name, x, y, WHITE, true);
         for (i, (s, label, ok)) in rows.iter().enumerate() {
             let (ax, ay) = if g.shift { (x, y + 12.0 + 18.0 * i as f32) } else { (x + 18.0 * i as f32, y + 12.0) };
-            g.item(cv, *s, ax, ay);
+            g.item(cv, s.clone(), ax, ay);
             cv.blit(BENCH, ax, ay, 6.0, 5.0, if *ok { 246.0 } else { 240.0 }, 40.0, WHITE);
             if g.shift {
                 g.text(cv, label, ax + 23.0, ay + 4.0, GRAY, true);

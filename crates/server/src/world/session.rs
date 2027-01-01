@@ -369,7 +369,7 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
 fn commands(g: &Game) -> Value {
     let mobs: Vec<u32> = g.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
     // 会存进存档的掉落物，次序同 `WorldData::capture`、`WorldData::restore_drops`
-    let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack)).is_some()).map(|i| i.id).collect();
+    let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack.clone())).is_some()).map(|i| i.id).collect();
     g.cmd.engine.save(&mobs, &drops, g.lv.time)
 }
 

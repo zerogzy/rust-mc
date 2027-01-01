@@ -118,7 +118,7 @@ impl ItemModel for Plate {
 
     fn look(&self, s: &Stack, _: bool) -> ItemLook {
         let list = plate::items(s);
-        let shown = list.iter().enumerate().filter_map(|(i, s)| Some((*s, plate_slot(list.len(), i, false)?))).collect();
+        let shown = list.iter().enumerate().filter_map(|(i, s)| Some((s.clone(), plate_slot(list.len(), i, false)?))).collect();
         ItemLook { shown, ..only(0) }
     }
 }

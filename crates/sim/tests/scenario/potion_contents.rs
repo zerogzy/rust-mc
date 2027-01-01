@@ -19,7 +19,7 @@ use sim::commands::snbt;
 use sim::components::{self, get};
 use sim::effect::MobEffectInstance;
 use sim::hooks::{Cmd, Env, Hooks, ModDef, Registrar, build};
-use sim::item::{Stack, title_id};
+use sim::item::{Name, Stack};
 use sim::mob::Kind;
 use sim::vitals::Effect;
 use std::collections::BTreeMap;
@@ -60,10 +60,10 @@ fn tag(s: &str) -> Tag {
 fn give(item: &str) -> Stack {
     let mut g = CommandGame::new();
     g.ok(&format!("give @s {item}"));
-    g.host.items[0].unwrap_or_else(|| panic!("{item}：手里应有东西"))
+    g.host.items[0].clone().unwrap_or_else(|| panic!("{item}：手里应有东西"))
 }
 
-fn contents(s: &Stack) -> &'static PotionContents {
+fn contents(s: &Stack) -> &PotionContents {
     PotionContents::of(s).unwrap_or_else(|| panic!("应有药水内容：{:?}", components::of_stack(s)))
 }
 
@@ -204,9 +204,9 @@ fn unknown_potion_in_a_save_is_kept() {
         let saved = r#"{"minecraft:potion_contents":{potion:"gone_mod:thing"}}"#;
         // 存档读物品走 components::load
         let comps = components::load(saved);
-        assert_eq!(components::save(comps), tag(saved).to_string(), "写回去和读进来的一样");
+        assert_eq!(components::save(&comps), tag(saved).to_string(), "写回去和读进来的一样");
         // 联机发的是同样的文字，对面用 try_load 读，读不懂会断开，所以留着的也要读得回来
-        assert_eq!(components::try_load(saved, usize::MAX), Some(comps), "联机的入口也读得懂");
+        assert_eq!(components::try_load(saved, usize::MAX), Some(comps.clone()), "联机的入口也读得懂");
         let s = Stack { comps, ..stack("rmc_test_a:flask", 1) };
         let c = contents(&s);
         assert_eq!(c.potion, None, "当成没有药水");
@@ -355,7 +355,7 @@ fn table(rolls: u32, modifier: &str) -> String {
 fn roll(table: &str) -> Vec<Stack> {
     let mut g = CommandGame::new();
     g.ok(&format!("loot spawn ~ ~ ~ loot {table}"));
-    g.host.drops.iter().map(|d| d.stack).collect()
+    g.host.drops.iter().map(|d| d.stack.clone()).collect()
 }
 
 /// 每种药水各掷到几个；每一叠都要是登记过的药水。
@@ -374,14 +374,14 @@ fn set_potion_in_a_command_table() {
     with_potions("set_potion_in_a_command_table", || {
         let got = roll(&table(1, r#"{type:"minecraft:set_potion",id:"rmc_test_a:long_rush"}"#));
         let want = give(r#"rmc_test_a:flask[potion_contents="rmc_test_a:long_rush"]"#);
-        let [got] = got[..] else { panic!("应掉一个：{got:?}") };
+        let [got] = &got[..] else { panic!("应掉一个：{got:?}") };
         assert_eq!(contents(&got).potion, Some(potion("rmc_test_a:long_rush")));
         assert_eq!(components::of_stack(&got), components::of_stack(&want), "组件和 /give 造的一样");
         assert!(got.same(&want));
         // PotionContents.withPotion：别的几项留着
         let set = r#"[{type:"minecraft:set_components",components:{"minecraft:potion_contents":{potion:"rmc_test_a:rush",custom_color:255}}},{type:"minecraft:set_potion",id:"rmc_test_a:long_rush"}]"#;
         let got = roll(&table(1, set));
-        let [got] = got[..] else { panic!("应掉一个：{got:?}") };
+        let [got] = &got[..] else { panic!("应掉一个：{got:?}") };
         assert_eq!(*contents(&got), PotionContents { potion: Some(potion("rmc_test_a:long_rush")), custom_color: Some(255), ..Default::default() });
     });
 }
@@ -405,7 +405,7 @@ fn set_potion_in_a_jar_table() {
         let hooks = try_build(&testpotion::MOD).expect("建事件总线");
         let rules = sim::rules::build_with(&jars, &hooks.data_types());
         let got = rules.roll_table("rmc_test_a:chests/flask", None, &mut || 0.5);
-        let [got] = got[..] else { panic!("应掉一个：{got:?}") };
+        let [got] = &got[..] else { panic!("应掉一个：{got:?}") };
         let want = give(r#"rmc_test_a:flask[potion_contents="rmc_test_a:long_rush"]"#);
         assert!(got.same(&want), "组件和 /give 造的一样，实际 {:?}", components::of_stack(&got));
     });
@@ -450,7 +450,7 @@ fn name_follows_contents_unless_renamed() {
         let plain = give(r#"rmc_test_a:flask[potion_contents="rmc_test_a:long_rush"]"#);
         assert_eq!(name(&plain).as_deref(), Some("item.rmc_test_a.flask.effect.rush"));
         // 铁砧改名写的是 `Stack::title`
-        let renamed = Stack { title: title_id("快"), ..plain };
+        let renamed = Stack { title: Name::new("快"), ..plain };
         assert_eq!(name(&renamed).as_deref(), Some("快"));
         // 命令写的 custom_name 一样
         let named = give(r#"rmc_test_a:flask[potion_contents="rmc_test_a:long_rush",custom_name="快"]"#);

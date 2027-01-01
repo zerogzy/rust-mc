@@ -149,12 +149,13 @@ fn assert_near(got: DVec3, want: DVec3, most: f64, what: &str) {
 fn throwing() {
     for (name, category) in [("splash_potion", "player"), ("lingering_potion", "neutral")] {
         let held = Stack { count: 2, ..filled(name, "swiftness") };
-        let (mut g, mut w) = holding(GameMode::Survival, held);
+        let (mut g, mut w) = holding(GameMode::Survival, held.clone());
         assert_eq!((g.player.x_rot, g.player.y_rot, g.player.delta), (0.0, 0.0, DVec3::ZERO), "前提：朝南平视，站着不动");
         g.act(Action::UseItem, &mut w);
-        assert_eq!(hand(&g), Stack { count: 1, ..held }, "少一瓶");
-        let [t] = g.lv.thrown[..] else { panic!("应正好飞着一个：{:?}", g.lv.thrown) };
-        assert_eq!((t.item, t.by, t.gravity), (Stack { count: 1, ..held }, g.id, GRAVITY));
+        assert_eq!(hand(&g), Stack { count: 1, ..held.clone() }, "少一瓶");
+        assert_eq!(g.lv.thrown.len(), 1, "应正好飞着一个：{:?}", g.lv.thrown);
+        let t = g.lv.thrown[0].clone();
+        assert_eq!((t.item.clone(), t.by, t.gravity), (Stack { count: 1, ..held }, g.id, GRAVITY));
         assert_near(t.pos, DVec3::new(0.5, 64.0 + 1.62 - 0.1, 0.5), 1e-6, "从眼睛下 0.1 处出手");
         // Projectile.shootFromRotation：只有竖直那一份减 20 度，然后变成单位长度
         let dir = DVec3::new(0.0, 20f64.to_radians().sin(), 1.0).normalize();
@@ -182,7 +183,7 @@ fn gravity_and_drag_come_before_the_step() {
     let (at, vel) = (DVec3::new(8.5, 70.0, 8.5), DVec3::new(0.3, 0.2, 0.0));
     g.lv.throw_item(at, vel, filled("splash_potion", "swiftness"), GRAVITY, 0);
     tick(&mut g, &mut w);
-    let t = g.lv.thrown[0];
+    let t = g.lv.thrown[0].clone();
     let want = (vel - DVec3::Y * GRAVITY) * DRAG;
     assert_near(t.vel, want, 1e-6, "速度");
     assert_near(t.pos, at + want, 1e-6, "位置");
@@ -231,7 +232,7 @@ fn running_adds_to_the_throw() {
         // 服务端的 `delta` 不算数：故意写成别的
         p.delta = DVec3::new(-0.7, 0.3, -0.7);
         g.act(Action::UseItem, &mut w);
-        let [t] = g.lv.thrown[..] else { panic!("应正好飞着一个：{:?}", g.lv.thrown) };
+        let [t] = &g.lv.thrown[..] else { panic!("应正好飞着一个：{:?}", g.lv.thrown) };
         let still = DVec3::new(0.0, 20f64.to_radians().sin(), 1.0).normalize() * 0.5;
         assert_near(t.vel, still + extra, SPREAD * 0.5 + 1e-6, what);
     }
@@ -241,9 +242,9 @@ fn running_adds_to_the_throw() {
 #[test]
 fn creative_keeps_the_bottle() {
     let held = filled("splash_potion", "swiftness");
-    let (mut g, mut w) = holding(GameMode::Creative, held);
+    let (mut g, mut w) = holding(GameMode::Creative, held.clone());
     g.act(Action::UseItem, &mut w);
-    assert_eq!((g.inv.items[0], g.lv.thrown.len()), (Some(held), 1));
+    assert_eq!((g.inv.items[0].clone(), g.lv.thrown.len()), (Some(held), 1));
 }
 
 // thrown-potions / 扔药水 / 发射器射药水
@@ -254,7 +255,7 @@ fn dispenser_shoots_it() {
         let (p, bottle) = (IVec3::new(8, 64, 8), filled(name, "swiftness"));
         w.0.insert(p.to_array(), reg().with(state("dispenser"), "facing", "south"));
         edit(&mut w, &mut g.lv, |e| {
-            e.entity(p).items[4] = Some(bottle);
+            e.entity(p).items[4] = Some(bottle.clone());
             e.set(p - IVec3::Z, state("redstone_block"));
         });
         let mut shows = Vec::new();
@@ -264,8 +265,8 @@ fn dispenser_shoots_it() {
                 break;
             }
         }
-        let [t] = g.lv.thrown[..] else { panic!("应正好射出一个：{:?}", g.lv.thrown) };
-        assert_eq!((t.item, t.by, t.gravity), (bottle, 0, GRAVITY));
+        let [t] = &g.lv.thrown[..] else { panic!("应正好射出一个：{:?}", g.lv.thrown) };
+        assert_eq!((t.item.clone(), t.by, t.gravity), (bottle, 0, GRAVITY));
         // DispenseConfig：1.1 × 1.25、6 × 0.5
         assert_near(launched(&t), DVec3::Z * 1.375, SPREAD * 3.0 * 1.375 + 2e-3, "朝南，速度 1.375，散布 3");
         assert!(edit(&mut w, &mut g.lv, |e| e.entity(p).items.iter().all(Option::is_none)), "发射器空了");

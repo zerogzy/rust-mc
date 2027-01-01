@@ -59,23 +59,23 @@ impl ItemBehaviour for BowItem {
             // 创造模式身上没有箭也射得出普通的
             let Some(ammo) = at.and_then(|i| cx.items.slots[i]).or_else(|| modapi::reg().item(ARROW).map(|i| Stack::new(i, 1))) else { return };
             let hand = if offhand { PlayerItems::OFFHAND } else { cx.items.selected };
-            let bow = cx.items.slots[hand];
+            let bow = cx.items.slots[hand].clone();
             // useAmmo：无限的不用箭，射出去的捡不起来
             let mut free = creative;
             if !creative && let Some(s) = at.and_then(|i| cx.items.slots.get_mut(i)) {
-                let n = s.map_or(0, |ammo| bow.map_or(1, |b| cx.edits.lv.ammo_use(&b, &ammo)));
-                if s.is_none_or(|s| n > s.count as u16) {
+                let n = s.clone().map_or(0, |ammo| bow.clone().map_or(1, |b| cx.edits.lv.ammo_use(&b, &ammo)));
+                if s.clone().is_none_or(|s| n > s.count as u16) {
                     return;
                 }
                 free = n == 0;
-                *s = s.and_then(|s| s.with(s.count - n as u8));
+                *s = s.clone().and_then(|s| s.with(s.count - n as u8));
             }
             let pickup = if free { Pickup::CreativeOnly } else { Pickup::Allowed };
             let id = cx.mobs.shoot_arrow_by_player(cx.id, cx.player, ammo.id, pow as f64 * 3.0, 1.0, pow == 1.0, pickup);
             cx.mobs.set_pickup_item(id, ammo);
             cx.mobs.fired_from(id, bow);
             if !creative {
-                cx.items.slots[hand] = cx.items.slots[hand].and_then(|s| cx.edits.lv.wear(s, 1));
+                cx.items.slots[hand] = cx.items.slots[hand].clone().and_then(|s| cx.edits.lv.wear(s, 1));
             }
             let pitch = 1.0 / (cx.edits.lv.float() * 0.4 + 1.2) + pow * 0.5;
             cx.edits.lv.sound_at(cx.player.pos, "entity.arrow.shoot", 1.0, pitch);

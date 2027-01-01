@@ -1060,7 +1060,7 @@ impl World {
             let age = it.age as f32 + pt;
             let bob = (age / 10.0 + it.bob_offs).sin() * 0.1 + 0.1;
             let spin = age / 20.0 + it.bob_offs;
-            emit_item(out, it.stack, Mat4::from_translation((pos - cam_pos).as_vec3()), bob, spin, l);
+            emit_item(out, it.stack.clone(), Mat4::from_translation((pos - cam_pos).as_vec3()), bob, spin, l);
         }
         // 粒子（SingleQuadParticle 公告板，TerrainParticle 的 UV 取 1/4 块，U 方向反着取）
         for p in &self.particles {
@@ -1104,7 +1104,7 @@ pub fn emit_item(out: &mut Verts, stack: Stack, origin: glam::Mat4, bob: f32, sp
         let mut r = Rng::new(stack.id as u64 * 2_654_435_761 + 1);
         for k in 0..rendered_amount(stack.count) {
             let o = if k > 0 { Vec3::new(r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0, r.f() * 2.0 - 1.0) * 0.15 } else { Vec3::ZERO };
-            out.solids.push(blockitem::Solid { stack, at: at * Mat4::from_translation(o) * ground, light: l });
+            out.solids.push(blockitem::Solid { stack: stack.clone(), at: at * Mat4::from_translation(o) * ground, light: l });
         }
         return;
     }

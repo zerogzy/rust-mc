@@ -313,8 +313,8 @@ fn 烟花的推力() {
     let dir = TempDir::new();
     let mut s = Single::open(&dir);
     s.beside().post(|g, _| {
-        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, tag: 0, life: 0, lifetime: 40, rider: g.id, angled: false };
-        g.lv.rockets.extend([rocket; 2]);
+        let rocket = sim::firework::Rocket { pos: g.player.pos, old: g.player.pos, vel: DVec3::ZERO, firework: Default::default(), life: 0, lifetime: 40, rider: g.id, angled: false };
+        g.lv.rockets.extend(std::array::from_fn::<_, 2, _>(|_| rocket.clone()));
     });
     s.wait("两枚在推", |s| s.c.game.player.boost == 2);
     s.wait("烧完了", |s| s.c.game.player.boost == 0);
@@ -462,7 +462,7 @@ fn 装着搬运模组() {
         let at = (s.c.game.player.pos + DVec3::Z * 2.0).floor().as_ivec3();
         s.put(at.to_array(), "chest");
         s.beside().post(move |g, _| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             let mut items = vec![None; 27];
             items[0] = sim::item::Stack::named("diamond", 3);
             g.lv.restore(at, sim::level::Kind::Chest, sim::level::BlockEntity { items, ..Default::default() });

@@ -137,10 +137,15 @@ impl Game {
         let hooks = self.lv.hooks.clone();
         let mut c = Container::block(self.menu_id, menu, state, &hooks);
         if let Menu::Entity(id, key) = menu {
+            // 右键时才要的交易，菜单看它之前掷好
+            let asked = std::mem::take(&mut self.mobs.out.offers);
+            self.roll_offers(asked, w);
             // 生物没了、没登记过这种菜单的，不打开
             let rule = c.mod_type().and(self.mobs.get(id)).and_then(|m| sim::entity_menu::open(m, key));
             let Some(rule) = rule else { return };
-            (c.label, c.rule) = (rule.title(), Rule::Mob(rule));
+            // 起过名字的用名字（`getDisplayName`）
+            let name = self.cmd.engine.named_as(sim::commands::EntityId::Mob(id));
+            (c.label, c.rule) = (name.or_else(|| rule.title()), Rule::Mob(rule));
             Self::look_at_mob(&self.mobs, &mut c);
         }
         if let Menu::Block(..) = menu {
@@ -210,7 +215,7 @@ impl Game {
 
     /// 打开手上的工具箱（`slot` = 快捷栏第几格，None = 副手）：东西先摊到一个临时的方块实体里。不是工具箱时返回 false。
     pub fn open_toolbox(&mut self, slot: Option<usize>, w: &mut impl EditWorld) -> bool {
-        let held = slot.map_or(self.inv.offhand, |i| self.inv.items[i]);
+        let held = slot.map_or(self.inv.offhand.clone(), |i| self.inv.items[i].clone());
         let (Some(s), Some(id)) = (held, world::id_of("toolbox_block")) else { return false };
         // 先关掉开着的：开着的也是手上的工具箱时，关掉会拆那个临时的方块实体
         if self.menu.id != 0 {
@@ -227,7 +232,7 @@ impl Game {
     /// 开着的那只工具箱还在手上：里面的东西每次改完都写回物品，所以两边一样。丢掉了、换成了别的还接着拿的话，
     /// 东西会变成两份。
     pub(crate) fn toolbox_there(&self) -> bool {
-        let held = self.menu.hand.map_or(self.inv.offhand, |i| self.inv.items[i]).filter(|s| s.name() == "toolbox");
+        let held = self.menu.hand.map_or(self.inv.offhand.clone(), |i| self.inv.items[i].clone()).filter(|s| s.name() == "toolbox");
         let open = self.lv.entities.get(&toolbox::hand(self.id));
         held.zip(open).is_some_and(|(s, b)| toolbox::contents(&self.lv.packs, &s) == b.items)
     }
@@ -242,7 +247,7 @@ impl Game {
             }
             Action::ContainerClose { container_id } if container_id == id => self.close_menu(w),
             Action::ContainerButtonClick { container_id, button_id } if container_id == id => self.menu_do(w, |c, inv, _| match c.menu {
-                Some(Menu::Cutter(_)) if inv.craft[0].is_some_and(|s| (button_id as usize) < sim::rules::rules().cut(s.id).len()) => c.pick = Some(button_id as usize),
+                Some(Menu::Cutter(_)) if inv.craft[0].clone().is_some_and(|s| (button_id as usize) < sim::rules::rules().cut(s.id).len()) => c.pick = Some(button_id as usize),
                 // 货架翻面：1 = 看背面
                 Some(Menu::Device(_)) => {
                     if let Some(d) = c.device.as_mut().filter(|d| d.shelf.is_some()) {
@@ -261,7 +266,7 @@ impl Game {
             Action::RenameItem { name } => {
                 if let Some(Menu::Device(p)) = self.menu.menu.filter(|_| sim::tech::crates::is_crate(self.menu.state)) {
                     // 木箱改名（CrateMenu.receiveMessageFromScreen）
-                    let t = sim::item::title_id(&name.chars().take(50).collect::<String>());
+                    let t = sim::item::Name::new(&name.chars().take(50).collect::<String>());
                     if let Some(b) = self.lv.entities.get_mut(&p).filter(|b| b.title != t) {
                         b.title = t;
                         edit(w, &mut self.lv, |e| e.inventory_changed(p));
@@ -327,7 +332,7 @@ impl Game {
             UiAct::Projector { off, settings } => self.set_projector(off, settings),
             UiAct::PutBack => {
                 if let Some(s) = self.inv.carried.take() {
-                    let left = self.inv.add(s, false);
+                    let left = self.inv.add(s.clone(), false);
                     self.menu_effects(s.with(left).map(Fx::Throw).into_iter().collect(), w);
                 }
             }
@@ -390,7 +395,19 @@ impl Game {
             edit(w, &mut self.lv, |e| changed.iter().for_each(|&p| e.inventory_changed(p)));
         }
         self.menu_effects(std::mem::take(&mut c.fx), w);
+        // 直接往格子里放东西的，这时才重算结果：规则要在办到生物身上之前知道
+        if let Some(Menu::Entity(..)) = c.menu {
+            edit(w, &mut self.lv, |e| c.refresh(e, &self.inv));
+        }
+        let before = self.mobs.out.done.len();
         self.with_mob_menu(&mut c, |r, ctx| r.commit(ctx));
+        // 做成的交易算点的这个人的：留到走刻才结的话分不清是谁
+        for (t, d) in self.mobs.out.done.split_off(before) {
+            self.lv.notes.add(t, || d);
+        }
+        // 升了级添的交易当场掷好：等到村民下一刻，中间存盘就丢了
+        let asked = std::mem::take(&mut self.mobs.out.offers);
+        self.roll_offers(asked, w);
         Self::look_at_mob(&self.mobs, &mut c);
         edit(w, &mut self.lv, |e| {
             if let (Some(Menu::Block(p, ..)), Rule::Block(rule)) = (c.menu, &mut c.rule) {

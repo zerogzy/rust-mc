@@ -151,6 +151,8 @@ pub fn load(dir: &Path, rules: &Path, only: Option<&[&str]>, java: &Java, extra:
     mods.extend_from_slice(extra);
     let hooks = start(&mods, &Env { rules_dir: rules.to_path_buf() })?;
     modjar::get().warn_wanted(hooks.jar_resources());
+    // 规则表第一次用到才建，要读官方 jar；现在就建，不等到哪一刻里
+    sim::rules::rules();
     Ok(hooks)
 }
 

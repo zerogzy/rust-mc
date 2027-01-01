@@ -375,7 +375,7 @@ fn press(scr: &mut Screen, p: &mut Port, b: B, tab: &Tab, out: &mut Vec<Out>) {
     let f = &p.lv.upgrades[tab.u].filter;
     match b {
         B::AddTag => {
-            let add = tags_to_add(scr.tab.tag_pick, f);
+            let add = tags_to_add(scr.tab.tag_pick.clone(), f);
             if let Some(t) = add.get(scr.tab.tag_add.min(add.len().saturating_sub(1))) {
                 let t = t.to_string();
                 scr.tab.tag_add = 0;
@@ -428,7 +428,7 @@ pub fn click(scr: &mut Screen, p: &mut Port, t: usize, right: bool, out: &mut Ve
             after(scr, p, c);
         }
         None => {
-            scr.tab.tag_pick = p.inv.carried.map(|c| Stack { count: 1, ..c });
+            scr.tab.tag_pick = p.inv.carried.clone().map(|c| Stack { count: 1, ..c });
             scr.tab.tag_add = 0;
         }
     }
@@ -483,7 +483,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<O
     if let In::Up(0) = e
         && let Some(k) = tank_at(scr, &p.lv, mx, my)
     {
-        if p.inv.carried.is_none_or(|c| c.count <= 1) {
+        if p.inv.carried.clone().is_none_or(|c| c.count <= 1) {
             scr.send(p, PackAct::Tank(k), out);
             return None;
         }
@@ -525,7 +525,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<O
             // 起名框
             if tab.f.kind == Kind::Anvil {
                 let [x, y, w, h] = name_box(&l);
-                let on = over(mx, my, x, y, w, h) && p.lv.upgrades[tab.u].slots.first().copied().flatten().is_some();
+                let on = over(mx, my, x, y, w, h) && p.lv.upgrades[tab.u].slots.first().cloned().flatten().is_some();
                 if on {
                     scr.tab.name_focus = true;
                     if let Some(n) = scr.tab.name.as_mut() {
@@ -557,7 +557,7 @@ pub fn input(scr: &mut Screen, g: &mut Gui, p: &mut Port, e: In, out: &mut Vec<O
                     let f = &p.lv.upgrades[tab.u].filter;
                     let step = |v: usize, n: usize| if n == 0 { 0 } else if d > 0.0 { (v + 1) % n } else { (v + n - 1) % n };
                     match bt {
-                        B::AddTag => scr.tab.tag_add = step(scr.tab.tag_add, tags_to_add(scr.tab.tag_pick, f).len()),
+                        B::AddTag => scr.tab.tag_add = step(scr.tab.tag_add, tags_to_add(scr.tab.tag_pick.clone(), f).len()),
                         B::RemoveTag => scr.tab.tag_rem = step(scr.tab.tag_rem, f.tags.len()),
                         _ => {}
                     }
@@ -637,21 +637,21 @@ fn sync_name(scr: &mut Screen, g: &Gui, p: &mut Port, tab: &Tab, out: &mut Vec<O
         return;
     }
     let u = &p.lv.upgrades[tab.u];
-    let first = u.slots.first().copied().flatten();
-    let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.map(|s| (s.id, s.title, s.comps)) != first.map(|s| (s.id, s.title, s.comps)));
+    let first = u.slots.first().cloned().flatten();
+    let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.clone().map(|s| (s.id, s.title, s.comps)) != first.clone().map(|s| (s.id, s.title, s.comps)));
     if stale {
-        scr.tab.plain = first.map_or(String::new(), |s| g.stack_name(&modapi::components::unnamed(&s)));
-        let text = match first {
+        scr.tab.plain = first.clone().map_or(String::new(), |s| g.stack_name(&modapi::components::unnamed(&s)));
+        let text = match &first {
             None => String::new(),
             Some(s) if !u.text.is_empty() && scr.tab.name.is_none() => {
                 let _ = s;
                 u.text.clone()
             }
-            Some(s) => g.stack_name(&s),
+            Some(s) => g.stack_name(s),
         };
         let mut e = Edit::new(&text, 50);
         e.color(WHITE);
-        scr.tab.name = Some((tab.u, first, e));
+        scr.tab.name = Some((tab.u, first.clone(), e));
         if first.is_none() {
             scr.tab.name_focus = false;
         }
@@ -665,7 +665,7 @@ fn name_box(l: &L) -> [f32; 4] {
 
 /// 切石能出的东西。
 fn cut_list(u: &Upgrade<Stack>) -> &'static [Stack] {
-    u.slots.first().copied().flatten().map_or(&[], |s| rules().cut(s.id))
+    u.slots.first().cloned().flatten().map_or(&[], |s| rules().cut(s.id))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -728,7 +728,7 @@ pub fn click_icon(scr: &mut Screen, p: &mut Port, mx: f32, my: f32, b: u16, out:
     let span = open_rect(scr, lv).map(|(_, l)| (l.y, l.y + l.h));
     let cur = lv.backpacks[scr.pack].tab as usize;
     for (t, x, y) in list(scr, lv) {
-        let is_open = t.is_some_and(|t| t.k + 1 == cur);
+        let is_open = t.clone().is_some_and(|t| t.k + 1 == cur);
         if (!is_open && hidden(span, y)) || !over(mx, my, x + 1.0, y + 4.0, 16.0, 16.0) {
             continue;
         }
@@ -787,7 +787,7 @@ pub fn draw_closed(scr: &Screen, g: &mut Gui, cv: &mut Canvas, lv: &Packs) {
     let span = open_rect(scr, lv).map(|(_, l)| (l.y, l.y + l.h));
     let cur = lv.backpacks[scr.pack].tab as usize;
     for (t, x, y) in list(scr, lv) {
-        if t.is_some_and(|t| t.k + 1 == cur) || hidden(span, y) {
+        if t.clone().is_some_and(|t| t.k + 1 == cur) || hidden(span, y) {
             continue;
         }
         tab_bg(cv, x, y, 21.0, 24.0);
@@ -846,7 +846,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
     let (mx, my) = g.mouse;
     let u = &lv.upgrades[tab.u];
     tab_bg(cv, l.x, l.y, l.w, l.h);
-    g.item(cv, tab.s, l.x + 1.0, l.y + 4.0);
+    g.item(cv, tab.s.clone(), l.x + 1.0, l.y + 4.0);
     let label = g.tr(&label_key(&tab, g));
     let shown = truncate(g, &label, (l.w - 20.0 - 6.0).max(0.0));
     g.text(cv, &shown, l.x + 20.0, l.y + 8.0, LABEL, false);
@@ -904,7 +904,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
             for &(x, y, _) in &l.slots {
                 slots_bg(cv, x - 1.0, y - 1.0, 1, 1);
             }
-            let has = u.slots.first().copied().flatten().is_some();
+            let has = u.slots.first().cloned().flatten().is_some();
             let [bx, by, bw, bh] = name_box(&l);
             ctl(cv, bx - 2.0, by - 2.0, bw + 4.0, bh + 2.0, 28.0, if has { 99.0 } else { 115.0 });
             ctl(cv, l.x + 25.0, l.y + 45.0, 13.0, 13.0, 113.0, 203.0);
@@ -941,11 +941,11 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
     let res = result(tab.f.kind, u, &scr.tab.plain).0;
     for &(x, y, w) in &l.slots {
         let s = match w {
-            S::Filter(i) => u.filter.items.get(i).copied().flatten(),
-            S::Fuel(i) => u.fuel.items.get(i).copied().flatten(),
-            S::Tag => scr.tab.tag_pick,
-            S::Real(k) => u.slots.get(k).copied().flatten(),
-            S::Result => res,
+            S::Filter(i) => u.filter.items.get(i).cloned().flatten(),
+            S::Fuel(i) => u.fuel.items.get(i).cloned().flatten(),
+            S::Tag => scr.tab.tag_pick.clone(),
+            S::Real(k) => u.slots.get(k).cloned().flatten(),
+            S::Result => res.clone(),
         };
         match s {
             Some(s) => g.item(cv, s, x, y),
@@ -968,7 +968,7 @@ pub fn draw_open(scr: &mut Screen, g: &mut Gui, cv: &mut Canvas, _inv: &PlayerIt
     if tab.f.kind == Kind::Refill && tab.f.advanced {
         for &(x, y, w) in &l.slots {
             if let S::Filter(i) = w
-                && u.filter.items.get(i).copied().flatten().is_some()
+                && u.filter.items.get(i).cloned().flatten().is_some()
             {
                 let t = scr.tab.refill.filter(|r| r.0 == i).map_or(u.targets.get(i).copied().unwrap_or(0), |r| r.1);
                 let a = acronym(g, t);
@@ -1036,7 +1036,7 @@ fn draw_cutter(scr: &Screen, g: &mut Gui, cv: &mut Canvas, u: &Upgrade<Stack>, c
             148.0
         };
         ctl(cv, x, y - 1.0, 16.0, 18.0, 110.0, bgv);
-        g.item(cv, Stack { count: 1, ..list[d] }, x, y);
+        g.item(cv, Stack { count: 1, ..list[d].clone() }, x, y);
     }
 }
 
@@ -1073,7 +1073,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &
     let cur = lv.backpacks[scr.pack].tab as usize;
     // 关着的标签
     for (t, x, y) in list(scr, lv) {
-        if t.is_some_and(|t| t.k + 1 == cur) || span.is_some_and(|(top, bottom)| !(bottom < y || top > y)) {
+        if t.clone().is_some_and(|t| t.k + 1 == cur) || span.is_some_and(|(top, bottom)| !(bottom < y || top > y)) {
             continue;
         }
         if over(mx, my, x, y, 21.0, 24.0) {
@@ -1107,7 +1107,7 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &
                 if scr.tab.tag_pick.is_none() {
                     lines.push((g.tr(&ck("add_tag.no_item")), DARK_GRAY));
                 } else {
-                    let add = tags_to_add(scr.tab.tag_pick, f);
+                    let add = tags_to_add(scr.tab.tag_pick.clone(), f);
                     for (i, t) in add.iter().enumerate() {
                         lines.push(if i == scr.tab.tag_add { (format!("-> {}", tag_name(t)), 0xFF55_FF55) } else { (format!("> {}", tag_name(t)), GRAY) });
                     }
@@ -1165,13 +1165,13 @@ pub fn tips(scr: &Screen, g: &mut Gui, cv: &mut Canvas, inv: &PlayerItems, lv: &
                 continue;
             }
             let s = match w {
-                S::Filter(i) => u.filter.items.get(i).copied().flatten(),
-                S::Fuel(i) => u.fuel.items.get(i).copied().flatten(),
-                S::Tag => scr.tab.tag_pick,
-                S::Real(k) => u.slots.get(k).copied().flatten(),
-                S::Result => res,
+                S::Filter(i) => u.filter.items.get(i).cloned().flatten(),
+                S::Fuel(i) => u.fuel.items.get(i).cloned().flatten(),
+                S::Tag => scr.tab.tag_pick.clone(),
+                S::Real(k) => u.slots.get(k).cloned().flatten(),
+                S::Result => res.clone(),
             };
-            let mut lines = s.map(|s| g.lines(&s)).unwrap_or_default();
+            let mut lines = s.clone().map(|s| g.lines(&s)).unwrap_or_default();
             if let S::Filter(i) = w
                 && tab.f.kind == Kind::Refill
                 && tab.f.advanced

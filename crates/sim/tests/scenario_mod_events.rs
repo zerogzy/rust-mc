@@ -715,8 +715,8 @@ fn record_actor(r: &mut Registrar) {
             "pos={:?} block={} held={:?} head={:?} creative={}",
             ev.pos.to_array(),
             reg().block(ev.state).name,
-            a.held.map(|s| s.name()),
-            a.armor[3].map(|s| s.name()),
+            a.held.clone().map(|s| s.name()),
+            a.armor[3].clone().map(|s| s.name()),
             a.creative()
         ));
     });

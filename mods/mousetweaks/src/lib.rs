@@ -180,7 +180,7 @@ fn on_mouse_drag(st: &mut State, ev: &MouseButtonEvent, sc: &mut dyn ContainerSc
     if st.rmb && button == Button::Right && !st.rmb_left_original {
         st.rmb_left_original = true;
         sc.disable_rmb_dragging();
-        rmb_maybe_click(sc, st.old, carried);
+        rmb_maybe_click(sc, st.old, carried.clone());
     }
     st.old = slot;
     let Some(slot) = slot else { return };
@@ -478,10 +478,10 @@ mod tests {
             0
         }
         fn stack(&self, slot: usize) -> Option<Stack> {
-            self.slots[slot]
+            self.slots[slot].clone()
         }
         fn carried(&self) -> Option<Stack> {
-            self.carried
+            self.carried.clone()
         }
         fn max_stack_size(&self, _slot: usize, stack: &Stack) -> i32 {
             stack.max() as i32

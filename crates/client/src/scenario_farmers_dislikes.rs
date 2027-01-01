@@ -40,6 +40,7 @@ fn 联机时点得了桶() {
     installed(concat!(module_path!(), "::联机时点得了桶"), || {
         let (dir, home) = (TempDir::server(""), TempDir::new());
         let mut server = dir.start_with(crate::hooks::shared());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, crate::hooks::shared());
         let at = r.settle(&mut server);
         server.execute_console("gamemode survival Alice");
@@ -64,7 +65,7 @@ fn 联机时点得了桶() {
         });
         let kind = Kind::named(&own("milk_pail")).expect("模组登记过");
         let seen = |r: &Remote| r.c.replica.entities.mobs().iter().find(|m| m.kind == kind).map(|m| (m.id, m.pos, pail_of(m).milk));
-        r.wait(&mut server, "看见桶和里面两份奶", |_, r| seen(r).is_some_and(|p| p.2 == 2) && r.c.game.player.mode == GameMode::Survival && r.c.game.inv.items[0].is_some_and(|s| s.name() == "glass_bottle"));
+        r.wait(&mut server, "看见桶和里面两份奶", |_, r| seen(r).is_some_and(|p| p.2 == 2) && r.c.game.player.mode == GameMode::Survival && r.c.game.inv.items[0].clone().is_some_and(|s| s.name() == "glass_bottle"));
 
         let (id, pos, _) = seen(&r).unwrap();
         let look = pos + DVec3::Y * 0.25 - (r.c.game.player.pos + DVec3::Y * r.c.game.player.eye_height as f64);
@@ -73,7 +74,7 @@ fn 联机时点得了桶() {
         r.c.act(Act::Use, true);
         r.c.act(Act::Use, false);
         r.wait(&mut server, "桶里少一份，他多了一瓶", |_, r| seen(r).is_some_and(|p| p.2 == 1) && r.c.game.inv.items[0] == Stack::named(&own("milk_bottle"), 1));
-        let real = person(&mut server, |g| (pail_of(g.mobs.get(id).expect("桶还在")).milk, g.inv.items[0]));
+        let real = person(&mut server, |g| (pail_of(g.mobs.get(id).expect("桶还在")).milk, g.inv.items[0].clone()));
         assert_eq!(real, Some((1, Stack::named(&own("milk_bottle"), 1))), "服务端也是");
     });
 }
@@ -161,11 +162,11 @@ fn 原版水瓶当水瓶用() {
         let water = modapi::water_bottle().expect("有水瓶");
         assert_eq!(water.name(), "potion", "前提：给的是原版的水瓶");
         let craft = |bottle: Stack| {
-            let mut grid = [None; 9];
+            let mut grid = [const { None }; 9];
             (grid[0], grid[4]) = (Stack::named("sugar", 1), Some(bottle));
             sim::rules::rules().craft(&grid, 3)
         };
-        assert_eq!(craft(water).map(|s| s.name()), Some(own("sugar_syrup").as_str()));
+        assert_eq!(craft(water.clone()).map(|s| s.name()), Some(own("sugar_syrup").as_str()));
         let other = modapi::Potion::parse("minecraft:awkward").expect("有粗制的药水").stack(water.id, 1);
         assert_eq!(craft(other), None, "别的药水不行");
 
@@ -177,7 +178,7 @@ fn 原版水瓶当水瓶用() {
         assert_ne!(bucket("1"), bucket("2"), "前提：分得出几份");
         let mut w = Flat([(pos.to_array(), bucket("2"))].into_iter().collect());
         let mut g = ::game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        g.inv.items = [None; 36];
+        g.inv.items = [const { None }; 36];
         g.inv.items[0] = Stack::named("glass_bottle", 1);
         click(&mut g, &mut w, pos);
         assert_eq!(g.inv.items[0], Some(water), "舀出来的是原版的水瓶");

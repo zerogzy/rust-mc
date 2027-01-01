@@ -69,7 +69,7 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, id: BlockId) {
         }
     }
     for i in 0..2 * LAYER {
-        let Some(s) = be(c, p).items[i] else { continue };
+        let Some(s) = be(c, p).items[i].clone() else { continue };
         let x = &mut cooks(c, p)[i];
         if x[1] == COOKED {
             continue;
@@ -93,7 +93,7 @@ pub fn use_steamer(c: &mut BlockCtx, p: IVec3, id: BlockId) -> InteractionResult
         c.set(p, withb(id, "has_lid", !lid));
         return DONE;
     }
-    if let Some(s) = h.filter(|s| s.name() == "kaleidoscope_cookery:steamer") {
+    if let Some(s) = h.clone().filter(|s| s.name() == "kaleidoscope_cookery:steamer") {
         return stack_up(c, p, id, s);
     }
     if c.view().is_face_sturdy(p + vec(UP), DOWN, Support::Full) {
@@ -161,7 +161,7 @@ fn stack_up(c: &mut BlockCtx, p: IVec3, id: BlockId, s: Stack) -> InteractionRes
 pub fn placed_with(c: &mut BlockCtx, p: IVec3, s: &Stack) {
     let at = if on(c.get(p), "half") { 0 } else { LAYER };
     for (k, x) in unpack(s, LAYER).into_iter().enumerate() {
-        be(c, p).items[at + k] = x;
+        be(c, p).items[at + k] = x.clone();
         cooks(c, p)[at + k] = [0, x.and_then(|x| single(Tool::Steamer, x.id)).map_or(COOKED, |r| r.time.unwrap_or(1200))];
     }
 }

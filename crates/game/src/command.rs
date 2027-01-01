@@ -4,7 +4,7 @@
 use crate::Game;
 use crate::access::{EditWorld, Sight};
 use glam::{DVec3, IVec3};
-use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled};
+use sim::commands::{ARMOR_SLOT, Commands, Host, ItemView, OFFHAND_SLOT, Outcome, ServerHost, Titled, Turn};
 use sim::commands::share::SharedTree;
 use sim::hooks::command::{Feedback, PermissionLevel, Text};
 use sim::item::{Slot, Stack};
@@ -45,7 +45,7 @@ pub fn item_name_in(lang: &HashMap<String, String>, id: BlockId) -> String {
 pub use sim::text::fill;
 
 fn view(i: &crate::drops::ItemEntity) -> ItemView {
-    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack, age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
+    ItemView { id: i.id, pos: i.pos, vel: i.delta, stack: i.stack.clone(), age: i.age, pickup_delay: i.pickup_delay, on_ground: i.on_ground }
 }
 
 /// 借着可写的世界，又能当 [`View`] 看。
@@ -167,10 +167,10 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn slot(&self, i: usize) -> Slot {
         let inv = &self.g.inv;
         match i {
-            OFFHAND_SLOT => inv.offhand,
+            OFFHAND_SLOT => inv.offhand.clone(),
             // Inventory::armor 是脚、腿、胸、头
-            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i],
-            _ => inv.items[i],
+            ARMOR_SLOT.. => inv.armor[ARMOR_SLOT + 3 - i].clone(),
+            _ => inv.items[i].clone(),
         }
     }
     fn set_slot(&mut self, i: usize, s: Slot) {
@@ -187,8 +187,8 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn give(&mut self, s: Stack) -> u8 {
         self.g.inv.add(s, false)
     }
-    fn teleported(&mut self) {
-        self.g.moved();
+    fn teleported(&mut self, turn: Turn) {
+        self.g.moved(turn);
     }
     fn message(&mut self, text: Text) {
         self.g.cmd.chat.push(text);
@@ -280,7 +280,7 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
             // 挪了地方：不从旧位置滑过去
             (i.old, i.old_y) = (v.pos, v.pos.y);
         }
-        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack, v.age, v.pickup_delay, v.on_ground);
+        (i.pos, i.delta, i.stack, i.age, i.pickup_delay, i.on_ground) = (v.pos, v.vel, v.stack.clone(), v.age, v.pickup_delay, v.on_ground);
     }
     fn add_item(&mut self, v: ItemView) -> Option<u32> {
         let drops = &mut self.g.drops;
@@ -328,7 +328,20 @@ impl Game {
         self.name_people();
     }
 
-    fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
+    /// 掷生物记下的交易（`GoalCtx::roll_offers`），交给各自的收件函数；生物没了的不管。
+    pub(crate) fn roll_offers(&mut self, asked: Vec<sim::trading::OfferRequest>, w: &mut impl EditWorld) {
+        if asked.is_empty() {
+            return;
+        }
+        let made = self.with_engine(w, |engine, host| asked.into_iter().map(|a| (engine.roll_offers(host, a.mob, &a.trade_set), a)).collect::<Vec<_>>());
+        for (offers, a) in made {
+            if let Some(m) = self.mobs.list.iter_mut().find(|m| m.id == a.mob) {
+                (a.done)(m, offers);
+            }
+        }
+    }
+
+    pub(crate) fn with_engine<W: EditWorld, R>(&mut self, w: &mut W, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         self.with_server(w, None, f)
     }
 

@@ -30,7 +30,7 @@ impl Keys {
 
 fn stock(rig: &mut Rig) {
     let hot = [("stone", 64), ("bread", 16), ("iron_pickaxe", 1), ("oak_planks", 64), ("shears", 1), ("bucket", 3), ("apple", 16), ("iron_sword", 1)];
-    rig.inv.items = [None; 36];
+    rig.inv.items = [const { None }; 36];
     for (i, (name, n)) in hot.into_iter().enumerate() {
         rig.inv.items[i] = Some(Stack::named(name, n).unwrap_or_else(|| panic!("应有物品 {name}")));
     }

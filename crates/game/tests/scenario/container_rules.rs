@@ -83,7 +83,7 @@ impl Bench {
         let state = reg().default_of("rmc_test_five:five").expect("有这个方块");
         edit(&mut w, &mut g.lv, |e| {
             e.set(AT, state);
-            for &(i, s) in items {
+            for (i, s) in items.iter().cloned() {
                 e.entity(AT).items[i] = Some(s);
             }
         });
@@ -109,7 +109,7 @@ impl Bench {
     }
 
     fn slot(&self, k: usize) -> Slot {
-        self.g.lv.entities[&AT].items[k]
+        self.g.lv.entities[&AT].items[k].clone()
     }
 }
 
@@ -158,14 +158,14 @@ fn a_slot_can_accept_only_one_potion() {
         assert_eq!(water.id, night.id, "前提：是同一种物品，只有组件不一样");
         for (way, held, act) in WAYS {
             let mut b = Bench::open(&[]);
-            *held(&mut b) = Some(water);
+            *held(&mut b) = Some(water.clone());
             act(&mut b);
-            assert_eq!((b.slot(0), *held(&mut b)), (Some(water), None), "{way}：水瓶应放进去");
+            assert_eq!((b.slot(0), held(&mut b).clone()), (Some(water.clone()), None), "{way}：水瓶应放进去");
 
             let mut b = Bench::open(&[]);
-            *held(&mut b) = Some(night);
+            *held(&mut b) = Some(night.clone());
             act(&mut b);
-            assert_eq!((b.slot(0), *held(&mut b)), (None, Some(night)), "{way}：夜视药水应留在原来的地方");
+            assert_eq!((b.slot(0), held(&mut b).clone()), (None, Some(night.clone())), "{way}：夜视药水应留在原来的地方");
         }
     });
 }
@@ -176,10 +176,10 @@ fn a_refused_potion_is_not_swapped_in() {
     with_menu("a_refused_potion_is_not_swapped_in", || {
         let (water, night) = (bottle("water"), bottle("night_vision"));
         for (way, held, act) in WAYS {
-            let mut b = Bench::open(&[(0, water)]);
-            *held(&mut b) = Some(night);
+            let mut b = Bench::open(&[(0, water.clone())]);
+            *held(&mut b) = Some(night.clone());
             act(&mut b);
-            assert_eq!((b.slot(0), *held(&mut b)), (Some(water), Some(night)), "{way}：两样都不动");
+            assert_eq!((b.slot(0), held(&mut b).clone()), (Some(water.clone()), Some(night.clone())), "{way}：两样都不动");
         }
     });
 }
@@ -215,7 +215,7 @@ fn an_item_that_grabs_from_the_slot_calls_on_take() {
         for (had, left) in [(9, stone(9).with(7)), (2, None)] {
             let mut b = Bench::open(&[(1, stone(had))]);
             let grabber = Stack::named("rmc_test_five:grabber", 1).expect("登记过");
-            b.g.inv.carried = Some(grabber);
+            b.g.inv.carried = Some(grabber.clone());
             b.boxed(1, 1, ContainerInput::Pickup);
             assert_eq!((b.slot(1), b.g.inv.carried), (left, Some(grabber)), "前提：少了 2 个");
             assert_eq!(taken(), [stone(2)]);
@@ -231,7 +231,7 @@ fn collecting_calls_on_take_for_each_slot() {
         b.g.inv.carried = Some(stone(1));
         let empty = b.num(SlotRef::Inv(0));
         b.click(empty, 0, ContainerInput::PickupAll);
-        assert_eq!((b.g.inv.carried, b.slot(1)), (Some(stone(10)), None), "前提：收走了");
+        assert_eq!((b.g.inv.carried.clone(), b.slot(1)), (Some(stone(10)), None), "前提：收走了");
         assert_eq!(taken(), [stone(9)]);
 
         let mut b = Bench::open(&[(1, stone(9)), (3, stone(4))]);
@@ -249,7 +249,7 @@ fn swapping_with_a_hotbar_slot_calls_on_take() {
         let mut b = Bench::open(&[(1, stone(9))]);
         b.g.inv.items[2] = Some(dirt(4));
         b.boxed(1, 2, ContainerInput::Swap);
-        assert_eq!((b.slot(1), b.g.inv.items[2]), (Some(dirt(4)), Some(stone(9))), "前提：换了");
+        assert_eq!((b.slot(1), b.g.inv.items[2].clone()), (Some(dirt(4)), Some(stone(9))), "前提：换了");
         assert_eq!(taken(), [stone(9)]);
     });
 }

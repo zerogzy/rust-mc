@@ -322,7 +322,7 @@ pub fn finish_using_item(p: &Player, item: BlockId, lv: &mut Level) -> Vec<Cmd> 
 /// 同上，行为看得到这一叠的内容。
 pub fn finish_using_stack(p: &Player, held: &Stack, lv: &mut Level) -> Vec<Cmd> {
     let Some(b) = of(held.id) else { return Vec::new() };
-    let mut c = ItemCtx { stack: *held, ..ItemCtx::new(p, held.id, lv) };
+    let mut c = ItemCtx { stack: held.clone(), ..ItemCtx::new(p, held.id, lv) };
     b.finish_using_item(&mut c);
     c.finish()
 }

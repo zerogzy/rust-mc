@@ -27,7 +27,7 @@ impl Recipe for Cooking {
     }
 
     fn assemble(&self, _: &[Slot]) -> Slot {
-        Some(self.out)
+        Some(self.out.clone())
     }
 }
 
@@ -60,7 +60,7 @@ impl Recipe for Cutting {
     }
 
     fn assemble(&self, _: &[Slot]) -> Slot {
-        self.out.first().map(|o| o.0)
+        self.out.first().map(|o| o.0.clone())
     }
 }
 

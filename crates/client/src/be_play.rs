@@ -68,7 +68,7 @@ impl App {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Creative);
         c.game.player.flying = true;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.drops.list.clear();
         for (i, (n, k)) in [(COUNTER, 16), ("cobblestone", 5), ("iron_axe", 1)].into_iter().enumerate() {
@@ -278,7 +278,7 @@ impl App {
         while y < h {
             let mut x = 0.0;
             while x < w {
-                if sc.under(port.inv(), x, y) == Some(want) {
+                if sc.under(port.inv(), x, y) == Some(want.clone()) {
                     lo = (lo.0.min(x), lo.1.min(y));
                     hi = (hi.0.max(x), hi.1.max(y));
                 }

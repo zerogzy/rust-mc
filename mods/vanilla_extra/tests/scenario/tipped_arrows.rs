@@ -19,7 +19,7 @@ use sim::alchemy::PotionContents;
 use sim::attribute::Attribute;
 use sim::commands::Me;
 use sim::gamerules::{Difficulty, Rule};
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::mob::{Arrow, Kind, Pickup, Shot, flag};
 use sim::player::GameMode;
 use sim::rules::rules;
@@ -214,8 +214,8 @@ fn custom_contents_carry_over() {
 // tipped-arrows / 合成药箭 / 自定义的药水（`ImbueRecipe.assemble` 只拷药水内容，铁砧起的名字不跟过去；改过名字的箭也还是箭）
 #[test]
 fn anvil_names_stay_behind() {
-    let bottle = Stack { title: title_id("rmc-test-瓶"), ..filled("lingering_potion", "swiftness") };
-    let named = Stack { title: title_id("rmc-test-箭"), ..stack("arrow", 1) };
+    let bottle = Stack { title: Name::new("rmc-test-瓶"), ..filled("lingering_potion", "swiftness") };
+    let named = Stack { title: Name::new("rmc-test-箭"), ..stack("arrow", 1) };
     assert_eq!(craft(ring(Some(bottle), Some(named))), eight("swiftness"));
 }
 

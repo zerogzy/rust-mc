@@ -88,7 +88,7 @@ fn game() -> Game {
     let mut mobs = Mobs::new(1);
     mobs.set_hooks(hooks.clone());
     let player = Player::new(DVec3::new(2.5, 64.0, 2.5), GameMode::Survival);
-    Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() }
+    Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [const { None }; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() }
 }
 
 /// 按名字造 `n` 个物品，查不到直接失败。
@@ -121,7 +121,7 @@ fn right_click(g: &mut Game, p: IVec3) -> Did {
         ate: None,
         eye,
         give: Vec::new(),
-        hotbar: Some([None; 9]),
+        hotbar: Some([const { None }; 9]),
         seated: false,
         meal: None,
         bag: None,
@@ -148,7 +148,7 @@ fn find(sc: &Screen, inv: &Inventory, want: Stack) -> Option<(f32, f32)> {
     while y < GUI.1 {
         let mut x = 0.0;
         while x < GUI.0 {
-            if sc.under(inv, x, y) == Some(want) {
+            if sc.under(inv, x, y) == Some(want.clone()) {
                 lo = (lo.0.min(x), lo.1.min(y));
                 hi = (hi.0.max(x), hi.1.max(y));
             }
@@ -280,6 +280,6 @@ fn 里面的东西随存档() {
 
         let be = lv.entities.get(&P0).expect("读档后 (0,64,0) 应有方块实体");
         let cobble = stack("minecraft:cobblestone", 5);
-        assert_eq!(key(be.items.first().copied().flatten()), Some((cobble.name(), 5, 0)), "读档后方块实体的格子 0 应是 5 个圆石");
+        assert_eq!(key(be.items.first().cloned().flatten()), Some((cobble.name(), 5, 0)), "读档后方块实体的格子 0 应是 5 个圆石");
     });
 }

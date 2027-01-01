@@ -12,7 +12,7 @@ use game::{Action, Game, NoHost, PlayerAct};
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::collide::BlockHit;
-use sim::item::{Slot, Stack, title_id};
+use sim::item::{Name, Slot, Stack};
 use sim::level::{BlockEntity, kind};
 use sim::player::GameMode;
 use sim::uses::Menu;
@@ -236,7 +236,7 @@ fn 丢掉再捡起来还在冷却() {
 // vanilla-extra-shields / 物品冷却 / 换一格不清冷却（换成同一种的另一组）
 #[test]
 fn 换成另一组还在冷却() {
-    let named = st("bread", 1).map(|s| Stack { title: title_id("另一个"), ..s });
+    let named = st("bread", 1).map(|s| Stack { title: Name::new("另一个"), ..s });
     let mut r = Rig::new(st("bread", 3), None);
     (r.g.inv.items[1], r.g.inv.items[2]) = (named, st("apple", 1));
     r.cool("bread");

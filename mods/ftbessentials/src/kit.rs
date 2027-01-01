@@ -196,7 +196,7 @@ fn show(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError> {
     }
     for s in &kit.items.0 {
         // ItemStack.getDisplayName 带方括号
-        let parts = vec![Text::literal("  • "), Text::Literal(format!("{} x ", s.count)).color(ChatFormatting::White), Text::literal("["), Text::ItemName(*s), Text::literal("]")];
+        let parts = vec![Text::literal("  • "), Text::Literal(format!("{} x ", s.count)).color(ChatFormatting::White), Text::literal("["), Text::ItemName(s.clone()), Text::literal("]")];
         c.send_success(Text::Joined(parts).color(ChatFormatting::Yellow));
     }
     Ok(1)
@@ -220,7 +220,7 @@ fn on_cooldown(name: &str, kit: &Kit, data: &PlayerData, player: &str, now: i64)
 /// `Kit.giveToPlayer`：物品交给玩家，放不下的掉在脚下，记下领取时间。
 fn hand_out(name: &str, kit: &Kit, data: &mut PlayerData, ctx: &mut Ctx, now: i64) {
     for s in &kit.items.0 {
-        ctx.cmd(Cmd::Give(*s));
+        ctx.cmd(Cmd::Give(s.clone()));
     }
     if kit.cooldown != 0 {
         data.kit_use_times.insert(name.to_string(), now);
@@ -266,7 +266,7 @@ fn put_in_block(c: &mut CommandContext, k: Keys) -> Result<i32, CommandError> {
             return Err(error("command.failed", &[]));
         }
         for s in &items {
-            if l.insert(pos, face, *s).is_some() {
+            if l.insert(pos, face, s.clone()).is_some() {
                 return Err(error("ftbessentials.kit.not_enough_space", &[]));
             }
         }

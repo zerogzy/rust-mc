@@ -265,7 +265,7 @@ impl WindowBarred {
 /// `WindowBarred.useItemOn`（`Window` 继承它）。
 fn barred_use(c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, hit: Hit) -> InteractionResult {
     let ws = val(state, "windowstate");
-    if holding(stack, "mcwwindows:key") {
+    if holding(stack.clone(), "mcwwindows:key") {
         // 钥匙：没锁就锁上、锁着就解开，扩散到窗面里相连的同种同朝向的窗
         lock_window(c, state, pos, ws != "locked", val(state, "facing"), 1000);
         play(c, pos, "minecraft:block.iron_trapdoor.close");
@@ -503,7 +503,7 @@ impl BlockBehaviour for ConnectedWindow {
     }
     /// 锤子或剪刀：`part` 换到下一个，并打上标记。
     fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
-        if holding(stack, "mcwwindows:hammer") || holding(stack, "minecraft:shears") {
+        if holding(stack.clone(), "mcwwindows:hammer") || holding(stack, "minecraft:shears") {
             c.set(pos, cycle(state, "part", &CONNECTION_STATUS));
             self.interacted.store(true, Ordering::Relaxed);
             return InteractionResult::Success;
@@ -636,7 +636,7 @@ impl BlockBehaviour for GothicWindow {
         base_part(&|p| c.get(p), state, pos)
     }
     fn use_item_on(&self, c: &mut BlockCtx, stack: Slot, state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
-        if holding_self(stack, state) {
+        if holding_self(stack.clone(), state) {
             return InteractionResult::Pass;
         }
         if holding(stack, "mcwwindows:hammer") {

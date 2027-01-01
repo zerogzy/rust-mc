@@ -59,7 +59,7 @@ fn game() -> (Game, RulesDir) {
     let mut mobs = Mobs::new(1);
     mobs.set_hooks(hooks.clone());
     let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [None; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() };
+    let g = Game { world: Flat::default(), lv, mobs, hooks, player, held: None, offhand: None, armor: [const { None }; 4], sneaking: false, life: Default::default(), prey: false, struck: Vec::new(), shot: Vec::new() };
     (g, rules)
 }
 
@@ -109,7 +109,7 @@ fn v(x: i32, y: i32, z: i32) -> IVec3 {
 
 /// 像 `Game` 的私有 `edit` 那样开一批改动，做完写回测试世界。
 fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
-    let who = Actor { player: &g.player, held: g.held, offhand: g.offhand, armor: g.armor };
+    let who = Actor { player: &g.player, held: g.held.clone(), offhand: g.offhand.clone(), armor: g.armor.clone() };
     let mut e = Edits::new(&g.world, &mut g.lv);
     let r = f(&mut e, &who);
     e.flush();
@@ -126,7 +126,7 @@ fn edit<R>(g: &mut Game, f: impl FnOnce(&mut Edits, &Actor) -> R) -> R {
 fn place_at(g: &mut Game, name: &str, at: IVec3, yaw: f32, dx: f64, dz: f64) {
     let it = item(name);
     let u = Use { pos: at - IVec3::Y, face: UP, point: DVec3::new(at.x as f64 + dx, at.y as f64, at.z as f64 + dz), inside: false, yaw, pitch: 30.0, shift: g.sneaking };
-    let keep = std::mem::replace(&mut g.held, Some(it));
+    let keep = std::mem::replace(&mut g.held, Some(it.clone()));
     let r = edit(g, |e, who| e.place_as(it.id, u, who));
     g.held = keep;
     let (p, _) = r.unwrap_or_else(|| panic!("在 {at} 放 {name} 没放下"));
@@ -182,7 +182,7 @@ fn dig_ticks(tool: Slot, id: BlockId) -> u32 {
         return 1;
     }
     let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-    let speed = modtest::sim::rules::mine_speed(tool, id) * player.dig_factor();
+    let speed = modtest::sim::rules::mine_speed(tool.clone(), id) * player.dig_factor();
     let modifier = if modtest::sim::rules::can_harvest(tool, id) { 30.0 } else { 100.0 };
     (1.0 / (speed / h / modifier)).ceil() as u32
 }
@@ -876,7 +876,7 @@ fn 放进熔炉燃料格() {
     edit(&mut g, |e, _| {
         e.set(p, furnace);
         e.set(control, furnace);
-        e.entity(p).items[0] = Some(ore);
+        e.entity(p).items[0] = Some(ore.clone());
         e.entity(p).items[1] = Some(window);
         // 对照：同样放铁矿石、燃料换成煤的熔炉应点着（排除熔炉根本没在走）
         e.entity(control).items[0] = Some(ore);
@@ -885,6 +885,6 @@ fn 放进熔炉燃料格() {
     g.tick(200);
     assert_eq!(prop(&g, control, "lit"), Some("true"), "对照：烧煤的熔炉应点着了");
     assert_eq!(prop(&g, p, "lit"), Some("false"), "放窗户当燃料的熔炉不应点着");
-    let fuel = g.lv.entities[&p].items[1];
+    let fuel = g.lv.entities[&p].items[1].clone();
     assert_eq!(fuel.map(|s| (s.name(), s.count)), Some(("mcwwindows:oak_window2", 1)), "燃料格应还是 1 个 oak_window2");
 }

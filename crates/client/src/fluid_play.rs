@@ -104,7 +104,7 @@ impl App {
         let c = &mut self.camera;
         c.game.player.set_mode(GameMode::Survival);
         c.game.player.flying = false;
-        c.game.inv.items = [None; 36];
+        c.game.inv.items = [const { None }; 36];
         c.game.inv.offhand = None;
         c.game.inv.selected = 0;
         c.game.inv.items[0] = Stack::named(BUCKET, 1);
@@ -214,7 +214,7 @@ impl App {
         if t < acted + SETTLE {
             return;
         }
-        let held = self.camera.game.inv.items[0].map_or("空", |s| s.name());
+        let held = self.camera.game.inv.items[0].clone().map_or("空", |s| s.name());
         let (source, side) = (self.cell(AT), self.cell(AT + IVec3::X));
         if step == Step::Pour {
             check(source.starts_with(SYRUP) && held == "bucket", format!("倒出来：{AT} 是 {source}，手里是 {held}"));

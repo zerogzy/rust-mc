@@ -41,7 +41,7 @@ pub fn register(r: &mut Registrar) {
         }
         let part = if ev.slot == 3 { "helmet" } else { "body" };
         let mine = |s: Slot| s.is_some_and(|s| worn_in(ev.slot, s.id).is_some());
-        for (on, what) in [(mine(ev.from), "unequip"), (mine(ev.to), "equip")] {
+        for (on, what) in [(mine(ev.from.clone()), "unequip"), (mine(ev.to.clone()), "equip")] {
             if on {
                 let name = Identifier::parse(&format!("{}:armor.{part}_{what}", crate::ID)).expect("写死的声音名");
                 ctx.cmd(Cmd::PlaySound { name, pos: ev.actor.player.pos, volume: 1.0, pitch: 1.0 });

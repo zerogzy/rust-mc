@@ -42,7 +42,7 @@ pub fn eat(f: &mut FinishUse) -> Slot {
     let bag = f.stack()?;
     let mut inside = items(&bag);
     for x in &mut inside {
-        while let Some(s) = *x {
+        while let Some(s) = x.clone() {
             if !(food(&s) && f.food_level() < 20 || s.name() == "potion") {
                 break;
             }
@@ -61,7 +61,7 @@ pub fn on_other(c: &mut StackClick) -> bool {
         return false;
     }
     let mut inside = items(&c.me);
-    match c.other {
+    match c.other.clone() {
         None => {
             c.sound = Some(("item.bundle.remove_one", 0.8));
             if let Some(s) = take(&mut inside) {
@@ -73,14 +73,14 @@ pub fn on_other(c: &mut StackClick) -> bool {
             }
         }
         Some(s) => {
-            let n = add(&mut inside, s);
+            let n = add(&mut inside, s.clone());
             if n > 0 {
                 c.other = s.with(s.count - n);
                 c.sound = Some(("item.bundle.insert", 0.8));
             }
         }
     }
-    c.me = pack(c.me, &inside);
+    c.me = pack(c.me.clone(), &inside);
     true
 }
 
@@ -90,7 +90,7 @@ pub fn on_me(c: &mut StackClick) -> bool {
         return false;
     }
     let mut inside = items(&c.me);
-    match c.other {
+    match c.other.clone() {
         None => {
             c.other = take(&mut inside);
             if c.other.is_some() {
@@ -98,14 +98,14 @@ pub fn on_me(c: &mut StackClick) -> bool {
             }
         }
         Some(s) => {
-            let n = add(&mut inside, s);
+            let n = add(&mut inside, s.clone());
             if n > 0 {
                 c.other = s.with(s.count - n);
                 c.sound = Some(("item.bundle.insert", 0.8));
             }
         }
     }
-    c.me = pack(c.me, &inside);
+    c.me = pack(c.me.clone(), &inside);
     true
 }
 
@@ -116,12 +116,12 @@ pub fn use_on_basket(c: &mut BlockCtx, u: &mut ItemUse, p: IVec3) -> Interaction
     let basket = &mut be(c, p).items[..BASKET];
     let name = if packed(&bag) && basket.iter().all(Option::is_none) {
         for x in inside.iter_mut() {
-            *x = x.and_then(|s| s.with(fill(basket, s)));
+            *x = x.clone().and_then(|s| s.clone().with(fill(basket, s)));
         }
         "item.bundle.remove_one"
     } else {
         for x in basket.iter_mut() {
-            *x = x.and_then(|s| s.with(s.count - add(&mut inside, s)));
+            *x = x.clone().and_then(|s| s.clone().with(s.count - add(&mut inside, s)));
         }
         "item.bundle.drop_contents"
     };

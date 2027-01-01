@@ -170,7 +170,7 @@ impl Book {
         }
         let same = self.stamp.as_ref().is_some_and(|s| s.len() == items.len() + input.len() && s.iter().eq(items.iter().chain(input)));
         if !same {
-            self.stamp = Some(items.iter().chain(input).copied().collect());
+            self.stamp = Some(items.iter().chain(input).cloned().collect());
             let have = stock(items.iter().chain(input));
             let book = &rules().book;
             self.craftable = vec![false; book.len()];
@@ -395,7 +395,7 @@ impl Book {
             if let Some(r) = gui.sprite(&n) {
                 cv.blit(r, bx, by, 25.0, 25.0);
             }
-            let out = |i: usize| rules().book[i].out;
+            let out = |i: usize| rules().book[i].out.clone();
             let s = out(e[self.turn() % e.len()]);
             let mut off = 4.0;
             if many && e.iter().all(|&i| out(i).id == s.id) {
@@ -439,7 +439,7 @@ impl Book {
     }
 
     pub fn ghost_item(&self, g: &Ghost) -> Stack {
-        g.items[self.turn() % g.items.len()]
+        g.items[self.turn() % g.items.len()].clone()
     }
 
     pub fn tooltip(&self, gui: &mut Gui, cv: &mut Canvas) {

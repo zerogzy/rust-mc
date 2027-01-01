@@ -89,7 +89,7 @@ fn bench() {
     let mut eat = || {
         g.player.vitals.food = 0;
         g.lv.events.clear();
-        std::hint::black_box(item_use::finish(&mut g.player, &mut g.lv, held, &mut |p, _, s| p.consume(s.name(), &f)));
+        std::hint::black_box(item_use::finish(&mut g.player, &mut g.lv, held.clone(), &mut |p, _, s| p.consume(s.name(), &f)));
     };
     eat();
     assert_eq!(jvmbridge::upcalls() - before, 1, "前提：吃完进一次 JVM");

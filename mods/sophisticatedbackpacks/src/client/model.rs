@@ -37,7 +37,7 @@ impl Looks {
 
     fn get(&self, s: &Stack) -> Look {
         let l = self.0.read().unwrap_or_else(PoisonError::into_inner);
-        pack_index(s.tag).and_then(|i| l.get(i)).copied().unwrap_or_default()
+        pack_index(s.tag).and_then(|i| l.get(i)).cloned().unwrap_or_default()
     }
 }
 
@@ -74,7 +74,7 @@ pub fn register(r: &mut Registrar, looks: &Looks, packs: &[ItemKey]) {
         r.register_item_model(p, Model(looks.clone()));
     }
     r.register_block_entity_renderer("sophisticatedbackpacks:backpack", |g, c| {
-        let Some(s) = c.items.first().copied().flatten() else { return };
+        let Some(s) = c.items.first().cloned().flatten() else { return };
         // 模型朝北，方块状态的 y 旋转是从上往下看顺时针
         let turns = match defs::facing(c.state) {
             "east" => 1,

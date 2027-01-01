@@ -40,7 +40,7 @@ fn one(name: &str, baby: bool) -> Mob {
 fn draw(herd: &mut Herd, m: &Mob) -> (gfx::MobFrame, Verts) {
     let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
     let mut verts = Verts::default();
-    let f = herd.frame(&mut verts, std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0));
+    let f = herd.frame(&mut verts, std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 0.0, true, |_, _, _| (15, 0), |_| world::AIR);
     (f, verts)
 }
 
@@ -371,20 +371,20 @@ fn drawing_a_bow_hides_the_other_hand() {
         crate::testkit::install_item_visuals();
         let st = |name: &str| sim::item::Stack::named(name, 1).or_else(|| panic!("没有物品 {name}"));
         let (bow, stone) = (st("minecraft:bow"), st("stone"));
-        let n = |main, off, used: u8| {
+        let n = |main: sim::item::Slot, off: sim::item::Slot, used: u8| {
             let mut p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
             p.holding = used;
             let mut h = crate::hand::Hands::default();
             for _ in 0..20 {
-                h.tick(&p, 0, main);
-                h.tick_off(off);
+                h.tick(&p, 0, main.clone());
+                h.tick_off(off.clone());
             }
             let mut v = Verts::default();
             h.build(&mut v, &p, 1.0, Mat4::IDENTITY, [1.0, 0.0], None, &crate::modworld::ModRender::none());
             v.solid.len()
         };
-        for (main, off, used) in [(bow, stone, 1), (stone, bow, 2)] {
-            let (idle, drawing) = (n(main, off, 0), n(main, off, used));
+        for (main, off, used) in [(bow.clone(), stone.clone(), 1), (stone, bow, 2)] {
+            let (idle, drawing) = (n(main.clone(), off.clone(), 0), n(main.clone(), off.clone(), used));
             assert_eq!(idle - drawing, 36, "只少了另一只手的石头");
             assert_eq!(n(main, off, 3 - used), idle, "用着的是石头，不是弓");
         }
@@ -498,7 +498,7 @@ fn jar_slimes_and_bats_have_a_look() {
         let mut shape = |m: &Mob, clock: f32| {
             let cam = gfx::Camera { block: Default::default(), frac: Vec3::ZERO, view: Mat4::IDENTITY, fov_y: 1.2 };
             herd.clock = clock;
-            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0)), &models, 0)
+            points(&herd.frame(&mut Verts::default(), std::iter::once(m), &[], DVec3::ZERO, &cam, 1.0, 1.0, true, |_, _, _| (15, 0), |_| world::AIR), &models, 0)
         };
         let mut moves = |m: &mut Mob, resting: bool| {
             m.data_mut::<vanilla_extra::bat::BatData>().expect("蝙蝠自己的字段").resting = resting;
@@ -616,6 +616,69 @@ fn jar_zombie_villagers_wear_their_job() {
             assert_eq!(f.mobs.len(), layers, "幼体 {baby} 职业 {profession}");
         }
         assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// vanilla-extra-villager / 村民 / 样子
+#[test]
+fn jar_villagers_wear_their_job() {
+    use vanilla_extra::villager::Villager;
+    use vanilla_extra::zombie_villager::{PROFESSIONS, TYPES};
+    installed(here!("jar_villagers_wear_their_job"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let log = world::log::Capture::start();
+        let (mut herd, models) = Herd::load_shared();
+        let mut look = |ty: u8, profession: u8, baby: bool| {
+            let mut m = one("villager", baby);
+            let d = m.data_mut::<Villager>().expect("村民自己的字段");
+            (d.ty, d.profession, d.level) = (ty, profession, 3);
+            draw(&mut herd, &m).0
+        };
+        for (ty, (clothes, _)) in TYPES.iter().enumerate() {
+            for (profession, name) in PROFESSIONS.iter().enumerate() {
+                // 身体、衣服、职业、几级的徽章；小的只有身体和衣服
+                let want = match *name {
+                    "none" => 2,
+                    "nitwit" => 3,
+                    _ => 4,
+                };
+                assert_eq!(look(ty as u8, profession as u8, false).mobs.len(), want, "{clothes} 的 {name}");
+                assert_eq!(look(ty as u8, profession as u8, true).mobs.len(), 2, "{clothes} 的小 {name}");
+            }
+        }
+        // 脚踩着地；头顶（帽子外扩 0.51）离脚 34.51 像素，整个缩到 0.9375（`villagerLikeScale`）
+        let (lo, hi) = span(&points(&look(2, 5, false), &models, 0));
+        assert!(lo.y.abs() < 0.1 && (hi.y * 16.0 - 32.35).abs() < 0.2, "{lo} 到 {hi}");
+        assert!(log.lines().is_empty(), "贴图都该读得到：{:?}", log.lines());
+    });
+}
+
+// entity-rendering / 几层贴在一起的先后 / 换了模型的那一层
+#[test]
+fn jar_later_layers_cover_earlier_ones() {
+    use vanilla_extra::villager::Villager;
+    use vanilla_extra::zombie_villager::PROFESSIONS;
+    installed(here!("jar_later_layers_cover_earlier_ones"), || {
+        assert!(crate::paths::jar().is_some(), "要本机的原版 jar");
+        let (mut herd, _) = Herd::load_shared();
+        // 衣服那一层：铁匠的用有帽子的模型，农民、渔夫、图书管理员的用没帽子的，职业和徽章都用有帽子的
+        for name in ["armorer", "farmer", "fisherman", "librarian"] {
+            let profession = PROFESSIONS.iter().position(|p| *p == name).expect("有这种职业") as u8;
+            let mut villager = one("villager", false);
+            let d = villager.data_mut::<Villager>().expect("村民自己的字段");
+            (d.ty, d.profession, d.level) = (2, profession, 5);
+            let mut zombie = one("zombie_villager", false);
+            let d = &mut zombie.data_mut::<vanilla_extra::zombie::ZombieData>().expect("僵尸的字段").villager;
+            (d.ty, d.profession, d.level) = (2, Some(profession), 5);
+            for (m, dir) in [(villager, "villager"), (zombie, "zombie_villager")] {
+                let f = draw(&mut herd, &m).0;
+                let drawn: Vec<_> = f.draws.iter().flat_map(|d| &f.mobs[d.first as usize..(d.first + d.count) as usize]).map(|i| Some(i.uv)).collect();
+                let at = |path: String| herd.modded().texture_at(modapi::Identifier::of("minecraft", &format!("textures/entity/{dir}/{path}.png")).expect("名字合法"));
+                let want = [at(dir.into()), at("type/plains".into()), at(format!("profession/{name}")), at("profession_level/diamond".into())];
+                assert!(want.iter().all(Option::is_some), "前提：{dir} 的贴图都在图集里：{want:?}");
+                assert_eq!(drawn, want, "{dir} 的 {name}：应先画身体，再画衣服、职业、徽章");
+            }
+        }
     });
 }
 
@@ -772,7 +835,7 @@ fn half_done_blast_furnace_survives_saving() {
         let st = |name: &str, n: u8| sim::item::Stack::named(name, n).unwrap_or_else(|| panic!("没有物品 {name}"));
         let inside = |lv: &Level| {
             let be = &lv.entities[&at];
-            ([0, 1, 2].map(|i| be.items[i].map(|s| (s.name(), s.count))), be.data)
+            ([0, 1, 2].map(|i| be.items[i].clone().map(|s| (s.name(), s.count))), be.data)
         };
         let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
         let state = r.default_of("blast_furnace").expect("没有方块 blast_furnace");
@@ -874,7 +937,7 @@ fn creative_grid(tab: crate::gui::screen::Tab, search: &str) -> Vec<sim::item::S
             return all.into_iter().flatten().collect();
         }
         assert_eq!(next[..36], now[9..], "前提：滚一格下移一行");
-        all.extend(&next[36..]);
+        all.extend_from_slice(&next[36..]);
         now = next;
     }
     panic!("滚不到底");
@@ -924,17 +987,17 @@ fn saved_potions_come_back_the_same() {
         };
         let mut custom = filled("potion", "water");
         want.put(&mut custom);
-        let mut inv = Inventory { items: [None; 36], ..Default::default() };
+        let mut inv = Inventory { items: [const { None }; 36], ..Default::default() };
         (inv.items[3], inv.items[20]) = (Some(plain), Some(custom));
         let p = sim::player::Player::new(DVec3::ZERO, sim::player::GameMode::Survival);
         let text = serde_json::to_string(&PlayerData::capture(&p, &inv)).unwrap();
         // 存的是写法，不是这次开游戏的编号
         assert!(text.contains("minecraft:long_night_vision") && text.contains("minecraft:oozing"), "{text}");
-        let mut back = Inventory { items: [None; 36], ..Default::default() };
+        let mut back = Inventory { items: [const { None }; 36], ..Default::default() };
         let rest = serde_json::from_str::<PlayerData>(&text).unwrap().restore(&mut back);
         assert!(rest.is_empty());
         assert_eq!(back.items, inv.items);
-        let of = |k: usize| PotionContents::of(&back.items[k].expect("还在")).expect("有药水内容").clone();
+        let of = |k: usize| PotionContents::of(&back.items[k].clone().expect("还在")).expect("有药水内容").clone();
         assert_eq!(of(3), PotionContents { potion: modapi::Potion::parse("minecraft:long_night_vision"), ..Default::default() });
         assert_eq!(of(20), want);
     });
@@ -968,7 +1031,7 @@ fn others_see_the_same_potion() {
         p.enter("Alice", 0);
         p.enter("Bob", 4);
         p.there("Alice", |g| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             (g.inv.items[0], g.inv.selected) = (Some(held), 0);
         });
         let same = |s: &sim::item::Stack| {
@@ -1198,7 +1261,7 @@ fn others_see_a_splash_potion_break() {
         p.enter("Alice", 0);
         p.enter("Bob", 4);
         p.there("Alice", |g| {
-            g.inv.items = [None; 36];
+            g.inv.items = [const { None }; 36];
             (g.inv.items[0], g.inv.selected) = (Some(bottle), 0);
         });
         p.wait("Alice 手里有了", |p| p.client("Alice").c.game.inv.selected_stack().is_some_and(|s| s.name() == "splash_potion"));
@@ -1528,7 +1591,7 @@ fn stand_with(g: &mut modtest::Game, at: glam::IVec3, items: &[(usize, sim::item
     let state = world::blocks::reg().default_of("brewing_stand").expect("有酿造台");
     let mut e = sim::place::Edits::new(&g.world, &mut g.lv);
     e.set(at, state);
-    for &(i, s) in items {
+    for (i, s) in items.iter().cloned() {
         e.entity(at).items[i] = Some(s);
     }
     e.flush();
@@ -1604,7 +1667,7 @@ fn jar_brewing_stand_screen() {
 
         // 标题在 ((176 − 宽) / 2, 6)
         for name in ["", "Potion Shop"] {
-            g.lv.entities.get_mut(&at).unwrap().title = if name.is_empty() { 0 } else { sim::item::title_id(name) };
+            g.lv.entities.get_mut(&at).unwrap().title = sim::item::Name::new(name);
             let title = if name.is_empty() { gui.tr("container.brewing") } else { name.to_string() };
             assert_ne!(title, "container.brewing", "前提：语言文件里有");
             let cv = show(&g.lv, &mut gui);
@@ -1629,7 +1692,7 @@ fn half_done_brewing_survives_saving() {
         let at = glam::IVec3::new(3, 64, 5);
         let water = filled("potion", "water");
         let mut g = modtest::Game::with_hooks(hooks.clone(), 1);
-        stand_with(&mut g, at, &[(0, water), (2, water), (3, some("nether_wart", 2)), (4, some("blaze_powder", 3))]);
+        stand_with(&mut g, at, &[(0, water.clone()), (2, water), (3, some("nether_wart", 2)), (4, some("blaze_powder", 3))]);
         g.tick(151);
         assert_eq!(brewed(&g.lv, at), (250, 19), "前提：酿到第 150 刻");
         let before = g.lv.entities[&at].items.clone();
@@ -1647,7 +1710,7 @@ fn half_done_brewing_survives_saving() {
         back.tick(1);
         let awkward = Some(filled("potion", "awkward"));
         assert_eq!(brewed(&back.lv, at), (0, 19), "没有多用燃料");
-        assert_eq!(back.lv.entities[&at].items, [awkward, None, awkward, Some(some("nether_wart", 1)), Some(some("blaze_powder", 2))]);
+        assert_eq!(back.lv.entities[&at].items, [awkward.clone(), None, awkward, Some(some("nether_wart", 1)), Some(some("blaze_powder", 2))]);
     });
 }
 
@@ -1668,9 +1731,11 @@ fn two_players_watch_the_same_stand() {
         p.server.execute_console("setblock 2 -60 2 minecraft:brewing_stand");
         p.run(5);
         for who in BOTH {
-            p.there(who, |g| g.inv.items = [None; 36]);
+            p.there(who, |g| g.inv.items = [const { None }; 36]);
         }
-        p.wait("两个人都空着手", |p| BOTH.iter().all(|w| p.client(w).c.game.inv.items == [None; 36]));
+        p.wait("两个人都空着手", |p| BOTH.iter().all(|w| p.client(w).c.game.inv.items == [const { None }; 36]));
+        let stand = p.server.block(at.x, at.y, at.z).expect("前提：酿造台放上了");
+        p.wait("两个人都看得见酿造台", |p| BOTH.iter().all(|w| p.client(w).block(at.to_array()) == Some(stand)));
         // 各自看着中间那根杆，按一下右键
         for who in BOTH {
             let r = p.client(who);
@@ -1686,7 +1751,7 @@ fn two_players_watch_the_same_stand() {
 
         // Alice 从物品栏里 Shift 点进去：水瓶、地狱疣、烈焰粉
         let things = [(9, filled("potion", "water"), 0), (10, some("nether_wart", 1), 3), (11, some("blaze_powder", 1), 4)];
-        p.there("Alice", |g| things.iter().for_each(|&(k, s, _)| g.inv.items[k] = Some(s)));
+        p.there("Alice", |g| things.iter().for_each(|(k, s, _)| g.inv.items[*k] = Some(s.clone())));
         p.wait("Alice 收到了东西", |p| p.client("Alice").c.game.inv.items[11].is_some());
         for (k, s, to) in things {
             let a = p.client("Alice");
@@ -1696,7 +1761,7 @@ fn two_players_watch_the_same_stand() {
             a.act(Action::ContainerClick { container_id, slot_num, button_num: 0, input: ContainerInput::QuickMove });
             // 烈焰粉马上烧掉，燃料格又空了
             if to != 4 {
-                p.wait("Bob 看见放进来了", |p| p.client("Bob").c.replica.inventory.menu.bag.get(to) == Some(&Some(s)));
+                p.wait("Bob 看见放进来了", |p| p.client("Bob").c.replica.inventory.menu.bag.get(to) == Some(&Some(s.clone())));
             }
         }
         for who in BOTH {

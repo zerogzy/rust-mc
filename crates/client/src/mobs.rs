@@ -2,7 +2,7 @@
 //! 还有画在界面里的动物、扔在空中的东西。
 
 use gfx::{MobFrame, MobModels};
-use glam::{DVec3, Mat4, Quat, Vec3};
+use glam::{DVec3, IVec3, Mat4, Quat, Vec3};
 use sim::mob::{Kind, Mob};
 
 /// 影子画多远（格）。
@@ -66,7 +66,7 @@ impl Herd {
     /// verts = 不是动物模型的东西（手里拿的、身上的火）画进哪。
     /// held = 模组经世界画图接口画的动物（`Verts::beasts`）：动物和进 `EntityRenderer.submit` 时的变换（代替"挪到位置"，身体朝向照样转）。
     #[allow(clippy::too_many_arguments)]
-    pub fn frame<'a>(&mut self, verts: &mut crate::blockitem::Verts, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8)) -> MobFrame {
+    pub fn frame<'a>(&mut self, verts: &mut crate::blockitem::Verts, list: impl Iterator<Item = &'a Mob>, held: &'a [(Mob, Mat4)], cam_pos: DVec3, cam: &gfx::Camera, aspect: f32, pt: f32, shadow: bool, light: impl Fn(i32, i32, i32) -> (u8, u8), block: impl Fn(IVec3) -> world::BlockId) -> MobFrame {
         let mut out = MobFrame::default();
         let mut verts = crate::modworld::ModWorld { verts, mode: crate::modworld::Mode::Layer, cam_pos };
         let back = cam.view.inverse().transform_vector3(Vec3::Z);
@@ -84,14 +84,15 @@ impl Herd {
             let pos = m.at(pt as f64);
             let rel = (pos - cam_pos).as_vec3();
             let d2 = rel.length_squared();
-            if !crate::drawopts::sees_box(&m.bbox(), d2 as f64) || total + 3 > gfx::MAX_MOBS || out.bones.len() + MAX_JOINTS > gfx::MAX_BONES {
+            if !crate::drawopts::sees_box(&if m.is_sleeping() { m.bbox().inflate(DVec3::splat(2.0)) } else { m.bbox() }, d2 as f64) || total + 3 > gfx::MAX_MOBS || out.bones.len() + MAX_JOINTS > gfx::MAX_BONES {
                 continue;
             }
             let near = shadow && d2 < SHADOW * SHADOW;
             if !near && place.is_none() {
                 let h = m.height() as f32;
                 let v = cam.view.transform_vector3(rel + Vec3::Y * h * 0.5);
-                let r = h.max(m.width() as f32) * 1.2;
+                // 躺着的碰撞箱只有枕头那么大，身子伸在外面
+                let r = if m.is_sleeping() { 2.0 } else { h.max(m.width() as f32) * 1.2 };
                 let z = -v.z;
                 if z < -r || v.x.abs() > z * tan * aspect + r * kx || v.y.abs() > z * tan + r * ky {
                     continue;
@@ -103,7 +104,8 @@ impl Herd {
             }
             // 发光（发光效果、森罗酒馆“洞察”）：没有描边，画成全亮的
             let light = if m.glowing() { [1.0, 1.0] } else { [s as f32 / 15.0, b as f32 / 15.0] };
-            total += self.modded.push(m, rel, place, pt, self.clock, near, light, &mut out.bones, &mut verts);
+            let at = place.or_else(|| m.is_sleeping().then(|| lying(m, rel, block(m.pos.floor().as_ivec3()))));
+            total += self.modded.push(m, rel, at, pt, self.clock, near, light, &mut out.bones, &mut verts);
             if m.on_fire() && place.is_none() {
                 flames(&mut verts, [m.width() as f32, m.height() as f32], rel, back.x.atan2(back.z), light[0]);
             }
@@ -148,6 +150,27 @@ impl Herd {
         }
         out.px
     }
+}
+
+/// 躺在床上的摆放（`LivingEntityRenderer.submit`、`setupRotations` 里 `Pose.SLEEPING` 的那几句）：往床尾挪到头在枕头上，
+/// 顺着床平躺。`bed` 是床头那一格的方块，不是床的照身体朝向。
+fn lying(m: &Mob, rel: Vec3, bed: world::BlockId) -> Mat4 {
+    let r = world::blocks::reg();
+    let to_head = r.get(bed, "facing").filter(|_| r.get(bed, "part").is_some()).map(|_| sim::place::vec(sim::place::facing_of(bed)));
+    let (shift, angle) = match to_head {
+        Some(d) => (
+            -d.as_vec3() * (m.standing_eye_height() as f32 - 0.1),
+            // sleepDirectionToRotation
+            match (d.x, d.z) {
+                (0, 1) => 90.0,
+                (0, -1) => 270.0,
+                (1, 0) => 180.0,
+                _ => 0.0,
+            },
+        ),
+        None => (Vec3::ZERO, m.yaw),
+    };
+    Mat4::from_translation(rel + shift) * Mat4::from_rotation_y(f32::to_radians(angle)) * Mat4::from_rotation_z(f32::to_radians(90.0)) * Mat4::from_rotation_y(f32::to_radians(270.0))
 }
 
 /// 界面里站着的一只，朝着鼠标：`xa`、`ya` 是鼠标在左 / 上多少（atan 过的）。

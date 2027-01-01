@@ -35,7 +35,7 @@ pub fn view(sc: &Screen, inv: &Inventory, creative: bool, at: Pointer) -> Contai
         click_area: sc.arrow(),
         stock: sc.stock(inv),
         under: sc.under(inv, at.mouse.0, at.mouse.1),
-        carried: inv.carried,
+        carried: inv.carried.clone(),
         typing: sc.typing().is_some(),
         creative,
     }
@@ -125,10 +125,10 @@ impl RecipeSource for Source {
             if max == 0 {
                 continue;
             }
-            let worn = Stack { damage: max / 4 * 3, ..s };
-            let old = Stack { damage: max - 1, ..s };
-            for (a, b) in [(worn, vec![worn]), (old, stacks(&recipe::materials(s.name())))] {
-                if let Some(o) = b.first().and_then(|&b| recipe::forge(Some(a), Some(b), "", "").0) {
+            let worn = Stack { damage: max / 4 * 3, ..s.clone() };
+            let old = Stack { damage: max - 1, ..s.clone() };
+            for (a, b) in [(worn.clone(), vec![worn]), (old, stacks(&recipe::materials(s.name())))] {
+                if let Some(o) = b.first().and_then(|b| recipe::forge(Some(a.clone()), Some(b.clone()), "", "").0) {
                     out.push((a, b, o));
                 }
             }

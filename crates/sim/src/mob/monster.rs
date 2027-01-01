@@ -442,12 +442,12 @@ pub type Gear = [Slot; 6];
 
 impl Mob {
     pub fn gear(&self) -> Gear {
-        self.ext.as_ref().map_or([None; 6], |e| e.gear)
+        self.ext.as_ref().map_or([const { None }; 6], |e| e.gear.clone())
     }
 
     /// `getItemBySlot`
     pub fn item_by_slot(&self, s: EquipmentSlot) -> Slot {
-        self.ext.as_ref().and_then(|e| e.gear[s as usize])
+        self.ext.as_ref().and_then(|e| e.gear[s as usize].clone())
     }
 
     /// 六个装备格；一件都没有是 None。
@@ -528,9 +528,9 @@ impl Mob {
     pub(super) fn gear_bonus(&self, a: Attribute) -> f64 {
         let Some(e) = self.ext.as_ref().filter(|e| e.gear.iter().any(Option::is_some)) else { return 0.0 };
         if a == Attribute::AttackDamage {
-            return e.gear[0].map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
+            return e.gear[0].clone().map_or(0.0, |s| crate::item::weapon(s.name()).0 as f64 - 1.0);
         }
-        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2]?.id).filter(|p| p.slot == k));
+        let worn = (0..4).filter_map(|k| crate::armor::armor(e.gear[k + 2].clone()?.id).filter(|p| p.slot == k));
         match a {
             Attribute::Armor => worn.map(|p| p.defense as f64).sum(),
             Attribute::ArmorToughness => worn.map(|p| p.toughness as f64).sum(),
@@ -568,6 +568,14 @@ impl Mob {
 
     /// 眼睛有多高（`getEyeHeight`）：登记了的照登记的，没有的是身高的 0.85。
     pub fn eye_height(&self) -> f64 {
+        if self.is_sleeping() {
+            return super::SLEEPING;
+        }
+        self.standing_eye_height()
+    }
+
+    /// 站着时眼睛有多高（`getEyeHeight(Pose.STANDING)`）。
+    pub fn standing_eye_height(&self) -> f64 {
         let Some(t) = types::get(self.kind) else { return self.height() * 0.85 };
         let grown = t.builder.eye_height.map(|h| h as f64);
         let own = if self.baby() { t.builder.class.baby_eye_height.map(|h| h as f64).or(grown.map(|h| h * self.scale())) } else { grown };

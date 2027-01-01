@@ -16,6 +16,7 @@ use crate::{AIR, BEDROCK, BlockId, Column, DIRT, GRASS, LevelHeight, SAND, STONE
 use glam::IVec3;
 use levelgen::feature::{FeatureChunk, FeatureData, PackedChunk, State};
 use levelgen::{BedrockFloor, BiomeKey, BlockState, ChunkBiomes, MultiNoiseBiomeSource, Neighborhood, WorldgenData};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -592,9 +593,12 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         locate::closest(&columns, &ys, &wanted, |x, y, z| self.noise.noise_biome(x >> 2, y >> 2, z >> 2))
     }
 
-    fn locate_structure(&self, wanted: &[&str], [x, y, z]: [i32; 3], radius: i32) -> Option<(String, [i32; 3])> {
-        let (id, p) = self.structures.as_ref()?.locate(self, wanted, structure::BlockPos::new(x, y, z), radius)?;
-        Some((id, [p.x, p.y, p.z]))
+    fn locate_unclaimed_structure(&self, wanted: &[&str], [x, y, z]: [i32; 3], radius: i32, claim: &dyn Fn(&str, (i32, i32)) -> bool) -> Option<crate::generator::FoundStructure> {
+        self.structures.as_ref()?.locate(self, wanted, structure::BlockPos::new(x, y, z), radius, claim)
+    }
+
+    fn structure_at(&self, wanted: &[&str], [x, y, z]: [i32; 3]) -> Option<(String, (i32, i32))> {
+        self.structures.as_ref()?.at(self, wanted, structure::BlockPos::new(x, y, z))
     }
 
     fn place_structure(&self, id: &str, [x, y, z]: [i32; 3]) -> Option<crate::generator::Placed> {
@@ -680,6 +684,15 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
 
     fn biome(&self, x: i32, y: i32, z: i32) -> Option<BiomeKey> {
         Some(self.noise.biome_with(x, y, z, |cx, cz| self.biomes_now(cx, cz)))
+    }
+
+    /// 没算过的区块只算这一层用得到的那两段，算出来的也不留。
+    fn biome_layer(&self, x0: i32, y: i32, z0: i32, step: i32, n: i32) -> Option<Vec<BiomeKey>> {
+        profile::zone!("vanilla_biome_layer");
+        let mut seen: HashMap<(i32, i32), Arc<ChunkBiomes>> = HashMap::new();
+        let known = |c: (i32, i32)| self.edited.get(c).or_else(|| self.chunk_biomes.peek(c.0, c.1));
+        let mut chunk = |cx, cz| seen.entry((cx, cz)).or_insert_with(|| known((cx, cz)).unwrap_or_else(|| Arc::new(self.noise.chunk_biomes_at(cx, cz, y)))).clone();
+        Some((0..n * n).map(|i| self.noise.biome_with(x0 + i % n * step, y, z0 + i / n * step, &mut chunk)).collect())
     }
 
     fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> Option<BiomeKey> {

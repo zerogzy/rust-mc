@@ -4,6 +4,7 @@
 //! 东西和工作台、铁砧的一样在玩家那边放着，关掉时还给玩家。规则是 [`EntityMenu`]：每打开一次造一个，只在权威一侧；
 //! 点格子时只动它自己手里的那份，点完再由 [`EntityMenu::commit`] 办到生物身上。
 
+use crate::commands::{Done, EntityId, Trigger};
 use crate::item::{Slot, Stack};
 use crate::menu::MenuKey;
 use crate::mob::{Mob, Mobs};
@@ -23,6 +24,8 @@ pub trait EntityMenu: Send + Sync {
     }
     /// 现在的原料能出什么。
     fn result(&mut self, inputs: &[Slot]) -> Slot;
+    /// 按着 Shift 把结果搬进物品栏了，还没算拿走（`Slot.setByPlayer` 的 `Container.setChanged`）。
+    fn result_moved(&mut self, _inputs: &[Slot]) {}
     /// 拿走了一份结果：用掉原料（`MerchantResultSlot.onTake`）。
     fn take(&mut self, inputs: &mut [Slot]);
     /// 界面发来的按钮。`id` 是网络上来的，什么数都可能，用它当下标前先查。
@@ -67,7 +70,7 @@ impl MenuItems<'_> {
         }
         let mut left = stack.count;
         for &k in &order {
-            if let Some(s) = self.inventory[k].filter(|s| s.same(&stack)) {
+            if let Some(s) = self.inventory[k].clone().filter(|s| s.same(&stack)) {
                 let n = left.min(s.max().saturating_sub(s.count));
                 self.inventory[k] = s.with(s.count + n);
                 left -= n;
@@ -102,6 +105,16 @@ impl EntityMenuCtx<'_> {
         let i = self.mobs.find(self.mob)?;
         Some(&mut self.mobs.list[i])
     }
+
+    /// 见 [`crate::mob::ai::GoalCtx::roll_offers`]；这一次点击办完就掷好。
+    pub fn roll_offers(&mut self, trade_set: &str, done: crate::trading::OffersDone) {
+        self.mobs.out.offers.push(crate::trading::OfferRequest { mob: self.mob, trade_set: trade_set.into(), done });
+    }
+
+    /// `CriteriaTriggers.TRADE.trigger(player, this, result)`：算开着菜单的这个人的。
+    pub fn traded(&mut self, result: Slot) {
+        self.mobs.out.done.push((Trigger::VillagerTrade, Done { who: vec![EntityId::Mob(self.mob)], item: result, ..Done::default() }));
+    }
 }
 
 /// 这种生物登记的菜单 `key` 的规则，造一份；没登记是 None。
@@ -124,7 +137,7 @@ mod tests {
         let mut items = MenuItems { inputs: &mut [], inventory: &mut inventory };
         assert_eq!(items.move_to_inventory(dirt(10).unwrap(), true), None);
         // 倒着：快捷栏先补满 4 个，背包补 1 个，剩 5 个放最后一个空格
-        assert_eq!((inventory[0], inventory[9], inventory[8]), (dirt(64), dirt(64), dirt(5)));
+        assert_eq!((inventory[0].clone(), inventory[9].clone(), inventory[8].clone()), (dirt(64), dirt(64), dirt(5)));
     }
 
     #[test]
@@ -132,6 +145,6 @@ mod tests {
         let mut inventory = vec![Stack::named("stone", 64); 36];
         let dirt = Stack::named("dirt", 3);
         let mut items = MenuItems { inputs: &mut [], inventory: &mut inventory };
-        assert_eq!(items.move_to_inventory(dirt.unwrap(), false), dirt);
+        assert_eq!(items.move_to_inventory(dirt.clone().unwrap(), false), dirt);
     }
 }

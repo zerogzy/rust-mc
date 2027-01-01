@@ -16,7 +16,7 @@ use ::game::menu::{Port, SlotRef};
 use ::game::{Action, Game, NoHost, Someone};
 use glam::{DVec3, IVec3};
 use modtest::testai;
-use modtest::testbench::{BENCH, MISSING, SWITCH};
+use modtest::testbench::{BENCH, MISSING, PAIR_BENCH, PLAIN_BENCH, SWITCH};
 use net::Scheme;
 use server::DedicatedServer;
 use sim::commands::Me;
@@ -67,7 +67,7 @@ fn key() -> MenuKey {
 
 /// 物品栏 36 格里有东西的。
 fn bag(g: &Game) -> Vec<Slot> {
-    g.inv.items.iter().filter(|s| s.is_some()).copied().collect()
+    g.inv.items.iter().filter(|s| s.is_some()).cloned().collect()
 }
 
 fn result(g: &Game) -> Slot {
@@ -169,7 +169,7 @@ impl Solo {
             self.press(&mut sc, at);
         }
         let inv = &self.c.game.inv;
-        assert_eq!((inv.craft[0], inv.carried), (st("cobblestone", 5), None), "前提：5 个圆石都在原料格里");
+        assert_eq!((inv.craft[0].clone(), inv.carried.clone()), (st("cobblestone", 5), None), "前提：5 个圆石都在原料格里");
         assert!(bag(&self.c.game).is_empty(), "前提：物品栏是空的");
         sc
     }
@@ -230,7 +230,7 @@ fn 规则不收的放不进去() {
             s.press(&mut sc, at);
         }
         let inv = &s.c.game.inv;
-        assert_eq!((inv.craft[0], inv.carried), (None, st("stone", 5)), "石头应还在鼠标上");
+        assert_eq!((inv.craft[0].clone(), inv.carried.clone()), (None, st("stone", 5)), "石头应还在鼠标上");
     });
 }
 
@@ -293,6 +293,83 @@ fn 两个人各开各的() {
     });
 }
 
+/// 双击收拢从结果格拿（`MenuType::pickup_all_result`）：来回两遍各拿一整份，放不下一整份就不拿（`Slot.tryRemove`）。
+/// 没有单独的场景：织布机的一份只有 1 面旗，碰不到"放不下一整份"。
+#[test]
+fn 双击收拢结果整份拿() {
+    with_mods(concat!(module_path!(), "::双击收拢结果整份拿"), &[&testai::MOD], || {
+        let pair = MenuTypes::of(&crate::hooks::shared()).by_name(PAIR_BENCH).expect("前提：应有菜单类型");
+        for (held, after, left) in [(10, 14, 3), (61, 63, 4), (63, 63, 5)] {
+            let (mut g, mut w) = authority();
+            g.open_menu(Menu::Block(AT, pair, bench()), bench(), &mut w);
+            g.inv.carried = st("cobblestone", 5);
+            let container_id = g.menu.id;
+            click_input(&mut g, &mut w, container_id);
+            assert_eq!((g.menu.get(&g.inv, INPUT), result(&g)), (st("cobblestone", 5), st("dirt", 2)), "前提：放进去了");
+            g.inv.carried = st("dirt", held);
+            // 第 2 格是空的背包格
+            g.act(Action::ContainerClick { container_id, slot_num: 2, button_num: 0, input: ::game::menu::ContainerInput::PickupAll }, &mut w);
+            assert_eq!((g.inv.carried, g.menu.get(&g.inv, INPUT)), (st("dirt", after), st("cobblestone", left)), "手上原来 {held} 个");
+        }
+    });
+}
+
+/// 飞快地连点结果格（`mouseReleased` 先问 `canTakeItemForPickAll`）：不能双击收拢的每一下都再拿一份，能收拢的第二下起什么也不做。
+#[test]
+fn 连点结果格() {
+    with_mods(concat!(module_path!(), "::连点结果格"), &[&testai::MOD], || {
+        let hooks = crate::hooks::shared();
+        let types = MenuTypes::of(&hooks);
+        let block = |name| Menu::Block(AT, types.by_name(name).expect("前提：应有菜单类型"), bench());
+        let table = world::blocks::reg().default_of("crafting_table").expect("前提：应有工作台");
+        // 菜单，方块，原料，点几下，手上的，剩下的原料；背包里原来有 5 个和结果一样的，都不该动
+        let cases = [
+            (Menu::Craft(AT), table, st("oak_log", 10), 3, st("oak_planks", 12), st("oak_log", 7)),
+            // 用完了接着点：不把背包里的收上来
+            (Menu::Craft(AT), table, st("oak_log", 1), 3, st("oak_planks", 4), None),
+            (block(BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 3), st("cobblestone", 7)),
+            (block(PLAIN_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 6), st("cobblestone", 7)),
+            (block(PAIR_BENCH), bench(), st("cobblestone", 10), 3, st("dirt", 2), st("cobblestone", 9)),
+        ];
+        for (menu, state, input, clicks, carried, left) in cases {
+            let (mut g, mut w) = authority();
+            w.0.insert(AT.to_array(), state);
+            g.open_menu(menu, state, &mut w);
+            let spare = carried.map(|s| Stack { count: 5, ..s });
+            (g.inv.craft[0], g.inv.items[9]) = (input, spare);
+            let mut sc = Screen::try_block(menu, state, &g.lv, GUI, &BOOKS).expect("前提：有界面");
+            let mut gui = gui();
+            sc.update(&gui, &mut Port::new(&mut g, &mut w));
+            let at = center(&sc, SlotRef::Result);
+            for _ in 0..clicks {
+                press(&mut sc, &mut gui, &mut g, &mut w, at);
+            }
+            assert_eq!((g.inv.carried, g.inv.craft[0], g.inv.items[9]), (carried, left, spare), "{menu:?}，原料 {input:?}");
+        }
+    });
+}
+
+/// 整个菜单都不能双击收拢的（`MerchantMenu`）：飞快地点两下背包里的一叠，拿起来又放回去；能的第二下是收拢，还在手上。
+#[test]
+fn 连点背包里的一叠() {
+    with_mods(concat!(module_path!(), "::连点背包里的一叠"), &[&testai::MOD], || {
+        let types = crate::hooks::shared();
+        for (name, held, kept) in [(BENCH, None, st("dirt", 5)), (PLAIN_BENCH, st("dirt", 5), None)] {
+            let menu = Menu::Block(AT, MenuTypes::of(&types).by_name(name).expect("前提：应有菜单类型"), bench());
+            let (mut g, mut w) = authority();
+            g.open_menu(menu, bench(), &mut w);
+            g.inv.items[9] = st("dirt", 5);
+            let mut sc = Screen::try_block(menu, bench(), &g.lv, GUI, &BOOKS).expect("前提：有界面");
+            let mut gui = gui();
+            let at = center(&sc, SlotRef::Inv(9));
+            for _ in 0..2 {
+                press(&mut sc, &mut gui, &mut g, &mut w, at);
+            }
+            assert_eq!((g.inv.carried, g.inv.items[9]), (held, kept), "{name}");
+        }
+    });
+}
+
 /// 能力 mod-menus / 需求「对着方块的合成菜单」 / 场景「按钮」
 #[test]
 fn 按钮() {
@@ -317,7 +394,7 @@ fn 按钮() {
 type Shown = (Option<Menu>, Vec<(SlotRef, Slot)>, Slot);
 
 fn shown(g: &Game) -> Shown {
-    (g.menu.menu, g.menu.slots.iter().map(|&r| (r, g.menu.get(&g.inv, r))).collect(), g.inv.carried)
+    (g.menu.menu, g.menu.slots.iter().map(|&r| (r, g.menu.get(&g.inv, r))).collect(), g.inv.carried.clone())
 }
 
 /// 连着专用服务器的 Alice，前面 2 格、高 1 格处有测试方块，快捷栏第 0 格是 5 个圆石，开着它的菜单。返回方块在哪。
@@ -352,6 +429,7 @@ fn 专用服务器上的玩家() {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let (mut r, at) = open_remote(&mut server, &home, hooks);
         let want = Menu::Block(at, key(), bench());
 
@@ -380,7 +458,7 @@ fn 专用服务器上的玩家() {
             press(&mut sc, &mut gui, &mut r.c.game, &mut Flat::default(), xy);
             r.wait(&mut server, &format!("点了 {at:?} 以后客户端看到 {after:?}"), |_, r| {
                 let g = &r.c.game;
-                (g.inv.carried, g.menu.get(&g.inv, INPUT), result(g)) == after
+                (g.inv.carried.clone(), g.menu.get(&g.inv, INPUT), result(g)) == after
             });
             let there = same(&mut server, &r, &format!("点了 {at:?} 以后"));
             assert_eq!(there.2, after.0, "服务端鼠标上的");
@@ -438,10 +516,10 @@ fn 打开之前方块就没了() {
             // 打开以后马上点、走一刻再点
             let cobble = st("cobblestone", 5);
             for when in ["马上点", "走一刻再点"] {
-                g.inv.carried = cobble;
+                g.inv.carried = cobble.clone();
                 click_input(&mut g, &mut w, id);
-                let after = if stays { (cobble, None) } else { (None, cobble) };
-                assert_eq!((g.inv.craft[0], g.inv.carried), after, "{what}，{when}：（原料格, 鼠标上）");
+                let after = if stays { (cobble.clone(), None) } else { (None, cobble.clone()) };
+                assert_eq!((g.inv.craft[0].clone(), g.inv.carried), after, "{what}，{when}：（原料格, 鼠标上）");
                 (g.inv.craft[0], g.inv.carried) = (None, None);
                 g.tick_all(&mut w, &mut [] as &mut [(u32, NoHost)]);
                 assert_eq!(g.menu.menu, stays.then_some(want), "{what}，{when}以后又过了一刻");
@@ -455,14 +533,14 @@ fn 打开之前方块就没了() {
 fn 放不下的掉在玩家那里() {
     solo(concat!(module_path!(), "::放不下的掉在玩家那里"), |mut s| {
         s.open_with_input();
-        s.c.game.inv.items = [st("stone", 64); 36];
+        s.c.game.inv.items = std::array::from_fn::<_, 36, _>(|_| st("stone", 64));
         s.dig();
         assert_eq!(s.c.game.menu.menu, None, "菜单应关了");
         let g = &s.c.game;
-        assert_eq!(bag(g), [st("stone", 64); 36], "物品栏满着，应没有变");
+        assert_eq!(bag(g), std::array::from_fn::<_, 36, _>(|_| st("stone", 64)), "物品栏满着，应没有变");
         assert_eq!(g.inv.craft[0], None, "原料格里不应还有一份");
         let fell: Vec<_> = g.drops.list.iter().filter(|d| d.stack.name() == "cobblestone").collect();
-        assert_eq!(fell.iter().map(|d| Some(d.stack)).collect::<Vec<_>>(), [st("cobblestone", 5)], "应掉出 5 个圆石");
+        assert_eq!(fell.iter().map(|d| Some(d.stack.clone())).collect::<Vec<_>>(), [st("cobblestone", 5)], "应掉出 5 个圆石");
         // 方块在 2 格外
         let off = (fell[0].pos - g.player.pos).with_y(0.0).length();
         assert!(off < 1.0, "应掉在玩家那里，离玩家 {off} 格");
@@ -513,6 +591,7 @@ fn 退出时() {
         let hooks = crate::hooks::shared();
         let (dir, home) = (TempDir::server("gamemode=survival"), TempDir::new());
         let mut server = dir.start_with(hooks.clone());
+        crate::scenario_remote_world::no_spawns(&mut server);
         let (mut r, at) = open_remote(&mut server, &home, hooks.clone());
         // 快捷栏第 0 格是菜单里第 29 格：Shift 点进原料格
         let click = Action::ContainerClick { container_id: r.c.game.menu.id, slot_num: 29, button_num: 0, input: ::game::menu::ContainerInput::QuickMove };
@@ -531,7 +610,7 @@ fn 退出时() {
         drop(r);
 
         let mut r = Remote::enter_with(&mut server, &home, Scheme::Quic, hooks);
-        let there = remote::person(&mut server, |g| (g.menu.menu, g.inv.craft[0], bag(g))).expect("Alice 又进来了");
+        let there = remote::person(&mut server, |g| (g.menu.menu, g.inv.craft[0].clone(), bag(g))).expect("Alice 又进来了");
         assert_eq!(there, (None, None, vec![st("cobblestone", 5)]), "5 个圆石应在他的物品栏里，只有一份");
         r.wait(&mut server, "客户端也看到 5 个圆石", |_, r| bag(&r.c.game) == [st("cobblestone", 5)]);
     });

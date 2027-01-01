@@ -438,7 +438,7 @@ impl<'a> BlockCtx<'_, 'a> {
 
     /// 正在右键的那只手拿着什么：(是不是副手, 物品)；不在右键里是 None。
     pub fn held(&self) -> Option<(bool, Slot)> {
-        self.e.using.as_ref().map(|u| (u.offhand, u.held))
+        self.e.using.as_ref().map(|u| (u.offhand, u.held.clone()))
     }
 
     /// 换掉正在右键的那只手里的物品（`Player.setItemInHand`）。
@@ -453,7 +453,7 @@ impl<'a> BlockCtx<'_, 'a> {
         if let Some(u) = &mut self.e.using
             && !u.creative
         {
-            u.held = u.held.and_then(|s| self.e.lv.wear(s, n));
+            u.held = u.held.clone().and_then(|s| self.e.lv.wear(s, n));
         }
     }
 
@@ -1045,10 +1045,10 @@ impl Edits<'_> {
         // 类链是原版类的，没重写的那个方法走原版类的行为（compat-bridge design.md D8）
         let engine = crate::level::kind(id) != crate::level::Kind::Mod;
         let calls = |bit| !engine || overridden(id, bit);
-        let using = Using { u: *u, held: *h.held, offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new(), seated: h.seated, hungry: h.hungry, meal: None, sit: None, hurt: None };
+        let using = Using { u: *u, held: h.held.clone(), offhand: h.hotbar.is_none(), creative: h.creative, give: Vec::new(), seated: h.seated, hungry: h.hungry, meal: None, sit: None, hurt: None };
         let outer = self.using.replace(using);
         let mut c = BlockCtx { e: self };
-        let mut r = if calls(over::USE_ITEM_ON) { b.use_item_on(&mut c, *h.held, id, u.pos, &player, hit) } else { InteractionResult::TryEmptyHand };
+        let mut r = if calls(over::USE_ITEM_ON) { b.use_item_on(&mut c, h.held.clone(), id, u.pos, &player, hit) } else { InteractionResult::TryEmptyHand };
         // 主手才有快捷栏（Hand::hotbar）
         if r == InteractionResult::TryEmptyHand && h.hotbar.is_some() {
             r = if calls(over::USE_WITHOUT_ITEM) { b.use_without_item(&mut c, id, u.pos, &player, hit) } else { c.vanilla_use() };

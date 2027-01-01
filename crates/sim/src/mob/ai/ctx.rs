@@ -198,6 +198,12 @@ impl GoalCtx<'_> {
         self.m
     }
 
+    /// `AbstractVillager.addOffersFromTradeSet`：照 `trade_set` 掷几笔交易交给 `done`。战利品函数要整个世界才掷得了，
+    /// 所以不是当场给，全部生物走完这一刻时办。
+    pub fn roll_offers(&mut self, trade_set: &str, done: crate::trading::OffersDone) {
+        self.mobs.out.offers.push(crate::trading::OfferRequest { mob: self.m.id, trade_set: trade_set.into(), done });
+    }
+
     pub fn position(&self) -> DVec3 {
         self.m.pos
     }
@@ -398,7 +404,7 @@ impl GoalCtx<'_> {
             EntityRef::Mob(id) => {
                 let Some(o) = self.mobs.get(id) else { return 1.0 };
                 let [_, _, worn @ ..] = o.gear();
-                (false, o.invisible(), worn.iter().flatten().count(), worn[3].map(|s| s.name()))
+                (false, o.invisible(), worn.iter().flatten().count(), worn[3].clone().map(|s| s.name()))
             }
         };
         let mut v = if sneaking { 0.8 } else { 1.0 };

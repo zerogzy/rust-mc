@@ -3,11 +3,11 @@
 //! 照抄原版 26.3 net/minecraft/world/inventory/CartographyTableMenu.java、world/level/block/CartographyTableBlock.java
 //! 改动：写成本项目的 `BlockMenu`；放大、锁住的结果用编号上的标记位表示（原版是 `MAP_POST_PROCESSING` 组件），新地图由引擎在拿走时建。
 
-use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockMenu, Hit, IVec3, Identifier, InteractionResult, Level, MAP_LOCK, MAP_ZOOM, MAX_MAP_SCALE, MenuKey, MenuSlot, MenuType, MoveTo, Player, Registrar, Slot, Stack, Text, map_id};
+use modapi::{BlockBehaviour, BlockCtx, BlockId, BlockMenu, Hit, IVec3, Identifier, InteractionResult, Level, MAP_LOCK, MAP_ZOOM, MAX_MAP_SCALE, MenuKey, MenuSlot, MenuType, MoveTo, Player, Registrar, Slot, Stack, Text, is_map, map_id};
 
 /// 带编号的地图（`has(DataComponents.MAP_ID)`）。
 fn numbered(s: &Stack) -> bool {
-    s.name() == "filled_map" && map_id(s.tag) != 0
+    is_map(s) && map_id(s.tag) != 0
 }
 
 /// 物品标签 `extendable_maps`：只有 `filled_map`。
@@ -30,7 +30,7 @@ struct Table {
 
 impl BlockMenu for Table {
     fn refresh(&mut self, inputs: &[Slot], lv: &Level) {
-        self.data = inputs[0].filter(numbered).and_then(|s| lv.map(s.tag)).map(|m| (m.scale, m.locked));
+        self.data = inputs[0].clone().filter(numbered).and_then(|s| lv.map(s.tag)).map(|m| (m.scale, m.locked));
     }
 
     fn may_place(&self, input: usize, stack: &Stack) -> bool {
@@ -39,7 +39,7 @@ impl BlockMenu for Table {
 
     /// `setupResultSlot`。
     fn result(&mut self, inputs: &[Slot]) -> Slot {
-        let (map, extra) = (inputs[0]?, inputs[1]?);
+        let (map, extra) = (inputs[0].clone()?, inputs[1].clone()?);
         let (scale, locked) = self.data?;
         match extra.name() {
             "paper" if extendable(&map) && !locked && scale < MAX_MAP_SCALE => Some(Stack { count: 1, tag: map.tag | MAP_ZOOM, ..map }),
@@ -51,7 +51,7 @@ impl BlockMenu for Table {
 
     fn take(&mut self, inputs: &mut [Slot]) {
         for s in inputs {
-            *s = s.and_then(|s| s.with(s.count - 1));
+            *s = s.clone().and_then(|s| s.with(s.count - 1));
         }
         self.taken = true;
     }

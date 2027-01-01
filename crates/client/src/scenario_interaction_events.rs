@@ -63,11 +63,11 @@ fn seen(target: &sim::mob::Mob, held: Option<&'static str>) -> Seen {
 const RECORD: ModDef = ModDef { id: "rmc_test_ie_record", deps: &[], init: init_record };
 fn init_record(r: &mut Registrar) {
     r.on::<EntityInteract>(Prio::Normal, |ev, _| {
-        let s = seen(ev.target, ev.actor.held.map(|s| s.name()));
+        let s = seen(ev.target, ev.actor.held.clone().map(|s| s.name()));
         INTERACTS.with(|l| l.borrow_mut().push(s));
     });
     r.on::<AttackEntity>(Prio::Normal, |ev, _| {
-        let s = seen(ev.target, ev.actor.held.map(|s| s.name()));
+        let s = seen(ev.target, ev.actor.held.clone().map(|s| s.name()));
         ATTACKS.with(|l| l.borrow_mut().push(s));
     });
 }
@@ -76,7 +76,7 @@ fn init_record(r: &mut Registrar) {
 const CANCEL_INTERACT: ModDef = ModDef { id: "rmc_test_ie_cancel_interact", deps: &[], init: init_cancel_interact };
 fn init_cancel_interact(r: &mut Registrar) {
     r.on::<EntityInteract>(Prio::Normal, |ev, _| {
-        let s = seen(ev.target, ev.actor.held.map(|s| s.name()));
+        let s = seen(ev.target, ev.actor.held.clone().map(|s| s.name()));
         INTERACTS.with(|l| l.borrow_mut().push(s));
         ev.cancel = true;
     });
@@ -92,7 +92,7 @@ fn init_count_use(r: &mut Registrar) {
 const CANCEL_ATTACK: ModDef = ModDef { id: "rmc_test_ie_cancel_attack", deps: &[], init: init_cancel_attack };
 fn init_cancel_attack(r: &mut Registrar) {
     r.on::<AttackEntity>(Prio::Normal, |ev, _| {
-        let s = seen(ev.target, ev.actor.held.map(|s| s.name()));
+        let s = seen(ev.target, ev.actor.held.clone().map(|s| s.name()));
         ATTACKS.with(|l| l.borrow_mut().push(s));
         ev.cancel = true;
     });
@@ -130,7 +130,7 @@ fn hold(r: &mut Rig, s: Option<Stack>) {
 }
 
 fn main_hand(r: &Rig) -> Option<Stack> {
-    r.inv.items[r.inv.selected]
+    r.inv.items[r.inv.selected].clone()
 }
 
 /// 攻击冷却蓄满（新建 `Rig` 时就是满的，这里守一下前提）。

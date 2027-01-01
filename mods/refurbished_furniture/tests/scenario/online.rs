@@ -26,7 +26,7 @@ fn mail() {
     r.fill(from, 2, "diamond", 3);
     r.edit(|e| bench::send(e, from, to, "甲", " 收好 ")).unwrap();
     r.run(2);
-    let s = r.entity(to).items[0].unwrap();
+    let s = r.entity(to).items[0].clone().unwrap();
     assert!(r.is(to, "enabled", "true"));
     let p = bench::unwrap(&s).expect("是包裹");
     assert_eq!((p.from.as_str(), p.note.as_str()), ("甲", "收好"));
@@ -69,7 +69,7 @@ fn mail_from_the_screen() {
     assert_eq!(r.send(mail(to)), [Tell::Mailed(Ok(()))]);
     r.run(2);
     assert_eq!(r.slot(from, 0), None);
-    let p = bench::unwrap(&r.entity(to).items[0].unwrap()).expect("是包裹");
+    let p = bench::unwrap(&r.entity(to).items[0].clone().unwrap()).expect("是包裹");
     assert_eq!(p.items.0, [st("apple", 3).unwrap()]);
 }
 
@@ -98,8 +98,8 @@ fn drawing_a_mat() {
     r.sweep();
     r.edit(|e| e.dig_quiet(p, None, false));
     r.tick();
-    let mat = r.g.drops.list.iter().map(|d| d.stack).chain(r.g.inv.items.iter().flatten().copied()).next().expect("掉出来了");
-    assert_eq!((short(&Some(mat)), bench::image_of(&mat)), (Some(("door_mat", 1)), Some(image.clone())));
+    let mat = r.g.drops.list.iter().map(|d| d.stack.clone()).chain(r.g.inv.items.iter().flatten().cloned()).next().expect("掉出来了");
+    assert_eq!((short(&Some(mat.clone())), bench::image_of(&mat)), (Some(("door_mat", 1)), Some(image.clone())));
     assert!(!opened(&place(&mut r, p, Some(mat))), "有画的不打开画板");
     assert_eq!(r.home(p).image, image, "还是那幅");
     r.click(p, [0.5, 0.05, 0.5], None, false);

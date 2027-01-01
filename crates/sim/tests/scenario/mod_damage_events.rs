@@ -184,7 +184,7 @@ fn hit(g: &mut Game, id: u32, damage: f32) -> bool {
 
 /// 生物掉出来的东西（`mobs.out`，`Mobs::tick` 不清它，由调用方取走）。
 fn mob_drops(g: &Game) -> Vec<Stack> {
-    g.mobs.out.events.iter().filter_map(|e| if let Ev::Throw { stack, .. } | Ev::Pop { stack, .. } = e { Some(*stack) } else { None }).collect()
+    g.mobs.out.events.iter().filter_map(|e| if let Ev::Throw { stack, .. } | Ev::Pop { stack, .. } = e { Some(stack.clone()) } else { None }).collect()
 }
 
 fn incoming() -> Vec<Rec> {
@@ -421,7 +421,7 @@ fn post_does_not_fire_while_invulnerable() {
 fn player_death_cancelled() {
     let (mut g, _rules) = game(Rule { cancel_deaths: u32::MAX, set_health: Some(1.0), ..Rule::default() });
     let diamond = Some(modtest::stack("diamond", 1));
-    g.held = diamond;
+    g.held = diamond.clone();
     g.player.vitals.health = 2.0;
     g.hurt_player(Cause::Cactus, 5.0);
     assert_eq!(deaths(), [Who::Player], "前提：死亡事件当场触发了，处理器取消了它");

@@ -85,7 +85,7 @@ impl Arrow {
     }
 
     /// 带的药水；`PotionContents.EMPTY` 算没有。
-    fn potion(&self) -> Option<&'static PotionContents> {
+    fn potion(&self) -> Option<&PotionContents> {
         PotionContents::of(&self.stack).filter(|c| **c != PotionContents::default())
     }
 
@@ -98,7 +98,7 @@ impl Arrow {
     }
 
     /// 射伤了要给的效果（`Arrow.doPostHurtEffects`），时长打过折。瞬时的也是加上去，下一次走效果时才作用。
-    pub fn effects(stack: &Stack) -> impl Iterator<Item = MobEffectInstance> + use<> {
+    pub fn effects(stack: &Stack) -> impl Iterator<Item = MobEffectInstance> + use<'_> {
         let scale = alchemy::duration_scale(stack);
         PotionContents::of(stack).into_iter().flat_map(move |c| c.scaled_effects(scale))
     }

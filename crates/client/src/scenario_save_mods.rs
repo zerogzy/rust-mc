@@ -99,7 +99,7 @@ fn carried_things_keep_their_data() {
         be.attachments.set_data(k, 3);
         let chest = block_carry(id("chest"), Some(be));
         let (state, same) = inside(round(chest.clone(), &|t| t));
-        assert_eq!((state, same.items[26]), (id("chest"), Stack::named("cobblestone", 3)));
+        assert_eq!((state, same.items[26].clone()), (id("chest"), Stack::named("cobblestone", 3)));
         assert_eq!(same.attachments.get(k).copied(), Some(3), "总线里有 rmc_test_a:counter，应恢复成 3");
         let (_, gone) = inside(round(chest, &|t| {
             assert!(t.contains("rmc_test_a:counter"), "前提：附件写进去了：{t}");
@@ -142,7 +142,7 @@ fn extra_slots_round_trip() {
     let back = load(inv.extra.table().clone());
     assert_eq!((&back.slots, &back.hidden), (&inv.extra.slots, &inv.extra.hidden));
     let back = load(SlotTable::of(&build(&[&BEFORE, &curios::MOD], &Env::default()).unwrap()));
-    assert_eq!((&back.slots[1..], &back.hidden[1..], back.slots[0]), (&inv.extra.slots[..], &inv.extra.hidden[..], None));
+    assert_eq!((&back.slots[1..], &back.hidden[1..], back.slots[0].clone()), (&inv.extra.slots[..], &inv.extra.hidden[..], None));
     // 没装：丢掉
     let log = world::log::Capture::start();
     assert!(load(SlotTable::empty()).slots.is_empty());

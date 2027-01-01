@@ -42,7 +42,7 @@ pub fn thrown(out: &mut Verts, lv: &Level, cam: DVec3, pt: f32, light: impl Fn(i
         let lit = [s as f32 / 15.0, b as f32 / 15.0];
         let at = Mat4::from_translation((pos - cam).as_vec3());
         if let Some(f) = own.and_then(|o| o.get(t.item.name())) {
-            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item, age: t.life as f32 + pt, pose: at, rot: [0.0; 2], color: -1, shake: 0.0, light: lit };
+            let ctx = modapi::client::thrown::ThrownRenderCtx { item: t.item.clone(), age: t.life as f32 + pt, pose: at, rot: [0.0; 2], color: -1, shake: 0.0, light: lit };
             f(&mut crate::modworld::ModWorld { verts: out, mode: crate::modworld::Mode::Layer, cam_pos: cam }, &ctx);
             continue;
         }
@@ -184,7 +184,7 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 let lit = l(c);
                 let q = (sign_yaw(id) / 90.0) as usize;
                 for (i, s) in be.items.iter().enumerate() {
-                    let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
+                    let Some(look) = s.clone().and_then(|s| visuals().item(s.id)) else { continue };
                     let yaw = ((i + q) % 4) as f32 * 90.0;
                     let m = base * shift(0.5, 0.449_218_75, 0.5) * turn(-yaw) * Mat4::from_rotation_x(90f32.to_radians()) * shift(-0.3125, -0.3125, 0.0)
                         * Mat4::from_scale(Vec3::splat(0.375))
@@ -196,9 +196,9 @@ pub fn emit(out: &mut Verts, lv: &Level, seen: &BlockEntities, lids: &crate::lid
                 let lit = l(c);
                 let low = be.data[0] != 0;
                 for (i, s) in be.items.iter().enumerate() {
-                    let Some(look) = s.and_then(|s| visuals().item(s.id)) else { continue };
+                    let Some(look) = s.clone().and_then(|s| visuals().item(s.id)) else { continue };
                     // 按内容现拼的（旗帜的图案）
-                    let own = s.and_then(|s| blockitem::special_of(&s).is_some().then(|| blockitem::paint_stack(&s, false, blockitem::At::Gui))).flatten();
+                    let own = s.clone().and_then(|s| blockitem::special_of(&s).is_some().then(|| blockitem::paint_stack(&s, false, blockitem::At::Gui))).flatten();
                     let item = blockitem::display(&look.shelf, false);
                     let (lo, hi) = blockitem::bounds(look, &item);
                     let y = -lo.y - if low { 0.0 } else { (hi.y - lo.y) / 2.0 };
