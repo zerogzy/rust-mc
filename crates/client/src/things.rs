@@ -194,7 +194,7 @@ fn orb_shadow(
                 let corners = [(x0, z0), (x0, z1), (x1, z1), (x1, z0)];
                 let uv = corners.map(|(x, z)| [(0.5 - x / (2.0 * R)) as f32 * size[0], (0.5 - z / (2.0 * R)) as f32 * size[1]]);
                 let p = corners.map(|(x, z)| (DVec3::new(pos.x + x, y as f64 + 0.001, pos.z + z) - cam).as_vec3());
-                quad(out, p, uv, Vec3::Y, [1.0; 2], [1.0, 1.0, 1.0, alpha.clamp(0.0, 1.0)], [tex[0], tex[1], 2, 4]);
+                quad(out, p, uv, Vec3::Y, [1.0; 2], [1.0, 1.0, 1.0, alpha.clamp(0.0, 1.0)], [tex[0], tex[1], 7, 0]);
             }
         }
     }
