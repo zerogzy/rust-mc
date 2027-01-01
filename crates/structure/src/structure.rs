@@ -328,7 +328,7 @@ pub fn template_size(data: &StructureData, id: &str, rotation: Rotation) -> Opti
 }
 
 /// `StructureTemplate.placeEntities` 里一个实体放到哪：模板放在 `position`、转了 `rotation`；不在 `bounds` 里的 `None`。
-fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation, bounds: Option<BoundingBox>) -> Option<StructureEntityInfo> {
+pub(crate) fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation, bounds: Option<BoundingBox>) -> Option<StructureEntityInfo> {
     let block_pos = e.block_pos.rotate(rotation).add(position);
     bounds.is_none_or(|b| b.contains(block_pos)).then(|| {
         let [x, y, z] = e.pos;

@@ -127,6 +127,13 @@ pub(super) struct Job {
     pub tasks: Vec<Task>,
 }
 
+/// 按原版次序一起放好的幽匿斑块落在本区块的部分。模板已经在地形里，只存差值。
+pub(super) struct Patch {
+    pub job: (u8, u32),
+    pub cells: Vec<(levelgen::feature::BlockPos, State)>,
+    pub loot: Vec<i64>,
+}
+
 pub(super) enum Task {
     /// 放了一个能记战利品表的容器：取一个种子。
     Container,
@@ -328,7 +335,7 @@ impl Decor {
     }
 
     fn list(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Lists {
-        self.list_on(g, cx, cz, std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)), &[])
+        self.list_on(g, cx, cz, std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)), &[], None)
     }
 
     /// 官方数据里的放置配置；没有的（数据包自己的）给 `None`。
@@ -338,7 +345,7 @@ impl Decor {
 
     /// 在给的九个区块（下标 (dx+1) + (dz+1)*3）上装饰 (cx, cz)。`jobs` 是这个区块里的结构，照放的先后；
     /// 每个步骤先放结构的、再放群系的地物。世界不要地物时（`decorate`）只放结构的。
-    pub fn list_on(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32, chunks: [Arc<FeatureChunk>; 9], jobs: &[Job]) -> Lists {
+    pub fn list_on(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32, chunks: [Arc<FeatureChunk>; 9], jobs: &[Job], patch: Option<&Patch>) -> Lists {
         profile::zone!("vanilla_decorate");
         let at = |i: usize| (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
         let biomes: [Arc<ChunkBiomes>; 9] = std::array::from_fn(|i| g.chunk_biomes(at(i).0, at(i).1));
@@ -353,6 +360,10 @@ impl Decor {
         // 26.3 `ChunkGenerator.applyBiomeDecoration` 里放结构的那一段
         let mut structures = |step: usize, seed: i64, random: &mut WorldgenRandom, level: &mut dyn WorldGenLevel| {
             for job in jobs.iter().filter(|j| j.step as usize == step) {
+                if let Some(p) = patch.filter(|p| p.job == (job.step, job.index)) {
+                    loot.extend_from_slice(&p.loot);
+                    continue;
+                }
                 random.set_feature_seed(seed, job.index as i32, step as i32);
                 for task in &job.tasks {
                     match task {
@@ -370,6 +381,12 @@ impl Decor {
                         }
                         &Task::Treasure { x, z } => chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (IVec3::new(p.x, p.y, p.z), seed))),
                     }
+                }
+            }
+            // 落在结构外一圈的格子所在的区块可以没有自己的任务。
+            if let Some(p) = patch.filter(|p| p.job.0 as usize == step) {
+                for &(pos, state) in &p.cells {
+                    level.set_block(pos, state);
                 }
             }
         };

@@ -96,7 +96,7 @@ impl CodedStructure {
             id: name.into(),
             biomes: loader.tags.biome_set(field(v, "biomes")?)?,
             step: GENERATION_STEPS.iter().position(|s| *s == step).ok_or_else(|| format!("没有生成阶段 {step}"))? as u8,
-            spawn_overrides: opt(v, "spawn_overrides").map_or(Ok(Vec::new()), StructureSpawnOverride::parse_all)?,
+            spawn_overrides: StructureSpawnOverride::parse_all(field(v, "spawn_overrides")?)?,
             kind,
         }))
     }
@@ -156,6 +156,9 @@ pub struct ShipBlocks {
     pub blocks: Vec<StructureBlockInfo>,
     /// 写了记号的地方 → 要写上战利品表的容器在哪（记号下面一格）、哪张表。
     pub loot: Vec<(BlockPos, &'static str)>,
+    /// 记号处理完再写拼图方块的最终状态，不随模板转。
+    pub final_states: Vec<(BlockPos, crate::BlockState)>,
+    pub entities: Vec<crate::StructureEntityInfo>,
 }
 
 impl ShipPiece {
@@ -177,14 +180,18 @@ impl ShipPiece {
     /// `surface(高度图, x, z)` 是第一个空格的 y，`sink` 是 `nextInt(3)`，只有搁浅的抽。
     ///
     /// 官方的船最长 28 格。数据包换成长或高超过 32 格的，原版改在算起点时取四个角的高度，这里仍然照这个算。
-    pub fn floor(&self, data: &StructureData, surface: impl Fn(Heightmap, i32, i32) -> i32, sink: impl FnOnce() -> i32) -> i32 {
+    pub fn floor(&self, data: &StructureData, end_y: i32, surface: impl Fn(Heightmap, i32, i32) -> i32, sink: impl FnOnce() -> i32) -> i32 {
         let heightmap = if self.beached { Heightmap::WorldSurfaceWg } else { Heightmap::OceanFloorWg };
         let size = self.template(data).map_or(BlockPos::ZERO, |t| t.size);
-        let heights = || (0..size.z).flat_map(move |z| (0..size.x).map(move |x| (x, z))).map(|(x, z)| surface(heightmap, self.corner.x + x, self.corner.z + z));
+        // 数据包可以把尺寸写得很大。只取世界生成区域内的列，和放方块的范围一致。
+        let (width, depth) = (size.x.min(32), size.z.min(32));
+        let heights = || (0..depth).flat_map(move |z| (0..width).map(move |x| (x, z))).map(|(x, z)| surface(heightmap, self.corner.x + x, self.corner.z + z));
         if self.beached {
-            heights().min().unwrap_or(START_Y) - size.y / 2 - sink()
+            heights().min().unwrap_or(end_y) - size.y / 2 - sink()
+        } else if width == 0 || depth == 0 {
+            surface(heightmap, self.corner.x, self.corner.z)
         } else {
-            heights().sum::<i32>() / (size.x * size.z).max(1)
+            heights().sum::<i32>() / (width * depth)
         }
     }
 
@@ -194,6 +201,7 @@ impl ShipPiece {
         let position = BlockPos { y, ..self.corner };
         let Some((template, palette)) = self.template(data).and_then(|t| Some((t, t.palette_at(position)?))) else { return out };
         let (table, origin) = (data.blocks(), self.origin(y));
+        out.entities.extend(template.entities.iter().filter_map(|e| crate::structure::place_entity(e, origin, self.rotation, None)));
         for b in &template.palettes[palette] {
             let pos = b.pos.rotate(self.rotation).add(origin);
             match table.block_name(table.block_of(b.state)) {
@@ -205,6 +213,11 @@ impl ShipPiece {
                     {
                         out.loot.push((pos.offset(0, -1, 0), loot));
                     }
+                }
+                "minecraft:jigsaw" if b.nbt.is_some() => {
+                    let text = b.nbt.as_ref().and_then(|n| n.get("final_state")).and_then(Tag::as_str).unwrap_or("minecraft:air");
+                    out.final_states.push((pos, table.parse(text).unwrap_or_else(|_| table.air())));
+                    out.blocks.push(StructureBlockInfo { pos, state: table.rotate(b.state, self.rotation), nbt: b.nbt.clone() });
                 }
                 _ => out.blocks.push(StructureBlockInfo { pos, state: table.rotate(b.state, self.rotation), nbt: b.nbt.clone() }),
             }

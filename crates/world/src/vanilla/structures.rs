@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use structure::placement::{Rings, ring_cache};
+mod sculk;
 use structure::{
     Beardifier, BlockPos, BlockTable, BoundingBox, ChunkGeneratorStructureState, ChunkPos, CodedPiece, Heightmap, Pack, PiecePart, ShipPiece, StructureData, StructurePlacement,
     StructureStart, Terrain, WorldView,
@@ -155,12 +156,14 @@ struct Ship {
     data: Vec<BlockData>,
     /// 记号要写上战利品表的容器，照模板的次序。
     marked: Vec<BlockData>,
+    living: Vec<structure::StructureEntityInfo>,
 }
 
 impl Ship {
     /// 方块实体的 NBT 和官方数据共用，不算。
     fn bytes(&self) -> usize {
         size_of::<Self>() + size_of_val(&*self.cells) + (self.data.capacity() + self.marked.capacity()) * size_of::<BlockData>()
+            + self.living.capacity() * size_of::<structure::StructureEntityInfo>()
     }
 }
 
@@ -197,6 +200,7 @@ pub(super) struct Structures {
     regions: Cache<Vec<Arc<StructureStart>>>,
     /// 起点在这个区块的沉船：(哪个结构, 船)。
     ships: Cache<Vec<(Arc<str>, Arc<Ship>)>>,
+    sculk: Cache<sculk::Patches>,
     built: Cache<Built>,
     lists: Cache<Lists>,
     /// 结构的方块状态 → 地形用的方块状态的编号，第一次碰到时查。
@@ -293,6 +297,7 @@ impl Structures {
             origin: OnceLock::new(),
             regions: Cache::new(1024),
             ships: Cache::new(256),
+            sculk: Cache::new(64),
             built: Cache::new(1024),
             lists: Cache::new(1024),
             states: (0..states).map(|_| AtomicU32::new(UNKNOWN)).collect(),
@@ -307,10 +312,11 @@ impl Structures {
         &self.loaded.data
     }
 
-    pub fn work(&self) -> [crate::generator::Work; 4] {
+    pub fn work(&self) -> [crate::generator::Work; 5] {
         [
             self.regions.work("structure_regions", |r| r.capacity() * size_of::<Arc<StructureStart>>()),
             self.ships.work("structure_ships", |s| s.iter().map(|(_, s)| s.bytes()).sum()),
+            self.sculk.work("structure_sculk", sculk::Patches::bytes),
             self.built.work("structure_built", Built::bytes),
             self.lists.work("structure_lists", Lists::bytes),
         ]
@@ -487,25 +493,19 @@ impl Structures {
             random.set_feature_seed(seed, index as i32, step as i32);
             random.next_int_bounded(3)
         };
-        let ship = piece.blocks(data, piece.floor(data, surface, sink));
-        let mut out = Ship { cells: Vec::new(), data: Vec::new(), marked: Vec::new() };
+        let ship = piece.blocks(data, piece.floor(data, g.height.end(), surface, sink));
+        let inside = |p: BlockPos| (p.x >> 4).abs_diff(c.x) <= 1 && (p.z >> 4).abs_diff(c.z) <= 1 && g.height.contains(p.y);
+        let living = ship.entities.into_iter().filter(|e| inside(e.block_pos)).collect();
+        let mut out = Ship { cells: Vec::new(), data: Vec::new(), marked: Vec::new(), living };
         let mut blocks = Vec::with_capacity(ship.blocks.len());
-        for b in &ship.blocks {
+        for b in ship.blocks.iter().filter(|b| inside(b.pos)) {
             let Some(state) = self.state(b.state) else {
                 self.skip(self.block_name(b.state).to_owned());
                 continue;
             };
             blocks.push(TemplateBlock { pos: b.pos, state, has_nbt: b.nbt.is_some() });
-            if let Some(nbt) = &b.nbt {
+            if let Some(nbt) = &b.nbt && self.block_name(b.state) != "minecraft:jigsaw" {
                 out.data.push(block_data(b.pos, nbt.clone(), holds_loot(self.block_name(b.state))));
-            }
-        }
-        for (p, table) in ship.loot {
-            // 下面不是容器的记号不取种子
-            if let Some(d) = out.data.iter().find(|d| d.pos == [p.x, p.y, p.z] && d.loot_seed.is_some()) {
-                let mut nbt = (*d.nbt).clone();
-                nbt.insert("LootTable".into(), NbtTag::String(table.into()));
-                out.marked.push(block_data(p, Arc::new(nbt), true));
             }
         }
         // 更新形状不看群系
@@ -516,6 +516,21 @@ impl Structures {
         for at in passes {
             let here: Vec<TemplateBlock> = blocks.iter().filter(|b| (b.pos.x >> 4, b.pos.z >> 4) == at).copied().collect();
             place_blocks(&g.features, &mut region, &here);
+            // 记号找实际放下的容器，模板不带 NBT 的箱子也要取种子。
+            let local = |p: BlockPos| (p.x >> 4, p.z >> 4) == at && inside(p);
+            for &(p, table) in &ship.loot {
+                if local(p) && holds_loot(region.get_block(p).block().name()) {
+                    let data = out.data.iter().find(|d| d.pos == [p.x, p.y, p.z]);
+                    let mut nbt = data.map(|d| (*d.nbt).clone()).unwrap_or_default();
+                    nbt.insert("LootTable".into(), NbtTag::String(table.into()));
+                    out.marked.push(block_data(p, Arc::new(nbt), true));
+                }
+            }
+            for &(p, state) in &ship.final_states {
+                if local(p) && let Some(state) = self.state(state) {
+                    region.set_block(p, state);
+                }
+            }
         }
         out.cells = region.changes();
         // 和地形本来一样的格子也是船的一部分：别的结构可能先写了那里
@@ -541,6 +556,8 @@ impl Structures {
         let (mut mobs, mut entities, mut jobs) = (Vec::new(), Vec::new(), Vec::<Job>::new());
         let (mut featured, mut before) = (false, None);
         for (start, ship) in refs.iter().zip(ships) {
+            // 相邻区块的幽匿可能在这边放模板之前蔓延过来。保留模板写入前的地形和逐片写入次序。
+            featured |= sculk::near_patch(start, cx, cz);
             let reference = start.reference_pos();
             let (step, index) = self.loaded.data.placement_index(&start.structure).unwrap_or_default();
             // 同一个结构的几个起点接着用同一个随机数
@@ -554,6 +571,7 @@ impl Structures {
                 _ => {}
             }
             if let Some(ship) = ship {
+                mobs.extend(ship.living.iter().filter(|e| bounds.contains(e.block_pos)).filter_map(|e| Mob::of(e, false)));
                 let here = |p: &[i32; 3]| (p[0] >> 4, p[2] >> 4) == (cx, cz);
                 let cells: Vec<(BlockPos, State)> = ship.cells.iter().filter(|c| here(&[c.0.x, c.0.y, c.0.z])).copied().collect();
                 if featured && before.is_none() && !cells.is_empty() {
@@ -679,10 +697,12 @@ impl Structures {
         let mut chunks = nine(cx, cz).map(|(x, z)| self.terrain(g, x, z));
         let _ready = g.chunk_biomes_many(&nine(cx, cz));
         let built = self.built(g, cx, cz);
-        if let Some(before) = built.as_ref().and_then(|b| b.before.clone()) {
+        let patches = self.patches(g, cx, cz);
+        let patch = patches.as_ref().and_then(|p| p.chunk(cx, cz));
+        if patch.is_none() && let Some(before) = built.as_ref().and_then(|b| b.before.clone()) {
             chunks[4] = before;
         }
-        Some(self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks, built.as_ref().map_or(&[], |b| &b.jobs))))
+        Some(self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks, built.as_ref().map_or(&[], |b| &b.jobs), patch)))
     }
 
     /// 这个区块里方块实体的数据，容器的种子取好了的。同一格写了几次的只留最后一次。
@@ -874,6 +894,7 @@ impl Structures {
         let cells = match piece {
             CodedPiece::Ship(piece) => {
                 let ship = self.launch(g, id, c, piece, chunks);
+                out.mobs.extend(ship.living.iter().filter_map(|e| Mob::of(e, false)));
                 // 同一格只留最后一次，战利品表盖过模板里的
                 let marked = |d: &BlockData| ship.marked.iter().any(|m| m.pos == d.pos);
                 out.entities.extend(ship.data.iter().filter(|d| !marked(d)).chain(&ship.marked).cloned());
