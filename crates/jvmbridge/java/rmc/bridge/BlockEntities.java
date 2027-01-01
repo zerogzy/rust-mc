@@ -209,6 +209,9 @@ public final class BlockEntities {
         int[] now = Native.beRead(where.getX(), where.getY(), where.getZ());
         ItemData[] data = data(now, e);
         if (now == null) {
+            if (e != null) {
+                drop(e);
+            }
             return null;
         }
         if (e == null || e.number != now[0]) {
@@ -267,9 +270,16 @@ public final class BlockEntities {
         this.limit = Math.max(4096, this.cache.size() * 2);
     }
 
+    void removed(BlockPos pos) {
+        Entry e = this.cache.get(pos);
+        if (e != null) {
+            drop(e);
+        }
+    }
+
     private void drop(Entry e) {
-        e.be.setRemoved();
         this.cache.remove(e.be.getBlockPos(), e);
+        e.be.setRemoved();
     }
 
     /** 引擎的格子抄进来。没变的那几格不动，模组手里拿着的 ItemStack 还是同一个。 */

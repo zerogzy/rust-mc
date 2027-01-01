@@ -95,6 +95,13 @@ pub fn tick(c: &mut BlockCtx, p: IVec3, state: BlockId) {
     }
 }
 
+/// 引擎拆方块时同时撤销 Java 副本，不能等下一次访问或扫缓存。
+pub fn removed(c: &mut BlockCtx, p: IVec3, state: BlockId) {
+    if let Err(e) = block::call(Call::BeRemoved, Frame::edit(c), &pos(p)) {
+        failed(state, "setRemoved", &e);
+    }
+}
+
 /// 最后一个开着界面的人关上了：`AbstractContainerMenu.removed`。
 pub fn closed(c: &mut BlockCtx, p: IVec3) {
     let state = c.get(p);

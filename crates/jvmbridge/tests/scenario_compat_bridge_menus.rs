@@ -533,6 +533,40 @@ fn java_lets_go_of_item_data() {
     });
 }
 
+// item-data / 兼容桥不留数据 / Java 不用了就释放（引擎拆箱后不再走刻）
+#[test]
+fn removing_java_chest_releases_item_data() {
+    in_child("removing_java_chest_releases_item_data", |dir| {
+        const BENCH: &str = "rmc_test_bench";
+        copy_test_jar(&subdir(dir, "mods"), BENCH);
+        let s = start(dir);
+        let mut g = Play::new(&s);
+        let chest = state(&format!("{BENCH}:chest"));
+        let gc = P - IVec3::X;
+        set(&mut g, P, chest);
+        set(&mut g, gc, chest);
+        let base = live_data();
+
+        put(&mut g, P, 0, cobble(1).with_title(Name::new("拆箱前读过的圆石")));
+        assert_eq!(live_data().data, base.data + 1, "前提：箱里的圆石带着一条物品数据");
+        let upcalls = jvmbridge::upcalls();
+        g.tick(1);
+        assert_eq!(jvmbridge::upcalls() - upcalls, 3, "前提：两个箱子各走一刻，外加一次玩家每刻事件");
+
+        set(&mut g, P, AIR);
+        assert!(!g.lv.entities.contains_key(&P), "前提：引擎已移除原箱子的方块实体");
+        g.lv.events.clear(); // 丢掉拆箱产生的掉落事件持有的物品。
+
+        // 世界保持开启，只用邻格请求回收，不再走刻让 Java 重读原位置。
+        let end = Instant::now() + Duration::from_secs(5);
+        while live_data() != base && Instant::now() < end {
+            use_block(&mut g, gc, None);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(live_data(), base, "引擎拆箱后，Java 缓存应放开物品数据");
+    });
+}
+
 // compat-bridge-block-entities / 格子和引擎是同一份 / 先撒东西再拆方块不会多出来
 #[test]
 fn drop_contents_then_break_drops_once() {

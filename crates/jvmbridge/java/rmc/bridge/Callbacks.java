@@ -203,6 +203,10 @@ final class Callbacks {
         run(() -> BlockEntities.tick(state, x, y, z));
     }
 
+    static void beRemoved(int x, int y, int z) {
+        Side.now().blockEntities.removed(new BlockPos(x, y, z));
+    }
+
     /** 比较器读数。只能看，改了不算。 */
     static int analog(int state, int x, int y, int z, int dir) {
         return Ids.state(state).getAnalogOutputSignal(LEVEL, new BlockPos(x, y, z), Direction.from3DDataValue(dir));

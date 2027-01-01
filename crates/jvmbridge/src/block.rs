@@ -80,6 +80,7 @@ pub enum Call {
     AfterRemoval,
     Tick,
     BeTick,
+    BeRemoved,
     Analog,
     Closed,
     StillValid,
@@ -94,7 +95,7 @@ pub enum Call {
     AnimateTick,
 }
 
-const CALLS: usize = 21;
+const CALLS: usize = 22;
 
 const SIGS: [(&str, &str); CALLS] = [
     ("use", "(IIIIZIIDDDZFF)I"),
@@ -106,6 +107,7 @@ const SIGS: [(&str, &str); CALLS] = [
     ("afterRemoval", "(IIII)V"),
     ("tick", "(IIIIZ)V"),
     ("beTick", "(IIII)V"),
+    ("beRemoved", "(III)V"),
     ("analog", "(IIIII)I"),
     ("closed", "(III)V"),
     ("stillValid", "(DDD)I"),

@@ -189,7 +189,7 @@ pub fn block_entity(path: &str, title: &str, slots: i32, container: bool, ticker
             .map(|&b| all.iter().find(|k| k.default as i32 == b).copied().ok_or_else(|| format!("方块实体类型 {path} 的方块 {b} 不是这个模组注册的")))
             .collect::<Result<Vec<_>, String>>()
     })?;
-    let mut ty = BlockEntityType::new(keys, slots, leak(title)).data::<be::JavaData>().closed(be::closed).left(be::closed);
+    let mut ty = BlockEntityType::new(keys, slots, leak(title)).data::<be::JavaData>().pre_remove_side_effects(be::removed).closed(be::closed).left(be::closed);
     if ticker {
         ty = ty.ticker(be::tick);
     }
