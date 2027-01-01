@@ -295,8 +295,25 @@ fn city_sculk_crosses_mixed_job_boundary() {
         assert_eq!(patches_at(SOURCE), 2, "前提：来源区块有两个幽匿地物片");
         assert_eq!(patches_at(RECEIVER), 0, "前提：接收区块的幽匿来自邻居");
 
-        // blocks.txt 中来源区块的 spill 段记录了 (184,-52,-240)，来源写的状态 21 是幽匿方块。
-        assert_eq!(chunks[&RECEIVER].with(8, -52), expected, "请求次序 {order:?} 丢掉了跨界的幽匿");
+        // 26.3 整城正序导出：在 (184,-52,-240) 是石头，倒序才是幽匿。正序跨界的幽匿在 (191,-52,-238)。
+        assert_eq!(chunks[&RECEIVER].with(8, -52), to_engine("minecraft:stone").unwrap(), "请求次序 {order:?} 错用了倒序结果");
+        assert_eq!(chunks[&RECEIVER].with(2 * 16 + 15, -52), expected, "请求次序 {order:?} 丢掉了跨界的幽匿");
+        // 自定义宝藏远在城市上方。两个区块的地下八段都必须与原版正序相同，不能只比请求顺序。
+        let data = exported("city.txt");
+        let mut lines = rows(&data).skip(1);
+        let palette = lines.next().unwrap().strip_prefix("palette ").unwrap().split(' ').map(|s| (to_engine(s).unwrap(), s)).collect();
+        let mut checked = BTreeSet::new();
+        for line in lines {
+            let t: Vec<_> = line.split(' ').collect();
+            let at = (int(t[0]), int(t[1]));
+            if let Some(chunk) = chunks.get(&at) {
+                let section = int(t[2]);
+                let want = u64::from_str_radix(t[3], 16).unwrap();
+                assert_eq!(section_hash(chunk, at, section, &palette), want, "请求次序 {order:?}，区块 {at:?} 段 {section}");
+                assert!(checked.insert((at, section)));
+            }
+        }
+        assert_eq!(checked.len(), 8);
         chunks
     };
     let forward = generate([RECEIVER, SOURCE]);
