@@ -1,7 +1,7 @@
 //! 用原版盒子模型画的小东西：鞘翅、盔甲架、拴绳和绳结、蜜蜂、鞍；还有展示框、地图。
 
 use gfx::EntityVertex;
-use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
+use glam::{DVec3, EulerRot, IVec3, Mat4, Quat, Vec3};
 use sim::level::Level;
 use sim::map::MarkKind;
 use sim::mob::{Kind, Mob, Tie, flag, leash};
@@ -127,7 +127,7 @@ pub fn orbs(
     let mut emit = |o: &sim::orb::Orb, pos: DVec3| {
         let at = (pos - eye.pos).as_vec3();
         let dist = at.length_squared();
-        if dist >= FAR * FAR {
+        if dist >= (FAR * FAR) as f32 {
             return;
         }
         if let Some((tex, size)) = shadow {
@@ -146,10 +146,11 @@ pub fn orbs(
         let cell = (pos + DVec3::Y * 0.425).floor().as_ivec3();
         let (sky, lamp) = light(cell.x, cell.y, cell.z);
         let lit = [sky as f32 / 15.0, (lamp + 7).min(15) as f32 / 15.0];
-        quad(&mut out.glass, p, uv, Vec3::Y, lit, color, [array, layer, 1, 0]);
+        quad(&mut out.glass, p, uv, eye.turn * Vec3::Y, lit, color, [array, layer, 1, 0]);
     };
     for o in &game.lv.orbs {
-        emit(o, o.old.lerp(o.pos, pt as f64));
+        // 同线程单人时世界里的是服务端的球，闪烁仍从副本出现时算起。
+        emit(replica.objects.orb(o.key).unwrap_or(o), o.old.lerp(o.pos, pt as f64));
     }
     for c in copies {
         let player = if c.by == replica.own.id() {
@@ -193,7 +194,7 @@ fn orb_shadow(
                 let corners = [(x0, z0), (x0, z1), (x1, z1), (x1, z0)];
                 let uv = corners.map(|(x, z)| [(0.5 - x / (2.0 * R)) as f32 * size[0], (0.5 - z / (2.0 * R)) as f32 * size[1]]);
                 let p = corners.map(|(x, z)| (DVec3::new(pos.x + x, y as f64 + 0.001, pos.z + z) - cam).as_vec3());
-                quad(out, p, uv, Vec3::Y, [1.0; 2], [1.0, 1.0, 1.0, alpha.clamp(0.0, 1.0)], [tex[0], tex[1], 2, 0]);
+                quad(out, p, uv, Vec3::Y, [1.0; 2], [1.0, 1.0, 1.0, alpha.clamp(0.0, 1.0)], [tex[0], tex[1], 2, 4]);
             }
         }
     }

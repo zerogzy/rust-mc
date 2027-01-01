@@ -251,6 +251,9 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
             Thing::Cloud(Cloud { age, wait_time, duration, radius, radius_per_tick, key, ..Cloud::lingering(pos, item, 0) })
         }
         9 => {
+            if !valid_orb_pos(pos) {
+                return Err(CodecError::new("经验球位置越界"));
+            }
             let value = i.read_var_int()?;
             if !(1..=32767).contains(&value) {
                 return Err(CodecError::new(format!("经验球点数越界：{value}")));
@@ -261,6 +264,11 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
         }
         _ => return Err(CodecError::new(format!("没有第 {ty} 种物件"))),
     })
+}
+
+/// 与存档同一范围，回放碰撞时还要对方块坐标加减。
+pub fn valid_orb_pos(pos: DVec3) -> bool {
+    pos.abs().cmple(DVec3::new(30_000_512.0, 20_000_000.0, 30_000_512.0)).all()
 }
 
 pub fn read_angle(v: &DataValue) -> Result<f64, CodecError> {
@@ -282,6 +290,9 @@ fn orb_wire_round_trip() {
         if !(1..=32767).contains(&n) {
             assert!(result.is_err());
             continue;
+        }
+        for bad in [DVec3::NAN, DVec3::INFINITY, DVec3::Y * i32::MAX as f64] {
+            assert!(read(t.ty(), 42, bad, &v, |_| unreachable!()).is_err());
         }
         let Thing::Orb(b) = result.unwrap() else { panic!("应是经验球") };
         assert_eq!((b.key, b.pos, b.value, b.count, b.age, b.delta), (42, pos, n, 1, 0, DVec3::ZERO));

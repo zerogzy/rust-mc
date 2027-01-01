@@ -32,6 +32,28 @@ struct Kept {
 /// 一道闪电亮几刻。再闪一次换了种子，是新的一个。
 const FLASH: u8 = 2;
 
+#[test]
+fn 经验球两刻之间到包不能提前再飞一步() {
+    let mut objects = Objects::default();
+    let pos = DVec3::Y * 64.0;
+    objects.of.insert(1, Kept {
+        ty: 9, pos, fresh: true, news: false, glide: Glide::default(), age: 0,
+        thing: Some(Thing::Orb(sim::orb::Orb::new(pos, DVec3::Y, 1))),
+    });
+    objects.settle(false);
+    assert!(objects.of[&1].fresh);
+    objects.settle(true);
+    assert!(!objects.of[&1].fresh);
+    let o = objects.of.get_mut(&1).unwrap();
+    o.news = true;
+    o.pos = pos + DVec3::Y;
+    objects.settle(false);
+    assert!(objects.of[&1].news);
+    assert_eq!(objects.orb(1).unwrap().pos, pos + DVec3::Y);
+    objects.settle(true);
+    assert!(!objects.of[&1].news);
+}
+
 #[derive(Default)]
 pub struct Objects {
     of: BTreeMap<u32, Kept>,
@@ -40,6 +62,13 @@ pub struct Objects {
 }
 
 impl Objects {
+    pub fn orb(&self, key: u32) -> Option<&sim::orb::Orb> {
+        match self.of.get(&key)?.thing.as_ref()? {
+            Thing::Orb(o) => Some(o),
+            _ => None,
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.of.len()
     }
@@ -73,7 +102,11 @@ impl Objects {
     /// 一批包收完。`ticked` = 走完了一刻，不是两刻之间补发的。
     pub fn settle(&mut self, ticked: bool) {
         for o in self.of.values_mut() {
-            let (to, fresh, news) = (o.pos, std::mem::take(&mut o.fresh), std::mem::take(&mut o.news));
+            let (to, fresh, news) = (o.pos, o.fresh, o.news);
+            // 两刻之间先摆好球，下一次 fly 仍要知道本刻已经收到位置。
+            if ticked || o.ty != 9 {
+                (o.fresh, o.news) = (false, false);
+            }
             let glide = Some(&mut o.glide).filter(|g| g.on && !fresh && !news);
             let step = |pos: &mut DVec3, old: &mut DVec3| {
                 if let Some(g) = glide {
@@ -144,7 +177,9 @@ impl Objects {
         } else if let Some(p) = p.get::<ClientboundEntityPositionSync>() {
             let Some(k) = mine(p.id) else { return false };
             if let (Some(o), Some(at)) = (self.of.get_mut(&k), p.position.end_position()) {
-                (o.pos, o.news) = (at.into(), true);
+                if o.ty != 9 || server::sync::object::valid_orb_pos(at.into()) {
+                    (o.pos, o.news) = (at.into(), true);
+                }
             }
         } else if let Some(p) = p.get::<ClientboundRemoveEntities>() {
             if p.entity_ids.first().and_then(|&id| mine(id)).is_none() {

@@ -205,7 +205,7 @@ impl Told {
             return;
         }
         self.kicks = Some(kicks);
-        let moved = !at.is_at(m.pos, false);
+        let moved = at.has_moved(m.pos, false);
         if moved {
             at.put(id, m.pos, [0.0; 2], false, to);
         }
