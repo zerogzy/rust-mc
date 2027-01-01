@@ -2,6 +2,7 @@
 // net/minecraft/world/level/levelgen/structure/templatesystem/{StructureTemplate,RuleProcessor,ProcessorRule}.java 用得到的部分
 // 改动：没有实体和方块实体的内容；处理器只有 `rule`（官方地表的模板只用它），别的报不认识。
 
+use std::collections::HashSet;
 use structure::nbt::{self, Compound, Tag};
 use structure::{BlockPos, BoundingBox, Direction, Rotation};
 
@@ -103,7 +104,8 @@ impl Template {
 /// 写方块、灌水、更新形状；`blocks` 的位置和状态都转好了。
 fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
     let mut placed = Vec::new();
-    let (mut to_fill, mut locked) = (Vec::new(), Vec::new());
+    let (mut to_fill, mut locked) = (Vec::new(), HashSet::new());
+    let mut pending = HashSet::new();
     for Info { pos, state, has_nbt } in blocks {
         let fluid = world.get(pos).fluid();
         if has_nbt {
@@ -114,12 +116,13 @@ fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
         }
         placed.push(pos);
         if state.fluid().source {
-            locked.push(pos);
+            locked.insert(pos);
         } else if state.get("waterlogged").is_some() {
             if fluid.water && fluid.source {
                 world.set(pos, state.with_flag("waterlogged", true));
             }
-            if !fluid.source {
+            // 只合并灌水队列里的重复位置，模板写入仍按原来的顺序逐次执行。
+            if !fluid.source && pending.insert(pos) {
                 to_fill.push(pos);
             }
         }
@@ -140,7 +143,7 @@ fn write(world: &mut World, blocks: impl Iterator<Item = Info>) {
 }
 
 /// 能含水的方块从旁边（模板外）的水源灌上水，一直灌到没有变化。
-fn fill_with_water(world: &mut World, mut to_fill: Vec<BlockPos>, locked: &[BlockPos]) {
+fn fill_with_water(world: &mut World, mut to_fill: Vec<BlockPos>, locked: &HashSet<BlockPos>) {
     let sides = [Direction::Up, Direction::North, Direction::East, Direction::South, Direction::West];
     let mut filled = true;
     while filled && !to_fill.is_empty() {
