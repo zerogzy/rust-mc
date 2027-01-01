@@ -36,6 +36,7 @@ struct Row(usize, usize, Vec<Ids>, Product, i32, String, String, Option<u8>);
 
 #[derive(Serialize, Deserialize)]
 struct Table {
+    generation: u32,
     // 配方书里依次为有形、无序、转换、浸泡和烧炼。
     groups: [usize; 4],
     book: Vec<Row>,
@@ -59,10 +60,16 @@ fn station(name: &str) -> u8 {
 }
 
 impl WorldRules {
+    /// 每份表只排序、编码一次，多个玩家共用。
+    pub fn recipe_bytes(&self) -> Option<&[u8]> {
+        self.encoded.get_or_init(|| self.encode_recipes()).as_deref()
+    }
+
     pub fn encode_recipes(&self) -> Option<Vec<u8>> {
         let mut tags: Vec<_> = self.tags.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         tags.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let t = Table {
+            generation: self.generation,
             groups: [self.shaped.len(), self.loose.len(), self.transmute.len(), self.imbue.len()],
             book: self.book.iter().map(|r| Row(r.w, r.h, r.key.clone(), Product::from_stack(&r.out),
                 r.cook, r.page.clone(), r.group.clone(), r.station.map(station))).collect(),
@@ -82,7 +89,7 @@ impl WorldRules {
         if bytes.len() > MAX_BYTES { return None }
         let t: Table = serde_json::from_slice(bytes).ok()?;
         if !t.bounded() { return None }
-        let mut r = Rules { split_cooking: t.split, remain: rules().remain.clone(), compost: rules().compost.clone(), ..Default::default() };
+        let mut r = Rules { generation: t.generation, split_cooking: t.split, remain: rules().remain.clone(), compost: rules().compost.clone(), ..Default::default() };
         let [a, b, c, d] = t.groups;
         if a + b + c + d > t.book.len() { return None }
         for (i, Row(w, h, key, out, cook, page, group, s)) in t.book.into_iter().enumerate() {

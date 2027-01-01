@@ -44,6 +44,9 @@ pub struct Recipe {
 
 #[derive(Default)]
 pub struct Rules {
+    /// 同一存档内的加载批次，供独立通道上的模组界面对齐。基础表固定为零。
+    pub generation: u32,
+    encoded: std::sync::OnceLock<Option<Vec<u8>>>,
     /// 实际解析成功的资源名，命令和制作共用。
     pub(crate) loaded_recipes: std::collections::HashSet<String>,
     /// 世界覆盖了炉子配方时按各自的资源名拆开，高炉和烟熏炉不再从普通熔炉推算。

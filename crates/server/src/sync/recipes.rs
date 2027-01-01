@@ -24,7 +24,7 @@ impl Seen {
         if !self.changed(now) {
             return;
         }
-        let Some(data) = now.encode_recipes() else {
+        let Some(data) = now.recipe_bytes() else {
             to.disconnect(Component::literal("配方表超过同步上限"));
             return;
         };

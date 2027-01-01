@@ -117,6 +117,7 @@ type Tags = HashMap<(String, String), Option<Arc<Vec<String>>>>;
 /// 官方 jar、模组 jar、世界的数据包里的全部内容；后面的盖前面的。jar 里的用到时才解析。
 #[derive(Default)]
 pub(crate) struct Loot {
+    generation: u32,
     pub(crate) world_table: crate::rules::WorldRules,
     vanilla: Option<Arc<Pack>>,
     packs: Arc<Vec<Pack>>,
@@ -249,8 +250,12 @@ impl Loot {
                 files.extend(p.data(kind.dir(), ".json").map(|(id, file)| ((kind, id), (i, file))));
             }
         }
-        let world_table = crate::rules::WorldRules(crate::rules::jar::world_table(&packs));
-        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, ..Self::default() }
+        let generation = before.map_or(1, |old| old.generation.wrapping_add(1).max(1));
+        let mut world_table = crate::rules::WorldRules(crate::rules::jar::world_table(&packs));
+        if let Some(rules) = world_table.0.as_mut().and_then(Arc::get_mut) {
+            rules.generation = generation;
+        }
+        Self { vanilla, packs, files, damages, enchants, opening, official_enchantments, world_table, generation, ..Self::default() }
     }
 
     fn pack(&self, i: usize) -> Option<&Pack> {
