@@ -160,6 +160,9 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
     fn elsewhere(&self, id: EntityId) -> bool {
         self.g.is_elsewhere(id)
     }
+    fn visit_parked_entities(&self, visit: &mut dyn FnMut(EntityId)) {
+        self.g.visit_parked_entities(visit);
+    }
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits)) {
         crate::access::edit(self.w.0, &mut self.g.lv, |e| f(e));
     }

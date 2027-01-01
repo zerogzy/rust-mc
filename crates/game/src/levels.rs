@@ -154,6 +154,20 @@ impl Game {
         })
     }
 
+    /// 没轮到的世界里的生物和还没捡起的掉落物。
+    pub(crate) fn visit_parked_entities(&self, visit: &mut dyn FnMut(EntityId)) {
+        for p in &self.elsewhere {
+            for m in &p.mobs.list {
+                visit(EntityId::Mob(m.id));
+            }
+            for i in &p.drops.list {
+                if i.picked.is_none() {
+                    visit(EntityId::Item(i.id));
+                }
+            }
+        }
+    }
+
     /// 每个世界的生物，正轮到的在前。
     pub(crate) fn all_mobs(&mut self) -> impl Iterator<Item = &mut Mobs> {
         std::iter::once(&mut self.mobs).chain(self.elsewhere.iter_mut().map(|p| &mut p.mobs))

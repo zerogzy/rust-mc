@@ -439,20 +439,19 @@ impl Commands {
 
     /// 不在了的生物、掉落物，把记着的东西清掉。
     pub(crate) fn sweep(&mut self, host: &dyn Host) {
-        let tracked: HashSet<EntityId> = self.uuids.keys().chain(self.tags.keys()).chain(self.extra.keys()).copied().collect();
+        let mut tracked: HashSet<EntityId> = self.uuids.keys().chain(self.tags.keys()).chain(self.extra.keys()).copied().collect();
         if !tracked.iter().any(|id| matches!(id, EntityId::Mob(_) | EntityId::Item(_))) {
             return;
         }
         let mobs: HashSet<u32> = host.mobs().list.iter().map(|m| m.id).collect();
         let items: HashSet<u32> = host.items().iter().map(|i| i.id).collect();
+        host.visit_parked_entities(&mut |id| { tracked.remove(&id); });
         for id in tracked {
             let gone = match id {
                 EntityId::Mob(n) => !mobs.contains(&n),
                 EntityId::Item(n) => !items.contains(&n),
                 _ => false,
             };
-            // 在别的世界里的也还在
-            let gone = gone && !host.elsewhere(id);
             if gone {
                 self.forget(id);
             }

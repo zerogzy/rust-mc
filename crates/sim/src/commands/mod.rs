@@ -148,6 +148,8 @@ pub trait Host {
     fn elsewhere(&self, _id: EntityId) -> bool {
         false
     }
+    /// 扫除过期的命令数据时一次看完其他世界的生物和掉落物。
+    fn visit_parked_entities(&self, _visit: &mut dyn FnMut(EntityId)) {}
     /// 改方块；`f` 返回以后处理完受影响的邻居，写回世界。
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits));
     /// 时刻（`Level.getDefaultClockTime`）。
