@@ -336,6 +336,7 @@ impl Edits<'_> {
             return;
         }
         let mut list: Vec<(IVec3, u64)> = self.lv.moving.iter().map(|(p, m)| (*p, m.born)).collect();
+        let mut pushed = std::collections::HashMap::new();
         list.sort_by_key(|(p, born)| (*born, p.y, p.x, p.z));
         let border = self.lv.border.bounds();
         for (p, born) in list {
@@ -351,13 +352,13 @@ impl Edits<'_> {
                 continue;
             }
             m.progress = (m.progress + 0.5).min(1.0);
-            self.shove(p, &m);
+            self.shove(p, &m, &mut pushed);
             self.lv.moving.insert(p, m);
         }
     }
 
     /// 把站在路上的东西推走。
-    fn shove(&mut self, p: IVec3, m: &Moving) {
+    fn shove(&mut self, p: IVec3, m: &Moving, pushed: &mut std::collections::HashMap<u32, DVec3>) {
         if self.lv.bodies.is_empty() && self.lv.loose.is_empty() && self.lv.orbs.is_empty() {
             return;
         }
@@ -389,7 +390,7 @@ impl Edits<'_> {
                 self.lv.events.push(Event::Push { body: i, delta, launch: slime.then_some(m.dir) });
             }
             let small = self.lv.loose.iter_mut().filter(|l| l.stack.is_some()).map(|l| (Aabb::at_feet(l.pos, 0.25, 0.25), &mut l.pos));
-            for (bb, pos) in small.chain(self.lv.orbs.iter_mut().map(|o| (o.bbox(), &mut o.pos))) {
+            for (bb, pos) in small {
                 if bb.intersects(&sweep) {
                     let ax = m.dir / 2;
                     let d = if m.dir % 2 == 0 { now.max[ax] - bb.min[ax] } else { bb.max[ax] - now.min[ax] };
@@ -397,6 +398,39 @@ impl Edits<'_> {
                         *pos += v * (d.min(0.5) + 0.01);
                     }
                 }
+            }
+            for i in 0..self.lv.orbs.len() {
+                let o = &self.lv.orbs[i];
+                let bb = o.bbox();
+                if !o.here() || !bb.intersects(&sweep) || !self.loaded_at(o.pos.floor().as_ivec3()) {
+                    continue;
+                }
+                let ax = m.dir / 2;
+                let d = if m.dir % 2 == 0 { now.max[ax] - bb.min[ax] } else { bb.max[ax] - now.min[ax] };
+                if d <= 0.0 {
+                    continue;
+                }
+                // Entity.limitPistonMovement：同一刻同一轴累计最多推 0.51 格，再按周围的碰撞盒截断。
+                let total = pushed.entry(o.key).or_default();
+                let limited = (total[ax] + v[ax] * (d.min(0.5) + 0.01)).clamp(-0.51, 0.51);
+                let step = limited - total[ax];
+                total[ax] = limited;
+                if step.abs() <= 1e-5 {
+                    continue;
+                }
+                let mut delta = DVec3::ZERO;
+                delta[ax] = step;
+                let reach = bb.expand_towards(delta);
+                let mut boxes = Vec::new();
+                crate::collide::collect(self, &reach, Default::default(), &mut boxes);
+                self.lv.border.bounds().walls(o.pos, &reach, &mut boxes);
+                let moved = crate::collide::collide_with_shapes(delta, &bb, &boxes);
+                let o = &mut self.lv.orbs[i];
+                o.pos += moved;
+                if slime {
+                    o.delta[ax] = v[ax];
+                }
+                o.kicks = o.kicks.wrapping_add(1);
             }
         }
     }

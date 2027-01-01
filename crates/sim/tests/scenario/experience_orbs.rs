@@ -153,6 +153,23 @@ fn award_zero_spawns_nothing() {
 
 // ---------------- 经验球怎么动 ----------------
 
+/// experience-orbs / 经验球怎么动 / 活塞推球时不能把球挤进另一边的石墙。
+#[test]
+fn piston_stops_at_wall() {
+    for wall in [false, true] {
+        let (w, mut lv) = new();
+        if wall {
+            w.set(IVec3::new(2, 64, 0), STONE);
+        }
+        lv.moving.insert(IVec3::new(1, 64, 0), sim::level::Moving {
+            id: STONE, dir: 0, extending: true, source: false, progress: 0.0, old: 0.0, born: 1, ticked: 0,
+        });
+        put(&mut lv, DVec3::new(1.25, 64.0, 0.5), 1);
+        tick(&w, &mut lv, 1);
+        close(lv.orbs[0].pos.x, if wall { 1.75 } else { 1.76 }, "向东推半格再留 0.01 格空隙，碰墙则到墙边");
+    }
+}
+
 /// experience-orbs / 经验球怎么动 / 球心在空处、边缘还踩着浮冰时用浮冰摩擦。
 #[test]
 fn supported_by_ice_at_ledge() {
