@@ -284,19 +284,29 @@ impl CloudData {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "PascalCase")]
 struct OrbData {
+    #[serde(default, deserialize_with = "orb_field")]
     pos: [f64; 3],
-    #[serde(default)]
+    #[serde(default, deserialize_with = "orb_field")]
     motion: [f64; 3],
-    #[serde(default = "OrbData::full")]
+    #[serde(default = "OrbData::full", deserialize_with = "orb_health")]
     health: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "orb_field")]
     age: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "orb_field")]
     value: i32,
-    #[serde(default = "OrbData::one")]
+    #[serde(default = "OrbData::one", deserialize_with = "orb_field")]
     count: i32,
-    #[serde(default, skip_serializing_if = "OrbData::cold")]
+    #[serde(default, deserialize_with = "orb_field", skip_serializing_if = "OrbData::cold")]
     fire: i32,
+}
+
+// 先把字段读完再试类型，避免坏向量剩下的元素影响同一存档里的其他数据。
+fn orb_field<'de, T: serde::de::DeserializeOwned + Default, D: serde::Deserializer<'de>>(d: D) -> Result<T, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+fn orb_health<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i32, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_else(|_| OrbData::full()))
 }
 
 impl OrbData {
@@ -320,7 +330,9 @@ impl OrbData {
     fn load(&self) -> Orb {
         // `Entity.load`：速度大过 10 的那一轴当 0
         let delta = self.motion.map(|v| if v.abs() > 10.0 { 0.0 } else { v });
-        let mut o = Orb::new(self.pos.into(), delta.into(), self.value as i16 as i32);
+        let limits = glam::DVec3::new(30_000_512.0, 20_000_000.0, 30_000_512.0);
+        let pos = glam::DVec3::from(self.pos).clamp(-limits, limits);
+        let mut o = Orb::new(pos, delta.into(), self.value as i16 as i32);
         [o.health, o.age, o.fire] = [self.health, self.age, self.fire].map(|n| n as i16 as i32);
         o.count = if self.count > 0 { self.count } else { 1 };
         o
@@ -1979,6 +1991,25 @@ mod tests {
         let o = load(r#"{"Pos":[0,0,0],"Motion":[11,-3,-10.5],"Health":70000,"Age":-70000,"Value":65539,"Count":-2,"Fire":40000}"#);
         assert_eq!(o.delta, glam::DVec3::new(0.0, -3.0, 0.0), "快过 10 的那一轴当 0");
         assert_eq!((o.value, o.count, o.age, o.health, o.fire), (3, 1, -4464, 4464, -25536));
+    }
+
+    #[test]
+    fn malformed_orb_fields_are_local() {
+        let text = r#"{"time":37,"orbs":[{"Value":3},{"Pos":[1,2],"Motion":[1],"Count":4294967296,"Health":-4294967296,"Value":7},{"Pos":[1,2,3],"Value":17}]}"#;
+        let data: LevelData = serde_json::from_str(text).unwrap();
+        assert_eq!(data.time, 37);
+        assert_eq!(data.orbs.len(), 3);
+        let [a, b, c] = std::array::from_fn(|i| data.orbs[i].load());
+        assert_eq!((a.pos, a.value), (glam::DVec3::ZERO, 3));
+        assert_eq!((b.pos, b.delta, b.health, b.count, b.value), (glam::DVec3::ZERO, glam::DVec3::ZERO, 5, 1, 7));
+        assert_eq!((c.pos.to_array(), c.value), ([1.0, 2.0, 3.0], 17));
+    }
+
+    #[test]
+    fn orb_coordinates_are_bounded_before_collision() {
+        let o = serde_json::from_str::<OrbData>(r#"{"Pos":[1e100,-1e90,-1e80],"Value":1}"#).unwrap().load();
+        assert_eq!(o.pos.to_array(), [30_000_512.0, -20_000_000.0, -30_000_512.0]);
+        assert_eq!(o.old, o.pos);
     }
 
     /// 以前的存档没有经验球这一栏；有球的存了读回来一样。
