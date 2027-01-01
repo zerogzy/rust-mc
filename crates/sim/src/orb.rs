@@ -53,6 +53,8 @@ pub struct Orb {
     pub following: Option<u32>,
     /// 见 [`crate::object`]；生成时就编好，合并要看它除以 40 的余数。
     pub key: u32,
+    /// 爆炸推过几次，通知跟踪器提前校正。不存盘。
+    pub kicks: u32,
     /// 下一步位移乘几（`stuckSpeedMultiplier`）。
     stuck: Option<DVec3>,
 }
@@ -95,7 +97,7 @@ pub struct Take {
 
 impl Orb {
     pub fn new(pos: DVec3, delta: DVec3, value: i32) -> Self {
-        Self { pos, old: pos, delta, on_ground: false, value, count: 1, age: 0, health: 5, tick: 0, fire: 0, following: None, key: 0, stuck: None }
+        Self { pos, old: pos, delta, on_ground: false, value, count: 1, age: 0, health: 5, tick: 0, fire: 0, following: None, key: 0, kicks: 0, stuck: None }
     }
 
     pub fn bbox(&self) -> Aabb {
@@ -125,11 +127,8 @@ impl Orb {
         if !w.column_loaded(self.pos.x.floor() as i32, self.pos.z.floor() as i32) {
             return;
         }
-        self.tick += 1;
-        // `firstTick`：客户端刚出现的那一刻不动
-        if self.tick == 1 {
-            return;
-        }
+        // 出现的那一刻由副本跳过。
+        self.tick = self.tick.wrapping_add(1);
         self.pushed(w);
         self.fly(w, border, players, None);
         self.touch(w);
@@ -235,7 +234,6 @@ impl Orb {
         if landed && fall < -GRAVITY {
             self.delta.y = -fall * 0.4;
         }
-        self.age = self.age.saturating_add(1);
     }
 
     /// 踩着的那一格（`getBlockPosBelowThatAffectsMyMovement`）。
@@ -438,7 +436,6 @@ impl Edits<'_> {
     }
 
     pub(crate) fn tick_orbs(&mut self) {
-        self.lv.orb_takes.clear();
         if self.lv.orbs.is_empty() {
             return;
         }
@@ -469,6 +466,7 @@ impl Edits<'_> {
             if o.here() {
                 let mut dice = *self.lv.dice();
                 o.fly(self, &border, &near, Some(&mut dice));
+                o.age = o.age.saturating_add(1);
                 *self.lv.dice() = dice;
                 o.touch(self);
                 self.scorch(&mut o);
@@ -547,7 +545,10 @@ impl Edits<'_> {
             if hurts {
                 o.hurt(((k * k + k) / 2.0 * 7.0 * power as f64 * 2.0 + 1.0) as f32);
             }
-            o.delta += push.unwrap_or_default();
+            if let Some(push) = push {
+                o.delta += push;
+                o.kicks = o.kicks.wrapping_add(1);
+            }
         }
         self.lv.orbs.retain(Orb::here);
     }

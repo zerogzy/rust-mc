@@ -45,6 +45,9 @@ impl Situation {
 }
 
 pub struct Sounds {
+    /// 无设备的场景测试也能查经验球的声音请求。
+    #[cfg(test)]
+    pub played: Vec<(usize, String, f32, f32)>,
     audio: Option<audio::Audio>,
     index: Option<assets::AssetIndex>,
     events: HashMap<String, Vec<Entry>>,
@@ -104,7 +107,11 @@ impl Sounds {
             events.insert(k.to_string(), list);
         }
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        Self { audio: None, index, events, clips: HashMap::new(), rng: 0x2545_F491_4F6C_DD1D ^ t, music: None, next_song: 20, loops: Vec::new(), looping: false }
+        Self {
+            #[cfg(test)]
+            played: Vec::new(),
+            audio: None, index, events, clips: HashMap::new(), rng: 0x2545_F491_4F6C_DD1D ^ t, music: None, next_song: 20, loops: Vec::new(), looping: false,
+        }
     }
 
     /// 打开（换）输出设备。
@@ -260,6 +267,10 @@ impl Sounds {
 
     /// 播放一个声音事件。`pos` = None 表示不分方位（界面里的声音）。
     pub fn play(&mut self, category: usize, event: &str, pos: Option<Vec3>, volume: f32, pitch: f32) {
+        #[cfg(test)]
+        if event == "entity.experience_orb.pickup" {
+            self.played.push((category, event.to_owned(), volume, pitch));
+        }
         if self.audio.is_none() {
             return;
         }

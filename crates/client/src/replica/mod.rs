@@ -124,10 +124,17 @@ impl Replica {
 
     /// 世界在走的一刻，这一刻的包收完以后：掉落物和飞着的东西自己走（openspec 变更 net-entity-pace）。
     /// 方块照服务器说的：照自己先挖掉的算，服务器不许的话，掉落物已经陷下去了，服务器那边却没动过，不会来纠正。
-    pub fn fly(&mut self) {
+    pub fn fly(&mut self, me: &sim::player::Player) {
         let (w, border) = (Confirmed(&self.chunk), self.level.border.bounds());
         self.entities.fly(&w, &border);
-        self.objects.fly(&w, &border);
+        let mut players = Vec::new();
+        if self.objects.iter().any(|(_, t)| matches!(t, server::sync::object::Thing::Orb(_))) {
+            let all = std::iter::once((self.own.id(), me)).chain(self.entities.people.list().iter().map(|p| (p.id, &p.player)));
+            players.extend(all.filter(|(_, p)| p.mode != sim::player::GameMode::Spectator).map(|(id, p)| sim::orb::Near {
+                id, pos: p.pos, eye: p.eye_height_target() as f64, alive: p.alive(),
+            }));
+        }
+        self.objects.fly(&w, &border, &players);
     }
 
     /// 进了游戏阶段，配置阶段收到的是这些。
@@ -338,7 +345,7 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         if ran {
-            to.fly();
+            to.fly(&game.player);
         }
         to.entities.settle(true);
         if self.remote {

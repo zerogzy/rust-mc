@@ -35,6 +35,8 @@ const FLASH: u8 = 2;
 #[derive(Default)]
 pub struct Objects {
     of: BTreeMap<u32, Kept>,
+    /// 本批收包时见过的球和捡走它的玩家。移除包只删世界里的球。
+    pub takes: Vec<(sim::orb::Orb, u32)>,
 }
 
 impl Objects {
@@ -53,9 +55,15 @@ impl Objects {
 
     /// 一刻的包收完、[`Self::settle`] 之前：没收到新位置的落沙、TNT、瓶子自己走一刻，和服务端算的一样
     /// （openspec 变更 net-entity-pace）。
-    pub fn fly(&mut self, w: &impl Blocks, border: &Bounds) {
-        for o in self.of.values_mut().filter(|o| o.glide.on && !o.fresh && !o.news) {
-            if let Some(t) = &mut o.thing {
+    pub fn fly(&mut self, w: &impl Blocks, border: &Bounds, players: &[sim::orb::Near]) {
+        for o in self.of.values_mut().filter(|o| !o.fresh) {
+            if let Some(Thing::Orb(orb)) = &mut o.thing {
+                orb.age = orb.age.saturating_add(1);
+                if o.glide.on && !o.news {
+                    orb.replay(w, border, players);
+                    o.glide.went = true;
+                }
+            } else if o.glide.on && !o.news && let Some(t) = &mut o.thing {
                 t.replay(w, border);
                 o.glide.went = true;
             }
@@ -81,6 +89,7 @@ impl Objects {
             };
             match &mut o.thing {
                 Some(Thing::Stand(s)) => step(&mut s.pos, &mut s.old),
+                Some(Thing::Orb(orb)) => step(&mut orb.pos, &mut orb.old),
                 Some(Thing::Falling(f)) => step(&mut f.pos, &mut f.old),
                 Some(Thing::Tnt(t)) => step(&mut t.pos, &mut t.old),
                 Some(Thing::Thrown(t)) => step(&mut t.pos, &mut t.old),
@@ -118,6 +127,13 @@ impl Objects {
         if let Some(p) = p.get::<ClientboundAddEntity>() {
             let Some(k) = mine(p.id) else { return false };
             self.of.insert(k, Kept { ty: p.ty, pos: p.pos.into(), fresh: true, news: false, glide: Glide::default(), age: 0, thing: None });
+        } else if let Some(p) = p.get::<ClientboundTakeItemEntity>() {
+            let Some(k) = mine(p.item_id) else { return false };
+            if let (Class::Player, by) = unwire(p.player_id)
+                && let Some(Thing::Orb(orb)) = self.of.get(&k).and_then(|o| o.thing.as_ref())
+            {
+                self.takes.push((orb.clone(), by));
+            }
         } else if let Some(p) = p.get::<ClientboundSetEntityData>() {
             let Some(k) = mine(p.id) else { return false };
             for v in &p.packed_items {
@@ -155,6 +171,13 @@ impl Objects {
             if let Some(t) = &mut o.thing {
                 // 位置在另一个包里，一批收齐了再放
                 t.set_motion(Motion { vel, count, ..t.motion() });
+                if matches!(t, Thing::Orb(_)) {
+                    // 只发速度时，位置用本地走到的这一刻，不能退回上次的位置。
+                    if !o.news {
+                        o.pos = t.pos();
+                    }
+                    o.news = true;
+                }
                 o.glide.on = true;
             }
             return Ok(());
@@ -166,6 +189,11 @@ impl Objects {
             (Thing::Falling(a), Some(Thing::Falling(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
             (Thing::Tnt(a), Some(Thing::Tnt(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
             (Thing::Thrown(a), Some(Thing::Thrown(b))) => (a.pos, a.old, a.vel) = (b.pos, b.old, b.vel),
+            (Thing::Orb(a), Some(Thing::Orb(b))) => {
+                let value = a.value;
+                a.clone_from(b);
+                a.value = value;
+            }
             _ => {}
         }
         o.news |= matches!(now, Thing::Cloud(_));
@@ -181,6 +209,7 @@ impl Objects {
         lv.tnt.clear();
         lv.thrown.clear();
         lv.clouds.clear();
+        lv.orbs.clear();
         lv.bolts.clear();
         lv.timber.clear();
         lv.moving.clear();
@@ -196,6 +225,7 @@ impl Objects {
                 Thing::Tnt(t) => lv.tnt.push(t.clone()),
                 Thing::Thrown(t) => lv.thrown.push(t.clone()),
                 Thing::Cloud(c) => lv.clouds.push(c.clone()),
+                Thing::Orb(o) => lv.orbs.push(o.clone()),
                 Thing::Bolt(b) => lv.bolts.push(b.clone()),
                 Thing::Timber(t) => lv.timber.push(t.clone()),
                 Thing::Moving(p, m) => _ = lv.moving.insert(*p, *m),

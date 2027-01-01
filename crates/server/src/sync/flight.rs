@@ -76,6 +76,7 @@ impl Fly for Thing {
             Thing::Falling(f) => (f.vel, 0),
             Thing::Tnt(t) => (t.vel, t.fuse),
             Thing::Thrown(t) => (t.vel, t.life as i32),
+            Thing::Orb(o) => (o.delta, 0),
             _ => (DVec3::ZERO, 0),
         };
         Motion { pos: self.pos(), vel, on_ground: false, count }
@@ -85,6 +86,7 @@ impl Fly for Thing {
             Thing::Falling(f) => (f.pos, f.vel) = (m.pos, m.vel),
             Thing::Tnt(t) => (t.pos, t.vel, t.fuse) = (m.pos, m.vel, m.count),
             Thing::Thrown(t) => (t.pos, t.vel, t.life) = (m.pos, m.vel, m.count as u32),
+            Thing::Orb(o) => (o.pos, o.delta) = (m.pos, m.vel),
             _ => {}
         }
     }
@@ -197,6 +199,23 @@ pub(super) struct Told {
 }
 
 impl Told {
+    /// 球的方向受玩家位置影响，按固定间隔校正，不用投射物的影子预测。
+    pub(super) fn orb(&mut self, at: &mut Track, id: i32, m: &Motion, kicks: u32, to: &ConnectionHandle) {
+        if at.since < 20 && self.kicks == Some(kicks) {
+            return;
+        }
+        self.kicks = Some(kicks);
+        let moved = !at.is_at(m.pos, false);
+        if moved {
+            at.put(id, m.pos, [0.0; 2], false, to);
+        }
+        at.since = 0;
+        if moved || self.vel.distance_squared(m.vel) > 1e-7 || m.vel == DVec3::ZERO && self.vel != m.vel {
+            self.vel = m.vel;
+            let _ = to.send(ClientboundSetEntityData { id, packed_items: vec![put(super::object::MOTION, m)] });
+        }
+    }
+
     /// 刚用 `add_entity` 发过去的，速度跟着在状态里（[`put`]）。
     pub(super) fn new(m: &Motion, kicks: Option<u32>) -> Self {
         Self { vel: m.vel, kicks }

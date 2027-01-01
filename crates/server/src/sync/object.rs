@@ -43,6 +43,7 @@ pub enum Thing {
     Timber(Timber),
     Moving(IVec3, Moving),
     Cloud(Cloud),
+    Orb(sim::orb::Orb),
 }
 
 /// 世界里现在有的，连同编号。先调 [`Level::name_objects`]。
@@ -57,7 +58,8 @@ pub fn list(lv: &Level) -> impl Iterator<Item = (u32, Thing)> {
     let timber = lv.timber.iter().map(|t| (k.get(Ident::Timber(t.id)), Thing::Timber(t.clone())));
     let moving = lv.moving.iter().map(|(&p, m)| (k.get(Ident::Moving(p)), Thing::Moving(p, *m)));
     let clouds = lv.clouds.iter().map(|c| (c.key, Thing::Cloud(Cloud { victims: Vec::new(), item: c.item.clone(), ..*c })));
-    frames.chain(stands).chain(clouds).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving)
+    let orbs = lv.orbs.iter().filter(|o| o.here() && (1..=32767).contains(&o.value)).map(|o| (o.key, Thing::Orb(o.clone())));
+    frames.chain(stands).chain(clouds).chain(falling).chain(tnt).chain(thrown).chain(bolts).chain(timber).chain(moving).chain(orbs)
 }
 
 impl Thing {
@@ -72,6 +74,7 @@ impl Thing {
             Thing::Timber(_) => 6,
             Thing::Moving(..) => 7,
             Thing::Cloud(_) => 8,
+            Thing::Orb(_) => 9,
         }
     }
 
@@ -80,6 +83,7 @@ impl Thing {
         match self {
             Thing::Frame(_) | Thing::Stand(_) | Thing::Falling(_) | Thing::Tnt(_) | Thing::Cloud(_) => 10,
             Thing::Thrown(_) => interest::SHOT,
+            Thing::Orb(_) => 6,
             Thing::Bolt(_) => 16,
             // 原版没有，照上面的
             Thing::Timber(_) => 10,
@@ -104,6 +108,7 @@ impl Thing {
             Thing::Timber(t) => t.pos,
             Thing::Moving(p, _) => p.as_dvec3(),
             Thing::Cloud(c) => c.pos,
+            Thing::Orb(o) => o.pos,
         }
     }
 
@@ -120,6 +125,7 @@ impl Thing {
             (Thing::Moving(p, a), Thing::Moving(q, b)) => (p, a) == (q, b),
             // 自己缩的那点他自己算，被用掉才再发
             (Thing::Cloud(a), Thing::Cloud(b)) => a.uses == b.uses,
+            (Thing::Orb(a), Thing::Orb(b)) => a.value == b.value,
             _ => false,
         }
     }
@@ -143,6 +149,7 @@ impl Thing {
                 s.gear.iter().for_each(|s| slot(&mut o, s));
             }
             Thing::Falling(f) => o.write_var_int(f.id as i32),
+            Thing::Orb(orb) => o.write_var_int(orb.value),
             Thing::Tnt(t) => {
                 o.write_var_int(t.fuse);
                 o.write_bool(t.barrel);
@@ -243,12 +250,42 @@ pub fn read(ty: u32, key: u32, pos: DVec3, v: &DataValue, mut item: impl FnMut(&
             let item = item(&ITEM_STACK.decode(i)?)?.ok_or_else(|| CodecError::new("药水云没有药水"))?;
             Thing::Cloud(Cloud { age, wait_time, duration, radius, radius_per_tick, key, ..Cloud::lingering(pos, item, 0) })
         }
+        9 => {
+            let value = i.read_var_int()?;
+            if !(1..=32767).contains(&value) {
+                return Err(CodecError::new(format!("经验球点数越界：{value}")));
+            }
+            let mut orb = sim::orb::Orb::new(pos, vel, value);
+            orb.key = key;
+            Thing::Orb(orb)
+        }
         _ => return Err(CodecError::new(format!("没有第 {ty} 种物件"))),
     })
 }
 
 pub fn read_angle(v: &DataValue) -> Result<f64, CodecError> {
     ByteReader::new(&v.value).read_double()
+}
+
+#[test]
+fn orb_wire_round_trip() {
+    let pos = DVec3::new(-1.0, 64.5, 3.0);
+    let lv = Level::new(1);
+    for n in [-1, 0, 1, 3, 2477, 32767, 32768] {
+        let mut o = sim::orb::Orb::new(pos, DVec3::Y, n);
+        o.count = 7;
+        o.age = 90;
+        let t = Thing::Orb(o);
+        assert_eq!(t.ty(), 9);
+        let v = DataValue { id: ALL, serializer: 0, value: t.write(&lv).into() };
+        let result = read(t.ty(), 42, pos, &v, |_| unreachable!());
+        if !(1..=32767).contains(&n) {
+            assert!(result.is_err());
+            continue;
+        }
+        let Thing::Orb(b) = result.unwrap() else { panic!("应是经验球") };
+        assert_eq!((b.key, b.pos, b.value, b.count, b.age, b.delta), (42, pos, n, 1, 0, DVec3::ZERO));
+    }
 }
 
 struct Entry {
@@ -263,14 +300,28 @@ struct Entry {
 pub struct Seen {
     of: HashMap<i32, Entry>,
     stamp: u32,
+    /// 上一次完整同步以后，额外同步已处理到的拾取记录。
+    takes: usize,
 }
 
 impl Seen {
+    pub(crate) fn finish_takes(&mut self) {
+        self.takes = 0;
+    }
+
     pub fn tick(&mut self) {
         self.of.values_mut().for_each(|e| e.at.since += 1);
     }
 
     pub fn send(&mut self, lv: &Level, to: &ConnectionHandle, near: &Interest) {
+        // 只对已经见过这个球的连接发，且在移除之前发。额外同步只走内存连接。
+        for take in lv.orb_takes.iter().skip(self.takes) {
+            let item_id = wire(Class::Object, take.key);
+            if self.of.get(&item_id).is_some_and(|e| matches!(e.thing, Thing::Orb(_))) {
+                let _ = to.send(ClientboundTakeItemEntity { item_id, player_id: wire(Class::Player, take.by), amount: 1 });
+            }
+        }
+        self.takes = lv.orb_takes.len();
         self.stamp = self.stamp.wrapping_add(1);
         let stamp = self.stamp;
         for (key, thing) in list(lv).filter(|(_, t)| near.sees(t.range(), t.pos())) {
@@ -282,7 +333,11 @@ impl Seen {
             let pos = thing.pos();
             let value = |id: u8, value: Vec<u8>| DataValue { id, serializer: 0, value: value.into() };
             // 让他自己走的：现在怎么动、对不对得上
-            let flies = near.flight().filter(|_| thing.flies()).map(|f| (thing.motion(), f.thing(key, &thing)));
+            let flies = near.flight().and_then(|f| match &thing {
+                Thing::Orb(o) => Some((thing.motion(), Some(o.kicks))),
+                t if t.flies() => Some((t.motion(), f.thing(key, t))),
+                _ => None,
+            });
             let changed = match self.of.get_mut(&id) {
                 None => {
                     let _ = to.send(ClientboundAddEntity { id, uuid: Uuid(id as u128), ty: thing.ty(), pos: pos.to_array(), movement: [0.0; 3], x_rot: 0.0, y_rot: 0.0, y_head_rot: 0.0, data: 0 });
@@ -296,7 +351,11 @@ impl Seen {
                 Some(e) => {
                     e.stamp = stamp;
                     if let (Some((m, kicks)), Some(told)) = (flies, &mut e.told) {
-                        told.follow(&mut e.at, id, &m, kicks, MOTION, to);
+                        if let Thing::Orb(o) = &thing {
+                            told.orb(&mut e.at, id, &m, o.kicks, to);
+                        } else {
+                            told.follow(&mut e.at, id, &m, kicks, MOTION, to);
+                        }
                         // 引线、飞了几刻他自己数，数错了上面已经说了
                         e.thing.set_motion(m);
                     } else {
