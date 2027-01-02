@@ -1070,13 +1070,25 @@ impl Level {
     /// 就不再排（26.3 `LevelTicks.schedule`）。旧存档读进来、不知道是谁排的方块计划刻（[`TICK_UNKNOWN`]）当作和这一格新排的
     /// 方块计划刻是同一个（26.3 存档记的 type 几乎总是这一格自己的方块；design.md D6）。
     pub fn schedule_by(&mut self, pos: IVec3, delay: u64, prio: i8, fluid: bool, owner: u16) {
+        self.schedule_at(pos, self.time.saturating_add(delay), prio, fluid, owner);
+    }
+
+    /// LevelTicks.copyAreaFrom：保留已经到期的绝对时刻，按原来加入的先后重新编号。
+    pub(crate) fn block_ticks_in(&self, lo: IVec3, hi: IVec3) -> Vec<Tick> {
+        let mut ticks: Vec<_> = self.heap.iter().map(|t| &t.0).chain(&self.asleep)
+            .filter(|t| !t.fluid && t.pos.cmpge(lo).all() && t.pos.cmple(hi).all()).copied().collect();
+        ticks.sort_unstable_by_key(|t| t.seq);
+        ticks
+    }
+
+    pub(crate) fn schedule_at(&mut self, pos: IVec3, at: u64, prio: i8, fluid: bool, owner: u16) {
         if !fluid && owner != TICK_UNKNOWN && self.unknown_ticks > 0 && self.pending.contains(&(pos, false, TICK_UNKNOWN)) {
             return;
         }
         if self.pending.insert((pos, fluid, owner)) {
             self.unknown_ticks += (owner == TICK_UNKNOWN) as usize;
             self.seq += 1;
-            self.heap.push(Reverse(Tick { at: self.time + delay, prio, seq: self.seq, pos, fluid, owner }));
+            self.heap.push(Reverse(Tick { at, prio, seq: self.seq, pos, fluid, owner }));
         }
     }
 

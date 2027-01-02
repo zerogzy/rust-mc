@@ -534,6 +534,26 @@ fn clone_chest_items(g: &Game, pos: IVec3) -> Option<Vec<(usize, &'static str, u
     }).collect())
 }
 
+#[test]
+fn clone_preserves_hive_guests_on_copy_and_move() {
+    use sim::mob::bee::{Guest, Hive};
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let p = IVec3::new(3, 64, 3);
+    let q = IVec3::new(4, 64, 3);
+    let hive = Hive { bees: vec![Guest { ticks: 100, min: 600, nectar: true, ..Default::default() }] };
+    rig.ok("setblock 3 64 3 beehive");
+    rig.game.mobs.hives.insert(p, hive.clone());
+    rig.ok("clone 3 64 3 3 64 3 to rmc_test:cave 3 64 3");
+    assert_eq!(rig.game.mobs.hives.get(&p), Some(&hive));
+    rig.in_level(cave(), |g, _| assert_eq!(g.mobs.hives.get(&p), Some(&hive)));
+    rig.ok("clone from rmc_test:cave 3 64 3 3 64 3 4 64 3 replace move");
+    assert_eq!(rig.game.mobs.hives.get(&q), Some(&hive));
+    rig.in_level(cave(), |g, _| assert!(!g.mobs.hives.contains_key(&p)));
+    rig.ok("clone 1 64 1 1 64 1 4 64 3");
+    assert!(!rig.game.mobs.hives.contains_key(&q));
+    assert_eq!(rig.game.mobs.hives.get(&p), Some(&hive));
+}
+
 // 能力 level-commands / 在两个世界之间复制 / 同坐标复制
 #[test]
 fn clone_copies_same_coordinates_across_worlds() {

@@ -121,73 +121,123 @@ fn clone(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         return Err(err("commands.clone.toobig", &[&limit.to_string(), &area.to_string()]));
     }
     c.in_dimension(from_dim, |c| check_box(c, min, max))?;
-    let height = c.in_dimension(to_dim, |c| { check_box(c, to, to_max)?; Ok(c.host.view().height()) })?;
     let filter: Option<&BlockTest> = a.opt_block_test("filter").map(|t| &**t);
     let (masked, strict) = (a.has("masked"), a.has("strict"));
-    let (mut solid, waiting) = c.in_dimension(from_dim, |c| {
-        let waiting: Vec<_> = c.host.level().waiting().into_iter().filter(|t| !t.3 && t.2.cmpge(min).all() && t.2.cmple(max).all()).collect();
-        let mut cells = Vec::new();
-        c.host.edit(&mut |e| {
-            // 整块的先放，有方块实体的其次，靠着别的方块的最后
-            let (mut solid, mut full, mut other) = (Vec::new(), Vec::new(), Vec::new());
-            for z in min.z..=max.z {
-                for y in min.y..=max.y {
-                    for x in min.x..=max.x {
-                        let from = IVec3::new(x, y, z);
-                        let id = e.get(from);
-                        if masked && id == AIR || filter.is_some_and(|f| !f.has_at(e, from)) {
-                            continue;
+    // 先进入目标再借源世界。清空源后回到已借到的目标，不再走可能失败的维度查找。
+    let count = c.in_dimension(to_dim, |c| {
+        check_box(c, to, to_max)?;
+        let height = c.host.view().height();
+        let (mut cells, ticks) = c.in_dimension(from_dim, |c| {
+            let mut cells = Vec::new();
+            c.host.edit(&mut |e| {
+                let (mut solid, mut full, mut other) = (Vec::new(), Vec::new(), Vec::new());
+                let mut clear = std::collections::VecDeque::new();
+                for z in min.z..=max.z {
+                    for y in min.y..=max.y {
+                        for x in min.x..=max.x {
+                            let from = IVec3::new(x, y, z);
+                            let id = e.get(from);
+                            if masked && id == AIR || filter.is_some_and(|f| !f.has_at(e, from)) {
+                                continue;
+                            }
+                            let be = e.lv.entities.get(&from).cloned();
+                            let st = reg().state(id);
+                            let cell = Cell { from, id, be };
+                            if cell.be.is_some() || kind(id) == Kind::Beehive {
+                                full.push(cell);
+                            } else if st.flag(flag::SOLID_RENDER) || st.flag(flag::COLLISION_FULL) {
+                                solid.push(cell);
+                            } else {
+                                other.push(cell);
+                                if shift {
+                                    clear.push_front(from);
+                                }
+                                continue;
+                            }
+                            if shift {
+                                clear.push_back(from);
+                            }
                         }
-                        let be = e.lv.entities.get(&from).cloned();
-                        let st = reg().state(id);
-                        let list = match be {
-                            Some(_) => &mut full,
-                            None if st.flag(flag::SOLID_RENDER) || st.flag(flag::COLLISION_FULL) => &mut solid,
-                            None => &mut other,
-                        };
-                        list.push(Cell { from, id, be });
                     }
                 }
-            }
-            if shift {
-                // 靠着别的方块的先清
-                let order = || other.iter().rev().chain(&solid).chain(&full);
-                order().for_each(|q| blank(e, q.from, AIR));
-                for (i, q) in order().enumerate() {
+                for &p in &clear {
+                    blank(e, p, AIR);
+                }
+                for (i, p) in clear.into_iter().enumerate() {
                     if i % REFILL == 0 {
                         e.budget = BUDGET;
                     }
-                    place(e, q.from, AIR, strict);
+                    place(e, p, AIR, strict);
                 }
-            }
-            solid.append(&mut full);
-            solid.append(&mut other);
-            cells = solid;
-        });
-        Ok((cells, waiting))
-    })?;
-    let count = c.in_dimension(to_dim, |c| {
+                solid.append(&mut full);
+                solid.append(&mut other);
+                cells = solid;
+            });
+            // 蜜蜂另存在 Mobs，不能只复制 Level.entities。
+            c.host.with_mobs(&mut |mobs, _| {
+                for q in &mut cells {
+                    if kind(q.id) == Kind::Beehive {
+                        let hive = if shift { mobs.hives.remove(&q.from) } else { mobs.hives.get(&q.from).cloned() };
+                        if let Some(hive) = hive {
+                            q.be.get_or_insert_default().hive = Some(Box::new(hive));
+                        }
+                    }
+                }
+            });
+            let ticks = (from_dim != to_dim).then(|| c.host.level().block_ticks_in(min, max));
+            Ok((cells, ticks))
+        })?;
+        cells.retain(|q| height.contains(q.from.y + offset.y));
         let mut count = 0;
+        let mut hives = Vec::new();
         c.host.edit(&mut |e| {
-            solid.retain(|q| height.contains(q.from.y + offset.y));
-            solid.iter().rev().for_each(|q| blank(e, q.from + offset, q.id));
-            for (i, q) in solid.iter().enumerate() {
+            let previous: Vec<_> = cells.iter().map(|q| e.get(q.from + offset)).collect();
+            cells.iter().rev().for_each(|q| blank(e, q.from + offset, q.id));
+            // 标志 2 仍更新形状，普通邻居通知等所有方块实体恢复后才发。
+            let flags = e.set_flags;
+            e.set_flags &= !crate::behavior::UPDATE_NEIGHBORS;
+            for (i, q) in cells.iter().enumerate() {
                 if i % REFILL == 0 {
                     e.budget = BUDGET;
                 }
-                place(e, q.from + offset, q.id, strict);
+                let p = q.from + offset;
+                let changed = e.get(p) != q.id;
+                place(e, p, q.id, strict);
+                count += i32::from(changed);
             }
-            count = solid.len() as i32;
-            for q in solid.drain(..) {
-                if let Some(be) = q.be {
-                    fill(e, q.from + offset, q.id, be);
+            e.set_flags = flags;
+            for q in &mut cells {
+                let p = q.from + offset;
+                let hive = q.be.as_mut().and_then(|b| b.hive.take());
+                if let Some(be) = q.be.take() {
+                    fill(e, p, q.id, be);
+                }
+                if let Some(hive) = hive.filter(|_| kind(e.get(p)) == Kind::Beehive) {
+                    hives.push((p, *hive));
+                }
+            }
+            if !strict {
+                for (q, old) in cells.iter().zip(previous).rev() {
+                    let p = q.from + offset;
+                    e.lv.updates.around(p);
+                    if reg().state(old).flag(flag::ANALOG) || reg().state(e.get(p)).flag(flag::ANALOG) {
+                        e.analog_changed(p);
+                    }
                 }
             }
             e.budget = BUDGET;
         });
-        // LevelTicks.copyAreaFrom：选区里没通过过滤的格子也复制方块刻。
-        for (delay, prio, p, _, owner) in waiting {
-            c.host.level_mut().schedule_by(p + offset, delay, prio, false, owner);
+        c.host.with_mobs(&mut |mobs, _| {
+            if !mobs.hives.is_empty() {
+                for q in &cells {
+                    mobs.hives.remove(&(q.from + offset));
+                }
+            }
+            mobs.hives.extend(hives.drain(..));
+        });
+        // 不同世界放置不会影响源；同一世界需包含放置和通知新排的方块刻。
+        for t in ticks.unwrap_or_else(|| c.host.level().block_ticks_in(min, max)) {
+            c.host.level_mut().schedule_at(t.pos + offset, t.at, t.prio, false, t.owner);
         }
         Ok(count)
     })?;
