@@ -13,8 +13,8 @@ const WADDLES_JAR: &str = "Waddles-neoforge-26.3-0.15.0.jar";
 
 /// 只有 Waddles jar 的模组 jar 表（扫 `run/mods/`，只留 waddles）。jar 不在时 panic。
 fn waddles_jars() -> Jars {
-    // 本 crate 在 mods/waddles
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("仓库根目录");
+    // 独立测试包在 mods/waddles/tests
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3).expect("仓库根目录");
     let dir = root.join("run").join("mods");
     let jar = dir.join(WADDLES_JAR);
     if !jar.is_file() {

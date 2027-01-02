@@ -9,9 +9,6 @@ edition.workspace = true
 modapi = { path = "../../crates/modapi" }
 
 [dev-dependencies]
-# 真实 jar 的四个声音事件和解码结果。
-audio = { path = "../../crates/audio" }
-modjar = { workspace = true }
 modtest = { path = "../../crates/modtest" }
 world = { path = "../../crates/world" }
 # 场景测试 scenario_waddles_spawn 在临时目录里现场拼假 jar（mod-entities design.md D14）

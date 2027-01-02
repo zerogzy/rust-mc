@@ -10,6 +10,8 @@
 - [x] 1.2 接入开发依赖后单独迁移 jar_waddles_sounds.rs 并同步编译入口和本机半套路径，再另改注释。验证：移动提交 R100，cargo test --locked -p waddles --test integration 全过，包括 four_sounds_decode。
 - [x] 1.3 主代理对照场景注释、测试删除行、登记归属。验证：去除注释前后代码逐字节相同，没有场景漏跑或断言削弱，发现问题已改完。
 
+- [x] 1.4 首轮全量 CI 发现 game 间接依赖声音。改为模组内独立测试包，保留原有 no_graphics 回归检查。验证：cargo test --locked -p game -p waddles -p waddles_audio_tests --test integration --test jar_waddles_sounds 五项全过，除注释和仓库路径深度外代码一致。Horizon 无适用的本项目测试包可移植。
+
 ## 2. 收尾
 
 本组只验证测试迁移，Horizon 无适用移植，无游戏端到端或性能变化。
