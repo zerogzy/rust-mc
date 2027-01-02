@@ -75,6 +75,10 @@ impl Source {
     }
 
     pub fn as_entity(&self, dim: world::Identifier, e: Entity) -> Self {
+        // 26.3 CommandSourceStack.withEntity：同一执行者沿用原引用，外层函数也能看到移除时的位置。
+        if self.entity == Some(e.id) && self.snapshot(e.id).is_some() {
+            return self.clone();
+        }
         self.with(|s| {
             s.entity = Some(e.id);
             s.executor = Some(Rc::new(Cell::new((dim, e))));
