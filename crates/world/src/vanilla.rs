@@ -575,6 +575,10 @@ impl ChunkGenerator for NoiseBasedChunkGenerator {
         self.structures.as_ref().map(|s| s.starts_at(self, cx, cz)).unwrap_or_default()
     }
 
+    fn structure_ids(&self, cx: i32, cz: i32) -> Vec<Arc<str>> {
+        self.structures.as_ref().map(|s| s.ids_at(self, cx, cz)).unwrap_or_default()
+    }
+
     fn structure_data(&self) -> Option<&structure::StructureData> {
         self.structures.as_ref().map(|s| s.data())
     }

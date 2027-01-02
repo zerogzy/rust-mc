@@ -50,6 +50,19 @@ pub static WITH: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
     build(&installed())
 });
 
+/// 核对启用的结构集，顺序不影响比较。
+#[track_caller]
+pub(crate) fn assert_five_structure_sets(terrain: &Terrain) {
+    let mut sets = terrain.structure_sets();
+    sets.sort();
+    assert_eq!(sets, ["minecraft:abandoned_camp", "minecraft:ancient_cities", "minecraft:buried_treasures", "minecraft:shipwrecks", "minecraft:villages"]);
+}
+
+/// 五种村庄的结构标识。
+pub(crate) fn is_village(id: &str) -> bool {
+    matches!(id, "minecraft:village_desert" | "minecraft:village_plains" | "minecraft:village_savanna" | "minecraft:village_snowy" | "minecraft:village_taiga")
+}
+
 /// 只用来执行 `/place template` 的那一份：没放的方块记在生成器上，和 [`WITH`] 分开，不碍着数它的测试。
 static PLACE: LazyLock<Arc<Terrain>> = LazyLock::new(|| {
     setup();
@@ -84,8 +97,8 @@ struct Village {
 impl Village {
     /// 起点在区块 `c` 的那个村庄：生成它碰到的全部列。
     fn at(c: Chunk) -> Village {
-        let starts = WITH.structure_starts(c.0, c.1);
-        assert_eq!(starts.len(), 1, "前提：区块 {c:?} 正好有一个起点");
+        let starts: Vec<_> = WITH.structure_starts(c.0, c.1).into_iter().filter(|s| is_village(&s.structure)).collect();
+        assert_eq!(starts.len(), 1, "前提：区块 {c:?} 正好有一个村庄起点");
         let (s, data) = (&starts[0], WITH.structure_data().expect("装了就有结构数据"));
         let mut pieces = Vec::new();
         for piece in &s.pieces {
@@ -149,13 +162,13 @@ fn is_web(b: &str) -> bool {
 
 /// 起始片用的模板。
 fn center_of(c: Chunk) -> String {
-    WITH.structure_starts(c.0, c.1).first().expect("前提：这里有起点").pieces[0].element.text()
+    WITH.structure_starts(c.0, c.1).into_iter().find(|s| is_village(&s.structure)).expect("前提：这里有村庄起点").pieces[0].element.text()
 }
 
 // vanilla-extra-villages / 装上就有村庄 / 装和不装
 #[test]
 fn with_and_without() {
-    assert_eq!(WITH.structure_sets(), ["minecraft:villages"], "装了以后启用的要正好是村庄");
+    assert_five_structure_sets(&WITH);
     assert!(WITH.structure_data().is_some());
 
     let without = build(&Registry::builtin());
@@ -265,7 +278,7 @@ fn template_others() {
 #[test]
 fn village_has_villagers() {
     let c = locate("village_plains", "minecraft:plains");
-    let b = WITH.structure_starts(c.0, c.1)[0].bounding_box;
+    let b = WITH.structure_starts(c.0, c.1).into_iter().find(|s| &*s.structure == "minecraft:village_plains").expect("前提：这里有平原村庄起点").bounding_box;
     let mut g = CommandGame::new();
     let mut absent = Vec::new();
     for (x, z) in (b.min.z >> 4..=b.max.z >> 4).flat_map(|z| (b.min.x >> 4..=b.max.x >> 4).map(move |x| (x, z))) {
@@ -350,9 +363,13 @@ fn zombie_village() {
         let ring: Vec<Chunk> = (-r..=r).flat_map(|z| (-r..=r).map(move |x| (x, z))).filter(|(x, z)| x.abs().max(z.abs()) == r).collect();
         let found = spread(&ring, |&(bx, bz)| {
             let chunks = (0..34).flat_map(|z| (0..34).map(move |x| (bx * 34 + x, bz * 34 + z)));
-            chunks.flat_map(|(x, z)| WITH.structure_starts(x, z)).map(|s| (s.structure.to_string(), (s.chunk.x, s.chunk.z), s.pieces[0].element.text())).collect::<Vec<_>>()
+            chunks
+                .flat_map(|(x, z)| WITH.structure_starts(x, z))
+                .filter(|s| kinds.contains(&s.structure.as_ref()))
+                .map(|s| (s.structure.to_string(), (s.chunk.x, s.chunk.z), s.pieces[0].element.text()))
+                .collect::<Vec<_>>()
         });
-        for (kind, c, center) in found.into_iter().flatten().filter(|(k, _, _)| kinds.contains(&k.as_str())) {
+        for (kind, c, center) in found.into_iter().flatten() {
             if !center.contains("/zombie/") {
                 normal.entry(kind).or_insert(c);
             } else if zombie.is_none() {

@@ -329,6 +329,12 @@ fn trees() {
 // 场景：花草和其他小块
 #[test]
 fn plants_and_small() {
+    for name in ["sculk_patch_deep_dark", "sculk_patch_ancient_city"] {
+        let path = format!("single/{name}.txt");
+        let text = files().get(&path).unwrap_or_else(|| panic!("缺少 {path}"));
+        assert_eq!(cases(text).len(), 32, "{path} 的用例数");
+        assert_eq!(groups().get(name), Some(&Group::PlantsAndSmall), "{path} 要在本测试重放");
+    }
     single(Group::PlantsAndSmall, 80, 1000);
 }
 

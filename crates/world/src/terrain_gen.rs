@@ -243,6 +243,11 @@ impl Terrain {
         self.generator.structure_starts(cx, cz)
     }
 
+    /// 起点在这个区块的有哪些结构，不拼片。
+    pub fn structure_ids(&self, cx: i32, cz: i32) -> Vec<Arc<str>> {
+        self.generator.structure_ids(cx, cz)
+    }
+
     /// 读进来的结构数据。
     pub fn structure_data(&self) -> Option<&structure::StructureData> {
         self.generator.structure_data()

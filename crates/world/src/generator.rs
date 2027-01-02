@@ -189,6 +189,11 @@ pub trait ChunkGenerator: Send + Sync {
         Vec::new()
     }
 
+    /// [`Self::structure_starts`] 有哪些结构：只算起点的位置和群系，不拼片。
+    fn structure_ids(&self, _cx: i32, _cz: i32) -> Vec<Arc<str>> {
+        Vec::new()
+    }
+
     /// 读进来的结构数据（命令要查结构、标签、模板池、模板）；不读结构的生成器没有。
     fn structure_data(&self) -> Option<&structure::StructureData> {
         None

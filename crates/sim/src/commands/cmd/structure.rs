@@ -10,7 +10,7 @@ use crate::commands::tree::{Args, Node, arg, lit};
 use crate::commands::{err, full_id};
 use ::world::generator::{BlockData, ChunkGenerator, Placed};
 use glam::IVec3;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// `LocateCommand.MAX_STRUCTURE_SEARCH_RADIUS`
 const SEARCH_RADIUS: i32 = 100;
@@ -85,20 +85,22 @@ pub(super) fn check_loaded(c: &Ctx, min: IVec3, max: IVec3) -> Res<()> {
 /// 写进世界：方块照先后放（不看邻居、不通知邻居，和世界生成时一样），再载入方块实体的数据，
 /// 引擎有的生物放下去、不会自己消失。`roll_loot`：容器的战利品种子取世界的随机数，不用 `placed` 里的。
 fn put(c: &mut Ctx, placed: &Placed, roll_loot: bool) {
-    let with_data: HashSet<[i32; 3]> = placed.entities.iter().map(|d| d.pos).collect();
+    let last: HashMap<_, _> = placed.entities.iter().enumerate().map(|(i, d)| (d.pos, i)).collect();
     c.host.edit(&mut |e| {
         for &(p, id) in &placed.blocks {
             let at = IVec3::from_array(p);
             // 要载入数据的格子不留原来的方块实体（`placeInWorld` 先放一个屏障）
-            if with_data.contains(&p) && e.lv.entities.contains_key(&at) {
+            if last.contains_key(&p) && e.lv.entities.contains_key(&at) {
                 super::clone::blank(e, at, id);
             }
             e.put(at, id);
         }
-        for d in &placed.entities {
+        for (i, d) in placed.entities.iter().enumerate() {
             let mut roll = || e.lv.random() as i64;
             let loot_seed = d.loot_seed.map(|s| if roll_loot { roll() << 32 | roll() } else { s });
-            crate::commands::load_structure_data(e, &BlockData { loot_seed, ..d.clone() });
+            if last[&d.pos] == i {
+                crate::commands::load_structure_data(e, &BlockData { loot_seed, ..d.clone() });
+            }
         }
     });
     for m in &placed.mobs {
@@ -119,6 +121,20 @@ fn place_structure(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     }
     let Some(placed) = generator(c).and_then(|g| g.place_structure(&id, pos.to_array())) else { return Err(err("commands.place.structure.failed", &[])) };
     check_loaded(c, IVec3::from_array(placed.min), IVec3::from_array(placed.max))?;
+    // 替换模板的尺寸可能比实际内容小。清空容器和抽随机数之前，先查所有实际落点。
+    let view = c.host.view();
+    let cells = placed.blocks.iter().map(|b| b.0).chain(placed.entities.iter().map(|d| d.pos));
+    if cells.into_iter().any(|[x, _, z]| !view.loaded(x >> 4, z >> 4))
+        || placed.mobs.iter().any(|m| !view.loaded(m.pos[0].floor() as i32 >> 4, m.pos[2].floor() as i32 >> 4))
+    {
+        return Err(err("argument.pos.unloaded", &[]));
+    }
+    if generator(c).and_then(|g| g.structure_data()).is_some_and(|d| d.is_beached_ship(&id)) {
+        // ShipwreckPiece.postProcess 在模板前抽一次下沉量。船底高度仍按生成时的固定次序算。
+        c.host.edit(&mut |e| {
+            e.lv.random();
+        });
+    }
     put(c, &placed, true);
     let [x, y, z] = xyz(pos);
     c.success(s, "commands.place.structure.success", &[&id, &x, &y, &z]);

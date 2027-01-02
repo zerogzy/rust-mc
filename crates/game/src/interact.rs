@@ -1362,6 +1362,8 @@ impl Interact {
                     }
                     if hand.held.is_some() {
                         match e.use_item_on(&u, &mut hand) {
+                            // FireChargeItem.useOn 点不着时返回 FAIL，不再试另一只手。
+                            Did::Pass if hand.held.as_ref().is_some_and(|s| s.name() == "fire_charge") => return None,
                             Did::Pass => {}
                             d => return Some(d),
                         }

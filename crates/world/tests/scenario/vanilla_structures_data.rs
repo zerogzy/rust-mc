@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
-use structure::{BlockPos, Rotation, StructureStart};
+use structure::{BlockPos, ChunkGeneratorStructureState, ChunkPos, Heightmap, Rotation, StructureStart};
 use world::generated::Generated;
 use world::generator::{Baked, BlockData, Compound, GeneratorContext, NbtTag, Registry};
 use world::height::cell;
@@ -818,6 +818,56 @@ fn chests_carry_loot() {
     let block = |p: BlockPos| col.get((p.x & 15) as usize, p.y, (p.z & 15) as usize);
     assert_eq!(block(changed), SAND, "改过的那一格变了");
     assert_eq!(reg().block_ident(block(placed(&one, list[2].0))).as_str(), "minecraft:chest", "没改过的箱子要在");
+}
+
+/// 只问选址时用的地形：`random_spread` 的选址用不到它。
+struct Flat;
+
+impl structure::Terrain for Flat {
+    fn first_free_height(&self, _: i32, _: i32, _: Heightmap) -> i32 {
+        64
+    }
+    fn min_y(&self) -> i32 {
+        -64
+    }
+    fn height(&self) -> i32 {
+        384
+    }
+    fn sea_level(&self) -> i32 {
+        63
+    }
+    fn biome(&self, _: i32, _: i32, _: i32) -> &str {
+        "minecraft:snowy_plains"
+    }
+}
+
+// vanilla-structures / 读数据包和模组 jar 里的结构 / 还不支持的类型
+#[test]
+fn unsupported_structure_type_has_no_start() {
+    let t = build(&["minecraft:igloos"], false, &[], &Generated::default());
+    assert_eq!(sorted(&t), ["minecraft:igloos"], "前提：点了名的结构集启用了");
+    let data = t.structure_data().expect("点了名就要读结构数据");
+    assert!(data.structure_set("minecraft:igloos").is_some_and(|s| s.structures.iter().any(|(id, _)| &**id == "minecraft:igloo")), "前提：这个结构集放的是雪屋");
+
+    // 选址选中、区块中间是雪原群系（雪屋的群系之一）的区块
+    let state = ChunkGeneratorStructureState::new(data, &Flat, SEED);
+    let snowy = |x: i32, z: i32| {
+        let biome = t.biome(x * 16 + 8, 64, z * 16 + 8).expect("原版世界有群系");
+        ["minecraft:snowy_plains", "minecraft:snowy_taiga", "minecraft:snowy_slopes"].contains(&biome.name())
+    };
+    let chosen: Vec<At> = (-512..512)
+        .flat_map(|z| (-512..512).map(move |x| (x, z)))
+        .filter(|&(x, z)| state.is_structure_chunk("minecraft:igloos", ChunkPos::new(x, z)) && snowy(x, z))
+        .take(4)
+        .collect();
+    assert!(!chosen.is_empty(), "前提：有选址选中的雪原区块");
+
+    for (x, z) in chosen {
+        let starts: Vec<String> = t.structure_starts(x, z).iter().map(|s| s.structure.to_string()).collect();
+        assert!(starts.is_empty(), "区块 ({x}, {z})：还不支持的类型不该有起点，实际 {starts:?}");
+    }
+    assert!(data.all_structure_ids().contains(&"minecraft:igloo"), "清单里还要有它");
+    assert!(data.kind("minecraft:igloo").is_none(), "还不支持的类型");
 }
 
 // vanilla-extra-villages / 装上就有村庄 / 老世界装上
