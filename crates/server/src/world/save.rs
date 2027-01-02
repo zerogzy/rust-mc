@@ -615,11 +615,10 @@ impl Inside {
     /// 附件按 `hooks` 里登记的类型认（认不得的警告后跳过）。
     fn back(&self, id: world::BlockId, hooks: &sim::hooks::Hooks) -> BlockEntity {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
-        // 模组方块按方块实体类型的格子数（mod-item-blockentity design.md D6；存档格式不变）
+        // 多方块的副方块也会单独存位置数据，但只有主方块保管机器的物品。
         let n = match sim::level::kind(id) {
-            sim::level::Kind::Tech => sim::level::slot_count(id),
-            sim::level::Kind::Mod | sim::level::Kind::Plain => sim::block_entity::slots_of(id),
-            k => sim::level::slots(k),
+            sim::level::Kind::IeMultiblock | sim::level::Kind::Tech if world::blocks::reg().is(id, "multiblockslave", "true") => 0,
+            _ => sim::level::slot_count(id),
         };
         items.resize(n, None);
         let sign = self.sign.clone().map(|s| Box::new(Sign { text: s.text, color: s.color, glow: s.glow, waxed: s.waxed }));
@@ -2638,6 +2637,77 @@ mod tests {
             assert_eq!((lv.weather.raining, lv.weather.thundering, lv.weather.rain_time), (true, true, 600));
             assert_eq!((lv.weather.is_raining(), lv.weather.is_thundering()), (sky, sky));
         }
+    }
+
+    /// 方块状态和方块实体分别落盘，从新开的世界读回。
+    fn restart_ie(blocks: &[(IVec3, world::BlockId, BlockEntity)]) -> Level {
+        use testkit::*;
+        let mut before = Level::new(7);
+        let mut edits = HashMap::new();
+        for (p, id, b) in blocks {
+            put(&mut edits, *p, *id);
+            before.restore(*p, sim::level::kind(*id), b.clone());
+        }
+        let root = temp_root("ie-inventory");
+        write(&root, "w", &edits, world(&Inventory::default(), LevelData::capture(&before, None))).unwrap();
+        let mut after = Level::new(7);
+        {
+            let loaded = open(&root, "w").unwrap();
+            loaded.world.as_ref().unwrap().overworld.level.restore(&mut after, &loaded.edits);
+        }
+        fs::remove_dir_all(&root).unwrap();
+        after
+    }
+
+    /// 沉浸工程 / 蓝图架 / 重启后两角的蓝图和中间空格保持原位。
+    #[test]
+    fn restart_ie_blueprint_shelf() {
+        let r = world::blocks::reg();
+        let p = IVec3::new(2, 65, 3);
+        let shelf = r.default_of("blueprint_shelf").unwrap();
+        let shelf = r.with_bool(r.with_bool(shelf, "blueprint_0", true), "blueprint_8", true);
+        let mut items = vec![None; 9];
+        items[0] = Some(Stack::named("blueprint", 1).unwrap());
+        items[8] = Some(Stack::named("blueprint", 1).unwrap().with_title(sim::item::Name::new("备用")));
+        let after = restart_ie(&[(p, shelf, BlockEntity { items: items.clone(), ..Default::default() })]);
+        assert_eq!(after.entities[&p].items, items);
+        assert_eq!(sim::level::slot_count(shelf), 9);
+    }
+
+    /// 沉浸工程 / 双格工作台 / 副方块即使有数据也不另开一份物品格。
+    #[test]
+    fn restart_ie_workstation_slaves() {
+        let r = world::blocks::reg();
+        for name in ["ie_workbench", "circuit_table"] {
+            let p = IVec3::new(3, 65, 2);
+            let id = r.with_bool(r.default_of(name).unwrap(), "multiblockslave", true);
+            assert!(r.is(id, "multiblockslave", "true"), "{name}");
+            let after = restart_ie(&[(p, id, BlockEntity { data: [0, 0, 1, 0], ..Default::default() })]);
+            assert_eq!(after.entities[&p].data[2], 1);
+            assert!(after.entities[&p].items.is_empty(), "{name} 的副方块不应有物品格");
+        }
+    }
+
+    /// 沉浸工程 / 电弧炉 / 重启后只有主方块有物品格，副方块留下位置数据。
+    #[test]
+    fn restart_ie_arc_furnace() {
+        let r = world::blocks::reg();
+        let p = IVec3::new(-1, 65, 3);
+        let furnace = r.default_of("arc_furnace").unwrap();
+        let master = r.with_bool(furnace, "multiblockslave", false);
+        let slave = r.with_bool(furnace, "multiblockslave", true);
+        assert!(r.is(master, "multiblockslave", "false") && r.is(slave, "multiblockslave", "true"));
+        let mut items = vec![None; 26];
+        items[0] = Some(Stack::named("iron_ingot", 5).unwrap());
+        items[16] = Some(Stack::named("ingot_steel", 2).unwrap());
+        let after = restart_ie(&[
+            (p, master, BlockEntity { items: items.clone(), ..Default::default() }),
+            (p + IVec3::X, slave, BlockEntity { data: [0, 0, 2, 0], ..Default::default() }),
+        ]);
+        assert_eq!(after.entities[&p].items, items);
+        let part = &after.entities[&(p + IVec3::X)];
+        assert_eq!(part.data[2], 2);
+        assert!(part.items.is_empty(), "副方块不应另开物品格");
     }
 
     /// 沉浸工程 / 放在世界里的木箱 / 重启后普通和加固木箱的首尾格及中间空格都还在。

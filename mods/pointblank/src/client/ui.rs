@@ -778,7 +778,8 @@ pub fn usable(id: BlockId) -> bool {
     let k = kind(id);
     let tag = |t: &str| reg().tag(id, t);
     let name = reg().block(id).name;
-    slot_count(id) > 0
+    // Point Blank 2.2.0 的 ClientEventHandler.isInteractableBlock 看菜单。蓝图架有格子，但只能直接取放。
+    (slot_count(id) > 0 && name != "blueprint_shelf")
         || matches!(k, Kind::CraftingTable | Kind::Stonecutter | Kind::Anvil | Kind::EnderChest | Kind::Sign | Kind::Bed)
         || name == PRINTER
         || name == "lever"
@@ -1018,6 +1019,15 @@ mod tests {
     use super::*;
     use crate::bench;
     use modapi::Slot;
+
+    #[test]
+    fn blueprint_shelf_has_no_menu_hint() {
+        crate::testkit::install();
+        let shelf = reg().default_of("blueprint_shelf").unwrap();
+        assert_eq!(slot_count(shelf), 9);
+        assert!(!usable(shelf));
+        assert!(usable(reg().default_of("chest").unwrap()));
+    }
 
     fn own(n: &str) -> Slot {
         crate::testkit::install();
