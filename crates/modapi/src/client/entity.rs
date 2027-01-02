@@ -100,6 +100,10 @@ impl PartialEq for RenderData {
 
 /// `EntityModel<S>`：一棵零件树和每帧摆姿势。
 pub trait EntityModel: Send + 'static {
+    /// 当前提交的这一层是否画盔甲附魔光效。
+    fn armor_foil(&self) -> bool {
+        false
+    }
     fn root(&self) -> &ModelPart;
     fn root_mut(&mut self) -> &mut ModelPart;
     /// 调之前引擎已经把所有零件还原成初始姿势。

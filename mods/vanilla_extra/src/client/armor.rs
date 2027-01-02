@@ -2,7 +2,7 @@
 //!
 //! 照抄原版 26.3 net/minecraft/client/model/HumanoidModel.java 的 `createArmorMeshSet`、`createBabyArmorMeshSet`，
 //! renderer/entity/layers/HumanoidArmorLayer.java、EquipmentLayerRenderer.java
-//! 改动：附魔的光、盔甲纹饰没有；皮革只有没染过的颜色（debt.md）。
+//! 改动：没有盔甲纹饰；皮革只有没染过的颜色（debt.md）。
 
 use super::{layer, mc};
 use crate::armor::{MATERIALS, Material, TURTLE};
@@ -150,8 +150,10 @@ impl ArmorModels {
         for slot in ORDER {
             let Some(material) = armor[slot].as_ref().and_then(|s| worn(s, slot)) else { continue };
             let kind = if state.is_baby { "humanoid_baby" } else if slot == 1 { "humanoid_leggings" } else { "humanoid" };
-            for (name, color) in passes(material) {
-                submit(&mut self.0[state.is_baby as usize][slot] as &mut dyn EntityModel, texture(kind, &name), color);
+            let model = &mut self.0[state.is_baby as usize][slot];
+            for (i, (name, color)) in passes(material).into_iter().enumerate() {
+                model.foil = i == 0 && armor[slot].as_ref().is_some_and(Stack::has_foil);
+                submit(model as &mut dyn EntityModel, texture(kind, &name), color);
             }
         }
     }
@@ -161,6 +163,11 @@ impl ArmorModels {
 /// 没有 `light` 的全亮。
 #[allow(clippy::too_many_arguments)]
 pub fn draw_model(g: &mut dyn WorldGraphics, part: &ModelPart, size: [f32; 2], pose: Mat4, texture: WorldTexture, color: [f32; 4], light: Option<Light>, shift: [f32; 2], translucent: bool) {
+    draw_layer(g, part, size, pose, texture, color, light, shift, translucent, false);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_layer(g: &mut dyn WorldGraphics, part: &ModelPart, size: [f32; 2], pose: Mat4, texture: WorldTexture, color: [f32; 4], light: Option<Light>, shift: [f32; 2], translucent: bool, foil: bool) {
     let at = pose
         * Mat4::from_translation(Vec3::new(part.x, part.y, part.z) / 16.0)
         * Mat4::from_quat(Quat::from_euler(EulerRot::ZYX, part.z_rot, part.y_rot, part.x_rot))
@@ -169,11 +176,12 @@ pub fn draw_model(g: &mut dyn WorldGraphics, part: &ModelPart, size: [f32; 2], p
         for (corners, uv) in modapi::client::model::cube_polygons(cube) {
             let corners = corners.map(|c| at.transform_point3(Vec3::from(c) / 16.0));
             let uv = uv.map(|[u, v]| [u / size[0] + shift[0], v / size[1] + shift[1]]);
-            g.face(&WorldQuad { corners, uv, texture: Some(texture), color, light, translucent });
+            let q = WorldQuad { corners, uv, texture: Some(texture), color, light, translucent };
+            if foil { g.armor_foil_face(&q) } else { g.face(&q) }
         }
     }
     for (_, c) in part.children() {
-        draw_model(g, c, size, at, texture, color, light, shift, translucent);
+        draw_layer(g, c, size, at, texture, color, light, shift, translucent, foil);
     }
 }
 
@@ -213,9 +221,10 @@ pub fn register(r: &mut Registrar) {
             let mut root = models[slot].clone();
             pose_all(&mut root, ctx.model);
             let kind = if slot == 1 { "humanoid_leggings" } else { "humanoid" };
-            for (name, [red, green, blue]) in passes(material) {
+            for (i, (name, [red, green, blue])) in passes(material).into_iter().enumerate() {
                 let Some((_, tex)) = world.iter().find(|(k, _)| *k == (kind, name.as_str())) else { continue };
-                draw_model(g, &root, [64.0, 32.0], ctx.pose, *tex, [red, green, blue, 1.0], Some(ctx.light), [0.0; 2], false);
+                let foil = i == 0 && ctx.armor[slot].as_ref().is_some_and(Stack::has_foil);
+                draw_layer(g, &root, [64.0, 32.0], ctx.pose, *tex, [red, green, blue, 1.0], Some(ctx.light), [0.0; 2], false, foil);
             }
         }
     });

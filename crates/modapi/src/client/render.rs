@@ -64,6 +64,11 @@ pub trait WorldGraphics {
     fn quad(&mut self, _corners: [Vec3; 4], _color: [f32; 4]) {}
     /// 一个四边形，贴图、光照、半透明都自己定。默认不画。
     fn face(&mut self, _q: &super::baked::WorldQuad) {}
+
+    /// 画有附魔光效的盔甲底层（64×32）。其他实现至少画出底图。
+    fn armor_foil_face(&mut self, q: &super::baked::WorldQuad) {
+        self.face(q);
+    }
     /// 同 [`face`](Self::face)，贴图上再按次序叠 `layers`（照 `BannerRenderer.submitPatterns`），当不透明的画；
     /// 贴图都是 64×64 的，坐标不超出一张图。默认只画底图。
     fn face_layered(&mut self, q: &super::baked::WorldQuad, _layers: &[super::special_model::TintedLayer]) {
