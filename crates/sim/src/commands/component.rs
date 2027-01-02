@@ -1,6 +1,9 @@
 //! 文字组件，照原版 26.3 `network/chat/ComponentSerialization`、`network/chat/contents/*` 的写法（design.md D9）。
 //! 支持 `text`、`translate`、`with`、`fallback`、`score`、`selector`、`nbt`、`extra` 和样式，变成 [`Text`]（openspec 变更 net-text）。
 //! 对话框的字由客户端自己画，走 [`shown`]、[`clickable`]，只有颜色和点击。
+//! 实体 NBT 取法参考 Horizon 833aa39ae `crates/horizon-client/src/game/administration/commands/command_host/text_commands.rs`。
+//! 跨维度读取参考同一提交的 `crates/horizon-client/src/game/administration/commands/data/entity_read.rs`。
+//! 改动：用本仓库的 `Ctx::beside` 到选中实体所在的维度，再用现有的 NBT 读取函数。
 
 use super::args::Holder;
 use super::dialog::Action;
@@ -174,8 +177,14 @@ fn content(c: &mut Ctx, s: &Source, m: &Compound, depth: usize) -> Res<Option<Te
         let roots: Vec<Tag> = if let Some(id) = text("storage") {
             c.cmds.storage.get(&super::full_id(id)).cloned().into_iter().collect()
         } else if let Some(sel) = text("entity") {
-            let found = parse_selector(sel)?.find(c.cmds, c.host, s, false)?;
-            found.into_iter().filter_map(|e| super::entity_nbt::for_test(c.cmds, c.host, e)).map(Tag::Compound).collect()
+            let found = c.find(s, &parse_selector(sel)?)?;
+            let mut roots = Vec::new();
+            for e in found {
+                if let Some(tag) = c.beside(e, |c| Ok(super::entity_nbt::for_test(c.cmds, c.host, e)))? {
+                    roots.push(Tag::Compound(tag));
+                }
+            }
+            roots
         } else if let Some(pos) = text("block") {
             let chars: Vec<char> = pos.chars().collect();
             let p = super::coords::read(&mut Reader { text: &chars, cursor: 0 }, true, false)?.block(s, c.host);

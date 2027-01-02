@@ -909,3 +909,58 @@ fn loot_reads_the_remote_target_and_predicate_keeps_the_executor() {
     assert_eq!(out.results, [(true, 1)]);
     assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
 }
+
+// level-commands / 执行地点和实体所在地 / 文字组件读取异维度标记
+#[test]
+fn tellraw_reads_remote_marker_nbt() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    assert_eq!(
+        rig.ok("execute in rmc_test:cave run summon marker 6.5 64 7.5").results,
+        [(true, 1)]
+    );
+    rig.game.cmd.chat.clear();
+
+    let out = rig.ok(r#"tellraw @s {nbt:"Pos[0]",entity:"@e[type=marker]"}"#);
+    assert_eq!(out.results, [(true, 1)]);
+    let [line] = rig.game.cmd.chat.as_slice() else {
+        panic!("tellraw 应只发一行");
+    };
+    assert_eq!(line.render(&|key, _| key.to_owned()), "6.5d");
+}
+
+// level-commands / 命令在哪个世界执行 / 队伍消息送回发件人所在的维度
+#[test]
+fn teammsg_reaches_sender_from_an_empty_dimension() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.set_me(sim::commands::Me::new("Alice", 42));
+    rig.ok("team add red");
+    rig.ok("team join red @s");
+    rig.game.cmd.chat.clear();
+
+    let out = rig.ok("execute in rmc_test:cave run teammsg hello");
+    assert_eq!(out.results, [(true, 1)]);
+    let [line] = rig.game.cmd.chat.as_slice() else {
+        panic!("发件人应收到一行队伍消息");
+    };
+    let rendered = line.render(&|key, args| format!("{key}({})", args.join(", ")));
+    assert!(rendered.starts_with("chat.type.team.sent("), "{rendered}");
+    assert!(rendered.ends_with(", Alice, hello)"), "{rendered}");
+}
+
+// level-commands / 命令在哪个世界执行 / 血条从异维度查询在线观众
+#[test]
+fn bossbar_get_players_reports_remote_viewer() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.set_me(sim::commands::Me::new("Alice", 42));
+    rig.ok(r#"bossbar add rmc_test:bar "Test""#);
+    assert_eq!(rig.ok("bossbar set rmc_test:bar players @s").results, [(true, 1)]);
+
+    let out = rig.ok("execute in rmc_test:cave run bossbar get rmc_test:bar players");
+    assert_eq!(out.results, [(true, 1)]);
+    let [sim::hooks::command::Feedback::Success(line)] = out.feedback.as_slice() else {
+        panic!("查询应返回一行成功反馈：{out:?}");
+    };
+    let rendered = line.render(&|key, args| format!("{key}({})", args.join(", ")));
+    assert!(rendered.starts_with("commands.bossbar.get.players.some("), "{rendered}");
+    assert!(rendered.ends_with(", 1, Alice)"), "{rendered}");
+}
