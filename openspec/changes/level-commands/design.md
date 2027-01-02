@@ -29,6 +29,8 @@ Horizon 的 world/levels/residency.rs 用实体位置索引，execute.rs 的 bes
 
 照 CloneCommands 的参数构造和 clone、BlockPosArgument.getLoadedBlockPos、LevelTicks.copyAreaFrom，移植 clone.rs 的两端解析、加载检查和快照顺序，核对 clone_payload.rs。先解相对坐标，按源、目标次序查两端角和范围，在同世界才查相交。校验成功后收集源方块、方块实体和方块刻，按现有 masked、filtered、move 和 strict 分支处理，切到目标放置、通知并安排方块刻。不同时持有两份世界的可变借用，不让切换后的容器引用指向另一边。
 
+和 26.3 CloneCommands.java:222 有一处差别（2027-01-02 规划裁定 A）。原版把原始角点传给 LevelReader.hasChunksAt，逆序时可能跳过中间列，后续服务器读方块会加载该列。本引擎读未加载列可能得到空气，照搬会用空气覆盖目标，移动还会清空源。因此先规范化两角，正序、逆序都检查整个范围，缺列时写入前报 argument.pos.unloaded。
+
 ### D4 世界管理
 
 照 ForceLoadCommand、WorldBorderCommand 和 TimeCommand 的 getDefaultClock、queryGameTime。对照 command_host/forceload.rs、worldborder.rs、time.rs 的维度、边界和钟访问。沿用本地票和边界接口，反馈用实际维度名。未写 of 时从执行世界的 DimensionType.default_clock 取钟，缺失报维度类型名；显式指定和游戏刻查询单独处理。全服钟不能随切换多走一次。

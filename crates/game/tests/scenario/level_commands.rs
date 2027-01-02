@@ -641,6 +641,19 @@ fn clone_defaults_each_omitted_dimension_to_the_command_source() {
     }
 }
 
+#[test]
+fn clone_checks_interior_columns_with_reversed_corners() {
+    let mut rig = Rig::with_columns(&[(0, 0), (1, 0), (2, 0)]);
+    rig.ok("setblock 32 64 0 stone");
+    rig.ok("execute in rmc_test:cave run setblock 17 64 0 stone");
+    rig.set_column_loaded(overworld(), (1, 0), false);
+    let out = rig.execute("clone 32 64 0 0 64 0 to rmc_test:cave 0 64 0 replace move");
+    assert_eq!(out.error.as_ref().and_then(CommandError::key), Some("argument.pos.unloaded"), "{out:?}");
+    rig.set_column_loaded(overworld(), (1, 0), true);
+    rig.blocks_are(IVec3::new(32, 64, 0), STONE, AIR);
+    rig.blocks_are(IVec3::new(17, 64, 0), AIR, STONE);
+}
+
 // 能力 level-commands / 在两个世界之间复制 / 写前检查
 #[test]
 fn clone_validates_both_worlds_before_writing() {
