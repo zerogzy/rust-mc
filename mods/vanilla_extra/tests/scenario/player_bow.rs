@@ -94,9 +94,9 @@ fn person(name: &str, uuid: u128, pos: DVec3) -> Someone {
 fn 射手离线清掉飞行中箭的归属() {
     let (mut g, mut w) = archer(GameMode::Survival, 5);
     shoot(&mut g, &mut w, 20);
-    assert_eq!(arrows(&g)[0].arrow.unwrap().owner, g.id);
+    assert_eq!(arrows(&g)[0].arrow.as_ref().unwrap().owner, g.id);
     g.mobs.forget(g.id);
-    assert_eq!(arrows(&g)[0].arrow.unwrap().owner, 0);
+    assert_eq!(arrows(&g)[0].arrow.as_ref().unwrap().owner, 0);
 }
 
 // player-bow / 拉弓射箭 / 拉满

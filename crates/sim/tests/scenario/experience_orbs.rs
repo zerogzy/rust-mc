@@ -528,7 +528,9 @@ fn silk_touch(name: &str, lv: &Level) -> Arc<Enchantments> {
 fn 精准采集() {
     let (w, mut lv) = new();
     lv.enchantments = silk_touch("silk-touch", &lv);
-    let pick = Stack { comps: components::load(r#"{"minecraft:enchantments":{"minecraft:silk_touch":1}}"#), ..item("iron_pickaxe") };
+    let pick = item("iron_pickaxe").with_comps(components::load(
+        r#"{"minecraft:enchantments":{"minecraft:silk_touch":1}}"#,
+    ));
     assert_eq!(sim::enchantment::read(&pick, "minecraft:enchantments"), [("minecraft:silk_touch".to_string(), 1)], "前提：镐上有精准采集");
     assert_eq!(
         sim::enchantment_helper::block_experience(&pick, &lv.enchantments, &mut || 0.5, 7),
