@@ -1,3 +1,5 @@
+// 移植 Horizon 833aa39ae crates/horizon-world/src/level/update.rs 的破坏写回。
+// 改动：沿用本地掉落和事件，写入成功后才通知，转交形状更新深度。
 //! 世界里会自己动的东西：计划刻、邻居更新、随机刻、箱子熔炉里的东西、下落的沙子、点燃的 TNT、正在推的活塞。
 //!
 //! 每个游戏刻调用一次 `Level::tick`，改动攒成一批交回去，外面一次写进区块（一刻只重建一次网格）。
@@ -1378,9 +1380,8 @@ impl Edits<'_> {
         }
     }
 
-    /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。返回要不要接着做形状更新：有模组方块参与时由
-    /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
-    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
+    /// None 表示移除回调使写入失败。成功时返回放置后是否还需更新形状。
+    pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> Option<bool> {
         self.put(p, id);
         let r = reg();
         let (a, b) = (*r.state(was), *r.state(id));
@@ -1511,7 +1512,7 @@ impl Edits<'_> {
         if crate::behavior::any() || self.lv.hooks.block_calls.has_placed() {
             return self.mod_changed(p, was, id);
         }
-        true
+        Some(true)
     }
 
     /// Level.updateNeighbourForOutputSignal：旁边（或隔一个实心方块）的比较器重算。
@@ -1648,9 +1649,11 @@ impl Edits<'_> {
         let left = self.leftover(id);
         // 26.3 `Level.destroyBlock`：固定 `setBlock(pos, 流体, 3)`，不继承外面（形状更新里去掉了 UPDATE_NEIGHBORS）的标志位
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
-        self.set_with_limit(p, left, limit);
+        let changed = self.set_with_limit(p, left, limit);
         self.set_flags = keep;
-        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
+        if changed {
+            self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
+        }
     }
 
     /// [`Self::destroy_by`] 里掉东西的那一段（`Block.playerDestroy`）：算掉落、过掉落事件、掉出来，方块不动。

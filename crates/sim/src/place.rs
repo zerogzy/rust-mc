@@ -183,6 +183,8 @@ pub struct Edits<'a> {
     map: world::fast::Map<IVec3, BlockId>,
     order: Vec<IVec3>,
     pub(crate) budget: u32,
+    /// 正在执行的可写间接形状回调层数。
+    pub(crate) indirect_depth: u32,
     /// 正在被带衰减的爆炸炸：爆炸的威力（mod-recipes-loot design.md D5）。
     pub(crate) blast: Option<f32>,
     /// 创造模式拆两格的方块：另一半不掉东西。
@@ -405,7 +407,7 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None, by: 0 }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, indirect_depth: 0, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None, by: 0 }
     }
 
     /// 取走模组要打开的界面（`BlockCtx::open_menu`、`open_container`）。
@@ -573,10 +575,13 @@ impl<'a> Edits<'a> {
         self.set_with_limit(p, id, crate::behavior::UPDATE_LIMIT);
     }
 
-    pub(crate) fn set_with_limit(&mut self, p: IVec3, id: BlockId, limit: u32) {
+    pub(crate) fn set_with_limit(&mut self, p: IVec3, id: BlockId, limit: u32) -> bool {
         use crate::behavior::{UPDATE_KNOWN_SHAPE, UPDATE_NEIGHBORS, UPDATE_SUPPRESS_DROPS};
-        if !self.height.contains(p.y) {
-            return;
+        // 26.3 ChunkPyramid.MAX_CHUNK_COORDINATE_VALUE。FULL 累积依赖长度从
+        // STRUCTURE_REFERENCES 的 9 经 TERRAIN、FEATURES、LIGHT 各加一到 12。
+        const MAX_CHUNK: i32 = ((1 << 25) - 1) / 16 - (32 + 12 + 1) * 2;
+        if !self.height.contains(p.y) || (p.x >> 4).abs() > MAX_CHUNK || (p.z >> 4).abs() > MAX_CHUNK {
+            return false;
         }
         let was = self.get(p);
         if was == id {
@@ -584,21 +589,19 @@ impl<'a> Edits<'a> {
             if id == AIR && self.lv.dimension != world::dimension::overworld() && !self.loaded_at(p) {
                 self.put(p, id);
             }
-            return;
+            return false;
         }
-        let stays = self.changed(p, was, id);
-        if self.set_flags & UPDATE_KNOWN_SHAPE != 0 || limit == 0 {
-            return;
-        }
+        let Some(stays) = self.changed(p, was, id) else { return false };
         // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
         // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
-        if !stays {
-            return;
+        if !stays || self.set_flags & UPDATE_KNOWN_SHAPE != 0 || limit == 0 {
+            return true;
         }
         let flags = self.set_flags & !(UPDATE_NEIGHBORS | UPDATE_SUPPRESS_DROPS);
         self.indirect_shapes(p, was, flags, limit - 1);
         self.direct_shapes(p, Some(id), flags, limit - 1);
         self.indirect_shapes(p, id, flags, limit - 1);
+        true
     }
 
     fn indirect_shapes(&mut self, p: IVec3, id: BlockId, flags: u32, limit: u32) {
@@ -607,7 +610,9 @@ impl<'a> Edits<'a> {
         let k = kind(id);
         if behavior::any() && (k == Kind::Mod || behavior::overridden(id, behavior::over::INDIRECT_SHAPES)) {
             if let Some(b) = behavior::of_state(id) {
+                self.indirect_depth += 1;
                 b.update_indirect_neighbor_shapes(&mut BlockCtx { e: self }, id, p, flags, limit);
+                self.indirect_depth -= 1;
             }
         } else if k == Kind::Wire {
             // RedStoneWireBlock.updateIndirectNeighbourShapes：同层没有线时才沿台阶找线。
@@ -2048,6 +2053,32 @@ mod tests {
             self.edit(|e| e.set(IVec3::from(p), AIR));
             self.1.events.iter().filter(|e| matches!(e, crate::level::Event::Broke { .. })).count()
         }
+    }
+
+    #[test]
+    fn indirect_write_limits() {
+        use crate::behavior::{BlockCtx, UPDATE_LIMIT};
+        Sim::new().edit(|e| {
+            let mut c = BlockCtx { e };
+            let p = IVec3::new(0, 10, 0);
+            c.e.indirect_depth = UPDATE_LIMIT;
+            assert!(!c.set(p, world::STONE));
+            assert_eq!(c.get(p), AIR);
+            c.e.indirect_depth = 1;
+            c.e.budget = 1;
+            assert!(c.set(p, world::STONE));
+            assert!(!c.set(p, AIR));
+            assert_eq!(c.get(p), world::STONE);
+        });
+    }
+
+    #[test]
+    fn valid_chunk_boundary() {
+        Sim::new().edit(|e| {
+            for (x, valid) in [(-33_552_977, false), (-33_552_976, true), (33_552_991, true), (33_552_992, false)] {
+                assert_eq!(e.set_with_limit(IVec3::new(x, 10, 0), world::STONE, 0), valid);
+            }
+        });
     }
 
     #[test]

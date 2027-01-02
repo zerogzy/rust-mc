@@ -315,13 +315,17 @@ impl<'a> BlockCtx<'_, 'a> {
 
     /// 指定形状更新剩余深度的 setBlock。
     pub fn set_block_with_limit(&mut self, p: IVec3, state: BlockId, flags: u32, limit: u32) -> bool {
-        if self.e.get(p) == state || !self.e.height.contains(p.y) {
-            return false;
+        // 显式 setBlock 会重置形状深度，另限间接回调自身的嵌套和总工作量。
+        if self.e.indirect_depth != 0 {
+            if self.e.indirect_depth >= UPDATE_LIMIT || self.e.budget == 0 {
+                return false;
+            }
+            self.e.budget -= 1;
         }
         let keep = std::mem::replace(&mut self.e.set_flags, flags);
-        self.e.set_with_limit(p, state, limit);
+        let changed = self.e.set_with_limit(p, state, limit);
         self.e.set_flags = keep;
-        true
+        changed
     }
 
     /// 26.3 `setBlockAndUpdate`：`set_block(p, state, UPDATE_ALL)`。
@@ -1015,7 +1019,7 @@ impl Edits<'_> {
     /// 返回 26.3 `Level.setBlock` 里 `newState == blockState` 那一刻（`on_place` 之后、通知邻居之前）这一格还是不是 `id`：
     /// 是才接着通知邻居和做形状更新；之后邻居在通知里怎么改这一格都不影响。
     #[inline(never)]
-    pub(crate) fn mod_changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
+    pub(crate) fn mod_changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> Option<bool> {
         use crate::level::{Kind, kind};
         let r = world::blocks::reg();
         let flags = self.set_flags;
@@ -1028,7 +1032,7 @@ impl Edits<'_> {
         }
         // 26.3 `LevelChunk.setBlockState`：这一格已经不是新方块了（被上面改掉）就返回 null，onPlace 和后面的通知都没有
         if !r.same_block(self.get(p), id) {
-            return false;
+            return None;
         }
         if flags & UPDATE_SKIP_ON_PLACE == 0
             && (kind(id) == Kind::Mod || overridden(id, over::ON_PLACE))
@@ -1046,7 +1050,7 @@ impl Edits<'_> {
         }
         // 26.3 `Level.setBlock`：这一格已经不是刚写进去的状态（被 onPlace 改掉）就不通知邻居
         if self.get(p) != id {
-            return false;
+            return Some(false);
         }
         if flags & UPDATE_NEIGHBORS != 0 {
             // 26.3 `NeighborUpdater.UPDATE_ORDER`：W E DOWN UP N S
@@ -1061,7 +1065,7 @@ impl Edits<'_> {
                 }
             }
         }
-        true
+        Some(true)
     }
 
     /// 右键的模组分支（26.3 `ServerPlayerGameMode#useItemOn` 里方块那一段）：先 `use_item_on`；交给空手处理而且是
