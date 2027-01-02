@@ -137,6 +137,7 @@ impl IntegratedServer {
         let wake = orders.clone();
         let thread = std::thread::Builder::new()
             .name("server".into())
+            .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 let (mut world, first) = match World::open(opening) {
                     Ok(x) => x,
