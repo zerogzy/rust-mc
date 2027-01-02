@@ -462,6 +462,41 @@ fn marker_selectors_and_at_use_the_markers_world() {
     });
 }
 
+#[test]
+fn selector_refused_dimension_does_not_report_partial_success() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("summon marker 1 64 1");
+    rig.worlds.lands.remove(&cave());
+    let out = rig.execute("tag @e[type=marker] add partial");
+    assert_eq!(out.error.as_ref().and_then(CommandError::key), Some("argument.dimension.invalid"), "{out:?}");
+    let marker = EntityId::Thing(rig.game.cmd.engine.things()[0].id);
+    assert!(!has_tag(&rig.game, marker, "partial"));
+}
+
+#[test]
+fn removed_executor_keeps_its_world_and_position_for_at() {
+    let packs = Datapacks::new("level-commands-left");
+    std::fs::write(packs.0.join("level_commands/data/rmc_test/function/place.mcfunction"),
+        "kill @s\nexecute at @s run setblock ~ ~ ~ stone\n").unwrap();
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.cmd.engine = Commands::new(Some(packs.0.clone()), &rig.game.lv.hooks);
+    rig.ok("execute in rmc_test:cave run summon marker 6 64 7");
+    rig.ok("execute as @e[type=marker] run function rmc_test:place");
+    assert!(rig.in_level(cave(), |g, _| g.cmd.engine.things().is_empty()));
+    rig.blocks_are(IVec3::new(6, 64, 7), AIR, STONE);
+}
+
+#[test]
+fn selector_shuffle_does_not_advance_the_level_rng() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("summon marker 1 64 1");
+    rig.ok("summon marker 2 64 2");
+    let mut expected = Level::new(1);
+    rig.game.lv = Level::new(1);
+    rig.ok("execute if entity @e[type=marker,sort=random,limit=1]");
+    assert_eq!(rig.game.lv.random(), expected.random());
+}
+
 // 两个世界的随机数状态相同时，用 UUID 也要能找到各自的实体。
 #[test]
 fn selector_uuid_is_unique_across_equal_seeds() {
@@ -523,8 +558,8 @@ fn clone_copies_same_coordinates_across_worlds() {
         assert_eq!(w.block(16, 64, 8), AIR);
         assert_eq!(w.block(17, 64, 8), AIR);
         assert!(w.apply(&[((button_pos - IVec3::Y).to_array(), STONE)]));
-        // 两边世界时间错开，核对复制的是还差几刻。
-        g.lv.time = 200;
+        // 游戏刻由各维度共用，切换不能改变到期时间。
+        assert_eq!(g.lv.time, 100);
         assert_eq!(clone_chest_items(g, chest_pos), None);
         assert!(g.lv.waiting().is_empty());
     }).unwrap();
