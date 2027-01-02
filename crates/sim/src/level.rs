@@ -1,5 +1,5 @@
 // 移植 Horizon 833aa39ae crates/horizon-world/src/level/update.rs 的破坏写回。
-// 改动：沿用本地掉落和事件，写入成功后才通知，转交形状更新深度。
+// 改动：沿用本地掉落和事件，移除后照常通知，返回写入结果，转交形状更新深度。
 //! 世界里会自己动的东西：计划刻、邻居更新、随机刻、箱子熔炉里的东西、下落的沙子、点燃的 TNT、正在推的活塞。
 //!
 //! 每个游戏刻调用一次 `Level::tick`，改动攒成一批交回去，外面一次写进区块（一刻只重建一次网格）。
@@ -1651,9 +1651,8 @@ impl Edits<'_> {
         let keep = std::mem::replace(&mut self.set_flags, crate::behavior::UPDATE_ALL);
         let changed = self.set_with_limit(p, left, limit);
         self.set_flags = keep;
-        if changed {
-            self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
-        }
+        // 移除回调即使在原位放了别的方块，原方块也已被移除。
+        self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
         changed
     }
 

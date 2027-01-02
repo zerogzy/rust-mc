@@ -575,7 +575,7 @@ fn 直接形状更新传满五百一十二格() {
     }).unwrap().join().unwrap();
 }
 
-// block-behavior / 放下和移除 / 移除回调替换原位时破坏失败
+// mod-events / 方块被破坏事件 / 挖掉后触发
 #[test]
 fn 移除回调替换原位() {
     fn register(r: &mut Registrar) {
@@ -594,7 +594,7 @@ fn 移除回调替换原位() {
         g.right_click(P0, UP, top(P0));
         assert_eq!(calls(), vec![Call::Destroyed(!replace)]);
         assert_eq!(g.world.block(P0), if replace { STONE } else { AIR });
-        assert_eq!(g.world.block(DIG_AT), if replace { AIR } else { STONE });
+        assert_eq!(g.world.block(DIG_AT), STONE);
     }
 }
 
