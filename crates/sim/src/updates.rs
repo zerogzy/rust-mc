@@ -371,8 +371,9 @@ impl Edits<'_> {
 
     /// `setBlock(p, id, flags)`。
     pub(crate) fn set_with(&mut self, p: IVec3, id: BlockId, flags: u32) {
-        let keep = std::mem::replace(&mut self.set_flags, flags);
-        if flags & crate::behavior::UPDATE_KNOWN_SHAPE == 0 {
+        use crate::behavior::UPDATE_KNOWN_SHAPE;
+        let keep = std::mem::replace(&mut self.set_flags, flags & !UPDATE_KNOWN_SHAPE);
+        if flags & UPDATE_KNOWN_SHAPE == 0 {
             self.set(p, id);
         } else if self.height.contains(p.y) && self.get(p) != id {
             let was = self.get(p);

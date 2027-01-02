@@ -592,10 +592,15 @@ impl<'a> Edits<'a> {
             }
             return false;
         }
-        let Some(stays) = self.changed(p, was, id) else { return false };
+        // 已知形状只管这次写入，拆多方块时连带改的其他格子仍要更新形状。
+        let outer = self.set_flags;
+        self.set_flags &= !UPDATE_KNOWN_SHAPE;
+        let stays = self.changed(p, was, id);
+        self.set_flags = outer;
+        let Some(stays) = stays else { return false };
         // 26.3 `Level.setBlock`：通知邻居之前这一格已经不是刚写进去的状态（被模组方块的 onPlace 等改掉）就不做形状更新；
         // 是的话照样做，邻居收到的是原来要写的状态，之后邻居在通知里改了这一格也一样（`updateNeighbourShapes(pos, newState)`）。
-        if !stays || self.set_flags & UPDATE_KNOWN_SHAPE != 0 || limit == 0 {
+        if !stays || outer & UPDATE_KNOWN_SHAPE != 0 || limit == 0 {
             return true;
         }
         let flags = self.set_flags & !(UPDATE_NEIGHBORS | UPDATE_SUPPRESS_DROPS);
@@ -2113,6 +2118,36 @@ mod tests {
             assert_eq!(calls, 2);
             assert!(!c.e.in_indirect);
         });
+    }
+
+    #[test]
+    fn known_shape_only_applies_to_outer_write() {
+        use crate::behavior::{BlockCtx, UPDATE_CLIENTS, UPDATE_KNOWN_SHAPE};
+        let flags = UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE;
+        for via_ctx in [true, false] {
+            Sim::new().edit(|e| {
+                let p = IVec3::new(0, 10, 0);
+                let q = p + IVec3::Y;
+                let pump = reg().default_of("fluid_pump").unwrap();
+                let fence = base("oak_fence");
+                e.put(p, pump);
+                e.put(q, withb(pump, "multiblockslave", true));
+                e.put(p - IVec3::X, fence);
+                e.put(q + IVec3::X, withb(fence, "west", true));
+                assert!(on(e.get(q + IVec3::X), "west"));
+
+                // 下半格换成石头时跳过形状更新，连带拆掉上半格的 Edits::set 仍要更新栅栏。
+                if via_ctx {
+                    assert!((BlockCtx { e }).set_block(p, world::STONE, flags));
+                } else {
+                    e.set_with(p, world::STONE, flags);
+                }
+                assert_eq!(e.get(p), world::STONE);
+                assert_eq!(e.get(q), AIR);
+                assert_eq!(e.get(p - IVec3::X), fence);
+                assert_eq!(e.get(q + IVec3::X), fence);
+            });
+        }
     }
 
     #[test]
