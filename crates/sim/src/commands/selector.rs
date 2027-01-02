@@ -452,10 +452,8 @@ impl Selector {
             Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
             Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
             Order::Random => {
-                let random = c.selector_rng.get_or_insert_with(|| {
-                    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64);
-                    levelgen::RandomSource::legacy(nanos)
-                });
+                // 采用 Horizon 可复现模式的独立随机源，用世界种子分流。
+                let random = c.selector_rng.get_or_insert_with(|| levelgen::RandomSource::legacy((host.level().seed ^ 0xBA5E_5E1E_C707) as i64));
                 for i in (1..found.len()).rev() {
                     found.swap(i, random.next_int_bounded(i as i32 + 1) as usize);
                 }
