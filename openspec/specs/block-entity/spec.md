@@ -54,25 +54,6 @@
 - **WHEN** 在 (0, 64, 0) 写入不属于任何方块实体类型的 `rmc_test_a:plain`
 - **THEN** 这一格没有方块实体
 
-### Requirement: 格子里的东西随存档
-
-方块实体格子里的东西 SHALL 随世界一起存、一起读（对应 `BlockEntity.saveAdditional`、`loadAdditional` 和 `ContainerHelper.saveAllItems`、`loadAllItems`）：存下再读回来，每一格的物品、数量、耐久都和存之前一样。存档格式 SHALL NOT 变：存档版本号和本变更之前相同，本变更之前写的存档 SHALL 照常读得出来。
-
-#### Scenario: 存下再读回来一样
-
-- **WHEN** `rmc_test_a:crate` 的格子 0 放 5 个圆石、格子 13 放 1 把耐久用掉 10 的铁镐、格子 26 放 16 个 `rmc_test_a:snack`，存档，再读回来
-- **THEN** 这一格的方块实体格子 0 是 5 个圆石，格子 13 是 1 把耐久用掉 10 的铁镐，格子 26 是 16 个 `rmc_test_a:snack`，其余 24 格是空的
-
-#### Scenario: 存档版本号不变
-
-- **WHEN** 存一个有 `rmc_test_a:crate` 方块实体的世界
-- **THEN** 存档里写的版本号和 main（提交 `de98bc8`）写出来的相同
-
-#### Scenario: 旧存档读得出来
-
-- **WHEN** 读一份用 main（提交 `de98bc8`）的代码写出来的存档，里面有一个放了 5 个圆石的原版箱子
-- **THEN** 读档成功，箱子格子里是 5 个圆石
-
 ### Requirement: 方块没了时格子里的东西掉出来
 
 带格子的方块实体所在的方块被换成不属于同一类型的方块时（玩家挖掉、命令换掉，任何途径），格子里每一叠物品 SHALL 各掉成一个掉落物，位置在这一格的范围里（照 `BlockEntity.preRemoveSideEffects`、`Containers.dropContents`）。掉落物的物品、数量、耐久和格子里的一样，不多不少。创造模式挖掉时格子里的东西也 SHALL 掉出来。
@@ -139,3 +120,12 @@
 
 - **WHEN** `rmc_test_a:crate` 先后被打开两次（两个人都开着），然后关上一次，再关上一次
 - **THEN** “打开”回调一共被调用 1 次；第一次关上后“关上”回调是 0 次，第二次关上后是 1 次
+
+### Requirement: 格子里的东西跟着世界存
+
+方块实体格子里的东西 SHALL 随世界一起存、一起读（对应 `BlockEntity.saveAdditional`、`loadAdditional` 和 `ContainerHelper.saveAllItems`、`loadAllItems`）：存下再读回来，每一格的物品、数量、耐久都和存之前一样。
+
+#### Scenario: 存下再读回来一样
+
+- **WHEN** `rmc_test_a:crate` 的格子 0 放 5 个圆石、格子 13 放 1 把耐久用掉 10 的铁镐、格子 26 放 16 个 `rmc_test_a:snack`，存档，再读回来
+- **THEN** 这一格的方块实体格子 0 是 5 个圆石，格子 13 是 1 把耐久用掉 10 的铁镐，格子 26 是 16 个 `rmc_test_a:snack`，其余 24 格是空的
