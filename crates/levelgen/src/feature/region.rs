@@ -312,6 +312,14 @@ impl<'a> Region<'a> {
         ((0..3).contains(&dx) && (0..3).contains(&dz)).then_some((dx + dz * 3) as usize)
     }
 
+    /// 重放用的中心区块写入。原地写回相同状态也要保留，才能覆盖其他区块后来伸进来的方块。
+    /// 同一格写过多次时都给最终状态，调用方只关心这一批写完的结果。
+    pub fn center_writes(&self) -> impl Iterator<Item = (BlockPos, State)> + '_ {
+        let center = &self.chunks[4];
+        self.touched.iter().map(|t| t.0).filter(move |p| [p.x >> 4, p.z >> 4] == center.pos())
+            .map(move |p| (p, center.get(p.x, p.y, p.z)))
+    }
+
     /// 和开始时不一样的方块，按 x、z、y 排。
     pub fn changes(&self) -> Vec<(BlockPos, State)> {
         self.changes_by_step().into_iter().map(|c| (c.pos, c.state)).collect()

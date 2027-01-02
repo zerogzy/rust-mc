@@ -157,3 +157,40 @@ fn jar_earlier_feature_lowers_treasure_and_leaves_city_origin_open() {
     assert!(patches.chunk(0, 0).unwrap().cells.iter().any(|(p, b)| p.y == 63 && b.block().name() == "minecraft:sculk"),
         "宝藏在下一层，城市的幽匿应能蔓延");
 }
+
+// vanilla-extra-structures / 启用的结构集 / 远古城市和原版一样
+#[test]
+fn jar_city_origin_cannot_see_next_chunks_delayed_template() {
+    let (g, s, mut city) = setup(15, None);
+    // 起点六面都是空气。东边的石墙到下一个区块的宝藏放完才出现。
+    city.pieces[0].position = BlockPos::new(15, 65, 9);
+    city.pieces[0].bounding_box = BoundingBox::new(15, 65, 9, 15, 65, 9);
+    city.bounding_box = BoundingBox::new(15, 65, 9, 16, 65, 9);
+    let treasure = StructureStart {
+        structure: "minecraft:buried_treasure".into(), pieces: vec![], chunk: ChunkPos::new(1, 0), terrain_adaptation: TerrainAdjustment::None,
+        bounding_box: BoundingBox::new(25, 64, 9, 25, 64, 9), coded: Some(CodedPiece::Treasure { x: 25, z: 9 }),
+    };
+    s.regions.get(0, 0, || vec![Arc::new(city), Arc::new(treasure)]);
+    let refs = s.refs(&g, 1, 0);
+    let mut east = s.build(&g, (1, 0), &refs, &[None, None], &g.bare(1, 0), s.loaded.data.placement_index(CITY));
+    assert_eq!(east.jobs.len(), 2);
+    assert!(matches!(east.jobs[0].tasks.as_slice(), [Task::Treasure { .. }]));
+    let stone = State::by_name("minecraft:stone").unwrap();
+    east.before = Some(east.chunk.clone());
+    let mut wall = Vec::new();
+    for z in 0..16 {
+        for y in 64..72 {
+            Arc::make_mut(&mut east.chunk).set(&g.features, 16, y, z, stone);
+            wall.push((BlockPos::new(16, y, z), stone));
+        }
+    }
+    let step = east.jobs[0].step + 1;
+    assert!(step < east.jobs[1].step);
+    east.jobs.insert(1, Job { step, index: 0, tasks: vec![Task::Template(wall)] });
+    s.built.get(1, 0, || east);
+    let patches = s.patches(&g, 0, 0).unwrap();
+    for (x, z) in nine(0, 0) {
+        assert!(patches.chunk(x, z).unwrap().cells.is_empty(), "起点没有支撑，不应蔓延到 ({x},{z})");
+    }
+    assert_eq!(g.decorated_on(1, 0, 0, Some(&s)).get(0, 65, 9), crate::STONE);
+}
