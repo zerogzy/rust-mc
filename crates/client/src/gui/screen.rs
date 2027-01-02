@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+mod catalog;
 use super::Gui;
 use super::canvas::Canvas;
 use super::menu::edit::Edit;
@@ -52,26 +53,26 @@ impl Tab {
         order().len().div_ceil(PER_PAGE)
     }
     /// 第几页的页签（搜索、物品栏每页都有）。
-    fn on(page: usize) -> Vec<Tab> {
-        order().iter().skip(page * PER_PAGE).take(PER_PAGE).map(|&i| Tab::Items(i)).chain([Tab::Search, Tab::Inventory]).collect()
+    fn on(page: usize, order: &[usize]) -> Vec<Tab> {
+        order.iter().skip(page * PER_PAGE).take(PER_PAGE).map(|&i| Tab::Items(i)).chain([Tab::Search, Tab::Inventory]).collect()
     }
     /// 在第几页（搜索、物品栏 = None，哪页都有）。
-    fn page(self) -> Option<usize> {
+    fn page(self, order: &[usize]) -> Option<usize> {
         match self {
-            Tab::Items(i) => order().iter().position(|&k| k == i).map(|p| p / PER_PAGE),
+            Tab::Items(i) => order.iter().position(|&k| k == i).map(|p| p / PER_PAGE),
             _ => None,
         }
     }
-    fn top(self) -> bool {
+    fn top(self, order: &[usize]) -> bool {
         match self {
-            Tab::Items(i) => order().iter().position(|&k| k == i).unwrap_or(0) % PER_PAGE < PER_PAGE / 2,
+            Tab::Items(i) => order.iter().position(|&k| k == i).unwrap_or(0) % PER_PAGE < PER_PAGE / 2,
             Tab::Search => true,
             Tab::Inventory => false,
         }
     }
-    fn column(self) -> u32 {
+    fn column(self, order: &[usize]) -> u32 {
         match self {
-            Tab::Items(i) => (order().iter().position(|&k| k == i).unwrap_or(0) % (PER_PAGE / 2)) as u32,
+            Tab::Items(i) => (order.iter().position(|&k| k == i).unwrap_or(0) % (PER_PAGE / 2)) as u32,
             Tab::Search | Tab::Inventory => 6,
         }
     }
@@ -120,29 +121,12 @@ impl Tab {
             Tab::Inventory => vec![],
         }
     }
-    /// 创造模式物品栏里摆的：工程师蓝图按类别各一张（EngineersBlueprintItem.fillCreativeTab，没类别的不摆）。
-    /// 附魔书：材料页每种附魔一本最高级的，搜索页每一级一本（`CreativeModeTabs.generateEnchantmentBookTypes…`）。
-    fn stacks(self, enchantments: &sim::enchantment::Enchantments) -> Vec<Stack> {
-        let book = reg().item(sim::enchantment::ENCHANTED_BOOK);
-        let books = |e: &Arc<sim::enchantment::Enchantment>| {
-            let lowest = if self == Tab::Search { 1 } else { e.max_level };
-            (lowest..=e.max_level).filter_map(|l| sim::enchantment::create_book(&e.id, l)).collect::<Vec<_>>()
-        };
-        self.items()
-            .into_iter()
-            .flat_map(|id| {
-                if Some(id) == book {
-                    enchantments.iter().flat_map(books).collect()
-                } else if sim::item::name(id) == "blueprint" {
-                    sim::tech::workbench::categories().into_iter().filter_map(sim::tech::workbench::blueprint).collect()
-                } else {
-                    sim::item_behavior::of(id).and_then(|b| b.creative_stacks(id)).unwrap_or_else(|| vec![Stack::new(id, 1)])
-                }
-            })
-            .collect()
-    }
+    #[cfg(test)]
     fn tab_x(self) -> f32 {
-        let c = self.column() as f32;
+        self.x_in(order())
+    }
+    fn x_in(self, order: &[usize]) -> f32 {
+        let c = self.column(order) as f32;
         if self.right() { 195.0 - 27.0 * (7.0 - c) + 1.0 } else { 27.0 * c }
     }
 }
@@ -179,6 +163,7 @@ pub struct Screen {
     pub search: String,
     /// 现在这一页显示的物品，和它是按哪一页、哪个搜索词算的。
     grid: Vec<Stack>,
+    catalog: Option<catalog::Catalog>,
     grid_for: Option<(Tab, String)>,
     /// 算这一页时登记了的附魔。
     grid_enchantments: Arc<sim::enchantment::Enchantments>,
@@ -243,6 +228,7 @@ impl Screen {
             scroll: 0.0,
             search: String::new(),
             grid: Vec::new(),
+            catalog: None,
             grid_for: None,
             grid_enchantments: Default::default(),
             quick: None,
@@ -251,7 +237,7 @@ impl Screen {
             double: false,
             scrolling: false,
             pressed_tab: None,
-            page: tab.page().unwrap_or(0),
+            page: tab.page(order()).unwrap_or(0),
             actions: Vec::new(),
             menu: None,
             c: Container::own(creative, &SlotTable::of(&hooks)),
@@ -758,9 +744,28 @@ impl Screen {
         self.slots = v;
     }
 
+    fn order(&self) -> &[usize] {
+        self.catalog.as_ref().map_or_else(|| order(), |c| c.order.as_slice())
+    }
+
+    fn pages(&self) -> usize {
+        self.order().len().div_ceil(PER_PAGE).max(1)
+    }
+
     /// 换了页、改了搜索词：重算显示哪些。搜索词对名字和英文编号都有效。
     fn refresh_grid(&mut self, gui: &Gui) {
+        if !self.creative {
+            return;
+        }
         let same = Arc::ptr_eq(&self.grid_enchantments, &gui.enchantments);
+        if !same || self.catalog.is_none() {
+            let catalog = catalog::Catalog::build(&self.hooks, &gui.enchantments);
+            if matches!(self.tab, Tab::Items(i) if !catalog.order.contains(&i)) {
+                self.tab = catalog.order.first().copied().map_or(Tab::Search, Tab::Items);
+            }
+            self.page = self.tab.page(&catalog.order).unwrap_or_else(|| self.page.min(catalog.order.len().div_ceil(PER_PAGE).saturating_sub(1)));
+            self.catalog = Some(catalog);
+        }
         if same && self.grid_for.as_ref().is_some_and(|(t, q)| *t == self.tab && *q == self.search) {
             return;
         }
@@ -768,7 +773,7 @@ impl Screen {
             self.scroll = 0.0;
         }
         self.grid_enchantments = gui.enchantments.clone();
-        self.grid = self.tab.stacks(&gui.enchantments);
+        self.grid = self.catalog.as_ref().unwrap().stacks(self.tab).to_vec();
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
             // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`）：带组件的（附魔书）和按内容起名字的（药水）在这里看它的每一行
@@ -838,9 +843,9 @@ impl Screen {
             return None;
         }
         let (x, y) = (mx - self.left, my - self.top);
-        Tab::on(self.page).into_iter().find(|t| {
-            let tx = t.tab_x();
-            let (y0, y1) = if t.top() { (-32.0, 0.0) } else { (136.0, 168.0) };
+        Tab::on(self.page, self.order()).into_iter().find(|t| {
+            let tx = t.x_in(self.order());
+            let (y0, y1) = if t.top(self.order()) { (-32.0, 0.0) } else { (136.0, 168.0) };
             x >= tx && x <= tx + 26.0 && y >= y0 && y <= y1
         })
     }
@@ -1065,7 +1070,7 @@ impl Screen {
                 return;
             }
             // 翻页（NeoForge：两个 20×20 的按钮在界面上方 50 处）
-            if Tab::pages() > 1 && button == 0 && (self.top - 50.0..self.top - 30.0).contains(&my) {
+            if self.pages() > 1 && button == 0 && (self.top - 50.0..self.top - 30.0).contains(&my) {
                 let step = if (self.left..self.left + 20.0).contains(&mx) {
                     -1
                 } else if (self.left + 175.0..self.left + 195.0).contains(&mx) {
@@ -1074,7 +1079,7 @@ impl Screen {
                     0
                 };
                 if step != 0 {
-                    self.page = (self.page as i32 + step).clamp(0, Tab::pages() as i32 - 1) as usize;
+                    self.page = (self.page as i32 + step).clamp(0, self.pages() as i32 - 1) as usize;
                     self.actions.push(Action::Click);
                     return;
                 }
@@ -1407,7 +1412,7 @@ impl Screen {
         let (l, t) = (self.left, self.top);
         if self.creative {
             // 没选中的页签在背景下面
-            for tab in Tab::on(self.page) {
+            for tab in Tab::on(self.page, self.order()) {
                 if tab != self.tab {
                     self.draw_tab(gui, cv, tab, false);
                 }
@@ -1432,13 +1437,13 @@ impl Screen {
                 }
             }
             // 选中的页签不在这一页就不画（NeoForge 同）
-            if self.tab.page().is_none_or(|p| p == self.page) {
+            if self.tab.page(self.order()).is_none_or(|p| p == self.page) {
                 self.draw_tab(gui, cv, self.tab, true);
             }
-            if Tab::pages() > 1 {
+            if self.pages() > 1 {
                 gui.button(cv, "<", [l, t - 50.0, 20.0, 20.0]);
                 gui.button(cv, ">", [l + 175.0, t - 50.0, 20.0, 20.0]);
-                let s = format!("{} / {}", self.page + 1, Tab::pages());
+                let s = format!("{} / {}", self.page + 1, self.pages());
                 let w = gui.text_width(&s);
                 gui.text(cv, &s, l + 97.0 - (w / 2.0).floor(), t - 44.0, 0xFFFF_FFFF, false);
             }
@@ -1612,9 +1617,11 @@ impl Screen {
                 first.0.push_str(&x);
             }
             if self.creative && matches!(self.tab, Tab::Search | Tab::Inventory) {
-                for t in Tab::all().iter().filter(|t| matches!(t, Tab::Items(_))) {
-                    if t.items().contains(&s.id) {
-                        lines.push((gui.tr(t.key()), 0xFF55_55FF));
+                if let Some(catalog) = &self.catalog {
+                    for &i in &catalog.order {
+                        if catalog.contains(i, &s) {
+                            lines.push((gui.tr(Tab::Items(i).key()), 0xFF55_55FF));
+                        }
                     }
                 }
             }
@@ -1756,18 +1763,18 @@ impl Screen {
     }
 
     fn draw_tab(&self, gui: &mut Gui, cv: &mut Canvas, tab: Tab, selected: bool) {
-        let x = self.left + tab.tab_x();
-        let y = if tab.top() { self.top - 28.0 } else { self.top + 136.0 - 4.0 };
+        let x = self.left + tab.x_in(self.order());
+        let y = if tab.top(self.order()) { self.top - 28.0 } else { self.top + 136.0 - 4.0 };
         let name = format!(
             "container/creative_inventory/tab_{}_{}_{}",
-            if tab.top() { "top" } else { "bottom" },
+            if tab.top(self.order()) { "top" } else { "bottom" },
             if selected { "selected" } else { "unselected" },
-            tab.column() + 1
+            tab.column(self.order()) + 1
         );
         if let Some(r) = gui.sprite(&name) {
             cv.blit(r, x, y, 26.0, 32.0);
         }
-        let (ix, iy) = (x + 5.0, y + 8.0 + if tab.top() { 1.0 } else { -1.0 });
+        let (ix, iy) = (x + 5.0, y + 8.0 + if tab.top(self.order()) { 1.0 } else { -1.0 });
         let r = match tab.icon() {
             Some(id) => Some(gui.icons.item(id, gui.scale, &mut gui.atlas)),
             None => gui.tex("item/compass_16"),
@@ -2200,6 +2207,9 @@ fn burst_lines(gui: &Gui, b: &sim::item::Burst, out: &mut Vec<(String, u32)>) {
 
 #[cfg(test)]
 mod scenario_enchantments;
+
+#[cfg(test)]
+mod scenario_creative_tabs;
 
 #[cfg(test)]
 mod tests {
