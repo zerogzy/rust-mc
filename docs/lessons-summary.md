@@ -4,6 +4,8 @@
 
 ## 工具和环境
 
+- 移动模组测试前先查 game 的 no_graphics。它沿 Cargo.lock 连开发依赖一起查。声音测试需要独立包时放在合并测试目录之外，连同 test_layout 和原场景一起跑。
+
 - cargo 用 PowerShell 跑或写全路径（Git Bash 的 PATH 里没有）；看编译结果找 `Finished`，Bash 管道加 `set -o pipefail`。
 - 编译后看 `client.exe` 的修改时间，游戏开着时链接写不进去。
 - 提交前看 `git diff --stat`，行数对不上先查是不是换行变成了 CRLF。

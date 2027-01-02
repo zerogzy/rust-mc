@@ -1268,3 +1268,9 @@
 - 现象：六面悬空的幽匿起点靠着下一块将要放的墙，竟然能开始蔓延。
 - 原因：为了重放城市前的任务，备齐缓存依赖时就把每个区块的前序结果写进了共享地形。
 - 做法：准备时只记写过的格子，轮到该区块才应用。边界测试让邻块模板提供唯一的支撑，既查早期没有蔓延，也查最终墙在。
+
+## 2027-01-02 迁移声音测试时把音频带进 game 的依赖图
+
+- 现象：企鹅声音的真实 jar 测试通过，本机半套 209 项也过了，CI 53252595687 的 no_graphics 却报 game 可达 audio 和 cpal。
+- 原因：crates/game/tests/integration/no_graphics.rs 查看 Cargo.lock 的全部传递依赖。给模组直接加 audio 开发依赖也会使依赖检查失败。拆出独立测试包后，文件留在原包 tests/integration 还会触发 every_module_is_declared。
+- 做法：独立测试包放在 mods/waddles/tests，声音文件放在其 audio 子目录，按单独目标登记到本机半套。迁移时连同 game 的 no_graphics、原包的 test_layout、真实 jar 场景一起跑，再核对两半各自选中了哪些测试。
