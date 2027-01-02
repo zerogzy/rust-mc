@@ -1,0 +1,19 @@
+# Design
+
+## Context
+
+sim 的 Edits::set 已检查换态及放置回调结果，shapes 依次访问六邻。BlockCtx 只有默认深度入口。原版红石线另有信号通知，不能替代形状更新。
+
+## Goals / Non-Goals
+
+提供可写的间接回调，补全普通换块的三阶段及阶梯线。主动通知队列、活塞专用批处理和模组动力算法不在本次范围。
+
+## Decisions
+
+1. 移植 Horizon 833aa39ae crates/horizon-world/src/level/hooks.rs 的 update_indirect_neighbour_shapes 签名至 BlockBehaviour，使用本地 BlockCtx、BlockId、IVec3 和 u32。传入阶段对应状态，读取世界仍见当前值。测试模组 watcher 记录调用，借现有测试模组交互发起指定标志和深度的写入。
+2. 移植同目录 update.rs 的三阶段至 place.rs。对照 26.3 Level.setBlock、BlockBehaviour.BlockStateBase.updateNeighbourShapes 和 NeoForge Level.java.patch，保留已有放置检查，直接形状写回传入剩余深度，普通显式写入默认 Block.UPDATE_LIMIT 512。保留原有编辑预算。形状破坏按 Block.updateOrDestroy 和 Level.destroyBlock 转交深度。
+3. 移植 redstone.rs 的 wire_update_indirect，对照 RedStoneWireBlock.updateIndirectNeighbourShapes，在连接方向同层不是线时依次检查下、上线，沿反方向取邻态，复用单面更新。按 NeighborUpdater.executeShapeUpdate 的 128 位跳过线。
+
+## Risks / Trade-offs
+
+逐格热路径避免新分配和锁。形状深度与既有回调防递归及总预算分开。用 sim 集成场景直接读状态与调用序列，不需 GPU、客户端、存档或网络改动。
