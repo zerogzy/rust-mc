@@ -524,7 +524,7 @@ fn selector_shuffle_replays_the_same_sequence() {
         rig.ok("summon marker 2 64 2");
         (0..16).map(|_| {
             rig.ok("tag @e[type=marker,sort=random,limit=1] add picked");
-            let first = rig.execute("execute if entity @e[tag=picked,x=1,y=64,z=1,distance=..0.5]").error.is_none();
+            let first = rig.execute("execute if entity @e[tag=picked,x=1.5,y=64,z=1.5,distance=0]").error.is_none();
             assert_eq!(rig.ok("tag @e[tag=picked] remove picked").results, [(true, 1)]);
             first
         }).collect::<Vec<_>>()
