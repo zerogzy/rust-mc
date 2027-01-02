@@ -536,9 +536,13 @@ fn selector_shuffle_replays_the_same_sequence() {
         let mut rig = Rig::with_columns(&[(0, 0)]);
         rig.ok("summon marker 1 64 1");
         rig.ok("summon marker 2 64 2");
+        // 直接读两个标记的标签，不用选择器反查（标记的包围盒是零尺寸，distance=0 框不住它）。
+        let ids: Vec<EntityId> = rig.game.cmd.engine.things().iter().map(|t| EntityId::Thing(t.id)).collect();
+        let [one, two] = ids[..] else { panic!("前提：恰有两个标记：{ids:?}") };
         (0..16).map(|_| {
             rig.ok("tag @e[type=marker,sort=random,limit=1] add picked");
-            let first = rig.execute("execute if entity @e[tag=picked,x=1.5,y=64,z=1.5,distance=0]").error.is_none();
+            let first = has_tag(&rig.game, one, "picked");
+            assert_ne!(first, has_tag(&rig.game, two, "picked"), "每次恰好选中一个");
             assert_eq!(rig.ok("tag @e[tag=picked] remove picked").results, [(true, 1)]);
             first
         }).collect::<Vec<_>>()

@@ -81,6 +81,7 @@
 - S1、S3、S4 采纳，8be854939。命令实体存盘、恢复和清理共用存在性索引，过滤被删除实体的悬空引用，保留缺少数据包期间的骑乘。重复 UUID 按有序的编号查找，删除前后都保留幸存者。Horizon 的 tag.rs、ride.rs、execute.rs 只有活动对象查询，不适用本项目分离存档。回归含旧档悬空标签、缺维度重开及删除两个重复 UUID 实体的两种顺序。
 - S2 采纳，dbbf7d444。Horizon administration/functions/datapack_cmds.rs 的 check_predicate 返回结果或错误，无本项目临时换世界的失败路径；在布尔闭包外传访问错误，拒绝访问时 unless 不得写方块。
 - 覆盖建议采纳，60bb0f461。追加固定掉落表，用 clear 数量零检查两次发放后的背包。用局部坐标分别检查 in 保留原朝向、at 继承目标朝向。
+- 测试修正：dbbf7d444 的 CI 53266040161 只剩 `selector_shuffle_replays_the_same_sequence` 失败。原因不是格心：标记的包围盒是零尺寸，`distance=0` 的范围框从选择起点开始，严格相交判不到它（26.3 `AABB.intersects` 同样如此），十六次都是 false。改为直接读两个标记的标签，并断言每次恰好一个，两种结果都出现和两次序列相同的断言保留。本机 `level_commands::` 39 项通过。
 
 ## 客户端验收
 
