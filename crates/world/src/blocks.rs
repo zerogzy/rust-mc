@@ -10,7 +10,7 @@ use crate::id::Identifier;
 use std::collections::HashMap;
 
 mod builder;
-pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install, installed};
+pub use builder::{ArmorProps, BlockProps, Builder, CreativeTab, FoodProps, ItemFood, ItemProps, ModTab, OffsetType, Property, Rarity, RegCell, RepairItems, Shapes, SoundType, StateInfo, StateView, TagFile, during_init, install, installed};
 /// 流体表（mod-fluids design.md D1、D2）。
 mod fluids;
 pub use fluids::{FIRST_MOD, FluidDef, FluidKey, FluidMover, FluidProps, FluidTypeKey, FluidTypeProps, LAVA, MoveFn, NO_FLUID, WATER};
@@ -222,6 +222,10 @@ pub struct Item {
     pub max_stack: u8,
     /// 耐久（0 = 没有）。
     pub durability: u16,
+    /// 模组登记的防火、附魔值和修理材料，供默认组件用。
+    pub fire_resistant: bool,
+    pub enchantable: Option<i32>,
+    pub repairable: Option<RepairItems>,
     /// 模组物品自己带的吃法（mod-item-blockentity design.md D1）；原版和老模块的是 None（它们查 `sim::vitals::food` 的固定表）。
     pub food: Option<ItemFood>,
     /// 合成时用掉它以后留在格子里的（`ItemProps::craft_remainder`，背包编号）；原版和老模块的是 None（它们查 `rules.json`）。
@@ -432,6 +436,7 @@ fn load() -> Registry {
                 class: r.str(),
                 max_stack: r.u8(),
                 durability: r.u16(),
+                fire_resistant: false, enchantable: None, repairable: None,
                 food: None,
                 craft_remainder: None,
                 fuel: 0, compost: 0,
@@ -457,7 +462,7 @@ fn load() -> Registry {
         }
         let durability = crate::extra::DURABLE.iter().find(|d| d.0 == name).map_or(0, |d| d.1);
         extra.push(items.len() as u16);
-        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
+        items.push(Item { name, ident: Identifier::AIR, block: None, id: ITEM_BASE + extra.len() as BlockId - 1, wall: None, hanging: false, class: "Item", max_stack, durability, fire_resistant: false, enchantable: None, repairable: None, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
     }
     // 科技模组：自己的页签
     for p in tech {
@@ -470,7 +475,7 @@ fn load() -> Registry {
             },
             |b| blocks[b as usize].base,
         );
-        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
+        items.push(Item { name: p.name, ident: Identifier::AIR, block, id, wall: None, hanging: false, class: if block.is_some() { "BlockItem" } else { "Item" }, max_stack: p.max_stack, durability: p.durability, fire_resistant: false, enchantable: None, repairable: None, food: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 });
     }
     for i in 0..items.len() as u16 {
         if !crate::extra::hidden(items[i as usize].name) && !tabs.iter().any(|t| t.contains(&i)) {

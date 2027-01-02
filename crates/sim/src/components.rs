@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::hash::{Hash, Hasher};
 use std::sync::{LazyLock, OnceLock};
-use world::blocks::{Rarity, reg};
+use world::blocks::{Item, Rarity, RepairItems, reg};
 
 /// `DataComponentPatch`：组件 → 值，`None` = 去掉默认的。
 pub type Patch = BTreeMap<String, Option<Tag>>;
@@ -278,15 +278,31 @@ pub fn is_vanilla_enchantment(id: &str) -> bool {
     known(&VANILLA.enchantments, id)
 }
 
-/// 这种物品默认的某个组件（`Item.components`）。引擎和模组的物品只有每种都有的那些，和堆叠数、耐久、穿在哪一格。
+/// 这种物品默认的某个组件（`Item.components`）。
 pub fn default_of(id: world::BlockId, key: &str) -> Option<Tag> {
-    let item = reg().item_of(id)?;
+    item_default(reg().item_of(id)?, key)
+}
+
+fn item_default(item: &Item, key: &str) -> Option<Tag> {
     let own = item.ident.as_str().strip_prefix("minecraft:").and_then(|n| VANILLA.items.get(n));
     match key {
         "minecraft:max_stack_size" => return Some(Tag::Int(item.max_stack as i32)),
         "minecraft:max_damage" => return (item.durability > 0).then_some(Tag::Int(item.durability as i32)),
         "minecraft:damage" => return (item.durability > 0).then_some(Tag::Int(0)),
         "minecraft:item_model" => return Some(Tag::String(item.ident.as_str().to_string())),
+        "minecraft:damage_resistant" if own.is_none() && item.fire_resistant => {
+            return Some(Tag::Compound(Compound::from([("types".into(), Tag::String("#minecraft:is_fire".into()))])));
+        }
+        "minecraft:enchantable" if own.is_none() => {
+            return Some(Tag::Compound(Compound::from([("value".into(), Tag::Int(item.enchantable?))])));
+        }
+        "minecraft:repairable" if own.is_none() => {
+            let items = match item.repairable? {
+                RepairItems::Item(id) => id.to_string(),
+                RepairItems::Tag(id) => format!("#{id}"),
+            };
+            return Some(Tag::Compound(Compound::from([("items".into(), Tag::String(items))])));
+        }
         "minecraft:item_name" => {
             let kind = if item.block.is_some() { "block" } else { "item" };
             let key = format!("{kind}.{}.{}", item.ident.namespace(), item.ident.path().replace('/', "."));
@@ -660,6 +676,14 @@ mod tests {
 
     fn set(s: &mut Stack, k: &str, v: Option<Tag>) {
         apply(s, &Patch::from([(format!("minecraft:{k}"), v)]));
+    }
+
+    #[test]
+    fn vanilla_enchantable_uses_exported_value() {
+        let mut sword = reg().item_of(stack("minecraft:iron_sword").id).unwrap().clone();
+        sword.enchantable = Some(99);
+        assert_eq!(item_default(&sword, "minecraft:enchantable"),
+            Some(Tag::Compound(Compound::from([("value".into(), Tag::Int(14))]))));
     }
 
     /// 和默认一样的不留，同样的补丁同一个编号。

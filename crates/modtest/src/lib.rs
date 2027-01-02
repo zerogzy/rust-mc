@@ -69,6 +69,7 @@ pub mod testtrader;
 pub mod testfluid;
 pub mod testgen;
 pub mod testpoi;
+mod testprops;
 pub mod testwild;
 
 use glam::{DVec3, IVec3};
@@ -159,6 +160,7 @@ fn init_a(r: &mut Registrar) {
     testcap::register(r);
     testaction::register(r);
     testpoi::register(r);
+    testprops::register(r);
 }
 
 fn init_b(r: &mut Registrar) {

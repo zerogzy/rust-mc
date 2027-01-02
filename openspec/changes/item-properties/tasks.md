@@ -4,10 +4,10 @@
 
 ## 1. 登记和默认组件
 
-- [ ] 1.1 写接口（D1、D7）：`crates/world/src/blocks/builder.rs` 的 `ItemProps` 加三个字段和 `fire_resistant`、`enchantable`、`repairable`（方法体 `todo!()`），加 `RepairItems`；`crates/world/src/blocks.rs` 的 `Item` 加同样三个字段，四处 `Item { … }` 字面量补上默认值。Horizon：没有注册接口，不搬。验证：`cargo check --workspace --all-targets` 通过。
-- [ ] 1.2 派子代理写场景测试。注册出错、后面的模组、标签不存在的四条放 `crates/sim/tests/scenario/content_registry.rs`，用本文件的 `built`、`build_err` 和自己的 `ModDef`，看 `Built.registry`；查默认组件的三条也放这里，先 `modtest::install_test_mods()`。`item-data`「物品自己的组件盖过默认的」两条放 `crates/sim/tests/scenario/item_data.rs`。测试物品按 D7 写在新文件 `crates/modtest/src/testprops.rs`，在 `init_a` 最后登记。验证：能编译，新场景因为 `todo!()` 失败（测试物品一登记就会 panic，所以只编译、不跑别的测试）。
-- [ ] 1.3 实现：`Builder::item` 检查附魔值；`Builder::finish` 照 `remainders` 的做法解析单个修理物品，别名换成真正的 id；`crates/sim/src/components.rs` 的 `default_of` 在 `own.is_none()` 时给出三个组件（D2）。单元测试：`builder.rs` 里 `"#a:b"`、`"a:b"` 各存成哪一种，写法不对时 panic，写别名时存的是真正的 id；`components.rs` 里给 `minecraft:` 的原版物品写了别的附魔值时仍以导出的表为准。验证：`cargo test -p world --lib`、`cargo test -p sim --lib`、`cargo test -p sim --test scenario -- content_registry::`、`-- item_data::` 通过。
-- [ ] 1.4 提交前自查：1.2 的场景全部有测试，报错文字里的 id 都断言了。跑 `cargo test -p world`、`-p sim`、`-p modtest`，再跑 `cargo test --workspace --no-run`。验证：全部通过，提交。
+- [x] 1.1 写接口（D1、D7）：`crates/world/src/blocks/builder.rs` 的 `ItemProps` 加三个字段和 `fire_resistant`、`enchantable`、`repairable`（方法体 `todo!()`），加 `RepairItems`；`crates/world/src/blocks.rs` 的 `Item` 加同样三个字段，四处 `Item { … }` 字面量补上默认值。Horizon：没有注册接口，不搬。验证：`cargo check --workspace --all-targets` 通过。
+- [x] 1.2 派子代理写场景测试。注册出错、后面的模组、标签不存在的四条放 `crates/sim/tests/scenario/content_registry.rs`，用本文件的 `built`、`build_err` 和自己的 `ModDef`，看 `Built.registry`；查默认组件的三条也放这里，先 `modtest::install_test_mods()`。`item-data`「物品自己的组件盖过默认的」两条放 `crates/sim/tests/scenario/item_data.rs`。测试物品按 D7 写在新文件 `crates/modtest/src/testprops.rs`，在 `init_a` 最后登记。验证：能编译，新场景因为 `todo!()` 失败（测试物品一登记就会 panic，所以只编译、不跑别的测试）。
+- [x] 1.3 实现：`Builder::item` 检查附魔值；`Builder::finish` 照 `remainders` 的做法解析单个修理物品，别名换成真正的 id；`crates/sim/src/components.rs` 的 `default_of` 在 `own.is_none()` 时给出三个组件（D2）。单元测试：`builder.rs` 里 `"#a:b"`、`"a:b"` 各存成哪一种，写法不对时 panic，写别名时存的是真正的 id；`components.rs` 里给 `minecraft:` 的原版物品写了别的附魔值时仍以导出的表为准。验证：`cargo test -p world --lib`、`cargo test -p sim --lib`、`cargo test -p sim --test scenario -- content_registry::`、`-- item_data::` 通过。
+- [x] 1.4 提交前自查：1.2 的场景全部有测试，报错文字里的 id 都断言了。跑 `cargo test -p world`、`-p sim`、`-p modtest`，再跑 `cargo test --workspace --no-run`。验证：全部通过，提交。
 
 ## 2. 引擎的规则看组件
 

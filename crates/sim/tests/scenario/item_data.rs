@@ -1,18 +1,59 @@
 //! 场景测试：item-data（openspec 变更 item-data-accessors、item-data-ownership，specs/item-data/spec.md）。
 
 use glam::IVec3;
+use modtest::commandhost::CommandGame;
 use modtest::{Game, RulesDir, block, stack};
 use sim::commands::nbt::Tag;
-use sim::components::{Comps, Patch, load, patch};
+use sim::commands::snbt;
+use sim::components::{Comps, Patch, get, load, patch};
 use sim::item::{Burst, Firework, Live, Name, Stack, live_data, put};
 use sim::place::Edits;
 use sim::tech::ItemData;
+use sim::trading::{read_stack, write_stack};
 use std::io::Read;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Barrier, Mutex, mpsc};
 use std::time::{Duration, Instant};
+
+fn check_helmet(s: &Stack, enchantable: i32) {
+    assert_eq!(s.name(), "rmc_test_a:alloy_helmet");
+    assert_eq!(get(s, "minecraft:enchantable"), Some(snbt::parse(&format!("{{value:{enchantable}}}")).unwrap()));
+    assert_eq!(get(s, "minecraft:damage_resistant"), Some(snbt::parse(r##"{types:"#minecraft:is_fire"}"##).unwrap()));
+    assert_eq!(get(s, "minecraft:repairable"), Some(snbt::parse(r#"{items:"rmc_test_a:alloy_ingot"}"#).unwrap()));
+}
+
+// item-data / 物品自己的组件盖过默认的 / 盖过和去掉
+#[test]
+fn 盖过和去掉() {
+    modtest::install_test_mods();
+    let mut g = CommandGame::new();
+    g.ok("give @s rmc_test_a:alloy_helmet[enchantable={value:3}]");
+    g.ok("give @s rmc_test_a:alloy_helmet[!repairable]");
+    g.ok(r##"give @s stick[damage_resistant={types:"#minecraft:is_fire"}]"##);
+    check_helmet(g.host.items[0].as_ref().unwrap(), 3);
+    let removed = g.host.items[1].as_ref().unwrap();
+    assert_eq!(removed.name(), "rmc_test_a:alloy_helmet");
+    assert_eq!(get(removed, "minecraft:repairable"), None);
+    let stick = g.host.items[2].as_ref().unwrap();
+    assert_eq!(stick.name(), "stick");
+    assert_eq!(get(stick, "minecraft:damage_resistant"), Some(snbt::parse(r##"{types:"#minecraft:is_fire"}"##).unwrap()));
+}
+
+// item-data / 物品自己的组件盖过默认的 / 默认的不进存档
+#[test]
+fn 默认的不进存档() {
+    modtest::install_test_mods();
+    let helmet = stack("rmc_test_a:alloy_helmet", 1);
+    check_helmet(&helmet, 15);
+    let saved = write_stack(&helmet);
+    let text = saved.to_string();
+    for key in ["damage_resistant", "enchantable", "repairable"] {
+        assert!(!text.contains(key), "存档里不该有 {key}：{text}");
+    }
+    check_helmet(&read_stack(&saved).expect("读回头盔"), 15);
+}
 
 // item-data / 读写物品的数据走方法 / 写进去读出来一样
 #[test]

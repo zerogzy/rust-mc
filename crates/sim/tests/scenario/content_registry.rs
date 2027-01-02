@@ -8,16 +8,18 @@
 //! "装模组不改原版和老模块的编号"放第 10 组（要 `mcwwindows`）。
 //!
 //! 约定：
-//! - sim 的测试不能用 modtest（modtest 依赖 sim，会出两份 sim），测试模组在本文件里自己定义，
+//! - 检查注册的测试模组在本文件里自己定义，
 //!   id 用规格里的 `rmc_test_a`、`rmc_test_b`；每个场景一套自己的 init。
 //! - "启动失败" = `build_all` 返回 Err。
-//! - 除「冻结后再建一次」用局部的 `RegCell` 外，都只看 `build_all` 返回的 `Built.registry`，不碰全局注册表。
+//! - 查默认组件先装 modtest 的测试模组；检查注册只看 `Built.registry`，「冻结后再建一次」用局部的 `RegCell`。
 //! - cargo 的测试多线程并行跑；init 里要记东西时用 `thread_local!`（init 在测试自己的线程里调用）。
 
 use sim::behavior::Plain;
+use sim::commands::snbt;
+use sim::components::default_of as default_component;
 use sim::hooks::{BlockKey, Built, Env, ModDef, Registrar, build_all};
 use std::cell::RefCell;
-use world::blocks::{BlockProps, ItemProps, RegCell, Registry};
+use world::blocks::{BlockProps, ItemProps, RegCell, Registry, RepairItems};
 
 /// 建注册表，期望成功。
 fn built(mods: &[&ModDef]) -> Built {
@@ -47,6 +49,91 @@ fn assert_resolves_to(reg: &Registry, name: &str, want: &str) {
     assert_eq!(got, default_of(reg, want), "按 {name:?} 查到的应是 {want} 的默认状态");
     let f = reg.find(name).unwrap_or_else(|| panic!("find({name:?}) 应查到方块"));
     assert_eq!(f.name, want, "find({name:?}) 查到的方块");
+}
+
+// ---------------- 登记物品时写防火、附魔值和修理材料 ----------------
+
+fn check_defaults(name: &str, fire: Option<&str>, enchant: Option<&str>, repair: Option<&str>) {
+    let id = world::reg().item(name).unwrap_or_else(|| panic!("没有物品 {name}"));
+    for (key, want) in [("minecraft:damage_resistant", fire), ("minecraft:enchantable", enchant), ("minecraft:repairable", repair)] {
+        assert_eq!(default_component(id, key), want.map(|s| snbt::parse(s).unwrap()), "{name} 的 {key}");
+    }
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 写了的成为默认组件
+#[test]
+fn 写了的成为默认组件() {
+    modtest::install_test_mods();
+    check_defaults("rmc_test_a:alloy_helmet", Some(r##"{types:"#minecraft:is_fire"}"##), Some("{value:15}"), Some(r#"{items:"rmc_test_a:alloy_ingot"}"#));
+    check_defaults("rmc_test_a:plank_blade", None, Some("{value:5}"), Some(r##"{items:"#minecraft:planks"}"##));
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 没写的没有
+#[test]
+fn 没写的没有() {
+    modtest::install_test_mods();
+    check_defaults("rmc_test_a:plain_blade", None, None, None);
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 原版物品照官方的
+#[test]
+fn 原版物品照官方的() {
+    modtest::install_test_mods();
+    check_defaults("iron_sword", None, Some("{value:14}"), Some(r##"{items:"#minecraft:iron_tool_materials"}"##));
+    check_defaults("stick", None, None, None);
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 附魔值不是正数
+#[test]
+fn 附魔值不是正数() {
+    fn bad<const N: i32>(r: &mut Registrar) {
+        r.item("bad", ItemProps::of().enchantable(N));
+    }
+    fn check<const N: i32>() {
+        let e = build_err(&[&ModDef { id: "rmc_test_a", deps: &[], init: bad::<N> }]);
+        assert!(e.contains("rmc_test_a:bad") && e.contains(&N.to_string()), "附魔值 {N} 的报错：{e}");
+    }
+    check::<0>();
+    check::<-1>();
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 修理的物品没有注册
+#[test]
+fn 修理的物品没有注册() {
+    fn init(r: &mut Registrar) {
+        r.item("blade", ItemProps::of().repairable("rmc_test_a:missing"));
+    }
+    let e = build_err(&[&ModDef { id: "rmc_test_a", deps: &[], init }]);
+    assert!(e.contains("rmc_test_a:blade") && e.contains("rmc_test_a:missing"), "{e}");
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 修理的物品由后面的模组注册
+#[test]
+fn 修理的物品由后面的模组注册() {
+    fn init_a(r: &mut Registrar) {
+        r.item("blade", ItemProps::of().repairable("rmc_test_b:ingot"));
+    }
+    fn init_b(r: &mut Registrar) {
+        r.item("ingot", ItemProps::of());
+    }
+    let a = ModDef { id: "rmc_test_a", deps: &[], init: init_a };
+    let b = ModDef { id: "rmc_test_b", deps: &["rmc_test_a"], init: init_b };
+    let reg = built(&[&a, &b]).registry;
+    let blade = reg.item_of(reg.item("rmc_test_a:blade").unwrap()).unwrap();
+    let ingot = reg.item_of(reg.item("rmc_test_b:ingot").unwrap()).unwrap();
+    assert_eq!(blade.repairable, Some(RepairItems::Item(ingot.ident)));
+}
+
+// content-registry / 登记物品时写防火、附魔值和修理材料 / 修理的标签不存在
+#[test]
+fn 修理的标签不存在() {
+    fn init(r: &mut Registrar) {
+        r.item("blade", ItemProps::of().repairable("#rmc_test_a:nothing"));
+    }
+    let reg = built(&[&ModDef { id: "rmc_test_a", deps: &[], init }]).registry;
+    let blade = reg.item_of(reg.item("rmc_test_a:blade").unwrap()).unwrap();
+    let Some(RepairItems::Tag(tag)) = blade.repairable else { panic!("修理材料应是标签") };
+    assert_eq!(tag.as_str(), "rmc_test_a:nothing");
 }
 
 // ---------------- 模组的内容挂在自己的命名空间下 ----------------

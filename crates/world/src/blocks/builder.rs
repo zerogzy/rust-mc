@@ -314,6 +314,12 @@ pub struct ItemProps {
     pub max_stack: u8,
     /// 耐久，0 = 没有（`durability` 同时把堆叠数设成 1）。
     pub durability: u16,
+    /// 防火（`fireResistant`），抗 `#minecraft:is_fire` 里的伤害。
+    pub fire_resistant: bool,
+    /// 附魔值（`enchantable`），写了就得是正数。
+    pub enchantable: Option<i32>,
+    /// 铁砧上用什么修（`repairable`）。
+    pub repairable: Option<RepairItems>,
     /// 翻译键用 `block.<命名空间>.<路径>`（`useBlockDescriptionPrefix`）；默认 `item.<命名空间>.<路径>`。
     pub block_description: bool,
     /// 食物数值（`food`，mod-item-blockentity design.md D1）；None = 不能吃。
@@ -345,6 +351,13 @@ pub struct ItemProps {
     /// 挖掉一个方块、打中一下各掉几点耐久。
     pub damage_per_block: u8,
     pub damage_per_attack: u8,
+}
+
+/// 修理材料是一种物品或一个物品标签。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepairItems {
+    Item(Identifier),
+    Tag(Identifier),
 }
 
 /// 照 26.3 `Rarity`。
@@ -417,7 +430,7 @@ pub struct ItemFood {
 
 impl Default for ItemProps {
     fn default() -> Self {
-        Self { max_stack: 64, durability: 0, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
+        Self { max_stack: 64, durability: 0, fire_resistant: false, enchantable: None, repairable: None, block_description: false, food: None, consume_seconds: 1.6, drink: false, still: false, using_converts_to: None, craft_remainder: None, fuel: 0, compost: 0, armor: None, spyglass: false, map: false, rarity: Rarity::Common, weapon: None, damage_per_block: 0, damage_per_attack: 0 }
     }
 }
 
@@ -441,6 +454,29 @@ impl ItemProps {
     /// `durability`：同时堆叠数变成 1。
     pub fn durability(mut self, d: u16) -> Self {
         (self.durability, self.max_stack) = (d, 1);
+        self
+    }
+
+    /// `fireResistant`：防火。
+    pub fn fire_resistant(mut self) -> Self {
+        self.fire_resistant = true;
+        self
+    }
+
+    /// `enchantable`：附魔值。
+    pub fn enchantable(mut self, n: i32) -> Self {
+        self.enchantable = Some(n);
+        self
+    }
+
+    /// `repairable`：写物品的完整 id，或在标签的完整 id 前加 #。
+    pub fn repairable(mut self, what: &str) -> Self {
+        let tag = what.strip_prefix('#');
+        let name = tag.unwrap_or(what);
+        assert!(name.split_once(':').is_some_and(|(ns, path)| !ns.is_empty() && !path.is_empty()),
+            "repairable 的修理材料 “{what}” 必须写完整 id");
+        let id = Identifier::parse(name).unwrap_or_else(|e| panic!("repairable 的修理材料 “{what}” 不合法：{}", e.0));
+        self.repairable = Some(if tag.is_some() { RepairItems::Tag(id) } else { RepairItems::Item(id) });
         self
     }
 
@@ -681,6 +717,8 @@ pub struct Builder {
     converts: Vec<(usize, Identifier)>,
     /// 还没解析的 `craftRemainder`，同上。
     remainders: Vec<(usize, Identifier)>,
+    /// 单个修理物品等所有模组登记完再解析，标签可以没有成员。
+    repairs: Vec<(usize, Identifier)>,
     /// 登记过的流体类型（mod-fluids）。
     pub(super) fluid_types: Vec<(Identifier, super::fluids::FluidTypeProps)>,
 }
@@ -697,7 +735,7 @@ impl Builder {
             Some(r) => r.clone(),
             None => super::load(),
         };
-        Self { reg, shape_index: None, converts: Vec::new(), remainders: Vec::new(), fluid_types: Vec::new() }
+        Self { reg, shape_index: None, converts: Vec::new(), remainders: Vec::new(), repairs: Vec::new(), fluid_types: Vec::new() }
     }
 
     pub(super) fn registry_mut(&mut self) -> &mut Registry {
@@ -971,6 +1009,9 @@ impl Builder {
         if self.reg.registered_item(id.as_str()).is_some() {
             return Err(format!("物品 {id} 重复注册"));
         }
+        if let Some(n) = props.enchantable && n <= 0 {
+            return Err(format!("物品 {id} 的附魔值 {n} 必须是正数"));
+        }
         let r = &mut self.reg;
         let k = u16::try_from(r.items.len()).map_err(|_| "物品超过 65536 种".to_string())?;
         let block = match block {
@@ -997,7 +1038,10 @@ impl Builder {
         if let Some(to) = props.craft_remainder {
             self.remainders.push((r.items.len(), to));
         }
-        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, map: props.map, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
+        if let Some(RepairItems::Item(material)) = props.repairable {
+            self.repairs.push((r.items.len(), material));
+        }
+        r.items.push(Item { name: id.short(), ident: id, block, id: inv, wall: None, hanging: false, class, max_stack: props.max_stack, durability: props.durability, fire_resistant: props.fire_resistant, enchantable: props.enchantable, repairable: props.repairable, food, craft_remainder: None, fuel: props.fuel, compost: props.compost, armor: props.armor, spyglass: props.spyglass, map: props.map, rarity: props.rarity, weapon: props.weapon, damage_per_block: props.damage_per_block, damage_per_attack: props.damage_per_attack });
         r.item_names.insert(id.short(), k);
         r.item_ids.insert(id.as_str(), k);
         Ok(inv)
@@ -1099,6 +1143,12 @@ impl Builder {
                 return Err(format!("物品 {} 合成时留下的物品 {to} 没有注册", self.reg.items[i].ident));
             };
             self.reg.items[i].craft_remainder = Some(inv);
+        }
+        for (i, material) in self.repairs {
+            let Some(k) = self.reg.item_index(material.as_str()) else {
+                return Err(format!("物品 {} 的修理材料 {material} 没有注册", self.reg.items[i].ident));
+            };
+            self.reg.items[i].repairable = Some(RepairItems::Item(self.reg.items[k as usize].ident));
         }
         Ok(self.reg)
     }
@@ -1515,6 +1565,29 @@ mod tests {
         assert_eq!(r.item("rmc_test_a:widget"), Some(w));
         assert_eq!(r.item_of(w).map(|i| i.name), Some("rmc_test_a:widget"));
         assert_eq!(r.item_of(w).and_then(|i| i.block), Some(r.state(w).block));
+    }
+
+    #[test]
+    fn repair_material_kind() {
+        assert_eq!(ItemProps::of().repairable("#a:b").repairable, Some(RepairItems::Tag(id("a:b"))));
+        assert_eq!(ItemProps::of().repairable("a:b").repairable, Some(RepairItems::Item(id("a:b"))));
+    }
+
+    #[test]
+    fn invalid_repair_material_panics() {
+        for name in ["a:B", "#a:B", "b", "#a:", ":b", "##a:b"] {
+            assert!(std::panic::catch_unwind(|| ItemProps::of().repairable(name)).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn repair_material_resolves_alias() {
+        let mut b = Builder::vanilla();
+        let blade = b.item(id("a:blade"), &ItemProps::of().repairable("a:old"), None).unwrap();
+        b.alias(id("a:old"), id("a:ingot")).unwrap();
+        b.item(id("a:ingot"), &ItemProps::of(), None).unwrap();
+        let r = b.finish().unwrap();
+        assert_eq!(r.item_of(blade).unwrap().repairable, Some(RepairItems::Item(id("a:ingot"))));
     }
 
     #[test]
