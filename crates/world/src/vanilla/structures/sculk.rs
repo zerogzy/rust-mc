@@ -122,30 +122,47 @@ impl Structures {
             };
             chunks.insert((a, b), terrain);
         }
-        Some(self.sculk.get(kx, kz, || replay(g, job, area, &group, builds, chunks)))
+        // 同正常装饰一样，中心区块从延迟模板前开始，邻块读放好模板的地形。
+        // 先放的地物能改变宝藏的支撑和高度。只取中心区块，邻块和容器各由自己的装饰清单负责。
+        let mut prior = BTreeMap::new();
+        for (&(a, b), built) in &builds {
+            let end = built.jobs.partition_point(|j| (j.step, j.index) < job);
+            let earlier = &built.jobs[..end];
+            if !earlier.iter().flat_map(|j| &j.tasks).any(|t| matches!(t, Task::Feature(..) | Task::Treasure { .. } | Task::Template(_))) {
+                continue;
+            }
+            let mut around = nine(a, b).map(|(x, z)| self.terrain(g, x, z));
+            around[4] = chunks[&(a, b)].clone();
+            let biome = |x, y, z| g.noise.noise_biome(x, y, z);
+            let mut level = Region::new(&g.features, around, g.seed as i64, g.sea_level, &biome);
+            let mut random = WorldgenRandom::new(0);
+            let seed = random.set_decoration_seed(g.seed as i64, a * 16, b * 16);
+            let (mut loot, mut chests) = (Vec::new(), Vec::new());
+            for j in earlier {
+                level.begin_step(j.step as usize);
+                j.place(&g.features, &mut level, &mut random, seed, &mut loot, &mut chests);
+            }
+            prior.insert((a, b), level.center_writes().collect());
+        }
+        Some(self.sculk.get(kx, kz, || replay(g, job, area, &group, builds, chunks, prior)))
     }
 }
 
 fn replay(
     g: &Gen, job: (u8, u32), area: Vec<Coord>, group: &[Coord], builds: BTreeMap<Coord, Arc<Built>>, mut chunks: BTreeMap<Coord, Arc<FeatureChunk>>,
+    prior: BTreeMap<Coord, Vec<(structure::BlockPos, levelgen::feature::State)>>,
 ) -> Patches {
     let mut patches: BTreeMap<_, _> = area.iter().map(|&c| (c, Patch { job, cells: Vec::new(), loot: Vec::new() })).collect();
     let mut touched = HashSet::new();
     let biome = |x, y, z| g.noise.noise_biome(x, y, z);
     for at @ (cx, cz) in area {
         let Some(built) = builds.get(&at) else { continue };
-        let Some(tasks) = built.jobs.iter().find(|j| (j.step, j.index) == job) else { continue };
-        // 同区块还有别的结构时，装饰从第一片延迟的模板之前开始。重放时也只看城市之前的模板。
-        for earlier in built.jobs.iter().take_while(|j| (j.step, j.index) < job) {
-            for task in &earlier.tasks {
-                if let Task::Template(cells) = task {
-                    let chunk = chunks.get_mut(&at).unwrap();
-                    for &(p, s) in cells {
-                        Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
-                    }
-                }
-            }
+        // 本区块的前序任务也要等轮到它才可见。只写动过的格子，保留其他格子上已经蔓延过来的幽匿。
+        let chunk = chunks.get_mut(&at).unwrap();
+        for &(p, s) in prior.get(&at).into_iter().flatten() {
+            Arc::make_mut(chunk).set(&g.features, p.x, p.y, p.z, s);
         }
+        let Some(tasks) = built.jobs.iter().find(|j| (j.step, j.index) == job) else { continue };
         // 没有斑块的区块也得等轮到它再放模板，盖住前面从邻居蔓延过来的幽匿。
         if !group.contains(&at) {
             let chunk = chunks.get_mut(&at).unwrap();

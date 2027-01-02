@@ -39,7 +39,6 @@ $localModules = [ordered]@{
         'jar_compat_bridge_furniture' = 'jvmbridge' # 家具 jar、原版 jar
         'jar_compat_bridge_waddles' = 'jvmbridge'   # run/mods/ 里的 Waddles jar（走桥和移植版逐项比）
         'jar_waddles' = 'waddles'                   # run/mods/ 里的 Waddles jar
-        'jar_waddles_sounds' = 'audio'              # Waddles jar 里的声音
         'jar_structure_templates' = 'structure'     # 原版 jar 和数据包 Katters Structures v2.9.jar（找法见 crates/structure/tests/common/mod.rs）
         'jar_structure_jigsaw' = 'structure'        # 同上
         'jar_shaderpack_pilots' = 'shaderpack'      # reference/参考光影 下的 Derivative、iterationT（也可以用环境变量 RMC_SHADERPACKS 指定）
@@ -54,6 +53,7 @@ $localModules = [ordered]@{
 }
 # 单独成一个程序的集成测试（crates/<包>/tests/<名字>.rs，mods/<包>/ 下同样）里归本机的，整个程序都在本机跑：名字 → 有它的包。
 $localTests = [ordered]@{
+    'jar_waddles_sounds' = 'waddles_audio_tests' # 企鹅的真实声音，单独编译以隔离音频依赖
     'scenario_mod_resources' = 'sim'     # 窗户 jar
     'jar_recipes_loot' = 'sim'           # run/mods/ 里 8 个 Macaw 的 jar（桥、门、栅栏、灯、小径、屋顶、楼梯、活板门）
     'jar_menu_texture' = 'mcwfurnitures' # 家具 jar 里的界面贴图
@@ -161,6 +161,11 @@ try {
         }
     }
 
+    if ($Ci) {
+        & pwsh -NoProfile -File mods/incontrol/tests/test_templates.ps1
+        if ($LASTEXITCODE -ne 0) { $failed.Add("InControl 模板测试（退出码 $LASTEXITCODE）") }
+    }
+
     # 集成测试程序分两种：tests/<程序>/main.rs 合成的，按模块分两半；tests/<名字>.rs 单独的，整个归一半。
     $testTargets = @($targets | Where-Object { @($_.kind) -contains 'test' })
     $isMerged = { $_.src_path -match '[\\/]main\.rs$' }
@@ -209,6 +214,8 @@ try {
     $unitFilters = @($localUnit.Values | ForEach-Object { $_ })
 
     if ($Ci) {
+        & python -I -B -X utf8 'tools/模型比对/test_resource_audit.py'
+        if ($LASTEXITCODE -ne 0) { $failed.Add("资源审查测试（退出码 $LASTEXITCODE）") }
         # 读原版 jar 的单元测试大多要现场生成地形，很占 CPU，放在别的跑完以后单独跑一遍，不和看每刻做多少事的测试
         # （比如 scenario_gen_delta::一直在改）抢。程序是同一份，不多编；两遍的过滤串一样，合起来不多不少。
         $jarUnit = @('::jar_', 'scenario_commands_terrain_save::', 'scenario_mod_particles::jar')

@@ -2710,6 +2710,37 @@ mod tests {
         assert!(part.items.is_empty(), "副方块不应另开物品格");
     }
 
+    /// 沉浸工程 / 放在世界里的木箱 / 重启后普通和加固木箱的首尾格及中间空格都还在。
+    #[test]
+    fn placed_ie_crates_keep_items_after_restart() {
+        use testkit::*;
+        let mut level = Level::new(7);
+        let mut edits = HashMap::new();
+        let positions = [IVec3::new(-1, 65, 17), IVec3::new(2, 65, 17)];
+        for (p, name) in positions.into_iter().zip(["crate", "reinforced_crate"]) {
+            let id = world::blocks::reg().default_of(name).unwrap();
+            put(&mut edits, p, id);
+            level.adopt(p, id);
+            let slots = &mut level.entities.get_mut(&p).unwrap().items;
+            assert_eq!(slots.len(), 27);
+            slots[0] = Some(Stack::named("iron_ingot", 5).unwrap());
+            slots[26] = Some(Stack::named("diamond", 3).unwrap());
+        }
+        let root = temp_root("ie-crates");
+        write(&root, "w", &edits, world(&Inventory::default(), LevelData::capture(&level, None))).unwrap();
+        let mut restarted = Level::new(7);
+        {
+            let loaded = open(&root, "w").unwrap();
+            loaded.world.as_ref().unwrap().overworld.level.restore(&mut restarted, &loaded.edits);
+        }
+        fs::remove_dir_all(&root).unwrap();
+        for p in positions {
+            let slots = &restarted.entities[&p].items;
+            assert_eq!(slots.len(), 27, "重启后 {p} 的木箱格数");
+            assert_eq!(slots, &level.entities[&p].items);
+        }
+    }
+
     #[test]
     fn level_round_trip() {
         let mut lv = Level::new(1);

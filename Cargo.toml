@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "mods/*", "mods/*/dll", "crates/modtest/ai_dll", "mods/real_earth/earth", "mods/physics_structures/phys", "mods/cc_system_devices/computer"]
+members = ["crates/*", "mods/*", "mods/*/dll", "crates/modtest/ai_dll", "mods/real_earth/earth", "mods/physics_structures/phys", "mods/cc_system_devices/computer", "mods/waddles/tests"]
 # 见 crates/engine/Cargo.toml
 exclude = ["crates/engine"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 
 [workspace.dependencies]

@@ -1,0 +1,14 @@
+[package]
+name = "waddles_audio_tests"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# 单独编译真实声音测试。game 的依赖检查遍历锁文件，包含模组的开发依赖。
+[[test]]
+name = "jar_waddles_sounds"
+path = "audio/jar_waddles_sounds.rs"
+
+[dev-dependencies]
+audio = { path = "../../../crates/audio" }
+modjar = { workspace = true }

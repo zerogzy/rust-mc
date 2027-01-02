@@ -241,7 +241,7 @@ impl Renderer {
                 skins.into_iter().for_each(|s| e.put_skin(s));
                 Some(e)
             };
-            let mobs = mobs::MobRenderer::new(&gpu, mobs)?;
+            let mobs = mobs::MobRenderer::new(&gpu, mobs, gui.atlas_view())?;
             let models = models::ModelRenderer::new(&gpu)?;
             let buffers = terrain.shadow_buffers();
             let shadow = shadow::ShadowMap::new(&gpu, buffers, terrain.cutout_sources())?;
@@ -408,7 +408,7 @@ impl Renderer {
     pub fn set_mobs(&mut self, m: &MobModels) -> Result<(), vk::Result> {
         debug_assert!(self.pack.is_none(), "换动物贴图前先关光影包");
         unsafe { self.gpu.device.device_wait_idle()? };
-        let new = mobs::MobRenderer::new(&self.gpu, m)?;
+        let new = mobs::MobRenderer::new(&self.gpu, m, self.gui.atlas_view())?;
         std::mem::replace(&mut self.mobs, new).destroy(&self.gpu);
         Ok(())
     }
@@ -689,6 +689,8 @@ impl Renderer {
             dev.cmd_reset_query_pool(cmd, f.queries, 0, QUERIES);
             dev.cmd_write_timestamp2(cmd, vk::PipelineStageFlags2::TOP_OF_PIPE, f.queries, 0);
             let queries = f.queries;
+            // 实体和生物会采样同一张图集，首帧也得先上传再画世界。
+            self.gui.prepare(&dev, cmd, fi, extent, gui);
 
             self.terrain.record_uploads(&dev, cmd, fi, removals, meshes, lights, world.map(|w| &w.0.texture_updates[..]).unwrap_or(&[]), world.and_then(|w| w.0.climate.as_ref()), world.map(|w| &w.0.cover), world.map(|w| w.0));
             if let Some(e) = &mut self.entities {
@@ -826,7 +828,6 @@ impl Renderer {
             let mut src = final_hdr.unwrap_or(2);
             let mut pipeline = self.blit.pipeline;
             let total = gui.verts.len() as u32;
-            self.gui.prepare(&dev, cmd, fi, extent, gui);
             // 交换链的图里现在是什么（布局、阶段、访问）；还没画过。
             let mut held = (vk::ImageLayout::UNDEFINED, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::NONE);
             if world.is_some() && std::mem::take(&mut self.bare.wanted) && self.bare.pending.is_none() {
