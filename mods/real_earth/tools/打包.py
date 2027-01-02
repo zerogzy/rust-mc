@@ -9,7 +9,7 @@ from PIL import Image
 
 src = Path(sys.argv[1])
 q = int(sys.argv[2]) if len(sys.argv) > 2 else 82
-out = Path(__file__).resolve().parents[2] / "mods/real_earth/data/map/world.bin"
+out = Path(__file__).resolve().parents[1] / "data/map/world.bin"
 N, S = 64, 256
 level = {(x, y): Image.open(src / f"{x}_{y}.png").convert("RGB") for y in range(N) for x in range(N)}
 levels = []

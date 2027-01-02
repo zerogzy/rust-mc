@@ -5,7 +5,7 @@
 import glob, json, os, re, shutil, sys, zipfile
 LIB = os.path.abspath(sys.argv[1])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-MOD = "../../mods/cc_system_devices"
+MOD = ".."
 CC, SYS = "computercraft", "cc_system_devices"
 JAR = zipfile.ZipFile(glob.glob(f"{LIB}/cc_tweaked/原始文件/cc-tweaked-*.jar")[0])
 NAMES = set(JAR.namelist())

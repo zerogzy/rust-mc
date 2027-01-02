@@ -5,7 +5,7 @@
 import json, os, shutil, sys
 SRC = os.path.abspath(sys.argv[1])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-MOD = "../../mods/sophisticatedbackpacks"
+MOD = ".."
 NS = "sophisticatedbackpacks"
 B = SRC + "/sophisticatedbackpacks/资源/assets/sophisticatedbackpacks"
 C = SRC + "/sophisticatedcore/资源/assets/sophisticatedcore"

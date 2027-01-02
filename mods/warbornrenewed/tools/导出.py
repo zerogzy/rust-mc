@@ -6,7 +6,7 @@
 import json, os, shutil, struct, sys
 SRC = os.path.abspath(sys.argv[1])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-MOD = "../../mods/warbornrenewed"
+MOD = ".."
 NS = "warbornrenewed"
 A = SRC + "/assets/warbornrenewed"
 files = {}

@@ -7,8 +7,8 @@ import collections, glob, io, json, os, re, shutil, sys
 from PIL import Image
 SRC = os.path.abspath(sys.argv[1])
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-ENG = "../../crates"
-MOD = "../../mods/refurbished_furniture"
+ENG = "../../../crates"
+MOD = ".."
 R = SRC + "/源码/common/src/main/resources/assets/refurbished_furniture"
 G = SRC + "/源码/neoforge/src/generated/resources"
 GA = G + "/assets/refurbished_furniture"

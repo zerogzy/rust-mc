@@ -1,5 +1,6 @@
 # 从 WarbornArmorSets.java 抽出每件护甲的数据（导出.py 用）。
 import re, sys, json
+from pathlib import Path
 src = open(sys.argv[1], encoding="utf8").read()
 out = []
 for m in re.finditer(r"\.(helmet|chestplate|leggings|boots)\(\s*piece -> (.*?)\n            \)", src, re.S):
@@ -12,6 +13,7 @@ for m in re.finditer(r"\.(helmet|chestplate|leggings|boots)\(\s*piece -> (.*?)\n
         model=g(r'model\("warbornrenewed:geo/([^"]+)\.geo\.json"'), tex=g(r'texture\("warbornrenewed:textures/([^"]+)\.png"'),
         anim=g(r'animation\("warbornrenewed:animations/([^"]+)\.animation\.json"'), shader=g(r'nvgShader\("warbornrenewed:shaders/post/([^"]+)\.json"'),
         rarity=g(r"Rarity\.(\w+)"), nvg="withNVG()" in body, bones=g(r"bones\(bones -> ([^\n]+)\)\n"), attrs=attrs))
-json.dump(out, open("护甲表.json", "w", encoding="utf8"), ensure_ascii=False, indent=0)
+with Path(__file__).resolve().with_name("护甲表.json").open("w", encoding="utf8") as f:
+    json.dump(out, f, ensure_ascii=False, indent=0)
 print(len(out))
 for o in out: print(o["name"], o["kind"], o["mat"], o["model"], o["tex"], o["anim"], o["shader"], o["rarity"], o["attrs"])

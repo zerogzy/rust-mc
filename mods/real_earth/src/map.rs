@@ -10,7 +10,7 @@ const AROUND: f64 = 40_075_016.7;
 /// 底图有几级（最后一级 64×64 块）。
 const LEVELS: i32 = 7;
 
-/// 打包的世界图（tools/地图/打包.py）：先是各块的起点，再是每块一张 webp。
+/// 打包的世界图（mods/real_earth/tools/打包.py）：先是各块的起点，再是每块一张 webp。
 static PACK: &[u8] = include_bytes!("../data/map/world.bin");
 
 static PLACES: LazyLock<Vec<Place>> = LazyLock::new(|| {
