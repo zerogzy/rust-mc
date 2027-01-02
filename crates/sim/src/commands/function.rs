@@ -439,6 +439,8 @@ pub(crate) struct Library {
     pub failed: Vec<(String, String)>,
     pub advancements: Arc<advancement::Book>,
     pub book: Arc<TagBook>,
+    /// 配方整表回退时，点火仍按上次发布的提供器及其依赖求值。
+    pub previous_fuels: Option<Arc<TagBook>>,
     pub setup: Setup,
 }
 
@@ -465,14 +467,18 @@ impl Library {
         let packs = Arc::new(packs);
         let mut loot = Loot::new(vanilla, packs.clone(), vanilla_at, enchants, before.map(|b| &*b.book.loot));
         loot.load_fuels(&book);
-        loot.check_recipe_sync(before.map(|b| &*b.book.loot));
+        let previous_fuels = if loot.check_recipe_sync(before.map(|b| &*b.book.loot)) {
+            None
+        } else {
+            before.map(|b| b.previous_fuels.as_ref().unwrap_or(&b.book).clone())
+        };
         book.loot = Arc::new(loot);
         book.loot.check(&book);
         book.enchantments = Arc::new(book.loot.enchantments(&book));
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
         let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();
-        let mut lib = Self { book: Arc::new(book), setup, advancements, failed, ..Default::default() };
+        let mut lib = Self { book: Arc::new(book), previous_fuels, setup, advancements, failed, ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {

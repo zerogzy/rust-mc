@@ -574,15 +574,16 @@ impl Loot {
     }
 
     /// 服务端不能发布客户端装不下的表。整表超限时连同命令名单一起保留。
-    pub(super) fn check_recipe_sync(&mut self, before: Option<&Loot>) {
+    pub(super) fn check_recipe_sync(&mut self, before: Option<&Loot>) -> bool {
         if self.world_table.0.is_none() || self.world_table.recipe_bytes().is_some() {
-            return;
+            return true;
         }
         warn("世界配方表超出同步上限，保留原有配方和名单");
         self.world_table = before.map(|old| old.world_table.clone()).unwrap_or_default();
         let names = before.map(|old| old.recipes().clone()).unwrap_or_else(||
             vanilla_recipes().map(|(n, shows, _)| (full_id(n), shows)).collect());
         let _ = self.recipes.set(names);
+        false
     }
 
     /// CookingFuel 的燃烧刻数取自数字提供器。按炉种分别求值，常量不能再除以二。

@@ -530,7 +530,7 @@ impl Commands {
         state: crate::hooks::World, random: u64, fallback: (i32, f32)) -> (i32, f32)
     {
         use numbers::{Kind, NumCtx};
-        let book = &self.lib.book;
+        let book = self.lib.previous_fuels.as_ref().unwrap_or(&self.lib.book);
         let mut cx = NumCtx {
             budget: Some((65536, 0)),
             book, scoreboard: &self.scoreboard, storage: &self.storage, this: None, target: None,
