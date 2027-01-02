@@ -831,3 +831,13 @@ fn ride_tick_keeps_parked_display_and_marker_passengers_linked() {
     assert_eq!(mounts(&rig), expected);
     assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
 }
+
+#[test]
+fn loot_reads_the_remote_target_and_predicate_keeps_the_executor() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.ok("execute in rmc_test:cave run summon pig 3 64 2");
+    rig.ok("loot give @s kill @e[type=pig,limit=1]");
+    let out = rig.ok(r#"execute in rmc_test:cave if predicate {type:"entity_properties",entity:"this",predicate:{entity_type:"minecraft:player",location:{dimension:"rmc_test:cave"}}}"#);
+    assert_eq!(out.results, [(true, 1)]);
+    assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
+}

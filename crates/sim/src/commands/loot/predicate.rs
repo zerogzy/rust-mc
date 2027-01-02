@@ -1,12 +1,14 @@
 //! 位置、方块、流体、实体、伤害的谓词，照原版 26.3 `advancements/predicates/*`、`advancements/predicates/entity/*`。
 //! 引擎答不出来的（结构、统计、看着谁、按着什么键）不成立（design.md D6、D8）。
+//! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/execute.rs`。
+//! 改动：在实体所在世界读取实体状态，位置谓词仍按原版在战利品上下文的世界检查。
 
 use super::Env;
 use super::cond::fits;
 use super::read::{P, R, boolean, ids, list, map, opt, string, unknown};
 use crate::commands::advancement::Want;
 use crate::commands::args::{Bounds, Members};
-use crate::commands::entity::{self, EType, EntityId};
+use crate::commands::entity::{self, EType, Entity, EntityId};
 use crate::commands::exec::Ctx;
 use crate::commands::ids::{Registry, vanilla};
 use crate::commands::item_test::{ItemPredicate, bounds};
@@ -23,6 +25,11 @@ use world::blocks::{NO_FLUID, WATER, fluid, reg};
 pub(in crate::commands) type At = Arc<dyn Fn(&mut Env, DVec3) -> bool + Send + Sync>;
 /// 哪个实体，从哪里看（`distance` 要）。
 pub(in crate::commands) type Test = Arc<dyn Fn(&mut Env, EntityId, Option<DVec3>) -> bool + Send + Sync>;
+
+/// 只看实体本身的条件。
+fn entity_check(f: impl Fn(&mut Ctx, Entity) -> bool + Send + Sync + 'static) -> Test {
+    Arc::new(move |e, who, _| e.read_entity(who, &f).unwrap_or(false))
+}
 
 /// `MinMaxBounds.Doubles.CODEC`
 fn doubles(t: &Tag) -> R<Bounds<f64>> {
@@ -245,7 +252,7 @@ impl P<'_> {
             {
                 return false;
             }
-            if dimension.as_ref().is_some_and(|d| d != "minecraft:overworld") || structures {
+            if dimension.as_ref().is_some_and(|d| d != e.c.host.level().dimension.as_str()) || structures {
                 return false;
             }
             let p = cell(at);
@@ -330,6 +337,9 @@ impl P<'_> {
             parts.push((rank, part));
         }
         parts.sort_by_key(|p| p.0);
+        if parts.is_empty() {
+            return Ok(entity_check(|_, _| true));
+        }
         Ok(Arc::new(move |e, who, from| parts.iter().all(|(_, f)| f(e, who, from))))
     }
 
@@ -347,37 +357,35 @@ impl P<'_> {
                         None => set.extend(EType::parse(&id).map_err(|()| format!("Failed to get element {id}"))?),
                     }
                 }
-                Arc::new(move |e, who, _| entity::get(e.c.cmds, e.c.host, who).is_some_and(|x| set.contains(&x.ty)))
+                entity_check(move |_, x| set.contains(&x.ty))
             }
             "location" => {
                 let f = self.place_test(t)?;
-                Arc::new(move |e, who, _| entity::get(e.c.cmds, e.c.host, who).is_some_and(|x| f(e, x.pos)))
+                Arc::new(move |e, who, _| e.read_entity(who, |_, x| x.pos).is_some_and(|pos| f(e, pos)))
             }
             // 脚下那一格的中心
             "stepping_on" | "movement_affected_by" => {
                 let (f, step) = (self.place_test(t)?, name == "stepping_on");
                 Arc::new(move |e, who, _| {
-                    let Some(x) = entity::get(e.c.cmds, e.c.host, who) else { return false };
-                    if step && !on_ground(e.c, who) {
-                        return false;
-                    }
                     let down = if step { 1e-5 } else { 0.500001 };
-                    f(e, cell(x.pos - DVec3::Y * down).as_dvec3() + DVec3::splat(0.5))
+                    let pos = e.read_entity(who, |c, x| {
+                        (!step || on_ground(c, who)).then(|| cell(x.pos - DVec3::Y * down).as_dvec3() + DVec3::splat(0.5))
+                    }).flatten();
+                    pos.is_some_and(|pos| f(e, pos))
                 })
             }
             "distance" => {
                 let near = self.distance_test(t)?;
                 Arc::new(move |e, who, from| {
-                    let (Some(from), Some(x)) = (from, entity::get(e.c.cmds, e.c.host, who)) else { return false };
-                    near(from - x.pos)
+                    from.is_some_and(|from| e.read_entity(who, |_, x| near(from - x.pos)).unwrap_or(false))
                 })
             }
             "movement" => {
                 let c = map(t)?;
                 let axis = [opt_doubles(c, "x")?, opt_doubles(c, "y")?, opt_doubles(c, "z")?];
                 let (speed, flat, up, fall) = (opt_doubles(c, "speed")?, opt_doubles(c, "horizontal_speed")?, opt_doubles(c, "vertical_speed")?, opt_doubles(c, "fall_distance")?);
-                Arc::new(move |e, who, _| {
-                    let (v, dropped) = motion(e.c, who);
+                entity_check(move |c, x| {
+                    let (v, dropped) = motion(c, x.id);
                     let v = v * 20.0;
                     axis.iter().zip(v.to_array()).all(|(b, v)| b.has(v)) && speed.has_square(v.length_squared()) && flat.has_square(v.x * v.x + v.z * v.z) && up.has(v.y.abs()) && fall.has(dropped)
                 })
@@ -392,9 +400,9 @@ impl P<'_> {
                     Ok((id, opt_ints(c, "amplifier")?, opt_ints(c, "duration")?, opt(c, "ambient", boolean)?, opt(c, "visible", boolean)?))
                 };
                 let want = map(t)?.iter().map(one).collect::<R<Vec<_>>>()?;
-                Arc::new(move |e, who, _| {
-                    let now = entity_nbt::save(e.c.cmds, e.c.host, who).unwrap_or_default();
-                    let living = matches!(who, EntityId::Player(_) | EntityId::Mob(_));
+                entity_check(move |c, x| {
+                    let now = entity_nbt::save(c.cmds, c.host, x.id).unwrap_or_default();
+                    let living = matches!(x.id, EntityId::Player(_) | EntityId::Mob(_));
                     let have: &[Tag] = match now.get("active_effects") {
                         Some(Tag::List(l)) => l,
                         _ => &[],
@@ -409,7 +417,7 @@ impl P<'_> {
             }
             "nbt" => {
                 let want = nbt(t)?;
-                Arc::new(move |e, who, _| entity_nbt::for_test(e.c.cmds, e.c.host, who).is_some_and(|t| want.matches(Some(&Tag::Compound(t)))))
+                entity_check(move |c, x| entity_nbt::for_test(c.cmds, c.host, x.id).is_some_and(|t| want.matches(Some(&Tag::Compound(t)))))
             }
             "flags" => self.flags(map(t)?)?,
             "equipment" => {
@@ -419,14 +427,14 @@ impl P<'_> {
                 for (k, i) in at {
                     want.extend(opt(c, k, |t| ItemPredicate::read(t, self.book))?.map(|p| (i, p)));
                 }
-                Arc::new(move |e, who, _| {
-                    matches!(who, EntityId::Player(_) | EntityId::Mob(_)) && want.iter().all(|(i, p)| fits(p, &slots::entity_item(e.c, who, *i).flatten()))
+                entity_check(move |c, x| {
+                    matches!(x.id, EntityId::Player(_) | EntityId::Mob(_)) && want.iter().all(|(i, p)| fits(p, &slots::entity_item(c, x.id, *i).flatten()))
                 })
             }
             "slots" => {
                 let one = |(k, t): (&String, &Tag)| Ok((slots::named(k).ok_or_else(|| format!("Unknown element name:{k}"))?, ItemPredicate::read(t, self.book)?));
                 let want = map(t)?.iter().map(one).collect::<R<Vec<_>>>()?;
-                Arc::new(move |e, who, _| want.iter().all(|(l, p)| l.iter().any(|i| slots::entity_item(e.c, who, *i).is_some_and(|s| fits(p, &s)))))
+                entity_check(move |c, x| want.iter().all(|(l, p)| l.iter().any(|i| slots::entity_item(c, x.id, *i).is_some_and(|s| fits(p, &s)))))
             }
             "periodic_tick" => {
                 let n = super::read::int(t)?;
@@ -434,9 +442,9 @@ impl P<'_> {
                     return Err(format!("Value must be positive: {n}"));
                 }
                 // 引擎的实体不记活了多少刻，用世界的时间
-                Arc::new(move |e, who, _| match who {
-                    EntityId::Player(p) => e.c.host.body(p).is_some_and(|p| p.tick_count as i64 % n as i64 == 0),
-                    _ => e.c.host.level().time as i64 % n as i64 == 0,
+                entity_check(move |c, x| match x.id {
+                    EntityId::Player(p) => c.host.body(p).is_some_and(|p| p.tick_count as i64 % n as i64 == 0),
+                    _ => c.host.level().time as i64 % n as i64 == 0,
                 })
             }
             "vehicle" => related("vehicle", self.entity_test(t)?),
@@ -448,14 +456,14 @@ impl P<'_> {
             }
             "team" => {
                 let team = string(t)?;
-                Arc::new(move |e, who, _| e.c.cmds.team_of(who).is_some_and(|(n, _)| *n == team))
+                entity_check(move |c, x| c.cmds.team_of(x.id).is_some_and(|(n, _)| *n == team))
             }
             "entity_tags" => {
                 let c = map(t)?;
                 let l = |k: &str| opt(c, k, |t| super::read::all(t, string));
                 let (any, all, none) = (l("any_of")?, l("all_of")?, l("none_of")?);
-                Arc::new(move |e, who, _| {
-                    let tags = e.c.cmds.tags(who);
+                entity_check(move |c, x| {
+                    let tags = c.cmds.tags(x.id);
                     let has = |s: &String| tags.is_some_and(|t| t.contains(s));
                     any.as_ref().is_none_or(|l| l.iter().any(has)) && !none.as_ref().is_some_and(|l| l.iter().any(has)) && all.as_ref().is_none_or(|l| l.iter().all(has))
                 })
@@ -463,9 +471,9 @@ impl P<'_> {
             // 实体只带写成一个 id 的组件（`villager/variant`），由实体类自己说（`EntityClass::component`）；别的都没有
             "components" | "predicates" => {
                 let wants: Vec<(String, Vec<String>)> = map(t)?.iter().map(|(k, v)| (crate::commands::full_id(k), ids(v).unwrap_or_default())).collect();
-                Arc::new(move |e, who, _| {
-                    let has = |key: &str| match who {
-                        EntityId::Mob(n) => e.c.host.mobs().get(n).and_then(|m| m.component(key)),
+                entity_check(move |c, x| {
+                    let has = |key: &str| match x.id {
+                        EntityId::Mob(n) => c.host.mobs().get(n).and_then(|m| m.component(key)),
                         _ => None,
                     };
                     wants.iter().all(|(k, l)| has(k).is_some_and(|v| l.contains(&v)))
@@ -474,16 +482,16 @@ impl P<'_> {
             "type_specific/player" => self.player(map(t)?)?,
             "type_specific/sheep" => {
                 let sheared = opt(map(t)?, "sheared", boolean)?;
-                Arc::new(move |e, who, _| {
-                    let EntityId::Mob(n) = who else { return false };
-                    e.c.host.mobs().get(n).is_some_and(|m| m.kind == MobKind::Sheep && sheared.is_none_or(|v| v == m.has(flag::SHEARED)))
+                entity_check(move |c, x| {
+                    let EntityId::Mob(n) = x.id else { return false };
+                    c.host.mobs().get(n).is_some_and(|m| m.kind == MobKind::Sheep && sheared.is_none_or(|v| v == m.has(flag::SHEARED)))
                 })
             }
             "type_specific/cube_mob" => {
                 let size = opt_ints(map(t)?, "size")?;
-                Arc::new(move |e, who, _| {
-                    let EntityId::Mob(n) = who else { return false };
-                    e.c.host.mobs().get(n).and_then(crate::mob::Mob::cube_size).is_some_and(|v| size.has(v))
+                entity_check(move |c, x| {
+                    let EntityId::Mob(n) = x.id else { return false };
+                    c.host.mobs().get(n).and_then(crate::mob::Mob::cube_size).is_some_and(|v| size.has(v))
                 })
             }
             // 引擎没有这些实体
@@ -500,22 +508,23 @@ impl P<'_> {
         let f = |k: &str| opt(c, k, boolean);
         let (ground, fire, sneak, sprint, swim, fly) = (f("is_on_ground")?, f("is_on_fire")?, f("is_sneaking")?, f("is_sprinting")?, f("is_swimming")?, f("is_flying")?);
         let (baby, wet, glide) = (f("is_baby")?, f("is_in_water")?, f("is_fall_flying")?);
-        Ok(Arc::new(move |e, who, _| {
+        Ok(entity_check(move |c, x| {
+            let who = x.id;
             let is = |want: Option<bool>, now: bool| want.is_none_or(|v| v == now);
             let alive = matches!(who, EntityId::Player(_) | EntityId::Mob(_));
-            let gliding = matches!(who, EntityId::Player(n) if e.c.host.body(n).is_some_and(|p| p.pose == Pose::Gliding));
-            if !is(ground, on_ground(e.c, who)) || alive && !is(glide, gliding) {
+            let gliding = matches!(who, EntityId::Player(n) if c.host.body(n).is_some_and(|p| p.pose == Pose::Gliding));
+            if !is(ground, on_ground(c, who)) || alive && !is(glide, gliding) {
                 return false;
             }
             match who {
                 EntityId::Player(n) => {
-                    let Some(p) = e.c.host.body(n) else { return false };
+                    let Some(p) = c.host.body(n) else { return false };
                     // 引擎不记“在游泳”，在水里疾跑着趴下就是
                     let swims = p.pose == Pose::Crawling && p.water > 0.0 && p.sprinting;
                     is(fire, p.vitals.fire > 0) && is(sneak, p.crouching) && is(sprint, p.sprinting) && is(swim, swims) && is(fly, p.flying) && is(wet, p.water > 0.0) && is(baby, false)
                 }
                 EntityId::Mob(n) => {
-                    let Some(m) = e.c.host.mobs().get(n) else { return false };
+                    let Some(m) = c.host.mobs().get(n) else { return false };
                     let still = [fire, sneak, sprint, swim, fly].iter().all(|w| is(*w, false));
                     still && is(wet, m.wet) && is(baby, m.baby())
                 }
@@ -541,12 +550,12 @@ impl P<'_> {
         };
         let advancements = opt(c, "advancements", |t| map(t)?.iter().map(|(k, t)| Ok((crate::commands::full_id(k), want(t)?))).collect::<R<Vec<_>>>())?.unwrap_or_default();
         let never = c.contains_key("looking_at") || c.contains_key("input");
-        Ok(Arc::new(move |e, who, _| {
-            if !who.is_player() || never || entity::get(e.c.cmds, e.c.host, who).is_none() {
+        Ok(entity_check(move |c, x| {
+            if !x.id.is_player() || never {
                 return false;
             }
             // 配方、进度一人一份，要换他上来才看得到
-            entity::on(e.c.cmds, e.c.host, who, |cmds, host| {
+            entity::on(c.cmds, c.host, x.id, |cmds, host| {
                 let p = host.player();
                 let mode = match p.mode {
                     GameMode::Survival => "survival",

@@ -1,10 +1,13 @@
 //! `loot`，照抄原版 26.3 `LootCommand`；方块的 `LootTable`（`RandomizableContainer.unpackLootTable`）也在这里装。
+//! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/command_host/loot.rs`、
+//! `crates/horizon-client/src/game/administration/commands/execute.rs` 和 `crates/horizon-gameplay/src/commands/loot.rs`。
+//! 改动：到目标世界读取死亡掉落表，按原版在执行世界用执行坐标掷表；发放物品时到收件人的世界。
 
 use super::item::container;
 use super::{Res, loaded_pos};
 use crate::commands::args::Ty;
 use crate::commands::entities::ItemView;
-use crate::commands::entity::{EType, EntityId, kind_id};
+use crate::commands::entity::{self, EType, EntityId, kind_id};
 use crate::commands::exec::{Ctx, Tally, Who};
 use crate::commands::ids::{Registry, vanilla};
 use crate::commands::loot::{Kind, Params};
@@ -153,15 +156,17 @@ fn mine(c: &mut Ctx, at: IVec3, mut p: Params) -> Res<(Vec<Stack>, String)> {
 
 /// `dropKillLoot`
 fn kill(c: &mut Ctx, s: &Source, target: EntityId) -> Res<(Vec<Stack>, String)> {
-    let id = match crate::commands::entity::get(c.cmds, c.host, target).map(|e| e.ty) {
-        Some(EType::Player) => "minecraft:player".to_string(),
-        Some(EType::Mob(k)) => kind_id(k),
-        // 掉落物、标记、展示实体、交互实体都没有表
-        _ => return Err(err_with("commands.drop.no_loot_table.entity", vec![c.name(target)])),
-    };
-    let own = |k: &str| c.cmds.extra.get(&target).and_then(|e| e.get(k)).cloned();
-    // `DeathLootTableSeed` 只在真死的时候用，命令掷的时候不看
-    let table = own("DeathLootTable").and_then(|t| t.as_str().map(crate::commands::full_id)).unwrap_or_else(|| id.replacen(':', ":entities/", 1));
+    let table = c.beside(target, |c| {
+        let id = match entity::get(c.cmds, c.host, target).map(|e| e.ty) {
+            Some(EType::Player) => "minecraft:player".to_string(),
+            Some(EType::Mob(k)) => kind_id(k),
+            // 掉落物、标记、展示实体、交互实体都没有表
+            _ => return Err(err_with("commands.drop.no_loot_table.entity", vec![c.name(target)])),
+        };
+        // `DeathLootTableSeed` 只在真死的时候用，命令掷的时候不看
+        let own = c.cmds.extra.get(&target).and_then(|e| e.get("DeathLootTable"));
+        Ok(own.and_then(|t| t.as_str().map(crate::commands::full_id)).unwrap_or_else(|| id.replacen(':', ":entities/", 1)))
+    })?;
     let p = Params {
         origin: s.pos,
         this: Some(target),
@@ -184,7 +189,8 @@ fn place(c: &mut Ctx, s: &Source, a: &Args, drops: &[Stack], used: &mut Used) ->
         for d in drops {
             for &e in &who {
                 // 放进了一些就算
-                if c.on_settled(e, |c| c.host.give(d.clone())) < d.count {
+                let left = c.beside(e, |c| Ok(c.on_settled(e, |c| c.host.give(d.clone()))))?;
+                if left < d.count {
                     used.track(Some(d.clone()));
                 }
             }
@@ -309,7 +315,7 @@ pub(in crate::commands) fn unpack(c: &mut Ctx, at: IVec3, who: Option<EntityId>)
         c.on(e, |c| {
             c.fire(Trigger::ContainerLoot, &Done { id: crate::commands::full_id(&table), ..Done::default() });
             c.host.player().attribute_value(crate::attribute::LUCK) as f32
-        })
+        }).unwrap_or(0.0)
     });
     let p = Params { origin: at.as_dvec3() + DVec3::splat(0.5), this, luck, ..Params::default() };
     for (i, s) in c.roll_into(&t, p, seed, free) {

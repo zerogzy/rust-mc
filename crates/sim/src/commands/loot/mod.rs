@@ -2,6 +2,8 @@
 //! `world/level/storage/loot`。和 `sim::loot`（给模组 jar 掉落用的旧引擎）是两回事。
 //!
 //! 每一份都解析成闭包。引用别的 id 时只记 id，用到时再去 [`Loot`] 里找，所以可以互相引用；绕回自己时写警告、当没有。
+//! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/execute.rs`。
+//! 改动：只在读取实体的回调期间切换世界，保留掷表的世界和原点，访问失败视作没有实体数据。
 
 pub(super) mod arg;
 mod cond;
@@ -27,7 +29,7 @@ pub(super) use item::{HOLDING, Item};
 pub(super) use read::P;
 
 use super::advancement::Advancement;
-use super::entity::EntityId;
+use super::entity::{self, Entity, EntityId};
 use super::exec::Ctx;
 use super::full_id;
 use super::function::{TagBook, members, tag_files};
@@ -645,6 +647,11 @@ pub(crate) struct Env<'e, 'a> {
 }
 
 impl Env<'_, '_> {
+    /// 读实际实体，返回后仍在战利品上下文的世界。
+    fn read_entity<T>(&mut self, who: EntityId, read: impl FnOnce(&mut Ctx, Entity) -> T) -> Option<T> {
+        self.c.beside(who, |c| Ok(entity::get(c.cmds, c.host, who).map(|entity| read(c, entity)))).ok().flatten()
+    }
+
     /// 进到 id 引用的那一份里；没有、绕回来了是 `other`。
     pub(super) fn follow<T>(&mut self, kind: Kind, id: &str, other: T, f: impl FnOnce(&mut Self, Made) -> T) -> T {
         let book = self.book.clone();
