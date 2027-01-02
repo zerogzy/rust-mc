@@ -1512,7 +1512,7 @@ impl Edits<'_> {
         if crate::behavior::any() || self.lv.hooks.block_calls.has_placed() {
             return self.mod_changed(p, was, id);
         }
-        Some(true)
+        Some(self.get(p) == id)
     }
 
     /// Level.updateNeighbourForOutputSignal：旁边（或隔一个实心方块）的比较器重算。
@@ -1641,7 +1641,7 @@ impl Edits<'_> {
         self.destroy_with_limit(p, id, tool, drop, who, crate::behavior::UPDATE_LIMIT);
     }
 
-    pub(crate) fn destroy_with_limit(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>, limit: u32) {
+    pub(crate) fn destroy_with_limit(&mut self, p: IVec3, id: BlockId, tool: Slot, drop: bool, who: Option<&crate::hooks::Actor>, limit: u32) -> bool {
         self.drop_by(p, id, tool, drop, who);
         if kind(id) != Kind::Fire {
             self.lv.events.push(Event::Broke { pos: p, id });
@@ -1654,6 +1654,7 @@ impl Edits<'_> {
         if changed {
             self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: who });
         }
+        changed
     }
 
     /// [`Self::destroy_by`] 里掉东西的那一段（`Block.playerDestroy`）：算掉落、过掉落事件、掉出来，方块不动。

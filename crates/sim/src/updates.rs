@@ -195,18 +195,24 @@ impl Edits<'_> {
     }
 
     /// `DefaultRedstoneWireEvaluator.updatePowerStrength`。`id` 是这一格原来的线（刚拆掉时那一格已经不是它了）。
-    pub(crate) fn wire_strength(&mut self, p: IVec3, id: BlockId) {
+    pub(crate) fn wire_strength(&mut self, p: IVec3, id: BlockId, placing: bool) {
         let want = self.wire_target(p);
         if num(id, "power") == want as u32 {
             return;
         }
         if self.get(p) == id {
-            self.put(p, crate::place::with(id, "power", &want.to_string()));
-            // `setBlock(…, 2)` 只发形状更新；别的方块的形状都不看线有多亮，只有侦测器要起反应
-            for d in crate::place::UPDATE_ORDER {
-                let q = p + vec(d);
-                let n = self.get(q);
-                self.observe(q, n, opposite(d));
+            let powered = crate::place::with(id, "power", &want.to_string());
+            self.put(p, powered);
+            if placing {
+                // 放下当场带电相当于内层 setBlock(…, 2)，不继承放置的标志和深度。
+                self.shape_phases(p, id, powered, crate::behavior::UPDATE_CLIENTS, crate::behavior::UPDATE_LIMIT - 1);
+            } else {
+                // 平时只有功率变化，照旧只通知侦测器。
+                for d in crate::place::UPDATE_ORDER {
+                    let q = p + vec(d);
+                    let n = self.get(q);
+                    self.observe(q, n, opposite(d));
+                }
             }
         }
         let mut all = [p; 7];
@@ -255,7 +261,7 @@ impl Edits<'_> {
         }
         match kind(id) {
             Kind::Wire if !r.same_block(was, id) => {
-                self.wire_strength(p, id);
+                self.wire_strength(p, id, true);
                 self.around_all(p, &[UP, DOWN]);
                 self.notify_corners(p);
             }
@@ -286,7 +292,7 @@ impl Edits<'_> {
             _ if pushed => {}
             Kind::Wire => {
                 self.around_all(p, &DIRECTIONS);
-                self.wire_strength(p, was);
+                self.wire_strength(p, was, false);
                 self.notify_corners(p);
             }
             Kind::Torch | Kind::WallTorch => self.around_all(p, &DIRECTIONS),

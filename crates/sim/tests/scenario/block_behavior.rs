@@ -493,6 +493,111 @@ fn 阶梯红石线() {
     }
 }
 
+// block-behavior / 换态触发间接形状更新 / 放下即带电的红石线
+#[test]
+fn 放下即带电的红石线() {
+    for dy in [0, 1] {
+        let (mut g, _r) = game(&[]);
+        let p = IVec3::new(8, 64, 0);
+        let q = p + IVec3::new(1, dy, 0);
+        g.world.set(p - IVec3::X, block("minecraft:redstone_block"));
+        g.world.set(q - IVec3::Y, STONE);
+        g.world.set(q, state("minecraft:redstone_wire[east=none,north=side,power=0,south=side,west=none]"));
+        assert_eq!(reg().get(g.world.block(q), "west"), Some("none"));
+        let wire = if dy == 0 {
+            state("minecraft:redstone_wire[east=side,north=none,power=0,south=none,west=side]")
+        } else {
+            state("minecraft:redstone_wire[east=up,north=none,power=0,south=none,west=side]")
+        };
+        // 外层不发形状更新，只有放下当场带电的内层写入会发。
+        let _reset = ResetToggleAlso;
+        toggle_off_at_p0(&g);
+        toggle_set_with_limit(Some((p, wire, 18, 0)));
+        g.right_click(P0, UP, top(P0));
+        assert_eq!(reg().get(g.world.block(p), "power"), Some("15"));
+        assert_eq!(reg().get(g.world.block(q), "west"), Some("side"), "高差 {dy}");
+        assert_eq!(reg().get(g.world.block(q), "power"), Some("14"));
+    }
+}
+
+// block-behavior / 换态触发间接形状更新 / 阶梯红石线
+#[test]
+fn 新放的下层线向上补接() {
+    let (mut g, _r) = game(&[]);
+    let p = IVec3::new(8, 64, 0);
+    let q = p + IVec3::X + IVec3::Y;
+    g.world.set(q - IVec3::Y, STONE);
+    g.world.set(q, state("minecraft:redstone_wire[east=none,north=side,power=0,south=side,west=none]"));
+    assert_eq!(reg().get(g.world.block(q), "west"), Some("none"));
+    // 旧态为空气，且两条线都不带电，只有新态间接更新能接上斜上方的线。
+    let wire = state("minecraft:redstone_wire[east=up,north=none,power=0,south=none,west=side]");
+    set_with_shape_limit(&mut g, p, wire, 2, 1);
+    assert_eq!(reg().get(g.world.block(q), "west"), Some("side"));
+}
+
+// block-behavior / 换态触发间接形状更新 / 深度和已知形状
+#[test]
+fn 间接回调反复写入() {
+    for raw in [false, true] {
+        std::thread::Builder::new().stack_size(8 * 1024 * 1024).spawn(move || {
+            let (mut g, _r) = game(&[]);
+            let id = with_bool("rmc_test_a:flipper", "raw", raw);
+            clear_calls();
+            let mut e = sim::place::Edits::new(&g.world, &mut g.lv);
+            e.set(P0, id);
+            let (count, depth, bytes) = modtest::flip_stats();
+            eprintln!("直接用 edits = {raw}，回调 {count} 次，最深 {depth} 层，栈用量 {bytes} 字节");
+            assert_eq!(depth, 512);
+            assert!((512..=200_000).contains(&count));
+            assert!((1..=2 * 1024 * 1024).contains(&bytes));
+            // 每次回调都写入，包括到达层数上限和耗尽预算的那一次。
+            assert_eq!(e.get(P0), reg().with_bool(id, "on", reg().is(id, "on", "true") ^ (count % 2 == 1)));
+        }).unwrap().join().unwrap();
+    }
+}
+
+// block-behavior / 换态触发间接形状更新 / 深度和已知形状
+#[test]
+fn 直接形状更新传满五百一十二格() {
+    std::thread::Builder::new().stack_size(8 * 1024 * 1024).spawn(|| {
+        let (mut g, _r) = game(&[]);
+        let off = with_bool("rmc_test_a:follower", "on", false);
+        let on = reg().with_bool(off, "on", true);
+        let p = IVec3::new(8, 64, 0);
+        for x in 0..=513 {
+            g.world.set(p + IVec3::X * x, off);
+        }
+        set_with_shape_limit(&mut g, p, on, 2, 512);
+        for x in 1..=512 {
+            assert_eq!(g.world.block(p + IVec3::X * x), on, "向东第 {x} 格");
+        }
+        assert_eq!(g.world.block(p + IVec3::X * 513), off);
+    }).unwrap().join().unwrap();
+}
+
+// block-behavior / 放下和移除 / 移除回调替换原位时破坏失败
+#[test]
+fn 移除回调替换原位() {
+    fn register(r: &mut Registrar) {
+        r.on::<sim::hooks::BlockBroken>(Prio::Normal, |ev, ctx| {
+            if ev.pos == P0 {
+                ctx.cmd(Cmd::SetBlock(DIG_AT, STONE));
+            }
+        });
+    }
+    const BROKEN: ModDef = ModDef { id: "rmc_test_broken", deps: &[], init: register };
+    for replace in [false, true] {
+        let (mut g, _r) = game(&[&BROKEN]);
+        g.world.set(P0, with_bool("rmc_test_a:replace_on_removal", "replace", replace));
+        assert_eq!(g.world.block(DIG_AT), AIR);
+        clear_calls();
+        g.right_click(P0, UP, top(P0));
+        assert_eq!(calls(), vec![Call::Destroyed(!replace)]);
+        assert_eq!(g.world.block(P0), if replace { STONE } else { AIR });
+        assert_eq!(g.world.block(DIG_AT), if replace { AIR } else { STONE });
+    }
+}
+
 // ---------------- 随机刻 ----------------
 
 /// 玩家所在区块里、不和地面重叠的区段：y 80..96。

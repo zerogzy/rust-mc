@@ -183,8 +183,9 @@ pub struct Edits<'a> {
     map: world::fast::Map<IVec3, BlockId>,
     order: Vec<IVec3>,
     pub(crate) budget: u32,
-    /// 正在执行的可写间接形状回调层数。
-    pub(crate) indirect_depth: u32,
+    /// 显式写入会重置剩余深度，另计整条调用链上尚未结束的三阶段。
+    shape_depth: u32,
+    in_indirect: bool,
     /// 正在被带衰减的爆炸炸：爆炸的威力（mod-recipes-loot design.md D5）。
     pub(crate) blast: Option<f32>,
     /// 创造模式拆两格的方块：另一半不掉东西。
@@ -407,7 +408,7 @@ pub(crate) fn growing(b: &Block) -> Option<(&'static str, &'static str, usize)> 
 
 impl<'a> Edits<'a> {
     pub fn new(world: &'a dyn View, lv: &'a mut Level) -> Self {
-        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, indirect_depth: 0, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None, by: 0 }
+        Self { world, lv, height: world.height(), map: Default::default(), order: Vec::new(), budget: 200_000, shape_depth: 0, in_indirect: false, blast: None, quiet: None, placer_use: None, ie_undo: false, querying: Vec::new(), depth: 0, warned: false, spent: 0, set_flags: crate::behavior::UPDATE_ALL, open_menu: None, ride: None, fell: None, using: None, by: 0 }
     }
 
     /// 取走模组要打开的界面（`BlockCtx::open_menu`、`open_container`）。
@@ -598,10 +599,34 @@ impl<'a> Edits<'a> {
             return true;
         }
         let flags = self.set_flags & !(UPDATE_NEIGHBORS | UPDATE_SUPPRESS_DROPS);
-        self.indirect_shapes(p, was, flags, limit - 1);
-        self.direct_shapes(p, Some(id), flags, limit - 1);
-        self.indirect_shapes(p, id, flags, limit - 1);
+        self.shape_phases(p, was, id, flags, limit - 1);
         true
+    }
+
+    pub(crate) fn shape_phases(&mut self, p: IVec3, was: BlockId, id: BlockId, flags: u32, limit: u32) {
+        let depth = self.shape_depth;
+        if depth >= crate::behavior::UPDATE_LIMIT {
+            return;
+        }
+        self.shape_depth = depth + 1;
+        self.indirect_shapes(p, was, flags, limit);
+        self.direct_shapes(p, Some(id), flags, limit);
+        self.indirect_shapes(p, id, flags, limit);
+        self.shape_depth = depth;
+    }
+
+    fn run_indirect(&mut self, callback: impl FnOnce(&mut Self)) {
+        // 每层的旧态和新态都可能再写，只有嵌套的回调消耗预算。
+        let nested = self.in_indirect;
+        if nested {
+            if self.budget == 0 {
+                return;
+            }
+            self.budget -= 1;
+        }
+        self.in_indirect = true;
+        callback(self);
+        self.in_indirect = nested;
     }
 
     fn indirect_shapes(&mut self, p: IVec3, id: BlockId, flags: u32, limit: u32) {
@@ -610,9 +635,7 @@ impl<'a> Edits<'a> {
         let k = kind(id);
         if behavior::any() && (k == Kind::Mod || behavior::overridden(id, behavior::over::INDIRECT_SHAPES)) {
             if let Some(b) = behavior::of_state(id) {
-                self.indirect_depth += 1;
-                b.update_indirect_neighbor_shapes(&mut BlockCtx { e: self }, id, p, flags, limit);
-                self.indirect_depth -= 1;
+                self.run_indirect(|e| b.update_indirect_neighbor_shapes(&mut BlockCtx { e }, id, p, flags, limit));
             }
         } else if k == Kind::Wire {
             // RedStoneWireBlock.updateIndirectNeighbourShapes：同层没有线时才沿台阶找线。
@@ -2061,15 +2084,82 @@ mod tests {
         Sim::new().edit(|e| {
             let mut c = BlockCtx { e };
             let p = IVec3::new(0, 10, 0);
-            c.e.indirect_depth = UPDATE_LIMIT;
-            assert!(!c.set(p, world::STONE));
-            assert_eq!(c.get(p), AIR);
-            c.e.indirect_depth = 1;
-            c.e.budget = 1;
+            let fence = base("oak_fence");
+            c.e.put(p + IVec3::X, fence);
+            c.e.shape_depth = UPDATE_LIMIT;
+            let budget = c.e.budget;
             assert!(c.set(p, world::STONE));
-            assert!(!c.set(p, AIR));
             assert_eq!(c.get(p), world::STONE);
+            assert_eq!(c.get(p + IVec3::X), fence);
+            assert_eq!(c.e.budget, budget);
+            c.e.shape_depth = UPDATE_LIMIT - 1;
+            assert!(c.set(p, AIR));
+            assert!(c.set(p, world::STONE));
+            assert!(reg().is(c.get(p + IVec3::X), "west", "true"));
+            assert_eq!(c.e.shape_depth, UPDATE_LIMIT - 1);
+            c.e.budget = 1;
+            let mut calls = 0;
+            c.e.run_indirect(|e| {
+                assert_eq!(e.budget, 1);
+                e.run_indirect(|e| {
+                    calls += 1;
+                    assert_eq!(e.budget, 0);
+                    assert!((BlockCtx { e }).set(p, AIR));
+                    assert_eq!(e.get(p), AIR);
+                });
+                e.run_indirect(|_| panic!("预算用尽仍调了嵌套回调"));
+            });
+            c.e.run_indirect(|_| calls += 1);
+            assert_eq!(calls, 2);
+            assert!(!c.e.in_indirect);
         });
+    }
+
+    #[test]
+    fn powered_wire_on_place() {
+        for dy in [0, 1] {
+            let mut sim = Sim::new();
+            let p = IVec3::new(0, 10, 0);
+            let q = p + IVec3::new(1, dy, 0);
+            sim.0.insert(p - IVec3::X, base("redstone_block"));
+            sim.0.insert(q - IVec3::Y, world::STONE);
+            sim.0.insert(q, reg().parse("redstone_wire[east=none,north=side,power=0,south=side,west=none]").unwrap());
+            sim.edit(|e| {
+                let wire = e.wire_state(Edits::wire_cross(), p);
+                e.set_flags = 18;
+                assert!(e.set_with_limit(p, wire, 0));
+                e.flush();
+            });
+            assert_eq!(sim.prop(p.to_array(), "power"), "15");
+            assert_eq!(sim.prop(q.to_array(), "west"), "side");
+            assert_eq!(sim.prop(q.to_array(), "power"), "14");
+        }
+    }
+
+    #[test]
+    fn powered_observer_on_place_skips_shapes() {
+        for powered in [false, true] {
+            let mut sim = Sim::new();
+            let p = IVec3::new(0, 10, 0);
+            sim.0.insert(p + IVec3::X, base("oak_fence"));
+            sim.edit(|e| e.set(p, withb(base("observer"), "powered", powered)));
+            assert_eq!(sim.prop([0, 10, 0], "powered"), "false");
+            assert_eq!(sim.prop([1, 10, 0], "west"), if powered { "false" } else { "true" });
+        }
+    }
+
+    #[test]
+    fn shape_destruction_only_on_server() {
+        for client in [false, true] {
+            let mut sim = Sim::new();
+            sim.1.client_side = client;
+            let p = IVec3::new(0, 10, 0);
+            let torch = reg().default_of("torch").unwrap();
+            sim.0.insert(p, world::STONE);
+            sim.0.insert(p + IVec3::Y, torch);
+            sim.edit(|e| e.set(p, AIR));
+            assert_eq!(sim.get(p + IVec3::Y), if client { torch } else { AIR });
+        }
     }
 
     #[test]

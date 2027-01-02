@@ -333,7 +333,7 @@ impl Edits<'_> {
             Kind::Plain | Kind::Liquid => {}
             Kind::Tech => self.ie_neighbor(p, id),
             Kind::IeSlope => self.slope_neighbor(p),
-            Kind::Wire => self.wire_strength(p, id),
+            Kind::Wire => self.wire_strength(p, id, false),
             Kind::Torch | Kind::WallTorch => {
                 if on(id, "lit") == self.torch_off(p, id) {
                     self.lv.schedule(p, 2, 0, false);

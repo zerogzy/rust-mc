@@ -53,6 +53,29 @@ pub mod commandhost;
 pub mod testfood;
 pub use testfood::{clear_tonic_calls, tonic_calls};
 pub use testmod::{COUNTER, Call, SAVES, SCRATCH, calls, clear_calls, counter, saves, scratch, toggle_also_sets, toggle_set_with_limit};
+
+/// 统计翻转方块间接回调的次数、最大嵌套层数和最深最浅两次的栈地址差。
+pub fn flip_stats() -> (usize, usize, usize) {
+    let (mut count, mut depth, mut peak) = (0usize, 0usize, 0usize);
+    let (mut low, mut high) = (usize::MAX, 0usize);
+    for call in calls() {
+        match call {
+            Call::FlipEnter { address, limit } => {
+                assert_eq!(limit, sim::behavior::UPDATE_LIMIT - 1);
+                count += 1;
+                depth += 1;
+                peak = peak.max(depth);
+                low = low.min(address);
+                high = high.max(address);
+            }
+            Call::FlipExit => depth -= 1,
+            _ => {}
+        }
+    }
+    assert_eq!(depth, 0);
+    assert!(count > 0);
+    (count, peak, high - low)
+}
 pub mod testbe;
 pub mod testfx;
 pub use testfx::{FxCall, clear_fx_calls, fx_calls};

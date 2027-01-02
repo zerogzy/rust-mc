@@ -22,6 +22,9 @@ pub enum Call {
     /// `dir`：邻居在哪边（`sim::place` 的方向编号），`neighbor`：邻居的新状态。
     UpdateShape { block: &'static str, pos: IVec3, dir: usize, neighbor: BlockId },
     IndirectShape { pos: IVec3, state: BlockId, current: BlockId, flags: u32, limit: u32 },
+    FlipEnter { address: usize, limit: u32 },
+    FlipExit,
+    Destroyed(bool),
     NeighborChanged { block: &'static str, pos: IVec3, from: IVec3 },
     OnPlace { block: &'static str, pos: IVec3, old: BlockId },
     AffectNeighborsAfterRemoval { block: &'static str, pos: IVec3 },
@@ -238,6 +241,48 @@ impl BlockBehaviour for Tall {
     }
 }
 
+/// 间接回调两次都翻转当前状态，分别走上下文和底层编辑入口。
+struct Flipper;
+
+impl BlockBehaviour for Flipper {
+    fn update_indirect_neighbor_shapes(&self, c: &mut BlockCtx, _state: BlockId, pos: IVec3, _flags: u32, limit: u32) {
+        let marker = 0u8;
+        log(Call::FlipEnter { address: std::ptr::addr_of!(marker) as usize, limit });
+        let next = flip(c.get(pos), "on");
+        if reg().is(next, "raw", "true") {
+            c.edits().set(pos, next);
+        } else {
+            assert!(c.set(pos, next));
+        }
+        log(Call::FlipExit);
+    }
+}
+
+/// 只跟随西边同种方块的状态，逐格向东传播。
+struct Follower;
+
+impl BlockBehaviour for Follower {
+    fn update_shape(&self, _c: &BlockView, state: BlockId, _pos: IVec3, dir: usize, neighbor: BlockId) -> BlockId {
+        if dir == sim::place::W && reg().same_block(state, neighbor) { neighbor } else { state }
+    }
+}
+
+/// 右键破坏自己，可在移除时用石头占回原位。
+struct ReplaceOnRemoval;
+
+impl BlockBehaviour for ReplaceOnRemoval {
+    fn use_without_item(&self, c: &mut BlockCtx, _state: BlockId, pos: IVec3, _player: &Player, _hit: Hit) -> InteractionResult {
+        log(Call::Destroyed(c.destroy_block(pos, false)));
+        InteractionResult::Success
+    }
+
+    fn affect_neighbors_after_removal(&self, c: &mut BlockCtx, state: BlockId, pos: IVec3) {
+        if reg().is(state, "replace", "true") {
+            c.set(pos, world::STONE);
+        }
+    }
+}
+
 /// 注册上面这些方块和它们的同名方块物品。
 pub(crate) fn register(r: &mut Registrar) {
     let item = ItemProps::of;
@@ -265,6 +310,9 @@ pub(crate) fn register(r: &mut Registrar) {
     r.block_item(b, item());
     let b = r.block("meddler", BlockProps::of(), Meddler);
     r.block_item(b, item());
+    r.block("flipper", BlockProps::of().prop(Property::bool("on")).prop(Property::bool("raw")), Flipper);
+    r.block("follower", BlockProps::of().prop(Property::bool("on")), Follower);
+    r.block("replace_on_removal", BlockProps::of().prop(Property::bool("replace")), ReplaceOnRemoval);
     r.attachment(COUNTER_PATH, AttachmentType::builder(|| 0u32).serialize().copy_on_death().build());
     r.attachment(SCRATCH_PATH, AttachmentType::builder(|| 0u32).build());
     r.attachment(SAVES_PATH, AttachmentType::builder(|| 0u32).serialize().build());

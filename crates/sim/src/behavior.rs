@@ -315,13 +315,6 @@ impl<'a> BlockCtx<'_, 'a> {
 
     /// 指定形状更新剩余深度的 setBlock。
     pub fn set_block_with_limit(&mut self, p: IVec3, state: BlockId, flags: u32, limit: u32) -> bool {
-        // 显式 setBlock 会重置形状深度，另限间接回调自身的嵌套和总工作量。
-        if self.e.indirect_depth != 0 {
-            if self.e.indirect_depth >= UPDATE_LIMIT || self.e.budget == 0 {
-                return false;
-            }
-            self.e.budget -= 1;
-        }
         let keep = std::mem::replace(&mut self.e.set_flags, flags);
         let changed = self.e.set_with_limit(p, state, limit);
         self.e.set_flags = keep;
@@ -431,8 +424,7 @@ impl<'a> BlockCtx<'_, 'a> {
         if id == world::AIR {
             return false;
         }
-        self.e.destroy(p, id, None, drop);
-        true
+        self.e.destroy_with_limit(p, id, None, drop, None, UPDATE_LIMIT)
     }
 
     /// 方块碎裂的声音和碎屑（26.3 `levelEvent(2001, pos, Block.getId(state))`）。
