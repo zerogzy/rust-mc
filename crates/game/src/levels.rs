@@ -185,6 +185,7 @@ impl Game {
         match id {
             EntityId::Player(n) => self.parked_players().find(|o| o.id == n).map(|o| o.player.eye_height_target() as f64),
             EntityId::Mob(n) => self.elsewhere.iter().find_map(|p| p.mobs.get(n)).map(|m| m.eye_height()),
+            EntityId::Item(n) => self.elsewhere.iter().any(|p| p.drops.list.iter().any(|i| i.picked.is_none() && i.id == n)).then_some(0.25 * 0.85),
             _ => None,
         }
     }

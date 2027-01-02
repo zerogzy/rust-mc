@@ -1,4 +1,6 @@
 //! 槽，照原版 26.3 `world/inventory/SlotRanges`、`world/item/slot/*`、各种实体的 `getSlot`（design.md D7）。
+//! 参考 Horizon 833aa39ae 的 `items/slot_access.rs`、`execute.rs`（`crates/horizon-client/src/game/administration/commands` 下）。
+//! 改动：用 `Ctx::beside` 访问实体槽，沿用本项目的玩家换位、槽编号和方块槽访问方式。
 //!
 //! 一格写成“谁的第几格”：[`Place`] 是谁，编号照 `SlotRanges`。槽来源先算出一串格子，再逐个读写。
 
@@ -98,8 +100,12 @@ fn player_slot(c: &Ctx, i: i32) -> Option<usize> {
 
 /// 实体第几格里的东西；外层 None = 没有这一格。
 pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
+    c.beside(who, |c| Ok(entity_item_here(c, who, i))).ok().flatten()
+}
+
+fn entity_item_here(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
     match who {
-        EntityId::Player(_) => c.on(who, |c| match i {
+        EntityId::Player(n) if c.host.body(n).is_some() => c.on(who, |c| match i {
             ENDER..=226 => Some(c.host.level().ender.get((i - ENDER) as usize).cloned().flatten()),
             BODY | SADDLE => Some(None),
             _ => player_slot(c, i).map(|n| c.host.slot(n)),
@@ -124,8 +130,12 @@ pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
 
 /// `SlotAccess.set`；没有这一格、放不进去是 false。
 fn set_entity_item(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
+    c.beside(who, |c| Ok(set_entity_item_here(c, who, i, s))).unwrap_or(false)
+}
+
+fn set_entity_item_here(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
     match who {
-        EntityId::Player(_) => c.on(who, |c| {
+        EntityId::Player(n) if c.host.body(n).is_some() => c.on(who, |c| {
             if i == BODY || i == SADDLE {
                 // 玩家穿不了，原版放进去也不起作用
                 return s.is_none();

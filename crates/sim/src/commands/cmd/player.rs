@@ -1,5 +1,7 @@
 //! 改玩家和实体的命令：`give`、`clear`、`teleport`（`tp`）、`gamemode`、`effect`，照抄原版 26.3 `GiveCommand`、
 //! `ClearInventoryCommands`、`TeleportCommand`、`GameModeCommand`、`EffectCommands`。
+//! 参考 Horizon 833aa39ae 的 `command_host/effects.rs`、`execute.rs`（`crates/horizon-client/src/game/administration/commands` 下）。
+//! 改动：效果在 `Ctx::beside` 内直接读写目标，回命令源世界按原有规则汇报。
 
 use super::{Res, spawnable};
 use crate::commands::args::Ty;
@@ -326,11 +328,11 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 // ---------------- 效果 ----------------
 
-fn effects_of(c: &Ctx, e: EntityId) -> Vec<MobEffectInstance> {
+fn effects_of(c: &Ctx, e: EntityId) -> Option<Vec<MobEffectInstance>> {
     match e {
-        EntityId::Player(n) => c.host.body(n).map_or(Vec::new(), |p| p.vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect()),
-        EntityId::Mob(id) => c.host.mobs().get(id).map_or(Vec::new(), |m| m.effects.clone()),
-        EntityId::Item(_) | EntityId::Thing(_) => Vec::new(),
+        EntityId::Player(n) => c.host.body(n).map(|p| p.vitals.effects.iter().map(|x| MobEffectInstance::new(x.0, x.1, x.2)).collect()),
+        EntityId::Mob(id) => c.host.mobs().get(id).map(|m| m.effects.clone()),
+        EntityId::Item(_) | EntityId::Thing(_) => None,
     }
 }
 
@@ -347,19 +349,24 @@ fn give_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         if matches!(e, EntityId::Item(_) | EntityId::Thing(_)) {
             continue;
         }
-        // LivingEntity.addEffect 返回有没有变
-        let old = effects_of(c, e).into_iter().find(|x| x.effect == effect);
-        let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
-        match e {
-            EntityId::Player(n) => {
-                if let Some(p) = c.host.body_mut(n) {
-                    p.add_effect(new);
+        let (who, changed) = c.beside(e, |c| {
+            let Some(effects) = effects_of(c, e) else { return Ok((Who::Entity(e), false)) };
+            // LivingEntity.addEffect 返回有没有变
+            let old = effects.into_iter().find(|x| x.effect == effect);
+            let changed = old.is_none_or(|o| new.amplifier > o.amplifier || new.amplifier == o.amplifier && new.duration > o.duration);
+            let who = if changed { Who::Shown(c.name(e)) } else { Who::Entity(e) };
+            match e {
+                EntityId::Player(n) => {
+                    if let Some(p) = c.host.body_mut(n) {
+                        p.add_effect(new);
+                    }
                 }
+                EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
+                EntityId::Item(_) | EntityId::Thing(_) => {}
             }
-            EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, v| mobs.give_effect(v, id, new)),
-            EntityId::Item(_) | EntityId::Thing(_) => {}
-        }
-        tally.add(Who::Entity(e), changed as i32);
+            Ok((who, changed))
+        })?;
+        tally.add(who, changed as i32);
     }
     let name = Text::key(effect.key());
     let time = if ticks == FOREVER { 0 } else { ticks / 20 };
@@ -371,23 +378,31 @@ fn clear_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let only = a.opt_effect("effect");
     let mut tally = Tally::default();
     for e in c.entities_or_self(s, a, "targets")? {
-        let gone: Vec<_> = effects_of(c, e).into_iter().map(|x| x.effect).filter(|x| only.is_none_or(|o| o == *x)).collect();
-        tally.add(Who::Entity(e), !gone.is_empty() as i32);
-        for x in gone {
-            match e {
-                EntityId::Player(n) => {
-                    if let Some(p) = c.host.body_mut(n) {
-                        p.remove_effect(x);
-                    }
-                }
-                EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
-                    if let Some(i) = mobs.find(id) {
-                        mobs.list[i].effects.retain(|y| y.effect != x);
-                    }
-                }),
-                EntityId::Item(_) | EntityId::Thing(_) => {}
-            }
+        if matches!(e, EntityId::Item(_) | EntityId::Thing(_)) {
+            continue;
         }
+        let (who, changed) = c.beside(e, |c| {
+            let gone: Vec<_> = effects_of(c, e).unwrap_or_default().into_iter().map(|x| x.effect).filter(|x| only.is_none_or(|o| o == *x)).collect();
+            let changed = !gone.is_empty();
+            let who = if changed { Who::Shown(c.name(e)) } else { Who::Entity(e) };
+            for x in gone {
+                match e {
+                    EntityId::Player(n) => {
+                        if let Some(p) = c.host.body_mut(n) {
+                            p.remove_effect(x);
+                        }
+                    }
+                    EntityId::Mob(id) => c.host.with_mobs(&mut |mobs, _| {
+                        if let Some(i) = mobs.find(id) {
+                            mobs.list[i].effects.retain(|y| y.effect != x);
+                        }
+                    }),
+                    EntityId::Item(_) | EntityId::Thing(_) => {}
+                }
+            }
+            Ok((who, changed))
+        })?;
+        tally.add(who, changed as i32);
     }
     match only {
         Some(e) => {

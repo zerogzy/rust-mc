@@ -2,6 +2,7 @@
 //! （design.md D1）。选得到的是玩家、生物、掉落物和命令实体（`entity::all`）。
 //! 移植 Horizon 833aa39ae，crates/horizon-client/src/game/administration/commands/selector.rs。
 //! select_all、select_in_level 改用宿主访问各维度，按本局实际打开的次序合并。
+//! 同版本 crates/horizon-client-render/src/random_source.rs 的 collections_shuffle 改为命令引擎独享随机源。
 
 use super::advancement::Want;
 use super::args::{Bounds, KindSet, read_id};
@@ -410,41 +411,57 @@ impl Selector {
         }
         let here = host.level().dimension;
         if host.dimensions().is_empty() || (!self.current && self.world_limited()) {
-            return Ok(self.select_all(c, host, s, players, &[here]));
+            return self.select_all(c, host, s, players, &[here]);
         }
         if self.current {
             let Some(id) = s.entity else { return Ok(Vec::new()) };
             let dim = entity::resident(c, host, id);
-            return Ok(self.select_all(c, host, s, players, &[dim]));
+            return self.select_all(c, host, s, players, &[dim]);
         }
         let dims = host.dimensions().to_vec();
-        Ok(self.select_all(c, host, s, players, &dims))
+        self.select_all(c, host, s, players, &dims)
     }
 
-    fn select_all(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, dims: &[world::Identifier]) -> Vec<EntityId> {
+    fn select_all(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, dims: &[world::Identifier]) -> Res<Vec<EntityId>> {
+        let online = (players || !self.entities) && !self.world_limited() && !self.current;
         let mut found = Vec::new();
         for &dim in dims {
-            if self.order == Order::Arbitrary && found.len() >= self.limit {
+            if !online && self.order == Order::Arbitrary && found.len() >= self.limit {
                 break;
             }
             let mut collect = |c: &mut Commands, host: &mut dyn Host| self.select_in_level(c, host, s, players, &mut found);
             if dim == host.level().dimension {
                 collect(c, host);
             } else {
-                host.visit_dimension(dim, c, &mut collect);
+                let mut visited = false;
+                host.visit_dimension(dim, c, &mut |c, host| {
+                    visited = true;
+                    collect(c, host);
+                });
+                if !visited {
+                    return Err(err("argument.dimension.invalid", &[dim.as_str()]));
+                }
             }
+        }
+        if online && found.len() > 1 && !c.people.is_empty() {
+            let order: std::collections::HashMap<_, _> = c.people.iter().enumerate().map(|(i, p)| (EntityId::Player(p.0), i)).collect();
+            found.sort_by_key(|p| order.get(&p.0).copied().unwrap_or(usize::MAX));
         }
         match self.order {
             Order::Arbitrary => {}
             Order::Nearest => found.sort_by(|a, b| a.1.total_cmp(&b.1)),
             Order::Furthest => found.sort_by(|a, b| b.1.total_cmp(&a.1)),
             Order::Random => {
+                let random = c.selector_rng.get_or_insert_with(|| {
+                    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64);
+                    levelgen::RandomSource::legacy(nanos)
+                });
                 for i in (1..found.len()).rev() {
-                    found.swap(i, host.level_mut().int(i as i32 + 1) as usize);
+                    found.swap(i, random.next_int_bounded(i as i32 + 1) as usize);
                 }
             }
         }
-        found.into_iter().take(self.limit).map(|(id, _)| id).collect()
+        Ok(found.into_iter().take(self.limit).map(|(id, _)| id).collect())
     }
 
     fn select_in_level(&self, c: &mut Commands, host: &mut dyn Host, s: &Source, players: bool, found: &mut Vec<(EntityId, f64)>) {
@@ -463,13 +480,15 @@ impl Selector {
         let at = DVec3::new(self.origin[0].unwrap_or(s.pos.x), self.origin[1].unwrap_or(s.pos.y), self.origin[2].unwrap_or(s.pos.z));
         let area = self.area().map(|(min, max)| Aabb { min: min + at, max: max + at });
         if self.current {
-            let e = s.entity.filter(|e| !players || e.is_player()).and_then(|e| entity::get(c, host, e));
+            let e = s.entity.filter(|e| !players || e.is_player()).and_then(|id| {
+                entity::get(c, host, id).or_else(|| s.snapshot(id).map(|(_, e)| e))
+            });
             if let Some(e) = e.filter(|e| self.fits(c, host, e, at, &area)) {
                 found.push((e.id, 0.0));
             }
             return;
         }
-        let stop = if self.order == Order::Arbitrary { self.limit } else { usize::MAX };
+        let stop = if self.order == Order::Arbitrary && (!players || self.world_limited()) { self.limit } else { usize::MAX };
         let list = if players { entity::players(host) } else { entity::all(c, host) };
         for e in list {
             if found.len() >= stop {

@@ -51,7 +51,9 @@ impl Place {
     pub fn load(&self, c: &mut Ctx) -> Res<Tag> {
         Ok(match self {
             // 和选择器的 `nbt=` 是同一份（`NbtPredicate.getEntityTagToCompare`），玩家有 `SelectedItem`
-            Place::Entity(e) => c.beside(*e, |c| Ok(Tag::Compound(entity_nbt::for_test(c.cmds, c.host, *e).unwrap_or_default())))?,
+            Place::Entity(e) => c.beside(*e, |c| {
+                entity_nbt::for_test(c.cmds, c.host, *e).map(Tag::Compound).ok_or_else(|| err("argument.entity.notfound.entity", &[]))
+            })?,
             Place::Block(p) => {
                 let mut got = None;
                 c.host.edit(&mut |e| got = block_nbt::save(e, *p));
@@ -67,6 +69,9 @@ impl Place {
         match self {
             Place::Entity(EntityId::Player(_)) => return Err(err("commands.data.entity.invalid", &[])),
             Place::Entity(e) => c.beside(*e, |c| {
+                if crate::commands::entity::get(c.cmds, c.host, *e).is_none() {
+                    return Err(err("argument.entity.notfound.entity", &[]));
+                }
                 entity_nbt::load(c.cmds, c.host, *e, t.as_compound().unwrap_or(&Compound::new()));
                 Ok(())
             })?,

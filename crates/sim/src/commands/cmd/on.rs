@@ -1,5 +1,7 @@
 //! `execute on <关系>`，照原版 26.3 `ExecuteCommand.createRelationOperations`（openspec 变更 commands-entity-data design.md D6）。
 //! 执行者换成和它有这个关系的实体，位置、朝向不变；没有执行者、没有这个关系时后面的命令不跑。
+//! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/execute.rs`。
+//! 改动：由 `related` 用 `Ctx::beside` 查执行者的关系，重定向只换实体。
 
 use super::Res;
 use crate::commands::entity::EntityId;
@@ -29,7 +31,7 @@ fn driver(c: &mut Ctx, mount: u32) -> Option<EntityId> {
     if !c.host.mobs().get(mount)?.has(flag::SADDLE) {
         return None;
     }
-    let rider = c.host.ids().into_iter().find(|p| c.host.ride_of(*p) == Some(mount)).map(EntityId::Player)?;
+    let rider = c.host.ids().into_iter().find(|p| c.host.body(*p).is_some() && c.host.ride_of(*p) == Some(mount)).map(EntityId::Player)?;
     let holds = c.on(rider, |c| [c.host.selected(), OFFHAND_SLOT].iter().any(|i| c.host.slot(*i).is_some_and(|s| s.name() == "carrot_on_a_stick")));
     holds.then_some(rider)
 }
@@ -42,12 +44,14 @@ fn clicked(c: &Ctx, thing: u32, key: &str) -> Option<EntityId> {
 
 /// 和 `me` 有这个关系的实体；不在场的玩家不算。
 pub(in crate::commands) fn related(c: &mut Ctx, me: EntityId, relation: &str) -> Vec<EntityId> {
-    if let ("controller", EntityId::Mob(n)) = (relation, me) {
-        return driver(c, n).into_iter().collect();
-    }
-    let mut found = linked(c, me, relation);
-    found.retain(|e| !matches!(e, EntityId::Player(n) if c.host.body(*n).is_none()));
-    found
+    c.beside(me, |c| {
+        if let ("controller", EntityId::Mob(n)) = (relation, me) {
+            return Ok(driver(c, n).into_iter().collect());
+        }
+        let mut found = linked(c, me, relation);
+        found.retain(|e| !matches!(e, EntityId::Player(n) if c.host.body(*n).is_none() && c.host.parked_dimension(*e).is_none()));
+        Ok(found)
+    }).unwrap_or_default()
 }
 
 fn linked(c: &Ctx, me: EntityId, relation: &str) -> Vec<EntityId> {

@@ -439,6 +439,7 @@ impl Commands {
         }
         self.unlink(id);
         if let Some(u) = self.uuids.remove(&id) {
+            self.uuid_index.remove(&u);
             self.scoreboard.reset(&uuid_text(u), None);
             self.teams_changed |= self.scoreboard.leave(&uuid_text(u));
         }
@@ -507,10 +508,16 @@ impl Commands {
             return u;
         }
         let lv = host.level_mut();
-        let mut u = [lv.random(), lv.random(), lv.random(), lv.random()];
-        u[1] = u[1] & 0xFFFF_0FFF | 0x4000;
-        u[2] = u[2] & 0x3FFF_FFFF | 0x8000_0000;
-        let u = u.map(|v| v as i32);
+        let u = loop {
+            let mut u = [lv.random(), lv.random(), lv.random(), lv.random()];
+            u[1] = u[1] & 0xFFFF_0FFF | 0x4000;
+            u[2] = u[2] & 0x3FFF_FFFF | 0x8000_0000;
+            let u = u.map(|v| v as i32);
+            if self.by_uuid(u).is_none() {
+                break u;
+            }
+        };
+        self.uuid_index.insert(u, id);
         self.uuids.insert(id, u);
         u
     }
@@ -520,7 +527,7 @@ impl Commands {
         if let Some(p) = self.known().find(|p| p.1.uuid == u) {
             return Some(p.0);
         }
-        self.uuids.iter().find(|x| *x.1 == u).map(|x| *x.0)
+        self.uuid_index.get(&u).copied()
     }
 
     /// 记分板里的名字（`getScoreboardName`）：玩家是名字，别的是 UUID。

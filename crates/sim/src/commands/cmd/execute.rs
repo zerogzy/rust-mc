@@ -56,7 +56,8 @@ fn each(c: &mut Ctx, s: &Source, a: &Args, f: impl Fn(&dyn Host, &entity::Entity
     let mut out = Vec::new();
     for id in found {
         let dim = entity::resident(c.cmds, c.host, id);
-        if let Some(e) = c.in_dimension(dim, |c| Ok(entity::get(c.cmds, c.host, id)))? {
+        let live = c.in_dimension(dim, |c| Ok(entity::get(c.cmds, c.host, id)))?;
+        if let Some((dim, e)) = live.map(|e| (dim, e)).or_else(|| s.snapshot(id)) {
             out.push(f(c.host, &e, dim));
         }
     }
@@ -64,7 +65,7 @@ fn each(c: &mut Ctx, s: &Source, a: &Args, f: impl Fn(&dyn Host, &entity::Entity
 }
 
 fn as_(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
-    each(c, s, a, |_, e, _| s.with(|s| s.entity = Some(e.id)))
+    each(c, s, a, |_, e, dim| s.as_entity(dim, *e))
 }
 fn at(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     each(c, s, a, |_, e, dim| s.at(e).with(|s| s.dimension = dim))
@@ -114,7 +115,7 @@ fn in_dimension(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
 fn summoned(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     // 没给物品的掉落物召唤出来就没了，后面的命令没有执行者可跑
     let id = summon(c, a.kind("entity")?, s.pos, &Default::default())?;
-    Ok(id.map(|id| s.with(|s| s.entity = Some(id))).into_iter().collect())
+    Ok(id.and_then(|id| entity::get(c.cmds, c.host, id)).map(|e| s.as_entity(s.dimension, e)).into_iter().collect())
 }
 
 /// `Level.getHeight`：最上面算数的方块上面一格的 y。

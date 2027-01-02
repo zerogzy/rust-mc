@@ -416,6 +416,10 @@ pub struct Commands {
     next_thing: u32,
     /// 非玩家实体的 UUID，用到时才给（design.md D2）。
     uuids: HashMap<EntityId, [i32; 4]>,
+    /// 各世界共用编号空间，同种子的世界可能抽到相同的 UUID。
+    uuid_index: HashMap<[i32; 4], EntityId>,
+    /// 选择器洗牌不消耗世界模拟的随机数。
+    selector_rng: Option<levelgen::RandomSource>,
     /// 实体的 NBT 里引擎没有对应东西的键（design.md D3）。
     extra: HashMap<EntityId, nbt::Compound>,
     /// 命令让谁骑着谁：(骑的, 坐骑)，先骑上的在前（commands-entity-actions design.md D3）。
@@ -970,6 +974,7 @@ impl Commands {
         };
         self.tags = part::<BTreeMap<String, BTreeSet<String>>>(v, "tags").into_iter().filter_map(|(k, t)| Some((find(&k)?, t))).collect();
         self.uuids = part::<BTreeMap<String, [i32; 4]>>(v, "uuids").into_iter().filter_map(|(k, u)| Some((find(&k)?, u))).collect();
+        self.uuid_index = self.uuids.iter().map(|(&id, &u)| (u, id)).collect();
         self.extra = part::<BTreeMap<String, String>>(v, "extra").into_iter().filter_map(|(k, s)| Some((find(&k)?, compound(&s)?))).collect();
         self.riding = part::<Vec<[String; 2]>>(v, "riding").iter().filter_map(|[a, b]| Some((find(a)?, find(b)?))).collect();
         self.storage = part::<BTreeMap<String, String>>(v, "storage")

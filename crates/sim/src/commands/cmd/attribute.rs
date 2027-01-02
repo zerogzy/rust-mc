@@ -1,4 +1,6 @@
 //! `attribute`，照抄原版 26.3 `AttributeCommand`。属性表和改过的值在 `sim::attribute`。
+//! 参考 Horizon 833aa39ae 的 `world_cmds/attribute.rs`、`execute.rs`（`crates/horizon-client/src/game/administration/commands` 下）。
+//! 改动：用本项目的 `Ctx::beside` 查目标名字和读写属性，回命令源世界发反馈。
 
 use super::Res;
 use crate::attribute::Attribute;
@@ -44,9 +46,9 @@ fn aim(c: &mut Ctx, s: &Source, args: &Args) -> Res<Aim> {
     let who = c.entity(s, args.target("target")?)?;
     let id = args.str("attribute")?;
     let a = Attribute::from_id(id).ok_or_else(|| err("argument.resource.not_found", &[id, "minecraft:attribute"]))?;
-    let name = c.name(who);
     let title = Text::key(format!("attribute.name.{}", id.strip_prefix("minecraft:").unwrap_or(id)));
-    match with_living(c.host, who, |l| l.has(a)) {
+    let (name, has) = c.beside(who, |c| Ok((c.name(who), with_living(c.host, who, |l| l.has(a)))))?;
+    match has {
         None => Err(err_with("commands.attribute.failed.entity", vec![name])),
         Some(false) => Err(err_with("commands.attribute.failed.no_attribute", vec![name, title])),
         Some(true) => Ok(Aim { who, a, name, title }),
@@ -55,8 +57,11 @@ fn aim(c: &mut Ctx, s: &Source, args: &Args) -> Res<Aim> {
 
 impl Aim {
     /// 对着这个实体做一件事。[`aim`] 查过它是活物。
-    fn on<R: Default>(&self, c: &mut Ctx, f: impl FnOnce(&mut dyn Living) -> R) -> R {
-        with_living(c.host, self.who, f).unwrap_or_default()
+    fn on<R>(&self, c: &mut Ctx, f: impl FnOnce(&mut dyn Living) -> R) -> Res<R> {
+        c.beside(self.who, |c| {
+            with_living(c.host, self.who, f)
+                .ok_or_else(|| err_with("commands.attribute.failed.entity", vec![self.name.clone()]))
+        })
     }
 }
 
@@ -71,14 +76,14 @@ fn id_of(a: &Args) -> Res<Identifier> {
 
 fn value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
-    let v = t.on(c, |l| l.value(t.a));
+    let v = t.on(c, |l| l.value(t.a))?;
     c.success_with(s, "commands.attribute.value.get.success", texts![t.title, t.name, java_float(v)]);
     Ok(scaled(v, a))
 }
 
 fn base_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
-    let v = t.on(c, |l| l.base(t.a));
+    let v = t.on(c, |l| l.base(t.a))?;
     c.success_with(s, "commands.attribute.base_value.get.success", texts![t.title, t.name, java_float(v)]);
     Ok(scaled(v, a))
 }
@@ -86,7 +91,7 @@ fn base_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn set_base(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let v = a.num("value")?;
-    t.on(c, |l| l.set_base(t.a, Some(v)));
+    t.on(c, |l| l.set_base(t.a, Some(v)))?;
     c.success_with(s, "commands.attribute.base_value.set.success", texts![t.title, t.name, java_float(v)]);
     Ok(1)
 }
@@ -96,7 +101,7 @@ fn reset_base(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let v = t.on(c, |l| {
         l.set_base(t.a, None);
         l.base(t.a)
-    });
+    })?;
     c.success_with(s, "commands.attribute.base_value.reset.success", texts![t.title, t.name, java_float(v)]);
     Ok(1)
 }
@@ -106,10 +111,10 @@ fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let id = id_of(a)?;
     let op = [ModifierOperation::AddValue, ModifierOperation::AddMultipliedBase].into_iter().find(|o| a.has(o.name())).unwrap_or(ModifierOperation::AddMultipliedTotal);
     let modifier = AttributeModifier { id, amount: a.num("value")?, operation: op };
-    if t.on(c, |l| l.modifier(t.a, id)).is_some() {
+    if t.on(c, |l| l.modifier(t.a, id))?.is_some() {
         return Err(err_with("commands.attribute.failed.modifier_already_present", texts![id.to_string(), t.title, t.name]));
     }
-    t.on(c, |l| l.add(t.a, modifier));
+    t.on(c, |l| l.add(t.a, modifier))?;
     c.success_with(s, "commands.attribute.modifier.add.success", texts![id.to_string(), t.title, t.name]);
     Ok(1)
 }
@@ -117,7 +122,7 @@ fn add(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let id = id_of(a)?;
-    if !t.on(c, |l| l.remove(t.a, id)) {
+    if !t.on(c, |l| l.remove(t.a, id))? {
         return Err(err_with("commands.attribute.failed.no_modifier", texts![t.title, t.name, id.to_string()]));
     }
     c.success_with(s, "commands.attribute.modifier.remove.success", texts![id.to_string(), t.title, t.name]);
@@ -127,7 +132,7 @@ fn remove(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 fn modifier_value(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let t = aim(c, s, a)?;
     let id = id_of(a)?;
-    let Some(m) = t.on(c, |l| l.modifier(t.a, id)) else {
+    let Some(m) = t.on(c, |l| l.modifier(t.a, id))? else {
         return Err(err_with("commands.attribute.failed.no_modifier", texts![t.title, t.name, id.to_string()]));
     };
     c.success_with(s, "commands.attribute.modifier.value.get.success", texts![id.to_string(), t.title, t.name, java_float(m.amount)]);

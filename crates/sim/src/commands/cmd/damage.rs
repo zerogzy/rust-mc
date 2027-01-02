@@ -1,5 +1,7 @@
 //! `damage`，照抄原版 26.3 `DamageCommand`；怎么打照 `LivingEntity.hurtServer`、`Player.hurtServer`、`ItemEntity.hurtServer`
 //! （openspec 变更 commands-entity-actions design.md D2）。
+//! 参考 Horizon 833aa39ae 的 `world_cmds/damage.rs`、`execute.rs`（`crates/horizon-client/src/game/administration/commands` 下）。
+//! 改动：用 `Ctx::beside` 分别访问直接来源、凶手和受伤目标，坐标、规则和反馈仍取命令源。
 
 use super::Res;
 use crate::blocking::Hit;
@@ -28,6 +30,8 @@ struct From {
     cause: Cause,
     /// 凶手（`getEntity`）。
     by: Option<EntityId>,
+    /// 玩家死亡消息里用的凶手名字。
+    by_name: Option<Text>,
     /// 从哪打来的（`getSourcePosition`）。
     at: Option<DVec3>,
 }
@@ -40,16 +44,34 @@ fn damage(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let Some(ty) = book.loot.damage_type(id) else { return Err(err("argument.resource.not_found", &[id, "minecraft:damage_type"])) };
     let direct = a.opt_target("entity").map(|t| c.entity(s, t)).transpose()?;
     let by = a.opt_target("cause").map(|t| c.entity(s, t)).transpose()?.or(direct);
-    let at = a.opt_coords("location").map(|p| p.pos(s, c.host)).or_else(|| Some(entity::get(c.cmds, c.host, direct?)?.pos));
-    let who = match by {
-        Some(EntityId::Player(_)) => By::Player,
-        Some(EntityId::Mob(n)) => c.host.mobs().get(n).map_or(By::Nobody, |m| By::Mob(m.kind)),
-        _ => By::Nobody,
+    let at = if let Some(p) = a.opt_coords("location") {
+        Some(p.pos(s, c.host))
+    } else if let Some(e) = direct {
+        c.beside(e, |c| Ok(entity::get(c.cmds, c.host, e).map(|e| e.pos)))?
+    } else {
+        None
     };
-    let from = From { cause: Cause::Typed(Typed { ty, by: who }), by, at };
+    let (who, by_name) = if let Some(e) = by {
+        c.beside(e, |c| {
+            let who = match e {
+                EntityId::Player(_) => By::Player,
+                EntityId::Mob(n) => c.host.mobs().get(n).map_or(By::Nobody, |m| By::Mob(m.kind)),
+                _ => By::Nobody,
+            };
+            Ok((who, (target.is_player() && !ty.intentional).then(|| c.name(e))))
+        })?
+    } else {
+        (By::Nobody, None)
+    };
+    let from = From {
+        cause: Cause::Typed(Typed { ty, by: who }),
+        by,
+        by_name,
+        at,
+    };
     // 名字先取：打没了就问不到了
-    let name = c.name(target);
-    if !hurt(c, target, &from, amount) {
+    let (name, hit) = c.beside(target, |c| Ok((c.name(target), hurt(c, target, &from, amount))))?;
+    if !hit {
         return Err(err("commands.damage.invulnerable", &[]));
     }
     c.success_with(s, "commands.damage.success", texts![float_text(amount), name]);
@@ -69,7 +91,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
     let Cause::Typed(t) = from.cause else { return false };
     let push = !t.ty.is("no_knockback");
     match target {
-        EntityId::Player(_) => c.on_settled(target, |c| hurt_player(c, from, amount, push)),
+        EntityId::Player(n) => c.host.body(n).is_some() && c.on_settled(target, |c| hurt_player(c, from, amount, push)),
         EntityId::Mob(n) => {
             // 没说从哪来的往随便一个方向退（`LivingEntity.knockback`）
             let side = f64::from(c.host.level_mut().int(3600)) / 1800.0 * std::f64::consts::PI;
@@ -99,7 +121,7 @@ fn hurt(c: &mut Ctx, target: EntityId, from: &From, amount: f32) -> bool {
             hit
         }
         EntityId::Item(n) => {
-            if matches!(from.by, Some(EntityId::Mob(_))) && !c.host.level().game_rules.on(Rule::MOB_GRIEFING) {
+            if c.host.item(n).is_none() || matches!(from.by, Some(EntityId::Mob(_))) && !c.host.level().game_rules.on(Rule::MOB_GRIEFING) {
                 return false;
             }
             let extra = c.cmds.extra.entry(target).or_default();
@@ -146,7 +168,7 @@ fn hurt_player(c: &mut Ctx, from: &From, amount: f32, push: bool) -> bool {
             let link = Text::with("chat.square_brackets", vec![Text::key(format!("{key}.link"))]);
             Some((format!("{key}.message"), link))
         } else {
-            from.by.map(|e| (key.split(':').next().unwrap_or(&key).to_string(), c.name(e)))
+            from.by_name.as_ref().map(|name| (key.split(':').next().unwrap_or(&key).to_string(), name.clone()))
         };
         if let Some((key, who)) = who {
             c.host.player_mut().vitals.dead = Some(format!("{key}:~{}", who.to_json()));
