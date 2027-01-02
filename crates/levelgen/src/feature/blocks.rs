@@ -283,6 +283,12 @@ impl State {
         self.has_flag(flag::COLLISION_FULL << face as u32)
     }
 
+    /// 用方块表里六个满碰撞面判断整格碰撞箱。
+    pub(crate) fn has_full_collision(self) -> bool {
+        let faces = 0b11_1111 * flag::COLLISION_FULL;
+        self.info().flags & faces == faces
+    }
+
     /// `MultifaceBlock.canAttachTo`：这一面能不能贴藤蔓、发光地衣。`toward` 是从贴的东西指向这一格的方向。
     pub(crate) fn can_attach(self, toward: Direction) -> bool {
         self.has_flag((flag::STURDY | flag::COLLISION_FULL) << toward.opposite() as u32)
@@ -415,7 +421,8 @@ macro_rules! known {
 known! {
     air void_air water lava bedrock ice packed_ice blue_ice snow_block snow vine bamboo podzol pale_moss_carpet pale_hanging_moss
     kelp kelp_plant cave_vines cave_vines_plant creaking_heart cocoa bee_nest big_dripleaf big_dripleaf_stem
-    shelf_mushroom barrier stone dirt_path
+    shelf_mushroom barrier stone dirt_path sandstone andesite granite diorite sand chest
+    sculk sculk_vein sculk_catalyst sculk_sensor sculk_shrieker moving_piston
 }
 
 #[cfg(test)]

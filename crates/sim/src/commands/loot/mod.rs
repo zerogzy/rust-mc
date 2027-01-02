@@ -35,6 +35,7 @@ use super::slots::{Place, SlotSource};
 use crate::components;
 use crate::damage_type::{self, DamageType};
 use crate::enchantment::Enchantments;
+use crate::enchantment_provider::Provider;
 use crate::item::{Slot, Stack};
 use glam::{DVec3, IVec3};
 use levelgen::RandomSource;
@@ -526,6 +527,23 @@ impl Loot {
         let names: std::collections::BTreeSet<String> = self.all_packs().flat_map(|p| p.data("tags/enchantment", ".json").map(|(id, _)| id)).collect();
         let tags = names.into_iter().filter_map(|t| self.tag("enchantment", &t).map(|l| (t, l.to_vec()))).collect();
         Enchantments::new(list, tags)
+    }
+
+    /// 各个包里的附魔提供器，后面的包盖掉前面的。写错了的写警告，当作没有。
+    pub fn enchantment_providers(&self) -> BTreeMap<String, Provider> {
+        let mut all = BTreeMap::new();
+        for p in self.all_packs() {
+            for (id, file) in p.data("enchantment_provider", ".json") {
+                match p.read(&file).ok_or_else(|| "读不出来".to_string()).and_then(|b| Provider::parse(&json(&b)?)) {
+                    Ok(made) => _ = all.insert(id, made),
+                    Err(e) => {
+                        warn(format!("数据包 {} 的 {file} 写得不对，当作没有：{e}", p.name));
+                        all.remove(&id);
+                    }
+                }
+            }
+        }
+        all
     }
 
     /// `EnchantCommand` 里往物品上附的那一步；不能附是 None。

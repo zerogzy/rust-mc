@@ -1902,12 +1902,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
         let style = if text.starts_with("§o") { "§o" } else { "" };
         lines.extend(text[style.len()..].split('\n').map(|t| (format!("{style}{t}"), l.color)));
     }
+    lines.extend(sim::components::bees_tooltip(s, &words).map(|(text, color)| (text, 0xFF00_0000 | color)));
     for t in sim::enchantment::tooltip(s, &gui.enchantments) {
         let (text, color) = crate::component::shown(t, &words);
         // 整行斜的，画的地方只认开头的 §o
         lines.push((text.strip_prefix("§r").unwrap_or(&text).to_string(), color));
     }
-    for (text, color, italic) in sim::components::tooltip(s, gui.attack_speed, &words) {
+    for (text, color, italic) in sim::components::tooltip(s, gui.attack_speed, &gui.enchantments, &words) {
         lines.push((if italic { format!("§o{text}") } else { text }, 0xFF00_0000 | color));
     }
     // 石墨电极的耐久登记成一半（见 sim::tech::arcfurnace），显示照原版的 96000

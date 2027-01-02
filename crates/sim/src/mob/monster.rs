@@ -129,6 +129,14 @@ impl SpawnFinish<'_> {
         self.mob
     }
 
+    /// `Mob.finalizeSpawn`：看多远差一点点，二十只里一只左撇子。变身（`convert_to`）不自动做，原版接着调 `finalizeSpawn` 的自己调。
+    pub fn finalize_mob(&mut self) {
+        let bonus = self.mobs.triangle(0.0, 0.114_850_000_000_000_01);
+        let left = self.mobs.f() < 0.05;
+        self.mob.set(flag::LEFT_HANDED, left);
+        self.add_permanent_modifier(Attribute::FollowRange, "minecraft:random_spawn_bonus", bonus, ModifierOperation::AddMultipliedBase);
+    }
+
     /// 一群里的另一只（`SpawnGroupData` 里记着编号的）。
     pub fn other_mut(&mut self, id: u32) -> Option<&mut Mob> {
         self.mobs.get_mut(id)
@@ -187,6 +195,30 @@ impl SpawnFinish<'_> {
         }
     }
 
+    /// `Mob.populateDefaultEquipmentEnchantments`：手里的和每件盔甲按区域难度附魔，照附魔提供器
+    /// `minecraft:mob_spawn_equipment`。没有登记附魔的什么都不做，随机数也不取。
+    pub fn populate_default_equipment_enchantments(&mut self) {
+        let all = self.mobs.enchantments.clone();
+        if all.is_empty() {
+            return;
+        }
+        self.enchant_spawned_equipment(&all, EquipmentSlot::MainHand, 0.25);
+        for slot in [EquipmentSlot::Feet, EquipmentSlot::Legs, EquipmentSlot::Chest, EquipmentSlot::Head] {
+            self.enchant_spawned_equipment(&all, slot, 0.5);
+        }
+    }
+
+    fn enchant_spawned_equipment(&mut self, all: &crate::enchantment::Enchantments, slot: EquipmentSlot, chance: f32) {
+        let k = self.difficulty.special_multiplier();
+        let Some(mut s) = self.mob.item_by_slot(slot) else { return };
+        if self.random_float() >= chance * k {
+            return;
+        }
+        let Some(p) = all.providers.get(crate::enchantment_provider::MOB_SPAWN_EQUIPMENT) else { return };
+        p.enchant(&mut s, all, &mut levelgen::RandomSource::legacy(self.mobs.u64() as i64), k);
+        self.mob.set_item_slot(slot, Some(s));
+    }
+
     /// 加一个随存档的修饰符，同一个 id 的换掉（`addOrReplacePermanentModifier`）。
     pub fn add_permanent_modifier(&mut self, a: Attribute, id: &str, amount: f64, operation: ModifierOperation) {
         self.mob.add_modifier(a, AttributeModifier { id: Identifier::parse(id).expect("修饰符的 id 写错了"), amount, operation }, true);
@@ -214,10 +246,8 @@ impl Mobs {
         let Some(f) = types::get(self.list[i].kind).and_then(|t| t.builder.class.finalize_spawn) else { return };
         let mut m = self.take_shell(i);
         let difficulty = self.difficulty_at(m.pos);
-        let bonus = self.triangle(0.0, 0.114_850_000_000_000_01);
-        m.set(flag::LEFT_HANDED, self.f() < 0.05);
         let mut c = SpawnFinish { mobs: self, mob: &mut m, difficulty, reason, group };
-        c.add_permanent_modifier(Attribute::FollowRange, "minecraft:random_spawn_bonus", bonus, ModifierOperation::AddMultipliedBase);
+        c.finalize_mob();
         f(&mut c);
         self.list[i] = m;
     }
@@ -366,18 +396,23 @@ impl Mobs {
 
     // ---------------- 掉手里的东西 ----------------
 
-    /// `Mob.dropCustomDeathLoot`：玩家打死的，每件 8.5%；说了一定掉的（`DropChances.isPreserved`）怎么死都掉，也不磨。
-    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32) {
+    /// `Mob.dropCustomDeathLoot`：原始概率决定是否要求玩家击杀和是否磨损，附魔只改掉落判定的概率。
+    pub(super) fn drop_gear(&mut self, m: &Mob, by: u32, killer: &super::Killer) {
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
         let chances = m.ext.as_ref().map_or_else(Default::default, |e| e.drop_chances).0;
-        for (s, chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
-            let preserved = chance > 1.0;
-            if !credit && !preserved {
+        for (s, mut chance) in m.gear().into_iter().zip(chances).filter_map(|(s, c)| Some((s?, c))) {
+            if chance == 0.0 {
                 continue;
+            }
+            let preserved = chance > 1.0;
+            // 26.3 传进 `processEquipmentDropChance` 的 `entity` 是打死它的那个，不是它自己：「受害者身上的」那一半
+            // 看的也是打死它的那个的装备，条件里的 `this` 也是
+            if !killer.worn.is_empty() && let Some(this) = killer.by.attacker {
+                chance = crate::enchantment_helper::equipment_drop_chance(&killer.worn, &killer.worn, this, &killer.by, &mut || self.f(), chance);
             }
             // 消失诅咒的不掉（`PREVENT_EQUIPMENT_DROP`）
             let kept = crate::enchantment_helper::on_item(&s, &self.enchantments, EquipmentSlot::MainHand);
-            if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || self.f() >= chance {
+            if kept.iter().any(|h| h.enchantment.works.prevent_equipment_drop) || !(credit || preserved) || self.f() >= chance {
                 continue;
             }
             let max = s.durability() as u32;

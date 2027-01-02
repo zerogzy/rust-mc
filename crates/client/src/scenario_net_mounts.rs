@@ -98,6 +98,19 @@ fn here(a: &Remote) -> DVec3 {
     a.c.replica.entities.mounts.driving.as_ref().expect("骑着").pos
 }
 
+// net-mounts / 自己骑的坐骑在客户端算 / 专服转骑手的头
+#[test]
+fn 专服转骑手的头() {
+    let (dir, home) = (TempDir::server(""), TempDir::new());
+    let mut server = dir.start();
+    let (mut a, cow) = mounted(&mut server, &home);
+    let id = a.c.replica.position.last_teleport();
+    server.execute_console("rotate Alice 67 -23");
+    a.wait(&mut server, "转向到了骑手的客户端", |_, r| (r.c.game.player.y_rot, r.c.game.player.x_rot) == (67.0, -23.0));
+    assert_eq!(a.c.game.ride, Some(cow));
+    assert_eq!(a.c.replica.position.last_teleport(), id);
+}
+
 // net-mounts / 自己骑的坐骑在客户端算 / 按下就动
 #[test]
 fn 按下就动() {

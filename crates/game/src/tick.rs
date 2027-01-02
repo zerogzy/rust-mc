@@ -7,6 +7,7 @@ use sim::entity_inside::{Cauldron, in_cauldron};
 use sim::player::{GameMode, Keys, Options};
 
 use crate::{Game, Out};
+use sim::commands::{Done, EntityId};
 use crate::access::EditWorld;
 
 /// 玩家会撞上的世界：方块，加上活塞正在推的方块。
@@ -169,6 +170,7 @@ impl Game {
         let (env, envs) = (self.mob_env(), self.mob_envs());
         // 这一刻的规则和难度抄给生物和玩家（commands-rules D1）
         self.lv.brief_mobs(&mut self.mobs);
+        self.lend_gear();
         let unseen = |p: &sim::player::Player| p.vitals.effects.iter().any(|e| e.0 == sim::vitals::Effect::Invisibility);
         self.mobs.invisible_players = self.ids().into_iter().filter(|&id| self.body_of(id).is_some_and(unseen)).collect();
         self.brief_all();
@@ -294,6 +296,19 @@ impl Game {
             self.list_bodies(shift);
             crate::access::edit(w, &mut self.lv, |e| out.edits.into_iter().for_each(|f| f(e)));
         }
+        for (from, to) in out.converted {
+            self.with_engine(w, |engine, host| engine.converted(host, from, to));
+        }
+        if !out.achieved.is_empty() {
+            // 已经记下的先算完，换了人就算到别人头上了
+            self.settle_own(w);
+            for (who, t, mobs) in out.achieved {
+                self.as_player(who, |g| {
+                    g.lv.notes.add(t, || Done { who: mobs.into_iter().map(EntityId::Mob).collect(), ..Done::default() });
+                    g.settle_own(w);
+                });
+            }
+        }
         self.roll_offers(out.offers, w);
         // 模组的动物让玩家做的事
         for (who, c) in out.asks {
@@ -316,6 +331,9 @@ impl Game {
                 out.hit_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 out.ignite.iter().filter(|e| e.0 == n).for_each(|e| p.ignite(e.1));
                 knock_back(p, from, 0.4);
+                for l in out.hit_lifts.iter().filter(|l| l.0 == n) {
+                    p.throw_up(l.1);
+                }
                 self.lv.events.extend(out.hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                 if let Some((_, mob, _)) = by {
                     self.mobs.landed(who, mob);
@@ -571,8 +589,27 @@ impl Game {
             let Some(env) = self.mob_envs().into_iter().min_by(|a, b| far(a).total_cmp(&far(b))) else { continue };
             self.mobs.rouse(&crate::access::Sight(&*w), &env, p);
         }
+        self.lend_hives();
         self.lv.events.append(&mut self.mobs.out.events);
         self.hear(w);
+    }
+
+    /// 每个人的装备抄给生物。
+    fn lend_gear(&mut self) {
+        self.mobs.gear = self.ids().into_iter().filter_map(|id| Some((id, *self.body_of(id)?.vitals.worn.gear()))).collect();
+    }
+
+    fn lend_hives(&mut self) {
+        let near: Vec<_> = self.mob_envs().iter().map(|e| e.pos).collect();
+        self.mobs.lend_hives(&mut self.lv, &near);
+    }
+
+    /// 冻结着的一刻（`/tick freeze`）：生物不动，人照样换装备、搬蜂巢，记的账当刻两边对上，这时存盘蜜蜂才不多不少。
+    /// 存盘之前也调：刚放下蜂巢、没等到下一刻就退出的，蜜蜂已经住进去了。
+    pub fn lend_to_mobs(&mut self) {
+        self.lend_gear();
+        self.mobs.take_hives(&mut self.lv);
+        self.lend_hives();
     }
 
     /// 淋着雨没有。

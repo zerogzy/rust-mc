@@ -349,6 +349,17 @@ fn 执行命令() {
     s.wait("说了结果", |s| s.c.take_lines(&|k, _| k.to_string()).iter().any(|l| l.0.contains("commands.setblock.success")));
 }
 
+// player-movement / 服务端转头 / 单人分线程转头不改变传送编号
+#[test]
+fn 分线程转头不传送() {
+    let dir = TempDir::new();
+    let mut s = Single::open(&dir);
+    let id = s.c.replica.position.last_teleport();
+    s.c.send_line("/rotate @s 57 -24");
+    s.wait("转向到了客户端", |s| (s.c.game.player.y_rot, s.c.game.player.x_rot) == (57.0, -24.0));
+    assert_eq!(s.c.replica.position.last_teleport(), id);
+}
+
 // net-commands / 补全读收到的命令树 / 在自己的线程上问服务端
 #[test]
 fn 补全问服务端() {

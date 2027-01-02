@@ -396,7 +396,19 @@ impl Game {
 
     /// 玩家挖掉一格（`Edits::dig`）。被取消是 false。
     pub fn dig(&mut self, p: IVec3) -> bool {
-        self.edit(|e, who| e.dig(p, who))
+        // 像 `Game::mob_tick`：蜂巢里有谁，挖之前抄给 `Level`
+        self.mobs.lend_hives(&mut self.lv, &[self.player.pos, p.as_dvec3()]);
+        let dug = self.edit(|e, who| e.dig(p, who));
+        self.mobs.take_hives(&mut self.lv);
+        dug
+    }
+
+    /// 玩家对着 `on` 的顶面放这一叠，物品带着的也还原（`Edits::place_as`、`Edits::unpack`）。
+    pub fn place_stack(&mut self, s: Stack, on: IVec3) -> Option<(IVec3, BlockId)> {
+        let (p, _) = self.place(s.id, on)?;
+        self.edit(|e, _| e.unpack(p, s));
+        self.mobs.take_hives(&mut self.lv);
+        Some((p, self.world.block(p)))
     }
 
     /// 玩家对着 `on` 的顶面放 `item`（`Edits::place_as`）。被取消或放不下是 None。
@@ -423,6 +435,8 @@ impl Game {
             let env = self.env();
             // 像 client：这一刻的规则和难度先抄给生物（commands-rules D1）
             self.lv.brief_mobs(&mut self.mobs);
+            let [feet, legs, chest, head] = self.armor;
+            self.mobs.gear = [(sim::mob::PLAYER, [self.held, self.offhand, feet, legs, chest, head])].into();
             // 像 client：处理器交出的生物拿走、放回在生物更新之前（mod-interaction-events D11）
             self.mobs.run_level_cmds(&mut self.lv);
             self.mobs.run_effect_cmds(&self.world, &env, &mut self.lv);
@@ -435,12 +449,14 @@ impl Game {
             // 像 client 的 Camera：打中玩家的在这里结算
             let [hit_effects, shot_effects] = [std::mem::take(&mut self.mobs.out.hit_effects), std::mem::take(&mut self.mobs.out.shot_effects)];
             let mut hit_sounds = std::mem::take(&mut self.mobs.out.hit_sounds);
+            let hit_lifts = std::mem::take(&mut self.mobs.out.hit_lifts);
             let (hit_by, shot_by) = (std::mem::take(&mut self.mobs.out.hit_by), std::mem::take(&mut self.mobs.out.shot_by));
             let ignite = std::mem::take(&mut self.mobs.out.ignite);
             self.mobs.out.shot_back.clear();
             for (n, hit) in std::mem::take(&mut self.mobs.out.hits).into_iter().enumerate() {
                 if self.hurt_player(sim::vitals::Cause::Mob(hit.0), hit.1) {
                     hit_effects.iter().filter(|e| e.0 == n).for_each(|e| self.player.add_effect(e.1));
+                    hit_lifts.iter().filter(|l| l.0 == n).for_each(|l| self.player.throw_up(l.1));
                     self.mobs.out.events.extend(hit_sounds.extract_if(.., |e| e.0 == n).map(|e| e.1));
                     hit_by.iter().filter(|b| b.0 == n).for_each(|b| self.mobs.landed(hit.3, b.1));
                     ignite.iter().filter(|e| e.0 == n).for_each(|e| self.player.ignite(e.1));

@@ -306,6 +306,12 @@ pub struct EntityClass {
     pub on_climbable: bool,
     /// `getStepSound`：脚步声的全名，空的是没有。
     pub step_sound: &'static str,
+    /// 脚步声多响（`playStepSound`）。
+    pub step_volume: f32,
+    /// 重写的 `canSpawnSprintParticle`，只在客户端问：这一刻挪了多少、`random.nextDouble()`；是真的就扬起一颗脚下方块的碎屑。
+    pub sprint_particle: Option<fn(glam::DVec3, &mut dyn FnMut() -> f64) -> bool>,
+    /// 重写的 `getLeashOffset`：绳子系在眼睛高度的几倍。
+    pub leash_height: Option<f64>,
     /// 拿刷怪蛋点在它（前一个）身上生的小的，字段怎么来（`SpawnEggItem.spawnOffspringFromSpawnEgg` 的 `getBreedOffspring(level, this)`）。
     pub egg_offspring: Option<fn(&Mob, &mut Mob, &mut dyn FnMut(i32) -> i32)>,
     /// 重写的 `mobInteract`：玩家右键它；返回 `Pass` 的照旧往下走。
@@ -334,6 +340,8 @@ pub struct EntityClass {
     pub voice_pitch: f32,
     /// 重写的 `isPushable`、`doPush`：谁也推不动它，它也不推别人。
     pub not_pushable: bool,
+    /// 重写的 `canAttack` 多出来的那一段：能不能打这种的，玩家是 None。
+    pub can_attack: Option<fn(&Mob, Option<Kind>) -> bool>,
     /// 重写的 `checkFallDamage`：不记摔了多高。
     pub no_fall_damage: bool,
     /// 不是 `PathfinderMob`（直接继承 `Mob` 的）：生成时不挑亮暗。
@@ -346,6 +354,8 @@ pub struct EntityClass {
     pub potion_hurt: Option<fn(&mut GoalCtx)>,
     /// 重写的 `hurtServer` 里 `super` 之后的那一段：这一下没伤到（还在无敌时间里）也调。
     pub after_hurt: Option<fn(&mut GoalCtx, Cause, Option<EntityRef>)>,
+    /// 打死别的生物时（`Entity.killedEntity`），在它掉东西之前：上下文是死的那只，后面是打的这只；返回假就不掉东西。
+    pub killed_entity: Option<fn(&mut GoalCtx, EntityRef) -> bool>,
     /// 重写的 `setTarget` 在 `super` 之后的那一段。
     pub on_set_target: Option<fn(&mut GoalCtx, Option<EntityRef>)>,
     /// `isSensitiveToWater`：泡水、淋雨每刻受 1 点（溺水）。
@@ -435,6 +445,9 @@ impl EntityClass {
             can_be_affected: None,
             on_climbable: false,
             step_sound: "",
+            step_volume: 0.15,
+            sprint_particle: None,
+            leash_height: None,
             egg_offspring: None,
             mob_interact: None,
             sinks: false,
@@ -448,12 +461,14 @@ impl EntityClass {
             sound_volume: None,
             voice_pitch: 1.0,
             not_pushable: false,
+            can_attack: None,
             no_fall_damage: false,
             no_pathfinder: false,
             incoming_hurt: None,
             shrugs_off_arrows: false,
             potion_hurt: None,
             after_hurt: None,
+            killed_entity: None,
             on_set_target: None,
             sensitive_to_water: false,
             custom_persistence: None,
@@ -632,6 +647,11 @@ impl EntityClass {
         self.after_hurt = Some(f);
         self
     }
+    /// 重写 `killedEntity`，见 [`Self::killed_entity`]。只管亲手打死的。
+    pub fn killed_entity(mut self, f: fn(&mut GoalCtx, EntityRef) -> bool) -> Self {
+        self.killed_entity = Some(f);
+        self
+    }
     /// 重写 `setTarget`。
     pub fn on_set_target(mut self, f: fn(&mut GoalCtx, Option<EntityRef>)) -> Self {
         self.on_set_target = Some(f);
@@ -657,6 +677,11 @@ impl EntityClass {
         self.client_tick = Some(f);
         self
     }
+    /// 重写 `canAttack`：能不能打这种的（玩家是 None），原来的条件照旧先看。
+    pub fn can_attack(mut self, f: fn(&Mob, Option<Kind>) -> bool) -> Self {
+        self.can_attack = Some(f);
+        self
+    }
     /// 重写 `checkFallDamage`。
     pub fn no_fall_damage(mut self) -> Self {
         self.no_fall_damage = true;
@@ -675,6 +700,21 @@ impl EntityClass {
     /// 登记对着它的菜单 `key`：每打开一次用 `rule` 造一份规则。
     pub fn menu(mut self, key: crate::menu::MenuKey, rule: fn() -> Box<dyn crate::entity_menu::EntityMenu>) -> Self {
         self.menus.push((key, rule));
+        self
+    }
+    /// 脚步声的音量（重写 `playStepSound`），不写是 0.15。
+    pub fn step_volume(mut self, v: f32) -> Self {
+        self.step_volume = v;
+        self
+    }
+    /// 重写 `canSpawnSprintParticle`，见 [`Self::sprint_particle`]。
+    pub fn can_spawn_sprint_particle(mut self, f: fn(glam::DVec3, &mut dyn FnMut() -> f64) -> bool) -> Self {
+        self.sprint_particle = Some(f);
+        self
+    }
+    /// 绳子系在眼睛高度的 `of_eye` 倍（重写 `getLeashOffset`）。
+    pub fn leash_height(mut self, of_eye: f64) -> Self {
+        self.leash_height = Some(of_eye);
         self
     }
     /// `getStepSound`
@@ -770,7 +810,7 @@ pub enum Attribute {
     Armor,
     ArmorToughness,
     KnockbackResistance,
-    /// 别的属性，只有名字（`minecraft:step_height` 之类），登记了不用。
+    /// 别的属性，只有名字；`minecraft:step_height` 是能迈多高，其余的登记了不用。
     Other(&'static str),
 }
 

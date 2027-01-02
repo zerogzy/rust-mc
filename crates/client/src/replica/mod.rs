@@ -202,7 +202,7 @@ impl Replica {
             }
             return;
         }
-        if self.position.packet(p) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+        if self.position.receive(p, self.own.id(), Some(&self.entities)) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {

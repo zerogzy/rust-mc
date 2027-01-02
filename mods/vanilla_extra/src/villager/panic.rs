@@ -1,6 +1,5 @@
 // 照抄原版 26.3 net/minecraft/world/entity/ai/behavior/ 下的 VillagerGoalPackages.java（getPanicPackage、getHidePackage）、
 // VillagerPanicTrigger.java、VillagerCalmDown.java、SetWalkTargetAwayFrom.java、SetHiddenState.java、LocateHidingPlace.java
-// 改动：吓着时召唤铁傀儡等铁傀儡那个变更
 
 //! 挨打、看见怪物时逃，听到钟响时躲。
 
@@ -27,6 +26,11 @@ impl Behavior for PanicTrigger {
     }
     fn can_still_use(&mut self, c: &mut GoalCtx, _: i64) -> bool {
         scared(c)
+    }
+    fn tick(&mut self, c: &mut GoalCtx, now: i64) {
+        if now % 100 == 0 {
+            crate::iron_golem::spawn_golem_if_needed(c, now, 3);
+        }
     }
     fn start(&mut self, c: &mut GoalCtx, _: i64) {
         if !scared(c) {

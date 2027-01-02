@@ -645,6 +645,29 @@ fn focus<'a>(players: &'a [Env], people: &[(u32, [i32; 4])], m: &Mob) -> &'a Env
     of(m.target).or(held).or_else(owner).or_else(food).or_else(|| nearest(players, m.pos, |p| p.seen)).or_else(|| nearest(players, m.pos, |_| true)).unwrap_or(&players[0])
 }
 
+/// 打死生物的那一个，掉东西时看（enchantment-loot design.md D3）。
+struct Killer {
+    by: Source,
+    /// 身上起作用的附魔。
+    worn: Vec<Held>,
+    /// 直接打的那一下，手里那件上的附魔；箭射死的没有。
+    weapon: Vec<(String, i32)>,
+}
+
+impl Killer {
+    /// 每种附魔的最高等级（`EnchantmentHelper.getEnchantmentLevel`）。
+    fn levels(&self) -> Vec<(String, i32)> {
+        let mut out: Vec<(String, i32)> = Vec::new();
+        for h in &self.worn {
+            match out.iter_mut().find(|l| l.0 == h.enchantment.id) {
+                Some(l) => l.1 = l.1.max(h.level),
+                None => out.push((h.enchantment.id.clone(), h.level)),
+            }
+        }
+        out
+    }
+}
+
 /// 这一刻对外面做的事。
 #[derive(Default)]
 pub struct Out {
@@ -656,6 +679,8 @@ pub struct Out {
     pub hit_by: Vec<(usize, u32, bool)>,
     /// `hits` 里第几条打伤了，就给那个玩家加这个效果（`doHurtTarget` 里的 `addEffect`）。
     pub hit_effects: Vec<(usize, crate::effect::MobEffectInstance)>,
+    /// `hits` 里第几条打伤了，就把那个玩家往上抛多少（没算击退抗性）。
+    pub hit_lifts: Vec<(usize, f64)>,
     /// `hits` 里第几条打伤了，才放的声音。
     pub hit_sounds: Vec<(usize, Event)>,
     /// 射中了玩家：(原因, 伤害, 从哪打来的, 打了哪个玩家)。
@@ -684,6 +709,10 @@ pub struct Out {
     pub asks: Vec<(u32, crate::hooks::Cmd)>,
     /// 等着掷的交易（vanilla-extra-villager-mob）：生物走完一刻、打开对着它的菜单之前办。
     pub offers: Vec<crate::trading::OfferRequest>,
+    /// 谁变成了谁（编号）：名字、标签由管着它们的一方带过去。
+    pub converted: Vec<(u32, u32)>,
+    /// 哪个玩家做到了什么、对哪几只（编号）：只算他的，和 [`Self::done`] 不一样。
+    pub achieved: Vec<(u32, Trigger, Vec<u32>)>,
     /// 捡走了地上的哪件东西（编号）几个。
     pub picked: Vec<(u32, u8)>,
 }
@@ -708,9 +737,9 @@ impl Out {
         self.events.push(Event::Puff { kind, pos: m.pos + DVec3::Y * h * 0.6, spread: DVec3::new(w * 0.7, h * 0.4, w * 0.7), count });
     }
     pub(crate) fn drop(&mut self, pos: DVec3, name: &str, n: u32) {
-        if n > 0
-            && let Some(stack) = Stack::named(name, n.min(64) as u8)
-        {
+        // 一叠放不下的分成几叠（`LootTable.createStackSplitter`）
+        for k in (0..n).step_by(64) {
+            let Some(stack) = Stack::named(name, (n - k).min(64) as u8) else { return };
             self.events.push(Event::Throw { pos, vel: DVec3::new(0.0, 0.2, 0.0), stack });
         }
     }
@@ -815,6 +844,10 @@ pub struct Mobs {
     pub world: crate::gamerules::ForMobs,
     /// 登记了的附魔（`Level::brief_mobs` 每刻抄来）。
     pub enchantments: Arc<Enchantments>,
+    /// 每个玩家的装备，按 [`EquipmentSlot::ALL`] 排：抢夺这些打死时才看（`Game::mob_tick` 每刻抄来）。
+    pub gear: HashMap<u32, [crate::item::Slot; 6]>,
+    /// 正在打别的生物的那一只，见 [`Mobs::striker`]。
+    striking: Option<Box<Mob>>,
     /// 世界的游戏刻（`Level::brief_mobs` 每刻抄来）。
     pub game_time: i64,
     /// 世界边界的四条边、`/forceload` 的区块（`Level::brief_mobs` 每刻抄来）。
@@ -881,6 +914,8 @@ impl Mobs {
             border: Default::default(),
             dimension: world::dimension::overworld(),
             enchantments: Arc::default(),
+            gear: HashMap::new(),
+            striking: None,
             forceloads: Default::default(),
             seed,
             hives: HashMap::new(),
@@ -1226,7 +1261,8 @@ impl Mobs {
             }
             let fate = self.fate(v, &m, by);
             match fate {
-                harm::Fate::Die => self.loot(v, &m, by),
+                harm::Fate::Die if self.class_killed(v, i, cause, by) => self.loot(v, &m, by, cause),
+                harm::Fate::Die => {}
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (self.list[i].death, self.list[i].health) = (0, h),
             }
@@ -1263,6 +1299,26 @@ impl Mobs {
         if invul.is_some() {
             self.out.cry(pos, voice.hurt, voice.volume, pitch);
         }
+    }
+
+    /// 编号是 `by` 的生物。正在走自己这一刻的，列表里是空壳，看它打人时留下的那份。
+    fn striker(&self, by: u32) -> Option<&Mob> {
+        self.striking.as_deref().filter(|m| m.id == by).or_else(|| self.get(by))
+    }
+
+    /// 打死生物的那一个身上的附魔。`by` 是 0 时没有。
+    fn killer(&self, by: u32, cause: Cause) -> Killer {
+        let gear = if is_player(by) { self.gear.get(&by) } else { self.striker(by).and_then(Mob::equipped) };
+        let attacker = if is_player(by) { Some(Being::some_player()) } else { self.striker(by).map(Being::mob) };
+        // 箭、炸药、药水碰死的，直接碰到它的不是人
+        let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
+        let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
+        let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
+        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps.is_empty())) else {
+            return Killer { by, worn: Vec::new(), weapon: Vec::new() };
+        };
+        let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        Killer { by, worn: enchantment_helper::worn(gear, &self.enchantments), weapon }
     }
 
     /// 装备上起作用的附魔。
@@ -1417,15 +1473,16 @@ impl Mobs {
     }
 
     /// 死了掉什么：战利品表，再照规则 loot.json 加减（所有对上的规则都算）。
-    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32) {
+    fn loot(&mut self, v: &dyn View, m: &Mob, by: u32, cause: Cause) {
         // 规则 `mob_drops` 关着：什么都不掉，掉落事件也不发（`LivingEntity.shouldDropLoot`）
         if !self.world.drops {
             return;
         }
         let from = self.out.events.len();
-        self.loot_table(m, by);
+        let killer = self.killer(by, cause);
+        self.loot_table(m, by, &killer);
         // 掉落表以后（`dropAllDeathLoot`）
-        self.drop_gear(m, by);
+        self.drop_gear(m, by, &killer);
         // 生物掉落事件：先把这只掉的东西收成列表，触发，再按列表掉出
         if self.hs.hooks.has::<crate::hooks::MobDrops>() {
             let mut drops = Vec::new();
@@ -1449,7 +1506,7 @@ impl Mobs {
         }
     }
 
-    fn loot_table(&mut self, m: &Mob, by: u32) {
+    fn loot_table(&mut self, m: &Mob, by: u32, killer: &Killer) {
         for (on, n) in [(m.leash.is_some(), "lead"), (m.has(flag::SADDLE), "saddle")] {
             self.out.drop(m.pos + DVec3::Y * 0.3, n, on as u32);
         }
@@ -1461,28 +1518,32 @@ impl Mobs {
         if !m.kind.is_builtin() {
             if let Some(t) = types::get(m.kind).filter(|t| t.builder.class.drop_loot.now()) {
                 let path = t.builder.class.wild.and_then(|w| w.loot).map_or(t.id.path(), |f| f(m));
-                self.jar_loot(m, format!("{}:entities/{path}", t.id.namespace()), None, by);
+                self.jar_loot(m, format!("{}:entities/{path}", t.id.namespace()), None, by, killer);
             }
             return;
         }
         let from = self.out.events.len();
-        self.builtin_loot(m);
+        self.builtin_loot(m, killer);
         // 全局修改器（mod-recipes-loot design.md D8）
         if crate::rules::rules().has_loot_modifiers() {
             let base = self.out.events.split_off(from);
             let (thrown, rest): (Vec<_>, Vec<_>) = base.into_iter().partition(|e| matches!(e, Event::Throw { .. }));
             self.out.events.extend(rest);
             let base = thrown.into_iter().filter_map(|e| if let Event::Throw { stack, .. } = e { Some(stack) } else { None }).collect();
-            self.jar_loot(m, format!("minecraft:entities/{}", m.kind.spec().name), Some(base), by);
+            self.jar_loot(m, format!("minecraft:entities/{}", m.kind.spec().name), Some(base), by, killer);
         }
     }
 
     /// 掷 jar 里的表 `id`（`base` 是原有生物已经掷出来的），过全局修改器，掉出来。
-    fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32) {
+    fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
-        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from) };
-        let attacker = if is_player(by) { Some(Seen { id: "minecraft:player".into(), baby: false, fire: false, size: None }) } else { self.get(by).map(seen) };
-        let deaths = Deaths { this: Some(seen(m)), direct: attacker.clone(), attacker };
+        // 主手那件上的附魔
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
+        let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
+        // 直接碰到它的不是人的（箭、药水），没有手
+        let direct = attacker.clone().map(|a| Seen { weapon: killer.weapon.clone(), ..a });
+        let deaths = Deaths { this: Some(seen(m)), direct, attacker, levels: killer.levels(), enchantments: Some(self.enchantments.clone()) };
         // `lastHurtByPlayerMemoryTime`：刚被玩家打过的，摔死、烧死也算玩家打死的（条件 `killed_by_player`）
         let credit = is_player(by) || is_player(m.attacker) && m.attacked > 0;
         let list = crate::rules::rules().mob_loot(id, base, credit, deaths, &mut || self.f() as f64);
@@ -1491,13 +1552,16 @@ impl Mobs {
         }
     }
 
-    fn builtin_loot(&mut self, m: &Mob) {
+    fn builtin_loot(&mut self, m: &Mob, killer: &Killer) {
         let pos = m.pos + DVec3::Y * 0.3;
-        // 表里的 `furnace_smelt`：着着火死的掉熟的
-        let hot = m.on_fire();
+        // 表里的 `furnace_smelt`：着着火死的、用 `smelts_loot` 里的附魔打死的掉熟的
+        let hot = m.on_fire() || killer.weapon.iter().any(|(id, _)| self.enchantments.has_tag("minecraft:smelts_loot", id));
+        // `enchanted_count_increase`：抢夺每级加 0～1，合起来四舍五入
+        let looting = killer.levels().iter().find(|l| l.0 == "minecraft:looting").map_or(0, |l| l.1);
         let mut give = |n: &str, a: u32, b: u32| {
             let k = self.between(a, b);
-            self.out.drop(pos, n, k);
+            let more = if looting > 0 { (looting as f32 * self.f() + 0.5) as u32 } else { 0 };
+            self.out.drop(pos, n, k + more);
         };
         match m.kind {
             Kind::Cow => {
@@ -1507,8 +1571,10 @@ impl Mobs {
             Kind::Pig => give(if hot { "cooked_porkchop" } else { "porkchop" }, 1, 3),
             Kind::Sheep => {
                 give(if hot { "cooked_mutton" } else { "mutton" }, 1, 2);
+                // 羊毛的表里没有抢夺
                 if !m.has(flag::SHEARED) {
-                    give(&format!("{}_wool", DYES[m.color as usize & 15]), 1, 1);
+                    let k = self.between(1, 1);
+                    self.out.drop(pos, &format!("{}_wool", DYES[m.color as usize & 15]), k);
                 }
             }
             Kind::Chicken => {
@@ -1820,8 +1886,9 @@ impl Mobs {
             self.fly(w, m);
             self.inside_without_walk(w, m);
         } else {
-            self.walk(w, m);
+            self.walk(w, m, false);
         }
+        self.step_on_magma(w, m);
         if !m.kind.wild() {
             self.class_ai_step(w, env, m);
         }
@@ -1838,7 +1905,8 @@ impl Mobs {
         if m.moved > m.next_step && m.on_ground {
             m.next_step = m.moved.floor() + 1.0;
             if d2 < 400.0 {
-                self.out.cry(m.pos, m.kind.spec().voice.step, 0.15, 1.0);
+                let volume = types::get(m.kind).map_or(0.15, |t| t.builder.class.step_volume);
+                self.out.cry(m.pos, m.kind.spec().voice.step, volume, 1.0);
             }
         }
     }
@@ -1885,10 +1953,9 @@ impl Mobs {
             (Cause::Lava, 4.0)
         } else {
             match r.block(id).name {
-                n @ ("fire" | "soul_fire") => {
+                "fire" => {
                     m.ignite(160);
-                    // `SoulFireBlock` 的伤害是 2
-                    (Cause::InFire, if n == "fire" { 1.0 } else { 2.0 })
+                    (Cause::InFire, 1.0)
                 }
                 "cactus" => (Cause::Cactus, 1.0),
                 _ => return,
@@ -1955,7 +2022,7 @@ impl Mobs {
                     if m.attacker == PLAYER && m.attacked > 0 {
                         self.out.note(Trigger::PlayerKilledEntity, &[m.id], Some(Hit { cause: Some(cause), damage, ..Hit::default() }));
                     }
-                    self.loot(v, m, 0);
+                    self.loot(v, m, 0, Cause::Generic);
                 }
                 harm::Fate::Quiet => {}
                 harm::Fate::Live(h) => (m.death, m.health) = (0, h),
@@ -1974,22 +2041,61 @@ impl Mobs {
         }
     }
 
+    /// 服务端每刻处理脚下的岩浆块，站着没走也要调 `stepOn`。
+    fn step_on_magma(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        if !m.on_ground || !m.alive() || !crate::behavior::any() {
+            return;
+        }
+        let top = m.pos.y.round();
+        if (m.pos.y - top).abs() > 1.0e-6 {
+            return;
+        }
+        let y = top as i32 - 1;
+        let center = m.pos.with_y(y as f64).floor().as_ivec3();
+        let is_magma = |p: IVec3| reg().block(w.block(p.x, p.y, p.z)).name == "magma_block";
+        let p = if is_magma(center) {
+            center
+        } else {
+            let bbox = m.bbox();
+            let lo = (bbox.min + DVec3::splat(1.0e-6)).floor().as_ivec3();
+            let hi = (bbox.max - DVec3::splat(1.0e-6)).floor().as_ivec3();
+            if lo.x == hi.x && lo.z == hi.z {
+                return;
+            }
+            if !(lo.x..=hi.x).any(|x| (lo.z..=hi.z).any(|z| (x != center.x || z != center.z) && is_magma(IVec3::new(x, y, z)))) {
+                return;
+            }
+            // 身体跨过格子边缘时，和玩家一样找离脚中心最近的支撑。
+            let feet = Aabb { min: bbox.min - DVec3::Y * 1.0e-6, max: bbox.max.with_y(bbox.min.y) };
+            collide::collect(w, &feet, Ctx::default(), &mut self.boxes);
+            let cell = |b: &Aabb| ((b.min + b.max) * 0.5).floor().as_ivec3();
+            let dist = |p: IVec3| (p.as_dvec3() + 0.5).distance_squared(m.pos);
+            let Some(p) = self.boxes.iter().map(cell).min_by(|a, b| dist(*a).total_cmp(&dist(*b))) else { return };
+            p
+        };
+        let state = w.block(p.x, p.y, p.z);
+        // 其他模组的踩踏回调沿用原来的调用范围。
+        if reg().block(state).name == "magma_block" && let Some(b) = crate::behavior::of_state(state) {
+            b.step_on(&mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting: false }, state, p);
+        }
+    }
+
     /// 对身子碰着的、按方块登记过的每一格调回调（openspec 变更 bridge-hooks，design.md D9）。
     #[inline(never)]
-    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob) {
+    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob, predicting: bool) {
         let b = m.bbox();
-        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting });
     }
 
     /// 不走 [`Self::walk`] 的（没有 AI 的、飞的）：原版 `aiStep` 里 `applyEffectsFromBlocks` 不看有没有 AI。没有模组按方块登记时不看。
     fn inside_without_walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         if crate::entity_inside::by_block() {
-            self.inside_blocks(w, m);
+            self.inside_blocks(w, m, false);
         }
     }
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
-    fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
+    fn walk(&mut self, w: &Land<impl View>, m: &mut Mob, predicting: bool) {
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
         self.jostle(m, ride.is_some());
@@ -1997,7 +2103,7 @@ impl Mobs {
         if ride.is_none() && self.class_travel(w, m) {
             // 原版 `travel` 以后总要查身子碰着的方块
             if crate::entity_inside::by_block() {
-                self.inside_blocks(w, m);
+                self.inside_blocks(w, m, predicting);
             }
             return;
         }
@@ -2005,7 +2111,7 @@ impl Mobs {
         if still && turn_of % 8 != 0 {
             // 站着不动也每刻碰着身子里的方块；没有模组按方块登记时不看
             if crate::entity_inside::by_block() {
-                self.inside_blocks(w, m);
+                self.inside_blocks(w, m, predicting);
             }
             return;
         }
@@ -2079,28 +2185,23 @@ impl Mobs {
                     // 撞着墙就往上爬（`Spider.onClimbable`），不算走不动
                     m.set(flag::CLIMB, true);
                 } else if m.has(flag::BUMP) && (m.on_ground || m.wet) {
-                    // 顶着跳不上去的墙：不跳，贴着它滑；滑不动才算走不动
-                    let mut slides = false;
                     if m.kind.spec().climbs && trunk(w, m) {
                         m.set(flag::CLIMB, true);
-                    } else if m.on_ground && !sunk {
-                        if self.ledge(w, m, dir) {
-                            m.vel.y = 0.42;
-                            m.on_ground = false;
-                        } else {
-                            // 上一刻走的不到该走的 1/4（`PathNavigation.doStuckDetection` 的那个比例）
-                            slides = m.vel.with_y(0.0).length() >= push * 0.25;
-                        }
+                    } else if m.on_ground && !sunk && jump_clears(w, m, dir) {
+                        m.vel.y = 0.42;
+                        m.on_ground = false;
                     }
-                    if !slides {
-                        m.stuck = m.stuck.saturating_add(2);
+                    // 没有路点时用当刻的水平速度估算是否贴墙滑，比例和 `PathNavigation.doStuckDetection` 一样是 1/4。
+                    // 持续顶住约 100 刻才算走不动。
+                    if m.vel.with_y(0.0).length() < push * 0.25 {
+                        m.stuck = m.stuck.saturating_add(1);
                     }
                 }
                 if turn_of % 4 == 0 {
                     m.stuck = m.stuck.saturating_sub(1);
                 }
                 // 顶着墙走不动：换个地方。走着自己的 NavPath 的照原版另外判断（`Nav`）
-                if m.stuck > 24 && m.following().is_none() {
+                if m.stuck > 75 && m.following().is_none() {
                     m.stuck = 0;
                     m.stop();
                 }
@@ -2185,9 +2286,9 @@ impl Mobs {
         }
         if near & world::blocks::flag::PASSABLE != 0 {
             let b = m.bbox();
-            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting });
         } else if near & world::blocks::flag::INSIDE != 0 {
-            self.inside_blocks(w, m);
+            self.inside_blocks(w, m, predicting);
         }
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
@@ -2536,12 +2637,22 @@ fn world_of(env: &Env, dimension: world::Identifier) -> crate::hooks::World {
     crate::hooks::World { clock: env.clock, rain: env.rain, thunder: env.thunder, time: env.time, dimension }
 }
 
-/// 面前是不是树干。
 /// 会爬墙的模组类型（`EntityClass::on_climbable`）。
 fn climbs_walls(k: Kind) -> bool {
     types::get(k).is_some_and(|t| t.builder.class.on_climbable)
 }
 
+/// 顶着的东西迈不上去、跳一下过得去。原版只在下一个路点比迈得上的高时才跳（`MoveControl.tick`），走直线的没有路点，
+/// 就看顶着的东西；高墙、栅栏跳了也过不去，贴着走不跳。两个方向分开看：贴着侧墙时照样上得了前面的台阶。
+fn jump_clears(w: &Land<impl View>, m: &Mob, dir: DVec3) -> bool {
+    let step = m.attribute_or(crate::attribute::STEP_HEIGHT, m.kind.spec().step);
+    // 收一点：挨着侧墙的，坐标的舍入会让它碰进墙里一点点
+    let b = m.bbox().deflate(1e-7);
+    let free = |d: DVec3, up: f64| collide::no_collision(w, &b.offset(d * 0.3 + DVec3::Y * up), Ctx::default());
+    [dir.with_z(0.0), dir.with_x(0.0)].into_iter().any(|d| !free(d, step) && (free(d, 1.0) || free(d, 1.2)))
+}
+
+/// 面前是不是树干。
 fn trunk(w: &Land<impl View>, m: &Mob) -> bool {
     let a = m.yaw.to_radians() as f64;
     let p = (m.pos + DVec3::new(-a.sin() * 0.6, 0.2, a.cos() * 0.6)).floor().as_ivec3();

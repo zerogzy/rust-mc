@@ -150,15 +150,15 @@ fn 后面还有同伴() {
     }
     // 走出门那一格算过了门
     let past = |g: &Game, id: u32| mob(g, id).pos.x >= DOOR.x as f64 + 1.0;
-    let (mut opened, mut back_past, mut arrived) = (false, false, [false; 2]);
+    // 谁先过门看当时怎么挤的，要紧的是后过的那只
+    let (mut opened, mut both_past, mut arrived) = (false, false, [false; 2]);
     for t in 1..=600 {
         step(&mut g);
         let open = door_open(&g);
         opened |= open;
-        if opened && !back_past {
-            assert!(open, "第 {t} 刻：后一只还没过门，门不应关上（前 {}，后 {}）", mob(&g, front).pos, mob(&g, back).pos);
-            back_past = past(&g, back);
-            assert!(!back_past || past(&g, front), "前提：应是前一只先过门");
+        if opened && !both_past {
+            assert!(open, "第 {t} 刻：后过的一只还没过门，门不应关上（前 {}，后 {}）", mob(&g, front).pos, mob(&g, back).pos);
+            both_past = past(&g, front) && past(&g, back);
         }
         for (a, (id, to)) in arrived.iter_mut().zip(goals) {
             *a |= far_from(&g, id, to) <= 1;
@@ -168,7 +168,7 @@ fn 后面还有同伴() {
         }
     }
     assert_eq!(arrived, [true; 2], "两只都应走到目标，现在在 {} 和 {}", mob(&g, front).pos, mob(&g, back).pos);
-    assert!(opened && back_past, "前提：门开过，后一只从门过去了");
+    assert!(opened && both_past, "前提：门开过，两只都从门过去了");
 }
 
 /// 能力 mod-entity-ai / 需求「会开门的寻路」 / 场景「找得够远」

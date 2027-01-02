@@ -3,6 +3,7 @@
 //! 原版一个文件坏了整个世界打不开；这里写一条警告、跳过它和引用它的（design.md D7）。
 
 use crate::block::{BlockId, BlockTable};
+use crate::coded::{CodedStructure, StructureKind};
 use crate::geom::{BlockPos, Direction};
 use crate::json::*;
 use crate::pack::Pack;
@@ -48,6 +49,7 @@ pub struct StructureData {
     pub(crate) pools: Vec<StructureTemplatePool>,
     pub(crate) pool_index: BTreeMap<String, usize>,
     structures: BTreeMap<String, JigsawStructure>,
+    coded: BTreeMap<String, CodedStructure>,
     structure_sets: BTreeMap<String, StructureSet>,
     /// 全部结构的 id（含类型不是 `minecraft:jigsaw` 的）和它来自 `packs` 的第几个，照原版注册表的次序（[`registry_order`]）。
     structure_order: Vec<(String, usize)>,
@@ -190,11 +192,24 @@ impl StructureData {
         let mut parsed = Vec::new();
         // 留下来的结构（两种都算）来自第几个包
         let mut structure_order: Vec<(String, usize)> = Vec::new();
-        // 结构 → 生成阶段
+        let mut coded = BTreeMap::new();
+        // 还不认识的结构 → 生成阶段
         let mut other_kinds: HashMap<String, u8> = HashMap::new();
         for (id, at, v, pack) in json_files(&packs, "worldgen/structure", &mut l.warnings) {
             if kind(&v, "type").is_ok_and(|k| k != "jigsaw") {
-                // 写死在代码里的结构，不归这里管；只记它在哪个阶段（写错的原版整个读不进来，这里当第一个阶段）
+                match CodedStructure::parse(&id, &v, &l) {
+                    Ok(None) => {}
+                    Ok(Some(s)) => {
+                        structure_order.push((id.clone(), pack));
+                        coded.insert(id, s);
+                        continue;
+                    }
+                    Err(e) => {
+                        l.warnings.push(format!("结构 {id} 读不了，跳过（{at}）：{e}"));
+                        continue;
+                    }
+                }
+                // 只记它在哪个阶段（写错的原版整个读不进来，这里当第一个阶段）
                 let step = v.get("step").and_then(Value::as_str).and_then(|s| crate::GENERATION_STEPS.iter().position(|g| *g == s)).unwrap_or(0);
                 structure_order.push((id.clone(), pack));
                 other_kinds.insert(id, step as u8);
@@ -236,11 +251,11 @@ impl StructureData {
         let mut counts = [0u32; crate::GENERATION_STEPS.len()];
         let mut placement_index = HashMap::new();
         for (id, _) in &structure_order {
-            let step = structures.get(id).map_or_else(|| other_kinds[id], |s| s.step);
+            let step = structures.get(id).map(|s: &JigsawStructure| s.step).or_else(|| coded.get(id).map(|s| s.step)).unwrap_or_else(|| other_kinds[id]);
             placement_index.insert(id.clone(), (step, counts[step as usize]));
             counts[step as usize] += 1;
         }
-        let known_structure = |id: &str| structures.contains_key(id) || other_kinds.contains_key(id);
+        let known_structure = |id: &str| placement_index.contains_key(id);
         let structure_tags = load_tags(&packs, "tags/worldgen/structure", &mut l.warnings, known_structure);
         let structure_tags = structure_tags.into_iter().map(|(k, v)| (k, v.into_iter().map(Arc::from).collect())).collect();
         let (structure_sets, mut set_order) = load_sets(&packs, &mut l, known_structure);
@@ -264,6 +279,7 @@ impl StructureData {
             pools,
             pool_index,
             structures,
+            coded,
             structure_sets,
             structure_order,
             placement_index,
@@ -342,6 +358,14 @@ impl StructureData {
     }
     pub fn structure(&self, id: &str) -> Option<&JigsawStructure> {
         self.structures.get(id)
+    }
+    /// 生成得了的结构：拼图式的，和写死在代码里、认识种类的。
+    pub fn kind(&self, id: &str) -> Option<StructureKind<'_>> {
+        self.structures.get(id).map(StructureKind::Jigsaw).or_else(|| self.coded.get(id).map(StructureKind::Coded))
+    }
+    /// 命令放搁浅的船要先抽下沉量。按结构配置判断，数据包可以另取名字。
+    pub fn is_beached_ship(&self, id: &str) -> bool {
+        matches!(self.kind(id), Some(StructureKind::Coded(s)) if matches!(s.kind, crate::CodedKind::Shipwreck { beached: true }))
     }
     /// 拼图式结构的 id，照原版注册表的次序（[`registry_order`]）。
     pub fn structure_ids(&self) -> Vec<&str> {

@@ -4,6 +4,7 @@
 //! 方向约定跟原版一样：`d` = 从用电的一方指向供电的一方。
 
 use crate::armor::Equippable;
+use crate::commands::nbt::Tag;
 use crate::item::{Slot, Stack};
 use crate::level::{Event, Kind, kind, slots};
 use crate::place::{DOWN, E, Edits, N, S, UP, W, axis, ccw, cw, dir_named, facing_of, num, on, vec, with, withb};
@@ -1202,6 +1203,10 @@ impl Edits<'_> {
 
     /// 发射器对特殊物品的做法：Some(Ok(换成什么))、Some(Err) = 没用成；None = 当普通东西吐出去。
     fn dispense_use(&mut self, p: IVec3, f: usize, s: Stack) -> Option<Result<Slot, ()>> {
+        // 模组登记的（vanilla-extra-iron-golem D4）
+        if let Some(call) = self.lv.hooks.block_calls.dispense(s.id) {
+            return Some(call(&mut crate::behavior::BlockCtx { e: self }, crate::hooks::BlockSource { pos: p, facing: f }, s));
+        }
         let q = p + vec(f);
         let here = self.get(q);
         match s.name() {
@@ -1291,6 +1296,26 @@ impl Edits<'_> {
         }
         if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
             self.entity(p).items = items;
+        }
+        if !s.comps.is_empty() {
+            self.unpack_components(p, &s);
+        }
+    }
+
+    /// 放下去的物品带着的 `block_state`（`BlockItem.updateBlockStateFromTag`）和蜜蜂。
+    fn unpack_components(&mut self, p: IVec3, s: &Stack) {
+        let was = self.get(p);
+        if let Some(Tag::Compound(c)) = crate::components::get(s, "minecraft:block_state") {
+            let now = c.iter().fold(was, |id, (k, v)| v.as_str().map_or(id, |v| with(id, k, v)));
+            if now != was {
+                self.set(p, now);
+            }
+        }
+        if kind(was) == Kind::Beehive
+            && !self.lv.client_side
+            && let Some(bees) = crate::components::get(s, "minecraft:bees")
+        {
+            self.lv.hives_placed.push((p, crate::mob::bee::Hive::from_tag(&bees)));
         }
     }
 

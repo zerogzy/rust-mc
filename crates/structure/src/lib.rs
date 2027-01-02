@@ -6,6 +6,7 @@
 
 pub mod beardifier;
 pub mod block;
+pub mod coded;
 pub mod geom;
 pub mod jigsaw;
 mod json;
@@ -23,7 +24,8 @@ pub mod template;
 
 pub use beardifier::Beardifier;
 pub use block::{BlockDef, BlockId, BlockState, BlockTable};
-pub use geom::{BlockPos, BoundingBox, ChunkPos, Direction, Mirror, Rotation};
+pub use coded::{CodedKind, CodedPiece, CodedStructure, ShipBlocks, ShipPiece, StructureKind};
+pub use geom::{BlockPos, BoundingBox,ChunkPos, Direction, Mirror, Rotation};
 pub use pack::Pack;
 pub use placement::{ChunkGeneratorStructureState, Spreading, StructurePlacement, StructureSet};
 pub use pool::Projection;

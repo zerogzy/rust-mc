@@ -86,7 +86,7 @@ impl EntityRef {
         }
     }
 
-    fn id(self) -> u32 {
+    pub(in crate::mob) fn id(self) -> u32 {
         match self {
             Self::Human(n) | Self::Mob(n) => n,
         }
@@ -115,6 +115,8 @@ fn view(p: &Env) -> EntityView {
 pub enum TargetType {
     Player,
     Mob(Kind),
+    /// 哪种生物都行，玩家不算（`Mob.class`）。
+    AnyMob,
     /// 引擎里没有的种类：谁都不是。
     Unknown,
 }
@@ -352,17 +354,24 @@ impl GoalCtx<'_> {
         }
     }
 
-    /// 能不能打它（`LivingEntity.canAttack`）：玩家要是生存模式。
+    /// 能不能打它（`LivingEntity.canAttack`）：玩家要是生存模式，实体类另外说的见 [`types::EntityClass::can_attack`]。
     pub fn can_attack(&self, e: EntityRef) -> bool {
-        match e {
+        let rule = types::get(self.m.kind).and_then(|t| t.builder.class.can_attack);
+        let there = match e {
             EntityRef::Human(_) => self.human(e).is_some_and(|p| self.mobs.can_hit(p)),
             EntityRef::Mob(id) => id != self.m.id && self.entity(e).is_some(),
-        }
+        };
+        there && rule.is_none_or(|f| f(self.m, self.kind_of(e)))
+    }
+
+    /// `isAlliedTo`：和它是一个队的。
+    pub fn is_allied_to(&self, e: EntityRef) -> bool {
+        self.mobs.teams.allied(self.m.id, e.id())
     }
 
     /// 能打、而且不是一个队的（`TargetingConditions.forCombat` 里的那两条）。
-    pub(in crate::mob) fn hostile_to(&self, e: EntityRef) -> bool {
-        self.can_attack(e) && !self.mobs.teams.allied(self.m.id, e.id())
+    pub fn hostile_to(&self, e: EntityRef) -> bool {
+        self.can_attack(e) && !self.is_allied_to(e)
     }
 
     /// 最近的、`pick` 点头的那种实体（`getNearestEntity`、`getNearestPlayer`）：水平 `range` 格、上下 `vertical` 格以内，不算自己。
@@ -372,11 +381,12 @@ impl GoalCtx<'_> {
         match what {
             TargetType::Unknown => None,
             TargetType::Player => self.nearest_player(|_, v| good(v)),
-            TargetType::Mob(kind) => {
+            TargetType::AnyMob | TargetType::Mob(_) => {
+                let only = if let TargetType::Mob(k) = what { Some(k) } else { None };
                 // 一样远的取编号小的：结果和格子表的顺序无关
                 let mut best: Option<(f64, u32, EntityView)> = None;
                 self.mobs.grid.near(self.m.pos, range + 2.0, |j| {
-                    let Some(o) = self.mobs.list.get(j).filter(|o| o.kind == kind && o.alive() && o.id != self.m.id) else { return };
+                    let Some(o) = self.mobs.list.get(j).filter(|o| only.is_none_or(|k| o.kind == k) && o.alive() && o.id != self.m.id) else { return };
                     let d = o.pos.distance_squared(self.m.pos);
                     if best.as_ref().is_none_or(|b| (d, o.id) < (b.0, b.1))
                         && let Some(v) = self.entity(EntityRef::Mob(o.id)).filter(good)
@@ -426,7 +436,7 @@ impl GoalCtx<'_> {
     }
 
     /// `TargetingConditions.test`：距离（照 [`Self::visibility`] 打折，至少 2 格）和看不看得见。
-    pub(in crate::mob) fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
+    pub fn targeting(&self, v: &EntityView, range: f64, must_see: bool) -> bool {
         let visible = self.visibility(v.entity);
         v.pos.distance_squared(self.m.pos) <= (range * visible).max(2.0).powi(2) && (!must_see || self.has_line_of_sight(v.entity))
     }
@@ -513,7 +523,10 @@ impl GoalCtx<'_> {
             EntityRef::Mob(id) => {
                 let Some(j) = self.mobs.find(id) else { return false };
                 let grounded = self.mobs.list[j].on_ground;
+                // 打死了要看它的种类和装备（抢夺），它自己这会儿不在列表里
+                self.mobs.striking = Some(Box::new(self.m.clone()));
                 let hurt = self.mobs.hurt_from(self.w.0, j, damage, Cause::Mob(self.m.kind), self.m.id, Some(self.m.pos), 0.4);
+                self.mobs.striking = None;
                 if hurt && effects {
                     self.mobs.extra_push(self.m, j, grounded);
                     self.mobs.after_bite(self.w.0, self.m, j);

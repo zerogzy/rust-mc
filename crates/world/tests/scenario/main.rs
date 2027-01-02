@@ -15,6 +15,7 @@ mod levels;
 mod mod_resources;
 mod multi_player;
 mod spread_loading;
+mod structure_search;
 mod vanilla_features;
 mod vanilla_features_far;
 mod vanilla_structures;

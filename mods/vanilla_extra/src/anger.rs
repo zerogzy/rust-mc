@@ -11,6 +11,8 @@ use modapi::{EntityRef, GoalBehaviour, GoalCtx};
 pub struct Anger {
     pub time: i32,
     pub at: Option<EntityRef>,
+    /// `at` 是玩家时他的 UUID（原版记的就是它）：他退出以后，编号会给下一个进来的人。
+    pub who: Option<[i32; 4]>,
 }
 
 impl Anger {
@@ -19,7 +21,15 @@ impl Anger {
     }
 
     pub fn read(&mut self, input: &Map<String, Value>) {
-        self.time = input.get("AngerTime").and_then(Value::as_i64).unwrap_or(0) as i32;
+        self.time = input.get("AngerTime").and_then(Value::as_i64).unwrap_or(0).clamp(0, i32::MAX as i64) as i32;
+    }
+
+    /// 恨的那个现在是谁；是玩家、不在场时是 None。
+    fn target(&self, c: &GoalCtx) -> Option<EntityRef> {
+        match self.who {
+            Some(who) => c.player_by_uuid(who),
+            None => self.at,
+        }
     }
 }
 
@@ -42,7 +52,7 @@ fn set<T: NeutralMob>(c: &mut GoalCtx, f: impl FnOnce(&mut Anger)) {
 /// `isAngryAt`
 pub fn is_angry_at<T: NeutralMob>(c: &GoalCtx, e: EntityRef) -> bool {
     let anger = get::<T>(c);
-    c.can_attack(e) && (anger.at == Some(e) || e.is_player() && anger.at.is_none() && anger.time > 0 && c.universal_anger())
+    c.can_attack(e) && (anger.target(c) == Some(e) || e.is_player() && anger.at.is_none() && anger.time > 0 && c.universal_anger())
 }
 
 /// `startPersistentAngerTimer`：20 到 39 秒。
@@ -61,7 +71,8 @@ fn stop_being_angry<T: NeutralMob>(c: &mut GoalCtx) {
 /// `updatePersistentAnger(level, true)`
 pub fn update<T: NeutralMob>(c: &mut GoalCtx) {
     set::<T>(c, |a| a.time = (a.time - 1).max(0));
-    let was = get::<T>(c).at;
+    let anger = get::<T>(c);
+    let was = anger.target(c);
     let target = c.target();
     if let Some(e) = was
         && !e.is_player()
@@ -70,12 +81,15 @@ pub fn update<T: NeutralMob>(c: &mut GoalCtx) {
         return stop_being_angry::<T>(c);
     }
     if let Some(t) = target {
-        set::<T>(c, |a| a.at = Some(t));
+        let who = c.player_uuid(t);
+        set::<T>(c, |a| (a.at, a.who) = (Some(t), who));
         start_anger::<T>(c);
     }
-    let Some(e) = was else { return };
+    if anger.at.is_none() {
+        return;
+    }
     let calm = get::<T>(c).time == 0 && target.is_none();
-    if calm || e.is_player() && c.entity(e).is_some() && !c.can_attack(e) {
+    if calm || was.is_some_and(|e| c.forgives(e) || e.is_player() && c.entity(e).is_some() && !c.can_attack(e)) {
         stop_being_angry::<T>(c);
     }
 }

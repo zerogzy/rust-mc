@@ -315,12 +315,14 @@ pub struct ForMobs {
     pub pvp: bool,
     /// `universal_anger`
     pub universal_anger: bool,
+    /// `forgive_dead_players`
+    pub forgive_dead_players: bool,
     pub difficulty: Difficulty,
 }
 
 impl Default for ForMobs {
     fn default() -> Self {
-        Self { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, universal_anger: false, difficulty: Difficulty::Normal }
+        Self { spawn: true, monsters: true, griefing: true, drops: true, pvp: true, universal_anger: false, forgive_dead_players: true, difficulty: Difficulty::Normal }
     }
 }
 
@@ -364,6 +366,7 @@ impl Level {
         for (p, was, now) in self.poi_changes.drain(..) {
             mobs.poi.block_changed(p, was, now);
         }
+        mobs.take_hives(self);
         mobs.shape_changes.append(&mut self.shape_changes);
         self.watch_shapes = mobs.minds;
         mobs.game_time = self.time as i64;
@@ -375,6 +378,7 @@ impl Level {
             drops: r.on(Rule::MOB_DROPS),
             pvp: r.on(Rule::PVP),
             universal_anger: r.on(Rule::UNIVERSAL_ANGER),
+            forgive_dead_players: r.on(Rule::FORGIVE_DEAD_PLAYERS),
             difficulty: self.difficulty,
         };
         mobs.set_sky_darken(self.sky_darken());

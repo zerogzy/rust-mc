@@ -68,6 +68,7 @@ pub(crate) fn class(bow: fn() -> Box<dyn GoalBehaviour>) -> EntityClass {
         .goal(6, Goal::RandomLookAround)
         .target_goal(1, Goal::HurtByTarget { ignore: &[], alert_others: false })
         .target_goal(2, Goal::NearestAttackableTarget { target: "minecraft:player", must_see: true })
+        .target_goal(3, Goal::NearestAttackableTarget { target: crate::iron_golem::NAME, must_see: true })
         .can_pick_up_loot(|m| m.data::<SkeletonData>().is_some_and(|d| d.can_pick_up_loot))
         .finalize_spawn(finalize_spawn)
         .sinks()
@@ -164,6 +165,7 @@ pub(crate) fn shoot(c: &mut GoalCtx, target: EntityRef, power: f32, effect: Opti
 fn finalize_spawn(c: &mut SpawnFinish) {
     c.populate_default_equipment_slots();
     c.equip(EquipmentSlot::MainHand, "bow");
+    c.populate_default_equipment_enchantments();
     let can_pick_up_loot = c.random_float() < 0.55 * c.difficulty.special_multiplier();
     if let Some(d) = c.mob_mut().data_mut::<SkeletonData>() {
         d.can_pick_up_loot = can_pick_up_loot;

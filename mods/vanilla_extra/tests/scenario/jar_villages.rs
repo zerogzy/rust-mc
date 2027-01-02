@@ -2,7 +2,8 @@
 //!
 //! - 对照数据在 `tests/data/villages-vanilla/`，是 `tools/结构导出/Villages.java` 在原版的世界生成里只开
 //!   `minecraft:villages` 跑出来的（种子 12345，底层取法的 `minecraft:overworld`；格式和重新导出的命令见那里的 `说明.md`）。
-//! - 引擎这边：装了 `vanilla_extra` 的登记处（它启用 `minecraft:villages`），预设 `minecraft:normal`、同一个种子、不装包。
+//! - 引擎这边：装了 `vanilla_extra` 的登记处，启用村庄、废弃营地、远古城市、沉船、埋藏的宝藏五个结构集，
+//!   预设 `minecraft:normal`、同一个种子、不装包。
 //!   放在这个 crate 里是因为村庄用到它注册的方块（制图台等工作方块），引擎没有的方块照样算不一样。
 //!   "游戏里第一次生成的列" = 没结构的列（`column`）套上差别（`structures`）。
 //! - 原版那份只跑了 `applyBiomeDecoration` 里放结构的那一段，没有群系的地物。引擎用 `"features": false` 对应：
@@ -17,6 +18,7 @@
 //! - 要本机的官方 26.3 jar，没有就失败。
 
 use crate::vanilla_extra::setup;
+use crate::villages_jar::{assert_five_structure_sets, is_village};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -72,7 +74,9 @@ fn build(features: bool) -> Terrain {
     let generated = Generated::default();
     let ctx =
         GeneratorContext { seed: SEED, settings: &settings, dimension: &p.overworld.dimension, jar: Some(&JAR), bare: &[], generated: &generated, table: None, biome_tags: &r.biome_tags, packs: &[] };
-    r.create(p.id, stem, &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"))
+    let terrain = r.create(p.id, stem, &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"));
+    assert_five_structure_sets(&terrain);
+    terrain
 }
 
 /// 不放群系地物的，和游戏里默认的。
@@ -85,15 +89,15 @@ fn exported(name: &str) -> String {
 }
 
 /// 去掉注释行和空行。
-fn rows(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn rows(text: &str) -> impl Iterator<Item = &str> {
     text.lines().filter(|l| !l.starts_with('#') && !l.is_empty())
 }
 
-fn int(s: &str) -> i32 {
+pub(crate) fn int(s: &str) -> i32 {
     s.parse().unwrap_or_else(|_| panic!("对照数据：{s} 不是整数"))
 }
 
-fn pos3(t: &[&str]) -> [i32; 3] {
+pub(crate) fn pos3(t: &[&str]) -> [i32; 3] {
     [int(t[0]), int(t[1]), int(t[2])]
 }
 
@@ -130,17 +134,17 @@ type Cells = HashMap<(usize, i32), u16>;
 
 /// 导出的一个区块。格子用 (列, y) 指：列 = z * 16 + x，x、z 是区块里的 0..15。值是 `palette` 的下标。
 #[derive(Default)]
-struct Chunk {
-    cx: i32,
-    cz: i32,
-    why: String,
-    palette: Vec<String>,
+pub(crate) struct Chunk {
+    pub(crate) cx: i32,
+    pub(crate) cz: i32,
+    pub(crate) why: String,
+    pub(crate) palette: Vec<String>,
     /// 没有结构时整个区块：`plain[列 * ROWS + (y − MIN_Y)]`。
     plain: Vec<u16>,
     /// `beard`、`placed`、`feature` 三段的格子，见 `说明.md`。
-    cells: BTreeMap<String, Cells>,
+    pub(crate) cells: BTreeMap<String, Cells>,
     /// 周围区块也跑了以后和只跑自己的不一样的格子：原版可能的结果，一般一种，和区块的先后有关的有几种。
-    around: HashMap<(usize, i32), Vec<u16>>,
+    pub(crate) around: HashMap<(usize, i32), Vec<u16>>,
     /// 地物片写到邻居区块里的格子：世界坐标、原版可能的结果。
     spill: Vec<([i32; 3], Vec<u16>)>,
     /// 模板片写的方块实体，世界坐标。
@@ -159,7 +163,7 @@ fn run_of(s: &str) -> (u16, usize) {
     (int(state) as u16, int(n) as usize)
 }
 
-fn parse_blocks(text: &str) -> Vec<Chunk> {
+pub(crate) fn parse_blocks(text: &str) -> Vec<Chunk> {
     let mut lines = rows(text);
     let mut out = Vec::new();
     while let Some(head) = lines.next() {
@@ -225,7 +229,7 @@ impl Chunk {
     }
 
     /// 周围区块的结构都放完以后，原版这一格可能是什么、归哪一类。
-    fn want(&self, i: usize, y: i32) -> (&[u16], &'static str) {
+    pub(crate) fn want(&self, i: usize, y: i32) -> (&[u16], &'static str) {
         if let Some(v) = self.around.get(&(i, y)) {
             return (v, INCOMING);
         }
@@ -245,13 +249,13 @@ impl Chunk {
         self.spill.iter().find(|s| s.0 == [x, y, z]).map(|s| &s.1[..])
     }
 
-    fn at(&self, i: usize, y: i32) -> String {
+    pub(crate) fn at(&self, i: usize, y: i32) -> String {
         format!("({}, {y}, {})", self.cx * 16 + (i & 15) as i32, self.cz * 16 + (i >> 4) as i32)
     }
 }
 
 /// 原版的方块状态名 → 引擎的方块。引擎没有这种方块的给 None（替身见文件头）。
-fn to_engine(name: &str) -> Option<BlockId> {
+pub(crate) fn to_engine(name: &str) -> Option<BlockId> {
     let block = name.split('[').next().unwrap_or(name);
     if matches!(block, "minecraft:cave_air" | "minecraft:void_air") {
         return Some(AIR);
@@ -261,14 +265,14 @@ fn to_engine(name: &str) -> Option<BlockId> {
 }
 
 /// 引擎的一个区块：没结构的列，和结构带来的差别。
-struct Engine {
+pub(crate) struct Engine {
     col: Arc<Column>,
-    diff: HashMap<u32, BlockId>,
-    entities: Vec<BlockData>,
+    pub(crate) diff: HashMap<u32, BlockId>,
+    pub(crate) entities: Vec<BlockData>,
 }
 
 impl Engine {
-    fn make(t: &Terrain, cx: i32, cz: i32) -> Self {
+    pub(crate) fn make(t: &Terrain, cx: i32, cz: i32) -> Self {
         let col = t.column(cx, cz, 0).expect("原版地形不用等数据");
         let Baked { blocks, entities, .. } = t.structures(cx, cz).unwrap_or_default();
         Engine { col, diff: blocks.into_iter().collect(), entities }
@@ -280,17 +284,17 @@ impl Engine {
     }
 
     /// 有结构时（游戏里第一次生成的列）。
-    fn with(&self, i: usize, y: i32) -> BlockId {
+    pub(crate) fn with(&self, i: usize, y: i32) -> BlockId {
         self.diff.get(&cell((i & 15) as i32, y, (i >> 4) as i32)).copied().unwrap_or_else(|| self.plain(i, y))
     }
 }
 
 /// 每一类有几个和前几个例子。
 #[derive(Default)]
-struct Tally(BTreeMap<&'static str, (usize, Vec<String>)>);
+pub(crate) struct Tally(BTreeMap<&'static str, (usize, Vec<String>)>);
 
 impl Tally {
-    fn add(&mut self, kind: &'static str, example: String) {
+    pub(crate) fn add(&mut self, kind: &'static str, example: String) {
         let e = self.0.entry(kind).or_default();
         e.0 += 1;
         if e.1.len() < 12 {
@@ -303,7 +307,7 @@ impl Tally {
     }
 
     /// 一个不一样的都不能有。
-    fn check(&self, what: &str) {
+    pub(crate) fn check(&self, what: &str) {
         let report: String = self.0.iter().map(|(kind, (n, examples))| format!("  {kind}：{n}\n    {}\n", examples.join("\n    "))).collect();
         assert!(self.0.is_empty(), "{what}，和原版对不上：\n{report}");
     }
@@ -319,11 +323,11 @@ macro_rules! corners {
     }};
 }
 
-/// 起点在区块 (cx, cz) 的全部结构，一个一段文字：`@结构 id|起点区块|包围盒|片数`，后面一片一行
+/// 起点在区块 (cx, cz) 的全部村庄，一个一段文字：`@结构 id|起点区块|包围盒|片数`，后面一片一行
 /// （`元素|位置|旋转|包围盒|地面高差|接口;接口;`，同 `crates/structure/tests/common/mod.rs` 的 `piece_line`）。
 fn start_texts(cx: i32, cz: i32) -> Vec<String> {
     let mut out = Vec::new();
-    for s in BARE.structure_starts(cx, cz) {
+    for s in BARE.structure_starts(cx, cz).into_iter().filter(|s| is_village(&s.structure)) {
         let mut text = format!("@{}|{},{}|{}|{}", s.structure, s.chunk.x, s.chunk.z, corners!(s.bounding_box), s.pieces.len());
         for p in &s.pieces {
             let at = p.position;
@@ -357,7 +361,7 @@ fn jar_villages_near_origin_match_vanilla() {
     let mut engine = Vec::new();
     for cx in -NEAR * SPACING..(NEAR + 1) * SPACING {
         for cz in -NEAR * SPACING..(NEAR + 1) * SPACING {
-            for s in BARE.structure_starts(cx, cz) {
+            for s in BARE.structure_starts(cx, cz).into_iter().filter(|s| is_village(&s.structure)) {
                 let b = &s.bounding_box;
                 engine.push(((cx, cz), format!("{} {} {},{},{},{},{},{} {}", s.structure, s.pieces[0].element.text(), b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, s.pieces.len())));
             }
@@ -397,7 +401,7 @@ fn jar_village_pieces_match_vanilla() {
     for v in &vanilla {
         let (x, z) = v.split('|').nth(1).and_then(|c| c.split_once(',')).expect("对照数据：起点的开头不对");
         let mine = start_texts(int(x), int(z));
-        assert_eq!(mine.len(), 1, "区块 ({x}, {z}) 的起点该正好一个");
+        assert_eq!(mine.len(), 1, "区块 ({x}, {z}) 的村庄起点该正好一个");
         for (n, (a, b)) in mine[0].lines().zip(v.lines()).enumerate() {
             assert_eq!(a, b, "{} 第 {n} 行（左边引擎，右边原版）", v.lines().next().unwrap_or(""));
         }
