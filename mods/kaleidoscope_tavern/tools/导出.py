@@ -4,9 +4,12 @@
 # - tables/boxes.json：盒子模型和关键帧动画；src/resources.in：上面这些文件的清单
 import collections, glob, gzip, json, math, os, re, shutil, sys, zipfile
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-ENG = "../../crates"
-MOD = "../../mods/kaleidoscope_tavern"
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "kaleidoscope_tavern" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 kaleidoscope_tavern 模组目录下")
+ENG = "../../../crates"
+MOD = ".."
 ID = "kaleidoscope_tavern"
 NS = ID + ":"
 VJAR = zipfile.ZipFile(os.path.expandvars(r"%USERPROFILE%/horizon-tools/minecraft-26.3/versions/26.3/26.3.jar"))
@@ -15,13 +18,13 @@ VN, JN = set(VJAR.namelist()), JAR.namelist()
 def mini(v): return json.dumps(v, ensure_ascii=False, separators=(",", ":")).encode()
 def js(p): return json.loads(JAR.read(p).decode("utf-8-sig"))
 def short(s): return s.replace(NS, "").replace("minecraft:", "")
-facts = json.load(gzip.open("../食物导出/food_facts.json.gz", "rt", encoding="utf8"))
+facts = json.load(gzip.open("../../../tools/食物导出/food_facts.json.gz", "rt", encoding="utf8"))
 blocks = [b for b in facts["blocks"] if b["id"].startswith(NS)]
 items = [i for i in facts["items"] if i["id"].startswith(NS)]
 base = json.load(open(ENG + "/sim/data/rules.json", encoding="utf8"))
 have, vtags = set(base["items"]), set(base["tags"])
 # rules.json 里没有的（展示框这些）看引擎的名字表
-have |= {l.split()[1] for l in open("../食物导出/现有名字.txt", encoding="utf8") if l.strip()}
+have |= {l.split()[1] for l in open("../../../tools/食物导出/现有名字.txt", encoding="utf8") if l.strip()}
 names = {short(b["id"]) for b in blocks} | {short(i["id"]) for i in items}
 item_names = {short(i["id"]) for i in items}
 out, missing = {}, collections.Counter()

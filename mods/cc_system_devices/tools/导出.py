@@ -4,8 +4,11 @@
 # - 电脑里的 ROM 在 mods/cc_system_devices/computer/rom，不归这里管
 import glob, json, os, re, shutil, sys, zipfile
 LIB = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-MOD = "../../mods/cc_system_devices"
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "cc_system_devices" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 cc_system_devices 模组目录下")
+MOD = ".."
 CC, SYS = "computercraft", "cc_system_devices"
 JAR = zipfile.ZipFile(glob.glob(f"{LIB}/cc_tweaked/原始文件/cc-tweaked-*.jar")[0])
 NAMES = set(JAR.namelist())
