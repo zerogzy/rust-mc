@@ -41,3 +41,17 @@
 | 8 设计里拼写和任务勾选 | 采纳 | 8fe12e259 |
 
 返工验证：推 CI 的临时提交 a8b57cdee（代码和 d5733d5b7 相同）run 53284755245 的 release、test 通过。本机临时去掉放置时的三阶段、把 changed 改回固定返回真，powered_wire_on_place、powered_observer_on_place_skips_shapes、「放下即带电的红石线」失败；改回后通过。cargo check --workspace --all-targets 通过；server.exe 栈保留 0x800000；「间接回调反复写入」两种写法最深 512 层、回调 50378 次，栈用量 416976 和 384272 字节。
+
+## 第 2 轮 232c9e918^..9601c3fff（Opus 5.6 xhigh，只读）
+
+审查按 26.3 源码核过阶段顺序、标志、深度、线和侦测器、边界值和第 1 轮各项的处理。审查者认为不必改实现；第 1、2 条决定改实现，所以还要复审一轮。
+
+| 意见 | 处理 | 提交 |
+| --- | --- | --- |
+| 1 移除回调在原位放了别的方块时不再发 BlockBroken，和 mod-events 冲突（须改；审查建议补规格例外） | 采纳问题，改法不同：事件改回总发，destroy_block 返回值不变；场景断言随之改 | 2510a3765 |
+| 2 标志 16 传给嵌套的引擎写入，多方块拆除时旁边的连接不更新 | 采纳。set_with_limit 和 set_with 执行后果期间清掉这一位，加单元测试 | a32497bfc |
+| 3 规格没写嵌套上限和预算用完 | 采纳 | 4a6ac3d96 |
+| 4 测试引用了不存在的场景 | 采纳，改引 mod-events「挖掉后触发」；上面场景表里的“放下和移除”一行指的是这个测试 | 2510a3765 |
+| 5 tasks.md 2.4 的提交说法不准 | 采纳 | 4a6ac3d96 |
+
+返工验证：分别去掉 place.rs 和 updates.rs 的清位，known_shape_only_applies_to_outer_write 失败，还原后通过。cargo test -p sim -p modtest --no-fail-fast 和 cargo check --workspace --all-targets 通过。
