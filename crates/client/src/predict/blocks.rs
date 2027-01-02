@@ -273,8 +273,8 @@ impl Takes<Chunks> for Predictor {
         match a {
             // 打没打中、换到哪一格都等服务端，本地只动手
             Action::Attack { entity } => {
-                self.hands.predict_attack();
                 if let Some(entity_id) = number(entity, seen, b) {
+                    self.hands.predict_attack();
                     if matches!(entity, Pointed::Mob(_)) && self.seen > 0.0 {
                         self.out.push(Arc::new(ServerboundAttackTime { tick: self.seen as u32, partial: (self.seen.fract() * 256.0) as u8 }));
                     }

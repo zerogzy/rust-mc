@@ -1258,7 +1258,8 @@ impl PostSystem {
         }
         if flags & 8 != 0 {
             // 枪的准星：张开时最远的一头
-            let s = (flags >> 4 & 15).max(1) as f32 * (17.0 + 3.2 * env.attrs[5][3]);
+            let radius = 17.0 + 3.2 * env.attrs[5][3];
+            let s = (flags >> 4 & 15).max(1) as f32 * if env.attack_indicator == 0 { radius } else { radius.max(27.0) };
             let (cx, cy) = (w as f32 * 0.5, h as f32 * 0.5);
             add([cx - s, cy - s, cx + s, cy + s]);
         }

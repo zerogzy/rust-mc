@@ -29,7 +29,14 @@ impl Attack {
         let v = &game.player.vitals;
         let speed = v.weapon.1;
         let speed = v.attribute(sim::attribute::ATTACK_SPEED, speed as f64 - 4.0, 1.0).map_or(speed, |v| v as f32);
-        Self::at(mode, hands.attack_strength(), speed, mode == 1 && camera.interact.living_target())
+        let cue = Self::at(mode, hands.attack_strength(), speed, true);
+        if cue != Self::Full {
+            return cue;
+        }
+        let Some(distance) = camera.interact.living_target(camera) else { return Self::None };
+        let active = if hands.eating.is_some_and(|e| e.off) { &game.inv.offhand } else { &game.inv.items[game.inv.selected] };
+        let range = active.as_ref().and_then(|s| sim::components::get(s, "minecraft:attack_range"));
+        if in_range(range.as_ref(), game.player.mode == sim::player::GameMode::Creative, distance) { cue } else { Self::None }
     }
 
     pub fn cross(self) -> u8 {
@@ -44,6 +51,20 @@ impl Attack {
         let Self::Bar(n) = self else { return None };
         Some((w / 2 + if left { -113 } else { 97 }, h - 20, n as i32))
     }
+}
+
+/// AttackRange.isInRange 按眼睛到命中点的距离算，边距先按单精度加减。
+pub fn in_range(range: Option<&sim::commands::nbt::Tag>, creative: bool, distance: f64) -> bool {
+    use sim::commands::nbt::Tag;
+    let Some(Tag::Compound(fields)) = range else { return true };
+    let field = |name: &str, default: f32| fields.get(name).and_then(Tag::as_f64).map_or(default, |n| n as f32);
+    let margin = field("hitbox_margin", 0.3);
+    let (min, max) = if creative {
+        (field("min_creative_reach", 0.0), field("max_creative_reach", 5.0))
+    } else {
+        (field("min_reach", 0.0), field("max_reach", 3.0))
+    };
+    ((min - margin) as f64..=(max + margin) as f64).contains(&distance)
 }
 
 /// 复用准星编译入口。后三幅按原版界面尺寸采样，避免高清包按纹素大小放大指示器。

@@ -16,6 +16,30 @@ fn video_defaults_and_reopen() {
     assert_eq!(o.attack_indicator, 2);
 }
 
+// hud-options / 视频选项 / 初次使用和重新打开
+#[test]
+fn invalid_id_keeps_other_options() {
+    for (id, mode) in [("-1", 2), ("256", 1), ("255", 0), ("null", 1), (r#""bad""#, 1)] {
+        let o: Options = serde_json::from_str(&format!(r#"{{"attack_indicator":{id},"bob_view":false}}"#)).unwrap();
+        assert_eq!(o.attack_indicator, mode);
+        assert!(!o.bob_view);
+    }
+}
+
+// hud-options / 攻击指示器 / 满蓄力
+#[test]
+fn active_item_range() {
+    use crate::hud_options::in_range;
+    use sim::commands::nbt::Tag;
+    let range = Tag::Compound([("min_reach".to_owned(), Tag::Int(2)), ("hitbox_margin".to_owned(), Tag::Double(0.25))].into_iter().collect());
+    for (d, ok) in [(1.74, false), (1.75, true), (3.25, true), (3.26, false)] {
+        assert_eq!(in_range(Some(&range), false, d), ok);
+    }
+    assert!(in_range(Some(&range), true, 5.25));
+    assert!(!in_range(Some(&range), true, 5.26));
+    assert!(in_range(None, false, 4.0));
+}
+
 // hud-options / 攻击指示器 / 冷却途中
 #[test]
 fn half_charge() {
