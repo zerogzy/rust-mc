@@ -31,6 +31,7 @@ struct Worlds {
     active: Identifier,
     lands: HashMap<Identifier, Land>,
     panic_on_edit: bool,
+    refuse_once: Option<Identifier>,
 }
 
 impl Blocks for Worlds {
@@ -59,6 +60,10 @@ impl EditWorld for Worlds {
     }
 
     fn turn_to(&mut self, dimension: Identifier) -> bool {
+        if self.refuse_once == Some(dimension) {
+            self.refuse_once = None;
+            return false;
+        }
         if !self.lands.contains_key(&dimension) {
             return false;
         }
@@ -85,7 +90,7 @@ impl Rig {
         level.kind = Arc::new(cave_type);
         game.add_level(level);
         let lands = lands.into_iter().map(|(id, height)| (id, Land { height, blocks: HashMap::new(), loaded: HashSet::new() })).collect();
-        Self { game, worlds: Worlds { active: overworld(), lands, panic_on_edit: false } }
+        Self { game, worlds: Worlds { active: overworld(), lands, panic_on_edit: false, refuse_once: None } }
     }
 
     fn with_columns(columns: &[(i32, i32)]) -> Self {
@@ -509,6 +514,55 @@ fn selector_shuffle_does_not_advance_the_level_rng() {
     rig.game.lv = Level::new(1);
     rig.ok("execute if entity @e[type=marker,sort=random,limit=1]");
     assert_eq!(rig.game.lv.random(), expected.random());
+}
+
+#[test]
+fn selector_shuffle_replays_the_same_sequence() {
+    let run = || {
+        let mut rig = Rig::with_columns(&[(0, 0)]);
+        rig.ok("summon marker 1 64 1");
+        rig.ok("summon marker 2 64 2");
+        (0..16).map(|_| {
+            rig.ok("tag @e[type=marker,sort=random,limit=1] add picked");
+            let first = rig.execute("execute if entity @e[tag=picked,x=1,y=64,z=1,distance=..0.5]").error.is_none();
+            assert_eq!(rig.ok("tag @e[tag=picked] remove picked").results, [(true, 1)]);
+            first
+        }).collect::<Vec<_>>()
+    };
+    let first = run();
+    assert!(first.contains(&true) && first.contains(&false));
+    assert_eq!(first, run());
+}
+
+#[test]
+fn refused_nested_player_visit_reports_error() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.worlds.refuse_once = Some(overworld());
+    let out = rig.execute("execute in rmc_test:cave run gamemode survival");
+    assert_eq!(out.error.as_ref().and_then(CommandError::key), Some("argument.dimension.invalid"), "{out:?}");
+    assert_eq!(rig.game.player.mode, GameMode::Creative);
+    assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
+}
+
+#[test]
+fn panic_restores_player_after_nested_clone() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.set_me(sim::commands::Me::new("Alice", 1));
+    let mut bob = game::Someone::new(sim::commands::Me::new("Bob", 2), GameMode::Survival);
+    bob.player = sim::player::Player::new(DVec3::new(3.0, 64.0, 3.0), GameMode::Survival);
+    bob.spawned = true;
+    rig.game.join(bob);
+    rig.ok("tag @s add kept");
+    rig.ok("setblock 1 64 1 stone");
+    let player = rig.game.id;
+    rig.worlds.panic_on_edit = true;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.execute("execute as Bob run clone 1 64 1 1 64 1 to rmc_test:cave 2 64 2");
+    }));
+    rig.worlds.panic_on_edit = false;
+    assert!(result.is_err());
+    assert_eq!((rig.worlds.active, rig.game.lv.dimension, rig.game.id), (overworld(), overworld(), player));
+    assert_eq!(rig.ok("tag @s remove kept").results, [(true, 1)]);
 }
 
 // 两个世界的随机数状态相同时，用 UUID 也要能找到各自的实体。

@@ -134,18 +134,19 @@ impl<'a> Ctx<'a> {
     }
 
     /// 让 `e` 换到上面来跑 `f`，见 [`entity::on`]。
-    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Ctx) -> R) -> R {
-        // 玩家所在的世界必须是宿主已打开、能切入的世界。进入之前目标已经由宿主确认。
-        self.beside(e, |c| Ok(c.on_here(e, f))).expect("在场玩家的世界应当可以访问")
+    pub fn on<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Ctx) -> R) -> Res<R> {
+        self.beside(e, |c| Ok(c.on_here(e, f)))
     }
 
-    fn on_here<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
-        let back = entity::turn(self.cmds, self.host, e);
-        let r = f(self);
-        if let Some(b) = back {
-            entity::turn(self.cmds, self.host, b);
+    /// 已在目标世界。换人期间发生异常也要先恢复原来的玩家。
+    pub fn on_here<R>(&mut self, e: EntityId, f: impl FnOnce(&mut Self) -> R) -> R {
+        let Some(back) = entity::turn(self.cmds, self.host, e) else { return f(self) };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        entity::turn(self.cmds, self.host, back);
+        match result {
+            Ok(r) => r,
+            Err(panic) => std::panic::resume_unwind(panic),
         }
-        r
     }
 
     /// DimensionArgument.getDimension。不能把未打开的世界当成条件为假。
@@ -196,7 +197,7 @@ impl<'a> Ctx<'a> {
             return f(self);
         }
         self.cmds.settle(self.host);
-        self.on(e, |c| {
+        self.on_here(e, |c| {
             let r = f(c);
             c.cmds.settle(c.host);
             r
@@ -261,7 +262,7 @@ impl<'a> Ctx<'a> {
     /// `sendSystemMessage`、`sendChatMessage`：不看规则。执行者是玩家就说给他，不是才说给发命令的人。
     pub fn system(&mut self, s: &Source, text: Text) {
         match s.entity.filter(|e| e.is_player() && !s.silent && !(s.traced && self.trace.is_some())) {
-            Some(e) => self.on(e, |c| c.host.message(text)),
+            Some(e) => { let _ = self.on(e, |c| c.host.message(text)); }
             None => self.tell_sender(s, text),
         }
     }
@@ -275,7 +276,7 @@ impl<'a> Ctx<'a> {
             // 控制台没有聊天栏
             self.feedback.push(Feedback::Success(text));
         } else {
-            self.on(self.origin, |c| c.host.message(text));
+            let _ = self.on(self.origin, |c| c.host.message(text));
         }
     }
 

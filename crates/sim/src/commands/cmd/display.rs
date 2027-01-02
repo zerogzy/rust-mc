@@ -189,7 +189,7 @@ fn remove_effect(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 
 fn list_effects(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     let who = c.player(s, a.target("target")?)?;
-    let (me, all) = (c.name(who), c.on(who, |c| c.cmds.display.effects.clone()));
+    let (me, all) = (c.name(who), c.on(who, |c| c.cmds.display.effects.clone())?);
     if all.is_empty() {
         c.success_with(s, "commands.posteffect.list.empty", vec![me]);
     } else {

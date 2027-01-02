@@ -184,12 +184,13 @@ pub(super) fn turn(c: &mut Commands, host: &mut dyn Host, e: EntityId) -> Option
 /// `e` 是玩家时让他换到上面来跑 `f`，跑完换回去。[`Host::player`]、[`Host::slot`]、引擎里一人一份的东西（[`super::Own`]）
 /// 都是换在上面的那个人的，碰之前要先换（commands-online design.md D2）。
 pub(crate) fn on<R>(c: &mut Commands, host: &mut dyn Host, e: EntityId, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
-    let back = turn(c, host, e);
-    let r = f(c, host);
-    if let Some(b) = back {
-        turn(c, host, b);
+    let Some(back) = turn(c, host, e) else { return f(c, host) };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c, host)));
+    turn(c, host, back);
+    match result {
+        Ok(r) => r,
+        Err(panic) => std::panic::resume_unwind(panic),
     }
-    r
 }
 
 /// 现在有的全部实体：玩家、生物、掉落物、命令实体（`ServerLevel.getEntities` 的次序引擎里没有对应，照这个次序）。

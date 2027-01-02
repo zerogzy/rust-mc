@@ -32,7 +32,7 @@ fn driver(c: &mut Ctx, mount: u32) -> Option<EntityId> {
         return None;
     }
     let rider = c.host.ids().into_iter().find(|p| c.host.body(*p).is_some() && c.host.ride_of(*p) == Some(mount)).map(EntityId::Player)?;
-    let holds = c.on(rider, |c| [c.host.selected(), OFFHAND_SLOT].iter().any(|i| c.host.slot(*i).is_some_and(|s| s.name() == "carrot_on_a_stick")));
+    let holds = c.on_here(rider, |c| [c.host.selected(), OFFHAND_SLOT].iter().any(|i| c.host.slot(*i).is_some_and(|s| s.name() == "carrot_on_a_stick")));
     holds.then_some(rider)
 }
 

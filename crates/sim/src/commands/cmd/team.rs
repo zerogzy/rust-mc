@@ -247,7 +247,7 @@ fn message(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     for &e in &to {
         let key = if e == from { "chat.type.team.sent" } else { "chat.type.team.text" };
         let line = Text::with(key, texts![&shown, &who, &text]);
-        c.on(e, |c| c.host.message(line));
+        c.on(e, |c| c.host.message(line))?;
     }
     Ok(to.len() as i32)
 }

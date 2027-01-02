@@ -144,7 +144,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
     c.cmds.dismount(c.host, e, false);
     if e.is_player() {
         // ServerPlayer.teleportTo（resetCamera）
-        c.on(e, |c| c.cmds.watch_from(c.host, None));
+        c.on(e, |c| c.cmds.watch_from(c.host, None))?;
     }
     // 没在滑翔的竖直速度清掉
     let slow = |v: DVec3, glide: bool| DVec3::select(keep & BVec3::new(true, glide, true), v, DVec3::ZERO);
@@ -172,7 +172,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
                 }
             }
             c.host.teleported(turn);
-        }),
+        })?,
         EntityId::Item(id) => {
             if let Some(mut v) = c.host.item(id) {
                 (v.pos, v.vel) = (pos, slow(v.vel, false));
@@ -209,7 +209,7 @@ pub(super) fn move_to(c: &mut Ctx, e: EntityId, pos: DVec3, keep: BVec3, rot: Op
 pub(super) fn turn(c: &mut Ctx, e: EntityId, (yaw, pitch): (f32, f32), how: crate::commands::Rotation) {
     let pitch = pitch.clamp(-90.0, 90.0);
     match e {
-        EntityId::Player(_) => c.on(e, |c| {
+        EntityId::Player(_) => c.on_here(e, |c| {
             let p = c.host.player_mut();
             (p.y_rot, p.x_rot) = (yaw, pitch);
             (p.y_head_rot, p.y_head_rot_o) = (yaw, yaw);
@@ -311,7 +311,7 @@ fn gamemode(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
                 c.host.message(Text::with("gameMode.changed", texts![&name]));
             }
             true
-        });
+        })?;
         if !changed {
             continue;
         }

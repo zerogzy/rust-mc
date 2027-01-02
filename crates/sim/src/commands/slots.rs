@@ -105,7 +105,7 @@ pub(crate) fn entity_item(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
 
 fn entity_item_here(c: &mut Ctx, who: EntityId, i: i32) -> Option<Slot> {
     match who {
-        EntityId::Player(n) if c.host.body(n).is_some() => c.on(who, |c| match i {
+        EntityId::Player(n) if c.host.body(n).is_some() => c.on_here(who, |c| match i {
             ENDER..=226 => Some(c.host.level().ender.get((i - ENDER) as usize).cloned().flatten()),
             BODY | SADDLE => Some(None),
             _ => player_slot(c, i).map(|n| c.host.slot(n)),
@@ -135,7 +135,7 @@ fn set_entity_item(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
 
 fn set_entity_item_here(c: &mut Ctx, who: EntityId, i: i32, s: Slot) -> bool {
     match who {
-        EntityId::Player(n) if c.host.body(n).is_some() => c.on(who, |c| {
+        EntityId::Player(n) if c.host.body(n).is_some() => c.on_here(who, |c| {
             if i == BODY || i == SADDLE {
                 // 玩家穿不了，原版放进去也不起作用
                 return s.is_none();

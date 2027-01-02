@@ -93,12 +93,12 @@ fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if target == Some(me) {
         return Err(err("commands.spectate.self", &[]));
     }
-    if c.on(me, |c| c.host.player().mode) != GameMode::Spectator {
+    if c.on(me, |c| c.host.player().mode)? != GameMode::Spectator {
         let me = c.name(me);
         return Err(err_with("commands.spectate.not_spectator", vec![me]));
     }
     let Some(t) = target else {
-        c.on(me, |c| c.cmds.watch_from(c.host, None));
+        c.on(me, |c| c.cmds.watch_from(c.host, None))?;
         c.success(s, "commands.spectate.success.stopped", &[]);
         return Ok(1);
     };
@@ -107,7 +107,7 @@ fn spectate(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     if entity::get(c.cmds, c.host, t).is_some_and(|e| e.ty == EType::Thing(ThingKind::Marker)) {
         return Err(err_with("commands.spectate.cannot_spectate", vec![name]));
     }
-    c.on(me, |c| c.cmds.watch_from(c.host, Some(t)));
+    c.on(me, |c| c.cmds.watch_from(c.host, Some(t)))?;
     c.success_with(s, "commands.spectate.success.started", vec![name]);
     Ok(1)
 }

@@ -56,7 +56,7 @@ fn tellraw(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     // 每个人各算一遍：执行者不变，分数里的 `*` 是收的人
     for &e in &who {
         let text = component::resolve_for(c, s, a.tag("message")?, e)?;
-        c.on(e, |c| c.host.message(text));
+        c.on(e, |c| c.host.message(text))?;
     }
     Ok(who.len() as i32)
 }
@@ -82,7 +82,7 @@ fn title(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
         } else {
             (Titled::Times(a.int("fadeIn")?, a.int("stay")?, a.int("fadeOut")?), ["commands.title.times.single", "commands.title.times.multiple"])
         };
-        c.on(e, |c| c.host.title(cmd));
+        c.on(e, |c| c.host.title(cmd))?;
         said = keys;
         tally.add(Who::Entity(e), 1);
     }
