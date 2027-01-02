@@ -4,6 +4,7 @@ mod coral;
 mod ice;
 mod mushroom;
 mod plants;
+mod sculk;
 mod select;
 mod tree;
 
@@ -46,7 +47,7 @@ impl<F: Feature> Feature for Plant<F> {
 }
 
 /// 原版有、这一版不做的类型：地下的、下界和末地的、主世界群系用不到的。
-const UNDONE: [&str; 32] = [
+const UNDONE: [&str; 31] = [
     "bonus_chest",
     "chorus_plant",
     "delta_feature",
@@ -70,7 +71,6 @@ const UNDONE: [&str; 32] = [
     "replace_single_block",
     "root_system",
     "scattered_ore",
-    "sculk_patch",
     "single_block_pillar",
     "speleothem",
     "speleothem_cluster",
@@ -108,6 +108,7 @@ pub(crate) fn parse<'a>(node: Node<'a>, l: &Loader<'a>) -> Result<Arc<dyn Featur
         "spike" => Arc::new(ice::Spike::parse(node, l)?),
         "blue_ice" => Arc::new(ice::BlueIce),
         "iceberg" => Arc::new(ice::Iceberg::parse(node)?),
+        "sculk_patch" => Arc::new(sculk::SculkPatch::parse(node)?),
         "template" => Arc::new(TemplateFeature::parse(node, l)?),
         // 原版有、这一版不做的（design.md 的清单）：读得进来，放的时候什么也不做
         kind if UNDONE.contains(&kind) => {

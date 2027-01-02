@@ -7,7 +7,7 @@ use crate::item::Slot;
 use glam::{DVec3, IVec3};
 
 /// 一项状态的值。
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Datum {
     Int(i32),
     Float(f32),

@@ -37,7 +37,7 @@ pub enum Pickup {
 }
 
 /// 箭比别的多出来的。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Arrow {
     /// `baseDamage`
     pub base_damage: f64,
@@ -74,7 +74,7 @@ impl Arrow {
     fn new(vel: DVec3, base_damage: f64, owner: u32, item: BlockId) -> Self {
         let (y, x) = rotation(vel);
         let mut a = Self::plain((y, x), base_damage, owner, Stack::new(item, 1));
-        a.set_stack(a.stack);
+        a.set_stack(a.stack.clone());
         a
     }
 
@@ -91,7 +91,7 @@ impl Arrow {
 
     /// `Arrow.addEffect`：在这一支上另加一个效果。
     pub fn add_effect(&mut self, effect: MobEffectInstance) {
-        let (mut s, mut c) = (self.stack, PotionContents::of(&self.stack).cloned().unwrap_or_default());
+        let (mut s, mut c) = (self.stack.clone(), PotionContents::of(&self.stack).cloned().unwrap_or_default());
         c.custom_effects.push(effect);
         c.put(&mut s);
         self.set_stack(s);
@@ -109,7 +109,7 @@ impl Arrow {
 }
 
 /// 射中玩家的箭，没打伤他时弹回去的样子。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Rebound(Shot);
 
 impl Rebound {
@@ -120,7 +120,7 @@ impl Rebound {
 }
 
 /// 射中玩家的那支箭，结算时要看的。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Dart {
     pub weapon: Slot,
     /// 谁射的。
@@ -167,7 +167,7 @@ impl Shot {
         self.vel *= -0.1;
         (a.y_rot, a.y_rot_o) = (a.y_rot + 170.0 + r * 20.0, a.y_rot_o + 170.0 + r * 20.0);
         if self.vel.length_squared() < 1.0e-7 {
-            let drop = Event::Throw { pos: self.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack: a.stack };
+            let drop = Event::Throw { pos: self.pos + DVec3::Y * 0.1, vel: DVec3::new(0.0, 0.2, 0.0), stack: a.stack.clone() };
             return Some((a.pickup == Pickup::Allowed).then_some(drop));
         }
         self.vel = self.vel * 0.99 - DVec3::Y * GRAVITY;
@@ -273,7 +273,7 @@ impl Mobs {
 
     /// 这支箭是拿 `weapon` 射的（`AbstractArrow` 的构造函数、`EnchantmentHelper.onProjectileSpawned`）。
     pub fn fired_from(&mut self, id: u32, weapon: Slot) {
-        let held = self.bow(weapon);
+        let held = self.bow(weapon.clone());
         let fire = enchantment_helper::projectile_spawned(&held, &mut || self.f());
         if let Some(a) = self.shots.iter_mut().rev().find(|s| s.id == id).and_then(|s| s.arrow.as_mut()) {
             (a.weapon, a.fire) = (weapon, fire.min(i16::MAX as i32) as i16);
@@ -315,8 +315,8 @@ impl Mobs {
         if let Some(s) = self.shots.iter_mut().rev().find(|s| s.id == id)
             && let Some(a) = s.arrow.as_mut()
         {
-            a.set_stack(stack);
             s.item = stack.id;
+            a.set_stack(stack);
         }
     }
 
@@ -324,7 +324,7 @@ impl Mobs {
     pub fn pick_arrows(&mut self, reach: &Aabb, creative: bool, mut take: impl FnMut(Stack) -> bool) -> Vec<DVec3> {
         let mut picked = Vec::new();
         self.shots.retain(|s| {
-            let Some(a) = s.arrow.filter(|a| a.in_ground && a.shake == 0) else { return true };
+            let Some(a) = s.arrow.clone().filter(|a| a.in_ground && a.shake == 0) else { return true };
             // EntityType.ARROW：半格见方
             let b = Aabb { min: s.pos - DVec3::new(0.25, 0.0, 0.25), max: s.pos + DVec3::new(0.25, 0.5, 0.25) };
             let got = reach.intersects(&b)
@@ -343,7 +343,7 @@ impl Mobs {
 
     /// 一支箭走一刻；返回 true = 没了。
     pub(super) fn tick_arrow(&mut self, w: &Land<impl View>, s: &mut Shot) -> bool {
-        let Some(mut a) = s.arrow else { return true };
+        let Some(mut a) = s.arrow.clone() else { return true };
         a.shake = a.shake.saturating_sub(1);
         if a.fire > 0 {
             a.fire = if in_water(w, s.pos) || self.rained(w, s.pos, 0.5) { 0 } else { a.fire - 1 };
@@ -366,11 +366,11 @@ impl Mobs {
                     s.item = plain;
                 }
             }
-            s.arrow = Some(a);
+            s.arrow = Some(a.clone());
             return a.life >= LIFE;
         }
         let vel = s.impact(w);
-        let flying = a;
+        let flying = a.clone();
         let hit_wall = s.fly_arrow(&mut a, w, &self.border);
         if !a.left_owner {
             let owner = if is_player(a.owner) { self.player(a.owner).map(|p| p.bbox) } else { self.get(a.owner).filter(|m| m.alive()).map(Mob::bbox) };
@@ -391,7 +391,7 @@ impl Mobs {
             (a.in_ground, a.crit, a.shake, a.state) = (false, flying.crit, flying.shake, flying.state);
             let shot_by_player = is_player(a.owner);
             let cause = if shot_by_player { Cause::PlayerArrow } else if a.owner == 0 { damage_type::arrow() } else { Cause::Arrow(s.kind) };
-            let held = self.bow(a.weapon);
+            let held = self.bow(a.weapon.clone());
             let this = match struck {
                 Struck::Mob(j) => Being::mob(&self.list[j]),
                 Struck::Player(_) => Being::some_player(),
@@ -402,7 +402,7 @@ impl Mobs {
             if a.crit {
                 damage += self.n(damage as u32 / 2 + 2) as f64;
             }
-            let dart = Dart { weapon: a.weapon, owner: a.owner, vel, on_fire: a.fire > 0, stack: a.stack };
+            let dart = Dart { weapon: a.weapon.clone(), owner: a.owner, vel, on_fire: a.fire > 0, stack: a.stack.clone() };
             let hurt = match struck {
                 Struck::Mob(j) => {
                     let by = if shot_by_player || self.get(a.owner).is_some_and(Mob::alive) { a.owner } else { 0 };
@@ -440,7 +440,7 @@ impl Mobs {
                     let hurt = p.is_some_and(|p| if shot_by_player { p.prey && self.world.pvp } else if a.owner == 0 { p.prey } else { self.can_hit(&p) });
                     if let Some(p) = p.filter(|_| hurt) {
                         // 打没打伤要等他那边算完：声音、弹不弹开都到那时候（[`Mobs::arrow_lands`]、[`Mobs::arrow_bounces`]）
-                        let back = Rebound(Shot { pos: at, vel, arrow: Some(a), ..*s });
+                        let back = Rebound(Shot { pos: at, vel, arrow: Some(a.clone()), ..*s });
                         if shot_by_player {
                             self.out.duel.push((damage as f32, p.pos - vel, who, dart, back));
                         } else {
@@ -524,7 +524,7 @@ impl Mobs {
     /// 没打伤玩家的箭弹开，接着飞；弹不动的没了，捡得起来的掉在地上。
     pub fn arrow_bounces(&mut self, back: Rebound) -> Option<Event> {
         let mut s = back.0;
-        let mut a = s.arrow?;
+        let mut a = s.arrow.clone()?;
         match s.deflect(&mut a, self.f()) {
             Some(drop) => drop,
             None => {

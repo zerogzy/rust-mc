@@ -557,7 +557,7 @@ impl Interact {
         p.scoping = self.scoping.map_or(0, |off| if off { 2 } else { 1 });
         p.holding = self.eating.filter(|e| e.hold).map_or(0, |e| if e.off { 2 } else { 1 });
         p.held_for = self.eating.filter(|e| e.hold).map_or(0, |e| e.total() - e.left);
-        p.mark_guarding(inv.selected_stack(), inv.offhand);
+        p.mark_guarding(inv.selected_stack(), inv.offhand.clone());
         p.drawing_bow = p.holding != 0 && self.eating.is_some_and(|e| Stack::named("minecraft:bow", 1).is_some_and(|b| b.id == e.id));
         if self.scoping.is_some() {
             // 用着东西：别的键都不理，走路慢（和吃东西一样）
@@ -610,7 +610,7 @@ impl Interact {
             };
             if self.use_down && e.left > 0 {
                 // LivingEntity.updatingUsingItem：不管怎么用，每刻都算
-                lv.notes.add(Trigger::UsingItem, || Done { item: Some(held), ..Done::default() });
+                lv.notes.add(Trigger::UsingItem, || Done { item: Some(held.clone()), ..Done::default() });
                 if let Some(b) = sim::item_behavior::of(e.id) {
                     b.on_use_tick(&held, p, lv, e.left);
                 }
@@ -730,11 +730,11 @@ impl Interact {
     /// Player.attack：蓄力、暴击、疾跑击退、剑横扫、磨损。
     fn strike(&mut self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, i: usize) {
         let tool = inv.selected_stack();
-        let name = tool.map_or("", |t| t.name());
+        let name = tool.as_ref().map_or("", |t| t.name());
         let blow = self.blow(p);
         let crit = blow.crit;
         let all = b.mobs.enchantments.clone();
-        let weapon = arms(tool, &all);
+        let weapon = arms(tool.clone(), &all);
         // 同一刻换武器再出手，不能拿上一刻的装备给经验。
         let [feet, legs, chest, head] = inv.armor.clone();
         b.mobs.gear.insert(b.env.who, [tool.clone(), inv.offhand.clone(), feet, legs, chest, head]);
@@ -759,7 +759,7 @@ impl Interact {
         }
         if blow.sweeps(p, name) {
             self.sweep_mobs(p, inv, w, b, &at, id, &blow);
-            self.swept = Some(Swept { at, id, blow, tool });
+            self.swept = Some(Swept { at, id, blow, tool: tool.clone() });
         }
         struck_mob(b.env.who, p, inv, &Sight(w), b.mobs, id, &active(&weapon, tool, &all));
         self.follow_through(p, inv, &blow, name);
@@ -789,7 +789,7 @@ impl Interact {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn sweep_mobs(&self, p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, b: &mut Beasts, at: &sim::Aabb, id: u32, blow: &Blow) {
         let (tool, all) = (inv.selected_stack(), b.mobs.enchantments.clone());
-        let weapon = arms(tool, &all);
+        let weapon = arms(tool.clone(), &all);
         let acts = active(&weapon, tool, &all);
         let near = at.inflate(SWEEP);
         for j in 0..b.mobs.list.len() {
@@ -934,7 +934,7 @@ impl Interact {
             }
         } else if let Some(k) = crate::wear::armor_slot(s.id) {
             // Equipable.swapWithEquipmentSlot：一模一样的不换；身上原来那件到手里（创造模式身上空着时手里的不少）
-            if inv.armor[k].clone().is_some_and(|a| a.same(&s) && a.tag == s.tag) || p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[k], lv) {
+            if inv.armor[k].clone().is_some_and(|a| a.same(&s)) || p.mode != GameMode::Creative && crate::wear::bound(&inv.armor[k], lv) {
                 return false;
             }
             let old = inv.armor[k].replace(s.with(1).unwrap_or(s));
@@ -1369,6 +1369,8 @@ impl Interact {
                     }
                     if hand.held.is_some() {
                         match e.use_item_on(&u, &mut hand) {
+                            // FireChargeItem.useOn 点不着时返回 FAIL，不再试另一只手。
+                            Did::Pass if hand.held.as_ref().is_some_and(|s| s.name() == "fire_charge") => return None,
                             Did::Pass => {}
                             d => return Some(d),
                         }
@@ -1456,9 +1458,7 @@ impl Interact {
                 }
                 // ItemCraftingFormula.use：潜行右键清空公式
                 if s.name() == "crafting_formula" && hand.shift {
-                    if let Some(h) = hand.held.as_mut() {
-                        h.tag = 0;
-                    }
+                    *hand.held = hand.held.take().map(|h| Stack { tag: 0, ..h }.without_tech());
                     return Some(Did::Done);
                 }
                 // SurveyResultItem.use：扫描图才开界面
@@ -1483,7 +1483,7 @@ impl Interact {
                 }
                 // Item.use：带 `blocks_attacks` 的举起来，松手才放下（有行为的物品在 `ItemBehaviour::use_item` 里）
                 if sim::blocking::raises(&s) {
-                    meal = hold_mod(*hand.held, off, sim::blocking::USE_DURATION);
+                    meal = hold_mod(hand.held.clone(), off, sim::blocking::USE_DURATION);
                     return Some(Did::Done);
                 }
                 let source = match s.name() {
@@ -1689,7 +1689,7 @@ impl crate::Game {
             if p.holding != 0 {
                 let off = p.holding == 2;
                 let id = |s: sim::item::Slot| s.map(|s| s.id);
-                if id(*self.inv.hand(off)) != id(p.vitals.worn.gear()[off as usize]) {
+                if id(self.inv.hand(off).clone()) != id(p.vitals.worn.gear()[off as usize].clone()) {
                     p.holding = 0;
                 }
             }
@@ -1738,9 +1738,9 @@ impl crate::Game {
             return out;
         }
         let tool = self.inv.selected_stack();
-        let name = tool.map_or("", |s| s.name());
+        let name = tool.as_ref().map_or("", |s| s.name());
         let blow = self.hands_on.blow(&self.player);
-        let weapon = arms(tool, &self.lv.enchantments);
+        let weapon = arms(tool.clone(), &self.lv.enchantments);
         let victim = self.body_of(id).unwrap();
         let (at, this) = (victim.bbox(), Being::player(victim));
         let magic = blow.magic(&weapon, this, &mut self.player);
@@ -1765,7 +1765,7 @@ impl crate::Game {
                 self.mobs.gear.insert(self.id, [tool.clone(), self.inv.offhand.clone(), feet, legs, chest, head]);
                 let mut b = Beasts { env: self.mob_env(), mobs: &mut self.mobs, ride: self.ride };
                 self.hands_on.sweep_mobs(&mut self.player, &mut self.inv, w, &mut b, &at, id, &blow);
-                self.sweep_players(w, &Swept { at, id, blow, tool });
+                self.sweep_players(w, &Swept { at, id, blow, tool: tool.clone() });
             }
             self.after_blow(id, w, tool);
             self.hands_on.follow_through(&mut self.player, &mut self.inv, &blow, name);
@@ -1785,7 +1785,7 @@ impl crate::Game {
     /// 横扫带到旁边的玩家（Player.sweepAttack）。
     fn sweep_players(&mut self, w: &impl EditWorld, s: &Swept) {
         let (near, from, id) = (s.at.inflate(SWEEP), self.player.pos, s.id);
-        let weapon = arms(s.tool, &self.lv.enchantments);
+        let weapon = arms(s.tool.clone(), &self.lv.enchantments);
         let hit: Vec<u32> = self.others.iter().filter(|o| o.present && o.id != id && o.player.pos.distance_squared(from) < 9.0 && o.player.bbox().intersects(&near)).map(|o| o.id).collect();
         for id in hit {
             let this = Being::player(self.body_of(id).unwrap());
@@ -1795,7 +1795,7 @@ impl crate::Game {
                 if let Some(p) = self.body_of_mut(id) {
                     crate::tick::push_back(p, dir, KNOCK);
                 }
-                self.after_blow(id, w, s.tool);
+                self.after_blow(id, w, s.tool.clone());
             }
         }
     }

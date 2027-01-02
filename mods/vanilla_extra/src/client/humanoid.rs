@@ -23,7 +23,7 @@ pub enum Style {
 }
 
 /// `HumanoidRenderState` 里用得到的字段。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct State {
     main_hand: Option<Stack>,
     off_hand: Option<Stack>,

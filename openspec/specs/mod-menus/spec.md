@@ -134,7 +134,7 @@ Shift 点击 SHALL 照菜单类型给的搬法（照 `quickMoveStack` 和 `moveI
 
 ### Requirement: 方块实体自己的数据随存档
 
-方块实体类型 SHALL 能带一份自己的数据：方块实体建出来时用默认值，方块行为和每刻回调里能取出来改，存档时调它的 `save_additional`、读档时调 `load_additional`（照 `BlockEntity.saveAdditional`、`loadAdditional`）。同一个方块改属性时数据 SHALL 留着，换成别的方块时一起没了。存档版本号 SHALL NOT 变，没有这份数据的旧存档 SHALL 照常读，数据是默认值。
+方块实体类型 SHALL 能带一份自己的数据：方块实体建出来时用默认值，方块行为和每刻回调里能取出来改，存档时调它的 `save_additional`、读档时调 `load_additional`（照 `BlockEntity.saveAdditional`、`loadAdditional`）。同一个方块改属性时数据 SHALL 留着，换成别的方块时一起没了。当前存档格式里没有这份数据时 SHALL 照常读，数据是默认值。版本低于 4 的世界按 level-storage 拒绝打开。
 
 #### Scenario: 存下再读回来
 

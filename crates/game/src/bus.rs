@@ -230,7 +230,7 @@ pub fn settle_death(p: &mut Player, inv: &mut Inventory, w: &impl EditWorld, lv:
     let enchantments = lv.enchantments.clone();
     let vanishes = |s: &sim::item::Stack| on_item(s, &enchantments, EquipmentSlot::MainHand).iter().any(|h| h.enchantment.works.prevent_equipment_drop);
     for s in inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain(&mut inv.extra.slots) {
-        *s = s.filter(|s| !vanishes(s));
+        *s = s.clone().filter(|s| !vanishes(s));
     }
     // 顺序照 `Inventory.dropAll`：主栏，再按 `EquipmentSlot` 副手、盔甲（脚到头）；原版不在这里掉的排在最后
     let all = inv.items.iter_mut().chain([&mut inv.offhand]).chain(&mut inv.armor).chain([&mut inv.carried]).chain(&mut inv.craft).chain(&mut inv.extra.slots);

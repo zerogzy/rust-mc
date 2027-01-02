@@ -152,18 +152,18 @@ pub(crate) fn red_pack() -> Vec<u8> {
     z.finish().expect("写在内存里").into_inner()
 }
 
-type Job = orbs_view::Job;
+pub(crate) type Job = orbs_view::Job;
 
 /// 在自己的线程上跑的专用服务器，和一个收了不回的端口。
-struct Host {
+pub(crate) struct Host {
     dir: PathBuf,
-    address: String,
+    pub(crate) address: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// 在服务器控制台打一行。
-    console: Sender<String>,
+    pub(crate) console: Sender<String>,
     /// 在服务器的线程上改它的世界，控制台做不到的用。
-    jobs: Sender<Job>,
+    pub(crate) jobs: Sender<Job>,
     silent: UdpSocket,
     announcer: Option<Announcer>,
     /// 放资源包的。
@@ -180,7 +180,7 @@ impl Host {
         Ok(Box::new(move || Detector::listen(socket.try_clone()?)))
     }
 
-    fn start(what: &str) -> Result<Host, String> {
+    pub(crate) fn start(what: &str) -> Result<Host, String> {
         let (whitelist, far) = (what == "refused", FAR.contains(&what));
         let world = if far {
             format!("level-type=minecraft:normal\nlevel-seed=20261227\nrmc-share-seed={}\nview-distance=6\ngamemode=creative", what == "far")
@@ -190,7 +190,7 @@ impl Host {
             "level-type=minecraft:flat".into()
         };
         // 两边装的东西一样，才给得了种子
-        let paced = matches!(what, "mobs" | "orbs");
+        let paced = matches!(what, "mobs" | "item-data" | "orbs");
         let setup = if far || paced { WorldSetup { hooks: crate::hooks::shared(), jar: crate::paths::jar(), ..WorldSetup::plain() } } else { WorldSetup::plain() };
         let dir = std::env::temp_dir().join(format!("rmc-test-{}-multiplayer-server", std::process::id()));
         let error = |e: &dyn std::fmt::Display| format!("服务器起不来：{e}");
@@ -199,8 +199,9 @@ impl Host {
         let pack = web.as_ref().map_or_else(String::new, |w| {
             format!("resource-pack={}\nresource-pack-prompt={{\"text\":\"把地面换成红的，测试用\",\"color\":\"aqua\"}}\n", w.url)
         });
+        let transfers = if what == "item-data" { "accepts-transfers=true\n" } else { "" };
         let text = format!(
-            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\n{world}\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n{pack}"
+            "server-ip=127.0.0.1\nserver-port=0\nrmc-websocket-port=-1\nonline-mode=false\n{world}\nmax-players=20\nmotd=rust-mc 测试服务器\\n第二行说明\nwhite-list={whitelist}\n{pack}{transfers}"
         );
         std::fs::write(dir.join("server.properties"), text).map_err(|e| error(&e))?;
         std::fs::write(dir.join("server-icon.png"), icon()?).map_err(|e| error(&e))?;
@@ -218,7 +219,7 @@ impl Host {
                 }
                 orders.try_iter().for_each(|f| f(server.game_mut()));
                 server.tick();
-                // 看走路的要和真的一样一秒 20 刻，快了客户端一直在追
+                // 连拍要和真的一样一秒 20 刻，快了客户端一直在追
                 next = (next + Duration::from_millis(50)).max(std::time::Instant::now());
                 std::thread::sleep(if paced { next.saturating_duration_since(std::time::Instant::now()) } else { Duration::from_millis(20) });
             }

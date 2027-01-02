@@ -96,7 +96,7 @@ fn compare(cfg: i32, s: &Stack, f: &Stack, tag: Option<&str>) -> bool {
     if cfg & IGNORE_DAMAGE == 0 && (damageable(s) || damageable(f)) && s.damage != f.damage {
         return false;
     }
-    if cfg & COMPONENTS != 0 && (s.tag != f.tag || s.title != f.title) {
+    if cfg & COMPONENTS != 0 && (!s.same_content(f) || s.title() != f.title()) {
         return false;
     }
     true

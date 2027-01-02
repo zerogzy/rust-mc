@@ -61,7 +61,7 @@ fn 计划刻随存档() {
         let l = save::open(&root.0, "w").unwrap_or_else(|e| panic!("读存档失败：{e}"));
         let w = l.world.as_ref().expect("存档里应该有 world.json");
         let mut lv = Level::new(w.seed as u64);
-        w.level.restore(&mut lv, &l.edits);
+        w.overworld.level.restore(&mut lv, &l.edits);
         drop(l);
         lv.set_hooks(g.hooks.clone());
         assert_eq!(lv.time, 102, "读回来的世界刻应是保存时的第 102 刻");

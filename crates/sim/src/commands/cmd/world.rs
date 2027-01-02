@@ -84,9 +84,11 @@ fn put_state(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], s
     }
     if strict {
         // LevelChunk.setBlockState：不触发方块更新，方块实体照样换成新的
-        let changed = block(e.get(p)) != block(id);
+        let was = e.get(p);
+        let changed = block(was) != block(id);
         e.put(p, id);
         if changed {
+            e.invalidate_entity(p, was);
             e.lv.entities.remove(&p);
             if crate::level::has_entity_at(id) {
                 e.entity(p);

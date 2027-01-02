@@ -158,10 +158,12 @@ impl Game {
         }
         laps.split("commands and gear", &mut since);
         let mut world = Ticked::default();
+        let mut awake = true;
         self.moment(Moment::LevelPre, w);
         if ran {
-            self.world_part(w, &mut world);
+            awake = self.world_part(w, &mut world, true);
         } else {
+            self.reset_empty_if_active();
             self.lend_to_mobs();
         }
         laps.split("world", &mut since);
@@ -181,15 +183,22 @@ impl Game {
             }
         }
         if ran {
-            self.drops.drift(&*w, &self.lv.border.bounds());
+            if awake {
+                self.drops.drift(&*w, &self.lv.border.bounds());
+            }
             for (id, _, t) in &mut people {
                 t.picked = self.as_player(*id, |g| g.pick_part(w)).unwrap_or_default();
             }
-            self.drops.sweep(&self.lv);
-            self.machine_items(w);
+            if awake {
+                self.drops.sweep(&self.lv);
+                self.machine_items(w);
+            }
         }
         self.ride_tick(w);
         self.moment(Moment::LevelPost, w);
+        laps.split("drops and riding", &mut since);
+        self.beside_ticks(w, ran);
+        laps.split("other levels", &mut since);
         for (id, ..) in &people {
             self.as_player(*id, |g| g.last_part(w));
         }
@@ -197,7 +206,7 @@ impl Game {
         self.announce_sleep();
         self.pass_time();
         self.moment(Moment::ServerPost, w);
-        laps.split("drops, riding, menus", &mut since);
+        laps.split("menus", &mut since);
         self.laps = laps;
         let spent = began.elapsed().as_nanos() as u64;
         self.lv.tick.record(spent);
@@ -392,7 +401,9 @@ impl Game {
             // 冻结着函数照跑，也照刻速跑（`MinecraftServer.tickChildren`）
             self.command_tick(w);
             self.moment(Moment::LevelPre, w);
+            self.reset_empty_if_active();
             self.moment(Moment::LevelPost, w);
+            self.beside_ticks(w, false);
             Ticked::default()
         };
         self.moment(Moment::ServerPost, w);
@@ -412,8 +423,10 @@ impl Game {
         self.settle_beds(w);
         let mut t = Ticked { ran: true, before: self.player.pos, ..Default::default() };
         self.moment(Moment::LevelPre, w);
-        self.world_part(w, &mut t);
-        self.drops.drift(&*w, &self.lv.border.bounds());
+        let awake = self.world_part(w, &mut t, true);
+        if awake {
+            self.drops.drift(&*w, &self.lv.border.bounds());
+        }
         for id in self.ids() {
             let picked = self.as_player(id, |g| {
                 g.rain_on(&*w);
@@ -423,10 +436,13 @@ impl Game {
                 t.picked = picked.unwrap_or_default();
             }
         }
-        self.drops.sweep(&self.lv);
-        self.machine_items(w);
+        if awake {
+            self.drops.sweep(&self.lv);
+            self.machine_items(w);
+        }
         self.ride_tick(w);
         self.moment(Moment::LevelPost, w);
+        self.beside_ticks(w, true);
         for id in self.ids() {
             self.as_player(id, |g| {
                 if !g.player.alive() && !g.inv.death_dropped {
@@ -441,16 +457,72 @@ impl Game {
         t
     }
 
-    /// 世界这一步：生物、方块走一刻，再结算。
-    fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked) {
+    /// 主世界走完，别的世界按开的先后各走一刻（`MinecraftServer.tickChildren`，openspec 变更 level-set D3）。
+    /// 冻结时仍处理命令、加载票和世界事件。
+    fn beside_ticks<W: EditWorld>(&mut self, w: &mut W, ran: bool) {
+        for k in 0..self.elsewhere.len() {
+            let dimension = self.other_level(k);
+            self.in_level(dimension, w, |g, w| g.beside_tick(w, ran))
+                .unwrap_or_else(|| panic!("找不到 {dimension} 的方块仓库"));
+        }
+    }
+
+    /// 正轮到的不是主世界，走一刻。画面和声音没有人看，不留。
+    fn beside_tick<W: EditWorld>(&mut self, w: &mut W, ran: bool) {
+        self.prepare_beside(w);
+        self.mobs.take_census(&mut self.lv);
+        self.level_commands(w);
+        self.settle_beds(w);
+        self.moment(Moment::LevelPre, w);
+        if !ran {
+            self.reset_empty_if_active();
+            self.lend_to_mobs();
+        } else if self.world_part(w, &mut Ticked::default(), false) {
+            self.drops.drift(&*w, &self.lv.border.bounds());
+            self.drops.sweep(&self.lv);
+            self.machine_items(w);
+        }
+        self.place_riders(w);
+        self.moment(Moment::LevelPost, w);
+        self.renew_stand_in();
+    }
+
+    /// 强制加载的列在恢复运转的第一刻就得可用，掉落物等不能少走几刻。
+    pub fn prepare_beside<W: EditWorld>(&mut self, w: &mut W) {
+        if let Some((store, lights)) = w.secondary_store() {
+            let forced = self.lv.forced_columns();
+            let mut centers: Vec<_> = forced.iter().copied().collect();
+            centers.sort_unstable();
+            store.set_forced(forced);
+            store.update_all(&[]);
+            for change in &store.out {
+                lights.apply(change, store);
+            }
+            lights.update_all(&centers, store);
+            // 没有画面和收包的人。结构自带的生物和方块实体要在下一次存盘前落地。
+            store.out.clear();
+            store.changed.clear();
+            store.touched.clear();
+            store.top_changes.clear();
+            lights.out.clear();
+            let mobs = std::mem::take(&mut store.spawned);
+            let data = std::mem::take(&mut store.block_data);
+            self.settle_structure_mobs(w, mobs);
+            self.settle_structure_data(w, data);
+        }
+    }
+
+    /// 世界这一步：生物、方块走一刻，再结算。返回实体那一半走了没有（[`Self::level_step`]）。
+    fn world_part<W: EditWorld>(&mut self, w: &mut W, t: &mut Ticked, main: bool) -> bool {
         self.brief_enchantments();
         let shift = self.hands_on.keys.shift;
-        self.world_tick(w, shift);
+        let awake = self.level_step(w, shift, main);
         self.mod_level_tick(w);
         // 处理器交出的挥手命令（mod-interaction-events D10）：结算取走世界事件之前看一眼
         t.swing = crate::bus::swing(&self.lv);
         // 先结算（扣血、击退、掉落物），再由本地一侧照事件表放声音和粒子
         t.shows = self.settle(&Sight(&*w));
+        awake
     }
 
     /// 骑着：按住空格蓄力、松开起跳。

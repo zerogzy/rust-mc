@@ -6,6 +6,7 @@
 use super::edit::Stored;
 use super::recipe::{Here, Recipe};
 use super::save::{self, GeneratorData, Loaded, PlayerData, PlayerFile, Save, UuidText, WorldData};
+use super::stems::{self, Known, Other};
 use game::Game;
 use game::access::{EditWorld, Sight};
 use game::someone::Someone;
@@ -74,6 +75,8 @@ pub struct Prepared {
     pub name: String,
     pub bare: Vec<(i32, i32)>,
     pub terrain: Arc<Terrain>,
+    /// 主世界以外的世界，照建的次序。
+    pub others: Vec<Other>,
     /// 0 号位的人的模式。
     pub mode: GameMode,
     saved: Option<WorldData>,
@@ -81,7 +84,6 @@ pub struct Prepared {
     /// 新世界的；存过的读存档。
     difficulty: Difficulty,
     edits: std::collections::HashMap<(i32, i32), Arc<ColumnEdits>>,
-    old_regions: Vec<(i32, i32)>,
     generated: Generated,
     packs: Packs,
     recipe: Option<Recipe>,
@@ -90,9 +92,10 @@ pub struct Prepared {
 /// 读出来的和要新建的定下种子、地形。`new` 在没有存档时才用。地形建不出来（没有官方 jar、设置不对）时说明原因，什么也不写。
 /// `dir_name` = 存档没写名字时用的。
 pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &str) -> Result<Prepared, String> {
-    let (sv, saved, edits, old_regions, mut generated, biomes) = match loaded {
-        Some(l) => (Some(l.save), l.world, l.edits, l.old_regions, l.generated, l.biomes),
-        None => (None, None, Default::default(), Vec::new(), Default::default(), BiomeEdits::default()),
+    let missing_generation = loaded.as_ref().is_some_and(|l| l.missing_generation);
+    let (mut sv, saved, edits, mut generated, biomes) = match loaded {
+        Some(l) => (Some(l.save), l.world, l.edits, l.generated, l.biomes),
+        None => (None, None, Default::default(), Default::default(), BiomeEdits::default()),
     };
     let seed = saved.as_ref().map_or(new.seed, |w| w.seed);
     let name = match &saved {
@@ -104,13 +107,34 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         Some(w) => w.origin(),
         None => GeneratorData::of_preset(&new.preset, new.settings.as_ref())?,
     };
-    let bare = saved.as_ref().map(|w| w.bare.clone()).unwrap_or_default();
+    let bare = saved.as_ref().map(|w| w.overworld.bare.clone()).unwrap_or_default();
     // 地形（结构）和命令引擎读同一份名单：模组 jar 和世界 datapacks 目录里启用的包；不存档的世界只有模组的
     let datapacks = cfg.dir.as_ref().map(|d| d.join("datapacks"));
     let packs = Packs::open(datapacks, saved.as_ref().and_then(|w| w.commands.as_ref()?.get("datapacks"))).with_jar(cfg.jar.clone());
     let mut sources = packs.paths();
     sources.extend(cfg.extra_packs.iter().cloned());
-    let terrain = generator.terrain(seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
+    let from_preset;
+    let known = match &saved {
+        Some(w) => Known::Saved(&w.dimensions),
+        None => {
+            from_preset = world::generator::installed().preset(&new.preset).map(|p| p.dimensions.clone()).unwrap_or_default();
+            Known::Preset(&from_preset)
+        }
+    };
+    let mut stems = stems::stems(known, &sources, cfg.jar.as_deref())?;
+    let (preset, own) = generator.parts()?;
+    // 数据包盖掉的主世界排在第一个，整个照数据包的，高度也是
+    let over = stems.all.first().is_some_and(|s| s.id == world::dimension::overworld()).then(|| stems.all.remove(0).stem);
+    let covered = over.is_some().then(|| (preset, own.clone()));
+    let stem = over.unwrap_or(own);
+    if missing_generation && stem.generator != world::generator::flat_id() && !edits.is_empty() {
+        generated = Generated::legacy(edits.keys().copied());
+    }
+    let terrain = save::terrain(preset, stem, seed, &bare, &generated, &sources, cfg.jar.as_deref())?;
+    let others = stems::build(stems.all, terrain.preset(), seed, &sources, cfg.jar.as_deref(), sv.as_ref())?;
+    if let Some(sv) = &mut sv {
+        (sv.dimensions, sv.covered) = (stems.keep, covered);
+    }
     if !biomes.is_empty() {
         terrain.generator().load_biomes(&biomes);
     }
@@ -131,12 +155,12 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
         name,
         bare,
         terrain,
+        others,
         mode,
         allow_commands: saved.as_ref().map_or(new.allow_commands, |w| w.allows_commands()),
         difficulty: if saved.is_none() { new.difficulty } else { Difficulty::default() },
         saved,
         edits,
-        old_regions,
         generated,
         packs,
         recipe,
@@ -164,17 +188,18 @@ impl Prepared {
     /// 把存档放进 `store` 和 `g`：先装事件总线再读档，然后是生物、玩家、掉落物、命令的数据。`g` 是刚建的，
     /// 0 号位的模式照 [`Self::mode`]。之后还要调 [`fire_load`]。
     pub fn restore(self, cfg: &Config, place: Place, time: Option<f64>, store: &mut ChunkStore, g: &mut Game) -> Opened {
-        let Prepared { mut save, seed, name, bare, terrain, mut saved, edits, old_regions, generated, mode, allow_commands, difficulty, packs, recipe } = self;
+        let Prepared { mut save, seed, name, bare, terrain, others, mut saved, edits, generated, mode, allow_commands, difficulty, packs, recipe } = self;
         let bench = matches!(place, Place::Bench(_));
         let host = saved.as_ref().and_then(|w| w.singleplayer_uuid).map(|u| u.0);
         if place == Place::Nobody {
             g.present = false;
-            // 单人玩过的世界：房主和别人一样，自己进来时再读。很旧的存档里他在 world.json，先写成单独的一份
-            if let (Some((id, file)), Some(s)) = (saved.as_mut().and_then(|w| w.split()), save.as_mut()) {
-                s.put_player(id, file);
+            // 单人玩过的世界：房主和别人一样，自己进来时再从他的文件读
+            if let Some(w) = &mut saved {
+                w.split();
             }
         }
         let mut lv = sim::level::Level::new(seed as u64);
+        lv.threads = Some(sim::sweep::Threads::new(store.pools().clone()));
         lv.flat = terrain.stem().generator == world::generator::flat_id();
         lv.kind = std::sync::Arc::new(terrain.stem().dimension.clone());
         lv.save_dir = cfg.dir.clone();
@@ -185,13 +210,12 @@ impl Prepared {
         // 先装事件总线：读档时模组的附件按它认附件类型
         lv.set_hooks(cfg.hooks.clone());
         if let Some(w) = &saved {
-            w.level.restore(&mut lv, &edits);
+            w.overworld.level.restore(&mut lv, &edits);
             w.restore_shared(&mut lv);
         }
         store.load_edits(edits);
+        store.keep_base_edits = save.as_ref().is_some_and(|s| s.covered.is_some());
         store.generated = generated;
-        // 旧版本的区域文件下次保存时整个重写（规格「旧存档再保存」）
-        store.dirty_regions.extend(old_regions);
         g.allow_commands = allow_commands;
         g.lv = lv;
         g.mobs = sim::mob::Mobs::new(seed as u64);
@@ -200,12 +224,7 @@ impl Prepared {
         g.cmd.world = name.clone();
         g.cmd.debug_dir = cfg.debug.clone();
         g.cmd.local_time = Some(save::local_time);
-        let mut mob_ids = Vec::new();
-        if let Some(w) = &saved {
-            // 命令的数据要等掉落物也放回去才读（下面 `restore_drops` 之后）
-            mob_ids = w.restore_mobs(&mut g.mobs);
-        }
-        g.spawn = saved.as_ref().and_then(|w| w.level.spawn).map(|(p, y)| (p.into(), y));
+        g.spawn = saved.as_ref().and_then(|w| w.overworld.level.spawn).map(|(p, y)| (p.into(), y));
         // 规则、难度、默认游戏模式、出生点的朝向（openspec 变更 commands-rules）；新世界的默认模式是建世界时选的
         (g.lv.default_mode, g.lv.difficulty) = (mode, difficulty);
         if let Some(w) = &saved {
@@ -217,9 +236,11 @@ impl Prepared {
             if w.player.is_none() && !bench && place != Place::Nobody {
                 g.player.set_mode(g.lv.default_mode);
             }
-            g.lv.border = sim::border::Border::restore(w.border.as_ref());
-            g.lv.forceloads = w.forceloads.iter().copied().collect();
+            g.lv.border = sim::border::Border::restore(w.overworld.border.as_ref());
+            g.lv.forceloads = w.overworld.forceloads.iter().copied().collect();
         }
+        g.lv.brief_mobs(&mut g.mobs);
+        let mob_ids = saved.as_ref().map(|w| w.overworld.restore_mobs(&mut g.mobs)).unwrap_or_default();
         let me = saved.as_ref().and_then(|w| w.player.as_ref());
         // 新世界现找世界出生点，进过的用存下来的
         g.world_spawn = match &saved {
@@ -233,11 +254,33 @@ impl Prepared {
         if place != Place::Nobody {
             stand(g, me, place, &terrain);
         }
-        if let Some(w) = &saved {
-            let drop_ids = w.restore_drops(&mut g.drops);
-            if let Some(v) = &w.commands {
-                g.cmd.engine.restore(v, &mob_ids, &drop_ids, g.lv.time);
+        let drop_ids = saved.as_ref().map(|w| w.overworld.restore_drops(&mut g.drops)).unwrap_or_default();
+        let mut ids = vec![(g.lv.dimension.as_str(), mob_ids, drop_ids)];
+        for Other { id, terrain, files, .. } in others {
+            let mut d = files.data.unwrap_or_default();
+            let mut lv = sim::level::Level::new(seed as u64);
+            lv.dimension = id;
+            lv.kind = Arc::new(terrain.stem().dimension.clone());
+            lv.set_hooks(cfg.hooks.clone());
+            // 计划刻存的是还差几刻，读档时按共用的游戏刻还原。
+            d.level.time = g.lv.time;
+            d.level.restore(&mut lv, &files.edits);
+            lv.border = sim::border::Border::restore(d.border.as_ref());
+            lv.forceloads = d.forceloads.iter().copied().collect();
+            let (mobs, drops) = g.add_level(lv);
+            ids.push((id.as_str(), d.restore_mobs(mobs), d.restore_drops(drops)));
+            let other = store.add_dimension(id, terrain);
+            // 次维度的定义随数据包变化。即使熔炉熄火后和本次地形一样，读回物品时仍要能找到这格改动。
+            other.keep_base_edits = save.is_some();
+            other.load_edits(files.edits);
+            other.generated = files.generated.unwrap_or_default();
+            if let Some(sv) = &mut save {
+                sv.other_bare.insert(id, d.bare);
             }
+        }
+        if let Some(v) = saved.as_ref().and_then(|w| w.commands.as_ref()) {
+            let valid = valid_spans(v, g.lv.dimension.as_str());
+            g.cmd.engine.restore_with(v, g.lv.time, |item, n| if valid { live_id(v, &ids, item, n) } else { None });
         }
         g.time.set(time.or(saved.as_ref().map(|w| w.time)).unwrap_or(0.0));
         Opened { save, seed, name, bare, host, recipe }
@@ -272,11 +315,66 @@ fn stand(g: &mut Game, me: Option<&PlayerData>, place: Place, terrain: &Terrain)
     }
 }
 
+fn valid_spans(v: &Value, first: &str) -> bool {
+    let Some(levels) = v.get("levels") else { return true };
+    let Some(spans) = levels.as_array() else { return false };
+    let mut seen = std::collections::HashSet::new();
+    spans.first().and_then(|s| s[0].as_str()) == Some(first)
+        && spans.iter().all(|s| s[0].as_str().is_some_and(|name| seen.insert(name)) && s[1].is_u64() && s[2].is_u64())
+}
+
+/// 存档里每个维度各占一段；缺失、错代或长度不符的那一段不认，也不按盘上的数字分配内存。
+fn live_id(v: &Value, ids: &[(&str, Vec<u32>, Vec<u32>)], item: bool, mut n: usize) -> Option<u32> {
+    let Some(levels) = v.get("levels") else {
+        return if item { &ids.first()?.2 } else { &ids.first()?.1 }.get(n).copied();
+    };
+    for span in levels.as_array()? {
+        let count = usize::try_from(span[1 + usize::from(item)].as_u64()?).ok()?;
+        let name = span[0].as_str()?;
+        let list = ids.iter().find(|(id, ..)| *id == name).map(|(_, mobs, drops)| if item { drops } else { mobs });
+        if list.is_some_and(|l| l.len() != count) {
+            return None;
+        }
+        if n < count {
+            return list?.get(n).copied();
+        }
+        n -= count;
+    }
+    None
+}
+
+#[test]
+fn missing_dimension_leaves_a_gap_in_entity_indices() {
+    let ids = [("a", vec![3], vec![]), ("c", vec![5], vec![9])];
+    let v = serde_json::json!({"levels": [["a", 1, 0], ["b", 1, 2], ["c", 1, 1]]});
+    assert_eq!(live_id(&v, &ids, false, 1), None);
+    assert_eq!(live_id(&v, &ids, false, 2), Some(5));
+    assert_eq!(live_id(&v, &ids, true, 0), None);
+    assert_eq!(live_id(&v, &ids, true, 2), Some(9));
+    let broken = serde_json::json!({"levels": [["a", u64::MAX, 0]]});
+    assert_eq!(live_id(&broken, &ids, false, 0), None);
+    let shifted = serde_json::json!({"levels": [["a", 0, 0], ["c", 1, 1]]});
+    assert_eq!(live_id(&shifted, &ids, false, 0), None, "前一段的长度不对时不能把标签给下一段");
+}
+
+fn each_level<W: EditWorld>(g: &mut Game, w: &mut W, mut f: impl FnMut(&mut Game, &mut W)) {
+    f(g, w);
+    for id in g.other_levels() {
+        g.in_level(id, w, &mut f).expect("世界没有对应的区块仓库");
+    }
+}
+
 /// 世界加载事件（mod-registry design.md D8）：恢复完以后、第一刻之前触发，交出的命令照常执行。
 pub fn fire_load(g: &mut Game, w: &mut impl EditWorld) {
     if g.lv.hooks.has::<sim::hooks::LevelLoad>() {
-        let cmds = g.lv.fire_world::<sim::hooks::LevelLoad>(&Sight(&*w), |level| sim::hooks::LevelLoad { level });
-        run(cmds, g, w);
+        each_level(g, w, |g, w| {
+            let cmds = g.lv.fire_world::<sim::hooks::LevelLoad>(&Sight(&*w), |level| sim::hooks::LevelLoad { level });
+            run(cmds, g, w);
+        });
+    }
+    // 加载事件划好保留区之后、进入第一帧之前，备齐读档带回来的强制列。
+    for id in g.other_levels() {
+        g.in_level(id, w, |g, w| g.prepare_beside(w)).expect("世界没有对应的区块仓库");
     }
 }
 
@@ -306,6 +404,9 @@ pub struct Info<'a> {
 
 /// 保存世界：取好这次要写的内容，交给后台线程写（主线程只复制引用，不等磁盘）。
 pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
+    if !sv.can_save() {
+        return;
+    }
     g.settle_pending_xp(&*w);
     g.settle_pending_drops();
     // 通用机械的网：缓冲写回各段再存
@@ -322,10 +423,18 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
         }
     }
     let level = save::LevelData::capture(&g.lv, g.spawn);
+    level.retain_blocks(&g.lv, w.store_mut());
     let mut data = WorldData::capture(info.name, info.seed, g.time.now(), player, &g.drops, level, &g.mobs);
-    data.set_terrain(w.store_mut().terrain());
+    match &sv.covered {
+        Some((preset, stem)) => data.set_terrain(*preset, stem),
+        None => {
+            let t = w.store_mut().terrain();
+            data.set_terrain(t.preset(), t.stem());
+        }
+    }
     data.set_shared(&g.lv.shared);
-    data.bare = info.bare.to_vec();
+    data.dimensions = sv.dimensions.clone();
+    data.overworld.bare = info.bare.to_vec();
     data.world_spawn = g.world_spawn.map(|p| p.to_array());
     data.world_spawn_angle = Some(g.world_spawn_angle).filter(|a| *a != [0.0; 2]);
     data.spawn_forced = g.spawn_forced;
@@ -334,9 +443,10 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     let host_mode = (info.owner == Owner::Host).then_some(g.player.mode);
     let plain = host_mode.is_none_or(|m| m == GameMode::Survival) &&sim::gamerules::is_default(&g.lv, GameMode::Survival);
     data.game_rules = (!plain).then(|| sim::gamerules::save(&g.lv));
-    data.border = g.lv.border.save();
-    data.forceloads = g.lv.forceloads.iter().copied().collect();
-    data.commands = Some(commands(g));
+    data.overworld.border = g.lv.border.save();
+    data.overworld.forceloads = g.lv.forceloads.iter().copied().collect();
+    let (mut mobs, mut drops) = command_ids(g);
+    let mut spans = vec![(g.lv.dimension.as_str(), mobs.len(), drops.len())];
     for (i, m) in aside.into_iter().rev() {
         g.mobs.list.insert(i, m);
     }
@@ -360,20 +470,47 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
             (uuid(g), PlayerFile::of(g))
         }));
     }
-    sv.submit(w.store_mut(), data, players);
+    let own = data.detach();
+    let mut parts = vec![sv.part(world::dimension::overworld(), w.store_mut(), own)];
+    for id in g.other_levels() {
+        g.in_level(id, w, |g, w| {
+            g.settle_pending_xp(&*w);
+            g.settle_pending_drops();
+            sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
+            g.lend_to_mobs();
+            let mut d = save::DimensionData::capture(&g.drops, save::LevelData::local(&g.lv), &g.mobs);
+            d.level.retain_blocks(&g.lv, w.store_mut());
+            d.border = g.lv.border.save();
+            d.forceloads = g.lv.forceloads.iter().copied().collect();
+            d.bare = sv.other_bare.get(&id).cloned().unwrap_or_default();
+            parts.push(sv.part(id, w.store_mut(), d));
+            let (m, i) = command_ids(g);
+            spans.push((id.as_str(), m.len(), i.len()));
+            mobs.extend(m);
+            drops.extend(i);
+        }).expect("世界没有对应的区块仓库");
+    }
+    let mut commands = g.cmd.engine.save(&mobs, &drops, g.lv.time);
+    if spans.len() > 1 {
+        commands["levels"] = serde_json::json!(spans);
+    }
+    data.commands = Some(commands);
+    sv.submit(data, parts, players);
     // 世界保存事件：这次要写的已经交出去了，交出的命令照常执行，改的东西进下一次保存
     if g.lv.hooks.has::<sim::hooks::LevelSave>() {
-        let cmds = g.lv.fire_world::<sim::hooks::LevelSave>(&Sight(&*w), |level| sim::hooks::LevelSave { level });
-        run(cmds, g, w);
+        each_level(g, w, |g, w| {
+            let cmds = g.lv.fire_world::<sim::hooks::LevelSave>(&Sight(&*w), |level| sim::hooks::LevelSave { level });
+            run(cmds, g, w);
+        });
     }
 }
 
-/// 存进 `world.json` 的命令数据。生物的次序同 `WorldData::capture`：活着的，照 `Mobs::list`。
-fn commands(g: &Game) -> Value {
+/// 存进 `world.json` 的命令数据。生物的次序同 `DimensionData::capture`：活着的，照 `Mobs::list`。
+fn command_ids(g: &Game) -> (Vec<u32>, Vec<u32>) {
     let mobs: Vec<u32> = g.mobs.list.iter().filter(|m| m.alive()).map(|m| m.id).collect();
-    // 会存进存档的掉落物，次序同 `WorldData::capture`、`WorldData::restore_drops`
+    // 会存进存档的掉落物，次序同 `DimensionData::capture`、`DimensionData::restore_drops`
     let drops: Vec<u32> = g.drops.list.iter().filter(|i| i.picked.is_none() && save::pack(Some(i.stack.clone())).is_some()).map(|i| i.id).collect();
-    g.cmd.engine.save(&mobs, &drops, g.lv.time)
+    (mobs, drops)
 }
 
 /// 挨打掉的耐久平时一刻里才写回物品栏：写他的存档之前先写回去，不然坏了的盾牌重进又在。
@@ -443,7 +580,9 @@ pub fn close<W: Stored>(sv: &mut Option<Save>, g: &mut Game, w: &mut W, info: In
     }
     // 照 LevelEvent.Unload：之后世界不再保存，交出的命令丢掉
     if g.lv.hooks.has::<sim::hooks::LevelUnload>() {
-        let _ = g.lv.fire_world::<sim::hooks::LevelUnload>(&Sight(&*w), |level| sim::hooks::LevelUnload { level });
+        each_level(g, w, |g, w| {
+            let _ = g.lv.fire_world::<sim::hooks::LevelUnload>(&Sight(&*w), |level| sim::hooks::LevelUnload { level });
+        });
     }
     // 还没送达的客户端消息丢掉，不带进下一个世界（事件总线各个世界共用；mod-interaction-events D12）
     g.lv.hooks.clear_payloads();

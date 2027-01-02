@@ -68,7 +68,7 @@ fn give_with_components() {
     let mut g = CommandGame::new();
     g.ok(r#"give @s stone[custom_name="x",lore=["a","b"],custom_data={k:1}] 2"#);
     let [(0, held)] = &filled(&g)[..] else { panic!("应该只有手里那一格：{:?}", filled(&g)) };
-    assert_eq!((held.name(), held.count, held.title.as_str()), ("stone", 2, "x"));
+    assert_eq!((held.name(), held.count, held.title().as_str()), ("stone", 2, "x"));
 
     // 正好三项，值和写的一样
     let want = r#"{"minecraft:custom_data": {k: 1}, "minecraft:custom_name": "x", "minecraft:lore": ["a", "b"]}"#;
@@ -408,7 +408,7 @@ fn functions_write_components() {
     g.reload();
     assert_eq!(g.ok("loot give @s loot t:named"), 1);
     let [(0, held)] = &filled(&g)[..] else { panic!("应该只有手里那一格：{:?}", filled(&g)) };
-    assert_eq!((held.name(), held.count, held.title.as_str()), ("stone", 1, "n"));
+    assert_eq!((held.name(), held.count, held.title().as_str()), ("stone", 1, "n"));
     assert_eq!(get(&held, "minecraft:lore"), Some(tag(r#"["l"]"#)));
     assert_eq!(get(&held, "minecraft:custom_data"), Some(tag("{k:1}")));
     // 正好这三样

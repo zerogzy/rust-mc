@@ -34,6 +34,7 @@ mod interaction_events;
 mod item_behavior;
 mod item_data;
 mod leaves_vanilla;
+mod level_set;
 mod mob_hurt_cooldown;
 mod levels;
 mod mod_attachments;

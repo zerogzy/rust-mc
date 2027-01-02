@@ -247,7 +247,7 @@ impl Enchanted {
 
 /// 这件东西上的附魔（附魔书里存着的不算）。
 fn enchants(s: Option<&Stack>) -> Vec<(String, i32)> {
-    s.filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS))
+    s.filter(|s| !s.comps().is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS))
 }
 
 fn level(have: &[(String, i32)], id: &str) -> i32 {
@@ -383,9 +383,9 @@ impl Cond {
                 let n = level(&enchants(cx.tool().as_ref()), id).max(0) as usize;
                 cx.random() < chances[n.min(chances.len() - 1)]
             }
-            Cond::Tool(names, enchanted) => match cx.tool.clone() {
+            Cond::Tool(names, enchanted) => match &cx.tool {
                 None => false,
-                Some(tool) => names.as_ref().is_none_or(|l| tool.is_some_and(|t| l.contains(&t.name()))) && (enchanted.is_empty() || { let have = enchants(tool.as_ref()); enchanted.iter().all(|e| e.fits(&have, cx.deaths.enchantments.as_deref())) }),
+                Some(tool) => names.as_ref().is_none_or(|l| tool.as_ref().is_some_and(|t| l.contains(&t.name()))) && (enchanted.is_empty() || { let have = enchants(tool.as_ref()); enchanted.iter().all(|e| e.fits(&have, cx.deaths.enchantments.as_deref())) }),
             },
             Cond::Explosion => match cx.radius {
                 None => true,
@@ -1227,7 +1227,7 @@ impl Rules {
         let name = standing.as_deref().unwrap_or(reg().block(c.block).name);
         // 没有附魔的工具只多看这一眼
         let special = || self.jar_loot.enchanted.get(name).filter(|_| !enchants(c.tool.as_ref()).is_empty());
-        let special = if c.tool.as_ref().is_some_and(|t| !t.comps.is_empty()) { special() } else { None };
+        let special = if c.tool.as_ref().is_some_and(|t| !t.comps().is_empty()) { special() } else { None };
         if self.jar_loot.is_empty() && special.is_none() {
             return self.table(name, c);
         }

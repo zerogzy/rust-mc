@@ -69,7 +69,7 @@ fn bad_death_flag_keeps_inventory_and_progress() {
 
 #[test]
 fn pickup_and_immediate_save_keep_overflow_and_death_drops_once() {
-    use server::world::save::{PlayerData, WorldData};
+    use server::world::save::DimensionData;
     use sim::hooks::{Cmd, Env, ModDef, PickupXp, Prio, Registrar, build};
     fn reward(r: &mut Registrar) {
         r.on::<PickupXp>(Prio::Normal, |_, ctx| ctx.cmd(Cmd::Give(Stack::named("diamond", 2).unwrap())));
@@ -90,9 +90,8 @@ fn pickup_and_immediate_save_keep_overflow_and_death_drops_once() {
         for _ in 0..2 {
             g.settle_pending_xp(&w);
             g.settle_pending_drops();
-            let player = PlayerData::capture(&g.player, &g.inv);
-            let snapshot = WorldData::capture("rmc-test-orbs", 1, 0.0, player, &g.drops, LevelData::capture(&g.lv, None), &g.mobs);
-            let data: WorldData = serde_json::from_str(&serde_json::to_string(&snapshot).unwrap()).unwrap();
+            let snapshot = DimensionData::capture(&g.drops, LevelData::capture(&g.lv, None), &g.mobs);
+            let data: DimensionData = serde_json::from_str(&serde_json::to_string(&snapshot).unwrap()).unwrap();
             let mut back = fresh_game();
             data.restore_drops(&mut back.drops);
             assert_eq!(back.drops.list.len(), if dies { slots } else { 1 });

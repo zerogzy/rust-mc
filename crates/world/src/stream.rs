@@ -34,7 +34,8 @@ pub struct Streamer {
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, view: i32, pools: Arc<jobs::Pools>) -> Self {
         let height = terrain.height();
-        Self { store: ChunkStore::new(terrain, view, pools.clone()), lights: Lights::new(height, pools.clone()), mesh: Mesher::new(height, view, pools), wired: false, others: Vec::new(), had_others: false, lit_directly: false }
+        let lights = Lights::new(height, pools.clone()).with_skylight(terrain.stem().dimension.has_skylight);
+        Self { store: ChunkStore::new(terrain, view, pools.clone()), lights, mesh: Mesher::new(height, view, pools), wired: false, others: Vec::new(), had_others: false, lit_directly: false }
     }
 
     /// 有来客时，本人周围的那一片（加载着的不会更远）；没有来客是 None，加载着的都是本人的。

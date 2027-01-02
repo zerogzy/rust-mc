@@ -91,7 +91,7 @@ fn 暂停时生成的箱子存盘再开() {
     assert!(saved.generated.index_of(col).is_some(), "前提：存档记着箱子那一列生成过，再打开时不会重新生成");
     drop(saved);
     let json: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.0.join("World").join("world.json")).unwrap()).unwrap();
-    assert_eq!(json["level"]["time"].as_u64(), Some(stopped), "前提：到存盘也一刻都没走");
+    assert_eq!(json["shared"]["time"].as_u64(), Some(stopped), "前提：到存盘也一刻都没走");
 
     // 再打开，走到箱子旁边
     let mut r = open(dir, &pack, stand);

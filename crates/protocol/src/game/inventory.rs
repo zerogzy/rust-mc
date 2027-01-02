@@ -59,7 +59,7 @@ game_packet! {
         items: Vec<ItemStack> = list_max(ITEM_STACK, MAX_CONTAINER_SLOTS),
         carried_item: ItemStack = ITEM_STACK,
     }
-    size(p) { 16 + p.items.len() * 8 }
+    size(p) { 16 + p.items.iter().map(ItemStack::wire_bound).sum::<usize>() + p.carried_item.wire_bound() }
 }
 
 game_packet! {
@@ -79,6 +79,7 @@ game_packet! {
         slot: i16 = SHORT,
         item_stack: ItemStack = ITEM_STACK,
     }
+    size(p) { 16 + p.item_stack.wire_bound() }
 }
 
 game_packet! {
@@ -86,6 +87,7 @@ game_packet! {
     "minecraft:set_cursor_item" ClientboundSetCursorItem {
         contents: ItemStack = ITEM_STACK,
     }
+    size(p) { 8 + p.contents.wire_bound() }
 }
 
 game_packet! {
@@ -94,6 +96,7 @@ game_packet! {
         slot: i32 = VAR_INT,
         contents: ItemStack = ITEM_STACK,
     }
+    size(p) { 8 + p.contents.wire_bound() }
 }
 
 game_packet! {
@@ -189,6 +192,7 @@ game_packet! {
         slot_num: i16 = SHORT,
         item_stack: ItemStack = ITEM_STACK,
     }
+    size(p) { 8 + p.item_stack.wire_bound() }
 }
 
 pub(super) fn clientbound(b: ProtocolInfoBuilder) -> ProtocolInfoBuilder {

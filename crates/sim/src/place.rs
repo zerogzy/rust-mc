@@ -573,6 +573,10 @@ impl<'a> Edits<'a> {
         }
         let was = self.get(p);
         if was == id {
+            // 没加载的次维度把未知格子读成空气。显式清除也要留下覆盖，否则生成时又出现。
+            if id == AIR && self.lv.dimension != world::dimension::overworld() && !self.loaded_at(p) {
+                self.put(p, id);
+            }
             return;
         }
         let stays = self.changed(p, was, id);

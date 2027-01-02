@@ -195,7 +195,7 @@ fn tool(name: &str) -> Slot {
 /// 一件 `name`，附着 `level` 级的 `ench`（全名）。
 fn enchanted(name: &str, ench: &str, level: i32) -> Slot {
     let comps = sim::components::load(&json!({"minecraft:enchantments": {ench: level}}).to_string());
-    let s = Stack { comps, ..tool(name).unwrap() };
+    let s = tool(name).unwrap().with_comps(comps);
     assert_eq!(read(&s, ENCHANTMENTS), [(ench.to_string(), level)], "前提：{name} 附上了魔");
     Some(s)
 }
@@ -452,7 +452,7 @@ fn fortune_formulas() {
         let (b, pick, mut rng) = (block("plain"), enchanted("iron_pickaxe", "minecraft:fortune", 3), Rng(seed));
         let mut seen = BTreeSet::new();
         for i in 0..500 {
-            let d = dig(&rules, b, pick, &mut rng);
+            let d = dig(&rules, b, pick.clone(), &mut rng);
             assert!(d.len() == 1 && d[0].0 == "dirt", "{formula} 第 {i} 次应掉一堆泥土，实际 {d:?}");
             seen.insert(d[0].1);
         }
@@ -674,7 +674,7 @@ fn silk_touch_only() {
             {"type": "minecraft:item", "name": "rmc_test_c:plain", "condition": cond},
         ]}]));
         let (b, mut rng) = (block("plain"), Rng(17));
-        assert_eq!(dig(&rules, b, silk, &mut rng), [("rmc_test_c:plain", 1)], "{what}：精准采集的镐");
+        assert_eq!(dig(&rules, b, silk.clone(), &mut rng), [("rmc_test_c:plain", 1)], "{what}：精准采集的镐");
         assert_eq!(dig(&rules, b, tool("iron_pickaxe"), &mut rng), [], "{what}：没有附魔的镐");
     }
 }
@@ -690,8 +690,8 @@ fn table_bonus_by_level() {
     let (b, mut rng) = (block("plain"), Rng(18));
     let [two, three] = [2, 3].map(|l| enchanted("iron_pickaxe", "minecraft:fortune", l));
     for i in 0..100 {
-        assert_eq!(dig(&rules, b, three, &mut rng), [("dirt", 1)], "时运 III 第 {i} 次");
-        assert_eq!(dig(&rules, b, two, &mut rng), [], "时运 II 第 {i} 次");
+        assert_eq!(dig(&rules, b, three.clone(), &mut rng), [("dirt", 1)], "时运 III 第 {i} 次");
+        assert_eq!(dig(&rules, b, two.clone(), &mut rng), [], "时运 II 第 {i} 次");
     }
 }
 

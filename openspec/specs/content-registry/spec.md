@@ -164,7 +164,7 @@
 
 ### Requirement: 存档写全名
 
-存档里的方块和物品 SHALL 写全名：方块写 `命名空间:路径[属性=值,…]`，物品写 `命名空间:路径`；存档版本 SHALL 是 3。版本高于 3 的存档 SHALL 拒绝读取，报错里含有存档的版本号。
+存档里的方块和物品 SHALL 写全名：方块写 `命名空间:路径[属性=值,…]`，物品写 `命名空间:路径`；存档版本 SHALL 是 4。版本高于 4 的存档 SHALL 拒绝读取，报错里含有存档的版本号。
 
 #### Scenario: 方块名表写全名
 
@@ -183,27 +183,8 @@
 
 #### Scenario: 拒绝更新的存档
 
-- **WHEN** 读一个版本号是 4 的存档
-- **THEN** 读取失败，报错信息里含有 4，存档文件没有被改动
-
-### Requirement: 旧存档能读
-
-版本 2 的存档（改动之前的程序写的）SHALL 能读：名字按「名字的写法」和「别名」找到新的 id。读回来的方块、物品、机器状态 SHALL 和改动之前读到的一样。再保存时 SHALL 写成版本 3 的全名。
-
-#### Scenario: 读版本 2 的样本存档
-
-- **WHEN** 读测试数据里的版本 2 样本存档（见 design.md）
-- **THEN** 样本记下的每一格方块状态、每个方块实体里的物品、玩家物品栏每一格，和改动之前的程序读到的一样；其中属于没装的模组的物品（样本里是农夫乐事和森罗厨房的番茄）照「认不得的名字」读成空的
-
-#### Scenario: 旧存档再保存
-
-- **WHEN** 读版本 2 的样本存档后保存，再读一次
-- **THEN** 存档版本是 3，方块名表里没有不带 `:` 的名字；读回来的方块和物品和第一次读到的一样
-
-#### Scenario: 旧设置里的物品名
-
-- **WHEN** 读 JEI 的设置文件 `jei.json`，书签里有物品 `ie_lantern`
-- **THEN** 书签里是 `immersiveengineering:lantern`；再写出这份设置，书签写的是 `immersiveengineering:lantern`
+- **WHEN** 读一个版本号是 5 的存档
+- **THEN** 读取失败，报错信息里含有 5，存档文件没有被改动
 
 ### Requirement: 认不得的名字
 
@@ -232,3 +213,12 @@
 
 - **WHEN** 查方块 `oak_branch`
 - **THEN** 查到的 id 是 `rustmc:oak_branch`
+
+### Requirement: 旧设置里的名字
+
+设置文件里的旧物品名 SHALL 按「名字的写法」和「别名」找到新的 id，再写出时写全名。
+
+#### Scenario: 旧设置里的物品名
+
+- **WHEN** 读 JEI 的设置文件 `jei.json`，书签里有物品 `ie_lantern`
+- **THEN** 书签里是 `immersiveengineering:lantern`；再写出这份设置，书签写的是 `immersiveengineering:lantern`

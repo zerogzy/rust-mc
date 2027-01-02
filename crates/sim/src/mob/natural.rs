@@ -127,6 +127,7 @@ pub(super) fn valid_floor(k: Kind, id: BlockId) -> bool {
     let b = reg().block(id);
     match b.name {
         "soul_sand" | "carved_pumpkin" | "jack_o_lantern" => return true,
+        "magma_block" => return types::get(k).is_some_and(|t| t.builder.fire_immune),
         "ice" | "frosted_ice" => return k.spec().name == "minecraft:polar_bear",
         "bedrock" | "barrier" | "moving_piston" => return false,
         // 树叶只有豹猫和鹦鹉能站，引擎里没有这两种

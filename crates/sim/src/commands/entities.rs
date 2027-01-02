@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use world::BlockId;
 
 /// 一个掉落物（`ItemEntity`）在命令眼里的样子。宿主负责和真的掉落物互相换。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ItemView {
     pub id: u32,
     pub pos: DVec3,
@@ -463,12 +463,13 @@ impl Commands {
 
     /// 不在了的生物、掉落物，把记着的东西清掉。
     pub(crate) fn sweep(&mut self, host: &dyn Host) {
-        let tracked: HashSet<EntityId> = self.uuids.keys().chain(self.tags.keys()).chain(self.extra.keys()).copied().collect();
+        let mut tracked: HashSet<EntityId> = self.uuids.keys().chain(self.tags.keys()).chain(self.extra.keys()).copied().collect();
         if !tracked.iter().any(|id| matches!(id, EntityId::Mob(_) | EntityId::Item(_))) {
             return;
         }
         let mobs: HashSet<u32> = host.mobs().list.iter().map(|m| m.id).collect();
         let items: HashSet<u32> = host.items().iter().map(|i| i.id).collect();
+        host.visit_parked_entities(&mut |id| { tracked.remove(&id); });
         for id in tracked {
             let gone = match id {
                 EntityId::Mob(n) => !mobs.contains(&n),

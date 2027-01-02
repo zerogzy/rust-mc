@@ -483,7 +483,7 @@ fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
 }
 
 /// 扔出来的东西：蛋、獾刨的土，射出来的箭。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Shot {
     /// 从 1 数，一次运行里不重复。
     pub id: u32,
@@ -509,7 +509,7 @@ impl Shot {
 
     /// 飞一步，两端都用。返回撞上方块或世界边界没有。
     pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
-        if let Some(mut a) = self.arrow {
+        if let Some(mut a) = self.arrow.clone() {
             let hit = self.fly_arrow(&mut a, w, border);
             self.arrow = Some(a);
             return hit;
@@ -1373,10 +1373,10 @@ impl Mobs {
         let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
         let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
         let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
-        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps.is_empty())) else {
+        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps().is_empty())) else {
             return Killer { by, worn: Vec::new(), weapon: Vec::new() };
         };
-        let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let weapon = gear[0].as_ref().filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS));
         Killer { by, worn: enchantment_helper::worn(gear, &self.enchantments), weapon }
     }
 
@@ -1440,7 +1440,7 @@ impl Mobs {
             return e.ground.stay(m.pos, m.on_ground);
         }
         let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
-        let gear = e.gear;
+        let gear = e.gear.clone();
         let mut this = Being::mob(m);
         if !held.is_empty() {
             (this.riding, this.below) = (m.ride.is_some() || m.on != 0, Some(w.0.block((m.pos - DVec3::Y * 0.500_001).floor().as_ivec3())));
@@ -1638,7 +1638,7 @@ impl Mobs {
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
         // 主手那件上的附魔
-        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps().is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
         let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
         let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
         // 直接碰到它的不是人的（箭、药水），没有手
@@ -1812,8 +1812,27 @@ impl Mobs {
         self.players.clear();
         self.players.extend_from_slice(players);
         self.laps.clear();
+        if players.is_empty() {
+            return self.skip_tick();
+        }
+        self.tick_near(v, players);
+    }
+
+    /// 没有玩家、有 `/forceload` 的区块的世界走一刻：只有那些区块里的走，不生成、不放动物、不因为离玩家远而消失
+    /// （`Mob.checkDespawn` 找不到最近的玩家就不管）。`world` 只用它的时间、天气、半径。
+    pub fn tick_forced(&mut self, v: &impl View, world: &Env) {
+        self.players.clear();
+        self.laps.clear();
+        // 离哪都远、谁也看不见的一个人：每只生物的 AI 总要理着一个
+        let far = DVec3::new(1.0e9, 0.0, 1.0e9);
+        let nobody = Env { who: 0, pos: far, eye: far, bbox: Aabb { min: far, max: far }, seen: false, prey: false, sneaking: false, held: None, off: None, worn: [None; 4], aim: None, ..*world };
+        self.tick_near(v, &[nobody]);
+    }
+
+    /// `players` 不空。`self.players` 空着时里面那个是假的（[`Self::tick_forced`]）。
+    fn tick_near(&mut self, v: &impl View, players: &[Env]) {
         // 时间、天气、半径每个玩家的都一样
-        let Some(world) = players.first() else { return self.skip_tick() };
+        let world = &players[0];
         self.hs.world = world_of(world, self.dimension);
         if self.freeze {
             return self.skip_tick();
@@ -1844,8 +1863,10 @@ impl Mobs {
         self.finder.budget = path::BUDGET;
         self.finder.brain_budget = path::BRAIN_BUDGET;
         self.minds = false;
-        self.inhabit(v, players);
-        self.populate(v, players);
+        if !self.players.is_empty() {
+            self.inhabit(v, players);
+            self.populate(v, players);
+        }
         self.grid.build(&self.list);
         self.tell_exts(v, |x, h| x.level_tick(h));
     }
@@ -1899,7 +1920,8 @@ impl Mobs {
         let far = radius + 40.0;
         let (watchers, forced) = (std::mem::take(&mut self.watchers), std::mem::take(&mut self.forceloads));
         let near = |at: DVec3| flat2(players, at) < far * far || watchers.iter().any(|p| flat(*p, at) < far * far);
-        let gone = |m: &Mob| !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
+        let alone = self.players.is_empty();
+        let gone = |m: &Mob| !alone && !persists(m) && !near(m.pos) && !kept(&forced, m.pos);
         for i in 0..self.list.len() {
             if self.list[i].kind == Kind::Bee && gone(&self.list[i]) {
                 let m = self.list[i].clone();
@@ -1910,14 +1932,14 @@ impl Mobs {
         let void = w.height().void();
         for i in 0..self.list.len() {
             let m = &mut self.list[i];
-            if m.pos.y >= void || !m.alive() || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
+            if m.pos.y >= void || !m.alive() || (alone && !kept(&forced, m.pos)) || !w.column_loaded(m.pos.x.floor() as i32, m.pos.z.floor() as i32) {
                 continue;
             }
             self.hurt_from(v, i, 4.0, Cause::Void, 0, None, 0.0);
         }
         // 和平难度：怪物分类的生物当刻消失（`Mob.checkDespawn`）
         let peaceful = self.world.difficulty == crate::gamerules::Difficulty::Peaceful;
-        self.list.retain(|m| m.death < GONE &&!gone(m) && !(peaceful && monster(m.kind)));
+        self.list.retain(|m| m.death < GONE && !gone(m) && !(peaceful && monster(m.kind) && (!alone || kept(&forced, m.pos))));
         self.forceloads = forced;
     }
 
@@ -2007,8 +2029,9 @@ impl Mobs {
             self.fly(w, m);
             self.inside_without_walk(w, m);
         } else {
-            self.walk(w, m);
+            self.walk(w, m, false);
         }
+        self.step_on_magma(w, m);
         if !m.kind.wild() {
             self.class_ai_step(w, env, m);
         }
@@ -2073,10 +2096,9 @@ impl Mobs {
             (Cause::Lava, 4.0)
         } else {
             match r.block(id).name {
-                n @ ("fire" | "soul_fire") => {
+                "fire" => {
                     m.ignite(160);
-                    // `SoulFireBlock` 的伤害是 2
-                    (Cause::InFire, if n == "fire" { 1.0 } else { 2.0 })
+                    (Cause::InFire, 1.0)
                 }
                 "cactus" => (Cause::Cactus, 1.0),
                 _ => return,
@@ -2173,22 +2195,61 @@ impl Mobs {
         }
     }
 
+    /// 服务端每刻处理脚下的岩浆块，站着没走也要调 `stepOn`。
+    fn step_on_magma(&mut self, w: &Land<impl View>, m: &mut Mob) {
+        if !m.on_ground || !m.alive() || !crate::behavior::any() {
+            return;
+        }
+        let top = m.pos.y.round();
+        if (m.pos.y - top).abs() > 1.0e-6 {
+            return;
+        }
+        let y = top as i32 - 1;
+        let center = m.pos.with_y(y as f64).floor().as_ivec3();
+        let is_magma = |p: IVec3| reg().block(w.block(p.x, p.y, p.z)).name == "magma_block";
+        let p = if is_magma(center) {
+            center
+        } else {
+            let bbox = m.bbox();
+            let lo = (bbox.min + DVec3::splat(1.0e-6)).floor().as_ivec3();
+            let hi = (bbox.max - DVec3::splat(1.0e-6)).floor().as_ivec3();
+            if lo.x == hi.x && lo.z == hi.z {
+                return;
+            }
+            if !(lo.x..=hi.x).any(|x| (lo.z..=hi.z).any(|z| (x != center.x || z != center.z) && is_magma(IVec3::new(x, y, z)))) {
+                return;
+            }
+            // 身体跨过格子边缘时，和玩家一样找离脚中心最近的支撑。
+            let feet = Aabb { min: bbox.min - DVec3::Y * 1.0e-6, max: bbox.max.with_y(bbox.min.y) };
+            collide::collect(w, &feet, Ctx::default(), &mut self.boxes);
+            let cell = |b: &Aabb| ((b.min + b.max) * 0.5).floor().as_ivec3();
+            let dist = |p: IVec3| (p.as_dvec3() + 0.5).distance_squared(m.pos);
+            let Some(p) = self.boxes.iter().map(cell).min_by(|a, b| dist(*a).total_cmp(&dist(*b))) else { return };
+            p
+        };
+        let state = w.block(p.x, p.y, p.z);
+        // 其他模组的踩踏回调沿用原来的调用范围。
+        if reg().block(state).name == "magma_block" && let Some(b) = crate::behavior::of_state(state) {
+            b.step_on(&mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting: false }, state, p);
+        }
+    }
+
     /// 对身子碰着的、按方块登记过的每一格调回调（openspec 变更 bridge-hooks，design.md D9）。
     #[inline(never)]
-    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob) {
+    fn inside_blocks(&mut self, w: &Land<impl View>, m: &mut Mob, predicting: bool) {
         let b = m.bbox();
-        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+        crate::entity_inside::run_blocks(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting });
     }
 
     /// 不走 [`Self::walk`] 的（没有 AI 的、飞的）：原版 `aiStep` 里 `applyEffectsFromBlocks` 不看有没有 AI。没有模组按方块登记时不看。
     fn inside_without_walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
         if crate::entity_inside::by_block() {
-            self.inside_blocks(w, m);
+            self.inside_blocks(w, m, false);
         }
     }
 
     /// 移动一刻（LivingEntity.travel + Entity.move 的简化版）。站着没动的直接跳过。
-    fn walk(&mut self, w: &Land<impl View>, m: &mut Mob) {
+    fn walk(&mut self, w: &Land<impl View>, m: &mut Mob, predicting: bool) {
         let turn_of = self.tick + m.id as u64;
         let ride = m.ride.take();
         self.jostle(m, ride.is_some());
@@ -2196,7 +2257,7 @@ impl Mobs {
         if ride.is_none() && self.class_travel(w, m) {
             // 原版 `travel` 以后总要查身子碰着的方块
             if crate::entity_inside::by_block() {
-                self.inside_blocks(w, m);
+                self.inside_blocks(w, m, predicting);
             }
             return;
         }
@@ -2204,7 +2265,7 @@ impl Mobs {
         if still && turn_of % 8 != 0 {
             // 站着不动也每刻碰着身子里的方块；没有模组按方块登记时不看
             if crate::entity_inside::by_block() {
-                self.inside_blocks(w, m);
+                self.inside_blocks(w, m, predicting);
             }
             return;
         }
@@ -2379,9 +2440,9 @@ impl Mobs {
         }
         if near & world::blocks::flag::PASSABLE != 0 {
             let b = m.bbox();
-            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m });
+            crate::entity_inside::run(w, &b, &mut crate::entity_inside::MobInside { mobs: self, v: w.0, m, predicting });
         } else if near & world::blocks::flag::INSIDE != 0 {
-            self.inside_blocks(w, m);
+            self.inside_blocks(w, m, predicting);
         }
         if m.vel.x * m.vel.x + m.vel.z * m.vel.z < 9e-6 {
             (m.vel.x, m.vel.z) = (0.0, 0.0);
@@ -2468,7 +2529,12 @@ impl Mobs {
     fn tick_shots(&mut self, w: &Land<impl View>) {
         let mut k = 0;
         while k < self.shots.len() {
-            let mut s = self.shots[k];
+            let mut s = self.shots[k].clone();
+            // 没有玩家时只有强制加载的区块里的抛射物走刻。
+            if self.players.is_empty() && (!kept(&self.forceloads, s.pos) || !w.column_loaded(s.pos.x.floor() as i32, s.pos.z.floor() as i32)) {
+                k += 1;
+                continue;
+            }
             s.age += 1;
             if s.arrow.is_some() {
                 if self.tick_arrow(w, &mut s) {

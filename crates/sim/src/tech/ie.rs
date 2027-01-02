@@ -436,7 +436,7 @@ impl Edits<'_> {
         }
         // stack.remove(WIRE_LINK)
         if let Some(s) = h.held.clone() {
-            *h.held = Some(Stack { tag: 0, ..s });
+            *h.held = Some(s.without_tech());
         }
         Some(true)
     }

@@ -175,10 +175,10 @@ impl ShowTrades {
         let Some(held) = held else { return };
         let offers = c.data::<Villager>().and_then(|d| d.offers.as_ref());
         let costs = |o: &modapi::trading::MerchantOffer| o.cost_a().name() == held || o.cost_b.as_ref().is_some_and(|b| b.stack.name() == held);
-        self.items = offers.into_iter().flat_map(|o| &o.0).filter(|o| !o.is_out_of_stock() && costs(o)).map(|o| o.result).collect();
-        if let Some(&s) = self.items.first() {
+        self.items = offers.into_iter().flat_map(|o| &o.0).filter(|o| !o.is_out_of_stock() && costs(o)).map(|o| o.result.clone()).collect();
+        if let Some(s) = self.items.first() {
             self.look_time = 900;
-            Self::show(c, s);
+            Self::show(c, s.clone());
         }
     }
 }
@@ -211,7 +211,7 @@ impl Behavior for ShowTrades {
             if self.cycle >= 40 {
                 self.cycle = 0;
                 self.index = (self.index + 1) % self.items.len();
-                Self::show(c, self.items[self.index]);
+                Self::show(c, self.items[self.index].clone());
             }
         }
         self.look_time -= 1;
@@ -256,9 +256,10 @@ fn throw_half_stack(c: &mut GoalCtx, to: EntityRef, pick: impl Fn(&Stack) -> boo
         n if n > 24 => n - 24,
         _ => 0,
     };
-    let Some((i, s, n)) = inventory.0.iter().enumerate().filter_map(|(i, s)| s.map(|s| (i, s, half(&s)))).find(|(_, s, n)| *n > 0 && pick(s)) else { return };
+    let Some((i, s, n)) = inventory.0.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i, s, half(s)))).find(|(_, s, n)| *n > 0 && pick(s)) else { return };
+    let thrown = s.with(n);
     inventory.remove(i, n);
-    if let Some(s) = s.with(n) {
+    if let Some(s) = thrown {
         c.throw_item_to(s, to);
     }
 }

@@ -2860,7 +2860,7 @@ pub fn forge(a: Slot, b: Slot, typed: &str, plain: &str) -> (Slot, u8) {
             _ => return (None, 0),
         },
     };
-    let out = Stack { title, ..fixed };
+    let out = fixed.with_title(title);
     ((out != s).then_some(out), n)
 }
 

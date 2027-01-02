@@ -60,7 +60,7 @@ struct Storage {
 
 impl Storage {
     fn count(&self, item: BlockId) -> u32 {
-        self.slots.iter().flatten().filter(|s| s.id == item && s.tag == 0).map(|s| s.count as u32).sum()
+        self.slots.iter().flatten().filter(|s| s.id == item && s.no_content()).map(|s| s.count as u32).sum()
     }
 
     fn consume(&mut self, item: BlockId, mut n: u32) {
@@ -73,7 +73,7 @@ impl Storage {
             }
             if let Some(st) = s.clone()
                 && st.id == item
-                && st.tag == 0
+                && st.no_content()
             {
                 let k = n.min(st.count as u32);
                 *s = st.with(st.count - k as u8);

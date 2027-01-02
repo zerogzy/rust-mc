@@ -1,6 +1,6 @@
 //! 工具箱（ToolboxItem + ToolboxBlockEntity + ToolboxMenu + ToolboxHandler）。
 //!
-//! 物品 toolbox 带 23 格（GENERIC_ITEMS），东西存成一包（Level.packs），tag = 包号；右键开界面，潜行右键方块放成 toolbox_block。
+//! 物品 toolbox 带 23 格（GENERIC_ITEMS），东西在物品上（`Stack::contents`）；右键开界面，潜行右键方块放成 toolbox_block。
 //! 方块：右键开界面，潜行空手右键收回成物品（扔在脚下）；打掉也是带着东西的物品。
 //! 格子分区：0..3 吃的、3..10 工具、10..16 接线、16..23 随便。
 
@@ -75,12 +75,6 @@ fn category_slots(s: &Stack) -> std::ops::Range<usize> {
     }
 }
 
-/// 物品里的东西。
-pub fn contents(packs: &[Vec<Slot>], s: &Stack) -> Vec<Slot> {
-    let mut v = (s.tag as usize).checked_sub(1).and_then(|i| packs.get(i)).cloned().unwrap_or_default();
-    v.resize(SLOTS, None);
-    v
-}
 
 /// ToolboxItem.addItem（物品栏里拿着东西右键工具箱）：塞进那一类的格子（ComponentItemHandler.insertItem，照格子上限），返回塞了几个。
 pub fn add_item(items: &mut [Slot], other: &Stack) -> u8 {
@@ -130,8 +124,7 @@ impl Edits<'_> {
     fn toolbox_item(&mut self, p: IVec3) -> Option<Stack> {
         let s = Stack::named("toolbox", 1)?;
         let (items, title) = self.lv.entities.get_mut(&p).map_or_else(Default::default, |b| (std::mem::take(&mut b.items), b.title.clone()));
-        let tag = self.lv.pack(items);
-        Some(Stack { tag, title, ..s })
+        Some(s.with_contents(items).with_title(title))
     }
 
     pub(crate) fn toolbox_drop(&mut self, p: IVec3) -> Option<Vec<Stack>> {
@@ -140,10 +133,10 @@ impl Edits<'_> {
 
     /// onBEPlaced。
     pub(crate) fn toolbox_placed(&mut self, p: IVec3, s: Stack) {
-        let items = contents(&self.lv.packs, &s);
+        let items = s.contents_sized(SLOTS);
         let be = self.entity(p);
         be.items = items;
-        be.title = s.title.clone();
+        be.title = s.title().clone();
     }
 
     /// ToolboxItem.useOn 潜行：点的那格能替换就放那格，不然放旁边（不看有没有挡着人，setBlockAndUpdate）；

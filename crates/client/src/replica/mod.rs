@@ -13,7 +13,6 @@ pub mod entity;
 pub mod generator;
 pub mod hud;
 pub mod inventory;
-pub mod items;
 pub mod level;
 pub mod maps;
 pub mod mount;
@@ -70,8 +69,6 @@ pub struct Replica {
     pub lost: Option<Component>,
     /// 服务器叫换到这个地址去（主机，端口），等 `App` 取走。单人没有人发。
     pub transfer: Option<(String, u16)>,
-    /// 别的类收到物品时交给它读。
-    pub items: items::Items,
     pub own: own::Own,
     pub hud: hud::Hud,
     pub dialogs: dialog::Dialogs,
@@ -176,13 +173,13 @@ impl Replica {
             }
             return;
         }
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p) || self.display.packet(p) || self.entities.packet(p) || self.chunk.packet(p, &self.generator) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
-        if self.inventory.packet(p, &mut self.items) || self.position.receive(p, self.own.id(), Some(&self.entities)) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+        if self.inventory.packet(p) || self.position.receive(p, self.own.id(), Some(&self.entities)) || self.hud.packet(p) || self.generator.packet(p) {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {

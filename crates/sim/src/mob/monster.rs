@@ -296,7 +296,7 @@ impl Mobs {
     /// 事件处理器要留着的（`KEEP`）不消失。
     pub(super) fn check_despawn(&mut self, i: usize) -> bool {
         let m = &self.list[i];
-        if !m.alive() || super::persists(m) || !super::goes_away(m.kind) {
+        if !m.alive() || self.players.is_empty() || super::persists(m) || !super::goes_away(m.kind) {
             return false;
         }
         let d2 = self.reach2(m.pos);
@@ -529,7 +529,7 @@ impl Mob {
         let stale = |e: &Ext| e.gear != e.geared || !e.held.is_empty() && !e.geared_by.as_ref().is_some_and(|x| Arc::ptr_eq(x, all));
         let Some(e) = self.ext.as_mut().filter(|e| stale(e)) else { return };
         let (gone, added) = crate::item_modifiers::changes(&e.geared, &e.gear);
-        (e.geared, e.geared_by) = (e.gear, Some(all.clone()));
+        (e.geared, e.geared_by) = (e.gear.clone(), Some(all.clone()));
         e.held = crate::enchantment_helper::worn(&e.gear, all);
         let enchanted = crate::enchantment_helper::attributes(&e.held);
         let old = std::mem::replace(&mut e.from_gear, enchanted.iter().map(|(a, m)| (*a, m.id)).collect());
@@ -555,7 +555,7 @@ impl Mob {
             After::Ignite(ticks) => self.ignite(ticks.clamp(0, i16::MAX as i32) as i16),
             After::Wear(slot, n) => {
                 if let Some(s) = self.item_by_slot(slot).filter(|s| s.durability() > 0) {
-                    self.set_item_slot(slot, s.wear(crate::enchantment_helper::durability_change(&s, all, random, n)));
+                    self.set_item_slot(slot, s.clone().wear(crate::enchantment_helper::durability_change(&s, all, random, n)));
                 }
             }
             After::Hurt { .. } | After::Give(_) => {}

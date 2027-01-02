@@ -7,7 +7,6 @@ use protocol::game::types::ItemStack;
 use protocol::{CodecError, Component};
 use sim::commands::{Frame, Toast};
 use sim::item::Slot;
-use sim::level::Level;
 use std::time::{SystemTime, UNIX_EPOCH};
 use world::id::Identifier;
 
@@ -15,7 +14,7 @@ use world::id::Identifier;
 const DONE: &str = "done";
 const FRAMES: [Frame; 3] = [Frame::Task, Frame::Challenge, Frame::Goal];
 
-pub fn write(list: Vec<Toast>, lv: &Level) -> ClientboundUpdateAdvancements {
+pub fn write(list: Vec<Toast>) -> ClientboundUpdateAdvancements {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     let named = |t: Toast| Some((Identifier::try_parse(&t.id)?, t));
     let (progress, added) = list
@@ -25,7 +24,7 @@ pub fn write(list: Vec<Toast>, lv: &Level) -> ClientboundUpdateAdvancements {
             let display = AdvancementDisplay {
                 title: component(&t.title),
                 description: Component::literal(""),
-                icon: t.icon.map_or(ItemStack::EMPTY, |s| crate::stack::write(&s, lv)),
+                icon: t.icon.as_ref().map_or(ItemStack::EMPTY, crate::stack::write),
                 ty: AdvancementType::ALL[t.frame as usize],
                 background: None,
                 show_toast: true,

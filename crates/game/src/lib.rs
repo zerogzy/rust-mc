@@ -15,6 +15,7 @@ mod ground;
 pub mod interact;
 pub mod inventory;
 pub mod lan;
+pub mod levels;
 pub mod menu;
 mod mod_host;
 pub mod show;

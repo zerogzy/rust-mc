@@ -43,7 +43,7 @@ fn decorate(grid: &[Slot]) -> Slot {
         } else {
             return None;
         };
-        if seat.replace(*s).is_some() {
+        if seat.replace(s.clone()).is_some() {
             return None;
         }
     }

@@ -20,7 +20,7 @@ impl Carry {
     }
 }
 
-/// `tschipp/carryon/carry/CarryOnDataSyncHandler`。改动：只发搬着什么，写成存档的 JSON（方块、物品写名字，两边编号不同也认得）。
+/// `tschipp/carryon/carry/CarryOnDataSyncHandler`。客户端画方块只需要状态，方块实体留在服务端和存档。
 struct CarrySync;
 
 impl AttachmentSyncHandler<Carry> for CarrySync {
@@ -31,17 +31,13 @@ impl AttachmentSyncHandler<Carry> for CarrySync {
     }
 
     fn write(&self, value: &Carry, _: bool, out: &mut Vec<u8>) {
-        // 经验结算记录只随服务端存档，不给旁观客户端。不能动原快照，放回炉子还用得上。
-        let visible;
-        let value = if let Carry::Block(b) = value && b.entity.as_ref().is_some_and(|e| !e.used.is_empty()) {
-            let mut b = b.clone();
-            if let Some(e) = &mut b.entity {
-                std::sync::Arc::make_mut(e).used.clear();
+        let visual;
+        let value = match value {
+            Carry::Block(b) => {
+                visual = Carry::Block(BlockSnapshot { state: b.state, entity: None });
+                &visual
             }
-            visible = Carry::Block(b);
-            &visible
-        } else {
-            value
+            other => other,
         };
         match serde_json::to_vec(value) {
             Ok(v) => out.extend(v),

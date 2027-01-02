@@ -142,6 +142,11 @@ impl Terrain {
         Self::sketched(height, Box::new(Unknown))
     }
 
+    /// 连接服务器时用实际的维度类型，列仍从网络接收。
+    pub fn remote(dimension: DimensionType) -> Self {
+        Self::new(flat_id(), LevelStem { dimension, generator: flat_id(), settings: serde_json::json!({}) }, Box::new(Unknown))
+    }
+
     /// 同 [`Self::elsewhere`]，有粗的数据可以答（[`crate::sketch::Sketched`]）。
     pub(crate) fn sketched(height: LevelHeight, generator: Box<dyn ChunkGenerator>) -> Result<Self, String> {
         let dimension = DimensionType::new(flat_id(), height.min_y(), height.height())?;
@@ -236,6 +241,11 @@ impl Terrain {
     /// 起点在这个区块的结构。
     pub fn structure_starts(&self, cx: i32, cz: i32) -> Vec<Arc<structure::StructureStart>> {
         self.generator.structure_starts(cx, cz)
+    }
+
+    /// 起点在这个区块的有哪些结构，不拼片。
+    pub fn structure_ids(&self, cx: i32, cz: i32) -> Vec<Arc<str>> {
+        self.generator.structure_ids(cx, cz)
     }
 
     /// 读进来的结构数据。

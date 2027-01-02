@@ -895,10 +895,17 @@ impl Edits<'_> {
     }
 
     pub(crate) fn fire_ok(&self, p: IVec3) -> bool {
-        self.sturdy(p + vec(DOWN), UP, Support::Full) || (0..6).any(|d| self.burns(p + vec(d)))
+        self.soul_fire(p).is_some() || self.sturdy(p + vec(DOWN), UP, Support::Full) || (0..6).any(|d| self.burns(p + vec(d)))
+    }
+
+    fn soul_fire(&self, p: IVec3) -> Option<BlockId> {
+        tag(self.get(p + vec(DOWN)), "soul_fire_base_blocks").then(|| reg().default_of("soul_fire")).flatten()
     }
 
     pub(crate) fn fire_state(&self, p: IVec3, age: u32) -> BlockId {
+        if let Some(soul) = self.soul_fire(p) {
+            return soul;
+        }
         let f = base("fire");
         let below = p + vec(DOWN);
         let s = if self.burns(below) || self.sturdy(below, UP, Support::Full) {

@@ -90,11 +90,11 @@ fn setup(x: i32) -> Sim {
     let mut coil = Stack::named("wirecoil_copper", 4);
     let (ok, say) = s.click(&mut coil, IVec3::new(1, 10, 0), UP, DVec3::new(0.5, 1.0, 0.5));
     assert!(ok && say.is_none(), "{say:?}");
-    assert_ne!(coil.clone().unwrap().tag, 0, "线圈记住了第一头");
+    assert!(coil.as_ref().unwrap().tech().is_some(), "线圈记住了第一头");
     let (ok, say) = s.click(&mut coil, IVec3::new(x, 10, 0), UP, DVec3::new(0.5, 1.0, 0.5));
     assert!(ok && say.is_none(), "{say:?}");
     assert_eq!(coil.clone().unwrap().count, 3, "用掉一卷");
-    assert_eq!(coil.unwrap().tag, 0);
+    assert!(coil.unwrap().tech().is_none());
     assert_eq!(s.lv.wirenet.iter().count(), 1);
     s
 }
@@ -411,7 +411,7 @@ fn circuit_table_assembles() {
         e.table_set(m, Some(i.clone()), "门");
     });
     let o = out(&s).expect("有电该出板");
-    assert_eq!(o.title.as_str(), "门");
+    assert_eq!(o.title().as_str(), "门");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(sim::tech::logic::instr_of(&got), Some(&i));
     let be = s.lv.entities.get(&m).unwrap();
@@ -436,7 +436,7 @@ fn circuit_table_edits() {
     });
     let o = s.lv.entities.get(&m).and_then(|b| b.items[TABLE_OUT].clone()).expect("改写不要料");
     assert_eq!(instr_of(&o), Some(&i));
-    assert_eq!(o.title.as_str(), "旧");
+    assert_eq!(o.title().as_str(), "旧");
     let got = s.edit(|e| e.table_take(m)).unwrap();
     assert_eq!(instr_of(&got), Some(&i));
     assert!(s.lv.entities.get(&m).unwrap().items[3].is_none(), "旧板用掉");
@@ -627,8 +627,7 @@ fn toolbox_place_open_pickup() {
     let bread = Stack::named("bread", 4).unwrap();
     let mut items = vec![None; sim::tech::toolbox::SLOTS];
     items[0] = Some(bread.clone());
-    let tag = s.lv.pack(items);
-    let tb = Stack { tag, ..Stack::named("toolbox", 1).unwrap() };
+    let tb = Stack::named("toolbox", 1).unwrap().with_contents(items);
     let u = Use { pos: ground, face: UP, point: DVec3::new(0.5, 10.0, 0.5), inside: false, yaw: 0.0, pitch: 30.0, shift: true };
     let p = s.edit(|e| e.toolbox_place(tb, u)).expect("放不下");
     assert_eq!(p, IVec3::new(0, 10, 0));
@@ -648,7 +647,7 @@ fn toolbox_place_open_pickup() {
     assert_eq!(s.get(p), AIR);
     let t = thrown.expect("没扔出来");
     assert_eq!(t.name(), "toolbox");
-    assert_eq!(sim::tech::toolbox::contents(&s.lv.packs, &t)[0], Some(bread));
+    assert_eq!(t.contents()[0], Some(bread));
 }
 
 /// 沉浸工程工作台：合成格留在方块里，拿走产物才扣料；打掉撒合成格和存的东西，不撒产物。
@@ -758,7 +757,7 @@ fn blueprint_shelf_slots() {
     assert!(ok && hand.is_some_and(|h: Stack| h.name() == "blueprint") && reg().is(s.get(p), "blueprint_0", "false"));
     let drops = s.edit(|e| e.drops(p, e.get(p), None));
     assert_eq!(drops.len(), 1);
-    assert_ne!(drops[0].tag, 0);
+    assert_eq!(drops[0].contents_sized(9)[8], Stack::named("blueprint", 1));
     s.edit(|e| {
         e.set(p, AIR);
         let id = reg().default_of("blueprint_shelf").unwrap();

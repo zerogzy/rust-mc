@@ -124,7 +124,7 @@ fn 展示框里换东西() {
     let mut s = Stage::new();
     furnish(&mut s);
     s.tick();
-    let sword = Stack::named("diamond_sword", 1).map(|x| Stack { title: sim::item::Name::new("斩铁"), damage: 7, ..x });
+    let sword = Stack::named("diamond_sword", 1).map(|x| Stack { damage: 7, ..x }.with_title(sim::item::Name::new("斩铁")));
     s.act(|e| assert!(e.use_frame(0, sword.clone()).0, "前提：放得进去"));
     s.tick();
     s.same("放进去以后");

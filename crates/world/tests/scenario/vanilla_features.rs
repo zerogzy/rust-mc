@@ -956,6 +956,24 @@ fn old_world_keeps_its_chunks() {
     assert_same(&column(&t, (cx + 3, cz)), &column(&TERRAIN, (cx + 3, cz)), "没去过的区块和没有记录时的");
 }
 
+/// 已装饰的列继续按现行算法生成。用深暗之域的列和已有地表地物的列共同验证旧标记。
+#[test]
+fn decorated_world_uses_current_features() {
+    let deep = (11, -11);
+    assert_eq!(DIRECT.noise_biome(deep.0 * 4 + 2, -10, deep.1 * 4 + 2).name(), "minecraft:deep_dark");
+    let forest = near("minecraft:forest").find(|&c| count(&column(&TERRAIN, c), is_log) > 0).expect("森林里有树");
+    let mut record = Generated::default();
+    record.set_current(vec![world::vanilla::SURFACE_FEATURES.to_owned()]);
+    for c in [deep, forest] {
+        record.mark(c);
+    }
+    let past = Generated::decode(&record.encode()).unwrap();
+    let reopened = build(true, &past, None);
+    for c in [deep, forest] {
+        assert_same(&column(&reopened, c), &column(&TERRAIN, c), "带地表装饰标记的旧列和新列");
+    }
+}
+
 // ---------------- 原版世界里的模组地物 ----------------
 
 /// 把原点正下方地面往下 5 格的方块抄到地面上面一格。

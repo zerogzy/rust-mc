@@ -125,21 +125,25 @@ impl State {
         }
         // TradeOfferButton.extractToolTip
         let Some(o) = self.button_at(self.mouse).and_then(|i| self.menu.offers.0.get(i + self.scroll_off)) else { return };
+        let cost;
         let stack = match mx - l - 5 {
-            x if x < 20 => Some(o.cost_a()),
-            x if x > 30 && x < 50 => o.cost_b.as_ref().map(|c| c.stack),
-            x if x > 65 => Some(o.result),
+            x if x < 20 => {
+                cost = o.cost_a();
+                Some(&cost)
+            }
+            x if x > 30 && x < 50 => o.cost_b.as_ref().map(|c| &c.stack),
+            x if x > 65 => Some(&o.result),
             _ => None,
         };
         if let Some(s) = stack {
-            g.item_tooltip(&s, mx, my);
+            g.item_tooltip(s, mx, my);
         }
     }
 }
 
 /// 一笔：要付的、箭头、换来的。`y` 是这一行的顶加 1。
 fn offer(g: &mut dyn GuiGraphics, o: &MerchantOffer, l: i32, y: i32) {
-    let (cost, base) = (o.cost_a(), o.base_cost_a.stack);
+    let (cost, base) = (o.cost_a(), &o.base_cost_a.stack);
     if cost.count == base.count {
         g.item(&cost, l + 10, y);
     } else {
@@ -263,7 +267,7 @@ mod tests {
         let extra = Extra { offers, level: 1, xp: 0, future_xp: 0 }.write();
         let p = Painter(Mutex::default());
         p.open();
-        p.see_entity(&EntityMenuView { entity: 1, extra: &extra, inputs: &[None; 2], result: None, title: "", left: 0, top: 0 }, &[]);
+        p.see_entity(&EntityMenuView { entity: 1, extra: &extra, inputs: &[None, None], result: None, title: "", left: 0, top: 0 }, &[]);
         let bright = |mouse: (i32, i32)| {
             let mut g = Recorded::new(427, 240);
             p.draw(&mut g, MenuPart::Below { mouse, partial: 0.0 });

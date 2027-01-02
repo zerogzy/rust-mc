@@ -1,7 +1,6 @@
 //! 客户端手里的背包和开着的容器：只由收到的包更新（openspec 变更 net-inventory D3）。照 26.3 `ClientPacketListener`。
 //! 服务端的那一半在 `server/src/sync/inventory.rs`。
 
-use super::items::Items as Stacks;
 use crate::game::Game;
 use crate::inventory::{Inventory, Slot};
 use ::game::Action;
@@ -70,9 +69,9 @@ impl Items {
         }
     }
 
-    /// 是这一类的包就办，返回 true。物品交给 `stacks` 读，读不懂的当空格子。
-    pub fn packet(&mut self, p: &Received, stacks: &mut Stacks) -> bool {
-        let mut read = |i: &ItemStack| stacks.read(i).inspect_err(|e| eprintln!("读不懂服务端发来的物品：{}", e.0)).unwrap_or_default();
+    /// 是这一类的包就办，返回 true。读不懂的物品当空格子。
+    pub fn packet(&mut self, p: &Received) -> bool {
+        let read = |i: &ItemStack| server::stack::read(i).inspect_err(|e| eprintln!("读不懂服务端发来的物品：{}", e.0)).unwrap_or_default();
         if let Some(p) = p.get::<ClientboundAdvancedOpenScreen>() {
             self.open(p);
         } else if let Some(p) = p.get::<ClientboundOpenSignEditor>() {
@@ -202,11 +201,7 @@ impl Items {
     }
 
     /// 连着别人的服务器时，收完包调：写进影子 `Game`，界面照旧读它（openspec 变更 remote-world）。
-    pub fn shadow(&self, game: &mut Game, stacks: &Stacks) {
-        // 照服务端的编号放，物品里记的就是它
-        if game.lv.packs != stacks.packs {
-            game.lv.packs.clone_from(&stacks.packs);
-        }
+    pub fn shadow(&self, game: &mut Game) {
         let (inv, to) = (&self.inv, &mut game.inv);
         (to.items, to.armor, to.offhand, to.carried, to.craft, to.pop) = (inv.items.clone(), inv.armor.clone(), inv.offhand.clone(), inv.carried.clone(), inv.craft.clone(), inv.pop);
         to.extra.install(inv.extra.table());

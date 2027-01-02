@@ -29,7 +29,7 @@ fn tool(name: &str, ench: &[(&str, i32)]) -> Slot {
     let mut s = Stack::named(name, 1).unwrap_or_else(|| panic!("没有 {name}"));
     if !ench.is_empty() {
         let c = ench.iter().map(|(id, n)| (format!("minecraft:{id}"), Tag::Int(*n))).collect();
-        s.comps = Comps::new([("minecraft:enchantments".to_string(), Some(Tag::Compound(c)))].into());
+        s = s.with_comps(Comps::new([("minecraft:enchantments".to_string(), Some(Tag::Compound(c)))].into()));
     }
     Some(s)
 }
@@ -41,7 +41,7 @@ fn kinds(b: BlockId, tool: Slot, n: u32) -> BTreeSet<&'static str> {
         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (s >> 33) as f64 / (1_u64 << 31) as f64
     };
-    (0..n).flat_map(|_| rules().drops(Loot { block: b, tool, above: &|d| if d == 0 { b } else { AIR }, random: &mut random })).map(|s| s.name()).collect()
+    (0..n).flat_map(|_| rules().drops(Loot { block: b, tool: tool.clone(), above: &|d| if d == 0 { b } else { AIR }, random: &mut random })).map(|s| s.name()).collect()
 }
 
 /// 每张都解析得了：用不支持的写法的会写警告，附了魔也和没附魔时掉的一样。

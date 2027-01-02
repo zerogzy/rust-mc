@@ -72,7 +72,7 @@ impl BlockBehaviour for Computer {
 
 /// 没起名字的写上几号（`AbstractComputerItem.appendHoverText`）。
 fn hover(s: &Stack, t: &mut HoverText) {
-    if let (Some(id), true) = (host::item_state(s).0, s.title.is_empty()) {
+    if let (Some(id), true) = (host::item_state(s).0, s.title().is_empty()) {
         t.translatable_args("gui.computercraft.tooltip.computer_id", &[&id.to_string()], GRAY);
     }
 }
