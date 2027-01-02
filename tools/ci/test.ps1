@@ -201,6 +201,8 @@ try {
     $unitFilters = @($localUnit.Values | ForEach-Object { $_ })
 
     if ($Ci) {
+        & python -I -B -X utf8 'tools/模型比对/test_resource_audit.py'
+        if ($LASTEXITCODE -ne 0) { $failed.Add("资源审查测试（退出码 $LASTEXITCODE）") }
         # 读原版 jar 的单元测试大多要现场生成地形，很占 CPU，放在别的跑完以后单独跑一遍，不和看每刻做多少事的测试
         # （比如 scenario_gen_delta::一直在改）抢。程序是同一份，不多编；两遍的过滤串一样，合起来不多不少。
         $jarUnit = @('::jar_', 'scenario_commands_terrain_save::', 'scenario_mod_particles::jar')
