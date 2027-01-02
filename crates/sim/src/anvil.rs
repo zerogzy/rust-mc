@@ -44,8 +44,13 @@ fn material(name: &str) -> Option<&'static str> {
     })
 }
 
-pub fn materials(name: &str) -> Vec<BlockId> {
-    let Some(of) = material(name) else { return vec![] };
+/// 第二格的物品能否作为第一格的修理材料（ItemStack.isValidRepairItem）。
+pub fn is_valid_repair_item(_s: &Stack, _with: &Stack) -> bool {
+    todo!()
+}
+
+pub fn materials(s: &Stack) -> Vec<BlockId> {
+    let Some(of) = material(s.name()) else { return vec![] };
     let l = rules().tag(of);
     if l.is_empty() { reg().item(of).into_iter().collect() } else { l.to_vec() }
 }

@@ -352,6 +352,11 @@ pub fn get(s: &Stack, key: &str) -> Option<Tag> {
     }
 }
 
+/// 这种伤害能否伤到这叠物品（ItemStack.canBeHurtBy）。
+pub fn can_be_hurt_by(_s: &Stack, _cause: crate::vitals::Cause) -> bool {
+    todo!()
+}
+
 /// 地图的编号在 `Stack::tag` 里，不在补丁里（1 起，没有 0 号）；不是地图的物品照普通组件留在补丁里。
 const MAP_ID: &str = "minecraft:map_id";
 

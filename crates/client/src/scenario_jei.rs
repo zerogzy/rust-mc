@@ -17,6 +17,22 @@ use sim::item::Stack;
 use sim::player::GameMode;
 use sim::rules::rules;
 
+// item-data / 铁砧的修理材料看组件 / 配方窗口的铁砧页
+#[test]
+fn 配方窗口的铁砧页() {
+    use modapi::client::overlay::RecipeSource;
+
+    crate::testkit::with_mods(concat!(module_path!(), "::配方窗口的铁砧页"), &[&vanilla_extra::MOD], || {
+        let recipes = crate::gui::overlay::Source.anvil();
+        let has = |item: &str, material: &str| {
+            recipes.iter().any(|(a, choices, _)| a.name() == item && choices.iter().any(|b| b.name() == material))
+        };
+        assert!(has("iron_pickaxe", "iron_ingot"));
+        assert!(has("leather_helmet", "leather"));
+        assert!(!has("leather_helmet", "iron_ingot"));
+    });
+}
+
 struct Bench {
     g: Gui,
     sc: Screen,

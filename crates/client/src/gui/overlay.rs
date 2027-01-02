@@ -127,7 +127,7 @@ impl RecipeSource for Source {
             }
             let worn = Stack { damage: max / 4 * 3, ..s.clone() };
             let old = Stack { damage: max - 1, ..s.clone() };
-            for (a, b) in [(worn.clone(), vec![worn]), (old, stacks(&recipe::materials(s.name())))] {
+            for (a, b) in [(worn.clone(), vec![worn]), (old, stacks(&recipe::materials(&s)))] {
                 if let Some(o) = b.first().and_then(|b| recipe::forge(Some(a.clone()), Some(b.clone()), "", "").0) {
                     out.push((a, b, o));
                 }

@@ -3,6 +3,7 @@
 use glam::IVec3;
 use modtest::commandhost::CommandGame;
 use modtest::{Game, RulesDir, block, stack};
+use sim::anvil::forge;
 use sim::commands::nbt::Tag;
 use sim::commands::snbt;
 use sim::components::{Comps, Patch, get, load, patch};
@@ -53,6 +54,84 @@ fn 默认的不进存档() {
         assert!(!text.contains(key), "存档里不该有 {key}：{text}");
     }
     check_helmet(&read_stack(&saved).expect("读回头盔"), 15);
+}
+
+fn worn(name: &str, damage: u16) -> Stack {
+    Stack { damage, ..stack(name, 1) }
+}
+
+fn given(item: &str) -> Stack {
+    modtest::install_test_mods();
+    let mut g = CommandGame::new();
+    g.ok(&format!("give @s {item}"));
+    g.host.items[0].take().expect("命令给了物品")
+}
+
+// item-data / 铁砧的修理材料看组件 / 用登记的物品修
+#[test]
+fn 用登记的物品修() {
+    let helmet = worn("rmc_test_a:alloy_helmet", 60);
+    assert_eq!(helmet.durability(), 100);
+    for (count, damage, used) in [(1, 35, 1), (3, 0, 3), (64, 0, 3)] {
+        let got = forge(Some(helmet.clone()), Some(stack("rmc_test_a:alloy_ingot", count)), "", "");
+        assert_eq!(got, (Some(Stack { damage, ..helmet.clone() }), used), "放 {count} 个锭");
+    }
+}
+
+// item-data / 铁砧的修理材料看组件 / 用标签里的物品修
+#[test]
+fn 用标签里的物品修() {
+    let blade = worn("rmc_test_a:plank_blade", 30);
+    assert_eq!(blade.durability(), 100);
+    for plank in ["oak_planks", "birch_planks"] {
+        let got = forge(Some(blade.clone()), Some(stack(plank, 1)), "", "");
+        assert_eq!(got, (Some(Stack { damage: 5, ..blade.clone() }), 1), "{plank}");
+    }
+}
+
+// item-data / 铁砧的修理材料看组件 / 不是材料的修不了
+#[test]
+fn 不是材料的修不了() {
+    assert_eq!(forge(Some(worn("iron_sword", 30)), Some(stack("iron_ingot", 1)), "", ""), (Some(stack("iron_sword", 1)), 1));
+    for (item, damage, material) in [
+        ("rmc_test_a:plain_blade", 30, "rmc_test_a:alloy_ingot"),
+        ("rmc_test_a:plank_blade", 30, "iron_ingot"),
+        ("rmc_test_a:plank_blade", 0, "oak_planks"),
+    ] {
+        assert_eq!(forge(Some(worn(item, damage)), Some(stack(material, 1)), "", ""), (None, 0), "{item} 配 {material}");
+    }
+}
+
+// item-data / 铁砧的修理材料看组件 / 命令改过的修理材料
+#[test]
+fn 命令改过的修理材料() {
+    let removed = given("iron_sword[damage=100,!repairable]");
+    let single = given(r#"iron_sword[damage=100,repairable={items:"minecraft:stick"}]"#);
+    let list = given(r#"iron_sword[damage=100,repairable={items:["minecraft:stick","minecraft:diamond"]}]"#);
+    for (s, material, valid) in [(&removed, "iron_ingot", false), (&single, "stick", true), (&single, "iron_ingot", false), (&list, "diamond", true)] {
+        assert_eq!(s.damage, 100);
+        let got = forge(Some(s.clone()), Some(stack(material, 1)), "", "");
+        let want = if valid { (Some(Stack { damage: 38, ..s.clone() }), 1) } else { (None, 0) };
+        assert_eq!(got, want, "{s:?} 配 {material}");
+    }
+}
+
+// item-data / 铁砧的修理材料看组件 / 四分之一不到一点
+#[test]
+fn 四分之一不到一点() {
+    let blade = given("rmc_test_a:plank_blade[max_damage=3,damage=2]");
+    assert_eq!((blade.durability(), blade.damage), (3, 2));
+    assert_eq!(forge(Some(blade), Some(stack("oak_planks", 5)), "", ""), (None, 0));
+}
+
+// item-data / 铁砧的修理材料看组件 / 材料先于合起来
+#[test]
+fn 材料先于合起来() {
+    let patched = given(r#"iron_sword[damage=100,repairable={items:"minecraft:iron_sword"}]"#);
+    for (s, damage) in [(patched, 38), (worn("iron_sword", 100), 0)] {
+        assert_eq!(s.damage, 100);
+        assert_eq!(forge(Some(s.clone()), Some(stack("iron_sword", 1)), "", ""), (Some(Stack { damage, ..s }), 1));
+    }
 }
 
 // item-data / 读写物品的数据走方法 / 写进去读出来一样

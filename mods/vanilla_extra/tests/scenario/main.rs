@@ -33,6 +33,7 @@ mod jar_structure_sets;
 mod jar_villages;
 mod iron_golem;
 mod iron_golem_jar;
+mod item_data;
 mod loom;
 mod loom_jar;
 mod loom_screen;
