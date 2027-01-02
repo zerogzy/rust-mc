@@ -38,7 +38,10 @@ impl Pack {
     pub fn open_at(at: &world::PackAt) -> Result<Self, String> {
         match at {
             world::PackAt::Path(path) => Self::open(path),
-            world::PackAt::Files(f) => Ok(Self { name: f.name().to_owned(), files: Files::Pack(f.clone()), names: f.names().to_vec() }),
+            world::PackAt::Files(f) => {
+                debug_assert!(f.names().is_sorted());
+                Ok(Self { name: f.name().to_owned(), files: Files::Pack(f.clone()), names: f.names().to_vec() })
+            }
         }
     }
 

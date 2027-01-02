@@ -14,6 +14,11 @@ pub trait PackFiles: Send + Sync {
     /// 排好序的全部文件名。
     fn names(&self) -> &[String];
     fn read(&self, name: &str) -> Option<Vec<u8>>;
+    /// 叠加层里的文件名，按名字排序，相对叠加层根目录。
+    fn names_overlay(&self, overlay: &str) -> Vec<String> {
+        let prefix = format!("{overlay}/");
+        self.names().iter().filter_map(|n| n.strip_prefix(&prefix)).map(str::to_owned).collect()
+    }
     fn read_overlay(&self, overlay: &str, name: &str) -> Option<Vec<u8>> {
         self.read(&format!("{overlay}/{name}"))
     }
@@ -77,6 +82,7 @@ impl Pack {
         match at {
             PackAt::Path(path) => Self::open(path),
             PackAt::Files(source) => {
+                debug_assert!(source.names().is_sorted());
                 let files = source.names().iter().filter(|n| n.starts_with("data/")).cloned().collect();
                 Ok(Self { files, source: Source::Files(source.clone()) })
             }

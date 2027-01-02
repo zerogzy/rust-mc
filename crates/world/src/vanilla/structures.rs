@@ -72,11 +72,13 @@ pub(super) fn load(jar: &Path, packs: &[crate::PackAt], named: &BTreeSet<Identif
     type Key = (PathBuf, Vec<crate::PackAt>, BTreeSet<Identifier>);
     static LOADED: Mutex<Option<(Key, Option<Arc<Loaded>>)>> = Mutex::new(None);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((k, l)) = &*loaded
+    if let Some((k, l)) = &mut *loaded
         && k.0 == jar
-        && k.1 == packs
         && k.2 == *named
+        && k.1 == packs
     {
+        // 重新列包后保留这次的来源，下次比较就能走 Arc::ptr_eq。
+        k.1.clone_from_slice(packs);
         return l.clone();
     }
     let load = || {
@@ -157,6 +159,11 @@ fn same_pack_loads_structures_once() {
     let copy = Arc::new(Set { names: set.names.clone(), reads: AtomicU32::new(0) });
     let again = load(&root, &[PackAt::Files(copy.clone())], &BTreeSet::new()).unwrap();
     assert!(Arc::ptr_eq(&first, &again));
+    assert_eq!(copy.reads.load(Ordering::Relaxed), 1);
+
+    // 命中后再用新来源，应当直接认出同一个包，不再读字节。
+    let next = load(&root, &[PackAt::Files(copy.clone())], &BTreeSet::new()).unwrap();
+    assert!(Arc::ptr_eq(&first, &next));
     assert_eq!(copy.reads.load(Ordering::Relaxed), 1);
 }
 

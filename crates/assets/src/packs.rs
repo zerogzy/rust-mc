@@ -102,7 +102,10 @@ impl Pack {
     pub fn open_at(at: &world::PackAt) -> Result<Option<Self>, String> {
         match at {
             world::PackAt::Path(path) => Self::open(path),
-            world::PackAt::Files(files) => Self::from_source(files.name().to_owned(), Source::Files(files.clone())),
+            world::PackAt::Files(files) => {
+                debug_assert!(files.names().is_sorted());
+                Self::from_source(files.name().to_owned(), Source::Files(files.clone()))
+            }
         }
     }
 
