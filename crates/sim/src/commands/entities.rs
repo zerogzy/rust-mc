@@ -402,10 +402,18 @@ impl Commands {
     /// 只换命令实体。编号、标签和计分板全服共享。
     pub fn turn_things(&mut self, from: world::Identifier, to: world::Identifier) {
         self.things_dimension = Some(to);
-        if !self.things.is_empty() {
-            self.parked_things.insert(from.to_string(), std::mem::take(&mut self.things));
+        // 保留空槽，反复换世界时复用名字和树节点。
+        if self.things.capacity() != 0 {
+            let list = std::mem::take(&mut self.things);
+            if let Some(slot) = self.parked_things.get_mut(from.as_str()) {
+                *slot = list;
+            } else {
+                self.parked_things.insert(from.to_string(), list);
+            }
         }
-        self.things = self.parked_things.remove(to.as_str()).unwrap_or_default();
+        if let Some(slot) = self.parked_things.get_mut(to.as_str()) {
+            self.things = std::mem::take(slot);
+        }
     }
 
     /// 联机的影子：整份换成收到的，按编号排好的。
