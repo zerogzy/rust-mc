@@ -662,10 +662,12 @@ impl Gui {
         }
         // 裁剪以后再算局部坐标，只标记图标，不动装饰、耐久条和数量。
         if r.w > 0 && r.h > 0 && s.has_foil() {
+            // 指南针和钟按模型正面投影，GUI 的姿势缩放 0.5，乘 8/128 后正好也是 1/8。
+            let shift = if crate::blockitem::decal(&s) { 1.0 } else { 0.0 };
             for v in &mut cv.verts[first..] {
                 v.layer = -2.0;
                 v.color[0] = (v.uv[0] - r.x as f32) / r.w as f32;
-                v.color[1] = (v.uv[1] - r.y as f32) / r.h as f32;
+                v.color[1] = (v.uv[1] - r.y as f32) / r.h as f32 - shift;
             }
         }
         let hooks = self.mod_hooks.clone().unwrap_or_else(crate::hooks::shared);

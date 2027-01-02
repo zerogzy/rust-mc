@@ -6,12 +6,14 @@
 
 /// 预览和实体着色器的附魔坐标一致；皮肤大图里的鞘翅用原始的模型坐标。
 pub fn foil<'a>(images: &'a [Vec<u8>; 2], tri: &[gfx::EntityVertex]) -> Option<(&'a [u8], [[f32; 2]; 3])> {
-    let kind = tri[0].info[2] >> 8;
+    let kind = tri[0].info[2] >> 8 & 3;
     if kind == 0 { return None; }
     let armor = kind == 2;
     let uv = [0, 1, 2].map(|i| {
         let e = &tri[i];
-        if armor && e.info[0] == 0 {
+        if kind == 3 {
+            [e.info[2] >> 10 & 2047, e.info[2] >> 21].map(|x| (x as f32 - 1024.0) / 4096.0)
+        } else if armor && e.info[0] == 0 {
             [(e.info[1] & 65535) as f32 / 64.0 * 0.16, (e.info[1] >> 16) as f32 / 32.0 * 0.16]
         } else if armor {
             [e.uv[0] * 0.16, e.uv[1] * 0.32]

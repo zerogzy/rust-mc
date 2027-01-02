@@ -70,10 +70,13 @@ fn vs_main(
     o.color = color;
     o.light = light;
     o.info = info;
-    o.foil = info.z >> 8u;
+    o.foil = (info.z >> 8u) & 3u;
     o.foil_uv = uv;
     if info.x == 0u && o.foil == 2u {
         o.foil_uv = vec2<f32>(f32(info.y & 65535u), f32(info.y >> 16u)) / 64.0;
+    }
+    if o.foil == 3u {
+        o.foil_uv = (vec2(f32((info.z >> 10u) & 2047u), f32(info.z >> 21u)) - 1024.0) / 4096.0;
     }
     o.info.z = info.z & 255u;
     return o;
@@ -147,7 +150,7 @@ fn painted(v: VOut, rgb: vec3<f32>) -> vec3<f32> {
     if v.foil == 0u { return rgb; }
     // 物品用单张模型的坐标，成人盔甲贴在 64×64 层的上半张。
     let armor = v.foil == 2u;
-    let scale = select(vec2(0.5), vec2(0.16, 0.32), armor);
+    let scale = select(select(vec2(0.5), vec2(0.16, 0.32), armor), vec2(1.0), v.foil == 3u);
     return rgb + glint_rgb(gui_atlas, glint_uv(v.foil_uv * scale, frame.ticks), armor);
 }
 
