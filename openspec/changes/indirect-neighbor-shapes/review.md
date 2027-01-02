@@ -23,7 +23,8 @@
 | 放下即带电的红石线 | 放下即带电的红石线、place.rs powered_wire_on_place |
 | 阶梯红石线（向上、新态一趟） | 新放的下层线向上补接 |
 | 深度和已知形状（重入与 512 边界） | 间接回调反复写入、直接形状更新传满五百一十二格、place.rs indirect_write_limits |
-| 放下和移除（移除回调替换原位） | 移除回调替换原位 |
+| mod-events / 挖掉后触发（移除回调替换原位） | 移除回调替换原位 |
+| 深度和已知形状（已知形状只管外层写入） | place.rs known_shape_only_applies_to_outer_write |
 
 ## 第 1 轮 232c9e918^..11c90c483（Opus 5.6 xhigh，只读）
 
@@ -55,3 +56,14 @@
 | 5 tasks.md 2.4 的提交说法不准 | 采纳 | 4a6ac3d96 |
 
 返工验证：分别去掉 place.rs 和 updates.rs 的清位，known_shape_only_applies_to_outer_write 失败，还原后通过。cargo test -p sim -p modtest --no-fail-fast 和 cargo check --workspace --all-targets 通过。
+
+## 第 3 轮 232c9e918^..44ca0dc37（Opus 5.6 xhigh，只读）
+
+没有须改的意见，不用改实现，不再复审。
+
+| 意见（可不改） | 处理 |
+| --- | --- |
+| 1 标志 128 同样传给嵌套的引擎写入 | 不改代码，记 docs/待办.md |
+| 2 提交 2510a3765 的引入写错 | 更正：“写入成功才发”来自 11c90c483，不是 961aca2c3 |
+| 3 场景表引用了不存在的场景、漏了新单元测试 | 改了上面的表（第 2 轮表后关于“放下和移除”的说明随之作废） |
+| 4 第 2 轮代码提交早于设计修改，验证行只指向本文件 | 记录在此，不改历史 |
