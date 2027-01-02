@@ -606,5 +606,5 @@ fn advancements(r: &mut Reader) -> Res<Vec<(String, Want)>> {
 fn holds(c: &mut Commands, host: &mut dyn Host, id: &str, not: bool, e: &Entity, at: DVec3) -> bool {
     let book = c.lib.book.clone();
     let Some(Made::Cond(f)) = book.loot.get(Kind::Predicate, id, &book) else { return false };
-    Ctx::new(c, host).test_loot(&f, Params { origin: at, this: Some(e.id), ..Params::default() }) != not
+    Ctx::new(c, host).test_loot(&f, Params { origin: at, this: Some(e.id), ..Params::default() }).is_ok_and(|value| value != not)
 }

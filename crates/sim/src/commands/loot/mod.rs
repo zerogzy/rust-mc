@@ -3,7 +3,7 @@
 //!
 //! 每一份都解析成闭包。引用别的 id 时只记 id，用到时再去 [`Loot`] 里找，所以可以互相引用；绕回自己时写警告、当没有。
 //! 参考 Horizon 833aa39ae 的 `crates/horizon-client/src/game/administration/commands/execute.rs`。
-//! 改动：只在读取实体的回调期间切换世界，保留掷表的世界和原点，访问失败视作没有实体数据。
+//! 改动：只在读取实体的回调期间切换世界，保留掷表的世界和原点。命令谓词须另传访问错误。
 
 pub(super) mod arg;
 mod cond;
@@ -644,12 +644,20 @@ pub(crate) struct Env<'e, 'a> {
     pub book: Arc<TagBook>,
     /// 正在进去的那几份（`visitedElements`）。
     path: Vec<(Kind, String)>,
+    /// 条件闭包只有布尔结果。另记访问错误，不能让 unless 或反向谓词把错误当成成功。
+    visit_error: Option<super::CommandError>,
 }
 
 impl Env<'_, '_> {
     /// 读实际实体，返回后仍在战利品上下文的世界。
     fn read_entity<T>(&mut self, who: EntityId, read: impl FnOnce(&mut Ctx, Entity) -> T) -> Option<T> {
-        self.c.beside(who, |c| Ok(entity::get(c.cmds, c.host, who).map(|entity| read(c, entity)))).ok().flatten()
+        match self.c.beside(who, |c| Ok(entity::get(c.cmds, c.host, who).map(|entity| read(c, entity)))) {
+            Ok(value) => value,
+            Err(error) => {
+                self.visit_error.get_or_insert(error);
+                None
+            }
+        }
     }
 
     /// 进到 id 引用的那一份里；没有、绕回来了是 `other`。
@@ -691,7 +699,7 @@ impl<'a> Ctx<'a> {
             }
         };
         let book = self.cmds.lib.book.clone();
-        let mut e = Env { c: self, rng, p, book, path: Vec::new() };
+        let mut e = Env { c: self, rng, p, book, path: Vec::new(), visit_error: None };
         let out = f(&mut e);
         let rng = e.rng;
         if let Some(id) = sequence {
@@ -710,8 +718,11 @@ impl<'a> Ctx<'a> {
         self.env(p, seed, t.sequence.as_deref(), |e| t.fill(e, free))
     }
 
-    pub(crate) fn test_loot(&mut self, cond: &Cond, p: Params) -> bool {
-        self.env(p, 0, None, |e| cond(e))
+    pub(crate) fn test_loot(&mut self, cond: &Cond, p: Params) -> Result<bool, super::CommandError> {
+        self.env(p, 0, None, |e| {
+            let value = cond(e);
+            e.visit_error.take().map_or(Ok(value), Err)
+        })
     }
 
     /// 把一叠物品过一遍修饰器（`ItemCommands.applyModifier`）：按最大堆叠截。

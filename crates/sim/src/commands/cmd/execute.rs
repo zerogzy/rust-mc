@@ -396,5 +396,5 @@ fn matching(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
 /// `checkCustomPredicate`
 fn predicate(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     let test = a.loot("predicate")?.cond()?;
-    Ok(c.test_loot(&test, Params { origin: s.pos, this: s.entity, ..Params::default() }))
+    c.test_loot(&test, Params { origin: s.pos, this: s.entity, ..Params::default() })
 }

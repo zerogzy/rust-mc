@@ -549,6 +549,16 @@ fn selector_shuffle_replays_the_same_sequence() {
 }
 
 #[test]
+fn refused_predicate_visit_never_runs_unless() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.worlds.refuse_once = Some(overworld());
+    let out = rig.execute(r#"execute in rmc_test:cave unless predicate {type:"entity_properties",entity:"this",predicate:{entity_type:"minecraft:player"}} run setblock 1 64 1 stone"#);
+    assert_eq!(rig.worlds.refuse_once, None);
+    assert!(!out.results.iter().any(|r| r.0), "{out:?}");
+    rig.blocks_are(IVec3::new(1, 64, 1), AIR, AIR);
+}
+
+#[test]
 fn refused_nested_player_visit_reports_error() {
     let mut rig = Rig::with_columns(&[(0, 0)]);
     rig.worlds.refuse_once = Some(overworld());
