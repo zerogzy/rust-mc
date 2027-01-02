@@ -189,6 +189,7 @@ fn block(name: &str) -> BlockId {
 }
 
 fn tool(name: &str) -> Slot {
+    setup();
     Some(Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")))
 }
 
