@@ -617,6 +617,7 @@ impl Inside {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         // 模组方块按方块实体类型的格子数（mod-item-blockentity design.md D6；存档格式不变）
         let n = match sim::level::kind(id) {
+            sim::level::Kind::Tech => sim::level::slot_count(id),
             sim::level::Kind::Mod | sim::level::Kind::Plain => sim::block_entity::slots_of(id),
             k => sim::level::slots(k),
         };
@@ -2636,6 +2637,37 @@ mod tests {
             data.restore(&mut lv, &HashMap::new());
             assert_eq!((lv.weather.raining, lv.weather.thundering, lv.weather.rain_time), (true, true, 600));
             assert_eq!((lv.weather.is_raining(), lv.weather.is_thundering()), (sky, sky));
+        }
+    }
+
+    /// 沉浸工程 / 放在世界里的木箱 / 重启后普通和加固木箱的首尾格及中间空格都还在。
+    #[test]
+    fn placed_ie_crates_keep_items_after_restart() {
+        use testkit::*;
+        let mut level = Level::new(7);
+        let mut edits = HashMap::new();
+        let positions = [IVec3::new(-1, 65, 17), IVec3::new(2, 65, 17)];
+        for (p, name) in positions.into_iter().zip(["crate", "reinforced_crate"]) {
+            let id = world::blocks::reg().default_of(name).unwrap();
+            put(&mut edits, p, id);
+            level.adopt(p, id);
+            let slots = &mut level.entities.get_mut(&p).unwrap().items;
+            assert_eq!(slots.len(), 27);
+            slots[0] = Some(Stack::named("iron_ingot", 5).unwrap());
+            slots[26] = Some(Stack::named("diamond", 3).unwrap());
+        }
+        let root = temp_root("ie-crates");
+        write(&root, "w", &edits, world(&Inventory::default(), LevelData::capture(&level, None))).unwrap();
+        let mut restarted = Level::new(7);
+        {
+            let loaded = open(&root, "w").unwrap();
+            loaded.world.as_ref().unwrap().overworld.level.restore(&mut restarted, &loaded.edits);
+        }
+        fs::remove_dir_all(&root).unwrap();
+        for p in positions {
+            let slots = &restarted.entities[&p].items;
+            assert_eq!(slots.len(), 27, "重启后 {p} 的木箱格数");
+            assert_eq!(slots, &level.entities[&p].items);
         }
     }
 

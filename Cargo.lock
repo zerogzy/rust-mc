@@ -5389,6 +5389,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "waddles_audio_tests"
+version = "0.1.3"
+dependencies = [
+ "audio",
+ "modjar",
+]
+
+[[package]]
 name = "waddles_dll"
 version = "0.1.4"
 dependencies = [

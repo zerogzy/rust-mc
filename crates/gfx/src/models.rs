@@ -140,14 +140,14 @@ impl ModelRenderer {
         unsafe {
             let sampler = dev.create_sampler(&vk::SamplerCreateInfo::default().mag_filter(vk::Filter::NEAREST).min_filter(vk::Filter::NEAREST), None)?;
             let b = |binding: u32, ty: T| vk::DescriptorSetLayoutBinding::default().binding(binding).descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::ALL);
-            let bindings = [b(0, T::STORAGE_BUFFER), b(1, T::STORAGE_BUFFER), b(2, T::SAMPLED_IMAGE), b(3, T::SAMPLER)];
+            let bindings = [b(0, T::STORAGE_BUFFER), b(1, T::STORAGE_BUFFER), b(2, T::SAMPLED_IMAGE), b(3, T::SAMPLER), b(4, T::SAMPLED_IMAGE)];
             let set_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&bindings), None)?;
             let depth_layout = dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&[b(0, T::SAMPLED_IMAGE)]), None)?;
             let n = MAX_TEXTURES as u32 * 2;
             let pool = dev.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default().max_sets(n + 1).pool_sizes(&[
                     vk::DescriptorPoolSize { ty: T::STORAGE_BUFFER, descriptor_count: n * 2 },
-                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: n + 1 },
+                    vk::DescriptorPoolSize { ty: T::SAMPLED_IMAGE, descriptor_count: 2 * n + 1 },
                     vk::DescriptorPoolSize { ty: T::SAMPLER, descriptor_count: n },
                 ]),
                 None,
@@ -288,7 +288,7 @@ impl ModelRenderer {
                 let si = [vk::DescriptorImageInfo { sampler: self.sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
                 let w = |binding: u32, ty: T| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
                 dev.update_descriptor_sets(
-                    &[w(0, T::STORAGE_BUFFER).buffer_info(&mi), w(1, T::STORAGE_BUFFER).buffer_info(&bi), w(2, T::SAMPLED_IMAGE).image_info(&ii), w(3, T::SAMPLER).image_info(&si)],
+                    &[w(0, T::STORAGE_BUFFER).buffer_info(&mi), w(1, T::STORAGE_BUFFER).buffer_info(&bi), w(2, T::SAMPLED_IMAGE).image_info(&ii), w(3, T::SAMPLER).image_info(&si), w(4, T::SAMPLED_IMAGE).image_info(&ii)],
                     &[],
                 );
             }
