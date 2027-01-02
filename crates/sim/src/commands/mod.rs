@@ -133,6 +133,11 @@ pub enum TitleCmd {
 
 /// 引擎要用的一局游戏。改动当场生效。
 pub trait Host {
+    /// 在指定维度临时访问命令宿主。没有这个世界时返回假，不调用访问者。
+    fn visit_dimension(&mut self, dimension: world::Identifier, visit: &mut dyn FnMut(&mut dyn Host)) -> bool {
+        todo!("访问 {dimension} 的命令宿主，访问者 {:p}", visit)
+    }
+
     fn level(&self) -> &Level;
     fn level_mut(&mut self) -> &mut Level;
     fn view(&self) -> &dyn View;

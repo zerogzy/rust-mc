@@ -12,6 +12,8 @@ use std::rc::Rc;
 
 #[derive(Clone)]
 pub(crate) struct Source {
+    /// 执行地点的维度，可能和执行者所在维度不同。
+    pub dimension: world::Identifier,
     pub entity: Option<EntityId>,
     pub pos: DVec3,
     pub yaw: f32,
@@ -33,12 +35,13 @@ impl Source {
     /// 正换在上面的玩家（`me`，[`super::Commands::myself`]）发的命令。
     pub fn player(host: &dyn Host, me: EntityId, level: PermissionLevel) -> Self {
         let p = host.player();
-        Self { entity: Some(me), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, rcon: false, callbacks: Vec::new() }
+        Self { dimension: host.level().dimension, entity: Some(me), pos: p.pos, yaw: p.y_rot, pitch: p.x_rot, anchor: Anchor::Feet, level, silent: false, traced: false, console: false, rcon: false, callbacks: Vec::new() }
     }
 
     /// 每刻函数、排期函数的执行者（`ServerFunctionManager.getGameLoopSender`）。
     pub fn server(host: &dyn Host) -> Self {
         Self {
+            dimension: host.level().dimension,
             entity: None,
             pos: host.spawn_point(),
             yaw: 0.0,
