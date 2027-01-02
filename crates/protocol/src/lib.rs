@@ -39,9 +39,9 @@ pub const GAME_VERSION: &str = "26.3";
 /// 两端的大小版本都一样才连得上。号在合回 main 时取下一个没用过的；改的时候连 [`HANDSHAKE_VERSION`] 一起改。
 pub const PROTOCOL_MAJOR: i32 = 53;
 /// 协议的小版本，什么时候加见 [`PROTOCOL_MAJOR`]。
-pub const PROTOCOL_MINOR: i32 = 6;
+pub const PROTOCOL_MINOR: i32 = 7;
 /// 传输层握手时比的版本（`net::ServerConfig::game_version`）：两端要一样才连得上。写成「原版版本/大版本.小版本」。
-pub const HANDSHAKE_VERSION: &str = "26.3/53.6";
+pub const HANDSHAKE_VERSION: &str = "26.3/53.7";
 /// 客户端是别的服务器用 `transfer` 转过来的，照 `ClientIntent.TRANSFER`：握手时自带的数据（`net::ClientConfig::payload`）写它，
 /// 平常是空的。
 pub const TRANSFER_INTENT: &[u8] = b"transfer";
