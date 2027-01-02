@@ -602,6 +602,8 @@ pub struct Level {
     unknown_ticks: usize,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
+    /// 出口还没加载的流体。按邻列归组，加载时按固定顺序唤醒，等待期间不反复算水流。
+    pub(crate) fluid_edges: std::collections::BTreeMap<(i32, i32), std::collections::BTreeSet<[i32; 3]>>,
     pub entities: Map<IVec3, BlockEntity>,
     /// 地形自带、首次取用时才建数据的方块。存盘前列可能已经卸载，记住当时的方块状态。
     pub generated_entities: Map<IVec3, BlockId>,
@@ -837,6 +839,7 @@ impl Level {
             pending: Default::default(),
             unknown_ticks: 0,
             asleep: Vec::new(),
+            fluid_edges: Default::default(),
             entities: Default::default(),
             generated_entities: Default::default(),
             tickers: Default::default(),
@@ -1091,7 +1094,15 @@ impl Level {
     pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool, u16)> {
         let mut v: Vec<Tick> = self.heap.iter().map(|t| t.0).chain(self.asleep.iter().copied()).collect();
         v.sort();
-        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect()
+        let mut out: Vec<_> = v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect();
+        // 存成到期的流体刻，读档后重新检查出口。角落里同一格可能在等两列。
+        let edges: std::collections::BTreeSet<_> = self.fluid_edges.values().flatten().copied().collect();
+        for p in edges.into_iter().map(IVec3::from) {
+            if !self.pending.contains(&(p, true, TICK_VANILLA)) {
+                out.push((0, 0, p, true, TICK_VANILLA));
+            }
+        }
+        out
     }
 
     /// 这一格的方块实体的编号，还没有就编一个；没有方块实体是 0。
@@ -1612,6 +1623,19 @@ impl Edits<'_> {
     // ---------------- 计划刻 ----------------
 
     fn run_ticks(&mut self) {
+        if !self.lv.fluid_edges.is_empty() {
+            let mut ready = Vec::new();
+            self.lv.fluid_edges.retain(|&(x, z), sources| {
+                if !self.world.loaded(x, z) {
+                    return true;
+                }
+                ready.extend(sources.iter().copied());
+                false
+            });
+            for p in ready {
+                self.lv.schedule(p.into(), 0, 0, true);
+            }
+        }
         if self.lv.time % 20 == 0 && !self.lv.asleep.is_empty() {
             for t in std::mem::take(&mut self.lv.asleep) {
                 self.lv.heap.push(Reverse(t));

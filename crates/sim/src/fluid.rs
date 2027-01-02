@@ -235,6 +235,10 @@ impl Edits<'_> {
         for d in HORIZONTAL {
             let q = p + vec(d);
             if !self.may_pass(id, q, d, f.kind) {
+                // 只记实际出口，不把寻路过程中探到的远处边界当成出口。
+                if (p.x >> 4, p.z >> 4) != (q.x >> 4, q.z >> 4) && !self.loaded_at(q) {
+                    self.lv.fluid_edges.entry((q.x >> 4, q.z >> 4)).or_default().insert(p.to_array());
+                }
                 continue;
             }
             let n = self.get(q);

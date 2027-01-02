@@ -1261,6 +1261,11 @@ fn 洞穴水流不覆盖相邻未加载列的石头() {
 // level-set / 没人的世界停下来 / 第五轮复核：只剩一个出口，邻列加载后要接着流。
 #[test]
 fn 洞穴水流等邻列加载后流进空气() {
+    check_air_outlet(false);
+    check_air_outlet(true);
+}
+
+fn check_air_outlet(reopen: bool) {
     const SOURCE: IVec3 = IVec3::new(15, 2, 8);
     const ACROSS: IVec3 = IVec3::new(16, 2, 8);
     let water = world::id_of("minecraft:water[level=0]").unwrap();
@@ -1286,10 +1291,19 @@ fn 洞穴水流等邻列加载后流进空气() {
     for _ in 0..=delay {
         tick(&mut r);
     }
-    r.in_level(CAVE, |g, w| {
+    r.in_level(CAVE, |_, w| {
         assert_eq!(w.block(15, 2, 8), water);
         assert!(!w.column_loaded(16, 8));
         assert_eq!(block_at(w.store.edits(), ACROSS), None, "不能预先把未加载列当空气写入");
+    });
+    if reopen {
+        r.close();
+        r = With::default().open(&root);
+        // 重开时出口仍未加载，先让读回的计划刻再次遇到边界。
+        tick(&mut r);
+    }
+    r.in_level(CAVE, |g, w| {
+        assert!(!w.column_loaded(16, 8));
         assert!(g.lv.forceloads.insert((1, 0)));
         g.prepare_beside(w);
         assert_eq!(w.block(16, 2, 8), AIR, "前提：出口确实是原生空气");
