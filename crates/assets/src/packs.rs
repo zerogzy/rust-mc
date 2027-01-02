@@ -51,6 +51,7 @@ impl Compat {
 }
 
 enum Source {
+    Files(Arc<dyn world::PackFiles>),
     Dir(PathBuf),
     /// 第一次读时才打开：只是列在界面里的包不占着文件，用户还能删。
     Zip(PathBuf, Mutex<Option<zip::ZipArchive<std::fs::File>>>),
@@ -62,6 +63,7 @@ impl Source {
             return None;
         }
         match self {
+            Self::Files(files) => files.read(name),
             Self::Dir(root) => std::fs::read(root.join(name)).ok(),
             Self::Zip(path, open) => {
                 let mut open = open.lock().unwrap_or_else(|e| e.into_inner());
@@ -97,6 +99,13 @@ impl std::fmt::Debug for Pack {
 }
 
 impl Pack {
+    pub fn open_at(at: &world::PackAt) -> Result<Option<Self>, String> {
+        match at {
+            world::PackAt::Path(path) => Self::open(path),
+            world::PackAt::Files(files) => Self::from_source(files.name().to_owned(), Source::Files(files.clone())),
+        }
+    }
+
     /// 打开一个包。`Ok(None)`：不是资源包；`Err`：像是资源包，但是坏了。
     pub fn open(path: &Path) -> Result<Option<Self>, String> {
         let Some(title) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return Ok(None) };
@@ -110,6 +119,10 @@ impl Pack {
         } else {
             return Ok(None);
         };
+        Self::from_source(title, source)
+    }
+
+    fn from_source(title: String, source: Source) -> Result<Option<Self>, String> {
         let Some(meta) = source.read("pack.mcmeta") else { return Err("没有 pack.mcmeta，或者打不开".into()) };
         let meta: Value = serde_json::from_slice(modjar::strip_bom(&meta)).map_err(|e| format!("pack.mcmeta 不是 JSON：{e}"))?;
         let section = &meta["pack"];
@@ -134,7 +147,11 @@ impl Pack {
 
     /// 包里的文件，`name` 从包的根目录算（`assets/minecraft/…`）；叠加层在根目录上面。
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
-        self.overlays.iter().rev().find_map(|o| self.source.read(&format!("{o}/{name}"))).or_else(|| self.source.read(name))
+        let overlay = |o: &String| match &self.source {
+            Source::Files(files) => files.read_overlay(o, name),
+            source => source.read(&format!("{o}/{name}")),
+        };
+        self.overlays.iter().rev().find_map(overlay).or_else(|| self.source.read(name))
     }
 
     /// `pack.png`。
@@ -359,4 +376,25 @@ pub fn active() -> Arc<Selection> {
 /// 换成这些包。只影响以后读的；已经烘焙好的要重新装载。
 pub fn set_active(s: Selection) {
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(s);
+}
+
+#[test]
+fn overlays_use_the_source_root() {
+    use modjar::finders::{GeneratedPack, JarDir};
+    use world::PackAt;
+
+    const META: &[u8] = br#"{"pack":{"description":"test","min_format":97,"max_format":[97,1]},
+        "overlays":{"entries":[{"directory":"layer","min_format":97,"max_format":[97,1]}]}}"#;
+    let mut jars = modjar::Jars::empty();
+    jars.add_bundled("test", &[
+        ("packs/a/pack.mcmeta", META),
+        ("packs/a/assets/t/a", b"base"),
+        ("packs/a/layer/assets/t/a", b"nested"),
+        ("layer/assets/t/a", b"root"),
+    ]);
+    let jar = JarDir::new(jars.jars[0].clone(), "packs/a/");
+    let generated = GeneratedPack::new("test").with("pack.mcmeta", META).with("assets/t/a", b"base").with("layer/assets/t/a", b"nested");
+    let read = |at| Pack::open_at(&at).unwrap().unwrap().read("assets/t/a").unwrap();
+    assert_eq!(read(PackAt::Files(Arc::new(jar))), b"root");
+    assert_eq!(read(PackAt::Files(Arc::new(generated))), b"nested");
 }

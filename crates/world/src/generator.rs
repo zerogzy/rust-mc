@@ -381,9 +381,9 @@ pub struct GeneratorContext<'a> {
     pub table: Option<Arc<crate::worldgen::Table>>,
     /// 模组 jar 里的群系标签。[`Registry::create`] 会换成注册表里的。
     pub biome_tags: &'a Tags,
-    /// 数据包和模组 jar（目录、zip、jar），次序是加载的次序，后面的盖掉前面的。原版地形从里面读拼图式结构
+    /// 数据包和模组 jar（路径或文件来源），次序是加载的次序，后面的盖掉前面的。原版地形从里面读拼图式结构
     /// （openspec 变更 terrain-structures，design.md D9）；空的就什么都不读。
-    pub packs: &'a [std::path::PathBuf],
+    pub packs: &'a [crate::PackAt],
 }
 
 /// 造一个生成器，第二个参数是它登记在的登记处。失败时说明原因，世界就打不开。

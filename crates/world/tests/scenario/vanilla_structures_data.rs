@@ -36,6 +36,7 @@ static JAR: LazyLock<PathBuf> = LazyLock::new(|| assets::find_jar(None).expect("
 
 /// 预设 `minecraft:normal`，登记处点名 `named` 这些官方的结构集。`features` 是 false 就不放群系的地物。
 fn build(named: &[&str], features: bool, packs: &[PathBuf], generated: &Generated) -> Arc<Terrain> {
+    let packs = &packs.iter().cloned().map(world::PackAt::Path).collect::<Vec<_>>();
     let mut r = Registry::builtin();
     for n in named {
         r.enable_structure_set(Identifier::parse(n).unwrap());

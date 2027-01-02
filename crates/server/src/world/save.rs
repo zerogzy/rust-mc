@@ -131,14 +131,14 @@ impl GeneratorData {
 
     /// 建地形。`bare` = 不长自然植被的列，`generated` = 以前生成过的列（里面只放那时候有的模组地物，mod-worldgen design.md D6）。
     /// `packs` = 读结构的数据包和模组 jar（openspec 变更 terrain-structures，design.md D9）。`jar` = 官方 jar。
-    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[std::path::PathBuf], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+    pub fn terrain(&self, seed: i64, bare: &[Col], generated: &Generated, packs: &[world::PackAt], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
         let (preset, stem) = self.parts()?;
         terrain(preset, stem, seed, bare, generated, packs, jar)
     }
 }
 
 /// 照 `stem` 建地形，参数同 [`GeneratorData::terrain`]。`preset` 只用来记名字。
-pub(super) fn terrain(preset: Identifier, stem: LevelStem, seed: i64, bare: &[Col], generated: &Generated, packs: &[PathBuf], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
+pub(super) fn terrain(preset: Identifier, stem: LevelStem, seed: i64, bare: &[Col], generated: &Generated, packs: &[world::PackAt], jar: Option<&Path>) -> Result<Arc<world::terrain_gen::Terrain>, String> {
     let (settings, dimension) = (stem.settings.clone(), stem.dimension.clone());
     let ctx = GeneratorContext { seed, settings: &settings, dimension: &dimension, jar, bare, generated, table: world::worldgen::installed(), biome_tags: &Default::default(), packs };
     generator::installed().create(preset, stem, &ctx).map(Arc::new)

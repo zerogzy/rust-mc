@@ -1,4 +1,4 @@
-//! 数据包（openspec 变更 vanilla-commands，design.md D6）：世界存档 `datapacks/` 里的目录和 zip，和已经装上的模组 jar。
+//! 数据包（openspec 变更 vanilla-commands，design.md D6）：世界存档 `datapacks/` 里的目录和 zip、装上的模组 jar 和其他文件来源。
 //!
 //! 照原版 26.3 `server/packs/{PathPackResources,FilePackResources}`、`packs/repository/FolderRepositorySource`。
 //! 改动：不读 overlay。启用、停用的名单在 `sim::commands::packs`。
@@ -8,7 +8,7 @@ use crate::ModJar;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use world::Identifier;
 use world::log::warn;
 
@@ -22,6 +22,7 @@ enum Files {
     Dir(PathBuf),
     Zip(Mutex<zip::ZipArchive<BufReader<File>>>),
     Jar(&'static ModJar),
+    Pack(Arc<dyn world::PackFiles>),
 }
 
 /// 一个数据包。
@@ -34,6 +35,13 @@ pub struct Pack {
 }
 
 impl Pack {
+    pub fn open_at(at: &world::PackAt) -> Result<Self, String> {
+        match at {
+            world::PackAt::Path(path) => Self::open(path),
+            world::PackAt::Files(f) => Ok(Self { name: f.name().to_owned(), files: Files::Pack(f.clone()), names: f.names().to_vec() }),
+        }
+    }
+
     /// 打开一个目录或者 zip（jar）。
     pub fn open(path: &Path) -> Result<Self, String> {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -99,6 +107,7 @@ impl Pack {
                 z.by_name(name).map_err(|e| e.to_string()).and_then(|mut f| load(&mut f))
             }
             Files::Jar(j) => j.read(name).ok_or_else(|| "读不出来".to_string()),
+            Files::Pack(f) => f.read(name).ok_or_else(|| "读不出来".to_string()),
         };
         match read {
             Ok(b) if b.len() as u64 > MAX_FILE => {

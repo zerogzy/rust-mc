@@ -9,13 +9,14 @@
 //!   `rmc-test-*` 临时目录建自己的，不装全局。
 //! - 警告都走 `world::log::warn`（测试用 `world::log::Capture` 收）。
 
+pub mod finders;
 pub mod pack;
 
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use world::log::warn;
 
 /// jar 里一个条目解压后最多多大（64 MiB）：模组的贴图、模型、声音都远小于这个。
@@ -172,7 +173,7 @@ fn nested_mod_ids(bytes: Vec<u8>, depth: u32, out: &mut Vec<String>) {
 /// 一个目录里认出来的模组 jar，按文件名排序。
 #[derive(Default)]
 pub struct Jars {
-    pub jars: Vec<ModJar>,
+    pub jars: Vec<Arc<ModJar>>,
 }
 
 impl Jars {
@@ -191,14 +192,14 @@ impl Jars {
             .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jar")))
             .collect();
         paths.sort();
-        let mut jars: Vec<ModJar> = Vec::new();
+        let mut jars: Vec<Arc<ModJar>> = Vec::new();
         for p in paths {
             match ModJar::open(&p) {
                 Ok(j) => {
                     if let Some(other) = jars.iter().find(|o| o.mod_id == j.mod_id) {
                         return Err(format!("模组 {} 有两个 jar：{} 和 {}（只能放一个）", j.mod_id, other.file_name, j.file_name));
                     }
-                    jars.push(j);
+                    jars.push(Arc::new(j));
                 }
                 Err(e) => warn(format!("{e}，跳过")),
             }
@@ -215,13 +216,13 @@ impl Jars {
             }
             other
         });
-        self.jars.push(ModJar::bundled(id, files));
+        self.jars.push(Arc::new(ModJar::bundled(id, files)));
     }
 
     /// modId 为 `id` 的 jar；没有头一个 `modId` 是它的，再找写了几个 `[[mods]]`、里面有它的。
     pub fn by_mod(&self, id: &str) -> Option<&ModJar> {
         let any = || self.jars.iter().find(|j| j.mod_ids.iter().any(|m| m == id));
-        self.jars.iter().find(|j| j.mod_id == id).or_else(any)
+        self.jars.iter().find(|j| j.mod_id == id).or_else(any).map(Arc::as_ref)
     }
 
     /// 读命名空间 `ns` 的资源：到 modId 为 `ns` 的 jar 里读条目 `name`（相对 jar 根目录）；那里没有时，再到各模组自带的资源里找

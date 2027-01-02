@@ -26,7 +26,7 @@ pub use beardifier::Beardifier;
 pub use block::{BlockDef, BlockId, BlockState, BlockTable};
 pub use coded::{CodedKind, CodedPiece, CodedStructure, ShipBlocks, ShipPiece, StructureKind};
 pub use geom::{BlockPos, BoundingBox,ChunkPos, Direction, Mirror, Rotation};
-pub use pack::Pack;
+pub use pack::{Pack, PackAt, PackFiles};
 pub use placement::{ChunkGeneratorStructureState, Spreading, StructurePlacement, StructureSet};
 pub use pool::Projection;
 pub use registry::StructureData;

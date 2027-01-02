@@ -52,7 +52,7 @@ fn build(pack: bool, generated: &Generated) -> Arc<Terrain> {
     let p = r.preset("minecraft:normal").expect("没有预设 minecraft:normal");
     let stem = p.overworld.clone();
     let settings = stem.settings.clone();
-    let packs: Vec<PathBuf> = if pack { vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/structures-pack")] } else { Vec::new() };
+    let packs = if pack { vec![world::PackAt::Path(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/structures-pack"))] } else { Vec::new() };
     let ctx = GeneratorContext {
         seed: SEED,
         settings: &settings,

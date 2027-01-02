@@ -254,7 +254,7 @@ fn city_sculk_crosses_mixed_job_boundary() {
     stem.settings["features"] = serde_json::json!(false);
     let settings = stem.settings.clone();
     let generated = Generated::default();
-    let packs = [pack.path().to_owned()];
+    let packs = [world::PackAt::Path(pack.path().to_owned())];
     let ctx = GeneratorContext {
         seed: 12345,
         settings: &settings,

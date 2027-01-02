@@ -85,6 +85,7 @@ fn pack() -> PathBuf {
 
 /// 游戏按预设 `minecraft:normal` 建的地形。`features` 是 false 就不放地物（装饰之前的地形）。
 fn build(features: bool, packs: &[PathBuf]) -> Terrain {
+    let packs = &packs.iter().cloned().map(world::PackAt::Path).collect::<Vec<_>>();
     let r = Registry::builtin();
     let p = r.preset("minecraft:normal").expect("没有预设 minecraft:normal");
     let mut stem = p.overworld.clone();

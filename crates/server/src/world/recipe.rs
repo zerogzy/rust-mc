@@ -18,7 +18,7 @@ pub struct Here {
     /// 官方 jar。
     pub jar: Option<PathBuf>,
     /// 启用的数据包和模组 jar，照加载的次序。
-    pub packs: Vec<PathBuf>,
+    pub packs: Vec<world::PackAt>,
     /// 装着的模组。
     pub mods: Vec<String>,
 }
@@ -32,13 +32,25 @@ fn matters(name: &str) -> bool {
     ["worldgen/", "structure/", "neoforge/", "tags/"].iter().any(|d| rest.starts_with(d)) && !rest.starts_with("tags/function/") && !rest.ends_with('/')
 }
 
-/// zip 的目录里现成有大小和 CRC32，不解压。
-fn files(pack: &Path) -> Result<Files, String> {
+fn files(pack: &world::PackAt) -> Result<Files, String> {
+    let pack = match pack {
+        world::PackAt::Path(path) => path,
+        world::PackAt::Files(source) => {
+            // 来源按文件名排好了，和目录、zip 用同一套筛选和指纹格式。
+            let mut out = Files::new();
+            for name in source.names().iter().filter(|n| matters(n)) {
+                let bytes = source.read(name).ok_or_else(|| format!("{} 的 {name} 读不了", source.name()))?;
+                out.push((name.clone(), bytes.len() as u64, crc32(&bytes)));
+            }
+            return Ok(out);
+        }
+    };
     let fail = |e: &dyn std::fmt::Display| format!("{} 读不了：{e}", pack.display());
     let mut out = Files::new();
     if pack.is_dir() {
         walk(&pack.join("data"), "data", &mut out).map_err(|e| fail(&e))?;
     } else {
+        // zip 的目录里现成有大小和 CRC32，不解压。
         let file = File::open(pack).map_err(|e| fail(&e))?;
         let mut zip = zip::ZipArchive::new(BufReader::new(file)).map_err(|e| fail(&e))?;
         let names: Vec<String> = zip.file_names().filter(|n| matters(n)).map(String::from).collect();
@@ -76,7 +88,8 @@ impl Here {
     /// 生成器的指纹。要读各个包的目录，放在后台算。
     pub fn fingerprint(&self) -> Result<[u8; 16], String> {
         let mut text = format!("engine {ENGINE}\n");
-        for pack in self.jar.iter().chain(&self.packs) {
+        let jar = self.jar.clone().map(world::PackAt::Path);
+        for pack in jar.iter().chain(&self.packs) {
             let files = files(pack)?;
             // 和地形不相干的包，有没有都一样
             if files.is_empty() {
@@ -200,8 +213,35 @@ mod tests {
     const JAR: [(&str, &str); 2] = [("data/minecraft/worldgen/noise/cave.json", "1"), ("assets/minecraft/a.png", "x")];
 
     fn print(jar: &Path, packs: &[&PathBuf], mods: &[&str]) -> [u8; 16] {
-        let here = Here { jar: Some(jar.to_owned()), packs: packs.iter().map(|p| (*p).clone()).collect(), mods: mods.iter().map(|m| m.to_string()).collect() };
+        let here = Here { jar: Some(jar.to_owned()), packs: packs.iter().map(|p| (*p).clone().into()).collect(), mods: mods.iter().map(|m| m.to_string()).collect() };
         here.fingerprint().unwrap()
+    }
+
+    #[test]
+    fn generated_matches_directory_and_zip() {
+        use modjar::finders::GeneratedPack;
+        use world::PackAt;
+
+        let d = Dir::new("generated");
+        let folder = PackAt::Path(d.folder("hut", &HUT));
+        let zip = PackAt::Path(d.zip("hut.zip", &HUT));
+        let generated = |hut: &str| {
+            let p = GeneratedPack::new("hut").with(HUT[2].0, HUT[2].1).with(HUT[1].0, hut).with(HUT[0].0, HUT[0].1);
+            PackAt::Files(Arc::new(p))
+        };
+        let memory = generated("hut");
+        let changed = generated("hat");
+        let fingerprint = |p: &PackAt| Here { packs: vec![p.clone()], ..Here::default() }.fingerprint().unwrap();
+        for at in [&folder, &zip, &memory] {
+            let pack = modjar::pack::Pack::open_at(at).unwrap();
+            for (name, text) in HUT {
+                assert_eq!(pack.read(name).unwrap(), text.as_bytes());
+            }
+            assert_eq!(files(at).unwrap(), files(&folder).unwrap());
+            assert_eq!(fingerprint(at), fingerprint(&folder));
+        }
+        assert_eq!(modjar::pack::Pack::open_at(&changed).unwrap().read(HUT[1].0).unwrap(), b"hat");
+        assert_ne!(fingerprint(&memory), fingerprint(&changed));
     }
 
     // gen-handshake / 生成器指纹 / 同样的东西
@@ -210,6 +250,7 @@ mod tests {
         let d = Dir::new("same");
         let jar = d.zip("26.3.jar", &JAR);
         let (folder, zip) = (d.folder("hut", &HUT), d.zip("hut.zip", &HUT));
+        let files = |path: &PathBuf| files(&path.clone().into());
         assert_eq!(files(&folder).unwrap().len(), 2, "前提：影响地形的有两个文件");
         assert_eq!(print(&jar, &[&folder], &["a"]), print(&jar, &[&zip], &["a"]));
     }

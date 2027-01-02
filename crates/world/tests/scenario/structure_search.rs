@@ -42,7 +42,7 @@ fn build(extra: &Temp) -> Terrain {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs: &packs,
+        packs: &packs.map(world::PackAt::Path),
     };
     r.create(p.id, stem, &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"))
 }

@@ -61,7 +61,7 @@ fn build(packs: &[PathBuf]) -> Arc<Terrain> {
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs,
+        packs: &packs.iter().cloned().map(world::PackAt::Path).collect::<Vec<_>>(),
     };
     let t = r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"));
     assert_eq!(t.biome_version(), 0, "前提：新建的地形没改过群系");

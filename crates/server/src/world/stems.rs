@@ -6,7 +6,7 @@
 use modjar::pack::Pack;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use world::Identifier;
 use world::dimension::overworld;
@@ -52,10 +52,10 @@ pub struct Stems {
 
 /// 把数据包的和 `known` 合起来。`known` 里写了主世界的不看，它另有地方记。`packs` 后面的盖掉前面的。
 /// 数据包、预设里的读不出来时报错；存档里的写一条日志跳过，也不再记着。没有官方 jar 时分不清是不是真的读不出来，全部记着。
-pub fn stems(known: Known, packs: &[PathBuf], jar: Option<&Path>) -> Result<Stems, String> {
+pub fn stems(known: Known, packs: &[world::PackAt], jar: Option<&Path>) -> Result<Stems, String> {
     let packs: Vec<Pack> = packs
         .iter()
-        .filter_map(|p| Pack::open(p).inspect_err(|e| world::log::warn(format!("{e}，跳过"))).ok())
+        .filter_map(|p| Pack::open_at(p).inspect_err(|e| world::log::warn(format!("{e}，跳过"))).ok())
         .collect();
     let types = Types { packs: &packs, jar, official: Default::default(), known: Default::default() };
     let mut files: BTreeMap<Identifier, (&Pack, String)> = BTreeMap::new();
@@ -116,7 +116,7 @@ fn skipped(why: &str) {
 }
 
 /// 给 `stems`（没有主世界）各建地形，照原来的次序。建不出来的跳过，写日志。
-pub(super) fn build(stems: Vec<Stem>, preset: Identifier, seed: i64, packs: &[PathBuf], jar: Option<&Path>, save: Option<&super::save::Save>) -> Result<Vec<Other>, String> {
+pub(super) fn build(stems: Vec<Stem>, preset: Identifier, seed: i64, packs: &[world::PackAt], jar: Option<&Path>, save: Option<&super::save::Save>) -> Result<Vec<Other>, String> {
     let mut out = Vec::new();
     for s in stems {
         let mut files = save.map(|sv| sv.read_other(s.id)).transpose()?.unwrap_or_default();
@@ -294,6 +294,7 @@ mod tests {
         ]);
         let b = pack(&root, "b", &[("t/dimension/x.json", flat("minecraft:overworld")), ("minecraft/dimension/overworld.json", flat("rmc:tall"))]);
         let saved = json!({ "t:x": flat("rmc:tall"), "t:a": flat("rmc:tall"), "minecraft:the_nether": flat("rmc:tall") });
+        let [a, b] = [a, b].map(world::PackAt::Path);
         let Stems { all: got, keep } = stems(Known::Saved(saved.as_object().unwrap()), &[a.clone(), b.clone()], None).unwrap();
         assert_eq!(Value::Object(keep), saved, "数据包加的、盖掉的不进名单");
         // 新世界的名单是预设里的，也不掺数据包的

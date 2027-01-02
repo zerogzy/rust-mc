@@ -75,7 +75,7 @@ fn terrain_from(preset: &str, seed: i64, jar: Option<&Path>, features: bool, pac
         generated: &generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs,
+        packs: &packs.iter().cloned().map(world::PackAt::Path).collect::<Vec<_>>(),
     };
     r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("按 {preset} 建不了地形：{e}"))
 }

@@ -65,11 +65,11 @@ fn overrides(data: &StructureData) -> HashMap<Arc<str>, Arc<[SpawnOverride]>> {
 
 /// 读官方 jar 和 `packs` 里的结构。`named` 是点名启用的官方结构集。同样的参数一个进程里只读一次。
 /// 没有启用的结构集时给 `None`。
-pub(super) fn load(jar: &Path, packs: &[PathBuf], named: &BTreeSet<Identifier>) -> Option<Arc<Loaded>> {
+pub(super) fn load(jar: &Path, packs: &[crate::PackAt], named: &BTreeSet<Identifier>) -> Option<Arc<Loaded>> {
     if packs.is_empty() && named.is_empty() {
         return None;
     }
-    type Key = (PathBuf, Vec<PathBuf>, BTreeSet<Identifier>);
+    type Key = (PathBuf, Vec<crate::PackAt>, BTreeSet<Identifier>);
     static LOADED: Mutex<Option<(Key, Option<Arc<Loaded>>)>> = Mutex::new(None);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((k, l)) = &*loaded
@@ -82,7 +82,7 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf], named: &BTreeSet<Identifier>) 
     let load = || {
         let mut opened = Vec::new();
         for p in packs {
-            match Pack::open(p) {
+            match Pack::open_at(p) {
                 Ok(pack) => opened.push(pack),
                 Err(e) => crate::log::warn(e),
             }
@@ -119,6 +119,45 @@ pub(super) fn load(jar: &Path, packs: &[PathBuf], named: &BTreeSet<Identifier>) 
     let out = (!sets.is_empty()).then(|| Arc::new(Loaded { data, sets, rank, overrides }));
     *loaded = Some((key, out.clone()));
     out
+}
+
+#[test]
+fn same_pack_loads_structures_once() {
+    use crate::{PackAt, PackFiles};
+
+    struct Set {
+        names: [String; 1],
+        reads: AtomicU32,
+    }
+    impl PackFiles for Set {
+        fn name(&self) -> &str {
+            "test"
+        }
+        fn names(&self) -> &[String] {
+            &self.names
+        }
+        fn read(&self, name: &str) -> Option<Vec<u8>> {
+            assert_eq!(name, self.names[0]);
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            Some(include_bytes!("../../tests/data/structures-pack/data/ws/worldgen/structure_set/twice_b.json").to_vec())
+        }
+    }
+
+    // 用现有夹具代替官方 jar，提供 ws:twice 的定义；包另加一个结构集。
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/structures-pack");
+    let set = Arc::new(Set { names: ["data/ws/worldgen/structure_set/extra.json".into()], reads: AtomicU32::new(0) });
+    let packs = [PackAt::Files(set.clone())];
+    let first = load(&root, &packs, &BTreeSet::new()).unwrap();
+    assert!(first.sets.iter().any(|s| s == "ws:extra"));
+    let second = load(&root, &packs, &BTreeSet::new()).unwrap();
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(set.reads.load(Ordering::Relaxed), 1);
+
+    // 新的来源要读字节比内容，但不用重新解析结构集。
+    let copy = Arc::new(Set { names: set.names.clone(), reads: AtomicU32::new(0) });
+    let again = load(&root, &[PackAt::Files(copy.clone())], &BTreeSet::new()).unwrap();
+    assert!(Arc::ptr_eq(&first, &again));
+    assert_eq!(copy.reads.load(Ordering::Relaxed), 1);
 }
 
 /// 有结构那一层里，一个碰到结构的区块。

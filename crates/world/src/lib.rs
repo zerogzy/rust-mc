@@ -63,6 +63,7 @@ pub use blocks::reg;
 pub use height::LevelHeight;
 pub use id::{IdError, Identifier};
 pub use levelgen::BiomeKey;
+pub use structure::{PackAt, PackFiles};
 
 /// 存档用的名字（`命名空间:路径[属性]`，见 [`blocks::Registry::full_id`]），和它的反查。
 pub fn name_of(id: BlockId) -> String {

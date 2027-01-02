@@ -18,7 +18,7 @@ fn normal(jar: &std::path::Path, packs: &[PathBuf]) -> Terrain {
     let mut r = Registry::builtin();
     let set = |p: &PathBuf| p.to_str().and_then(|s| s.strip_prefix('+')).map(|s| world::Identifier::parse(s).expect("结构集的名字不对"));
     packs.iter().filter_map(set).for_each(|s| r.enable_structure_set(s));
-    let packs: Vec<PathBuf> = packs.iter().filter(|p| set(p).is_none()).cloned().collect();
+    let packs: Vec<_> = packs.iter().filter(|p| set(p).is_none()).cloned().map(world::PackAt::Path).collect();
     let p = r.preset("minecraft:normal").unwrap().clone();
     let c = GeneratorContext {
         seed: SEED,

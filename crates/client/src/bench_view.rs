@@ -64,7 +64,8 @@ const EYE: f64 = 1.62;
 
 /// 照要开的世界的设置把地形建出来，找好位置：x、y、z、偏航、俯仰。
 pub(crate) fn place(o: &server::integrated::Opening, view: &str) -> Result<[f64; 5], String> {
-    let t = GeneratorData::of_preset(&o.new.preset, o.new.settings.as_ref())?.terrain(o.new.seed, &[], &Default::default(), &o.extra_packs, o.setup.jar.as_deref())?;
+    let packs: Vec<_> = o.extra_packs.iter().cloned().map(world::PackAt::Path).collect();
+    let t = GeneratorData::of_preset(&o.new.preset, o.new.settings.as_ref())?.terrain(o.new.seed, &[], &Default::default(), &packs, o.setup.jar.as_deref())?;
     let (at, yaw, pitch) = find(&t, view)?;
     Ok([at.x, at.y, at.z, yaw as f64, pitch as f64])
 }

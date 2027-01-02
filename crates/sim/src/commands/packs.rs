@@ -145,13 +145,13 @@ impl Packs {
     }
 
     /// 启用的包的文件，照启用的次序；`mod_data` 是全部模组 jar。地形读结构用。
-    pub fn paths(&self) -> Vec<PathBuf> {
+    pub fn paths(&self) -> Vec<world::PackAt> {
         let mut out = Vec::new();
         for id in &self.config.enabled {
             if id == MOD_DATA {
-                out.extend(modjar::get().jars.iter().filter_map(|j| j.path.clone()));
+                out.extend(modjar::get().jars.iter().filter_map(|j| j.path.clone()).map(world::PackAt::Path));
             }
-            out.extend(self.available.get(id).cloned().flatten());
+            out.extend(self.available.get(id).cloned().flatten().map(world::PackAt::Path));
         }
         out
     }
@@ -161,7 +161,7 @@ impl Packs {
         let mut out = Vec::new();
         for id in &self.config.enabled {
             if id == MOD_DATA {
-                out.extend(modjar::get().jars.iter().map(Pack::of_mod));
+                out.extend(modjar::get().jars.iter().map(|j| Pack::of_mod(j)));
             }
             let Some(Some(path)) = self.available.get(id) else { continue };
             match Pack::open(path) {

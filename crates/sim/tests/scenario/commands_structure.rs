@@ -63,7 +63,7 @@ fn build(generated: &Generated) -> Arc<Terrain> {
         generated,
         table: None,
         biome_tags: &r.biome_tags,
-        packs: &packs,
+        packs: &packs.map(world::PackAt::Path),
     };
     let t = r.create(p.id, p.overworld.clone(), &ctx).unwrap_or_else(|e| panic!("建不了原版世界：{e}"));
     assert!(t.structure_sets().iter().any(|s| s == "ws:thin"), "前提：数据包的结构集启用了，实际 {:?}", t.structure_sets());
@@ -719,7 +719,7 @@ fn place_shipwreck_rejects_unloaded_chest_outside_template_bounds() {
         generated: &Generated::default(),
         table: None,
         biome_tags: &r.biome_tags,
-        packs: &packs,
+        packs: &packs.map(world::PackAt::Path),
     };
     let terrain = r.create(PACKED.preset(), stem.clone(), &ctx).expect("应建成带替换模板的地形");
     let pos = IVec3::new(80, 90, 2496);

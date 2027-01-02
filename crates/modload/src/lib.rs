@@ -201,7 +201,7 @@ pub fn pick(dir: &Path, only: Option<&[&str]>) -> Result<(Jars, Vec<Choice>), St
     // modId 和移植版的 id 不同的 jar，换成移植版的 id：后面挑走桥的、读资源都按 id 找
     for j in &mut jars.jars {
         if let Some(id) = port_of(&j.mod_id).filter(|id| *id != j.mod_id && mods.iter().any(|m| m.id == *id)) {
-            j.rename(id);
+            std::sync::Arc::get_mut(j).ok_or("模组 jar 在改名前已共享")?.rename(id);
         }
     }
     Ok((jars, mods))

@@ -112,7 +112,7 @@ pub fn prepare(cfg: &Config, loaded: Option<Loaded>, new: &Create, dir_name: &st
     let datapacks = cfg.dir.as_ref().map(|d| d.join("datapacks"));
     let packs = Packs::open(datapacks, saved.as_ref().and_then(|w| w.commands.as_ref()?.get("datapacks"))).with_jar(cfg.jar.clone());
     let mut sources = packs.paths();
-    sources.extend(cfg.extra_packs.iter().cloned());
+    sources.extend(cfg.extra_packs.iter().cloned().map(world::PackAt::Path));
     let from_preset;
     let known = match &saved {
         Some(w) => Known::Saved(&w.dimensions),
