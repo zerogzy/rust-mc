@@ -271,7 +271,8 @@ impl Menu {
                         LodLevels,
                     ]),
                     Row::Header("options.video.preferences.header"),
-                    Row::Small(&[BobView, AttackIndicator]),
+                    Row::Small(&[BobView, ShowAutosaveIndicator]),
+                    Row::Small(&[Vignette, AttackIndicator]),
                 ]);
                 if let Some(b) = b.out.iter_mut().find(|b| b.id == Do::ShaderPanel && !b.active) {
                     b.tip = Some(if o.builtin_shaders { "进入世界后才能调光影。" } else { "先打开内置光影。" }.into());

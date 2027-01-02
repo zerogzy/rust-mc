@@ -69,6 +69,10 @@ impl Beside {
         self.aloft == Some(pos)
     }
 
+    pub fn saving(&self) -> bool {
+        self.server.saving()
+    }
+
     /// 服务端最近一刻平均花多少纳秒、强制加载着几个区块（F3 用），不用等它。
     pub fn load(&self) -> [u64; 2] {
         self.server.load()

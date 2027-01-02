@@ -1,6 +1,59 @@
 // 摘用 Horizon 833aa39ae crates/horizon-client-render/src/hud_layout.rs 和 crates/horizon-client/src/game/interface/hud.rs。
+// 另移植同一提交 crates/horizon-client-render/src/screen_effects.rs、hud_overlays.rs 的晕影和保存淡入淡出。
+// 改动：按游戏刻取眼部光照，按实时时钟读取单人写线程。晕影颜色交给最终合成。
 // 改动：从本项目的预测手和既有射线结果取状态。准星走反色着色器，快捷栏走界面图集。
 use crate::camera::Controller;
+
+pub struct Vignette(f32);
+
+impl Default for Vignette {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl Vignette {
+    pub fn tick(&mut self, raw: u8, ambient: f32) {
+        let light = raw.min(15) as f32 / 15.0;
+        let curved = light / (4.0 - 3.0 * light);
+        let target = (1.0 - (curved + ambient * (1.0 - curved))).clamp(0.0, 1.0);
+        self.0 += (target - self.0) * 0.01;
+    }
+
+    pub fn color(&self, enabled: bool, warning: f32) -> [f32; 3] {
+        if !enabled { return [0.0; 3]; }
+        let warning = warning.clamp(0.0, 1.0);
+        let gb = self.0 + (1.0 - self.0) * warning;
+        [self.0 * (1.0 - warning), gb, gb]
+    }
+}
+
+#[derive(Default)]
+pub struct SavingIndicator {
+    last: f32,
+    value: f32,
+    elapsed: f32,
+}
+
+impl SavingIndicator {
+    /// 暂停仍按实时时间推进，插值用 DeltaTracker.getRealtimeDeltaTicks。
+    pub fn frame(&mut self, dt: f32, single: Option<bool>, enabled: bool) -> u32 {
+        let Some(saving) = single else {
+            *self = Self::default();
+            return 0;
+        };
+        let delta = dt.max(0.0) * 20.0;
+        self.elapsed += delta.min(10.0);
+        while self.elapsed >= 1.0 {
+            self.elapsed -= 1.0;
+            self.last = self.value;
+            self.value += (if saving { 1.0 } else { 0.0 } - self.value) * 0.2;
+        }
+        if !enabled { return 0; }
+        let fade = (self.last + (self.value - self.last) * delta).clamp(0.0, 1.0);
+        (255.0 * fade).floor() as u32
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Attack {

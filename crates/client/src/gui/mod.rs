@@ -206,6 +206,9 @@ pub struct Gui {
     /// 玩家的基础攻击速度（武器的提示框用）。
     pub attack_speed: f64,
     pub attack: crate::hud_options::Attack,
+    pub vignette: crate::hud_options::Vignette,
+    pub camera_layer: bool,
+    pub saving: crate::hud_options::SavingIndicator,
     /// 鼠标位置（GUI 像素）。
     pub mouse: (f32, f32),
     /// 部分刻（模组自己画的界面要）。
@@ -308,6 +311,9 @@ impl Gui {
             ctrl: false,
             attack_speed: 4.0,
             attack: Default::default(),
+            vignette: Default::default(),
+            camera_layer: false,
+            saving: Default::default(),
             screen: None,
             mouse: (0.0, 0.0),
             partial: 0.0,
@@ -536,7 +542,7 @@ impl Gui {
         // 资源索引里有的优先：同名的在 jar 里只是占位小图
         let img = self.index.as_ref().and_then(|i| i.texture(name));
         let mut img = img.or_else(|| self.jar.as_mut().and_then(|j| j.texture(name).ok()));
-        // 暗角贴图的深浅写在颜色里（原版用乘的混合），界面只会按透明度盖：挪到透明度上
+        // 合成时按透明度读取暗角强度，颜色由眼部亮度和边界警告决定。
         if name == "misc/vignette"
             && let Some(img) = &mut img
         {
@@ -587,6 +593,16 @@ impl Gui {
 
     pub fn sprite(&mut self, name: &str) -> Option<Rect> {
         self.tex(&format!("gui/sprites/{name}"))
+    }
+
+    /// 保存提示在菜单和 HUD 之上。
+    pub fn draw_saving(&mut self, cv: &mut Canvas, alpha: u32) {
+        if alpha == 0 { return; }
+        let label = self.tr("menu.savingLevel");
+        let w = self.text_width(&label);
+        let (x, y) = (self.size.0 - w - 5.0, self.size.1 - 14.0);
+        self.backdrop(cv, x, y, w, alpha);
+        self.text(cv, &label, x, y, alpha << 24 | 0xFF_FFFF, true);
     }
 
     /// 每游戏刻（Hud.tick 的物品名计时）。

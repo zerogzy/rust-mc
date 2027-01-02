@@ -40,6 +40,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use world::Identifier;
@@ -1432,7 +1433,24 @@ struct Failed {
     players: Vec<protocol::Uuid>,
 }
 
+/// 保存线程写文件期间为真。只传递提示状态，不用它同步存档数据。
+struct Writing<'a>(&'a AtomicBool);
+
+impl<'a> Writing<'a> {
+    fn begin(flag: &'a AtomicBool, world: bool) -> Self {
+        flag.store(world, Ordering::Relaxed);
+        Self(flag)
+    }
+}
+
+impl std::ops::Drop for Writing<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
 pub struct Save {
+    saving: Arc<AtomicBool>,
     pub(super) other_bare: HashMap<Identifier, Vec<Col>>,
     tx: Option<Sender<Job>>,
     /// 没写成功的，下次再写。
@@ -1591,6 +1609,8 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
     let missing_generation = generated.is_none();
     let generated = generated.unwrap_or_default();
 
+    let saving = Arc::new(AtomicBool::new(false));
+    let writing = saving.clone();
     let (tx, rx) = channel::<Job>();
     let (ftx, failed) = channel::<Failed>();
     let home = dir.clone();
@@ -1598,6 +1618,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
         .name("save".into())
         .spawn(move || {
             while let Ok(job) = rx.recv() {
+                let _guard = Writing::begin(&writing, job.world.is_some());
                 let bad = write_job(&dir, job);
                 if let Some(f) = bad {
                     let _ = ftx.send(f);
@@ -1605,7 +1626,7 @@ pub fn open(root: &Path, name: &str) -> Result<Loaded, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Loaded { save: Save { tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), other_bare: HashMap::new(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, missing_generation, biomes })
+    Ok(Loaded { save: Save { saving, tx: Some(tx), failed, dir: home, known: HashMap::new(), owed: HashSet::new(), lost: HashMap::new(), saved, dimensions: Default::default(), other_bare: HashMap::new(), covered: None, unwritten: false, worker: Some(worker), _lock: lock, error: false }, world, edits, generated, missing_generation, biomes })
 }
 
 /// 写一件活。`world.json` 放最后，写成了才算存完；有 `level.json` 没写成时不写它，盘上还是上一次的。
@@ -1676,6 +1697,14 @@ fn write_part(dir: &Path, part: Part) -> (Lost, bool) {
 }
 
 impl Save {
+    pub fn saving(&self) -> bool {
+        self.saving.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn saving_flag(&self) -> Arc<AtomicBool> {
+        self.saving.clone()
+    }
+
     pub(super) fn read_other(&self, id: Identifier) -> Result<Files, String> {
         read_dimension(&dimension_dir(&self.dir, id), self.saved)
     }
@@ -2377,6 +2406,17 @@ mod tests {
         let d = decode(&encode(&sample())).unwrap();
         assert_eq!(d.len(), 2);
         assert!(sample().iter().all(|(c, e)| d.iter().any(|(c2, e2)| c == c2 && **e == *e2)));
+    }
+
+    #[test]
+    fn saving_flag_only_during_world_jobs() {
+        let flag = AtomicBool::new(false);
+        for world in [false, true] {
+            let guard = Writing::begin(&flag, world);
+            assert_eq!(flag.load(Ordering::Relaxed), world);
+            drop(guard);
+            assert!(!flag.load(Ordering::Relaxed));
+        }
     }
 
     #[test]

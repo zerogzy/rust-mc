@@ -59,6 +59,12 @@ impl Controller {
         if self.camera_type == CameraType::ThirdFront { (y + 180.0, -x) } else { (y, x) }
     }
 
+    /// 本刻结束时的眼睛位置。第三人称的镜头后退不改变取光点。
+    pub fn camera_eye(&self) -> DVec3 {
+        let p = &self.game.player;
+        self.watch.and_then(|w| self.watched(w.id, 1.0)).map_or_else(|| p.pos + DVec3::Y * p.eye_height_target() as f64, |g| g.eye)
+    }
+
     /// 镜头跟的那个实体的脚在哪（`Camera.entity().position()`）。
     pub fn camera_feet(&self) -> DVec3 {
         self.watch.and_then(|w| self.watched(w.id, 1.0)).map_or(self.game.player.pos, |g| g.now)

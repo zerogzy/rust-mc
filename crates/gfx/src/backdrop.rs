@@ -132,7 +132,7 @@ impl BackdropRenderer {
                     .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
                 None,
             )?;
-            let types = [vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, vk::DescriptorType::SAMPLED_IMAGE, vk::DescriptorType::SAMPLED_IMAGE, vk::DescriptorType::SAMPLER];
+            let types = [vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, vk::DescriptorType::SAMPLED_IMAGE, vk::DescriptorType::SAMPLED_IMAGE, vk::DescriptorType::SAMPLER, vk::DescriptorType::SAMPLED_IMAGE];
             let bindings: Vec<_> = types
                 .iter()
                 .enumerate()
@@ -142,7 +142,7 @@ impl BackdropRenderer {
             let n = SETS as u32;
             let sizes = [
                 vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER_DYNAMIC, descriptor_count: n },
-                vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: n * 2 },
+                vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: n * 3 },
                 vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: n },
             ];
             let pool = dev.create_descriptor_pool(&vk::DescriptorPoolCreateInfo::default().max_sets(n).pool_sizes(&sizes), None)?;
@@ -154,7 +154,7 @@ impl BackdropRenderer {
             let (scene, pano, blur) = (make(c"fs_scene")?, make(c"fs_pano")?, make(c"fs_blur")?);
             dev.destroy_shader_module(module, None);
             let s = Self { images: None, cube, sampler, uniforms, set_layout, pool, sets, layout, scene, pano, blur };
-            let ub = [vk::DescriptorBufferInfo { buffer: s.uniforms.handle, offset: 0, range: 80 }];
+            let ub = [vk::DescriptorBufferInfo { buffer: s.uniforms.handle, offset: 0, range: 112 }];
             let si = [vk::DescriptorImageInfo { sampler, ..Default::default() }];
             for &set in &s.sets {
                 dev.update_descriptor_sets(
@@ -187,7 +187,7 @@ impl BackdropRenderer {
     }
 
     /// 屏幕尺寸变了。scene = 最终画面的三个可能来源。返回给 blit 读的结果图。
-    pub fn resize(&mut self, gpu: &Gpu, extent: vk::Extent2D, scene: [(vk::ImageView, vk::ImageLayout); 3]) -> Result<vk::ImageView, vk::Result> {
+    pub fn resize(&mut self, gpu: &Gpu, extent: vk::Extent2D, scene: [(vk::ImageView, vk::ImageLayout); 3], atlas: vk::ImageView) -> Result<vk::ImageView, vk::Result> {
         for i in self.images.take().into_iter().flatten() {
             i.destroy(gpu);
         }
@@ -198,7 +198,11 @@ impl BackdropRenderer {
         let srcs = [scene[0], scene[1], scene[2], (images[0].view, ro), (images[1].view, ro)];
         for (&set, (view, layout)) in self.sets.iter().zip(srcs) {
             let ii = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: layout }];
-            let w = [vk::WriteDescriptorSet::default().dst_set(set).dst_binding(1).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE).image_info(&ii)];
+            let ai = [vk::DescriptorImageInfo::default().image_view(atlas).image_layout(vk::ImageLayout::GENERAL)];
+            let w = [
+                vk::WriteDescriptorSet::default().dst_set(set).dst_binding(1).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE).image_info(&ii),
+                vk::WriteDescriptorSet::default().dst_set(set).dst_binding(4).descriptor_type(vk::DescriptorType::SAMPLED_IMAGE).image_info(&ai),
+            ];
             unsafe { gpu.device.update_descriptor_sets(&w, &[]) };
         }
         let view = images[0].view;
@@ -208,7 +212,7 @@ impl BackdropRenderer {
 
     /// 录制：背景（全景图或第 scene 个来源）+ 界面的前 behind 个顶点 → 模糊。结果在第一张图里（可读布局）。
     #[allow(clippy::too_many_arguments)]
-    pub fn record(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, extent: vk::Extent2D, b: &Backdrop, scene: usize, gui: &GuiRenderer, behind: u32) {
+    pub fn record(&self, dev: &ash::Device, cmd: vk::CommandBuffer, frame: usize, extent: vk::Extent2D, b: &Backdrop, scene: usize, gui: &GuiRenderer, behind: u32, vignette: [[f32; 4]; 2]) {
         let Some(img) = &self.images else { return };
         let (w, h) = (extent.width as f32, extent.height.max(1) as f32);
         let base = frame as u64 * SLOT * SLOTS;
@@ -225,8 +229,10 @@ impl BackdropRenderer {
                 [c[2].x, c[2].y, c[2].z, 0.0],
                 [1.0 / w, 1.0 / h, w / h, (85f32.to_radians() / 2.0).tan()],
                 [dir[0], dir[1], radius, 0.0],
+                vignette[0],
+                vignette[1],
             ];
-            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), 80) };
+            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), 112) };
             self.uniforms.write(base + i as u64 * SLOT, bytes);
         }
         let pass = |dst: usize, set: usize, slot: u64, pipeline: vk::Pipeline, after: &dyn Fn()| unsafe {
