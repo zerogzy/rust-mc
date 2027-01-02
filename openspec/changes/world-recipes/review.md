@@ -76,3 +76,19 @@
 九个场景都有对应测试，本轮未发现弱化断言、Vulkan 资源或不确定顺序问题。跨服测试走真实的配方书点击，JEI 用独立建表查询测试。
 
 第一轮修复的 CI 53213154719 发现四处既有测试失败。未装包的默认命令库误把原版当作已禁用，拆分禁用标志和包位置，保留原断言复验。
+
+07790bfa0 修复后 CI 53216905649 两项通过。
+
+## 统一审查第二轮（4f9f3f1b9..bb6950b72）
+
+独立复审核对九个场景、原版源码、存档、坏数据、热路径、确定性和联机顺序，未发现削弱测试或新增不安全代码和图形资源问题。以下五条均采纳。
+
+1. fa5ffd197 官方 jar 补项同样按原版包位置选取。workstations_jar::jar_smoker_recipe_follows_vanilla_pack 验证前后顺序和停用。
+2. 6e449e4fa 表过大回退后保留旧点火提供器及依赖。游戏场景「超出同步上限保留原燃料提供器」核对显示和点火均为 37。
+3. de1f9623f 换料后存盘先清旧进度。furnace_times_round_trip 验证保留完整燃烧时间。
+4. fa5ffd197 原版物品标签按位置追加，原版提供器按位置覆盖。vanilla_tag_priority、jar_cooking_provider_priority 验证木板标签与干海带块。
+5. a58a74ed4 材料重复引用去重，展开前限制单格和累计数量。repeated_tag_choices_are_bounded 验证 4096 次引用只生成两个选项。
+
+测试先行：本机换料存档复现；CI 53221551013 新测试要求错误类型实现 Debug，修正测试取值写法。CI 53224586227 六条分别复现，53229330039 相同断言全部通过。既有内置数据损坏时的 panic、无序配方穷举匹配开销留待另行处理。
+
+来源核对：Horizon 833aa39ae crates/horizon-world/src/tag_layers.rs 的 push 处理分层替换，已移植到 rules/jar.rs，条目继续用 world::tag，按 26.3 TagLoader.load 不引入新版 remove。horizon-world/src、horizon-server/src 和 horizon-pack-formats/src 未找到对应的炉子计时保存、配方同步回退和展开限制，沿用本项目存档与同步实现，换料条件核对 26.3 AbstractFurnaceBlockEntity.setItem。
