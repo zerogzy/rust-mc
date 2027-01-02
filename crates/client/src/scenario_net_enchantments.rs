@@ -227,7 +227,7 @@ fn burning_arrow_is_seen() {
     let set = |server: &mut DedicatedServer, fire: i16| {
         person(server, |g| g.mobs.shots.iter_mut().filter_map(|s| s.arrow.as_mut()).map(|a| a.fire = fire).count())
     };
-    let seen = |r: &Remote| r.c.replica.entities.shots().iter().find_map(|s| s.arrow).map(|a| a.fire > 0);
+    let seen = |r: &Remote| r.c.replica.entities.shots().iter().find_map(|s| s.arrow.clone()).map(|a| a.fire > 0);
     r.wait(&mut server, "看得见箭，没着火", |_, r| seen(r) == Some(false));
     for (fire, burning) in [(2000, true), (0, false)] {
         assert_eq!(set(&mut server, fire), Some(1), "前提：服务端有这一支箭");

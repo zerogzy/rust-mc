@@ -140,17 +140,12 @@ pub enum At {
     Ground,
 }
 
-/// 物品（编号 + tag）的样子；worn = 穿在身上画的。
-pub fn paint(id: world::BlockId, tag: u32, worn: bool) -> Option<Paint> {
-    paint_stack(&sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }, worn, At::Gui)
+/// 物品的样子；worn = 穿在身上画的。
+pub fn paint(s: &sim::item::Stack, worn: bool) -> Option<Paint> {
+    paint_stack(s, worn, At::Gui)
 }
 
 /// 同 paint，按显示位置取样子（物品定义的 display_context：背包里和手上可以不一样）。
-pub fn paint_at(id: world::BlockId, tag: u32, worn: bool, at: At) -> Option<Paint> {
-    paint_stack(&sim::item::Stack { tag, ..sim::item::Stack::new(id, 1) }, worn, at)
-}
-
-/// 同 paint_at，给的是整叠（模组按组件选样子的要用它）。
 pub fn paint_stack(s: &sim::item::Stack, worn: bool, at: At) -> Option<Paint> {
     let mut p = modded(s, worn).or_else(|| paint_base(s, at))?;
     if let Some(m) = special_of(s) {

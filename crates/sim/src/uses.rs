@@ -1219,7 +1219,7 @@ impl Edits<'_> {
                     self.pop(p, stack);
                 }
             }
-            self.empty_hive(p, id, who.held);
+            self.empty_hive(p, id, &who.held);
         }
         self.fire::<crate::hooks::BlockBroken>(&mut crate::hooks::BlockBroken { pos: p, state: id, actor: Some(who) });
         self.flush();
@@ -1227,11 +1227,11 @@ impl Edits<'_> {
 
     /// `BeehiveBlock.playerDestroy`：生存模式挖掉了 `p` 的蜂巢（别的方块不管）。精准采集的带着蜜蜂搬走，不放它们出来，
     /// 附近的也不生气；别的工具当场全放出来，不等生物那边查到蜂巢没了，不然紧接着放回一个会把它们盖掉。
-    fn empty_hive(&mut self, p: IVec3, id: BlockId, tool: Slot) {
+    fn empty_hive(&mut self, p: IVec3, id: BlockId, tool: &Slot) {
         if kind(id) != Kind::Beehive {
             return;
         }
-        if !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_bee_spawns_when_mining")) {
+        if !tool.as_ref().is_some_and(|t| crate::enchantment_helper::has_tag(t, &self.lv.enchantments, "minecraft:prevents_bee_spawns_when_mining")) {
             self.lv.events.push(crate::level::Event::Rouse { pos: p });
         } else if let Some(i) = self.lv.hives.iter().position(|h| h.0 == p) {
             self.lv.hives.swap_remove(i);
@@ -1279,9 +1279,9 @@ impl Edits<'_> {
                 self.lv.events.push(crate::level::Event::Broke { pos: p, id });
                 self.set(p, with(id, "eggs", &(num(id, "eggs") - 1).to_string()));
             } else {
-                self.destroy_by(p, id, tool, harvest || full, who);
+                self.destroy_by(p, id, tool.clone(), harvest || full, who);
                 if !creative {
-                    self.empty_hive(p, id, tool);
+                    self.empty_hive(p, id, &tool);
                 }
                 // IceBlock.playerDestroy：只有服务端做，客户端预测时先是空气
                 if !creative && !self.lv.client_side && crate::level::is_ice(id) && !tool.is_some_and(|t| crate::enchantment_helper::has_tag(&t, &self.lv.enchantments, "minecraft:prevents_ice_melting")) && {

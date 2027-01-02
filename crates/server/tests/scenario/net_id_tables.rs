@@ -2,16 +2,20 @@
 //! 「两个进程的表不一样」把这个测试程序再起一次；连服务器的用真的专用服务器和 QUIC 客户端，只用回环地址，端口由系统分配。
 //! 「潜影盒的提示框」是客户端的事，在 `crates/client/src/scenario_net_id_tables.rs`。
 
+use game::Game;
+use glam::DVec3;
 use net::{Address, Bytes, ClientConfig, Net, NetConfig, Scheme, ServerAuth, Target};
-use protocol::game::types::{ITEM_STACK, ItemStack};
+use protocol::game::entity::{ClientboundAddEntity, ClientboundSetEntityData, DataValue};
+use protocol::game::types::{DATA, ITEM_STACK, ItemStack, MAX_DATA};
 use protocol::{
-    ByteReader, ClientConnection, ClientEvent, ClientOptions, CodecError, Component, FriendlyByteBuf, HANDSHAKE_VERSION, Protocols, RegistryAccess, RegistrySnapshot,
-    StreamCodec,
+    ByteReader, ClientConnection, ClientEvent, ClientOptions, CodecError, Component, ConnectionProtocol, FriendlyByteBuf, GameProfile, HANDSHAKE_VERSION, PacketFlow,
+    ProtocolInfo, Protocols, RegistryAccess, RegistrySnapshot, StreamCodec,
 };
-use server::stack::{self, MAX_INSIDE, Read, write};
-use server::{DedicatedServer, Tuning, WorldSetup};
-use sim::item::{Burst, Firework, Name, Slot, Stack};
-use sim::level::Level;
+use server::stack::{self, MAX_DEPTH, write};
+use server::sync::item;
+use server::{DedicatedServer, EmbeddedHooks, Server, Tuning, WorldSetup};
+use sim::item::{Burst, Firework, MAX_CONTENTS, Name, Slot, Stack};
+use sim::player::GameMode;
 use sim::tech::mek::{Mek, storage::Carried};
 use sim::tech::ItemData;
 use sim::components;
@@ -45,14 +49,14 @@ fn star() -> Firework {
     Firework { flight: 1, bursts: vec![Burst { shape: 4, colors: vec![0xABCDEF], fade: vec![0x010203, 0x040506], trail: false, twinkle: true }] }
 }
 
-/// 起过名字的烟火之星：编号有两个，都是运行时登记的。
+/// 起过名字的烟火之星：带着两样数据。
 fn token() -> Stack {
-    Stack { title: Name::new("老伙计"), ..named("firework_star").with_firework(&star()) }
+    named("firework_star").with_firework(&star()).with_title(Name::new("老伙计"))
 }
 
-/// 是 [`token`] 那颗，只看内容，不看编号。
+/// 是 [`token`] 那颗。
 fn check_token(s: &Stack) {
-    assert_eq!((s.name(), s.count, s.title.as_str()), ("firework_star", 1, "老伙计"));
+    assert_eq!((s.name(), s.count, s.title().as_str()), ("firework_star", 1, "老伙计"));
     assert_eq!(s.firework(), &star());
 }
 
@@ -63,8 +67,8 @@ fn specials() -> Vec<(Stack, Vec<&'static str>)> {
         (named("firework_star").with_firework(&star()), vec!["firework"]),
         (token(), vec!["title", "firework"]),
         (named("energy_tablet").with_tech(ItemData::Joules(1234)), vec!["tech"]),
-        (Stack { comps: components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#), ..named("stick") }, vec!["patch"]),
-        (Stack { damage: 300, title: Name::new("旧镐"), ..named("diamond_pickaxe") }, vec!["damage", "title"]),
+        (named("stick").with_comps(components::load(r#"{"minecraft:max_stack_size":7,"!minecraft:rarity":{}}"#)), vec!["patch"]),
+        (Stack { damage: 300, ..named("diamond_pickaxe") }.with_title(Name::new("旧镐")), vec!["damage", "title"]),
         (Stack { tag: 41, ..named("filled_map") }, vec!["tag"]),
     ]
 }
@@ -81,17 +85,17 @@ fn decode(data: &mut ByteReader) -> ItemStack {
     ITEM_STACK.decode(data).unwrap_or_else(|e| panic!("包读不出来：{e:?}"))
 }
 
-/// 读，顺便看只检查不登记的那条路说的一样：同样收，或者同一个原因不收。
+/// 读，顺便看只检查的那条路说的一样：同样收，或者同一个原因不收。
 #[track_caller]
-fn read(i: &ItemStack) -> Result<Read, CodecError> {
+fn read(i: &ItemStack) -> Result<Slot, CodecError> {
     let got = stack::read(i);
     assert_eq!(stack::check(i).err().map(|e| e.0), got.as_ref().err().map(|e| e.0.clone()), "{i:?}");
     got
 }
 
 /// 写成字节再读回来。
-fn sent(s: &Stack, lv: &Level) -> Read {
-    let data = bytes(&write(s, lv));
+fn sent(s: &Stack) -> Slot {
+    let data = bytes(&write(s));
     let r = &mut ByteReader::new(&data);
     let i = decode(r);
     assert_eq!(r.remaining(), 0, "{} 没读完", s.name());
@@ -110,7 +114,7 @@ fn text(s: &str) -> Bytes {
 }
 
 /// 一件带着一个组件的物品，读出来是什么。
-fn read_with(item: &str, component: &str, data: Bytes) -> Result<Read, CodecError> {
+fn read_with(item: &str, component: &str, data: Bytes) -> Result<Slot, CodecError> {
     read(&ItemStack { components: vec![(own(component), data)], ..ItemStack::new(named(item).id, 1) })
 }
 
@@ -128,9 +132,7 @@ fn component_names(i: &ItemStack) -> Vec<&'static str> {
 
 /// 子进程从这个环境变量拿包的字节（十六进制）。有它就是在子进程里。
 const CHILD: &str = "RMC_TEST_NET_ID_TABLES";
-/// 父进程里星、名字、烟花的编号。
-const CHILD_IDS: &str = "RMC_TEST_NET_ID_TABLES_IDS";
-/// 子进程全部查完以后印出来，后面是三个编号。
+/// 子进程全部查完以后印出来。
 const DONE: &str = "RMC-CHILD-DONE:";
 
 // net-id-tables / 物品堆写内容不写编号 / 两个进程的表不一样
@@ -139,54 +141,43 @@ fn 两个进程的表不一样() {
     if let Ok(hex) = std::env::var(CHILD) {
         let data: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("十六进制")).collect();
         let r = &mut ByteReader::new(&data);
-        // 先登记别的，直到编号都超过父进程的那三个。只在父进程里错开不够：别的测试可能已经先登记了那颗星
-        let theirs: Vec<u32> = std::env::var(CHILD_IDS).expect("父进程的编号").split_whitespace().map(|n| n.parse().expect("编号")).collect();
-        let past = |want: u32, make: &dyn Fn(u32) -> u32| assert!((1..=want + 1).any(|n| make(n) > want), "编号错不开");
-        past(theirs[1], &|n| Name::new(&format!("别的名字 {n}")).number());
-        past(theirs[0].max(theirs[2]), &|n| named("firework_rocket").with_firework(&Firework { flight: 3, bursts: vec![Burst { shape: 0, colors: vec![n], fade: vec![], trail: false, twinkle: false }] }).tag);
-        let mut next = || read(&decode(r)).expect("子进程应读得出来").stack.expect("不是空的");
+        let known = [sim::item::is_title_registered("老伙计"), sim::item::is_firework_registered(&star()), sim::item::is_firework_registered(&rocket())];
+        assert_eq!(known, [false; 3], "前提：这个进程里还没有这几样，内容只能从包里来");
+        let mut next = || read(&decode(r)).expect("子进程应读得出来").expect("不是空的");
         let (token, fire) = (next(), next());
         check_token(&token);
         assert_eq!((fire.name(), fire.count, fire.firework()), ("firework_rocket", 5, &rocket()));
-        println!("{DONE} {} {} {}", token.tag, token.title.number(), fire.tag);
+        println!("{DONE}");
         return;
     }
 
     let token = token();
     check_token(&token);
     let fire = Stack { count: 5, ..named("firework_rocket").with_firework(&rocket()) };
-    let lv = Level::new(1);
-    let data = [bytes(&write(&token, &lv)), bytes(&write(&fire, &lv))].concat();
+    let data = [bytes(&write(&token)), bytes(&write(&fire))].concat();
     let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
 
     let module = module_path!().split_once("::").expect("在模块里").1;
     let out = Command::new(std::env::current_exe().expect("找不到测试程序"))
         .args([format!("{module}::两个进程的表不一样").as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD, hex)
-        .env(CHILD_IDS, format!("{} {} {}", token.tag, token.title.number(), fire.tag))
+
         .output()
         .expect("起不了子进程");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "子进程失败了：\n{stdout}\n{stderr}");
-    let (_, rest) = stdout.split_once(DONE).unwrap_or_else(|| panic!("子进程没有真的跑：\n{stdout}\n{stderr}"));
-    let theirs: Vec<u32> = rest.lines().next().unwrap_or_default().split_whitespace().map(|n| n.parse().expect("编号")).collect();
-    let ours = [token.tag, token.title.number(), fire.tag];
-    assert_eq!(theirs.len(), 3, "{rest}");
-    for (what, (a, b)) in ["星", "名字", "烟花"].iter().zip(ours.iter().zip(&theirs)) {
-        assert_ne!(a, b, "前提：{what} 在两个进程里的编号不一样，否则这个测试什么也没测到");
-    }
+    assert!(stdout.contains(DONE), "子进程没有真的跑：\n{stdout}\n{stderr}");
 }
 
 // net-id-tables / 物品堆写内容不写编号 / 每一种内容都到
 #[test]
 fn 每一种内容都到() {
-    let lv = Level::new(1);
     let mut got = Vec::new();
     for (s, want) in specials() {
-        assert_eq!(component_names(&write(&s, &lv)), want, "{} 的组件（design.md D1）", s.name());
-        let r = sent(&s, &lv);
-        assert!(r.inside.is_empty(), "{} 没有别的内容：{r:?}", s.name());
-        got.push(r.stack.expect("不是空的"));
+        assert_eq!(component_names(&write(&s)), want, "{} 的组件（design.md D1）", s.name());
+        let r = sent(&s).expect("不是空的");
+        assert!(r.contents().is_empty(), "{} 没有装着东西：{r:?}", s.name());
+        got.push(r);
     }
     let [fire, burst, titled, tablet, stick, pickaxe, map]: [Stack; 7] = got.try_into().expect("七件");
     assert_eq!((fire.name(), fire.count, fire.firework()), ("firework_rocket", 5, &rocket()));
@@ -194,142 +185,550 @@ fn 每一种内容都到() {
     check_token(&titled);
     assert_eq!((tablet.name(), tablet.tech()), ("energy_tablet", Some(&ItemData::Joules(1234))));
     assert_eq!((stick.name(), stick.max()), ("stick", 7));
-    assert!(matches!(components::patch(&stick.comps).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(&stick.comps));
-    assert_eq!((pickaxe.name(), pickaxe.damage, pickaxe.title.as_str()), ("diamond_pickaxe", 300, "旧镐"));
+    assert!(matches!(components::patch(stick.comps()).get("minecraft:rarity"), Some(None)), "去掉的组件也要到：{}", components::save(stick.comps()));
+    assert_eq!((pickaxe.name(), pickaxe.damage, pickaxe.title().as_str()), ("diamond_pickaxe", 300, "旧镐"));
     assert_eq!((map.name(), map.tag), ("filled_map", 41));
 }
 
 // net-id-tables / 物品堆写内容不写编号 / 普通物品
 #[test]
 fn 普通物品() {
-    let lv = Level::new(1);
     let s = Stack { count: 64, ..named("stone") };
-    let i = write(&s, &lv);
+    let i = write(&s);
     assert_eq!(i, ItemStack::new(s.id, 64));
     let want = raw(|o| [64, s.id as i32, 0].iter().for_each(|n| o.write_var_int(*n)));
     assert_eq!(bytes(&i), want.to_vec(), "只有数量、物品编号和 0 个组件");
-    assert_eq!(sent(&s, &lv).stack, Some(s));
+    assert_eq!(sent(&s), Some(s));
 }
 
 // net-id-tables / 物品堆写内容不写编号 / 同一个进程
 #[test]
 fn 同一个进程() {
-    let mut lv = Level::new(1);
     assert!(reg().items.len() > 1000, "前提：物品表是满的");
     for it in &reg().items {
         let s = Stack::new(it.id, it.max_stack.max(1));
-        assert_eq!(sent(&s, &lv).stack, Some(s.clone()), "{}", it.name);
+        assert_eq!(sent(&s), Some(s.clone()), "{}", it.name);
         // 每一种物品都可能磨损、起名字、带补丁
-        let s = Stack { damage: 3, title: Name::new("甲"), comps: components::load(r#"{"minecraft:max_stack_size":7}"#), ..s };
-        assert_eq!(sent(&s, &lv).stack, Some(s), "{}", it.name);
+        let s = Stack { damage: 3, ..s }.with_title(Name::new("甲")).with_comps(components::load(r#"{"minecraft:max_stack_size":7}"#));
+        assert_eq!(sent(&s), Some(s), "{}", it.name);
     }
     for (s, _) in specials() {
-        assert_eq!(sent(&s, &lv).stack, Some(s.clone()), "{}", s.name());
+        assert_eq!(sent(&s), Some(s.clone()), "{}", s.name());
     }
-    let tag = lv.pack(vec![Some(named("diamond"))]);
-    let s = Stack { tag, ..named("shulker_box") };
-    assert_eq!(sent(&s, &lv).stack, Some(s));
+    let s = named("shulker_box").with_contents(vec![Some(named("diamond"))]);
+    assert_eq!(sent(&s), Some(s));
 }
 
 // net-id-tables / 物品堆写内容不写编号 / 同一个进程：刚收过电就拆下来的机器，`received` 不是 0（`mek/storage.rs` 拆的时候没有清）
 #[test]
 fn 同一个进程_刚收过电的能量立方() {
-    let lv = Level::new(1);
-    let carried = |received| Carried { mek: Mek { energy: 5000, received, ..Mek::default() }, tanks: vec![], pack: 0 };
+    let carried = |received| Carried { mek: Mek { energy: 5000, received, ..Mek::default() }, tanks: vec![] };
     for received in [0, 40] {
         let s = named("ultimate_energy_cube").with_tech(ItemData::Mek(Box::new(carried(received))));
-        assert_eq!(sent(&s, &lv).stack, Some(s), "received = {received}");
+        assert_eq!(sent(&s), Some(s), "received = {received}");
     }
 }
 
-// ---------------- 装着东西的物品带着内容 ----------------
+// ---------------- 装着东西的物品把里面的写在自己身上 ----------------
 
-// net-id-tables / 装着东西的物品带着内容（潜影盒里的 3 种东西跟着物品发）
+// net-id-tables / 装着东西的物品把里面的写在自己身上（潜影盒里的 3 种东西跟着物品发）
 #[test]
 fn 潜影盒带着里面的东西() {
-    let mut lv = Level::new(1);
-    lv.pack(vec![Some(named("dirt"))]);
     let mut slots: Vec<Slot> = vec![None; 27];
     slots[0] = Some(Stack { count: 64, ..named("stone") });
     slots[13] = Some(Stack { count: 3, ..named("diamond") });
     slots[26] = Some(token());
-    let tag = lv.pack(slots.clone());
-    assert_eq!(tag, 2, "前提：前面还有一份别的");
-    let r = sent(&Stack { tag, ..named("shulker_box") }, &lv);
-    let [(n, items)] = r.inside.as_slice() else { panic!("要正好一份：{:?}", r.inside) };
-    assert_eq!((*n, items), (tag, &slots));
+    let r = sent(&named("shulker_box").with_contents(slots.clone())).expect("不是空的");
+    let items = r.contents();
+    assert_eq!(items, slots);
     let list: Vec<_> = items.iter().flatten().map(|s| (s.name(), s.count)).collect();
     assert_eq!(list, [("stone", 64), ("diamond", 3), ("firework_star", 1)]);
     check_token(&items[26].clone().expect("星"));
 }
 
-// net-id-tables / 装着东西的物品带着内容：通用机械的方块物品，包号在科技数据里（design.md D2）
+// net-id-tables / 装着东西的物品把里面的写在自己身上：通用机械的方块物品，同时带着科技数据
 #[test]
 fn 机器带着里面的东西() {
-    let mut lv = Level::new(1);
     let slots = vec![Some(Stack { count: 9, ..named("redstone") })];
-    let pack = lv.pack(slots.clone());
-    let data = ItemData::Mek(Box::new(Carried { mek: Mek { energy: 7, ..Mek::default() }, tanks: vec![], pack }));
-    let r = sent(&named("ultimate_energy_cube").with_tech(data), &lv);
-    assert_eq!(r.inside, [(pack, slots)]);
+    let data = ItemData::Mek(Box::new(Carried { mek: Mek { energy: 7, ..Mek::default() }, tanks: vec![] }));
+    let s = named("ultimate_energy_cube").with_tech(data).with_contents(slots.clone());
+    let r = sent(&s).expect("不是空的");
+    assert_eq!(r.contents(), slots);
+    assert_eq!(r, s);
 }
 
-// net-id-tables / 装着东西的物品带着内容 / 盒子里的盒子
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 盒子里的盒子
 #[test]
 fn 盒子里的盒子() {
-    let mut lv = Level::new(1);
-    let tools = vec![Some(Stack { count: 5, ..named("torch") }), None];
-    let small = lv.pack(tools.clone());
-    let toolbox = Stack { tag: small, ..named("toolbox") };
-    // 放两个一样的工具箱，里面的那份也只该写一次
-    let boxes = vec![Some(toolbox.clone()), None, Some(toolbox)];
-    let big = lv.pack(boxes.clone());
-    let s = Stack { tag: big, ..named("crate") };
-    let r = sent(&s, &lv);
-    assert_eq!(r.stack, Some(s));
-    let mut inside = r.inside;
-    inside.sort_by_key(|i| i.0);
-    assert_eq!(inside, [(small, tools), (big, boxes)]);
+    let torch = Stack { count: 5, ..named("torch") };
+    let toolbox = named("toolbox").with_contents(vec![Some(torch.clone())]);
+    let s = named("crate").with_contents(vec![None, Some(toolbox)]);
+    let i = write(&s);
+    let (data, id) = (bytes(&i), raw(|o| o.write_var_int(torch.id as i32)));
+    assert_eq!(data.windows(id.len()).filter(|w| *w == &id[..]).count(), 1, "工具箱里的只写一次");
+    let r = sent(&s).expect("不是空的");
+    let [None, Some(toolbox)] = r.contents() else { panic!("板条箱里的不对：{r:?}") };
+    assert_eq!((r.name(), toolbox.name(), toolbox.contents()), ("crate", "toolbox", &[Some(torch)][..]));
 }
 
-/// 带着 `n` 份内容的潜影盒，每份一个空格子。
-fn with_inside(n: usize) -> Result<Read, CodecError> {
-    let data = raw(|o| {
-        o.write_var_int(n as i32);
-        for i in 1..=n {
-            // 编号、1 格、空的
-            [i as i32, 1, 0].iter().for_each(|v| o.write_var_int(*v));
-        }
+// net-id-tables / 装着东西的物品把里面的写在自己身上 / 很多个装着东西的盒子
+#[test]
+fn 很多个装着东西的盒子() {
+    let boxes: Vec<Slot> = (1..=100).map(|count| Some(named("shulker_box").with_contents(vec![None, Some(Stack { count, ..named("dirt") }), Some(token())]))).collect();
+    let r = sent(&named("crate").with_contents(boxes.clone())).expect("不是空的");
+    assert_eq!(r.contents().len(), 100);
+    for (k, (got, want)) in r.contents().iter().zip(&boxes).enumerate() {
+        let got = got.as_ref().unwrap_or_else(|| panic!("第 {k} 个盒子没了"));
+        assert_eq!(got.contents()[1].as_ref().map(|s| (s.name(), s.count)), Some(("dirt", k as u8 + 1)));
+        assert_eq!(Some(got), want.as_ref());
+    }
+}
+
+// ---------------- 装着的东西的上限照原版 ----------------
+
+fn clientbound_play() -> Arc<ProtocolInfo> {
+    Protocols::game(Arc::default()).expect("包表建得起来").get(ConnectionProtocol::Play, PacketFlow::Clientbound).bind(None)
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（掉落物的一条物品元数据未超过消息上限）
+#[test]
+fn 掉落物元数据带着三兆字节的容器() {
+    const MIB: usize = 1 << 20;
+    let title = format!("rmc-review1-dropped-container-{}", "名".repeat(8 << 10));
+    let inside = named("stick").with_title(Name::new(&title));
+    let boxed = named("shulker_box").with_contents(vec![Some(inside); 128]);
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(feet, GameMode::Survival);
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    g.drops.spawn_item(feet + DVec3::Z * 3.0, DVec3::ZERO, boxed.clone(), 20);
+    server.receive(&mut g, &mut EmbeddedHooks);
+    server.send(&mut g);
+    client.tick(&mut ());
+    let mut packets = Vec::new();
+    client.process(&mut packets, |packets, event| match event {
+        ClientEvent::Packet(p) => packets.push(p),
+        ClientEvent::Bundle(all) => packets.extend(all),
+        ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
+        _ => {}
     });
-    read_with("shulker_box", "inside", data)
+
+    let mut added = packets.iter().filter_map(|p| p.get::<ClientboundAddEntity>());
+    let id = added.next().expect("应当收到掉落物的生成包").id;
+    assert!(added.next().is_none(), "前提：只生成了一个掉落物");
+    let play = clientbound_play();
+    let mut recovered = Vec::new();
+    for p in packets.iter().filter_map(|p| p.get::<ClientboundSetEntityData>()).filter(|p| p.id == id) {
+        let encoded = play.encode(p).expect("应当能编码收到的掉落物元数据包");
+        assert!(encoded.len() <= 8 * MIB, "掉落物元数据包有 {} 字节", encoded.len());
+        let packet = play.decode(&encoded).expect("应当能解码掉落物元数据包");
+        let metadata = packet.get::<ClientboundSetEntityData>().expect("解出来的仍是实体元数据包");
+        assert_eq!(metadata.id, id);
+        for entry in &metadata.packed_items {
+            if entry.id == item::STACK {
+                assert!((3 * MIB..4 * MIB).contains(&entry.value.len()), "物品元数据有 {} 字节，前提是 3 MiB 以上", entry.value.len());
+                let wire = item::read_stack(entry).expect("应当能读懂掉落物的物品元数据");
+                let dropped = stack::read(&wire).expect("应当能还原掉落物的物品堆").expect("掉落物应当带着物品");
+                recovered.push(dropped);
+            }
+        }
+    }
+    assert_eq!(recovered, [boxed], "应当收到掉落物的完整物品堆");
+    assert!(client.closed().is_none(), "客户端应当还连着");
 }
 
-// net-id-tables / 装着东西的物品带着内容 / 内容太多
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（接收停住时延后发送大掉落物）
 #[test]
-fn 内容太多() {
-    assert_eq!(MAX_INSIDE, 64);
-    assert_eq!(with_inside(64).expect("前提：64 份收得下").inside.len(), 64);
-    assert!(with_inside(65).is_err(), "65 份要当坏包");
+fn 接收停住时大掉落物按队列余量补发() {
+    use protocol::game::inventory::ClientboundSetCursorItem;
+    use server::sync::entity::{Class, wire};
+
+    const MIB: usize = 1 << 20;
+    const BUSY: usize = 16 * MIB;
+    const DROPS: usize = 6;
+    let title = format!("rmc-review1-dropped-container-{}", "名".repeat(8 << 10));
+    let inside = named("stick").with_title(Name::new(&title));
+    let boxed = named("shulker_box").with_contents(vec![Some(inside); 128]);
+    let contents = stack::write(&boxed);
+    let size = bytes(&contents).len();
+    assert!((3 * MIB..4 * MIB).contains(&size), "前提：单件容器有 3 MiB 多，实际 {size} 字节");
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(feet, GameMode::Survival);
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    let to = server.players[0].connection.clone();
+    // 六件容器本身放得进 16 MiB 加一件的上界，先用一条鼠标物品包占去一件的空间。
+    to.send(ClientboundSetCursorItem { contents }).expect("应当能预填发送队列");
+    let preload = to.queued_bytes();
+    let bound = BUSY + size + (64 << 10);
+    assert!((size..BUSY).contains(&preload), "前提：已占用一件容器的空间，实际排队 {preload} 字节");
+    assert!(preload + DROPS * size > bound, "前提：一次排入六件掉落物会超过上界");
+
+    for i in 0..DROPS {
+        let pos = feet + DVec3::new(i as f64, 0.0, 3.0);
+        g.drops.spawn_item(pos, DVec3::ZERO, boxed.clone(), 20);
+    }
+    let expected: BTreeSet<_> = g.drops.list.iter().map(|d| wire(Class::Drop, d.id)).collect();
+    assert_eq!(expected.len(), DROPS, "前提：六件掉落物各有编号");
+    for _ in 0..DROPS {
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "接收停住时排了 {queued} 字节，上界是 {bound} 字节");
+    }
+
+    let mut added = BTreeSet::new();
+    let mut received = BTreeSet::new();
+    for _ in 0..=2 * DROPS {
+        client.tick(&mut ());
+        let mut packets = Vec::new();
+        client.process(&mut packets, |packets, event| match event {
+            ClientEvent::Packet(p) => packets.push(p),
+            ClientEvent::Bundle(all) => packets.extend(all),
+            ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
+            _ => {}
+        });
+        for p in &packets {
+            if let Some(add) = p.get::<ClientboundAddEntity>().filter(|p| expected.contains(&p.id)) {
+                added.insert(add.id);
+            }
+            if let Some(data) = p.get::<ClientboundSetEntityData>().filter(|p| expected.contains(&p.id)) {
+                for entry in data.packed_items.iter().filter(|v| v.id == item::STACK) {
+                    assert!(added.contains(&data.id), "应先生成掉落物，再收到它的物品");
+                    let wire = item::read_stack(entry).expect("应当能读懂掉落物的物品元数据");
+                    let dropped = stack::read(&wire).expect("应当能还原掉落物的物品堆").expect("掉落物应当带着物品");
+                    assert_eq!(dropped, boxed, "掉落物 {} 应当带着完整容器", data.id);
+                    received.insert(data.id);
+                }
+            }
+        }
+        if received == expected {
+            break;
+        }
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+    }
+    assert_eq!(added, expected, "恢复接收后应生成全部掉落物");
+    assert_eq!(received, expected, "恢复接收后全部掉落物的物品元数据应到齐");
+    assert!(client.closed().is_none() && to.transport().closed().is_none(), "连接应当保持打开");
 }
 
-// net-id-tables / 装着东西的物品带着内容：自己写的不超过 64 份，对方不会当坏包
+/// 只读当前已经进接收队列的包，发送方由测试单独推进。
+fn 读取内存连接(client: &mut ClientConnection) -> Vec<protocol::Received> {
+    client.tick(&mut ());
+    let mut packets = Vec::new();
+    client.process(&mut packets, |packets, event| match event {
+        ClientEvent::Packet(p) => packets.push(p),
+        ClientEvent::Bundle(all) => packets.extend(all),
+        ClientEvent::Disconnected { reason, .. } => panic!("断开了：{reason}"),
+        _ => {}
+    });
+    packets
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（带大名字的普通掉落物也受排队限制）
 #[test]
-fn 写的时候最多_64_份() {
-    let mut lv = Level::new(1);
-    let boxes: Vec<Slot> = (1..=70).map(|count| Some(Stack { tag: lv.pack(vec![Some(Stack { count, ..named("dirt") })]), ..named("toolbox") })).collect();
-    let tag = lv.pack(boxes);
-    assert_eq!(lv.packs.len(), 71, "前提：70 份各不相同");
-    assert_eq!(sent(&Stack { tag, ..named("crate") }, &lv).inside.len(), 64);
+fn 接收停住时大名字的普通掉落物按余量补发() {
+    use server::sync::entity::{Class, wire};
+
+    const BUSY: usize = 16 << 20;
+    const DROPS: usize = 26;
+    let named_drop = named("stick").with_title(Name::new(&"名".repeat(1 << 18)));
+    let size = bytes(&stack::write(&named_drop)).len();
+    let bound = BUSY + size + (64 << 10);
+    assert!(named_drop.contents().is_empty() && size >= (768 << 10), "前提：单件普通物品仅名字就有约 768 KiB");
+    assert!(DROPS * size > bound, "前提：一批全发会超过排队上界");
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let mut g = Game::new(feet, GameMode::Survival);
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    let to = server.players[0].connection.clone();
+    for i in 0..DROPS {
+        let pos = feet + DVec3::new((i % 5) as f64, 0.0, 3.0 + (i / 5) as f64);
+        g.drops.spawn_item(pos, DVec3::ZERO, named_drop.clone(), 20);
+    }
+    let expected: BTreeSet<_> = g.drops.list.iter().map(|d| wire(Class::Drop, d.id)).collect();
+    assert_eq!(expected.len(), DROPS, "前提：每件掉落物各有编号");
+
+    // 前两轮只推进服务端，以便在不读包的情况下检查积压以及再次比较。
+    let mut added = BTreeSet::new();
+    let mut received = BTreeSet::new();
+    for round in 0..=2 * DROPS {
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "普通掉落物排了 {queued} 字节，上界是 {bound} 字节");
+        if round < 2 {
+            assert!(queued >= BUSY, "前提：接收停住时已达到积压线");
+            continue;
+        }
+        for p in 读取内存连接(&mut client) {
+            if let Some(p) = p.get::<ClientboundAddEntity>().filter(|p| expected.contains(&p.id)) {
+                added.insert(p.id);
+            }
+            if let Some(p) = p.get::<ClientboundSetEntityData>().filter(|p| expected.contains(&p.id)) {
+                for entry in p.packed_items.iter().filter(|v| v.id == item::STACK) {
+                    assert!(added.contains(&p.id), "应先生成掉落物，再收到它的物品");
+                    let wire = item::read_stack(entry).expect("应当能读懂掉落物数据");
+                    let actual = stack::read(&wire).expect("应当能还原物品").expect("掉落物应带着物品");
+                    assert!(actual == named_drop, "掉落物 {} 的物品应带着完整名字", p.id);
+                    received.insert(p.id);
+                }
+            }
+        }
+        if received == expected && to.queued_bytes() == 0 {
+            break;
+        }
+    }
+    assert_eq!(received, expected, "恢复接收后全部掉落物的物品应到齐");
+    assert_eq!(to.queued_bytes(), 0, "应当排空发送队列");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（盔甲架的三件大装备分批更新）
+#[test]
+fn 接收停住时盔甲架的三件大装备分批更新() {
+    use protocol::game::inventory::ClientboundSetCursorItem;
+    use server::sync::entity::{Class, wire};
+    use server::sync::object::{self, ALL, GEAR, Thing};
+    use sim::things::Stand;
+
+    const MIB: usize = 1 << 20;
+    const BUSY: usize = 16 * MIB;
+    let inside = named("stick").with_title(Name::new(&"名".repeat(10923)));
+    let boxed = named("shulker_box").with_contents(vec![Some(inside); 224]);
+    // 直接设置三格，用带内容的物品覆盖同步的大包分支。
+    let gear = ["胸口", "头上", "腿上"].map(|title| Some(boxed.clone().with_title(Name::new(title))));
+    let sizes = gear.each_ref().map(|s| bytes(&stack::write(s.as_ref().unwrap())).len());
+    assert!(sizes.iter().all(|s| (7 * MIB..7 * MIB + (64 << 10)).contains(s)), "前提：每件装备约 7 MiB，实际 {sizes:?} 字节");
+    let bound = BUSY + sizes.into_iter().max().unwrap() + (64 << 10);
+
+    let feet = DVec3::new(0.5, 64.0, 0.5);
+    let pos = feet + DVec3::Z * 3.0;
+    let mut g = Game::new(feet, GameMode::Survival);
+    g.lv.stands.push(Stand { pos, old: pos, vel: DVec3::ZERO, yaw: 0.0, gear: [None, None, None], hit: 0, on_ground: true, key: 0 });
+    let (mut server, mut client) = Server::embedded(GameProfile::offline("Player")).expect("内嵌的服务端建得起来");
+    let to = server.players[0].connection.clone();
+    server.receive(&mut g, &mut EmbeddedHooks);
+    server.send(&mut g);
+    let key = g.lv.stands[0].key;
+    let id = wire(Class::Object, key);
+    let initial = 读取内存连接(&mut client);
+    let add = initial.iter().find_map(|p| p.get::<ClientboundAddEntity>().filter(|p| p.id == id)).expect("前提：先收到空盔甲架的生成包");
+
+    let filler = stack::write(&boxed);
+    for _ in 0..2 {
+        to.send(ClientboundSetCursorItem { contents: filler.clone() }).expect("应当能预填发送队列");
+    }
+    let preload = to.queued_bytes();
+    assert!(preload < BUSY && preload + sizes[0] > BUSY, "前提：第一件装备就会越过积压线，已排 {preload} 字节");
+    assert!(preload + sizes.iter().sum::<usize>() > bound, "前提：三件一起发会超过排队上界");
+    g.lv.stands[0].gear = gear.clone();
+
+    let mut received = [None, None, None];
+    for round in 0..12 {
+        server.receive(&mut g, &mut EmbeddedHooks);
+        server.send(&mut g);
+        let queued = to.queued_bytes();
+        assert!(queued <= bound, "盔甲架装备排了 {queued} 字节，上界是 {bound} 字节");
+        if round == 0 {
+            assert!(queued >= BUSY, "前提：第一轮应已排入大装备");
+            continue;
+        }
+        for p in 读取内存连接(&mut client) {
+            if let Some(p) = p.get::<ClientboundSetEntityData>().filter(|p| p.id == id) {
+                for v in &p.packed_items {
+                    if v.id == ALL {
+                        let Thing::Stand(stand) = object::read(add.ty, key, pos, v, stack::read).expect("应当能还原盔甲架") else {
+                            panic!("应当收到盔甲架");
+                        };
+                        received = stand.gear;
+                    } else if let Some(dst) = v.id.checked_sub(GEAR).and_then(|k| received.get_mut(k as usize)) {
+                        let wire = item::read_stack(v).expect("应当能读懂单格装备数据");
+                        *dst = stack::read(&wire).expect("应当能还原单格装备");
+                    }
+                }
+            }
+        }
+        if received == gear && to.queued_bytes() == 0 {
+            break;
+        }
+    }
+    assert!(received == gear, "恢复接收后，三格都应收到各自的完整装备");
+    assert_eq!(to.queued_bytes(), 0, "应当排空发送队列");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（非物品数据仍受原来的上限约束）
+#[test]
+fn 非物品数据仍限两兆字节() {
+    const LIMIT: usize = 2 << 20;
+    assert_eq!(MAX_DATA, LIMIT);
+
+    let play = clientbound_play();
+    let value = Bytes::from(vec![0x2a; LIMIT]);
+    let mut packet = ClientboundSetEntityData { id: 1, packed_items: vec![DataValue { id: 0, serializer: 0, value: value.clone() }] };
+    let encoded = play.encode(&packet).expect("正好 2 MiB 的非物品元数据应当能编码");
+    let decoded = play.decode(&encoded).expect("正好 2 MiB 的非物品元数据应当能解码");
+    assert!(decoded.get::<ClientboundSetEntityData>().expect("实体元数据包").packed_items[0].value == value, "非物品元数据应当完整");
+
+    packet.packed_items[0].value = Bytes::from(vec![0x2a; LIMIT + 1]);
+    let oversized = &packet.packed_items[0].value;
+    assert!(play.encode(&packet).is_err(), "非物品元数据多一个字节也不能编码");
+    assert!(DATA.encode(&mut FriendlyByteBuf::new(), oversized).is_err(), "通用 DATA 的编码上限仍是 2 MiB");
+    let data = raw(|out| {
+        out.write_var_int(oversized.len() as i32);
+        out.write_bytes(oversized);
+    });
+    assert!(DATA.decode(&mut ByteReader::new(&data)).is_err(), "通用 DATA 的解码上限仍是 2 MiB");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 消息太大（掉落物年龄不能使用大物品序列化编号）
+#[test]
+fn 掉落物年龄拒绝物品序列化编号和多余字节() {
+    let play = clientbound_play();
+    let read_age = |serializer, value| {
+        let id = server::sync::entity::wire(server::sync::entity::Class::Drop, 1);
+        let packet = ClientboundSetEntityData { id, packed_items: vec![DataValue { id: item::AGE, serializer, value }] };
+        let encoded = play.encode(&packet).expect("前提：元数据包能编码");
+        let decoded = play.decode(&encoded).expect("前提：元数据包能解码到字段");
+        let data = decoded.get::<ClientboundSetEntityData>().expect("应当读到实体元数据包");
+        assert_eq!(data.packed_items, packet.packed_items, "前提：字段原样到了标量读取入口");
+        item::read_int(&data.packed_items[0])
+    };
+    assert_eq!(read_age(1, Bytes::from_static(&[42])).expect("正常年龄应当能读"), 42);
+    assert!(read_age(DataValue::LARGE_ITEM, Bytes::from_static(&[42])).is_err(), "合法的整数也不能用物品序列化编号");
+    assert!(read_age(1, Bytes::from_static(&[42, 0])).is_err(), "标量后面多一个字节也不能读");
+    assert!(read_age(DataValue::LARGE_ITEM, Bytes::from(vec![0; MAX_DATA + 1])).is_err(), "年龄不能借物品序列化编号绕过两兆字节上限");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 格数
+#[test]
+fn 格数() {
+    let boxed = |n: usize| {
+        let data = raw(|o| {
+            o.write_var_int(n as i32);
+            (0..n).for_each(|_| ITEM_STACK.encode(o, &write(&named("dirt"))).expect("写得成"));
+        });
+        read_with("shulker_box", "inside", data)
+    };
+    assert_eq!(MAX_CONTENTS, 256);
+    assert_eq!(boxed(256).expect("256 格收得下").expect("不是空的").contents(), vec![Some(named("dirt")); 256]);
+    assert!(boxed(257).is_err(), "257 格要当坏包");
+}
+
+/// 套了 `n` 层的板条箱，最里面是一颗钻石。直接写字节：自己写的不会超过上限。
+fn nested(n: usize) -> ItemStack {
+    let name = own("inside");
+    let around = |len: usize| raw(|o| {
+        // 1 格；里面：1 个板条箱、1 个组件，后面 `len` 个字节是它装着的
+        [1, 1, named("crate").id as i32, 1].iter().for_each(|v| o.write_var_int(*v));
+        o.write_identifier(name).expect("写得成");
+        o.write_var_int(len as i32);
+    });
+    let last = raw(|o| {
+        o.write_var_int(1);
+        ITEM_STACK.encode(o, &write(&named("diamond"))).expect("写得成");
+    });
+    // 长度从里往外才算得出来
+    let mut len = last.len();
+    let mut heads: Vec<Bytes> = Vec::new();
+    for _ in 1..n {
+        heads.push(around(len));
+        len += heads.last().expect("刚放进去").len();
+    }
+    let mut data = Vec::with_capacity(len);
+    heads.iter().rev().for_each(|h| data.extend_from_slice(h));
+    data.extend_from_slice(&last);
+    ItemStack { components: vec![(name, data.into())], ..ItemStack::new(named("crate").id, 1) }
+}
+
+/// 在栈只有 256 KiB 的线程里跑：按层数递归的话会用完。
+fn on_small_stack(body: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new().stack_size(256 << 10).spawn(body).expect("起不了线程").join().expect("线程里的断言");
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 点击包里的预测也要检查格数和层数
+#[test]
+fn 点击解包时检查预测物品的格数和层数() {
+    use protocol::game::inventory::{ContainerInput, ServerboundContainerClick};
+
+    let protocols = Protocols::game(Arc::default()).expect("包表建得起来");
+    let play = protocols.get(ConnectionProtocol::Play, PacketFlow::Serverbound).bind(None);
+    let boxed = |count: usize| {
+        let contents = raw(|o| {
+            o.write_var_int(count as i32);
+            for _ in 0..count {
+                ITEM_STACK.encode(o, &ItemStack::EMPTY).expect("空格能编码");
+            }
+        });
+        ItemStack { components: vec![(own("inside"), contents)], ..ItemStack::new(named("shulker_box").id, 1) }
+    };
+    for (limit, good, bad) in [("格数", boxed(MAX_CONTENTS), boxed(MAX_CONTENTS + 1)), ("层数", nested(MAX_DEPTH), nested(MAX_DEPTH + 1))] {
+        for carried in [false, true] {
+            for (stack, valid) in [(&good, true), (&bad, false)] {
+                let click = ServerboundContainerClick {
+                    container_id: 1,
+                    state_id: 7,
+                    slot_num: 0,
+                    button_num: 0,
+                    container_input: ContainerInput::Pickup,
+                    changed_slots: vec![(0, ItemStack::EMPTY), (1, if carried { ItemStack::EMPTY } else { stack.clone() })],
+                    carried_item: if carried { stack.clone() } else { ItemStack::EMPTY },
+                };
+                let encoded = play.encode(&click).expect("前提：点击包能编码");
+                let decoded = play.decode(&encoded).expect("前提：点击包能解码到动作入口");
+                assert_eq!(decoded.get::<ServerboundContainerClick>(), Some(&click));
+                let field = if carried { "鼠标上的物品" } else { "变化格的物品" };
+                if valid {
+                    let up = server::action::read(&decoded).expect("到上限的预测应当能读成动作");
+                    assert_eq!(up.state_id, Some(7));
+                } else {
+                    assert!(server::action::read(&decoded).is_none(), "{field}超出{limit}上限，应当在生成动作前拒绝");
+                }
+            }
+        }
+    }
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 层数
+#[test]
+fn 层数() {
+    assert_eq!(MAX_DEPTH, 512);
+    let (good, bad) = (nested(512), nested(513));
+    on_small_stack(move || {
+        let s = read(&good).expect("512 层收得下").expect("不是空的");
+        assert_eq!(write(&s), good, "再写出来一样");
+        let (mut depth, mut at) = (0, &s);
+        while let [Some(inner)] = at.contents() {
+            (depth, at) = (depth + 1, inner);
+        }
+        assert_eq!((depth, at.name()), (512, "diamond"));
+        // 在小栈里丢掉它
+        drop(s);
+        assert!(read(&bad).is_err(), "513 层要当坏包");
+    });
+}
+
+// net-id-tables / 装着的东西的上限照原版 / 套得非常深
+#[test]
+fn 套得非常深() {
+    let mut i = nested(330_000);
+    let len = i.components[0].1.len();
+    assert!((7 << 20..8 << 20).contains(&len), "前提：接近 8 MiB，现在 {len} 字节");
+    on_small_stack(move || {
+        assert!(read(&i).is_err(), "套了 33 万层");
+        // 整条消息也从网上来
+        let data = bytes(&i);
+        i = decode(&mut ByteReader::new(&data));
+        assert!(read(&i).is_err());
+    });
 }
 
 // ---------------- 坏的物品堆不收 ----------------
 
 /// 每一种组件都有的一批物品。
 pub(crate) fn every_component() -> Vec<ItemStack> {
-    let mut lv = Level::new(1);
-    let tag = lv.pack(vec![Some(named("diamond"))]);
-    let mut all: Vec<ItemStack> = specials().iter().map(|(s, _)| write(s, &lv)).collect();
-    all.push(write(&Stack { tag, ..named("shulker_box") }, &lv));
+    let mut all: Vec<ItemStack> = specials().iter().map(|(s, _)| write(s)).collect();
+    all.push(write(&named("shulker_box").with_contents(vec![Some(named("diamond"))])));
     let have: BTreeSet<&str> = all.iter().flat_map(component_names).collect();
     let want = ["damage", "title", "patch", "firework", "tech", "tag", "inside"];
     assert_eq!(have, BTreeSet::from(want), "前提：每一种组件都有");
@@ -362,7 +761,7 @@ fn 不存在的物品() {
         assert!(read(&i).is_err(), "{id}");
         // 盒子里面的也一样
         let data = raw(|o| {
-            [1, 1, 1].iter().for_each(|v| o.write_var_int(*v));
+            o.write_var_int(1);
             ITEM_STACK.encode(o, &i).expect("写得成");
         });
         assert!(read_with("shulker_box", "inside", data).is_err(), "盒子里的 {id}");
@@ -422,7 +821,7 @@ fn 组件放错了物品() {
 #[test]
 fn 数量超过_255() {
     let id = named("stone").id;
-    assert_eq!(read(&ItemStack::new(id, 255)).expect("前提：255 个收得下").stack, Some(Stack::new(id, 255)));
+    assert_eq!(read(&ItemStack::new(id, 255)).expect("前提：255 个收得下"), Some(Stack::new(id, 255)));
     for count in [256, i32::MAX] {
         assert!(read(&ItemStack::new(id, count)).is_err(), "{count}");
     }

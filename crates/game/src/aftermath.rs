@@ -57,7 +57,7 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
                 EquipmentSlot::OffHand => inv.hand(true),
                 s => &mut inv.armor[s as usize - EquipmentSlot::Feet as usize],
             };
-            if let Some(s) = slot.filter(|s| s.durability() > 0) {
+            if let Some(s) = slot.clone().filter(|s| s.durability() > 0) {
                 *slot = p.wear(s, n);
                 if slot.is_none() {
                     p.sound("entity.item.break", 1.0, 1.0, 0.0);
@@ -118,7 +118,7 @@ pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v
 /// 玩家 `who` 被 `dart` 这支箭射伤了以后（`AbstractArrow.doKnockback` 和打中以后的附魔）。
 pub(crate) fn shot(g: &mut crate::Game, v: &dyn View, who: u32, cause: Cause, dart: &Dart) {
     let all = g.lv.enchantments.clone();
-    let bow = |of: fn(&sim::item::Stack, &sim::enchantment::Enchantments, EquipmentSlot) -> Vec<Held>| dart.weapon.map_or_else(Vec::new, |s| of(&s, &all, EquipmentSlot::MainHand));
+    let bow = |of: fn(&sim::item::Stack, &sim::enchantment::Enchantments, EquipmentSlot) -> Vec<Held>| dart.weapon.clone().map_or_else(Vec::new, |s| of(&s, &all, EquipmentSlot::MainHand));
     let shooter = g.mobs.get(dart.owner).map(|m| (Being::mob(m), mob_owner(m)));
     let by_player = is_player(dart.owner);
     let src = Source::shot(cause, if by_player { Some(Being::some_player()) } else { shooter.map(|s| s.0) });

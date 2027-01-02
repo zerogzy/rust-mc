@@ -12,7 +12,7 @@ pub const REGEN_EXHAUSTION_INCREMENT: f32 = 6.0;
 pub const MAX_EXHAUSTION: f32 = 4.0;
 
 /// `FoodHelper.QueriedFoodResult`：一种食物的数值（默认值和修改后的一样）。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Queried {
     pub stack: Stack,
     /// `FoodProperties.nutrition`。

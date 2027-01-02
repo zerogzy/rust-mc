@@ -136,6 +136,10 @@ pub struct PayloadType {
     pub flow: PayloadFlow,
     /// 收到就处理，不等下一个世界刻（`HandlerThread.NETWORK`）。
     pub at_once: bool,
+    /// 这个客户端消息可能装有多件大物品，发送前按完整包的大小决定是否分片。
+    pub split: bool,
+    /// 两条相邻且尚未编码的快照，后一条能否完全替代前一条。
+    pub supersedes: Option<fn(&PayloadValue, &PayloadValue) -> bool>,
     pub encode: EncodePayload,
     pub decode: DecodePayload,
     /// 发往服务端的一定有。

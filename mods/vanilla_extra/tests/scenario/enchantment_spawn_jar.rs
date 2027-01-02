@@ -179,8 +179,8 @@ fn 打死了掉下来() {
     let want = [("minecraft:protection".to_string(), 2)];
     let mut c = hardest();
     c.ok(&format!("item replace entity @s weapon.mainhand with {}", text("iron_helmet", PROTECTION)));
-    let helmet = c.host.items[0];
-    carries(helmet, "iron_helmet", PROTECTION);
+    let helmet = c.host.items[0].clone();
+    carries(helmet.clone(), "iron_helmet", PROTECTION);
     let g = &mut c.host.game;
     let zombie = kind("zombie");
 
@@ -189,7 +189,7 @@ fn 打死了掉下来() {
     for _ in 0..300 {
         wipe(g);
         let id = g.mobs.spawn(zombie, NEAR, false, false);
-        g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet);
+        g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet.clone());
         let drops = g.kill(id, true);
         assert!(!g.mobs.get(id).unwrap().alive(), "前提：打死了");
         dropped.extend(drops.into_iter().filter(|s| s.name() == "iron_helmet"));
@@ -201,9 +201,9 @@ fn 打死了掉下来() {
 
     wipe(g);
     let id = g.mobs.spawn(zombie, NEAR, false, false);
-    g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet);
+    g.mobs.get_mut(id).unwrap().set_item_slot(EquipmentSlot::Head, helmet.clone());
     let mut drops = Drops::new();
-    drops.spawn_item(NEAR, DVec3::ZERO, dropped[0], 10);
+    drops.spawn_item(NEAR, DVec3::ZERO, dropped[0].clone(), 10);
     let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&g.player, &Default::default()), &drops, LevelData::default(), &g.mobs);
     let root = Root(testkit::temp_root("enchanted-gear"));
     testkit::write(&root.0, "w", &Default::default(), world).expect("写得成");
@@ -324,7 +324,7 @@ fn 变过来的不添装备也不附魔() {
     for name in ["zombie", "husk", "zombie_villager"] {
         for _ in 0..500 {
             let bare = spawned(g, name, None, Why::Conversion).gear();
-            assert_eq!(bare, [None; 6], "{name} 不添装备");
+            assert_eq!(bare, [const { None }; 6], "{name} 不添装备");
             let gear = spawned(g, name, Some("iron_sword"), Why::Conversion).gear();
             assert_eq!(gear.iter().flatten().count(), 5, "前提：带着的都在");
             assert!(!gear.iter().flatten().any(enchanted), "{name} 带过来的不附魔：{gear:?}");

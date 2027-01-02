@@ -53,6 +53,8 @@ pub struct BlockEntityType {
     pub copies_components: bool,
     /// 拆掉之前（26.3 `BlockEntity.preRemoveSideEffects`）：这一格已经是新方块，方块实体还在。
     pub pre_remove: Option<TickerFn>,
+    /// 方块实体作废时释放外部缓存；命令跳过拆除副作用时也要调用。
+    pub invalidate: Option<TickerFn>,
     /// 格子里的东西和自己的数据给看得到它的客户端（`BlockEntity.getUpdateTag`，原版默认是空的）。
     pub synced: bool,
     /// 上面那份里不带格子里的东西（只给有几格）。
@@ -81,7 +83,7 @@ pub type TickerFn = fn(&mut BlockCtx, IVec3, BlockId);
 impl BlockEntityType {
     /// 没有回调、没有自己的数据的容器类型。
     pub fn new(blocks: Vec<BlockKey>, slots: u8, title: &'static str) -> Self {
-        Self { blocks, slots, own_menu: false, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None, clone_item: None, renders_block: false, drops_components: None, nbt: None }
+        Self { blocks, slots, own_menu: false, title, on_open: None, on_close: None, on_leave: None, ticker: None, data: None, container: true, copies_name: false, copies_components: false, synced: false, hide_items: false, pre_remove: None, invalidate: None, clone_item: None, renders_block: false, drops_components: None, nbt: None }
     }
 
     /// 有自己菜单的容器类型：右键里用 [`BlockCtx::open_menu`] 打开，格子数 1..=54。

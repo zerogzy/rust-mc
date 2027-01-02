@@ -1291,13 +1291,16 @@ impl Edits<'_> {
         if let Some(b) = crate::item_behavior::of(s.id) {
             b.update_custom_block_entity_tag(&mut crate::behavior::BlockCtx { e: self }, p, &s);
         }
-        if !s.title.is_empty() && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
-            self.entity(p).title = s.title.clone();
+        if !s.title().is_empty() && (slots(kind(self.get(p))) > 0 || crate::block_entity::of_state(self.get(p)).is_some()) {
+            self.entity(p).title = s.title().clone();
         }
-        if let Some(items) = (s.tag as usize).checked_sub(1).and_then(|i| self.lv.packs.get(i)).cloned() {
-            self.entity(p).items = items;
+        if !s.contents().is_empty() {
+            let n = crate::level::slot_count(self.get(p));
+            if n > 0 {
+                self.entity(p).items = s.contents_sized(n);
+            }
         }
-        if !s.comps.is_empty() {
+        if !s.comps().is_empty() {
             self.unpack_components(p, &s);
         }
     }

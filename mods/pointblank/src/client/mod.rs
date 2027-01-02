@@ -429,7 +429,7 @@ impl Guns {
         }
         for (off, s) in [(false, hand), (true, side)] {
             if let (Some(h), Some(s)) = (self.hand(off), s)
-                && h.comps != s.comps
+                && h.comps != *s.comps()
             {
                 h.refresh(&s);
             }
@@ -499,7 +499,7 @@ impl Guns {
         let s = if off { inv.slots[PlayerItems::OFFHAND].clone() } else { inv.selected_stack() };
         if let (Some(h), Some(s)) = (self.hand(off), s)
             && h.id == s.id
-            && !(h.comps == s.comps && (h.b.endless() || h.m.ammo == h.b.loaded()))
+            && !(h.comps == *s.comps() && (h.b.endless() || h.m.ammo == h.b.loaded()))
         {
             h.refresh(&s);
         }

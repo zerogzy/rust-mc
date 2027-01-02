@@ -61,6 +61,7 @@ pub(super) fn blank(e: &mut Edits, p: IVec3, next: BlockId) {
     if matches!(kind(was), Kind::Tech | Kind::IeMultiblock) {
         e.changed(p, was, AIR);
     }
+    e.invalidate_entity(p, was);
     e.lv.entities.remove(&p);
     e.lv.tickers.remove(&p);
     e.lv.moving.remove(&p);

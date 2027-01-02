@@ -94,7 +94,7 @@ impl Play {
         assert!(g.cmd.engine.enchantments().len() >= 43, "前提：读到了 jar 里的附魔");
         g.player.on_ground = true;
         g.spawned = true;
-        (g.inv.items, g.inv.armor, g.inv.offhand) = ([None; 36], [None; 4], None);
+        (g.inv.items, g.inv.armor, g.inv.offhand) = ([const { None }; 36], [const { None }; 4], None);
         for rule in [Rule::SPAWN_MOBS, Rule::NATURAL_HEALTH_REGENERATION, Rule::ADVANCE_WEATHER] {
             assert!(g.lv.game_rules.set(rule, 0));
         }
@@ -117,7 +117,7 @@ impl Play {
     #[track_caller]
     pub fn hold(&mut self, item: &str, ench: Ench) {
         self.ok(&format!("item replace entity @s weapon.mainhand with {}", text(item, ench)));
-        carries(self.g.inv.items[0], item, ench);
+        carries(self.g.inv.items[0].clone(), item, ench);
         self.ready();
     }
 
@@ -126,7 +126,7 @@ impl Play {
     pub fn wear(&mut self, slot: &str, item: &str, ench: Ench) {
         self.ok(&format!("item replace entity @s armor.{slot} with {}", text(item, ench)));
         let k = SLOTS.iter().position(|s| *s == slot).expect("盔甲格的名字");
-        carries(self.g.inv.armor[k], item, ench);
+        carries(self.g.inv.armor[k].clone(), item, ench);
     }
 
     /// 四格都穿上 `material` 的，附魔都是 `ench`。
@@ -274,7 +274,7 @@ impl Play {
             }
             let of = |mob: bool| seen.iter().filter(|s| s.0 == mob).map(|s| (s.1, s.2)).collect::<Vec<_>>();
             assert_eq!(of(false), [("minecraft:mob_attack", 3.0)], "玩家只挨僵尸这一下，没有别的伤害");
-            let wear = self.g.inv.armor[2].expect("胸甲没了").damage;
+            let wear = self.g.inv.armor[2].clone().expect("胸甲没了").damage;
             let zombie = 20.0 - self.g.mobs.get(id).expect("僵尸没了").health;
             out.push(Blow { player, zombie, wear, back: of(true) });
         }
@@ -702,7 +702,7 @@ fn 荆棘() {
     }
 
     p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
-    let worn = p.g.inv.armor[2];
+    let worn = p.g.inv.armor[2].clone();
     // 只有玩家穿；两边都穿
     for (chest, armor) in [(None, 0.0), (worn, 8.0)] {
         let both = chest.is_some();
@@ -744,7 +744,7 @@ fn 打死了穿荆棘的不反伤() {
         p.ok("time set midnight");
         p.wear("chest", "diamond_chestplate", &[("thorns", 3)]);
         p.ready();
-        let chest = p.g.inv.armor[2];
+        let chest = p.g.inv.armor[2].clone();
         let id = p.mob(kind("zombie"), DVec3::new(0.5, 64.0, 1.7));
         let mut back = 0;
         for _ in 0..TRIES {
@@ -754,7 +754,7 @@ fn 打死了穿荆棘的不反伤() {
             };
             // 上一下打死时掉光了，再穿上
             alive(&mut p);
-            p.g.inv.armor[2] = chest;
+            p.g.inv.armor[2] = chest.clone();
             p.tick();
             alive(&mut p);
             let m = p.g.mobs.get_mut(id).unwrap();

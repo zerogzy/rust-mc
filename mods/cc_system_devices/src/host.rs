@@ -36,14 +36,14 @@ pub fn is_pocket(s: &Stack) -> bool {
 
 /// 物品带的编号、开着没有（`computercraft:computer_id`、`computercraft:on`）。
 pub fn item_state(s: &Stack) -> (Option<u32>, bool) {
-    let p = patch(&s.comps);
+    let p = patch(s.comps());
     let Some(c) = p.get(DATA).and_then(|t| t.as_ref()?.as_compound()) else { return (None, false) };
     let id = if let Some(Nbt::Int(i)) = c.get(ID) { Some(*i as u32) } else { None };
     (id, matches!(c.get(ON), Some(Nbt::Byte(1))))
 }
 
 pub fn set_item_state(s: &mut Stack, id: u32, on: bool) {
-    let mut c = patch(&s.comps).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
+    let mut c = patch(s.comps()).get(DATA).and_then(|t| t.as_ref()?.as_compound()).cloned().unwrap_or_default();
     c.insert(ID.into(), Nbt::Int(id as i32));
     if on {
         c.insert(ON.into(), Nbt::Byte(1));
@@ -252,7 +252,7 @@ impl Machines {
         let first = !std::mem::replace(&mut a.started, true);
         let moved = a.sent_pos != Some(block);
         a.sent_pos = Some(block);
-        let label = label_of(&s.title);
+        let label = label_of(s.title());
         if first && on {
             self.turn_on(id, Kind::Pocket, label.clone(), time);
         }
@@ -262,7 +262,7 @@ impl Machines {
         // updateItem：标签、开没开跟着电脑
         let now = self.look(id, time, &label);
         if now.label != label {
-            s.title = now.label.as_deref().map_or_else(Name::default, Name::new);
+            s.set_title(now.label.as_deref().map_or_else(Name::default, Name::new));
         }
         if new || now.on != on {
             set_item_state(s, id, now.on);
@@ -273,7 +273,7 @@ impl Machines {
     /// 右键口袋电脑（`PocketComputerItem.use`）：开机。返回编号。
     pub fn pocket_use(&mut self, s: &mut Stack, who: &modapi::player::Player, dimension: Identifier, time: u64) -> u32 {
         let id = self.pocket_tick(s, who, dimension, time);
-        self.turn_on(id, Kind::Pocket, label_of(&s.title), time);
+        self.turn_on(id, Kind::Pocket, label_of(s.title()), time);
         id
     }
 
@@ -444,7 +444,7 @@ pub fn level_tick(t: &mut LevelTick) {
 pub fn stack_of(entity: Option<&modapi::BlockEntity>) -> Option<Stack> {
     let mut s = Stack::named(COMPUTER, 1)?;
     let b = entity?;
-    s.title = b.title.clone();
+    s.set_title(b.title.clone());
     if let Some(id) = b.extra.get::<Unit>().and_then(|u| u.id) {
         set_item_state(&mut s, id, false);
     }
@@ -456,7 +456,7 @@ pub fn placed(e: &mut Edits, p: IVec3, s: &Stack) {
     let id = item_state(s).0;
     if let Some(u) = unit_mut(e, p) {
         u.id = id;
-        e.entity(p).title = s.title.clone();
+        e.entity(p).title = s.title().clone();
     }
 }
 

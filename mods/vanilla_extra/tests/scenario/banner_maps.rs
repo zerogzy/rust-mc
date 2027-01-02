@@ -16,7 +16,7 @@ use world::{AIR, STONE, reg};
 
 /// 叫 `name` 的 `color` 色旗帜；空的是没起名。
 fn named(color: &str, name: &str) -> Stack {
-    Stack { title: Name::new(name), ..stack(&format!("{color}_banner"), 1) }
+    stack(&format!("{color}_banner"), 1).with_title(Name::new(name))
 }
 
 /// 新建一张中心在 (x, z) 那一片的地图，返回编号。
@@ -90,7 +90,7 @@ fn explorer_maps_mark_banners_too() {
     let item = Some(Stack { tag: map, ..stack("plains_village_map", 1) });
     for want in [1, 0] {
         go(&mut g, SPOT);
-        g.inv.items[0] = item;
+        g.inv.items[0] = item.clone();
         use_on(&mut g, &mut w, SPOT, -IVec3::Z);
         tick(&mut g, &mut w);
         assert_eq!(marks(&g, map).len(), want, "点一下加上，再点一下去掉");

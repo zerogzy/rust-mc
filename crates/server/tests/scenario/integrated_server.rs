@@ -559,6 +559,8 @@ fn init_ping(r: &mut Registrar) {
         version: "1".into(),
         optional: true,
         at_once: false,
+        split: false,
+        supersedes: None,
         flow: PayloadFlow::Both,
         encode: Arc::new(|_| Err("同进程的不该编码".into())),
         decode: Arc::new(|_| Err("同进程的不该解码".into())),

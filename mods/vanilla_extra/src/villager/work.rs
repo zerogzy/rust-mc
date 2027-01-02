@@ -86,13 +86,13 @@ fn make_bread(c: &mut GoalCtx) {
     let mut left = n * 3;
     // removeItemType：从最后一格往前拿
     for i in (0..8).rev() {
-        if let Some(s) = inventory.0[i].filter(|s| s.name() == "wheat") {
+        if let Some(s) = inventory.0[i].as_ref().filter(|s| s.name() == "wheat") {
             let take = left.min(s.count);
             inventory.remove(i, take);
             left -= take;
         }
     }
-    let put = inventory.add(bread);
+    let put = inventory.add(bread.clone());
     if let Some(rest) = bread.with(n - put) {
         c.spawn_at_location(rest);
     }
@@ -110,13 +110,14 @@ fn compost_items(c: &mut GoalCtx, p: IVec3) {
         if left <= 0 {
             break;
         }
-        let Some(s) = me(c).inventory.0[i] else { continue };
+        let Some(s) = me(c).inventory.0[i].as_ref() else { continue };
         let Some(k) = COMPOSTABLE.iter().position(|n| *n == s.name()) else { continue };
         seen[k] += s.count as i32;
         let n = (seen[k] - 10).min(left).min(s.count as i32);
+        let item = s.id;
         left -= n.max(0);
         for _ in 0..n {
-            if let Some(l) = c.compost(level, s.id) {
+            if let Some(l) = c.compost(level, item) {
                 level = l;
                 me(c).inventory.remove(i, 1);
             }
@@ -239,7 +240,7 @@ impl Behavior for HarvestFarmland {
             }
             if c.block(p) == AIR && Self::on_farmland(c, p) {
                 let inventory = &me(c).inventory.0;
-                let seed = inventory.iter().enumerate().find_map(|(i, s)| Some((i, crop_of(&s.filter(plantable)?)?)));
+                let seed = inventory.iter().enumerate().find_map(|(i, s)| Some((i, crop_of(s.as_ref().filter(|s| plantable(s))?)?)));
                 if let Some((i, crop)) = seed {
                     c.set_block(p, crop);
                     c.play_sound_at(p.as_dvec3(), "minecraft:item.crop.plant", 1.0, 1.0);
@@ -325,7 +326,7 @@ impl Behavior for UseBonemeal {
             self.aim(c);
         }
         let Some(p) = self.crop.filter(|p| now >= self.next_cycle && near_center(c, *p, 1.0)) else { return };
-        let slot = me(c).inventory.0.iter().position(|s| s.is_some_and(|s| s.name() == "bone_meal"));
+        let slot = me(c).inventory.0.iter().position(|s| s.as_ref().is_some_and(|s| s.name() == "bone_meal"));
         if let Some(i) = slot.filter(|_| c.crop_ripe(p) == Some(false)) {
             me(c).inventory.remove(i, 1);
             c.grow_crop(p);

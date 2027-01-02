@@ -360,7 +360,7 @@ impl Screen {
             // AnvilScreen.onNameChanged：空着的不发；没起过名的和原来的名字一样就算没起
             if let Some(s) = s {
                 let mut name = self.name.text();
-                if s.title.is_empty() && name == self.plain {
+                if s.title().is_empty() && name == self.plain {
                     name.clear();
                 }
                 self.rename(p, name);
@@ -772,7 +772,7 @@ impl Screen {
         let q = self.search.trim().to_lowercase();
         if self.tab == Tab::Search && !q.is_empty() {
             // 原版搜的是整个提示框（`SessionSearchTrees.updateCreativeTooltips`）：带组件的（附魔书）和按内容起名字的（药水）在这里看它的每一行
-            let lines = |s: &Stack| (!s.comps.is_empty() || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
+            let lines = |s: &Stack| (!s.comps().is_empty() || sim::item_behavior::name(s).is_some()) && stack_lines(gui, s).iter().any(|l| l.0.to_lowercase().contains(&q));
             self.grid.retain(|s| gui.item_name(s.id).to_lowercase().contains(&q) || reg().item_of(s.id).is_some_and(|i| i.name.contains(&q)) || lines(s));
         }
         self.grid_for = Some((self.tab, self.search.clone()));
@@ -1796,13 +1796,13 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
     let own = sim::components::name(s, &words);
     let color = gui.name_color(s);
     let name = if own.is_some() { gui.stack_name(s) } else { gui.item_name(s.id) };
-    let mut lines = vec![(if s.title.is_empty() { name } else { format!("§o{name}") }, color)];
+    let mut lines = vec![(if s.title().is_empty() { name } else { format!("§o{name}") }, color)];
     // SurveyResultItem.getName：金色
-    if s.name() == "survey_result" && s.title.is_empty() {
+    if s.name() == "survey_result" && s.title().is_empty() {
         lines[0].1 = 0xFFFF_AA00;
     }
     // ProjectorItem.getName：金色；选了多方块是“投影仪：名字”
-    if s.name() == "projector" && s.title.is_empty() {
+    if s.name() == "projector" && s.title().is_empty() {
         if let Some(n) = crate::projector::name(gui, s) {
             lines[0].0 = n;
         }
@@ -1943,7 +1943,7 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             lines.push((format!("{} {}", gui.tr("item.minecraft.firework_rocket.flight"), f.flight), 0xFFAA_AAAA));
             f.bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines));
         }
-        "firework_star" if s.tag != 0 => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
+        "firework_star" => s.firework().bursts.iter().for_each(|b| burst_lines(gui, b, &mut lines)),
         // MapId.addToTooltip：结果格里还没建新图的不写编号
         _ if s.tag != 0 && sim::map::is_map(s) => {
             let id = sim::rules::map_id(s.tag);
@@ -1955,19 +1955,27 @@ pub fn stack_lines(gui: &Gui, s: &Stack) -> Vec<(String, u32)> {
             }
         }
         // ToolboxItem.getTooltipImage（BundleTooltip）：里面的东西，每组一行
-        "toolbox" if s.tag != 0 => {
-            let items = sim::tech::toolbox::contents(&crate::gui::PACKS.read().unwrap(), s);
-            let n = items.iter().flatten().count();
-            for t in items.iter().flatten().take(8) {
+        "toolbox" if !s.contents().is_empty() => {
+            let n = s.contents().iter().flatten().count();
+            for t in s.contents().iter().flatten().take(8) {
                 lines.push((format!("{} ×{}", gui.item_name(t.id), t.count), 0xFFAA_AAAA));
             }
             if n > 8 {
                 lines.push((format!("… +{}", n - 8), 0xFFAA_AAAA));
             }
         }
-        n if n.ends_with("shulker_box") && s.tag != 0 => {
-            let t = gui.tr("container.shulkerBox");
-            lines.push((format!("{t} …"), 0xFFAA_AAAA));
+        n if n.ends_with("shulker_box") && !s.contents().is_empty() && sim::components::shown(s, "minecraft:container") => {
+            // ItemContainerContents.addToTooltip：数有东西的格子，不把同一种合起来。
+            let mut items = s.contents().iter().flatten();
+            for item in items.by_ref().take(5) {
+                let name = gui.stack_name(item);
+                lines.push((gui.fill("item.container.item_count", &[&item.count.to_string(), &name]), 0xFFAA_AAAA));
+            }
+            let more = items.count();
+            if more > 0 {
+                let t = gui.fill("item.container.more_items", &[&more.to_string()]);
+                lines.push((format!("§o{t}"), 0xFFAA_AAAA));
+            }
         }
         _ => {}
     }
@@ -2368,7 +2376,7 @@ mod tests {
         };
         for (hide, more) in [(true, false), (false, true)] {
             let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{{hide_tooltip:{hide}}}}}"));
-            game.inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
+            game.inv.items[0] = Stack::named("stone", 1).map(|s| s.with_comps(comps));
             verts(&game, true);
             let (over, beside) = (verts(&game, true), verts(&game, false));
             assert_eq!(over > beside, more, "hide_tooltip:{hide}：指着它 {over}，指着旁边 {beside}");
@@ -2383,11 +2391,31 @@ mod tests {
         for (display, hidden) in [("{hide_tooltip:true}", true), ("{hide_tooltip:false}", false), (r#"{hidden_components:["lore"]}"#, false)] {
             let comps = sim::components::load(&format!("{{\"minecraft:tooltip_display\":{display}}}"));
             assert!(!comps.is_empty(), "前提：{display} 读得懂");
-            inv.items[0] = Stack::named("stone", 1).map(|s| Stack { comps, ..s });
+            inv.items[0] = Stack::named("stone", 1).map(|s| s.with_comps(comps));
             assert_eq!(sc.untold(&inv, i), hidden, "{display}");
         }
         inv.items[0] = None;
         assert!(!sc.untold(&inv, i), "空格子");
+    }
+
+    /// 隐藏容器组件时，潜影盒提示保留名称，省略物品和剩余格数。
+    #[test]
+    fn 潜影盒提示能单独隐藏容器组件() {
+        let gui = Gui::new(None, None, "zh_cn");
+        let 物品 = Stack::named("stone", 3).expect("应有石头");
+        let 空盒 = Stack::named("shulker_box", 1).expect("应有潜影盒");
+        let 装满的盒 = 空盒.clone().with_contents(vec![Some(物品.clone()); 6]);
+        let 可见行 = stack_lines(&gui, &装满的盒);
+        let 物品行 = gui.fill("item.container.item_count", &["3", &gui.stack_name(&物品)]);
+        let 余量行 = format!("§o{}", gui.fill("item.container.more_items", &["1"]));
+        assert_eq!(可见行.iter().filter(|(文字, _)| 文字 == &物品行).count(), 5, "前提：列出前五格物品");
+        assert!(可见行.iter().any(|(文字, _)| 文字 == &余量行), "前提：还有一格的提示");
+
+        let 组件 = sim::components::load(r#"{"minecraft:tooltip_display":{hidden_components:["minecraft:container"]}}"#);
+        assert!(!组件.is_empty(), "前提：提示框组件能读入");
+        let 隐藏的盒 = 装满的盒.clone().with_comps(组件);
+        assert_eq!(隐藏的盒.contents(), 装满的盒.contents(), "隐藏提示不应清空盒中物品");
+        assert_eq!(stack_lines(&gui, &隐藏的盒), stack_lines(&gui, &空盒), "应保留盒子名称，省略容器的提示行");
     }
 
     #[test]
@@ -2395,7 +2423,7 @@ mod tests {
         let pick = Stack::named("iron_pickaxe", 1).unwrap();
         assert_eq!(forge(Some(pick.clone()), None, "铁镐", "铁镐").0, None); // 没改
         let named = forge(Some(pick.clone()), None, "老伙计", "铁镐").0.unwrap();
-        assert_eq!(named.title.as_str(), "老伙计");
+        assert_eq!(named.title().as_str(), "老伙计");
         assert_eq!(forge(Some(named.clone()), None, "老伙计", "铁镐").0, None);
         assert_eq!(forge(Some(named), None, "", "铁镐").0, Some(pick.clone())); // 清空 = 去掉名字
         let worn = Stack { damage: 200, ..pick.clone() };

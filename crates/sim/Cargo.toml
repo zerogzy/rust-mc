@@ -11,6 +11,8 @@ levelgen = { path = "../levelgen" }
 modjar = { path = "../modjar" }
 profile.workspace = true
 serde.workspace = true
+# 共享数据的去重表：锁一次又找又放，按指针删（src/shared.rs）
+hashbrown = { version = "0.17", default-features = false }
 serde_json.workspace = true
 # 读模组的 toml 配置文件（只解析；写出照 night-config 的格式自己写，见 src/hooks/config/toml.rs）
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }

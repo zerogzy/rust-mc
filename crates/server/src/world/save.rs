@@ -21,7 +21,7 @@
 pub mod players;
 
 pub use ::game::stored::{FireworkData, Item};
-use ::game::stored::{TagKind, kind};
+
 pub use players::{PlayerFile, UuidText};
 use ::game::Drops;
 use ::game::inventory::{Inventory, Slot, Stack};
@@ -29,6 +29,7 @@ use glam::IVec3;
 use serde::{Deserialize, Serialize};
 use sim::cloud::Cloud;
 use sim::gamerules::Difficulty;
+use sim::item::MAX_CONTENTS;
 use sim::level::{BlockEntity, Falling, Level, Moving, Sign, TICK_UNKNOWN, Tnt};
 use sim::mob::monster::EquipmentSlot;
 use sim::mob::poi::PackedPoi;
@@ -165,19 +166,50 @@ fn region_of(c: Col) -> Region {
 }
 
 pub fn pack(s: Slot) -> Option<Item> {
-    s.map(|s| {
-        // 哪种物品的 tag 指着哪张表：和网络上的写法共用一个判断
-        let is = |k: TagKind| s.tag != 0 && kind(&s) == k;
-        let f = is(TagKind::Firework).then(|| s.firework());
-        let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
-        let tech = if is(TagKind::Tech) { sim::tech::data_text(&s) } else { String::new() };
-        let tag = if f.is_some() || !tech.is_empty() {
-            0
-        } else {
-            s.tag
-        };
-        Item { id: item_name(s.id), count: s.count, damage: s.damage as u32, tag, title: s.title.as_str().into(), firework, tech, components: sim::components::save(&s.comps) }
-    })
+    s.map(|s| Item { inside: inside(&s), ..alone(&s) })
+}
+
+/// 不管装着的东西。
+fn alone(s: &Stack) -> Item {
+    let f = (!s.firework_ref().is_plain()).then(|| s.firework());
+    let firework = f.map(|f| FireworkData { flight: f.flight, bursts: f.bursts.iter().map(|b| (b.shape, b.colors.clone(), b.fade.clone(), b.trail, b.twinkle)).collect() });
+    Item {
+        id: item_name(s.id),
+        count: s.count,
+        damage: s.damage as u32,
+        tag: s.tag,
+        title: s.title().as_str().into(),
+        firework,
+        tech: sim::tech::data_text(s),
+        components: sim::components::save(s.comps()),
+        inside: Vec::new(),
+        holds: 0,
+    }
+}
+
+/// [`Item::inside`]。不递归：套得深的会用光栈。
+fn inside(s: &Stack) -> Vec<Vec<Option<Item>>> {
+    if s.contents().is_empty() {
+        return Vec::new();
+    }
+    let holding = |v: &'_ Stack| !v.contents().is_empty();
+    // 里面的都排好了才轮到自己，倒过来就是外面的在前
+    let (mut order, mut done) = (Vec::new(), HashMap::new());
+    let mut todo = vec![s];
+    while let Some(&s) = todo.last() {
+        if !done.contains_key(&s.contents_id()) {
+            let more = todo.len();
+            todo.extend(s.contents().iter().flatten().filter(|s| holding(s) && !done.contains_key(&s.contents_id())));
+            if todo.len() > more {
+                continue;
+            }
+            done.insert(s.contents_id(), order.len());
+            order.push(s);
+        }
+        todo.pop();
+    }
+    let nth = |s: &Stack| if holding(s) { (order.len() - done[&s.contents_id()]) as u32 } else { 0 };
+    order.iter().rev().map(|s| s.contents().iter().map(|s| s.as_ref().map(|s| Item { holds: nth(s), ..alone(s) })).collect()).collect()
 }
 
 fn firework_of(f: &FireworkData) -> sim::item::Firework {
@@ -212,18 +244,51 @@ pub fn item_name(id: world::BlockId) -> String {
 
 pub fn unpack(i: &Option<Item>) -> Slot {
     let i = i.as_ref()?;
+    // 从最后一份读起，里面的物品装着的那份在后面，已经读好了。每份放在一件物品里，装的时候不用抄
+    let count = i.inside.len();
+    let mut read: Vec<Stack> = Vec::new();
+    for items in i.inside.iter().rev() {
+        let slot = |i: &Option<Item>| {
+            let i = i.as_ref()?;
+            if i.holds == 0 {
+                return unpack_alone(i);
+            }
+            let Some(inside) = (count.checked_sub(i.holds as usize)).filter(|&n| n < read.len()).map(|n| &read[n]) else {
+                world::log::warn_once(format!("存档里的物品 {} 装着第 {} 份东西，不对，丢掉", i.id, i.holds));
+                return None;
+            };
+            let mut s = unpack_alone(i)?;
+            s.share_contents(inside);
+            Some(s)
+        };
+        if items.len() > MAX_CONTENTS {
+            world::log::warn_once(format!("存档里的物品 {} 装着 {} 格东西，多出来的丢掉", i.id, items.len()));
+        }
+        let slots = items.iter().take(MAX_CONTENTS).map(slot).collect();
+        read.push(Stack::new(1, 1).with_contents(slots));
+    }
+    let mut s = unpack_alone(i)?;
+    if let Some(inside) = read.last() {
+        s.share_contents(inside);
+    }
+    Some(s)
+}
+
+/// 不管装着的东西。
+fn unpack_alone(i: &Item) -> Slot {
     if i.count == 0 {
         return None;
     }
     let id = item_named(&i.id)?;
-    let s = Stack { damage: i.damage as u16, title: sim::item::Name::new(&i.title), comps: sim::components::load(&i.components), ..Stack::new(id, i.count) };
-    Some(match (sim::tech::data_from_text(&i.tech), &i.firework) {
-        (Some(d), _) => s.with_tech(d),
-        // 写了科技数据但读不懂
-        _ if !i.tech.is_empty() => s,
-        (_, Some(f)) => s.with_firework(&firework_of(f)),
-        _ => Stack { tag: i.tag, ..s },
-    })
+    let mut s = Stack { damage: i.damage as u16, tag: i.tag, ..Stack::new(id, i.count) }.with_title(sim::item::Name::new(&i.title)).with_comps(sim::components::load(&i.components));
+    // 读不懂的科技数据丢掉
+    if let Some(d) = sim::tech::data_from_text(&i.tech) {
+        s = s.with_tech(d);
+    }
+    if let Some(f) = &i.firework {
+        s = s.with_firework(&firework_of(f));
+    }
+    Some(s)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -295,7 +360,7 @@ impl CloudData {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct LevelData {
-    /// 这一项和 `packs`、`weather`、`maps` 是几个世界共用的：写盘前挪到 `world.json`（[`DimensionData::detach`]）。
+    /// 这一项和 `weather`、`maps` 是几个世界共用的：写盘前挪到 `world.json`（[`DimensionData::detach`]）。
     #[serde(skip_serializing_if = "is_default")]
     pub(super) time: u64,
     blocks: Vec<Inside>,
@@ -310,8 +375,6 @@ pub struct LevelData {
     /// `ticks` 里从旧存档读进来、到现在还没到点的方块计划刻（不知道是谁排的，到点时是模组方块就调）的下标。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tick_unknown: Vec<usize>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    packs: Vec<Vec<Option<Item>>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     ender: Vec<Option<Item>>,
     /// (位置, 速度, 方块, 落了几刻)
@@ -525,7 +588,6 @@ impl LevelData {
             tick_types: true,
             tick_blocks: waiting.iter().enumerate().filter(|(_, t)| t.4 < TICK_UNKNOWN).map(|(i, t)| (i, world::reg().blocks[t.4 as usize].ident.as_str().to_string())).collect(),
             tick_unknown: waiting.iter().enumerate().filter(|(_, t)| t.4 == TICK_UNKNOWN).map(|(i, _)| i).collect(),
-            packs: if shared { lv.packs.iter().map(|v| items(v)).collect() } else { Vec::new() },
             ender: if shared { items(&lv.ender) } else { Vec::new() },
             falling: {
                 let logs = lv.timber.iter().flat_map(|t| t.logs()).map(|(p, id)| (p.to_array(), [0.0; 3], world::name_of(id), 0));
@@ -572,7 +634,6 @@ impl LevelData {
             (w.raining, w.thundering, w.rain_time, w.thunder_time) = (s.raining, s.thundering, s.rain_time, s.thunder_time);
             lv.prepare_weather(s.raining, s.thundering);
         }
-        lv.packs = self.packs.iter().map(|v| items(v)).collect();
         lv.wirenet = sim::tech::wire::Net::load(&self.wires);
         lv.veins = self.veins.clone();
         lv.vein_chunks = self.vein_chunks.iter().map(|&[x, z]| (x, z)).collect();
@@ -826,8 +887,6 @@ struct SharedLevel {
     time: u64,
     weather: WeatherData,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    packs: Vec<Vec<Option<Item>>>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     maps: Vec<MapData>,
 }
 
@@ -876,7 +935,7 @@ impl DimensionData {
     /// 共用的那几项拿走，剩下的才是这个维度的 `level.json`。
     fn detach(&mut self) -> SharedLevel {
         let l = &mut self.level;
-        SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), packs: std::mem::take(&mut l.packs), maps: std::mem::take(&mut l.maps) }
+        SharedLevel { time: std::mem::take(&mut l.time), weather: std::mem::take(&mut l.weather), maps: std::mem::take(&mut l.maps) }
     }
 }
 /// 一个兴趣点（`PoiRecord.Packed`，字段名照原版）。
@@ -927,6 +986,7 @@ struct SnapshotData {
 /// 装上模组附件里物品、方块、生物的写法，和存档里别处的一样（烟花、枪、染色都留着，ftb-essentials-mod design.md D1、
 /// carryon-logic design.md D4）。方块、生物身上的附件按 `hooks`（启动时那份总线）认。读存档之前调，进程里第一次有效。
 pub fn install_codecs(hooks: &Arc<sim::hooks::Hooks>) {
+    crate::stack::init();
     use sim::hooks::{BlockSnapshot, SnapshotCodec};
     static HOOKS: std::sync::OnceLock<Arc<sim::hooks::Hooks>> = std::sync::OnceLock::new();
     let _ = HOOKS.set(hooks.clone());
@@ -1164,7 +1224,7 @@ impl WorldData {
     /// 拼回来。
     fn attach(&mut self, mut d: DimensionData) {
         let s = std::mem::take(&mut self.shared);
-        (d.level.time, d.level.weather, d.level.packs, d.level.maps) = (s.time, s.weather, s.packs, s.maps);
+        (d.level.time, d.level.weather, d.level.maps) = (s.time, s.weather, s.maps);
         self.overworld = d;
     }
 

@@ -203,7 +203,7 @@ impl Controller {
             return Vec::new();
         }
         self.send_actions();
-        self.replica.inventory.shadow(&mut self.game, &self.replica.items);
+        self.replica.inventory.shadow(&mut self.game);
         self.game.menu.enchantments = self.replica.enchantments.clone();
         self.replica.block_entities.shadow(self.replica.inventory.menu.id != 0, &mut self.game.lv);
         screens
@@ -1131,12 +1131,12 @@ pub fn send_actions(game: &mut Game, replica: &mut crate::replica::Replica, loca
         if matches!(a, ::game::Action::ContainerClose { container_id } if container_id != inventory.menu.id) {
             continue;
         }
-        if let Some(p) = server::action::write(&a, inventory.state_id, &game.lv) {
+        if let Some(p) = server::action::write(&a, inventory.state_id) {
             // 发不出去的已经断了
             let _ = local.connection.send_any(p);
             inventory.sent(&a);
         } else if let ::game::Action::Ui(u) = &a {
-            server::payloads::send_ui_from(local.connection.handle(), u.clone(), &game.lv);
+            server::payloads::send_ui(local.connection.handle(), u.clone());
             inventory.sent(&a);
         }
     }

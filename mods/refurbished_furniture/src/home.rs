@@ -202,6 +202,7 @@ pub struct Home {
 pub struct Parcel {
     pub from: String,
     pub note: String,
+    #[serde(default)]
     pub items: SavedStacks,
 }
 

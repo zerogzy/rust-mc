@@ -5,7 +5,7 @@ use super::{Scene, Viewer};
 use super::entity::{Class, Track, remove, wire};
 use super::interest::{self, Interest};
 use super::inventory::MAX_EXTRA;
-use super::item::put_stack;
+use super::item::item_value;
 use game::inventory::Inventory;
 use game::someone::Person;
 use protocol::game::entity::*;
@@ -13,7 +13,6 @@ use protocol::game::misc::{ClientboundSwingAnimation, SwingAnimation, SwingAnima
 use protocol::game::types::{InteractionHand, ItemStack};
 use protocol::{ByteReader, CodecError, ConnectionHandle, FriendlyByteBuf, Uuid};
 use sim::item::Slot;
-use sim::level::Level;
 use sim::player::GameMode;
 use sim::player::shown::{Items, coast, item};
 use std::collections::HashMap;
@@ -58,15 +57,20 @@ fn put_int(id: usize, n: i32) -> DataValue {
     DataValue { id: id as u8, serializer: 0, value: o.into_vec().into() }
 }
 
-fn put_worn(k: usize, s: &Slot, lv: &Level) -> DataValue {
-    let value = s.as_ref().map(|s| put_stack(s, lv).value).unwrap_or_default();
-    DataValue { id: (WORN + k) as u8, serializer: 1, value }
+fn put_worn(k: usize, s: &Slot) -> DataValue {
+    let value = s.as_ref().map(|s| crate::stack::encode(&crate::stack::write(s))).unwrap_or_default();
+    item_value((WORN + k) as u8, 1, value)
 }
 
 pub fn read(v: &DataValue) -> Result<Value, CodecError> {
     let id = v.id as usize;
     if id < item::COUNT {
-        return Ok(Value::Item(id, ByteReader::new(&v.value).read_var_int()?));
+        let mut i = ByteReader::new(&v.value);
+        let n = i.read_var_int()?;
+        if v.serializer != 0 || i.remaining() != 0 {
+            return Err(CodecError::new("玩家整数状态的编码不对"));
+        }
+        return Ok(Value::Item(id, n));
     }
     match id.checked_sub(WORN) {
         Some(k) if k < WORN_MAX => Ok(Value::Worn(k, if v.value.is_empty() { None } else { Some(super::item::read_stack(v)?) })),
@@ -132,11 +136,11 @@ impl Seen {
         // 走了的先去掉：新来的可能用他的编号
         remove(self.people.extract_if(|_, e| e.stamp != stamp).map(|(id, _)| id).collect(), to);
         for p in &seen {
-            self.person(p, scene.lv, near.every(interest::PLAYER_EVERY), to);
+            self.person(p, near.every(interest::PLAYER_EVERY), to);
         }
     }
 
-    fn person(&mut self, p: &Person, lv: &Level, every: u32, to: &ConnectionHandle) {
+    fn person(&mut self, p: &Person, every: u32, to: &ConnectionHandle) {
         let id = wire(Class::Player, p.id);
         let b = p.player;
         // 玩家的头总是朝看的方向，不另发
@@ -162,8 +166,25 @@ impl Seen {
         let (items, worn) = (b.shown(), worn(p.inv));
         let mut changed: Vec<DataValue> = items.iter().zip(&e.items).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_int(k, *a)).collect();
         e.worn.resize(worn.len(), None);
-        changed.extend(worn.iter().zip(&e.worn).enumerate().filter(|(_, (a, b))| a != b).map(|(k, (a, _))| put_worn(k, a, lv)));
-        (e.items, e.worn) = (items, worn);
+        let mut bytes = changed.len() * 16;
+        for (k, (a, old)) in worn.iter().zip(&mut e.worn).enumerate() {
+            if a == old {
+                continue;
+            }
+            if to.queued_bytes() >= super::inventory::BUSY {
+                break;
+            }
+            let value = put_worn(k, a);
+            let size = 12 + value.value.len();
+            if bytes + size > (8 << 20) - 32 {
+                let _ = to.send(ClientboundSetEntityData { id, packed_items: std::mem::take(&mut changed) });
+                bytes = 0;
+            }
+            bytes += size;
+            changed.push(value);
+            *old = a.clone();
+        }
+        e.items = items;
         e.at.glide(id, b.pos, turn, b.on_ground, (every, !changed.is_empty()), to);
         if !changed.is_empty() {
             let _ = to.send(ClientboundSetEntityData { id, packed_items: changed });

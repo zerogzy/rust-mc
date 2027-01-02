@@ -41,8 +41,8 @@ pub type Change = (usize, Slot, Slot, u32);
 impl Gear {
     /// 装备上的物品自己写的属性、起作用的附魔和它们给的属性（`ItemStack.forEachModifier`）。东西没换时什么都不做。
     fn modifiers(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) {
-        let [feet, legs, chest, head] = inv.armor;
-        let gear = [inv.selected_stack(), inv.offhand, feet, legs, chest, head];
+        let [feet, legs, chest, head] = inv.armor.clone();
+        let gear = [inv.selected_stack(), inv.offhand.clone(), feet, legs, chest, head];
         let (mut old, mut new) = p.vitals.worn.swap_items(&gear);
         if p.vitals.worn.update(gear, all) {
             let list = attributes(&p.vitals.worn.list);
@@ -56,14 +56,17 @@ impl Gear {
     /// 每刻：算护甲和手里的武器、换了护甲出声。返回哪几格换了。
     pub fn tick(&mut self, p: &mut sim::player::Player, inv: &Inventory, all: &Arc<Enchantments>) -> Vec<Change> {
         p.vitals.guard = guard(inv);
-        p.vitals.weapon = sim::item_modifiers::weapon(inv.selected_stack().as_ref());
+        p.vitals.weapon = sim::item_modifiers::weapon(inv.items[inv.selected].as_ref());
         self.modifiers(p, inv, all);
         self.ticks += 1;
         let mut changes = Vec::new();
         for k in 0..4 {
-            let now = inv.armor[k].clone();
+            let now = &inv.armor[k];
+            if now == &self.last[k] {
+                continue;
+            }
             let was = std::mem::replace(&mut self.last[k], now.clone());
-            if now.clone().map(|s| s.id) == was.clone().map(|s| s.id) {
+            if now.as_ref().map(|s| s.id) == was.as_ref().map(|s| s.id) {
                 continue;
             }
             changes.push((k, was, now.clone(), self.ticks));
@@ -71,16 +74,19 @@ impl Gear {
             if self.ticks <= 20 {
                 continue;
             }
-            let Some(id) = now.map(|s| s.id).filter(|&id| fits_armor(k, id)) else { continue };
+            let Some(id) = now.as_ref().map(|s| s.id).filter(|&id| fits_armor(k, id)) else { continue };
             // 彩灯串不是护甲，也响皮革的
             if let Some(name) = armor(id).map_or(Some("item.armor.equip_leather"), |a| a.equip_sound) {
                 p.sound(name, 1.0, 1.0, 0.0);
             }
         }
         // LivingEntity.onEquipItem：副手换上 `equippable` 说是副手的（盾牌）也响。掉耐久不算换
-        let (now, was) = (inv.offhand, std::mem::replace(&mut self.last_off, inv.offhand));
-        let same = |a: Stack, b: Stack| a.same(&Stack { damage: a.damage, ..b });
-        if self.ticks > 20 && now.is_some_and(|s| was.is_none_or(|o| !same(s, o)) && sim::armor::equip_slot(&s).is_some_and(|k| k == "offhand")) {
+        if inv.offhand == self.last_off {
+            return changes;
+        }
+        let was = std::mem::replace(&mut self.last_off, inv.offhand.clone());
+        let same = |a: &Stack, b: Stack| a.same(&Stack { damage: a.damage, ..b });
+        if self.ticks > 20 && inv.offhand.as_ref().is_some_and(|s| was.is_none_or(|o| !same(s, o)) && sim::armor::equip_slot(s).is_some_and(|k| k == "offhand")) {
             p.sound("item.armor.equip_generic", 1.0, 1.0, 0.0);
         }
         changes
@@ -95,16 +101,16 @@ mod tests {
     #[test]
     fn a_new_offhand_piece_is_heard() {
         let mut held = Stack::named("diamond_pickaxe", 1).unwrap();
-        held.comps = sim::components::load(r#"{"minecraft:equippable":{"slot":"offhand","swappable":false}}"#);
+        held.set_comps(sim::components::load(r#"{"minecraft:equippable":{"slot":"offhand","swappable":false}}"#));
         let (mut g, mut inv, mut p) = (Gear::default(), Inventory::default(), sim::player::Player::new(glam::DVec3::ZERO, sim::player::GameMode::Survival));
         let mut heard = |inv: &Inventory, n: u32| {
             p.sounds.clear();
             (0..n).for_each(|_| drop(g.tick(&mut p, inv, &Default::default())));
             p.sounds.iter().map(|s| s.0.clone()).collect::<Vec<_>>()
         };
-        inv.offhand = Some(held);
+        inv.offhand = Some(held.clone());
         assert!(heard(&inv, 21).is_empty(), "进世界时就拿着");
-        inv.offhand = Some(Stack { damage: 5, ..held });
+        inv.offhand = Some(Stack { damage: 5, ..held.clone() });
         assert!(heard(&inv, 1).is_empty(), "掉耐久");
         inv.offhand = None;
         assert!(heard(&inv, 1).is_empty(), "拿走");

@@ -13,6 +13,8 @@ serde_json.workspace = true
 glam.workspace = true
 
 [dev-dependencies]
+# 视图测试走两端实际登记的物品组件编码。
+server = { path = "../../crates/server", default-features = false }
 modtest = { path = "../../crates/modtest" }
 sim = { workspace = true }
 world = { workspace = true }

@@ -459,7 +459,7 @@ fn arrows() {
     sim::alchemy::PotionContents { potion: sim::alchemy::Potion::parse("minecraft:poison"), ..Default::default() }.put(&mut tipped);
     println!("== arrows：200 支箭，每刻平均 / 最慢一刻（µs）==");
     for i in 0..ROUNDS {
-        for (name, item) in [("普通", plain), ("药箭", tipped)] {
+        for (name, item) in [("普通", &plain), ("药箭", &tipped)] {
             for (how, pitch) in [("在飞", -90.0), ("扎着", 90.0)] {
                 let rules = modtest::RulesDir::new();
                 let mut g = modtest::Game::new(&[&vanilla_extra::MOD], rules.path()).expect("vanilla_extra 启动成功");
@@ -468,7 +468,7 @@ fn arrows() {
                     g.mobs.shots.clear();
                     for _ in 0..200 {
                         let id = g.mobs.shoot_arrow_by_player(sim::mob::PLAYER, &g.player, item.id, 3.0, 1.0, false, sim::mob::Pickup::Allowed);
-                        g.mobs.set_pickup_item(id, item);
+                        g.mobs.set_pickup_item(id, item.clone());
                     }
                 };
                 shoot(&mut g);
@@ -484,7 +484,7 @@ fn arrows() {
                     g.lv.events.clear();
                     (sum, worst) = (sum + ns, worst.max(ns));
                 }
-                let stuck = g.mobs.shots.iter().filter(|s| s.arrow.is_some_and(|a| a.in_ground)).count();
+                let stuck = g.mobs.shots.iter().filter(|s| s.arrow.as_ref().is_some_and(|a| a.in_ground)).count();
                 assert_eq!((g.mobs.shots.len(), stuck), (200, if pitch < 0.0 { 0 } else { 200 }), "量的是要量的那种");
                 println!("{i} {name} {how}  {:>8.1} / {:>8.1}", sum / 400.0 / 1000.0, worst / 1000.0);
             }
@@ -740,7 +740,7 @@ fn enchanted(jar: &std::path::Path) {
     assert!(!all.is_empty(), "没读到附魔");
     let mut make = |item: &str, ench: &str| {
         c.ok(&format!("item replace entity @s weapon.mainhand with {item}[enchantments={{{ench}}}]"));
-        c.host.items[0]
+        c.host.items[0].clone()
     };
     let sword = make("diamond_sword", "sharpness:5").expect("有剑");
     let armor = ["boots", "leggings", "chestplate", "helmet"].map(|p| make(&format!("iron_{p}"), "protection:4"));
@@ -757,7 +757,7 @@ fn enchanted(jar: &std::path::Path) {
         m.enchantments = all.clone();
         m.spawn(zombie, DVec3::new(0.5, 64.0, 2.5), false, false);
         for (k, s) in armor.iter().enumerate() {
-            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], *s);
+            m.list[0].set_item_slot(EquipmentSlot::ALL[k + 2], s.clone());
         }
         let from = DVec3::new(0.5, 64.0, 0.5);
         let src = Source::melee(Cause::PlayerAttack, Being::some_player());
@@ -772,11 +772,11 @@ fn enchanted(jar: &std::path::Path) {
     });
     let hurt = rounds(&mut || {
         let mut p = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-        let [a, b, c, d] = armor;
+        let [a, b, c, d] = armor.clone();
         let start = Instant::now();
         for _ in 0..HITS {
             // 每下都当成刚换上，不然磨坏了；没换时 `update` 只比一遍六格
-            p.vitals.worn.update([None, None, a, b, c, d], &all);
+            p.vitals.worn.update([None, None, a.clone(), b.clone(), c.clone(), d.clone()], &all);
             p.vitals.guard.armor = 15.0;
             (p.vitals.health, p.vitals.cooldown) = (20.0, 0);
             assert!(p.hurt_in(&v, Cause::Mob(sim::mob::Kind::Wolf), 7.0));
@@ -793,7 +793,7 @@ fn enchanted(jar: &std::path::Path) {
             let mut lv = level();
             lv.enchantments = all.clone();
             let player = Player::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Survival);
-            let who = Actor::new(&player, pick);
+            let who = Actor::new(&player, pick.clone());
             let start = Instant::now();
             for i in 0..DIGS {
                 let p = IVec3::new((i % 100) as i32, 63 - (i / 10_000) as i32, ((i / 100) % 100) as i32);

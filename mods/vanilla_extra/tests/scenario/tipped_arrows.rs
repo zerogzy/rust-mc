@@ -50,7 +50,7 @@ fn eight(name: &str) -> Slot {
 
 /// 中间放 `centre`，周围八格都放 `around`。
 fn ring(centre: Slot, around: Slot) -> [Slot; 9] {
-    let mut grid = [around; 9];
+    let mut grid = std::array::from_fn(|_| around.clone());
     grid[CENTRE] = centre;
     grid
 }
@@ -110,7 +110,7 @@ impl Table {
 
     /// 一格一格拿在鼠标上放进去。
     fn lay(&mut self, grid: [Slot; 9]) {
-        for (i, s) in grid.into_iter().enumerate() {
+        for (i, s) in grid.iter().cloned().enumerate() {
             self.g.inv.carried = s;
             self.click(SlotRef::Craft(i), ContainerInput::Pickup);
             assert_eq!(self.g.inv.carried, None, "前提：第 {i} 格整叠放得下");
@@ -120,7 +120,7 @@ impl Table {
 
     /// 物品栏里的东西。
     fn bag(&self) -> Vec<Stack> {
-        self.g.inv.items.iter().flatten().copied().collect()
+        self.g.inv.items.iter().flatten().cloned().collect()
     }
 }
 
@@ -130,7 +130,7 @@ impl Table {
 #[test]
 fn eight_arrows_around_a_lingering_potion() {
     let grid = ring(lingering("swiftness"), arrow(1));
-    assert_eq!(craft(grid), eight("swiftness"));
+    assert_eq!(craft(grid.clone()), eight("swiftness"));
     let all = sim::enchantment::Enchantments::default();
     assert_eq!(rules().craft_all(&grid, 3, &all), [eight("swiftness").expect("有八支")], "只有这一种产出");
 }
@@ -175,7 +175,7 @@ fn shift_click_repeats_until_the_potions_run_out() {
 fn every_potion_carries_over() {
     for (id, _, effects) in POTIONS {
         let out = craft(ring(lingering(id), arrow(1))).unwrap_or_else(|| panic!("{id} 应合成得出"));
-        assert_eq!(Some(out), eight(id), "{id}");
+        assert_eq!(Some(&out), eight(id).as_ref(), "{id}");
         let c = PotionContents::of(&out).unwrap_or_else(|| panic!("{id} 的箭应有药水内容"));
         assert_eq!(c.potion, Some(potion(id)));
         let want: Vec<_> = effects.iter().map(|&(name, ticks, amp)| inst(name, ticks, amp)).collect();
@@ -215,8 +215,8 @@ fn custom_contents_carry_over() {
 // tipped-arrows / 合成药箭 / 自定义的药水（`ImbueRecipe.assemble` 只拷药水内容，铁砧起的名字不跟过去；改过名字的箭也还是箭）
 #[test]
 fn anvil_names_stay_behind() {
-    let bottle = Stack { title: Name::new("rmc-test-瓶"), ..filled("lingering_potion", "swiftness") };
-    let named = Stack { title: Name::new("rmc-test-箭"), ..stack("arrow", 1) };
+    let bottle = filled("lingering_potion", "swiftness").with_title(Name::new("rmc-test-瓶"));
+    let named = stack("arrow", 1).with_title(Name::new("rmc-test-箭"));
     assert_eq!(craft(ring(Some(bottle), Some(named))), eight("swiftness"));
 }
 
@@ -226,7 +226,7 @@ fn wrong_centre_makes_nothing() {
     assert_recipe_is_there();
     let wrong = [Some(filled("splash_potion", "swiftness")), Some(filled("potion", "swiftness")), arrow(1), eight("swiftness").and_then(|s| s.with(1)), None];
     for centre in wrong {
-        assert_eq!(craft(ring(centre, arrow(1))), None, "中间是 {:?}", centre.map(|s| s.name()));
+        assert_eq!(craft(ring(centre.clone(), arrow(1))), None, "中间是 {:?}", centre.map(|s| s.name()));
     }
 }
 
@@ -235,7 +235,7 @@ fn wrong_centre_makes_nothing() {
 fn a_potion_off_centre_makes_nothing() {
     assert_recipe_is_there();
     for i in around() {
-        assert_eq!(craft(with([arrow(1); 9], i, lingering("swiftness"))), None, "滞留药水在第 {i} 格");
+        assert_eq!(craft(with(std::array::from_fn(|_| arrow(1)), i, lingering("swiftness"))), None, "滞留药水在第 {i} 格");
     }
 }
 
@@ -246,8 +246,8 @@ fn a_broken_ring_makes_nothing() {
     let good = ring(lingering("swiftness"), arrow(1));
     let wrong = [None, Some(stack("stick", 1)), lingering("swiftness"), eight("swiftness").and_then(|s| s.with(1)), Some(stack("tipped_arrow", 1))];
     for i in around() {
-        for s in wrong {
-            assert_eq!(craft(with(good, i, s)), None, "第 {i} 格是 {:?}", s.map(|s| s.name()));
+        for s in &wrong {
+            assert_eq!(craft(with(good.clone(), i, s.clone())), None, "第 {i} 格是 {:?}", s.as_ref().map(|s| s.name()));
         }
     }
     assert_eq!(craft(ring(lingering("swiftness"), None)), None, "只有药水");
@@ -269,7 +269,8 @@ fn a_crafter_makes_them_too() {
     edit(&mut g, |e| e.set(at + IVec3::Z, state("redstone_block")));
     // 通电以后 4 刻才合成
     g.tick(5);
-    assert_eq!(held_by(&g, at), [stack("arrow", 1); 8], "九格各少一个");
+    let want = stack("arrow", 1);
+    assert_eq!(held_by(&g, at), std::array::from_fn::<_, 8, _>(|_| want.clone()), "九格各少一个");
     let out = g.drops();
     let want = eight("swiftness").expect("有八支");
     assert!(out.iter().all(|s| s.same(&want)), "只扔迅捷之箭：{out:?}");
@@ -299,7 +300,7 @@ fn custom(effects: Vec<sim::effect::MobEffectInstance>) -> Stack {
 }
 
 fn shots(g: &game::Game) -> Vec<Shot> {
-    g.mobs.shots.iter().filter(|s| s.arrow.is_some()).copied().collect()
+    g.mobs.shots.iter().filter(|s| s.arrow.is_some()).cloned().collect()
 }
 
 /// 甲不偏不倚地射出一支，不暴击。
@@ -333,7 +334,7 @@ fn step(g: &mut game::Game, w: &mut Flat, id: u32) {
 fn hit(g: &mut game::Game, w: &mut Flat, id: u32, s: Stack, speed: f64) -> f32 {
     loose(g, s, speed);
     for _ in 0..20 {
-        let [s] = shots(g)[..] else { panic!("前提：只飞着一支") };
+        let [s] = &shots(g)[..] else { panic!("前提：只飞着一支") };
         step(g, w, id);
         if shots(g).is_empty() {
             return (s.vel.length() as f32 as f64 * 2.0).ceil() as f32;
@@ -566,8 +567,8 @@ fn a_strays_arrow_is_a_plain_arrow_with_an_effect() {
         !g.mobs.shots.is_empty()
     });
     assert!(shot, "前提：射了一箭");
-    let s = g.mobs.shots[0];
-    let a = s.arrow.expect("是箭");
+    let s = &g.mobs.shots[0];
+    let a = s.arrow.as_ref().expect("是箭");
     assert_eq!((s.item, a.stack.name(), a.stack.count), (item("arrow"), "arrow", 1));
     assert_eq!((a.color, a.pickup), (SLOWNESS, Pickup::Disallowed));
     assert_eq!(Arrow::effects(&a.stack).collect::<Vec<_>>(), [inst("slowness", 600, 0)]);
@@ -581,7 +582,7 @@ fn oozing_works_on_a_cow_killed_by_the_arrow() {
         let (mut g, mut w) = field();
         let cow = target(&mut g, "cow");
         g.mobs.get_mut(cow).unwrap().health = 1.0;
-        hit(&mut g, &mut w, cow, s, SOFT);
+        hit(&mut g, &mut w, cow, s.clone(), SOFT);
         assert!(g.mobs.get(cow).is_some_and(|m| !m.alive()), "前提：一箭射死，身体还在");
         for _ in 0..24 {
             tick(&mut g, &mut w);
@@ -615,7 +616,7 @@ fn custom_colours_keep_their_top_bits() {
 
         let (mut g, _w) = field();
         loose(&mut g, s, SOFT);
-        assert_eq!(shots(&g)[0].arrow.unwrap().color, color);
+        assert_eq!(shots(&g)[0].arrow.as_ref().unwrap().color, color);
     }
 }
 
@@ -629,10 +630,10 @@ fn the_potion_wears_off_in_the_ground() {
         let (mut g, mut w) = field();
         (g.player.y_rot, g.player.x_rot) = (0.0, 30.0);
         let id = g.mobs.shoot_arrow_by_player(g.id, &g.player, ammo.id, 1.5, 0.0, false, Pickup::Allowed);
-        g.mobs.set_pickup_item(id, ammo);
+        g.mobs.set_pickup_item(id, ammo.clone());
         let one = |g: &game::Game| -> (Shot, Arrow) {
-            let [s] = shots(g)[..] else { panic!("应有一支箭") };
-            (s, s.arrow.unwrap())
+            let [s] = &shots(g)[..] else { panic!("应有一支箭") };
+            (s.clone(), s.arrow.clone().unwrap())
         };
         assert_eq!(one(&g).1.color, color);
         let landed = (0..60).any(|_| {
@@ -644,7 +645,7 @@ fn the_potion_wears_off_in_the_ground() {
             tick(&mut g, &mut w);
             let (s, a) = one(&g);
             assert!(a.in_ground, "前提：一直扎着");
-            let want = if t < 600 { (ammo.id, ammo, color) } else { (item("arrow"), stack("arrow", 1), -1) };
+            let want = if t < 600 { (ammo.id, ammo.clone(), color) } else { (item("arrow"), stack("arrow", 1), -1) };
             assert_eq!((s.item, a.stack, a.color), want, "颜色 {color}，扎了 {t} 刻");
         }
         let at = one(&g).0.pos;
@@ -653,7 +654,7 @@ fn the_potion_wears_off_in_the_ground() {
         for _ in 0..2 {
             tick(&mut g, &mut w);
         }
-        assert_eq!(g.inv.items.iter().flatten().copied().collect::<Vec<_>>(), [stack("arrow", 1)], "捡起来是普通的");
+        assert_eq!(g.inv.items.iter().flatten().cloned().collect::<Vec<_>>(), [stack("arrow", 1)], "捡起来是普通的");
     }
 }
 
@@ -685,11 +686,11 @@ fn launched(g: &mut game::Game, w: &mut Flat) -> (Shot, Vec<Show>) {
     let mut shows = Vec::new();
     for _ in 0..10 {
         shows.extend(tick(g, w));
-        if let [s] = shots(g)[..] {
-            return (s, shows);
+        if let [s] = &shots(g)[..] {
+            return (s.clone(), shows);
         }
     }
-    panic!("10 刻没射出来：{:?}", g.drops.list.iter().map(|d| d.stack).collect::<Vec<_>>());
+    panic!("10 刻没射出来：{:?}", g.drops.list.iter().map(|d| &d.stack).collect::<Vec<_>>());
 }
 
 // tipped-arrows / 发射器射箭（需求正文：速度 1.1、散布 6、声音、谁都能捡）
@@ -697,10 +698,10 @@ fn launched(g: &mut game::Game, w: &mut Flat) -> (Shot, Vec<Show>) {
 fn a_dispenser_shoots_arrows() {
     for s in [stack("arrow", 1), tipped("poison")] {
         let (mut g, mut w) = field();
-        power(&mut g, &mut w, "dispenser", s);
+        power(&mut g, &mut w, "dispenser", s.clone());
         let (shot, shows) = launched(&mut g, &mut w);
-        let a = shot.arrow.unwrap();
-        assert_eq!((shot.item, a.stack, a.owner, a.pickup, a.crit), (s.id, s, 0, Pickup::Allowed, false));
+        let a = shot.arrow.as_ref().unwrap();
+        assert_eq!((shot.item, &a.stack, a.owner, a.pickup, a.crit), (s.id, &s, 0, Pickup::Allowed, false));
         // 已经飞了几刻，倒推回出来那一刻：每刻先走一步，再乘 0.99、往下加 0.05
         let (mut at, mut vel) = (shot.pos, shot.vel);
         for _ in 0..3 {
@@ -720,7 +721,7 @@ fn a_dispenser_shoots_arrows() {
         // 甲不是射的人，也捡得起来
         let landed = (0..60).any(|_| {
             tick(&mut g, &mut w);
-            shots(&g)[0].arrow.unwrap().in_ground
+            shots(&g)[0].arrow.as_ref().unwrap().in_ground
         });
         assert!(landed, "前提：扎在地上");
         for _ in 0..10 {
@@ -733,7 +734,7 @@ fn a_dispenser_shoots_arrows() {
             tick(&mut g, &mut w);
         }
         assert!(shots(&g).is_empty());
-        assert_eq!(g.inv.items.iter().flatten().copied().collect::<Vec<_>>(), [s]);
+        assert_eq!(g.inv.items.iter().flatten().cloned().collect::<Vec<_>>(), [s]);
     }
 }
 
@@ -843,7 +844,7 @@ fn a_dispensed_arrow_does_not_distract_the_wolves() {
 fn a_dropper_just_drops_them() {
     for s in [stack("arrow", 1), tipped("poison")] {
         let (mut g, mut w) = field();
-        power(&mut g, &mut w, "dropper", s);
+        power(&mut g, &mut w, "dropper", s.clone());
         for _ in 0..10 {
             tick(&mut g, &mut w);
             assert!(shots(&g).is_empty(), "不射");

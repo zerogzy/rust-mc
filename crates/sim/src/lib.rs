@@ -57,6 +57,7 @@ pub mod recipes;
 pub mod redstone;
 mod relocate;
 pub mod rules;
+mod shared;
 pub mod sweep;
 pub mod tech;
 pub mod things;

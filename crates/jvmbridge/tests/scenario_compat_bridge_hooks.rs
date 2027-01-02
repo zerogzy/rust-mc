@@ -128,11 +128,11 @@ fn use_air(g: &mut Game) -> Option<Used> {
 /// 这一刻交给 `release`，手上换成它返回的。
 #[track_caller]
 fn hold(g: &mut Game, total: u32, down: u32) -> u32 {
-    let id = g.held.expect("手里应有东西").id;
+    let id = g.held.clone().expect("手里应有东西").id;
     let behaviour = item_behavior::of(id).expect("重写了方法，应带行为");
     let (mut left, mut now) = (total, 0);
     loop {
-        let held = g.held.filter(|s| s.id == id).expect("按住时手里的东西不该变");
+        let held = g.held.clone().filter(|s| s.id == id).expect("按住时手里的东西不该变");
         if now == down || left == 0 {
             g.held = item_use::release(&g.player, PLAYER, &mut g.lv, held, total - left);
             return now;
@@ -170,7 +170,7 @@ fn nothing_overridden_stays_out_of_jvm() {
     g.held = Some(stack(s, &own("plain_item"), 1));
     let u = use_air(&mut g);
     assert!(u.is_none_or(|u| u.hold.is_none() && !u.eat), "没重写的物品用不起来：{u:?}");
-    assert_eq!(name_text(&g.held.unwrap()), None, "没重写 getName，用默认的名字");
+    assert_eq!(name_text(&g.held.clone().unwrap()), None, "没重写 getName，用默认的名字");
     stand(&mut g, 5);
     // 拆掉
     assert!(g.dig(P), "应挖得掉 plain");
@@ -785,7 +785,7 @@ fn release_after_twenty_ticks() {
     let (s, _g) = shared(MOD);
     let mut g = game(s);
     let bow = stack(s, &own("bow"), 1);
-    g.held = Some(bow);
+    g.held = Some(bow.clone());
     let log = Capture::start();
     let u = use_air(&mut g).expect("重写了 use，应带行为");
     assert!(u.result.consumes_action() && !u.eat, "应算用掉了，不是吃：{u:?}");
@@ -811,7 +811,7 @@ fn finish_when_time_is_used_up() {
     let (s, _g) = shared(MOD);
     let mut g = game(s);
     let item = stack(s, &own("ten_ticks"), 1);
-    g.held = Some(item);
+    g.held = Some(item.clone());
     let log = Capture::start();
     let u = use_air(&mut g).expect("重写了 use，应带行为");
     assert_eq!(u.hold, Some(10), "应开始按住用，时长是 getUseDuration");
@@ -844,7 +844,7 @@ fn finish_when_time_is_used_up() {
 fn name_follows_stack_data() {
     let (s, _g) = shared(MOD);
     let fresh = stack(s, &own("named"), 1);
-    let worn = Stack { damage: 20, ..fresh };
+    let worn = Stack { damage: 20, ..fresh.clone() };
     assert_eq!(name_text(&fresh), Some(Text::key("item.rmc_test_hooks.named.fresh")), "没磨损的");
     assert_eq!(name_text(&worn), Some(Text::key("item.rmc_test_hooks.named.worn")), "磨损了 20 的");
 }

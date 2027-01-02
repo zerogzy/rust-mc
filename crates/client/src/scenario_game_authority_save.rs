@@ -65,6 +65,8 @@ fn 存档里的掉落物() {
     assert_eq!(level["mobs"].as_array().map(Vec::len), Some(1), "前提：有一头牛");
     assert_eq!(world["time"], 13000.375, "前提：时刻带小数");
     assert_eq!(host["respawn"], serde_json::json!({ "pos": [2, 64, 2], "yaw": 90.0 }), "前提：有床的重生点，睡床定的没有俯仰");
+    assert!(!world["shared"].as_object().unwrap().contains_key("packs"), "装着的东西存在物品上，世界共用数据里不再写 packs");
+    assert!(!level["level"].as_object().unwrap().contains_key("packs"), "维度数据里也不写 packs");
 
     let rules = modtest::RulesDir::new();
     let hooks = Arc::new(sim::hooks::build(&[], &sim::hooks::Env { rules_dir: rules.path().to_path_buf() }).unwrap());

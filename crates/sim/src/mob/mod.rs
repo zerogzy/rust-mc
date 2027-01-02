@@ -479,7 +479,7 @@ fn depth(w: &Land<impl View>, m: &Mob) -> f64 {
 }
 
 /// 扔出来的东西：蛋、獾刨的土，射出来的箭。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Shot {
     /// 从 1 数，一次运行里不重复。
     pub id: u32,
@@ -505,7 +505,7 @@ impl Shot {
 
     /// 飞一步，两端都用。返回撞上方块或世界边界没有。
     pub fn fly(&mut self, w: &impl Blocks, border: &crate::border::Bounds) -> bool {
-        if let Some(mut a) = self.arrow {
+        if let Some(mut a) = self.arrow.clone() {
             let hit = self.fly_arrow(&mut a, w, border);
             self.arrow = Some(a);
             return hit;
@@ -1314,10 +1314,10 @@ impl Mobs {
         let thrown = matches!(cause, Cause::Typed(t) if t.ty.id == "minecraft:indirect_magic");
         let direct = !cause.is_projectile() && !cause.is_explosion() && !thrown && cause != Cause::Magic;
         let by = Source { cause, attacker, direct: attacker.filter(|_| direct) };
-        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps.is_empty())) else {
+        let Some(gear) = gear.filter(|g| !self.enchantments.is_empty() && g.iter().flatten().any(|s| !s.comps().is_empty())) else {
             return Killer { by, worn: Vec::new(), weapon: Vec::new() };
         };
-        let weapon = gear[0].filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let weapon = gear[0].as_ref().filter(|_| direct).map_or_else(Vec::new, |s| crate::enchantment::read(s, crate::enchantment::ENCHANTMENTS));
         Killer { by, worn: enchantment_helper::worn(gear, &self.enchantments), weapon }
     }
 
@@ -1383,7 +1383,7 @@ impl Mobs {
             return e.ground.stay(m.pos, m.on_ground);
         }
         let (mut ground, held) = (std::mem::take(&mut e.ground), std::mem::take(&mut e.held));
-        let gear = e.gear;
+        let gear = e.gear.clone();
         let mut this = Being::mob(m);
         if !held.is_empty() {
             (this.riding, this.below) = (m.ride.is_some() || m.on != 0, Some(w.0.block((m.pos - DVec3::Y * 0.500_001).floor().as_ivec3())));
@@ -1538,7 +1538,7 @@ impl Mobs {
     fn jar_loot(&mut self, m: &Mob, id: String, base: Option<Vec<Stack>>, by: u32, killer: &Killer) {
         use crate::loot::{Deaths, Seen};
         // 主手那件上的附魔
-        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps.is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
+        let hand = |g: Option<&[crate::item::Slot; 6]>| g.and_then(|g| g[0].clone()).filter(|s| !s.comps().is_empty()).map_or_else(Vec::new, |s| crate::enchantment::read(&s, crate::enchantment::ENCHANTMENTS));
         let seen = |m: &Mob| Seen { id: types::get(m.kind).map_or_else(|| format!("minecraft:{}", m.kind.spec().name), |t| t.id.to_string()), baby: m.baby(), fire: m.on_fire(), size: m.cube_size().map(i64::from), weapon: hand(m.equipped()) };
         let attacker = if is_player(by) { Some(Seen { weapon: hand(self.gear.get(&by)), ..Seen::player() }) } else { self.striker(by).map(seen) };
         // 直接碰到它的不是人的（箭、药水），没有手
@@ -2397,7 +2397,7 @@ impl Mobs {
     fn tick_shots(&mut self, w: &Land<impl View>) {
         let mut k = 0;
         while k < self.shots.len() {
-            let mut s = self.shots[k];
+            let mut s = self.shots[k].clone();
             // 没有玩家时只有强制加载的区块里的抛射物走刻。
             if self.players.is_empty() && (!kept(&self.forceloads, s.pos) || !w.column_loaded(s.pos.x.floor() as i32, s.pos.z.floor() as i32)) {
                 k += 1;

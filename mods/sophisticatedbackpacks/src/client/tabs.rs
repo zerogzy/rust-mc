@@ -41,7 +41,7 @@ pub struct State {
     refill: Option<(usize, u8)>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Tab {
     /// 第几个升级格。
     k: usize,
@@ -638,7 +638,7 @@ fn sync_name(scr: &mut Screen, g: &Gui, p: &mut Port, tab: &Tab, out: &mut Vec<O
     }
     let u = &p.lv.upgrades[tab.u];
     let first = u.slots.first().cloned().flatten();
-    let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.clone().map(|s| (s.id, s.title, s.comps)) != first.clone().map(|s| (s.id, s.title, s.comps)));
+    let stale = scr.tab.name.as_ref().is_none_or(|n| n.0 != tab.u || n.1.clone().map(|s| (s.id, s.title().clone(), s.comps().clone())) != first.clone().map(|s| (s.id, s.title().clone(), s.comps().clone())));
     if stale {
         scr.tab.plain = first.clone().map_or(String::new(), |s| g.stack_name(&modapi::components::unnamed(&s)));
         let text = match &first {

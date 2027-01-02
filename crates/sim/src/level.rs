@@ -464,7 +464,7 @@ impl Body {
 }
 
 /// 地上的掉落物（漏斗吸、烧掉、压力板）。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Loose {
     pub pos: DVec3,
     pub stack: Slot,
@@ -626,8 +626,6 @@ pub struct Level {
     pub(crate) conveyed: crate::tech::conveyor::Handled,
     /// 哪些格子换成画别的方块了（穿墙接线器的中间那格）；`None` = 照自己的画。画面一侧收区块变化之前取走。
     pub cover_changes: Map<IVec3, Option<BlockId>>,
-    /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
-    pub packs: Vec<Vec<Slot>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
     /// 探险地图指过的结构：(结构 id, 起点区块)（26.3 `StructureStart.references`，最多 1）。
@@ -854,7 +852,6 @@ impl Level {
             radios: HashMap::new(),
             conveyed: Default::default(),
             cover_changes: Default::default(),
-            packs: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
             moving: Default::default(),
@@ -951,7 +948,6 @@ impl Level {
         swap(&mut self.difficulty, &mut to.difficulty);
         swap(&mut self.difficulty_locked, &mut to.difficulty_locked);
         swap(&mut self.default_mode, &mut to.default_mode);
-        swap(&mut self.packs, &mut to.packs);
         swap(&mut self.maps, &mut to.maps);
         swap(&mut self.ender, &mut to.ender);
         // 监听条件跟着命令引擎走，待结算的进度事件留给原世界的玩家。
@@ -1046,7 +1042,7 @@ impl Level {
 
     /// 掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；用坏了是 None。创造模式的不掉，由调用方管。
     pub fn wear(&mut self, s: Stack, n: u16) -> Slot {
-        s.wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
+        s.clone().wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
     }
 
     /// 天黑了多少（Level.getSkyDarken）。
@@ -1187,17 +1183,6 @@ impl Level {
         self.events.push(Event::Puff { kind, pos, spread, count });
     }
 
-    /// 把一堆东西存成一包，返回编号（都是空的返回 0）。
-    pub fn pack(&mut self, items: Vec<Slot>) -> u32 {
-        if items.iter().all(|s| s.is_none()) {
-            return 0;
-        }
-        if let Some(i) = self.packs.iter().position(|p| *p == items) {
-            return i as u32 + 1;
-        }
-        self.packs.push(items);
-        self.packs.len() as u32
-    }
 
     /// 要一直加载的列：区块加载器的和 `/forceload` 的。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
@@ -1331,6 +1316,14 @@ impl Edits<'_> {
         if f & fluid::WATER != 0 && kind(id) != Kind::Liquid { base("water") } else { AIR }
     }
 
+    pub(crate) fn invalidate_entity(&mut self, p: IVec3, was: BlockId) {
+        if kind(was) == Kind::Mod
+            && let Some(f) = crate::block_entity::of_state(was).and_then(|t| t.ty.invalidate)
+        {
+            f(&mut crate::behavior::BlockCtx { e: self }, p, was);
+        }
+    }
+
     /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。返回要不要接着做形状更新：有模组方块参与时由
     /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
     pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
@@ -1380,6 +1373,7 @@ impl Edits<'_> {
             {
                 f(&mut crate::behavior::BlockCtx { e: self }, p, was);
             }
+            self.invalidate_entity(p, was);
             self.lv.generated_entities.remove(&p);
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
@@ -1518,8 +1512,7 @@ impl Edits<'_> {
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let tag = self.lv.pack(items);
-            return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
+            return reg().item_id(id).map(|i| Stack::new(i, 1).with_contents(items).with_title(title)).into_iter().collect();
         }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);
@@ -1545,7 +1538,7 @@ impl Edits<'_> {
         let lv = &mut *self.lv;
         let mut out = rules().drops_exploded(Loot { block: id, tool: tool.clone(), above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
-        if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
+        if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.as_ref().is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
         }
         // 表里的 `copy_components`、`copy_state`：精准采集的蜂巢、蜂箱带着蜜蜂和蜂蜜
@@ -1556,15 +1549,15 @@ impl Edits<'_> {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| crate::components::apply(s, &more));
         }
         if !title.is_empty() {
-            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.set_title(title.clone()));
         }
         if may_have_type(kind(id))
             && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
             && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
             if let Some(include) = t.ty.drops_components {
-                let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
-                full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                let kept = crate::components::patch(full.comps()).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.set_comps(crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect()));
             }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full.clone() });
         }
@@ -2205,7 +2198,6 @@ mod tests {
         a.tick.set_rate(33.0);
         assert!(a.game_rules.set(Rule::SPAWN_MOBS, 0));
         (a.difficulty, a.difficulty_locked, a.default_mode) = (Difficulty::Hard, true, GameMode::Spectator);
-        a.packs = vec![Vec::new()];
         a.maps = vec![map()];
         a.ender = vec![crate::item::Stack::named("stone", 1)];
         a.notes.on = 5;
@@ -2223,7 +2215,7 @@ mod tests {
         assert_eq!(b.tick.rate(), 33.0);
         assert!(!b.game_rules.on(Rule::SPAWN_MOBS));
         assert_eq!((b.difficulty, b.difficulty_locked, b.default_mode), (Difficulty::Hard, true, GameMode::Spectator));
-        assert_eq!((b.packs.len(), b.maps.len(), b.ender.len(), b.notes.on), (1, 1, 1, 5));
+        assert_eq!((b.maps.len(), b.ender.len(), b.notes.on), (1, 1, 5));
         assert_eq!((b.weather.raining, b.weather.thundering, b.weather.rain_time, b.weather.thunder_time), (true, true, 77, 77));
         // 换走以后自己手里是对方原来的
         assert_eq!((a.time, a.tick.rate(), a.maps.len(), a.weather.raining), (fresh.time, fresh.tick.rate(), 0, false));

@@ -66,8 +66,8 @@ fn gear_slot(inv: &mut crate::inventory::Inventory, slot: usize) -> Option<&mut 
 
 /// 玩家空着哪几格，见 `Body::free`。
 fn free_slots(inv: &crate::inventory::Inventory) -> u8 {
-    let [feet, legs, chest, head] = inv.armor;
-    let gear = [inv.items[inv.selected], inv.offhand, feet, legs, chest, head];
+    let [feet, legs, chest, head] = &inv.armor;
+    let gear = [&inv.items[inv.selected], &inv.offhand, feet, legs, chest, head];
     gear.iter().enumerate().filter(|(_, s)| s.is_none()).fold(0, |n, (i, _)| n | 1 << i)
 }
 
@@ -358,14 +358,14 @@ impl Game {
             }
         }
         for (n, (cause, damage, from, who)) in out.shot.into_iter().enumerate() {
-            let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1);
-            let back = out.shot_back.iter().find(|b| b.0 == n).map(|b| b.1);
+            let dart = out.shot_by.iter().find(|b| b.0 == n).map(|b| b.1.clone());
+            let back = out.shot_back.iter().find(|b| b.0 == n).map(|b| b.1.clone());
             let Some(p) = self.body_of_mut(who) else { continue };
             let burning = p.vitals.fire;
-            if dart.is_some_and(|d| d.on_fire) {
+            if dart.clone().is_some_and(|d| d.on_fire) {
                 p.ignite(sim::mob::Dart::BURN);
             }
-            if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.map_or(from, |b| b.at()))).hit {
+            if p.hurt_by(&crate::access::Sight(&*w), Hit::new(cause, damage).from(back.clone().map_or(from, |b| b.at()))).hit {
                 out.shot_effects.iter().filter(|e| e.0 == n).for_each(|e| p.add_effect(e.1));
                 // 没有射的人（发射器），凶手是那支箭自己（`AbstractArrow.onHitEntity`）
                 if cause == sim::damage_type::arrow()
@@ -446,19 +446,19 @@ impl Game {
         self.lv.events = rest;
         for e in Vec::into_iter(worn) {
             let E::Equip { who, slot, stack, at } = e else { continue };
-            let done = if sim::mob::is_player(who) { self.dress(who, slot, stack) } else { self.dress_mob(who, slot, stack) };
+            let done = if sim::mob::is_player(who) { self.dress(who, slot, &stack) } else { self.dress_mob(who, slot, &stack) };
             if !done {
                 self.lv.events.push(E::Pop { pos: at, stack });
             }
         }
     }
 
-    fn dress(&mut self, who: u32, slot: usize, stack: sim::item::Stack) -> bool {
+    fn dress(&mut self, who: u32, slot: usize, stack: &sim::item::Stack) -> bool {
         let put = |g: &mut Self| {
             let Some(place) = gear_slot(&mut g.inv, slot).filter(|s| s.is_none() && g.player.alive()) else { return false };
-            *place = Some(stack);
+            *place = Some(stack.clone());
             // 护甲、副手的盾牌换上时 `Gear::tick` 会响，别的（头颅、鞘翅）在这里响
-            if slot != 1 && sim::armor::armor(stack.id).is_none() && let Some(e) = sim::armor::Equippable::of(&stack) {
+            if slot != 1 && sim::armor::armor(stack.id).is_none() && let Some(e) = sim::armor::Equippable::of(stack) {
                 g.player.sound(e.sound.trim_start_matches("minecraft:"), 1.0, 1.0, 0.0);
             }
             true
@@ -466,15 +466,15 @@ impl Game {
         self.as_player(who, put).unwrap_or(false)
     }
 
-    fn dress_mob(&mut self, who: u32, slot: usize, stack: sim::item::Stack) -> bool {
+    fn dress_mob(&mut self, who: u32, slot: usize, stack: &sim::item::Stack) -> bool {
         let Some(m) = self.mobs.get_mut(who) else { return false };
-        if !m.wear_dispensed(slot, stack) {
+        if !m.wear_dispensed(slot, stack.clone()) {
             return false;
         }
         // `Pig.getEquipSound`：鞍用猪自己的
         let saddle = slot == sim::armor::SADDLE && m.kind == sim::mob::Kind::Pig;
         let source = if sim::mob::monster(m.kind) { "hostile" } else { "neutral" };
-        let name = if saddle { Some("minecraft:entity.pig.saddle".to_string()) } else { sim::armor::Equippable::of(&stack).map(|e| e.sound) };
+        let name = if saddle { Some("minecraft:entity.pig.saddle".to_string()) } else { sim::armor::Equippable::of(stack).map(|e| e.sound) };
         if let Some(name) = name {
             self.lv.play_sound(m.pos, &name, source, 1.0, 1.0);
         }
@@ -646,7 +646,7 @@ impl Game {
 
     /// 每个人的装备抄给生物。
     fn lend_gear(&mut self) {
-        self.mobs.gear = self.ids().into_iter().filter_map(|id| Some((id, *self.body_of(id)?.vitals.worn.gear()))).collect();
+        self.mobs.gear = self.ids().into_iter().filter_map(|id| Some((id, self.body_of(id)?.vitals.worn.gear().clone()))).collect();
     }
 
     fn lend_hives(&mut self) {

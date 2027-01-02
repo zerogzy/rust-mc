@@ -47,20 +47,20 @@ const SOUNDS: Sounds =
     Sounds { ambient: "minecraft:entity.villager.ambient", baby_ambient: "minecraft:entity.villager.ambient", hurt: "minecraft:entity.villager.hurt", death: "minecraft:entity.villager.death" };
 
 /// 八格背包（`SimpleContainer(8)`）。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Inventory(pub [Slot; 8]);
 
 impl Inventory {
     /// `canAddItem`：放得下至少一个。
     pub fn can_add(&self, s: &Stack) -> bool {
-        self.0.iter().any(|x| x.is_none_or(|x| x.same(s) && x.count < x.max()))
+        self.0.iter().any(|x| x.as_ref().is_none_or(|x| x.same(s) && x.count < x.max()))
     }
 
     /// `addItem`：先补满同种的，再放空格。返回放进去几个。
     pub fn add(&mut self, s: Stack) -> u8 {
         let mut left = s.count;
         for x in self.0.iter_mut() {
-            if let Some(o) = x.filter(|o| o.same(&s)) {
+            if let Some(o) = x.as_ref().filter(|o| o.same(&s)) {
                 let n = left.min(o.max().saturating_sub(o.count));
                 *x = o.with(o.count + n);
                 left -= n;
@@ -76,7 +76,7 @@ impl Inventory {
     }
 
     pub fn remove(&mut self, slot: usize, n: u8) {
-        self.0[slot] = self.0[slot].and_then(|s| s.with(s.count.saturating_sub(n)));
+        self.0[slot] = self.0[slot].as_ref().and_then(|s| s.with(s.count.saturating_sub(n)));
     }
 
     /// `countItem`
@@ -295,7 +295,7 @@ impl Villager {
     pub fn eat_and_digest(&mut self) {
         for slot in 0..self.inventory.0.len() {
             while self.hungry()
-                && let Some(n) = self.inventory.0[slot].map(|s| nutrition(&s)).filter(|n| *n > 0)
+                && let Some(n) = self.inventory.0[slot].as_ref().map(nutrition).filter(|n| *n > 0)
             {
                 self.food += n;
                 self.inventory.remove(slot, 1);
@@ -747,7 +747,7 @@ mod tests {
         let mut i = Inventory::default();
         assert_eq!(i.add(st("wheat", 60)), 60);
         assert_eq!(i.add(st("wheat", 10)), 10);
-        assert_eq!((i.0[0].map(|s| s.count), i.0[1].map(|s| s.count)), (Some(64), Some(6)));
+        assert_eq!((i.0[0].as_ref().map(|s| s.count), i.0[1].as_ref().map(|s| s.count)), (Some(64), Some(6)));
         for _ in 2..8 {
             i.add(st("bread", 64));
         }

@@ -526,7 +526,7 @@ fn 几张一样的只画一个目标() {
     for who in [0, 1] {
         r.give_aimed(who, &[("mansion", 20, -10)]);
     }
-    let held = r.on(0, |g| g.inv.items[0]);
+    let held = r.on(0, |g| g.inv.items[0].clone());
     r.hang(0, IVec3::new(3, 65, 5));
     r.on(0, |g| g.inv.items[0] = held);
     r.ticks(20);

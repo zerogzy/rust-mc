@@ -379,7 +379,7 @@ pub fn can_harvest(tool: Slot, id: BlockId) -> bool {
 /// 这一叠能不能当这样原料。写着农夫琐事2 的水瓶（代替原版水瓶的）时，原版的水瓶也算。
 fn takes(want: &Ids, s: &Stack) -> bool {
     // 每个配方的每一格都问，便宜的先问
-    want.contains(&s.id) || !s.comps.is_empty() && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
+    want.contains(&s.id) || !s.comps().is_empty() && s.name() == "potion" && reg().item(crate::item::WATER_BOTTLE).is_some_and(|w| want.contains(&w)) && crate::item::is_water_bottle(s)
 }
 
 /// 无序配方逐个配对；原料最多 9 个，简单回溯就够。
@@ -446,7 +446,7 @@ fn repaired(a: &Stack, b: &Stack, all: &Enchantments) -> Slot {
     if !curses.is_empty() {
         patch.insert(ENCHANTMENTS.to_string(), Some(Tag::Compound(curses)));
     }
-    Some(Stack { damage: (max as u32).saturating_sub(left) as u16, comps: Comps::new(patch), ..new })
+    Some(Stack { damage: (max as u32).saturating_sub(left) as u16, ..new }.with_comps(Comps::new(patch)))
 }
 
 fn special(grid: &[Slot], w: usize, items: &[Stack]) -> Slot {
@@ -896,7 +896,7 @@ mod tests {
                         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
                         (s >> 33) as f64 / (1_u64 << 31) as f64
                     };
-                    for d in rules().drops(Loot { block: id, tool: *tool, above: &|_| id, random: &mut random }) {
+                    for d in rules().drops(Loot { block: id, tool: tool.clone(), above: &|_| id, random: &mut random }) {
                         add(d.name().as_bytes());
                         add(&[d.count]);
                     }
