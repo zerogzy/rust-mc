@@ -972,6 +972,8 @@ pub mod block_entity;
 pub mod thrown;
 /// 客户端事件总线（mod-client-events design.md D2）。
 pub mod event;
+/// 创造分类与搜索的物品集合。
+pub mod creative;
 /// 模组自己的界面（mod-client-events design.md D5）。
 pub mod screen;
 /// 修饰键、冲突上下文（mod-client-events design.md D7）。
