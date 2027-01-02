@@ -16,4 +16,8 @@ sim 的 Edits::set 已检查换态及放置回调结果，shapes 依次访问六
 
 ## Risks / Trade-offs
 
+源码对照补充：对照 Level.isInValidBounds、ChunkPos.isValid、ChunkPyramid、ChunkStep 和 BlockPos，按区块安全边界检查入口，不能把 Horizon 的出生范围当作有效写入范围。按 LevelChunk.setBlockState 区分移除时被替换（失败）和 onPlace 后又换态（成功但不再发起形状更新）。破坏只在写入成功时发出 BlockBroken。
+
+间接回调内显式换块仍默认 512。为防错误回调不断重新发起满深度写入，独立统计可写回调嵌套，达到 UPDATE_LIMIT 时拒绝继续从该回调发起写入，同时从既有编辑总预算扣除回调的写入。预算和嵌套计数不改变传给回调的剩余深度。
+
 逐格热路径避免新分配和锁。形状深度与既有回调防递归及总预算分开。用 sim 集成场景直接读状态与调用序列，不需 GPU、客户端、存档或网络改动。
