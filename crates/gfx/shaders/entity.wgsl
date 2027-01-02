@@ -153,7 +153,9 @@ fn painted(v: VOut, rgb: vec3<f32>) -> vec3<f32> {
     if v.foil == 0u { return rgb; }
     // 物品用单张模型的坐标，成人盔甲贴在 64×64 层的上半张。
     let armor = v.foil == 2u;
-    let scale = select(select(vec2(0.5), vec2(0.16, 0.32), armor), vec2(1.0), v.foil == 3u);
+    // RenderTypes.itemCutoutGlint：8 倍图集坐标。16 像素的普通物品和界面图标同密度，大图为 64 像素。
+    let item_scale = select(0.5, 0.125, v.info.x == 1u);
+    let scale = select(select(vec2(item_scale), vec2(0.16, 0.32), armor), vec2(1.0), v.foil == 3u);
     return rgb + glint_rgb(gui_atlas, glint_uv(v.foil_uv * scale, frame.ticks), armor);
 }
 

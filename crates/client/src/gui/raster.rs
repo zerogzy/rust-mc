@@ -20,7 +20,9 @@ pub fn foil<'a>(images: &'a [Vec<u8>; 2], tri: &[gfx::EntityVertex]) -> Option<(
         } else if armor {
             [e.uv[0] * 0.16, e.uv[1] * 0.32]
         } else {
-            e.uv.map(|x| x * 0.5)
+            // 物品数组一层 16 像素，大图 64 像素；同一把剑在手里和格子里按相同密度采样。
+            let scale = if e.info[0] == 1 { 0.125 } else { 0.5 };
+            e.uv.map(|x| x * scale)
         }
     });
     Some((&images[armor as usize], uv))
@@ -44,6 +46,19 @@ pub struct V {
     pub v: f32,
     /// 乘到颜色上的系数（明暗 × 染色）。
     pub c: [f32; 3],
+}
+
+#[test]
+fn glint_item_uv_matches_icon_and_preserves_large_textures() {
+    let images = [Vec::new(), Vec::new()];
+    let mut v = gfx::EntityVertex::skin([0.0; 3], [1.0, 0.5], [0.0; 3]);
+    for (source, width) in [(1, 16.0), (2, 64.0)] {
+        v.info = [source, 0, 257, 1];
+        let expected = [8.0 * width / 1024.0, 4.0 * width / 1024.0];
+        assert_eq!(foil(&images, &[v; 3]).unwrap().1, [expected; 3]);
+    }
+    v.info = [3, 65535, 257, 0];
+    assert_eq!(foil(&images, &[v; 3]).unwrap().1, [[0.5, 0.0]; 3]);
 }
 
 #[test]
