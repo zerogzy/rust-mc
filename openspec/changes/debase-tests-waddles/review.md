@@ -1,8 +1,12 @@
 # 审查记录
 
+
+## 第三轮 f395b0527..0acbde0c2
+
+统一功能与稳定性能审查未发现实现问题。锁文件中 game 可达 342 个包，七个禁用依赖均不在其中。原 no_graphics、test_layout、Waddles 集成测试和全部叫声场景定向运行通过。采纳两条文档意见，2ee0d002e 单独补踩坑和摘要，本记录更新最终场景位置、命令和数量。既有同 ID jar 风险不变。
 ## 场景自查
 
-waddles / 叫声 / 四个声音都解得出来 在 mods/waddles/tests/integration/jar_waddles_sounds.rs 的 four_sounds_decode。迁移前模组无此文件。9fcde189d 的文件与原件都是 721fe2393fed0c13a4a63ffce4d7642cfe8c8609，后续只改注释，剔除注释后全部 45 行逐字节相同。四个事件仍检查路径、文件字节、采样数和采样率，缺 jar 失败不变。原入口只声明这一个模块，新入口增加同名声明，CI 同步更新所有者。本机 cargo test --locked -p waddles --test integration 四项全过。
+waddles / 叫声 / 四个声音都解得出来 对应 mods/waddles/tests/audio/jar_waddles_sounds.rs 的 four_sounds_decode。执行 cargo test --locked -p waddles_audio_tests --test jar_waddles_sounds，独立目标一项，本机清单单独登记。9fcde189d 的文件与原件都是 721fe2393fed0c13a4a63ffce4d7642cfe8c8609，最终仅改注释和仓库根目录层数。四个事件仍检查路径、文件字节、采样数和采样率，缺 jar 失败不变。原 Waddles 集成程序保留三项。
 
 ## 第一轮 f395b0527..b60a2f37f
 
