@@ -550,6 +550,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repeated_tag_choices_are_bounded() {
+        let j = json!({"tags":{"many":["minecraft:stone","minecraft:gravel"]}});
+        let choices = json!(vec!["#many"; 4096]);
+        assert_eq!(ingredient_ids(&j, &choices).ok().unwrap().len(), 2);
+    }
+
+    #[test]
     fn exported_names_follow_the_recipe_rows() {
         let rows: Value = serde_json::from_str(include_str!("../../data/rules.json")).unwrap();
         let ids: HashMap<String, Vec<String>> = serde_json::from_str(include_str!("../../data/recipe_ids.json")).unwrap();
