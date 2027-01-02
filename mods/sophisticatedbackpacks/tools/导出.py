@@ -4,7 +4,10 @@
 # 模组作者 P3pp3rF1y，保留所有权利：只自己用，发布前必须拿到授权或换掉。
 import json, os, shutil, sys
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "sophisticatedbackpacks" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 sophisticatedbackpacks 模组目录下")
 MOD = ".."
 NS = "sophisticatedbackpacks"
 B = SRC + "/sophisticatedbackpacks/资源/assets/sophisticatedbackpacks"

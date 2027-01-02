@@ -4,7 +4,10 @@
 # - tables/boxes.json：盒子模型和关键帧动画；src/resources.in：上面这些文件的清单
 import collections, glob, gzip, json, math, os, re, shutil, sys, zipfile
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "kaleidoscope_tavern" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 kaleidoscope_tavern 模组目录下")
 ENG = "../../../crates"
 MOD = ".."
 ID = "kaleidoscope_tavern"

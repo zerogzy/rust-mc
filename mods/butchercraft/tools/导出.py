@@ -7,7 +7,10 @@
 # 按盒子一块对一块换过去（RABBIT）。
 import collections, glob, gzip, json, math, os, re, shutil, sys, zipfile
 SRC = os.path.abspath(sys.argv[1])
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(os.path.dirname(os.path.realpath(__file__)))
+# 下文会清空旧资源，拒绝在脱离所属模组的副本里运行。
+if os.path.basename(os.path.dirname(os.getcwd())) != "butchercraft" or not os.path.isfile("../Cargo.toml"):
+    sys.exit("导出脚本不在 butchercraft 模组目录下")
 ENG = "../../../crates"
 MOD = ".."
 ID = "butchercraft"
