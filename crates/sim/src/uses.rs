@@ -274,7 +274,7 @@ impl Edits<'_> {
                 self.eat_cake(p, id, h)
             }
             Kind::CandleCake => {
-                if held == "flint_and_steel" {
+                if matches!(held, "flint_and_steel" | "fire_charge") {
                     return Did::Pass;
                 }
                 if on(id, "lit") && u.point.y - p.y as f64 > 0.5 && h.held.is_none() {
@@ -471,14 +471,19 @@ impl Edits<'_> {
                 self.glow_ore(p, id);
                 Did::Pass
             }
-            Kind::Tnt if held == "flint_and_steel" => {
-                // TntBlock.useItemOn：规则 `tnt_explodes` 关着时点不着，提示一句，交给打火石自己的用法
+            Kind::Tnt if matches!(held, "flint_and_steel" | "fire_charge") => {
+                // TntBlock.useItemOn：规则 `tnt_explodes` 关着时点不着，提示一句，再交给手持物品自己的用法。
                 if !self.ignite(p) {
                     h.say = Some(("block.minecraft.tnt.disabled", Vec::new()));
                     return Did::Pass;
                 }
-                h.wear(self.lv);
-                self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
+                if held == "fire_charge" {
+                    // TNT 自己发出引燃声，这里不走 FireChargeItem.useOn 的音效。
+                    h.spend();
+                } else {
+                    h.wear(self.lv);
+                    self.lv.sound(p, "item.flintandsteel.use", 1.0, 1.0);
+                }
                 Did::Done
             }
             Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => Did::Open(Menu::Device(self.desk_use(p, id))),
@@ -1005,15 +1010,22 @@ impl Edits<'_> {
                 }
                 return ok;
             }
-            "flint_and_steel" => {
+            "flint_and_steel" | "fire_charge" => {
                 let lights = matches!(kind(id), Kind::Campfire | Kind::Candle | Kind::CandleCake) && !on(id, "lit") && !on(id, "waterlogged");
                 let q = if lights { p } else { p + vec(u.face) };
                 if !lights && self.get(q) != AIR || !self.ignite(q) {
                     return false;
                 }
-                let pitch = self.float() * 0.4 + 0.8;
-                self.lv.sound(q, "item.flintandsteel.use", 1.0, pitch);
-                h.wear(self.lv);
+                if held == "fire_charge" {
+                    // FireChargeItem.playSound：两次随机数相减，音高集中在 1 附近。
+                    let pitch = (self.float() - self.float()) * 0.2 + 1.0;
+                    self.lv.sound(q, "item.firecharge.use", 1.0, pitch);
+                    h.spend();
+                } else {
+                    let pitch = self.float() * 0.4 + 0.8;
+                    self.lv.sound(q, "item.flintandsteel.use", 1.0, pitch);
+                    h.wear(self.lv);
+                }
                 return true;
             }
             "honeycomb" => {

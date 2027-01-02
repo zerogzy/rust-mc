@@ -74,7 +74,7 @@ fn bookkeeping(r: &mut Registrar) {
     r.riders(people::Bridge);
     r.tasks(crate::task::Queue);
     r.on::<LevelLoad>(Prio::First, |ev, _| {
-        if people::following() {
+        if ev.level.dimension != world::dimension::overworld() || people::following() {
             return;
         }
         LAST_TICK.store(ev.level.time, Ordering::Relaxed);
@@ -360,14 +360,20 @@ fn listen(r: &mut Registrar, s: Sub, prio: Prio) {
             s.fire(ctx, Some(ev.actor), Args::ints([stack(&ev.original_stack), stack(&ev.current_stack)].concat()));
         }),
         Kind::Toss => r.on::<ItemToss>(prio, move |ev, ctx| ev.cancel |= s.cancels(ctx, Some(ev.actor), Args::ints(stack(&ev.stack)))),
-        Kind::Load => r.on::<LevelLoad>(prio, move |_, ctx| {
-            s.fire(ctx, None, Args::default());
+        Kind::Load => r.on::<LevelLoad>(prio, move |ev, ctx| {
+            if ev.level.dimension == world::dimension::overworld() {
+                s.fire(ctx, None, Args::default());
+            }
         }),
-        Kind::Save => r.on::<LevelSave>(prio, move |_, ctx| {
-            s.fire(ctx, None, Args::default());
+        Kind::Save => r.on::<LevelSave>(prio, move |ev, ctx| {
+            if ev.level.dimension == world::dimension::overworld() {
+                s.fire(ctx, None, Args::default());
+            }
         }),
-        Kind::Unload => r.on::<LevelUnload>(prio, move |_, ctx| {
-            s.fire(ctx, None, Args::default());
+        Kind::Unload => r.on::<LevelUnload>(prio, move |ev, ctx| {
+            if ev.level.dimension == world::dimension::overworld() {
+                s.fire(ctx, None, Args::default());
+            }
         }),
     }
 }

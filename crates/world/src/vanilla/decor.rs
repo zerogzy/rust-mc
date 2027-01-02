@@ -9,7 +9,7 @@ use crate::height::{cell, uncell};
 use crate::{AIR, BlockId, Column, reg};
 use glam::IVec3;
 use levelgen::ChunkBiomes;
-use levelgen::feature::{Decorator, FeatureChunk, PlacedFeature, Region, State, WorldGenLevel, WorldgenRandom};
+use levelgen::feature::{Decorator, FeatureChunk, PlacedFeature, Region, State, WorldGenLevel, WorldgenRandom, place_treasure};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -115,6 +115,8 @@ pub(super) struct Lists {
     trunks: Vec<(u16, u32)>,
     /// 这个区块里结构的容器的 `LootTableSeed`，照 [`Job`] 里容器的先后。
     pub loot: Vec<i64>,
+    /// 宝藏箱子之前已写的方块实体数、箱子位置和种子。
+    pub chests: Vec<(usize, IVec3, i64)>,
 }
 
 /// 一个结构在一个区块里要用随机数的事，照片的先后（openspec 变更 vanilla-extra-villages，design.md D2）。
@@ -125,6 +127,13 @@ pub(super) struct Job {
     pub tasks: Vec<Task>,
 }
 
+/// 按原版次序一起放好的幽匿斑块落在本区块的部分。单独的城市只存差值，混合任务还包含城市模板。
+pub(super) struct Patch {
+    pub job: (u8, u32),
+    pub cells: Vec<(levelgen::feature::BlockPos, State)>,
+    pub loot: Vec<i64>,
+}
+
 pub(super) enum Task {
     /// 放了一个能记战利品表的容器：取一个种子。
     Container,
@@ -132,6 +141,10 @@ pub(super) enum Task {
     Feature(Arc<PlacedFeature>, levelgen::feature::BlockPos),
     /// 写一片模板。只有这个区块里放过地物片以后的模板才走这里，前面的已经在给 [`Decor::list_on`] 的区块里了。
     Template(Vec<(levelgen::feature::BlockPos, State)>),
+    /// 搁浅的沉船在起点区块取走的 `nextInt(3)`；取出来的数在建结构时已经用过了（openspec 变更 vanilla-structures，design.md D3）。
+    Sink,
+    /// 在世界坐标 (x, z) 这一列埋一个宝藏（同一变更，design.md D4）。
+    Treasure { x: i32, z: i32, after: usize },
 }
 
 /// 别的地物写了 `id` 的地方长不了树干：不是空气、不可替换、不在 `#minecraft:replaceable_by_trees` 里、也不是原木
@@ -163,7 +176,7 @@ impl Lists {
         for (i, on) in follow {
             entries[i].plant = on;
         }
-        let mut out = Self { by_chunk: Default::default(), bases, cover: Default::default(), trunks: Vec::new(), loot: Vec::new() };
+        let mut out = Self { by_chunk: Default::default(), bases, cover: Default::default(), trunks: Vec::new(), loot: Vec::new(), chests: Vec::new() };
         // 留得多、留得久：先数好，不多占
         let slot = |e: &Entry| (((e.pos.x >> 4) - cx + 1) + ((e.pos.z >> 4) - cz + 1) * 3) as usize;
         let mut sizes = [0; 9];
@@ -203,7 +216,7 @@ impl Lists {
     /// 占多少内存。
     pub fn bytes(&self) -> usize {
         let listed: usize = self.by_chunk.iter().map(Vec::capacity).sum();
-        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.trunks.capacity() * size_of::<(u16, u32)>() + self.loot.capacity() * size_of::<i64>() + self.cover.iter().flatten().count() * 512
+        size_of::<Self>() + listed * size_of::<Listed>() + self.bases.capacity() * size_of::<IVec3>() + self.trunks.capacity() * size_of::<(u16, u32)>() + self.loot.capacity() * size_of::<i64>() + self.chests.capacity() * size_of::<(usize, IVec3, i64)>() + self.cover.iter().flatten().count() * 512
     }
 
     /// 区块 `at` 的这张清单里第 `k` 棵树该不该整棵不写：树干底上方有排在前面的邻居的清单写的、挡高度图的方块，
@@ -322,7 +335,7 @@ impl Decor {
     }
 
     fn list(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Lists {
-        self.list_on(g, cx, cz, std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)), &[])
+        self.list_on(g, cx, cz, std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)), &[], None)
     }
 
     /// 官方数据里的放置配置；没有的（数据包自己的）给 `None`。
@@ -332,7 +345,7 @@ impl Decor {
 
     /// 在给的九个区块（下标 (dx+1) + (dz+1)*3）上装饰 (cx, cz)。`jobs` 是这个区块里的结构，照放的先后；
     /// 每个步骤先放结构的、再放群系的地物。世界不要地物时（`decorate`）只放结构的。
-    pub fn list_on(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32, chunks: [Arc<FeatureChunk>; 9], jobs: &[Job]) -> Lists {
+    pub fn list_on(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32, chunks: [Arc<FeatureChunk>; 9], jobs: &[Job], patch: Option<&Patch>) -> Lists {
         profile::zone!("vanilla_decorate");
         let at = |i: usize| (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
         let biomes: [Arc<ChunkBiomes>; 9] = std::array::from_fn(|i| g.chunk_biomes(at(i).0, at(i).1));
@@ -343,10 +356,25 @@ impl Decor {
         };
         let mut region = Region::new(self.decorator.data(), chunks, g.seed as i64, g.sea_level, &biome);
         let data = self.decorator.data();
-        let mut loot = Vec::new();
+        let (mut loot, mut chests) = (Vec::new(), Vec::new());
         // 26.3 `ChunkGenerator.applyBiomeDecoration` 里放结构的那一段
         let mut structures = |step: usize, seed: i64, random: &mut WorldgenRandom, level: &mut dyn WorldGenLevel| {
+            // 城市外一圈可能只有别的结构。按城市在本步骤的编号插入跨界写入，不能盖掉更晚的模板。
+            let mut pending = patch.filter(|p| p.job.0 as usize == step);
+            let apply = |level: &mut dyn WorldGenLevel, p: &Patch| {
+                for &(pos, state) in &p.cells {
+                    level.set_block(pos, state);
+                }
+            };
             for job in jobs.iter().filter(|j| j.step as usize == step) {
+                if let Some(p) = pending.filter(|p| p.job.1 <= job.index) {
+                    pending = None;
+                    apply(level, p);
+                    if p.job.1 == job.index {
+                        loot.extend_from_slice(&p.loot);
+                        continue;
+                    }
+                }
                 random.set_feature_seed(seed, job.index as i32, step as i32);
                 for task in &job.tasks {
                     match task {
@@ -359,15 +387,24 @@ impl Decor {
                                 level.set_block(p, s);
                             }
                         }
+                        Task::Sink => {
+                            random.next_int_bounded(3);
+                        }
+                        &Task::Treasure { x, z, after } => {
+                            chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (after, IVec3::new(p.x, p.y, p.z), seed)));
+                        }
                     }
                 }
+            }
+            if let Some(p) = pending {
+                apply(level, p);
             }
         };
         let wanted = biomes.iter().filter(|_| g.decorate).flat_map(|b| b.distinct());
         self.decorator.decorate_with(&mut region, cx, cz, wanted, &mut structures);
         let pos = |p: levelgen::feature::BlockPos| IVec3::new(p.x, p.y, p.z);
         let entries = region.changes_by_step().into_iter().map(|c| Entry { pos: pos(c.pos), block: self.block(c.state), step: c.step, plant: c.plant, blocks: data.blocks_motion(c.state) });
-        Lists { loot, ..Lists::build(cx, cz, entries.collect(), region.plants().iter().map(|&p| pos(p)).collect()) }
+        Lists { loot, chests, ..Lists::build(cx, cz, entries.collect(), region.plants().iter().map(|&p| pos(p)).collect()) }
     }
 }
 

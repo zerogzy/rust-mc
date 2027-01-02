@@ -256,7 +256,7 @@ fn far() -> Registry {
     let id = Identifier::of("rmc_test", "far").unwrap();
     let mut r = Registry::builtin();
     r.add_generator(id, |_, _| Ok(Box::new(Far(Terrain::flat())))).unwrap();
-    r.add_preset(WorldPreset { id, name: "far".into(), overworld: LevelStem { dimension: DimensionType::tall(), generator: id, settings: serde_json::json!({}) } }).unwrap();
+    r.add_preset(WorldPreset { id, name: "far".into(), overworld: LevelStem { dimension: DimensionType::tall(), generator: id, settings: serde_json::json!({}) }, dimensions: Vec::new() }).unwrap();
     r
 }
 

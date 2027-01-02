@@ -207,19 +207,19 @@ fn 打死了掉下来() {
     let world = WorldData::capture("rmc-test", 7, 0.0, PlayerData::capture(&g.player, &Default::default()), &drops, LevelData::default(), &g.mobs);
     let root = Root(testkit::temp_root("enchanted-gear"));
     testkit::write(&root.0, "w", &Default::default(), world).expect("写得成");
-    let file = std::fs::read_to_string(root.0.join("w").join("world.json")).expect("应有 world.json");
+    let file = std::fs::read_to_string(testkit::overworld_dir(&root.0, "w").join("level.json")).expect("应有主世界 level.json");
     assert!(file.contains("protection"), "文件里写的是附魔的名字，不是这次运行的编号");
 
     let l = save::open(&root.0, "w").expect("打得开");
     let world = l.world.as_ref().expect("应有 world.json");
     let mut back = Drops::new();
-    world.restore_drops(&mut back);
+    world.overworld.restore_drops(&mut back);
     let [item] = &back.list[..] else { panic!("应正好一个掉落物，有 {} 个", back.list.len()) };
     assert_eq!(item.stack, dropped[0], "地上的头盔和存之前一样");
     assert_eq!(read(&item.stack, ENCHANTMENTS), want, "重开以后地上的头盔还是保护 II");
     let mut mobs = Mobs::new(8);
     mobs.set_hooks(g.hooks.clone());
-    world.restore_mobs(&mut mobs);
+    world.overworld.restore_mobs(&mut mobs);
     let [m] = &mobs.list[..] else { panic!("应正好一只生物，有 {} 只", mobs.list.len()) };
     assert_eq!((m.kind, m.item_by_slot(EquipmentSlot::Head)), (zombie, helmet), "重开以后僵尸头上的也在");
 }

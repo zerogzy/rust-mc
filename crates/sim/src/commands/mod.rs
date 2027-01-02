@@ -140,6 +140,16 @@ pub trait Host {
     fn player_mut(&mut self) -> &mut Player;
     fn mobs(&self) -> &Mobs;
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View));
+    /// 每个世界的生物各来一次。
+    fn each_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs)) {
+        self.with_mobs(&mut |mobs, _| f(mobs));
+    }
+    /// 这个实体在没轮到的世界里：现在看不见，但是还在。
+    fn elsewhere(&self, _id: EntityId) -> bool {
+        false
+    }
+    /// 扫除过期的命令数据时一次看完其他世界的生物和掉落物。
+    fn visit_parked_entities(&self, _visit: &mut dyn FnMut(EntityId)) {}
     /// 改方块；`f` 返回以后处理完受影响的邻居，写回世界。
     fn edit(&mut self, f: &mut dyn FnMut(&mut Edits));
     /// 时刻（`Level.getDefaultClockTime`）。
@@ -708,6 +718,14 @@ impl Commands {
         self.sync_teams(host);
     }
 
+    /// 主世界以外的每个世界每刻一次：这个世界里的事记进进度、掷战利品箱、给发信号的生物 UUID。
+    /// 函数标签、钟、排期这些整个服务器一份的在 [`Self::tick`]。
+    pub fn level_tick(&mut self, host: &mut dyn Host) {
+        self.settle(host);
+        self.roll_chests(host);
+        self.name_transmitters(host);
+    }
+
     /// 上一刻漏斗碰到的、拆掉的战利品箱：掷出来，装进去或者撒在地上。
     fn roll_chests(&mut self, host: &mut dyn Host) {
         let lv = host.level_mut();
@@ -848,6 +866,11 @@ impl Commands {
 
     /// 读 [`Self::save`] 存的。读不懂的部分写日志、当成没有。数据包的名单（`datapacks`）要先给 [`Self::with_packs`]，这里不看。
     pub fn restore(&mut self, v: &Value, mobs: &[u32], items: &[u32], now: u64) {
+        self.restore_with(v, now, |item, n| if item { items } else { mobs }.get(n).copied());
+    }
+
+    /// 按存档中的下标找回实体。几个世界合存时，缺的世界仍占原来的位置。
+    pub fn restore_with(&mut self, v: &Value, now: u64, lookup: impl Fn(bool, usize) -> Option<u32>) {
         fn part<T: serde::de::DeserializeOwned + Default>(v: &Value, key: &str) -> T {
             let Some(v) = v.get(key) else { return T::default() };
             T::deserialize(v).unwrap_or_else(|e| {
@@ -892,11 +915,11 @@ impl Commands {
         let find = |key: &str| {
             let (kind, n) = key.split_once(':').unwrap_or((key, "0"));
             let n = n.parse::<usize>().ok()?;
-            let live = |list: &[u32]| list.get(n).copied().filter(|id| *id != u32::MAX);
+            let live = |item| lookup(item, n).filter(|id| *id != u32::MAX);
             match kind {
                 "player" => hosted.then_some(me),
-                "mob" => live(mobs).map(EntityId::Mob),
-                "item" => live(items).map(EntityId::Item),
+                "mob" => live(false).map(EntityId::Mob),
+                "item" => live(true).map(EntityId::Item),
                 "thing" => Some(EntityId::Thing(n as u32)),
                 _ => None,
             }

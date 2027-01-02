@@ -11,7 +11,7 @@
 //! - 测试本体用 `testkit::with_test_mods` 在子进程里跑；`game` 把同样只装 `rmc_test_a` 的事件总线放进 `hooks::shared()`；
 //! - 保存走 `LevelData::capture` 加 `save::testkit::write`（和游戏里保存同一条路），读档走 `save::open` 加
 //!   `LevelData::restore`，读出来的 `Level` 换进这一局；世界目录是系统临时目录下的 `rmc-test-*`，由 `Root` 守卫删掉；
-//! - 旧存档：把存出来的 `world.json` 里这个方块实体记录的 `extra` 键去掉；
+//! - 旧存档：把存出来的 `level.json` 里这个方块实体记录的 `extra` 键去掉；
 //! - 放下改过名的物品：先放方块，再像 client 那样调 `Edits::unpack`；
 //! - 期望值一律来自规格。
 
@@ -105,7 +105,7 @@ fn load_game(g: &mut Game, root: &Path, name: &str) {
     let w = l.world.as_ref().expect("存档里应该有 world.json");
     let mut lv = Level::new(w.seed as u64);
     lv.set_hooks(g.hooks.clone());
-    w.level.restore(&mut lv, &l.edits);
+    w.overworld.level.restore(&mut lv, &l.edits);
     g.lv = lv;
 }
 
@@ -205,22 +205,30 @@ fn 旧存档没有数据() {
         let root = Root(temp_root("mbe-old"));
         save_game(&g, &root.0, "w");
 
-        // 存档版本号没有变：和固定样本 save-v3-chest（加这份数据之前的 main 写的）比
-        testkit::copy_sample("save-v3-chest", &root.0, "sample");
-        let mut j = world_json(&root.0, "w");
-        let sample = world_json(&root.0, "sample");
-        assert!(sample["version"].is_u64(), "前提：样本的 world.json 里有版本号");
-        assert_eq!(j["version"], sample["version"], "world.json 的存档版本号不应变");
-        let region = testkit::region_version(&root.0, "sample");
-        assert!(region.is_some(), "前提：样本里有区域文件");
+        // 存档版本号没有因为这份数据变：和只有一个原版箱子的世界比
+        let mut edits = HashMap::new();
+        put(&mut edits, P0, reg().default_of("chest").unwrap());
+        testkit::write(&root.0, "plain", &edits, testkit::world(&Inventory::default(), LevelData::default())).unwrap_or_else(|e| panic!("保存失败：{e}"));
+        let plain = world_json(&root.0, "plain");
+        assert!(plain["version"].is_u64(), "前提：world.json 里有版本号");
+        assert_eq!(world_json(&root.0, "w")["version"], plain["version"], "world.json 的存档版本号不应变");
+        assert_eq!(testkit::level_json(&root.0, "w")["version"], testkit::level_json(&root.0, "plain")["version"], "level.json 的存档版本号不应变");
+        let region = testkit::region_version(&root.0, "plain");
+        assert!(region.is_some(), "前提：有区域文件");
         assert_eq!(testkit::region_version(&root.0, "w"), region, "区域文件的存档版本号不应变");
 
+        // 两份存档走同一个写入器，再用固定值核对当前格式的版本号。
+        assert_eq!(world_json(&root.0, "w")["version"], serde_json::json!(4), "world.json 应是版本 4");
+        assert_eq!(testkit::level_json(&root.0, "w")["version"], serde_json::json!(4), "level.json 应是版本 4");
+        assert_eq!(testkit::region_version(&root.0, "w"), Some(4), "区域文件应是版本 4");
+
         // 去掉这份数据，就是旧存档的样子
-        let list = j["level"]["blocks"].as_array_mut().expect("前提：world.json 里有 level.blocks");
-        let rec = list.iter_mut().find(|b| b["pos"] == serde_json::json!([0, 64, 0])).expect("前提：存档里有 (0,64,0) 的方块实体记录");
-        let gone = rec.as_object_mut().expect("前提：方块实体记录是对象").remove("extra").expect("前提：去掉之前记录里有 extra");
-        assert_eq!(gone["label"], "甲", "前提：去掉的就是 bin 自己的数据");
-        fs::write(root.0.join("w").join("world.json"), serde_json::to_vec_pretty(&j).unwrap()).unwrap();
+        testkit::edit_level(&root.0, "w", |j| {
+            let list = j["level"]["blocks"].as_array_mut().expect("前提：level.json 里有 level.blocks");
+            let rec = list.iter_mut().find(|b| b["pos"] == serde_json::json!([0, 64, 0])).expect("前提：存档里有 (0,64,0) 的方块实体记录");
+            let gone = rec.as_object_mut().expect("前提：方块实体记录是对象").remove("extra").expect("前提：去掉之前记录里有 extra");
+            assert_eq!(gone["label"], "甲", "前提：去掉的就是 bin 自己的数据");
+        });
 
         load_game(&mut g, &root.0, "w");
         let be = &g.lv.entities[&P0];

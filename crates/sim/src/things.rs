@@ -267,12 +267,12 @@ impl Edits<'_> {
     /// 炸到的全掉下来。
     pub(crate) fn blast_things(&mut self, c: DVec3, r: f64) {
         for i in (0..self.lv.frames.len()).rev() {
-            if self.lv.frames[i].bbox().center().distance(c) < r {
+            if self.lv.frames[i].bbox().center().distance(c) < r && self.loaded_at(self.lv.frames[i].pos) {
                 self.break_frame(i, true);
             }
         }
         for i in (0..self.lv.stands.len()).rev() {
-            if self.lv.stands[i].bbox().center().distance(c) < r {
+            if self.lv.stands[i].bbox().center().distance(c) < r && self.loaded_at(self.lv.stands[i].pos.floor().as_ivec3()) {
                 self.break_stand(i, true);
             }
         }
@@ -282,7 +282,8 @@ impl Edits<'_> {
         if self.lv.time % 10 == 0 {
             for i in (0..self.lv.frames.len()).rev() {
                 let f = self.lv.frames[i].clone();
-                if self.loaded_at(f.pos) && self.loaded_at(f.pos - vec(f.dir)) && !self.holds(f.pos, f.dir) {
+                let Some(back) = f.pos.checked_sub(vec(f.dir)) else { continue };
+                if self.height.contains(f.pos.y) && self.height.contains(back.y) && self.loaded_at(f.pos) && self.loaded_at(back) && !self.holds(f.pos, f.dir) {
                     self.break_frame(i, true);
                 }
             }
@@ -325,6 +326,15 @@ pub fn frame_spot(pos: IVec3, normal: IVec3) -> (IVec3, usize) {
 mod tests {
     use super::*;
     use crate::level::View;
+
+    #[test]
+    fn 展示框的支撑坐标越界时跳过检查() {
+        let mut lv = Level::new(1);
+        lv.time = 10;
+        lv.frames.push(Frame { pos: IVec3::new(i32::MIN, 64, 0), dir: 0, glow: false, item: None, rot: 0 });
+        Edits::new(&|_: IVec3| world::AIR, &mut lv).tick_things();
+        assert_eq!(lv.frames.len(), 1);
+    }
 
     #[test]
     fn frames_and_stands() {

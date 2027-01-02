@@ -1,8 +1,9 @@
 //! 拼图式结构的定义和生成出来的片（`JigsawStructure`、`StructureStart`、`PoolElementStructurePiece`）。
 
+use crate::coded::CodedPiece;
 use crate::geom::{BlockPos, BoundingBox, ChunkPos, Mirror, Rotation};
 pub use crate::jigsaw::JigsawJunction;
-use crate::jigsaw::Placement;
+use crate::jigsaw::{Placement, Stub};
 use crate::json::*;
 use crate::pool::{LiquidSettings, PoolAliasBinding, Projection, SinglePoolElement, StructurePoolElement};
 use crate::processor::{StructurePlaceSettings, StructureProcessor, process_block_infos};
@@ -66,8 +67,11 @@ pub struct StructureSpawnOverride {
     pub spawns: Vec<Value>,
 }
 
+// 自然生成每个区块、每类试三群，即使一直放不成也最多试 3 × 64 次。
+const MAX_SPAWN_COUNT: u32 = 64;
+
 impl StructureSpawnOverride {
-    fn parse_all(v: &Value) -> R<Vec<Self>> {
+    pub(crate) fn parse_all(v: &Value) -> R<Vec<Self>> {
         let map = v.as_object().ok_or("spawn_overrides 不是对象")?;
         let one = |(category, o): (&String, &Value)| {
             let full = match text(field(o, "bounding_box")?)? {
@@ -75,8 +79,24 @@ impl StructureSpawnOverride {
                 "piece" => false,
                 b => return Err(format!("spawn_overrides 的 bounding_box 没有 {b}")),
             };
-            let spawns = field(o, "spawns")?.as_array().ok_or("spawn_overrides 的 spawns 不是列表")?.clone();
-            Ok(Self { category: category.clone(), full, spawns })
+            let spawns = field(o, "spawns")?.as_array().ok_or("spawn_overrides 的 spawns 不是列表")?;
+            let uint = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok());
+            spawns.iter().try_fold(0u32, |total, entry| {
+                let count = &entry["count"];
+                // 数量的三种写法和使用名单的 SpawnEntry::parse 一样。
+                let range = match count["type"].as_str() {
+                    None => uint(count).map(|n| (n, n)),
+                    Some("minecraft:constant") => uint(&count["value"]).map(|n| (n, n)),
+                    Some("minecraft:uniform") => uint(&count["min_inclusive"]).zip(uint(&count["max_inclusive"])),
+                    Some(_) => None,
+                };
+                if !range.is_some_and(|(min, max)| 1 <= min && min <= max && max <= MAX_SPAWN_COUNT) {
+                    return Err(format!("spawn_overrides 的 {category} 有无效的 count {count}，须在 1～{MAX_SPAWN_COUNT}"));
+                }
+                let weight = uint(&entry["weight"]).ok_or_else(|| format!("spawn_overrides 的 {category} 有无效的 weight"))?;
+                total.checked_add(weight).ok_or_else(|| format!("spawn_overrides 的 {category} 权重加起来太大"))
+            })?;
+            Ok(Self { category: category.clone(), full, spawns: spawns.clone() })
         };
         map.iter().map(one).collect()
     }
@@ -158,8 +178,8 @@ impl JigsawStructure {
         Ok((structure, start))
     }
 
-    /// 在一个区块生成这个结构；生成不出来时 `None`。`valid_biome` 判断起点处的群系，一般是 `|b| self.biomes.contains(b)`。
-    pub fn generate(&self, data: &StructureData, terrain: &dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> Option<StructureStart> {
+    /// `Structure.findValidGenerationPoint`：挑好中心片、定下起点，查过起点处的群系，还没往外接。
+    fn begin<'a>(&'a self, data: &'a StructureData, terrain: &'a dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> Option<(Placement<'a>, Stub)> {
         let mut random = LegacyRandom::large_feature(seed, chunk.x, chunk.z);
         let context = WorldGenerationContext {
             min_y: terrain.min_y().max(terrain.gen_min_y()),
@@ -176,13 +196,22 @@ impl JigsawStructure {
         let placement = Placement { data, terrain, structure: self, aliases };
         let stub = placement.start(position, random, valid_biome)?;
         let p = stub.position;
-        if !valid_biome(terrain.biome(p.x >> 2, p.y >> 2, p.z >> 2)) {
-            return None;
-        }
+        valid_biome(terrain.biome(p.x >> 2, p.y >> 2, p.z >> 2)).then_some((placement, stub))
+    }
+
+    /// [`Self::generate`] 在这里生成得出来没有，不拼片。
+    pub fn check(&self, data: &StructureData, terrain: &dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> bool {
+        // 深度 0 的一片都没有，不算生成出来；别的至少有中心片
+        self.max_depth != 0 && self.begin(data, terrain, seed, chunk, valid_biome).is_some()
+    }
+
+    /// 在一个区块生成这个结构；生成不出来时 `None`。`valid_biome` 判断起点处的群系，一般是 `|b| self.biomes.contains(b)`。
+    pub fn generate(&self, data: &StructureData, terrain: &dyn Terrain, seed: i64, chunk: ChunkPos, valid_biome: &dyn Fn(&str) -> bool) -> Option<StructureStart> {
+        let (placement, stub) = self.begin(data, terrain, seed, chunk, valid_biome)?;
         let pieces = placement.finish(stub);
         let bounds = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
         let bounding_box = if self.terrain_adaptation == TerrainAdjustment::None { bounds } else { bounds.inflated_by(12) };
-        Some(StructureStart { structure: self.id.clone(), pieces, bounding_box, chunk, terrain_adaptation: self.terrain_adaptation })
+        Some(StructureStart { structure: self.id.clone(), pieces, coded: None, bounding_box, chunk, terrain_adaptation: self.terrain_adaptation })
     }
 }
 
@@ -229,7 +258,7 @@ pub fn generate_jigsaw(data: &StructureData, terrain: &dyn Terrain, seed: i64, p
     let stub = placement.start(position, random, &|_| true)?;
     let pieces = placement.finish(stub);
     let bounding_box = pieces.iter().map(|p| p.bounding_box).reduce(|a, b| a.union(&b))?;
-    Some(StructureStart { structure: structure.id.clone(), pieces, bounding_box, chunk, terrain_adaptation: TerrainAdjustment::None })
+    Some(StructureStart { structure: structure.id.clone(), pieces, coded: None, bounding_box, chunk, terrain_adaptation: TerrainAdjustment::None })
 }
 
 /// [`place_template`] 的结果。
@@ -318,7 +347,7 @@ pub fn template_size(data: &StructureData, id: &str, rotation: Rotation) -> Opti
 }
 
 /// `StructureTemplate.placeEntities` 里一个实体放到哪：模板放在 `position`、转了 `rotation`；不在 `bounds` 里的 `None`。
-fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation, bounds: Option<BoundingBox>) -> Option<StructureEntityInfo> {
+pub(crate) fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation, bounds: Option<BoundingBox>) -> Option<StructureEntityInfo> {
     let block_pos = e.block_pos.rotate(rotation).add(position);
     bounds.is_none_or(|b| b.contains(block_pos)).then(|| {
         let [x, y, z] = e.pos;
@@ -333,12 +362,13 @@ fn place_entity(e: &StructureEntityInfo, position: BlockPos, rotation: Rotation,
     })
 }
 
-/// 一个生成出来的结构，至少有一片。
+/// 一个生成出来的结构：拼图式的至少有一片 `pieces`，写死的只有一片 `coded`。
 #[derive(Clone, Debug)]
 pub struct StructureStart {
     /// 结构的 id；[`generate_jigsaw`] 给的是空的。
     pub structure: Arc<str>,
     pub pieces: Vec<PoolElementStructurePiece>,
+    pub coded: Option<CodedPiece>,
     /// 全部片的范围；要改地形的往外扩 12 格。
     pub bounding_box: BoundingBox,
     pub chunk: ChunkPos,
@@ -348,7 +378,7 @@ pub struct StructureStart {
 impl StructureStart {
     /// 处理器里按距离算概率时的参照点：第一片的中心、底面。
     pub fn reference_pos(&self) -> BlockPos {
-        let b = &self.pieces[0].bounding_box;
+        let b = self.pieces.first().map_or(&self.bounding_box, |p| &p.bounding_box);
         BlockPos { y: b.min.y, ..b.center() }
     }
 }
@@ -439,5 +469,55 @@ impl PoolElementStructurePiece {
             entities: template.entities.iter().filter_map(place).collect(),
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn spawn_override_counts_are_bounded() {
+        let parse = |count| {
+            StructureSpawnOverride::parse_all(&json!({
+                "monster": {"bounding_box": "full", "spawns": [{"type": "minecraft:zombie", "weight": 1, "count": count}]}
+            }))
+        };
+        for count in [
+            json!(1),
+            json!({"type": "minecraft:constant", "value": MAX_SPAWN_COUNT}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": MAX_SPAWN_COUNT}),
+        ] {
+            let parsed = parse(count.clone()).unwrap();
+            assert_eq!(parsed[0].spawns[0]["count"], count);
+        }
+        for count in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            json!(u32::MAX),
+            json!({"type": "minecraft:constant", "value": MAX_SPAWN_COUNT + 1}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 1, "max_inclusive": MAX_SPAWN_COUNT + 1}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 0, "max_inclusive": 1}),
+            json!({"type": "minecraft:uniform", "min_inclusive": 2, "max_inclusive": 1}),
+        ] {
+            assert!(parse(count.clone()).unwrap_err().contains("count"), "应当拒绝 {count}");
+        }
+    }
+
+    #[test]
+    fn spawn_override_weights_are_summed_per_category() {
+        let entry = |weight| json!({"type": "minecraft:zombie", "weight": weight, "count": 1});
+        let parse = |second_weight| {
+            StructureSpawnOverride::parse_all(&json!({
+                "creature": {"bounding_box": "full", "spawns": [entry(1)]},
+                "monster": {"bounding_box": "piece", "spawns": [entry(u32::MAX - 1), entry(second_weight)]},
+                "ambient": {"bounding_box": "full", "spawns": []}
+            }))
+        };
+        let parsed = parse(1).unwrap();
+        assert!(parsed.iter().find(|o| o.category == "ambient").unwrap().spawns.is_empty());
+        assert!(parse(2).unwrap_err().contains("权重加起来太大"));
     }
 }

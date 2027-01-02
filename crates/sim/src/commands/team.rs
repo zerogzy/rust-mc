@@ -149,6 +149,6 @@ impl Commands {
                 }
             }
         }
-        host.with_mobs(&mut |mobs, _| mobs.set_teams(table.iter().copied()));
+        host.each_mobs(&mut |mobs| mobs.set_teams(table.iter().copied()));
     }
 }

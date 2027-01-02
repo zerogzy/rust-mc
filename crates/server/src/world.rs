@@ -4,5 +4,6 @@ pub mod edit;
 pub mod recipe;
 pub mod save;
 pub mod session;
+pub mod stems;
 
 pub use edit::{StoreEdit, Stored};

@@ -997,14 +997,15 @@ impl Player {
         let b = self.bbox().deflate(1.0e-5);
         let (lo, hi) = (b.min.floor().as_ivec3(), b.max.floor().as_ivec3());
         let moved = (self.pos - self.old_pos).abs();
-        let (mut snow, mut fire, mut extinguish) = (false, false, self.water > 0.0 || self.rained);
+        let (mut snow, mut fire, mut extinguish) = (false, 0.0_f32, self.water > 0.0 || self.rained);
         let (mut lava, mut pot) = (self.lava > 0.0, None);
         for x in lo.x..=hi.x {
             for y in lo.y..=hi.y {
                 for z in lo.z..=hi.z {
                     let id = w.block(x, y, z);
                     match reg().block(id).name {
-                        "fire" => fire = true,
+                        "fire" => fire = fire.max(1.0),
+                        "soul_fire" => fire = 2.0,
                         "campfire" if reg().is(id, "lit", "true") => {
                             self.harm(w, Cause::InFire, 1.0);
                         }
@@ -1039,14 +1040,14 @@ impl Player {
         }
         let v = &mut self.vitals;
         v.frozen = if snow { (v.frozen + 1).min(FREEZE) } else { (v.frozen - 2).max(0) };
-        if fire {
+        if fire > 0.0 {
             // BaseFireBlock.fireIgnite
             v.fire += if v.fire < 0 { 1 } else { 1 + (v.rand() * 2.0) as i32 };
             v.frozen = 0;
             if v.fire >= 0 {
                 self.ignite(160);
             }
-            self.harm(w, Cause::InFire, 1.0);
+            self.harm(w, Cause::InFire, fire);
         }
         if lava {
             self.ignite(300);

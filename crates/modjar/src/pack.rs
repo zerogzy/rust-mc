@@ -77,7 +77,8 @@ impl Pack {
         matches!(self.files, Files::Jar(_))
     }
 
-    fn has(&self, name: &str) -> bool {
+    /// 包里列出了这个文件。和读失败分开，避免误用低优先级的同名文件。
+    pub fn has(&self, name: &str) -> bool {
         self.names.binary_search_by(|n| n.as_str().cmp(name)).is_ok()
     }
 

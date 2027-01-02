@@ -2,8 +2,8 @@
 
 用 release 客户端 `--world rmc-test-windows-<进程号>` 开一个新世界，`--ui-test windows` 摆一排窗户，截图后退出（退出时存档），
 然后检查 `run/saves/<世界>/`：
-1. `world.json` 的 `version` 是 3；
-2. 每个区域文件（`regions/r.X.Z.bin`）头里的版本是 3，方块名表里每个名字都带 `:`（完整 id，design.md D5），而且有窗户模组的名字；
+1. `world.json` 和主世界的 `dimensions/minecraft/overworld/level.json` 的 `version` 是 4；
+2. 主世界的每个区域文件（`dimensions/minecraft/overworld/region/r.X.Z.bin`）头里的版本是 4，方块名表里每个名字都带 `:`（完整 id，design.md D5），而且有窗户模组的名字；
 跑完删掉这个世界（只删自己建的 rmc-test- 目录）。
 
 用法：python -I tools\\模组接口\\新世界存档检查.py <输出目录>
@@ -60,15 +60,18 @@ def main():
                 p.wait()
                 bad.append("客户端超时")
         print("客户端退出码：", p.returncode)
-        wj = os.path.join(world, "world.json")
-        if not os.path.exists(wj):
-            bad.append("没有写出 world.json")
-        else:
-            v = json.load(open(wj, encoding="utf-8")).get("version")
-            print("world.json 的 version：", v)
-            if v != 3:
-                bad.append(f"world.json 的 version 是 {v}，应是 3")
-        rdir = os.path.join(world, "regions")
+        overworld = os.path.join(world, "dimensions", "minecraft", "overworld")
+        for p in (os.path.join(world, "world.json"), os.path.join(overworld, "level.json")):
+            n = os.path.basename(p)
+            if not os.path.exists(p):
+                bad.append(f"没有写出 {n}")
+                continue
+            with open(p, encoding="utf-8") as f:
+                v = json.load(f).get("version")
+            print(f"{n} 的 version：", v)
+            if v != 4:
+                bad.append(f"{n} 的 version 是 {v}，应是 4")
+        rdir = os.path.join(overworld, "region")
         files = sorted(f for f in os.listdir(rdir) if f.endswith(".bin")) if os.path.isdir(rdir) else []
         if not files:
             bad.append("没有区域文件（摆的窗户没存下来）")
@@ -78,8 +81,8 @@ def main():
             all_names.update(names)
             short = [n for n in names if ":" not in n]
             print(f"{f}：版本 {v}，名表 {len(names)} 个")
-            if v != 3:
-                bad.append(f"{f} 的版本是 {v}，应是 3")
+            if v != 4:
+                bad.append(f"{f} 的版本是 {v}，应是 4")
             if short:
                 bad.append(f"{f} 的名表里有不带 : 的名字：{short}")
         mod = sorted(n for n in all_names if n.startswith("mcwwindows:"))

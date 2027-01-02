@@ -109,9 +109,21 @@ impl StructureTemplate {
             let Some(data) = e.get("nbt").and_then(Tag::as_compound) else { continue };
             let pos = e.get("pos").and_then(Tag::as_list).unwrap_or_default();
             let at = |i: usize| pos.get(i).and_then(Tag::as_double).unwrap_or(0.0);
-            let block_pos = position(e.get("blockPos").and_then(Tag::as_list).unwrap_or_default())?;
-            let yaw = data.get("Rotation").and_then(Tag::as_list).and_then(|r| r.first()?.as_double()).unwrap_or(0.0) as f32;
-            out.entities.push(StructureEntityInfo { pos: [at(0), at(1), at(2)], block_pos, yaw, nbt: Arc::new(data.clone()) });
+            let pos = [at(0), at(1), at(2)];
+            let angles = data.get("Rotation").and_then(Tag::as_list).unwrap_or_default();
+            let angle = |i: usize| angles.get(i).and_then(Tag::as_double).unwrap_or(0.0) as f32;
+            let (yaw, pitch) = (angle(0), angle(1));
+            // 实体的实际位置和整数锚点分别读取，两者都要限制在模板坐标范围内。
+            if !pos.into_iter().all(|v| v.abs() <= f64::from(MAX_COORDINATE)) || !yaw.is_finite() || !pitch.is_finite() || !data.values().all(finite_tag) {
+                continue;
+            }
+            let block_pos = e.get("blockPos").and_then(Tag::as_list).unwrap_or_default();
+            // 浮点转整数会把 NaN 变成 0，先查锚点坐标再转换。
+            if block_pos.iter().take(3).filter_map(Tag::as_double).any(|v| !v.is_finite()) {
+                continue;
+            }
+            let Ok(block_pos) = position(block_pos) else { continue };
+            out.entities.push(StructureEntityInfo { pos, block_pos, yaw, nbt: Arc::new(data.clone()) });
         }
         Ok(out)
     }
@@ -134,6 +146,17 @@ impl StructureTemplate {
 
     pub(crate) fn jigsaws(&self, position: BlockPos, rotation: Rotation) -> &[JigsawBlockInfo] {
         self.palette_at(position).map_or(&[], |p| &self.jigsaws[p][rotation as usize])
+    }
+}
+
+// 实体的血量、属性等也会进存档。非有限值序列化成 null，再打开世界时读不回来。
+fn finite_tag(tag: &Tag) -> bool {
+    match tag {
+        Tag::Float(n) => n.is_finite(),
+        Tag::Double(n) => n.is_finite(),
+        Tag::List(l) => l.iter().all(finite_tag),
+        Tag::Compound(c) => c.values().all(finite_tag),
+        _ => true,
     }
 }
 
@@ -234,6 +257,49 @@ fn upgrade_block_entity(version: i32, nbt: &Compound) -> Option<Compound> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_entities_are_skipped_when_loading_a_template() {
+        let doubles = |values: &[f64]| Tag::List(values.iter().copied().map(Tag::Double).collect());
+        let entity = |pos: [f64; 3], block_pos: Tag, angles: [f64; 2]| {
+            Tag::Compound(Compound::from([
+                ("pos".into(), doubles(&pos)),
+                ("blockPos".into(), block_pos),
+                ("nbt".into(), Tag::Compound(Compound::from([("Rotation".into(), doubles(&angles))]))),
+            ]))
+        };
+        let pos = [1.25, 2.0, 3.75];
+        let block_pos = Tag::List(vec![Tag::Int(1), Tag::Int(2), Tag::Int(3)]);
+        let angles = [45.0, -15.0];
+        let mut entities = Vec::new();
+        let mut bad_health = entity(pos, block_pos.clone(), angles);
+        if let Tag::Compound(e) = &mut bad_health && let Some(Tag::Compound(data)) = e.get_mut("nbt") {
+            data.insert("Health".into(), Tag::Float(f32::NAN));
+        }
+        entities.push(bad_health);
+        for (axis, value) in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].into_iter().enumerate() {
+            let mut bad_pos = pos;
+            bad_pos[axis] = value;
+            entities.push(entity(bad_pos, block_pos.clone(), angles));
+        }
+        entities.extend([
+            entity([1.0, -f64::MAX, 3.0], block_pos.clone(), angles),
+            entity([f64::from(MAX_COORDINATE) + 0.5, 2.0, 3.0], block_pos.clone(), angles),
+            entity(pos, block_pos.clone(), [f64::NAN, angles[1]]),
+            entity(pos, block_pos.clone(), [f64::MAX, angles[1]]),
+            entity(pos, block_pos.clone(), [angles[0], -f64::MAX]),
+            entity(pos, doubles(&[f64::NAN, 2.0, 3.0]), angles),
+            entity(pos, doubles(&[f64::from(MAX_COORDINATE + 1), 2.0, 3.0]), angles),
+            entity(pos, block_pos, angles),
+        ]);
+        let root = Compound::from([("entities".into(), Tag::List(entities))]);
+        let template = StructureTemplate::load(BlockTable::vanilla(), &root).unwrap();
+        let [valid] = template.entities.as_slice() else { panic!("应当只留下一个有效实体") };
+        assert_eq!(valid.pos, pos);
+        assert_eq!(valid.block_pos, BlockPos::new(1, 2, 3));
+        assert_eq!(valid.yaw, 45.0);
+        assert_eq!(valid.nbt.get("Rotation"), Some(&doubles(&angles)));
+    }
 
     #[test]
     fn beds_lose_their_data_when_upgraded() {

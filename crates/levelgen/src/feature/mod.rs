@@ -19,6 +19,7 @@ mod random;
 mod region;
 mod state_provider;
 mod template;
+mod treasure;
 mod world;
 
 use std::sync::Arc;
@@ -31,6 +32,8 @@ pub use providers::{HeightContext, HeightProvider, IntProvider};
 pub use random::WorldgenRandom;
 pub use region::{Change, FeatureChunk, PackedChunk, Region};
 pub use structure::{BlockPos, Heightmap};
+pub use template::{TemplateBlock, place_blocks};
+pub use treasure::place_treasure;
 pub use world::WorldGenLevel;
 
 /// 一个配好参数、不带放置配置的地物。

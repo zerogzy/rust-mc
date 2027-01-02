@@ -602,7 +602,11 @@ pub struct Level {
     unknown_ticks: usize,
     /// 到点了但那一列没加载的。
     asleep: Vec<Tick>,
+    /// 出口还没加载的流体。按邻列归组，加载时按固定顺序唤醒，等待期间不反复算水流。
+    pub(crate) fluid_edges: std::collections::BTreeMap<(i32, i32), std::collections::BTreeSet<[i32; 3]>>,
     pub entities: Map<IVec3, BlockEntity>,
+    /// 地形自带、首次取用时才建数据的方块。存盘前列可能已经卸载，记住当时的方块状态。
+    pub generated_entities: Map<IVec3, BlockId>,
     pub(crate) tickers: Set<IVec3>,
     /// 通用机械多方块：每格属于哪个主方块（multi.rs；不存档，读档后主方块重新成形）。
     pub mek_parts: std::collections::HashMap<IVec3, IVec3>,
@@ -833,7 +837,9 @@ impl Level {
             pending: Default::default(),
             unknown_ticks: 0,
             asleep: Vec::new(),
+            fluid_edges: Default::default(),
             entities: Default::default(),
+            generated_entities: Default::default(),
             tickers: Default::default(),
             mek_parts: Default::default(),
             sensors: Default::default(),
@@ -929,9 +935,24 @@ impl Level {
         }
     }
 
-    /// 轮到 `to` 走：把几个世界共用的那份交给它。
+    /// 轮到 `to` 走：把几个世界共用的那份交给它（openspec 变更 level-set D2）。换走以后自己手里的是旧的。
     pub fn pass_shared(&mut self, to: &mut Level) {
-        std::mem::swap(&mut self.shared, &mut to.shared);
+        use std::mem::swap;
+        swap(&mut self.shared, &mut to.shared);
+        swap(&mut self.time, &mut to.time);
+        swap(&mut self.day, &mut to.day);
+        swap(&mut self.clock, &mut to.clock);
+        swap(&mut self.clock_rate, &mut to.clock_rate);
+        swap(&mut self.tick, &mut to.tick);
+        swap(&mut self.game_rules, &mut to.game_rules);
+        swap(&mut self.difficulty, &mut to.difficulty);
+        swap(&mut self.difficulty_locked, &mut to.difficulty_locked);
+        swap(&mut self.default_mode, &mut to.default_mode);
+        swap(&mut self.maps, &mut to.maps);
+        swap(&mut self.ender, &mut to.ender);
+        // 监听条件跟着命令引擎走，待结算的进度事件留给原世界的玩家。
+        swap(&mut self.notes.on, &mut to.notes.on);
+        self.weather.pass_shared(&mut to.weather);
     }
 
     /// 换上建好的事件总线。
@@ -1069,7 +1090,15 @@ impl Level {
     pub fn waiting(&self) -> Vec<(u64, i8, IVec3, bool, u16)> {
         let mut v: Vec<Tick> = self.heap.iter().map(|t| t.0).chain(self.asleep.iter().copied()).collect();
         v.sort();
-        v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect()
+        let mut out: Vec<_> = v.iter().map(|t| (t.at.saturating_sub(self.time), t.prio, t.pos, t.fluid, t.owner)).collect();
+        // 存成到期的流体刻，读档后重新检查出口。角落里同一格可能在等两列。
+        let edges: std::collections::BTreeSet<_> = self.fluid_edges.values().flatten().copied().collect();
+        for p in edges.into_iter().map(IVec3::from) {
+            if !self.pending.contains(&(p, true, TICK_VANILLA)) {
+                out.push((0, 0, p, true, TICK_VANILLA));
+            }
+        }
+        out
     }
 
     /// 这一格的方块实体的编号，还没有就编一个；没有方块实体是 0。
@@ -1175,12 +1204,23 @@ impl Level {
     /// 一刻的开头：时间加一、天气推进。到点的排期函数在这之后跑（`ServerLevel.tick`、`tickTime`）。
     pub fn begin_tick(&mut self) {
         self.time += 1;
+        self.begin_beside();
+    }
+
+    /// 主世界以外的世界一刻的开头：时间只由主世界推进（`ServerLevel.tickTime` 的 `tickTime` 参数）。
+    pub fn begin_beside(&mut self) {
         self.border.tick();
         self.advance_weather();
     }
 
     /// [`Self::begin_tick`] 以后余下的。
     pub fn tick_world(&mut self, view: &dyn View, centers: &[IVec3], radius: i32) -> Vec<([i32; 3], BlockId)> {
+        self.tick_blocks(view, centers, radius, true)
+    }
+
+    /// 同 [`Self::tick_world`]。`awake` 是假的时候，实体和方块实体那一半不走：没人、没有强制加载的世界停下来以后
+    /// （`ServerLevel.tick` 的 `emptyTime`），计划刻、随机刻、方块事件照走。
+    pub fn tick_blocks(&mut self, view: &dyn View, centers: &[IVec3], radius: i32, awake: bool) -> Vec<([i32; 3], BlockId)> {
         use profile::lap;
         let mut laps = std::mem::take(&mut self.laps);
         laps.clear();
@@ -1192,25 +1232,27 @@ impl Level {
         lap!(laps, "precipitation", e.precipitation(centers, radius));
         lap!(laps, "block events", e.run_block_events());
         e.lv.handling = false;
-        lap!(laps, "bodies", e.bodies());
-        lap!(laps, "lightning", e.tick_bolts());
-        lap!(laps, "block entities", e.block_entities());
-        lap!(laps, "wires", e.tick_wires());
-        lap!(laps, "mek networks", e.tick_mek_nets());
-        lap!(laps, "pistons", e.move_pistons());
-        lap!(laps, "falling blocks", e.tick_falling());
-        lap!(laps, "tnt", e.tick_tnt());
-        lap!(laps, "rockets", e.tick_rockets());
-        for (who, effects) in std::mem::take(&mut e.lv.removed) {
-            e.mob_removed(&who, &effects);
-        }
-        lap!(laps, "clouds", e.tick_clouds());
-        lap!(laps, "thrown", e.tick_thrown());
-        lap!(laps, "things", e.tick_things());
-        if !e.lv.timber.is_empty() {
-            let hooks = e.lv.hooks.clone();
-            if let Some(t) = hooks.tree_rules() {
-                lap!(laps, "timber", t.tick(&mut e));
+        if awake {
+            lap!(laps, "bodies", e.bodies());
+            lap!(laps, "lightning", e.tick_bolts());
+            lap!(laps, "block entities", e.block_entities());
+            lap!(laps, "wires", e.tick_wires());
+            lap!(laps, "mek networks", e.tick_mek_nets());
+            lap!(laps, "pistons", e.move_pistons());
+            lap!(laps, "falling blocks", e.tick_falling());
+            lap!(laps, "tnt", e.tick_tnt());
+            lap!(laps, "rockets", e.tick_rockets());
+            for (who, effects) in std::mem::take(&mut e.lv.removed) {
+                e.mob_removed(&who, &effects);
+            }
+            lap!(laps, "clouds", e.tick_clouds());
+            lap!(laps, "thrown", e.tick_thrown());
+            lap!(laps, "things", e.tick_things());
+            if !e.lv.timber.is_empty() {
+                let hooks = e.lv.hooks.clone();
+                if let Some(t) = hooks.tree_rules() {
+                    lap!(laps, "timber", t.tick(&mut e));
+                }
             }
         }
         let changes = lap!(laps, "finish", {
@@ -1332,6 +1374,7 @@ impl Edits<'_> {
                 f(&mut crate::behavior::BlockCtx { e: self }, p, was);
             }
             self.invalidate_entity(p, was);
+            self.lv.generated_entities.remove(&p);
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
                 if let Some(t) = be.loot {
@@ -1436,6 +1479,9 @@ impl Edits<'_> {
         let id = self.get(p);
         if ticks_at(kind(id), id) {
             self.lv.tickers.insert(p);
+        }
+        if !self.lv.client_side && self.edited(p).is_none() && !self.lv.entities.contains_key(&p) && has_entity_at(id) {
+            self.lv.generated_entities.insert(p, id);
         }
         self.lv.entities.entry(p).or_insert_with(|| fresh(id))
     }
@@ -1570,6 +1616,19 @@ impl Edits<'_> {
     // ---------------- 计划刻 ----------------
 
     fn run_ticks(&mut self) {
+        if !self.lv.fluid_edges.is_empty() {
+            let mut ready = Vec::new();
+            self.lv.fluid_edges.retain(|&(x, z), sources| {
+                if !self.world.loaded(x, z) {
+                    return true;
+                }
+                ready.extend(sources.iter().copied());
+                false
+            });
+            for p in ready {
+                self.lv.schedule(p.into(), 0, 0, true);
+            }
+        }
         if self.lv.time % 20 == 0 && !self.lv.asleep.is_empty() {
             for t in std::mem::take(&mut self.lv.asleep) {
                 self.lv.heap.push(Reverse(t));
@@ -1581,7 +1640,7 @@ impl Edits<'_> {
                 _ => break,
             }
             let t = self.lv.heap.pop().unwrap().0;
-            if !self.loaded_at(t.pos) {
+            if !self.lv.kind.height.contains(t.pos.y) || !self.loaded_at(t.pos) {
                 self.lv.asleep.push(t);
                 continue;
             }
@@ -1847,7 +1906,7 @@ impl Edits<'_> {
         let resistance = |id: BlockId| r.block(id).resistance.max(if r.state(id).fluid != 0 { 100.0 } else { 0.0 });
         let hit = if keep { Vec::new() } else { self.blast_shell(c, power, |id| (resistance(id) + 0.3) * 0.3) };
         // 玩家在前、生物在后，和 `bodies` 一样排；炸不到的不算，都是 0
-        let near = |b: &Body| (b.is_player() || b.living) && crate::wind::reaches(c, power, b.bbox.feet());
+        let near = |b: &Body| (b.is_player() || b.living && self.loaded_at(b.bbox.feet().floor().as_ivec3())) && crate::wind::reaches(c, power, b.bbox.feet());
         let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
         self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by, own });
         self.blast_things(c, power as f64 * 1.5);
@@ -1906,8 +1965,8 @@ impl Edits<'_> {
         list.sort_by_key(|p| (p.y, p.x, p.z));
         let border = self.lv.border.bounds();
         for p in list {
-            // 世界边界外面的不走（`LevelChunk.isTicking`）
-            if !self.loaded_at(p) || !border.has_block(p) {
+            // 数据包临时改矮了世界时，高度外读到的空气不能把原来的方块实体清掉。
+            if !self.lv.kind.height.contains(p.y) || !self.loaded_at(p) || !border.has_block(p) {
                 continue;
             }
             let id = self.get(p);
@@ -1916,7 +1975,7 @@ impl Edits<'_> {
                 Kind::Hopper => self.tick_hopper(p, id),
                 Kind::Campfire => self.tick_campfire(p, id),
                 Kind::Daylight => {
-                    if self.lv.time % 20 == 0 {
+                    if self.lv.kind.has_skylight && self.lv.time % 20 == 0 {
                         self.daylight(p, id);
                     }
                 }
@@ -2123,3 +2182,46 @@ pub(crate) fn concrete(id: BlockId) -> BlockId {
     base(reg().block(id).name.trim_end_matches("_powder"))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gamerules::{Difficulty, Rule};
+    use crate::player::GameMode;
+
+    /// 几个世界共用的，换的时候一样不能少；每个世界自己的一样不能动（level-set D2）。
+    #[test]
+    fn pass_shared_moves_every_shared_field() {
+        let (mut a, mut b) = (Level::new(1), Level::new(2));
+        let map = || crate::map::Map::new(64.0, 64.0, 0);
+        (a.time, a.day, a.clock, a.clock_rate) = (11, 12.0, 13, 14.0);
+        a.tick.set_rate(33.0);
+        assert!(a.game_rules.set(Rule::SPAWN_MOBS, 0));
+        (a.difficulty, a.difficulty_locked, a.default_mode) = (Difficulty::Hard, true, GameMode::Spectator);
+        a.maps = vec![map()];
+        a.ender = vec![crate::item::Stack::named("stone", 1)];
+        a.notes.on = 5;
+        a.weather.set(2, 77);
+        // 自己的
+        a.weather.soak();
+        a.forceloads.insert((3, 4));
+        (a.dimension, a.seed) = (world::Identifier::parse("rmc_test:a").expect("合法的名字"), 9);
+        let (fresh, rain, seed) = (Level::new(3), a.weather.levels(1.0), b.seed);
+        assert_ne!((fresh.difficulty, fresh.default_mode), (a.difficulty, a.default_mode), "前提：和新建的不一样才看得出换没换");
+
+        a.pass_shared(&mut b);
+
+        assert_eq!((b.time, b.day, b.clock, b.clock_rate), (11, 12.0, 13, 14.0));
+        assert_eq!(b.tick.rate(), 33.0);
+        assert!(!b.game_rules.on(Rule::SPAWN_MOBS));
+        assert_eq!((b.difficulty, b.difficulty_locked, b.default_mode), (Difficulty::Hard, true, GameMode::Spectator));
+        assert_eq!((b.maps.len(), b.ender.len(), b.notes.on), (1, 1, 5));
+        assert_eq!((b.weather.raining, b.weather.thundering, b.weather.rain_time, b.weather.thunder_time), (true, true, 77, 77));
+        // 换走以后自己手里是对方原来的
+        assert_eq!((a.time, a.tick.rate(), a.maps.len(), a.weather.raining), (fresh.time, fresh.tick.rate(), 0, false));
+        // 自己的留在自己手里
+        assert!(a.forceloads.contains(&(3, 4)) && b.forceloads.is_empty());
+        assert_eq!((a.dimension.to_string(), b.dimension, a.seed, b.seed), ("rmc_test:a".to_string(), world::dimension::overworld(), 9, seed));
+        assert_eq!((a.weather.levels(1.0), b.weather.levels(1.0)), (rain, [0.0; 2]));
+    }
+}

@@ -159,8 +159,9 @@ impl Rig {
         }
     }
 
+    /// 主世界目录里的文件。
     fn file(&self, name: &str) -> PathBuf {
-        self.root.join(WORLD).join(name)
+        save::testkit::overworld_dir(&self.root, WORLD).join(name)
     }
 
     /// 存档里的 `generated.json`。
@@ -172,7 +173,7 @@ impl Rig {
     /// 改 `world.json` 里生成器的设置（世界要先关上）。
     fn edit_settings(&self, f: impl FnOnce(&mut serde_json::Map<String, Value>)) {
         assert!(self.o.is_none(), "世界还开着");
-        let p = self.file("world.json");
+        let p = self.root.join(WORLD).join("world.json");
         let mut v: Value = serde_json::from_slice(&fs::read(&p).expect("读 world.json")).expect("解析 world.json");
         f(v["generator"]["generator"].as_object_mut().expect("原版世界的存档应有生成器设置"));
         fs::write(&p, serde_json::to_vec_pretty(&v).expect("写成 JSON")).expect("写 world.json");

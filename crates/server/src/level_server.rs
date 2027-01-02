@@ -184,7 +184,7 @@ impl Server {
         // 客户端先进游戏，服务端下一轮才收到它的确认，所以记着
         let mut joined: Result<bool, String> = Ok(false);
         for _ in 0..MAX_ROUNDS {
-            server.poll(&mut EmbeddedHooks);
+            server.poll(&mut EmbeddedHooks, None);
             client.tick(&mut ());
             client.process(&mut joined, |joined, e| match e {
                 ClientEvent::Joined { .. } => *joined = Ok(true),
@@ -203,16 +203,16 @@ impl Server {
 
     /// 收连接上的事：新连接、登录、配置、包。`players` 已经照着改好；事件原样交回去，调用方还要用
     /// （专用服务器在玩家进出时发列表、转发聊天）。
-    pub fn receive(&mut self, _: &mut Game, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
-        self.poll(hooks)
+    pub fn receive(&mut self, game: &mut Game, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
+        self.poll(hooks, Some(&game.lv.kind))
     }
 
-    fn poll(&mut self, hooks: &mut dyn ServerHooks) -> Vec<ServerEvent> {
+    fn poll(&mut self, hooks: &mut dyn ServerHooks, kind: Option<&world::dimension::DimensionType>) -> Vec<ServerEvent> {
         self.listener.tick(hooks);
         let mut inlet = Inlet::default();
         self.listener.process(&mut inlet, |inlet, e| inlet.0.push(Inbound::Event(e)));
-        if let Some(lan) = &self.lan {
-            lan.poll(&mut inlet);
+        if let (Some(lan), Some(kind)) = (&self.lan, kind) {
+            lan.poll(&mut inlet, kind);
         }
         let mut events = Vec::new();
         for got in inlet.0 {

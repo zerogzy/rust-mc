@@ -210,7 +210,7 @@ impl Commands {
         if self.riding.is_empty() {
             return;
         }
-        let gone: Vec<EntityId> = self.riding.iter().flat_map(|r| [r.0, r.1]).filter(|e| entity::get(self, host, *e).is_none()).collect();
+        let gone: Vec<EntityId> = self.riding.iter().flat_map(|r| [r.0, r.1]).filter(|e| entity::get(self, host, *e).is_none() && !host.elsewhere(*e)).collect();
         for id in gone {
             self.unlink(id);
         }
@@ -218,7 +218,7 @@ impl Commands {
     }
 
     /// `positionRider`，一层层往上。
-    pub(crate) fn place(&mut self, host: &mut dyn Host) {
+    pub fn place(&mut self, host: &mut dyn Host) {
         let mut next: Vec<EntityId> = self.riding.iter().map(|r| r.1).filter(|v| self.rides(*v).is_none()).collect();
         next.dedup();
         let mut done = Vec::new();
