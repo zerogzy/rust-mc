@@ -160,7 +160,7 @@ impl MobRenderer {
                 let part = |b: &Buffer, size: usize| [vk::DescriptorBufferInfo { buffer: b.handle, offset: (i * size) as u64, range: size as u64 }];
                 let (mi, bi) = (part(&mobs, MAX_MOBS * std::mem::size_of::<MobInstance>()), part(&bones, MAX_BONES * 48));
                 let ii = [vk::DescriptorImageInfo { sampler: vk::Sampler::null(), image_view: view, image_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL }];
-                let gi = [vk::DescriptorImageInfo { image_view: gui, ..ii[0] }];
+                let gi = [vk::DescriptorImageInfo { image_view: gui, image_layout: vk::ImageLayout::GENERAL, ..ii[0] }];
                 let si = [vk::DescriptorImageInfo { sampler, image_view: vk::ImageView::null(), image_layout: vk::ImageLayout::UNDEFINED }];
                 let w = |binding: u32, ty: T| vk::WriteDescriptorSet::default().dst_set(set).dst_binding(binding).descriptor_type(ty);
                 dev.update_descriptor_sets(
