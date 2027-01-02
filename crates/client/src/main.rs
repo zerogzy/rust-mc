@@ -38,6 +38,7 @@ mod beside;
 mod beside_play;
 mod script_play;
 mod herd_view;
+mod orbs_view;
 mod camera;
 mod far;
 mod cloth;
@@ -295,6 +296,8 @@ mod scenario_mod_input;
 mod scenario_entity_sync;
 #[cfg(test)]
 mod scenario_world_objects_sync;
+#[cfg(test)]
+mod scenario_experience_orbs;
 #[cfg(test)]
 mod scenario_gen_delta;
 #[cfg(test)]
@@ -642,6 +645,10 @@ fn parse_args(user: user::LaunchUser, words: Vec<String>) -> Args {
     roofs_view::prepare(&mut a);
     let _ = session::EXTRA_PACKS.set(a.datapacks.clone());
     terrain_play::prepare(&mut a);
+    if let Err(e) = orbs_view::check_args(&a) {
+        eprintln!("{e}");
+        std::process::exit(2);
+    }
     beside_play::prepare(&mut a);
     parity_play::prepare(&a);
     account_play::prepare(&a);
@@ -877,6 +884,8 @@ struct App {
     beside_play: Option<beside_play::BesidePlay>,
     /// 生物走路的连拍（`beside:mobs`、`multiplayer:mobs`，见 `herd_view.rs`）。
     film: Option<herd_view::Film>,
+    /// 经验球的静物和连拍。
+    orbs_film: Option<orbs_view::Film>,
     /// 结构视图看的那个结构（`--ui-test structure:…`）。
     structure_view: Option<structure_view::Target>,
     /// 地形命令视图放的东西（`--ui-test commands:terrain`）。
@@ -1929,18 +1938,6 @@ impl App {
         }
         self.dialogs(self.gui.as_ref().is_some_and(|g| g.sidebar.0 != self.camera.game.ticks));
         if let Some(g) = self.gui.as_mut() {
-            if self.camera.remote() {
-                // 影子的表是空的，照收到的显示
-                self.camera.replica.items.show();
-            } else {
-                let lv = &self.camera.game.lv.packs;
-                let mut packs = gui::PACKS.write().unwrap();
-                if packs.len() > lv.len() {
-                    packs.clear();
-                }
-                let n = packs.len();
-                packs.extend_from_slice(&lv[n..]);
-            }
             g.time = self.camera.game.lv.time;
             self.camera.game.cmd.words = g.words();
         }
@@ -2075,6 +2072,8 @@ impl App {
             }
             let sight = particles::Sight::new(&camera, self.renderer.as_ref().map_or(16.0 / 9.0, |r| r.extent().0 as f32 / r.extent().1.max(1) as f32));
             self.fx.world.emit(self.camera.replica.entities.drops(), &mut entities, &sight, cam_pos, pt, q, target, |x, y, z| st.light_at(x, y, z));
+            things::orbs(&mut entities, &self.camera.game, &self.camera.replica, &self.fx.orb_copies, eye,
+                |p| sim::Blocks::block(&WorldView(st), p.x, p.y, p.z), |x, y, z| st.light_at(x, y, z));
             if let Some(g) = self.gui.as_mut() {
                 let view = WorldView(st);
                 live::emit(&mut entities, &self.camera.game.lv, &self.camera.replica.block_entities, &self.fx.lids, &self.fx.flushed, g, |p| sim::Blocks::block(&view, p.x, p.y, p.z), cam_pos, pt, |x, y, z| st.light_at(x, y, z));
@@ -3375,13 +3374,13 @@ impl App {
             if let Some(&c) = first.get("shelf")
                 && let Some((m, _)) = e.mb_master(c, e.get(c))
             {
-                let tag = e.lv.pack(vec![sim::item::Stack::named("iron_ingot", 32), None, sim::item::Stack::named("coal", 16)]);
+                let inside = vec![sim::item::Stack::named("iron_ingot", 32), None, sim::item::Stack::named("coal", 16)];
                 let mut items = vec![None; 24];
                 for (i, n) in [(0, "crate"), (1, "reinforced_crate"), (2, "shulker_box"), (5, "red_shulker_box"), (6, "crate"), (8, "crate"), (9, "lime_shulker_box"), (13, "reinforced_crate"), (16, "blue_shulker_box"), (22, "crate")] {
                     items[i] = sim::item::Stack::named(n, 1);
                 }
                 if let Some(s) = &mut items[0] {
-                    s.tag = tag;
+                    s.set_contents(inside);
                 }
                 e.entity(m).items = items;
                 let id = e.get(m);
@@ -3922,9 +3921,8 @@ impl App {
             let mut items = vec![None; sim::tech::toolbox::SLOTS];
             items[1] = sim::item::Stack::named("apple", 3);
             items[5] = sim::item::Stack::named("ie_screwdriver", 1);
-            let tag = self.camera.game.lv.pack(items);
             let sel = self.camera.game.inv.selected;
-            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| sim::item::Stack { tag, ..s });
+            self.camera.game.inv.items[sel] = sim::item::Stack::named("toolbox", 1).map(|s| s.with_contents(items));
             self.open_toolbox(Some(sel));
         }
         if let Some(m) = cloche.filter(|_| view.split(',').any(|v| v == "cloche")) {
@@ -4479,6 +4477,11 @@ impl App {
         {
             self.herd_shot(s);
         }
+        if self.orbs_film.as_ref().is_some_and(|f| f.takes())
+            && let Some(s) = shot.take()
+        {
+            self.orbs_shot(s);
+        }
         if self.script_play.as_ref().is_some_and(|p| p.takes())
             && let Some(s) = shot.take()
         {
@@ -4490,10 +4493,12 @@ impl App {
             {
                 if let Err(e) = write_shot(out, &shot) {
                     eprintln!("截图没存上：{e}");
+                    self.script_play = None;
                     std::process::exit(1);
                 }
                 if self.beside_play.as_ref().is_some_and(|p| p.errors > 0) || self.script_play.as_ref().is_some_and(|p| p.errors > 0) {
                     self.end_session();
+                    self.script_play = None;
                     beside_play::clean();
                     std::process::exit(1);
                 }
@@ -7115,6 +7120,7 @@ fn client(line: front::Line, process_start: Instant) -> Result<(), String> {
         terrain_play: None,
         beside_play: None,
         film: None,
+        orbs_film: None,
         structure_view: None,
         commands_terrain: None,
         roofs: None,

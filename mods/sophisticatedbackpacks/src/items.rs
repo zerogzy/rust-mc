@@ -128,7 +128,8 @@ impl ItemBehaviour for BackpackItem {
 /// 产物接着用原料里那件的内容。
 fn keep(out: &mut Stack, grid: &[Slot], from: impl Fn(&Stack) -> bool) {
     if let Some(g) = grid.iter().flatten().find(|g| from(g)) {
-        (out.tag, out.title, out.comps) = (g.tag, g.title.clone(), g.comps.clone());
+        out.tag = g.tag;
+        out.data = g.data.clone();
     }
 }
 

@@ -57,7 +57,7 @@ fn gui(enchantments: Arc<Enchantments>) -> Gui {
 fn with(name: &str, comps: &str) -> Stack {
     let comps = sim::components::try_load(comps, usize::MAX).unwrap_or_else(|| panic!("{comps} 有读不懂的组件"));
     assert!(!comps.is_empty(), "前提：带着组件");
-    Stack { comps, ..Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")) }
+    Stack::named(name, 1).unwrap_or_else(|| panic!("没有物品 {name}")).with_comps(comps)
 }
 
 /// 铁剑的提示框里，附着魔时比什么都没有的多出来的那几行：别的行都一样，多的紧跟在名字下面。
@@ -198,7 +198,7 @@ fn enchanted_names_go_up_a_rarity() {
     }
     // 存着的不算附了魔；名字自己写了颜色的照自己的
     assert_eq!(name(r#"{"minecraft:stored_enchantments":{"minecraft:sharpness":5}}"#), 0xFFFF_FFFF);
-    let named = Stack { title: sim::item::Name::new("甲"), ..with("iron_sword", &format!(r#"{{"minecraft:custom_name":{{"text":"甲","color":"red"}},{sharp}}}"#)) };
+    let named = with("iron_sword", &format!(r#"{{"minecraft:custom_name":{{"text":"甲","color":"red"}},{sharp}}}"#)).with_title(sim::item::Name::new("甲"));
     assert_eq!(stack_lines(&g, &named)[0], line("§o甲", RED));
 }
 

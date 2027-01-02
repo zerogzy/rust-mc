@@ -320,7 +320,7 @@ fn root_style(t: &Tag) -> Style {
 pub fn create_book(id: &str, level: i32) -> Option<Stack> {
     let book = Stack::named(ENCHANTED_BOOK, 1)?;
     let stored = Tag::Compound(Compound::from([(id.to_string(), Tag::Int(level.min(255)))]));
-    Some(Stack { comps: components::Comps::new(BTreeMap::from([(STORED_ENCHANTMENTS.to_string(), Some(stored))])), ..book })
+    Some(book.with_comps(components::Comps::new(BTreeMap::from([(STORED_ENCHANTMENTS.to_string(), Some(stored))]))))
 }
 
 /// `EnchantmentHelper.getAvailableEnchantmentResults`

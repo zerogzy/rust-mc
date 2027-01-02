@@ -144,6 +144,8 @@ impl Game {
 
     fn run_cmds(&mut self, cmds: Vec<Cmd>, w: &mut impl EditWorld) {
         crate::bus::apply(cmds, &mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
+        // 指定玩家的命令可能致死。事件给这个人的奖励不能留到换人以后执行。
+        crate::bus::drain(&mut self.player, &mut self.inv, w, &mut self.lv, &mut self.hands_on.note);
         self.answer(w);
     }
 
@@ -187,6 +189,7 @@ impl Game {
 
     /// 模组连着生物一起改的一步（pointblank-mod）。
     fn edit_mobs(&mut self, step: &sim::hooks::MobStep, w: &mut impl EditWorld) {
+        self.prepare_mob_damage(self.id);
         let mut items = crate::bus::items_of(&self.inv);
         let (past, who) = (&self.past, self.id);
         let past = |id: u32, seen: f64| past.seen_by(who, seen)?.of(id);

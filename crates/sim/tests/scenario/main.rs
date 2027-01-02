@@ -27,6 +27,7 @@ mod container_rules;
 mod content_registry;
 mod datapacks;
 mod debug_commands;
+mod experience_orbs;
 mod farming_events;
 mod global_state;
 mod interaction_events;

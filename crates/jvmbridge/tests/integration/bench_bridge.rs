@@ -6,7 +6,7 @@
 use crate::common::*;
 use glam::IVec3;
 use modtest::Game;
-use sim::item::Stack;
+use sim::item::{Name, Stack};
 use sim::item_use;
 use sim::vitals::food;
 use std::time::Instant;
@@ -34,8 +34,17 @@ fn time(what: &str, n: u32, mut f: impl FnMut()) -> f64 {
     v[ROUNDS / 2]
 }
 
+/// 方块实体的格子里放什么。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Fill {
+    Empty,
+    Plain,
+    /// 每格一个不同的名字，方块实体之间相同。
+    Named,
+}
+
 /// 世界里放 `n` 个 `name`（空的话一个也不放），走一刻要多久，和进了几次 JVM。
-fn world_tick(s: &Started, name: &str, n: i32) -> (f64, u64) {
+fn world_tick(s: &Started, name: &str, n: i32, fill: Fill) -> (f64, u64) {
     let mut g = game(s);
     if !name.is_empty() {
         let id = reg().parse(&format!("{MOD}:{name}")).expect("测试模组的方块");
@@ -50,12 +59,18 @@ fn world_tick(s: &Started, name: &str, n: i32) -> (f64, u64) {
         for (p, b) in changed {
             world.set(IVec3::from(p), b);
         }
+        for be in lv.entities.values_mut().filter(|_| fill != Fill::Empty) {
+            for (i, s) in be.items.iter_mut().enumerate() {
+                let plain = Stack::named("minecraft:stick", 1).expect("木棍");
+                *s = Some(if fill == Fill::Named { plain.with_title(Name::new(&format!("第 {i} 格"))) } else { plain });
+            }
+        }
     }
     g.tick((WARM / n as u32).max(200));
     let before = jvmbridge::upcalls();
     g.tick(1);
     let calls = jvmbridge::upcalls() - before;
-    (time(&format!("世界走一刻，{} 个 {name:?}", if name.is_empty() { 0 } else { n }), 100, || g.tick(1)), calls)
+    (time(&format!("世界走一刻，{} 个 {name:?}（{fill:?}）", if name.is_empty() { 0 } else { n }), 100, || g.tick(1)), calls)
 }
 
 #[test]
@@ -66,11 +81,11 @@ fn bench() {
     let s = start(&dir.0);
 
     const N: i32 = 512;
-    let (none, base) = world_tick(&s, "", N);
-    for name in ["bare", "chest"] {
-        let (t, calls) = world_tick(&s, name, N);
+    let (none, base) = world_tick(&s, "", N, Fill::Empty);
+    for (name, fill) in [("bare", Fill::Empty), ("chest", Fill::Empty), ("chest", Fill::Plain), ("chest", Fill::Named)] {
+        let (t, calls) = world_tick(&s, name, N, fill);
         assert_eq!(calls - base, N as u64, "前提：每个方块实体每刻进一次 JVM");
-        println!("→ {name} 每个每刻 {:.0} 纳秒", (t - none) / N as f64);
+        println!("→ {name}（{fill:?}）每个每刻 {:.0} 纳秒", (t - none) / N as f64);
     }
 
     let mut g = game(&s);

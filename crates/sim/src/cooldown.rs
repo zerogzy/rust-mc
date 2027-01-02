@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn groups_come_from_the_component_or_the_item() {
-        let own = Stack { comps: crate::components::load(r#"{"minecraft:use_cooldown":{seconds:1.0f,cooldown_group:"minecraft:wand"}}"#), ..stack("stick") };
+        let own = stack("stick").with_comps(crate::components::load(r#"{"minecraft:use_cooldown":{seconds:1.0f,cooldown_group:"minecraft:wand"}}"#));
         assert_eq!((ItemCooldowns::group(&stack("stick")), ItemCooldowns::group(&own)), ("minecraft:stick".into(), "minecraft:wand".into()));
         let mut c = ItemCooldowns::default();
         c.add(&own, 5);

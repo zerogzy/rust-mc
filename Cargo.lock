@@ -4550,6 +4550,7 @@ version = "0.1.3"
 dependencies = [
  "assets",
  "glam",
+ "hashbrown 0.17.2",
  "incontrol",
  "jobs",
  "levelgen",
@@ -4703,6 +4704,7 @@ dependencies = [
  "modtest",
  "serde",
  "serde_json",
+ "server",
  "sim",
  "world",
 ]

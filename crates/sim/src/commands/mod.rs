@@ -64,7 +64,7 @@ pub use tree::Parsed;
 
 use crate::hooks::Hooks;
 use crate::hooks::command::{CommandError, Feedback, PermissionLevel, Text};
-use crate::item::Slot;
+use crate::item::{Name, Slot};
 use crate::level::{Level, View};
 use crate::mob::{Mobs, PLAYER};
 use crate::place::Edits;
@@ -138,7 +138,13 @@ pub trait Host {
     fn view(&self) -> &dyn View;
     fn player(&self) -> &Player;
     fn player_mut(&mut self) -> &mut Player;
+    /// 给玩家经验。有模组的宿主在这里触发 `XpChange`、`LevelChange`。
+    fn gain(&mut self, g: crate::experience::Gain) {
+        self.player_mut().gain(g);
+    }
     fn mobs(&self) -> &Mobs;
+    /// 命令造成伤害前，取攻击者此时的装备和掉落规则。
+    fn prepare_damage(&mut self, _by: u32) {}
     fn with_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs, &dyn View));
     /// 每个世界的生物各来一次。
     fn each_mobs(&mut self, f: &mut dyn FnMut(&mut Mobs)) {
@@ -450,7 +456,7 @@ pub(crate) fn stack_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
 
 /// 反馈里的一叠东西（`ItemStack.getDisplayName`）：方括号括着，稀有度的颜色，起过名的斜着。
 pub(crate) fn display_name(host: &dyn Host, s: &crate::item::Stack) -> Text {
-    let italic = crate::text::Style { italic: (!s.title.is_empty()).then_some(true), ..Default::default() };
+    let italic = crate::text::Style { italic: (!s.title().is_empty()).then_some(true), ..Default::default() };
     stack_name(host, s).styled(italic).bracketed().tinted(Some(crate::components::rarity(s).color() & 0xFF_FFFF))
 }
 
@@ -471,6 +477,14 @@ fn crafted_by(item: &str, grid: &[Slot]) -> Vec<String> {
 pub fn crafted(lv: &mut Level, out: &str, grid: &[Slot]) {
     if let Some(id) = crafted_by(out, grid).into_iter().next() {
         lv.notes.add(Trigger::RecipeCrafted, || Done { id, items: grid.iter().cloned().flatten().collect(), ..Done::default() });
+    }
+}
+
+/// 玩家从炉子拿走成品，`recipes` 是这次一起结算的配方，`items` 是炉子里现在的东西
+/// （`AbstractFurnaceBlockEntity.awardUsedRecipesAndPopExperience`）。
+pub fn smelted(lv: &mut Level, recipes: Vec<Name>, items: &[Slot]) {
+    if !recipes.is_empty() {
+        lv.notes.add(Trigger::RecipeCrafted, || Done { smelted: Some(recipes.into_boxed_slice()), items: items.iter().flatten().cloned().collect(), ..Done::default() });
     }
 }
 

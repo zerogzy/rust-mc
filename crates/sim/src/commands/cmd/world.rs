@@ -80,12 +80,15 @@ fn put_state(e: &mut Edits, p: IVec3, to: BlockId, props: &[(String, String)], s
     {
         b.items.fill(None);
         b.loot = None;
+        b.used.clear();
     }
     if strict {
         // LevelChunk.setBlockState：不触发方块更新，方块实体照样换成新的
-        let changed = block(e.get(p)) != block(id);
+        let was = e.get(p);
+        let changed = block(was) != block(id);
         e.put(p, id);
         if changed {
+            e.invalidate_entity(p, was);
             e.lv.entities.remove(&p);
             if crate::level::has_entity_at(id) {
                 e.entity(p);
@@ -206,6 +209,8 @@ fn kill(c: &mut Ctx, s: &Source, a: &Args) -> Res<i32> {
     // `DamageSources.genericKill`：死亡消息是"被杀死了"，不是掉出世界。数据包把它写坏了也照样要死
     let book = c.cmds.lib.book.clone();
     let cause = book.loot.damage_type("minecraft:generic_kill").map_or(Cause::Void, |ty| Cause::Typed(Typed { ty, by: By::Nobody }));
+    // 同一刻可能刚改过 mob_drops；genericKill 没有直接攻击者。
+    c.host.prepare_damage(0);
     for e in c.entities_or_self(s, a, "targets")? {
         tally.add(Who::Shown(c.name(e)), 1);
         match e {

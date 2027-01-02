@@ -507,7 +507,7 @@ fn 修补() {
     t.g.inv.items[0] = Some(st("iron_ingot", 5));
     let after = [0; 3].map(|_| {
         t.click(id);
-        (t.mob(id).health, t.g.inv.items[0].map_or(0, |s| s.count))
+        (t.mob(id).health, t.g.inv.items[0].as_ref().map_or(0, |s| s.count))
     });
     assert_eq!(after, [(85.0, 4), (100.0, 3), (100.0, 3)], "每次以后的血和剩下的铁锭");
 }

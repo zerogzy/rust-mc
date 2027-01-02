@@ -81,6 +81,37 @@ fn keep(h: Handles) {
 
 const ONE: ModDef = ModDef { id: "rmc_test_net", deps: &[], init: |r| keep(register(r, "1")) };
 const TWO: ModDef = ModDef { id: "rmc_test_net", deps: &[], init: |r| keep(register(r, "2")) };
+/// 两个各占 4.5 MiB 的箱子和紧随其后的小消息，经过真正的专用服连接。
+const LARGE: ModDef = ModDef {
+    id: "rmc_test_net",
+    deps: &[],
+    init: |r| {
+        use modapi::payload::{CodecError, Reader, Writer, of};
+        fn write(o: &mut Writer, n: &i32) -> Result<(), CodecError> {
+            o.write_var_int(*n);
+            if *n == 9 {
+                for slot in [17, 23] {
+                    o.write_byte_array(&vec![slot; 9 << 19])?;
+                }
+            }
+            Ok(())
+        }
+        fn read(i: &mut Reader) -> Result<i32, CodecError> {
+            let n = i.read_var_int()?;
+            if n == 9 {
+                for slot in [17, 23] {
+                    let b = i.read_byte_array()?;
+                    assert_eq!(b.len(), 9 << 19);
+                    assert!(b.iter().all(|&x| x == slot));
+                }
+            }
+            Ok(n)
+        }
+        let mut h = register(r, "1");
+        h.note = r.payloads("1").split().play_to_client("large", of(write, read), seen);
+        keep(h);
+    },
+};
 /// 消息和 [`ONE`] 一样，另外有人右键方块时用 `note` 给正在处理的玩家发 1。
 const CLICK: ModDef = ModDef {
     id: "rmc_test_net",
@@ -195,6 +226,288 @@ fn hold(server: &mut DedicatedServer, name: &str, slot: usize, item: &str) {
 }
 
 // ---------------------------------------------------------------- 联机时的消息
+
+#[test]
+fn 大物品界面分片后仍按顺序交付一次() {
+    let dir = TempDir::server("");
+    let (hooks, sender) = mods(&[&LARGE]);
+    let mut server = start(&dir, hooks);
+    let mut guest = Guest::enter(&mut server, "Alice", Scheme::Quic, &LARGE);
+    at_client();
+    for n in [7, 9, 11] {
+        sender.note.send_to_all_players(n);
+    }
+    let mut got = Vec::new();
+    guest.wait(&mut server, "两件大物品和后续消息", |_| {
+        got.extend(at_client());
+        got.contains(&11)
+    });
+    assert_eq!(got, [7, 9, 11]);
+}
+
+const MIB: usize = 1 << 20;
+
+/// 每兆字节的内容随序号和位置变化，编解码只额外留一份可复用的字节块。
+fn 视图块数(序号: i32) -> usize {
+    match 序号 {
+        1 => 100,
+        2 => 101,
+        3 => 128, // 加上序号、包号和通道名就超过重组上限。
+        4 => 0,
+        5 => 0, // 接收端边界测试会在包头后填入字节。
+        _ => panic!("未知的测试消息序号 {序号}"),
+    }
+}
+
+fn 字节视图连接() -> (::game::Game, server::Server, protocol::ClientConnection, Handles) {
+    use modapi::payload::{CodecError, Reader, Writer, of};
+    use net::{ClientConfig, Listener, ServerConfig};
+    use protocol::{ClientConnection, ConnectionOptions, ConnectionProtocol, HANDSHAKE_VERSION, Protocols, ServerOptions, SplitPacketPayload};
+    use server::{EmbeddedHooks, Server};
+
+    const VIEW: ModDef = ModDef {
+        id: "rmc_test_net",
+        deps: &[],
+        init: |r| {
+            fn write(o: &mut Writer, n: &i32) -> Result<(), CodecError> {
+                o.write_var_int(*n);
+                let mut 块 = vec![0; MIB];
+                for 位置 in 0..视图块数(*n) {
+                    块.fill((*n as u8).wrapping_add(位置 as u8));
+                    o.write_bytes(&块);
+                }
+                Ok(())
+            }
+            fn read(i: &mut Reader) -> Result<i32, CodecError> {
+                let n = i.read_var_int()?;
+                if n == 5 {
+                    let 填充 = i.read_bytes(i.remaining())?;
+                    return Ok(填充.len() as i32);
+                }
+                assert_eq!(i.remaining(), 视图块数(n) * MIB, "视图 {n} 的字节数不对");
+                let mut 块 = vec![0; MIB];
+                for 位置 in 0..视图块数(n) {
+                    块.fill((n as u8).wrapping_add(位置 as u8));
+                    assert!(i.read_bytes(MIB)? == 块.as_slice(), "视图 {n} 的第 {位置} 块内容不对");
+                }
+                Ok(n)
+            }
+            let mut h = register(r, "1");
+            h.note = r.payloads("1").split().play_to_client("byte_view", of(write, read), seen);
+            keep(h);
+        },
+    };
+
+    let (hooks, sender) = mods(&[&VIEW]);
+    let registry = payloads::client_registry(&hooks, |_, _| {}).expect("应能登记视图通道");
+    // 内存传输没有后台线程。用正常服务端发送分支，并强制编码每片，才能按步停读和查分片重组。
+    let listener = Listener::memory(ServerConfig::new(HANDSHAKE_VERSION));
+    let peer = listener.connect_local(ClientConfig::new(HANDSHAKE_VERSION)).expect("应能连上内存通道");
+    let options = ServerOptions { connection: ConnectionOptions { force_encode: true, ..Default::default() }, ..Default::default() };
+    let mut server = Server::with_mods(listener, options, &hooks).expect("应能启动服务端");
+    let mut client = ClientConnection::new(peer, Protocols::game(registry).expect("应能建立客户端包表"), ClientOptions::new("Alice"));
+    let mut game = ::game::Game::new(DVec3::new(0.5, 64.0, 0.5), GameMode::Creative);
+    game.lv.set_hooks(hooks);
+    for _ in 0..64 {
+        server.receive(&mut game, &mut EmbeddedHooks);
+        client.tick(&mut ());
+        client.process(&mut (), |_, _| {});
+        assert_eq!(client.closed(), None, "进游戏时断开了");
+        if let Some(player) = server.players.first() {
+            assert_eq!(client.protocol(), Some(ConnectionProtocol::Play));
+            assert!(player.connection.has_channel_named("rmc_test_net:byte_view"));
+            assert!(player.connection.has_channel::<SplitPacketPayload>());
+            return (game, server, client, sender);
+        }
+    }
+    panic!("内存对端一直没进游戏");
+}
+
+// mod-payloads / 大物品界面的发送 / 停读时接连发送两个可分片的大视图
+#[test]
+fn 停读时连续两个大视图仍能按顺序收齐() {
+    let (mut game, mut server, mut client, Handles { note: view, .. }) = 字节视图连接();
+    let to = server.players[0].connection.clone();
+    at_client();
+    view.send_to_all_players(1);
+    server.send(&mut game);
+    let 传输字节 = to.transport().stats().queued_bytes;
+    let 排队字节 = to.queued_bytes();
+    assert!(传输字节 >= MIB && 排队字节 >= 16 * MIB && 排队字节 > 传输字节, "前提：对端停读，第一份视图把发送队列推到了拥塞线");
+
+    view.send_to_all_players(2);
+    view.send_to_all_players(4);
+    server.send(&mut game);
+    client.tick(&mut ());
+    client.process(&mut (), |_, _| {});
+    assert_eq!(client.closed(), None, "两份各自合法的视图积压时不应断开");
+    assert!(at_client().is_empty(), "第一份视图尚未收齐时不能交付");
+    let 已收字节 = client.handle().split_buffer().data.len();
+    assert!((1..100 * MIB).contains(&已收字节), "应先收到第一份视图的一部分分片");
+
+    // 内存通道每轮至少能腾出一片，两份视图共约 102 片。只推进两端的队列，不重发视图。
+    let mut got = Vec::new();
+    for _ in 0..128 {
+        server.receive(&mut game, &mut server::EmbeddedHooks);
+        server.send(&mut game);
+        client.tick(&mut ());
+        client.process(&mut (), |_, _| {});
+        assert_eq!(client.closed(), None, "收分片时断开了");
+        got.extend(at_client());
+        if got.contains(&4) {
+            break;
+        }
+    }
+    assert_eq!(got, [1, 2, 4], "两份视图应按顺序各交付一次，随后交付末尾消息");
+}
+
+// mod-payloads / 大物品界面的发送 / 普通消息排在受阻的大视图之后
+#[test]
+fn 停读时普通消息不能抢在大视图前面() {
+    let (mut game, mut server, mut client, Handles { note: view, both: ordinary, .. }) = 字节视图连接();
+    let to = server.players[0].connection.clone();
+    assert!(to.has_channel_named("rmc_test_net:both"), "前提：普通消息通道已协商");
+    at_client();
+    view.send_to_all_players(1);
+    server.send(&mut game);
+    let 传输字节 = to.transport().stats().queued_bytes;
+    let 排队字节 = to.queued_bytes();
+    assert!(排队字节 >= 16 * MIB && 排队字节 > 传输字节, "前提：对端停读，大视图还有分片在排队");
+
+    ordinary.send_to_all_players(42);
+    server.send(&mut game);
+    client.tick(&mut ());
+    client.process(&mut (), |_, _| {});
+    assert_eq!(client.closed(), None, "收第一批分片时断开了");
+    assert!((1..100 * MIB).contains(&client.handle().split_buffer().data.len()), "前提：大视图只收到了一部分");
+    let mut 收到 = at_client();
+    assert!(收到.is_empty(), "大视图未收齐时不能先交付普通消息");
+
+    for _ in 0..64 {
+        server.receive(&mut game, &mut server::EmbeddedHooks);
+        server.send(&mut game);
+        client.tick(&mut ());
+        client.process(&mut (), |_, _| {});
+        assert_eq!(client.closed(), None, "收大视图和普通消息时断开了");
+        收到.extend(at_client());
+        if 收到.contains(&42) {
+            break;
+        }
+    }
+    assert_eq!(收到, [1, 42], "大视图和普通消息应按发送顺序各交付一次");
+}
+
+// mod-payloads / 大物品界面的发送 / 一份视图超过重组上限
+#[test]
+fn 单份视图超过一百二十八兆字节时断开() {
+    let (mut game, mut server, mut client, Handles { note: view, .. }) = 字节视图连接();
+    at_client();
+    view.send_to_all_players(3);
+    server.send(&mut game);
+    client.tick(&mut ());
+    client.process(&mut (), |_, _| {});
+    let reason = protocol::Component::translatable("neoforge.network.packet_splitter.too_big");
+    assert_eq!(client.closed(), Some(&reason));
+    assert!(at_client().is_empty(), "超限视图不能交付");
+}
+
+fn 收视图末片(to: &protocol::ConnectionHandle, client: &mut protocol::ClientConnection, data: net::Bytes) {
+    to.send_payload(protocol::SplitPacketPayload { state: 2, data }).expect("应能发送末片");
+    client.tick(&mut ());
+    client.process(&mut (), |_, _| {});
+    client.tick(&mut ());
+}
+
+// mod-payloads / 大物品界面的发送 / 接收端重组字节数的边界
+#[test]
+fn 接收端允许恰好一百二十八兆字节并拒绝多一字节() {
+    let (_game, server, mut client, _) = 字节视图连接();
+    let to = &server.players[0].connection;
+    let 包头 = to.encode_payload(&mut protocol::AnyPayload::raw("rmc_test_net:byte_view", Arc::new(5_i32))).expect("应能编码视图包头");
+    at_client();
+    for 末片字节数 in [1, 2] {
+        // 直接构造已收的前缀，末片仍走真实接收处理器，避开发送端的总大小检查。
+        {
+            let mut 缓冲 = client.handle().split_buffer();
+            缓冲.data.reserve_exact(128 * MIB);
+            缓冲.data.extend_from_slice(&包头);
+            缓冲.data.resize(128 * MIB - 1, 0);
+            缓冲.count = 128;
+        }
+        收视图末片(to, &mut client, net::Bytes::from(vec![0; 末片字节数]));
+        if 末片字节数 == 1 {
+            assert_eq!(client.closed(), None, "恰好达到重组上限仍应接收");
+            assert_eq!(at_client(), [(128 * MIB - 包头.len()) as i32], "达到上限的视图应完整交付一次");
+        } else {
+            let 原因 = protocol::Component::translatable("neoforge.network.packet_splitter.too_big");
+            assert_eq!(client.closed(), Some(&原因));
+            assert!(at_client().is_empty(), "多一字节的视图不能交付");
+        }
+        let 缓冲 = client.handle().split_buffer();
+        assert_eq!((缓冲.count, 缓冲.data.len()), (0, 0), "末片处理后应清空重组缓冲");
+    }
+}
+
+// mod-payloads / 大物品界面的发送 / 接收端允许恰好六万五千五百三十五片
+#[test]
+fn 接收端收齐六万五千五百三十五片后交付() {
+    let (_game, server, mut client, _) = 字节视图连接();
+    let to = &server.players[0].connection;
+    let 包头 = to.encode_payload(&mut protocol::AnyPayload::raw("rmc_test_net:byte_view", Arc::new(5_i32))).expect("应能编码视图包头");
+    at_client();
+    {
+        // 每个已收分片至少带一个字节，补零的视图可用很小的缓冲构造这个状态。
+        let mut 缓冲 = client.handle().split_buffer();
+        缓冲.data.extend_from_slice(&包头);
+        缓冲.count = 65_534;
+        缓冲.data.resize(65_534, 0);
+    }
+    收视图末片(to, &mut client, net::Bytes::from_static(&[0]));
+    assert_eq!(client.closed(), None, "第 65535 片仍应接收");
+    assert_eq!(at_client(), [(65_535 - 包头.len()) as i32], "最后一片应使视图完整交付一次");
+    let 缓冲 = client.handle().split_buffer();
+    assert_eq!((缓冲.count, 缓冲.data.len()), (0, 0), "交付后应清空重组缓冲");
+}
+
+// mod-payloads / 可选消息 / 对端没有可分片通道时跳过编码
+#[test]
+fn 对端没有可分片通道时跳过编码() {
+    use modapi::payload::of;
+
+    const OPTIONAL_SPLIT: ModDef = ModDef {
+        id: "rmc_test_net",
+        deps: &[],
+        init: |r| {
+            let mut h = register(r, "1");
+            let codec = of(
+                |o, n: &i32| {
+                    assert_eq!(*n, 1, "没有协商通道时不应调用编码器");
+                    o.write_var_int(*n + 100);
+                    Ok(())
+                },
+                |i| i.read_var_int(),
+            );
+            h.both = r.payloads("1").optional().split().play_to_client("optional_split", codec, seen);
+            keep(h);
+        },
+    };
+
+    let dir = TempDir::server("");
+    let (hooks, h) = mods(&[&OPTIONAL_SPLIT]);
+    let mut server = start(&dir, hooks);
+    let mut alice = Guest::enter(&mut server, "Alice", Scheme::Quic, &OPTIONAL_SPLIT);
+    assert!(alice.s.connection.handle().has_channel_named("rmc_test_net:optional_split"));
+    at_client();
+    h.both.send_to_all_players(1);
+    h.note.send_to_all_players(10);
+    assert_eq!(until(&mut alice, &mut server, 10), [101, 10], "有通道时应当编码并送到");
+
+    let mut bob = Guest::enter(&mut server, "Bob", Scheme::Quic, &ONE);
+    assert!(!bob.s.connection.handle().has_channel_named("rmc_test_net:optional_split"));
+    h.both.send_to(PayloadTarget::Player("Bob".into()), 2);
+    h.note.send_to_all_players(20);
+    assert_eq!(until(&mut bob, &mut server, 20), [20], "普通消息仍应送到");
+}
 
 fn 送到服务端(scheme: Scheme) {
     let dir = TempDir::server("");

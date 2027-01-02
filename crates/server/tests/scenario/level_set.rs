@@ -926,7 +926,7 @@ fn 洞穴未加载列里的钻石不会被岩浆烧掉() {
         let ids = [LOADED, UNLOADED].map(|p| {
             assert!(w.column_loaded(p.x, p.z), "前提：两列最初都已加载");
             assert_eq!(w.block(p.x, p.y, p.z), AIR);
-            g.drops.spawn_item(pos(p), DVec3::ZERO, diamond, 0);
+            g.drops.spawn_item(pos(p), DVec3::ZERO, diamond.clone(), 0);
             g.drops.list.last().unwrap().id
         });
         assert!(g.lv.forceloads.remove(&(2, 0)));
@@ -958,7 +958,7 @@ fn 洞穴未加载列里的钻石不会被岩浆烧掉() {
         assert!(w.column_loaded(UNLOADED.x, UNLOADED.z));
         assert_eq!(w.block(UNLOADED.x, UNLOADED.y, UNLOADED.z), AIR);
         let drop = g.drops.list.iter().find(|d| d.id == unloaded_id).expect("远列重新加载后应还有原来的钻石");
-        assert_eq!((drop.stack, drop.age, drop.picked), (diamond, 1, None));
+        assert_eq!((&drop.stack, drop.age, drop.picked), (&diamond, 1, None));
     });
     r.close();
 }
@@ -978,7 +978,7 @@ fn 洞穴漏斗只能吸已加载列里的掉落物() {
     let diamond = Stack::named("diamond", 3).expect("前提：有钻石物品");
     let cobble = Stack::named("cobblestone", 2).expect("前提：有圆石物品");
     let contents = |g: &Game, at| {
-        g.lv.entities.get(&at).expect("漏斗应有方块实体").items.iter().flatten().copied().collect::<Vec<_>>()
+        g.lv.entities.get(&at).expect("漏斗应有方块实体").items.iter().flatten().cloned().collect::<Vec<_>>()
     };
 
     let [across_id, control_id] = r.in_level(CAVE, |g, w| {
@@ -991,8 +991,8 @@ fn 洞穴漏斗只能吸已加载列里的掉落物() {
             g.lv.restore(at, sim::level::kind(hopper), sim::level::BlockEntity { items: vec![None; 5], ..Default::default() });
         }
         // 钻石中心在邻列，但宽 0.25 的碰撞箱伸进漏斗上方。先放钻石，再放同列对照的圆石。
-        let ids = [(ACROSS, diamond), (DVec3::new(15.9375, 6.0, 12.5), cobble)].map(|(pos, stack)| {
-            g.drops.spawn_item(pos, DVec3::ZERO, stack, 0);
+        let ids = [(ACROSS, &diamond), (DVec3::new(15.9375, 6.0, 12.5), &cobble)].map(|(pos, stack)| {
+            g.drops.spawn_item(pos, DVec3::ZERO, stack.clone(), 0);
             g.drops.list.last().unwrap().id
         });
         assert!(g.lv.forceloads.remove(&(1, 0)));
@@ -1002,11 +1002,11 @@ fn 洞穴漏斗只能吸已加载列里的掉落物() {
     tick(&mut r);
     r.in_level(CAVE, |g, w| {
         assert!(w.column_loaded(15, 8) && !w.column_loaded(16, 8), "前提：漏斗列仍加载，钻石所在列已卸载");
-        assert_eq!(contents(g, CONTROL), [cobble], "对照漏斗应吸到同列的圆石");
+        assert_eq!(contents(g, CONTROL).as_slice(), std::slice::from_ref(&cobble), "对照漏斗应吸到同列的圆石");
         assert!(!g.drops.list.iter().any(|d| d.id == control_id), "圆石应从掉落物列表移除");
         assert!(contents(g, EDGE).is_empty(), "边界漏斗不能吸未加载列里的钻石");
         let drop = g.drops.list.iter().find(|d| d.id == across_id).expect("未加载列里应保留原来的钻石");
-        assert_eq!((drop.pos, drop.stack, drop.age, drop.picked), (ACROSS, diamond, 0, None));
+        assert_eq!((drop.pos, &drop.stack, drop.age, drop.picked), (ACROSS, &diamond, 0, None));
         assert!(g.lv.forceloads.insert((1, 0)));
     });
 
@@ -1014,9 +1014,9 @@ fn 洞穴漏斗只能吸已加载列里的掉落物() {
     tick(&mut r);
     r.in_level(CAVE, |g, w| {
         assert!(w.column_loaded(16, 8), "前提：邻列已重新加载");
-        assert_eq!(contents(g, EDGE), [diamond], "边界漏斗应吸到原来整叠钻石");
+        assert_eq!(contents(g, EDGE).as_slice(), std::slice::from_ref(&diamond), "边界漏斗应吸到原来整叠钻石");
         assert!(!g.drops.list.iter().any(|d| d.id == across_id), "钻石应从掉落物列表移除");
-        assert_eq!(contents(g, CONTROL), [cobble], "对照漏斗里的圆石仍在");
+        assert_eq!(contents(g, CONTROL).as_slice(), std::slice::from_ref(&cobble), "对照漏斗里的圆石仍在");
     });
     r.close();
 }
@@ -1052,7 +1052,7 @@ fn 洞穴生物只能捡已加载列里的面包() {
         let mob = g.mobs.spawn(kind, DVec3::new(15.5, 2.0, 0.5), false, false);
         g.mobs.get_mut(mob).unwrap().set(sim::mob::flag::NO_AI, true);
         [15.25, 16.25].map(|x| {
-            g.drops.spawn_item(DVec3::new(x, 2.0, 0.5), DVec3::ZERO, bread, 0);
+            g.drops.spawn_item(DVec3::new(x, 2.0, 0.5), DVec3::ZERO, bread.clone(), 0);
             g.drops.list.last().unwrap().id
         })
     });
@@ -1062,7 +1062,7 @@ fn 洞穴生物只能捡已加载列里的面包() {
         assert!(!w.column_loaded(16, 0));
         assert!(!g.drops.list.iter().any(|d| d.id == near), "前提：生物这一刻确实捡走了同列的面包");
         let drop = g.drops.list.iter().find(|d| d.id == across).expect("相邻未加载列的面包应还在");
-        assert_eq!((drop.stack, drop.age, drop.picked), (bread, 0, None));
+        assert_eq!((&drop.stack, drop.age, drop.picked), (&bread, 0, None));
         assert!(g.lv.forceloads.insert((1, 0)));
     });
     tick(&mut r);

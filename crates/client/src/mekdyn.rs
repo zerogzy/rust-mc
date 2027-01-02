@@ -253,7 +253,7 @@ fn transporter(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, k: Kind, b
         Kind::Transporter(t) => mek::logistic::SPEED[t.i().min(3)],
         _ => mek::logistic::SPEED[0],
     } as f32;
-    let mut seen: Vec<(i32, BlockId, u32, u8)> = Vec::new();
+    let mut seen = Vec::new();
     let tex = gui.tex("mek/render/transporter_box").map(|r| {
         let (aw, ah) = (gfx::ATLAS[0] as f32, gfx::ATLAS[1] as f32);
         ([3u32, 0u32], [r.x as f32 / aw, (r.x + r.w) as f32 / aw], [r.y as f32 / ah, (r.y + r.h) as f32 / ah])
@@ -261,7 +261,7 @@ fn transporter(out: &mut Verts, gui: &mut Gui, p: IVec3, id: BlockId, k: Kind, b
     for (i, t) in m.transit.iter().enumerate() {
         let Some(s) = be.items.get(i).cloned().flatten() else { continue };
         // getReducedTransit：同一进度、同一东西、同一颜色的只画一个
-        let key = (t.progress, s.id, s.tag, t.color);
+        let key = (t.progress, s.id, s.tag, s.data.clone(), t.color);
         if seen.contains(&key) {
             continue;
         }

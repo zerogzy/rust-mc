@@ -203,6 +203,10 @@ final class Callbacks {
         run(() -> BlockEntities.tick(state, x, y, z));
     }
 
+    static void beRemoved(int x, int y, int z) {
+        Side.now().blockEntities.removed(new BlockPos(x, y, z));
+    }
+
     /** 比较器读数。只能看，改了不算。 */
     static int analog(int state, int x, int y, int z, int dir) {
         return Ids.state(state).getAnalogOutputSignal(LEVEL, new BlockPos(x, y, z), Direction.from3DDataValue(dir));
@@ -229,11 +233,11 @@ final class Callbacks {
         return menus().slots(id);
     }
 
-    static int menuAccepts(int index, int item, int count, int damage, int tag, int title, int comps) {
-        return menus().accepts(index, item, count, damage, tag, title, comps);
+    static int menuAccepts(int index, int item, int count, int damage, int tag, int data) {
+        return menus().accepts(index, item, count, damage, tag, data);
     }
 
-    static int[] menuQuickMove(int index, int[] items) {
+    static Object[] menuQuickMove(int index, int[] items) {
         return menus().quickMove(index, items);
     }
 
@@ -267,7 +271,8 @@ final class Callbacks {
             if (to.isEmpty()) {
                 Native.transformHeld(-1, 0, 0, 0);
             } else {
-                Native.transformHeld(Ids.id(to.getItem()), to.getCount(), to.getDamageValue(), to.rmcComps());
+                Native.transformHeld(Ids.id(to.getItem()), to.getCount(), to.getDamageValue(), to.rmcData());
+                java.lang.ref.Reference.reachabilityFence(to);
             }
         }
         // 带了换成什么的不是那几个常量，按挥不挥手分
@@ -280,14 +285,15 @@ final class Callbacks {
         ItemStack held = player.getItemInHand(InteractionHand.MAIN_HAND);
         ItemStack left = held.getItem().finishUsingItem(held, Sides.level(), player);
         if (left != held) {
-            Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue(), left.rmcComps());
+            Native.setHeld(0, left.isEmpty() ? -1 : Ids.id(left.getItem()), left.getCount(), left.getDamageValue(), left.rmcData());
+            java.lang.ref.Reference.reachabilityFence(left);
         }
     }
 
     /** remaining 是还剩几刻，照 LivingEntity.updateUsingItem 在减一之前。 */
-    static void itemUseTick(int item, int count, int damage, int comps, int remaining, float yaw, float pitch) {
+    static void itemUseTick(int item, int count, int damage, int data, int remaining, float yaw, float pitch) {
         Player player = player(yaw, pitch);
-        ItemStack held = ItemStack.rmcHeld(new int[] {item, count, damage, comps}, -1);
+        ItemStack held = ItemStack.rmcHeld(new int[] {item, count, damage, data}, -1);
         // 时长是 0 的，引擎当 1 刻数，原版不调
         if (held.getItem().getUseDuration(held, player) > 0) {
             held.getItem().onUseTick(Sides.level(), player, held, remaining);
@@ -309,8 +315,8 @@ final class Callbacks {
     private static final java.util.Set<Item> NAMED_BADLY = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** 名字的翻译键；引擎只认翻译键，别的写一次日志、返回 null，用默认的名字。 */
-    static String itemName(int item, int count, int damage, int comps) {
-        ItemStack stack = ItemStack.rmcHeld(new int[] {item, count, damage, comps}, -1);
+    static String itemName(int item, int count, int damage, int data) {
+        ItemStack stack = ItemStack.rmcHeld(new int[] {item, count, damage, data}, -1);
         Component name = stack.getItem().getName(stack);
         if (name.getContents() instanceof TranslatableContents t && t.getArgs().length == 0 && name.getSiblings().isEmpty()) {
             return t.getKey();

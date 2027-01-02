@@ -311,7 +311,7 @@ fn missing_content_when_executed() {
     assert_eq!(g.ok(r#"give @s stone[custom_name="x"] 2"#), 1);
     let got: Vec<_> = g.host.items.iter().flatten().cloned().collect();
     // 组件原样带上：叫 x。
-    assert_eq!(got, [Stack { title: Name::new("x"), ..stack("stone", 2) }]);
+    assert_eq!(got, [stack("stone", 2).with_title(Name::new("x"))]);
 
     for line in ["summon zombie ~ ~ ~", "setblock ~ ~ ~ grindstone"] {
         let what = missing(&g, line);

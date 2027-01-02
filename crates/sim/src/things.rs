@@ -10,7 +10,7 @@ use crate::place::{Edits, dir_of, vec};
 use glam::{DVec3, IVec3};
 use world::blocks::{flag, reg};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// 占着哪一格、朝哪（背后那格是墙）。
     pub pos: IVec3,
@@ -44,7 +44,7 @@ pub const CHEST: usize = 0;
 pub const HEAD: usize = 1;
 pub const LEGS: usize = 2;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Stand {
     pub pos: DVec3,
     pub old: DVec3,

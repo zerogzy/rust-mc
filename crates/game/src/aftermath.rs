@@ -57,7 +57,7 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
                 EquipmentSlot::OffHand => inv.hand(true),
                 s => &mut inv.armor[s as usize - EquipmentSlot::Feet as usize],
             };
-            if let Some(s) = slot.filter(|s| s.durability() > 0) {
+            if let Some(s) = slot.clone().filter(|s| s.durability() > 0) {
                 *slot = p.wear(s, n);
                 if slot.is_none() {
                     p.sound("entity.item.break", 1.0, 1.0, 0.0);
@@ -67,13 +67,16 @@ pub(crate) fn suffer(p: &mut Player, inv: &mut Inventory, v: &dyn View, after: &
     }
 }
 
-/// 玩家 `me` 打伤了第 `id` 只生物以后。`worn`、`this` 是它挨打时的样子，`weapon` 只有在主手起作用的。
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn struck_mob(me: u32, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, id: u32, worn: &[Held], weapon: &[Held]) {
-    let Some(m) = mobs.get(id).filter(|_| !worn.is_empty() || !weapon.is_empty()) else { return };
+/// 玩家 `me` 打伤第 `id` 只生物后，只看它还穿着的装备。`weapon` 只有在主手起作用的。
+pub(crate) fn struck_mob(me: u32, p: &mut Player, inv: &mut Inventory, v: &dyn View, mobs: &mut Mobs, id: u32, weapon: &[Held]) {
+    let Some(m) = mobs.get(id) else { return };
+    let worn = mobs.worn(m);
+    if worn.is_empty() && weapon.is_empty() {
+        return;
+    }
     let (this, src) = (Being::mob(m), Source::melee(Cause::PlayerAttack, Being::player(p)));
     let (theirs, mine) = (mob_owner(m), owner(me, p));
-    for f in post_attack(worn, weapon, this, &src, &mut || p.vitals.rand()) {
+    for f in post_attack(&worn, weapon, this, &src, &mut || p.vitals.rand()) {
         let by = if f.owner == Target::Victim { &theirs } else { &mine };
         if lands_on_victim(&f) { mobs.suffer(v, id, &f.after, by) } else { suffer(p, inv, v, &f.after, by) }
     }
@@ -118,7 +121,7 @@ pub(crate) fn bitten(me: u32, lv: &Level, p: &mut Player, inv: &mut Inventory, v
 /// 玩家 `who` 被 `dart` 这支箭射伤了以后（`AbstractArrow.doKnockback` 和打中以后的附魔）。
 pub(crate) fn shot(g: &mut crate::Game, v: &dyn View, who: u32, cause: Cause, dart: &Dart) {
     let all = g.lv.enchantments.clone();
-    let bow = |of: fn(&sim::item::Stack, &sim::enchantment::Enchantments, EquipmentSlot) -> Vec<Held>| dart.weapon.map_or_else(Vec::new, |s| of(&s, &all, EquipmentSlot::MainHand));
+    let bow = |of: fn(&sim::item::Stack, &sim::enchantment::Enchantments, EquipmentSlot) -> Vec<Held>| dart.weapon.clone().map_or_else(Vec::new, |s| of(&s, &all, EquipmentSlot::MainHand));
     let shooter = g.mobs.get(dart.owner).map(|m| (Being::mob(m), mob_owner(m)));
     let by_player = is_player(dart.owner);
     let src = Source::shot(cause, if by_player { Some(Being::some_player()) } else { shooter.map(|s| s.0) });

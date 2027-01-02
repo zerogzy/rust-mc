@@ -1004,7 +1004,7 @@ impl Edits<'_> {
             }
             // TntBlock.useItemOn：点着了才拿掉方块、才算用了打火石
             Kind::Tnt => {
-                let lit = self.prime(p, id, 80);
+                let lit = self.prime_by(p, id, 80, self.by);
                 if lit {
                     self.set(p, AIR);
                 }

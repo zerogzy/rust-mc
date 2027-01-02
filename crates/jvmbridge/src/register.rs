@@ -190,6 +190,7 @@ pub fn block_entity(path: &str, title: &str, slots: i32, container: bool, ticker
             .collect::<Result<Vec<_>, String>>()
     })?;
     let mut ty = BlockEntityType::new(keys, slots, leak(title)).data::<be::JavaData>().closed(be::closed).left(be::closed);
+    ty.invalidate = Some(be::removed);
     if ticker {
         ty = ty.ticker(be::tick);
     }

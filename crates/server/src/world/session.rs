@@ -407,6 +407,8 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     if !sv.can_save() {
         return;
     }
+    g.settle_pending_xp(&*w);
+    g.settle_pending_drops();
     // 通用机械的网：缓冲写回各段再存
     sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
     settle_wear(g);
@@ -472,6 +474,8 @@ pub fn save<W: Stored>(sv: &mut Save, g: &mut Game, w: &mut W, info: Info) {
     let mut parts = vec![sv.part(world::dimension::overworld(), w.store_mut(), own)];
     for id in g.other_levels() {
         g.in_level(id, w, |g, w| {
+            g.settle_pending_xp(&*w);
+            g.settle_pending_drops();
             sim::place::Edits::new(&Sight(&*w), &mut g.lv).mek_net_flush();
             g.lend_to_mobs();
             let mut d = save::DimensionData::capture(&g.drops, save::LevelData::local(&g.lv), &g.mobs);

@@ -129,6 +129,14 @@ function Assert-Packages([string]$What, [string[]]$Listed, [string[]]$Actual) {
 
 Push-Location (Join-Path $PSScriptRoot '..\..')
 try {
+    # 导出器的场景只用 Python 标准库和临时数据，不读开发机资源库。
+    if ($Ci) {
+        $tests = @(Get-ChildItem 'mods/*/tools/test_*.py' -File | Select-Object -ExpandProperty FullName)
+        foreach ($script in @('mods/test_export_tools.py') + $tests) {
+            & python -I -B -X utf8 $script
+            if ($LASTEXITCODE -ne 0) { $failed.Add("导出测试 $script（退出码 $LASTEXITCODE）") }
+        }
+    }
     $meta = & $cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'cargo metadata 失败' }
     $members = @($meta.workspace_members)
@@ -206,6 +214,8 @@ try {
     $unitFilters = @($localUnit.Values | ForEach-Object { $_ })
 
     if ($Ci) {
+        & python -I -B -X utf8 'tools/模型比对/test_resource_audit.py'
+        if ($LASTEXITCODE -ne 0) { $failed.Add("资源审查测试（退出码 $LASTEXITCODE）") }
         # 读原版 jar 的单元测试大多要现场生成地形，很占 CPU，放在别的跑完以后单独跑一遍，不和看每刻做多少事的测试
         # （比如 scenario_gen_delta::一直在改）抢。程序是同一份，不多编；两遍的过滤串一样，合起来不多不少。
         $jarUnit = @('::jar_', 'scenario_commands_terrain_save::', 'scenario_mod_particles::jar')

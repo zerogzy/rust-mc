@@ -65,10 +65,13 @@ public final class Native {
     public static native int itemByName(String id);
 
     /** 装着的药水的 id；装不了药水的物品是 null，没有指名药水的是空串。 */
-    public static native String potion(int item, int comps);
+    public static native String potion(int item, int data);
 
-    /** 带着组件 comps 的物品换成药水 id 以后的组件编号；引擎没有这种药水是 -1。 */
-    public static native int withPotion(int item, int comps, String id);
+    /** 带着 data 的物品换成药水 id 以后的句柄；引擎没有这种药水是 -1。 */
+    public static native int withPotion(int item, int data, String id);
+
+    /** 不再用这个句柄了，times 是一共收到过几次（ItemData）。 */
+    static native void dropData(int data, long times);
 
     /** 物品的完整 id。 */
     public static native String itemName(int item);
@@ -121,7 +124,7 @@ public final class Native {
 
     public static native void playSound(double x, double y, double z, String sound, float volume, float pitch);
 
-    public static native void popResource(int x, int y, int z, int item, int count, int comps);
+    public static native void popResource(int x, int y, int z, int item, int count, int data);
 
     public static native boolean hasNeighborSignal(int x, int y, int z);
 
@@ -141,12 +144,12 @@ public final class Native {
     public static native float nextFloat();
 
     // ---- 玩家。who 是他的实体编号（负数）：正在处理的那个现问，别人的是他最近一次的样子，最多晚一刻 ----
-    /** [物品编号或 -1, 数量, 已经磨损多少, 组件编号]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0, 0]。 */
+    /** [物品编号或 -1, 数量, 已经磨损多少, 数据的句柄]。hand：0 主手，1 副手；拿不到的那只手是 [-1, 0, 0, 0]。 */
     public static native int[] held(int who, int hand);
 
     // 下面三个只对做这件事的玩家，在右键的两个回调里
     /** Player.setItemInHand。item 是 -1 或 count 是 0 时清空。 */
-    public static native void setHeld(int hand, int item, int count, int damage, int comps);
+    public static native void setHeld(int hand, int item, int count, int damage, int data);
 
     /** 用掉手里的 count 个（ItemStack.shrink）；创造模式也照减，要不要减由 Java 判断。 */
     public static native void shrinkHeld(int hand, int count);
@@ -155,7 +158,7 @@ public final class Native {
     public static native void hurtHeld(int hand, int amount);
 
     /** Inventory.placeItemBackInInventory。 */
-    public static native void give(int who, int item, int count, int comps);
+    public static native void give(int who, int item, int count, int data);
 
     public static native boolean creative(int who);
 
@@ -163,7 +166,7 @@ public final class Native {
 
     // ---- 方块实体（compat-bridge-3 design.md D3），只有能写世界的回调里行 ----
     /**
-     * 这一格走桥的方块实体：[编号, 每格六个数：物品或 -1、数量、磨损、tag、title、comps, …]。编号在方块重放以后会变。
+     * 这一格走桥的方块实体：[编号, 每格五个数：物品或 -1、数量、磨损、tag、数据的句柄, …]。编号在方块重放以后会变。
      * 没有、不是走桥的是 null；这种回调里读不了时也是 null，写一条警告。
      */
     public static native int[] beRead(int x, int y, int z);
@@ -172,7 +175,7 @@ public final class Native {
     static native String beData(int x, int y, int z);
 
     /** 换掉一格，通知比较器。 */
-    static native void beSlot(int x, int y, int z, int slot, int item, int count, int damage, int tag, int title, int comps);
+    static native void beSlot(int x, int y, int z, int slot, int item, int count, int damage, int tag, int data);
 
     /** 换掉存的数据，通知比较器。 */
     static native void beSave(int x, int y, int z, String json);
@@ -183,8 +186,8 @@ public final class Native {
     /** 铁砧起的名字，没有是 null。 */
     public static native String blockEntityName(int x, int y, int z);
 
-    /** Stack.title 的文字。 */
-    public static native String titleText(int title);
+    /** 句柄 data 里铁砧起的名字，没有是 null。 */
+    public static native String titleText(int data);
 
     // ---- 菜单（compat-bridge-3 design.md D5），只有右键的回调里行，别处返回 false ----
     /** 用引擎的箱子界面打开这一格。 */
@@ -314,7 +317,7 @@ public final class Native {
     public static native int superUseItem();
 
     /** Success.heldItemTransformedTo：用完以后手上换成它，item 是 -1 时换成空的。 */
-    public static native void transformHeld(int item, int count, int damage, int comps);
+    public static native void transformHeld(int item, int count, int damage, int data);
 
     // ---- super：引擎里原版类的行为（design.md D8） ----
     /** 返回值同 Callbacks.use。withItem 为真是 useItemOn，假是 useWithoutItem。用的是当前这次右键的参数。 */

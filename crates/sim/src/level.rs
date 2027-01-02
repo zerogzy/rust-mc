@@ -236,6 +236,8 @@ pub struct BlockEntity {
     pub extra: crate::block_entity::Extra,
     /// 还没装的战利品表和种子（commands-items design.md D10）：第一次打开时才掷。
     pub loot: Option<(String, i64)>,
+    /// 熔炉一族：哪条配方（完整 id）烧成了几次，经验还没给（`AbstractFurnaceBlockEntity.recipesUsed`，experience-orbs design.md D7）。不发给客户端。
+    pub used: Vec<(String, i32)>,
     /// 蜂箱里的蜜蜂，只在搬走的那份拷贝里有（[`crate::hooks::BlockSnapshot`]）；摆在世界里时记在 `Mobs::hives`。
     pub hive: Option<Box<crate::mob::bee::Hive>>,
 }
@@ -349,6 +351,42 @@ pub struct Tnt {
     pub barrel: bool,
     /// 见 [`crate::object`]，新建时写 0。
     pub key: u32,
+    /// 哪个玩家点的（实体编号，0 = 不是人点的；`PrimedTnt.getOwner`）。不存档。
+    pub by: u32,
+}
+
+#[derive(Clone, Copy)]
+enum BlockXp {
+    None,
+    Spawner,
+    Ore(i32, i32),
+    Mod,
+}
+
+// 同一方块的各状态共用经验范围。只缓存注册表的固定信息，模组覆盖和事件仍逐次判断。
+static BLOCK_XP: LazyLock<Vec<BlockXp>> = LazyLock::new(|| {
+    reg().blocks.iter().zip(KINDS.iter()).map(|(b, k)| match b.name {
+        "spawner" => BlockXp::Spawner,
+        name => match ore_xp(name) {
+            Some((lo, hi)) => BlockXp::Ore(lo, hi),
+            None if *k == Kind::Mod => BlockXp::Mod,
+            None => BlockXp::None,
+        },
+    }).collect()
+});
+
+/// 26.3 `Blocks` 里 `DropExperienceBlock`、`RedStoneOreBlock` 和幽匿那几种的 `xpRange`，两头都算。
+fn ore_xp(name: &str) -> Option<(i32, i32)> {
+    Some(match name {
+        "coal_ore" | "deepslate_coal_ore" => (0, 2),
+        "nether_gold_ore" => (0, 1),
+        "lapis_ore" | "deepslate_lapis_ore" | "nether_quartz_ore" => (2, 5),
+        "diamond_ore" | "deepslate_diamond_ore" | "emerald_ore" | "deepslate_emerald_ore" => (3, 7),
+        "redstone_ore" | "deepslate_redstone_ore" => (1, 5),
+        "sculk" => (1, 1),
+        "sculk_catalyst" | "sculk_sensor" | "calibrated_sculk_sensor" | "sculk_shrieker" => (5, 5),
+        _ => return None,
+    })
 }
 
 /// 落沙和 TNT 在空中每刻剩多少速度。
@@ -448,6 +486,8 @@ pub struct Body {
     /// 实体编号（玩家的见 `mob::player_id`）。
     pub id: u32,
     pub bbox: Aabb,
+    /// 眼睛离脚底多高。
+    pub eye: f64,
     pub living: bool,
     pub shift: bool,
     pub on_ground: bool,
@@ -464,7 +504,7 @@ impl Body {
 }
 
 /// 地上的掉落物（漏斗吸、烧掉、压力板）。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Loose {
     pub pos: DVec3,
     pub stack: Slot,
@@ -474,6 +514,10 @@ pub struct Loose {
 pub enum Event {
     /// 碎了：声音和碎屑。
     Broke { pos: IVec3, id: BlockId },
+    /// 给经验，拆成一个个球（[`Level::award`]）。
+    Xp { pos: DVec3, amount: i32 },
+    /// 一个球，不拆（[`Level::spawn_orb`]）。
+    Orb { pos: DVec3, value: i32 },
     /// 掉东西（随机弹一下）。
     Pop { pos: IVec3, stack: Stack },
     /// 扔出去（投掷器……）。
@@ -626,8 +670,6 @@ pub struct Level {
     pub(crate) conveyed: crate::tech::conveyor::Handled,
     /// 哪些格子换成画别的方块了（穿墙接线器的中间那格）；`None` = 照自己的画。画面一侧收区块变化之前取走。
     pub cover_changes: Map<IVec3, Option<BlockId>>,
-    /// 潜影盒拿在手里时装着的东西；Stack::tag = 下标 + 1。
-    pub packs: Vec<Vec<Slot>>,
     pub ender: Vec<Slot>,
     pub maps: Vec<crate::map::Map>,
     /// 探险地图指过的结构：(结构 id, 起点区块)（26.3 `StructureStart.references`，最多 1）。
@@ -640,6 +682,10 @@ pub struct Level {
     pub thrown: Vec<crate::thrown::Thrown>,
     /// 滞留药水留下的云。
     pub clouds: Vec<crate::cloud::Cloud>,
+    /// 经验球。
+    pub orbs: Vec<crate::orb::Orb>,
+    /// 这一刻谁碰了哪个球，告诉客户端用（声音、飞向玩家的那一下）；下一刻开头清空。
+    pub orb_takes: Vec<crate::orb::Take>,
     /// 这一刻通了电的刀片刺网那一片（insertEnergy 的范围；客户端拿去电身子碰到的活物，用完清空）。
     pub razor_shocks: Vec<crate::collide::Aabb>,
     /// 这一刻吸东西的电磁铁（客户端拿去拉掉落物，用完清空）。
@@ -665,6 +711,8 @@ pub struct Level {
     pub events: Vec<Event>,
     /// 玩家在前、动物在后。
     pub bodies: Vec<Body>,
+    /// 死亡动画结束后仍在线的非旁观玩家。没有碰撞体，经验球仍能看见。
+    pub dead_orb_targets: Vec<crate::orb::Near>,
     /// [`Edits::bodies`] 用的，留着地方不用每刻重新要。
     body_cells: Vec<(IVec3, usize)>,
     pub loose: Vec<Loose>,
@@ -854,7 +902,6 @@ impl Level {
             radios: HashMap::new(),
             conveyed: Default::default(),
             cover_changes: Default::default(),
-            packs: Vec::new(),
             ender: vec![None; 27],
             maps: Vec::new(),
             moving: Default::default(),
@@ -863,6 +910,8 @@ impl Level {
             rockets: Vec::new(),
             thrown: Vec::new(),
             clouds: Vec::new(),
+            orbs: Vec::new(),
+            orb_takes: Vec::new(),
             razor_shocks: Vec::new(),
             magnets: Vec::new(),
             mb_cmp: Default::default(),
@@ -878,6 +927,7 @@ impl Level {
             notes: Default::default(),
             events: Vec::new(),
             bodies: Vec::new(),
+            dead_orb_targets: Vec::new(),
             body_cells: Vec::new(),
             loose: Vec::new(),
             updates: Default::default(),
@@ -951,7 +1001,6 @@ impl Level {
         swap(&mut self.difficulty, &mut to.difficulty);
         swap(&mut self.difficulty_locked, &mut to.difficulty_locked);
         swap(&mut self.default_mode, &mut to.default_mode);
-        swap(&mut self.packs, &mut to.packs);
         swap(&mut self.maps, &mut to.maps);
         swap(&mut self.ender, &mut to.ender);
         // 监听条件跟着命令引擎走，待结算的进度事件留给原世界的玩家。
@@ -1046,7 +1095,7 @@ impl Level {
 
     /// 掉 `n` 点耐久（`ItemStack.hurtAndBreak`），附魔算进去；用坏了是 None。创造模式的不掉，由调用方管。
     pub fn wear(&mut self, s: Stack, n: u16) -> Slot {
-        s.wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
+        s.clone().wear(crate::enchantment_helper::durability_change(&s, &self.enchantments, &mut || roll_float(&mut self.rng), n))
     }
 
     /// 天黑了多少（Level.getSkyDarken）。
@@ -1187,17 +1236,6 @@ impl Level {
         self.events.push(Event::Puff { kind, pos, spread, count });
     }
 
-    /// 把一堆东西存成一包，返回编号（都是空的返回 0）。
-    pub fn pack(&mut self, items: Vec<Slot>) -> u32 {
-        if items.iter().all(|s| s.is_none()) {
-            return 0;
-        }
-        if let Some(i) = self.packs.iter().position(|p| *p == items) {
-            return i as u32 + 1;
-        }
-        self.packs.push(items);
-        self.packs.len() as u32
-    }
 
     /// 要一直加载的列：区块加载器的和 `/forceload` 的。
     pub fn forced_columns(&self) -> std::collections::HashSet<(i32, i32)> {
@@ -1261,6 +1299,7 @@ impl Level {
                 e.mob_removed(&who, &effects);
             }
             lap!(laps, "clouds", e.tick_clouds());
+            lap!(laps, "orbs", e.tick_orbs());
             lap!(laps, "thrown", e.tick_thrown());
             lap!(laps, "things", e.tick_things());
             if !e.lv.timber.is_empty() {
@@ -1331,6 +1370,14 @@ impl Edits<'_> {
         if f & fluid::WATER != 0 && kind(id) != Kind::Liquid { base("water") } else { AIR }
     }
 
+    pub(crate) fn invalidate_entity(&mut self, p: IVec3, was: BlockId) {
+        if kind(was) == Kind::Mod
+            && let Some(f) = crate::block_entity::of_state(was).and_then(|t| t.ty.invalidate)
+        {
+            f(&mut crate::behavior::BlockCtx { e: self }, p, was);
+        }
+    }
+
     /// 写进一格之后的全部后果，除了形状更新（Edits::set 里接着做）。返回要不要接着做形状更新：有模组方块参与时由
     /// [`Edits::mod_changed`] 决定（26.3 `Level.setBlock` 在通知邻居之前看这一格还是不是新状态），没有时总是 true。
     pub(crate) fn changed(&mut self, p: IVec3, was: BlockId, id: BlockId) -> bool {
@@ -1380,12 +1427,19 @@ impl Edits<'_> {
             {
                 f(&mut crate::behavior::BlockCtx { e: self }, p, was);
             }
+            self.invalidate_entity(p, was);
             self.lv.generated_entities.remove(&p);
             if let Some(be) = self.lv.entities.remove(&p) {
                 self.lv.tickers.remove(&p);
                 if let Some(t) = be.loot {
                     // 没打开过的战利品箱：掷出来再撒
                     self.lv.loot_spill.push((p, t));
+                }
+                // AbstractFurnaceBlockEntity.preRemoveSideEffects；不看规则 block_drops
+                for (id, n) in &be.used {
+                    if let Some(amount) = self.lv.smelt_xp(id, *n) {
+                        self.award(p.as_dvec3() + 0.5, amount);
+                    }
                 }
                 let mut items = be.items;
                 match kind(was) {
@@ -1518,8 +1572,7 @@ impl Edits<'_> {
         if kind(id) == Kind::Shulker {
             // 东西装进物品里，方块实体里清空（不然拆的时候又撒一地）；掉下去的蒸笼没走这里，东西直接撒出来
             let items = self.lv.entities.get_mut(&p).map(|b| std::mem::take(&mut b.items)).unwrap_or_default();
-            let tag = self.lv.pack(items);
-            return reg().item_id(id).map(|i| Stack { tag, title, ..Stack::new(i, 1) }).into_iter().collect();
+            return reg().item_id(id).map(|i| Stack::new(i, 1).with_contents(items).with_title(title)).into_iter().collect();
         }
         if crate::tech::tk(id) == crate::tech::Tk::Feedthrough {
             return self.feedthrough_drops(p, id, tool);
@@ -1545,7 +1598,7 @@ impl Edits<'_> {
         let lv = &mut *self.lv;
         let mut out = rules().drops_exploded(Loot { block: id, tool: tool.clone(), above: &|d| near.get((d + 1) as usize).copied().unwrap_or(AIR), random: &mut || lv.float() as f64 }, radius);
         // 沉浸工程 hemp_from_grass / hemp_from_tall_grass：不用剪刀打草一成掉大麻种子
-        if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
+        if matches!(reg().block(id).name, "short_grass" | "tall_grass") && !tool.as_ref().is_some_and(|s| rules().tag("c:tools/shear").contains(&s.id) || s.name() == "shears") && lv.float() < 0.1 {
             out.extend(Stack::named("seed", 1));
         }
         // 表里的 `copy_components`、`copy_state`：精准采集的蜂巢、蜂箱带着蜜蜂和蜂蜜
@@ -1556,15 +1609,15 @@ impl Edits<'_> {
             out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| crate::components::apply(s, &more));
         }
         if !title.is_empty() {
-            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.title = title.clone());
+            out.iter_mut().filter(|s| Some(s.id) == reg().item_id(id)).for_each(|s| s.set_title(title.clone()));
         }
         if may_have_type(kind(id))
             && let Some(t) = crate::block_entity::of_state(id).filter(|t| t.ty.copies_components)
             && let Some(mut full) = crate::block_entity::clone_item(id, self.lv.entities.get(&p))
         {
             if let Some(include) = t.ty.drops_components {
-                let kept = crate::components::patch(&full.comps).iter().filter(|(k, _)| include.contains(&k.as_str()));
-                full.comps = crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect());
+                let kept = crate::components::patch(full.comps()).iter().filter(|(k, _)| include.contains(&k.as_str()));
+                full.set_comps(crate::components::Comps::new(kept.map(|(k, v)| (k.clone(), v.clone())).collect()));
             }
             out.iter_mut().filter(|s| s.id == full.id).for_each(|s| *s = Stack { count: s.count, ..full.clone() });
         }
@@ -1601,11 +1654,12 @@ impl Edits<'_> {
         // 生存模式的玩家挖掉、工具采集不了本来不掉东西的，掉落事件也照样触发（列表为空，mod-events「掉落事件」）
         let survival = who.is_some_and(|w| !w.creative());
         if drop || survival {
-            let mut list = if drop { self.drops(p, id, tool) } else { Vec::new() };
+            let mut list = if drop { self.drops(p, id, tool.clone()) } else { Vec::new() };
+            let mut xp = if drop && !self.lv.client_side { self.block_xp(p, id, &tool) } else { 0 };
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: who, block_entity: self.extra_at(p) };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, xp, actor: who, block_entity: self.extra_at(p) };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
-                list = ev.drops;
+                (list, xp) = (ev.drops, ev.xp);
             }
             // Block.popResource：规则 `block_drops` 关着时算出来的也不掉
             if self.lv.game_rules.on(Rule::BLOCK_DROPS) {
@@ -1613,6 +1667,37 @@ impl Edits<'_> {
                     self.lv.events.push(Event::Pop { pos: p, stack });
                 }
             }
+            self.pop_xp(p, xp);
+        }
+    }
+
+    /// 用 `tool` 拆掉 `p` 的 `id` 给几点经验（26.3 各方块的 `spawnAfterBreak`），`block_experience` 算过了。
+    #[inline]
+    pub(crate) fn block_xp(&mut self, p: IVec3, id: BlockId, tool: &Slot) -> i32 {
+        let n = match BLOCK_XP[reg().state(id).block as usize] {
+            BlockXp::None if !crate::behavior::overridden(id, crate::behavior::over::EXP_DROP) => return 0,
+            // SpawnerBlock.spawnAfterBreak：直接 popExperience，不过附魔（MC-273642）
+            BlockXp::Spawner => return 15 + self.int(15) + self.int(15),
+            BlockXp::Ore(lo, hi) => lo + self.int(hi - lo + 1),
+            BlockXp::Mod | BlockXp::None => {
+                let Some(b) = crate::behavior::of_state(id) else { return 0 };
+                b.exp_drop(&mut crate::behavior::BlockCtx { e: self }, id, p, tool)
+            }
+        };
+        match tool {
+            Some(s) => {
+                let lv = &mut *self.lv;
+                let all = lv.enchantments.clone();
+                crate::enchantment_helper::block_experience(s, &all, &mut || lv.float(), n)
+            }
+            _ => n,
+        }
+    }
+
+    /// `Block.popExperience`：规则 `block_drops` 关着时不给。
+    pub(crate) fn pop_xp(&mut self, p: IVec3, amount: i32) {
+        if amount > 0 && !self.lv.client_side && self.lv.game_rules.on(Rule::BLOCK_DROPS) {
+            self.award(p.as_dvec3() + 0.5, amount);
         }
     }
 
@@ -1773,6 +1858,11 @@ impl Edits<'_> {
     /// 点着：id = 原来那个方块（火药桶生成 GunpowderBarrelEntity：放在格子正中、不往上蹦）。
     /// 规则 `tnt_explodes` 关着时 TNT 点不着，返回 false（`TntBlock.prime`）；火药桶是模组的，不看这条规则。
     pub fn prime(&mut self, p: IVec3, id: BlockId, fuse: i32) -> bool {
+        self.prime_by(p, id, fuse, 0)
+    }
+
+    /// 同上，`by` 是哪个玩家点的，0 = 不是人点的。
+    pub fn prime_by(&mut self, p: IVec3, id: BlockId, fuse: i32, by: u32) -> bool {
         let barrel = reg().block(id).name == "gunpowder_barrel";
         if !barrel && !self.lv.game_rules.on(Rule::TNT_EXPLODES) {
             return false;
@@ -1783,7 +1873,7 @@ impl Edits<'_> {
             let a = self.float() as f64 * std::f64::consts::TAU;
             (p.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), DVec3::new(-a.sin() * 0.02, 0.2, -a.cos() * 0.02))
         };
-        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel, key: 0 });
+        self.lv.tnt.push(Tnt { pos, old: pos, vel, fuse, barrel, key: 0, by });
         self.lv.sound(p, "entity.tnt.primed", 1.0, 1.0);
         true
     }
@@ -1814,7 +1904,7 @@ impl Edits<'_> {
             } else if t.fuse <= 0 {
                 // PrimedTnt.explode：点着以后规则关了，到点只是没了
                 if self.lv.game_rules.on(Rule::TNT_EXPLODES) {
-                    self.explode(t.pos + DVec3::new(0.0, 0.98 * 0.0625, 0.0), 4.0);
+                    self.explode_by(t.pos + DVec3::new(0.0, 0.98 * 0.0625, 0.0), 4.0, 4.0, t.by);
                     self.flush();
                 }
             } else {
@@ -1917,6 +2007,7 @@ impl Edits<'_> {
         let seen = self.lv.bodies.iter().map(|b| if near(b) { self.seen_percent(c, &b.bbox) } else { 0.0 }).collect();
         self.lv.events.push(Event::Explode { pos: c, power, seen, loud, by, own });
         self.blast_things(c, power as f64 * 1.5);
+        self.blast_orbs(c, power, true);
         let mut loot: Vec<(Stack, IVec3)> = Vec::new();
         for p in hit {
             let id = self.get(p);
@@ -1926,17 +2017,20 @@ impl Edits<'_> {
             if kind(id) == Kind::Tnt {
                 self.set(p, AIR);
                 let f = self.int(20) + 10;
-                self.prime(p, id, f);
+                self.prime_by(p, id, f, by);
                 continue;
             }
+            // BlockBehaviour.onExplosionHit：玩家引起的才给经验，工具是空的
+            let mut xp = if crate::mob::is_player(by) { self.block_xp(p, id, &None) } else { 0 };
             self.blast = radius;
-            let mut list = self.drops(p, id, Stack::named("iron_pickaxe", 1));
+            let mut list = self.drops(p, id, None);
             self.blast = None;
             if self.lv.hooks.has::<crate::hooks::BlockDrops>() {
-                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, actor: None, block_entity: self.extra_at(p) };
+                let mut ev = crate::hooks::BlockDrops { pos: p, state: id, drops: list, xp, actor: None, block_entity: self.extra_at(p) };
                 self.fire::<crate::hooks::BlockDrops>(&mut ev);
-                list = ev.drops;
+                (list, xp) = (ev.drops, ev.xp);
             }
+            self.pop_xp(p, xp);
             // jar 的表自己写了爆炸条件，不再统一衰减一次
             let decay = radius.is_some() && !rules().has_jar_block_loot(id);
             for mut s in list {
@@ -2048,6 +2142,14 @@ impl Edits<'_> {
                         if s.name() == "wet_sponge" && be.items[1].clone().is_some_and(|f| f.name() == "bucket" && f.count == 1) {
                             be.items[1] = Stack::named("water_bucket", 1);
                         }
+                        // setRecipeUsed
+                        if let Some(id) = rules().cooked_by(reg().block(id).name, s.id) {
+                            let name = id.as_str();
+                            match be.used.iter_mut().find(|u| u.0 == name) {
+                                Some(u) => u.1 = u.1.wrapping_add(1),
+                                None => be.used.push((name.to_owned(), 1)),
+                            }
+                        }
                         be.items[0] = s.with(s.count - 1);
                         let n = be.items[2].clone().map_or(0, |x| x.count);
                         be.items[2] = Some(Stack { count: n + o.count, ..o });
@@ -2141,6 +2243,17 @@ impl Edits<'_> {
                 cells.push(((l.pos + DVec3::new(0.0, 0.01, 0.0)).floor().as_ivec3(), usize::MAX));
             }
         }
+        // 球可能跨格，按碰撞箱列出触碰的格子。只有木压力板、测重板和绊线响应。
+        for o in &self.lv.orbs {
+            if !self.loaded_at(o.pos.floor().as_ivec3()) {
+                continue;
+            }
+            for p in crate::orb::cells(&o.bbox(), 1e-7) {
+                if matches!(kind(self.get(p)), Kind::Plate | Kind::Weighted | Kind::Tripwire) {
+                    cells.push((p, usize::MAX));
+                }
+            }
+        }
         for &(p, i) in &cells {
             let id = self.get(p);
             if id == AIR {
@@ -2205,7 +2318,6 @@ mod tests {
         a.tick.set_rate(33.0);
         assert!(a.game_rules.set(Rule::SPAWN_MOBS, 0));
         (a.difficulty, a.difficulty_locked, a.default_mode) = (Difficulty::Hard, true, GameMode::Spectator);
-        a.packs = vec![Vec::new()];
         a.maps = vec![map()];
         a.ender = vec![crate::item::Stack::named("stone", 1)];
         a.notes.on = 5;
@@ -2223,7 +2335,7 @@ mod tests {
         assert_eq!(b.tick.rate(), 33.0);
         assert!(!b.game_rules.on(Rule::SPAWN_MOBS));
         assert_eq!((b.difficulty, b.difficulty_locked, b.default_mode), (Difficulty::Hard, true, GameMode::Spectator));
-        assert_eq!((b.packs.len(), b.maps.len(), b.ender.len(), b.notes.on), (1, 1, 1, 5));
+        assert_eq!((b.maps.len(), b.ender.len(), b.notes.on), (1, 1, 5));
         assert_eq!((b.weather.raining, b.weather.thundering, b.weather.rain_time, b.weather.thunder_time), (true, true, 77, 77));
         // 换走以后自己手里是对方原来的
         assert_eq!((a.time, a.tick.rate(), a.maps.len(), a.weather.raining), (fresh.time, fresh.tick.rate(), 0, false));

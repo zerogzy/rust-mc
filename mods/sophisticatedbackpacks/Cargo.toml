@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 # 精妙背包（Sophisticated Backpacks）的移植（openspec 变更 sophisticatedbackpacks-mod）。只依赖 modapi。
-# 贴图、模型、文字在 assets/，配方在 data/，都由 tools/背包导出/导出.py 生成。
+# 贴图、模型、文字在 assets/，配方在 data/，都由 mods/sophisticatedbackpacks/tools/导出.py 生成。
 
 [dependencies]
 modapi = { path = "../../crates/modapi" }
@@ -13,6 +13,8 @@ serde_json.workspace = true
 glam.workspace = true
 
 [dev-dependencies]
+# 视图测试走两端实际登记的物品组件编码。
+server = { path = "../../crates/server", default-features = false }
 modtest = { path = "../../crates/modtest" }
 sim = { workspace = true }
 world = { workspace = true }

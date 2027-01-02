@@ -50,6 +50,9 @@ fn write(t: &Thing) -> DataValue {
 
 /// [`write`] 写的读回来，连同骑没骑着东西。`ty` 是 `add_entity` 里的。
 pub fn read(ty: u32, id: u32, pos: DVec3, v: &DataValue) -> Result<(Thing, bool), CodecError> {
+    if v.id != 0 || v.serializer != 0 {
+        return Err(CodecError::new("展示实体的字段或序列化编号不对"));
+    }
     let kind = *ThingKind::ALL.get(ty as usize).ok_or_else(|| CodecError::new(format!("没有第 {ty} 种展示实体")))?;
     let i = &mut ByteReader::new(&v.value);
     let (yaw, pitch, rides) = (i.read_float()?, i.read_float()?, i.read_bool()?);

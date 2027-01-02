@@ -378,7 +378,7 @@ impl Ctx<'_> {
     fn reward(&mut self, a: &Arc<Advancement>) {
         let r = &a.rewards;
         let me = self.cmds.myself();
-        self.host.player_mut().give_xp(r.experience);
+        self.host.gain(crate::experience::Gain::Points(r.experience));
         let book = self.cmds.lib.book.clone();
         for id in &r.loot {
             let Some(t) = book.loot.table(id, &book) else { continue };

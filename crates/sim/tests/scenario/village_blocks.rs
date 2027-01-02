@@ -222,7 +222,7 @@ fn 合成器修理只留诅咒() {
     let comps = sim::components::Comps::new([(ENCHANTMENTS.to_string(), Some(Tag::Compound(list)))].into());
     let sword = stack("iron_sword", 1);
     let crafter = BIN + IVec3::Y;
-    put_with(&mut g, crafter, state("crafter", &[("orientation", "down_north"), ("triggered", "false")]), &[Some(Stack { comps, damage: 200, ..sword }), Some(Stack { damage: 200, ..sword })]);
+    put_with(&mut g, crafter, state("crafter", &[("orientation", "down_north"), ("triggered", "false")]), &[Some(Stack { damage: 200, ..sword.clone() }.with_comps(comps)), Some(Stack { damage: 200, ..sword })]);
     fire(&mut g, crafter);
     let out = g.drops();
     assert_eq!(out.iter().map(|s| (s.name(), read(s, ENCHANTMENTS))).collect::<Vec<_>>(), [("iron_sword", vec![("t:curse".to_string(), 1)])]);

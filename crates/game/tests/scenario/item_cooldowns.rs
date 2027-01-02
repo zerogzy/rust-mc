@@ -129,13 +129,13 @@ impl Rig {
 fn 冷却中用不了() {
     let bread = st("bread", 3);
     // 两只手都拿着、只在主手、只在副手
-    for (main, off, hand) in [(bread, bread, false), (bread, None, false), (None, bread, true)] {
-        let mut r = Rig::new(main, off);
+    for (main, off, hand) in [(bread.clone(), bread.clone(), false), (bread.clone(), None, false), (None, bread, true)] {
+        let mut r = Rig::new(main.clone(), off.clone());
         assert_eq!(r.press(), Some(hand), "前提：没有冷却时能用");
         r.let_go();
         r.cool("bread");
         r.blocked_until_the_end(hand);
-        assert_eq!((r.g.inv.items[0], r.g.inv.offhand), (main, off), "一个都没少");
+        assert_eq!((r.g.inv.items[0].clone(), r.g.inv.offhand), (main, off), "一个都没少");
     }
 }
 
@@ -145,7 +145,7 @@ fn 冷却中放不下方块() {
     let (floor, above) = (IVec3::new(0, 63, 2), IVec3::new(0, 64, 2));
     for off in [false, true] {
         let three = st("stone", 3);
-        let mut r = if off { Rig::new(None, three) } else { Rig::new(three, None) };
+        let mut r = if off { Rig::new(None, three.clone()) } else { Rig::new(three.clone(), None) };
         r.cool("stone");
         r.click(floor, IVec3::Y);
         assert_eq!(r.at(above), AIR, "刚加上冷却，副手 {off}");
@@ -154,11 +154,11 @@ fn 冷却中放不下方块() {
             r.click(floor, IVec3::Y);
             assert_eq!(r.at(above), AIR, "第 {} 刻还放不下，副手 {off}", r.n);
         }
-        assert_eq!(if off { r.g.inv.offhand } else { r.g.inv.items[0] }, three, "没放下就不少");
+        assert_eq!(if off { r.g.inv.offhand.clone() } else { r.g.inv.items[0].clone() }, three, "没放下就不少");
         r.tick();
         r.click(floor, IVec3::Y);
         assert_eq!(r.at(above), STONE, "第 {} 刻放下了，副手 {off}", r.n);
-        assert_eq!(if off { r.g.inv.offhand } else { r.g.inv.items[0] }, st("stone", 2), "放下的少一个");
+        assert_eq!(if off { r.g.inv.offhand } else { r.g.inv.items[0].clone() }, st("stone", 2), "放下的少一个");
     }
 }
 
@@ -166,7 +166,7 @@ fn 冷却中放不下方块() {
 #[test]
 fn 一只手在冷却另一只照用() {
     let (bread, apple) = (st("bread", 3), st("apple", 3));
-    for (main, off, hand) in [(bread, apple, true), (apple, bread, false)] {
+    for (main, off, hand) in [(bread.clone(), apple.clone(), true), (apple, bread, false)] {
         let mut r = Rig::new(main, off);
         r.cool("bread");
         assert_eq!(r.press(), Some(hand), "用的是苹果那只手");
@@ -176,7 +176,7 @@ fn 一只手在冷却另一只照用() {
     r.cool("stone");
     r.click(IVec3::new(0, 63, 2), IVec3::Y);
     assert!(reg().same_block(r.at(IVec3::new(0, 64, 2)), world::id_of("dirt").expect("应有泥土")), "放下的是泥土");
-    assert_eq!((r.g.inv.items[0], r.g.inv.offhand), (st("stone", 3), st("dirt", 2)));
+    assert_eq!((r.g.inv.items[0].clone(), r.g.inv.offhand), (st("stone", 3), st("dirt", 2)));
 }
 
 // vanilla-extra-shields / 物品冷却（正文：不能用的是物品，方块自己的反应照旧）
@@ -187,12 +187,12 @@ fn 拿着冷却中的东西照样开门() {
     let half = |h| [("half", h), ("open", "false")].into_iter().fold(door, |id, (k, v)| r0.with(id, k, v));
     let low = IVec3::new(0, 64, 2);
     let three = st("stone", 3);
-    let mut r = Rig::new(three, three);
+    let mut r = Rig::new(three.clone(), three.clone());
     r.w.apply(&[(low.to_array(), half("lower")), ((low + IVec3::Y).to_array(), half("upper"))]);
     r.cool("stone");
     r.click(low, IVec3::NEG_Z);
     assert_eq!(r0.get(r.at(low), "open"), Some("true"), "门开了");
-    assert_eq!((r.g.inv.items[0], r.g.inv.offhand), (three, three), "石头没用掉");
+    assert_eq!((r.g.inv.items[0].clone(), r.g.inv.offhand), (three.clone(), three.clone()), "石头没用掉");
     assert!(r.g.player.cooldowns.is_on_cooldown(&three.unwrap()), "石头还在冷却");
 }
 
@@ -202,21 +202,21 @@ fn 拿着冷却中的东西照样开箱子() {
     let at = IVec3::new(0, 64, 2);
     let id = world::id_of("chest").expect("应有箱子");
     let three = st("stone", 3);
-    let mut r = Rig::new(three, three);
+    let mut r = Rig::new(three.clone(), three.clone());
     r.w.apply(&[(at.to_array(), id)]);
     r.g.lv.restore(at, kind(id), BlockEntity { items: vec![None; sim::level::slot_count(id)], ..Default::default() });
     r.cool("stone");
     r.click(at, IVec3::NEG_Z);
     let events = &r.g.hands_on.events;
     assert!(events.iter().any(|e| matches!(e, Event::Open(Menu::Chest(p, _)) if *p == at)), "箱子打开了：{events:?}");
-    assert_eq!((r.g.inv.items[0], r.g.inv.offhand), (three, three), "石头没用掉");
+    assert_eq!((r.g.inv.items[0].clone(), r.g.inv.offhand), (three.clone(), three), "石头没用掉");
 }
 
 // vanilla-extra-shields / 物品冷却 / 换一格不清冷却（丢掉再捡起来）
 #[test]
 fn 丢掉再捡起来还在冷却() {
     let bread = st("bread", 3);
-    let mut r = Rig::new(bread, None);
+    let mut r = Rig::new(bread.clone(), None);
     r.cool("bread");
     (0..10).for_each(|_| r.tick());
     r.hand(PlayerAct::DropAllItems);
@@ -236,9 +236,9 @@ fn 丢掉再捡起来还在冷却() {
 // vanilla-extra-shields / 物品冷却 / 换一格不清冷却（换成同一种的另一组）
 #[test]
 fn 换成另一组还在冷却() {
-    let named = st("bread", 1).map(|s| Stack { title: Name::new("另一个"), ..s });
+    let named = st("bread", 1).map(|s| s.with_title(Name::new("另一个")));
     let mut r = Rig::new(st("bread", 3), None);
-    (r.g.inv.items[1], r.g.inv.items[2]) = (named, st("apple", 1));
+    (r.g.inv.items[1], r.g.inv.items[2]) = (named.clone(), st("apple", 1));
     r.cool("bread");
     r.tick();
     // 换到别的物品上能用，说明换格子以后右键是有反应的
@@ -265,15 +265,15 @@ fn 联机的人冷却也会完() {
 fn 睡着和死了冷却照走() {
     let bread = st("bread", 3);
     let bed = IVec3::new(0, 64, 2);
-    let mut r = Rig::new(bread, None);
+    let mut r = Rig::new(bread.clone(), None);
     r.w.apply(&[(bed.to_array(), world::id_of("red_bed").expect("应有红床"))]);
     r.g.sleep = Some((bed, 0));
     r.cool("bread");
     (0..50).for_each(|_| r.tick());
     assert!(r.g.sleep.is_some(), "前提：还睡着");
-    assert_eq!(r.g.player.cooldowns.percent(&bread.unwrap(), 0.0), 0.5, "睡着走了 50 刻");
+    assert_eq!(r.g.player.cooldowns.percent(&bread.clone().unwrap(), 0.0), 0.5, "睡着走了 50 刻");
 
-    let mut r = Rig::new(bread, None);
+    let mut r = Rig::new(bread.clone(), None);
     r.cool("bread");
     r.g.player.vitals.dead = Some(String::new());
     r.g.player.vitals.health = 0.0;

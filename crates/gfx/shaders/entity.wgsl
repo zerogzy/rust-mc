@@ -114,7 +114,7 @@ fn shade(v: VOut) -> GOut {
     var o: GOut;
     o.normal = vec4(normalize(v.normal) * 0.5 + 0.5, 1.0);
     var kind = 0.5;
-    if v.info.z == 2u {
+    if v.info.z == 2u || v.info.z == 7u {
         kind = 0.25;
     }
     if v.info.z == 3u {
@@ -150,8 +150,8 @@ fn fs_main(v: VOut) -> GOut {
 fn fs_glass(v: VOut) -> GOut {
     let t = texel(v);
     let c = vec4(t.rgb, t.a * v.color.a);
-    // 门槛是原版的 ALPHA_CUTOUT 0.1
-    if c.a < 0.1 || textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0) > v.pos.z {
+    // 阴影随亮度渐隐，不走普通模型的 ALPHA_CUTOUT。
+    if (c.a < 0.1 && v.info.z != 7u) || c.a == 0.0 || textureLoad(solid_depth, vec2<i32>(v.pos.xy), 0) > v.pos.z {
         discard;
     }
     var o = shade(v);

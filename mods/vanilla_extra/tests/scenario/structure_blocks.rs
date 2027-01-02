@@ -68,7 +68,7 @@ fn ignite() {
             g.world.set(AT, AIR);
             g.lv.events.clear();
             let before = stack(item, count);
-            g.held = Some(before);
+            g.held = Some(before.clone());
             click_face(&mut g, support, UP);
             assert_eq!(reg().block(g.world.block(AT)).name, want, "{item} 点在 {base} 上");
             let mut after = before;
@@ -77,7 +77,7 @@ fn ignite() {
             } else {
                 after.damage += 1;
             }
-            assert_eq!(g.held, Some(after), "{item} 点火成功的消耗");
+            assert_eq!(g.held.as_ref(), Some(&after), "{item} 点火成功的消耗");
             assert!(g.lv.events.iter().any(|event| matches!(event,
                 Event::Sound { pos, name, volume, pitch }
                     if *pos == AT.as_dvec3() + 0.5 && name == sound && *volume == 1.0 && (0.8..=1.2).contains(pitch)
@@ -86,7 +86,7 @@ fn ignite() {
             g.lv.events.clear();
             click_face(&mut g, support, UP);
             assert_eq!(reg().block(g.world.block(AT)).name, want);
-            assert_eq!(g.held, Some(after), "{item} 点不着时不消耗");
+            assert_eq!(g.held.as_ref(), Some(&after), "{item} 点不着时不消耗");
             assert!(!g.lv.events.iter().any(|event| matches!(event, Event::Sound { name, .. } if name == sound)));
         }
     }
@@ -136,15 +136,15 @@ fn failed_fire_charge_stops_offhand_placement() {
 
     // 点悬空石头的侧面。目标格下方是空气，能放圆石，但没有火的支撑。
     assert_eq!(at(&w, target - IVec3::Y), AIR);
-    g.inv.offhand = offhand;
+    g.inv.offhand = offhand.clone();
     use_on(&mut g, &mut w, AT, normal);
     assert_eq!(at(&w, target), cobblestone, "主手空着时副手能在这里放圆石");
     assert_eq!(g.inv.offhand, None, "放下圆石后副手应清空");
 
     w.apply(&[(target.into(), AIR)]);
     let charge = Some(stack("fire_charge", 2));
-    g.inv.items[0] = charge;
-    g.inv.offhand = offhand;
+    g.inv.items[0] = charge.clone();
+    g.inv.offhand = offhand.clone();
     use_on(&mut g, &mut w, AT, normal);
     assert_eq!(at(&w, target), AIR, "点火失败后不能再试副手放置");
     assert_eq!(g.inv.items[0], charge, "点火失败不消耗火焰弹");

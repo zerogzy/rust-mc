@@ -13,7 +13,6 @@ pub mod entity;
 pub mod generator;
 pub mod hud;
 pub mod inventory;
-pub mod items;
 pub mod level;
 pub mod maps;
 pub mod mount;
@@ -70,8 +69,6 @@ pub struct Replica {
     pub lost: Option<Component>,
     /// 服务器叫换到这个地址去（主机，端口），等 `App` 取走。单人没有人发。
     pub transfer: Option<(String, u16)>,
-    /// 别的类收到物品时交给它读。
-    pub items: items::Items,
     pub own: own::Own,
     pub hud: hud::Hud,
     pub dialogs: dialog::Dialogs,
@@ -124,10 +121,16 @@ impl Replica {
 
     /// 世界在走的一刻，这一刻的包收完以后：掉落物和飞着的东西自己走（openspec 变更 net-entity-pace）。
     /// 方块照服务器说的：照自己先挖掉的算，服务器不许的话，掉落物已经陷下去了，服务器那边却没动过，不会来纠正。
-    pub fn fly(&mut self) {
+    pub fn fly(&mut self, me: &sim::player::Player) {
         let (w, border) = (Confirmed(&self.chunk), self.level.border.bounds());
         self.entities.fly(&w, &border);
-        self.objects.fly(&w, &border);
+        let players = std::cell::OnceCell::<Vec<_>>::new();
+        self.objects.fly(&w, &border, || players.get_or_init(|| {
+            let all = std::iter::once((self.own.id(), me)).chain(self.entities.people.list().iter().map(|p| (p.id, &p.player)));
+            all.filter(|(_, p)| p.mode != sim::player::GameMode::Spectator).map(|(id, p)| sim::orb::Near {
+                id, pos: p.pos, eye: p.eye_height_target() as f64, alive: p.alive() && p.vitals.health > 0.0,
+            }).collect()
+        }));
     }
 
     /// 进了游戏阶段，配置阶段收到的是这些。
@@ -170,13 +173,13 @@ impl Replica {
             }
             return;
         }
-        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p, &mut self.items) || self.display.packet(p) || self.entities.packet(p, &mut self.items) || self.chunk.packet(p, &self.generator) {
+        if self.own.packet(p) || self.level.packet(p) || self.objects.packet(p) || self.display.packet(p) || self.entities.packet(p) || self.chunk.packet(p, &self.generator) {
             return;
         }
         if self.chat.packet(p) || self.commands.packet(p) || self.effects.packet(p) || self.cracks.packet(p) || self.maps.packet(p) {
             return;
         }
-        if self.inventory.packet(p, &mut self.items) || self.position.receive(p, self.own.id(), Some(&self.entities)) || self.hud.packet(p, &mut self.items) || self.generator.packet(p) {
+        if self.inventory.packet(p) || self.position.receive(p, self.own.id(), Some(&self.entities)) || self.hud.packet(p) || self.generator.packet(p) {
             return;
         }
         if self.dialogs.packet(p) || self.waypoints.packet(p) {
@@ -338,7 +341,7 @@ impl Local {
         }
         deliver(&mut self.connection, to);
         if ran {
-            to.fly();
+            to.fly(&game.player);
         }
         to.entities.settle(true);
         if self.remote {

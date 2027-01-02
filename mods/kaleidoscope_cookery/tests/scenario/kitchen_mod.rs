@@ -608,6 +608,32 @@ fn 便当袋倒进果篮() {
     assert_eq!(r.slot(p, 0), None);
 }
 
+/// 联机物品 / 容器内容 / 套着的果篮保留格位和各自的标签。
+#[test]
+fn 两层果篮的内容走网络组件() {
+    use kaleidoscope_cookery::hand::with_note;
+    use modapi::NetworkStack;
+
+    server::world::save::install_codecs(install());
+    let 空果篮 = |标签: &str| with_note(st("fruit_basket", 1).unwrap(), "果篮标签", Some(&标签));
+    let 里面 = 空果篮("里面");
+    let 外面 = 空果篮("外面");
+    let 苹果 = [None, st("apple", 5)];
+    let 内篮 = pack(里面.clone(), &苹果);
+    let 外篮 = pack(外面.clone(), &[None, Some(内篮)]);
+
+    let 包 = server::stack::write(&外篮);
+    assert!(包.components.iter().any(|(名, _)| 名.as_str() == "rust_mc:inside"), "果篮内容须进入网络组件");
+    let 字节 = serde_json::to_vec(&NetworkStack(外篮)).unwrap();
+    let NetworkStack(收到) = serde_json::from_slice(&字节).unwrap();
+    let [None, Some(内篮)] = 收到.contents() else { panic!("外篮的第二格应是内篮") };
+    assert_eq!(内篮.contents(), 苹果.as_slice(), "内篮的苹果和空格应随包到达");
+    for (果篮, 空篮) in [(&收到, &外面), (内篮, &里面)] {
+        assert_eq!((果篮.id, 果篮.count), (空篮.id, 空篮.count));
+        assert_eq!(果篮.comps(), 空篮.comps(), "自定义数据只应保留原有标签");
+    }
+}
+
 /// 菜的格子数不出圈：每种摆着吃的菜都能从头吃到尾。
 #[test]
 fn 每种菜都吃得完() {

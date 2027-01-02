@@ -58,16 +58,16 @@ fn 按官方配方合成盾牌() {
         cells.iter().enumerate().map(|(i, &c)| if c == ' ' { None } else { Some(pick(i, &of(c))) }).collect()
     };
     let planks = planks(&pack);
-    let first = make(&|_, l| l[0]);
+    let first = make(&|_, l| l[0].clone());
     let count = |f: &dyn Fn(&Stack) -> bool| first.iter().flatten().filter(|s| f(s)).count();
     assert_eq!((count(&|s| planks.contains(s)), count(&|s| s.name() == "iron_ingot")), (6, 1), "6 块木板和 1 个铁锭");
 
     // 每种木板各一次，再混着放一次
     for k in 0..planks.len() {
-        let g = make(&|_, l| l[k % l.len()]);
+        let g = make(&|_, l| l[k % l.len()].clone());
         assert_eq!(rules().craft(&g, 3), Some(shield()), "{}", planks[k].name());
     }
-    assert_eq!(rules().craft(&make(&|i, l| l[i % l.len()]), 3), Some(shield()), "几种木板混着放");
+    assert_eq!(rules().craft(&make(&|i, l| l[i % l.len()].clone()), 3), Some(shield()), "几种木板混着放");
 
     for i in (0..9).filter(|&i| first[i].is_some()) {
         let mut g = first.clone();
@@ -82,7 +82,7 @@ fn 每种木板都能修盾牌() {
     let worn = Stack { damage: 100, ..shield() };
     for p in planks(&open()) {
         // 一块修 336 / 4 = 84 点
-        assert_eq!(forge(Some(worn), Some(p), "", ""), (Some(Stack { damage: 16, ..worn }), 1), "{}", p.name());
+        assert_eq!(forge(Some(worn.clone()), Some(p.clone()), "", ""), (Some(Stack { damage: 16, ..worn.clone() }), 1), "{}", p.name());
     }
 }
 

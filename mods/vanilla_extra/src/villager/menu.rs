@@ -80,13 +80,14 @@ impl Trade {
     /// `updateSellItem`：现在的原料做得成哪一笔。每算一次都告诉村民；没放原料时不算。
     fn update_sell_item(&mut self, inputs: &[Slot]) {
         self.active = None;
-        let [a, b] = if inputs[0].is_none() { [inputs[1], None] } else { [inputs[0], inputs[1]] };
+        let empty = None;
+        let [a, b] = if inputs[0].is_none() { [&inputs[1], &empty] } else { [&inputs[0], &inputs[1]] };
         if a.is_none() {
             return;
         }
         let offers = &self.seen.offers;
         let stocked = |i: &usize| !offers.0[*i].is_out_of_stock();
-        self.active = offers.recipe_for(&a, &b, self.hint).filter(stocked).or_else(|| offers.recipe_for(&b, &a, self.hint).filter(stocked));
+        self.active = offers.recipe_for(a, b, self.hint).filter(stocked).or_else(|| offers.recipe_for(b, a, self.hint).filter(stocked));
         self.told.push(Told::Updated(self.active.is_some()));
     }
 
@@ -94,17 +95,19 @@ impl Trade {
     fn pay(&mut self, items: &mut MenuItems, input: usize, cost: &ItemCost) {
         // 菜单里的次序：背包 27 格在前，快捷栏在后
         for k in (9..36).chain(0..9) {
-            let Some(s) = items.inventory[k].filter(|s| cost.test(&Some(*s))) else { continue };
-            let have = items.inputs[input];
-            if have.is_some_and(|h| !h.same(&s)) {
+            let slot = &items.inventory[k];
+            let Some(s) = slot.as_ref().filter(|_| cost.test(slot)) else { continue };
+            let have = items.inputs[input].as_ref();
+            if have.is_some_and(|h| !h.same(s)) {
                 continue;
             }
             let had = have.map_or(0, |h| h.count);
-            let n = s.max().saturating_sub(had).min(s.count);
+            let max = s.max();
+            let n = max.saturating_sub(had).min(s.count);
             items.inputs[input] = s.with(had + n);
             items.inventory[k] = s.with(s.count - n);
             self.update_sell_item(items.inputs);
-            if had + n >= s.max() {
+            if had + n >= max {
                 break;
             }
         }
@@ -126,8 +129,8 @@ impl EntityMenu for Trade {
 
     /// `updateSellItem`
     fn result(&mut self, inputs: &[Slot]) -> Slot {
-        let now = [inputs[0], inputs[1]];
-        if std::mem::replace(&mut self.inputs, now) == now {
+        let now = [inputs[0].clone(), inputs[1].clone()];
+        if std::mem::replace(&mut self.inputs, now) == self.inputs {
             // 原料没动，框架又问了一次：不算村民看见的那种
             let told = self.told.len();
             self.update_sell_item(inputs);
@@ -137,7 +140,7 @@ impl EntityMenu for Trade {
         }
         let offer = self.active.map(|i| &self.seen.offers.0[i]);
         self.seen.future_xp = offer.map_or(0, |o| o.xp);
-        offer.map(|o| o.result)
+        offer.map(|o| o.result.clone())
     }
 
     fn result_moved(&mut self, inputs: &[Slot]) {
@@ -161,10 +164,12 @@ impl EntityMenu for Trade {
         self.update_sell_item(items.inputs);
         let Some(o) = usize::try_from(id).ok().and_then(|i| self.seen.offers.0.get(i)).cloned() else { return };
         for k in 0..2 {
-            if let Some(s) = items.inputs[k] {
-                items.inputs[k] = items.move_to_inventory(s, true);
+            if let Some(s) = items.inputs[k].clone() {
+                let rest = items.move_to_inventory(s, true);
+                let unchanged = rest == items.inputs[k];
+                items.inputs[k] = rest;
                 // 一点都搬不动时不接着搬
-                if items.inputs[k] == Some(s) {
+                if unchanged {
                     return;
                 }
                 self.update_sell_item(items.inputs);
@@ -186,7 +191,7 @@ impl EntityMenu for Trade {
                 Told::Sold(i) => {
                     d.notify_trade(i);
                     d.said = now;
-                    let (result, levels) = (d.offers.as_ref().and_then(|o| o.0.get(i)).map(|o| o.result), std::mem::take(&mut d.to_roll));
+                    let (result, levels) = (d.offers.as_ref().and_then(|o| o.0.get(i)).map(|o| o.result.clone()), std::mem::take(&mut d.to_roll));
                     let profession = d.profession_name();
                     c.traded(result);
                     for n in levels {
