@@ -11,7 +11,7 @@
 - `Level.java` 的 setBlock、destroyBlock 和 `block/Block.java` 的 UPDATE_LIMIT、updateOrDestroy 决定写入顺序、标志、剩余深度和服务端破坏。
 - `chunk/LevelChunk.java` 的 setBlockState 决定换块成败，`ChunkPos.java`、`chunk/status/ChunkPyramid.java`、`chunk/status/ChunkStep.java` 和 `../../core/BlockPos.java` 决定 Level.isInValidBounds 的区块安全边界。
 - `block/state/BlockBehaviour.java` 的 updateIndirectNeighbourShapes 与 BlockStateBase.updateNeighbourShapes 对应间接回调和直接形状更新。
-- `redstone/NeighborUpdater.java` 的 executeShapeUpdate 与 `block/RedStoneWireBlock.java` 的 updateIndirectNeighbourShapes 对应单面写回、跳过红石线标志和阶梯连接。
+- `redstone/NeighborUpdater.java` 的 executeShapeUpdate 与 `block/RedstoneWireBlock.java` 的 updateIndirectNeighbourShapes 对应单面写回、跳过红石线标志和阶梯连接。
 
 移植与验证安排如下。
 
@@ -31,4 +31,4 @@
 
 ## Impact
 
-涉及 sim 的换块路径、BlockBehaviour 默认方法和测试辅助。无存档、网络、资源格式变更，不引入具体模组逻辑。
+涉及 sim 的换块路径、BlockBehaviour 默认方法和测试辅助，以及服务端走刻线程的栈大小。无存档、网络、资源格式变更，不引入具体模组逻辑。
