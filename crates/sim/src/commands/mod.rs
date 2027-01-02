@@ -144,6 +144,14 @@ pub trait Host {
     }
 
     fn level(&self) -> &Level;
+    /// 有多个世界时按开服顺序返回全部维度，单世界宿主不分配名单。
+    fn dimensions(&self) -> &[world::Identifier] {
+        &[]
+    }
+    /// 没轮到的世界里，哪个世界有这个玩家、生物或掉落物。
+    fn parked_dimension(&self, _id: EntityId) -> Option<world::Identifier> {
+        None
+    }
     fn level_mut(&mut self) -> &mut Level;
     fn view(&self) -> &dyn View;
     fn player(&self) -> &Player;

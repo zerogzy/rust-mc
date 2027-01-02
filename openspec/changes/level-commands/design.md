@@ -23,6 +23,8 @@ sim 的 Source.level 是权限。当前 in 直接返回原命令源，维度条�
 
 照 EntitySelectorOptions、EntitySelector.findEntities 和 findPlayers、ExecuteCommand 的 as 和 at。移植 selector.rs 的候选世界选择、@s 单独处理和合并后排序。空间限制看选项是否出现，不能从 distance 下限或坐标值是否为零推断。按开世界顺序收集候选，用同一执行坐标计算距离；玩家查询走玩家名单。保留全服唯一 EntityId，按编号找到实体所在世界再取快照和修改；命令实体也要能区分归属。读写实体时恢复原执行世界，at 直接取目标位置，不再缩放。不能把次世界的占位玩家当成在线玩家。
 
+Horizon 的 world/levels/residency.rs 用实体位置索引，execute.rs 的 beside 先查当前世界，找不到才去实体的世界。这里用 Game 已有的 Parked 名单和全局编号。命令实体由 Commands 持有，按维度换入、换出整份列表，沿用已有渲染、交互和同步路径。存档仍是 things 列表，次维度条目才写 dimension。没有打开的维度保留其列表，不参加选择。检查没有维度名的旧条目和跨世界恢复。
+
 ### D3 两端复制
 
 照 CloneCommands 的参数构造和 clone、BlockPosArgument.getLoadedBlockPos、LevelTicks.copyAreaFrom，移植 clone.rs 的两端解析、加载检查和快照顺序，核对 clone_payload.rs。先解相对坐标，按源、目标次序查两端角和范围，在同世界才查相交。校验成功后收集源方块、方块实体和方块刻，按现有 masked、filtered、move 和 strict 分支处理，切到目标放置、通知并安排方块刻。不同时持有两份世界的可变借用，不让切换后的容器引用指向另一边。

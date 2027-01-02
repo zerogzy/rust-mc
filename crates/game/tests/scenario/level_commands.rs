@@ -5,9 +5,11 @@ use game::access::EditWorld;
 use glam::{DVec3, IVec3};
 use sim::Blocks;
 use sim::commands::{Commands, Outcome};
+use sim::commands::{EntityId, ThingKind};
 use sim::gamerules::Rule;
 use sim::hooks::command::{CommandError, PermissionLevel};
 use sim::level::Level;
+use sim::mob::Kind;
 use sim::player::GameMode;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -284,4 +286,178 @@ fn broadcast_and_panic_restore_the_original_player() {
     assert!(result.is_err());
     assert_eq!((rig.worlds.active, rig.game.lv.dimension, rig.game.id), (overworld(), overworld(), player));
     assert_eq!(rig.ok("tag @s remove kept").results, [(true, 1)]);
+}
+
+impl Rig {
+    #[track_caller]
+    fn summon_cow(&mut self, dimension: Identifier, pos: DVec3) -> u32 {
+        self.in_level(dimension, |g, w| {
+            // 直接在牛所在的世界召唤，不用被测的选择器布置场景。
+            let line = format!("summon cow {} {} {}", pos.x, pos.y, pos.z);
+            let out = g.execute(&line, PermissionLevel::Owners, w);
+            assert_eq!(out.results, [(true, 1)], "前提：{dimension} 召唤牛：{out:?}");
+            let [cow] = g.mobs.list.as_slice() else {
+                panic!("前提：{dimension} 恰有一头牛");
+            };
+            assert!(cow.kind == Kind::Cow && cow.alive(), "前提：{dimension} 的牛活着");
+            assert_eq!(cow.pos, pos, "前提：{dimension} 牛的位置");
+            cow.id
+        })
+    }
+}
+
+fn has_tag(g: &Game, id: EntityId, tag: &str) -> bool {
+    g.cmd.engine.tags(id).is_some_and(|tags| tags.contains(tag))
+}
+
+// 能力 level-commands / 执行地点和实体所在地 / 空间条件
+#[test]
+fn spatial_selector_options_stay_in_the_execution_world() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let pos = DVec3::new(4.5, 64.0, 4.5);
+    let main = EntityId::Mob(rig.summon_cow(overworld(), pos));
+    let underground = EntityId::Mob(rig.summon_cow(cave(), pos));
+
+    let out = rig.in_level(cave(), |g, w| g.execute("tag @e[type=cow] add unbounded", PermissionLevel::Owners, w));
+    assert_eq!(out.results, [(true, 2)], "{out:?}");
+    assert!(rig.in_level(overworld(), |g, _| has_tag(g, main, "unbounded")));
+    assert!(rig.in_level(cave(), |g, _| has_tag(g, underground, "unbounded")));
+
+    // 每次只加一个条件；两头牛的坐标相同，每个条件都包含这个位置。
+    for (option, tag) in [
+        ("distance=0..", "by_distance"),
+        ("x=4.5", "by_x"),
+        ("y=64", "by_y"),
+        ("z=4.5", "by_z"),
+        ("dx=0", "by_dx"),
+        ("dy=0", "by_dy"),
+        ("dz=0", "by_dz"),
+    ] {
+        let line = format!("execute positioned 4.5 64 4.5 run tag @e[type=cow,{option}] add {tag}");
+        let out = rig.in_level(cave(), |g, w| g.execute(&line, PermissionLevel::Owners, w));
+        assert_eq!(out.results, [(true, 1)], "{line}: {out:?}");
+        assert!(rig.in_level(cave(), |g, _| has_tag(g, underground, tag)), "洞穴的牛应有 {tag}");
+        assert!(!rig.in_level(overworld(), |g, _| has_tag(g, main, tag)), "主世界的牛不应有 {tag}");
+    }
+}
+
+// 能力 level-commands / 执行地点和实体所在地 / 跨世界取最近一个
+#[test]
+fn nearest_cow_is_chosen_across_worlds_and_killed_there() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let origin = rig.game.player.pos;
+    let main = rig.summon_cow(overworld(), origin + DVec3::X * 10.0);
+    let underground = rig.summon_cow(cave(), origin + DVec3::X);
+
+    assert_eq!(rig.ok("tag @e[type=cow,sort=nearest,limit=1] add nearest").results, [(true, 1)]);
+    assert!(rig.in_level(cave(), |g, _| has_tag(g, EntityId::Mob(underground), "nearest")));
+    assert!(!rig.in_level(overworld(), |g, _| has_tag(g, EntityId::Mob(main), "nearest")));
+
+    assert_eq!(rig.ok("kill @e[type=cow,tag=nearest]").results, [(true, 1)]);
+    assert!(rig.in_level(overworld(), |g, _| g.mobs.get(main).is_some_and(|cow| cow.alive())), "主世界的牛应仍活着");
+    assert!(!rig.in_level(cave(), |g, _| g.mobs.get(underground).is_some_and(|cow| cow.alive())), "洞穴的牛应已死亡");
+}
+
+// 能力 level-commands / 执行地点和实体所在地 / 分叉和执行者
+#[test]
+fn as_preserves_execution_location_and_at_uses_each_cows_location() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let dirt = id_of("dirt").expect("前提：有泥土方块");
+    let player = (rig.game.id, rig.game.player.pos);
+    let origin = player.1.floor().as_ivec3();
+    let main_feet = IVec3::new(4, 64, 4);
+    let cave_feet = IVec3::new(7, 64, 6);
+    let center = DVec3::new(0.5, 0.0, 0.5);
+    let main = EntityId::Mob(rig.summon_cow(overworld(), main_feet.as_dvec3() + center));
+    let underground = EntityId::Mob(rig.summon_cow(cave(), cave_feet.as_dvec3() + center));
+    for pos in [origin, main_feet, cave_feet] {
+        rig.blocks_are(pos, AIR, AIR);
+    }
+
+    assert_eq!(rig.ok("execute as @e[type=cow] run tag @s add branched").results, [(true, 1), (true, 1)]);
+    assert!(rig.in_level(overworld(), |g, _| has_tag(g, main, "branched")));
+    assert!(rig.in_level(cave(), |g, _| has_tag(g, underground, "branched")));
+    assert!(!rig.in_level(overworld(), |g, _| has_tag(g, EntityId::Player(player.0), "branched")));
+
+    // 两条分支都从玩家原处放泥土，第二次放同一块不会改变方块。
+    rig.ok("execute as @e[type=cow] run setblock ~ ~ ~ dirt");
+    rig.blocks_are(origin, dirt, AIR);
+    rig.blocks_are(main_feet, AIR, AIR);
+    rig.blocks_are(cave_feet, AIR, AIR);
+
+    assert_eq!(rig.ok("execute as @e[type=cow] at @s run setblock ~ ~ ~ stone").results, [(true, 1), (true, 1)]);
+    rig.blocks_are(origin, dirt, AIR);
+    rig.blocks_are(main_feet, STONE, AIR);
+    rig.blocks_are(cave_feet, AIR, STONE);
+    assert_eq!((rig.game.lv.dimension, rig.worlds.active), (overworld(), overworld()));
+    assert!(rig.game.present);
+    assert_eq!((rig.game.id, rig.game.player.pos), player);
+}
+
+// 能力 level-commands / 执行地点和实体所在地 / 跨世界看自己
+#[test]
+fn self_selector_keeps_the_player_when_spatial_player_selector_cannot_see_them() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let player = rig.game.id;
+    let id = EntityId::Player(player);
+    assert_eq!(rig.game.player.pos, DVec3::new(0.5, 64.0, 0.5));
+    assert_eq!(rig.ok("execute if entity @a[distance=0..]").results, [(true, 1)]);
+
+    // 进洞穴后把执行坐标设回和玩家相同的位置，单独检查维度隔离。
+    assert_eq!(
+        rig.ok("execute in rmc_test:cave positioned 0.5 64 0.5 run tag @s add cross_world_self").results,
+        [(true, 1)],
+    );
+    let out = rig.execute("execute in rmc_test:cave positioned 0.5 64 0.5 run tag @a[distance=0..] add spatial_player");
+    assert_eq!(out.results, [(false, 0)], "{out:?}");
+
+    rig.in_level(overworld(), |g, _| {
+        assert_eq!(g.ids(), [player]);
+        let tags = g.cmd.engine.tags(id).expect("玩家应有 @s 加的标签");
+        assert_eq!(tags.len(), 1);
+        assert!(tags.contains("cross_world_self"));
+    });
+    assert!(rig.in_level(cave(), |g, _| g.ids().is_empty()), "洞穴里不应有玩家");
+}
+
+// 能力 level-commands / 执行地点和实体所在地 / 标记实体的空间隔离
+#[test]
+fn marker_selectors_and_at_use_the_markers_world() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let feet = IVec3::new(6, 64, 7);
+    let origin = rig.game.player.pos.floor().as_ivec3();
+    let marker = rig.in_level(cave(), |g, w| {
+        let out = g.execute("summon minecraft:marker 6.5 64 7.5", PermissionLevel::Owners, w);
+        assert_eq!(out.results, [(true, 1)], "前提：洞穴召唤标记实体：{out:?}");
+        let [marker] = g.cmd.engine.things() else {
+            panic!("前提：恰有一个命令实体");
+        };
+        assert_eq!(marker.kind, ThingKind::Marker);
+        assert_eq!(marker.pos, DVec3::new(6.5, 64.0, 7.5));
+        EntityId::Thing(marker.id)
+    });
+    rig.blocks_are(feet, AIR, AIR);
+    rig.blocks_are(origin, AIR, AIR);
+
+    let bounded = "execute positioned 6.5 64 7.5 run tag @e[type=marker,distance=0..] add in_cave";
+    let out = rig.in_level(cave(), |g, w| g.execute(bounded, PermissionLevel::Owners, w));
+    assert_eq!(out.results, [(true, 1)], "{out:?}");
+    assert!(rig.in_level(cave(), |g, _| has_tag(g, marker, "in_cave")));
+    // 主世界从同一坐标查找时选不到标记，去掉距离条件后跨两个世界只查到这一个。
+    assert_eq!(rig.ok("execute positioned 6.5 64 7.5 unless entity @e[type=marker,distance=0..]").results, [(true, 1)]);
+    assert_eq!(rig.ok("execute if entity @e[type=marker]").results, [(true, 1)]);
+
+    assert_eq!(rig.ok("execute as @e[type=marker] at @s run setblock ~ ~ ~ stone").results, [(true, 1)]);
+    rig.blocks_are(feet, AIR, STONE);
+    rig.blocks_are(origin, AIR, AIR);
+
+    let saved = rig.game.cmd.engine.save(&[], &[], 0);
+    rig.game.cmd.engine = Commands::default();
+    rig.game.cmd.engine.restore(&saved, &[], &[], 0);
+    assert!(rig.game.cmd.engine.things().is_empty());
+    rig.in_level(cave(), |g, _| {
+        assert_eq!(g.cmd.engine.things().len(), 1);
+        assert_eq!(g.cmd.engine.things()[0].pos, DVec3::new(6.5, 64.0, 7.5));
+        assert!(has_tag(g, marker, "in_cave"));
+    });
 }
