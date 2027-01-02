@@ -617,7 +617,7 @@ impl Inside {
         let mut items: Vec<Slot> = self.items.iter().map(unpack).collect();
         // 多方块的副方块也会单独存位置数据，但只有主方块保管机器的物品。
         let n = match sim::level::kind(id) {
-            sim::level::Kind::IeMultiblock if world::blocks::reg().is(id, "multiblockslave", "true") => 0,
+            sim::level::Kind::IeMultiblock | sim::level::Kind::Tech if world::blocks::reg().is(id, "multiblockslave", "true") => 0,
             _ => sim::level::slot_count(id),
         };
         items.resize(n, None);
@@ -2672,6 +2672,20 @@ mod tests {
         let after = restart_ie(&[(p, shelf, BlockEntity { items: items.clone(), ..Default::default() })]);
         assert_eq!(after.entities[&p].items, items);
         assert_eq!(sim::level::slot_count(shelf), 9);
+    }
+
+    /// 沉浸工程 / 双格工作台 / 副方块即使有数据也不另开一份物品格。
+    #[test]
+    fn restart_ie_workstation_slaves() {
+        let r = world::blocks::reg();
+        for name in ["ie_workbench", "circuit_table"] {
+            let p = IVec3::new(3, 65, 2);
+            let id = r.with_bool(r.default_of(name).unwrap(), "multiblockslave", true);
+            assert!(r.is(id, "multiblockslave", "true"), "{name}");
+            let after = restart_ie(&[(p, id, BlockEntity { data: [0, 0, 1, 0], ..Default::default() })]);
+            assert_eq!(after.entities[&p].data[2], 1);
+            assert!(after.entities[&p].items.is_empty(), "{name} 的副方块不应有物品格");
+        }
     }
 
     /// 沉浸工程 / 电弧炉 / 重启后只有主方块有物品格，副方块留下位置数据。
