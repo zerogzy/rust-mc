@@ -273,13 +273,14 @@ impl EntityRenderer {
         // 原版 Lighting 的两盏方向光（世界空间）。
         let l0 = Vec3::new(0.2, 1.0, -0.7).normalize();
         let l1 = Vec3::new(-0.2, 1.0, 0.7).normalize();
-        let mut u = [0f32; 40];
+        let mut u = [0f32; 44];
+        u[40] = crate::gui::glint_ticks();
         u[..16].copy_from_slice(&view_proj.to_cols_array());
         u[16..32].copy_from_slice(&hand_proj.to_cols_array());
         u[32..35].copy_from_slice(&l0.to_array());
         u[36..39].copy_from_slice(&l1.to_array());
         (u[35], u[39]) = (jitter[0], jitter[1]);
-        let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), 160) };
+        let ub: &[u8] = unsafe { std::slice::from_raw_parts(u.as_ptr().cast(), std::mem::size_of_val(&u)) };
         self.uniforms.write(frame as u64 * UNIFORM_STRIDE, ub);
         (n as u32, g as u32)
     }

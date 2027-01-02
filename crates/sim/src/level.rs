@@ -277,6 +277,7 @@ pub fn slot_count(id: BlockId) -> usize {
     match kind(id) {
         Kind::IeMultiblock => crate::tech::machine::mb_slots(id),
         Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Desk => crate::tech::workbench::slots(),
+        Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::BpShelf => crate::tech::bpshelf::SLOTS,
         Kind::Tech if matches!(crate::tech::tk(id), crate::tech::Tk::Crate { .. }) => crate::tech::crates::SLOTS,
         Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Charger => 1,
         Kind::Tech if crate::tech::tk(id) == crate::tech::Tk::Seismic && !crate::place::on(id, "slave") => 1,

@@ -201,6 +201,10 @@ impl Place {
     pub fn size(self, c: &Ctx) -> Option<usize> {
         let Place::Block(p) = self else { return None };
         let id = c.host.view().block(p);
+        // 蓝图架的九格只供蓝图交互和存档使用，不是命令能读写的通用容器。
+        if crate::level::kind(id) == crate::level::Kind::Tech && crate::tech::tk(id) == crate::tech::Tk::BpShelf {
+            return None;
+        }
         Some(crate::level::slot_count(id)).filter(|n| *n > 0)
     }
 }

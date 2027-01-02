@@ -561,10 +561,24 @@ impl Around<'_> {
     }
 }
 
+/// 沉浸工程 / 抽取传送带 / 蓝图架有存档格但没有抽取口。
+#[test]
+fn extractor_does_not_extend_into_blueprint_shelf() {
+    let shelf = reg().with(reg().default_of("blueprint_shelf").unwrap(), "facing", "north");
+    for side in [N, S, W, E] {
+        let get = |p| if p == sim::place::vec(side) { shelf } else { world::AIR };
+        let around = Around { get: &get, v0: &|_| 0 };
+        assert_eq!(around.extension(IVec3::ZERO, side), 0, "抽取带方向 {side}");
+    }
+}
+
 /// 有物品口的方块（world.getCapability(ItemHandler.BLOCK) != null 的粗略版）。
 fn holds_items(id: BlockId) -> bool {
     use sim::level::{Kind, kind};
     let k = kind(id);
+    if k == Kind::Tech && sim::tech::tk(id) == sim::tech::Tk::BpShelf {
+        return false;
+    }
     k == Kind::IeMultiblock || sim::level::slot_count(id) > 0 && k != Kind::Campfire
 }
 

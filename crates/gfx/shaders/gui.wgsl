@@ -2,7 +2,7 @@
 // 最后在 blit 里叠到画面上（原版界面在 sRGB 数值上混合）。
 
 struct Gui {
-    // x,y = 屏幕尺寸，z,w = 1/图集尺寸
+    // x,y = 屏幕尺寸，z = 附魔光效时钟（//!glint）
     size: vec4<f32>,
 }
 
@@ -23,6 +23,10 @@ fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2)
     o.pos = vec4(pos.x / g.size.x * 2.0 - 1.0, 1.0 - pos.y / g.size.y * 2.0, 0.0, 1.0);
     o.uv = uv;
     o.color = color;
+    if layer == -2.0 {
+        // 白色物品图标的红绿通道传图标内坐标。图集一格 16/1024，原版 GLINT_TEXTURING 放大 8 倍。
+        o.color = vec4(glint_uv(color.xy * 0.125, g.size.z), 1.0, color.a);
+    }
     o.layer = layer;
     return o;
 }
@@ -48,6 +52,11 @@ fn fs_main(v: VOut) -> @location(0) vec4<f32> {
         t = map_at(v.uv, w, i32(v.layer) - 1);
     } else {
         t = textureLoad(atlas, vec2<i32>(floor(v.uv)), 0);
+    }
+    if v.layer == -2.0 {
+        if t.a < 0.1 { discard; }
+        let a = t.a * v.color.a;
+        return vec4((t.rgb + glint_rgb(atlas, v.color.xy, false)) * a, a);
     }
     let c = t * v.color;
     if c.a <= 0.0 {

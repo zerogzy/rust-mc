@@ -543,6 +543,17 @@ fn item_modify() {
     assert_eq!(key_args(&e), ("commands.item.target.no_such_slot", vec!["weapon"]));
 }
 
+/// 能力 commands-items / item 和 loot 命令 / 蓝图架的九格不能当作通用容器。
+#[test]
+fn blueprint_shelf_is_not_a_container() {
+    let mut g = with_table_a();
+    g.ok("setblock 2 70 2 blueprint_shelf");
+    for line in ["item replace block 2 70 2 container.0 with stone", "loot insert 2 70 2 loot t:a"] {
+        let e = error(&mut g, line);
+        assert_eq!(key_args(&e), ("commands.item.target.not_a_container", vec!["2", "70", "2"]));
+    }
+}
+
 /// 能力 commands-items / item 命令 / 不是容器
 #[test]
 fn item_not_a_container() {
