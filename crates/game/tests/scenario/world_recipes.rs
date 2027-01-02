@@ -451,6 +451,29 @@ fn 自动求值拒绝超量燃料提供器() {
     assert_eq!(items(&g, AT)[1], st("lava_bucket", 1));
 }
 
+// world-recipes / 世界选用的配方 / 坏配方（整表回退时点火也要沿用旧值）
+#[test]
+fn 超出同步上限保留原燃料提供器() {
+    let packs = Packs::new();
+    let fuel = |value| packs.write("data/minecraft/context_int_provider/cooking/time_lava_bucket.json",
+        json!({"type":"minecraft:constant", "value":value}));
+    fuel(37);
+    let (mut g, mut w) = game(&packs);
+    fuel(99);
+    for i in 0..257 {
+        packs.recipe(&format!("large_{i}"), json!({
+            "type":"minecraft:crafting_shapeless", "ingredients":["minecraft:gravel"],
+            "result":{"id":"minecraft:glass"}, "group":"x".repeat(32767),
+        }));
+    }
+    run(&mut g, &mut w, "reload");
+    let lava = st("lava_bucket", 1);
+    assert_eq!(g.cmd.engine.world_rules().fuel(lava.unwrap().id), 37);
+    put(&mut g, &mut w, AT, block("furnace"), &[st("cobblestone", 1), lava, None]);
+    ticks(&mut g, &mut w, 1);
+    assert_eq!(g.lv.entities[&AT].furnace_times()[1], 37);
+}
+
 fn select_cut(g: &mut Game, w: &mut Flat) {
     g.act(Action::ContainerButtonClick { container_id: g.menu.id, button_id: 0 }, w);
 }

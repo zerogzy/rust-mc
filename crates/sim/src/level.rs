@@ -322,7 +322,18 @@ fn ticks_at(k: Kind, id: BlockId) -> bool {
 
 impl BlockEntity {
     pub fn furnace_times(&self) -> [i32; 4] {
-        self.furnace.as_deref().map(|f| f.0).unwrap_or_else(|| self.data.map(i32::from))
+        let mut times = self.furnace.as_deref().map(|f| f.0).unwrap_or_else(|| self.data.map(i32::from));
+        // 菜单、漏斗或命令换料后可能先存盘再走刻。叠加数量和换表不清进度。
+        if let Some((_, last)) = self.furnace.as_deref()
+            && !match (*last, self.items.first().copied().flatten()) {
+                (Some(a), Some(b)) => a.same(&b),
+                (None, None) => true,
+                _ => false,
+            }
+        {
+            times[2..].fill(0);
+        }
+        times
     }
 
     pub fn set_furnace_times(&mut self, times: [i32; 4]) {
@@ -1965,15 +1976,7 @@ impl Edits<'_> {
         let recipes = &self.lv.recipes;
         let be = self.lv.entities.entry(p).or_insert_with(|| fresh(id));
         let mut timer = be.furnace_times();
-        // 菜单、漏斗和命令都能换原料。只在原料种类或组件改变时清进度，换表和叠加数量都不清。
-        if let Some(last) = be.furnace.as_deref().map(|f| f.1)
-            && !match (last, be.items[0]) {
-                (Some(a), Some(b)) => a.same(&b),
-                (None, None) => true,
-                _ => false,
-            }
-        {
-            timer[2..].fill(0);
+        if be.furnace.as_deref().is_some_and(|f| f.0 != timer) {
             be.set_furnace_times(timer);
         }
         if timer[0] == 0 && timer[2] == 0 && (be.items[0].is_none() || be.items[1].is_none()) {

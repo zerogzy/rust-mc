@@ -1,3 +1,5 @@
+// 摘用 Horizon 833aa39ae crates/horizon-world/src/tag_layers.rs 的 push 分层逻辑。
+// 改动：原版层按启用位置插入，用现有 world::tag 条目，按 26.3 只处理 replace 和 values。
 //! 模组 jar 里的数据转成规则表的内部写法（design.md D9）：`data/<ns>/recipe/` 的 `crafting_shaped`、`crafting_shapeless`、`crafting_transmute`、`crafting_imbue`，
 //! `data/<ns>/tags/item/` 的物品标签。格式照 26.3：
 //! - 配方：`ShapedRecipe`、`ShapelessRecipe` 的 codec；材料（`Ingredient`）是 id、`#标签` 或 id 的列表；产出 `{id, count}`；
@@ -47,7 +49,7 @@ pub(super) struct Extra {
 /// 把 jar 里的数据并进规则表的 json `j`（`tags`、`shaped`、`loose`），其余的返回，由 [`Extra::add`] 加进建好的规则表。
 pub(super) fn merge(j: &mut Value, jars: &modjar::Jars, types: &DataTypes) -> Extra {
     if !jars.jars.is_empty() {
-        item_tags(j, jars.data_files("tags/item"));
+        item_tags(j, jars.data_files("tags/item"), Some(0));
     }
     let mut extra = Extra::default();
     let files = jars.data_files("recipe").into_iter().map(|f| (format!("{}:{}", f.namespace, f.path), f.jar, f.bytes));
@@ -105,14 +107,15 @@ fn find_tag<'a>(j: &'a Value, t: &str) -> Option<&'a Value> {
 /// 不在 `minecraft` 命名空间的物品（老模块加的）展开以后原样并回去；原版没有的标签当直接条目。写回规则表的只有规则表里原有的
 /// 标签和 jar 里有文件的标签，其余放进 [`SPARE`]（配方用到时再挪进来）。写回时标签名是短的，成员是完整 id。没有 jar 时
 /// 规则表不动。
-fn item_tags(j: &mut Value, files: Vec<modjar::DataFile>) {
+fn item_tags(j: &mut Value, files: Vec<modjar::DataFile>, vanilla_at: Option<usize>) {
     use world::tag::{Entry, vanilla_optional};
     let r = reg();
     let full = |s: &str| if s.contains(':') { s.to_string() } else { format!("minecraft:{s}") };
     let mut builders: HashMap<String, Vec<Entry>> = HashMap::new();
+    let mut vanilla = HashMap::new();
     for (path, t) in world::tag::vanilla()["item"].as_object().into_iter().flatten() {
         let f = world::tag::parse(t).unwrap_or_else(|e| panic!("vanilla_tags.json 的物品标签 {path} 坏了：{e}"));
-        builders.insert(format!("minecraft:{path}"), vanilla_optional(f.values));
+        vanilla.insert(format!("minecraft:{path}"), (f.replace, vanilla_optional(f.values)));
     }
     let mut existing: Vec<String> = Vec::new();
     let mut late: Vec<(String, BlockId)> = Vec::new();
@@ -120,7 +123,8 @@ fn item_tags(j: &mut Value, files: Vec<modjar::DataFile>) {
         let name = full(k);
         // 规则表里老模块的物品写的是短名：先认出物品，按它真正的命名空间分
         let members: Vec<BlockId> = v.as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|s| r.item(s)).collect();
-        if builders.contains_key(&name) {
+        if vanilla.contains_key(&name) {
+            builders.entry(name.clone()).or_default();
             late.extend(members.into_iter().filter(|&i| r.item_ident(i).is_some_and(|id| id.namespace() != "minecraft")).map(|i| (name.clone(), i)));
         } else {
             builders.insert(name.clone(), members.into_iter().filter_map(|i| r.item_ident(i)).map(|id| Entry { id: id.as_str().to_string(), tag: false, required: false }).collect());
@@ -128,7 +132,18 @@ fn item_tags(j: &mut Value, files: Vec<modjar::DataFile>) {
         existing.push(name);
     }
     let mut from_jar: Vec<String> = Vec::new();
-    for f in files {
+    let mut files = files.into_iter();
+    for i in 0..=files.len() {
+        if vanilla_at == Some(i) {
+            for (name, (replace, entries)) in vanilla.drain() {
+                let list = builders.entry(name).or_default();
+                if replace {
+                    list.clear();
+                }
+                list.extend(entries);
+            }
+        }
+        let Some(f) = files.next() else { break };
         let name = format!("{}:{}", f.namespace, f.path);
         from_jar.push(name.clone());
         let Some(v) = parse(&f.bytes, &format!("物品标签 {name}"), &f.jar) else { continue };
@@ -195,11 +210,19 @@ fn missing_item(id: &str, what: &str) -> Fail {
 }
 
 /// 一个材料（26.3 `Ingredient`）转成内部写法：`a|b`、`#短标签名`。认不出的返回 Err（缺的 id 或标签）。
+fn alternatives(j: &Value, key: &str) -> usize {
+    key.split('|').filter(|s| !s.is_empty()).map(|s| match s.strip_prefix('#') {
+        Some(t) => find_tag(j, t).and_then(Value::as_array).map_or(0, Vec::len),
+        None => 1,
+    }).sum()
+}
+
 fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
     let one = |s: &str| -> Result<String, Fail> {
         match s.strip_prefix('#') {
             Some(t) if find_tag(j, short(t)).is_some() => {
-                if ids(j, &format!("#{}", short(t))).is_empty() {
+                if !find_tag(j, short(t)).and_then(Value::as_array).is_some_and(|items|
+                    items.iter().any(|id| id.as_str().and_then(|s| reg().item(s)).is_some())) {
                     return Err(format!("标签 {s} 没有可用的物品").into());
                 }
                 Ok(format!("#{}", short(t)))
@@ -209,11 +232,26 @@ fn ingredient(j: &Value, v: &Value) -> Result<String, Fail> {
             None => Err(missing_item(s, "物品")),
         }
     };
-    match v {
-        Value::String(s) => one(s),
-        Value::Array(l) if !l.is_empty() => l.iter().map(|x| x.as_str().ok_or_else(|| Fail::from(format!("材料写法 {x} 不认识"))).and_then(one)).collect::<Result<Vec<_>, _>>().map(|l| l.join("|")),
-        v => Err(format!("材料写法 {v} 不认识").into()),
+    let choices = match v {
+        Value::String(_) => std::slice::from_ref(v),
+        Value::Array(l) if !l.is_empty() => l.as_slice(),
+        v => return Err(format!("材料写法 {v} 不认识").into()),
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut key = Vec::new();
+    let mut count = 0;
+    for x in choices {
+        let s = x.as_str().ok_or_else(|| Fail::from(format!("材料写法 {x} 不认识")))?;
+        if seen.insert(s) {
+            let part = one(s)?;
+            count += alternatives(j, &part);
+            if count > super::sync::MAX_ROWS {
+                return Err("材料展开后超过同步上限".into());
+            }
+            key.push(part);
+        }
     }
+    Ok(key.join("|"))
 }
 
 /// 产出（`ItemStackTemplate`）：`{id, count}`，count 是 1..=99（缺省 1）；带 `components` 的不支持。
@@ -259,6 +297,12 @@ fn official(dirs: &[String]) -> Vec<(String, String, Vec<u8>)> {
 
 fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u8>)>, types: &DataTypes, extra: &mut Extra) -> std::collections::HashSet<String> {
     let mut valid = std::collections::HashSet::new();
+    // 同步的 JSON 每个物品编号至少占一个数字和一个分隔符。在建表之前限制全部展开量。
+    let mut left = super::sync::MAX_BYTES / 2;
+    let mut charge = |count| -> Result<(), Fail> {
+        left = left.checked_sub(count).ok_or("累计材料展开量超过同步上限")?;
+        Ok(())
+    };
     for (name, jar, bytes) in files {
         let Some(v) = parse(&bytes, &format!("配方 {name}"), &jar) else { continue };
         let ty = v["type"].as_str().unwrap_or("");
@@ -289,8 +333,17 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
                 .filter(|s| reg().find(s).is_some());
                 let cook = |station: &'static str| cooking(j, &v).map(|(from, out, time)| (station, from, out, time, page.clone(), group.clone()));
                 let done = match ty {
-                    _ if let Some(s) = station => cook(s).map(|c| extra.cook.push(c)),
-                    "minecraft:stonecutting" => ingredient_ids(j, &v["ingredient"]).and_then(|i| Ok((i, result_stack(&v["result"])?))).map(|c| extra.cut.push(c)),
+                    _ if let Some(s) = station => cook(s).and_then(|c| {
+                        charge(c.1.len())?;
+                        extra.cook.push(c);
+                        Ok(())
+                    }),
+                    "minecraft:stonecutting" => ingredient_ids(j, &v["ingredient"]).and_then(|i| {
+                        let out = result_stack(&v["result"])?;
+                        charge(i.len())?;
+                        extra.cut.push((i, out));
+                        Ok(())
+                    }),
                     _ => match types.serializers.iter().find(|s| s.0.as_str() == ty) {
                         Some((_, parse)) => {
                             let cx = RecipeCx::new(j);
@@ -313,6 +366,17 @@ fn recipes(j: &mut Value, files: impl IntoIterator<Item = (String, String, Vec<u
         };
         match made {
             Ok((list, r)) => {
+                let size = |v: &Value| alternatives(j, v.as_str().unwrap_or(""));
+                let count = match list {
+                    "shaped" => r[1].as_array().into_iter().flatten().map(size).sum(),
+                    "loose" => r[0].as_array().into_iter().flatten().map(size).sum(),
+                    "imbue" => size(&r[0]) + 8 * size(&r[1]),
+                    _ => size(&r[0]) + size(&r[1]),
+                };
+                if charge(count).is_err() {
+                    warn(format!("配方 {name}（{ty}，{jar}）不加载：累计材料展开量超过同步上限"));
+                    continue;
+                }
                 valid.insert(name);
                 // 材料（shaped 的第 2 项、loose 的第 1 项，是列表；transmute、imbue 的前两项，是字符串）用到的没写回的原版标签挪进规则表（design.md D9）
                 let used: Vec<String> = r.as_array().into_iter().flatten().flat_map(|v| v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice)).filter_map(Value::as_str).flat_map(|k| k.split('|')).filter_map(|t| t.strip_prefix('#')).map(str::to_string).collect();
@@ -343,6 +407,7 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack], vanilla_at: Option<usize
     let types = crate::hooks::installed_data();
     let mut j = super::base();
     let mut tags = Vec::new();
+    let mut vanilla_tags = vanilla_at.map(|_| 0);
     let mut sources = HashMap::new();
     for (index, p) in packs.iter().enumerate() {
         for (id, file) in p.data("tags/item", ".json") {
@@ -352,21 +417,27 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack], vanilla_at: Option<usize
                 tags.push(modjar::DataFile { namespace: ns.into(), path: path.into(), jar: p.name.clone(), bytes });
             }
         }
+        if vanilla_at.is_some_and(|at| index < at) {
+            vanilla_tags = Some(tags.len());
+        }
         for (id, file) in p.data("recipe", ".json") {
             sources.insert(id, (index, file));
         }
     }
     let split_cooking = !tags.is_empty();
-    item_tags(&mut j, tags);
+    item_tags(&mut j, tags, vanilla_tags);
     let mut extra = Extra::default();
     extra.split_cooking = split_cooking;
-    split_sources(&mut j, &mut extra, |id| {
+    let mut overridden = |id: &str| {
         let Some(at) = vanilla_at else { return true };
         if sources.get(id).is_some_and(|(i, _)| *i < at) {
             sources.remove(id);
         }
         sources.contains_key(id)
-    })?;
+    };
+    split_sources(&mut j, &mut extra, &mut overridden)?;
+    // 官方 jar 的补项也来自原版包，先按同一顺序挑选，再遍历剩下的数据包文件。
+    let official: Vec<_> = official(&types.official_recipes).into_iter().filter(|(id, _, _)| !overridden(id)).collect();
     // 按包和文件名排好，同样的输入总能得到相同的配方书序号。
     let mut ordered: Vec<_> = sources.iter().collect();
     ordered.sort_unstable_by_key(|(_, source)| *source);
@@ -378,8 +449,7 @@ pub(crate) fn world_table(packs: &[modjar::pack::Pack], vanilla_at: Option<usize
         })?;
         Some((id.clone(), p.name.clone(), bytes))
     });
-    let official = official(&types.official_recipes).into_iter().filter(|(id, _, _)| !sources.contains_key(id));
-    extra.loaded = recipes(&mut j, official.chain(files), &types, &mut extra);
+    extra.loaded = recipes(&mut j, official.into_iter().chain(files), &types, &mut extra);
     let mut rules = super::from_json(j);
     extra.add(&mut rules);
     Some(std::sync::Arc::new(rules))
@@ -548,6 +618,13 @@ fn cooking(j: &Value, v: &Value) -> Result<(Ids, Stack, i32), Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_tag_choices_are_bounded() {
+        let j = json!({"tags":{"many":["minecraft:stone","minecraft:gravel"]}});
+        let choices = json!(vec!["#many"; 4096]);
+        assert_eq!(ingredient_ids(&j, &choices).ok().unwrap().len(), 2);
+    }
 
     #[test]
     fn exported_names_follow_the_recipe_rows() {

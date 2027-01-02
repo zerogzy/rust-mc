@@ -325,7 +325,7 @@ impl TagBook {
         self.particles.contains(id)
     }
 
-    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>, before: Option<&Self>) -> Self {
+    fn load(jar: Option<&Path>, packs: &[Pack], vanilla_at: Option<usize>, particles: HashSet<String>, before: Option<&Self>) -> Self {
         let block = |id: &str| reg().find(id).is_some() || vanilla(Registry::Block, id);
         let item = |id: &str| reg().item(id).is_some() || vanilla(Registry::Item, id);
         Self {
@@ -333,7 +333,7 @@ impl TagBook {
             item: contents(packs, "item", item),
             kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
-            numbers: Numbers::load(jar, packs),
+            numbers: Numbers::load(jar, packs, vanilla_at),
             loot: Arc::default(),
             dialogs: Arc::new(Dialogs::load(jar, packs, before.map(|b| &*b.dialogs), |all| listed(packs, "dialog", |id| all.contains_key(id)))),
             enchantments: Arc::default(),
@@ -439,6 +439,8 @@ pub(crate) struct Library {
     pub failed: Vec<(String, String)>,
     pub advancements: Arc<advancement::Book>,
     pub book: Arc<TagBook>,
+    /// 配方整表回退时，点火仍按上次发布的提供器及其依赖求值。
+    pub previous_fuels: Option<Arc<TagBook>>,
     pub setup: Setup,
 }
 
@@ -461,18 +463,22 @@ impl Library {
     /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
     /// `enchants`：官方 jar 里的附魔算不算登记；`before` 是重读之前的，对话框、伤害种类、附魔的定义接着用它的，None 是刚打开世界。
     pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, vanilla_at: Option<usize>, particles: HashSet<String>, setup: Setup, enchants: bool, before: Option<&Library>) -> Self {
-        let mut book = TagBook::load(jar, &packs, particles, before.map(|b| &*b.book));
+        let mut book = TagBook::load(jar, &packs, vanilla_at, particles, before.map(|b| &*b.book));
         let packs = Arc::new(packs);
         let mut loot = Loot::new(vanilla, packs.clone(), vanilla_at, enchants, before.map(|b| &*b.book.loot));
         loot.load_fuels(&book);
-        loot.check_recipe_sync(before.map(|b| &*b.book.loot));
+        let previous_fuels = if loot.check_recipe_sync(before.map(|b| &*b.book.loot)) {
+            None
+        } else {
+            before.map(|b| b.previous_fuels.as_ref().unwrap_or(&b.book).clone())
+        };
         book.loot = Arc::new(loot);
         book.loot.check(&book);
         book.enchantments = Arc::new(book.loot.enchantments(&book));
         let packs: &[Pack] = &packs;
         let advancements = Arc::new(advancement::Book::load(&book.loot, &book));
         let failed = book.loot.bad(Kind::Advancement).into_iter().map(|(id, why)| (format!("进度 {id}"), why)).collect();
-        let mut lib = Self { book: Arc::new(book), setup, advancements, failed, ..Default::default() };
+        let mut lib = Self { book: Arc::new(book), previous_fuels, setup, advancements, failed, ..Default::default() };
         // 同名的后读的盖掉先读的
         let mut files: BTreeMap<String, (&Pack, String)> = BTreeMap::new();
         for p in packs {

@@ -24,6 +24,21 @@ fn jar() -> PathBuf {
 }
 
 // commands-chat / 数值提供器 / 原版自带的
+// world-recipes / 世界选用的配方 / 包顺序和重载（燃料提供器）
+#[test]
+fn jar_cooking_provider_priority() {
+    let mut g = CommandGame::new();
+    g.write_pack("rmc-test-fuel", "data/minecraft/context_int_provider/cooking/time_dried_kelp_block.json",
+        r#"{"type":"minecraft:constant","value":17}"#);
+    let mut packs = Packs::open(Some(g.datapacks.clone()), None).with_jar(Some(jar()));
+    let fuel = world::reg().item("dried_kelp_block").unwrap();
+    for (order, ticks) in [(["vanilla", "file/rmc-test-fuel"], 17), (["file/rmc-test-fuel", "vanilla"], 4001)] {
+        packs.set(order.map(str::to_owned).to_vec());
+        g.commands = Commands::with_packs(packs.clone(), &g.host.game.hooks);
+        assert_eq!(g.commands.world_rules().fuel(fuel), ticks);
+    }
+}
+
 #[test]
 fn jar_vanilla_providers() {
     let mut g = CommandGame::new();

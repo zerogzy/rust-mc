@@ -2093,6 +2093,18 @@ mod tests {
         saved.restore(&mut restored, &edits);
         assert_eq!(restored.entities[&p].furnace_times(), times);
 
+        // 换料后还没走到下一刻就存盘，不能把旧进度算到新原料上。
+        let mut furnace = BlockEntity { items: vec![Some(Stack::new(1, 1)), None, None], ..Default::default() };
+        furnace.set_furnace_times(times);
+        furnace.items[0] = Some(Stack::new(2, 1));
+        let mut lv = Level::new(1);
+        lv.restore(p, sim::level::kind(id), furnace);
+        let json = serde_json::to_string(&LevelData::capture(&lv, None)).unwrap();
+        let saved: LevelData = serde_json::from_str(&json).unwrap();
+        let mut restored = Level::new(1);
+        saved.restore(&mut restored, &edits);
+        assert_eq!(restored.entities[&p].furnace_times(), [65_536, 131_072, 0, 0]);
+
         // 命令只写了倍率，空炉没有任何计时值。
         let furnace = BlockEntity { furnace_speed: Some(2.5), items: vec![None; 3], ..Default::default() };
         let mut lv = Level::new(1);
