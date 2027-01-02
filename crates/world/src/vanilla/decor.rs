@@ -127,6 +127,35 @@ pub(super) struct Job {
     pub tasks: Vec<Task>,
 }
 
+impl Job {
+    /// 正常装饰和城市之前的重放都照同一份任务表取随机数。重放只用地形，丢弃容器记录。
+    pub(super) fn place(
+        &self, data: &levelgen::feature::FeatureData, level: &mut dyn WorldGenLevel, random: &mut WorldgenRandom,
+        seed: i64, loot: &mut Vec<i64>, chests: &mut Vec<(usize, IVec3, i64)>,
+    ) {
+        random.set_feature_seed(seed, self.index as i32, self.step as i32);
+        for task in &self.tasks {
+            match task {
+                Task::Container => loot.push(random.next_long()),
+                Task::Feature(f, pos) => {
+                    f.place(data, &mut *level, random, *pos);
+                }
+                Task::Template(blocks) => {
+                    for &(p, s) in blocks {
+                        level.set_block(p, s);
+                    }
+                }
+                Task::Sink => {
+                    random.next_int_bounded(3);
+                }
+                &Task::Treasure { x, z, after } => {
+                    chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (after, IVec3::new(p.x, p.y, p.z), seed)));
+                }
+            }
+        }
+    }
+}
+
 /// 按原版次序一起放好的幽匿斑块落在本区块的部分。单独的城市只存差值，混合任务还包含城市模板。
 pub(super) struct Patch {
     pub job: (u8, u32),
@@ -335,7 +364,7 @@ impl Decor {
     }
 
     fn list(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32) -> Lists {
-        self.list_on(g, cx, cz, std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)), &[], None)
+        self.list_on(g, (cx, cz), std::array::from_fn(|i| g.bare(cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1)), None, &[], None)
     }
 
     /// 官方数据里的放置配置；没有的（数据包自己的）给 `None`。
@@ -345,7 +374,10 @@ impl Decor {
 
     /// 在给的九个区块（下标 (dx+1) + (dz+1)*3）上装饰 (cx, cz)。`jobs` 是这个区块里的结构，照放的先后；
     /// 每个步骤先放结构的、再放群系的地物。世界不要地物时（`decorate`）只放结构的。
-    pub fn list_on(&self, g: &super::NoiseBasedChunkGenerator, cx: i32, cz: i32, chunks: [Arc<FeatureChunk>; 9], jobs: &[Job], patch: Option<&Patch>) -> Lists {
+    pub fn list_on(
+        &self, g: &super::NoiseBasedChunkGenerator, (cx, cz): (i32, i32), chunks: [Arc<FeatureChunk>; 9],
+        baseline: Option<Arc<FeatureChunk>>, jobs: &[Job], patch: Option<&Patch>,
+    ) -> Lists {
         profile::zone!("vanilla_decorate");
         let at = |i: usize| (cx + i as i32 % 3 - 1, cz + i as i32 / 3 - 1);
         let biomes: [Arc<ChunkBiomes>; 9] = std::array::from_fn(|i| g.chunk_biomes(at(i).0, at(i).1));
@@ -355,6 +387,9 @@ impl Decor {
             biomes[(((x >> 2) - cx + 1) + ((z >> 2) - cz + 1) * 3) as usize].get(x, y, z)
         };
         let mut region = Region::new(self.decorator.data(), chunks, g.seed as i64, g.sea_level, &biome);
+        if let Some(center) = baseline {
+            region.set_center_baseline(center);
+        }
         let data = self.decorator.data();
         let (mut loot, mut chests) = (Vec::new(), Vec::new());
         // 26.3 `ChunkGenerator.applyBiomeDecoration` 里放结构的那一段
@@ -375,26 +410,7 @@ impl Decor {
                         continue;
                     }
                 }
-                random.set_feature_seed(seed, job.index as i32, step as i32);
-                for task in &job.tasks {
-                    match task {
-                        Task::Container => loot.push(random.next_long()),
-                        Task::Feature(f, pos) => {
-                            f.place(data, &mut *level, random, *pos);
-                        }
-                        Task::Template(blocks) => {
-                            for &(p, s) in blocks {
-                                level.set_block(p, s);
-                            }
-                        }
-                        Task::Sink => {
-                            random.next_int_bounded(3);
-                        }
-                        &Task::Treasure { x, z, after } => {
-                            chests.extend(place_treasure(data, &mut *level, random, x, z).map(|(p, seed)| (after, IVec3::new(p.x, p.y, p.z), seed)));
-                        }
-                    }
-                }
+                job.place(data, level, random, seed, &mut loot, &mut chests);
             }
             if let Some(p) = pending {
                 apply(level, p);

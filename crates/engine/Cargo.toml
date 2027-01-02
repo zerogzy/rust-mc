@@ -1,6 +1,6 @@
 [package]
 name = "engine"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 
 # engine.dll：引擎里带全局状态的 crate（sim、world、modapi……）装在这一个动态库里，全进程只有一份，客户端、服务器和各模组的 dll 都连它
