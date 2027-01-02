@@ -111,6 +111,61 @@ fn 潜影盒的提示框() {
     assert_eq!(list, [("stone", 64), ("diamond", 3), ("egg", 16)]);
 }
 
+/// 森罗厨房 / 方块实体同步 / 远端客户端画出墙上新写菜谱里的那道菜。
+#[test]
+fn 墙上的菜谱在远端画出成品() {
+    use glam::{IVec3, Mat4};
+    use kaleidoscope_cookery::recipe_item::{record, written};
+    use modapi::client::block_entity::{BlockEntityRenderCtx, BlockEntityRenderers};
+    use modtest::client::{RecordedWorld, WorldDrawKind};
+
+    crate::testkit::with_mods(concat!(module_path!(), "::墙上的菜谱在远端画出成品"), &[&kaleidoscope_cookery::MOD], || {
+        let mut 资源 = modjar::Jars::empty();
+        资源.add_bundled("kaleidoscope_cookery", kaleidoscope_cookery::RESOURCES);
+        modjar::install(资源).expect("应装得上自带的资源");
+        let 钩子 = crate::hooks::shared();
+        let (目录, 客户端目录) = (TempDir::server(""), TempDir::new());
+        let mut 服务端 = 目录.start_with(钩子.clone());
+        let mut 客户端 = Remote::enter_with(&mut 服务端, &客户端目录, Scheme::Quic, 钩子.clone());
+        let 成品 = named("kaleidoscope_cookery:cooked_rice");
+        let 菜谱 = written(named("kaleidoscope_cookery:recipe_item"), true, 成品.clone(), vec![named("kaleidoscope_cookery:rice")]);
+        assert_eq!(record(&菜谱).expect("前提：刚写好的菜谱可读").output.0, [成品.clone()]);
+
+        let 位置 = 客户端.settle(&mut 服务端).floor().as_ivec3() + IVec3::new(0, 1, 2);
+        let [横, 高, 纵] = 位置.to_array();
+        let 墙 = 纵 + 1;
+        服务端.execute_console(&format!("setblock {横} {高} {墙} minecraft:stone"));
+        let 回执 = 服务端.execute_console(&format!("setblock {横} {高} {纵} kaleidoscope_cookery:recipe_block[face=wall,facing=north]"));
+        let 状态 = 服务端.block(横, 高, 纵).expect("服务器上应有这一列");
+        assert_eq!(world::reg().block(状态).name, "kaleidoscope_cookery:recipe_block", "前提：菜谱已贴上墙：{回执:?}");
+        assert_eq!(world::reg().get(状态, "face"), Some("wall"));
+        // 在服务器上放进刚写好的菜谱，让客户端只从网络包取得它。
+        服务端.game_mut().lv.entities.get_mut(&位置).expect("墙上的菜谱应有方块实体").items[0] = Some(菜谱);
+        客户端.wait(&mut 服务端, "收到墙上菜谱的方块实体", |_, 客户端| 客户端.c.replica.block_entities.get(位置).is_some());
+
+        let 实体 = 客户端.c.replica.block_entities.get(位置).unwrap();
+        let 状态 = 客户端.block(位置.to_array()).expect("客户端应收到墙上的方块");
+        let 绘制 = BlockEntityRenderers::of(&钩子).and_then(|表| 表.get("kaleidoscope_cookery:recipe_block")).expect("应注册菜谱的渲染器");
+        let mut 画面 = RecordedWorld::default();
+        绘制(
+            &mut 画面,
+            &BlockEntityRenderCtx {
+                pos: 位置,
+                state: 状态,
+                items: &实体.items,
+                numbers: &实体.data,
+                game_time: 客户端.c.game.lv.time,
+                partial_tick: 0.0,
+                light: [1.0, 0.0],
+                pose: Mat4::IDENTITY,
+                extra: &实体.extra,
+            },
+        );
+        let 画出的菜: Vec<_> = 画面.of(WorldDrawKind::Item).into_iter().map(|图| 图.item.as_ref().unwrap()).collect();
+        assert_eq!(画出的菜, [&成品], "远端应画出菜谱上记的那道菜");
+    });
+}
+
 // net-id-tables / 装着东西的物品把里面的写在自己身上 / 潜影盒的提示框
 #[test]
 fn 潜影盒提示框跳过空格且只列前五叠() {
