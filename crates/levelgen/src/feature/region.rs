@@ -293,6 +293,13 @@ impl<'a> Region<'a> {
         Self { data, before: chunks.clone(), chunks, seed, sea_level, zoom_seed, noise_biome, random, step: 0, plant: 0, plants: Vec::new(), touched: Vec::new() }
     }
 
+    /// 延迟放模板时，装饰从模板之前开始，但输出列已经包含模板。中心区块的改动要与输出列比较。
+    pub fn set_center_baseline(&mut self, chunk: Arc<FeatureChunk>) {
+        let center = &self.chunks[4];
+        assert_eq!((chunk.pos(), chunk.min_y, chunk.height), (center.pos(), center.min_y, center.height));
+        self.before[4] = chunk;
+    }
+
     /// 换掉 `level.getRandom()` 的随机数，对照测试用。
     pub fn with_random(mut self, random: RandomSource) -> Self {
         self.random = random;

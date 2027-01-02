@@ -7,7 +7,7 @@ use structure::{Rotation, TerrainAdjustment};
 const CITY: &str = "minecraft:ancient_city";
 const LATER: &str = "rmc_test:later";
 
-fn setup(x: i32) -> (Gen, Structures, StructureStart) {
+fn setup(x: i32, sand: Option<BlockPos>) -> (Gen, Structures, StructureStart) {
     let jar = assets::find_jar(None).unwrap();
     let mut g = Gen::new(&jar, 12345, DimensionType::overworld().height, &Tags::new()).unwrap();
     g.decorate = false;
@@ -16,6 +16,10 @@ fn setup(x: i32) -> (Gen, Structures, StructureStart) {
     pack.write("data/rmc_test/worldgen/structure/later.json", r##"{
         "type":"minecraft:shipwreck", "biomes":"#minecraft:is_overworld", "is_beached":false,
         "step":"vegetal_decoration", "spawn_overrides":{}
+    }"##);
+    pack.write("data/rmc_test/worldgen/structure/last.json", r##"{
+        "type":"minecraft:buried_treasure", "biomes":"#minecraft:is_overworld",
+        "step":"top_layer_modification", "spawn_overrides":{}
     }"##);
     let sets = BTreeSet::from([Identifier::parse("minecraft:ancient_cities").unwrap()]);
     let loaded = load(&jar, &[pack.path().to_owned()], &sets).unwrap();
@@ -32,27 +36,37 @@ fn setup(x: i32) -> (Gen, Structures, StructureStart) {
     let stone = State::by_name("minecraft:stone").unwrap();
     for cz in -1..=1 {
         for cx in -1..=2 {
-            g.bare.get(cx, cz, || FeatureChunk::from_fn(&g.features, [cx, cz], -64, 384, |_, y, _| if y < 64 { stone } else { State::AIR }));
+            g.bare.get(cx, cz, || {
+                let mut chunk = FeatureChunk::from_fn(&g.features, [cx, cz], -64, 384, |_, y, _| if y < 64 { stone } else { State::AIR });
+                if let Some(p) = sand.filter(|p| (p.x >> 4, p.z >> 4) == (cx, cz)) {
+                    chunk.set(&g.features, p.x, p.y, p.z, State::by_name("minecraft:sand").unwrap());
+                }
+                chunk
+            });
         }
     }
     (g, Structures::new(loaded), city)
 }
 
-// vanilla-extra-structures / 启用的结构集 / 混合结构任务保留跨区块的幽匿
-#[test]
-fn jar_later_template_restores_stone_outside_city() {
-    let (g, s, city) = setup(15);
+fn later(s: &Structures, cells: Vec<(BlockPos, State)>) -> StructureStart {
     let index = |id| s.loaded.data.placement_index(id).unwrap();
     assert!(index(CITY) < index(LATER));
-    // 换成一层石头的沉船模板。与地形相同也要写，才盖得住先从西边蔓延过来的幽匿。
-    let ship = StructureStart {
+    s.ships.get(1, 0, || vec![(LATER.into(), Arc::new(Ship { cells, data: vec![], marked: vec![], living: vec![] }))]);
+    StructureStart {
         structure: LATER.into(), pieces: vec![], chunk: ChunkPos::new(1, 0), terrain_adaptation: TerrainAdjustment::None,
-        bounding_box: BoundingBox::new(16, 63, 0, 31, 63, 15),
+        bounding_box: BoundingBox::new(16, 63, 0, 31, 64, 15),
         coded: Some(CodedPiece::Ship(ShipPiece { template: "minecraft:shipwreck/upsidedown_full", corner: BlockPos::new(16, 0, 0), rotation: Rotation::None, beached: false })),
-    };
+    }
+}
+
+// vanilla-extra-structures / 启用的结构集 / 远古城市和原版一样
+#[test]
+fn jar_later_template_restores_stone_outside_city() {
+    let (g, s, city) = setup(15, None);
+    // 换成一层石头的沉船模板。与地形相同也要写，才盖得住先从西边蔓延过来的幽匿。
     let stone = State::by_name("minecraft:stone").unwrap();
     let cells = (16..32).flat_map(|x| (0..16).map(move |z| (BlockPos::new(x, 63, z), stone))).collect();
-    s.ships.get(1, 0, || vec![(LATER.into(), Arc::new(Ship { cells, data: vec![], marked: vec![], living: vec![] }))]);
+    let ship = later(&s, cells);
     s.regions.get(0, 0, || vec![Arc::new(city), Arc::new(ship)]);
     assert_eq!(s.refs(&g, 1, 0).len(), 1);
     let list = s.list(&g, 1, 0).unwrap();
@@ -64,10 +78,10 @@ fn jar_later_template_restores_stone_outside_city() {
     }
 }
 
-// vanilla-extra-structures / 启用的结构集 / 混合结构任务保留跨区块的幽匿
+// vanilla-extra-structures / 启用的结构集 / 远古城市和原版一样
 #[test]
 fn jar_earlier_treasure_blocks_city_patch_origin() {
-    let (g, s, city) = setup(9);
+    let (g, s, city) = setup(9, None);
     let treasure = StructureStart {
         structure: "minecraft:buried_treasure".into(), pieces: vec![], chunk: city.chunk, terrain_adaptation: TerrainAdjustment::None,
         bounding_box: city.bounding_box, coded: Some(CodedPiece::Treasure { x: 9, z: 9 }),
@@ -80,4 +94,27 @@ fn jar_earlier_treasure_blocks_city_patch_origin() {
     for (x, z) in nine(0, 0) {
         assert!(patches.chunk(x, z).unwrap().cells.is_empty(), "起点已有宝箱，幽匿不应写入 ({x},{z})");
     }
+}
+
+// 城市的邻块先放模板再埋宝藏。26.3 BuriedTreasurePieces 在箱子旁把水填成沙子。
+#[test]
+fn jar_treasure_restores_sand_over_delayed_water_in_final_column() {
+    let side = BlockPos::new(26, 64, 9);
+    let (g, s, city) = setup(1, Some(side));
+    let water = State::by_name("minecraft:water").unwrap();
+    let ship = later(&s, vec![(side, water)]);
+    let treasure = StructureStart {
+        structure: "rmc_test:last".into(), pieces: vec![], chunk: ship.chunk, terrain_adaptation: TerrainAdjustment::None,
+        bounding_box: BoundingBox::new(25, 64, 9, 25, 64, 9), coded: Some(CodedPiece::Treasure { x: 25, z: 9 }),
+    };
+    let index = |id| s.loaded.data.placement_index(id).unwrap();
+    assert!(index(LATER) < index("rmc_test:last"));
+    s.regions.get(0, 0, || vec![Arc::new(city), Arc::new(ship), Arc::new(treasure)]);
+    assert_eq!(g.bare(1, 0).get(26, 64, 9), State::by_name("minecraft:sand").unwrap());
+    assert_eq!(s.terrain(&g, 1, 0).get(26, 64, 9), water);
+    let col = g.decorated_on(1, 0, 0, Some(&s));
+    let list = s.list(&g, 1, 0).unwrap();
+    assert_eq!(list.chests.len(), 1);
+    assert_eq!(list.chests[0].1, glam::IVec3::new(25, 64, 9));
+    assert_eq!(col.get(10, 64, 9), crate::SAND, "输出列不能留下模板的水");
 }

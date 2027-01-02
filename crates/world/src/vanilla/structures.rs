@@ -717,13 +717,16 @@ impl Structures {
         let patches = self.patches(g, cx, cz);
         let patch = patches.as_ref().and_then(|p| p.chunk(cx, cz));
         // 只有城市一个任务才可预置城市模板。宝藏等更早的任务必须先看到模板写入前的地形。
-        if let Some(b) = &built
+        let baseline = if let Some(b) = &built
             && !patch.is_some_and(|p| matches!(b.jobs.as_slice(), [j] if (j.step, j.index) == p.job))
             && let Some(before) = b.before.clone()
         {
-            chunks[4] = before;
-        }
-        Some(self.lists.get(cx, cz, || g.decor.list_on(g, cx, cz, chunks, built.as_ref().map_or(&[], |b| &b.jobs), patch)))
+            // 输出列从含模板的地形开始。即使宝藏把模板里的水填回原来的沙子，也必须写进清单。
+            Some(std::mem::replace(&mut chunks[4], before))
+        } else {
+            None
+        };
+        Some(self.lists.get(cx, cz, || g.decor.list_on(g, (cx, cz), chunks, baseline, built.as_ref().map_or(&[], |b| &b.jobs), patch)))
     }
 
     /// 这个区块里方块实体的数据，容器的种子取好了的。同一格写了几次的只留最后一次。
