@@ -443,12 +443,17 @@ fn files_of(p: &Pack) -> Vec<(Kind, String, Vec<u8>)> {
 
 impl Numbers {
     /// 读启用的包里的；`jar` 是官方 jar（`vanilla` 包没启用时不给）。读坏的写日志。
-    pub fn load(jar: Option<&Path>, packs: &[Pack]) -> Self {
+    pub fn load(jar: Option<&Path>, packs: &[Pack], vanilla_at: Option<usize>) -> Self {
         let vanilla = jar.map(vanilla_files).unwrap_or_default();
         // 同名的后读的盖掉先读的
-        let mut raw: BTreeMap<(Kind, String), Vec<u8>> = vanilla.iter().map(|(k, id, b)| ((*k, id.clone()), b.clone())).collect();
-        for p in packs {
-            raw.extend(files_of(p).into_iter().map(|(k, id, b)| ((k, id), b)));
+        let mut raw: BTreeMap<(Kind, String), Vec<u8>> = BTreeMap::new();
+        for i in 0..=packs.len() {
+            if vanilla_at == Some(i) {
+                raw.extend(vanilla.iter().map(|(k, id, b)| ((*k, id.clone()), b.clone())));
+            }
+            if let Some(p) = packs.get(i) {
+                raw.extend(files_of(p).into_iter().map(|(k, id, b)| ((k, id), b)));
+            }
         }
         let mut wait: BTreeMap<(Kind, String), (Entry, BTreeSet<(Kind, String)>)> = BTreeMap::new();
         let bad = |key: &(Kind, String), why: String| {

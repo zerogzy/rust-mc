@@ -325,7 +325,7 @@ impl TagBook {
         self.particles.contains(id)
     }
 
-    fn load(jar: Option<&Path>, packs: &[Pack], particles: HashSet<String>, before: Option<&Self>) -> Self {
+    fn load(jar: Option<&Path>, packs: &[Pack], vanilla_at: Option<usize>, particles: HashSet<String>, before: Option<&Self>) -> Self {
         let block = |id: &str| reg().find(id).is_some() || vanilla(Registry::Block, id);
         let item = |id: &str| reg().item(id).is_some() || vanilla(Registry::Item, id);
         Self {
@@ -333,7 +333,7 @@ impl TagBook {
             item: contents(packs, "item", item),
             kind: contents(packs, "entity_type", |id| EType::parse(id).is_ok()),
             particles,
-            numbers: Numbers::load(jar, packs),
+            numbers: Numbers::load(jar, packs, vanilla_at),
             loot: Arc::default(),
             dialogs: Arc::new(Dialogs::load(jar, packs, before.map(|b| &*b.dialogs), |all| listed(packs, "dialog", |id| all.contains_key(id)))),
             enchantments: Arc::default(),
@@ -461,7 +461,7 @@ impl Library {
     /// `jar`、`vanilla` 是官方 jar（路径、打开的）：只从里面读数值提供器和战利品表这类，标签引擎自己有。
     /// `enchants`：官方 jar 里的附魔算不算登记；`before` 是重读之前的，对话框、伤害种类、附魔的定义接着用它的，None 是刚打开世界。
     pub fn load(jar: Option<&Path>, vanilla: Option<Arc<Pack>>, packs: Vec<Pack>, vanilla_at: Option<usize>, particles: HashSet<String>, setup: Setup, enchants: bool, before: Option<&Library>) -> Self {
-        let mut book = TagBook::load(jar, &packs, particles, before.map(|b| &*b.book));
+        let mut book = TagBook::load(jar, &packs, vanilla_at, particles, before.map(|b| &*b.book));
         let packs = Arc::new(packs);
         let mut loot = Loot::new(vanilla, packs.clone(), vanilla_at, enchants, before.map(|b| &*b.book.loot));
         loot.load_fuels(&book);

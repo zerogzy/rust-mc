@@ -46,6 +46,31 @@ fn stone_ones_need_a_pickaxe() {
     assert_eq!(dig("cartography_table", None), [("cartography_table", 1)], "空手挖制图台");
 }
 
+// world-recipes / 世界选用的配方 / 精确覆盖（官方 jar 补项也跟随原版包）
+#[test]
+fn jar_smoker_recipe_follows_vanilla_pack() {
+    use modtest::sim::commands::{Commands, packs::Packs};
+    let _ = game();
+    let mut g = modtest::commandhost::CommandGame::new();
+    g.write_pack("rmc-test-smoker", "data/minecraft/recipe/smoker.json",
+        r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:gravel"],"result":{"id":"minecraft:stone"}}"#);
+    let mut packs = Packs::open(Some(g.datapacks.clone()), None).with_jar(Some(jar()));
+    let grid = ["", "oak_log", "", "oak_log", "furnace", "oak_log", "", "oak_log", ""]
+        .map(|n| (!n.is_empty()).then(|| stack(n, 1)));
+    for (order, smoker, stone) in [
+        (vec!["file/rmc-test-smoker", "vanilla"], true, false),
+        (vec!["vanilla", "file/rmc-test-smoker"], false, true),
+        (vec!["file/rmc-test-smoker"], false, true),
+        (vec![], false, false),
+    ] {
+        packs.set(order.into_iter().map(str::to_owned).collect());
+        g.commands = Commands::with_packs(packs.clone(), &g.host.game.hooks);
+        let rules = g.commands.world_rules();
+        assert_eq!(rules.craft(&grid, 3), smoker.then(|| stack("smoker", 1)));
+        assert_eq!(rules.craft(&[Some(stack("gravel", 1))], 1), stone.then(|| stack("stone", 1)));
+    }
+}
+
 // vanilla-extra-workstations / 挖掉和合成 / 合成得出来
 #[test]
 fn craftable() {
