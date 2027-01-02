@@ -23,12 +23,12 @@ pub fn node() -> Node {
     lit("clone")
         .level(PermissionLevel::Gamemasters)
         .then(corners())
-        .then(lit("from").then(arg("sourceDimension", Ty::Dimension { goes: true }).then(corners())))
+        .then(lit("from").then(arg("sourceDimension", Ty::Dimension).then(corners())))
 }
 
 /// `beginEndDestinationAndModeSuffix`
 fn corners() -> Node {
-    let to = lit("to").then(arg("targetDimension", Ty::Dimension { goes: true }).then(destination()));
+    let to = lit("to").then(arg("targetDimension", Ty::Dimension).then(destination()));
     arg("begin", Ty::BlockPos).then(arg("end", Ty::BlockPos).then(destination()).then(to))
 }
 

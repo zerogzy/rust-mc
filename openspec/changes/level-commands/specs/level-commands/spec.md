@@ -20,7 +20,7 @@
 
 #### Scenario: 缺少维度
 - **WHEN** 本局没有 rmc_test:void，分别用它做 execute in、if dimension、unless dimension 的参数
-- **THEN** 三次都报 `argument.dimension.invalid`，后续放方块均未执行，下一条主世界命令仍成功
+- **THEN** in 和行尾的两个条件都报 `argument.dimension.invalid`；条件后接 run 时按 BuildContexts 和 CommandSourceStack.handleError 静默结束该分支。后续放方块均未执行，下一条主世界命令仍成功
 
 #### Scenario: 函数和结果各用原处
 - **WHEN** 主世界用 execute store result block 记下在洞穴执行的函数的返回值，函数在洞穴放石头并 return 7

@@ -1,4 +1,7 @@
 //! `execute`，照抄原版 26.3 `ExecuteCommand`。
+//! 移植自 Horizon 833aa39ae，crates/horizon-client/src/game/administration/commands/execute.rs。
+//! 比例计算取自同版本 crates/horizon-world/src/dimension_type.rs 的 teleportation_scale。
+//! in 的坐标换算改用本局打开的维度类型，维度用 Identifier，不记录传送目标。
 
 use super::item::{count_items, count_slots, providers};
 use super::{Res, data, loaded_pos, world::summon};
@@ -40,7 +43,7 @@ pub fn node() -> Node {
         )
         .then(lit("align").then(arg("axes", Ty::Swizzle).redirect(align)))
         .then(lit("anchored").then(arg("anchor", Ty::Anchor).redirect(anchored)))
-        .then(lit("in").then(arg("dimension", Ty::Dimension { goes: true }).redirect(same)))
+        .then(lit("in").then(arg("dimension", Ty::Dimension).redirect(in_dimension)))
         .then(lit("summon").then(arg("entity", Ty::Kind).redirect(summoned)))
         .then(super::on::node())
 }
@@ -90,9 +93,16 @@ fn anchored(_: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     let anchor = a.anchor("anchor")?;
     Ok(vec![s.with(|s| s.anchor = anchor)])
 }
-/// 只有主世界：`in` 过得了的就是没变。
-fn same(_: &mut Ctx, s: &Source, _: &Args) -> Res<Vec<Source>> {
-    Ok(vec![s.clone()])
+/// CommandSourceStack.withLevel，只有水平坐标按两种维度的比例换算。
+fn in_dimension(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
+    let name = a.str("dimension")?;
+    let (dimension, kind) = c.dimension(name)?;
+    let scale = c.host.level().kind.coordinate_scale / kind.coordinate_scale;
+    Ok(vec![Source {
+        pos: DVec3::new(s.pos.x * scale, s.pos.y, s.pos.z * scale),
+        dimension,
+        ..s.clone()
+    }])
 }
 fn summoned(c: &mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
     // 没给物品的掉落物召唤出来就没了，后面的命令没有执行者可跑
@@ -157,6 +167,7 @@ fn store_data(c:&mut Ctx, s: &Source, a: &Args) -> Res<Vec<Source>> {
         .find(|n| a.has(n.0))
         .map_or(Num::Byte, |n| n.1);
     let cb = Callback::Data {
+        dimension: s.dimension,
         place: place.into(),
         path: std::rc::Rc::new((**a.path("path")?).clone()),
         num,
@@ -178,7 +189,7 @@ fn conditions(name: &'static str) -> Node {
         .then(lit("block").then(pos("pos").then(test(arg("block", Ty::BlockTest), if_block, end_block))))
         .then(lit("biome").then(pos("pos").then(test(arg("biome", Ty::Biome), if_biome, end_biome))))
         .then(lit("loaded").then(test(pos("pos"), if_loaded, end_loaded)))
-        .then(lit("dimension").then(test(arg("dimension", Ty::Dimension { goes: false }), if_dimension, end_dimension)))
+        .then(lit("dimension").then(test(arg("dimension", Ty::Dimension), if_dimension, end_dimension)))
         .then(lit("score").then(target("target").then(
             arg("targetObjective", Ty::Objective)
                 .then_all(["=", "<", "<=", ">", ">="].map(compare))
@@ -297,8 +308,8 @@ fn loaded(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
     Ok(c.host.view().loaded(p.x >> 4, p.z >> 4))
 }
 
-fn dimension(_: &mut Ctx, _: &Source, a: &Args) -> Res<bool> {
-    Ok(a.str("dimension")? == "minecraft:overworld")
+fn dimension(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {
+    Ok(c.dimension(a.str("dimension")?)?.0 == s.dimension)
 }
 
 fn score(c: &mut Ctx, s: &Source, a: &Args) -> Res<bool> {

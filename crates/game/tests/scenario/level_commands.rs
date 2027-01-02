@@ -192,9 +192,17 @@ fn missing_dimension_reports_error_without_running_tail() {
     rig.blocks_are(pos, AIR, AIR);
 
     for form in ["in", "if dimension", "unless dimension"] {
-        let line = format!("execute {form} rmc_test:void run setblock 1 64 1 stone");
+        let tail = if form == "in" { " run setblock 1 64 1 stone" } else { "" };
+        let line = format!("execute {form} rmc_test:void{tail}");
         let out = rig.execute(&line);
         assert_eq!(out.error.as_ref().and_then(CommandError::key), Some("argument.dimension.invalid"), "{line}: {out:?}");
+        rig.blocks_are(pos, AIR, AIR);
+    }
+    // BuildContexts 和 CommandSourceStack.handleError：条件接 run 时已经分叉，失败不向聊天栏报错。
+    for form in ["if dimension", "unless dimension"] {
+        let out = rig.ok(&format!("execute {form} rmc_test:void run setblock 1 64 1 stone"));
+        assert!(out.feedback.is_empty(), "{out:?}");
+        assert_eq!(out.results, [(false, 0)]);
         rig.blocks_are(pos, AIR, AIR);
     }
 

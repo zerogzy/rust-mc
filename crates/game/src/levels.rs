@@ -91,6 +91,12 @@ impl Game {
         self.elsewhere.iter().map(|p| p.lv.dimension).collect()
     }
 
+    /// 维度类型不随玩家或服务器共用状态一起换，读它不需要换世界。
+    pub(crate) fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
+        std::iter::once(&self.lv).chain(self.elsewhere.iter().map(|p| &p.lv))
+            .find(|lv| lv.dimension.as_str() == name).map(|lv| lv.kind.as_ref())
+    }
+
     pub(crate) fn other_level(&self, k: usize) -> Identifier {
         self.elsewhere[k].lv.dimension
     }

@@ -105,6 +105,22 @@ struct Seen<'a, 's, W> {
 }
 
 impl<W: EditWorld> Host for Seen<'_, '_, W> {
+    fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
+        self.g.dimension_kind(name)
+    }
+
+    fn visit_dimension(&mut self, dimension: world::Identifier, engine: &mut Commands, visit: &mut dyn FnMut(&mut Commands, &mut dyn Host)) {
+        // 和换玩家一样，进出世界时让 trade 拿到真正的引擎。回调期间再借出来。
+        let server = &mut self.server;
+        std::mem::swap(engine, &mut self.g.cmd.engine);
+        self.g.in_level(dimension, self.w.0, |g, w| {
+            std::mem::swap(engine, &mut g.cmd.engine);
+            visit(engine, &mut Seen { g, w: World(w), server: server.as_mut().map(|s| &mut **s as &mut dyn ServerHost) });
+            std::mem::swap(engine, &mut g.cmd.engine);
+        });
+        std::mem::swap(engine, &mut self.g.cmd.engine);
+    }
+
     fn level(&self) -> &Level {
         &self.g.lv
     }
@@ -522,7 +538,8 @@ impl Game {
         let mut v = self.suggest_mod(input);
         // 和模组指令重名的归模组
         if !input.trim_start().split_once(' ').is_some_and(|(name, _)| self.mod_command(name)) {
-            for s in self.cmd.engine.suggest(input, self.command_level()) {
+            let dimensions = || std::iter::once(self.lv.dimension).chain(self.other_levels()).map(|d| d.to_string()).collect();
+            for s in self.cmd.engine.suggest_in(input, self.command_level(), &dimensions) {
                 if !v.contains(&s) {
                     v.push(s);
                 }

@@ -133,9 +133,14 @@ pub enum TitleCmd {
 
 /// 引擎要用的一局游戏。改动当场生效。
 pub trait Host {
-    /// 在指定维度临时访问命令宿主。没有这个世界时返回假，不调用访问者。
-    fn visit_dimension(&mut self, dimension: world::Identifier, visit: &mut dyn FnMut(&mut dyn Host)) -> bool {
-        todo!("访问 {dimension} 的命令宿主，访问者 {:p}", visit)
+    /// 临时访问另一个世界。存在时调用一次，回来时恢复原来的玩家和地形。
+    fn visit_dimension(&mut self, _dimension: world::Identifier, _engine: &mut Commands, _visit: &mut dyn FnMut(&mut Commands, &mut dyn Host)) {
+    }
+
+    /// 只查已经打开的世界，维度名和维度类型名可能不同。
+    fn dimension_kind(&self, name: &str) -> Option<&world::dimension::DimensionType> {
+        let level = self.level();
+        (level.dimension.as_str() == name).then_some(&level.kind)
     }
 
     fn level(&self) -> &Level;
@@ -676,7 +681,13 @@ impl Commands {
 
     /// 补全：`input` 是光标之前的（不带斜杠），返回最后那个词能是什么。
     pub fn suggest(&self, input: &str, level: PermissionLevel) -> Vec<String> {
+        self.suggest_in(input, level, &|| vec![world::dimension::overworld().to_string()])
+    }
+
+    /// 到维度参数时才收集本局的维度名。
+    pub fn suggest_in(&self, input: &str, level: PermissionLevel, dimensions: &dyn Fn() -> Vec<String>) -> Vec<String> {
         self.tree().suggest(input, level, &self.lib.book, &self.packs, &self.me.name, &|n| match n {
+            args::Named::Dimension => dimensions(),
             args::Named::BossBar => self.display.bars.iter().map(|b| b.id.clone()).collect(),
             args::Named::Stopwatch => self.display.watches.keys().cloned().collect(),
             args::Named::PostEffect => display::POST_EFFECTS.map(str::to_string).to_vec(),

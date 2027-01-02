@@ -276,6 +276,7 @@ impl Tree {
                     None => out.push(c.name.to_string()),
                     Some(Ty::Provider(k)) => out.extend(tags.numbers.names(*k).into_iter().map(str::to_string)),
                     Some(Ty::Named(n)) => out.extend(named(*n)),
+                    Some(Ty::Dimension) => out.extend(named(Named::Dimension)),
                     Some(Ty::Dialog) => out.extend(tags.dialogs.names().cloned()),
                     Some(Ty::Pack { enabled: true }) => out.extend(packs.enabled().iter().map(|id| quoted(id))),
                     Some(Ty::Pack { enabled: false }) => out.extend(packs.unselected().map(quoted)),

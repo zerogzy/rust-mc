@@ -2,6 +2,8 @@
 //! CallFunction,FallthroughTask,IsolatedCall}`、`server/commands/{FunctionCommand,ReturnCommand}`、
 //! `ExecuteCommand.ExecuteIfFunctionCustomModifier`（design.md D4）。
 //! 改动：回调写成枚举（`source::Callback`）；函数的各行、一条命令的各个执行者不一次全排进队，一个做完再排下一个，次序一样。
+//! 移植 Horizon 833aa39ae 的 crates/horizon-client/src/game/administration/commands/execute.rs 中的 with_source。
+//! 命令源随队列传递，进入和恢复维度交给宿主的 Game::in_level。
 
 use super::args::{Holder, Message};
 use super::entity::{self, EntityId};
@@ -141,12 +143,41 @@ impl<'a> Ctx<'a> {
         r
     }
 
-    /// 让执行者换到上面来跑 `f`；执行者不是玩家时不换。
-    fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Self) -> R) -> R {
-        match s.entity {
-            Some(e) => self.on_settled(e, f),
-            None => f(self),
+    /// DimensionArgument.getDimension。不能把未打开的世界当成条件为假。
+    pub fn dimension(&self, name: &str) -> Res<(world::Identifier, &world::dimension::DimensionType)> {
+        world::Identifier::get(name).zip(self.host.dimension_kind(name))
+            .ok_or_else(|| err("argument.dimension.invalid", &[name]))
+    }
+
+    /// 队列和执行结果属于这一次命令。只把执行期间借用的世界临时换掉。
+    pub fn in_dimension<R>(&mut self, dimension: world::Identifier, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
+        if self.host.level().dimension == dimension {
+            return f(self);
         }
+        let mut result = None;
+        let mut action = Some(f);
+        self.host.visit_dimension(dimension, self.cmds, &mut |cmds, host| {
+            let Some(f) = action.take() else { return };
+            let mut inner = Ctx {
+                cmds, host, origin: self.origin, reader: self.reader,
+                feedback: std::mem::take(&mut self.feedback),
+                results: std::mem::take(&mut self.results),
+                error: self.error.take(), trace: self.trace.take(),
+            };
+            result = Some(f(&mut inner));
+            self.feedback = inner.feedback;
+            self.results = inner.results;
+            self.error = inner.error;
+            self.trace = inner.trace;
+        });
+        result.unwrap_or_else(|| Err(err("argument.dimension.invalid", &[dimension.as_str()])))
+    }
+
+    fn on_source<R>(&mut self, s: &Source, f: impl FnOnce(&mut Ctx) -> Res<R>) -> Res<R> {
+        self.in_dimension(s.dimension, |c| match s.entity {
+            Some(e) => c.on_settled(e, f),
+            None => f(c),
+        })
     }
 
     /// 同 [`Self::on`]，`f` 里记下的事（受伤、合成、物品栏变了）算换上来的那个人的：换之前、换回去之前各结算一次。
@@ -549,7 +580,7 @@ impl<'a> Ctx<'a> {
     fn custom(&mut self, q: &mut Queue, frame: &Rc<Frame>, stage: &Stage, mods: Mods, s: &Source) {
         match stage.exec {
             Some(Exec::Function) => {
-                if let Err(e) = self.function(q, frame, stage, mods, s) {
+                if let Err(e) = self.on_source(s, |c| c.function(q, frame, stage, mods, s)) {
                     self.fail(s, e, mods.forked);
                 }
             }
@@ -565,7 +596,7 @@ impl<'a> Ctx<'a> {
                 q.discard(frame);
             }
             Some(Exec::Trace) => {
-                if let Err(e) = self.trace_function(q, frame, stage, mods, s) {
+                if let Err(e) = self.on_source(s, |c| c.trace_function(q, frame, stage, mods, s)) {
                     self.fail(s, e, mods.forked);
                 }
             }
@@ -689,12 +720,13 @@ impl<'a> Ctx<'a> {
                         self.cmds.set_score(self.host, n, objective, stored(*result));
                     }
                 }
-                Callback::Data { place, path, num, scale, result } => {
+                Callback::Data { dimension, place, path, num, scale, result } => {
                     // 原版把读不到、写不进去的错吞掉
-                    if let Ok(mut root) = place.load(self) {
+                    let _ = self.in_dimension(*dimension, |c| {
+                        let mut root = place.load(c)?;
                         let _ = path.set(&mut root, &num.tag(stored(*result) as f64 * scale));
-                        let _ = place.store(self, root);
-                    }
+                        place.store(c, root)
+                    });
                 }
                 // 中途删掉了的血条，原版改的是那个已经没人用的对象
                 Callback::Bar { id, max, result } => {

@@ -177,7 +177,7 @@ fn shared(ty: &Ty) -> SharedArg {
         Ty::Rotation => plain("rotation"),
         Ty::Swizzle => plain("swizzle"),
         Ty::Anchor => plain("entity_anchor"),
-        Ty::Dimension { .. } => plain("dimension"),
+        Ty::Dimension => plain("dimension").asking(),
         Ty::Heightmap => plain("heightmap"),
         Ty::Biome => of("resource_or_tag", "worldgen/biome"),
         // 和原版不一样：没有带是哪个注册表，引擎的这个类型不记
@@ -539,6 +539,9 @@ mod tests {
         }
         assert!(client.suggest("damage @s 3", &[]).ask);
         assert!(client.suggest("datapack enable", &[]).ask);
+        for prefix in ["execute in", "execute if dimension", "clone from", "clone 0 0 0 1 1 1 to"] {
+            assert!(client.suggest(prefix, &[]).ask, "{prefix}");
+        }
     }
 
     #[test]
