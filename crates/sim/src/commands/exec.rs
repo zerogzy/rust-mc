@@ -502,7 +502,9 @@ impl<'a> Ctx<'a> {
                                 next.extend(v);
                             }
                             Err(e) => {
-                                self.fail(s, e, mods.forked);
+                                // BuildContexts 给重定向传空回调。只记本地 Outcome，不执行 store。
+                                let failed = s.with(|s| s.callbacks.retain(|cb| matches!(cb, Callback::Top)));
+                                self.fail(&failed, e, mods.forked);
                                 if !mods.forked {
                                     return;
                                 }

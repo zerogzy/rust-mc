@@ -28,6 +28,7 @@ struct Land {
 struct Worlds {
     active: Identifier,
     lands: HashMap<Identifier, Land>,
+    panic_on_edit: bool,
 }
 
 impl Blocks for Worlds {
@@ -50,6 +51,7 @@ impl Blocks for Worlds {
 
 impl EditWorld for Worlds {
     fn apply(&mut self, changes: &[([i32; 3], BlockId)]) -> bool {
+        assert!(!self.panic_on_edit, "测试：在换世界期间中断编辑");
         self.lands.get_mut(&self.active).unwrap().blocks.extend(changes.iter().copied());
         !changes.is_empty()
     }
@@ -81,7 +83,7 @@ impl Rig {
         level.kind = Arc::new(cave_type);
         game.add_level(level);
         let lands = lands.into_iter().map(|(id, height)| (id, Land { height, blocks: HashMap::new(), loaded: HashSet::new() })).collect();
-        Self { game, worlds: Worlds { active: overworld(), lands } }
+        Self { game, worlds: Worlds { active: overworld(), lands, panic_on_edit: false } }
     }
 
     fn with_columns(columns: &[(i32, i32)]) -> Self {
@@ -257,4 +259,29 @@ fn function_and_result_callback_keep_their_own_dimensions() {
     assert_eq!(rig.in_level(overworld(), |g, _| cooldown(g)), 7, "结果应写回主世界漏斗");
     assert_eq!(rig.in_level(cave(), |g, _| cooldown(g)), 5, "洞穴漏斗不应被写回");
     rig.blocks_are(stone, AIR, STONE);
+
+    // BuildContexts：重定向失败不能把 0 写回原来存放结果的位置。
+    rig.ok("execute store success block 1 64 1 TransferCooldown int 1 if dimension rmc_test:void run return 1");
+    assert_eq!(rig.in_level(overworld(), |g, _| cooldown(g)), 7);
+    assert_eq!(rig.in_level(cave(), |g, _| cooldown(g)), 5);
+}
+
+// 能力 level-commands / 命令在哪个世界执行 / 维度条件和返回
+#[test]
+fn broadcast_and_panic_restore_the_original_player() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.set_me(sim::commands::Me::new("Alice", 42));
+    rig.ok("execute in rmc_test:cave run say hello");
+    assert_eq!(rig.game.cmd.chat.len(), 1);
+    assert!(format!("{:?}", rig.game.cmd.chat[0]).contains("Alice"));
+    rig.ok("tag @s add kept");
+    let player = rig.game.id;
+    rig.worlds.panic_on_edit = true;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rig.execute("execute in rmc_test:cave run setblock 3 64 3 stone");
+    }));
+    rig.worlds.panic_on_edit = false;
+    assert!(result.is_err());
+    assert_eq!((rig.worlds.active, rig.game.lv.dimension, rig.game.id), (overworld(), overworld(), player));
+    assert_eq!(rig.ok("tag @s remove kept").results, [(true, 1)]);
 }

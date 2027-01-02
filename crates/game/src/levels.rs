@@ -149,6 +149,15 @@ impl Game {
         }
     }
 
+    pub(crate) fn parked_players(&self) -> impl Iterator<Item = &Someone> {
+        self.elsewhere.iter().flat_map(|p| std::iter::once(&p.seat).chain(&p.others)).filter(|o| o.present)
+    }
+
+    pub(crate) fn parked_player_mut(&mut self, id: u128) -> Option<&mut Someone> {
+        self.elsewhere.iter_mut().flat_map(|p| std::iter::once(&mut p.seat).chain(&mut p.others))
+            .find(|o| o.present && o.me.id() == id)
+    }
+
     /// 实体在没轮到的世界里。
     pub(crate) fn is_elsewhere(&self, id: EntityId) -> bool {
         self.elsewhere.iter().any(|p| match id {

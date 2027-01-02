@@ -1,4 +1,6 @@
 //! 命令在权威一侧执行（openspec 变更 game-tick D3）：聊天栏里 `/` 开头的一行归谁、原版命令引擎要的宿主、每刻跑函数文件。
+//! 移植 Horizon 833aa39ae 的 crates/horizon-client/src/game/administration/commands/execute.rs 中 with_source 的异常恢复，
+//! 以及同目录 say.rs 的全服广播，改用 Game::in_level 和每位玩家的消息队列。
 //! 次序：模组的（`mod_host.rs`）、原版的（引擎在 `sim::commands`）。
 
 use crate::Game;
@@ -113,12 +115,15 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         // 和换玩家一样，进出世界时让 trade 拿到真正的引擎。回调期间再借出来。
         let server = &mut self.server;
         std::mem::swap(engine, &mut self.g.cmd.engine);
-        self.g.in_level(dimension, self.w.0, |g, w| {
-            std::mem::swap(engine, &mut g.cmd.engine);
-            visit(engine, &mut Seen { g, w: World(w), server: server.as_mut().map(|s| &mut **s as &mut dyn ServerHost) });
-            std::mem::swap(engine, &mut g.cmd.engine);
-        });
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.g.in_level(dimension, self.w.0, |g, w| {
+                g.with_server(w, server.as_mut().map(|s| &mut **s as &mut dyn ServerHost), visit);
+            });
+        }));
         std::mem::swap(engine, &mut self.g.cmd.engine);
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
     }
 
     fn level(&self) -> &Level {
@@ -248,7 +253,8 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
             }
             self.g.others.iter().find(|o| o.present && o.id == id).map(|o| &o.me)
         };
-        self.ids().into_iter().filter_map(who).map(|m| (m.id(), m.name.clone())).collect()
+        self.ids().into_iter().filter_map(who).chain(self.g.parked_players().map(|o| &o.me))
+            .map(|m| (m.id(), m.name.clone())).collect()
     }
     fn send_to(&mut self, id: u128, text: Text) -> bool {
         let chat = if self.g.present && self.g.cmd.me.id() == id {
@@ -256,7 +262,11 @@ impl<W: EditWorld> Host for Seen<'_, '_, W> {
         } else {
             self.g.others.iter_mut().find(|o| o.present && o.me.id() == id).map(|o| &mut o.chat)
         };
-        chat.map(|c| c.push(text)).is_some()
+        if let Some(chat) = chat {
+            chat.push(text);
+            return true;
+        }
+        self.g.parked_player_mut(id).map(|o| o.chat.push(text)).is_some()
     }
     fn broadcast(&mut self, text: Text) {
         for (id, _) in self.players() {
@@ -381,9 +391,11 @@ impl Game {
     fn with_server<W: EditWorld, R>(&mut self, w: &mut W, server: Option<&mut dyn ServerHost>, f: impl FnOnce(&mut Commands, &mut dyn Host) -> R) -> R {
         // 宿主要借整个 `Game`，引擎先拿出来
         let mut engine = std::mem::take(&mut self.cmd.engine);
-        let r = f(&mut engine, &mut Seen { g: self, w: World(w), server });
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            f(&mut engine, &mut Seen { g: self, w: World(w), server })
+        }));
         self.cmd.engine = engine;
-        r
+        r.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
     /// 执行一行原版命令（不带 `/`）。`say`、`tellraw` 的话留在 `cmd.chat` 里。

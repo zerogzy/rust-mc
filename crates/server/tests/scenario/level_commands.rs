@@ -20,6 +20,9 @@ fn suggestions_list_open_dimensions() {
 
     let player = GameProfile::offline("Alice");
     rig.g.set_me(Me::new(&player.name, player.id.0));
+    for (prefix, expected) in [("over", OVERWORLD), ("CAV", CAVE), ("test", CAVE), ("rmc_test:ca", CAVE)] {
+        assert_eq!(rig.g.completions(&format!("execute in {prefix}")), [expected]);
+    }
     let (mut server, mut client) = Server::embedded(player).expect("前提：玩家已连入服务端");
     for (id, command) in [(1, "/execute in "), (2, "/clone from ")] {
         client.send(ServerboundCommandSuggestion { id, command: command.into() }).unwrap();

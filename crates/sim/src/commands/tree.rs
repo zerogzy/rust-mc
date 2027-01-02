@@ -1,4 +1,5 @@
 //! 命令树和解析，照抄 brigadier 1.3.10 `CommandDispatcher.parseNodes`、`Commands.finishParsing`（design.md D1、D3）。
+//! 移植 Horizon 833aa39ae 的 crates/horizon-command/src/args.rs 中的 matches_sub_str 和 resource_matches，仅用于维度候选。
 //! 改动：节点写成表，参数类型是枚举（`args.rs`）；经过的字面量也记下来，一个执行函数能管一条命令的几种写法。
 
 use super::args::{Arg, Named, Ty};
@@ -270,13 +271,14 @@ impl Tree {
         let mut at = Vec::new();
         self.walk(&self.root, &text, 0, level, tags, &mut at);
         let mut out: Vec<String> = Vec::new();
+        let mut dimensions = false;
         for n in at {
             for c in n.children.iter().filter(|c| level >= c.level) {
                 match &c.ty {
                     None => out.push(c.name.to_string()),
                     Some(Ty::Provider(k)) => out.extend(tags.numbers.names(*k).into_iter().map(str::to_string)),
                     Some(Ty::Named(n)) => out.extend(named(*n)),
-                    Some(Ty::Dimension) => out.extend(named(Named::Dimension)),
+                    Some(Ty::Dimension) => dimensions = true,
                     Some(Ty::Dialog) => out.extend(tags.dialogs.names().cloned()),
                     Some(Ty::Pack { enabled: true }) => out.extend(packs.enabled().iter().map(|id| quoted(id))),
                     Some(Ty::Pack { enabled: false }) => out.extend(packs.unselected().map(quoted)),
@@ -301,6 +303,10 @@ impl Tree {
             }
         }
         out.retain(|s| s.starts_with(word));
+        if dimensions {
+            let contents = word.to_ascii_lowercase();
+            out.extend(named(Named::Dimension).into_iter().filter(|id| resource_matches(&contents, id)));
+        }
         out.sort();
         out.dedup();
         out
@@ -325,6 +331,28 @@ impl Tree {
             }
             self.walk(c.to.map_or(c, |t| self.target(t)), text, r.cursor + 1, level, tags, out);
         }
+    }
+}
+
+fn matches_sub_str(input: &str, candidate: &str) -> bool {
+    let mut index = 0;
+    loop {
+        if candidate[index..].starts_with(input) {
+            return true;
+        }
+        match candidate[index..].find(['.', '_', '/']) {
+            Some(i) => index += i + 1,
+            None => return false,
+        }
+    }
+}
+
+fn resource_matches(contents: &str, id: &str) -> bool {
+    if contents.contains(':') {
+        matches_sub_str(contents, id)
+    } else {
+        let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
+        matches_sub_str(contents, ns) || matches_sub_str(contents, path)
     }
 }
 
