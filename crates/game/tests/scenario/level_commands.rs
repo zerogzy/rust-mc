@@ -665,3 +665,45 @@ fn clone_validates_both_worlds_before_writing() {
         }
     }
 }
+
+// 能力 level-commands / 各世界的管理命令 / 选钟
+#[test]
+fn time_set_uses_the_execution_dimensions_default_clock() {
+    let mut cave_type = DimensionType::new(cave(), 0, 128).unwrap();
+    cave_type.default_clock = Some(Identifier::parse("minecraft:the_end").unwrap());
+    let mut rig = Rig::new(DimensionType::overworld(), cave_type);
+
+    // 给两个钟设不同的初值，且都不同于洞穴命令要写入的值。
+    assert_eq!(rig.ok("time of minecraft:overworld set 37").results, [(true, 37)]);
+    assert_eq!(rig.ok("time of minecraft:the_end set 59").results, [(true, 59)]);
+    assert_eq!(rig.ok("execute in rmc_test:cave run time set 100").results, [(true, 100)]);
+
+    assert_eq!(rig.ok("time of minecraft:the_end query time").results, [(true, 100)]);
+    assert_eq!(rig.ok("time of minecraft:overworld query time").results, [(true, 37)]);
+}
+
+// 能力 level-commands / 各世界的管理命令 / 没有默认钟
+#[test]
+fn time_reports_a_missing_default_clock_but_allows_explicit_clock_and_gametime() {
+    // 维度名和类型名不同，报错时必须指出维度类型。
+    let cave_type_id = Identifier::parse("rmc_test:clockless").unwrap();
+    let mut cave_type = DimensionType::new(cave_type_id, 0, 128).unwrap();
+    cave_type.default_clock = None;
+    let mut rig = Rig::new(DimensionType::overworld(), cave_type);
+    rig.game.lv.time = 321;
+    assert_eq!(rig.ok("time of minecraft:overworld set 37").results, [(true, 37)]);
+
+    let out = rig.execute("execute in rmc_test:cave run time set 100");
+    let error = out.error.as_ref().expect("没有默认钟时应报错");
+    assert_eq!(error.key(), Some("commands.time.no_default_clock"));
+    assert_eq!(error.args(), [cave_type_id.as_str()]);
+    assert_eq!(out.results, [(false, 0)]);
+    assert_eq!(rig.ok("time of minecraft:overworld query time").results, [(true, 37)]);
+
+    let out = rig.ok("execute in rmc_test:cave run time of minecraft:overworld set 200");
+    assert_eq!(out.results, [(true, 200)]);
+    assert_eq!(rig.ok("time of minecraft:overworld query time").results, [(true, 200)]);
+
+    // 游戏刻与刚设定的钟值不同，查询时无需默认钟。
+    assert_eq!(rig.ok("execute in rmc_test:cave run time query gametime").results, [(true, 321)]);
+}

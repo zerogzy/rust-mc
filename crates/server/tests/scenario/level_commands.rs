@@ -46,3 +46,60 @@ fn suggestions_list_open_dimensions() {
         assert_eq!(dimensions, [OVERWORLD, CAVE], "{command:?} 应只补全打开的维度");
     }
 }
+
+// 能力 level-commands / 各世界的管理命令 / 强制加载和边界分开保存
+#[test]
+fn force_loads_and_border_persist_per_dimension() {
+    use crate::level_storage::Rig;
+    use sim::hooks::command::{Feedback, PermissionLevel, Text};
+
+    let root = Root::new("level-commands-management");
+    add_flat_cave(&root);
+    let worlds = With::default();
+    let mut rig = worlds.open(&root);
+    let execute = |rig: &mut Rig, line: &str| {
+        let out = rig.in_level(OVERWORLD, |g, w| g.execute(line, PermissionLevel::Owners, w));
+        assert!(out.error.is_none(), "{line}：{out:?}");
+        out
+    };
+    let border = |rig: &mut Rig, dimension| {
+        rig.in_level(dimension, |g, _| (g.lv.border.size(), g.lv.border.center()))
+    };
+    let main_border = border(&mut rig, OVERWORLD);
+    let cave_border = border(&mut rig, CAVE);
+    assert_ne!(cave_border.0, 80.0, "前提：洞穴边界直径尚未设置");
+    assert_ne!(cave_border.1, (2.0, 3.0), "前提：洞穴边界中心尚未设置");
+
+    assert_eq!(execute(&mut rig, "forceload add 16 0").results, [(true, 1)]);
+    assert_eq!(execute(&mut rig, "execute in rmc_test:cave run forceload add 0 32").results, [(true, 1)]);
+    assert_eq!(
+        execute(&mut rig, "execute in rmc_test:cave run worldborder set 80").results,
+        [(true, (80.0 - cave_border.0) as i32)],
+    );
+    // 小数写法取准确坐标，避免整数坐标自动加半格。
+    assert_eq!(execute(&mut rig, "execute in rmc_test:cave run worldborder center 2.0 3.0").results, [(true, 0)]);
+    rig.close();
+
+    let mut rig = worlds.open(&root);
+    // 列表既要只含自己的区块，也要在成功反馈里写出自己的维度名。
+    for (line, dimension, chunk) in [
+        ("forceload query", OVERWORLD, "[1, 0]"),
+        ("execute in rmc_test:cave run forceload query", CAVE, "[0, 2]"),
+    ] {
+        let out = execute(&mut rig, line);
+        assert_eq!(out.results, [(true, 1)], "{dimension}");
+        assert_eq!(
+            out.feedback,
+            [Feedback::Success(Text::translatable("commands.forceload.list.single", &[dimension, chunk]))],
+        );
+    }
+    assert_eq!(border(&mut rig, OVERWORLD), main_border);
+    assert_eq!(border(&mut rig, CAVE), (80.0, (2.0, 3.0)));
+    assert_eq!(execute(&mut rig, "worldborder get").results, [(true, main_border.0.round() as i32)]);
+    assert_eq!(execute(&mut rig, "execute in rmc_test:cave run worldborder get").results, [(true, 80)]);
+
+    assert_eq!(execute(&mut rig, "execute in rmc_test:cave run forceload remove all").results, [(true, 0)]);
+    rig.in_level(OVERWORLD, |g, _| assert_eq!(g.lv.forceloads.iter().copied().collect::<Vec<_>>(), [(1, 0)]));
+    rig.in_level(CAVE, |g, _| assert!(g.lv.forceloads.is_empty()));
+    rig.close();
+}
