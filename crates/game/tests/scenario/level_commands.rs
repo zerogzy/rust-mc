@@ -461,3 +461,172 @@ fn marker_selectors_and_at_use_the_markers_world() {
         assert!(has_tag(g, marker, "in_cave"));
     });
 }
+
+// 两个世界的随机数状态相同时，用 UUID 也要能找到各自的实体。
+#[test]
+fn selector_uuid_is_unique_across_equal_seeds() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    rig.game.lv = Level::new(1);
+    let ids = [overworld(), cave()].map(|dim| rig.in_level(dim, |g, w| {
+        for line in ["summon marker 1 64 1", "data get entity @e[type=marker,distance=0..,limit=1] UUID"] {
+            let out = g.execute(line, PermissionLevel::Owners, w);
+            assert!(out.results.iter().any(|r| r.0), "{line}：{out:?}");
+        }
+        let id = EntityId::Thing(g.cmd.engine.things()[0].id);
+        (id, g.cmd.engine.uuid_of(id).unwrap())
+    }));
+    assert_ne!(ids[0].1, ids[1].1);
+    for (id, uuid) in ids {
+        assert_eq!(rig.game.cmd.engine.by_uuid(uuid), Some(id));
+    }
+}
+
+/// 照 commands_world_rules 的做法放箱子，直接还原第 5 格的泥土。
+fn put_clone_chest(g: &mut Game, w: &mut Worlds, pos: IVec3, count: u8) -> BlockId {
+    let chest = id_of("chest").expect("前提：有箱子方块");
+    assert!(w.apply(&[(pos.to_array(), chest)]));
+    let mut items = vec![None; sim::level::slot_count(chest)];
+    items[4] = Some(sim::item::Stack::named("dirt", count).expect("前提：有泥土物品"));
+    g.lv.restore(pos, sim::level::kind(chest), sim::level::BlockEntity { items, ..Default::default() });
+    chest
+}
+
+/// 读出所有非空槽位；没有方块实体时返回 None。
+fn clone_chest_items(g: &Game, pos: IVec3) -> Option<Vec<(usize, &'static str, u8)>> {
+    let chest = g.lv.entities.get(&pos)?;
+    Some(chest.items.iter().enumerate().filter_map(|(slot, stack)| {
+        stack.as_ref().map(|stack| (slot, stack.name(), stack.count))
+    }).collect())
+}
+
+// 能力 level-commands / 在两个世界之间复制 / 同坐标复制
+#[test]
+fn clone_copies_same_coordinates_across_worlds() {
+    let mut rig = Rig::with_columns(&[(0, 0), (1, 0)]);
+    let chest_pos = IVec3::new(16, 64, 8);
+    let button_pos = IVec3::new(17, 64, 8);
+    let button = id_of("stone_button[face=floor,powered=true]").expect("前提：有按下的地面石按钮");
+    let scheduled = (15, -1, button_pos, false, sim::level::TICK_VANILLA);
+    let items = Some(vec![(4, "dirt", 3)]);
+
+    let (main_scale, chest) = rig.game.in_level(overworld(), &mut rig.worlds, |g, w| {
+        let chest = put_clone_chest(g, w, chest_pos, 3);
+        assert!(w.apply(&[((button_pos - IVec3::Y).to_array(), STONE), (button_pos.to_array(), button)]));
+        g.lv.time = 100;
+        g.lv.schedule(button_pos, scheduled.0, scheduled.1, false);
+        assert_eq!(clone_chest_items(g, chest_pos), items);
+        assert_eq!(g.lv.waiting(), [scheduled]);
+        (g.lv.kind.coordinate_scale, chest)
+    }).unwrap();
+    rig.game.in_level(cave(), &mut rig.worlds, |g, w| {
+        assert_ne!(g.lv.kind.coordinate_scale, main_scale, "前提：两边坐标比例不同");
+        assert_eq!(w.block(16, 64, 8), AIR);
+        assert_eq!(w.block(17, 64, 8), AIR);
+        assert!(w.apply(&[((button_pos - IVec3::Y).to_array(), STONE)]));
+        // 两边世界时间错开，核对复制的是还差几刻。
+        g.lv.time = 200;
+        assert_eq!(clone_chest_items(g, chest_pos), None);
+        assert!(g.lv.waiting().is_empty());
+    }).unwrap();
+
+    // 两端都从同一命令源解相对坐标，洞穴的目标不能按八倍比例缩放。
+    let out = rig.ok("execute positioned 16 64 8 run clone from minecraft:overworld ~ ~ ~ ~1 ~ ~ to rmc_test:cave ~ ~ ~");
+    assert_eq!(out.results, [(true, 2)]);
+    for dimension in [overworld(), cave()] {
+        rig.game.in_level(dimension, &mut rig.worlds, |g, w| {
+            assert_eq!(w.block(16, 64, 8), chest, "{dimension} 的箱子");
+            assert_eq!(w.block(17, 64, 8), button, "{dimension} 的按钮");
+            assert_eq!(clone_chest_items(g, chest_pos), items, "{dimension} 的箱子内容");
+            assert_eq!(g.lv.waiting(), [scheduled], "{dimension} 的方块计划刻");
+        }).unwrap();
+    }
+
+    rig.game.in_level(cave(), &mut rig.worlds, |g, _| {
+        let stack = g.lv.entities.get_mut(&chest_pos).unwrap().items[4].take().unwrap();
+        assert_eq!((stack.name(), stack.count), ("dirt", 3));
+        assert_eq!(clone_chest_items(g, chest_pos), Some(vec![]));
+    }).unwrap();
+    rig.game.in_level(overworld(), &mut rig.worlds, |g, _| {
+        assert_eq!(clone_chest_items(g, chest_pos), items, "主世界的箱子仍有三个泥土");
+    }).unwrap();
+}
+
+// 能力 level-commands / 在两个世界之间复制 / 省略一端并移动
+#[test]
+fn clone_defaults_each_omitted_dimension_to_the_command_source() {
+    let mut rig = Rig::with_columns(&[(0, 0)]);
+    let dirt = id_of("dirt").expect("前提：有泥土方块");
+    let cells = [1, 2, 5, 6, 9];
+    let blocks = |w: &Worlds| cells.map(|x| w.block(x, 64, 5));
+    rig.game.in_level(overworld(), &mut rig.worlds, |_, w| {
+        assert!(w.apply(&[([1, 64, 5], STONE)]));
+        assert_eq!(blocks(w), [STONE, AIR, AIR, AIR, AIR]);
+    }).unwrap();
+    rig.game.in_level(cave(), &mut rig.worlds, |_, w| {
+        assert!(w.apply(&[([5, 64, 5], dirt), ([6, 64, 5], dirt)]));
+        assert_eq!(blocks(w), [AIR, AIR, dirt, dirt, AIR]);
+    }).unwrap();
+
+    // 命令源在洞穴，省略 to 时把石头移过去，空气不能盖掉第二格泥土。
+    let out = rig.ok("execute in rmc_test:cave run clone from minecraft:overworld 1 64 5 2 64 5 5 64 5 masked move");
+    assert_eq!(out.results, [(true, 1)]);
+    for (dimension, expected) in [(overworld(), [AIR; 5]), (cave(), [AIR, AIR, STONE, dirt, AIR])] {
+        rig.game.in_level(dimension, &mut rig.worlds, |_, w| {
+            assert_eq!(blocks(w), expected, "移动后 {dimension} 的方块");
+        }).unwrap();
+    }
+
+    // 命令源仍在洞穴，省略 from 时从洞穴读石头，复制回主世界另一处。
+    let out = rig.ok("execute in rmc_test:cave run clone 5 64 5 5 64 5 to minecraft:overworld 9 64 5");
+    assert_eq!(out.results, [(true, 1)]);
+    for (dimension, expected) in [(overworld(), [AIR, AIR, AIR, AIR, STONE]), (cave(), [AIR, AIR, STONE, dirt, AIR])] {
+        rig.game.in_level(dimension, &mut rig.worlds, |_, w| {
+            assert_eq!(blocks(w), expected, "复制后 {dimension} 的方块");
+        }).unwrap();
+    }
+}
+
+// 能力 level-commands / 在两个世界之间复制 / 写前检查
+#[test]
+fn clone_validates_both_worlds_before_writing() {
+    let mut rig = Rig::with_columns(&[(0, 0), (1, 0)]);
+    let dirt = id_of("dirt").expect("前提：有泥土方块");
+    rig.game.in_level(overworld(), &mut rig.worlds, |g, w| {
+        put_clone_chest(g, w, IVec3::new(14, 64, 5), 3);
+        assert!(w.apply(&[([15, 64, 5], STONE)]));
+        g.lv.schedule(IVec3::new(15, 64, 5), 15, 0, false);
+    }).unwrap();
+    rig.game.in_level(cave(), &mut rig.worlds, |g, w| {
+        put_clone_chest(g, w, IVec3::new(15, 64, 5), 7);
+        assert!(w.apply(&[([16, 64, 5], dirt)]));
+    }).unwrap();
+
+    // 内存地形即使列未加载也能读取，直接核对两个世界的方块、箱子和计划刻。
+    let snapshot = |rig: &mut Rig| [overworld(), cave()].map(|dimension| {
+        rig.game.in_level(dimension, &mut rig.worlds, |g, w| {
+            let cells = [14, 15, 16].map(|x| (w.block(x, 64, 5), clone_chest_items(g, IVec3::new(x, 64, 5))));
+            (cells, g.lv.waiting())
+        }).unwrap()
+    });
+    let before = snapshot(&mut rig);
+    assert_eq!(before[0].0[0].1, Some(vec![(4, "dirt", 3)]));
+    assert_eq!(before[1].0[1].1, Some(vec![(4, "dirt", 7)]));
+
+    for (line, key, unloaded) in [
+        ("clone from rmc_test:void 14 64 5 15 64 5 to rmc_test:cave 15 64 5 replace move", "argument.dimension.invalid", None),
+        ("clone from minecraft:overworld 14 64 5 15 64 5 to rmc_test:cave 15 64 5 replace move", "argument.pos.unloaded", Some((overworld(), (0, 0)))),
+        // 目标起点 x=15 已加载，只有目标范围另一端 x=16 未加载。
+        ("clone from minecraft:overworld 14 64 5 15 64 5 to rmc_test:cave 15 64 5 replace move", "argument.pos.unloaded", Some((cave(), (1, 0)))),
+        ("clone from minecraft:overworld 14 64 5 15 64 5 to minecraft:overworld 15 64 5 replace normal", "commands.clone.overlap", None),
+    ] {
+        if let Some((dimension, column)) = unloaded {
+            rig.set_column_loaded(dimension, column, false);
+        }
+        let out = rig.execute(line);
+        assert_eq!(out.error.as_ref().and_then(CommandError::key), Some(key), "{line}：{out:?}");
+        assert_eq!(snapshot(&mut rig), before, "{line}：报错时两边都不能改动");
+        if let Some((dimension, column)) = unloaded {
+            rig.set_column_loaded(dimension, column, true);
+        }
+    }
+}
